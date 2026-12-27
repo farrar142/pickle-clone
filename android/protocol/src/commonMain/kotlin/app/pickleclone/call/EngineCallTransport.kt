@@ -1,10 +1,15 @@
+@file:OptIn(ExperimentalObjCName::class)
+
 package app.pickleclone.call
 
 import kotlin.concurrent.Volatile
+import kotlin.experimental.ExperimentalObjCName
+import kotlin.native.ObjCName
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 
 /** 플랫폼의 통화 SDK. 판정하지 않고 시킨 일과 일어난 일만 나른다(아이폰은 Swift 가 구현한다). 통화마다 새로 만든다. */
+@ObjCName("CallEngine", exact = true)
 interface CallEngine {
     /** 방에 다른 참가자가 있다. */
     val hasParticipant: Boolean
@@ -21,6 +26,7 @@ interface CallEngine {
     fun close()
 }
 
+@ObjCName("CallEngineResult", exact = true)
 interface CallEngineResult {
     fun succeeded()
 
@@ -28,6 +34,7 @@ interface CallEngineResult {
 }
 
 /** 아무 스레드에서나 부른다. */
+@ObjCName("CallEngineListener", exact = true)
 interface CallEngineListener {
     fun participantJoined()
 

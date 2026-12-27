@@ -283,23 +283,8 @@ jobs:
       - uses: ./.github/actions/ios-cache
         with:
           mode: restore
-      - run: ./gradlew --no-daemon --profile :crypto:iosSimulatorArm64Test :vault:iosSimulatorArm64Test :designsystem:iosSimulatorArm64Test :interpreter:iosSimulatorArm64Test :ui:iosSimulatorArm64Test :vault:linkDebugTestIosArm64 :storage:iosSimulatorArm64Test :storage:linkDebugTestIosArm64 :protocol:iosSimulatorArm64Test :protocol:linkDebugTestIosArm64
-      - run: xcodebuild -project ../iosApp/iosApp.xcodeproj -scheme iosApp -destination 'generic/platform=iOS Simulator' -configuration Debug ARCHS=arm64 -showBuildTimingSummary build
-      # TEMP 측정
-      - if: always()
-        run: |
-          python3 - <<'PY'
-          import glob, html, re
-          for f in glob.glob('build/reports/profile/*.html'):
-              for row in re.findall(r'<tr>(.*?)</tr>', open(f).read(), re.S):
-                  cells = [html.unescape(re.sub('<.*?>', '', c)).strip() for c in re.findall(r'<td[^>]*>(.*?)</td>', row, re.S)]
-                  if len(cells) >= 2 and re.search(r'\d', cells[1]):
-                      if not re.fullmatch(r'0(\.\d+)?s', cells[1]): print(*cells, sep=' | ')
-          PY
-          du -sh ~/.konan/* ~/.gradle/caches/build-cache-1 ~/Library/Developer/Xcode/DerivedData/*/SourcePackages ~/Library/Caches/org.swift.swiftpm 2>/dev/null || true
-          du -sh ~/.gradle/caches/*/* 2>/dev/null | sort -h | tail -8
-          sysctl -n hw.ncpu hw.memsize
-
+      - run: ./gradlew --no-daemon :crypto:iosSimulatorArm64Test :vault:iosSimulatorArm64Test :designsystem:iosSimulatorArm64Test :interpreter:iosSimulatorArm64Test :ui:iosSimulatorArm64Test :vault:linkDebugTestIosArm64 :storage:iosSimulatorArm64Test :storage:linkDebugTestIosArm64 :protocol:iosSimulatorArm64Test :protocol:linkDebugTestIosArm64
+      - run: xcodebuild -project ../iosApp/iosApp.xcodeproj -scheme iosApp -destination 'generic/platform=iOS Simulator' -configuration Debug ARCHS=arm64 build
 
   # 내 서버: 빈 기계에서 start.sh 하나로 띄우고 가입·채팅까지. 그 길의 파일을 바꾼 PR 에서만 돈다.
   start:

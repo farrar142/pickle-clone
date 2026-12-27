@@ -46,10 +46,6 @@ kotlin {
             implementation(libs.androidx.browser)
             implementation(libs.okhttp)
         }
-        commonTest.dependencies {
-            implementation(kotlin("test"))
-            implementation(libs.kotlinx.coroutines.test)
-        }
     }
 }
 
