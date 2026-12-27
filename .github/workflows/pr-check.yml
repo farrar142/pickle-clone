@@ -156,9 +156,6 @@ jobs:
           wait "$lint"
       # 이미 지었으니 의존 순서가 필요 없다 — 가장 긴 worker 가 앞 패키지를 기다리지 않는다.
       - run: pnpm -r --no-sort test
-      # 진짜 vault-node 를 띄워 키 생성 → 로그인 저장 → 가짜 사이트 로그인까지 잇는다.
-      - name: 로그인 e2e
-        run: deploy/vault-node/test.sh pnpm test:vault-e2e
       # 통과 기록 — release 가 같은 내용을 다시 검사하지 않게 한다(scripts/ci/checked.sh).
       - id: record
         if: github.event_name == 'pull_request'
@@ -170,6 +167,48 @@ jobs:
           path: scripts/ci/checked.sh
           retention-days: 30
           overwrite: true
+
+  # 로그인 e2e: 진짜 vault-node 를 띄워 키 생성 → 로그인 저장 → 가짜 사이트 로그인까지 잇는다. server 의 시험과 겹치면
+  # 시험 시간 한도를 넘길 수 있어 러너를 따로 쓴다. 통과 기록은 server 가 남기고, 기록은 실행 전체가 성공해야 믿는다(checked.sh).
+  e2e:
+    needs: plan
+    if: needs.plan.outputs.skip != 'true' && needs.plan.outputs.server == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      TEST_DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5432/postgres
+      TEST_REDIS_URL: redis://127.0.0.1:6379
+      CHROMIUM_PATH: google-chrome
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --tmpfs /var/lib/postgresql
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 3s --health-timeout 3s --health-retries 20
+      redis:
+        image: redis:8-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 3s --health-timeout 3s --health-retries 20
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: 로그인 e2e
+        run: deploy/vault-node/test.sh pnpm test:vault-e2e
 
   # 앱: 린트·JVM 시험(Compose 화면 시험 포함). google-services.json 이 없어 FCM 없이 돈다.
   app:
@@ -250,7 +289,7 @@ jobs:
 
   # 필수 검사로 걸 이름. 건너뛰기로 했으면 앞 잡이 없어도 초록, 아니면 모두 success 여야 초록.
   pr-check:
-    needs: [plan, scripts, server, app, start]
+    needs: [plan, scripts, server, e2e, app, start]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -267,14 +306,15 @@ jobs:
           WANT_START: ${{ needs.plan.outputs.start }}
           SCRIPTS: ${{ needs.scripts.result }}
           SERVER: ${{ needs.server.result }}
+          E2E: ${{ needs.e2e.result }}
           APP: ${{ needs.app.result }}
           START: ${{ needs.start.result }}
         run: |
-          echo "plan=$PLAN skip=$SKIP scripts=$SCRIPTS server=$SERVER(want=$WANT_SERVER) app=$APP(want=$WANT_APP) start=$START(want=$WANT_START)"
+          echo "plan=$PLAN skip=$SKIP scripts=$SCRIPTS server=$SERVER e2e=$E2E(want=$WANT_SERVER) app=$APP(want=$WANT_APP) start=$START(want=$WANT_START)"
           [ "$PLAN" = success ] || exit 1
           [ "$SKIP" = true ] && exit 0
           [ "$WANT_SCRIPTS" != true ] || [ "$SCRIPTS" = success ] || exit 1
-          [ "$WANT_SERVER" != true ] || [ "$SERVER" = success ] || exit 1
+          [ "$WANT_SERVER" != true ] || { [ "$SERVER" = success ] && [ "$E2E" = success ]; } || exit 1
           [ "$WANT_APP" != true ] || [ "$APP" = success ] || exit 1
           [ "$WANT_START" != true ] || [ "$START" = success ]
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
