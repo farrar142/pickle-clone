@@ -38,7 +38,7 @@ graph TD
 | ui | 화면·`AppController` | 안드로이드 API 를 직접 쓰는 화면, live 주소 해석(OkHttp) | live 주소 해석(Foundation) |
 | app / iosApp | | 매니페스트·서비스·푸시 | 생명 주기·Swift 구현 |
 
-`iosApp` 은 저장소 루트의 Xcode 프로젝트다. `PickleShared` 프레임워크는 `ui` 가 만들고 `interpreter` 를 함께 내보낸다. 아이폰의 글자 속성은 시스템 ICU 로 읽는다. 안드로이드의 `PickleApp` 에 해당하는 조립은 `ui` 의 `iosMain`(`IosApp`)에 있고, Swift 셸은 빌드 설정의 `PICKLE_SERVER_URL`·`PICKLE_APP_SCHEME` 을 넘긴다. 루트 화면은 안드로이드와 같은 `PickleRoot` 이고 대화·카드·승인·통화까지 된다. 통화는 앱이 떠 있을 때만 받고, 통화 중에 뒤로 가거나 화면이 꺼지면 오디오 배경 모드가 잇는다. 보관함·알림·직접 조작·연락처·PC 는 아직 조립하지 않는다. 앱은 `LocalNotYet` 에 그 기능을 넣어 그리로 들어가는 길을 감추거나 「아이폰에서는 아직 쓸 수 없어요」로 답한다. 원격 푸시가 없어 알림 권한은 묻지 않는다.
+`iosApp` 은 저장소 루트의 Xcode 프로젝트다. `PickleShared` 프레임워크는 `ui` 가 만들고 `interpreter` 를 함께 내보낸다. 아이폰의 글자 속성은 시스템 ICU 로 읽는다. 안드로이드의 `PickleApp` 에 해당하는 조립은 `ui` 의 `iosMain`(`IosApp`)에 있고, Swift 셸은 빌드 설정의 `PICKLE_SERVER_URL`·`PICKLE_APP_SCHEME` 을 넘긴다. 루트 화면은 안드로이드와 같은 `PickleRoot` 이고 대화·카드·승인·통화·보관함·산출물 파일·연락처·PC 까지 된다. 통화는 앱이 떠 있을 때만 받고, 통화 중에 뒤로 가거나 화면이 꺼지면 오디오 배경 모드가 잇는다. 알림과 직접 조작은 아직 조립하지 않는다. 앱은 `LocalNotYet` 에 그 기능을 넣어 그리로 들어가는 길을 감추거나 「아이폰에서는 아직 쓸 수 없어요」로 답한다. 원격 푸시가 없어 알림 권한은 묻지 않는다.
 
 `app` 은 안드로이드 앱 모듈로 남는다. applicationId, 서명, 컴포넌트 클래스가 여기 있다. `MainActivity` 와 컴포넌트 클래스는 `app` 에서 옮기지 않는다.
 
@@ -64,7 +64,7 @@ graph TD
 | Notifier·PushToken | FCM | APNs (FCM 경유, 계정이 생기면) | [푸시](#푸시) |
 | SystemBars·TimeZoneWatcher | Window 속성, 브로드캐스트·JobService | UIKit, 앱이 앞으로 올 때 | |
 
-QR 만들기(zxing)는 공통 라이브러리(qrose)로 바꾼다.
+QR 만들기는 안드로이드가 zxing, 아이폰이 CoreImage 다.
 
 ### iOS 저장
 
