@@ -10,7 +10,7 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -46,7 +46,7 @@ import org.robolectric.annotation.Config
 @Config(sdk = [35])
 class ConnectScreenTest {
     @get:Rule
-    val rule = createAndroidComposeRule<ComponentActivity>(screenEffects())
+    val rule = createAndroidComposeRule<ComponentActivity>()
 
     private val server = FakeServer()
     private val node = FakeVault(server)

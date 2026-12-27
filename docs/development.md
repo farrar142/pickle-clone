@@ -133,6 +133,7 @@ cd android
 - CI 는 `pr-check` 의 `ios` 잡이 `app` 잡과 함께 돈다. 저장소 변수 `PICKLE_IOS` 가 `false` 면 돌지 않는다.
 - 새 OpenSSL 3.5.x 가 나오면 `openssl-check` 워크플로가 이슈를 연다.
 
+- Compose 는 Compose Multiplatform 좌표를 쓴다(`gradle/libs.versions.toml`). 화면 테스트가 effect 디스패처를 따로 다뤄야 하면 `androidx.compose.ui.test.junit4.v2` 규칙을 쓴다.
 - debug 빌드에는 런처 아이콘이 셋 있다. 「피클 클론」은 가입 흐름과 채팅 자리, 「피클 번들 미리보기」는 `schema/fixtures` 의 작업 카드를 상태별로 보여 주는 화면, 「디자인 미리보기」는 [디자인 시스템](design/system.md)의 부품을 보여 주는 화면이다. 뒤의 둘은 debug 전용이다.
 - 서명이 다른 APK(직접 빌드한 것과 릴리스에서 받은 것)는 덮어 설치할 수 없다. 지우고 다시 설치한다.
 - `google-services.json` 은 커밋하지 않는다. 없으면 FCM 없이 빌드한다.

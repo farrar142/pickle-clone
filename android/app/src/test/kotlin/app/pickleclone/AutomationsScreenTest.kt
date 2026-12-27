@@ -5,7 +5,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -39,7 +39,7 @@ import org.robolectric.annotation.Config
 @Config(sdk = [35])
 class AutomationsScreenTest {
     @get:Rule
-    val rule = createComposeRule(screenEffects())
+    val rule = createComposeRule()
 
     private val fake = FakeServer()
     private val events = MutableSharedFlow<ServerEvent.Proactive>(extraBufferCapacity = 4)
