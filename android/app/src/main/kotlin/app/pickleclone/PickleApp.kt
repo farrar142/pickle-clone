@@ -9,7 +9,6 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.launch
-import okhttp3.HttpUrl.Companion.toHttpUrl
 import app.pickleclone.call.CallBackend
 import app.pickleclone.call.CallController
 import app.pickleclone.call.CallService
@@ -31,7 +30,7 @@ import app.pickleclone.protocol.endCall
 import app.pickleclone.ui.call.CallEntry
 import app.pickleclone.protocol.ChatEngine
 import app.pickleclone.protocol.ContactsApi
-import app.pickleclone.protocol.OkHttpChatTransport
+import app.pickleclone.protocol.WebSocketChatTransport
 import app.pickleclone.protocol.PcLinks
 import app.pickleclone.protocol.PcsApi
 import app.pickleclone.protocol.PickleApi
@@ -140,7 +139,7 @@ class PickleApp : Application() {
 
     val controller: AppController by lazy {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-        val chat = ChatEngine(api, sessions, OkHttpChatTransport(ServerConfig.BASE_URL.toHttpUrl()), CoroutineScope(SupervisorJob() + Dispatchers.Default), outboxStore = SharedPrefsOutboxStore(this), cache = app.pickleclone.protocol.StoreChatCache(store))
+        val chat = ChatEngine(api, sessions, WebSocketChatTransport(ServerConfig.BASE_URL), CoroutineScope(SupervisorJob() + Dispatchers.Default), outboxStore = SharedPrefsOutboxStore(this), cache = app.pickleclone.protocol.StoreChatCache(store))
         val notifier = PushNotifier(this)
         scope.launch { chat.state.map { it.cards }.distinctUntilChanged().collect { notifier.cancelAnswered(it.values) } }
         scope.launch { chat.pushes.collect { notifier.handle(it) } }

@@ -2,7 +2,6 @@ package app.pickleclone.protocol
 
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
-import okhttp3.Request
 
 // 타입은 서버의 `packages/protocol/src/explore.ts` 를 따른다(명세 06 §11).
 
@@ -18,19 +17,18 @@ data class Explore(val cards: List<ExploreCard> = emptyList(), val pending: Bool
 private data class ExploreStartRequest(val clientId: String)
 
 suspend fun PickleApi.explore(accessToken: String): ApiResult<Explore> =
-    send(authorizedGet("v1/explore", accessToken)) { WireJson.decodeFromString<Explore>(it) }
+    get("v1/explore", accessToken) { WireJson.decodeFromString<Explore>(it) }
 
 suspend fun PickleApi.refreshExplore(accessToken: String): ApiResult<Explore> =
-    send(post("v1/explore/refresh", "{}", accessToken)) { WireJson.decodeFromString<Explore>(it) }
+    post("v1/explore/refresh", "{}", accessToken) { WireJson.decodeFromString<Explore>(it) }
 
 /** 같은 [clientId] 로 다시 부르면 말이 한 번만 들어간다. */
 suspend fun PickleApi.startExplore(accessToken: String, cardId: String, clientId: String): ApiResult<Unit> =
-    send(post("v1/explore/$cardId/start", WireJson.encodeToString(ExploreStartRequest(clientId)), accessToken)) { }
+    post("v1/explore/$cardId/start", WireJson.encodeToString(ExploreStartRequest(clientId)), accessToken) { }
 
 suspend fun PickleApi.dismissExplore(accessToken: String, cardId: String): ApiResult<Unit> {
-    val url = baseUrl.newBuilder().addPathSegments("v1/explore/$cardId").build()
-    return send(Request.Builder().url(url).header("Authorization", "Bearer $accessToken").delete().build()) { }
+    return delete("v1/explore/$cardId", accessToken) { }
 }
 
 suspend fun PickleApi.restoreExplore(accessToken: String, cardId: String): ApiResult<Unit> =
-    send(post("v1/explore/$cardId/restore", "{}", accessToken)) { }
+    post("v1/explore/$cardId/restore", "{}", accessToken) { }

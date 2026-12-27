@@ -30,9 +30,10 @@
 
 | 것 | 라이선스 |
 |---|---|
-| AndroidX·Jetpack Compose, Kotlin·kotlinx, OkHttp, ZXing, LiveKit Android SDK, Firebase Android SDK | Apache 2.0 (LiveKit 에 든 WebRTC 는 BSD 3-Clause) |
+| AndroidX·Jetpack Compose, Kotlin·kotlinx, Ktor, OkHttp, ZXing, LiveKit Android SDK, Firebase Android SDK | Apache 2.0 (LiveKit 에 든 WebRTC 는 BSD 3-Clause) |
 | Bouncy Castle | [Bouncy Castle License](https://www.bouncycastle.org/licence.html)(MIT 형식) |
 | Tink | Apache 2.0 |
+| SLF4J API(Ktor 가 끌어온다) | MIT, Copyright (c) 2004-2023 QOS.ch ([고지](#slf4j)) |
 | Protocol Buffers(Tink 안에 들어 있다) | BSD 3-Clause, Copyright 2008 Google Inc. ([고지](#bsd-3-clause-고지)) |
 | Google Play services(QR 찍기, 키 백업) | 오픈 소스가 아니다. [Android SDK 라이선스 약관](https://developer.android.com/studio/terms) |
 
@@ -212,4 +213,28 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
 FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY,
  WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+```
+
+### SLF4J
+
+```
+Copyright (c) 2004-2023 QOS.ch
+All rights reserved.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of
+this software and associated documentation files (the "Software"), to deal in
+the Software without restriction, including without limitation the rights to
+use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software is furnished to do so,
+subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS
+FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
+COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
+IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
+CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```

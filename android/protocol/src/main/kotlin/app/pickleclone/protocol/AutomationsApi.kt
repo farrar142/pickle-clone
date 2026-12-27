@@ -1,11 +1,9 @@
 package app.pickleclone.protocol
 
+import io.ktor.http.HttpMethod
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.Request
-import okhttp3.RequestBody.Companion.toRequestBody
 
 // 타입은 서버의 `packages/protocol/src/automations.ts` 를 따른다(명세 11 §14).
 // 서버가 값을 늘려도 읽히도록 상태·까닭·종류는 글 그대로 둔다.
@@ -79,10 +77,10 @@ fun belowText(value: Double): String = value.toBigDecimal().stripTrailingZeros()
 
 /** 서버가 아직 자동화를 모르면(404) [ApiResult.Failure.status] 가 404 다. */
 suspend fun PickleApi.automations(accessToken: String): ApiResult<List<Automation>> =
-    send(authorizedGet("v1/automations", accessToken)) { WireJson.decodeFromString<AutomationsResponse>(it).automations }
+    get("v1/automations", accessToken) { WireJson.decodeFromString<AutomationsResponse>(it).automations }
 
 suspend fun PickleApi.automationRuns(accessToken: String, id: String): ApiResult<List<AutomationRun>> =
-    send(authorizedGet("v1/automations/$id/runs", accessToken)) { WireJson.decodeFromString<AutomationRunsResponse>(it).runs }
+    get("v1/automations/$id/runs", accessToken) { WireJson.decodeFromString<AutomationRunsResponse>(it).runs }
 
 /** 준 값만 바꾼다. [version] 이 다르면 409. */
 suspend fun PickleApi.updateAutomation(
@@ -108,21 +106,18 @@ suspend fun PickleApi.updateAutomation(
             below?.let { put("below", JsonPrimitive(belowText(it).toBigDecimal())) }
         },
     ).toString()
-    return send(automationRequest(accessToken, id).patch(body.toRequestBody("application/json; charset=utf-8".toMediaType())).build()) { }
+    return call(HttpMethod.Patch, automationUrl(id), accessToken, body) { }
 }
 
 suspend fun PickleApi.deleteAutomation(accessToken: String, id: String): ApiResult<Unit> =
-    send(automationRequest(accessToken, id).delete().build()) { }
+    call(HttpMethod.Delete, automationUrl(id), accessToken) { }
 
 /** 로그인 카드의 「이어서 로그인」. */
 suspend fun PickleApi.automationLogin(accessToken: String, id: String): ApiResult<Unit> =
-    send(post("v1/automations/$id/login", "{}", accessToken)) { }
+    post("v1/automations/$id/login", "{}", accessToken) { }
 
 /** 채팅을 화면에 띄웠다. 밤에 모은 알림을 다시 보내지 않게 한다(명세 11 §11). */
 suspend fun PickleApi.chatSeen(accessToken: String): ApiResult<Unit> =
-    send(post("v1/chat/seen", "{}", accessToken)) { }
+    post("v1/chat/seen", "{}", accessToken) { }
 
-private fun PickleApi.automationRequest(accessToken: String, id: String): Request.Builder =
-    Request.Builder()
-        .url(baseUrl.newBuilder().addPathSegments("v1/automations").addPathSegment(id).build())
-        .header("Authorization", "Bearer $accessToken")
+private fun PickleApi.automationUrl(id: String) = endpoint("v1/automations", segment = id)

@@ -1,5 +1,7 @@
 package app.pickleclone.protocol
 
+import kotlinx.coroutines.flow.updateAndGet
+import kotlinx.coroutines.flow.MutableStateFlow
 import app.pickleclone.crypto.randomBytes
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -77,7 +79,7 @@ class PcLinks(
     fun approver(pcId: String): PcRecord? = store.get(pcId)?.takeIf { it.phonePublicKey == key.publicKey }
 
     // 답만 잃은 승인을 다시 보낼 때는 같은 서명이어야 서버가 같은 것으로 안다(ECDSA 서명은 매번 다르다).
-    private val approvals = java.util.concurrent.ConcurrentHashMap<String, String>()
+    private val approvals = MutableStateFlow<Map<String, String>>(emptyMap())
 
     /** 앱이 화면에 그린 [input] 을 그대로 해시해 서명한다. [statement] 의 inputHash 는 쓰지 않는다. */
     suspend fun approve(requestId: String, statement: ApprovalStatement, input: kotlinx.serialization.json.JsonElement): ApiResult<Unit> {
@@ -89,7 +91,10 @@ class PcLinks(
     suspend fun approveScreen(requestId: String, nonce: String, message: String): ApiResult<Unit> = sendApproval(requestId, nonce, message)
 
     private suspend fun sendApproval(requestId: String, nonce: String, message: String): ApiResult<Unit> {
-        val signature = approvals.getOrPut("$requestId\n$message") { key.sign(message) }
+        val id = "$requestId\n$message"
+        val signature = approvals.value[id] ?: key.sign(message).let { signed ->
+            approvals.updateAndGet { if (id in it) it else it + (id to signed) }.getValue(id)
+        }
         return service.approve(requestId, nonce, signature)
     }
 

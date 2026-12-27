@@ -12,13 +12,13 @@ data class Memory(val id: String, val kind: String, val text: String, val source
 private data class MemoriesResponse(val memories: List<Memory>)
 
 suspend fun PickleApi.memories(accessToken: String): ApiResult<List<Memory>> =
-    send(authorizedGet("v1/memories", accessToken)) { WireJson.decodeFromString<MemoriesResponse>(it).memories }
+    get("v1/memories", accessToken) { WireJson.decodeFromString<MemoriesResponse>(it).memories }
 
 suspend fun PickleApi.confirmMemory(accessToken: String, id: String): ApiResult<Unit> =
-    send(post("v1/memories/$id/confirm", "{}", accessToken)) { }
+    post("v1/memories/$id/confirm", "{}", accessToken) { }
 
 suspend fun PickleApi.deleteMemory(accessToken: String, id: String): ApiResult<Unit> =
-    send(authorizedGet("v1/memories/$id", accessToken).newBuilder().delete().build()) { }
+    delete("v1/memories/$id", accessToken) { }
 
 suspend fun PickleApi.deleteAllMemories(accessToken: String): ApiResult<Unit> =
-    send(authorizedGet("v1/memories", accessToken).newBuilder().delete().build()) { }
+    delete("v1/memories", accessToken) { }
