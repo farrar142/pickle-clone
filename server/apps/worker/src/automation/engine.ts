@@ -37,6 +37,7 @@ const PAUSED_TEXT: Record<AutomationPausedReason, string> = {
   computer_limit: '컴퓨터가 필요한 지켜보기는 하나만 돼서 멈췄어요',
   failures: '잇따라 실패해 멈췄어요',
   disconnected: '연결이 끊겨 멈췄어요',
+  reset: '비밀번호를 다시 정해서 멈췄어요',
 };
 
 const WAITING_TEXT: Record<AutomationWaiting, string> = {

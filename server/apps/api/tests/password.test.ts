@@ -1,7 +1,9 @@
 import { randomBytes, randomInt, randomUUID } from 'node:crypto';
 import { eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { authIdentities, invites, pcs, phoneCalls, sessions, tasks, users, vaultKeys } from '@pickle/db';
+import { authIdentities, automations, calls, invites, messages, passwordCredentials, pcs, permissionRules, phoneCalls, recoveryCodes, scheduleRuns, schedules, sessions, tasks, trustedDevices, users, vaultKeys } from '@pickle/db';
+import { loadCallSettings, loadConnectSettings } from '@pickle/protocol';
+import { LoopbackTransport, StubVoiceGateway } from '@pickle/voice/testing';
 import { loadConfig } from '../src/config.js';
 import { MailError, MemoryMailSender } from '../src/mail/sender.js';
 import { MailService } from '../src/mail/service.js';
@@ -16,11 +18,22 @@ const printed: string[] = [];
 /** 시험마다 로그에 남으면 안 되는 값. */
 const secrets: string[] = [];
 
+const rooms = new LoopbackTransport();
+const callSettings = loadCallSettings({
+  CALLS_ENABLED: '1',
+  CALLS_MAX_CONCURRENT: '100',
+  LIVEKIT_PUBLIC_URL: 'wss://rtc.pickle.test',
+  LIVEKIT_URL: 'ws://livekit:7880',
+  LIVEKIT_API_KEY: 'key',
+  LIVEKIT_API_SECRET: 'secret',
+  VOICE_API_URL: 'http://voice.test',
+  VOICE_API_TOKEN: 'token',
+});
 const config = loadConfig({ ...TEST_ENV, LOGIN_METHODS: 'oidc,password', MAIL_PRESET: 'custom', MAIL_HOST: 'mail.test', MAIL_PORT: '25', MAIL_TLS: 'none', MAIL_FROM: 'pickle@pickle.test', MAIL_DAILY_CAP: '100000' });
 
 beforeAll(async () => {
   for (const level of ['log', 'warn', 'error'] as const) vi.spyOn(console, level).mockImplementation((...args) => void printed.push(args.map(String).join(' ')));
-  h = await createHarness({ loginMethods: config.loginMethods, password: config.password }, { mailSender: sender });
+  h = await createHarness({ loginMethods: config.loginMethods, password: config.password }, { mailSender: sender, connect: loadConnectSettings({ CONNECTIONS_ENABLED: '1', VAULT_GATE_URL: 'http://gate' }), calls: callSettings, rooms, voiceGateway: new StubVoiceGateway(), voiceQueue: { add: async () => undefined as never } });
 });
 afterAll(async () => {
   await h.close();
@@ -467,6 +480,180 @@ describe('로그인', () => {
     } finally {
       down.mockRestore();
     }
+  });
+});
+
+/** 외부 로그인 계정에 이메일 로그인을 더한다. */
+async function added() {
+  const s = await newSession(h);
+  const d = { ...device(), id: s.deviceId };
+  const email = newEmail();
+  const call = async (path: string, payload: object) => (await h.app.inject({ method: 'POST', url: `/v1/auth/password/${path}`, headers: bearer(s), payload, remoteAddress: newIp() })).json() as Body;
+  const { flowId } = await call('add', { email, device: d });
+  const done = await call('add/verify', { flowId, code: await codeTo(email), password: PASSWORD, device: d });
+  secrets.push(email, done.trustToken, ...done.recoveryCodes);
+  later();
+  return { s, d, email, userId: s.user.id, trustToken: done.trustToken };
+}
+
+const openCall = async (token: string) => {
+  const res = await h.app.inject({ method: 'POST', url: '/v1/calls', headers: bearer({ accessToken: token }) });
+  expect(res.statusCode).toBe(200);
+  return res.json().callId as string;
+};
+const callStatus = async (id: string) => (await h.t.db.select({ status: calls.status }).from(calls).where(eq(calls.id, id)))[0]!.status;
+const hangUp = (userId: string) => h.t.db.update(calls).set({ status: 'ended' }).where(eq(calls.userId, userId));
+const account = async (...args: string[]) => {
+  const lines: string[] = [];
+  const code = await runAccount(args, { db: h.t.db, redis: h.redis, now: () => h.clock.now, print: (l) => lines.push(l), rooms, mail: sender });
+  return { code, lines };
+};
+
+describe('재설정하면 사용자 없이 도는 것을 멈춘다', () => {
+  const NEXT = 'another-new-passphrase';
+  const seed = async (userId: string) => {
+    const base = { userId, madeBy: 'user' as const, title: 't', rule: { every: 'daily', time: '09:00' } };
+    const [on, mine] = await h.t.db
+      .insert(schedules)
+      .values([{ ...base, kind: 'reminder', nextAt: new Date(h.clock.now + 60_000) }, { ...base, kind: 'reminder', state: 'paused' }])
+      .returning({ id: schedules.id });
+    const auto = { userId, title: 't', instruction: 'i', trigger: { type: 'cycle', every: 'hours', hours: 6 } as const, action: 'task' as const, options: {} };
+    const [watching, stopped, waitsLogin] = await h.t.db
+      .insert(automations)
+      .values([{ ...auto, nextCheckAt: new Date(h.clock.now) }, { ...auto, state: 'paused', pausedReason: 'user' }, { ...auto, state: 'paused', pausedReason: 'login' }])
+      .returning({ id: automations.id });
+    const [queued] = await h.t.db.insert(scheduleRuns).values({ scheduleId: on!.id, slot: new Date(h.clock.now), status: 'queued' }).returning({ id: scheduleRuns.id });
+    const [running] = await h.t.db.insert(scheduleRuns).values({ automationId: watching!.id, slot: new Date(h.clock.now), status: 'running' }).returning({ id: scheduleRuns.id });
+    await h.t.db.insert(permissionRules).values({ userId, no: 1, text: '우유는 묻지 말고 담아' });
+    return { on: on!.id, mine: mine!.id, watching: watching!.id, stopped: stopped!.id, waitsLogin: waitsLogin!.id, runs: [queued!.id, running!.id] };
+  };
+  const scheduleOf = async (id: string) => (await h.t.db.select().from(schedules).where(eq(schedules.id, id)))[0]!;
+  const autoOf = async (id: string) => (await h.t.db.select().from(automations).where(eq(automations.id, id)))[0]!;
+  const notices = async (userId: string) => (await h.t.db.select({ body: messages.body }).from(messages).where(eq(messages.userId, userId))).map((m) => (m.body as { text: string }).text);
+
+  it('예약·자동화·「항상 허락」은 지우지 않고 멈추며, 하나씩 다시 켠다. 스스로 끈 것은 그대로다', async () => {
+    const me = await signup();
+    const x = await seed(me.userId);
+    const done = await post('reset/complete', { email: me.email, password: NEXT, recoveryCode: me.recovery[0], device: me.d });
+    secrets.push(NEXT, done.body.trustToken);
+    expect(done.status).toBe(200);
+
+    expect(await scheduleOf(x.on)).toMatchObject({ state: 'paused', pausedReason: 'reset', nextAt: null, deletedAt: null });
+    expect(await scheduleOf(x.mine)).toMatchObject({ state: 'paused', pausedReason: null });
+    for (const id of [x.watching, x.waitsLogin]) expect(await autoOf(id)).toMatchObject({ state: 'paused', pausedReason: 'reset', nextCheckAt: null });
+    expect(await autoOf(x.stopped)).toMatchObject({ pausedReason: 'user' });
+    for (const id of x.runs) expect((await h.t.db.select().from(scheduleRuns).where(eq(scheduleRuns.id, id)))[0]!.status).toBe('cancelled');
+    expect(await notices(me.userId)).toEqual(['비밀번호를 다시 정해서 예약·자동화 3개와 「항상 허락」 1개를 멈춰 뒀어요. 필요한 것만 다시 켜 주세요.']);
+
+    const mine = (method: 'GET' | 'PATCH' | 'POST' | 'DELETE', url: string, payload?: object) => h.app.inject({ method, url, headers: bearer(done.body), ...(payload ? { payload } : {}) });
+    const rules = (await mine('GET', '/v1/rules')).json() as { rules: unknown[]; paused: Array<{ id: string; confirmable: boolean }> };
+    expect(rules).toMatchObject({ rules: [], paused: [{ text: '우유는 묻지 말고 담아', confirmable: true }] });
+    expect((await mine('POST', `/v1/rules/${rules.paused[0]!.id}/resume`)).statusCode).toBe(204);
+    expect((await mine('GET', '/v1/rules')).json().paused).toEqual([]);
+    const on = await mine('PATCH', `/v1/schedules/${x.on}`, { state: 'on', version: (await scheduleOf(x.on)).version });
+    expect(on.statusCode).toBe(200);
+    expect(await scheduleOf(x.on)).toMatchObject({ state: 'on', pausedReason: null });
+  });
+
+  it('로그인한 채 바꾸면 멈추지 않는다', async () => {
+    const me = await signup();
+    const x = await seed(me.userId);
+    const s = await post('login', { email: me.email, password: PASSWORD, device: me.d, trustToken: me.trustToken });
+    const res = await h.app.inject({ method: 'POST', url: '/v1/auth/password/change', headers: bearer(s.body), payload: { currentPassword: PASSWORD, password: NEXT } });
+    expect(res.statusCode).toBe(200);
+    expect(await scheduleOf(x.on)).toMatchObject({ state: 'on' });
+    expect(await autoOf(x.watching)).toMatchObject({ state: 'on' });
+    expect((await h.t.db.select().from(permissionRules).where(eq(permissionRules.userId, me.userId)))[0]!.pausedAt).toBeNull();
+    expect(await notices(me.userId)).toEqual([]);
+  });
+});
+
+describe('끊기는 세션의 통화', () => {
+  const NEXT = 'yet-another-passphrase';
+  const two = async () => {
+    const me = await signup();
+    const here = await post('login', { email: me.email, password: PASSWORD, device: me.d, trustToken: me.trustToken });
+    later();
+    // 다른 기기의 세션.
+    const d = device();
+    const { body } = await post('login', { email: me.email, password: PASSWORD, device: d });
+    const there = await post('login/verify', { flowId: body.flowId, code: await codeTo(me.email), device: d });
+    later();
+    return { me, here: here.body.accessToken, there: there.body.accessToken };
+  };
+  const change = (token: string) => h.app.inject({ method: 'POST', url: '/v1/auth/password/change', headers: bearer({ accessToken: token }), payload: { currentPassword: PASSWORD, password: NEXT } });
+  const logout = (token: string) => h.app.inject({ method: 'POST', url: '/v1/auth/logout', headers: bearer({ accessToken: token }) });
+
+  it('바꾸면 다른 기기의 통화만 끊고 이 기기의 것은 남긴다', async () => {
+    const a = await two();
+    const theirs = await openCall(a.there);
+    expect((await change(a.here)).statusCode).toBe(200);
+    expect(await callStatus(theirs)).toBe('ended');
+
+    const b = await two();
+    const mine = await openCall(b.here);
+    expect((await change(b.here)).statusCode).toBe(200);
+    expect(await callStatus(mine)).toBe('starting');
+    await hangUp(b.me.userId);
+  });
+
+  it('로그아웃은 그 세션의 통화만 끊는다', async () => {
+    const a = await two();
+    const mine = await openCall(a.here);
+    expect((await logout(a.there)).statusCode).toBe(204);
+    expect(await callStatus(mine)).toBe('starting');
+    expect((await logout(a.here)).statusCode).toBe(204);
+    expect(await callStatus(mine)).toBe('ended');
+  });
+
+  it('LiveKit 이 답하지 않거나 거절해도 바꾸기·로그아웃은 된다', async () => {
+    const remove = vi.spyOn(rooms, 'deleteRoom');
+    remove.mockImplementation(() => new Promise(() => {}));
+    const a = await two();
+    const theirs = await openCall(a.there);
+    expect((await change(a.here)).statusCode).toBe(200);
+    expect(await callStatus(theirs)).toBe('ended');
+
+    remove.mockImplementation(() => Promise.reject(new Error('down')));
+    const b = await two();
+    const mine = await openCall(b.here);
+    expect((await logout(b.here)).statusCode).toBe(204);
+    expect(await callStatus(mine)).toBe('ended');
+    remove.mockRestore();
+  });
+
+  it('account logout 은 통화도 끊는다', async () => {
+    const a = await two();
+    const mine = await openCall(a.here);
+    expect((await account('logout', a.me.userId)).code).toBe(0);
+    expect(await callStatus(mine)).toBe('ended');
+  });
+});
+
+describe('account remove-email', () => {
+  it('다른 로그인이 없는 계정과 없는 주소는 거절한다', async () => {
+    const me = await signup();
+    expect((await account('remove-email', me.email)).code).toBe(1);
+    expect((await account('remove-email', newEmail())).code).toBe(1);
+    expect((await post('login', { email: me.email, password: PASSWORD, device: me.d, trustToken: me.trustToken })).body.accessToken).toBeTruthy();
+  });
+
+  it('비밀번호·복구 코드·믿는 기기·그 방법의 세션을 지우고 남은 주소로 알린다', async () => {
+    const me = await added();
+    const other = (await h.t.db.select().from(authIdentities).where(eq(authIdentities.userId, me.userId))).find((i) => i.provider !== 'password')!;
+    const d = device();
+    const flow = await post('login', { email: me.email, password: PASSWORD, device: d });
+    const signedIn = await post('login/verify', { flowId: flow.body.flowId, code: await codeTo(me.email), device: d });
+    const theirs = await openCall(signedIn.body.accessToken);
+
+    expect((await account('remove-email', me.email)).code).toBe(0);
+    expect((await h.t.db.select().from(authIdentities).where(eq(authIdentities.userId, me.userId))).map((i) => i.provider)).toEqual([other.provider]);
+    for (const table of [passwordCredentials, recoveryCodes, trustedDevices]) expect(await h.t.db.select().from(table).where(eq(table.userId, me.userId))).toEqual([]);
+    const live = await h.t.db.select().from(sessions).where(eq(sessions.userId, me.userId));
+    expect(live.filter((s) => !s.revokedAt).map((s) => s.method)).not.toContain('password');
+    expect(live.filter((s) => s.method === 'oidc').every((s) => !s.revokedAt)).toBe(true);
+    expect(await callStatus(theirs)).toBe('ended');
+    if (other.email) expect((await mailTo(other.email)).subject).toBe('이메일 로그인을 지웠어요');
   });
 });
 

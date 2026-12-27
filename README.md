@@ -260,6 +260,10 @@ ASSETLINKS_EXTRA_SHA256=<내 키로 서명할 때만: 그 키의 SHA256 지문>
 |---|---|
 | 로그 | `./start.sh compose logs -f api worker` |
 | 초대 코드 더 만들기 | `./start.sh compose run --rm api invite` |
+| 계정 보기 | `./start.sh compose run --rm api account list` |
+| 복구 코드 내주기 | `./start.sh compose run --rm api account recover <이메일>` |
+| 계정의 로그인 모두 끊기 | `./start.sh compose run --rm api account logout <id>` |
+| 더한 이메일 로그인 지우기(다른 로그인 방법이 있는 계정만) | `./start.sh compose run --rm api account remove-email <이메일>` |
 | 끄기 | `./start.sh compose down` |
 | 데이터까지 지우기(되돌릴 수 없다) | `./start.sh compose down -v` |
 

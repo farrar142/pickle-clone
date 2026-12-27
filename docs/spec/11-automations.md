@@ -175,7 +175,7 @@ stateDiagram-v2
 
 - `state` 는 `on`·`paused`·`ended` 다. 「확인중」은 `on` 인데 `baseline_at` 이 없는 것이다. 첫 확인(기준값이 없을 때)이 실패하면 1분 뒤 다시 하고, 세 번 이어지면 멈춘다(`unreadable`, 404·410 은 두 번에 `gone`). 429·우리 쪽 바쁨·칸 없음의 간격은 그대로다. 컴퓨터 칸이 없거나 비킨 것은 세지 않는다. 어느 상태에서나 지울 수 있다.
 - 「기다림」은 `state='on'` 에 `waiting` 까닭을 붙인 것이다. 확인할 때마다 접근·연결·읽기 켬을 다시 보고 풀리면 이어 간다. 처음 들어갈 때 한 번만 알린다(06 의 연결 알림과 겹치면 그것만).
-- 멈춤 까닭(`paused_reason`): `user` · `login` · `code` · `blocked` · `robots` · `gone` · `unreadable` · `computer_limit` · `failures` · `disconnected`. 화면에 까닭을 보인다. 지켜보기가 멈춘 말에는 사용자가 할 수 있는 일을 한 줄 붙인다(볼 수 없으면 다른 주소로, 없는 주소면 맞는 주소로 다시 부탁).
+- 멈춤 까닭(`paused_reason`): `user` · `login` · `code` · `blocked` · `robots` · `gone` · `unreadable` · `computer_limit` · `failures` · `disconnected` · `reset`(비밀번호 재설정, [09](09-login.md) §5). 화면에 까닭을 보인다. 지켜보기가 멈춘 말에는 사용자가 할 수 있는 일을 한 줄 붙인다(볼 수 없으면 다른 주소로, 없는 주소면 맞는 주소로 다시 부탁).
 - 연속 5번 실패하면 멈추고 알린다(06 §5).
 - 다시 켜면 `baseline_at` 을 새로 잡는다. 그 앞의 메일·일정·값 변화는 신호가 아니다. 단 `below`·`stock` 은 지금 조건이 맞으면 알린다.
 - `below` 를 고쳐도 `baseline_at` 을 새로 잡는다. 켜져 있으면 바로 확인하고(`next_check_at` 을 지금으로), 그때 돌던 확인의 결과는 버린다.

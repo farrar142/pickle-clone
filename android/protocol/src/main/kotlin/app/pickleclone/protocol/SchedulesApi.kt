@@ -39,6 +39,8 @@ data class Schedule(
     val version: Int,
     /** 브리핑만: 오늘 것은 이미 보냈다. */
     val sentToday: Boolean = false,
+    /** 서버가 멈춘 까닭. 사용자가 멈춘 것에는 없다. */
+    val pausedReason: String? = null,
 )
 
 @Serializable

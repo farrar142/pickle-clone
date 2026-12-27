@@ -252,6 +252,8 @@ export const permissionRules = pgTable(
     // 쓰지 않는다(「PC 파일 읽음」은 넘기지 않는다). 배포 중 앞 이미지가 읽어 열은 남긴다.
     pcRead: boolean('pc_read').notNull().default(false),
     outsideAt: bigint('outside_at', { mode: 'number' }),
+    /** 비밀번호를 다시 정해 멈춘 때(명세 09 §5). 있으면 프롬프트에 싣지 않는다. 앱에서 다시 켠다. */
+    pausedAt: ts('paused_at'),
     createdAt: createdAt(),
   },
   (t) => [unique('permission_rules_user_no_key').on(t.userId, t.no)],
@@ -762,6 +764,8 @@ export const schedules = pgTable(
     anchorDay: integer('anchor_day'),
     nextAt: ts('next_at'),
     state: text('state').$type<'on' | 'paused' | 'ended'>().notNull().default('on'),
+    /** 사용자가 멈춘 것이 아닐 때의 까닭(명세 09 §5). `state='paused'` 일 때만 뜻이 있다. */
+    pausedReason: text('paused_reason').$type<'reset'>(),
     version: integer('version').notNull().default(0),
     target: jsonb('target'),
     expiresAt: ts('expires_at'),
@@ -824,7 +828,7 @@ export const automations = pgTable(
     /** `@pickle/protocol` 의 `AutomationOptions`. */
     options: jsonb('options').notNull(),
     state: text('state').$type<'on' | 'paused' | 'ended'>().notNull().default('on'),
-    pausedReason: text('paused_reason').$type<'user' | 'login' | 'code' | 'blocked' | 'robots' | 'gone' | 'unreadable' | 'computer_limit' | 'failures' | 'disconnected'>(),
+    pausedReason: text('paused_reason').$type<'user' | 'login' | 'code' | 'blocked' | 'robots' | 'gone' | 'unreadable' | 'computer_limit' | 'failures' | 'disconnected' | 'reset'>(),
     waiting: text('waiting').$type<'access' | 'reauth' | 'reading_off'>(),
     version: integer('version').notNull().default(0),
     /** 첫 확인이 성공한 때. 비어 있으면 「확인중」이다. */
@@ -936,6 +940,8 @@ export const calls = pgTable(
     id: id(),
     userId: userRef('user_id'),
     kind: text('kind').$type<'user' | 'phone'>().notNull(),
+    /** 걸거나 받은 로그인 세션. 그 세션이 끊기면 통화도 끊는다(명세 09 §5). 아직 받지 않은 전화는 비어 있다. */
+    sessionId: uuid('session_id'),
     status: text('status').$type<'starting' | 'active' | 'ended'>().notNull().default('starting'),
     endReason: text('end_reason'),
     /** 음성 에이전트가 10초마다 갱신한다. */

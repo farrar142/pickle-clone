@@ -1,8 +1,9 @@
-import { and, eq, ne } from 'drizzle-orm';
-import { calls, permissionRequests } from '@pickle/db';
-import { announcePermissionAnswer, applyPermissionAnswerTx, closeCall } from '@pickle/events';
+import { and, eq } from 'drizzle-orm';
+import { permissionRequests } from '@pickle/db';
+import { announcePermissionAnswer, applyPermissionAnswerTx } from '@pickle/events';
 import { revokeLoginState } from '@pickle/vault';
 import type { AppContext } from '../app.js';
+import { closeCutCalls } from '../callCut.js';
 
 const STOPPED_TEXT = '로그인 정보가 바뀌어 그만뒀어요';
 
@@ -10,12 +11,7 @@ const STOPPED_TEXT = '로그인 정보가 바뀌어 그만뒀어요';
 export async function announceAccountCut(ctx: AppContext, userId: string, pcIds: string[]): Promise<void> {
   const { db, redis } = ctx;
   for (const id of pcIds) await ctx.pcHub?.revoke(userId, id);
-  // 붙어 있는 통화는 세션을 끊어도 남는다.
-  const { rooms } = ctx;
-  if (rooms) {
-    const live = await db.select({ id: calls.id }).from(calls).where(and(eq(calls.userId, userId), ne(calls.status, 'ended')));
-    for (const c of live) await closeCall({ db, redis, rooms }, c.id, 'user', ctx.now()).catch((e: unknown) => console.error(JSON.stringify({ event: 'call_close_failed', error: (e as Error).name })));
-  }
+  await closeCutCalls(ctx, userId, 'all');
   await revokeLoginState(redis, userId);
   // 지우기가 실패해도 worker 의 1분 정리가 위임 기한을 보고 지운다.
   await ctx.vault?.loginStates.delete({ userId }).catch((e: unknown) => console.error(JSON.stringify({ event: 'login_state_delete_failed', error: (e as Error).name })));

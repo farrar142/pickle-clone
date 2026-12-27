@@ -535,7 +535,7 @@ stateDiagram-v2
 | `sync_jobs` | `connection_id`, `kind`, `status`, `pending_ids`, `total`, `done`, `failures` |
 | `memories` | `user_id`, `kind`, `text`, `text_hash`, `source`, `connection_id`(끊으면 비움), `observed_at`, `last_seen_at`, `expires_at`, `confirmed_at`, `deleted_at`(지우면 `text` 를 비움) |
 | `pending_actions` | `user_id`, `kind`(`connect`·`calendar_add`·`automation_offer`, 마지막은 마이그레이션 0031), `payload`, `state`(`open`→`approved`→`done`·`failed`, `open`→`dismissed`·`expired`, `failed`→`approved`), `version`, `task_id`, `expires_at` |
-| `schedules` | `user_id`, `kind`(`task`·`briefing`·`check_reply`·`reminder`), `made_by`(`user`·`pickle`), `title`, `instruction`, `rule`, `anchor_day`, `next_at`, `state`, `version`, `target`, `expires_at`, `failures`, `deleted_at` |
+| `schedules` | `user_id`, `kind`(`task`·`briefing`·`check_reply`·`reminder`), `made_by`(`user`·`pickle`), `title`, `instruction`, `rule`, `anchor_day`, `next_at`, `state`, `paused_reason`(재설정으로 멈춘 것, [09](09-login.md) §5), `version`, `target`, `expires_at`, `failures`, `deleted_at` |
 | `schedule_runs` | `schedule_id`, `slot`(유일 짝), `status`, `task_id`, `summary`, `deliver_at`, `heartbeat_at`, `started_at`, `finished_at` |
 | `explore_cards` | `user_id`, `group`, `title`, `body`, `message`, `created_on`, `dismissed_at`, `text_key` |
 | `cards` 바꿈 | `action_id`, `briefing_run_id` 를 더한다. `cards_owner_check` 는 `task_id`·`peer_errand_id`·`action_id`·`briefing_run_id` 가운데 정확히 하나. 실행 안에서 띄운 일정 카드도 `action_id` 만 둔다 |

@@ -168,7 +168,7 @@ private fun ScheduleList(list: List<Schedule>, automations: List<Automation>, on
             )
             for (s in rows) {
                 val by = if (s.madeBy == "pickle") stringResource(R.string.schedules_by_pickle) else null
-                ListRow(s.title, detail = listOfNotNull(whenText(s), by).joinToString(" · "), onClick = { onOpen(s.id) }, trailing = { Chevron() })
+                ListRow(s.title, detail = listOfNotNull(whenText(s), by, resetText(s)).joinToString(" · "), onClick = { onOpen(s.id) }, trailing = { Chevron() })
             }
             for (a in watchers) ListRow(a.title, detail = listOfNotNull(a.page, automationText(a)).joinToString("\n"), onClick = { onOpen(a.id) }, trailing = { Chevron() })
         }
@@ -215,7 +215,7 @@ private fun ScheduleDetail(server: ProactiveServer, s: Schedule, version: Int, r
             Text(s.title, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
             val by = if (s.madeBy == "pickle") stringResource(R.string.schedules_by_pickle) else null
             val paused = if (s.state == "paused") stringResource(R.string.schedules_paused) else null
-            Text(listOfNotNull(paused, whenText(s), by).joinToString(" · "), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(listOfNotNull(paused, resetText(s), whenText(s), by).joinToString(" · "), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (s.instruction.isNotBlank() && s.instruction != s.title) {
                 Text(s.instruction, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
             }
@@ -444,6 +444,10 @@ private fun whenText(s: Schedule): String {
         if (s.sentToday && until != null) stringResource(R.string.schedules_next, until) else until,
     ).joinToString(" · ")
 }
+
+/** 비밀번호를 다시 정해서 멈춘 것만 적는다. 스스로 멈춘 것과 갈린다. */
+@Composable
+private fun resetText(s: Schedule): String? = if (s.pausedReason == "reset") stringResource(R.string.automations_reason_reset) else null
 
 @Composable
 private fun cycleText(rule: ScheduleRule): String = when (rule.every) {

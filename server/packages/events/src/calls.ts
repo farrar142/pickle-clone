@@ -1,5 +1,5 @@
 // 통화의 상태 전이와 시한(명세 07 §5). 통화를 여는 api 와 음성 에이전트가 함께 쓴다.
-import { and, eq, inArray, ne, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNotNull, ne, sql } from 'drizzle-orm';
 import type { Redis } from 'ioredis';
 import { calls, phoneCalls, type DbExecutor } from '@pickle/db';
 import { CALL_LIMITS, type CallEndReason, type CallKind, type CallStatus } from '@pickle/protocol';
@@ -125,4 +125,24 @@ export async function closeCall({ db, redis, rooms }: CallDeps, callId: string, 
   // 방을 못 지워도 통화는 닫혔다(빈 방은 LiveKit 이 스스로 치운다).
   await rooms?.deleteRoom(callId).catch((e: unknown) => console.warn(JSON.stringify({ event: 'room_delete_failed', callId, error: e instanceof Error ? e.name : 'unknown' })));
   return true;
+}
+
+/** 어느 로그인 세션의 통화를 끊는가. `all` 은 다, `only` 는 그 세션들 것, `keep` 은 그 세션 것만 남긴다. */
+export type CallCut = 'all' | { only: string[] } | { keep: string };
+
+/**
+ * 로그인이 끊긴 세션의 열린 통화를 닫는다(명세 09 §5). 붙어 있는 통화는 세션을 폐기해도 남는다.
+ * 던지지 않는다: 통화를 못 닫아도 비밀번호 바꾸기·로그아웃은 된다.
+ */
+export async function closeSessionCalls(deps: CallDeps, userId: string, cut: CallCut, now: number): Promise<void> {
+  const failed = (e: unknown) => console.error(JSON.stringify({ event: 'call_close_failed', error: e instanceof Error ? e.name : 'unknown' }));
+  try {
+    const whose =
+      cut === 'all' ? undefined : 'only' in cut ? inArray(calls.sessionId, cut.only) : and(isNotNull(calls.sessionId), ne(calls.sessionId, cut.keep));
+    if (cut !== 'all' && 'only' in cut && cut.only.length === 0) return;
+    const live = await deps.db.select({ id: calls.id }).from(calls).where(and(eq(calls.userId, userId), ne(calls.status, 'ended'), whose));
+    for (const c of live) await closeCall(deps, c.id, 'user', now).catch(failed);
+  } catch (e) {
+    failed(e);
+  }
 }

@@ -29,7 +29,9 @@ import androidx.compose.runtime.key
 import app.pickleclone.protocol.MarkedRule
 import app.pickleclone.protocol.confirmRule
 import app.pickleclone.protocol.deleteRule
-import app.pickleclone.protocol.markedRules
+import app.pickleclone.protocol.RulesResponse
+import app.pickleclone.protocol.resumeRule
+import app.pickleclone.protocol.rules
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -177,6 +179,7 @@ private fun ConfirmRow(
     deleteWarning: String,
     onConfirm: () -> Unit,
     onDelete: () -> Unit,
+    confirmLabel: String = stringResource(R.string.memories_confirm),
 ) {
     var confirming by rememberSaveable(id) { mutableStateOf(false) }
     if (confirming) {
@@ -196,7 +199,7 @@ private fun ConfirmRow(
             if (meta != null) Text(meta, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Row(Modifier.fillMaxWidth()) {
-            if (confirmable) PickleButton(stringResource(R.string.memories_confirm), onConfirm, kind = ButtonKind.Text, enabled = enabled)
+            if (confirmable) PickleButton(confirmLabel, onConfirm, kind = ButtonKind.Text, enabled = enabled)
             Spacer(Modifier.weight(1f))
             PickleButton(stringResource(R.string.memories_delete), { confirming = true }, kind = ButtonKind.TextDanger, enabled = enabled)
         }
@@ -204,17 +207,17 @@ private fun ConfirmRow(
     }
 }
 
-/** 확인할 허락 예외. 표시 있는 것이 없으면(옛 서버 포함) 아무것도 그리지 않는다. */
+/** 확인할 허락 예외와 멈춘 허락 예외. 둘 다 없으면 아무것도 그리지 않는다. */
 @Composable
 private fun MarkedRules(server: ProactiveServer, modifier: Modifier) {
     val scope = rememberCoroutineScope()
     var version by remember { mutableIntStateOf(0) }
-    var rules by remember { mutableStateOf<List<MarkedRule>>(emptyList()) }
+    var found by remember { mutableStateOf(RulesResponse(emptyList())) }
     var saveFailed by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
 
     LaunchedEffect(server, version) {
-        (server.sessions.authorized { server.api.markedRules(it) } as? ApiResult.Ok)?.let { rules = it.value }
+        (server.sessions.authorized { server.api.rules(it) } as? ApiResult.Ok)?.let { found = it.value }
     }
 
     fun act(call: suspend (String) -> ApiResult<Unit>) {
@@ -228,16 +231,19 @@ private fun MarkedRules(server: ProactiveServer, modifier: Modifier) {
         }
     }
 
-    if (rules.isEmpty()) return
+    val (marked, paused) = found
+    if (marked.isEmpty() && paused.isEmpty()) return
     SecureScreen()
-    Column(modifier.verticalScroll(rememberScrollState())) {
+
+    @Composable
+    fun section(title: Int, rules: List<MarkedRule>, confirmLabel: Int, onConfirm: suspend (String, String) -> ApiResult<Unit>) {
+        if (rules.isEmpty()) return
         Text(
-            stringResource(R.string.rules_marked),
+            stringResource(title),
             modifier = Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal, vertical = PickleTheme.spacing.sm),
             style = MaterialTheme.typography.titleSmall,
             color = MaterialTheme.colorScheme.onSurface,
         )
-        if (saveFailed) ErrorBox(stringResource(R.string.memories_save_failed), Modifier.padding(PickleTheme.spacing.screenHorizontal))
         rules.forEach { rule ->
             key(rule.id) {
                 ConfirmRow(
@@ -248,11 +254,18 @@ private fun MarkedRules(server: ProactiveServer, modifier: Modifier) {
                     enabled = !busy,
                     deleteTitle = stringResource(R.string.rules_delete_confirm),
                     deleteWarning = stringResource(R.string.rules_delete_warning),
-                    onConfirm = { act { server.api.confirmRule(it, rule.id) } },
+                    onConfirm = { act { onConfirm(it, rule.id) } },
                     onDelete = { act { server.api.deleteRule(it, rule.id) } },
+                    confirmLabel = stringResource(confirmLabel),
                 )
             }
         }
+    }
+
+    Column(modifier.verticalScroll(rememberScrollState())) {
+        if (saveFailed) ErrorBox(stringResource(R.string.memories_save_failed), Modifier.padding(PickleTheme.spacing.screenHorizontal))
+        section(R.string.rules_paused, paused, R.string.rules_resume) { token, id -> server.api.resumeRule(token, id) }
+        section(R.string.rules_marked, marked, R.string.memories_confirm) { token, id -> server.api.confirmRule(token, id) }
     }
 }
 

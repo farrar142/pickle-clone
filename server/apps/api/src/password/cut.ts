@@ -1,5 +1,5 @@
 import { and, eq, inArray, isNull, ne, or, sql } from 'drizzle-orm';
-import { authCodes, authIdentities, authTickets, devices, passwordCredentials, pcPairings, pcs, phoneCalls, sessions, tasks, trustedDevices, users, vaultKeys, type Db, type DbExecutor } from '@pickle/db';
+import { authCodes, authIdentities, authTickets, devices, passwordCredentials, pcPairings, pcs, phoneCalls, recoveryCodes, sessions, tasks, trustedDevices, users, vaultKeys, type Db, type DbExecutor } from '@pickle/db';
 import { publishSessionCut } from '@pickle/events';
 import type { Redis } from 'ioredis';
 import { cutLive } from '../liveCut.js';
@@ -54,4 +54,30 @@ export async function cutGrants(tx: DbExecutor, userId: string, at: Date): Promi
     .set({ interrupt: { kind: 'cancel', texts: [] } })
     .where(and(eq(tasks.userId, userId), inArray(tasks.status, ['queued', 'provisioning', 'running', 'awaiting_permission']), sql`coalesce(${tasks.interrupt}->>'kind', '') <> 'sealed'`));
   return gone.map((p) => p.id);
+}
+
+/**
+ * 이메일 로그인을 지운다(`account remove-email`, 명세 09 §9). 비밀번호·복구 코드·믿는 기기·그 방법으로 연 세션을 함께 정리한다.
+ * 다른 로그인 방법이 없으면 지우지 않고 null. 방식을 적기 전의 세션은 어느 것인지 몰라 함께 끊는다.
+ * 커밋한 뒤 `announceSignInCut` 을 부른다.
+ */
+export async function removeEmailLogin(tx: DbExecutor, userId: string, email: string, at: Date): Promise<{ sessionIds: string[]; remaining: string[] } | null> {
+  await lockUser(tx, userId);
+  const identities = await tx.select({ provider: authIdentities.provider, email: authIdentities.email }).from(authIdentities).where(eq(authIdentities.userId, userId));
+  const others = identities.filter((i) => i.provider !== 'password');
+  if (others.length === 0 || others.length === identities.length) return null;
+  const revoked = await tx
+    .update(sessions)
+    .set({ revokedAt: at })
+    .where(and(eq(sessions.userId, userId), isNull(sessions.revokedAt), or(isNull(sessions.method), eq(sessions.method, 'password'))))
+    .returning({ id: sessions.id, deviceId: sessions.deviceId });
+  const deviceIds = revoked.flatMap((r) => (r.deviceId ? [r.deviceId] : []));
+  if (deviceIds.length > 0) await tx.update(devices).set({ fcmToken: null }).where(and(eq(devices.userId, userId), inArray(devices.id, deviceIds)));
+  await tx.delete(trustedDevices).where(eq(trustedDevices.userId, userId));
+  await tx.delete(recoveryCodes).where(eq(recoveryCodes.userId, userId));
+  await tx.delete(authCodes).where(or(eq(authCodes.userId, userId), eq(authCodes.email, email)));
+  await tx.delete(passwordCredentials).where(eq(passwordCredentials.userId, userId));
+  await tx.delete(authIdentities).where(and(eq(authIdentities.userId, userId), eq(authIdentities.provider, 'password')));
+  const remaining = [...new Set(others.flatMap((i) => (i.email && i.email.toLowerCase() !== email ? [i.email] : [])))];
+  return { sessionIds: revoked.map((r) => r.id), remaining };
 }

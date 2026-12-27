@@ -3,6 +3,7 @@ package app.pickleclone
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
@@ -116,6 +117,8 @@ class MemoriesScreenTest {
         assertEquals(0, requests("DELETE").size)
         rule.onAllNodesWithText("삭제")[1].performClick()
         await { requests("DELETE").size == 1 }
+        // 답을 받기 전의 단추는 눌리지 않는다.
+        await { runCatching { rule.onNodeWithText("모두 삭제").assertIsEnabled() }.isSuccess }
 
         rule.onNodeWithText("모두 삭제").performClick()
         rule.onNodeWithText("메일·일정에서 알게 된 1개를 모두 삭제할까요?").assertExists()
@@ -166,5 +169,20 @@ class MemoriesScreenTest {
         rule.onNodeWithText("맞아요").performClick()
         await { rule.onAllNodesWithText("확인할 허락 예외").fetchSemanticsNodes().isEmpty() }
         assertEquals("/v1/rules/r1/confirm", requests("POST").single().path)
+    }
+
+    @Test
+    fun 비밀번호를_다시_정해_멈춘_예외는_따로_보이고_다시_켠다() {
+        fake.on("GET", "/v1/schedules", """{"schedules":[]}""")
+        fake.on("GET", "/v1/rules", """{"rules":[],"paused":[{"id":"r1","text":"이 가게는 묻지 마","confirmable":true}]}""")
+        fake.on("POST", "/v1/rules/r1/resume", "", 204)
+        show()
+        awaitText("비밀번호를 다시 정해서 멈춘 허락 예외")
+        rule.onNodeWithText("확인할 허락 예외").assertDoesNotExist()
+
+        fake.on("GET", "/v1/rules", """{"rules":[],"paused":[]}""")
+        rule.onNodeWithText("다시 켜기").performClick()
+        await { rule.onAllNodesWithText("이 가게는 묻지 마").fetchSemanticsNodes().isEmpty() }
+        assertEquals("/v1/rules/r1/resume", requests("POST").single().path)
     }
 }

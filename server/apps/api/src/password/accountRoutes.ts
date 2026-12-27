@@ -19,6 +19,8 @@ import {
   useRecoveryCode,
   type AuthCodes,
 } from './codes.js';
+import { announceResetHold, holdForResetTx } from '@pickle/events';
+import { closeCutCalls } from '../callCut.js';
 import { announceAccountCut } from './accountCut.js';
 import { announceSignInCut, cutGrants, cutSignIns, lockUser, setPasswordHash } from './cut.js';
 import { clientKey, DAY, MINUTE, tooMany, type AuthLimits } from './limits.js';
@@ -103,14 +105,16 @@ export function registerAccountRoutes(app: FastifyInstance, ctx: AppContext, par
       await setPasswordHash(tx, userId, passwordHash, at);
       const sessionIds = await cutSignIns(tx, userId, at);
       const pcIds = await cutGrants(tx, userId, at);
+      const held = await holdForResetTx(tx, userId, at);
       // 앞의 복구 코드는 누가 가졌는지 알 수 없다: 모두 버리고 새로 준다.
       const recoveryCodes = await newRecoveryCodes(tx, userId);
       const trustToken = await trustDevice(tx, userId, device.id, at);
       const session = await issueSession({ ...ctx, db: tx as unknown as Db }, userId, device, 'password');
-      return { sessionIds, pcIds, body: { ...session, trustToken, recoveryCodes } };
+      return { sessionIds, pcIds, held, body: { ...session, trustToken, recoveryCodes } };
     });
     await announceSignInCut(db, ctx.redis, userId, done.sessionIds);
     await announceAccountCut(ctx, userId, done.pcIds);
+    await announceResetHold(db, ctx.redis, userId, done.held);
     await notice(passwordChangedMail(email), userId);
     return done.body;
   });
@@ -209,6 +213,7 @@ export function registerAccountRoutes(app: FastifyInstance, ctx: AppContext, par
       return { sessionIds, recoveryCodes, trustToken: mine?.deviceId ? await trustDevice(tx, userId, mine.deviceId, at) : null };
     });
     await announceSignInCut(db, ctx.redis, userId, done.sessionIds);
+    await closeCutCalls(ctx, userId, { keep: sessionId });
     await notice(passwordChangedMail(email), userId);
     return { trustToken: done.trustToken, recoveryCodes: done.recoveryCodes };
   });
