@@ -1,5 +1,7 @@
 package app.pickleclone.ui.proactive
 
+import app.pickleclone.ui.resources.not_yet_ios
+import app.pickleclone.ui.LocalNotYet
 import app.pickleclone.ui.BackHandler
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -59,6 +61,10 @@ fun ConnectOverlay(vault: Vault?) {
                 if (open.provider == ConnectRequest.NAVER) NaverConnect(vault, open, flow::close) else ConnectConsent(vault, open, flow::close)
             }
         }
+    }
+    // 보관함이 없는 앱은 「연결」을 눌러도 열 화면이 없다.
+    if (vault == null && open != null && LocalNotYet.current) {
+        PickleConfirmDialog(stringResource(Res.string.not_yet_ios), confirm = null, onConfirm = {}, onDismiss = flow::close)
     }
     problem?.let {
         val title = flow.account?.let { account -> stringResource(Res.string.connect_problem_account_title, account) } ?: stringResource(Res.string.connect_problem_title)
