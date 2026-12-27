@@ -234,6 +234,14 @@ for (const n of ["api", "worker", "voice"]) if (s[n].environment.ANTHROPIC_BASE_
 for (const n of ["worker", "voice"]) {
   if (!s[n].depends_on["dev-llm"]) fail(`스테이징 ${n} 가 dev-llm 에 걸려 있지 않다`);
 }
+// 이메일 가입·로그인: 메일은 안의 메일함으로만 가고, 메일함은 스테이징 바인드 주소에만 연다.
+const mail = { LOGIN_METHODS: "oidc,password", MAIL_PRESET: "custom", MAIL_HOST: "mailpit", MAIL_PORT: "1025", MAIL_TLS: "none", MAIL_USER: "", MAIL_PASSWORD: "" };
+for (const [k, v] of Object.entries(mail)) if (s.api.environment[k] !== v) fail(`스테이징 api 의 ${k} 가 다르다`);
+if (!s.api.depends_on.mailpit) fail("스테이징 api 가 mailpit 에 걸려 있지 않다");
+const box = s.mailpit?.ports ?? [];
+if (box.length !== 1 || box[0].host_ip !== "127.0.0.1" || String(box[0].published) !== "55408" || box[0].target !== 8025) fail("스테이징 mailpit 은 바인드 주소의 55408 만 연다: " + JSON.stringify(box));
+const published = Object.values(s).flatMap((v) => (v.ports ?? []).map((p) => `${p.published}/${p.protocol}`));
+if (new Set(published).size !== published.length) fail("스테이징의 여는 포트가 겹친다: " + published.sort());
 ' "$staging_cfg"
 # 스테이징의 리뷰용 「진짜 모델」(docs/staging.md): 내부 토큰이 없으면 가짜 모델뿐이고, 넣으면 다리를 가리키되 구독 토큰은 다리만 받는다.
 printf 'CLAUDE_CODE_OAUTH_TOKEN=marker-oauth\n' >"$tmp/.env.claude-bridge.on"
