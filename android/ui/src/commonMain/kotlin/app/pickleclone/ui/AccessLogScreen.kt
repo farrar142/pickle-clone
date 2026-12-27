@@ -1,5 +1,6 @@
 package app.pickleclone.ui
 
+import app.pickleclone.vault.withoutSymbols
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -436,7 +437,7 @@ fun rowDetail(memo: String): String {
 
 /** 작업 제목은 부탁한 말이라 이모지와 주소가 섞인다. 둘을 빼고 길면 줄인다. */
 private fun shortTask(title: String): String {
-    val plain = title.replace(ADDRESS, " ").replace(SYMBOLS, "").replace(SPACES, " ").trim()
+    val plain = title.replace(ADDRESS, " ").withoutSymbols().replace(SPACES, " ").trim()
     val name = plain.ifEmpty { title }
     return if (name.codePointLength() <= TASK_MAX) name else name.takeCodePoints(TASK_MAX).trimEnd() + "…"
 }
@@ -445,7 +446,6 @@ private const val TASK_MAX = 24
 private const val VIA = "를 거쳐 "
 private val TASK_MEMO = Regex("「(.+)」 작업에서 (.+?)(?:에 저장한 값을 넣음| 로그인 상태를 (?:되살림|남김))")
 private val ADDRESS = Regex("(https?://[^\\s가-힣]+|(?<![A-Za-z0-9.-])([A-Za-z0-9-]+\\.)+[A-Za-z]{2,}(/[^\\s가-힣]*)?)(\\s?(에서|으로|에|로|의)(?=\\s|$))?")
-private val SYMBOLS = Regex("[\\p{So}\\p{Sk}\\x{FE0F}\\x{200D}]")
 private val SPACES = Regex("\\s+")
 
 private val OLD_MEMO = Regex("」 작업에서 ([^ ]+)에 저장한 값을 넣음$")

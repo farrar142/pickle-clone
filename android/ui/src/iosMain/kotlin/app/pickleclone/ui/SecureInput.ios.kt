@@ -2,9 +2,9 @@ package app.pickleclone.ui
 
 import androidx.compose.runtime.Composable
 
-// 아이폰의 캡처 가리기는 #991 에서 채운다.
+// 아이폰에서 Compose 입력칸은 자동 채우기 대상이 아니라 가리기만 하면 된다.
 @Composable
-actual fun SecureScreen() = Unit
+actual fun SecureScreen() = CaptureBlock()
 
 // 자동 고침을 끈 입력칸은 iOS 키보드가 배우지 않는다.
 @Composable
