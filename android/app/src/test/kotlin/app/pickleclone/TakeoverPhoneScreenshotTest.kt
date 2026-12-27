@@ -104,8 +104,9 @@ class TakeoverPhoneScreenshotTest {
         }
     }
 
-    private fun shoot(name: String, waitFor: String? = null, content: @Composable () -> Unit) {
-        rule.runOnIdle { shown = name to content }
+    /** [slot] 이 같은 화면들은 컴포지션을 이어 쓴다. */
+    private fun shoot(name: String, waitFor: String? = null, slot: String = name, content: @Composable () -> Unit) {
+        rule.runOnIdle { shown = slot to content }
         if (waitFor != null) await(waitFor)
         save(name)
     }
@@ -154,7 +155,8 @@ class TakeoverPhoneScreenshotTest {
         fun screen(name: String, answer: String, text: String) {
             status(answer)
             rule.runOnIdle { takeovers.show(requestId, "checkout.shop.example") }
-            shoot(name, text) { TakeoverHost(takeovers, now = { 0 }) }
+            // 앱처럼 TakeoverHost 하나를 쓴다. 새로 만들면 앞 host 의 WebView 가 쓴 토큰을 다시 열려다 2초 뒤에야 새 주소를 받는다.
+            shoot(name, text, slot = "takeover") { TakeoverHost(takeovers, now = { 0 }) }
         }
         screen("takeover-opening", "preparing", "화면을 여는 중")
         rule.runOnIdle { takeovers.hide() }

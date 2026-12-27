@@ -23,7 +23,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import org.jetbrains.compose.resources.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
@@ -61,14 +60,18 @@ import app.pickleclone.ui.peer.ProposalLine
 import app.pickleclone.ui.peer.peerResultKind
 import app.pickleclone.ui.proactive.ProactiveCard
 import app.pickleclone.ui.proactive.proactiveCardFor
+import app.pickleclone.ui.resources.Res
+import app.pickleclone.ui.resources.permission_answer_waiting
 import app.pickleclone.vault.Vault
-import java.time.Instant
-import java.time.ZoneOffset
-import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.delay
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import org.jetbrains.compose.resources.painterResource
+import org.jetbrains.compose.resources.stringResource
+import java.time.Instant
+import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
 
 /** 채팅 안 카드가 쓰는 것: 번들 모음, 지금(서버 시각 기준), 카드 안 동작. */
 data class CardsUi(
@@ -337,7 +340,7 @@ private fun PermissionCard(
             } else {
                 ResultLine(
                     ResultKind.Waiting,
-                    stringResource(if (requestId in chat.answerReceived) R.string.permission_answer_waiting else R.string.permission_answer_sending),
+                    if (requestId in chat.answerReceived) stringResource(Res.string.permission_answer_waiting) else stringResource(R.string.permission_answer_sending),
                 )
             }
         } else if (open && requestId != null && requestId in chat.answerFailed) {

@@ -2,8 +2,6 @@ package app.pickleclone.protocol
 
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
-import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.RequestBody.Companion.toRequestBody
 
 // 타입은 서버의 `packages/protocol/src/calls.ts` 를 따른다(명세 07 §13).
 
@@ -18,9 +16,8 @@ data class PickleVoices(val voices: List<CallVoice> = emptyList(), val voice: St
 private data class VoiceRequest(val voice: String)
 
 suspend fun PickleApi.pickleVoices(accessToken: String): ApiResult<PickleVoices> =
-    send(authorizedGet("v1/pickle/voice", accessToken)) { WireJson.decodeFromString<PickleVoices>(it) }
+    get("v1/pickle/voice", accessToken) { WireJson.decodeFromString<PickleVoices>(it) }
 
 suspend fun PickleApi.setPickleVoice(accessToken: String, voice: String): ApiResult<Unit> {
-    val body = WireJson.encodeToString(VoiceRequest(voice)).toRequestBody("application/json".toMediaType())
-    return send(authorizedGet("v1/pickle/voice", accessToken).newBuilder().put(body).build()) { }
+    return put("v1/pickle/voice", WireJson.encodeToString(VoiceRequest(voice)), accessToken) { }
 }

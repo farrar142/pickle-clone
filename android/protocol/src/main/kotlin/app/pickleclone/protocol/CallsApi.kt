@@ -18,11 +18,11 @@ data class CallJoin(val callId: String, val url: String, val token: String)
 private data class CallEndRequest(val reason: String)
 
 suspend fun PickleApi.callAvailability(accessToken: String): ApiResult<CallAvailability> =
-    send(authorizedGet("v1/calls/availability", accessToken)) { WireJson.decodeFromString<CallAvailability>(it) }
+    get("v1/calls/availability", accessToken) { WireJson.decodeFromString<CallAvailability>(it) }
 
 suspend fun PickleApi.createCall(accessToken: String): ApiResult<CallJoin> =
-    send(post("v1/calls", "{}", accessToken)) { WireJson.decodeFromString<CallJoin>(it) }
+    post("v1/calls", "{}", accessToken) { WireJson.decodeFromString<CallJoin>(it) }
 
 /** 여러 번 불러도 같다. */
 suspend fun PickleApi.endCall(accessToken: String, callId: String, reason: String): ApiResult<Unit> =
-    send(post("v1/calls/$callId/end", WireJson.encodeToString(CallEndRequest(reason)), accessToken)) { }
+    post("v1/calls/$callId/end", WireJson.encodeToString(CallEndRequest(reason)), accessToken) { }

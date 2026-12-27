@@ -13,44 +13,15 @@ import kotlinx.coroutines.withContext
 import app.pickleclone.crypto.randomBytes
 import app.pickleclone.protocol.ApiResult
 import app.pickleclone.protocol.SessionManager
-import java.security.SecureRandom
-import java.time.Instant
-import java.time.YearMonth
-import java.time.ZoneId
-
-enum class VaultError {
-    Network,
-    /** 서버·노드가 거절했거나 답을 확인하지 못했다. */
-    Failed,
-    /** 이 기기의 키를 만들거나 읽지 못했다. 다시 해 볼 수 있다. */
-    Device,
-    /** 이 기기의 키가 없거나 서버의 키와 다르다. */
-    NoKey,
-    /** 키를 바꾸려면 다시 로그인해야 한다. */
-    Reauth,
-    /** 사용자가 넣은 값이 저장할 수 있는 꼴이 아니다. */
-    Invalid,
-    /** 접근이 꺼져 있다. 켜고 다시 한다. */
-    AccessOff,
-    /** 번호와 유효기간이 같은 카드를 이미 저장했다. */
-    CardExists,
-    /** 입력 카드의 답을 보냈으나 카드가 먼저 닫혀 있었다. */
-    NotApplied,
-}
-
-/** 서버 키와 이 기기 키를 맞춰 본 것(명세 §2 「키 설정 화면」). */
-enum class KeyState { NoServerKey, Mismatch, Ready }
+import kotlin.concurrent.Volatile
+import kotlin.time.Clock
+import kotlin.time.Instant
+import kotlinx.coroutines.IO
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.YearMonth
+import kotlinx.datetime.toLocalDateTime
 
 class VaultStatus(val key: KeyState, val overview: VaultOverview)
-
-sealed interface VaultResult<out T> {
-    data class Ok<T>(val value: T) : VaultResult<T>
-
-    data class Failed(val error: VaultError) : VaultResult<Nothing>
-}
-
-/** 연결에 실어 보내는 암호화 기록과 그 서명. */
-class SealedConnection(val record: VaultRecord, val bind: String)
 
 /**
  * 접근 기록 화면이 보는 것. [setting] 이 null 이거나 꺼져 있으면 「접근이 꺼져 있어요」.
@@ -64,28 +35,6 @@ class AccessReport(
     val incomplete: Boolean,
     val items: List<VaultItemView>,
 )
-
-/** 「새 키 만들기」를 확인한 사람. 다시 로그인하고 돌아오면 이어서 만든다. */
-data class PendingKey(val userId: String, val atMs: Long)
-
-/** 입력칸에서 받은 카드. 로그·오류 글에 값이 나오지 않는다. */
-/** 키를 만들면 무엇을 지키게 되는가. */
-enum class SetupSubject { LOGIN, CARD, SECRET }
-
-class CardInput(val number: String, val expiry: String, val cvc: String, val holder: String) {
-    override fun toString(): String = "CardInput"
-}
-
-interface PendingKeyStore {
-    var pending: PendingKey?
-}
-
-class MemoryPendingKeyStore : PendingKeyStore {
-    @Volatile override var pending: PendingKey? = null
-}
-
-/** 확인한 지 이 시간이 지나면 잊는다: 로그인을 그만둔 사람의 키를 뒤늦게 바꾸지 않는다. */
-const val PENDING_KEY_MS = 10 * 60_000L
 
 /** 앱이 받는 노드는 빌드 설정이 정한다. 서버 응답으로 바뀌지 않는다. */
 fun nodeVerifier(platform: String): NodeVerifier = when (platform) {
@@ -103,7 +52,7 @@ class Vault(
     private val keys: MasterKeyStore,
     private val verifier: NodeVerifier,
     private val pendingStore: PendingKeyStore = MemoryPendingKeyStore(),
-    private val now: () -> Long = System::currentTimeMillis,
+    private val now: () -> Long = { Clock.System.now().toEpochMilliseconds() },
     private val io: CoroutineDispatcher = Dispatchers.IO,
 ) {
     private val commands = Mutex()
@@ -436,7 +385,7 @@ class Vault(
         }
     }
 
-    private fun thisMonth() = YearMonth.from(Instant.ofEpochMilli(now()).atZone(ZoneId.systemDefault()))
+    private fun thisMonth() = Instant.fromEpochMilliseconds(now()).toLocalDateTime(TimeZone.currentSystemDefault()).let { YearMonth(it.year, it.month) }
 
     fun cardProblems(card: CardInput): Map<CardField, CardProblem> = cardProblems(card, thisMonth())
 
@@ -737,11 +686,16 @@ class Vault(
         const val WEEK_MS = 7 * 86_400_000L
         const val NAME_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
         val TOTP_KEY = Regex("[A-Z2-7]{16,128}=*")
-        val random = SecureRandom()
 
-        fun randomName(prefix: String) = prefix + String(CharArray(8) { NAME_CHARS[random.nextInt(NAME_CHARS.length)] })
+        /** 글자 수의 배수를 넘는 바이트는 버려 글자가 고르게 나오게 한다. */
+        fun randomName(prefix: String): String {
+            val limit = 256 - 256 % NAME_CHARS.length
+            val name = StringBuilder()
+            while (name.length < 8) {
+                randomBytes(16).map { it.toInt() and 0xff }.filter { it < limit }.take(8 - name.length)
+                    .forEach { name.append(NAME_CHARS[it % NAME_CHARS.length]) }
+            }
+            return prefix + name
+        }
     }
 }
-
-/** 저장하는 사이트: 앞의 `www.` 를 뗀다(명세 §5). 서버가 준 호스트는 이미 소문자 punycode 다. */
-fun storedSite(host: String): String = host.lowercase().removePrefix("www.")

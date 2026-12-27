@@ -9,7 +9,7 @@ import androidx.compose.ui.text.input.VisualTransformation
  * 숫자만 있는 값을 [breaks] 자리에서 [separator] 로 끊어 **보이기만** 한다. 값은 그대로다.
  * 구분자를 직접 넣은 값은 손대지 않는다.
  */
-internal data class DigitGroups(val breaks: List<Int>, val separator: Char) : VisualTransformation {
+data class DigitGroups(val breaks: List<Int>, val separator: Char) : VisualTransformation {
     override fun filter(text: AnnotatedString): TransformedText {
         val raw = text.text
         if (!raw.all { it in '0'..'9' }) return TransformedText(text, OffsetMapping.Identity)
@@ -30,5 +30,5 @@ internal data class DigitGroups(val breaks: List<Int>, val separator: Char) : Vi
     }
 }
 
-internal val CARD_NUMBER_GROUPS = DigitGroups(listOf(4, 8, 12, 16), ' ')
-internal val CARD_EXPIRY_GROUPS = DigitGroups(listOf(2), '/')
+val CARD_NUMBER_GROUPS = DigitGroups(listOf(4, 8, 12, 16), ' ')
+val CARD_EXPIRY_GROUPS = DigitGroups(listOf(2), '/')

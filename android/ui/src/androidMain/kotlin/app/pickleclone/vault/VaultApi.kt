@@ -1,24 +1,25 @@
 package app.pickleclone.vault
 
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
+import app.pickleclone.protocol.apiRequest
+import app.pickleclone.protocol.bearer
+import app.pickleclone.protocol.jsonBody
+import app.pickleclone.protocol.toResult
+import io.ktor.client.HttpClient
+import io.ktor.client.plugins.timeout
+import io.ktor.client.request.url
+import io.ktor.http.HttpMethod
+import io.ktor.http.URLBuilder
+import io.ktor.http.Url
+import io.ktor.http.appendPathSegments
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.serializer
 import app.pickleclone.protocol.ApiResult
 import app.pickleclone.protocol.ErrorEnvelope
 import app.pickleclone.protocol.WireJson
-import okhttp3.HttpUrl.Companion.toHttpUrl
-import okhttp3.MediaType.Companion.toMediaType
 import app.pickleclone.protocol.pickleHttpClient
-import okhttp3.OkHttpClient
-import java.util.concurrent.TimeUnit
-import okhttp3.Request
-import okhttp3.RequestBody.Companion.toRequestBody
-import java.io.IOException
 
 @Serializable
 data class VaultKeyView(val keyId: String, val signPk: String = "", val logPk: String = "")
@@ -106,13 +107,11 @@ private data class RecordsAnswer(val records: List<LogRecord>)
 private data class DismissBody(val reason: String)
 
 /** 서버가 답을 붙드는 한도(60초)보다 길다. */
-private const val HELD_ANSWER_SECONDS = 75L
+private const val HELD_ANSWER_MILLIS = 75_000L
 
 /** `/v1/vault` 아래의 호출(명세 03 §10). 값 평문은 싣지 않는다. 액세스 토큰 갱신은 부르는 쪽(`SessionManager`)이 맡는다. */
-class VaultApi(baseUrl: String, private val http: OkHttpClient = pickleHttpClient()) {
-    private val held = http.newBuilder().readTimeout(HELD_ANSWER_SECONDS, TimeUnit.SECONDS).build()
-    private val base = baseUrl.toHttpUrl()
-    private val jsonType = "application/json; charset=utf-8".toMediaType()
+class VaultApi(baseUrl: String, private val http: HttpClient = pickleHttpClient()) {
+    private val base = Url(baseUrl)
 
     suspend fun overview(token: String): ApiResult<VaultOverview> = get(token, "v1/vault", serializer())
 
@@ -126,13 +125,10 @@ class VaultApi(baseUrl: String, private val http: OkHttpClient = pickleHttpClien
         get(token, "v1/vault/nodes", serializer<Nodes>()).map { it.nodes }
 
     suspend fun nodeChallenge(token: String, node: String): ApiResult<String> =
-        send(request(token, "v1/vault/nodes", node, "challenge").post("{}".toRequestBody(jsonType)).build(), serializer<Challenge>()).map { it.challenge }
+        send(HttpMethod.Post, token, url("v1/vault/nodes", node, "challenge"), "{}", serializer<Challenge>()).map { it.challenge }
 
     suspend fun command(token: String, node: String, envelope: CommandEnvelope): ApiResult<SignedMessage> =
-        send(
-            request(token, "v1/vault/nodes", node, "commands").post(encode(CommandBody(envelope)).toRequestBody(jsonType)).build(),
-            serializer<CommandAnswer>(),
-        ).map { it.reply }
+        send(HttpMethod.Post, token, url("v1/vault/nodes", node, "commands"), encode(CommandBody(envelope)), serializer<CommandAnswer>()).map { it.reply }
 
     suspend fun logList(token: String, signed: SignedMessage): ApiResult<SignedMessage> =
         post(token, "v1/vault/log/list", encode(ListBody(signed)), serializer<ListAnswer>()).map { it.statement }
@@ -146,10 +142,10 @@ class VaultApi(baseUrl: String, private val http: OkHttpClient = pickleHttpClien
         post(token, "v1/vault/items", encode(item), serializer())
 
     suspend fun updateItem(token: String, id: String, item: SaveItemRequest): ApiResult<SavedItem> =
-        send(request(token, "v1/vault/items", id).put(encode(item).toRequestBody(jsonType)).build(), serializer())
+        send(HttpMethod.Put, token, url("v1/vault/items", id), encode(item), serializer())
 
     suspend fun deleteItem(token: String, id: String): ApiResult<Unit> =
-        send(request(token, "v1/vault/items", id).delete().build(), serializer<JsonObject>()).map { }
+        send(HttpMethod.Delete, token, url("v1/vault/items", id), null, serializer<JsonObject>()).map { }
 
     suspend fun complete(token: String, requestId: String, item: SaveItemRequest): ApiResult<Boolean> = completeWith(token, requestId, encode(item))
 
@@ -165,45 +161,34 @@ class VaultApi(baseUrl: String, private val http: OkHttpClient = pickleHttpClien
         completeWith(token, requestId, encode(CardSiteBody(bind)))
 
     suspend fun dismiss(token: String, requestId: String, reason: String): ApiResult<Boolean> =
-        answerCard(request(token, "v1/vault/requests", requestId, "dismiss").post(encode(DismissBody(reason)).toRequestBody(jsonType)).build())
+        answerCard(token, url("v1/vault/requests", requestId, "dismiss"), encode(DismissBody(reason)))
 
     private suspend fun completeWith(token: String, requestId: String, body: String): ApiResult<Boolean> =
-        answerCard(request(token, "v1/vault/requests", requestId, "complete").post(body.toRequestBody(jsonType)).build())
+        answerCard(token, url("v1/vault/requests", requestId, "complete"), body)
 
     /** 입력 카드의 답. 서버는 대화 차례가 카드를 정하는 동안 붙들 수 있다. 값은 누른 것이 반영됐는가. */
-    private suspend fun answerCard(request: Request): ApiResult<Boolean> =
-        send(request, serializer<JsonObject>(), held).map { (it["request"] as? JsonPrimitive)?.content != "closed" }
+    private suspend fun answerCard(token: String, url: Url, body: String): ApiResult<Boolean> =
+        send(HttpMethod.Post, token, url, body, serializer<JsonObject>(), HELD_ANSWER_MILLIS).map { (it["request"] as? JsonPrimitive)?.content != "closed" }
 
     private inline fun <reified T> encode(value: T): String = WireJson.encodeToString(serializer<T>(), value)
 
     /** `segments` 는 서버가 준 id 다. 한 조각으로 넣어 경로를 벗어나지 못하게 한다. */
-    private fun request(token: String, path: String, vararg segments: String): Request.Builder {
-        val url = base.newBuilder().addPathSegments(path)
-        segments.forEach { url.addPathSegment(it) }
-        return Request.Builder().url(url.build()).header("Authorization", "Bearer $token")
-    }
+    private fun url(path: String, vararg segments: String): Url =
+        URLBuilder(base).appendPathSegments(path.split('/')).appendPathSegments(segments.toList(), encodeSlash = true).build()
 
-    private suspend fun <T> get(token: String, path: String, type: KSerializer<T>) = send(request(token, path).get().build(), type)
+    private suspend fun <T> get(token: String, path: String, type: KSerializer<T>) = send(HttpMethod.Get, token, url(path), null, type)
 
     private suspend fun <T> post(token: String, path: String, body: String, type: KSerializer<T>) =
-        send(request(token, path).post(body.toRequestBody(jsonType)).build(), type)
+        send(HttpMethod.Post, token, url(path), body, type)
 
-    private suspend fun <T> send(request: Request, type: KSerializer<T>, client: OkHttpClient = http): ApiResult<T> = withContext(Dispatchers.IO) {
-        try {
-            client.newCall(request).execute().use { res ->
-                val body = res.body.string()
-                if (res.isSuccessful) {
-                    ApiResult.Ok(WireJson.decodeFromString(type, body))
-                } else {
-                    ApiResult.Failure(res.code, runCatching { WireJson.decodeFromString<ErrorEnvelope>(body).error }.getOrNull())
-                }
-            }
-        } catch (e: IOException) {
-            ApiResult.NetworkError(e)
-        } catch (e: SerializationException) {
-            ApiResult.NetworkError(e)
-        }
-    }
+    private suspend fun <T> send(method: HttpMethod, token: String, url: Url, body: String?, type: KSerializer<T>, socketTimeout: Long? = null): ApiResult<T> =
+        http.apiRequest({
+            this.method = method
+            url(url)
+            bearer(token)
+            body?.let { jsonBody(it) }
+            socketTimeout?.let { timeout { socketTimeoutMillis = it } }
+        }) { res -> res.toResult { WireJson.decodeFromString(type, it) } }
 
     private fun <T, R> ApiResult<T>.map(transform: (T) -> R): ApiResult<R> = when (this) {
         is ApiResult.Ok -> ApiResult.Ok(transform(value))

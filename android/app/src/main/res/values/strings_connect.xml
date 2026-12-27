@@ -80,7 +80,6 @@
 
     <string name="connect_failed_naver_email">네이버 메일 주소를 확인해 주세요.</string>
     <string name="connect_failed_too_many">너무 여러 번 시도했어요. 잠시 뒤에 다시 시도해 주세요.</string>
-    <string name="vault_log_connection">연결한 서비스</string>
     <string name="connect_reconnect_stopped">읽기가 멈췄어요. 다시 연결해 주세요.</string>
     <string name="connect_reconnect_mail">읽기가 멈췄어요. 메일을 켜지 못했어요. 다시 연결한 뒤 켜 주세요.</string>
     <string name="connect_reconnect_calendar">읽기가 멈췄어요. 캘린더를 켜지 못했어요. 다시 연결한 뒤 켜 주세요.</string>

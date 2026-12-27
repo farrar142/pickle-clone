@@ -187,6 +187,7 @@ dependencies {
     implementation(project(":interpreter"))
     implementation(project(":storage"))
     implementation(project(":vault"))
+    implementation(project(":ui"))
     implementation(libs.androidx.activity.compose)
     implementation(libs.compose.ui)
     implementation(libs.compose.material3)
@@ -204,6 +205,7 @@ dependencies {
     testImplementation(libs.junit)
     testImplementation(libs.robolectric)
     testImplementation(libs.okhttp.mockwebserver)
+    implementation(libs.okhttp)
     // 가짜 금고 노드가 명령을 풀고 답에 서명한다.
     testImplementation(libs.bouncycastle)
     testImplementation(libs.kotlinx.coroutines.test)

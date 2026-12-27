@@ -35,7 +35,7 @@ graph TD
 | storage | 저장소 인터페이스 | 지금 구현 그대로 | Keychain·파일 |
 | designsystem | 토큰·컴포넌트·글꼴·문구 | 글자 속성 | 글자 속성 |
 | interpreter | 카드 해석기 | 서버 시계 | |
-| ui | 화면 | | |
+| ui | 화면 | protocol 을 쓰는 코드(protocol 이 KMP 가 될 때까지) | |
 | app / iosApp | | 매니페스트·서비스·푸시 | 생명 주기·Swift 구현 |
 
 `iosApp` 은 저장소 루트의 Xcode 프로젝트다. `ui` 모듈이 생기기 전까지 `PickleShared` 프레임워크는 `interpreter` 가 만든다. 아이폰의 글자 속성은 시스템 ICU 로 읽는다.
@@ -82,7 +82,7 @@ QR 만들기(zxing)는 공통 라이브러리(qrose)로 바꾼다.
 
 | 지금 | 바꿀 것 |
 |---|---|
-| OkHttp 5 | Ktor 3.6.3. 안드로이드는 OkHttp 엔진, 아이폰은 Darwin 엔진 |
+| OkHttp 5 | Ktor 3.6.3. 안드로이드는 OkHttp 엔진, 아이폰은 Darwin 엔진. Ktor 가 끌어오는 OkHttp 5.5.1 은 compileSdk 37 이 필요해 5.3.2 로 고정한다 |
 | java.time | `kotlin.time` + kotlinx-datetime |
 | java.security·javax.crypto (protocol) | `crypto` 모듈의 암호 어댑터 |
 | org.json (storage) | 안드로이드 구현 안에 남는다 |
@@ -319,12 +319,15 @@ stateDiagram-v2
 
 ## 전송 계약
 
-Ktor 로 바꾸면서 두 엔진에서 같아야 하는 것. 안드로이드의 지금 값을 테스트로 고정한 뒤 바꾼다.
+Ktor 로 바꾸면서 두 엔진에서 같아야 하는 것. 안드로이드의 값은 `protocol` 의 `HttpContractTest`·`WebSocketContractTest` 와 `app` 의 `VaultApiTransportTest` 가 고정한다.
 
 - WebSocket ping 20초(엔진마다 설정).
 - HTTP 디스크 캐시를 끈다(Darwin 의 기본 세션 설정은 캐시를 쓴다).
 - 메시지 크기 상한을 명시한다(Darwin 의 `maximumMessageSize` 기본은 1 MiB).
-- 리다이렉트를 따를지와 연결·읽기 시간 초과 값을 명시한다.
+- 리다이렉트는 따른다. 연결 10초, 읽기·쓰기는 아무것도 오가지 않는 시간 10초. 입력 카드의 답만 75초.
+- 한 서버에 동시 요청 64개(Ktor OkHttp 엔진의 비동기 호출은 기본이 5개다).
+- `cancel()` 은 닫는 인사 없이 바로 버리고, 쌓인 말을 내보내지 않는다. Ktor 세션의 취소는 닫는 인사를 보내므로 엔진마다 소켓을 직접 버린다.
+- 재연결 간격은 1·2·4·8초, 그 뒤 15초.
 - 업그레이드를 포함한 모든 요청에 `X-Time-Zone`.
 - 업그레이드 응답 상태가 401 이면 4401 로 바꾼다. Ktor Darwin 엔진은 401 업그레이드를 실패로 알리지 않는다([KTOR-7363](https://youtrack.jetbrains.com/issue/KTOR-7363)).
 - 네트워크 예외를 분류하고 `CancellationException` 은 삼키지 않는다.

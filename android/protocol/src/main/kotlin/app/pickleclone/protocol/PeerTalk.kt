@@ -104,10 +104,10 @@ class ServerPeerTalk(private val api: PickleApi, private val sessions: SessionMa
     )
 
     private suspend fun <T> get(path: String, parse: (String) -> T): ApiResult<T> =
-        sessions.authorized { api.send(api.authorizedGet(path, it), parse) }
+        sessions.authorized { api.get(path, it, parse) }
 
     private suspend fun post(path: String, body: String = "{}"): ApiResult<Unit> =
-        sessions.authorized { api.send(api.post(path, body, it)) { } }
+        sessions.authorized { api.post(path, body, it) { } }
 
     override suspend fun errand(id: String) = get("v1/peer/errands/$id") { WireJson.decodeFromString<PeerErrand>(it) }
 

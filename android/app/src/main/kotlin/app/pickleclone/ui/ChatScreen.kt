@@ -22,7 +22,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalFocusManager
-import org.jetbrains.compose.resources.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -40,7 +39,11 @@ import app.pickleclone.designsystem.isLargeText
 import app.pickleclone.protocol.ChatItem
 import app.pickleclone.protocol.ChatState
 import app.pickleclone.protocol.ConnectionState
+import app.pickleclone.ui.resources.Res
+import app.pickleclone.ui.resources.vault_input_needed
 import app.pickleclone.vault.containsCardNumber
+import org.jetbrains.compose.resources.painterResource
+import org.jetbrains.compose.resources.stringResource
 
 /** 채팅 탭: 대화 상단·말풍선 목록·입력창. 다른 기능의 화면은 부르는 쪽이 슬롯으로 넣는다. */
 @Composable
@@ -105,11 +108,11 @@ private fun ChatHeader(pickleName: String?, state: ChatState, onProfile: (() -> 
     val takeover = waiting.all { it.bundleRef?.startsWith("takeover-card@") == true }
     val input = waiting.all { it.isInputCard || it.bundleRef?.startsWith("takeover-card@") == true }
     val asked = when {
-        takeover -> R.string.chat_takeover_needed
-        input -> R.string.vault_input_needed
-        else -> R.string.chat_ask_needed
+        takeover -> stringResource(R.string.chat_takeover_needed)
+        input -> stringResource(Res.string.vault_input_needed)
+        else -> stringResource(R.string.chat_ask_needed)
     }
-    val line = if (ask) stringResource(asked) else state.status ?: if (offline) stringResource(R.string.chat_offline) else null
+    val line = if (ask) asked else state.status ?: if (offline) stringResource(R.string.chat_offline) else null
     PickleHeader(pickleName ?: stringResource(R.string.app_name), status = line, ask = ask, onClick = onProfile)
 }
 
