@@ -91,6 +91,9 @@ sealed interface ChatEvent {
     data object SignedOut : ChatEvent
 }
 
+/** 끊긴 뒤 [attempt] 번째(1부터) 다시 붙기까지 기다리는 시간. 1·2·4·8초, 그 뒤 15초. */
+fun reconnectDelayMillis(attempt: Int): Long = minOf(1000L shl (attempt - 1).coerceAtMost(4), 15_000L)
+
 /**
  * 채팅 실시간 엔진. 상태는 한 코루틴(`run`)에서만 바꾼다 — 소켓 콜백과 화면 호출은 모두 받은편지함(`inbox`)으로 들어온다.
  *
@@ -107,7 +110,7 @@ class ChatEngine(
     private val outboxStore: OutboxStore = InMemoryOutboxStore(),
     private val newClientId: () -> String = { UUID.randomUUID().toString() },
     /** 다시 붙기 전 기다림(시험에서 바꾼다). `attempt` 는 1부터. */
-    private val backoff: suspend (attempt: Int) -> Unit = { delay(minOf(1000L shl (it - 1).coerceAtMost(4), 15_000L)) },
+    private val backoff: suspend (attempt: Int) -> Unit = { delay(reconnectDelayMillis(it)) },
     /** 폰의 지금(ms). 서버 시계와의 차이를 잴 때 쓴다(시험에서 바꾼다). */
     private val deviceNowMs: () -> Long = System::currentTimeMillis,
     /** 마지막으로 받은 대화 목록의 기기 보관. 오프라인으로 열어도 지난 대화를 보이는 데 쓴다(S23). */

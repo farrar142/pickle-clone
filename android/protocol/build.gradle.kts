@@ -30,6 +30,9 @@ dependencies {
     testImplementation(libs.junit)
     testImplementation(libs.okhttp.mockwebserver)
     testImplementation(libs.kotlinx.coroutines.test)
+    testImplementation(libs.ktor.server.cio)
+    testImplementation(libs.ktor.server.websockets)
+    testImplementation(kotlin("test-junit"))
 }
 
 // 서버와 같이 읽는 공용 시험 데이터.

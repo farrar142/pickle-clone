@@ -1,6 +1,6 @@
 package app.pickleclone.protocol
 
-import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
@@ -35,14 +35,14 @@ interface ChatTransport {
 /** 서버가 액세스 토큰 만료로 연결을 닫을 때 쓰는 코드. */
 const val CLOSE_TOKEN_EXPIRED = 4401
 
-/** `GET /v1/ws?after=` 에 OkHttp 로 붙는다. 앱 ping 은 20초(NPMplus 읽기 제한 60초 안). */
-class OkHttpChatTransport(
-    private val baseUrl: HttpUrl,
+/** `GET /v1/ws?after=` 에 붙는다. */
+class WebSocketChatTransport(
+    baseUrl: String,
     client: OkHttpClient = pickleHttpClient(),
-    pingSeconds: Long = 20,
+    pingMillis: Long = HttpDefaults.PING_INTERVAL_MILLIS,
 ) : ChatTransport {
-    private val http = client.newBuilder().pingInterval(pingSeconds, TimeUnit.SECONDS).build()
-
+    private val baseUrl = baseUrl.toHttpUrl()
+    private val http = client.newBuilder().pingInterval(pingMillis, TimeUnit.MILLISECONDS).build()
     override fun connect(after: Long?, accessToken: String, listener: ChatTransport.Listener): ChatTransport.Connection {
         val url = baseUrl.newBuilder().addPathSegments("v1/ws").apply { after?.let { addQueryParameter("after", it.toString()) } }.build()
         val request = Request.Builder().url(url).header("Authorization", "Bearer $accessToken").build()
