@@ -20,7 +20,7 @@ class SitesTest {
 
     @Test
     fun `what is not a site is refused`() {
-        listOf("", "localhost", "a..b", "ex ample.com", "가 나.example", "a_b.example", "☃.example", "aישראל.example", "가\u00A0.example", "10.0.0.1", "가".repeat(70) + ".example")
+        listOf("", "localhost", "a..b", "ex ample.com", "가 나.example", "a_b.example", "☃.example", "aישראל.example", "가\u00A0.example", "192.0.2.1", "가".repeat(70) + ".example")
             .forEach { assertNull(siteOf(it), it) }
     }
 }
