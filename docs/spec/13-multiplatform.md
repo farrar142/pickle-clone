@@ -38,7 +38,7 @@ graph TD
 | ui | 화면 | protocol 을 쓰는 코드(protocol 이 KMP 가 될 때까지) | |
 | app / iosApp | | 매니페스트·서비스·푸시 | 생명 주기·Swift 구현 |
 
-`iosApp` 은 저장소 루트의 Xcode 프로젝트다. `ui` 가 iOS 화면을 갖기 전까지 `PickleShared` 프레임워크는 `interpreter` 가 만든다. 아이폰의 글자 속성은 시스템 ICU 로 읽는다.
+`iosApp` 은 저장소 루트의 Xcode 프로젝트다. `PickleShared` 프레임워크는 `ui` 가 만들고 `interpreter` 를 함께 내보낸다. 아이폰의 글자 속성은 시스템 ICU 로 읽는다.
 
 `app` 은 안드로이드 앱 모듈로 남는다. applicationId, 서명, 컴포넌트 클래스가 여기 있다. `MainActivity` 와 컴포넌트 클래스는 `app` 에서 옮기지 않는다.
 
@@ -312,6 +312,7 @@ stateDiagram-v2
 
 ## 통화
 
+- iOS 의 `CallTransport` 는 `ui` 의 `EngineCallTransport` 다. Swift 는 LiveKit 방만 감싼 `CallEngine`(`iosApp/iosApp/LiveKitCallEngine.swift`)을 구현하고, 순서·권한·오류 판정은 Kotlin 이 한다. 통화 중 전화가 오면 `phone` 으로 끝낸다. 오디오 세션은 LiveKit SDK 가 켜고 되돌린다. SDK 버전은 `Package.resolved` 로 고정한다.
 - 첫 버전: 앱이 떠 있을 때의 통화와 연습 전화. 걸려 온 연습 전화는 지금처럼 서버 사건(`phone.changed`)으로 받는 화면이 열리므로 푸시 없이 된다.
 - 앱이 꺼졌을 때 울리는 것은 「계정이 생기면」이다.
 - 통화 중 앱을 나가도 이어지는 것은 배경 오디오 모드를 넣고, 실기기 확인은 「계정이 생기면」에서 한다.
