@@ -12,6 +12,10 @@ is_doc() {
 # 파일 하나가 어느 잡을 부르나: server·app·both·scripts(PR 에서 늘 도는 scripts 잡만)
 lane_of() {
   case "$1" in
+    # 앱 빌드가 읽는 deploy 파일(android/vault/build.gradle.kts). 아래의 deploy/* 보다 먼저 본다.
+    deploy/vault-node/upstream-commit) echo both ;;
+    # 앱에 닿지 않는 스테이징 확인·띄우기·배포 파일. scripts/staging 은 서버 시험이 읽고 서버 잡이 lint 한다.
+    scripts/staging/* | start.sh | docker-compose*.yml | deploy/*) echo server ;;
     server/* | pc/* | package.json | pnpm-*.yaml | tsconfig*.json | eslint.config.* | .dockerignore | compose.yaml) echo server ;;
     android/*) echo app ;;
     voice-gateway/*) echo scripts ;;

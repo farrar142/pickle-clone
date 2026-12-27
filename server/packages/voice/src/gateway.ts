@@ -1,6 +1,15 @@
 // 음성 게이트웨이의 상태·올리기(규약은 `voice-gateway/README.md`).
 import type { VoiceGateway } from './index.js';
 
+export class VoiceGatewayStatusError extends Error {
+  constructor(
+    path: string,
+    readonly status: number,
+  ) {
+    super(`voice gateway ${path}: ${status}`);
+  }
+}
+
 export class HttpVoiceGateway implements VoiceGateway {
   constructor(
     private readonly settings: { url: string; token: string },
@@ -14,7 +23,7 @@ export class HttpVoiceGateway implements VoiceGateway {
       headers: { authorization: `Bearer ${this.settings.token}`, ...(init.body ? { 'content-type': 'application/json' } : {}) },
       signal: AbortSignal.timeout(this.timeoutMs),
     });
-    if (!res.ok) throw new Error(`voice gateway ${path}: ${res.status}`);
+    if (!res.ok) throw new VoiceGatewayStatusError(path, res.status);
     return res;
   }
 

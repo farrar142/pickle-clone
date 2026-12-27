@@ -1,8 +1,9 @@
 import { and, eq, ne } from 'drizzle-orm';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { calls, events, phoneCalls } from '@pickle/db';
 import { activateCall, heartbeatCall } from '@pickle/events';
 import { loadCallSettings } from '@pickle/protocol';
+import { VoiceGatewayStatusError } from '@pickle/voice';
 import { LoopbackTransport, StubVoiceGateway } from '@pickle/voice/testing';
 import { sweepCalls } from '../src/routes/calls.js';
 import { bearer, createHarness, newSession, type Harness } from './helpers.js';
@@ -100,14 +101,25 @@ describe('통화 API', () => {
   it('게이트웨이가 꺼져 있으면 만들지 않는다', async () => {
     const me = await user(h);
     const health = gateway.health;
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    let failure: Error = new TypeError('fetch failed: http://gateway.example.com');
     gateway.health = async () => {
-      throw new Error('down');
+      throw failure;
     };
     try {
       expect((await me.call('GET', '/v1/calls/availability')).json().blocked).toBe('voice_unavailable');
       expect((await me.call('POST', '/v1/calls')).json().error.code).toBe('voice_unavailable');
       expect(await h.t.db.select().from(calls).where(eq(calls.userId, me.id))).toEqual([]);
+      failure = new VoiceGatewayStatusError('/v1/health', 502);
+      await me.call('GET', '/v1/calls/availability');
+      failure = new DOMException('timed out', 'TimeoutError');
+      await me.call('GET', '/v1/calls/availability');
+      // 까닭의 종류와 걸린 시간만 남는다.
+      const lines = warn.mock.calls.map(([line]) => JSON.parse(String(line))).filter((l) => l.event === 'voice_health_failed');
+      expect(lines.map((l) => Object.keys(l).sort().join())).toEqual(Array(4).fill('cause,event,ms'));
+      expect(lines.map((l) => l.cause)).toEqual(['connect', 'connect', 'status_502', 'timeout']);
     } finally {
+      warn.mockRestore();
       gateway.health = health;
     }
   });
