@@ -23,17 +23,17 @@ runs:
         path: android/crypto/build/openssl
         key: libcrypto-${{ runner.os }}-${{ runner.arch }}-${{ steps.xcode.outputs.version }}${{ hashFiles('android/crypto/build-libcrypto.sh') }}
         lookup-only: ${{ inputs.mode == 'fill' }}
-    # Kotlin/Native 도구는 크다(약 450MB). PR 은 저장하지 않고, 키가 없으면 가장 최근 것을 받아 모자란 것만 내려받는다.
+    # Kotlin/Native 도구와 의존 라이브러리의 정적 캐시(~/.konan, 약 510MB). 모듈의 의존성이 바뀌면 캐시도 달라져 키에 빌드 파일을 넣는다. PR 은 저장하지 않고, 키가 없으면 가장 최근 것을 받아 모자란 것만 내려받는다.
     - if: inputs.mode == 'restore'
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ~/.konan
-        key: konan-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('android/gradle/libs.versions.toml') }}
+        key: konan-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('android/gradle/libs.versions.toml', 'android/**/*.gradle*') }}
         restore-keys: konan-${{ runner.os }}-${{ runner.arch }}-
     - id: konan
       if: inputs.mode == 'fill'
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ~/.konan
-        key: konan-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('android/gradle/libs.versions.toml') }}
+        key: konan-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('android/gradle/libs.versions.toml', 'android/**/*.gradle*') }}
         lookup-only: true
