@@ -5,21 +5,19 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlin.time.TimeSource
 import app.pickleclone.protocol.ApiResult
 import app.pickleclone.protocol.LivePhase
 import app.pickleclone.protocol.LiveViewApi
 import app.pickleclone.protocol.LiveViewEngine
 import app.pickleclone.protocol.PickleApi
 import app.pickleclone.protocol.SessionManager
+import app.pickleclone.ui.elapsedMillis
 
 /** 지금 붙들고 있는 직접 조작. [visible] 이 거짓이면 화면을 떠난 것이고 연결은 잠시 더 남는다. */
 data class OpenTakeover(val requestId: String, val cardHost: String, val engine: LiveViewEngine, val visible: Boolean)
 
 /** 「다 했어요」·「그만두기」를 보내는 중이거나 못 보냈다. */
 data class TakeoverAnswer(val done: Boolean, val failed: Boolean)
-
-private val STARTED = TimeSource.Monotonic.markNow()
 
 /** 직접 조작 화면과 카드의 답. */
 class Takeovers(
@@ -28,7 +26,7 @@ class Takeovers(
     private val scope: CoroutineScope,
     /** 빌드한 `LIVE_URL`. 비어 있으면 화면을 열지 않는다. */
     liveUrl: String,
-    private val now: () -> Long = { STARTED.elapsedNow().inWholeMilliseconds },
+    private val now: () -> Long = { elapsedMillis() },
 ) {
     private val origin = originOf(liveUrl)
 
