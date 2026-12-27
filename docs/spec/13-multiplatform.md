@@ -6,7 +6,7 @@
 
 - 유료 Apple Developer 계정 없이 시작한다. 구현과 확인은 iOS 시뮬레이터로 끝까지 한다. 유료 계정이나 실기기가 있어야 하는 것은 어댑터 뒤에 두고 마지막 단계 [「계정이 생기면」](#계정이-생기면)에 모은다.
 - 아이폰 로그인·연결 콜백은 Universal Link(https)를 쓰고 최소 버전은 iOS 17.4 다. 앱 스킴 콜백은 개발용이며 서버 환경값으로만 켜지고 기본은 꺼져 있다. 앱은 플랫폼을 명시한다.
-- 보관함 키를 QR 로 다른 기기에 옮기는 기능을 첫 버전에 넣는다.
+- 보관함 키를 QR 로 다른 기기에 옮기는 기능을 첫 버전에 넣는다. 두 기기가 블루투스가 닿는 거리에 있을 때만 옮긴다.
 - 통화와 연습 전화를 첫 버전에 넣는다.
 - 보관함 키의 iCloud Keychain 동기화를 쓴다. 배포는 TestFlight 로 한다. 둘 다 유료 계정이 생긴 뒤의 일이다.
 
@@ -60,6 +60,7 @@ graph TD
 | LiveWebView (직접 조작) | WebView | WKWebView + 콘텐츠 규칙 목록 | 허용하지 않은 하위 요청은 막고, 페이지의 `window.PickleLiveNative` 를 같은 이름으로 낸다 |
 | FileShare (저장·공유) | SAF·FileProvider | 공유 시트 | |
 | QrScanner | ML Kit | AVFoundation | |
+| ProximityLink ([가까이 있는지 확인](#가까이-있는지-확인)) | `BluetoothLeAdvertiser`·`BluetoothGattServer`, `BluetoothLeScanner`·`BluetoothGatt` | Core Bluetooth | 광고에는 서비스 UUID 하나만. 페어링을 요구하지 않는다. 앱이 앞에 있을 때만 |
 | Notifier·PushToken | FCM | APNs (FCM 경유, 계정이 생기면) | [푸시](#푸시) |
 | SystemBars·TimeZoneWatcher | Window 속성, 브로드캐스트·JobService | UIKit, 앱이 앞으로 올 때 | |
 
@@ -118,8 +119,10 @@ sequenceDiagram
   N->>K: QR (요청 id, 사용자 id, 공개 키)
   K->>S: 요청 선점
   S-->>K: 새 기기의 모델·로그인 시각·네트워크 차이
-  K->>K: 확인 화면, 기기 잠금 해제
-  K->>S: HPKE 로 봉인한 MK
+  K-->>N: 블루투스: 광고, 공개 키로 봉인한 r
+  N-->>K: 블루투스: r 로 만든 증명
+  K->>K: 증명 확인, 확인 화면, 기기 잠금 해제
+  K->>S: r 을 넣어 HPKE 로 봉인한 MK
   N->>S: 내려받기 (한 번)
   S-->>N: 봉인한 MK
   N->>N: 열고 sign_pk·log_pk 가 서버와 같은지 확인한 뒤 저장
@@ -128,6 +131,7 @@ sequenceDiagram
 ### 새 기기
 
 - 「이 휴대폰의 암호화 키가 달라요」 화면의 「다른 기기에서 가져오기」로 시작한다. 로그인한 지 5분이 지난 세션이면 다시 로그인한 뒤 잇는다.
+- QR 을 만들기 전에 블루투스 지원·권한·켜짐을 확인한다. QR 을 띄운 동안 지금 요청의 서비스 UUID 를 찾는다.
 - 비공개 키는 메모리에만 둔다. 공개 키는 서버를 거치지 않고 QR 로만 건넨다.
 - QR 은 30초마다 새 키 쌍과 새 요청으로 바꾼다. 새 요청을 만든 뒤에 앞의 비공개 키를 버린다. 다른 기기가 요청을 선점하면 바꾸기를 멈추고 「다른 기기에서 확인해 주세요」를 보인다.
 - 요청을 바꾸는 것도 만들기라, 로그인한 지 5분이 지나면 멈추고 다시 로그인을 받는다.
@@ -137,6 +141,7 @@ sequenceDiagram
 ### 키를 가진 기기
 
 - 금고의 「다른 기기에 보내기」에서 시작한다. 이 화면에서 실시간 카메라로 읽은 QR 만 받는다. 사진 파일, 딥링크, 푸시, 서버 카드, 연락처·PC 스캐너에서 온 값은 받지 않는다.
+- 카메라를 열기 전에 블루투스 지원·권한·켜짐을 확인한다. 권한 창이 선점 40초를 쓰지 않는다.
 - QR 의 사용자 id 가 자기 계정과 같은지, 자기 키의 `sign_pk`·`log_pk` 가 서버의 값과 같은지 확인한 뒤 QR 을 읽자마자 요청을 선점한다. 확인 화면을 보는 동안에는 QR 이 바뀌어도 이 요청이 남는다.
 - 확인 화면은 앱의 고정 화면이고 서버 번들이 그리지 않는다. 기본 선택은 「취소」다.
 
@@ -144,12 +149,69 @@ sequenceDiagram
 |---|---|
 | 제목 | 「이 보관함 키를 새 기기에 보낼까요?」 |
 | 경고 | 「이 QR 을 누가 보내 줬다면 멈추세요. 지금 손에 든 내 다른 기기의 화면만 찍어야 해요. 보내면 그 기기가 저장한 비밀번호·카드를 모두 볼 수 있어요.」 |
+| 가까이 있는지 | 「새 기기를 찾는 중이에요」 → 「새 기기가 가까이 있어요」. 확인되기 전에는 「보내기」를 누를 수 없다 |
 | 새 기기 | 새 기기가 알려 준 모델 이름 |
 | 로그인한 시각 | 요청을 만든 세션의 로그인 시각(서버) |
 | 네트워크 경고 | 서버가 본 두 기기의 네트워크가 다를 때만 「두 기기가 서로 다른 네트워크에 있어요」. 보내기를 막지는 않는다 |
 | 안내 | 「보낸 키는 거둘 수 없어요. 잘못 보냈으면 새 키를 만들고, 저장했던 비밀번호를 사이트에서 바꿔 주세요.」 |
 
 - 보내려면 화면 잠금을 푼다. 생체가 없으면 기기 비밀번호를 쓴다. 화면 잠금이 없는 기기는 보내지 않고 잠금을 켜 달라고 알린다.
+
+### 가까이 있는지 확인
+
+키를 가진 기기는 QR 을 띄운 기기가 블루투스가 닿는 거리에 있음을 확인한 뒤에만 MK 를 봉인해 올린다. 확인에 쓰는 값은 서버를 거치지 않고, 서버 API 와 요청 상태는 바뀌지 않는다.
+
+```mermaid
+sequenceDiagram
+  participant N as 새 기기 (central)
+  participant K as 키를 가진 기기 (peripheral)
+  K->>K: 선점 뒤 r(무작위 16바이트)을 만들고 광고 시작
+  N->>K: 서비스 UUID 를 찾아 연결
+  N->>K: challenge 읽기
+  K-->>N: 새 기기의 공개 키로 HPKE 봉인한 r
+  N->>N: 비공개 키로 열기
+  N->>K: proof 쓰기 (HMAC)
+  K->>K: 확인하고 광고 중지, 「보내기」를 켠다
+```
+
+| 것 | 값 |
+|---|---|
+| 서비스 UUID | `HMAC-SHA256(공개 키, "pickle.vault.v1.transfer.ble\n" + 요청 id)` 의 앞 16바이트. 요청마다 달라지고 사용자·기기를 알아보는 값이 없다 |
+| challenge 특성(읽기) | UUID `1a13f8c8-626e-43ef-8652-0f5f7d50350a`. HPKE `enc`(32바이트)와 암호문(32바이트). `info` = `pickle.vault.v1.transfer.ble`, `aad` = 요청 id, 평문 = r |
+| proof 특성(쓰기) | UUID `287762d0-0240-4229-a395-ee0d765d58c9`. `HMAC-SHA256(r, "pickle.vault.v1.transfer.proof\n" + 요청 id)` 의 앞 16바이트 |
+| 광고 | 연결할 수 있는 광고에 서비스 UUID 하나만. 기기 이름과 전송 세기를 넣지 않는다 |
+| 연결 | GATT. 특성에 암호화를 요구하지 않아 페어링 창이 뜨지 않는다. 16바이트 쓰기는 기본 MTU 에 들어가고, 64바이트 읽기는 offset 으로 나눠 준다 |
+| MK 봉인 | HPKE `info` 에 r 을 넣는다([형식](#형식)). r 을 받지 못한 기기는 열지 못한다 |
+
+- K 는 맞는 proof 를 받으면 쓰기에 성공으로, 아니면 오류로 답한다. 새 기기는 성공을 받으면 찾기와 연결을 끝낸다. K 는 확인된 연결을 끊고 광고를 멈춘다.
+- 선점 뒤 30초 안에 확인하지 못하면 K 는 광고를 멈추고 요청을 취소한다. 확인에 걸린 시간은 선점 뒤 2분에 들어간다. QR 30초, 선점 40초, 2분은 그대로다.
+- 화면을 나가거나, 앱이 뒤로 가거나, 요청이 끝나면 두 기기 모두 광고·찾기·연결을 바로 멈춘다. 새 기기는 QR 을 바꿀 때 앞 UUID 찾기를 멈춘다.
+- 확인을 건너뛰는 길은 두지 않는다.
+- UUID·challenge·proof 는 `commonMain` 에서 만들고 확인한다. 어댑터 `ProximityLink` 는 바이트만 나른다.
+
+#### 광고하는 쪽과 방식
+
+키를 가진 기기가 광고하고 QR 을 띄운 새 기기가 찾는다. 네 방향(안드로이드·아이폰 × 안드로이드·아이폰)이 같은 역할을 쓴다.
+
+| 정한 것 | 까닭 |
+|---|---|
+| 광고에는 서비스 UUID 만, 값은 GATT 로 | 아이폰 앱이 광고에 넣을 수 있는 것은 로컬 이름과 서비스 UUID 뿐이고, 앞에 있을 때 28바이트다([Apple: startAdvertising](https://developer.apple.com/documentation/corebluetooth/cbperipheralmanager/startadvertising(_:))). r 을 광고에 담으면 상대가 어느 광고인지 미리 알 수 없다 |
+| 새 기기가 central | 안드로이드 11 이하에서 블루투스 찾기는 위치 권한이 필요하고 광고는 필요 없다([Android: 블루투스 권한](https://developer.android.com/develop/connectivity/bluetooth/bt-permissions)). 오래 쓴 쪽이 키를 가진 기기다 |
+| FIDO hybrid transport 를 그대로 쓰지 않는다 | [CTAP 2.2 §11.5](https://fidoalliance.org/specs/fido-v2.2-ps-20250714/fido-client-to-authenticator-protocol-v2.2-ps-20250714.html#sctn-hybrid)는 QR 을 찍은 쪽이 BLE 광고의 service data 에 암호화한 값을 싣고 QR 을 띄운 쪽이 받는다. 아이폰 앱은 광고에 service data 를 넣지 못한다. 「찍은 쪽이 광고하고, 띄운 쪽이 받은 값을 증명에 쓴다」는 구조만 같다 |
+
+#### 권한
+
+권한은 옮기기를 시작할 때만 묻는다.
+
+| | 키를 가진 기기 (광고) | 새 기기 (찾기) |
+|---|---|---|
+| 안드로이드 12 이상 | `BLUETOOTH_ADVERTISE`, `BLUETOOTH_CONNECT` | `BLUETOOTH_SCAN`(`neverForLocation`), `BLUETOOTH_CONNECT` |
+| 안드로이드 8–11 | `BLUETOOTH`·`BLUETOOTH_ADMIN`(설치 때 허용) | 위에 더해 `ACCESS_FINE_LOCATION`, 휴대폰의 위치 켜기 |
+| 아이폰 | `NSBluetoothAlwaysUsageDescription` | 같음 |
+
+- 옛 안드로이드 권한 셋은 `maxSdkVersion="30"` 으로 둔다. 앞에서만 찾으므로 배경 위치 권한은 넣지 않는다. `android.hardware.bluetooth_le` 는 `required="false"` 다. `minSdk` 는 26 그대로다.
+- 아이폰 권한 문구: 「보관함 키를 옮길 때 두 기기가 가까이 있는지 확인하는 데 써요.」 배경 블루투스 모드는 넣지 않고, `CBCentralManager`·`CBPeripheralManager` 는 옮기기를 시작할 때 만든다.
+- 안드로이드는 권한을 묻기 전에 같은 문구를 보이고, 11 이하의 새 기기에는 「이 안드로이드 버전은 블루투스로 기기를 찾을 때 위치 권한이 필요해요. 위치는 저장하지 않아요.」를 보인다.
 
 ### 요청
 
@@ -183,8 +245,8 @@ stateDiagram-v2
 
 | 것 | 값 |
 |---|---|
-| `info` | `pickle.vault.v1.transfer` |
-| `aad` | `info`, 사용자 id, 요청 id, `key_id` 를 `\n` 으로 이은 UTF-8 |
+| `info` | `pickle.vault.v1.transfer`, base64url 로 적은 r 을 `\n` 으로 이은 UTF-8([가까이 있는지 확인](#가까이-있는지-확인)) |
+| `aad` | `pickle.vault.v1.transfer`, 사용자 id, 요청 id, `key_id` 를 `\n` 으로 이은 UTF-8 |
 | 평문 | MK 32바이트. 길이가 다르면 버린다 |
 | 발신 임시 키 | 봉인마다 새로 만든다 |
 | QR | UTF-8 다섯 줄: `pickle.vault.transfer`, 판 번호 `1`, 요청 id, 사용자 id, 공개 키. URL 이 아니다(카메라 앱·딥링크가 열지 않는다) |
@@ -206,10 +268,24 @@ stateDiagram-v2
 | 다른 계정의 QR | 보내지 않고 알린다 |
 | 보내는 기기의 키가 서버와 다름 | 보내지 않는다 |
 | 열기 실패, 공개 키 불일치, 네트워크 끊김 | 받은 것을 버리고 다시 만든다 |
+| 블루투스가 꺼짐 | 「블루투스를 켜 주세요. 두 기기가 가까이 있을 때만 키를 옮겨요.」 |
+| 블루투스 권한 거절 | 「블루투스 권한을 허용해야 키를 옮길 수 있어요.」와 「설정 열기」 |
+| 안드로이드 11 이하의 새 기기: 위치 권한 거절, 위치 꺼짐 | 「위치 권한을 허용하고 위치를 켜 주세요.」와 「설정 열기」 |
+| 기기가 지원하지 않음(BLE 가 없거나, 광고를 못 하는 안드로이드) | 「이 기기에서는 가까이 있는지 확인할 수 없어 키를 옮길 수 없어요.」 |
+| 시간 안에 못 찾음 | 「가까이에서 다른 기기를 찾지 못했어요. 두 기기를 가까이 두고 다시 해 주세요.」 K 는 요청을 취소하고 새 기기는 「다시 만들기」 |
+
+블루투스 확인을 할 수 없는 기기에는 남는 방법을 함께 안내한다: 「같은 종류의 휴대폰이면 백업(구글 백업·iCloud 키체인)으로 키가 따라올 수 있어요. 그렇지 않으면 새 키를 만들고 비밀번호를 다시 저장해 주세요.」
 
 키를 옮기지 않고 「새 키 만들기」를 고르면 지금처럼 저장한 로그인·카드·비밀 정보가 모두 지워지고, 예전 기록을 읽을 수 없고, 연결한 서비스를 다시 연결해야 한다고 경고한 뒤 확인과 다시 로그인을 받는다([03 §2](03-vault.md)). 다른 기기는 「키가 달라요」가 된다.
 
-키를 가진 쪽에는 카메라가 필요하다. 시뮬레이터에서 두 방향을 모두 확인하려고 QR 내용을 붙여 넣는 입력을 `app/src/debug` 와 `iosApp` 의 Debug 구성에만 둔다. 릴리스 산출물에 없는지 테스트로 확인하고, 스테이징에 올리는 빌드가 debug 가 아닌지 확인한다.
+키를 가진 쪽에는 카메라가 필요하다. 시뮬레이터에는 카메라와 블루투스 확인이 없어, 두 방향을 모두 확인하려고 QR 내용을 붙여 넣는 입력과 가짜 `ProximityLink`(challenge·proof 를 글로 복사해 붙여 넣는다)를 `app/src/debug` 와 `iosApp` 의 Debug 구성에만 둔다. 암호 절차는 진짜 구현과 같다. 둘 다 릴리스 산출물에 없는지 테스트로 확인하고, 스테이징에 올리는 빌드가 debug 가 아닌지 확인한다.
+
+| 블루투스 확인을 돌리는 곳 | 되는 것 |
+|---|---|
+| 단위 테스트 | UUID·challenge·proof 벡터(두 플랫폼) |
+| iOS 시뮬레이터 | 가짜 구현만. 실제 블루투스 동작은 **실제 아이폰 필요**([Apple: 하드웨어 기능은 실기기에서 확인](https://developer.apple.com/documentation/xcode/running-your-app-on-simulated-or-physical-devices)) |
+| 안드로이드 에뮬레이터 둘 | 가상 라디오 [netsim](https://android.googlesource.com/platform/tools/netsim/+/refs/heads/main/guide/src/README.md)이 가상 기기 사이의 BLE 를 흉내 낸다. 광고와 GATT 서버가 되는지는 10단계에서 돌려 보고 적는다. 안 되면 실제 기기로 옮긴다 |
+| 실제 아이폰 | 아이폰이 낀 세 방향. 설치 허락을 받은 기기에만 설치한다 |
 
 ## 통화
 
@@ -223,7 +299,7 @@ stateDiagram-v2
 | 마이크 입력, 스피커 출력 | Mac 의 장치를 쓴다 | [Apple: 시뮬레이터 환경 설정](https://developer.apple.com/documentation/xcode/configuring-the-environment-of-a-simulated-device) |
 | 카메라 내보내기 | 안 됨 (통화는 음성만 쓴다) | [LiveKit Swift SDK](https://github.com/livekit/client-sdk-swift#ios-simulator-limitations) |
 | LiveKit 방 접속과 음성 왕복 | 아직 돌려 보지 않았다. 9단계에서 확인한다 | |
-| 블루투스, 잠금 화면, 배경 전환 | 확인하지 않는다 | |
+| 블루투스 헤드셋, 잠금 화면, 배경 전환 | 확인하지 않는다 | |
 
 ## 전송 계약
 
@@ -263,7 +339,8 @@ Ktor 로 바꾸면서 두 엔진에서 같아야 하는 것. 안드로이드의 
 | 7 | `iosApp`: 로그인, 온보딩, 대화. 서버의 [아이폰 지원](#서버에-더할-것) | 시뮬레이터에서 이메일 로그인, 개발용 콜백을 켠 스테이징에서 외부 OIDC, 대화·카드·승인, 서버 테스트 | README, 09-login, keys, staging | 서버 부분은 6b–6d |
 | 8 | 나머지 화면을 묶음별로: 보관함 → 마이·아카이브 → 먼저 말하기·연락처 → PC. `QrScanner` 의 iOS 구현은 PC·연락처 묶음에 둔다 | 묶음마다 두 플랫폼 | README | 9, 10 의 서버 API |
 | 9 | 통화·연습 전화(앱이 떠 있을 때), LiveKit Swift | 시뮬레이터와 스테이징에서 통화·연습 전화 왕복 | 07-calls, README | 8, 10 |
-| 10 | 선행: 3, 8 의 보관함 묶음과 `QrScanner`. [보관함 키 옮기기](#보관함-키-옮기기): 서버 API(먼저 할 수 있다), 두 플랫폼 화면 | 서버·단위 테스트, 시뮬레이터와 에뮬레이터 사이 두 방향, 만료·교체·선점·다른 계정·재사용·다시 로그인 테스트, 로그에 본문·QR·MK 없음, 릴리스에 붙여 넣기 입력 없음 | 03-vault, 09-login, README, diagrams(비밀번호) | 9 |
+| 10 | 선행: 3, 8 의 보관함 묶음과 `QrScanner`. [보관함 키 옮기기](#보관함-키-옮기기): 서버 API(먼저 할 수 있다), 두 플랫폼 화면, [가까이 있는지 확인](#가까이-있는지-확인) | 서버·단위 테스트, 시뮬레이터와 에뮬레이터 사이 두 방향(가짜 `ProximityLink`), 안드로이드 에뮬레이터 둘 사이의 블루투스 확인, 만료·교체·선점·다른 계정·재사용·다시 로그인·블루투스 실패 테스트, 로그에 본문·QR·MK·r 없음, 릴리스에 붙여 넣기 입력과 가짜 구현 없음 | 03-vault, 09-login, README, diagrams(비밀번호) | 9 |
+| 10′ | 선행: 10. **실제 아이폰 필요**(무료 계정으로 할 수 있다). 블루투스 확인의 아이폰 쪽 | 안드로이드 → 아이폰, 아이폰 → 안드로이드, 아이폰 → 아이폰. 상대가 안드로이드면 실제 안드로이드 기기, 아이폰끼리면 아이폰 두 대가 필요하다. 끝나기 전에는 아이폰의 키 옮기기를 확인한 것으로 적지 않는다 | 이 문서 | |
 | 마지막 | [계정이 생기면](#계정이-생기면) | 실기기, 스테이징 | README, 셀프호스팅 절, keys, diagrams | |
 
 직접 조작(PC·브라우저 화면)은 첫 버전 뒤에 한다.
@@ -335,9 +412,9 @@ androidx Compose 1.11 의 테스트 동작이 두 가지 바뀐다([조사](../r
 |---|---|
 | 컴파일, 공통 테스트, 화면, 한글 글꼴·입력 | 원격 푸시(APNs) |
 | 로그인(이메일, 개발용 콜백), 대화, 카드 | Universal Links (Associated Domains) |
-| 보관함 암호, Keychain, 키 옮기기 | iCloud Keychain |
+| 보관함 암호, Keychain, 키 옮기기(가짜 블루투스 확인) | iCloud Keychain |
 | 통화·연습 전화(앱이 떠 있을 때) | 앱이 꺼졌을 때의 전화 수신 |
-| | TestFlight 배포, 실기기의 카메라·마이크·Secure Enclave·배경 동작 |
+| | TestFlight 배포, 실기기의 카메라·마이크·블루투스·Secure Enclave·배경 동작 |
 
 Associated Domains 파일은 유효한 인증서의 https 로, 리다이렉트 없이 Apple CDN 이 읽을 수 있어야 한다(개발 중에는 [alternate mode](https://developer.apple.com/documentation/xcode/supporting-associated-domains)).
 
