@@ -4,6 +4,7 @@
 |---|---|
 | `<STAGING_HOST>` | 저장소 Secret `STAGING_SERVER_URL` · 대장의 `review-env readme pickle` |
 | api | `http://<STAGING_HOST>:55400` |
+| 메일함(mailpit) | `http://<STAGING_HOST>:55408` |
 | mock IdP | `http://<STAGING_HOST>:55401` |
 | 이미지 | `ghcr.io/farrar142/pickle-clone:<main sha>` (운영과 같은 이미지) |
 | 테스트용 쇼핑몰 | `http://<SHOP_HOST>:8091` |
@@ -66,6 +67,16 @@ node /app/server/apps/api/dist/devImapMain.js    # mock IMAP(DEV_IMAP_ALLOW=1). 
 - 자동화 확인은 `AUTOMATIONS_ENABLED=1` 과 `FETCH_ALLOW_HOSTS` 의 `<SHOP_HOST>:8091,<SHOP_SITE_HOST>:8091`(`STAGING_SHOP_URL` 과 같은 host, 그리고 로그인 상태를 두는 쇼핑몰 host) 이 있어야 통과한다. 작업 컴퓨터는 `FETCH_ALLOW_HOSTS` 를 worker 의 `.env` 에서 읽어 같은 host 를 `http` 로 연다. worker 의 `DEV_CLOCK_ALLOW`·`FEATURE_SWEEP_MS` 는 스테이징 compose 의 기본값을 쓴다.
 
 아이폰 시뮬레이터용 개발 앱 스킴은 스테이징 compose 가 `IOS_DEV_APP_SCHEME=pickleclone-dev` 로 켠다(api 시작 로그에 경고가 남는다). 끄려면 `.env` 에 `IOS_DEV_APP_SCHEME=` 를 적는다. 켠 스테이징은 시험 계정만 쓴다.
+
+## 이메일 가입·로그인
+
+스테이징 compose 는 api 의 로그인 방법을 외부 OIDC 와 이메일 둘 다로 켜고, 메일을 안의 `mailpit` 으로만 보낸다(밖으로 나가지 않는다). 확인 코드는 메일함 화면에서 읽는다. 메일함에는 시험 계정의 메일만 넣는다. 가입에는 초대 코드가 든다.
+
+| 키 | 값 |
+|---|---|
+| `STAGING_LOGIN_METHODS` | 비우면 `oidc,password` |
+| `MAILPIT_BIND_PORT` | 비우면 55408. `LIVE_BIND_IP` 에 연다 |
+| `STAGING_MAIL_PRESET` · `STAGING_MAIL_HOST` · `STAGING_MAIL_PORT` · `STAGING_MAIL_TLS` · `STAGING_MAIL_FROM` | 비우면 `custom` · `mailpit` · `1025` · `none` · `pickle@localhost`. `.env` 의 `MAIL_*` 는 쓰지 않는다 |
 
 ## 직접 조작
 
@@ -152,13 +163,14 @@ adb shell am start -n <운영 applicationId>.staging/app.pickleclone.MainActivit
 pnpm install && pnpm build
 node server/apps/api/node_modules/playwright-core/cli.js install chromium   # 직접 조작 항목
 STAGING_URL=https://<STAGING_HOST> STAGING_SHOP_URL=http://<SHOP_HOST>:8091 STAGING_LIVE_URL=<LIVE_PUBLIC_URL> \
-STAGING_INVITES=<초대 코드>,<초대 코드>,… node scripts/staging/check.mjs
+STAGING_MAIL_URL=http://<STAGING_HOST>:55408 STAGING_INVITES=<초대 코드>,<초대 코드>,… node scripts/staging/check.mjs
 ```
 
 | env | 뜻 |
 | --- | --- |
 | `STAGING_URL`·`STAGING_SHOP_URL` | api 와 테스트용 쇼핑몰의 주소(필수) |
 | `STAGING_LIVE_URL` | live 의 공개 주소. 없으면 직접 조작 항목을 건너뛴다 |
+| `STAGING_MAIL_URL` | 메일함 주소. 없으면 이메일 가입·로그인 항목을 건너뛴다. 처음 가입할 때 초대 코드 하나가 더 든다 |
 | `STAGING_FPS` | `1` 이면 직접 조작만 돌며 30초씩 받은 fps 를 혼자일 때·다른 작업 컴퓨터가 돌 때 잰다(사용자 하나 더) |
 | `STAGING_LIVE_TCP` | `1` 이면 TCP 중계만 남기고 본다 |
 | `STAGING_INVITES` | 쉼표 목록. 아직 가입하지 않은 테스트 사용자 수만큼: 처음 돌릴 때 26개(`STAGING_LIVE_URL` 이 없으면 25개, `STAGING_FPS=1` 이면 2개). 다음부터는 같은 사용자를 다시 써 필요 없다. 모자라면 필요한 수를 말하고 멈춘다 |
