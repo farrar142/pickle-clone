@@ -25,6 +25,9 @@ import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.hasScrollToNodeAction
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -358,6 +361,39 @@ class ChatScreenTest {
             rule.onNode(hasScrollToNodeAction()).performTouchInput { swipeDown() }
         }
         rule.onNodeWithText(value).assertExists()
+    }
+
+    @Test
+    fun 가로_화면에_자판이_떠_낮으면_머리글을_걷고_글칸을_남긴다() {
+        var height by mutableStateOf(460.dp)
+        rule.setContent {
+            PickleTheme {
+                androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.height(height)) {
+                    ChatHomeScreen("삐뺘", ChatState(items = listOf(text("t1", "pickle", "말 1")), connection = ConnectionState.Online, loaded = true), {}, { _, _ -> }, {})
+                }
+            }
+        }
+        rule.onNodeWithText("삐뺘").assertIsDisplayed()
+        rule.onNode(hasSetTextAction()).performTextInput("긴 글\n둘째 줄\n셋째 줄")
+        height = 150.dp
+        rule.onNodeWithText("삐뺘").assertDoesNotExist()
+        val input = rule.onNode(hasSetTextAction()).assertIsDisplayed().fetchSemanticsNode()
+        assertTrue(input.size.height >= with(rule.density) { 48.dp.roundToPx() })
+    }
+
+    @Test
+    fun 글칸이_비었으면_새_확인_카드가_올_때_자판을_내리고_쓰던_글이_있으면_둔다() {
+        var state by mutableStateOf(ChatState(items = listOf(text("t1", "pickle", "말 1")), connection = ConnectionState.Online, loaded = true))
+        showSmall({ state })
+        val composer = rule.onNode(hasSetTextAction())
+        composer.performClick()
+        composer.assertIsFocused()
+        state = state.copy(items = state.items + card("p1", "permission-card@1"), cards = mapOf("p1" to status("open")))
+        composer.assertIsNotFocused()
+        composer.performClick()
+        composer.performTextInput("잠깐")
+        state = state.copy(items = state.items + card("p2", "permission-card@1"), cards = state.cards + ("p2" to status("open")))
+        composer.assertIsFocused()
     }
 
     @Test

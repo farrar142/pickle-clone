@@ -55,6 +55,8 @@ data class PickleSizes(
     val bubbleMaxWidth: Dp = 320.dp,
     /** 원문 상자의 최대 높이. 넘으면 상자 안에서 민다. */
     val codeBlockMax: Dp = 240.dp,
+    /** 채팅 화면이 이보다 낮으면(가로 화면 + 키보드) 머리글을 접는다. */
+    val lowChat: Dp = 200.dp,
     /** 모든 버튼의 최소 높이. */
     val button: Dp = 48.dp,
     /** 목록 한 줄의 최소 높이. */

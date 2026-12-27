@@ -89,9 +89,11 @@ class CallController(
 
     /** 종료 버튼·탭 이동은 `user`, 일반 전화는 `phone`. */
     fun end(reason: String = REASON_USER) {
+        // 상대가 들어오기 전에 끊은 통화는 연결되지 않은 것이라 서버가 통화 시간을 남기지 않는다.
+        val sent = if (reason == REASON_USER && _state.value?.activeSince == null) REASON_NOT_JOINED else reason
         val s = release() ?: return
         _state.value = if (reason == REASON_PHONE) ended(CallNotice.Phone) else null
-        s.callId?.let { id -> scope.launch { backend.end(id, reason) } }
+        s.callId?.let { id -> scope.launch { backend.end(id, sent) } }
     }
 
     fun toggleMute() {
@@ -123,7 +125,7 @@ class CallController(
             is ApiResult.NetworkError -> return fail(s, CallNotice.Failed)
         }
         // 만드는 동안 끝냈으면 서버의 통화도 닫는다.
-        if (session !== s) return backend.end(join.callId, REASON_USER)
+        if (session !== s) return backend.end(join.callId, REASON_NOT_JOINED)
         s.callId = join.callId
         lastCallId = join.callId
         try {
@@ -140,7 +142,9 @@ class CallController(
         } catch (_: Exception) {
             if (session !== s) return
             fail(s, CallNotice.Failed)
-            backend.end(join.callId, REASON_USER)
+            // 스스로 닫은 통화의 `call.changed` 가 방금 띄운 안내를 걷거나 바꾸지 않게 한다.
+            lastCallId = null
+            backend.end(join.callId, REASON_NOT_JOINED)
         }
     }
 
@@ -151,7 +155,12 @@ class CallController(
             TransportEvent.Reconnecting -> _state.update { it?.copy(phase = CallPhase.Reconnecting) }
             TransportEvent.Reconnected -> _state.update { it?.copy(phase = if (it.activeSince == null) CallPhase.Connecting else CallPhase.Active) }
             // 서버가 끝낸 것이면 `call.changed` 가 까닭을 알려 준다.
-            TransportEvent.Disconnected -> fail(s, if (_state.value?.phase == CallPhase.Reconnecting) CallNotice.Lost else CallNotice.Ended)
+            TransportEvent.Disconnected -> {
+                val ui = _state.value
+                if (ui?.activeSince != null) return fail(s, if (ui.phase == CallPhase.Reconnecting) CallNotice.Lost else CallNotice.Ended)
+                fail(s, CallNotice.Failed)
+                s.callId?.let { id -> scope.launch { backend.end(id, REASON_NOT_JOINED) } }
+            }
             TransportEvent.FocusLost -> end(REASON_PHONE)
         }
     }
@@ -187,6 +196,7 @@ class CallController(
     companion object {
         const val REASON_USER = "user"
         const val REASON_PHONE = "phone"
+        const val REASON_NOT_JOINED = "not_joined"
 
         private fun noticeOfError(code: String?) = when (code) {
             "calls_busy" -> CallNotice.Busy

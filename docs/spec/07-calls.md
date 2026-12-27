@@ -187,6 +187,7 @@ stateDiagram-v2
 |---|---|---|
 | 종료 버튼, 다른 탭 | 앱이 `POST /v1/calls/{id}/end` | `user` |
 | 일반 전화가 옴(오디오 포커스 잃음) | 앱 | `phone` |
+| 앱이 연결하지 못함(방 접속·마이크 실패, 연결 전에 끊기거나 끝냄) | 앱이 `POST /v1/calls/{id}/end` 에 `not_joined` | `not_joined` |
 | 앱이 죽음 | 에이전트가 참가자 끊김을 보고 15초 기다림 | `lost` |
 | 네트워크가 바뀜 | SDK 가 다시 잇는다. 15초를 넘으면 | `lost` |
 | 앱이나 에이전트가 방에 안 들어옴(`kind=user`) | 에이전트가 40초에 닫는다. 에이전트도 없으면 api 의 청소 일이 60초 넘은 `kind=user` 의 `starting` 을 닫는다. `kind=phone` 에는 40초를 걸지 않는다. 받기 전 60초가 그 전화의 시한이고 지나면 「응답 없음」이다 | `not_joined` |
@@ -283,7 +284,7 @@ mac 24GB 는 Ollama 와 에뮬레이터 리뷰가 나눠 쓴다. `CALLS_MAX_CONC
 
 ### 채팅의 통화
 
-- 연결됐던 사용자 통화(`active`)를 닫을 때 서버가 `role=pickle, kind=text, body={voice:{callId}, callSeconds}`, `clientId=call:{callId}:end` 한 줄을 남긴다. 오간 말이 없어도 채팅에 「통화 · 13초」처럼 보이고 앱을 다시 열어도 남는다. 연결되지 못한 통화(`starting`)와 대행 전화는 남기지 않는다.
+- 연결됐던 사용자 통화(`active`)를 닫을 때 서버가 `role=pickle, kind=text, body={voice:{callId}, callSeconds}`, `clientId=call:{callId}:end` 한 줄을 남긴다. 오간 말이 없어도 채팅에 「통화 · 13초」처럼 보이고 앱을 다시 열어도 남는다. 연결되지 못한 통화(`starting`, 또는 끝난 까닭이 `not_joined`)와 대행 전화는 남기지 않는다.
 - 이 줄에는 `text` 가 없다. 말풍선을 그리지 않고 모델 이력에도 싣지 않으며, 채팅 차례의 「답할 말」을 고를 때 `call:` 과 함께 빠진다.
 - 말이 있는 통화에서도 머리는 `callId` 마다 하나다. 길이는 `callSeconds`(양쪽이 연결된 `active_at` 부터 닫은 때까지)만 쓴다. 1분 미만은 초(적어도 1초), 그 위는 올림한 분이다. 줄이 아직 없으면(통화 중) 머리는 「통화」다.
 
@@ -514,7 +515,7 @@ sequenceDiagram
 | 화면 | 내용 | 빈 상태·오류 |
 |---|---|---|
 | 채팅 입력창 | 비어 있고 통화가 켜져 있으면 통화 버튼 | 서버에 통화가 꺼져 있으면 보내기 버튼 그대로 |
-| 통화 화면 | 피클 모습(정지), 이름, 시간, 스피커·음소거·종료, 접기 | 「연결 중」·「다시 연결 중」·끝난 까닭 |
+| 통화 화면 | 피클 모습(정지), 이름, 시간, 스피커·음소거·종료, 접기 | 「연결 중」·「다시 연결 중」·끝난 까닭(화면 위 한 줄. 6초 뒤 걷힌다. 설정으로 보내는 마이크 안내는 남는다) |
 | 접은 카드 | 채팅 위쪽 작은 카드: 이름·시간·음소거·종료 | |
 | 통화 권한 | 첫 통화에서 마이크 다음에 알림 허락을 한 번 묻는다(첫 말 보내기와 횟수를 함께 쓴다. 거절해도 통화한다) | 마이크 거절: 「마이크를 허용해야 통화할 수 있어요」, 권한 창이 더 뜨지 않으면 「설정 열기」. 「직접 말하기」도 같다 |
 | 통화 말풍선 | 「통화 · 3분」·「통화 · 13초」 아래 묶음. 말이 없던 통화는 머리 한 줄 | |
@@ -534,7 +535,7 @@ sequenceDiagram
 |---|---|
 | `GET /v1/calls/availability` | 켜짐 여부와 막힌 까닭 |
 | `POST /v1/calls` | 통화 만들기 → `{callId, url, token}`. 오류 `calls_busy`, `voice_unavailable`, `call_active`, `rate_limited` |
-| `POST /v1/calls/{id}/end` | 끝내기(여러 번 불러도 같다) |
+| `POST /v1/calls/{id}/end` | 끝내기(여러 번 불러도 같다). `{reason}` 은 `phone`·`not_joined`, 그 밖은 `user` |
 | `GET /v1/pickle/voice` | 목소리 → `{voices:[{id,label}], voice}`. 고를 것이 없으면(통화 꺼짐·mac 합성) `voices` 는 빈 배열, `voice` 는 null |
 | `PUT /v1/pickle/voice` `{voice}` | 저장 → `{voice}`. 목록에 없는 값 400, 고를 것이 없으면 404 |
 | `GET /v1/phone-calls`, `GET /v1/phone-calls/{id}` | 목록, 말 |

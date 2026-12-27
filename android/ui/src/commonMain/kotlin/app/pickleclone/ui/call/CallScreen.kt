@@ -168,7 +168,7 @@ internal fun elapsed(since: Long?, now: () -> Long): String {
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun CallEndedLine(line: String, onClose: () -> Unit, onSettings: (() -> Unit)? = null) {
-    Box(Modifier.fillMaxSize().statusBarsPadding().padding(horizontal = PickleTheme.spacing.md, vertical = PickleTheme.spacing.xs), Alignment.TopCenter) {
+    Box(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = PickleTheme.spacing.md, vertical = PickleTheme.spacing.xs), Alignment.TopCenter) {
         Surface(Modifier.fillMaxWidth(), shape = PickleTheme.shapes.card, color = MaterialTheme.colorScheme.inverseSurface, shadowElevation = PickleTheme.elevation.floating) {
             // 글씨를 키우면 버튼이 아랫줄로 간다.
             FlowRow(

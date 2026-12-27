@@ -46,9 +46,11 @@ class CallTest {
         var isMuted = false
         var onSpeaker = false
         var closed = false
+        var failConnect = false
 
         override suspend fun connect(url: String, token: String, onEvent: (TransportEvent) -> Unit) {
             this.onEvent = onEvent
+            if (failConnect) throw IllegalStateException("마이크를 켜지 못했다")
         }
 
         override suspend fun setMuted(muted: Boolean) {
@@ -144,7 +146,8 @@ class CallTest {
         rule.onNodeWithText("삐뺘").assertDoesNotExist()
         rule.runOnIdle {
             assertTrue(transport.closed)
-            assertEquals(listOf("c1" to "user"), ended)
+            // 상대가 들어오기 전에 끊었다.
+            assertEquals(listOf("c1" to "not_joined"), ended)
             assertEquals(listOf("start", "stop"), service)
         }
     }
@@ -181,10 +184,52 @@ class CallTest {
         serverEnded("max_length", callId = "other")
         rule.onNodeWithText("연결 중").assertExists()
         // 방이 먼저 지워지고 이벤트가 뒤에 온다.
+        send(TransportEvent.AgentJoined)
         send(TransportEvent.Disconnected)
         rule.onNodeWithText("통화가 끝났어요").assertExists()
         serverEnded("silence")
         rule.onNodeWithText("말씀이 없어 통화를 끝냈어요").assertExists()
+    }
+
+    @Test
+    fun 연결에_실패하면_스스로_닫은_이벤트가_와도_안내가_남는다() {
+        transport.failConnect = true
+        calls.start("삐뺘")
+        show()
+        rule.onNodeWithText("통화를 연결하지 못했어요").assertExists()
+        rule.runOnIdle { assertEquals(listOf("c1" to "not_joined"), ended) }
+        serverEnded("user")
+        rule.onNodeWithText("통화를 연결하지 못했어요").assertExists()
+    }
+
+    @Test
+    fun 상대가_들어오기_전에_방에서_끊기면_연결하지_못한_통화다() {
+        calls.start("삐뺘")
+        show()
+        send(TransportEvent.Disconnected)
+        rule.onNodeWithText("통화를 연결하지 못했어요").assertExists()
+        rule.runOnIdle { assertEquals(listOf("c1" to "not_joined"), ended) }
+    }
+
+    @Test
+    fun 끝난_까닭은_몇_초_뒤_걷힌다() {
+        rule.mainClock.autoAdvance = false
+        calls.start("삐뺘")
+        show()
+        send(TransportEvent.FocusLost)
+        rule.mainClock.advanceTimeBy(1_000)
+        rule.onNodeWithText("전화가 와서 통화를 끝냈어요").assertExists()
+        rule.mainClock.advanceTimeBy(6_000)
+        rule.onNodeWithText("전화가 와서 통화를 끝냈어요").assertDoesNotExist()
+    }
+
+    @Test
+    fun 설정으로_보내는_안내는_남는다() {
+        rule.mainClock.autoAdvance = false
+        calls.permissionDenied("삐뺘", blocked = true)
+        show()
+        rule.mainClock.advanceTimeBy(20_000)
+        rule.onNodeWithText("설정 열기").assertExists()
     }
 
     @Test
@@ -203,7 +248,7 @@ class CallTest {
         calls.end()
         wait.complete(Unit)
         assertNull(calls.state.value)
-        assertEquals(listOf("c1" to "user"), ended)
+        assertEquals(listOf("c1" to "not_joined"), ended)
     }
 
     @Test

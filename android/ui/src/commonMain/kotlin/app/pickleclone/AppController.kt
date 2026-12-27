@@ -168,10 +168,11 @@ class AppController(
         if (_screen.value == Screen.Loading) start()
     }
 
-    /** 앱을 열 때. 저장된 세션이 있으면 서버 단계에서 이어 가고, 없으면 초대 코드 화면. */
+    /** 앱을 열 때. 저장된 세션이 있으면 서버 단계에서 이어 가고, 없으면 초대 코드 화면(로그인한 적이 있으면 로그인 화면). */
     suspend fun start() {
         if (sessions.current() == null) {
-            _screen.value = Screen.Invite(code = store.pendingInvite())
+            val invite = store.pendingInvite()
+            _screen.value = if (invite == null && store.signedInBefore()) Screen.Login(inviteToken = null) else Screen.Invite(code = invite)
             return
         }
         _screen.value = Screen.Loading

@@ -141,8 +141,9 @@ export function registerCallRoutes(app: FastifyInstance, ctx: AppContext): void 
     const { id } = req.params as { id: string };
     const [own] = UUID.test(id) ? await db.select({ id: calls.id }).from(calls).where(and(eq(calls.id, id), eq(calls.userId, req.auth!.userId))).limit(1) : [];
     if (!own) return notFound(reply);
-    // 일반 전화가 와서 끊으면 앱이 `{reason:'phone'}` 을 보낸다.
-    const reason = (req.body as { reason?: unknown } | undefined)?.reason === 'phone' ? 'phone' : 'user';
+    // 일반 전화가 와서 끊으면 앱이 `{reason:'phone'}` 을, 연결되기 전에 끝난 통화면 `{reason:'not_joined'}` 를 보낸다.
+    const sent = (req.body as { reason?: unknown } | undefined)?.reason;
+    const reason = sent === 'phone' || sent === 'not_joined' ? sent : 'user';
     await closeCall({ db, redis, rooms }, id, reason, now());
     return reply.status(204).send();
   });

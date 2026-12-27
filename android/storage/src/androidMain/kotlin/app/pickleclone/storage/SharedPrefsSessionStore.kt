@@ -41,7 +41,10 @@ class SharedPrefsSessionStore(
             .apply()
     }
 
+    override fun signedInBefore(): Boolean = prefs.getBoolean(SIGNED_IN, false)
+
     override fun clear() {
+        if (prefs.contains(ACCESS)) prefs.edit().putBoolean(SIGNED_IN, true).apply()
         prefs.edit().remove(ACCESS).remove(REFRESH).remove(USER).remove(READY).remove(ARCHIVE).remove(CHAT).apply()
     }
 
@@ -103,6 +106,7 @@ class SharedPrefsSessionStore(
 
     companion object {
         const val FILE = "pickle_session"
+        private const val SIGNED_IN = "signed_in_before"
         private const val ACCESS = "access"
         private const val REFRESH = "refresh"
         private const val USER = "user"
