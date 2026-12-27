@@ -56,7 +56,7 @@ describe('재설정과 겹친 실행', () => {
   it('신호를 작업으로 잇는 중이면 잇지 않는다', async () => {
     clock = START;
     const userId = await newSettingUser(e);
-    const a = await createAutomation(e.t.db, e.redis, { userId, instruction: '뉴스를 모아줘', trigger: { type: 'cycle', every: 'hours', hours: 6 }, action: 'task', options: {} }, clock);
+    const a = await createAutomation(e.t.db, e.redis, { userId, instruction: '뉴스를 모아줘', trigger: { type: 'cycle', every: 'hours', hours: 6 }, action: 'task', options: { repeat: 'every', ringAtNight: false } }, clock);
     const [event] = await e.t.db.insert(automationEvents).values({ automationId: a.id, dedupeKey: 'k', createdAt: clock }).returning({ id: automationEvents.id });
     await resetWhile(userId, () => dispatchEvent(deps, event!.id));
     expect((await e.t.db.select().from(automationEvents).where(eq(automationEvents.id, event!.id)))[0]!.status).toBe('skipped');

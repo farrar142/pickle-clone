@@ -33,7 +33,7 @@ const config = loadConfig({ ...TEST_ENV, LOGIN_METHODS: 'oidc,password', MAIL_PR
 
 beforeAll(async () => {
   for (const level of ['log', 'warn', 'error'] as const) vi.spyOn(console, level).mockImplementation((...args) => void printed.push(args.map(String).join(' ')));
-  h = await createHarness({ loginMethods: config.loginMethods, password: config.password }, { mailSender: sender, connect: loadConnectSettings({ CONNECTIONS_ENABLED: '1', VAULT_GATE_URL: 'http://gate' }), calls: callSettings, rooms, voiceGateway: new StubVoiceGateway(), voiceQueue: { add: async () => {} } });
+  h = await createHarness({ loginMethods: config.loginMethods, password: config.password }, { mailSender: sender, connect: loadConnectSettings({ CONNECTIONS_ENABLED: '1', VAULT_GATE_URL: 'http://gate' }), calls: callSettings, rooms, voiceGateway: new StubVoiceGateway(), voiceQueue: { add: async () => undefined as never } });
 });
 afterAll(async () => {
   await h.close();
