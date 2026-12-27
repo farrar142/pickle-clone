@@ -189,6 +189,8 @@ class AutomationsScreenTest {
         await("일시정지")
         rule.onNodeWithText("연결이 없어요.").assertDoesNotExist()
         rule.onNodeWithText("구글 연결").assertDoesNotExist()
+        // 화면이 「일시정지」를 보여도 두 번째 PATCH 는 아직 서버에 안 닿았을 수 있다.
+        rule.waitUntil(5_000) { requests("PATCH").size >= 2 }
         assertEquals(2, requests("PATCH").size)
     }
 
