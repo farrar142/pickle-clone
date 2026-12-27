@@ -64,7 +64,7 @@ graph TD
 | Notifier·PushToken | FCM | APNs (FCM 경유, 계정이 생기면) | [푸시](#푸시) |
 | SystemBars·TimeZoneWatcher | Window 속성, 브로드캐스트·JobService | UIKit, 앱이 앞으로 올 때 | |
 
-QR 만들기(zxing)는 공통 라이브러리(qrose)로 바꾼다.
+QR 만들기는 안드로이드가 zxing, 아이폰이 CoreImage 다.
 
 ### iOS 저장
 
