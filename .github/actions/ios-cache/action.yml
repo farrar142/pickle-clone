@@ -3,18 +3,28 @@ description: 아이폰 빌드의 libcrypto 와 Kotlin/Native 도구 캐시
 
 inputs:
   mode:
-    description: "use(받고, 없으면 잡 끝에 저장) · fill(정확한 키가 없을 때만 받아서 채운다)"
+    description: "use(받고, 없으면 잡 끝에 저장) · fill(받지 않고 있는지만 본다. 없으면 잡 끝에 저장)"
     required: true
+
+outputs:
+  cache-hit:
+    description: 두 캐시가 모두 정확한 키로 있으면 true
+    value: ${{ steps.libcrypto.outputs.cache-hit == 'true' && steps.konan.outputs.cache-hit == 'true' }}
 
 runs:
   using: composite
   steps:
-    - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+    - id: xcode
+      shell: bash
+      run: echo "version=$(xcodebuild -version | tr -s ' \n' '-')" >>"$GITHUB_OUTPUT"
+    - id: libcrypto
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: android/crypto/build/openssl
-        key: libcrypto-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('android/crypto/build-libcrypto.sh') }}
+        key: libcrypto-${{ runner.os }}-${{ runner.arch }}-${{ steps.xcode.outputs.version }}${{ hashFiles('android/crypto/build-libcrypto.sh') }}
         lookup-only: ${{ inputs.mode == 'fill' }}
-    - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+    - id: konan
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ~/.konan
         key: konan-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('android/gradle/libs.versions.toml') }}

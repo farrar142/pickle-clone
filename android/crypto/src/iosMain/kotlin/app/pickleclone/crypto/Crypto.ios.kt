@@ -17,7 +17,7 @@ actual fun sha256(bytes: ByteArray): ByteArray = ByteArray(32).also { out ->
     bytes.pointer { data -> out.pointer { md -> ok(EVP_Digest(data, bytes.size.convert(), md, null, EVP_sha256(), null)) } }
 }
 
-actual fun hmacSha256(key: ByteArray, message: ByteArray): ByteArray = ByteArray(32).also { out ->
+internal actual fun platformHmacSha256(key: ByteArray, message: ByteArray): ByteArray = ByteArray(32).also { out ->
     key.pointer { k ->
         message.pointer { m ->
             out.pointer { md ->
@@ -30,7 +30,7 @@ actual fun hmacSha256(key: ByteArray, message: ByteArray): ByteArray = ByteArray
 actual fun constantTimeEquals(a: ByteArray, b: ByteArray): Boolean =
     a.size == b.size && a.pointer { x -> b.pointer { y -> CRYPTO_memcmp(x, y, a.size.convert()) == 0 } }
 
-actual fun ed25519Sign(seed: ByteArray, message: ByteArray): ByteArray = memScoped {
+internal actual fun platformEd25519Sign(seed: ByteArray, message: ByteArray): ByteArray = memScoped {
     privateKey(EVP_PKEY_ED25519, seed).use { key ->
         val context = checkNotNull(EVP_MD_CTX_new())
         try {
@@ -45,7 +45,7 @@ actual fun ed25519Sign(seed: ByteArray, message: ByteArray): ByteArray = memScop
     }
 }
 
-actual fun ed25519Public(seed: ByteArray): ByteArray = privateKey(EVP_PKEY_ED25519, seed).use(::rawPublic)
+internal actual fun platformEd25519Public(seed: ByteArray): ByteArray = privateKey(EVP_PKEY_ED25519, seed).use(::rawPublic)
 
 internal actual fun platformEd25519Verify(publicKey: ByteArray, message: ByteArray, signature: ByteArray): Boolean {
     val key = publicKey.pointer { EVP_PKEY_new_raw_public_key(EVP_PKEY_ED25519, null, it, 32.convert()) } ?: return false

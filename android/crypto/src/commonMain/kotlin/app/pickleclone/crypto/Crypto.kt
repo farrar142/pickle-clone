@@ -9,14 +9,30 @@ expect fun randomBytes(size: Int): ByteArray
 
 expect fun sha256(bytes: ByteArray): ByteArray
 
-expect fun hmacSha256(key: ByteArray, message: ByteArray): ByteArray
+/** 빈 `key` 는 받지 않는다. */
+fun hmacSha256(key: ByteArray, message: ByteArray): ByteArray {
+    require(key.isNotEmpty())
+    return platformHmacSha256(key, message)
+}
+
+internal expect fun platformHmacSha256(key: ByteArray, message: ByteArray): ByteArray
 
 expect fun constantTimeEquals(a: ByteArray, b: ByteArray): Boolean
 
 /** `seed` 는 32바이트 개인 키. */
-expect fun ed25519Sign(seed: ByteArray, message: ByteArray): ByteArray
+fun ed25519Sign(seed: ByteArray, message: ByteArray): ByteArray {
+    require(seed.size == 32)
+    return platformEd25519Sign(seed, message)
+}
 
-expect fun ed25519Public(seed: ByteArray): ByteArray
+fun ed25519Public(seed: ByteArray): ByteArray {
+    require(seed.size == 32)
+    return platformEd25519Public(seed)
+}
+
+internal expect fun platformEd25519Sign(seed: ByteArray, message: ByteArray): ByteArray
+
+internal expect fun platformEd25519Public(seed: ByteArray): ByteArray
 
 /** `publicKey` 는 32바이트, `signature` 는 64바이트. */
 fun ed25519Verify(publicKey: ByteArray, message: ByteArray, signature: ByteArray): Boolean =

@@ -282,7 +282,7 @@ class AccessLog(private val keys: AccountKeys) {
     /** `front.tag` 의 `tag` 가 이 키의 것이면 접두어를 뗀 이름의 조각들. */
     private fun verifiedParts(family: LogFamily, name: String, count: Int): List<String>? {
         val parts = name.split('.')
-        if (parts.size != count) return null
+        if (parts.size != count || !isUtf8Text(name)) return null
         val front = "$prefix/${family.wire}/${name.substringBeforeLast('.')}"
         val stated = B64u.decode(parts.last())?.takeIf { it.size == 32 } ?: return null
         val expected = hmacSha256(keys.nameKey(), utf8("pickle.secure.v4.log-name\n$front"))

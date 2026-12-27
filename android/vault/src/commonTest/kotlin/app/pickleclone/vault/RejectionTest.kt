@@ -30,4 +30,13 @@ class RejectionTest {
         assertThrows(VaultCryptoException::class) { Bind.keyProof(keys, "user-fake", lone) }
         assertThrows(VaultCryptoException::class) { ListRequests.sign(keys, LogFamily.SETTING, after = lone) }
     }
+
+    @Test
+    fun `짝 없는 대리 문자가 든 접근 기록 이름은 건너뛴다`() {
+        val log = AccessLog(keys)
+        val tag = B64u.encode(ByteArray(32))
+        assertNull(log.readSetting("a\uD800.b.c.d.e.$tag"))
+        assertNull(log.readEvent("a\uD800.b.c.$tag"))
+        assertEquals(emptyList<AccessEntry>(), log.settingChanges(listOf("a\uD800.b.c.d.e.$tag")))
+    }
 }
