@@ -25,3 +25,11 @@ tasks.register("prCheck") {
         },
     )
 }
+
+// release.yml 이 main 의 Gradle 캐시를 채울 때 쓴다: 시험 결과를 캐시에 남기지 않아 PR 검사가 시험을 건너뛰지 않는다.
+val noTestCache = providers.gradleProperty("pickle.noTestCache").isPresent
+subprojects {
+    tasks.withType<Test>().configureEach {
+        outputs.doNotCacheIf("-Ppickle.noTestCache") { noTestCache }
+    }
+}

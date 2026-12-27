@@ -1,0 +1,55 @@
+name: gradle-cache
+description: 앱 검사·릴리스가 함께 쓰는 Gradle 캐시
+
+inputs:
+  mode:
+    description: "use(받고, 없으면 잡 끝에 저장) · restore(받기만) · fill(정확한 키가 없을 때만 빈 캐시에서 채워 저장)"
+    required: true
+
+outputs:
+  cache-hit:
+    value: ${{ steps.use.outputs.cache-hit || steps.fill.outputs.cache-hit }}
+
+# 키 = 빌드 설정 + 라이브러리 모듈. 빌드 설정이 바뀌면 옛 캐시를 잇지 않는다(이으면 안 쓰는 결과물이 계속 쌓인다).
+# 라이브러리 모듈만 바뀌면 같은 빌드 설정의 캐시를 이어받는다.
+runs:
+  using: composite
+  steps:
+    - id: key
+      shell: bash
+      env:
+        PREFIX: check-gradle-v2-${{ runner.os }}-${{ hashFiles('android/**/*.gradle*', 'android/**/gradle-wrapper.properties', 'android/gradle/*.versions.toml') }}-
+        LIBS: ${{ hashFiles('android/designsystem/**', 'android/protocol/**', 'android/interpreter/**', 'android/storage/**', 'android/vault/**') }}
+      run: |
+        echo "prefix=$PREFIX" >>"$GITHUB_OUTPUT"
+        echo "key=$PREFIX$LIBS" >>"$GITHUB_OUTPUT"
+    - id: use
+      if: inputs.mode == 'use'
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.gradle/caches
+        key: ${{ steps.key.outputs.key }}
+        restore-keys: ${{ steps.key.outputs.prefix }}
+    - if: inputs.mode == 'restore'
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.gradle/caches
+        key: ${{ steps.key.outputs.key }}
+        restore-keys: ${{ steps.key.outputs.prefix }}
+    - id: fill
+      if: inputs.mode == 'fill'
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.gradle/caches
+        key: ${{ steps.key.outputs.key }}
+        lookup-only: true
+    - if: inputs.mode != 'restore'
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.gradle/wrapper
+        key: gradle-wrapper-${{ runner.os }}-${{ hashFiles('android/**/gradle-wrapper.properties') }}
+    - if: inputs.mode == 'restore'
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.gradle/wrapper
+        key: gradle-wrapper-${{ runner.os }}-${{ hashFiles('android/**/gradle-wrapper.properties') }}
