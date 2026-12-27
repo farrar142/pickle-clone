@@ -14,7 +14,7 @@ import kotlin.test.assertNotEquals
 import kotlin.test.assertNull
 
 /** 시험 실행 파일에는 Keychain 권한이 없어 메모리 항목을 쓴다. */
-private class MemoryItem(var value: ByteArray? = null, var locked: Boolean = false) : KeychainItem {
+internal class MemoryItem(var value: ByteArray? = null, var locked: Boolean = false) : KeychainItem {
     override fun read(): ByteArray? {
         check(!locked)
         return value?.copyOf()
