@@ -20,6 +20,26 @@
 	<string>$(CURRENT_PROJECT_VERSION)</string>
 	<key>CADisableMinimumFrameDurationOnPhone</key>
 	<true/>
+	<key>PickleServerURL</key>
+	<string>$(PICKLE_SERVER_URL)</string>
+	<key>PickleAppScheme</key>
+	<string>$(PICKLE_APP_SCHEME)</string>
+#if DEBUG
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>$(PICKLE_APP_SCHEME)</string>
+			</array>
+		</dict>
+	</array>
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsLocalNetworking</key>
+		<true/>
+	</dict>
+#endif
 	<key>UILaunchScreen</key>
 	<dict/>
 </dict>

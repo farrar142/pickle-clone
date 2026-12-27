@@ -32,6 +32,7 @@ kotlin {
         commonMain.dependencies {
             api(project(":vault"))
             api(libs.kotlinx.datetime)
+            implementation(libs.compose.lifecycle)
             api(project(":designsystem"))
             api(project(":protocol"))
             implementation(project(":crypto"))
@@ -39,6 +40,7 @@ kotlin {
         }
         iosMain.dependencies {
             api(project(":interpreter"))
+            implementation(project(":storage"))
         }
         androidMain.dependencies {
             implementation(libs.androidx.activity.compose)
@@ -53,4 +55,12 @@ compose.resources {
     publicResClass = true
     packageOfResClass = "app.pickleclone.ui.resources"
     generateResClass = always
+}
+
+// 테스트 소스가 없으면 Compose 까지 묶는 iOS 테스트 바이너리를 링크하지 않는다.
+val iosTestSources = fileTree("src") { include("commonTest/**/*.kt", "nativeTest/**/*.kt", "appleTest/**/*.kt", "ios*Test/**/*.kt") }
+
+tasks.matching { Regex("linkDebugTestIos.*|ios.*Test").matches(it.name) }.configureEach {
+    val sources = iosTestSources
+    onlyIf("ui 에 테스트 소스가 있다") { !sources.isEmpty }
 }

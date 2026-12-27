@@ -1,0 +1,120 @@
+package app.pickleclone
+
+import androidx.compose.ui.uikit.OnFocusBehavior
+import androidx.compose.ui.window.ComposeUIViewController
+import app.pickleclone.designsystem.PickleTheme
+import app.pickleclone.protocol.ApiResult
+import app.pickleclone.protocol.ChatEngine
+import app.pickleclone.protocol.LoginBrowser
+import app.pickleclone.protocol.PcLinks
+import app.pickleclone.protocol.PcsApi
+import app.pickleclone.protocol.PhoneKey
+import app.pickleclone.protocol.PickleApi
+import app.pickleclone.protocol.SessionManager
+import app.pickleclone.protocol.StoreChatCache
+import app.pickleclone.protocol.WebSocketChatTransport
+import app.pickleclone.storage.AppStorage
+import app.pickleclone.storage.IosOutboxStore
+import app.pickleclone.storage.IosPcStore
+import app.pickleclone.storage.IosSessionStore
+import app.pickleclone.storage.SecureEnclavePhoneKey
+import app.pickleclone.ui.IosRoot
+import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.IO
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import platform.Foundation.NSNotificationCenter
+import platform.Foundation.NSOperationQueue
+import platform.UIKit.UIApplication
+import platform.UIKit.UIApplicationWillEnterForegroundNotification
+import platform.UIKit.UIViewController
+import platform.UIKit.UIWindow
+import platform.UIKit.UIWindowScene
+
+/**
+ * 아이폰의 앱 조립(안드로이드의 `PickleApp`). 앱에 하나만 만든다.
+ *
+ * [phoneKey] 는 Secure Enclave 가 없는 개발 빌드의 대체 키다. 없으면 Secure Enclave 를 쓴다.
+ */
+class IosApp(
+    serverUrl: String,
+    appScheme: String,
+    allowLocalHttp: Boolean,
+    appVersion: String,
+    model: String,
+    phoneKey: PhoneKey?,
+) {
+    private val baseUrl = serverUrl(serverUrl, allowLocalHttp)
+    private val storage = AppStorage()
+    private val store = IosSessionStore(storage)
+    private val api = PickleApi(baseUrl, platform = "ios")
+    private val sessions = SessionManager(api, store)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val browser = LoginBrowser(baseUrl, ::keyWindow, appScheme.ifEmpty { null })
+
+    private val controller = AppController(
+        api = api,
+        sessions = sessions,
+        store = store,
+        install = InstallInfo(store.deviceId(), model, appVersion),
+        serverBaseUrl = baseUrl,
+        scope = scope,
+        chat = ChatEngine(
+            api,
+            sessions,
+            WebSocketChatTransport(baseUrl),
+            CoroutineScope(SupervisorJob() + Dispatchers.IO),
+            outboxStore = IosOutboxStore(storage),
+            cache = StoreChatCache(store),
+        ),
+    )
+
+    /** PC 연결. 화면이 `commonMain` 에 오면 잇는다. */
+    internal val pcLinks by lazy {
+        PcLinks(
+            PcsApi(baseUrl, sessions),
+            phoneKey ?: SecureEnclavePhoneKey(),
+            IosPcStore(storage),
+            displayName = { (sessions.authorized { api.me(it) } as? ApiResult.Ok)?.value?.user?.let { it.name.orEmpty() } },
+        )
+    }
+
+    init {
+        scope.launch { controller.effects.collect { if (it is Effect.OpenUrl) signInWithBrowser(it.url) } }
+        NSNotificationCenter.defaultCenter.addObserverForName(UIApplicationWillEnterForegroundNotification, null, NSOperationQueue.mainQueue) {
+            controller.chat.resume()
+        }
+        scope.launch { controller.open(null, restored = false) }
+    }
+
+    fun viewController(): UIViewController = ComposeUIViewController(
+        // 키보드는 화면의 `imePadding` 이 피한다. 여기서 화면을 또 밀면 두 번 올라간다.
+        configure = { onFocusBehavior = OnFocusBehavior.DoNothing },
+    ) {
+        PickleTheme { IosRoot(controller) }
+    }
+
+    /** 개발용 앱 스킴 링크로 열렸을 때. */
+    fun openUrl(url: String) {
+        scope.launch { controller.onLink(url) }
+    }
+
+    private fun signInWithBrowser(url: String) {
+        scope.launch {
+            try {
+                browser.open(url)?.let { controller.onLink(it) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: IllegalStateException) {
+                // 창을 열지 못했다. 로그인 화면이 그대로라 다시 누를 수 있다.
+            }
+        }
+    }
+
+    private fun keyWindow(): UIWindow = UIApplication.sharedApplication.connectedScenes
+        .filterIsInstance<UIWindowScene>()
+        .flatMap { scene -> scene.windows.filterIsInstance<UIWindow>() }
+        .first { it.isKeyWindow() }
+}

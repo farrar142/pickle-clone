@@ -38,7 +38,7 @@ graph TD
 | ui | 화면·`AppController` | 안드로이드 API 를 직접 쓰는 화면, live 주소 해석(OkHttp) | live 주소 해석(Foundation) |
 | app / iosApp | | 매니페스트·서비스·푸시 | 생명 주기·Swift 구현 |
 
-`iosApp` 은 저장소 루트의 Xcode 프로젝트다. `PickleShared` 프레임워크는 `ui` 가 만들고 `interpreter` 를 함께 내보낸다. 아이폰의 글자 속성은 시스템 ICU 로 읽는다.
+`iosApp` 은 저장소 루트의 Xcode 프로젝트다. `PickleShared` 프레임워크는 `ui` 가 만들고 `interpreter` 를 함께 내보낸다. 아이폰의 글자 속성은 시스템 ICU 로 읽는다. 안드로이드의 `PickleApp` 에 해당하는 조립은 `ui` 의 `iosMain`(`IosApp`)에 있고, Swift 셸은 빌드 설정의 `PICKLE_SERVER_URL`·`PICKLE_APP_SCHEME` 을 넘긴다. 루트 화면은 `PickleRoot` 가 `commonMain` 으로 옮겨질 때까지 `IosRoot` 를 쓰고, 대화 자리는 피클 이름과 로그아웃만 보인다. 알림·통화·보관함·연락처·PC 화면은 아직 조립하지 않는다.
 
 `app` 은 안드로이드 앱 모듈로 남는다. applicationId, 서명, 컴포넌트 클래스가 여기 있다. `MainActivity` 와 컴포넌트 클래스는 `app` 에서 옮기지 않는다.
 
@@ -313,7 +313,7 @@ stateDiagram-v2
 
 ## 통화
 
-- iOS 의 `CallTransport` 는 `protocol` 의 `EngineCallTransport` 다. Swift 는 LiveKit 방만 감싼 `CallEngine`(`iosApp/iosApp/LiveKitCallEngine.swift`)을 구현하고, 순서·권한·오류 판정은 Kotlin 이 한다. 통화 중 전화가 오면 `phone` 으로 끝낸다. 오디오 세션은 LiveKit SDK 가 켜고 되돌린다. SDK 버전은 `Package.resolved` 로 고정한다.
+- iOS 의 `CallTransport` 는 `protocol` 의 `EngineCallTransport` 다. Swift 는 LiveKit 방만 감싼 `CallEngine`(`iosApp/iosApp/LiveKitCallEngine.swift`)을 구현하고, 순서·권한·오류 판정은 Kotlin 이 한다. 통화 중 전화가 오면 `phone` 으로 끝낸다. 오디오 세션 설정은 LiveKit SDK 에 맡기되, 마이크를 켜기 전(연습 전화)에도 귀 쪽 스피커를 쓰도록 통화 동안 녹음 겸 재생 세션을 잡아 두고 방에서 나간 뒤 놓는다. 스피커를 켜면 헤드셋이 있어도 큰 스피커로 낸다. SDK 버전은 `Package.resolved` 로 고정한다.
 - 첫 버전: 앱이 떠 있을 때의 통화와 연습 전화. 걸려 온 연습 전화는 지금처럼 서버 사건(`phone.changed`)으로 받는 화면이 열리므로 푸시 없이 된다.
 - 앱이 꺼졌을 때 울리는 것은 「계정이 생기면」이다.
 - 통화 중 앱을 나가도 이어지는 것은 배경 오디오 모드를 넣고, 실기기 확인은 「계정이 생기면」에서 한다.
@@ -336,7 +336,7 @@ Ktor 로 바꾸면서 두 엔진에서 같아야 하는 것. 안드로이드의 
 - 리다이렉트는 따른다. 301·302·303 은 본문 없는 GET 이 되고 307·308 은 메서드와 본문을 지킨다. 서버가 바뀌면 `Authorization` 을 빼고, https 에서 http 로는 따르지 않는다.
 - 연결 10초, 읽기·쓰기는 아무것도 오가지 않는 시간 10초. 입력 카드의 답만 75초.
 - 한 서버에 동시 요청 64개(Ktor OkHttp 엔진의 비동기 호출은 기본이 5개다).
-- `cancel()` 은 닫는 인사를 주고받지 않고 바로 버리고, 쌓인 말을 내보내지 않는다. Ktor 세션의 취소는 쌓인 말까지 내보내므로 플랫폼마다 소켓을 직접 버린다. 아이폰의 `NSURLSessionWebSocketTask` 는 취소해도 빈 닫기 프레임 하나를 보낸다(답은 기다리지 않는다).
+- `cancel()` 은 닫는 인사를 주고받지 않고 바로 버리고, 쌓인 말을 내보내지 않는다. Ktor 세션의 취소는 쌓인 말까지 내보내므로 플랫폼마다 소켓을 직접 버린다. 아이폰의 `NSURLSessionWebSocketTask` 는 취소해도 빈 닫기 프레임 하나를 보낸다(답은 기다리지 않는다). 버린 탓에 생기는 실패·닫힘 콜백은 부르지 않는다.
 - 재연결 간격은 1·2·4·8초, 그 뒤 15초.
 - 업그레이드를 포함한 모든 요청에 `X-Time-Zone`.
 - 업그레이드 응답 상태가 401 이면 4401 로 바꾼다. Ktor Darwin 엔진은 401 업그레이드를 실패로 알리지 않아([KTOR-7363](https://youtrack.jetbrains.com/issue/KTOR-7363)) 아이폰은 task 의 응답 상태를 읽는다.
@@ -370,7 +370,7 @@ Ktor 로 바꾸면서 두 엔진에서 같아야 하는 것. 안드로이드의 
 | 6c | 대화·카드 화면. 대화 카드가 쓰는 직접 조작(`Takeovers`·`TakeoverCard`·`TakeoverScreen`·`LiveWebView`)도 함께 옮긴다 | 위와 같음, 덮어 설치 | development | |
 | 6d | `AppController` | 전체 테스트, 덮어 설치 | development, diagrams(구성) | |
 | 7 | `iosApp`: 로그인, 온보딩, 대화. 서버의 [아이폰 지원](#서버에-더할-것) | 시뮬레이터에서 이메일 로그인, 개발용 콜백을 켠 스테이징에서 외부 OIDC, 대화·카드·승인, 서버 테스트 | README, 09-login, keys, staging | 서버 부분은 6b–6d |
-| 8 | 나머지 화면을 묶음별로: 보관함 → 마이·아카이브 → 먼저 말하기·연락처 → PC. `QrScanner` 의 iOS 구현은 PC·연락처 묶음에 둔다 | 묶음마다 두 플랫폼 | README | 9, 10 의 서버 API |
+| 8 | 나머지 화면을 묶음별로: 보관함 → 마이·아카이브 → 먼저 말하기·연락처 → PC. `QrScanner` 의 iOS 구현은 PC·연락처 묶음에 둔다. `ui` 의 iosMain 에 비워 둔 직접 조작 웹 뷰, 기기 잠금 확인, 문서 미리보기, 보관함 저장·공유, 연락처 공유 창·QR 표시도 그 화면의 묶음에서 채운다 | 묶음마다 두 플랫폼 | README | 9, 10 의 서버 API |
 | 9 | 통화·연습 전화(앱이 떠 있을 때), LiveKit Swift | 시뮬레이터와 스테이징에서 통화·연습 전화 왕복 | 07-calls, README | 8, 10 |
 | 10 | 선행: 3, 8 의 보관함 묶음과 `QrScanner`. [보관함 키 옮기기](#보관함-키-옮기기): 서버 API(먼저 할 수 있다), 두 플랫폼 화면, [가까이 있는지 확인](#가까이-있는지-확인) | 서버·단위 테스트, 시뮬레이터와 에뮬레이터 사이 두 방향(가짜 `ProximityLink`), 안드로이드 에뮬레이터 둘(안 되면 실제 안드로이드 두 대) 사이의 블루투스 확인, 만료·교체·선점·다른 계정·재사용·다시 로그인·블루투스 실패 테스트, 로그에 본문·QR·MK·r 없음, 릴리스에 붙여 넣기 입력과 가짜 구현 없음 | 03-vault, 09-login, README, diagrams(비밀번호) | 9 |
 | 10′ | 선행: 10. **실제 아이폰 필요**(무료 계정으로 할 수 있다). 블루투스 확인의 아이폰 쪽 | 안드로이드 → 아이폰, 아이폰 → 안드로이드, 아이폰 → 아이폰. 상대가 안드로이드면 실제 안드로이드 기기, 아이폰끼리면 아이폰 두 대가 필요하다. 끝나기 전에는 아이폰의 키 옮기기를 확인한 것으로 적지 않는다 | 이 문서 | |
@@ -437,7 +437,7 @@ androidx Compose 1.11 의 테스트 동작이 두 가지 바뀐다([조사](../r
 
 보관함 노드의 플랫폼 값은 폰이 아니라 노드의 실행 환경이다. 아이폰 앱도 `VAULT_NODE_PLATFORM=local` 을 쓰고 서버 보관함은 바뀌지 않는다.
 
-아이폰 릴리스 빌드는 https 서버만 쓴다. 확인용 스테이징은 https 도메인을 쓰고, 로컬 http 서버는 개발 빌드의 ATS 예외로만 연다.
+아이폰 릴리스 빌드는 https 서버만 쓴다. 확인용 스테이징은 https 도메인을 쓰고, 로컬 http 서버는 개발 빌드의 ATS 예외로만 연다. URL 스킴 등록과 ATS 예외는 Debug 구성의 Info.plist 에만 들어간다. 시뮬레이터에는 Secure Enclave 가 없을 수 있어 Debug 시뮬레이터 빌드는 소프트웨어 키(`SoftwarePhoneKey`)를 쓰고, 릴리스에 들어가지 않는지 테스트로 확인한다.
 
 ## 계정이 생기면
 
@@ -489,5 +489,5 @@ App Store 에 낼 때의 일: 앱 안 계정 삭제([심사 지침 5.1.1(v)](htt
 - `android/build.gradle.kts` 의 `prCheck`·`releaseLint` 는 모듈에 알려진 이름의 lint·테스트 태스크가 없으면 실패한다. KMP 모듈의 태스크 이름(`testAndroidHostTest`, `lintAndroidMain`)을 더한다.
 - `ios` 잡을 새로 두고 GitHub 의 표준 macOS 러너에서 돌린다. libcrypto 빌드, 시뮬레이터용 컴파일, `iosSimulatorArm64Test`, `xcodebuild` 를 차례로 한다(`xcodebuild` 는 `iosApp` 이 생기는 2단계부터). Kotlin/Native 도구, Gradle, libcrypto 를 캐시한다.
 - `pr-check.yml` 의 필요한 잡과 결과 판정, 변경 분류 스크립트, 통과 기록, `release.yml`, `app-cache.yml` 의 경로에 `crypto`·`ui`·`iosApp` 을 더한다.
-- `ui` 에는 `commonTest` 를 두지 않는다. Compose 까지 묶는 테스트 바이너리의 K/N 링크가 4분 넘게 든다. 화면이 아닌 로직은 `protocol`·`vault` 같은 아래 모듈에 두고 거기서 테스트한다.
+- `ui` 의 iOS 테스트는 만들지 않는 것이 기본이다. Compose 까지 묶는 테스트 바이너리의 K/N 링크가 2~4분 든다. 화면이 아닌 로직은 `protocol`·`vault` 같은 아래 모듈에 두고 거기서 테스트한다. `ui/src` 에 공통·iOS 테스트 소스가 없으면 링크와 실행을 건너뛰고, 생기면 다시 돌린다.
 - macOS 잡이 `app` 잡보다 길면 PR 시간이 늘어난다. 2단계에서 잰 `ios` 잡은 캐시가 없을 때 13분, 있을 때 4–8분이고 상한은 20분이다. `app` 잡은 캐시 없이 9분으로 2단계 전(6–9분)과 같은 범위다.

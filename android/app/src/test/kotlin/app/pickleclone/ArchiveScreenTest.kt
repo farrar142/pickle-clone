@@ -88,7 +88,7 @@ class ArchiveScreenTest {
         rule.onNodeWithText("데이트_코스.md").assertExists()
         rule.onNodeWithText("MD · 1.5 KB · ", substring = true).assertExists()
         rule.onNodeWithText("MD · 512 B · ", substring = true).assertExists()
-        assertEquals("12월 3일 09:00", app.pickleclone.ui.createdLabel("2026-12-03T00:00:00Z", java.time.ZoneId.of("Asia/Seoul")))
+        assertEquals("12월 3일 09:00", app.pickleclone.ui.createdLabel("2026-12-03T00:00:00Z", kotlinx.datetime.TimeZone.of("Asia/Seoul")))
         assertEquals(null, app.pickleclone.ui.createdLabel(""))
         rule.onNodeWithText("맛집.md").performClick()
         assertEquals(listOf("a2"), calls.opened)

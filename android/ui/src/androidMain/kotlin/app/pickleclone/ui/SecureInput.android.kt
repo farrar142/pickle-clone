@@ -1,0 +1,78 @@
+package app.pickleclone.ui
+
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
+import android.view.View
+import android.view.Window
+import android.view.WindowManager
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputConnection
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.platform.InterceptPlatformTextInput
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.PlatformTextInputMethodRequest
+import java.util.WeakHashMap
+
+/** 창마다 지금 몇 곳이 캡처 금지를 요청하고 있는지. 마지막 하나가 나갈 때 푼다. */
+private val secured = WeakHashMap<Window, Int>()
+
+tailrec fun Context.activity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.activity()
+    else -> null
+}
+
+@Composable
+actual fun SecureScreen() = Secured(blockAutofill = true)
+
+@Composable
+actual fun CaptureBlock() = Secured(blockAutofill = false)
+
+@Composable
+private fun Secured(blockAutofill: Boolean) {
+    val view = LocalView.current
+    DisposableEffect(view) {
+        val window = view.context.activity()?.window
+        val autofill = view.importantForAutofill
+        if (blockAutofill) view.importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
+        if (window != null) {
+            secured[window] = (secured[window] ?: 0) + 1
+            window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        }
+        onDispose {
+            if (window != null) {
+                val left = (secured[window] ?: 1) - 1
+                if (left > 0) {
+                    secured[window] = left
+                } else {
+                    secured.remove(window)
+                    window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                    view.importantForAutofill = autofill
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalComposeUiApi::class)
+@Composable
+internal actual fun NoKeyboardLearning(content: @Composable () -> Unit) {
+    InterceptPlatformTextInput(
+        interceptor = { request, next ->
+            next.startInputMethod(
+                object : PlatformTextInputMethodRequest {
+                    override fun createInputConnection(outAttributes: EditorInfo): InputConnection =
+                        request.createInputConnection(outAttributes).also {
+                            outAttributes.imeOptions = outAttributes.imeOptions or EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
+                        }
+                },
+            )
+        },
+        content = content,
+    )
+}

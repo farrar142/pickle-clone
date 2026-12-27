@@ -54,7 +54,21 @@ actual class WebSocketChatTransport actual constructor(
     actual override fun connect(after: Long?, accessToken: String, listener: ChatTransport.Listener): ChatTransport.Connection {
         val socket = Socket(okHttp)
         val outgoing = Channel<Frame>(Channel.UNLIMITED)
-        val job = scope.launch { run(socket, after, accessToken, outgoing, listener) }
+        // 소켓을 버리면 읽기가 실패해, job 이 취소되기 전에 실패 콜백이 올 수 있다. 버린 뒤의 콜백은 여기서 막는다.
+        val gated = object : ChatTransport.Listener {
+            override fun onText(text: String) {
+                if (!socket.cancelled) listener.onText(text)
+            }
+
+            override fun onClosed(code: Int, reason: String) {
+                if (!socket.cancelled) listener.onClosed(code, reason)
+            }
+
+            override fun onFailure(cause: Throwable) {
+                if (!socket.cancelled) listener.onFailure(cause)
+            }
+        }
+        val job = scope.launch { run(socket, after, accessToken, outgoing, gated) }
         job.invokeOnCompletion { outgoing.close() }
         return object : ChatTransport.Connection {
             override fun send(text: String) = outgoing.trySend(Frame.Text(text)).isSuccess
@@ -115,7 +129,10 @@ actual class WebSocketChatTransport actual constructor(
     /** 연결 하나의 OkHttp 소켓. */
     private class Socket(private val okHttp: OkHttpClient) : WebSocket.Factory {
         private var socket: WebSocket? = null
-        private var cancelled = false
+
+        @Volatile
+        var cancelled = false
+            private set
 
         @Synchronized
         override fun newWebSocket(request: Request, listener: WebSocketListener): WebSocket =
