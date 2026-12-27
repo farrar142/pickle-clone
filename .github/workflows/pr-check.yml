@@ -274,8 +274,9 @@ jobs:
         include:
           # 연습용 모델. 서로 기대지 않는 두 쪽을 함께 돌린다(START_PART).
           # features: 작업 컴퓨터·보관함·송신 차단·예약, media: 직접 조작·통화·연습 전화
-          - { bridge: '0', part: features }
-          - { bridge: '0', part: media }
+          # prewarm: 이미지 빌드·받기를 함께 미리 한다(start_prewarm.sh). 다리 갈래는 start.sh 만으로 빈 기계에서 뜨는지 본다.
+          - { bridge: '0', part: features, prewarm: '1' }
+          - { bridge: '0', part: media, prewarm: '1' }
           # 모델 값만 넣은 경우(구독 다리, 가짜 `claude`)
           - { bridge: '1' }
           - { bridge: '1', runner: ubuntu-24.04-arm }
@@ -295,6 +296,7 @@ jobs:
         env:
           START_BRIDGE: ${{ matrix.bridge }}
           START_PART: ${{ matrix.part }}
+          START_PREWARM: ${{ matrix.prewarm }}
 
   # 필수 검사로 걸 이름. 건너뛰기로 했으면 앞 잡이 없어도 초록, 아니면 모두 success 여야 초록.
   pr-check:
