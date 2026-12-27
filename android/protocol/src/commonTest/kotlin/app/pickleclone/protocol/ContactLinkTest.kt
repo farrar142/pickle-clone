@@ -14,6 +14,12 @@ class ContactLinkTest {
     }
 
     @Test
+    fun 호스트의_퍼센트_인코딩은_받지_않고_쿼리의_비ASCII_는_받는다() {
+        assertNull(ContactLink.parse("https://pickle%2Eexample.test/add/AB12", base))
+        assertEquals("AB12", ContactLink.parse("$base/add/AB12?x=한글", base))
+    }
+
+    @Test
     fun 다른_곳이나_다른_경로는_아니다() {
         for (url in listOf("https://other.example.test/add/AB12", "$base/add/", "$base/add/a-b", "$base/add/AB/12", "$base/join/AB12", "그냥 글")) {
             assertNull(ContactLink.parse(url, base), url)

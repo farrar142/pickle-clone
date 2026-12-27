@@ -324,7 +324,7 @@ class AppController(
 
     private suspend fun enter(session: RedeemResponse, trustToken: String?) {
         trustToken?.let { store.setTrustToken(serverBaseUrl, it) }
-        sessions.signIn(session)
+        if (!sessions.signIn(session)) return failLogin(UiError.Network)
         store.setPendingInvite(null)
         enterSignedIn()
     }
@@ -418,7 +418,7 @@ class AppController(
             is ApiResult.Ok -> {
                 store.setPendingVerifier(null)
                 store.setPendingInvite(null)
-                sessions.signIn(res.value)
+                if (!sessions.signIn(res.value)) return failLogin(UiError.Network)
                 // 로그인 응답에는 피클 이름이 없다. /v1/me 로 이름과 단계를 함께 받는다(F7).
                 enterSignedIn()
             }

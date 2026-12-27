@@ -1,5 +1,11 @@
 package app.pickleclone.storage
 
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.IO
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.runBlocking
+import platform.posix.usleep
 import platform.Foundation.NSFileManager
 import platform.Foundation.NSTemporaryDirectory
 import platform.Foundation.NSURL
@@ -12,11 +18,16 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNull
+import kotlin.test.assertSame
 
 /** 시험 실행 파일에는 Keychain 권한이 없어 메모리 항목을 쓴다. */
 internal class MemoryItem(var value: ByteArray? = null, var locked: Boolean = false) : KeychainItem {
+    /** 읽고 만들어 쓰는 사이를 벌린다. */
+    var slowMicros = 0u
+
     override fun read(): ByteArray? {
         check(!locked)
+        if (value == null && slowMicros > 0u) usleep(slowMicros)
         return value?.copyOf()
     }
 
@@ -82,6 +93,19 @@ class AppStorageTest {
         NSFileManager.defaultManager.removeItemAtPath(directory, null)
         AppStorage(directory, item)
         assertNull(item.value)
+    }
+
+    @Test
+    fun `처음 봉인이 겹쳐도 키는 하나다`() = runBlocking {
+        val storage = AppStorage(directory, item)
+        item.slowMicros = 20_000u
+        val sealed = (1..8).map { async(Dispatchers.Default) { storage.box.seal("v$it") } }.awaitAll()
+        sealed.forEachIndexed { i, value -> assertEquals("v${i + 1}", storage.box.open(value)) }
+    }
+
+    @Test
+    fun `같은 이름의 파일은 같은 객체다`() {
+        assertSame(AppStorage(directory, item).file("s"), AppStorage(directory, item).file("s"))
     }
 
     @Test

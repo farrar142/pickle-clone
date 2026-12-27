@@ -243,4 +243,54 @@ class HttpContractTest {
         assertEquals("POST", second.method)
         assertEquals(first.body, second.body)
     }
+
+    @Test
+    fun 리다이렉트_301_302_303_의_POST_는_본문_없는_GET_이_된다() = runBlocking {
+        for (status in listOf(HttpStatusCode.MovedPermanently, HttpStatusCode.Found, HttpStatusCode.SeeOther)) {
+            server.handle = { call, request ->
+                if (request.uri == "/moved") {
+                    call.json("{}")
+                } else {
+                    call.response.header(HttpHeaders.Location, "/moved")
+                    call.respond(status)
+                }
+            }
+            api().answerPhoneQuestion("t", "c1", "q1", "네")
+            assertEquals("POST", server.next().method)
+            val second = server.next()
+            assertEquals("GET", second.method, "$status")
+            assertEquals("", second.body)
+        }
+    }
+
+    @Test
+    fun 리다이렉트_308_은_메서드와_본문을_지킨다() = runBlocking {
+        server.handle = { call, request ->
+            if (request.uri == "/moved") {
+                call.json("{}")
+            } else {
+                call.response.header(HttpHeaders.Location, "/moved")
+                call.respond(HttpStatusCode.PermanentRedirect)
+            }
+        }
+        api().answerPhoneQuestion("t", "c1", "q1", "네")
+        val first = server.next()
+        val second = server.next()
+        assertEquals("POST", second.method)
+        assertEquals(first.body, second.body)
+    }
+
+    @Test
+    fun 다른_서버로_옮기면_인증_헤더를_뺀다() = runBlocking {
+        ContractServer().use { other ->
+            other.handle = { call, _ -> call.json(me) }
+            server.handle = { call, _ ->
+                call.response.header(HttpHeaders.Location, "${other.url}moved")
+                call.respond(HttpStatusCode.TemporaryRedirect)
+            }
+            assertIs<ApiResult.Ok<*>>(api().me("t"))
+            assertEquals("Bearer t", server.next().header("Authorization"))
+            assertNull(other.next().header("Authorization"))
+        }
+    }
 }

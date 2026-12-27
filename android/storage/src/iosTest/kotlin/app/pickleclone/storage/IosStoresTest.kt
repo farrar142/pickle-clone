@@ -9,6 +9,7 @@ import platform.Foundation.NSUUID
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNull
@@ -78,6 +79,37 @@ class IosStoresTest {
         item.value = ByteArray(32) { 9 }
         assertEquals(emptyList(), IosOutboxStore(storage).load())
         assertNull(storage.file("pickle_outbox").get("entries"))
+    }
+
+    /** 파일 자리에 폴더를 두어 쓰기를 실패시킨다. */
+    private fun block(name: String) {
+        NSFileManager.defaultManager.createDirectoryAtPath("$directory/$name.json", withIntermediateDirectories = true, attributes = null, error = null)
+    }
+
+    @Test
+    fun `캐시와 보낼 글은 쓰지 못해도 던지지 않는다`() {
+        block("pickle_cache")
+        block("pickle_outbox")
+        IosSessionStore(storage).setChatCache("[]")
+        IosOutboxStore(storage).save(listOf(OutboxEntry("1", "a")))
+        IosOutboxStore(storage).save(emptyList())
+    }
+
+    @Test
+    fun `세션을 쓰지 못하면 던진다`() {
+        block("pickle_session")
+        assertFailsWith<IllegalStateException> { IosSessionStore(storage).save(StoredSession("a", "r", "u")) }
+    }
+
+    @Test
+    fun `캐시는 토큰과 다른 파일이다`() {
+        val store = IosSessionStore(storage)
+        store.save(StoredSession("a", "r", "u"))
+        store.setChatCache("[]")
+        store.setBundleCache("{}")
+        assertNull(storage.file("pickle_session").get("chat_cache"))
+        assertNull(storage.file("pickle_session").get("bundle_cache"))
+        assertEquals("[]", store.chatCache())
     }
 
     @Test

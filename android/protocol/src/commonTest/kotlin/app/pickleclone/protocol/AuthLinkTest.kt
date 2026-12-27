@@ -41,6 +41,13 @@ class AuthLinkTest {
     }
 
     @Test
+    fun 호스트의_퍼센트_인코딩은_받지_않고_쿼리의_비ASCII_는_받는다() {
+        assertEquals(AuthLinkResult.NotAuthLink, parse("https://pickle%2Eexample.com/app/ticket?t=x"))
+        assertEquals(AuthLinkResult.Ticket("한글"), parse("$base/app/ticket?t=한글"))
+        assertEquals(AuthLinkResult.NotAuthLink, parse("$base/app/ticket?t=a\u00a0b"))
+    }
+
+    @Test
     fun 퍼센트_인코딩은_풀어_읽는다() {
         assertEquals(AuthLinkResult.Ticket("a b"), parse("$base/app/ticket?t=a%20b"))
     }

@@ -11,7 +11,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 
-/** 못 보낸 말을 [SecretBox] 로 봉인해 파일에 둔다. 열 수 없는 값(키가 없어졌거나 깨짐)은 버린다. */
+/** 못 보낸 말을 [SecretBox] 로 봉인해 파일에 둔다. 열 수 없는 값(키가 없어졌거나 깨짐)은 버린다. 쓰지 못하면 앞의 값이 남는다. */
 class IosOutboxStore(
     private val file: FileStore,
     private val box: SecretBox,
@@ -38,10 +38,7 @@ class IosOutboxStore(
     }
 
     override fun save(entries: List<OutboxEntry>) {
-        if (entries.isEmpty()) {
-            file.edit(mapOf(KEY to null))
-            return
-        }
+        if (entries.isEmpty()) return write { null }
         val json = buildJsonArray {
             entries.forEach { entry ->
                 addJsonObject {
@@ -51,11 +48,15 @@ class IosOutboxStore(
                 }
             }
         }
-        file.edit(mapOf(KEY to box.seal(json.toString())))
+        write { box.seal(json.toString()) }
+    }
+
+    private fun write(value: () -> String?) {
+        runCatching { file.edit(mapOf(KEY to value())) }
     }
 
     private fun clearAndEmpty(): List<OutboxEntry> {
-        file.edit(mapOf(KEY to null))
+        write { null }
         return emptyList()
     }
 
