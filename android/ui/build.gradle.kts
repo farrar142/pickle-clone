@@ -18,8 +18,14 @@ kotlin {
         withHostTest { isIncludeAndroidResources = true }
     }
 
-    iosSimulatorArm64()
-    iosArm64()
+    // iosApp 이 쓰는 프레임워크.
+    listOf(iosSimulatorArm64(), iosArm64()).forEach { target ->
+        target.binaries.framework {
+            baseName = "PickleShared"
+            isStatic = true
+            export(project(":interpreter"))
+        }
+    }
     applyDefaultHierarchyTemplate()
 
     sourceSets {
@@ -32,6 +38,9 @@ kotlin {
             implementation(project(":crypto"))
             implementation(project(":interpreter"))
         }
+        iosMain.dependencies {
+            api(project(":interpreter"))
+        }
         androidMain.dependencies {
             implementation(libs.androidx.activity.compose)
             implementation(libs.zxing.core)
@@ -40,6 +49,7 @@ kotlin {
         }
         commonTest.dependencies {
             implementation(kotlin("test"))
+            implementation(libs.kotlinx.coroutines.test)
         }
     }
 }

@@ -16,13 +16,8 @@ kotlin {
         withHostTest { isIncludeAndroidResources = true }
     }
 
-    // `ui` 모듈이 생기기 전까지 iosApp 이 쓰는 프레임워크를 여기서 만든다.
-    listOf(iosSimulatorArm64(), iosArm64()).forEach { target ->
-        target.binaries.framework {
-            baseName = "PickleShared"
-            isStatic = true
-        }
-    }
+    iosSimulatorArm64()
+    iosArm64()
     applyDefaultHierarchyTemplate()
 
     sourceSets {
