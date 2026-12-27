@@ -110,7 +110,6 @@ fun ChatHomeScreen(
     val call = LocalCall.current
     androidx.compose.runtime.LaunchedEffect(tab) { if (tab != MainTab.Chat) call?.calls?.end() }
     val callsEnabled = rememberCallsEnabled(state.connection == ConnectionState.Online)
-    val startCall = rememberStartCall()
     val ready = LocalProactive.current.ready
     var profile by rememberSaveable { mutableStateOf(false) }
     androidx.compose.runtime.LaunchedEffect(chatRequests) { if (chatRequests > 0) profile = false }
@@ -124,7 +123,11 @@ fun ChatHomeScreen(
     ) {
         Box(Modifier.weight(1f)) {
             when (tab) {
-                MainTab.Chat -> ChatTab(pickleName, state, draft, { draft = it }, onSend, onChoose, onRetry, cards.copy(onOpenArtifact = archiveActions.onOpen), focusCardId, onCardFocused, onLoadOlder, onProfile = if (ready.schedules) ({ profile = true }) else null, startCall = startCall.takeIf { callsEnabled }, banner = { CollapsedCallCard() }, bubbleExtras = { ChatBubbleExtras(it) })
+                // 통화 걸기의 권한 런처는 채팅 탭에서만 산다. 다른 탭에 있는 동안 온 결과로 통화를 시작하지 않는다.
+                MainTab.Chat -> {
+                    val startCall = rememberStartCall()
+                    ChatTab(pickleName, state, draft, { draft = it }, onSend, onChoose, onRetry, cards.copy(onOpenArtifact = archiveActions.onOpen), focusCardId, onCardFocused, onLoadOlder, onProfile = if (ready.schedules) ({ profile = true }) else null, startCall = startCall.takeIf { callsEnabled }, banner = { CollapsedCallCard() }, bubbleExtras = { ChatBubbleExtras(it) })
+                }
                 MainTab.Archive -> ArchiveTab(archive, archiveActions)
                 MainTab.Explore -> if (ready.explore) ExploreTab(tab.label, pickleName ?: stringResource(R.string.app_name), onOpenChat = { tab = MainTab.Chat }) else EmptyState(tab.label, R.string.empty_explore)
                 MainTab.Contacts -> CompositionLocalProvider(LocalLeaveGuard provides leaveGuard) { ContactsTab(tab.label) }

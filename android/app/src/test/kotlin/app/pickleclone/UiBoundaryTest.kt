@@ -23,7 +23,8 @@ class UiBoundaryTest {
     )
 
     private val declaration = Regex(
-        """^(?:(?:public|internal|data|sealed|enum|abstract|open|const|suspend|inline|annotation|value|fun(?= interface))\s+)*""" +
+        """^(?:@[\w.:]+(?:\([^)]*\))?\s+)*""" +
+            """(?:(?:public|internal|data|sealed|enum|abstract|open|const|lateinit|suspend|inline|operator|infix|annotation|value|fun(?= interface))\s+)*""" +
             """(?:class|object|interface|fun|val|var|typealias)\s+(?:<[^>]*>\s*)?(?:[\w.<>?]+\.)?(\w+)""",
     )
 
@@ -36,9 +37,11 @@ class UiBoundaryTest {
     private fun violations(staying: List<Source>, moving: List<Source>): List<String> {
         val left = staying.flatMap { s -> s.code.mapNotNull { declaration.find(it)?.let { m -> s.pkg to m.groupValues[1] } } } +
             ("app.pickleclone" to "BuildConfig")
+        // 남는 선언이 있는 패키지를 통째로 가져오면 무엇을 쓰는지 알 수 없어 그 import 를 위반으로 센다.
+        val wildcards = left.map { (pkg, _) -> "import $pkg.*" to "$pkg.*" }.toMap()
         return moving.flatMap { file ->
             file.code.flatMapIndexed { i, line ->
-                left.filter { (pkg, name) ->
+                listOfNotNull(wildcards[line.trim()]?.let { "${file.path}:${i + 1}: $it — ${line.trim()}" }) + left.filter { (pkg, name) ->
                     // 다른 패키지는 import·전체 이름으로만, 같은 패키지는 이름만으로도 닿는다.
                     Regex("""\b${Regex.escape("$pkg.$name")}\b""").containsMatchIn(line) ||
                         (file.pkg == pkg && !line.startsWith("import ") && Regex("""(?<![\w.])$name\b""").containsMatchIn(line))
@@ -64,12 +67,18 @@ class UiBoundaryTest {
         val staying = listOf(
             Source("push/PushNotifier.kt", "package app.pickleclone.push\nclass PushNotifier"),
             Source("MainActivity.kt", "package app.pickleclone\nclass MainActivity"),
+            Source("scan/Scanner.kt", "package app.pickleclone.scan\n@Composable fun rememberScanner() = Unit"),
         )
         val bad = Source(
             "Bad.kt",
             "package app.pickleclone\nimport app.pickleclone.push.PushNotifier\nval a = MainActivity::class\nval v = app.pickleclone.BuildConfig.VERSION_NAME",
         )
         assertEquals(3, violations(staying, listOf(bad)).size)
+        val hidden = Source(
+            "ui/Hidden.kt",
+            "package app.pickleclone.ui\nimport app.pickleclone.push.*\nimport app.pickleclone.scan.rememberScanner",
+        )
+        assertEquals(2, violations(staying, listOf(hidden)).size)
         val ok = Source("ui/Ok.kt", "package app.pickleclone.ui\nimport app.pickleclone.R\n// MainActivity 는 주석\n/** [app.pickleclone.push.PushNotifier] */\nval notifier: Notifier? = null")
         assertEquals(emptyList<String>(), violations(staying, listOf(ok)))
     }

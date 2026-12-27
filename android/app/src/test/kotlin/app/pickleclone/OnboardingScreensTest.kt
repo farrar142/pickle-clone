@@ -21,6 +21,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import app.pickleclone.designsystem.PickleTheme
 import app.pickleclone.protocol.StoredSession
+import app.pickleclone.ui.NotificationKind
 import app.pickleclone.ui.Notifier
 import app.pickleclone.ui.PickleRoot
 
@@ -34,10 +35,10 @@ class OnboardingScreensTest {
     private lateinit var fake: FakeServer
     private lateinit var h: Harness
 
-    private fun open(step: String, pickle: String = "null") {
+    private fun open(step: String, pickle: String = "null", notifier: Notifier = Notifier.None) {
         fake.on("GET", "/v1/me", """{"user":{"id":"u1"},"pickle":$pickle,"onboardingStep":"$step"}""")
         runBlocking { h.controller.start() }
-        rule.setContent { PickleTheme { PickleRoot(h.controller, Notifier.None) } }
+        rule.setContent { PickleTheme { PickleRoot(h.controller, notifier) } }
     }
 
     @Before
@@ -127,6 +128,22 @@ class OnboardingScreensTest {
         rule.waitUntilExactlyOneExists(androidx.compose.ui.test.hasText("로그인"), 3000)
         assertEquals(1, fake.count("/v1/auth/logout"))
         assertEquals(null, h.store.load())
+    }
+
+    @Test
+    fun 루트가_받은_알림과_앱_버전이_화면까지_이어진다() {
+        val asked = mutableSetOf<NotificationKind>()
+        open("done", notifier = object : Notifier by Notifier.None {
+            override fun unblock(kind: NotificationKind): (() -> Unit)? {
+                asked += kind
+                return null
+            }
+        })
+        fake.on("GET", "/v1/me", """{"user":{"id":"u1"},"pickle":null,"onboardingStep":"done","settings":{"notifyTaskDone":true,"notifyPeer":true}}""")
+        rule.onNodeWithText("나의 피클").performClick()
+        rule.onNodeWithText("0.1.1").assertExists()
+        rule.onNodeWithText("알림 설정").performScrollTo().performClick()
+        rule.waitUntil(3000) { NotificationKind.TaskDone in asked }
     }
 
     @Test
