@@ -75,6 +75,7 @@ QR 만들기(zxing)는 공통 라이브러리(qrose)로 바꾼다.
 | Keychain 오류 | 「항목 없음」만 키가 없는 것으로 본다. 잠금 등 다른 오류는 던지고 저장 값을 지우지 않는다 |
 | 값 파일 | `Application Support/pickle/` 아래. 폴더에 `NSURLIsExcludedFromBackupKey` 를 건다 |
 | 앱을 지웠다 다시 깔 때 | Keychain 항목은 남으므로, 설치 표시 파일(`pickle/installed`)이 없으면 남은 키를 지우고 새로 만든다 |
+| Store | `IosSessionStore`(`pickle_session`)·`IosOutboxStore`(`pickle_outbox`)·`IosPcStore`(`pickle_pcs`). 파일과 값 이름, 지우는 범위는 안드로이드와 같다. `PhoneKey`(Secure Enclave)는 PC 화면을 옮길 때 만든다 |
 
 시뮬레이터 테스트 실행 파일에서는 Keychain 을 쓸 수 없어(`errSecNotAvailable`) 테스트는 메모리 구현을 쓴다. 실제 Keychain 은 `iosApp` 에 연결한 뒤 확인한다.
 
