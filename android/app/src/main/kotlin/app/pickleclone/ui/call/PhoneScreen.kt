@@ -32,7 +32,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
-import androidx.core.app.NotificationManagerCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -55,7 +54,7 @@ import app.pickleclone.designsystem.PickleTheme
 import app.pickleclone.designsystem.SectionTitle
 import app.pickleclone.designsystem.StatusCard
 import app.pickleclone.designsystem.Text
-import app.pickleclone.push.PushNotifier
+import app.pickleclone.ui.LocalNotifier
 import app.pickleclone.ui.CenteredState
 
 /** 연습 전화가 오면 앱 위에 받는 화면을 띄운다. 앞에 올 때와 다시 이어졌을 때([online]) 거는 중인 전화를 묻는다. */
@@ -67,10 +66,11 @@ fun PhoneHost(phone: PhoneCallController, online: Int = 0, questions: List<Phone
     }
     val ui = phone.state.collectAsState().value ?: return
     val context = LocalContext.current
+    val notifier = LocalNotifier.current
     // 받는 화면이 보이면 그 전화의 알림을 거둔다. 뒤에 있을 때는 알림이 남는다.
     if (ui.phase == PhonePhase.Ringing) {
         LaunchedEffect(ui.phoneCallId, lifecycle) {
-            lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) { NotificationManagerCompat.from(context).cancel(ui.phoneCallId, PushNotifier.PHONE_ID) }
+            lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) { notifier.cancelRinging(ui.phoneCallId) }
         }
     }
     if (ui.phase == PhonePhase.Ended) {

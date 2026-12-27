@@ -1,6 +1,5 @@
 package app.pickleclone.ui.call
 
-import app.pickleclone.BuildConfig
 import android.Manifest
 import android.content.Context
 import android.content.Intent

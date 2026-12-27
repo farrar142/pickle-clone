@@ -105,7 +105,7 @@ internal fun AddContact(ui: ContactsUi, onInvite: () -> Unit, onFound: (String) 
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
-                        blocked = scanBlockedReason(e)
+                        blocked = (e as? QrScanBlocked)?.reason ?: R.string.qr_unavailable
                         return@launch
                     }
                     val found = ContactLink.parse(read, ui.serverBaseUrl) ?: read.takeIf(BARE_ID::matches)

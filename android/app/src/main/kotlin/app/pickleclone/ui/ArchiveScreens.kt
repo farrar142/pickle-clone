@@ -23,13 +23,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import app.pickleclone.designsystem.PickleMenu
-import app.pickleclone.designsystem.PickleMenuItem
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import app.pickleclone.designsystem.FileName
-import app.pickleclone.designsystem.isLargeText
-import app.pickleclone.designsystem.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -41,25 +38,31 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.viewinterop.AndroidView
-import java.io.ByteArrayInputStream
-import app.pickleclone.R
-import app.pickleclone.designsystem.PickleIcons
-import app.pickleclone.designsystem.PickleTheme
-import app.pickleclone.interpreter.formatBytes
-import app.pickleclone.protocol.Artifact
-import app.pickleclone.protocol.ArchiveState
-import app.pickleclone.protocol.ViewerState
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.IconButton
-import app.pickleclone.designsystem.EmptyView
-import app.pickleclone.designsystem.ListRow
-import app.pickleclone.designsystem.LoadFailed
-import app.pickleclone.designsystem.Progress
 import org.jetbrains.compose.resources.DrawableResource
 import org.jetbrains.compose.resources.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.error
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.viewinterop.AndroidView
+import app.pickleclone.R
+import app.pickleclone.designsystem.EmptyView
+import app.pickleclone.designsystem.FileName
+import app.pickleclone.designsystem.ListRow
+import app.pickleclone.designsystem.LoadFailed
+import app.pickleclone.designsystem.PickleIcons
+import app.pickleclone.designsystem.PickleMenu
+import app.pickleclone.designsystem.PickleMenuItem
+import app.pickleclone.designsystem.PickleTheme
+import app.pickleclone.designsystem.Progress
+import app.pickleclone.designsystem.Text
+import app.pickleclone.designsystem.TopTabs
+import app.pickleclone.designsystem.isLargeText
+import app.pickleclone.interpreter.formatBytes
+import app.pickleclone.protocol.ArchiveState
+import app.pickleclone.protocol.Artifact
+import app.pickleclone.protocol.ViewerState
+import java.io.ByteArrayInputStream
 
 /** 보관함·md 시트가 화면 밖으로 알리는 일. 화면 시험에서는 기록만 하는 것을 끼운다. */
 class ArchiveActions(
@@ -276,4 +279,16 @@ fun openExternalLink(context: android.content.Context, url: String) {
 fun rememberOpenLink(): (String) -> Unit {
     val ctx = LocalContext.current
     return remember(ctx) { { url -> openExternalLink(ctx, url) } }
+}
+
+@Composable
+internal fun ArchiveTab(archive: ArchiveState, actions: ArchiveActions) {
+    var sub by rememberSaveable { mutableStateOf(0) }
+    Column(Modifier.fillMaxSize()) {
+        TabTitle(R.string.tab_archive)
+        TopTabs(listOf(stringResource(R.string.archive_artifacts), stringResource(R.string.archive_media)), sub, { sub = it })
+        Box(Modifier.weight(1f)) {
+            if (sub == 0) ArtifactList(archive, actions) else EmptyView(stringResource(R.string.archive_empty_media))
+        }
+    }
 }

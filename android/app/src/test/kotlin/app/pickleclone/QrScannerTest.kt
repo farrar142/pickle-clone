@@ -1,6 +1,6 @@
 package app.pickleclone
 
-import app.pickleclone.ui.peer.scanBlockedReason
+import app.pickleclone.scan.scanBlockedReason
 import com.google.mlkit.common.MlKitException
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull

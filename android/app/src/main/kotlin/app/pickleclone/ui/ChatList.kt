@@ -3,17 +3,18 @@ package app.pickleclone.ui
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListLayoutInfo
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -38,81 +39,36 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.testTag
+import org.jetbrains.compose.resources.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.launch
-import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import app.pickleclone.R
-import app.pickleclone.designsystem.PickleIcons
 import app.pickleclone.designsystem.ButtonKind
 import app.pickleclone.designsystem.PickleButton
+import app.pickleclone.designsystem.PickleIcons
 import app.pickleclone.designsystem.PickleTheme
 import app.pickleclone.designsystem.Text
 import app.pickleclone.protocol.ChatItem
 import app.pickleclone.protocol.ChatState
 import app.pickleclone.protocol.OlderHistory
 import app.pickleclone.protocol.awaitingReply
-import app.pickleclone.push.PushNotifier
-import app.pickleclone.ui.call.CallHead
-import app.pickleclone.ui.call.callHeads
-import androidx.compose.foundation.lazy.LazyListLayoutInfo
-import androidx.lifecycle.repeatOnLifecycle
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.compose.ui.platform.LocalContext
-import org.jetbrains.compose.resources.painterResource
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 
 const val OLDER_LOADING_TAG = "older-loading"
 const val SKELETON_TAG = "chat-skeleton"
 private const val START_KEY = "start"
 private const val PHONE_SEEN_AFTER_MILLIS = 3_000L
-
-/** 답해야 닫히는 카드(허락·입력 카드)가 아직 열려 있다. */
-internal fun ChatItem.isOpenCard(state: ChatState): Boolean = cardId?.let { state.isOpen(it) } == true
-
-private fun ChatState.isOpen(cardId: String): Boolean {
-    val card = cards[cardId]?.state as? JsonObject ?: return false
-    return (card["status"] as? JsonPrimitive)?.content == "open"
-}
-
-/** 입력칸이 있는 카드. */
-internal val ChatItem.isInputCard: Boolean get() = bundleRef?.startsWith("vault-card@") == true
-
-/** 내가 답해야 하는 카드. 연결 제안과 자동화 제안은 급하지 않아 넣지 않는다. */
-internal fun ChatItem.isDecisionCard(state: ChatState): Boolean =
-    isOpenCard(state) && bundleRef?.startsWith("connect-card@") != true && bundleRef?.startsWith("offer-card@") != true && !isAnswered(state) &&
-        (cardId?.let { state.cards[it] }?.state as? JsonObject)?.let(::waitsForPc) != true
-
-/** 꺼진 PC 가 켜지기를 기다리는 카드: 답할 것이 아니라 기다리는 중이다(명세 08 §15). 고를 것은 「그만두기」 하나다. */
-internal fun waitsForPc(card: JsonObject): Boolean =
-    (card["emoji"] as? JsonPrimitive)?.content == "💻" &&
-        ((card["options"] as? JsonArray)?.singleOrNull() as? JsonObject)?.get("id") == JsonPrimitive("stop")
-
-private fun ChatItem.isAnswered(state: ChatState): Boolean =
-    (cardId?.let { state.cards[it] }?.state as? JsonObject)?.let(state::awaitsAnswer) == true
-
-/** 이 카드에서 눌러 답을 보낸 선택지. */
-internal fun ChatState.pressedOption(card: JsonObject): JsonObject? {
-    val id = pressed[(card["requestId"] as? JsonPrimitive)?.content] ?: return null
-    return (card["options"] as? JsonArray)?.filterIsInstance<JsonObject>()?.firstOrNull { (it["id"] as? JsonPrimitive)?.content == id }
-}
-
-/**
- * 답을 보내 확정을 기다리는 허락 카드라 버튼을 그리지 않는다. 끝내 확정이 없으면 버튼을 다시 열지만,
- * 결제·주문처럼 `unconfirmedText` 가 있는 선택지는 두 번 하지 않게 열지 않는다.
- */
-internal fun ChatState.awaitsAnswer(card: JsonObject): Boolean {
-    val requestId = (card["requestId"] as? JsonPrimitive)?.content ?: return false
-    return requestId in answering || (requestId in answerUnconfirmed && pressedOption(card)?.containsKey("unconfirmedText") == true)
-}
 
 /** 말풍선 목록: 바닥에 붙기, 위로 올리면 앞의 대화 이어 받기, 화면 밖의 답할 카드 표시. */
 @Composable
@@ -125,6 +81,8 @@ internal fun ChatList(
     onCardFocused: () -> Unit,
     onLoadOlder: () -> Unit,
     modifier: Modifier,
+    /** 말풍선 글 아래에 붙는 것(초대 링크·예약). */
+    bubbleExtras: @Composable (ChatItem) -> Unit,
 ) {
     val listState = rememberLazyListState()
     val scroll = remember(listState) { ListScroll(listState) }
@@ -191,12 +149,11 @@ internal fun ChatList(
     }
 
     // 화면에 보인 작업의 끝 알림을 거둔다. 앞에 있을 때만 「본 것」이고, 다시 앞으로 올 때마다 다시 센다.
-    val context = LocalContext.current
+    val notifier = LocalNotifier.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val shown by rememberUpdatedState(state)
     ReportChatSeen(shown.items.lastOrNull { !it.pending }?.key)
     LaunchedEffect(listState, lifecycle) {
-        val notifier = PushNotifier(context)
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             launch { snapshotFlow { if (positioned) seenTaskCards(shown, listState.layoutInfo) else emptySet() }.collect(notifier::cancelSeen) }
             // 결과 말풍선을 본 연습 전화의 알림도 거둔다. 홈으로 나가는 사이에 그려진 것은 본 것이 아니라 잠시 떠 있어야 센다.
@@ -234,7 +191,7 @@ internal fun ChatList(
                 Box(Modifier.onFocusChanged { if (it.hasFocus) focusedKey = item.key else if (focusedKey == item.key) focusedKey = null }) {
                     Column(verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.sm)) {
                         if (item.key in calls) CallHead(calls[item.key])
-                        CompositionLocalProvider(LocalListScroll provides scroll) { MessageRow(item, state, cards, onChoose, onRetry) }
+                        CompositionLocalProvider(LocalListScroll provides scroll) { MessageRow(item, state, cards, onChoose, onRetry, bubbleExtras) }
                     }
                 }
             }

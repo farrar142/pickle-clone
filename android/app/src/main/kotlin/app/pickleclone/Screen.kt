@@ -1,0 +1,45 @@
+package app.pickleclone
+
+/** 화면에 띄울 오류. 문구는 UI 가 strings.xml 에서 고른다. */
+enum class UiError {
+    InviteInvalid,
+    InviteUsed,
+    InviteClosed,
+    RateLimited,
+    Network,
+    InviteRequired,
+    AccessDenied,
+    LoginExpired,
+    LoginFailed,
+    InvalidProfile,
+    InvalidPickleName,
+    SaveFailed,
+}
+
+sealed interface Screen {
+    data object Loading : Screen
+
+    /** `code` 는 초대 링크로 받아 칸에 채울 코드. */
+    data class Invite(val error: UiError? = null, val busy: Boolean = false, val code: String? = null) : Screen
+
+    /** `inviteToken` 이 없으면 「이미 가입했어요」로 들어온 로그인. */
+    data class Login(val inviteToken: String?, val error: UiError? = null, val busy: Boolean = false, val emailError: EmailError? = null) : Screen
+
+    /** 이메일 가입·새 기기 확인(명세 09 §5). */
+    data class Email(val inviteToken: String?, val step: EmailStep, val busy: Boolean = false, val error: EmailError? = null) : Screen
+
+    data class Terms(val error: UiError? = null, val busy: Boolean = false) : Screen
+
+    data class Profile(val error: UiError? = null, val busy: Boolean = false) : Screen
+
+    data class PickleName(val error: UiError? = null, val busy: Boolean = false) : Screen
+
+    /** 「○○를 세팅하는 중이에요」. 서버가 끝나면(pickle.ready 또는 /v1/me 의 pickle.readyAt) 채팅으로 넘어간다. */
+    data class Setting(val pickleName: String) : Screen
+
+    /** 세션은 있는데 서버에 닿지 못했다. 실시간 연결이 붙으면(또는 「다시 시도」) 서버 단계로 이어 간다. */
+    data object Offline : Screen
+
+    /** 온보딩이 끝났다(세팅 이후). */
+    data class Chat(val pickleName: String?) : Screen
+}
