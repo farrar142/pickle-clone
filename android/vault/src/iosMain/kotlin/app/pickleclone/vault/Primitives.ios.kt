@@ -2,6 +2,7 @@
 
 package app.pickleclone.vault
 
+import app.pickleclone.crypto.chacha20Poly1305
 import app.pickleclone.crypto.ok
 import app.pickleclone.crypto.pointer
 import app.pickleclone.crypto.privateKey
@@ -29,39 +30,8 @@ internal actual fun hkdf(ikm: ByteArray, info: String, salt: ByteArray): ByteArr
     }
 }
 
-internal actual fun chacha(encrypt: Boolean, key: ByteArray, nonce: ByteArray, aad: ByteArray, input: ByteArray): ByteArray = memScoped {
-    require(key.size == 32 && nonce.size == 12)
-    if (!encrypt && input.size < AEAD_TAG_BYTES) fail(VaultCryptoException.OPEN_FAILED)
-    val context = checkNotNull(EVP_CIPHER_CTX_new())
-    try {
-        val written = alloc<IntVar>()
-        val bodySize = if (encrypt) input.size else input.size - AEAD_TAG_BYTES
-        val output = ByteArray(if (encrypt) input.size + AEAD_TAG_BYTES else bodySize)
-        // 길이 0 인 출력에도 자리가 필요하다.
-        val scratch = ByteArray(bodySize + AEAD_TAG_BYTES)
-        key.pointer { k ->
-            nonce.pointer { n -> ok(EVP_CipherInit_ex(context, EVP_chacha20_poly1305(), null, k, n, if (encrypt) 1 else 0)) }
-        }
-        aad.pointer { ok(EVP_CipherUpdate(context, null, written.ptr, it, aad.size)) }
-        input.pointer { data ->
-            scratch.pointer { out ->
-                if (bodySize > 0) ok(EVP_CipherUpdate(context, out, written.ptr, data, bodySize))
-                if (!encrypt) ok(EVP_CIPHER_CTX_ctrl(context, EVP_CTRL_AEAD_SET_TAG, AEAD_TAG_BYTES, data + bodySize))
-                val rest = alloc<IntVar>()
-                if (EVP_CipherFinal_ex(context, out + bodySize, rest.ptr) != 1) {
-                    scratch.fill(0)
-                    fail(VaultCryptoException.OPEN_FAILED)
-                }
-                if (encrypt) ok(EVP_CIPHER_CTX_ctrl(context, EVP_CTRL_AEAD_GET_TAG, AEAD_TAG_BYTES, out + bodySize))
-            }
-        }
-        scratch.copyInto(output, 0, 0, output.size)
-        scratch.fill(0)
-        output
-    } finally {
-        EVP_CIPHER_CTX_free(context)
-    }
-}
+internal actual fun chacha(encrypt: Boolean, key: ByteArray, nonce: ByteArray, aad: ByteArray, input: ByteArray): ByteArray =
+    chacha20Poly1305(encrypt, key, nonce, aad, input) ?: fail(VaultCryptoException.OPEN_FAILED)
 
 internal actual fun x25519Public(privateKey: ByteArray): ByteArray = privateKey(EVP_PKEY_X25519, privateKey).use(::rawPublic)
 

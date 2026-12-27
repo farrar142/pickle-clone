@@ -9,13 +9,6 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
-/** 문자열을 봉인했다 여는 상자. 열 수 없으면(키가 없어졌거나 값이 깨졌으면) null. */
-interface SecretBox {
-    fun seal(plain: String): String
-
-    fun open(sealed: String): String?
-}
-
 /** AES-GCM. 값 앞에 무작위 IV 를 붙여 base64 로 낸다. */
 class AesGcmBox(private val key: () -> SecretKey) : SecretBox {
     override fun seal(plain: String): String {
