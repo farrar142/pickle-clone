@@ -76,8 +76,8 @@ const stepLabelOf = (a: InputRequest): string =>
   })[a.form];
 
 export async function askInput(deps: { db: Db; redis: Redis }, limits: PermissionLimits, a: WaitInput & { request: InputRequest }): Promise<Opened> {
-  if ((await requestCount(deps.db, a.taskId, 'vault')) >= VAULT_LIMITS.inputRequestsPerTask) return { error: inputTaskLimitText(VAULT_LIMITS.inputRequestsPerTask) };
-  if (await tooManyWaiting(deps.db, a.userId, limits.maxWaiting)) return { error: inputWaitingLimitText(limits.maxWaiting) };
+  if ((await requestCount(deps.db, a.taskId, 'vault')) >= VAULT_LIMITS.inputRequestsPerTask) return { error: inputTaskLimitText(VAULT_LIMITS.inputRequestsPerTask), reason: 'task_limit' };
+  if (await tooManyWaiting(deps.db, a.userId, limits.maxWaiting)) return { error: inputWaitingLimitText(limits.maxWaiting), reason: 'waiting_limit' };
 
   const { form, site, label = null, once = false, itemId, recordId, chain, cardLast4, purchase, reason, username, channel } = a.request;
   const title = inputTitle({ form, site, label });

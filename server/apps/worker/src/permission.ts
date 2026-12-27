@@ -81,7 +81,7 @@ export interface WaitSpec {
   autonomy?: string;
 }
 
-export type Opened = { requestId: string; cardId: string; held: boolean; holdUntil: Date } | { error: string; limit?: boolean };
+export type Opened = { requestId: string; cardId: string; held: boolean; holdUntil: Date } | { error: string; reason: string; limit?: boolean };
 
 /** 답을 기다리는 일이 사용자마다 너무 많지 않은가. */
 export async function tooManyWaiting(db: Db, userId: string, max: number): Promise<boolean> {
@@ -120,13 +120,16 @@ export async function openWait(deps: { db: Db; redis: Redis }, limits: Permissio
     const yieldable = codeSlot ? holding.filter((h) => !h.code && h.kind !== 'takeover') : [];
     if (over > 0 && yieldable.length < over) held = false;
     if (codeSlot && holding.some((h) => h.kind === 'takeover')) held = false;
-    if (spec.codeSlot && !held) return { refused: CODE_BUSY_TEXT };
+    if (spec.codeSlot && !held) {
+      const reason = holding.some((h) => h.kind === 'takeover') ? 'takeover_holding' : a.noContainer ? 'no_computer' : holding.filter((h) => h.code).length >= limits.maxCodeHolding ? 'code_slot_taken' : 'slots_full';
+      return { refused: CODE_BUSY_TEXT, reason };
+    }
     // 카드 → 사용자 순서로 잠근다(답을 확정하는 쪽과 같은 순서).
     await tx.select({ id: cards.id }).from(cards).where(eq(cards.id, a.taskCardId)).for('update');
     // 그만두거나 바꾸라는 말이 와 있으면 옛 내용의 카드를 만들지 않는다.
     if (!(await transitionTask(tx, a.taskId, 'awaiting_permission', { unlessInterrupted: true }))) {
       const [t] = await tx.select({ interrupt: tasks.interrupt }).from(tasks).where(eq(tasks.id, a.taskId));
-      if (t?.interrupt) return { refused: INTERRUPTED_CALL_TEXT };
+      if (t?.interrupt) return { refused: INTERRUPTED_CALL_TEXT, reason: 'interrupted' };
       throw new Error('작업이 허락을 기다릴 수 있는 상태가 아니다');
     }
     await a.keep();
@@ -158,7 +161,7 @@ export async function openWait(deps: { db: Db; redis: Redis }, limits: Permissio
     }
     return { requestId, cardId: card.cardId, held, envs: [...envs, patched.env], yielded };
   });
-  if (out.refused !== undefined) return { error: out.refused };
+  if (out.refused !== undefined) return { error: out.refused, reason: out.reason };
   for (const env of out.envs) await publishEnvelope(redis, a.userId, env);
   // 쥔 job 을 깨운다: 요청 행에 내린 시각이 적힌 것을 보고 컨테이너를 내린다.
   for (const y of out.yielded) await redis.publish(permissionChannel(y.taskId), y.requestId);
@@ -169,8 +172,8 @@ export async function openWait(deps: { db: Db; redis: Redis }, limits: Permissio
  * 허락을 여쭙는다. 한도를 넘었으면 아무것도 쓰지 않고 모델에 돌려줄 오류 글을 낸다.
  */
 export async function askPermission(deps: { db: Db; redis: Redis }, limits: PermissionLimits, a: AskInput): Promise<Opened> {
-  if ((await requestCount(deps.db, a.taskId, 'permission')) - (a.asksBefore ?? 0) >= limits.maxAsksPerTask) return { error: permissionTaskLimitText(limits.maxAsksPerTask), limit: true };
-  if (await tooManyWaiting(deps.db, a.userId, limits.maxWaiting)) return { error: permissionWaitingLimitText(limits.maxWaiting), limit: true };
+  if ((await requestCount(deps.db, a.taskId, 'permission')) - (a.asksBefore ?? 0) >= limits.maxAsksPerTask) return { error: permissionTaskLimitText(limits.maxAsksPerTask), reason: 'task_limit', limit: true };
+  if (await tooManyWaiting(deps.db, a.userId, limits.maxWaiting)) return { error: permissionWaitingLimitText(limits.maxWaiting), reason: 'waiting_limit', limit: true };
 
   const { emoji, title, rows } = a.input;
   // 거절 선택지 표시는 요청 행에만 남긴다. 카드 상태에는 싣지 않는다.

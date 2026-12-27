@@ -284,7 +284,7 @@ describe('넘기기 거절과 자리', () => {
     expect((await requestsOf(first.taskId))[0]!.containerReleasedAt).not.toBeNull();
     expect(await open(await running())).toBeNull();
     expect(computer.screen.finished).toBe(1);
-    expect(await wait(await running(), true)).toHaveProperty('error');
+    expect(await wait(await running(), true)).toMatchObject({ reason: 'takeover_holding' });
     expect(await wait(await running(), false)).toMatchObject({ held: false });
 
     await e.t.db.update(permissionRequests).set({ containerReleasedAt: new Date() });
