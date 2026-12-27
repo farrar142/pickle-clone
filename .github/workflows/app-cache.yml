@@ -1,0 +1,51 @@
+# PR 검사가 이어받는 main 의 Gradle 캐시. PR 기록을 재사용한 릴리스는 검사를 돌지 않아 여기서 채운다.
+# 같은 키가 있으면 아무것도 하지 않고, 없으면 빈 캐시에서 채운다(옛 결과물이 따라오지 않는다). 시험 결과는 캐시에 넣지 않는다.
+# 배포가 기다리지 않게 release.yml 과 따로 돈다.
+name: app-cache
+
+on:
+  push:
+    branches: [main]
+    # 캐시 키를 바꾸는 파일(.github/actions/gradle-cache).
+    paths:
+      - 'android/**/*.gradle*'
+      - 'android/**/gradle-wrapper.properties'
+      - 'android/gradle/*.versions.toml'
+      - 'android/designsystem/**'
+      - 'android/protocol/**'
+      - 'android/interpreter/**'
+      - 'android/storage/**'
+      - 'android/vault/**'
+      - '.github/actions/gradle-cache/**'
+      - '.github/workflows/app-cache.yml'
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: app-cache
+  cancel-in-progress: true
+
+jobs:
+  fill:
+    if: github.repository == 'farrar142/pickle-clone'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - id: cache
+        uses: ./.github/actions/gradle-cache
+        with:
+          mode: fill
+      - if: steps.cache.outputs.cache-hit != 'true'
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 17
+      - if: steps.cache.outputs.cache-hit != 'true'
+        working-directory: android
+        run: ./gradlew --no-daemon prCheck :app:assembleProdDebug -Ppickle.noTestCache
