@@ -20,6 +20,8 @@
 	<string>$(CURRENT_PROJECT_VERSION)</string>
 	<key>CADisableMinimumFrameDurationOnPhone</key>
 	<true/>
+	<key>NSFaceIDUsageDescription</key>
+	<string>보관함을 열 때 본인인지 확인해요.</string>
 	<key>PickleServerURL</key>
 	<string>$(PICKLE_SERVER_URL)</string>
 	<key>PickleAppScheme</key>

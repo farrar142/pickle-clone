@@ -48,7 +48,7 @@ graph TD
 |---|---|---|---|
 | SessionStore·OutboxStore·PcStore | SharedPreferences | Keychain·파일 | 열지 못한 로그인 값은 지우고 다시 로그인 |
 | SecretBox | Keystore AES-GCM | ChaCha20-Poly1305, 키는 Keychain | 기기 밖으로 복사되지 않는다 |
-| KeyWrapper (보관함 키 감싸기) | Keystore | Keychain + Secure Enclave | 사용자 id 별로 둔다 |
+| KeyWrapper (보관함 키 감싸기) | Keystore | Keychain 의 봉인 키로 감싸 앱 파일에 둔다(Secure Enclave 로 감싸기는 아직 없다) | 사용자 id 별로 둔다 |
 | BlockStore (기기를 바꿔도 남는 키) | Block Store | iCloud Keychain(계정이 생기면) | 서버 `key_id` 와 다르면 「키가 달라요」 |
 | VaultCrypto | BouncyCastle | OpenSSL 3 | [보관함 암호](#보관함-암호) |
 | PhoneKey (PC 명령 서명) | Keystore P-256 | Secure Enclave P-256 | 공개 키는 X.509 SPKI. Secure Enclave 의 X9.63 점은 SPKI 로 감싼다 |
