@@ -115,14 +115,16 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
-import java.net.URI
-import java.time.Instant
-import java.time.LocalDate
-import java.time.ZoneId
-import java.time.ZonedDateTime
-import java.time.format.DateTimeFormatter
-import java.util.Locale
 import kotlin.math.roundToInt
+import kotlin.time.Clock
+import kotlin.time.Instant
+import kotlinx.datetime.DateTimeUnit
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.LocalDateTime
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.minus
+import kotlinx.datetime.number
+import kotlinx.datetime.toLocalDateTime
 
 /** 접근 기록을 여는 `editing` 값. 서버의 id 와 겹치지 않는다. */
 const val ACCESS_LOG = "log"
@@ -152,8 +154,8 @@ private fun AccessLogBody(vault: Vault) {
         is VaultResult.Failed -> LoadFailed(stringResource(Res.string.vault_log_failed), { report = null; attempt++ })
         is VaultResult.Ok -> {
             val log = s.value
-            val today = LocalDate.now()
-            val days = foldRows(log.entries.sortedByDescending { it.timeMs }).groupBy { zoned(it.first().timeMs).toLocalDate() }
+            val today = Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).date
+            val days = foldRows(log.entries.sortedByDescending { it.timeMs }).groupBy { local(it.first().timeMs).date }
             LazyColumn(Modifier.fillMaxSize()) {
                 if (log.incomplete || log.unverified) item { Warning(log) }
                 item { Summary(log) }
@@ -298,7 +300,7 @@ private fun EntryRow(row: List<AccessEntry>, onClick: () -> Unit) {
             { Icon(painterResource(TaskStage.Failed.icon), null, Modifier.size(PickleTheme.sizes.iconMd), tint = MaterialTheme.colorScheme.error) }
         },
         trailing = {
-            Note(zoned(entry.timeMs).format(TIME))
+            Note(clockTime(local(entry.timeMs)))
             if (entry.category != AccessCategory.SETTING) Chevron()
         },
     )
@@ -313,7 +315,7 @@ private fun TaskStates(row: List<AccessEntry>, onOpen: (AccessEntry) -> Unit) {
             stringResource(Res.string.vault_log_states, row.size),
             onClick = { expanded = !expanded },
             trailing = {
-                Note(zoned(row.first().timeMs).format(TIME))
+                Note(clockTime(local(row.first().timeMs)))
                 Icon(
                     painterResource(PickleIcons.ChevronRight),
                     contentDescription = stringResource(if (expanded) Res.string.vault_log_fold else Res.string.vault_log_unfold),
@@ -345,7 +347,7 @@ private fun Detail(row: List<AccessEntry>, items: List<VaultItemView>, onClose: 
         if (entry.origin.isNotEmpty()) add((if (entry.category == AccessCategory.STATE) Res.string.vault_log_origin else Res.string.vault_log_filled_origin) to hostOf(entry.origin))
         task?.via?.let { add(Res.string.vault_came_through to it) }
         filled?.let { add(Res.string.vault_log_values to it) }
-        add(Res.string.vault_log_time to zoned(entry.timeMs).format(DETAIL_TIME))
+        add(Res.string.vault_log_time to local(entry.timeMs).let { "${monthDay(it.date)} ${clockTime(it)}" })
         if (memo != null) add(Res.string.vault_log_memo to (task?.name ?: memo))
         if (item != null) {
             add(Res.string.vault_log_item to itemName(item))
@@ -400,8 +402,8 @@ private fun itemName(item: VaultItemView): String = when (item.kind) {
 @Composable
 private fun dayLabel(date: LocalDate, today: LocalDate): String = when (date) {
     today -> stringResource(Res.string.vault_log_today)
-    today.minusDays(1) -> stringResource(Res.string.vault_log_yesterday)
-    else -> date.format(if (date.year == today.year) DATE else DATE_WITH_YEAR)
+    today.minus(1, DateTimeUnit.DAY) -> stringResource(Res.string.vault_log_yesterday)
+    else -> if (date.year == today.year) monthDay(date) else "${date.year}년 ${monthDay(date)}"
 }
 
 /** 기록의 `origin` 은 서버가 `https://` 를 붙인 것이라 실제 스킴이 아니다. 호스트만 보인다. */
@@ -414,7 +416,7 @@ private fun hostOf(origin: String): String = origin.substringAfter("://")
 internal fun memoText(context: String, origin: String): String {
     val match = OLD_MEMO.find(context) ?: return context
     val top = match.groupValues[1]
-    val filled = runCatching { URI(origin).host }.getOrNull()?.takeIf { it != top } ?: return context
+    val filled = origin.substringAfter("://", "").substringBefore('/').substringBefore(':').takeIf { it.isNotEmpty() && it != top } ?: return context
     return context.substring(0, match.range.first) + "」 작업에서 ${top}를 거쳐 ${filled}에 저장한 값을 넣음"
 }
 
@@ -449,9 +451,8 @@ private val SPACES = Regex("\\s+")
 
 private val OLD_MEMO = Regex("」 작업에서 ([^ ]+)에 저장한 값을 넣음$")
 
-private fun zoned(timeMs: Long): ZonedDateTime = Instant.ofEpochMilli(timeMs).atZone(ZoneId.systemDefault())
+private fun local(timeMs: Long): LocalDateTime = Instant.fromEpochMilliseconds(timeMs).toLocalDateTime(TimeZone.currentSystemDefault())
 
-private val TIME = DateTimeFormatter.ofPattern("HH:mm", Locale.KOREA)
-private val DETAIL_TIME = DateTimeFormatter.ofPattern("M월 d일 HH:mm", Locale.KOREA)
-private val DATE = DateTimeFormatter.ofPattern("M월 d일", Locale.KOREA)
-private val DATE_WITH_YEAR = DateTimeFormatter.ofPattern("yyyy년 M월 d일", Locale.KOREA)
+private fun clockTime(at: LocalDateTime): String = "${at.hour.toString().padStart(2, '0')}:${at.minute.toString().padStart(2, '0')}"
+
+private fun monthDay(date: LocalDate): String = "${date.month.number}월 ${date.day}일"
