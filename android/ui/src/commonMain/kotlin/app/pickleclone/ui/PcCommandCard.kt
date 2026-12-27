@@ -355,7 +355,7 @@ internal fun PcAskCard(
         val idle = armed() && sent != PcApproval.Sending && requestId !in chat.answering
         val deny = { if (armed()) onDeny() }
         if (ui == null || title == null || record == null || expired || blocked != null) {
-            if (ui == null && LocalNotYet.current) NotYetNote()
+            if (ui == null && NotYet.Pc in LocalNotYet.current) NotYetNote()
             PickleButton(stringResource(Res.string.pc_card_deny), deny, kind = ButtonKind.Outline, enabled = idle)
         } else {
             notice?.let { Text(stringResource(it), style = MaterialTheme.typography.bodyMedium) }

@@ -9,25 +9,12 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.launch
-import app.pickleclone.call.CallBackend
-import app.pickleclone.call.CallController
 import app.pickleclone.call.CallService
 import app.pickleclone.call.LiveKitCallTransport
-import app.pickleclone.call.PhoneBackend
-import app.pickleclone.call.PhoneCallController
-import app.pickleclone.protocol.choosePhoneScript
-import app.pickleclone.protocol.declinePhoneCall
-import app.pickleclone.protocol.endPhoneCall
-import app.pickleclone.protocol.phoneCall
-import app.pickleclone.protocol.phoneCallDetail
-import app.pickleclone.protocol.phoneCalls
-import app.pickleclone.protocol.pickUpPhoneCall
 import app.pickleclone.live.Takeovers
 import app.pickleclone.protocol.ApiResult
-import app.pickleclone.protocol.callAvailability
-import app.pickleclone.protocol.createCall
-import app.pickleclone.protocol.endCall
 import app.pickleclone.ui.call.CallEntry
+import app.pickleclone.ui.call.callEntry
 import app.pickleclone.protocol.ChatEngine
 import app.pickleclone.protocol.ContactsApi
 import app.pickleclone.protocol.WebSocketChatTransport
@@ -87,54 +74,17 @@ class PickleApp : Application() {
     }
 
     val calls: CallEntry by lazy {
-        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-        val backend = object : CallBackend {
-            override suspend fun create() = sessions.authorized { api.createCall(it) }
-
-            override suspend fun end(callId: String, reason: String) {
-                sessions.authorized { api.endCall(it, callId, reason) }
-            }
-        }
-        val controller = controller
-        val calls = CallController(scope, backend, { LiveKitCallTransport(this) }, CallService.foreground(this), controller.proactive.events, android.os.SystemClock::elapsedRealtime)
-        val phoneBackend = object : PhoneBackend {
-            override suspend fun list() = sessions.authorized { api.phoneCalls(it) }
-
-            override suspend fun get(id: String) = sessions.authorized { api.phoneCall(it, id) }
-
-            override suspend fun lines(id: String) = when (val r = sessions.authorized { api.phoneCallDetail(it, id) }) {
-                is ApiResult.Ok -> ApiResult.Ok(r.value.lines)
-                is ApiResult.Failure -> r
-                is ApiResult.NetworkError -> r
-            }
-
-            override suspend fun pickUp(id: String) = sessions.authorized { api.pickUpPhoneCall(it, id) }
-
-            override suspend fun decline(id: String) = sessions.authorized { api.declinePhoneCall(it, id) }
-
-            override suspend fun end(id: String) = sessions.authorized { api.endPhoneCall(it, id) }
-
-            override suspend fun script(id: String, script: String) = sessions.authorized { api.choosePhoneScript(it, id, script) }
-        }
-        val phone = PhoneCallController(
-            scope,
-            phoneBackend,
-            { LiveKitCallTransport(this, openMic = false) },
+        callEntry(
+            CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
+            api,
+            sessions,
+            controller,
+            { openMic -> LiveKitCallTransport(this, openMic = openMic) },
             CallService.foreground(this),
-            controller.proactive.events,
             getString(R.string.phone_channel),
+            android.os.SystemClock::elapsedRealtime,
             onCancelled = { PushNotifier(this).seenPhone(it) },
         )
-        // 로그아웃하면 통화도 끝낸다.
-        scope.launch {
-            controller.screen.collect {
-                if (it is Screen.Login || it is Screen.Invite) {
-                    calls.end()
-                    phone.reset()
-                }
-            }
-        }
-        CallEntry(calls, phone = phone) { (sessions.authorized { api.callAvailability(it) } as? ApiResult.Ok)?.value }
     }
 
     val controller: AppController by lazy {
