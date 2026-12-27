@@ -40,11 +40,6 @@ data class PendingKey(val userId: String, val atMs: Long)
 /** 키를 만들면 무엇을 지키게 되는가. */
 enum class SetupSubject { LOGIN, CARD, SECRET }
 
-/** 입력칸에서 받은 카드. 로그·오류 글에 값이 나오지 않는다. */
-class CardInput(val number: String, val expiry: String, val cvc: String, val holder: String) {
-    override fun toString(): String = "CardInput"
-}
-
 interface PendingKeyStore {
     var pending: PendingKey?
 }
