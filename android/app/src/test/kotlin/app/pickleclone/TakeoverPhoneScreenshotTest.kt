@@ -68,6 +68,8 @@ import app.pickleclone.ui.live.TakeoverHost
 import app.pickleclone.ui.proactive.LocalProactive
 import app.pickleclone.protocol.ProactiveServer
 import app.pickleclone.ui.proactive.ProactiveUi
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import org.junit.Assert.assertEquals
 import org.junit.After
 import org.junit.Rule
 import org.junit.Test
@@ -178,6 +180,21 @@ class TakeoverPhoneScreenshotTest {
         save("takeover-full-trackpad-long-host")
         rule.runOnIdle { engine.pageState(1, "replaced") }
         save("takeover-replaced")
+    }
+
+    @Test
+    @Config(qualifiers = "w800dp-h360dp-land-xhdpi")
+    fun 가로_통화() {
+        start()
+        shoot("phone-voice-call-land") { CallScreen(CallUi("콩이", CallPhase.Active, activeSince = 0), { 84_000 }, {}, {}, {}, {}) }
+        // 상대 이름과 통화 시간이 잘리지 않고 다 보인다.
+        listOf("콩이", "1:24").forEach { text ->
+            val node = rule.onNodeWithText(text)
+            val whole = node.getUnclippedBoundsInRoot()
+            val seen = node.fetchSemanticsNode().boundsInRoot
+            val height = with(rule.density) { (whole.bottom - whole.top).toPx() }
+            assertEquals(text, height, seen.height, 1f)
+        }
     }
 
     @Test

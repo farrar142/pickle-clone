@@ -1,7 +1,5 @@
 package app.pickleclone.ui.call
 
-import app.pickleclone.ui.resources.not_yet_ios
-import app.pickleclone.ui.LocalNotYet
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -33,15 +31,9 @@ internal fun PhoneCallCard(card: ProactiveCard) {
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
     var failed by remember(card.state) { mutableStateOf<StringResource?>(null) }
-    // 받을 화면이 없는 앱에서는 걸지 않는다.
-    val notYet = LocalNotYet.current
     fun answer(actionId: String, approve: Boolean, version: Int) {
         val server = ui.server ?: return
         if (busy || !card.armed()) return
-        if (approve && notYet) {
-            failed = Res.string.not_yet_ios
-            return
-        }
         busy = true
         failed = null
         scope.launch {

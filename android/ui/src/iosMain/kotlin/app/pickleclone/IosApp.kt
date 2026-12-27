@@ -25,6 +25,12 @@ import app.pickleclone.storage.IosPcStore
 import app.pickleclone.storage.IosSessionStore
 import app.pickleclone.storage.SecureEnclavePhoneKey
 import app.pickleclone.ui.LocalNotYet
+import app.pickleclone.ui.NotYet
+import app.pickleclone.call.CallEngine
+import app.pickleclone.call.CallForeground
+import app.pickleclone.call.iosCallTransport
+import app.pickleclone.ui.call.callEntry
+import app.pickleclone.ui.elapsedMillis
 import app.pickleclone.ui.Notifier
 import app.pickleclone.ui.PickleRoot
 import kotlin.coroutines.cancellation.CancellationException
@@ -41,10 +47,14 @@ import platform.UIKit.UIViewController
 import platform.UIKit.UIWindow
 import platform.UIKit.UIWindowScene
 
+/** 아이폰에 아직 없는 것(#992). 채운 것은 여기서 뺀다. */
+private val NOT_YET = setOf(NotYet.Vault, NotYet.Notifications, NotYet.Takeover, NotYet.Files, NotYet.Contacts, NotYet.Pc)
+
 /**
  * 아이폰의 앱 조립(안드로이드의 `PickleApp`). 앱에 하나만 만든다.
  *
  * [phoneKey] 는 Secure Enclave 가 없는 개발 빌드의 대체 키다. 없으면 Secure Enclave 를 쓴다.
+ * [newCallEngine] 은 Swift 의 LiveKit 구현이다. 통화마다 새로 만든다.
  */
 class IosApp(
     serverUrl: String,
@@ -53,6 +63,7 @@ class IosApp(
     appVersion: String,
     model: String,
     phoneKey: PhoneKey?,
+    newCallEngine: () -> CallEngine,
 ) {
     private val baseUrl = serverUrl(serverUrl, allowLocalHttp)
     private val storage = AppStorage()
@@ -89,6 +100,22 @@ class IosApp(
         )
     }
 
+    /** 통화는 앱이 떠 있을 때만 받는다. 통화 중에 뒤로 가면 오디오 배경 모드가 잇는다. */
+    private val calls = callEntry(
+        scope,
+        api,
+        sessions,
+        controller,
+        { openMic -> iosCallTransport(newCallEngine(), openMic) },
+        object : CallForeground {
+            override fun start(pickleName: String) = Unit
+
+            override fun stop() = Unit
+        },
+        foregroundName = "",
+        now = ::elapsedMillis,
+    )
+
     init {
         scope.launch { controller.effects.collect { if (it is Effect.OpenUrl) signInWithBrowser(it.url) } }
         NSNotificationCenter.defaultCenter.addObserverForName(UIApplicationWillEnterForegroundNotification, null, NSOperationQueue.mainQueue) {
@@ -102,12 +129,11 @@ class IosApp(
         configure = { onFocusBehavior = OnFocusBehavior.DoNothing },
     ) {
         PickleTheme {
-            // 알림·보관함·연락처·PC·통화는 아직 없다(#992).
-            CompositionLocalProvider(LocalNotYet provides true) {
+            CompositionLocalProvider(LocalNotYet provides NOT_YET) {
                 // 아이폰 키보드에는 닫는 키가 없다. 누를 것이 없는 곳을 누르면 닫는다.
                 val focus = LocalFocusManager.current
                 Box(Modifier.pointerInput(focus) { detectTapGestures { focus.clearFocus() } }) {
-                    PickleRoot(controller, Notifier.None)
+                    PickleRoot(controller, Notifier.None, calls = calls)
                 }
             }
         }

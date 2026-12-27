@@ -36,9 +36,6 @@ private const val BLOCK_RULES = """[
 {"trigger":{"url-filter":"^data:"},"action":{"type":"ignore-previous-rules"}}
 ]"""
 
-/** 폭 지정이 없으면 WKWebView 는 데스크톱 폭으로 그려 글자가 작아진다. */
-private const val VIEWPORT = """<meta name="viewport" content="width=device-width, initial-scale=1">"""
-
 private class LinkGate(var onLink: (String) -> Unit) : NSObject(), WKNavigationDelegateProtocol {
     var loaded: String? = null
 
@@ -103,7 +100,7 @@ internal actual fun IsolatedHtml(html: String, onLink: (String) -> Unit) {
         update = { web ->
             if (gate.loaded != html) {
                 gate.loaded = html
-                web.loadHTMLString(VIEWPORT + html, NSURL.URLWithString(BASE_URL))
+                web.loadHTMLString(html, NSURL.URLWithString(BASE_URL))
             }
         },
     )

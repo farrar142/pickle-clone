@@ -4,6 +4,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import kotlinx.cinterop.ExperimentalForeignApi
 import platform.Foundation.NSNotificationCenter
+import platform.UIKit.UIApplication
+import platform.UIKit.UIApplicationState
 import platform.UIKit.UIApplicationDidBecomeActiveNotification
 import platform.UIKit.UIApplicationWillResignActiveNotification
 import platform.UIKit.UIColor
@@ -35,6 +37,8 @@ private object SwitcherCover {
             center.addObserverForName(UIApplicationWillResignActiveNotification, null, null) { cover() },
             center.addObserverForName(UIApplicationDidBecomeActiveNotification, null, null) { uncover() },
         )
+        // 이미 비활성일 때 뜬 화면은 알림이 오지 않는다.
+        if (UIApplication.sharedApplication.applicationState != UIApplicationState.UIApplicationStateActive) cover()
     }
 
     fun release() {

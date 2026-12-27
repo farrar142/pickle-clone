@@ -26,6 +26,7 @@ import app.pickleclone.protocol.ConnectRequest
 import app.pickleclone.protocol.ProactiveServer
 import app.pickleclone.protocol.ServerEvent
 import app.pickleclone.ui.LocalNotYet
+import app.pickleclone.ui.NotYet
 import app.pickleclone.ui.proactive.ConnectOverlay
 import app.pickleclone.ui.proactive.ConnectSection
 import app.pickleclone.ui.proactive.LocalProactive
@@ -83,7 +84,7 @@ class ConnectScreenTest {
     @Test
     fun 보관함이_없는_아이폰은_연결을_누르면_아직_쓸_수_없다고_답한다() {
         flow.open(ConnectRequest())
-        show { CompositionLocalProvider(LocalNotYet provides true) { ConnectOverlay(null) } }
+        show { CompositionLocalProvider(LocalNotYet provides NotYet.entries.toSet()) { ConnectOverlay(null) } }
         rule.onNodeWithText("아이폰에서는 아직 쓸 수 없어요").assertExists()
     }
 

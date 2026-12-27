@@ -112,7 +112,7 @@ fun ArtifactRow(a: Artifact, actions: ArchiveActions) {
                 tint = MaterialTheme.colorScheme.primary,
             )
         },
-        trailing = if (LocalNotYet.current) null else ({
+        trailing = if (NotYet.Files in LocalNotYet.current) null else ({
             Box {
                 IconButton(onClick = { menu = true }) {
                     Icon(painterResource(PickleIcons.MoreVert), stringResource(Res.string.artifact_more), Modifier.size(PickleTheme.sizes.icon), tint = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -166,7 +166,7 @@ fun ArtifactSheet(viewer: ViewerState, actions: ArchiveActions) {
                 FileName(name.orEmpty(), MaterialTheme.typography.titleLarge, Modifier.weight(1f).padding(horizontal = PickleTheme.spacing.sm))
             }
             // 내용을 받기 전(불러오는 중·실패)에는 저장·공유를 감춘다: 눌러도 아무 일이 없는 단추를 두지 않는다(S18).
-            if (ready && !LocalNotYet.current) {
+            if (ready && NotYet.Files !in LocalNotYet.current) {
                 SheetButton(PickleIcons.Download, stringResource(Res.string.artifact_save)) { artifact?.let(actions.onSave) }
                 SheetButton(PickleIcons.Share, stringResource(Res.string.artifact_share)) { artifact?.let(actions.onShare) }
             }
@@ -189,7 +189,7 @@ fun ArtifactSheet(viewer: ViewerState, actions: ArchiveActions) {
                     val message = stringResource(if (viewer.notFound) Res.string.artifact_not_found else if (viewer.offline) Res.string.artifact_offline else Res.string.artifact_failed)
                     LoadFailed(message, if (viewer.notFound) null else ({ actions.onOpen(viewer.artifactId, viewer.name) }))
                 }
-                is ViewerState.Ready -> if (LocalNotYet.current) {
+                is ViewerState.Ready -> if (NotYet.Files in LocalNotYet.current) {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { NotYetNote() }
                 } else {
                     IsolatedHtml(viewer.html, actions.onOpenLink)
