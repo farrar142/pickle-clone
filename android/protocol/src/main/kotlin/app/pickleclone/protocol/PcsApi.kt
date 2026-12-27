@@ -1,18 +1,19 @@
 package app.pickleclone.protocol
 
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
+import kotlinx.io.readByteArray
+import io.ktor.utils.io.readRemaining
+import io.ktor.http.isSuccess
+import io.ktor.http.appendPathSegments
+import io.ktor.http.Url
+import io.ktor.http.URLBuilder
+import io.ktor.http.HttpMethod
+import io.ktor.client.statement.bodyAsChannel
+import io.ktor.client.request.url
+import io.ktor.client.HttpClient
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import okhttp3.HttpUrl.Companion.toHttpUrl
-import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.OkHttpClient
-import okhttp3.Request
-import okhttp3.RequestBody.Companion.toRequestBody
-import java.io.IOException
 
 /** 폰이 서명해 PC 에 주는 자율 수준. [issuedAt] 은 epoch ms. */
 @Serializable
@@ -114,10 +115,9 @@ private const val MAX_PREVIEW_BYTES = 4L * 1024 * 1024
 class PcsApi(
     baseUrl: String,
     private val sessions: SessionManager,
-    private val http: OkHttpClient = pickleHttpClient(),
+    private val http: HttpClient = pickleHttpClient(),
 ) : PcsService {
-    private val base = baseUrl.toHttpUrl()
-    private val jsonType = "application/json; charset=utf-8".toMediaType()
+    private val base = Url(baseUrl)
 
     override suspend fun list() = call("GET", "v1/pcs", null) { decode(PcListResponse.serializer(), it).items }
 
@@ -153,25 +153,21 @@ class PcsApi(
     override suspend fun preview(id: String): ApiResult<ByteArray> {
         if (!PATH_ID.matches(id)) return ApiResult.Failure(400, null)
         return sessions.authorized { token ->
-            withContext(Dispatchers.IO) {
-                val request = Request.Builder()
-                    .url(base.newBuilder().addPathSegments("v1/pc/previews/$id").build())
-                    .header("Authorization", "Bearer $token")
-                    .build()
-                try {
-                    http.newCall(request).execute().use { res ->
-                        when {
-                            !res.isSuccessful -> ApiResult.Failure(res.code, null)
-                            res.body.source().request(MAX_PREVIEW_BYTES + 1) -> ApiResult.Failure(413, null)
-                            else -> ApiResult.Ok(res.body.bytes())
-                        }
-                    }
-                } catch (e: IOException) {
-                    ApiResult.NetworkError(e)
+            http.apiRequest({
+                url(path("v1/pc/previews/$id"))
+                bearer(token)
+            }) { res ->
+                if (!res.status.isSuccess()) {
+                    ApiResult.Failure(res.status.value, null)
+                } else {
+                    val image = res.bodyAsChannel().readRemaining(MAX_PREVIEW_BYTES + 1).readByteArray()
+                    if (image.size > MAX_PREVIEW_BYTES) ApiResult.Failure(413, null) else ApiResult.Ok(image)
                 }
             }
         }
     }
+
+    private fun path(path: String) = URLBuilder(base).appendPathSegments(path.split('/')).build()
 
     // 서버는 값이 없는 칸을 「안 바꿈」으로 읽으므로 null 은 싣지 않는다.
     private suspend fun patch(id: String, body: PcPatch) =
@@ -181,27 +177,12 @@ class PcsApi(
 
     private suspend fun <T> call(method: String, path: String, json: String?, parse: (String) -> T): ApiResult<T> =
         sessions.authorized { token ->
-            withContext(Dispatchers.IO) {
-                val request = Request.Builder()
-                    .url(base.newBuilder().addPathSegments(path).build())
-                    .header("Authorization", "Bearer $token")
-                    .method(method, json?.toRequestBody(jsonType))
-                    .build()
-                try {
-                    http.newCall(request).execute().use { res ->
-                        val text = res.body.string()
-                        if (res.isSuccessful) {
-                            ApiResult.Ok(parse(text))
-                        } else {
-                            ApiResult.Failure(res.code, runCatching { WireJson.decodeFromString<ErrorEnvelope>(text).error }.getOrNull())
-                        }
-                    }
-                } catch (e: IOException) {
-                    ApiResult.NetworkError(e)
-                } catch (e: SerializationException) {
-                    ApiResult.NetworkError(e)
-                }
-            }
+            http.apiRequest({
+                this.method = HttpMethod.parse(method)
+                url(path(path))
+                bearer(token)
+                json?.let { jsonBody(it) }
+            }) { it.toResult(parse) }
         }
 
     private companion object {

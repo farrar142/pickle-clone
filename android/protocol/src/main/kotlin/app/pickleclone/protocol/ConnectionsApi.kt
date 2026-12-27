@@ -1,11 +1,10 @@
 package app.pickleclone.protocol
 
+import io.ktor.http.HttpMethod
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
-import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.RequestBody.Companion.toRequestBody
 
 // 타입은 서버의 `packages/protocol/src/connect.ts` 를 따른다(명세 06 §11).
 
@@ -36,10 +35,8 @@ data class Connections(val available: List<String> = emptyList(), val connection
 @Serializable
 private data class StartAnswer(val url: String)
 
-private val JSON = "application/json; charset=utf-8".toMediaType()
-
 suspend fun PickleApi.connections(accessToken: String): ApiResult<Connections> =
-    send(authorizedGet("v1/connections", accessToken)) { WireJson.decodeFromString<Connections>(it) }
+    get("v1/connections", accessToken) { WireJson.decodeFromString<Connections>(it) }
 
 /** 열어야 하는 동의 주소. */
 suspend fun PickleApi.startGoogleConnect(accessToken: String, appChallenge: String, connectionId: String?, actionId: String?): ApiResult<String> {
@@ -48,12 +45,12 @@ suspend fun PickleApi.startGoogleConnect(accessToken: String, appChallenge: Stri
         connectionId?.let { put("connectionId", it) }
         actionId?.let { put("actionId", it) }
     }
-    return send(post("v1/connections/google/start", body.toString(), accessToken)) { WireJson.decodeFromString<StartAnswer>(it).url }
+    return post("v1/connections/google/start", body.toString(), accessToken) { WireJson.decodeFromString<StartAnswer>(it).url }
 }
 
 suspend fun PickleApi.completeGoogleConnect(accessToken: String, ticket: String, appVerifier: String): ApiResult<Unit> {
     val body = buildJsonObject { put("ticket", ticket); put("appVerifier", appVerifier) }
-    return send(post("v1/connections/google/complete", body.toString(), accessToken)) { }
+    return post("v1/connections/google/complete", body.toString(), accessToken) { }
 }
 
 suspend fun PickleApi.connectNaver(accessToken: String, email: String, record: JsonObject, bind: String, connectionId: String?, actionId: String?): ApiResult<Unit> {
@@ -64,7 +61,7 @@ suspend fun PickleApi.connectNaver(accessToken: String, email: String, record: J
         connectionId?.let { put("connectionId", it) }
         actionId?.let { put("actionId", it) }
     }
-    return send(post("v1/connections/naver", body.toString(), accessToken)) { }
+    return post("v1/connections/naver", body.toString(), accessToken) { }
 }
 
 suspend fun PickleApi.switchConnection(accessToken: String, id: String, mailOn: Boolean? = null, calendarOn: Boolean? = null): ApiResult<Unit> {
@@ -72,14 +69,13 @@ suspend fun PickleApi.switchConnection(accessToken: String, id: String, mailOn: 
         mailOn?.let { put("mailOn", it) }
         calendarOn?.let { put("calendarOn", it) }
     }
-    return send(authorizedGet("v1/connections/$id", accessToken).newBuilder().patch(body.toString().toRequestBody(JSON)).build()) { }
+    return patch("v1/connections/$id", body.toString(), accessToken) { }
 }
 
 suspend fun PickleApi.disconnect(accessToken: String, id: String, deleteMemories: Boolean): ApiResult<Unit> {
-    val request = authorizedGet("v1/connections/$id", accessToken)
-    val url = if (deleteMemories) request.url.newBuilder().addQueryParameter("memories", "delete").build() else request.url
-    return send(request.newBuilder().url(url).delete().build()) { }
+    val query = if (deleteMemories) mapOf("memories" to "delete") else emptyMap()
+    return call(HttpMethod.Delete, endpoint("v1/connections/$id", query = query), accessToken) { }
 }
 
 suspend fun PickleApi.cancelSync(accessToken: String, id: String): ApiResult<Unit> =
-    send(post("v1/connections/$id/sync/cancel", "{}", accessToken)) { }
+    post("v1/connections/$id/sync/cancel", "{}", accessToken) { }

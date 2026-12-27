@@ -1,12 +1,10 @@
 package app.pickleclone.protocol
 
+import io.ktor.http.HttpMethod
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import okhttp3.Request
-import okhttp3.RequestBody.Companion.toRequestBody
-import okhttp3.MediaType.Companion.toMediaType
-import java.time.LocalDate
+import kotlinx.datetime.LocalDate
 
 // 타입은 서버의 `packages/protocol/src/schedules.ts`·`scheduleRule.ts` 를 따른다(명세 06 §11).
 
@@ -96,14 +94,14 @@ fun draftRule(every: String, time: String, date: String, weekday: Int, day: Stri
 }
 
 suspend fun PickleApi.schedules(accessToken: String): ApiResult<List<Schedule>> =
-    send(authorizedGet("v1/schedules", accessToken)) { WireJson.decodeFromString<SchedulesResponse>(it).schedules }
+    get("v1/schedules", accessToken) { WireJson.decodeFromString<SchedulesResponse>(it).schedules }
 
 /** 서버의 예약 기능(연결 기능과 함께 켜진다)이 켜져 있는가. */
 suspend fun PickleApi.schedulesEnabled(accessToken: String): ApiResult<Boolean> =
-    send(authorizedGet("v1/schedules", accessToken)) { !WireJson.decodeFromString<SchedulesResponse>(it).disabled }
+    get("v1/schedules", accessToken) { !WireJson.decodeFromString<SchedulesResponse>(it).disabled }
 
 suspend fun PickleApi.scheduleRuns(accessToken: String, id: String): ApiResult<List<ScheduleRun>> =
-    send(authorizedGet("v1/schedules/$id/runs", accessToken)) { WireJson.decodeFromString<ScheduleRunsResponse>(it).runs }
+    get("v1/schedules/$id/runs", accessToken) { WireJson.decodeFromString<ScheduleRunsResponse>(it).runs }
 
 /** 준 값만 바꾼다. [version] 이 다르면 409. */
 suspend fun PickleApi.updateSchedule(
@@ -122,13 +120,10 @@ suspend fun PickleApi.updateSchedule(
             instruction?.let { put("instruction", JsonPrimitive(it)) }
         },
     ).toString()
-    return send(scheduleRequest(accessToken, id).patch(body.toRequestBody("application/json; charset=utf-8".toMediaType())).build()) { }
+    return call(HttpMethod.Patch, scheduleUrl(id), accessToken, body) { }
 }
 
 suspend fun PickleApi.deleteSchedule(accessToken: String, id: String): ApiResult<Unit> =
-    send(scheduleRequest(accessToken, id).delete().build()) { }
+    call(HttpMethod.Delete, scheduleUrl(id), accessToken) { }
 
-private fun PickleApi.scheduleRequest(accessToken: String, id: String): Request.Builder =
-    Request.Builder()
-        .url(baseUrl.newBuilder().addPathSegments("v1/schedules").addPathSegment(id).build())
-        .header("Authorization", "Bearer $accessToken")
+private fun PickleApi.scheduleUrl(id: String) = endpoint("v1/schedules", segment = id)
