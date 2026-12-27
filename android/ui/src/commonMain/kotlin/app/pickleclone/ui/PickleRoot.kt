@@ -1,6 +1,5 @@
 package app.pickleclone.ui
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
@@ -72,19 +71,9 @@ fun PickleRoot(controller: AppController, notifier: Notifier, vault: Vault? = nu
     }
 }
 
-/** 앱을 닫지 않고 작업(task)째 뒤로 보낸다. 활동은 살아 있어 입력 상태가 남는다. */
+/** 앱을 닫지 않고 뒤로 보낸다. 입력 상태가 남는다. */
 @Composable
-fun rememberLeaveApp(): () -> Unit {
-    val context = androidx.compose.ui.platform.LocalContext.current
-    return androidx.compose.runtime.remember(context) {
-        {
-            var c = context
-            while (c is android.content.ContextWrapper && c !is android.app.Activity) c = c.baseContext
-            (c as? android.app.Activity)?.moveTaskToBack(true)
-            Unit
-        }
-    }
-}
+expect fun rememberLeaveApp(): () -> Unit
 
 private fun AppController.signInActions() = SignInActions(
     loadLoginWays = { loadLoginWays() },

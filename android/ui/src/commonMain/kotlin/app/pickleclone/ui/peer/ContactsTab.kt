@@ -18,7 +18,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import app.pickleclone.designsystem.AddButton
 import app.pickleclone.designsystem.Chevron
@@ -99,10 +98,10 @@ private fun ContactList(ui: ContactsUi, title: StringResource, onAdd: () -> Unit
     val loader = rememberLoad<Contacts>(Unit) { ui.service.contacts() }
     if (loader.state is Load.Missing) return EmptyState(title, Res.string.empty_contacts)
     // 아직 안 본 것만: 받은 요청과 넣어 두지 않은 전화 기록.
-    val context = LocalContext.current
+    val seenStore = rememberSeenStore()
     val requests = LocalPeerTalkScreens.current.requests?.let { load -> rememberLoad(Unit) { load() }.value }.orEmpty()
     val calls = rememberPhoneList()?.calls.orEmpty().filter { !it.archived }.map { it.id }
-    val unseen = SeenRecords.unseen(context, requests + calls)
+    val unseen = SeenRecords.unseen(seenStore, requests + calls)
     Column(Modifier.fillMaxSize()) {
         TabTitle(title)
         LoadContent(loader, Res.string.contacts_failed) { list ->

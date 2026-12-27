@@ -1,9 +1,7 @@
 package app.pickleclone.ui.live
 
 import org.jetbrains.compose.resources.stringResource
-import android.content.ClipboardManager
-import android.content.Context
-import android.view.inputmethod.InputMethodManager
+import app.pickleclone.ui.elapsedMillis
 import app.pickleclone.ui.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -48,7 +46,6 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.input.pointer.changedToDown
 import androidx.compose.ui.input.pointer.changedToUp
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
@@ -59,7 +56,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Constraints
-import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import app.pickleclone.designsystem.PickleButton
@@ -110,8 +106,8 @@ const val LIVE_SURFACE_TAG = "live-surface"
 
 /** 직접 조작 화면을 채팅 위에 덮는다. 떠난 동안에는 WebView 만 붙들고 아무것도 그리지 않는다. */
 @Composable
-fun TakeoverHost(takeovers: Takeovers, now: () -> Long = { android.os.SystemClock.elapsedRealtime() }) {
-    val holder = remember(takeovers) { LiveWebHolder(takeovers::allowed) }
+fun TakeoverHost(takeovers: Takeovers, now: () -> Long = { elapsedMillis() }) {
+    val holder = rememberLivePage(takeovers, takeovers::allowed)
     DisposableEffect(holder) { onDispose { holder.release() } }
     val open by takeovers.open.collectAsState()
     val current = open
@@ -144,14 +140,13 @@ internal fun TakeoverScreen(
     open: OpenTakeover,
     state: LiveViewState,
     answer: TakeoverAnswer?,
-    holder: LiveWebHolder,
+    holder: LivePage,
     now: () -> Long,
     onBack: () -> Unit,
     onAnswer: (done: Boolean) -> Unit,
 ) {
     SecureScreen()
     BackHandler(onBack = onBack)
-    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var mode by remember { mutableStateOf(PointerMode.Direct) }
     var pasting by remember { mutableStateOf<Job?>(null) }
@@ -161,17 +156,8 @@ internal fun TakeoverScreen(
     LaunchedEffect(state.page?.generation) { pasting?.cancel() }
     val keyboardOpen = WindowInsets.ime.getBottom(LocalDensity.current) > 0
     val focused = LocalWindowInfo.current.isWindowFocused
-    fun type() {
-        val web = holder.view() ?: return
-        val input = context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
-        web.requestFocus()
-        holder.call(LiveCall.keyboard(true)) {
-            input.restartInput(web)
-            input.showSoftInput(web, 0)
-        }
-    }
     // 다른 앱에 다녀오거나 새 페이지로 다시 붙으면 자판은 떠 있어도 친 글이 갈 곳이 없다.
-    LaunchedEffect(focused, keyboardOpen, live, state.page?.generation) { if (focused && keyboardOpen && live) type() }
+    LaunchedEffect(focused, keyboardOpen, live, state.page?.generation) { if (focused && keyboardOpen && live) holder.showKeyboard() }
 
     Column(
         Modifier
@@ -190,7 +176,7 @@ internal fun TakeoverScreen(
             val page = state.page
             if (page != null) {
                 key(page.generation) {
-                    AndroidView(modifier = Modifier.fillMaxSize(), factory = { holder.obtain(it, open.engine, page) })
+                    holder.View(open.engine, page, Modifier.fillMaxSize())
                 }
                 GestureSurface(mode, holder::call)
             }
@@ -201,11 +187,9 @@ internal fun TakeoverScreen(
             Row(Modifier.fillMaxWidth()) {
                 BarButton(Res.string.takeover_keyboard, keyboardOpen, Modifier.weight(1f)) {
                     if (keyboardOpen) {
-                        val web = holder.view() ?: return@BarButton
-                        holder.call(LiveCall.keyboard(false))
-                        (context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager).hideSoftInputFromWindow(web.windowToken, 0)
+                        holder.hideKeyboard()
                     } else {
-                        type()
+                        holder.showKeyboard()
                     }
                 }
                 BarButton(Res.string.takeover_trackpad, mode == PointerMode.Trackpad, Modifier.weight(1f)) {
@@ -214,8 +198,7 @@ internal fun TakeoverScreen(
                 BarButton(Res.string.takeover_center, false, Modifier.weight(1f)) { holder.call(LiveCall.center()) }
                 // 클립보드는 누른 때에만 읽는다.
                 BarButton(Res.string.takeover_paste, false, Modifier.weight(1f)) {
-                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                    val text = clipboard.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty()
+                    val text = holder.clipboardText()
                     pasting?.cancel()
                     pasting = scope.launch {
                         pasteChunks(text).forEachIndexed { i, chunk ->

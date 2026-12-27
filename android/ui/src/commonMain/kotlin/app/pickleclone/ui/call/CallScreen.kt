@@ -1,9 +1,6 @@
 package app.pickleclone.ui.call
 
 import org.jetbrains.compose.resources.stringResource
-import android.Manifest
-import android.content.pm.PackageManager
-import app.pickleclone.ui.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -25,18 +22,14 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
-import androidx.lifecycle.compose.LifecycleResumeEffect
-import app.pickleclone.call.CallController
 import app.pickleclone.call.CallNotice
 import app.pickleclone.call.CallPhase
 import app.pickleclone.call.CallUi
@@ -74,32 +67,6 @@ import app.pickleclone.ui.resources.call_reconnecting
 import app.pickleclone.ui.resources.call_speaker
 import kotlinx.coroutines.delay
 import org.jetbrains.compose.resources.StringResource
-
-/** 통화가 있으면 앱 위에 통화 화면이나 끝난 까닭을 띄운다. */
-@Composable
-fun CallHost(calls: CallController, now: () -> Long = android.os.SystemClock::elapsedRealtime) {
-    val ui = calls.state.collectAsState().value ?: return
-    when {
-        ui.phase == CallPhase.Ended -> {
-            val context = LocalContext.current
-            val blocked = ui.notice == CallNotice.MicBlocked
-            // 설정에서 켜고 돌아오면 안내를 걷는다. 통화 버튼을 다시 누르면 걸린다.
-            LifecycleResumeEffect(blocked) {
-                if (blocked && context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) calls.dismiss()
-                onPauseOrDispose {}
-            }
-            CallEndedLine(
-                stringResource(noticeText(ui.notice ?: CallNotice.Ended)),
-                calls::dismiss,
-                onSettings = if (blocked) ({ context.openAppSettings() }) else null,
-            )
-        }
-        !ui.collapsed -> {
-            BackHandler(onBack = calls::collapse)
-            CallScreen(ui, now, onSpeaker = calls::toggleSpeaker, onMute = calls::toggleMute, onEnd = { calls.end() }, onCollapse = calls::collapse)
-        }
-    }
-}
 
 @Composable
 fun CallScreen(ui: CallUi, now: () -> Long, onSpeaker: () -> Unit, onMute: () -> Unit, onEnd: () -> Unit, onCollapse: () -> Unit) {
@@ -206,7 +173,7 @@ private fun BannerButton(label: String, onClick: () -> Unit) {
     }
 }
 
-private fun noticeText(notice: CallNotice): StringResource = when (notice) {
+internal fun noticeText(notice: CallNotice): StringResource = when (notice) {
     CallNotice.Phone -> Res.string.call_ended_phone
     CallNotice.Silence -> Res.string.call_ended_silence
     CallNotice.MaxLength -> Res.string.call_ended_max_length

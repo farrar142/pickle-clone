@@ -28,7 +28,7 @@ internal fun askNotificationAfter(context: android.content.Context, asked: Int, 
  * 화면이 열리는 것만으로는 묻지 않는다(#128).
  */
 @Composable
-fun askingNotificationOnFirstSend(send: (String) -> Unit): (String) -> Unit {
+actual fun askingNotificationOnFirstSend(send: (String) -> Unit): (String) -> Unit {
     val launcher = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) {}
     val context = androidx.compose.ui.platform.LocalContext.current
     fun askAfter(asked: Int) {

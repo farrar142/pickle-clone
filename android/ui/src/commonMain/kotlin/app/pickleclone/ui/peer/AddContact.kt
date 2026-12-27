@@ -1,9 +1,5 @@
 package app.pickleclone.ui.peer
 
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Context
-import android.content.Intent
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -29,7 +25,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
@@ -75,9 +70,6 @@ import app.pickleclone.ui.resources.contact_their_id
 import app.pickleclone.ui.resources.error_save_failed
 import app.pickleclone.ui.resources.invite_link_create
 import app.pickleclone.ui.resources.qr_unavailable
-import com.google.zxing.BarcodeFormat
-import com.google.zxing.EncodeHintType
-import com.google.zxing.qrcode.QRCodeWriter
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
@@ -88,7 +80,7 @@ private val BARE_ID = Regex("[A-Za-z0-9]{1,32}")
 /** 「추가」: 내 ID·QR·링크와 상대 ID 넣기. */
 @Composable
 internal fun AddContact(ui: ContactsUi, onInvite: () -> Unit, onFound: (String) -> Unit) {
-    val context = LocalContext.current
+    val out = rememberShareOut()
     val scope = rememberCoroutineScope()
     val mine = rememberLoad<String>(Unit) { ui.service.myId() }
     var rotated by rememberSaveable { mutableStateOf<String?>(null) }
@@ -112,10 +104,10 @@ internal fun AddContact(ui: ContactsUi, onInvite: () -> Unit, onFound: (String) 
                     Text(stringResource(Res.string.contact_my_id), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     OneLineText(id, MaterialTheme.typography.titleLarge, MaterialTheme.colorScheme.onSurface)
                 }
-                PickleButton(stringResource(Res.string.contact_copy), { copy(context, id) }, kind = ButtonKind.Text)
+                PickleButton(stringResource(Res.string.contact_copy), { out.copy(id) }, kind = ButtonKind.Text)
             }
             QrImage(link, stringResource(Res.string.contact_my_qr))
-            PickleButton(stringResource(Res.string.contact_share_link), { share(context, link) }, wide)
+            PickleButton(stringResource(Res.string.contact_share_link), { out.share(link) }, wide)
         } else if (mine.state is Load.Failed || mine.state is Load.Missing) {
             ErrorBox(stringResource(Res.string.contact_id_failed), side)
             PickleButton(stringResource(Res.string.connect_retry), mine.reload, kind = ButtonKind.Text)
@@ -234,23 +226,14 @@ private fun Named(label: StringResource, name: String, style: TextStyle) {
 /** 테마와 무관하게 흰 바탕에 검은 점이다(읽히려면). */
 @Composable
 private fun QrImage(value: String, label: String) {
-    val matrix = remember(value) { QRCodeWriter().encode(value, BarcodeFormat.QR_CODE, 0, 0, mapOf(EncodeHintType.MARGIN to 4)) }
+    val cells = remember(value) { qrCells(value) } ?: return
     Canvas(Modifier.size(PickleTheme.sizes.qr).semantics { contentDescription = label }) {
-        val cell = size.width / matrix.width
+        val cell = size.width / cells.size
         drawRect(QrLight)
-        for (x in 0 until matrix.width) {
-            for (y in 0 until matrix.height) {
-                if (matrix[x, y]) drawRect(QrDark, Offset(x * cell, y * cell), Size(cell, cell))
+        for (x in cells.indices) {
+            for (y in cells[x].indices) {
+                if (cells[x][y]) drawRect(QrDark, Offset(x * cell, y * cell), Size(cell, cell))
             }
         }
     }
-}
-
-internal fun copy(context: Context, id: String) {
-    context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("pickle", id))
-}
-
-internal fun share(context: Context, link: String) {
-    val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, link)
-    context.startActivity(Intent.createChooser(send, null))
 }

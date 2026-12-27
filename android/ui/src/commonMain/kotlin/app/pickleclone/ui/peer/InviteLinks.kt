@@ -18,7 +18,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import app.pickleclone.designsystem.AddButton
 import app.pickleclone.designsystem.ButtonKind
@@ -61,7 +60,7 @@ fun InviteLinkButton(
     /** 말풍선 아래에서는 글자 버튼, 초대 링크 화면에서는 목록 아래 버튼이다. */
     asLink: Boolean = false,
 ) {
-    val context = LocalContext.current
+    val out = rememberShareOut()
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf<String?>(null) }
@@ -82,7 +81,7 @@ fun InviteLinkButton(
                 when (val r = ui.service.createInviteLink()) {
                     is ApiResult.Ok -> {
                         created = r.value
-                        share(context, r.value.url)
+                        out.share(r.value.url)
                         links.reload()
                     }
                     // 한도·30일 제한은 서버의 문구를 그대로 보인다.
@@ -105,8 +104,8 @@ fun InviteLinkButton(
         created?.takeIf { c -> links.value?.items.orEmpty().none { it.id == c.id && it.status != "active" } }?.let { link ->
             if (!asLink) SectionTitle(stringResource(Res.string.invite_link_new))
             Row(side.fillMaxWidth().padding(top = PickleTheme.spacing.sm), horizontalArrangement = Arrangement.spacedBy(PickleTheme.spacing.sm)) {
-                PickleButton(stringResource(Res.string.invite_link_share_again), { share(context, link.url) }, Modifier.weight(1f), ButtonKind.Outline)
-                PickleButton(stringResource(Res.string.contact_copy), { copy(context, link.url) }, Modifier.weight(1f), ButtonKind.Outline)
+                PickleButton(stringResource(Res.string.invite_link_share_again), { out.share(link.url) }, Modifier.weight(1f), ButtonKind.Outline)
+                PickleButton(stringResource(Res.string.contact_copy), { out.copy(link.url) }, Modifier.weight(1f), ButtonKind.Outline)
             }
         }
     }

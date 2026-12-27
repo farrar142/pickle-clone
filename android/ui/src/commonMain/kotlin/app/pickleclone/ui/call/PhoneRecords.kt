@@ -33,7 +33,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -63,6 +62,7 @@ import app.pickleclone.protocol.phoneCalls
 import app.pickleclone.ui.LocalNotifier
 import app.pickleclone.ui.SubPage
 import app.pickleclone.ui.peer.SeenRecords
+import app.pickleclone.ui.peer.rememberSeenStore
 import app.pickleclone.ui.proactive.LocalProactive
 import app.pickleclone.ui.resources.Res
 import app.pickleclone.ui.resources.connect_retry
@@ -241,13 +241,13 @@ fun PhoneRecordScreen(id: String, onBack: () -> Unit) {
         }
     }
     val call = detail?.phoneCall
-    val context = LocalContext.current
+    val seen = rememberSeenStore()
     val notifier = LocalNotifier.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val ended = call?.status in ENDED
     LaunchedEffect(id, ended, lifecycle) {
         if (ended) lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-            SeenRecords.add(context, listOf(id))
+            SeenRecords.add(seen, listOf(id))
             notifier.seenPhone(id)
         }
     }

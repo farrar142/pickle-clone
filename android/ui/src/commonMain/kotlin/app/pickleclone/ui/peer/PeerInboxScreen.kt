@@ -19,7 +19,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import app.pickleclone.designsystem.ButtonKind
 import app.pickleclone.designsystem.CardState
 import app.pickleclone.designsystem.EmptyView
@@ -83,8 +82,8 @@ fun PeerInboxScreen(talk: PeerTalk, onBack: () -> Unit) {
         return
     }
     // 목록에 상대 이름과 첫 말이 다 보이므로 열면 본 것이다.
-    val context = LocalContext.current
-    LaunchedEffect(inbox.value) { inbox.value?.let { items -> SeenRecords.add(context, items.map { it.errandId }) } }
+    val seenStore = rememberSeenStore()
+    LaunchedEffect(inbox.value) { inbox.value?.let { items -> SeenRecords.add(seenStore, items.map { it.errandId }) } }
     PeerPage(stringResource(Res.string.peer_inbox), onBack) {
         val items = inbox.value
         when {

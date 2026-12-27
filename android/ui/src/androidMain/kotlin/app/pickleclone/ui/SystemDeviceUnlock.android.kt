@@ -11,19 +11,9 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.platform.LocalContext
-
-/** 기기 잠금을 풀게 하는 어댑터(명세 §2). 시험은 가짜로 갈아 끼운다. */
-interface DeviceUnlock {
-    /** 화면에 들어올 때 한 번 묻는다. 잠금이 없는 기기는 곧바로 true. */
-    @Composable
-    fun Prompt(title: String, onResult: (Boolean) -> Unit)
-}
 
 /** Android 10부터 `BiometricPrompt`, 그 아래는 기기 잠금 확인 화면. 둘 다 기기 비밀번호를 받는다. */
 object SystemDeviceUnlock : DeviceUnlock {
@@ -69,15 +59,4 @@ object SystemDeviceUnlock : DeviceUnlock {
     }
 }
 
-val LocalDeviceUnlock = staticCompositionLocalOf<DeviceUnlock> { SystemDeviceUnlock }
-
-/** 잠금을 푼 뒤에만 [content] 를 그린다. 취소하면 [onDenied]. 화면을 벗어나면 다시 묻는다. */
-@Composable
-internal fun DeviceLocked(title: String, onDenied: () -> Unit, content: @Composable () -> Unit) {
-    var unlocked by remember { mutableStateOf(false) }
-    if (unlocked) {
-        content()
-    } else {
-        LocalDeviceUnlock.current.Prompt(title) { if (it) unlocked = true else onDenied() }
-    }
-}
+internal actual val platformDeviceUnlock: DeviceUnlock = SystemDeviceUnlock

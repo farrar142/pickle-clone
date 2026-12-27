@@ -43,7 +43,7 @@ private class CreateArtifact(private val mime: () -> String?) : ActivityResultCo
 
 /** 보관함·md 시트의 실제 동작: 열기·저장(`CreateDocument`)·공유(`ACTION_SEND` + FileProvider)·링크(Custom Tabs). */
 @Composable
-fun rememberArchiveActions(archive: ArchiveEngine): ArchiveActions {
+actual fun rememberArchiveActions(archive: ArchiveEngine): ArchiveActions {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val openLink = rememberOpenLink()
