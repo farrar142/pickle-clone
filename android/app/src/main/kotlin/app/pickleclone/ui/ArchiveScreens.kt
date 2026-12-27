@@ -41,7 +41,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.viewinterop.AndroidView
@@ -59,6 +58,8 @@ import app.pickleclone.designsystem.EmptyView
 import app.pickleclone.designsystem.ListRow
 import app.pickleclone.designsystem.LoadFailed
 import app.pickleclone.designsystem.Progress
+import org.jetbrains.compose.resources.DrawableResource
+import org.jetbrains.compose.resources.painterResource
 
 /** 보관함·md 시트가 화면 밖으로 알리는 일. 화면 시험에서는 기록만 하는 것을 끼운다. */
 class ArchiveActions(
@@ -192,7 +193,7 @@ fun ArtifactSheet(viewer: ViewerState, actions: ArchiveActions) {
 }
 
 @Composable
-private fun SheetButton(icon: Int, label: String, onClick: () -> Unit) {
+private fun SheetButton(icon: DrawableResource, label: String, onClick: () -> Unit) {
     IconButton(onClick = onClick) {
         Icon(painterResource(icon), label, Modifier.size(PickleTheme.sizes.icon), tint = MaterialTheme.colorScheme.onSurface)
     }

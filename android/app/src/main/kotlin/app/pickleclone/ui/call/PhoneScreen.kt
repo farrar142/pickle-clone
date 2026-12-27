@@ -185,7 +185,7 @@ private fun PhoneScreen(
                 CallControls(
                     listOfNotNull(speakerToggle(ui.speaker, onSpeaker), if (ui.talking) muteToggle(ui.muted, onTalk) else null),
                     stringResource(R.string.phone_hang_up),
-                    R.drawable.ic_call_end,
+                    PickleIcons.CallEnd,
                     onHangUp,
                 )
             }

@@ -53,7 +53,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
@@ -85,6 +84,7 @@ import app.pickleclone.protocol.LivePhase
 import app.pickleclone.protocol.LiveViewState
 import app.pickleclone.ui.CenteredState
 import app.pickleclone.ui.SecureScreen
+import org.jetbrains.compose.resources.painterResource
 
 internal const val LIVE_SURFACE_TAG = "live-surface"
 

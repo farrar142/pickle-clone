@@ -62,7 +62,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -89,6 +88,7 @@ import app.pickleclone.interpreter.toValue
 import app.pickleclone.protocol.ConnectionState
 import app.pickleclone.ui.live.TakeoverCardActions
 import app.pickleclone.designsystem.TopTabs
+import org.jetbrains.compose.resources.painterResource
 
 private enum class MainTab(val icon: PickleIcons.Tab, val label: Int) {
     Chat(PickleIcons.Tab.Chat, R.string.tab_chat),

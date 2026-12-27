@@ -20,6 +20,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import app.pickleclone.designsystem.PickleIcons
 
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -50,7 +51,7 @@ class ComponentTest {
                     ListRow("줄", onClick = {})
                     SwitchRow("알림", true, {})
                     TopTabs(listOf("갈래"), 0, {})
-                    CallControls(listOf(CallToggle("스피커", R.drawable.ic_speaker, false, {})), "끊기", R.drawable.ic_call_end, {})
+                    CallControls(listOf(CallToggle("스피커", PickleIcons.Speaker, false, {})), "끊기", PickleIcons.CallEnd, {})
                 }
             }
         }

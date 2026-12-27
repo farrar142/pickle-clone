@@ -27,6 +27,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowDialog
+import app.pickleclone.designsystem.PickleIcons
 
 /**
  * 공통 부품(docs/design/system.md 의 부품 표)을 하나씩 그린다. 늘 그려 보고, 그림 파일은 폴더를 줄 때만 남긴다:
@@ -50,9 +51,9 @@ class ComponentScreenshotTest {
         "decision" to { DecisionButtons("주문하기", {}, "주문하지 않기", {}, extra = "다른 말 하기") },
         "call-controls" to {
             CallControls(
-                listOf(CallToggle("스피커", R.drawable.ic_speaker, true, {}), CallToggle("음소거", PickleIcons.Mic, false, {})),
+                listOf(CallToggle("스피커", PickleIcons.Speaker, true, {}), CallToggle("음소거", PickleIcons.Mic, false, {})),
                 "끊기",
-                R.drawable.ic_call_end,
+                PickleIcons.CallEnd,
                 {},
             )
         },

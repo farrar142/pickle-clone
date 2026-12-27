@@ -25,7 +25,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -53,6 +52,7 @@ import app.pickleclone.vault.Vault
 import app.pickleclone.vault.VaultError
 import app.pickleclone.vault.VaultResult
 import app.pickleclone.vault.storedSite
+import org.jetbrains.compose.resources.painterResource
 
 const val SECRET_FORM = "SecretForm"
 

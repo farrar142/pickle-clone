@@ -14,7 +14,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import app.pickleclone.designsystem.FileName
 import app.pickleclone.designsystem.Text
-import androidx.compose.ui.res.painterResource
 import app.pickleclone.designsystem.PickleIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -69,6 +68,7 @@ import app.pickleclone.designsystem.ResultLine
 import java.time.Instant
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
+import org.jetbrains.compose.resources.painterResource
 
 /** 채팅 안 카드가 쓰는 것: 번들 모음, 지금(서버 시각 기준), 카드 안 동작. */
 data class CardsUi(

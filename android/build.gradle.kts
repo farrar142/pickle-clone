@@ -1,6 +1,10 @@
 plugins {
     alias(libs.plugins.android.application) apply false
     alias(libs.plugins.android.library) apply false
+    alias(libs.plugins.android.lint) apply false
+    alias(libs.plugins.android.kotlin.multiplatform.library) apply false
+    alias(libs.plugins.kotlin.multiplatform) apply false
+    alias(libs.plugins.compose.multiplatform) apply false
     alias(libs.plugins.kotlin.compose) apply false
     alias(libs.plugins.kotlin.serialization) apply false
     alias(libs.plugins.google.services) apply false
@@ -26,16 +30,20 @@ subprojects {
             }
         }
     }
+    // KMP 라이브러리 모듈의 lint.
+    pluginManager.withPlugin("com.android.lint") {
+        extensions.configure<com.android.build.api.dsl.Lint>("lint") { ignoreTestSources = true }
+    }
 }
 
 // pr-check 가 도는 검사: lint 와 단위 시험. 둘 다 debug 로 돌아 Kotlin 을 한 번만 컴파일한다(Compose 시험용 manifest 가 debugImplementation).
 tasks.register("prCheck") {
-    dependsOn(eachModule(listOf("lintProdDebug", "lintDebug"), listOf("testProdDebugUnitTest", "testDebugUnitTest")))
+    dependsOn(eachModule(listOf("lintProdDebug", "lintDebug", "lintAndroidMain"), listOf("testProdDebugUnitTest", "testDebugUnitTest", "testAndroidHostTest")))
 }
 
 // release.yml 이 APK 를 낼 때 도는 검사: 내보내는 release 의 lint.
 tasks.register("releaseLint") {
-    dependsOn(eachModule(listOf("lintProdRelease", "lintRelease")))
+    dependsOn(eachModule(listOf("lintProdRelease", "lintRelease", "lintAndroidMain")))
 }
 
 // app-cache.yml 이 main 의 Gradle 캐시를 채울 때 쓴다: 시험 결과를 캐시에 남기지 않아 PR 검사가 시험을 건너뛰지 않는다.

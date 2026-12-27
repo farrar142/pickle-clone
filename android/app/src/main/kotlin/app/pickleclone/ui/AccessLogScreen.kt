@@ -36,7 +36,6 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import java.net.URI
 import java.time.Instant
@@ -57,6 +56,7 @@ import app.pickleclone.designsystem.LoadFailed
 import app.pickleclone.designsystem.PickleButton
 import app.pickleclone.designsystem.PickleConfirmDialog
 import app.pickleclone.designsystem.PickleIcons
+import app.pickleclone.designsystem.TaskStage
 import app.pickleclone.designsystem.PickleTheme
 import app.pickleclone.designsystem.Progress
 import app.pickleclone.designsystem.SectionTitle
@@ -71,6 +71,7 @@ import app.pickleclone.vault.VaultError
 import app.pickleclone.vault.VaultItemView
 import app.pickleclone.vault.VaultResult
 import app.pickleclone.vault.foldRows
+import org.jetbrains.compose.resources.painterResource
 
 /** 접근 기록을 여는 `editing` 값. 서버의 id 와 겹치지 않는다. */
 internal const val ACCESS_LOG = "log"
@@ -243,7 +244,7 @@ private fun EntryRow(row: List<AccessEntry>, onClick: () -> Unit) {
         leading = if (entry.verified) {
             null
         } else {
-            { Icon(painterResource(app.pickleclone.designsystem.R.drawable.ic_task_failed), null, Modifier.size(PickleTheme.sizes.iconMd), tint = MaterialTheme.colorScheme.error) }
+            { Icon(painterResource(TaskStage.Failed.icon), null, Modifier.size(PickleTheme.sizes.iconMd), tint = MaterialTheme.colorScheme.error) }
         },
         trailing = {
             Note(zoned(entry.timeMs).format(TIME))
