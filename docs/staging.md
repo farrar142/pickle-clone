@@ -4,12 +4,12 @@
 |---|---|
 | `<STAGING_HOST>` | 저장소 Secret `STAGING_SERVER_URL` · 대장의 `review-env readme pickle` |
 | api | `http://<STAGING_HOST>:55400` |
-| 가짜 IdP | `http://<STAGING_HOST>:55401` |
+| mock IdP | `http://<STAGING_HOST>:55401` |
 | 이미지 | `ghcr.io/farrar142/pickle-clone:<main sha>` (운영과 같은 이미지) |
-| 가짜 가게 | `http://<SHOP_HOST>:8091` |
-| 가짜 가게(비밀 흐름) | `http://<SHOP_SITE_HOST>:8091/login` · `/checkout` · `/notice` |
-| 가짜 결제 대행 프레임 | `http://<SHOP_PAY_HOST>:8091/pay/frame` (`/checkout` 이 연다) |
-| 다른 가게(같은 결제 프레임) | `http://<SHOP_OTHER_HOST>:8091/checkout` |
+| 테스트용 쇼핑몰 | `http://<SHOP_HOST>:8091` |
+| 테스트용 쇼핑몰(비밀 흐름) | `http://<SHOP_SITE_HOST>:8091/login` · `/checkout` · `/notice` |
+| mock 결제 대행 프레임 | `http://<SHOP_PAY_HOST>:8091/pay/frame` (`/checkout` 이 연다) |
+| 다른 쇼핑몰(같은 결제 프레임) | `http://<SHOP_OTHER_HOST>:8091/checkout` |
 | APK | 릴리스의 `pickle-staging-0.1.<판>.apk` (`<운영 applicationId>.staging`, 앱 이름 「피클 스테이징」) |
 | APK 서버 주소 | 빌드 때 `PICKLE_STAGING_URL`(CI 는 Secret `STAGING_SERVER_URL`). 평문은 그 호스트만 허용 |
 
@@ -17,57 +17,57 @@
 
 | 대상 | 키 | 값 |
 |---|---|---|
-| 가짜 IdP | `NODE_ENV` | `production` (이미지 기본) |
-| 가짜 IdP | `DEV_IDP_ALLOW` | `1` (없으면 멈춘다) |
-| 가짜 IdP | `DEV_IDP_HOST` | `0.0.0.0` |
-| 가짜 IdP | `DEV_IDP_PORT` | `8090` |
-| 가짜 IdP | `DEV_IDP_ISSUER` | `http://<STAGING_HOST>:55401` |
-| 가짜 IdP | `PICKLE_AUTH_CLIENT_ID` · `PICKLE_AUTH_CLIENT_SECRET` · `PICKLE_AUTH_REDIRECT_URI` | api 와 같은 값 |
-| 가짜 가게 | `DEV_SHOP_ALLOW` | `1` (없으면 멈춘다) |
-| 가짜 가게 | `DEV_SHOP_HOST` | `0.0.0.0` |
-| 가짜 가게 | `DEV_SHOP_PORT` | `8091` |
-| 가짜 가게 | `DEV_SHOP_SITE_HOST` | `<SHOP_SITE_HOST>` |
-| 가짜 가게 | `DEV_SHOP_PAY_HOST` | `<SHOP_PAY_HOST>` (없으면 `/checkout` 만 503) |
-| 가짜 가게 | `DEV_SHOP_OTHER_HOST` | `<SHOP_OTHER_HOST>` |
-| 가짜 모델 | `DEV_LLM_SHOP_URL` · `DEV_LLM_OTHER_SHOP_URL` | `docs/dev-llm.md`. 나머지(api·worker·voice 의 모델 env, `dev-llm` 서비스)는 스테이징 compose 가 정한다. `.env` 의 실제 모델 자격(Gemini·로컬 모델·모델 다리 포함)은 비운다. 모델 주소를 바꿀 때만 `STAGING_LLM_URL` |
+| mock IdP | `NODE_ENV` | `production` (이미지 기본) |
+| mock IdP | `DEV_IDP_ALLOW` | `1` (없으면 멈춘다) |
+| mock IdP | `DEV_IDP_HOST` | `0.0.0.0` |
+| mock IdP | `DEV_IDP_PORT` | `8090` |
+| mock IdP | `DEV_IDP_ISSUER` | `http://<STAGING_HOST>:55401` |
+| mock IdP | `PICKLE_AUTH_CLIENT_ID` · `PICKLE_AUTH_CLIENT_SECRET` · `PICKLE_AUTH_REDIRECT_URI` | api 와 같은 값 |
+| 테스트용 쇼핑몰 | `DEV_SHOP_ALLOW` | `1` (없으면 멈춘다) |
+| 테스트용 쇼핑몰 | `DEV_SHOP_HOST` | `0.0.0.0` |
+| 테스트용 쇼핑몰 | `DEV_SHOP_PORT` | `8091` |
+| 테스트용 쇼핑몰 | `DEV_SHOP_SITE_HOST` | `<SHOP_SITE_HOST>` |
+| 테스트용 쇼핑몰 | `DEV_SHOP_PAY_HOST` | `<SHOP_PAY_HOST>` (없으면 `/checkout` 만 503) |
+| 테스트용 쇼핑몰 | `DEV_SHOP_OTHER_HOST` | `<SHOP_OTHER_HOST>` |
+| 스텁 모델 | `DEV_LLM_SHOP_URL` · `DEV_LLM_OTHER_SHOP_URL` | `docs/dev-llm.md`. 나머지(api·worker·voice 의 모델 env, `dev-llm` 서비스)는 스테이징 compose 가 정한다. `.env` 의 실제 모델 자격(Gemini·로컬 모델·모델 브리지 포함)은 비운다. 모델 주소를 바꿀 때만 `STAGING_LLM_URL` |
 | api | `PUBLIC_BASE_URL` | `http://<STAGING_HOST>:55400` |
 | api | `PICKLE_AUTH_ISSUER` | `http://<STAGING_HOST>:55401` (`DEV_IDP_ISSUER` 와 같게) |
-| api·worker | `AI_IDENTITY_TOKEN_URL` | Anthropic 신원 토큰 발급 주소. 스테이징 `PICKLE_AUTH_ISSUER` 는 가짜 IdP 라서 machine client 요청이 400 이 난다 — 진짜 발급자의 `/token` 주소를 넣는다(비우면 `PICKLE_AUTH_ISSUER/token`) |
+| api·worker | `AI_IDENTITY_TOKEN_URL` | Anthropic 신원 토큰 발급 주소. 스테이징 `PICKLE_AUTH_ISSUER` 는 mock IdP 라서 machine client 요청이 400 이 난다 — 진짜 OIDC 공급자의 `/token` 주소를 넣는다(비우면 `PICKLE_AUTH_ISSUER/token`) |
 | api | `PICKLE_AUTH_REDIRECT_URI` | `http://<STAGING_HOST>:55400/auth/callback` |
 | api | `OIDC_PROVIDERS` | `main` |
 | api | `OIDC_MAIN_ISSUER` · `OIDC_MAIN_CLIENT_ID` · `OIDC_MAIN_CLIENT_SECRET` · `OIDC_MAIN_REDIRECT_URI` | `PICKLE_AUTH_*` 의 같은 값 |
-| api | `OIDC_MAIN_ALLOW_HTTP` | `1` (가짜 IdP 만) |
+| api | `OIDC_MAIN_ALLOW_HTTP` | `1` (mock IdP 만) |
 | api | `OIDC_MAIN_SUBJECT_KEY` | `oidc` |
 | api | `OIDC_MAIN_BUTTONS` | `google:Google로 계속하기,kakao:카카오로 계속하기` |
 | api | `OIDC_MAIN_BUTTON_GOOGLE_ENTRY` · `…_KAKAO_ENTRY` | `<OIDC_MAIN_ISSUER>/login/google?next={authorize_path}` · `…/login/kakao?next={authorize_path}` |
 | api | `ANDROID_PACKAGE` | `<운영 applicationId>.staging` |
 | api·worker | `VAULT_GATE_URL` | `http://vault-gate:8090` (없으면 비밀 보관이 꺼진다) |
-| api·worker | `VAULT_ALLOW_HTTP_HOSTS` | `<SHOP_HOST>,<SHOP_SITE_HOST>,<SHOP_PAY_HOST>,<SHOP_OTHER_HOST>` (스테이징만. 라벨 둘 이상의 이름. `http` 인 가짜 가게에 넣으려면 결제 프레임과 그 상위 문서의 호스트가 모두 있어야 한다) |
+| api·worker | `VAULT_ALLOW_HTTP_HOSTS` | `<SHOP_HOST>,<SHOP_SITE_HOST>,<SHOP_PAY_HOST>,<SHOP_OTHER_HOST>` (스테이징만. 라벨 둘 이상의 이름. `http` 인 테스트용 쇼핑몰에 입력하려면 결제 프레임과 그 상위 문서의 호스트가 모두 있어야 한다) |
 | 비밀 보관 | `.env.minio` · `.env.vault-node` · `.env.vault-gate` · `.env.vault-api` · `.env.vault-worker` | 이름은 `docs/operations.md` 「비밀 보관」 |
 
-## 띄우기
+## 실행
 
 ```sh
 node /app/server/apps/api/dist/devIdpMain.js
-node /app/server/apps/api/dist/devShopMain.js   # 가짜 가게
-node /app/server/apps/api/dist/devLlmMain.js    # 가짜 모델(docs/dev-llm.md). 스테이징 compose 에 들어 있다
-node /app/server/apps/api/dist/devGoogleMain.js  # 가짜 Google(DEV_GOOGLE_ALLOW=1). 스테이징 compose 에 들어 있고 55404 로 연다
-node /app/server/apps/api/dist/devImapMain.js    # 가짜 IMAP(DEV_IMAP_ALLOW=1). 스테이징 compose 에 들어 있다. 계정은 server/apps/api/src/devImap.ts
+node /app/server/apps/api/dist/devShopMain.js   # 테스트용 쇼핑몰
+node /app/server/apps/api/dist/devLlmMain.js    # 스텁 모델(docs/dev-llm.md). 스테이징 compose 에 들어 있다
+node /app/server/apps/api/dist/devGoogleMain.js  # mock Google(DEV_GOOGLE_ALLOW=1). 스테이징 compose 에 들어 있고 55404 로 연다
+node /app/server/apps/api/dist/devImapMain.js    # mock IMAP(DEV_IMAP_ALLOW=1). 스테이징 compose 에 들어 있다. 계정은 server/apps/api/src/devImap.ts
 ```
 
-스테이징 compose 에 새 서비스를 더하면 쓰는 쪽(api·worker)의 `depends_on` 에 건다. 갱신은 서비스를 골라 띄워, 걸리지 않은 것은 뜨지 않는다.
+스테이징 compose 에 새 서비스를 더하면 쓰는 쪽(api·worker)의 `depends_on` 에 넣는다. 갱신할 때는 서비스를 골라 실행하므로 `depends_on` 에 없는 서비스는 실행되지 않는다.
 
 스테이징 compose 는 worker·voice 에 `PUSH_OVER_SOCKET=1` 을 기본으로 준다: `.env` 에 `FCM_SERVICE_ACCOUNT_JSON` 이 있어도 알림이 WebSocket 에 함께 실려 확인 스크립트가 받는다.
 
 ## fetcher
 
-- 서브넷 기본값은 `10.241.2.0/24`(`FETCHER_LINK_SUBNET`) · `10.241.3.0/24`(`FETCHER_SUBNET`) 로 운영과 겹치지 않는다. 송신 차단 한 벌이 둘 다 덮는다([운영](operations.md#fetcher)).
-- 가짜 가게를 `http`·사설 주소로 받으려면 `.env` 에 `FETCH_ALLOW_HOSTS`(`host[:port]`, 쉼표 구분)와 `DEV_FETCH_ALLOW=1` 을 넣고, 송신 차단의 `LIVE_FW_ALLOW` 에 그 주소를 둔다. 여기 적은 호스트의 `https` 주소는 `http` 로 받고 잦기를 세지 않는다(지켜보기의 작업 컴퓨터도 `http` 로 연다). 채팅으로 만드는 지켜보기 주소는 `https` 만 받아서 두는 길이다.
-- 자동화 확인은 `AUTOMATIONS_ENABLED=1` 과 `FETCH_ALLOW_HOSTS` 의 `<SHOP_HOST>:8091,<SHOP_SITE_HOST>:8091`(`STAGING_SHOP_URL` 과 같은 host, 그리고 로그인 상태를 두는 가게 host) 이 있어야 통과한다. 작업 컴퓨터는 `FETCH_ALLOW_HOSTS` 를 worker 의 `.env` 에서 읽어 같은 host 를 `http` 로 연다. worker 의 `DEV_CLOCK_ALLOW`·`FEATURE_SWEEP_MS` 는 스테이징 compose 의 기본값을 쓴다.
+- 서브넷 기본값은 `10.241.2.0/24`(`FETCHER_LINK_SUBNET`) · `10.241.3.0/24`(`FETCHER_SUBNET`) 로 운영과 겹치지 않는다. 아웃바운드 차단 규칙 하나가 둘 다에 적용된다([운영](operations.md#fetcher)).
+- 테스트용 쇼핑몰을 `http`·사설 주소로 받으려면 `.env` 에 `FETCH_ALLOW_HOSTS`(`host[:port]`, 쉼표 구분)와 `DEV_FETCH_ALLOW=1` 을 넣고, 아웃바운드 차단의 `LIVE_FW_ALLOW` 에 그 주소를 둔다. 여기 적은 호스트의 `https` 주소는 `http` 로 받고 요청 빈도를 제한하지 않는다(지켜보기의 작업 컴퓨터도 `http` 로 연다). 채팅으로 만드는 지켜보기 주소는 `https` 만 받아서 마련한 방법이다.
+- 자동화 확인은 `AUTOMATIONS_ENABLED=1` 과 `FETCH_ALLOW_HOSTS` 의 `<SHOP_HOST>:8091,<SHOP_SITE_HOST>:8091`(`STAGING_SHOP_URL` 과 같은 host, 그리고 로그인 상태를 두는 쇼핑몰 host) 이 있어야 통과한다. 작업 컴퓨터는 `FETCH_ALLOW_HOSTS` 를 worker 의 `.env` 에서 읽어 같은 host 를 `http` 로 연다. worker 의 `DEV_CLOCK_ALLOW`·`FEATURE_SWEEP_MS` 는 스테이징 compose 의 기본값을 쓴다.
 
 ## 직접 조작
 
-`-f docker-compose.prod.yml -f docker-compose.live.yml -f docker-compose.voice.yml -f docker-compose.staging.yml` 로 띄운다. live 는 프록시 없이 `http` 로 연다. 방화벽·3478 은 [operations.md](operations.md) 「직접 조작」.
+`-f docker-compose.prod.yml -f docker-compose.live.yml -f docker-compose.voice.yml -f docker-compose.staging.yml` 로 실행한다. live 는 프록시 없이 `http` 로 연다. 방화벽·3478 은 [operations.md](operations.md) 「직접 조작」.
 
 | 키 | 값 |
 |---|---|
@@ -75,39 +75,39 @@ node /app/server/apps/api/dist/devImapMain.js    # 가짜 IMAP(DEV_IMAP_ALLOW=1)
 | `LIVE_BIND_IP` | live 포트를 열 호스트 주소 |
 | `LIVE_BIND_PORT` | 비우면 55403 |
 | `LIVE_INTERNAL_TOKEN` · `LIVE_TURN_SECRET` | 임의 값 |
-| `LIVE_TURN_URLS` · `LIVE_TURN_IP` | 운영과 같은 꼴 |
+| `LIVE_TURN_URLS` · `LIVE_TURN_IP` | 운영과 같은 형식 |
 | `LIVE_REDIS_PASSWORD` · `LIVE_REDIS_ADMIN_PASSWORD` | 영문·숫자 |
 | `TAKEOVER_HOLD_SECONDS` · `TAKEOVER_DRIVE_SECONDS` | 비우면 180 |
 | Secret `STAGING_LIVE_URL` | `LIVE_PUBLIC_URL` 과 같은 값(APK 빌드) |
 
-- 가짜 가게 이름이 사설·`100.64/10` 주소로 풀리면 방화벽 규칙이 막는다. `apply`·`status` 에 `LIVE_FW_ALLOW=<그 주소>` 를 준다.
+- 테스트용 쇼핑몰 도메인이 사설·`100.64/10` 주소로 풀리면 방화벽 규칙이 막는다. `apply`·`status` 에 `LIVE_FW_ALLOW=<그 주소>` 를 준다.
 - 운영과 같은 호스트라면 `LIVE_TURN_IP` 를 운영과 다르게 한다(3478 이 겹친다). 방화벽 규칙은 호스트에 한 벌이라 작업 풀을 운영과 같게 둔다.
 
 ## 통화
 
-livekit·음성 에이전트는 「직접 조작」의 겹침에 있다. livekit 은 프록시 없이 `ws` 로 연다. 키는 비워도 스테이징 기본값으로 뜬다.
+livekit·음성 에이전트는 「직접 조작」의 compose 파일 묶음에 있다. livekit 은 프록시 없이 `ws` 로 연다. 키는 비워도 스테이징 기본값으로 실행된다.
 
 | 키 | 값 |
 |---|---|
 | `CALLS_ENABLED` | `1` |
 | `LIVEKIT_PUBLIC_URL` | `ws://<STAGING_HOST>:55405` (앱은 평문을 이 호스트만 허용) |
 | `VOICE_API_URL` · `VOICE_API_TOKEN` | 음성 게이트웨이 |
-| `PHONE_STUB_TOKEN` | 개발용 받는 화면(api 의 `/__dev/phone`)의 토큰. 마이크는 https·localhost 주소로 열어야 켜진다 |
+| `PHONE_STUB_TOKEN` | 개발용 수신 화면(api 의 `/__dev/phone`)의 토큰. 마이크는 https·localhost 주소로 열어야 켜진다 |
 | `LIVEKIT_API_KEY` · `LIVEKIT_API_SECRET` | 비우면 스테이징 기본값 |
 | `LIVEKIT_BIND_IP` · `LIVEKIT_NODE_IP` | 비우면 `LIVE_BIND_IP` |
 | `LIVEKIT_BIND_PORT` · `LIVEKIT_TCP_PORT` · `LIVEKIT_UDP_PORT` | 비우면 55405 · 55406 · 55407 |
 
-- 연습 전화: compose 가 `PHONE_LINE=stub` 으로 정한다. 채팅에 `동네 치과에 12월 30일 저녁 7시 진료 예약 되는지 연습 전화해 줘` 라고 하면 가짜 모델이 허락 카드를 띄운다(날짜·시각·상대·용건은 바꿔도 된다).
+- 연습 전화: compose 가 `PHONE_LINE=stub` 으로 정한다. 채팅에 `동네 치과에 12월 30일 저녁 7시 진료 예약 되는지 연습 전화해 줘` 라고 하면 스텁 모델이 허락 카드를 띄운다(날짜·시각·상대·용건은 바꿔도 된다).
 - mac 게이트웨이가 꺼지면 통화는 `voice_unavailable`, 연습 전화는 「연결 실패」가 된다. 확인 스크립트는 「끊긴 곳: 게이트웨이」를 찍는다.
-- 끄기: `CALLS_ENABLED` 를 비우고 다시 띄운다. 확인 스크립트의 통화 항목은 건너뛴다.
+- 끄기: `CALLS_ENABLED` 를 비우고 다시 실행한다. 확인 스크립트의 통화 항목은 건너뛴다.
 
-## 가짜 가게 이름
+## 테스트용 쇼핑몰 도메인
 
 - 셋 다 라벨 둘 이상의 호스트 이름이다(IP·포트·스킴 없이). 셋의 등록 도메인(eTLD+1)이 서로 달라야 한다.
-- 셋 다 작업 컴퓨터 컨테이너에서 가짜 가게의 같은 포트로 풀려야 한다. 결제 프레임의 포트는 가게를 연 주소의 것을 따른다.
-- `<SHOP_HOST>` 는 지금 쓰는 이름 그대로 두면 된다(어느 이름으로 열어도 같은 쪽이 나온다).
+- 셋 다 작업 컴퓨터 컨테이너에서 테스트용 쇼핑몰의 같은 포트로 풀려야 한다. 결제 프레임의 포트는 쇼핑몰을 연 주소의 것을 따른다.
+- `<SHOP_HOST>` 는 지금 쓰는 이름 그대로 두면 된다(어느 이름으로 열어도 같은 페이지가 나온다).
 
-| 시험 값 | |
+| 테스트 값 | |
 |---|---|
 | 문자 인증번호 | `GET http://<SHOP_HOST>:8091/__code` — `sms@example.test` 에 마지막으로 낸 번호(`{"code":"…"}`, 없으면 404) |
 | 계정 | `shopper@example.test`(2단계 없음) · `totp@example.test`(TOTP) · `sms@example.test`(화면에 번호) |
@@ -126,9 +126,9 @@ adb shell am start -n <운영 applicationId>.staging/app.pickleclone.MainActivit
 
 | 로그인 | 방법 |
 |---|---|
-| 사용자 고르기 | 앱 로그인 버튼 → 가짜 IdP 화면에서 `dev-user-1`~`3` |
-| 새 사용자 | 가짜 IdP 화면의 이름 칸에 넣고 「로그인」 |
-| 바로 로그인 | 가짜 IdP 화면의 주소에 `sub=dev-user-1` 을 붙인다: `/login/google?sub=dev-user-1&next=…`(`dev_sub` 도 같다) |
+| 사용자 고르기 | 앱 로그인 버튼 → mock IdP 화면에서 `dev-user-1`~`3` |
+| 새 사용자 | mock IdP 화면의 이름 칸에 넣고 「로그인」 |
+| 바로 로그인 | mock IdP 화면의 주소에 `sub=dev-user-1` 을 붙인다: `/login/google?sub=dev-user-1&next=…`(`dev_sub` 도 같다) |
 | 앱으로 돌아오기 | 브라우저의 「앱에서 열기」 |
 
 ## 허락 흐름 확인
@@ -155,24 +155,24 @@ STAGING_INVITES=<초대 코드>,<초대 코드>,… node scripts/staging/check.m
 
 | env | 뜻 |
 | --- | --- |
-| `STAGING_URL`·`STAGING_SHOP_URL` | api 와 가짜 가게의 주소(필수) |
+| `STAGING_URL`·`STAGING_SHOP_URL` | api 와 테스트용 쇼핑몰의 주소(필수) |
 | `STAGING_LIVE_URL` | live 의 공개 주소. 없으면 직접 조작 항목을 건너뛴다 |
 | `STAGING_FPS` | `1` 이면 직접 조작만 돌며 30초씩 받은 fps 를 혼자일 때·다른 작업 컴퓨터가 돌 때 잰다(사용자 하나 더) |
 | `STAGING_LIVE_TCP` | `1` 이면 TCP 중계만 남기고 본다 |
-| `STAGING_INVITES` | 쉼표 목록. 아직 가입하지 않은 시험 사용자 수만큼: 처음 돌릴 때 25개(`STAGING_LIVE_URL` 이 없으면 24개, `STAGING_FPS=1` 이면 2개). 다음부터는 같은 사용자를 다시 써 필요 없다. 모자라면 필요한 수를 말하고 멈춘다 |
-| `STAGING_USER_PREFIX` | 시험 사용자 이름의 앞머리(기본 `check`). 같은 앞머리로 동시에 두 번 돌리지 않는다 |
+| `STAGING_INVITES` | 쉼표 목록. 아직 가입하지 않은 테스트 사용자 수만큼: 처음 돌릴 때 25개(`STAGING_LIVE_URL` 이 없으면 24개, `STAGING_FPS=1` 이면 2개). 다음부터는 같은 사용자를 다시 써 필요 없다. 모자라면 필요한 수를 말하고 멈춘다 |
+| `STAGING_USER_PREFIX` | 테스트 사용자 이름의 앞머리(기본 `check`). 같은 앞머리로 동시에 두 번 돌리지 않는다 |
 | `STAGING_HOLD_SECONDS` | worker 의 `PERMISSION_HOLD_SECONDS`(기본 30) |
-| `STAGING_DEADLINE_SECONDS` | 전체 시간 한도(기본 300). 마지막 25초는 비밀 값 뒤지기의 몫이다 |
+| `STAGING_DEADLINE_SECONDS` | 전체 시간 한도(기본 300). 마지막 25초는 비밀 값 검색에 쓴다 |
 
-통화 항목은 LiveKit 에 직접 붙는다(`LIVEKIT_PUBLIC_URL` 의 신호 포트와 TCP·UDP 소리 포트). `say` 로 한 번, `scripts/staging/call.wav`(합성음)로 한 번 말해 말풍선과 답 소리를 확인하고, 말 끝에서 글·답 글·첫 소리까지의 시간을 찍는다. 안 되면 「끊긴 곳」을 함께 찍고, 통화가 꺼진 서버에서는 건너뛴다.
+통화 항목은 LiveKit 에 직접 접속한다(`LIVEKIT_PUBLIC_URL` 의 신호 포트와 TCP·UDP 소리 포트). `say` 로 한 번, `scripts/staging/call.wav`(합성음)로 한 번 말해 말풍선과 답 소리를 확인하고, 말 끝에서 글·답 글·첫 소리까지의 시간을 찍는다. 안 되면 「끊긴 곳」을 함께 찍고, 통화가 꺼진 서버에서는 건너뛴다.
 
-시간 한 줄은 명세 07 §4 의 첫 소리 목표(중앙값, mac 모델 2.0초 · 모델 다리 3.0초)와 견준다. 스테이징은 가짜 모델이라 모델의 첫 문장(잰 값: mac 0.15초, haiku 1.1~1.3초, sonnet 1.2~1.8초)이 빠져 있고, 첫 소리에는 「음,」 같은 짧은 말도 든다.
+시간 한 줄은 명세 07 §4 의 첫 소리 목표(중앙값, mac 모델 2.0초 · 모델 브리지 3.0초)와 견준다. 스테이징은 스텁 모델이라 모델의 첫 문장(잰 값: mac 0.15초, haiku 1.1~1.3초, sonnet 1.2~1.8초)이 빠져 있고, 첫 소리에는 「음,」 같은 짧은 말도 든다.
 
 연습 전화 항목은 통화 항목이 끝난 뒤 같은 사용자로 돈다. 채팅 → 허락 카드 → 승인 → 받기 → 대본 「바로 승낙」 → 결과 말풍선 → 전화 기록을 마이크·인식 없이 지나고, 기억·예약 작업이 늘지 않는지 본다. 사용자당 하루 10건이라, 하루 열 번을 넘겨 돌리면 이 항목만 안 된다.
 
-「내 PC」 항목은 가짜 PC 를 이 스크립트의 프로세스에서 띄워 `STAGING_URL` 에 붙인다. 채팅 → 명령 카드 → 결과, 거절, 꺼진 PC 기다림을 지나고 점검 PC 를 지운다. `PC_USER_IDS` 는 스테이징 compose 가 `*` 로 둔다.
+「내 PC」 항목은 mock PC 를 이 스크립트의 프로세스에서 실행해 `STAGING_URL` 에 연결한다. 채팅 → 명령 카드 → 결과, 거절, 꺼진 PC 기다림을 지나고 점검 PC 를 지운다. `PC_USER_IDS` 는 스테이징 compose 가 `*` 로 둔다.
 
-항목마다 됨/안 됨과 걸린 시간을 찍고, 하나라도 안 되면 0 이 아닌 값으로 끝난다. 주문은 영수증의 번호(`/__orders/<번호>`), 결제는 카드 명의자 뒤에 붙인 실행 표시(`/__paid?holder=`)로 제 것만 센다. 피클끼리 대화 항목의 사용자(`peer-a`~`peer-e`)는 한 번에 용건을 하나씩 연다 — 가입 7일 안의 계정은 하루 3개라, 첫 주에는 하루 세 번까지 돈다. 문자 인증번호(`/__code`)는 가게에 하나뿐이라, 다른 문자 로그인과 겹치면 그 항목만 안 될 수 있다. 직접 조작은 인증번호 카드를 거절시키므로 로그인 두 항목 뒤에 돈다. 인증번호 대기의 자리는 서버 전체에 하나라, 두 로그인의 카드가 같은 순간에 겹치면 뒤의 것이 거절된다(worker 로그 `tool_call_failed` 의 `code_slot_taken`).
+항목마다 됨/안 됨과 걸린 시간을 찍고, 하나라도 안 되면 0 이 아닌 값으로 끝난다. 주문은 영수증의 번호(`/__orders/<번호>`), 결제는 카드 명의자 뒤에 붙인 실행 표시(`/__paid?holder=`)로 제 것만 센다. 피클끼리 대화 항목의 사용자(`peer-a`~`peer-e`)는 한 번에 용건을 하나씩 연다 — 가입 7일 안의 계정은 하루 3개라, 첫 주에는 하루 세 번까지 돈다. 문자 인증번호(`/__code`)는 쇼핑몰에 하나뿐이라, 다른 문자 로그인과 겹치면 그 항목만 안 될 수 있다. 직접 조작은 인증번호 카드를 거절시키므로 로그인 두 항목 뒤에 돈다. 인증번호 대기 슬롯은 서버 전체에 하나라, 두 로그인의 카드가 같은 순간에 겹치면 뒤의 것이 거절된다(worker 로그 `tool_call_failed` 의 `code_slot_taken`).
 
 ## 작업 엔진: 멈춘 작업 잇기 확인
 
@@ -193,7 +193,7 @@ node scripts/staging/waits.mjs make \
 | 내 PC 꺼짐 카드 | PC 를 켜면 명령 카드, 승인하면 완료 |
 | 직접 조작 | 작업이 실패로 끝나고 넘김 카드가 「화면이 닫혔어요」(`takeover_lost`) |
 
-- 직접 조작이 컴퓨터를 쥔 동안에는 인증번호 카드를 받지 않는다. worker 를 다시 띄우지 않고 `answer` 를 돌리면 직접 조작과 로그인이 함께 떨어진다.
+- 직접 조작이 컴퓨터를 쥔 동안에는 인증번호 카드를 받지 않는다. worker 를 다시 시작하지 않고 `answer` 를 돌리면 직접 조작과 로그인이 함께 떨어진다.
 - `answer` 는 `make` 의 로그인을 다시 쓴다. 새 비밀 보관 키를 올리는 로그인 확인만 새로 로그인한다.
 - 처음 돌릴 때 초대 코드 4개가 든다. `STAGING_USER_PREFIX`·`STAGING_DEADLINE_SECONDS`(기본 150)를 쓴다.
 - `make` 가 낸 값은 `STAGING_WAITS_FILE`(기본 임시 폴더)에 적고 `answer` 가 성공하면 지운다. 로그인 토큰은 실패해도 `answer` 가 끝나면 지운다.
@@ -226,9 +226,9 @@ STAGING_URL=<api 주소> STAGING_INVITES=<코드,…> node scripts/staging/say.m
 - 진짜 모델의 하루 부름 한도나 로그인·가입 속도 제한에 걸리면 멈춘다. 분당 채팅 한도는 다음 분에 다시 보낸다.
 - 한 줄의 시간 한도는 `STAGING_LINE_SECONDS`(기본 180).
 
-## 리뷰용 가짜 PC
+## 리뷰용 mock PC
 
-앱의 PC 화면을 사람이 볼 때 띄운다(Node 22).
+앱의 PC 화면을 사람이 확인할 때 실행한다(Node 22).
 
 ```bash
 pnpm install && pnpm --filter @pickle/protocol --filter @pickle/pc-protocol build
@@ -239,7 +239,7 @@ PICKLE_SERVER_URL=https://<STAGING_HOST> node server/packages/pc-protocol/dist/f
 
 | 할 일 | 방법 |
 | --- | --- |
-| 끄기·켜기 | 가짜 PC 창에 `끄기`·`켜기` |
+| 끄기·켜기 | mock PC 창에 `끄기`·`켜기` |
 | 명령 카드 | 채팅에 ``PC 에서 `echo hi` 실행해`` |
 | 오래 걸리는 명령(「멈추기」) | ``PC 에서 `sleep 60` 실행해``(최대 100초) |
 | 실패하는 명령 | ``PC 에서 `exit 3` 실행해`` |
@@ -247,7 +247,7 @@ PICKLE_SERVER_URL=https://<STAGING_HOST> node server/packages/pc-protocol/dist/f
 
 ## 기기 확인: 허락 알림
 
-FCM 이 설정된 빌드를 기기에 깔고 로그인한다.
+FCM 이 설정된 빌드를 기기에 설치하고 로그인한다.
 
 1. 피클에게 `<SHOP_HOST>` 에서 주문해 달라고 하고 곧바로 홈 화면으로 나간다.
 2. 「허락이 필요해요」 알림이 카드 제목 한 줄과 함께 뜬다. 채널 설정에 「작업 끝」「허락 요청」 둘이 있다.

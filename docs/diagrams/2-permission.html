@@ -7565,8 +7565,8 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
         <title id="archify-diagram-title">일을 맡기고 허락받기</title>
         <desc id="archify-diagram-description">Archify로 생성한 시퀀스 다이어그램입니다.
 m2 · api → redis · 대화 큐에 넣기 — 메시지를 DB 에 저장한 뒤 큐에 넣는다.
-m9 · worker → computer · 열기 · 클릭 · 읽기 — Playwright 로 조작한다. 모델에게 묻고 조작하기를 여러 번 되풀이한다.
-m12 · model → worker · 허락이 필요함 — 결제처럼 되돌리기 어려운 일 앞에서는 ask_permission 도구로 허락을 청한다.
+m9 · worker → computer · 열기 · 클릭 · 읽기 — Playwright 로 조작한다. 모델에게 묻고 조작하기를 여러 번 반복한다.
+m12 · model → worker · 허락이 필요함 — 결제처럼 되돌리기 어려운 일 앞에서는 ask_permission 도구로 허락을 요청한다.
 m13 · worker → redis · 허락 카드 알림 — 요청·카드·체크포인트를 DB 에 한 번에 저장하고, Redis 로 알린다.
 m15 · api → app · 허락 카드 — 앱이 화면에 없으면 푸시 알림이 간다.
 m17 · api → redis · 답 확정 알림 — 답을 DB 에 한 번만 확정한 뒤 알린다.
@@ -7694,7 +7694,7 @@ m18 · redis → worker · 이어서 하기 — 10분 안에 답하면 같은 �
           <path data-composition-edge-from="launcher" data-composition-edge-to="computer" data-composition-edge-id="m8" data-composition-points="599.3333333333333,464;706.6666666666666,464" d="M 599.3333333333333 464 L 706.6666666666666 464" class="a-security" data-animate="edge" style="--step:7" stroke-width="1.4" stroke-linecap="round" marker-start="url(#edge-port-security)" marker-end="url(#arrowhead-security)"/>
         </g>
 
-        <g data-edge-from="worker" data-edge-to="computer" data-edge-label="열기 · 클릭 · 읽기" data-edge-key="8" data-edge-detail="Playwright 로 조작한다. 모델에게 묻고 조작하기를 여러 번 되풀이한다." data-edge-id="m9">
+        <g data-edge-from="worker" data-edge-to="computer" data-edge-label="열기 · 클릭 · 읽기" data-edge-key="8" data-edge-detail="Playwright 로 조작한다. 모델에게 묻고 조작하기를 여러 번 반복한다." data-edge-id="m9">
         <g data-detail="context">
           <rect x="526.9333333333333" y="478" width="130.8" height="14" rx="3" class="c-mask"/>
           <text x="592.3333333333333" y="488" class="t-edge-emphasis" font-size="11" text-anchor="middle">열기 · 클릭 · 읽기</text>
@@ -7718,7 +7718,7 @@ m18 · redis → worker · 이어서 하기 — 10분 안에 답하면 같은 �
           <path data-composition-edge-from="worker" data-composition-edge-to="model" data-composition-edge-id="m11" data-composition-points="478,566;828,566" d="M 478 566 L 828 566" class="a-default" data-animate="edge" style="--step:10" stroke-width="1.4" stroke-linecap="round" marker-start="url(#edge-port-default)" marker-end="url(#arrowhead)"/>
         </g>
 
-        <g data-edge-from="model" data-edge-to="worker" data-edge-label="허락이 필요함" data-edge-key="11" data-edge-detail="결제처럼 되돌리기 어려운 일 앞에서는 ask_permission 도구로 허락을 청한다." data-edge-id="m12">
+        <g data-edge-from="model" data-edge-to="worker" data-edge-label="허락이 필요함" data-edge-key="11" data-edge-detail="결제처럼 되돌리기 어려운 일 앞에서는 ask_permission 도구로 허락을 요청한다." data-edge-id="m12">
         <g data-detail="context">
           <rect x="604.1" y="580" width="97.8" height="14" rx="3" class="c-mask"/>
           <text x="653" y="590" class="t-muted" font-size="11" text-anchor="middle">허락이 필요함</text>
@@ -7860,15 +7860,15 @@ m18 · redis → worker · 이어서 하기 — 10분 안에 답하면 같은 �
           <text data-detail="context" x="107" y="117" class="t-muted" font-size="10" text-anchor="middle">사용자</text>
         </g>
 
-        <g id="node-api" data-node-id="api" data-node-label="API 서버" tabindex="0" role="button" aria-label="API 서버 포커스, 창구, 시퀀스 참가자" aria-pressed="false" data-node-kind="backend" data-node-sublabel="창구" data-node-context="시퀀스 참가자" data-node-card="">
-          <title>API 서버 · 창구 · 시퀀스 참가자</title>
+        <g id="node-api" data-node-id="api" data-node-label="API 서버" tabindex="0" role="button" aria-label="API 서버 포커스, 요청 접수, 시퀀스 참가자" aria-pressed="false" data-node-kind="backend" data-node-sublabel="요청 접수" data-node-context="시퀀스 참가자" data-node-card="">
+          <title>API 서버 · 요청 접수 · 시퀀스 참가자</title>
           <rect x="183.33333333333331" y="72" width="90" height="60" rx="8" class="c-mask"/>
           <rect x="183.33333333333331" y="72" width="90" height="60" rx="8" class="c-backend" data-animate="node" style="--step:1" stroke-width="1.5"/>
           <g aria-hidden="true" data-semantic-sigil="gateway" class="semantic-sigil s-backend" transform="translate(190.33 79) scale(0.5)"><rect class="sigil-badge" x="-4" y="-4" width="24" height="24" rx="6.5"/>
             <path d="M2 14V4a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v10M5 14V5h6v9M1 14h5m4 0h5"/>
           </g>
           <text data-node-label="" data-detail-anchor="" x="228.33333333333331" y="101" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">API 서버</text>
-          <text data-detail="context" x="228.33333333333331" y="117" class="t-muted" font-size="10" text-anchor="middle">창구</text>
+          <text data-detail="context" x="228.33333333333331" y="117" class="t-muted" font-size="10" text-anchor="middle">요청 접수</text>
         </g>
 
         <g id="node-redis" data-node-id="redis" data-node-label="Redis" tabindex="0" role="button" aria-label="Redis 포커스, 큐 · 알림, 시퀀스 참가자" aria-pressed="false" data-node-kind="messagebus" data-node-sublabel="큐 · 알림" data-node-context="시퀀스 참가자" data-node-card="">
@@ -7882,25 +7882,25 @@ m18 · redis → worker · 이어서 하기 — 10분 안에 답하면 같은 �
           <text data-detail="context" x="349.66666666666663" y="117" class="t-muted" font-size="10" text-anchor="middle">큐 · 알림</text>
         </g>
 
-        <g id="node-worker" data-node-id="worker" data-node-label="작업자" tabindex="0" role="button" aria-label="작업자 포커스, 작업 그래프, 시퀀스 참가자" aria-pressed="false" data-node-kind="backend" data-node-sublabel="작업 그래프" data-node-context="시퀀스 참가자" data-node-card="">
-          <title>작업자 · 작업 그래프 · 시퀀스 참가자</title>
+        <g id="node-worker" data-node-id="worker" data-node-label="워커" tabindex="0" role="button" aria-label="워커 포커스, 작업 그래프, 시퀀스 참가자" aria-pressed="false" data-node-kind="backend" data-node-sublabel="작업 그래프" data-node-context="시퀀스 참가자" data-node-card="">
+          <title>워커 · 작업 그래프 · 시퀀스 참가자</title>
           <rect x="426" y="72" width="90" height="60" rx="8" class="c-mask"/>
           <rect x="426" y="72" width="90" height="60" rx="8" class="c-backend" data-animate="node" style="--step:3" stroke-width="1.5"/>
           <g aria-hidden="true" data-semantic-sigil="bot" class="semantic-sigil s-backend" transform="translate(433 79) scale(0.5)"><rect class="sigil-badge" x="-4" y="-4" width="24" height="24" rx="6.5"/>
             <rect x="2.5" y="5" width="11" height="8.5" rx="2.5"/><path d="M8 5V2H6M1 8.5v2m14-2v2M6 8.5v1.6m4-1.6v1.6"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="471" y="101" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">작업자</text>
+          <text data-node-label="" data-detail-anchor="" x="471" y="101" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">워커</text>
           <text data-detail="context" x="471" y="117" class="t-muted" font-size="10" text-anchor="middle">작업 그래프</text>
         </g>
 
-        <g id="node-launcher" data-node-id="launcher" data-node-label="실행기" tabindex="0" role="button" aria-label="실행기 포커스, 컨테이너 관리, 시퀀스 참가자" aria-pressed="false" data-node-kind="security" data-node-sublabel="컨테이너 관리" data-node-context="시퀀스 참가자" data-node-card="">
-          <title>실행기 · 컨테이너 관리 · 시퀀스 참가자</title>
+        <g id="node-launcher" data-node-id="launcher" data-node-label="런처" tabindex="0" role="button" aria-label="런처 포커스, 컨테이너 관리, 시퀀스 참가자" aria-pressed="false" data-node-kind="security" data-node-sublabel="컨테이너 관리" data-node-context="시퀀스 참가자" data-node-card="">
+          <title>런처 · 컨테이너 관리 · 시퀀스 참가자</title>
           <rect x="547.3333333333333" y="72" width="90" height="60" rx="8" class="c-mask"/>
           <rect x="547.3333333333333" y="72" width="90" height="60" rx="8" class="c-security" data-animate="node" style="--step:4" stroke-width="1.5"/>
           <g aria-hidden="true" data-semantic-sigil="terminal" class="semantic-sigil s-security" transform="translate(554.33 79) scale(0.5)"><rect class="sigil-badge" x="-4" y="-4" width="24" height="24" rx="6.5"/>
             <rect x="1.5" y="2.5" width="13" height="11" rx="2"/><path d="m4.4 5.8 2.3 2.3-2.3 2.3m4.4 0h2.8"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="592.3333333333333" y="101" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">실행기</text>
+          <text data-node-label="" data-detail-anchor="" x="592.3333333333333" y="101" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">런처</text>
           <text data-detail="context" x="592.3333333333333" y="117" class="t-muted" font-size="10" text-anchor="middle">컨테이너 관리</text>
         </g>
 
@@ -8194,7 +8194,7 @@ m18 · redis → worker · 이어서 하기 — 10분 안에 답하면 같은 �
         </div>
         <ul>
           <li>버튼을 두 번 누르면 어떻게 막을까?</li>
-          <li>컴퓨터를 계속 켜 두지 않는 까닭은?</li>
+          <li>컴퓨터를 계속 켜 두지 않는 이유는?</li>
         </ul>
       </div>
     </div>

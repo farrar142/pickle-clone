@@ -20,7 +20,7 @@
    "id": "api",
    "type": "backend",
    "label": "API 서버",
-   "sublabel": "창구",
+   "sublabel": "요청 접수",
    "icon": "gateway"
   },
   {
@@ -33,14 +33,14 @@
   {
    "id": "worker",
    "type": "backend",
-   "label": "작업자",
+   "label": "워커",
    "sublabel": "작업 그래프",
    "icon": "bot"
   },
   {
    "id": "launcher",
    "type": "security",
-   "label": "실행기",
+   "label": "런처",
    "sublabel": "컨테이너 관리",
    "icon": "terminal"
   },
@@ -152,7 +152,7 @@
    "y": 498,
    "label": "열기 · 클릭 · 읽기",
    "variant": "emphasis",
-   "detail": "Playwright 로 조작한다. 모델에게 묻고 조작하기를 여러 번 되풀이한다."
+   "detail": "Playwright 로 조작한다. 모델에게 묻고 조작하기를 여러 번 반복한다."
   },
   {
    "id": "m10",
@@ -176,7 +176,7 @@
    "y": 600,
    "label": "허락이 필요함",
    "variant": "return",
-   "detail": "결제처럼 되돌리기 어려운 일 앞에서는 ask_permission 도구로 허락을 청한다."
+   "detail": "결제처럼 되돌리기 어려운 일 앞에서는 ask_permission 도구로 허락을 요청한다."
   },
   {
    "id": "m13",
@@ -321,7 +321,7 @@
    "title": "생각해 보기",
    "items": [
     "버튼을 두 번 누르면 어떻게 막을까?",
-    "컴퓨터를 계속 켜 두지 않는 까닭은?"
+    "컴퓨터를 계속 켜 두지 않는 이유는?"
    ]
   }
  ]

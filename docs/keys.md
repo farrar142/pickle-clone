@@ -1,8 +1,8 @@
 # 키와 계정 만들기
 
-값은 `pickle-clone` 폴더의 `.env` 에 넣는다([내 서비스로 만들기](../README.md#내-서비스로-만들기)).
+값은 `pickle-clone` 폴더의 `.env` 에 넣는다([셀프호스팅](../README.md#셀프호스팅)).
 
-넣은 모델 값이 맞는지는 서버를 띄운 뒤 확인한다. 값은 찍지 않는다.
+넣은 모델 값이 맞는지는 서버를 실행한 뒤 확인한다. 값은 찍지 않는다.
 
 ```sh
 ./start.sh compose run --rm worker keys-check
@@ -15,11 +15,11 @@
 안 넣음  Gemini API 키
 ```
 
-## 새 나가지 않게
+## 유출 방지
 
-- `.env`, 서비스 계정 열쇠 파일, `google-services.json` 은 커밋하지 않는다(`.gitignore` 에 있다). 저장소 폴더 밖에 두는 것이 가장 안전하다.
-- 열쇠를 커밋·채팅·화면 공유로 내보냈으면 **지우는 것으로 끝내지 말고 바로 발급한 곳에서 폐기하고 새로 만든다.** Git 기록과 남이 받아 간 사본에는 남는다.
-- 이 문서의 `…-fake-…`, `<…>` 는 가짜 자리값이다.
+- `.env`, 서비스 계정 키 파일, `google-services.json` 은 커밋하지 않는다(`.gitignore` 에 있다). 저장소 폴더 밖에 두는 것이 가장 안전하다.
+- 키를 커밋·채팅·화면 공유로 노출했으면 **지우는 것으로 끝내지 말고 바로 발급한 곳에서 폐기하고 새로 만든다.** Git 기록과 다른 사람이 받아 간 사본에는 남는다.
+- 이 문서의 `…-fake-…`, `<…>` 는 자리만 채운 예시 값이다.
 
 ## 모델
 
@@ -35,20 +35,20 @@
 ANTHROPIC_API_KEY=sk-ant-fake-0000
 ```
 
-`ANTHROPIC_BASE_URL` 은 같은 꼴의 다른 주소(프록시)를 쓸 때만 넣는다. 조직의 워크로드 신원 연동(`AI_IDENTITY_*`, `AI_FEDERATION_RULE_ID` 등)은 넣지 않아도 된다.
+`ANTHROPIC_BASE_URL` 은 같은 형식의 다른 주소(프록시)를 쓸 때만 넣는다. 조직의 워크로드 신원 연동(`AI_IDENTITY_*`, `AI_FEDERATION_RULE_ID` 등)은 넣지 않아도 된다.
 
 ### 내 Claude 구독
 
-API 키 없이 공식 `claude -p` 로 답하게 한다. `server/apps/claude-bridge` 가 `claude -p` 를 **Anthropic Messages API 꼴**의 주소(`POST /v1/messages`)로 감싼다. OpenAI 호환 주소는 아니다.
+API 키 없이 공식 `claude -p` 로 답하게 한다. `server/apps/claude-bridge` 가 `claude -p` 를 **Anthropic Messages API 형식**의 엔드포인트(`POST /v1/messages`)로 감싼다. OpenAI 호환 주소는 아니다.
 
-1. [Claude Code](https://code.claude.com/docs/en/setup) 를 깔고 `claude setup-token` 으로 자기 계정에 로그인한다.
-2. `.env.claude-bridge` 에 `CLAUDE_CODE_OAUTH_TOKEN=<값>` 을 넣고 `./start.sh` 를 실행한다([모델 다리](model-bridge.md), [쓰기 전에](model-bridge.md#쓰기-전에)).
+1. [Claude Code](https://code.claude.com/docs/en/setup) 를 설치하고 `claude setup-token` 으로 자기 계정에 로그인한다.
+2. `.env.claude-bridge` 에 `CLAUDE_CODE_OAUTH_TOKEN=<값>` 을 넣고 `./start.sh` 를 실행한다([모델 브리지](model-bridge.md), [쓰기 전에](model-bridge.md#쓰기-전에)).
 
 내 구독을 나만 쓰는 용도다. 여럿이 나눠 쓰는 서버에 쓰지 않는다. 약관이 이 쓰임을 허용하는지는 확인하지 못했다([Legal and compliance](https://code.claude.com/docs/en/legal-and-compliance)).
 
 ### 로컬 모델(Ollama)
 
-키가 없다. [Ollama](https://ollama.com/download) 를 깔고 `ollama pull <모델 이름>` 뒤 적는다. 주소는 서버의 컨테이너에서 닿는 것이어야 한다(`localhost` 는 컨테이너 자신이다).
+키가 없다. [Ollama](https://ollama.com/download) 를 설치하고 `ollama pull <모델 이름>` 뒤 적는다. 주소는 서버의 컨테이너에서 닿는 것이어야 한다(`localhost` 는 컨테이너 자신이다).
 
 ```
 LOCAL_MODEL_URL=http://<Ollama 가 있는 주소>:11434
@@ -66,7 +66,7 @@ GEMINI_API_KEY=AIza-fake-0000
 GEMINI_USER_IDS=*
 ```
 
-## 바깥 계정
+## 외부 계정
 
 메뉴 이름은 2026-12-24 에 본 것이고, 이 절의 절차는 **처음부터 끝까지 직접 해 보지 못했다.**
 
@@ -107,24 +107,24 @@ FCM 은 무료(Spark) 요금제에서 결제 수단 없이 된다([요금](https
 2. 서비스가 안내하는 SPF·DKIM 레코드를 도메인의 DNS 에 더하고 확인을 받는다. 없으면 코드 메일이 스팸함에 가거나 거절된다.
 3. `MAIL_PRESET`(`resend`·`sendgrid`·`ses`·`gmail`·`naver`·`custom`), 비밀번호·API 키(`MAIL_PASSWORD`), 보내는 주소(`MAIL_FROM`)를 적는다. `gmail`·`naver`·`ses` 는 `MAIL_USER` 도, `ses` 는 `MAIL_REGION` 도 적는다.
 
-보내지는지는 `./start.sh compose run --rm api mail-test <받는 주소>` 로 본다. `MAIL_PRESET` 마다 필요한 값은 [`.env.example`](../.env.example) 에도 있다.
+발송되는지는 `./start.sh compose run --rm api mail-test <받는 주소>` 로 본다. `MAIL_PRESET` 마다 필요한 값은 [`.env.example`](../.env.example) 에도 있다.
 
-시험할 때만 연습용 메일함을 쓴다: `COMPOSE_PROFILES` 에 `mail`, `MAIL_PRESET=mailpit`. 메일은 밖으로 나가지 않고 `http://127.0.0.1:8025` 에서 본다. 이 화면은 인터넷에 열지 않는다. `start.sh` 로 도메인에 띄우는 서버는 `mailpit` 을 받지 않는다.
+테스트할 때만 테스트용 메일함을 쓴다: `COMPOSE_PROFILES` 에 `mail`, `MAIL_PRESET=mailpit`. 메일은 외부로 발송되지 않고 `http://127.0.0.1:8025` 에서 본다. 이 화면은 인터넷에 열지 않는다. `start.sh` 로 도메인에 배포하는 서버는 `mailpit` 을 받지 않는다.
 
 ### 외부 로그인(OIDC)
 
-발급자 콘솔에서 client 를 만들고 돌아올 주소(`<PUBLIC_BASE_URL>/auth/callback/<이름>`)를 등록한 뒤 `.env` 에 적는다. 이름은 아래 `main` 처럼 정한다. 설정 키의 전체 목록은 [명세 09 §4](spec/09-login.md).
+OIDC 공급자(issuer) 콘솔에서 client 를 만들고 리디렉션 URI(`<PUBLIC_BASE_URL>/auth/callback/<이름>`)를 등록한 뒤 `.env` 에 적는다. 이름은 아래 `main` 처럼 정한다. 설정 키의 전체 목록은 [명세 09 §4](spec/09-login.md).
 
 ```
 OIDC_PROVIDERS=main
-OIDC_MAIN_ISSUER=<발급자 주소. discovery 의 issuer 와 글자 그대로>
+OIDC_MAIN_ISSUER=<issuer 주소. discovery 의 issuer 와 글자 그대로>
 OIDC_MAIN_CLIENT_ID=<콘솔에서 받은 값>
 OIDC_MAIN_CLIENT_SECRET=<콘솔에서 받은 값>
 OIDC_MAIN_BUTTONS=main:계속하기
 ```
 
-`bash deploy/check-login.sh <.env 경로>` 로 올리기 전에 확인한다. 발급자의 discovery·jwks·token·authorization·버튼 주소까지 묻는다. 주소나 비밀값이 틀려도 api 는 시작하고 로그인만 실패하므로 통과하지 않으면 올리지 않는다.
+`bash deploy/check-login.sh <.env 경로>` 로 올리기 전에 확인한다. 공급자의 discovery·jwks·token·authorization·버튼 주소까지 요청해 본다. 주소나 비밀값이 틀려도 api 는 시작하고 로그인만 실패하므로 통과하지 않으면 올리지 않는다.
 
 ### 통화의 LiveKit·TURN·내부 토큰
 
-바깥에서 발급받는 것이 아니다. 임의 값을 직접 정한다([직접 조작](operations.md#직접-조작), [통화](operations.md#통화)). 보관소 열쇠는 `start.sh` 가 만든다.
+외부에서 발급받는 것이 아니다. 임의 값을 직접 정한다([직접 조작](operations.md#직접-조작), [통화](operations.md#통화)). 보관소 키는 `start.sh` 가 만든다.

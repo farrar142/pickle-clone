@@ -1,4 +1,4 @@
-# 포크한 사람의 자동 배포: main 에 push 하면 내 서버가 그 커밋을 받아 ./start.sh 를 다시 돌린다(README 「고치고 다시 띄우기」).
+# 포크한 사람의 자동 배포: main 에 push 하면 내 서버가 그 커밋을 받아 ./start.sh 를 다시 돌린다(README 「수정 후 재배포」).
 # 원본 저장소에서는 돌지 않는다(운영 배포는 release.yml). Secrets 를 넣지 않았으면 아무것도 하지 않는다.
 name: deploy
 

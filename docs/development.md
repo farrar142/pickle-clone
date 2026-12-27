@@ -1,13 +1,13 @@
-# 개발과 시험
+# 개발과 테스트
 
-서버(TypeScript, Fastify)와 Android 앱 모노레포. 내 도메인으로 띄우려면 [내 서비스로 만들기](../README.md#내-서비스로-만들기). 운영은 [operations.md](operations.md), 스테이징은 [staging.md](staging.md).
+서버(TypeScript, Fastify)와 Android 앱 모노레포. 내 도메인에 배포하려면 [셀프호스팅](../README.md#셀프호스팅). 운영은 [operations.md](operations.md), 스테이징은 [staging.md](staging.md).
 
-명령은 따로 적지 않으면 저장소 맨 위 폴더에서 bash 로 실행한다.
+명령은 따로 적지 않으면 저장소 루트에서 bash 로 실행한다.
 
 ## 필요한 것
 
 - Node.js 22.9 이상, pnpm 10(`corepack enable`)
-- Docker(로컬 Postgres·Redis·MinIO와 통합 시험)
+- Docker(로컬 Postgres·Redis·MinIO와 통합 테스트)
 
 ## 설치
 
@@ -51,12 +51,12 @@ pnpm build && pnpm --filter @pickle/db invite --count 5 --by 이름   # 코드�
 
 ## 로그인
 
-로컬에서는 외부 OIDC 자리에 개발용 가짜 IdP 를 쓴다. `.env` 에 아래 값을 더 채운다.
+로컬에서는 외부 OIDC 자리에 개발용 mock IdP 를 쓴다. `.env` 에 아래 값을 더 채운다.
 
 | 키 | 로컬 값 |
 |---|---|
 | `PUBLIC_BASE_URL` | `http://127.0.0.1:8080` |
-| `PICKLE_AUTH_ISSUER` | `http://127.0.0.1:8090` (가짜 IdP, `DEV_IDP_PORT`) |
+| `PICKLE_AUTH_ISSUER` | `http://127.0.0.1:8090` (mock IdP, `DEV_IDP_PORT`) |
 | `PICKLE_AUTH_CLIENT_ID` · `PICKLE_AUTH_CLIENT_SECRET` | 아무 값(`dev-client` · `dev-secret`) |
 | `PICKLE_AUTH_REDIRECT_URI` | `http://127.0.0.1:8080/auth/callback` |
 | `OIDC_PROVIDERS` | `main` |
@@ -71,17 +71,17 @@ pnpm build && pnpm --filter @pickle/db invite --count 5 --by 이름   # 코드�
 ```sh
 pnpm dev:up
 pnpm migrate
-pnpm dev:idp     # 가짜 IdP(127.0.0.1:8090). 로그인 화면에서 dev-user-1~3 을 고른다. 개발 전용
+pnpm dev:idp     # mock IdP(127.0.0.1:8090). 로그인 화면에서 dev-user-1~3 을 고른다. 개발 전용
 pnpm start       # 다른 터미널에서. 빌드 후 API 서버, 기본 127.0.0.1:8080
 curl http://127.0.0.1:8080/healthz
 ```
 
 대화와 작업은 worker 가 처리한다(`pnpm --filter @pickle/worker start`). 주소·포트는 아래 「서버 주소와 포트」.
 
-### 키 없이 대화 시험
+### 키 없이 대화 테스트
 
 ```sh
-pnpm dev:fake-llm     # 가짜 Anthropic(127.0.0.1:8099). 마크다운이 든 답을 돌려준다
+pnpm dev:fake-llm     # mock Anthropic(127.0.0.1:8099). 마크다운이 든 답을 돌려준다
 ```
 
 worker 의 `.env` 에 `ANTHROPIC_API_KEY=아무값`, `ANTHROPIC_BASE_URL=http://127.0.0.1:8099/v1` 을 둔다.
@@ -91,23 +91,23 @@ worker 의 `.env` 에 `ANTHROPIC_API_KEY=아무값`, `ANTHROPIC_BASE_URL=http://
 ```sh
 pnpm build && pnpm --filter @pickle/db invite --count 1 --by 나     # 초대 코드
 adb reverse tcp:8080 tcp:8080                                       # 앱·Custom Tab 이 서버를 본다
-adb reverse tcp:8090 tcp:8090                                       # Custom Tab 이 가짜 IdP 를 본다
+adb reverse tcp:8090 tcp:8090                                       # Custom Tab 이 mock IdP 를 본다
 cd android && ./gradlew assembleProdDebug -Ppickle.serverUrl=http://127.0.0.1:8080
 adb install -r app/build/outputs/apk/prod/debug/app-prod-debug.apk
 ```
 
-초대 코드 입력 → Google·카카오 → 가짜 IdP 의 사용자 고르기 → 약관 → 이름·생년월일 → 피클 이름 순으로 간다. 세팅이 끝나는 것은 worker 가 처리한다.
+초대 코드 입력 → Google·카카오 → mock IdP 의 사용자 고르기 → 약관 → 이름·생년월일 → 피클 이름 순으로 간다. 세팅이 끝나는 것은 worker 가 처리한다.
 
-## 시험·검사
+## 테스트·검사
 
 ```sh
 pnpm lint
 pnpm typecheck
-pnpm test        # DB 통합 시험은 TEST_DATABASE_URL 필요(.env.example 에 로컬 값이 있다)
+pnpm test        # DB 통합 테스트는 TEST_DATABASE_URL 필요(.env.example 에 로컬 값이 있다)
 bash scripts/ci/check_public.sh      # 공개 저장소 검사
 bash scripts/ci/compose_check.sh     # 운영 compose·.env.example 검사
-bash deploy/deploy_test.sh           # 배포 스크립트 시험
-bash scripts/ci/start_smoke.sh       # start.sh 로 띄워 가입·채팅까지 확인하고 내린다(빈 검사 기계용 — 방화벽을 바꾼다)
+bash deploy/deploy_test.sh           # 배포 스크립트 테스트
+bash scripts/ci/start_smoke.sh       # start.sh 로 실행해 가입·채팅까지 확인하고 내린다(빈 검사 기계용 — 방화벽을 바꾼다)
 ```
 
 ## Android 앱
@@ -116,20 +116,20 @@ bash scripts/ci/start_smoke.sh       # start.sh 로 띄워 가입·채팅까지 
 
 ```sh
 cd android
-./gradlew testProdDebugUnitTest assembleProdDebug     # JVM 시험(해석기·fixtures·Compose 화면)과 debug APK
-./gradlew prCheck                                     # 모든 모듈의 debug lint·단위 시험(pr-check 와 같음)
-./gradlew releaseLint                                 # release lint(release.yml 이 APK 를 낼 때)
+./gradlew testProdDebugUnitTest assembleProdDebug     # JVM 테스트(해석기·fixtures·Compose 화면)과 debug APK
+./gradlew prCheck                                     # 모든 모듈의 debug lint·단위 테스트(pr-check 와 같음)
+./gradlew releaseLint                                 # release lint(release.yml 이 APK 를 배포할 때)
 adb install -r app/build/outputs/apk/prod/debug/app-prod-debug.apk
 ```
 
 - debug 빌드에는 런처 아이콘이 셋 있다. 「피클 클론」은 가입 흐름과 채팅 자리, 「피클 번들 미리보기」는 `schema/fixtures` 의 작업 카드를 상태별로 보여 주는 화면, 「디자인 미리보기」는 [디자인 시스템](design/system.md)의 부품을 보여 주는 화면이다. 뒤의 둘은 debug 전용이다.
-- 서명이 다른 APK(직접 빌드한 것과 릴리스에서 받은 것)는 덮어 깔 수 없다. 지우고 다시 깐다.
+- 서명이 다른 APK(직접 빌드한 것과 릴리스에서 받은 것)는 덮어 설치할 수 없다. 지우고 다시 설치한다.
 - `google-services.json` 은 커밋하지 않는다. 없으면 FCM 없이 빌드한다.
-- README 의 화면 그림(`docs/design/screenshots/app-*.png`)은 화면 시험이 그린 것이다. `./gradlew :app:testProdDebugUnitTest --tests '*ScreenshotTest' -Ppickle.screenshotDir=<폴더>` 로 다시 만든다(`chat-basic-light`, `card-permission-open`, `permit-level`).
+- README 의 화면 그림(`docs/design/screenshots/app-*.png`)은 화면 테스트가 그린 것이다. `./gradlew :app:testProdDebugUnitTest --tests '*ScreenshotTest' -Ppickle.screenshotDir=<폴더>` 로 다시 만든다(`chat-basic-light`, `card-permission-open`, `permit-level`).
 
 ## 컴퓨터 작업(로컬)
 
-컴퓨터 작업(브라우저·파일)을 로컬에서 돌리려면 worker 와 launcher 를 컨테이너로 띄운다. 윈도·맥 호스트에서는 작업마다 뜨는 컴퓨터 컨테이너의 IP 에 닿을 수 없어서, 그 컨테이너에 붙는 worker 도 같은 docker 안에 있어야 한다. API 서버(`pnpm start`)와 가짜 IdP 는 호스트에서 그대로 돈다.
+컴퓨터 작업(브라우저·파일)을 로컬에서 돌리려면 worker 와 launcher 를 컨테이너로 실행한다. 윈도·맥 호스트에서는 작업마다 생기는 컴퓨터 컨테이너의 IP 에 닿을 수 없어서, 그 컨테이너에 접속하는 worker 도 같은 docker 안에 있어야 한다. API 서버(`pnpm start`)와 mock IdP 는 호스트에서 그대로 돈다.
 
 ```sh
 pnpm dev:up
@@ -139,10 +139,10 @@ docker compose --profile computer up -d --build                         # launch
 ```
 
 - `.env` 에 모델 키(`ANTHROPIC_API_KEY` 또는 `AI_*` 페더레이션 값과 `PICKLE_AUTH_ISSUER`)가 있어야 작업이 돈다. 컨테이너 안에서 DB·Redis·MinIO·launcher 주소는 compose 가 `db`·`redis`·`minio`·`launcher` 로 덮어쓴다.
-- launcher 는 8090 을 호스트에 열지 않는다(가짜 IdP 의 `DEV_IDP_PORT=8090` 과 겹치지 않는다). worker 와는 `launcher` 내부 네트워크로만 이어진다.
-- launcher 는 같은 compose 프로젝트의 `worker` 컨테이너를 작업 네트워크에 붙인다. 프로젝트 이름은 `DEV_PROJECT_NAME`(기본 `pickle-dev`).
+- launcher 는 8090 을 호스트에 열지 않는다(mock IdP 의 `DEV_IDP_PORT=8090` 과 겹치지 않는다). worker 와는 `launcher` 내부 네트워크로만 이어진다.
+- launcher 는 같은 compose 프로젝트의 `worker` 컨테이너를 작업 네트워크에 연결한다. 프로젝트 이름은 `DEV_PROJECT_NAME`(기본 `pickle-dev`).
 - 동시 실행·메모리·CPU 는 `COMPUTER_MAX_CONCURRENT`·`COMPUTER_MEM_LIMIT`·`COMPUTER_CPUS`.
-- 끝낼 때 `docker compose --profile computer down`. 남은 컴퓨터 컨테이너는 worker 가 1분마다 거둔다.
+- 끝낼 때 `docker compose --profile computer down`. 남은 컴퓨터 컨테이너는 worker 가 1분마다 정리한다.
 
 ## 직접 조작(로컬)
 
@@ -152,14 +152,14 @@ docker compose --profile computer --profile live up -d --build   # live http://1
 
 api(호스트)와 worker 의 `.env` 에 `LIVE_PUBLIC_URL=http://127.0.0.1:18421`, `LIVE_INTERNAL_TOKEN=dev-live-token-fake`, `LIVE_TURN_SECRET=dev-turn-secret-fake`, `LIVE_TURN_URLS=turn:<LIVE_TURN_IP>:3478` 을 둔다. 영상까지 지나가게 하려면 리눅스에서 `LIVE_TURN_IP` 를 컨테이너에서 닿는 호스트 주소로 준다.
 
-## 가짜 가게
+## 테스트용 쇼핑몰
 
 ```sh
 docker compose --profile shop up -d --build dev-shop   # http://127.0.0.1:8091 (DEV_SHOP_PORT)
-curl http://127.0.0.1:8091/__hits                      # 쪽마다 받은 요청 횟수
+curl http://127.0.0.1:8091/__hits                      # 페이지별 요청 횟수
 ```
 
-## 가짜 모델 서버
+## 스텁 모델 서버
 
 ```sh
 docker compose --profile llm up -d --build dev-llm   # http://127.0.0.1:8092/v1 (DEV_LLM_PORT)
@@ -173,7 +173,7 @@ worker 의 env 와 알아듣는 말은 [dev-llm.md](dev-llm.md).
 |---|---|
 | 앱 | 기본 주소는 `android/app/build.gradle.kts` 에 있다(헬스 `/healthz`). 빌드 때 `./gradlew assembleProdDebug -Ppickle.serverUrl=http://127.0.0.1:8080` 또는 환경 변수 `PICKLE_SERVER_URL` 로 바꾼다(App Link 필터·평문 허용도 그 값을 따른다) |
 | 운영 | 프록시 → `127.0.0.1:18420`(`.env` 의 `API_BIND_PORT`) → 컨테이너 api 8080 |
-| `start.sh` 로 띄운 서버 | `https://api.<PICKLE_DOMAIN>` → 프록시 443 → 컨테이너 api 8080 |
+| `start.sh` 로 배포한 서버 | `https://api.<PICKLE_DOMAIN>` → 프록시 443 → 컨테이너 api 8080 |
 | 로컬 `pnpm start` | `127.0.0.1:8080`(`API_HOST`·`API_PORT`). 에뮬레이터에서는 `adb reverse tcp:8080 tcp:8080` |
 
 ## 구성
