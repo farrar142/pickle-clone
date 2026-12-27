@@ -313,7 +313,7 @@ stateDiagram-v2
 
 ## 통화
 
-- iOS 의 `CallTransport` 는 `ui` 의 `EngineCallTransport` 다. Swift 는 LiveKit 방만 감싼 `CallEngine`(`iosApp/iosApp/LiveKitCallEngine.swift`)을 구현하고, 순서·권한·오류 판정은 Kotlin 이 한다. 통화 중 전화가 오면 `phone` 으로 끝낸다. 오디오 세션은 LiveKit SDK 가 켜고 되돌린다. SDK 버전은 `Package.resolved` 로 고정한다.
+- iOS 의 `CallTransport` 는 `ui` 의 `EngineCallTransport` 다. Swift 는 LiveKit 방만 감싼 `CallEngine`(`iosApp/iosApp/LiveKitCallEngine.swift`)을 구현하고, 순서·권한·오류 판정은 Kotlin 이 한다. 통화 중 전화가 오면 `phone` 으로 끝낸다. 오디오 세션 설정은 LiveKit SDK 에 맡기되, 마이크를 켜기 전(연습 전화)에도 귀 쪽 스피커를 쓰도록 통화 동안 녹음 겸 재생 세션을 잡아 두고 방에서 나간 뒤 놓는다. 스피커를 켜면 헤드셋이 있어도 큰 스피커로 낸다. SDK 버전은 `Package.resolved` 로 고정한다.
 - 첫 버전: 앱이 떠 있을 때의 통화와 연습 전화. 걸려 온 연습 전화는 지금처럼 서버 사건(`phone.changed`)으로 받는 화면이 열리므로 푸시 없이 된다.
 - 앱이 꺼졌을 때 울리는 것은 「계정이 생기면」이다.
 - 통화 중 앱을 나가도 이어지는 것은 배경 오디오 모드를 넣고, 실기기 확인은 「계정이 생기면」에서 한다.
