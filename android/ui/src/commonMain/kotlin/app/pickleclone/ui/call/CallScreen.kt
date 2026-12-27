@@ -4,6 +4,7 @@ import org.jetbrains.compose.resources.stringResource
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -76,28 +77,50 @@ fun CallScreen(ui: CallUi, now: () -> Long, onSpeaker: () -> Unit, onMute: () ->
             Row(Modifier.fillMaxWidth().padding(horizontal = PickleTheme.spacing.sm)) {
                 PickleButton(stringResource(Res.string.call_collapse), onCollapse, kind = ButtonKind.Text)
             }
-            Column(
-                Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.sm, Alignment.CenterVertically),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Box(Modifier.background(PickleTheme.colors.tonal, PickleTheme.shapes.pill).padding(PickleTheme.spacing.lg)) { PickleDisc(PickleTheme.sizes.pickleLg) }
-                Text(
-                    ui.pickleName,
-                    modifier = Modifier.padding(top = PickleTheme.spacing.lg),
-                    style = MaterialTheme.typography.headlineSmall,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    textAlign = TextAlign.Center,
-                )
-                Text(
-                    when (ui.phase) {
-                        CallPhase.Connecting -> stringResource(Res.string.call_connecting)
-                        CallPhase.Reconnecting -> stringResource(Res.string.call_reconnecting)
-                        else -> elapsed(ui.activeSince, now)
-                    },
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+            BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+                // 가로 화면처럼 낮으면 그림을 줄여 이름·시간 옆에 둔다. 위아래로 두면 이름과 시간이 단추 뒤로 밀린다.
+                val wide = maxWidth > maxHeight
+                val face: @Composable () -> Unit = {
+                    Box(Modifier.background(PickleTheme.colors.tonal, PickleTheme.shapes.pill).padding(if (wide) PickleTheme.spacing.md else PickleTheme.spacing.lg)) {
+                        PickleDisc(if (wide) PickleTheme.sizes.pickleKey else PickleTheme.sizes.pickleLg)
+                    }
+                }
+                val label: @Composable () -> Unit = {
+                    Column(verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.sm), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(
+                            ui.pickleName,
+                            style = MaterialTheme.typography.headlineSmall,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            textAlign = TextAlign.Center,
+                        )
+                        Text(
+                            when (ui.phase) {
+                                CallPhase.Connecting -> stringResource(Res.string.call_connecting)
+                                CallPhase.Reconnecting -> stringResource(Res.string.call_reconnecting)
+                                else -> elapsed(ui.activeSince, now)
+                            },
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                // 글씨를 크게 키워 그래도 넘치면 밀어서 본다.
+                val scroll = Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+                if (wide) {
+                    Row(scroll, Arrangement.spacedBy(PickleTheme.spacing.lg, Alignment.CenterHorizontally), Alignment.CenterVertically) {
+                        face()
+                        label()
+                    }
+                } else {
+                    Column(
+                        scroll,
+                        verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.xxl, Alignment.CenterVertically),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        face()
+                        label()
+                    }
+                }
             }
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             CallBar(ui.speaker, onSpeaker, ui.muted, onMute, onEnd, Modifier.padding(PickleTheme.spacing.screenHorizontal, PickleTheme.spacing.md))
