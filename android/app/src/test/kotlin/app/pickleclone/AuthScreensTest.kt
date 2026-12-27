@@ -2,7 +2,7 @@ package app.pickleclone
 
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.hasSetTextAction
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
@@ -24,7 +24,7 @@ import app.pickleclone.ui.PickleRoot
 @Config(sdk = [35])
 class AuthScreensTest {
     @get:Rule
-    val rule = createComposeRule(screenEffects())
+    val rule = createComposeRule()
 
     private lateinit var fake: FakeServer
     private lateinit var h: Harness

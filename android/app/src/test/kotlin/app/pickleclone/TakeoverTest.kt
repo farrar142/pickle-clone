@@ -56,6 +56,8 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.shadow.api.Shadow
+import org.robolectric.shadows.ShadowViewRootImpl
 import java.io.File
 
 @RunWith(RobolectricTestRunner::class)
@@ -254,6 +256,10 @@ class TakeoverTest {
         rule.onNodeWithText("닫기").assertExists()
     }
 
+    /** 실제 창처럼 `ViewTreeObserver` 까지 알린다. Compose 는 창 초점을 거기서 받는다. */
+    private fun windowFocus(view: View, focused: Boolean) =
+        Shadow.extract<ShadowViewRootImpl>(view.rootView.parent).callWindowFocusChanged(focused)
+
     @Test
     fun 자판이_뜬_채_돌아오거나_다시_붙으면_글칸에_초점을_다시_준다() {
         fake.on("POST", "/v1/requests/$requestId/live-view/prepare", "{}", status = 202)
@@ -281,11 +287,11 @@ class TakeoverTest {
 
         // 다른 앱에 다녀왔다.
         rule.runOnIdle {
-            view!!.dispatchWindowFocusChanged(false)
+            windowFocus(view!!, false)
             first.evaluateJavascript("away()", null)
         }
         rule.waitForIdle()
-        rule.runOnIdle { view!!.dispatchWindowFocusChanged(true) }
+        rule.runOnIdle { windowFocus(view!!, true) }
         rule.runOnIdle { assertEquals(focus, shadowOf(first).lastEvaluatedJavascript) }
 
         // 다시 연결: 새 페이지에도 준다.
