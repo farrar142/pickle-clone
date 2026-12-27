@@ -17,6 +17,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import app.pickleclone.designsystem.PickleTheme
+import app.pickleclone.ui.Notifier
 import app.pickleclone.ui.PickleRoot
 
 @OptIn(ExperimentalTestApi::class)
@@ -34,7 +35,7 @@ class AuthScreensTest {
         fake = FakeServer()
         h = Harness(fake)
         runBlocking { h.controller.start() }
-        rule.setContent { PickleTheme { PickleRoot(h.controller) } }
+        rule.setContent { PickleTheme { PickleRoot(h.controller, Notifier.None) } }
     }
 
     @After

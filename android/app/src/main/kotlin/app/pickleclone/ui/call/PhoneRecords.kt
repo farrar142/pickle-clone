@@ -1,7 +1,7 @@
 package app.pickleclone.ui.call
 
 import app.pickleclone.ui.peer.SeenRecords
-import app.pickleclone.push.PushNotifier
+import app.pickleclone.ui.LocalNotifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -214,12 +214,13 @@ internal fun PhoneRecordScreen(id: String, onBack: () -> Unit) {
     }
     val call = detail?.phoneCall
     val context = LocalContext.current
+    val notifier = LocalNotifier.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val ended = call?.status in ENDED
     LaunchedEffect(id, ended, lifecycle) {
         if (ended) lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             SeenRecords.add(context, listOf(id))
-            PushNotifier(context).seenPhone(id)
+            notifier.seenPhone(id)
         }
     }
     SubPage(call?.name.orEmpty(), onBack) {

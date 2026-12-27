@@ -246,8 +246,8 @@ Ktor 로 바꾸면서 두 엔진에서 같아야 하는 것. 안드로이드의 
 | 4 | protocol 을 Ktor 로 바꾸고(안드로이드만), 이어서 KMP 로 | [전송 계약](#전송-계약) 테스트, 에뮬레이터 로그인·대화, 스테이징 | development | 5, 6a |
 | 5 | storage 인터페이스를 공통으로, iOS 구현 | 단위 테스트, 덮어 설치 | development | 3, 4, 6a |
 | 6a | `app` 안에서 의존을 뒤집는다(대화 화면이 다른 탭·통화·푸시를 인터페이스·슬롯으로 받게. 잎 화면이 `AppController` 를 직접 쓰는 곳은 인터페이스로 끊는다) | 화면 테스트 | development | 1–5 |
-| 6b | 선행: 2–5, 6a. 먼저 `Vault`·`VaultApi` 를 `ui` 로 옮기고, 이어서 잎 화면(보관함, 마이·아카이브, 연락처·먼저 말하기)을 옮긴다 | 화면 테스트, 에뮬레이터, 화면 캡처 비교 | development, diagrams(구성) | |
-| 6c | 대화·카드 화면 | 위와 같음, 덮어 설치 | development | |
+| 6b | 선행: 2–5, 6a. 먼저 `Vault`·`VaultApi` 를 `ui` 로 옮기고, 이어서 잎 화면(보관함, 마이·아카이브, 연락처·먼저 말하기)을 옮긴다. 잎 화면이 쓰는 통화(기록·화면·`CallController`·`CallTransport`), PC 화면·카드, `AccountLogin`(이메일 화면 포함)도 함께 옮긴다 | 화면 테스트, 에뮬레이터, 화면 캡처 비교 | development, diagrams(구성) | |
+| 6c | 대화·카드 화면. 대화 카드가 쓰는 직접 조작(`Takeovers`·`TakeoverCard`·`TakeoverScreen`·`LiveWebView`)도 함께 옮긴다 | 위와 같음, 덮어 설치 | development | |
 | 6d | `AppController` | 전체 테스트, 덮어 설치 | development, diagrams(구성) | |
 | 7 | `iosApp`: 로그인, 온보딩, 대화. 서버의 [아이폰 지원](#서버에-더할-것) | 시뮬레이터에서 이메일 로그인, 개발용 콜백을 켠 스테이징에서 외부 OIDC, 대화·카드·승인, 서버 테스트 | README, 09-login, keys, staging | 서버 부분은 6b–6d |
 | 8 | 나머지 화면을 묶음별로: 보관함 → 마이·아카이브 → 먼저 말하기·연락처 → PC. `QrScanner` 의 iOS 구현은 PC·연락처 묶음에 둔다 | 묶음마다 두 플랫폼 | README | 9, 10 의 서버 API |

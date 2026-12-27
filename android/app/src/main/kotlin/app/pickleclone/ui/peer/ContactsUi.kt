@@ -7,7 +7,10 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.emptyFlow
 import app.pickleclone.protocol.ContactsService
 
-/** QR 하나를 읽는다. 그만두면 null, 찍을 수 없으면 예외다. */
+/** 스캐너를 못 쓴다. [reason] 은 보일 문구의 리소스 id. */
+class QrScanBlocked(val reason: Int, cause: Throwable? = null) : Exception(cause)
+
+/** QR 하나를 읽는다. 그만두면 null, 찍을 수 없으면 예외([QrScanBlocked] 면 까닭을 안다)다. */
 fun interface QrScanner {
     suspend fun scan(): String?
 }

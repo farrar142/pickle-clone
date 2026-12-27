@@ -71,7 +71,7 @@ import app.pickleclone.protocol.PcItem
 import app.pickleclone.protocol.PcLinks
 import app.pickleclone.protocol.pairCodeFromQr
 import app.pickleclone.ui.peer.QrScanner
-import app.pickleclone.ui.peer.scanBlockedReason
+import app.pickleclone.ui.peer.QrScanBlocked
 import kotlin.coroutines.cancellation.CancellationException
 
 /** 「내 PC」 화면과 상한 확인이 쓰는 것. */
@@ -208,7 +208,7 @@ private fun AddPc(ui: PcUi, taken: List<String>, onAdded: () -> Unit) {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                scanError = scanBlockedReason(e)?.let { R.string.pc_scan_unavailable to it }
+                scanError = R.string.pc_scan_unavailable to ((e as? QrScanBlocked)?.reason ?: R.string.qr_unavailable)
             }
         }
     }
