@@ -4,7 +4,7 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasSetTextAction
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -30,7 +30,7 @@ import app.pickleclone.ui.PickleRoot
 @Config(sdk = [35])
 class OnboardingScreensTest {
     @get:Rule
-    val rule = createAndroidComposeRule<androidx.activity.ComponentActivity>(screenEffects())
+    val rule = createAndroidComposeRule<androidx.activity.ComponentActivity>()
 
     private lateinit var fake: FakeServer
     private lateinit var h: Harness

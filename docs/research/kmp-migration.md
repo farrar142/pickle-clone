@@ -95,7 +95,7 @@ iOS 시뮬레이터(iosSimulatorArm64)에서는 OpenSSL 3.5.10(공식 소스, SH
 - Material3 1.5.0 의 값 방식 `Slider` 에는 `thumb`·`track` 이 없다(사용 기록 화면).
 - 그림 리소스가 `Int` 에서 `DrawableResource` 로 바뀐다(app 화면·테스트 여러 곳).
 
-app 테스트 실패: 기본 힙에서 `OutOfMemoryError`, 2 GB 로 늘려도 Full GC 만 돌았다. 힙에는 Compose 스크롤 동작이 띄운 코루틴이 560만 개 쌓여 있었다. `performScrollToNode` 를 쓰는 테스트에서 스크롤이 실행되지 않은 채 되풀이되는 것으로 **추정**한다. 바꾸지 않은 main 에는 이 증상이 없다([아래](#cmp-1111-확인)).
+app 테스트 실패: 기본 힙에서 `OutOfMemoryError`, 2 GB 로 늘려도 Full GC 만 돌았다. 힙에는 Compose 스크롤 동작이 띄운 코루틴이 560만 개 쌓여 있었다. 원인은 [아래](#cmp-1111-확인). 바꾸지 않은 main 에는 이 증상이 없다.
 
 그 밖에 나온 것:
 
@@ -119,7 +119,15 @@ app 테스트에서 막는 것:
 - `AccountLoginScreenTest.큰_글씨_화면`(320×480 dp, 글자 2배): 첫 `performScrollTo`·`performClick` 구간에서 `OutOfMemoryError`.
 - 그 테스트를 건너뛰면 `AutomationsScreenTest.연결하고_돌아오면_이어서_켠다` 가 단언에서 실패하고, `ConnectScreenTest` 에서 다시 `OutOfMemoryError` 로 JVM 이 죽는다. 그 뒤의 테스트는 돌지 않았다(548개 중 152개까지).
 
-main 에서는 같은 메모리 부족이 없으므로 androidx Compose 를 1.11 로 올리면서 나타난다. Compose 안에서 무엇이 바뀌어 그런지는 확인하지 않았다.
+원인(CMP 없이 androidx Compose BOM 만 2026.05.01 로 올려도 같다):
+
+- 화면 테스트가 v1 규칙에 `StandardTestDispatcher` 를 effect 컨텍스트로 넘긴다. ui-test 1.10.3 은 idle 검사 때 그 스케줄러를 실행했고, 1.11 의 v1 규칙은 실행하지 않는다.
+- `performScrollTo` 는 대상이 보일 때까지 `ScrollBy` 를 되풀이한다. `ScrollBy` 가 띄운 코루틴이 실행되지 않아 스크롤이 움직이지 않고, 반복마다 코루틴이 하나씩 쌓인다.
+- `junit4.v2` 규칙으로 바꾸면 사라진다. 앱 코드에는 이 디스패처가 없어 실제 앱의 문제가 아니다.
+
+스크롤을 고치고 나면 `TakeoverTest` 의 창 초점 테스트 하나가 더 실패한다. Compose 1.11 이 창 초점을 뷰의 `onWindowFocusChanged` 대신 `ViewTreeObserver` 로 받기 때문이고, 테스트를 `ViewRootImpl` 을 거치게 고치면 통과한다.
+
+`TakeoverPhoneScreenshotTest.직접_하기` 의 시간 초과는 버전을 올리기 전의 main 에서도 이 mac 에서 났고, GitHub Actions 의 `pr-check` 에서는 보이지 않는다.
 
 ## 파일 목록
 

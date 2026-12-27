@@ -4,7 +4,7 @@ import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.assertIsEnabled
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -34,7 +34,7 @@ import org.robolectric.annotation.Config
 @Config(sdk = [35])
 class MemoriesScreenTest {
     @get:Rule
-    val rule = createAndroidComposeRule<ComponentActivity>(screenEffects())
+    val rule = createAndroidComposeRule<ComponentActivity>()
 
     private val fake = FakeServer()
     private val events = MutableSharedFlow<ServerEvent.Proactive>(extraBufferCapacity = 1)

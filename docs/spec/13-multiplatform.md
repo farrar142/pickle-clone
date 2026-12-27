@@ -257,7 +257,12 @@ Ktor 로 바꾸면서 두 엔진에서 같아야 하는 것. 안드로이드의 
 
 CMP 1.13.0 은 androidx Compose 1.13.0 을 끌어와 compileSdk 37.1 이상을 요구하고, Material3 1.5.0 에서는 값 방식 `Slider` 의 `thumb`·`track` 을 다시 써야 한다. CMP 1.11.1·material3 1.9.0 은 androidx Compose 1.11.2·Material3 1.4.0 을 써서 compileSdk 36 과 지금 `Slider` 로 컴파일된다.
 
-막는 것: app 단위 테스트다. 화면 테스트 몇 개가 `OutOfMemoryError` 로 JVM 을 죽이거나 단언에서 실패하며, main 에서는 같은 증상이 없다([조사](../research/kmp-migration.md#cmp-1111-확인)). 컴파일과 다른 모듈의 테스트는 통과한다. 이 단계는 원인을 찾아 테스트나 화면을 고치는 것부터 한다. 힙을 늘려서 넘기지 않는다.
+버전은 `android/gradle/libs.versions.toml` 에서 Compose Multiplatform 좌표로 적는다(BOM 은 없다). `ui-test-manifest` 만 같은 버전의 androidx 좌표다.
+
+androidx Compose 1.11 의 테스트 동작이 두 가지 바뀐다([조사](../research/kmp-migration.md#cmp-1111-확인)). 앱 코드는 고치지 않는다.
+
+- `junit4` 의 v1 규칙에 `StandardTestDispatcher` 를 넘기면 거기 쌓인 작업이 실행되지 않는다. 화면이 테스트 `Harness` 의 상태 흐름을 보는 테스트는 `junit4.v2` 규칙을 쓴다.
+- 창 초점은 `ViewTreeObserver` 로 받는다. 테스트는 `View.dispatchWindowFocusChanged` 대신 `ShadowViewRootImpl.callWindowFocusChanged` 로 바꾼다.
 
 ## 깔린 안드로이드 앱의 데이터
 

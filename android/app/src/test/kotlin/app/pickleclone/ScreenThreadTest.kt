@@ -1,7 +1,7 @@
 package app.pickleclone
 
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -13,7 +13,7 @@ import org.robolectric.annotation.Config
 @Config(sdk = [35])
 class ScreenThreadTest {
     @get:Rule
-    val rule = createComposeRule(screenEffects())
+    val rule = createComposeRule()
 
     @Test
     fun 백그라운드에서_바뀐_화면_상태도_메인_스레드에서_받는다() {

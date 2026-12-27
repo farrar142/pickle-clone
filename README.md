@@ -116,7 +116,7 @@ sequenceDiagram
 
 | 폴더 | 역할 | 기술 |
 |---|---|---|
-| `android/` | 앱. 서버가 내려 주는 카드를 해석해 그린다 | Kotlin, Jetpack Compose |
+| `android/` | 앱. 서버가 내려 주는 카드를 해석해 그린다 | Kotlin, Compose Multiplatform |
 | `server/apps/api` | 로그인, 메시지 받기, 실시간 전송 | TypeScript, Fastify, WebSocket |
 | `server/apps/worker` | 대화 차례, 작업 그래프, 예약·자동화, 모델 호출 | LangGraph, BullMQ, Vercel AI SDK |
 | `server/apps/worker/src/voice` | 통화의 음성 에이전트(`voice` 컨테이너) | LiveKit |

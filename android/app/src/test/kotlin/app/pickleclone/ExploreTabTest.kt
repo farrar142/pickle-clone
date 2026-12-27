@@ -1,7 +1,7 @@
 package app.pickleclone
 
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
@@ -31,7 +31,7 @@ import org.robolectric.annotation.Config
 @Config(sdk = [35])
 class ExploreTabTest {
     @get:Rule
-    val rule = createComposeRule(screenEffects())
+    val rule = createComposeRule()
 
     private val server = FakeServer()
     private var chatOpened = 0
