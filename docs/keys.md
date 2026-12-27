@@ -2,7 +2,7 @@
 
 값은 `pickle-clone` 폴더의 `.env` 에 넣는다([셀프호스팅](../README.md#셀프호스팅)).
 
-넣은 모델 값이 맞는지는 서버를 실행한 뒤 확인한다. 값은 찍지 않는다.
+넣은 모델 값이 맞는지는 서버를 실행한 뒤 확인한다. 값은 출력하지 않는다.
 
 ```sh
 ./start.sh compose run --rm worker keys-check

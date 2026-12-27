@@ -32,7 +32,7 @@
 | 스텁 모델 | `DEV_LLM_SHOP_URL` · `DEV_LLM_OTHER_SHOP_URL` | `docs/dev-llm.md`. 나머지(api·worker·voice 의 모델 env, `dev-llm` 서비스)는 스테이징 compose 가 정한다. `.env` 의 실제 모델 자격(Gemini·로컬 모델·모델 브리지 포함)은 비운다. 모델 주소를 바꿀 때만 `STAGING_LLM_URL` |
 | api | `PUBLIC_BASE_URL` | `http://<STAGING_HOST>:55400` |
 | api | `PICKLE_AUTH_ISSUER` | `http://<STAGING_HOST>:55401` (`DEV_IDP_ISSUER` 와 같게) |
-| api·worker | `AI_IDENTITY_TOKEN_URL` | Anthropic 신원 토큰 발급 주소. 스테이징 `PICKLE_AUTH_ISSUER` 는 mock IdP 라서 machine client 요청이 400 이 난다 — 진짜 OIDC 공급자의 `/token` 주소를 넣는다(비우면 `PICKLE_AUTH_ISSUER/token`) |
+| api·worker | `AI_IDENTITY_TOKEN_URL` | Anthropic 신원 토큰 발급 주소. 스테이징 `PICKLE_AUTH_ISSUER` 는 mock IdP 라서 machine client 요청이 400 이 난다 — 실제 OIDC 공급자의 `/token` 주소를 넣는다(비우면 `PICKLE_AUTH_ISSUER/token`) |
 | api | `PICKLE_AUTH_REDIRECT_URI` | `http://<STAGING_HOST>:55400/auth/callback` |
 | api | `OIDC_PROVIDERS` | `main` |
 | api | `OIDC_MAIN_ISSUER` · `OIDC_MAIN_CLIENT_ID` · `OIDC_MAIN_CLIENT_SECRET` · `OIDC_MAIN_REDIRECT_URI` | `PICKLE_AUTH_*` 의 같은 값 |
@@ -98,7 +98,7 @@ livekit·음성 에이전트는 「직접 조작」의 compose 파일 묶음에 
 | `LIVEKIT_BIND_PORT` · `LIVEKIT_TCP_PORT` · `LIVEKIT_UDP_PORT` | 비우면 55405 · 55406 · 55407 |
 
 - 연습 전화: compose 가 `PHONE_LINE=stub` 으로 정한다. 채팅에 `동네 치과에 12월 30일 저녁 7시 진료 예약 되는지 연습 전화해 줘` 라고 하면 스텁 모델이 허락 카드를 띄운다(날짜·시각·상대·용건은 바꿔도 된다).
-- mac 게이트웨이가 꺼지면 통화는 `voice_unavailable`, 연습 전화는 「연결 실패」가 된다. 확인 스크립트는 「끊긴 곳: 게이트웨이」를 찍는다.
+- mac 게이트웨이가 꺼지면 통화는 `voice_unavailable`, 연습 전화는 「연결 실패」가 된다. 확인 스크립트는 「끊긴 곳: 게이트웨이」를 출력한다.
 - 끄기: `CALLS_ENABLED` 를 비우고 다시 실행한다. 확인 스크립트의 통화 항목은 건너뛴다.
 
 ## 테스트용 쇼핑몰 도메인
@@ -164,7 +164,7 @@ STAGING_INVITES=<초대 코드>,<초대 코드>,… node scripts/staging/check.m
 | `STAGING_HOLD_SECONDS` | worker 의 `PERMISSION_HOLD_SECONDS`(기본 30) |
 | `STAGING_DEADLINE_SECONDS` | 전체 시간 한도(기본 300). 마지막 25초는 비밀 값 검색에 쓴다 |
 
-통화 항목은 LiveKit 에 직접 접속한다(`LIVEKIT_PUBLIC_URL` 의 신호 포트와 TCP·UDP 소리 포트). `say` 로 한 번, `scripts/staging/call.wav`(합성음)로 한 번 말해 말풍선과 답 소리를 확인하고, 말 끝에서 글·답 글·첫 소리까지의 시간을 찍는다. 안 되면 「끊긴 곳」을 함께 찍고, 통화가 꺼진 서버에서는 건너뛴다.
+통화 항목은 LiveKit 에 직접 접속한다(`LIVEKIT_PUBLIC_URL` 의 신호 포트와 TCP·UDP 소리 포트). `say` 로 한 번, `scripts/staging/call.wav`(합성음)로 한 번 말해 말풍선과 답 소리를 확인하고, 말 끝에서 글·답 글·첫 소리까지의 시간을 출력한다. 안 되면 「끊긴 곳」을 함께 출력하고, 통화가 꺼진 서버에서는 건너뛴다.
 
 시간 한 줄은 명세 07 §4 의 첫 소리 목표(중앙값, mac 모델 2.0초 · 모델 브리지 3.0초)와 견준다. 스테이징은 스텁 모델이라 모델의 첫 문장(잰 값: mac 0.15초, haiku 1.1~1.3초, sonnet 1.2~1.8초)이 빠져 있고, 첫 소리에는 「음,」 같은 짧은 말도 든다.
 
@@ -200,7 +200,7 @@ node scripts/staging/waits.mjs make \
 
 ## 채팅 말 확인
 
-화면 없이 말 파일의 말을 차례로 치고 답 말풍선과 걸린 초를 찍는다. 앞 답이 끝나면(뒤에 오는 찾기 결과·첫 확인 말풍선까지) 다음 줄을 보낸다. 자동 확인(`check.mjs`)에는 들지 않는다.
+화면 없이 말 파일의 말을 차례로 치고 답 말풍선과 걸린 초를 출력한다. 앞 답이 끝나면(뒤에 오는 찾기 결과·첫 확인 말풍선까지) 다음 줄을 보낸다. 자동 확인(`check.mjs`)에는 들지 않는다.
 
 ```bash
 pnpm build
@@ -215,15 +215,15 @@ STAGING_URL=<api 주소> STAGING_INVITES=<코드,…> node scripts/staging/say.m
 가게 메일이 오면 알려 줘
 ```
 
-| 줄 | 하는 일 |
+| 줄 | 역할 |
 | --- | --- |
 | `#지우기 전부` · `#지우기 마지막` · `#멈추기 마지막` | 예약·자동화를 API 로 지우거나 멈춘다 |
 | `#목록` | 지금 예약·자동화 |
 | `#새 계정` | 여기부터 새로 가입한 계정(초대 코드 하나를 쓴다). 묶음은 동시에 3개까지 돈다 |
 
-- 첫 묶음은 늘 같은 계정(`say-1`)이라 초대 코드는 처음 한 번만 든다. 이름 앞은 `STAGING_USER_PREFIX` 로 바꾼다.
-- 시작할 때와 끝날 때 그 계정의 예약·자동화·기억·연결을 지우고, `--model` 로 켠 진짜 모델은 끈다([dev-llm.md](dev-llm.md)).
-- 진짜 모델의 하루 부름 한도나 로그인·가입 속도 제한에 걸리면 멈춘다. 분당 채팅 한도는 다음 분에 다시 보낸다.
+- 첫 묶음은 항상 같은 계정(`say-1`)이라 초대 코드는 처음 한 번만 든다. 이름 앞은 `STAGING_USER_PREFIX` 로 바꾼다.
+- 시작할 때와 끝날 때 그 계정의 예약·자동화·기억·연결을 지우고, `--model` 로 켠 실제 모델은 끈다([dev-llm.md](dev-llm.md)).
+- 실제 모델의 하루 부름 한도나 로그인·가입 속도 제한에 걸리면 멈춘다. 분당 채팅 한도는 다음 분에 다시 보낸다.
 - 한 줄의 시간 한도는 `STAGING_LINE_SECONDS`(기본 180).
 
 ## 리뷰용 mock PC

@@ -46,7 +46,7 @@ pnpm migrate     # server/packages/db/drizzle 의 SQL 을 적용. 다시 실행�
 ## 초대 코드 발급
 
 ```sh
-pnpm build && pnpm --filter @pickle/db invite --count 5 --by 이름   # 코드를 화면에 한 번만 찍는다(DB 에는 해시만 남는다)
+pnpm build && pnpm --filter @pickle/db invite --count 5 --by 이름   # 코드를 화면에 한 번만 출력한다(DB 에는 해시만 남는다)
 ```
 
 ## 로그인

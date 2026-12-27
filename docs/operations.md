@@ -4,7 +4,7 @@
 
 PR 은 `bash scripts/ci/merge.sh <PR 번호>` 로 병합한다. PR 검사 뒤에 main 이 앞으로 갔으면 main 을 합친 상태의 typecheck 를 통과해야 병합된다.
 
-운영에서 켜야 하는 기능을 만드는 PR 은 확인 스크립트 `deploy/check-<기능>.sh` 를 함께 낸다(1분 안에 끝나고, 비밀값을 찍지 않고, 실패하면 0 이 아닌 코드로 끝난다).
+운영에서 켜야 하는 기능을 만드는 PR 은 확인 스크립트 `deploy/check-<기능>.sh` 를 함께 낸다(1분 안에 끝나고, 비밀값을 출력하지 않고, 실패하면 0 이 아닌 코드로 끝난다).
 
 내 PC: 배포 기계에서 `bash deploy/check-pc.sh`.
 
