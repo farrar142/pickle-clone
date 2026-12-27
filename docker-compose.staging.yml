@@ -52,6 +52,16 @@ services:
       DEV_VOICE_ALLOW: ${DEV_VOICE_ALLOW:-1}
       # 아이폰 시뮬레이터의 외부 OIDC 로그인·연결 콜백(명세 13). 빈 값으로 두면 꺼진다. 운영에는 없다.
       IOS_DEV_APP_SCHEME: ${IOS_DEV_APP_SCHEME-pickleclone-dev}
+      # 이메일 가입·로그인도 켠다. 확인 코드는 아래 mailpit 에만 쌓이고 밖으로 나가지 않는다.
+      # 메일 값은 `STAGING_` 이름으로만 바꾼다: `.env` 의 MAIL_* 와 발송 계정은 쓰지 않는다.
+      LOGIN_METHODS: ${STAGING_LOGIN_METHODS:-oidc,password}
+      MAIL_PRESET: ${STAGING_MAIL_PRESET:-custom}
+      MAIL_HOST: ${STAGING_MAIL_HOST:-mailpit}
+      MAIL_PORT: ${STAGING_MAIL_PORT:-1025}
+      MAIL_TLS: ${STAGING_MAIL_TLS:-none}
+      MAIL_FROM: ${STAGING_MAIL_FROM:-pickle@localhost}
+      MAIL_USER: ""
+      MAIL_PASSWORD: ""
       # 내 PC: 스테이징은 모든 시험 사용자에게 켠다(운영 기본값은 비어 있다).
       PC_USER_IDS: ${PC_USER_IDS-*}
       PC_SCREEN_USER_IDS: ${PC_SCREEN_USER_IDS-}
@@ -69,6 +79,8 @@ services:
       coturn:
         condition: service_started
       dev-google:
+        condition: service_started
+      mailpit:
         condition: service_started
 
   worker:
@@ -114,6 +126,12 @@ services:
     environment:
       FETCH_ALLOW_HOSTS: ${FETCH_ALLOW_HOSTS:-}
       DEV_FETCH_ALLOW: ${DEV_FETCH_ALLOW:-}
+
+  # 스테이징의 메일함(운영 compose 의 mailpit 을 profile 없이 띄운다). 시험 계정의 메일만 들어간다. 화면과 API 는 다른 스테이징 서비스와 같은 주소에 연다.
+  mailpit:
+    profiles: !reset []
+    ports: !override
+      - "${LIVE_BIND_IP:?}:${MAILPIT_BIND_PORT:-55408}:8025"
 
   # 가짜 Google(명세 06 §15). 운영 compose 에는 없다.
   dev-google:
