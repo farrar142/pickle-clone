@@ -17,7 +17,7 @@ import app.pickleclone.ui.proactive.LocalProactive
  * 모르는 앞 서버(404)에는 다시 묻지 않는다. 못 보낸 것은 다음 때에 간다.
  */
 @Composable
-internal fun ReportChatSeen(lastKey: String?) {
+fun ReportChatSeen(lastKey: String?) {
     val server = LocalProactive.current.server ?: return
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val last by rememberUpdatedState(lastKey)

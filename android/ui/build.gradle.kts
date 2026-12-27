@@ -44,6 +44,7 @@ kotlin {
             implementation(libs.androidx.activity.compose)
             implementation(libs.zxing.core)
             implementation(libs.androidx.browser)
+            implementation(libs.okhttp)
         }
         commonTest.dependencies {
             implementation(kotlin("test"))
