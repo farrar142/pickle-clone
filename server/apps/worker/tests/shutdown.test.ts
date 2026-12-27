@@ -51,8 +51,8 @@ afterEach(() => {
 async function start(ensure: () => Promise<void> = async () => {}) {
   proxy = await redisProxy();
   workers = startWorkers({ db: e.t.db, redis: proxy.redis, prefix: e.prefix, workspace: { ensure } });
-  for (const w of [workers.setup, workers.chat, workers.computer, workers.peerNotify]) w.on('error', () => {});
-  await Promise.all([workers.setup, workers.chat, workers.computer, workers.peerNotify].map((w) => w.waitUntilReady()));
+  for (const w of [workers.setup, workers.chat, workers.computer, workers.peerNotify, workers.notice]) w.on('error', () => {});
+  await Promise.all([workers.setup, workers.chat, workers.computer, workers.peerNotify, workers.notice].map((w) => w.waitUntilReady()));
 }
 const stop = () =>
   shutdown({ steps: [['workers', () => workers.close()], ['redis', () => proxy.redis.quit()]], active: workers.active, redis: proxy.redis, idleMs: IDLE_MS, log: (line) => lines.push(line) });

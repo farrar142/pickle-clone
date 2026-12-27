@@ -89,6 +89,8 @@ export interface Workers {
   /** 말하는 쪽이 없으면 null. */
   peer: Worker<PeerJob> | null;
   peerNotify: Worker<PeerNotifyJob>;
+  /** api 가 맡긴 알림. */
+  notice: Worker<NoticeJob>;
   /** 용건 서비스를 부를 때 넘긴다. */
   peerDeps: PeerDeps;
   /** 용건의 1분 정리. */
@@ -418,6 +420,7 @@ export function startWorkers(o: WorkersOptions): Workers {
     computer,
     peer,
     peerNotify,
+    notice,
     peerDeps,
     sweepPeer: () => sweepPeer(peerDeps, { notify: notifyDeps, ...(speaker ? { queue: peerQueues.peer } : {}) }),
     sweepPc: async () => {
