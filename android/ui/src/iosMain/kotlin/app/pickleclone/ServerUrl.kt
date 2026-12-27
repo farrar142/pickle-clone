@@ -12,7 +12,15 @@ fun serverUrl(value: String, allowLocalHttp: Boolean): String {
     return url
 }
 
-private val PRIVATE_V4 = Regex("""(127|10)\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+\.\d+""")
-
 /** 점 없는 이름, `.local`, 루프백·사설 주소. */
-private fun isLocal(host: String) = '.' !in host || host.endsWith(".local") || PRIVATE_V4.matches(host)
+private fun isLocal(host: String): Boolean {
+    if ('.' !in host || host.endsWith(".local")) return true
+    val octets = host.split('.').map { it.toIntOrNull() ?: return false }
+    return isPrivateV4(octets)
+}
+
+internal fun isPrivateV4(octets: List<Int>): Boolean {
+    if (octets.size != 4 || octets.any { it !in 0..255 }) return false
+    val (a, b) = octets
+    return a == 10 || a == 127 || a == 192 && b == 168 || a == 172 && b in 16..31
+}
