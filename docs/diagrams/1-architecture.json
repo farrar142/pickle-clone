@@ -19,7 +19,9 @@
      "launcher",
      "computer",
      "site",
-     "model"
+     "model",
+     "fetcher",
+     "pc"
     ],
     "note": "말 한마디가 큐를 거쳐 브라우저 조작이 되기까지"
    },
@@ -117,8 +119,8 @@
    "id": "worker",
    "type": "backend",
    "label": "작업자",
-   "sublabel": "AI 에이전트 루프",
-   "detail": "큐에서 일을 꺼내 모델에게 다음 행동을 묻고, 도구를 실행하고, 결과를 다시 모델에게 준다. 일이 끝날 때까지 되풀이한다.",
+   "sublabel": "LangGraph 작업 그래프",
+   "detail": "큐에서 일을 꺼내 모델에게 다음 행동을 묻고, 도구를 실행하고, 결과를 다시 모델에게 준다. 일이 끝날 때까지 되풀이한다. 자동화의 시작 신호(주기·새 메일·일정·웹 페이지)도 여기서 확인한다.",
    "icon": "bot",
    "size": [
     150,
@@ -131,7 +133,7 @@
    "id": "model",
    "type": "external",
    "label": "언어 모델",
-   "sublabel": "Claude · 로컬 모델",
+   "sublabel": "Claude · Gemini · 로컬",
    "detail": "어댑터 뒤에 있어 모델을 갈아 끼울 수 있다. 다음에 쓸 도구를 고르고 답을 쓴다.",
    "icon": "brain",
    "size": [
@@ -145,8 +147,8 @@
    "id": "pg",
    "type": "database",
    "label": "PostgreSQL",
-   "sublabel": "대화 · 작업 · 카드",
-   "detail": "대화와 작업 상태의 원본. 알림을 놓쳐도 여기서 다시 읽으면 된다.",
+   "sublabel": "대화·작업·체크포인트",
+   "detail": "대화와 작업 상태의 원본. 알림을 놓쳐도 여기서 다시 읽으면 된다. 작업이 멈추면 이어 갈 체크포인트도 여기 둔다.",
    "size": [
     150,
     64
@@ -241,7 +243,7 @@
    "id": "voice",
    "type": "backend",
    "label": "음성 통화",
-   "sublabel": "LiveKit · WebRTC",
+   "sublabel": "LiveKit · 음성 관문",
    "detail": "사용자의 소리를 글로, 피클의 답을 소리로 바꾼다. 다른 곳에 전화를 거는 기능은 연습용이다.",
    "size": [
     150,
@@ -249,6 +251,33 @@
    ],
    "row": 1,
    "col": 1
+  },
+  {
+   "id": "fetcher",
+   "type": "security",
+   "label": "페이지 받기",
+   "sublabel": "fetcher · 읽기만",
+   "detail": "지켜보는 웹 페이지의 글을 브라우저 없이 받는다. DB·Redis·비밀값을 받지 않는다.",
+   "icon": "globe",
+   "size": [
+    150,
+    64
+   ],
+   "row": 4,
+   "col": 4
+  },
+  {
+   "id": "pc",
+   "type": "frontend",
+   "label": "내 PC",
+   "sublabel": "PC 프로그램 · 확장",
+   "detail": "윈도우 PC 의 명령·파일·크롬·창을 다룬다. 판단은 서버가 하고, 허락이 필요한지는 PC 가 정한다.",
+   "size": [
+    150,
+    64
+   ],
+   "row": 4,
+   "col": 0
   }
  ],
  "boundaries": [
@@ -400,6 +429,25 @@
    "from": "voice",
    "to": "model",
    "label": "답 만들기"
+  },
+  {
+   "id": "fetch",
+   "from": "worker",
+   "to": "fetcher",
+   "label": "페이지 부탁"
+  },
+  {
+   "id": "get",
+   "from": "fetcher",
+   "to": "site",
+   "label": "글 받기"
+  },
+  {
+   "id": "pc-ws",
+   "from": "pc",
+   "to": "api",
+   "label": "WebSocket",
+   "detail": "PC 가 서버에 먼저 붙는다."
   }
  ],
  "cards": [

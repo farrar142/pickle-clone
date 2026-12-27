@@ -7567,9 +7567,9 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
 app · 폰 앱 — 채팅, 카드, 보관함을 보여 준다. 카드 모양은 서버가 보낸 UI 번들을 해석해서 그린다.
 api · API 서버 — 앱이 말을 거는 창구. 로그인 확인, 메시지 저장, 큐에 일 넣기, 바뀐 내용을 앱으로 보내기를 맡는다.
 redis · Redis — 오래 걸리는 일을 줄 세우는 큐와, 바뀐 내용을 알리는 pub/sub 을 함께 맡는다.
-worker · 작업자 — 큐에서 일을 꺼내 모델에게 다음 행동을 묻고, 도구를 실행하고, 결과를 다시 모델에게 준다. 일이 끝날 때까지 되풀이한다.
+worker · 작업자 — 큐에서 일을 꺼내 모델에게 다음 행동을 묻고, 도구를 실행하고, 결과를 다시 모델에게 준다. 일이 끝날 때까지 되풀이한다. 자동화의 시작 신호(주기·새 메일·일정·웹 페이지)도 여기서 확인한다.
 model · 언어 모델 — 어댑터 뒤에 있어 모델을 갈아 끼울 수 있다. 다음에 쓸 도구를 고르고 답을 쓴다.
-pg · PostgreSQL — 대화와 작업 상태의 원본. 알림을 놓쳐도 여기서 다시 읽으면 된다.
+pg · PostgreSQL — 대화와 작업 상태의 원본. 알림을 놓쳐도 여기서 다시 읽으면 된다. 작업이 멈추면 이어 갈 체크포인트도 여기 둔다.
 minio · MinIO — S3 호환 파일 저장소. 작업 결과 파일과 비밀번호 사용 기록을 둔다.
 launcher · 실행기 — Docker 를 다룰 권한은 이 서비스만 가진다. 작업자는 만들기·지우기처럼 정해 둔 몇 가지만 부탁할 수 있다.
 computer · 작업 컴퓨터 — 작업 하나에 컨테이너 하나, 네트워크도 따로 쓴다. 끝나면 지운다.
@@ -7577,8 +7577,11 @@ site · 웹사이트 — 피클이 사람 대신 여는 실제 웹페이지.
 vault · 비밀 보관소 — 비밀번호 암호문을 푸는 유일한 곳. 어느 사이트에 쓰는지 확인하고 기록을 남긴 뒤에만 내준다.
 live · 화면 중계 — 피클이 막히면 사용자가 작업 컴퓨터 화면을 폰으로 보며 직접 조작한다.
 voice · 음성 통화 — 사용자의 소리를 글로, 피클의 답을 소리로 바꾼다. 다른 곳에 전화를 거는 기능은 연습용이다.
+fetcher · 페이지 받기 — 지켜보는 웹 페이지의 글을 브라우저 없이 받는다. DB·Redis·비밀값을 받지 않는다.
+pc · 내 PC — 윈도우 PC 의 명령·파일·크롬·창을 다룬다. 판단은 서버가 하고, 허락이 필요한지는 PC 가 정한다.
 send · app → api · 메시지 — WebSocket 으로 보낸다.
-cdp · worker → computer · 브라우저 조작 — Playwright 가 CDP 로 클릭하고 입력하고 읽는다.</desc>
+cdp · worker → computer · 브라우저 조작 — Playwright 가 CDP 로 클릭하고 입력하고 읽는다.
+pc-ws · pc → api · WebSocket — PC 가 서버에 먼저 붙는다.</desc>
         <!-- Definitions -->
         <defs>
           <marker id="arrowhead" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto">
@@ -7671,16 +7674,16 @@ cdp · worker → computer · 브라우저 조작 — Playwright 가 CDP 로 클
           <path data-edge-from="model" data-edge-to="worker" data-edge-label="도구 호출 · 답" data-edge-key="7" data-edge-id="tool" data-composition-points="872,284;872,360" data-composition-crossover="halo" data-composition-independent="true" d="M 872 284 L 872 360" class="a-default" data-animate="edge" style="--step:7" stroke-width="1.5" marker-start="url(#edge-port-default)" marker-end="url(#arrowhead)"/>
         </g>
         <g data-graph-role="automatic-crossover" style="--step:8">
-          <path data-graph-role="automatic-crossover-underlay" d="M 851 424 L 851 464 Q 851 476 839 476 L 378 476 Q 372 476 372 482 L 372 500" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="worker" data-edge-to="pg" data-edge-label="상태 저장" data-edge-key="8" data-edge-id="w-pg" data-composition-points="851,424;851,476;372,476;372,500" data-composition-crossover="halo" data-composition-independent="true" d="M 851 424 L 851 464 Q 851 476 839 476 L 378 476 Q 372 476 372 482 L 372 500" class="a-default" data-animate="edge" style="--step:8" stroke-width="1.5" marker-start="url(#edge-port-default)" marker-end="url(#arrowhead)"/>
+          <path data-graph-role="automatic-crossover-underlay" d="M 806 424 L 806 450 Q 806 462 794 462 L 436 462 Q 424 462 424 474 L 424 500" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
+          <path data-edge-from="worker" data-edge-to="pg" data-edge-label="상태 저장" data-edge-key="8" data-edge-id="w-pg" data-composition-points="806,424;806,462;424,462;424,500" data-composition-crossover="halo" data-composition-independent="true" d="M 806 424 L 806 450 Q 806 462 794 462 L 436 462 Q 424 462 424 474 L 424 500" class="a-default" data-animate="edge" style="--step:8" stroke-width="1.5" marker-start="url(#edge-port-default)" marker-end="url(#arrowhead)"/>
         </g>
         <g data-graph-role="automatic-crossover" style="--step:9">
-          <path data-graph-role="automatic-crossover-underlay" d="M 358 424 L 358 500" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="api" data-edge-to="pg" data-edge-label="대화 저장" data-edge-key="9" data-edge-id="a-pg" data-composition-points="358,424;358,500" data-composition-crossover="halo" data-composition-independent="true" d="M 358 424 L 358 500" class="a-default" data-animate="edge" style="--step:9" stroke-width="1.5" marker-start="url(#edge-port-default)" marker-end="url(#arrowhead)"/>
+          <path data-graph-role="automatic-crossover-underlay" d="M 372 424 L 372 500" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
+          <path data-edge-from="api" data-edge-to="pg" data-edge-label="대화 저장" data-edge-key="9" data-edge-id="a-pg" data-composition-points="372,424;372,500" data-composition-crossover="halo" data-composition-independent="true" d="M 372 424 L 372 500" class="a-default" data-animate="edge" style="--step:9" stroke-width="1.5" marker-start="url(#edge-port-default)" marker-end="url(#arrowhead)"/>
         </g>
         <g data-graph-role="automatic-crossover" style="--step:10">
-          <path data-graph-role="automatic-crossover-underlay" d="M 865 424 L 865 504 Q 865 516 853 516 L 627 516 Q 615 516 615 528 L 615 640" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="worker" data-edge-to="minio" data-edge-label="결과 파일" data-edge-key="10" data-edge-id="w-minio" data-composition-points="865,424;865,516;615,516;615,640" data-composition-crossover="halo" data-composition-independent="true" d="M 865 424 L 865 504 Q 865 516 853 516 L 627 516 Q 615 516 615 528 L 615 640" class="a-default" data-animate="edge" style="--step:10" stroke-width="1.5" marker-start="url(#edge-port-default)" marker-end="url(#arrowhead)"/>
+          <path data-graph-role="automatic-crossover-underlay" d="M 858 424 L 858 504 Q 858 516 846 516 L 627 516 Q 615 516 615 528 L 615 640" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
+          <path data-edge-from="worker" data-edge-to="minio" data-edge-label="결과 파일" data-edge-key="10" data-edge-id="w-minio" data-composition-points="858,424;858,516;615,516;615,640" data-composition-crossover="halo" data-composition-independent="true" d="M 858 424 L 858 504 Q 858 516 846 516 L 627 516 Q 615 516 615 528 L 615 640" class="a-default" data-animate="edge" style="--step:10" stroke-width="1.5" marker-start="url(#edge-port-default)" marker-end="url(#arrowhead)"/>
         </g>
         <g data-graph-role="automatic-crossover" style="--step:11">
           <path data-graph-role="automatic-crossover-underlay" d="M 924 424 L 924 504 Q 924 516 936 516 L 1040 516" fill="none" stroke="var(--mask)" stroke-width="5.8" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
@@ -7699,8 +7702,8 @@ cdp · worker → computer · 브라우저 조작 — Playwright 가 CDP 로 클
           <path data-edge-from="computer" data-edge-to="site" data-edge-label="접속" data-edge-key="14" data-edge-id="visit" data-composition-points="1190,392;1290,392" data-composition-crossover="halo" data-composition-independent="true" d="M 1190 392 L 1290 392" class="a-emphasis" data-animate="edge" style="--step:12" stroke-width="1.8" marker-start="url(#edge-port-emphasis)" marker-end="url(#arrowhead-emphasis)"/>
         </g>
         <g data-graph-role="automatic-crossover" style="--step:15">
-          <path data-graph-role="automatic-crossover-underlay" d="M 879 424 L 879 640" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="worker" data-edge-to="vault" data-edge-label="비밀번호 요청" data-edge-key="15" data-edge-id="release" data-composition-points="879,424;879,640" data-composition-crossover="halo" data-composition-independent="true" d="M 879 424 L 879 640" class="a-security" data-animate="edge" style="--step:12" stroke-width="1.5" marker-start="url(#edge-port-security)" marker-end="url(#arrowhead-security)"/>
+          <path data-graph-role="automatic-crossover-underlay" d="M 872 424 L 872 640" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
+          <path data-edge-from="worker" data-edge-to="vault" data-edge-label="비밀번호 요청" data-edge-key="15" data-edge-id="release" data-composition-points="872,424;872,640" data-composition-crossover="halo" data-composition-independent="true" d="M 872 424 L 872 640" class="a-security" data-animate="edge" style="--step:12" stroke-width="1.5" marker-start="url(#edge-port-security)" marker-end="url(#arrowhead-security)"/>
         </g>
         <g data-graph-role="automatic-crossover" style="--step:16">
           <path data-graph-role="automatic-crossover-underlay" d="M 790 672 L 690 672" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
@@ -7721,6 +7724,18 @@ cdp · worker → computer · 브라우저 조작 — Playwright 가 CDP 로 클
         <g data-graph-role="automatic-crossover" style="--step:20">
           <path data-graph-role="automatic-crossover-underlay" d="M 440 252 L 790 252" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
           <path data-edge-from="voice" data-edge-to="model" data-edge-label="답 만들기" data-edge-key="20" data-edge-id="v-model" data-composition-points="440,252;790,252" data-composition-crossover="halo" data-composition-independent="true" d="M 440 252 L 790 252" class="a-default" data-animate="edge" style="--step:12" stroke-width="1.5" marker-start="url(#edge-port-default)" marker-end="url(#arrowhead)"/>
+        </g>
+        <g data-graph-role="automatic-crossover" style="--step:21">
+          <path data-graph-role="automatic-crossover-underlay" d="M 886 424 L 886 604 Q 886 616 898 616 L 1102 616 Q 1108 616 1108 622 L 1108 640" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
+          <path data-edge-from="worker" data-edge-to="fetcher" data-edge-label="페이지 부탁" data-edge-key="21" data-edge-id="fetch" data-composition-points="886,424;886,616;1108,616;1108,640" data-composition-crossover="halo" data-composition-independent="true" d="M 886 424 L 886 604 Q 886 616 898 616 L 1102 616 Q 1108 616 1108 622 L 1108 640" class="a-default" data-animate="edge" style="--step:12" stroke-width="1.5" marker-start="url(#edge-port-default)" marker-end="url(#arrowhead)"/>
+        </g>
+        <g data-graph-role="automatic-crossover" style="--step:22">
+          <path data-graph-role="automatic-crossover-underlay" d="M 1190 656 L 1294 656 Q 1306 656 1306 644 L 1306 424" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
+          <path data-edge-from="fetcher" data-edge-to="site" data-edge-label="글 받기" data-edge-key="22" data-edge-id="get" data-composition-points="1190,656;1306,656;1306,424" data-composition-crossover="halo" data-composition-independent="true" d="M 1190 656 L 1294 656 Q 1306 656 1306 644 L 1306 424" class="a-default" data-animate="edge" style="--step:12" stroke-width="1.5" marker-start="url(#edge-port-default)" marker-end="url(#arrowhead)"/>
+        </g>
+        <g data-graph-role="automatic-crossover" style="--step:23">
+          <path data-graph-role="automatic-crossover-underlay" d="M 115 640 L 115 460 Q 115 448 127 448 L 352 448 Q 358 448 358 442 L 358 424" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
+          <path data-edge-from="pc" data-edge-to="api" data-edge-label="WebSocket" data-edge-key="23" data-edge-detail="PC 가 서버에 먼저 붙는다." data-edge-id="pc-ws" data-composition-points="115,640;115,448;358,448;358,424" data-composition-crossover="halo" data-composition-independent="true" d="M 115 640 L 115 460 Q 115 448 127 448 L 352 448 Q 358 448 358 442 L 358 424" class="a-default" data-animate="edge" style="--step:12" stroke-width="1.5" marker-start="url(#edge-port-default)" marker-end="url(#arrowhead)"/>
         </g>
 
         <!-- Components -->
@@ -7757,30 +7772,30 @@ cdp · worker → computer · 브라우저 조작 — Playwright 가 CDP 로 클
           <text data-detail="context" x="569" y="404" class="t-muted" font-size="10.5" text-anchor="start" data-card-width="115">BullMQ 큐 · 알림</text>
         </g>
 
-        <g id="node-worker" data-node-id="worker" data-node-detail="큐에서 일을 꺼내 모델에게 다음 행동을 묻고, 도구를 실행하고, 결과를 다시 모델에게 준다. 일이 끝날 때까지 되풀이한다." data-node-label="작업자" tabindex="0" role="button" aria-label="작업자 포커스, AI 에이전트 루프, 아키텍처 구성요소" aria-pressed="false" data-node-kind="backend" data-node-sublabel="AI 에이전트 루프" data-node-context="아키텍처 구성요소" data-node-card="">
-          <title>작업자 · AI 에이전트 루프 · 아키텍처 구성요소</title>
+        <g id="node-worker" data-node-id="worker" data-node-detail="큐에서 일을 꺼내 모델에게 다음 행동을 묻고, 도구를 실행하고, 결과를 다시 모델에게 준다. 일이 끝날 때까지 되풀이한다. 자동화의 시작 신호(주기·새 메일·일정·웹 페이지)도 여기서 확인한다." data-node-label="작업자" tabindex="0" role="button" aria-label="작업자 포커스, LangGraph 작업 그래프, 아키텍처 구성요소" aria-pressed="false" data-node-kind="backend" data-node-sublabel="LangGraph 작업 그래프" data-node-context="아키텍처 구성요소" data-node-card="">
+          <title>작업자 · LangGraph 작업 그래프 · 아키텍처 구성요소</title>
           <rect x="790" y="360" width="150" height="64" rx="8" class="c-mask"/>
           <rect x="790" y="360" width="150" height="64" rx="8" class="c-backend" data-animate="node" style="--step:5" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="bot" class="semantic-sigil s-backend" transform="translate(799 386) scale(0.75)"><rect class="sigil-badge" x="-4" y="-4" width="24" height="24" rx="6.5"/>
+          <g data-sigil-anchor="" data-detail-anchor=""><g aria-hidden="true" data-semantic-sigil="bot" class="semantic-sigil s-backend" transform="translate(799 377.5) scale(0.75)"><rect class="sigil-badge" x="-4" y="-4" width="24" height="24" rx="6.5"/>
             <rect x="2.5" y="5" width="11" height="8.5" rx="2.5"/><path d="M8 5V2H6M1 8.5v2m14-2v2M6 8.5v1.6m4-1.6v1.6"/>
-          </g>
+          </g></g>
           <text data-node-label="" data-detail-anchor="" x="819" y="387.5" class="t-primary" font-size="14" font-weight="600" text-anchor="start" data-card-width="115">작업자</text>
-          <text data-detail="context" x="819" y="404" class="t-muted" font-size="10.5" text-anchor="start" data-card-width="115">AI 에이전트 루프</text>
+          <text data-detail="context" x="796" y="404" class="t-muted" font-size="10.5" text-anchor="start" data-card-width="138">LangGraph 작업 그래프</text>
         </g>
 
-        <g id="node-model" data-node-id="model" data-node-detail="어댑터 뒤에 있어 모델을 갈아 끼울 수 있다. 다음에 쓸 도구를 고르고 답을 쓴다." data-node-label="언어 모델" tabindex="0" role="button" aria-label="언어 모델 포커스, Claude · 로컬 모델, 아키텍처 구성요소" aria-pressed="false" data-node-kind="external" data-node-sublabel="Claude · 로컬 모델" data-node-context="아키텍처 구성요소" data-node-card="">
-          <title>언어 모델 · Claude · 로컬 모델 · 아키텍처 구성요소</title>
+        <g id="node-model" data-node-id="model" data-node-detail="어댑터 뒤에 있어 모델을 갈아 끼울 수 있다. 다음에 쓸 도구를 고르고 답을 쓴다." data-node-label="언어 모델" tabindex="0" role="button" aria-label="언어 모델 포커스, Claude · Gemini · 로컬, 아키텍처 구성요소" aria-pressed="false" data-node-kind="external" data-node-sublabel="Claude · Gemini · 로컬" data-node-context="아키텍처 구성요소" data-node-card="">
+          <title>언어 모델 · Claude · Gemini · 로컬 · 아키텍처 구성요소</title>
           <rect x="790" y="220" width="150" height="64" rx="8" class="c-mask"/>
           <rect x="790" y="220" width="150" height="64" rx="8" class="c-external" data-animate="node" style="--step:7" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="brain" class="semantic-sigil s-external" transform="translate(799 246) scale(0.75)"><rect class="sigil-badge" x="-4" y="-4" width="24" height="24" rx="6.5"/>
+          <g data-sigil-anchor="" data-detail-anchor=""><g aria-hidden="true" data-semantic-sigil="brain" class="semantic-sigil s-external" transform="translate(799 237.5) scale(0.75)"><rect class="sigil-badge" x="-4" y="-4" width="24" height="24" rx="6.5"/>
             <path d="M8 4a2.3 2.3 0 0 0-4.6 0 2.8 2.8 0 0 0-1 4.7 3.1 3.1 0 0 0 1.5 4.4A2.2 2.2 0 0 0 8 12V4a2.3 2.3 0 0 1 4.6 0 2.8 2.8 0 0 1 1 4.7 3.1 3.1 0 0 1-1.5 4.4A2.2 2.2 0 0 1 8 12M3.4 4q0 1.5 1.5 2M12.6 4q0 1.5-1.5 2M4 10q2 0 2-2m6 2q-2 0-2-2"/>
-          </g>
+          </g></g>
           <text data-node-label="" data-detail-anchor="" x="819" y="247.5" class="t-primary" font-size="14" font-weight="600" text-anchor="start" data-card-width="115">언어 모델</text>
-          <text data-detail="context" x="819" y="264" class="t-muted" font-size="10.5" text-anchor="start" data-card-width="115">Claude · 로컬 모델</text>
+          <text data-detail="context" x="796" y="264" class="t-muted" font-size="10.5" text-anchor="start" data-card-width="138">Claude · Gemini · 로컬</text>
         </g>
 
-        <g id="node-pg" data-node-id="pg" data-node-detail="대화와 작업 상태의 원본. 알림을 놓쳐도 여기서 다시 읽으면 된다." data-node-label="PostgreSQL" tabindex="0" role="button" aria-label="PostgreSQL 포커스, 대화 · 작업 · 카드, 아키텍처 구성요소" aria-pressed="false" data-node-kind="database" data-node-sublabel="대화 · 작업 · 카드" data-node-context="아키텍처 구성요소" data-node-card="">
-          <title>PostgreSQL · 대화 · 작업 · 카드 · 아키텍처 구성요소</title>
+        <g id="node-pg" data-node-id="pg" data-node-detail="대화와 작업 상태의 원본. 알림을 놓쳐도 여기서 다시 읽으면 된다. 작업이 멈추면 이어 갈 체크포인트도 여기 둔다." data-node-label="PostgreSQL" tabindex="0" role="button" aria-label="PostgreSQL 포커스, 대화·작업·체크포인트, 아키텍처 구성요소" aria-pressed="false" data-node-kind="database" data-node-sublabel="대화·작업·체크포인트" data-node-context="아키텍처 구성요소" data-node-card="">
+          <title>PostgreSQL · 대화·작업·체크포인트 · 아키텍처 구성요소</title>
           <rect x="290" y="500" width="150" height="64" rx="8" class="c-mask"/>
           <rect x="290" y="500" width="150" height="64" rx="8" class="c-database" data-animate="node" style="--step:9" stroke-width="1.5"/>
           <g aria-hidden="true" data-semantic-sigil="database" class="semantic-sigil s-database" transform="translate(299 526) scale(0.75)"><rect class="sigil-badge" x="-4" y="-4" width="24" height="24" rx="6.5"/>
@@ -7788,7 +7803,7 @@ cdp · worker → computer · 브라우저 조작 — Playwright 가 CDP 로 클
             <path d="M3 4v8c0 1.1 2.2 2 5 2s5-.9 5-2V4M3 8c0 1.1 2.2 2 5 2s5-.9 5-2"/>
           </g>
           <text data-node-label="" data-detail-anchor="" x="319" y="527.5" class="t-primary" font-size="14" font-weight="600" text-anchor="start" data-card-width="115">PostgreSQL</text>
-          <text data-detail="context" x="319" y="544" class="t-muted" font-size="10.5" text-anchor="start" data-card-width="115">대화 · 작업 · 카드</text>
+          <text data-detail="context" x="319" y="544" class="t-muted" font-size="10.5" text-anchor="start" data-card-width="115">대화·작업·체크포인트</text>
         </g>
 
         <g id="node-minio" data-node-id="minio" data-node-detail="S3 호환 파일 저장소. 작업 결과 파일과 비밀번호 사용 기록을 둔다." data-node-label="MinIO" tabindex="0" role="button" aria-label="MinIO 포커스, 결과 파일 · 기록, 아키텍처 구성요소" aria-pressed="false" data-node-kind="database" data-node-sublabel="결과 파일 · 기록" data-node-context="아키텍처 구성요소" data-node-card="">
@@ -7858,15 +7873,40 @@ cdp · worker → computer · 브라우저 조작 — Playwright 가 CDP 로 클
           <text data-detail="context" x="319" y="124" class="t-muted" font-size="10.5" text-anchor="start" data-card-width="115">neko · WebRTC</text>
         </g>
 
-        <g id="node-voice" data-node-id="voice" data-node-detail="사용자의 소리를 글로, 피클의 답을 소리로 바꾼다. 다른 곳에 전화를 거는 기능은 연습용이다." data-node-label="음성 통화" tabindex="0" role="button" aria-label="음성 통화 포커스, LiveKit · WebRTC, 아키텍처 구성요소" aria-pressed="false" data-node-kind="backend" data-node-sublabel="LiveKit · WebRTC" data-node-context="아키텍처 구성요소" data-node-card="">
-          <title>음성 통화 · LiveKit · WebRTC · 아키텍처 구성요소</title>
+        <g id="node-voice" data-node-id="voice" data-node-detail="사용자의 소리를 글로, 피클의 답을 소리로 바꾼다. 다른 곳에 전화를 거는 기능은 연습용이다." data-node-label="음성 통화" tabindex="0" role="button" aria-label="음성 통화 포커스, LiveKit · 음성 관문, 아키텍처 구성요소" aria-pressed="false" data-node-kind="backend" data-node-sublabel="LiveKit · 음성 관문" data-node-context="아키텍처 구성요소" data-node-card="">
+          <title>음성 통화 · LiveKit · 음성 관문 · 아키텍처 구성요소</title>
           <rect x="290" y="220" width="150" height="64" rx="8" class="c-mask"/>
           <rect x="290" y="220" width="150" height="64" rx="8" class="c-backend" data-animate="node" style="--step:12" stroke-width="1.5"/>
           <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(299 246) scale(0.75)"><rect class="sigil-badge" x="-4" y="-4" width="24" height="24" rx="6.5"/>
             <path d="M6 3 3 8l3 5M10 3l3 5-3 5"/>
           </g>
           <text data-node-label="" data-detail-anchor="" x="319" y="247.5" class="t-primary" font-size="14" font-weight="600" text-anchor="start" data-card-width="115">음성 통화</text>
-          <text data-detail="context" x="319" y="264" class="t-muted" font-size="10.5" text-anchor="start" data-card-width="115">LiveKit · WebRTC</text>
+          <text data-detail="context" x="319" y="264" class="t-muted" font-size="10.5" text-anchor="start" data-card-width="115">LiveKit · 음성 관문</text>
+        </g>
+
+        <g id="node-fetcher" data-node-id="fetcher" data-node-detail="지켜보는 웹 페이지의 글을 브라우저 없이 받는다. DB·Redis·비밀값을 받지 않는다." data-node-label="페이지 받기" tabindex="0" role="button" aria-label="페이지 받기 포커스, fetcher · 읽기만, 아키텍처 구성요소" aria-pressed="false" data-node-kind="security" data-node-sublabel="fetcher · 읽기만" data-node-context="아키텍처 구성요소" data-node-card="">
+          <title>페이지 받기 · fetcher · 읽기만 · 아키텍처 구성요소</title>
+          <rect x="1040" y="640" width="150" height="64" rx="8" class="c-mask"/>
+          <rect x="1040" y="640" width="150" height="64" rx="8" class="c-security" data-animate="node" style="--step:12" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="globe" class="semantic-sigil s-security" transform="translate(1049 666) scale(0.75)"><rect class="sigil-badge" x="-4" y="-4" width="24" height="24" rx="6.5"/>
+            <circle cx="8" cy="8" r="6.5"/><ellipse cx="8" cy="8" rx="2.7" ry="6.5"/><path d="M1.5 8h13"/>
+          </g>
+          <text data-node-label="" data-detail-anchor="" x="1069" y="667.5" class="t-primary" font-size="14" font-weight="600" text-anchor="start" data-card-width="115">페이지 받기</text>
+          <text data-detail="context" x="1069" y="684" class="t-muted" font-size="10.5" text-anchor="start" data-card-width="115">fetcher · 읽기만</text>
+        </g>
+
+        <g id="node-pc" data-node-id="pc" data-node-detail="윈도우 PC 의 명령·파일·크롬·창을 다룬다. 판단은 서버가 하고, 허락이 필요한지는 PC 가 정한다." data-node-label="내 PC" tabindex="0" role="button" aria-label="내 PC 포커스, PC 프로그램 · 확장, 아키텍처 구성요소" aria-pressed="false" data-node-kind="frontend" data-node-sublabel="PC 프로그램 · 확장" data-node-context="아키텍처 구성요소" data-node-card="">
+          <title>내 PC · PC 프로그램 · 확장 · 아키텍처 구성요소</title>
+          <rect x="40" y="640" width="150" height="64" rx="8" class="c-mask"/>
+          <rect x="40" y="640" width="150" height="64" rx="8" class="c-frontend" data-animate="node" style="--step:12" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="frontend" class="semantic-sigil s-frontend" transform="translate(49 666) scale(0.75)"><rect class="sigil-badge" x="-4" y="-4" width="24" height="24" rx="6.5"/>
+            <rect x="2" y="3" width="12" height="10" rx="2"/>
+            <path d="M2 6.5h12"/>
+            <circle cx="4.1" cy="4.8" r=".7" class="sigil-fill"/>
+            <circle cx="6.3" cy="4.8" r=".7" class="sigil-fill"/>
+          </g>
+          <text data-node-label="" data-detail-anchor="" x="69" y="667.5" class="t-primary" font-size="14" font-weight="600" text-anchor="start" data-card-width="115">내 PC</text>
+          <text data-detail="context" x="69" y="684" class="t-muted" font-size="10.5" text-anchor="start" data-card-width="115">PC 프로그램 · 확장</text>
         </g>
 
         <!-- Connection labels -->
@@ -7903,16 +7943,16 @@ cdp · worker → computer · 브라우저 조작 — Playwright 가 CDP 로 클
           <text x="916.6" y="325" class="t-edge-default" font-size="9.2" font-weight="500" text-anchor="middle">도구 호출 · 답</text>
         </g>
         <g data-detail="context" data-edge-from="worker" data-edge-to="pg" data-edge-label="상태 저장" data-edge-key="8" data-edge-id="w-pg">
-          <rect x="584.9" y="456" width="53.199999999999996" height="14" rx="7" class="c-mask c-pill c-pill-default"/>
-          <text x="611.5" y="466" class="t-edge-default" font-size="9.8" font-weight="500" text-anchor="middle">상태 저장</text>
+          <rect x="588.4" y="442" width="53.199999999999996" height="14" rx="7" class="c-mask c-pill c-pill-default"/>
+          <text x="615" y="452" class="t-edge-default" font-size="9.8" font-weight="500" text-anchor="middle">상태 저장</text>
         </g>
         <g data-detail="context" data-edge-from="api" data-edge-to="pg" data-edge-label="대화 저장" data-edge-key="9" data-edge-id="a-pg">
-          <rect x="298.79999999999995" y="455" width="53.199999999999996" height="14" rx="7" class="c-mask c-pill c-pill-default"/>
-          <text x="325.4" y="465" class="t-edge-default" font-size="9.8" font-weight="500" text-anchor="middle">대화 저장</text>
+          <rect x="312.79999999999995" y="455" width="53.199999999999996" height="14" rx="7" class="c-mask c-pill c-pill-default"/>
+          <text x="339.4" y="465" class="t-edge-default" font-size="9.8" font-weight="500" text-anchor="middle">대화 저장</text>
         </g>
         <g data-detail="context" data-edge-from="worker" data-edge-to="minio" data-edge-label="결과 파일" data-edge-key="10" data-edge-id="w-minio">
-          <rect x="713.4" y="496" width="53.199999999999996" height="14" rx="7" class="c-mask c-pill c-pill-default"/>
-          <text x="740" y="506" class="t-edge-default" font-size="9.8" font-weight="500" text-anchor="middle">결과 파일</text>
+          <rect x="709.9" y="496" width="53.199999999999996" height="14" rx="7" class="c-mask c-pill c-pill-default"/>
+          <text x="736.5" y="506" class="t-edge-default" font-size="9.8" font-weight="500" text-anchor="middle">결과 파일</text>
         </g>
         <g data-detail="context" data-edge-from="worker" data-edge-to="launcher" data-edge-label="컨테이너 부탁" data-edge-key="11" data-edge-id="create">
           <rect x="945.8" y="496" width="72.4" height="14" rx="7" class="c-mask c-pill c-pill-emphasis"/>
@@ -7931,8 +7971,8 @@ cdp · worker → computer · 브라우저 조작 — Playwright 가 CDP 로 클
           <text x="1240" y="382" class="t-edge-emphasis" font-size="10" font-weight="500" text-anchor="middle">접속</text>
         </g>
         <g data-detail="context" data-edge-from="worker" data-edge-to="vault" data-edge-label="비밀번호 요청" data-edge-key="15" data-edge-id="release">
-          <rect x="800.5999999999999" y="525" width="72.4" height="14" rx="7" class="c-mask c-pill c-pill-security"/>
-          <text x="836.8" y="535" class="t-edge-security" font-size="9.5" font-weight="500" text-anchor="middle">비밀번호 요청</text>
+          <rect x="793.5999999999999" y="525" width="72.4" height="14" rx="7" class="c-mask c-pill c-pill-security"/>
+          <text x="829.8" y="535" class="t-edge-security" font-size="9.5" font-weight="500" text-anchor="middle">비밀번호 요청</text>
         </g>
         <g data-detail="context" data-edge-from="vault" data-edge-to="minio" data-edge-label="사용 기록" data-edge-key="16" data-edge-id="audit">
           <rect x="713.4" y="652" width="53.199999999999996" height="14" rx="7" class="c-mask c-pill c-pill-security"/>
@@ -7953,6 +7993,18 @@ cdp · worker → computer · 브라우저 조작 — Playwright 가 CDP 로 클
         <g data-detail="context" data-edge-from="voice" data-edge-to="model" data-edge-label="답 만들기" data-edge-key="20" data-edge-id="v-model">
           <rect x="588.4" y="232" width="53.199999999999996" height="14" rx="7" class="c-mask c-pill c-pill-default"/>
           <text x="615" y="242" class="t-edge-default" font-size="9.8" font-weight="500" text-anchor="middle">답 만들기</text>
+        </g>
+        <g data-detail="context" data-edge-from="worker" data-edge-to="fetcher" data-edge-label="페이지 부탁" data-edge-key="21" data-edge-id="fetch">
+          <rect x="965.6" y="596" width="62.8" height="14" rx="7" class="c-mask c-pill c-pill-default"/>
+          <text x="997" y="606" class="t-edge-default" font-size="9.6" font-weight="500" text-anchor="middle">페이지 부탁</text>
+        </g>
+        <g data-detail="context" data-edge-from="fetcher" data-edge-to="site" data-edge-label="글 받기" data-edge-key="22" data-edge-id="get">
+          <rect x="1284.2" y="520" width="43.6" height="14" rx="7" class="c-mask c-pill c-pill-default"/>
+          <text x="1306" y="530" class="t-edge-default" font-size="10" font-weight="500" text-anchor="middle">글 받기</text>
+        </g>
+        <g data-detail="context" data-edge-from="pc" data-edge-to="api" data-edge-label="WebSocket" data-edge-key="23" data-edge-detail="PC 가 서버에 먼저 붙는다." data-edge-id="pc-ws">
+          <rect x="209.9" y="428" width="53.199999999999996" height="14" rx="7" class="c-mask c-pill c-pill-default"/>
+          <text x="236.5" y="438" class="t-edge-default" font-size="10" font-weight="500" textLength="49.199999999999996" lengthAdjust="spacingAndGlyphs" text-anchor="middle">WebSocket</text>
         </g>
 
         <!-- Boundary labels (foreground masks keep routes out of titles) -->
