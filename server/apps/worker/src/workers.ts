@@ -11,6 +11,7 @@ import { createPeerQueues, DEFAULT_PREFIX, QUEUE_CHAT, QUEUE_COMPUTER, QUEUE_PC,
 import { runPhoneJob } from './voice/feature.js';
 import { unavailableComputer, type ComputerProvider } from './computer.js';
 import type { PushSender } from './push.js';
+import { runNoticeJob } from './notice.js';
 import { resumeTask, runTask } from './task.js';
 import { isResumable, isYielded, type PermissionLimits } from './permission.js';
 import { handleChatJob, type ChatDeps } from './chat.js';
@@ -347,13 +348,11 @@ export function startWorkers(o: WorkersOptions): Workers {
   });
 
   // api 가 맡긴 알림.
-  const notice = new Worker<NoticeJob>(
-    QUEUE_NOTICE,
-    counted(async (job: Job<NoticeJob>) => o.push?.sendNotice?.(job.data.userId, { type: 'vault_transfer', title: '새 기기가 보관함 키를 가져갔어요' })),
-    { connection: o.redis.duplicate(), prefix, concurrency: 1 },
-  );
+  const notice = new Worker<NoticeJob>(QUEUE_NOTICE, counted(async (job: Job<NoticeJob>) => runNoticeJob({ db: o.db, redis: o.redis, ...(o.push ? { push: o.push } : {}) }, job.data)), { connection: o.redis.duplicate(), prefix, concurrency: 1 });
   notice.on('error', (err) => console.error('[worker]', err));
-  notice.on('failed', (job, err) => console.error('[worker] 알림 실패', job?.data, err));
+  notice.on('failed', (job, err) => {
+    if (job && job.attemptsMade >= (job.opts.attempts ?? 1)) console.error('[worker] 알림 실패', job.data.kind, err.name);
+  });
 
   const features = o.features;
   const featureWorker = <J>(name: string, concurrency: number, process: (data: J) => Promise<void>): Worker<J> => {

@@ -5,14 +5,19 @@ import { authIdentities, sessions, vaultKeys } from '@pickle/db';
 import { keyProofBytes } from '@pickle/vault';
 import { deviceKeys, FakeLoginStateStore, FakeSecretVault, FakeUseLogReader, signed } from '@pickle/vault/testing';
 import { loadConfig } from '../src/config.js';
-import { MemoryMailSender } from '../src/mail/sender.js';
+import type { NoticeMailJob } from '@pickle/queues';
+import { MailError, MemoryMailSender } from '../src/mail/sender.js';
 import { announceSignInCut, cutSignIns } from '../src/password/cut.js';
 import { appPair, bearer, createHarness, login, newInvite, TEST_ENV, type Harness, type Session } from './helpers.js';
 import { TestWs } from './wsClient.js';
 
 const config = loadConfig({ ...TEST_ENV, LOGIN_METHODS: 'oidc,password', MAIL_PRESET: 'custom', MAIL_HOST: 'mail.test', MAIL_PORT: '25', MAIL_TLS: 'none', MAIL_FROM: 'pickle@pickle.test', MAIL_DAILY_CAP: '100000' });
 const mail = new MemoryMailSender();
-const notices: unknown[] = [];
+/** 큐에 맡긴 알림. `mailDown` 이면 메일 큐에 넣기가 실패한다. */
+const notices: Array<{ name: string; data: Record<string, unknown>; jobId: string | undefined }> = [];
+const queued = async (name: string, data: object, opts?: { jobId?: string }) => (notices.push({ name, data: { ...data }, jobId: opts?.jobId }), undefined as never);
+let mailQueueDown = false;
+let runMail: (job: NoticeMailJob) => Promise<void>;
 let h: Harness;
 let base: string;
 
@@ -22,7 +27,9 @@ beforeAll(async () => {
     {
       mailSender: mail,
       vault: { secrets: new FakeSecretVault(), loginStates: new FakeLoginStateStore(), logs: new FakeUseLogReader() },
-      noticeQueue: { add: async (_name, job) => (notices.push(job), undefined as never) },
+      noticeQueue: { add: queued },
+      noticeMailQueue: { add: async (name, data, opts) => (mailQueueDown ? Promise.reject(new Error('redis')) : queued(name, data, opts)) },
+      noticeMails: (run) => ((runMail = run), { close: async () => {} }),
     },
   );
   await h.app.listen({ host: '127.0.0.1', port: 0 });
@@ -117,8 +124,18 @@ it('만들고 선점하고 올리면 만든 세션이 한 번만 내려받고, �
       { requestId: id, state: 'claimed', numbered: false },
       { requestId: id, state: 'sealed', numbered: false },
     ]);
-    expect(notices).toContainEqual({ kind: 'vault_transfer', userId: k.user.id });
-    await vi.waitFor(() => expect(mail.sent.filter((m) => m.to === email).map((m) => m.subject)).toEqual(['새 기기가 보관함 키를 가져갔어요']), { interval: 1 });
+    const userId = k.user.id;
+    expect(notices.filter((job) => job.data.userId === userId)).toEqual([
+      { name: 'record', data: { kind: 'record', userId, requestId: id, keyId, model: 'iPhone 15' }, jobId: `record-${id}` },
+      { name: 'push', data: { kind: 'push', userId, requestId: id }, jobId: `push-${id}` },
+      { name: 'mail', data: { userId, requestId: id }, jobId: `mail-${id}` },
+    ]);
+    await runMail({ userId, requestId: id });
+    const sentMail = mail.sent.filter((m) => m.to === email);
+    expect(sentMail.map((m) => m.subject)).toEqual(['새 기기가 보관함 키를 가져갔어요']);
+    expect(sentMail[0]!.text).toContain('새 키를 만들고, 저장했던 비밀번호를 사이트에서 바꿔 주세요');
+    // 금고 줄은 worker 가 적는다.
+    await h.t.db.update(vaultKeys).set({ takenByModel: 'iPhone 15', takenAt: new Date(h.clock.now) }).where(eq(vaultKeys.userId, userId));
     expect((await call(k, 'GET', '/v1/vault')).json()).toMatchObject({ key: { takenBy: { model: 'iPhone 15', at: new Date(h.clock.now).toISOString() } } });
 
     const text = JSON.stringify(logged);
@@ -214,6 +231,64 @@ it('만든 세션과 선점한 세션이 취소한다', async () => {
   expect(codes(await claim(k, taken), await cancel(k, taken), await download(n, taken))).toEqual([200, 204, 404]);
 });
 
+it('응답을 못 받은 선점자의 선점과 같은 값의 올리기는 다시 성공한다', async () => {
+  const { k, n, keyId } = await pair();
+  const id = await created(n);
+  const first = await claim(k, id);
+  h.clock.now += 1_000;
+  const again = await claim(k, id);
+  expect([again.statusCode, again.json()]).toEqual([200, first.json()]);
+  const sealed = sealedFor(keyId);
+  expect(codes(await upload(k, id, sealed), await upload(k, id, sealed), await upload(k, id, sealedFor(keyId)))).toEqual([204, 204, 409]);
+  expect((await claim(k, id)).statusCode).toBe(200);
+  expect((await download(n, id)).json()).toEqual(sealed);
+});
+
+it('모델 이름의 제어 문자·방향 제어 문자·짝 없는 surrogate 는 400', async () => {
+  const { n } = await pair();
+  for (const model of ['x\u0000', 'a\ud800', 'a\nb', 'a\u202eb', 'a\u2028b']) {
+    const res = await call(n, 'POST', '/v1/vault/transfers', { model });
+    expect([model, res.statusCode]).toEqual([model, 400]);
+  }
+  expect((await call(n, 'POST', '/v1/vault/transfers', { model: '지은의 📱' })).statusCode).toBe(200);
+});
+
+it('로그인 시각이 아닌 표시는 지금을 로그인 시각으로 본다', async () => {
+  const { k, n } = await pair();
+  await h.redis.set(`pickle:fresh-login:${sessionIdOf(n)}`, '1', 'EX', 300);
+  const id = await created(n);
+  expect((await claim(k, id)).json()).toMatchObject({ signedInAt: new Date(h.clock.now).toISOString() });
+});
+
+it('알림을 맡기지 못하면 값을 두고, 메일은 보낼 때까지 다시 하며 꺼내지 않은 요청은 보내지 않는다', async () => {
+  const { k, n, keyId } = await pair();
+  const userId = k.user.id;
+  const email = `owner-${randomUUID()}@example.com`;
+  await h.t.db.insert(authIdentities).values({ userId, provider: 'password', subject: email, email });
+  const id = await created(n);
+  await claim(k, id);
+  const sealed = sealedFor(keyId);
+  await upload(k, id, sealed);
+  await expect(runMail({ userId, requestId: id })).rejects.toThrow('transfer_pending');
+  mailQueueDown = true;
+  try {
+    expect((await download(n, id)).statusCode).toBe(500);
+  } finally {
+    mailQueueDown = false;
+  }
+  expect((await download(n, id)).json()).toEqual(sealed);
+
+  mail.failure = new MailError('connect');
+  try {
+    await expect(runMail({ userId, requestId: id })).rejects.toThrow('mail_not_sent');
+  } finally {
+    mail.failure = null;
+  }
+  await runMail({ userId, requestId: id });
+  await runMail({ userId, requestId: randomUUID() });
+  expect(mail.sent.filter((m) => m.to === email)).toHaveLength(1);
+});
+
 describe('요청을 지우는 일', () => {
   const sealedRequest = async () => {
     const p = await pair();
@@ -236,6 +311,32 @@ describe('요청을 지우는 일', () => {
     await announceSignInCut(h.t.db, h.redis, k.user.id, ids);
     expect(await left(k.user.id)).toBe(0);
     expect(await h.t.db.select().from(sessions).where(and(eq(sessions.userId, k.user.id), eq(sessions.id, sessionIdOf(k))))).toMatchObject([{ revokedAt: expect.any(Date) }]);
+  });
+
+  it('갱신 토큰 재사용', async () => {
+    const { k, n, keyId } = await pair();
+    const refresh = () => h.app.inject({ method: 'POST', url: '/v1/auth/refresh', payload: { refreshToken: k.refreshToken } });
+    expect((await refresh()).statusCode).toBe(200);
+    h.clock.now += (h.config.refreshGraceSeconds + 1) * 1000;
+    const id = await created(n);
+    await claim(k, id);
+    await upload(k, id, sealedFor(keyId));
+    expect((await refresh()).statusCode).toBe(401);
+    expect(await left(k.user.id)).toBe(0);
+  });
+
+  it.each([
+    ['같은 사용자', true],
+    ['다른 사용자', false],
+  ])('같은 기기의 로그인(%s)', async (_who, same) => {
+    const deviceId = randomUUID();
+    const sub = `device-${randomUUID()}`;
+    const owner = await signIn(sub, { invite: true, deviceId });
+    await putKey(owner);
+    await created(await signIn(sub));
+    expect(await left(owner.user.id)).toBe(1);
+    await signIn(same ? sub : `device-${randomUUID()}`, { invite: !same, deviceId });
+    expect(await left(owner.user.id)).toBe(0);
   });
 
   it('새 키', async () => {

@@ -17,7 +17,8 @@ export async function markFreshLogin(redis: Redis, sessionId: string, at: number
 /** 5분 안의 로그인이면 그 시각, 아니면 null. */
 export async function freshLoginAt(redis: Redis, sessionId: string): Promise<number | null> {
   const at = Number(await redis.get(keyOf(sessionId)));
-  return at > 0 ? at : null;
+  // 시각이 아닌 값(이전 판의 `1`)은 모르는 것으로 본다.
+  return at > 1_000_000_000_000 ? at : null;
 }
 
 /**

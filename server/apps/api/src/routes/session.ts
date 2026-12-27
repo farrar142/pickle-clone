@@ -64,7 +64,7 @@ export async function issueSession(ctx: AppContext, userId: string, device: Devi
   // 같은 사람의 다시 로그인은 닫지 않는다: 앱이 새 토큰을 저장하기 전에 닫히면 옛 갱신 토큰이 거절돼 로그아웃된다.
   await publishSessionCut(ctx.redis, result.replaced.filter((r) => r.userId !== userId).map((r) => r.id));
   await markFreshLogin(ctx.redis, result.sessionId, now());
-  for (const other of new Set(result.replaced.filter((r) => r.userId !== userId).map((r) => r.userId))) await clearTransfer(ctx.redis, other);
+  for (const owner of new Set(result.replaced.map((r) => r.userId))) await clearTransfer(ctx.redis, owner);
   const [user] = await db.select({ id: users.id, name: users.name, onboardingStep: users.onboardingStep }).from(users).where(eq(users.id, userId)).limit(1);
   return {
     accessToken: await signAccessToken(config, userId, result.sessionId, now()),

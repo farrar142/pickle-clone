@@ -5,7 +5,7 @@ import type { Redis } from 'ioredis';
 import type { Db } from '@pickle/db';
 import { Subscriber, subscriberConnection, type PeerDeps, type StagingModels } from '@pickle/events';
 import { loadCallSettings, loadConnectSettings, type CallSettings, type ConnectSettings, type MediaRelay } from '@pickle/protocol';
-import type { Queues } from '@pickle/queues';
+import type { NoticeMailJob, Queues } from '@pickle/queues';
 import type { ObjectStore } from '@pickle/storage';
 import type { LoginStateStore, UseLogReader, SecretVault } from '@pickle/vault';
 import type { RoomService, VoiceGateway } from '@pickle/voice';
@@ -33,6 +33,7 @@ import { CoturnRelay } from './liveRelay.js';
 import { sessionReauth, type ReauthVerifier } from './reauth.js';
 import { registerLoginRoutes } from './login/adapters.js';
 import { SmtpMailSender, type MailSender } from './mail/sender.js';
+import { sendKeyTakenMail } from './vaultTransfer.js';
 import { MailService } from './mail/service.js';
 import { registerLiveRoutes } from './routes/live.js';
 import { registerMessageRoutes } from './routes/messages.js';
@@ -114,6 +115,9 @@ export interface AppDeps {
   phoneQueue?: Pick<Queues['phone'], 'add'>;
   /** `notice` 큐 생산자. 없으면 버린다. */
   noticeQueue?: Pick<Queues['notice'], 'add'>;
+  noticeMailQueue?: Pick<Queues['noticeMail'], 'add'>;
+  /** 알림 메일 큐의 소비자를 띄운다. 메일 설정이 있을 때만 부른다. */
+  noticeMails?: (run: (job: NoticeMailJob) => Promise<void>) => { close(): Promise<void> };
   /** PC 연결의 시간값. 시험에서 당긴다. */
   pcTimings?: Partial<PcTimings>;
   /** 스테이징의 리뷰용 진짜 모델(`openStagingModels`). 운영은 null 이라 경로가 없다. */
@@ -149,6 +153,7 @@ export interface AppContext {
   voiceQueue: Pick<Queues['voice'], 'add'>;
   phoneQueue: Pick<Queues['phone'], 'add'>;
   noticeQueue: Pick<Queues['notice'], 'add'>;
+  noticeMailQueue: Pick<Queues['noticeMail'], 'add'>;
   /** `PC_USER_IDS` 가 비면 null. */
   pcHub: PcHub | null;
 }
@@ -183,6 +188,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     voiceQueue: deps.voiceQueue ?? { add: async () => undefined as never },
     phoneQueue: deps.phoneQueue ?? { add: async () => undefined as never },
     noticeQueue: deps.noticeQueue ?? { add: async () => undefined as never },
+    noticeMailQueue: deps.noticeMailQueue ?? { add: async () => undefined as never },
   } as AppContext;
   const mail = deps.config.password?.mail;
   ctx.mail = mail
@@ -191,6 +197,13 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   // 메일이 고장 나도 api 는 뜬다(다른 방식은 된다).
   app.addHook('onReady', async () => void ctx.mail?.start());
   app.addHook('onClose', async () => ctx.mail?.stop());
+  const { noticeMails } = deps;
+  if (ctx.mail && noticeMails) {
+    const service = ctx.mail;
+    let consumer: { close(): Promise<void> } | undefined;
+    app.addHook('onReady', async () => void (consumer = noticeMails((job) => sendKeyTakenMail({ db: deps.db, redis: deps.redis, mail: service }, job))));
+    app.addHook('onClose', async () => consumer?.close());
+  }
   ctx.peer = {
     db: ctx.db,
     redis: ctx.redis,

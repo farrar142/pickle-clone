@@ -1,4 +1,4 @@
-import { Queue, type ConnectionOptions } from 'bullmq';
+import { Queue, type ConnectionOptions, Worker } from 'bullmq';
 import type { Redis } from 'ioredis';
 
 export const QUEUE_SETUP = 'setup';
@@ -27,6 +27,8 @@ export const QUEUE_VOICE = 'voice';
 
 /** api 가 worker 에게 맡기는 알림. */
 export const QUEUE_NOTICE = 'notice';
+/** api 가 처리하는 알림 메일(메일 설정은 api 에만 있다). */
+export const QUEUE_NOTICE_MAIL = 'notice-mail';
 
 /** BullMQ 키 접두사. 시험은 실행마다 다른 값을 쓴다. */
 export const DEFAULT_PREFIX = 'pickle';
@@ -103,9 +105,12 @@ export interface VoiceJob {
   userId: string;
 }
 
-export interface NoticeJob {
-  kind: 'vault_transfer';
+/** 보관함 키를 가져간 뒤의 일. 하나가 실패해도 다른 것은 간다. */
+export type NoticeJob = { userId: string; requestId: string } & ({ kind: 'push' } | { kind: 'record'; keyId: string; model: string });
+
+export interface NoticeMailJob {
   userId: string;
+  requestId: string;
 }
 
 export interface PeerQueues {
@@ -135,6 +140,7 @@ export interface Queues extends PeerQueues {
   phone: Queue<PhoneJob>;
   voice: Queue<VoiceJob>;
   notice: Queue<NoticeJob>;
+  noticeMail: Queue<NoticeMailJob>;
   /** worker 가 대화 차례에서 작업을 넘길 때 쓴다. */
   computerQueue: {
     enqueue(taskId: string, userId: string): Promise<void>;
@@ -190,6 +196,22 @@ const routed = (isPc: QueueOptions['isPc'], computer: Producer, pc: Producer): P
         enqueueWatch: (automationId, userId) => computer.enqueueWatch(automationId, userId),
       };
 
+/** 알림 메일 큐의 소비자(api 프로세스). */
+export function startNoticeMailWorker(redis: Redis, run: (job: NoticeMailJob) => Promise<void>, opts: QueueOptions = {}): { close(): Promise<void> } {
+  const connection = redis.duplicate({ maxRetriesPerRequest: null });
+  const worker = new Worker<NoticeMailJob>(QUEUE_NOTICE_MAIL, (job) => run(job.data), { connection: conn(connection), prefix: opts.prefix ?? DEFAULT_PREFIX, concurrency: 1 });
+  worker.on('error', (err) => console.error('[api] 알림 메일', err.message));
+  worker.on('failed', (job, err) => {
+    if (job && job.attemptsMade >= (job.opts.attempts ?? 1)) console.error(JSON.stringify({ event: 'transfer_notice_failed', error: err.name }));
+  });
+  return {
+    close: async () => {
+      await worker.close();
+      connection.disconnect();
+    },
+  };
+}
+
 /** 큐 생산자. 연결은 부르는 쪽이 준다(BullMQ 가 필요하면 복제해 쓴다). */
 export function createQueues(redis: Redis, opts: QueueOptions = {}): Queues {
   const prefix = opts.prefix ?? DEFAULT_PREFIX;
@@ -231,7 +253,10 @@ export function createQueues(redis: Redis, opts: QueueOptions = {}): Queues {
   const automations = new Queue<AutomationJob>(QUEUE_AUTOMATIONS, once);
   const phone = new Queue<PhoneJob>(QUEUE_PHONE, once);
   const voice = new Queue<VoiceJob>(QUEUE_VOICE, once);
-  const notice = new Queue<NoticeJob>(QUEUE_NOTICE, once);
+  // 값을 꺼내기 전에 넣으므로, 꺼낼 때까지(길어야 2분) 다시 한다. 끝난 job 을 잠시 두어 같은 jobId 가 다시 들어오지 않게 한다.
+  const noticeOptions = { connection: conn(redis), prefix, defaultJobOptions: { attempts: 10, backoff: { type: 'exponential', delay: 1000 }, removeOnComplete: { age: 600 }, removeOnFail: { age: 86_400 } } };
+  const notice = new Queue<NoticeJob>(QUEUE_NOTICE, noticeOptions);
+  const noticeMail = new Queue<NoticeMailJob>(QUEUE_NOTICE_MAIL, noticeOptions);
   const peerQueues = createPeerQueues(redis, opts);
   return {
     connect,
@@ -242,6 +267,7 @@ export function createQueues(redis: Redis, opts: QueueOptions = {}): Queues {
     phone,
     voice,
     notice,
+    noticeMail,
     peer: peerQueues.peer,
     peerNotify: peerQueues.peerNotify,
     peerTransport: peerQueues.peerTransport,
@@ -262,7 +288,7 @@ export function createQueues(redis: Redis, opts: QueueOptions = {}): Queues {
         void (await chat.add('choice-confirm', { kind: 'choice-confirm', userId, messageId, choiceId }, { jobId: `confirm-${messageId}` })),
     },
     close: async () => {
-      await Promise.all([setup.close(), chat.close(), computer.close(), pc.close(), connect.close(), read.close(), sync.close(), schedule.close(), automations.close(), phone.close(), voice.close(), notice.close(), peerQueues.close()]);
+      await Promise.all([setup.close(), chat.close(), computer.close(), pc.close(), connect.close(), read.close(), sync.close(), schedule.close(), automations.close(), phone.close(), voice.close(), notice.close(), noticeMail.close(), peerQueues.close()]);
     },
   };
 }

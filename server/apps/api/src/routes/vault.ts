@@ -1,7 +1,7 @@
 import { randomBytes, randomUUID, createHash } from 'node:crypto';
 import { and, asc, eq, lte } from 'drizzle-orm';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import { authIdentities, permissionRequests, tasks, vaultCardSites, vaultItems, vaultKeys, vaultOneTime, type DbExecutor } from '@pickle/db';
+import { permissionRequests, tasks, vaultCardSites, vaultItems, vaultKeys, vaultOneTime, type DbExecutor } from '@pickle/db';
 import { announcePermissionAnswer, applyVaultAnswerTx, clearPending, markPending, waitNonePending, type VaultAnswer } from '@pickle/events';
 import {
   cardSiteBindBytes,
@@ -23,15 +23,16 @@ import {
 import type { AppContext, VaultAdapters } from '../app.js';
 import { requireAuth } from '../auth.js';
 import { ApiError, sendError } from '../http.js';
-import { keyTakenMail } from '../password/codes.js';
 import { clientKey } from '../password/limits.js';
 import { RateLimiter } from '../rateLimit.js';
 import { freshLoginAt } from '../reauth.js';
-import { cancelTransfer, claimTransfer, clearTransfer, createTransfer, takeTransfer, uploadTransfer } from '../vaultTransfer.js';
+import { cancelTransfer, claimTransfer, clearTransfer, createTransfer, peekTransfer, takeTransfer, uploadTransfer } from '../vaultTransfer.js';
 import { badRequest, isObject, onlyKeys, parseItem, saveItem, updateItem, type VaultOwner } from '../vaultItems.js';
 import { registrableDomain, storedSiteOf } from '../vaultSite.js';
 
 const TRANSFERS_PER_MINUTE = 10;
+/** 모델 이름에 받지 않는 글자: 제어 문자, 방향 제어 문자, 줄·문단 나눔, 짝 없는 surrogate. */
+const UNSAFE_TEXT = /[\p{Cc}\p{Cs}\p{Bidi_Control}\u2028\u2029]/u;
 /** 옮기기 본문의 상한. */
 const TRANSFER_BODY_LIMIT = 1024;
 const REQUEST_ID = /^[A-Za-z0-9_-]{22}$/;
@@ -205,7 +206,7 @@ export function registerVaultRoutes(app: FastifyInstance, ctx: AppContext): void
   route('POST', '/v1/vault/transfers', limits.transferCreates, async ({ userId, sessionId, req, body }) => {
     if (!isObject(body) || !onlyKeys(body, ['model'])) throw badRequest();
     const model = typeof body.model === 'string' ? body.model.trim() : '';
-    if (!model || model.length > 100) throw badRequest();
+    if (!model || model.length > 100 || UNSAFE_TEXT.test(model)) throw badRequest();
     if (!(await ctx.reauth.isFresh({ userId, sessionId }))) throw new ApiError(403, 'reauth_required', '다시 로그인해 주세요.');
     if (!(await keyOf(userId))) throw new ApiError(409, 'key_required', '암호화 키가 필요해요.');
     const made = await createTransfer(redis, userId, now(), { creator: sessionId, model, signedInAt: (await freshLoginAt(redis, sessionId)) ?? now(), network: clientKey(req.ip) });
@@ -235,11 +236,14 @@ export function registerVaultRoutes(app: FastifyInstance, ctx: AppContext): void
   }, TRANSFER_BODY_LIMIT);
 
   route('GET', '/v1/vault/transfers/:id/sealed', null, async ({ userId, sessionId, reply, params }) => {
-    const found = await takeTransfer(redis, userId, now(), transferId(params), sessionId);
+    const id = transferId(params);
+    const ready = await peekTransfer(redis, userId, now(), id, sessionId);
+    if (ready === 'gone') throw gone();
+    if ('pending' in ready) return reply.status(202).send({ state: ready.pending });
+    // 알림을 맡기지 못하면 값을 두고 실패한다. 새 기기가 다시 부른다.
+    await queueNotices(userId, id, ready.sealed.keyId, ready.model);
+    const found = await takeTransfer(redis, userId, now(), id, sessionId);
     if (found === 'gone') throw gone();
-    if ('pending' in found) return reply.status(202).send({ state: found.pending });
-    // 값은 이미 꺼냈다: 알림이 실패해도 돌려준다.
-    await keyTaken(userId, found.sealed.keyId, found.model).catch((e: unknown) => console.error(JSON.stringify({ event: 'transfer_notice_failed', error: (e as Error).name })));
     void reply.header('cache-control', 'no-store');
     return found.sealed;
   });
@@ -249,14 +253,11 @@ export function registerVaultRoutes(app: FastifyInstance, ctx: AppContext): void
     return reply.status(204).send();
   });
 
-  /** 금고 화면의 줄을 남기고, 계정의 모든 기기와 이메일에 알린다. */
-  const keyTaken = async (userId: string, keyId: string, model: string) => {
-    await db.update(vaultKeys).set({ takenByModel: model, takenAt: new Date(now()) }).where(and(eq(vaultKeys.userId, userId), eq(vaultKeys.keyId, keyId)));
-    await ctx.noticeQueue.add('vault_transfer', { kind: 'vault_transfer', userId });
-    const mail = ctx.mail;
-    if (!mail) return;
-    const [identity] = await db.select({ email: authIdentities.subject }).from(authIdentities).where(and(eq(authIdentities.userId, userId), eq(authIdentities.provider, 'password'))).limit(1);
-    if (identity && (await mail.reserve('notice'))) setImmediate(() => void mail.deliver(keyTakenMail(identity.email), { purpose: 'notice', userId }));
+  /** 값을 꺼내기 전에 알림을 맡긴다. job 은 실제로 꺼냈을 때만 보낸다. 요청마다 한 번이다. */
+  const queueNotices = async (userId: string, requestId: string, keyId: string, model: string) => {
+    await ctx.noticeQueue.add('record', { kind: 'record', userId, requestId, keyId, model }, { jobId: `record-${requestId}` });
+    await ctx.noticeQueue.add('push', { kind: 'push', userId, requestId }, { jobId: `push-${requestId}` });
+    if (ctx.mail) await ctx.noticeMailQueue.add('mail', { userId, requestId }, { jobId: `mail-${requestId}` });
   };
 
   route('GET', '/v1/vault/nodes', null, async ({ vault }) => ({ nodes: await nodesOf(vault) }));
