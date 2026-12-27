@@ -25,8 +25,7 @@ dependencies {
     api(libs.kotlinx.serialization.json)
     api(libs.kotlinx.coroutines.core)
     api(libs.okhttp)
-    // PC 의 Ed25519 서명 확인(minSdk 26 의 JCA 에는 없다).
-    implementation(libs.bouncycastle)
+    implementation(project(":crypto"))
 
     testImplementation(libs.junit)
     testImplementation(libs.okhttp.mockwebserver)

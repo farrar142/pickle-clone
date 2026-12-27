@@ -32,6 +32,8 @@ jobs:
       scripts: ${{ github.event_name == 'pull_request' || inputs.scripts }}
       server: ${{ steps.changed.outputs.server || inputs.server }}
       app: ${{ steps.changed.outputs.app || inputs.app }}
+      # 아이폰 잡은 app 잡과 함께 돈다. 저장소 변수 PICKLE_IOS 가 false 면 끈다(macOS 러너는 비공개 저장소에서 과금된다).
+      ios: ${{ (steps.changed.outputs.app || inputs.app) == 'true' && vars.PICKLE_IOS != 'false' }}
       start: ${{ steps.changed.outputs.start }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
@@ -67,6 +69,7 @@ jobs:
       - run: bash scripts/ci/promote_test.sh
       - run: bash scripts/ci/merge_test.sh
       - run: bash scripts/ci/changed_test.sh
+      - run: bash scripts/ci/openssl_latest_test.sh
       - run: bash scripts/ci/apk_plan_test.sh
       - run: bash scripts/ci/apk_identity_test.sh
       - run: bash scripts/ci/check_public_test.sh
@@ -254,6 +257,33 @@ jobs:
           retention-days: 30
           overwrite: true
 
+  # 아이폰: libcrypto 를 만들고 공통 코드를 시뮬레이터에서 시험한 뒤 앱까지 빌드한다. 통과 기록은 app 잡의 것을 함께 쓴다
+  # (기록은 실행 전체가 성공해야 믿는다, checked.sh).
+  ios:
+    needs: plan
+    if: needs.plan.outputs.skip != 'true' && needs.plan.outputs.ios == 'true'
+    runs-on: macos-26
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: android
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: ./.github/actions/gradle-cache
+        with:
+          mode: use
+      - uses: ./.github/actions/ios-cache
+        with:
+          mode: use
+      - run: ./gradlew --no-daemon :crypto:iosSimulatorArm64Test :vault:iosSimulatorArm64Test :designsystem:iosSimulatorArm64Test :interpreter:iosSimulatorArm64Test :vault:linkDebugTestIosArm64
+      - run: xcodebuild -project ../iosApp/iosApp.xcodeproj -target iosApp -sdk iphonesimulator -configuration Debug ARCHS=arm64 build
+
   # 내 서버: 빈 기계에서 start.sh 하나로 띄우고 가입·채팅까지. 그 길의 파일을 바꾼 PR 에서만 돈다.
   start:
     needs: plan
@@ -292,7 +322,7 @@ jobs:
 
   # 필수 검사로 걸 이름. 건너뛰기로 했으면 앞 잡이 없어도 초록, 아니면 모두 success 여야 초록.
   pr-check:
-    needs: [plan, scripts, server, e2e, app, start]
+    needs: [plan, scripts, server, e2e, app, ios, start]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -306,19 +336,22 @@ jobs:
           WANT_SCRIPTS: ${{ needs.plan.outputs.scripts }}
           WANT_SERVER: ${{ needs.plan.outputs.server }}
           WANT_APP: ${{ needs.plan.outputs.app }}
+          WANT_IOS: ${{ needs.plan.outputs.ios }}
           WANT_START: ${{ needs.plan.outputs.start }}
           SCRIPTS: ${{ needs.scripts.result }}
           SERVER: ${{ needs.server.result }}
           E2E: ${{ needs.e2e.result }}
           APP: ${{ needs.app.result }}
+          IOS: ${{ needs.ios.result }}
           START: ${{ needs.start.result }}
         run: |
-          echo "plan=$PLAN skip=$SKIP scripts=$SCRIPTS server=$SERVER e2e=$E2E(want=$WANT_SERVER) app=$APP(want=$WANT_APP) start=$START(want=$WANT_START)"
+          echo "plan=$PLAN skip=$SKIP scripts=$SCRIPTS server=$SERVER e2e=$E2E(want=$WANT_SERVER) app=$APP(want=$WANT_APP) ios=$IOS(want=$WANT_IOS) start=$START(want=$WANT_START)"
           [ "$PLAN" = success ] || exit 1
           [ "$SKIP" = true ] && exit 0
           [ "$WANT_SCRIPTS" != true ] || [ "$SCRIPTS" = success ] || exit 1
           [ "$WANT_SERVER" != true ] || { [ "$SERVER" = success ] && [ "$E2E" = success ]; } || exit 1
           [ "$WANT_APP" != true ] || [ "$APP" = success ] || exit 1
+          [ "$WANT_IOS" != true ] || [ "$IOS" = success ] || exit 1
           [ "$WANT_START" != true ] || [ "$START" = success ]
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         if: github.event_name == 'pull_request'

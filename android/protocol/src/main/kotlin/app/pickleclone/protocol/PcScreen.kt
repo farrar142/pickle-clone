@@ -1,12 +1,11 @@
 package app.pickleclone.protocol
 
+import app.pickleclone.crypto.ed25519Verify
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import org.bouncycastle.crypto.params.Ed25519PublicKeyParameters
-import org.bouncycastle.crypto.signers.Ed25519Signer
 import java.util.Base64
 
 /*
@@ -134,11 +133,7 @@ fun verifiedByPc(publicKey: String, text: String, signature: String): Boolean = 
     val der = Base64.getUrlDecoder().decode(publicKey)
     // Ed25519 SPKI 는 12바이트 머리와 32바이트 열쇠다.
     require(der.size == 44)
-    val signer = Ed25519Signer()
-    signer.init(false, Ed25519PublicKeyParameters(der, 12))
-    val bytes = text.toByteArray()
-    signer.update(bytes, 0, bytes.size)
-    signer.verifySignature(Base64.getUrlDecoder().decode(signature))
+    ed25519Verify(der.copyOfRange(12, 44), text.toByteArray(), Base64.getUrlDecoder().decode(signature))
 }.getOrDefault(false)
 
 /** 다루는 프로그램 하나. */

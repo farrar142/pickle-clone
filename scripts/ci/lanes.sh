@@ -3,7 +3,7 @@
 
 is_doc() {
   case "$1" in
-    server/* | android/* | schema/*) return 1 ;;
+    server/* | android/* | iosApp/* | schema/*) return 1 ;;
     # 서버 시험(devLlmExamples.test.ts)이 읽는 문서는 검사한다.
     README.md | docs/dev-llm.md) return 1 ;;
     *.md | docs/*) return 0 ;;
@@ -20,7 +20,7 @@ lane_of() {
     scripts/staging/* | start.sh | docker-compose*.yml | deploy/*) echo server ;;
     README.md | docs/dev-llm.md) echo server ;;
     server/* | pc/* | package.json | pnpm-*.yaml | tsconfig*.json | eslint.config.* | .dockerignore | compose.yaml) echo server ;;
-    android/*) echo app ;;
+    android/* | iosApp/*) echo app ;;
     voice-gateway/*) echo scripts ;;
     *) echo both ;; # schema/·scripts/ci/·.github/ 와 모르는 파일
   esac

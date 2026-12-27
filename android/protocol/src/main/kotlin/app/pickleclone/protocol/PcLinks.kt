@@ -1,9 +1,8 @@
 package app.pickleclone.protocol
 
+import app.pickleclone.crypto.randomBytes
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import java.security.MessageDigest
-import java.security.SecureRandom
 
 /**
  * 이 폰이 등록한 PC 하나. 명령 카드의 PC 이름과 승인 가능 여부는 서버가 준 글이 아니라 여기서 정한다(명세 08 §8).
@@ -64,7 +63,6 @@ class PcLinks(
 ) {
     // 상한 번호가 겹치지 않게 서명은 하나씩 한다.
     private val signing = Mutex()
-    private val random = SecureRandom()
 
     suspend fun list(): ApiResult<List<PcItem>> = when (val r = service.list()) {
         is ApiResult.Ok -> ApiResult.Ok(r.value.map { PcItem(it, record(it)) })
@@ -99,7 +97,7 @@ class PcLinks(
 
     /** 프로그램 하나를 끈다. 이 폰이 등록 때 받은 PC 열쇠로 답을 확인한 뒤에만 [PcRevoke.Revoked] 다. */
     suspend fun revokeApp(item: PcItem, appId: String): PcRevoke {
-        val nonce = base64Url(ByteArray(16).also(random::nextBytes))
+        val nonce = base64Url(randomBytes(16))
         val reply = (service.revokeApp(item.view.id, appId, nonce) as? ApiResult.Ok)?.value ?: return PcRevoke.Failed
         return when (reply.status) {
             "pending" -> PcRevoke.Pending
@@ -119,7 +117,7 @@ class PcLinks(
     /** 카드의 창 그림. 못 받았거나 서명에 담긴 [sha256] 과 다르면 null. */
     suspend fun preview(id: String, sha256: String): ByteArray? {
         val bytes = (service.preview(id) as? ApiResult.Ok)?.value ?: return null
-        return bytes.takeIf { base64Url(MessageDigest.getInstance("SHA-256").digest(it)) == sha256 }
+        return bytes.takeIf { base64Url(app.pickleclone.crypto.sha256(it)) == sha256 }
     }
 
     suspend fun commands(id: String) = service.commands(id)

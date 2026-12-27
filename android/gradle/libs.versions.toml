@@ -16,6 +16,7 @@ browser = "1.10.0"
 livekit = "2.32.0"
 firebaseBom = "35.3.0"
 bouncycastle = "1.87"
+tink = "1.24.0"
 
 [libraries]
 androidx-activity-compose = { module = "androidx.activity:activity-compose", version.ref = "activityCompose" }
@@ -41,6 +42,7 @@ livekit-android = { module = "io.livekit:livekit-android", version.ref = "liveki
 zxing-core = { module = "com.google.zxing:core", version = "3.5.3" }
 androidx-browser = { module = "androidx.browser:browser", version.ref = "browser" }
 bouncycastle = { module = "org.bouncycastle:bcprov-jdk18on", version.ref = "bouncycastle" }
+tink = { module = "com.google.crypto.tink:tink-android", version.ref = "tink" }
 
 [plugins]
 android-lint = { id = "com.android.lint", version.ref = "agp" }

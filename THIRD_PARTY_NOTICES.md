@@ -6,8 +6,8 @@
 
 | 것 | 위치 | 라이선스 | 저작권 |
 |---|---|---|---|
-| Pretendard 글꼴(APK 에도 들어간다) | `android/designsystem/src/main/res/font` | SIL OFL 1.1 ([전문](android/designsystem/src/main/assets/licenses/Pretendard-OFL.txt)) | Copyright (c) 2021, Kil Hyung-jin |
-| Material Symbols·Material Icons 벡터(APK 에도 들어간다) | 앱의 `res/drawable/ic_*.xml` | Apache 2.0 | Google |
+| Pretendard 글꼴(APK 에도 들어간다) | `android/designsystem/src/commonMain/composeResources/font` | SIL OFL 1.1 ([전문](android/designsystem/src/commonMain/composeResources/files/licenses/Pretendard-OFL.txt)) | Copyright (c) 2021, Kil Hyung-jin |
+| Material Symbols·Material Icons 벡터(APK 에도 들어간다) | `android/designsystem/src/commonMain/composeResources/drawable/ic_*.xml`, 앱의 `res/drawable/ic_*.xml` | Apache 2.0 | Google |
 | Gradle Wrapper | `android/gradlew`, `android/gradlew.bat`, `android/gradle/wrapper` | Apache 2.0 | the original authors |
 | Silero VAD 모델 | `server/apps/worker/assets/silero_vad.onnx` | MIT | Copyright (c) 2020-present Silero Team |
 | Archify 가 만든 그림의 틀과 스크립트 | `docs/diagrams/*.html` | Apache 2.0 | Copyright (c) 2026 tt-a1i (Archify), Copyright (c) 2025 Cocoon AI |
@@ -32,7 +32,16 @@
 |---|---|
 | AndroidX·Jetpack Compose, Kotlin·kotlinx, OkHttp, ZXing, LiveKit Android SDK, Firebase Android SDK | Apache 2.0 (LiveKit 에 든 WebRTC 는 BSD 3-Clause) |
 | Bouncy Castle | [Bouncy Castle License](https://www.bouncycastle.org/licence.html)(MIT 형식) |
+| Tink | Apache 2.0 |
+| Protocol Buffers(Tink 안에 들어 있다) | BSD 3-Clause, Copyright 2008 Google Inc. ([고지](#bsd-3-clause-고지)) |
 | Google Play services(QR 찍기, 키 백업) | 오픈 소스가 아니다. [Android SDK 라이선스 약관](https://developer.android.com/studio/terms) |
+
+### 아이폰 앱
+
+| 것 | 라이선스 | 저작권 |
+|---|---|---|
+| [OpenSSL](https://www.openssl.org) 3.5 `libcrypto`(정적 링크, 빌드 때 공식 소스를 받는다) | Apache 2.0 | The OpenSSL Project Authors |
+| Kotlin·kotlinx | Apache 2.0 | JetBrains 외 |
 
 ### 컨테이너 이미지
 
@@ -48,6 +57,40 @@
 | [Supertonic 3](https://huggingface.co/Supertone/supertonic-3)(Supertone) | [BigScience OpenRAIL-M](https://huggingface.co/Supertone/supertonic-3/blob/main/LICENSE). 용도 제한이 있고, 만든 소리가 기계가 만든 것임을 알려야 한다. 만든 소리의 권리는 주장하지 않는다 |
 
 faster-whisper·CTranslate2·ONNX Runtime·Supertonic 코드는 MIT, 그 밖의 파이썬 꾸러미는 각자의 라이선스를 따른다.
+
+## BSD 3-Clause 고지
+
+### Protocol Buffers
+
+```
+Copyright 2008 Google Inc.  All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are
+met:
+
+    * Redistributions of source code must retain the above copyright
+notice, this list of conditions and the following disclaimer.
+    * Redistributions in binary form must reproduce the above
+copyright notice, this list of conditions and the following disclaimer
+in the documentation and/or other materials provided with the
+distribution.
+    * Neither the name of Google Inc. nor the names of its
+contributors may be used to endorse or promote products derived from
+this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+"AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+```
 
 ## MIT 고지
 

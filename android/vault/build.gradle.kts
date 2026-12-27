@@ -3,31 +3,48 @@ import java.net.URI
 import java.security.MessageDigest
 
 plugins {
-    alias(libs.plugins.android.library)
+    alias(libs.plugins.kotlin.multiplatform)
+    alias(libs.plugins.android.kotlin.multiplatform.library)
+    alias(libs.plugins.android.lint)
     alias(libs.plugins.kotlin.serialization)
-}
-
-android {
-    namespace = "app.pickleclone.vault"
-    compileSdk = 36
-
-    defaultConfig {
-        minSdk = 26
-        consumerProguardFiles("consumer-rules.pro")
-    }
-
-    testOptions {
-        unitTests.isIncludeAndroidResources = true
-    }
-
-    compileOptions {
-        sourceCompatibility = JavaVersion.VERSION_17
-        targetCompatibility = JavaVersion.VERSION_17
-    }
 }
 
 kotlin {
     jvmToolchain(17)
+
+    android {
+        namespace = "app.pickleclone.vault"
+        compileSdk = 36
+        minSdk = 26
+        withHostTest { isIncludeAndroidResources = true }
+        optimization {
+            consumerKeepRules.publish = true
+            consumerKeepRules.files.add(file("consumer-rules.pro"))
+        }
+    }
+
+    iosSimulatorArm64()
+    iosArm64()
+    applyDefaultHierarchyTemplate()
+
+    sourceSets {
+        matching { it.name.startsWith("ios") }.configureEach { languageSettings.optIn("kotlinx.cinterop.ExperimentalForeignApi") }
+        commonMain.dependencies {
+            api(project(":crypto"))
+            api(libs.kotlinx.serialization.json)
+        }
+        androidMain.dependencies {
+            implementation(libs.bouncycastle)
+            implementation(libs.play.services.auth.blockstore)
+        }
+        commonTest.dependencies {
+            implementation(kotlin("test"))
+        }
+        getByName("androidHostTest").dependencies {
+            implementation(libs.junit)
+            implementation(libs.robolectric)
+        }
+    }
 }
 
 // 업스트림 벡터는 저장소에 두지 않고 vault-node 와 같은 고정 커밋에서 받는다. UPSTREAM_VECTORS 로 받아 둔 파일을 줄 수 있다.
@@ -71,22 +88,12 @@ val fetchUpstreamVectors = tasks.register("fetchUpstreamVectors") {
     }
 }
 
-val vectorsPath = givenVectors ?: upstreamVectors.get().asFile.absolutePath
 val schemaFixtures = rootProject.layout.projectDirectory.dir("../schema/fixtures/vault")
-
-tasks.withType<Test>().configureEach {
-    dependsOn(fetchUpstreamVectors)
-    systemProperty("vault.vectors", vectorsPath)
-    systemProperty("vault.fixtures", schemaFixtures.asFile.absolutePath)
-    inputs.file(vectorsPath)
-    inputs.dir(schemaFixtures)
-}
-
-dependencies {
-    api(libs.kotlinx.serialization.json)
-    implementation(libs.bouncycastle)
-    implementation(libs.play.services.auth.blockstore)
-
-    testImplementation(libs.junit)
-    testImplementation(libs.robolectric)
-}
+extra["vectorFiles"] = mapOf(
+    "UPSTREAM_JSON" to (givenVectors?.let(::file) ?: upstreamVectors.get().asFile),
+    "BIND_JSON" to schemaFixtures.file("bind.json").asFile,
+)
+extra["vectorPackage"] = "app.pickleclone.vault"
+apply(from = rootProject.file("gradle/vectors.gradle.kts"))
+tasks.named("generateVectors") { dependsOn(fetchUpstreamVectors) }
+kotlin.sourceSets.commonTest { kotlin.srcDir(tasks.named("generateVectors")) }

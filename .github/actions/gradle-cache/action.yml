@@ -19,7 +19,7 @@ runs:
       shell: bash
       env:
         PREFIX: check-gradle-v2-${{ runner.os }}-${{ hashFiles('android/**/*.gradle*', 'android/**/gradle-wrapper.properties', 'android/gradle/*.versions.toml') }}-
-        LIBS: ${{ hashFiles('android/designsystem/**', 'android/protocol/**', 'android/interpreter/**', 'android/storage/**', 'android/vault/**') }}
+        LIBS: ${{ hashFiles('android/designsystem/**', 'android/protocol/**', 'android/interpreter/**', 'android/storage/**', 'android/vault/**', 'android/crypto/**', 'android/ui/**') }}
       run: |
         echo "prefix=$PREFIX" >>"$GITHUB_OUTPUT"
         echo "key=$PREFIX$LIBS" >>"$GITHUB_OUTPUT"
