@@ -34,7 +34,11 @@ import app.pickleclone.vault.Vault
 const val TERMS_VERSION = "2026-12-21"
 
 @Composable
-fun PickleRoot(controller: AppController, notifier: Notifier, vault: Vault? = null, contacts: ContactsUi? = null, onLeaveApp: () -> Unit = rememberLeaveApp(), calls: CallEntry? = null, pcs: PcUi? = null) {
+fun PickleRoot(controller: AppController, notifier: Notifier, vault: Vault? = null, contacts: ContactsUi? = null, onLeaveApp: () -> Unit = rememberLeaveApp(), calls: CallEntry? = null, pcs: PcUi? = null) =
+    SideSafeArea { Screens(controller, notifier, vault, contacts, onLeaveApp, calls, pcs) }
+
+@Composable
+private fun Screens(controller: AppController, notifier: Notifier, vault: Vault?, contacts: ContactsUi?, onLeaveApp: () -> Unit, calls: CallEntry?, pcs: PcUi?) {
     val screen by controller.screen.collectAsState()
     val keepAccess: suspend () -> Unit = remember(vault) { { vault?.keepAccess() } }
     when (val s = screen) {
