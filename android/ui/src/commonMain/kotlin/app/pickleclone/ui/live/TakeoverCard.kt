@@ -1,5 +1,7 @@
 package app.pickleclone.ui.live
 
+import app.pickleclone.ui.NotYetNote
+import app.pickleclone.ui.LocalNotYet
 import app.pickleclone.ui.elapsedMillis
 import kotlin.time.Instant
 import androidx.compose.foundation.layout.Arrangement
@@ -96,7 +98,7 @@ fun TakeoverCard(node: ResolvedNode, now: String, actions: TakeoverCardActions) 
         Column(verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.sm)) {
             val wide = Modifier.fillMaxWidth()
             if (opened) PickleButton(stringResource(Res.string.takeover_done), { if (armed()) actions.onAnswer(requestId, true) }, wide, enabled = idle && armed())
-            PickleButton(
+            if (LocalNotYet.current) NotYetNote(wide) else PickleButton(
                 stringResource(if (opened) Res.string.takeover_continue else Res.string.takeover_open),
                 { if (armed()) actions.onOpen(requestId, host) },
                 wide,

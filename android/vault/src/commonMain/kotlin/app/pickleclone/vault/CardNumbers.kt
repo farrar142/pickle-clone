@@ -50,6 +50,11 @@ fun cardExpired(expiry: String, today: YearMonth): Boolean {
     return YearMonth(if (year < 100) 2000 + year else year, normalized.substringBefore('/').toInt()) < today
 }
 
+/** 입력칸에서 받은 카드. 로그·오류 글에 값이 나오지 않는다. */
+class CardInput(val number: String, val expiry: String, val cvc: String, val holder: String) {
+    override fun toString(): String = "CardInput"
+}
+
 enum class CardField { NUMBER, EXPIRY, CVC, HOLDER }
 
 enum class CardProblem { MISSING, WRONG, EXPIRED }
