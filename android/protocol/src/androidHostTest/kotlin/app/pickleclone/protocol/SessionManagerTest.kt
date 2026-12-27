@@ -8,6 +8,7 @@ import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -61,6 +62,25 @@ class SessionManagerTest {
     fun 갱신_토큰이_거부되면_세션을_지우고_로그아웃_결과() = runBlocking {
         server.enqueue(json("""{"error":{"code":"invalid_refresh","message":"x"}}""", 401))
         assertEquals(RefreshOutcome.SignedOut, manager.refresh("old-access"))
+        assertNull(store.load())
+    }
+
+    private fun unwritable() = SessionManager(
+        PickleApi(server.url("/").toString()),
+        object : SessionStore by store {
+            override fun save(session: StoredSession): Unit = error("쓰기 실패")
+        },
+    )
+
+    @Test
+    fun 세션을_저장하지_못하면_로그인_실패다() {
+        assertFalse(unwritable().signIn(RedeemResponse("a", "r", user = UserSummary("u2", onboardingStep = "done"))))
+    }
+
+    @Test
+    fun 갱신한_세션을_저장하지_못하면_지우고_로그아웃_결과() = runBlocking {
+        server.enqueue(json("""{"accessToken":"a2","refreshToken":"r2"}"""))
+        assertEquals(RefreshOutcome.SignedOut, unwritable().refresh("old-access"))
         assertNull(store.load())
     }
 

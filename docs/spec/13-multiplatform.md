@@ -75,7 +75,8 @@ QR 만들기(zxing)는 공통 라이브러리(qrose)로 바꾼다.
 | Keychain 오류 | 「항목 없음」만 키가 없는 것으로 본다. 잠금 등 다른 오류는 던지고 저장 값을 지우지 않는다 |
 | 값 파일 | `Application Support/pickle/` 아래. 폴더에 `NSURLIsExcludedFromBackupKey` 를 건다 |
 | 앱을 지웠다 다시 깔 때 | Keychain 항목은 남으므로, 설치 표시 파일(`pickle/installed`)이 없으면 남은 키를 지우고 새로 만든다 |
-| Store | `IosSessionStore`(`pickle_session`)·`IosOutboxStore`(`pickle_outbox`)·`IosPcStore`(`pickle_pcs`). 파일과 값 이름, 지우는 범위는 안드로이드와 같다. `PhoneKey`(Secure Enclave)는 PC 화면을 옮길 때 만든다 |
+| Store | `IosSessionStore`(`pickle_session`)·`IosOutboxStore`(`pickle_outbox`)·`IosPcStore`(`pickle_pcs`). 값 이름과 지우는 범위는 안드로이드와 같다. 대화·보관함·번들 캐시는 `pickle_cache` 로 따로 둔다. `PhoneKey`(Secure Enclave)는 PC 화면을 옮길 때 만든다 |
+| 쓰기 실패 | 세션은 던지고 로그인 실패로 다룬다. 캐시는 파일을 버리고, 보낼 글은 앞의 값을 둔다. 둘 다 앱을 죽이지 않는다 |
 
 시뮬레이터 테스트 실행 파일에서는 Keychain 을 쓸 수 없어(`errSecNotAvailable`) 테스트는 메모리 구현을 쓴다. 실제 Keychain 은 `iosApp` 에 연결한 뒤 확인한다.
 
@@ -325,7 +326,8 @@ Ktor 로 바꾸면서 두 엔진에서 같아야 하는 것. 안드로이드의 
 - WebSocket ping 20초(엔진마다 설정).
 - HTTP 디스크 캐시를 끈다(Darwin 의 기본 세션 설정은 캐시를 쓴다).
 - 메시지 크기 상한을 명시한다(Darwin 의 `maximumMessageSize` 기본은 1 MiB).
-- 리다이렉트는 따른다. 연결 10초, 읽기·쓰기는 아무것도 오가지 않는 시간 10초. 입력 카드의 답만 75초.
+- 리다이렉트는 따른다. 301·302·303 은 본문 없는 GET 이 되고 307·308 은 메서드와 본문을 지킨다. 서버가 바뀌면 `Authorization` 을 빼고, https 에서 http 로는 따르지 않는다.
+- 연결 10초, 읽기·쓰기는 아무것도 오가지 않는 시간 10초. 입력 카드의 답만 75초.
 - 한 서버에 동시 요청 64개(Ktor OkHttp 엔진의 비동기 호출은 기본이 5개다).
 - `cancel()` 은 닫는 인사를 주고받지 않고 바로 버리고, 쌓인 말을 내보내지 않는다. Ktor 세션의 취소는 쌓인 말까지 내보내므로 플랫폼마다 소켓을 직접 버린다. 아이폰의 `NSURLSessionWebSocketTask` 는 취소해도 빈 닫기 프레임 하나를 보낸다(답은 기다리지 않는다).
 - 재연결 간격은 1·2·4·8초, 그 뒤 15초.
@@ -334,6 +336,7 @@ Ktor 로 바꾸면서 두 엔진에서 같아야 하는 것. 안드로이드의 
 - `User-Agent` 는 안드로이드 `okhttp/<버전>`, 아이폰 `pickle-ios`.
 - 아이폰의 `connect` 제한은 따로 없다. 아무것도 오가지 않는 시간 10초가 연결에도 걸린다.
 - 아이폰은 쿠키를 저장하지 않는다.
+- 주소 검사는 두 플랫폼이 같은 입력을 같게 거절한다.
 - 네트워크 예외를 분류하고 `CancellationException` 은 삼키지 않는다.
 
 ## 테스트
