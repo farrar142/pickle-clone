@@ -301,11 +301,12 @@ private fun MyList(hasVault: Boolean, peerPages: Set<MyPage>, onOpen: (MyPage) -
         TabTitle(Res.string.tab_my)
         Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())) {
             for ((section, all) in MY_SECTIONS) {
-                val rows = if (notYet) all.filterNot { it.second in NOT_YET_PAGES } else all
+                val rows = all.filterNot { (_, row) ->
+                    (notYet && row in NOT_YET_PAGES) || (row in HIDDEN_UNTIL_READY && row !in peerPages)
+                }
                 if (rows.isEmpty()) continue
                 SectionTitle(stringResource(section))
                 for ((label, row) in rows) {
-                    if (row in HIDDEN_UNTIL_READY && row !in peerPages) continue
                     val open = (hasVault || row !in VAULT_PAGES) && (row !in PEER_PAGES || row in peerPages)
                     MyRow(stringResource(label), if (open) ({ onOpen(row) }) else null)
                 }

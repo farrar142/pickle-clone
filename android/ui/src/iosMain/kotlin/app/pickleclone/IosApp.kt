@@ -1,5 +1,10 @@
 package app.pickleclone
 
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.Modifier
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.uikit.OnFocusBehavior
 import androidx.compose.ui.window.ComposeUIViewController
@@ -98,7 +103,13 @@ class IosApp(
     ) {
         PickleTheme {
             // 알림·보관함·연락처·PC·통화는 아직 없다(#992).
-            CompositionLocalProvider(LocalNotYet provides true) { PickleRoot(controller, Notifier.None) }
+            CompositionLocalProvider(LocalNotYet provides true) {
+                // 아이폰 키보드에는 닫는 키가 없다. 누를 것이 없는 곳을 누르면 닫는다.
+                val focus = LocalFocusManager.current
+                Box(Modifier.pointerInput(focus) { detectTapGestures { focus.clearFocus() } }) {
+                    PickleRoot(controller, Notifier.None)
+                }
+            }
         }
     }
 

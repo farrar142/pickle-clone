@@ -41,6 +41,7 @@ class NotYetTest {
         home()
         rule.onNodeWithText("나의 피클").performClick()
         rule.onNodeWithText("계정 보호").assertExists()
+        rule.onNodeWithText("연결").assertDoesNotExist() // 줄이 다 빠진 묶음은 제목도 없다
         for (hidden in listOf("알림 설정", "결제 수단", "차단한 사람")) rule.onNodeWithText(hidden, substring = true).assertDoesNotExist()
     }
 
