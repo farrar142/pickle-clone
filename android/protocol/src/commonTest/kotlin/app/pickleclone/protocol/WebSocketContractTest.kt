@@ -259,6 +259,7 @@ class WebSocketContractTest {
 
     @Test
     fun cancel_은_답을_기다리지_않고_버리며_쌓인_말을_내보내지_않는다() = runBlocking {
+        val cancelled = CompletableDeferred<Unit>()
         val gone = CompletableDeferred<Pair<Int, List<Int>>>()
         server.handle = { call, _ ->
             call.rawWebSocket {
@@ -266,6 +267,8 @@ class WebSocketContractTest {
                 flush()
                 var texts = 0
                 val closes = mutableListOf<Int>()
+                // 버리기 전에는 읽지 않는다. 테스트 스레드가 늦어도 쌓인 말이 다 나가지 않는다.
+                cancelled.await()
                 runCatching {
                     for (frame in incoming) {
                         if (frame is Frame.Text) texts++
@@ -279,10 +282,12 @@ class WebSocketContractTest {
         val connection = transport().connect(null, "t", listener)
         listener.next()
         val queued = "q".repeat(100 * 1024)
-        repeat(200) { connection.send(queued) }
+        // OkHttp 의 보내기 대기열 상한(16 MiB)을 넘기면 스스로 닫기 시작하므로 그 아래로 쌓는다.
+        repeat(150) { connection.send(queued) }
         connection.cancel()
+        cancelled.complete(Unit)
         val (texts, closes) = withTimeout(5_000) { gone.await() }
-        assertTrue(texts < 200, "$texts")
+        assertTrue(texts < 150, "$texts")
         assertTrue(closes == emptyList<Int>() || closes == cancelCloseFrames, "$closes")
         assertTrue(listener.signals.tryReceive().isFailure)
     }

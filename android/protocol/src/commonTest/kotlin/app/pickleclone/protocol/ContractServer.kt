@@ -33,7 +33,8 @@ class ContractServer : AutoCloseable {
     val seen = Channel<Seen>(Channel.UNLIMITED)
 
     private val server = embeddedServer(CIO, host = "127.0.0.1", port = 0) {
-        install(WebSockets)
+        // 핸들러가 읽지 않으면 소켓에서도 읽지 않는다(기본은 무제한으로 받아 둔다).
+        install(WebSockets) { channels { incoming = bounded(1) } }
         routing {
             route("{...}") {
                 handle {
