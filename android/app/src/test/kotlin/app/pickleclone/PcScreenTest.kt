@@ -1,7 +1,7 @@
 package app.pickleclone
 
 import androidx.compose.ui.test.assertIsEnabled
-import com.google.mlkit.common.MlKitException
+import app.pickleclone.ui.peer.QrScanBlocked
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import androidx.activity.ComponentActivity
@@ -254,7 +254,7 @@ class PcScreenTest {
 
     @Test
     fun 스캐너를_못_쓰면_까닭과_함께_코드를_넣게_한다() {
-        scanner = QrScanner { throw MlKitException("x", MlKitException.CODE_SCANNER_GOOGLE_PLAY_SERVICES_VERSION_TOO_OLD) }
+        scanner = QrScanner { throw QrScanBlocked(R.string.qr_play_services_old) }
         show()
         openPcs()
         tap("PC 추가")

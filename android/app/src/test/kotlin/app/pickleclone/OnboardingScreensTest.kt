@@ -21,6 +21,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import app.pickleclone.designsystem.PickleTheme
 import app.pickleclone.protocol.StoredSession
+import app.pickleclone.ui.Notifier
 import app.pickleclone.ui.PickleRoot
 
 @OptIn(ExperimentalTestApi::class)
@@ -36,7 +37,7 @@ class OnboardingScreensTest {
     private fun open(step: String, pickle: String = "null") {
         fake.on("GET", "/v1/me", """{"user":{"id":"u1"},"pickle":$pickle,"onboardingStep":"$step"}""")
         runBlocking { h.controller.start() }
-        rule.setContent { PickleTheme { PickleRoot(h.controller) } }
+        rule.setContent { PickleTheme { PickleRoot(h.controller, Notifier.None) } }
     }
 
     @Before
@@ -132,7 +133,7 @@ class OnboardingScreensTest {
     fun 로그인_화면에서_시스템_뒤로_가기는_초대_코드_화면으로() {
         runBlocking { h.controller.start() }
         h.store.clear()
-        rule.setContent { PickleTheme { PickleRoot(h.controller) } }
+        rule.setContent { PickleTheme { PickleRoot(h.controller, Notifier.None) } }
         h.controller.haveAccount()
         rule.waitUntilExactlyOneExists(androidx.compose.ui.test.hasText("로그인"), 3000)
         rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
@@ -144,7 +145,7 @@ class OnboardingScreensTest {
         fake.on("GET", "/v1/me", """{"user":{"id":"u1"},"pickle":null,"onboardingStep":"profile"}""")
         runBlocking { h.controller.start() }
         var left = 0
-        rule.setContent { PickleTheme { PickleRoot(h.controller, onLeaveApp = { left++ }) } }
+        rule.setContent { PickleTheme { PickleRoot(h.controller, Notifier.None, onLeaveApp = { left++ }) } }
         text("이름").performTextInput("민수")
         rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
         rule.waitForIdle()

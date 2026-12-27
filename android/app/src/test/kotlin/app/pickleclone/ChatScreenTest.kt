@@ -1,5 +1,8 @@
 package app.pickleclone
 
+import app.pickleclone.ui.LocalNotifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.runtime.Composable
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
 import androidx.lifecycle.LifecycleOwner
@@ -86,8 +89,13 @@ class ChatScreenTest {
         sent: MutableList<String> = mutableListOf(),
         chosen: MutableList<Pair<String, String>> = mutableListOf(),
     ) = rule.setContent {
-        PickleTheme { ChatHomeScreen("삐뺘", state, { sent += it }, { m, c -> chosen += m to c }, {}) }
+        WithNotifier { PickleTheme { ChatHomeScreen("삐뺘", state, { sent += it }, { m, c -> chosen += m to c }, {}) } }
     }
+
+    /** 앱의 루트처럼 푸시 알림을 거두는 쪽을 잇는다. */
+    @Composable
+    private fun WithNotifier(content: @Composable () -> Unit) =
+        CompositionLocalProvider(LocalNotifier provides PushNotifier(LocalContext.current), content = content)
 
     @Test
     fun 채팅에_결과가_보인_작업의_알림은_거두고_나머지는_남긴다() {
@@ -112,7 +120,7 @@ class ChatScreenTest {
         AppForeground.reset()
         PushNotifier(context).handle(mapOf("type" to "task_done", "taskId" to "t1", "cardId" to "c1", "status" to "succeeded"))
         var state by mutableStateOf(ChatState(connection = ConnectionState.Online, loaded = true))
-        rule.setContent { PickleTheme { ChatHomeScreen("삐뺘", state, {}, { _, _ -> }, {}) } }
+        rule.setContent { WithNotifier { PickleTheme { ChatHomeScreen("삐뺘", state, {}, { _, _ -> }, {}) } } }
         rule.waitForIdle()
         assertEquals(listOf("t1"), nm.activeNotifications.map { it.tag })
         val result = ChatItem("m:1", "1", null, "pickle", "text", JsonObject(mapOf("text" to JsonPrimitive("조사 끝"), "taskCardId" to JsonPrimitive("c1"))), 1)
@@ -148,7 +156,7 @@ class ChatScreenTest {
         owner.registry.currentState = Lifecycle.State.RESUMED
         val state = ChatState(items = listOf(phoneResult("p1")), connection = ConnectionState.Online, loaded = true)
         rule.setContent {
-            CompositionLocalProvider(LocalLifecycleOwner provides owner) {
+            CompositionLocalProvider(LocalLifecycleOwner provides owner, LocalNotifier provides PushNotifier(LocalContext.current)) {
                 PickleTheme { ChatHomeScreen("삐뺘", state, {}, { _, _ -> }, {}) }
             }
         }

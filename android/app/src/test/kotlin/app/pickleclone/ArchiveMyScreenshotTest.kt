@@ -1,5 +1,7 @@
 package app.pickleclone
 
+import app.pickleclone.ui.LocalAppVersion
+import androidx.compose.runtime.CompositionLocalProvider
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.view.View
@@ -45,13 +47,15 @@ class ArchiveMyScreenshotTest {
 
     private fun show(archive: ArchiveState = ArchiveState(items = documents, loaded = true), viewer: ViewerState? = null) {
         rule.setContent {
-            PickleTheme {
-                Surface(color = MaterialTheme.colorScheme.background) {
-                    ChatHomeScreen(
-                        "콩이", ChatState(), {}, { _, _ -> }, {}, archive = archive, viewer = viewer,
-                        loadDevices = { listOf(LoggedInDevice("d1", "Pixel 9", "0.1.0", current = true), LoggedInDevice("d2", "SM-S928N", "0.1.0", "2026-12-20T00:00:00Z")) },
-                        notifications = NotificationSetting(save = { false }, loadPeer = { false }),
-                    )
+            CompositionLocalProvider(LocalAppVersion provides BuildConfig.VERSION_NAME) {
+                PickleTheme {
+                    Surface(color = MaterialTheme.colorScheme.background) {
+                        ChatHomeScreen(
+                            "콩이", ChatState(), {}, { _, _ -> }, {}, archive = archive, viewer = viewer,
+                            loadDevices = { listOf(LoggedInDevice("d1", "Pixel 9", "0.1.0", current = true), LoggedInDevice("d2", "SM-S928N", "0.1.0", "2026-12-20T00:00:00Z")) },
+                            notifications = NotificationSetting(save = { false }, loadPeer = { false }),
+                        )
+                    }
                 }
             }
         }

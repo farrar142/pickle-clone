@@ -19,6 +19,8 @@ import kotlinx.serialization.json.contentOrNull
 import app.pickleclone.BuildConfig
 import app.pickleclone.MainActivity
 import app.pickleclone.PickleApp
+import app.pickleclone.ui.NotificationKind
+import app.pickleclone.ui.Notifier
 import app.pickleclone.R
 import app.pickleclone.protocol.CardSnapshot
 
@@ -30,7 +32,7 @@ class PushNotifier(
     /** 그 전화의 받는 화면·통화 화면이 지금 눈앞에 있다. */
     private val phoneOnScreen: (String) -> Boolean = { id -> AppForeground.resumed && (context.applicationContext as? PickleApp)?.calls?.phone?.onScreen(id) == true },
     private val isForeground: () -> Boolean = { AppForeground.isForeground },
-) {
+) : Notifier {
     /** 데이터 메시지를 받았다. 알림을 띄웠으면 true. */
     fun handle(data: Map<String, String>): Boolean {
         val done = TaskDonePush.from(data)
@@ -52,9 +54,22 @@ class PushNotifier(
     }
 
     /** 그 전화의 결과·기록을 앱에서 봤다: 남은 알림을 거두고, 늦게 온 푸시도 띄우지 않는다. */
-    fun seenPhone(phoneCallId: String) {
+    override fun seenPhone(phoneCallId: String) {
         AppForeground.seenPhones += phoneCallId
+        cancelRinging(phoneCallId)
+    }
+
+    override fun cancelRinging(phoneCallId: String) {
         NotificationManagerCompat.from(context).cancel(phoneCallId, PHONE_ID)
+    }
+
+    override fun unblock(kind: NotificationKind): (() -> Unit)? {
+        val channel = when (kind) {
+            NotificationKind.TaskDone -> TASK_DONE_CHANNEL_ID
+            NotificationKind.Peer -> PEER_CHANNEL_ID
+        }
+        val settings = deviceBlock(context, channel) ?: return null
+        return { context.startActivity(settings) }
     }
 
     /**
@@ -107,7 +122,7 @@ class PushNotifier(
     }
 
     /** 채팅에서 본 작업의 끝·피클 대화 알림을 거둔다. 보지 않은 작업의 알림은 남긴다(#339). */
-    fun cancelSeen(cardIds: Set<String>) {
+    override fun cancelSeen(cardIds: Set<String>) {
         if (cardIds.isEmpty()) return
         val nm = context.getSystemService(NotificationManager::class.java)
         for (shown in nm.activeNotifications) {

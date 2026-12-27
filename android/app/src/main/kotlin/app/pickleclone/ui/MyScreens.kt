@@ -1,17 +1,11 @@
 package app.pickleclone.ui
 
-import app.pickleclone.push.deviceBlock
-import app.pickleclone.push.PushNotifier
-import androidx.lifecycle.compose.LifecycleEventEffect
-import androidx.lifecycle.Lifecycle
-import androidx.compose.ui.platform.LocalContext
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -38,8 +32,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.semantics
-import kotlinx.coroutines.launch
-import app.pickleclone.BuildConfig
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import app.pickleclone.R
 import app.pickleclone.designsystem.ButtonKind
 import app.pickleclone.designsystem.Chevron
@@ -50,7 +44,6 @@ import app.pickleclone.designsystem.PickleButton
 import app.pickleclone.designsystem.PickleConfirmDialog
 import app.pickleclone.designsystem.PickleTheme
 import app.pickleclone.designsystem.Progress
-import app.pickleclone.designsystem.ScreenHeader
 import app.pickleclone.designsystem.SectionTitle
 import app.pickleclone.designsystem.SwitchRow
 import app.pickleclone.designsystem.Text
@@ -64,6 +57,7 @@ import app.pickleclone.ui.proactive.CONNECT_PAGE
 import app.pickleclone.ui.proactive.KnownByPickle
 import app.pickleclone.ui.proactive.connectPageTitle
 import app.pickleclone.vault.Vault
+import kotlinx.coroutines.launch
 
 /** 나의 피클에서 들어가는 화면. */
 private enum class MyPage(val title: Int, val parent: MyPage? = null) {
@@ -265,7 +259,7 @@ private fun MyList(hasVault: Boolean, peerPages: Set<MyPage>, onOpen: (MyPage) -
                 modifier = Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal, vertical = PickleTheme.spacing.md),
             )
             Text(
-                BuildConfig.VERSION_NAME,
+                LocalAppVersion.current,
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.align(Alignment.CenterHorizontally).padding(PickleTheme.spacing.lg),
@@ -395,8 +389,8 @@ private fun NotificationPage(setting: NotificationSetting) {
             SettingState.Loading -> Progress(Modifier.align(Alignment.Center))
             SettingState.Failed -> LoadFailed(stringResource(R.string.notifications_error), { attempt++ })
             is SettingState.Loaded -> Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
-                NotificationSwitch(R.string.notifications_task_done, PushNotifier.TASK_DONE_CHANNEL_ID, s.on, setting.save)
-                s.peer?.let { NotificationSwitch(R.string.notifications_peer, PushNotifier.PEER_CHANNEL_ID, it, setting.savePeer) }
+                NotificationSwitch(R.string.notifications_task_done, NotificationKind.TaskDone, s.on, setting.save)
+                s.peer?.let { NotificationSwitch(R.string.notifications_peer, NotificationKind.Peer, it, setting.savePeer) }
             }
         }
     }
@@ -404,10 +398,10 @@ private fun NotificationPage(setting: NotificationSetting) {
 
 /** 누르면 바로 저장하고, 실패하면 이전 값으로 돌린다. 기기에서 막힌 알림은 누르면 그것을 푸는 설정을 연다. */
 @Composable
-private fun NotificationSwitch(label: Int, channelId: String, initial: Boolean, save: suspend (Boolean) -> Boolean) {
-    val context = LocalContext.current
-    var block by remember { mutableStateOf(deviceBlock(context, channelId)) }
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { block = deviceBlock(context, channelId) }
+private fun NotificationSwitch(label: Int, kind: NotificationKind, initial: Boolean, save: suspend (Boolean) -> Boolean) {
+    val notifier = LocalNotifier.current
+    var block by remember { mutableStateOf(notifier.unblock(kind)) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { block = notifier.unblock(kind) }
     var on by remember { mutableStateOf(initial) }
     var saving by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
@@ -416,7 +410,7 @@ private fun NotificationSwitch(label: Int, channelId: String, initial: Boolean, 
         ListRow(
             stringResource(label),
             detail = stringResource(R.string.notifications_device_off),
-            onClick = { context.startActivity(settings) },
+            onClick = settings,
             trailing = { Chevron() },
         )
         return
@@ -440,13 +434,4 @@ private fun NotificationSwitch(label: Int, channelId: String, initial: Boolean, 
         enabled = !saving,
     )
     if (failed) ErrorBox(stringResource(R.string.notifications_save_error), Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal, vertical = PickleTheme.spacing.md))
-}
-
-/** 뒤로 가기와 제목이 있는 하위 화면. */
-@Composable
-internal fun SubPage(title: String, onBack: () -> Unit, content: @Composable () -> Unit) {
-    Column(Modifier.fillMaxSize()) {
-        ScreenHeader(title, onBack = onBack)
-        content()
-    }
 }
