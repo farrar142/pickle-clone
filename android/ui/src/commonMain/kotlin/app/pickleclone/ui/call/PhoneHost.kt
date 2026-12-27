@@ -10,6 +10,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -35,6 +36,9 @@ fun PhoneHost(phone: PhoneCallController, online: Int = 0, questions: List<Phone
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) { phone.check() }
     }
     val ui = phone.state.collectAsState().value ?: return
+    // 입력 중에 와도 키보드가 화면을 가리지 않게 한다.
+    val focus = LocalFocusManager.current
+    LaunchedEffect(ui.phoneCallId) { focus.clearFocus() }
     val notifier = LocalNotifier.current
     // 받는 화면이 보이면 그 전화의 알림을 거둔다. 뒤에 있을 때는 알림이 남는다.
     if (ui.phase == PhonePhase.Ringing) {

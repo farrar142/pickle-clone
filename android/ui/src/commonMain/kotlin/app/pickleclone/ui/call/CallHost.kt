@@ -4,6 +4,8 @@ import org.jetbrains.compose.resources.stringResource
 import app.pickleclone.ui.elapsedMillis
 import app.pickleclone.ui.BackHandler
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.runtime.collectAsState
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import app.pickleclone.call.CallController
@@ -30,6 +32,8 @@ fun CallHost(calls: CallController, now: () -> Long = { elapsedMillis() }) {
             )
         }
         !ui.collapsed -> {
+            val focus = LocalFocusManager.current
+            LaunchedEffect(Unit) { focus.clearFocus() }
             BackHandler(onBack = calls::collapse)
             CallScreen(ui, now, onSpeaker = calls::toggleSpeaker, onMute = calls::toggleMute, onEnd = { calls.end() }, onCollapse = calls::collapse)
         }
