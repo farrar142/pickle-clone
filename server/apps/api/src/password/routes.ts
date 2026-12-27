@@ -11,7 +11,7 @@ import { verifyInviteToken } from '../tokens.js';
 import { AuthCodes, codeMail, equalText, existsMail, newDeviceMail, newRecoveryCodes, sha256, trustDevice, useRecoveryCode, type CodeFlow, type CodePurpose } from './codes.js';
 import { registerAccountRoutes } from './accountRoutes.js';
 import { lockUser } from './cut.js';
-import { AuthLimits, DAY, MINUTE, tooMany } from './limits.js';
+import { clientKey, AuthLimits, DAY, MINUTE, tooMany } from './limits.js';
 import { checkNewPassword, hashPassword, verifyPassword } from './passwords.js';
 
 export const PASSWORD_PROVIDER = 'password';
@@ -79,7 +79,7 @@ export function registerPasswordRoutes(app: FastifyInstance, ctx: AppContext): v
       if (!open) throw inviteRequired();
     }
     if (!mail.healthy) throw mailUnavailable();
-    const wait = await limits.sendWait(email, req.ip);
+    const wait = await limits.sendWait(email, clientKey(req.ip));
     if (wait !== null) throw tooMany(wait);
     if (inviteId && !(await limits.startWithInvite(inviteId, email))) throw new ApiError(409, 'invite_limit', '이 초대 코드로는 더 시작할 수 없어요.');
     if (!(await mail.reserve('signup'))) throw mailUnavailable();
@@ -141,7 +141,7 @@ export function registerPasswordRoutes(app: FastifyInstance, ctx: AppContext): v
     const email = emailOf(b);
     const password = text(b, 'password', 512);
     const device = deviceIn(b);
-    await limits.check('login-ip', req.ip, 100, 15 * MINUTE);
+    await limits.check('login-ip', clientKey(req.ip), 100, 15 * MINUTE);
     const found = await account(email);
     const trustHash = typeof b.trustToken === 'string' && b.trustToken.length <= 100 ? sha256(b.trustToken) : null;
     const mine = and(eq(trustedDevices.userId, found?.userId ?? '00000000-0000-0000-0000-000000000000'), eq(trustedDevices.deviceId, device.id), eq(trustedDevices.tokenHash, trustHash ?? ''));
@@ -149,7 +149,7 @@ export function registerPasswordRoutes(app: FastifyInstance, ctx: AppContext): v
     // 믿는 기기는 주소 한도 대신 토큰의 한도를 쓴다: 남이 틀린 비밀번호를 넣어 주인을 잠그지 못한다.
     if (trusted) await limits.check('login-trust', trustHash!, 10, 15 * MINUTE);
     else {
-      await limits.check('login', `${email} ${req.ip}`, 10, 15 * MINUTE);
+      await limits.check('login', `${email} ${clientKey(req.ip)}`, 10, 15 * MINUTE);
       await limits.check('login-day', email, 100, DAY);
     }
     if (!(await verifyPassword(found?.passwordHash ?? null, password))) throw badLogin();
@@ -170,7 +170,7 @@ export function registerPasswordRoutes(app: FastifyInstance, ctx: AppContext): v
       if (session) return session;
     }
     // 새 기기: 메일 코드. 보내지 못해도 흐름은 만든다(복구 코드).
-    const wait = mail.healthy ? await limits.sendWait(email, req.ip) : null;
+    const wait = mail.healthy ? await limits.sendWait(email, clientKey(req.ip)) : null;
     const send = mail.healthy && wait === null && (await mail.reserve('device'));
     const { flowId, code } = await unchanged((tx) => codes.create(tx, { purpose: 'device', email, deviceId: device.id, userId, send, replace: send }));
     if (send) later(codeMail(email, code), { purpose: 'device', flowId, userId });
@@ -187,7 +187,7 @@ export function registerPasswordRoutes(app: FastifyInstance, ctx: AppContext): v
     const flow = await attempt(req, flowId, 'device', device.id);
     const userId = flow.userId!;
     const at = new Date(now());
-    if (byRecovery) await limits.checkAddressDay('recovery-day', flow.email, req.ip, 10);
+    if (byRecovery) await limits.checkAddressDay('recovery-day', flow.email, clientKey(req.ip), 10);
     else if (!codes.matches(flow, code)) throw codeInvalid();
     const done = await db.transaction(async (tx) => {
       await lockUser(tx, userId);
@@ -223,14 +223,15 @@ function passwordParts(ctx: AppContext, limits: AuthLimits, codes: AuthCodes) {
       return row ?? null;
     },
     /** 코드를 넣는 입구는 모두 IP 횟수를 센다. */
-    codeEntry: (req: FastifyRequest) => limits.check('code-ip', req.ip, 60, 10 * MINUTE),
+    codeEntry: (req: FastifyRequest) => limits.check('code-ip', clientKey(req.ip), 60, 10 * MINUTE),
     /** 주소·IP 마다 하루 50번, 코드 하나에 5번. */
     attempt: async (req: FastifyRequest, flowId: string, purpose: CodePurpose, deviceId: string): Promise<CodeFlow> => {
       const found = await codes.find(db, flowId, purpose, deviceId);
       if (!found) throw codeInvalid();
-      await limits.checkAddressDay('code-day', found.email, req.ip, 50);
       const flow = await codes.attempt(db, flowId, purpose, deviceId);
       if (!flow) throw codeInvalid();
+      // 다 쓴 흐름은 주소의 하루 횟수를 더 쓰지 않는다.
+      await limits.checkAddressDay('code-day', flow.email, clientKey(req.ip), 50);
       return flow;
     },
   };

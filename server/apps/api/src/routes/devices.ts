@@ -45,7 +45,8 @@ export function registerDeviceRoutes(app: FastifyInstance, ctx: AppContext): voi
     }
     const { sessionId, userId } = req.auth!;
     const found = await db.transaction(async (tx) => {
-      const [s] = await tx.select({ deviceId: sessions.deviceId }).from(sessions).where(eq(sessions.id, sessionId)).limit(1);
+      // 잠가 둔다: 겹쳐 온 세션 끊기가 지운 토큰을 다시 쓰지 않는다.
+      const [s] = await tx.select({ deviceId: sessions.deviceId }).from(sessions).where(and(eq(sessions.id, sessionId), isNull(sessions.revokedAt))).for('share').limit(1);
       if (!s?.deviceId) return false;
       await tx.update(devices).set({ fcmToken: null }).where(eq(devices.fcmToken, token));
       const upd = await tx.update(devices).set({ fcmToken: token, lastSeenAt: new Date(now()) }).where(and(eq(devices.id, s.deviceId), eq(devices.userId, userId))).returning({ id: devices.id });
