@@ -16,10 +16,10 @@ describe.skipIf(!exe)('컴퓨터 도구 — 실제 Chromium 에 CDP 로 붙어 �
   let chrome: RunningChromium;
   let site: Awaited<ReturnType<typeof startSite>>;
   let session: BrowserSession;
-  const stored: Array<{ kind: string; size: number; seq: number }> = [];
+  const stored: Array<{ kind: string; size: number; seq: number; text: string }> = [];
   const outputs: OutputStore = {
     async put(o) {
-      stored.push({ kind: o.kind, size: o.data.byteLength, seq: o.seq });
+      stored.push({ kind: o.kind, size: o.data.byteLength, seq: o.seq, text: new TextDecoder().decode(o.data) });
       return `outputs/${o.taskId}/${o.seq}.${o.kind}`;
     },
   };
@@ -68,6 +68,15 @@ describe.skipIf(!exe)('컴퓨터 도구 — 실제 Chromium 에 CDP 로 붙어 �
     expect(again.text).not.toContain('창이 닫혀');
     // 새 창이 늦게 붙으면 다음 시험이 연 화면 대신 이 창을 읽는다.
     await expect.poll(async () => (await session.info()).url).toBe(`${site.origin}/login`);
+  });
+
+  it('저장하는 읽기 결과의 첫 줄에 제목과 쿼리·조각 없는 주소를 가려서 남기고, 모델에게 주는 글은 그대로다', async () => {
+    const url = `${site.origin}/key/fake-secret-value?token=abc#part`;
+    await tools.execute('browser_open', { url }, { seq: 201 });
+    const read = await tools.execute('browser_read', {}, { seq: 202 });
+    const [first, ...rest] = stored.find((x) => x.seq === 202)!.text.split('\n');
+    expect(first).toBe(`열쇠 •••• — ${site.origin}/key/••••`);
+    expect(read.text).toBe(`열쇠 •••• — ${site.origin}/key/••••?token=abc#part\n${rest.join('\n')}`);
   });
 
   it('열기 → 읽기 → 입력 → 클릭 → 스크린샷 → 파일 쓰기', async () => {

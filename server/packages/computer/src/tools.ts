@@ -1,5 +1,5 @@
 import { PENDING_FRAMES_NOTE } from './notes.js';
-import { BrowserSession, BrowserToolError, PageStalledError } from './browser.js';
+import { bare, BrowserSession, BrowserToolError, PageStalledError } from './browser.js';
 import { writeTaskFile, type ComputerFs } from './fs.js';
 import { normalizeTaskPath, PathRejected } from './paths.js';
 import { receiptsIn } from './receipt.js';
@@ -117,7 +117,9 @@ export class ComputerTools {
         const r = await browser.read(i.scope);
         seePage(r.url);
         const snapshot = await this.redact(r.snapshot);
-        const data = new TextEncoder().encode(snapshot);
+        // 모델이 어느 주소의 화면을 받았는지 나중에 볼 수 있게 저장에만 첫 줄을 더한다(쿼리·조각 제외).
+        const head = await this.redact(`${r.title} — ${bare(r.url)}`);
+        const data = new TextEncoder().encode(`${head}\n${snapshot}`);
         const outputRef = await outputs.put({ taskId, seq: ctx.seq, kind: 'a11y', mime: 'text/plain; charset=utf-8', data });
         const cut = snapshot.length > MODEL_TEXT_LIMIT;
         const body = cut ? `${snapshot.slice(0, MODEL_TEXT_LIMIT)}\n…(길어서 여기까지만 보였다. scope 로 일부를 다시 읽는다)` : snapshot;

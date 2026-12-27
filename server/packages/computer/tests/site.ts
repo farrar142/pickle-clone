@@ -14,6 +14,8 @@ export async function startSite(): Promise<{ origin: string; hits: string[]; sto
       res.end(page('가게', `<h1>가게</h1><button onclick="window.open('/login')">로그인 창</button>`));
     } else if (u.pathname === '/login') {
       res.end(page('로그인 창', '<button onclick="window.close()">마치기</button>'));
+    } else if (u.pathname.startsWith('/key/')) {
+      res.end(page('열쇠 fake-secret-value', '<input type="password" aria-label="열쇠" value="fake-secret-value">'));
     } else if (u.pathname === '/about') {
       res.end(page('소개 페이지', '<h1>소개</h1><p>피클 시험용 사이트입니다.</p>'));
     } else if (u.pathname === '/order') {

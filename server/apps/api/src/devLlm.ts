@@ -82,7 +82,7 @@ async function answer(res: ServerResponse, request: LlmRequest, blocks: Block[],
 
 /**
  * 실제 모델 없이 피클의 흐름을 시험하는 Anthropic Messages API 흉내(개발·스테이징 전용).
- * 상태는 요청에서만 읽고 서버에 두지 않는다. 받은 내용은 어디에도 적지 않는다.
+ * 상태는 요청에서만 읽고 서버에 두지 않는다. 받은 내용은 적지 않는다(멈출 때 화면의 경로만 남긴다).
  */
 export async function startDevLlm(o: DevLlmOptions) {
   const server = createServer((req, res) => {
