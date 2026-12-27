@@ -20,7 +20,7 @@ kotlin {
 
     sourceSets {
         matching { it.name.startsWith("ios") }.configureEach { languageSettings.optIn("kotlinx.cinterop.ExperimentalForeignApi") }
-        androidMain.dependencies {
+        commonMain.dependencies {
             implementation(project(":protocol"))
         }
         iosMain.dependencies {
