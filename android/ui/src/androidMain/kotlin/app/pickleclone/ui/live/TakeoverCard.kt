@@ -1,5 +1,7 @@
 package app.pickleclone.ui.live
 
+import app.pickleclone.ui.elapsedMillis
+import kotlin.time.Instant
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -41,7 +43,6 @@ import app.pickleclone.ui.resources.takeover_unknown_host
 import app.pickleclone.ui.resources.takeover_warning
 import app.pickleclone.ui.resources.vault_update_app
 import org.jetbrains.compose.resources.stringResource
-import java.time.Instant
 
 internal const val TAKEOVER_NODE = "Takeover"
 
@@ -54,7 +55,7 @@ data class TakeoverCardActions(
     /** 이 앱이 열어 본 화면의 마감(요청별). 넘겨받은 카드에는 서버의 `holdUntil` 이 없다. */
     val countdowns: Map<String, LiveCountdown> = emptyMap(),
     /** [LiveCountdown.endsAtMs] 의 시계. */
-    val clock: () -> Long = { android.os.SystemClock.elapsedRealtime() },
+    val clock: () -> Long = { elapsedMillis() },
 )
 
 /**
@@ -139,4 +140,4 @@ internal fun SendFailed(done: Boolean, modifier: Modifier = Modifier, onRetry: (
 
 /** `holdUntil` 까지 남은 초. 읽을 수 없으면 null(그리는 중의 오류가 앱을 죽이지 않게). */
 private fun secondsBetween(now: String, until: String): Long? =
-    runCatching { (Instant.parse(until).toEpochMilli() - Instant.parse(now).toEpochMilli()).coerceAtLeast(0) / 1000 }.getOrNull()
+    runCatching { (Instant.parse(until).toEpochMilliseconds() - Instant.parse(now).toEpochMilliseconds()).coerceAtLeast(0) / 1000 }.getOrNull()

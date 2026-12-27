@@ -408,7 +408,6 @@
     <string name="memories_source_gmail">지메일</string>
     <string name="memories_source_naver">네이버</string>
     <string name="memories_source_calendar">캘린더</string>
-    <string name="memories_date_pattern">M월 d일</string>
     <string name="peer_inbox">새 요청·전화 기록</string>
     <string name="peer_inbox_empty">새로 온 대화가 없어요</string>
     <string name="peer_add">연락처에 추가</string>

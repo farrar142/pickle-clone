@@ -1,5 +1,11 @@
 package app.pickleclone.ui.proactive
 
+import app.pickleclone.ui.monthDayWithYear
+import app.pickleclone.ui.monthDayTime
+import app.pickleclone.ui.localOf
+import kotlinx.datetime.LocalDate
+import kotlin.time.Instant
+import kotlin.time.Clock
 import app.pickleclone.ui.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
@@ -136,10 +142,6 @@ import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringArrayResource
 import org.jetbrains.compose.resources.stringResource
-import java.time.Instant
-import java.time.LocalDate
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
 import org.jetbrains.compose.resources.StringResource
 
 internal const val SCHEDULES_READY = true
@@ -523,16 +525,13 @@ private fun cycleText(rule: ScheduleRule): String = when (rule.every) {
 /** 올해면 해를 빼고 보인다. */
 private fun dayText(date: String): String {
     val day = runCatching { LocalDate.parse(date) }.getOrNull() ?: return date
-    return (if (day.year == LocalDate.now().year) MONTH_DAY else YEAR_MONTH_DAY).format(day)
+    return day.monthDayWithYear()
 }
-
-private val MONTH_DAY = DateTimeFormatter.ofPattern("M월 d일")
-private val YEAR_MONTH_DAY = DateTimeFormatter.ofPattern("yyyy년 M월 d일")
 
 @Composable
 internal fun untilText(nextAt: String?): String? {
     val at = nextAt?.let { runCatching { Instant.parse(it) }.getOrNull() } ?: return null
-    return when (val left = remaining(at.toEpochMilli() - System.currentTimeMillis())) {
+    return when (val left = remaining(at.toEpochMilliseconds() - Clock.System.now().toEpochMilliseconds())) {
         Remaining.Soon -> stringResource(Res.string.schedules_soon)
         is Remaining.Minutes -> stringResource(Res.string.schedules_in_minutes, left.n)
         is Remaining.Hours -> stringResource(Res.string.schedules_in_hours, left.n)
@@ -540,10 +539,8 @@ internal fun untilText(nextAt: String?): String? {
     }
 }
 
-private val RUN_TIME = DateTimeFormatter.ofPattern("M월 d일 HH:mm")
-
 internal fun localTime(iso: String?): String =
-    iso?.let { runCatching { RUN_TIME.format(Instant.parse(it).atZone(ZoneId.systemDefault())) }.getOrNull() }.orEmpty()
+    iso?.let { localOf(it)?.monthDayTime() }.orEmpty()
 
 internal fun runKind(status: String): ResultKind = when (status) {
     "succeeded", "delivered" -> ResultKind.Succeeded

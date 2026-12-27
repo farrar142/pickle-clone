@@ -1,7 +1,5 @@
 package app.pickleclone.ui.proactive
 
-import android.net.Uri
-import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -22,7 +20,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
+import app.pickleclone.ui.rememberOpenLink
 import app.pickleclone.designsystem.ButtonKind
 import app.pickleclone.designsystem.ErrorBox
 import app.pickleclone.designsystem.PickleButton
@@ -87,7 +85,7 @@ private val SECTIONS = listOf(
 @Composable
 internal fun ConnectConsent(vault: Vault, request: ConnectRequest, onStarted: () -> Unit) {
     val server = LocalProactive.current.server ?: return
-    val context = LocalContext.current
+    val openLink = rememberOpenLink()
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
     var accessOff by remember { mutableStateOf(false) }
@@ -105,7 +103,7 @@ internal fun ConnectConsent(vault: Vault, request: ConnectRequest, onStarted: ()
         vault.keepAccess()?.let { return failed(it) }
         when (val r = server.connect.start(request)) {
             is ConnectStart.Open -> {
-                CustomTabsIntent.Builder().build().launchUrl(context, Uri.parse(r.url))
+                openLink(r.url)
                 onStarted()
             }
             is ConnectStart.Failed -> when (r.code) {

@@ -1,5 +1,8 @@
 package app.pickleclone.live
 
+import app.pickleclone.chunkedByCodePoints
+import app.pickleclone.takeCodePoints
+
 import kotlin.math.abs
 import kotlin.math.hypot
 import kotlinx.serialization.json.JsonPrimitive
@@ -31,8 +34,7 @@ const val PASTE_PER_SECOND = 50
 
 /** 붙여넣기를 500자까지, 1초에 보낼 50자씩으로 나눈다. 글자(code point)를 쪼개지 않는다. */
 fun pasteChunks(text: String): List<String> {
-    val points = text.codePoints().limit(PASTE_MAX.toLong()).toArray()
-    return points.indices.step(PASTE_PER_SECOND).map { String(points, it, minOf(PASTE_PER_SECOND, points.size - it)) }
+    return text.takeCodePoints(PASTE_MAX).chunkedByCodePoints(PASTE_PER_SECOND)
 }
 
 data class Point(val x: Float, val y: Float)

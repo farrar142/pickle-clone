@@ -1,5 +1,7 @@
 package app.pickleclone.ui.peer
 
+import app.pickleclone.ui.monthDay
+import app.pickleclone.ui.localOf
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -45,11 +47,7 @@ import app.pickleclone.ui.resources.invite_link_until
 import app.pickleclone.ui.resources.list_failed
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
-import java.time.Instant
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
 
-private val DAY = DateTimeFormatter.ofPattern("M월 d일")
 
 /**
  * 「초대 링크 만들기」: 만들자마자 공유한다. 코드는 이때만 내려온다(명세 05 §12).
@@ -140,7 +138,7 @@ internal fun InviteLinksPage(ui: ContactsUi) {
                 )
             }
             for (link in active) {
-                val until = DAY.format(Instant.parse(link.expiresAt).atZone(ZoneId.systemDefault()))
+                val until = localOf(link.expiresAt)?.date?.monthDay().orEmpty()
                 ListRow(stringResource(Res.string.invite_link_until, until), trailing = {
                     PickleButton(
                         stringResource(Res.string.invite_link_revoke),

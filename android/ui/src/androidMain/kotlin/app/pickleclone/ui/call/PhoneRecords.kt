@@ -1,5 +1,7 @@
 package app.pickleclone.ui.call
 
+import app.pickleclone.ui.monthDayTime
+import app.pickleclone.ui.localOf
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -100,14 +102,9 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import org.jetbrains.compose.resources.stringResource
-import java.time.Instant
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
-import java.util.Locale
 import org.jetbrains.compose.resources.StringResource
 
 private const val TITLE_MAX = 40
-private val TIME = DateTimeFormatter.ofPattern("M월 d일 HH:mm", Locale.KOREAN)
 
 /** 결과 말풍선의 「대화 보기」가 그 전화 기록을 연다. null 이면 단추가 없다. */
 val LocalOpenPhoneRecord = compositionLocalOf<((String) -> Unit)?> { null }
@@ -187,7 +184,7 @@ private fun PhoneRow(call: PhoneCall, onOpen: (String) -> Unit) {
             Text(call.name, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
         }
         val status = statusText(call.status)?.let { stringResource(it) }
-        val time = runCatching { TIME.format(Instant.parse(call.calledAt ?: call.createdAt).atZone(ZoneId.systemDefault())) }.getOrNull()
+        val time = localOf(call.calledAt ?: call.createdAt)?.monthDayTime()
         Text(listOfNotNull(status, time).joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }

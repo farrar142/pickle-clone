@@ -26,6 +26,7 @@ kotlin {
         commonMain.dependencies {
             api(project(":vault"))
             api(libs.kotlinx.datetime)
+            implementation(libs.compose.lifecycle)
             api(project(":designsystem"))
             api(project(":protocol"))
             implementation(project(":crypto"))

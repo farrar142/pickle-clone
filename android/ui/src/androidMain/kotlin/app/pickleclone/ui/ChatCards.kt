@@ -1,5 +1,8 @@
 package app.pickleclone.ui
 
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Instant
+import kotlin.time.Clock
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -78,15 +81,12 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
-import java.time.Instant
-import java.time.ZoneOffset
-import java.time.format.DateTimeFormatter
 
 /** 채팅 안 카드가 쓰는 것: 번들 모음, 지금(서버 시각 기준), 카드 안 동작. */
 data class CardsUi(
     val bundles: Map<String, Bundle> = emptyMap(),
     /** 식의 `now`(ISO 8601 UTC). 1초마다 바뀐다. */
-    val now: String = NOW_FORMAT.format(Instant.EPOCH),
+    val now: String = utcMillisText(Instant.fromEpochMilliseconds(0)),
     val onOpenArtifact: (artifactId: String, name: String?) -> Unit = { _, _ -> },
     val onAnswerPermission: (requestId: String, optionId: String) -> Unit = { _, _ -> },
     /** 입력 카드(`SecretForm`)가 쓰는 금고. 없으면 그 카드는 「앱을 업데이트해 주세요」다. */
@@ -98,14 +98,12 @@ data class CardsUi(
     val holdMillis: Long = CARD_HOLD_MS,
 )
 
-private val NOW_FORMAT: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'").withZone(ZoneOffset.UTC)
-
 /**
  * 채팅에 있는 카드의 번들을 받아 두고(처음 쓸 때와 연결이 새로 붙을 때마다 ETag 로 확인), 1초마다 `now` 를 서버 시각으로 맞춰 올린다.
  * 카드가 하나도 없으면 시계를 돌리지 않는다. 시험은 [deviceNow] 로 시각을 정한다.
  */
 @Composable
-fun rememberCardsUi(state: ChatState, store: BundleStore, deviceNow: () -> Instant = Instant::now): CardsUi {
+fun rememberCardsUi(state: ChatState, store: BundleStore, deviceNow: () -> Instant = { Clock.System.now() }): CardsUi {
     val bundles = remember { mutableStateMapOf<String, Bundle>() }
     val refs = state.items.mapNotNull { it.bundleRef }.toSet()
     refs.forEach { ref ->
@@ -123,7 +121,7 @@ fun rememberCardsUi(state: ChatState, store: BundleStore, deviceNow: () -> Insta
             delay(1000)
         }
     }
-    return CardsUi(bundles, NOW_FORMAT.format(now.plusMillis(offset)))
+    return CardsUi(bundles, utcMillisText(now + offset.milliseconds))
 }
 
 /** 번들과 상태가 다 있을 때만 그린다 — 빈 말풍선을 만들지 않는다. */

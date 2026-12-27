@@ -13,7 +13,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.systemGestureExclusion
+import app.pickleclone.codePointLength
+import app.pickleclone.takeCodePoints
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -33,7 +34,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import app.pickleclone.designsystem.ButtonKind
@@ -258,7 +258,7 @@ private fun AccessSettings(vault: Vault, log: AccessReport, scope: CoroutineScop
                 valueRange = 1f..30f,
                 enabled = !busy,
                 // 양 끝의 손잡이는 뒤로 가기 제스처 영역에 든다. 화면 끝까지 빼지 않으면 끄는 것이 뒤로 가기가 된다.
-                modifier = Modifier.systemGestureExclusion { Rect(-edge, 0f, it.size.width + edge, it.size.height.toFloat()) }.testTag(ACCESS_DAYS_TAG),
+                modifier = Modifier.excludeSideGestures(edge).testTag(ACCESS_DAYS_TAG),
                 // 가는 선과 둥근 손잡이.
                 thumb = { Box(Modifier.size(thumb).background(MaterialTheme.colorScheme.primary, PickleTheme.shapes.pill)) },
                 track = { state ->
@@ -438,8 +438,7 @@ fun rowDetail(memo: String): String {
 private fun shortTask(title: String): String {
     val plain = title.replace(ADDRESS, " ").replace(SYMBOLS, "").replace(SPACES, " ").trim()
     val name = plain.ifEmpty { title }
-    val length = name.codePointCount(0, name.length)
-    return if (length <= TASK_MAX) name else name.substring(0, name.offsetByCodePoints(0, TASK_MAX)).trimEnd() + "…"
+    return if (name.codePointLength() <= TASK_MAX) name else name.takeCodePoints(TASK_MAX).trimEnd() + "…"
 }
 
 private const val TASK_MAX = 24

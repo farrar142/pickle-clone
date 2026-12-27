@@ -1,5 +1,6 @@
 package app.pickleclone.ui
 
+import app.pickleclone.codePointLength
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -232,7 +233,7 @@ private fun connectionText(pc: PcItem): String {
     return "$off · " + stringResource(Res.string.devices_last_seen, seen)
 }
 
-private fun validName(name: String) = name.isNotEmpty() && name.codePointCount(0, name.length) <= MAX_PC_NAME && name.none { it.isISOControl() }
+private fun validName(name: String) = name.isNotEmpty() && name.codePointLength() <= MAX_PC_NAME && name.none { it.isISOControl() }
 
 @Composable
 private fun AddPc(ui: PcUi, taken: List<String>, onAdded: () -> Unit) {

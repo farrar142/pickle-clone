@@ -1,5 +1,6 @@
 package app.pickleclone.ui.proactive
 
+import kotlin.uuid.Uuid
 import app.pickleclone.ui.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -74,7 +75,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
-import java.util.UUID
 import org.jetbrains.compose.resources.StringResource
 
 internal const val EXPLORE_READY = true
@@ -198,7 +198,7 @@ fun ExploreTab(title: StringResource, pickleName: String, onOpenChat: () -> Unit
             starting = true
             error = null
             scope.launch {
-                val clientId = clientIds.getOrPut(opened.id) { UUID.randomUUID().toString() }
+                val clientId = clientIds.getOrPut(opened.id) { Uuid.random().toString() }
                 val result = server.sessions.authorized { server.api.startExplore(it, opened.id, clientId) }
                 starting = false
                 if (result is ApiResult.Ok) {

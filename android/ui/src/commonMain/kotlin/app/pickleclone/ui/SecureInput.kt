@@ -1,13 +1,5 @@
 package app.pickleclone.ui
 
-import android.app.Activity
-import android.content.Context
-import android.content.ContextWrapper
-import android.view.View
-import android.view.Window
-import android.view.WindowManager
-import android.view.inputmethod.EditorInfo
-import android.view.inputmethod.InputConnection
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -16,16 +8,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.InterceptPlatformTextInput
-import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.platform.PlatformTextInputMethodRequest
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.error
@@ -35,57 +22,21 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.input.VisualTransformation
-import java.util.WeakHashMap
 import app.pickleclone.designsystem.PickleTheme
 import app.pickleclone.designsystem.Text
 
-/** 창마다 지금 몇 곳이 캡처 금지를 요청하고 있는지. 마지막 하나가 나갈 때 푼다. */
-private val secured = WeakHashMap<Window, Int>()
-
-tailrec fun Context.activity(): Activity? = when (this) {
-    is Activity -> this
-    is ContextWrapper -> baseContext.activity()
-    else -> null
-}
-
-/** 이것이 화면에 있는 동안 `FLAG_SECURE` 를 걸고 Autofill 에서 뺀다(명세 §2·§10). */
+/** 이것이 화면에 있는 동안 화면 캡처를 막고 Autofill 에서 뺀다(명세 §2·§10). */
 @Composable
-fun SecureScreen() = Secured(blockAutofill = true)
+expect fun SecureScreen()
 
+/** 안의 입력칸에서 키보드 학습을 끈다. */
 @Composable
-actual fun CaptureBlock() = Secured(blockAutofill = false)
-
-@Composable
-private fun Secured(blockAutofill: Boolean) {
-    val view = LocalView.current
-    DisposableEffect(view) {
-        val window = view.context.activity()?.window
-        val autofill = view.importantForAutofill
-        if (blockAutofill) view.importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
-        if (window != null) {
-            secured[window] = (secured[window] ?: 0) + 1
-            window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
-        }
-        onDispose {
-            if (window != null) {
-                val left = (secured[window] ?: 1) - 1
-                if (left > 0) {
-                    secured[window] = left
-                } else {
-                    secured.remove(window)
-                    window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
-                    view.importantForAutofill = autofill
-                }
-            }
-        }
-    }
-}
+internal expect fun NoKeyboardLearning(content: @Composable () -> Unit)
 
 /**
  * 비밀이나 아이디를 넣는 칸. 키보드 학습을 끄고, 글자를 고를 수 없어 복사·잘라내기 메뉴가 없다.
  * 값은 부른 쪽이 `remember` 로만 들고 있는다.
  */
-@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 fun SecureField(
     value: String,
@@ -102,18 +53,7 @@ fun SecureField(
 ) {
     var field by remember { mutableStateOf(TextFieldValue(value)) }
     val shown = if (field.text == value) field else TextFieldValue(value, TextRange(value.length))
-    InterceptPlatformTextInput(
-        interceptor = { request, next ->
-            next.startInputMethod(
-                object : PlatformTextInputMethodRequest {
-                    override fun createInputConnection(outAttributes: EditorInfo): InputConnection =
-                        request.createInputConnection(outAttributes).also {
-                            outAttributes.imeOptions = outAttributes.imeOptions or EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
-                        }
-                },
-            )
-        },
-    ) {
+    NoKeyboardLearning {
         Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.xs)) {
             // 이름은 칸의 접근성 이름으로 한 번만 읽는다.
             Text(label, Modifier.clearAndSetSemantics {}, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelMedium)

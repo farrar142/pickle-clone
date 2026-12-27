@@ -1,5 +1,6 @@
 package app.pickleclone.ui.peer
 
+import app.pickleclone.ui.thisYear
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.material3.MaterialTheme
@@ -13,7 +14,6 @@ import app.pickleclone.designsystem.PickleTheme
 import app.pickleclone.designsystem.Text
 import app.pickleclone.protocol.PeerProposal
 import app.pickleclone.protocol.PeerRow
-import java.time.Year
 import androidx.compose.material3.Text as AnnotatedText
 import app.pickleclone.ui.resources.peer_arrow
 import app.pickleclone.ui.resources.Res
@@ -25,12 +25,12 @@ private val STARTS_AT = Regex("""(\d{4})년 (\d+월 \d+일) \((.)\) (\d\d:\d\d)"
 data class StartsAt(val year: Int, val day: String, val weekday: String, val time: String) {
     private fun prefix(thisYear: Int) = if (year == thisYear) "" else "${year}년 "
 
-    fun date(thisYear: Int = Year.now().value) = "${prefix(thisYear)}$day ($weekday)"
+    fun date(thisYear: Int = thisYear()) = "${prefix(thisYear)}$day ($weekday)"
 
     /** 요일 없이 한 줄 요약에 쓰는 꼴. */
-    fun short(thisYear: Int = Year.now().value) = "${prefix(thisYear)}$day $time"
+    fun short(thisYear: Int = thisYear()) = "${prefix(thisYear)}$day $time"
 
-    fun full(thisYear: Int = Year.now().value) = "${date(thisYear)} $time"
+    fun full(thisYear: Int = thisYear()) = "${date(thisYear)} $time"
 }
 
 fun parseStartsAt(value: String): StartsAt? =
@@ -43,7 +43,7 @@ internal fun PeerProposal.startsAt(): StartsAt? = startsAtOf(rows)
 /** 값이 바뀐 자리: 앞에 함께 쓰는 말, 지난 값, 새 값. 날짜가 같으면 시각만 견준다. */
 data class Changed(val same: String, val from: String, val to: String)
 
-fun changed(from: String, to: String, thisYear: Int = Year.now().value): Changed {
+fun changed(from: String, to: String, thisYear: Int = thisYear()): Changed {
     val a = parseStartsAt(from)
     val b = parseStartsAt(to)
     if (a == null || b == null) return Changed("", from, to)

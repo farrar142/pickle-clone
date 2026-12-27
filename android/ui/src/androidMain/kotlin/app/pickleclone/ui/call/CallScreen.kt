@@ -172,7 +172,7 @@ internal fun elapsed(since: Long?, now: () -> Long): String {
         }
     }
     val seconds = if (since == null) 0 else ((time - since) / 1_000).coerceAtLeast(0)
-    return "%d:%02d".format(seconds / 60, seconds % 60)
+    return "${seconds / 60}:${(seconds % 60).toString().padStart(2, '0')}"
 }
 
 @OptIn(ExperimentalLayoutApi::class)

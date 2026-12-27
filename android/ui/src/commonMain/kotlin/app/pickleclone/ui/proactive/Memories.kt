@@ -1,5 +1,8 @@
 package app.pickleclone.ui.proactive
 
+import kotlinx.datetime.LocalDate
+import app.pickleclone.ui.localOf
+import app.pickleclone.ui.monthDay
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -53,7 +56,6 @@ import app.pickleclone.ui.resources.Res
 import app.pickleclone.ui.resources.cancel
 import app.pickleclone.ui.resources.memories_confirm
 import app.pickleclone.ui.resources.memories_confirmed
-import app.pickleclone.ui.resources.memories_date_pattern
 import app.pickleclone.ui.resources.memories_delete
 import app.pickleclone.ui.resources.memories_delete_all
 import app.pickleclone.ui.resources.memories_delete_all_confirm
@@ -74,10 +76,6 @@ import app.pickleclone.ui.resources.rules_paused
 import app.pickleclone.ui.resources.rules_resume
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
-import java.time.Instant
-import java.time.LocalDate
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
 import org.jetbrains.compose.resources.StringResource
 
 internal const val MEMORIES_READY = true
@@ -300,14 +298,6 @@ private fun sourceName(source: String): String = when (source) {
     else -> source
 }
 
-@Composable
-private fun day(at: String): String {
-    val pattern = stringResource(Res.string.memories_date_pattern)
-    return runCatching { DateTimeFormatter.ofPattern(pattern).withZone(ZoneId.systemDefault()).format(Instant.parse(at)) }.getOrDefault("")
-}
+private fun day(at: String): String = localOf(at)?.date?.monthDay().orEmpty()
 
-@Composable
-private fun eventDay(date: String): String {
-    val pattern = stringResource(Res.string.memories_date_pattern)
-    return runCatching { DateTimeFormatter.ofPattern(pattern).format(LocalDate.parse(date)) }.getOrDefault("")
-}
+private fun eventDay(date: String): String = runCatching { LocalDate.parse(date).monthDay() }.getOrDefault("")
