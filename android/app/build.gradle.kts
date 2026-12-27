@@ -187,7 +187,6 @@ dependencies {
     implementation(project(":interpreter"))
     implementation(project(":storage"))
     implementation(project(":vault"))
-    implementation(platform(libs.compose.bom))
     implementation(libs.androidx.activity.compose)
     implementation(libs.compose.ui)
     implementation(libs.compose.material3)
@@ -208,7 +207,6 @@ dependencies {
     // 가짜 금고 노드가 명령을 풀고 답에 서명한다.
     testImplementation(libs.bouncycastle)
     testImplementation(libs.kotlinx.coroutines.test)
-    testImplementation(platform(libs.compose.bom))
     testImplementation(libs.compose.ui.test.junit4)
     debugImplementation(libs.compose.ui.test.manifest)
 }

@@ -11,7 +11,7 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -65,7 +65,7 @@ private const val LATER = 1_798_171_200_000L
 @Config(sdk = [35], qualifiers = "w360dp-h800dp-xhdpi")
 class PcScreenCardTest {
     @get:Rule
-    val rule = createAndroidComposeRule<ComponentActivity>(screenEffects())
+    val rule = createAndroidComposeRule<ComponentActivity>()
 
     /** 가짜 창 그림: 제목 띠, 글 칸, 「보내기」 단추. */
     private val window: ByteArray by lazy {

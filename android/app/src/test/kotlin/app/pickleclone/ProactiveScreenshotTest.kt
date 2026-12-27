@@ -15,7 +15,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import java.io.File
@@ -57,7 +57,7 @@ import org.robolectric.shadows.ShadowDialog
 @Config(sdk = [35], qualifiers = "w412dp-h915dp-xhdpi")
 class ProactiveScreenshotTest {
     @get:Rule
-    val rule = createAndroidComposeRule<ComponentActivity>(screenEffects())
+    val rule = createAndroidComposeRule<ComponentActivity>()
 
     private val server = FakeServer()
     private val node = FakeVault(server)

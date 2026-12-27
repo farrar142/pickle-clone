@@ -12,7 +12,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isEnabled
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -51,7 +51,7 @@ import java.io.File
 @Config(sdk = [35], qualifiers = "w360dp-h800dp-xhdpi")
 class VaultScreenshotTest {
     @get:Rule
-    val rule = createAndroidComposeRule<ComponentActivity>(screenEffects())
+    val rule = createAndroidComposeRule<ComponentActivity>()
 
     private val server = FakeServer()
     private val node = FakeVault(server)
