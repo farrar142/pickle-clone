@@ -64,7 +64,7 @@ minio_id=$("${compose[@]}" ps -q minio)
 
 # 업스트림 벡터는 저장소에 두지 않고 고정 커밋에서 받는다.
 commit=$(cat "$here/upstream-commit")
-curl -fsSL "https://raw.githubusercontent.com/pickle-com/credential-enclave/$commit/protocol/vectors.json" -o "$tmp/vectors.json"
+curl -fsSL --retry 5 "https://raw.githubusercontent.com/pickle-com/credential-enclave/$commit/protocol/vectors.json" -o "$tmp/vectors.json"
 
 cd "$root"
 UPSTREAM_VECTORS=$tmp/vectors.json \
