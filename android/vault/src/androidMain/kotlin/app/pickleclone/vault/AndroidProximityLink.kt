@@ -2,6 +2,7 @@ package app.pickleclone.vault
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothGatt
 import android.bluetooth.BluetoothGattCallback
@@ -18,7 +19,10 @@ import android.bluetooth.le.ScanCallback
 import android.bluetooth.le.ScanFilter
 import android.bluetooth.le.ScanResult
 import android.bluetooth.le.ScanSettings
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.location.LocationManager
 import android.os.Build
@@ -74,9 +78,15 @@ class AndroidProximityLink(context: Context) : ProximityLink {
                 value: ByteArray?,
             ) {
                 // 16바이트는 기본 MTU 에 들어가 나눠 쓸 일이 없다. 응답 없는 쓰기도 받지 않는다.
-                val accepted = characteristic.uuid == PROOF && !preparedWrite && responseNeeded && value != null && service.write(offset, value)
-                if (responseNeeded) {
-                    server?.sendResponse(device, requestId, if (accepted) BluetoothGatt.GATT_SUCCESS else BluetoothGatt.GATT_WRITE_NOT_PERMITTED, offset, null)
+                val respond = { accepted: Boolean ->
+                    if (responseNeeded) {
+                        server?.sendResponse(device, requestId, if (accepted) BluetoothGatt.GATT_SUCCESS else BluetoothGatt.GATT_WRITE_NOT_PERMITTED, offset, null)
+                    }
+                }
+                if (characteristic.uuid == PROOF && !preparedWrite && responseNeeded && value != null) {
+                    service.write(offset, value, respond)
+                } else {
+                    respond(false)
                 }
             }
 
@@ -93,6 +103,7 @@ class AndroidProximityLink(context: Context) : ProximityLink {
 
         val opened = manager.openGattServer(context, callback) ?: unsupported()
         server = opened
+        val off = watchOff(manager, failed)
         try {
             val gattService = BluetoothGattService(uuid, BluetoothGattService.SERVICE_TYPE_PRIMARY)
             gattService.addCharacteristic(
@@ -117,6 +128,7 @@ class AndroidProximityLink(context: Context) : ProximityLink {
             )
             service.awaitVerifiedOr(failed)
         } finally {
+            context.unregisterReceiver(off)
             runCatching { advertiser.stopAdvertising(advertising) }
             runCatching { opened.close() }
         }
@@ -130,13 +142,14 @@ class AndroidProximityLink(context: Context) : ProximityLink {
         }
         val scanner = manager.adapter.bluetoothLeScanner ?: unsupported()
         val found = Channel<BluetoothDevice>(Channel.CONFLATED)
+        val failed = CompletableDeferred<ProximityException>()
         val callback = object : ScanCallback() {
             override fun onScanResult(callbackType: Int, result: ScanResult) {
                 found.trySend(result.device)
             }
 
             override fun onScanFailed(errorCode: Int) {
-                found.close(ProximityException(ProximityException.Reason.FAILED))
+                failed.complete(ProximityException(ProximityException.Reason.FAILED))
             }
         }
         scanner.startScan(
@@ -144,9 +157,11 @@ class AndroidProximityLink(context: Context) : ProximityLink {
             ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build(),
             callback,
         )
+        val off = watchOff(manager, failed)
         try {
-            exchangeWithFound(found, { connect(it, UUID.fromString(serviceUuid)) }, exchange)
+            untilFailure(failed) { exchangeWithFound(found, { connect(it, UUID.fromString(serviceUuid)) }, exchange) }
         } finally {
+            context.unregisterReceiver(off)
             runCatching { scanner.stopScan(callback) }
         }
     }
@@ -218,13 +233,28 @@ class AndroidProximityLink(context: Context) : ProximityLink {
 
         override fun onCharacteristicWrite(gatt: BluetoothGatt, characteristic: BluetoothGattCharacteristic, status: Int) = complete(status)
 
-        override fun close() {
+        override suspend fun close() {
             gatt?.let {
                 runCatching { it.disconnect() }
                 runCatching { it.close() }
             }
             gatt = null
         }
+    }
+
+    /** 블루투스가 꺼지면 [failed] 를 `OFF` 로 채운다. 돌려준 receiver 는 부른 쪽이 푼다. */
+    private fun watchOff(manager: BluetoothManager, failed: CompletableDeferred<ProximityException>): BroadcastReceiver {
+        val off = { failed.complete(ProximityException(ProximityException.Reason.OFF)) }
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) {
+                val state = intent.getIntExtra(BluetoothAdapter.EXTRA_STATE, BluetoothAdapter.ERROR)
+                if (state == BluetoothAdapter.STATE_TURNING_OFF || state == BluetoothAdapter.STATE_OFF) off()
+            }
+        }
+        context.registerReceiver(receiver, IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED))
+        // 등록하기 전에 꺼졌으면 알림이 오지 않는다.
+        if (!manager.adapter.isEnabled) off()
+        return receiver
     }
 
     private fun ready(vararg permissions: String): BluetoothManager {
