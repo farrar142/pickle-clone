@@ -39,7 +39,9 @@ change() { # 파일... — 바꾸고 커밋, 끝나면 base 로 되돌린다
 reset() { git reset -q --hard "$base"; }
 
 check '바뀐 것 없음은 전체' 'docs_only=false server=true app=true start=true'
-change docs/b.md README.md; check '문서만' 'docs_only=true server=false app=false'; reset
+change docs/b.md voice-gateway/README.md; check '문서만' 'docs_only=true server=false app=false'; reset
+change README.md; check '서버 시험이 읽는 README 는 서버 잡' 'docs_only=false server=true app=false'; reset
+change docs/dev-llm.md docs/c.md; check '서버 시험이 읽는 dev-llm 문서는 서버 잡' 'docs_only=false server=true app=false'; reset
 change server/apps/api/a.ts; check '서버만' 'docs_only=false server=true app=false'; reset
 change server/README.md; check 'server 안 md 는 문서가 아니다' 'docs_only=false server=true app=false'; reset
 change android/app/a.kt; check '앱만' 'docs_only=false server=false app=true'; reset
