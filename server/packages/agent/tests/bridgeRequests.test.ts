@@ -79,6 +79,7 @@ const kinds: Array<[string, Call]> = [
   ['전화번호 출처 판정', (router) => agent.phoneSourceAllowed(router, { contact: '바른치과', number: '02-345-6789', url: 'https://dental.example/', title: '바른치과', text: '예약 전화 02-345-6789' })],
   ['실제 전화의 긍정 판정', (router) => agent.classifyPhoneReply(router, { said: '3시 맞을까요?', heard: '네' })],
   ['실제 전화의 거절 판정', (router) => agent.classifyPhoneRefusal(router, ['다시 전화하지 마세요'])],
+  ['상대가 끊은 통화의 판정', (router) => agent.classifyPhoneEnding(router, { kind: 'book', purpose: '예약', lines: [{ n: 1, speaker: 'other', text: '그날은 어려워요' }] }, AbortSignal.timeout(5_000))],
   ['나가는 말 검사', (router) => agent.checkOutbound(router, { text: '안녕하세요', never: [], note: '', owner: [] })],
 ];
 
@@ -108,7 +109,7 @@ describe('모델 다리의 요청 해석기', () => {
       'packages/agent/src/peer.ts': 1,
       'packages/agent/src/phone.ts': 2,
       'packages/agent/src/reader.ts': 1,
-      'packages/agent/src/realPhoneTalk.ts': 2,
+      'packages/agent/src/realPhoneTalk.ts': 3,
       'packages/agent/src/turn.ts': 1,
     });
   });
