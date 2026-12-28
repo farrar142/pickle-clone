@@ -173,6 +173,7 @@ describe('통화 API', () => {
     const calling = await phone('calling', callId);
     const active = await phone('active', callId);
     const queued = await phone('queued', null);
+    await activateCall({ db: h.t.db, redis: h.redis }, callId, h.clock.now);
     await me.call('POST', `/v1/calls/${callId}/end`);
     const got = new Map((await h.t.db.select().from(phoneCalls)).map((p) => [p.id, [p.status, p.outcome]]));
     expect(got.get(calling)).toEqual(['failed', null]);

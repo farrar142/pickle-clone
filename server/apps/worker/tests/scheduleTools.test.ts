@@ -67,11 +67,11 @@ describe('대화의 예약 도구', () => {
     const [s] = await mine(userId);
     expect(s).toMatchObject({ kind: 'task', madeBy: 'user', instruction: NEWS, title: NEWS });
     expect(await bubbles(userId)).toEqual([{ text: `예약했어요: ${NEWS} · 매일 09:00 · 다음 12월 23일 (수) 09:00`, scheduleId: s!.id }]);
-    expect(scripted.seen.at(-1)!.system).toContain(`[예약 ${s!.id}] 「${NEWS}」 · 매일 09:00`);
 
     // 같은 말을 다시 해도 하나다.
     await say(userId, { text: `매일 9시에 ${NEWS}` }, 'create_schedule', { quotes: [NEWS], rule: daily });
     expect(await mine(userId)).toHaveLength(1);
+    expect(scripted.seen.at(-1)!.system).toContain(`[예약 ${s!.id}] 「${NEWS}」 · 매일 09:00`);
   });
 
   it('시각을 되묻고 받은 답에서 앞의 말을 옮길 수 있다', async () => {
@@ -140,6 +140,20 @@ describe('대화의 예약 도구', () => {
     expect(await run(`매일 9시에 ${NEWS}`, [made('a', NEWS)], [made('b', NEWS)])).toEqual([`예약했어요: ${NEWS}`]);
     expect(await run(`매일 9시에 ${NEWS}`, [made('a', NEWS)], [bad])).toEqual([`예약했어요: ${NEWS}`]);
     expect(await run(`매일 9시에 ${NEWS}`, [bad], [made('a', NEWS)])).toEqual([`예약했어요: ${NEWS}`]);
+  });
+
+  it('만든 뒤에 모델을 다시 불러 「이미 있다」고 답하지 않는다', async () => {
+    const userId = await newUser();
+    const calls = scripted.seen.length;
+    await say(userId, { text: `매일 9시에 ${NEWS}` }, 'create_schedule', { quotes: [NEWS], rule: daily });
+    expect(scripted.seen.length).toBe(calls + 1);
+  });
+
+  it('남은 부탁이 있어 이어 부를 때, 방금 만든 것을 또 만들면 이미 있었다고 알리지 않는다', async () => {
+    const other = '환율 알려 줘';
+    expect(await run(`매일 9시에 ${NEWS} 그리고 ${other}`, [made('a', NEWS)], [made('b', NEWS)])).toEqual([`예약했어요: ${NEWS}`]);
+    expect(scripted.seen.at(-1)!.json).toContain('방금 만들었다');
+    expect(scripted.seen.at(-1)!.json).not.toContain('같은 예약이 이미 있어');
   });
 
   it('하나는 만들고 다른 하나가 실패하면 실패한 것을 말한다', async () => {

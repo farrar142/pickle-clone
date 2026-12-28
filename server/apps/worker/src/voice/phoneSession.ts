@@ -20,7 +20,7 @@ import { userIdentity, type RoomSession, type SpeechToText, type SttSession, typ
 import { createOutboundGuard } from '../peer/speaker.js';
 import { Conversation, PHRASES, type Clock, type TurnRequest } from './conversation.js';
 import { resultOf } from './phoneResult.js';
-import { PHONE_SCRIPT_LINES } from './phoneScripts.js';
+import { phoneScriptLines } from './phoneScripts.js';
 import { SentenceBuffer } from './text.js';
 import { transcriber } from './transcriber.js';
 import type { CallTurnDeps } from './turn.js';
@@ -310,7 +310,7 @@ export async function runPhoneSession(deps: PhoneSessionDeps, call: { userId: st
 
   /** 대본: 정해 둔 상대 말을 글 그대로 넣는다. */
   async function runScript(script: PhoneScript): Promise<void> {
-    for (const line of PHONE_SCRIPT_LINES[script]) {
+    for (const line of phoneScriptLines(script, termsText)) {
       await gate;
       if (over) return;
       if (script === 'hangup') {
