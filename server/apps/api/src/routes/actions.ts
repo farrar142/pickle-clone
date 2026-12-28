@@ -1,6 +1,7 @@
 // 확인 카드의 승인·닫기 `/v1/actions/{id}/approve|dismiss`(명세 06 §11, #474).
 // 일정 넣기는 worker 의 `connect` 작업이 한다(api 는 비밀 보관에서 값을 열 수 없다).
 // 연습 전화 카드의 승인은 전화를 줄 세운다(명세 07 §8, #518).
+import { isPracticePhone } from '@pickle/protocol';
 import { and, eq, ne } from 'drizzle-orm';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { calls, cards, pendingActions, phoneCalls } from '@pickle/db';
@@ -58,7 +59,7 @@ export function registerActionRoutes(app: FastifyInstance, ctx: AppContext): voi
     const userId = req.auth!.userId;
     const { id } = req.params as { id: string };
     const version = (req.body as { version?: unknown } | null)?.version;
-    const phoneOn = ctx.calls.phoneLine !== 'off';
+    const phoneOn = isPracticePhone(ctx.calls.phoneLine);
     if ((!ctx.connect.enabled && !phoneOn) || !UUID.test(id)) throw notFound();
     if (!Number.isInteger(version)) throw new ApiError(400, 'invalid_request', '요청이 올바르지 않아요.');
     const [kind] = await db.select({ kind: pendingActions.kind }).from(pendingActions).where(and(eq(pendingActions.id, id), eq(pendingActions.userId, userId)));

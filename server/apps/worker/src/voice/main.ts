@@ -14,6 +14,7 @@ import { createCallTurn } from './turn.js';
 import { loadSileroVad } from './vad.js';
 
 const settings = loadCallSettings(process.env);
+if (settings.phoneInvalid.length > 0) console.warn(`[phone] 회선 값이 빠졌거나 틀려 전화를 끕니다: ${settings.phoneInvalid.join(', ')}`);
 console.log(JSON.stringify({ event: 'voice_start', enabled: settings.enabled }));
 if (!settings.enabled) {
   // 꺼진 배포에서 컨테이너가 다시 뜨기를 되풀이하지 않게 가만히 있는다.

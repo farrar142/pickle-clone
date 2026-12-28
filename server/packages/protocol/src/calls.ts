@@ -1,8 +1,9 @@
 // 통화·연습 전화의 설정·한도·API·카드 상태(명세 07).
 
 import type { PendingActionState } from './connect.js';
+import { loadPhoneSettings, type PhonePlanSettings, type PhoneSipSettings } from './phoneSettings.js';
 
-export type PhoneLineMode = 'off' | 'practice' | 'stub';
+export type PhoneLineMode = 'off' | 'practice' | 'stub' | 'sip';
 export type VoiceTtsProvider = 'mac' | 'edge';
 
 /** 바깥 합성(Edge TTS)의 목소리. */
@@ -45,8 +46,14 @@ export interface CallSettings {
   /** `enabled` 일 때만 값이 있다. */
   livekit: LiveKitSettings | null;
   gateway: { url: string; token: string } | null;
-  /** 통화가 꺼져 있으면 `off`. */
+  /** 통화가 꺼져 있거나 `sip` 값이 덜 찼으면 `off`. */
   phoneLine: PhoneLineMode;
+  /** `phoneLine` 이 `sip` 일 때만 값이 있다. */
+  phoneSip: PhoneSipSettings | null;
+  /** 실제 전화의 한도(명세 14 §10). */
+  phonePlan: PhonePlanSettings;
+  /** `PHONE_LINE=sip` 인데 빠졌거나 틀린 환경값의 이름. */
+  phoneInvalid: string[];
   /** 개발용 받는 화면(`/__dev/phone`)의 토큰. `stub` 이고 `PHONE_STUB_ALLOW=1` 일 때만. */
   phoneStubToken: string | null;
   /** `POST /__dev/calls/{id}/say`. */
@@ -60,14 +67,16 @@ export function loadCallSettings(env: Record<string, string | undefined>): CallS
   const gateway = { url: get('VOICE_API_URL').replace(/\/+$/, ''), token: get('VOICE_API_TOKEN') };
   const enabled = get('CALLS_ENABLED') === '1' && [...Object.values(livekit), ...Object.values(gateway)].every((v) => v !== '');
   const max = Number(get('CALLS_MAX_CONCURRENT'));
-  const line = get('PHONE_LINE');
-  const phoneLine: PhoneLineMode = enabled && (line === 'practice' || line === 'stub') ? line : 'off';
+  const { phoneLine, phoneSip, phonePlan, phoneInvalid } = loadPhoneSettings(env, enabled);
   return {
     enabled,
     maxConcurrent: Number.isInteger(max) && max > 0 ? max : 1,
     livekit: enabled ? livekit : null,
     gateway: enabled ? gateway : null,
     phoneLine,
+    phoneSip,
+    phonePlan,
+    phoneInvalid,
     phoneStubToken: phoneLine === 'stub' && get('PHONE_STUB_ALLOW') === '1' ? get('PHONE_STUB_TOKEN') || null : null,
     devVoice: get('DEV_VOICE_ALLOW') === '1',
     ttsProvider: get('VOICE_TTS_PROVIDER') === 'mac' ? 'mac' : 'edge',
@@ -92,7 +101,20 @@ export const CALL_LIMITS = {
   phonePerDay: 10,
 } as const;
 
-export const CALL_KINDS = ['user', 'phone'] as const;
+/** 실제 전화의 고정 한도(명세 14 §10). 월 분과 사용자 하루 통수는 환경값(`CallSettings.phonePlan`)이다. */
+export const REAL_PHONE_LIMITS = {
+  maxMinutes: 5,
+  /** 남은 분이 이보다 적으면 걸지 않는다. */
+  minReserveMinutes: 2,
+  sameNumberPerDay: 3,
+  ringMs: 60_000,
+  ownerAnswerMs: 30_000,
+} as const;
+
+/** 앱이 상대 역할을 받는 연습 전화의 방식. */
+export const isPracticePhone = (mode: PhoneLineMode): boolean => mode === 'practice' || mode === 'stub';
+
+export const CALL_KINDS = ['user', 'phone', 'inbound'] as const;
 export type CallKind = (typeof CALL_KINDS)[number];
 export const CALL_STATUSES = ['starting', 'active', 'ended'] as const;
 export type CallStatus = (typeof CALL_STATUSES)[number];
@@ -115,9 +137,11 @@ export interface CallJoinResponse {
   token: string;
 }
 
-export const PHONE_CALL_STATUSES = ['awaiting_approval', 'queued', 'calling', 'active', 'waiting_owner', 'completed', 'no_answer', 'declined', 'failed', 'cancelled'] as const;
+export const PHONE_CALL_STATUSES = ['awaiting_approval', 'scheduled', 'queued', 'calling', 'dialing', 'active', 'waiting_owner', 'completed', 'no_answer', 'declined', 'failed', 'cancelled'] as const;
 export type PhoneCallStatus = (typeof PHONE_CALL_STATUSES)[number];
-export type PhoneOutcome = 'done' | 'not_done' | 'needs_owner' | 'cut';
+export type PhoneOutcome = 'done' | 'not_done' | 'needs_owner' | 'cut' | 'refused' | 'identity_required' | 'voicemail' | 'ars_failed' | 'wrong_number' | 'no_speech';
+export type PhoneCallKind = 'book' | 'change' | 'cancel' | 'ask' | 'tell';
+export type PhoneNumberSource = 'user' | 'web';
 export type PhoneAgreed = 'yes' | 'no' | 'unclear';
 
 /** 확정해도 되는 조건. 자유 글 칸은 없다. */
@@ -126,6 +150,10 @@ export interface PhoneTerms {
   time?: string;
   people?: number;
   name?: string;
+  /** 날짜 후보(실제 전화). */
+  dates?: string[];
+  /** `time` 부터 이 시각까지(실제 전화). */
+  timeTo?: string;
 }
 
 export interface PhoneResult {

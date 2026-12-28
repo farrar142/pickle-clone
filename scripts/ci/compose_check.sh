@@ -7,7 +7,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
-# 1) .env.example 키 == 첫 조각 명세 §11 + 둘째 조각 명세 §13·넷째 조각 명세 §11·여섯째 조각 명세 §14·일곱째 조각 명세 §16·여덟째 조각 명세 §17·아홉째 조각 명세 §5·§7·열째 조각 명세 §12·열한째 조각 명세 §16 + 작업 엔진 설계의 키 목록
+# 1) .env.example 키 == 첫 조각 명세 §11 + 둘째 조각 명세 §13·넷째 조각 명세 §11·여섯째 조각 명세 §14·일곱째 조각 명세 §16·여덟째 조각 명세 §17·아홉째 조각 명세 §5·§7·열째 조각 명세 §12·열한째 조각 명세 §16·열넷째 조각 명세 §15 + 작업 엔진 설계의 키 목록
 keys_in() { # keys_in <명세> <제목 정규식> <몇 번째 ``` 에서 멈추나>
   awk -v head="$2" -v end="$3" '$0 ~ head {f=1} f&&/^```$/{n++; if(n==end) exit} f&&/^[A-Z][A-Z0-9_]*=/{sub(/=.*/,""); print}' "$1"
 }
@@ -27,7 +27,10 @@ eleventh_keys="$(grep -oE '\bAUTOMATIONS_[A-Z_]+' docs/spec/11-automations.md | 
 [ -n "$eleventh_keys" ] || { echo "명세에서 키 목록을 못 읽었다" >&2; exit 1; }
 thirteenth_keys="$(grep -oE '\bIOS_[A-Z_]+' docs/spec/13-multiplatform.md | sort -u)"
 [ -n "$thirteenth_keys" ] || { echo "명세에서 키 목록을 못 읽었다" >&2; exit 1; }
-spec_keys="$(printf '%s\n' "$first_keys" "$second_keys" "$fourth_keys" "$sixth_keys" "$seventh_keys" "$eighth_keys" "$ninth_keys" "$tenth_keys" "$eleventh_keys" "$thirteenth_keys" | sort -u)"
+# 열넷째 조각 §15 의 표: 첫 칸의 `PHONE_*` 키와 `_KEY` 처럼 줄여 적은 짝.
+fourteenth_keys="$(awk '/^## 15[.] /{f=1;next} f&&/^## /{exit} f&&/^\| `/' docs/spec/14-real-phone.md | cut -d'|' -f2 | grep -oE 'PHONE_[A-Z_]+')"
+[ -n "$fourteenth_keys" ] || { echo "명세에서 키 목록을 못 읽었다" >&2; exit 1; }
+spec_keys="$(printf '%s\n' "$first_keys" "$second_keys" "$fourth_keys" "$sixth_keys" "$seventh_keys" "$eighth_keys" "$ninth_keys" "$tenth_keys" "$eleventh_keys" "$thirteenth_keys" "$fourteenth_keys" | sort -u)"
 env_keys="$(sed -n 's/^\([A-Z][A-Z0-9_]*\)=.*/\1/p' .env.example | sort)"
 [ -n "$spec_keys" ] || { echo "명세에서 키 목록을 못 읽었다" >&2; exit 1; }
 if [ "$spec_keys" != "$env_keys" ]; then
@@ -184,9 +187,9 @@ const total = Number(val("total-quota")), user = Number(val("user-quota")), bps 
 if (!(total > 0 && user > 0 && user <= total && bps > 0 && Number(val("bps-capacity")) >= bps * total)) fail("coturn 쿼터: bps-capacity ≥ max-bps × total-quota 여야 한다");
 if (val("min-port") + ":" + val("max-port") !== process.argv[3]) fail("relay 포트 범위가 deploy/live-firewall.sh 와 다르다: " + process.argv[3]);
 ' "$live_cfg" "$tmp/turn.conf" "$relay"
-# 5) 통화(docker-compose.voice.yml). .env 에 개발용 값을 적어도 운영 겹침은 연습 전화만이고 개발용 길이 닫혀 있다.
+# 5) 통화(docker-compose.voice.yml). 회선을 정하지 않은 운영 겹침은 연습 전화이고, .env 에 개발용 값을 적어도 개발용 길이 닫혀 있다.
 cp "$tmp/.env" "$tmp/.env.base"
-printf '%s\n' PHONE_LINE=stub PHONE_STUB_ALLOW=1 PHONE_STUB_TOKEN=marker-stub DEV_VOICE_ALLOW=1 LIVEKIT_API_KEY=marker-lk LIVEKIT_API_SECRET=marker-lk \
+printf '%s\n' PHONE_LINE= PHONE_FAKE_ALLOW=1 PHONE_STUB_ALLOW=1 PHONE_STUB_TOKEN=marker-stub DEV_VOICE_ALLOW=1 LIVEKIT_API_KEY=marker-lk LIVEKIT_API_SECRET=marker-lk \
   LIVE_REDIS_ADMIN_PASSWORD=adminpw LIVEKIT_URL= LIVEKIT_BIND_IP= LIVEKIT_BIND_PORT= LIVEKIT_UDP_PORT= LIVEKIT_TCP_PORT= LIVEKIT_NODE_IP= >>"$tmp/.env"
 voice_cfg() { docker compose -p pickle-clone -f docker-compose.prod.yml "$@" -f docker-compose.voice.yml --project-directory "$tmp" --profile prefetch --profile setup --profile claude-bridge config --format json; }
 plain_cfg="$(LIVE_PUBLIC_URL= voice_cfg)"
@@ -203,8 +206,8 @@ for (const [s, extra, redis] of [[plain, [], "redis://redis:6379"], [both, ["liv
   if (host.some((n) => n !== "coturn")) fail("호스트 망은 coturn 뿐이어야 한다: " + host);
   for (const n of ["api", "worker", "voice"]) {
     const e = s[n].environment;
-    if (e.PHONE_LINE !== "practice") fail(`운영 ${n} 의 PHONE_LINE 은 practice 여야 한다`);
-    for (const k of ["PHONE_STUB_ALLOW", "PHONE_STUB_TOKEN", "DEV_VOICE_ALLOW"]) if (e[k] !== "") fail(`운영 ${n} 의 ${k} 는 비어야 한다`);
+    if (e.PHONE_LINE !== "practice") fail(`회선을 정하지 않은 운영 ${n} 의 PHONE_LINE 은 practice 여야 한다`);
+    for (const k of ["PHONE_STUB_ALLOW", "PHONE_STUB_TOKEN", "PHONE_FAKE_ALLOW", "DEV_VOICE_ALLOW"]) if (e[k] !== "") fail(`운영 ${n} 의 ${k} 는 비어야 한다`);
   }
   for (const n of ["api", "voice"]) if (s[n].environment.LIVEKIT_API_SECRET !== "marker-lk") fail(n + " 에 LiveKit 키가 없다");
   if (s.worker.environment.LIVEKIT_API_KEY === "marker-lk" || s.worker.environment.LIVEKIT_API_SECRET === "marker-lk") fail("worker 는 LiveKit 키를 받지 않는다");

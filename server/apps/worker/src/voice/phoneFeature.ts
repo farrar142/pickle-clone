@@ -18,7 +18,7 @@ import {
   publishEnvelope,
   publishEvent,
 } from '@pickle/events';
-import { CALL_LIMITS, isSecretFact, type PhoneTerms } from '@pickle/protocol';
+import { CALL_LIMITS, isPracticePhone, isSecretFact, type PhoneTerms } from '@pickle/protocol';
 import type { PhoneJob } from '@pickle/queues';
 import { HttpVoiceGateway, type VoiceGateway } from '@pickle/voice';
 import type { ChatToolContext, ChatToolResult, FeatureDeps } from '../feature.js';
@@ -99,7 +99,7 @@ export function needsCard(o: { autonomy: string | null | undefined; request: Pho
 /** worker 에는 LiveKit 관리 키가 없다(명세 07 §9). 방은 음성 에이전트가 만들고 지우니 여기서는 방 클라이언트를 만들지 않는다. */
 export function phoneFeature(opts: CallFeatureOptions & { gateway?: VoiceGateway }): CallFeature {
   const { settings, queues } = opts;
-  const on = settings.phoneLine !== 'off';
+  const on = isPracticePhone(settings.phoneLine);
   const gateway = opts.gateway ?? (settings.gateway ? new HttpVoiceGateway(settings.gateway) : null);
 
   const changed = (deps: FeatureDeps, userId: string, phoneCallId: string, status: string) => publishEvent(deps.db, deps.redis, userId, 'phone.changed', { phoneCallId, status });

@@ -523,17 +523,18 @@ interface PhoneLine {
 | `PHONE_SIP_PUBLIC_IP` | SIP·RTP 에 알릴 공인 주소 | `sip` |
 | `PHONE_SIP_ALLOWED_ADDRESSES` | 걸어 온 전화를 받을 업체 신호 대역 | `sip` |
 | `PHONE_SIP_MEDIA_ADDRESSES` | 업체 음성(RTP) 대역. 방화벽 규칙과 확인 스크립트가 쓴다(제안) | |
-| `PHONE_SIP_TLS_CERT`, `_KEY` | 인바운드 TLS 인증서 파일 | |
+| `PHONE_SIP_TLS_CERT`, `PHONE_SIP_TLS_KEY` | 인바운드 TLS 인증서 파일 | |
 | `PHONE_SIP_RTP_PORTS` | RTP UDP 범위(제안 `10000-10100`) | |
 | `PHONE_NUMBER_HASH_KEY` | 번호 해시 키 | `sip` |
 | `PHONE_MONTHLY_MINUTES` | 월 발신 분, 기본 50 | |
 | `PHONE_PLAN_NAME` | 업체 요금제 이름. 확인 스크립트가 남은 분과 함께 보인다(제안) | |
 | `PHONE_BILLING_ANCHOR` | 업체 구독 시작 시각(§10.1) | |
 | `PHONE_PER_DAY` | 사용자 하루 실제 전화, 기본 3 | |
+| `PHONE_FAKE_ALLOW` | `1` 일 때만 `PHONE_CARRIER=fake` 를 받는다. 시험용이며 운영 compose 는 비운다 | |
 
 - 걸어 온 전화 값(인증서)이 빠지면 발신만 켜고, SIP 수신 포트를 게시하지 않는다.
 - `livekit-sip` 에는 voice·api 와 다른 LiveKit API 키를 준다.
-- `PHONE_CARRIER=fake` 는 운영 설정에서 거절한다. 운영 compose 와 `docker-compose.voice.yml` 의 `PHONE_LINE: practice` 고정은 `.env` 값으로 바꾸고, `compose_check.sh` 는 운영에서 `stub`·`fake` 가 아닌 것을 확인한다.
+- `PHONE_CARRIER=fake` 는 `PHONE_FAKE_ALLOW=1` 이 없으면 거절한다. 운영 compose 와 `docker-compose.voice.yml` 의 `PHONE_LINE: practice` 고정은 `.env` 값으로 바꾸고, `compose_check.sh` 는 운영에서 회선을 정하지 않으면 `practice` 이고 개발용 허용 값이 비어 있는 것을 확인한다.
 - `PHONE_NUMBER_HASH_KEY` 를 바꾸면 차단 목록이 맞지 않으므로 바꾸지 않는다.
 
 ## 16. 배포 구성

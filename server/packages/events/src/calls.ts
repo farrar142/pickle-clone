@@ -56,7 +56,8 @@ export async function activateCall({ db, redis }: CallDeps, callId: string, now:
     .where(and(eq(calls.id, callId), eq(calls.status, 'starting')))
     .returning({ userId: calls.userId });
   if (!row) return false;
-  await publishEvent(db, redis, row.userId, 'call.changed', { callId, status: 'active', endReason: null });
+  // 누구에게 온 것인지 모르는 걸어 온 전화는 알릴 사람이 없다.
+  if (row.userId) await publishEvent(db, redis, row.userId, 'call.changed', { callId, status: 'active', endReason: null });
   return true;
 }
 
@@ -89,7 +90,7 @@ export async function closeCall({ db, redis, rooms }: CallDeps, callId: string, 
     if (!row) return null;
     await tx.update(calls).set({ status: 'ended', endReason: reason, endedAt: at }).where(eq(calls.id, callId));
     const line =
-      row.kind === 'user' && row.status === 'active' && reason !== 'not_joined'
+      row.userId && row.kind === 'user' && row.status === 'active' && reason !== 'not_joined'
         ? await postMessageTx(tx, {
             userId: row.userId,
             role: 'pickle',
@@ -98,6 +99,7 @@ export async function closeCall({ db, redis, rooms }: CallDeps, callId: string, 
             clientId: `call:${callId}:end`,
           })
         : null;
+    const userId = row.userId;
     const open = await tx
       .select({ id: phoneCalls.id, status: phoneCalls.status })
       .from(phoneCalls)
@@ -105,7 +107,8 @@ export async function closeCall({ db, redis, rooms }: CallDeps, callId: string, 
       .for('update');
     const phones: Array<{ id: string; status: 'completed' | 'failed' }> = [];
     const cards: Envelope[] = [];
-    for (const phone of open) {
+    // 대행 전화는 사용자가 있는 통화에만 있다.
+    for (const phone of userId ? open : []) {
       // 받기만 한 전화는 대행 전화가 `active` 여도 통화가 이어진 적이 없으면 「연결 실패」다.
       const talking = row.status === 'active' && (phone.status === 'active' || phone.status === 'waiting_owner');
       const status = talking && !BROKEN.has(reason) ? 'completed' : 'failed';
@@ -113,16 +116,19 @@ export async function closeCall({ db, redis, rooms }: CallDeps, callId: string, 
         .update(phoneCalls)
         .set({ status, endedAt: at, ...(status === 'completed' ? { outcome: 'cut' as const, result: { outcome: 'cut' as const, agreed: 'unclear' as const } } : {}) })
         .where(eq(phoneCalls.id, phone.id));
-      cards.push(...(await expirePhoneQuestions(tx, { userId: row.userId, phoneCallId: phone.id })).envs);
+      cards.push(...(await expirePhoneQuestions(tx, { userId: userId!, phoneCallId: phone.id })).envs);
       phones.push({ id: phone.id, status });
     }
     return { userId: row.userId, phones, line, cards };
   });
   if (!closed) return false;
-  if (closed.line?.env) await publishEnvelope(redis, closed.userId, closed.line.env);
-  for (const env of closed.cards) await publishEnvelope(redis, closed.userId, env);
-  await publishEvent(db, redis, closed.userId, 'call.changed', { callId, status: 'ended', endReason: reason });
-  for (const phone of closed.phones) await publishEvent(db, redis, closed.userId, 'phone.changed', { phoneCallId: phone.id, status: phone.status });
+  const { userId } = closed;
+  if (userId) {
+    if (closed.line?.env) await publishEnvelope(redis, userId, closed.line.env);
+    for (const env of closed.cards) await publishEnvelope(redis, userId, env);
+    await publishEvent(db, redis, userId, 'call.changed', { callId, status: 'ended', endReason: reason });
+    for (const phone of closed.phones) await publishEvent(db, redis, userId, 'phone.changed', { phoneCallId: phone.id, status: phone.status });
+  }
   // 방을 못 지워도 통화는 닫혔다(빈 방은 LiveKit 이 스스로 치운다).
   await rooms?.deleteRoom(callId).catch((e: unknown) => console.warn(JSON.stringify({ event: 'room_delete_failed', callId, error: e instanceof Error ? e.name : 'unknown' })));
   return true;

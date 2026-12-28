@@ -66,20 +66,46 @@ export interface RealtimeTransport extends RoomService {
   join(room: string, identity: string): Promise<RoomSession>;
 }
 
-export type DialResult = 'answered' | 'no_answer' | 'declined' | 'failed';
-
-export interface PhoneDial {
+export interface DialRequest {
   phoneCallId: string;
   userId: string;
   callId: string;
+  room: string;
+  /** 실제 전화에만 있다(숫자만). 연습 전화는 앱 참가자를 기다린다. */
+  number?: string;
+  /** 울림 한도. */
+  ringSeconds: number;
+  /** 응답부터의 최대 통화 시간. */
+  maxSeconds: number;
 }
 
+export type DialResult =
+  | { kind: 'answered'; participantIdentity: string }
+  | { kind: 'no_answer' | 'declined' }
+  | { kind: 'failed'; reason: 'unknown_number' | 'auth' | 'capacity' | 'network' };
+
+/** 통화 하나에 하나를 만든다. */
 export interface PhoneLine {
-  /** 받거나, 거절하거나, 시한(`signal`)까지 안 받을 때까지 기다린다. */
-  dial(call: PhoneDial, signal: AbortSignal): Promise<DialResult>;
-  hangup(phoneCallId: string): Promise<void>;
-  /** 숫자 누르기. 이 조각에는 구현이 없다. */
-  sendDtmf?(phoneCallId: string, digits: string): Promise<void>;
+  /** 받거나, 거절하거나, 시한(`signal`)까지 안 받을 때까지 기다린다. `answered` 는 참가자가 있는 것이 아니라 받은 것이다. */
+  dial(call: DialRequest, signal: AbortSignal): Promise<DialResult>;
+  hangup(): Promise<void>;
+  /** 숫자 한 자리 누르기(`0-9*#`). */
+  sendDtmf?(digit: string): Promise<void>;
+}
+
+/** 업체마다 다른 것만 여기에 둔다. 통화 세션·한도·화면은 업체를 모른다. */
+export interface Carrier {
+  readonly name: 'koreaaitel' | 'fake';
+  /** 발신 트렁크. 음성은 SRTP 를 요구한다. */
+  outboundTrunk(sip: { host: string; port: number; username: string; password: string; number: string }): { address: string; username: string; password: string; number: string };
+  /** 발신번호 표기. */
+  callerId(number: string): string;
+  /** 연결되지 않은 SIP 응답(Q.850 이 있으면 함께)의 뜻. */
+  outcome(sipStatus: number, q850?: number): Exclude<DialResult, { kind: 'answered' }>;
+  /** 과금 올림 단위(초). */
+  readonly billingUnitSeconds: number;
+  /** 걸어 온 전화의 SIP 헤더 → 참가자 속성 이름(트렁크의 `headers_to_attributes`). */
+  readonly inboundHeaders: Readonly<Record<string, string>>;
 }
 
 export * from './gateway.js';

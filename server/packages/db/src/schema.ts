@@ -944,8 +944,9 @@ export const calls = pgTable(
   'calls',
   {
     id: id(),
-    userId: userRef('user_id'),
-    kind: text('kind').$type<'user' | 'phone'>().notNull(),
+    /** 누구에게 온 것인지 모르는 걸어 온 전화만 비어 있다. */
+    userId: uuid('user_id').references(() => users.id, { onDelete: 'cascade' }),
+    kind: text('kind').$type<'user' | 'phone' | 'inbound'>().notNull(),
     /** 걸거나 받은 로그인 세션. 그 세션이 끊기면 통화도 끊는다(명세 09 §5). 아직 받지 않은 전화는 비어 있다. */
     sessionId: uuid('session_id'),
     status: text('status').$type<'starting' | 'active' | 'ended'>().notNull().default('starting'),
@@ -961,12 +962,16 @@ export const calls = pgTable(
     index('calls_user_idx').on(t.userId, t.createdAt),
     index('calls_open_idx').on(t.status).where(sql`${t.status} <> 'ended'`),
     uniqueIndex('calls_one_open_user_key').on(t.userId).where(sql`${t.kind} = 'user' AND ${t.status} <> 'ended'`),
-    check('calls_kind_check', sql`${t.kind} IN ('user', 'phone')`),
+    check('calls_kind_check', sql`${t.kind} IN ('user', 'phone', 'inbound')`),
+    check('calls_user_check', sql`${t.userId} IS NOT NULL OR ${t.kind} = 'inbound'`),
     check('calls_status_check', sql`${t.status} IN ('starting', 'active', 'ended')`),
   ],
 );
 
-/** 대행 전화(지금은 연습 전화만). 삭제하면 말·조건·결과를 지우고 `created_at`·`called_at` 만 뜻이 남는다(`deleted_at`). */
+// `@pickle/protocol` 의 `PhoneOutcome` 과 같다.
+type PhoneOutcomeValue = 'done' | 'not_done' | 'needs_owner' | 'cut' | 'refused' | 'identity_required' | 'voicemail' | 'ars_failed' | 'wrong_number' | 'no_speech';
+
+/** 대행 전화(연습·실제). 삭제하면 말·조건·결과·번호를 지우고 `created_at`·`called_at`·`dialed_at`·`number_hash` 만 뜻이 남는다(`deleted_at`). */
 export const phoneCalls = pgTable(
   'phone_calls',
   {
@@ -979,13 +984,28 @@ export const phoneCalls = pgTable(
     contactId: uuid('contact_id').references(() => contacts.id, { onDelete: 'set null' }),
     label: text('label').notNull(),
     purpose: text('purpose').notNull(),
-    terms: jsonb('terms').$type<{ date?: string; time?: string; people?: number; name?: string }>().notNull().default({}),
+    terms: jsonb('terms').$type<{ date?: string; time?: string; people?: number; name?: string; dates?: string[]; timeTo?: string }>().notNull().default({}),
+    /** 아래 `kind`~`number_hash` 는 실제 전화(`practice = false`)에만 값이 있다(명세 14 §14). */
+    kind: text('kind').$type<'book' | 'change' | 'cancel' | 'ask' | 'tell'>(),
+    /** `change`·`cancel` 의 지금 예약. 확정 허용 범위가 아니다. */
+    existing: jsonb('existing').$type<{ date?: string; time?: string; name?: string }>(),
+    /** 숫자만. */
+    number: text('number'),
+    numberSource: text('number_source').$type<'user' | 'web'>(),
+    sourceUrl: text('source_url'),
+    sourceTitle: text('source_title'),
+    shareNumber: boolean('share_number').notNull().default(false),
+    numberHash: text('number_hash'),
+    scheduledAt: ts('scheduled_at'),
+    /** INVITE 직전에 한 번만 쓴다(CAS). 하루·번호별 통수는 이것을 센다. */
+    dialedAt: ts('dialed_at'),
+    connectedSeconds: integer('connected_seconds'),
     disclose: jsonb('disclose').$type<string[]>().notNull().default([]),
     status: text('status')
-      .$type<'awaiting_approval' | 'queued' | 'calling' | 'active' | 'waiting_owner' | 'completed' | 'no_answer' | 'declined' | 'failed' | 'cancelled'>()
+      .$type<'awaiting_approval' | 'scheduled' | 'queued' | 'calling' | 'dialing' | 'active' | 'waiting_owner' | 'completed' | 'no_answer' | 'declined' | 'failed' | 'cancelled'>()
       .notNull(),
-    outcome: text('outcome').$type<'done' | 'not_done' | 'needs_owner' | 'cut'>(),
-    result: jsonb('result').$type<{ outcome: 'done' | 'not_done' | 'needs_owner' | 'cut'; agreed: 'yes' | 'no' | 'unclear'; date?: string; time?: string; price?: number }>(),
+    outcome: text('outcome').$type<PhoneOutcomeValue>(),
+    result: jsonb('result').$type<{ outcome: PhoneOutcomeValue; agreed: 'yes' | 'no' | 'unclear'; date?: string; time?: string; price?: number }>(),
     title: text('title'),
     archivedAt: ts('archived_at'),
     deletedAt: ts('deleted_at'),
@@ -998,7 +1018,10 @@ export const phoneCalls = pgTable(
   },
   (t) => [
     index('phone_calls_user_idx').on(t.userId, t.createdAt),
-    check('phone_calls_status_check', sql`${t.status} IN ('awaiting_approval', 'queued', 'calling', 'active', 'waiting_owner', 'completed', 'no_answer', 'declined', 'failed', 'cancelled')`),
+    index('phone_calls_number_idx').on(t.numberHash, t.dialedAt).where(sql`${t.dialedAt} IS NOT NULL`),
+    check('phone_calls_kind_check', sql`${t.kind} IN ('book', 'change', 'cancel', 'ask', 'tell')`),
+    check('phone_calls_number_source_check', sql`${t.numberSource} IN ('user', 'web')`),
+    check('phone_calls_status_check', sql`${t.status} IN ('awaiting_approval', 'scheduled', 'queued', 'calling', 'dialing', 'active', 'waiting_owner', 'completed', 'no_answer', 'declined', 'failed', 'cancelled')`),
   ],
 );
 
@@ -1027,6 +1050,76 @@ export const phoneQuestions = pgTable(
   },
   (t) => [index('phone_questions_call_idx').on(t.phoneCallId), check('phone_questions_status_check', sql`${t.status} IN ('open', 'answered', 'expired')`)],
 );
+
+/** 회선 사용 분(명세 14 §10.1·§14). 월 한도의 근거다. 사용자·번호를 담지 않아 계정 삭제 뒤에도 남는다. */
+export const phoneUsage = pgTable(
+  'phone_usage',
+  {
+    id: id(),
+    /** `calls.id`. voice 작업을 찾는 키. 통화 행이 지워져도 남게 외래 키를 두지 않는다. */
+    callId: uuid('call_id').notNull().unique(),
+    phoneCallId: uuid('phone_call_id').references(() => phoneCalls.id, { onDelete: 'set null' }),
+    direction: text('direction').$type<'outbound' | 'inbound'>().notNull(),
+    periodStart: ts('period_start').notNull(),
+    /** 발신만. INVITE CAS 가 `phone_calls` 와 함께 적는다. */
+    dialedAt: ts('dialed_at'),
+    /** 걸어 온 전화만. */
+    answeredAt: ts('answered_at'),
+    reservedMinutes: integer('reserved_minutes').notNull(),
+    billedMinutes: integer('billed_minutes'),
+    createdAt: createdAt(),
+    settledAt: ts('settled_at'),
+  },
+  (t) => [
+    index('phone_usage_period_idx').on(t.periodStart, t.direction),
+    index('phone_usage_unsettled_idx').on(t.createdAt).where(sql`${t.settledAt} IS NULL`),
+    check('phone_usage_direction_check', sql`${t.direction} IN ('outbound', 'inbound')`),
+  ],
+);
+
+/** 다시 걸지 않는 번호의 HMAC. 모든 사용자에게 적용하고 만료가 없다. `evidence` 는 90일 뒤 비운다. */
+export const phoneBlocks = pgTable('phone_blocks', {
+  numberHash: text('number_hash').primaryKey(),
+  evidence: text('evidence'),
+  createdAt: createdAt(),
+});
+
+export const phoneInbound = pgTable(
+  'phone_inbound',
+  {
+    id: id(),
+    /** 누구에게 온 것인지 모르면 비어 있다. */
+    userId: uuid('user_id').references(() => users.id, { onDelete: 'cascade' }),
+    sipCallId: text('sip_call_id').notNull().unique(),
+    /** 대응한 발신. */
+    phoneCallId: uuid('phone_call_id').references(() => phoneCalls.id, { onDelete: 'set null' }),
+    /** 번호를 숨겼으면 null. */
+    number: text('number'),
+    startedAt: ts('started_at').notNull(),
+    endedAt: ts('ended_at'),
+  },
+  (t) => [index('phone_inbound_user_idx').on(t.userId, t.startedAt)],
+);
+
+export const phoneInboundLines = pgTable(
+  'phone_inbound_lines',
+  {
+    inboundId: uuid('inbound_id').notNull().references(() => phoneInbound.id, { onDelete: 'cascade' }),
+    seq: integer('seq').notNull(),
+    speaker: text('speaker').$type<'pickle' | 'other'>().notNull(),
+    text: text('text').notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [primaryKey({ columns: [t.inboundId, t.seq] }), check('phone_inbound_lines_speaker_check', sql`${t.speaker} IN ('pickle', 'other')`)],
+);
+
+/** 사용자의 「내 전화번호」. 보관함과 같은 방식으로 암호화해 `record` 에 둔다. */
+export const userPhone = pgTable('user_phone', {
+  userId: userRef('user_id').primaryKey(),
+  keyId: text('key_id').notNull(),
+  record: jsonb('record').notNull(),
+  updatedAt: ts('updated_at').notNull().defaultNow(),
+});
 
 /** 사용자의 윈도우 PC(명세 08 §5·§14). 끊으면 `revokedAt` 만 남긴다: 다음 접속에 끊겼다고 알리려고. */
 export const pcs = pgTable(

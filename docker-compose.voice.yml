@@ -37,7 +37,8 @@ services:
       LIVEKIT_URL: ${LIVEKIT_URL:-ws://livekit:7880}
       # 통화 차례가 컴퓨터 작업을 시작할 수 있는지는 worker 와 같은 값으로 안다. 컴퓨터는 worker 가 돌린다.
       LAUNCHER_URL: http://launcher:8090
-      PHONE_LINE: practice
+      PHONE_LINE: ${PHONE_LINE:-practice}
+      PHONE_FAKE_ALLOW: ""
       PHONE_STUB_ALLOW: ""
       PHONE_STUB_TOKEN: ""
       DEV_VOICE_ALLOW: ""
