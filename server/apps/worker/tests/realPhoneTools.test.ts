@@ -272,8 +272,19 @@ describe('통화 중 물음에 채팅으로 답하기', () => {
       call: (await e.t.db.select().from(phoneCalls).where(eq(phoneCalls.id, phone!.id)))[0]!.status,
       answer: (await e.t.db.select().from(phoneQuestions).where(eq(phoneQuestions.id, q!.id)))[0]!.answer,
     });
-    return { userId, state };
+    return { userId, state, questionId: q!.id };
   }
+
+  it('관계없는 말은 평소처럼 답하고 물음은 열어 둔다', async () => {
+    const { userId, state, questionId } = await waiting();
+    answered = 'unrelated';
+    await say(userId, '내일 날씨 어때', book);
+    expect(await state()).toEqual({ call: 'waiting_owner', answer: null });
+    expect((await e.t.db.select().from(phoneQuestions).where(eq(phoneQuestions.id, questionId)))[0]!.status).toBe('open');
+    expect(await lastText(userId)).not.toContain('4시는 어떠세요?');
+    // 평소 차례가 돌았다: 이 시험의 모델은 전화 도구를 부른다.
+    expect(enqueued).toHaveLength(1);
+  });
 
   it.each<[string, string, string | null]>([
     ['그렇게 해요', 'unclear', '그렇게 해요'],
