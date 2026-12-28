@@ -1,0 +1,393 @@
+// 실제 전화의 채팅 도구와 번호 찾기 작업(명세 14 §6.1~§6.4).
+import type { ModelMessage } from 'ai';
+import { and, desc, eq, gte, inArray, isNull, sql } from 'drizzle-orm';
+import { contacts, messages, phoneCalls, tasks } from '@pickle/db';
+import {
+  logFailure,
+  PHONE_CALL,
+  phoneContentAllowed,
+  phoneSourceAllowed,
+  pickRouter,
+  PROPOSE_PHONE_CALL,
+  proposePhoneCallToolSet,
+  realPhoneCallToolSet,
+  SYSTEM_BODY_FLAG,
+  type AgentCall,
+} from '@pickle/agent';
+import {
+  checkRealPhone,
+  closePhoneAction,
+  createTaskCard,
+  insertRealPhoneCallCard,
+  lockPhoneAction,
+  patchCard,
+  phoneMinutes,
+  phoneNumberHash,
+  postMessage,
+  publishEnvelope,
+  publishEvent,
+  shortMinutesWarning,
+  type RealPhoneConfig,
+  type TaskCardState,
+} from '@pickle/events';
+import {
+  checkPhoneNumber,
+  isSecretFact,
+  maskPhoneNumbers,
+  PHONE_NIGHT_CARD_TEXT,
+  PHONE_UNAVAILABLE_TEXT,
+  phoneBlockedText,
+  phoneNumbersIn,
+  quotableText,
+  realPhoneRefusalText,
+  reserveMinutes,
+  type PhoneCallKind,
+  type PhoneNumberSource,
+  type PhoneTerms,
+} from '@pickle/protocol';
+import type { ChatToolContext, ChatToolResult, ChatTools, FeatureDeps, TaskTools } from '../feature.js';
+import type { Handoff } from '../task.js';
+import { transitionTask } from '../taskState.js';
+import { taskFailedText } from '../texts.js';
+import type { CallFeatureOptions } from './feature.js';
+
+export const REAL_CARD_TEXT = '전화 카드를 올렸어요. 「걸기」를 누르면 걸게요';
+export const REAL_CALL_CARD_TEXT = '전화 카드를 올렸어요. 「걸기」를 누르면 통화를 마친 뒤에 걸게요';
+export const SAME_CARD_TEXT = '이미 올린 카드가 있어요. 「걸기」를 눌러 주세요';
+export const LOOKING_TEXT = '번호를 찾아볼게요. 찾으면 카드를 올릴게요.';
+export const NOT_FOUND_TEXT = '번호를 찾지 못했어요. 번호를 적어 주시면 걸게요.';
+export const NO_COMPUTER_TEXT = '지금은 번호를 찾을 수 없어요. 번호를 적어 주시면 걸게요.';
+export const ASK_NUMBER_TEXT = '번호를 채팅에 글로 적어 주시면 걸게요.';
+
+export const REAL_GUIDE = [
+  '사용자가 전화해 달라고 하면 phone_call 을 부른다. 실제로 걸리는 전화이고, 카드의 「걸기」를 눌러야 걸린다. 채팅의 「응」으로는 걸리지 않으니 버튼을 눌러 달라고 말한다(카드를 다시 올리지 않는다).',
+  '예약·문의도 전화해 달라거나 「물어봐 줘」처럼 상대에게 말해 달라는 부탁이면 웹 도구나 ask_permission 이 아니라 phone_call 이다. 지난 전화로 한 예약을 바꾸거나 취소해 달라는 말도 phone_call 이다. 전화라는 말 없이 동네 병원·식당·미용실의 예약을 처음 부탁하면 「전화로 예약할까요?」 하고 묻는다. 전화번호를 알려 달라는 부탁, 전화 말고 사이트로 해 달라는 부탁은 phone_call 이 아니다.',
+  '상대나 용건이 분명하지 않으면 먼저 묻는다. 「거기」「그 식당」은 대화에서 가리킨 상호를 contact 에 쓰고, 기록 줄에 그 전화의 「전화 id」가 있으면 previous 에 넣는다.',
+  'number 에는 사용자가 채팅에 글로 적은 번호만 넣는다. 가게·병원·기관의 번호를 모르면 number 를 빼고 부른다. 개인의 번호를 모르면 부르지 말고 번호를 적어 달라고 한다. 음성 통화 중이면 채팅에 적어 달라고 한다.',
+  '긴급 전화는 바로 직접 걸라고 말한다. 광고·홍보·설문·선거·협박이나 반복 독촉 전화는 하지 않는다고 말한다.',
+  '내 번호는 disclose 에 넣지 않고, 카드의 「내 번호를 알려 줘도 돼요」를 켜 달라고 말한다.',
+  '밤에는 카드가 아침에 걸지 묻는다. 따로 묻지 않는다.',
+  '정한 시각에 걸기(「내일 9시에 전화해 줘」), 결과를 보고 다른 곳에 이어 걸기는 할 수 없다. 그렇게 말하고 지금 걸 카드를 올릴지 묻는다(이어 걸기는 첫 곳의 카드만 올린다). 걸기로 한 전화의 취소와 끊기는 전화 기록 화면에서 한다고 안내하고 새 카드를 만들지 않는다.',
+  '확정되지 않은 결과를 예약됐다고 말하지 않는다. 문자는 보낼 수 없다.',
+].join(' ');
+
+export const LOOKUP_GUIDE = [
+  '이 작업은 전화번호를 찾아 `propose_phone_call` 로 확인 카드를 올리는 일입니다. 직접 걸지 않습니다. 그 가게·기관의 공식 페이지나 지도에서 찾고, 같은 이름의 지점이 여럿이면 어느 곳인지 묻습니다. 010 번호는 올리지 않습니다.',
+  '번호가 있는 페이지를 browser_read 로 읽은 뒤 그 주소를 source_url 에 씁니다. 검색 결과 화면과 게시판·블로그 글은 출처가 아닙니다. 로그인하지 않습니다.',
+  `찾지 못하면 마지막 답으로 「${NOT_FOUND_TEXT}」만 씁니다. 카드를 올린 뒤에는 도구 결과에 적힌 문장만 답합니다.`,
+].join(' ');
+
+const LIMITS = { label: 30, purpose: 100, disclose: 5, discloseItem: 40, name: 20, dates: 5 } as const;
+const KINDS: readonly PhoneCallKind[] = ['book', 'change', 'cancel', 'ask', 'tell'];
+const RECENT_MS = 24 * 60 * 60_000;
+
+type Existing = { date?: string; time?: string; name?: string };
+
+/** 카드에 붙는 처음 부탁의 값. */
+export interface PhoneRequestValues {
+  kind: PhoneCallKind;
+  label: string;
+  purpose: string;
+  terms: PhoneTerms;
+  existing: Existing | null;
+  disclose: string[];
+}
+
+/** 번호 찾기 작업이 `tasks.handoff` 에 들고 가는 것. */
+export interface PhoneLookup {
+  request: PhoneRequestValues;
+  fromCallId: string | null;
+}
+
+interface FoundNumber {
+  number: string;
+  source: PhoneNumberSource;
+  sourceUrl: string | null;
+  sourceTitle: string | null;
+}
+
+function line(v: unknown, max: number): string {
+  const s = typeof v === 'string' ? maskPhoneNumbers(v).replace(/\s+/g, ' ').trim() : '';
+  return [...s].length > max ? `${[...s].slice(0, max - 1).join('')}…` : s;
+}
+
+const isDate = (v: unknown): v is string => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) && new Date(`${v}T00:00:00Z`).toJSON()?.slice(0, 10) === v;
+const isTime = (v: unknown): v is string => typeof v === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(v);
+
+/** 정해진 키와 꼴만. 어긋나면 null. */
+function fields(v: unknown, allowed: readonly (keyof PhoneTerms)[]): PhoneTerms | null {
+  if (v === undefined || v === null) return {};
+  if (typeof v !== 'object' || Array.isArray(v)) return null;
+  const out: PhoneTerms = {};
+  for (const [key, value] of Object.entries(v)) {
+    if (value === undefined || value === null || value === '' || (Array.isArray(value) && value.length === 0)) continue;
+    if (!(allowed as readonly string[]).includes(key)) return null;
+    if (key === 'date' && isDate(value)) out.date = value;
+    else if (key === 'dates' && Array.isArray(value) && value.length <= LIMITS.dates && value.every(isDate)) out.dates = value;
+    else if ((key === 'time' || key === 'timeTo') && isTime(value)) out[key] = value;
+    else if (key === 'people' && Number.isInteger(value) && (value as number) > 0 && (value as number) < 1000) out.people = value as number;
+    else if (key === 'name' && line(value, LIMITS.name)) out.name = line(value, LIMITS.name);
+    else return null;
+  }
+  return out;
+}
+
+export function parseRealPhoneCall(input: unknown): (PhoneRequestValues & { number: string | null; previous: string | null }) | null {
+  const i = (input ?? {}) as Record<string, unknown>;
+  const kind = KINDS.find((k) => k === i.kind);
+  const label = line(i.contact, LIMITS.label);
+  const purpose = line(i.purpose, LIMITS.purpose);
+  const terms = fields(i.terms, ['date', 'dates', 'time', 'timeTo', 'people', 'name']);
+  const existing = fields(i.existing, ['date', 'time', 'name']);
+  const raw = i.disclose ?? [];
+  if (!kind || !label.replace(/○/g, '').trim() || !purpose || !terms || !existing || !Array.isArray(raw) || raw.length > LIMITS.disclose) return null;
+  if (raw.some((d) => typeof d !== 'string' || isSecretFact(d))) return null;
+  const text = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : null);
+  return {
+    kind,
+    label,
+    purpose,
+    // 확정하는 것은 예약·변경뿐이고, 지금 예약은 변경·취소에만 있다.
+    terms: kind === 'book' || kind === 'change' ? terms : {},
+    existing: (kind === 'change' || kind === 'cancel') && Object.keys(existing).length > 0 ? existing : null,
+    disclose: raw.map((d) => line(d, LIMITS.discloseItem)).filter(Boolean),
+    number: text(i.number),
+    previous: text(i.previous),
+  };
+}
+
+const SEARCH_URL = /^https?:\/\/(?:search\.|[^/]*duckduckgo\.com)|^https?:\/\/[^?#]*\/search(?:[/?#.]|$)/i;
+const SIGNED_IN = /로그아웃|log ?out|sign ?out/i;
+
+/** 작업이 `browser_read` 로 읽은 [url] 의 글. 읽지 않았으면 null. 첫 줄은 `제목 — 주소` 다. */
+export function readPageIn(seen: readonly ModelMessage[], url: string): { title: string; text: string } | null {
+  const plain = (u: string) => u.split('#')[0]!.replace(/\/$/, '');
+  for (let n = seen.length - 1; n >= 0; n -= 1) {
+    const m = seen[n]!;
+    if (m.role !== 'tool') continue;
+    for (const part of m.content) {
+      if (part.type !== 'tool-result' || part.toolName !== 'browser_read' || part.output.type !== 'text') continue;
+      const text = part.output.value;
+      const head = text.split('\n', 1)[0]!;
+      const at = head.lastIndexOf(' — ');
+      if (at >= 0 && plain(head.slice(at + 3)) === plain(url)) return { title: head.slice(0, at), text };
+    }
+  }
+  return null;
+}
+
+export function realPhoneTools(opts: CallFeatureOptions) {
+  const { settings, computer } = opts;
+  const sip = settings.phoneSip;
+  if (settings.phoneLine !== 'sip' || !sip) return null;
+  const config: RealPhoneConfig = { sip, plan: settings.phonePlan };
+
+  const changed = (deps: FeatureDeps, userId: string, phoneCallId: string, status: string) => publishEvent(deps.db, deps.redis, userId, 'phone.changed', { phoneCallId, status });
+
+  /** 광고·괴롭힘이면 그 문구, 분류하지 못했으면 걸 수 없다는 문구, 걸어도 되면 null. */
+  async function contentRefusal(deps: FeatureDeps, userId: string, v: PhoneRequestValues): Promise<string | null> {
+    try {
+      const allowed = await phoneContentAllowed(pickRouter(deps.router, userId).router, { kind: v.kind, contact: v.label, purpose: v.purpose, terms: v.terms, existing: v.existing, disclose: v.disclose });
+      return allowed ? null : phoneBlockedText('abuse');
+    } catch (e) {
+      logFailure('phone_content_unchecked', { userId }, e);
+      return PHONE_UNAVAILABLE_TEXT;
+    }
+  }
+
+  /** 번호가 정해진 전화의 검사와 카드. 돌려주는 글은 채팅에 남길 말. */
+  async function card(deps: FeatureDeps, userId: string, v: PhoneRequestValues, found: FoundNumber, fromCallId: string | null): Promise<{ made: boolean; text: string }> {
+    const now = deps.now();
+    const check = await checkRealPhone(deps.db, { userId, number: found.number, source: found.source, now }, config);
+    // 밤과 「지금 통화 중」은 거절이 아니다. 카드는 올리고 걸 때 다시 본다.
+    if (!check.ok && check.reason !== 'night' && check.reason !== 'busy') return { made: false, text: realPhoneRefusalText(check, config.plan.perDay) };
+    const rule = checkPhoneNumber(found.number, found.source, sip!.number);
+    if (!rule.ok) return { made: false, text: phoneBlockedText(rule.reason, rule.number) };
+    const number = rule.number;
+    const night = !check.ok && check.reason === 'night';
+    const [contact] = await deps.db.select({ id: contacts.id }).from(contacts).where(and(eq(contacts.userId, userId), eq(contacts.alias, v.label))).limit(1);
+
+    const made = await deps.db.transaction(async (tx) => {
+      await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`pickle:phone:${userId}`}))`);
+      // 같은 번호·출처의 열린 카드는 같은 전화다.
+      const open = await tx
+        .select()
+        .from(phoneCalls)
+        .where(and(eq(phoneCalls.userId, userId), eq(phoneCalls.practice, false), eq(phoneCalls.status, 'awaiting_approval'), eq(phoneCalls.number, number), eq(phoneCalls.numberSource, found.source), isNull(phoneCalls.deletedAt)));
+      const key = (x: { kind: unknown; label: string; purpose: string; terms: unknown; existing: unknown; disclose: unknown }) =>
+        JSON.stringify([x.kind, x.label, x.purpose, x.terms, x.existing ?? null, x.disclose], (_k, val: unknown) => (val && typeof val === 'object' && !Array.isArray(val) ? Object.fromEntries(Object.entries(val).sort()) : val));
+      if (open.some((o) => key(o) === key(v))) return null;
+      const envs = [];
+      const closed: string[] = [];
+      for (const old of open) {
+        const action = await lockPhoneAction(tx, userId, old.id);
+        if (action?.state !== 'open') continue;
+        const done = await closePhoneAction(tx, { userId, action, state: 'dismissed', statusText: '새 카드로 바꿨어요', now });
+        envs.push(...done.envs);
+        if (done.cancelled) closed.push(done.cancelled);
+      }
+      const [phone] = await tx
+        .insert(phoneCalls)
+        .values({
+          userId, practice: false, contactId: contact?.id ?? null, fromCallId, status: 'awaiting_approval', createdAt: now,
+          kind: v.kind, label: v.label, purpose: v.purpose, terms: v.terms, existing: v.existing, disclose: v.disclose,
+          number, numberSource: found.source, numberHash: phoneNumberHash(number, sip!.numberHashKey), sourceUrl: found.sourceUrl, sourceTitle: found.sourceTitle,
+        })
+        .returning({ id: phoneCalls.id });
+      envs.push(...(await insertRealPhoneCallCard(tx, { userId, phoneCallId: phone!.id, now, warning: await shortMinutesWarning(tx, config.plan, now) })));
+      return { id: phone!.id, envs, closed };
+    });
+    if (!made) return { made: true, text: SAME_CARD_TEXT };
+    for (const env of made.envs) await publishEnvelope(deps.redis, userId, env);
+    for (const id of made.closed) await changed(deps, userId, id, 'cancelled');
+    await changed(deps, userId, made.id, 'awaiting_approval');
+    return { made: true, text: night ? PHONE_NIGHT_CARD_TEXT : fromCallId ? REAL_CALL_CARD_TEXT : REAL_CARD_TEXT };
+  }
+
+  /** 사용자가 지난 24시간에 채팅에 글로 친 번호인지(음성 전사·메일·웹 글은 아니다). */
+  async function typed(deps: FeatureDeps, userId: string, number: string): Promise<boolean> {
+    const rows = await deps.db
+      .select({ body: messages.body, clientId: messages.clientId })
+      .from(messages)
+      .where(and(eq(messages.userId, userId), eq(messages.role, 'user'), eq(messages.kind, 'text'), gte(messages.createdAt, new Date(deps.now().getTime() - RECENT_MS))))
+      .orderBy(desc(messages.seq))
+      .limit(200);
+    return rows.some((r) => !/^(call|perm|choice):/.test(r.clientId ?? '') && phoneNumbersIn(quotableText(r.body)).includes(number));
+  }
+
+  async function startLookup(deps: FeatureDeps, ctx: ChatToolContext, v: PhoneRequestValues, fromCallId: string | null): Promise<string> {
+    const { settledLeft, end } = await phoneMinutes(deps.db, config.plan, deps.now());
+    if (reserveMinutes(settledLeft) === null) return realPhoneRefusalText({ reason: 'month', until: end }, config.plan.perDay);
+    if (!computer) return NO_COMPUTER_TEXT;
+    const lookup: PhoneLookup = { request: v, fromCallId };
+    const handoff: Handoff = {
+      provider: pickRouter(deps.router, ctx.userId).provider,
+      messages: [{ role: 'user', content: [ctx.userText, `「${v.label}」의 전화번호를 찾아 주세요. 용건: ${v.purpose}`].filter(Boolean).join('\n\n') }],
+      calls: [],
+      phone: lookup,
+    };
+    const title = `${v.label} 번호 찾기`;
+    const task = await deps.db.transaction(async (tx) => {
+      await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`pickle:phone:${ctx.userId}`}))`);
+      const [same] = await tx
+        .select({ id: tasks.id })
+        .from(tasks)
+        .where(and(eq(tasks.userId, ctx.userId), inArray(tasks.status, ['queued', 'provisioning', 'running', 'awaiting_permission']), sql`${tasks.handoff}->'phone'->'request'->>'label' = ${v.label}`))
+        .limit(1);
+      if (same) return null;
+      const [made] = await tx.insert(tasks).values({ userId: ctx.userId, messageId: ctx.messageId, title, status: 'queued', handoff, fromCallId }).returning({ id: tasks.id });
+      return made!;
+    });
+    if (!task) return LOOKING_TEXT;
+    const state: TaskCardState = { title, status: 'queued', currentLabel: null, startedAt: null, finishedAt: null, steps: [] };
+    const made = await createTaskCard(deps.db, deps.redis, { userId: ctx.userId, taskId: task.id, state });
+    try {
+      await deps.queues.computerQueue.enqueue(task.id, ctx.userId);
+    } catch (e) {
+      logFailure('phone_lookup_not_queued', { taskId: task.id }, e);
+      const finishedAt = deps.now();
+      if (await transitionTask(deps.db, task.id, 'failed', { errorCode: 'queue_error', finishedAt })) {
+        await patchCard(deps.db, deps.redis, { userId: ctx.userId, cardId: made.cardId, ops: [{ op: 'replace', path: '/status', value: 'failed' }, { op: 'replace', path: '/finishedAt', value: finishedAt.toISOString() }] });
+        await postMessage(deps.db, deps.redis, { userId: ctx.userId, role: 'pickle', kind: 'text', body: { text: taskFailedText('queue_error'), [SYSTEM_BODY_FLAG]: true }, clientId: `task-failed:${task.id}` });
+      }
+    }
+    return LOOKING_TEXT;
+  }
+
+  async function place(deps: FeatureDeps, ctx: ChatToolContext, call: AgentCall, inCall: { callId: string } | null): Promise<ChatToolResult> {
+    const request = parseRealPhoneCall(call.input);
+    if (!request) {
+      return {
+        call,
+        ok: false,
+        text: 'kind(book|change|cancel|ask|tell)·contact·purpose 가 필요하다. terms 는 date·dates(YYYY-MM-DD)·time·timeTo(HH:MM)·people·name 만, existing 은 date·time·name 만, disclose 는 짧은 글 5개까지이며 비밀번호·카드 번호는 넣지 않는다.',
+        fallback: '전화를 준비하지 못했어요. 누구에게 어떤 용건인지 다시 말해 주세요.',
+      };
+    }
+    const say = async (text: string): Promise<ChatToolResult> => {
+      // 통화의 말풍선은 음성 에이전트가 저장한다.
+      if (!inCall) await postMessage(deps.db, deps.redis, { userId: ctx.userId, role: 'pickle', kind: 'text', body: { text }, clientId: `turn:${ctx.messageId}` });
+      return { call, ok: true, noticed: true, endsTurn: true, text: '고정 문구로 알렸다. 더 말하지 않는다.', fallback: text };
+    };
+    const { number, previous, ...values } = request;
+    const fromCallId = inCall?.callId ?? null;
+
+    let found: FoundNumber | null = null;
+    if (number) {
+      const rule = checkPhoneNumber(number, 'user', sip!.number);
+      if (!rule.ok) return say(phoneBlockedText(rule.reason, rule.number));
+      if (!(await typed(deps, ctx.userId, rule.number))) {
+        return { call, ok: false, text: 'number 는 사용자가 채팅에 글로 적은 번호가 아니다. 가게·기관이면 number 를 빼고 다시 부르고, 개인이면 번호를 적어 달라고 한다.', fallback: ASK_NUMBER_TEXT };
+      }
+      found = { number: rule.number, source: 'user', sourceUrl: null, sourceTitle: null };
+    } else if (previous) {
+      const [old] = /^[0-9a-f-]{36}$/i.test(previous)
+        ? await deps.db.select().from(phoneCalls).where(and(eq(phoneCalls.id, previous), eq(phoneCalls.userId, ctx.userId), eq(phoneCalls.practice, false))).limit(1)
+        : [];
+      if (!old) return { call, ok: false, text: 'previous 인 전화가 없다. previous 를 빼고 다시 부른다.', fallback: ASK_NUMBER_TEXT };
+      // 번호가 지워졌으면 다시 찾는다.
+      if (old.number && old.numberSource) found = { number: old.number, source: old.numberSource, sourceUrl: old.sourceUrl, sourceTitle: old.sourceTitle };
+    }
+
+    const refused = await contentRefusal(deps, ctx.userId, values);
+    if (refused) return say(refused);
+    return say(found ? (await card(deps, ctx.userId, values, found, fromCallId)).text : await startLookup(deps, ctx, values, fromCallId));
+  }
+
+  /** `propose_phone_call`: 읽은 페이지에 있는 번호만 카드가 된다. */
+  async function propose(deps: FeatureDeps, userId: string, lookup: PhoneLookup, call: AgentCall, seen: readonly ModelMessage[]): Promise<{ ok: boolean; label: string; text: string }> {
+    const no = (text: string) => ({ ok: false, label: '카드를 올리지 못했어요', text });
+    const i = (call.input ?? {}) as Record<string, unknown>;
+    const url = typeof i.source_url === 'string' ? i.source_url.trim() : '';
+    const label = line(i.contact, LIMITS.label);
+    if (!label || !url || typeof i.number !== 'string') return no('number·source_url·contact 가 필요하다.');
+    const rule = checkPhoneNumber(i.number, 'web', sip!.number);
+    if (!rule.ok) return no(`이 번호는 걸 수 없다. 마지막 답: 「${phoneBlockedText(rule.reason, rule.number)}」`);
+    if (!/^https?:\/\//i.test(url) || SEARCH_URL.test(url)) return no('검색 결과 주소는 출처가 아니다. 공식 페이지나 지도·업체 정보 페이지를 읽는다.');
+    const page = readPageIn(seen, url);
+    if (!page) return no('source_url 은 이 작업에서 browser_read 로 읽은 페이지여야 한다. 그 페이지를 읽고 다시 부른다.');
+    if (SIGNED_IN.test(page.text)) return no('로그인한 페이지는 출처가 아니다. 다른 공개 페이지를 읽는다.');
+    if (!phoneNumbersIn(page.text).includes(rule.number)) return no('그 페이지의 글에 이 번호가 없다. 번호가 보이는 페이지를 읽는다.');
+    let official: boolean;
+    try {
+      official = await phoneSourceAllowed(pickRouter(deps.router, userId).router, { contact: label, number: rule.number, url, title: page.title, text: page.text.slice(0, 20_000) });
+    } catch (e) {
+      logFailure('phone_source_unchecked', { userId }, e);
+      return no(`출처를 확인하지 못해 카드를 올리지 않았다. 마지막 답: 「${PHONE_UNAVAILABLE_TEXT}」`);
+    }
+    if (!official) return no(`그 사업장·기관의 안내 페이지가 아니다. 다른 공식 페이지가 없으면 마지막 답: 「${NOT_FOUND_TEXT}」`);
+    const values = { ...lookup.request, label };
+    const result = await card(deps, userId, values, { number: rule.number, source: 'web', sourceUrl: url, sourceTitle: line(page.title, 80) || null }, lookup.fromCallId);
+    return { ok: result.made, label: result.made ? '전화 카드를 올렸어요' : '카드를 올리지 못했어요', text: `마지막 답은 「${result.text}」만 쓴다.` };
+  }
+
+  return {
+    async chatTools(deps: FeatureDeps, ctx: ChatToolContext, inCall: { callId: string } | null): Promise<ChatTools> {
+      return {
+        tools: realPhoneCallToolSet(),
+        guides: [REAL_GUIDE],
+        connected: { phone: true },
+        run: async (requests: AgentCall[]) => {
+          const out: ChatToolResult[] = [];
+          for (const [n, call] of requests.entries()) {
+            out.push(n === 0 ? await place(deps, ctx, call, inCall) : { call, ok: false, text: `${PHONE_CALL} 은 한 번에 한 통이다.` });
+          }
+          return out;
+        },
+      };
+    },
+
+    async taskTools(deps: FeatureDeps, ctx: { userId: string; taskId: string }): Promise<TaskTools | null> {
+      const [task] = await deps.db.select({ handoff: tasks.handoff }).from(tasks).where(and(eq(tasks.id, ctx.taskId), eq(tasks.userId, ctx.userId)));
+      const lookup = (task?.handoff as Handoff | null)?.phone;
+      if (!lookup) return null;
+      return {
+        tools: proposePhoneCallToolSet(),
+        guides: [LOOKUP_GUIDE],
+        connected: { phone: true },
+        run: async (call, seen = []) =>
+          call.name === PROPOSE_PHONE_CALL ? propose(deps, ctx.userId, lookup, call, seen) : { ok: false, label: '실행하지 않았어요', text: `알 수 없는 도구: ${call.name}` },
+      };
+    },
+  };
+}

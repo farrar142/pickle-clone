@@ -1,0 +1,213 @@
+// 실제 전화의 채팅 도구와 번호 찾기(명세 14 §6). 모델·컴퓨터·음성은 가짜, 시계는 주입한다.
+import { and, asc, eq } from 'drizzle-orm';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { cards, messages, pendingActions, phoneCalls, phoneUsage, tasks, users } from '@pickle/db';
+import { postMessage } from '@pickle/events';
+import { loadCallSettings, PHONE_NIGHT_CARD_TEXT, type PhoneRealCallCardState } from '@pickle/protocol';
+import { StubVoiceGateway } from '@pickle/voice/testing';
+import { loadTaskTools, type FeatureDeps, type Features } from '../src/feature.js';
+import { runTask, type Handoff } from '../src/task.js';
+import { createTurnRunner, modelTextOf } from '../src/turn.js';
+import { phoneFeature } from '../src/voice/phoneFeature.js';
+import { LOOKING_TEXT, NO_COMPUTER_TEXT, parseRealPhoneCall, readPageIn, REAL_CARD_TEXT, SAME_CARD_TEXT } from '../src/voice/realPhoneTools.js';
+import { FakeComputer, scriptedRouter, textReply, toolReply } from './computerHelpers.js';
+import { createEnv, newSettingUser, type Env } from './helpers.js';
+
+const env = {
+  CALLS_ENABLED: '1', LIVEKIT_PUBLIC_URL: 'wss://rtc.pickle.test', LIVEKIT_URL: 'ws://livekit:7880', LIVEKIT_API_KEY: 'k', LIVEKIT_API_SECRET: 's',
+  VOICE_API_URL: 'http://voice.test', VOICE_API_TOKEN: 't',
+  PHONE_LINE: 'sip', PHONE_CARRIER: 'fake', PHONE_FAKE_ALLOW: '1', PHONE_SIP_HOST: 'sip.test', PHONE_SIP_USERNAME: 'u', PHONE_SIP_PASSWORD: 'p', PHONE_SIP_NUMBER: '07000000000',
+  PHONE_SIP_PUBLIC_IP: '192.0.2.1', PHONE_SIP_ALLOWED_ADDRESSES: '192.0.2.0/24', PHONE_NUMBER_HASH_KEY: 'hash-key', PHONE_MONTHLY_MINUTES: '12',
+};
+const settings = loadCallSettings(env);
+const kst = (s: string): Date => new Date(`${s}+09:00`);
+
+let e: Env;
+let deps: FeatureDeps;
+let features: Features;
+let clock: Date;
+const enqueued: string[] = [];
+const queues = { phone: {}, voice: {} } as never as Env['queues'];
+const feature = phoneFeature({ settings, queues, computer: true, gateway: new StubVoiceGateway() });
+
+/** 내용·출처 판정의 답. Error 면 모델 호출이 실패한다. */
+let judged: boolean | Error = true;
+let next: Array<{ id: string; name: string; input: unknown }> = [];
+let taskSteps: Array<ReturnType<typeof toolReply>> = [];
+const scripted = scriptedRouter(
+  (p) => (p.tools.includes('propose_phone_call') ? (taskSteps.shift() ?? textReply('끝')) : p.roles.at(-1) === 'tool' ? textReply('알겠어요') : toolReply(next)),
+  () => {
+    if (judged instanceof Error) throw judged;
+    return JSON.stringify({ ok: judged });
+  },
+);
+
+beforeAll(async () => {
+  e = await createEnv();
+  const computerQueue = { enqueue: async (taskId: string) => void enqueued.push(taskId) };
+  deps = { db: e.t.db, redis: e.redis, now: () => clock, router: scripted.router, queues: { ...e.queues, computerQueue } as never, connect: undefined as never, push: {} as never };
+  features = { list: [feature], deps };
+});
+afterAll(async () => e.close());
+beforeEach(async () => {
+  clock = new Date();
+  clock = kst(`${clock.toLocaleDateString('sv-SE', { timeZone: 'Asia/Seoul' })}T12:00:00`);
+  judged = true;
+  enqueued.length = 0;
+  await e.t.db.delete(phoneUsage);
+  await e.t.db.delete(phoneCalls);
+  await e.t.db.delete(pendingActions);
+});
+
+async function newUser(): Promise<string> {
+  const userId = await newSettingUser(e);
+  await e.t.db.update(users).set({ onboardingStep: 'done' }).where(eq(users.id, userId));
+  return userId;
+}
+async function say(userId: string, words: string, input: object, run = features, clientId: string = crypto.randomUUID()) {
+  next = [{ id: crypto.randomUUID(), name: 'phone_call', input }];
+  const { message } = await postMessage(e.t.db, e.redis, { userId, role: 'user', kind: 'text', body: { text: words }, clientId });
+  // 시험의 시계와 맞춘다(24시간 안의 말).
+  await e.t.db.update(messages).set({ createdAt: clock }).where(eq(messages.id, message.id));
+  await createTurnRunner(scripted.router, { features: run })({ db: e.t.db, redis: e.redis }, userId, message.id);
+}
+const lastText = async (userId: string) =>
+  (await e.t.db.select().from(messages).where(and(eq(messages.userId, userId), eq(messages.role, 'pickle'), eq(messages.kind, 'text'))).orderBy(asc(messages.seq))).map((m) => (m.body as { text: string }).text).at(-1);
+const phones = (userId: string) => e.t.db.select().from(phoneCalls).where(eq(phoneCalls.userId, userId)).orderBy(asc(phoneCalls.createdAt), asc(phoneCalls.status));
+const cardStates = async (userId: string) => (await e.t.db.select({ state: cards.state }).from(cards).where(and(eq(cards.userId, userId), eq(cards.bundleRef, 'phone-call-card@3')))).map((c) => c.state as PhoneRealCallCardState);
+
+const book = { kind: 'book', contact: '바른치과', purpose: '진료 예약', terms: { date: '2026-12-26', time: '15:00' } };
+
+describe('인자', () => {
+  it('정해진 꼴만 받고 전화번호 모양은 가린다. 예약 번호는 남긴다', () => {
+    expect(parseRealPhoneCall({ ...book, purpose: '예약 20261229-0012, 1588-1234·+82 10-1234-5678 안내', terms: { dates: ['2026-12-26', '2026-12-27'], time: '15:00', timeTo: '17:00' } })).toMatchObject({
+      purpose: '예약 20261229-0012, ○○○·○○○ 안내',
+      terms: { dates: ['2026-12-26', '2026-12-27'], timeTo: '17:00' },
+    });
+    expect(parseRealPhoneCall({ ...book, kind: 'ask' })!.terms).toEqual({});
+    for (const bad of [{ kind: 'order' }, { terms: { price: 1 } }, { contact: '02-123-4567' }, { disclose: ['비밀번호 1234'] }]) expect(parseRealPhoneCall({ ...book, ...bad })).toBeNull();
+  });
+  it('읽은 페이지는 첫 줄의 주소가 같은 browser_read 결과다', () => {
+    const seen = [{ role: 'tool' as const, content: [{ type: 'tool-result' as const, toolCallId: 'a', toolName: 'browser_read', output: { type: 'text' as const, value: '바른치과 — https://dental.example/\n전화 02-123-4567' } }] }];
+    expect(readPageIn(seen, 'https://dental.example')).toMatchObject({ title: '바른치과' });
+    expect(readPageIn(seen, 'https://other.example')).toBeNull();
+  });
+  it('실제 전화의 기록 줄에는 식별자가 실린다', () => {
+    expect(modelTextOf({ fromCall: 'abc', record: '[기록] 전화 대행 · 바른치과 · 걸지 않음' })).toBe('[기록] 전화 대행 · 바른치과 · 걸지 않음 · 전화 id abc');
+  });
+});
+
+describe('적어 준 번호', () => {
+  it('채팅에 친 번호만 카드가 되고, 같은 카드는 다시 올리지 않으며, 바뀌면 열린 카드를 닫는다', async () => {
+    const userId = await newUser();
+    await say(userId, '바른치과 예약 전화해 줘 02-345-6789', { ...book, number: '023456789' });
+    expect(await lastText(userId)).toBe(REAL_CARD_TEXT);
+    expect(await phones(userId)).toMatchObject([{ status: 'awaiting_approval', practice: false, kind: 'book', number: '023456789', numberSource: 'user' }]);
+
+    await say(userId, '응 그 번호로', { ...book, number: '02-345-6789' });
+    expect(await lastText(userId)).toBe(SAME_CARD_TEXT);
+    await say(userId, '4시로 해 줘', { ...book, number: '023456789', terms: { time: '16:00' } });
+    expect((await phones(userId)).map((p) => p.status).sort()).toEqual(['awaiting_approval', 'cancelled']);
+    expect((await cardStates(userId)).map((c) => c.status).sort()).toEqual(['dismissed', 'open']);
+
+    // 지난 전화의 번호는 서버가 옮긴다.
+    const [old] = await phones(userId);
+    await say(userId, '아까 그 치과 예약 취소해 줘', { kind: 'cancel', contact: '바른치과', purpose: '예약 취소', previous: old!.id });
+    expect((await phones(userId)).find((p) => p.kind === 'cancel')).toMatchObject({ number: '023456789', numberSource: 'user', status: 'awaiting_approval' });
+  });
+
+  it('통화에서 받아 적은 번호, 적지 않은 번호, 긴급 번호는 카드가 없다', async () => {
+    const userId = await newUser();
+    await say(userId, '치과 02-345-6789 예약 전화해 줘', { ...book, number: '023456789' }, features, `call:${crypto.randomUUID()}:1`);
+    await say(userId, '치과 예약 전화해 줘', { ...book, number: '029999999' });
+    await say(userId, '119에 전화해 줘', { ...book, kind: 'tell', contact: '119', number: '119' });
+    expect(await lastText(userId)).toBe('긴급 전화는 대신 걸 수 없어요. 바로 119에 직접 전화해 주세요.');
+    expect(await phones(userId)).toEqual([]);
+  });
+
+  it('분류가 막거나 실패하면 카드를 만들지 않는다', async () => {
+    const userId = await newUser();
+    judged = false;
+    await say(userId, '023456789 에 할인 안내 전화해 줘', { kind: 'tell', contact: '가게', purpose: '할인 안내', number: '023456789' });
+    expect(await lastText(userId)).toBe('이런 내용의 전화는 대신 걸 수 없어요.');
+    judged = new Error('down');
+    await say(userId, '023456789 전화해 줘', { ...book, number: '023456789' });
+    expect(await lastText(userId)).toBe('지금은 전화를 걸 수 없어요.');
+    expect(await phones(userId)).toEqual([]);
+  });
+
+  it('남은 분이 짧으면 카드에 경고가 있고, 다 쓰면 카드가 없고, 밤이면 아침에 걸지 묻는다', async () => {
+    const userId = await newUser();
+    const spent = (minutes: number) => e.t.db.insert(phoneUsage).values({ callId: crypto.randomUUID(), direction: 'outbound', periodStart: clock, reservedMinutes: minutes, billedMinutes: minutes, createdAt: clock, settledAt: clock });
+    await spent(9);
+    clock = new Date(clock.getTime() + 11 * 60 * 60_000);
+    await say(userId, '02-345-6789 치과 예약 전화해 줘', { ...book, number: '023456789' });
+    expect(await lastText(userId)).toBe(PHONE_NIGHT_CARD_TEXT);
+    expect(await cardStates(userId)).toMatchObject([{ when: 'morning', warning: '이번 달 남은 시간이 얼마 없어 통화가 3분으로 짧아져요.' }]);
+    await spent(3);
+    await say(userId, '02-345-6789 로 확인 전화해 줘', { kind: 'ask', contact: '바른치과', purpose: '확인', number: '023456789' });
+    expect(await lastText(userId)).toMatch(/^이번 달 실제 전화 시간을 다 썼어요/);
+    expect(await phones(userId)).toHaveLength(1);
+  });
+});
+
+describe('번호 찾기', () => {
+  const page = '바른치과 — https://dental.example/\n- text: 바른치과 예약 전화 02-345-6789';
+  const step = (name: string, input: object) => toolReply([{ id: crypto.randomUUID(), name, input }]);
+
+  it('번호 없이 부르면 작업이 페이지를 읽고 그 번호로 카드를 올린다', async () => {
+    const userId = await newUser();
+    await say(userId, '토요일 3시에 바른치과 전화로 예약해 줘', book);
+    expect(await lastText(userId)).toBe(LOOKING_TEXT);
+    const [taskId] = enqueued;
+
+    const computer = new FakeComputer();
+    computer.outcome = () => ({ ok: true, label: '읽었어요', text: page, pageUrl: 'https://dental.example/' });
+    taskSteps = [
+      step('browser_read', {}),
+      step('propose_phone_call', { number: '02-345-6789', source_url: 'https://dental.example/', contact: '바른치과 역삼점' }),
+      textReply(REAL_CARD_TEXT),
+    ];
+    const from = scripted.seen.length;
+    await runTask({ db: e.t.db, redis: e.redis, router: scripted.router, computer, now: () => clock, features }, taskId!);
+    expect(scripted.seen[from]!.system).toContain('propose_phone_call');
+    expect(scripted.seen[from]!.system).not.toContain('전화를 걸거나 문자를 보낼 수 없습니다');
+    expect(await phones(userId)).toMatchObject([{ label: '바른치과 역삼점', number: '023456789', numberSource: 'web', sourceUrl: 'https://dental.example/', sourceTitle: '바른치과', kind: 'book', terms: book.terms, status: 'awaiting_approval' }]);
+  });
+
+  it('읽지 않은 페이지, 검색 결과, 페이지에 없는 번호, 010, 로그인한 화면, 막는 판정은 카드가 없다', async () => {
+    const userId = await newUser();
+    await say(userId, '바른치과에 전화로 예약해 줘', book);
+    const loaded = await loadTaskTools(features, { userId, taskId: enqueued[0]! });
+    const read = (value: string) => ({ role: 'tool' as const, content: [{ type: 'tool-result' as const, toolCallId: 'r', toolName: 'browser_read', output: { type: 'text' as const, value } }] });
+    const propose = async (number: string, url: string, value = page) =>
+      (await loaded.run({ id: 'p', name: 'propose_phone_call', input: { number, source_url: url, contact: '바른치과' } }, [read(value)])).ok;
+    expect(await propose('023456789', 'https://unread.example/')).toBe(false);
+    expect(await propose('023456789', 'https://search.naver.com/search.naver?query=a', page.replace('https://dental.example/', 'https://search.naver.com/search.naver?query=a'))).toBe(false);
+    expect(await propose('029999999', 'https://dental.example/')).toBe(false);
+    expect(await propose('01012345678', 'https://dental.example/', `${page} 010-1234-5678`)).toBe(false);
+    expect(await propose('023456789', 'https://dental.example/', `${page}\n- button: 로그아웃`)).toBe(false);
+    judged = false;
+    expect(await propose('023456789', 'https://dental.example/')).toBe(false);
+    judged = new Error('down');
+    expect(await propose('023456789', 'https://dental.example/')).toBe(false);
+    expect(await phones(userId)).toEqual([]);
+  });
+
+  it('작업 컴퓨터가 없으면 번호를 적어 달라고 한다', async () => {
+    const userId = await newUser();
+    const without = { list: [phoneFeature({ settings, queues, computer: false })], deps };
+    await say(userId, '바른치과에 전화로 예약해 줘', book, without);
+    expect(await lastText(userId)).toBe(NO_COMPUTER_TEXT);
+    expect(await e.t.db.select().from(tasks).where(eq(tasks.userId, userId))).toEqual([]);
+  });
+
+  it('같은 상호를 찾는 중이면 작업을 더 만들지 않는다', async () => {
+    const userId = await newUser();
+    await say(userId, '바른치과에 전화로 예약해 줘', book);
+    await say(userId, '바른치과 전화 좀', book);
+    const made = await e.t.db.select().from(tasks).where(eq(tasks.userId, userId));
+    expect(made).toHaveLength(1);
+    expect((made[0]!.handoff as Handoff).phone?.request).toMatchObject({ label: '바른치과', kind: 'book' });
+  });
+});

@@ -6,6 +6,8 @@ import type { FeatureDeps, Features, WorkerFeature } from '../feature.js';
 export interface CallFeatureOptions {
   settings: CallSettings;
   queues: Pick<Queues, 'phone' | 'voice'>;
+  /** 작업 컴퓨터가 있다(번호 찾기). */
+  computer?: boolean;
 }
 
 export interface CallFeature extends WorkerFeature {
