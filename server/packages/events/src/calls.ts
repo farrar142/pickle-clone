@@ -5,7 +5,7 @@ import { calls, phoneCalls, type DbExecutor } from '@pickle/db';
 import { CALL_LIMITS, type CallEndReason, type CallKind, type CallStatus } from '@pickle/protocol';
 import { publishEnvelope, publishEvent, type Envelope } from './bus.js';
 import { postMessageTx } from './messages.js';
-import { expirePhoneQuestions } from './phone.js';
+import { closePhoneAnswerWindow, expirePhoneQuestions } from './phone.js';
 
 /** 통화 자리를 세고 만드는 트랜잭션은 모두 이것을 먼저 부른다(READ COMMITTED 에서는 트랜잭션만으로 막히지 않는다). */
 export async function lockCallSlots(tx: DbExecutor): Promise<void> {
@@ -126,6 +126,9 @@ export async function closeCall({ db, redis, rooms }: CallDeps, callId: string, 
       if (phone.practice) cards.push(...(await expirePhoneQuestions(tx, { userId: userId!, phoneCallId: phone.id })).envs);
       phones.push({ id: phone.id, status });
     }
+    // 통화 세션은 전화를 먼저 닫고 부를 수 있어 `open` 에 없는 실제 전화도 본다.
+    const real = userId ? await tx.select({ id: phoneCalls.id }).from(phoneCalls).where(and(eq(phoneCalls.callId, callId), eq(phoneCalls.practice, false))) : [];
+    for (const { id } of real) cards.push(...(await closePhoneAnswerWindow(tx, { userId: userId!, phoneCallId: id, now: at })));
     return { userId: row.userId, phones, line, cards };
   });
   if (!closed) return false;
