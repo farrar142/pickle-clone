@@ -680,3 +680,19 @@ describe('확정 뒤 끝', () => {
     expect((await c.read()).result).toMatchObject({ outcome: 'done', agreed: 'yes' });
   });
 });
+
+describe('주인에게 묻는 차례의 말', () => {
+  it('확인해 보겠다는 말은 한 번만 하고, 예약금 질문에는 「그렇게 해요」가 없다', async () => {
+    const c = await setup({ model: (last) => (last.includes('4시') ? tool('ask_owner', { question: '4시는 예약금이 필요하대요', proposed: { time: '16:00' } }, '확인해 볼게요.') : textReply(OPENING)) });
+    const { running } = await c.greeted();
+    await c.say('네');
+    await c.waitLine(OPENING);
+    await c.say('4시는 예약금이 있어야 해요');
+    await c.waitLine(REAL_CHECK_TEXT);
+    expect(await c.said()).not.toContain('pickle:확인해 볼게요.');
+    const [q] = await e.t.db.select().from(phoneQuestions).where(eq(phoneQuestions.phoneCallId, c.phoneCallId));
+    expect(q!.question).toBe('4시는 예약금이 필요하대요');
+    await c.leave();
+    await running;
+  });
+});
