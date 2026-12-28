@@ -3,6 +3,9 @@ package app.pickleclone
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onLast
@@ -43,11 +46,11 @@ class KeyReturnTest {
         compose.onNodeWithText("나의 피클").performClick()
         compose.waitUntil(5_000) { compose.onAllNodesWithText("연결된 앱 및 서비스").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("연결된 앱 및 서비스").performScrollTo().performClick()
-        compose.waitUntil(5_000) { compose.onAllNodesWithText("새 키 만들기").fetchSemanticsNodes().isNotEmpty() }
+        // 연결 화면에도 「새 키 만들기」가 있고 그 위에 키 설정이 늦게 덮인다. 설정에만 있는 글을 기다린다.
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("새 키를 만들면", substring = true).fetchSemanticsNodes().isNotEmpty() }
         compose.onAllNodesWithText("새 키 만들기").onLast().performClick()
-        compose.waitForIdle()
-        compose.onAllNodesWithText("새 키 만들기").onLast().performClick()
-        // 로그아웃은 서버 답을 받은 뒤다. waitForIdle 은 네트워크를 기다리지 않는다.
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("새 키를 만들까요?").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNode(hasText("새 키 만들기") and hasAnyAncestor(isDialog())).performClick()
         compose.waitUntil(5_000) { compose.onAllNodesWithText("나의 피클").fetchSemanticsNodes().isEmpty() }
 
         signedIn = true
