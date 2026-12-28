@@ -48,7 +48,6 @@ import {
 } from '@pickle/protocol';
 import { SipLine, type DialResult, type PhoneLine, type RoomSession, type SttSession } from '@pickle/voice';
 import { createOutboundGuard } from '../peer/speaker.js';
-import { TIMING } from './conversation.js';
 import { Ear, type Utterance } from './realEar.js';
 import {
   ARS_MENU_MAX,

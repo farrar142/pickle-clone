@@ -1210,9 +1210,8 @@ function holdReadBack(c: Awaited<ReturnType<typeof setup>>) {
 describe('통화 중 빈틈', () => {
   /** 카드의 값으로 용건을 미리 만드는 예약 전화. 모델의 답은 3초 걸린다. */
   async function booking(model: (last: string) => unknown) {
-    let c!: Awaited<ReturnType<typeof setup>>;
     const thinking = () => new Promise<void>((resolve) => void c.clock.after(3000, () => resolve()));
-    c = await setup({ row: { purpose: '진료 예약' }, tts: new ReadBackTts(), model, delay: thinking });
+    const c: Awaited<ReturnType<typeof setup>> = await setup({ row: { purpose: '진료 예약' }, tts: new ReadBackTts(), model, delay: thinking });
     const hold = holdReadBack(c);
     const { running } = await c.greeted();
     await c.say('네');
