@@ -52,6 +52,8 @@ export interface RoomSession {
   /** 내 소리(PCM16 mono 24kHz)를 내보낸다. 실제로 내보낸 표본 수를 돌려준다(끼어들면 `signal` 로 끊는다). */
   play(frames: AsyncIterable<Int16Array>, signal: AbortSignal): Promise<number>;
   leave(): Promise<void>;
+  /** 전화 숫자 누르기(SIP DTMF data). */
+  sendDtmf?(digit: string): Promise<void>;
 }
 
 /** 방 만들기·토큰·지우기. api 는 이것만 쓴다. */
@@ -110,3 +112,5 @@ export interface Carrier {
 
 export * from './gateway.js';
 export * from './livekitRooms.js';
+export * from './practiceLine.js';
+export * from './sip.js';

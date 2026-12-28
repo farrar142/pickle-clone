@@ -396,6 +396,9 @@ importers:
 
   server/packages/voice:
     dependencies:
+      '@livekit/protocol':
+        specifier: 1.56.0
+        version: 1.56.0
       livekit-server-sdk:
         specifier: ^2.21.0
         version: 2.21.0

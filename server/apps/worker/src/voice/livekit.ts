@@ -82,6 +82,10 @@ async function joinRoom(url: string, jwt: string): Promise<RoomSession & { onMut
       }
       return signal.aborted ? Math.max(0, sent - Math.round((source.queuedDuration / 1000) * TTS_SAMPLE_RATE)) : sent;
     },
+    async sendDtmf(digit) {
+      // RFC 4733 의 사건 번호: 0~9, `*`=10, `#`=11.
+      await room.localParticipant!.publishDtmf('0123456789*#'.indexOf(digit), digit);
+    },
     async leave() {
       await source.close();
       await room.disconnect();

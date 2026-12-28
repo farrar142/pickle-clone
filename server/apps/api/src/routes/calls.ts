@@ -75,11 +75,17 @@ export async function sweepCalls(ctx: AppContext): Promise<void> {
   await forgetBlockEvidence(db, new Date(now()));
   if (!ctx.calls.enabled) return;
   // 실제 전화의 울림은 voice 가 판정한다. 정산 전의 `starting` 은 여기서 시간으로 닫지 않는다.
-  const real = new Set((await db.select({ callId: phoneUsage.callId }).from(phoneUsage).where(isNull(phoneUsage.settledAt))).map((u) => u.callId));
+  const unsettled = new Set((await db.select({ callId: phoneUsage.callId }).from(phoneUsage).where(isNull(phoneUsage.settledAt))).map((u) => u.callId));
   const open = await db.select().from(calls).where(ne(calls.status, 'ended'));
+  const real = await db
+    .select({ callId: phoneCalls.callId })
+    .from(phoneCalls)
+    .innerJoin(calls, eq(phoneCalls.callId, calls.id))
+    .where(and(eq(phoneCalls.practice, false), ne(calls.status, 'ended')));
+  const realPhone = new Set(real.map((r) => r.callId));
   for (const call of open) {
-    if (call.status === 'starting' && real.has(call.id)) continue;
-    const reason = staleCall(call, now());
+    if (call.status === 'starting' && unsettled.has(call.id)) continue;
+    const reason = staleCall({ ...call, realPhone: realPhone.has(call.id) }, now());
     if (reason) await closeCall({ db, redis, rooms }, call.id, reason, now());
   }
   const practice = isPracticePhone(ctx.calls.phoneLine);

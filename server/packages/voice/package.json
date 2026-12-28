@@ -21,6 +21,7 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@livekit/protocol": "1.56.0",
     "livekit-server-sdk": "^2.21.0"
   }
 }
