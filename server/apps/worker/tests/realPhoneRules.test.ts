@@ -1,0 +1,91 @@
+// 실제 전화의 서버 판정과 결과 글(명세 14 §8·§11). 순수 함수만 본다.
+import { describe, expect, it } from 'vitest';
+import { canConfirm, canPress, Confirmation, hasAnnounceMarker, isHello, mergeProposed, realResult } from '../src/voice/realRules.js';
+import { realResultMessage, type RealResultInput } from '../src/voice/realPhoneResult.js';
+
+const book = { date: '2027-01-02', time: '15:00', timeTo: '17:00', people: 2 };
+const ok = { date: '2027-01-02', time: '16:00', people: 2 };
+
+describe('확정 허용 범위', () => {
+  it.each([
+    ['범위 안', ok, true],
+    ['범위 밖 시각', { ...ok, time: '18:00' }, false],
+    ['다른 날짜', { ...ok, date: '2027-01-03' }, false],
+    ['다른 인원', { ...ok, people: 3 }, false],
+    ['시각 없음', { date: '2027-01-02', people: 2 }, false],
+    ['카드에 없는 값', { ...ok, name: '누구' }, false],
+  ])('%s', (_name, values, expected) => expect(canConfirm('book', book, null, values)).toBe(expected));
+
+  it('취소는 지금 예약의 값과 같아야 한다', () => {
+    const existing = { date: '2027-01-02', time: '15:00' };
+    expect(canConfirm('cancel', {}, existing, existing)).toBe(true);
+    expect(canConfirm('cancel', {}, existing, { date: '2027-01-02' })).toBe(false);
+    expect(canConfirm('cancel', {}, null, existing)).toBe(false);
+    expect(canConfirm('ask', book, null, ok)).toBe(false);
+  });
+
+  it('상대의 제안은 날짜 목록과 시각 범위를 대신한다', () => {
+    expect(mergeProposed({ dates: ['2027-01-02'], time: '15:00', timeTo: '17:00', people: 2 }, { date: '2027-01-05', time: '19:00' })).toEqual({ date: '2027-01-05', time: '19:00', people: 2 });
+  });
+});
+
+describe('확정의 조건(§8.3)', () => {
+  const run = (replies: Array<[Parameters<Confirmation['heard']>[0], number]>) => {
+    const c = new Confirmation();
+    c.readBack(ok, 10);
+    for (const [reply, at] of replies) c.heard(reply, at);
+    return realResult('book', { outcome: 'done', agreed: 'yes' }, c.confirmed);
+  };
+
+  it('되읽기 뒤의 긍정만 확정이고 값은 되읽은 것이다', () => {
+    expect(run([['yes', 11]])).toMatchObject({ agreed: 'yes', date: '2027-01-02', time: '16:00' });
+    expect(run([['yes', 11], ['greeting', 12]])).toMatchObject({ agreed: 'yes' });
+  });
+
+  it.each([
+    ['보류', [['hold', 11]]],
+    ['되읽기 도중에 시작한 긍정', [['yes', 9]]],
+    ['긍정 뒤의 다른 값', [['yes', 11], ['change', 12]]],
+    ['긍정 뒤의 분류 실패', [['yes', 11], [null, 12]]],
+  ] as const)('%s 은 확정이 아니다', (_name, replies) => expect(run(replies as never).agreed).toBe('unclear'));
+
+  it('되읽기 없는 done 은 확정이 아니다', () => {
+    expect(realResult('book', { outcome: 'done', agreed: 'yes', date: '2027-01-02' }, null)).toEqual({ outcome: 'done', agreed: 'unclear' });
+  });
+});
+
+describe('말의 표지와 번호 누르기', () => {
+  it('안내 방송과 사람의 인사를 가린다', () => {
+    expect(hasAnnounceMarker('예약은 1번을 눌러 주세요')).toBe(true);
+    expect(isHello('네, 치과입니다.')).toBe(true);
+    expect(isHello('네 그런데 무슨 일이세요 예약이 꽉 찼는데')).toBe(false);
+  });
+
+  it('긴 번호와 알리지 않기로 한 번호는 누르지 않는다', () => {
+    expect(canPress({ digit: '1', run: '', all: '', withheld: null })).toBe(true);
+    expect(canPress({ digit: '6', run: '12345', all: '12345', withheld: null })).toBe(false);
+    expect(canPress({ digit: '8', run: '', all: '0101234567', withheld: '01012345678' })).toBe(false);
+    expect(canPress({ digit: '12', run: '', all: '', withheld: null })).toBe(false);
+  });
+});
+
+describe('결과 글(§11)', () => {
+  const base: RealResultInput = { label: '치과', kind: 'book', status: 'completed', outcome: null, result: null, answered: true, connectedSeconds: 40, reservedMinutes: 5, greeted: true, openQuestion: false };
+  const text = (p: Partial<RealResultInput>) => realResultMessage({ ...base, ...p }).text;
+
+  it.each<[string, Partial<RealResultInput>, string]>([
+    ['무응답', { status: 'no_answer' }, '치과 · 전화를 받지 않았어요.'],
+    ['없는 번호', { status: 'failed', outcome: 'wrong_number', answered: false }, '없는 번호예요. 번호를 확인해 주세요.'],
+    ['연결 실패', { status: 'failed', answered: false }, '전화가 연결되지 않았어요. 잠시 뒤 다시 부탁해 주세요.'],
+    ['말 없음', { result: { outcome: 'no_speech', agreed: 'unclear' } }, '치과 · 받았지만 말이 없어 용건을 말하지 않고 끊었어요.'],
+    ['시간 끝', { result: { outcome: 'cut', agreed: 'unclear' }, connectedSeconds: 290 }, '통화가 5분을 넘어 끊었어요. 확정된 것으로 보지 말고 확인해 주세요.'],
+    ['바로 끊음', { result: { outcome: 'cut', agreed: 'unclear' }, greeted: false }, '치과 · 상대가 바로 끊었어요.'],
+    ['확정', { result: { outcome: 'done', agreed: 'yes', date: '2027-01-02', time: '16:00' } }, '치과 · 예약했다고 답했어요\n1월 2일 오후 4시'],
+    ['확정 못 함', { result: { outcome: 'done', agreed: 'unclear' } }, '치과 · 확정은 못 했어요. 직접 확인해 주세요.'],
+    ['전했는지 모름', { kind: 'tell', result: { outcome: 'done', agreed: 'unclear' } }, '치과 · 전했는지 확인하지 못했어요. 직접 확인해 주세요.'],
+  ])('%s', (_name, input, expected) => expect(text(input)).toBe(expected));
+
+  it('이력 줄에는 상태만 남는다', () => {
+    expect(realResultMessage({ ...base, status: 'declined' }).record).toBe('[기록] 전화 대행 · 치과 · 거절됨');
+  });
+});

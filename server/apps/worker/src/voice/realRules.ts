@@ -1,0 +1,217 @@
+// 실제 전화의 서버 판정(명세 14 §8): 말의 표지, 확정 허용 범위, 되읽기 문장, 누를 수 있는 번호, 결과. 순수 함수만 둔다.
+import { maskCardNumbers, phoneWhen, type PhoneAgreed, type PhoneCallKind, type PhoneOutcome, type PhoneResult, type PhoneTerms } from '@pickle/protocol';
+
+export const REAL_TIMING = {
+  /** 받은 뒤 상대의 말이 이 안에 없으면 첫 문장만 말한다. */
+  firstWordMs: 1500,
+  /** 이보다 긴 말은 자동 안내인지 모델이 본다. 첫 문장은 이만큼 겹쳐야 멈춘다. */
+  longSpeechMs: 3000,
+  /** 첫 문장 뒤의 기다림: 처음부터 말이 없었을 때 / 짧은 인사를 들었을 때. */
+  silentStartMs: 8000,
+  afterHelloMs: 2500,
+  /** 「여보세요?」 뒤의 기다림. */
+  afterCheckMs: 5000,
+  /** 사람의 말 없이 이만큼 지나면 끊는다. */
+  idleMs: 2 * 60_000,
+  /** 자동 안내를 이 안에 넘지 못하면 끊는다. */
+  arsMs: 2 * 60_000,
+  /** 잡은 분이 끝나기 전에 마무리하는 여유. */
+  wrapUpMs: 10_000,
+  bargeInMs: 500,
+} as const;
+
+export const PRESS_MAX = 20;
+const PRESS_RUN_MAX = 5;
+export const ARS_MENU_MAX = 3;
+
+const MENU = /\d\s*번|[일이삼사오육칠팔구영공]\s*번을|눌러\s*(?:주|라)|버튼을\s*눌|메시지를?\s*남겨|삐\s*(?:소리|하는)|음성\s*사서함|녹음/;
+const ANNOUNCE = /연결해\s*드리|상담원|안내\s*(?:방송|멘트|말씀)|고객\s*센터/;
+const TRANSFER = /(?:바꿔|연결해)\s*(?:드릴|드리겠|줄게|드릴게)/;
+const HOLD = /잠시만|잠깐만|잠깐(?:\s|$)|기다려|확인해\s*(?:볼|보|드릴)|확인\s*좀|알아\s*(?:볼|보)\s*(?:게|고)/;
+const WHO = /누구(?:세요|신가요|시죠|신지|시라고)|어디(?:세요|시죠|신가요|라고요)/;
+const HELLO = /^(?:(?:네|예|넵|아|여보세요|안녕하세요|안녕하십니까|감사합니다|말씀하세요|말씀|하세요|[가-힣\s]{0,20}입니다|[가-힣\s]{0,20}이에요|[가-힣\s]{0,20}예요)[\s,.!?~]*)+$/;
+
+/** 누르라는 말·녹음을 남기라는 말. 사람의 「바꿔 드릴게요」에는 없다. */
+export const hasMenuMarker = (text: string): boolean => MENU.test(text);
+export const hasAnnounceMarker = (text: string): boolean => MENU.test(text) || ANNOUNCE.test(text);
+export const isTransfer = (text: string): boolean => !MENU.test(text) && TRANSFER.test(text);
+export const asksToWait = (text: string): boolean => text.length <= 40 && HOLD.test(text) && !hasMenuMarker(text);
+export const asksWho = (text: string): boolean => text.length <= 30 && WHO.test(text);
+/** 「네」「여보세요」「네, ○○입니다」 같은 인사·맞장구. */
+export const isHello = (text: string): boolean => text.trim().length <= 30 && HELLO.test(text.trim());
+
+export interface ConfirmValues {
+  date?: string;
+  time?: string;
+  people?: number;
+  name?: string;
+}
+
+export interface Existing {
+  date?: string;
+  time?: string;
+  name?: string;
+}
+
+const DATE = /^\d{4}-\d{2}-\d{2}$/;
+const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+/** 모델이 보낸 값 가운데 꼴이 맞는 것만. 꼴이 틀린 값이 하나라도 있으면 null. */
+export function parseValues(input: unknown): ConfirmValues | null {
+  const i = (input ?? {}) as Record<string, unknown>;
+  const out: ConfirmValues = {};
+  for (const key of ['date', 'time', 'people', 'name'] as const) {
+    const v = i[key];
+    if (v === undefined || v === null || v === '') continue;
+    if (key === 'date' && typeof v === 'string' && DATE.test(v)) out.date = v;
+    else if (key === 'time' && typeof v === 'string' && TIME.test(v)) out.time = v;
+    else if (key === 'people' && Number.isInteger(v) && (v as number) > 0 && (v as number) < 1000) out.people = v as number;
+    else if (key === 'name' && typeof v === 'string' && v.trim().length <= 20) out.name = v.trim();
+    else return null;
+  }
+  return out;
+}
+
+const dateAllowed = (t: PhoneTerms, date: string) => (t.dates?.length ? t.dates.includes(date) || t.date === date : t.date === date);
+const timeAllowed = (t: PhoneTerms, time: string) => !!t.time && (t.timeTo ? time >= t.time && time <= t.timeTo : time === t.time);
+const cardHas = (t: PhoneTerms, key: keyof ConfirmValues) => (key === 'date' ? !!(t.date || t.dates?.length) : t[key] !== undefined);
+const allowed = (t: PhoneTerms, key: keyof ConfirmValues, v: ConfirmValues) =>
+  key === 'date' ? dateAllowed(t, v.date!) : key === 'time' ? timeAllowed(t, v.time!) : v[key] === t[key];
+
+/** 되읽기에 꼭 있어야 하는 값이 모두 있고, 모든 값이 허용 범위 안인가(명세 14 §8.3 표). */
+export function canConfirm(kind: PhoneCallKind, terms: PhoneTerms, existing: Existing | null, v: ConfirmValues): boolean {
+  const given = (Object.keys(v) as Array<keyof ConfirmValues>).filter((k) => v[k] !== undefined);
+  if (kind === 'book') {
+    if (!cardHas(terms, 'date') || !cardHas(terms, 'time') || v.date === undefined || v.time === undefined) return false;
+    if (cardHas(terms, 'people') && v.people === undefined) return false;
+    if (cardHas(terms, 'name') && v.name === undefined) return false;
+    return given.every((k) => cardHas(terms, k) && allowed(terms, k, v));
+  }
+  if (kind === 'change') {
+    if (v.date === undefined || v.time === undefined) return false;
+    if (cardHas(terms, 'people') && v.people === undefined) return false;
+    if (cardHas(terms, 'name') && v.name === undefined) return false;
+    return given.every((k) => (cardHas(terms, k) ? allowed(terms, k, v) : k !== 'people' && existing?.[k] !== undefined && existing[k] === v[k]));
+  }
+  if (kind === 'cancel') {
+    if (!existing || (!existing.date && !existing.name)) return false;
+    const keys = (['date', 'time', 'name'] as const).filter((k) => existing[k]);
+    return keys.every((k) => v[k] === existing[k]) && given.every((k) => (keys as string[]).includes(k));
+  }
+  return false;
+}
+
+const WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토'];
+
+/** 「1월 2일 토요일 오후 3시」. */
+export function spokenWhen(date?: string, time?: string): string {
+  const day = date ? `${phoneWhen(date)} ${WEEKDAYS[new Date(`${date}T00:00:00Z`).getUTCDay()]}요일` : '';
+  return [day, time ? phoneWhen(undefined, time) : ''].filter(Boolean).join(' ');
+}
+
+/** 조건·예약을 말 꼴의 한 줄로. */
+export function spokenTerms(t: PhoneTerms): string {
+  const days = (t.dates?.length ? t.dates : t.date ? [t.date] : []).map((d) => spokenWhen(d)).join(' 또는 ');
+  const time = t.time ? [spokenWhen(undefined, t.time), t.timeTo && `${spokenWhen(undefined, t.timeTo)} 사이`].filter(Boolean).join('부터 ') : '';
+  return [[days, time].filter(Boolean).join(' '), t.people ? `${t.people}명` : '', t.name ? `${t.name} 이름으로` : ''].filter(Boolean).join(', ');
+}
+
+/** 서버가 만드는 되읽기 문장. */
+export function readBackText(kind: PhoneCallKind, v: ConfirmValues): string {
+  const when = spokenWhen(v.date, v.time);
+  if (kind === 'cancel') return `확인할게요. ${[when, v.name && `${v.name} 이름의`].filter(Boolean).join(' ')} 예약을 취소해 주시는 것, 맞을까요?`;
+  const values = [when, v.people && `${v.people}명`, v.name && `${v.name} 이름으로`].filter(Boolean).join(', ');
+  return kind === 'change' ? `확인할게요. 바뀐 예약은 ${values}. 이렇게 바꿔 주시는 것, 맞을까요?` : `확인할게요. ${values} 예약 부탁드려요. 맞을까요?`;
+}
+
+/** 상대의 제안을 병합한, 확정될 값 전체. `date` 는 `date`·`dates` 를, `time` 은 `time`·`timeTo` 를 대신한다. */
+export function mergeProposed(terms: PhoneTerms, proposed: ConfirmValues): PhoneTerms {
+  const out: PhoneTerms = { ...terms };
+  if (proposed.date) {
+    delete out.dates;
+    out.date = proposed.date;
+  }
+  if (proposed.time) {
+    delete out.timeTo;
+    out.time = proposed.time;
+  }
+  if (proposed.people) out.people = proposed.people;
+  return out;
+}
+
+/** `send_dtmf` 를 눌러도 되는가. [run] 은 상대 말 없이 이어 누른 것, [all] 은 이 통화에서 누른 것 전부. */
+export function canPress(o: { digit: string; run: string; all: string; withheld: string | null }): boolean {
+  if (!/^[0-9*#]$/.test(o.digit) || o.all.length >= PRESS_MAX) return false;
+  const run = (o.run + o.digit).replace(/\D/g, '');
+  const all = (o.all + o.digit).replace(/\D/g, '');
+  if (run.length > PRESS_RUN_MAX || maskCardNumbers(run) !== run) return false;
+  return !o.withheld || !all.includes(o.withheld);
+}
+
+const OUTCOMES: readonly PhoneOutcome[] = ['done', 'not_done', 'needs_owner', 'refused', 'identity_required', 'voicemail', 'ars_failed', 'wrong_number'];
+export const endOutcome = (v: unknown): PhoneOutcome => (OUTCOMES.includes(v as PhoneOutcome) ? (v as PhoneOutcome) : 'cut');
+
+/**
+ * `end_call` 을 저장할 결과로. 확정(`agreed: yes`)은 서버의 판정([confirmed])과 모델의 `done`·`yes` 가 모두 있을 때만이다.
+ * 날짜·시각은 확정한 되읽기 값만 남긴다. 전하기 전화는 [confirmed] 가 「용건을 끝까지 틀었고 알아들었다」이다.
+ */
+export function realResult(kind: PhoneCallKind, input: unknown, confirmed: ConfirmValues | null): PhoneResult {
+  const i = (input ?? {}) as Record<string, unknown>;
+  const outcome = endOutcome(i.outcome);
+  const yes = outcome === 'done' && i.agreed === 'yes' && !!confirmed && kind !== 'ask';
+  const agreed: PhoneAgreed = yes ? 'yes' : i.agreed === 'no' ? 'no' : 'unclear';
+  const said = (outcome === 'done' || outcome === 'not_done') && (i.answer === 'yes' || i.answer === 'no') ? i.answer : 'unclear';
+  return {
+    outcome,
+    agreed,
+    ...(kind === 'ask' ? { answer: said as PhoneAgreed } : {}),
+    ...(yes && confirmed!.date ? { date: confirmed!.date } : {}),
+    ...(yes && confirmed!.time ? { time: confirmed!.time } : {}),
+    ...(Number.isInteger(i.price) && (i.price as number) >= 0 && (i.price as number) < 1e9 ? { price: i.price as number } : {}),
+  };
+}
+
+export type ReplyClass = 'yes' | 'no' | 'change' | 'hold' | 'unclear' | 'greeting';
+
+/**
+ * 확정의 둘째 조건: 되읽기를 끝까지 튼 뒤의 긍정. 긍정 뒤에도 끝까지 같은 분류를 본다.
+ * 순서는 시계가 아니라 [tick] 으로 가린다.
+ */
+export class Confirmation {
+  private values: ConfirmValues | null = null;
+  private since = 0;
+  private yes = false;
+
+  /** 되읽기(전하기는 용건)를 끝까지 틀었다. */
+  readBack(values: ConfirmValues, tick: number): void {
+    this.values = values;
+    this.since = tick;
+    this.yes = false;
+  }
+
+  /** 새 되읽기를 틀기 시작했거나 조건이 바뀌었다. */
+  reset(): void {
+    this.values = null;
+    this.yes = false;
+  }
+
+  get pending(): boolean {
+    return this.values !== null;
+  }
+
+  /** 상대의 말 하나의 분류. 분류하지 못했으면 null. [startedAt] 은 말이 시작된 tick. */
+  heard(reply: ReplyClass | null, startedAt: number): void {
+    if (!this.values || reply === 'greeting') return;
+    if (reply === 'yes') {
+      // 되읽기 도중에 시작한 「네」는 되읽기 전체에 대한 답이 아니다.
+      if (startedAt > this.since) this.yes = true;
+      return;
+    }
+    this.yes = false;
+    if (reply === 'no' || reply === 'change') this.values = null;
+  }
+
+  get confirmed(): ConfirmValues | null {
+    return this.yes ? this.values : null;
+  }
+}

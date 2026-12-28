@@ -1,10 +1,11 @@
 // 연습 전화 걸기: `phone_call` 도구, 허락 카드, `phone` 큐, 하루 횟수, 정리(명세 07 §5·§8, #518).
 import { and, eq, inArray, isNull, lte, ne, sql } from 'drizzle-orm';
-import { calls, contacts, messages, pendingActions, phoneCalls, pickles } from '@pickle/db';
+import { calls, contacts, messages, pendingActions, phoneCalls, phoneQuestions, pickles } from '@pickle/db';
 import { PHONE_CALL, phoneCallToolSet, type AgentCall } from '@pickle/agent';
 import {
   closeCall,
   closePhoneAction,
+  expirePhoneQuestions,
   insertPhoneCallCard,
   lockCallSlots,
   lockPhoneAction,
@@ -18,13 +19,14 @@ import {
   publishEnvelope,
   publishEvent,
 } from '@pickle/events';
-import { CALL_LIMITS, isPracticePhone, isSecretFact, type PhoneTerms } from '@pickle/protocol';
+import { CALL_LIMITS, isPracticePhone, isSecretFact, REAL_PHONE_LIMITS, type PhoneTerms } from '@pickle/protocol';
 import type { PhoneJob } from '@pickle/queues';
 import { HttpVoiceGateway, type VoiceGateway } from '@pickle/voice';
 import type { ChatToolContext, ChatToolResult, FeatureDeps } from '../feature.js';
 import type { CallFeature, CallFeatureOptions } from './feature.js';
 import { ASKING_PUSH_BODY, postPhoneResult, ringPushBody, unreportedPhones } from './phoneResult.js';
 import { realDialer } from './realPhone.js';
+import { REAL_PHONE_TITLE } from './realPhoneResult.js';
 
 export const DIALING_TEXT = '연습 전화를 걸게요. 직접 받아 주세요';
 export const CARD_TEXT = '연습 전화 카드를 올렸어요. 「연습 전화 걸기」를 누르면 걸게요';
@@ -240,6 +242,19 @@ export function phoneFeature(opts: CallFeatureOptions & { gateway?: VoiceGateway
     await deps.push.sendNotice?.(job.userId, { type: 'phone', phoneCallId: job.phoneCallId, title: PHONE_TITLE, body: ringPushBody(still.label), ringing: '1' }, { ttlMs: CALL_LIMITS.phoneRingMs });
   }
 
+  /** 실제 전화의 질문 카드는 24시간 남는다(명세 14 §8.5). */
+  async function expireOldQuestions(deps: FeatureDeps): Promise<void> {
+    const old = await deps.db
+      .selectDistinct({ phoneCallId: phoneCalls.id, userId: phoneCalls.userId })
+      .from(phoneQuestions)
+      .innerJoin(phoneCalls, eq(phoneQuestions.phoneCallId, phoneCalls.id))
+      .where(and(eq(phoneQuestions.status, 'open'), eq(phoneCalls.practice, false), lte(phoneQuestions.createdAt, new Date(deps.now().getTime() - REAL_PHONE_LIMITS.questionCardMs))));
+    for (const { phoneCallId, userId } of old) {
+      const { envs } = await deps.db.transaction((tx) => expirePhoneQuestions(tx, { userId, phoneCallId }));
+      for (const env of envs) await publishEnvelope(deps.redis, userId, env);
+    }
+  }
+
   return {
     name: 'phone',
 
@@ -270,6 +285,8 @@ export function phoneFeature(opts: CallFeatureOptions & { gateway?: VoiceGateway
         .where(and(eq(phoneCalls.id, job.phoneCallId), eq(phoneCalls.userId, job.userId)));
       if (phone && !phone.practice) {
         if (phone.status === 'queued') await real?.dial(deps, job);
+        else if (phone.status === 'waiting_owner') await deps.push.sendNotice?.(job.userId, { type: 'phone', phoneCallId: job.phoneCallId, title: REAL_PHONE_TITLE, body: ASKING_PUSH_BODY }, { ttlMs: REAL_PHONE_LIMITS.ownerAnswerMs });
+        else await postPhoneResult(deps, job);
         return;
       }
       if (!on) return;
@@ -310,6 +327,7 @@ export function phoneFeature(opts: CallFeatureOptions & { gateway?: VoiceGateway
         else if (queuedAt && now.getTime() - queuedAt.getTime() >= CALL_LIMITS.phoneQueueMs) await fail(deps, { phoneCallId, userId }, 'queued');
       }
       await real?.sweep(deps);
+      await expireOldQuestions(deps);
       // 에이전트가 죽어 api 가 닫은 전화도 결과는 남는다.
       for (const job of await unreportedPhones(deps.db, now)) await postPhoneResult(deps, job);
     },

@@ -78,7 +78,9 @@ const AGREED_TEXT: Record<PhoneCallKind, string> = { book: '예약했다고 답�
 export function realPhoneResultText(kind: PhoneCallKind | null, result: PhoneResult): string {
   switch (result.outcome) {
     case 'done':
-      return result.agreed === 'yes' ? AGREED_TEXT[kind ?? 'ask'] : kind === 'ask' || kind === 'tell' ? AGREED_TEXT[kind] : '확정하지 못했어요';
+      if (result.agreed === 'yes') return AGREED_TEXT[kind ?? 'ask'];
+      if (kind === 'ask') return AGREED_TEXT.ask;
+      return kind === 'tell' ? '전했는지 확인하지 못했어요' : '확정하지 못했어요';
     case 'not_done':
       return '확정하지 못했어요';
     case 'needs_owner':

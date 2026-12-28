@@ -107,7 +107,7 @@ export async function closeCall({ db, redis, rooms }: CallDeps, callId: string, 
         : null;
     const userId = row.userId;
     const open = await tx
-      .select({ id: phoneCalls.id, status: phoneCalls.status })
+      .select({ id: phoneCalls.id, status: phoneCalls.status, practice: phoneCalls.practice })
       .from(phoneCalls)
       .where(and(eq(phoneCalls.callId, callId), inArray(phoneCalls.status, ['queued', 'calling', 'dialing', 'active', 'waiting_owner'])))
       .for('update');
@@ -122,7 +122,8 @@ export async function closeCall({ db, redis, rooms }: CallDeps, callId: string, 
         .update(phoneCalls)
         .set({ status, endedAt: at, ...(status === 'completed' ? { outcome: 'cut' as const, result: { outcome: 'cut' as const, agreed: 'unclear' as const } } : {}) })
         .where(eq(phoneCalls.id, phone.id));
-      cards.push(...(await expirePhoneQuestions(tx, { userId: userId!, phoneCallId: phone.id })).envs);
+      // 실제 전화의 질문 카드는 통화가 끝나도 24시간 열어 둔다(명세 14 §8.5).
+      if (phone.practice) cards.push(...(await expirePhoneQuestions(tx, { userId: userId!, phoneCallId: phone.id })).envs);
       phones.push({ id: phone.id, status });
     }
     return { userId: row.userId, phones, line, cards };
