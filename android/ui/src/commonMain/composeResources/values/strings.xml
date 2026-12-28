@@ -499,7 +499,6 @@
     <string name="phone_records_failed">전화 기록을 불러오지 못했어요.</string>
     <string name="phone_practice">연습</string>
     <string name="phone_practice_call">연습 전화</string>
-    <string name="phone_real">실제</string>
     <string name="phone_real_call">전화 대행</string>
     <string name="phone_inbound">걸려 옴</string>
     <string name="phone_inbound_call">걸려 온 전화</string>
@@ -514,6 +513,7 @@
     <string name="phone_status_queued">대기 중</string>
     <string name="phone_status_calling">거는 중</string>
     <string name="phone_status_active">통화 중</string>
+    <string name="phone_status_waiting_owner">답 기다림</string>
     <string name="phone_status_completed">통화 종료</string>
     <string name="phone_status_no_answer">응답 없음</string>
     <string name="phone_status_declined">거절됨</string>
@@ -525,7 +525,7 @@
     <string name="phone_rename">이름 바꾸기</string>
     <string name="phone_rename_label">이름</string>
     <string name="phone_save">저장</string>
-    <string name="phone_archive">목록에서 숨기기</string>
+    <string name="phone_archive">숨기기</string>
     <string name="phone_unarchive">목록에 다시 넣기</string>
     <string name="phone_delete">삭제</string>
     <string name="phone_delete_confirm">%1$s 전화 기록을 삭제할까요?</string>
@@ -533,7 +533,7 @@
     <string name="phone_rename_title">전화 이름 바꾸기</string>
     <string name="phone_dialog_cancel">취소</string>
     <string name="phone_cancel_call">취소</string>
-    <string name="phone_their_words">상대의 말</string>
+    <string name="phone_situation">통화 상황</string>
     <string name="phone_answer_label">답</string>
     <string name="phone_answer_send">보내기</string>
     <string name="phone_answered_already">이미 답했어요</string>

@@ -25,6 +25,8 @@ data class PhoneCall(
     val scheduledAt: String? = null,
     /** 걸려 온 전화. 다시 걸기·이름 바꾸기·보관이 없다. */
     val inbound: Boolean = false,
+    /** 끝난 전화의 결과 한 마디. 없으면 상태 이름을 보인다. */
+    val resultLabel: String? = null,
 ) {
     val name: String get() = title?.takeIf { it.isNotBlank() } ?: label
 }

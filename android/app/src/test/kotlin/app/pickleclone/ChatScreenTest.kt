@@ -174,8 +174,8 @@ class ChatScreenTest {
 
     private fun phonePush(id: String) = mapOf("type" to "phone", "phoneCallId" to id, "title" to "연습 전화")
 
-    private fun phoneResult(call: String) =
-        ChatItem("m:1", "1", null, "pickle", "text", JsonObject(mapOf("text" to JsonPrimitive("통화 종료"), "fromCall" to JsonPrimitive(call))), 1)
+    private fun phoneResult(call: String, body: String = "통화 종료", seq: Long = 1) =
+        ChatItem("m:$seq", "$seq", null, "pickle", "text", JsonObject(mapOf("text" to JsonPrimitive(body), "fromCall" to JsonPrimitive(call))), seq)
 
     @Test
     fun 헤더에_피클_이름과_상태_줄() {
@@ -338,21 +338,24 @@ class ChatScreenTest {
         assertEquals(1, focused)
     }
 
-    private fun card(id: String, bundle: String) =
-        ChatItem("m:$id", id, null, "pickle", "card", JsonObject(mapOf("cardId" to JsonPrimitive(id), "bundleRef" to JsonPrimitive(bundle))), 1)
+    private fun card(id: String, bundle: String, seq: Long = 1) =
+        ChatItem("m:$id", id, null, "pickle", "card", JsonObject(mapOf("cardId" to JsonPrimitive(id), "bundleRef" to JsonPrimitive(bundle))), seq)
 
     private val CARD_BUNDLES = listOf("permission-card", "vault-card").associate { name ->
         "$name@1" to parseBundle(File(System.getProperty("pickle.fixtures")!!, "bundles/$name.bundle.json").readText())!!
-    }
+    } + ("phone-call-card@3" to parseBundle(File(System.getProperty("pickle.fixtures")!!, "bundles/phone-call-card-3.bundle.json").readText())!!)
 
     private fun status(value: String) = app.pickleclone.protocol.CardSnapshot(JsonObject(mapOf("status" to JsonPrimitive(value))), 1)
 
-    private fun showSmall(state: () -> ChatState, onLoadOlder: () -> Unit = {}) = rule.setContent {
-        PickleTheme {
+    private fun showSmall(state: () -> ChatState, onLoadOlder: () -> Unit = {}, fontScale: Float = 1f) = rule.setContent {
+        val density = androidx.compose.ui.platform.LocalDensity.current.density
+        androidx.compose.runtime.CompositionLocalProvider(
+            androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(density, fontScale),
+        ) { PickleTheme {
             androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.height(460.dp)) {
                 ChatHomeScreen("삐뺘", state(), {}, { _, _ -> }, {}, cards = CardsUi(CARD_BUNDLES, holdMillis = 0), onLoadOlder = onLoadOlder)
             }
-        }
+        } }
     }
 
     private fun swipeUntilShown(value: String) {
@@ -409,6 +412,45 @@ class ChatScreenTest {
         // 내가 말하면 다시 바닥으로 간다.
         state = state.copy(items = state.items + text("mine", "user", "알겠어"))
         rule.onNodeWithText("알겠어").assertIsDisplayed()
+    }
+
+    @Test
+    fun 지난_물음_카드를_두고도_새_카드가_닫히면_거기로_돌아가지_않고_새_결과가_보인다() {
+        var state by mutableStateOf(ChatState(items = (1..10).map { text("t$it", "pickle", "말 $it") }, connection = ConnectionState.Online, loaded = true))
+        showSmall({ state })
+        rule.onNodeWithText("말 10").assertIsDisplayed()
+        val ask = app.pickleclone.protocol.CardSnapshot(JsonObject(mapOf("status" to JsonPrimitive("open"), "title" to JsonPrimitive("지난 물음"))), 1)
+        state = state.copy(items = state.items + card("q1", "permission-card@1", seq = 2), cards = mapOf("q1" to ask))
+        rule.onNodeWithText("지난 물음").assertIsDisplayed()
+        // 물음에 답하지 않은 채 통화가 끝나면 결과가 보인다.
+        state = state.copy(items = state.items + phoneResult("p1", "첫 통화 결과\n" + (1..12).joinToString("\n") { "줄 $it" } + "\n첫 결과 끝", seq = 3))
+        rule.onNodeWithText("첫 결과 끝", substring = true).assertIsDisplayed()
+        // 새 확인 카드가 왔다가 닫혀도 지난 물음으로 옮기지 않는다.
+        state = state.copy(items = state.items + card("p2", "permission-card@1", seq = 4), cards = state.cards + ("p2" to status("open")))
+        rule.waitForIdle()
+        state = state.copy(cards = state.cards + ("p2" to status("answered")))
+        rule.waitForIdle()
+        rule.onNodeWithText("지난 물음").assertIsNotDisplayed()
+    }
+
+    @Test
+    fun 큰_새_전화_카드는_걸기_단추가_보이게_맞춘다() {
+        var state by mutableStateOf(ChatState(items = (1..10).map { text("t$it", "pickle", "말 $it") }, connection = ConnectionState.Online, loaded = true))
+        showSmall({ state }, fontScale = 1.6f)
+        rule.onNodeWithText("말 10").assertIsDisplayed()
+        val rows = JsonArray((1..8).map { JsonObject(mapOf("label" to JsonPrimitive("항목 $it"), "value" to JsonPrimitive("값 $it"))) })
+        val call = app.pickleclone.protocol.CardSnapshot(
+            JsonObject(
+                mapOf(
+                    "status" to JsonPrimitive("open"), "title" to JsonPrimitive("전화 걸기"), "name" to JsonPrimitive("바른치과"), "number" to JsonPrimitive("02-1234-5678"),
+                    "rows" to rows, "approveLabel" to JsonPrimitive("걸기"), "when" to JsonPrimitive("now"), "actionId" to JsonPrimitive("a1"), "version" to JsonPrimitive(0),
+                ),
+            ),
+            1,
+        )
+        state = state.copy(items = state.items + card("c1", "phone-call-card@3", seq = 2) + text("after", "pickle", "카드를 올렸어요"), cards = mapOf("c1" to call))
+        rule.onNodeWithText("걸기").assertIsDisplayed()
+        rule.onNodeWithText("안 걸기").assertIsDisplayed()
     }
 
     @Test

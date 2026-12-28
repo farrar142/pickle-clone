@@ -85,12 +85,12 @@ import app.pickleclone.ui.resources.phone_lines_empty
 import app.pickleclone.ui.resources.phone_practice
 import app.pickleclone.ui.resources.phone_practice_call
 import app.pickleclone.ui.resources.phone_number_typed
-import app.pickleclone.ui.resources.phone_real
 import app.pickleclone.ui.resources.phone_real_call
 import app.pickleclone.ui.resources.phone_redial
 import app.pickleclone.ui.resources.phone_redialed
 import app.pickleclone.ui.resources.phone_scheduled_at
 import app.pickleclone.ui.resources.phone_status_scheduled
+import app.pickleclone.ui.resources.phone_status_waiting_owner
 import app.pickleclone.protocol.PhoneInfo
 import app.pickleclone.protocol.redialPhoneCall
 import app.pickleclone.ui.resources.phone_record_open
@@ -136,7 +136,7 @@ internal class PhoneList(val calls: List<PhoneCall>?, val failed: Boolean, val r
 
 /** 이 전화(또는 [id] 가 null 이면 모든 전화)가 바뀔 때마다, 그리고 앞에 올 때 [load] 를 부른다. */
 @Composable
-private fun ReloadOnPhoneEvents(server: ProactiveServer, id: String?, version: Int, load: suspend () -> Unit) {
+internal fun ReloadOnPhoneEvents(server: ProactiveServer, id: String?, version: Int, load: suspend () -> Unit) {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(server, id, version, lifecycle) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
@@ -194,13 +194,27 @@ private fun PhoneRow(call: PhoneCall, onOpen: (String) -> Unit) {
             .padding(horizontal = PickleTheme.spacing.screenHorizontal, vertical = PickleTheme.spacing.sm),
     ) {
         Row(horizontalArrangement = Arrangement.spacedBy(PickleTheme.spacing.sm), verticalAlignment = Alignment.CenterVertically) {
-            Text(stringResource(if (call.inbound) Res.string.phone_inbound else if (call.practice) Res.string.phone_practice else Res.string.phone_real), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+            val mark = if (call.inbound) Res.string.phone_inbound else if (call.practice) Res.string.phone_practice else null
+            if (mark != null) Text(stringResource(mark), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
             Text(call.name, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
         }
-        val status = statusText(call.status)?.let { stringResource(it) }
+        val status = phoneStatusLabel(call)
         val time = localOf(call.scheduledAt.takeIf { call.status == "scheduled" } ?: call.calledAt ?: call.createdAt)?.monthDayTime()
         Text(listOfNotNull(status, time).joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
+}
+
+/** 목록과 채팅 카드에 적는 진행·결과. */
+@Composable
+internal fun phoneStatusLabel(call: PhoneCall): String? = call.resultLabel ?: statusText(call.status)?.let { stringResource(it) }
+
+internal fun isLivePhone(status: String) = status == "calling" || status == "dialing" || status == "active" || status == "waiting_owner"
+
+/** 걸고 있거나 걸기를 기다리는 전화를 멈추는 단추. 그 밖의 상태에는 없다. */
+@Composable
+internal fun PhoneStopButton(status: String, enabled: Boolean, onStop: () -> Unit) {
+    if (isLivePhone(status)) PickleButton(stringResource(Res.string.phone_hang_up), onStop, kind = ButtonKind.TextDanger, enabled = enabled)
+    if (status == "queued" || status == "scheduled") PickleButton(stringResource(Res.string.phone_cancel_call), onStop, kind = ButtonKind.Text, enabled = enabled)
 }
 
 private val ENDED = setOf("completed", "no_answer", "declined", "failed")
@@ -210,7 +224,8 @@ private fun statusText(status: String): StringResource? = when (status) {
     "scheduled" -> Res.string.phone_status_scheduled
     "queued" -> Res.string.phone_status_queued
     "calling", "dialing" -> Res.string.phone_status_calling
-    "active", "waiting_owner" -> Res.string.phone_status_active
+    "active" -> Res.string.phone_status_active
+    "waiting_owner" -> Res.string.phone_status_waiting_owner
     "completed" -> Res.string.phone_status_completed
     "no_answer" -> Res.string.phone_status_no_answer
     "declined" -> Res.string.phone_status_declined
@@ -278,7 +293,7 @@ fun PhoneRecordScreen(id: String, onBack: () -> Unit) {
             }
             return@SubPage
         }
-        val live = call.status == "calling" || call.status == "dialing" || call.status == "active" || call.status == "waiting_owner"
+        val live = isLivePhone(call.status)
         Column(Modifier.fillMaxSize()) {
             val side = Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal)
             FlowRow(side.fillMaxWidth().padding(vertical = PickleTheme.spacing.sm), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -303,9 +318,9 @@ fun PhoneRecordScreen(id: String, onBack: () -> Unit) {
             if (actionFailed) ErrorBox(stringResource(Res.string.phone_request_failed), side)
             if (redialed) Text(stringResource(Res.string.phone_redialed), side, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            FlowRow(side.fillMaxWidth().padding(vertical = PickleTheme.spacing.sm), horizontalArrangement = Arrangement.SpaceEvenly) {
-                if (live) PickleButton(stringResource(Res.string.phone_hang_up), { run { server.api.endPhoneCall(it, id) } }, kind = ButtonKind.TextDanger, enabled = !busy)
-                if (call.status == "queued" || call.status == "scheduled") PickleButton(stringResource(Res.string.phone_cancel_call), { run { server.api.endPhoneCall(it, id) } }, kind = ButtonKind.Text, enabled = !busy)
+            // 대화 자리를 넓게 두려고 한 줄에 모은다(큰 글씨에서만 넘어간다).
+            FlowRow(Modifier.fillMaxWidth().padding(horizontal = PickleTheme.spacing.xs), horizontalArrangement = Arrangement.SpaceEvenly) {
+                PhoneStopButton(call.status, !busy) { run { server.api.endPhoneCall(it, id) } }
                 if (!call.inbound && call.status in REDIALABLE) PickleButton(stringResource(Res.string.phone_redial), { run(then = { redialed = true }) { server.api.redialPhoneCall(it, id) } }, kind = ButtonKind.Text, enabled = !busy && !redialed)
                 if (!call.inbound) {
                     PickleButton(stringResource(Res.string.phone_rename), { renaming = call.name }, kind = ButtonKind.Text, enabled = !busy)
@@ -316,7 +331,7 @@ fun PhoneRecordScreen(id: String, onBack: () -> Unit) {
                         enabled = !busy,
                     )
                 }
-                if (!live) PickleButton(stringResource(Res.string.phone_delete), { deleting = true }, Modifier.fillMaxWidth(), ButtonKind.TextDanger, enabled = !busy)
+                if (!live) PickleButton(stringResource(Res.string.phone_delete), { deleting = true }, kind = ButtonKind.TextDanger, enabled = !busy)
             }
         }
     }

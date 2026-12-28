@@ -39,7 +39,7 @@ import app.pickleclone.ui.resources.phone_answer_send
 import app.pickleclone.ui.resources.phone_answered_already
 import app.pickleclone.ui.resources.phone_owner_asked
 import app.pickleclone.ui.resources.phone_request_failed
-import app.pickleclone.ui.resources.phone_their_words
+import app.pickleclone.ui.resources.phone_situation
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -103,7 +103,7 @@ private const val REAL_ANSWER_SECONDS = 30L
 private fun ResolvedNode.string(key: String): String? = (props[key] as? Value.Str)?.v
 
 /**
- * 「상대의 말」 상자와 답 칸. 상대의 말은 글로만 그린다(링크·버튼 없음).
+ * 「통화 상황」 상자와 답 칸. 상자의 글은 글로만 그린다(링크·버튼 없음).
  * [agree] 면 질문 끝의 「그렇게 해요: …」 줄을 상자 밖에 두고 버튼을 낸다. [secondsLeft] 는 실제 전화에만 있다.
  */
 @Composable
@@ -136,7 +136,7 @@ fun PhoneQuestionForm(q: PhoneQuestion, armed: () -> Boolean = { true }, agree: 
     val words = if (proposal == null) q.question else q.question.removeSuffix(proposal).trimEnd()
     Column(verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.md)) {
         if (words.isNotEmpty() && q.status == "open") {
-            QuoteBlock(stringResource(Res.string.phone_their_words)) {
+            QuoteBlock(stringResource(Res.string.phone_situation)) {
                 Text(words, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
             }
         }

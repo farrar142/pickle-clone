@@ -6,6 +6,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -196,6 +197,18 @@ class PhoneRecordsTest {
     }
 
     @Test
+    fun 목록은_결과가_있으면_통화_종료_대신_보이고_실제_전화에는_표시를_붙이지_않는다() {
+        val done = """{"id":"p1","label":"한식당","status":"completed","practice":false,"createdAt":"2026-01-01T03:00:00.000Z","resultLabel":"예약했어요"}"""
+        val plain = """{"id":"p2","label":"바른치과","status":"completed","practice":false,"createdAt":"2026-01-01T02:00:00.000Z","resultLabel":null}"""
+        server.on("GET", "/v1/phone-calls", """{"phoneCalls":[$done,$plain]}""")
+        inbox()
+        await("바른치과")
+        rule.onNodeWithText("예약했어요", substring = true).assertExists()
+        rule.onAllNodes(androidx.compose.ui.test.hasText("통화 종료", substring = true)).assertCountEquals(1)
+        rule.onNodeWithText("실제").assertDoesNotExist()
+    }
+
+    @Test
     fun 통화_중에는_말이_실시간으로_붙고_끊을_수_있고_지울_수_없다() {
         serve("active")
         server.on("POST", "/v1/phone-calls/p1/end", "", 204)
@@ -219,9 +232,9 @@ class PhoneRecordsTest {
         inbox()
         await("한식당")
         rule.onNodeWithText("한식당").performClick()
-        await("목록에서 숨기기")
+        await("숨기기")
         server.on("GET", "/v1/phone-calls/p1", """{"phoneCall":${call("no_answer", archived = true)},"lines":[]}""")
-        rule.onNodeWithText("목록에서 숨기기").performClick()
+        rule.onNodeWithText("숨기기").performClick()
         // 요청이 끝나기 전에는 단추가 잠겨 있다. 다시 읽은 기록이 보일 때까지 기다린다.
         await("목록에 다시 넣기")
         assertEquals("""{"archived":true}""", body("PATCH", "/v1/phone-calls/p1"))
@@ -249,7 +262,7 @@ class PhoneRecordsTest {
             }
         }
         rule.onNodeWithText("연습 전화").assertExists()
-        rule.onNodeWithText("상대의 말").assertExists()
+        rule.onNodeWithText("통화 상황").assertExists()
         rule.onNodeWithText("창가 자리로 드릴까요?").assertExists()
         rule.onNodeWithText("보내기").assertIsNotEnabled()
         rule.onNode(hasSetTextAction()).performTextInput("네 좋아요")
