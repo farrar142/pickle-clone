@@ -48,7 +48,6 @@ import {
 } from '@pickle/protocol';
 import { SipLine, type DialResult, type PhoneLine, type RoomSession, type SttSession } from '@pickle/voice';
 import { createOutboundGuard } from '../peer/speaker.js';
-import { PHRASES, TIMING } from './conversation.js';
 import { Ear, type Utterance } from './realEar.js';
 import {
   ARS_MENU_MAX,
@@ -57,6 +56,9 @@ import {
   canConfirm,
   canPress,
   cardOpening,
+  isLeadIn,
+  isClearYes,
+  isAgreeing,
   cardValues,
   Confirmation,
   endOutcome,
@@ -112,8 +114,6 @@ const ANSWER_AND_OPEN = '[차례] 상대의 말에 답하면서 용건을 말합
 const LINE_CHECK = '[차례] 지금 들린 말이 무엇인지 line_kind 를 부릅니다. ars 면 같은 차례에 눌러야 할 번호를 send_dtmf 로 누르고, 넘길 수 없으면 end_call 을 부릅니다. 판단이 서지 않으면 line_kind 를 부르지 않습니다. 말은 하지 않습니다.';
 const PRESS_NOW = '[차례] 자동 안내입니다. 말하지 않고 용건에 맞는 번호를 지금 send_dtmf 로 누릅니다. 맞는 번호가 없으면 직원 연결 번호를 누르고, 넘길 수 없으면 end_call(ars_failed) 을 부릅니다.';
 const SAY_ONLY = '방금 낸 글은 상대에게 들려줄 수 없습니다. 상대에게 직접 하는 말만 say 에 적고, 판단은 적지 않습니다.';
-/** 답이 늦을 때의 짧은 말. 차례마다 돌려 가며 한 번씩 낸다. */
-const FILLERS = [PHRASES.filler, '네,', '아, 네.'];
 const OUT_OF_TERMS = '[차례] 그 값은 확정해도 되는 조건 밖입니다. 확정하지 말고 ask_owner 를 부르거나 조건 안의 값을 상대에게 다시 말합니다.';
 
 const MODEL_DEADLINE_MS = 60_000;
@@ -136,7 +136,7 @@ type Ending =
   /** 밖에서 닫았다. 전화 행은 닫은 쪽이 맡는다. */
   | { kind: 'external'; phrase?: string };
 
-type PlayMode = 'greeting' | 'normal' | 'solid';
+type PlayMode = 'greeting' | 'normal' | 'readback' | 'solid';
 type Calls = AgentStep['calls'];
 const callOf = (calls: Calls, name: string) => calls.find((c) => c.name === name);
 const inputOf = (calls: Calls, name: string) => (callOf(calls, name)?.input ?? {}) as Record<string, unknown>;
@@ -179,10 +179,13 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
   const transcript: Array<{ speaker: 'pickle' | 'other'; text: string }> = spoken.map((l) => ({ speaker: l.speaker as 'pickle' | 'other', text: l.text }));
   let seq = spoken.at(-1)?.seq ?? 0;
   let writes: Promise<unknown> = Promise.resolve();
-  const record = (speaker: 'pickle' | 'other', raw: string): void => {
+  /** [before] 는 우리 말을 끊은 상대 말이다. 모델이 읽는 차례에서는 그 앞에 둔다. */
+  const record = (speaker: 'pickle' | 'other', raw: string, before?: string): void => {
     const text = maskCardNumbers(raw).trim();
     if (!text) return;
-    transcript.push({ speaker, text });
+    const last = transcript.at(-1);
+    if (before && last?.speaker === 'other' && last.text === before) transcript.splice(-1, 0, { speaker, text });
+    else transcript.push({ speaker, text });
     const n = ++seq;
     writes = writes
       .then(async () => {
@@ -240,7 +243,7 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
    * 상대의 다음 말. [ms] 는 말이 없는 동안만 센다. 시한이 지났거나 [until] 이 참이 되면 null.
    */
   async function next(ms: number | null, until?: () => boolean): Promise<Utterance | null> {
-    stopTurn();
+    turn = null;
     let expired = false;
     let cancel: (() => void) | null = null;
     try {
@@ -250,8 +253,10 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
           const u = ear.take();
           // 첫 문장 뒤의 우리 말에 겹친 맞장구는 답할 말이 아니다. 되읽기 뒤의 답은 그대로 본다.
           if (u && u.over && u.over !== realGreeting(ownerName) && isBackchannel(u.text) && !confirmation.pending) continue;
+          // 되읽기가 끝나기 전의 대꾸는 되읽기의 답도 새 말도 아니다.
+          if (u && confirmation.before(u.startTick) && isAgreeing(u.text)) continue;
           if (u) {
-            startTurn(u);
+            turn = { endedAt: u.endedAt };
             return u;
           }
           if (expired) return null;
@@ -282,7 +287,7 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
    */
   const fixed = new Set<string>([
     HELLO_CHECK_TEXT, SAY_AGAIN_TEXT, HOLD_TEXT, TIME_UP_TEXT, REAL_CHECK_TEXT, REAL_WAIT_TEXT, REAL_LATER_TEXT, REAL_BYE_TEXT,
-    REFUSED_TEXT, IDENTITY_TEXT, BLOCKED_TEXT, ...FILLERS,
+    REFUSED_TEXT, IDENTITY_TEXT, BLOCKED_TEXT,
   ]);
 
   async function inspect(text: string): Promise<string | null> {
@@ -359,7 +364,7 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
     const first = [realGreeting(ownerName)];
     const rest = [
       REAL_CHECK_TEXT, REAL_LATER_TEXT, HELLO_CHECK_TEXT, SAY_AGAIN_TEXT, HOLD_TEXT, REAL_WAIT_TEXT, REAL_BYE_TEXT,
-      whoText(ownerName), REFUSED_TEXT, IDENTITY_TEXT, TIME_UP_TEXT, ...FILLERS,
+      whoText(ownerName), REFUSED_TEXT, IDENTITY_TEXT, TIME_UP_TEXT,
     ];
     const failed = (e: unknown) => {
       if (!over) logErrorKind('voice_phone_prepare_failed', { phoneCallId }, e);
@@ -447,54 +452,35 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
     return texts.some(isAside) ? [] : sentencesOf(texts);
   }
 
-  /** 상대의 말에 답하는 차례. 첫 소리까지의 시간을 남기고, 늦으면 짧은 말을 한 번 낸다. */
-  let turn: { endedAt: number; cancel: () => void } | null = null;
-  let filling: Promise<unknown> | null = null;
-  let fillerAt = 0;
-
-  function stopTurn(): void {
-    turn?.cancel();
-    turn = null;
-  }
-
-  function startTurn(u: Utterance): void {
-    const mine = { endedAt: u.endedAt, cancel: () => {} };
-    turn = mine;
-    // 사람에게 첫 문장을 말한 뒤에만 낸다. 안내 방송일 수 있는 말에는 내지 않는다.
-    if (!greeted || machine || suspicious(u)) return;
-    mine.cancel = after(u.endedAt + TIMING.fillerMs - clock.now(), () => {
-      const text = FILLERS[fillerAt % FILLERS.length]!;
-      const frames = made.get(text);
-      if (!frames || playing || filling) return;
-      fillerAt += 1;
-      filling = play(frames, text, 'normal')
-        .catch(() => {})
-        .finally(() => (filling = null));
-    });
-  }
+  /** 상대의 말에 답하는 차례. 첫 소리까지의 시간을 남긴다. */
+  let turn: { endedAt: number } | null = null;
 
   /** 이 차례의 첫 소리. 말 내용은 남기지 않는다. */
   function sounded(text: string): void {
     if (!turn) return;
-    const how = FILLERS.includes(text) ? 'short' : prepared.has(text) ? 'prepared' : 'model';
+    const how = prepared.has(text) ? 'prepared' : 'model';
     console.log(JSON.stringify({ event: 'voice_phone_turn', phoneCallId, ms: Math.max(0, clock.now() - turn.endedAt), kind: how }));
-    stopTurn();
+    turn = null;
   }
 
   /** 소리를 낸다. 끝까지 틀었으면 true. 통화 글에는 튼 만큼만 적는다. */
   async function play(frames: AsyncIterable<Int16Array> | Int16Array[], text: string, mode: PlayMode): Promise<boolean> {
-    if (!FILLERS.includes(text)) await filling;
     check();
     if (wrapping && text !== TIME_UP_TEXT) throw new Over();
     const ac = new AbortController();
     const signal = AbortSignal.any([ac.signal, ended.signal]);
-    const limit = mode === 'greeting' ? REAL_TIMING.longSpeechMs : mode === 'normal' ? REAL_TIMING.bargeInMs : Infinity;
+    const limit = mode === 'greeting' ? REAL_TIMING.longSpeechMs : mode === 'normal' ? REAL_TIMING.bargeInMs : mode === 'readback' ? REAL_TIMING.readBackBargeInMs : Infinity;
     if (ear.voicedMs > limit) return false;
     ear.onVoice = (voiced) => {
       if (voiced > limit) ac.abort();
     };
+    let cutBy: string | undefined;
     ear.onHeard = (u) => {
+      // 되읽는 동안에는 대꾸가 아닌 말(「아니요」, 새 조건)이면 멈춘다.
       if (mode === 'greeting' && hasAnnounceMarker(u.text)) ac.abort();
+      if (mode !== 'readback' || isAgreeing(u.text)) return;
+      cutBy = maskCardNumbers(u.text).trim();
+      ac.abort();
     };
     playback = ac;
     playing = text;
@@ -513,7 +499,7 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
       ear.onVoice = null;
       ear.onHeard = null;
     }
-    if (!FILLERS.includes(text)) record('pickle', signal.aborted ? heardPart(text, samples) : text);
+    record('pickle', signal.aborted ? heardPart(text, samples) : text, cutBy);
     check();
     return !signal.aborted;
   }
@@ -557,6 +543,11 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
         while (i >= jobs.length && !closed) await new Promise<void>((resolve) => (more = resolve));
         if (i >= jobs.length) return;
         const { sentence, frames } = await jobs[i]!;
+        // 말머리는 이어 말할 소리가 준비된 뒤에 튼다.
+        if (frames && isLeadIn(sentence)) {
+          while (i + 1 >= jobs.length && !closed) await new Promise<void>((resolve) => (more = resolve));
+          await jobs[i + 1]?.catch(() => {});
+        }
         check();
         if (!frames) blocked = true;
         if (cut || !frames) continue;
@@ -681,13 +672,20 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
   const pressed = { run: '', all: '' };
 
   /** 지금 들리는 것을 모델이 정한다. 자동 안내면 사람이 나올 때까지 누른다. [human] 은 모델이 사람이라고 정했는가. */
-  async function lineCheck(u: Utterance): Promise<{ heard: Utterance; human: boolean }> {
+  async function lineCheck(u: Utterance): Promise<{ heard: Utterance; human: boolean; menu: boolean }> {
     let heard = u;
+    /** 자동 안내를 지나왔다. */
+    let viaMenu = false;
     let expired = false;
     let cancel: (() => void) | null = null;
     const menus = new Map<string, number>();
     try {
       for (;;) {
+        // 번호를 누른 뒤의 짧은 인사는 모델에게 묻지 않는다.
+        if (viaMenu && !suspicious(heard) && !hasMenuMarker(heard.text) && (isHello(heard.text, phone!.label) || asksWho(heard.text))) {
+          machine = false;
+          return { heard, human: true, menu: viaMenu };
+        }
         let { calls } = await model({ instruction: LINE_CHECK, voice: false });
         const menuLike = hasMenuMarker(heard.text);
         const named = inputOf(calls, LINE_KIND).kind;
@@ -699,7 +697,8 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
         machine = lineKind === 'ars' || lineKind === 'voicemail' ? 'said' : lineKind !== 'human' && hasMenuMarker(heard.text) ? 'marked' : false;
         if (callOf(calls, END_CALL)) return await finish(inputOf(calls, END_CALL), false);
         if (lineKind === 'voicemail') return await finish({ outcome: 'voicemail', agreed: 'unclear' }, false);
-        if (lineKind !== 'ars') return { heard, human: lineKind === 'human' };
+        if (lineKind !== 'ars') return { heard, human: lineKind === 'human', menu: viaMenu };
+        viaMenu = true;
         greeted = false;
         confirmation.reset();
         cancel ??= after(REAL_TIMING.arsMs, () => {
@@ -728,9 +727,14 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
     let heard = first;
     let unsure = !!first && suspicious(first);
     let unknown = 0;
+    let straight = false;
     greeted = false;
     for (;;) {
-      if (unsure) heard = (await lineCheck(heard!)).heard;
+      if (unsure) {
+        const checked = await lineCheck(heard!);
+        heard = checked.heard;
+        straight ||= checked.menu && checked.human;
+      }
       // 첫 문장을 틀기 전에 끝난 말은 세지 않는다.
       ear.skip();
       if (!(await speak(realGreeting(ownerName), 'greeting'))) {
@@ -743,6 +747,8 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
       }
       greeted = true;
       introduced = true;
+      // 자동 안내를 지나 사람이 받았으면 대답을 기다리지 않고 용건을 잇는다.
+      if (straight) return heard!;
       let u = await next(heard ? REAL_TIMING.afterHelloMs : REAL_TIMING.silentStartMs);
       if (!u) {
         await speak(HELLO_CHECK_TEXT);
@@ -755,7 +761,8 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
           machine = false;
           return u;
         }
-        const checked: { heard: Utterance; human: boolean } = await lineCheck(u);
+        const checked: { heard: Utterance; human: boolean; menu: boolean } = await lineCheck(u);
+        straight ||= checked.menu && checked.human;
         // 자동 안내를 지났으면 새로 받은 사람에게 첫 문장부터 다시 말한다.
         if (!greeted) {
           heard = checked.heard;
@@ -792,6 +799,7 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
     check();
     if (sentences) {
       for (const sentence of sentences) complete &&= await play(made.get(sentence)!, sentence, 'normal');
+      offered = complete && kind !== 'tell' && !!cardOpening(kind, phone!.purpose, terms, existingText);
     } else {
       const answer = await model({ instruction: isHello(u.text, phone!.label) ? OPENING : ANSWER_AND_OPEN, voice: true });
       complete = answer.spoke && !answer.cut && !answer.blocked;
@@ -828,6 +836,10 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
     }
     holdAcked = false;
     if (await readAgain(u)) return;
+    // 카드의 조건 그대로 된다는 답에는 모델을 기다리지 않고 미리 만든 되읽기를 튼다.
+    const values = offered && isClearYes(u.text) ? cardValues(kind, terms, existing) : null;
+    offered = false;
+    if (values) return readBack(values);
     await tools(await model({ voice: true }), false);
   }
 
@@ -856,6 +868,9 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
     if (callOf(calls, END_CALL)) return finish(inputOf(calls, END_CALL), turn.spoke);
   }
 
+  /** 지금 상대의 답을 기다리는 말이 카드의 조건이 되는지 묻는 용건이다. */
+  let offered = false;
+
   /** 끼어들기로 끝까지 읽지 못한 되읽기. `again` 이면 이미 한 번 더 읽은 것이다. */
   let unread: { values: ConfirmValues; text: string; again: boolean } | null = null;
 
@@ -868,7 +883,7 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
     unread = null;
     // 만들면서 틀면 문장 중간이 빌 수 있어 다 만든 뒤 튼다. 만들지 못하면 `speak` 가 그때 만든다.
     await voice(text).catch((e: unknown) => logErrorKind('voice_phone_prepare_failed', { phoneCallId }, e));
-    if (await speak(text)) {
+    if (await speak(text, 'readback')) {
       owed = null;
       confirmation.readBack(values, tick());
     } else {
@@ -1089,11 +1104,31 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
     await relay(text, a);
   }
 
+  /** 우리가 마지막으로 한 말이 물음이면 그 말. */
+  function lastAsked(): string | null {
+    const last = transcript.at(-1);
+    return last?.speaker === 'pickle' && asksQuestion(last.text) ? last.text : null;
+  }
+
+  /** 묻고 나서 조용하면 「여보세요?」 하고 한 번 더 말한다. 그래도 답이 없으면 끝낸다(돌아오지 않는다). */
+  async function askAgain(question: string): Promise<Utterance> {
+    await speak(HELLO_CHECK_TEXT);
+    const values = kind === 'tell' ? null : confirmation.readValues;
+    if (values) await readBack(values);
+    else await speak(question);
+    const u = await next(REAL_TIMING.askedMs);
+    if (u) return u;
+    cause = 'idle';
+    return finish({ outcome: confirmation.pending ? 'done' : 'not_done', agreed: 'unclear' }, false);
+  }
+
   async function talk(): Promise<never> {
     const first = await next(REAL_TIMING.firstWordMs);
     await purpose(await introduce(first));
     for (;;) {
-      const u = await next(REAL_TIMING.idleMs);
+      const asked = lastAsked();
+      let u = await next(asked ? REAL_TIMING.askedMs : REAL_TIMING.idleMs);
+      if (!u && asked) u = await askAgain(asked);
       if (!u) cause = 'idle';
       if (!u) return end({ kind: 'cut' });
       await converse(u);
@@ -1119,7 +1154,7 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
     return (ending ??= (async () => {
       over = true;
       ended.abort();
-      stopTurn();
+      turn = null;
       made.clear();
       for (const cancel of timers) cancel();
       timers.clear();

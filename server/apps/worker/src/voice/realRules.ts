@@ -19,6 +19,10 @@ export const REAL_TIMING = {
   wrapUpMs: 10_000,
   /** 「네」「네네」 같은 맞장구보다 길어야 우리 말을 멈춘다. */
   bargeInMs: 1000,
+  /** 되읽는 말은 상대의 말이 이보다 길면 받아쓰기를 기다리지 않고 멈춘다. */
+  readBackBargeInMs: 2000,
+  /** 묻거나 되읽은 뒤 이만큼 조용하면 「여보세요?」 하고 한 번 더 말한다. */
+  askedMs: 8000,
 } as const;
 
 export const PRESS_MAX = 20;
@@ -55,6 +59,17 @@ const WHO = new RegExp(`^(?:(?:${FILLER}|여보세요|근데|그런데|실례지
 const BACKCHANNEL = /^(?:(?:네|예|넵|아|음|어|응)(?: |$))+$/;
 /** 맞장구뿐인 말. */
 export const isBackchannel = (text: string): boolean => BACKCHANNEL.test(plain(text).replace(/(네|예)(?=네|예)/g, '$1 '));
+
+const AGREEING = /^(?:(?:네|예|넵|아|음|어|응|맞아요|맞습니다|맞아|좋아요|좋습니다|그래요|그렇게 해요|알겠어요|알겠습니다|돼요|됩니다|가능해요|가능합니다)(?: |$))+$/;
+/** 듣고 있다는 짧은 대꾸(「네」「네 맞아요」). 되읽는 말을 멈추지 않는다. */
+export const isAgreeing = (text: string): boolean => AGREEING.test(plain(text).replace(/(네|예)(?=네|예)/g, '$1 '));
+
+const CLEAR_YES = /^(?:(?:네|예|넵|아|그럼요?|그때|그 시간|그 시간에|예약) )*(?:(?:가능(?:합니다|해요|하세요|하십니다|하죠)|됩니다|돼요|되세요|되십니다|해 ?드릴게요)(?: |$))(?:(?:네|예)(?: |$))*$/;
+/** 물은 그대로 된다는 답. 다른 말이 섞이면 아니다. */
+export const isClearYes = (text: string): boolean => CLEAR_YES.test(plain(text));
+
+/** 뒤의 말이 있어야 하는 말머리. 혼자 틀면 그 뒤가 빈다. */
+export const isLeadIn = (sentence: string): boolean => (isCourtesy(sentence) && !asksQuestion(sentence)) || /(?:…|\.\.|[^.!?。？！"'」』)\]])$/.test(sentence);
 
 /** 상대에게 하는 말이 아니라 상대를 두고 적은 판단: 대괄호 표지, 상대를 3인칭으로 부르는 글, 상대의 말을 옮겨 따지는 글. */
 const ASIDE = /[[\]［］【】]|상대방|상대(?:가|는|이|은|께서|의|에게|한테|측)|["”」'’]\s*(?:라고|라는|고)\s*(?:했|말|하셨|하신|한)/;
@@ -376,6 +391,16 @@ export class Confirmation {
     }
     this.yes = false;
     if (reply === 'no' || reply === 'change') this.values = null;
+  }
+
+  /** [tick] 전에 시작한 말은 되읽기가 끝나기 전의 말이다. 되읽은 것이 없으면 false. */
+  before(tick: number): boolean {
+    return !!this.values && tick < this.since;
+  }
+
+  /** 되읽은 값. 되읽은 것이 없으면 null. */
+  get readValues(): ConfirmValues | null {
+    return this.values;
   }
 
   get confirmed(): ConfirmValues | null {
