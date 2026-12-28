@@ -79,6 +79,7 @@ jobs:
       - run: bash deploy/live_firewall_test.sh
       - run: bash deploy/fork_deploy_test.sh
       - run: bash deploy/check_pc_test.sh
+      - run: bash deploy/check_phone_test.sh
       - run: bash deploy/check_login_test.sh
       - run: bash deploy/check_automations_test.sh
       - run: bash deploy/check_staging_bridge_test.sh
