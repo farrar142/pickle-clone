@@ -115,8 +115,20 @@ describe('이어 누른 번호의 꼴', () => {
   };
 
   it('주민등록번호·카드번호 꼴이 되는 마지막 자리는 누르지 않는다', () => {
-    expect(pressAll('900101123456')).toBe(true);
-    expect(pressAll('9001011234567')).toBe(false);
+    expect(pressAll('900101')).toBe(true);
+    for (const seventh of ['1', '2', '3', '4']) expect(pressAll(`900101${seventh}`)).toBe(false);
+    expect(pressAll('9013011')).toBe(true);
     expect(pressAll('4111111111111111')).toBe(false);
+  });
+});
+
+describe('상대 이름이 든 인사', () => {
+  it.each(['GS25 역삼-강남점', '카페 A&B', '김·이 법률', "Kim's", '홍길동(강남점)', 'A+ 학원', '24/7 병원', '#1 치과', 'Star Bakery', '1588', '본죽 🍜', '[a-z]*\\d+$^|', '아주아주 긴 이름을 가진 동네 사람들의 사랑방 같은 생선구이 전문점 본점'])('「%s」', (label) => {
+    expect(isHello(`네 ${label}입니다`, label)).toBe(true);
+    expect(isHello('네 다른 곳이 아니라 그런 전화 안 받아요', label)).toBe(false);
+  });
+  it('기호와 띄어쓰기가 달라도 같은 이름이다', () => {
+    expect(isHello('네 카페 AB입니다', '카페 A&B')).toBe(true);
+    expect(isHello('감사합니다 김이법률이에요', '김·이 법률')).toBe(true);
   });
 });

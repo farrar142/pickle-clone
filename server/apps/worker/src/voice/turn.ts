@@ -8,7 +8,7 @@ import {
   buildSystemPrompt,
   computerToolSet,
   isSmallTalk,
-  logFailure,
+  logErrorKind,
   permissionToolSet,
   pickRouter,
   streamAgentStep,
@@ -288,7 +288,7 @@ export function createCallTurn(deps: CallTurnDeps): CallTurn {
     void locked(input, out.push).then(
       () => out.close(),
       (e) => {
-        if (!input.signal.aborted) logFailure('call_turn_failed', { userId: input.userId, callId: input.callId }, e);
+        if (!input.signal.aborted) logErrorKind('call_turn_failed', { userId: input.userId, callId: input.callId }, e);
         out.close(e);
       },
     );

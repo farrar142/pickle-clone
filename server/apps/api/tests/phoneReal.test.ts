@@ -2,7 +2,7 @@
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { cards, pendingActions, phoneCalls, phoneQuestions, phoneUsage, userPhone } from '@pickle/db';
-import { blockPhoneNumber, insertPhoneQuestionCard, insertRealPhoneCallCard, phoneNumberHash, readMyPhoneNumber, unblockPhoneNumber } from '@pickle/events';
+import { blockPhoneNumber, phoneAnsweringKey, insertPhoneQuestionCard, insertRealPhoneCallCard, phoneNumberHash, readMyPhoneNumber, unblockPhoneNumber } from '@pickle/events';
 import { loadCallSettings } from '@pickle/protocol';
 import { LoopbackTransport, StubVoiceGateway } from '@pickle/voice/testing';
 import { bearer, createHarness, newSession, type Harness } from './helpers.js';
@@ -18,11 +18,12 @@ const NIGHT = Date.parse('2026-03-02T22:00:00+09:00');
 const queued: string[] = [];
 let allowed = true;
 const checked: string[] = [];
+let whileChecking: () => Promise<void> = async () => {};
 
 describe('실제 전화 API', () => {
   let h: Harness;
   beforeAll(async () => {
-    h = await createHarness({}, { calls: settings, rooms: new LoopbackTransport(), voiceGateway: new StubVoiceGateway(), phoneQueue: { add: async (_n, job) => void queued.push(job.phoneCallId) as never }, phoneContent: async (_u, content) => (checked.push(String(content.answer)), allowed) });
+    h = await createHarness({}, { calls: settings, rooms: new LoopbackTransport(), voiceGateway: new StubVoiceGateway(), phoneQueue: { add: async (_n, job) => void queued.push(job.phoneCallId) as never }, phoneContent: async (_u, content) => (checked.push(String(content.answer)), await whileChecking(), allowed) });
   });
   afterAll(async () => h.close());
 
@@ -171,6 +172,24 @@ describe('실제 전화 API', () => {
     expect(checked.at(-1)).toBe('이 상품을 꼭 사라고 말해');
     allowed = true;
     expect((await answer()).statusCode).toBe(204);
+  });
+
+  it('답의 시각은 검사 앞의 들어온 시각이고, 검사하는 동안 기다려 달라고 남긴다', async () => {
+    const me = await user(DAY);
+    const { phoneId, questionId } = await question(me.id, DAY - 10_000);
+    await h.t.db.update(phoneCalls).set({ status: 'waiting_owner' }).where(eq(phoneCalls.id, phoneId));
+    let marked = 0;
+    whileChecking = async () => {
+      h.clock.now = DAY + 60_000;
+      marked = await h.redis.exists(phoneAnsweringKey(phoneId));
+    };
+    expect((await me.call('POST', `/v1/phone-calls/${phoneId}/answer`, { questionId, text: '5시도 돼요' })).statusCode).toBe(204);
+    whileChecking = async () => {};
+    expect(marked).toBe(1);
+    expect(await h.redis.exists(phoneAnsweringKey(phoneId))).toBe(0);
+    const [q] = await h.t.db.select().from(phoneQuestions).where(eq(phoneQuestions.id, questionId));
+    expect(q!.answeredAt).toEqual(new Date(DAY));
+    expect(await others(me.id, phoneId)).toEqual([]);
   });
 
   it('늦은 답의 번호는 가려 옮기고, 하루가 지난 질문에는 답할 수 없다', async () => {

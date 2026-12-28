@@ -1,9 +1,9 @@
 // 걸어 온 전화의 받기·주인 찾기·지우기(명세 14 §9). 상대의 말은 남의 말로만 다룬다.
 import { randomUUID } from 'node:crypto';
-import { and, count, desc, eq, gte, isNotNull, isNull, ne, notInArray, or, sql, type SQL } from 'drizzle-orm';
+import { and, count, desc, eq, gte, inArray, isNotNull, isNull, ne, notInArray, or, sql, type SQL } from 'drizzle-orm';
 import { calls, events, messages, phoneCalls, phoneInbound, phoneInboundLines, phoneUsage, type DbExecutor } from '@pickle/db';
 import { INBOUND_LIMITS, phoneBillingPeriod, realPhoneDayStart, type PhonePlanSettings } from '@pickle/protocol';
-import { lockCallSlots } from './calls.js';
+import { closeCall, lockCallSlots, type CallDeps } from './calls.js';
 
 /** 걸어 온 전화의 말풍선. 모델 이력에는 `record` 만 실린다. */
 export const inboundClientId = (inboundId: string): string => `phone-inbound:${inboundId}`;
@@ -34,20 +34,25 @@ export async function inboundOwner(db: DbExecutor, numberHash: string, now: Date
   return phone ? { userId: phone.userId, phoneCallId: last.phoneCallId } : null;
 }
 
-/** 이번 통화에 내줄 분. 한도에 닿았으면 0. */
+/**
+ * 이번 통화에 내줄 분. 한도에 닿았으면 0.
+ * 통수에는 받았거나 아직 끝나지 않은 통화만 세고, 건 적 있는 번호와 없는 번호를 따로 센다.
+ * 건 적 없는 번호는 받지 않고 끝난 통화에도 따로 한도가 있다.
+ */
 async function inboundMinutes(db: DbExecutor, numberHash: string | null, now: Date): Promise<number> {
   const today = and(eq(phoneUsage.direction, 'inbound'), gte(phoneUsage.createdAt, realPhoneDayStart(now)))!;
-  const counted = async (more?: SQL) => (await db.select({ n: count() }).from(phoneUsage).where(and(today, more)))[0]!.n;
-  const sameNumber = numberHash ? eq(phoneUsage.numberHash, numberHash) : isNull(phoneUsage.numberHash);
-  if ((await counted(sameNumber)) >= INBOUND_LIMITS.sameNumberPerDay || (await counted()) >= INBOUND_LIMITS.perDay) return 0;
-  const dialed = db
-    .select({ h: phoneUsage.numberHash })
-    .from(phoneUsage)
-    .where(and(eq(phoneUsage.direction, 'outbound'), isNotNull(phoneUsage.dialedAt), isNotNull(phoneUsage.numberHash)));
+  const counted = async (...more: SQL[]) => (await db.select({ n: count() }).from(phoneUsage).where(and(today, ...more)))[0]!.n;
+  const outbound = and(eq(phoneUsage.direction, 'outbound'), isNotNull(phoneUsage.dialedAt), isNotNull(phoneUsage.numberHash))!;
+  const dialed = db.select({ h: phoneUsage.numberHash }).from(phoneUsage).where(outbound);
   const neverDialed = or(isNull(phoneUsage.numberHash), notInArray(phoneUsage.numberHash, dialed))!;
-  if (numberHash && (await db.select({ n: count() }).from(phoneUsage).where(and(eq(phoneUsage.direction, 'outbound'), isNotNull(phoneUsage.dialedAt), eq(phoneUsage.numberHash, numberHash))))[0]!.n > 0) {
-    return INBOUND_LIMITS.maxMinutes;
-  }
+  const known = !!numberHash && (await db.select({ n: count() }).from(phoneUsage).where(and(outbound, eq(phoneUsage.numberHash, numberHash))))[0]!.n > 0;
+
+  const taken = or(isNotNull(phoneUsage.answeredAt), isNull(phoneUsage.settledAt))!;
+  const sameNumber = numberHash ? eq(phoneUsage.numberHash, numberHash) : isNull(phoneUsage.numberHash);
+  const sameKind = known ? inArray(phoneUsage.numberHash, dialed) : neverDialed;
+  if ((await counted(taken, sameNumber)) >= INBOUND_LIMITS.sameNumberPerDay || (await counted(taken, sameKind)) >= INBOUND_LIMITS.perDay) return 0;
+  if (known) return INBOUND_LIMITS.maxMinutes;
+  if ((await counted(isNull(phoneUsage.answeredAt), isNotNull(phoneUsage.settledAt), neverDialed)) >= INBOUND_LIMITS.unknownUnansweredPerDay) return 0;
   // 끝난 통화는 쓴 분, 아직인 통화는 잡아 둔 분.
   const [used] = await db
     .select({ n: sql<string>`coalesce(sum(coalesce(${phoneUsage.billedMinutes}, ${phoneUsage.reservedMinutes})), 0)` })
@@ -79,10 +84,13 @@ export async function acceptInbound(db: DbExecutor, o: InboundArrival, config: {
   return db.transaction(async (tx) => {
     await lockCallSlots(tx);
     const [seen] = await tx
-      .select({ id: phoneInbound.id, room: phoneInbound.room, status: calls.status })
+      .select({ id: phoneInbound.id, room: phoneInbound.room, status: calls.status, usage: phoneUsage.callId })
       .from(phoneInbound)
       .leftJoin(calls, eq(calls.id, phoneInbound.id))
+      .leftJoin(phoneUsage, eq(phoneUsage.callId, phoneInbound.id))
       .where(eq(phoneInbound.sipCallId, o.sipCallId));
+    // 받지 않기로 한 통화는 다시 와도 받지 않는다(방을 못 지웠으면 이때 지운다).
+    if (seen && !seen.usage) return { kind: 'rejected' };
     if (seen) return { kind: 'duplicate', callId: seen.status === 'starting' ? seen.id : null, sameRoom: seen.room === o.room };
 
     const id = randomUUID();
@@ -105,7 +113,7 @@ export async function acceptInbound(db: DbExecutor, o: InboundArrival, config: {
 
 /**
  * 주인이 지운 걸어 온 전화: 번호·글·말풍선을 비우고 누구의 것도 아니게 한다. 행은 남는다(같은 통화를 다시 받지 않는다).
- * 트랜잭션에서 부른다. 지운 것의 id 를 돌려준다.
+ * 트랜잭션에서 부른다. 지운 것의 id 를 돌려준다. 통화 중인 것은 커밋한 뒤 `hangupInbound` 로 끊는다.
  */
 export async function eraseInbound(tx: DbExecutor, userId: string, which: { inboundId: string } | { phoneCallId: string }): Promise<string[]> {
   const rows = await tx
@@ -115,7 +123,7 @@ export async function eraseInbound(tx: DbExecutor, userId: string, which: { inbo
     .for('update');
   for (const { id } of rows) {
     await tx.delete(phoneInboundLines).where(eq(phoneInboundLines.inboundId, id));
-    await tx.update(phoneInbound).set({ userId: null, phoneCallId: null, number: null }).where(eq(phoneInbound.id, id));
+    await tx.update(phoneInbound).set({ userId: null, phoneCallId: null, number: null, endedAt: sql`coalesce(${phoneInbound.endedAt}, now())` }).where(eq(phoneInbound.id, id));
     const body = { text: INBOUND_ERASED_TEXT, fromCall: id, record: `${INBOUND_RECORD} · 지움` };
     const [message] = await tx
       .update(messages)
@@ -131,6 +139,16 @@ export async function eraseInbound(tx: DbExecutor, userId: string, which: { inbo
     }
   }
   return rows.map((r) => r.id);
+}
+
+/** 지운 것 가운데 통화 중인 것은 닫고 방을 지워 끊는다. */
+export async function hangupInbound(deps: CallDeps, inboundIds: string[], now: number): Promise<void> {
+  for (const id of inboundIds) {
+    if (!(await closeCall(deps, id, 'user', now))) continue;
+    const [row] = await deps.db.select({ room: phoneInbound.room }).from(phoneInbound).where(eq(phoneInbound.id, id));
+    // 방을 못 지워도 통화는 닫혔고 voice 가 heartbeat 에서 알아차린다.
+    if (row?.room) await deps.rooms?.deleteRoom(row.room).catch((e: unknown) => console.warn(JSON.stringify({ event: 'room_delete_failed', callId: id, error: e instanceof Error ? e.name : 'unknown' })));
+  }
 }
 
 /** 상대가 이 사용자에게 다시 걸지 말라고 한 번호인가. 카드의 경고에만 쓰고 차단하지 않는다. */

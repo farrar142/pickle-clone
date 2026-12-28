@@ -95,7 +95,7 @@ services:
         $$PHONE_SIP_LIVEKIT_API_KEY: $$PHONE_SIP_LIVEKIT_API_SECRET"
           # 로그에 상대 번호가 섞인다. 긴 숫자는 하이픈·공백이 끼어도 지우고 낸다. livekit-server 는 1번 프로세스로 남는다.
           mkfifo /tmp/log
-          awk '{ gsub(/[0-9]{8,}/, "***"); print; fflush() }' </tmp/log &
+          awk '{ gsub(/[+]?[0-9]([ ()-]{0,2}[0-9]){7,}/, "***"); print; fflush() }' </tmp/log &
           exec /livekit-server >/tmp/log 2>&1
         fi
         exec /livekit-server

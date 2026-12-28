@@ -158,6 +158,33 @@ describe('한도', () => {
     expect((await arrive(NUMBER)).kind).toBe('accepted');
   });
 
+  /** 받지 않고 끝난 통화로 만든다. */
+  async function missed(number: string) {
+    const d = await arrive(number);
+    if (d.kind === 'accepted') {
+      await h.t.db.update(phoneUsage).set({ settledAt: ago(0), billedMinutes: 0 }).where(eq(phoneUsage.callId, d.callId));
+      await h.t.db.update(calls).set({ status: 'ended' }).where(eq(calls.id, d.callId));
+    }
+    return d.kind;
+  }
+
+  it('받지 않고 끝난 통화는 통수에 세지 않는다. 모르는 번호의 것은 따로 세고, 아는 번호는 그 한도에 막히지 않는다', async () => {
+    const s = await newSession(h);
+    await dialed(s.user.id);
+    for (let i = 0; i < 4; i++) expect(await missed(NUMBER)).toBe('accepted');
+    const kinds = new Set<string>();
+    for (let i = 0; i < 30; i++) kinds.add(await missed('0266666666'));
+    expect([...kinds, await missed('0277777777'), await missed(NUMBER)]).toEqual(['accepted', 'rejected', 'accepted']);
+  });
+
+  it('거절한 통화의 webhook 이 다시 오면 방을 다시 지운다', async () => {
+    for (let i = 0; i < 3; i++) await arrive(NUMBER);
+    const o = { sipCallId: 'refused', room: 'phone-in_r' };
+    await webhook(o);
+    await webhook(o);
+    expect(deleted).toEqual(['phone-in_r', 'phone-in_r']);
+  });
+
   it('걸어 온 분은 월 발신 합계에 들지 않고 차단 목록도 그대로다', async () => {
     const before = await phoneMinutes(h.t.db, settings.phonePlan, new Date(h.clock.now));
     await arrive('0244444444');
@@ -194,6 +221,17 @@ describe('기록', () => {
     expect((await inboundRow(id)).number).toBeNull();
     expect(await h.t.db.select().from(phoneInboundLines)).toHaveLength(0);
     expect(await message()).not.toContain('전할 말');
+  });
+
+  it('통화 중인 것을 지우면 통화를 닫고 방을 지운다', async () => {
+    const s = await newSession(h);
+    const phoneCallId = await dialed(s.user.id);
+    const d = await arrive(NUMBER, { room: 'phone-in_live' });
+    if (d.kind !== 'accepted') throw new Error(d.kind);
+    expect((await h.app.inject({ method: 'DELETE', url: `/v1/phone-calls/${phoneCallId}`, headers: bearer(s) })).statusCode).toBe(204);
+    expect((await h.t.db.select().from(calls).where(eq(calls.id, d.callId)))[0]!.status).toBe('ended');
+    expect(deleted).toContain('phone-in_live');
+    expect((await inboundRow(d.callId)).endedAt).not.toBeNull();
   });
 
   it('건 전화를 지우면 맞춰진 걸어 온 전화도 비워진다', async () => {
