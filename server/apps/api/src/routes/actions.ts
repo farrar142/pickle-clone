@@ -78,7 +78,7 @@ export function registerActionRoutes(app: FastifyInstance, ctx: AppContext): voi
       }
       const shared = real ? { shareNumber: real.shareNumber } : {};
       if (real?.when === 'morning') {
-        await tx.update(phoneCalls).set({ ...shared, status: 'scheduled', scheduledAt: nextPhoneMorning(now) }).where(eq(phoneCalls.id, phoneCallId));
+        await tx.update(phoneCalls).set({ ...shared, status: 'scheduled', scheduledAt: nextPhoneMorning(now), queuedAt: now }).where(eq(phoneCalls.id, phoneCallId));
         return { ...(await close('done', '아침 8시에 걸게요')), set: 'scheduled' as const };
       }
       await tx.update(phoneCalls).set({ ...shared, status: 'queued', queuedAt: now }).where(eq(phoneCalls.id, phoneCallId));

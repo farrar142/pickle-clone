@@ -24,6 +24,7 @@ import { HttpVoiceGateway, type VoiceGateway } from '@pickle/voice';
 import type { ChatToolContext, ChatToolResult, FeatureDeps } from '../feature.js';
 import type { CallFeature, CallFeatureOptions } from './feature.js';
 import { ASKING_PUSH_BODY, postPhoneResult, ringPushBody, unreportedPhones } from './phoneResult.js';
+import { realDialer } from './realPhone.js';
 
 export const DIALING_TEXT = '연습 전화를 걸게요. 직접 받아 주세요';
 export const CARD_TEXT = '연습 전화 카드를 올렸어요. 「연습 전화 걸기」를 누르면 걸게요';
@@ -101,6 +102,8 @@ export function phoneFeature(opts: CallFeatureOptions & { gateway?: VoiceGateway
   const { settings, queues } = opts;
   const on = isPracticePhone(settings.phoneLine);
   const gateway = opts.gateway ?? (settings.gateway ? new HttpVoiceGateway(settings.gateway) : null);
+
+  const real = realDialer({ settings, queues, gateway });
 
   const changed = (deps: FeatureDeps, userId: string, phoneCallId: string, status: string) => publishEvent(deps.db, deps.redis, userId, 'phone.changed', { phoneCallId, status });
 
@@ -205,7 +208,7 @@ export function phoneFeature(opts: CallFeatureOptions & { gateway?: VoiceGateway
       const [busy] = await tx
         .select({ id: phoneCalls.id })
         .from(phoneCalls)
-        .where(and(eq(phoneCalls.userId, job.userId), inArray(phoneCalls.status, ['calling', 'active', 'waiting_owner'])))
+        .where(and(eq(phoneCalls.userId, job.userId), inArray(phoneCalls.status, ['calling', 'dialing', 'active', 'waiting_owner'])))
         .limit(1);
       if (busy) return null;
       if (await phoneLimitReached(tx, job.userId, now)) return 'fail' as const;
@@ -261,11 +264,15 @@ export function phoneFeature(opts: CallFeatureOptions & { gateway?: VoiceGateway
     },
 
     async phoneJob(deps, job) {
-      if (!on) return;
       const [phone] = await deps.db
-        .select({ status: phoneCalls.status })
+        .select({ status: phoneCalls.status, practice: phoneCalls.practice })
         .from(phoneCalls)
         .where(and(eq(phoneCalls.id, job.phoneCallId), eq(phoneCalls.userId, job.userId)));
+      if (phone && !phone.practice) {
+        if (phone.status === 'queued') await real?.dial(deps, job);
+        return;
+      }
+      if (!on) return;
       if (phone?.status === 'queued') await dial(deps, job);
       else if (phone?.status === 'calling') await noAnswer(deps, job);
       // 음성 에이전트에는 푸시가 없다. 주인 질문의 알림과 끝난 전화의 결과는 여기서 낸다.
@@ -297,11 +304,12 @@ export function phoneFeature(opts: CallFeatureOptions & { gateway?: VoiceGateway
       const waiting = await deps.db
         .select({ phoneCallId: phoneCalls.id, userId: phoneCalls.userId, status: phoneCalls.status, queuedAt: phoneCalls.queuedAt })
         .from(phoneCalls)
-        .where(inArray(phoneCalls.status, ['queued', 'calling']));
+        .where(and(inArray(phoneCalls.status, ['queued', 'calling']), eq(phoneCalls.practice, true)));
       for (const { phoneCallId, userId, status, queuedAt } of waiting) {
         if (status === 'calling') await noAnswer(deps, { phoneCallId, userId });
         else if (queuedAt && now.getTime() - queuedAt.getTime() >= CALL_LIMITS.phoneQueueMs) await fail(deps, { phoneCallId, userId }, 'queued');
       }
+      await real?.sweep(deps);
       // 에이전트가 죽어 api 가 닫은 전화도 결과는 남는다.
       for (const job of await unreportedPhones(deps.db, now)) await postPhoneResult(deps, job);
     },

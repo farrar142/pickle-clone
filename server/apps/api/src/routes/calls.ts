@@ -1,9 +1,10 @@
 // 통화 `/v1/calls/*` 와 끊긴 통화 청소(명세 07 §5·§13, #510).
 import { isPracticePhone } from '@pickle/protocol';
 import { and, count, eq, inArray, isNull, ne } from 'drizzle-orm';
+import type { Redis } from 'ioredis';
 import type { FastifyInstance, FastifyReply } from 'fastify';
-import { calls, phoneCalls, type DbExecutor } from '@pickle/db';
-import { closeCall, lockCallSlots, publishEvent, staleCall } from '@pickle/events';
+import { calls, phoneCalls, phoneUsage, type DbExecutor } from '@pickle/db';
+import { closeCall, forgetBlockEvidence, lockCallSlots, publishEvent, settleDeadPhoneUsage, staleCall } from '@pickle/events';
 import type { CallAvailability, CallError, CallJoinResponse } from '@pickle/protocol';
 import { userIdentity, VoiceGatewayStatusError, type VoiceGateway } from '@pickle/voice';
 import type { AppContext } from '../app.js';
@@ -46,19 +47,47 @@ async function slotBlock(db: DbExecutor, userId: string, max: number): Promise<'
   return (open?.n ?? 0) >= max ? 'calls_busy' : null;
 }
 
-/** 끊긴 통화를 닫고, 줄 선 대행 전화를 다시 넣는다(jobId 가 같아 이미 있으면 아무 일도 없다). */
+/**
+ * 그 통화의 voice 작업이 실행 중이거나 곧 실행되는가. 실행 중인 작업은 잠금이 살아 있어야 한다(죽은 에이전트의 작업은 잠금이 풀린다).
+ * 분을 잡고 90초가 지나도록 집히지 않은 작업은 거둔다. 그사이 집혔으면 거두지 못해 살아 있는 것이 된다.
+ */
+export async function voiceJobAlive(queue: AppContext['voiceQueue'], redis: Redis, callId: string): Promise<boolean> {
+  // 작업을 볼 수 없으면 살아 있다고 본다(지우지 않는다).
+  if (!queue.getJob || !queue.toKey) return true;
+  const job = await queue.getJob(`call-${callId}`);
+  if (!job) return false;
+  const state = await job.getState();
+  if (state === 'completed' || state === 'failed' || state === 'unknown') return false;
+  if (state === 'active') return (await redis.exists(`${queue.toKey(job.id!)}:lock`)) > 0;
+  return job.remove().then(
+    () => false,
+    () => true,
+  );
+}
+
+/**
+ * 통화의 하나뿐인 청소: 정산 안 된 실제 전화를 닫고, 끊긴 통화를 닫고, 줄 선 대행 전화를 다시 넣는다(jobId 가 같아 이미 있으면 아무 일도 없다).
+ * 통화 기능을 꺼도 정산은 한다.
+ */
 export async function sweepCalls(ctx: AppContext): Promise<void> {
   const { db, redis, rooms, now } = ctx;
+  await settleDeadPhoneUsage({ db, redis, rooms }, (callId) => voiceJobAlive(ctx.voiceQueue, redis, callId), new Date(now()));
+  await forgetBlockEvidence(db, new Date(now()));
+  if (!ctx.calls.enabled) return;
+  // 실제 전화의 울림은 voice 가 판정한다. 정산 전의 `starting` 은 여기서 시간으로 닫지 않는다.
+  const real = new Set((await db.select({ callId: phoneUsage.callId }).from(phoneUsage).where(isNull(phoneUsage.settledAt))).map((u) => u.callId));
   const open = await db.select().from(calls).where(ne(calls.status, 'ended'));
   for (const call of open) {
+    if (call.status === 'starting' && real.has(call.id)) continue;
     const reason = staleCall(call, now());
     if (reason) await closeCall({ db, redis, rooms }, call.id, reason, now());
   }
-  if (!isPracticePhone(ctx.calls.phoneLine)) return;
+  const practice = isPracticePhone(ctx.calls.phoneLine);
+  if (!practice && ctx.calls.phoneLine !== 'sip') return;
   const queued = await db
     .select({ id: phoneCalls.id, userId: phoneCalls.userId })
     .from(phoneCalls)
-    .where(and(eq(phoneCalls.status, 'queued'), isNull(phoneCalls.deletedAt)));
+    .where(and(eq(phoneCalls.status, 'queued'), eq(phoneCalls.practice, practice), isNull(phoneCalls.deletedAt)));
   for (const p of queued) await ctx.phoneQueue.add('call', { phoneCallId: p.id, userId: p.userId }, { jobId: `phone-${p.id}` });
 }
 
@@ -83,14 +112,12 @@ export function registerCallRoutes(app: FastifyInstance, ctx: AppContext): void 
   const sweep = () =>
     sweepCalls(ctx).catch((e: unknown) => console.warn(JSON.stringify({ event: 'call_sweep_failed', error: e instanceof Error ? e.name : 'unknown' })));
 
-  if (on) {
-    let timer: NodeJS.Timeout | undefined;
-    app.addHook('onReady', async () => {
-      timer = setInterval(() => void sweep(), SWEEP_MS);
-      timer.unref();
-    });
-    app.addHook('onClose', async () => clearInterval(timer));
-  }
+  let timer: NodeJS.Timeout | undefined;
+  app.addHook('onReady', async () => {
+    timer = setInterval(() => void sweep(), SWEEP_MS);
+    timer.unref();
+  });
+  app.addHook('onClose', async () => clearInterval(timer));
 
   app.get('/v1/calls/availability', { preHandler: auth }, async (req): Promise<CallAvailability> => {
     if (!on) return { enabled: false, blocked: null };

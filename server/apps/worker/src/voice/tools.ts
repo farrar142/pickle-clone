@@ -50,7 +50,7 @@ export async function stopCallTasks(
   const phones = await db
     .update(phoneCalls)
     .set({ status: 'cancelled', endedAt: deps.now() })
-    .where(and(eq(phoneCalls.userId, o.userId), eq(phoneCalls.fromCallId, o.callId), inArray(phoneCalls.status, ['awaiting_approval', 'queued'])))
+    .where(and(eq(phoneCalls.userId, o.userId), eq(phoneCalls.fromCallId, o.callId), inArray(phoneCalls.status, ['awaiting_approval', 'scheduled', 'queued'])))
     .returning({ id: phoneCalls.id });
   for (const p of phones) await publishEvent(db, redis, o.userId, 'phone.changed', { phoneCallId: p.id, status: 'cancelled' });
   return stopped + phones.length;
