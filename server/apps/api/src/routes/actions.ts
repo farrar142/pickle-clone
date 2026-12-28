@@ -5,7 +5,7 @@ import { isPhoneNight, isPracticePhone, nextPhoneMorning, PHONE_APPROVE_LABELS, 
 import { and, eq, ne } from 'drizzle-orm';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { calls, cards, pendingActions, phoneCalls, userPhone, type DbExecutor } from '@pickle/db';
-import { answerOffer, checkRealPhone, closePhoneAction, patchCardTx, phoneLimitReached, PHONE_LIMIT_TEXT, publishEnvelope, publishEvent, type PhoneCallPayload } from '@pickle/events';
+import { answerOffer, checkRealPhone, closePhoneAction, expireEarlierPhoneQuestions, patchCardTx, phoneLimitReached, PHONE_LIMIT_TEXT, publishEnvelope, publishEvent, type PhoneCallPayload } from '@pickle/events';
 import type { PatchOp, PendingActionState } from '@pickle/protocol';
 import type { AppContext } from '../app.js';
 import { requireAuth } from '../auth.js';
@@ -96,13 +96,19 @@ export function registerActionRoutes(app: FastifyInstance, ctx: AppContext): voi
         }
       }
       const shared = real ? { shareNumber: real.shareNumber } : {};
+      // 새로 거는 전화가 앞 전화의 남은 물음을 대신한다.
+      const earlier = real && phone.number ? await expireEarlierPhoneQuestions(tx, { userId, number: phone.number }) : [];
+      const approved = async (statusText: string, set: 'queued' | 'scheduled') => {
+        const done = await close('done', statusText);
+        return { ...done, envs: [...done.envs, ...earlier], set };
+      };
       if (real?.when === 'morning') {
         await tx.update(phoneCalls).set({ ...shared, status: 'scheduled', scheduledAt: nextPhoneMorning(now), queuedAt: now }).where(eq(phoneCalls.id, phoneCallId));
-        return { ...(await close('done', '아침 8시에 걸게요')), set: 'scheduled' as const };
+        return approved('아침 8시에 걸게요', 'scheduled');
       }
       await tx.update(phoneCalls).set({ ...shared, status: 'queued', queuedAt: now }).where(eq(phoneCalls.id, phoneCallId));
       const [talking] = await tx.select({ id: calls.id }).from(calls).where(and(eq(calls.userId, userId), eq(calls.kind, 'user'), ne(calls.status, 'ended'))).limit(1);
-      return { ...(await close('done', talking ? '통화를 마친 뒤에 걸게요' : '걸게요')), set: 'queued' as const };
+      return approved(talking ? '통화를 마친 뒤에 걸게요' : '걸게요', 'queued');
     });
     for (const env of done.envs) await publishEnvelope(redis, userId, env);
     const status = done.set ?? (done.cancelled ? 'cancelled' : null);
