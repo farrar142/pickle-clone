@@ -43,8 +43,6 @@ import {
   maskCardNumbers,
   maskNumberLike,
   REAL_PHONE_LIMITS,
-  wallTime,
-  DEFAULT_TIME_ZONE,
   type PhoneResult,
   type PhoneTerms,
 } from '@pickle/protocol';
@@ -66,6 +64,7 @@ import {
   Confirmation,
   endOutcome,
   fixWeekdays,
+  koreaDate,
   hasAnnounceMarker,
   hasMenuMarker,
   asksQuestion,
@@ -166,8 +165,9 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
   const myNumber = phone.shareNumber && deps.realPhone ? await readMyPhoneNumber(db, { userId, secret: deps.realPhone.numberHashKey }) : null;
   const withheldNumber = !phone.shareNumber && deps.realPhone ? await readMyPhoneNumber(db, { userId, secret: deps.realPhone.numberHashKey }) : null;
   const reservedMinutes = usage?.reserved ?? REAL_PHONE_LIMITS.maxMinutes;
-  const todayDate = wallTime(deps.now(), owner?.timezone ?? DEFAULT_TIME_ZONE).toISOString().slice(0, 10);
-  const today = spokenWhen(todayDate);
+  const todayDate = koreaDate(deps.now());
+  // 해가 없으면 모델이 날짜의 해를 지어낸다.
+  const today = `${todayDate.slice(0, 4)}년 ${spokenWhen(todayDate)}`;
   const existingText = existing ? [spokenWhen(existing.date, existing.time), existing.name && `${existing.name} 이름`].filter(Boolean).join(', ') : '';
   /** 검사에 「주인이 한 것」으로 주는 글. 상대의 말은 넣지 않는다. */
   const ownerSaid = [phone.purpose, spokenTerms(terms), existingText, ...disclose, myNumber ?? ''].filter(Boolean);
@@ -857,10 +857,10 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
     }
     if (callOf(calls, ASK_OWNER)) {
       const input = inputOf(calls, ASK_OWNER);
-      return askOwner(cleanQuestion(String(input.question ?? '')), parseValues(input.proposed ?? {}));
+      return askOwner(cleanQuestion(String(input.question ?? '')), parseValues(input.proposed ?? {}, todayDate));
     }
     if (callOf(calls, CONFIRM_BACK)) {
-      const values = parseValues(inputOf(calls, CONFIRM_BACK));
+      const values = parseValues(inputOf(calls, CONFIRM_BACK), todayDate);
       confirmation.reset();
       if (values && canConfirm(kind, terms, existing, values)) return readBack(values);
       if (retried) return;
@@ -935,7 +935,7 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
     await ear.idle();
     const rest = ear.take();
     if (rest) await weigh(rest);
-    return end({ kind: 'result', result: realResult(kind, input, confirmation.confirmed) });
+    return end({ kind: 'result', result: realResult(kind, input, confirmation.confirmed, todayDate) });
   }
 
   /** 거절인가. 분류하지 못했으면 null. */
@@ -1181,7 +1181,7 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
         if (how.kind === 'external') return;
         const unanswered = how.kind === 'unanswered' ? how.result : null;
         const failed = how.kind === 'failed' || unanswered?.kind === 'failed';
-        const result: PhoneResult = how.kind === 'result' ? how.result : endedWith ? realResult(kind, endedWith, confirmation.confirmed) : { outcome: 'cut', agreed: 'unclear' };
+        const result: PhoneResult = how.kind === 'result' ? how.result : endedWith ? realResult(kind, endedWith, confirmation.confirmed, todayDate) : { outcome: 'cut', agreed: 'unclear' };
         const [row] = await db
           .update(phoneCalls)
           .set({

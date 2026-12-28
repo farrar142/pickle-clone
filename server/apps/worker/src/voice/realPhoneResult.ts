@@ -1,14 +1,18 @@
-// 실제 전화의 결과 말풍선과 알림(명세 14 §11). 번호와 상대가 한 말은 넣지 않는다.
+// 실제 전화의 결과 말풍선과 알림(명세 14 §11). 상대가 한 말은 묻는 전화의 답과 상대가 끊은 통화에만 번호를 가려 싣고, 기록 줄에는 넣지 않는다.
 import { and, asc, eq, isNull } from 'drizzle-orm';
 import { phoneCalls, phoneLines, phoneQuestions, phoneUsage } from '@pickle/db';
 import { expirePhoneQuestions, postMessage, publishEnvelope } from '@pickle/events';
-import { phoneWhen, realPhoneAnswerText, realPhoneHeardText, realPhoneResultText, type PhoneCallKind, type PhoneCallStatus, type PhoneOutcome, type PhoneResult } from '@pickle/protocol';
+import { maskNumberLike, phoneWhen, realPhoneAnswerText, realPhoneDeclinedText, realPhoneHeardText, realPhoneResultText, type PhoneCallKind, type PhoneCallStatus, type PhoneOutcome, type PhoneResult } from '@pickle/protocol';
 import type { PhoneJob } from '@pickle/queues';
 import type { FeatureDeps } from '../feature.js';
-import { REAL_TIMING } from './realRules.js';
+import { asksToWait, asksWho, isBackchannel, isHello, isTransfer, REAL_TIMING } from './realRules.js';
 
 export const REAL_PHONE_TITLE = '전화 대행';
 const AGREED_ASK = '답을 들었어요';
+/** 첫 문장의 끝말. 이 말까지 틀었으면 용건을 말한 것이다. */
+const GREETED_END = '통화 내용은 글로 남아요.';
+const HEARD_MAX = 200;
+const CLOSING = /^(?:(?:네|예) )*(?:(?:감사합니다|고맙습니다|안녕히 ?(?:계세요|가세요)|들어가세요|수고하세요|수고하셨습니다)(?: |$))+$/;
 
 export interface RealResultInput {
   label: string;
@@ -22,6 +26,24 @@ export interface RealResultInput {
   /** 첫 문장을 끝까지 말했다. */
   greeted: boolean;
   openQuestion: boolean;
+  /** 통화에서 오간 말, 순서대로. */
+  said?: Array<{ speaker: string; text: string }>;
+}
+
+const greetedAt = (said: NonNullable<RealResultInput['said']>): number => said.findIndex((l) => l.speaker === 'pickle' && l.text.endsWith(GREETED_END));
+
+/** 용건을 말한 뒤 상대가 한 말에서 인사·기다림·끝인사를 뺀 것. 바깥에서 온 글이라 말풍선에만 싣고 번호 꼴은 가린다. 없으면 빈 글. */
+function answerWords(p: RealResultInput): string {
+  const said = p.said ?? [];
+  const words = said
+    .slice(greetedAt(said) + 1)
+    .filter((l) => l.speaker === 'other')
+    .map((l) => l.text.trim())
+    .filter((t) => !(isBackchannel(t) || isHello(t, p.label) || asksToWait(t) || asksWho(t) || isTransfer(t) || CLOSING.test(t.replace(/[^\p{L}\p{N}]+/gu, ' ').trim())))
+    .map(maskNumberLike);
+  const all = [...words.join(' ')];
+  if (all.length === 0) return '';
+  return `상대: 「${all.length > HEARD_MAX ? `${all.slice(0, HEARD_MAX).join('')}…` : all.join('')}」`;
 }
 
 const STATUS_WORD: Partial<Record<PhoneCallStatus, string>> = { completed: '통화 종료', no_answer: '응답 없음', declined: '거절됨', failed: '연결 실패' };
@@ -77,8 +99,10 @@ function line(p: RealResultInput): string {
       }
       // 묻는 전화는 답을 들으면 끝이다.
       const answer = realPhoneAnswerText(p.kind, result);
-      if (answer || (result.outcome === 'done' && p.kind === 'ask')) return [named(AGREED_ASK), answer].filter(Boolean).join('\n');
-      return named(check);
+      // 고른 값만으로는 답이 빠지므로 상대의 말이 있으면 그것을 보인다.
+      if (answer || (result.outcome === 'done' && p.kind === 'ask')) return [named(AGREED_ASK), answerWords(p) || answer].filter(Boolean).join('\n');
+      const declined = realPhoneDeclinedText(p.kind, result);
+      return named(declined ? `${declined}.` : check);
     }
   }
 }
@@ -121,7 +145,8 @@ export async function postRealPhoneResult(deps: Pick<FeatureDeps, 'db' | 'redis'
     connectedSeconds: phone.connectedSeconds ?? 0,
     reservedMinutes: usage[0]?.reserved ?? null,
     // 끊긴 첫 문장은 튼 데까지만 적혀 끝말이 없다.
-    greeted: said.some((l) => l.speaker === 'pickle' && l.text.endsWith('통화 내용은 글로 남아요.')),
+    greeted: greetedAt(said) >= 0,
+    said,
     openQuestion: open.length > 0,
   });
   const { created } = await postMessage(deps.db, deps.redis, { userId: job.userId, role: 'pickle', kind: 'text', body: { text, fromCall: job.phoneCallId, record }, clientId });
