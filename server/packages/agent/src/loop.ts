@@ -3,6 +3,7 @@ import { generateText, streamText, type ModelMessage, type ToolSet } from 'ai';
 import { withNow } from './now.js';
 import type { ModelRole, ModelRouter } from './router.js';
 import { withModelPurpose } from './modelCall.js';
+import { noThinking } from './thinking.js';
 
 export interface AgentCall {
   id: string;
@@ -46,6 +47,8 @@ export interface AgentStepInput {
   urgent?: boolean;
   /** 줄의 단을 직접 정한다(`back`: 읽기·정리). 있으면 `urgent` 보다 앞선다. */
   priority?: CallPriority;
+  /** 사람이 소리를 기다리는 호출(통화). 생각 없이 답한다. */
+  quiet?: boolean;
 }
 
 /** 줄 세우기에 쓰는 호출의 급함. */
@@ -54,15 +57,19 @@ function pickleOptions(i: AgentStepInput): { providerOptions?: { pickle: Record<
   return pickle ? { providerOptions: { pickle } } : {};
 }
 
-const stepOptions = (i: AgentStepInput) => ({
-  model: i.router.model(i.role ?? 'main'),
-  system: i.system,
-  messages: i.now ? withNow(i.messages, i.now, i.nowAfterSaid, i.nowNote) : i.messages,
-  tools: i.tools,
-  maxOutputTokens: i.maxOutputTokens ?? AGENT_MAX_OUTPUT_TOKENS,
-  abortSignal: i.abortSignal,
-  ...pickleOptions(i),
-});
+function stepOptions(i: AgentStepInput) {
+  const model = i.router.model(i.role ?? 'main');
+  const pickle = pickleOptions(i).providerOptions;
+  return {
+    model,
+    system: i.system,
+    messages: i.now ? withNow(i.messages, i.now, i.nowAfterSaid, i.nowNote) : i.messages,
+    tools: i.tools,
+    maxOutputTokens: i.maxOutputTokens ?? AGENT_MAX_OUTPUT_TOKENS,
+    abortSignal: i.abortSignal,
+    ...(pickle || i.quiet ? { providerOptions: { ...pickle, ...(i.quiet ? noThinking(model) : {}) } } : {}),
+  };
+}
 
 /** 「.」처럼 글자·숫자·그림 문자가 하나도 없는 답은 빈 답이다. */
 const says = (text: string): boolean => /[\p{L}\p{N}\p{Extended_Pictographic}\p{Regional_Indicator}]/u.test(text);
@@ -81,12 +88,15 @@ export async function runAgentStep(i: AgentStepInput): Promise<AgentStep> {
 }
 
 /** `runAgentStep` 의 흘려받는 꼴: 글 조각이 오는 대로 `onText` 에 넘긴다. */
-export async function streamAgentStep(i: AgentStepInput, onText: (delta: string) => void): Promise<AgentStep> {
+export async function streamAgentStep(i: AgentStepInput, onText: (delta: string) => void, onToolInput?: (call: { id: string; name: string }, delta: string) => void): Promise<AgentStep> {
   // 오류는 흐름의 `error` 조각으로 받아 던진다. SDK 기본값은 콘솔에 찍는다.
   const r = streamText({ ...stepOptions(i), onError: () => {} });
   let text = '';
+  const names = new Map<string, string>();
   for await (const part of r.stream) {
-    if (part.type === 'text-delta') {
+    if (part.type === 'tool-input-start') names.set(part.id, part.toolName);
+    else if (part.type === 'tool-input-delta') onToolInput?.({ id: part.id, name: names.get(part.id) ?? '' }, part.delta);
+    else if (part.type === 'text-delta') {
       text += part.text;
       onText(part.text);
     } else if (part.type === 'error') throw part.error;

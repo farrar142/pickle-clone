@@ -193,7 +193,7 @@ export async function runPhoneSession(deps: PhoneSessionDeps, call: { userId: st
     const sentences = new SentenceBuffer();
     const add = (list: string[]) => list.forEach((s) => checked.push(check(s)));
     const step = streamAgentStep(
-      { router, system, messages, tools: phoneTalkToolSet(), abortSignal: AbortSignal.any([input.signal, AbortSignal.timeout(MODEL_DEADLINE_MS)]), now: deps.now(), urgent: true },
+      { router, system, messages, tools: phoneTalkToolSet(), abortSignal: AbortSignal.any([input.signal, AbortSignal.timeout(MODEL_DEADLINE_MS)]), now: deps.now(), urgent: true, quiet: true },
       (delta) => add(sentences.push(delta)),
     ).finally(() => {
       add(sentences.flush());

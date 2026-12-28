@@ -18,6 +18,7 @@ import {
   SEND_DTMF,
   streamAgentStep,
   type AgentStep,
+  hitsNever,
 } from '@pickle/agent';
 import { neverItems, phoneBlocks, phoneCalls, phoneLines, phoneQuestions, phoneUsage, pickles, users } from '@pickle/db';
 import {
@@ -63,8 +64,10 @@ import {
   koreaDate,
   hasAnnounceMarker,
   hasMenuMarker,
+  asksQuestion,
   isAside,
   isBackchannel,
+  isCourtesy,
   isHello,
   isTransfer,
   mergeProposed,
@@ -79,7 +82,7 @@ import {
   offersAgree,
 } from './realRules.js';
 import type { PhoneSessionDeps } from './phoneSession.js';
-import { BLOCKED_TEXT, cleanQuestion, heardPart, SentenceBuffer } from './text.js';
+import { BLOCKED_TEXT, cleanQuestion, heardPart, SaySentences, SentenceBuffer } from './text.js';
 import { transcriber } from './transcriber.js';
 
 /** 실제 전화의 첫 문장(명세 14 §8.2). */
@@ -273,7 +276,17 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
 
   // ---- 내는 말 ----
 
+  /**
+   * 서버 틀에 날짜·시각·인원 같은 정해진 값만 채운 글. 모델 검사 없이 규칙 검사만 한다.
+   * 이름·용건처럼 자유로운 글이 든 문장은 넣지 않는다.
+   */
+  const fixed = new Set<string>([
+    HELLO_CHECK_TEXT, SAY_AGAIN_TEXT, HOLD_TEXT, TIME_UP_TEXT, REAL_CHECK_TEXT, REAL_WAIT_TEXT, REAL_LATER_TEXT, REAL_BYE_TEXT,
+    REFUSED_TEXT, IDENTITY_TEXT, BLOCKED_TEXT, ...FILLERS,
+  ]);
+
   async function inspect(text: string): Promise<string | null> {
+    if (fixed.has(text)) return hitsNever(text, never) ? BLOCKED_TEXT : text;
     try {
       const verdict = await guard.check({ userId, text, never, note: '', owner: ownerSaid });
       return verdict.ok ? verdict.text : BLOCKED_TEXT;
@@ -328,13 +341,20 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
     return job;
   }
 
-  /** 신호가 가는 동안 만든다(명세 14 §8.7). 발신은 기다리지 않는다. 검사는 나란히, 소리는 먼저 쓸 것부터. */
+  /** 서버의 되읽기 문장. 이름이 없으면 정해진 값뿐이다. */
+  function fixedReadBack(values: ConfirmValues): string {
+    const text = readBackText(kind, values);
+    if (!values.name) fixed.add(text);
+    return text;
+  }
+
+  /** 신호가 가는 동안 만든다(명세 14 §8.7). 발신은 기다리지 않는다. 지금 할 말의 검사가 밀리지 않게 먼저 쓸 것부터 차례로 만든다. */
   function prepare(): void {
     // 날짜가 여럿인 카드는 어느 날로 정해질지 몰라 날마다 만든다.
     const days = (terms.dates?.length ?? 0) > 1 ? terms.dates!.map((d) => ({ ...terms, dates: [d] })) : [terms];
     const readBacks = kind === 'tell' ? [] : days.flatMap((t) => {
       const values = cardValues(kind, t, existing);
-      return values ? [readBackText(kind, values)] : [];
+      return values ? [fixedReadBack(values)] : [];
     });
     const first = [realGreeting(ownerName)];
     const rest = [
@@ -356,9 +376,12 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
       }
     };
     const card = cardOpening(kind, phone!.purpose, terms, existingText);
+    if (card) {
+      // 예약의 첫 문장은 용건, 바꾸기·취소의 첫 문장은 지금 예약(이름이 들 수 있다)이다.
+      if (kind !== 'book' && !existing?.name) fixed.add(card[0]!);
+      if (kind === 'cancel' || !terms.name) fixed.add(card[1]!);
+    }
     const sentences = (card ? Promise.resolve(card) : generateOpening()).catch((e: unknown) => (failed(e), [] as string[]));
-    for (const text of [...first, ...readBacks, ...rest]) void allowed(text);
-    void sentences.then((list) => list.forEach((text) => void allowed(text)));
     const head = one(first[0]!);
     // 되읽기는 통화 초반에 나올 수 있어 용건을 기다리지 않고 만든다.
     void (async () => {
@@ -392,11 +415,26 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
       ...(instruction ? { instruction } : {}),
     });
 
-  const agentStep = (messages: ReturnType<typeof context>, tools: ReturnType<typeof realPhoneToolSet>) =>
-    streamAgentStep(
-      { router: router(), ...messages, tools, abortSignal: AbortSignal.any([ended.signal, AbortSignal.timeout(MODEL_DEADLINE_MS)]), now: deps.now(), urgent: true },
+  /** [heard] 가 있으면 `say` 의 끝난 문장을 답이 다 오기 전에 넘긴다. */
+  async function agentStep(messages: ReturnType<typeof context>, tools: ReturnType<typeof realPhoneToolSet>, heard?: (sentence: string) => void) {
+    const streams = new Map<string, SaySentences>();
+    const give = (sentences: string[]) => sentences.forEach((s) => heard!(fixWeekdays(s, todayDate)));
+    const step = await streamAgentStep(
+      { router: router(), ...messages, tools, abortSignal: AbortSignal.any([ended.signal, AbortSignal.timeout(MODEL_DEADLINE_MS)]), now: deps.now(), urgent: true, quiet: true },
       () => {},
+      heard &&
+        ((call, delta) => {
+          if (call.name !== SAY) return;
+          let stream = streams.get(call.id);
+          if (!stream) streams.set(call.id, (stream = new SaySentences()));
+          give(stream.push(delta));
+        }),
     );
+    for (const stream of streams.values()) give(stream.flush());
+    /** 조각 없이 통째로 온 `say`. */
+    const whole = step.calls.filter((c) => !streams.has(c.id));
+    return { ...step, whole };
+  }
   const sayTexts = (calls: Calls) => calls.filter((c) => c.name === SAY).map((c) => String((c.input as { text?: unknown }).text ?? '').trim()).filter(Boolean);
   const sentencesOf = (texts: string[]) => texts.flatMap((t) => {
     const buffer = new SentenceBuffer();
@@ -490,51 +528,111 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
   }
 
   /**
-   * 모델의 한 차례. [voice] 면 `say` 의 글만 낸다. 문장들은 나란히 검사·합성해 빈틈없이 잇는다(끼어들면 남은 문장은 버린다).
+   * 한 차례에 낼 문장들. 받는 대로 검사·합성해 차례로 튼다(끼어들면 남은 문장은 버린다).
+   * 막히거나 검사하지 못한 문장은 뺀다. 검사에 막혀 상대의 물음에 답할 문장이 남지 않으면 고정 문구를 말한다.
    */
+  function saying() {
+    type Ready = { sentence: string; frames: Int16Array[] | null; refused: boolean };
+    const jobs: Array<Promise<Ready>> = [];
+    /** 「확인해 볼게요」부터 뒤의 문장. 주인에게 묻는 차례인지는 답이 다 와야 안다. */
+    const held: string[] = [];
+    let judged = false;
+    let closed = false;
+    let more = () => {};
+    let spoke = false;
+    let cut = false;
+    let blocked = false;
+
+    const add = (sentence: string) => {
+      const job = (async () => {
+        const verdict = await allowed(sentence);
+        return { sentence, frames: verdict === sentence ? await voice(sentence) : null, refused: verdict === BLOCKED_TEXT };
+      })();
+      job.catch(() => {});
+      jobs.push(job);
+      more();
+    };
+    const player = (async () => {
+      for (let i = 0; ; i++) {
+        while (i >= jobs.length && !closed) await new Promise<void>((resolve) => (more = resolve));
+        if (i >= jobs.length) return;
+        const { sentence, frames } = await jobs[i]!;
+        check();
+        if (!frames) blocked = true;
+        if (cut || !frames) continue;
+        cut = !(await play(frames, sentence, 'normal'));
+        spoke = true;
+      }
+    })();
+    player.catch(() => {});
+
+    return {
+      /** 판단이 섞인 문장이 나오면 그 뒤는 말하지 않는다. */
+      say(sentence: string): void {
+        judged ||= isAside(sentence);
+        if (judged) return;
+        if (held.length || isCheckAck(sentence)) held.push(sentence);
+        else add(sentence);
+      },
+      get started(): boolean {
+        return jobs.length > 0;
+      },
+      /** 다시 만들기 전에 버린다. */
+      retry(): void {
+        judged = false;
+        held.length = 0;
+      },
+      /** 남은 문장을 다 말한다. [asking] 이면 「확인해 볼게요」는 서버가 한다. */
+      async finish(asking: boolean, heard: string) {
+        held.splice(0).filter((s) => !(asking && isCheckAck(s))).forEach(add);
+        const ready = await Promise.all(jobs);
+        const answered = ready.filter((r) => r.frames);
+        if (ready.some((r) => r.refused) && (!answered.length || (asksQuestion(heard) && answered.every((r) => isCourtesy(r.sentence))))) add(BLOCKED_TEXT);
+        closed = true;
+        more();
+        await player;
+        return { spoke, cut, blocked };
+      },
+      /** 모델 호출이 실패했다. 이미 낸 말만 마저 튼다. */
+      async drop(): Promise<void> {
+        closed = true;
+        more();
+        await player.catch(() => {});
+      },
+    };
+  }
+
+  /** 모델의 한 차례. [voice] 면 `say` 의 글만 낸다. */
   async function model(o: { instruction?: string; voice: boolean }): Promise<{ calls: Calls; spoke: boolean; cut: boolean; blocked: boolean }> {
     check();
     const lines = [...transcript];
-    const run = (instruction?: string) => agentStep(context(lines, instruction), realPhoneToolSet());
-    const first = await run(o.instruction);
-    let calls = first.calls;
-    check();
-    if (!o.voice) return { calls, spoke: false, cut: false, blocked: false };
-
-    let says = sayTexts(calls);
-    // 판단이 섞였거나 도구 밖에만 적었으면 한 번 다시 만든다.
-    if (says.some(isAside) || (!calls.length && first.text)) {
-      const again = await run(`${o.instruction ?? '[차례] 상대의 말에 답합니다.'} ${SAY_ONLY}`);
+    const out = o.voice ? saying() : null;
+    const run = async (instruction?: string) => {
+      const step = await agentStep(context(lines, instruction), realPhoneToolSet(), out?.say);
+      if (out) sentencesOf(sayTexts(step.whole).filter((t) => !isAside(t))).forEach(out.say);
+      return step;
+    };
+    try {
+      const first = await run(o.instruction);
+      let calls = first.calls;
       check();
-      says = sayTexts(again.calls);
-      if (!calls.some((c) => c.name !== SAY)) calls = again.calls;
-      says = says.filter((t) => !isAside(t));
-      if (!says.length && !calls.some((c) => c.name !== SAY)) says = [SAY_AGAIN_TEXT];
-    }
-    const asking = !!callOf(calls, ASK_OWNER);
-    // 주인에게 묻는 차례의 「확인해 볼게요」는 서버가 한다.
-    const sentences = sentencesOf(says).filter((s) => !(asking && isCheckAck(s)));
-    const ready = await Promise.all(
-      sentences.map(async (sentence) => {
-        const spoken = await allowed(sentence);
-        return { text: spoken, frames: spoken ? await voice(spoken) : null };
-      }),
-    );
-    check();
+      if (!out) return { calls, spoke: false, cut: false, blocked: false };
 
-    let spoke = false;
-    let cut = false;
-    /** 말하지 못한 문장이 있다(검사에 막혔거나 검사하지 못했다). */
-    let blocked = false;
-    let last = '';
-    for (const s of ready) {
-      if (!s.frames || s.text === BLOCKED_TEXT) blocked = true;
-      if (cut || !s.text || !s.frames || (s.text === BLOCKED_TEXT && last === BLOCKED_TEXT)) continue;
-      last = s.text;
-      cut = !(await play(s.frames, s.text, 'normal'));
-      spoke = true;
+      // 낼 말이 없는데 판단이 섞였거나 도구 밖에만 적었으면 한 번 다시 만든다.
+      if (!out.started && (sayTexts(calls).some(isAside) || (!calls.length && first.text))) {
+        out.retry();
+        const again = await run(`${o.instruction ?? '[차례] 상대의 말에 답합니다.'} ${SAY_ONLY}`);
+        check();
+        if (!calls.some((c) => c.name !== SAY)) calls = again.calls;
+        if (!sayTexts(again.calls).some((t) => !isAside(t)) && !calls.some((c) => c.name !== SAY)) out.say(SAY_AGAIN_TEXT);
+      }
+      const done = await out.finish(!!callOf(calls, ASK_OWNER), lines.findLast((l) => l.speaker === 'other')?.text ?? '');
+      check();
+      return { calls, ...done };
+    } catch (e) {
+      await out?.drop();
+      throw e;
     }
-    return { calls, spoke, cut, blocked };
   }
 
   // ---- 흐름 ----
@@ -765,7 +863,7 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
   async function readBack(values: ConfirmValues): Promise<void> {
     confirmation.reset();
     ownerSaid.push(spokenWhen(values.date, values.time));
-    const text = readBackText(kind, values);
+    const text = fixedReadBack(values);
     const again = unread?.text === text;
     unread = null;
     // 만들면서 틀면 문장 중간이 빌 수 있어 다 만든 뒤 튼다. 만들지 못하면 `speak` 가 그때 만든다.

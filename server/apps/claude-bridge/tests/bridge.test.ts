@@ -63,6 +63,33 @@ describe('claude-bridge', () => {
     expect(seen().tools.map((t: { inputSchema: object }) => t.inputSchema)).toEqual([tool('a').input_schema, tool('b').input_schema]);
   });
 
+  it('생각을 끄라는 요청은 그 값을 넘기고, 도구를 흘릴 때는 값을 조각으로 받는다', async () => {
+    const post = await start();
+    for (const type of ['disabled', 'between_tools']) {
+      await post(ask('fake-ok', { thinking: { type }, tools: [tool('say')], stream: true })).then((r) => r.text());
+      expect(JSON.parse(seen().env.CLAUDE_CODE_EXTRA_BODY)).toEqual({ thinking: { type } });
+      expect(seen().env.CLAUDE_CODE_ENABLE_FINE_GRAINED_TOOL_STREAMING).toBe('1');
+    }
+    await post(ask('fake-ok'));
+    expect(seen().env).not.toHaveProperty('CLAUDE_CODE_EXTRA_BODY');
+  });
+
+  it.each([
+    ['fake-word-none', 'string', '{"blocked":"none"}'],
+    ['fake-word-true', 'boolean', '{"blocked":true}'],
+    ['fake-word-json', 'string', '{"blocked":"never"}'],
+    ['fake-word-prose', 'string', '막을 까닭이 없어 none 입니다'],
+  ])('생각 없이 값 하나를 고르는 스키마는 낱말로 받는다: %s', async (model, type, text) => {
+    const post = await start();
+    const blocked = type === 'boolean' ? { type } : { type, enum: ['never', 'none'] };
+    const format = { type: 'json_schema', schema: { type: 'object', properties: { blocked }, required: ['blocked'], additionalProperties: false } };
+    const body = await (await post(ask(model, { system: '검사한다', thinking: { type: 'disabled' }, output_config: { format } }))).json();
+    expect(body.content).toEqual([{ type: 'text', text }]);
+    expect(body.stop_reason).toBe('end_turn');
+    expect(seen().args).not.toContain('--json-schema');
+    expect(seen().input[0].request.systemPrompt[1]).toContain('한 낱말');
+  });
+
   it('스트리밍은 Messages API 이벤트를 그대로 흘리고 생각 블록은 뺀다', async () => {
     const post = await start();
     const res = await post(ask('fake-ok', { stream: true }));

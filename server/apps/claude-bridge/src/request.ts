@@ -24,11 +24,19 @@ export interface BridgeRequest {
   history: HistoryMessage[];
   tools: BridgeTool[];
   maxTokens: number;
-  thinkingDisabled: boolean;
+  /** 생각을 끄거나(`disabled`) 가장 낮춘(`between_tools`, 끌 수 없는 모델) 요청. 그 값을 그대로 넘긴다. */
+  thinking: 'disabled' | 'between_tools' | null;
   effort: string | null;
   stream: boolean;
   /** 구조화 출력의 JSON 스키마. 있으면 답은 이 꼴의 JSON 글 하나다. */
   schema: Record<string, unknown> | null;
+  /** 생각 없이 값 하나만 고르는 스키마. `claude` 의 스키마 출력은 이유를 길게 적어서, 낱말 하나로 받아 JSON 으로 만든다. */
+  choice: Choice | null;
+}
+
+export interface Choice {
+  key: string;
+  values: Array<string | boolean>;
 }
 
 /** `claude` 가 도구 설명을 이 길이에서 자른다. 넘는 설명은 시스템 프롬프트에 둔다. */
@@ -39,6 +47,15 @@ const object = (v: unknown): Record<string, unknown> => {
   if (!v || typeof v !== 'object' || Array.isArray(v)) throw new BadRequest('객체가 아니다');
   return v as Record<string, unknown>;
 };
+
+/** 칸 하나가 고름(문자열) 또는 참·거짓인 객체 스키마면 그 칸과 값들. */
+function choiceOf(schema: Record<string, unknown> | null): Choice | null {
+  const fields = Object.entries((schema?.properties ?? {}) as Record<string, { type?: unknown; enum?: unknown }>);
+  if (fields.length !== 1) return null;
+  const [key, field] = fields[0]!;
+  if (field.type === 'boolean') return { key, values: [true, false] };
+  return field.type === 'string' && Array.isArray(field.enum) ? { key, values: field.enum.map(String) } : null;
+}
 
 /** `/` 로 시작하는 말은 `claude` 가 명령으로 먹는다. 한 칸 띄우면 말로 읽는다. */
 const escapeCommand = (b: Block): Block => (b.type === 'text' && typeof b.text === 'string' && b.text.startsWith('/') ? { ...b, text: ` ${b.text}` } : b);
@@ -103,15 +120,18 @@ export function parseRequest(body: unknown): BridgeRequest {
   // `claude` 의 스키마 출력은 그것도 도구 호출이라 호출자의 도구와 한 응답에 섞인다.
   if (schema && tools.length > 0) throw new BadRequest('구조화 출력과 도구를 함께 지원하지 않는다');
 
+  const type = r.thinking ? object(r.thinking).type : null;
+  const thinking = type === 'disabled' || type === 'between_tools' ? type : null;
   return {
     model: r.model,
     system: system.filter(Boolean).join('\n\n'),
     history,
     tools,
     maxTokens: typeof r.max_tokens === 'number' && r.max_tokens > 0 ? Math.floor(r.max_tokens) : 4096,
-    thinkingDisabled: !!r.thinking && object(r.thinking).type === 'disabled',
+    thinking,
     effort: typeof output.effort === 'string' && EFFORTS.has(output.effort) ? output.effort : null,
     stream: r.stream === true,
     schema,
+    choice: thinking ? choiceOf(schema) : null,
   };
 }

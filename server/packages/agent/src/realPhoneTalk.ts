@@ -1,6 +1,7 @@
 // 실제 전화의 통화 모델(명세 14 §8): 도구 다섯, 카드 값만 담은 맥락, 상대 말의 분류. 도구 실행과 판정은 voice 가 한다.
 import { generateText, jsonSchema, Output, tool, type ModelMessage, type ToolSet } from 'ai';
 import { withModelPurpose } from './modelCall.js';
+import { noThinking } from './thinking.js';
 import type { ModelRouter } from './router.js';
 import { obj } from './tools.js';
 
@@ -141,9 +142,11 @@ export const PHONE_REPLY_SYSTEM = [
 
 /** 모델 호출이 실패하면 던진다. 부르는 쪽은 긍정이 아닌 것으로 본다. */
 export async function classifyPhoneReply(router: ModelRouter, i: { said: string; heard: string }, abortSignal?: AbortSignal): Promise<PhoneReplyClass> {
+  const model = router.model('light');
   const r = await withModelPurpose('peer_check', () =>
     generateText({
-      model: router.model('light'),
+      model,
+      providerOptions: noThinking(model),
       system: PHONE_REPLY_SYSTEM,
       prompt: JSON.stringify(i),
       output: Output.object({ schema: jsonSchema<{ reply: PhoneReplyClass }>({ type: 'object', properties: { reply: { type: 'string', enum: [...REPLY_CLASSES] } }, required: ['reply'], additionalProperties: false }) }),
@@ -159,9 +162,11 @@ export const PHONE_REFUSAL_SYSTEM =
 
 /** 상대가 먼저 끊은 통화의 거절 판정(명세 14 §8.4). */
 export async function classifyPhoneRefusal(router: ModelRouter, heard: string[], abortSignal?: AbortSignal): Promise<boolean> {
+  const model = router.model('light');
   const r = await withModelPurpose('peer_check', () =>
     generateText({
-      model: router.model('light'),
+      model,
+      providerOptions: noThinking(model),
       system: PHONE_REFUSAL_SYSTEM,
       prompt: JSON.stringify({ heard }),
       output: Output.object({ schema: jsonSchema<{ refused: boolean }>({ type: 'object', properties: { refused: { type: 'boolean' } }, required: ['refused'], additionalProperties: false }) }),
@@ -187,9 +192,11 @@ export const PHONE_ENDING_SYSTEM = [
 
 /** 상대가 먼저 끊은 통화의 결과(명세 14 §8.4). 확정은 여기서 정하지 않는다. */
 export async function classifyPhoneEnding(router: ModelRouter, i: { kind: RealCallKind; purpose: string; lines: Array<{ n: number; speaker: 'pickle' | 'other'; text: string }> }, abortSignal?: AbortSignal): Promise<PhoneEnding> {
+  const model = router.model('light');
   const r = await withModelPurpose('peer_check', () =>
     generateText({
-      model: router.model('light'),
+      model,
+      providerOptions: noThinking(model),
       system: PHONE_ENDING_SYSTEM,
       prompt: JSON.stringify(i),
       output: Output.object({

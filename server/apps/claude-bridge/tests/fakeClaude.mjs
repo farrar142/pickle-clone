@@ -46,6 +46,14 @@ async function query() {
     emit({ type: 'result', is_error: false, num_turns: 2, usage: { input_tokens: 11, output_tokens: 7 }, ...(model === 'fake-schema' ? { structured_output: { blocked: 'none' } } : {}) });
     return setInterval(() => {}, 1000);
   }
+  if (model.startsWith('fake-word-')) {
+    // 스키마 없이 낱말 하나로 답한다. 무엇을 답할지는 모델 이름이 고른다.
+    event({ type: 'content_block_stop', index: 1 });
+    event({ type: 'message_delta', delta: { stop_reason: 'end_turn', stop_sequence: null }, usage: { output_tokens: 3 } });
+    event({ type: 'message_stop' });
+    emit({ type: 'result', is_error: false, num_turns: 1, usage: { input_tokens: 11, output_tokens: 3 }, result: { 'fake-word-none': ' 「none」.\n', 'fake-word-true': 'true', 'fake-word-json': '{"blocked":"never"}', 'fake-word-prose': '막을 까닭이 없어 none 입니다' }[model] });
+    return setInterval(() => {}, 1000);
+  }
   if (model === 'fake-hang') return setInterval(() => {}, 1000);
   event({ type: 'content_block_stop', index: 1 });
   names.forEach((name, i) => {

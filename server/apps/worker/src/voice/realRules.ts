@@ -60,6 +60,14 @@ export const isBackchannel = (text: string): boolean => BACKCHANNEL.test(plain(t
 const ASIDE = /[[\]［］【】]|상대방|상대(?:가|는|이|은|께서|의|에게|한테|측)|["”」'’]\s*(?:라고|라는|고)\s*(?:했|말|하셨|하신|한)/;
 export const isAside = (text: string): boolean => ASIDE.test(text);
 
+/** 답을 기다리는 물음. */
+const QUESTION = /[?？]|(?:까요|나요|가요|죠|지요|래요|주세요|시겠어요)[.!…\s]*$/;
+export const asksQuestion = (text: string): boolean => QUESTION.test(text);
+
+/** 내용 없이 받거나 인사만 하는 문장. 물음의 답이 되지 않는다. */
+const COURTESY = /^(?:(?:네|예|아|그렇군요|그러시군요|그럼|아쉽지만|알겠습니다|알겠어요|감사합니다|감사해요|고맙습니다|죄송합니다|안녕히 계세요|수고하세요|수고하셨습니다|좋은 하루 (?:보내세요|되세요))[,.!…~\s]*)+$/;
+export const isCourtesy = (sentence: string): boolean => COURTESY.test(sentence);
+
 export const isTransfer = (text: string): boolean => TRANSFER.test(plain(text));
 export const asksToWait = (text: string): boolean => WAIT.test(plain(text));
 export const asksWho = (text: string): boolean => WHO.test(plain(text));

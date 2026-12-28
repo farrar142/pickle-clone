@@ -207,7 +207,7 @@ export function createCallTurn(deps: CallTurnDeps): CallTurn {
         said ||= chunk.trim() !== '';
         say(chunk);
       });
-      const step = await streamAgentStep({ router, system, messages: history, tools, abortSignal: deadline, now: deps.now(), nowAfterSaid: true, urgent: true }, gate.push);
+      const step = await streamAgentStep({ router, system, messages: history, tools, abortSignal: deadline, now: deps.now(), nowAfterSaid: true, urgent: true, quiet: true }, gate.push);
       gate.end();
       const calls = step.truncated ? [] : step.calls.filter((c) => Object.hasOwn(tools, c.name));
       if (calls.length === 0) {

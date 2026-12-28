@@ -224,6 +224,7 @@ export async function runInbound(deps: AgentDeps & { guard?: ReturnType<typeof c
             abortSignal: AbortSignal.any([ended.signal, AbortSignal.timeout(MODEL_DEADLINE_MS)]),
             now: deps.now(),
             urgent: true,
+            quiet: true,
           },
           (delta) => (said += delta),
         );
