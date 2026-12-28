@@ -1,6 +1,6 @@
 // 걸어 온 전화(명세 14 §9): LiveKit webhook 으로 울리는 전화를 받고, 주인의 기록 지우기를 맡는다.
 import type { FastifyInstance } from 'fastify';
-import { acceptInbound, eraseInbound, phoneNumberHash } from '@pickle/events';
+import { acceptInbound, eraseInbound, hangupInbound, phoneNumberHash } from '@pickle/events';
 import { normalizePhoneNumber } from '@pickle/protocol';
 import { createInboundReader } from '@pickle/voice';
 import type { AppContext } from '../app.js';
@@ -10,12 +10,13 @@ import { ApiError, sendError } from '../http.js';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export function registerPhoneInboundRoutes(app: FastifyInstance, ctx: AppContext): void {
-  const { db, now, rooms } = ctx;
+  const { db, redis, now, rooms } = ctx;
 
   app.delete('/v1/phone-inbound/:id', { preHandler: requireAuth(ctx) }, async (req, reply) => {
     const { id } = req.params as { id: string };
     const erased = UUID.test(id) ? await db.transaction((tx) => eraseInbound(tx, req.auth!.userId, { inboundId: id })) : [];
     if (!erased.length) return sendError(reply, new ApiError(404, 'not_found', '찾을 수 없어요.'));
+    await hangupInbound({ db, redis, rooms }, erased, now());
     return reply.status(204).send();
   });
 

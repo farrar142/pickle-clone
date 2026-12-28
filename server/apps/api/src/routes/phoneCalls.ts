@@ -3,7 +3,7 @@
 import { and, asc, desc, eq, isNotNull, isNull, ne, or, sql } from 'drizzle-orm';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { calls, pendingActions, phoneBlocks, phoneCalls, phoneInbound, phoneInboundLines, phoneLines, phoneQuestions, type DbExecutor } from '@pickle/db';
-import { closeCall, closePhoneAction, eraseInbound, insertPhoneCallCard, insertRealPhoneCallCard, lockPhoneAction, patchPhoneQuestionCard, publishEnvelope, publishEvent, shortMinutesWarning, type Envelope } from '@pickle/events';
+import { closeCall, closePhoneAction, eraseInbound, hangupInbound, insertPhoneCallCard, insertRealPhoneCallCard, lockPhoneAction, patchPhoneQuestionCard, publishEnvelope, publishEvent, shortMinutesWarning, type Envelope } from '@pickle/events';
 import {
   checkPhoneNumber,
   formatPhoneNumber,
@@ -162,6 +162,7 @@ export function registerPhoneCallRoutes(app: FastifyInstance, ctx: AppContext): 
   route('DELETE', '/v1/phone-calls/:id', async (_req, reply, userId, id) => {
     await own(db, userId, id);
     const at = new Date(now());
+    let erased: string[] = [];
     const envs = await db.transaction(async (tx): Promise<Envelope[]> => {
       const action = await lockPhoneAction(tx, userId, id);
       const phone = await own(tx, userId, id, true);
@@ -176,7 +177,7 @@ export function registerPhoneCallRoutes(app: FastifyInstance, ctx: AppContext): 
       }
       await tx.delete(phoneLines).where(eq(phoneLines.phoneCallId, id));
       // 이 전화에 대응한 걸어 온 전화도 번호와 글을 함께 지운다.
-      await eraseInbound(tx, userId, { phoneCallId: id });
+      erased = await eraseInbound(tx, userId, { phoneCallId: id });
       await tx.delete(phoneQuestions).where(eq(phoneQuestions.phoneCallId, id));
       await tx
         .update(phoneCalls)
@@ -186,6 +187,7 @@ export function registerPhoneCallRoutes(app: FastifyInstance, ctx: AppContext): 
         .where(eq(phoneCalls.id, id));
       return [...(closed?.envs ?? []), ...blanked];
     });
+    await hangupInbound({ db, redis, rooms }, erased, at.getTime());
     for (const env of envs) await publishEnvelope(redis, userId, env);
     await changed(userId, id, 'cancelled');
     return reply.status(204).send();

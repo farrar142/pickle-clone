@@ -2,8 +2,8 @@
 import { and, eq, isNull, sql } from 'drizzle-orm';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { pendingActions, phoneBlocks, phoneCalls, phoneQuestions, type DbExecutor } from '@pickle/db';
-import { insertPhoneCallCard, insertRealPhoneCallCard, patchPhoneQuestionCard, phoneScriptKey, publishEnvelope, publishEvent, type Envelope } from '@pickle/events';
-import { asksForSecret, checkPhoneNumber, isSecretFact, maskCardNumbers, maskNumberLike, PHONE_SCRIPTS, PHONE_UNAVAILABLE_TEXT, phoneBlockedText, REAL_PHONE_LIMITS, type PatchOp, type PhoneScript, type PhoneTerms } from '@pickle/protocol';
+import { insertPhoneCallCard, insertPhoneRedial, patchPhoneQuestionCard, phoneAnsweringKey, phoneScriptKey, publishEnvelope, publishEvent, type Envelope } from '@pickle/events';
+import { asksForSecret, checkPhoneNumber, isSecretFact, maskCardNumbers, PHONE_SCRIPTS, PHONE_UNAVAILABLE_TEXT, phoneBlockedText, REAL_PHONE_LIMITS, type PatchOp, type PhoneScript, type PhoneTerms } from '@pickle/protocol';
 import { logErrorKind } from '@pickle/agent';
 import type { AppContext } from '../app.js';
 import { requireAuth } from '../auth.js';
@@ -14,6 +14,7 @@ const ANSWER_MAX = 500;
 const DISCLOSE_MAX = 5;
 const DISCLOSE_ITEM_MAX = 40;
 const SCRIPT_TTL_SECONDS = 10 * 60;
+const ANSWERING_TTL_SECONDS = 30;
 export const RECALL_BODY = '연습 전화는 끝났어요. 이 답으로 연습 전화를 다시 걸까요?';
 /** 질문 카드의 이 답은 상대의 제안을 병합한 값을 조건으로 한다(음성 에이전트와 같은 글). */
 const AGREE_ANSWER = '그렇게 해요';
@@ -43,43 +44,21 @@ export function registerPhoneTalkRoutes(app: FastifyInstance, ctx: AppContext): 
       .where(and(eq(pendingActions.userId, o.userId), sql`${pendingActions.payload}->>'phoneQuestionId' = ${o.questionId}`))
       .limit(1);
     const proposed = o.text === AGREE_ANSWER ? (action?.payload as { proposed?: PhoneTerms } | undefined)?.proposed : undefined;
-    const disclose = phone.disclose as string[];
-    const added = [...maskNumberLike(o.text)].slice(0, DISCLOSE_ITEM_MAX).join('');
-    const carried = !proposed && !asksForSecret(o.text) && !isSecretFact(o.text);
-    const [again] = await tx
-      .insert(phoneCalls)
-      .values({
-        userId: o.userId,
-        contactId: phone.contactId,
-        practice: false,
-        kind: phone.kind,
-        label: phone.label,
-        purpose: phone.purpose,
-        existing: phone.existing,
-        terms: proposed ?? phone.terms,
-        disclose: carried ? [...disclose, added].slice(-DISCLOSE_MAX) : disclose,
-        shareNumber: phone.shareNumber,
-        number: phone.number,
-        numberSource: phone.numberSource,
-        sourceUrl: phone.sourceUrl,
-        sourceTitle: phone.sourceTitle,
-        numberHash: phone.numberHash,
-        status: 'awaiting_approval',
-        createdAt: o.at,
-      })
-      .returning({ id: phoneCalls.id });
-    o.envs.push(...(await insertRealPhoneCallCard(tx, { userId: o.userId, phoneCallId: again!.id, now: o.at })));
-    return { envs: o.envs, changed: { phoneCallId: again!.id, status: 'awaiting_approval' as const } };
+    const again = await insertPhoneRedial(tx, { userId: o.userId, phone, answer: o.text, proposed, at: o.at });
+    o.envs.push(...again.envs);
+    return { envs: o.envs, changed: { phoneCallId: again.phoneCallId, status: 'awaiting_approval' as const } };
   }
 
   /** 실제 전화의 답도 광고·괴롭힘을 막는다(명세 14 §6.3). 분류하지 못하면 받지 않는다. */
-  async function refuseContent(userId: string, id: string, questionId: string, answer: string): Promise<void> {
+  async function refuseContent(userId: string, id: string, questionId: string, answer: string, at: Date): Promise<void> {
     // 「그렇게 해요」는 서버가 보인 값에 대한 동의다.
     if (answer === AGREE_ANSWER) return;
     const [phone] = await db.select().from(phoneCalls).where(mine(userId, id));
     if (!phone || phone.practice) return;
-    const [question] = await db.select({ answeredAt: phoneQuestions.answeredAt }).from(phoneQuestions).where(and(eq(phoneQuestions.id, questionId), eq(phoneQuestions.phoneCallId, id)));
+    const [question] = await db.select({ answeredAt: phoneQuestions.answeredAt, createdAt: phoneQuestions.createdAt }).from(phoneQuestions).where(and(eq(phoneQuestions.id, questionId), eq(phoneQuestions.phoneCallId, id)));
     if (!question || question.answeredAt) return;
+    // 시한은 답이 들어온 시각으로 잰다. 검사하는 동안 음성 에이전트가 기다린다.
+    if (at.getTime() - question.createdAt.getTime() < REAL_PHONE_LIMITS.ownerAnswerMs) await redis.set(phoneAnsweringKey(id), questionId, 'EX', ANSWERING_TTL_SECONDS);
     let allowed: boolean;
     try {
       allowed = await ctx.phoneContent(userId, { kind: phone.kind, contact: phone.label, purpose: phone.purpose, terms: phone.terms, existing: phone.existing, disclose: phone.disclose, answer });
@@ -123,8 +102,8 @@ export function registerPhoneTalkRoutes(app: FastifyInstance, ctx: AppContext): 
     const raw = typeof body.text === 'string' ? body.text.trim() : '';
     if (typeof questionId !== 'string' || !UUID.test(questionId) || !raw || raw.length > ANSWER_MAX) throw invalid();
     const text = maskCardNumbers(raw);
-    await refuseContent(userId, id, questionId, text);
     const at = new Date(now());
+    await refuseContent(userId, id, questionId, text, at);
 
     const done = await db.transaction(async (tx) => {
       const [phone] = await tx.select().from(phoneCalls).where(mine(userId, id)).for('update');
@@ -167,6 +146,7 @@ export function registerPhoneTalkRoutes(app: FastifyInstance, ctx: AppContext): 
       envs.push(...(await insertPhoneCallCard(tx, { userId, phoneCallId: again!.id, values, now: at, body: RECALL_BODY })));
       return { envs, changed: { phoneCallId: again!.id, status: 'awaiting_approval' as const } };
     });
+    await redis.del(phoneAnsweringKey(id));
     for (const env of done.envs) await publishEnvelope(redis, userId, env);
     await publishEvent(db, redis, userId, 'phone.changed', done.changed);
   });

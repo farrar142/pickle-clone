@@ -1,7 +1,7 @@
 // 걸어 온 전화 한 통(명세 14 §9): 울리는 방에 들어가 받고, 전할 말을 듣고, 닫는다.
 // 사용자의 정보와 도구는 쓰지 않는다. 상대의 말은 `phone_inbound_lines` 에 남의 말로만 남는다.
-import { eq } from 'drizzle-orm';
-import { buildInboundPhoneContext, inboundPhoneToolSet, logFailure, pickRouter, streamAgentStep } from '@pickle/agent';
+import { and, eq, isNull } from 'drizzle-orm';
+import { buildInboundPhoneContext, inboundPhoneToolSet, logErrorKind, pickRouter, streamAgentStep } from '@pickle/agent';
 import { calls, phoneInbound, phoneInboundLines, phoneUsage } from '@pickle/db';
 import { activateCall, closeCall, heartbeatCall, settlePhoneUsage } from '@pickle/events';
 import { maskCardNumbers, type CallEndReason } from '@pickle/protocol';
@@ -52,7 +52,7 @@ export async function runInbound(deps: AgentDeps & { guard?: ReturnType<typeof c
     await settlePhoneUsage(db, { callId, answeredSeconds: answeredAt === null ? 0 : Math.ceil((at.getTime() - answeredAt) / 1000), now: at });
     const [left] = await db.update(phoneInbound).set({ endedAt: at, refused }).where(eq(phoneInbound.id, callId)).returning({ userId: phoneInbound.userId });
     await closeCall({ db, redis }, callId, reason, at.getTime());
-    await deps.transport.deleteRoom(roomName).catch((e: unknown) => logFailure('voice_inbound_room_delete_failed', { callId }, e));
+    await deps.transport.deleteRoom(roomName).catch((e: unknown) => logErrorKind('voice_inbound_room_delete_failed', { callId }, e));
     if (left?.userId) await deps.queues.phone.add('call', { phoneCallId: callId, userId: left.userId }, { jobId: `phone-inbound-${callId}` });
   };
 
@@ -60,7 +60,7 @@ export async function runInbound(deps: AgentDeps & { guard?: ReturnType<typeof c
   try {
     room = await deps.transport.join(roomName, AGENT_IDENTITY);
   } catch (e) {
-    logFailure('voice_inbound_join_failed', { callId }, e);
+    logErrorKind('voice_inbound_join_failed', { callId }, e);
     reason = 'agent_lost';
     return finish();
   }
@@ -84,8 +84,14 @@ export async function runInbound(deps: AgentDeps & { guard?: ReturnType<typeof c
       transcript.push({ speaker, text });
       const n = ++seq;
       writes = writes
-        .then(() => db.insert(phoneInboundLines).values({ inboundId: callId, seq: n, speaker, text }))
-        .catch((e: unknown) => logFailure('voice_inbound_line_failed', { callId }, e));
+        .then(() =>
+          db.transaction(async (tx) => {
+            // 지운 통화에는 남기지 않는다. 지우기와는 행 잠금으로 순서가 정해진다.
+            const [open] = await tx.select({ id: phoneInbound.id }).from(phoneInbound).where(and(eq(phoneInbound.id, callId), isNull(phoneInbound.endedAt))).for('share');
+            if (open) await tx.insert(phoneInboundLines).values({ inboundId: callId, seq: n, speaker, text });
+          }),
+        )
+        .catch((e: unknown) => logErrorKind('voice_inbound_line_failed', { callId }, e));
     };
     const ear = new Ear({
       detect: deps.detector(),
@@ -94,7 +100,7 @@ export async function runInbound(deps: AgentDeps & { guard?: ReturnType<typeof c
       playing: () => playing,
       heard: (u) => record('other', u.text),
       failed: (e) => {
-        logFailure('voice_inbound_stt_failed', { callId }, e);
+        logErrorKind('voice_inbound_stt_failed', { callId }, e);
         stop('voice_unavailable');
       },
     });
@@ -115,6 +121,8 @@ export async function runInbound(deps: AgentDeps & { guard?: ReturnType<typeof c
     const onShutdown = () => stop('restart');
     shutdown.addEventListener('abort', onShutdown, { once: true });
     if (shutdown.aborted) onShutdown();
+    // 들어오기 전에 나간 상대는 나감 알림이 오지 않는다. 바로 자리를 놓는다.
+    if (!peer) stop('user');
 
     room.onParticipant((identity, here) => {
       if (here) peer ??= identity;
@@ -226,7 +234,7 @@ export async function runInbound(deps: AgentDeps & { guard?: ReturnType<typeof c
           const verdict = await guard.check({ userId, text: said, never: [], note: '', owner: [] });
           return { text: verdict.ok ? verdict.text : INBOUND_FALLBACK, outcome };
         } catch (e) {
-          logFailure('voice_inbound_guard_failed', { callId }, e);
+          logErrorKind('voice_inbound_guard_failed', { callId }, e);
           return { text: null, outcome };
         }
       };
@@ -252,7 +260,7 @@ export async function runInbound(deps: AgentDeps & { guard?: ReturnType<typeof c
           reply = await answer();
         } catch (e) {
           if (ended.signal.aborted) break;
-          logFailure('voice_inbound_model_failed', { callId }, e);
+          logErrorKind('voice_inbound_model_failed', { callId }, e);
           await speak(INBOUND_BYE);
           break;
         }
@@ -273,7 +281,7 @@ export async function runInbound(deps: AgentDeps & { guard?: ReturnType<typeof c
       await writes;
     }
   } catch (e) {
-    logFailure('voice_inbound_failed', { callId }, e);
+    logErrorKind('voice_inbound_failed', { callId }, e);
     reason = 'agent_lost';
   } finally {
     (session as SttSession | null)?.close();

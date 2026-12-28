@@ -2,7 +2,7 @@ import type { ModelMessage } from 'ai';
 import type { Subject } from './retried.js';
 import type { Redis } from 'ioredis';
 import type { ToolSet } from 'ai';
-import type { AgentCall, ModelRouter } from '@pickle/agent';
+import { errorKind, type AgentCall, type ModelRouter } from '@pickle/agent';
 import type { Db } from '@pickle/db';
 import type { ConnectSettings } from '@pickle/protocol';
 import type { AutomationJob, ConnectJob, Queues, ReadJob, ScheduleJob, SyncJob } from '@pickle/queues';
@@ -172,5 +172,5 @@ export async function runAutomationJob(f: Features, job: AutomationJob): Promise
 
 /** 한 모듈의 정리가 실패해도 나머지는 돈다. */
 export async function sweepFeatures(f: Features): Promise<void> {
-  for (const m of f.list) await m.sweep?.(f.deps).catch((e) => console.error('[worker] 정리 실패', { feature: m.name }, e));
+  for (const m of f.list) await m.sweep?.(f.deps).catch((e) => console.error('[worker] 정리 실패', { feature: m.name }, m.name === 'phone' ? errorKind(e) : e));
 }

@@ -13,6 +13,8 @@ export const INBOUND_LIMITS = {
   perDay: 30,
   /** 건 적 없는 번호는 서버 전체에서 하루 이만큼. */
   unknownMinutesPerDay: 15,
+  /** 건 적 없는 번호가 받지 않고 끝낸 통화는 서버 전체에서 하루 이만큼까지 받는다. */
+  unknownUnansweredPerDay: 30,
   /** 마지막 발신이 이보다 오래면 누구인지 모른다. */
   ownerMs: 90 * 24 * 60 * 60_000,
   /** 주인을 모르는 기록을 두는 기간. */
