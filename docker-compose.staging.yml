@@ -18,7 +18,7 @@ x-fake-model: &fake_model
   MODEL_BRIDGE_URL: ${STAGING_BRIDGE_TOKEN:+http://claude-bridge:8093}
   MODEL_BRIDGE_TOKEN: ${STAGING_BRIDGE_TOKEN:-}
   MODEL_BRIDGE_USER_IDS: ""
-  STAGING_REAL_MODEL_DAILY_CALLS: ${STAGING_REAL_MODEL_DAILY_CALLS:-300}
+  STAGING_REAL_MODEL_DAILY_CALLS: ${STAGING_REAL_MODEL_DAILY_CALLS:-1500}
   CLAUDE_CODE_OAUTH_TOKEN: ""
 
 # 메일·일정 연결(가짜 구글·가짜 IMAP). 연결 설정을 읽는 서비스(api·worker·voice)가 여기 한 곳에서 같은 값을 받는다(같은 검사).

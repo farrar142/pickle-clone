@@ -3,15 +3,18 @@ import { createHash } from 'node:crypto';
 import { and, asc, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { cards, connectFlows, connections, messages, pendingActions, permissionRequests, scheduleRuns, schedules, tasks, users, vaultKeys, heldNotices } from '@pickle/db';
-import { answerOffer, briefingOfferText, removeSchedule, updateSchedule, type OfferChoice } from '@pickle/events';
-import { loadConnectSettings, wallTime, type BriefingCardState, type NoticePushData, type OfferCardState } from '@pickle/protocol';
+import { answerOffer, briefingOfferText, pullSchedule, removeSchedule, updateSchedule, type OfferChoice } from '@pickle/events';
+import { briefingLeadMs, instantOf, loadConnectSettings, wallTime, type BriefingCardState, type NoticePushData, type OfferCardState } from '@pickle/protocol';
 import { FakeSecretVault } from '@pickle/vault/testing';
+// @ts-expect-error 타입 없는 스크립트
+import { briefingHold } from '../../../../scripts/staging/briefingHold.mjs';
 import { startDevGoogle } from '../../api/src/devGoogle/index.js';
 import { heldBriefingLine } from '../src/automation/notices.js';
 import { quietEnd } from '../src/automation/quiet.js';
 import { linkFeature } from '../src/connect/link.js';
 import type { FeatureDeps } from '../src/feature.js';
 import { briefingFeature, BRIEFING_SYSTEM, deliverBriefing, LOCKED_NOTE, READY_PUSH_TITLE } from '../src/schedule/briefing.js';
+import { sweepSchedules } from '../src/schedule/engine.js';
 import { scriptedRouter, textReply } from './computerHelpers.js';
 import { createEnv, newSettingUser, type Env } from './helpers.js';
 
@@ -95,6 +98,37 @@ async function queuedRun(userId: string) {
 const prepare = (runId: string, userId: string) => briefingFeature.scheduleJobs!.briefing!(deps, { kind: 'briefing', runId, userId });
 const runOf = async (id: string) => (await e.t.db.select().from(scheduleRuns).where(eq(scheduleRuns.id, id)))[0]!;
 const section = (c: BriefingCardState, title: RegExp) => c.sections.find((s) => title.test(s.title))?.lines;
+
+describe('스테이징 확인의 당긴 브리핑', () => {
+  // 8시 브리핑의 준비는 30~60분 앞이다. 그 사이에 확인을 돌리면 예약이 스스로 시작해 8시에 보낼 실행이 남는다.
+  it.each(['준비 시간', '낮'])('%s 에 당겨도 카드가 바로 온다', async (when) => {
+    const userId = await connected();
+    await e.t.db.update(users).set({ timezone: 'Asia/Seoul' }).where(eq(users.id, userId));
+    const day = wallTime(new Date(), 'Asia/Seoul');
+    day.setUTCHours(when === '낮' ? 14 : 8, 0, 0, 0);
+    const before = clock;
+    clock = new Date(instantOf(day, 'Asia/Seoul').getTime() - (when === '낮' ? 0 : briefingLeadMs(userId) - 60_000));
+    try {
+      await accept(userId);
+      // 확인 스크립트가 다른 예약을 만드는 동안에도 worker 의 정리는 돈다.
+      const patch = async () => {
+        const [s] = await briefings(userId);
+        await updateSchedule(e.t.db, e.redis, { userId, id: s!.id, version: s!.version, ...briefingHold(clock) }, clock);
+        return s!.id;
+      };
+      await sweepSchedules(deps);
+      const id = await patch();
+      await sweepSchedules(deps);
+      await pullSchedule(e.t.db, userId, id, clock);
+      await sweepSchedules(deps);
+      const due = await e.t.db.select().from(scheduleRuns).where(and(eq(scheduleRuns.scheduleId, id), eq(scheduleRuns.status, 'queued')));
+      for (const run of due) await prepare(run.id, userId);
+      expect(await cardsOf(userId)).toHaveLength(1);
+    } finally {
+      clock = before;
+    }
+  });
+});
 
 describe('제안', () => {
   it('첫 연결 뒤에는 카드만 띄우고, 두 번 받아도 예약은 하나다. 카드는 다시 뜨지 않는다', async () => {

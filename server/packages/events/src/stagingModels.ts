@@ -4,7 +4,7 @@ import { subscriberConnection } from './bus.js';
 
 export type StagingModel = 'haiku' | 'sonnet';
 export const STAGING_MODEL_HOURS = 4;
-export const STAGING_DAILY_CALLS = 300;
+export const STAGING_DAILY_CALLS = 1500;
 
 const KEY = 'staging-model';
 const CHANNEL = 'staging-model:changed';
