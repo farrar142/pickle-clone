@@ -178,7 +178,8 @@ export function buildSystemPrompt(ctx: PromptContext): string {
   if (ctx.fromCall) lines.push('- 이 일은 통화에서 받아 적은 말로 시작했습니다. 「허락 없이 해도 된다」는 예외는 이 일에 쓰지 않습니다.');
   if (ctx.computer && !ctx.settingTools && !ctx.call) {
     // 작업: 대화 이력은 맡은 때에서 멈춰 있다(#307).
-    lines.push('- 이 작업에서는 전화를 걸거나 문자를 보낼 수 없습니다. 그런 일에는 ask_permission 을 부르지 않고 못 한다고 답합니다.');
+    // 번호 찾기 작업(명세 14 §6.2)은 전화 카드를 올린다.
+    if (!ctx.connected?.phone) lines.push('- 이 작업에서는 전화를 걸거나 문자를 보낼 수 없습니다. 그런 일에는 ask_permission 을 부르지 않고 못 한다고 답합니다.');
     lines.push('- 마지막 답에는 이 작업의 일만 씁니다. 다른 일의 대기·진행·결과는 붙이지 않습니다. 앞선 대화에 적힌 다른 일의 상태는 지금과 다를 수 있습니다.');
     lines.push('- 일을 끝까지 하지 못했으면 마지막 답의 첫 문장에 까닭부터 쓰고, 한 일은 그 뒤에 씁니다. 알림에는 첫 줄만 보입니다.');
   }

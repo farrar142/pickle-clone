@@ -96,7 +96,7 @@ async function afterBatch(d: Desk, s: State): Promise<Step> {
 async function moveToPc(d: Desk, s: State, index: number, results: ToolResults): Promise<Step> {
   const { db, taskId, userId } = d;
   const state = snapshot(s, { peer: d.peer, others: [], vaultMark: d.vaultMark() }).state;
-  const moved: Handoff = { provider: d.provider, messages: shrinkHistory(s.messages), calls: s.pending.slice(index), ...(results.length > 0 ? { doneResults: results } : {}), moved: state };
+  const moved: Handoff = { provider: d.provider, messages: shrinkHistory(s.messages), calls: s.pending.slice(index), ...(results.length > 0 ? { doneResults: results } : {}), ...(d.handoff?.phone ? { phone: d.handoff.phone } : {}), moved: state };
   await db.transaction(async (tx) => {
     await tx.update(tasks).set({ pcTask: true, handoff: moved, resume: null }).where(eq(tasks.id, taskId));
     // 체크포인트에 남은 자리도 옮기기 전의 것이다.
@@ -146,7 +146,7 @@ async function runCall(d: Desk, s: State, call: AgentCall, cut: boolean): Promis
     if (call.name === VAULT_FILL && vault) return withStall(stallMs, 'vault_fill', () => ((d.attempting = true), fill(d, s, call)));
     if (runId && call.name === 'look_up' && (await lookUpCount(db, taskId)) >= LOOK_UPS_PER_RUN) return failed(LOOK_UP_LIMIT_TEXT);
     if (!feature.has(call.name)) return { ok: false, label: stepLabel(call.name, call.input), text: `알 수 없는 도구: ${call.name}` };
-    return feature.ownsTime.includes(call.name) ? feature.run(call) : withStall(stallMs, call.name, () => feature.run(call));
+    return feature.ownsTime.includes(call.name) ? feature.run(call, s.messages) : withStall(stallMs, call.name, () => feature.run(call, s.messages));
   };
   const outcome = await run();
   if ('confirm' in outcome) {

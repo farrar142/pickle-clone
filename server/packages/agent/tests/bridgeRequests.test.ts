@@ -50,6 +50,8 @@ const toolSets: Record<string, ToolSet> = {
   card: agent.cardToolSet(),
   phoneCall: agent.phoneCallToolSet(),
   phoneTalk: agent.phoneTalkToolSet(),
+  realPhoneCall: agent.realPhoneCallToolSet(),
+  proposePhoneCall: agent.proposePhoneCallToolSet(),
   peer: agent.peerToolSet(['reply', 'ask_owner', 'propose', 'request_owner_action']),
   ownerPeer: agent.ownerPeerToolSet({ talk: true, cancel: true, remember: true, invite: true }),
   schedule: agent.scheduleToolSet({ existing: true }),
@@ -71,6 +73,8 @@ const kinds: Array<[string, Call]> = [
   ['읽기·요약', (_router, root) => agent.runReader({ router: root, userId: 'u', allowed: ['bridge'], system: '요약해라', prompt: '글', priority: 'back', log: () => {} })],
   ['제목', (router) => agent.suggestTaskTitle(router, '이번 말: 내일 날씨 알려 줘')],
   ['제목 다시 짓기', (router) => agent.suggestRetitle(router, '지금 제목: 날씨')],
+  ['전화 내용 판정', (router) => agent.phoneContentAllowed(router, { purpose: '예약 문의' })],
+  ['전화번호 출처 판정', (router) => agent.phoneSourceAllowed(router, { contact: '바른치과', number: '02-345-6789', url: 'https://dental.example/', title: '바른치과', text: '예약 전화 02-345-6789' })],
   ['나가는 말 검사', (router) => agent.checkOutbound(router, { text: '안녕하세요', never: [], note: '', owner: [] })],
 ];
 
@@ -98,6 +102,7 @@ describe('모델 다리의 요청 해석기', () => {
       // 로컬 모델을 손으로 확인하는 명령. 다리로 가지 않는다.
       'packages/agent/src/localCheck.ts': 1,
       'packages/agent/src/peer.ts': 1,
+      'packages/agent/src/phone.ts': 1,
       'packages/agent/src/reader.ts': 1,
       'packages/agent/src/turn.ts': 1,
     });

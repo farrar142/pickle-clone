@@ -46,7 +46,7 @@ export function realDialer(opts: { settings: CallSettings; queues: Pick<Queues, 
   }
 
   async function night(deps: FeatureDeps, job: PhoneJob): Promise<void> {
-    if (!(await reaskRealPhone(deps, { ...job, now: deps.now(), text: PHONE_NIGHT_CARD_TEXT }))) return;
+    if (!(await reaskRealPhone(deps, { ...job, now: deps.now(), text: PHONE_NIGHT_CARD_TEXT, plan: config.plan }))) return;
     await deps.push.sendNotice?.(job.userId, { type: 'phone', phoneCallId: job.phoneCallId, title: PUSH_TITLE, body: PHONE_NIGHT_CARD_TEXT });
   }
 
