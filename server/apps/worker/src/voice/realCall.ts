@@ -330,10 +330,14 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
 
   /** 신호가 가는 동안 만든다(명세 14 §8.7). 발신은 기다리지 않는다. 검사는 나란히, 소리는 먼저 쓸 것부터. */
   function prepare(): void {
-    const readBack = cardValues(kind, terms, existing);
+    // 날짜가 여럿인 카드는 어느 날로 정해질지 몰라 날마다 만든다.
+    const days = (terms.dates?.length ?? 0) > 1 ? terms.dates!.map((d) => ({ ...terms, dates: [d] })) : [terms];
+    const readBacks = kind === 'tell' ? [] : days.flatMap((t) => {
+      const values = cardValues(kind, t, existing);
+      return values ? [readBackText(kind, values)] : [];
+    });
     const first = [realGreeting(ownerName)];
     const rest = [
-      ...(readBack && kind !== 'tell' ? [readBackText(kind, readBack)] : []),
       REAL_CHECK_TEXT, REAL_LATER_TEXT, HELLO_CHECK_TEXT, SAY_AGAIN_TEXT, HOLD_TEXT, REAL_WAIT_TEXT, REAL_BYE_TEXT,
       whoText(ownerName), REFUSED_TEXT, IDENTITY_TEXT, TIME_UP_TEXT, ...FILLERS,
     ];
@@ -353,9 +357,13 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
     };
     const card = cardOpening(kind, phone!.purpose, terms, existingText);
     const sentences = (card ? Promise.resolve(card) : generateOpening()).catch((e: unknown) => (failed(e), [] as string[]));
-    for (const text of [...first, ...rest]) void allowed(text);
+    for (const text of [...first, ...readBacks, ...rest]) void allowed(text);
     void sentences.then((list) => list.forEach((text) => void allowed(text)));
     const head = one(first[0]!);
+    // 되읽기는 통화 초반에 나올 수 있어 용건을 기다리지 않고 만든다.
+    void (async () => {
+      for (const text of readBacks) await one(text);
+    })();
     opening = head.then(async () => {
       const list = await sentences;
       let all = list.length > 0;
@@ -547,14 +555,18 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
   /** 되읽은 뒤의 말은 긍정인지 본다(명세 14 §8.3). */
   async function weigh(u: Utterance): Promise<void> {
     if (!confirmation.pending) return;
-    let reply: Awaited<ReturnType<typeof classifyPhoneReply>> | null = null;
+    const said = transcript.findLast((l) => l.speaker === 'pickle')?.text ?? '';
+    confirmation.heard(await classify(said, u.text), u.startTick);
+  }
+
+  /** 우리 말 뒤에 들린 말의 분류. 분류하지 못했으면 null. */
+  async function classify(said: string, heard: string): Promise<Awaited<ReturnType<typeof classifyPhoneReply>> | null> {
     try {
-      const said = transcript.findLast((l) => l.speaker === 'pickle')?.text ?? '';
-      reply = await classifyPhoneReply(router(), { said, heard: u.text }, AbortSignal.any([ended.signal, AbortSignal.timeout(MODEL_DEADLINE_MS)]));
+      return await classifyPhoneReply(router(), { said, heard }, AbortSignal.any([ended.signal, AbortSignal.timeout(MODEL_DEADLINE_MS)]));
     } catch (e) {
       logErrorKind('voice_phone_classify_failed', { phoneCallId }, e);
+      return null;
     }
-    confirmation.heard(reply, u.startTick);
   }
 
   const suspicious = (u: Utterance) => hasAnnounceMarker(u.text) || u.voicedMs > REAL_TIMING.longSpeechMs;
@@ -695,6 +707,7 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
     if (isTransfer(u.text)) {
       await speak(HOLD_TEXT);
       confirmation.reset();
+      unread = null;
       greeted = false;
       const other = await next(REAL_TIMING.idleMs);
       if (!other) cause = 'transfer_idle';
@@ -716,6 +729,7 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
       return;
     }
     holdAcked = false;
+    if (await readAgain(u)) return;
     await tools(await model({ voice: true }), false);
   }
 
@@ -744,14 +758,41 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
     if (callOf(calls, END_CALL)) return finish(inputOf(calls, END_CALL), turn.spoke);
   }
 
+  /** 끼어들기로 끝까지 읽지 못한 되읽기. `again` 이면 이미 한 번 더 읽은 것이다. */
+  let unread: { values: ConfirmValues; text: string; again: boolean } | null = null;
+
   /** 서버가 만든 되읽기 문장을 튼다. 끝까지 틀었을 때만 확정의 첫 조건이 선다. */
   async function readBack(values: ConfirmValues): Promise<void> {
     confirmation.reset();
     ownerSaid.push(spokenWhen(values.date, values.time));
-    if (await speak(readBackText(kind, values))) {
+    const text = readBackText(kind, values);
+    const again = unread?.text === text;
+    unread = null;
+    // 만들면서 틀면 문장 중간이 빌 수 있어 다 만든 뒤 튼다. 만들지 못하면 `speak` 가 그때 만든다.
+    await voice(text).catch((e: unknown) => logErrorKind('voice_phone_prepare_failed', { phoneCallId }, e));
+    if (await speak(text)) {
       owed = null;
       confirmation.readBack(values, tick());
+    } else {
+      unread = { values, text, again };
     }
+  }
+
+  /**
+   * 끊긴 되읽기 뒤에 들린 말. 끼어든 「네」는 다 듣지 않은 조건에 대한 답이 아니라서 모델에게 보내지 않고 한 번 더 읽는다.
+   * 두 번째도 끊기면 확정 없이 끝낸다. 아니라는 말·다른 값이면 false(모델이 답한다).
+   */
+  async function readAgain(u: Utterance): Promise<boolean> {
+    if (!unread) return false;
+    const reply = await classify(unread.text, u.text);
+    if (reply === 'no' || reply === 'change') {
+      unread = null;
+      return false;
+    }
+    if (reply === 'hold') await speak(HOLD_TEXT);
+    else if (unread.again) await finish({ outcome: 'done', agreed: 'unclear' }, false);
+    else await readBack(unread.values);
+    return true;
   }
 
   /** 통화를 마무리한다. 돌아오지 않는다. */

@@ -41,7 +41,7 @@ export function router(handler: (last: string) => unknown, opening = OPENING, o:
       }
       if (prompt.includes('AI 전화는 받지 않겠다는')) return textReply(JSON.stringify({ refused: JSON.stringify(o.prompt.at(-1)).includes('하지 마세요') }));
       // 분류 기준 글에도 「잠시만」이 있어 상대의 말만 본다.
-      return textReply(JSON.stringify({ reply: JSON.stringify(o.prompt.at(-1)).includes('잠시만') ? 'hold' : 'yes' }));
+      return textReply(JSON.stringify({ reply: JSON.stringify(o.prompt.at(-1)).includes('잠시만') ? 'hold' : JSON.stringify(o.prompt.at(-1)).includes('아니') ? 'no' : 'yes' }));
     },
   });
   const model: ModelRouter = { model: (role) => (role === 'light' ? light : main) };
