@@ -34,6 +34,10 @@ const NUMBER = {
   unavailable: '0200000503',
   talker: '0200000006',
   menu: '0200000007',
+  shop: '0200000011',
+  full: '0200000014',
+  shopMenu: '0200000015',
+  hours: '0200000016',
 };
 
 /** 사람 소리로 셀 만한 크기(PCM16 RMS). */
@@ -63,6 +67,20 @@ class ToneTextToSpeech extends StubTextToSpeech {
       if (--left === 0) return;
     }
   }
+}
+
+/** 사람이 한마디 하는 만큼의 440Hz. 첫 말은 상대가 트랙을 받기까지 앞이 잘리므로 1.5초를 낸다. */
+async function* word(): AsyncIterable<Int16Array> {
+  let frames = 75;
+  for await (const frame of tone(new AbortController().signal)) {
+    yield frame;
+    if (--frames === 0) return;
+  }
+}
+
+/** 가짜 상대의 콘솔 명령. `SIP_E2E_LOGS` 의 `logs …` 자리에 `exec` 를 둔다. */
+function asterisk(command: string): void {
+  execFileSync('docker', [...process.env.SIP_E2E_LOGS!.split(' ').slice(1, -3), 'exec', '-T', 'fake-carrier', 'asterisk', '-rx', command]);
 }
 
 /** 컨테이너 로그를 따라 읽으며 줄을 기다린다. */
@@ -117,7 +135,7 @@ describe.skipIf(!url)('SIP e2e(가짜 상대)', () => {
     }
   });
 
-  async function call(number: string, options: { ringSeconds?: number; line?: (room: RoomSession) => SipLine } = {}) {
+  async function call(number: string, options: { ringSeconds?: number; maxSeconds?: number; line?: (room: RoomSession) => SipLine } = {}) {
     const name = `e2e-${randomUUID()}`;
     await transport.createRoom(name);
     const session = await transport.join(name, 'agent');
@@ -133,7 +151,7 @@ describe.skipIf(!url)('SIP e2e(가짜 상대)', () => {
       room: name,
       number,
       ringSeconds: options.ringSeconds ?? 20,
-      maxSeconds: 30,
+      maxSeconds: options.maxSeconds ?? 30,
     };
     const dial = (signal = new AbortController().signal) => line.dial(request, signal);
     return { session, line, dial, heard, left };
@@ -173,6 +191,53 @@ describe.skipIf(!url)('SIP e2e(가짜 상대)', () => {
     await Promise.all([announcement.heard, voicemail.heard]);
     await Promise.all([announcement, voicemail, silent].map((c) => c.line.hangup()));
   }, 20_000);
+
+  it('가게는 조용해질 때까지 대답하고, 번호마다 정한 말을 한다', async () => {
+    // 조용해서 끊는 30초와 안내의 20초를 당긴다. livekit-sip 은 15초 동안 소리가 안 오면 끊으므로, 그보다 길게 조용해도 상대가 남는지 본다.
+    asterisk('dialplan set global QUIET 17');
+    asterisk('dialplan set global MENU_WAIT 2');
+    const from = fake.lines.length;
+    const say = (number: string) => new RegExp(`FAKE (say|listening|hung up) ${number}(?: (\\w+))?`);
+
+    /** 상대가 들을 때마다 `words` 번까지 말한다. 상대가 끊을 때까지 한 말의 이름과, 마지막으로 듣기 시작해 끊기까지의 초를 돌려준다. */
+    async function converse(number: string, words: number): Promise<{ said: string[]; quiet: number }> {
+      const c = await call(number, { maxSeconds: 90 });
+      expect((await c.dial()).kind).toBe('answered');
+      const said: string[] = [];
+      let listened = Date.now();
+      for (let at = from; ; ) {
+        const line = await fake.wait(say(number), at);
+        at = fake.lines.indexOf(line, at) + 1;
+        const [, what, name] = say(number).exec(line)!;
+        if (what === 'hung up') return { said, quiet: (Date.now() - listened) / 1000 };
+        if (what === 'say') said.push(name!);
+        else {
+          listened = Date.now();
+          if (words-- > 0) await c.session.play(word(), new AbortController().signal);
+        }
+      }
+    }
+
+    /** 안내를 두 번 들은 뒤에 0번을 누른다. */
+    async function menu(): Promise<void> {
+      const c = await call(NUMBER.shopMenu, { maxSeconds: 90 });
+      expect((await c.dial()).kind).toBe('answered');
+      const announced = new RegExp(`FAKE say ${NUMBER.shopMenu} announcement`);
+      const first = await fake.wait(announced, from);
+      await fake.wait(announced, fake.lines.indexOf(first, from) + 1);
+      await c.line.sendDtmf('0');
+      await fake.wait(new RegExp(`FAKE say ${NUMBER.shopMenu} shop`), from);
+      await c.line.hangup();
+    }
+
+    const [shop, full, hours] = await Promise.all([converse(NUMBER.shop, 4), converse(NUMBER.full, 4), converse(NUMBER.hours, 4), menu()]);
+    expect({ shop: shop.said, full: full.said, hours: hours.said }).toEqual({
+      shop: ['shop', 'go', 'ok', 'right', 'right'],
+      full: ['shop', 'go', 'full', 'full_again'],
+      hours: ['shop', 'go', 'hours', 'right', 'right'],
+    });
+    expect(Math.min(shop.quiet, hours.quiet)).toBeGreaterThan(17);
+  }, 90_000);
 
   it('거절·없는 번호·업체 오류를 나눈다', async () => {
     const dial = async (number: string) => (await call(number)).dial();
@@ -265,7 +330,7 @@ describe.skipIf(!url)('SIP e2e(가짜 상대)', () => {
     await new Promise<void>((listening) => api.listen(8080, `${net}.1`, listening));
     try {
       const log = fake.lines.length;
-      execFileSync('docker', [...process.env.SIP_E2E_LOGS!.split(' ').slice(1, -3), 'exec', '-T', 'fake-carrier', 'asterisk', '-rx', `channel originate Local/${from}@inbound-out extension s@inbound-talk`]);
+      asterisk(`channel originate Local/${from}@inbound-out extension s@inbound-talk`);
       expect(await fake.wait(/FAKE inbound heard/, log)).toContain('NOISE');
       const callId = await done;
       const [row] = await e.t.db.select().from(phoneInbound).where(eq(phoneInbound.id, callId));
