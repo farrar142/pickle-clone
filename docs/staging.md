@@ -239,7 +239,7 @@ STAGING_URL=<api 주소> STAGING_INVITES=<코드,…> node scripts/staging/say.m
 - 첫 묶음은 항상 같은 계정(`say-1`)이라 초대 코드는 처음 한 번만 든다. 이름 앞은 `STAGING_USER_PREFIX` 로 바꾼다.
 - 시작할 때와 끝날 때 그 계정의 예약·자동화·기억·연결을 지우고, `--model` 로 켠 실제 모델은 끈다([dev-llm.md](dev-llm.md)).
 - 실제 모델의 하루 부름 한도나 로그인·가입 속도 제한에 걸리면 멈춘다. 분당 채팅 한도는 다음 분에 다시 보낸다.
-- 한 줄의 시간 한도는 `STAGING_LINE_SECONDS`(기본 180).
+- 한 줄의 시간 한도는 `STAGING_LINE_SECONDS`(기본 180). `#전화` 는 통화에 연결된 때부터 결과까지를 이 한도로 세고, 그 앞의 연결 대기(앞 전화가 끝나기를 기다리는 시간 포함)는 `STAGING_CONNECT_SECONDS`(기본 900)로 센다. 실패하면 「안 됨(연결 대기)」·「안 됨(결과 대기)」로 적는다.
 
 ## 리뷰용 mock PC
 

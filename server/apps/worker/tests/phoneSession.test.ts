@@ -13,7 +13,7 @@ import type { FeatureDeps } from '../src/feature.js';
 import { modelTextOf } from '../src/turn.js';
 import { PhraseCache, runCall, type AgentDeps } from '../src/voice/agent.js';
 import { phoneFeature } from '../src/voice/phoneFeature.js';
-import { agreedOf, phoneResultText } from '../src/voice/phoneResult.js';
+import { agreedOf, phoneResultText, resultOf } from '../src/voice/phoneResult.js';
 import { BLOCKED_TEXT, CHECK_TEXT, cleanQuestion, greeting, LATER_TEXT } from '../src/voice/phoneSession.js';
 import { textReply, toolReply } from './computerHelpers.js';
 import { createEnv, newSettingUser, type Env } from './helpers.js';
@@ -188,19 +188,24 @@ describe('받은 연습 전화의 대본', () => {
     await e.t.db.update(phoneCalls).set({ status: 'active' }).where(eq(phoneCalls.id, c.phoneCallId));
     await publishEvent(e.t.db, e.redis, c.userId, 'phone.changed', { phoneCallId: c.phoneCallId, status: 'active' });
     await done;
-    // 조건이 없으면 늘 unclear 다.
-    expect(await c.row()).toMatchObject({ status: 'completed', outcome: 'done', result: { agreed: 'unclear' } });
+    // 조건이 없으면 확정하지 않는다. 답을 남기지 않았으면 분명하지 않다.
+    expect(await c.row()).toMatchObject({ status: 'completed', outcome: 'done', result: { agreed: 'unclear', answer: 'unclear' } });
     const lines = await c.lines();
     expect(lines.indexOf('pickle:주차는 필요 없어요.')).toBeGreaterThan(lines.indexOf(`pickle:${CHECK_TEXT}`));
     expect(lines.indexOf('other:네, 알겠습니다. 더 필요하신 건 없으세요?')).toBeGreaterThan(lines.indexOf('pickle:주차는 필요 없어요.'));
   });
 
   it('바로 승낙: 조건이 없는 문의 전화에는 조건을 말하지 않고, 안내는 거절하지 말고 마치라고 한다', async () => {
-    const c = await setup('accept', (s) => (isOpening(s) ? textReply('주말에도 진료하시나요?') : end({ outcome: 'done', agreed: 'yes' }, '감사합니다.')), {});
+    const c = await setup('accept', (s) => (isOpening(s) ? textReply('주말에도 진료하시나요?') : end({ outcome: 'done', agreed: 'unclear', answer: 'yes' }, '감사합니다.')), {});
     await c.run();
     expect(await c.lines()).toContain('other:네, 가능합니다.');
     expect((await c.lines()).join('\n')).not.toContain('조건대로');
     expect(c.seen[0]!.system).toContain('거절하거나 어렵다고 하지 않고');
+    expect((await c.row()).result).toEqual({ outcome: 'done', agreed: 'unclear', answer: 'yes' });
+    pushed.length = 0;
+    const [bubble] = await report(c);
+    expect(bubble!.text).toBe('연습 전화 · 치과 · 통화 종료\n진료 예약 묻기 · 그렇다고 답했어요\n실제로 예약·결제·약속된 것은 없어요');
+    expect(pushed).toMatchObject([{ body: '치과 · 그렇다고 답했어요' }]);
   });
 
   it('중간에 끊음: cut 으로 남는다', async () => {
@@ -230,10 +235,21 @@ describe('결과의 고정 틀', () => {
   it('「확인이 필요해요」에는 상태로 고른 까닭 한 줄이 붙는다', () => {
     const line = (result: Parameters<typeof phoneResultText>[0]['result'], terms = {}) => phoneResultText({ label: '치과', status: 'completed', result, terms }).text.split('\n').at(-2);
     expect(line({ outcome: 'done', agreed: 'unclear' }, TERMS)).toBe('조건대로 되는지 상대가 분명히 말하지 않았어요');
-    expect(line({ outcome: 'done', agreed: 'unclear' })).toBe('미리 정한 조건이 없어 확정하지 않았어요');
+    expect(line({ outcome: 'done', agreed: 'unclear', answer: 'unclear' })).toBe('그렇다·아니다로 분명히 답하지 않았어요');
     expect(line({ outcome: 'cut', agreed: 'unclear' }, TERMS)).toBe('이야기를 마치기 전에 통화가 끝났어요');
     expect(line({ outcome: 'needs_owner', agreed: 'unclear' })).toBe('나에게 물은 것의 답을 기다리다 끝났어요');
     expect(line({ outcome: 'done', agreed: 'yes' }, TERMS)).toBe('상대가 조건대로 답했어요');
+  });
+  it('조건이 없는 전화는 용건과 상대의 답을 고정 문구로 보인다', () => {
+    const shown = (input: object) => phoneResultText({ label: '치과', purpose: '토요일에 문을 여는지\n묻기.', status: 'completed', result: resultOf({}, input), terms: {} }).text.split('\n')[1];
+    expect(shown({ outcome: 'done', answer: 'yes' })).toBe('토요일에 문을 여는지 묻기 · 그렇다고 답했어요');
+    expect(shown({ outcome: 'not_done', answer: 'no' })).toBe('토요일에 문을 여는지 묻기 · 아니라고 답했어요');
+    expect(shown({ outcome: 'done', answer: '네, 가능합니다' })).toBe('토요일에 문을 여는지 묻기 · 확인이 필요해요');
+    // 이야기를 마치지 못한 전화의 답은 남기지 않는다.
+    expect(shown({ outcome: 'needs_owner', answer: 'yes' })).toBe('토요일에 문을 여는지 묻기 · 확인이 필요해요');
+  });
+  it('조건이 있는 전화에는 답 칸이 없다', () => {
+    expect(resultOf(TERMS, { outcome: 'done', agreed: 'yes', answer: 'no', ...TERMS })).toEqual({ outcome: 'done', agreed: 'yes', ...TERMS });
   });
   it('알림 본문은 상대 이름과 결과 줄뿐이다', () => {
     const push = (status: 'completed' | 'declined' | 'no_answer') => phoneResultText({ label: '치과', status, result: null }).push;

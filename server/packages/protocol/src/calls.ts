@@ -131,6 +131,8 @@ export interface PhoneTerms {
 export interface PhoneResult {
   outcome: PhoneOutcome;
   agreed: PhoneAgreed;
+  /** 조건이 없는 전화에서 용건의 물음에 상대가 한 답. 조건이 있는 전화에는 없다. */
+  answer?: PhoneAgreed;
   date?: string;
   time?: string;
   price?: number;

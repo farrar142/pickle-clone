@@ -50,6 +50,9 @@ function talk(r: LlmRequest, system: string): Block[] {
   if (turn.startsWith('[차례] 상대가 더 할 말')) return end('not_done', 'unclear', '네, 알겠습니다. 감사합니다.');
   if (turn.startsWith('[주인의 답]')) return [text(`확인해 보니 「${turn.split('\n')[1] ?? ''}」라고 하시네요.`)];
   const heard = turn.replace(/^\[상대\] /, '');
+  // 조건 없이 묻는 전화는 첫 답으로 끝낸다.
+  const answer = system.includes('## 확정해도 되는 조건\n없음') ? (/^아니|안 ?(?:해|돼|열|합)/.test(heard) ? 'no' : /가능/.test(heard) ? 'yes' : null) : null;
+  if (answer) return [text('네, 알겠습니다. 감사합니다.'), use('end_call', { outcome: 'done', agreed: 'unclear', answer })];
   if (/해 ?드릴게요|예약해 ?드|됐습니다/.test(heard)) return end('done', 'yes', '감사합니다. 안녕히 계세요.');
   if (/끊을게요|안녕히/.test(heard)) return end('not_done', 'unclear', '네, 안녕히 계세요.');
   if (/주차|예약금|선결제|한 시간|어려|힘들/.test(heard)) return [use('ask_owner', { question: `상대가 「${heard.slice(0, 80)}」라고 해요. 뭐라고 답할까요?` })];
