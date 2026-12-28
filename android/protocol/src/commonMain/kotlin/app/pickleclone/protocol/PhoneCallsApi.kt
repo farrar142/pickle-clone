@@ -18,6 +18,11 @@ data class PhoneCall(
     val createdAt: String = "",
     /** 건 시각. 걸기 전이면 null. */
     val calledAt: String? = null,
+    /** 실제 전화의 번호(하이픈 포함). */
+    val number: String? = null,
+    val source: PhoneSource? = null,
+    /** 아침에 걸기로 예약한 시각. */
+    val scheduledAt: String? = null,
 ) {
     val name: String get() = title?.takeIf { it.isNotBlank() } ?: label
 }
@@ -26,8 +31,26 @@ data class PhoneCall(
 @Serializable
 data class PhoneLine(val seq: Int, val speaker: String, val text: String)
 
+/** 번호의 출처. [kind] 가 `user` 면 직접 적어 준 번호다. */
 @Serializable
-data class PhoneCallDetail(val phoneCall: PhoneCall, val lines: List<PhoneLine> = emptyList())
+data class PhoneSource(val kind: String, val url: String? = null, val title: String? = null)
+
+@Serializable
+data class PhoneInfo(val label: String, val value: String)
+
+/** [rows] 는 실제 전화의 용건·조건·결과 줄. */
+@Serializable
+data class PhoneCallDetail(val phoneCall: PhoneCall, val lines: List<PhoneLine> = emptyList(), val rows: List<PhoneInfo> = emptyList())
+
+@Serializable
+private data class PhoneApproveBody(val version: Int, val cardVersion: Int, val shareNumber: Boolean, val `when`: String)
+
+/** 「내 전화번호」. 없으면 [number] 가 null. */
+@Serializable
+data class MyPhoneNumber(val number: String? = null)
+
+@Serializable
+private data class MyPhoneRequest(val number: String)
 
 @Serializable
 private data class PhoneCallList(val phoneCalls: List<PhoneCall>)
@@ -77,3 +100,22 @@ suspend fun PickleApi.endPhoneCall(accessToken: String, id: String, notJoined: B
 /** [script] 는 `accept`·`other_time`·`deposit`·`unknown`·`hangup`. */
 suspend fun PickleApi.choosePhoneScript(accessToken: String, id: String, script: String): ApiResult<Unit> =
     post("v1/phone-calls/$id/script", WireJson.encodeToString(PhoneScriptRequest(script)), accessToken) { }
+
+/** 실제 전화 카드의 승인. 밤낮이 바뀌었으면 409 이고 카드가 새로 그려진다. */
+suspend fun PickleApi.approvePhoneCall(accessToken: String, actionId: String, version: Int, cardVersion: Int, shareNumber: Boolean, wanted: String): ApiResult<Unit> =
+    post("v1/actions/$actionId/approve", WireJson.encodeToString(PhoneApproveBody(version, cardVersion, shareNumber, wanted)), accessToken) { }
+
+/** 같은 상대의 확인 카드를 새로 올린다. 걸지 않는다. */
+suspend fun PickleApi.redialPhoneCall(accessToken: String, id: String): ApiResult<Unit> =
+    post("v1/phone-calls/$id/redial", "{}", accessToken) { }
+
+/** 실제 전화를 켜지 않은 서버는 404. */
+suspend fun PickleApi.myPhoneNumber(accessToken: String): ApiResult<MyPhoneNumber> =
+    get("v1/me/phone", accessToken) { WireJson.decodeFromString<MyPhoneNumber>(it) }
+
+/** 010 번호만. 아니면 400. */
+suspend fun PickleApi.saveMyPhoneNumber(accessToken: String, number: String): ApiResult<MyPhoneNumber> =
+    put("v1/me/phone", WireJson.encodeToString(MyPhoneRequest(number)), accessToken) { WireJson.decodeFromString<MyPhoneNumber>(it) }
+
+suspend fun PickleApi.deleteMyPhoneNumber(accessToken: String): ApiResult<Unit> =
+    delete("v1/me/phone", accessToken) { }

@@ -177,6 +177,12 @@ export interface WirePhoneCall {
   result: PhoneResult | null;
   practice: boolean;
   archived: boolean;
+  /** 실제 전화의 번호(하이픈 포함). 연습 전화면 null. */
+  number: string | null;
+  /** 번호의 출처. `url`·`title` 은 웹에서 찾은 번호에만 있다. */
+  source: { kind: PhoneNumberSource; url: string | null; title: string | null } | null;
+  /** 아침에 걸기로 예약한 시각. */
+  scheduledAt: string | null;
   createdAt: string;
   /** 건 시각. 걸기 전이면 null. */
   calledAt: string | null;
@@ -193,6 +199,8 @@ export interface WirePhoneLine {
 export interface PhoneCallDetail {
   phoneCall: WirePhoneCall;
   lines: WirePhoneLine[];
+  /** 실제 전화의 용건·조건·결과 줄. 연습 전화면 빈 배열. */
+  rows: Array<{ label: string; value: string }>;
 }
 
 /** `phone-call-card@2`(옛 카드는 `@1`)의 상태. */
