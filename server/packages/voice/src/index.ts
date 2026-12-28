@@ -54,6 +54,9 @@ export interface RoomSession {
   leave(): Promise<void>;
   /** 전화 숫자 누르기(SIP DTMF data). */
   sendDtmf?(digit: string): Promise<void>;
+  /** SIP 참가자의 `sip.callStatus`(`ringing`·`active`·`hangup`…). */
+  callStatus?(identity: string): string | undefined;
+  onCallStatus?(listener: (identity: string, status: string) => void): void;
 }
 
 /** 방 만들기·토큰·지우기. api 는 이것만 쓴다. */
@@ -112,5 +115,6 @@ export interface Carrier {
 
 export * from './gateway.js';
 export * from './livekitRooms.js';
+export * from './livekitWebhook.js';
 export * from './practiceLine.js';
 export * from './sip.js';

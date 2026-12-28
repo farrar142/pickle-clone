@@ -23,6 +23,8 @@ data class PhoneCall(
     val source: PhoneSource? = null,
     /** 아침에 걸기로 예약한 시각. */
     val scheduledAt: String? = null,
+    /** 걸려 온 전화. 다시 걸기·이름 바꾸기·보관이 없다. */
+    val inbound: Boolean = false,
 ) {
     val name: String get() = title?.takeIf { it.isNotBlank() } ?: label
 }
@@ -81,6 +83,10 @@ suspend fun PickleApi.editPhoneCall(accessToken: String, id: String, title: Stri
 /** 통화 중이면 409. */
 suspend fun PickleApi.deletePhoneCall(accessToken: String, id: String): ApiResult<Unit> =
     delete("v1/phone-calls/$id", accessToken) { }
+
+/** 걸려 온 전화의 번호·글·말풍선을 지운다. */
+suspend fun PickleApi.deletePhoneInbound(accessToken: String, id: String): ApiResult<Unit> =
+    delete("v1/phone-inbound/$id", accessToken) { }
 
 /** 주인 질문에 답한다. 늦은 답도 받는다. 이미 답했으면 409. */
 suspend fun PickleApi.answerPhoneQuestion(accessToken: String, id: String, questionId: String, text: String): ApiResult<Unit> =
