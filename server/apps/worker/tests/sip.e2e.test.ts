@@ -15,7 +15,7 @@ import { INBOUND_GREETING, runInbound } from '../src/voice/inboundCall.js';
 import { createLiveKitTransport } from '../src/voice/livekit.js';
 import type { PhoneSessionDeps } from '../src/voice/phoneSession.js';
 import { createSipLines } from '../src/voice/sipLine.js';
-import { textReply } from './computerHelpers.js';
+import { textReply, toolReply } from './computerHelpers.js';
 import { createEnv, newSettingUser, type Env } from './helpers.js';
 import { OPENING, router, tool } from './realPhoneHelpers.js';
 import { loudness } from './voiceHelpers.js';
@@ -354,7 +354,7 @@ describe.skipIf(!url)('SIP e2e: 통화 세션', () => {
   it('자동 안내에 번호를 누르면 상대가 받는다', async () => {
     const from = fake.lines.length;
     let turns = 0;
-    await session(NUMBER.menu, ['예약은 일 번을 눌러 주세요'], () => (++turns === 1 ? tool('send_dtmf', { digit: '1' }) : textReply('네.')));
+    await session(NUMBER.menu, ['예약은 일 번을 눌러 주세요'], () => (++turns === 1 ? toolReply([{ id: 'k', name: 'line_kind', input: { kind: 'ars' } }, { id: 'd', name: 'send_dtmf', input: { digit: '1' } }]) : textReply('네.')));
     expect(await fake.wait(/FAKE dtmf/, from)).toContain('FAKE dtmf 1');
   }, 60_000);
 });

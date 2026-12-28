@@ -93,7 +93,7 @@ services:
         "
           [ -z "$$PHONE_SIP_LIVEKIT_API_KEY" ] || export LIVEKIT_KEYS="$$LIVEKIT_KEYS
         $$PHONE_SIP_LIVEKIT_API_KEY: $$PHONE_SIP_LIVEKIT_API_SECRET"
-          # 로그에 상대 번호가 섞인다. 긴 숫자는 지우고 낸다. livekit-server 는 1번 프로세스로 남는다.
+          # 로그에 상대 번호가 섞인다. 긴 숫자는 하이픈·공백이 끼어도 지우고 낸다. livekit-server 는 1번 프로세스로 남는다.
           mkfifo /tmp/log
           awk '{ gsub(/[0-9]{8,}/, "***"); print; fflush() }' </tmp/log &
           exec /livekit-server >/tmp/log 2>&1
@@ -173,8 +173,8 @@ services:
               key_file: /certs/sip.key
         "
         fi
-        # 오류 로그에도 상대 번호가 섞인다. 긴 숫자는 지우고 낸다.
-        exec livekit-sip > >(sed -u -E 's/[0-9]{8,}/***/g') 2>&1
+        # 오류 로그에도 상대 번호가 섞인다. 긴 숫자는 하이픈·공백이 끼어도 지우고 낸다.
+        exec livekit-sip > >(sed -u -E 's/[+]?[0-9]([ ()-]{0,2}[0-9]){7,}/***/g') 2>&1
     depends_on:
       livekit-redis:
         condition: service_healthy

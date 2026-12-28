@@ -16,11 +16,13 @@ const settings = loadCallSettings({
 const DAY = Date.parse('2026-03-02T14:00:00+09:00');
 const NIGHT = Date.parse('2026-03-02T22:00:00+09:00');
 const queued: string[] = [];
+let allowed = true;
+const checked: string[] = [];
 
 describe('실제 전화 API', () => {
   let h: Harness;
   beforeAll(async () => {
-    h = await createHarness({}, { calls: settings, rooms: new LoopbackTransport(), voiceGateway: new StubVoiceGateway(), phoneQueue: { add: async (_n, job) => void queued.push(job.phoneCallId) as never } });
+    h = await createHarness({}, { calls: settings, rooms: new LoopbackTransport(), voiceGateway: new StubVoiceGateway(), phoneQueue: { add: async (_n, job) => void queued.push(job.phoneCallId) as never }, phoneContent: async (_u, content) => (checked.push(String(content.answer)), allowed) });
   });
   afterAll(async () => h.close());
 
@@ -156,6 +158,19 @@ describe('실제 전화 API', () => {
     expect((await answer()).statusCode).toBe(204);
     expect((await answer()).statusCode).toBe(409);
     expect(await others(me.id, phoneId)).toEqual([expect.objectContaining({ status: 'awaiting_approval', terms: { time: '16:00' }, number: '0223456789', disclose: [], queuedAt: null })]);
+  });
+
+  it('늦은 답이 내용 검사에 걸리면 카드를 만들지 않고 질문을 남긴다', async () => {
+    const me = await user(DAY);
+    const { phoneId, questionId } = await question(me.id, DAY - 60_000);
+    const answer = () => me.call('POST', `/v1/phone-calls/${phoneId}/answer`, { questionId, text: '이 상품을 꼭 사라고 말해' });
+    allowed = false;
+    const refused = await answer();
+    expect([refused.statusCode, refused.json().error.code]).toEqual([409, 'blocked_content']);
+    expect(await others(me.id, phoneId)).toEqual([]);
+    expect(checked.at(-1)).toBe('이 상품을 꼭 사라고 말해');
+    allowed = true;
+    expect((await answer()).statusCode).toBe(204);
   });
 
   it('늦은 답의 번호는 가려 옮기고, 하루가 지난 질문에는 답할 수 없다', async () => {

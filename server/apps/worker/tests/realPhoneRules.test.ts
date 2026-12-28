@@ -1,6 +1,6 @@
 // 실제 전화의 서버 판정과 결과 글(명세 14 §8·§11). 순수 함수만 본다.
 import { describe, expect, it } from 'vitest';
-import { canConfirm, canPress, Confirmation, hasAnnounceMarker, isHello, mergeProposed, realResult } from '../src/voice/realRules.js';
+import { asksToWait, asksWho, canConfirm, canPress, Confirmation, hasAnnounceMarker, isHello, isTransfer, mergeProposed, realResult } from '../src/voice/realRules.js';
 import { realResultMessage, type RealResultInput } from '../src/voice/realPhoneResult.js';
 
 const book = { date: '2027-01-02', time: '15:00', timeTo: '17:00', people: 2 };
@@ -87,5 +87,36 @@ describe('결과 글(§11)', () => {
 
   it('이력 줄에는 상태만 남는다', () => {
     expect(realResultMessage({ ...base, status: 'declined' }).record).toBe('[기록] 전화 대행 · 치과 · 거절됨');
+  });
+});
+
+describe('모델 없이 처리하는 말', () => {
+  it.each(['네', '여보세요?', '네, 바른치과입니다', '안녕하세요 행복한 미용실이에요', '감사합니다. 말씀하세요'])('「%s」 는 인사다', (t) => expect(isHello(t)).toBe(true));
+  it.each(['저희는 그런 전화 안 받는 곳입니다', '지금은 곤란한 상황입니다', '오늘은 쉬는 날이에요', '연결이 되지 않아 소리샘입니다', '휴무입니다', '4시는 괜찮으세요'])('「%s」 는 인사가 아니다', (t) => expect(isHello(t)).toBe(false));
+  it('전화한 곳의 이름을 대면 인사다', () => {
+    expect(isHello('네 한양 곰탕입니다', '한양곰탕')).toBe(true);
+    expect(isHello('네 한양 곰탕입니다')).toBe(false);
+  });
+
+  it('바꿔 주기·기다림·누구인지 묻기는 말 전체가 그 뜻일 때만이다', () => {
+    expect([isTransfer('사장님 바꿔 드릴게요'), asksToWait('네, 잠시만요'), asksWho('실례지만 누구세요?')]).toEqual([true, true, true]);
+    expect([isTransfer('4시로 바꿔 드릴까요?'), asksToWait('4시는 괜찮으시죠? 잠시만요'), asksWho('누구 이름으로 4시에 하세요?')]).toEqual([false, false, false]);
+  });
+});
+
+describe('이어 누른 번호의 꼴', () => {
+  const pressAll = (digits: string) => {
+    let all = '';
+    for (const [n, digit] of [...digits].entries()) {
+      if (!canPress({ digit, run: all.slice(n - (n % 5)), all, withheld: null })) return false;
+      all += digit;
+    }
+    return true;
+  };
+
+  it('주민등록번호·카드번호 꼴이 되는 마지막 자리는 누르지 않는다', () => {
+    expect(pressAll('900101123456')).toBe(true);
+    expect(pressAll('9001011234567')).toBe(false);
+    expect(pressAll('4111111111111111')).toBe(false);
   });
 });

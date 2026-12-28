@@ -126,7 +126,11 @@ export interface AppDeps {
   pcTimings?: Partial<PcTimings>;
   /** 스테이징의 리뷰용 진짜 모델(`openStagingModels`). 운영은 null 이라 경로가 없다. */
   stagingModels?: StagingModels | null;
+  /** 실제 전화의 광고·괴롭힘 분류. 없으면 분류하지 못한 것으로 본다. */
+  phoneContent?: PhoneContentCheck;
 }
+
+export type PhoneContentCheck = (userId: string, content: Record<string, unknown>) => Promise<boolean>;
 
 export interface AppContext {
   db: Db;
@@ -152,6 +156,7 @@ export interface AppContext {
   scheduleQueue: Pick<Queues['schedule'], 'add'>;
   automationQueue: Pick<Queues['automations'], 'add'>;
   calls: CallSettings;
+  phoneContent: PhoneContentCheck;
   rooms: RoomService | null;
   voiceGateway: VoiceGateway | null;
   voiceQueue: VoiceQueue;
@@ -187,6 +192,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     scheduleQueue: deps.scheduleQueue ?? { add: async () => undefined as never },
     automationQueue: deps.automationQueue ?? { add: async () => undefined as never },
     calls: deps.calls ?? loadCallSettings(process.env),
+    phoneContent: deps.phoneContent ?? (async () => Promise.reject(new Error('전화 내용 분류가 없다'))),
     rooms: deps.rooms ?? null,
     voiceGateway: deps.voiceGateway ?? null,
     voiceQueue: deps.voiceQueue ?? { add: async () => undefined as never },

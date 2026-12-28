@@ -36,6 +36,7 @@ export const CALL_CARD_TEXT = '연습 전화 카드를 띄웠어요. 누르면 �
 export { PHONE_APPROVE_LABEL as APPROVE_LABEL, PHONE_CARD_BODY as CARD_BODY, phoneCardRows as cardRows };
 const EXPIRED_TEXT = '시간이 지나 닫았어요';
 const CANCELLED_TEXT = '닫았어요';
+export const MODE_CHANGED_TEXT = '전화 방식이 바뀌어 취소했어요';
 const INVALID_TEXT = '연습 전화를 준비하지 못했어요. 누구에게 어떤 용건인지 다시 말해 주세요.';
 
 export const PHONE_LIMITS = { label: 30, purpose: 100, disclose: 5, discloseItem: 40, name: 20 } as const;
@@ -258,6 +259,35 @@ export function phoneFeature(opts: CallFeatureOptions & { gateway?: VoiceGateway
     }
   }
 
+  /** 전화 방식이 바뀌면 다른 방식의 열린 카드·줄·예약을 닫는다(명세 14 §12). 회선 값이 없거나 틀리면 아무것도 지우지 않는다. */
+  async function closeOtherMode(deps: FeatureDeps): Promise<void> {
+    if (!on && !real) return;
+    const now = deps.now();
+    const stale = await deps.db
+      .select({ id: phoneCalls.id, userId: phoneCalls.userId, status: phoneCalls.status })
+      .from(phoneCalls)
+      .where(and(eq(phoneCalls.practice, !on), inArray(phoneCalls.status, ['awaiting_approval', 'queued', 'scheduled']), isNull(phoneCalls.deletedAt)));
+    for (const { id: phoneCallId, userId, status } of stale) {
+      if (status === 'awaiting_approval') {
+        const closed = await deps.db.transaction(async (tx) => {
+          const action = await lockPhoneAction(tx, userId, phoneCallId);
+          return action?.state === 'open' ? closePhoneAction(tx, { userId, action, state: 'dismissed', statusText: MODE_CHANGED_TEXT, now }) : null;
+        });
+        for (const env of closed?.envs ?? []) await publishEnvelope(deps.redis, userId, env);
+        if (closed?.cancelled) await changed(deps, userId, closed.cancelled, 'cancelled');
+        continue;
+      }
+      const [row] = await deps.db
+        .update(phoneCalls)
+        .set({ status: 'cancelled', endedAt: now })
+        .where(and(eq(phoneCalls.id, phoneCallId), eq(phoneCalls.status, status)))
+        .returning({ id: phoneCalls.id });
+      if (!row) continue;
+      await postMessage(deps.db, deps.redis, { userId, role: 'pickle', kind: 'text', body: { text: MODE_CHANGED_TEXT, fromCall: phoneCallId }, clientId: `phone-result:${phoneCallId}` });
+      await changed(deps, userId, phoneCallId, 'cancelled');
+    }
+  }
+
   return {
     name: 'phone',
 
@@ -309,6 +339,7 @@ export function phoneFeature(opts: CallFeatureOptions & { gateway?: VoiceGateway
     },
 
     async sweep(deps) {
+      await closeOtherMode(deps);
       const now = deps.now();
       const cards = await deps.db
         .select({ id: pendingActions.id, userId: pendingActions.userId, expiresAt: pendingActions.expiresAt, payload: pendingActions.payload })

@@ -1,6 +1,6 @@
 import { generateText } from 'ai';
 import { describe, expect, it } from 'vitest';
-import { checkLlmConfig, createModelRouter, describeFailure, loadLlmConfig, logFailure } from '../src/index.js';
+import { checkLlmConfig, createModelRouter, describeFailure, loadLlmConfig, logErrorKind, logFailure } from '../src/index.js';
 
 const ENV = {
   PICKLE_AUTH_ISSUER: 'https://fake-idp.test',
@@ -76,5 +76,14 @@ describe('설정 검사', () => {
   it('AI_IDENTITY_RESOURCE 가 비어도 운영 기본값(https://api.anthropic.com)으로 쓴다', () => {
     const c = checkLlmConfig({ ...ENV, AI_IDENTITY_RESOURCE: '' });
     expect(c).toMatchObject({ ok: true, mode: 'federation', defaulted: { AI_IDENTITY_RESOURCE: 'https://api.anthropic.com' } });
+  });
+});
+
+describe('종류와 코드만 남기는 로그', () => {
+  it('예외 글과 그 안의 값은 남기지 않는다', () => {
+    const lines: string[] = [];
+    const cause = Object.assign(new Error('duplicate key'), { code: '23505' });
+    logErrorKind('call_line_failed', { callId: 'c1' }, new Error('insert failed params: 010-1234-5678 예약해 주세요', { cause }), (line) => lines.push(line));
+    expect(JSON.parse(lines[0]!)).toEqual({ level: 'error', event: 'call_line_failed', callId: 'c1', error: 'Error', code: '23505' });
   });
 });

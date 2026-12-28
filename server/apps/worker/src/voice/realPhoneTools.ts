@@ -3,7 +3,7 @@ import type { ModelMessage } from 'ai';
 import { and, desc, eq, gte, inArray, isNull, sql } from 'drizzle-orm';
 import { contacts, messages, phoneCalls, tasks } from '@pickle/db';
 import {
-  logFailure,
+  logErrorKind,
   PHONE_CALL,
   phoneContentAllowed,
   phoneSourceAllowed,
@@ -190,7 +190,7 @@ export function realPhoneTools(opts: CallFeatureOptions) {
       const allowed = await phoneContentAllowed(pickRouter(deps.router, userId).router, { kind: v.kind, contact: v.label, purpose: v.purpose, terms: v.terms, existing: v.existing, disclose: v.disclose });
       return allowed ? null : phoneBlockedText('abuse');
     } catch (e) {
-      logFailure('phone_content_unchecked', { userId }, e);
+      logErrorKind('phone_content_unchecked', { userId }, e);
       return PHONE_UNAVAILABLE_TEXT;
     }
   }
@@ -284,7 +284,7 @@ export function realPhoneTools(opts: CallFeatureOptions) {
     try {
       await deps.queues.computerQueue.enqueue(task.id, ctx.userId);
     } catch (e) {
-      logFailure('phone_lookup_not_queued', { taskId: task.id }, e);
+      logErrorKind('phone_lookup_not_queued', { taskId: task.id }, e);
       const finishedAt = deps.now();
       if (await transitionTask(deps.db, task.id, 'failed', { errorCode: 'queue_error', finishedAt })) {
         await patchCard(deps.db, deps.redis, { userId: ctx.userId, cardId: made.cardId, ops: [{ op: 'replace', path: '/status', value: 'failed' }, { op: 'replace', path: '/finishedAt', value: finishedAt.toISOString() }] });
@@ -352,7 +352,7 @@ export function realPhoneTools(opts: CallFeatureOptions) {
     try {
       official = await phoneSourceAllowed(pickRouter(deps.router, userId).router, { contact: label, number: rule.number, url, title: page.title, text: page.text.slice(0, 20_000) });
     } catch (e) {
-      logFailure('phone_source_unchecked', { userId }, e);
+      logErrorKind('phone_source_unchecked', { userId }, e);
       return no(`출처를 확인하지 못해 카드를 올리지 않았다. 마지막 답: 「${PHONE_UNAVAILABLE_TEXT}」`);
     }
     if (!official) return no(`그 사업장·기관의 안내 페이지가 아니다. 다른 공식 페이지가 없으면 마지막 답: 「${NOT_FOUND_TEXT}」`);
