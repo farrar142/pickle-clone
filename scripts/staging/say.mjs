@@ -4,6 +4,7 @@
 import { readFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 import { TURN_UNAVAILABLE_TEXT } from '../../server/packages/agent/dist/config.js';
+import { PHONE_AGREE_ANSWER } from '../../server/packages/protocol/dist/calls.js';
 import { createClient } from './client.mjs';
 import { disconnect, google } from './connect.mjs';
 import { setRealModel } from './real-model.mjs';
@@ -30,6 +31,9 @@ const ACTIONS = ['지우기 전부', '지우기 마지막', '멈추기 마지막
 /** `#전화 <대본>` 의 이름과 `POST /v1/phone-calls/{id}/script` 의 값. */
 const PHONE_SCRIPTS = { '바로 승낙': 'accept', '다른 시각 제안': 'other_time', '선결제 요구': 'deposit', '카드에 없는 것을 물음': 'unknown', '중간에 끊음': 'hangup', '가격 말해 줌': 'price' };
 const CALL = '전화 ';
+/** `#답 <글>`: 다음 `#전화` 의 통화 중 물음에 차례로 쓰는 답. */
+const ANSWER = '답 ';
+const CALL_ENDED = new Set(['completed', 'failed', 'cancelled']);
 const RUNNING = new Set(['queued', 'provisioning', 'running']);
 const ENDED = new Set(['succeeded', 'failed']);
 const PARALLEL = 3;
@@ -60,18 +64,30 @@ const real = model === 'sonnet' || model === 'haiku';
 /** `#새 계정` 마다 나눈 묶음. 첫 묶음은 늘 같은 계정, 그 뒤는 새로 가입한 계정이다. */
 function blocksOf(text) {
   const blocks = [{ fresh: false, lines: [] }];
+  let answers = [];
+  const unused = () => answers.length && die('#답 뒤에 #전화 가 없다');
   for (const [n, raw] of text.split('\n').entries()) {
     const line = raw.trim();
     if (!line) continue;
     if (!line.startsWith('#')) blocks.at(-1).lines.push({ say: line });
     else {
       const action = line.slice(1).trim().replace(/\s+/g, ' ');
+      if (action.startsWith(ANSWER)) {
+        answers.push(action.slice(ANSWER.length));
+        continue;
+      }
       const script = action.startsWith(CALL) && PHONE_SCRIPTS[action.slice(CALL.length)];
-      if (!script && !ACTIONS.includes(action)) die(`${n + 1}번째 줄: 모르는 동작이다(${[...ACTIONS, ...Object.keys(PHONE_SCRIPTS).map((s) => CALL + s)].map((a) => `#${a}`).join(', ')})`);
-      if (action === '새 계정') blocks.push({ fresh: true, lines: [] });
-      else blocks.at(-1).lines.push(script ? { action, script } : { action });
+      if (!script && !ACTIONS.includes(action)) die(`${n + 1}번째 줄: 모르는 동작이다(${[...ACTIONS, ...Object.keys(PHONE_SCRIPTS).map((s) => CALL + s), `${ANSWER}<글>`].map((a) => `#${a}`).join(', ')})`);
+      if (action === '새 계정') {
+        unused();
+        blocks.push({ fresh: true, lines: [] });
+      } else if (script) {
+        blocks.at(-1).lines.push({ action, script, answers });
+        answers = [];
+      } else blocks.at(-1).lines.push({ action });
     }
   }
+  unused();
   return blocks.filter((b) => b.lines.length);
 }
 const blocks = blocksOf(readFileSync(file, 'utf8'));
@@ -107,6 +123,23 @@ async function lists(c) {
 }
 
 const listText = (items) => (items.length ? items.map((i) => `  ${i.label}`).join('\n') : '  (없음)');
+
+/** 통화별 요약 줄. */
+const summary = [];
+const sec = (ms) => (ms / 1000).toFixed(1);
+/** 상대 말이 저장된 때부터 다음 피클 말이 저장된 때까지. 줄 번호 → ms. */
+function turnsOf(lines) {
+  const turns = new Map();
+  let heardAt = null;
+  for (const [i, l] of lines.entries()) {
+    if (l.speaker === 'other') heardAt = Date.parse(l.createdAt);
+    else if (heardAt !== null) {
+      turns.set(i, Date.parse(l.createdAt) - heardAt);
+      heardAt = null;
+    }
+  }
+  return turns;
+}
 
 async function account(block, index) {
   const tag = blocks.length > 1 ? `[계정 ${index + 1}] ` : '';
@@ -216,7 +249,7 @@ async function account(block, index) {
   const dialed = new Set();
 
   /** 마지막 전화 카드를 승인하고, 오간 말과 결과를 찍는다. 연습 전화는 받아 대본까지 고른다(소리를 낼 마이크는 없다). */
-  async function phoneCall(action, script) {
+  async function phoneCall(action, script, answers) {
     const startedAt = Date.now();
     const made = c.frames.filter((f) => f.type === 'card.created' && f.payload.bundleRef.startsWith('phone-call-card@') && !dialed.has(f.payload.cardId)).at(-1);
     if (!made) {
@@ -234,6 +267,29 @@ async function account(block, index) {
     let room = null;
     let result = null;
     const out = [];
+    const left = [...answers];
+    const sending = [];
+    let chatFrom = null;
+    /** 통화 중 물음에 다음 `#답` 을 보낸다. 카드의 단추와 같은 글이면 단추로, 아니면 채팅으로. */
+    const onQuestion = ({ type, payload }) => {
+      if (type !== 'card.created' || !payload.bundleRef.startsWith('phone-question-card@') || payload.state.phoneCallId !== id) return;
+      const { questionId, question, agree } = payload.state;
+      out.push(`  물음: ${question.replaceAll('\n', '\n      ')}`);
+      const text = left.shift();
+      if (text === undefined) return;
+      const button = agree && text === PHONE_AGREE_ANSWER;
+      out.push(`  답(${button ? '단추' : '채팅'}): ${text}`);
+      if (!button) {
+        const at = c.say(text);
+        chatFrom ??= at;
+      } else
+        sending.push(
+          c.call('POST', `/v1/phone-calls/${id}/answer`, { questionId, text }).catch((e) => {
+            failed = true;
+            out.push(`  답 안 됨: ${e.message}`);
+          }),
+        );
+    };
     const changed = (from, status) =>
       within(
         '서버',
@@ -267,18 +323,35 @@ async function account(block, index) {
       }
       phase = '결과 대기';
       c.extend(deadline(LINE_MS));
-      result = await within('통화', c.next(from, (f) => f.type === 'message.created' && f.payload.message.body.fromCall === id && f.payload.message, '결과 말풍선'), '결과 말풍선', LINE_MS);
+      const ended = (f) => {
+        onQuestion(f);
+        return f.type === 'message.created' && f.payload.message.body.fromCall === id && f.payload.message;
+      };
+      result = await within('통화', c.next(from, ended, '결과 말풍선'), '결과 말풍선', LINE_MS);
     } catch (e) {
       failed = true;
       out.push(`  안 됨(${phase}): ${e.message}`);
     }
     // 어디서 끊겼든 그때까지 오간 말은 찍는다.
     c.extend(AbortSignal.timeout(30_000));
+    await Promise.all(sending);
+    if (chatFrom !== null) for (const m of bubbles(chatFrom)) if (m.kind === 'text' && !m.body.fromCall) out.push(await show(m));
+    if (left.length) out.push(`  쓰지 않은 #답: ${left.join(' / ')}`);
     if (id) {
       try {
         if (!result) await c.call('POST', `/v1/phone-calls/${id}/end`);
         const { phoneCall: call, lines } = await c.call('GET', `/v1/phone-calls/${id}`);
-        out.push(...lines.map((l) => `  ${l.speaker === 'pickle' ? '피클' : '상대'}: ${l.text}`), `  상태: ${call.status}${call.result ? ` · ${JSON.stringify(call.result)}` : ''}`);
+        const turns = turnsOf(lines);
+        out.push(...lines.map((l, i) => `  ${l.speaker === 'pickle' ? '피클' : '상대'}: ${l.text}${turns.has(i) ? ` (${sec(turns.get(i))}초)` : ''}`), `  상태: ${call.status}${call.result ? ` · ${JSON.stringify(call.result)}` : ''}`);
+        // 건 때부터 끝난 때까지. 끝난 사건이 없으면 마지막 말까지.
+        const over = c.frames.find((f) => f.type === 'phone.changed' && f.payload.phoneCallId === id && CALL_ENDED.has(f.payload.status));
+        const start = call.calledAt ?? lines[0]?.createdAt;
+        const end = over?.ts ?? lines.at(-1)?.createdAt;
+        const total = start && end ? `${sec(new Date(end) - new Date(start))}초` : '-';
+        const { outcome = '-', agreed = '-' } = call.result ?? {};
+        const took = [...turns.values()];
+        out.push(`  통화 ${total} · outcome ${outcome} · agreed ${agreed}`);
+        summary.push([`${tag}${action.slice(CALL.length)}`, call.status, outcome, agreed, total, took.length ? `${sec(took.reduce((a, b) => a + b, 0) / took.length)}/${sec(Math.max(...took))}초` : '-']);
       } catch (e) {
         failed = true;
         out.push(`  전화 기록을 읽지 못했다: ${e.message}`);
@@ -357,7 +430,7 @@ async function account(block, index) {
     for (const line of block.lines) {
       if (stopped) break;
       if (line.say) await sayLine(line.say);
-      else if (line.script) await phoneCall(line.action, line.script);
+      else if (line.script) await phoneCall(line.action, line.script, line.answers);
       else await act(line.action);
       await refresh();
     }
@@ -383,6 +456,7 @@ await Promise.all(
     while (queue.length && !stopped) await queue.shift()();
   }),
 );
+if (summary.length) console.log(['통화 요약', ...[['대본', '상태', 'outcome', 'agreed', '통화', '차례(평균/최대)'], ...summary].map((row) => `  ${row.join(' | ')}`)].join('\n'));
 // 통화를 했으면 네이티브 모듈을 내리고 끝낸다.
 if (blocks.some((b) => b.lines.some((l) => l.script))) await (await import('./call.mjs')).disposeRtc();
 process.exit(failed || stopped ? 1 : 0);
