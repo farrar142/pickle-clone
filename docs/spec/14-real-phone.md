@@ -510,6 +510,7 @@ interface PhoneLine {
 | `POST /phone-calls/{id}/end` | 끊기와 취소를 함께 맡는다. `scheduled`·`dialing` 도 받고, 실제 전화는 바로 SIP 를 끊는다. 지난 앱도 이 경로를 쓴다 |
 | `POST /phone-calls/{id}/redial` | 새 카드를 만든다. 걸지 않는다 |
 | `GET·PUT·DELETE /me/phone` | 「내 전화번호」 |
+| 질문 카드 상태 | 실제 전화는 `answerBy`(답을 기다리는 시각), `agree`(「그렇게 해요」 가능)를 더한다. 앱은 `answerBy` 까지 남은 초를 보인다 |
 
 `pick-up`·`decline` 은 연습 전화에만 있다(§7).
 

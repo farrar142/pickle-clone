@@ -657,7 +657,7 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
       const [row] = await tx.update(phoneCalls).set({ status: 'waiting_owner' }).where(and(eq(phoneCalls.id, phoneCallId), eq(phoneCalls.status, 'active'))).returning({ id: phoneCalls.id });
       if (!row) return null;
       await tx.insert(phoneQuestions).values({ id, phoneCallId, question: shown, createdAt: deps.now() });
-      return insertPhoneQuestionCard(tx, { userId, phoneCallId, questionId: id, question: shown, real: true, ...(changed ? { proposed: merged } : {}) });
+      return insertPhoneQuestionCard(tx, { userId, phoneCallId, questionId: id, question: shown, real: { answerBy: new Date(deps.now().getTime() + REAL_PHONE_LIMITS.ownerAnswerMs).toISOString() }, ...(changed ? { proposed: merged } : {}) });
     });
     if (!envs) return;
     question = { id, answered: false };
