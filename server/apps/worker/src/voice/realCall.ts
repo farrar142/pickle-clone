@@ -22,6 +22,7 @@ import {
   activateCall,
   blockPhoneNumber,
   closeCall,
+  closePhoneAnswerWindow,
   insertPhoneQuestionCard,
   markPhoneDialed,
   phoneNumberHash,
@@ -620,7 +621,7 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
       const [row] = await tx.update(phoneCalls).set({ status: 'waiting_owner' }).where(and(eq(phoneCalls.id, phoneCallId), eq(phoneCalls.status, 'active'))).returning({ id: phoneCalls.id });
       if (!row) return null;
       await tx.insert(phoneQuestions).values({ id, phoneCallId, question: shown, createdAt: deps.now() });
-      return insertPhoneQuestionCard(tx, { userId, phoneCallId, questionId: id, question: shown, real: { answerBy: new Date(deps.now().getTime() + REAL_PHONE_LIMITS.ownerAnswerMs).toISOString() }, ...(changed ? { proposed: merged } : {}) });
+      return insertPhoneQuestionCard(tx, { userId, phoneCallId, questionId: id, question: shown, real: { name: phone!.label, answerBy: new Date(deps.now().getTime() + REAL_PHONE_LIMITS.ownerAnswerMs).toISOString() }, ...(changed ? { proposed: merged } : {}) });
     });
     if (!envs) return;
     question = { id, answered: false };
@@ -666,6 +667,14 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
       told = withheld ? '(이 답은 상대에게 말할 수 없습니다)' : answer;
     }
     await tools(await model({ instruction: `[주인의 답] ${text}\n${told}\n상대에게 이 답에 따라 이어 말합니다.`, voice: true }), false);
+  }
+
+  async function leaveQuestion(): Promise<void> {
+    const envs = await db.transaction(async (tx) => {
+      await tx.update(phoneCalls).set({ status: 'active' }).where(and(eq(phoneCalls.id, phoneCallId), eq(phoneCalls.status, 'waiting_owner')));
+      return closePhoneAnswerWindow(tx, { userId, phoneCallId, now: deps.now() });
+    });
+    for (const env of envs) await publishEnvelope(redis, userId, env);
   }
 
   async function talk(): Promise<never> {
@@ -882,6 +891,8 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
     gone = true;
     playback?.abort();
     ear.wake();
+    // 거절 분류를 기다리지 않는다. 이제부터의 답은 늦은 답이다.
+    if (question && !question.answered) void leaveQuestion().catch(crashed);
   });
   try {
     if (stop?.aborted) onStop();

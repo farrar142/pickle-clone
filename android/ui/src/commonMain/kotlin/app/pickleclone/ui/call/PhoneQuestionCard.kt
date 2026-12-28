@@ -84,8 +84,10 @@ internal fun PhoneQuestionCard(card: ProactiveCard) {
     val state = (card.state as? Value.Obj)?.fields.orEmpty()
     val secondsLeft = (state["answerBy"] as? Value.Str)?.v?.let { secondsUntil(it, card.now) }
     val agree = (state["agree"] as? Value.Bool)?.v == true
+    // 30초 안에 답하는 카드라 어느 곳의 전화인지 제목에서 바로 읽히게 한다.
+    val name = (state["name"] as? Value.Str)?.v?.takeIf { it.isNotBlank() }
     StatusCard(if (open) CardState.Ask else CardState.Done, band = if (open) stringResource(Res.string.phone_owner_asked) else null) {
-        title?.let { Text(it, style = MaterialTheme.typography.titleMedium) }
+        title?.let { Text(if (name == null) it else "$name · $it", style = MaterialTheme.typography.titleMedium) }
         if (question != null) PhoneQuestionForm(question, card.armed, agree, secondsLeft)
     }
 }
