@@ -1,4 +1,5 @@
 // 연습 전화 규칙(#524). 채팅의 `…에 … 연습 전화해 줘` 와 받은 전화의 차례(용건·상대의 말·주인의 답·마무리).
+import { PHONE_CONTENT_SYSTEM, PHONE_SOURCE_SYSTEM } from '@pickle/agent';
 import type { FeatureRule } from './devLlmFeatures.js';
 import type { Block, LlmRequest } from './devLlmRules.js';
 
@@ -61,6 +62,8 @@ function talk(r: LlmRequest, system: string): Block[] {
 }
 
 export const phoneRules: FeatureRule = (r, said, system, tools) => {
+  // 실제 전화의 내용·출처 판정(명세 14 §6). 가짜 모델은 늘 통과시킨다.
+  if (system === PHONE_CONTENT_SYSTEM || system === PHONE_SOURCE_SYSTEM) return [text(JSON.stringify({ ok: true }))];
   if (tools.has('end_call') && system.includes('연습 전화를 합니다')) return talk(r, system);
   if (!tools.has('phone_call')) return null;
   const asked = ASK.exec(said);

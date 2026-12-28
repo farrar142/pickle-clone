@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { checkPhoneNumber, normalizePhoneNumber, type PhoneBlockReason } from '../src/index.js';
+import { checkPhoneNumber, normalizePhoneNumber, type PhoneBlockReason, maskPhoneNumbers, phoneNumbersIn } from '../src/index.js';
 
 const reason = (raw: string, source: 'user' | 'web' = 'user', own?: string): PhoneBlockReason | 'ok' => {
   const r = checkPhoneNumber(raw, source, own);
@@ -47,4 +47,10 @@ describe('번호 규칙', () => {
   it('자기 번호는 070 모양이어도 막는다', () => {
     expect(reason('070-1234-5678', 'user', '07012345678')).toBe('blocked');
   });
+});
+
+it('글에서 전화번호 하나로 끊어지는 것만 고르고 가린다. 예약·송장 번호는 남긴다', () => {
+  const text = '010-1234-5678, +82 (0)2 345 6789, 15881234 / 예약 20261229-0012 송장 4012345678901 12월 29일';
+  expect(phoneNumbersIn(text)).toEqual(['01012345678', '023456789', '15881234']);
+  expect(maskPhoneNumbers(text)).toBe('○○○, ○○○, ○○○ / 예약 20261229-0012 송장 4012345678901 12월 29일');
 });

@@ -11,6 +11,7 @@ import {
   realPhoneDayStart,
   REAL_PHONE_LIMITS,
   reserveMinutes,
+  shortCallText,
   type PhoneNumberSource,
   type PhonePlanSettings,
   type PhoneSipSettings,
@@ -65,6 +66,12 @@ export async function phoneMinutes(db: DbExecutor, plan: PhonePlanSettings, at: 
     .where(and(eq(phoneUsage.direction, 'outbound'), gte(phoneUsage.periodStart, start), lt(phoneUsage.periodStart, end)));
   const settledLeft = plan.monthlyMinutes - Number(row!.settled);
   return { left: settledLeft - Number(row!.held), settledLeft, start, end };
+}
+
+/** 남은 분이 짧으면 카드에 보일 말(명세 14 §10). */
+export async function shortMinutesWarning(db: DbExecutor, plan: PhonePlanSettings, now: Date): Promise<string | null> {
+  const minutes = reserveMinutes((await phoneMinutes(db, plan, now)).left);
+  return minutes === null ? null : shortCallText(minutes);
 }
 
 export type RealPhoneCheck = { ok: true; number: string; numberHash: string; minutes: number; periodStart: Date } | ({ ok: false } & RealPhoneRefusal);
@@ -210,7 +217,7 @@ export async function cancelRealPhone(
 /** 줄에서 밤 9시를 넘긴 전화: 취소하고 같은 값의 새 전화와 카드를 만든다. */
 export async function reaskRealPhone(
   { db, redis }: Pick<CallDeps, 'db' | 'redis'>,
-  o: { phoneCallId: string; userId: string; now: Date; text: string },
+  o: { phoneCallId: string; userId: string; now: Date; text: string; plan: PhonePlanSettings },
 ): Promise<boolean> {
   const done = await db.transaction(async (tx) => {
     await lockCallSlots(tx);
@@ -229,7 +236,7 @@ export async function reaskRealPhone(
         status: 'awaiting_approval', createdAt: o.now,
       })
       .returning({ id: phoneCalls.id });
-    const envs = await insertRealPhoneCallCard(tx, { userId: o.userId, phoneCallId: made!.id, now: o.now });
+    const envs = await insertRealPhoneCallCard(tx, { userId: o.userId, phoneCallId: made!.id, now: o.now, warning: await shortMinutesWarning(tx, o.plan, o.now) });
     const posted = await postMessageTx(tx, { userId: o.userId, role: 'pickle', kind: 'text', body: { text: o.text }, clientId: `phone-night:${old.id}` });
     return { id: made!.id, envs: posted.env ? [...envs, posted.env] : envs };
   });

@@ -27,6 +27,7 @@ import type { CallFeature, CallFeatureOptions } from './feature.js';
 import { ASKING_PUSH_BODY, postPhoneResult, ringPushBody, unreportedPhones } from './phoneResult.js';
 import { realDialer } from './realPhone.js';
 import { REAL_PHONE_TITLE } from './realPhoneResult.js';
+import { realPhoneTools } from './realPhoneTools.js';
 
 export const DIALING_TEXT = '연습 전화를 걸게요. 직접 받아 주세요';
 export const CARD_TEXT = '연습 전화 카드를 올렸어요. 「연습 전화 걸기」를 누르면 걸게요';
@@ -106,6 +107,7 @@ export function phoneFeature(opts: CallFeatureOptions & { gateway?: VoiceGateway
   const gateway = opts.gateway ?? (settings.gateway ? new HttpVoiceGateway(settings.gateway) : null);
 
   const real = realDialer({ settings, queues, gateway });
+  const tools = realPhoneTools(opts);
 
   const changed = (deps: FeatureDeps, userId: string, phoneCallId: string, status: string) => publishEvent(deps.db, deps.redis, userId, 'phone.changed', { phoneCallId, status });
 
@@ -259,11 +261,12 @@ export function phoneFeature(opts: CallFeatureOptions & { gateway?: VoiceGateway
     name: 'phone',
 
     async chatTools(deps, ctx) {
-      if (!on) return null;
+      if (!on && !tools) return null;
       const [said] = await deps.db.select({ clientId: messages.clientId }).from(messages).where(and(eq(messages.id, ctx.messageId), eq(messages.userId, ctx.userId))).limit(1);
       // 통화의 말은 `call:{callId}:{n}` 이다.
       const [prefix, callId] = said?.clientId?.split(':') ?? [];
       const inCall = prefix === 'call' && callId ? { callId } : null;
+      if (tools) return tools.chatTools(deps, ctx, inCall);
       return {
         tools: phoneCallToolSet(),
         guides: [GUIDE],
@@ -276,6 +279,10 @@ export function phoneFeature(opts: CallFeatureOptions & { gateway?: VoiceGateway
           return out;
         },
       };
+    },
+
+    async taskTools(deps, ctx) {
+      return tools ? tools.taskTools(deps, ctx) : null;
     },
 
     async phoneJob(deps, job) {

@@ -42,6 +42,14 @@ export function checkPhoneNumber(raw: string, source: PhoneNumberSource, own?: s
   return no('blocked');
 }
 
+/** 글 안의 전화번호 모양(`0`·`+82` 로 시작, 15·16·18XX). 앞뒤에 숫자가 이어지는 것(예약·송장 번호)은 아니다. */
+const SHAPE = /(?<![\d+]|\d[-.])(?:(?:\+82[-. ]?(?:\(0\))?[-. ]?\d{1,2}|\(?0\d{1,3})[-. )]{0,2}\d{3,4}[-. ]?\d{4}|1[568]\d{2}[-. ]?\d{4})(?![-.]?\d)/g;
+
+/** 글에 전화번호 하나로 끊어져 있는 것들(`normalizePhoneNumber` 꼴). */
+export const phoneNumbersIn = (text: string): string[] => (text.match(SHAPE) ?? []).flatMap((t) => normalizePhoneNumber(t) ?? []);
+
+export const maskPhoneNumbers = (text: string): string => text.replace(SHAPE, '○○○');
+
 export function phoneBlockedText(reason: PhoneBlockReason, number: string | null = null): string {
   switch (reason) {
     case 'web_mobile':
