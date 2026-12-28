@@ -68,6 +68,17 @@ class IosProximityLink : ProximityLink {
     }
 }
 
+/** 블루투스를 쓸 수 있으면 `null`. 처음이면 시스템이 권한을 묻는다. 카메라를 열기 전에 본다. */
+suspend fun iosBluetoothState(): ProximityException.Reason? = withContext(Dispatchers.Main) {
+    val delegate = Central()
+    val manager = CBCentralManager(delegate = delegate, queue = null)
+    try {
+        delegate.state.await()
+    } finally {
+        manager.delegate = null
+    }
+}
+
 /** 아직 정해지지 않았으면 `false`, 쓸 수 있으면 `null` 로, 아니면 까닭으로 채운다. */
 private fun CompletableDeferred<ProximityException.Reason?>.settle(state: CBManagerState) {
     when (state) {

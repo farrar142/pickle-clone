@@ -46,6 +46,8 @@
 		<true/>
 	</dict>
 #endif
+	<key>NSBluetoothAlwaysUsageDescription</key>
+	<string>보관함 키를 옮길 때 두 기기가 가까이 있는지 확인하는 데 써요.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>피클과 통화할 때 마이크를 써요.</string>
 	<key>UIBackgroundModes</key>

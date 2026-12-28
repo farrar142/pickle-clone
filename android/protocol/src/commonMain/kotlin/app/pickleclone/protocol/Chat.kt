@@ -38,6 +38,9 @@ data class MessagesResponse(
 @Serializable
 data class OpenCard(val cardId: String, val state: JsonElement, val eventSeq: Long)
 
+/** `state` 는 `claimed`·`sealed`·`cancelled`. */
+data class TransferChange(val requestId: String, val state: String)
+
 /** 서버 → 앱. 번호(`id`)가 있는 것만 재생 대상이다(`status.changed` 와 `message.ack` 는 없다). */
 sealed class ServerEvent(val id: Long?) {
     class Hello(val lastEventId: Long, val status: String?, val serverTime: String? = null) : ServerEvent(null)
@@ -70,6 +73,9 @@ sealed class ServerEvent(val id: Long?) {
     /** 모르는 종류. 번호가 있으면 이어받기 위해 번호만 받아들인다. */
     /** 연락처나 「추가 대화」가 바뀌었다. 받으면 다시 조회한다. */
     class ContactsChanged(id: Long?) : ServerEvent(id)
+
+    /** 보관함 키 옮기기 요청이 바뀌었다(명세 13). 번호가 없다. */
+    class TransferChanged(val change: TransferChange) : ServerEvent(null)
     /** PC 가 붙거나 떨어졌다. 목록은 다시 읽는다. */
     class PcStatus(id: Long?) : ServerEvent(id)
 
@@ -108,6 +114,7 @@ fun parseServerEvent(text: String): ServerEvent? = try {
         "artifact.created" -> ServerEvent.ArtifactCreated(id, p["artifact"] as? JsonObject ?: JsonObject(emptyMap()))
         "autonomy.changed" -> ServerEvent.AutonomyChanged(id, p["autonomy"]!!.jsonPrimitive.content)
         "contacts.changed" -> ServerEvent.ContactsChanged(id)
+        "transfer.changed" -> ServerEvent.TransferChanged(TransferChange(p["requestId"]!!.jsonPrimitive.content, p["state"]!!.jsonPrimitive.content))
         "pc.status" -> ServerEvent.PcStatus(id)
         "peer.changed" -> ServerEvent.PeerChanged(id, p["errandId"]!!.jsonPrimitive.content)
         "connection.updated", "connection.failed", "schedule.updated", "memory.updated", "call.changed", "phone.changed", "phone.line" -> ServerEvent.Proactive(id, type, p)

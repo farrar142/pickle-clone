@@ -108,6 +108,7 @@ import app.pickleclone.ui.resources.vault_apps_title
 import app.pickleclone.ui.resources.vault_card_add
 import app.pickleclone.ui.resources.vault_log_title
 import app.pickleclone.ui.resources.vault_secret_add
+import app.pickleclone.ui.resources.vault_send
 import app.pickleclone.vault.Vault
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
@@ -251,6 +252,7 @@ fun MyTab(
                 p == MyPage.Pcs && editing == PC_NEW -> stringResource(Res.string.pc_add)
                 p == MyPage.Pcs && editing?.startsWith(PC_LEVEL) == true -> stringResource(Res.string.pc_level_title)
                 p == MyPage.Pcs && editing != null -> stringResource(Res.string.pc_settings)
+                p == MyPage.ConnectedApps && editing == KEY_SEND -> stringResource(Res.string.vault_send)
                 p in VAULT_PAGES && editing == ACCESS_LOG -> stringResource(Res.string.vault_log_title)
                 p == MyPage.Payments && editing == NEW_ITEM -> stringResource(Res.string.vault_card_add)
                 p == MyPage.Secrets && editing == NEW_ITEM -> stringResource(Res.string.vault_secret_add)

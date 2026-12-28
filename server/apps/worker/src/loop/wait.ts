@@ -5,7 +5,7 @@
 import { eq } from 'drizzle-orm';
 import { BrowserToolError } from '@pickle/computer';
 import { permissionRequests, pickles, type Db } from '@pickle/db';
-import { ASK_PERMISSION, COMPUTER_CLOSED_TEXT, INPUT_ALONE_TEXT, logFailure, parsePermissionInput, parseRequestCodeInput, parseRequestSecretInput, parseTakeoverInput, PERMISSION_ALONE_TEXT, permissionResultText, strictAutonomy, TAKEOVER_ALONE_TEXT, TAKEOVER_CHANGED_TEXT, TAKEOVER_DISMISSED_TEXT, TAKEOVER_DONE_CLOSING_TEXT, TAKEOVER_DONE_TEXT, TAKEOVER_REFUSED_TEXT, TAKEOVER_TIMEOUT_TEXT, toolResultMessage, TRUNCATED_CALL_TEXT, type AgentCall } from '@pickle/agent';
+import { cardContacts, ASK_PERMISSION, COMPUTER_CLOSED_TEXT, INPUT_ALONE_TEXT, logFailure, parsePermissionInput, parseRequestCodeInput, parseRequestSecretInput, parseTakeoverInput, PERMISSION_ALONE_TEXT, permissionResultText, strictAutonomy, TAKEOVER_ALONE_TEXT, TAKEOVER_CHANGED_TEXT, TAKEOVER_DISMISSED_TEXT, TAKEOVER_DONE_CLOSING_TEXT, TAKEOVER_DONE_TEXT, TAKEOVER_REFUSED_TEXT, TAKEOVER_TIMEOUT_TEXT, toolResultMessage, TRUNCATED_CALL_TEXT, type AgentCall } from '@pickle/agent';
 import { closeTakeover, declinesOption, publishStatus } from '@pickle/events';
 import type { VaultRequestData } from '@pickle/vault';
 import { changeInstruction } from '../chatAnswer.js';
@@ -93,6 +93,8 @@ export function inputWait(d: Desk, request: InputRequest): Prepared {
   };
 }
 
+const CANNOT_CONTACT_TEXT = '이 작업은 전화를 걸거나 문자를 보낼 수 없어 카드를 띄우지 않았다. 할 수 없다고 말하고, 대신 할 수 있는 일만 한다.';
+
 /** 대기를 여는 호출 하나를 준비한다. 열 수 없으면 모델에 돌려줄 오류 글. */
 async function prepareWait(d: Desk, s: State, call: AgentCall): Promise<{ error: string; reason: string } | Prepared> {
   const { db, redis, userId, taskId, task, peer, vault, runId } = d;
@@ -129,6 +131,8 @@ async function prepareWait(d: Desk, s: State, call: AgentCall): Promise<{ error:
   }
   const parsed = parsePermissionInput(call.input);
   if (!parsed.ok) return { error: parsed.error, reason: 'bad_input' };
+  // 작업은 전화를 걸지도 문자를 보내지도 못한다. 내 PC 작업은 PC 의 앱으로 보낼 수 있어 둔다.
+  if (!d.pcMode && cardContacts(parsed.value)) return { error: CANNOT_CONTACT_TEXT, reason: 'cannot_contact' };
   const asked = [parsed.value.title, ...parsed.value.rows.map((r) => `${r.label} ${r.value}`)];
   if (vault) {
     const gone = await missingCardText(db, userId, asked);

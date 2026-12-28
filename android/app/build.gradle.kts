@@ -126,6 +126,8 @@ android {
         }
         getByName("debug") {
             assets.directories.add("../../schema/fixtures")
+            // 아이폰 Debug 구성과 같이 쓰는 붙여 넣기 가짜
+            kotlin.directories.add("../ui/src/paste/kotlin")
         }
     }
 
