@@ -221,12 +221,11 @@ async function account(block, index) {
     const made = c.frames.filter((f) => f.type === 'card.created' && f.payload.bundleRef.startsWith('phone-call-card@') && !dialed.has(f.payload.cardId)).at(-1);
     if (!made) {
       failed = true;
-      return print(`#${action}: 승인할 전화 카드가 없다`);
+      return print(`#${action}: 승인할 연습 전화 카드가 없다`);
     }
     const { cardId } = made.payload;
     dialed.add(cardId);
     const { ear, join, loadRtc, within } = await import('./call.mjs');
-    const { realPhoneOn } = await import('./phone.mjs');
     // 연결까지와 결과까지의 시간 한도는 따로 센다.
     let phase = '연결 대기';
     const deadline = (ms) => AbortSignal.any([stop.signal, AbortSignal.timeout(ms)]);
@@ -246,13 +245,14 @@ async function account(block, index) {
         return found;
       });
     try {
-      const real = await realPhoneOn(c);
+      // `@3` 은 실제 전화의 카드다.
+      const realLine = made.payload.bundleRef === 'phone-call-card@3';
       const { state } = await c.call('GET', `/v1/cards/${cardId}`);
       let from = c.frames.length;
-      await c.call('POST', `/v1/actions/${state.actionId}/approve`, { version: state.version, ...(real ? { cardVersion: 3, shareNumber: false, when: 'now' } : {}) });
+      await c.call('POST', `/v1/actions/${state.actionId}/approve`, { version: state.version, ...(realLine ? { cardVersion: 3, shareNumber: false, when: 'now' } : {}) });
       id = (await changed(from, 'queued')).phoneCallId;
       // 실제 전화선은 상대(스테이징은 가짜 상대)가 받는다. 대본은 연습 전화에만 있다.
-      if (!real) {
+      if (!realLine) {
         await changed(from, 'calling');
         const { url, token } = await c.call('POST', `/v1/phone-calls/${id}/pick-up`);
         const rtc = await loadRtc();

@@ -25,7 +25,7 @@ const FAKE_SHOP = '02-0000-0011';
 const REAL_CALL_MS = 90_000;
 
 /** 「내 전화번호」 경로는 실제 전화선에서만 있다. */
-export async function realPhoneOn(c) {
+async function realPhoneOn(c) {
   return c.call('GET', '/v1/me/phone').then(
     () => true,
     (e) => {
