@@ -118,6 +118,28 @@ function line(v: unknown, max: number): string {
   return [...s].length > max ? `${[...s].slice(0, max - 1).join('')}…` : s;
 }
 
+const PLACEHOLDER = /[○●◯□△]|OOO|XXX/;
+const BRACKETS: Record<string, string> = { ')': '(', ']': '[', '）': '（', '」': '「' };
+
+function paired(s: string): boolean {
+  const open: string[] = [];
+  for (const c of s) {
+    if (Object.values(BRACKETS).includes(c)) open.push(c);
+    else if (BRACKETS[c] && open.pop() !== BRACKETS[c]) return false;
+  }
+  return open.length === 0;
+}
+
+/** 상대 이름. 함께 적은 번호는 괄호째 뺀다. 자리표시자나 짝 없는 괄호가 있으면 빈 글. */
+function contactName(v: unknown): string {
+  if (typeof v !== 'string' || PLACEHOLDER.test(v)) return '';
+  const name = maskPhoneNumbers(v)
+    .replace(/[([（]?\s*○○○\s*[)\]）]?/g, ' ')
+    .replace(/\s+/g, ' ')
+    .replace(/^[\s·,:-]+|[\s·,:-]+$/g, '');
+  return paired(name) ? line(name, LIMITS.label) : '';
+}
+
 const isDate = (v: unknown): v is string => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) && new Date(`${v}T00:00:00Z`).toJSON()?.slice(0, 10) === v;
 const isTime = (v: unknown): v is string => typeof v === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(v);
 
@@ -174,6 +196,7 @@ export function missingTermsQuestion(v: Pick<PhoneRequestValues, 'kind' | 'terms
   if (v.kind !== 'book' && v.kind !== 'change') return null;
   const date = !!(v.terms.date || v.terms.dates?.length || v.existing?.date);
   const time = hasTimeTerm(v.terms) || !!v.existing?.time;
+  if (v.kind === 'change' && date && time && Object.keys(v.terms).length === 0) return '예약을 어떻게 바꿀까요? 바꿀 날짜나 시간, 인원을 알려 주세요.';
   if (date && time) return null;
   if (date) return '몇 시가 좋으세요? 상관없으면 그렇게 말해 주세요.';
   const day = v.kind === 'change' ? '지금 예약과 바꿀 날짜' : '날짜';
@@ -203,12 +226,12 @@ export function unsayableText(input: unknown): string | null {
 export function parseRealPhoneCall(input: unknown): (PhoneRequestValues & { number: string | null; previous: string | null }) | null {
   const i = (input ?? {}) as Record<string, unknown>;
   const kind = KINDS.find((k) => k === i.kind);
-  const label = line(i.contact, LIMITS.label);
+  const label = contactName(i.contact);
   const purpose = line(i.purpose, LIMITS.purpose);
   const terms = newTerms(i.terms);
   const existing = fields(i.existing, ['date', 'time', 'name']);
   const raw = i.disclose ?? [];
-  if (!kind || !label.replace(/○/g, '').trim() || !purpose || !terms || !existing || !Array.isArray(raw) || raw.length > LIMITS.disclose) return null;
+  if (!kind || !label || !purpose || !terms || !existing || !Array.isArray(raw) || raw.length > LIMITS.disclose) return null;
   if (raw.some((d) => typeof d !== 'string' || isSecretFact(d))) return null;
   const text = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : null);
   return {
@@ -375,7 +398,7 @@ export function realPhoneTools(opts: CallFeatureOptions) {
       return {
         call,
         ok: false,
-        text: 'kind(book|change|cancel|ask|tell)·contact·purpose 가 필요하다. terms 는 date·dates(YYYY-MM-DD)·time·timeTo·timeFrom·times(HH:MM)·anyTime·period·people·name 만(시각의 말은 한 가지 꼴만), existing 은 date·time·name 만, disclose 는 짧은 글 5개까지이며 비밀번호·카드 번호는 넣지 않는다.',
+        text: 'kind(book|change|cancel|ask|tell)·contact·purpose 가 필요하다. contact 는 번호·○·짝 없는 괄호 없이 상대 이름만 쓴다. terms 는 date·dates(YYYY-MM-DD)·time·timeTo·timeFrom·times(HH:MM)·anyTime·period·people·name 만(시각의 말은 한 가지 꼴만), existing 은 date·time·name 만, disclose 는 짧은 글 5개까지이며 비밀번호·카드 번호는 넣지 않는다.',
         fallback: '전화를 준비하지 못했어요. 누구에게 어떤 용건인지 다시 말해 주세요.',
       };
     }
@@ -414,8 +437,8 @@ export function realPhoneTools(opts: CallFeatureOptions) {
     const no = (text: string) => ({ ok: false, label: '카드를 올리지 못했어요', text });
     const i = (call.input ?? {}) as Record<string, unknown>;
     const url = typeof i.source_url === 'string' ? i.source_url.trim() : '';
-    const label = line(i.contact, LIMITS.label);
-    if (!label || !url || typeof i.number !== 'string') return no('number·source_url·contact 가 필요하다.');
+    const label = contactName(i.contact);
+    if (!label || !url || typeof i.number !== 'string') return no('number·source_url·contact 가 필요하다. contact 는 번호·○·짝 없는 괄호 없이 이름만 쓴다.');
     const rule = checkPhoneNumber(i.number, 'web', sip!.number);
     if (!rule.ok) return no(`이 번호는 걸 수 없다. 마지막 답: 「${phoneBlockedText(rule.reason, rule.number)}」`);
     if (!/^https?:\/\//i.test(url) || SEARCH_URL.test(url)) return no('검색 결과 주소는 출처가 아니다. 공식 페이지나 지도·업체 정보 페이지를 읽는다.');

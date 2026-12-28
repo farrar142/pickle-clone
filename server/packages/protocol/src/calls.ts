@@ -201,6 +201,9 @@ export interface PhoneResult {
 }
 
 /** `GET /v1/phone-calls` 의 항목. */
+/** 질문 카드의 이 답은 상대의 제안을 병합한 값을 조건으로 한다(음성 에이전트와 같은 글). */
+export const PHONE_AGREE_ANSWER = '그렇게 해요';
+
 export interface WirePhoneCall {
   id: string;
   contactId: string | null;
@@ -209,6 +212,8 @@ export interface WirePhoneCall {
   purpose: string;
   status: PhoneCallStatus;
   result: PhoneResult | null;
+  /** 목록에 보일 짧은 결과. 없으면 null. */
+  resultLabel: string | null;
   practice: boolean;
   archived: boolean;
   /** 실제 전화의 번호(하이픈 포함). 연습 전화면 null. */

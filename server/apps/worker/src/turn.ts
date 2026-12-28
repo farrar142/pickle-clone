@@ -56,6 +56,7 @@ import { runningTasks } from './interrupt.js';
 import { optionLabelOf } from './permission.js';
 import { runSettingTools } from './settings.js';
 import { contactRefusals } from './contactGate.js';
+import { answerWaitingPhone } from './voice/phoneChatAnswer.js';
 import { alreadyWatching, AHEAD_TEXT, answerAhead, leftOutWatch } from './automation/ahead.js';
 import { loadChatTools, type ChatToolResult, type Features } from './feature.js';
 import { asksList, unaskedList } from './scheduledList.js';
@@ -164,6 +165,14 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
     if (latest && latest.id !== messageId) return;
 
     const { router, provider } = pickRouter(shared, userId);
+    // 통화가 답을 기다리는 동안 온 말은 그 물음의 답으로 먼저 본다. 버튼·통화의 말풍선은 아니다.
+    if (!/^(choice|perm|call):/.test(m.clientId ?? '')) {
+      const phone = await answerWaitingPhone(deps, { userId, said: (m.body as { text?: string }).text ?? '', router, now: opts.now?.() ?? new Date() });
+      if (phone) {
+        await postMessage(db, redis, { userId, role: 'pickle', kind: 'text', body: { ...phone }, clientId: replyId });
+        return;
+      }
+    }
     let text: string;
     let system = false;
     let invite = false;

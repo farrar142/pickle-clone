@@ -23,7 +23,7 @@ import {
 import { publishEnvelope, publishEvent } from './bus.js';
 import { closeCall, lockCallSlots, type CallDeps } from './calls.js';
 import { postMessageTx } from './messages.js';
-import { insertRealPhoneCallCard } from './phone.js';
+import { closeSamePhoneCards, insertRealPhoneCallCard } from './phone.js';
 
 export interface RealPhoneConfig {
   sip: Pick<PhoneSipSettings, 'number' | 'numberHashKey'>;
@@ -235,6 +235,7 @@ export async function reaskRealPhone(
       .for('update');
     if (!old) return null;
     await tx.update(phoneCalls).set({ status: 'cancelled', endedAt: o.now }).where(eq(phoneCalls.id, old.id));
+    const closed = await closeSamePhoneCards(tx, { userId: old.userId, phone: old, now: o.now });
     const [made] = await tx
       .insert(phoneCalls)
       .values({
@@ -245,7 +246,7 @@ export async function reaskRealPhone(
       .returning({ id: phoneCalls.id });
     const envs = await insertRealPhoneCallCard(tx, { userId: o.userId, phoneCallId: made!.id, now: o.now, warning: await shortMinutesWarning(tx, o.plan, o.now) });
     const posted = await postMessageTx(tx, { userId: o.userId, role: 'pickle', kind: 'text', body: { text: o.text }, clientId: `phone-night:${old.id}` });
-    return { id: made!.id, envs: posted.env ? [...envs, posted.env] : envs };
+    return { id: made!.id, envs: [...closed.envs, ...envs, ...(posted.env ? [posted.env] : [])] };
   });
   if (!done) return false;
   for (const env of done.envs) await publishEnvelope(redis, o.userId, env);

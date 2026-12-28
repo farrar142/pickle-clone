@@ -1,7 +1,7 @@
 // 실제 전화의 확인 카드·승인·내 번호·다시 걸기(명세 14 §6.4·§14·§18.2). 실제 발신은 없다.
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { cards, pendingActions, phoneCalls, phoneQuestions, phoneUsage, userPhone } from '@pickle/db';
+import { cards, messages, pendingActions, phoneCalls, phoneQuestions, phoneUsage, userPhone } from '@pickle/db';
 import { blockPhoneNumber, phoneAnsweringKey, insertPhoneQuestionCard, insertRealPhoneCallCard, phoneNumberHash, readMyPhoneNumber, unblockPhoneNumber } from '@pickle/events';
 import { loadCallSettings, PHONE_PAST_DATE_TEXT } from '@pickle/protocol';
 import { LoopbackTransport, StubVoiceGateway } from '@pickle/voice/testing';
@@ -212,4 +212,34 @@ describe('실제 전화 API', () => {
     expect((await you.call('POST', `/v1/phone-calls/${old.phoneId}/answer`, { questionId: old.questionId, text: '네' })).statusCode).toBe(409);
     expect(await others(you.id, old.phoneId)).toEqual([]);
   });
+
+  it('같은 상대·용건의 늦은 답 둘은 카드 하나만 남기고, 그 전화를 걸면 남은 물음을 닫는다', async () => {
+    const me = await user(DAY);
+    const first = await question(me.id, DAY - 60_000);
+    const second = await question(me.id, DAY - 60_000);
+    const third = await question(me.id, DAY - 60_000);
+    for (const q of [first, second]) expect((await me.call('POST', `/v1/phone-calls/${q.phoneId}/answer`, { questionId: q.questionId, text: '그렇게 해요' })).statusCode).toBe(204);
+    const open = await h.t.db.select().from(pendingActions).where(and(eq(pendingActions.userId, me.id), eq(pendingActions.state, 'open')));
+    expect(open).toHaveLength(1);
+    expect((await me.call('POST', `/v1/actions/${open[0]!.id}/approve`, { version: open[0]!.version, cardVersion: 3, shareNumber: false, when: 'now' })).statusCode).toBe(204);
+    const [left] = await h.t.db.select().from(phoneQuestions).where(eq(phoneQuestions.id, third.questionId));
+    expect(left!.status).toBe('expired');
+  });
+
+  it('직접 끊은 전화는 채팅에 남고 열린 물음은 닫힌다. 목록에는 짧은 결과가 있다', async () => {
+    const me = await user(DAY);
+    const q = await question(me.id, DAY);
+    await h.t.db.update(phoneCalls).set({ status: 'dialing', calledAt: new Date(DAY) }).where(eq(phoneCalls.id, q.phoneId));
+    expect((await me.call('POST', `/v1/phone-calls/${q.phoneId}/end`)).statusCode).toBe(204);
+    const [said] = await h.t.db.select().from(messages).where(and(eq(messages.userId, me.id), eq(messages.kind, 'text')));
+    expect((said!.body as { text: string }).text).toBe('바른치과 · 연결되기 전에 직접 끊었어요.');
+    const [asked] = await h.t.db.select().from(phoneQuestions).where(eq(phoneQuestions.id, q.questionId));
+    expect(asked!.status).toBe('expired');
+    const booked = await question(me.id, DAY);
+    await h.t.db.update(phoneCalls).set({ calledAt: new Date(DAY - 1000), result: { outcome: 'done', agreed: 'yes' } }).where(eq(phoneCalls.id, booked.phoneId));
+    const listed = (await me.call('GET', '/v1/phone-calls')).json().phoneCalls as Array<{ id: string; resultLabel: string | null }>;
+    expect(listed.map((p) => [p.id, p.resultLabel])).toEqual([[q.phoneId, '취소'], [booked.phoneId, '예약됨']]);
+  });
+
 });
+

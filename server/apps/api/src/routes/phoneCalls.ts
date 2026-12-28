@@ -3,13 +3,14 @@
 import { and, asc, desc, eq, isNotNull, isNull, ne, or, sql } from 'drizzle-orm';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { calls, pendingActions, phoneBlocks, phoneCalls, phoneInbound, phoneInboundLines, phoneLines, phoneQuestions, type DbExecutor } from '@pickle/db';
-import { closeCall, closePhoneAction, eraseInbound, hangupInbound, insertPhoneCallCard, insertRealPhoneCallCard, lockPhoneAction, patchPhoneQuestionCard, publishEnvelope, publishEvent, shortMinutesWarning, type Envelope } from '@pickle/events';
+import { closeCall, closePhoneAction, eraseInbound, hangupInbound, insertPhoneCallCard, insertRealPhoneCallCard, expirePhoneQuestions, lockPhoneAction, patchPhoneQuestionCard, postMessageTx, publishEnvelope, publishEvent, shortMinutesWarning, type Envelope } from '@pickle/events';
 import {
   checkPhoneNumber,
   formatPhoneNumber,
   isPracticePhone,
   phoneBlockedText,
   realPhoneHeardText,
+  phoneResultLabel,
   realPhoneResultText,
   realPhoneRows,
   type CallJoinResponse,
@@ -41,6 +42,15 @@ const inProgress = () => new ApiError(409, 'call_active', '통화 중에는 지�
 
 type Row = typeof phoneCalls.$inferSelect;
 
+/** 주인이 끊은 실제 전화의 채팅 글. 이미 끝났거나 걸기 전 카드면 null. */
+function stoppedText(r: Row): string | null {
+  if (r.status === 'scheduled' || r.status === 'queued') return `${r.label} · 직접 취소해 걸지 않았어요.`;
+  if (r.status === 'calling' || r.status === 'dialing') return `${r.label} · 연결되기 전에 직접 끊었어요.`;
+  if (r.status !== 'active' && r.status !== 'waiting_owner') return null;
+  const unsure = r.kind === 'ask' || r.kind === 'tell' ? '' : ' 확정된 것으로 보지 말고 확인해 주세요.';
+  return `${r.label} · 통화를 직접 끊었어요.${unsure}`;
+}
+
 const toWire = (r: Row): WirePhoneCall => ({
   id: r.id,
   contactId: r.contactId,
@@ -49,6 +59,7 @@ const toWire = (r: Row): WirePhoneCall => ({
   purpose: r.purpose,
   status: r.status,
   result: r.result,
+  resultLabel: phoneResultLabel({ kind: r.kind, status: r.status, result: r.result, answered: !!r.answeredAt }),
   practice: r.practice,
   archived: r.archivedAt !== null,
   number: r.number ? formatPhoneNumber(r.number) : null,
@@ -66,6 +77,7 @@ const inboundWire = ({ call, label, contactId }: { call: typeof phoneInbound.$in
   purpose: '',
   status: 'completed',
   result: null,
+  resultLabel: null,
   practice: false,
   archived: false,
   number: call.number ? formatPhoneNumber(call.number) : null,
@@ -207,7 +219,15 @@ export function registerPhoneCallRoutes(app: FastifyInstance, ctx: AppContext): 
       const before = !card?.cancelled && ['awaiting_approval', 'scheduled', 'queued', 'calling', 'dialing'].includes(phone.status);
       if (before) await tx.update(phoneCalls).set({ status: 'cancelled', endedAt: at }).where(eq(phoneCalls.id, id));
       const hangUp = ['calling', 'dialing', 'active', 'waiting_owner'].includes(phone.status);
-      return { envs: card?.envs ?? [], cancelled: before || !!card?.cancelled, callId: hangUp ? phone.callId : null };
+      const envs: Envelope[] = card?.envs ?? [];
+      // 직접 끊거나 취소한 실제 전화는 채팅에도 남기고, 남은 물음은 닫는다.
+      const said = phone.practice || card?.cancelled ? null : stoppedText(phone);
+      if (said) {
+        const posted = await postMessageTx(tx, { userId, role: 'pickle', kind: 'text', body: { text: said, fromCall: id, record: `[기록] 전화 대행 · ${phone.label} · 직접 끊음` }, clientId: `phone-result:${id}` });
+        if (posted.env) envs.push(posted.env);
+        envs.push(...(await expirePhoneQuestions(tx, { userId, phoneCallId: id })).envs);
+      }
+      return { envs, cancelled: before || !!card?.cancelled, callId: hangUp ? phone.callId : null };
     });
     for (const env of done.envs) await publishEnvelope(redis, userId, env);
     if (done.cancelled) await changed(userId, id, 'cancelled');
