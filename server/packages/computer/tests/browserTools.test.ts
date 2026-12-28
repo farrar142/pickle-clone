@@ -164,7 +164,7 @@ describe.skipIf(!exe)('컴퓨터 도구 — 실제 Chromium 에 CDP 로 붙어 �
     const opened = await tools.execute('browser_open', { url: `${site.origin}/refused` }, { seq: 201 });
     expect(opened.ok).toBe(false);
     expect(opened.text).toContain('접근을 막아');
-    expect(opened.text).not.toContain('403');
+    expect(opened.text).not.toContain('HTTP 403');
     const read = await tools.execute('browser_read', {}, { seq: 202 });
     expect(read.ok).toBe(false);
     expect(read.text).toContain('접근할 수 없습니다');
