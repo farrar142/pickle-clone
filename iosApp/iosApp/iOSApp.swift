@@ -11,7 +11,8 @@ struct iOSApp: App {
         appVersion: setting("CFBundleShortVersionString"),
         model: UIDevice.current.model,
         phoneKey: developmentPhoneKey(),
-        newCallEngine: { LiveKitCallEngine() }
+        newCallEngine: { LiveKitCallEngine() },
+        allowRemoteHttp: isDeviceTest
     )
 
     var body: some Scene {
@@ -42,6 +43,13 @@ private func setting(_ key: String) -> String {
 private let isDebug = true
 #else
 private let isDebug = false
+#endif
+
+// `DeviceTest.xcconfig` 로 지은 실기기 시험 빌드.
+#if DEBUG && PICKLE_DEVICE_TEST
+private let isDeviceTest = true
+#else
+private let isDeviceTest = false
 #endif
 
 private func developmentPhoneKey() -> ProtocolPhoneKey? {
