@@ -1,4 +1,4 @@
-import { checkLlmConfig, loadModelProviders, providerRouting, readerProviders } from '@pickle/agent';
+import { checkLlmConfig, createModelRouter, loadLlmConfig, loadModelProviders, phoneContentAllowed, pickRouter, providerRouting, readerProviders } from '@pickle/agent';
 import { createDb, databaseUrlFromEnv, isPcTask } from '@pickle/db';
 import { createPeerTasks, createRedis, openStagingModels } from '@pickle/events';
 import { loadCallSettings, loadConnectSettings } from '@pickle/protocol';
@@ -32,13 +32,15 @@ const vault = secrets && logs && store ? { secrets, logs, loginStates: new NodeL
 // 읽는 모델이 없는 사용자에게는 메일·일정 연결을 열지 않는다. worker 와 같은 env 를 본다.
 const connect = loadConnectSettings(process.env);
 const stagingModels = await openStagingModels(process.env, redis);
-const routing = providerRouting(loadModelProviders(process.env, { staging: stagingModels }).providers);
+const models = loadModelProviders(process.env, { staging: stagingModels });
+const routing = providerRouting(models.providers);
+const router = createModelRouter(loadLlmConfig(), { providers: models.providers });
 const canRead = (userId: string) => readerProviders(routing, userId, connect.personalDataProviders).length > 0;
 const calls = loadCallSettings(process.env);
 if (calls.phoneInvalid.length > 0) console.warn(`[phone] 회선 값이 빠졌거나 틀려 전화를 끕니다: ${calls.phoneInvalid.join(', ')}`);
 // 통화가 꺼져 있으면 방·게이트웨이를 넘기지 않는다(`livekit`·`gateway` 는 켜졌을 때만 있다).
 const voice = calls.livekit && calls.gateway ? { rooms: new LiveKitRooms(calls.livekit), voiceGateway: new HttpVoiceGateway(calls.gateway) } : {};
-const app = buildApp({ stagingModels, calls, ...voice, connect, canRead,  db: handle.db, config, redis, ...(store ? { store } : {}), ...(vault ? { vault } : {}), setupQueue: queues.setupQueue, chatQueue: queues.chatQueue, computerQueue: queues.computerQueue, connectQueue: queues.connect, scheduleQueue: queues.schedule, automationQueue: queues.automations, voiceQueue: queues.voice, phoneQueue: queues.phone, noticeQueue: queues.notice, noticeMailQueue: queues.noticeMail, noticeMails: (run) => startNoticeMailWorker(redis, run), peer: { transport: queues.peerTransport, tasks: createPeerTasks({ computerQueue: queues.computerQueue }), changed: queues.peerChanged } });
+const app = buildApp({ stagingModels, calls, phoneContent: (userId, content) => phoneContentAllowed(pickRouter(router, userId).router, content), ...voice, connect, canRead,  db: handle.db, config, redis, ...(store ? { store } : {}), ...(vault ? { vault } : {}), setupQueue: queues.setupQueue, chatQueue: queues.chatQueue, computerQueue: queues.computerQueue, connectQueue: queues.connect, scheduleQueue: queues.schedule, automationQueue: queues.automations, voiceQueue: queues.voice, phoneQueue: queues.phone, noticeQueue: queues.notice, noticeMailQueue: queues.noticeMail, noticeMails: (run) => startNoticeMailWorker(redis, run), peer: { transport: queues.peerTransport, tasks: createPeerTasks({ computerQueue: queues.computerQueue }), changed: queues.peerChanged } });
 await assertSubjectKeys(handle.db, config);
 await app.listen({ host, port });
 void countLockedOutUsers(handle.db, config.loginMethods)

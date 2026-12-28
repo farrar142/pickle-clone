@@ -1,6 +1,6 @@
 // 음성 에이전트(`voice` 명령, 명세 07 §3). `voice` 큐의 통화마다 방에 들어가 듣고 말한다.
 import { Worker } from 'bullmq';
-import { createModelRouter, loadLlmConfig, loadModelProviders, withModelPurpose } from '@pickle/agent';
+import { createModelRouter, loadLlmConfig, loadModelProviders, withModelPurpose, errorKind } from '@pickle/agent';
 import { createDb, databaseUrlFromEnv } from '@pickle/db';
 import { callSayChannel, createRedis, Subscriber, subscriberConnection, openStagingModels } from '@pickle/events';
 import { loadCallSettings } from '@pickle/protocol';
@@ -80,7 +80,7 @@ if (!settings.enabled) {
     // 죽은 에이전트의 통화는 api 의 청소가 닫는다. 다시 들어가지 않는다.
     maxStalledCount: 0,
   });
-  worker.on('error', (e) => console.error('[voice] 큐 오류', e.message));
+  worker.on('error', (e) => console.error('[voice] 큐 오류', errorKind(e)));
 
   for (const sig of ['SIGTERM', 'SIGINT'] as const) {
     process.once(sig, () => {
@@ -95,7 +95,7 @@ if (!settings.enabled) {
         await handle.close();
         process.exit(0);
       })().catch((e) => {
-        console.error('[voice] 종료 실패', e);
+        console.error('[voice] 종료 실패', errorKind(e));
         process.exit(1);
       });
     });

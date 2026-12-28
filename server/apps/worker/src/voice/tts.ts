@@ -1,4 +1,5 @@
 // 쓸 합성을 고른다. 바깥 합성(Edge TTS)이 막히거나 느리면 mac 으로 갈아탄다(명세 07 §10).
+import { errorKind } from '@pickle/agent';
 import type { CallSettings } from '@pickle/protocol';
 import type { TextToSpeech, Voice } from '@pickle/voice';
 import { PHRASES } from './conversation.js';
@@ -76,7 +77,7 @@ export class FallbackTextToSpeech implements TextToSpeech {
       } catch (e) {
         if (signal.aborted) return;
         this.fellBack = true;
-        console.warn(JSON.stringify({ event: 'voice_tts_fallback', kind: sentenceKind(text), error: e instanceof Error ? e.message : String(e) }));
+        console.warn(JSON.stringify({ event: 'voice_tts_fallback', kind: sentenceKind(text), ...errorKind(e) }));
       } finally {
         attempt.abort();
         // 멈춘 흐름을 기다리지 않는다.

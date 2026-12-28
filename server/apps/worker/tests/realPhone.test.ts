@@ -2,11 +2,11 @@
 import { and, asc, eq, ne } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { calls, cards, messages, phoneBlocks, phoneCalls, phoneUsage } from '@pickle/db';
-import { blockPhoneNumber, forgetBlockEvidence, markPhoneDialed, phoneMinutes, phoneNumberHash, settlePhoneUsage } from '@pickle/events';
+import { blockPhoneNumber, forgetBlockEvidence, insertPhoneCallCard, markPhoneDialed, phoneMinutes, phoneNumberHash, settlePhoneUsage } from '@pickle/events';
 import { loadCallSettings, PHONE_NIGHT_CARD_TEXT, PHONE_NOT_CONNECTED_TEXT } from '@pickle/protocol';
 import { StubVoiceGateway } from '@pickle/voice/testing';
 import type { FeatureDeps } from '../src/feature.js';
-import { phoneFeature } from '../src/voice/phoneFeature.js';
+import { MODE_CHANGED_TEXT, phoneFeature } from '../src/voice/phoneFeature.js';
 import { createEnv, newSettingUser, type Env } from './helpers.js';
 
 const env = {
@@ -137,6 +137,19 @@ describe('실제 전화 걸기', () => {
     expect(await e.t.db.select().from(cards).where(eq(cards.userId, night.userId))).toMatchObject([{ state: { when: 'morning', approveLabel: '아침 8시에 걸기' } }]);
     expect(await texts(night.userId)).toEqual([PHONE_NIGHT_CARD_TEXT]);
     expect(await usage()).toEqual([]);
+  });
+
+  it('전화 방식이 바뀌면 다른 방식의 열린 카드·줄·예약만 닫는다', async () => {
+    const card = await phone({ practice: true, status: 'awaiting_approval' });
+    await e.t.db.transaction((tx) => insertPhoneCallCard(tx, { userId: card.userId, phoneCallId: card.id, values: { label: '치과', purpose: '묻기', terms: {}, disclose: [] }, now: clock }));
+    const waiting = await phone({ practice: true, status: 'queued' });
+    const booked = await phone({ practice: true, status: 'scheduled', scheduledAt: clock });
+    const real = await phone({ status: 'scheduled', scheduledAt: kst('2026-12-24T08:00:00') });
+    await feature.sweep!(deps);
+    for (const p of [card, waiting, booked]) expect((await row(p)).status).toBe('cancelled');
+    expect((await row(real)).status).toBe('scheduled');
+    expect(await texts(waiting.userId)).toEqual([MODE_CHANGED_TEXT]);
+    expect(await e.t.db.select().from(cards).where(eq(cards.userId, card.userId))).toMatchObject([{ state: { statusText: MODE_CHANGED_TEXT } }]);
   });
 
   it('아침 8시에 승인한 순서로 줄 서고 앞 전화부터 건다', async () => {

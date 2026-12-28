@@ -112,6 +112,17 @@ describe('사용 장부 청소', () => {
     expect(await markPhoneDialed(h.t.db, { callId: c.callId, now: new Date(h.clock.now) }, plan)).toBe(false);
   });
 
+  it('통화 중에 에이전트가 죽어도 정산하고 전화를 닫는다', async () => {
+    const c = await dialing();
+    await enqueue(c.callId);
+    const running = await agent(c.callId);
+    await markPhoneDialed(h.t.db, { callId: c.callId, now: new Date(h.clock.now) }, plan);
+    await h.t.db.update(calls).set({ status: 'active' }).where(eq(calls.id, c.callId));
+    await running.die();
+    await later();
+    expect(await state(c)).toMatchObject({ usage: { billedMinutes: 5 }, call: 'ended', phone: 'failed' });
+  });
+
   it('통화는 닫혔는데 정산 전에 죽어도 정산한다', async () => {
     const c = await dialing();
     await markPhoneDialed(h.t.db, { callId: c.callId, now: new Date(h.clock.now) }, plan);

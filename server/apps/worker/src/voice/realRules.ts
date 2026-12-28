@@ -25,20 +25,42 @@ const PRESS_RUN_MAX = 5;
 export const ARS_MENU_MAX = 3;
 
 const MENU = /\d\s*번|[일이삼사오육칠팔구영공]\s*번을|눌러\s*(?:주|라)|버튼을\s*눌|메시지를?\s*남겨|삐\s*(?:소리|하는)|음성\s*사서함|녹음/;
-const ANNOUNCE = /연결해\s*드리|상담원|안내\s*(?:방송|멘트|말씀)|고객\s*센터/;
-const TRANSFER = /(?:바꿔|연결해)\s*(?:드릴|드리겠|줄게|드릴게)/;
-const HOLD = /잠시만|잠깐만|잠깐(?:\s|$)|기다려|확인해\s*(?:볼|보|드릴)|확인\s*좀|알아\s*(?:볼|보)\s*(?:게|고)/;
-const WHO = /누구(?:세요|신가요|시죠|신지|시라고)|어디(?:세요|시죠|신가요|라고요)/;
-const HELLO = /^(?:(?:네|예|넵|아|여보세요|안녕하세요|안녕하십니까|감사합니다|말씀하세요|말씀|하세요|[가-힣\s]{0,20}입니다|[가-힣\s]{0,20}이에요|[가-힣\s]{0,20}예요)[\s,.!?~]*)+$/;
+const ANNOUNCE = /연결해\s*드리|상담원|안내\s*(?:방송|멘트|말씀)|고객\s*센터|소리샘|전화를\s*받을\s*수\s*(?:가\s*)?없|통화할\s*수\s*(?:가\s*)?없/;
 
 /** 누르라는 말·녹음을 남기라는 말. 사람의 「바꿔 드릴게요」에는 없다. */
 export const hasMenuMarker = (text: string): boolean => MENU.test(text);
 export const hasAnnounceMarker = (text: string): boolean => MENU.test(text) || ANNOUNCE.test(text);
-export const isTransfer = (text: string): boolean => !MENU.test(text) && TRANSFER.test(text);
-export const asksToWait = (text: string): boolean => text.length <= 40 && HOLD.test(text) && !hasMenuMarker(text);
-export const asksWho = (text: string): boolean => text.length <= 30 && WHO.test(text);
-/** 「네」「여보세요」「네, ○○입니다」 같은 인사·맞장구. */
-export const isHello = (text: string): boolean => text.trim().length <= 30 && HELLO.test(text.trim());
+
+// 모델 없이 처리하는 말은 말 전체가 아래 꼴일 때뿐이다. 그 밖의 말은 모두 모델이 본다.
+/** 문장 부호를 지우고 낱말 사이를 한 칸으로. */
+const plain = (text: string) => text.replace(/[,.!?~…]+/g, ' ').replace(/\s+/g, ' ').trim();
+const FILLER = '(?:네|예|넵|아)';
+const GREET = `(?:${FILLER}|여보세요|안녕하세요|안녕하십니까|감사합니다|말씀 ?하세요|말씀)`;
+const PLACE = '(?:치과|의원|병원|약국|식당|가든|회관|횟집|갈비|국밥|분식|반점|카페|커피|베이커리|제과|미용실|헤어|살롱|네일|호텔|펜션|모텔|학원|지점)';
+const NAME = `(?:[가-힣A-Za-z0-9]*${PLACE}|[가-힣A-Za-z0-9]*[^은는인닌던을를에서 ] ${PLACE})`;
+const SELF = '(?:입니다|이에요|예요)';
+const HELLO = new RegExp(`^(?:${GREET} )*(?:(?:여기(?:는)? )?${NAME}${SELF}(?: ${GREET})*|${GREET})$`);
+const TARGET = '(?:담당자?|사장|원장|실장|점장|직원|선생|분)(?:님)?(?:으로|에게|한테|을|를)?';
+const PASS = '(?:바꿔|연결해) ?(?:드릴게요?|드릴께요|드리겠습니다|줄게요|드릴게)';
+const HOLD_ON = `(?:${FILLER}|잠시만요?|잠깐만요?)`;
+const TRANSFER = new RegExp(`^(?:${HOLD_ON} )*(?:${TARGET} )*${PASS}(?: ${HOLD_ON})*$`);
+const HOLD = '(?:잠시만요?|잠깐만요?|(?:(?:잠시|잠깐|조금)만? )?기다려 ?(?:주세요|주시겠어요|주실래요)|확인해 ?(?:볼게요|보겠습니다|드릴게요|드리겠습니다)|확인 ?좀 ?(?:할게요|해 ?볼게요)|알아 ?(?:볼게요|보겠습니다))';
+const WAIT = new RegExp(`^(?:${FILLER} )*${HOLD}(?: (?:${HOLD}|${FILLER}))*$`);
+const WHO = new RegExp(`^(?:(?:${FILLER}|여보세요|근데|그런데|실례지만) )*(?:누구|어디)(?:세요|신가요|시죠|신지요?|시라고요?|라고요)$`);
+
+export const isTransfer = (text: string): boolean => TRANSFER.test(plain(text));
+export const asksToWait = (text: string): boolean => WAIT.test(plain(text));
+export const asksWho = (text: string): boolean => WHO.test(plain(text));
+
+/** 「네」「여보세요」「네, ○○치과입니다」 같은 짧은 인사. [label] 은 전화한 곳의 이름이다. */
+export function isHello(text: string, label = ''): boolean {
+  let said = plain(text);
+  if (said.length > 30) return false;
+  const name = label.replace(/\s+/g, '');
+  // 전화한 곳의 이름을 댄 말은 업종 낱말이 없어도 인사다.
+  if (name.length >= 2) said = said.replace(new RegExp([...name].map((c) => c.replace(/[^\p{L}\p{N}]/u, '\\$&')).join(' ?'), 'u'), '치과');
+  return HELLO.test(said);
+}
 
 export interface ConfirmValues {
   date?: string;
@@ -139,12 +161,22 @@ export function mergeProposed(terms: PhoneTerms, proposed: ConfirmValues): Phone
   return out;
 }
 
+const RRN = /^\d{2}(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])[1-8]\d{6}$/;
+/** 이어진 숫자의 끝이 카드번호·주민등록번호 꼴인가. */
+function secretShape(digits: string): boolean {
+  for (let n = 13; n <= Math.min(19, digits.length); n++) {
+    const tail = digits.slice(-n);
+    if (maskCardNumbers(tail) !== tail || RRN.test(tail)) return true;
+  }
+  return false;
+}
+
 /** `send_dtmf` 를 눌러도 되는가. [run] 은 상대 말 없이 이어 누른 것, [all] 은 이 통화에서 누른 것 전부. */
 export function canPress(o: { digit: string; run: string; all: string; withheld: string | null }): boolean {
   if (!/^[0-9*#]$/.test(o.digit) || o.all.length >= PRESS_MAX) return false;
   const run = (o.run + o.digit).replace(/\D/g, '');
   const all = (o.all + o.digit).replace(/\D/g, '');
-  if (run.length > PRESS_RUN_MAX || maskCardNumbers(run) !== run) return false;
+  if (run.length > PRESS_RUN_MAX || secretShape(all)) return false;
   return !o.withheld || !all.includes(o.withheld);
 }
 
