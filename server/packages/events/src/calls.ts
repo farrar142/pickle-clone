@@ -71,7 +71,7 @@ export async function heartbeatCall(db: DbExecutor, callId: string, now: number)
 }
 
 /** 통화 중이던 대행 전화까지 「연결 실패」로 닫는 까닭. 나머지는 「통화 종료」(`cut`)다. */
-const BROKEN: ReadonlySet<CallEndReason> = new Set(['agent_lost', 'restart', 'voice_unavailable']);
+const BROKEN: ReadonlySet<CallEndReason> = new Set(['agent_lost', 'restart', 'voice_unavailable', 'not_joined']);
 
 /**
  * 통화를 닫는 모든 길. 그 통화의 대행 전화도 닫고(받기 전이면 「연결 실패」, 통화 중이면 `cut`) 방을 지운다.

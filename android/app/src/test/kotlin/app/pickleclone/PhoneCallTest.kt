@@ -110,7 +110,8 @@ class PhoneCallTest {
 
             override suspend fun decline(id: String): ApiResult<Unit> = ApiResult.Ok(Unit).also { sent += "decline $id" }
 
-            override suspend fun end(id: String): ApiResult<Unit> = ApiResult.Ok(Unit).also { sent += "end $id" }
+            override suspend fun end(id: String, notJoined: Boolean): ApiResult<Unit> =
+                ApiResult.Ok(Unit).also { sent += if (notJoined) "end $id not_joined" else "end $id" }
 
             override suspend fun script(id: String, script: String): ApiResult<Unit> = ApiResult.Ok(Unit).also { sent += "script $id $script" }
         },
@@ -282,6 +283,23 @@ class PhoneCallTest {
         }
         rule.onNodeWithText("이미 끝난 전화예요").assertExists()
         rule.runOnIdle { assertNull(phone.record.value) }
+    }
+
+    @Test
+    fun 연결되기_전에_끊으면_not_joined_로_알린다() {
+        ringing()
+        rule.onNodeWithText("받기").performClick()
+        rule.onNodeWithText("끊기").performClick()
+        rule.runOnIdle { assertEquals(listOf("pick-up p1", "end p1 not_joined"), sent) }
+    }
+
+    @Test
+    fun 방에_들어온_뒤_연결에_실패하면_not_joined_로_끝낸다() {
+        ringing()
+        rule.onNodeWithText("받기").performClick()
+        rule.runOnIdle { transport.onEvent(TransportEvent.Disconnected) }
+        rule.onNodeWithText("통화를 연결하지 못했어요").assertExists()
+        rule.runOnIdle { assertEquals(listOf("pick-up p1", "end p1 not_joined"), sent) }
     }
 
     @Test

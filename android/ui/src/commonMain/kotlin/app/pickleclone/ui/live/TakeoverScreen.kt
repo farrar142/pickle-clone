@@ -1,5 +1,6 @@
 package app.pickleclone.ui.live
 
+import app.pickleclone.designsystem.ClearFocusOnShow
 import org.jetbrains.compose.resources.stringResource
 import app.pickleclone.ui.elapsedMillis
 import app.pickleclone.ui.BackHandler
@@ -146,6 +147,7 @@ internal fun TakeoverScreen(
     onAnswer: (done: Boolean) -> Unit,
 ) {
     SecureScreen()
+    ClearFocusOnShow()
     BackHandler(onBack = onBack)
     val scope = rememberCoroutineScope()
     var mode by remember { mutableStateOf(PointerMode.Direct) }

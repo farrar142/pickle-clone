@@ -60,7 +60,7 @@ fun callEntry(
 
         override suspend fun decline(id: String) = sessions.authorized { api.declinePhoneCall(it, id) }
 
-        override suspend fun end(id: String) = sessions.authorized { api.endPhoneCall(it, id) }
+        override suspend fun end(id: String, notJoined: Boolean) = sessions.authorized { api.endPhoneCall(it, id, notJoined) }
 
         override suspend fun script(id: String, script: String) = sessions.authorized { api.choosePhoneScript(it, id, script) }
     }

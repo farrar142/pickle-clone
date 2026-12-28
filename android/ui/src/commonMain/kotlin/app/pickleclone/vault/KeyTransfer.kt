@@ -277,6 +277,7 @@ class KeySender(
     private val link: ProximityLink,
     private val signals: Flow<TransferSignal>,
     private val foreground: StateFlow<Boolean>,
+    private val pause: suspend (Long) -> Unit = { delay(it) },
 ) {
     private val _state = MutableStateFlow<SendState>(SendState.Scanning)
     val state: StateFlow<SendState> = _state
@@ -330,6 +331,8 @@ class KeySender(
                 val listening = launch(start = CoroutineStart.UNDISPATCHED) {
                     signals.collect { if (it is TransferSignal.Changed && it.change.requestId == qr.requestId && it.change.state == "cancelled") cancelled.complete(Unit) }
                 }
+                // 만료는 서버가 알리지 않는다. 선점한 때부터 재어 「보내기」를 기다리지 않고 끝낸다.
+                val expiry = launch { pause(CLAIMED_WAIT_MS); cancelled.complete(Unit) }
                 try {
                     val proof = async { verify(qr) }
                     val verified: Pair<ByteArray?, SendState?> = select {
@@ -354,6 +357,7 @@ class KeySender(
                     }
                 } finally {
                     listening.cancel()
+                    expiry.cancel()
                 }
             }
         } finally {

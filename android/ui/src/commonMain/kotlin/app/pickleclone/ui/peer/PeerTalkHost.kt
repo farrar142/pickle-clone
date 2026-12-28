@@ -1,5 +1,6 @@
 package app.pickleclone.ui.peer
 
+import app.pickleclone.designsystem.ClearFocusOnShow
 import app.pickleclone.ui.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -121,6 +122,7 @@ private data class Rejecting(val proposalId: String, val version: Int, val actio
 /** 채팅 위를 다 덮는 화면. */
 @Composable
 private fun OverChat(content: @Composable () -> Unit) {
+    ClearFocusOnShow()
     Box(
         Modifier
             .fillMaxSize()

@@ -300,7 +300,7 @@ class PhoneRecordsTest {
 
                 override suspend fun decline(id: String) = ApiResult.Ok(Unit)
 
-                override suspend fun end(id: String) = ApiResult.Ok(Unit)
+                override suspend fun end(id: String, notJoined: Boolean) = ApiResult.Ok(Unit)
 
                 override suspend fun script(id: String, script: String) = ApiResult.Ok(Unit)
             },

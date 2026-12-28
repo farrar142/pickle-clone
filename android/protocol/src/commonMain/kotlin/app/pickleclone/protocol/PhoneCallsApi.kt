@@ -70,9 +70,9 @@ suspend fun PickleApi.pickUpPhoneCall(accessToken: String, id: String): ApiResul
 suspend fun PickleApi.declinePhoneCall(accessToken: String, id: String): ApiResult<Unit> =
     post("v1/phone-calls/$id/decline", "{}", accessToken) { }
 
-/** 끊기. 끝난 전화에 다시 불러도 된다. */
-suspend fun PickleApi.endPhoneCall(accessToken: String, id: String): ApiResult<Unit> =
-    post("v1/phone-calls/$id/end", "{}", accessToken) { }
+/** 끊기. 끝난 전화에 다시 불러도 된다. [notJoined] 는 연결되기 전에 끝난 전화다. */
+suspend fun PickleApi.endPhoneCall(accessToken: String, id: String, notJoined: Boolean = false): ApiResult<Unit> =
+    post("v1/phone-calls/$id/end", if (notJoined) """{"reason":"not_joined"}""" else "{}", accessToken) { }
 
 /** [script] 는 `accept`·`other_time`·`deposit`·`unknown`·`hangup`. */
 suspend fun PickleApi.choosePhoneScript(accessToken: String, id: String, script: String): ApiResult<Unit> =

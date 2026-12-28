@@ -79,6 +79,15 @@ describe('연습 전화 API', () => {
     expect(await row(p.id)).toMatchObject({ status: 'failed', outcome: null, result: null });
   });
 
+  it('방에 들어온 앱이 연결에 실패해 not_joined 로 끊으면 연결 실패다', async () => {
+    const me = await user();
+    const p = await phone(me.id, 'calling');
+    await me.call('POST', `/v1/phone-calls/${p.id}/pick-up`);
+    await activateCall({ db: h.t.db, redis: h.redis }, p.callId!, h.clock.now);
+    expect((await me.call('POST', `/v1/phone-calls/${p.id}/end`, { reason: 'not_joined' })).statusCode).toBe(204);
+    expect(await row(p.id)).toMatchObject({ status: 'failed', outcome: null, result: null });
+  });
+
   it('질문이 열린 채 끊으면 질문 카드도 닫힌다', async () => {
     const me = await user();
     const p = await phone(me.id, 'calling');

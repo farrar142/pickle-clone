@@ -14,6 +14,7 @@ import app.pickleclone.vault.TransferKeyPair
 import app.pickleclone.vault.TransferQr
 import app.pickleclone.vault.TransferSignal
 import app.pickleclone.vault.proveNearby
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
@@ -249,6 +250,24 @@ class KeyTransferTest {
         assertEquals(SendState.Blocked(ProximityException.Reason.UNSUPPORTED), sender.state.value)
         assertEquals(List(2) { "/v1/vault/transfers/req-9" }, deleted())
         assertNull(transfers.sealed)
+    }
+
+    @Test
+    fun `확인 화면에서 요청이 만료되면 누르지 않아도 끝났다고 알린다`() = run {
+        assertNull(holder().createKey())
+        val keys = TransferKeyPair()
+        val qr = TransferQr("req-9", FakeVault.USER, keys.publicKey).encode()
+        val expiry = CompletableDeferred<Unit>()
+        val sender = KeySender(holder(), link, transfers.signals, front) { expiry.await() }
+        val sending = async { sender.run { qr } }
+        val proving = launch { link.proveNearby(keys, "req-9") {} }
+        sender.state.first { it is SendState.Confirm && it.nearby }
+        proving.join()
+        expiry.complete(Unit)
+        withTimeout(2_000) { sending.await() }
+        assertEquals(SendState.Failed(SendFailure.ENDED), sender.state.value)
+        assertNull(transfers.sealed)
+        keys.close()
     }
 
     @Test
