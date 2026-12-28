@@ -1,6 +1,6 @@
 // 연습 전화 걸기: `phone_call` 도구, 허락 카드, `phone` 큐, 하루 횟수, 정리(명세 07 §5·§8, #518).
 import { and, eq, inArray, isNull, lte, ne, sql } from 'drizzle-orm';
-import { calls, contacts, messages, pendingActions, phoneCalls, phoneQuestions, pickles } from '@pickle/db';
+import { calls, contacts, messages, pendingActions, phoneCalls, phoneInbound, phoneQuestions, pickles } from '@pickle/db';
 import { PHONE_CALL, phoneCallToolSet, type AgentCall } from '@pickle/agent';
 import {
   closeCall,
@@ -25,6 +25,7 @@ import { HttpVoiceGateway, type VoiceGateway } from '@pickle/voice';
 import type { ChatToolContext, ChatToolResult, FeatureDeps } from '../feature.js';
 import type { CallFeature, CallFeatureOptions } from './feature.js';
 import { ASKING_PUSH_BODY, postPhoneResult, ringPushBody, unreportedPhones } from './phoneResult.js';
+import { sweepInbound } from './inboundResult.js';
 import { realDialer } from './realPhone.js';
 import { REAL_PHONE_TITLE } from './realPhoneResult.js';
 import { realPhoneTools } from './realPhoneTools.js';
@@ -286,6 +287,9 @@ export function phoneFeature(opts: CallFeatureOptions & { gateway?: VoiceGateway
     },
 
     async phoneJob(deps, job) {
+      // 걸어 온 전화의 job 은 `phoneCallId` 자리에 `phone_inbound.id` 가 온다.
+      const [received] = await deps.db.select({ id: phoneInbound.id }).from(phoneInbound).where(eq(phoneInbound.id, job.phoneCallId));
+      if (received) return sweepInbound(deps);
       const [phone] = await deps.db
         .select({ status: phoneCalls.status, practice: phoneCalls.practice })
         .from(phoneCalls)
@@ -334,6 +338,7 @@ export function phoneFeature(opts: CallFeatureOptions & { gateway?: VoiceGateway
         else if (queuedAt && now.getTime() - queuedAt.getTime() >= CALL_LIMITS.phoneQueueMs) await fail(deps, { phoneCallId, userId }, 'queued');
       }
       await real?.sweep(deps);
+      await sweepInbound(deps);
       await expireOldQuestions(deps);
       // 에이전트가 죽어 api 가 닫은 전화도 결과는 남는다.
       for (const job of await unreportedPhones(deps.db, now)) await postPhoneResult(deps, job);

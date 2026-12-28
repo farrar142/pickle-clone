@@ -37,6 +37,7 @@ async function joinRoom(url: string, jwt: string): Promise<RoomSession & { onMut
   const participant: Array<(identity: string, joined: boolean) => void> = [];
   const audio: Array<(pcm: Int16Array, identity: string) => void> = [];
   const muted: Array<() => void> = [];
+  const status: Array<(identity: string, status: string) => void> = [];
   const read = async (track: RemoteTrack, identity: string, isMuted: () => boolean) => {
     for await (const frame of new AudioStream(track, { sampleRate: STT_SAMPLE_RATE, numChannels: 1 })) {
       // 음소거한 트랙은 무음이 올 수 있다. 침묵으로 세지 않게 버린다.
@@ -49,6 +50,10 @@ async function joinRoom(url: string, jwt: string): Promise<RoomSession & { onMut
   });
   room.on(RoomEvent.TrackMuted, () => {
     for (const l of muted) l();
+  });
+  room.on(RoomEvent.ParticipantAttributesChanged, (changed, p) => {
+    const value = changed['sip.callStatus'];
+    if (value) for (const l of status) l(p.identity, value);
   });
   room.on(RoomEvent.ParticipantConnected, (p) => {
     for (const l of participant) l(p.identity, true);
@@ -66,6 +71,8 @@ async function joinRoom(url: string, jwt: string): Promise<RoomSession & { onMut
     onParticipant: (listener) => void participant.push(listener),
     onAudio: (listener) => void audio.push(listener),
     onMuted: (listener) => void muted.push(listener),
+    callStatus: (identity) => room.remoteParticipants.get(identity)?.attributes['sip.callStatus'],
+    onCallStatus: (listener) => void status.push(listener),
     async play(frames, signal) {
       let sent = 0;
       const stop = () => source.clearQueue();

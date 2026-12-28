@@ -187,6 +187,8 @@ export interface WirePhoneCall {
   createdAt: string;
   /** 건 시각. 걸기 전이면 null. */
   calledAt: string | null;
+  /** 걸려 온 전화. `number` 는 상대 번호이고 숨겼으면 null. */
+  inbound?: boolean;
 }
 
 export interface WirePhoneLine {

@@ -501,6 +501,8 @@
     <string name="phone_practice_call">연습 전화</string>
     <string name="phone_real">실제</string>
     <string name="phone_real_call">전화 대행</string>
+    <string name="phone_inbound">걸려 옴</string>
+    <string name="phone_inbound_call">걸려 온 전화</string>
     <string name="phone_status_scheduled">예약됨</string>
     <string name="phone_scheduled_at">%1$s에 걸어요</string>
     <string name="phone_number_typed">직접 적어 준 번호</string>

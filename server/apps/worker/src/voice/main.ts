@@ -1,19 +1,21 @@
 // 음성 에이전트(`voice` 명령, 명세 07 §3). `voice` 큐의 통화마다 방에 들어가 듣고 말한다.
-import { Worker } from 'bullmq';
+import { Worker, type Job } from 'bullmq';
 import { createModelRouter, loadLlmConfig, loadModelProviders, withModelPurpose } from '@pickle/agent';
 import { createDb, databaseUrlFromEnv } from '@pickle/db';
 import { callSayChannel, createRedis, Subscriber, subscriberConnection, openStagingModels } from '@pickle/events';
 import { loadCallSettings } from '@pickle/protocol';
-import { createQueues, DEFAULT_PREFIX, QUEUE_VOICE, type VoiceJob } from '@pickle/queues';
+import { createQueues, DEFAULT_PREFIX, QUEUE_VOICE, type InboundVoiceJob, type VoiceJob } from '@pickle/queues';
 import { loadWorkerConfig } from '../config.js';
 import { PhraseCache, runCall, type AgentDeps } from './agent.js';
 import { GatewayStt, GatewayTts } from './gateway.js';
+import { runInbound } from './inboundCall.js';
 import { createLiveKitTransport } from './livekit.js';
 import { createSipLines } from './sipLine.js';
 import { selectTextToSpeech } from './tts.js';
 import { createCallTurn } from './turn.js';
 import { loadSileroVad } from './vad.js';
 
+const INBOUND_RETRY_MS = 5_000;
 const settings = loadCallSettings(process.env);
 if (settings.phoneInvalid.length > 0) console.warn(`[phone] 회선 값이 빠졌거나 틀려 전화를 끕니다: ${settings.phoneInvalid.join(', ')}`);
 console.log(JSON.stringify({ event: 'voice_start', enabled: settings.enabled }));
@@ -38,6 +40,13 @@ if (!settings.enabled) {
   const sipLines = settings.phoneLine === 'sip' ? createSipLines(livekit!, settings.phoneSip!) : null;
   // LiveKit 이 아직 뜨는 중이면 첫 전화 때 다시 만든다. 오류에는 번호·주소가 섞일 수 있어 이름만 남긴다.
   void sipLines?.trunk().catch((e: unknown) => console.warn(JSON.stringify({ event: 'phone_trunk_failed', error: e instanceof Error ? e.name : 'unknown' })));
+  // 수신은 걸려 오기 전에 있어야 해서 될 때까지 다시 한다.
+  const inbound = (): void =>
+    void sipLines?.inbound().catch((e: unknown) => {
+      console.warn(JSON.stringify({ event: 'phone_inbound_setup_failed', error: e instanceof Error ? e.name : 'unknown' }));
+      setTimeout(inbound, INBOUND_RETRY_MS).unref();
+    });
+  inbound();
   const deps: AgentDeps = {
     ...base,
     ...(sipLines ? { sipLine: (room) => sipLines.line(room), realPhone: { plan: settings.phonePlan, numberHashKey: settings.phoneSip!.numberHashKey } } : {}),
@@ -73,7 +82,9 @@ if (!settings.enabled) {
   };
 
   const stopping = new AbortController();
-  const worker = new Worker<VoiceJob>(QUEUE_VOICE, (job) => withModelPurpose('call', () => runCall(deps, job.data, stopping.signal)), {
+  const run = (job: Job<VoiceJob | InboundVoiceJob>) =>
+    job.name === 'inbound' ? runInbound(deps, job.data, stopping.signal) : runCall(deps, job.data as VoiceJob, stopping.signal);
+  const worker = new Worker<VoiceJob | InboundVoiceJob>(QUEUE_VOICE, (job) => withModelPurpose('call', () => run(job)), {
     connection: redis.duplicate(),
     prefix: DEFAULT_PREFIX,
     concurrency: settings.maxConcurrent,

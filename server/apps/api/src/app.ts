@@ -18,6 +18,7 @@ import { registerDevRealModelRoutes } from './routes/devRealModel.js';
 import { registerDevPhoneRoutes } from './routes/devPhone.js';
 import { registerPhoneCallRoutes } from './routes/phoneCalls.js';
 import { registerPhoneTalkRoutes } from './routes/phoneTalk.js';
+import { registerPhoneInboundRoutes } from './routes/phoneInbound.js';
 import { registerConnectionRoutes } from './routes/connections.js';
 import { registerExploreRoutes } from './routes/explore.js';
 import { registerMemoryRoutes } from './routes/memories.js';
@@ -252,6 +253,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   registerDevCallRoutes(app, ctx);
   registerPhoneCallRoutes(app, ctx);
   registerPhoneTalkRoutes(app, ctx);
+  registerPhoneInboundRoutes(app, ctx);
   registerDevPhoneRoutes(app, ctx);
   if (deps.stagingModels) registerDevRealModelRoutes(app, ctx, deps.stagingModels);
   registerPcRoutes(app, ctx);

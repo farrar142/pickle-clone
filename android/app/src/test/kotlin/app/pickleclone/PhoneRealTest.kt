@@ -20,6 +20,7 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -220,6 +221,19 @@ class PhoneRealTest {
         await("채팅에 카드를 올렸어요")
         rule.onNodeWithText("다시 걸기").assertIsNotEnabled()
         assertEquals(1, server.count("/v1/phone-calls/p1/redial"))
+    }
+
+    @Test
+    fun 걸려_온_전화는_다시_걸기_없이_지운다() {
+        server.on("DELETE", "/v1/phone-inbound/p1", "{}")
+        record("completed", ""","inbound":true""")
+        rule.onNodeWithText("걸려 온 전화").assertExists()
+        rule.onNodeWithText("다시 걸기").assertDoesNotExist()
+        rule.onNodeWithText("이름 바꾸기").assertDoesNotExist()
+        shot("phone-inbound-record")
+        rule.onNodeWithText("삭제").performClick()
+        rule.onAllNodes(hasText("삭제")).onLast().performClick()
+        awaitRequest("DELETE", "/v1/phone-inbound/p1")
     }
 
     @Test
