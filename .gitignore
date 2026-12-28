@@ -22,3 +22,5 @@ local.properties
 !android/app/pickle-debug.keystore
 android/.kotlin/
 xcuserdata/
+__pycache__/
+*.pyc

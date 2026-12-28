@@ -182,12 +182,12 @@ export async function insertRealPhoneCallCard(tx: DbExecutor, o: { userId: strin
  * 주인 질문의 `phone-question-card@1`. 카드의 주인 칸을 채우려고 닫힌(`done`) 확인 행을 함께 만든다.
  * payload 에 `phoneCallId` 를 두지 않아 [lockPhoneAction] 은 이 행을 보지 않는다.
  */
-export async function insertPhoneQuestionCard(tx: DbExecutor, o: { userId: string; phoneCallId: string; questionId: string; question: string; proposed?: PhoneTerms; real?: boolean }): Promise<Envelope[]> {
+export async function insertPhoneQuestionCard(tx: DbExecutor, o: { userId: string; phoneCallId: string; questionId: string; question: string; proposed?: PhoneTerms; real?: { answerBy: string } }): Promise<Envelope[]> {
   const [action] = await tx
     .insert(pendingActions)
     .values({ userId: o.userId, kind: 'phone_call', state: 'done', payload: { phoneQuestionId: o.questionId, ...(o.proposed ? { proposed: o.proposed } : {}) } })
     .returning({ id: pendingActions.id });
-  const state: PhoneQuestionCardState = { phoneCallId: o.phoneCallId, questionId: o.questionId, question: o.question, status: 'open', doneText: null };
+  const state: PhoneQuestionCardState = { phoneCallId: o.phoneCallId, questionId: o.questionId, question: o.question, status: 'open', doneText: null, ...(o.real ? { answerBy: o.real.answerBy, agree: !!o.proposed } : {}) };
   return (await insertCard(tx, { userId: o.userId, actionId: action!.id, bundleRef: o.real ? PHONE_REAL_QUESTION_CARD_REF : PHONE_QUESTION_CARD_REF, state })).envs;
 }
 

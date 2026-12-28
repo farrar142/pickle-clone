@@ -312,8 +312,9 @@ describe('조건 밖 제안과 시간', () => {
     expect(await c.read()).toMatchObject({ status: 'completed', outcome: 'needs_owner' });
     const [question] = await e.t.db.select().from(phoneQuestions).where(eq(phoneQuestions.phoneCallId, c.phoneCallId));
     expect(question).toMatchObject({ status: 'open' });
-    const [card] = await e.t.db.select({ bundle: cards.bundleRef, payload: pendingActions.payload }).from(cards).innerJoin(pendingActions, eq(cards.actionId, pendingActions.id)).where(eq(pendingActions.userId, c.userId));
+    const [card] = await e.t.db.select({ bundle: cards.bundleRef, payload: pendingActions.payload, state: cards.state }).from(cards).innerJoin(pendingActions, eq(cards.actionId, pendingActions.id)).where(eq(pendingActions.userId, c.userId));
     expect(card).toMatchObject({ bundle: 'phone-question-card@2', payload: { proposed: { date: '2027-01-02', time: '17:00' } } });
+    expect(card!.state).toMatchObject({ agree: true, answerBy: new Date(question!.createdAt.getTime() + 30_000).toISOString() });
   });
 
   it('잡은 분이 끝나기 전에 끊고 분을 정산한다', async () => {

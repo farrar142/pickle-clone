@@ -1059,6 +1059,8 @@ export const phoneUsage = pgTable(
     /** `calls.id`. voice 작업을 찾는 키. 통화 행이 지워져도 남게 외래 키를 두지 않는다. */
     callId: uuid('call_id').notNull().unique(),
     phoneCallId: uuid('phone_call_id').references(() => phoneCalls.id, { onDelete: 'set null' }),
+    /** 상대 번호의 해시. 전화 기록과 계정을 지워도 남아, 걸어 온 번호의 마지막 발신을 앞 사용자로 넘기지 않는다. */
+    numberHash: text('number_hash'),
     direction: text('direction').$type<'outbound' | 'inbound'>().notNull(),
     periodStart: ts('period_start').notNull(),
     /** 발신만. INVITE CAS 가 `phone_calls` 와 함께 적는다. */
@@ -1097,6 +1099,12 @@ export const phoneInbound = pgTable(
     number: text('number'),
     startedAt: ts('started_at').notNull(),
     endedAt: ts('ended_at'),
+    /** 받은 LiveKit 방. 통화 id(=`id`)와 달라 따로 둔다. */
+    room: text('room'),
+    /** 상대가 다시 걸지 말라고 했다. */
+    refused: boolean('refused').notNull().default(false),
+    /** 주인에게 알림을 보낸 때. */
+    noticedAt: ts('noticed_at'),
   },
   (t) => [index('phone_inbound_user_idx').on(t.userId, t.startedAt)],
 );
