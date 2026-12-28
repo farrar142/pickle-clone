@@ -2,12 +2,12 @@
 import { asc, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { calls, cards, pendingActions, phoneBlocks, phoneCalls, phoneLines, phoneQuestions, phoneUsage, users } from '@pickle/db';
-import { publishEvent } from '@pickle/events';
+import { phoneAnsweringKey, publishEvent } from '@pickle/events';
 import { loadPhoneSettings, type PhoneCallKind, type PhoneTerms } from '@pickle/protocol';
 import type { DialRequest, DialResult, PhoneLine, RoomSession } from '@pickle/voice';
 import { LoopbackTransport, StubSpeechToText, StubTextToSpeech } from '@pickle/voice/testing';
 import { PhraseCache, runCall, type AgentDeps } from '../src/voice/agent.js';
-import { HELLO_CHECK_TEXT, HOLD_TEXT, IDENTITY_TEXT, REAL_CHECK_TEXT, REAL_LATER_TEXT, realGreeting, REFUSED_TEXT, TIME_UP_TEXT } from '../src/voice/realCall.js';
+import { HELLO_CHECK_TEXT, HOLD_TEXT, IDENTITY_TEXT, REAL_CHECK_TEXT, REAL_LATER_TEXT, realGreeting, REAL_BYE_TEXT, REFUSED_TEXT, TIME_UP_TEXT } from '../src/voice/realCall.js';
 import type { PhoneSessionDeps } from '../src/voice/phoneSession.js';
 import { BLOCKED_TEXT } from '../src/voice/text.js';
 import { textReply, toolReply } from './computerHelpers.js';
@@ -550,11 +550,133 @@ describe('전하기와 주인의 답', () => {
     await c.say('5시만 비는데 연락처 있어요');
     await c.waitLine(REAL_CHECK_TEXT);
     await e.t.db.update(phoneQuestions).set({ status: 'answered', answer: '010-1234-5678 로 주세요', answeredAt: NOW }).where(eq(phoneQuestions.phoneCallId, c.phoneCallId));
+    await e.t.db.update(phoneCalls).set({ status: 'active' }).where(eq(phoneCalls.id, c.phoneCallId));
     await publishEvent(e.t.db, e.redis, c.userId, 'phone.changed', { phoneCallId: c.phoneCallId, status: 'active' });
     await c.waitLine('전할게요.');
     expect(c.seen.at(-1)).toContain('[가림] 로 주세요');
     expect(c.seen.at(-1)).not.toContain('5678');
     await c.leave();
     await running;
+  });
+});
+
+describe('상대 이름', () => {
+  it.each(['GS25 역삼-강남점', '카페 A&B', "Kim's 🍜"])('이름이 「%s」 이어도 용건까지 간다', async (label) => {
+    const c = await setup({ row: { label }, model: () => textReply(OPENING) });
+    const { running } = await c.greeted();
+    await c.say('네');
+    await c.waitLine(OPENING);
+    await c.leave();
+    await running;
+  });
+});
+
+describe('안내 낱말이 든 거절', () => {
+  const blocks = (hash: string) => e.t.db.select().from(phoneBlocks).where(eq(phoneBlocks.numberHash, hash));
+
+  it('모델이 종류를 말하지 않아도 거절 분류로 차단한다', async () => {
+    const c = await setup({ row: { numberHash: 'nokind-hash' }, model: () => tool('end_call', { outcome: 'refused' }) });
+    const { running } = await c.answer();
+    await c.say('녹음하는 AI 전화는 다시 하지 마세요');
+    await running;
+    expect((await c.said()).at(-1)).toBe(`pickle:${REFUSED_TEXT}`);
+    expect(await blocks('nokind-hash')).toHaveLength(1);
+  });
+
+  it('거절 분류가 아니라고 하면 차단하지 않는다', async () => {
+    const c = await setup({ row: { numberHash: 'menu-hash' }, model: () => tool('end_call', { outcome: 'refused' }) });
+    const { running } = await c.answer();
+    await c.say('녹음을 원하지 않으면 1번을 눌러 주세요');
+    await running;
+    expect(await c.read()).toMatchObject({ outcome: 'ars_failed' });
+    expect(await blocks('menu-hash')).toEqual([]);
+  });
+});
+
+/** 「4시」에 주인에게 묻는 통화. */
+async function asking(o: Parameters<typeof setup>[0] = {}) {
+  const c = await setup({ model: (last) => (last.includes('주인의 답') ? textReply('전할게요.') : last.includes('4시') ? tool('ask_owner', { question: '4시도 될까요?', proposed: { time: '16:00' } }) : textReply(OPENING)), ...o });
+  const { running } = await c.greeted();
+  await c.say('네');
+  await c.waitLine(OPENING);
+  await c.say('4시는 어떠세요');
+  await c.waitLine(REAL_CHECK_TEXT);
+  return { c, running };
+}
+/** API 가 제때 받은 답. */
+async function answerInTime(c: Awaited<ReturnType<typeof setup>>, answer: string): Promise<void> {
+  await e.t.db.transaction(async (tx) => {
+    await tx.update(phoneQuestions).set({ status: 'answered', answer, answeredAt: NOW }).where(eq(phoneQuestions.phoneCallId, c.phoneCallId));
+    await tx.update(phoneCalls).set({ status: 'active' }).where(eq(phoneCalls.id, c.phoneCallId));
+  });
+}
+const redials = async (c: { userId: string; phoneCallId: string }) =>
+  (await e.t.db.select().from(phoneCalls).where(eq(phoneCalls.userId, c.userId))).filter((p) => p.id !== c.phoneCallId);
+
+describe('받은 답', () => {
+  it('제때 답을 받고 전하기 전에 상대가 끊으면 새 확인 카드가 된다', async () => {
+    const { c, running } = await asking();
+    await answerInTime(c, '그렇게 해요');
+    await c.leave();
+    await running;
+    expect(await redials(c)).toEqual([expect.objectContaining({ status: 'awaiting_approval', terms: { date: '2027-01-02', time: '16:00' } })]);
+  });
+
+  it('상대에게 전한 답은 카드를 만들지 않는다', async () => {
+    const { c, running } = await asking();
+    await answerInTime(c, '5시도 괜찮아요');
+    await publishEvent(e.t.db, e.redis, c.userId, 'phone.changed', { phoneCallId: c.phoneCallId, status: 'active' });
+    await c.waitLine('전할게요.');
+    await c.leave();
+    await running;
+    expect(await redials(c)).toEqual([]);
+  });
+
+  it('마무리 말을 내기 전에 답 창을 닫는다', async () => {
+    let atTimeUp = '';
+    const { c, running } = await asking({ reserved: 1, prepared: false });
+    const synth = c.tts.synth.bind(c.tts);
+    c.tts.synth = (text, voice, signal) =>
+      (async function* () {
+        if (text === TIME_UP_TEXT) atTimeUp = (await c.read()).status;
+        yield* synth(text, voice, signal);
+      })();
+    await c.clock.advance(50_000);
+    await running;
+    expect(atTimeUp).toBe('active');
+  });
+
+  it('시한에 답을 검사하는 중이면 기다렸다가 반영한다', async () => {
+    const { c, running } = await asking();
+    await e.redis.set(phoneAnsweringKey(c.phoneCallId), '1', 'EX', 30);
+    const grace = c.clock.waitFor(10_000);
+    await c.clock.advance(30_000);
+    await grace;
+    await answerInTime(c, '5시도 괜찮아요');
+    await publishEvent(e.t.db, e.redis, c.userId, 'phone.changed', { phoneCallId: c.phoneCallId, status: 'active' });
+    await c.waitLine('전할게요.');
+    await c.leave();
+    await running;
+  });
+});
+
+describe('확정 뒤 끝', () => {
+  it('끝인사 중에 시간이 다 돼도 확정 결과가 남는다', async () => {
+    const c = await setup({ reserved: 1, model: (last) => (last.includes('됩니다') ? tool('confirm_back', BOOK) : last.includes('맞아요') ? tool('end_call', { outcome: 'done', agreed: 'yes' }) : textReply(OPENING)) });
+    const synth = c.tts.synth.bind(c.tts);
+    c.tts.synth = (text, voice, signal) =>
+      (async function* () {
+        if (text === REAL_BYE_TEXT) await c.clock.advance(50_000);
+        yield* synth(text, voice, signal);
+      })();
+    const { running } = await c.greeted();
+    await c.say('네');
+    await c.waitLine(OPENING);
+    await c.say('그럼 됩니다');
+    await c.waitLine(READ_BACK);
+    await c.say('네 맞아요');
+    await running;
+    expect((await c.said()).at(-1)).toBe(`pickle:${TIME_UP_TEXT}`);
+    expect((await c.read()).result).toMatchObject({ outcome: 'done', agreed: 'yes' });
   });
 });

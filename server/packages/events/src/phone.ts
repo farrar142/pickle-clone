@@ -22,6 +22,9 @@ import {
   type PhoneRealCallCardState,
   type PhoneTerms,
   REAL_PHONE_LIMITS,
+  asksForSecret,
+  isSecretFact,
+  maskNumberLike,
 } from '@pickle/protocol';
 import type { Envelope } from './bus.js';
 import { insertCard, patchCardTx } from './cards.js';
@@ -238,4 +241,47 @@ export async function expirePhoneQuestions(tx: DbExecutor, o: { userId: string; 
   const envs: Envelope[] = [];
   for (const { id } of rows) envs.push(...(await patchPhoneQuestionCard(tx, { userId: o.userId, questionId: id, ops })));
   return { expired: rows.length, envs };
+}
+
+const DISCLOSE_MAX = 5;
+const DISCLOSE_ITEM_MAX = 40;
+
+/** 이 전화에 답을 넣은 동안 켜 두는 키. 음성 에이전트는 시한이 지나도 켜져 있으면 잠깐 더 기다린다. */
+export const phoneAnsweringKey = (phoneCallId: string): string => `pickle:phone:answering:${phoneCallId}`;
+
+/**
+ * 실제 전화의 답을 반영한 새 확인 카드를 올린다. 걸지 않는다(명세 14 §8.5). [proposed] 는 답이 동의한 조건이고,
+ * 없으면 답의 글을 번호를 가려 알려 줄 것에 붙인다. 걸 수 있는 번호인지는 부르는 쪽이 본다.
+ */
+export async function insertPhoneRedial(
+  tx: DbExecutor,
+  o: { userId: string; phone: typeof phoneCalls.$inferSelect; answer: string; proposed?: PhoneTerms; at: Date },
+): Promise<{ phoneCallId: string; envs: Envelope[] }> {
+  const { phone } = o;
+  const disclose = phone.disclose as string[];
+  const added = [...maskNumberLike(o.answer)].slice(0, DISCLOSE_ITEM_MAX).join('');
+  const carried = !o.proposed && !asksForSecret(o.answer) && !isSecretFact(o.answer);
+  const [again] = await tx
+    .insert(phoneCalls)
+    .values({
+      userId: o.userId,
+      contactId: phone.contactId,
+      practice: false,
+      kind: phone.kind,
+      label: phone.label,
+      purpose: phone.purpose,
+      existing: phone.existing,
+      terms: o.proposed ?? phone.terms,
+      disclose: carried ? [...disclose, added].slice(-DISCLOSE_MAX) : disclose,
+      shareNumber: phone.shareNumber,
+      number: phone.number,
+      numberSource: phone.numberSource,
+      sourceUrl: phone.sourceUrl,
+      sourceTitle: phone.sourceTitle,
+      numberHash: phone.numberHash,
+      status: 'awaiting_approval',
+      createdAt: o.at,
+    })
+    .returning({ id: phoneCalls.id });
+  return { phoneCallId: again!.id, envs: await insertRealPhoneCallCard(tx, { userId: o.userId, phoneCallId: again!.id, now: o.at }) };
 }

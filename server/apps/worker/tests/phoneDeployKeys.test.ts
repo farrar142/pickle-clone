@@ -139,3 +139,13 @@ describe('LiveKit SIP 로그의 번호 가림', () => {
     expect(out).toContain('status 486');
   });
 });
+
+describe('LiveKit 서버 로그의 번호 가림', () => {
+  it('SIP 로그와 같은 것을 지운다', () => {
+    const program = /awk '([^']+)'/.exec(compose)![1]!;
+    const lines = ['from=010-1234-5678 to=02 345 6789', 'uri sip:+821012345678@sip.test', '(02) 345-6789 status 486'];
+    const out = execFileSync('awk', [program], { input: lines.join('\n'), encoding: 'utf8' });
+    expect(out).not.toMatch(/\d{4}/);
+    expect(out).toContain('status 486');
+  });
+});

@@ -39,6 +39,9 @@ const GREET = `(?:${FILLER}|여보세요|안녕하세요|안녕하십니까|감�
 const PLACE = '(?:치과|의원|병원|약국|식당|가든|회관|횟집|갈비|국밥|분식|반점|카페|커피|베이커리|제과|미용실|헤어|살롱|네일|호텔|펜션|모텔|학원|지점)';
 const NAME = `(?:[가-힣A-Za-z0-9]*${PLACE}|[가-힣A-Za-z0-9]*[^은는인닌던을를에서 ] ${PLACE})`;
 const SELF = '(?:입니다|이에요|예요)';
+/** 인사로 볼 말의 길이(이름을 바꾼 뒤)와 이름을 찾아볼 말의 길이. */
+const HELLO_MAX = 30;
+const HEARD_MAX = 200;
 const HELLO = new RegExp(`^(?:${GREET} )*(?:(?:여기(?:는)? )?${NAME}${SELF}(?: ${GREET})*|${GREET})$`);
 const TARGET = '(?:담당자?|사장|원장|실장|점장|직원|선생|분)(?:님)?(?:으로|에게|한테|을|를)?';
 const PASS = '(?:바꿔|연결해) ?(?:드릴게요?|드릴께요|드리겠습니다|줄게요|드릴게)';
@@ -52,14 +55,38 @@ export const isTransfer = (text: string): boolean => TRANSFER.test(plain(text));
 export const asksToWait = (text: string): boolean => WAIT.test(plain(text));
 export const asksWho = (text: string): boolean => WHO.test(plain(text));
 
+/** 글자와 숫자만. 이름은 웹에서 온 값이라 정규식에 넣지 않고 이 꼴의 문자열로 비교한다. */
+const lettersOnly = (text: string) => text.replace(/[^\p{L}\p{N}]/gu, '').toLowerCase();
+const AFTER_NAME = ['', '입니다', '이에요', '예요'];
+
+/** [said] 에서 전화한 곳의 이름(띄어쓰기·기호는 달라도 된다)을 업종 낱말로 바꾼다. */
+function replaceName(said: string, label: string): string {
+  const name = lettersOnly(label);
+  if (name.length < 2) return said;
+  const words = said.split(' ');
+  for (let from = 0; from < words.length; from++) {
+    let joined = '';
+    for (let to = from; to < words.length && joined.length < name.length; to++) {
+      joined += lettersOnly(words[to]!);
+      const rest = joined.slice(name.length);
+      if (!joined.startsWith(name) || !AFTER_NAME.includes(rest)) continue;
+      // 이름 뒤에 떨어져 온 기호와 「입니다」(「본죽 🍜입니다」)까지 이름으로 친다.
+      let end = to + 1;
+      let tail = rest;
+      while (tail === '' && end < words.length && AFTER_NAME.includes(lettersOnly(words[end]!))) tail = lettersOnly(words[end++]!);
+      return [...words.slice(0, from), `치과${tail}`, ...words.slice(end)].join(' ');
+    }
+  }
+  return said;
+}
+
 /** 「네」「여보세요」「네, ○○치과입니다」 같은 짧은 인사. [label] 은 전화한 곳의 이름이다. */
 export function isHello(text: string, label = ''): boolean {
-  let said = plain(text);
-  if (said.length > 30) return false;
-  const name = label.replace(/\s+/g, '');
+  const heard = plain(text);
+  if (heard.length > HEARD_MAX) return false;
   // 전화한 곳의 이름을 댄 말은 업종 낱말이 없어도 인사다.
-  if (name.length >= 2) said = said.replace(new RegExp([...name].map((c) => c.replace(/[^\p{L}\p{N}]/u, '\\$&')).join(' ?'), 'u'), '치과');
-  return HELLO.test(said);
+  const said = replaceName(heard, label);
+  return said.length <= HELLO_MAX && HELLO.test(said);
 }
 
 export interface ConfirmValues {
@@ -162,6 +189,8 @@ export function mergeProposed(terms: PhoneTerms, proposed: ConfirmValues): Phone
 }
 
 const RRN = /^\d{2}(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])[1-8]\d{6}$/;
+/** 주민등록번호의 앞 7자리. 여기까지도 누르지 않는다. */
+const RRN_HEAD = /\d{2}(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])[1-8]$/;
 /** 이어진 숫자의 끝이 카드번호·주민등록번호 꼴인가. */
 function secretShape(digits: string): boolean {
   for (let n = 13; n <= Math.min(19, digits.length); n++) {
@@ -176,7 +205,7 @@ export function canPress(o: { digit: string; run: string; all: string; withheld:
   if (!/^[0-9*#]$/.test(o.digit) || o.all.length >= PRESS_MAX) return false;
   const run = (o.run + o.digit).replace(/\D/g, '');
   const all = (o.all + o.digit).replace(/\D/g, '');
-  if (run.length > PRESS_RUN_MAX || secretShape(all)) return false;
+  if (run.length > PRESS_RUN_MAX || secretShape(all) || RRN_HEAD.test(all)) return false;
   return !o.withheld || !all.includes(o.withheld);
 }
 
