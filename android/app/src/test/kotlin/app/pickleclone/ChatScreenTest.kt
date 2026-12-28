@@ -397,6 +397,36 @@ class ChatScreenTest {
     }
 
     @Test
+    fun 답할_카드_아래에_말이_이어져도_카드_제목이_위로_밀리지_않는다() {
+        var state by mutableStateOf(ChatState(items = (1..10).map { text("t$it", "pickle", "말 $it") }, connection = ConnectionState.Online, loaded = true))
+        showSmall({ state })
+        rule.onNodeWithText("말 10").assertIsDisplayed()
+        val open = app.pickleclone.protocol.CardSnapshot(JsonObject(mapOf("status" to JsonPrimitive("open"), "title" to JsonPrimitive("연습 전화"))), 1)
+        state = state.copy(items = state.items + card("p1", "permission-card@1"), cards = mapOf("p1" to open))
+        rule.onNodeWithText("연습 전화").assertIsDisplayed()
+        state = state.copy(items = state.items + text("after", "pickle", (1..12).joinToString("\n\n") { "줄 $it" }))
+        rule.onNodeWithText("연습 전화").assertIsDisplayed()
+        // 내가 말하면 다시 바닥으로 간다.
+        state = state.copy(items = state.items + text("mine", "user", "알겠어"))
+        rule.onNodeWithText("알겠어").assertIsDisplayed()
+    }
+
+    @Test
+    fun 입력하던_중에_문서를_열면_자판을_내린다() {
+        var viewer by mutableStateOf<app.pickleclone.protocol.ViewerState?>(null)
+        rule.setContent {
+            PickleTheme {
+                ChatHomeScreen("삐뺘", ChatState(connection = ConnectionState.Online, loaded = true), {}, { _, _ -> }, {}, viewer = viewer)
+            }
+        }
+        val composer = rule.onNode(hasSetTextAction())
+        composer.performClick()
+        composer.assertIsFocused()
+        viewer = app.pickleclone.protocol.ViewerState.Failed("a1", notFound = false)
+        composer.assertIsNotFocused()
+    }
+
+    @Test
     fun 위로_올리면_앞의_대화를_부르고_붙어도_읽던_자리가_그대로다() {
         fun talk(range: IntRange) = range.map { text("t$it", "pickle", "말 $it") }
         var state by mutableStateOf(ChatState(items = talk(51..100), connection = ConnectionState.Online, loaded = true, older = OlderHistory.More))

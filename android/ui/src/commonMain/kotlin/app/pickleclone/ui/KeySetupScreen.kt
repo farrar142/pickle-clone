@@ -1,5 +1,6 @@
 package app.pickleclone.ui
 
+import app.pickleclone.designsystem.ClearFocusOnShow
 import org.jetbrains.compose.resources.StringResource
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -67,6 +68,7 @@ sealed interface SetupState {
  */
 @Composable
 fun KeySetupScreen(vault: Vault, onSignInAgain: () -> Unit) {
+    ClearFocusOnShow()
     var state by remember { mutableStateOf<SetupState>(SetupState.Reading) }
     var confirming by remember { mutableStateOf(false) }
     // 다시 로그인하고 돌아와 키를 바꾸는 중이면, 끝났다고 말하고 닫는다.

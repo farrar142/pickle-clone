@@ -115,6 +115,7 @@ internal fun ChatList(
     }
     val openInputs = state.items.filter { it.isInputCard && it.isOpenCard(state) }.mapTo(HashSet()) { it.key }
     val last = state.items.lastOrNull()
+    val asked = state.items.lastOrNull { !it.isInputCard && it.isDecisionCard(state) }?.key
     StickToBottom(
         listState,
         scroll,
@@ -123,6 +124,7 @@ internal fun ChatList(
         lastIsMine = last?.role == "user",
         openInputs = openInputs,
         focusedKey = focusedKey,
+        asked = asked?.let { key -> indexOf { it.key == key }?.let { key to it } },
         onFocused = { if (jumpCard != null) jumpCard = null else onCardFocused() },
         onPositioned = { positioned = true },
     )
@@ -310,6 +312,7 @@ private data class Tail(val last: String?, val lastSent: String?, val waiting: B
  * 마지막 항목 높이(카드 진행)가 바뀌어도 바닥을 지킨다. 사용자가 위로 올려 읽는 중이면 높이 변화로는 끌어내리지 않는다.
  * 열린 입력 카드([openInputs])의 칸에 포커스가 있거나 그 카드가 보이는 동안에는 새 말풍선이 와도 옮기지 않고,
  * 그 카드가 닫히면 다시 붙는다. 내가 말하면 늘 바닥으로 간다.
+ * 새로 온 답할 카드([asked], 키와 자리)는 바닥에 붙으면 윗부분이 밀려날 때 카드 처음에 맞추고, 답할 때까지 거기 둔다.
  * [focusIndex] 가 있으면 바닥 대신 그 항목으로 옮기고, 내가 말하거나 직접 스크롤하기 전에는 새 항목이 와도 끌어내리지 않는다.
  */
 @Composable
@@ -321,6 +324,7 @@ private fun StickToBottom(
     lastIsMine: Boolean,
     openInputs: Set<String>,
     focusedKey: String?,
+    asked: Pair<String, Int>?,
     onFocused: () -> Unit,
     onPositioned: () -> Unit,
 ) {
@@ -329,6 +333,7 @@ private fun StickToBottom(
     val mineLast by rememberUpdatedState(lastIsMine)
     val inputs by rememberUpdatedState(openInputs)
     val typingIn by rememberUpdatedState(focusedKey)
+    val askedNow by rememberUpdatedState(asked)
     val focused by rememberUpdatedState(onFocused)
     val positioned by rememberUpdatedState(onPositioned)
     LaunchedEffect(listState) {
@@ -341,6 +346,10 @@ private fun StickToBottom(
         // 직전에 보고 있거나 넣고 있던 입력 카드와, 그 때문에 따라가지 않은 카드.
         var watching = emptySet<String>()
         var parked = emptySet<String>()
+        // 새로 온 답할 카드(pinned 는 아직 밀려나지 않은 것, holding 은 처음에 맞춰 둔 것).
+        var seenAsked: String? = null
+        var pinned: String? = null
+        var holding: String? = null
         snapshotFlow {
             val info = listState.layoutInfo
             val watched = info.visibleItemsInfo
@@ -350,11 +359,21 @@ private fun StickToBottom(
                 }
                 .mapNotNullTo(HashSet()) { it.key as? String }
             typingIn?.takeIf { it in inputs }?.let { watched += it }
-            BottomShape(info.totalItemsCount, info.viewportSize.height, info.visibleItemsInfo.lastOrNull()?.size, listState.isScrollInProgress, listState.canScrollForward, focus, end, inputs, watched)
+            BottomShape(info.totalItemsCount, info.viewportSize.height, info.visibleItemsInfo.lastOrNull()?.size, listState.isScrollInProgress, listState.canScrollForward, focus, end, inputs, watched, askedNow)
         }.collect { now ->
             if (now.scrolling) { wasScrolling = true; return@collect }
             // 스크롤을 놓은 자리가 바닥이 아니면(위로 올려 읽는 중) 붙어 있기를 멈춘다.
-            if (wasScrolling) { wasScrolling = false; held = false; parked = emptySet(); stick = !listState.canScrollForward }
+            if (wasScrolling) { wasScrolling = false; held = false; parked = emptySet(); stick = !listState.canScrollForward; pinned = null; holding = null }
+            if (now.asked?.first != seenAsked) {
+                seenAsked = now.asked?.first
+                // 들어올 때 이미 있던 카드는 옮기지 않는다.
+                if (seen != null) pinned = seenAsked
+            }
+            if (holding != null && holding != seenAsked) {
+                holding = null
+                held = false
+                stick = parked.isEmpty()
+            }
             val before = watching
             watching = now.watched
             val target = now.focus
@@ -365,6 +384,8 @@ private fun StickToBottom(
                 held = listState.canScrollForward
                 stick = !held
                 parked = emptySet()
+                pinned = null
+                holding = null
                 seen = now.tail
                 focused()
                 positioned()
@@ -374,6 +395,7 @@ private fun StickToBottom(
                 val spoke = mineLast && now.tail.last != seen?.last
                 seen = now.tail
                 if (mineLast) held = false
+                if (spoke) { pinned = null; holding = null }
                 parked = if (spoke) emptySet() else parked + before.filter { it in now.open }
                 stick = !held && parked.isEmpty()
             }
@@ -388,6 +410,18 @@ private fun StickToBottom(
                     scroll.byApp { scrollToEnd(listState, listState.layoutInfo.totalItemsCount - 1) }
                     if (!listState.canScrollForward) break
                     withFrameNanos { }
+                }
+                val card = now.asked?.takeIf { it.first == pinned }
+                if (card != null) {
+                    val info = listState.layoutInfo
+                    val top = info.visibleItemsInfo.firstOrNull { it.key == card.first }?.offset
+                    if (top == null || top < info.viewportStartOffset) {
+                        scroll.byApp { listState.scrollToItem(card.second) }
+                        holding = card.first
+                        pinned = null
+                        held = true
+                        stick = false
+                    }
                 }
             }
             positioned()
@@ -416,4 +450,5 @@ private data class BottomShape(
     val tail: Tail,
     val open: Set<String>,
     val watched: Set<String>,
+    val asked: Pair<String, Int>?,
 )

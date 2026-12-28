@@ -1,5 +1,7 @@
 package app.pickleclone.designsystem
 
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.platform.LocalDensity
@@ -141,11 +143,19 @@ fun ErrorBox(text: String, modifier: Modifier = Modifier) {
     }
 }
 
+/** 채팅 위를 덮는 화면이 뜰 때 아래 글칸의 초점을 거둬 자판이 덮은 화면에 남지 않게 한다. 덮는 화면마다 부른다. */
+@Composable
+fun ClearFocusOnShow() {
+    val focus = LocalFocusManager.current
+    LaunchedEffect(Unit) { focus.clearFocus() }
+}
+
 /**
  * 아래 탭까지 덮는 화면. 바탕은 끝까지 칠하고 내용은 시스템 막대(상태 표시줄·탐색 막대) 안쪽에 둔다.
  */
 @Composable
 fun OverlayScreen(content: @Composable () -> Unit) {
+    ClearFocusOnShow()
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         Box(Modifier.windowInsetsPadding(WindowInsets.systemBars)) { content() }
     }

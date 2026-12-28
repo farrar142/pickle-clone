@@ -1,5 +1,6 @@
 package app.pickleclone.ui
 
+import app.pickleclone.designsystem.ClearFocusOnShow
 import kotlinx.datetime.TimeZone
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -140,6 +141,7 @@ fun createdLabel(iso: String, zone: TimeZone = TimeZone.currentSystemDefault()):
 /** md 보기 시트: 닫기·파일에 저장·공유와 격리 WebView. */
 @Composable
 fun ArtifactSheet(viewer: ViewerState, actions: ArchiveActions) {
+    ClearFocusOnShow()
     val artifact = when (viewer) {
         is ViewerState.Ready -> viewer.artifact
         is ViewerState.Loading -> viewer.artifact
