@@ -1,6 +1,7 @@
 // 실제 전화 확인 카드 `phone-call-card@3` 의 상태와 글(명세 14 §6.4). 기록 상세의 줄도 같은 것을 쓴다.
-import { phoneWhen, type PhoneCallKind, type PhoneTerms } from './calls.js';
+import { phoneWhen, type PhoneCallKind, type PhoneResult, type PhoneTerms } from './calls.js';
 import type { PendingActionState } from './connect.js';
+import { normalizePhoneNumber } from './phoneNumber.js';
 
 export const REAL_PHONE_TITLE = '전화 대행';
 export const REAL_PHONE_CARD_TITLE = '전화 걸기';
@@ -69,6 +70,40 @@ export function realPhoneRows(v: PhoneCardSource): PhoneRow[] {
   rows.push({ label: '확정해도 되는 것', value: termsText(v.terms) || (v.kind === 'tell' ? '전하기만 해요' : '묻기만 해요') });
   rows.push({ label: '알려 줄 것', value: v.disclose.join(' · ') || '없음' });
   return rows;
+}
+
+const AGREED_TEXT: Record<PhoneCallKind, string> = { book: '예약했다고 답했어요', change: '바꿔 주겠다고 답했어요', cancel: '취소했다고 답했어요', ask: '답을 들었어요', tell: '전했어요' };
+
+/** 끝난 실제 전화의 결과 한 줄(명세 14 §11). */
+export function realPhoneResultText(kind: PhoneCallKind | null, result: PhoneResult): string {
+  switch (result.outcome) {
+    case 'done':
+      return result.agreed === 'yes' ? AGREED_TEXT[kind ?? 'ask'] : kind === 'ask' || kind === 'tell' ? AGREED_TEXT[kind] : '확정하지 못했어요';
+    case 'not_done':
+      return '확정하지 못했어요';
+    case 'needs_owner':
+      return '직접 확인이 필요해요';
+    case 'cut':
+      return '중간에 끊겼어요';
+    case 'refused':
+      return 'AI 전화를 원하지 않아 끊었어요';
+    case 'identity_required':
+      return '본인 확인이 필요해 멈췄어요';
+    case 'voicemail':
+      return '음성 사서함으로 넘어갔어요';
+    case 'ars_failed':
+      return '자동 안내를 넘지 못했어요';
+    case 'wrong_number':
+      return '그 번호가 아니라고 해요';
+    case 'no_speech':
+      return '말이 없어 끊었어요';
+  }
+}
+
+/** 「내 전화번호」로 받는 번호(010 11자리). 숫자만 돌려주고 아니면 null. */
+export function ownMobileNumber(raw: string): string | null {
+  const number = normalizePhoneNumber(raw);
+  return number && /^010\d{8}$/.test(number) ? number : null;
 }
 
 /** 숫자만 있는 번호에 하이픈을 넣는다(`normalizePhoneNumber` 의 결과). */

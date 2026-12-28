@@ -39,7 +39,7 @@ async function slotBlock(db: DbExecutor, userId: string, max: number): Promise<'
   const [phone] = await db
     .select({ id: phoneCalls.id })
     .from(phoneCalls)
-    .where(and(eq(phoneCalls.userId, userId), inArray(phoneCalls.status, ['calling', 'active', 'waiting_owner'])))
+    .where(and(eq(phoneCalls.userId, userId), inArray(phoneCalls.status, ['calling', 'dialing', 'active', 'waiting_owner'])))
     .limit(1);
   if (phone) return 'call_active';
   const [open] = await db.select({ n: count() }).from(calls).where(ne(calls.status, 'ended'));

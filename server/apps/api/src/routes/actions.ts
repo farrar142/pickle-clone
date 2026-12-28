@@ -1,10 +1,10 @@
 // 확인 카드의 승인·닫기 `/v1/actions/{id}/approve|dismiss`(명세 06 §11, #474).
 // 일정 넣기는 worker 의 `connect` 작업이 한다(api 는 비밀 보관에서 값을 열 수 없다).
-// 연습 전화 카드의 승인은 전화를 줄 세운다(명세 07 §8, #518).
-import { isPracticePhone } from '@pickle/protocol';
+// 전화 카드의 승인은 전화를 줄 세우거나 아침으로 예약한다(명세 07 §8, 명세 14 §6.4).
+import { isPhoneNight, isPracticePhone, nextPhoneMorning, PHONE_APPROVE_LABELS, type PhoneApproveRequest } from '@pickle/protocol';
 import { and, eq, ne } from 'drizzle-orm';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import { calls, cards, pendingActions, phoneCalls } from '@pickle/db';
+import { calls, cards, pendingActions, phoneCalls, userPhone, type DbExecutor } from '@pickle/db';
 import { answerOffer, closePhoneAction, patchCardTx, phoneLimitReached, PHONE_LIMIT_TEXT, publishEnvelope, publishEvent, type PhoneCallPayload } from '@pickle/events';
 import type { PatchOp, PendingActionState } from '@pickle/protocol';
 import type { AppContext } from '../app.js';
@@ -19,6 +19,13 @@ const PHONE_NOT_CALLED_TEXT = '걸지 않았어요';
 /** 일정 카드를 닫은 것은 넣지 않기를 고른 것이다. */
 const NOT_ADDED_TEXT = '일정에 넣지 않았어요';
 
+/** 실제 전화 카드의 승인 본문. 빠지거나 틀리면 걸지 않는다 — 카드를 모르는 지난 앱이 누른 것일 수 있다. */
+function realApproval(body: unknown): Omit<PhoneApproveRequest, 'version'> {
+  const b = (body ?? {}) as Partial<Record<keyof PhoneApproveRequest, unknown>>;
+  if (b.cardVersion !== 3 || typeof b.shareNumber !== 'boolean' || (b.when !== 'now' && b.when !== 'morning')) throw new ApiError(400, 'invalid_request', '요청이 올바르지 않아요.');
+  return { cardVersion: 3, shareNumber: b.shareNumber, when: b.when };
+}
+
 const notFound = () => new ApiError(404, 'not_found', '찾을 수 없어요.');
 const closed = () => new ApiError(409, 'version', '카드가 바뀌었어요. 다시 확인해 주세요.');
 
@@ -26,7 +33,21 @@ export function registerActionRoutes(app: FastifyInstance, ctx: AppContext): voi
   const { db, redis } = ctx;
   const auth = requireAuth(ctx);
 
-  /** `phone_call` 카드. 승인하면 줄 서고, 언제 거는지는 worker 가 정한다. */
+  /** 카드를 그린 뒤 밤낮이 바뀌었다. 버튼과 version 을 고쳐 다시 누르게 한다. */
+  async function redraw(tx: DbExecutor, userId: string, a: { id: string; version: number }, when: 'now' | 'morning') {
+    const version = a.version + 1;
+    await tx.update(pendingActions).set({ version }).where(eq(pendingActions.id, a.id));
+    const [card] = await tx.select({ id: cards.id }).from(cards).where(eq(cards.actionId, a.id)).limit(1);
+    const ops: PatchOp[] = [
+      { op: 'replace', path: '/when', value: when },
+      { op: 'replace', path: '/approveLabel', value: PHONE_APPROVE_LABELS[when] },
+      { op: 'replace', path: '/version', value: version },
+    ];
+    const envs = card ? [(await patchCardTx(tx, { userId, cardId: card.id, ops })).env] : [];
+    return { envs, version, cancelled: null, state: 'open' as const, set: null, stale: true };
+  }
+
+  /** `phone_call` 카드. 승인하면 줄 서거나(밤의 실제 전화는 아침 예약) 언제 거는지는 worker 가 정한다. */
   async function answerPhone(req: FastifyRequest, reply: FastifyReply, approve: boolean, id: string, version: number) {
     const userId = req.auth!.userId;
     const done = await db.transaction(async (tx) => {
@@ -35,23 +56,41 @@ export function registerActionRoutes(app: FastifyInstance, ctx: AppContext): voi
       if (a.version !== version || a.state !== 'open') throw closed();
       const now = new Date(ctx.now());
       const { phoneCallId } = a.payload as PhoneCallPayload;
-      const close = async (state: 'done' | 'failed' | 'dismissed' | 'expired', statusText: string) => ({ ...(await closePhoneAction(tx, { userId, action: a, state, statusText, now })), phoneCallId, state, queued: false });
+      const close = async (state: 'done' | 'failed' | 'dismissed' | 'expired', statusText: string) => ({ ...(await closePhoneAction(tx, { userId, action: a, state, statusText, now })), phoneCallId, state, set: null as 'queued' | 'scheduled' | null, stale: false });
       if (a.expiresAt && a.expiresAt <= now) return close('expired', STATUS_TEXT.expired);
       if (!approve) return close('dismissed', PHONE_NOT_CALLED_TEXT);
-      const [phone] = await tx.select({ status: phoneCalls.status }).from(phoneCalls).where(and(eq(phoneCalls.id, phoneCallId), eq(phoneCalls.userId, userId))).for('update');
+      const [phone] = await tx.select({ status: phoneCalls.status, practice: phoneCalls.practice }).from(phoneCalls).where(and(eq(phoneCalls.id, phoneCallId), eq(phoneCalls.userId, userId))).for('update');
       // 통화를 끝내며 취소한 전화의 카드가 아직 열려 있을 수 있다.
       if (phone?.status !== 'awaiting_approval') return close('dismissed', STATUS_TEXT.dismissed);
-      if (await phoneLimitReached(tx, userId, now)) return close('failed', PHONE_LIMIT_TEXT);
-      await tx.update(phoneCalls).set({ status: 'queued', queuedAt: now }).where(eq(phoneCalls.id, phoneCallId));
+      let real: Omit<PhoneApproveRequest, 'version'> | null = null;
+      if (phone.practice) {
+        if (!isPracticePhone(ctx.calls.phoneLine)) throw notFound();
+        if (await phoneLimitReached(tx, userId, now)) return close('failed', PHONE_LIMIT_TEXT);
+      } else {
+        if (ctx.calls.phoneLine !== 'sip') throw notFound();
+        real = realApproval(req.body);
+        const when = isPhoneNight(now) ? 'morning' : 'now';
+        if (real.when !== when) return { ...(await redraw(tx, userId, a, when)), phoneCallId };
+        if (real.shareNumber) {
+          const [mine] = await tx.select({ userId: userPhone.userId }).from(userPhone).where(eq(userPhone.userId, userId)).limit(1);
+          if (!mine) throw new ApiError(409, 'no_phone_number', '내 전화번호를 먼저 저장해 주세요.');
+        }
+      }
+      const shared = real ? { shareNumber: real.shareNumber } : {};
+      if (real?.when === 'morning') {
+        await tx.update(phoneCalls).set({ ...shared, status: 'scheduled', scheduledAt: nextPhoneMorning(now) }).where(eq(phoneCalls.id, phoneCallId));
+        return { ...(await close('done', '아침 8시에 걸게요')), set: 'scheduled' as const };
+      }
+      await tx.update(phoneCalls).set({ ...shared, status: 'queued', queuedAt: now }).where(eq(phoneCalls.id, phoneCallId));
       const [talking] = await tx.select({ id: calls.id }).from(calls).where(and(eq(calls.userId, userId), eq(calls.kind, 'user'), ne(calls.status, 'ended'))).limit(1);
-      return { ...(await close('done', talking ? '통화를 마친 뒤에 걸게요' : '걸게요')), queued: true };
+      return { ...(await close('done', talking ? '통화를 마친 뒤에 걸게요' : '걸게요')), set: 'queued' as const };
     });
     for (const env of done.envs) await publishEnvelope(redis, userId, env);
-    const status = done.queued ? 'queued' : done.cancelled ? 'cancelled' : null;
+    const status = done.set ?? (done.cancelled ? 'cancelled' : null);
     if (status) await publishEvent(db, redis, userId, 'phone.changed', { phoneCallId: done.phoneCallId, status });
-    if (done.state === 'expired') throw closed();
+    if (done.state === 'expired' || done.stale) throw closed();
     // 넣지 못해도 통화 청소 일이 줄 선 전화를 다시 넣는다.
-    if (done.queued) await ctx.phoneQueue.add('call', { phoneCallId: done.phoneCallId, userId }, { jobId: `phone-${done.phoneCallId}` }).catch((e) => req.log.error({ error: (e as Error).name }, '전화를 줄 세우지 못함'));
+    if (done.set === 'queued') await ctx.phoneQueue.add('call', { phoneCallId: done.phoneCallId, userId }, { jobId: `phone-${done.phoneCallId}` }).catch((e) => req.log.error({ error: (e as Error).name }, '전화를 줄 세우지 못함'));
     return reply.status(204).send();
   }
 
@@ -59,7 +98,7 @@ export function registerActionRoutes(app: FastifyInstance, ctx: AppContext): voi
     const userId = req.auth!.userId;
     const { id } = req.params as { id: string };
     const version = (req.body as { version?: unknown } | null)?.version;
-    const phoneOn = isPracticePhone(ctx.calls.phoneLine);
+    const phoneOn = isPracticePhone(ctx.calls.phoneLine) || ctx.calls.phoneLine === 'sip';
     if ((!ctx.connect.enabled && !phoneOn) || !UUID.test(id)) throw notFound();
     if (!Number.isInteger(version)) throw new ApiError(400, 'invalid_request', '요청이 올바르지 않아요.');
     const [kind] = await db.select({ kind: pendingActions.kind }).from(pendingActions).where(and(eq(pendingActions.id, id), eq(pendingActions.userId, userId)));

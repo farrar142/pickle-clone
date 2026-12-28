@@ -103,7 +103,7 @@ export async function closeCall({ db, redis, rooms }: CallDeps, callId: string, 
     const open = await tx
       .select({ id: phoneCalls.id, status: phoneCalls.status })
       .from(phoneCalls)
-      .where(and(eq(phoneCalls.callId, callId), inArray(phoneCalls.status, ['queued', 'calling', 'active', 'waiting_owner'])))
+      .where(and(eq(phoneCalls.callId, callId), inArray(phoneCalls.status, ['queued', 'calling', 'dialing', 'active', 'waiting_owner'])))
       .for('update');
     const phones: Array<{ id: string; status: 'completed' | 'failed' }> = [];
     const cards: Envelope[] = [];
