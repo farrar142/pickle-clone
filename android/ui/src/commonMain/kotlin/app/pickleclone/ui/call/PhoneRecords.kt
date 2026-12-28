@@ -57,6 +57,7 @@ import app.pickleclone.protocol.PhoneLine
 import app.pickleclone.protocol.ProactiveServer
 import app.pickleclone.protocol.ServerEvent
 import app.pickleclone.protocol.deletePhoneCall
+import app.pickleclone.protocol.deletePhoneInbound
 import app.pickleclone.protocol.editPhoneCall
 import app.pickleclone.protocol.endPhoneCall
 import app.pickleclone.protocol.phoneCallDetail
@@ -78,6 +79,8 @@ import app.pickleclone.ui.resources.phone_delete_message
 import app.pickleclone.ui.resources.phone_dialog_cancel
 import app.pickleclone.ui.resources.phone_gone
 import app.pickleclone.ui.resources.phone_hang_up
+import app.pickleclone.ui.resources.phone_inbound
+import app.pickleclone.ui.resources.phone_inbound_call
 import app.pickleclone.ui.resources.phone_lines_empty
 import app.pickleclone.ui.resources.phone_practice
 import app.pickleclone.ui.resources.phone_practice_call
@@ -191,7 +194,7 @@ private fun PhoneRow(call: PhoneCall, onOpen: (String) -> Unit) {
             .padding(horizontal = PickleTheme.spacing.screenHorizontal, vertical = PickleTheme.spacing.sm),
     ) {
         Row(horizontalArrangement = Arrangement.spacedBy(PickleTheme.spacing.sm), verticalAlignment = Alignment.CenterVertically) {
-            Text(stringResource(if (call.practice) Res.string.phone_practice else Res.string.phone_real), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+            Text(stringResource(if (call.inbound) Res.string.phone_inbound else if (call.practice) Res.string.phone_practice else Res.string.phone_real), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
             Text(call.name, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
         }
         val status = statusText(call.status)?.let { stringResource(it) }
@@ -279,7 +282,7 @@ fun PhoneRecordScreen(id: String, onBack: () -> Unit) {
         Column(Modifier.fillMaxSize()) {
             val side = Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal)
             FlowRow(side.fillMaxWidth().padding(vertical = PickleTheme.spacing.sm), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text(stringResource(if (call.practice) Res.string.phone_practice_call else Res.string.phone_real_call), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                Text(stringResource(if (call.inbound) Res.string.phone_inbound_call else if (call.practice) Res.string.phone_practice_call else Res.string.phone_real_call), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
                 statusText(call.status)?.let { Text(stringResource(it), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             }
             val lines = detail?.lines.orEmpty()
@@ -303,14 +306,16 @@ fun PhoneRecordScreen(id: String, onBack: () -> Unit) {
             FlowRow(side.fillMaxWidth().padding(vertical = PickleTheme.spacing.sm), horizontalArrangement = Arrangement.SpaceEvenly) {
                 if (live) PickleButton(stringResource(Res.string.phone_hang_up), { run { server.api.endPhoneCall(it, id) } }, kind = ButtonKind.TextDanger, enabled = !busy)
                 if (call.status == "queued" || call.status == "scheduled") PickleButton(stringResource(Res.string.phone_cancel_call), { run { server.api.endPhoneCall(it, id) } }, kind = ButtonKind.Text, enabled = !busy)
-                if (call.status in REDIALABLE) PickleButton(stringResource(Res.string.phone_redial), { run(then = { redialed = true }) { server.api.redialPhoneCall(it, id) } }, kind = ButtonKind.Text, enabled = !busy && !redialed)
-                PickleButton(stringResource(Res.string.phone_rename), { renaming = call.name }, kind = ButtonKind.Text, enabled = !busy)
-                PickleButton(
-                    stringResource(if (call.archived) Res.string.phone_unarchive else Res.string.phone_archive),
-                    { run { server.api.editPhoneCall(it, id, archived = !call.archived) } },
-                    kind = ButtonKind.Text,
-                    enabled = !busy,
-                )
+                if (!call.inbound && call.status in REDIALABLE) PickleButton(stringResource(Res.string.phone_redial), { run(then = { redialed = true }) { server.api.redialPhoneCall(it, id) } }, kind = ButtonKind.Text, enabled = !busy && !redialed)
+                if (!call.inbound) {
+                    PickleButton(stringResource(Res.string.phone_rename), { renaming = call.name }, kind = ButtonKind.Text, enabled = !busy)
+                    PickleButton(
+                        stringResource(if (call.archived) Res.string.phone_unarchive else Res.string.phone_archive),
+                        { run { server.api.editPhoneCall(it, id, archived = !call.archived) } },
+                        kind = ButtonKind.Text,
+                        enabled = !busy,
+                    )
+                }
                 if (!live) PickleButton(stringResource(Res.string.phone_delete), { deleting = true }, Modifier.fillMaxWidth(), ButtonKind.TextDanger, enabled = !busy)
             }
         }
@@ -335,7 +340,7 @@ fun PhoneRecordScreen(id: String, onBack: () -> Unit) {
             confirm = stringResource(Res.string.phone_delete),
             onConfirm = {
                 deleting = false
-                run(then = onBack) { server.api.deletePhoneCall(it, id) }
+                run(then = onBack) { if (call?.inbound == true) server.api.deletePhoneInbound(it, id) else server.api.deletePhoneCall(it, id) }
             },
             onDismiss = { deleting = false },
             message = stringResource(Res.string.phone_delete_message),

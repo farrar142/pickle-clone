@@ -105,6 +105,11 @@ export interface VoiceJob {
   userId: string;
 }
 
+/** 걸어 온 전화(`inbound` 이름의 job). 주인은 `phone_inbound` 에만 있다. */
+export interface InboundVoiceJob {
+  callId: string;
+}
+
 /** 보관함 키를 가져간 뒤의 일. 하나가 실패해도 다른 것은 간다. */
 export type NoticeJob = { userId: string; requestId: string } & ({ kind: 'push' } | { kind: 'record'; keyId: string; model: string });
 
@@ -138,7 +143,7 @@ export interface Queues extends PeerQueues {
   schedule: Queue<ScheduleJob>;
   automations: Queue<AutomationJob>;
   phone: Queue<PhoneJob>;
-  voice: Queue<VoiceJob>;
+  voice: Queue<VoiceJob | InboundVoiceJob>;
   notice: Queue<NoticeJob>;
   noticeMail: Queue<NoticeMailJob>;
   /** worker 가 대화 차례에서 작업을 넘길 때 쓴다. */
@@ -252,7 +257,7 @@ export function createQueues(redis: Redis, opts: QueueOptions = {}): Queues {
   const schedule = new Queue<ScheduleJob>(QUEUE_SCHEDULE, once);
   const automations = new Queue<AutomationJob>(QUEUE_AUTOMATIONS, once);
   const phone = new Queue<PhoneJob>(QUEUE_PHONE, once);
-  const voice = new Queue<VoiceJob>(QUEUE_VOICE, once);
+  const voice = new Queue<VoiceJob | InboundVoiceJob>(QUEUE_VOICE, once);
   // 값을 꺼내기 전에 넣으므로, 꺼낼 때까지(길어야 2분) 다시 한다. 끝난 job 을 잠시 두어 같은 jobId 가 다시 들어오지 않게 한다.
   const noticeOptions = { connection: conn(redis), prefix, defaultJobOptions: { attempts: 10, backoff: { type: 'exponential', delay: 1000 }, removeOnComplete: { age: 600 }, removeOnFail: { age: 86_400 } } };
   const notice = new Queue<NoticeJob>(QUEUE_NOTICE, noticeOptions);

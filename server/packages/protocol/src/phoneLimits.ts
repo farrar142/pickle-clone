@@ -6,6 +6,20 @@ import { instantOf, wallTime } from './scheduleRule.js';
 const PHONE_TIME_ZONE = 'Asia/Seoul';
 const DAY = 24 * 60 * 60_000;
 
+/** 걸어 온 전화의 한도와 보관(명세 14 §9·§18.1). */
+export const INBOUND_LIMITS = {
+  maxMinutes: 3,
+  sameNumberPerDay: 3,
+  perDay: 30,
+  /** 건 적 없는 번호는 서버 전체에서 하루 이만큼. */
+  unknownMinutesPerDay: 15,
+  /** 마지막 발신이 이보다 오래면 누구인지 모른다. */
+  ownerMs: 90 * 24 * 60 * 60_000,
+  /** 주인을 모르는 기록을 두는 기간. */
+  keepUnownedMs: 30 * 24 * 60 * 60_000,
+  textMax: 500,
+} as const;
+
 /** 하루 통수를 새로 세는 0시. */
 export function realPhoneDayStart(now: Date): Date {
   return instantOf(new Date(Math.floor(wallTime(now, PHONE_TIME_ZONE).getTime() / DAY) * DAY), PHONE_TIME_ZONE);

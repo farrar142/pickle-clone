@@ -4,6 +4,8 @@ services:
   livekit:
     extends: { file: ../../docker-compose.voice.yml, service: livekit }
     ports: !reset []
+    # webhook 은 호스트의 시험이 받는다.
+    extra_hosts: ["api:${SIP_E2E_NET}.1"]
     networks:
       default: { ipv4_address: "${SIP_E2E_NET}.10" }
 
@@ -18,6 +20,8 @@ services:
       SSL_CERT_FILE: /certs/ca.crt
     volumes:
       - ${SIP_E2E_CERTS}/ca.crt:/certs/ca.crt:ro
+      - ${SIP_E2E_CERTS}/sip.crt:/certs/sip.crt:ro
+      - ${SIP_E2E_CERTS}/sip.key:/certs/sip.key:ro
     networks:
       default: { ipv4_address: "${SIP_E2E_NET}.11" }
 

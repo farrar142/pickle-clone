@@ -56,11 +56,19 @@ export class StubVoiceGateway implements VoiceGateway {
 interface Member {
   participant: Array<(identity: string, joined: boolean) => void>;
   audio: Array<(pcm: Int16Array, identity: string) => void>;
+  status: Array<(identity: string, status: string) => void>;
 }
 
 /** 프로세스 안 되돌림: 한 사람이 `play` 한 소리를 같은 방의 다른 사람이 `onAudio` 로 받는다(표본율은 바꾸지 않는다). */
 export class LoopbackTransport implements RealtimeTransport {
   private readonly rooms = new Map<string, Map<string, Member>>();
+  private readonly statuses = new Map<string, string>();
+
+  /** SIP 참가자의 `sip.callStatus` 를 바꾼다. */
+  setCallStatus(room: string, identity: string, status: string): void {
+    this.statuses.set(`${room}/${identity}`, status);
+    for (const m of this.rooms.get(room)?.values() ?? []) for (const l of m.status) l(identity, status);
+  }
 
   async createRoom(room: string): Promise<void> {
     if (!this.rooms.has(room)) this.rooms.set(room, new Map());
@@ -80,13 +88,15 @@ export class LoopbackTransport implements RealtimeTransport {
   async join(room: string, identity: string): Promise<RoomSession> {
     await this.createRoom(room);
     const members = this.rooms.get(room)!;
-    const me: Member = { participant: [], audio: [] };
+    const me: Member = { participant: [], audio: [], status: [] };
     for (const other of members.values()) for (const l of other.participant) l(identity, true);
     members.set(identity, me);
     return {
       participants: () => [...members.keys()].filter((i) => i !== identity),
       onParticipant: (listener) => void me.participant.push(listener),
       onAudio: (listener) => void me.audio.push(listener),
+      callStatus: (other) => this.statuses.get(`${room}/${other}`),
+      onCallStatus: (listener) => void me.status.push(listener),
       play: async (frames, signal) => {
         let played = 0;
         for await (const frame of frames) {

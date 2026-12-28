@@ -2,8 +2,8 @@
 // 모든 조회·갱신은 `user_id` 로 가려 남의 전화는 없는 것(404)이다.
 import { and, asc, desc, eq, isNotNull, isNull, ne, or, sql } from 'drizzle-orm';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import { calls, pendingActions, phoneBlocks, phoneCalls, phoneLines, phoneQuestions, type DbExecutor } from '@pickle/db';
-import { closeCall, closePhoneAction, insertPhoneCallCard, insertRealPhoneCallCard, lockPhoneAction, patchPhoneQuestionCard, publishEnvelope, publishEvent, shortMinutesWarning, type Envelope } from '@pickle/events';
+import { calls, pendingActions, phoneBlocks, phoneCalls, phoneInbound, phoneInboundLines, phoneLines, phoneQuestions, type DbExecutor } from '@pickle/db';
+import { closeCall, closePhoneAction, eraseInbound, insertPhoneCallCard, insertRealPhoneCallCard, lockPhoneAction, patchPhoneQuestionCard, publishEnvelope, publishEvent, shortMinutesWarning, type Envelope } from '@pickle/events';
 import {
   checkPhoneNumber,
   formatPhoneNumber,
@@ -57,6 +57,24 @@ const toWire = (r: Row): WirePhoneCall => ({
   calledAt: r.calledAt?.toISOString() ?? null,
 });
 
+const inboundWire = ({ call, label, contactId }: { call: typeof phoneInbound.$inferSelect; label: string | null; contactId: string | null }): WirePhoneCall => ({
+  id: call.id,
+  contactId,
+  label: label ?? '',
+  title: null,
+  purpose: '',
+  status: 'completed',
+  result: null,
+  practice: false,
+  archived: false,
+  number: call.number ? formatPhoneNumber(call.number) : null,
+  source: null,
+  scheduledAt: null,
+  createdAt: call.startedAt.toISOString(),
+  calledAt: call.startedAt.toISOString(),
+  inbound: true,
+});
+
 export function registerPhoneCallRoutes(app: FastifyInstance, ctx: AppContext): void {
   const { db, redis, now, rooms } = ctx;
   const auth = requireAuth(ctx);
@@ -72,6 +90,16 @@ export function registerPhoneCallRoutes(app: FastifyInstance, ctx: AppContext): 
     if (!row) throw notFound();
     return row;
   }
+
+  /** 끝난 걸어 온 전화. 상대 이름은 대응한 발신의 것이다. */
+  const inbound = (userId: string, id?: string) =>
+    db
+      .select({ call: phoneInbound, label: phoneCalls.label, contactId: phoneCalls.contactId })
+      .from(phoneInbound)
+      .leftJoin(phoneCalls, eq(phoneCalls.id, phoneInbound.phoneCallId))
+      .where(and(eq(phoneInbound.userId, userId), isNotNull(phoneInbound.endedAt), ...(id ? [eq(phoneInbound.id, id)] : [])))
+      .orderBy(desc(phoneInbound.startedAt))
+      .limit(LIST_MAX);
 
   type Handler = (req: FastifyRequest, reply: FastifyReply, userId: string, id: string) => Promise<unknown>;
 
@@ -99,10 +127,17 @@ export function registerPhoneCallRoutes(app: FastifyInstance, ctx: AppContext): 
       .where(and(eq(phoneCalls.userId, userId), isNull(phoneCalls.deletedAt), ne(phoneCalls.status, 'awaiting_approval'), or(ne(phoneCalls.status, 'cancelled'), isNotNull(phoneCalls.calledAt))))
       .orderBy(desc(sql`coalesce(${phoneCalls.calledAt}, ${phoneCalls.createdAt})`))
       .limit(LIST_MAX);
-    return { phoneCalls: rows.map(toWire) };
+    const received = await inbound(userId);
+    const all = [...rows.map(toWire), ...received.map(inboundWire)].sort((a, b) => (b.calledAt ?? b.createdAt).localeCompare(a.calledAt ?? a.createdAt));
+    return { phoneCalls: all.slice(0, LIST_MAX) };
   });
 
   route('GET', '/v1/phone-calls/:id', async (_req, _reply, userId, id): Promise<PhoneCallDetail> => {
+    const [received] = UUID.test(id) ? await inbound(userId, id) : [];
+    if (received) {
+      const said = await db.select().from(phoneInboundLines).where(eq(phoneInboundLines.inboundId, id)).orderBy(asc(phoneInboundLines.seq));
+      return { phoneCall: inboundWire(received), lines: said.map((l) => ({ seq: l.seq, speaker: l.speaker, text: l.text, createdAt: l.createdAt.toISOString() })), rows: [] };
+    }
     const phone = await own(db, userId, id);
     const lines = await db.select().from(phoneLines).where(eq(phoneLines.phoneCallId, phone.id)).orderBy(asc(phoneLines.seq));
     return { phoneCall: toWire(phone), lines: lines.map((l) => ({ seq: l.seq, speaker: l.speaker, text: l.text, createdAt: l.createdAt.toISOString() })), rows: detailRows(phone) };
@@ -140,6 +175,8 @@ export function registerPhoneCallRoutes(app: FastifyInstance, ctx: AppContext): 
         blanked.push(...(await patchPhoneQuestionCard(tx, { userId, questionId: q.id, ops: [{ op: 'replace', path: '/question', value: '' }, { op: 'replace', path: '/status', value: 'expired' }, { op: 'replace', path: '/doneText', value: '지웠어요' }] })));
       }
       await tx.delete(phoneLines).where(eq(phoneLines.phoneCallId, id));
+      // 이 전화에 대응한 걸어 온 전화도 번호와 글을 함께 지운다.
+      await eraseInbound(tx, userId, { phoneCallId: id });
       await tx.delete(phoneQuestions).where(eq(phoneQuestions.phoneCallId, id));
       await tx
         .update(phoneCalls)
