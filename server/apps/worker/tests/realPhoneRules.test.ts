@@ -1,6 +1,7 @@
+import { buildRealPhoneContext } from '@pickle/agent';
 // 실제 전화의 서버 판정과 결과 글(명세 14 §8·§11). 순수 함수만 본다.
 import { describe, expect, it } from 'vitest';
-import { asksToWait, asksWho, canConfirm, canPress, Confirmation, hasAnnounceMarker, isHello, isTransfer, mergeProposed, realResult } from '../src/voice/realRules.js';
+import { asksToWait, asksWho, canConfirm, canPress, isCheckAck, offersAgree, Confirmation, hasAnnounceMarker, isHello, isTransfer, mergeProposed, realResult } from '../src/voice/realRules.js';
 import { realResultMessage, type RealResultInput } from '../src/voice/realPhoneResult.js';
 
 const book = { date: '2027-01-02', time: '15:00', timeTo: '17:00', people: 2 };
@@ -83,7 +84,18 @@ describe('결과 글(§11)', () => {
     ['확정', { result: { outcome: 'done', agreed: 'yes', date: '2027-01-02', time: '16:00' } }, '치과 · 예약했다고 답했어요\n1월 2일 오후 4시'],
     ['확정 못 함', { result: { outcome: 'done', agreed: 'unclear' } }, '치과 · 확정은 못 했어요. 직접 확인해 주세요.'],
     ['전했는지 모름', { kind: 'tell', result: { outcome: 'done', agreed: 'unclear' } }, '치과 · 전했는지 확인하지 못했어요. 직접 확인해 주세요.'],
+    ['물은 답', { kind: 'ask', result: { outcome: 'done', agreed: 'unclear', answer: 'yes', date: '2027-01-02', time: '16:00', price: 150000 } }, '치과 · 답을 들었어요\n상대 답: 그렇대요 · 1월 2일 오후 4시 · 150,000원'],
+    ['안 된다는 답', { kind: 'ask', result: { outcome: 'not_done', agreed: 'unclear', answer: 'no' } }, '치과 · 답을 들었어요\n상대 답: 아니래요'],
+    ['답 못 들음', { kind: 'ask', result: { outcome: 'not_done', agreed: 'unclear', answer: 'unclear' } }, '치과 · 답을 못 들었어요. 직접 확인해 주세요.'],
+    ['전하지 못함', { kind: 'tell', result: { outcome: 'not_done', agreed: 'unclear' } }, '치과 · 전했는지 확인하지 못했어요. 직접 확인해 주세요.'],
+    ['묻다가 끊김', { kind: 'ask', result: { outcome: 'cut', agreed: 'unclear' } }, '전화가 중간에 끊겼어요. 답을 다 못 들었을 수 있으니 확인해 주세요.'],
+    ['전하다가 끊김', { kind: 'tell', status: 'failed' }, '전화가 중간에 끊겼어요. 전해지지 않았을 수 있으니 확인해 주세요.'],
   ])('%s', (_name, input, expected) => expect(text(input)).toBe(expected));
+
+  it('묻는 전화의 날짜·시각은 형식이 맞는 것만 싣는다', () => {
+    expect(realResult('ask', { outcome: 'done', answer: 'yes', date: '2027-01-02', time: '4시' }, null)).toEqual({ outcome: 'done', agreed: 'unclear', answer: 'yes', date: '2027-01-02' });
+    expect(realResult('book', { outcome: 'done', date: '2027-01-02' }, null)).toEqual({ outcome: 'done', agreed: 'unclear' });
+  });
 
   it('이력 줄에는 상태만 남는다', () => {
     expect(realResultMessage({ ...base, status: 'declined' }).record).toBe('[기록] 전화 대행 · 치과 · 거절됨');
@@ -130,5 +142,34 @@ describe('상대 이름이 든 인사', () => {
   it('기호와 띄어쓰기가 달라도 같은 이름이다', () => {
     expect(isHello('네 카페 AB입니다', '카페 A&B')).toBe(true);
     expect(isHello('감사합니다 김이법률이에요', '김·이 법률')).toBe(true);
+  });
+});
+
+describe('「그렇게 해요」', () => {
+  const terms = { date: '2027-01-02', time: '15:00', timeTo: '17:00', people: 2 };
+  it('예약·변경에서 때나 인원이 바뀔 때만 보인다', () => {
+    expect(offersAgree('book', '6시도 될까요?', terms, null, { time: '18:00' })).toBe(true);
+    expect(offersAgree('change', '3명도 될까요?', terms, null, { people: 3 })).toBe(true);
+    expect(offersAgree('book', '4시로 할까요?', terms, null, { time: '16:00' })).toBe(false);
+    expect(offersAgree('change', '그날 그대로 할까요?', { time: '18:00' }, { date: '2027-01-02' }, { date: '2027-01-02' })).toBe(false);
+    for (const kind of ['ask', 'tell', 'cancel'] as const) expect(offersAgree(kind, '6시도 될까요?', terms, null, { time: '18:00' })).toBe(false);
+  });
+  it.each(['6시는 예약금 2만원이 필요해요', '6시로 하고 입금해 달래요', '계좌로 보내 달래요'])('돈 이야기 「%s」 에는 보이지 않는다', (q) => {
+    expect(offersAgree('book', q, terms, null, { time: '18:00' })).toBe(false);
+  });
+});
+
+describe('확인하겠다는 말', () => {
+  it.each(['확인해 볼게요.', '네, 확인해 보고 말씀드릴게요.', '잠시만 기다려 주시겠어요?', '한번 여쭤볼게요.'])('「%s」', (t) => expect(isCheckAck(t)).toBe(true));
+  it.each(['4시는 확인해 볼게요.', '4시는 어려우세요?', '예약 부탁드려요.'])('「%s」 는 아니다', (t) => expect(isCheckAck(t)).toBe(false));
+});
+
+describe('연락처를 물을 때의 안내', () => {
+  const system = (o: { myNumber: string | null; inbound: boolean }) =>
+    buildRealPhoneContext({ pickleName: '피클', ownerName: '민지', label: '치과', kind: 'book', purpose: '예약', terms: '', existing: '', disclose: [], today: '2027-01-01', lines: [], ...o }).system;
+  it('걸어 온 전화를 받는 서버는 걸려 온 번호로 전화 달라고 한다', () => {
+    expect(system({ myNumber: null, inbound: true })).toContain('지금 걸려 온 번호로 전화 주시면');
+    expect(system({ myNumber: null, inbound: false })).toContain('번호는 알려 드릴 수 없어요');
+    expect(system({ myNumber: '010-0000-0000', inbound: true })).not.toContain('걸려 온 번호');
   });
 });

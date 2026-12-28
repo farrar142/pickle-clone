@@ -74,15 +74,25 @@ export function realPhoneRows(v: PhoneCardSource): PhoneRow[] {
 
 const AGREED_TEXT: Record<PhoneCallKind, string> = { book: '예약했다고 답했어요', change: '바꿔 주겠다고 답했어요', cancel: '취소했다고 답했어요', ask: '답을 들었어요', tell: '전했어요' };
 
+/** 묻는 전화에서 상대가 한 답. 고른 값만 싣고 상대의 말은 옮기지 않는다. 없으면 빈 글. */
+export function realPhoneAnswerText(kind: PhoneCallKind | null, r: PhoneResult): string {
+  if (kind !== 'ask') return '';
+  const yesNo = r.answer === 'yes' ? '그렇대요' : r.answer === 'no' ? '아니래요' : '';
+  const price = r.price === undefined ? '' : `${r.price.toLocaleString('ko-KR')}원`;
+  const values = [yesNo, phoneWhen(r.date, r.time), price].filter(Boolean).join(' · ');
+  return values && `상대 답: ${values}`;
+}
+
 /** 끝난 실제 전화의 결과 한 줄(명세 14 §11). */
 export function realPhoneResultText(kind: PhoneCallKind | null, result: PhoneResult): string {
+  if ((result.outcome === 'done' || result.outcome === 'not_done') && realPhoneAnswerText(kind, result)) return `${AGREED_TEXT.ask} · ${realPhoneAnswerText(kind, result)}`;
+  const unfinished = kind === 'ask' ? '답을 못 들었어요' : kind === 'tell' ? '전했는지 확인하지 못했어요' : '확정하지 못했어요';
   switch (result.outcome) {
     case 'done':
       if (result.agreed === 'yes') return AGREED_TEXT[kind ?? 'ask'];
-      if (kind === 'ask') return AGREED_TEXT.ask;
-      return kind === 'tell' ? '전했는지 확인하지 못했어요' : '확정하지 못했어요';
+      return kind === 'ask' ? AGREED_TEXT.ask : unfinished;
     case 'not_done':
-      return '확정하지 못했어요';
+      return unfinished;
     case 'needs_owner':
       return '직접 확인이 필요해요';
     case 'cut':

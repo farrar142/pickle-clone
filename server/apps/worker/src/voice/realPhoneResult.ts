@@ -2,12 +2,13 @@
 import { and, asc, eq, isNull } from 'drizzle-orm';
 import { phoneCalls, phoneLines, phoneQuestions, phoneUsage } from '@pickle/db';
 import { postMessage } from '@pickle/events';
-import { phoneWhen, realPhoneResultText, type PhoneCallKind, type PhoneCallStatus, type PhoneOutcome, type PhoneResult } from '@pickle/protocol';
+import { phoneWhen, realPhoneAnswerText, realPhoneResultText, type PhoneCallKind, type PhoneCallStatus, type PhoneOutcome, type PhoneResult } from '@pickle/protocol';
 import type { PhoneJob } from '@pickle/queues';
 import type { FeatureDeps } from '../feature.js';
 import { REAL_TIMING } from './realRules.js';
 
 export const REAL_PHONE_TITLE = '전화 대행';
+const AGREED_ASK = '답을 들었어요';
 
 export interface RealResultInput {
   label: string;
@@ -24,16 +25,22 @@ export interface RealResultInput {
 }
 
 const STATUS_WORD: Partial<Record<PhoneCallStatus, string>> = { completed: '통화 종료', no_answer: '응답 없음', declined: '거절됨', failed: '연결 실패' };
-const BROKEN = '전화가 중간에 끊겼어요. 확정된 것으로 보지 말고 확인해 주세요.';
-const CHECK_YOURSELF = '확정은 못 했어요. 직접 확인해 주세요.';
+/** 일이 끝까지 안 됐을 때의 글. 예약·변경·취소, 묻기, 전하기. */
+function unfinished(kind: PhoneCallKind | null): { check: string; broken: string } {
+  if (kind === 'ask') return { check: '답을 못 들었어요. 직접 확인해 주세요.', broken: '답을 다 못 들었을 수 있으니 확인해 주세요.' };
+  if (kind === 'tell') return { check: '전했는지 확인하지 못했어요. 직접 확인해 주세요.', broken: '전해지지 않았을 수 있으니 확인해 주세요.' };
+  return { check: '확정은 못 했어요. 직접 확인해 주세요.', broken: '확정된 것으로 보지 말고 확인해 주세요.' };
+}
 
 function line(p: RealResultInput): string {
   const named = (text: string) => `${p.label} · ${text}`;
+  const { check, broken } = unfinished(p.kind);
+  const brokenText = `전화가 중간에 끊겼어요. ${broken}`;
   if (p.status === 'no_answer') return named('전화를 받지 않았어요.');
   if (p.status === 'declined') return named('통화 중이거나 거절했어요.');
   if (p.status === 'failed') {
     if (p.outcome === 'wrong_number') return '없는 번호예요. 번호를 확인해 주세요.';
-    return p.answered ? BROKEN : '전화가 연결되지 않았어요. 잠시 뒤 다시 부탁해 주세요.';
+    return p.answered ? brokenText : '전화가 연결되지 않았어요. 잠시 뒤 다시 부탁해 주세요.';
   }
   const result: PhoneResult = p.result ?? { outcome: p.outcome ?? 'cut', agreed: 'unclear' };
   switch (result.outcome) {
@@ -50,12 +57,12 @@ function line(p: RealResultInput): string {
     case 'wrong_number':
       return named('그 번호가 아니라고 해요. 번호를 확인해 주세요.');
     case 'needs_owner':
-      return p.openQuestion ? named('물어볼 것이 생겨 다시 전화하겠다고 하고 끊었어요. 답해 주시면 다시 걸 수 있어요.') : CHECK_YOURSELF;
+      return p.openQuestion ? named('물어볼 것이 생겨 다시 전화하겠다고 하고 끊었어요. 답해 주시면 다시 걸 수 있어요.') : check;
     case 'cut':
       if (p.reservedMinutes && p.connectedSeconds >= p.reservedMinutes * 60 - REAL_TIMING.wrapUpMs / 1000) {
-        return `통화가 ${p.reservedMinutes}분을 넘어 끊었어요. 확정된 것으로 보지 말고 확인해 주세요.`;
+        return `통화가 ${p.reservedMinutes}분을 넘어 끊었어요. ${broken}`;
       }
-      return p.greeted ? BROKEN : named('상대가 바로 끊었어요.');
+      return p.greeted ? brokenText : named('상대가 바로 끊었어요.');
     case 'done':
     case 'not_done': {
       if (result.outcome === 'done' && result.agreed === 'yes') {
@@ -64,9 +71,9 @@ function line(p: RealResultInput): string {
         return [named(realPhoneResultText(p.kind, result)), values].filter(Boolean).join('\n');
       }
       // 묻는 전화는 답을 들으면 끝이다.
-      if (result.outcome === 'done' && p.kind === 'ask') return named(realPhoneResultText(p.kind, result));
-      if (result.outcome === 'done' && p.kind === 'tell') return named('전했는지 확인하지 못했어요. 직접 확인해 주세요.');
-      return named(CHECK_YOURSELF);
+      const answer = realPhoneAnswerText(p.kind, result);
+      if (answer || (result.outcome === 'done' && p.kind === 'ask')) return [named(AGREED_ASK), answer].filter(Boolean).join('\n');
+      return named(check);
     }
   }
 }
