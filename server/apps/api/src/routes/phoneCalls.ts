@@ -9,6 +9,7 @@ import {
   formatPhoneNumber,
   isPracticePhone,
   phoneBlockedText,
+  realPhoneHeardText,
   realPhoneResultText,
   realPhoneRows,
   type CallJoinResponse,
@@ -33,7 +34,7 @@ const ENDED = new Set<Row['status']>(['completed', 'no_answer', 'declined', 'fai
 function detailRows(r: Row): PhoneCallDetail['rows'] {
   if (r.practice) return [];
   const rows = realPhoneRows({ kind: r.kind, purpose: r.purpose, terms: r.terms, existing: r.existing, disclose: r.disclose });
-  return r.result ? [...rows, { label: '결과', value: realPhoneResultText(r.kind, r.result) }] : rows;
+  return r.result ? [...rows, { label: '결과', value: [realPhoneResultText(r.kind, r.result), realPhoneHeardText(r.result)].filter(Boolean).join('\n') }] : rows;
 }
 
 const inProgress = () => new ApiError(409, 'call_active', '통화 중에는 지울 수 없어요.');

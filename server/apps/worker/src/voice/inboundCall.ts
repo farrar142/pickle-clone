@@ -95,6 +95,7 @@ export async function runInbound(deps: AgentDeps & { guard?: ReturnType<typeof c
     };
     const ear = new Ear({
       detect: deps.detector(),
+      now: () => clock.now(),
       transcribe: (pcm) => (transcribe ??= transcriber(stt.open('ko').then((s) => (session = s)), clock))(pcm),
       tick: () => ++ticks,
       playing: () => playing,

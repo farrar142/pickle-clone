@@ -1,6 +1,6 @@
 // 실제 전화 규칙(명세 14). 채팅의 `… 02-0000-0011에 … 전화해 줘`, 통화 중의 차례, 되읽은 뒤의 분류.
 // 상대는 스테이징의 가짜 상대(deploy/fake-carrier)다. 받아쓰기가 흔들려도 예약까지 가게, 안 된다는 말이 없으면 긍정으로 본다.
-import { PHONE_REFUSAL_SYSTEM, PHONE_REPLY_SYSTEM } from '@pickle/agent';
+import { PHONE_ENDING_SYSTEM, PHONE_REFUSAL_SYSTEM, PHONE_REPLY_SYSTEM } from '@pickle/agent';
 import { phoneNumbersIn } from '@pickle/protocol';
 import type { FeatureRule } from './devLlmFeatures.js';
 import { termsOf, turnOf, userTexts } from './devLlmPhone.js';
@@ -93,7 +93,13 @@ export const realPhoneRules: FeatureRule = (r, said, system, tools) => {
     return [text(JSON.stringify({ reply: NO.test(heard) ? 'no' : 'yes' }))];
   }
   if (system === PHONE_REFUSAL_SYSTEM) return [text(JSON.stringify({ refused: REFUSE.test(textOf(r.messages.at(-1)?.content)) }))];
-  if (system.includes('실제 전화입니다. 상대는')) return talk(r, system);
+  if (system === PHONE_ENDING_SYSTEM) {
+    const { lines = [] } = JSON.parse(textOf(r.messages.at(-1)?.content)) as { lines?: Array<{ n: number; speaker: string; text: string }> };
+    const no = lines.findLast((l) => l.speaker === 'other' && NO.test(l.text));
+    return [text(JSON.stringify(no ? { result: 'declined', line: no.n, answer: 'no' } : { result: 'unknown', line: 0, answer: 'unclear' }))];
+  }
+  // 상대에게 들리는 것은 `say` 의 글뿐이다.
+  if (system.includes('실제 전화입니다. 상대는')) return talk(r, system).map((b) => (b.type === 'text' ? use('say', { text: b.text }) : b));
   if (tools.has('phone_call') && system.includes('실제로 걸리는 전화')) return ask(r, said);
   return null;
 };

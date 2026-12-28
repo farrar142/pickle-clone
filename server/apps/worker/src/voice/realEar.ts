@@ -1,7 +1,7 @@
 // 실제 전화의 듣기: 말을 끊어 받아쓰고 순서대로 쌓는다. 앱 통화의 이어 붙이기·침묵 안내는 쓰지 않는다.
 import { TIMING } from './conversation.js';
 import { isEcho } from './text.js';
-import { Segmenter, type SpeechDetector } from './vad.js';
+import { END_SILENCE_MS, Segmenter, type SpeechDetector } from './vad.js';
 
 export interface Utterance {
   text: string;
@@ -9,11 +9,16 @@ export interface Utterance {
   voicedMs: number;
   startTick: number;
   endTick: number;
+  /** 말이 끝난 시각(시계). */
+  endedAt: number;
+  /** 말을 시작할 때 우리가 내던 문장. 없으면 null. */
+  over: string | null;
 }
 
 export interface EarIo {
   detect: SpeechDetector;
   transcribe(pcm: Int16Array): Promise<string | null>;
+  now(): number;
   /** 말·재생의 앞뒤를 가리는 순번. */
   tick(): number;
   /** 지금 내보내는 문장(메아리 거르기). */
@@ -67,12 +72,13 @@ export class Ear {
     this.voicedMs = 0;
     if (voicedMs < TIMING.minVoicedMs) return;
     const endTick = this.io.tick();
+    const endedAt = this.io.now() - END_SILENCE_MS;
     this.pending += 1;
     this.transcribing = this.transcribing.then(async () => {
       try {
         const text = (await this.io.transcribe(audio))?.trim();
         if (text && !(segment.over && isEcho(text, [segment.over]))) {
-          const utterance = { text, voicedMs, startTick: segment.startTick, endTick };
+          const utterance = { text, voicedMs, startTick: segment.startTick, endTick, endedAt, over: segment.over };
           this.queue.push(utterance);
           this.io.heard(utterance);
           this.onHeard?.(utterance);
@@ -97,7 +103,7 @@ export class Ear {
     this.queue = [];
     if (!list.length) return null;
     const last = list.at(-1)!;
-    return { text: list.map((u) => u.text).join(' '), voicedMs: Math.max(...list.map((u) => u.voicedMs)), startTick: list[0]!.startTick, endTick: last.endTick };
+    return { text: list.map((u) => u.text).join(' '), voicedMs: Math.max(...list.map((u) => u.voicedMs)), startTick: list[0]!.startTick, endTick: last.endTick, endedAt: last.endedAt, over: list[0]!.over };
   }
 
   /** 지금까지 끝난 말을 버린다. */

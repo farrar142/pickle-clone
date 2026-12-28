@@ -19,8 +19,9 @@ const START_PROB = 0.5;
 const KEEP_PROB = 0.35;
 /** 이만큼(96ms) 이어지면 말이 시작된 것으로 본다. */
 const START_WINDOWS = 3;
-/** 말 끝을 가르는 침묵 0.6초. */
-const END_SILENCE = 0.6 * RATE;
+/** 말 끝을 가르는 침묵. */
+export const END_SILENCE_MS = 600;
+const END_SILENCE = (END_SILENCE_MS * RATE) / 1000;
 /** 시작을 알아채기 전의 소리(0.32초)도 말에 넣는다. */
 const PREROLL_WINDOWS = 10;
 /** 게이트웨이는 한 말의 마지막 60초까지만 듣는다. */

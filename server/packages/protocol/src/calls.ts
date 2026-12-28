@@ -192,6 +192,12 @@ export interface PhoneResult {
   date?: string;
   time?: string;
   price?: number;
+  /** 상대가 먼저 끊은 실제 전화. */
+  endedBy?: 'other';
+  /** 첫 문장을 끝까지 말하기 전에 끊었다. */
+  early?: boolean;
+  /** 상대가 끊은 통화에서 까닭·답이 담긴 말, 모르면 마지막에 들은 말. */
+  heard?: string;
 }
 
 /** `GET /v1/phone-calls` 의 항목. */
