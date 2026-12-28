@@ -103,6 +103,9 @@ class FakeVault(private val fake: FakeServer) {
     @Volatile var logPk: String? = null
     @Volatile var items = "[]"
 
+    /** 키의 「가져간 기기」(JSON). */
+    @Volatile var takenBy = "null"
+
     /** 노드가 받은 명령의 payload. */
     val commands = java.util.concurrent.CopyOnWriteArrayList<JsonObject>()
 
@@ -186,7 +189,7 @@ class FakeVault(private val fake: FakeServer) {
         return when {
             method == "GET" && path == "/v1/vault" && down -> json("{}", 500)
             method == "GET" && path == "/v1/vault" -> {
-                val key = signPk?.let { """{"keyId":"${keyId()}","signPk":"$it","logPk":"$logPk","createdAt":"t"}""" }
+                val key = signPk?.let { """{"keyId":"${keyId()}","signPk":"$it","logPk":"$logPk","createdAt":"t","takenBy":$takenBy}""" }
                 json("""{"key":${key ?: "null"},"access":{"until":null},"items":$items,"nodes":[${nodeInfo()}]}""")
             }
             path == "/v1/vault/key/challenge" -> json("""{"challenge":"fake-challenge"}""")

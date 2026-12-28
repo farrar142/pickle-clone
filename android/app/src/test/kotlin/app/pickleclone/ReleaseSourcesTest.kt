@@ -24,6 +24,28 @@ class ReleaseSourcesTest {
     }
 
     @Test
+    fun `붙여 넣기 가짜는 앱의 debug 와 아이폰의 Debug 구성에만 더한다`() {
+        val shared = File("../ui/src").listFiles()!!.filter { it.isDirectory && it.name !in setOf("paste", "iosDebug") && !it.name.endsWith("Test") }
+        assertTrue(shared.any { it.name == "iosRelease" })
+        val found = shared.flatMap { it.walk().filter { file -> file.extension in setOf("kt", "java", "xml") } }
+            .filter { "app.pickleclone.debug" in it.readText() }
+        assertEquals(emptyList<File>(), found)
+
+        val app = File("build.gradle.kts").readText()
+        val appDebug = app.substringAfter("sourceSets {").substringAfter("getByName(\"debug\") {").substringBefore("}")
+        assertEquals(1, app.split("src/paste").size - 1)
+        assertTrue("src/paste" in appDebug)
+
+        val ui = File("../ui/build.gradle.kts").readText()
+        assertTrue("environmentVariable(\"CONFIGURATION\").orNull == \"Debug\"" in ui)
+        val debug = ui.substringAfter("if (pasteFake) {").substringBefore("} else {")
+        listOf("src/paste", "src/iosDebug").forEach {
+            assertEquals(1, ui.split(it).size - 1)
+            assertTrue(it in debug)
+        }
+    }
+
+    @Test
     fun `아이폰의 소프트웨어 폰 키는 Debug 시뮬레이터 빌드에만 있다`() {
         val sources = File("../../iosApp/iosApp").walk().filter { it.extension == "swift" }.toList()
         assertTrue(sources.isNotEmpty())

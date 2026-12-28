@@ -1,5 +1,8 @@
 package app.pickleclone.ui
 
+import app.pickleclone.vault.VaultStatus
+import app.pickleclone.ui.resources.vault_taken_by
+import app.pickleclone.ui.resources.vault_send
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -83,6 +86,7 @@ fun ConnectedApps(vault: Vault, editing: String?, onEdit: (String?) -> Unit) {
     val ready = LocalProactive.current.ready
     if (ready.connections && editing?.startsWith(CONNECT_PAGE) == true) return ConnectPage(vault, editing, onEdit)
     if (editing == ACCESS_LOG) return AccessLogScreen(vault)
+    if (editing == KEY_SEND) return KeySendScreen(vault) { onEdit(null) }
     Box(Modifier.fillMaxSize()) {
         when (val s = items) {
             null -> Progress(Modifier.align(Alignment.Center))
@@ -107,6 +111,7 @@ fun ConnectedApps(vault: Vault, editing: String?, onEdit: (String?) -> Unit) {
                         items(s.value, key = { it.id }) { row ->
                             ListRow(row.site.orEmpty(), detail = row.username.orEmpty(), onClick = { onEdit(row.id) }, trailing = { Chevron() })
                         }
+                        item { KeyTransferRows(vault) { onEdit(KEY_SEND) } }
                         item { ListRow(stringResource(Res.string.vault_log_title), onClick = { onEdit(ACCESS_LOG) }, trailing = { Chevron() }) }
                         item { Box(Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal)) { KeyGate(vault) {} } }
                         item { AdminNote() }
@@ -179,5 +184,27 @@ private fun EditLogin(vault: Vault, item: VaultItemView, onDone: () -> Unit) {
             dismiss = stringResource(Res.string.cancel),
             danger = true,
         )
+    }
+}
+
+const val KEY_SEND = "send"
+
+/** 「다른 기기에 보내기」(이 기기에 지금 키가 있을 때)와 마지막으로 키를 가져간 기기(명세 13). */
+@Composable
+private fun KeyTransferRows(vault: Vault, onSend: () -> Unit) {
+    val revision by vault.revision.collectAsState()
+    var status by remember { mutableStateOf<VaultStatus?>(null) }
+    LaunchedEffect(revision) { status = (vault.status() as? VaultResult.Ok)?.value }
+    val current = status ?: return
+    Column {
+        if (current.key == KeyState.Ready) ListRow(stringResource(Res.string.vault_send), onClick = onSend, trailing = { Chevron() })
+        current.overview.key?.takenBy?.let {
+            Text(
+                stringResource(Res.string.vault_taken_by, it.model, localTime(it.at)),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal, vertical = PickleTheme.spacing.md),
+            )
+        }
     }
 }

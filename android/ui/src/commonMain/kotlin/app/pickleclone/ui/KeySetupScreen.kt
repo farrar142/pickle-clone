@@ -42,6 +42,7 @@ import app.pickleclone.ui.resources.vault_not_applied
 import app.pickleclone.ui.resources.vault_protect
 import app.pickleclone.ui.resources.vault_protect_card
 import app.pickleclone.ui.resources.vault_protect_secret
+import app.pickleclone.ui.resources.vault_receive
 import app.pickleclone.vault.KeyState
 import app.pickleclone.vault.SetupSubject
 import app.pickleclone.vault.Vault
@@ -71,6 +72,8 @@ fun KeySetupScreen(vault: Vault, onSignInAgain: () -> Unit) {
     // 다시 로그인하고 돌아와 키를 바꾸는 중이면, 끝났다고 말하고 닫는다.
     var replacing by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    // 다른 기기에서 가져오는 중. 다시 로그인하고 돌아오면 곧바로 잇는다.
+    var receiving by remember { mutableStateOf(false) }
 
     fun signInAgain() {
         vault.rememberNewKey()
@@ -96,7 +99,11 @@ fun KeySetupScreen(vault: Vault, onSignInAgain: () -> Unit) {
 
     LaunchedEffect(Unit) {
         replacing = vault.takeResume()
-        if (replacing) create() else read()
+        if (vault.takeReceiveResume()) receiving = true else if (replacing) create() else read()
+    }
+    if (receiving) {
+        KeyReceiveScreen(vault, onClose = vault::closeSetup, onSignInAgain = onSignInAgain)
+        return
     }
     // 만드는 중에 나가면 결과를 모른 채 끊긴다.
     BackHandler { if (state != SetupState.Creating) vault.closeSetup() }
@@ -109,6 +116,7 @@ fun KeySetupScreen(vault: Vault, onSignInAgain: () -> Unit) {
         onRead = { scope.launch { read() } },
         onReplace = { confirming = true },
         onClose = vault::closeSetup,
+        onReceive = { receiving = true },
     )
 
     if (confirming) {
@@ -132,11 +140,13 @@ fun KeySetupContent(
     onRead: () -> Unit,
     onReplace: () -> Unit,
     onClose: () -> Unit,
+    onReceive: () -> Unit = {},
 ) {
     val wide = Modifier.fillMaxWidth()
     val dock: @Composable ColumnScope.() -> Unit = {
         if (state == SetupState.Replaced) PickleButton(stringResource(Res.string.confirm), onClose, wide)
         if (state is SetupState.Shown && state.key == KeyState.NoServerKey) PickleButton(stringResource(Res.string.vault_create_key), onCreate, wide)
+        if (state is SetupState.Shown && state.key == KeyState.Mismatch) PickleButton(stringResource(Res.string.vault_receive), onReceive, wide)
         if (state is SetupState.Shown && state.key != KeyState.NoServerKey) PickleButton(stringResource(Res.string.vault_new_key), onReplace, wide, ButtonKind.OutlineDanger)
         if (state != SetupState.Creating && state != SetupState.Replaced) PickleButton(stringResource(Res.string.close), onClose, wide, ButtonKind.Text)
         Text(

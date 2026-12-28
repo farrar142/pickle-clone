@@ -225,7 +225,7 @@ private fun Named(label: StringResource, name: String, style: TextStyle) {
 
 /** 테마와 무관하게 흰 바탕에 검은 점이다(읽히려면). */
 @Composable
-private fun QrImage(value: String, label: String) {
+internal fun QrImage(value: String, label: String) {
     val cells = remember(value) { qrCells(value) } ?: return
     Canvas(Modifier.size(PickleTheme.sizes.qr).semantics { contentDescription = label }) {
         val cell = size.width / cells.size

@@ -169,7 +169,9 @@ class IosApp(
                 // 아이폰 키보드에는 닫는 키가 없다. 누를 것이 없는 곳을 누르면 닫는다.
                 val focus = LocalFocusManager.current
                 Box(Modifier.pointerInput(focus) { detectTapGestures { focus.clearFocus() } }) {
-                    PickleRoot(controller, Notifier.None, vault = vault, contacts = contacts, calls = calls, pcs = pcs)
+                    TransferPasteHost {
+                        PickleRoot(controller, Notifier.None, vault = vault, contacts = contacts, calls = calls, pcs = pcs)
+                    }
                 }
             }
         }

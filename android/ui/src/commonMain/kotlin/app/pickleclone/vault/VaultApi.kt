@@ -22,7 +22,30 @@ import app.pickleclone.protocol.WireJson
 import app.pickleclone.protocol.pickleHttpClient
 
 @Serializable
-data class VaultKeyView(val keyId: String, val signPk: String = "", val logPk: String = "")
+data class VaultKeyView(val keyId: String, val signPk: String = "", val logPk: String = "", val takenBy: KeyTakenBy? = null)
+
+/** 지금 키를 옮겨 받은 마지막 기기. */
+@Serializable
+data class KeyTakenBy(val model: String, val at: String)
+
+@Serializable
+data class TransferCreated(val requestId: String)
+
+/** 선점한 요청을 만든 새 기기. */
+@Serializable
+data class TransferClaim(val model: String, val signedInAt: String, val differentNetwork: Boolean = false)
+
+/** 내려받기의 답. 아직이면 [state] 만, 봉인됐으면 나머지 셋. */
+@Serializable
+data class TransferDownload(val state: String? = null, val keyId: String? = null, val enc: String? = null, val ct: String? = null)
+
+@Serializable
+data class TransferUpload(val keyId: String, val enc: String, val ct: String) {
+    override fun toString(): String = "TransferUpload"
+}
+
+@Serializable
+private data class TransferModel(val model: String)
 
 @Serializable
 data class CardPublic(val last4: String, val exp: String, val holder: String)
@@ -121,6 +144,21 @@ class VaultApi(baseUrl: String, private val http: HttpClient = pickleHttpClient(
     suspend fun registerKey(token: String, request: RegisterKeyRequest): ApiResult<Unit> =
         post(token, "v1/vault/key", encode(request), serializer<JsonObject>()).map { }
 
+    suspend fun createTransfer(token: String, model: String): ApiResult<TransferCreated> =
+        post(token, "v1/vault/transfers", encode(TransferModel(model)), serializer())
+
+    suspend fun claimTransfer(token: String, id: String): ApiResult<TransferClaim> =
+        send(HttpMethod.Post, token, url("v1/vault/transfers", id, "claim"), "{}", serializer())
+
+    suspend fun uploadTransfer(token: String, id: String, sealed: TransferUpload): ApiResult<Unit> =
+        sendNoContent(HttpMethod.Put, token, url("v1/vault/transfers", id, "sealed"), encode(sealed))
+
+    suspend fun downloadTransfer(token: String, id: String): ApiResult<TransferDownload> =
+        send(HttpMethod.Get, token, url("v1/vault/transfers", id, "sealed"), null, serializer())
+
+    suspend fun cancelTransfer(token: String, id: String): ApiResult<Unit> =
+        sendNoContent(HttpMethod.Delete, token, url("v1/vault/transfers", id), null)
+
     suspend fun nodes(token: String): ApiResult<List<VaultNodeInfo>> =
         get(token, "v1/vault/nodes", serializer<Nodes>()).map { it.nodes }
 
@@ -189,6 +227,15 @@ class VaultApi(baseUrl: String, private val http: HttpClient = pickleHttpClient(
             body?.let { jsonBody(it) }
             socketTimeout?.let { timeout { socketTimeoutMillis = it } }
         }) { res -> res.toResult { WireJson.decodeFromString(type, it) } }
+
+    /** 성공에 본문이 없는(204) 호출. */
+    private suspend fun sendNoContent(method: HttpMethod, token: String, url: Url, body: String?): ApiResult<Unit> =
+        http.apiRequest({
+            this.method = method
+            url(url)
+            bearer(token)
+            body?.let { jsonBody(it) }
+        }) { res -> res.toResult { } }
 
     private fun <T, R> ApiResult<T>.map(transform: (T) -> R): ApiResult<R> = when (this) {
         is ApiResult.Ok -> ApiResult.Ok(transform(value))

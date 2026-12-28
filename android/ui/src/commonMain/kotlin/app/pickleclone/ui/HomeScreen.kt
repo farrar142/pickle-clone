@@ -1,5 +1,10 @@
 package app.pickleclone.ui
 
+import kotlinx.coroutines.flow.merge
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.distinctUntilChanged
+import app.pickleclone.vault.TransferSignal
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -182,5 +187,14 @@ fun HomeScreen(pickleName: String?, chat: app.pickleclone.protocol.ChatEngine, a
     // 화면에서 뒤로 나와도 카드가 남은 시간을 보인다.
     val countdowns = openTakeover?.let { open -> open.engine.state.collectAsState().value.countdown?.let { mapOf(open.requestId to it) } }.orEmpty()
     val takeoverActions = TakeoverCardActions(takeovers.canOpen, takeovers::show, takeovers::answer, takeoverAnswers, countdowns)
-    ChatHomeScreen(pickleName, state, onSend = askingNotificationOnFirstSend(chat::send), onChoose = chat::choose, onSignOut = onSignOut, onRetry = chat::retry, archive = list, viewer = viewer, archiveActions = rememberArchiveActions(archive), cards = rememberCardsUi(state, bundles).copy(onAnswerPermission = chat::answerPermission, vault = vault, takeover = takeoverActions, peer = peer), chatRequests = chatRequests, loadDevices = loadDevices, focusCardId = focusCardId, onCardFocused = onCardFocused, notifications = notifications, permission = permission, onLoadOlder = chat::loadOlder)
+    val transferSignals = remember(chat) {
+        merge(
+            chat.transferChanged.map { TransferSignal.Changed(it) },
+            // 처음 값 뒤에 붙을 때마다 하나.
+            chat.state.map { it.helloCount }.distinctUntilChanged().drop(1).map { TransferSignal.Reconnected },
+        )
+    }
+    CompositionLocalProvider(LocalTransferSignals provides transferSignals) {
+        ChatHomeScreen(pickleName, state, onSend = askingNotificationOnFirstSend(chat::send), onChoose = chat::choose, onSignOut = onSignOut, onRetry = chat::retry, archive = list, viewer = viewer, archiveActions = rememberArchiveActions(archive), cards = rememberCardsUi(state, bundles).copy(onAnswerPermission = chat::answerPermission, vault = vault, takeover = takeoverActions, peer = peer), chatRequests = chatRequests, loadDevices = loadDevices, focusCardId = focusCardId, onCardFocused = onCardFocused, notifications = notifications, permission = permission, onLoadOlder = chat::loadOlder)
+    }
 }

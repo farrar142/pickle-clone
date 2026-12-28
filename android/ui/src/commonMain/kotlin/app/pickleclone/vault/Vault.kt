@@ -47,13 +47,13 @@ fun nodeVerifier(platform: String): NodeVerifier = when (platform) {
  * 값 평문은 인자로 받아 암호문을 만들고 버린다. 저장하지도 로그에 남기지도 않는다.
  */
 class Vault(
-    private val api: VaultApi,
-    private val sessions: SessionManager,
-    private val keys: MasterKeyStore,
+    internal val api: VaultApi,
+    internal val sessions: SessionManager,
+    internal val keys: MasterKeyStore,
     private val verifier: NodeVerifier,
     private val pendingStore: PendingKeyStore = MemoryPendingKeyStore(),
     private val now: () -> Long = { Clock.System.now().toEpochMilliseconds() },
-    private val io: CoroutineDispatcher = Dispatchers.IO,
+    internal val io: CoroutineDispatcher = Dispatchers.IO,
 ) {
     private val commands = Mutex()
 
@@ -87,16 +87,26 @@ class Vault(
 
     @Volatile private var resume = false
 
+    @Volatile private var resumeReceive = false
+
+    /** 「다른 기기에서 가져오기」를 하다가 다시 로그인하고 돌아온 직후면 true. 한 번만 답한다. */
+    fun takeReceiveResume(): Boolean = resumeReceive.also { resumeReceive = false }
+
     /** 다시 로그인하고 돌아온 직후면 true. 키 설정 화면이 한 번 물어 곧바로 만든다. */
     fun takeResume(): Boolean = resume.also { resume = false }
 
     /** 앱을 열 때와 다시 앞으로 올 때(명세 §4). 키를 바꾸던 중이었으면 키 설정 화면을 띄워 이어 간다. */
     suspend fun onForeground() {
-        if (takePendingKey()) {
-            resume = true
-            openSetup()
-        } else {
-            keepAccess()
+        when (takePending()) {
+            null -> keepAccess()
+            false -> {
+                resume = true
+                openSetup()
+            }
+            true -> {
+                resumeReceive = true
+                openSetup()
+            }
         }
     }
 
@@ -165,12 +175,25 @@ class Vault(
         _setupOpen.value = false
     }
 
-    /** 다시 로그인하고 돌아온 사람이면 true. 한 번만 답한다. */
-    private fun takePendingKey(): Boolean {
-        val pending = pendingStore.pending ?: return false
-        val userId = userId() ?: return false
+    /** 옮겨 받기 전에 다시 로그인한다. 부른 쪽이 로그아웃해 로그인 화면으로 보낸다. */
+    fun rememberReceive() {
+        val userId = userId() ?: return
+        pendingStore.pending = PendingKey(userId, now(), receive = true)
+        _setupOpen.value = false
+    }
+
+    /** 다시 로그인하고 돌아온 사람이면 하던 것이 옮겨 받기인지. 아니면 `null`. 한 번만 답한다. */
+    private fun takePending(): Boolean? {
+        val pending = pendingStore.pending ?: return null
+        val userId = userId() ?: return null
         pendingStore.pending = null
-        return pending.userId == userId && now() - pending.atMs in 0..PENDING_KEY_MS
+        return pending.receive.takeIf { pending.userId == userId && now() - pending.atMs in 0..PENDING_KEY_MS }
+    }
+
+    /** 옮겨 받은 MK 를 저장한 뒤. 화면들이 다시 읽고 접근을 이어 간다. */
+    internal suspend fun received() {
+        _revision.value += 1
+        keepAccess()
     }
 
     /** 앱을 열 때: 설정 기록이 없으면 `set(30)`, 있으면 `renew`(명세 §4). 키가 없는 기기는 아무것도 하지 않는다. */
@@ -536,9 +559,9 @@ class Vault(
         )
     }
 
-    private fun userId(): String? = sessions.current()?.userId
+    internal fun userId(): String? = sessions.current()?.userId
 
-    private fun loadKeys(userId: String): AccountKeys? {
+    internal fun loadKeys(userId: String): AccountKeys? {
         val master = keys.load(userId) ?: return null
         return try {
             AccountKeys.derive(master)
@@ -671,7 +694,7 @@ class Vault(
         return if (result !is ApiResult.Ok) errorOf(result) else if (result.value) null else VaultError.NotApplied
     }
 
-    private fun errorOf(result: ApiResult<*>): VaultError = when {
+    internal fun errorOf(result: ApiResult<*>): VaultError = when {
         result is ApiResult.NetworkError -> VaultError.Network
         result is ApiResult.Failure && result.error?.code == "reauth_required" -> VaultError.Reauth
         result is ApiResult.Failure && result.error?.code in listOf("key_mismatch", "key_required") -> VaultError.NoKey
