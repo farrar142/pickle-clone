@@ -38,7 +38,7 @@ export function scheduleToolSet(o: { existing: boolean }): ToolSet {
     }),
     [REMIND_LATER]: tool({
       description: '정한 때에 글 한 줄을 말풍선으로 알려 준다. 그때 할 일이 없는 알림에만 쓴다.',
-      inputSchema: obj({ text: { type: 'string', description: '알려 줄 글(200자 이내)' }, rule: { ...rule, description: '14일 안의 once, 또는 daily' } }, ['text', 'rule']),
+      inputSchema: obj({ text: { type: 'string', description: '알려 줄 글(200자 이내). 울리는 때에 읽는 글이라 「오늘」「내일」은 울리는 날을 기준으로 쓴다: 내일 울릴 알림의 「오늘 치과」가 맞고, 「내일」로 고칠지 묻지 않는다' }, rule: { ...rule, description: '14일 안의 once, 또는 daily' } }, ['text', 'rule']),
     }),
     ...(o.existing
       ? {

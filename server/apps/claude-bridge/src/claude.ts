@@ -73,6 +73,20 @@ export const claudeArgs = (r: BridgeRequest, mcpUrl: string | null): string[] =>
   '--no-session-persistence',
   '--permission-mode', 'dontAsk',
   ...(r.effort ? ['--effort', r.effort] : []),
+  ...(r.schema ? ['--json-schema', JSON.stringify(r.schema)] : []),
+];
+
+/** `claude` 가 스키마 출력에 쓰는 도구. */
+const SCHEMA_TOOL = 'StructuredOutput';
+
+/** 스키마 출력의 답을 글 하나짜리 응답의 이벤트로 만든다. */
+const schemaAnswer = (message: Json, output: unknown, usage: Json): Json[] => [
+  { type: 'message_start', message: { ...message, usage: { ...message.usage, input_tokens: usage.input_tokens } } },
+  { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } },
+  { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: JSON.stringify(output) } },
+  { type: 'content_block_stop', index: 0 },
+  { type: 'message_delta', delta: { stop_reason: 'end_turn', stop_sequence: null }, usage: { output_tokens: usage.output_tokens } },
+  { type: 'message_stop' },
 ];
 
 // 밖에서 온 JSON 조각이라 꼴을 좁히지 않는다.
@@ -82,6 +96,7 @@ type Json = Record<string, any>;
 /**
  * `claude` 를 한 번 띄워 모델 응답 하나의 스트림 이벤트를 넘긴다. `message_stop` 에서 끝내고 프로세스를 죽인다
  * (도구를 부른 응답이어도 그 뒤는 돌지 않는다). 이어 갈 상태는 없다 — 다음 요청이 대화 전체를 다시 싣는다.
+ * 스키마 출력은 흘리지 않는다: `result` 까지 기다려 `claude` 가 스키마에 맞춘 값이 있을 때만 답한다.
  */
 export function runClaude(o: ClaudeOptions, r: BridgeRequest, mcpUrl: string | null, signal: AbortSignal, onEvent: (event: Json) => void): Promise<void> {
   return new Promise((resolve, reject) => {
@@ -90,7 +105,8 @@ export function runClaude(o: ClaudeOptions, r: BridgeRequest, mcpUrl: string | n
     const child = spawn(o.bin, claudeArgs(r, mcpUrl), { cwd: o.cwd, env: childEnv(o, r, home), stdio: ['pipe', 'pipe', 'ignore'], detached: true });
     let done = false;
     let limited = false;
-    let started = false;
+    /** `message_start` 의 message. */
+    let started: Json | null = null;
     let sent = 0;
     /** 블록 번호 → 밖으로 내는 번호(생각 블록은 뺀다). */
     const indexes = new Map<number, number>();
@@ -127,7 +143,8 @@ export function runClaude(o: ClaudeOptions, r: BridgeRequest, mcpUrl: string | n
 
     const forward = (e: Json) => {
       if (e.type === 'ping') return;
-      if (e.type === 'message_start') started = true;
+      if (e.type === 'message_start') started = e.message as Json;
+      if (r.schema) return;
       if (e.type === 'content_block_start') {
         const block = e.content_block as Json;
         if (block.type === 'thinking' || block.type === 'redacted_thinking') return;
@@ -152,13 +169,19 @@ export function runClaude(o: ClaudeOptions, r: BridgeRequest, mcpUrl: string | n
       if (m.type === 'system' && m.subtype === 'init') {
         // 호출자의 도구 말고 다른 것이 보이면(기본 도구가 안 꺼졌거나 MCP 가 안 붙었으면) 부르기 전에 멈춘다.
         const seen = (m.tools as string[]).slice().sort().join();
-        if (seen !== r.tools.map((t) => `${TOOL_PREFIX}${t.name}`).sort().join()) finish(new UpstreamError(500, 'api_error', '도구 구성이 요청과 다르다'));
+        const wanted = r.tools.map((t) => `${TOOL_PREFIX}${t.name}`).concat(r.schema ? [SCHEMA_TOOL] : []);
+        if (seen !== wanted.sort().join()) finish(new UpstreamError(500, 'api_error', '도구 구성이 요청과 다르다'));
       } else if (m.type === 'stream_event') forward(m.event as Json);
       else if (m.type === 'rate_limit_event') limited ||= m.rate_limit_info?.status === 'rejected';
       else if (m.type === 'result') {
         if (m.is_error) finish(upstream(limited ? 429 : Number(m.api_error_status) || 500));
         else if (m.num_turns === 0 && sent < r.history.length) feed();
         else if (!started) finish(upstream(500));
+        else if (r.schema) {
+          if (m.structured_output === undefined) return finish(upstream(500));
+          for (const e of schemaAnswer(started, m.structured_output, m.usage ?? {})) onEvent(e);
+          finish();
+        }
       }
     };
 
@@ -177,7 +200,7 @@ export function runClaude(o: ClaudeOptions, r: BridgeRequest, mcpUrl: string | n
       finish(upstream(limited ? 429 : 500));
     });
 
-    write({ type: 'control_request', request_id: 'init', request: { subtype: 'initialize', systemPrompt: [r.system || 'You are a helpful assistant.'] } });
+    write({ type: 'control_request', request_id: 'init', request: { subtype: 'initialize', systemPrompt: [r.system || 'You are a helpful assistant.', ...(r.schema ? [`설명 없이 곧바로 ${SCHEMA_TOOL} 도구로만 답한다.`] : [])] } });
     feed();
   });
 }

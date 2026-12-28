@@ -27,6 +27,9 @@ const NOT_FOUND = [
 const found = ({ kind, body }) =>
   kind === 'card' ? String(body.bundleRef).startsWith('calendar-add-card@') : NOT_FOUND.includes(body.text) || Boolean(body.external && !body.automationId && !body.scheduleId);
 const ACTIONS = ['지우기 전부', '지우기 마지막', '멈추기 마지막', '목록', '새 계정'];
+/** `#전화 <대본>` 의 이름과 `POST /v1/phone-calls/{id}/script` 의 값. */
+const PHONE_SCRIPTS = { '바로 승낙': 'accept', '다른 시각 제안': 'other_time', '선결제 요구': 'deposit', '카드에 없는 것을 물음': 'unknown', '중간에 끊음': 'hangup' };
+const CALL = '전화 ';
 const RUNNING = new Set(['queued', 'provisioning', 'running']);
 const ENDED = new Set(['succeeded', 'failed']);
 const PARALLEL = 3;
@@ -61,9 +64,10 @@ function blocksOf(text) {
     if (!line.startsWith('#')) blocks.at(-1).lines.push({ say: line });
     else {
       const action = line.slice(1).trim().replace(/\s+/g, ' ');
-      if (!ACTIONS.includes(action)) die(`${n + 1}번째 줄: 모르는 동작이다(${ACTIONS.map((a) => `#${a}`).join(', ')})`);
+      const script = action.startsWith(CALL) && PHONE_SCRIPTS[action.slice(CALL.length)];
+      if (!script && !ACTIONS.includes(action)) die(`${n + 1}번째 줄: 모르는 동작이다(${[...ACTIONS, ...Object.keys(PHONE_SCRIPTS).map((s) => CALL + s)].map((a) => `#${a}`).join(', ')})`);
       if (action === '새 계정') blocks.push({ fresh: true, lines: [] });
-      else blocks.at(-1).lines.push({ action });
+      else blocks.at(-1).lines.push(script ? { action, script } : { action });
     }
   }
   return blocks.filter((b) => b.lines.length);
@@ -206,6 +210,71 @@ async function account(block, index) {
     if (real && said.some((m) => m.body.system && String(m.body.text).startsWith(TURN_UNAVAILABLE_TEXT))) halt('진짜 모델이 답하지 못한다. 하루 모델 호출 상한에 걸렸거나 모델 다리를 쓸 수 없다');
   }
 
+  /** 이미 건 연습 전화 카드. */
+  const dialed = new Set();
+
+  /** 마지막 연습 전화 카드를 승인하고 받아 대본을 고른 뒤, 오간 말과 결과를 찍는다. 소리를 낼 마이크는 없다. */
+  async function phoneCall(action, script) {
+    const startedAt = Date.now();
+    const made = c.frames.filter((f) => f.type === 'card.created' && f.payload.bundleRef.startsWith('phone-call-card@') && !dialed.has(f.payload.cardId)).at(-1);
+    if (!made) {
+      failed = true;
+      return print(`#${action}: 승인할 연습 전화 카드가 없다`);
+    }
+    const { cardId } = made.payload;
+    dialed.add(cardId);
+    c.extend(setup());
+    const { ear, join, loadRtc, within } = await import('./call.mjs');
+    let id = null;
+    let room = null;
+    let result = null;
+    const out = [];
+    const changed = (from, status) =>
+      within(
+        '서버',
+        c.next(from, (f) => f.type === 'phone.changed' && (!id || f.payload.phoneCallId === id) && [status, 'failed', 'cancelled'].includes(f.payload.status) && f.payload, status),
+        `전화 ${status}`,
+        LINE_MS,
+      ).then((found) => {
+        if (found.status !== status) throw new Error(`전화가 ${found.status} 가 됐다(${status} 전)`);
+        return found;
+      });
+    try {
+      const { state } = await c.call('GET', `/v1/cards/${cardId}`);
+      const approved = c.frames.length;
+      await c.call('POST', `/v1/actions/${state.actionId}/approve`, { version: state.version });
+      id = (await changed(approved, 'queued')).phoneCallId;
+      await changed(approved, 'calling');
+      const { url, token } = await c.call('POST', `/v1/phone-calls/${id}/pick-up`);
+      const rtc = await loadRtc();
+      room = new rtc.Room();
+      const heard = ear();
+      await join({ rtc, room, heard, url, token, signal: setup() });
+      await within('음성 에이전트·합성', heard.enough(), '첫 인사 소리', LINE_MS);
+      const scripted = c.frames.length;
+      await c.call('POST', `/v1/phone-calls/${id}/script`, { script });
+      result = await within('통화', c.next(scripted, (f) => f.type === 'message.created' && f.payload.message.body.fromCall === id && f.payload.message, '결과 말풍선'), '결과 말풍선', LINE_MS);
+    } catch (e) {
+      failed = true;
+      out.push(`  안 됨: ${e.message}`);
+    }
+    // 어디서 끊겼든 그때까지 오간 말은 찍는다.
+    c.extend(AbortSignal.timeout(30_000));
+    if (id) {
+      try {
+        if (!result) await c.call('POST', `/v1/phone-calls/${id}/end`);
+        const { phoneCall: call, lines } = await c.call('GET', `/v1/phone-calls/${id}`);
+        out.push(...lines.map((l) => `  ${l.speaker === 'pickle' ? '피클' : '상대'}: ${l.text}`), `  상태: ${call.status}${call.result ? ` · ${JSON.stringify(call.result)}` : ''}`);
+      } catch (e) {
+        failed = true;
+        out.push(`  전화 기록을 읽지 못했다: ${e.message}`);
+      }
+    }
+    if (result) out.push(await show(result));
+    await room?.disconnect().catch(() => {});
+    print(`#${action}`, [...out, `  (${((Date.now() - startedAt) / 1000).toFixed(1)}초)`]);
+  }
+
   /** 만든 차례대로의 id. 「마지막」이 가리키는 것. */
   const order = [];
   const refresh = async () => {
@@ -274,6 +343,7 @@ async function account(block, index) {
     for (const line of block.lines) {
       if (stopped) break;
       if (line.say) await sayLine(line.say);
+      else if (line.script) await phoneCall(line.action, line.script);
       else await act(line.action);
       await refresh();
     }
@@ -299,4 +369,6 @@ await Promise.all(
     while (queue.length && !stopped) await queue.shift()();
   }),
 );
+// 통화를 했으면 네이티브 모듈을 내리고 끝낸다.
+if (blocks.some((b) => b.lines.some((l) => l.script))) await (await import('./call.mjs')).disposeRtc();
 process.exit(failed || stopped ? 1 : 0);
