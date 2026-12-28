@@ -1,6 +1,6 @@
 // 연습 전화 가운데 api 와 worker 가 함께 쓰는 것: 하루 횟수와 허락 카드 닫기(명세 07 §5·§8).
+import { and, count, eq, gt, gte, sql } from 'drizzle-orm';
 import { inboundRefused } from './phoneInbound.js';
-import { and, count, eq, gte, sql } from 'drizzle-orm';
 import { cards, pendingActions, phoneCalls, phoneQuestions, users, type DbExecutor } from '@pickle/db';
 import {
   CALL_LIMITS,
@@ -22,6 +22,7 @@ import {
   type PhoneQuestionCardState,
   type PhoneRealCallCardState,
   type PhoneTerms,
+  REAL_PHONE_LIMITS,
 } from '@pickle/protocol';
 import type { Envelope } from './bus.js';
 import { insertCard, patchCardTx } from './cards.js';
@@ -184,12 +185,12 @@ export async function insertRealPhoneCallCard(tx: DbExecutor, o: { userId: strin
  * 주인 질문의 `phone-question-card@1`. 카드의 주인 칸을 채우려고 닫힌(`done`) 확인 행을 함께 만든다.
  * payload 에 `phoneCallId` 를 두지 않아 [lockPhoneAction] 은 이 행을 보지 않는다.
  */
-export async function insertPhoneQuestionCard(tx: DbExecutor, o: { userId: string; phoneCallId: string; questionId: string; question: string; proposed?: PhoneTerms; real?: { answerBy: string } }): Promise<Envelope[]> {
+export async function insertPhoneQuestionCard(tx: DbExecutor, o: { userId: string; phoneCallId: string; questionId: string; question: string; proposed?: PhoneTerms; real?: { name: string; answerBy: string } }): Promise<Envelope[]> {
   const [action] = await tx
     .insert(pendingActions)
     .values({ userId: o.userId, kind: 'phone_call', state: 'done', payload: { phoneQuestionId: o.questionId, ...(o.proposed ? { proposed: o.proposed } : {}) } })
     .returning({ id: pendingActions.id });
-  const state: PhoneQuestionCardState = { phoneCallId: o.phoneCallId, questionId: o.questionId, question: o.question, status: 'open', doneText: null, ...(o.real ? { answerBy: o.real.answerBy, agree: !!o.proposed } : {}) };
+  const state: PhoneQuestionCardState = { phoneCallId: o.phoneCallId, questionId: o.questionId, question: o.question, status: 'open', doneText: null, ...(o.real ? { name: o.real.name, answerBy: o.real.answerBy, agree: !!o.proposed } : {}) };
   return (await insertCard(tx, { userId: o.userId, actionId: action!.id, bundleRef: o.real ? PHONE_REAL_QUESTION_CARD_REF : PHONE_QUESTION_CARD_REF, state })).envs;
 }
 
@@ -202,6 +203,22 @@ export async function patchPhoneQuestionCard(tx: DbExecutor, o: { userId: string
     .limit(1);
   if (!card) return [];
   return [(await patchCardTx(tx, { userId: o.userId, cardId: card.id, ops: o.ops })).env];
+}
+
+/**
+ * 실제 전화가 끝났을 때: 아직 답을 기다리는 시간이 남은 질문 카드를 늦은 답 상태로 바꾼다(남은 초를 지난 것으로). 질문은 열어 둔다.
+ * 트랜잭션 안에서 부르고 발행은 커밋 뒤.
+ */
+export async function closePhoneAnswerWindow(tx: DbExecutor, o: { userId: string; phoneCallId: string; now: Date }): Promise<Envelope[]> {
+  const rows = await tx
+    .select({ id: phoneQuestions.id })
+    .from(phoneQuestions)
+    .where(and(eq(phoneQuestions.phoneCallId, o.phoneCallId), eq(phoneQuestions.status, 'open'), gt(phoneQuestions.createdAt, new Date(o.now.getTime() - REAL_PHONE_LIMITS.ownerAnswerMs))));
+  // 앱의 시계는 1초마다 오른다. 1초 앞선 시각이어야 바로 지난 것으로 보인다.
+  const ops: PatchOp[] = [{ op: 'add', path: '/answerBy', value: new Date(o.now.getTime() - 1000).toISOString() }];
+  const envs: Envelope[] = [];
+  for (const { id } of rows) envs.push(...(await patchPhoneQuestionCard(tx, { userId: o.userId, questionId: id, ops })));
+  return envs;
 }
 
 export const PHONE_QUESTION_CLOSED_TEXT = '답하기 전에 전화가 끝났어요';

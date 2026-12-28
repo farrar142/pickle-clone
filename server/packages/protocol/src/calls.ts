@@ -226,6 +226,8 @@ export interface PhoneQuestionCardState {
   status: 'open' | 'answered' | 'expired';
   /** 닫힌 뒤의 한 줄. 열려 있으면 null. */
   doneText: string | null;
+  /** 실제 전화만: 상대 이름. 카드 제목에 보인다. */
+  name?: string;
   /** 실제 전화만: 통화가 답을 기다리는 시각(ISO 8601). 지난 뒤의 답은 다시 걸기 카드가 된다. */
   answerBy?: string;
   /** 실제 전화만: 상대의 제안이 있어 「그렇게 해요」로 답할 수 있다. */
