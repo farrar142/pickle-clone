@@ -4,6 +4,7 @@ import { and, desc, eq, gt, inArray, isNotNull, isNull, like, notLike, or, lte, 
 import { automations, cards, messages, permissionRequests, schedules, tasks, users, type Db } from '@pickle/db';
 import {
   ASK_PERMISSION,
+  PHONE_CALL,
   CREATE_AUTOMATION,
   LOOK_UP, SHOW_SCHEDULED,
   type AgentCall,
@@ -54,6 +55,7 @@ import { doneWork, promptState } from './promptState.js';
 import { runningTasks } from './interrupt.js';
 import { optionLabelOf } from './permission.js';
 import { runSettingTools } from './settings.js';
+import { contactRefusals } from './contactGate.js';
 import { alreadyWatching, AHEAD_TEXT, answerAhead, leftOutWatch } from './automation/ahead.js';
 import { loadChatTools, type ChatToolResult, type Features } from './feature.js';
 import { asksList, unaskedList } from './scheduledList.js';
@@ -68,6 +70,8 @@ const RECORDED_CARDS = new Set([TASK_CARD_REF, PERMISSION_CARD_REF, VAULT_CARD_R
 
 /** 모델 입력에 넣는 최근 말풍선 수. */
 export const HISTORY_LIMIT = 30;
+/** 작업에 넘기는 이력. 작업에는 마친 일의 목록이 없어, 앞에서 답한 것은 이력에 있어야 쓴다. */
+export const HANDOFF_HISTORY_LIMIT = 100;
 /**
  * 대화 차례 하나가 쓸 수 있는 시간. 넘으면 끊고 실패 말풍선을 낸다. 짧은 말에 몇 분씩 「생각 중...」이 이어지지 않게 한다
  * (리뷰 F12: 연결이 늦게 실패하면 SDK 재시도까지 3분이 걸렸다).
@@ -214,6 +218,7 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
 
         const active = await activeTasks(deps, userId);
         let modelMessages: ModelMessage[] = toModelMessages(await historyOf(deps, view.rows));
+        const historyLength = modelMessages.length;
         marks = joinMarks(await historyMarks(db, view.rows), state.marks);
         /** 이번 말보다 앞의 주인 말(받는 사람 검사가 함께 본다). */
         const before = view.rows.findLast((r) => r.role === 'user' && r.kind === 'text' && !saidIds.includes(r.id) && !r.clientId?.startsWith('perm:') && !r.clientId?.startsWith('choice:') && !isCallBubble(r));
@@ -274,7 +279,9 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
           const settingResults = await runSettingTools({ db, redis, userId, messageId, userText: quotable, places, marks }, settingCalls);
           const peerCalls = step.calls.filter((c) => isOwnerPeerToolName(c.name) && c.name in peerTools);
           const peerResults = await runPeerTools({ db, redis, userId, messageId, saidAt: m.createdAt, said: quotable, before: quotableText(before?.body), peer: opts.peer }, peerCalls);
-          const calls = smallTalk || cardOutcome.changing ? [] : step.calls.filter((c) => isComputerToolName(c.name) || (c.name === USE_PC && c.name in baseTools) || c.name === ASK_PERMISSION || (opts.vault && c.name === REQUEST_ACCESS) || (opts.vault && c.name === REQUEST_CARD));
+          const wanted = smallTalk || cardOutcome.changing ? [] : step.calls.filter((c) => isComputerToolName(c.name) || (c.name === USE_PC && c.name in baseTools) || c.name === ASK_PERMISSION || (opts.vault && c.name === REQUEST_ACCESS) || (opts.vault && c.name === REQUEST_CARD));
+          const blocked = contactRefusals(wanted, pendingText, feature.has(PHONE_CALL));
+          const calls = blocked.length > 0 ? [] : wanted;
           // 컴퓨터 도구와 함께 부른 것 가운데 작업 안에서 돌 것은 그대로 넘긴다.
           const toTask = calls.length > 0 && opts.computerQueue ? step.calls.filter((c) => feature.runsInTask.includes(c.name)) : [];
           // 메일 자동화를 만드는 말은 지금 있는 것을 찾아 달라는 말이 아니면 찾지 않는다.
@@ -299,7 +306,8 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
           settingsRun ||= settingCalls.length > 0 || [...peerResults, ...featureResults].some((r) => r.noticed);
           invite ||= peerResults.some((r) => r.invite);
           spokenFor.push(...[...peerResults, ...featureResults].map((r) => ({ ...r, round: n })));
-          const results = [...cardOutcome.results, ...settingResults, ...peerResults, ...featureResults];
+          spokenFor.push(...blocked.map((r) => ({ ...r, round: n })));
+          const results = [...cardOutcome.results, ...settingResults, ...peerResults, ...featureResults, ...blocked];
           // 첫 응답의 처리가 끝났다: 잡아 둔 버튼 답을 놓아 주고, 그 답이 확정된 뒤의 상태를 본다.
           if (!released) {
             released = true;
@@ -314,11 +322,15 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
           // 주지 않은 도구를 부르면 SDK 가 오류 결과를 붙인다. 결과는 우리가 붙이므로 겹치지 않게 뺀다.
           const responses = withoutResults(step.responseMessages, results.map((r) => r.call.id));
           // 카드를 움직였으면 작업이 말한다. 서버 알림 말풍선이 나간 응답의 말도 같은 안내다(#192).
-          const spoken = cardOutcome.moved || cardOutcome.refused || [...settingResults, ...peerResults, ...featureResults].some((r) => r.noticed) ? '' : step.text;
+          const spoken = blocked.length > 0 || cardOutcome.moved || cardOutcome.refused || [...settingResults, ...peerResults, ...featureResults].some((r) => r.noticed) ? '' : step.text;
           if (cardOutcome.refused) await post({ text: cardOutcome.refused });
           if (calls.length > 0 && opts.computerQueue) {
             // 첫 컴퓨터 도구 호출: 대화 차례는 여기서 끝나고 작업이 이어받는다.
-            await handOff(deps, opts.computerQueue, router, { userId, messageId, userText, deadline, leadIn: withoutInternalMarks(spoken, pendingText, true), replaced: cancelled, apartFrom: state.open.map((w) => w.requestId), messageSeq: m.seq, marks, handoff: { provider, messages: [...modelMessages, ...responses], calls: step.calls.filter((c) => calls.includes(c) || toTask.includes(c)), ...(appointments.length > 0 ? { appointments: appointments.map((a) => a.id) } : {}), ...(step.truncated ? { truncated: true } : {}), ...(results.length > 0 ? { doneResults: results } : {}) } });
+            const turnMessages = [...modelMessages, ...responses];
+            const wide = await answeringView(db, m, HANDOFF_HISTORY_LIMIT);
+            const handed = [...toModelMessages(await historyOf(deps, wide.rows)), ...turnMessages.slice(historyLength)];
+            marks = joinMarks(marks, await historyMarks(db, wide.rows));
+            await handOff(deps, opts.computerQueue, router, { userId, messageId, userText, deadline, leadIn: withoutInternalMarks(spoken, pendingText, true), replaced: cancelled, apartFrom: state.open.map((w) => w.requestId), messageSeq: m.seq, marks, titleFrom: turnMessages, handoff: { provider, messages: handed, calls: step.calls.filter((c) => calls.includes(c) || toTask.includes(c)), ...(appointments.length > 0 ? { appointments: appointments.map((a) => a.id) } : {}), ...(step.truncated ? { truncated: true } : {}), ...(results.length > 0 ? { doneResults: results } : {}) } });
             return;
           }
           if (cardOutcome.refused || (cardOutcome.moved && !cardOutcome.otherRequest)) return;
@@ -341,7 +353,7 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
           said = withoutInternalMarks(spoken, pendingText, settingsRun || !!said) || said;
           if (results.length === 0 || n >= MAX_TURN_CALLS) break;
           // 알림 말풍선으로 답이 끝난 말은 다시 부르지 않는다: 이어 부른 답은 알림을 다른 말로 되풀이했다(#251).
-          if (cardCalls.length === 0 && peerResults.length === 0 && featureResults.every((r) => r.answersAll) && settingResults.every((r) => r.answersAll)) break;
+          if ((blocked.length === 0 || featureResults.some((r) => r.ok)) && cardCalls.length === 0 && peerResults.length === 0 && featureResults.every((r) => r.answersAll) && settingResults.every((r) => r.answersAll)) break;
           modelMessages = [...modelMessages, ...responses, toolResultMessage(results)];
           state = await promptState(db, userId, undefined, { originsOnly });
           marks = joinMarks(marks, state.marks);
@@ -403,8 +415,8 @@ export function modelTextOf(body: unknown): string {
  * m 보다 나중의 사용자 말은 그 말의 차례가 답하므로 뺀다.
  * 통화의 말(`call:`)은 이력에만 남고 답 안 한 말이 아니다. 통화 차례의 답할 말은 지금 말 하나다(명세 07 §6).
  */
-export async function answeringView(db: Db, m: MessageRow): Promise<{ rows: MessageRow[]; pending: MessageRow[] }> {
-  const all = (await db.select().from(messages).where(eq(messages.userId, m.userId)).orderBy(desc(messages.seq)).limit(HISTORY_LIMIT)).reverse();
+export async function answeringView(db: Db, m: MessageRow, limit = HISTORY_LIMIT): Promise<{ rows: MessageRow[]; pending: MessageRow[] }> {
+  const all = (await db.select().from(messages).where(eq(messages.userId, m.userId)).orderBy(desc(messages.seq)).limit(limit)).reverse();
   const replies = new Set(all.flatMap((r) => /^(?:turn|lead|confirm|autonomy):([^:]+)/.exec(r.clientId ?? '')?.[1] ?? []));
   const earlier = isCallBubble(m) ? [] : all.filter((r) => r.role === 'user' && r.seq! < m.seq! && !r.clientId?.startsWith('perm:') && !isCallBubble(r));
   const handed = earlier.length > 0 ? await db.select({ id: tasks.messageId }).from(tasks).where(inArray(tasks.messageId, earlier.map((r) => r.id))) : [];
@@ -568,6 +580,8 @@ interface HandOffInput {
   /** 차례의 시간 한도. 제목 짓기도 이 안에서 끝낸다. */
   deadline: AbortSignal;
   handoff: Handoff;
+  /** 제목을 지을 때 보는 메시지. 긴 이력을 넘길 때는 앞의 부탁이 섞이지 않게 따로 준다. */
+  titleFrom?: ModelMessage[];
   /** 답을 기다리는 허락 요청들. */
   apartFrom: string[];
   /** 새 부탁과 함께 그만둔 것이 있다. */
@@ -603,7 +617,7 @@ async function saidSinceOtherWork(db: Db, o: HandOffInput): Promise<string[] | n
 /** 작업 행·카드를 만들고 `computer` 큐에 넣는다. 큐에 못 넣으면 그 자리에서 실패로 닫는다. */
 export async function handOff(deps: ChatDeps, queue: NonNullable<TurnOptions['computerQueue']>, router: ModelRouter, o: HandOffInput): Promise<void> {
   const { db, redis } = deps;
-  const userTexts = (await saidSinceOtherWork(db, o)) ?? o.handoff.messages.filter((m) => m.role === 'user' && typeof m.content === 'string').map((m) => m.content as string);
+  const userTexts = (await saidSinceOtherWork(db, o)) ?? (o.titleFrom ?? o.handoff.messages).filter((m) => m.role === 'user' && typeof m.content === 'string').map((m) => m.content as string);
   const suggested = await suggestTaskTitle(router, titleSource(userTexts.length > 0 ? userTexts : [o.userText], o.handoff.calls), o.deadline, (attempts) => logFailure('task_title_empty', { userId: o.userId, messageId: o.messageId, attempts }, new Error('제목 모델이 두 번 모두 빈 제목을 냈다'))).catch((e) => (logFailure('task_title_failed', { userId: o.userId, messageId: o.messageId }, e), null));
   const title = suggested || keywordTitle(o.userText || userTexts.at(-1) || '', o.handoff.calls);
   // 도구를 부르며 「묻지 않았어요」처럼 하지 않았다는 말을 앞세우면 한 일과 어긋난다(#299).

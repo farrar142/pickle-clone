@@ -77,6 +77,15 @@ describe('허용 도구', () => {
     expect(m.seen[0]!.system).toContain('지금은 통화다');
   });
 
+  it('전화를 걸 수 없는 통화에서 전화 부탁이 작업 도구로 가면 작업 없이 못 한다고 말한다', async () => {
+    const u = await caller();
+    const m = streaming(() => ({ content: [{ type: 'tool-call', toolCallId: 'b', toolName: 'browser_open', input: JSON.stringify({ url: 'https://example.com' }) }], finishReason: { unified: 'tool-calls', raw: 'x' }, usage: { inputTokens: { total: 1 }, outputTokens: { total: 1 } } }));
+    const features = { list: [], deps: { db: e.t.db, redis: e.redis, now: () => new Date(), router: m.router, queues: e.queues, push: {} as never, connect: undefined as never } };
+    const said = await collect(turnWith(m.router, { features })(input(u, '치과에 전화해 줘', u.bubble('치과에 전화해 줘'))));
+    expect(said).toBe('전화는 걸 수 없어요.');
+    expect(await tasksOf(u.userId)).toEqual([]);
+  });
+
   it('전화를 부탁하면 카드를 띄우고 고정 문구를 말하며, 말풍선에는 그것만 남기게 한다', async () => {
     const u = await caller();
     const settings = loadCallSettings({ CALLS_ENABLED: '1', LIVEKIT_PUBLIC_URL: 'wss://a.test', LIVEKIT_URL: 'ws://a.test', LIVEKIT_API_KEY: 'k', LIVEKIT_API_SECRET: 's', VOICE_API_URL: 'http://a.test', VOICE_API_TOKEN: 't', PHONE_LINE: 'practice' });

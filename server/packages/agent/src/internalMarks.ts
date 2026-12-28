@@ -10,13 +10,25 @@ const leaked = (text: string, said: string): string | null => {
   return name && !said.includes(`[${name}]`) ? name : null;
 };
 
+const ASKS_TIME = /몇\s*시|몇\s*일|며칠|요일|날짜|시각|시간|오늘/;
+/** 「지금은 …시 …분이에요」뿐인 문장. 시각으로 다른 말을 하는 문장은 걸리지 않는다. */
+const NOW_SENTENCE = /(?<=^|[.!?…\n])[ \t]*(?:참고로\s*)?(?:지금\s*(?:시각|시간)은|현재\s*(?:시각|시간)은|지금은|현재는?)\s*(?:(?:\d{4}년\s*)?\d{1,2}월\s*\d{1,2}일\s*)?(?:\(?[월화수목금토일](?:요일)?\)?\s+)?(?:(?:오전|오후|아침|저녁|밤|새벽)\s*)?(?:\d{1,2}:\d{2}|\d{1,2}시(?:\s*\d{1,2}분)?)\s*(?:\((?:한국\s*시간|KST)\))?\s*(?:이에요|예요|입니다|이네요|네요)[.!]?/g;
+
+/** 묻지 않았는데 붙인 현재 시각 문장을 뗀다. 그 문장뿐인 답은 그대로 둔다. */
+function withoutNowSentence(text: string, said: string): string {
+  if (ASKS_TIME.test(said)) return text;
+  const rest = text.replace(NOW_SENTENCE, '');
+  return rest === text || !rest.trim() ? text : rest.replace(/\n{3,}/g, '\n\n').trim();
+}
+
 const bare = (text: string): string => text.replace(MARK, '').trim();
 
 /**
  * 내부 표시로 시작하는 답을 뺀다. 말풍선이 이미 답했으면([answered]) 통째로, 아니면 표시가 붙은 문단만 뺀다.
  * 시각을 물은 답처럼 「[지금]」 문단뿐이면 표시만 떼고 낸다.
  */
-export function withoutInternalMarks(text: string, said: string, answered: boolean): string {
+export function withoutInternalMarks(spoken: string, said: string, answered: boolean): string {
+  const text = withoutNowSentence(spoken, said);
   const name = leaked(text, said);
   if (!name) return text;
   if (answered) return '';
