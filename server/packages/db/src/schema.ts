@@ -984,7 +984,7 @@ export const phoneCalls = pgTable(
     contactId: uuid('contact_id').references(() => contacts.id, { onDelete: 'set null' }),
     label: text('label').notNull(),
     purpose: text('purpose').notNull(),
-    terms: jsonb('terms').$type<{ date?: string; time?: string; people?: number; name?: string; dates?: string[]; timeTo?: string }>().notNull().default({}),
+    terms: jsonb('terms').$type<{ date?: string; time?: string; people?: number; name?: string; dates?: string[]; timeTo?: string; timeFrom?: string; times?: string[]; anyTime?: boolean }>().notNull().default({}),
     /** 아래 `kind`~`number_hash` 는 실제 전화(`practice = false`)에만 값이 있다(명세 14 §14). */
     kind: text('kind').$type<'book' | 'change' | 'cancel' | 'ask' | 'tell'>(),
     /** `change`·`cancel` 의 지금 예약. 확정 허용 범위가 아니다. */

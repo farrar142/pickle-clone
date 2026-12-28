@@ -1,5 +1,5 @@
 // 실제 전화의 서버 판정(명세 14 §8): 말의 표지, 확정 허용 범위, 되읽기 문장, 누를 수 있는 번호, 결과. 순수 함수만 둔다.
-import { maskCardNumbers, phoneWhen, type PhoneAgreed, type PhoneCallKind, type PhoneOutcome, type PhoneResult, type PhoneTerms } from '@pickle/protocol';
+import { hasTimeTerm, maskCardNumbers, phoneTimeTerm, phoneWhen, type PhoneAgreed, type PhoneCallKind, type PhoneOutcome, type PhoneResult, type PhoneTerms } from '@pickle/protocol';
 
 export const REAL_TIMING = {
   /** 받은 뒤 상대의 말이 이 안에 없으면 첫 문장만 말한다. */
@@ -122,8 +122,15 @@ export function parseValues(input: unknown): ConfirmValues | null {
 }
 
 const dateAllowed = (t: PhoneTerms, date: string) => (t.dates?.length ? t.dates.includes(date) || t.date === date : t.date === date);
-const timeAllowed = (t: PhoneTerms, time: string) => !!t.time && (t.timeTo ? time >= t.time && time <= t.timeTo : time === t.time);
-const cardHas = (t: PhoneTerms, key: keyof ConfirmValues) => (key === 'date' ? !!(t.date || t.dates?.length) : t[key] !== undefined);
+const timeAllowed = (t: PhoneTerms, time: string) => {
+  if (t.anyTime) return true;
+  if (t.times?.length) return t.times.includes(time);
+  if (t.timeFrom) return time >= t.timeFrom;
+  if (t.time) return t.timeTo ? time >= t.time && time <= t.timeTo : time === t.time;
+  return !!t.timeTo && time <= t.timeTo;
+};
+const cardHas = (t: PhoneTerms, key: keyof ConfirmValues) =>
+  key === 'date' ? !!(t.date || t.dates?.length) : key === 'time' ? hasTimeTerm(t) : t[key] !== undefined;
 const allowed = (t: PhoneTerms, key: keyof ConfirmValues, v: ConfirmValues) =>
   key === 'date' ? dateAllowed(t, v.date!) : key === 'time' ? timeAllowed(t, v.time!) : v[key] === t[key];
 
@@ -145,7 +152,8 @@ export function canConfirm(kind: PhoneCallKind, terms: PhoneTerms, existing: Exi
   if (kind === 'cancel') {
     if (!existing || (!existing.date && !existing.name)) return false;
     const keys = (['date', 'time', 'name'] as const).filter((k) => existing[k]);
-    return keys.every((k) => v[k] === existing[k]) && given.every((k) => (keys as string[]).includes(k));
+    // 인원은 취소할 예약을 가리키는 값이 아니라 보지 않는다.
+    return keys.every((k) => v[k] === existing[k]) && given.every((k) => k === 'people' || (keys as string[]).includes(k));
   }
   return false;
 }
@@ -177,7 +185,7 @@ export function spokenWhen(date?: string, time?: string): string {
 /** 조건·예약을 말 꼴의 한 줄로. */
 export function spokenTerms(t: PhoneTerms): string {
   const days = (t.dates?.length ? t.dates : t.date ? [t.date] : []).map((d) => spokenWhen(d)).join(' 또는 ');
-  const time = t.time ? [spokenWhen(undefined, t.time), t.timeTo && `${spokenWhen(undefined, t.timeTo)} 사이`].filter(Boolean).join('부터 ') : '';
+  const time = phoneTimeTerm(t, (from, to) => `${from}부터 ${to} 사이`);
   return [[days, time].filter(Boolean).join(' '), t.people ? `${t.people}명` : '', t.name ? `${t.name} 이름으로` : ''].filter(Boolean).join(', ');
 }
 
@@ -189,7 +197,7 @@ export function readBackText(kind: PhoneCallKind, v: ConfirmValues): string {
   return kind === 'change' ? `확인할게요. 바뀐 예약은 ${values}. 이렇게 바꿔 주시는 것, 맞을까요?` : `확인할게요. ${values} 예약 부탁드려요. 맞을까요?`;
 }
 
-/** 상대의 제안을 병합한, 확정될 값 전체. `date` 는 `date`·`dates` 를, `time` 은 `time`·`timeTo` 를 대신한다. */
+/** 상대의 제안을 병합한, 확정될 값 전체. `date` 는 `date`·`dates` 를, `time` 은 시각 조건 전부를 대신한다. */
 export function mergeProposed(terms: PhoneTerms, proposed: ConfirmValues): PhoneTerms {
   const out: PhoneTerms = { ...terms };
   if (proposed.date) {
@@ -198,6 +206,9 @@ export function mergeProposed(terms: PhoneTerms, proposed: ConfirmValues): Phone
   }
   if (proposed.time) {
     delete out.timeTo;
+    delete out.timeFrom;
+    delete out.times;
+    delete out.anyTime;
     out.time = proposed.time;
   }
   if (proposed.people) out.people = proposed.people;

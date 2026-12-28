@@ -62,7 +62,7 @@ class RingingLine implements PhoneLine {
   }
 }
 
-async function setup(o: { row?: Partial<typeof phoneCalls.$inferInsert>; model?: (last: string) => unknown; kind?: PhoneCallKind; terms?: PhoneTerms; reserved?: number; opening?: string; prepared?: boolean } = {}) {
+async function setup(o: { row?: Partial<typeof phoneCalls.$inferInsert>; model?: (last: string) => unknown; kind?: PhoneCallKind; terms?: PhoneTerms; reserved?: number; opening?: string; prepared?: boolean; tts?: StubTextToSpeech } = {}) {
   const userId = await newSettingUser(e);
   await e.t.db.update(users).set({ name: '민지' }).where(eq(users.id, userId));
   const [call] = await e.t.db.insert(calls).values({ userId, kind: 'phone', createdAt: NOW }).returning();
@@ -76,7 +76,7 @@ async function setup(o: { row?: Partial<typeof phoneCalls.$inferInsert>; model?:
   const line = new RingingLine();
   const transport = new LoopbackTransport();
   const stt = new StubSpeechToText();
-  const tts = new StubTextToSpeech();
+  const tts = o.tts ?? new StubTextToSpeech();
   const clock = new ManualClock();
   const mock = router(o.model ?? (() => textReply('네.')), o.opening);
   const deps: AgentDeps & Pick<PhoneSessionDeps, 'guard'> = {
@@ -593,12 +593,13 @@ describe('안내 낱말이 든 거절', () => {
   });
 });
 
-/** 「4시」에 주인에게 묻는 통화. */
-async function asking(o: Parameters<typeof setup>[0] = {}) {
+/** 「4시」에 주인에게 묻는 통화. [askAfterMs] 는 용건 뒤 상대가 4시를 묻기까지다. */
+async function asking(o: Parameters<typeof setup>[0] = {}, askAfterMs = 0) {
   const c = await setup({ model: (last) => (last.includes('주인의 답') ? textReply('전할게요.') : last.includes('4시') ? tool('ask_owner', { question: '4시도 될까요?', proposed: { time: '16:00' } }) : textReply(OPENING)), ...o });
   const { running } = await c.greeted();
   await c.say('네');
   await c.waitLine(OPENING);
+  await c.clock.advance(askAfterMs);
   await c.say('4시는 어떠세요');
   await c.waitLine(REAL_CHECK_TEXT);
   return { c, running };
@@ -634,14 +635,22 @@ describe('받은 답', () => {
 
   it('마무리 말을 내기 전에 답 창을 닫는다', async () => {
     let atTimeUp = '';
-    const { c, running } = await asking({ reserved: 1, prepared: false });
-    const synth = c.tts.synth.bind(c.tts);
-    c.tts.synth = (text, voice, signal) =>
+    let read: (() => Promise<{ status: string }>) | null = null;
+    const tts = new StubTextToSpeech();
+    const synth = tts.synth.bind(tts);
+    tts.synth = (text, voice, signal) =>
       (async function* () {
-        if (text === TIME_UP_TEXT) atTimeUp = (await c.read()).status;
+        if (text === TIME_UP_TEXT) {
+          // 미리 만든 소리가 있으면 마무리 때 `synth` 를 부르지 않으므로, 그 전의 만들기는 실패시킨다.
+          if (!read) throw new Error('아직 만들지 않는다');
+          atTimeUp = (await read()).status;
+        }
         yield* synth(text, voice, signal);
       })();
-    await c.clock.advance(50_000);
+    // 통화 시한(50초)이 답 시한(묻고 30초)보다 먼저 오게 늦게 묻는다. 둘이 함께 돌면 어느 쪽이 끊을지 정해지지 않는다.
+    const { c, running } = await asking({ reserved: 1, tts }, 25_000);
+    read = c.read;
+    await c.clock.advance(25_000);
     await running;
     expect(atTimeUp).toBe('active');
   });

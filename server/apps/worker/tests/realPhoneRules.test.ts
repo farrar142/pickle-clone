@@ -1,7 +1,8 @@
 import { buildRealPhoneContext } from '@pickle/agent';
 // 실제 전화의 서버 판정과 결과 글(명세 14 §8·§11). 순수 함수만 본다.
+import { phoneWhen, realPhoneRows, type PhoneTerms } from '@pickle/protocol';
 import { describe, expect, it } from 'vitest';
-import { asksToWait, asksWho, canConfirm, canPress, isCheckAck, offersAgree, Confirmation, hasAnnounceMarker, isHello, isTransfer, mergeProposed, realResult } from '../src/voice/realRules.js';
+import { asksToWait, asksWho, canConfirm, canPress, isCheckAck, offersAgree, Confirmation, hasAnnounceMarker, isHello, isTransfer, mergeProposed, readBackText, realResult } from '../src/voice/realRules.js';
 import { realResultMessage, type RealResultInput } from '../src/voice/realPhoneResult.js';
 
 const book = { date: '2027-01-02', time: '15:00', timeTo: '17:00', people: 2 };
@@ -23,6 +24,28 @@ describe('확정 허용 범위', () => {
     expect(canConfirm('cancel', {}, existing, { date: '2027-01-02' })).toBe(false);
     expect(canConfirm('cancel', {}, null, existing)).toBe(false);
     expect(canConfirm('ask', book, null, ok)).toBe(false);
+  });
+
+  // [조건, 되는 시각, 안 되는 시각, 카드 글]
+  it.each<[PhoneTerms, string, string | null, string]>([
+    [{ times: ['14:00', '16:00'] }, '16:00', '15:00', '오후 2시 또는 오후 4시'],
+    [{ timeFrom: '18:00' }, '19:00', '17:30', '오후 6시 이후'],
+    [{ timeTo: '12:00' }, '11:30', '12:30', '오후 12시까지'],
+    [{ time: '17:00', timeTo: '21:00' }, '19:00', '16:00', '오후 5시~오후 9시'],
+    [{ anyTime: true }, '03:00', null, '시간 상관없음'],
+  ])('%o: 카드의 글과 판정과 되읽기가 같은 값을 본다', (time, inside, outside, shown) => {
+    const terms = { date: '2027-01-02', ...time };
+    const rows = realPhoneRows({ kind: 'book', purpose: '예약', terms, existing: null, disclose: [] });
+    expect(rows.find((r) => r.label === '확정해도 되는 것')!.value).toBe(`1월 2일 ${shown}`);
+    expect(canConfirm('book', terms, null, { date: '2027-01-02', time: inside })).toBe(true);
+    expect(readBackText('book', { date: '2027-01-02', time: inside })).toContain(phoneWhen(undefined, inside));
+    if (outside) expect(canConfirm('book', terms, null, { date: '2027-01-02', time: outside })).toBe(false);
+    expect(mergeProposed(terms, { time: '10:00' })).toEqual({ date: '2027-01-02', time: '10:00' });
+  });
+
+  it('취소는 인원을 보지 않는다', () => {
+    const existing = { date: '2027-01-02', time: '15:00' };
+    expect(canConfirm('cancel', {}, existing, { ...existing, people: 4 })).toBe(true);
   });
 
   it('상대의 제안은 날짜 목록과 시각 범위를 대신한다', () => {

@@ -9,7 +9,7 @@ import { loadTaskTools, type FeatureDeps, type Features } from '../src/feature.j
 import { runTask, type Handoff } from '../src/task.js';
 import { createTurnRunner, modelTextOf } from '../src/turn.js';
 import { phoneFeature } from '../src/voice/phoneFeature.js';
-import { LOOKING_TEXT, NO_COMPUTER_TEXT, parseRealPhoneCall, readPageIn, REAL_CARD_TEXT, SAME_CARD_TEXT } from '../src/voice/realPhoneTools.js';
+import { LOOKING_TEXT, NO_COMPUTER_TEXT, parseRealPhoneCall, readPageIn, REAL_CARD_TEXT, SAME_CARD_TEXT, missingTermsQuestion, unsayableText } from '../src/voice/realPhoneTools.js';
 import { FakeComputer, scriptedRouter, textReply, toolReply } from './computerHelpers.js';
 import { createEnv, newSettingUser, type Env } from './helpers.js';
 
@@ -97,6 +97,43 @@ describe('인자', () => {
   });
 });
 
+describe('카드 전에 되묻기', () => {
+  it('뭉뚱그린 때는 범위가 되고 어긋난 시각 꼴은 받지 않는다', () => {
+    const terms = (t: object) => parseRealPhoneCall({ ...book, terms: t })?.terms;
+    expect(terms({ date: '2026-12-26', period: '저녁' })).toEqual({ date: '2026-12-26', time: '17:00', timeTo: '21:00' });
+    expect(terms({ period: '오전', time: '10:00' })).toEqual({ time: '10:00' });
+    expect(terms({ times: ['14:00', '16:00'] })).toEqual({ times: ['14:00', '16:00'] });
+    expect(terms({ timeFrom: '14:00', timeTo: '16:00' })).toEqual({ time: '14:00', timeTo: '16:00' });
+    for (const bad of [{ time: '14:00', times: ['14:00', '16:00'] }, { anyTime: true, timeFrom: '14:00' }, { time: '16:00', timeTo: '14:00' }, { period: '밤' }]) expect(terms(bad)).toBeUndefined();
+  });
+
+  it('날짜나 시간이 없는 예약·변경만 되묻는다', () => {
+    const ask = (kind: 'book' | 'change' | 'ask', terms: object, existing: object | null = null) => missingTermsQuestion({ kind, terms, existing });
+    expect(ask('book', { timeFrom: '18:00' })).toBe('날짜를 알려 주세요.');
+    expect(ask('book', { date: '2026-12-26' })).toContain('몇 시');
+    expect(ask('book', {})).toContain('날짜와 시간');
+    expect(ask('book', { date: '2026-12-26', anyTime: true })).toBeNull();
+    expect(ask('change', { time: '16:00' })).toContain('지금 예약');
+    expect(ask('change', { time: '16:00' }, { date: '2026-12-26' })).toBeNull();
+    expect(ask('ask', {})).toBeNull();
+  });
+
+  it('말할 수 없는 정보를 전해 달라면 까닭을 말한다', () => {
+    const said = (p: object) => unsayableText({ ...book, ...p });
+    expect(said({ disclose: ['생년월일 1980년 1월 2일'] })).toContain('생년월일은');
+    expect(said({ disclose: ['80년 1월 2일생'] })).toContain('생년월일은');
+    expect(said({ purpose: '예약 변경, 주민번호 800102' })).toContain('주민등록번호는');
+    expect(said({ disclose: ['생일 케이크 부탁', '1월 2일 생일'], purpose: '카드 번호 변경 문의 12' })).toBeNull();
+  });
+
+  it('되물을 때는 카드가 없다', async () => {
+    const userId = await newUser();
+    await say(userId, '치과 예약 전화해 줘 02-345-6789', { ...book, number: '023456789', terms: { time: '15:00' } });
+    expect(await lastText(userId)).toBe('날짜를 알려 주세요.');
+    expect(await phones(userId)).toEqual([]);
+  });
+});
+
 describe('적어 준 번호', () => {
   it('채팅에 친 번호만 카드가 되고, 같은 카드는 다시 올리지 않으며, 바뀌면 열린 카드를 닫는다', async () => {
     const userId = await newUser();
@@ -106,7 +143,7 @@ describe('적어 준 번호', () => {
 
     await say(userId, '응 그 번호로', { ...book, number: '02-345-6789' });
     expect(await lastText(userId)).toBe(SAME_CARD_TEXT);
-    await say(userId, '4시로 해 줘', { ...book, number: '023456789', terms: { time: '16:00' } });
+    await say(userId, '4시로 해 줘', { ...book, number: '023456789', terms: { date: '2026-12-26', time: '16:00' } });
     expect((await phones(userId)).map((p) => p.status).sort()).toEqual(['awaiting_approval', 'cancelled']);
     expect((await cardStates(userId)).map((c) => c.status).sort()).toEqual(['dismissed', 'open']);
 

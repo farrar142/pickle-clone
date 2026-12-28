@@ -1,3 +1,4 @@
+import { PHONE_PERIODS } from '@pickle/protocol';
 import { generateText, jsonSchema, Output, tool, type ModelMessage, type ToolSet } from 'ai';
 import { withModelPurpose } from './modelCall.js';
 import type { ModelRouter } from './router.js';
@@ -88,8 +89,12 @@ export function realPhoneCallToolSet(): ToolSet {
             properties: {
               date: dateProp,
               dates: { type: 'array', items: { type: 'string' }, description: '날짜 후보가 여럿일 때(YYYY-MM-DD, 좋은 순서). date 대신 쓴다.' },
-              time: timeProp,
-              timeTo: { type: 'string', description: '시간 범위의 끝 HH:MM. time 이 시작이다.' },
+              time: { type: 'string', description: `정확히 한 시각, 또는 범위의 시작. ${timeProp.description}` },
+              timeTo: { type: 'string', description: '범위의 끝 HH:MM. 「12시까지」처럼 끝만 있으면 time 없이 이것만.' },
+              timeFrom: { type: 'string', description: '「6시 이후」처럼 끝이 없는 때의 HH:MM. time 대신 쓴다.' },
+              times: { type: 'array', items: { type: 'string' }, description: '「2시 아니면 4시」「3시 안 되면 4시」처럼 떨어진 후보(HH:MM, 좋은 순서). time 대신 쓴다.' },
+              anyTime: { type: 'boolean', description: '사용자가 시간은 상관없다고 했을 때만 true.' },
+              period: { type: 'string', enum: Object.keys(PHONE_PERIODS), description: '시각 없이 때만 말했을 때. 서버가 범위로 바꾼다.' },
               people: { type: 'integer' },
               name: { type: 'string', description: '예약자 이름. 20자 이내.' },
             },
