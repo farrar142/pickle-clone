@@ -69,12 +69,15 @@ class Logs {
 describe.skipIf(!url)('SIP e2e(가짜 상대)', () => {
   const livekit = { url: url!, publicUrl: url!, apiKey: process.env.LIVEKIT_API_KEY!, apiSecret: process.env.LIVEKIT_API_SECRET! };
   const sip = { carrier: 'fake', host: 'fake-carrier', port: 5061, username: 'pickle', password: 'fake-secret', number: '07000000000' } as PhoneSipSettings;
-  const transport = createLiveKitTransport(livekit);
-  const lines = createSipLines(livekit, sip);
+  // describe 본문은 건너뛸 때도 실행되므로, 주소가 필요한 것은 beforeAll 에서 만든다.
+  let transport: ReturnType<typeof createLiveKitTransport>;
+  let lines: ReturnType<typeof createSipLines>;
   const rooms: Array<{ name: string; session: RoomSession }> = [];
   let fake: Logs;
 
   beforeAll(async () => {
+    transport = createLiveKitTransport(livekit);
+    lines = createSipLines(livekit, sip);
     fake = new Logs('fake-carrier');
     await lines.trunk();
   });
