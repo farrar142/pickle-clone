@@ -1,6 +1,6 @@
 import { SipCallError } from 'livekit-server-sdk';
 import { describe, expect, it } from 'vitest';
-import { createCarrier, SipLine, type DialRequest } from '../src/index.js';
+import { createCarrier, ensureInbound, SipLine, type DialRequest } from '../src/index.js';
 
 const carrier = createCarrier('fake');
 const request: DialRequest = { phoneCallId: 'p', userId: 'u', callId: 'c', room: 'c', number: '0200000001', ringSeconds: 60, maxSeconds: 300 };
@@ -55,5 +55,33 @@ describe('SipLine', () => {
 
   it('숫자가 아닌 것은 누르지 않는다', async () => {
     await expect(line(async () => {}).sip.sendDtmf('a')).rejects.toThrow('invalid_dtmf');
+  });
+});
+
+describe('ensureInbound', () => {
+  const sip = { number: '07000000000', allowedAddresses: ['192.0.2.0/24'], inboundTls: { cert: 'c', key: 'k' } };
+  function server() {
+    const trunks: Array<Record<string, unknown>> = [];
+    const rules: Array<Record<string, unknown>> = [];
+    const client = {
+      listSipInboundTrunk: async () => trunks,
+      createSipInboundTrunk: async (name: string, numbers: string[], options: object) => (trunks.push({ sipTrunkId: 't1', name, numbers, ...options }), trunks[0]),
+      updateSipInboundTrunk: async () => undefined,
+      deleteSipTrunk: async () => void trunks.pop(),
+      listSipDispatchRule: async () => rules,
+      createSipDispatchRule: async (rule: object, options: object) => void rules.push({ sipDispatchRuleId: 'r1', rule, ...options }),
+      deleteSipDispatchRule: async () => void rules.pop(),
+    };
+    return { client: client as never, trunks, rules };
+  }
+
+  it('여러 번 해도 트렁크와 rule 은 하나이고, 인증서가 없으면 지운다', async () => {
+    const { client, trunks, rules } = server();
+    await ensureInbound(client, carrier, sip);
+    await ensureInbound(client, carrier, sip);
+    expect(trunks).toMatchObject([{ allowedAddresses: sip.allowedAddresses, headersToAttributes: { 'X-KAT-CallId': 'phone.callId' } }]);
+    expect(rules).toMatchObject([{ rule: { type: 'callee', roomPrefix: 'phone-in', randomize: true }, hidePhoneNumber: false, trunkIds: ['t1'] }]);
+    await ensureInbound(client, carrier, { ...sip, inboundTls: null });
+    expect([trunks, rules]).toEqual([[], []]);
   });
 });

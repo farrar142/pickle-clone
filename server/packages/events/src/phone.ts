@@ -1,5 +1,6 @@
 // 연습 전화 가운데 api 와 worker 가 함께 쓰는 것: 하루 횟수와 허락 카드 닫기(명세 07 §5·§8).
 import { and, count, eq, gt, gte, sql } from 'drizzle-orm';
+import { inboundRefused } from './phoneInbound.js';
 import { cards, pendingActions, phoneCalls, phoneQuestions, users, type DbExecutor } from '@pickle/db';
 import {
   CALL_LIMITS,
@@ -161,6 +162,7 @@ export async function insertRealPhoneCallCard(tx: DbExecutor, o: { userId: strin
     .returning({ id: pendingActions.id });
   const when = isPhoneNight(o.now) ? 'morning' : 'now';
   const web = call.numberSource === 'web' && call.sourceUrl !== null;
+  const refused = !!call.numberHash && (await inboundRefused(tx, o.userId, call.numberHash));
   const state: PhoneRealCallCardState = {
     actionId: action!.id,
     version: 0,
@@ -170,7 +172,7 @@ export async function insertRealPhoneCallCard(tx: DbExecutor, o: { userId: strin
     sourceTitle: web ? (call.sourceTitle ?? call.sourceUrl) : null,
     sourceUrl: web ? call.sourceUrl : null,
     rows: realPhoneRows({ kind: call.kind, purpose: call.purpose, terms: call.terms, existing: call.existing, disclose: call.disclose }),
-    warning: o.warning ?? null,
+    warning: [refused ? '전에 걸려 온 전화에서 다시 걸지 말라고 했어요.' : null, o.warning].filter(Boolean).join(' ') || null,
     when,
     approveLabel: PHONE_APPROVE_LABELS[when],
     status: 'open',

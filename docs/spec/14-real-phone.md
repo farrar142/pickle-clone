@@ -369,6 +369,7 @@ flowchart TD
 - 첫 문장: 「안녕하세요, AI 비서예요. 통화 내용은 글로 남아요. 전하실 말씀을 해 주세요.」
 - 통화 안내문: 「전할 말만 받는다. 누가, 어떤 일로, 언제까지 답이 필요한지 한 번씩 묻고 되읽는다. 결정·확인·약속은 하지 않고 『전해 드릴게요』라고 한다. 누구를 대신하는지, 왜 전화했었는지 물으면 『전하실 말씀만 받을 수 있어요』라고 한다. 다시 전화하지 말라고 하면 `end_call(refused)`, 다 받았으면 `end_call(done)`.」
 - 받는 쪽 모델의 도구는 `end_call` 뿐이고, 사용자 정보·연락처·지난 통화 내용을 주지 않는다.
+- 모델의 답은 다 받은 뒤 말하기 전에 검사한다. 검사에 걸리면 「전해 드릴게요. 더 전하실 말씀이 있으세요?」를 대신 말하고, 검사하지 못하면 아무 말도 하지 않는다.
 - 사용자 찾기: `dialed_at` 이 있는 실제 전화 중 걸어 온 번호의 `number_hash` 가 같은 가장 최근 행(지운 행 포함) 하나를 본다. 90일이 넘었거나(제안), 그 행이 지워졌거나, 계정이 없으면 「모름」이다. 그 앞의 사용자로 넘기지 않는다.
 - 채팅 글: 「{상대 이름}(으)로 저장한 번호에서 전화가 왔어요. 전할 말: …」. 「전할 말」은 남의 말로 표시해서만 채팅에 넣는다. 도구를 가진 모델에 지시로 넘기지 않으며, 이 글 때문에 도구 실행·작업·카드가 생기지 않는다. 밤(23시~8시)에는 채팅에 바로 남기고 알림은 8시에 모은다(제안).
 - 걸어 온 전화는 차단 목록을 바꾸지 않는다. 발신번호만으로는 상대를 확인할 수 없다. 다시 걸지 말라고 하면 끊고 대응한 사용자의 채팅에 알리며, 그 사용자가 그 번호로 다시 걸 때 카드에 「전에 걸려 온 전화에서 다시 걸지 말라고 했어요」를 보인다(제안).
@@ -490,12 +491,12 @@ interface PhoneLine {
 | 테이블 | 바꿈 |
 |---|---|
 | `phone_calls` | `kind`, `existing`, `number`, `number_source`(`user`·`web`), `source_url`, `source_title`, `share_number`, `scheduled_at`, `dialed_at`, `connected_seconds`, `number_hash` 더함. `status` 에 `scheduled`·`dialing`, `outcome` 에 `refused`·`identity_required`·`voicemail`·`ars_failed`·`wrong_number`·`no_speech` 더함. `terms` 에 `dates`·`timeTo` |
-| `phone_usage` | 새로. `id`, `call_id`(`calls.id`, voice 작업을 찾는 키), `phone_call_id`(null 가능), `direction`, `period_start`, `dialed_at`(발신만. INVITE CAS 가 `phone_calls` 와 함께 적음), `answered_at`(걸어 온 전화만. voice 가 `sip.callStatus = active` 에 적음), `reserved_minutes`, `billed_minutes`, `created_at`, `settled_at`. 사용자·번호를 담지 않아 계정 삭제 뒤에도 남는다 |
+| `phone_usage` | 새로. `id`, `call_id`(`calls.id`, voice 작업을 찾는 키), `phone_call_id`(null 가능), `direction`, `number_hash`, `period_start`, `dialed_at`(발신만. INVITE CAS 가 `phone_calls` 와 함께 적음), `answered_at`(걸어 온 전화만. voice 가 `sip.callStatus = active` 에 적음), `reserved_minutes`, `billed_minutes`, `created_at`, `settled_at`. 사용자·번호 원문을 담지 않아 계정 삭제 뒤에도 남는다 |
 | `phone_blocks` | 새로. `number_hash`(HMAC), `evidence`(거절로 판정한 말, 운영자만 보고 90일 뒤 비움, 제안), `created_at` |
-| `phone_inbound` | 새로. `id`, `user_id`(null 가능), `sip_call_id`(unique), `phone_call_id`(대응한 발신), `number`(숨김이면 null), `started_at`, `ended_at` |
+| `phone_inbound` | 새로. `id`(`calls.id` 와 같음), `user_id`(null 가능), `sip_call_id`(unique), `phone_call_id`(대응한 발신), `room`, `number`(숨김이면 null), `refused`, `started_at`, `ended_at`, `noticed_at`(알린 시각) |
 | `phone_inbound_lines` | 새로. 07 의 `phone_lines` 와 같은 모양 |
 | `user_phone` | 새로. 사용자의 「내 전화번호」. 서버 열쇠(번호 해시 키에서 따로 끌어냄)로 암호화한다. 걸 때 서버가 읽어야 해서 보관함은 쓰지 않는다 |
-| `calls` | 걸어 온 전화는 `kind = 'inbound'`, 사용자 없음이 가능 |
+| `calls` | 걸어 온 전화는 `kind = 'inbound'`, `user_id` 는 비운다(주인은 `phone_inbound` 에만) |
 
 통수와 걸어 온 전화의 대응은 기록을 지워도 맞아야 하므로, 지울 때 `number` 는 비우고 `number_hash`·`dialed_at` 은 남긴다. 그 전화에 대응한 `phone_inbound` 의 번호·글과 채팅 말풍선은 함께 지운다.
 
@@ -506,7 +507,7 @@ interface PhoneLine {
 | `POST /actions/{id}/approve` | 실제 전화 카드는 `{version, cardVersion, shareNumber, when}` |
 | `DELETE /phone-inbound/{id}` | 걸어 온 전화 지우기 |
 | LiveKit webhook | 걸어 온 전화 받기 |
-| `GET /phone-calls`, `/phone-calls/{id}` | `practice`, `number`, `source`, `scheduledAt`, 걸어 온 전화 |
+| `GET /phone-calls`, `/phone-calls/{id}` | `practice`, `number`, `source`, `scheduledAt`, 끝난 걸어 온 전화(`inbound`) |
 | `POST /phone-calls/{id}/end` | 끊기와 취소를 함께 맡는다. `scheduled`·`dialing` 도 받고, 실제 전화는 바로 SIP 를 끊는다. 지난 앱도 이 경로를 쓴다 |
 | `POST /phone-calls/{id}/redial` | 새 카드를 만든다. 걸지 않는다 |
 | `GET·PUT·DELETE /me/phone` | 「내 전화번호」 |

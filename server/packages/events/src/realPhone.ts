@@ -2,7 +2,7 @@
 // 검사와 분 잡기는 07 의 통화 자리 잠금(`lockCallSlots`) 안에서 한다.
 import { createHmac } from 'node:crypto';
 import { and, count, eq, gte, inArray, isNotNull, isNull, lt, lte, or, sql } from 'drizzle-orm';
-import { calls, phoneBlocks, phoneCalls, phoneUsage, type DbExecutor } from '@pickle/db';
+import { calls, phoneBlocks, phoneCalls, phoneInbound, phoneUsage, type DbExecutor } from '@pickle/db';
 import {
   billedMinutes,
   checkPhoneNumber,
@@ -119,7 +119,7 @@ export async function startRealDial(
   if (!check.ok) return check;
   const [call] = await tx.insert(calls).values({ userId: phone.userId, kind: 'phone', createdAt: now }).returning({ id: calls.id });
   await tx.update(phoneCalls).set({ status: 'dialing', calledAt: now, callId: call!.id, number: check.number, numberHash: check.numberHash }).where(eq(phoneCalls.id, phone.id));
-  await tx.insert(phoneUsage).values({ callId: call!.id, phoneCallId: phone.id, direction: 'outbound', periodStart: check.periodStart, reservedMinutes: check.minutes, createdAt: now });
+  await tx.insert(phoneUsage).values({ callId: call!.id, phoneCallId: phone.id, direction: 'outbound', numberHash: check.numberHash, periodStart: check.periodStart, reservedMinutes: check.minutes, createdAt: now });
   return { ok: true, callId: call!.id, minutes: check.minutes };
 }
 
@@ -163,15 +163,18 @@ export async function settlePhoneUsage(db: DbExecutor, o: { callId: string; answ
  */
 export async function settleDeadPhoneUsage({ db, redis, rooms }: CallDeps, alive: (callId: string) => Promise<boolean>, now: Date): Promise<void> {
   const open = await db
-    .select({ id: phoneUsage.id, callId: phoneUsage.callId })
+    // 걸어 온 전화의 방 이름은 통화 id 가 아니다.
+    .select({ id: phoneUsage.id, callId: phoneUsage.callId, room: phoneInbound.room })
     .from(phoneUsage)
+    .leftJoin(phoneInbound, eq(phoneInbound.id, phoneUsage.callId))
     .where(and(isNull(phoneUsage.settledAt), lte(phoneUsage.createdAt, new Date(now.getTime() - USAGE_GRACE_MS))));
   for (const row of open) {
     if (await alive(row.callId)) continue;
-    await rooms?.deleteRoom(row.callId).catch((e: unknown) => console.warn(JSON.stringify({ event: 'room_delete_failed', callId: row.callId, error: e instanceof Error ? e.name : 'unknown' })));
+    await rooms?.deleteRoom(row.room ?? row.callId).catch((e: unknown) => console.warn(JSON.stringify({ event: 'room_delete_failed', callId: row.callId, error: e instanceof Error ? e.name : 'unknown' })));
     // 통화를 닫으면 INVITE 를 더 보낼 수 없다. 분은 아래에서 그때의 `dialed_at` 으로 적는다.
     const [current] = await db.select({ dialedAt: phoneUsage.dialedAt }).from(phoneUsage).where(eq(phoneUsage.id, row.id));
     await closeCall({ db, redis }, row.callId, current?.dialedAt ? 'agent_lost' : 'voice_unavailable', now.getTime());
+    await db.update(phoneInbound).set({ endedAt: now }).where(and(eq(phoneInbound.id, row.callId), isNull(phoneInbound.endedAt)));
     await db
       .update(phoneUsage)
       .set({
