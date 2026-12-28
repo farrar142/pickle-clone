@@ -6,6 +6,7 @@ import { calls, phoneBlocks, phoneCalls, phoneInbound, phoneUsage, type DbExecut
 import {
   billedMinutes,
   checkPhoneNumber,
+  isPhoneDevClock,
   isPhoneNight,
   phoneBillingPeriod,
   realPhoneDayStart,
@@ -95,7 +96,7 @@ export async function checkRealPhone(
   const today = or(gte(phoneCalls.dialedAt, realPhoneDayStart(o.now)), and(eq(phoneCalls.status, 'dialing'), isNull(phoneCalls.dialedAt)));
   const dialed = async (who: ReturnType<typeof eq>) => (await db.select({ n: count() }).from(phoneCalls).where(and(who, eq(phoneCalls.practice, false), today)))[0]!.n;
   if ((await dialed(eq(phoneCalls.userId, o.userId))) >= config.plan.perDay) return { ok: false, reason: 'user_day' };
-  if ((await dialed(eq(phoneCalls.numberHash, numberHash))) >= REAL_PHONE_LIMITS.sameNumberPerDay) return { ok: false, reason: 'number_day' };
+  if ((await dialed(eq(phoneCalls.numberHash, numberHash))) >= (isPhoneDevClock() ? config.plan.perDay : REAL_PHONE_LIMITS.sameNumberPerDay)) return { ok: false, reason: 'number_day' };
 
   const { left, settledLeft, start, end } = await phoneMinutes(db, config.plan, o.now);
   if (reserveMinutes(settledLeft) === null) return { ok: false, reason: 'month', until: end };

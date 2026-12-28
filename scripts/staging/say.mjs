@@ -212,10 +212,10 @@ async function account(block, index) {
     if (real && said.some((m) => m.body.system && String(m.body.text).startsWith(TURN_UNAVAILABLE_TEXT))) halt('진짜 모델이 답하지 못한다. 하루 모델 호출 상한에 걸렸거나 모델 다리를 쓸 수 없다');
   }
 
-  /** 이미 건 연습 전화 카드. */
+  /** 이미 건 전화 카드. */
   const dialed = new Set();
 
-  /** 마지막 연습 전화 카드를 승인하고 받아 대본을 고른 뒤, 오간 말과 결과를 찍는다. 소리를 낼 마이크는 없다. */
+  /** 마지막 전화 카드를 승인하고, 오간 말과 결과를 찍는다. 연습 전화는 받아 대본까지 고른다(소리를 낼 마이크는 없다). */
   async function phoneCall(action, script) {
     const startedAt = Date.now();
     const made = c.frames.filter((f) => f.type === 'card.created' && f.payload.bundleRef.startsWith('phone-call-card@') && !dialed.has(f.payload.cardId)).at(-1);
@@ -245,22 +245,29 @@ async function account(block, index) {
         return found;
       });
     try {
+      // `@3` 은 실제 전화의 카드다.
+      const realLine = made.payload.bundleRef === 'phone-call-card@3';
       const { state } = await c.call('GET', `/v1/cards/${cardId}`);
-      const approved = c.frames.length;
-      await c.call('POST', `/v1/actions/${state.actionId}/approve`, { version: state.version });
-      id = (await changed(approved, 'queued')).phoneCallId;
-      await changed(approved, 'calling');
-      const { url, token } = await c.call('POST', `/v1/phone-calls/${id}/pick-up`);
-      const rtc = await loadRtc();
-      room = new rtc.Room();
-      const heard = ear();
-      await join({ rtc, room, heard, url, token, signal: deadline(CONNECT_MS) });
+      let from = c.frames.length;
+      await c.call('POST', `/v1/actions/${state.actionId}/approve`, { version: state.version, ...(realLine ? { cardVersion: 3, shareNumber: false, when: 'now' } : {}) });
+      id = (await changed(from, 'queued')).phoneCallId;
+      // 실제 전화선은 상대(스테이징은 가짜 상대)가 받는다. 대본은 연습 전화에만 있다.
+      if (!realLine) {
+        await changed(from, 'calling');
+        const { url, token } = await c.call('POST', `/v1/phone-calls/${id}/pick-up`);
+        const rtc = await loadRtc();
+        room = new rtc.Room();
+        const heard = ear();
+        await join({ rtc, room, heard, url, token, signal: deadline(CONNECT_MS) });
+        phase = '결과 대기';
+        c.extend(deadline(LINE_MS));
+        await within('음성 에이전트·합성', heard.enough(), '첫 인사 소리', LINE_MS);
+        from = c.frames.length;
+        await c.call('POST', `/v1/phone-calls/${id}/script`, { script });
+      }
       phase = '결과 대기';
       c.extend(deadline(LINE_MS));
-      await within('음성 에이전트·합성', heard.enough(), '첫 인사 소리', LINE_MS);
-      const scripted = c.frames.length;
-      await c.call('POST', `/v1/phone-calls/${id}/script`, { script });
-      result = await within('통화', c.next(scripted, (f) => f.type === 'message.created' && f.payload.message.body.fromCall === id && f.payload.message, '결과 말풍선'), '결과 말풍선', LINE_MS);
+      result = await within('통화', c.next(from, (f) => f.type === 'message.created' && f.payload.message.body.fromCall === id && f.payload.message, '결과 말풍선'), '결과 말풍선', LINE_MS);
     } catch (e) {
       failed = true;
       out.push(`  안 됨(${phase}): ${e.message}`);

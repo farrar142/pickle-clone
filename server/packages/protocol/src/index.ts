@@ -15,6 +15,7 @@ export * from './calls.js';
 export * from './callBundles.js';
 export * from './phoneNumber.js';
 export * from './phoneNight.js';
+export * from './phoneFake.js';
 export * from './phoneCard.js';
 export * from './phoneSettings.js';
 export * from './memories.js';

@@ -233,7 +233,9 @@ if (ports(inbound) !== "10000/udp,10001/udp,5061/tcp") fail("걸어 온 전화 �
 ' "$plain_cfg" "$sip_cfg" "$inbound_cfg"
 
 # 스테이징 겹침도 해석되고, 넘겨받기 시간은 api 와 worker 가 같다(env 에 없으면 겹침 파일의 기본값).
-grep -vE '^(TAKEOVER_|PHONE_|DEV_VOICE_|LIVEKIT_(API_|BIND_|UDP_|TCP_|NODE_))' "$tmp/.env.base" >"$tmp/.env"
+grep -vE '^(TAKEOVER_|PHONE_|DEV_VOICE_|DEV_CLOCK_|LIVEKIT_(API_|BIND_|UDP_|TCP_|NODE_))' "$tmp/.env.base" >"$tmp/.env"
+# `.env` 에 업체 값이 있어도 스테이징의 전화는 가짜 상대로만 간다.
+printf '%s\n' PHONE_LINE=sip PHONE_CARRIER=koreaaitel PHONE_SIP_HOST=carrier.example.com PHONE_SIP_PASSWORD=marker-sip PHONE_SIP_PUBLIC_IP=192.0.2.9 PHONE_SIP_ALLOWED_ADDRESSES=192.0.2.0/24 >>"$tmp/.env"
 staging_cfg="$(LIVE_BIND_IP=127.0.0.1 docker compose -p pickle-staging -f docker-compose.prod.yml -f docker-compose.live.yml -f docker-compose.voice.yml -f docker-compose.staging.yml --project-directory "$tmp" config --format json)"
 node -e '
 const s = JSON.parse(process.argv[1]).services;
@@ -241,7 +243,16 @@ const fail = (m) => { console.error("✗ " + m); process.exit(1); };
 if (!s.worker.environment.LIVE_PUBLIC_URL) fail("스테이징 worker 에 LIVE_PUBLIC_URL 이 없다");
 for (const k of ["TAKEOVER_HOLD_SECONDS", "TAKEOVER_DRIVE_SECONDS"])
   if (!s.api.environment[k] || s.api.environment[k] !== s.worker.environment[k]) fail("스테이징 api 와 worker 의 " + k + " 가 다르다");
-for (const n of ["api", "worker", "voice"]) if (s[n].environment.PHONE_LINE !== "stub") fail(`스테이징 ${n} 의 PHONE_LINE 은 stub 이어야 한다`);
+const phone = { PHONE_LINE: "sip", PHONE_CARRIER: "fake", PHONE_FAKE_ALLOW: "1", PHONE_SIP_HOST: "fake-carrier", PHONE_SIP_PASSWORD: "fake-secret", DEV_CLOCK_ALLOW: "1" };
+for (const n of ["api", "worker", "voice"]) for (const [k, v] of Object.entries(phone)) if (s[n].environment[k] !== v) fail(`스테이징 ${n} 의 ${k} 가 다르다`);
+if (s.livekit.environment.SIP_LINE !== "sip") fail("스테이징 livekit 이 SIP 를 켜지 않는다");
+// 가짜 상대의 SIP 길은 바깥으로 나가는 길이 없는 망에만 있고 포트를 열지 않는다.
+for (const n of ["livekit-sip", "livekit-redis", "fake-carrier"]) {
+  if (!s[n] || Object.keys(s[n].networks).join() !== "fake-phone") fail(`스테이징 ${n} 는 fake-phone 망에만 있어야 한다`);
+  if (s[n].ports || s[n].network_mode) fail(`스테이징 ${n} 는 포트를 열지 않는다`);
+}
+if (JSON.parse(process.argv[1]).networks["fake-phone"].internal !== true) fail("fake-phone 망은 internal 이어야 한다");
+if (!s.worker.depends_on["livekit-sip"] || !s["livekit-sip"].depends_on["fake-carrier"]) fail("스테이징 worker 가 가짜 상대에 걸려 있지 않다");
 for (const n of ["api", "voice"]) if (!s.livekit.environment.LIVEKIT_KEYS.endsWith(": " + s[n].environment.LIVEKIT_API_SECRET)) fail(`스테이징 ${n} 와 livekit 의 키가 다르다`);
 if (!s.livekit.environment.LIVEKIT_NODE_IP) fail("스테이징 livekit 에 광고할 주소가 없다");
 const audio = s.livekit.ports.filter((p) => p.target !== 7880);
@@ -326,6 +337,7 @@ node -e '
 const fail = (m) => { console.error("✗ " + m); process.exit(1); };
 const [plain, all] = process.argv.slice(1).map((v) => JSON.parse(v).services);
 for (const n of ["proxy", "egress-guard", "stub-llm"]) if (plain[n]) fail(n + " 는 profile 을 켠 때만 뜬다");
+for (const n of ["api", "worker", "voice"]) if (plain[n].environment.PHONE_FAKE_ALLOW !== "" || plain[n].environment.DEV_CLOCK_ALLOW) fail(`운영 ${n} 에 가짜 상대·시험 시계가 열려 있다`);
 if (Object.values(plain).some((s) => s.environment?.DEV_LLM_ALLOW === "1")) fail("가짜 모델 문이 기본으로 열려 있다");
 const open = (s) => Object.entries(s).flatMap(([n, v]) => (v.ports ?? []).filter((p) => p.host_ip !== "127.0.0.1").map((p) => `${n}:${p.target}`)).sort();
 const added = open(all).filter((p) => !open(plain).includes(p));

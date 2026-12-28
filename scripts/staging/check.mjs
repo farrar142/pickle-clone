@@ -8,7 +8,7 @@ import { createClient, needsInvite } from './client.mjs';
 import { connections } from './connect.mjs';
 import { emailCheck } from './mail.mjs';
 import { pcCheck } from './pc.mjs';
-import { practiceCall } from './phone.mjs';
+import { phoneCheck } from './phone.mjs';
 import { proactive } from './proactive.mjs';
 import { takeover } from './takeover.mjs';
 import { transferCheck } from './transfer.mjs';
@@ -412,7 +412,7 @@ async function voice() {
   let caller = null;
   const shared = () => (caller ??= client('call'));
   await item('11. 통화: say·소리 파일', async () => voiceCall({ client: await shared(), signal }));
-  await item('12. 연습 전화: 카드·받기·대본·결과·기록', async () => practiceCall({ client: await shared(), signal, run }));
+  await item('12. 전화: 부탁·카드·승인·통화·결과·기록', async () => phoneCheck({ client: await shared(), signal, run }));
   await disposeRtc();
 }
 
