@@ -23,9 +23,7 @@ import app.pickleclone.protocol.ApiResult
 import app.pickleclone.protocol.PhoneCall
 import app.pickleclone.protocol.endPhoneCall
 import app.pickleclone.protocol.phoneCall
-import app.pickleclone.protocol.phoneCalls
 import androidx.compose.runtime.mutableIntStateOf
-import kotlin.time.Instant
 import app.pickleclone.protocol.answerAction
 import app.pickleclone.protocol.approvePhoneCall
 import app.pickleclone.protocol.myPhoneNumber
@@ -64,12 +62,9 @@ internal fun PhoneCallCard(card: ProactiveCard) {
     val fields = (card.state as? Value.Obj)?.fields.orEmpty()
     val movesWarning = card.bundle.version == REAL_CARD_VERSION
     val warning = if (movesWarning && open) refused ?: (fields["warning"] as? Value.Str)?.v else null
-    // 걸기를 누른 실제 전화 카드는 그 전화의 진행과 멈추는 단추를 보인다.
-    val progress = if (movesWarning && card.state.cardStatus() == "done") {
-        rememberCardCall((fields["number"] as? Value.Str)?.v.orEmpty(), card.createdAt)
-    } else {
-        null
-    }
+    // 걸기를 누른 실제 전화 카드는 그 전화의 진행과 멈추는 단추를 보인다. 전화 id 가 없는 옛 카드는 보이지 않는다.
+    val callId = (fields["phoneCallId"] as? Value.Str)?.v
+    val progress = if (movesWarning && callId != null && card.state.cardStatus() == "done") rememberCardCall(callId) else null
     val label = progress?.call?.let { phoneStatusLabel(it) }
     val shown = when {
         !movesWarning -> card.state
@@ -158,42 +153,24 @@ internal fun PhoneCallCard(card: ProactiveCard) {
 
 private class CardCall(val call: PhoneCall?, val busy: Boolean, val failed: Boolean, val stop: () -> Unit)
 
-/** 카드와 전화 행은 서버가 같은 때에 만든다. 카드 상태에는 전화 id 가 없어 번호와 만든 때로 찾는다. */
-private const val SAME_REQUEST_SECONDS = 60L
-
 @Composable
-private fun rememberCardCall(number: String, cardCreatedAt: String): CardCall? {
+private fun rememberCardCall(id: String): CardCall? {
     val server = LocalProactive.current.server ?: return null
-    val made = remember(cardCreatedAt) { runCatching { Instant.parse(cardCreatedAt) }.getOrNull() } ?: return null
     val scope = rememberCoroutineScope()
-    var id by rememberSaveable { mutableStateOf<String?>(null) }
-    var call by remember { mutableStateOf<PhoneCall?>(null) }
-    var version by remember { mutableIntStateOf(0) }
-    var busy by remember { mutableStateOf(false) }
-    var failed by remember { mutableStateOf(false) }
-    ReloadOnPhoneEvents(server, null, version) {
-        val known = id
-        val found = if (known != null) {
-            (server.sessions.authorized { server.api.phoneCall(it, known) } as? ApiResult.Ok)?.value
-        } else {
-            (server.sessions.authorized { server.api.phoneCalls(it) } as? ApiResult.Ok)?.value
-                ?.filter { !it.practice && !it.inbound && it.number == number }
-                ?.mapNotNull { c -> runCatching { (Instant.parse(c.createdAt) - made).absoluteValue.inWholeSeconds }.getOrNull()?.let { c to it } }
-                ?.filter { it.second <= SAME_REQUEST_SECONDS }
-                ?.minByOrNull { it.second }?.first
-        }
-        if (found != null) {
-            id = found.id
-            call = found
-        }
+    var call by remember(id) { mutableStateOf<PhoneCall?>(null) }
+    var version by remember(id) { mutableIntStateOf(0) }
+    var busy by remember(id) { mutableStateOf(false) }
+    var failed by remember(id) { mutableStateOf(false) }
+    ReloadOnPhoneEvents(server, id, version) {
+        val r = server.sessions.authorized { server.api.phoneCall(it, id) }
+        if (r is ApiResult.Ok) call = r.value
     }
     return CardCall(call, busy, failed) {
-        val target = id
-        if (target != null && !busy) {
+        if (!busy) {
             busy = true
             failed = false
             scope.launch {
-                if (server.sessions.authorized { server.api.endPhoneCall(it, target) } is ApiResult.Ok) version++ else failed = true
+                if (server.sessions.authorized { server.api.endPhoneCall(it, id) } is ApiResult.Ok) version++ else failed = true
                 busy = false
             }
         }

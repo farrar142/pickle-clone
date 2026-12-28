@@ -20,6 +20,8 @@ export interface PhoneRealCallCardState {
   actionId: string;
   version: number;
   title: string;
+  /** 이 카드로 거는 전화. 앱이 진행을 보이고 끊는 데 쓴다. */
+  phoneCallId: string;
   /** 상대 이름. */
   name: string;
   /** 하이픈을 넣은 전체 번호. */

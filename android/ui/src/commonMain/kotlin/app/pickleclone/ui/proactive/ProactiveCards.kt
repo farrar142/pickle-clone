@@ -8,14 +8,7 @@ import app.pickleclone.ui.call.PhoneCallCard
 import app.pickleclone.ui.call.PhoneQuestionCard
 
 /** 여섯째 조각의 카드 하나. [armed] 가 거짓이면 막 나타난 카드라 누름을 버린다. */
-class ProactiveCard(
-    val bundle: Bundle,
-    val state: Value,
-    val now: String,
-    /** 카드 말풍선을 서버가 적은 시각. 전화 확인 카드가 자기 전화를 찾는 데 쓴다. */
-    val createdAt: String = "",
-    val armed: () -> Boolean,
-)
+class ProactiveCard(val bundle: Bundle, val state: Value, val now: String, val armed: () -> Boolean)
 
 /** 단추를 받을 준비가 안 된 카드는 옛 앱처럼 `PendingActions` 의 안내 글을 그린다. */
 fun cardTypes(ready: Boolean): Set<String> = if (ready) KNOWN_TYPES else KNOWN_TYPES - "PendingActions"

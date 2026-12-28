@@ -147,6 +147,7 @@ describe('실제 전화 API', () => {
     expect(made[0]!.state).toMatchObject({ number: '031-234-5678', when: 'morning', sourceUrl: 'https://example.com/bakery' });
     const calls = await h.t.db.select().from(phoneCalls).where(eq(phoneCalls.userId, me.id));
     expect(calls.map((c) => c.status).sort()).toEqual(['awaiting_approval', 'completed']);
+    expect(made[0]!.state).toMatchObject({ phoneCallId: calls.find((c) => c.status === 'awaiting_approval')!.id });
     expect((await me.call('POST', `/v1/phone-calls/${calls.find((c) => c.status === 'awaiting_approval')!.id}/redial`)).statusCode).toBe(409);
   });
 
