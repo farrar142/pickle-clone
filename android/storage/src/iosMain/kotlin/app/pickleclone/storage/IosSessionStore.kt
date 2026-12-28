@@ -44,7 +44,10 @@ class IosSessionStore(
     override fun save(session: StoredSession) =
         file.edit(mapOf(ACCESS to box.seal(session.accessToken), REFRESH to box.seal(session.refreshToken), USER to box.seal(session.userId)))
 
+    override fun signedInBefore(): Boolean = file.get(SIGNED_IN) != null
+
     override fun clear() {
+        if (file.get(ACCESS) != null) file.edit(mapOf(SIGNED_IN to "1"))
         writeCache { listOf(ARCHIVE, CHAT).associateWith { null } }
         file.edit(listOf(ACCESS, REFRESH, USER, READY).associateWith { null })
     }
@@ -90,6 +93,7 @@ class IosSessionStore(
     private companion object {
         const val FILE = "pickle_session"
         const val CACHE_FILE = "pickle_cache"
+        const val SIGNED_IN = "signed_in_before"
         const val ACCESS = "access"
         const val REFRESH = "refresh"
         const val USER = "user"

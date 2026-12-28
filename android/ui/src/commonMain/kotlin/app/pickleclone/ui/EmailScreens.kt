@@ -1,5 +1,8 @@
 package app.pickleclone.ui
 
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -79,12 +82,16 @@ fun EmailLoginScreen(
     val ready = !busy && email.isNotBlank() && password.isNotEmpty()
     val submit = { if (ready) onLogin(email, password) }
     CaptureBlock()
+    // 키보드가 떠 있으면 버튼 묶음이 입력 칸을 가리지 않게 「로그인」만 남긴다.
+    val typing = WindowInsets.ime.getBottom(LocalDensity.current) > 0
     IntroScreen(
         dock = {
             PickleButton(stringResource(Res.string.email_login), { submit() }, Modifier.fillMaxWidth(), enabled = ready)
-            if (onSignup != null) PickleButton(stringResource(Res.string.email_signup), onSignup, Modifier.fillMaxWidth(), ButtonKind.Outline, !busy)
-            buttons.forEach { b -> PickleButton(b.label, { onProvider(b.id) }, Modifier.fillMaxWidth(), ButtonKind.Outline, !busy) }
-            PickleButton(stringResource(Res.string.email_back), onBack, Modifier.fillMaxWidth(), ButtonKind.Text, !busy)
+            if (!typing) {
+                if (onSignup != null) PickleButton(stringResource(Res.string.email_signup), onSignup, Modifier.fillMaxWidth(), ButtonKind.Outline, !busy)
+                buttons.forEach { b -> PickleButton(b.label, { onProvider(b.id) }, Modifier.fillMaxWidth(), ButtonKind.Outline, !busy) }
+                PickleButton(stringResource(Res.string.email_back), onBack, Modifier.fillMaxWidth(), ButtonKind.Text, !busy)
+            }
         },
     ) {
         Text(stringResource(Res.string.login_title), style = MaterialTheme.typography.headlineMedium)

@@ -91,6 +91,16 @@ describe('통화 API', () => {
     expect(line!.body).toEqual({ voice: { callId }, callSeconds: 13 });
   });
 
+  it('앱이 연결하지 못했다고 끝내면 방이 열렸던 통화도 통화 시간을 남기지 않는다', async () => {
+    const me = await user(h);
+    const callId = (await me.call('POST', '/v1/calls')).json().callId as string;
+    await activateCall({ db: h.t.db, redis: h.redis }, callId, h.clock.now);
+    h.clock.now += 8_000;
+    expect((await me.call('POST', `/v1/calls/${callId}/end`, { reason: 'not_joined' })).statusCode).toBe(204);
+    expect((await row(h, callId)).endReason).toBe('not_joined');
+    expect((await me.call('GET', '/v1/messages')).json().messages).toEqual([]);
+  });
+
   it('동시에 둘이 걸면 하나만 잡는다', async () => {
     const [a, b] = [await user(h), await user(h)];
     const res = await Promise.all([a.call('POST', '/v1/calls'), b.call('POST', '/v1/calls')]);

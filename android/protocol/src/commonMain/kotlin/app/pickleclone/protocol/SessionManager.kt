@@ -13,6 +13,9 @@ interface SessionStore {
 
     fun clear()
 
+    /** 이 설치에서 한 번이라도 로그인했다가 비웠는가. 그러면 앱을 열 때 초대 코드가 아니라 로그인 화면이다. */
+    fun signedInBefore(): Boolean = false
+
     /** 브라우저로 나간 동안 앱 프로세스가 죽어도 복귀 때 쓸 수 있게 app_verifier 를 보관한다. */
     fun pendingVerifier(): String?
 
@@ -87,7 +90,12 @@ class InMemorySessionStore(private val deviceId: String = "00000000-0000-4000-80
         this.session = session
     }
 
+    private var before = false
+
+    override fun signedInBefore() = before
+
     override fun clear() {
+        if (session != null) before = true
         session = null
         ready = null
         archive = null

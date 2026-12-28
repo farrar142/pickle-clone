@@ -75,7 +75,7 @@ const BROKEN: ReadonlySet<CallEndReason> = new Set(['agent_lost', 'restart', 'vo
 
 /**
  * 통화를 닫는 모든 길. 그 통화의 대행 전화도 닫고(받기 전이면 「연결 실패」, 통화 중이면 `cut`) 방을 지운다.
- * 연결됐던 사용자 통화는 채팅에 `callSeconds` 줄을 남긴다. 글(`text`)이 없어 모델 이력에 말로 실리지 않는다.
+ * 연결됐던 사용자 통화(앱이 `not_joined` 로 닫은 것은 뺀다: 방에는 들어왔어도 소리를 잇지 못했다)는 채팅에 `callSeconds` 줄을 남긴다. 글(`text`)이 없어 모델 이력에 말로 실리지 않는다.
  * 여러 번 불러도 같다: 이번에 닫았을 때만 true.
  */
 export async function closeCall({ db, redis, rooms }: CallDeps, callId: string, reason: CallEndReason, now: number): Promise<boolean> {
@@ -89,7 +89,7 @@ export async function closeCall({ db, redis, rooms }: CallDeps, callId: string, 
     if (!row) return null;
     await tx.update(calls).set({ status: 'ended', endReason: reason, endedAt: at }).where(eq(calls.id, callId));
     const line =
-      row.kind === 'user' && row.status === 'active'
+      row.kind === 'user' && row.status === 'active' && reason !== 'not_joined'
         ? await postMessageTx(tx, {
             userId: row.userId,
             role: 'pickle',

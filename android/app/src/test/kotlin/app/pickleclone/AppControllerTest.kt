@@ -273,4 +273,12 @@ class AppControllerTest {
         c.retryConnect()
         assertEquals(Screen.Profile(), c.screen.value)
     }
+
+    @Test
+    fun 로그인했던_기기는_로그아웃_뒤에도_로그인_화면으로_연다() = runBlocking {
+        h.store.save(StoredSession("a1", "r1", "u1"))
+        h.store.clear()
+        c.start()
+        assertEquals(Screen.Login(inviteToken = null), c.screen.value)
+    }
 }

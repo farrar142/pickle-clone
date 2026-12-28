@@ -168,6 +168,16 @@ class Vault(
         return null
     }
 
+    private var returnPlace: Pair<String, String>? = null
+
+    /** 다시 로그인하러 가기 전에 보던 화면을 적어 둔다. 로그아웃하면 화면 상태가 사라진다. */
+    fun rememberPlace(place: String) {
+        returnPlace = userId()?.let { it to place }
+    }
+
+    /** 적어 둔 화면. 같은 사용자에게 한 번만 답한다. */
+    fun takePlace(): String? = returnPlace?.also { returnPlace = null }?.takeIf { it.first == userId() }?.second
+
     /** 키를 바꾸기 전에 다시 로그인한다. 부른 쪽이 로그아웃해 로그인 화면으로 보낸다. */
     fun rememberNewKey() {
         val userId = userId() ?: return

@@ -125,6 +125,22 @@ fun ChatHomeScreen(
     val ready = LocalProactive.current.ready
     var profile by rememberSaveable { mutableStateOf(false) }
     androidx.compose.runtime.LaunchedEffect(chatRequests) { if (chatRequests > 0) profile = false }
+    // 키 일 때문에 다시 로그인한 사람은 키 설정을 닫으면 보던 「나의 피클」 화면으로 돌아간다.
+    var myPage by remember { mutableStateOf<String?>(null) }
+    var myStart by rememberSaveable { mutableStateOf<String?>(null) }
+    var sawSetup by remember { mutableStateOf(false) }
+    var leaving by remember { mutableStateOf(false) }
+    val setupOpen = cards.vault?.setupOpen?.collectAsState()?.value == true
+    androidx.compose.runtime.LaunchedEffect(setupOpen) {
+        if (setupOpen) {
+            sawSetup = true
+        } else if (sawSetup && !leaving) {
+            cards.vault?.takePlace()?.let {
+                myStart = it
+                tab = MainTab.My
+            }
+        }
+    }
     val keyboardOpen = WindowInsets.ime.getBottom(LocalDensity.current) > 0
     Column(
         Modifier
@@ -146,6 +162,9 @@ fun ChatHomeScreen(
                 MainTab.My -> MyTab(onSignOut, loadDevices, notifications, pickleName ?: appName(), permission, vault = cards.vault, onTalk = {
                     if (draft.isBlank()) draft = example
                     tab = MainTab.Chat
+                }, startPage = myStart, onPage = {
+                    myPage = it
+                    myStart = null
                 })
             }
         }
@@ -158,7 +177,14 @@ fun ChatHomeScreen(
     }
     // 키 설정은 탭 막대까지 덮는다. 다시 로그인은 로그아웃해 로그인 화면으로 간다.
     val vault = cards.vault
-    if (vault != null && vault.setupOpen.collectAsState().value) KeySetupScreen(vault, onSignOut)
+    if (vault != null && setupOpen) {
+        KeySetupScreen(vault, onSignInAgain = {
+            leaving = true
+            val seen = myPage
+            if (tab == MainTab.My && seen != null) vault.rememberPlace(seen)
+            onSignOut()
+        })
+    }
 }
 
 @Composable

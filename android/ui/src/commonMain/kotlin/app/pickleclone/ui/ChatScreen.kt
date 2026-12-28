@@ -1,5 +1,11 @@
 package app.pickleclone.ui
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -76,31 +82,39 @@ fun ChatTab(
 ) {
     val focus = LocalFocusManager.current
     val name = pickleName ?: appName()
-    Column(Modifier.fillMaxSize()) {
-        ChatHeader(pickleName, state, onProfile)
-        banner()
-        // 입력 카드가 열려 있는 동안 채팅은 캡처되지 않는다(명세 03 §2).
-        if (cards.vault != null && hasOpenInputCard(state)) SecureScreen()
-        ChatList(state, cards, onChoose, onRetry, focusCardId, onCardFocused, onLoadOlder, Modifier.weight(1f).fillMaxWidth(), bubbleExtras)
-        // 카드 번호는 보내지 않고 초안에 남긴다(명세 03 §6).
-        val cardNumber = remember(draft) { containsCardNumber(draft) }
-        if (cardNumber) {
-            Text(
-                stringResource(Res.string.vault_card_in_chat),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.error,
-                modifier = Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal),
-            )
-        }
-        val onCall: (() -> Unit)? = if (startCall != null) {
-            {
-                focus.clearFocus()
-                startCall(name)
+    // 키보드가 떠 있는 채로 내가 답할 카드가 오면, 쓰던 글이 없을 때는 키보드를 내려 카드 제목까지 보이게 한다.
+    var composing by remember { mutableStateOf(false) }
+    val asked = state.items.lastOrNull { !it.isInputCard && it.isDecisionCard(state) }?.key
+    LaunchedEffect(asked) { if (asked != null && composing && draft.isBlank()) focus.clearFocus() }
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+    // 가로 화면에 키보드가 뜨면 남는 높이가 적어, 머리글을 접어 입력 칸에 내준다.
+    val low = maxHeight < PickleTheme.sizes.lowChat
+        Column(Modifier.fillMaxSize()) {
+            if (!low) ChatHeader(pickleName, state, onProfile)
+            banner()
+            // 입력 카드가 열려 있는 동안 채팅은 캡처되지 않는다(명세 03 §2).
+            if (cards.vault != null && hasOpenInputCard(state)) SecureScreen()
+            ChatList(state, cards, onChoose, onRetry, focusCardId, onCardFocused, onLoadOlder, Modifier.weight(1f).fillMaxWidth(), bubbleExtras)
+            // 카드 번호는 보내지 않고 초안에 남긴다(명세 03 §6).
+            val cardNumber = remember(draft) { containsCardNumber(draft) }
+            if (cardNumber) {
+                Text(
+                    stringResource(Res.string.vault_card_in_chat),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal),
+                )
             }
-        } else {
-            null
+            val onCall: (() -> Unit)? = if (startCall != null) {
+                {
+                    focus.clearFocus()
+                    startCall(name)
+                }
+            } else {
+                null
+            }
+            InputBar(draft, onDraft, onCall, blocked = cardNumber, onFocus = { composing = it }) { onSend(it) }
         }
-        InputBar(draft, onDraft, onCall, blocked = cardNumber) { onSend(it) }
     }
 }
 
@@ -202,7 +216,7 @@ private fun ChoiceCardView(choice: app.pickleclone.protocol.ChoiceCard, onPick: 
 
 /** [blocked] 면 칸을 오류로 보이고 보내기를 끈다. */
 @Composable
-private fun InputBar(text: String, onText: (String) -> Unit, onCall: (() -> Unit)?, blocked: Boolean, onSend: (String) -> Unit) {
+private fun InputBar(text: String, onText: (String) -> Unit, onCall: (() -> Unit)?, blocked: Boolean, onFocus: (Boolean) -> Unit, onSend: (String) -> Unit) {
     val hint = stringResource(Res.string.chat_input_hint)
     // 입력창이 비어 있고 통화가 켜져 있으면 보내기 자리가 통화 버튼이다.
     val call = onCall?.takeIf { text.isBlank() }
@@ -230,7 +244,7 @@ private fun InputBar(text: String, onText: (String) -> Unit, onCall: (() -> Unit
             BasicTextField(
                 value = text,
                 onValueChange = onText,
-                modifier = Modifier.fillMaxWidth().semantics {
+                modifier = Modifier.fillMaxWidth().onFocusChanged { onFocus(it.isFocused) }.semantics {
                     contentDescription = hint
                     if (blocked) error(hint)
                 },

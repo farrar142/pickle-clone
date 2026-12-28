@@ -202,8 +202,12 @@ fun MyTab(
     permission: PermissionUi,
     onTalk: () -> Unit,
     vault: Vault? = null,
+    /** 처음에 열 화면의 이름. [onPage] 가 지금 보는 화면의 이름을 알린다. */
+    startPage: String? = null,
+    onPage: (String?) -> Unit = {},
 ) {
-    var page by rememberSaveable { mutableStateOf<MyPage?>(null) }
+    var page by rememberSaveable { mutableStateOf(MyPage.entries.firstOrNull { it.name == startPage }) }
+    LaunchedEffect(page) { onPage(page?.name) }
     var editing by rememberSaveable { mutableStateOf<String?>(null) }
     val contacts = LocalContacts.current
     var peerPages by remember { mutableStateOf(emptySet<MyPage>()) }
