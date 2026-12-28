@@ -282,8 +282,9 @@ services:
     networks:
       fake-phone: { ipv4_address: "${STAGING_PHONE_NET:-10.242.0}.11" }
 
+  # release 가 같은 커밋으로 올린 이미지를 받기만 한다. 스테이징 호스트에서는 아무것도 빌드하지 않는다.
   fake-carrier:
-    build: ./deploy/fake-carrier
+    image: ${APP_IMAGE:-}-carrier
     volumes:
       - fake-phone-certs:/certs
     networks: [fake-phone]

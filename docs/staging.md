@@ -6,7 +6,7 @@
 | api | `http://<STAGING_HOST>:55400` |
 | 메일함(mailpit) | `http://<STAGING_HOST>:55408` |
 | mock IdP | `http://<STAGING_HOST>:55401` |
-| 이미지 | `ghcr.io/farrar142/pickle-clone:<main sha>` (운영과 같은 이미지) |
+| 이미지 | `ghcr.io/farrar142/pickle-clone:<main sha>` (운영과 같은 이미지) · 가짜 전화 상대는 `<main sha>-carrier`(release 가 올리는 arm64, 스테이징 전용). 스테이징 호스트에서는 빌드하지 않는다 |
 | 테스트용 쇼핑몰 | `http://<SHOP_HOST>:8091` |
 | 테스트용 쇼핑몰(비밀 흐름) | `http://<SHOP_SITE_HOST>:8091/login` · `/checkout` · `/notice` |
 | mock 결제 대행 프레임 | `http://<SHOP_PAY_HOST>:8091/pay/frame` (`/checkout` 이 연다) |
