@@ -9,6 +9,7 @@ import { loadWorkerConfig } from '../config.js';
 import { PhraseCache, runCall, type AgentDeps } from './agent.js';
 import { GatewayStt, GatewayTts } from './gateway.js';
 import { createLiveKitTransport } from './livekit.js';
+import { createSipLines } from './sipLine.js';
 import { selectTextToSpeech } from './tts.js';
 import { createCallTurn } from './turn.js';
 import { loadSileroVad } from './vad.js';
@@ -34,8 +35,12 @@ if (!settings.enabled) {
   const saying = subscriberConnection(redis);
   const typed = new Map<string, (text: string) => void>();
   saying.on('message', (channel: string, text: string) => typed.get(channel)?.(text));
+  const sipLines = settings.phoneLine === 'sip' ? createSipLines(livekit!, settings.phoneSip!) : null;
+  // LiveKit 이 아직 뜨는 중이면 첫 전화 때 다시 만든다. 오류에는 번호·주소가 섞일 수 있어 이름만 남긴다.
+  void sipLines?.trunk().catch((e: unknown) => console.warn(JSON.stringify({ event: 'phone_trunk_failed', error: e instanceof Error ? e.name : 'unknown' })));
   const deps: AgentDeps = {
     ...base,
+    ...(sipLines ? { sipLine: (room) => sipLines.line(room) } : {}),
     clock: {
       now: Date.now,
       after: (ms, fn) => {

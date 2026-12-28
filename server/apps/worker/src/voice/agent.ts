@@ -3,7 +3,7 @@ import { and, eq } from 'drizzle-orm';
 import { calls, cards, phoneCalls, pickles, tasks } from '@pickle/db';
 import { activateCall, agentCallTimeout, closeCall, heartbeatCall, postMessage, type Subscriber } from '@pickle/events';
 import { CALL_LIMITS, maskCardNumbers, type CallEndReason } from '@pickle/protocol';
-import { AGENT_IDENTITY, userIdentity, type RealtimeTransport, type RoomSession, type SpeechToText, type SttSession, type TextToSpeech } from '@pickle/voice';
+import { AGENT_IDENTITY, userIdentity, type PhoneLine, type RealtimeTransport, type RoomSession, type SpeechToText, type SttSession, type TextToSpeech } from '@pickle/voice';
 import type { VoiceJob } from '@pickle/queues';
 import { Conversation, PHRASES, type Clock } from './conversation.js';
 import { joinMarks, recentMarks, type Marks } from '../marks.js';
@@ -28,6 +28,8 @@ export interface AgentDeps extends CallTurnDeps {
   /** 시험(`/__dev/calls/{id}/say`)의 글. 켜지 않은 배포에는 없다. 돌려주는 함수로 그만 듣는다. */
   typed?: (callId: string, onText: (text: string) => void) => Promise<() => Promise<void>>;
   phrases: PhraseCache;
+  /** 실제 전화의 회선. 회선 설정이 없는 서버에는 없다. */
+  sipLine?(room: RoomSession): PhoneLine;
 }
 
 export const HEARTBEAT_MS = 10_000;

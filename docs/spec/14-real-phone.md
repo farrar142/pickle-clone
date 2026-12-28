@@ -521,6 +521,7 @@ interface PhoneLine {
 | `PHONE_SIP_USERNAME`, `PHONE_SIP_PASSWORD` | 발신 digest 인증 | `sip` |
 | `PHONE_SIP_NUMBER` | 발신번호(자기 070) | `sip` |
 | `PHONE_SIP_PUBLIC_IP` | SIP·RTP 에 알릴 공인 주소 | `sip` |
+| `PHONE_SIP_LIVEKIT_API_KEY`, `PHONE_SIP_LIVEKIT_API_SECRET` | `livekit-sip` 전용 LiveKit API 키 | `sip` |
 | `PHONE_SIP_ALLOWED_ADDRESSES` | 걸어 온 전화를 받을 업체 신호 대역 | `sip` |
 | `PHONE_SIP_MEDIA_ADDRESSES` | 업체 음성(RTP) 대역. 방화벽 규칙과 확인 스크립트가 쓴다(제안) | |
 | `PHONE_SIP_TLS_CERT`, `PHONE_SIP_TLS_KEY` | 인바운드 TLS 인증서 파일 | |

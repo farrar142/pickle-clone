@@ -180,7 +180,7 @@ jobs:
           retention-days: 30
           overwrite: true
 
-  # 로그인 e2e: 진짜 vault-node 를 띄워 키 생성 → 로그인 저장 → 가짜 사이트 로그인까지 잇는다. server 의 시험과 겹치면
+  # 로그인 e2e: 진짜 vault-node 를 띄워 키 생성 → 로그인 저장 → 가짜 사이트 로그인까지 잇는다. SIP e2e 는 가짜 상대 컨테이너에 건다. server 의 시험과 겹치면
   # 시험 시간 한도를 넘길 수 있어 러너를 따로 쓴다. 통과 기록은 server 가 남기고, 기록은 실행 전체가 성공해야 믿는다(checked.sh).
   e2e:
     needs: plan
@@ -221,6 +221,8 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: 로그인 e2e
         run: deploy/vault-node/test.sh pnpm test:vault-e2e
+      - name: SIP e2e(가짜 상대)
+        run: deploy/fake-carrier/test.sh
 
   # 앱: 린트·JVM 시험(Compose 화면 시험 포함). google-services.json 이 없어 FCM 없이 돈다.
   app:

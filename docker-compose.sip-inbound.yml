@@ -1,0 +1,9 @@
+# 걸어 온 전화를 받는 서버의 SIP 수신(명세 14 §16). `PHONE_SIP_TLS_CERT`·`PHONE_SIP_TLS_KEY` 가 둘 다 있을 때만 deploy.sh 가 겹친다.
+# 5061/TCP 는 업체 신호 대역에만 연다(docs/operations.md 「실제 전화」).
+services:
+  livekit-sip:
+    volumes:
+      - ${PHONE_SIP_TLS_CERT:?}:/certs/sip.crt:ro
+      - ${PHONE_SIP_TLS_KEY:?}:/certs/sip.key:ro
+    ports:
+      - "5061:5061/tcp"

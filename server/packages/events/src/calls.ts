@@ -24,10 +24,16 @@ export interface CallClock {
   status: CallStatus;
   createdAt: Date;
   heartbeatAt: Date | null;
+  /** 실제 전화 대행(`phone_calls.practice = false`)의 통화. */
+  realPhone?: boolean;
 }
 
 /** 에이전트가 보지 못하는 통화를 api 청소 일이 닫는 까닭. 아직 살아 있으면 null. */
 export function staleCall(call: CallClock, now: number): CallEndReason | null {
+  // 실제 전화의 울림은 voice 만 판정한다(명세 14 §7). 에이전트가 살아 있으면 닫지 않는다.
+  if (call.status === 'starting' && call.realPhone && call.heartbeatAt) {
+    return now - call.heartbeatAt.getTime() > CALL_LIMITS.heartbeatStaleMs ? 'agent_lost' : null;
+  }
   if (call.status === 'starting') {
     const limit = call.kind === 'user' ? CALL_LIMITS.staleStartingUserMs : CALL_LIMITS.staleStartingPhoneMs;
     return now - call.createdAt.getTime() > limit ? 'not_joined' : null;
@@ -103,7 +109,7 @@ export async function closeCall({ db, redis, rooms }: CallDeps, callId: string, 
     const open = await tx
       .select({ id: phoneCalls.id, status: phoneCalls.status })
       .from(phoneCalls)
-      .where(and(eq(phoneCalls.callId, callId), inArray(phoneCalls.status, ['queued', 'calling', 'active', 'waiting_owner'])))
+      .where(and(eq(phoneCalls.callId, callId), inArray(phoneCalls.status, ['queued', 'calling', 'dialing', 'active', 'waiting_owner'])))
       .for('update');
     const phones: Array<{ id: string; status: 'completed' | 'failed' }> = [];
     const cards: Envelope[] = [];

@@ -50,8 +50,14 @@ async function slotBlock(db: DbExecutor, userId: string, max: number): Promise<'
 export async function sweepCalls(ctx: AppContext): Promise<void> {
   const { db, redis, rooms, now } = ctx;
   const open = await db.select().from(calls).where(ne(calls.status, 'ended'));
+  const real = await db
+    .select({ callId: phoneCalls.callId })
+    .from(phoneCalls)
+    .innerJoin(calls, eq(phoneCalls.callId, calls.id))
+    .where(and(eq(phoneCalls.practice, false), ne(calls.status, 'ended')));
+  const realPhone = new Set(real.map((r) => r.callId));
   for (const call of open) {
-    const reason = staleCall(call, now());
+    const reason = staleCall({ ...call, realPhone: realPhone.has(call.id) }, now());
     if (reason) await closeCall({ db, redis, rooms }, call.id, reason, now());
   }
   if (!isPracticePhone(ctx.calls.phoneLine)) return;

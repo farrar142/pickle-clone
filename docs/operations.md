@@ -207,6 +207,25 @@ flowchart LR
 
 통화가 켜지면 함께 켜진다. `.env` 에 `PHONE_LINE` 을 비우면 `practice` 다. 운영 compose 는 개발용 수신 화면·대본 테스트 토큰·`say` 경로를 비운다. 포트는 통화와 같다.
 
+### 실제 전화
+
+`.env` 의 `PHONE_LINE` 이 `sip` 이면 `deploy.sh` 가 `sip` 프로필의 `livekit-redis`·`livekit-sip` 를 함께 올린다. 값은 [명세 14 §15](spec/14-real-phone.md#15-환경값)와 `.env.example` 에 있다. `PHONE_SIP_TLS_CERT`·`PHONE_SIP_TLS_KEY` 가 둘 다 있으면 `docker-compose.sip-inbound.yml` 을 겹쳐 5061/TCP 를 게시하고, 비면 발신만 한다.
+
+| 방향 | 포트 | 열 곳 |
+|---|---|---|
+| 업체 → 서버 | SIP TLS 5061/TCP | 업체 SIP 신호 대역만 |
+| 양방향 | RTP `PHONE_SIP_RTP_PORTS`/UDP | 업체 미디어 대역만 |
+| 서버 → 업체 | 5061/TCP, RTP/UDP | |
+
+- Docker 가 게시한 포트는 호스트 방화벽의 입력 규칙을 거치지 않는다. 허용 대역은 `DOCKER-USER` 사슬에 넣는다. 업체 대역은 업체의 네트워크 문서에서 받는다.
+- 업체 콘솔: SIP 라우트의 전송은 TLS, 음성 암호화(SRTP)는 켬. 계정과 번호의 통화 녹음은 끔. 발신 자격증명의 허용 IP 에는 서버의 나가는 공인 IP 를 넣는다.
+
+끄려면 `PHONE_LINE` 을 비우고 배포한 뒤 남은 컨테이너를 지운다.
+
+```sh
+docker compose -p pickle-clone -f docker-compose.prod.yml -f docker-compose.voice.yml --profile sip --project-directory <배포 폴더> rm -sf livekit-sip livekit-redis
+```
+
 ### mac 게이트웨이가 꺼졌을 때
 
 | 때 | 사용자에게 보이는 것 |
