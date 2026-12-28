@@ -23,7 +23,8 @@ async function query() {
   const tools = await mcpTools();
   writeFileSync('seen.json', JSON.stringify({ args, env: process.env, input, tools, pid: process.pid }));
   const names = tools.map((t) => `mcp__pickle__${t.name}`);
-  emit({ type: 'system', subtype: 'init', tools: model === 'fake-leak' ? ['Bash', ...names] : names });
+  const schema = args.includes('--json-schema');
+  emit({ type: 'system', subtype: 'init', tools: model === 'fake-leak' ? ['Bash', ...names] : schema ? ['StructuredOutput', ...names] : names });
   if (model === 'fake-429') {
     emit({ type: 'rate_limit_event', rate_limit_info: { status: 'rejected' } });
     emit({ type: 'result', is_error: true, api_error_status: 429, num_turns: 1 });
@@ -35,6 +36,16 @@ async function query() {
   event({ type: 'content_block_stop', index: 0 });
   event({ type: 'content_block_start', index: 1, content_block: { type: 'text', text: '' } });
   event({ type: 'content_block_delta', index: 1, delta: { type: 'text_delta', text: '안녕' } });
+  if (schema) {
+    // 실제 CLI 처럼 말을 먼저 하고 `StructuredOutput` 도구로 답한 뒤 `result` 에 싣는다.
+    event({ type: 'content_block_stop', index: 1 });
+    event({ type: 'content_block_start', index: 2, content_block: { type: 'tool_use', id: 'toolu_s', name: 'StructuredOutput', input: {} } });
+    event({ type: 'content_block_stop', index: 2 });
+    event({ type: 'message_delta', delta: { stop_reason: 'tool_use', stop_sequence: null }, usage: { output_tokens: 7 } });
+    event({ type: 'message_stop' });
+    emit({ type: 'result', is_error: false, num_turns: 2, usage: { input_tokens: 11, output_tokens: 7 }, ...(model === 'fake-schema' ? { structured_output: { blocked: 'none' } } : {}) });
+    return setInterval(() => {}, 1000);
+  }
   if (model === 'fake-hang') return setInterval(() => {}, 1000);
   event({ type: 'content_block_stop', index: 1 });
   names.forEach((name, i) => {

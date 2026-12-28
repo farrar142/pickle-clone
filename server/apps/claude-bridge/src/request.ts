@@ -27,6 +27,8 @@ export interface BridgeRequest {
   thinkingDisabled: boolean;
   effort: string | null;
   stream: boolean;
+  /** 구조화 출력의 JSON 스키마. 있으면 답은 이 꼴의 JSON 글 하나다. */
+  schema: Record<string, unknown> | null;
 }
 
 /** `claude` 가 도구 설명을 이 길이에서 자른다. 넘는 설명은 시스템 프롬프트에 둔다. */
@@ -60,7 +62,13 @@ export function parseRequest(body: unknown): BridgeRequest {
   if (typeof r.model !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9.[\]-]{0,99}$/.test(r.model)) throw new BadRequest('model 이 없다');
   if (!Array.isArray(r.messages) || r.messages.length === 0) throw new BadRequest('messages 가 없다');
   const output = r.output_config ? object(r.output_config) : {};
-  if (output.format || r.output_format) throw new BadRequest('구조화 출력은 지원하지 않는다');
+  let schema: Record<string, unknown> | null = null;
+  if (output.format) {
+    const format = object(output.format);
+    if (format.type !== 'json_schema') throw new BadRequest('출력 형식은 json_schema 만 지원한다');
+    schema = object(format.schema);
+  }
+  if (r.output_format) throw new BadRequest('output_format 은 지원하지 않는다. output_config.format 을 쓴다');
   const choice = r.tool_choice ? object(r.tool_choice).type : 'auto';
   if (choice !== 'auto' && choice !== 'none') throw new BadRequest('tool_choice 는 auto·none 만 지원한다');
 
@@ -92,6 +100,9 @@ export function parseRequest(body: unknown): BridgeRequest {
     tools.push({ name: t.name, description, inputSchema: object(t.input_schema) });
   }
 
+  // `claude` 의 스키마 출력은 그것도 도구 호출이라 호출자의 도구와 한 응답에 섞인다.
+  if (schema && tools.length > 0) throw new BadRequest('구조화 출력과 도구를 함께 지원하지 않는다');
+
   return {
     model: r.model,
     system: system.filter(Boolean).join('\n\n'),
@@ -101,5 +112,6 @@ export function parseRequest(body: unknown): BridgeRequest {
     thinkingDisabled: !!r.thinking && object(r.thinking).type === 'disabled',
     effort: typeof output.effort === 'string' && EFFORTS.has(output.effort) ? output.effort : null,
     stream: r.stream === true,
+    schema,
   };
 }

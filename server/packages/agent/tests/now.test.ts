@@ -1,5 +1,6 @@
 import { MockLanguageModelV4 } from 'ai/test';
 import { internalMarkGate, withoutInternalMarks } from '../src/internalMarks.js';
+import { scheduleToolSet } from '../src/schedule.js';
 import { describe, expect, it } from 'vitest';
 import { buildSystemPrompt, NOW_GUIDE, nowLine, runAgentStep, type ModelRouter } from '../src/index.js';
 
@@ -52,5 +53,26 @@ describe('내부 표시', () => {
     expect(stream('몇 시야?', '[지금] 3시예요.')).toBe('3시예요.');
     expect(stream('안녕', '네, 반가워요.')).toBe('네, 반가워요.');
     expect(stream('안녕', '[공지] 쉬어요.')).toBe('[공지] 쉬어요.');
+  });
+
+  it('알림 글은 울리는 때를 기준으로 쓴다고 도구가 알려 준다', () => {
+    expect(JSON.stringify(scheduleToolSet({ existing: false }).remind_later!.inputSchema)).toContain('울리는 날을 기준으로');
+  });
+
+  it('서버 안 경로는 파일 이름만 낸다', () => {
+    const cases: Array<[string, string]> = [
+      ['`/workspace/tasks/0d9f-12/여행 준비.md`에 정리했어요.', '`여행 준비.md`에 정리했어요.'],
+      ['문서는 /workspace/tasks/0d9f-12/결과.md에 있어요.', '문서는 결과.md에 있어요.'],
+      ['**/workspace/tasks/{taskId}/notes.md** 를 보세요.', '**notes.md** 를 보세요.'],
+      ['/workspace/tasks/0d9f-12/ 아래에 저장했어요.', '작업 공간 아래에 저장했어요.'],
+      ['/workspace 에 남아 있어요.', '작업 공간 에 남아 있어요.'],
+      ['https://example.com/workspace/a.md 는 그대로예요.', 'https://example.com/workspace/a.md 는 그대로예요.'],
+    ];
+    for (const [text, want] of cases) {
+      expect(withoutInternalMarks(text, '문서 만들어 줘', false)).toBe(want);
+      expect(stream('문서 만들어 줘', text)).toBe(want);
+    }
+    const asked = '/workspace/tasks/1/a.md 는 어디야?';
+    expect(withoutInternalMarks(asked, asked, false)).toBe(asked);
   });
 });

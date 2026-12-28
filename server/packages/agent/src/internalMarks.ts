@@ -1,4 +1,5 @@
 // 서버가 모델에 붙이는 표시(「[지금]」·「[기록]」)와 그것을 흉내 낸 「[시스템 알림]」은 답으로 내지 않는다(명세 11 §4).
+// 서버 안의 작업 폴더 경로도 내지 않는다: 파일 이름만 남긴다.
 
 const MARK = /^[\s*_>「"'(]*\[\s*(지금|기록|시스템[^\]\n]{0,10})\s*\]/;
 /** 아직 표시인지 알 수 없는 앞부분. */
@@ -21,6 +22,49 @@ function withoutNowSentence(text: string, said: string): string {
   return rest === text || !rest.trim() ? text : rest.replace(/\n{3,}/g, '\n\n').trim();
 }
 
+const ROOT = '/workspace';
+/** `/workspace/tasks/{id}/` 같은 폴더 경로. 첫 묶음은 뒤에 파일 이름이 이어지는 `/` 다. 주소(`…com/workspace`)는 아니다. */
+const SERVER_PATH = /(?<![A-Za-z0-9.:/_~-])\/workspace(?![A-Za-z0-9_-])(?:\/tasks(?![A-Za-z0-9_.-])(?:\/[A-Za-z0-9_{}-]+(?![A-Za-z0-9_.{}-]))?)?(?:\/[^\s/`'"]+(?=\/))*(?:(\/)(?=[^\s`'"*)\]}.,])|\/)?/g;
+
+function withoutServerPaths(text: string, said: string): string {
+  if (said.includes(ROOT)) return text;
+  return text.replace(SERVER_PATH, (_path, file: string | undefined) => (file ? '' : '작업 공간'));
+}
+
+/** 흘려 내는 글의 [withoutServerPaths]: 경로일 수 있는 곳부터는 줄이 끝날 때까지 잡아 둔다. */
+function serverPathGate(said: string, emit: (chunk: string) => void): { push(chunk: string): void; end(): void } {
+  let held = '';
+  /** 앞서 낸 마지막 글자. 주소 안의 `/workspace` 를 가린다. */
+  let before = '';
+  const flush = (length: number) => {
+    const chunk = withoutServerPaths(before + held.slice(0, length), said).slice(before.length);
+    if (length > 0) before = held[length - 1]!;
+    held = held.slice(length);
+    if (chunk) emit(chunk);
+  };
+  const push = (chunk: string): void => {
+    held += chunk;
+    for (;;) {
+      const at = held.indexOf(ROOT);
+      if (at < 0) {
+        let tail = Math.min(held.length, ROOT.length - 1);
+        while (tail > 0 && !ROOT.startsWith(held.slice(-tail))) tail -= 1;
+        return flush(held.length - tail);
+      }
+      const newline = held.indexOf('\n', at);
+      if (newline < 0) return flush(at);
+      flush(newline + 1);
+    }
+  };
+  return {
+    push,
+    end() {
+      flush(held.length);
+      before = '';
+    },
+  };
+}
+
 const bare = (text: string): string => text.replace(MARK, '').trim();
 
 /**
@@ -28,7 +72,7 @@ const bare = (text: string): string => text.replace(MARK, '').trim();
  * 시각을 물은 답처럼 「[지금]」 문단뿐이면 표시만 떼고 낸다.
  */
 export function withoutInternalMarks(spoken: string, said: string, answered: boolean): string {
-  const text = withoutNowSentence(spoken, said);
+  const text = withoutNowSentence(withoutServerPaths(spoken, said), said);
   const name = leaked(text, said);
   if (!name) return text;
   if (answered) return '';
@@ -43,10 +87,11 @@ export function internalMarkGate(said: string, emit: (chunk: string) => void): {
   let state: 'start' | 'pass' | 'drop' = 'start';
   let dropped = '';
   let emitted = false;
+  const paths = serverPathGate(said, emit);
   const out = (chunk: string) => {
     if (!chunk) return;
     emitted ||= chunk.trim() !== '';
-    emit(chunk);
+    paths.push(chunk);
   };
   const push = (delta: string): void => {
     const newline = delta.indexOf('\n');
@@ -76,6 +121,7 @@ export function internalMarkGate(said: string, emit: (chunk: string) => void): {
       out(held);
       held = '';
       if (!emitted && MARK.exec(dropped)?.[1] === '지금') out(bare(dropped));
+      paths.end();
       dropped = '';
       state = 'start';
     },

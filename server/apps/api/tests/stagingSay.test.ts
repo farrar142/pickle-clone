@@ -49,6 +49,7 @@ async function stub(o: { signupStatus?: number } = {}) {
       setTimeout(() => bubble(send, '메일 2건이 있어요', { external: true }), 20);
       return;
     }
+    if (text === '연습 전화해 줘') send('card.created', { cardId: 'phone-1', bundleRef: 'phone-call-card@2', state: { actionId: 'a1', version: 1 } });
     if (text === '주문해 줘') {
       send('card.created', { cardId: 'task-1', bundleRef: 'task-card@1', state: { title: '주문', status: 'running' } });
       status(send, null);
@@ -81,6 +82,14 @@ async function stub(o: { signupStatus?: number } = {}) {
       if (key === 'GET /v1/automations') return json(res, { automations: [] });
       if (key === 'GET /v1/schedules') return json(res, { schedules });
       if (key === 'GET /v1/connections') return json(res, { connections });
+      if (key === 'GET /v1/cards/phone-1') return json(res, { state: { actionId: 'a1', version: 1 } });
+      if (key === 'POST /v1/actions/a1/approve') {
+        push('phone.changed', { phoneCallId: 'call-1', status: 'queued' });
+        push('phone.changed', { phoneCallId: 'call-1', status: 'calling' });
+      }
+      // 소리 길(LiveKit)은 흉내 내지 않는다: 받기가 막히는 데까지 본다.
+      if (key === 'POST /v1/phone-calls/call-1/pick-up') return json(res, { error: 'voice_unavailable' }, 503);
+      if (key === 'GET /v1/phone-calls/call-1') return json(res, { phoneCall: { status: 'cancelled', result: null }, lines: [{ speaker: 'pickle', text: '안녕하세요.' }, { speaker: 'other', text: '네, 말씀하세요.' }] });
       if (key === 'POST /v1/vault/key') hasKey = true;
       if (key === 'GET /v1/vault/nodes') return json(res, { nodes: [{ document: b64u(Buffer.from(JSON.stringify({ binding }))) }] });
       if (key === `POST /v1/vault/nodes/${node}/commands`) return json(res, command((JSON.parse(raw) as { envelope: { enc: string; ct: string } }).envelope));
@@ -171,6 +180,24 @@ describe('say.mjs', () => {
     expect(out).toContain('멈춤: 진짜 모델이 답하지 못한다');
     expect(api.calls).not.toContain('say 다음 말');
     expect(api.calls).toContain('PUT /__dev/real-model {"model":"off"}');
+    expect(code).toBe(1);
+  });
+
+  it('#전화 는 마지막 연습 전화 카드를 승인하고 받은 뒤, 막혀도 오간 말을 찍고 전화를 끝낸다', async () => {
+    const api = await stub();
+    const { code, out } = await say(api.url, ['연습 전화해 줘', '#전화 바로 승낙', '#전화 바로 승낙']);
+    api.close();
+    expect(api.calls).toContain('POST /v1/actions/a1/approve {"version":1}');
+    expect(api.calls).toContain('POST /v1/phone-calls/call-1/end');
+    expect(out).toContain('503');
+    expect(out).toContain('  피클: 안녕하세요.\n  상대: 네, 말씀하세요.\n  상태: cancelled');
+    expect(out).toContain('#전화 바로 승낙: 승인할 연습 전화 카드가 없다');
+    expect(code).toBe(1);
+  });
+
+  it('모르는 대본은 시작하기 전에 막는다', async () => {
+    const { code, out } = await say('http://127.0.0.1:1', ['#전화 거절']);
+    expect(out).toContain('모르는 동작이다');
     expect(code).toBe(1);
   });
 

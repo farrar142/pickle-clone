@@ -114,6 +114,37 @@ describe('claude-bridge', () => {
     expect((await post(ask('fake-leak'))).status).toBe(500);
   });
 
+  const format = { type: 'json_schema', schema: { type: 'object', properties: { blocked: { type: 'string', enum: ['never', 'none'] } }, required: ['blocked'], additionalProperties: false } };
+
+  it('구조화 출력은 `claude` 의 스키마 출력으로 넘기고, 답은 JSON 글 하나로 돌려준다', async () => {
+    const post = await start();
+    for (const stream of [false, true]) {
+      const res = await post(ask('fake-schema', { output_config: { format }, stream }));
+      expect(res.status).toBe(200);
+      const { args } = seen();
+      expect(JSON.parse(args[args.indexOf('--json-schema') + 1])).toEqual(format.schema);
+      if (stream) {
+        const out = events(await res.text());
+        expect(out.map((e) => e.type)).toEqual(['message_start', 'content_block_start', 'content_block_delta', 'content_block_stop', 'message_delta', 'message_stop']);
+        expect(out[2].delta).toEqual({ type: 'text_delta', text: '{"blocked":"none"}' });
+        expect(out[4].delta.stop_reason).toBe('end_turn');
+      } else {
+        expect(await res.json()).toMatchObject({ content: [{ type: 'text', text: '{"blocked":"none"}' }], stop_reason: 'end_turn', usage: { input_tokens: 11, output_tokens: 7 } });
+      }
+    }
+  });
+
+  it('스키마에 맞는 답이 없으면 글을 돌려주지 않고 실패한다', async () => {
+    const post = await start();
+    for (const stream of [false, true]) expect((await post(ask('fake-schema-missing', { output_config: { format }, stream }))).status).toBe(500);
+  });
+
+  it('스키마와 도구를 함께 주거나 모르는 출력 형식이면 400', async () => {
+    const post = await start();
+    expect((await post(ask('fake-schema', { output_config: { format }, tools: [tool('search')] }))).status).toBe(400);
+    expect((await post(ask('fake-schema', { output_config: { format: { type: 'xml' } } }))).status).toBe(400);
+  });
+
   it('사용량 한도는 429 이고, 로그에 말·도구 값·토큰이 없다', async () => {
     const post = await start();
     const res = await post(ask('fake-429', { stream: true }));
