@@ -87,6 +87,11 @@ export function realPhoneAnswerText(kind: PhoneCallKind | null, r: PhoneResult):
   return values && `상대 답: ${values}`;
 }
 
+const DECLINED_TEXT: Partial<Record<PhoneCallKind, string>> = { book: '그날은 예약이 안 된다고 했어요', change: '바꿀 수 없다고 했어요', cancel: '취소할 수 없다고 했어요' };
+
+/** 상대가 분명히 안 된다고 한 예약·변경·취소. 아니면 빈 글. */
+export const realPhoneDeclinedText = (kind: PhoneCallKind | null, r: PhoneResult): string => (r.outcome === 'not_done' && r.agreed === 'no' && kind ? (DECLINED_TEXT[kind] ?? '') : '');
+
 /** 상대가 끊은 통화에서 남긴 상대의 말. 없으면 빈 글. */
 export const realPhoneHeardText = (result: PhoneResult): string => (result.endedBy === 'other' && result.heard ? `상대: 「${result.heard}」` : '');
 
@@ -99,7 +104,7 @@ export function realPhoneResultText(kind: PhoneCallKind | null, result: PhoneRes
       if (result.agreed === 'yes') return AGREED_TEXT[kind ?? 'ask'];
       return kind === 'ask' ? AGREED_TEXT.ask : unfinished;
     case 'not_done':
-      return unfinished;
+      return realPhoneDeclinedText(kind, result) || unfinished;
     case 'needs_owner':
       return '직접 확인이 필요해요';
     case 'cut':
