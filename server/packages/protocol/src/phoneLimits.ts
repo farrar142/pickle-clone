@@ -1,5 +1,5 @@
 // 실제 전화의 과금 기간·분 계산과 한도 문구(명세 14 §10·§11). 밤은 `phoneNight.ts`. 시각은 모두 `Asia/Seoul` 로 센다.
-import { REAL_PHONE_LIMITS } from './calls.js';
+import { REAL_PHONE_LIMITS, type PhoneTerms } from './calls.js';
 import { phoneBlockedText, type PhoneBlockReason } from './phoneNumber.js';
 import { instantOf, wallTime } from './scheduleRule.js';
 
@@ -54,7 +54,7 @@ export const reserveMinutes = (left: number): number | null => (left < REAL_PHON
 /** 걸지 못하는 까닭. `busy` 는 지금 잡힌 분이 정산되기를 기다리는 것이고 `night` 는 새 카드로 다시 묻는다. */
 export type RealPhoneRefusal =
   | { reason: 'number'; block: PhoneBlockReason; number: string | null }
-  | { reason: 'opted_out' | 'user_day' | 'number_day' }
+  | { reason: 'opted_out' | 'user_day' | 'number_day' | 'past_date' }
   | { reason: 'busy' }
   | { reason: 'night' }
   | { reason: 'month'; until: Date };
@@ -63,8 +63,27 @@ export const PHONE_NIGHT_CARD_TEXT = '지금은 밤이라 바로 걸지 않아�
 export const PHONE_NOT_CONNECTED_TEXT = '전화가 연결되지 않았어요. 잠시 뒤 다시 부탁해 주세요.';
 export const PHONE_UNAVAILABLE_TEXT = '지금은 전화를 걸 수 없어요.';
 
+/** 전화 기준(한국 시간)의 오늘 `YYYY-MM-DD`. */
+export const phoneToday = (now: Date): string => wallTime(now, PHONE_TIME_ZONE).toISOString().slice(0, 10);
+
+export const PHONE_PAST_DATE_TEXT = '지난 날짜예요. 언제로 할까요?';
+
+/**
+ * 예약의 날짜 가운데 지난 것(한국 시간 오늘 전). `all` 은 지금 예약이 지났거나 새 날짜 후보가 다 지난 것이라 걸지 않고,
+ * `some` 은 후보에 지난 날이 섞인 것이라 카드를 만들지 않는다.
+ */
+export function passedDates(terms: PhoneTerms, existing: { date?: string } | null, now: Date): 'none' | 'some' | 'all' {
+  const today = phoneToday(now);
+  const asked = [...(terms.date ? [terms.date] : []), ...(terms.dates ?? [])];
+  const past = asked.filter((d) => d < today).length;
+  if ((existing?.date && existing.date < today) || (asked.length > 0 && past === asked.length)) return 'all';
+  return past > 0 ? 'some' : 'none';
+}
+
 export function realPhoneRefusalText(refusal: Exclude<RealPhoneRefusal, { reason: 'busy' | 'night' }>, perDay: number): string {
   switch (refusal.reason) {
+    case 'past_date':
+      return PHONE_PAST_DATE_TEXT;
     case 'number':
       return phoneBlockedText(refusal.block, refusal.number);
     case 'opted_out':

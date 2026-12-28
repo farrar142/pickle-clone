@@ -18,9 +18,9 @@ const names = (blocks: ReturnType<typeof run>) => blocks.map((b) => (b.type === 
 describe('가짜 모델의 실제 전화', () => {
   it('번호가 적힌 부탁은 phone_call 이 되고, 번호가 없으면 번호를 달라고 한다', () => {
     const chat = (said: string) =>
-      run({ system: '실제로 걸리는 전화이고', messages: [{ role: 'user', content: `[지금] 2026년 12월 29일\n${said}` }], tools: [{ name: 'phone_call' }] as LlmRequest['tools'] });
+      run({ system: '실제로 걸리는 전화이고', messages: [{ role: 'user', content: `[지금] 2026년 12월 29일 (화) 12:00 (한국 시간)\n${said}` }], tools: [{ name: 'phone_call' }] as LlmRequest['tools'] });
     expect(chat('확인 식당 02-0000-0011에 1월 2일 저녁 7시 2명 예약 전화해 줘')).toEqual([
-      expect.objectContaining({ name: 'phone_call', input: expect.objectContaining({ kind: 'book', contact: '확인 식당', number: '0200000011', terms: { date: '2026-01-02', time: '19:00', people: 2 } }) }),
+      expect.objectContaining({ name: 'phone_call', input: expect.objectContaining({ kind: 'book', contact: '확인 식당', number: '0200000011', terms: { date: '2027-01-02', time: '19:00', people: 2 } }) }),
     ]);
     expect(names(chat('확인 식당에 1월 2일 예약 전화해 줘'))).toEqual(['text']);
   });

@@ -17,6 +17,8 @@ import {
   type PhonePlanSettings,
   type PhoneSipSettings,
   type RealPhoneRefusal,
+  passedDates,
+  type PhoneTerms,
 } from '@pickle/protocol';
 import { publishEnvelope, publishEvent } from './bus.js';
 import { closeCall, lockCallSlots, type CallDeps } from './calls.js';
@@ -84,11 +86,12 @@ export type RealPhoneCheck = { ok: true; number: string; numberHash: string; min
  */
 export async function checkRealPhone(
   db: DbExecutor,
-  o: { userId: string; number: string; source: PhoneNumberSource; now: Date },
+  o: { userId: string; number: string; source: PhoneNumberSource; now: Date; terms: PhoneTerms; existing: { date?: string } | null },
   config: RealPhoneConfig,
 ): Promise<RealPhoneCheck> {
   const rule = checkPhoneNumber(o.number, o.source, config.sip.number);
   if (!rule.ok) return { ok: false, reason: 'number', block: rule.reason, number: rule.number };
+  if (passedDates(o.terms, o.existing, o.now) === 'all') return { ok: false, reason: 'past_date' };
   const numberHash = phoneNumberHash(rule.number, config.sip.numberHashKey);
   if (await isPhoneBlocked(db, numberHash)) return { ok: false, reason: 'opted_out' };
 
@@ -112,11 +115,11 @@ export async function checkRealPhone(
  */
 export async function startRealDial(
   tx: DbExecutor,
-  phone: { id: string; userId: string; number: string | null; numberSource: PhoneNumberSource | null },
+  phone: { id: string; userId: string; number: string | null; numberSource: PhoneNumberSource | null; terms: PhoneTerms; existing: { date?: string } | null },
   config: RealPhoneConfig,
   now: Date,
 ): Promise<{ ok: true; callId: string; minutes: number } | ({ ok: false } & RealPhoneRefusal)> {
-  const check = await checkRealPhone(tx, { userId: phone.userId, number: phone.number ?? '', source: phone.numberSource ?? 'web', now }, config);
+  const check = await checkRealPhone(tx, { userId: phone.userId, number: phone.number ?? '', source: phone.numberSource ?? 'web', now, terms: phone.terms, existing: phone.existing }, config);
   if (!check.ok) return check;
   const [call] = await tx.insert(calls).values({ userId: phone.userId, kind: 'phone', createdAt: now }).returning({ id: calls.id });
   await tx.update(phoneCalls).set({ status: 'dialing', calledAt: now, callId: call!.id, number: check.number, numberHash: check.numberHash }).where(eq(phoneCalls.id, phone.id));

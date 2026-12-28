@@ -3,7 +3,7 @@
 import { PHONE_REFUSAL_SYSTEM, PHONE_REPLY_SYSTEM } from '@pickle/agent';
 import { phoneNumbersIn } from '@pickle/protocol';
 import type { FeatureRule } from './devLlmFeatures.js';
-import { termsOf, turnOf } from './devLlmPhone.js';
+import { termsOf, turnOf, userTexts } from './devLlmPhone.js';
 import { textOf, type Block, type LlmRequest } from './devLlmRules.js';
 
 const use = (name: string, input: Record<string, unknown>): Block => ({ type: 'tool_use', name, input });
@@ -61,7 +61,7 @@ const confirm = (system: string) => [use('confirm_back', values(system))];
 function talk(r: LlmRequest, system: string): Block[] {
   const turn = turnOf(r);
   const said = r.messages.map((m) => ({ role: m.role, content: textOf(m.content) }));
-  const heardBefore = said.findLast((m) => m.role === 'user' && m.content.startsWith('[상대] '))?.content.slice(5) ?? '';
+  const heardBefore = userTexts(r).findLast((t) => t.startsWith('[상대] '))?.slice(5) ?? '';
 
   if (turn.startsWith('[차례] 지금 들린 말')) {
     if (/번|눌러/.test(heardBefore)) return [use('line_kind', { kind: 'ars' }), use('send_dtmf', { digit: '1' })];

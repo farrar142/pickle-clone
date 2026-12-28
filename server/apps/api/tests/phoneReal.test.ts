@@ -3,7 +3,7 @@ import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { cards, pendingActions, phoneCalls, phoneQuestions, phoneUsage, userPhone } from '@pickle/db';
 import { blockPhoneNumber, phoneAnsweringKey, insertPhoneQuestionCard, insertRealPhoneCallCard, phoneNumberHash, readMyPhoneNumber, unblockPhoneNumber } from '@pickle/events';
-import { loadCallSettings } from '@pickle/protocol';
+import { loadCallSettings, PHONE_PAST_DATE_TEXT } from '@pickle/protocol';
 import { LoopbackTransport, StubVoiceGateway } from '@pickle/voice/testing';
 import { bearer, createHarness, newSession, type Harness } from './helpers.js';
 
@@ -96,6 +96,16 @@ describe('실제 전화 API', () => {
     expect((await row(phoneId)).shareNumber).toBe(true);
     expect((await me.call('DELETE', '/v1/me/phone')).statusCode).toBe(204);
     expect((await me.call('GET', '/v1/me/phone')).json()).toEqual({ number: null });
+  });
+
+  it('예약 날짜가 지난 카드는 눌러도 걸지 않는다', async () => {
+    const me = await user(DAY);
+    const { phoneId, actionId } = await asked(me.id);
+    await h.t.db.update(phoneCalls).set({ terms: { date: '2026-01-05', time: '19:00' } }).where(eq(phoneCalls.id, phoneId));
+    const refused = (await me.call('POST', `/v1/actions/${actionId}/approve`, { version: 0, cardVersion: 3, shareNumber: false, when: 'now' })).json().error;
+    expect(refused).toEqual(expect.objectContaining({ code: 'phone_refused', message: PHONE_PAST_DATE_TEXT }));
+    expect((await row(phoneId)).status).toBe('awaiting_approval');
+    expect(queued).not.toContain(phoneId);
   });
 
   it('누를 때 남은 분이나 차단에 걸리면 카드를 닫지 않고 까닭을 보인다', async () => {
