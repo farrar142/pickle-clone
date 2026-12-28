@@ -129,9 +129,9 @@ async function setup(o: { row?: Partial<typeof phoneCalls.$inferInsert>; model?:
     return { running };
   }
   /** 상대의 말 하나. */
-  async function say(text: string): Promise<void> {
+  async function say(text: string, ms = 600): Promise<void> {
     stt.say(text);
-    await peer.play((async function* () { yield tone(600); yield quiet(800); })(), new AbortController().signal);
+    await peer.play((async function* () { yield tone(ms); yield quiet(800); })(), new AbortController().signal);
   }
   /** `ms` 타이머가 걸리면 당긴다. 걸게 하는 일보다 먼저 부른다. */
   const elapse = (ms: number) => clock.waitFor(ms).then(() => clock.advance(ms));
@@ -960,6 +960,119 @@ describe('자동 안내의 번호', () => {
     await waiting;
     expect(c.line.digits).toEqual(['1']);
     expect((await c.said()).filter((l) => l.startsWith('pickle:'))).toEqual([]);
+    await c.leave();
+    await running;
+  });
+});
+
+/** 되읽기 소리에 표시를 하고, 합성이 조각 사이에서 쉬었다 이어지는 합성. */
+class ReadBackTts extends StubTextToSpeech {
+  /** 되읽기 합성이 끝났는가. */
+  made = false;
+  override async *synth(text: string, voice: string | null, signal: AbortSignal): AsyncIterable<Int16Array> {
+    if (!text.startsWith('확인할게요.')) return yield* super.synth(text, voice, signal);
+    this.made = false;
+    let first = true;
+    for await (const frame of super.synth(text, voice, signal)) {
+      yield frame.fill(7);
+      if (first) await new Promise((resolve) => setImmediate(resolve));
+      first = false;
+    }
+    this.made = true;
+  }
+}
+
+/** 되읽기가 나가는 것을 지켜본다. `cuts` 번은 앞부분만 낸 뒤 멈춰 상대가 끼어들기를 기다린다. */
+function watchReadBack(c: Awaited<ReturnType<typeof setup>>, tts: ReadBackTts, cuts: number) {
+  /** 되읽기마다, 첫 조각이 나갈 때 소리가 다 만들어져 있었는가. */
+  const whole: boolean[] = [];
+  const started: Array<() => void> = [];
+  const playing = Array.from({ length: cuts }, () => new Promise<void>((resolve) => started.push(resolve)));
+  let held = 0;
+  const join = c.deps.transport.join.bind(c.deps.transport);
+  c.deps.transport.join = async (room, identity) => {
+    const session = await join(room, identity);
+    if (identity === 'sip-peer') return session;
+    const play = session.play.bind(session);
+    session.play = (source, signal) =>
+      play(
+        (async function* () {
+          let sent = 0;
+          for await (const frame of source) {
+            if (frame[0] === 7 && sent++ === 0) whole.push(tts.made);
+            yield frame;
+            // 「확인할게요. 1월 …」까지 낸 자리.
+            if (sent !== 20 || held >= cuts) continue;
+            const aborted = new Promise((resolve) => signal.addEventListener('abort', resolve, { once: true }));
+            started[held++]!();
+            await aborted;
+          }
+        })(),
+        signal,
+      );
+    return session;
+  };
+  return { whole, playing };
+}
+
+describe('되읽기', () => {
+  const booking = (cuts: number, terms: PhoneTerms = BOOK) => {
+    const tts = new ReadBackTts();
+    const model = (last: string) =>
+      last.includes('됩니다') ? tool('confirm_back', BOOK) : last.includes('네') || last.includes('아니') ? tool('end_call', { outcome: 'done', agreed: 'yes' }, '감사합니다.') : textReply(OPENING);
+    return setup({ tts, terms, model }).then(async (c) => {
+      const watch = watchReadBack(c, tts, cuts);
+      const { running } = await c.greeted();
+      await c.say('네');
+      await c.waitLine(OPENING);
+      await c.say('그때 됩니다');
+      return { c, running, ...watch };
+    });
+  };
+  /** 우리 말을 멈출 만큼 긴 상대의 말. */
+  const bargeIn = (c: Awaited<ReturnType<typeof setup>>, text: string) => c.say(text, 1400);
+  const readBacks = async (c: Awaited<ReturnType<typeof setup>>) => (await c.said()).filter((l) => l.startsWith('pickle:확인할게요.'));
+
+  it('되읽는 중에 끼어들면 조건 전체를 한 번 더 읽고, 그 뒤의 「네」로 예약한다', async () => {
+    const { c, running, playing } = await booking(1);
+    await playing[0];
+    await bargeIn(c, '네 맞아요');
+    // 다시 읽지 않으면 통화가 여기서 끝난다.
+    await Promise.race([c.waitLine(READ_BACK), running]);
+    await c.say('네');
+    await running;
+    expect(await c.read()).toMatchObject({ status: 'completed', outcome: 'done', result: { outcome: 'done', agreed: 'yes', ...BOOK } });
+    expect(await readBacks(c)).toHaveLength(2);
+  });
+
+  it('두 번 다 끊기면 확정으로 적지 않고 끝낸다', async () => {
+    const { c, running, playing } = await booking(2);
+    await playing[0];
+    await bargeIn(c, '네 맞아요');
+    await Promise.race([playing[1], running]);
+    await bargeIn(c, '네 맞아요');
+    await running;
+    expect(await c.read()).toMatchObject({ status: 'completed', result: { outcome: 'done', agreed: 'unclear' } });
+    expect(await readBacks(c)).toHaveLength(2);
+    expect(await c.said()).not.toContain(`pickle:${READ_BACK}`);
+  });
+
+  it('끼어든 말이 아니라는 말이면 다시 읽지 않고 모델이 답한다', async () => {
+    const { c, running, playing } = await booking(1);
+    await playing[0];
+    await bargeIn(c, '아니요 안 돼요');
+    await running;
+    expect((await c.read()).result).toMatchObject({ agreed: 'unclear' });
+    expect(await readBacks(c)).toHaveLength(1);
+  });
+
+  it.each([
+    ['날짜가 둘인 카드', { dates: ['2027-01-02', '2027-01-03'], time: '15:00' }],
+    ['시각이 범위인 카드', { date: '2027-01-02', timeFrom: '14:00' }],
+  ] as Array<[string, PhoneTerms]>)('%s 의 되읽기도 다 만든 소리를 한 덩어리로 튼다', async (_name, terms) => {
+    const { c, running, whole } = await booking(0, terms);
+    await c.waitLine(READ_BACK);
+    expect(whole).toEqual([true]);
     await c.leave();
     await running;
   });
