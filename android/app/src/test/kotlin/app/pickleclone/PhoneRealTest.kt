@@ -16,6 +16,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
@@ -194,19 +196,20 @@ class PhoneRealTest {
 
     @Test
     fun 걸기를_누른_카드는_통화_진행을_보이고_거기서_끊는다() {
-        fun list(status: String) = server.on(
-            "GET", "/v1/phone-calls",
-            """{"phoneCalls":[{"id":"old","label":"바른치과","status":"completed","practice":false,"number":"02-1234-5678","createdAt":"2026-03-01T05:00:00.000Z"},
-            {"id":"p1","label":"바른치과","status":"$status","practice":false,"number":"02-1234-5678","createdAt":"2026-03-02T05:00:00.010Z"}]}""",
-        )
-        list("queued")
         fun detail(status: String) = server.on("GET", "/v1/phone-calls/p1", """{"phoneCall":{"id":"p1","label":"바른치과","status":"$status","practice":false,"number":"02-1234-5678"},"lines":[]}""")
+        detail("queued")
+        // 번호와 만든 때가 같은 통화가 있어도 카드에 전화 id 가 없으면 잇지 않는다.
+        server.on("GET", "/v1/phone-calls", """{"phoneCalls":[{"id":"p1","label":"바른치과","status":"queued","practice":false,"number":"02-1234-5678","createdAt":"2026-03-02T05:00:00.010Z"}]}""")
         server.on("POST", "/v1/phone-calls/p1/end", "{}")
-        val approved = Value.Obj((state as Value.Obj).fields + mapOf("status" to Value.Str("done"), "statusText" to Value.Str("걸게요")))
+        val old = Value.Obj((state as Value.Obj).fields + mapOf("status" to Value.Str("done"), "statusText" to Value.Str("걸게요")))
+        val approved = Value.Obj(old.fields + ("phoneCallId" to Value.Str("p1")))
         val events = MutableSharedFlow<ServerEvent.Proactive>(extraBufferCapacity = 4)
         show {
             CompositionLocalProvider(LocalProactive provides ProactiveUi(server = ProactiveServer(harness.api, harness.sessions, events))) {
-                proactiveCardFor("phone-call-card")!!(ProactiveCard(bundle, approved, "2026-03-02T05:00:00.000Z", "2026-03-02T05:00:00.000Z") { true })
+                androidx.compose.foundation.layout.Column(Modifier.verticalScroll(rememberScrollState())) {
+                    proactiveCardFor("phone-call-card")!!(ProactiveCard(bundle, approved, "2026-03-02T05:00:00.000Z") { true })
+                    proactiveCardFor("phone-call-card")!!(ProactiveCard(bundle, old, "2026-03-02T05:00:00.000Z") { true })
+                }
             }
         }
         fun change(status: String, shown: String) {
@@ -215,12 +218,13 @@ class PhoneRealTest {
             await(shown)
         }
         await("대기 중")
-        rule.onNodeWithText("취소").assertExists()
+        rule.onAllNodesWithText("취소").assertCountEquals(1)
+        assertEquals(0, server.requests.count { it.path == "/v1/phone-calls" })
         change("dialing", "거는 중")
         change("waiting_owner", "답 기다림")
         change("active", "통화 중")
         shot("phone-real-card-live")
-        rule.onNodeWithText("끊기").performClick()
+        rule.onNodeWithText("끊기").performScrollTo().performClick()
         awaitRequest("POST", "/v1/phone-calls/p1/end")
         change("completed", "통화 종료")
         rule.onNodeWithText("끊기").assertDoesNotExist()

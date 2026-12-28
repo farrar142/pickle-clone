@@ -170,6 +170,7 @@ export async function insertRealPhoneCallCard(tx: DbExecutor, o: { userId: strin
     actionId: action!.id,
     version: 0,
     title: REAL_PHONE_CARD_TITLE,
+    phoneCallId: call.id,
     name: call.label,
     number: formatPhoneNumber(call.number),
     sourceTitle: web ? (call.sourceTitle ?? call.sourceUrl) : null,
