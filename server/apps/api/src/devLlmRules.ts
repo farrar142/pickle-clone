@@ -48,7 +48,7 @@ interface Call {
 type Event = ({ kind: 'call' } & Call) | { kind: 'said'; text: string };
 
 const blocksOf = (content: string | Array<Record<string, unknown>>): Array<Record<string, unknown>> => (typeof content === 'string' ? [{ type: 'text', text: content }] : content);
-const textOf = (content: unknown): string =>
+export const textOf = (content: unknown): string =>
   typeof content === 'string' ? content : Array.isArray(content) ? content.map((c: { type?: string; text?: string }) => (c.type === 'text' ? (c.text ?? '') : '')).join('\n') : '';
 const withoutNow = (s: string): string => s.replace(/^\[지금\] .*$/gm, '').trim();
 

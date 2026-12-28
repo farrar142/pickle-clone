@@ -1,6 +1,7 @@
 // 연습 전화 규칙(#524). 채팅의 `…에 … 연습 전화해 줘` 와 받은 전화의 차례(용건·상대의 말·주인의 답·마무리).
 import { PHONE_CONTENT_SYSTEM, PHONE_SOURCE_SYSTEM } from '@pickle/agent';
 import type { FeatureRule } from './devLlmFeatures.js';
+import { realPhoneRules } from './devLlmPhoneReal.js';
 import type { Block, LlmRequest } from './devLlmRules.js';
 
 const use = (name: string, input: Record<string, unknown>): Block => ({ type: 'tool_use', name, input });
@@ -10,7 +11,7 @@ const two = (n: string | number) => String(n).padStart(2, '0');
 const ASK = /^(.+?)(?:에|한테) (.*?) ?연습 전화(?:를)? ?(?:해|걸어) ?(?:줘|주세요)/;
 
 /** 말의 `12월 30일`·`저녁 7시` 를 확정해도 되는 조건으로. 해는 서버가 붙인 「[지금]」 줄의 것. 오전·오후 말이 없는 1~7시는 낮 시각(오후)이다. */
-function termsOf(said: string, messages: unknown): Record<string, unknown> {
+export function termsOf(said: string, messages: unknown): Record<string, unknown> {
   const year = [...JSON.stringify(messages).matchAll(/\[지금\] (\d{4})년/g)].at(-1)?.[1];
   const day = /(\d{1,2})월 (\d{1,2})일/.exec(said);
   const hour = /(오전|아침|새벽|낮|오후|저녁|밤)? ?(\d{1,2})시/.exec(said);
@@ -34,7 +35,7 @@ function agreedTerms(system: string): Record<string, unknown> {
 }
 
 /** 마지막 차례의 글: `[차례]`·`[상대]`·`[주인의 답]` 으로 시작한다. */
-function turnOf(r: LlmRequest): string {
+export function turnOf(r: LlmRequest): string {
   const said = r.messages.flatMap((m) => {
     if (m.role !== 'user') return [];
     const t = typeof m.content === 'string' ? m.content : (m.content as Array<{ type?: string; text?: string }>).map((c) => (c.type === 'text' ? (c.text ?? '') : '')).join('\n');
@@ -65,6 +66,8 @@ export const phoneRules: FeatureRule = (r, said, system, tools) => {
   // 실제 전화의 내용·출처 판정(명세 14 §6). 가짜 모델은 늘 통과시킨다.
   if (system === PHONE_CONTENT_SYSTEM || system === PHONE_SOURCE_SYSTEM) return [text(JSON.stringify({ ok: true }))];
   if (tools.has('end_call') && system.includes('연습 전화를 합니다')) return talk(r, system);
+  const real = realPhoneRules(r, said, system, tools);
+  if (real) return real;
   if (!tools.has('phone_call')) return null;
   const asked = ASK.exec(said);
   if (!asked) return null;

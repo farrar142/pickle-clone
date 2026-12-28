@@ -39,14 +39,34 @@ x-fake-connections: &fake_connections
   # 운영과 같이 다리도 읽는 모델이 된다. 진짜 모델을 켠 계정의 메일 읽기가 운영의 구독 주인과 같은 길이다.
   PERSONAL_DATA_PROVIDERS: bridge,local
 
+# 실제 전화의 화면과 경로를 가짜 상대(deploy/fake-carrier)로 연다. 업체 값은 파일에 고정해 `.env` 의 값으로 바깥에 걸리지 않는다.
+# 연습 전화로 되돌리려면 `.env` 에 `STAGING_PHONE_LINE=stub`.
+x-fake-phone: &fake_phone
+  PHONE_LINE: ${STAGING_PHONE_LINE:-sip}
+  PHONE_CARRIER: fake
+  PHONE_FAKE_ALLOW: "1"
+  PHONE_SIP_HOST: fake-carrier
+  PHONE_SIP_PORT: "5061"
+  PHONE_SIP_USERNAME: pickle
+  PHONE_SIP_PASSWORD: fake-secret
+  PHONE_SIP_NUMBER: "07000000000"
+  PHONE_SIP_ALLOWED_ADDRESSES: ${STAGING_PHONE_NET:-10.242.0}.0/24
+  PHONE_SIP_MEDIA_ADDRESSES: ""
+  PHONE_SIP_TLS_CERT: ""
+  PHONE_SIP_TLS_KEY: ""
+  PHONE_SIP_PUBLIC_IP: ${STAGING_PHONE_NET:-10.242.0}.11
+  PHONE_NUMBER_HASH_KEY: ${PHONE_NUMBER_HASH_KEY:-pickle-staging-not-a-secret-0000}
+  # 리뷰가 하루 통수·월 분에 막히지 않는다. 밤은 DEV_CLOCK_ALLOW 가 연다.
+  PHONE_PER_DAY: "100"
+  PHONE_MONTHLY_MINUTES: "10000"
+
 services:
   api:
     environment:
-      <<: [*fake_model, *fake_connections]
+      <<: [*fake_model, *fake_connections, *fake_phone]
       # 예약을 지금으로 당기는 시험용 경로(`/__dev/schedules/{id}/due`). 운영에는 없다.
       DEV_CLOCK_ALLOW: ${DEV_CLOCK_ALLOW:-1}
       # 연습 전화의 개발용 받는 화면(`/__dev/phone`, 토큰이 있어야 열린다)과 마이크 없는 시험 경로. 운영에는 없다.
-      PHONE_LINE: stub
       PHONE_STUB_ALLOW: ${PHONE_STUB_ALLOW:-1}
       PHONE_STUB_TOKEN: ${PHONE_STUB_TOKEN:-}
       DEV_VOICE_ALLOW: ${DEV_VOICE_ALLOW:-1}
@@ -85,7 +105,7 @@ services:
 
   worker:
     environment:
-      <<: [*fake_model, *fake_connections]
+      <<: [*fake_model, *fake_connections, *fake_phone]
       AUTOMATIONS_ENABLED: ${AUTOMATIONS_ENABLED:-}
       # 당긴 예약·자동화를 30초 정리까지 기다리지 않는다(scripts/staging/check.mjs). 운영에는 없다.
       DEV_CLOCK_ALLOW: ${DEV_CLOCK_ALLOW:-1}
@@ -93,7 +113,6 @@ services:
       # 확인 스크립트는 「폰 알림」을 WebSocket 으로 본다. `.env` 에 FCM 자격이 있어도 함께 보낸다.
       PUSH_OVER_SOCKET: ${PUSH_OVER_SOCKET:-1}
       # 연습 전화의 개발용 받는 화면(`/__dev/phone`, 토큰이 있어야 열린다)과 마이크 없는 시험 경로. 운영에는 없다.
-      PHONE_LINE: stub
       PHONE_STUB_ALLOW: ${PHONE_STUB_ALLOW:-1}
       PHONE_STUB_TOKEN: ${PHONE_STUB_TOKEN:-}
       DEV_VOICE_ALLOW: ${DEV_VOICE_ALLOW:-1}
@@ -115,6 +134,8 @@ services:
         condition: service_started
       # 갱신은 서비스를 골라 띄운다 — 걸어 두지 않으면 fetcher 가 뜨지 않는다.
       fetcher:
+        condition: service_started
+      livekit-sip:
         condition: service_started
       # profile claude-bridge 를 켠 때만 뜬다.
       claude-bridge:
@@ -206,11 +227,12 @@ services:
     depends_on:
       dev-llm:
         condition: service_started
+      livekit-sip:
+        condition: service_started
     environment:
-      <<: [*fake_model, *fake_connections]
+      <<: [*fake_model, *fake_connections, *fake_phone]
       PUSH_OVER_SOCKET: ${PUSH_OVER_SOCKET:-1}
       # 연습 전화의 개발용 받는 화면(`/__dev/phone`, 토큰이 있어야 열린다)과 마이크 없는 시험 경로. 운영에는 없다.
-      PHONE_LINE: stub
       PHONE_STUB_ALLOW: ${PHONE_STUB_ALLOW:-1}
       PHONE_STUB_TOKEN: ${PHONE_STUB_TOKEN:-}
       DEV_VOICE_ALLOW: ${DEV_VOICE_ALLOW:-1}
@@ -226,13 +248,56 @@ services:
       LIVEKIT_NODE_IP: ${LIVEKIT_NODE_IP:-${LIVE_BIND_IP:-}}
       LIVEKIT_UDP_PORT: ${LIVEKIT_UDP_PORT:-55407}
       LIVEKIT_TCP_PORT: ${LIVEKIT_TCP_PORT:-55406}
+      SIP_LINE: ${STAGING_PHONE_LINE:-sip}
+      PHONE_SIP_LIVEKIT_API_KEY: pickle-staging-sip
+      PHONE_SIP_LIVEKIT_API_SECRET: pickle-staging-sip-not-a-secret-0000
+    networks: [default, fake-phone]
     ports: !override
       - "${LIVEKIT_BIND_IP:-${LIVE_BIND_IP:-127.0.0.1}}:${LIVEKIT_BIND_PORT:-55405}:7880"
       - "${LIVEKIT_TCP_PORT:-55406}:${LIVEKIT_TCP_PORT:-55406}/tcp"
       - "${LIVEKIT_UDP_PORT:-55407}:${LIVEKIT_UDP_PORT:-55407}/udp"
 
+  # 가짜 상대의 SIP 길. 셋 모두 바깥으로 나가는 길이 없는 `fake-phone` 에만 있고 포트를 열지 않는다.
+  # livekit-redis·livekit-sip 의 정의는 voice 파일의 것을 쓴다(voice 파일 없이도 해석되게 image 를 함께 적는다).
+  livekit-redis:
+    image: mirror.gcr.io/library/redis:8-alpine@sha256:7c001f908c1ff6b7cb87fabf75dce17abea4de0f4a4a1e26d94a43a7c2a4ddb2
+    profiles: !reset []
+    networks: [fake-phone]
+
+  livekit-sip:
+    image: mirror.gcr.io/livekit/sip:v1.30.0@sha256:ef2433f46269281faba544e7d32a1ac48e0384781a0ae413ab12fd4b5504e423
+    profiles: !reset []
+    ports: !reset []
+    environment:
+      PHONE_SIP_LIVEKIT_API_KEY: pickle-staging-sip
+      PHONE_SIP_LIVEKIT_API_SECRET: pickle-staging-sip-not-a-secret-0000
+      PHONE_SIP_PUBLIC_IP: ${STAGING_PHONE_NET:-10.242.0}.11
+      # 가짜 상대가 만든 인증서를 믿는다.
+      SSL_CERT_FILE: /certs/ca.crt
+    volumes:
+      - fake-phone-certs:/certs:ro
+    depends_on:
+      fake-carrier:
+        condition: service_healthy
+    networks:
+      fake-phone: { ipv4_address: "${STAGING_PHONE_NET:-10.242.0}.11" }
+
+  fake-carrier:
+    build: ./deploy/fake-carrier
+    volumes:
+      - fake-phone-certs:/certs
+    networks: [fake-phone]
+    mem_limit: 256m
+    restart: unless-stopped
+
 # 운영과 같은 docker 에서 돌아도 fetcher 의 서브넷이 겹치지 않게 한다. 둘 다 FETCHER_SUBNET_POOL 기본값 안이라 방화벽은 한 벌로 덮인다.
 networks:
+  fake-phone:
+    internal: true
+    enable_ipv6: false
+    ipam:
+      config:
+        - subnet: ${STAGING_PHONE_NET:-10.242.0}.0/24
   fetch-link:
     ipam: !override
       config:
@@ -241,3 +306,6 @@ networks:
     ipam: !override
       config:
         - subnet: ${FETCHER_SUBNET:-10.241.3.0/24}
+
+volumes:
+  fake-phone-certs: {}

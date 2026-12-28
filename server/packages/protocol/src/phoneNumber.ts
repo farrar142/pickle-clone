@@ -1,5 +1,6 @@
 // 실제 전화의 번호 정규화와 허용·막음 규칙(명세 14 §6.3). 카드를 만들 때와 걸기 직전에 본다.
 import type { PhoneNumberSource } from './calls.js';
+import { FAKE_PHONE_NUMBER, isFakePhone } from './phoneFake.js';
 
 export type PhoneBlockReason = 'web_mobile' | 'no_area_code' | 'emergency' | 'blocked' | 'opted_out' | 'abuse';
 
@@ -38,6 +39,7 @@ export function checkPhoneNumber(raw: string, source: PhoneNumberSource, own?: s
   if (number === own || COLLECT.test(number)) return no('blocked');
   if (MOBILE.test(number)) return source === 'web' ? no('web_mobile') : { ok: true, number };
   if (ALLOWED.some((shape) => shape.test(number))) return { ok: true, number };
+  if (FAKE_PHONE_NUMBER.test(number) && isFakePhone()) return { ok: true, number };
   if (/^[2-9]\d{6,7}$/.test(number)) return no('no_area_code');
   return no('blocked');
 }
