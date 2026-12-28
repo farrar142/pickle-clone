@@ -17,7 +17,7 @@ export interface PhoneChatReply {
   modelText: string;
 }
 
-/** 답을 기다리는 통화가 없으면 null. 있으면 [said] 를 그 물음의 답으로 보고 채팅에 낼 글을 돌려준다. */
+/** 답을 기다리는 통화가 없거나 [said] 가 물음과 관계없으면 null(평소 차례). 아니면 [said] 를 그 물음의 답으로 보고 채팅에 낼 글을 돌려준다. */
 export async function answerWaitingPhone({ db, redis }: ChatDeps, o: { userId: string; said: string; router: ModelRouter; now: Date }): Promise<PhoneChatReply | null> {
   const said = maskCardNumbers(o.said.trim()).slice(0, ANSWER_MAX);
   if (!said) return null;
@@ -47,6 +47,7 @@ export async function answerWaitingPhone({ db, redis }: ChatDeps, o: { userId: s
         return 'unclear' as const;
       });
     }
+    if (verdict === 'unrelated') return null;
     const text = verdict === 'agree' && proposed ? PHONE_AGREE_ANSWER : said;
     if (verdict === 'unclear' && text !== PHONE_AGREE_ANSWER) return reply(`지금 통화에서 이걸 묻고 있어요. 어떻게 답할까요?\n${question}`, '답을 다시 물음');
 
