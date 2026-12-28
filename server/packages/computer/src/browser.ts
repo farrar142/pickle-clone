@@ -150,12 +150,17 @@ async function connectCdp(cdpUrl: string, totalMs: number, attemptMs: number, mi
   }
 }
 
+/** 사이트가 접근을 막은 응답. 그 페이지의 글은 찾던 내용이 아니다. */
+export const REFUSED_STATUS: ReadonlySet<number> = new Set([401, 403, 429]);
+
 export class BrowserSession {
   private page: Page;
   private ownTabs = 0;
   /** 열린 순서의 탭(안에서 잠깐 여는 것은 뺀다). */
   private tabs: Page[] = [];
   private readonly openers = new WeakMap<Page, Page>();
+  /** 그 창의 마지막 문서 응답이 접근 거부였는지. 확인 화면이 저절로 넘어가면 다음 응답이 지운다. */
+  private readonly refused = new WeakMap<Page, boolean>();
   /** 보던 창이 닫혀 옮겼고 아직 알리지 않았다. */
   private moved = false;
   /** 옮긴 뒤 다시 읽지 않았다. 닫힌 창에서 읽은 ref 는 지금 창의 다른 요소를 가리킬 수 있다. */
@@ -244,6 +249,7 @@ export class BrowserSession {
     context.on('request', (r) => document(r, 'sent'));
     context.on('response', (r) => {
       document(r.request(), String(r.status()));
+      this.noteRefusal(r.request(), r.status());
       if (r.request().isNavigationRequest()) this.delivered.add(r.url());
     });
     context.on('requestfailed', (r) => document(r, withoutUrls(r.failure()?.errorText ?? 'failed')));
@@ -271,6 +277,16 @@ export class BrowserSession {
         () => this.vault.track(p, before),
       );
     });
+  }
+
+  private noteRefusal(r: Request, status: number): void {
+    if (!r.isNavigationRequest()) return;
+    try {
+      const frame = r.frame();
+      if (!frame.parentFrame()) this.refused.set(frame.page(), REFUSED_STATUS.has(status));
+    } catch {
+      // 새 탭의 첫 요청에는 프레임이 없다.
+    }
   }
 
   private watchTab(p: Page): void {
@@ -482,7 +498,7 @@ export class BrowserSession {
    * 접근성 트리(ref 포함)를 읽는다. `scope` 는 이전 읽기에서 얻은 ref — 그 아래만 읽는다.
    * `pendingFrames` 는 한도까지 문서를 다 받지 못한 채 읽은, 보이는 프레임의 수다.
    */
-  async read(scope?: unknown): Promise<PageInfo & { snapshot: string; pendingFrames: number }> {
+  async read(scope?: unknown): Promise<PageInfo & { snapshot: string; pendingFrames: number; refused: boolean }> {
     if (scope !== undefined && scope !== null && typeof scope !== 'string') throw new BrowserToolError('scope 는 ref 문자열이어야 한다');
     this.assertOpen();
     this.leaveIfClosed();
@@ -532,7 +548,7 @@ export class BrowserSession {
     for (const e of empty.waiting) if (e.frame) this.gaveUp.set(e.frame, e.src);
     pendingFrames = Math.max(pendingFrames, empty.count);
     if ((pendingFrames > 0 || remounted > 0) && this.onEmptyFrame) this.onEmptyFrame(await this.diagnose(pendingFrames, remounted));
-    return { ...(await this.info()), snapshot, pendingFrames };
+    return { ...(await this.info()), snapshot, pendingFrames, refused: this.refused.get(this.current) ?? false };
   }
 
   /** 보이는 프레임이 문서를 받기를 다 합쳐 `frameWaitMs` 까지 기다리고, 끝내 안 뜬 수를 센다. 숨은 프레임은 보지 않는다. */

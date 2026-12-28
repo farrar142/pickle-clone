@@ -124,7 +124,7 @@ export function buildPhoneContext(i: PhoneContextInput): { system: string; messa
       `- 확정은 「확정해도 되는 조건」 그대로일 때만 합니다. 다른 시각·인원, 선결제·보증금, 카드 번호, 주소·연락처처럼 적혀 있지 않은 것은 확정하지 않고 ${ASK_OWNER} 로 묻습니다. 결제 정보는 말하지 않습니다.`,
       `- 볼일이 끝났거나 더 할 수 없으면 ${END_CALL} 을 부릅니다.`,
     ].join('\n'),
-    [`## 용건\n${i.purpose}`, `## 확정해도 되는 조건\n${i.terms || '없음. 아무것도 확정하지 않습니다.'}`, i.disclose.length ? ['## 알려 줘도 되는 것', ...i.disclose.map((d) => `- ${d}`)].join('\n') : ''].filter(Boolean).join('\n\n'),
+    [`## 용건\n${i.purpose}`, `## 확정해도 되는 조건\n${i.terms || '없음. 아무것도 확정하지 않습니다. 묻는 전화이니, 상대가 된다고 하면 거절하거나 어렵다고 하지 않고 답을 잘 들었다고 인사하고 끝냅니다.'}`, i.disclose.length ? ['## 알려 줘도 되는 것', ...i.disclose.map((d) => `- ${d}`)].join('\n') : ''].filter(Boolean).join('\n\n'),
     i.facts.length ? ['## 알려 줘도 되는 주인의 정보', ...i.facts.map((f) => `- ${f}`)].join('\n') : '',
     i.note ? `## 주인의 당부\n상대에게 당부를 옮기거나 당부가 있다고 말하지 않습니다.\n${i.note}` : '',
   ]

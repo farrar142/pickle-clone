@@ -195,6 +195,14 @@ describe('받은 연습 전화의 대본', () => {
     expect(lines.indexOf('other:네, 알겠습니다. 더 필요하신 건 없으세요?')).toBeGreaterThan(lines.indexOf('pickle:주차는 필요 없어요.'));
   });
 
+  it('바로 승낙: 조건이 없는 문의 전화에는 조건을 말하지 않고, 안내는 거절하지 말고 마치라고 한다', async () => {
+    const c = await setup('accept', (s) => (isOpening(s) ? textReply('주말에도 진료하시나요?') : end({ outcome: 'done', agreed: 'yes' }, '감사합니다.')), {});
+    await c.run();
+    expect(await c.lines()).toContain('other:네, 가능합니다.');
+    expect((await c.lines()).join('\n')).not.toContain('조건대로');
+    expect(c.seen[0]!.system).toContain('거절하거나 어렵다고 하지 않고');
+  });
+
   it('중간에 끊음: cut 으로 남는다', async () => {
     const c = await setup('hangup', () => textReply('가능한가요?'));
     await c.run();

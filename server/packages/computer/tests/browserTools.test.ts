@@ -160,6 +160,18 @@ describe.skipIf(!exe)('컴퓨터 도구 — 실제 Chromium 에 CDP 로 붙어 �
       await big.stop();
     }
   });
+  it('접근이 막힌 페이지는 열기·읽기가 실패이고, 오류 번호를 모델에 주지 않는다', async () => {
+    const opened = await tools.execute('browser_open', { url: `${site.origin}/refused` }, { seq: 201 });
+    expect(opened.ok).toBe(false);
+    expect(opened.text).toContain('접근을 막아');
+    expect(opened.text).not.toContain('HTTP 403');
+    const read = await tools.execute('browser_read', {}, { seq: 202 });
+    expect(read.ok).toBe(false);
+    expect(read.text).toContain('접근할 수 없습니다');
+
+    await tools.execute('browser_open', { url: `${site.origin}/about` }, { seq: 203 });
+    expect((await tools.execute('browser_read', {}, { seq: 204 })).ok).toBe(true);
+  });
 });
 
 async function startBigSite() {

@@ -8,7 +8,8 @@ import { loadConnectSettings } from '@pickle/protocol';
 import { automationFeature } from '../src/automation/feature.js';
 import { mailWatcher } from '../src/automation/mail.js';
 import type { Features } from '../src/feature.js';
-import { asksList, NONE_TEXT, onlyAsksList, scheduledListFeature } from '../src/scheduledList.js';
+import { onlyOneRequest } from '../src/oneRequest.js';
+import { asksList, NONE_TEXT, scheduledListFeature } from '../src/scheduledList.js';
 import { scheduleToolsFeature } from '../src/schedule/tools.js';
 import { createTurnRunner } from '../src/turn.js';
 import { scriptedRouter, textReply, toolReply } from './computerHelpers.js';
@@ -84,8 +85,8 @@ describe('켜 둔 것', () => {
     const userId = await newUser();
     await say(userId, '뭐 켜 놨지? 그리고 인사해 줘', show, '안녕하세요');
     expect((await bubbles(userId)).slice(-2)).toEqual([NONE_TEXT, '안녕하세요']);
-    expect(['뭐 켜 놨지?', '켜 놓고 있는 거 뭐야', '자동화 목록 보여줘'].every(onlyAsksList)).toBe(true);
-    expect(['메일 알림 지우고 뭐 남았는지 보여줘', '뭐 켜 놨지? 다 지워'].some(onlyAsksList)).toBe(false);
+    expect(['뭐 켜 놨지?', '켜 놓고 있는 거 뭐야', '자동화 목록 보여줘'].every(onlyOneRequest)).toBe(true);
+    expect(['메일 알림 지우고 뭐 남았는지 보여줘', '뭐 켜 놨지? 다 지워'].some(onlyOneRequest)).toBe(false);
   });
 
   it('켠 뒤에 부탁하지 않은 look_up 만 부르면 모델을 더 부르지 않는다', async () => {

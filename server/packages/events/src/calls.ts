@@ -106,7 +106,8 @@ export async function closeCall({ db, redis, rooms }: CallDeps, callId: string, 
     const phones: Array<{ id: string; status: 'completed' | 'failed' }> = [];
     const cards: Envelope[] = [];
     for (const phone of open) {
-      const talking = phone.status === 'active' || phone.status === 'waiting_owner';
+      // 받기만 한 전화는 대행 전화가 `active` 여도 통화가 이어진 적이 없으면 「연결 실패」다.
+      const talking = row.status === 'active' && (phone.status === 'active' || phone.status === 'waiting_owner');
       const status = talking && !BROKEN.has(reason) ? 'completed' : 'failed';
       await tx
         .update(phoneCalls)
