@@ -33,7 +33,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
@@ -79,6 +81,15 @@ import app.pickleclone.ui.resources.phone_hang_up
 import app.pickleclone.ui.resources.phone_lines_empty
 import app.pickleclone.ui.resources.phone_practice
 import app.pickleclone.ui.resources.phone_practice_call
+import app.pickleclone.ui.resources.phone_number_typed
+import app.pickleclone.ui.resources.phone_real
+import app.pickleclone.ui.resources.phone_real_call
+import app.pickleclone.ui.resources.phone_redial
+import app.pickleclone.ui.resources.phone_redialed
+import app.pickleclone.ui.resources.phone_scheduled_at
+import app.pickleclone.ui.resources.phone_status_scheduled
+import app.pickleclone.protocol.PhoneInfo
+import app.pickleclone.protocol.redialPhoneCall
 import app.pickleclone.ui.resources.phone_record_open
 import app.pickleclone.ui.resources.phone_records_failed
 import app.pickleclone.ui.resources.phone_rename
@@ -180,20 +191,22 @@ private fun PhoneRow(call: PhoneCall, onOpen: (String) -> Unit) {
             .padding(horizontal = PickleTheme.spacing.screenHorizontal, vertical = PickleTheme.spacing.sm),
     ) {
         Row(horizontalArrangement = Arrangement.spacedBy(PickleTheme.spacing.sm), verticalAlignment = Alignment.CenterVertically) {
-            if (call.practice) Text(stringResource(Res.string.phone_practice), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+            Text(stringResource(if (call.practice) Res.string.phone_practice else Res.string.phone_real), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
             Text(call.name, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
         }
         val status = statusText(call.status)?.let { stringResource(it) }
-        val time = localOf(call.calledAt ?: call.createdAt)?.monthDayTime()
+        val time = localOf(call.scheduledAt.takeIf { call.status == "scheduled" } ?: call.calledAt ?: call.createdAt)?.monthDayTime()
         Text(listOfNotNull(status, time).joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
 private val ENDED = setOf("completed", "no_answer", "declined", "failed")
+private val REDIALABLE = ENDED + "cancelled"
 
 private fun statusText(status: String): StringResource? = when (status) {
+    "scheduled" -> Res.string.phone_status_scheduled
     "queued" -> Res.string.phone_status_queued
-    "calling" -> Res.string.phone_status_calling
+    "calling", "dialing" -> Res.string.phone_status_calling
     "active", "waiting_owner" -> Res.string.phone_status_active
     "completed" -> Res.string.phone_status_completed
     "no_answer" -> Res.string.phone_status_no_answer
@@ -214,6 +227,7 @@ fun PhoneRecordScreen(id: String, onBack: () -> Unit) {
     var actionFailed by remember(id) { mutableStateOf(false) }
     var version by remember(id) { mutableIntStateOf(0) }
     var busy by remember(id) { mutableStateOf(false) }
+    var redialed by remember(id) { mutableStateOf(false) }
     var renaming by rememberSaveable(id) { mutableStateOf<String?>(null) }
     var deleting by rememberSaveable(id) { mutableStateOf(false) }
     ReloadOnPhoneEvents(server, id, version) {
@@ -261,15 +275,21 @@ fun PhoneRecordScreen(id: String, onBack: () -> Unit) {
             }
             return@SubPage
         }
-        val live = call.status == "calling" || call.status == "active" || call.status == "waiting_owner"
+        val live = call.status == "calling" || call.status == "dialing" || call.status == "active" || call.status == "waiting_owner"
         Column(Modifier.fillMaxSize()) {
             val side = Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal)
             FlowRow(side.fillMaxWidth().padding(vertical = PickleTheme.spacing.sm), horizontalArrangement = Arrangement.SpaceBetween) {
-                if (call.practice) Text(stringResource(Res.string.phone_practice_call), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                Text(stringResource(if (call.practice) Res.string.phone_practice_call else Res.string.phone_real_call), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
                 statusText(call.status)?.let { Text(stringResource(it), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             }
             val lines = detail?.lines.orEmpty()
-            if (lines.isEmpty()) {
+            if (!call.practice) {
+                // 번호·조건·결과가 위, 주고받은 말이 그 아래. 한 목록이라 작은 화면에서도 다 밀어 볼 수 있다.
+                LazyColumn(side.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.md)) {
+                    item(key = "info") { RealCallInfo(call, detail?.rows.orEmpty()) }
+                    items(lines, key = { it.seq }) { LineBubble(it, call.label) }
+                }
+            } else if (lines.isEmpty()) {
                 EmptyView(stringResource(Res.string.phone_lines_empty), Modifier.weight(1f))
             } else {
                 // 새 말이 아래에 붙고 보이도록 아래부터 쌓는다.
@@ -278,10 +298,12 @@ fun PhoneRecordScreen(id: String, onBack: () -> Unit) {
                 }
             }
             if (actionFailed) ErrorBox(stringResource(Res.string.phone_request_failed), side)
+            if (redialed) Text(stringResource(Res.string.phone_redialed), side, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             FlowRow(side.fillMaxWidth().padding(vertical = PickleTheme.spacing.sm), horizontalArrangement = Arrangement.SpaceEvenly) {
                 if (live) PickleButton(stringResource(Res.string.phone_hang_up), { run { server.api.endPhoneCall(it, id) } }, kind = ButtonKind.TextDanger, enabled = !busy)
-                if (call.status == "queued") PickleButton(stringResource(Res.string.phone_cancel_call), { run { server.api.endPhoneCall(it, id) } }, kind = ButtonKind.Text, enabled = !busy)
+                if (call.status == "queued" || call.status == "scheduled") PickleButton(stringResource(Res.string.phone_cancel_call), { run { server.api.endPhoneCall(it, id) } }, kind = ButtonKind.Text, enabled = !busy)
+                if (call.status in REDIALABLE) PickleButton(stringResource(Res.string.phone_redial), { run(then = { redialed = true }) { server.api.redialPhoneCall(it, id) } }, kind = ButtonKind.Text, enabled = !busy && !redialed)
                 PickleButton(stringResource(Res.string.phone_rename), { renaming = call.name }, kind = ButtonKind.Text, enabled = !busy)
                 PickleButton(
                     stringResource(if (call.archived) Res.string.phone_unarchive else Res.string.phone_archive),
@@ -320,6 +342,35 @@ fun PhoneRecordScreen(id: String, onBack: () -> Unit) {
             dismiss = stringResource(Res.string.phone_dialog_cancel),
             danger = true,
         )
+    }
+}
+
+/** 실제 전화의 번호·출처·예약 시각·조건·결과. */
+@Composable
+private fun RealCallInfo(call: PhoneCall, rows: List<PhoneInfo>) {
+    val links = LocalUriHandler.current
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.sm)) {
+        call.number?.let { Text(it, style = MaterialTheme.typography.titleLarge, softWrap = false, maxLines = 1) }
+        val source = call.source
+        val url = source?.url?.takeIf { it.startsWith("https://") || it.startsWith("http://") }
+        if (source != null && url != null) {
+            Column(Modifier.fillMaxWidth().heightIn(min = PickleTheme.sizes.touchTarget).clickable { runCatching { links.openUri(url) } }) {
+                Text(source.title ?: url, style = MaterialTheme.typography.bodyMedium.copy(textDecoration = TextDecoration.Underline), color = MaterialTheme.colorScheme.primary)
+                Text(url, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        } else if (source?.kind == "user") {
+            Text(stringResource(Res.string.phone_number_typed), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        if (call.status == "scheduled") localOf(call.scheduledAt.orEmpty())?.let {
+            Text(stringResource(Res.string.phone_scheduled_at, it.monthDayTime()), style = MaterialTheme.typography.bodyLarge)
+        }
+        rows.forEach { row ->
+            Column(Modifier.fillMaxWidth()) {
+                Text(row.label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(row.value, style = MaterialTheme.typography.bodyLarge)
+            }
+        }
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
     }
 }
 
