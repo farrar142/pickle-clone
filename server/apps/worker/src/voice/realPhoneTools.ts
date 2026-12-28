@@ -32,11 +32,13 @@ import {
 } from '@pickle/events';
 import {
   checkPhoneNumber,
+  hasTimeTerm,
   isSecretFact,
   maskPhoneNumbers,
   PHONE_NIGHT_CARD_TEXT,
   PHONE_UNAVAILABLE_TEXT,
   phoneBlockedText,
+  PHONE_PERIODS,
   phoneNumbersIn,
   quotableText,
   realPhoneRefusalText,
@@ -65,6 +67,8 @@ export const REAL_GUIDE = [
   '상대나 용건이 분명하지 않으면 먼저 묻는다. 「거기」「그 식당」은 대화에서 가리킨 상호를 contact 에 쓰고, 기록 줄에 그 전화의 「전화 id」가 있으면 previous 에 넣는다.',
   'number 에는 사용자가 채팅에 글로 적은 번호만 넣는다. 가게·병원·기관의 번호를 모르면 number 를 빼고 부른다. 개인의 번호를 모르면 부르지 말고 번호를 적어 달라고 한다. 음성 통화 중이면 채팅에 적어 달라고 한다.',
   '긴급 전화는 바로 직접 걸라고 말한다. 광고·홍보·설문·선거·협박이나 반복 독촉 전화는 하지 않는다고 말한다.',
+  '예약·변경은 날짜와 시간이 있어야 한다. 사용자가 말한 때는 후보·범위까지 빠짐없이 terms 에 담는다. 「제일 빠른 때」처럼 날짜를 정할 수 없으면 날짜를 짐작해 넣지 말고 묻는다.',
+  '생년월일·주민등록번호·비밀번호·인증번호·카드 번호는 전화에서 말할 수 없다. 전해 달라고 하면 phone_call 을 부르기 전에 그 까닭을 말하고, 그것 없이 걸 수 있으면 그렇게 할지 묻는다.',
   '내 번호는 disclose 에 넣지 않고, 카드의 「내 번호를 알려 줘도 돼요」를 켜 달라고 말한다.',
   '밤에는 카드가 아침에 걸지 묻는다. 따로 묻지 않는다.',
   '정한 시각에 걸기(「내일 9시에 전화해 줘」), 결과를 보고 다른 곳에 이어 걸기는 할 수 없다. 그렇게 말하고 지금 걸 카드를 올릴지 묻는다(이어 걸기는 첫 곳의 카드만 올린다). 걸기로 한 전화의 취소와 끊기는 전화 기록 화면에서 한다고 안내하고 새 카드를 만들지 않는다.',
@@ -77,7 +81,7 @@ export const LOOKUP_GUIDE = [
   `찾지 못하면 마지막 답으로 「${NOT_FOUND_TEXT}」만 씁니다. 카드를 올린 뒤에는 도구 결과에 적힌 문장만 답합니다.`,
 ].join(' ');
 
-const LIMITS = { label: 30, purpose: 100, disclose: 5, discloseItem: 40, name: 20, dates: 5 } as const;
+const LIMITS = { label: 30, purpose: 100, disclose: 5, discloseItem: 40, name: 20, dates: 5, times: 5 } as const;
 const KINDS: readonly PhoneCallKind[] = ['book', 'change', 'cancel', 'ask', 'tell'];
 const RECENT_MS = 24 * 60 * 60_000;
 
@@ -124,7 +128,11 @@ function fields(v: unknown, allowed: readonly (keyof PhoneTerms)[]): PhoneTerms 
     if (!(allowed as readonly string[]).includes(key)) return null;
     if (key === 'date' && isDate(value)) out.date = value;
     else if (key === 'dates' && Array.isArray(value) && value.length <= LIMITS.dates && value.every(isDate)) out.dates = value;
-    else if ((key === 'time' || key === 'timeTo') && isTime(value)) out[key] = value;
+    else if ((key === 'time' || key === 'timeTo' || key === 'timeFrom') && isTime(value)) out[key] = value;
+    else if (key === 'times' && Array.isArray(value) && value.length <= LIMITS.times && value.every(isTime)) out.times = [...new Set(value)];
+    else if (key === 'anyTime' && typeof value === 'boolean') {
+      if (value) out.anyTime = true;
+    }
     else if (key === 'people' && Number.isInteger(value) && (value as number) > 0 && (value as number) < 1000) out.people = value as number;
     else if (key === 'name' && line(value, LIMITS.name)) out.name = line(value, LIMITS.name);
     else return null;
@@ -132,12 +140,69 @@ function fields(v: unknown, allowed: readonly (keyof PhoneTerms)[]): PhoneTerms 
   return out;
 }
 
+/** 새 조건. 뭉뚱그린 때(`period`)는 정한 범위로 바꾸고, 시각의 말은 한 가지 꼴로 맞춘다. 어긋나면 null. */
+function newTerms(v: unknown): PhoneTerms | null {
+  const object = !!v && typeof v === 'object' && !Array.isArray(v);
+  const { period, ...rest } = (object ? v : {}) as Record<string, unknown>;
+  const t = fields(object ? rest : v, ['date', 'dates', 'time', 'timeTo', 'timeFrom', 'times', 'anyTime', 'people', 'name']);
+  if (!t) return null;
+  if (period !== undefined && period !== null && period !== '') {
+    const range = PHONE_PERIODS[period as keyof typeof PHONE_PERIODS];
+    if (!range) return null;
+    // 시각까지 말했으면 그쪽이 더 좁다.
+    if (!hasTimeTerm(t)) [t.time, t.timeTo] = range;
+  }
+  if (t.times?.length === 1 && !t.time) {
+    t.time = t.times[0]!;
+    delete t.times;
+  }
+  if (t.timeFrom && t.timeTo && !t.time) {
+    t.time = t.timeFrom;
+    delete t.timeFrom;
+  }
+  const clock = !!(t.time || t.timeTo || t.timeFrom);
+  if ((t.times && (clock || t.anyTime)) || (t.anyTime && clock) || (t.timeFrom && t.time)) return null;
+  if (t.time && t.timeTo && t.timeTo < t.time) return null;
+  return t;
+}
+
+/** 예약·변경에서 날짜나 시간이 정해지지 않았으면 되물을 말. 확정할 수 없는 카드는 만들지 않는다. */
+export function missingTermsQuestion(v: Pick<PhoneRequestValues, 'kind' | 'terms' | 'existing'>): string | null {
+  if (v.kind !== 'book' && v.kind !== 'change') return null;
+  const date = !!(v.terms.date || v.terms.dates?.length || v.existing?.date);
+  const time = hasTimeTerm(v.terms) || !!v.existing?.time;
+  if (date && time) return null;
+  if (date) return '몇 시가 좋으세요? 상관없으면 그렇게 말해 주세요.';
+  const day = v.kind === 'change' ? '지금 예약과 바꿀 날짜' : '날짜';
+  return time ? `${day}를 알려 주세요.` : `${day}와 시간을 알려 주세요. 시간은 상관없으면 그렇게 말해 주세요.`;
+}
+
+const UNSAYABLE: ReadonlyArray<{ name: string; word: RegExp }> = [
+  { name: '주민등록번호는', word: /주민\s*(?:등록)?\s*번호|(?<!\d)\d{6}\s*-\s*[1-8]\d{6}(?!\d)/ },
+  { name: '생년월일은', word: /생년월일|\d{1,2}월\s*\d{1,2}일\s*생(?![가-힣])/ },
+  { name: '비밀번호는', word: /비밀\s*번호/ },
+  { name: '인증번호는', word: /인증\s*번호/ },
+  { name: '카드 번호는', word: /카드\s*번호/ },
+];
+
+/**
+ * 상대에게 말할 수 없는 정보를 전해 달라는 부탁이면 걸기 전에 할 말.
+ * 용건은 「카드 번호 변경 문의」 같은 물음이 있어, 생년월일·주민등록번호를 값과 함께 적은 것만 본다.
+ */
+export function unsayableText(input: unknown): string | null {
+  const i = (input ?? {}) as Record<string, unknown>;
+  const told = Array.isArray(i.disclose) ? i.disclose.filter((d): d is string => typeof d === 'string') : [];
+  const purpose = typeof i.purpose === 'string' && /\d{2}/.test(i.purpose) ? i.purpose : '';
+  const found = UNSAYABLE.find(({ word }, n) => told.some((d) => word.test(d)) || (n < 2 && word.test(purpose)));
+  return found ? `${found.name} 전화에서 말할 수 없어요. 상대가 본인 확인을 요구하면 통화를 멈추고 알려 드릴게요. 그것 없이 걸까요?` : null;
+}
+
 export function parseRealPhoneCall(input: unknown): (PhoneRequestValues & { number: string | null; previous: string | null }) | null {
   const i = (input ?? {}) as Record<string, unknown>;
   const kind = KINDS.find((k) => k === i.kind);
   const label = line(i.contact, LIMITS.label);
   const purpose = line(i.purpose, LIMITS.purpose);
-  const terms = fields(i.terms, ['date', 'dates', 'time', 'timeTo', 'people', 'name']);
+  const terms = newTerms(i.terms);
   const existing = fields(i.existing, ['date', 'time', 'name']);
   const raw = i.disclose ?? [];
   if (!kind || !label.replace(/○/g, '').trim() || !purpose || !terms || !existing || !Array.isArray(raw) || raw.length > LIMITS.disclose) return null;
@@ -295,22 +360,26 @@ export function realPhoneTools(opts: CallFeatureOptions) {
   }
 
   async function place(deps: FeatureDeps, ctx: ChatToolContext, call: AgentCall, inCall: { callId: string } | null): Promise<ChatToolResult> {
-    const request = parseRealPhoneCall(call.input);
-    if (!request) {
-      return {
-        call,
-        ok: false,
-        text: 'kind(book|change|cancel|ask|tell)·contact·purpose 가 필요하다. terms 는 date·dates(YYYY-MM-DD)·time·timeTo(HH:MM)·people·name 만, existing 은 date·time·name 만, disclose 는 짧은 글 5개까지이며 비밀번호·카드 번호는 넣지 않는다.',
-        fallback: '전화를 준비하지 못했어요. 누구에게 어떤 용건인지 다시 말해 주세요.',
-      };
-    }
     const say = async (text: string): Promise<ChatToolResult> => {
       // 통화의 말풍선은 음성 에이전트가 저장한다.
       if (!inCall) await postMessage(deps.db, deps.redis, { userId: ctx.userId, role: 'pickle', kind: 'text', body: { text }, clientId: `turn:${ctx.messageId}` });
       return { call, ok: true, noticed: true, endsTurn: true, text: '고정 문구로 알렸다. 더 말하지 않는다.', fallback: text };
     };
+    const unsayable = unsayableText(call.input);
+    if (unsayable) return say(unsayable);
+    const request = parseRealPhoneCall(call.input);
+    if (!request) {
+      return {
+        call,
+        ok: false,
+        text: 'kind(book|change|cancel|ask|tell)·contact·purpose 가 필요하다. terms 는 date·dates(YYYY-MM-DD)·time·timeTo·timeFrom·times(HH:MM)·anyTime·period·people·name 만(시각의 말은 한 가지 꼴만), existing 은 date·time·name 만, disclose 는 짧은 글 5개까지이며 비밀번호·카드 번호는 넣지 않는다.',
+        fallback: '전화를 준비하지 못했어요. 누구에게 어떤 용건인지 다시 말해 주세요.',
+      };
+    }
     const { number, previous, ...values } = request;
     const fromCallId = inCall?.callId ?? null;
+    const missing = missingTermsQuestion(values);
+    if (missing) return say(missing);
 
     let found: FoundNumber | null = null;
     if (number) {

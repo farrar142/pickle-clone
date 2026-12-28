@@ -1,5 +1,5 @@
 // 실제 전화 확인 카드 `phone-call-card@3` 의 상태와 글(명세 14 §6.4). 기록 상세의 줄도 같은 것을 쓴다.
-import { phoneWhen, type PhoneCallKind, type PhoneResult, type PhoneTerms } from './calls.js';
+import { phoneTimeTerm, phoneWhen, type PhoneCallKind, type PhoneResult, type PhoneTerms } from './calls.js';
 import type { PendingActionState } from './connect.js';
 import { normalizePhoneNumber } from './phoneNumber.js';
 
@@ -56,7 +56,7 @@ export interface PhoneCardSource {
 
 function termsText(t: PhoneTerms): string {
   const days = (t.dates?.length ? t.dates : t.date ? [t.date] : []).map((d) => phoneWhen(d)).join(' 또는 ');
-  const time = t.time ? [phoneWhen(undefined, t.time), t.timeTo && phoneWhen(undefined, t.timeTo)].filter(Boolean).join('~') : '';
+  const time = phoneTimeTerm(t, (from, to) => `${from}~${to}`);
   return [[days, time].filter(Boolean).join(' '), t.people ? `${t.people}명` : '', t.name ? `${t.name} 이름으로` : ''].filter(Boolean).join(' · ');
 }
 

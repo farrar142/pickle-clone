@@ -153,8 +153,35 @@ export interface PhoneTerms {
   name?: string;
   /** 날짜 후보(실제 전화). */
   dates?: string[];
-  /** `time` 부터 이 시각까지(실제 전화). */
+  /** `time` 부터 이 시각까지. `time` 이 없으면 이 시각까지(실제 전화). */
   timeTo?: string;
+  /** 이 시각 이후(실제 전화). */
+  timeFrom?: string;
+  /** 떨어져 있는 시각 후보, 좋은 순서(실제 전화). */
+  times?: string[];
+  /** 시간은 상관없다(실제 전화). */
+  anyTime?: boolean;
+}
+
+/** 뭉뚱그려 말한 때의 범위(실제 전화). */
+export const PHONE_PERIODS = {
+  오전: ['09:00', '12:00'],
+  점심: ['11:00', '14:00'],
+  오후: ['12:00', '18:00'],
+  저녁: ['17:00', '21:00'],
+} as const satisfies Record<string, readonly [string, string]>;
+
+/** 조건에 시각에 관한 말이 있는가. */
+export const hasTimeTerm = (t: PhoneTerms): boolean => !!(t.time || t.timeTo || t.timeFrom || t.times?.length || t.anyTime);
+
+/** 조건의 시각을 글로. 카드와 통화의 말이 같은 값을 쓰고, 범위를 잇는 말만 다르다. */
+export function phoneTimeTerm(t: PhoneTerms, range: (from: string, to: string) => string): string {
+  const at = (time: string) => phoneWhen(undefined, time);
+  if (t.anyTime) return '시간 상관없음';
+  if (t.times?.length) return t.times.map(at).join(' 또는 ');
+  if (t.timeFrom) return `${at(t.timeFrom)} 이후`;
+  if (t.time) return t.timeTo ? range(at(t.time), at(t.timeTo)) : at(t.time);
+  return t.timeTo ? `${at(t.timeTo)}까지` : '';
 }
 
 export interface PhoneResult {
