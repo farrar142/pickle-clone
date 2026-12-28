@@ -65,8 +65,9 @@ services:
       DB_PORT: "5432"
       MINIO_ENDPOINT: minio:9000
       VAULT_LOG_NAME: *vault_log_name
-      # 실제 회선이 없고 개발용 길은 운영에서 켜지 않는다. .env 에 무엇을 적어도 이 값이 이긴다(명세 07 §8).
-      PHONE_LINE: practice
+      # 회선 값이 없으면 연습 전화다(명세 14 §15). 개발용 길은 .env 에 무엇을 적어도 운영에서 켜지지 않는다.
+      PHONE_LINE: ${PHONE_LINE:-practice}
+      PHONE_FAKE_ALLOW: ""
       PHONE_STUB_ALLOW: ""
       PHONE_STUB_TOKEN: ""
       DEV_VOICE_ALLOW: ""
@@ -103,8 +104,9 @@ services:
       LAUNCHER_URL: http://launcher:8090
       # 브라우저 없이 페이지 글을 받는 곳(열한째 조각). worker 는 바깥 페이지를 직접 받지 않는다.
       PAGE_FETCHER_URL: http://fetcher:8095
-      # 실제 회선이 없고 개발용 길은 운영에서 켜지 않는다. .env 에 무엇을 적어도 이 값이 이긴다(명세 07 §8).
-      PHONE_LINE: practice
+      # 회선 값이 없으면 연습 전화다(명세 14 §15). 개발용 길은 .env 에 무엇을 적어도 운영에서 켜지지 않는다.
+      PHONE_LINE: ${PHONE_LINE:-practice}
+      PHONE_FAKE_ALLOW: ""
       PHONE_STUB_ALLOW: ""
       PHONE_STUB_TOKEN: ""
       DEV_VOICE_ALLOW: ""

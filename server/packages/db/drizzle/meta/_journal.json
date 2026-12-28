@@ -274,6 +274,13 @@
       "when": 1798394329086,
       "tag": "0038_sour_red_shift",
       "breakpoints": true
+    },
+    {
+      "idx": 39,
+      "version": "7",
+      "when": 1798473056150,
+      "tag": "0039_blue_blizzard",
+      "breakpoints": true
     }
   ]
 }

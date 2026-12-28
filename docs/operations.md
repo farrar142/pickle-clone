@@ -192,7 +192,7 @@ flowchart LR
 1. 신호 도메인·TLS 를 만들고 리버스 프록시를 `127.0.0.1:7880`(`LIVEKIT_BIND_PORT`)으로 보낸다. WebSocket 을 넘기고 `/twirp/` 는 404 로 막는다.
 2. 7882/UDP·7881/TCP 를 외부에 연다(클라우드 보안 목록과 호스트 방화벽). 7880 은 열지 않는다.
 3. mac 에서 음성 게이트웨이를 실행한다([voice-gateway/README.md](../voice-gateway/README.md)).
-4. `.env` 를 채운다. `PHONE_LINE` 은 compose 가 정하므로 적지 않는다.
+4. `.env` 를 채운다. 연습 전화만 쓰면 `PHONE_LINE` 은 적지 않는다.
 
    | 키 | 값 |
    |---|---|
@@ -205,7 +205,7 @@ flowchart LR
 
 ### 연습 전화
 
-통화가 켜지면 함께 켜진다. 운영 compose 가 `PHONE_LINE=practice` 로 정하고, 개발용 수신 화면·대본 테스트 토큰·`say` 경로는 비운다. 포트는 통화와 같다.
+통화가 켜지면 함께 켜진다. `.env` 에 `PHONE_LINE` 을 비우면 `practice` 다. 운영 compose 는 개발용 수신 화면·대본 테스트 토큰·`say` 경로를 비운다. 포트는 통화와 같다.
 
 ### mac 게이트웨이가 꺼졌을 때
 

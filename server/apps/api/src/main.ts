@@ -35,6 +35,7 @@ const stagingModels = await openStagingModels(process.env, redis);
 const routing = providerRouting(loadModelProviders(process.env, { staging: stagingModels }).providers);
 const canRead = (userId: string) => readerProviders(routing, userId, connect.personalDataProviders).length > 0;
 const calls = loadCallSettings(process.env);
+if (calls.phoneInvalid.length > 0) console.warn(`[phone] 회선 값이 빠졌거나 틀려 전화를 끕니다: ${calls.phoneInvalid.join(', ')}`);
 // 통화가 꺼져 있으면 방·게이트웨이를 넘기지 않는다(`livekit`·`gateway` 는 켜졌을 때만 있다).
 const voice = calls.livekit && calls.gateway ? { rooms: new LiveKitRooms(calls.livekit), voiceGateway: new HttpVoiceGateway(calls.gateway) } : {};
 const app = buildApp({ stagingModels, calls, ...voice, connect, canRead,  db: handle.db, config, redis, ...(store ? { store } : {}), ...(vault ? { vault } : {}), setupQueue: queues.setupQueue, chatQueue: queues.chatQueue, computerQueue: queues.computerQueue, connectQueue: queues.connect, scheduleQueue: queues.schedule, automationQueue: queues.automations, voiceQueue: queues.voice, phoneQueue: queues.phone, noticeQueue: queues.notice, noticeMailQueue: queues.noticeMail, noticeMails: (run) => startNoticeMailWorker(redis, run), peer: { transport: queues.peerTransport, tasks: createPeerTasks({ computerQueue: queues.computerQueue }), changed: queues.peerChanged } });

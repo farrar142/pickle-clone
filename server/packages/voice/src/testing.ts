@@ -1,5 +1,5 @@
 // 시험용 스텁(명세 07 §14).
-import { TTS_SAMPLE_RATE, type DialResult, type PhoneDial, type PhoneLine, type RealtimeTransport, type RoomSession, type SpeechToText, type SttSession, type TextToSpeech, type Voice, type VoiceGateway } from './index.js';
+import { TTS_SAMPLE_RATE, type DialRequest, type DialResult, type PhoneLine, type RealtimeTransport, type RoomSession, type SpeechToText, type SttSession, type TextToSpeech, type Voice, type VoiceGateway } from './index.js';
 
 /** 넣은 글을 그대로 낸다. `say` 로 넣어 두면 다음 `end()` 가 그 글을 낸다. */
 export class StubSpeechToText implements SpeechToText {
@@ -110,17 +110,22 @@ export class LoopbackTransport implements RealtimeTransport {
 
 /** 정해 둔 대본대로 받는다. 대본이 떨어지면 받는다. */
 export class ScriptedPhoneLine implements PhoneLine {
-  readonly dialed: PhoneDial[] = [];
-  readonly hungUp: string[] = [];
+  readonly dialed: DialRequest[] = [];
+  readonly digits: string[] = [];
+  hungUp = 0;
 
   constructor(private readonly results: DialResult[] = []) {}
 
-  async dial(call: PhoneDial): Promise<DialResult> {
+  async dial(call: DialRequest): Promise<DialResult> {
     this.dialed.push(call);
-    return this.results.shift() ?? 'answered';
+    return this.results.shift() ?? { kind: 'answered', participantIdentity: call.userId };
   }
 
-  async hangup(phoneCallId: string): Promise<void> {
-    this.hungUp.push(phoneCallId);
+  async hangup(): Promise<void> {
+    this.hungUp += 1;
+  }
+
+  async sendDtmf(digit: string): Promise<void> {
+    this.digits.push(digit);
   }
 }

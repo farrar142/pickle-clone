@@ -4,7 +4,7 @@ import { and, asc, desc, eq, isNotNull, isNull, ne, or, sql } from 'drizzle-orm'
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { calls, phoneCalls, phoneLines, phoneQuestions, type DbExecutor } from '@pickle/db';
 import { closeCall, closePhoneAction, lockPhoneAction, patchPhoneQuestionCard, publishEnvelope, publishEvent, type Envelope } from '@pickle/events';
-import { type CallJoinResponse, type PhoneCallDetail, type WirePhoneCall } from '@pickle/protocol';
+import { isPracticePhone, type CallJoinResponse, type PhoneCallDetail, type WirePhoneCall } from '@pickle/protocol';
 import { userIdentity } from '@pickle/voice';
 import type { AppContext } from '../app.js';
 import { requireAuth } from '../auth.js';
@@ -39,7 +39,7 @@ const toWire = (r: Row): WirePhoneCall => ({
 export function registerPhoneCallRoutes(app: FastifyInstance, ctx: AppContext): void {
   const { db, redis, now, rooms } = ctx;
   const auth = requireAuth(ctx);
-  const on = () => ctx.calls.phoneLine !== 'off' && !!rooms;
+  const on = () => isPracticePhone(ctx.calls.phoneLine) && !!rooms;
   const changed = (userId: string, phoneCallId: string, status: string) => publishEvent(db, redis, userId, 'phone.changed', { phoneCallId, status });
 
   const mine = (userId: string, id: string) => and(eq(phoneCalls.id, id), eq(phoneCalls.userId, userId), isNull(phoneCalls.deletedAt));

@@ -73,6 +73,7 @@ const pc = pcDirectory ? { directory: pcDirectory, userIds: config.pcUserIds, sc
 // 여섯째 조각(연결·예약)과 일곱째 조각(통화)은 각각 설정이 켜진 배포에만 올린다.
 const connect = loadConnectSettings(process.env);
 const calls = loadCallSettings(process.env);
+if (calls.phoneInvalid.length > 0) console.warn(`[phone] 회선 값이 빠졌거나 틀려 전화를 끕니다: ${calls.phoneInvalid.join(', ')}`);
 // 자동화는 연결과 같은 배포에만 올린다. 끈 채로도 올려야 안 끝난 실행을 닫는다(명세 11 §14).
 const automations = connect.enabled ? [automationFeature({ enabled: process.env.AUTOMATIONS_ENABLED === '1', watchers: FEATURES.flatMap((f) => f.watchers ?? []) })] : [];
 // 목록은 예약·자동화 뒤에 둔다: 같은 응답에서 만들고 지운 것이 담긴다.

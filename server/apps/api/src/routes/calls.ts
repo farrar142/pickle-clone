@@ -1,4 +1,5 @@
 // 통화 `/v1/calls/*` 와 끊긴 통화 청소(명세 07 §5·§13, #510).
+import { isPracticePhone } from '@pickle/protocol';
 import { and, count, eq, inArray, isNull, ne } from 'drizzle-orm';
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import { calls, phoneCalls, type DbExecutor } from '@pickle/db';
@@ -53,7 +54,7 @@ export async function sweepCalls(ctx: AppContext): Promise<void> {
     const reason = staleCall(call, now());
     if (reason) await closeCall({ db, redis, rooms }, call.id, reason, now());
   }
-  if (ctx.calls.phoneLine === 'off') return;
+  if (!isPracticePhone(ctx.calls.phoneLine)) return;
   const queued = await db
     .select({ id: phoneCalls.id, userId: phoneCalls.userId })
     .from(phoneCalls)
