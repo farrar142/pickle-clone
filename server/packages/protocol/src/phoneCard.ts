@@ -1,0 +1,80 @@
+// 실제 전화 확인 카드 `phone-call-card@3` 의 상태와 글(명세 14 §6.4). 기록 상세의 줄도 같은 것을 쓴다.
+import { phoneWhen, type PhoneCallKind, type PhoneTerms } from './calls.js';
+import type { PendingActionState } from './connect.js';
+
+export const REAL_PHONE_TITLE = '전화 대행';
+export const REAL_PHONE_CARD_TITLE = '전화 걸기';
+export const SHARE_NUMBER_LABEL = '내 번호를 알려 줘도 돼요';
+
+/** 「걸기」를 누르는 때. 밤이면 `morning`. */
+export type PhoneCallWhen = 'now' | 'morning';
+export const PHONE_APPROVE_LABELS: Record<PhoneCallWhen, string> = { now: '걸기', morning: '아침 8시에 걸기' };
+
+export interface PhoneRow {
+  label: string;
+  value: string;
+}
+
+export interface PhoneRealCallCardState {
+  actionId: string;
+  version: number;
+  title: string;
+  /** 상대 이름. */
+  name: string;
+  /** 하이픈을 넣은 전체 번호. */
+  number: string;
+  /** 웹에서 찾은 번호의 출처. 직접 적어 준 번호면 둘 다 null. */
+  sourceTitle: string | null;
+  sourceUrl: string | null;
+  rows: PhoneRow[];
+  /** 걸기 전에 알릴 것(남은 시간이 짧음, 전에 거절한 걸어 온 전화). 없으면 null. */
+  warning: string | null;
+  when: PhoneCallWhen;
+  approveLabel: string;
+  status: PendingActionState;
+  statusText: string | null;
+}
+
+/** 승인 요청(`POST /v1/actions/{id}/approve`)의 실제 전화 본문. */
+export interface PhoneApproveRequest {
+  version: number;
+  cardVersion: 3;
+  shareNumber: boolean;
+  when: PhoneCallWhen;
+}
+
+const KIND_LABELS: Record<PhoneCallKind, string> = { book: '예약', change: '예약 변경', cancel: '예약 취소', ask: '묻기', tell: '전하기' };
+
+export interface PhoneCardSource {
+  kind: PhoneCallKind | null;
+  purpose: string;
+  terms: PhoneTerms;
+  existing: { date?: string; time?: string; name?: string } | null;
+  disclose: string[];
+}
+
+function termsText(t: PhoneTerms): string {
+  const days = (t.dates?.length ? t.dates : t.date ? [t.date] : []).map((d) => phoneWhen(d)).join(' 또는 ');
+  const time = t.time ? [phoneWhen(undefined, t.time), t.timeTo && phoneWhen(undefined, t.timeTo)].filter(Boolean).join('~') : '';
+  return [[days, time].filter(Boolean).join(' '), t.people ? `${t.people}명` : '', t.name ? `${t.name} 이름으로` : ''].filter(Boolean).join(' · ');
+}
+
+/** 용건 · 지금 예약 · 확정해도 되는 것 · 알려 줄 것. */
+export function realPhoneRows(v: PhoneCardSource): PhoneRow[] {
+  const rows: PhoneRow[] = [{ label: '용건', value: v.kind ? `${KIND_LABELS[v.kind]} · ${v.purpose}` : v.purpose }];
+  if ((v.kind === 'change' || v.kind === 'cancel') && v.existing) {
+    const current = [phoneWhen(v.existing.date, v.existing.time), v.existing.name && `${v.existing.name} 이름`].filter(Boolean).join(' · ');
+    if (current) rows.push({ label: '지금 예약', value: current });
+  }
+  rows.push({ label: '확정해도 되는 것', value: termsText(v.terms) || (v.kind === 'tell' ? '전하기만 해요' : '묻기만 해요') });
+  rows.push({ label: '알려 줄 것', value: v.disclose.join(' · ') || '없음' });
+  return rows;
+}
+
+/** 숫자만 있는 번호에 하이픈을 넣는다(`normalizePhoneNumber` 의 결과). */
+export function formatPhoneNumber(number: string): string {
+  if (/^1\d{7}$/.test(number)) return `${number.slice(0, 4)}-${number.slice(4)}`;
+  const head = number.startsWith('02') ? 2 : number.startsWith('050') ? 4 : 3;
+  if (number.length < head + 7) return number;
+  return `${number.slice(0, head)}-${number.slice(head, -4)}-${number.slice(-4)}`;
+}
