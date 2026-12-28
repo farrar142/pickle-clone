@@ -368,6 +368,37 @@ export const PHONE_QUESTION_CARD_BUNDLE: Bundle = {
   }
 };
 
+/** 실제 전화의 질문 카드. 제목만 다르다. */
+export const PHONE_QUESTION_CARD_V2_BUNDLE: Bundle = {
+  "schema": 1,
+  "name": "phone-question-card",
+  "version": 2,
+  "root": {
+    "type": "Card",
+    "children": [
+      {
+        "type": "Text",
+        "text": "전화 대행",
+        "style": "title"
+      },
+      {
+        "type": "PhoneQuestion",
+        "phoneCallId": "{{ state.phoneCallId }}",
+        "questionId": "{{ state.questionId }}",
+        "question": "{{ state.question }}",
+        "status": "{{ state.status }}",
+        "doneText": "{{ state.doneText }}",
+        "fallback": {
+          "type": "Text",
+          "text": "앱을 업데이트하면 답할 수 있어요",
+          "style": "caption"
+        }
+      }
+    ]
+  }
+};
+
 export const PHONE_CALL_CARD_REF = 'phone-call-card@2';
 export const PHONE_REAL_CALL_CARD_REF = 'phone-call-card@3';
 export const PHONE_QUESTION_CARD_REF = 'phone-question-card@1';
+export const PHONE_REAL_QUESTION_CARD_REF = 'phone-question-card@2';

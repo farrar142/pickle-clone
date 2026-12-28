@@ -1,4 +1,14 @@
 // 통화의 글 다루기: 문장 자르기, 메아리 거르기, 들려준 데까지(명세 07 §4).
+import { maskCardNumbers } from '@pickle/protocol';
+
+/** 나가는 검사에 막힌 말 대신 하는 말. */
+export const BLOCKED_TEXT = '그건 말씀드리기 어려워요.';
+
+const QUESTION_MAX = 200;
+const LINK = /(?:https?:\/\/|www\.)\S+|\b[\w-]+(?:\.[\w-]+)*\.(?:com|net|org|kr|io|link|me|ly)(?:\/\S*)?/gi;
+
+/** 상대의 말에서 나온 질문을 카드에 싣기 전에 링크를 지운다. */
+export const cleanQuestion = (text: string): string => [...maskCardNumbers(text.replace(LINK, '')).replace(/\s+/g, ' ').trim()].slice(0, QUESTION_MAX).join('');
 
 /** 흘려받는 글을 문장으로 자른다. */
 export class SentenceBuffer {

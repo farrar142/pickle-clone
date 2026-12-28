@@ -5,6 +5,7 @@ import { PHONE_TITLE, postMessage } from '@pickle/events';
 import { phoneWhen, type PhoneAgreed, PhoneCallStatus, PhoneOutcome, PhoneResult, PhoneTerms } from '@pickle/protocol';
 import type { PhoneJob } from '@pickle/queues';
 import type { FeatureDeps } from '../feature.js';
+import { postRealPhoneResult } from './realPhoneResult.js';
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -83,10 +84,12 @@ const clientIdOf = (phoneCallId: string) => `phone-result:${phoneCallId}`;
 
 /** 끝난 전화의 결과 말풍선과 알림. 여러 번 불러도 하나다. 취소·삭제한 전화에는 없다. */
 export async function postPhoneResult(deps: Pick<FeatureDeps, 'db' | 'redis' | 'push'>, job: PhoneJob): Promise<void> {
+  const [mine] = await deps.db.select({ practice: phoneCalls.practice }).from(phoneCalls).where(and(eq(phoneCalls.id, job.phoneCallId), eq(phoneCalls.userId, job.userId)));
+  // 실제 전화의 결과 글은 「연습 전화」 틀을 쓰지 않는다(명세 14 §12).
+  if (mine && !mine.practice) return postRealPhoneResult(deps, job, clientIdOf(job.phoneCallId));
   const [phone] = await deps.db
     .select({ label: phoneCalls.label, purpose: phoneCalls.purpose, status: phoneCalls.status, result: phoneCalls.result, terms: phoneCalls.terms })
     .from(phoneCalls)
-    // 실제 전화의 결과 글은 「연습 전화」 틀을 쓰지 않는다(명세 14 §12).
     .where(and(eq(phoneCalls.id, job.phoneCallId), eq(phoneCalls.userId, job.userId), eq(phoneCalls.practice, true), isNull(phoneCalls.deletedAt), inArray(phoneCalls.status, [...REPORTED])));
   if (!phone) return;
   const { text, record, push } = phoneResultText({ label: phone.label, purpose: phone.purpose, status: phone.status, result: phone.result as PhoneResult | null, terms: phone.terms as PhoneTerms });
@@ -103,5 +106,5 @@ export async function unreportedPhones(db: DbExecutor, now: Date): Promise<Phone
   return db
     .select({ phoneCallId: phoneCalls.id, userId: phoneCalls.userId })
     .from(phoneCalls)
-    .where(and(inArray(phoneCalls.status, [...REPORTED]), eq(phoneCalls.practice, true), isNull(phoneCalls.deletedAt), gte(phoneCalls.endedAt, new Date(now.getTime() - 24 * 60 * 60_000)), notExists(posted)));
+    .where(and(inArray(phoneCalls.status, [...REPORTED]), isNull(phoneCalls.deletedAt), gte(phoneCalls.endedAt, new Date(now.getTime() - 24 * 60 * 60_000)), notExists(posted)));
 }

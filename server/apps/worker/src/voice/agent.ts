@@ -9,7 +9,7 @@ import { Conversation, PHRASES, type Clock } from './conversation.js';
 import { joinMarks, recentMarks, type Marks } from '../marks.js';
 import { promptMarks } from '../promptState.js';
 import { HISTORY_LIMIT } from '../turn.js';
-import { runPhoneSession } from './phoneSession.js';
+import { runPhoneSession, type PhoneSessionDeps } from './phoneSession.js';
 import { transcriber } from './transcriber.js';
 import { FallbackTextToSpeech, sentenceKind, withVoice } from './tts.js';
 import { CARD_TEXT, type CallTurn, type CallTurnDeps } from './turn.js';
@@ -30,6 +30,8 @@ export interface AgentDeps extends CallTurnDeps {
   phrases: PhraseCache;
   /** 실제 전화의 회선. 회선 설정이 없는 서버에는 없다. */
   sipLine?(room: RoomSession): PhoneLine;
+  /** 실제 전화의 플랜 한도와 번호 해시 키. */
+  realPhone?: PhoneSessionDeps['realPhone'];
 }
 
 export const HEARTBEAT_MS = 10_000;

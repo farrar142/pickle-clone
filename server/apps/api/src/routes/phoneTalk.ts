@@ -1,9 +1,9 @@
 // 받은 전화의 대본 `/script` 와 주인 답 `/answer`(명세 07 §8·§13, #519).
-import { and, eq, isNull } from 'drizzle-orm';
+import { and, eq, isNull, sql } from 'drizzle-orm';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import { phoneCalls, phoneQuestions } from '@pickle/db';
-import { insertPhoneCallCard, patchPhoneQuestionCard, phoneScriptKey, publishEnvelope, publishEvent, type Envelope } from '@pickle/events';
-import { asksForSecret, isSecretFact, maskCardNumbers, PHONE_SCRIPTS, type PatchOp, type PhoneScript } from '@pickle/protocol';
+import { pendingActions, phoneBlocks, phoneCalls, phoneQuestions, type DbExecutor } from '@pickle/db';
+import { insertPhoneCallCard, insertRealPhoneCallCard, patchPhoneQuestionCard, phoneScriptKey, publishEnvelope, publishEvent, type Envelope } from '@pickle/events';
+import { asksForSecret, checkPhoneNumber, isSecretFact, maskCardNumbers, PHONE_SCRIPTS, phoneBlockedText, REAL_PHONE_LIMITS, type PatchOp, type PhoneScript, type PhoneTerms } from '@pickle/protocol';
 import type { AppContext } from '../app.js';
 import { requireAuth } from '../auth.js';
 import { ApiError, sendError } from '../http.js';
@@ -14,6 +14,9 @@ const DISCLOSE_MAX = 5;
 const DISCLOSE_ITEM_MAX = 40;
 const SCRIPT_TTL_SECONDS = 10 * 60;
 export const RECALL_BODY = '연습 전화는 끝났어요. 이 답으로 연습 전화를 다시 걸까요?';
+/** 질문 카드의 이 답은 상대의 제안을 병합한 값을 조건으로 한다(음성 에이전트와 같은 글). */
+const AGREE_ANSWER = '그렇게 해요';
+const NUMBER_LIKE = /(?:\+?\d{1,3}[-.\s]?)?\(?0?\d{2,3}\)?[-.\s]?\d{3,4}[-.\s]?\d{4}/g;
 const ANSWERED_TEXT = '답했어요';
 const UNDELIVERED_TEXT = '상대에게 전하지 못했어요';
 
@@ -25,6 +28,49 @@ export function registerPhoneTalkRoutes(app: FastifyInstance, ctx: AppContext): 
   const { db, redis, now } = ctx;
   const auth = requireAuth(ctx);
   const mine = (userId: string, id: string) => and(eq(phoneCalls.id, id), eq(phoneCalls.userId, userId), isNull(phoneCalls.deletedAt));
+
+  /** 실제 전화의 늦은 답: 답을 반영한 새 확인 카드를 올린다. 걸지 않는다(명세 14 §8.5). */
+  async function redialWithAnswer(tx: DbExecutor, o: { userId: string; phone: typeof phoneCalls.$inferSelect; questionId: string; text: string; at: Date; envs: Envelope[] }) {
+    const { phone } = o;
+    if (ctx.calls.phoneLine !== 'sip') throw notFound();
+    const checked = checkPhoneNumber(phone.number ?? '', phone.numberSource ?? 'user', ctx.calls.phoneSip?.number);
+    if (!checked.ok) throw new ApiError(409, 'blocked_number', phoneBlockedText(checked.reason, checked.number));
+    const [blocked] = phone.numberHash ? await tx.select().from(phoneBlocks).where(eq(phoneBlocks.numberHash, phone.numberHash)).limit(1) : [];
+    if (blocked) throw new ApiError(409, 'blocked_number', phoneBlockedText('opted_out'));
+    const [action] = await tx
+      .select({ payload: pendingActions.payload })
+      .from(pendingActions)
+      .where(and(eq(pendingActions.userId, o.userId), sql`${pendingActions.payload}->>'phoneQuestionId' = ${o.questionId}`))
+      .limit(1);
+    const proposed = o.text === AGREE_ANSWER ? (action?.payload as { proposed?: PhoneTerms } | undefined)?.proposed : undefined;
+    const disclose = phone.disclose as string[];
+    const added = [...o.text.replace(NUMBER_LIKE, '[가림]')].slice(0, DISCLOSE_ITEM_MAX).join('');
+    const carried = !proposed && !asksForSecret(o.text) && !isSecretFact(o.text);
+    const [again] = await tx
+      .insert(phoneCalls)
+      .values({
+        userId: o.userId,
+        contactId: phone.contactId,
+        practice: false,
+        kind: phone.kind,
+        label: phone.label,
+        purpose: phone.purpose,
+        existing: phone.existing,
+        terms: proposed ?? phone.terms,
+        disclose: carried ? [...disclose, added].slice(-DISCLOSE_MAX) : disclose,
+        shareNumber: phone.shareNumber,
+        number: phone.number,
+        numberSource: phone.numberSource,
+        sourceUrl: phone.sourceUrl,
+        sourceTitle: phone.sourceTitle,
+        numberHash: phone.numberHash,
+        status: 'awaiting_approval',
+        createdAt: o.at,
+      })
+      .returning({ id: phoneCalls.id });
+    o.envs.push(...(await insertRealPhoneCallCard(tx, { userId: o.userId, phoneCallId: again!.id, now: o.at })));
+    return { envs: o.envs, changed: { phoneCallId: again!.id, status: 'awaiting_approval' as const } };
+  }
 
   type Handler = (req: FastifyRequest, userId: string, id: string) => Promise<void>;
   function route(url: string, handle: Handler): void {
@@ -72,17 +118,20 @@ export function registerPhoneTalkRoutes(app: FastifyInstance, ctx: AppContext): 
       if (!question) throw notFound();
       if (question.answeredAt) throw new ApiError(409, 'answered', '이미 답했어요');
       const inTime = question.status === 'open' && phone.status === 'waiting_owner';
+      // 실제 전화의 질문 카드는 24시간 남는다(명세 14 §8.5).
+      if (!inTime && !phone.practice && (question.status !== 'open' || at.getTime() - question.createdAt.getTime() >= REAL_PHONE_LIMITS.questionCardMs)) throw gone();
       await tx.update(phoneQuestions).set({ status: 'answered', answer: text, answeredAt: at }).where(eq(phoneQuestions.id, questionId));
       const ops: PatchOp[] = [
         // 늦은 답은 상대에게 간 것처럼 보이지 않게 한다.
-        { op: 'replace', path: '/status', value: inTime ? 'answered' : 'expired' },
-        { op: 'replace', path: '/doneText', value: `${inTime ? ANSWERED_TEXT : UNDELIVERED_TEXT}\n내 답: ${text}` },
+        { op: 'replace', path: '/status', value: inTime || !phone.practice ? 'answered' : 'expired' },
+        { op: 'replace', path: '/doneText', value: `${inTime || !phone.practice ? ANSWERED_TEXT : UNDELIVERED_TEXT}\n내 답: ${text}` },
       ];
       const envs: Envelope[] = await patchPhoneQuestionCard(tx, { userId, questionId, ops });
       if (inTime) {
         await tx.update(phoneCalls).set({ status: 'active' }).where(eq(phoneCalls.id, id));
         return { envs, changed: { phoneCallId: id, status: 'active' as const } };
       }
+      if (!phone.practice) return redialWithAnswer(tx, { userId, phone, questionId, text, at, envs });
       // 늦게 온 답: 다시 거는 것은 새 전화이고 카드 규칙과 하루 횟수를 따른다.
       const carried = text === raw && !asksForSecret(text) && !isSecretFact(text);
       const disclose = phone.disclose as string[];

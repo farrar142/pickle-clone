@@ -50,6 +50,7 @@ const toolSets: Record<string, ToolSet> = {
   card: agent.cardToolSet(),
   phoneCall: agent.phoneCallToolSet(),
   phoneTalk: agent.phoneTalkToolSet(),
+  realPhone: agent.realPhoneToolSet(),
   realPhoneCall: agent.realPhoneCallToolSet(),
   proposePhoneCall: agent.proposePhoneCallToolSet(),
   peer: agent.peerToolSet(['reply', 'ask_owner', 'propose', 'request_owner_action']),
@@ -75,6 +76,8 @@ const kinds: Array<[string, Call]> = [
   ['제목 다시 짓기', (router) => agent.suggestRetitle(router, '지금 제목: 날씨')],
   ['전화 내용 판정', (router) => agent.phoneContentAllowed(router, { purpose: '예약 문의' })],
   ['전화번호 출처 판정', (router) => agent.phoneSourceAllowed(router, { contact: '바른치과', number: '02-345-6789', url: 'https://dental.example/', title: '바른치과', text: '예약 전화 02-345-6789' })],
+  ['실제 전화의 긍정 판정', (router) => agent.classifyPhoneReply(router, { said: '3시 맞을까요?', heard: '네' })],
+  ['실제 전화의 거절 판정', (router) => agent.classifyPhoneRefusal(router, ['다시 전화하지 마세요'])],
   ['나가는 말 검사', (router) => agent.checkOutbound(router, { text: '안녕하세요', never: [], note: '', owner: [] })],
 ];
 
@@ -104,6 +107,7 @@ describe('모델 다리의 요청 해석기', () => {
       'packages/agent/src/peer.ts': 1,
       'packages/agent/src/phone.ts': 1,
       'packages/agent/src/reader.ts': 1,
+      'packages/agent/src/realPhoneTalk.ts': 2,
       'packages/agent/src/turn.ts': 1,
     });
   });

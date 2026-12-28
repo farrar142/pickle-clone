@@ -40,7 +40,7 @@ if (!settings.enabled) {
   void sipLines?.trunk().catch((e: unknown) => console.warn(JSON.stringify({ event: 'phone_trunk_failed', error: e instanceof Error ? e.name : 'unknown' })));
   const deps: AgentDeps = {
     ...base,
-    ...(sipLines ? { sipLine: (room) => sipLines.line(room) } : {}),
+    ...(sipLines ? { sipLine: (room) => sipLines.line(room), realPhone: { plan: settings.phonePlan, numberHashKey: settings.phoneSip!.numberHashKey } } : {}),
     clock: {
       now: Date.now,
       after: (ms, fn) => {

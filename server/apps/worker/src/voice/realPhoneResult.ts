@@ -1,0 +1,106 @@
+// 실제 전화의 결과 말풍선과 알림(명세 14 §11). 번호와 상대가 한 말은 넣지 않는다.
+import { and, asc, eq, isNull } from 'drizzle-orm';
+import { phoneCalls, phoneLines, phoneQuestions, phoneUsage } from '@pickle/db';
+import { postMessage } from '@pickle/events';
+import { phoneWhen, realPhoneResultText, type PhoneCallKind, type PhoneCallStatus, type PhoneOutcome, type PhoneResult } from '@pickle/protocol';
+import type { PhoneJob } from '@pickle/queues';
+import type { FeatureDeps } from '../feature.js';
+import { REAL_TIMING } from './realRules.js';
+
+export const REAL_PHONE_TITLE = '전화 대행';
+
+export interface RealResultInput {
+  label: string;
+  kind: PhoneCallKind | null;
+  status: PhoneCallStatus;
+  outcome: PhoneOutcome | null;
+  result: PhoneResult | null;
+  answered: boolean;
+  connectedSeconds: number;
+  reservedMinutes: number | null;
+  /** 첫 문장을 끝까지 말했다. */
+  greeted: boolean;
+  openQuestion: boolean;
+}
+
+const STATUS_WORD: Partial<Record<PhoneCallStatus, string>> = { completed: '통화 종료', no_answer: '응답 없음', declined: '거절됨', failed: '연결 실패' };
+const BROKEN = '전화가 중간에 끊겼어요. 확정된 것으로 보지 말고 확인해 주세요.';
+const CHECK_YOURSELF = '확정은 못 했어요. 직접 확인해 주세요.';
+
+function line(p: RealResultInput): string {
+  const named = (text: string) => `${p.label} · ${text}`;
+  if (p.status === 'no_answer') return named('전화를 받지 않았어요.');
+  if (p.status === 'declined') return named('통화 중이거나 거절했어요.');
+  if (p.status === 'failed') {
+    if (p.outcome === 'wrong_number') return '없는 번호예요. 번호를 확인해 주세요.';
+    return p.answered ? BROKEN : '전화가 연결되지 않았어요. 잠시 뒤 다시 부탁해 주세요.';
+  }
+  const result: PhoneResult = p.result ?? { outcome: p.outcome ?? 'cut', agreed: 'unclear' };
+  switch (result.outcome) {
+    case 'refused':
+      return named('AI 전화를 원하지 않아 끊었어요. 이 번호로는 다시 걸지 않아요.');
+    case 'no_speech':
+      return named('받았지만 말이 없어 용건을 말하지 않고 끊었어요.');
+    case 'voicemail':
+      return named('받지 않고 음성 사서함으로 넘어갔어요.');
+    case 'identity_required':
+      return '본인 확인이 필요해 멈췄어요. 직접 전화해 주세요.';
+    case 'ars_failed':
+      return '자동 안내를 넘지 못했어요. 직접 전화해 주세요.';
+    case 'wrong_number':
+      return named('그 번호가 아니라고 해요. 번호를 확인해 주세요.');
+    case 'needs_owner':
+      return p.openQuestion ? named('물어볼 것이 생겨 다시 전화하겠다고 하고 끊었어요. 답해 주시면 다시 걸 수 있어요.') : CHECK_YOURSELF;
+    case 'cut':
+      if (p.reservedMinutes && p.connectedSeconds >= p.reservedMinutes * 60 - REAL_TIMING.wrapUpMs / 1000) {
+        return `통화가 ${p.reservedMinutes}분을 넘어 끊었어요. 확정된 것으로 보지 말고 확인해 주세요.`;
+      }
+      return p.greeted ? BROKEN : named('상대가 바로 끊었어요.');
+    case 'done':
+    case 'not_done': {
+      if (result.outcome === 'done' && result.agreed === 'yes') {
+        const price = result.price === undefined ? '' : `${result.price.toLocaleString('ko-KR')}원`;
+        const values = [phoneWhen(result.date, result.time), price].filter(Boolean).join(' · ');
+        return [named(realPhoneResultText(p.kind, result)), values].filter(Boolean).join('\n');
+      }
+      // 묻는 전화는 답을 들으면 끝이다.
+      if (result.outcome === 'done' && p.kind === 'ask') return named(realPhoneResultText(p.kind, result));
+      if (result.outcome === 'done' && p.kind === 'tell') return named('전했는지 확인하지 못했어요. 직접 확인해 주세요.');
+      return named(CHECK_YOURSELF);
+    }
+  }
+}
+
+export function realResultMessage(p: RealResultInput): { text: string; record: string; push: string } {
+  const text = line(p);
+  return { text, push: text.split('\n')[0]!, record: ['[기록] 전화 대행', p.label, STATUS_WORD[p.status]].filter(Boolean).join(' · ') };
+}
+
+/** 끝난 실제 전화의 결과. 여러 번 불러도 하나다. */
+export async function postRealPhoneResult(deps: Pick<FeatureDeps, 'db' | 'redis' | 'push'>, job: PhoneJob, clientId: string): Promise<void> {
+  const [phone] = await deps.db
+    .select()
+    .from(phoneCalls)
+    .where(and(eq(phoneCalls.id, job.phoneCallId), eq(phoneCalls.userId, job.userId), eq(phoneCalls.practice, false), isNull(phoneCalls.deletedAt)));
+  if (!phone || !STATUS_WORD[phone.status]) return;
+  const [said, open, usage] = await Promise.all([
+    deps.db.select({ speaker: phoneLines.speaker, text: phoneLines.text }).from(phoneLines).where(eq(phoneLines.phoneCallId, phone.id)).orderBy(asc(phoneLines.seq)),
+    deps.db.select({ id: phoneQuestions.id }).from(phoneQuestions).where(and(eq(phoneQuestions.phoneCallId, phone.id), eq(phoneQuestions.status, 'open'))).limit(1),
+    phone.callId ? deps.db.select({ reserved: phoneUsage.reservedMinutes }).from(phoneUsage).where(eq(phoneUsage.callId, phone.callId)) : Promise.resolve([]),
+  ]);
+  const { text, record, push } = realResultMessage({
+    label: phone.label,
+    kind: phone.kind,
+    status: phone.status,
+    outcome: phone.outcome,
+    result: phone.result as PhoneResult | null,
+    answered: !!phone.answeredAt,
+    connectedSeconds: phone.connectedSeconds ?? 0,
+    reservedMinutes: usage[0]?.reserved ?? null,
+    // 끊긴 첫 문장은 튼 데까지만 적혀 끝말이 없다.
+    greeted: said.some((l) => l.speaker === 'pickle' && l.text.endsWith('통화 내용은 글로 남아요.')),
+    openQuestion: open.length > 0,
+  });
+  const { created } = await postMessage(deps.db, deps.redis, { userId: job.userId, role: 'pickle', kind: 'text', body: { text, fromCall: job.phoneCallId, record }, clientId });
+  if (created) await deps.push.sendNotice?.(job.userId, { type: 'phone', phoneCallId: job.phoneCallId, title: REAL_PHONE_TITLE, body: push });
+}

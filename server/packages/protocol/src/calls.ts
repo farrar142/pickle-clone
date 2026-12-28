@@ -109,6 +109,7 @@ export const REAL_PHONE_LIMITS = {
   sameNumberPerDay: 3,
   ringMs: 60_000,
   ownerAnswerMs: 30_000,
+  questionCardMs: 24 * 60 * 60_000,
 } as const;
 
 /** 앱이 상대 역할을 받는 연습 전화의 방식. */

@@ -1,9 +1,9 @@
 // 대행 전화 한 통(명세 07 §8, 14 §7·§13). 음성 에이전트가 그 방에 들어간 채 부르고, 결과를 남기고 통화를 닫으면 돌아온다.
 // 상대와 잇는 것은 `PhoneLine` 이 한다: 연습은 앱 참가자, 실제는 SIP 참가자.
 import { randomUUID } from 'node:crypto';
-import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
+import { and, asc, eq, inArray } from 'drizzle-orm';
 import { ASK_OWNER, buildPhoneContext, END_CALL, hitsNever, logFailure, phoneTalkToolSet, pickRouter, streamAgentStep } from '@pickle/agent';
-import { contacts, facts, neverItems, phoneCalls, phoneLines, phoneQuestions, phoneUsage, pickles, users } from '@pickle/db';
+import { contacts, facts, neverItems, phoneCalls, phoneLines, phoneQuestions, pickles, users } from '@pickle/db';
 import { expirePhoneQuestions, activateCall, closeCall, insertPhoneQuestionCard, phoneScriptKey, publishEnvelope, publishEvent, type OutboundGuard, type Subscriber } from '@pickle/events';
 import {
   asksForSecret,
@@ -13,16 +13,18 @@ import {
   maskCardNumbers,
   PHONE_SCRIPTS,
   type ContactLevel,
+  type PhonePlanSettings,
   type PhoneResult,
   type PhoneScript,
   type PhoneTerms,
 } from '@pickle/protocol';
-import { PracticeLine, SipLine, userIdentity, type DialRequest, type DialResult, type PhoneLine, type RoomSession, type SpeechToText, type SttSession, type TextToSpeech } from '@pickle/voice';
+import { PracticeLine, userIdentity, type DialRequest, type DialResult, type PhoneLine, type RoomSession, type SpeechToText, type SttSession, type TextToSpeech } from '@pickle/voice';
 import { createOutboundGuard } from '../peer/speaker.js';
 import { Conversation, PHRASES, type Clock, type TurnRequest } from './conversation.js';
+import { runRealCall } from './realCall.js';
 import { resultOf } from './phoneResult.js';
 import { phoneScriptLines } from './phoneScripts.js';
-import { SentenceBuffer } from './text.js';
+import { BLOCKED_TEXT, cleanQuestion, SentenceBuffer } from './text.js';
 import { transcriber } from './transcriber.js';
 import type { CallTurnDeps } from './turn.js';
 import type { SpeechDetector } from './vad.js';
@@ -37,6 +39,8 @@ export interface PhoneSessionDeps extends CallTurnDeps {
   guard?: OutboundGuard;
   /** 실제 전화의 회선. 회선 설정이 없는 서버에는 없다. */
   sipLine?(room: RoomSession): PhoneLine;
+  /** 실제 전화의 플랜 한도와 번호 해시 키. 회선 설정이 없는 서버에는 없다. */
+  realPhone?: { plan: PhonePlanSettings; numberHashKey: string };
 }
 
 /** 울리는 동안 행 상태를 다시 보는 간격. 끊기 이벤트를 놓쳐도 참가자를 지운다. */
@@ -45,9 +49,7 @@ export const RING_CHECK_MS = 1000;
 /** 첫마디는 모델이 만들지 않는다. */
 export const greeting = (ownerName: string) =>
   `안녕하세요, 연습 전화예요. ${ownerName} 님의 AI 비서예요. 녹음은 하지 않고 통화 내용은 글로 남아요. 잠깐 여쭤볼 것이 있어 연락드렸어요.`;
-/** 실제 전화의 첫 문장(명세 14 §8.2). */
-export const realGreeting = (ownerName: string) => `안녕하세요, ${ownerName} 님 대신 전화드린 AI 비서예요. 통화 내용은 글로 남아요.`;
-export const BLOCKED_TEXT = '그건 말씀드리기 어려워요.';
+export { BLOCKED_TEXT, cleanQuestion };
 export const CHECK_TEXT = '확인해 볼게요, 잠시만 기다려 주시겠어요?';
 export const WAIT_TEXT = '잠시만 더 기다려 주세요.';
 export const LATER_TEXT = '확인하고 다시 연락드릴게요.';
@@ -58,12 +60,7 @@ const NO_MORE = '[차례] 상대가 더 할 말이 없습니다. 짧게 인사�
 
 const MODEL_DEADLINE_MS = 60_000;
 const MAX_QUESTIONS = 3;
-const QUESTION_MAX = 200;
 const OPEN_STATUSES = ['calling', 'dialing', 'active', 'waiting_owner'] as const;
-const LINK = /(?:https?:\/\/|www\.)\S+|\b[\w-]+(?:\.[\w-]+)*\.(?:com|net|org|kr|io|link|me|ly)(?:\/\S*)?/gi;
-
-/** 상대의 말에서 나온 질문을 카드에 싣기 전에 링크를 지운다. */
-export const cleanQuestion = (text: string): string => [...maskCardNumbers(text.replace(LINK, '')).replace(/\s+/g, ' ').trim()].slice(0, QUESTION_MAX).join('');
 
 /** 흘려 온 문장을 순서대로 넘기는 줄. */
 function channel<T>() {
@@ -98,8 +95,9 @@ export async function runPhoneSession(deps: PhoneSessionDeps, call: { userId: st
   const { userId, callId } = call;
   const [phone] = await db.select().from(phoneCalls).where(and(eq(phoneCalls.callId, callId), eq(phoneCalls.userId, userId)));
   if (!phone) return;
+  // 실제 전화는 흐름이 다르다(명세 14 §8).
+  if (!phone.practice) return runRealCall(deps, call, room, stop);
   const phoneCallId = phone.id;
-  const real = !phone.practice;
   const terms = phone.terms as PhoneTerms;
   const disclose = phone.disclose as string[];
 
@@ -113,7 +111,7 @@ export async function runPhoneSession(deps: PhoneSessionDeps, call: { userId: st
   ]);
   const never = neverRows.map((r) => r.text);
   const level = (contact?.level ?? 'stranger') as ContactLevel;
-  const ownerName = owner?.name || (real ? '사용자' : '주인');
+  const ownerName = owner?.name || '주인';
   const termsText = [terms.date, terms.time, terms.people && `${terms.people}명`, terms.name && `${terms.name} 이름으로`].filter(Boolean).join(' · ');
   const context = {
     pickleName: pickle?.name ?? '피클',
@@ -122,9 +120,8 @@ export async function runPhoneSession(deps: PhoneSessionDeps, call: { userId: st
     purpose: phone.purpose,
     terms: termsText,
     disclose,
-    // 실제 상대에게는 승인한 카드의 값만 쓴다. 사실·연락처 당부는 넣지 않는다(명세 14 §8.1).
-    facts: real ? [] : known.filter((f) => levelAtLeast(level, f.minLevel as ContactLevel) && !hitsNever(f.text, never)).map((f) => f.text),
-    note: real ? '' : (contact?.note ?? '').split('\n').filter((line) => !hitsNever(line, never)).join('\n').trim(),
+    facts: known.filter((f) => levelAtLeast(level, f.minLevel as ContactLevel) && !hitsNever(f.text, never)).map((f) => f.text),
+    note: (contact?.note ?? '').split('\n').filter((line) => !hitsNever(line, never)).join('\n').trim(),
   };
   /** 검사에 「주인이 한 것」으로 주는 글. 상대의 말은 넣지 않는다. */
   const ownerSaid = [phone.purpose, termsText, ...disclose].filter(Boolean);
@@ -348,7 +345,7 @@ export async function runPhoneSession(deps: PhoneSessionDeps, call: { userId: st
     try {
       await conversation.stop(how.kind === 'external' ? how.phrase : undefined);
       await writes;
-      await line?.hangup();
+      await line.hangup();
       // 밖에서 끝낸 통화는 끝낸 쪽이 전화까지 닫는다.
       if (how.kind === 'external') return;
       const failed = how.kind === 'failed' || (how.kind === 'unanswered' && how.status === 'failed');
@@ -374,54 +371,22 @@ export async function runPhoneSession(deps: PhoneSessionDeps, call: { userId: st
     void finalize({ kind: 'failed' }).catch((x: unknown) => logFailure('voice_phone_close_failed', { phoneCallId }, x));
   }
 
-  /** 상대 참가자. 실제 전화는 `dial` 이 알려 준다. */
-  let peer = real ? SipLine.identity(phoneCallId) : userIdentity(userId);
+  /** 상대 참가자. */
+  let peer = userIdentity(userId);
   let joined = false;
   let cancelGone = () => {};
   let scripted = false;
   let pickUp!: () => void;
   const pickedUp = new Promise<void>((resolve) => (pickUp = resolve));
-  const line: PhoneLine | undefined = real
-    ? deps.sipLine?.(room)
-    : new PracticeLine({ room, identity: peer, pickedUp, joinMs: CALL_LIMITS.joinMs, after });
+  const line: PhoneLine = new PracticeLine({ room, identity: peer, pickedUp, joinMs: CALL_LIMITS.joinMs, after });
   let dialed: Promise<void> | null = null;
 
-  /** INVITE 는 `dialed_at` 을 쓴 쪽만 보낸다. 작업이 다시 돌아도 한 번이다(명세 14 §7). */
-  async function claimDial(): Promise<boolean> {
-    return db.transaction(async (tx) => {
-      const at = deps.now();
-      const [row] = await tx
-        .update(phoneCalls)
-        .set({ dialedAt: at })
-        .where(and(eq(phoneCalls.id, phoneCallId), eq(phoneCalls.status, 'dialing'), isNull(phoneCalls.dialedAt)))
-        .returning({ id: phoneCalls.id });
-      if (!row) return false;
-      await tx.update(phoneUsage).set({ dialedAt: at }).where(eq(phoneUsage.callId, callId));
-      return true;
-    });
-  }
-
-  /** 울리는 동안 끊기를 다시 본다. */
-  function watchRing(): void {
-    after(RING_CHECK_MS, () => {
-      if (joined) return;
-      void poke();
-      watchRing();
-    });
-  }
-
   async function dial(): Promise<void> {
-    if (!line) return finalize({ kind: 'unanswered', status: 'failed' });
-    if (real) {
-      if (!(await claimDial())) return finalize({ kind: 'external' });
-      watchRing();
-    }
     const request: DialRequest = {
       phoneCallId,
       userId,
       callId,
       room: callId,
-      ...(phone!.number ? { number: phone!.number } : {}),
       ringSeconds: CALL_LIMITS.phoneRingMs / 1000,
       maxSeconds: CALL_LIMITS.phoneMaxMs / 1000,
     };
@@ -436,22 +401,13 @@ export async function runPhoneSession(deps: PhoneSessionDeps, call: { userId: st
   }
 
   async function answered(): Promise<void> {
-    const at = deps.now();
-    let answeredAt = at.getTime();
-    if (real) {
-      const [row] = await db.update(phoneCalls).set({ status: 'active', answeredAt: at }).where(and(eq(phoneCalls.id, phoneCallId), eq(phoneCalls.status, 'dialing'))).returning({ id: phoneCalls.id });
-      if (!row) return finalize({ kind: 'external' });
-      await publishEvent(db, redis, userId, 'phone.changed', { phoneCallId, status: 'active' });
-    } else {
-      const [row] = await db.select({ answeredAt: phoneCalls.answeredAt }).from(phoneCalls).where(eq(phoneCalls.id, phoneCallId));
-      answeredAt = row?.answeredAt?.getTime() ?? answeredAt;
-    }
+    const [row] = await db.select({ answeredAt: phoneCalls.answeredAt }).from(phoneCalls).where(eq(phoneCalls.id, phoneCallId));
+    const answeredAt = row?.answeredAt?.getTime() ?? deps.now().getTime();
     if (over) return;
     joined = true;
     if (!(await activateCall({ db, redis }, callId, deps.now().getTime()))) return finalize({ kind: 'external' });
     after(answeredAt + CALL_LIMITS.phoneMaxMs - deps.now().getTime(), () => void finalize({ kind: 'cut' }).catch(crashed));
     next(async () => {
-      if (real) return speak(realGreeting(ownerName));
       await speak(greeting(ownerName));
       await ownTurn(OPENING);
     });
@@ -463,15 +419,12 @@ export async function runPhoneSession(deps: PhoneSessionDeps, call: { userId: st
     if (over) return;
     const [now] = await db.select({ status: phoneCalls.status }).from(phoneCalls).where(eq(phoneCalls.id, phoneCallId));
     if (!now || over) return;
-    // 거는 중. 연습 전화는 `calling`, 실제 전화는 `dialing` 이다.
-    if (now.status === (real ? 'dialing' : 'calling')) {
+    if (now.status === 'calling') {
       dialed ??= dial().catch(crashed);
       return;
     }
     if (now.status !== 'active' && now.status !== 'waiting_owner') return finalize({ kind: 'external' });
     if (!joined) {
-      // 실제 전화의 `active` 는 이 세션만 쓴다. 다른 곳에서 된 것이면 다시 걸지 않는다.
-      if (real) return dialed ? undefined : finalize({ kind: 'external' });
       pickUp();
       dialed ??= dial().catch(crashed);
       return;
@@ -486,7 +439,7 @@ export async function runPhoneSession(deps: PhoneSessionDeps, call: { userId: st
         void followUp(question, q.answer ?? '').then(open, crashed);
       }
     }
-    if (!real && !scripted) {
+    if (!scripted) {
       const script = (await redis.get(phoneScriptKey(phoneCallId))) as PhoneScript | null;
       if (script && PHONE_SCRIPTS.includes(script)) {
         scripted = true;
@@ -513,11 +466,6 @@ export async function runPhoneSession(deps: PhoneSessionDeps, call: { userId: st
   room.onParticipant((identity, here) => {
     if (identity !== peer || over) return;
     cancelGone();
-    if (real) {
-      // SIP 은 다시 들어오지 않는다. 받기 전의 것은 `dial` 결과가 알린다.
-      if (!here && joined) void finalize(ending ? { kind: 'result', result: ending } : { kind: 'cut' }).catch(crashed);
-      return;
-    }
     if (!here) cancelGone = after(CALL_LIMITS.reconnectMs, () => void finalize({ kind: 'cut' }).catch(crashed));
     else void poke();
   });
