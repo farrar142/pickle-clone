@@ -2,6 +2,7 @@
  * 배포와 같은 LiveKit 키로 연습 전화가 울리는 데까지(명세 07 §9): `docker-compose.voice.yml` 이 서비스마다 덮는 값을 그대로 읽어
  * worker 의 전화 기능과 음성 에이전트를 올리고, 진짜 방 API 클라이언트를 키를 확인하는 가짜 LiveKit 에 붙인다.
  */
+import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -126,5 +127,15 @@ describe('배포의 LiveKit 키', () => {
     // 다시 뜬 에이전트가 같은 통화 job 을 받아도 방을 다시 만들지 않는다.
     await run();
     expect(requests).toHaveLength(2);
+  });
+});
+
+describe('LiveKit SIP 로그의 번호 가림', () => {
+  it('하이픈·공백·괄호가 낀 번호도 지운다', () => {
+    const script = /sed -u -E '([^']+)'/.exec(compose)![1]!;
+    const lines = ['from=010-1234-5678 to=02 345 6789', 'uri sip:+821012345678@sip.test', '(02) 345-6789 status 486'];
+    const out = execFileSync('sed', ['-E', script], { input: lines.join('\n'), encoding: 'utf8' });
+    expect(out).not.toMatch(/\d{4}/);
+    expect(out).toContain('status 486');
   });
 });

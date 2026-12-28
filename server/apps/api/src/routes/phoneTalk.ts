@@ -3,7 +3,8 @@ import { and, eq, isNull, sql } from 'drizzle-orm';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { pendingActions, phoneBlocks, phoneCalls, phoneQuestions, type DbExecutor } from '@pickle/db';
 import { insertPhoneCallCard, insertRealPhoneCallCard, patchPhoneQuestionCard, phoneScriptKey, publishEnvelope, publishEvent, type Envelope } from '@pickle/events';
-import { asksForSecret, checkPhoneNumber, isSecretFact, maskCardNumbers, PHONE_SCRIPTS, phoneBlockedText, REAL_PHONE_LIMITS, type PatchOp, type PhoneScript, type PhoneTerms } from '@pickle/protocol';
+import { asksForSecret, checkPhoneNumber, isSecretFact, maskCardNumbers, maskNumberLike, PHONE_SCRIPTS, PHONE_UNAVAILABLE_TEXT, phoneBlockedText, REAL_PHONE_LIMITS, type PatchOp, type PhoneScript, type PhoneTerms } from '@pickle/protocol';
+import { logErrorKind } from '@pickle/agent';
 import type { AppContext } from '../app.js';
 import { requireAuth } from '../auth.js';
 import { ApiError, sendError } from '../http.js';
@@ -16,7 +17,6 @@ const SCRIPT_TTL_SECONDS = 10 * 60;
 export const RECALL_BODY = '연습 전화는 끝났어요. 이 답으로 연습 전화를 다시 걸까요?';
 /** 질문 카드의 이 답은 상대의 제안을 병합한 값을 조건으로 한다(음성 에이전트와 같은 글). */
 const AGREE_ANSWER = '그렇게 해요';
-const NUMBER_LIKE = /(?:\+?\d{1,3}[-.\s]?)?\(?0?\d{2,3}\)?[-.\s]?\d{3,4}[-.\s]?\d{4}/g;
 const ANSWERED_TEXT = '답했어요';
 const UNDELIVERED_TEXT = '상대에게 전하지 못했어요';
 
@@ -44,7 +44,7 @@ export function registerPhoneTalkRoutes(app: FastifyInstance, ctx: AppContext): 
       .limit(1);
     const proposed = o.text === AGREE_ANSWER ? (action?.payload as { proposed?: PhoneTerms } | undefined)?.proposed : undefined;
     const disclose = phone.disclose as string[];
-    const added = [...o.text.replace(NUMBER_LIKE, '[가림]')].slice(0, DISCLOSE_ITEM_MAX).join('');
+    const added = [...maskNumberLike(o.text)].slice(0, DISCLOSE_ITEM_MAX).join('');
     const carried = !proposed && !asksForSecret(o.text) && !isSecretFact(o.text);
     const [again] = await tx
       .insert(phoneCalls)
@@ -70,6 +70,24 @@ export function registerPhoneTalkRoutes(app: FastifyInstance, ctx: AppContext): 
       .returning({ id: phoneCalls.id });
     o.envs.push(...(await insertRealPhoneCallCard(tx, { userId: o.userId, phoneCallId: again!.id, now: o.at })));
     return { envs: o.envs, changed: { phoneCallId: again!.id, status: 'awaiting_approval' as const } };
+  }
+
+  /** 실제 전화의 답도 광고·괴롭힘을 막는다(명세 14 §6.3). 분류하지 못하면 받지 않는다. */
+  async function refuseContent(userId: string, id: string, questionId: string, answer: string): Promise<void> {
+    // 「그렇게 해요」는 서버가 보인 값에 대한 동의다.
+    if (answer === AGREE_ANSWER) return;
+    const [phone] = await db.select().from(phoneCalls).where(mine(userId, id));
+    if (!phone || phone.practice) return;
+    const [question] = await db.select({ answeredAt: phoneQuestions.answeredAt }).from(phoneQuestions).where(and(eq(phoneQuestions.id, questionId), eq(phoneQuestions.phoneCallId, id)));
+    if (!question || question.answeredAt) return;
+    let allowed: boolean;
+    try {
+      allowed = await ctx.phoneContent(userId, { kind: phone.kind, contact: phone.label, purpose: phone.purpose, terms: phone.terms, existing: phone.existing, disclose: phone.disclose, answer });
+    } catch (e) {
+      logErrorKind('phone_content_unchecked', { userId }, e);
+      throw new ApiError(503, 'phone_unavailable', PHONE_UNAVAILABLE_TEXT);
+    }
+    if (!allowed) throw new ApiError(409, 'blocked_content', phoneBlockedText('abuse'));
   }
 
   type Handler = (req: FastifyRequest, userId: string, id: string) => Promise<void>;
@@ -105,6 +123,7 @@ export function registerPhoneTalkRoutes(app: FastifyInstance, ctx: AppContext): 
     const raw = typeof body.text === 'string' ? body.text.trim() : '';
     if (typeof questionId !== 'string' || !UUID.test(questionId) || !raw || raw.length > ANSWER_MAX) throw invalid();
     const text = maskCardNumbers(raw);
+    await refuseContent(userId, id, questionId, text);
     const at = new Date(now());
 
     const done = await db.transaction(async (tx) => {

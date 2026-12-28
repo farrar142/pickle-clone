@@ -1,4 +1,5 @@
 // 통화 하나를 맡는다: 방에 들어가 양쪽이 모이면 듣고 말하고, 끝낼 일이 생기면 닫는다(명세 07 §4·§5).
+import { errorKind } from '@pickle/agent';
 import { and, eq } from 'drizzle-orm';
 import { calls, cards, phoneCalls, pickles, tasks } from '@pickle/db';
 import { activateCall, agentCallTimeout, closeCall, heartbeatCall, postMessage, type Subscriber } from '@pickle/events';
@@ -65,7 +66,7 @@ export class PhraseCache {
           this.made.set(key, await synthAll(ahead, voice, text, ended));
         } catch (e) {
           if (ended?.aborted) return;
-          console.warn(JSON.stringify({ event: 'voice_phrase_prepare_failed', kind: sentenceKind(text), error: (e as Error).message }));
+          console.warn(JSON.stringify({ event: 'voice_phrase_prepare_failed', kind: sentenceKind(text), ...errorKind(e) }));
         }
       });
     }
@@ -109,7 +110,7 @@ export async function runCall(deps: AgentDeps, job: VoiceJob, shutdown: AbortSig
     if (call.kind === 'phone') await deps.transport.createRoom(callId);
     room = await deps.transport.join(callId, AGENT_IDENTITY);
   } catch (e) {
-    console.error('[voice] 방에 들어가지 못했다', callId, (e as Error).message);
+    console.error('[voice] 방에 들어가지 못했다', callId, errorKind(e));
     await close('agent_lost');
     if (call.kind === 'phone') await reportPhone(deps, userId, callId);
     return;
@@ -138,7 +139,7 @@ export async function runCall(deps: AgentDeps, job: VoiceJob, shutdown: AbortSig
   const unsubscribe = await deps.subscriber.subscribe(userId, (env) => {
     const p = env.payload as { callId?: string; status?: string; cardId?: string };
     if (env.type === 'call.changed' && p.callId === callId && p.status === 'ended') finish(null);
-    if (env.type === 'card.created' && p.cardId) void announceCard(p.cardId).catch((e) => console.warn('[voice] 카드 안내 실패', (e as Error).message));
+    if (env.type === 'card.created' && p.cardId) void announceCard(p.cardId).catch((e) => console.warn('[voice] 카드 안내 실패', errorKind(e)));
   });
   const beat = async () => {
     if (!(await heartbeatCall(db, callId, deps.now().getTime()))) finish(null);
@@ -146,7 +147,7 @@ export async function runCall(deps: AgentDeps, job: VoiceJob, shutdown: AbortSig
   let stopBeat = () => {};
   const loop = () => {
     stopBeat = clock.after(HEARTBEAT_MS, () => {
-      void beat().catch((e) => console.warn('[voice] heartbeat 실패', (e as Error).message));
+      void beat().catch((e) => console.warn('[voice] heartbeat 실패', errorKind(e)));
       loop();
     });
   };
@@ -166,7 +167,7 @@ export async function runCall(deps: AgentDeps, job: VoiceJob, shutdown: AbortSig
       phoneRun = runPhoneSession({ ...deps, stt, tts: withVoice(tts, voice) }, { userId, callId }, room, phoneStop.signal).then(
         () => finish(null),
         (e) => {
-          console.error('[voice] 대행 전화 실패', callId, (e as Error).message);
+          console.error('[voice] 대행 전화 실패', callId, errorKind(e));
           finish((e as { code?: string }).code === 'voice_unavailable' ? 'voice_unavailable' : 'agent_lost');
         },
       );
@@ -207,7 +208,7 @@ export async function runCall(deps: AgentDeps, job: VoiceJob, shutdown: AbortSig
         if (!(await activateCall({ db, redis }, callId, deps.now().getTime()))) return finish(null);
         talk.start();
         open.catch((e) => {
-          console.warn('[voice] 인식을 열지 못했다', (e as Error).message);
+          console.warn('[voice] 인식을 열지 못했다', errorKind(e));
           finish('voice_unavailable', PHRASES.unavailable);
         });
         if (deps.typed) {
@@ -216,7 +217,7 @@ export async function runCall(deps: AgentDeps, job: VoiceJob, shutdown: AbortSig
         }
       };
       const onArrive = () => void arrive().catch((e) => {
-        console.error('[voice] 통화 시작 실패', callId, (e as Error).message);
+        console.error('[voice] 통화 시작 실패', callId, errorKind(e));
         finish('agent_lost');
       });
       room.onAudio((pcm, identity) => {
@@ -242,7 +243,7 @@ export async function runCall(deps: AgentDeps, job: VoiceJob, shutdown: AbortSig
     // 결과 말풍선과 알림은 worker 가 낸다(누가 끝냈든 여기를 지난다).
     if (call.kind === 'phone') await reportPhone(deps, userId, callId);
   } catch (e) {
-    console.error('[voice] 통화 실패', callId, (e as Error).message);
+    console.error('[voice] 통화 실패', callId, errorKind(e));
     await close('agent_lost');
   } finally {
     over.abort();
