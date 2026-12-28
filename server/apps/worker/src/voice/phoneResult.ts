@@ -44,11 +44,13 @@ const AGREED_LINE: Record<PhoneAgreed, string> = { yes: '상대가 조건대로 
 const ANSWER_LINE: Record<PhoneAgreed, string> = { yes: '그렇다고 답했어요', no: '아니라고 답했어요', unclear: AGREED_LINE.unclear };
 /** 걸기 전에 정한 용건 한 줄. 끝의 마침표와 줄바꿈은 뺀다. */
 const asked = (purpose: string) => purpose.replace(/\s+/g, ' ').trim().replace(/[.!。]+$/, '');
+/** 「35,000원이라고」·「오후 3시라고」. */
+const quoted = (value: string) => `${value}${(value.charCodeAt(value.length - 1) - 0xac00) % 28 ? '이라고' : '라고'} 답했어요`;
 /** 「확인이 필요해요」의 까닭. 서버가 아는 상태로만 고른다. */
 function unclearReason(result: PhoneResult | null, terms: boolean): string {
   if (result?.outcome === 'needs_owner') return '나에게 물은 것의 답을 기다리다 끝났어요';
   if (!result || result.outcome === 'cut') return '이야기를 마치기 전에 통화가 끝났어요';
-  return terms ? '조건대로 되는지 상대가 분명히 말하지 않았어요' : '그렇다·아니다로 분명히 답하지 않았어요';
+  return terms ? '조건대로 되는지 상대가 분명히 말하지 않았어요' : '답은 「대화 보기」에서 확인해 주세요';
 }
 
 /** 알림의 본문(명세 07 §8). */
@@ -64,11 +66,14 @@ export function phoneResultText(p: { label: string; purpose?: string; status: Ph
   const values = [p.result?.date, p.result?.time, price].filter(Boolean).join(' · ');
   const shown = [phoneWhen(p.result?.date, p.result?.time), price].filter(Boolean).join(' · ');
   const terms = hasTerms(p.terms);
-  const said = p.status !== 'completed' ? null : terms ? AGREED_LINE[p.result?.agreed ?? 'unclear'] : ANSWER_LINE[p.result?.answer ?? 'unclear'];
+  const answer = p.result?.answer ?? 'unclear';
+  // 그렇다·아니다로 답할 수 없는 물음은 상대가 말한 값이 답이다.
+  const value = !terms && p.status === 'completed' && p.result?.outcome === 'done' && answer === 'unclear' ? shown : '';
+  const said = p.status !== 'completed' ? null : terms ? AGREED_LINE[p.result?.agreed ?? 'unclear'] : value ? quoted(value) : ANSWER_LINE[answer];
   const line = said && !terms ? [asked(p.purpose ?? ''), said].filter(Boolean).join(' · ') : said;
   const reason = said === AGREED_LINE.unclear ? unclearReason(p.result, terms) : null;
   return {
-    text: [`${PHONE_TITLE} · ${p.label} · ${word}`, shown, line, reason, NOT_REAL].filter(Boolean).join('\n'),
+    text: [`${PHONE_TITLE} · ${p.label} · ${word}`, value ? '' : shown, line, reason, NOT_REAL].filter(Boolean).join('\n'),
     push: `${p.label} · ${said ?? word}`,
     record: [`[기록] ${PHONE_TITLE}(실제 아님)`, p.label, word, values].filter(Boolean).join(' · '),
   };

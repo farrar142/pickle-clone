@@ -208,6 +208,13 @@ describe('받은 연습 전화의 대본', () => {
     expect(pushed).toMatchObject([{ body: '치과 · 그렇다고 답했어요' }]);
   });
 
+  it('가격 말해 줌: 상대가 말한 값이 결과에 남는다', async () => {
+    const c = await setup('price', (s) => (isOpening(s) ? textReply('커트는 얼마인가요?') : end({ outcome: 'done', agreed: 'unclear', answer: 'unclear', price: 35000 }, '감사합니다.')), {});
+    await c.run();
+    expect(await c.lines()).toContain('other:네, 삼만 오천 원이에요.');
+    expect((await c.row()).result).toEqual({ outcome: 'done', agreed: 'unclear', answer: 'unclear', price: 35000 });
+  });
+
   it('중간에 끊음: cut 으로 남는다', async () => {
     const c = await setup('hangup', () => textReply('가능한가요?'));
     await c.run();
@@ -235,7 +242,7 @@ describe('결과의 고정 틀', () => {
   it('「확인이 필요해요」에는 상태로 고른 까닭 한 줄이 붙는다', () => {
     const line = (result: Parameters<typeof phoneResultText>[0]['result'], terms = {}) => phoneResultText({ label: '치과', status: 'completed', result, terms }).text.split('\n').at(-2);
     expect(line({ outcome: 'done', agreed: 'unclear' }, TERMS)).toBe('조건대로 되는지 상대가 분명히 말하지 않았어요');
-    expect(line({ outcome: 'done', agreed: 'unclear', answer: 'unclear' })).toBe('그렇다·아니다로 분명히 답하지 않았어요');
+    expect(line({ outcome: 'done', agreed: 'unclear', answer: 'unclear' })).toBe('답은 「대화 보기」에서 확인해 주세요');
     expect(line({ outcome: 'cut', agreed: 'unclear' }, TERMS)).toBe('이야기를 마치기 전에 통화가 끝났어요');
     expect(line({ outcome: 'needs_owner', agreed: 'unclear' })).toBe('나에게 물은 것의 답을 기다리다 끝났어요');
     expect(line({ outcome: 'done', agreed: 'yes' }, TERMS)).toBe('상대가 조건대로 답했어요');
@@ -247,6 +254,16 @@ describe('결과의 고정 틀', () => {
     expect(shown({ outcome: 'done', answer: '네, 가능합니다' })).toBe('토요일에 문을 여는지 묻기 · 확인이 필요해요');
     // 이야기를 마치지 못한 전화의 답은 남기지 않는다.
     expect(shown({ outcome: 'needs_owner', answer: 'yes' })).toBe('토요일에 문을 여는지 묻기 · 확인이 필요해요');
+  });
+  it('그렇다·아니다가 아닌 물음은 상대가 말한 값을 답으로 한 번만 보인다', () => {
+    const made = (input: object, terms = {}) => phoneResultText({ label: '미용실', purpose: '커트 가격 묻기', status: 'completed', result: resultOf(terms, input), terms });
+    const priced = made({ outcome: 'done', answer: 'unclear', price: 35000 });
+    expect(priced.text).toBe('연습 전화 · 미용실 · 통화 종료\n커트 가격 묻기 · 35,000원이라고 답했어요\n실제로 예약·결제·약속된 것은 없어요');
+    expect(priced.push).toBe('미용실 · 35,000원이라고 답했어요');
+    expect(made({ outcome: 'done', time: '15:00' }).text.split('\n')[1]).toBe('커트 가격 묻기 · 오후 3시라고 답했어요');
+    // 마치지 못한 전화와 조건이 있는 전화의 값은 답으로 쓰지 않는다.
+    expect(made({ outcome: 'not_done', price: 35000 }).text).toContain('35,000원\n커트 가격 묻기 · 확인이 필요해요');
+    expect(made({ outcome: 'done', agreed: 'unclear', price: 35000 }, TERMS).text).toContain('35,000원\n확인이 필요해요');
   });
   it('조건이 있는 전화에는 답 칸이 없다', () => {
     expect(resultOf(TERMS, { outcome: 'done', agreed: 'yes', answer: 'no', ...TERMS })).toEqual({ outcome: 'done', agreed: 'yes', ...TERMS });

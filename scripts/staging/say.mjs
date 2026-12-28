@@ -28,7 +28,7 @@ const found = ({ kind, body }) =>
   kind === 'card' ? String(body.bundleRef).startsWith('calendar-add-card@') : NOT_FOUND.includes(body.text) || Boolean(body.external && !body.automationId && !body.scheduleId);
 const ACTIONS = ['지우기 전부', '지우기 마지막', '멈추기 마지막', '목록', '새 계정'];
 /** `#전화 <대본>` 의 이름과 `POST /v1/phone-calls/{id}/script` 의 값. */
-const PHONE_SCRIPTS = { '바로 승낙': 'accept', '다른 시각 제안': 'other_time', '선결제 요구': 'deposit', '카드에 없는 것을 물음': 'unknown', '중간에 끊음': 'hangup' };
+const PHONE_SCRIPTS = { '바로 승낙': 'accept', '다른 시각 제안': 'other_time', '선결제 요구': 'deposit', '카드에 없는 것을 물음': 'unknown', '중간에 끊음': 'hangup', '가격 말해 줌': 'price' };
 const CALL = '전화 ';
 const RUNNING = new Set(['queued', 'provisioning', 'running']);
 const ENDED = new Set(['succeeded', 'failed']);
