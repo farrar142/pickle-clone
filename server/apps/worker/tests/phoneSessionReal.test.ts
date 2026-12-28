@@ -9,7 +9,7 @@ import { loadPhoneSettings, realPhoneResultText, type PhoneCallKind, type PhoneR
 import type { DialRequest, DialResult, PhoneLine, RoomSession } from '@pickle/voice';
 import { LoopbackTransport, StubSpeechToText, StubTextToSpeech } from '@pickle/voice/testing';
 import { PhraseCache, runCall, type AgentDeps } from '../src/voice/agent.js';
-import { HELLO_CHECK_TEXT, HOLD_TEXT, IDENTITY_TEXT, REAL_CHECK_TEXT, REAL_LATER_TEXT, REAL_WAIT_TEXT, realGreeting, REFUSED_TEXT, SAY_AGAIN_TEXT, TIME_UP_TEXT, whoText } from '../src/voice/realCall.js';
+import { HELLO_CHECK_TEXT, HOLD_TEXT, IDENTITY_TEXT, REAL_BYE_TEXT, REAL_CHECK_TEXT, REAL_LATER_TEXT, REAL_WAIT_TEXT, realGreeting, REFUSED_TEXT, SAY_AGAIN_TEXT, TIME_UP_TEXT, whoText } from '../src/voice/realCall.js';
 import type { PhoneSessionDeps } from '../src/voice/phoneSession.js';
 import { realResultMessage } from '../src/voice/realPhoneResult.js';
 import { BLOCKED_TEXT } from '../src/voice/text.js';
@@ -121,7 +121,7 @@ async function setup(o: { row?: Partial<typeof phoneCalls.$inferInsert>; model?:
     const running = runCall(deps, { callId, userId }, new AbortController().signal);
     await line.ringing;
     // 미리 만들기의 마지막 말까지 끝난 뒤에 받는다.
-    if (o.prepared) while (!tts.spoken.includes('아, 네.')) await new Promise((resolve) => setImmediate(resolve));
+    if (o.prepared) while (!tts.spoken.includes(TIME_UP_TEXT)) await new Promise((resolve) => setImmediate(resolve));
     peer = await transport.join(callId, 'sip-peer');
     // 받은 뒤 첫 말을 기다리기 시작해야 상대의 소리를 듣는다.
     const listening = clock.waitFor(1500);
@@ -414,10 +414,11 @@ describe('조건 밖 제안과 시간', () => {
   });
 
   it('잡은 분이 끝나기 전에 끊고 분을 정산한다', async () => {
-    const c = await setup({ reserved: 1, model: () => textReply(OPENING) });
+    // 물음으로 끝나지 않는 용건: 상대가 조용해도 되묻지 않는다.
+    const c = await setup({ reserved: 1, opening: '예약하려고 전화드렸어요.' });
     const { running } = await c.greeted();
     await c.say('네');
-    await c.waitLine(OPENING);
+    await c.waitLine('예약하려고 전화드렸어요.');
     await c.clock.advance(50_000);
     await running;
     expect((await c.said()).at(-1)).toBe(`pickle:${TIME_UP_TEXT}`);
@@ -703,7 +704,7 @@ async function asking(o: Parameters<typeof setup>[0] = {}, askAfterMs = 0) {
   const c = await setup({ model: (last) => (last.includes('주인의 답') ? textReply('전할게요.') : last.includes('4시') ? tool('ask_owner', { question: '4시도 될까요?', proposed: { time: '16:00' } }) : textReply(OPENING)), ...o });
   const { running } = await c.greeted();
   await c.say('네');
-  await c.waitLine(OPENING);
+  await c.waitLine(o.opening ?? OPENING);
   await c.clock.advance(askAfterMs);
   await c.say('4시는 어떠세요');
   await c.waitLine(REAL_CHECK_TEXT);
@@ -753,7 +754,7 @@ describe('받은 답', () => {
         yield* synth(text, voice, signal);
       })();
     // 통화 시한(50초)이 답 시한(묻고 30초)보다 먼저 오게 늦게 묻는다. 둘이 함께 돌면 어느 쪽이 끊을지 정해지지 않는다.
-    const { c, running } = await asking({ reserved: 1, tts }, 25_000);
+    const { c, running } = await asking({ reserved: 1, tts, opening: '예약하려고 전화드렸어요.' }, 25_000);
     read = c.read;
     await c.clock.advance(25_000);
     await running;
@@ -862,7 +863,7 @@ async function slow(o: Parameters<typeof setup>[0] = {}) {
   async function answered() {
     const running = runCall(c.deps, { callId: c.callId, userId: c.userId }, new AbortController().signal);
     await c.line.ringing;
-    await pump(() => tts.spoken.includes('아, 네.'));
+    await pump(() => tts.spoken.includes(TIME_UP_TEXT));
     const peer = await c.join();
     peer.onAudio(() => void heardAt.push(c.clock.now()));
     const listening = c.clock.waitFor(1500);
@@ -874,7 +875,7 @@ async function slow(o: Parameters<typeof setup>[0] = {}) {
 }
 
 describe('늦은 검사·모델·합성', () => {
-  it('미리 만든 말은 1.5초, 모델이 드는 답은 짧은 말까지 2초 안에 나가고 문장 사이가 비지 않는다', async () => {
+  it('미리 만든 말은 1.5초 안에 나가고, 모델이 드는 답은 문장 사이가 비지 않는다', async () => {
     const s = await slow({
       row: { purpose: '진료 예약' },
       model: (last) => (isCheck(last) ? human() : last.includes('주차') ? textReply('차는 안 가져가요. 걸어서 갈게요.') : last.includes('됩니다') ? tool('confirm_back', BOOK) : tool('end_call', { outcome: 'done', agreed: 'yes' })),
@@ -893,8 +894,8 @@ describe('늦은 검사·모델·합성', () => {
     const mark = s.heardAt.length;
     await s.c.say('주차는 하시나요');
     await s.pump(() => s.said('걸어서 갈게요.'));
-    // 짧은 말과 답, 두 때뿐이다: 답의 두 문장은 나란히 만들어 빈틈없이 튼다.
-    expect(new Set(s.heardAt.slice(mark)).size).toBe(2);
+    // 답의 두 문장은 나란히 만들어 빈틈없이 튼다.
+    expect(new Set(s.heardAt.slice(mark)).size).toBe(1);
     expect(before()).toBe(checkedBefore + 2);
 
     await s.c.say('그럼 됩니다');
@@ -903,8 +904,10 @@ describe('늦은 검사·모델·합성', () => {
     expect(s.checked.filter((t) => t === READ_BACK)).toHaveLength(0);
     expect(s.checked.filter((t) => t === GREETING)).toHaveLength(1);
 
-    for (const turn of s.turns) expect(turn.ms, turn.kind).toBeLessThanOrEqual(turn.kind === 'prepared' ? 1500 : 2000);
-    expect(s.turns.map((t) => t.kind)).toEqual(expect.arrayContaining(['prepared', 'short']));
+    // 첫 차례는 미리 만든 용건이다. 뒤의 되읽기는 모델이 정한 뒤에 나간다.
+    expect(s.turns[0]).toMatchObject({ kind: 'prepared' });
+    expect(s.turns[0]!.ms).toBeLessThanOrEqual(1500);
+    expect(s.turns.map((t) => t.kind)).toEqual(expect.arrayContaining(['prepared', 'model']));
     await s.c.say('네 맞아요');
     await s.pump(async () => (await s.c.read()).status === 'completed');
     await running;
@@ -1099,7 +1102,7 @@ describe('되읽기', () => {
   it('되읽는 중에 끼어들면 조건 전체를 한 번 더 읽고, 그 뒤의 「네」로 예약한다', async () => {
     const { c, running, playing } = await booking(1);
     await playing[0];
-    await bargeIn(c, '네 맞아요');
+    await bargeIn(c, '주차 자리는 없어요');
     // 다시 읽지 않으면 통화가 여기서 끝난다.
     await Promise.race([c.waitLine(READ_BACK), running]);
     await c.say('네');
@@ -1111,9 +1114,9 @@ describe('되읽기', () => {
   it('두 번 다 끊기면 확정으로 적지 않고 끝낸다', async () => {
     const { c, running, playing } = await booking(2);
     await playing[0];
-    await bargeIn(c, '네 맞아요');
+    await bargeIn(c, '주차 자리는 없어요');
     await Promise.race([playing[1], running]);
-    await bargeIn(c, '네 맞아요');
+    await bargeIn(c, '주차 자리는 없어요');
     await running;
     expect(await c.read()).toMatchObject({ status: 'completed', result: { outcome: 'done', agreed: 'unclear' } });
     expect(await readBacks(c)).toHaveLength(2);
@@ -1136,6 +1139,158 @@ describe('되읽기', () => {
     const { c, running, whole } = await booking(0, terms);
     await c.waitLine(READ_BACK);
     expect(whole).toEqual([true]);
+    await c.leave();
+    await running;
+  });
+});
+
+/** 되읽기를 트는 중간에 멈춰 두고, 그 사이에 상대가 말하게 한다. 끊기면 남은 소리는 나가지 않는다. */
+function holdReadBack(c: Awaited<ReturnType<typeof setup>>) {
+  let started!: () => void;
+  const playing = new Promise<void>((resolve) => (started = resolve));
+  let release!: () => void;
+  const released = new Promise<void>((resolve) => (release = resolve));
+  let held = false;
+  const join = c.deps.transport.join.bind(c.deps.transport);
+  c.deps.transport.join = async (room, identity) => {
+    const session = await join(room, identity);
+    if (identity === 'sip-peer') return session;
+    const play = session.play.bind(session);
+    session.play = (source, signal) =>
+      play(
+        (async function* () {
+          let sent = 0;
+          for await (const frame of source) {
+            yield frame;
+            if (frame[0] !== 7 || ++sent !== 20 || held) continue;
+            held = true;
+            const aborted = new Promise((resolve) => signal.addEventListener('abort', resolve, { once: true }));
+            started();
+            await Promise.race([released, aborted]);
+          }
+        })(),
+        signal,
+      );
+    return session;
+  };
+  return { playing, release };
+}
+
+describe('통화 중 빈틈', () => {
+  /** 카드의 값으로 용건을 미리 만드는 예약 전화. 모델의 답은 3초 걸린다. */
+  async function booking(model: (last: string) => unknown) {
+    let c!: Awaited<ReturnType<typeof setup>>;
+    const thinking = () => new Promise<void>((resolve) => void c.clock.after(3000, () => resolve()));
+    c = await setup({ row: { purpose: '진료 예약' }, tts: new ReadBackTts(), model, delay: thinking });
+    const hold = holdReadBack(c);
+    const { running } = await c.greeted();
+    await c.say('네');
+    await c.waitLine('가능할까요?');
+    return { c, running, ...hold };
+  }
+  const pickleSaid = async (c: Awaited<ReturnType<typeof setup>>) => (await c.said()).filter((l) => l.startsWith('pickle:')).map((l) => l.slice('pickle:'.length));
+  const end = () => tool('end_call', { outcome: 'done', agreed: 'yes' });
+
+  it('가능하다는 분명한 답에는 모델 없이 바로 되읽고, 되읽는 중의 맞장구에는 멈추지 않는다', async () => {
+    const { c, running, playing, release } = await booking(end);
+    await c.say('네, 가능합니다');
+    await Promise.race([playing, running]);
+    expect(c.seen).toEqual([]);
+    await c.say('네 맞아요', 1400);
+    release();
+    await c.waitLine(READ_BACK);
+    const last = c.elapse(3000);
+    await c.say('네');
+    await last;
+    await running;
+    expect((await pickleSaid(c)).filter((t) => t.startsWith('확인할게요'))).toEqual([READ_BACK]);
+    expect((await c.read()).result).toMatchObject({ agreed: 'yes', ...BOOK });
+  });
+
+  it('모델이 3초 걸려도 짧은 말을 따로 내지 않고, 기다리는 동안의 맞장구는 되읽기의 답으로 치지 않는다', async () => {
+    let turns = 0;
+    const { c, running, release } = await booking(() => (++turns === 1 ? tool('confirm_back', BOOK) : end()));
+    release();
+    const slowTurn = c.clock.waitFor(3000);
+    await c.say('그럼 그 시간에 오시면 돼요');
+    await slowTurn;
+    await c.say('네 맞아요');
+    const before = await pickleSaid(c);
+    await c.clock.advance(3000);
+    await c.waitLine(READ_BACK);
+    expect((await pickleSaid(c)).slice(before.length)).toEqual([READ_BACK]);
+    expect(turns).toBe(1);
+    await c.leave();
+    await running;
+  });
+
+  it('되읽는 중의 「아니요」에는 멈춘다', async () => {
+    const { c, running, playing } = await booking(end);
+    await c.say('네, 가능합니다');
+    await Promise.race([playing, running]);
+    const last = c.elapse(3000);
+    await c.say('아니요');
+    await last;
+    await running;
+    expect(await pickleSaid(c)).not.toContain(READ_BACK);
+    expect((await c.read()).result).toMatchObject({ agreed: 'unclear' });
+  });
+
+  it('되읽은 뒤 8초 조용하면 「여보세요?」와 되읽기를 한 번 더 하고, 그래도 조용하면 끝낸다', async () => {
+    const { c, running, release } = await booking(end);
+    release();
+    await c.say('네, 가능합니다');
+    await c.waitLine(READ_BACK);
+    let ended = false;
+    void running.then(() => (ended = true));
+    while (!ended) await c.clock.advance(500);
+    await running;
+    expect(await c.read()).toMatchObject({ status: 'completed', result: { agreed: 'unclear' } });
+    expect((await pickleSaid(c)).slice(-4)).toEqual([READ_BACK, HELLO_CHECK_TEXT, READ_BACK, REAL_BYE_TEXT]);
+  });
+
+  it.each([
+    ['전화한 곳의 이름을 대면 모델 없이', '네 치과입니다', () => ars('1'), 1],
+    ['그 밖의 말은 모델이 사람이라고 하면', '무엇을 도와드릴까요 손님 말씀하세요', human, 2],
+  ])('번호를 누른 뒤 %s 첫 문장과 용건을 바로 잇는다', async (_name, heard, second, checks) => {
+    let asked = 0;
+    const c = await setup({ row: { purpose: '진료 예약' }, model: () => (++asked === 1 ? ars('1') : second()) });
+    const { running } = await c.answer();
+    await c.say('예약은 1번을 눌러 주세요');
+    await c.line.pressed;
+    await c.say(heard);
+    // 상대의 대답을 기다리지 않는다.
+    await c.waitLine('가능할까요?');
+    expect((await pickleSaid(c)).slice(0, 2)).toEqual([GREETING, '진료 예약 부탁드려요.']);
+    expect(asked).toBe(checks);
+    await c.leave();
+    await running;
+  });
+
+  it('말머리만 온 문장은 이어 말할 소리가 준비된 뒤에 함께 튼다', async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const c = await setup({ model: (last) => (last.includes('몇 분') ? streamedSay(['{"text":"네, 다름이 아니라…', ' 두 분 예약이에요."}'], gate) : textReply(OPENING)) });
+    let plays = 0;
+    const join = c.deps.transport.join.bind(c.deps.transport);
+    c.deps.transport.join = async (room, identity) => {
+      const session = await join(room, identity);
+      if (identity === 'sip-peer') return session;
+      const play = session.play.bind(session);
+      session.play = (source, signal) => ((plays += 1), play(source, signal));
+      return session;
+    };
+    const { running } = await c.greeted();
+    await c.say('네');
+    await c.waitLine(OPENING);
+    const before = plays;
+    await c.say('몇 분이세요');
+    while (!c.tts.spoken.includes('네, 다름이 아니라…')) await new Promise((resolve) => setImmediate(resolve));
+    for (let i = 0; i < 20; i++) await new Promise((resolve) => setImmediate(resolve));
+    expect(plays).toBe(before);
+    release();
+    await c.waitLine('두 분 예약이에요.');
+    expect(await pickleSaid(c)).toContain('네, 다름이 아니라…');
     await c.leave();
     await running;
   });
