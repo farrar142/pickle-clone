@@ -1,0 +1,117 @@
+// 실제 전화의 확인 카드·승인·내 번호·다시 걸기(명세 14 §6.4·§14·§18.2). 실제 발신은 없다.
+import { eq } from 'drizzle-orm';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { cards, pendingActions, phoneCalls, userPhone } from '@pickle/db';
+import { insertRealPhoneCallCard, readMyPhoneNumber } from '@pickle/events';
+import { loadCallSettings } from '@pickle/protocol';
+import { LoopbackTransport, StubVoiceGateway } from '@pickle/voice/testing';
+import { bearer, createHarness, newSession, type Harness } from './helpers.js';
+
+const settings = loadCallSettings({
+  CALLS_ENABLED: '1', LIVEKIT_PUBLIC_URL: 'wss://rtc.pickle.test', LIVEKIT_URL: 'ws://livekit:7880', LIVEKIT_API_KEY: 'k', LIVEKIT_API_SECRET: 's',
+  VOICE_API_URL: 'http://voice.test', VOICE_API_TOKEN: 't', PHONE_LINE: 'sip', PHONE_CARRIER: 'fake', PHONE_FAKE_ALLOW: '1', PHONE_SIP_HOST: 'sip.test',
+  PHONE_SIP_USERNAME: 'u', PHONE_SIP_PASSWORD: 'p', PHONE_SIP_NUMBER: '07000000000', PHONE_SIP_PUBLIC_IP: '192.0.2.1', PHONE_SIP_ALLOWED_ADDRESSES: '192.0.2.0/24',
+  PHONE_NUMBER_HASH_KEY: 'test-hash-key',
+});
+const DAY = Date.parse('2026-03-02T14:00:00+09:00');
+const NIGHT = Date.parse('2026-03-02T22:00:00+09:00');
+const queued: string[] = [];
+
+describe('실제 전화 API', () => {
+  let h: Harness;
+  beforeAll(async () => {
+    h = await createHarness({}, { calls: settings, rooms: new LoopbackTransport(), voiceGateway: new StubVoiceGateway(), phoneQueue: { add: async (_n, job) => void queued.push(job.phoneCallId) as never } });
+  });
+  afterAll(async () => h.close());
+
+  const user = async (now: number) => {
+    h.clock.now = now;
+    const s = await newSession(h);
+    const call = (method: 'GET' | 'POST' | 'PUT' | 'DELETE', url: string, payload?: object) => h.app.inject({ method, url, headers: bearer(s), ...(payload ? { payload } : {}) });
+    return { id: s.user.id, call };
+  };
+  const row = async (id: string) => (await h.t.db.select().from(phoneCalls).where(eq(phoneCalls.id, id)))[0]!;
+  const asked = async (userId: string) => {
+    const [p] = await h.t.db
+      .insert(phoneCalls)
+      .values({ userId, practice: false, kind: 'book', label: '바른치과', purpose: '검진 예약', number: '0212345678', numberSource: 'user', terms: { people: 2 }, status: 'awaiting_approval' })
+      .returning();
+    await h.t.db.transaction((tx) => insertRealPhoneCallCard(tx, { userId, phoneCallId: p!.id, now: new Date(h.clock.now) }));
+    const [a] = await h.t.db.select().from(pendingActions).where(eq(pendingActions.userId, userId));
+    return { phoneId: p!.id, actionId: a!.id };
+  };
+  const cardState = async (actionId: string) => (await h.t.db.select().from(cards).where(eq(cards.actionId, actionId)))[0]!.state as Record<string, unknown>;
+
+  it('지난 앱의 승인(cardVersion 없음)과 빠진 값은 받지 않고 걸지 않는다', async () => {
+    const me = await user(DAY);
+    const { phoneId, actionId } = await asked(me.id);
+    for (const body of [{ version: 0 }, { version: 0, cardVersion: 3, when: 'now' }, { version: 0, cardVersion: 3, shareNumber: false }, { version: 0, cardVersion: 2, shareNumber: false, when: 'now' }]) {
+      expect((await me.call('POST', `/v1/actions/${actionId}/approve`, body)).statusCode).toBe(400);
+    }
+    expect((await row(phoneId)).status).toBe('awaiting_approval');
+    expect(queued).not.toContain(phoneId);
+  });
+
+  it('누르면 한 번만 줄 서고 지난 앱의 「걸려 옴」 상태(calling)는 되지 않는다', async () => {
+    const me = await user(DAY);
+    const { phoneId, actionId } = await asked(me.id);
+    const body = { version: 0, cardVersion: 3, shareNumber: false, when: 'now' };
+    expect((await me.call('POST', `/v1/actions/${actionId}/approve`, body)).statusCode).toBe(204);
+    expect((await me.call('POST', `/v1/actions/${actionId}/approve`, body)).statusCode).toBe(409);
+    expect((await row(phoneId)).status).toBe('queued');
+    expect(queued.filter((id) => id === phoneId)).toHaveLength(1);
+    expect((await me.call('POST', `/v1/phone-calls/${phoneId}/pick-up`)).statusCode).toBe(404);
+    expect((await me.call('POST', `/v1/phone-calls/${phoneId}/decline`)).statusCode).toBe(404);
+  });
+
+  it('카드를 그린 뒤 밤이 되면 409 로 버튼을 고치고, 다시 누르면 아침 8시에 예약한다. 예약은 취소할 수 있다', async () => {
+    const me = await user(Date.parse('2026-03-02T20:59:00+09:00'));
+    const { phoneId, actionId } = await asked(me.id);
+    h.clock.now = Date.parse('2026-03-02T21:00:00+09:00');
+    expect((await me.call('POST', `/v1/actions/${actionId}/approve`, { version: 0, cardVersion: 3, shareNumber: false, when: 'now' })).statusCode).toBe(409);
+    expect(await cardState(actionId)).toMatchObject({ version: 1, when: 'morning', approveLabel: '아침 8시에 걸기', status: 'open' });
+    expect((await me.call('POST', `/v1/actions/${actionId}/approve`, { version: 1, cardVersion: 3, shareNumber: false, when: 'morning' })).statusCode).toBe(204);
+    expect(await row(phoneId)).toMatchObject({ status: 'scheduled', scheduledAt: new Date('2026-03-03T08:00:00+09:00') });
+    expect((await me.call('GET', `/v1/phone-calls/${phoneId}`)).json().phoneCall).toMatchObject({ practice: false, number: '02-1234-5678', scheduledAt: '2026-03-02T23:00:00.000Z' });
+    expect((await me.call('POST', `/v1/phone-calls/${phoneId}/end`)).statusCode).toBe(204);
+    expect((await me.call('POST', `/v1/phone-calls/${phoneId}/end`)).statusCode).toBe(204);
+    expect((await row(phoneId)).status).toBe('cancelled');
+  });
+
+  it('내 번호를 알려 주려면 저장한 번호가 있어야 한다. 번호는 암호문으로 두고 지울 수 있다', async () => {
+    const me = await user(DAY);
+    const { phoneId, actionId } = await asked(me.id);
+    const body = { version: 0, cardVersion: 3, shareNumber: true, when: 'now' };
+    expect((await me.call('POST', `/v1/actions/${actionId}/approve`, body)).json().error.code).toBe('no_phone_number');
+    expect((await me.call('GET', '/v1/me/phone')).json()).toEqual({ number: null });
+    expect((await me.call('PUT', '/v1/me/phone', { number: '02-123-4567' })).statusCode).toBe(400);
+    expect((await me.call('PUT', '/v1/me/phone', { number: '+82 10-1234-5678' })).json()).toEqual({ number: '010-1234-5678' });
+    const [stored] = await h.t.db.select().from(userPhone).where(eq(userPhone.userId, me.id));
+    expect(JSON.stringify(stored!.record)).not.toContain('1234');
+    expect(await readMyPhoneNumber(h.t.db, { userId: me.id, secret: 'test-hash-key' })).toBe('01012345678');
+    expect((await me.call('POST', `/v1/actions/${actionId}/approve`, body)).statusCode).toBe(204);
+    expect((await row(phoneId)).shareNumber).toBe(true);
+    expect((await me.call('DELETE', '/v1/me/phone')).statusCode).toBe(204);
+    expect((await me.call('GET', '/v1/me/phone')).json()).toEqual({ number: null });
+  });
+
+  it('다시 걸기는 걸지 않고 카드만 올린다. 연달아 눌러도 하나다', async () => {
+    const me = await user(NIGHT);
+    const [from] = await h.t.db
+      .insert(phoneCalls)
+      .values({ userId: me.id, practice: false, kind: 'ask', label: '빵집', purpose: '영업 확인', number: '0312345678', numberSource: 'web', sourceUrl: 'https://example.com/bakery', sourceTitle: '빵집', status: 'completed', result: { outcome: 'voicemail', agreed: 'unclear' } })
+      .returning();
+    expect((await me.call('GET', `/v1/phone-calls/${from!.id}`)).json()).toMatchObject({
+      phoneCall: { source: { kind: 'web', url: 'https://example.com/bakery', title: '빵집' } },
+      rows: [{ label: '용건' }, { label: '확정해도 되는 것', value: '묻기만 해요' }, { label: '알려 줄 것' }, { label: '결과', value: '음성 사서함으로 넘어갔어요' }],
+    });
+    expect((await me.call('POST', `/v1/phone-calls/${from!.id}/redial`)).statusCode).toBe(204);
+    expect((await me.call('POST', `/v1/phone-calls/${from!.id}/redial`)).statusCode).toBe(204);
+    const made = await h.t.db.select().from(cards).where(eq(cards.userId, me.id));
+    expect(made).toHaveLength(1);
+    expect(made[0]!.state).toMatchObject({ number: '031-234-5678', when: 'morning', sourceUrl: 'https://example.com/bakery' });
+    const calls = await h.t.db.select().from(phoneCalls).where(eq(phoneCalls.userId, me.id));
+    expect(calls.map((c) => c.status).sort()).toEqual(['awaiting_approval', 'completed']);
+    expect((await me.call('POST', `/v1/phone-calls/${calls.find((c) => c.status === 'awaiting_approval')!.id}/redial`)).statusCode).toBe(409);
+  });
+});

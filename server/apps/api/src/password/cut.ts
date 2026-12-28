@@ -50,7 +50,7 @@ export async function cutGrants(tx: DbExecutor, userId: string, at: Date): Promi
   await tx.delete(pcPairings).where(sql`${pcPairings.approval}->>'userId' = ${userId}`);
   await tx.update(vaultKeys).set({ accessUntil: at }).where(eq(vaultKeys.userId, userId));
   // 허락 카드는 worker 의 정리가 닫는다.
-  await tx.update(phoneCalls).set({ status: 'cancelled', endedAt: at }).where(and(eq(phoneCalls.userId, userId), inArray(phoneCalls.status, ['awaiting_approval', 'queued'])));
+  await tx.update(phoneCalls).set({ status: 'cancelled', endedAt: at }).where(and(eq(phoneCalls.userId, userId), inArray(phoneCalls.status, ['awaiting_approval', 'scheduled', 'queued'])));
   await tx
     .update(tasks)
     .set({ interrupt: { kind: 'cancel', texts: [] } })

@@ -1,10 +1,20 @@
-// 연습 전화 `/v1/phone-calls` 의 목록·말·이름·삭제·끊기·받기·거절(명세 07 §13, #518).
+// 전화 `/v1/phone-calls` 의 목록·말·이름·삭제·끊기·다시 걸기·받기·거절(명세 07 §13, 명세 14 §14). 받기·거절은 연습 전화만.
 // 모든 조회·갱신은 `user_id` 로 가려 남의 전화는 없는 것(404)이다.
 import { and, asc, desc, eq, isNotNull, isNull, ne, or, sql } from 'drizzle-orm';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import { calls, phoneCalls, phoneLines, phoneQuestions, type DbExecutor } from '@pickle/db';
-import { closeCall, closePhoneAction, lockPhoneAction, patchPhoneQuestionCard, publishEnvelope, publishEvent, type Envelope } from '@pickle/events';
-import { isPracticePhone, type CallJoinResponse, type PhoneCallDetail, type WirePhoneCall } from '@pickle/protocol';
+import { calls, pendingActions, phoneBlocks, phoneCalls, phoneLines, phoneQuestions, type DbExecutor } from '@pickle/db';
+import { closeCall, closePhoneAction, insertPhoneCallCard, insertRealPhoneCallCard, lockPhoneAction, patchPhoneQuestionCard, publishEnvelope, publishEvent, type Envelope } from '@pickle/events';
+import {
+  checkPhoneNumber,
+  formatPhoneNumber,
+  isPracticePhone,
+  phoneBlockedText,
+  realPhoneResultText,
+  realPhoneRows,
+  type CallJoinResponse,
+  type PhoneCallDetail,
+  type WirePhoneCall,
+} from '@pickle/protocol';
 import { userIdentity } from '@pickle/voice';
 import type { AppContext } from '../app.js';
 import { requireAuth } from '../auth.js';
@@ -18,6 +28,14 @@ const TITLE_MAX = 40;
 
 const notFound = () => new ApiError(404, 'not_found', '찾을 수 없어요.');
 const invalid = () => new ApiError(400, 'invalid_request', '요청이 올바르지 않아요.');
+const ENDED = new Set<Row['status']>(['completed', 'no_answer', 'declined', 'failed', 'cancelled']);
+
+function detailRows(r: Row): PhoneCallDetail['rows'] {
+  if (r.practice) return [];
+  const rows = realPhoneRows({ kind: r.kind, purpose: r.purpose, terms: r.terms, existing: r.existing, disclose: r.disclose });
+  return r.result ? [...rows, { label: '결과', value: realPhoneResultText(r.kind, r.result) }] : rows;
+}
+
 const inProgress = () => new ApiError(409, 'call_active', '통화 중에는 지울 수 없어요.');
 
 type Row = typeof phoneCalls.$inferSelect;
@@ -32,6 +50,9 @@ const toWire = (r: Row): WirePhoneCall => ({
   result: r.result,
   practice: r.practice,
   archived: r.archivedAt !== null,
+  number: r.number ? formatPhoneNumber(r.number) : null,
+  source: r.numberSource ? { kind: r.numberSource, url: r.sourceUrl, title: r.sourceTitle } : null,
+  scheduledAt: r.scheduledAt?.toISOString() ?? null,
   createdAt: r.createdAt.toISOString(),
   calledAt: r.calledAt?.toISOString() ?? null,
 });
@@ -84,7 +105,7 @@ export function registerPhoneCallRoutes(app: FastifyInstance, ctx: AppContext): 
   route('GET', '/v1/phone-calls/:id', async (_req, _reply, userId, id): Promise<PhoneCallDetail> => {
     const phone = await own(db, userId, id);
     const lines = await db.select().from(phoneLines).where(eq(phoneLines.phoneCallId, phone.id)).orderBy(asc(phoneLines.seq));
-    return { phoneCall: toWire(phone), lines: lines.map((l) => ({ seq: l.seq, speaker: l.speaker, text: l.text, createdAt: l.createdAt.toISOString() })) };
+    return { phoneCall: toWire(phone), lines: lines.map((l) => ({ seq: l.seq, speaker: l.speaker, text: l.text, createdAt: l.createdAt.toISOString() })), rows: detailRows(phone) };
   });
 
   route('PATCH', '/v1/phone-calls/:id', async (req, _reply, userId, id) => {
@@ -109,7 +130,7 @@ export function registerPhoneCallRoutes(app: FastifyInstance, ctx: AppContext): 
     const envs = await db.transaction(async (tx): Promise<Envelope[]> => {
       const action = await lockPhoneAction(tx, userId, id);
       const phone = await own(tx, userId, id, true);
-      if (phone.status === 'calling' || phone.status === 'active' || phone.status === 'waiting_owner') throw inProgress();
+      if (phone.status === 'calling' || phone.status === 'dialing' || phone.status === 'active' || phone.status === 'waiting_owner') throw inProgress();
       // 카드의 행에도 용건과 조건이 남아 있다.
       const closed = action ? await closePhoneAction(tx, { userId, action, state: action.state === 'open' ? 'dismissed' : (action.state as 'done' | 'failed' | 'dismissed' | 'expired'), statusText: '지웠어요', now: at, wipe: true }) : null;
       // 질문 카드에도 상대의 말에서 나온 글이 남아 있다.
@@ -122,7 +143,7 @@ export function registerPhoneCallRoutes(app: FastifyInstance, ctx: AppContext): 
       await tx.delete(phoneQuestions).where(eq(phoneQuestions.phoneCallId, id));
       await tx
         .update(phoneCalls)
-        .set({ deletedAt: at, label: '', purpose: '', terms: {}, disclose: [], result: null, outcome: null, title: null, ...(phone.status === 'queued' || phone.status === 'awaiting_approval' ? { status: 'cancelled' as const, endedAt: at } : {}) })
+        .set({ deletedAt: at, label: '', purpose: '', terms: {}, disclose: [], result: null, outcome: null, title: null, number: null, sourceUrl: null, sourceTitle: null, existing: null, ...(phone.status === 'queued' || phone.status === 'scheduled' || phone.status === 'awaiting_approval' ? { status: 'cancelled' as const, endedAt: at } : {}) })
         .where(eq(phoneCalls.id, id));
       return [...(closed?.envs ?? []), ...blanked];
     });
@@ -141,15 +162,74 @@ export function registerPhoneCallRoutes(app: FastifyInstance, ctx: AppContext): 
       const action = await lockPhoneAction(tx, userId, id);
       const phone = await own(tx, userId, id, true);
       const card = action?.state === 'open' ? await closePhoneAction(tx, { userId, action, state: 'dismissed', statusText: '닫았어요', now: at }) : null;
-      const before = !card?.cancelled && ['awaiting_approval', 'queued', 'calling'].includes(phone.status);
+      const before = !card?.cancelled && ['awaiting_approval', 'scheduled', 'queued', 'calling', 'dialing'].includes(phone.status);
       if (before) await tx.update(phoneCalls).set({ status: 'cancelled', endedAt: at }).where(eq(phoneCalls.id, id));
-      const hangUp = ['calling', 'active', 'waiting_owner'].includes(phone.status);
+      const hangUp = ['calling', 'dialing', 'active', 'waiting_owner'].includes(phone.status);
       return { envs: card?.envs ?? [], cancelled: before || !!card?.cancelled, callId: hangUp ? phone.callId : null };
     });
     for (const env of done.envs) await publishEnvelope(redis, userId, env);
     if (done.cancelled) await changed(userId, id, 'cancelled');
     // 통화 중인 전화는 통화를 닫으며 끝난다(`cut`).
     if (done.callId) await closeCall({ db, redis, rooms }, done.callId, reason, now());
+    return reply.status(204).send();
+  });
+
+  /** 같은 상대의 새 확인 카드를 올린다. 걸지 않는다. 열린 카드가 있으면 더 올리지 않는다. */
+  route('POST', '/v1/phone-calls/:id/redial', async (_req, reply, userId, id) => {
+    const from = await own(db, userId, id);
+    const line = ctx.calls.phoneLine;
+    if (from.practice ? !on() : line !== 'sip') throw notFound();
+    if (!ENDED.has(from.status)) throw new ApiError(409, 'not_ended', '끝난 전화만 다시 걸 수 있어요.');
+    if (!from.practice) {
+      const checked = checkPhoneNumber(from.number ?? '', from.numberSource ?? 'user', ctx.calls.phoneSip?.number);
+      if (!checked.ok) throw new ApiError(409, 'blocked_number', phoneBlockedText(checked.reason, checked.number));
+      const [refused] = from.numberHash ? await db.select().from(phoneBlocks).where(eq(phoneBlocks.numberHash, from.numberHash)).limit(1) : [];
+      if (refused) throw new ApiError(409, 'blocked_number', phoneBlockedText('opted_out'));
+    }
+    const at = new Date(now());
+    const made = await db.transaction(async (tx) => {
+      // 연달아 눌러도 카드는 하나다.
+      await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`pickle:phone:${userId}`}))`);
+      const [open] = await tx
+        .select({ id: phoneCalls.id })
+        .from(phoneCalls)
+        .innerJoin(pendingActions, sql`${pendingActions.payload}->>'phoneCallId' = ${phoneCalls.id}::text`)
+        .where(
+          and(
+            eq(phoneCalls.userId, userId),
+            eq(phoneCalls.status, 'awaiting_approval'),
+            eq(phoneCalls.practice, from.practice),
+            from.practice ? eq(phoneCalls.label, from.label) : eq(phoneCalls.number, from.number!),
+            eq(phoneCalls.purpose, from.purpose),
+            eq(pendingActions.state, 'open'),
+          ),
+        )
+        .limit(1);
+      if (open) return null;
+      const [next] = await tx
+        .insert(phoneCalls)
+        .values({
+          userId,
+          contactId: from.contactId,
+          practice: from.practice,
+          label: from.label,
+          purpose: from.purpose,
+          terms: from.terms,
+          disclose: from.disclose,
+          kind: from.kind,
+          existing: from.existing,
+          number: from.number,
+          numberSource: from.numberSource,
+          sourceUrl: from.sourceUrl,
+          sourceTitle: from.sourceTitle,
+          numberHash: from.numberHash,
+          status: 'awaiting_approval',
+        })
+        .returning({ id: phoneCalls.id });
+      const card = { userId, phoneCallId: next!.id, now: at };
+      return from.practice ? insertPhoneCallCard(tx, { ...card, values: from }) : insertRealPhoneCallCard(tx, card);
+    });
+    for (const env of made ?? []) await publishEnvelope(redis, userId, env);
     return reply.status(204).send();
   });
 
