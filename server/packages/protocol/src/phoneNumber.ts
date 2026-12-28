@@ -15,7 +15,7 @@ export function normalizePhoneNumber(raw: string): string | null {
 }
 
 const EMERGENCY = new Set(['111', '112', '113', '117', '118', '119', '122', '125']);
-/** 수신자 부담 접속 번호. 대표번호와 모양이 같아 먼저 막는다. */
+/** 수신자 부담 접속 번호. 15XX·16XX 번호와 모양이 같아 먼저 막는다. */
 const COLLECT = /^(1541|1633|1655|1677|1682)/;
 const ALLOWED: readonly RegExp[] = [
   /^02[2-9]\d{6,7}$/,
