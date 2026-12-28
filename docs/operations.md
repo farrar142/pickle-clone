@@ -209,7 +209,46 @@ flowchart LR
 
 ### 실제 전화
 
-`.env` 의 `PHONE_LINE` 이 `sip` 이면 `deploy.sh` 가 `sip` 프로필의 `livekit-redis`·`livekit-sip` 를 함께 올린다. 값은 [명세 14 §15](spec/14-real-phone.md#15-환경값)와 `.env.example` 에 있다. `PHONE_SIP_TLS_CERT`·`PHONE_SIP_TLS_KEY` 가 둘 다 있으면 `docker-compose.sip-inbound.yml` 을 겹쳐 5061/TCP 를 게시하고, 비면 발신만 한다.
+`.env` 의 `PHONE_LINE` 이 `sip` 이면 `deploy.sh` 가 `sip` 프로필의 `livekit-redis`·`livekit-sip` 를 함께 올린다. `PHONE_SIP_TLS_CERT`·`PHONE_SIP_TLS_KEY` 가 둘 다 있으면 `docker-compose.sip-inbound.yml` 을 겹쳐 5061/TCP 를 게시하고, 비면 발신만 한다. 통화([켜기 전](#켜기-전-2))가 켜져 있어야 한다.
+
+#### 업체 콘솔
+
+[한국AI통신](https://koreaaitel.com/docs/sip-trunk)에서 070 번호를 받는다.
+
+| 곳 | 할 일 | `.env` |
+|---|---|---|
+| 전화번호 → SIP 단말 → 「Credential 추가」 | 허용 번호(ALLOWED NUMBERS)에 내 070 번호를 넣고 발급한다. 비밀번호는 이 화면에서만 보인다 | `domain` → `PHONE_SIP_HOST`, `auth_id` → `PHONE_SIP_USERNAME`, `password` → `PHONE_SIP_PASSWORD` |
+| SIP 단말의 허용 IP | 서버의 나가는 공인 IP(권장) | |
+| 번호 → SIP 엔드포인트 등록 | 도착지 `sip:<내 SIP 도메인>:5061;transport=tls` | |
+| 번호의 인바운드 라우팅 | SIP 로 바꾸고 위 엔드포인트를 고른다 | |
+| SIP 라우팅의 라우트 | 전송 TLS, 「음성 암호화 (SRTP)」 켬, 「외부 SIP 인증 사용」 끔(SRTP 와 함께 쓸 수 없다) | |
+| 부가서비스 → 통화 녹음 | 끔([통화 녹음](https://koreaaitel.com/docs/call-recording)). 켜면 업체가 통화를 저장한다 | |
+| 전화번호 → 번호 상세 → 통화 녹음 | 끔 | |
+
+SIP 업체의 대역은 [네트워크 문서](https://koreaaitel.com/docs/network)에서 받는다. 신호와 음성은 다른 IP 에서 온다. 신호는 `PHONE_SIP_ALLOWED_ADDRESSES`, 음성은 `PHONE_SIP_MEDIA_ADDRESSES` 에 쉼표로 넣는다.
+
+걸어 온 전화를 받으려면 내 SIP 도메인이 서버의 공인 주소로 풀려야 하고, 공인 CA 인증서가 있어야 한다. `PHONE_SIP_TLS_CERT` 에는 중간 인증서까지 든 `fullchain` 파일, `PHONE_SIP_TLS_KEY` 에는 개인 키 파일의 호스트 경로를 넣는다. 인증서를 갱신하면 `docker compose -p pickle-clone restart livekit-sip` 를 실행한다.
+
+#### `.env`
+
+| 키 | 값 |
+|---|---|
+| `PHONE_LINE` | `sip` |
+| `PHONE_CARRIER` | `koreaaitel` |
+| `PHONE_SIP_HOST` · `PHONE_SIP_USERNAME` · `PHONE_SIP_PASSWORD` | 위 발급 값 |
+| `PHONE_SIP_PORT` | 비우면 5061 |
+| `PHONE_SIP_NUMBER` | 내 070 번호 |
+| `PHONE_SIP_PUBLIC_IP` | 서버의 공인 IP |
+| `PHONE_SIP_LIVEKIT_API_KEY` · `PHONE_SIP_LIVEKIT_API_SECRET` | 임의 값. `LIVEKIT_API_KEY` 와 다르게, secret 은 32자 이상 영문·숫자 |
+| `PHONE_SIP_ALLOWED_ADDRESSES` · `PHONE_SIP_MEDIA_ADDRESSES` | 업체의 신호·음성 대역 |
+| `PHONE_SIP_TLS_CERT` · `PHONE_SIP_TLS_KEY` | 걸어 온 전화를 받을 때만 |
+| `PHONE_SIP_RTP_PORTS` | 비우면 `10000-10100` |
+| `PHONE_NUMBER_HASH_KEY` | `openssl rand -hex 32`. 바꾸면 차단 목록이 맞지 않는다 |
+| `PHONE_MONTHLY_MINUTES` · `PHONE_PER_DAY` | 비우면 월 50분, 사용자 하루 3통 |
+| `PHONE_PLAN_NAME` | 업체 요금제 이름 |
+| `PHONE_BILLING_ANCHOR` | 업체 구독 시작 시각(예: `2027-01-05T14:00:00+09:00`). 비우면 매월 1일 |
+
+#### 방화벽
 
 | 방향 | 포트 | 열 곳 |
 |---|---|---|
@@ -217,8 +256,57 @@ flowchart LR
 | 양방향 | RTP `PHONE_SIP_RTP_PORTS`/UDP | 업체 미디어 대역만 |
 | 서버 → 업체 | 5061/TCP, RTP/UDP | |
 
-- Docker 가 게시한 포트는 호스트 방화벽의 입력 규칙을 거치지 않는다. 허용 대역은 `DOCKER-USER` 사슬에 넣는다. 업체 대역은 업체의 네트워크 문서에서 받는다.
-- 업체 콘솔: SIP 라우트의 전송은 TLS, 음성 암호화(SRTP)는 켬. 계정과 번호의 통화 녹음은 끔. 발신 자격증명의 허용 IP 에는 서버의 나가는 공인 IP 를 넣는다.
+클라우드 보안 목록에도 같은 표를 넣는다. Docker 가 게시한 포트는 호스트 방화벽의 입력 규칙을 거치지 않으므로 허용 대역은 `DOCKER-USER` 사슬에 넣는다. 배포 폴더에서 실행한다.
+
+```bash
+get() { sed -n "s/^$1=//p" .env | tail -n 1 | tr -d "\"'" | tr ',' ' '; }
+ports="$(get PHONE_SIP_RTP_PORTS)"; ports="${ports:-10000-10100}"
+dnat=(-m conntrack --ctstate DNAT --ctorigdstport)
+sudo iptables -I DOCKER-USER -p tcp "${dnat[@]}" 5061 -j DROP
+for a in $(get PHONE_SIP_ALLOWED_ADDRESSES); do sudo iptables -I DOCKER-USER -s "$a" -p tcp "${dnat[@]}" 5061 -j RETURN; done
+sudo iptables -I DOCKER-USER -p udp "${dnat[@]}" "${ports/-/:}" -j DROP
+for a in $(get PHONE_SIP_MEDIA_ADDRESSES); do sudo iptables -I DOCKER-USER -s "$a" -p udp "${dnat[@]}" "${ports/-/:}" -j RETURN; done
+```
+
+- `--ctstate DNAT` 은 게시한 포트로 들어온 연결만 잡는다. 서버가 업체로 거는 연결은 막지 않는다.
+- 재부팅하면 사라지므로 Docker 가 뜬 뒤 다시 넣는다. 대역을 바꿀 때는 `sudo iptables -S DOCKER-USER` 로 보고 옛 줄을 `-D` 로 지운 뒤 넣는다.
+- 서버에 공인 IPv6 주소가 있으면 호스트 방화벽에서도 두 포트를 닫는다.
+
+#### 확인
+
+배포한 뒤 저장소 폴더에서 실행한다. 1분 안에 끝나고 전화를 걸지 않으며 `.env` 의 값을 찍지 않는다. `✗` 가 하나라도 있으면 0 이 아닌 값으로 끝난다.
+
+```sh
+sudo bash deploy/check-phone.sh <배포 폴더>/.env
+```
+
+`DOCKER-USER` 는 root 만 읽는다. 업체 통화 녹음은 조회할 수 없어 늘 「확인 못 함」이므로 콘솔에서 본다.
+
+#### 체험에서 확인하는 순서
+
+[7일 체험](https://koreaaitel.com/pricing)은 발신 10분, 동시 통화 2다. 걸어 온 전화는 발신 분을 쓰지 않는다. 체험 동안 `PHONE_MONTHLY_MINUTES=10` 으로 둔다. 통화마다 분을 올려 세고 하루 3통 한도가 있으므로 이틀 넘게 나눠 건다. 모두 통과하기 전에는 사용자에게 열지 않는다.
+
+| 순서 | 확인 | 발신 분 |
+|---|---|---|
+| 0 | 업체 통화 녹음이 꺼져 있다. 콘솔의 과금 주기 시작 시각을 `PHONE_BILLING_ANCHOR` 에 넣는다 | 0 |
+| 1 | 070 으로 걸면 서버가 받는다(인증서, 라우팅, SRTP) | 0 |
+| 2 | 내 휴대전화로 건다. 발신 인증이 되고, 양방향 소리가 나며, 화면에 070 번호가 보인다 | 1 |
+| 3 | 실제 ARS 에서 번호 누르기(DTMF)가 먹는다 | 2 |
+| 4 | 사람 목소리의 인식과 응답 지연 | 2 |
+| 5 | 음성 사서함 판별 | 1 |
+| 6 | 실제 가게에서 첫 말과 침묵 처리 | 2 |
+| 7 | 콘솔의 발신 분과 `check-phone.sh` 의 남은 분을 대조한다. 서버가 센 사용 분이 같거나 많다 | 0 |
+
+남는 2분은 다시 거는 데 쓴다. 050X·15XX 로 걸 때의 요금은 걸지 않고 요금표와 업체 문의로 확인한다.
+
+#### 개인정보 안내
+
+- 서비스의 개인정보 처리 안내에 회선 업체를 적는다. 업체는 발신·수신 기록을 따로 보관하며, 앱에서 지워도 업체 기록은 지워지지 않는다.
+- 상대의 말은 음성 인식과 모델 제공자에게 간다.
+- 통화 녹음은 끈다. 상대에게는 첫 문장에서 AI 통화임을 알린다.
+- 통화 소리는 남기지 않고, 로그에 번호·이름·용건·통화 글을 남기지 않는다.
+
+#### 끄기와 차단
 
 끄려면 `PHONE_LINE` 을 비우고 배포한 뒤 남은 컨테이너를 지운다.
 

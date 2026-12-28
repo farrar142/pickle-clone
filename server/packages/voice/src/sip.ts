@@ -28,7 +28,7 @@ export function createCarrier(name: Carrier['name']): Carrier {
   };
 }
 
-const TRUNK_NAME = 'pickle-outbound';
+export const TRUNK_NAME = 'pickle-outbound';
 
 /** 발신 트렁크를 만들거나 지금 값으로 맞춘다. 여러 번 해도 같다. */
 export async function ensureOutboundTrunk(
