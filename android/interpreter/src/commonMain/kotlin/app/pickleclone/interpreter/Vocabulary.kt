@@ -9,14 +9,17 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import app.pickleclone.designsystem.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -26,6 +29,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextDecoration
 import org.jetbrains.compose.resources.painterResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -53,10 +58,19 @@ sealed interface BundleAction {
     /** 연결 카드의 단추(명세 06). */
     data class OpenConnect(val actionId: String, val provider: String) : BundleAction
 
-    data class ApproveAction(val actionId: String, val version: Int) : BundleAction
+    /** [cardVersion]·[wanted] 는 실제 전화 카드만 싣는다. [wanted] 는 누른 버튼의 때(`now`·`morning`). */
+    data class ApproveAction(val actionId: String, val version: Int, val cardVersion: Int? = null, val wanted: String? = null) : BundleAction
 
     data class DismissAction(val actionId: String, val version: Int) : BundleAction
+
+    /** `http`·`https` 주소만. */
+    data class OpenUrl(val url: String) : BundleAction
 }
+
+/** 번들의 `Switch` 값. 카드 state 가 아니라 화면이 들고 있다. */
+private class Switches(val on: Map<String, Boolean>, val toggle: (String, Boolean) -> Unit, val below: @Composable (String) -> Unit)
+
+private val LocalSwitches = compositionLocalOf { Switches(emptyMap(), { _, _ -> }, {}) }
 
 /** 지금 누를 수 없는 버튼 동작(보낸 답을 기다리는 중). */
 private val LocalBlocked = compositionLocalOf<(BundleAction) -> Boolean> { { false } }
@@ -98,8 +112,10 @@ internal fun ResolvedNode.action(): BundleAction? {
         "approveAction", "dismissAction" -> {
             val actionId = arg("actionId") ?: return null
             val version = (tap.fields["version"] as? Value.Num)?.v?.toInt() ?: return null
-            if (arg("action") == "approveAction") BundleAction.ApproveAction(actionId, version) else BundleAction.DismissAction(actionId, version)
+            if (arg("action") != "approveAction") return BundleAction.DismissAction(actionId, version)
+            BundleAction.ApproveAction(actionId, version, (tap.fields["cardVersion"] as? Value.Num)?.v?.toInt(), arg("when"))
         }
+        "openUrl" -> arg("url")?.takeIf { it.startsWith("https://") || it.startsWith("http://") }?.let { BundleAction.OpenUrl(it) }
         else -> null
     }
 }
@@ -117,9 +133,14 @@ fun BundleView(
     frame: BundleFrame? = null,
     /** 이 화면이 그릴 줄 아는 type. 빼면 그 노드는 `fallback` 을 그린다(옛 앱과 같다). */
     types: Set<String> = KNOWN_TYPES,
+    /** `Switch` 의 켜짐(이름으로). 없으면 꺼짐. */
+    switches: Map<String, Boolean> = emptyMap(),
+    onSwitch: (String, Boolean) -> Unit = { _, _ -> },
+    /** `Switch` 바로 아래에 화면이 더 그릴 것. */
+    belowSwitch: @Composable (String) -> Unit = {},
 ) {
     val resolved = remember(bundle, state, now, types) { resolveBundle(bundle, state, now, types) }
-    resolved?.let { CompositionLocalProvider(LocalBlocked provides blocked, LocalFrame provides frame) { RenderNode(it, onAction, modifier) } }
+    resolved?.let { CompositionLocalProvider(LocalBlocked provides blocked, LocalFrame provides frame, LocalSwitches provides Switches(switches, onSwitch, belowSwitch)) { RenderNode(it, onAction, modifier) } }
 }
 
 /** 색·글꼴·모양·여백은 모두 PickleTheme 토큰에서 읽는다. spacing·size 만 번들이 주는 dp 값이다. */
@@ -138,7 +159,7 @@ fun RenderNode(node: ResolvedNode, onAction: (BundleAction) -> Unit, modifier: M
             // 금액 줄이 있으면 버튼과의 사이는 금액이 가른다.
             if (table && frame?.ask == true && !node.hasAmount()) Rule()
         }
-        "PeerActions", "PendingActions", "PhoneActions" -> Column(modifier, verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.cardGap)) { Children(node, onAction) }
+        "PeerActions", "PendingActions", "PhoneActions", "RealPhoneActions" -> Column(modifier, verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.cardGap)) { Children(node, onAction) }
         "Row" -> {
             val amount = node.children?.any { it.str("style") == "amount" } == true
             if (frame?.ask == true && amount) Rule()
@@ -166,8 +187,15 @@ fun RenderNode(node: ResolvedNode, onAction: (BundleAction) -> Unit, modifier: M
                 verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.cardGap),
             ) { Children(node, onAction) }
         }
+        "Switch" -> Column(modifier) {
+            BundleSwitch(node, Modifier)
+            LocalSwitches.current.below(node.str("name"))
+        }
         "Text" -> {
             val text = node.str("text")
+            val tap = node.action()
+            @Suppress("NAME_SHADOWING")
+            val modifier = if (tap != null) modifier.clickable { onAction(tap) } else modifier
             // 머리띠로 옮긴 글은 빈 줄을 남기지 않는다.
             if (text.isNotEmpty() || frame == null) when (node.str("style")) {
                 "title" -> Text(text, modifier, style = if (frame != null) MaterialTheme.typography.titleLarge else MaterialTheme.typography.titleMedium)
@@ -177,6 +205,9 @@ fun RenderNode(node: ResolvedNode, onAction: (BundleAction) -> Unit, modifier: M
                 "resultNo" -> ResultLine(ResultKind.Declined, text, modifier)
                 "resultFail" -> ResultLine(ResultKind.Failed, text, modifier)
                 "caption" -> Text(text, modifier, style = if (LocalPair.current) MaterialTheme.typography.bodyLarge else MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                "link" -> Text(text, modifier, style = MaterialTheme.typography.bodyLarge.copy(textDecoration = TextDecoration.Underline), color = MaterialTheme.colorScheme.primary)
+                // 번호는 줄을 바꾸지 않는다.
+                "number" -> Text(text, modifier, style = MaterialTheme.typography.titleMedium, softWrap = false, maxLines = 1)
                 "negative" -> Text(text, modifier, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
                 else -> Text(
                     text,
@@ -236,6 +267,22 @@ fun RenderNode(node: ResolvedNode, onAction: (BundleAction) -> Unit, modifier: M
                 }
             }
         }
+    }
+}
+
+/** 켜고 끄는 줄. 줄 어디를 눌러도 바뀐다. */
+@Composable
+private fun BundleSwitch(node: ResolvedNode, modifier: Modifier) {
+    val switches = LocalSwitches.current
+    val name = node.str("name")
+    val checked = switches.on[name] == true
+    Row(
+        modifier.fillMaxWidth().heightIn(min = PickleTheme.sizes.touchTarget).toggleable(value = checked, role = Role.Switch) { switches.toggle(name, it) },
+        horizontalArrangement = Arrangement.spacedBy(PickleTheme.spacing.md),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(node.str("text"), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+        Switch(checked = checked, onCheckedChange = null)
     }
 }
 

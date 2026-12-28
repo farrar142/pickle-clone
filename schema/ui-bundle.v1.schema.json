@@ -37,7 +37,9 @@
         { "if": { "properties": { "type": { "const": "PeerActions" } } }, "then": { "$ref": "#/$defs/PeerActions" } },
         { "if": { "properties": { "type": { "const": "PendingActions" } } }, "then": { "$ref": "#/$defs/PendingActions" } },
         { "if": { "properties": { "type": { "const": "PhoneActions" } } }, "then": { "$ref": "#/$defs/PhoneActions" } },
-        { "if": { "properties": { "type": { "const": "PhoneQuestion" } } }, "then": { "$ref": "#/$defs/PhoneQuestion" } }
+        { "if": { "properties": { "type": { "const": "PhoneQuestion" } } }, "then": { "$ref": "#/$defs/PhoneQuestion" } },
+        { "if": { "properties": { "type": { "const": "RealPhoneActions" } } }, "then": { "$ref": "#/$defs/RealPhoneActions" } },
+        { "if": { "properties": { "type": { "const": "Switch" } } }, "then": { "$ref": "#/$defs/Switch" } }
       ]
     },
     "leafCommon": {
@@ -107,7 +109,18 @@
           "properties": {
             "action": { "enum": ["approveAction", "dismissAction"] },
             "actionId": { "type": "string" },
-            "version": { "type": ["string", "integer"] }
+            "version": { "type": ["string", "integer"] },
+            "cardVersion": { "type": "integer" },
+            "when": { "type": "string" }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["action", "url"],
+          "additionalProperties": false,
+          "properties": {
+            "action": { "const": "openUrl" },
+            "url": { "type": "string" }
           }
         },
         {
@@ -144,6 +157,18 @@
       "allOf": [{ "$ref": "#/$defs/containerCommon" }],
       "unevaluatedProperties": false
     },
+    "RealPhoneActions": {
+      "description": "실제 전화 확인 카드의 버튼 묶음. Column 처럼 그린다. 모르는 앱은 fallback 글을 보인다.",
+      "allOf": [{ "$ref": "#/$defs/containerCommon" }],
+      "unevaluatedProperties": false
+    },
+    "Switch": {
+      "description": "켜고 끄는 줄. 처음은 꺼짐이고, 값은 카드 state 가 아니라 승인 요청에 `name` 으로 실린다.",
+      "allOf": [{ "$ref": "#/$defs/leafCommon" }],
+      "required": ["name", "text"],
+      "properties": { "name": { "type": "string" }, "text": { "type": "string" } },
+      "unevaluatedProperties": false
+    },
     "PhoneQuestion": {
       "description": "연습 전화의 주인 질문 답 칸. 앱이 네이티브로 그린다. 값은 모두 카드 state 를 가리키는 식이다.",
       "allOf": [{ "$ref": "#/$defs/leafCommon" }],
@@ -176,9 +201,10 @@
       "properties": {
         "text": { "type": "string" },
         "style": {
-          "description": "amount: 버튼 위의 큰 금액. resultAnswered: 하겠다고 답했을 뿐 끝난 것이 아니다(완료 표시를 쓰지 않는다). resultOk: 실제로 끝났다. resultNo: 하지 않았다. resultFail: 하지 못했다. 모르는 앱은 본문 글로 그린다.",
-          "enum": ["title", "body", "caption", "negative", "amount", "resultAnswered", "resultOk", "resultNo", "resultFail"]
-        }
+          "description": "amount: 버튼 위의 큰 금액. resultAnswered: 하겠다고 답했을 뿐 끝난 것이 아니다(완료 표시를 쓰지 않는다). resultOk: 실제로 끝났다. resultNo: 하지 않았다. resultFail: 하지 못했다. link: 누르면 열리는 글. number: 줄을 바꾸지 않는 번호. 모르는 앱은 본문 글로 그린다.",
+          "enum": ["title", "body", "caption", "negative", "amount", "resultAnswered", "resultOk", "resultNo", "resultFail", "link", "number"]
+        },
+        "onTap": { "$ref": "#/$defs/onTap" }
       },
       "unevaluatedProperties": false
     },

@@ -1,0 +1,201 @@
+package app.pickleclone
+
+import android.app.Application
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.unit.dp
+import app.pickleclone.designsystem.PickleTheme
+import app.pickleclone.interpreter.KNOWN_TYPES
+import app.pickleclone.interpreter.ResolvedNode
+import app.pickleclone.interpreter.parseBundle
+import app.pickleclone.interpreter.resolveBundle
+import app.pickleclone.interpreter.toValue
+import app.pickleclone.protocol.ProactiveServer
+import app.pickleclone.protocol.ServerEvent
+import app.pickleclone.protocol.StoredSession
+import app.pickleclone.push.PushNotifier
+import app.pickleclone.ui.LocalNotifier
+import app.pickleclone.ui.MyTab
+import app.pickleclone.ui.NotificationSetting
+import app.pickleclone.ui.PermissionUi
+import app.pickleclone.ui.call.PhoneRecordScreen
+import app.pickleclone.ui.proactive.LocalProactive
+import app.pickleclone.ui.proactive.ProactiveCard
+import app.pickleclone.ui.proactive.ProactiveUi
+import app.pickleclone.ui.proactive.proactiveCardFor
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import java.io.File
+
+/** 실제 전화의 확인 카드·기록·「내 전화번호」(명세 14 §6.4·§17·§18.2). 그림은 폴더를 줄 때만 남긴다. */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [35], application = Application::class, qualifiers = "w360dp-h800dp-xhdpi")
+class PhoneRealTest {
+    @get:Rule
+    val rule = createAndroidComposeRule<ComponentActivity>()
+
+    private val server = FakeServer()
+    private val harness = Harness(server).also { it.store.save(StoredSession("access", "refresh", "u1")) }
+    private val proactive = ProactiveServer(harness.api, harness.sessions, MutableSharedFlow<ServerEvent.Proactive>(extraBufferCapacity = 4))
+
+    @After
+    fun down() = server.shutdown()
+
+    private val bundle = parseBundle(File(System.getProperty("pickle.fixtures")!!, "bundles/phone-call-card-3.bundle.json").readText())!!
+    private val state = Json.parseToJsonElement(
+        """{"actionId":"a1","version":0,"title":"전화 걸기","name":"바른치과","number":"02-1234-5678","sourceTitle":"바른치과 안내","sourceUrl":"https://example.com/dental",
+        "rows":[{"label":"용건","value":"예약 · 검진"},{"label":"확정해도 되는 것","value":"3월 7일 (토) 오후 3시 · 2명"},{"label":"알려 줄 것","value":"이름"}],
+        "warning":null,"when":"now","approveLabel":"걸기","status":"open","statusText":null}""",
+    ).jsonObject.toValue()
+
+    private fun show(content: @Composable () -> Unit) = rule.setContent {
+        PickleTheme {
+            CompositionLocalProvider(LocalProactive provides ProactiveUi(server = proactive), LocalNotifier provides PushNotifier(LocalContext.current)) {
+                Surface(Modifier.fillMaxSize()) { content() }
+            }
+        }
+    }
+
+    private fun card() = show {
+        androidx.compose.foundation.layout.Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp)) {
+            proactiveCardFor("phone-call-card")!!(ProactiveCard(bundle, state, "2026-03-02T05:00:00.000Z") { true })
+        }
+    }
+
+    private fun await(text: String) = rule.waitUntil(5_000) {
+        rule.waitForIdle()
+        rule.onAllNodes(hasText(text, substring = true)).fetchSemanticsNodes().isNotEmpty()
+    }
+
+    private fun awaitRequest(method: String, path: String) = rule.waitUntil(5_000) {
+        rule.waitForIdle()
+        server.requests.any { it.method == method && it.path == path }
+    }
+
+    private fun body(method: String, path: String) = server.requests.last { it.method == method && it.path == path }.body.clone().readUtf8()
+
+    private fun shot(name: String) {
+        val dir = System.getProperty("pickle.screenshotDir").orEmpty()
+        if (dir.isEmpty()) return
+        rule.waitForIdle()
+        val view = rule.activity.window.decorView
+        val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+        view.draw(Canvas(bitmap))
+        File(dir).mkdirs()
+        File(dir, "$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
+    private fun texts(node: ResolvedNode): List<Pair<String, String>> =
+        listOf(node.type to (node.props["text"]?.let { (it as? app.pickleclone.interpreter.Value.Str)?.v } ?: "")) + node.children.orEmpty().flatMap(::texts)
+
+    @Test
+    fun 지난_앱은_버튼_없이_업데이트_안내만_보인다() {
+        val old = texts(resolveBundle(bundle, state, "2026-03-02T05:00:00.000Z", KNOWN_TYPES - "RealPhoneActions" - "Switch")!!)
+        assertEquals(emptyList<Pair<String, String>>(), old.filter { it.first == "Button" || it.first == "Switch" })
+        assertEquals(1, old.count { it.second == "앱을 업데이트하면 걸 수 있어요" })
+    }
+
+    @Test
+    fun 누르면_카드_판과_내_번호_선택과_때를_함께_보낸다() {
+        server.on("POST", "/v1/actions/a1/approve", "{}")
+        card()
+        await("02-1234-5678")
+        shot("phone-real-card")
+        rule.onNodeWithText("걸기").performScrollTo().performClick()
+        awaitRequest("POST", "/v1/actions/a1/approve")
+        assertEquals("""{"version":0,"cardVersion":3,"shareNumber":false,"when":"now"}""", body("POST", "/v1/actions/a1/approve"))
+    }
+
+    @Test
+    fun 번호를_알려_주려면_그_자리에서_저장해야_걸_수_있다() {
+        server.on("GET", "/v1/me/phone", """{"number":null}""")
+        server.on("PUT", "/v1/me/phone", """{"number":"010-1234-5678"}""")
+        server.on("POST", "/v1/actions/a1/approve", "{}")
+        card()
+        rule.onNodeWithText("내 번호를 알려 줘도 돼요").performScrollTo().performClick()
+        await("저장")
+        rule.onNodeWithText("걸기").assertIsNotEnabled()
+        rule.onNode(hasSetTextAction()).performScrollTo().performTextInput("01012345678")
+        shot("phone-real-card-number-input")
+        rule.onNodeWithText("저장").performScrollTo().performClick()
+        await("010-1234-5678")
+        shot("phone-real-card-shared")
+        rule.onNodeWithText("걸기").performScrollTo().performClick()
+        awaitRequest("POST", "/v1/actions/a1/approve")
+        assertEquals("""{"version":0,"cardVersion":3,"shareNumber":true,"when":"now"}""", body("POST", "/v1/actions/a1/approve"))
+    }
+
+    private fun record(status: String, extra: String = "", rows: String = "", lines: String = "") {
+        server.on(
+            "GET", "/v1/phone-calls/p1",
+            """{"phoneCall":{"id":"p1","label":"바른치과","status":"$status","practice":false,"number":"02-1234-5678","source":{"kind":"user"},"createdAt":"2026-03-02T05:00:00.000Z"$extra},
+            "rows":[{"label":"용건","value":"예약 · 검진"},{"label":"확정해도 되는 것","value":"2명"}$rows],"lines":[$lines]}""",
+        )
+        show { PhoneRecordScreen("p1") {} }
+        await("02-1234-5678")
+    }
+
+    @Test
+    fun 예약된_전화는_시각을_보이고_취소한다() {
+        server.on("POST", "/v1/phone-calls/p1/end", "{}")
+        record("scheduled", ""","scheduledAt":"2026-03-02T23:00:00.000Z"""")
+        rule.onNodeWithText("전화 대행").assertExists()
+        rule.onNodeWithText("예약됨").assertExists()
+        rule.onNodeWithText("에 걸어요", substring = true).assertExists()
+        rule.onNodeWithText("직접 적어 준 번호").assertExists()
+        shot("phone-real-record-scheduled")
+        rule.onNodeWithText("취소").performClick()
+        awaitRequest("POST", "/v1/phone-calls/p1/end")
+    }
+
+    @Test
+    fun 끝난_전화는_결과를_보이고_다시_걸기는_한_번만_카드를_올린다() {
+        server.on("POST", "/v1/phone-calls/p1/redial", "{}")
+        record("completed", rows = """,{"label":"결과","value":"예약했다고 답했어요"}""", lines = """{"seq":1,"speaker":"pickle","text":"안녕하세요","createdAt":"2026-03-02T05:00:00.000Z"}""")
+        rule.onNodeWithText("예약했다고 답했어요").assertExists()
+        shot("phone-real-record-completed")
+        rule.onNodeWithText("다시 걸기").performClick()
+        await("채팅에 카드를 올렸어요")
+        rule.onNodeWithText("다시 걸기").assertIsNotEnabled()
+        assertEquals(1, server.count("/v1/phone-calls/p1/redial"))
+    }
+
+    @Test
+    fun 설정에서_저장한_내_번호를_지운다() {
+        server.on("GET", "/v1/me/phone", """{"number":"010-1234-5678"}""")
+        server.on("DELETE", "/v1/me/phone", "{}")
+        show { MyTab({}, { emptyList() }, NotificationSetting(), "콩이", PermissionUi(), onTalk = {}, startPage = "MyNumber") }
+        await("010-1234-5678")
+        shot("phone-my-number")
+        rule.onNodeWithText("삭제").performClick()
+        awaitRequest("DELETE", "/v1/me/phone")
+    }
+}

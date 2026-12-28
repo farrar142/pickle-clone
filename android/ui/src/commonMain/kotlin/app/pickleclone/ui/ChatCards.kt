@@ -189,7 +189,7 @@ internal fun CardRow(item: ChatItem, state: ChatState, ui: CardsUi) {
             }
             is BundleAction.OpenPeer -> ui.peer.onOpen(action.errandId)
             // 여섯째 조각의 단추는 그 카드의 파일(`ui/proactive`)이 받는다.
-            is BundleAction.OpenConnect, is BundleAction.ApproveAction, is BundleAction.DismissAction -> Unit
+            is BundleAction.OpenConnect, is BundleAction.ApproveAction, is BundleAction.DismissAction, is BundleAction.OpenUrl -> Unit
         }
     }
     val blocked: (BundleAction) -> Boolean = {

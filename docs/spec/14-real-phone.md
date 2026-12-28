@@ -490,7 +490,7 @@ interface PhoneLine {
 | `phone_blocks` | 새로. `number_hash`(HMAC), `evidence`(거절로 판정한 말, 운영자만 보고 90일 뒤 비움, 제안), `created_at` |
 | `phone_inbound` | 새로. `id`, `user_id`(null 가능), `sip_call_id`(unique), `phone_call_id`(대응한 발신), `number`(숨김이면 null), `started_at`, `ended_at` |
 | `phone_inbound_lines` | 새로. 07 의 `phone_lines` 와 같은 모양 |
-| `user_phone` | 새로. 사용자의 「내 전화번호」. 보관함과 같은 방식으로 암호화(제안) |
+| `user_phone` | 새로. 사용자의 「내 전화번호」. 서버 열쇠(번호 해시 키에서 따로 끌어냄)로 암호화한다. 걸 때 서버가 읽어야 해서 보관함은 쓰지 않는다 |
 | `calls` | 걸어 온 전화는 `kind = 'inbound'`, 사용자 없음이 가능 |
 
 통수와 걸어 온 전화의 대응은 기록을 지워도 맞아야 하므로, 지울 때 `number` 는 비우고 `number_hash`·`dialed_at` 은 남긴다. 그 전화에 대응한 `phone_inbound` 의 번호·글과 채팅 말풍선은 함께 지운다.

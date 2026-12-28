@@ -91,6 +91,15 @@ import app.pickleclone.ui.resources.my_terms
 import app.pickleclone.ui.resources.my_usage_limit
 import app.pickleclone.ui.resources.my_visibility
 import app.pickleclone.ui.resources.my_widget
+import app.pickleclone.ui.resources.phone_delete
+import app.pickleclone.ui.resources.phone_my_number
+import app.pickleclone.ui.resources.phone_my_number_failed
+import app.pickleclone.ui.call.MyNumberInput
+import app.pickleclone.ui.proactive.LocalProactive
+import app.pickleclone.protocol.ProactiveServer
+import app.pickleclone.protocol.MyPhoneNumber
+import app.pickleclone.protocol.myPhoneNumber
+import app.pickleclone.protocol.deleteMyPhoneNumber
 import app.pickleclone.ui.resources.notifications_device_off
 import app.pickleclone.ui.resources.notifications_error
 import app.pickleclone.ui.resources.notifications_peer
@@ -131,6 +140,7 @@ private enum class MyPage(val title: StringResource, val parent: MyPage? = null)
     Facts(Res.string.my_facts),
     Blocked(Res.string.my_blocked),
     Pcs(Res.string.my_pcs),
+    MyNumber(Res.string.phone_my_number),
 }
 
 /** 금고가 있어야 열리는 화면. */
@@ -140,7 +150,7 @@ private val VAULT_PAGES = setOf(MyPage.ConnectedApps, MyPage.Payments, MyPage.Se
 private val PEER_PAGES = setOf(MyPage.Never, MyPage.Facts, MyPage.Blocked)
 
 /** 서버가 아직 주지 않으면 줄 자체를 숨기는 것(기능이 없던 때의 목록에 없던 줄). */
-private val HIDDEN_UNTIL_READY = setOf(MyPage.Never, MyPage.Facts, MyPage.Pcs)
+private val HIDDEN_UNTIL_READY = setOf(MyPage.Never, MyPage.Facts, MyPage.Pcs, MyPage.MyNumber)
 
 /** 그 기능이 [LocalNotYet] 에 있으면 줄째 감춘다. 알림은 원격 푸시가 없어 받지 못한다. */
 private fun needs(page: MyPage): NotYet? = when (page) {
@@ -175,6 +185,7 @@ private val MY_SECTIONS: List<Pair<StringResource, List<Pair<StringResource, MyP
     ),
     Res.string.my_section_account to listOf(
         Res.string.my_account to MyPage.Account,
+        Res.string.phone_my_number to MyPage.MyNumber,
         Res.string.my_notifications to MyPage.Notifications,
         Res.string.my_privacy to MyPage.Privacy,
     ),
@@ -213,6 +224,9 @@ fun MyTab(
     var peerPages by remember { mutableStateOf(emptySet<MyPage>()) }
     val pcs = LocalPcs.current
     var pcsServed by remember { mutableStateOf(false) }
+    val server = LocalProactive.current.server
+    // 실제 전화를 켠 서버만 「내 전화번호」를 둔다.
+    var numberServed by rememberSaveable { mutableStateOf(false) }
     val account = LocalAccountLogin.current
     val back = {
         val open = editing
@@ -249,7 +263,17 @@ fun MyTab(
                     }
                 }
             }
-            MyList(vaultOn, if (pcsServed) peerPages + MyPage.Pcs else peerPages) { page = it }
+            if (server != null) {
+                LaunchedEffect(server) {
+                    when (server.sessions.authorized { server.api.myPhoneNumber(it) }) {
+                        is ApiResult.Ok -> numberServed = true
+                        is ApiResult.Failure -> numberServed = false
+                        is ApiResult.NetworkError -> Unit
+                    }
+                }
+            }
+            val served = peerPages + listOfNotNull(MyPage.Pcs.takeIf { pcsServed }, MyPage.MyNumber.takeIf { numberServed })
+            MyList(vaultOn, served) { page = it }
         }
         else -> SubPage(
             when {
@@ -282,6 +306,7 @@ fun MyTab(
                         }
                     }
                 }
+                MyPage.MyNumber -> if (server != null) MyNumberPage(server)
                 MyPage.Login -> if (account != null) AccountLoginPage(account)
                 MyPage.Devices -> DeviceList(loadDevices, onSignOut)
                 MyPage.Privacy -> {
@@ -301,6 +326,40 @@ fun MyTab(
                 MyPage.Secrets -> if (vault != null) DeviceLocked(stringResource(p.title), onDenied = { back() }) { SecretItems(vault, editing) { editing = it } }
                 else -> Unit
             }
+        }
+    }
+}
+
+/** 저장한 번호를 보이고 바꾸거나 지운다. */
+@Composable
+private fun MyNumberPage(server: ProactiveServer) {
+    var attempt by remember { mutableIntStateOf(0) }
+    var loaded by remember { mutableStateOf<MyPhoneNumber?>(null) }
+    var failed by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(attempt) {
+        failed = false
+        when (val r = server.sessions.authorized { server.api.myPhoneNumber(it) }) {
+            is ApiResult.Ok -> loaded = r.value
+            else -> failed = true
+        }
+    }
+    val current = loaded
+    Box(Modifier.fillMaxSize()) {
+        when {
+            current != null -> Column(Modifier.fillMaxWidth().padding(PickleTheme.spacing.screenHorizontal), verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.sm)) {
+                MyNumberInput(server, initial = current.number.orEmpty()) { loaded = MyPhoneNumber(it) }
+                if (current.number != null) {
+                    PickleButton(
+                        stringResource(Res.string.phone_delete),
+                        { scope.launch { if (server.sessions.authorized { server.api.deleteMyPhoneNumber(it) } is ApiResult.Ok) loaded = MyPhoneNumber() } },
+                        Modifier.fillMaxWidth(),
+                        ButtonKind.TextDanger,
+                    )
+                }
+            }
+            failed -> LoadFailed(stringResource(Res.string.phone_my_number_failed), { attempt++ })
+            else -> Progress(Modifier.align(Alignment.Center))
         }
     }
 }
