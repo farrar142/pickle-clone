@@ -88,8 +88,9 @@ export async function takeover({ client, shop, live, tcp, fps, signal, pageOptio
 
     const page = await browser.newPage({ viewport: { width: 1280, height: 720 }, ...pageOptions });
     await page.addInitScript(spy, tcp);
-    await page.goto(view.url).catch(() => {
-      throw new Error('live 화면이 열리지 않는다');
+    await page.goto(view.url).catch((e) => {
+      // 주소에는 열쇠가 실릴 수 있어 오류의 종류만 남긴다.
+      throw new Error(`live 화면이 열리지 않는다(${/net::\w+|Timeout \d+ms|Target [\w ]*closed/.exec(e.message)?.[0] ?? e.name})`);
     });
     await page.waitForFunction(() => document.querySelector('video').getVideoPlaybackQuality().totalVideoFrames > 5, null, { timeout: 30_000 }).catch(async () => {
       const seen = await page.evaluate(() => `${window.probe.states.join(',') || '말 없음'} · ${window.probe.peers.at(-1)?.iceConnectionState ?? '연결 없음'}`);
