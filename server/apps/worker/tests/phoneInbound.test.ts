@@ -6,7 +6,7 @@ import { asc, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { ModelRouter } from '@pickle/agent';
 import { calls, cards, messages, pendingActions, phoneBlocks, phoneCalls, phoneInbound, phoneInboundLines, phoneUsage, users } from '@pickle/db';
-import { acceptInbound, phoneNumberHash } from '@pickle/events';
+import { acceptInbound, eraseInbound, phoneNumberHash } from '@pickle/events';
 import { loadPhoneSettings } from '@pickle/protocol';
 import { LoopbackTransport, StubSpeechToText, StubTextToSpeech } from '@pickle/voice/testing';
 import { PhraseCache, type AgentDeps } from '../src/voice/agent.js';
@@ -119,6 +119,31 @@ describe('걸어 온 전화', () => {
   });
 });
 
+describe('받는 중에', () => {
+  it('들어가기 전에 상대가 나갔으면 기다리지 않고 자리를 놓는다', async () => {
+    const c = await arrive();
+    const transport = new LoopbackTransport();
+    const clock = new ManualClock();
+    const deps = { db: e.t.db, redis: e.redis, now: () => DAY_TIME, queues: e.queues, clock, transport, speech: () => ({ stt: new StubSpeechToText(), tts: new StubTextToSpeech() }), detector: () => loudness } as unknown as AgentDeps;
+    // 시계를 당기지 않아도 끝난다.
+    await runInbound(deps, { callId: c.callId }, new AbortController().signal);
+    expect((await e.t.db.select().from(calls).where(eq(calls.id, c.callId)))[0]!.status).toBe('ended');
+    expect((await e.t.db.select().from(phoneUsage).where(eq(phoneUsage.callId, c.callId)))[0]!.billedMinutes).toBe(0);
+  });
+
+  it('지운 뒤의 말은 남기지 않는다', async () => {
+    const c = await answered([textReply('네.'), toolReply([{ id: 't3', name: 'end_call', input: { outcome: 'refused' } }])], () => ({ ok: true }));
+    await c.say('첫 말');
+    await vi.waitFor(async () => expect(await c.said()).toContain('pickle:네.'));
+    const { phoneCallId } = await row(c.callId);
+    await e.t.db.transaction((tx) => eraseInbound(tx, c.userId, { phoneCallId: phoneCallId! }));
+    await c.listening();
+    await c.say('지운 뒤에 한 말');
+    await c.running;
+    expect(await c.said()).toEqual([]);
+  });
+});
+
 describe('말풍선과 알림', () => {
   async function ended() {
     const call = await arrive();
@@ -138,7 +163,7 @@ describe('말풍선과 알림', () => {
     const c = await ended();
     expect((await sweep(NIGHT)).filter(([u]) => u === c.userId)).toEqual([]);
     const [body, ...more] = await posted(c.userId);
-    expect([more.length, body!.text, body!.record]).toEqual([0, '치과(으)로 저장한 번호에서 전화가 왔어요.\n전할 말: 내일 오후로 바꿔 주세요', '[기록] 걸려 온 전화 · 치과']);
+    expect([more.length, body!.text, body!.record]).toEqual([0, '「치과」 번호로 걸려 온 전화예요. 누가 걸었는지는 확인되지 않았어요.\n남긴 말: 내일 오후로 바꿔 주세요', '[기록] 걸려 온 전화 · 치과']);
     expect((await sweep(DAY_TIME)).filter(([u]) => u === c.userId)).toHaveLength(1);
     expect((await sweep(DAY_TIME)).filter(([u]) => u === c.userId)).toHaveLength(0);
     expect(await posted(c.userId)).toHaveLength(1);

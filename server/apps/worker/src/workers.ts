@@ -6,7 +6,7 @@ import type { ObjectStore } from '@pickle/storage';
 import type { LoginStateStore, SecretVault } from '@pickle/vault';
 import type { ResumeQueue } from './interrupt.js';
 import { NO_PEER_TASKS, PC_ONLINE_CHANNEL, subscriberConnection, patchCard, preemptChannel, type PeerDeps, type PcOnline, type Speaker, type TaskCardState } from '@pickle/events';
-import { LlmNotConfiguredError, withModelPurpose, type ModelRouter } from '@pickle/agent';
+import { errorKind, LlmNotConfiguredError, withModelPurpose, type ModelRouter } from '@pickle/agent';
 import { createPeerQueues, DEFAULT_PREFIX, QUEUE_CHAT, QUEUE_COMPUTER, QUEUE_PC, QUEUE_PEER, QUEUE_NOTICE, QUEUE_PEER_NOTIFY, QUEUE_SETUP, QUEUE_CONNECT, QUEUE_READ, QUEUE_PHONE, QUEUE_SCHEDULE, QUEUE_SYNC, QUEUE_AUTOMATIONS, type AutomationJob, type ConnectJob, type ReadJob, type PhoneJob, type ScheduleJob, type SyncJob, type ChatJob, type ComputerJob, type PeerJob, type NoticeJob, type PeerNotifyJob, type SetupJob } from '@pickle/queues';
 import { runPhoneJob } from './voice/feature.js';
 import { unavailableComputer, type ComputerProvider } from './computer.js';
@@ -358,7 +358,7 @@ export function startWorkers(o: WorkersOptions): Workers {
   const featureWorker = <J>(name: string, concurrency: number, process: (data: J) => Promise<void>): Worker<J> => {
     const w = new Worker<J>(name, counted(async (job: Job<J>) => withModelPurpose(name, () => process(job.data))), { connection: o.redis.duplicate(), prefix, concurrency });
     w.on('error', (err) => console.error('[worker]', err));
-    w.on('failed', (job, err) => console.error('[worker] 작업 실패', { queue: name, data: job?.data }, err));
+    w.on('failed', (job, err) => console.error('[worker] 작업 실패', { queue: name, data: job?.data }, name === QUEUE_PHONE ? errorKind(err) : err));
     return w;
   };
   const featureWorkers = features

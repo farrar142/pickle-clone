@@ -12,9 +12,9 @@ export function inboundText(label: string, said: string[], refused: boolean): st
   const words = [...said.join(' ')];
   const heard = words.length > INBOUND_LIMITS.textMax ? `${words.slice(0, INBOUND_LIMITS.textMax - 1).join('')}…` : words.join('');
   return [
-    `${label}(으)로 저장한 번호에서 전화가 왔어요.`,
-    heard ? `전할 말: ${heard}` : '남긴 말은 없어요.',
-    refused ? '다시 전화하지 말라고 했어요.' : '',
+    `「${label}」 번호로 걸려 온 전화예요. 누가 걸었는지는 확인되지 않았어요.`,
+    heard ? `남긴 말: ${heard}` : '남긴 말은 없어요.',
+    refused ? '「다시 전화하지 말라」는 말이 있었어요.' : '',
   ]
     .filter(Boolean)
     .join('\n');
@@ -68,7 +68,7 @@ export async function sweepInbound(deps: Deps): Promise<void> {
   }
   for (const [userId, list] of notices) {
     const last = list.at(-1)!;
-    const body = list.length === 1 ? `${last.label}에게서 전화가 왔어요.` : `걸려 온 전화가 ${list.length}통 있어요.`;
+    const body = list.length === 1 ? `「${last.label}」 번호로 전화가 걸려 왔어요.` : `걸려 온 전화가 ${list.length}통 있어요.`;
     await deps.push.sendNotice?.(userId, { type: 'phone', phoneCallId: last.id, title: REAL_PHONE_TITLE, body });
   }
 }
