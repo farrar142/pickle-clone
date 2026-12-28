@@ -1,8 +1,8 @@
 // 실제 전화의 확인 카드·승인·내 번호·다시 걸기(명세 14 §6.4·§14·§18.2). 실제 발신은 없다.
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { cards, pendingActions, phoneCalls, userPhone } from '@pickle/db';
-import { insertRealPhoneCallCard, readMyPhoneNumber } from '@pickle/events';
+import { cards, pendingActions, phoneCalls, phoneUsage, userPhone } from '@pickle/db';
+import { blockPhoneNumber, insertRealPhoneCallCard, phoneNumberHash, readMyPhoneNumber, unblockPhoneNumber } from '@pickle/events';
 import { loadCallSettings } from '@pickle/protocol';
 import { LoopbackTransport, StubVoiceGateway } from '@pickle/voice/testing';
 import { bearer, createHarness, newSession, type Harness } from './helpers.js';
@@ -34,7 +34,7 @@ describe('실제 전화 API', () => {
   const asked = async (userId: string) => {
     const [p] = await h.t.db
       .insert(phoneCalls)
-      .values({ userId, practice: false, kind: 'book', label: '바른치과', purpose: '검진 예약', number: '0212345678', numberSource: 'user', terms: { people: 2 }, status: 'awaiting_approval' })
+      .values({ userId, practice: false, kind: 'book', label: '바른치과', purpose: '검진 예약', number: '0223456789', numberSource: 'user', terms: { people: 2 }, status: 'awaiting_approval' })
       .returning();
     await h.t.db.transaction((tx) => insertRealPhoneCallCard(tx, { userId, phoneCallId: p!.id, now: new Date(h.clock.now) }));
     const [a] = await h.t.db.select().from(pendingActions).where(eq(pendingActions.userId, userId));
@@ -72,7 +72,7 @@ describe('실제 전화 API', () => {
     expect(await cardState(actionId)).toMatchObject({ version: 1, when: 'morning', approveLabel: '아침 8시에 걸기', status: 'open' });
     expect((await me.call('POST', `/v1/actions/${actionId}/approve`, { version: 1, cardVersion: 3, shareNumber: false, when: 'morning' })).statusCode).toBe(204);
     expect(await row(phoneId)).toMatchObject({ status: 'scheduled', scheduledAt: new Date('2026-03-03T08:00:00+09:00') });
-    expect((await me.call('GET', `/v1/phone-calls/${phoneId}`)).json().phoneCall).toMatchObject({ practice: false, number: '02-1234-5678', scheduledAt: '2026-03-02T23:00:00.000Z' });
+    expect((await me.call('GET', `/v1/phone-calls/${phoneId}`)).json().phoneCall).toMatchObject({ practice: false, number: '02-2345-6789', scheduledAt: '2026-03-02T23:00:00.000Z' });
     expect((await me.call('POST', `/v1/phone-calls/${phoneId}/end`)).statusCode).toBe(204);
     expect((await me.call('POST', `/v1/phone-calls/${phoneId}/end`)).statusCode).toBe(204);
     expect((await row(phoneId)).status).toBe('cancelled');
@@ -93,6 +93,28 @@ describe('실제 전화 API', () => {
     expect((await row(phoneId)).shareNumber).toBe(true);
     expect((await me.call('DELETE', '/v1/me/phone')).statusCode).toBe(204);
     expect((await me.call('GET', '/v1/me/phone')).json()).toEqual({ number: null });
+  });
+
+  it('누를 때 남은 분이나 차단에 걸리면 카드를 닫지 않고 까닭을 보인다', async () => {
+    const me = await user(DAY);
+    const { phoneId, actionId } = await asked(me.id);
+    const body = { version: 0, cardVersion: 3, shareNumber: false, when: 'now' };
+    const hash = phoneNumberHash('0223456789', 'test-hash-key');
+    await blockPhoneNumber(h.t.db, hash, null, new Date(DAY));
+    const blocked = (await me.call('POST', `/v1/actions/${actionId}/approve`, body)).json().error;
+    expect(blocked.code).toBe('phone_refused');
+    expect(await cardState(actionId)).toMatchObject({ version: 0, status: 'open', warning: blocked.message });
+    await unblockPhoneNumber(h.t.db, hash);
+
+    const [used] = await h.t.db
+      .insert(phoneUsage)
+      .values({ callId: crypto.randomUUID(), phoneCallId: phoneId, direction: 'outbound', periodStart: new Date('2026-03-01T00:00:00+09:00'), reservedMinutes: 5, billedMinutes: settings.phonePlan.monthlyMinutes, settledAt: new Date(DAY) })
+      .returning();
+    expect((await me.call('POST', `/v1/actions/${actionId}/approve`, body)).json().error.message).toContain('4월 1일부터');
+    expect((await row(phoneId)).status).toBe('awaiting_approval');
+    expect(queued).not.toContain(phoneId);
+    await h.t.db.delete(phoneUsage).where(eq(phoneUsage.id, used!.id));
+    expect((await me.call('POST', `/v1/actions/${actionId}/approve`, body)).statusCode).toBe(204);
   });
 
   it('다시 걸기는 걸지 않고 카드만 올린다. 연달아 눌러도 하나다', async () => {
