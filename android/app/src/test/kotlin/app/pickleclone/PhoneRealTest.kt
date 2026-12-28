@@ -10,6 +10,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -151,6 +154,37 @@ class PhoneRealTest {
         rule.onNodeWithText("걸기").performScrollTo().performClick()
         awaitRequest("POST", "/v1/actions/a1/approve")
         assertEquals("""{"version":0,"cardVersion":3,"shareNumber":true,"when":"now"}""", body("POST", "/v1/actions/a1/approve"))
+    }
+
+    @Test
+    fun 한도에_막히면_까닭을_버튼_옆에_한_번만_보인다() {
+        server.on("POST", "/v1/actions/a1/approve", """{"error":{"code":"phone_refused","message":"오늘 걸 수 있는 전화를 다 썼어요."}}""", 409)
+        card()
+        rule.onNodeWithText("걸기").performScrollTo().performClick()
+        await("오늘 걸 수 있는 전화를 다 썼어요.")
+        rule.onNodeWithText("걸지 못했어요.").assertDoesNotExist()
+        shot("phone-real-card-refused")
+    }
+
+    @Test
+    fun 실제_전화의_질문은_남은_시간과_그렇게_해요를_보인다() {
+        server.on("POST", "/v1/phone-calls/p1/answer", "", 204)
+        val bundle = parseBundle(File(System.getProperty("pickle.fixtures"), "bundles/phone-question-card-2.bundle.json").readText())!!
+        val state = Json.parseToJsonElement(
+            """{"phoneCallId":"p1","questionId":"q1","question":"4시는 어떠세요?\n그렇게 해요: 3월 7일 오후 4시 · 2명","status":"open","doneText":null,"answerBy":"2026-01-01T00:00:30.000Z","agree":true}""",
+        ).jsonObject.toValue()
+        var now by mutableStateOf("2026-01-01T00:00:07.600Z")
+        show { proactiveCardFor("phone-question-card")!!(ProactiveCard(bundle, state, now) { true }) }
+        rule.onNodeWithText("남은 23초").assertExists()
+        rule.onNodeWithText("4시는 어떠세요?").assertExists()
+        rule.onNodeWithText("그렇게 해요: 3월 7일 오후 4시 · 2명").assertExists()
+        shot("phone-real-question")
+        now = "2026-01-01T00:00:31.000Z"
+        rule.onNodeWithText("답하면 다시 걸 수 있어요").assertExists()
+        shot("phone-real-question-late")
+        rule.onNodeWithText("그렇게 해요").performClick()
+        awaitRequest("POST", "/v1/phone-calls/p1/answer")
+        assertEquals("""{"questionId":"q1","text":"그렇게 해요"}""", body("POST", "/v1/phone-calls/p1/answer"))
     }
 
     private fun record(status: String, extra: String = "", rows: String = "", lines: String = "") {

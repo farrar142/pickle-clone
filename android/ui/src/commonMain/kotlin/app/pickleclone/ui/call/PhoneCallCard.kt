@@ -1,5 +1,8 @@
 package app.pickleclone.ui.call
 
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -9,10 +12,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalUriHandler
 import app.pickleclone.designsystem.Text
 import app.pickleclone.interpreter.BundleAction
 import app.pickleclone.interpreter.BundleView
+import app.pickleclone.interpreter.Value
+import app.pickleclone.designsystem.PickleTheme
 import app.pickleclone.protocol.ApiResult
 import app.pickleclone.protocol.answerAction
 import app.pickleclone.protocol.approvePhoneCall
@@ -30,6 +36,7 @@ import org.jetbrains.compose.resources.stringResource
 import org.jetbrains.compose.resources.StringResource
 
 private const val SHARE_NUMBER = "shareNumber"
+private const val REAL_CARD_VERSION = 3
 
 /** `phone-call-card`: 전화 허락 카드. 연습(명세 07 §8)과 실제(명세 14 §6.4)가 같은 이름의 번들이다. */
 @Composable
@@ -39,11 +46,18 @@ internal fun PhoneCallCard(card: ProactiveCard) {
     val links = LocalUriHandler.current
     var busy by remember { mutableStateOf(false) }
     var failed by remember(card.state) { mutableStateOf<StringResource?>(null) }
+    // 한도·차단으로 막힌 까닭(409 `phone_refused`). 카드 패치가 늦어도 바로 보인다.
+    var refused by remember { mutableStateOf<String?>(null) }
     var share by rememberSaveable { mutableStateOf(false) }
     // 저장한 「내 전화번호」. null 이면 아직 모르거나 없다.
     var myNumber by remember { mutableStateOf<String?>(null) }
     var noNumber by remember { mutableStateOf(false) }
     val open = card.state.cardStatus() == "open"
+    // 실제 전화 카드는 막힌 까닭을 번들의 자리(버튼에서 먼 위) 대신 「걸기」 바로 위에 그린다.
+    val fields = (card.state as? Value.Obj)?.fields.orEmpty()
+    val movesWarning = card.bundle.version == REAL_CARD_VERSION
+    val warning = if (movesWarning && open) refused ?: (fields["warning"] as? Value.Str)?.v else null
+    val shown = if (movesWarning) Value.Obj(fields + ("warning" to Value.Null)) else card.state
     if (share && open) {
         LaunchedEffect(ui.server) {
             val server = ui.server ?: return@LaunchedEffect
@@ -59,9 +73,12 @@ internal fun PhoneCallCard(card: ProactiveCard) {
         if (busy || !card.armed()) return
         busy = true
         failed = null
+        refused = null
         scope.launch {
             val result = server.sessions.authorized { call(it) }
-            if (result !is ApiResult.Ok) failed = if (approve) Res.string.phone_dial_failed else Res.string.connect_dismiss_failed
+            val reason = (result as? ApiResult.Failure)?.error?.takeIf { it.code == "phone_refused" }?.message
+            if (reason != null) refused = reason
+            else if (result !is ApiResult.Ok) failed = if (approve) Res.string.phone_dial_failed else Res.string.connect_dismiss_failed
             busy = false
         }
     }
@@ -70,7 +87,7 @@ internal fun PhoneCallCard(card: ProactiveCard) {
     BundleCardFrame(status, Res.string.card_band_permission) { frame ->
         BundleView(
             card.bundle,
-            card.state,
+            shown,
             card.now,
             onAction = { action ->
                 val server = ui.server
@@ -98,10 +115,17 @@ internal fun PhoneCallCard(card: ProactiveCard) {
             onSwitch = { name, on -> if (name == SHARE_NUMBER) share = on },
             belowSwitch = { name ->
                 val server = ui.server
-                if (name == SHARE_NUMBER && share && server != null) {
-                    val saved = myNumber
-                    if (saved != null) Text(saved, style = MaterialTheme.typography.bodyLarge, softWrap = false, maxLines = 1)
-                    else if (noNumber) MyNumberInput(server) { myNumber = it }
+                if (name != SHARE_NUMBER) return@BundleView
+                val number = share && server != null && (myNumber != null || noNumber)
+                if (!number && warning == null) return@BundleView
+                // 아래 버튼과 다른 줄만큼 띄운다.
+                Column(Modifier.padding(bottom = PickleTheme.spacing.md), verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.md)) {
+                    if (number) {
+                        val saved = myNumber
+                        if (saved != null) Text(saved, style = MaterialTheme.typography.bodyLarge, softWrap = false, maxLines = 1)
+                        else MyNumberInput(server!!) { myNumber = it }
+                    }
+                    warning?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error) }
                 }
             },
         )
