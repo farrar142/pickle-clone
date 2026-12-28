@@ -87,6 +87,9 @@ export function realPhoneAnswerText(kind: PhoneCallKind | null, r: PhoneResult):
   return values && `상대 답: ${values}`;
 }
 
+/** 상대가 끊은 통화에서 남긴 상대의 말. 없으면 빈 글. */
+export const realPhoneHeardText = (result: PhoneResult): string => (result.endedBy === 'other' && result.heard ? `상대: 「${result.heard}」` : '');
+
 /** 끝난 실제 전화의 결과 한 줄(명세 14 §11). */
 export function realPhoneResultText(kind: PhoneCallKind | null, result: PhoneResult): string {
   if ((result.outcome === 'done' || result.outcome === 'not_done') && realPhoneAnswerText(kind, result)) return `${AGREED_TEXT.ask} · ${realPhoneAnswerText(kind, result)}`;
@@ -100,7 +103,8 @@ export function realPhoneResultText(kind: PhoneCallKind | null, result: PhoneRes
     case 'needs_owner':
       return '직접 확인이 필요해요';
     case 'cut':
-      return '중간에 끊겼어요';
+      if (result.endedBy !== 'other') return '중간에 끊겼어요';
+      return result.early ? '상대가 바로 끊었어요' : '상대가 먼저 끊었어요';
     case 'refused':
       return 'AI 전화를 원하지 않아 끊었어요';
     case 'identity_required':

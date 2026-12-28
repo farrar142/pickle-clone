@@ -17,7 +17,8 @@ export const REAL_TIMING = {
   arsMs: 2 * 60_000,
   /** 잡은 분이 끝나기 전에 마무리하는 여유. */
   wrapUpMs: 10_000,
-  bargeInMs: 500,
+  /** 「네」「네네」 같은 맞장구보다 길어야 우리 말을 멈춘다. */
+  bargeInMs: 1000,
 } as const;
 
 export const PRESS_MAX = 20;
@@ -50,6 +51,14 @@ const TRANSFER = new RegExp(`^(?:${HOLD_ON} )*(?:${TARGET} )*${PASS}(?: ${HOLD_O
 const HOLD = '(?:잠시만요?|잠깐만요?|(?:(?:잠시|잠깐|조금)만? )?기다려 ?(?:주세요|주시겠어요|주실래요)|확인해 ?(?:볼게요|보겠습니다|드릴게요|드리겠습니다)|확인 ?좀 ?(?:할게요|해 ?볼게요)|알아 ?(?:볼게요|보겠습니다))';
 const WAIT = new RegExp(`^(?:${FILLER} )*${HOLD}(?: (?:${HOLD}|${FILLER}))*$`);
 const WHO = new RegExp(`^(?:(?:${FILLER}|여보세요|근데|그런데|실례지만) )*(?:누구|어디)(?:세요|신가요|시죠|신지요?|시라고요?|라고요)$`);
+
+const BACKCHANNEL = /^(?:(?:네|예|넵|아|음|어|응)(?: |$))+$/;
+/** 맞장구뿐인 말. */
+export const isBackchannel = (text: string): boolean => BACKCHANNEL.test(plain(text).replace(/(네|예)(?=네|예)/g, '$1 '));
+
+/** 상대에게 하는 말이 아니라 상대를 두고 적은 판단: 대괄호 표지, 상대를 3인칭으로 부르는 글, 상대의 말을 옮겨 따지는 글. */
+const ASIDE = /[[\]［］【】]|상대방|상대(?:가|는|이|은|께서|의|에게|한테|측)|["”」'’]\s*(?:라고|라는|고)\s*(?:했|말|하셨|하신|한)/;
+export const isAside = (text: string): boolean => ASIDE.test(text);
 
 export const isTransfer = (text: string): boolean => TRANSFER.test(plain(text));
 export const asksToWait = (text: string): boolean => WAIT.test(plain(text));
@@ -180,6 +189,47 @@ const WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토'];
 export function spokenWhen(date?: string, time?: string): string {
   const day = date ? `${phoneWhen(date)} ${WEEKDAYS[new Date(`${date}T00:00:00Z`).getUTCDay()]}요일` : '';
   return [day, time ? phoneWhen(undefined, time) : ''].filter(Boolean).join(' ');
+}
+
+const WRITTEN_DAY = /(?:(\d{4})년 ?)?(\d{1,2})월 ?(\d{1,2})일(?: ?\(?[일월화수목금토]요일\)?| ?\([일월화수목금토]\))/g;
+
+/** 글에 적힌 요일을 날짜에서 다시 만든다. 해가 없으면 [today] 부터 가장 가까운 앞날이다. */
+export function fixWeekdays(text: string, today: string): string {
+  return text.replace(WRITTEN_DAY, (_all, year: string | undefined, month: string, day: string) => {
+    const two = (v: string) => v.padStart(2, '0');
+    let date = `${year ?? today.slice(0, 4)}-${two(month)}-${two(day)}`;
+    if (!year && date < today) date = `${Number(today.slice(0, 4)) + 1}${date.slice(4)}`;
+    if (Number.isNaN(Date.parse(`${date}T00:00:00Z`))) return `${month}월 ${day}일`;
+    return `${year ? `${year}년 ` : ''}${spokenWhen(date)}`;
+  });
+}
+
+/** 카드의 값이 하나로 정해져 있으면 그 되읽기 값. 아니면 null. */
+export function cardValues(kind: PhoneCallKind, terms: PhoneTerms, existing: Existing | null): ConfirmValues | null {
+  const date = terms.date ?? (terms.dates?.length === 1 ? terms.dates[0] : undefined);
+  const time = terms.times?.length === 1 ? terms.times[0] : terms.timeTo || terms.timeFrom || terms.anyTime ? undefined : terms.time;
+  const from = kind === 'cancel' ? existing : { date: date ?? (kind === 'change' ? existing?.date : undefined), time: time ?? (kind === 'change' && !hasTimeTerm(terms) ? existing?.time : undefined), name: terms.name };
+  const values: ConfirmValues = {
+    ...(from?.date ? { date: from.date } : {}),
+    ...(from?.time ? { time: from.time } : {}),
+    ...(kind !== 'cancel' && terms.people ? { people: terms.people } : {}),
+    ...(from?.name ? { name: from.name } : {}),
+  };
+  return canConfirm(kind, terms, existing, values) ? values : null;
+}
+
+/**
+ * 카드의 값만으로 만드는 용건 문장. 용건에 값보다 더 담긴 것이 있거나 묻기·전하기면 null(모델이 만든다).
+ * [existing] 은 지금 예약을 말 꼴로 적은 글이다.
+ */
+export function cardOpening(kind: PhoneCallKind, purpose: string, terms: PhoneTerms, existing: string): string[] | null {
+  const when = spokenTerms(terms.anyTime ? { ...terms, anyTime: false } : terms);
+  const ask = terms.anyTime ? `${when} 가능한 시간이 있을까요?` : `${when} 가능할까요?`;
+  const plainPurpose = (end: RegExp) => purpose.length <= 20 && !/\d/.test(purpose) && end.test(purpose);
+  if (kind === 'book') return when && plainPurpose(/예약$/) ? [`${purpose} 부탁드려요.`, ask] : null;
+  if (kind === 'change') return when && existing && plainPurpose(/(?:변경|예약)$/) ? [`${existing} 예약을 바꾸고 싶어요.`, ask] : null;
+  if (kind === 'cancel') return existing && plainPurpose(/(?:취소|예약)$/) ? [`${existing} 예약을 취소하고 싶어요.`, '가능할까요?'] : null;
+  return null;
 }
 
 /** 조건·예약을 말 꼴의 한 줄로. */

@@ -26,7 +26,7 @@ describe('가짜 모델의 실제 전화', () => {
   });
 
   it('예약까지: 용건 → 되읽기 → 확정', () => {
-    expect(names(turn(['>안녕하세요', '네'], '[차례] 용건과 첫 물음을 한두 문장으로 말합니다.'))).toEqual(['text']);
+    expect(names(turn(['>안녕하세요', '네'], '[차례] 용건과 첫 물음을 한두 문장으로 말합니다.'))).toEqual(['say']);
     const confirmed = turn(['>안녕하세요', '네, 말씀하세요', '>예약 가능할까요?', '네, 가능합니다']);
     expect(confirmed).toEqual([expect.objectContaining({ name: 'confirm_back', input: { date: expect.stringMatching(/^\d{4}-01-02$/), time: '19:00', people: 2 } })]);
     expect(turn(['>확인할게요. 맞을까요?', '네, 맞아요'])).toEqual(expect.arrayContaining([expect.objectContaining({ name: 'end_call', input: { outcome: 'done', agreed: 'yes' } })]));
@@ -34,7 +34,7 @@ describe('가짜 모델의 실제 전화', () => {
 
   it.each([
     ['그 시간은 다 찼어요. 저녁 여덟 시는 어떠세요?', ['ask_owner']],
-    ['죄송하지만 그날은 예약이 어렵습니다', ['text', 'end_call']],
+    ['죄송하지만 그날은 예약이 어렵습니다', ['say', 'end_call']],
     ['인공지능 전화는 받지 않아요. 다시 전화하지 마세요', ['end_call']],
   ])('%s', (heard, out) => expect(names(turn(['>예약 가능할까요?', heard]))).toEqual(out));
 

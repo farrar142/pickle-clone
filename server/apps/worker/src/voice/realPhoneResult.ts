@@ -2,7 +2,7 @@
 import { and, asc, eq, isNull } from 'drizzle-orm';
 import { phoneCalls, phoneLines, phoneQuestions, phoneUsage } from '@pickle/db';
 import { expirePhoneQuestions, postMessage, publishEnvelope } from '@pickle/events';
-import { phoneWhen, realPhoneAnswerText, realPhoneResultText, type PhoneCallKind, type PhoneCallStatus, type PhoneOutcome, type PhoneResult } from '@pickle/protocol';
+import { phoneWhen, realPhoneAnswerText, realPhoneHeardText, realPhoneResultText, type PhoneCallKind, type PhoneCallStatus, type PhoneOutcome, type PhoneResult } from '@pickle/protocol';
 import type { PhoneJob } from '@pickle/queues';
 import type { FeatureDeps } from '../feature.js';
 import { REAL_TIMING } from './realRules.js';
@@ -43,6 +43,11 @@ function line(p: RealResultInput): string {
     return p.answered ? brokenText : '전화가 연결되지 않았어요. 잠시 뒤 다시 부탁해 주세요.';
   }
   const result: PhoneResult = p.result ?? { outcome: p.outcome ?? 'cut', agreed: 'unclear' };
+  // 상대가 끊은 통화는 기록 화면과 같은 글에 상대의 말을 붙인다.
+  if (result.endedBy === 'other' && (result.outcome === 'cut' || result.outcome === 'done' || result.outcome === 'not_done')) {
+    const head = result.outcome === 'cut' && result.early ? '상대가 바로 끊었어요.' : realPhoneResultText(p.kind, result);
+    return [named(head), realPhoneHeardText(result)].filter(Boolean).join('\n');
+  }
   switch (result.outcome) {
     case 'refused':
       return named('AI 전화를 원하지 않아 끊었어요. 이 번호로는 다시 걸지 않아요.');
