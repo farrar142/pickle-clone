@@ -3,7 +3,6 @@ import { describe, expect, it } from 'vitest';
 import { reply, type LlmRequest } from '../src/devLlmRules.js';
 
 const run = (r: LlmRequest) => reply(r, {} as never);
-const year = new Date().getUTCFullYear() + 1;
 
 /** 통화의 한 차례. [lines] 는 `>` 로 시작하면 피클의 말, 아니면 상대의 말. */
 function turn(lines: string[], instruction?: string) {
