@@ -1,11 +1,11 @@
 // 확인 카드의 승인·닫기 `/v1/actions/{id}/approve|dismiss`(명세 06 §11, #474).
 // 일정 넣기는 worker 의 `connect` 작업이 한다(api 는 비밀 보관에서 값을 열 수 없다).
 // 전화 카드의 승인은 전화를 줄 세우거나 아침으로 예약한다(명세 07 §8, 명세 14 §6.4).
-import { isPhoneNight, isPracticePhone, nextPhoneMorning, PHONE_APPROVE_LABELS, type PhoneApproveRequest } from '@pickle/protocol';
+import { isPhoneNight, isPracticePhone, nextPhoneMorning, PHONE_APPROVE_LABELS, realPhoneRefusalText, type PhoneApproveRequest } from '@pickle/protocol';
 import { and, eq, ne } from 'drizzle-orm';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { calls, cards, pendingActions, phoneCalls, userPhone, type DbExecutor } from '@pickle/db';
-import { answerOffer, closePhoneAction, patchCardTx, phoneLimitReached, PHONE_LIMIT_TEXT, publishEnvelope, publishEvent, type PhoneCallPayload } from '@pickle/events';
+import { answerOffer, checkRealPhone, closePhoneAction, patchCardTx, phoneLimitReached, PHONE_LIMIT_TEXT, publishEnvelope, publishEvent, type PhoneCallPayload } from '@pickle/events';
 import type { PatchOp, PendingActionState } from '@pickle/protocol';
 import type { AppContext } from '../app.js';
 import { requireAuth } from '../auth.js';
@@ -44,7 +44,14 @@ export function registerActionRoutes(app: FastifyInstance, ctx: AppContext): voi
       { op: 'replace', path: '/version', value: version },
     ];
     const envs = card ? [(await patchCardTx(tx, { userId, cardId: card.id, ops })).env] : [];
-    return { envs, version, cancelled: null, state: 'open' as const, set: null, stale: true };
+    return { envs, version, cancelled: null, state: 'open' as const, set: null, stale: true, refused: null };
+  }
+
+  /** 걸 수 없는 까닭을 카드의 경고 줄에 보인다. 카드는 열린 채 둔다(명세 14 §10.1). */
+  async function warn(tx: DbExecutor, userId: string, actionId: string, text: string) {
+    const [card] = await tx.select({ id: cards.id, state: cards.state }).from(cards).where(eq(cards.actionId, actionId)).limit(1);
+    if (!card || (card.state as { warning?: string | null }).warning === text) return [];
+    return [(await patchCardTx(tx, { userId, cardId: card.id, ops: [{ op: 'replace', path: '/warning', value: text }] })).env];
   }
 
   /** `phone_call` 카드. 승인하면 줄 서거나(밤의 실제 전화는 아침 예약) 언제 거는지는 worker 가 정한다. */
@@ -56,10 +63,14 @@ export function registerActionRoutes(app: FastifyInstance, ctx: AppContext): voi
       if (a.version !== version || a.state !== 'open') throw closed();
       const now = new Date(ctx.now());
       const { phoneCallId } = a.payload as PhoneCallPayload;
-      const close = async (state: 'done' | 'failed' | 'dismissed' | 'expired', statusText: string) => ({ ...(await closePhoneAction(tx, { userId, action: a, state, statusText, now })), phoneCallId, state, set: null as 'queued' | 'scheduled' | null, stale: false });
+      const close = async (state: 'done' | 'failed' | 'dismissed' | 'expired', statusText: string) => ({ ...(await closePhoneAction(tx, { userId, action: a, state, statusText, now })), phoneCallId, state, set: null as 'queued' | 'scheduled' | null, stale: false, refused: null as string | null });
       if (a.expiresAt && a.expiresAt <= now) return close('expired', STATUS_TEXT.expired);
       if (!approve) return close('dismissed', PHONE_NOT_CALLED_TEXT);
-      const [phone] = await tx.select({ status: phoneCalls.status, practice: phoneCalls.practice }).from(phoneCalls).where(and(eq(phoneCalls.id, phoneCallId), eq(phoneCalls.userId, userId))).for('update');
+      const [phone] = await tx
+        .select({ status: phoneCalls.status, practice: phoneCalls.practice, number: phoneCalls.number, numberSource: phoneCalls.numberSource })
+        .from(phoneCalls)
+        .where(and(eq(phoneCalls.id, phoneCallId), eq(phoneCalls.userId, userId)))
+        .for('update');
       // 통화를 끝내며 취소한 전화의 카드가 아직 열려 있을 수 있다.
       if (phone?.status !== 'awaiting_approval') return close('dismissed', STATUS_TEXT.dismissed);
       let real: Omit<PhoneApproveRequest, 'version'> | null = null;
@@ -67,10 +78,18 @@ export function registerActionRoutes(app: FastifyInstance, ctx: AppContext): voi
         if (!isPracticePhone(ctx.calls.phoneLine)) throw notFound();
         if (await phoneLimitReached(tx, userId, now)) return close('failed', PHONE_LIMIT_TEXT);
       } else {
-        if (ctx.calls.phoneLine !== 'sip') throw notFound();
+        const { phoneLine, phoneSip: sip, phonePlan: plan } = ctx.calls;
+        if (phoneLine !== 'sip' || !sip) throw notFound();
         real = realApproval(req.body);
         const when = isPhoneNight(now) ? 'morning' : 'now';
         if (real.when !== when) return { ...(await redraw(tx, userId, a, when)), phoneCallId };
+        // 아침 예약은 거는 시각의 하루 통수·과금 기간으로 본다. `busy` 는 줄에서 기다리면 풀린다.
+        const at = when === 'morning' ? nextPhoneMorning(now) : now;
+        const check = await checkRealPhone(tx, { userId, number: phone.number ?? '', source: phone.numberSource ?? 'web', now: at }, { sip, plan });
+        if (!check.ok && check.reason !== 'busy' && check.reason !== 'night') {
+          const refused = realPhoneRefusalText(check, plan.perDay);
+          return { envs: await warn(tx, userId, a.id, refused), phoneCallId, version, cancelled: null, state: 'open' as const, set: null, stale: false, refused };
+        }
         if (real.shareNumber) {
           const [mine] = await tx.select({ userId: userPhone.userId }).from(userPhone).where(eq(userPhone.userId, userId)).limit(1);
           if (!mine) throw new ApiError(409, 'no_phone_number', '내 전화번호를 먼저 저장해 주세요.');
@@ -89,6 +108,7 @@ export function registerActionRoutes(app: FastifyInstance, ctx: AppContext): voi
     const status = done.set ?? (done.cancelled ? 'cancelled' : null);
     if (status) await publishEvent(db, redis, userId, 'phone.changed', { phoneCallId: done.phoneCallId, status });
     if (done.state === 'expired' || done.stale) throw closed();
+    if (done.refused) throw new ApiError(409, 'phone_refused', done.refused);
     // 넣지 못해도 통화 청소 일이 줄 선 전화를 다시 넣는다.
     if (done.set === 'queued') await ctx.phoneQueue.add('call', { phoneCallId: done.phoneCallId, userId }, { jobId: `phone-${done.phoneCallId}` }).catch((e) => req.log.error({ error: (e as Error).name }, '전화를 줄 세우지 못함'));
     return reply.status(204).send();
