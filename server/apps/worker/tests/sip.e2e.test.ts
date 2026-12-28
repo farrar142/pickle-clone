@@ -2,11 +2,20 @@
 import { spawn, execFileSync, type ChildProcess } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { createInterface } from 'node:readline';
+import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import type { PhoneSipSettings } from '@pickle/protocol';
+import { calls, phoneBlocks, phoneCalls, phoneUsage } from '@pickle/db';
+import { loadPhoneSettings, type PhoneSipSettings } from '@pickle/protocol';
 import type { DialRequest, RoomSession, SipLine } from '@pickle/voice';
+import { StubSpeechToText, StubTextToSpeech } from '@pickle/voice/testing';
+import { PhraseCache, runCall, type AgentDeps } from '../src/voice/agent.js';
 import { createLiveKitTransport } from '../src/voice/livekit.js';
+import type { PhoneSessionDeps } from '../src/voice/phoneSession.js';
 import { createSipLines } from '../src/voice/sipLine.js';
+import { textReply } from './computerHelpers.js';
+import { createEnv, newSettingUser, type Env } from './helpers.js';
+import { OPENING, router, tool } from './realPhoneHelpers.js';
+import { loudness } from './voiceHelpers.js';
 
 const url = process.env.SIP_E2E_LIVEKIT_URL;
 
@@ -20,6 +29,8 @@ const NUMBER = {
   decline: '0200000603',
   unknown: '0200000404',
   unavailable: '0200000503',
+  talker: '0200000006',
+  menu: '0200000007',
 };
 
 /** 사람 소리로 셀 만한 크기(PCM16 RMS). */
@@ -35,6 +46,19 @@ function loud(pcm: Int16Array): boolean {
 async function* tone(signal: AbortSignal): AsyncIterable<Int16Array> {
   for (let frame = 0; !signal.aborted; frame++) {
     yield Int16Array.from({ length: 480 }, (_, i) => Math.round(8000 * Math.sin((2 * Math.PI * 440 * (frame * 480 + i)) / 24000)));
+  }
+}
+
+/** 가짜 상대는 소리가 있어야 말이 끝난 것을 안다. 글자당 0.1초. */
+class ToneTextToSpeech extends StubTextToSpeech {
+  override async *synth(text: string, _voice: string | null, signal: AbortSignal): AsyncIterable<Int16Array> {
+    this.spoken.push(text);
+    let left = text.length * 5;
+    if (left === 0) return;
+    for await (const frame of tone(signal)) {
+      yield frame;
+      if (--left === 0) return;
+    }
   }
 }
 
@@ -199,4 +223,77 @@ describe.skipIf(!url)('SIP e2e(가짜 상대)', () => {
     const log = execFileSync(command!, [...args, 'livekit', 'livekit-sip'], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
     expect(log).not.toMatch(/0200000\d{3}|07000000000/);
   });
+});
+
+describe.skipIf(!url)('SIP e2e: 통화 세션', () => {
+  const livekit = { url: url!, publicUrl: url!, apiKey: process.env.LIVEKIT_API_KEY!, apiSecret: process.env.LIVEKIT_API_SECRET! };
+  const sip = { carrier: 'fake', host: 'fake-carrier', port: 5061, username: 'pickle', password: 'fake-secret', number: '07000000000' } as PhoneSipSettings;
+  const NOW = new Date('2026-12-23T03:00:00Z');
+  const BOOK = { date: '2027-01-02', time: '15:00' };
+  let e: Env;
+  let fake: Logs;
+
+  beforeAll(async () => {
+    e = await createEnv();
+    fake = new Logs('fake-carrier');
+    await createSipLines(livekit, sip).trunk();
+  });
+  afterAll(async () => {
+    fake?.close();
+    await e?.close();
+  });
+
+  /** 상대의 말은 `heard` 의 차례대로 받아써진다. */
+  async function session(number: string, heard: string[], model: (last: string) => unknown) {
+    const userId = await newSettingUser(e);
+    const [row] = await e.t.db.insert(calls).values({ userId, kind: 'phone', createdAt: NOW }).returning();
+    const callId = row!.id;
+    const [phone] = await e.t.db
+      .insert(phoneCalls)
+      .values({ userId, practice: false, kind: 'book', label: '식당', purpose: '자리 예약', terms: BOOK, number, status: 'dialing', callId, calledAt: NOW })
+      .returning();
+    await e.t.db.insert(phoneUsage).values({ callId, phoneCallId: phone!.id, direction: 'outbound', periodStart: NOW, reservedMinutes: 2 });
+    const stt = new StubSpeechToText();
+    for (const text of heard) stt.say(text);
+    const lines = createSipLines(livekit, sip);
+    const started = Date.now();
+    const deps: AgentDeps & Pick<PhoneSessionDeps, 'guard'> = {
+      db: e.t.db, redis: e.redis, now: () => new Date(NOW.getTime() + Date.now() - started), router: router(model).router, queues: e.queues,
+      clock: { now: Date.now, after: (ms, fn) => { const timer = setTimeout(fn, ms); return () => clearTimeout(timer); } },
+      transport: createLiveKitTransport(livekit),
+      speech: () => ({ stt, tts: new ToneTextToSpeech() }),
+      detector: () => loudness,
+      turn: async function* () {},
+      subscriber: e.subscriber,
+      phrases: new PhraseCache(),
+      sipLine: lines.line,
+      realPhone: { plan: loadPhoneSettings({}, false).phonePlan, numberHashKey: 'k' },
+      guard: { check: async ({ text }) => ({ ok: true, text }) } as PhoneSessionDeps['guard'],
+    };
+    await runCall(deps, { callId, userId }, new AbortController().signal);
+    return (await e.t.db.select().from(phoneCalls).where(eq(phoneCalls.id, phone!.id)))[0]!;
+  }
+
+  it('걸고, 되읽은 뒤의 긍정으로 확정한다', async () => {
+    const phone = await session(NUMBER.talker, ['여보세요?', '네', '네 됩니다', '네 맞아요'], (last) => {
+      if (last.includes('됩니다')) return tool('confirm_back', BOOK);
+      if (last.includes('맞아요')) return tool('end_call', { outcome: 'done', agreed: 'yes' });
+      return textReply(OPENING);
+    });
+    expect(phone).toMatchObject({ status: 'completed', outcome: 'done', result: { outcome: 'done', agreed: 'yes', ...BOOK } });
+  }, 60_000);
+
+  it('거절하면 끊고 그 번호를 막는다', async () => {
+    const before = (await e.t.db.select().from(phoneBlocks)).length;
+    const phone = await session(NUMBER.talker, ['여보세요?', '네', '다시 전화하지 마세요'], (last) => (last.includes('다시 전화') ? tool('end_call', { outcome: 'refused' }) : textReply(OPENING)));
+    expect(phone).toMatchObject({ status: 'completed', outcome: 'refused' });
+    expect(await e.t.db.select().from(phoneBlocks)).toHaveLength(before + 1);
+  }, 60_000);
+
+  it('자동 안내에 번호를 누르면 상대가 받는다', async () => {
+    const from = fake.lines.length;
+    let turns = 0;
+    await session(NUMBER.menu, ['예약은 일 번을 눌러 주세요'], () => (++turns === 1 ? tool('send_dtmf', { digit: '1' }) : textReply('네.')));
+    expect(await fake.wait(/FAKE dtmf/, from)).toContain('FAKE dtmf 1');
+  }, 60_000);
 });

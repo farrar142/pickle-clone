@@ -1,24 +1,22 @@
 // 실제 전화의 통화(명세 14 §7·§8): 발신, 첫 말, 확정, ARS, 질문. 회선은 시험이 답을 정하고 모델은 목, 시계는 주입한다.
 import { asc, eq } from 'drizzle-orm';
-import { simulateReadableStream } from 'ai';
-import { MockLanguageModelV4 } from 'ai/test';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import type { ModelRouter } from '@pickle/agent';
 import { calls, cards, pendingActions, phoneBlocks, phoneCalls, phoneLines, phoneQuestions, phoneUsage, users } from '@pickle/db';
 import { publishEvent } from '@pickle/events';
 import { loadPhoneSettings, type PhoneCallKind, type PhoneTerms } from '@pickle/protocol';
 import type { DialRequest, DialResult, PhoneLine, RoomSession } from '@pickle/voice';
 import { LoopbackTransport, StubSpeechToText, StubTextToSpeech } from '@pickle/voice/testing';
 import { PhraseCache, runCall, type AgentDeps } from '../src/voice/agent.js';
-import { HELLO_CHECK_TEXT, REAL_CHECK_TEXT, REAL_LATER_TEXT, realGreeting, REFUSED_TEXT } from '../src/voice/realCall.js';
+import { HELLO_CHECK_TEXT, IDENTITY_TEXT, REAL_CHECK_TEXT, REAL_LATER_TEXT, realGreeting, REFUSED_TEXT } from '../src/voice/realCall.js';
+import type { PhoneSessionDeps } from '../src/voice/phoneSession.js';
 import { BLOCKED_TEXT } from '../src/voice/text.js';
-import { textReply, toolReply } from './computerHelpers.js';
+import { textReply } from './computerHelpers.js';
 import { createEnv, newSettingUser, type Env } from './helpers.js';
+import { OPENING, router, tool } from './realPhoneHelpers.js';
 import { loudness, ManualClock, quiet, tone } from './voiceHelpers.js';
 
 const NOW = new Date('2026-12-23T03:00:00Z');
 const GREETING = realGreeting('민지');
-const OPENING = '1월 2일 오후 3시에 예약할 수 있을까요?';
 const BOOK: PhoneTerms = { date: '2027-01-02', time: '15:00' };
 const READ_BACK = '확인할게요. 1월 2일 토요일 오후 3시 예약 부탁드려요. 맞을까요?';
 
@@ -59,32 +57,6 @@ class RingingLine implements PhoneLine {
   }
 }
 
-/** 마지막 지시·상대 말을 보고 답하는 모델. 가벼운 모델은 되읽기 답의 분류다. */
-function router(handler: (last: string) => unknown) {
-  const seen: string[] = [];
-  const main = new MockLanguageModelV4({
-    doStream: async (o) => {
-      const last = JSON.stringify((o.prompt as Array<{ content: unknown }>).map((m) => m.content).filter((c) => !JSON.stringify(c).includes('[지금]')).at(-1));
-      // 도구 없는 차례는 신호가 가는 동안의 첫 용건이다.
-      const r = (o.tools?.length ? (seen.push(last), handler(last)) : textReply(OPENING)) as { content: Array<Record<string, unknown>>; finishReason: unknown; usage: unknown };
-      const parts = r.content.flatMap((c) => (c.type === 'text' ? [{ type: 'text-start', id: '0' }, { type: 'text-delta', id: '0', delta: c.text }, { type: 'text-end', id: '0' }] : [c]));
-      return { stream: simulateReadableStream({ chunks: [...parts, { type: 'finish', finishReason: r.finishReason, usage: r.usage }] as never[], initialDelayInMs: null, chunkDelayInMs: null }) };
-    },
-  });
-  const light = new MockLanguageModelV4({
-    doGenerate: async (o) => {
-      const prompt = JSON.stringify(o.prompt);
-      if (prompt.includes('다시 전화하지 말라')) return textReply(JSON.stringify({ refused: false }));
-      // 분류 기준 글에도 「잠시만」이 있어 상대의 말만 본다.
-      return textReply(JSON.stringify({ reply: JSON.stringify(o.prompt.at(-1)).includes('잠시만') ? 'hold' : 'yes' }));
-    },
-  });
-  const model: ModelRouter = { model: (role) => (role === 'light' ? light : main) };
-  return { router: model, seen };
-}
-
-const tool = (name: string, input: object, lead?: string) => toolReply([{ id: crypto.randomUUID(), name, input }], lead);
-
 async function setup(o: { row?: Partial<typeof phoneCalls.$inferInsert>; model?: (last: string) => unknown; kind?: PhoneCallKind; terms?: PhoneTerms; reserved?: number } = {}) {
   const userId = await newSettingUser(e);
   await e.t.db.update(users).set({ name: '민지' }).where(eq(users.id, userId));
@@ -102,7 +74,7 @@ async function setup(o: { row?: Partial<typeof phoneCalls.$inferInsert>; model?:
   const tts = new StubTextToSpeech();
   const clock = new ManualClock();
   const mock = router(o.model ?? (() => textReply('네.')));
-  const deps: AgentDeps = {
+  const deps: AgentDeps & Pick<PhoneSessionDeps, 'guard'> = {
     db: e.t.db, redis: e.redis, now: () => new Date(NOW.getTime() + clock.now()), router: mock.router, queues: e.queues,
     clock,
     transport,
@@ -113,7 +85,7 @@ async function setup(o: { row?: Partial<typeof phoneCalls.$inferInsert>; model?:
     phrases: new PhraseCache(),
     sipLine: () => line,
     realPhone: { plan: loadPhoneSettings({}, false).phonePlan, numberHashKey: 'k' },
-    guard: { check: async ({ text }) => (text.includes('집 주소') ? { ok: false, reason: 'note' } : { ok: true, text }) } as AgentDeps['guard'],
+    guard: { check: async ({ text }) => (text.includes('집 주소') ? { ok: false, reason: 'note' } : { ok: true, text }) } as PhoneSessionDeps['guard'],
   };
 
   const read = async () => (await e.t.db.select().from(phoneCalls).where(eq(phoneCalls.id, phoneCallId)))[0]!;
@@ -267,6 +239,17 @@ describe('첫 말과 용건', () => {
     await c.leave();
     await running;
     expect((await c.read()).result).not.toMatchObject({ agreed: 'yes' });
+  });
+
+  it('본인 확인을 요구하면 답하지 않고 정해진 말 뒤 끊는다', async () => {
+    const c = await setup({ model: (last) => (last.includes('생년월일') ? tool('end_call', { outcome: 'identity_required' }) : textReply(OPENING)) });
+    const { running } = await c.greeted();
+    await c.say('네');
+    await c.waitLine(OPENING);
+    await c.say('본인 확인이 필요해서 생년월일을 말씀해 주시겠어요');
+    await running;
+    expect((await c.said()).at(-1)).toBe(`pickle:${IDENTITY_TEXT}`);
+    expect(await c.read()).toMatchObject({ status: 'completed', outcome: 'identity_required' });
   });
 
   it('검사에 막힌 말은 미리 만들지도 말하지도 않는다', async () => {

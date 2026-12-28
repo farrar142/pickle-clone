@@ -1,8 +1,8 @@
 // 실제 전화의 확인 카드·승인·내 번호·다시 걸기(명세 14 §6.4·§14·§18.2). 실제 발신은 없다.
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { cards, pendingActions, phoneCalls, userPhone } from '@pickle/db';
-import { insertRealPhoneCallCard, readMyPhoneNumber } from '@pickle/events';
+import { cards, pendingActions, phoneCalls, phoneQuestions, userPhone } from '@pickle/db';
+import { insertPhoneQuestionCard, insertRealPhoneCallCard, readMyPhoneNumber } from '@pickle/events';
 import { loadCallSettings } from '@pickle/protocol';
 import { LoopbackTransport, StubVoiceGateway } from '@pickle/voice/testing';
 import { bearer, createHarness, newSession, type Harness } from './helpers.js';
@@ -113,5 +113,37 @@ describe('실제 전화 API', () => {
     const calls = await h.t.db.select().from(phoneCalls).where(eq(phoneCalls.userId, me.id));
     expect(calls.map((c) => c.status).sort()).toEqual(['awaiting_approval', 'completed']);
     expect((await me.call('POST', `/v1/phone-calls/${calls.find((c) => c.status === 'awaiting_approval')!.id}/redial`)).statusCode).toBe(409);
+  });
+
+  /** 끝난 전화에 남은 질문 카드. */
+  const question = async (userId: string, askedAt: number) => {
+    const [p] = await h.t.db
+      .insert(phoneCalls)
+      .values({ userId, practice: false, kind: 'book', label: '바른치과', purpose: '검진 예약', number: '0223456789', numberSource: 'user', terms: { time: '15:00' }, status: 'completed' })
+      .returning();
+    const [q] = await h.t.db.insert(phoneQuestions).values({ phoneCallId: p!.id, question: '4시는 어떠세요', createdAt: new Date(askedAt) }).returning();
+    await h.t.db.transaction((tx) => insertPhoneQuestionCard(tx, { userId, phoneCallId: p!.id, questionId: q!.id, question: q!.question, proposed: { time: '16:00' }, real: true }));
+    return { phoneId: p!.id, questionId: q!.id };
+  };
+  const others = async (userId: string, phoneId: string) => (await h.t.db.select().from(phoneCalls).where(eq(phoneCalls.userId, userId))).filter((r) => r.id !== phoneId);
+
+  it('늦은 「그렇게 해요」는 걸지 않고 제안 값을 조건으로 한 확인 카드 하나만 올린다', async () => {
+    const me = await user(DAY);
+    const { phoneId, questionId } = await question(me.id, DAY - 60_000);
+    const answer = () => me.call('POST', `/v1/phone-calls/${phoneId}/answer`, { questionId, text: '그렇게 해요' });
+    expect((await answer()).statusCode).toBe(204);
+    expect((await answer()).statusCode).toBe(409);
+    expect(await others(me.id, phoneId)).toEqual([expect.objectContaining({ status: 'awaiting_approval', terms: { time: '16:00' }, number: '0223456789', disclose: [], queuedAt: null })]);
+  });
+
+  it('늦은 답의 번호는 가려 옮기고, 하루가 지난 질문에는 답할 수 없다', async () => {
+    const me = await user(DAY);
+    const late = await question(me.id, DAY - 60_000);
+    expect((await me.call('POST', `/v1/phone-calls/${late.phoneId}/answer`, { questionId: late.questionId, text: '010-1234-5678로 주세요' })).statusCode).toBe(204);
+    expect(await others(me.id, late.phoneId)).toEqual([expect.objectContaining({ terms: { time: '15:00' }, disclose: ['[가림]로 주세요'] })]);
+    const you = await user(DAY);
+    const old = await question(you.id, DAY - 24 * 60 * 60_000);
+    expect((await you.call('POST', `/v1/phone-calls/${old.phoneId}/answer`, { questionId: old.questionId, text: '네' })).statusCode).toBe(409);
+    expect(await others(you.id, old.phoneId)).toEqual([]);
   });
 });
