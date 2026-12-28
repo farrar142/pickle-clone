@@ -1,5 +1,5 @@
 // 연습 전화 가운데 api 와 worker 가 함께 쓰는 것: 하루 횟수와 허락 카드 닫기(명세 07 §5·§8).
-import { and, count, eq, gt, gte, sql } from 'drizzle-orm';
+import { and, asc, count, eq, gt, gte, inArray, isNull, sql } from 'drizzle-orm';
 import { inboundRefused } from './phoneInbound.js';
 import { cards, pendingActions, phoneCalls, phoneQuestions, users, type DbExecutor } from '@pickle/db';
 import {
@@ -208,6 +208,62 @@ export async function patchPhoneQuestionCard(tx: DbExecutor, o: { userId: string
   return [(await patchCardTx(tx, { userId: o.userId, cardId: card.id, ops: o.ops })).env];
 }
 
+/** 질문에 답을 적고 카드를 닫는다. [delivered] 가 아니면 상대에게 간 것처럼 보이지 않게 한다. 트랜잭션 안에서 부르고 발행은 커밋 뒤. */
+export async function answerPhoneQuestion(tx: DbExecutor, o: { userId: string; questionId: string; text: string; at: Date; delivered: boolean }): Promise<Envelope[]> {
+  await tx.update(phoneQuestions).set({ status: 'answered', answer: o.text, answeredAt: o.at }).where(eq(phoneQuestions.id, o.questionId));
+  const ops: PatchOp[] = [
+    { op: 'replace', path: '/status', value: o.delivered ? 'answered' : 'expired' },
+    { op: 'replace', path: '/doneText', value: `${o.delivered ? '답했어요' : '상대에게 전하지 못했어요'}\n내 답: ${o.text}` },
+  ];
+  return patchPhoneQuestionCard(tx, { userId: o.userId, questionId: o.questionId, ops });
+}
+
+/**
+ * 같은 상대·용건의 열린 전화 카드를 닫는다: 둘이 남으면 두 번 걸린다. 새 카드를 만들기 전에 부른다.
+ * [previous] 는 마지막으로 닫은 전화의 행.
+ */
+export async function closeSamePhoneCards(
+  tx: DbExecutor,
+  o: { userId: string; phone: Pick<typeof phoneCalls.$inferSelect, 'practice' | 'number' | 'label' | 'purpose'>; now: Date },
+): Promise<{ envs: Envelope[]; previous: typeof phoneCalls.$inferSelect | null }> {
+  await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`pickle:phone:${o.userId}`}))`);
+  const same = await tx
+    .select()
+    .from(phoneCalls)
+    .where(
+      and(
+        eq(phoneCalls.userId, o.userId),
+        eq(phoneCalls.practice, o.phone.practice),
+        eq(phoneCalls.status, 'awaiting_approval'),
+        o.phone.number ? eq(phoneCalls.number, o.phone.number) : eq(phoneCalls.label, o.phone.label),
+        eq(phoneCalls.purpose, o.phone.purpose),
+        isNull(phoneCalls.deletedAt),
+      ),
+    )
+    .orderBy(asc(phoneCalls.createdAt));
+  const envs: Envelope[] = [];
+  let previous: typeof phoneCalls.$inferSelect | null = null;
+  for (const old of same) {
+    const action = await lockPhoneAction(tx, o.userId, old.id);
+    if (action?.state !== 'open') continue;
+    envs.push(...(await closePhoneAction(tx, { userId: o.userId, action, state: 'dismissed', statusText: '새 카드로 바꿨어요', now: o.now })).envs);
+    previous = old;
+  }
+  return { envs, previous };
+}
+
+/** 그 번호에 새로 걸 때: 끝난 전화에 남은 물음은 더 쓰지 않는다. */
+export async function expireEarlierPhoneQuestions(tx: DbExecutor, o: { userId: string; number: string }): Promise<Envelope[]> {
+  const ended = await tx
+    .select({ id: phoneCalls.id })
+    .from(phoneCalls)
+    .innerJoin(phoneQuestions, eq(phoneQuestions.phoneCallId, phoneCalls.id))
+    .where(and(eq(phoneCalls.userId, o.userId), eq(phoneCalls.practice, false), eq(phoneCalls.number, o.number), eq(phoneQuestions.status, 'open'), inArray(phoneCalls.status, ['completed', 'no_answer', 'declined', 'failed', 'cancelled'])));
+  const envs: Envelope[] = [];
+  for (const id of new Set(ended.map((r) => r.id))) envs.push(...(await expirePhoneQuestions(tx, { userId: o.userId, phoneCallId: id })).envs);
+  return envs;
+}
+
 /**
  * 실제 전화가 끝났을 때: 아직 답을 기다리는 시간이 남은 질문 카드를 늦은 답 상태로 바꾼다(남은 초를 지난 것으로). 질문은 열어 둔다.
  * 트랜잭션 안에서 부르고 발행은 커밋 뒤.
@@ -260,7 +316,10 @@ export async function insertPhoneRedial(
   o: { userId: string; phone: typeof phoneCalls.$inferSelect; answer: string; proposed?: PhoneTerms; at: Date },
 ): Promise<{ phoneCallId: string; envs: Envelope[] }> {
   const { phone } = o;
-  const disclose = phone.disclose as string[];
+  // 앞의 답으로 올린 카드가 있으면 그 값에 이번 답을 얹는다.
+  const closed = await closeSamePhoneCards(tx, { userId: o.userId, phone: { ...phone, practice: false }, now: o.at });
+  const base = closed.previous ?? phone;
+  const disclose = base.disclose as string[];
   const added = [...maskNumberLike(o.answer)].slice(0, DISCLOSE_ITEM_MAX).join('');
   const carried = !o.proposed && !asksForSecret(o.answer) && !isSecretFact(o.answer);
   const [again] = await tx
@@ -273,7 +332,7 @@ export async function insertPhoneRedial(
       label: phone.label,
       purpose: phone.purpose,
       existing: phone.existing,
-      terms: o.proposed ?? phone.terms,
+      terms: o.proposed ?? base.terms,
       disclose: carried ? [...disclose, added].slice(-DISCLOSE_MAX) : disclose,
       shareNumber: phone.shareNumber,
       number: phone.number,
@@ -285,5 +344,5 @@ export async function insertPhoneRedial(
       createdAt: o.at,
     })
     .returning({ id: phoneCalls.id });
-  return { phoneCallId: again!.id, envs: await insertRealPhoneCallCard(tx, { userId: o.userId, phoneCallId: again!.id, now: o.at }) };
+  return { phoneCallId: again!.id, envs: [...closed.envs, ...(await insertRealPhoneCallCard(tx, { userId: o.userId, phoneCallId: again!.id, now: o.at }))] };
 }

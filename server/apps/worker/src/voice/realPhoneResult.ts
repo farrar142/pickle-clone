@@ -1,7 +1,7 @@
 // 실제 전화의 결과 말풍선과 알림(명세 14 §11). 번호와 상대가 한 말은 넣지 않는다.
 import { and, asc, eq, isNull } from 'drizzle-orm';
 import { phoneCalls, phoneLines, phoneQuestions, phoneUsage } from '@pickle/db';
-import { postMessage } from '@pickle/events';
+import { expirePhoneQuestions, postMessage, publishEnvelope } from '@pickle/events';
 import { phoneWhen, realPhoneAnswerText, realPhoneResultText, type PhoneCallKind, type PhoneCallStatus, type PhoneOutcome, type PhoneResult } from '@pickle/protocol';
 import type { PhoneJob } from '@pickle/queues';
 import type { FeatureDeps } from '../feature.js';
@@ -83,6 +83,13 @@ export function realResultMessage(p: RealResultInput): { text: string; record: s
   return { text, push: text.split('\n')[0]!, record: ['[기록] 전화 대행', p.label, STATUS_WORD[p.status]].filter(Boolean).join(' · ') };
 }
 
+/** 일이 끝났거나 다시 걸 수 없는 결과면 남은 물음의 답은 쓸 곳이 없다. */
+function answersUnused(kind: PhoneCallKind | null, result: PhoneResult | null): boolean {
+  if (!result) return false;
+  if (result.outcome === 'refused' || result.outcome === 'wrong_number') return true;
+  return result.outcome === 'done' && (result.agreed === 'yes' || kind === 'ask');
+}
+
 /** 끝난 실제 전화의 결과. 여러 번 불러도 하나다. */
 export async function postRealPhoneResult(deps: Pick<FeatureDeps, 'db' | 'redis' | 'push'>, job: PhoneJob, clientId: string): Promise<void> {
   const [phone] = await deps.db
@@ -90,6 +97,10 @@ export async function postRealPhoneResult(deps: Pick<FeatureDeps, 'db' | 'redis'
     .from(phoneCalls)
     .where(and(eq(phoneCalls.id, job.phoneCallId), eq(phoneCalls.userId, job.userId), eq(phoneCalls.practice, false), isNull(phoneCalls.deletedAt)));
   if (!phone || !STATUS_WORD[phone.status]) return;
+  if (phone.status === 'completed' && answersUnused(phone.kind, phone.result as PhoneResult | null)) {
+    const { envs } = await deps.db.transaction((tx) => expirePhoneQuestions(tx, { userId: job.userId, phoneCallId: phone.id }));
+    for (const env of envs) await publishEnvelope(deps.redis, job.userId, env);
+  }
   const [said, open, usage] = await Promise.all([
     deps.db.select({ speaker: phoneLines.speaker, text: phoneLines.text }).from(phoneLines).where(eq(phoneLines.phoneCallId, phone.id)).orderBy(asc(phoneLines.seq)),
     deps.db.select({ id: phoneQuestions.id }).from(phoneQuestions).where(and(eq(phoneQuestions.phoneCallId, phone.id), eq(phoneQuestions.status, 'open'))).limit(1),

@@ -4,6 +4,7 @@ import { phoneWhen, realPhoneRows, type PhoneTerms } from '@pickle/protocol';
 import { describe, expect, it } from 'vitest';
 import { asksToWait, asksWho, canConfirm, canPress, isCheckAck, offersAgree, Confirmation, hasAnnounceMarker, isHello, isTransfer, mergeProposed, readBackText, realResult } from '../src/voice/realRules.js';
 import { realResultMessage, type RealResultInput } from '../src/voice/realPhoneResult.js';
+import { missingTermsQuestion, parseRealPhoneCall } from '../src/voice/realPhoneTools.js';
 
 const book = { date: '2027-01-02', time: '15:00', timeTo: '17:00', people: 2 };
 const ok = { date: '2027-01-02', time: '16:00', people: 2 };
@@ -194,5 +195,26 @@ describe('연락처를 물을 때의 안내', () => {
     expect(system({ myNumber: null, inbound: true })).toContain('지금 걸려 온 번호로 전화 주시면');
     expect(system({ myNumber: null, inbound: false })).toContain('번호는 알려 드릴 수 없어요');
     expect(system({ myNumber: '010-0000-0000', inbound: true })).not.toContain('걸려 온 번호');
+  });
+});
+
+describe('확인 카드의 줄과 상대 이름', () => {
+  const value = (rows: Array<{ label: string; value: string }>, label: string) => rows.find((r) => r.label === label)?.value;
+
+  it('취소·변경 카드는 대상 예약과 확정할 것을 보이고, 여러 날짜는 앞이 먼저다', () => {
+    const rows = (kind: 'cancel' | 'change' | 'book', terms: PhoneTerms) => realPhoneRows({ kind, purpose: '예약', terms, existing: kind === 'book' ? null : { date: '2026-12-26', time: '19:00' }, disclose: [] });
+    expect(value(rows('cancel', {}), '확정해도 되는 것')).toBe('예약 취소');
+    expect(value(rows('cancel', {}), '취소할 예약')).toContain('7시');
+    expect(value(rows('change', { time: '20:00' }), '지금 예약')).toContain('7시');
+    expect(value(rows('book', { dates: ['2026-12-26', '2026-12-27'], times: ['19:00', '20:00'] }), '확정해도 되는 것')).toMatch(/26일.*먼저, 안 되면 .*27일/);
+    expect(missingTermsQuestion({ kind: 'change', terms: {}, existing: { date: '2026-12-26', time: '19:00' } })).toContain('어떻게 바꿀');
+  });
+
+  it('상대 이름에서 번호를 빼고 자리표시자·짝 없는 괄호는 받지 않는다', () => {
+    const label = (contact: string) => parseRealPhoneCall({ kind: 'ask', contact, purpose: '문의' })?.label;
+    expect(label('바른식당 (02-0000-0000)')).toBe('바른식당');
+    expect(label('02-0000-0000 바른식당')).toBe('바른식당');
+    expect(label('바른식당(본점)')).toBe('바른식당(본점)');
+    for (const bad of ['바른식당 ○○○)', '○○치과', '바른식당)', '(02-0000-0000)']) expect(label(bad)).toBeUndefined();
   });
 });

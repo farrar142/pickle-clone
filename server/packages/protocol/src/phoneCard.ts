@@ -1,5 +1,5 @@
 // 실제 전화 확인 카드 `phone-call-card@3` 의 상태와 글(명세 14 §6.4). 기록 상세의 줄도 같은 것을 쓴다.
-import { phoneTimeTerm, phoneWhen, type PhoneCallKind, type PhoneResult, type PhoneTerms } from './calls.js';
+import { phoneTimeTerm, phoneWhen, type PhoneCallKind, type PhoneCallStatus, type PhoneResult, type PhoneTerms } from './calls.js';
 import type { PendingActionState } from './connect.js';
 import { normalizePhoneNumber } from './phoneNumber.js';
 
@@ -55,19 +55,21 @@ export interface PhoneCardSource {
 }
 
 function termsText(t: PhoneTerms): string {
-  const days = (t.dates?.length ? t.dates : t.date ? [t.date] : []).map((d) => phoneWhen(d)).join(' 또는 ');
+  const [first, ...rest] = (t.dates?.length ? t.dates : t.date ? [t.date] : []).map((d) => phoneWhen(d));
+  // 날짜가 여럿이면 앞의 것이 먼저다.
+  const days = rest.length > 0 ? `${first} 먼저, 안 되면 ${rest.join(' 또는 ')}` : first;
   const time = phoneTimeTerm(t, (from, to) => `${from}~${to}`);
-  return [[days, time].filter(Boolean).join(' '), t.people ? `${t.people}명` : '', t.name ? `${t.name} 이름으로` : ''].filter(Boolean).join(' · ');
+  return [[days, time].filter(Boolean).join(rest.length > 0 ? ' · ' : ' '), t.people ? `${t.people}명` : '', t.name ? `${t.name} 이름으로` : ''].filter(Boolean).join(' · ');
 }
 
-/** 용건 · 지금 예약 · 확정해도 되는 것 · 알려 줄 것. */
+/** 용건 · 지금 예약(취소할 예약) · 확정해도 되는 것 · 알려 줄 것. */
 export function realPhoneRows(v: PhoneCardSource): PhoneRow[] {
   const rows: PhoneRow[] = [{ label: '용건', value: v.kind ? `${KIND_LABELS[v.kind]} · ${v.purpose}` : v.purpose }];
   if ((v.kind === 'change' || v.kind === 'cancel') && v.existing) {
     const current = [phoneWhen(v.existing.date, v.existing.time), v.existing.name && `${v.existing.name} 이름`].filter(Boolean).join(' · ');
-    if (current) rows.push({ label: '지금 예약', value: current });
+    if (current) rows.push({ label: v.kind === 'cancel' ? '취소할 예약' : '지금 예약', value: current });
   }
-  rows.push({ label: '확정해도 되는 것', value: termsText(v.terms) || (v.kind === 'tell' ? '전하기만 해요' : '묻기만 해요') });
+  rows.push({ label: '확정해도 되는 것', value: v.kind === 'cancel' ? KIND_LABELS.cancel : termsText(v.terms) || (v.kind === 'tell' ? '전하기만 해요' : '묻기만 해요') });
   rows.push({ label: '알려 줄 것', value: v.disclose.join(' · ') || '없음' });
   return rows;
 }
@@ -110,6 +112,24 @@ export function realPhoneResultText(kind: PhoneCallKind | null, result: PhoneRes
     case 'no_speech':
       return '말이 없어 끊었어요';
   }
+}
+
+/** 전화 기록 목록의 짧은 결과. 말할 것이 없으면 null. */
+export function phoneResultLabel(p: { kind: PhoneCallKind | null; status: PhoneCallStatus; result: PhoneResult | null; answered: boolean }): string | null {
+  if (p.status === 'no_answer') return '안 받음';
+  if (p.status === 'declined') return '거절';
+  if (p.status === 'cancelled') return '취소';
+  if (p.status === 'failed') return p.answered ? '중간에 끊김' : null;
+  if (p.status !== 'completed' || !p.result) return null;
+  const { outcome, agreed } = p.result;
+  if (outcome === 'voicemail') return '음성사서함';
+  if (outcome === 'refused') return '거절';
+  if (outcome === 'cut' || outcome === 'no_speech') return '중간에 끊김';
+  // 묻기·전하기는 예약의 말을 쓰지 않는다.
+  if ((outcome !== 'done' && outcome !== 'not_done') || p.kind === 'ask' || p.kind === 'tell') return null;
+  if (outcome === 'not_done' || agreed === 'no') return '안 된대요';
+  if (agreed !== 'yes') return null;
+  return p.kind === 'cancel' ? '취소' : '예약됨';
 }
 
 /** 「내 전화번호」로 받는 번호(010 11자리). 숫자만 돌려주고 아니면 null. */

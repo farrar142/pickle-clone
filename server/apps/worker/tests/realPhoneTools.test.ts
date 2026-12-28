@@ -1,13 +1,14 @@
 // 실제 전화의 채팅 도구와 번호 찾기(명세 14 §6). 모델·컴퓨터·음성은 가짜, 시계는 주입한다.
 import { and, asc, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { cards, messages, pendingActions, phoneCalls, phoneUsage, tasks, users } from '@pickle/db';
-import { postMessage } from '@pickle/events';
+import { cards, messages, pendingActions, phoneCalls, phoneQuestions, phoneUsage, tasks, users } from '@pickle/db';
+import { insertPhoneQuestionCard, postMessage } from '@pickle/events';
 import { loadCallSettings, PHONE_NIGHT_CARD_TEXT, type PhoneRealCallCardState } from '@pickle/protocol';
 import { StubVoiceGateway } from '@pickle/voice/testing';
 import { loadTaskTools, type FeatureDeps, type Features } from '../src/feature.js';
 import { runTask, type Handoff } from '../src/task.js';
 import { createTurnRunner, modelTextOf } from '../src/turn.js';
+import { postPhoneResult } from '../src/voice/phoneResult.js';
 import { phoneFeature } from '../src/voice/phoneFeature.js';
 import { LOOKING_TEXT, NO_COMPUTER_TEXT, parseRealPhoneCall, readPageIn, REAL_CARD_TEXT, SAME_CARD_TEXT, missingTermsQuestion, unsayableText } from '../src/voice/realPhoneTools.js';
 import { FakeComputer, scriptedRouter, textReply, toolReply } from './computerHelpers.js';
@@ -34,11 +35,13 @@ const feature = phoneFeature({ settings, queues, computer: true, gateway: new St
 let judged: boolean | Error = true;
 let next: Array<{ id: string; name: string; input: unknown }> = [];
 let taskSteps: Array<ReturnType<typeof toolReply>> = [];
+/** 통화 중 답의 판정. */
+let answered = 'unclear';
 const scripted = scriptedRouter(
   (p) => (p.tools.includes('propose_phone_call') ? (taskSteps.shift() ?? textReply('끝')) : p.roles.at(-1) === 'tool' ? textReply('알겠어요') : toolReply(next)),
-  () => {
+  (prompt) => {
     if (judged instanceof Error) throw judged;
-    return JSON.stringify({ ok: judged });
+    return JSON.stringify(prompt.includes('verdict') ? { verdict: answered } : { ok: judged });
   },
 );
 
@@ -252,5 +255,51 @@ describe('번호 찾기', () => {
     const made = await e.t.db.select().from(tasks).where(eq(tasks.userId, userId));
     expect(made).toHaveLength(1);
     expect((made[0]!.handoff as Handoff).phone?.request).toMatchObject({ label: '바른치과', kind: 'book' });
+  });
+});
+
+describe('통화 중 물음에 채팅으로 답하기', () => {
+  /** 주인의 답을 기다리는 실제 전화. */
+  async function waiting() {
+    const userId = await newUser();
+    const [phone] = await e.t.db
+      .insert(phoneCalls)
+      .values({ userId, practice: false, kind: 'book', label: '바른치과', purpose: '검진 예약', number: '023456789', numberSource: 'user', terms: { date: '2026-12-26', time: '15:00' }, status: 'waiting_owner' })
+      .returning();
+    const [q] = await e.t.db.insert(phoneQuestions).values({ phoneCallId: phone!.id, question: '4시는 어떠세요?', createdAt: clock }).returning();
+    await e.t.db.transaction((tx) => insertPhoneQuestionCard(tx, { userId, phoneCallId: phone!.id, questionId: q!.id, question: q!.question, proposed: { date: '2026-12-26', time: '16:00' }, real: { name: '바른치과', answerBy: new Date(clock.getTime() + 30_000).toISOString() } }));
+    const state = async () => ({
+      call: (await e.t.db.select().from(phoneCalls).where(eq(phoneCalls.id, phone!.id)))[0]!.status,
+      answer: (await e.t.db.select().from(phoneQuestions).where(eq(phoneQuestions.id, q!.id)))[0]!.answer,
+    });
+    return { userId, state };
+  }
+
+  it.each<[string, string, string | null]>([
+    ['그렇게 해요', 'unclear', '그렇게 해요'],
+    ['응 그걸로', 'agree', '그렇게 해요'],
+    ['5시는 되는지 물어봐', 'answer', '5시는 되는지 물어봐'],
+    ['음 글쎄', 'unclear', null],
+  ])('「%s」(판정 %s)', async (words, verdict, sent) => {
+    const { userId, state } = await waiting();
+    answered = verdict;
+    await say(userId, words, book);
+    expect(await state()).toEqual({ call: sent ? 'active' : 'waiting_owner', answer: sent });
+    expect(await lastText(userId)).toContain(sent ? '전했어요' : '4시는 어떠세요?');
+    expect(await phones(userId)).toHaveLength(1);
+  });
+});
+
+describe('끝난 전화의 물음', () => {
+  it('답이 더 쓰이지 않는 결과면 닫고, 다시 걸 수 있으면 열어 둔다', async () => {
+    const userId = await newUser();
+    const status = async (result: object) => {
+      const [phone] = await e.t.db.insert(phoneCalls).values({ userId, practice: false, kind: 'book', label: '바른치과', purpose: '검진 예약', status: 'completed', result: result as never }).returning();
+      const [q] = await e.t.db.insert(phoneQuestions).values({ phoneCallId: phone!.id, question: '4시는 어떠세요?', createdAt: clock }).returning();
+      await postPhoneResult({ db: e.t.db, redis: e.redis, push: {} as never }, { phoneCallId: phone!.id, userId });
+      return (await e.t.db.select().from(phoneQuestions).where(eq(phoneQuestions.id, q!.id)))[0]!.status;
+    };
+    expect(await status({ outcome: 'done', agreed: 'yes' })).toBe('expired');
+    expect(await status({ outcome: 'needs_owner', agreed: 'unclear' })).toBe('open');
   });
 });

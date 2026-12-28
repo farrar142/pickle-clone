@@ -2,8 +2,8 @@
 import { and, eq, isNull, sql } from 'drizzle-orm';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { pendingActions, phoneBlocks, phoneCalls, phoneQuestions, type DbExecutor } from '@pickle/db';
-import { insertPhoneCallCard, insertPhoneRedial, patchPhoneQuestionCard, phoneAnsweringKey, phoneScriptKey, publishEnvelope, publishEvent, type Envelope } from '@pickle/events';
-import { asksForSecret, checkPhoneNumber, isSecretFact, maskCardNumbers, PHONE_SCRIPTS, PHONE_UNAVAILABLE_TEXT, phoneBlockedText, REAL_PHONE_LIMITS, type PatchOp, type PhoneScript, type PhoneTerms } from '@pickle/protocol';
+import { answerPhoneQuestion, closeSamePhoneCards, insertPhoneCallCard, insertPhoneRedial, phoneAnsweringKey, phoneScriptKey, publishEnvelope, publishEvent, type Envelope } from '@pickle/events';
+import { asksForSecret, checkPhoneNumber, isSecretFact, maskCardNumbers, PHONE_AGREE_ANSWER, PHONE_SCRIPTS, PHONE_UNAVAILABLE_TEXT, phoneBlockedText, REAL_PHONE_LIMITS, type PhoneScript, type PhoneTerms } from '@pickle/protocol';
 import { logErrorKind } from '@pickle/agent';
 import type { AppContext } from '../app.js';
 import { requireAuth } from '../auth.js';
@@ -16,10 +16,6 @@ const DISCLOSE_ITEM_MAX = 40;
 const SCRIPT_TTL_SECONDS = 10 * 60;
 const ANSWERING_TTL_SECONDS = 30;
 export const RECALL_BODY = '연습 전화는 끝났어요. 이 답으로 연습 전화를 다시 걸까요?';
-/** 질문 카드의 이 답은 상대의 제안을 병합한 값을 조건으로 한다(음성 에이전트와 같은 글). */
-const AGREE_ANSWER = '그렇게 해요';
-const ANSWERED_TEXT = '답했어요';
-const UNDELIVERED_TEXT = '상대에게 전하지 못했어요';
 
 const notFound = () => new ApiError(404, 'not_found', '찾을 수 없어요.');
 const invalid = () => new ApiError(400, 'invalid_request', '요청이 올바르지 않아요.');
@@ -43,7 +39,7 @@ export function registerPhoneTalkRoutes(app: FastifyInstance, ctx: AppContext): 
       .from(pendingActions)
       .where(and(eq(pendingActions.userId, o.userId), sql`${pendingActions.payload}->>'phoneQuestionId' = ${o.questionId}`))
       .limit(1);
-    const proposed = o.text === AGREE_ANSWER ? (action?.payload as { proposed?: PhoneTerms } | undefined)?.proposed : undefined;
+    const proposed = o.text === PHONE_AGREE_ANSWER ? (action?.payload as { proposed?: PhoneTerms } | undefined)?.proposed : undefined;
     const again = await insertPhoneRedial(tx, { userId: o.userId, phone, answer: o.text, proposed, at: o.at });
     o.envs.push(...again.envs);
     return { envs: o.envs, changed: { phoneCallId: again.phoneCallId, status: 'awaiting_approval' as const } };
@@ -52,7 +48,7 @@ export function registerPhoneTalkRoutes(app: FastifyInstance, ctx: AppContext): 
   /** 실제 전화의 답도 광고·괴롭힘을 막는다(명세 14 §6.3). 분류하지 못하면 받지 않는다. */
   async function refuseContent(userId: string, id: string, questionId: string, answer: string, at: Date): Promise<void> {
     // 「그렇게 해요」는 서버가 보인 값에 대한 동의다.
-    if (answer === AGREE_ANSWER) return;
+    if (answer === PHONE_AGREE_ANSWER) return;
     const [phone] = await db.select().from(phoneCalls).where(mine(userId, id));
     if (!phone || phone.practice) return;
     const [question] = await db.select({ answeredAt: phoneQuestions.answeredAt, createdAt: phoneQuestions.createdAt }).from(phoneQuestions).where(and(eq(phoneQuestions.id, questionId), eq(phoneQuestions.phoneCallId, id)));
@@ -118,13 +114,8 @@ export function registerPhoneTalkRoutes(app: FastifyInstance, ctx: AppContext): 
       const inTime = question.status === 'open' && phone.status === 'waiting_owner';
       // 실제 전화의 질문 카드는 24시간 남는다(명세 14 §8.5).
       if (!inTime && !phone.practice && (question.status !== 'open' || at.getTime() - question.createdAt.getTime() >= REAL_PHONE_LIMITS.questionCardMs)) throw gone();
-      await tx.update(phoneQuestions).set({ status: 'answered', answer: text, answeredAt: at }).where(eq(phoneQuestions.id, questionId));
-      const ops: PatchOp[] = [
-        // 늦은 답은 상대에게 간 것처럼 보이지 않게 한다.
-        { op: 'replace', path: '/status', value: inTime || !phone.practice ? 'answered' : 'expired' },
-        { op: 'replace', path: '/doneText', value: `${inTime || !phone.practice ? ANSWERED_TEXT : UNDELIVERED_TEXT}\n내 답: ${text}` },
-      ];
-      const envs: Envelope[] = await patchPhoneQuestionCard(tx, { userId, questionId, ops });
+      // 늦은 답은 상대에게 간 것처럼 보이지 않게 한다.
+      const envs: Envelope[] = await answerPhoneQuestion(tx, { userId, questionId, text, at, delivered: inTime || !phone.practice });
       if (inTime) {
         await tx.update(phoneCalls).set({ status: 'active' }).where(eq(phoneCalls.id, id));
         return { envs, changed: { phoneCallId: id, status: 'active' as const } };
@@ -132,7 +123,9 @@ export function registerPhoneTalkRoutes(app: FastifyInstance, ctx: AppContext): 
       if (!phone.practice) return redialWithAnswer(tx, { userId, phone, questionId, text, at, envs });
       // 늦게 온 답: 다시 거는 것은 새 전화이고 카드 규칙과 하루 횟수를 따른다.
       const carried = text === raw && !asksForSecret(text) && !isSecretFact(text);
-      const disclose = phone.disclose as string[];
+      const closed = await closeSamePhoneCards(tx, { userId, phone, now: at });
+      envs.push(...closed.envs);
+      const disclose = (closed.previous ?? phone).disclose as string[];
       const values = {
         label: phone.label,
         purpose: phone.purpose,
