@@ -15,7 +15,7 @@ const SCRIPT = fileURLToPath(new URL('../../../../scripts/staging/say.mjs', impo
 const dir = mkdtempSync(join(tmpdir(), 'say-'));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
-type Send = (type: string, payload: unknown) => void;
+type Send = (type: string, payload: unknown, ts?: string) => void;
 
 async function stub(o: { signupStatus?: number; lineBusy?: boolean } = {}) {
   const calls: string[] = [];
@@ -37,6 +37,9 @@ async function stub(o: { signupStatus?: number; lineBusy?: boolean } = {}) {
   };
   const bubble = (send: Send, text: string, extra: object = {}) => send('message.created', { message: { role: 'pickle', kind: 'text', body: { text, ...extra } } });
   const status = (send: Send, text: string | null) => send('status.changed', { text });
+  /** 실제 전화의 통화 중 물음. */
+  const question = (n: number, agree: boolean) =>
+    push('card.created', { cardId: `q${n}`, bundleRef: 'phone-question-card@2', state: { phoneCallId: 'call-2', questionId: `question-${n}`, question: `물음 ${n}`, agree } });
 
   /** 친 말마다 서버가 내는 사건. */
   const turn = (send: Send, text: string) => {
@@ -50,6 +53,14 @@ async function stub(o: { signupStatus?: number; lineBusy?: boolean } = {}) {
       return;
     }
     if (text === '연습 전화해 줘') send('card.created', { cardId: 'phone-1', bundleRef: 'phone-call-card@2', state: { actionId: 'a1', version: 1 } });
+    if (text === '가게에 전화해 줘') send('card.created', { cardId: 'phone-3', bundleRef: 'phone-call-card@3', state: { actionId: 'a3', version: 1 } });
+    if (text === '5시로 해 줘') {
+      bubble(send, '통화에 그 답을 전했어요.');
+      status(send, null);
+      send('phone.changed', { phoneCallId: 'call-2', status: 'completed' }, '2026-12-20T03:00:42.000Z');
+      bubble(send, '예약됐어요', { fromCall: 'call-2' });
+      return;
+    }
     if (text === '주문해 줘') {
       send('card.created', { cardId: 'task-1', bundleRef: 'task-card@1', state: { title: '주문', status: 'running' } });
       status(send, null);
@@ -87,6 +98,17 @@ async function stub(o: { signupStatus?: number; lineBusy?: boolean } = {}) {
         push('phone.changed', { phoneCallId: 'call-1', status: 'queued' });
         if (!o.lineBusy) push('phone.changed', { phoneCallId: 'call-1', status: 'calling' });
       }
+      if (key === 'GET /v1/cards/phone-3') return json(res, { state: { actionId: 'a3', version: 1 } });
+      if (key === 'POST /v1/actions/a3/approve') {
+        push('phone.changed', { phoneCallId: 'call-2', status: 'queued' });
+        question(1, true);
+      }
+      if (key === 'POST /v1/phone-calls/call-2/answer') question(2, false);
+      if (key === 'GET /v1/phone-calls/call-2') {
+        const at = (second: string) => `2026-12-20T03:00:${second}.000Z`;
+        const lines = [['pickle', '안녕하세요.', '05'], ['other', '4시는 어때요?', '10'], ['pickle', '잠시만요.', '12'], ['other', '네.', '20'], ['pickle', '5시로 부탁해요.', '25']];
+        return json(res, { phoneCall: { status: 'completed', calledAt: at('00'), result: { outcome: 'done', agreed: 'yes' } }, lines: lines.map(([speaker, text, second]) => ({ speaker, text, createdAt: at(second!) })) });
+      }
       // 소리 길(LiveKit)은 흉내 내지 않는다: 받기가 막히는 데까지 본다.
       if (key === 'POST /v1/phone-calls/call-1/pick-up') return json(res, { error: 'voice_unavailable' }, 503);
       if (key === 'GET /v1/phone-calls/call-1') return json(res, { phoneCall: { status: 'cancelled', result: null }, lines: [{ speaker: 'pickle', text: '안녕하세요.' }, { speaker: 'other', text: '네, 말씀하세요.' }] });
@@ -117,7 +139,7 @@ async function stub(o: { signupStatus?: number; lineBusy?: boolean } = {}) {
   });
   const sockets = new WebSocketServer({ server });
   sockets.on('connection', (ws: WebSocket) => {
-    const send: Send = (type, payload) => ws.send(JSON.stringify({ type, payload }));
+    const send: Send = (type, payload, ts) => ws.send(JSON.stringify({ type, payload, ts }));
     push = send;
     send('hello', {});
     ws.on('message', (data) => {
@@ -196,6 +218,22 @@ describe('say.mjs', () => {
     expect(code).toBe(1);
   });
 
+  it('#답 은 통화 중 물음에 단추나 채팅으로 답하고, 차례 초와 통화별 요약을 찍는다', async () => {
+    const api = await stub();
+    const { code, out } = await say(api.url, ['가게에 전화해 줘', '#답 그렇게 해요', '#답 5시로 해 줘', '#답 남는 답', '#전화 바로 승낙']);
+    api.close();
+    expect(api.calls).toContain('POST /v1/phone-calls/call-2/answer {"questionId":"question-1","text":"그렇게 해요"}');
+    expect(api.calls).toContain('say 5시로 해 줘');
+    expect(api.calls).not.toContain('say 그렇게 해요');
+    expect(out).toContain('  물음: 물음 1\n  답(단추): 그렇게 해요\n  물음: 물음 2\n  답(채팅): 5시로 해 줘\n');
+    expect(out).toContain('  [글] 통화에 그 답을 전했어요.');
+    expect(out).toContain('  피클: 잠시만요. (2.0초)\n  상대: 네.\n  피클: 5시로 부탁해요. (5.0초)');
+    expect(out).toContain('  통화 42.0초 · outcome done · agreed yes');
+    expect(out).toContain('  쓰지 않은 #답: 남는 답');
+    expect(out).toContain('통화 요약\n  대본 | 상태 | outcome | agreed | 통화 | 차례(평균/최대)\n  바로 승낙 | completed | done | yes | 42.0초 | 3.5/5.0초');
+    expect(code).toBe(0);
+  });
+
   it('#전화 가 차례를 기다리는 시간은 연결 상한으로 센다', async () => {
     const api = await stub({ lineBusy: true });
     const { code, out } = await say(api.url, ['연습 전화해 줘', '#전화 바로 승낙'], [], { STAGING_LINE_SECONDS: '600', STAGING_CONNECT_SECONDS: '1' });
@@ -209,6 +247,7 @@ describe('say.mjs', () => {
     const { code, out } = await say('http://127.0.0.1:1', ['#전화 거절']);
     expect(out).toContain('모르는 동작이다');
     expect(code).toBe(1);
+    expect((await say('http://127.0.0.1:1', ['#답 네'])).out).toContain('#답 뒤에 #전화 가 없다');
   });
 
   it('가입 속도 제한이면 그렇다고 말한다', async () => {
