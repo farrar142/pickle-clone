@@ -226,6 +226,13 @@ flowchart LR
 docker compose -p pickle-clone -f docker-compose.prod.yml -f docker-compose.voice.yml --profile sip --project-directory <배포 폴더> rm -sf livekit-sip livekit-redis
 ```
 
+전화 차단 목록(번호의 해시만 저장한다):
+
+```sh
+docker compose -f docker-compose.prod.yml run --rm worker phone-block block <번호>
+docker compose -f docker-compose.prod.yml run --rm worker phone-block unblock <번호>
+```
+
 ### mac 게이트웨이가 꺼졌을 때
 
 | 때 | 사용자에게 보이는 것 |

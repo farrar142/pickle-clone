@@ -86,7 +86,8 @@ export async function postPhoneResult(deps: Pick<FeatureDeps, 'db' | 'redis' | '
   const [phone] = await deps.db
     .select({ label: phoneCalls.label, purpose: phoneCalls.purpose, status: phoneCalls.status, result: phoneCalls.result, terms: phoneCalls.terms })
     .from(phoneCalls)
-    .where(and(eq(phoneCalls.id, job.phoneCallId), eq(phoneCalls.userId, job.userId), isNull(phoneCalls.deletedAt), inArray(phoneCalls.status, [...REPORTED])));
+    // 실제 전화의 결과 글은 「연습 전화」 틀을 쓰지 않는다(명세 14 §12).
+    .where(and(eq(phoneCalls.id, job.phoneCallId), eq(phoneCalls.userId, job.userId), eq(phoneCalls.practice, true), isNull(phoneCalls.deletedAt), inArray(phoneCalls.status, [...REPORTED])));
   if (!phone) return;
   const { text, record, push } = phoneResultText({ label: phone.label, purpose: phone.purpose, status: phone.status, result: phone.result as PhoneResult | null, terms: phone.terms as PhoneTerms });
   const { created } = await postMessage(deps.db, deps.redis, { userId: job.userId, role: 'pickle', kind: 'text', body: { text, fromCall: job.phoneCallId, record }, clientId: clientIdOf(job.phoneCallId) });
@@ -102,5 +103,5 @@ export async function unreportedPhones(db: DbExecutor, now: Date): Promise<Phone
   return db
     .select({ phoneCallId: phoneCalls.id, userId: phoneCalls.userId })
     .from(phoneCalls)
-    .where(and(inArray(phoneCalls.status, [...REPORTED]), isNull(phoneCalls.deletedAt), gte(phoneCalls.endedAt, new Date(now.getTime() - 24 * 60 * 60_000)), notExists(posted)));
+    .where(and(inArray(phoneCalls.status, [...REPORTED]), eq(phoneCalls.practice, true), isNull(phoneCalls.deletedAt), gte(phoneCalls.endedAt, new Date(now.getTime() - 24 * 60 * 60_000)), notExists(posted)));
 }

@@ -18,3 +18,4 @@ export * from './phoneMyNumber.js';
 export * from './pc.js';
 export * from './offers.js';
 export * from './stagingModels.js';
+export * from './realPhone.js';
