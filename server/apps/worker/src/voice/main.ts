@@ -49,7 +49,7 @@ if (!settings.enabled) {
   inbound();
   const deps: AgentDeps = {
     ...base,
-    ...(sipLines ? { sipLine: (room) => sipLines.line(room), realPhone: { plan: settings.phonePlan, numberHashKey: settings.phoneSip!.numberHashKey } } : {}),
+    ...(sipLines ? { sipLine: (room) => sipLines.line(room), realPhone: { plan: settings.phonePlan, numberHashKey: settings.phoneSip!.numberHashKey, inbound: !!settings.phoneSip!.inboundTls } } : {}),
     clock: {
       now: Date.now,
       after: (ms, fn) => {
