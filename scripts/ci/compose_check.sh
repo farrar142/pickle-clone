@@ -240,6 +240,8 @@ staging_cfg="$(LIVE_BIND_IP=127.0.0.1 docker compose -p pickle-staging -f docker
 node -e '
 const s = JSON.parse(process.argv[1]).services;
 const fail = (m) => { console.error("✗ " + m); process.exit(1); };
+for (const [n, v] of Object.entries(s)) if (v.build) fail(`스테이징 ${n} 는 build 없이 image 만 받는다(호스트에서 빌드하지 않는다)`);
+if (s["fake-carrier"].image !== process.env.APP_IMAGE + "-carrier") fail("가짜 상대는 release 가 올린 같은 커밋의 이미지를 받는다: " + s["fake-carrier"].image);
 if (!s.worker.environment.LIVE_PUBLIC_URL) fail("스테이징 worker 에 LIVE_PUBLIC_URL 이 없다");
 for (const k of ["TAKEOVER_HOLD_SECONDS", "TAKEOVER_DRIVE_SECONDS"])
   if (!s.api.environment[k] || s.api.environment[k] !== s.worker.environment[k]) fail("스테이징 api 와 worker 의 " + k + " 가 다르다");
