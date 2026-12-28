@@ -28,7 +28,7 @@ const found = ({ kind, body }) =>
   kind === 'card' ? String(body.bundleRef).startsWith('calendar-add-card@') : NOT_FOUND.includes(body.text) || Boolean(body.external && !body.automationId && !body.scheduleId);
 const ACTIONS = ['지우기 전부', '지우기 마지막', '멈추기 마지막', '목록', '새 계정'];
 /** `#전화 <대본>` 의 이름과 `POST /v1/phone-calls/{id}/script` 의 값. */
-const PHONE_SCRIPTS = { '바로 승낙': 'accept', '다른 시각 제안': 'other_time', '선결제 요구': 'deposit', '카드에 없는 것을 물음': 'unknown', '중간에 끊음': 'hangup' };
+const PHONE_SCRIPTS = { '바로 승낙': 'accept', '다른 시각 제안': 'other_time', '선결제 요구': 'deposit', '카드에 없는 것을 물음': 'unknown', '중간에 끊음': 'hangup', '가격 말해 줌': 'price' };
 const CALL = '전화 ';
 const RUNNING = new Set(['queued', 'provisioning', 'running']);
 const ENDED = new Set(['succeeded', 'failed']);
@@ -53,6 +53,8 @@ if (!api || !file || (model && !['sonnet', 'haiku', 'off'].includes(model))) die
 const invites = (env.STAGING_INVITES ?? '').split(',').map((s) => s.trim()).filter(Boolean);
 const prefix = env.STAGING_USER_PREFIX || 'say';
 const LINE_MS = Number(env.STAGING_LINE_SECONDS || 180) * 1000;
+/** `#전화` 가 통화에 연결되기까지의 상한. 서버가 동시에 한 통만 받으면 앞 전화를 기다린다. */
+const CONNECT_MS = Number(env.STAGING_CONNECT_SECONDS || 900) * 1000;
 const real = model === 'sonnet' || model === 'haiku';
 
 /** `#새 계정` 마다 나눈 묶음. 첫 묶음은 늘 같은 계정, 그 뒤는 새로 가입한 계정이다. */
@@ -223,8 +225,11 @@ async function account(block, index) {
     }
     const { cardId } = made.payload;
     dialed.add(cardId);
-    c.extend(setup());
     const { ear, join, loadRtc, within } = await import('./call.mjs');
+    // 연결까지와 결과까지의 시간 한도는 따로 센다.
+    let phase = '연결 대기';
+    const deadline = (ms) => AbortSignal.any([stop.signal, AbortSignal.timeout(ms)]);
+    c.extend(deadline(CONNECT_MS));
     let id = null;
     let room = null;
     let result = null;
@@ -234,7 +239,7 @@ async function account(block, index) {
         '서버',
         c.next(from, (f) => f.type === 'phone.changed' && (!id || f.payload.phoneCallId === id) && [status, 'failed', 'cancelled'].includes(f.payload.status) && f.payload, status),
         `전화 ${status}`,
-        LINE_MS,
+        CONNECT_MS,
       ).then((found) => {
         if (found.status !== status) throw new Error(`전화가 ${found.status} 가 됐다(${status} 전)`);
         return found;
@@ -249,14 +254,16 @@ async function account(block, index) {
       const rtc = await loadRtc();
       room = new rtc.Room();
       const heard = ear();
-      await join({ rtc, room, heard, url, token, signal: setup() });
+      await join({ rtc, room, heard, url, token, signal: deadline(CONNECT_MS) });
+      phase = '결과 대기';
+      c.extend(deadline(LINE_MS));
       await within('음성 에이전트·합성', heard.enough(), '첫 인사 소리', LINE_MS);
       const scripted = c.frames.length;
       await c.call('POST', `/v1/phone-calls/${id}/script`, { script });
       result = await within('통화', c.next(scripted, (f) => f.type === 'message.created' && f.payload.message.body.fromCall === id && f.payload.message, '결과 말풍선'), '결과 말풍선', LINE_MS);
     } catch (e) {
       failed = true;
-      out.push(`  안 됨: ${e.message}`);
+      out.push(`  안 됨(${phase}): ${e.message}`);
     }
     // 어디서 끊겼든 그때까지 오간 말은 찍는다.
     c.extend(AbortSignal.timeout(30_000));

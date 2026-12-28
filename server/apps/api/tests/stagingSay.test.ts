@@ -17,7 +17,7 @@ afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
 type Send = (type: string, payload: unknown) => void;
 
-async function stub(o: { signupStatus?: number } = {}) {
+async function stub(o: { signupStatus?: number; lineBusy?: boolean } = {}) {
   const calls: string[] = [];
   const schedules: Array<{ id: string; title: string; state: string; version: number; nextAt: null }> = [];
   const connections: Array<{ id: string; provider: string; status: string }> = [];
@@ -85,7 +85,7 @@ async function stub(o: { signupStatus?: number } = {}) {
       if (key === 'GET /v1/cards/phone-1') return json(res, { state: { actionId: 'a1', version: 1 } });
       if (key === 'POST /v1/actions/a1/approve') {
         push('phone.changed', { phoneCallId: 'call-1', status: 'queued' });
-        push('phone.changed', { phoneCallId: 'call-1', status: 'calling' });
+        if (!o.lineBusy) push('phone.changed', { phoneCallId: 'call-1', status: 'calling' });
       }
       // 소리 길(LiveKit)은 흉내 내지 않는다: 받기가 막히는 데까지 본다.
       if (key === 'POST /v1/phone-calls/call-1/pick-up') return json(res, { error: 'voice_unavailable' }, 503);
@@ -137,10 +137,10 @@ async function stub(o: { signupStatus?: number } = {}) {
   return { url, calls, schedules, connections, close };
 }
 
-async function say(url: string, lines: string[], args: string[] = []) {
+async function say(url: string, lines: string[], args: string[] = [], env: Record<string, string> = {}) {
   const file = join(dir, `${randomUUID()}.txt`);
   writeFileSync(file, lines.join('\n'));
-  const child = spawn(process.execPath, [SCRIPT, file, ...args], { env: { ...process.env, STAGING_URL: url, STAGING_INVITES: 'SECRETINVITE', STAGING_LINE_SECONDS: '3' } });
+  const child = spawn(process.execPath, [SCRIPT, file, ...args], { env: { ...process.env, STAGING_URL: url, STAGING_INVITES: 'SECRETINVITE', STAGING_LINE_SECONDS: '3', ...env } });
   let out = '';
   child.stdout.on('data', (d) => (out += d));
   child.stderr.on('data', (d) => (out += d));
@@ -190,8 +190,18 @@ describe('say.mjs', () => {
     expect(api.calls).toContain('POST /v1/actions/a1/approve {"version":1}');
     expect(api.calls).toContain('POST /v1/phone-calls/call-1/end');
     expect(out).toContain('503');
+    expect(out).toContain('안 됨(연결 대기)');
     expect(out).toContain('  피클: 안녕하세요.\n  상대: 네, 말씀하세요.\n  상태: cancelled');
     expect(out).toContain('#전화 바로 승낙: 승인할 연습 전화 카드가 없다');
+    expect(code).toBe(1);
+  });
+
+  it('#전화 가 차례를 기다리는 시간은 연결 상한으로 센다', async () => {
+    const api = await stub({ lineBusy: true });
+    const { code, out } = await say(api.url, ['연습 전화해 줘', '#전화 바로 승낙'], [], { STAGING_LINE_SECONDS: '600', STAGING_CONNECT_SECONDS: '1' });
+    api.close();
+    expect(out).toContain('안 됨(연결 대기): 끊긴 곳: 서버 — 전화 calling');
+    expect(api.calls).toContain('POST /v1/phone-calls/call-1/end');
     expect(code).toBe(1);
   });
 
