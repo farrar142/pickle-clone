@@ -207,6 +207,13 @@ flowchart LR
 
 통화가 켜지면 함께 켜진다. `.env` 에 `PHONE_LINE` 을 비우면 `practice` 다. 운영 compose 는 개발용 수신 화면·대본 테스트 토큰·`say` 경로를 비운다. 포트는 통화와 같다.
 
+전화 차단 목록(번호의 해시만 저장한다):
+
+```sh
+docker compose -f docker-compose.prod.yml run --rm worker phone-block block <번호>
+docker compose -f docker-compose.prod.yml run --rm worker phone-block unblock <번호>
+```
+
 ### mac 게이트웨이가 꺼졌을 때
 
 | 때 | 사용자에게 보이는 것 |

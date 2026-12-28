@@ -31,13 +31,13 @@ export function phoneDayStart(now: Date, timeZone: string): Date {
   return instantOf(new Date(Math.floor(wall / DAY) * DAY + DAY_STARTS), timeZone);
 }
 
-/** 거는 중이 된 전화를 센다. 지운 것도 센다. */
+/** 거는 중이 된 연습 전화를 센다. 지운 것도 센다. 실제 전화의 통수는 `checkRealPhone` 이 따로 센다. */
 export async function phoneLimitReached(db: DbExecutor, userId: string, now: Date): Promise<boolean> {
   const [user] = await db.select({ timezone: users.timezone }).from(users).where(eq(users.id, userId)).limit(1);
   const [row] = await db
     .select({ n: count() })
     .from(phoneCalls)
-    .where(and(eq(phoneCalls.userId, userId), gte(phoneCalls.calledAt, phoneDayStart(now, user?.timezone ?? DEFAULT_TIME_ZONE))));
+    .where(and(eq(phoneCalls.userId, userId), eq(phoneCalls.practice, true), gte(phoneCalls.calledAt, phoneDayStart(now, user?.timezone ?? DEFAULT_TIME_ZONE))));
   return row!.n >= CALL_LIMITS.phonePerDay;
 }
 

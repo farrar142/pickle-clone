@@ -50,6 +50,9 @@ import { registerSettingsRoutes } from './routes/settings.js';
 import { registerVaultRoutes } from './routes/vault.js';
 import { registerWsRoutes } from './routes/ws.js';
 
+/** `getJob`·`toKey` 는 통화 청소가 voice 작업이 살아 있는지 볼 때 쓴다. */
+export type VoiceQueue = Pick<Queues['voice'], 'add'> & Partial<Pick<Queues['voice'], 'getJob' | 'toKey'>>;
+
 /** 피클 세팅 작업을 큐에 넣는 자리. 실제 큐(BullMQ)는 worker 티켓에서 붙인다. */
 export interface SetupQueue {
   enqueue(userId: string): Promise<void>;
@@ -111,7 +114,7 @@ export interface AppDeps {
   rooms?: RoomService;
   voiceGateway?: VoiceGateway;
   /** `voice`·`phone` 큐 생산자. 없으면 버린다. */
-  voiceQueue?: Pick<Queues['voice'], 'add'>;
+  voiceQueue?: VoiceQueue;
   phoneQueue?: Pick<Queues['phone'], 'add'>;
   /** `notice` 큐 생산자. 없으면 버린다. */
   noticeQueue?: Pick<Queues['notice'], 'add'>;
@@ -150,7 +153,7 @@ export interface AppContext {
   calls: CallSettings;
   rooms: RoomService | null;
   voiceGateway: VoiceGateway | null;
-  voiceQueue: Pick<Queues['voice'], 'add'>;
+  voiceQueue: VoiceQueue;
   phoneQueue: Pick<Queues['phone'], 'add'>;
   noticeQueue: Pick<Queues['notice'], 'add'>;
   noticeMailQueue: Pick<Queues['noticeMail'], 'add'>;

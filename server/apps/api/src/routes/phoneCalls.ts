@@ -109,7 +109,7 @@ export function registerPhoneCallRoutes(app: FastifyInstance, ctx: AppContext): 
     const envs = await db.transaction(async (tx): Promise<Envelope[]> => {
       const action = await lockPhoneAction(tx, userId, id);
       const phone = await own(tx, userId, id, true);
-      if (phone.status === 'calling' || phone.status === 'active' || phone.status === 'waiting_owner') throw inProgress();
+      if (['calling', 'dialing', 'active', 'waiting_owner'].includes(phone.status)) throw inProgress();
       // 카드의 행에도 용건과 조건이 남아 있다.
       const closed = action ? await closePhoneAction(tx, { userId, action, state: action.state === 'open' ? 'dismissed' : (action.state as 'done' | 'failed' | 'dismissed' | 'expired'), statusText: '지웠어요', now: at, wipe: true }) : null;
       // 질문 카드에도 상대의 말에서 나온 글이 남아 있다.
@@ -122,7 +122,10 @@ export function registerPhoneCallRoutes(app: FastifyInstance, ctx: AppContext): 
       await tx.delete(phoneQuestions).where(eq(phoneQuestions.phoneCallId, id));
       await tx
         .update(phoneCalls)
-        .set({ deletedAt: at, label: '', purpose: '', terms: {}, disclose: [], result: null, outcome: null, title: null, ...(phone.status === 'queued' || phone.status === 'awaiting_approval' ? { status: 'cancelled' as const, endedAt: at } : {}) })
+        .set({ deletedAt: at, label: '', purpose: '', terms: {}, disclose: [], result: null, outcome: null, title: null,
+          // `number_hash`·`dialed_at` 은 남긴다: 하루·번호별 통수는 지워도 맞아야 한다.
+          number: null, sourceUrl: null, sourceTitle: null, existing: null,
+          ...(['awaiting_approval', 'scheduled', 'queued'].includes(phone.status) ? { status: 'cancelled' as const, endedAt: at } : {}) })
         .where(eq(phoneCalls.id, id));
       return [...(closed?.envs ?? []), ...blanked];
     });
