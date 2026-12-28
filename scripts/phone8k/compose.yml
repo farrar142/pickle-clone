@@ -1,0 +1,11 @@
+# 8kHz 측정(명세 14 §18.3)의 덧씌움: SIP e2e 망에 측정할 음성을 붙이고, 호스트의 측정 스크립트가 LiveKit 에 붙게 루프백에만 연다.
+services:
+  livekit:
+    ports:
+      - "127.0.0.1:${PHONE8K_PORT:-17880}:7880"
+      - "127.0.0.1:${PHONE8K_TCP_PORT:-17881}:${PHONE8K_TCP_PORT:-17881}/tcp"
+      - "127.0.0.1:${PHONE8K_UDP_PORT:-17882}:${PHONE8K_UDP_PORT:-17882}/udp"
+
+  fake-carrier:
+    volumes:
+      - ${PHONE8K_AUDIO}:/measure:ro
