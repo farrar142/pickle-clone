@@ -171,10 +171,11 @@ class PhoneRealTest {
         server.on("POST", "/v1/phone-calls/p1/answer", "", 204)
         val bundle = parseBundle(File(System.getProperty("pickle.fixtures"), "bundles/phone-question-card-2.bundle.json").readText())!!
         val state = Json.parseToJsonElement(
-            """{"phoneCallId":"p1","questionId":"q1","question":"4시는 어떠세요?\n그렇게 해요: 3월 7일 오후 4시 · 2명","status":"open","doneText":null,"answerBy":"2026-01-01T00:00:30.000Z","agree":true}""",
+            """{"phoneCallId":"p1","questionId":"q1","question":"4시는 어떠세요?\n그렇게 해요: 3월 7일 오후 4시 · 2명","status":"open","doneText":null,"name":"바른치과","answerBy":"2026-01-01T00:00:30.000Z","agree":true}""",
         ).jsonObject.toValue()
         var now by mutableStateOf("2026-01-01T00:00:07.600Z")
         show { proactiveCardFor("phone-question-card")!!(ProactiveCard(bundle, state, now) { true }) }
+        rule.onNodeWithText("바른치과 · 전화 대행").assertExists()
         rule.onNodeWithText("남은 23초").assertExists()
         rule.onNodeWithText("4시는 어떠세요?").assertExists()
         rule.onNodeWithText("그렇게 해요: 3월 7일 오후 4시 · 2명").assertExists()

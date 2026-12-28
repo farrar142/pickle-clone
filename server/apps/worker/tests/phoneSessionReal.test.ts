@@ -324,6 +324,23 @@ describe('조건 밖 제안과 시간', () => {
     expect(card!.state).toMatchObject({ agree: true, answerBy: new Date(question!.createdAt.getTime() + 30_000).toISOString() });
   });
 
+  it('답을 기다리다 상대가 끊으면 질문 카드가 바로 늦은 답 상태가 된다', async () => {
+    const c = await setup({ model: (last) => (last.includes('5시') ? tool('ask_owner', { question: '5시는 어떠세요?' }) : textReply(OPENING)) });
+    const { running } = await c.greeted();
+    await c.say('네');
+    await c.waitLine(OPENING);
+    await c.say('5시만 비어요');
+    await c.waitLine(REAL_CHECK_TEXT);
+    c.leave();
+    await running;
+    const state = async () => (await e.t.db.select({ state: cards.state }).from(cards).innerJoin(pendingActions, eq(cards.actionId, pendingActions.id)).where(eq(pendingActions.userId, c.userId)))[0]!.state as { name: string; status: string; answerBy: string };
+    const card = await state();
+    expect(card).toMatchObject({ name: '치과', status: 'open' });
+    const [question] = await e.t.db.select().from(phoneQuestions).where(eq(phoneQuestions.phoneCallId, c.phoneCallId));
+    expect(Date.parse(card.answerBy)).toBeLessThan(question!.createdAt.getTime() + 30_000);
+    expect(await c.read()).toMatchObject({ status: 'completed' });
+  });
+
   it('잡은 분이 끝나기 전에 끊고 분을 정산한다', async () => {
     const c = await setup({ reserved: 1, model: () => textReply(OPENING) });
     const { running } = await c.greeted();

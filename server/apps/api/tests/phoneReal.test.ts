@@ -146,7 +146,7 @@ describe('실제 전화 API', () => {
       .values({ userId, practice: false, kind: 'book', label: '바른치과', purpose: '검진 예약', number: '0223456789', numberSource: 'user', terms: { time: '15:00' }, status: 'completed' })
       .returning();
     const [q] = await h.t.db.insert(phoneQuestions).values({ phoneCallId: p!.id, question: '4시는 어떠세요', createdAt: new Date(askedAt) }).returning();
-    await h.t.db.transaction((tx) => insertPhoneQuestionCard(tx, { userId, phoneCallId: p!.id, questionId: q!.id, question: q!.question, proposed: { time: '16:00' }, real: { answerBy: new Date(askedAt + 30_000).toISOString() } }));
+    await h.t.db.transaction((tx) => insertPhoneQuestionCard(tx, { userId, phoneCallId: p!.id, questionId: q!.id, question: q!.question, proposed: { time: '16:00' }, real: { name: '바른치과', answerBy: new Date(askedAt + 30_000).toISOString() } }));
     return { phoneId: p!.id, questionId: q!.id };
   };
   const others = async (userId: string, phoneId: string) => (await h.t.db.select().from(phoneCalls).where(eq(phoneCalls.userId, userId))).filter((r) => r.id !== phoneId);
