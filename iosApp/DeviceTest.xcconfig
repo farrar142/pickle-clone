@@ -1,0 +1,6 @@
+// 실제 아이폰에 까는 시험용 구성. Debug 위에 덮어 쓰고 배포용(Release)에는 쓰지 않는다.
+// 본 앱과 나란히 깔리고, 빌드 때 넣은 서버가 http 여도 붙는다. 팀과 서버 주소는 빌드 인자로 받는다(docs/development.md).
+// 푸시·Associated Domains 같은 권한이 없어 무료 Apple 계정으로도 서명된다.
+PICKLE_BUNDLE_SUFFIX = .devicetest
+INFOPLIST_PREPROCESSOR_DEFINITIONS = DEBUG=1 DEVICE_TEST=1
+SWIFT_ACTIVE_COMPILATION_CONDITIONS = $(inherited) PICKLE_DEVICE_TEST

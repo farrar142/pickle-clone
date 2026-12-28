@@ -77,8 +77,9 @@ class IosApp(
     model: String,
     phoneKey: PhoneKey?,
     newCallEngine: () -> CallEngine,
+    allowRemoteHttp: Boolean,
 ) {
-    private val baseUrl = serverUrl(serverUrl, allowLocalHttp)
+    private val baseUrl = serverUrl(serverUrl, allowLocalHttp, allowRemoteHttp)
     private val storage = AppStorage()
     private val store = IosSessionStore(storage)
     private val api = PickleApi(baseUrl, platform = "ios")

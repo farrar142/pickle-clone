@@ -5,7 +5,11 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>ko</string>
 	<key>CFBundleDisplayName</key>
+#if DEVICE_TEST
+	<string>피클 시험</string>
+#else
 	<string>피클 클론</string>
+#endif
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>
@@ -42,9 +46,18 @@
 	</array>
 	<key>NSAppTransportSecurity</key>
 	<dict>
+#if DEVICE_TEST
+		<key>NSAllowsArbitraryLoads</key>
+		<true/>
+#else
 		<key>NSAllowsLocalNetworking</key>
 		<true/>
+#endif
 	</dict>
+#endif
+#if DEVICE_TEST
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>같은 네트워크의 시험 서버에 연결하는 데 써요.</string>
 #endif
 	<key>NSBluetoothAlwaysUsageDescription</key>
 	<string>보관함 키를 옮길 때 두 기기가 가까이 있는지 확인하는 데 써요.</string>

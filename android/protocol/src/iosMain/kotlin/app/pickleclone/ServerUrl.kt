@@ -2,13 +2,13 @@ package app.pickleclone
 
 import platform.Foundation.NSURLComponents
 
-/** 빌드 설정으로 받은 서버 주소. https 만 쓰고, 개발 빌드([allowLocalHttp])만 로컬 http 를 연다(명세 13). */
-fun serverUrl(value: String, allowLocalHttp: Boolean): String {
+/** 빌드 설정으로 받은 서버 주소. https 만 쓰고, 개발 빌드([allowLocalHttp])만 로컬 http 를, 실기기 시험 빌드([allowRemoteHttp])만 바깥 http 를 연다(명세 13). */
+fun serverUrl(value: String, allowLocalHttp: Boolean, allowRemoteHttp: Boolean = false): String {
     val url = value.trim().trimEnd('/')
     val parts = NSURLComponents.componentsWithString(url)
     val scheme = parts?.scheme?.lowercase()
     val host = parts?.host?.lowercase().orEmpty()
-    require(host.isNotEmpty() && (scheme == "https" || scheme == "http" && allowLocalHttp && isLocal(host))) { "쓸 수 없는 서버 주소다: $url" }
+    require(host.isNotEmpty() && (scheme == "https" || scheme == "http" && (allowRemoteHttp || allowLocalHttp && isLocal(host)))) { "쓸 수 없는 서버 주소다: $url" }
     return url
 }
 

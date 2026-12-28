@@ -28,6 +28,14 @@ class ServerUrlTest {
     }
 
     @Test
+    fun `실기기 시험 빌드는 바깥 http 도 쓴다`() {
+        assertEquals("http://203.0.113.5:8000", serverUrl("http://203.0.113.5:8000/", allowLocalHttp = false, allowRemoteHttp = true))
+        listOf("ftp://localhost", "", "pickle.example.com").forEach {
+            assertFails { serverUrl(it, allowLocalHttp = true, allowRemoteHttp = true) }
+        }
+    }
+
+    @Test
     fun `사설 대역만 로컬로 본다`() {
         listOf(listOf(10, 0, 0, 2), listOf(192, 168, 0, 2), listOf(172, 16, 0, 1), listOf(172, 31, 0, 1)).forEach {
             assertTrue(isPrivateV4(it), "$it")

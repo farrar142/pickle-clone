@@ -197,7 +197,7 @@
 				PICKLE_APP_SCHEME = "pickleclone-dev";
 				PICKLE_SERVER_URL = "https://pickle.example.com";
 				OTHER_LDFLAGS = "$(inherited) -framework PickleShared -licucore";
-				PRODUCT_BUNDLE_IDENTIFIER = app.pickleclone.ios;
+				PRODUCT_BUNDLE_IDENTIFIER = "app.pickleclone.ios$(PICKLE_BUNDLE_SUFFIX)";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				TARGETED_DEVICE_FAMILY = 1;
 			};
