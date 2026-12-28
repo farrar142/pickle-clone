@@ -46,6 +46,9 @@ import {
   type PhoneCallKind,
   type PhoneNumberSource,
   type PhoneTerms,
+  passedDates,
+  PHONE_PAST_DATE_TEXT,
+  phoneToday,
 } from '@pickle/protocol';
 import type { ChatToolContext, ChatToolResult, ChatTools, FeatureDeps, TaskTools } from '../feature.js';
 import type { Handoff } from '../task.js';
@@ -263,7 +266,7 @@ export function realPhoneTools(opts: CallFeatureOptions) {
   /** 번호가 정해진 전화의 검사와 카드. 돌려주는 글은 채팅에 남길 말. */
   async function card(deps: FeatureDeps, userId: string, v: PhoneRequestValues, found: FoundNumber, fromCallId: string | null): Promise<{ made: boolean; text: string }> {
     const now = deps.now();
-    const check = await checkRealPhone(deps.db, { userId, number: found.number, source: found.source, now }, config);
+    const check = await checkRealPhone(deps.db, { userId, number: found.number, source: found.source, now, terms: v.terms, existing: v.existing }, config);
     // 밤과 「지금 통화 중」은 거절이 아니다. 카드는 올리고 걸 때 다시 본다.
     if (!check.ok && check.reason !== 'night' && check.reason !== 'busy') return { made: false, text: realPhoneRefusalText(check, config.plan.perDay) };
     const rule = checkPhoneNumber(found.number, found.source, sip!.number);
@@ -377,6 +380,9 @@ export function realPhoneTools(opts: CallFeatureOptions) {
       };
     }
     const { number, previous, ...values } = request;
+    if (passedDates(values.terms, values.existing, deps.now()) !== 'none') {
+      return { call, ok: false, text: `terms·existing 의 날짜가 지났다. 오늘은 ${phoneToday(deps.now())} 다. 사용자가 말한 때의 가장 가까운 앞날로 다시 부르고, 알 수 없으면 묻는다.`, fallback: PHONE_PAST_DATE_TEXT };
+    }
     const fromCallId = inCall?.callId ?? null;
     const missing = missingTermsQuestion(values);
     if (missing) return say(missing);

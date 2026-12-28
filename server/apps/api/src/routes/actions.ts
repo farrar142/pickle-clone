@@ -67,7 +67,7 @@ export function registerActionRoutes(app: FastifyInstance, ctx: AppContext): voi
       if (a.expiresAt && a.expiresAt <= now) return close('expired', STATUS_TEXT.expired);
       if (!approve) return close('dismissed', PHONE_NOT_CALLED_TEXT);
       const [phone] = await tx
-        .select({ status: phoneCalls.status, practice: phoneCalls.practice, number: phoneCalls.number, numberSource: phoneCalls.numberSource })
+        .select({ status: phoneCalls.status, practice: phoneCalls.practice, number: phoneCalls.number, numberSource: phoneCalls.numberSource, terms: phoneCalls.terms, existing: phoneCalls.existing })
         .from(phoneCalls)
         .where(and(eq(phoneCalls.id, phoneCallId), eq(phoneCalls.userId, userId)))
         .for('update');
@@ -85,7 +85,7 @@ export function registerActionRoutes(app: FastifyInstance, ctx: AppContext): voi
         if (real.when !== when) return { ...(await redraw(tx, userId, a, when)), phoneCallId };
         // 아침 예약은 거는 시각의 하루 통수·과금 기간으로 본다. `busy` 는 줄에서 기다리면 풀린다.
         const at = when === 'morning' ? nextPhoneMorning(now) : now;
-        const check = await checkRealPhone(tx, { userId, number: phone.number ?? '', source: phone.numberSource ?? 'web', now: at }, { sip, plan });
+        const check = await checkRealPhone(tx, { userId, number: phone.number ?? '', source: phone.numberSource ?? 'web', now: at, terms: phone.terms, existing: phone.existing }, { sip, plan });
         if (!check.ok && check.reason !== 'busy' && check.reason !== 'night') {
           const refused = realPhoneRefusalText(check, plan.perDay);
           return { envs: await warn(tx, userId, a.id, refused), phoneCallId, version, cancelled: null, state: 'open' as const, set: null, stale: false, refused };

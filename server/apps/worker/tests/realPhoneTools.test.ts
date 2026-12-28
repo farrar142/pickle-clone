@@ -50,8 +50,8 @@ beforeAll(async () => {
 });
 afterAll(async () => e.close());
 beforeEach(async () => {
-  clock = new Date();
-  clock = kst(`${clock.toLocaleDateString('sv-SE', { timeZone: 'Asia/Seoul' })}T12:00:00`);
+  // 시험의 예약 날짜(12-26)보다 앞이어야 한다.
+  clock = kst('2026-12-20T12:00:00');
   judged = true;
   enqueued.length = 0;
   await e.t.db.delete(phoneUsage);
@@ -124,6 +124,12 @@ describe('카드 전에 되묻기', () => {
     expect(said({ disclose: ['80년 1월 2일생'] })).toContain('생년월일은');
     expect(said({ purpose: '예약 변경, 주민번호 800102' })).toContain('주민등록번호는');
     expect(said({ disclose: ['생일 케이크 부탁', '1월 2일 생일'], purpose: '카드 번호 변경 문의 12' })).toBeNull();
+  });
+
+  it('지난 날짜의 예약은 카드를 만들지 않고 언제로 할지 묻는다', async () => {
+    const userId = await newUser();
+    await say(userId, '치과 예약 전화해 줘 02-345-6789', { ...book, number: '023456789', terms: { date: '2020-01-05', time: '15:00' } });
+    expect(await phones(userId)).toEqual([]);
   });
 
   it('되물을 때는 카드가 없다', async () => {

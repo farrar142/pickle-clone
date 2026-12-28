@@ -1,13 +1,15 @@
 // 실제 전화의 통화(명세 14 §7·§8): 발신, 첫 말, 확정, ARS, 질문. 회선은 시험이 답을 정하고 모델은 목, 시계는 주입한다.
 import { asc, eq } from 'drizzle-orm';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { calls, cards, pendingActions, phoneBlocks, phoneCalls, phoneLines, phoneQuestions, phoneUsage, users } from '@pickle/db';
 import { phoneAnsweringKey, publishEvent } from '@pickle/events';
+import { createModelRouter, loadLlmConfig, type ModelRouter } from '@pickle/agent';
+import { DEV_LLM_API_KEY, startDevLlm } from '../../api/src/devLlm.js';
 import { loadPhoneSettings, type PhoneCallKind, type PhoneTerms } from '@pickle/protocol';
 import type { DialRequest, DialResult, PhoneLine, RoomSession } from '@pickle/voice';
 import { LoopbackTransport, StubSpeechToText, StubTextToSpeech } from '@pickle/voice/testing';
 import { PhraseCache, runCall, type AgentDeps } from '../src/voice/agent.js';
-import { HELLO_CHECK_TEXT, HOLD_TEXT, IDENTITY_TEXT, REAL_CHECK_TEXT, REAL_LATER_TEXT, realGreeting, REAL_BYE_TEXT, REFUSED_TEXT, TIME_UP_TEXT } from '../src/voice/realCall.js';
+import { HELLO_CHECK_TEXT, HOLD_TEXT, IDENTITY_TEXT, REAL_CHECK_TEXT, REAL_LATER_TEXT, realGreeting, REAL_BYE_TEXT, REFUSED_TEXT, SAY_AGAIN_TEXT, TIME_UP_TEXT } from '../src/voice/realCall.js';
 import type { PhoneSessionDeps } from '../src/voice/phoneSession.js';
 import { BLOCKED_TEXT } from '../src/voice/text.js';
 import { textReply, toolReply } from './computerHelpers.js';
@@ -62,7 +64,7 @@ class RingingLine implements PhoneLine {
   }
 }
 
-async function setup(o: { row?: Partial<typeof phoneCalls.$inferInsert>; model?: (last: string) => unknown; kind?: PhoneCallKind; terms?: PhoneTerms; reserved?: number; opening?: string; prepared?: boolean; tts?: StubTextToSpeech } = {}) {
+async function setup(o: { row?: Partial<typeof phoneCalls.$inferInsert>; model?: (last: string) => unknown; kind?: PhoneCallKind; terms?: PhoneTerms; reserved?: number; opening?: string; prepared?: boolean; tts?: StubTextToSpeech; router?: ModelRouter } = {}) {
   const userId = await newSettingUser(e);
   await e.t.db.update(users).set({ name: '민지' }).where(eq(users.id, userId));
   const [call] = await e.t.db.insert(calls).values({ userId, kind: 'phone', createdAt: NOW }).returning();
@@ -80,7 +82,7 @@ async function setup(o: { row?: Partial<typeof phoneCalls.$inferInsert>; model?:
   const clock = new ManualClock();
   const mock = router(o.model ?? (() => textReply('네.')), o.opening);
   const deps: AgentDeps & Pick<PhoneSessionDeps, 'guard'> = {
-    db: e.t.db, redis: e.redis, now: () => new Date(NOW.getTime() + clock.now()), router: mock.router, queues: e.queues,
+    db: e.t.db, redis: e.redis, now: () => new Date(NOW.getTime() + clock.now()), router: o.router ?? mock.router, queues: e.queues,
     clock,
     transport,
     speech: () => ({ stt, tts }),
@@ -370,16 +372,49 @@ describe('짧은 인사와 그 밖의 말', () => {
     await running;
   });
 
-  it.each(['저희는 그런 전화 안 받는 곳입니다', '지금은 곤란한 상황입니다', '오늘은 쉬는 날이에요'])('「%s」 는 사람인지 정하지 못하면 용건 없이 끊는다', async (heard) => {
+  // 받아쓰기가 「말씀하세요」를 엉뚱하게 받아 적은 실제 순서. 스테이징과 같은 가짜 모델 서버가 line_kind 를 답한다.
+  it('가짜 모델 서버는 상대의 말 뒤에 붙은 차례 지시를 읽고, 통화를 확정까지 잇는다', async () => {
+    const llm = await startDevLlm({ port: 0, shopUrl: 'http://shop.invalid', otherShopUrl: 'http://shop.invalid' });
+    const c = await setup({ router: createModelRouter(loadLlmConfig({ ANTHROPIC_API_KEY: DEV_LLM_API_KEY, ANTHROPIC_BASE_URL: llm.url, DEV_LLM_ALLOW: '1' })) });
+    const { running } = await c.greeted('네, 가시아 시크가 있습니다.');
+    await c.say('네, 마오슴 하세요.');
+    const outcome = await Promise.race([c.waitLine('가능할까요?').then(() => 'purpose'), c.clock.waitFor(5000).then(() => 'waiting for silence')]);
+    expect(outcome).toBe('purpose');
+    await c.say('네, 예약 가능합니다.');
+    await c.waitLine('맞을까요?');
+    await c.say('네, 맞아요.');
+    await running;
+    expect(await c.read()).toMatchObject({ status: 'completed', result: expect.objectContaining({ agreed: 'yes' }) });
+    await llm.close();
+  });
+
+  it.each(['저희는 그런 전화 안 받는 곳입니다', '지금은 곤란한 상황입니다', '오늘은 쉬는 날이에요'])('「%s」 는 사람인지 정하지 못하면 되묻고, 그래도 말이 없으면 용건 없이 끊는다', async (heard) => {
     const c = await setup({ prepared: true });
     const { running } = await c.greeted();
     const waited = c.elapse(5000);
+    const log = vi.spyOn(console, 'warn');
     await c.say(heard);
     await waited;
     await running;
+    expect(await c.said()).toContain(`pickle:${SAY_AGAIN_TEXT}`);
     expect((await c.said()).some((l) => l.endsWith(OPENING))).toBe(false);
     expect(c.seen).toHaveLength(1);
     expect(await c.read()).toMatchObject({ outcome: 'cut' });
+    // 끊은 이유 한 줄. 오간 말·번호·이름은 없다.
+    expect(log.mock.calls).toContainEqual([JSON.stringify({ event: 'voice_phone_hangup', phoneCallId: c.phoneCallId, reason: 'line_unknown' })]);
+    log.mockRestore();
+  });
+
+  it('되물은 뒤 사람의 말로 정해지면 용건을 잇는다', async () => {
+    let checks = 0;
+    const c = await setup({ prepared: true, model: (last) => (isCheck(last) ? (++checks === 2 ? human() : textReply('')) : textReply(OPENING)) });
+    const { running } = await c.greeted();
+    await c.say('네 마오슴 하세요');
+    await c.waitLine(SAY_AGAIN_TEXT);
+    await c.say('말씀하시라고요 손님');
+    await c.waitLine(OPENING);
+    await c.leave();
+    await running;
   });
 
   it('음성 사서함 안내에는 첫 문장도 말하지 않는다', async () => {
