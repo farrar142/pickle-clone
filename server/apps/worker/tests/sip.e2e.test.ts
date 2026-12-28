@@ -3,6 +3,7 @@ import { spawn, execFileSync, type ChildProcess } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { createServer } from 'node:http';
 import { createInterface } from 'node:readline';
+import { setTimeout as delay } from 'node:timers/promises';
 import { asc, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { calls, phoneBlocks, phoneCalls, phoneInbound, phoneInboundLines, phoneUsage } from '@pickle/db';
@@ -38,6 +39,7 @@ const NUMBER = {
   full: '0200000014',
   shopMenu: '0200000015',
   hours: '0200000016',
+  otherTime: '0200000012',
 };
 
 /** 사람 소리로 셀 만한 크기(PCM16 RMS). */
@@ -230,7 +232,36 @@ describe.skipIf(!url)('SIP e2e(가짜 상대)', () => {
       await c.line.hangup();
     }
 
-    const [shop, full, hours] = await Promise.all([converse(NUMBER.shop, 4), converse(NUMBER.full, 4), converse(NUMBER.hours, 4), menu()]);
+    /** 「기다려 달라」는 말과 되읽기가 1.5초보다 붙어서 온 뒤와, 한참 뒤에 되읽기를 한 번 더 들은 뒤에도 답하는지 본다. */
+    async function readback(): Promise<void> {
+      const c = await call(NUMBER.otherTime, { maxSeconds: 90 });
+      expect((await c.dial()).kind).toBe('answered');
+      let at = from;
+      const next = async (what: string) => {
+        const pattern = new RegExp(`FAKE ${what}`);
+        at = fake.lines.indexOf(await fake.wait(pattern, at), at) + 1;
+      };
+      const speak = () => c.session.play(word(), new AbortController().signal);
+      const listening = `listening ${NUMBER.otherTime}`;
+      for (const answer of ['go', 'other_time']) {
+        await next(listening);
+        await speak();
+        await next(`say ${NUMBER.otherTime} ${answer}`);
+      }
+      await next(listening);
+      await speak();
+      await delay(500);
+      await speak();
+      await next(`say ${NUMBER.otherTime} right`);
+      await next(listening);
+      // 당긴 QUIET(17초)보다 오래 조용해도 끊지 않는다.
+      await delay(18_000);
+      await speak();
+      await next(`say ${NUMBER.otherTime} right`);
+      await c.line.hangup();
+    }
+
+    const [shop, full, hours] = await Promise.all([converse(NUMBER.shop, 4), converse(NUMBER.full, 4), converse(NUMBER.hours, 4), menu(), readback()]);
     expect({ shop: shop.said, full: full.said, hours: hours.said }).toEqual({
       shop: ['shop', 'go', 'ok', 'right', 'right'],
       full: ['shop', 'go', 'full', 'full_again'],
