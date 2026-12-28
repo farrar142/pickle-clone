@@ -4,14 +4,21 @@ import { cards, pendingActions, phoneCalls, phoneQuestions, users, type DbExecut
 import {
   CALL_LIMITS,
   DEFAULT_TIME_ZONE,
+  formatPhoneNumber,
   instantOf,
+  isPhoneNight,
+  PHONE_APPROVE_LABELS,
   PHONE_CALL_CARD_REF,
+  PHONE_REAL_CALL_CARD_REF,
   PHONE_QUESTION_CARD_REF,
   phoneWhen,
+  REAL_PHONE_CARD_TITLE,
+  realPhoneRows,
   wallTime,
   type PatchOp,
   type PhoneCallCardState,
   type PhoneQuestionCardState,
+  type PhoneRealCallCardState,
   type PhoneTerms,
 } from '@pickle/protocol';
 import type { Envelope } from './bus.js';
@@ -81,15 +88,23 @@ export async function closePhoneAction(
       .returning({ id: phoneCalls.id });
     cancelled = row?.id ?? null;
   }
-  const [card] = await tx.select({ id: cards.id }).from(cards).where(eq(cards.actionId, o.action.id)).limit(1);
+  const [card] = await tx.select({ id: cards.id, bundleRef: cards.bundleRef }).from(cards).where(eq(cards.actionId, o.action.id)).limit(1);
   if (!card) return { envs: [], version, cancelled };
   const ops: PatchOp[] = [
     { op: 'replace', path: '/status', value: o.state },
     { op: 'replace', path: '/statusText', value: o.statusText },
     { op: 'replace', path: '/version', value: version },
-    ...(o.wipe ? ([{ op: 'replace', path: '/rows', value: [] }] as PatchOp[]) : []),
+    ...(o.wipe ? wipeOps(card.bundleRef) : []),
   ];
   return { envs: [(await patchCardTx(tx, { userId: o.userId, cardId: card.id, ops })).env], version, cancelled };
+}
+
+/** 지운 전화의 카드에 남으면 안 되는 칸. 실제 전화 카드는 상대·번호·출처도 비운다. */
+function wipeOps(bundleRef: string): PatchOp[] {
+  const rows: PatchOp = { op: 'replace', path: '/rows', value: [] };
+  if (bundleRef !== PHONE_REAL_CALL_CARD_REF) return [rows];
+  const blank = (path: string, value: string | null): PatchOp => ({ op: 'replace', path, value });
+  return [rows, blank('/name', ''), blank('/number', ''), blank('/sourceTitle', null), blank('/sourceUrl', null), blank('/warning', null)];
 }
 
 export const PHONE_CARD_BODY = '실제로 전화가 가지 않아요. 내 앱에서 내가 받아요';
@@ -125,6 +140,41 @@ export async function insertPhoneCallCard(tx: DbExecutor, o: { userId: string; p
     .returning({ id: pendingActions.id });
   const state: PhoneCallCardState = { actionId: action!.id, version: 0, title: PHONE_CARD_TITLE, body: o.body ?? PHONE_CARD_BODY, rows: phoneCardRows(o.values), approveLabel: PHONE_APPROVE_LABEL, status: 'open', statusText: null };
   return (await insertCard(tx, { userId: o.userId, actionId: action!.id, bundleRef: PHONE_CALL_CARD_REF, state })).envs;
+}
+
+/**
+ * 허락을 기다리는 실제 전화의 `phone-call-card@3`(명세 14 §6.4). 내용은 전화 행에서 읽는다.
+ * 트랜잭션 안에서 부르고 발행은 커밋 뒤. [warning] 은 걸기 전에 알릴 것.
+ */
+export async function insertRealPhoneCallCard(tx: DbExecutor, o: { userId: string; phoneCallId: string; now: Date; warning?: string | null }): Promise<Envelope[]> {
+  const [call] = await tx
+    .select()
+    .from(phoneCalls)
+    .where(and(eq(phoneCalls.id, o.phoneCallId), eq(phoneCalls.userId, o.userId)))
+    .limit(1);
+  if (!call?.number) throw new Error('번호가 없는 전화에는 카드를 올릴 수 없다');
+  const [action] = await tx
+    .insert(pendingActions)
+    .values({ userId: o.userId, kind: 'phone_call', payload: { phoneCallId: call.id }, expiresAt: new Date(o.now.getTime() + PHONE_CARD_TTL_MS) })
+    .returning({ id: pendingActions.id });
+  const when = isPhoneNight(o.now) ? 'morning' : 'now';
+  const web = call.numberSource === 'web' && call.sourceUrl !== null;
+  const state: PhoneRealCallCardState = {
+    actionId: action!.id,
+    version: 0,
+    title: REAL_PHONE_CARD_TITLE,
+    name: call.label,
+    number: formatPhoneNumber(call.number),
+    sourceTitle: web ? (call.sourceTitle ?? call.sourceUrl) : null,
+    sourceUrl: web ? call.sourceUrl : null,
+    rows: realPhoneRows({ kind: call.kind, purpose: call.purpose, terms: call.terms, existing: call.existing, disclose: call.disclose }),
+    warning: o.warning ?? null,
+    when,
+    approveLabel: PHONE_APPROVE_LABELS[when],
+    status: 'open',
+    statusText: null,
+  };
+  return (await insertCard(tx, { userId: o.userId, actionId: action!.id, bundleRef: PHONE_REAL_CALL_CARD_REF, state })).envs;
 }
 
 /**

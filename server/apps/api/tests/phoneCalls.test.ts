@@ -2,7 +2,7 @@
 import { eq, ne } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { calls, cards, pendingActions, phoneCalls, phoneLines, phoneQuestions } from '@pickle/db';
-import { activateCall, insertCard, insertPhoneQuestionCard } from '@pickle/events';
+import { activateCall, insertCard, insertPhoneQuestionCard, insertRealPhoneCallCard } from '@pickle/events';
 import { loadCallSettings, PHONE_CALL_CARD_REF, type PhoneCallStatus } from '@pickle/protocol';
 import { LoopbackTransport, StubVoiceGateway } from '@pickle/voice/testing';
 import { bearer, createHarness, newSession, type Harness } from './helpers.js';
@@ -41,6 +41,18 @@ describe('연습 전화 API', () => {
     return { phoneId: p.id, actionId: a!.id };
   };
   const card = async (actionId: string) => (await h.t.db.select().from(cards).where(eq(cards.actionId, actionId)))[0]!.state as { status: string; rows: unknown[] };
+
+  it('실제 전화 카드는 전화 행에서 내용을 읽고, 밤이면 아침 8시 버튼이다. 지우면 상대·번호·출처가 비워진다', async () => {
+    const me = await user();
+    const p = await phone(me.id, 'awaiting_approval', { practice: false, kind: 'book', label: '바른치과', purpose: '검진 예약', number: '0212345678', numberSource: 'web', sourceUrl: 'https://example.com/dental', sourceTitle: '바른치과 안내', terms: { dates: ['2026-03-07'], people: 2 }, disclose: ['이름'] });
+    const night = new Date('2026-03-02T22:00:00+09:00');
+    await h.t.db.transaction((tx) => insertRealPhoneCallCard(tx, { userId: me.id, phoneCallId: p.id, now: night }));
+    const state = async () => (await h.t.db.select().from(cards).where(eq(cards.userId, me.id)))[0]!.state;
+    expect(await state()).toMatchObject({ title: '전화 걸기', name: '바른치과', number: '02-1234-5678', sourceUrl: 'https://example.com/dental', when: 'morning', approveLabel: '아침 8시에 걸기', status: 'open' });
+
+    expect((await me.call('DELETE', `/v1/phone-calls/${p.id}`)).statusCode).toBe(204);
+    expect(await state()).toMatchObject({ name: '', number: '', sourceUrl: null, sourceTitle: null, rows: [], status: 'dismissed' });
+  });
 
   it('남의 전화는 어느 길로도 못 보고 못 바꾼다', async () => {
     const [me, other] = [await user(), await user()];
