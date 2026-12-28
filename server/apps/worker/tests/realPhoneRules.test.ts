@@ -2,7 +2,7 @@ import { buildRealPhoneContext } from '@pickle/agent';
 // 실제 전화의 서버 판정과 결과 글(명세 14 §8·§11). 순수 함수만 본다.
 import { phoneWhen, realPhoneRows, type PhoneTerms } from '@pickle/protocol';
 import { describe, expect, it } from 'vitest';
-import { asksToWait, asksWho, canConfirm, canPress, fixWeekdays, koreaDate, parseValues, readBackText, spokenTerms, isCheckAck, offersAgree, Confirmation, hasAnnounceMarker, isHello, isTransfer, mergeProposed, realResult } from '../src/voice/realRules.js';
+import { asksToWait, asksWho, canConfirm, canPress, fixWeekdays, koreaDate, parseValues, readBackText, spokenTerms, isCheckAck, offersAgree, asksOtherTimeOnly, Confirmation, hasAnnounceMarker, isHello, isTransfer, mergeProposed, realResult } from '../src/voice/realRules.js';
 import { realResultMessage, type RealResultInput } from '../src/voice/realPhoneResult.js';
 import { missingTermsQuestion, parseRealPhoneCall } from '../src/voice/realPhoneTools.js';
 
@@ -159,6 +159,20 @@ describe('결과 글(§11)', () => {
       },
       '치과 · 답을 들었어요\n상대: 「네 일요일에도 열어요 오전 11시부터 저녁 9시까지예요.」',
     ],
+    [
+      '맞장구만 한 말은 내용 있는 답에서 뺀다',
+      {
+        kind: 'ask',
+        result: { outcome: 'done', agreed: 'unclear', answer: 'yes' },
+        said: [
+          { speaker: 'pickle', text: '통화 내용은 글로 남아요.' },
+          { speaker: 'other', text: '토요일은 두 시까지 해요.' },
+          { speaker: 'other', text: '네 맞아요' },
+          { speaker: 'other', text: '네, 네 맞습니다.' },
+        ],
+      },
+      '치과 · 답을 들었어요\n상대: 「토요일은 두 시까지 해요.」',
+    ],
     ['분명한 거절', { result: { outcome: 'not_done', agreed: 'no' } }, '치과 · 그날은 예약이 안 된다고 했어요.'],
     ['상대가 거절하고 끊음', { result: { outcome: 'not_done', agreed: 'no', endedBy: 'other', heard: '그날은 안 돼요' } }, '치과 · 그날은 예약이 안 된다고 했어요\n상대: 「그날은 안 돼요」'],
     ['답 못 들음', { kind: 'ask', result: { outcome: 'not_done', agreed: 'unclear', answer: 'unclear' } }, '치과 · 답을 못 들었어요. 직접 확인해 주세요.'],
@@ -267,5 +281,33 @@ describe('확인 카드의 줄과 상대 이름', () => {
     expect(label('02-0000-0000 바른식당')).toBe('바른식당');
     expect(label('바른식당(본점)')).toBe('바른식당(본점)');
     for (const bad of ['바른식당 ○○○)', '○○치과', '바른식당)', '(02-0000-0000)']) expect(label(bad)).toBeUndefined();
+  });
+});
+
+describe('고를 것이 없는 「다른 때로 할까요」', () => {
+  const REFUSED = '그날은 자리가 마감됐어요.';
+  const ask = '다른 날짜나 시간으로 다시 잡을까요?';
+  it.each([
+    ['가게가 안 된다고만 했다', 'book', ask, null, REFUSED, true],
+    ['카드의 조건을 그대로 담았다', 'book', ask, { date: '2027-01-02', time: '15:00' }, REFUSED, true],
+    ['가게가 때를 집어 냈다', 'book', ask, { time: '15:30' }, REFUSED, false],
+    ['물음에 때가 있다', 'book', '3시는 안 되는데 다른 시간 말고 4시로 잡을까요?', null, REFUSED, false],
+    ['가게가 언제가 좋은지 물었다', 'book', ask, null, '그날은 어려운데 언제가 좋으세요?', false],
+    ['예약금', 'book', '예약금이 있어야 한대요. 다른 날로 다시 잡을까요?', null, REFUSED, false],
+    ['때가 아닌 것', 'book', '창가 자리가 없다는데 그냥 잡을까요?', null, '창가는 없어요', false],
+    ['묻기 전화', 'ask', ask, null, REFUSED, false],
+  ] as const)('%s', (_, kind, question, proposed, heard, expected) => {
+    expect(asksOtherTimeOnly(kind, question, { date: '2027-01-02', time: '15:00' }, proposed, heard)).toBe(expected);
+  });
+});
+
+describe('용건 밖의 것', () => {
+  const system = buildRealPhoneContext({ pickleName: '피클', ownerName: '민지', label: '치과', kind: 'ask', purpose: '토요일 진료 시간', terms: '', existing: '', disclose: [], myNumber: null, today: '2027-01-01', lines: [] }).system;
+  it('묻지 않고, 답을 다 들으면 끝내라고 알린다', () => {
+    expect(system).toContain('용건에 없는 것은 묻지 않습니다');
+    expect(system).toContain('답을 다 들었으면');
+  });
+  it('가게가 안 된다고만 하면 주인이 아니라 가게에 다른 시간을 묻게 한다', () => {
+    expect(system).toContain('가게가 안 된다고만 하면');
   });
 });
