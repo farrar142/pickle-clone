@@ -3,7 +3,6 @@ package app.pickleclone
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onLast
@@ -48,8 +47,8 @@ class KeyReturnTest {
         compose.onAllNodesWithText("새 키 만들기").onLast().performClick()
         compose.waitForIdle()
         compose.onAllNodesWithText("새 키 만들기").onLast().performClick()
-        compose.waitForIdle()
-        compose.onAllNodesWithText("나의 피클").assertCountEquals(0)
+        // 로그아웃은 서버 답을 받은 뒤다. waitForIdle 은 네트워크를 기다리지 않는다.
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("나의 피클").fetchSemanticsNodes().isEmpty() }
 
         signedIn = true
         compose.waitForIdle()

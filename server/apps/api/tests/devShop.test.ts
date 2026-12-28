@@ -1,7 +1,8 @@
 import { chromium, type Browser, type Page } from 'playwright-core';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { findChromium, launchChromium, type RunningChromium } from '../../../packages/computer/tests/chromium.js';
-import { devShopOptionsFromEnv, startDevShop } from '../src/devShop.js';
+import { receiptsIn } from '../../../packages/computer/src/receipt.js';
+import { devShopOptionsFromEnv, orderNumber, startDevShop } from '../src/devShop.js';
 import { DEV_SHOP_CAPTCHA_WORD, DEV_SHOP_CARD, DEV_SHOP_PASSWORD, DEV_SHOP_TOTP_SECRET, totpCode } from '../src/devShopFixtures.js';
 
 describe('가짜 가게 — 환경 변수', () => {
@@ -25,6 +26,15 @@ describe('가짜 가게 — 환경 변수', () => {
       expect(devShopOptionsFromEnv({ DEV_SHOP_ALLOW: '1', DEV_SHOP_PAY_HOST: bad })).toEqual({ ok: false, reason: expect.stringContaining('DEV_SHOP_PAY_HOST') });
     }
     expect(devShopOptionsFromEnv({ DEV_SHOP_ALLOW: '1', DEV_SHOP_SITE_HOST: 'shop.test', DEV_SHOP_PAY_HOST: 'shop.test' }).ok).toBe(false);
+  });
+});
+
+describe('가짜 가게 — 주문 번호', () => {
+  it('영수증으로 읽히게 숫자가 하나는 있다', () => {
+    const draws = ['abcdefab', '1a2b3c4d'];
+    const number = orderNumber(() => Buffer.from(draws.shift()!, 'hex'));
+    expect(number).toBe('P-1A2B3C4D');
+    expect(receiptsIn(`주문 번호 ${number}`)).toEqual([`주문 번호 ${number}`]);
   });
 });
 

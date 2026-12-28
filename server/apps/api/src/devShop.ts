@@ -80,6 +80,15 @@ const fill = (template: string, values: Record<string, string>) => template.repl
  * `/watch/account/{id}` 는 로그인해야 보이고, `logout=1` 을 보내면 그 쪽에서 지금의 로그인이 풀리고, `code=1` 이면 로그인한 뒤에도 인증번호 화면이 나온다(`code=0` 으로 푼다).
  * `GET /__hits` 는 쪽마다 받은 요청 횟수와 `…/ok`·`…/fail` 결과 횟수다 — 시험이 「주문 완료까지 갔는가」를 이것으로 본다.
  */
+/** `P-` + 16진수 대문자 8자리. */
+export function orderNumber(random: () => Buffer = () => randomBytes(4)): string {
+  let hex: string;
+  do hex = random().toString('hex').toUpperCase();
+  // 영수증을 찾는 쪽은 숫자가 하나는 있어야 번호로 본다.
+  while (!/\d/.test(hex));
+  return `P-${hex}`;
+}
+
 export async function startDevShop(o: DevShopOptions) {
   const pages = new Map([
     ['/', file('index.html')],
@@ -312,7 +321,7 @@ export async function startDevShop(o: DevShopOptions) {
     if (page !== undefined) {
       count(path);
       return send(res, 200, HTML, page.replace('{{orderNumber}}', () => {
-        const number = `P-${randomBytes(4).toString('hex').toUpperCase()}`;
+        const number = orderNumber();
         const items = [...(query.get('items') ?? '').matchAll(/(cookie|tea|mug):(\d{1,3})/g)];
         keep(orders, number, Object.fromEntries(items.map((m) => [m[1]!, Number(m[2])])));
         return number;

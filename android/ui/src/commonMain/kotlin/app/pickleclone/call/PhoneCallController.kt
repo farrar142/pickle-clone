@@ -27,7 +27,7 @@ interface PhoneBackend {
 
     suspend fun decline(id: String): ApiResult<Unit>
 
-    suspend fun end(id: String): ApiResult<Unit>
+    suspend fun end(id: String, notJoined: Boolean): ApiResult<Unit>
 
     suspend fun script(id: String, script: String): ApiResult<Unit>
 }
@@ -80,6 +80,9 @@ class PhoneCallController(
     val record: StateFlow<String?> = _record.asStateFlow()
 
     private var transport: CallTransport? = null
+
+    /** 지금 전화에서 상대와 이어진 적이 있는가. 없이 끝나면 서버가 「연결 실패」로 적는다. */
+    private var joined = false
 
     /** 아직 받지도 거절하지도 않은 전화. */
     val ringingId: String? get() = ringing()?.phoneCallId
@@ -140,12 +143,13 @@ class PhoneCallController(
     fun pickUp() {
         val ui = ringing() ?: return
         val id = ui.phoneCallId
+        joined = false
         _state.value = ui.copy(phase = PhonePhase.Connecting, error = null)
         scope.launch {
             val r = backend.pickUp(id)
             // 받는 동안 끊었으면 서버의 전화도 끝낸다.
             if (!holding(id)) {
-                if (r is ApiResult.Ok) backend.end(id)
+                if (r is ApiResult.Ok) backend.end(id, notJoined = true)
                 return@launch
             }
             val join = when (r) {
@@ -164,7 +168,7 @@ class PhoneCallController(
             } catch (_: Exception) {
                 if (!holding(id)) return@launch
                 finish(id, PhoneNotice.Failed)
-                backend.end(id)
+                backend.end(id, notJoined = true)
             }
         }
     }
@@ -190,7 +194,7 @@ class PhoneCallController(
         if (ui.phase != PhonePhase.Connecting && ui.phase != PhonePhase.Active) return
         release()
         _state.value = null
-        scope.launch { backend.end(ui.phoneCallId) }
+        scope.launch { backend.end(ui.phoneCallId, notJoined = !joined) }
     }
 
     /** 로그아웃. */
@@ -284,12 +288,17 @@ class PhoneCallController(
         val id = _state.value?.phoneCallId ?: return
         when (event) {
             TransportEvent.AgentJoined, TransportEvent.Reconnected -> {
+                if (event == TransportEvent.AgentJoined) joined = true
                 update(id) { it.copy(phase = PhonePhase.Active) }
                 readLine(id)
             }
             TransportEvent.Reconnecting -> update(id) { it.copy(phase = PhonePhase.Connecting) }
             // 끝난 결과는 `phone.changed` 가 알려 준다.
-            TransportEvent.Disconnected -> finish(id, PhoneNotice.Ended)
+            TransportEvent.Disconnected -> {
+                if (joined) return finish(id, PhoneNotice.Ended)
+                finish(id, PhoneNotice.Failed)
+                scope.launch { backend.end(id, notJoined = true) }
+            }
             TransportEvent.FocusLost -> hangUp()
         }
     }

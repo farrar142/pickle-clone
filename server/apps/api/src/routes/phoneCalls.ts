@@ -132,7 +132,9 @@ export function registerPhoneCallRoutes(app: FastifyInstance, ctx: AppContext): 
   });
 
   /** 주인이 끊기·걸기 전 취소. 끝난 전화에 다시 불러도 204. */
-  route('POST', '/v1/phone-calls/:id/end', async (_req, reply, userId, id) => {
+  route('POST', '/v1/phone-calls/:id/end', async (req, reply, userId, id) => {
+    // 연결되기 전에 끝난 전화면 앱이 `{reason:'not_joined'}` 를 보낸다. 까닭이 없으면 주인이 끊은 것이다.
+    const reason = (req.body as { reason?: unknown } | undefined)?.reason === 'not_joined' ? 'not_joined' : 'user';
     await own(db, userId, id);
     const at = new Date(now());
     const done = await db.transaction(async (tx) => {
@@ -147,7 +149,7 @@ export function registerPhoneCallRoutes(app: FastifyInstance, ctx: AppContext): 
     for (const env of done.envs) await publishEnvelope(redis, userId, env);
     if (done.cancelled) await changed(userId, id, 'cancelled');
     // 통화 중인 전화는 통화를 닫으며 끝난다(`cut`).
-    if (done.callId) await closeCall({ db, redis, rooms }, done.callId, 'user', now());
+    if (done.callId) await closeCall({ db, redis, rooms }, done.callId, reason, now());
     return reply.status(204).send();
   });
 
