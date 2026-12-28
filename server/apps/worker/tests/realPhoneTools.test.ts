@@ -152,7 +152,7 @@ describe('적어 준 번호', () => {
 });
 
 describe('번호 찾기', () => {
-  const page = '바른치과 — https://dental.example/\n- text: 바른치과 대표전화 02-345-6789';
+  const page = '바른치과 — https://dental.example/\n- text: 바른치과 예약 전화 02-345-6789';
   const step = (name: string, input: object) => toolReply([{ id: crypto.randomUUID(), name, input }]);
 
   it('번호 없이 부르면 작업이 페이지를 읽고 그 번호로 카드를 올린다', async () => {
