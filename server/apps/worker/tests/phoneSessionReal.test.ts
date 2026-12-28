@@ -1,7 +1,7 @@
 // 실제 전화의 통화(명세 14 §7·§8): 발신, 첫 말, 확정, ARS, 질문. 회선은 시험이 답을 정하고 모델은 목, 시계는 주입한다.
 import { asc, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { calls, cards, pendingActions, phoneBlocks, phoneCalls, phoneLines, phoneQuestions, phoneUsage, users } from '@pickle/db';
+import { calls, cards, neverItems, pendingActions, phoneBlocks, phoneCalls, phoneLines, phoneQuestions, phoneUsage, users } from '@pickle/db';
 import { phoneAnsweringKey, publishEvent } from '@pickle/events';
 import { createModelRouter, loadLlmConfig, type ModelRouter } from '@pickle/agent';
 import { DEV_LLM_API_KEY, startDevLlm } from '../../api/src/devLlm.js';
@@ -9,13 +9,13 @@ import { loadPhoneSettings, realPhoneResultText, type PhoneCallKind, type PhoneR
 import type { DialRequest, DialResult, PhoneLine, RoomSession } from '@pickle/voice';
 import { LoopbackTransport, StubSpeechToText, StubTextToSpeech } from '@pickle/voice/testing';
 import { PhraseCache, runCall, type AgentDeps } from '../src/voice/agent.js';
-import { HELLO_CHECK_TEXT, HOLD_TEXT, IDENTITY_TEXT, REAL_CHECK_TEXT, REAL_LATER_TEXT, realGreeting, REFUSED_TEXT, SAY_AGAIN_TEXT, TIME_UP_TEXT } from '../src/voice/realCall.js';
+import { HELLO_CHECK_TEXT, HOLD_TEXT, IDENTITY_TEXT, REAL_CHECK_TEXT, REAL_LATER_TEXT, REAL_WAIT_TEXT, realGreeting, REFUSED_TEXT, SAY_AGAIN_TEXT, TIME_UP_TEXT, whoText } from '../src/voice/realCall.js';
 import type { PhoneSessionDeps } from '../src/voice/phoneSession.js';
 import { realResultMessage } from '../src/voice/realPhoneResult.js';
 import { BLOCKED_TEXT } from '../src/voice/text.js';
 import { textReply, toolReply } from './computerHelpers.js';
 import { createEnv, newSettingUser, type Env } from './helpers.js';
-import { aside, OPENING, router, tool } from './realPhoneHelpers.js';
+import { aside, OPENING, router, streamedSay, tool } from './realPhoneHelpers.js';
 import { loudness, ManualClock, quiet, tone } from './voiceHelpers.js';
 
 const NOW = new Date('2026-12-23T03:00:00Z');
@@ -65,8 +65,9 @@ class RingingLine implements PhoneLine {
   }
 }
 
-async function setup(o: { row?: Partial<typeof phoneCalls.$inferInsert>; model?: (last: string) => unknown; kind?: PhoneCallKind; terms?: PhoneTerms; reserved?: number; opening?: string; prepared?: boolean; tts?: StubTextToSpeech; router?: ModelRouter; delay?: () => Promise<void>; check?: (text: string) => Promise<void> } = {}) {
+async function setup(o: { row?: Partial<typeof phoneCalls.$inferInsert>; model?: (last: string) => unknown; kind?: PhoneCallKind; terms?: PhoneTerms; reserved?: number; opening?: string; prepared?: boolean; tts?: StubTextToSpeech; router?: ModelRouter; delay?: () => Promise<void>; check?: (text: string) => Promise<void>; never?: string } = {}) {
   const userId = await newSettingUser(e);
+  if (o.never) await e.t.db.insert(neverItems).values({ userId, text: o.never });
   await e.t.db.update(users).set({ name: '민지' }).where(eq(users.id, userId));
   const [call] = await e.t.db.insert(calls).values({ userId, kind: 'phone', createdAt: NOW }).returning();
   const callId = call!.id;
@@ -276,6 +277,68 @@ describe('첫 말과 용건', () => {
     expect(c.tts.spoken.join(' ')).not.toContain('집 주소');
     await c.leave();
     await running;
+  });
+});
+
+describe('모델이 답하는 차례', () => {
+  it('답이 다 나오기 전에 첫 문장이 나간다', async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const c = await setup({ model: (last) => (isCheck(last) ? human() : last.includes('주차') ? streamedSay(['{"text": "차는 안 가져가요. ', '걸어서 갈게요."}'], gate) : textReply(OPENING)) });
+    const { running } = await c.greeted();
+    await c.say('네');
+    await c.waitLine(OPENING);
+    await c.say('주차는 하시나요');
+    await c.waitLine('차는 안 가져가요.');
+    expect(c.tts.spoken).not.toContain('걸어서 갈게요.');
+    release();
+    await c.waitLine('걸어서 갈게요.');
+    await c.leave();
+    await running;
+  });
+
+  const address = '집 주소는 역삼동이에요.';
+  it.each([
+    ['다른 문장이 남으면 막힌 문장만 뺀다', '그날은 안 돼요', `알겠습니다. ${address} 감사합니다.`, ['알겠습니다.', '감사합니다.']],
+    ['물음에 답이 남지 않으면 고정 문구를 말한다', '주소가 어디세요?', `네. ${address}`, ['네.', BLOCKED_TEXT]],
+    ['물음이어도 답하는 문장이 남으면 고정 문구가 없다', '몇 분이세요?', `두 명이에요. ${address}`, ['두 명이에요.']],
+    ['남는 문장이 없으면 고정 문구를 말한다', '그날은 안 돼요', address, [BLOCKED_TEXT]],
+  ])('%s', async (_name, heard, reply, expected) => {
+    const c = await setup({ model: (last) => (isCheck(last) ? human() : last.includes(heard) ? textReply(reply) : textReply(OPENING)) });
+    const { running } = await c.greeted();
+    await c.say('네');
+    await c.waitLine(OPENING);
+    await c.say(heard);
+    await c.waitLine(expected.at(-1)!);
+    const after = (await c.said()).join('\n').split(`other:${heard}\n`)[1]!;
+    expect(after.split('\n')).toEqual(expected.map((t) => `pickle:${t}`));
+    await c.leave();
+    await running;
+  });
+});
+
+describe('서버 문장의 검사', () => {
+  it.each([
+    ['값이 날짜·시각뿐', BOOK, []],
+    ['이름이 섞임', { ...BOOK, name: '김민지' }, ['1월 2일 토요일 오후 3시, 김민지 이름으로 가능할까요?', '확인할게요. 1월 2일 토요일 오후 3시, 김민지 이름으로 예약 부탁드려요. 맞을까요?']],
+  ])('%s: 자유 글이 섞인 문장만 모델 검사를 부른다', async (_name, terms, named) => {
+    const checked: string[] = [];
+    const c = await setup({ prepared: true, terms, row: { purpose: '진료 예약' }, check: async (text) => void checked.push(text) });
+    const { running } = await c.greeted();
+    await c.say('네');
+    await c.waitLine('가능할까요?');
+    await c.leave();
+    await running;
+    expect(checked.sort()).toEqual([GREETING, whoText('민지'), '진료 예약 부탁드려요.', ...named].sort());
+    expect(c.tts.spoken).toEqual(expect.arrayContaining([REAL_CHECK_TEXT, HOLD_TEXT]));
+  });
+
+  it('서버 문장도 말하지 않기로 한 것은 규칙 검사에 걸린다', async () => {
+    const c = await setup({ prepared: true, never: '잠시만 더' });
+    const { running } = await c.greeted();
+    await c.leave();
+    await running;
+    expect(c.tts.spoken).not.toContain(REAL_WAIT_TEXT);
   });
 });
 
@@ -836,8 +899,8 @@ describe('늦은 검사·모델·합성', () => {
 
     await s.c.say('그럼 됩니다');
     await s.pump(() => s.said(READ_BACK));
-    // 조건 그대로의 되읽기는 미리 검사해 둔 것이다.
-    expect(s.checked.filter((t) => t === READ_BACK)).toHaveLength(1);
+    // 값이 날짜·시각뿐인 되읽기는 모델 검사를 부르지 않는다.
+    expect(s.checked.filter((t) => t === READ_BACK)).toHaveLength(0);
     expect(s.checked.filter((t) => t === GREETING)).toHaveLength(1);
 
     for (const turn of s.turns) expect(turn.ms, turn.kind).toBeLessThanOrEqual(turn.kind === 'prepared' ? 1500 : 2000);

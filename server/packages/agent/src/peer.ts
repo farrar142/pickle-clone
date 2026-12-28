@@ -6,6 +6,7 @@ import { levelAtLeast, maskCardNumbers, MEMO_MAX, ROW_LABEL_MAX, ROW_VALUE_MAX, 
 import type { ModelRouter } from './router.js';
 import { obj } from './tools.js';
 import { withModelPurpose } from './modelCall.js';
+import { noThinking } from './thinking.js';
 
 export type PeerToolName = 'reply' | 'ask_owner' | 'propose' | 'request_owner_action';
 
@@ -152,8 +153,10 @@ const GUARD_SYSTEM = [
 export async function checkOutbound(router: ModelRouter, i: OutboundInput, abortSignal?: AbortSignal): Promise<PeerVerdict> {
   const text = maskCardNumbers(i.text);
   if (hitsNever(text, i.never)) return { ok: false, reason: 'never' };
+  const model = router.model('light');
   const r = await withModelPurpose('peer_check', () => generateText({
-    model: router.model('light'),
+    model,
+    providerOptions: noThinking(model),
     system: GUARD_SYSTEM,
     prompt: JSON.stringify({ text, never: i.never, note: i.note, owner: i.owner }),
     output: Output.object({

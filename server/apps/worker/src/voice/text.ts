@@ -35,6 +35,27 @@ export class SentenceBuffer {
   }
 }
 
+/** 흘러 오는 `say` 값(`{"text": "…"}`)에서 끝난 문장을 꺼낸다. */
+export class SaySentences {
+  private raw = '';
+  private taken = 0;
+  private readonly buffer = new SentenceBuffer();
+
+  push(chunk: string): string[] {
+    this.raw += chunk;
+    const body = /"text"\s*:\s*"((?:\\.|[^"\\])*)/.exec(this.raw)?.[1] ?? '';
+    // 다 오지 않은 `\uXXXX` 는 다음 조각을 기다린다.
+    const text = JSON.parse(`"${body.replace(/\\u[0-9a-fA-F]{0,3}$/, '')}"`) as string;
+    const out = this.buffer.push(text.slice(this.taken));
+    this.taken = text.length;
+    return out;
+  }
+
+  flush(): string[] {
+    return this.buffer.flush();
+  }
+}
+
 const bare = (s: string): string => s.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
 
 const bigrams = (s: string): Set<string> => new Set(Array.from({ length: Math.max(0, s.length - 1) }, (_, i) => s.slice(i, i + 2)));

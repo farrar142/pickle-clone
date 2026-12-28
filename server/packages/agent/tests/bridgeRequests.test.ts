@@ -10,11 +10,11 @@ import * as agent from '../src/index.js';
 type Call = (router: agent.ModelRouter, root: agent.ModelRouter) => Promise<unknown>;
 
 /** `router` 는 이 계정의 공급자로 고정한 것, `root` 는 고르기 전의 것. */
-async function sent(call: Call): Promise<string[]> {
+async function sent(call: Call, thinking: Array<string | null> = []): Promise<string[]> {
   const results: string[] = [];
   const fetch = (async (_url: RequestInfo | URL, init?: RequestInit) => {
     try {
-      parseRequest(JSON.parse(String(init?.body)));
+      thinking.push(parseRequest(JSON.parse(String(init?.body))).thinking);
       results.push('ok');
     } catch (e) {
       results.push((e as Error).message);
@@ -88,6 +88,15 @@ describe('모델 다리의 요청 해석기', () => {
     const results = await sent(call);
     expect(results.length).toBeGreaterThan(0);
     expect([...new Set(results)]).toEqual(['ok']);
+  });
+
+  it.each<[string, Call, string]>([
+    ['통화의 답', (router) => agent.streamAgentStep({ router, system: '너는 피클', messages, tools: toolSets.realPhone!, quiet: true }, () => {}), 'between_tools'],
+    ...kinds.filter(([name]) => /실제 전화의|끊은 통화|나가는 말/.test(name)).map(([name, call]): [string, Call, string] => [name, call, 'disabled']),
+  ])('통화의 답과 검사는 생각 없이 부른다: %s', async (_name, call, type) => {
+    const thinking: Array<string | null> = [];
+    await sent(call, thinking);
+    expect([...new Set(thinking)]).toEqual([type]);
   });
 
   it('모델을 직접 부르는 곳이 늘면 위 목록에 종류를 더한다', () => {

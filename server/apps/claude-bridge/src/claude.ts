@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
-import { TOOL_PREFIX, type BridgeRequest } from './request.js';
+import { TOOL_PREFIX, type BridgeRequest, type Choice } from './request.js';
 
 export interface ClaudeOptions {
   /** 공식 `claude` 실행 파일. */
@@ -51,7 +51,9 @@ function childEnv(o: ClaudeOptions, r: BridgeRequest, home: string): NodeJS.Proc
     CLAUDE_CODE_DISABLE_CLAUDE_MDS: '1',
     CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1',
     CLAUDE_CODE_DISABLE_THINKING: '1',
-    ...(r.thinkingDisabled ? { CLAUDE_CODE_EXTRA_BODY: '{"thinking":{"type":"disabled"}}' } : {}),
+    ...(r.thinking ? { CLAUDE_CODE_EXTRA_BODY: JSON.stringify({ thinking: { type: r.thinking } }) } : {}),
+    // 없으면 도구 값이 다 만들어진 뒤에 한 번에 온다.
+    CLAUDE_CODE_ENABLE_FINE_GRAINED_TOOL_STREAMING: '1',
     DISABLE_COMPACT: '1',
     ENABLE_TOOL_SEARCH: 'false',
     MCP_CONNECTION_NONBLOCKING: 'false',
@@ -73,17 +75,24 @@ export const claudeArgs = (r: BridgeRequest, mcpUrl: string | null): string[] =>
   '--no-session-persistence',
   '--permission-mode', 'dontAsk',
   ...(r.effort ? ['--effort', r.effort] : []),
-  ...(r.schema ? ['--json-schema', JSON.stringify(r.schema)] : []),
+  ...(r.schema && !r.choice ? ['--json-schema', JSON.stringify(r.schema)] : []),
 ];
 
 /** `claude` 가 스키마 출력에 쓰는 도구. */
 const SCHEMA_TOOL = 'StructuredOutput';
 
+/** 낱말 하나의 답을 스키마의 JSON 글로. 값이 아니면 받은 글 그대로 둔다 — 부른 쪽이 읽지 못한다. */
+function chosen({ key, values }: Choice, answer: string): string {
+  const word = answer.replace(/^[\s"'`*「」]+|[\s"'`*「」.]+$/g, '');
+  const value = values.find((v) => String(v) === word);
+  return value === undefined ? answer : JSON.stringify({ [key]: value });
+}
+
 /** 스키마 출력의 답을 글 하나짜리 응답의 이벤트로 만든다. */
-const schemaAnswer = (message: Json, output: unknown, usage: Json): Json[] => [
+const schemaAnswer = (message: Json, text: string, usage: Json): Json[] => [
   { type: 'message_start', message: { ...message, usage: { ...message.usage, input_tokens: usage.input_tokens } } },
   { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } },
-  { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: JSON.stringify(output) } },
+  { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text } },
   { type: 'content_block_stop', index: 0 },
   { type: 'message_delta', delta: { stop_reason: 'end_turn', stop_sequence: null }, usage: { output_tokens: usage.output_tokens } },
   { type: 'message_stop' },
@@ -169,7 +178,7 @@ export function runClaude(o: ClaudeOptions, r: BridgeRequest, mcpUrl: string | n
       if (m.type === 'system' && m.subtype === 'init') {
         // 호출자의 도구 말고 다른 것이 보이면(기본 도구가 안 꺼졌거나 MCP 가 안 붙었으면) 부르기 전에 멈춘다.
         const seen = (m.tools as string[]).slice().sort().join();
-        const wanted = r.tools.map((t) => `${TOOL_PREFIX}${t.name}`).concat(r.schema ? [SCHEMA_TOOL] : []);
+        const wanted = r.tools.map((t) => `${TOOL_PREFIX}${t.name}`).concat(r.schema && !r.choice ? [SCHEMA_TOOL] : []);
         if (seen !== wanted.sort().join()) finish(new UpstreamError(500, 'api_error', '도구 구성이 요청과 다르다'));
       } else if (m.type === 'stream_event') forward(m.event as Json);
       else if (m.type === 'rate_limit_event') limited ||= m.rate_limit_info?.status === 'rejected';
@@ -178,8 +187,9 @@ export function runClaude(o: ClaudeOptions, r: BridgeRequest, mcpUrl: string | n
         else if (m.num_turns === 0 && sent < r.history.length) feed();
         else if (!started) finish(upstream(500));
         else if (r.schema) {
-          if (m.structured_output === undefined) return finish(upstream(500));
-          for (const e of schemaAnswer(started, m.structured_output, m.usage ?? {})) onEvent(e);
+          const text = r.choice ? (typeof m.result === 'string' ? chosen(r.choice, m.result) : null) : m.structured_output === undefined ? null : JSON.stringify(m.structured_output);
+          if (text === null) return finish(upstream(500));
+          for (const e of schemaAnswer(started, text, m.usage ?? {})) onEvent(e);
           finish();
         }
       }
@@ -200,7 +210,7 @@ export function runClaude(o: ClaudeOptions, r: BridgeRequest, mcpUrl: string | n
       finish(upstream(limited ? 429 : 500));
     });
 
-    write({ type: 'control_request', request_id: 'init', request: { subtype: 'initialize', systemPrompt: [r.system || 'You are a helpful assistant.', ...(r.schema ? [`설명 없이 곧바로 ${SCHEMA_TOOL} 도구로만 답한다.`] : [])] } });
+    write({ type: 'control_request', request_id: 'init', request: { subtype: 'initialize', systemPrompt: [r.system || 'You are a helpful assistant.', ...(r.choice ? [`설명 없이 ${r.choice.key} 의 값만 ${r.choice.values.join('·')} 가운데 한 낱말로 답한다.`] : r.schema ? [`설명 없이 곧바로 ${SCHEMA_TOOL} 도구로만 답한다.`] : [])] } });
     feed();
   });
 }
