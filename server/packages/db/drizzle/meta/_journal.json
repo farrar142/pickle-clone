@@ -281,6 +281,13 @@
       "when": 1798473056150,
       "tag": "0039_blue_blizzard",
       "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "7",
+      "when": 1798481804434,
+      "tag": "0040_neat_ozymandias",
+      "breakpoints": true
     }
   ]
 }
