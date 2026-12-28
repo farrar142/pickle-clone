@@ -29,6 +29,7 @@ import androidx.compose.ui.unit.dp
 import app.pickleclone.designsystem.PickleTheme
 import app.pickleclone.interpreter.KNOWN_TYPES
 import app.pickleclone.interpreter.ResolvedNode
+import app.pickleclone.interpreter.Value
 import app.pickleclone.interpreter.parseBundle
 import app.pickleclone.interpreter.resolveBundle
 import app.pickleclone.interpreter.toValue
@@ -41,6 +42,8 @@ import app.pickleclone.ui.MyTab
 import app.pickleclone.ui.NotificationSetting
 import app.pickleclone.ui.PermissionUi
 import app.pickleclone.ui.call.PhoneRecordScreen
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import app.pickleclone.ui.proactive.LocalProactive
 import app.pickleclone.ui.proactive.ProactiveCard
 import app.pickleclone.ui.proactive.ProactiveUi
@@ -118,7 +121,7 @@ class PhoneRealTest {
     }
 
     private fun texts(node: ResolvedNode): List<Pair<String, String>> =
-        listOf(node.type to (node.props["text"]?.let { (it as? app.pickleclone.interpreter.Value.Str)?.v } ?: "")) + node.children.orEmpty().flatMap(::texts)
+        listOf(node.type to (node.props["text"]?.let { (it as? Value.Str)?.v } ?: "")) + node.children.orEmpty().flatMap(::texts)
 
     @Test
     fun 지난_앱은_버튼_없이_업데이트_안내만_보인다() {
@@ -189,6 +192,40 @@ class PhoneRealTest {
         assertEquals("""{"questionId":"q1","text":"그렇게 해요"}""", body("POST", "/v1/phone-calls/p1/answer"))
     }
 
+    @Test
+    fun 걸기를_누른_카드는_통화_진행을_보이고_거기서_끊는다() {
+        fun list(status: String) = server.on(
+            "GET", "/v1/phone-calls",
+            """{"phoneCalls":[{"id":"old","label":"바른치과","status":"completed","practice":false,"number":"02-1234-5678","createdAt":"2026-03-01T05:00:00.000Z"},
+            {"id":"p1","label":"바른치과","status":"$status","practice":false,"number":"02-1234-5678","createdAt":"2026-03-02T05:00:00.010Z"}]}""",
+        )
+        list("queued")
+        fun detail(status: String) = server.on("GET", "/v1/phone-calls/p1", """{"phoneCall":{"id":"p1","label":"바른치과","status":"$status","practice":false,"number":"02-1234-5678"},"lines":[]}""")
+        server.on("POST", "/v1/phone-calls/p1/end", "{}")
+        val approved = Value.Obj((state as Value.Obj).fields + mapOf("status" to Value.Str("done"), "statusText" to Value.Str("걸게요")))
+        val events = MutableSharedFlow<ServerEvent.Proactive>(extraBufferCapacity = 4)
+        show {
+            CompositionLocalProvider(LocalProactive provides ProactiveUi(server = ProactiveServer(harness.api, harness.sessions, events))) {
+                proactiveCardFor("phone-call-card")!!(ProactiveCard(bundle, approved, "2026-03-02T05:00:00.000Z", "2026-03-02T05:00:00.000Z") { true })
+            }
+        }
+        fun change(status: String, shown: String) {
+            detail(status)
+            rule.runOnIdle { events.tryEmit(ServerEvent.Proactive(1, "phone.changed", buildJsonObject { put("phoneCallId", "p1") })) }
+            await(shown)
+        }
+        await("대기 중")
+        rule.onNodeWithText("취소").assertExists()
+        change("dialing", "거는 중")
+        change("waiting_owner", "답 기다림")
+        change("active", "통화 중")
+        shot("phone-real-card-live")
+        rule.onNodeWithText("끊기").performClick()
+        awaitRequest("POST", "/v1/phone-calls/p1/end")
+        change("completed", "통화 종료")
+        rule.onNodeWithText("끊기").assertDoesNotExist()
+    }
+
     private fun record(status: String, extra: String = "", rows: String = "", lines: String = "") {
         server.on(
             "GET", "/v1/phone-calls/p1",
@@ -218,6 +255,9 @@ class PhoneRealTest {
         record("completed", rows = """,{"label":"결과","value":"예약했다고 답했어요"}""", lines = """{"seq":1,"speaker":"pickle","text":"안녕하세요","createdAt":"2026-03-02T05:00:00.000Z"}""")
         rule.onNodeWithText("예약했다고 답했어요").assertExists()
         shot("phone-real-record-completed")
+        // 아래 단추는 한 줄이라 대화 자리를 덜 가린다.
+        fun top(text: String) = rule.onNodeWithText(text).fetchSemanticsNode().positionInRoot.y
+        assertEquals(top("다시 걸기"), top("삭제"), 1f)
         rule.onNodeWithText("다시 걸기").performClick()
         await("채팅에 카드를 올렸어요")
         rule.onNodeWithText("다시 걸기").assertIsNotEnabled()

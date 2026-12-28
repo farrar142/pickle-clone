@@ -76,7 +76,11 @@ private val LocalSwitches = compositionLocalOf { Switches(emptyMap(), { _, _ -> 
 private val LocalBlocked = compositionLocalOf<(BundleAction) -> Boolean> { { false } }
 
 /** 상태 머리띠 카드 안에 그리는 번들. [ask] 는 아직 답하지 않은 카드라 묶음 사이에 줄을 긋는다. */
-data class BundleFrame(val ask: Boolean)
+data class BundleFrame(
+    val ask: Boolean,
+    /** 줄과 긴 여백을 덜어, 카드 아래 버튼까지 한 화면에 가깝게 둔다. */
+    val compact: Boolean = false,
+)
 
 private val LocalFrame = compositionLocalOf<BundleFrame?> { null }
 
@@ -154,10 +158,16 @@ fun RenderNode(node: ResolvedNode, onAction: (BundleAction) -> Unit, modifier: M
             QuoteBlock(children.firstOrNull()?.str("text").orEmpty(), modifier) { children.drop(1).forEach { RenderNode(it, onAction) } }
         } else {
             val table = frame != null && node.isRows()
-            if (table && frame?.ask == true) Rule()
-            Column(modifier, verticalArrangement = Arrangement.spacedBy(if (table) PickleTheme.spacing.md else spacing)) { Children(node, onAction) }
+            val ruled = table && frame?.ask == true && !frame.compact
+            if (ruled) Rule()
+            val gap = when {
+                !table -> spacing
+                frame?.compact == true -> PickleTheme.spacing.xs
+                else -> PickleTheme.spacing.md
+            }
+            Column(modifier, verticalArrangement = Arrangement.spacedBy(gap)) { Children(node, onAction) }
             // 금액 줄이 있으면 버튼과의 사이는 금액이 가른다.
-            if (table && frame?.ask == true && !node.hasAmount()) Rule()
+            if (ruled && !node.hasAmount()) Rule()
         }
         "PeerActions", "PendingActions", "PhoneActions", "RealPhoneActions" -> Column(modifier, verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.cardGap)) { Children(node, onAction) }
         "Row" -> {
@@ -180,7 +190,7 @@ fun RenderNode(node: ResolvedNode, onAction: (BundleAction) -> Unit, modifier: M
             }
         }
         "Card" -> if (frame != null) {
-            Column(modifier, verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.md)) { Children(node, onAction) }
+            Column(modifier, verticalArrangement = Arrangement.spacedBy(if (frame.compact) PickleTheme.spacing.sm else PickleTheme.spacing.md)) { Children(node, onAction) }
         } else BundleCard(node, onAction, modifier) {
             Column(
                 Modifier.padding(PickleTheme.spacing.cardPadding),
