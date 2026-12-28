@@ -1,4 +1,5 @@
 // LiveKit 방에 에이전트로 들어간다(명세 07 §4·§14). 네이티브 모듈(`@livekit/rtc-node`)은 glibc 이미지에서만 돈다.
+import { errorKind } from '@pickle/agent';
 import {
   AudioFrame,
   AudioSource,
@@ -45,7 +46,7 @@ async function joinRoom(url: string, jwt: string): Promise<RoomSession & { onMut
   };
   // connect 전에 걸어야 이미 있는 트랙도 놓치지 않는다.
   room.on(RoomEvent.TrackSubscribed, (track, publication, p) => {
-    if (track.kind === TrackKind.KIND_AUDIO) void read(track, p.identity, () => !!publication.muted).catch((e) => console.warn('[voice] 소리 받기 실패', (e as Error).message));
+    if (track.kind === TrackKind.KIND_AUDIO) void read(track, p.identity, () => !!publication.muted).catch((e) => console.warn('[voice] 소리 받기 실패', errorKind(e)));
   });
   room.on(RoomEvent.TrackMuted, () => {
     for (const l of muted) l();

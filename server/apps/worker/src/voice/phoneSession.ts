@@ -2,7 +2,7 @@
 // 상대와 잇는 것은 `PhoneLine` 이 한다: 연습은 앱 참가자, 실제는 SIP 참가자.
 import { randomUUID } from 'node:crypto';
 import { and, asc, eq, inArray } from 'drizzle-orm';
-import { ASK_OWNER, buildPhoneContext, END_CALL, hitsNever, logFailure, phoneTalkToolSet, pickRouter, streamAgentStep } from '@pickle/agent';
+import { ASK_OWNER, buildPhoneContext, END_CALL, hitsNever, logErrorKind, phoneTalkToolSet, pickRouter, streamAgentStep } from '@pickle/agent';
 import { contacts, facts, neverItems, phoneCalls, phoneLines, phoneQuestions, pickles, users } from '@pickle/db';
 import { expirePhoneQuestions, activateCall, closeCall, insertPhoneQuestionCard, phoneScriptKey, publishEnvelope, publishEvent, type OutboundGuard, type Subscriber } from '@pickle/events';
 import {
@@ -140,7 +140,7 @@ export async function runPhoneSession(deps: PhoneSessionDeps, call: { userId: st
         await db.insert(phoneLines).values({ phoneCallId, seq: n, speaker, text });
         await publishEvent(db, redis, userId, 'phone.line', { phoneCallId, seq: n });
       })
-      .catch((e: unknown) => console.warn('[voice] 전화의 말 저장 실패', e instanceof Error ? e.name : 'unknown'));
+      .catch((e: unknown) => logErrorKind('voice_phone_line_save_failed', { phoneCallId }, e));
     return writes;
   };
 
@@ -177,7 +177,7 @@ export async function runPhoneSession(deps: PhoneSessionDeps, call: { userId: st
       return verdict.ok ? verdict.text : BLOCKED_TEXT;
     } catch (e) {
       // 검사하지 못한 말은 내지 않는다.
-      logFailure('voice_phone_guard_failed', { phoneCallId }, e);
+      logErrorKind('voice_phone_guard_failed', { phoneCallId }, e);
       return BLOCKED_TEXT;
     }
   }
@@ -308,7 +308,7 @@ export async function runPhoneSession(deps: PhoneSessionDeps, call: { userId: st
       for await (const sentence of modelTurn({ signal: ended.signal, instruction, hangUp: () => void (hangUp = true) })) await speak(sentence.trim());
     } catch (e) {
       if (over) return;
-      logFailure('voice_phone_turn_failed', { phoneCallId }, e);
+      logErrorKind('voice_phone_turn_failed', { phoneCallId }, e);
       await speak(PHRASES.sorry);
     }
     if (hangUp && ending) await finalize({ kind: 'result', result: ending });
@@ -367,8 +367,8 @@ export async function runPhoneSession(deps: PhoneSessionDeps, call: { userId: st
   }
 
   function crashed(e: unknown): void {
-    logFailure('voice_phone_failed', { phoneCallId }, e);
-    void finalize({ kind: 'failed' }).catch((x: unknown) => logFailure('voice_phone_close_failed', { phoneCallId }, x));
+    logErrorKind('voice_phone_failed', { phoneCallId }, e);
+    void finalize({ kind: 'failed' }).catch((x: unknown) => logErrorKind('voice_phone_close_failed', { phoneCallId }, x));
   }
 
   /** 상대 참가자. */
@@ -454,7 +454,7 @@ export async function runPhoneSession(deps: PhoneSessionDeps, call: { userId: st
     return poking;
   }
 
-  const onStop = () => void finalize({ kind: 'external', ...(typeof stop?.reason === 'string' ? { phrase: stop.reason } : {}) }).catch((e: unknown) => logFailure('voice_phone_stop_failed', { phoneCallId }, e));
+  const onStop = () => void finalize({ kind: 'external', ...(typeof stop?.reason === 'string' ? { phrase: stop.reason } : {}) }).catch((e: unknown) => logErrorKind('voice_phone_stop_failed', { phoneCallId }, e));
   stop?.addEventListener('abort', onStop, { once: true });
   const unsubscribe = await deps.subscriber.subscribe(userId, (env) => {
     if (env.type === 'phone.changed' && (env.payload as { phoneCallId?: string }).phoneCallId === phoneCallId) void poke();

@@ -66,3 +66,7 @@ export function phoneBlockedText(reason: PhoneBlockReason, number: string | null
       return '이런 내용의 전화는 대신 걸 수 없어요.';
   }
 }
+
+const NUMBER_LIKE = /(?:\+?\d{1,3}[-.\s]?)?\(?0?\d{2,3}\)?[-.\s]?\d{3,4}[-.\s]?\d{4}/g;
+/** 주인이 적은 답에서 번호 꼴을 가린다(통화 중 답과 늦은 답). */
+export const maskNumberLike = (text: string): string => text.replace(NUMBER_LIKE, '[가림]');

@@ -71,3 +71,17 @@ export function logFailure(event: string, ctx: Record<string, unknown>, e: unkno
   out(JSON.stringify({ level: 'error', event, ...ctx, ...info }));
   return info;
 }
+
+/**
+ * 전화의 로그: 예외는 종류와 코드만 남긴다. 예외 글에는 번호와 통화 글이 섞일 수 있다(질의 실패의 매개변수 등).
+ */
+export function errorKind(e: unknown): { error: string; code?: string | number } {
+  const a = (e ?? {}) as { name?: unknown; code?: unknown; statusCode?: unknown; cause?: { code?: unknown } };
+  const short = (v: unknown) => (typeof v === 'number' || (typeof v === 'string' && /^[A-Za-z0-9_]{1,40}$/.test(v)) ? v : undefined);
+  const code = short(a.code) ?? short(a.cause?.code) ?? short(a.statusCode);
+  return { error: short(a.name)?.toString() ?? 'Error', ...(code === undefined ? {} : { code }) };
+}
+
+export function logErrorKind(event: string, ctx: Record<string, unknown>, e: unknown, out: (line: string) => void = console.error): void {
+  out(JSON.stringify({ level: 'error', event, ...ctx, ...errorKind(e) }));
+}

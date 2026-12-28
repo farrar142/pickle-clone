@@ -1,4 +1,5 @@
 // 통화 한 번의 듣고 말하기(명세 07 §4·§5). 방·DB·바깥 것은 `ConversationIo` 로만 만난다.
+import { errorKind } from '@pickle/agent';
 import type { CallEndReason } from '@pickle/protocol';
 import { heardPart, isEcho, SentenceBuffer } from './text.js';
 import { Segmenter, type SegmentEvent, type SpeechDetector } from './vad.js';
@@ -172,7 +173,7 @@ export class Conversation {
         await this.segmenter.push(pcm);
         this.countSilence(pcm.length);
       })
-      .catch((e) => console.error('[voice] 소리 처리 실패', (e as Error).message));
+      .catch((e) => console.error('[voice] 소리 처리 실패', errorKind(e)));
     return this.feeding;
   }
 
@@ -232,7 +233,7 @@ export class Conversation {
       const frames = await this.io.phrase(text);
       await this.io.play((async function* () { yield* frames; })(), ac.signal);
     } catch (e) {
-      console.warn('[voice] 안내 말을 틀지 못했다', (e as Error).message);
+      console.warn('[voice] 안내 말을 틀지 못했다', errorKind(e));
     } finally {
       this.phrasePlaying = null;
     }
@@ -317,7 +318,7 @@ export class Conversation {
         this.decide(draft);
       },
       (e) => {
-        console.warn('[voice] 인식 실패', (e as Error).message);
+        console.warn('[voice] 인식 실패', errorKind(e));
         this.io.end('voice_unavailable', PHRASES.unavailable);
       },
     );
@@ -361,7 +362,7 @@ export class Conversation {
     reply.draft.saved = true;
     this.turns = Math.max(this.turns, reply.n);
     const saved = this.writes.then(() => this.io.saveUser(reply.n, text));
-    this.writes = saved.catch((e) => console.error('[voice] 받아 적은 글 저장 실패', (e as Error).message));
+    this.writes = saved.catch((e) => console.error('[voice] 받아 적은 글 저장 실패', errorKind(e)));
     reply.confirm(saved);
   }
 
@@ -400,7 +401,7 @@ export class Conversation {
       }),
     );
     void this.produce(reply, text, confirmed);
-    this.lane = this.lane.then(() => this.perform(reply, text)).catch((e) => console.error('[voice] 답 말하기 실패', (e as Error).message));
+    this.lane = this.lane.then(() => this.perform(reply, text)).catch((e) => console.error('[voice] 답 말하기 실패', errorKind(e)));
   }
 
   /** 모델 출력은 재생과 따로 끝까지 받는다(채팅 잠금을 빨리 놓게). */
@@ -429,7 +430,7 @@ export class Conversation {
       push(sentences.flush());
     } catch (e) {
       if (reply.turn.signal.aborted) return;
-      console.warn('[voice] 통화 차례 실패', (e as Error).message);
+      console.warn('[voice] 통화 차례 실패', errorKind(e));
       reply.queue.push(PHRASES.sorry);
     }
     if (reply.turn.signal.aborted) return;
@@ -461,7 +462,7 @@ export class Conversation {
     const heard = reply.heard.filter(Boolean).join(' ');
     if (reply.sounded && heard) {
       const saved = this.writes.then(() => this.io.saveReply(reply.n, reply.only ?? heard, cut));
-      this.writes = saved.catch((e) => console.error('[voice] 답 저장 실패', (e as Error).message));
+      this.writes = saved.catch((e) => console.error('[voice] 답 저장 실패', errorKind(e)));
     }
     if (this.reply === reply) {
       // 소리 없이 끝난 답도 말은 남긴다.
@@ -503,7 +504,7 @@ export class Conversation {
         );
       } catch (e) {
         if (!(e instanceof TtsError)) throw e;
-        console.warn('[voice] 합성 실패', e.message);
+        console.warn('[voice] 합성 실패', errorKind(e));
         this.io.end('voice_unavailable', PHRASES.unavailable);
         return null;
       }
