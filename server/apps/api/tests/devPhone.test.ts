@@ -2,7 +2,7 @@
 import { eq, ne } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { calls, phoneCalls } from '@pickle/db';
-import { phoneScriptKey } from '@pickle/events';
+import { activateCall, phoneScriptKey } from '@pickle/events';
 import { loadCallSettings } from '@pickle/protocol';
 import { LoopbackTransport, StubVoiceGateway } from '@pickle/voice/testing';
 import { buildApp } from '../src/app.js';
@@ -125,6 +125,7 @@ describe('개발용 받는 화면', () => {
     const app = await h.app.inject({ method: 'POST', url: `/v1/phone-calls/${p.id}/pick-up`, headers: bearer(p.s) });
     expect(app.statusCode).toBe(409);
     expect((await call('POST', `/calls/${p.id}/fail`)).statusCode).toBe(409);
+    await activateCall({ db: h.t.db, redis: h.redis }, p.callId!, h.clock.now);
     expect((await call('POST', `/calls/${p.id}/end`)).statusCode).toBe(204);
     expect(await state(p)).toMatchObject({ phone: 'completed', call: { status: 'ended', endReason: 'user' } });
   });
