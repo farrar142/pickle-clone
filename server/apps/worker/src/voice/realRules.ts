@@ -158,6 +158,22 @@ export function canConfirm(kind: PhoneCallKind, terms: PhoneTerms, existing: Exi
   return false;
 }
 
+const MONEY = /예약금|선금|선불|보증금|위약금|수수료|입금|송금|결제|계좌|카드 ?번호/;
+
+/** 「그렇게 해요」를 보일 질문인가: 예약·변경에서 때나 인원이 바뀌고, 돈 이야기가 아닐 때다. */
+export function offersAgree(kind: PhoneCallKind, question: string, terms: PhoneTerms, existing: Existing | null, proposed: ConfirmValues): boolean {
+  if ((kind !== 'book' && kind !== 'change') || MONEY.test(question)) return false;
+  return (['date', 'time', 'people'] as const).some((k) => {
+    if (proposed[k] === undefined) return false;
+    if (cardHas(terms, k)) return !allowed(terms, k, proposed);
+    return !(kind === 'change' && k !== 'people' && existing?.[k] === proposed[k]);
+  });
+}
+
+/** 확인해 보겠다거나 기다려 달라는 말뿐인 문장. 주인에게 물을 때는 서버가 한 번만 한다. */
+export const isCheckAck = (sentence: string): boolean =>
+  sentence.length <= 40 && !/\d/.test(sentence) && (/(확인|여쭤|여쭈어|물어).*(볼게|보겠|드릴게|올게)/.test(sentence) || /^(네[,.]? )?(잠시|잠깐)만.{0,16}$/.test(sentence));
+
 const WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토'];
 
 /** 「1월 2일 토요일 오후 3시」. */
@@ -233,10 +249,14 @@ export function realResult(kind: PhoneCallKind, input: unknown, confirmed: Confi
   const yes = outcome === 'done' && i.agreed === 'yes' && !!confirmed && kind !== 'ask';
   const agreed: PhoneAgreed = yes ? 'yes' : i.agreed === 'no' ? 'no' : 'unclear';
   const said = (outcome === 'done' || outcome === 'not_done') && (i.answer === 'yes' || i.answer === 'no') ? i.answer : 'unclear';
+  // 묻는 전화의 날짜·시각은 상대가 알려 준 것이라 형식이 맞는 것만 싣는다.
+  const told = kind === 'ask' && (outcome === 'done' || outcome === 'not_done');
   return {
     outcome,
     agreed,
     ...(kind === 'ask' ? { answer: said as PhoneAgreed } : {}),
+    ...(told && typeof i.date === 'string' && DATE.test(i.date) ? { date: i.date } : {}),
+    ...(told && typeof i.time === 'string' && TIME.test(i.time) ? { time: i.time } : {}),
     ...(yes && confirmed!.date ? { date: confirmed!.date } : {}),
     ...(yes && confirmed!.time ? { time: confirmed!.time } : {}),
     ...(Number.isInteger(i.price) && (i.price as number) >= 0 && (i.price as number) < 1e9 ? { price: i.price as number } : {}),

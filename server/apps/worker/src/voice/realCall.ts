@@ -69,6 +69,8 @@ import {
   spokenTerms,
   spokenWhen,
   type ConfirmValues,
+  isCheckAck,
+  offersAgree,
 } from './realRules.js';
 import type { PhoneSessionDeps } from './phoneSession.js';
 import { BLOCKED_TEXT, cleanQuestion, heardPart, SentenceBuffer } from './text.js';
@@ -306,6 +308,7 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
       existing: existingText,
       disclose,
       myNumber,
+      inbound: !!deps.realPhone?.inbound,
       today,
       lines,
       ...(instruction ? { instruction } : {}),
@@ -400,6 +403,8 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
         cancelFiller();
         const text = await queue[i++]!;
         check();
+        // 주인에게 묻는 차례의 「확인해 볼게요」는 서버가 한다.
+        if (text && isCheckAck(text) && callOf((await step).calls, ASK_OWNER)) continue;
         if (!text || text === BLOCKED_TEXT) blocked = true;
         if (cut || !text || (text === BLOCKED_TEXT && last === BLOCKED_TEXT)) continue;
         last = text;
@@ -723,7 +728,7 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
     asked += 1;
     confirmation.reset();
     const merged = mergeProposed(terms, proposed ?? {});
-    const changed = JSON.stringify(merged) !== JSON.stringify(terms);
+    const changed = offersAgree(kind, text, terms, existing, proposed ?? {});
     const shown = changed ? `${text}\n${AGREE_ANSWER}: ${spokenTerms(merged)}` : text;
     const id = randomUUID();
     const envs = await db.transaction(async (tx) => {
