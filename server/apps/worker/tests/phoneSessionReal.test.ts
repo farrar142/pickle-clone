@@ -711,6 +711,37 @@ describe('받은 답', () => {
   });
 });
 
+describe('모델이 해를 틀린 날짜', () => {
+  it('물음의 단추와 되읽기, 확정 값은 다음에 오는 그 날짜의 요일이다', async () => {
+    // 2026년 1월 3일은 토요일, 다음에 오는 1월 3일(2027년)은 일요일이다.
+    const proposed = { date: '2026-01-03', time: '20:00' };
+    const c = await setup({
+      terms: { date: '2027-01-02', time: '18:00', people: 4, name: '점검' },
+      model: (last) => {
+        if (last.includes('주인의 답')) return tool('confirm_back', { ...proposed, people: 4, name: '점검' });
+        if (last.includes('맞아요')) return tool('end_call', { outcome: 'done', agreed: 'yes' });
+        return last.includes('가득') ? tool('ask_owner', { question: '8시는 어떠세요?', proposed }) : textReply(OPENING);
+      },
+    });
+    const { running } = await c.greeted();
+    await c.say('네');
+    await c.waitLine(OPENING);
+    await c.say('6시는 가득 찼어요');
+    await c.waitLine(REAL_CHECK_TEXT);
+    const [question] = await e.t.db.select().from(phoneQuestions).where(eq(phoneQuestions.phoneCallId, c.phoneCallId));
+    expect(question!.question).toBe('8시는 어떠세요?\n그렇게 해요: 1월 3일 일요일 오후 8시, 4명, 점검 이름으로');
+    await answerInTime(c, '그렇게 해요');
+    await publishEvent(e.t.db, e.redis, c.userId, 'phone.changed', { phoneCallId: c.phoneCallId, status: 'active' });
+    await c.waitLine('확인할게요. 1월 3일 일요일 오후 8시, 4명, 점검 이름으로 예약 부탁드려요. 맞을까요?');
+    await c.say('맞아요');
+    await running;
+    expect((await c.read()).result).toMatchObject({ agreed: 'yes', date: '2027-01-03' });
+    // 모델은 해를 알아야 날짜를 만들 수 있다.
+    const main = c.deps.router.model('main' as never) as unknown as { doStreamCalls: Array<{ prompt: unknown }> };
+    expect(JSON.stringify(main.doStreamCalls.at(-1)!.prompt)).toContain('오늘은 2026년 12월 23일 수요일');
+  });
+});
+
 describe('확정 뒤 끝', () => {
   it('끝인사 중에 시간이 다 돼도 확정 결과가 남는다', async () => {
     const c = await setup({ reserved: 1, model: (last) => (last.includes('됩니다') ? tool('confirm_back', BOOK) : last.includes('맞아요') ? tool('end_call', { outcome: 'done', agreed: 'yes' }) : textReply(OPENING)) });

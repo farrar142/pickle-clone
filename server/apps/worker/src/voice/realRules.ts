@@ -1,5 +1,5 @@
 // 실제 전화의 서버 판정(명세 14 §8): 말의 표지, 확정 허용 범위, 되읽기 문장, 누를 수 있는 번호, 결과. 순수 함수만 둔다.
-import { hasTimeTerm, maskCardNumbers, phoneTimeTerm, phoneWhen, type PhoneAgreed, type PhoneCallKind, type PhoneOutcome, type PhoneResult, type PhoneTerms } from '@pickle/protocol';
+import { DEFAULT_TIME_ZONE, hasTimeTerm, maskCardNumbers, phoneTimeTerm, phoneWhen, type PhoneAgreed, type PhoneCallKind, type PhoneOutcome, type PhoneResult, type PhoneTerms, wallTime } from '@pickle/protocol';
 
 export const REAL_TIMING = {
   /** 받은 뒤 상대의 말이 이 안에 없으면 첫 문장만 말한다. */
@@ -115,19 +115,37 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
 
 /** 모델이 보낸 값 가운데 꼴이 맞는 것만. 꼴이 틀린 값이 하나라도 있으면 null. */
-export function parseValues(input: unknown): ConfirmValues | null {
+export function parseValues(input: unknown, today: string): ConfirmValues | null {
   const i = (input ?? {}) as Record<string, unknown>;
   const out: ConfirmValues = {};
   for (const key of ['date', 'time', 'people', 'name'] as const) {
     const v = i[key];
     if (v === undefined || v === null || v === '') continue;
-    if (key === 'date' && typeof v === 'string' && DATE.test(v)) out.date = v;
+    if (key === 'date' && typeof v === 'string' && DATE.test(v)) out.date = upcomingDate(v, today);
     else if (key === 'time' && typeof v === 'string' && TIME.test(v)) out.time = v;
     else if (key === 'people' && Number.isInteger(v) && (v as number) > 0 && (v as number) < 1000) out.people = v as number;
     else if (key === 'name' && typeof v === 'string' && v.trim().length <= 20) out.name = v.trim();
     else return null;
   }
   return out;
+}
+
+/** 한국 날짜(YYYY-MM-DD). 서버의 시간대와 상관없다. */
+export const koreaDate = (now: Date): string => wallTime(now, DEFAULT_TIME_ZONE).toISOString().slice(0, 10);
+
+/**
+ * 모델이 준 날짜의 해는 믿지 않는다(「1월 3일」에 지난 해를 붙여 요일이 틀렸다). 같은 월·일 가운데 [today] 부터 가장 가까운 날이다.
+ * 없는 날짜면 그대로 둔다.
+ */
+export function upcomingDate(date: string, today: string): string {
+  const year = Number(today.slice(0, 4));
+  // 2월 29일은 4년 안에 온다.
+  for (let y = year; y <= year + 4; y++) {
+    const next = `${y}${date.slice(4)}`;
+    const at = new Date(`${next}T00:00:00Z`);
+    if (next >= today && !Number.isNaN(at.getTime()) && at.toISOString().startsWith(next)) return next;
+  }
+  return date;
 }
 
 const dateAllowed = (t: PhoneTerms, date: string) => (t.dates?.length ? t.dates.includes(date) || t.date === date : t.date === date);
@@ -193,14 +211,13 @@ export function spokenWhen(date?: string, time?: string): string {
 
 const WRITTEN_DAY = /(?:(\d{4})년 ?)?(\d{1,2})월 ?(\d{1,2})일(?: ?\(?[일월화수목금토]요일\)?| ?\([일월화수목금토]\))/g;
 
-/** 글에 적힌 요일을 날짜에서 다시 만든다. 해가 없으면 [today] 부터 가장 가까운 앞날이다. */
+/** 글에 적힌 요일을 날짜에서 다시 만든다. 해는 [today] 부터 가장 가까운 앞날이고, 다른 해가 적혀 있으면 바로잡는다. */
 export function fixWeekdays(text: string, today: string): string {
   return text.replace(WRITTEN_DAY, (_all, year: string | undefined, month: string, day: string) => {
     const two = (v: string) => v.padStart(2, '0');
-    let date = `${year ?? today.slice(0, 4)}-${two(month)}-${two(day)}`;
-    if (!year && date < today) date = `${Number(today.slice(0, 4)) + 1}${date.slice(4)}`;
+    const date = upcomingDate(`${today.slice(0, 4)}-${two(month)}-${two(day)}`, today);
     if (Number.isNaN(Date.parse(`${date}T00:00:00Z`))) return `${month}월 ${day}일`;
-    return `${year ? `${year}년 ` : ''}${spokenWhen(date)}`;
+    return `${year ? `${date.slice(0, 4)}년 ` : ''}${spokenWhen(date)}`;
   });
 }
 
@@ -293,7 +310,7 @@ export const endOutcome = (v: unknown): PhoneOutcome => (OUTCOMES.includes(v as 
  * `end_call` 을 저장할 결과로. 확정(`agreed: yes`)은 서버의 판정([confirmed])과 모델의 `done`·`yes` 가 모두 있을 때만이다.
  * 날짜·시각은 확정한 되읽기 값만 남긴다. 전하기 전화는 [confirmed] 가 「용건을 끝까지 틀었고 알아들었다」이다.
  */
-export function realResult(kind: PhoneCallKind, input: unknown, confirmed: ConfirmValues | null): PhoneResult {
+export function realResult(kind: PhoneCallKind, input: unknown, confirmed: ConfirmValues | null, today: string): PhoneResult {
   const i = (input ?? {}) as Record<string, unknown>;
   const outcome = endOutcome(i.outcome);
   const yes = outcome === 'done' && i.agreed === 'yes' && !!confirmed && kind !== 'ask';
@@ -305,7 +322,7 @@ export function realResult(kind: PhoneCallKind, input: unknown, confirmed: Confi
     outcome,
     agreed,
     ...(kind === 'ask' ? { answer: said as PhoneAgreed } : {}),
-    ...(told && typeof i.date === 'string' && DATE.test(i.date) ? { date: i.date } : {}),
+    ...(told && typeof i.date === 'string' && DATE.test(i.date) ? { date: upcomingDate(i.date, today) } : {}),
     ...(told && typeof i.time === 'string' && TIME.test(i.time) ? { time: i.time } : {}),
     ...(yes && confirmed!.date ? { date: confirmed!.date } : {}),
     ...(yes && confirmed!.time ? { time: confirmed!.time } : {}),

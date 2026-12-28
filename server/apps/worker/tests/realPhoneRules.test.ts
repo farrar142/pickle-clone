@@ -2,7 +2,7 @@ import { buildRealPhoneContext } from '@pickle/agent';
 // 실제 전화의 서버 판정과 결과 글(명세 14 §8·§11). 순수 함수만 본다.
 import { phoneWhen, realPhoneRows, type PhoneTerms } from '@pickle/protocol';
 import { describe, expect, it } from 'vitest';
-import { asksToWait, asksWho, canConfirm, canPress, isCheckAck, offersAgree, Confirmation, hasAnnounceMarker, isHello, isTransfer, mergeProposed, readBackText, realResult } from '../src/voice/realRules.js';
+import { asksToWait, asksWho, canConfirm, canPress, fixWeekdays, koreaDate, parseValues, readBackText, spokenTerms, isCheckAck, offersAgree, Confirmation, hasAnnounceMarker, isHello, isTransfer, mergeProposed, realResult } from '../src/voice/realRules.js';
 import { realResultMessage, type RealResultInput } from '../src/voice/realPhoneResult.js';
 import { missingTermsQuestion, parseRealPhoneCall } from '../src/voice/realPhoneTools.js';
 
@@ -59,7 +59,7 @@ describe('확정의 조건(§8.3)', () => {
     const c = new Confirmation();
     c.readBack(ok, 10);
     for (const [reply, at] of replies) c.heard(reply, at);
-    return realResult('book', { outcome: 'done', agreed: 'yes' }, c.confirmed);
+    return realResult('book', { outcome: 'done', agreed: 'yes' }, c.confirmed, '2026-12-23');
   };
 
   it('되읽기 뒤의 긍정만 확정이고 값은 되읽은 것이다', () => {
@@ -75,7 +75,40 @@ describe('확정의 조건(§8.3)', () => {
   ] as const)('%s 은 확정이 아니다', (_name, replies) => expect(run(replies as never).agreed).toBe('unclear'));
 
   it('되읽기 없는 done 은 확정이 아니다', () => {
-    expect(realResult('book', { outcome: 'done', agreed: 'yes', date: '2027-01-02' }, null)).toEqual({ outcome: 'done', agreed: 'unclear' });
+    expect(realResult('book', { outcome: 'done', agreed: 'yes', date: '2027-01-02' }, null, '2026-12-23')).toEqual({ outcome: 'done', agreed: 'unclear' });
+  });
+});
+
+describe('날짜와 요일', () => {
+  const dateFrom = (date: string, today: string) => parseValues({ date }, today)!.date;
+
+  it.each(['UTC', 'America/Los_Angeles'])('서버 시간대가 %s 여도 오늘과 요일은 한국 날짜로 정한다', (zone) => {
+    const before = process.env.TZ;
+    process.env.TZ = zone;
+    try {
+      // 한국 자정 앞뒤.
+      expect([koreaDate(new Date('2026-12-31T14:59:59Z')), koreaDate(new Date('2026-12-31T15:00:00Z'))]).toEqual(['2026-12-31', '2027-01-01']);
+      expect(spokenTerms({ date: '2027-01-03', time: '20:00', people: 4, name: '점검' })).toBe('1월 3일 일요일 오후 8시, 4명, 점검 이름으로');
+      expect(readBackText('book', { date: '2027-01-03', time: '00:00' })).toContain('1월 3일 일요일 오전 12시');
+    } finally {
+      if (before === undefined) delete process.env.TZ;
+      else process.env.TZ = before;
+    }
+  });
+
+  it('모델이 준 날짜의 해는 오늘부터 가장 가까운 앞날로 바꾼다', () => {
+    // 연말 넘김.
+    expect(dateFrom('2026-01-03', '2026-12-31')).toBe('2027-01-03');
+    expect(dateFrom('2028-12-31', '2026-12-31')).toBe('2026-12-31');
+    expect(dateFrom('2026-12-31', '2027-01-01')).toBe('2027-12-31');
+    expect(dateFrom('2027-01-01', '2027-01-01')).toBe('2027-01-01');
+    expect(dateFrom('2026-02-29', '2027-03-01')).toBe('2028-02-29');
+    expect(dateFrom('2027-02-30', '2027-01-01')).toBe('2027-02-30');
+    expect(realResult('ask', { outcome: 'done', answer: 'yes', date: '2026-01-03' }, null, '2026-12-31').date).toBe('2027-01-03');
+  });
+
+  it('말에 적은 요일과 해는 날짜에 맞춘다', () => {
+    expect(fixWeekdays('1월 3일 토요일 괜찮을까요? 2026년 1월 3일(토)요.', '2026-12-31')).toBe('1월 3일 일요일 괜찮을까요? 2027년 1월 3일 일요일요.');
   });
 });
 
@@ -135,8 +168,8 @@ describe('결과 글(§11)', () => {
   ])('%s', (_name, input, expected) => expect(text(input)).toBe(expected));
 
   it('묻는 전화의 날짜·시각은 형식이 맞는 것만 싣는다', () => {
-    expect(realResult('ask', { outcome: 'done', answer: 'yes', date: '2027-01-02', time: '4시' }, null)).toEqual({ outcome: 'done', agreed: 'unclear', answer: 'yes', date: '2027-01-02' });
-    expect(realResult('book', { outcome: 'done', date: '2027-01-02' }, null)).toEqual({ outcome: 'done', agreed: 'unclear' });
+    expect(realResult('ask', { outcome: 'done', answer: 'yes', date: '2027-01-02', time: '4시' }, null, '2026-12-23')).toEqual({ outcome: 'done', agreed: 'unclear', answer: 'yes', date: '2027-01-02' });
+    expect(realResult('book', { outcome: 'done', date: '2027-01-02' }, null, '2026-12-23')).toEqual({ outcome: 'done', agreed: 'unclear' });
   });
 
   it('이력 줄에는 상태만 남는다', () => {
