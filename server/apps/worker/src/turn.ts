@@ -401,10 +401,12 @@ const isCallBubble = (r: MessageRow): boolean => !!r.clientId?.startsWith('call:
 /** 메일·일정의 글을 옮긴 말풍선(`body.external`)은 모델에 원문을 싣지 않는다(명세 06 §7). */
 export const EXTERNAL_RECORD = '[기록] 메일·일정을 보고 답함';
 export const PHONE_RECORD = '[기록] 연습 전화(실제 아님)';
+const REAL_PHONE_RECORD = '[기록] 전화 대행';
 export function modelTextOf(body: unknown): string {
   const b = body as { text?: string; external?: unknown; fromCall?: unknown; record?: string; modelText?: string };
   // 연습 전화의 결과는 상대의 말에서 나온 값이라 고정 한 줄만 싣는다(명세 07 §8).
-  if (b.fromCall) return b.record ?? PHONE_RECORD;
+  // 실제 전화의 기록 줄에는 `previous` 로 가리킬 식별자를 싣는다(명세 14 §6.1).
+  if (b.fromCall) return b.record?.startsWith(REAL_PHONE_RECORD) ? `${b.record} · 전화 id ${String(b.fromCall)}` : (b.record ?? PHONE_RECORD);
   // `modelText` 는 화면 글에서 바깥 글(페이지 이름)을 뺀 것이다(명세 11 §9).
   return b.external ? EXTERNAL_RECORD : (b.modelText ?? b.text ?? '');
 }

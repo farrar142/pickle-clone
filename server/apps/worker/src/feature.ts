@@ -1,3 +1,4 @@
+import type { ModelMessage } from 'ai';
 import type { Subject } from './retried.js';
 import type { Redis } from 'ioredis';
 import type { ToolSet } from 'ai';
@@ -74,7 +75,8 @@ export interface ChatTools extends ToolsBase {
 }
 
 export interface TaskTools extends ToolsBase {
-  run(call: AgentCall): Promise<{ ok: boolean; label: string; text: string }>;
+  /** `seen` 은 작업의 모델 이력(도구 결과 포함). */
+  run(call: AgentCall, seen?: readonly ModelMessage[]): Promise<{ ok: boolean; label: string; text: string }>;
 }
 
 type Handlers<J extends { kind: string }> = { [K in J['kind']]?: (deps: FeatureDeps, job: Extract<J, { kind: K }>) => Promise<void> };
@@ -147,7 +149,7 @@ export async function loadChatTools(f: Features | undefined, ctx: ChatToolContex
 
 export async function loadTaskTools(f: Features | undefined, ctx: { userId: string; taskId: string }) {
   const all = merge<TaskTools>(await Promise.all((f?.list ?? []).map((m) => m.taskTools?.(f!.deps, ctx))));
-  return { ...all, run: (call: AgentCall) => all.parts.find((p) => Object.hasOwn(p.tools, call.name))!.run(call) };
+  return { ...all, run: (call: AgentCall, seen?: readonly ModelMessage[]) => all.parts.find((p) => Object.hasOwn(p.tools, call.name))!.run(call, seen) };
 }
 
 export async function runConnectJob(f: Features, job: ConnectJob): Promise<void> {

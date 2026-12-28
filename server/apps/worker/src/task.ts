@@ -30,6 +30,8 @@ import { freshState } from './loop/state.js';
 
 export { DEFAULT_LOGIN_STATE_SAVE_MS, DEFAULT_MAX_STEPS, DEFAULT_STALL_MS, DEFAULT_START_STALL_MS, StalledError } from './loop/base.js';
 
+import type { PhoneLookup } from './voice/realPhoneTools.js';
+
 /** 대화 차례가 작업에 넘긴 것(`tasks.handoff`). */
 export interface Handoff {
   /** 부탁 작업(명세 05 §8). 용건이 지워져도 제한은 남는다. 공급자는 첫 실행 때 주인의 것으로 정한다. */
@@ -48,6 +50,8 @@ export interface Handoff {
   appointments?: string[];
   /** 서버 작업이 `use_pc` 로 내 PC 에 옮겨 갈 때까지의 상태. */
   moved?: ResumeState['state'];
+  /** 번호 찾기 작업(명세 14 §6.2): 카드에 붙일 처음 부탁의 값. */
+  phone?: PhoneLookup;
 }
 
 export interface TaskDeps {

@@ -3,7 +3,7 @@
 import { and, asc, desc, eq, isNotNull, isNull, ne, or, sql } from 'drizzle-orm';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { calls, pendingActions, phoneBlocks, phoneCalls, phoneLines, phoneQuestions, type DbExecutor } from '@pickle/db';
-import { closeCall, closePhoneAction, insertPhoneCallCard, insertRealPhoneCallCard, lockPhoneAction, patchPhoneQuestionCard, publishEnvelope, publishEvent, type Envelope } from '@pickle/events';
+import { closeCall, closePhoneAction, insertPhoneCallCard, insertRealPhoneCallCard, lockPhoneAction, patchPhoneQuestionCard, publishEnvelope, publishEvent, shortMinutesWarning, type Envelope } from '@pickle/events';
 import {
   checkPhoneNumber,
   formatPhoneNumber,
@@ -229,7 +229,7 @@ export function registerPhoneCallRoutes(app: FastifyInstance, ctx: AppContext): 
         })
         .returning({ id: phoneCalls.id });
       const card = { userId, phoneCallId: next!.id, now: at };
-      return from.practice ? insertPhoneCallCard(tx, { ...card, values: from }) : insertRealPhoneCallCard(tx, card);
+      return from.practice ? insertPhoneCallCard(tx, { ...card, values: from }) : insertRealPhoneCallCard(tx, { ...card, warning: await shortMinutesWarning(tx, ctx.calls.phonePlan, at) });
     });
     for (const env of made ?? []) await publishEnvelope(redis, userId, env);
     return reply.status(204).send();
