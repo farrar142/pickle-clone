@@ -14,6 +14,7 @@
 | JetBrains Mono 글꼴 | `docs/diagrams/*.html` 안 | SIL OFL 1.1 (파일 안에 전문) | Copyright 2020 The JetBrains Mono Project Authors |
 | Excalifont 글꼴 | `docs/diagrams/*.html` 안 | SIL OFL 1.1 | Copyright 2024 Excalidraw |
 | 통화 확인용 소리 `call.wav` | `scripts/staging` | MIT | [Supertonic 3](https://huggingface.co/Supertone/supertonic-3) 로 만든 합성음(만드는 법 `make_call_wav.py`). 모델 라이선스는 만든 소리의 권리를 주장하지 않는다 |
+| 가짜 전화 상대의 말 | `deploy/fake-carrier/sounds` | MIT | [Qwen3-TTS](https://huggingface.co/Qwen/Qwen3-TTS-12Hz-0.6B-CustomVoice)(Apache 2.0) 로 만든 합성음(만드는 법 `deploy/fake-carrier/make_audio.py`) |
 
 ## 릴리스에 묶여 나가는 것
 
