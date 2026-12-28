@@ -12,6 +12,9 @@ export async function startSite(): Promise<{ origin: string; hits: string[]; sto
     res.setHeader('content-type', 'text/html; charset=utf-8');
     if (u.pathname === '/shop') {
       res.end(page('가게', `<h1>가게</h1><button onclick="window.open('/login')">로그인 창</button>`));
+    } else if (u.pathname === '/refused') {
+      res.statusCode = 403;
+      res.end(page('접근 거부', '<p>접근할 수 없습니다</p>'));
     } else if (u.pathname === '/login') {
       res.end(page('로그인 창', '<button onclick="window.close()">마치기</button>'));
     } else if (u.pathname.startsWith('/key/')) {

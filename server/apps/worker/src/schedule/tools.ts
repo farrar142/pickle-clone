@@ -6,6 +6,7 @@ import { briefingLeadMs, DEFAULT_TIME_ZONE, firstNextAt, parseScheduleRule, quot
 import type { ChatToolContext, ChatToolResult, FeatureDeps, WorkerFeature } from '../feature.js';
 import { saidQuotes, type Subject } from '../retried.js';
 import { joinMarks, markUpdate, NO_MARKS } from '../marks.js';
+import { onlyOneRequest } from '../oneRequest.js';
 import { NOTICE_SENT_TEXT, QUOTE_MISMATCH_TEXT } from '../settings.js';
 
 // 대화의 예약 도구(#479, 명세 06 §4).
@@ -99,6 +100,13 @@ function guideLines(rows: ScheduleRow[], timeZone: string, now: Date): string[] 
 const titleOf = (input: { madeBy: string; instruction: string }, named: unknown): string =>
   spokenTitle(named, input.instruction) ?? (input.madeBy === 'user' ? withoutWhen(input.instruction) : input.instruction);
 
+/** 지금 답하는 말 뒤에 나간 「예약했어요」가 있으면 이 차례에 만든 것이다. */
+async function madeForThisMessage(deps: FeatureDeps, ctx: ChatToolContext, scheduleId: string): Promise<boolean> {
+  const rows = await deps.db.select({ id: messages.id, seq: messages.seq }).from(messages).where(and(eq(messages.userId, ctx.userId), or(eq(messages.id, ctx.messageId), eq(messages.clientId, `schedule:${scheduleId}`))));
+  const mine = rows.find((r) => r.id === ctx.messageId);
+  return !!mine && rows.some((r) => r.id !== ctx.messageId && r.seq! > mine.seq!);
+}
+
 /** 만들고 「예약 지우기」가 붙는 말풍선을 낸다(`body.scheduleId`). 같은 것이 이미 켜져 있으면 새로 만들지 않는다. */
 async function make(deps: FeatureDeps, ctx: ChatToolContext, call: AgentCall, input: Omit<NewSchedule, 'userId' | 'title'> & { instruction: string }, timeZone: string): Promise<ChatToolResult> {
   const rule = input.rule;
@@ -106,6 +114,7 @@ async function make(deps: FeatureDeps, ctx: ChatToolContext, call: AgentCall, in
   const same = rows.find((s) => JSON.stringify(parseScheduleRule(s.rule)) === JSON.stringify(rule));
   // 다시 시킨 쪽의 표시는 있던 예약에도 남긴다.
   if (same && ctx.marks?.tainted) await deps.db.update(schedules).set(markUpdate(schedules.outsideAt, ctx.marks)).where(eq(schedules.id, same.id));
+  if (same && (await madeForThisMessage(deps, ctx, same.id))) return { call, ok: true, text: '이 예약은 지금 말에 답하며 방금 만들었다. 알림 말풍선도 냈다. 이미 있었다거나 만들지 않았다고 말하지 않는다.' };
   if (same) return { call, ok: true, text: '같은 예약이 이미 있어 새로 만들지 않았다.', fallback: '이미 예약해 둔 일이에요.' };
   const { schedule } = await createSchedule(deps.db, deps.redis, { ...input, userId: ctx.userId, title: titleOf(input, ctx.marks?.tainted ? undefined : (call.input as { title?: unknown }).title), ...ctx.marks }, deps.now());
   await postMessage(deps.db, deps.redis, {
@@ -115,7 +124,9 @@ async function make(deps: FeatureDeps, ctx: ChatToolContext, call: AgentCall, in
     body: { text: `예약했어요: ${schedule.title} · ${ruleText(rule)} · 다음 ${whenText(schedule.nextAt!, timeZone)}`, scheduleId: schedule.id },
     clientId: `schedule:${schedule.id}`,
   });
-  return { call, ok: true, noticed: true, text: `${JSON.stringify({ ok: true, id: schedule.id })}\n${NOTICE_SENT_TEXT}` };
+  // 시킨 것이 이것 하나면 다시 부르지 않는다: 이어 부른 답은 방금 만든 것을 「이미 있다」고 읽었다. `remind_later` 는 말에 대한 답이 따로 있다.
+  const answersAll = call.name === CREATE_SCHEDULE && onlyOneRequest(ctx.userText);
+  return { call, ok: true, noticed: true, answersAll, text: `${JSON.stringify({ ok: true, id: schedule.id })}\n${NOTICE_SENT_TEXT}` };
 }
 
 async function runOne(deps: FeatureDeps, ctx: ChatToolContext, call: AgentCall): Promise<ChatToolResult> {

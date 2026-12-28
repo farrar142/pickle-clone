@@ -394,7 +394,7 @@ Vercel AI SDK 의 도구 루프를 BullMQ 작업자가 돌린다. 작업자 하�
 
 | 도구 | 입력 | 하는 일 |
 |---|---|---|
-| `browser_open` | `url` | 페이지를 연다. 검색은 이 도구로 Naver 검색 URL(`https://search.naver.com/search.naver?query=…`)을 열어 한다 |
+| `browser_open` | `url` | 페이지를 연다. 검색은 이 도구로 Naver 검색 URL(`https://search.naver.com/search.naver?query=…`)을 열어 한다. 사이트가 접근을 막으면(401·403·429) 그 페이지의 열기·읽기는 도구 실패이고, 모델에는 상태 번호 없이 말로 알린다 |
 | `browser_click` | `ref` | 클릭. `ref` 는 `browser_read` 결과의 접근성 트리 노드 참조(Playwright aria snapshot 의 ref) |
 | `browser_type` | `ref`, `text`, `submit?` | 입력 |
 | `browser_read` | `scope?` | 페이지의 접근성 트리를 `ref` 와 함께 읽는다 |

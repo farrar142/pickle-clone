@@ -7,6 +7,7 @@ import { eq } from 'drizzle-orm';
 import type { ChatToolResult, FeatureDeps, WorkerFeature } from './feature.js';
 import { joinMarks, NO_MARKS } from './marks.js';
 import { listed, ruleText, whenText } from './schedule/tools.js';
+import { onlyOneRequest } from './oneRequest.js';
 
 export const NONE_TEXT = '켜 둔 예약이나 자동화가 없어요.';
 /** 「[지금]」 줄에 싣는 이름의 수와 길이. */
@@ -46,10 +47,6 @@ function runningNames(items: readonly Item[]): string[] {
   return items.length > NAMED ? [...names, `외 ${items.length - NAMED}개`] : names;
 }
 
-/** 목록을 묻는 말 하나뿐인지. 아니면 모델을 다시 불러 남은 부탁을 잇는다(틀려도 한 번 더 부를 뿐이다). */
-export const onlyAsksList = (text: string): boolean =>
-  text.split(/[.?!~\n]+/).filter((s) => s.trim()).length <= 1 && !/그리고|,|면서|아니면|(?<!말)고\s+(?!있)|(?:알려|켜|꺼|만들어|지워|찾아)\s*주고/.test(text.trim());
-
 const CHANGES = new Set([CREATE_SCHEDULE, REMIND_LATER, UPDATE_SCHEDULE, PAUSE_SCHEDULE, DELETE_SCHEDULE, CREATE_AUTOMATION, UPDATE_AUTOMATION, DELETE_AUTOMATION]);
 const ASKS_LIST = /목록|뭐|뭘|무엇|어떤|몇\s*(개|가지)|켜\s*(둔|놓은|져\s*있|진)|해\s*(둔|놓은)|남(았|아|은)|보여|(예약|자동화|알림)[^.?!]{0,8}(있|확인)/;
 
@@ -86,7 +83,7 @@ export const scheduledListFeature: WorkerFeature = {
         const now = await itemsOf(deps, ctx.userId);
         await postMessage(deps.db, deps.redis, { userId: ctx.userId, role: 'pickle', kind: 'text', body: { text: bubbleText(now.items) }, clientId: `list:${ctx.messageId}` });
         const text = '목록을 말풍선으로 냈다. 목록을 다시 말하지 않는다. 함께 부탁한 것이 있으면 이어서 하고, 없으면 아무 말도 하지 않는다.';
-        return calls.map((call) => ({ call, ok: true, noticed: true, answersAll: onlyAsksList(ctx.userText), text }));
+        return calls.map((call) => ({ call, ok: true, noticed: true, answersAll: onlyOneRequest(ctx.userText), text }));
       },
     };
   },

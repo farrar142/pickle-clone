@@ -1,5 +1,5 @@
 import { PENDING_FRAMES_NOTE } from './notes.js';
-import { bare, BrowserSession, BrowserToolError, PageStalledError } from './browser.js';
+import { bare, BrowserSession, BrowserToolError, PageStalledError, REFUSED_STATUS } from './browser.js';
 import { writeTaskFile, type ComputerFs } from './fs.js';
 import { normalizeTaskPath, PathRejected } from './paths.js';
 import { receiptsIn } from './receipt.js';
@@ -45,6 +45,8 @@ export interface ComputerToolsOptions {
   fs: ComputerFs;
   outputs: OutputStore;
 }
+
+const REFUSED_PAGE_TEXT = '이 사이트가 접근을 막아 내용을 볼 수 없다. 막은 것을 뚫으려 하지 않는다. 다른 공개 페이지에서 찾고, 끝내 못 찾으면 end_declined 를 unable: true 로 부른 뒤 오류 번호 없이 쉬운 말로 못 찾았다고 답한다.';
 
 /** 컴퓨터 도구 6종을 한 군데서 실행한다. 도구 오류는 던지지 않고 `ok:false` 로 모델에 돌려준다(모델이 고쳐 쓰게). */
 export class ComputerTools {
@@ -111,6 +113,8 @@ export class ComputerTools {
         seePage(r.url);
         // 주소를 못 찾는 등으로 브라우저가 오류 페이지(chrome-error://)에 있으면 열린 것이 아니다.
         const errorPage = /^chrome-error:/.test(r.url);
+        // 상태 번호를 주면 답에 그대로 적는다: 막힌 것은 말로 알리고 실패로 둔다.
+        if (r.status !== null && REFUSED_STATUS.has(r.status)) return { ok: false, label: stepLabel(tool, i, { failed: true }), text: `${REFUSED_PAGE_TEXT}\n${r.title || '(제목 없음)'} — ${r.url}` };
         return { ok: true, label: stepLabel(tool, i, { failed: errorPage }), text: `열었다: ${r.title || '(제목 없음)'} — ${r.url}${r.status ? ` (HTTP ${r.status})` : ''}` };
       }
       case 'browser_read': {
@@ -123,7 +127,9 @@ export class ComputerTools {
         const outputRef = await outputs.put({ taskId, seq: ctx.seq, kind: 'a11y', mime: 'text/plain; charset=utf-8', data });
         const cut = snapshot.length > MODEL_TEXT_LIMIT;
         const body = cut ? `${snapshot.slice(0, MODEL_TEXT_LIMIT)}\n…(길어서 여기까지만 보였다. scope 로 일부를 다시 읽는다)` : snapshot;
-        return this.withReceipt({ ok: true, label: stepLabel(tool, i, { pageUrl: r.url }), text: `${r.title} — ${r.url}\n${r.pendingFrames ? `${PENDING_FRAMES_NOTE}\n` : ''}${body}`, outputRef });
+        const page = `${r.title} — ${r.url}\n${r.pendingFrames ? `${PENDING_FRAMES_NOTE}\n` : ''}${body}`;
+        if (r.refused) return { ok: false, label: stepLabel(tool, i, { pageUrl: r.url, failed: true }), text: `${REFUSED_PAGE_TEXT}\n${page}`, outputRef };
+        return this.withReceipt({ ok: true, label: stepLabel(tool, i, { pageUrl: r.url }), text: page, outputRef });
       }
       case 'browser_click': {
         await this.beforeAction();

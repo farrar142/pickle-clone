@@ -2,7 +2,7 @@
 import { eq, ne } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { calls, cards, pendingActions, phoneCalls, phoneLines, phoneQuestions } from '@pickle/db';
-import { insertCard, insertPhoneQuestionCard } from '@pickle/events';
+import { activateCall, insertCard, insertPhoneQuestionCard } from '@pickle/events';
 import { loadCallSettings, PHONE_CALL_CARD_REF, type PhoneCallStatus } from '@pickle/protocol';
 import { LoopbackTransport, StubVoiceGateway } from '@pickle/voice/testing';
 import { bearer, createHarness, newSession, type Harness } from './helpers.js';
@@ -62,12 +62,21 @@ describe('연습 전화 API', () => {
     expect((await row(p.id)).status).toBe('active');
     expect((await me.call('POST', `/v1/phone-calls/${p.id}/pick-up`)).statusCode).toBe(409);
     expect((await me.call('DELETE', `/v1/phone-calls/${p.id}`)).statusCode).toBe(409);
-    // 주인이 끊으면 통화 종료(cut)다.
+    // 이어진 통화를 주인이 끊으면 통화 종료(cut)다.
+    await activateCall({ db: h.t.db, redis: h.redis }, p.callId!, h.clock.now);
     expect((await me.call('POST', `/v1/phone-calls/${p.id}/end`)).statusCode).toBe(204);
     expect(await row(p.id)).toMatchObject({ status: 'completed', outcome: 'cut' });
 
     const late = await phone(me.id, 'calling', { calledAt: new Date(h.clock.now - 60_000) });
     expect((await me.call('POST', `/v1/phone-calls/${late.id}/pick-up`)).statusCode).toBe(409);
+  });
+
+  it('받았지만 연결되기 전에 끝난 전화는 「통화 종료」가 아니라 연결 실패다', async () => {
+    const me = await user();
+    const p = await phone(me.id, 'calling');
+    await me.call('POST', `/v1/phone-calls/${p.id}/pick-up`);
+    expect((await me.call('POST', `/v1/phone-calls/${p.id}/end`)).statusCode).toBe(204);
+    expect(await row(p.id)).toMatchObject({ status: 'failed', outcome: null, result: null });
   });
 
   it('질문이 열린 채 끊으면 질문 카드도 닫힌다', async () => {
