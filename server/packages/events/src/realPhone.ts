@@ -16,9 +16,10 @@ import {
   type PhoneSipSettings,
   type RealPhoneRefusal,
 } from '@pickle/protocol';
-import { publishEnvelope, publishEvent, type Envelope } from './bus.js';
+import { publishEnvelope, publishEvent } from './bus.js';
 import { closeCall, lockCallSlots, type CallDeps } from './calls.js';
 import { postMessageTx } from './messages.js';
+import { insertRealPhoneCallCard } from './phone.js';
 
 export interface RealPhoneConfig {
   sip: Pick<PhoneSipSettings, 'number' | 'numberHashKey'>;
@@ -206,15 +207,10 @@ export async function cancelRealPhone(
   return true;
 }
 
-/** 새 확인 카드를 만든다. 트랜잭션 안에서 부르고 발행은 커밋 뒤. */
-export type RealPhoneCardInserter = (tx: DbExecutor, o: { userId: string; phoneCallId: string; now: Date }) => Promise<Envelope[]>;
-
-/**
- * 줄에서 밤 9시를 넘긴 전화: 취소하고 같은 값의 새 전화와 카드를 만든다. [card] 가 없으면 취소만 한다.
- */
+/** 줄에서 밤 9시를 넘긴 전화: 취소하고 같은 값의 새 전화와 카드를 만든다. */
 export async function reaskRealPhone(
   { db, redis }: Pick<CallDeps, 'db' | 'redis'>,
-  o: { phoneCallId: string; userId: string; now: Date; text: string; card: RealPhoneCardInserter },
+  o: { phoneCallId: string; userId: string; now: Date; text: string },
 ): Promise<boolean> {
   const done = await db.transaction(async (tx) => {
     await lockCallSlots(tx);
@@ -233,7 +229,7 @@ export async function reaskRealPhone(
         status: 'awaiting_approval', createdAt: o.now,
       })
       .returning({ id: phoneCalls.id });
-    const envs = await o.card(tx, { userId: o.userId, phoneCallId: made!.id, now: o.now });
+    const envs = await insertRealPhoneCallCard(tx, { userId: o.userId, phoneCallId: made!.id, now: o.now });
     const posted = await postMessageTx(tx, { userId: o.userId, role: 'pickle', kind: 'text', body: { text: o.text }, clientId: `phone-night:${old.id}` });
     return { id: made!.id, envs: posted.env ? [...envs, posted.env] : envs };
   });

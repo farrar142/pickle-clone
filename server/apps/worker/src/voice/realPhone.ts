@@ -14,13 +14,11 @@ import {
   reaskRealPhone,
   settlePhoneUsage,
   startRealDial,
-  type RealPhoneCardInserter,
   type RealPhoneConfig,
 } from '@pickle/events';
 import {
   CALL_LIMITS,
   isPhoneNight,
-  PHONE_NIGHT_CANCELLED_TEXT,
   PHONE_NIGHT_CARD_TEXT,
   PHONE_NOT_CONNECTED_TEXT,
   PHONE_UNAVAILABLE_TEXT,
@@ -35,8 +33,8 @@ import type { FeatureDeps } from '../feature.js';
 
 const PUSH_TITLE = '전화 대행';
 
-export function realDialer(opts: { settings: CallSettings; queues: Pick<Queues, 'phone' | 'voice'>; gateway: VoiceGateway | null; nightCard?: RealPhoneCardInserter }) {
-  const { settings, queues, gateway, nightCard } = opts;
+export function realDialer(opts: { settings: CallSettings; queues: Pick<Queues, 'phone' | 'voice'>; gateway: VoiceGateway | null }) {
+  const { settings, queues, gateway } = opts;
   const sip = settings.phoneSip;
   // 회선 설정이 없으면 걸지 않는다. 열린 카드·예약·줄은 지우지 않는다(명세 14 §12).
   if (settings.phoneLine !== 'sip' || !sip) return null;
@@ -48,8 +46,7 @@ export function realDialer(opts: { settings: CallSettings; queues: Pick<Queues, 
   }
 
   async function night(deps: FeatureDeps, job: PhoneJob): Promise<void> {
-    if (!nightCard) return cancel(deps, job, PHONE_NIGHT_CANCELLED_TEXT);
-    if (!(await reaskRealPhone(deps, { ...job, now: deps.now(), text: PHONE_NIGHT_CARD_TEXT, card: nightCard }))) return;
+    if (!(await reaskRealPhone(deps, { ...job, now: deps.now(), text: PHONE_NIGHT_CARD_TEXT }))) return;
     await deps.push.sendNotice?.(job.userId, { type: 'phone', phoneCallId: job.phoneCallId, title: PUSH_TITLE, body: PHONE_NIGHT_CARD_TEXT });
   }
 

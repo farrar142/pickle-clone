@@ -1,4 +1,4 @@
-// 실제 전화의 밤·과금 기간·분 계산(명세 14 §10).
+// 실제 전화의 과금 기간·분 계산(명세 14 §10).
 import { describe, expect, it } from 'vitest';
 import { billedMinutes, isPhoneNight, nextPhoneMorning, phoneBillingPeriod, realPhoneDayStart, realPhoneRefusalText, reserveMinutes } from '../src/index.js';
 
@@ -9,6 +9,9 @@ describe('실제 전화의 시각', () => {
     expect(['2026-12-29T20:59:59', '2026-12-29T21:00:00', '2026-12-30T07:59:59', '2026-12-30T08:00:00'].map((s) => isPhoneNight(kst(s)))).toEqual([false, true, true, false]);
     expect(nextPhoneMorning(kst('2026-12-29T21:00:00'))).toEqual(kst('2026-12-30T08:00:00'));
     expect(nextPhoneMorning(kst('2026-12-30T03:00:00'))).toEqual(kst('2026-12-30T08:00:00'));
+  });
+
+  it('하루 통수는 서울의 0시에 새로 센다', () => {
     expect(realPhoneDayStart(kst('2026-12-30T00:00:00'))).toEqual(kst('2026-12-30T00:00:00'));
     expect(realPhoneDayStart(kst('2026-12-29T23:59:59'))).toEqual(kst('2026-12-29T00:00:00'));
   });

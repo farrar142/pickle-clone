@@ -1,9 +1,9 @@
 // 실제 전화의 걸기 직전 검사·사용 장부·줄(명세 14 §7·§10). 회선·음성은 가짜, 시계는 주입한다.
 import { and, asc, eq, ne } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { calls, messages, phoneBlocks, phoneCalls, phoneUsage } from '@pickle/db';
+import { calls, cards, messages, phoneBlocks, phoneCalls, phoneUsage } from '@pickle/db';
 import { blockPhoneNumber, forgetBlockEvidence, markPhoneDialed, phoneMinutes, phoneNumberHash, settlePhoneUsage } from '@pickle/events';
-import { loadCallSettings, PHONE_NIGHT_CANCELLED_TEXT, PHONE_NIGHT_CARD_TEXT, PHONE_NOT_CONNECTED_TEXT } from '@pickle/protocol';
+import { loadCallSettings, PHONE_NIGHT_CARD_TEXT, PHONE_NOT_CONNECTED_TEXT } from '@pickle/protocol';
 import { StubVoiceGateway } from '@pickle/voice/testing';
 import type { FeatureDeps } from '../src/feature.js';
 import { phoneFeature } from '../src/voice/phoneFeature.js';
@@ -54,7 +54,7 @@ const job = (p: Phone) => feature.phoneJob!(deps, { phoneCallId: p.id, userId: p
 const row = async (p: Phone) => (await e.t.db.select().from(phoneCalls).where(eq(phoneCalls.id, p.id)))[0]!;
 const usage = () => e.t.db.select().from(phoneUsage).orderBy(asc(phoneUsage.createdAt));
 const texts = async (userId: string) =>
-  (await e.t.db.select().from(messages).where(and(eq(messages.userId, userId), eq(messages.role, 'pickle'))).orderBy(asc(messages.seq))).map((m) => (m.body as { text: string }).text);
+  (await e.t.db.select().from(messages).where(and(eq(messages.userId, userId), eq(messages.role, 'pickle'), eq(messages.kind, 'text'))).orderBy(asc(messages.seq))).map((m) => (m.body as { text: string }).text);
 /** 지난 통화가 [minutes] 분을 썼다. */
 const spent = (minutes: number, settled = true) =>
   e.t.db.insert(phoneUsage).values({ callId: crypto.randomUUID(), direction: 'outbound', periodStart: kst('2026-12-01T00:00:00'), reservedMinutes: minutes, billedMinutes: settled ? minutes : 0, createdAt: clock, settledAt: settled ? clock : null });
@@ -132,21 +132,11 @@ describe('실제 전화 걸기', () => {
     clock = kst('2026-12-23T21:00:00');
     const night = await phone();
     await feature.sweep!(deps);
-    expect((await row(night)).status).toBe('cancelled');
-    expect(await texts(night.userId)).toEqual([PHONE_NIGHT_CANCELLED_TEXT]);
+    const all = await e.t.db.select().from(phoneCalls).where(eq(phoneCalls.userId, night.userId));
+    expect(all.map((p) => p.status).sort()).toEqual(['awaiting_approval', 'cancelled']);
+    expect(await e.t.db.select().from(cards).where(eq(cards.userId, night.userId))).toMatchObject([{ state: { when: 'morning', approveLabel: '아침 8시에 걸기' } }]);
+    expect(await texts(night.userId)).toEqual([PHONE_NIGHT_CARD_TEXT]);
     expect(await usage()).toEqual([]);
-  });
-
-  it('카드를 만드는 쪽이 있으면 밤에는 새 전화를 다시 묻는다', async () => {
-    const asked: string[] = [];
-    const withCard = phoneFeature({ settings, queues, gateway: new StubVoiceGateway(), nightCard: async (_tx, o) => (asked.push(o.phoneCallId), []) });
-    clock = kst('2026-12-23T21:00:00');
-    const p = await phone();
-    await withCard.phoneJob!(deps, { phoneCallId: p.id, userId: p.userId });
-    const all = await e.t.db.select().from(phoneCalls).where(eq(phoneCalls.userId, p.userId));
-    expect(all.map((x) => x.status).sort()).toEqual(['awaiting_approval', 'cancelled']);
-    expect(asked).toEqual([all.find((x) => x.status === 'awaiting_approval')!.id]);
-    expect(await texts(p.userId)).toEqual([PHONE_NIGHT_CARD_TEXT]);
   });
 
   it('아침 8시에 승인한 순서로 줄 서고 앞 전화부터 건다', async () => {

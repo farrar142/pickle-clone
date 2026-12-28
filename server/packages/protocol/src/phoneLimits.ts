@@ -1,26 +1,10 @@
-// 실제 전화의 밤·과금 기간·분 계산과 한도 문구(명세 14 §10·§11). 시각은 모두 `Asia/Seoul` 로 센다.
+// 실제 전화의 과금 기간·분 계산과 한도 문구(명세 14 §10·§11). 밤은 `phoneNight.ts`. 시각은 모두 `Asia/Seoul` 로 센다.
 import { REAL_PHONE_LIMITS } from './calls.js';
 import { phoneBlockedText, type PhoneBlockReason } from './phoneNumber.js';
 import { instantOf, wallTime } from './scheduleRule.js';
 
 const PHONE_TIME_ZONE = 'Asia/Seoul';
-const NIGHT_FROM = 21;
-const NIGHT_TO = 8;
 const DAY = 24 * 60 * 60_000;
-
-/** 21:00~08:00 에는 걸지 않는다. */
-export function isPhoneNight(now: Date): boolean {
-  const hour = wallTime(now, PHONE_TIME_ZONE).getUTCHours();
-  return hour >= NIGHT_FROM || hour < NIGHT_TO;
-}
-
-/** 다음 08:00. 「아침 8시에 걸기」의 `scheduled_at`. */
-export function nextPhoneMorning(now: Date): Date {
-  const wall = wallTime(now, PHONE_TIME_ZONE).getTime();
-  let morning = Math.floor(wall / DAY) * DAY + NIGHT_TO * 60 * 60_000;
-  if (morning <= wall) morning += DAY;
-  return instantOf(new Date(morning), PHONE_TIME_ZONE);
-}
 
 /** 하루 통수를 새로 세는 0시. */
 export function realPhoneDayStart(now: Date): Date {
@@ -60,7 +44,6 @@ export type RealPhoneRefusal =
   | { reason: 'month'; until: Date };
 
 export const PHONE_NIGHT_CARD_TEXT = '지금은 밤이라 바로 걸지 않아요. 카드에서 「아침 8시에 걸기」를 누르면 그때 걸게요';
-export const PHONE_NIGHT_CANCELLED_TEXT = '밤 9시가 넘어 걸지 않았어요. 아침에 다시 부탁해 주세요.';
 export const PHONE_NOT_CONNECTED_TEXT = '전화가 연결되지 않았어요. 잠시 뒤 다시 부탁해 주세요.';
 export const PHONE_UNAVAILABLE_TEXT = '지금은 전화를 걸 수 없어요.';
 
