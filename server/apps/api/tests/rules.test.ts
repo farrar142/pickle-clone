@@ -16,7 +16,7 @@ describe('표시가 있는 허락 예외', () => {
       .values([
         { userId, no: 1, text: '이 가게는 묻지 마', tainted: true },
         { userId, no: 2, text: '묻지\u{200B} 마', tainted: true },
-        { userId, no: 3, text: '항상 물어', pcRead: true },
+        { userId, no: 3, text: '항상 물어' },
       ])
       .returning();
     const call = (method: 'GET' | 'POST' | 'DELETE', url: string, headers = bearer(s)) => h.app.inject({ method, url, headers });

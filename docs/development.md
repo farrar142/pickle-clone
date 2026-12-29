@@ -169,6 +169,42 @@ docker compose --profile computer --profile live up -d --build   # live http://1
 
 api(호스트)와 worker 의 `.env` 에 `LIVE_PUBLIC_URL=http://127.0.0.1:18421`, `LIVE_INTERNAL_TOKEN=dev-live-token-fake`, `LIVE_TURN_SECRET=dev-turn-secret-fake`, `LIVE_TURN_URLS=turn:<LIVE_TURN_IP>:3478` 을 둔다. 영상까지 지나가게 하려면 리눅스에서 `LIVE_TURN_IP` 를 컨테이너에서 닿는 호스트 주소로 준다.
 
+## 메일·일정 연결(mock Google)
+
+```sh
+docker compose --profile vault --profile vault-setup run --rm -T vault-setup < deploy/vault-node/setup.sh
+docker compose --profile vault --profile llm --profile google up -d --build --wait
+```
+
+「로그인」의 값에 더해 `.env` 에 아래를 둔다.
+
+```
+CONNECTIONS_ENABLED=1
+ANTHROPIC_API_KEY=fake-dev-llm-key
+ANTHROPIC_BASE_URL=http://127.0.0.1:8092/v1
+DEV_LLM_ALLOW=1
+
+VAULT_GATE_URL=http://127.0.0.1:48090
+VAULT_GATE_API_TOKEN=dev-api-token-fake
+VAULT_GATE_WORKER_TOKEN=dev-worker-token-fake
+VAULT_LOG_NAME=pickle-log
+VAULT_LOG_READ_ACCESS_KEY=devreaduser
+VAULT_LOG_READ_SECRET_KEY=dev-read-secret-fake
+MINIO_ENDPOINT=http://127.0.0.1:49000
+MINIO_ROOT_USER=pickle
+MINIO_ROOT_PASSWORD=pickle-local-only
+
+GOOGLE_CLIENT_ID=dev-google-client
+GOOGLE_CLIENT_SECRET=dev-google-secret
+GOOGLE_AUTH_URL=http://127.0.0.1:8094/o/oauth2/v2/auth
+GOOGLE_TOKEN_URL=http://127.0.0.1:8094/token
+GOOGLE_REVOKE_URL=http://127.0.0.1:8094/revoke
+GMAIL_API_URL=http://127.0.0.1:8094
+CALENDAR_API_URL=http://127.0.0.1:8094/calendar/v3
+```
+
+에뮬레이터는 `adb reverse tcp:8094 tcp:8094` 를 더한다. 앱에서 Google 을 연결하면 동의 화면에 「가짜 Google」이 뜨고, 메일·일정은 만들어 낸 것이다. 연결한 뒤 채팅의 브리핑 제안을 받으면 아침 브리핑이 켜진다.
+
 ## 테스트용 쇼핑몰
 
 ```sh
