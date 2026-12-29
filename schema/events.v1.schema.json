@@ -187,6 +187,35 @@
         {
           "required": ["id"],
           "properties": {
+            "type": { "const": "artifact.deleted" },
+            "payload": {
+              "type": "object",
+              "required": ["artifactId"],
+              "additionalProperties": false,
+              "properties": { "artifactId": { "$ref": "#/$defs/uuid" } }
+            }
+          }
+        },
+        {
+          "required": ["id"],
+          "properties": {
+            "type": { "const": "device.request" },
+            "payload": {
+              "type": "object",
+              "required": ["requestId", "deviceId", "kind", "params"],
+              "additionalProperties": false,
+              "properties": {
+                "requestId": { "$ref": "#/$defs/uuid" },
+                "deviceId": { "$ref": "#/$defs/uuid" },
+                "kind": { "type": "string", "minLength": 1 },
+                "params": { "type": "object" }
+              }
+            }
+          }
+        },
+        {
+          "required": ["id"],
+          "properties": {
             "type": { "const": "autonomy.changed" },
             "payload": {
               "type": "object",
@@ -285,7 +314,24 @@
               "type": "object",
               "required": ["clientId", "text"],
               "additionalProperties": false,
-              "properties": { "clientId": { "type": "string", "minLength": 1 }, "text": { "type": "string", "minLength": 1 } }
+              "properties": {
+                "clientId": { "type": "string", "minLength": 1 },
+                "text": { "type": "string" },
+                "attachments": { "type": "array", "items": { "$ref": "#/$defs/uuid" }, "uniqueItems": true },
+                "dictated": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "required": ["start", "end"],
+                    "additionalProperties": false,
+                    "properties": { "start": { "type": "integer", "minimum": 0 }, "end": { "type": "integer", "minimum": 1 } }
+                  }
+                }
+              },
+              "anyOf": [
+                { "required": ["attachments"], "properties": { "attachments": { "minItems": 1 } } },
+                { "properties": { "text": { "minLength": 1 } } }
+              ]
             }
           }
         },

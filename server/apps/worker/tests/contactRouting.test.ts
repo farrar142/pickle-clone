@@ -113,7 +113,7 @@ describe('전화 부탁', () => {
     await say(userId, said, { list: [...on.list, automationFeature({ enabled: true, watchers: [] })], deps: on.deps }, wrong, '정한 때에 전화를 걸 수는 없어요.');
     expect(await e.t.db.select().from(schedules).where(eq(schedules.userId, userId))).toEqual([]);
     expect(await e.t.db.select().from(automations).where(eq(automations.userId, userId))).toEqual([]);
-    expect(scripted.seen[1]!.json).toContain('정한 때에 전화를 걸 수는 없다');
+    expect(scripted.seen[1]!.json).toContain('전화는 예약·자동화 작업으로 만들지 않는다');
     expect(await bubbles(userId)).toEqual(['정한 때에 전화를 걸 수는 없어요.']);
   });
 

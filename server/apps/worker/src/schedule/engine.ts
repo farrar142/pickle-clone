@@ -6,7 +6,8 @@ import { firstNextAt, instantOf, isMissed, parseScheduleRule, planDue, wallTime,
 import type { FeatureDeps, WorkerFeature } from '../feature.js';
 import { markColumns, type Marks } from '../marks.js';
 import { automationMarks } from '../automation/dispatch.js';
-import { callsLater, laterCallText } from '../contactGate.js';
+import { callsLater } from '../contactGate.js';
+import { forgetCall, storedCallOf, unusableCallText } from '../voice/storedCall.js';
 import { closeDroppedRuns, createRunTaskTx, openRunTask, sweepTaskRuns } from './taskRun.js';
 
 /** 지금 돌릴 수 있는 종류. 빠진 종류는 때가 돼도 잡지 않는다. 예약한 작업(`task`)은 `taskRun.ts` 가 작업으로 돌린다. */
@@ -56,6 +57,7 @@ const ruleOf = (s: ScheduleRow) => parseScheduleRule(s.rule)!;
 /** 놓친 실행을 닫는다. 놓친 한 번짜리는 채팅에 알린다. */
 async function missRun(deps: FeatureDeps, r: RunWithSchedule): Promise<void> {
   if (!(await finishRun(deps, r.run.id, 'missed'))) return;
+  if (ruleOf(r.schedule).every === 'once' && storedCallOf(r.schedule)) await forgetCall(deps.db, r.schedule.id);
   if (ruleOf(r.schedule).every === 'once') await notifySchedule(deps, { userId: r.schedule.userId, scheduleId: r.schedule.id, clientId: `schedule-missed:${r.run.id}`, text: missedText(r.schedule.title), marks: r.schedule });
 }
 
@@ -185,6 +187,8 @@ interface Claimed {
   taskId: string | null;
   /** 채팅에 알릴 것. */
   tell: string | null;
+  /** 정한 때의 전화. 카드는 전화 기능의 정리가 올린다(`voice/scheduledCall.ts`). */
+  phone: boolean;
 }
 
 /** 때가 된 예약 하나를 잡아 실행 행을 넣고 `next_at` 을 옮긴다. 다른 정리가 잡았거나 같은 회차가 있으면 null. */
@@ -258,15 +262,16 @@ async function claim(deps: FeatureDeps, id: string, userId: string): Promise<Cla
       .set({ nextAt: state === 'ended' ? null : plan.nextAt, state, ...(dueNow ? { target: Object.keys(target).length > 0 ? target : null } : {}) })
       .where(eq(schedules.id, s.id));
     if (!run) return null;
-    // 전화가 목적인 예약은 작업으로 돌지 않는다(명세 07 §8).
-    const call = s.kind === 'task' && status === 'queued' && callsLater(s.instruction);
+    // 전화가 목적인 예약은 작업으로 돌지 않는다(명세 07 §8). 값이 있으면 카드를 올리고, 없으면 걸 수 없다고 알린다.
+    const phone = status === 'queued' && storedCallOf(s) !== null;
+    const call = !phone && s.kind === 'task' && status === 'queued' && callsLater(s.instruction);
     if (call) {
       await tx.update(scheduleRuns).set({ status: 'failed', finishedAt: now }).where(eq(scheduleRuns.id, run.id));
       run.status = 'failed';
     }
-    const taskId = s.kind === 'task' && status === 'queued' && !call ? await createRunTaskTx(tx, deps, { userId: s.userId, runId: run.id, title: s.title, instruction: s.instruction, marks: s }) : null;
+    const taskId = s.kind === 'task' && status === 'queued' && !call && !phone ? await createRunTaskTx(tx, deps, { userId: s.userId, runId: run.id, title: s.title, instruction: s.instruction, marks: s }) : null;
 
-    if (call) tell = laterCallText(s.title);
+    if (call) tell = unusableCallText(s.title);
     else if (status !== 'queued' && rule.every === 'once') tell = missedText(s.title);
     else if (busy) {
       // 잇따른 건너뜀이 딱 세 번이 된 때 한 번만 알린다.
@@ -275,7 +280,7 @@ async function claim(deps: FeatureDeps, id: string, userId: string): Promise<Cla
         tell = `앞 실행이 끝나지 않아 ${SKIPS_TO_TELL}번 건너뛰었어요: 「${s.title}」`;
       }
     }
-    return { schedule: s, run, tell, taskId };
+    return { schedule: s, run, tell, taskId, phone };
   });
   if (claimed) await publishEvent(deps.db, deps.redis, userId, 'schedule.updated', { scheduleId: id });
   return claimed;
@@ -293,7 +298,7 @@ async function claimDue(deps: FeatureDeps): Promise<void> {
       const c = await claim(deps, d.id, d.userId);
       if (!c) continue;
       if (c.taskId) await openRunTask(deps, { userId: d.userId, taskId: c.taskId, title: c.schedule.title });
-      else if (c.run.status === 'queued') await enqueueRun(deps, { id: c.run.id, kind: c.schedule.kind, userId: d.userId, deliverAt: c.run.deliverAt });
+      else if (c.run.status === 'queued' && !c.phone) await enqueueRun(deps, { id: c.run.id, kind: c.schedule.kind, userId: d.userId, deliverAt: c.run.deliverAt });
       if (c.tell) await notifySchedule(deps, { userId: d.userId, scheduleId: d.id, clientId: `schedule-missed:${c.run.id}`, text: c.tell, marks: c.schedule });
     } catch (e) {
       // 하나가 실패해도 나머지는 돈다. 못 넣은 실행은 아래 다시 넣기가 거둔다.
@@ -318,6 +323,11 @@ async function recoverRuns(deps: FeatureDeps): Promise<void> {
     try {
       // 작업을 잃은 예약한 작업(작업 행이 지워짐)은 남겨 두면 뒤의 실행이 모두 건너뛴다.
       if (schedule.kind === 'task') {
+        // 전화 예약의 실행은 전화 기능의 정리가 가져간다. 오래 남으면 놓친 것이다.
+        if (storedCallOf(schedule)) {
+          if (run.status === 'queued' ? isMissed(schedule.kind, ruleOf(schedule), dueAt(run, r.timezone), now) : silent > STALL_AFTER_MS) await missRun(deps, r);
+          continue;
+        }
         await finishRun(deps, run.id, 'failed');
         continue;
       }

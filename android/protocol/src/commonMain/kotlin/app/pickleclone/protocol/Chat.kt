@@ -70,6 +70,12 @@ sealed class ServerEvent(val id: Long?) {
 
     class AutonomyChanged(id: Long?, val autonomy: String) : ServerEvent(id)
 
+    /** 보관함 항목이 지워졌다(명세 15 §9.2). */
+    class ArtifactDeleted(id: Long?, val artifactId: String) : ServerEvent(id)
+
+    /** 서버가 이 휴대폰에 일을 시킨다(명세 15 §7). `deviceId` 가 내 것일 때만 한다. */
+    class DeviceRequest(id: Long?, val requestId: String, val deviceId: String, val kind: String, val params: JsonObject) : ServerEvent(id)
+
     /** 모르는 종류. 번호가 있으면 이어받기 위해 번호만 받아들인다. */
     /** 연락처나 「추가 대화」가 바뀌었다. 받으면 다시 조회한다. */
     class ContactsChanged(id: Long?) : ServerEvent(id)
@@ -112,6 +118,14 @@ fun parseServerEvent(text: String): ServerEvent? = try {
         )
         "card.patch" -> ServerEvent.CardPatch(id, p["cardId"]!!.jsonPrimitive.content, p["ops"] as? JsonArray ?: JsonArray(emptyList()))
         "artifact.created" -> ServerEvent.ArtifactCreated(id, p["artifact"] as? JsonObject ?: JsonObject(emptyMap()))
+        "artifact.deleted" -> ServerEvent.ArtifactDeleted(id, p["artifactId"]!!.jsonPrimitive.content)
+        "device.request" -> ServerEvent.DeviceRequest(
+            id,
+            p["requestId"]!!.jsonPrimitive.content,
+            p["deviceId"]!!.jsonPrimitive.content,
+            p["kind"]!!.jsonPrimitive.content,
+            p["params"] as? JsonObject ?: JsonObject(emptyMap()),
+        )
         "autonomy.changed" -> ServerEvent.AutonomyChanged(id, p["autonomy"]!!.jsonPrimitive.content)
         "contacts.changed" -> ServerEvent.ContactsChanged(id)
         "transfer.changed" -> ServerEvent.TransferChanged(TransferChange(p["requestId"]!!.jsonPrimitive.content, p["state"]!!.jsonPrimitive.content))
@@ -127,10 +141,17 @@ fun parseServerEvent(text: String): ServerEvent? = try {
 private fun JsonElement?.asStringOrNull(): String? = (this as? JsonPrimitive)?.takeIf { it !is JsonNull }?.contentOrNull
 
 
+/** 받아쓴 글의 자리(UTF-16). `end` 는 다음 자리다. */
+data class DictatedSpan(val start: Int, val end: Int)
+
 /** 앱 → 서버. */
 object ClientMessages {
-    fun send(clientId: String, text: String): String =
-        """{"type":"message.send","payload":{"clientId":${JsonPrimitive(clientId)},"text":${JsonPrimitive(text)}}}"""
+    /** `attachments` 가 있으면 `text` 는 빈 글이어도 된다. `dictated` 는 받아쓴 구간이다. */
+    fun send(clientId: String, text: String, attachments: List<String> = emptyList(), dictated: List<DictatedSpan> = emptyList()): String {
+        val files = if (attachments.isEmpty()) "" else ""","attachments":${JsonArray(attachments.map(::JsonPrimitive))}"""
+        val spans = if (dictated.isEmpty()) "" else dictated.joinToString(",", ""","dictated":[""", "]") { """{"start":${it.start},"end":${it.end}}""" }
+        return """{"type":"message.send","payload":{"clientId":${JsonPrimitive(clientId)},"text":${JsonPrimitive(text)}$files$spans}}"""
+    }
 
     fun answer(requestId: String, optionId: String): String =
         """{"type":"permission.answer","payload":{"requestId":${JsonPrimitive(requestId)},"optionId":${JsonPrimitive(optionId)}}}"""

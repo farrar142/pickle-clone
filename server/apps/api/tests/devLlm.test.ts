@@ -405,7 +405,7 @@ describe('가짜 모델 서버 — 예약', () => {
     expect(ask('매일 9시에 상영 시간표 찾아 줘')).toMatchObject({ name: 'create_schedule', input: { quotes: ['상영 시간표 찾아 줘'], rule: { every: 'daily', time: '09:00' } } });
     expect(ask('예약 지워', '- 지금 있는 예약:\n[예약 s1] 「뉴스」')).toMatchObject({ name: 'delete_schedule', input: { id: 's1', quote: '예약 지워' } });
     expect(ask('예약 멈춰', '[예약 s1] 「뉴스」')).toMatchObject({ name: 'pause_schedule' });
-    expect(ask('우산 챙기라고 내일 알려 줘')).toMatchObject({ name: 'remind_later', input: { rule: { every: 'once', date: '2027-01-01', time: '09:00' } } });
+    expect(ask('우산 챙기라고 내일 알려 줘')).toMatchObject({ name: 'remind_later', input: { quote: '우산 챙기라고 내일 알려 줘', rule: { every: 'once', date: '2027-01-01', time: '09:00' } } });
   });
 });
 

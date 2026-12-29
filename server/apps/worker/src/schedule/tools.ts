@@ -8,6 +8,7 @@ import { saidQuotes, type Subject } from '../retried.js';
 import { joinMarks, markUpdate, NO_MARKS } from '../marks.js';
 import { callsLater, LATER_CALL_REFUSAL } from '../contactGate.js';
 import { onlyOneRequest } from '../oneRequest.js';
+import { storedCallOf } from '../voice/storedCall.js';
 import { NOTICE_SENT_TEXT, QUOTE_MISMATCH_TEXT } from '../settings.js';
 
 // 대화의 예약 도구(#479, 명세 06 §4).
@@ -153,6 +154,8 @@ async function runOne(deps: FeatureDeps, ctx: ChatToolContext, call: AgentCall):
         if (callsLater(what.text) || (onlyOneRequest(ctx.userText) && callsLater(ctx.userText))) return { call, ok: false, ...LATER_CALL_REFUSAL };
         return await make(deps, ctx, call, { kind: 'task', madeBy: 'user', instruction: what.text, rule }, timeZone);
       }
+      const said = typeof i.quote === 'string' ? i.quote.trim() : '';
+      if (!said || !ctx.userText.includes(said)) return fail(QUOTE_MISMATCH_TEXT);
       const text = typeof i.text === 'string' ? i.text.replace(/\s+/g, ' ').trim() : '';
       if (!text || text.length > INSTRUCTION_MAX) return fail(`text 는 1~${INSTRUCTION_MAX}자 한 줄이다.`);
       const first = firstNextAt(rule, timeZone, deps.now());
@@ -177,6 +180,7 @@ async function runOne(deps: FeatureDeps, ctx: ChatToolContext, call: AgentCall):
 
     const patch: { instruction?: string; rule?: ScheduleRule; state?: 'on' } = {};
     if (i.quotes !== undefined) {
+      if (storedCallOf(row)) return fail('전화 예약은 시각·주기만 바꾼다. 할 말을 바꾸려면 지우고 phone_call 의 when 으로 다시 만든다.');
       const what = instructionOf(i.quotes, await saidRecently(deps, ctx));
       if (!what.ok) return fail(what.error);
       if (row.kind === 'task' && callsLater(what.text)) return { call, ok: false, ...LATER_CALL_REFUSAL };

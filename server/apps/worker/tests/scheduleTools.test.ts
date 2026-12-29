@@ -108,7 +108,10 @@ describe('대화의 예약 도구', () => {
 
   it('remind_later 는 피클이 만든 것이고 14일 안만, 지운 것은 되살리지 않는다', async () => {
     const userId = await newUser();
-    const once = (date: string) => ({ text: '우산 챙기기', rule: { every: 'once', date, time: '09:00' } });
+    const once = (date: string, quote = '내일 알려 줘') => ({ text: '우산 챙기기', quote, rule: { every: 'once', date, time: '09:00' } });
+    // 근거로 옮긴 부분이 이번 말에 없으면 만들지 않는다.
+    await say(userId, { text: '비가 온대' }, 'remind_later', once('2026-12-24'));
+    expect(await mine(userId)).toEqual([]);
     await say(userId, { text: '우산 챙기라고 내일 알려 줘' }, 'remind_later', once('2027-02-01'));
     expect(await mine(userId)).toEqual([]);
 
@@ -119,7 +122,7 @@ describe('대화의 예약 도구', () => {
     expect((await bubbles(userId)).at(-1)).toMatchObject({ scheduleId: s!.id });
 
     await say(userId, { text: '예약 지워' }, 'delete_schedule', { id: s!.id, quote: '예약 지워' });
-    await say(userId, { text: '아까 그거 말이야' }, 'remind_later', once('2026-12-24'));
+    await say(userId, { text: '아까 그거 말이야' }, 'remind_later', once('2026-12-24', '아까 그거'));
     expect(await mine(userId)).toEqual([]);
   });
 

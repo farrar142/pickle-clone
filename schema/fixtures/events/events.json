@@ -26,7 +26,11 @@
     {"name": "phone.changed", "message": {"id": 91, "type": "phone.changed", "ts": "2026-12-21T04:00:00Z", "payload": {"phoneCallId": "p1", "status": "calling"}}},
     {"name": "phone.line", "message": {"id": 92, "type": "phone.line", "ts": "2026-12-21T04:00:00Z", "payload": {"phoneCallId": "p1", "seq": 1}}},
     {"name": "pc.status", "message": {"type": "pc.status", "ts": "2026-12-24T04:00:00Z", "payload": {"pcId": "pc1", "online": true}}},
-    {"name": "transfer.changed", "message": {"type": "transfer.changed", "ts": "2026-12-28T04:00:00Z", "payload": {"requestId": "r1", "state": "sealed"}}}
+    {"name": "transfer.changed", "message": {"type": "transfer.changed", "ts": "2026-12-28T04:00:00Z", "payload": {"requestId": "r1", "state": "sealed"}}},
+    { "name": "message.send 글 없는 첨부", "message": { "type": "message.send", "payload": { "clientId": "c2", "text": "", "attachments": ["a1", "a2"] } } },
+    { "name": "message.send 받아쓴 구간", "message": { "type": "message.send", "payload": { "clientId": "c3", "text": "내일 알려 줘", "dictated": [{ "start": 0, "end": 2 }] } } },
+    { "name": "device.request", "message": { "id": 30, "type": "device.request", "ts": "2026-12-30T04:00:00Z", "payload": { "requestId": "r1", "deviceId": "d1", "kind": "calendar.read", "params": {} } } },
+    { "name": "artifact.deleted", "message": { "id": 31, "type": "artifact.deleted", "ts": "2026-12-30T04:00:00Z", "payload": { "artifactId": "a1" } } }
   ],
   "invalid": [
     { "name": "모르는 자율 수준", "message": { "id": 6, "type": "autonomy.changed", "ts": "2026-12-21T04:00:00Z", "payload": { "autonomy": "never" } } },
@@ -45,6 +49,11 @@
     { "name": "앱 → 서버 메시지에 id 가 있다", "message": { "id": 9, "type": "message.send", "payload": { "clientId": "c1", "text": "안녕" } } },
     { "name": "message.send 에 clientId 가 없다", "message": { "type": "message.send", "payload": { "text": "안녕" } } },
     { "name": "message.send 빈 글", "message": { "type": "message.send", "payload": { "clientId": "c1", "text": "" } } },
+    { "name": "message.send 빈 글에 빈 첨부 목록", "message": { "type": "message.send", "payload": { "clientId": "c1", "text": "", "attachments": [] } } },
+    { "name": "message.send 같은 첨부 두 번", "message": { "type": "message.send", "payload": { "clientId": "c1", "text": "", "attachments": ["a1", "a1"] } } },
+    { "name": "message.send text 가 없다", "message": { "type": "message.send", "payload": { "clientId": "c1", "attachments": ["a1"] } } },
+    { "name": "message.send 받아쓴 구간에 끝이 없다", "message": { "type": "message.send", "payload": { "clientId": "c1", "text": "안녕", "dictated": [{ "start": 0 }] } } },
+    { "name": "device.request 에 순번이 없다", "message": { "type": "device.request", "ts": "2026-12-30T04:00:00Z", "payload": { "requestId": "r1", "deviceId": "d1", "kind": "calendar.read", "params": {} } } },
     { "name": "서버 → 앱 type 을 앱이 보냈다", "message": { "type": "hello", "payload": { "lastEventId": 1, "serverTime": "2026-12-21T04:00:00Z", "status": null } } },
     { "name": "permission.answer 에 optionId 가 없다", "message": { "type": "permission.answer", "payload": { "requestId": "r1" } } },
     {"name": "peer.changed 에 errandId 가 없다", "message": {"id": 42, "type": "peer.changed", "ts": "2026-12-23T04:00:00Z", "payload": {}}}

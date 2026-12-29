@@ -13,6 +13,7 @@ const TABLES = [
   'permission_rules', 'permission_requests',
   'vault_keys', 'vault_items', 'vault_card_sites', 'vault_one_time', 'vault_login_states',
   'contacts', 'blocks', 'peer_errands', 'peer_messages', 'peer_questions', 'peer_proposals', 'peer_usage', 'facts', 'never_items', 'connect_flows', 'connections', 'sync_jobs', 'memories', 'pending_actions', 'schedules', 'schedule_runs', 'automations', 'automation_events', 'held_notices', 'automation_usage', 'login_blocks', 'explore_cards', 'calls', 'phone_calls', 'phone_lines', 'phone_questions', 'phone_usage', 'phone_blocks', 'phone_inbound', 'phone_inbound_lines', 'user_phone', 'pcs', 'pc_pairings', 'pc_commands', 'password_credentials', 'auth_codes', 'trusted_devices', 'recovery_codes', 'checkpoint_migrations', 'checkpoints', 'checkpoint_blobs', 'checkpoint_writes',
+  'upload_reservations', 'phonebook_entries', 'phonebook_syncs', 'phonebook_deleted', 'calendar_devices', 'device_requests',
   'contact_groups', 'contact_group_members', 'reports', 'account_deletions',
 ];
 

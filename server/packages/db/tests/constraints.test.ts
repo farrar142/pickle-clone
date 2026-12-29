@@ -88,6 +88,12 @@ describe('제약', () => {
   });
 
 
+  it('명세 15: 전화 번호 출처 phonebook 과 새 카드 종류를 받는다', async () => {
+    const a = await newUser();
+    await t.pool.query(`INSERT INTO phone_calls (user_id, label, purpose, status, number_source) VALUES ($1, '민수', '약속', 'completed', 'phonebook')`, [a.id]);
+    for (const kind of ['calendar_change', 'calendar_delete']) await t.pool.query(`INSERT INTO pending_actions (user_id, kind, payload) VALUES ($1, $2, '{}')`, [a.id, kind]);
+  });
+
   it('명세 16: 가입한 사용자를 지워도 쓴 초대는 다시 쓰지 못한다', async () => {
     const [inviter, joiner, late] = [await newUser(), await newUser(), await newUser()];
     const [invite] = await t.db.insert(invites).values({ codeHash: 'used-then-deleted', inviterUserId: inviter.id }).returning();
