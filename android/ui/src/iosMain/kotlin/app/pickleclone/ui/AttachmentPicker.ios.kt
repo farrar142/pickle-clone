@@ -13,6 +13,10 @@ import app.pickleclone.protocol.PickedFile
 import app.pickleclone.ui.resources.Res
 import app.pickleclone.ui.resources.attach_deleted_notice
 import app.pickleclone.ui.resources.attach_open_failed
+import app.pickleclone.ui.resources.camera_blocked
+import app.pickleclone.ui.resources.camera_close
+import app.pickleclone.ui.resources.camera_failed
+import app.pickleclone.ui.resources.camera_open_settings
 import kotlin.coroutines.resume
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.readBytes
@@ -23,6 +27,12 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import org.jetbrains.compose.resources.getString
+import platform.AVFoundation.AVAuthorizationStatusAuthorized
+import platform.AVFoundation.AVAuthorizationStatusNotDetermined
+import platform.AVFoundation.AVCaptureDevice
+import platform.AVFoundation.AVMediaTypeVideo
+import platform.AVFoundation.authorizationStatusForMediaType
+import platform.AVFoundation.requestAccessForMediaType
 import platform.CoreGraphics.CGRectMake
 import platform.CoreGraphics.CGSizeMake
 import platform.Foundation.*
@@ -30,6 +40,8 @@ import platform.PhotosUI.*
 import platform.UIKit.*
 import platform.UniformTypeIdentifiers.*
 import platform.darwin.NSObject
+import platform.darwin.dispatch_async
+import platform.darwin.dispatch_get_main_queue
 
 private const val LONG_SIDE = 1600.0
 private const val PHOTO_BYTES = 400 * 1024
@@ -39,11 +51,23 @@ private const val OCTET = "application/octet-stream"
 private const val GIF = "image/gif"
 private const val GIF_TYPE = "com.compuserve.gif"
 private const val IMAGE_TYPE = "public.image"
+private const val MOVIE_TYPE = "public.movie"
 private val CONVERTED = setOf("image/jpeg", "image/png", "image/webp", "image/heic", "image/heif", "image/avif")
 
 /** 고르기 창은 delegate 를 약하게 잡으므로 이 객체를 화면이 들고 있는다. */
 private class PickerDelegate(private val onPicked: (List<PickSource>) -> Unit) :
-    NSObject(), PHPickerViewControllerDelegateProtocol, UIDocumentPickerDelegateProtocol {
+    NSObject(), PHPickerViewControllerDelegateProtocol, UIDocumentPickerDelegateProtocol,
+    UIImagePickerControllerDelegateProtocol, UINavigationControllerDelegateProtocol {
+    override fun imagePickerController(picker: UIImagePickerController, didFinishPickingMediaWithInfo: Map<Any?, *>) {
+        picker.dismissViewControllerAnimated(true, completion = null)
+        val image = didFinishPickingMediaWithInfo[UIImagePickerControllerOriginalImage] as? UIImage ?: return
+        onPicked(listOf(shotSource(image)))
+    }
+
+    override fun imagePickerControllerDidCancel(picker: UIImagePickerController) {
+        picker.dismissViewControllerAnimated(true, completion = null)
+    }
+
     override fun picker(picker: PHPickerViewController, didFinishPicking: List<*>) {
         picker.dismissViewControllerAnimated(true, completion = null)
         val sources = didFinishPicking.filterIsInstance<PHPickerResult>().map { photoSource(it.itemProvider) }
@@ -60,12 +84,13 @@ private class PickerDelegate(private val onPicked: (List<PickSource>) -> Unit) :
 actual fun rememberAttachmentPicker(onPicked: (List<PickSource>) -> Unit): AttachmentPicker {
     val picked by rememberUpdatedState(onPicked)
     val delegate = remember { PickerDelegate { picked(it) } }
+    val scope = rememberCoroutineScope()
     return remember(delegate) {
         object : AttachmentPicker {
             override fun photos(remaining: Int) {
                 val host = topViewController() ?: return
                 val configuration = PHPickerConfiguration()
-                configuration.filter = PHPickerFilter.imagesFilter
+                configuration.filter = PHPickerFilter.anyFilterMatchingSubfilters(listOf(PHPickerFilter.imagesFilter, PHPickerFilter.videosFilter))
                 configuration.selectionLimit = remaining.toLong()
                 val picker = PHPickerViewController(configuration = configuration)
                 picker.delegate = delegate
@@ -80,14 +105,71 @@ actual fun rememberAttachmentPicker(onPicked: (List<PickSource>) -> Unit): Attac
                 picker.delegate = delegate
                 host.presentViewController(picker, animated = true, completion = null)
             }
+
+            override fun camera(remaining: Int) {
+                when (AVCaptureDevice.authorizationStatusForMediaType(AVMediaTypeVideo)) {
+                    AVAuthorizationStatusAuthorized -> shoot()
+                    AVAuthorizationStatusNotDetermined -> AVCaptureDevice.requestAccessForMediaType(AVMediaTypeVideo) { granted ->
+                        dispatch_async(dispatch_get_main_queue()) { if (granted) shoot() else blocked() }
+                    }
+                    else -> blocked()
+                }
+            }
+
+            private fun shoot() {
+                val host = topViewController() ?: return
+                val camera = UIImagePickerControllerSourceType.UIImagePickerControllerSourceTypeCamera
+                if (!UIImagePickerController.isSourceTypeAvailable(camera)) {
+                    scope.launch { showNotice(getString(Res.string.camera_failed)) }
+                    return
+                }
+                val picker = UIImagePickerController()
+                picker.sourceType = camera
+                picker.delegate = delegate
+                host.presentViewController(picker, animated = true, completion = null)
+            }
+
+            /** 카메라를 거절한 뒤에는 설정에서만 켤 수 있다. */
+            private fun blocked() {
+                scope.launch {
+                    val message = getString(Res.string.camera_blocked)
+                    val settings = getString(Res.string.camera_open_settings)
+                    val close = getString(Res.string.camera_close)
+                    val host = topViewController() ?: return@launch
+                    val alert = UIAlertController.alertControllerWithTitle(null, message, UIAlertControllerStyleAlert)
+                    alert.addAction(UIAlertAction.actionWithTitle(close, UIAlertActionStyleCancel, null))
+                    alert.addAction(
+                        UIAlertAction.actionWithTitle(settings, UIAlertActionStyleDefault) { _ ->
+                            NSURL.URLWithString(UIApplicationOpenSettingsURLString)?.let { UIApplication.sharedApplication.openURL(it, emptyMap<Any?, Any>(), null) }
+                        },
+                    )
+                    host.presentViewController(alert, animated = true, completion = null)
+                }
+            }
         }
     }
+}
+
+@OptIn(ExperimentalForeignApi::class)
+private fun shotSource(image: UIImage) = PickSource("photo.jpg", "image/jpeg") { max ->
+    val path = attachPath()
+    val written = path != null && UIImageJPEGRepresentation(image, 0.95)?.writeToFile(path, atomically = true) == true
+    if (written) prepare(path!!, "photo.jpg", "image/jpeg", max) else null
 }
 
 @OptIn(ExperimentalForeignApi::class)
 private fun photoSource(provider: NSItemProvider): PickSource {
     val gif = provider.hasItemConformingToTypeIdentifier(GIF_TYPE)
     val name = provider.suggestedName?.takeIf { it.isNotBlank() } ?: "photo"
+    if (provider.hasItemConformingToTypeIdentifier(MOVIE_TYPE)) {
+        return videoSource("$name.mov") { path ->
+            suspendCancellableCoroutine { waiting ->
+                provider.loadFileRepresentationForTypeIdentifier(MOVIE_TYPE) { url, _ ->
+                    waiting.resume(url?.path?.let { NSFileManager.defaultManager.copyItemAtPath(it, path, null) } == true)
+                }
+            }
+        }
+    }
     return PickSource(if (gif) "$name.gif" else "$name.jpg", if (gif) GIF else "image/jpeg") { max ->
         val path = attachPath()
         // 받은 파일은 이 블록 안에서만 있어 바로 옮긴다.
@@ -104,12 +186,46 @@ private fun photoSource(provider: NSItemProvider): PickSource {
 private fun fileSource(url: NSURL): PickSource {
     val name = url.lastPathComponent ?: "file"
     val mime = UTType.typeWithFilenameExtension(name.substringAfterLast('.', ""))?.preferredMIMEType ?: OCTET
+    if (mime.startsWith("video/")) {
+        return videoSource(name) { path ->
+            val from = url.path
+            from != null && NSFileManager.defaultManager.copyItemAtPath(from, path, null)
+        }
+    }
     return PickSource(name, mime) { max ->
         val from = url.path
         val path = attachPath()
         val moved = from != null && path != null && NSFileManager.defaultManager.moveItemAtPath(from, path, null)
         if (moved) prepare(path!!, name, mime, max) else null
     }
+}
+
+/** [copy] 가 원본을 옮기면 정책대로 줄이고 원본 사본은 지운다. */
+@OptIn(ExperimentalForeignApi::class)
+private fun videoSource(name: String, copy: suspend (path: String) -> Boolean): PickSource {
+    val extension = name.substringAfterLast('.', "mov")
+    return PickSource(name, "video/quicktime", video = { policy ->
+        // AVFoundation 은 확장자로 컨테이너를 알아본다.
+        val from = attachPath()?.let { "$it.$extension" }
+        val out = attachPath()?.let { "$it.mp4" }
+        if (from == null || out == null || !copy(from)) {
+            null
+        } else {
+            var done = false
+            try {
+                if (!shrinkVideo(from, out, policy)) {
+                    null
+                } else {
+                    done = true
+                    val preview = withContext(Dispatchers.IO) { firstFrame(out)?.let { thumbnailOf(it) } }
+                    PickedFile(out, name.substringBeforeLast('.').ifBlank { "video" } + ".mp4", "video/mp4", sizeOf(out), preview)
+                }
+            } finally {
+                NSFileManager.defaultManager.removeItemAtPath(from, null)
+                if (!done) NSFileManager.defaultManager.removeItemAtPath(out, null)
+            }
+        }
+    }) { null }
 }
 
 private var attachDirReady = false

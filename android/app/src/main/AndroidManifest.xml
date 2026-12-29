@@ -4,8 +4,14 @@
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
+    <!-- 안드로이드 8·9 에서 보관함의 사진·동영상을 갤러리에 저장할 때만 쓴다. -->
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />
 
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
+    <!-- 채팅의 앱 안 촬영(명세 15 §3.1). QR 스캔은 Play 서비스 화면이라 이 권한을 쓰지 않는다. -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
 
     <!-- 번호 연락처(명세 15 §6). 읽기만 한다. -->
     <uses-permission android:name="android.permission.READ_CONTACTS" />
@@ -19,7 +25,6 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <!-- LiveKit SDK 가 넣는 영상·화면 공유 권한은 쓰지 않는다. -->
-    <uses-permission android:name="android.permission.CAMERA" tools:node="remove" tools:ignore="PermissionImpliesUnsupportedChromeOsHardware" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" tools:node="remove" />
 
     <!-- 보관함 키 옮기기(명세 13). 옮길 때만 묻는다. -->

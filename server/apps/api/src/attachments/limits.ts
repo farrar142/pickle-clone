@@ -47,6 +47,12 @@ export function loadAttachmentLimits(env: NodeJS.ProcessEnv): AttachmentLimits {
     diskPath: env.ATTACHMENT_DISK_PATH || null,
     userConcurrent: num('ATTACHMENT_USER_UPLOADS', 2),
     serverConcurrent: num('ATTACHMENT_SERVER_UPLOADS', 4),
-    video: null,
+    video: {
+      maxBytes: num('ATTACHMENT_VIDEO_MAX_BYTES', 100 * MB),
+      longEdge: 1280,
+      bitrate: 3_000_000,
+      fps: 30,
+      maxSeconds: 180,
+    },
   };
 }

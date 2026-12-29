@@ -19,6 +19,8 @@ if [ -n "${FAIL_ON:-}" ] && [[ " $* " == *"$FAIL_ON"* ]]; then
     exit 7
   fi
 fi
+# 떠 있는 voice 컨테이너의 id(OLD_VOICE).
+if [[ " $* " == *" ps -aq voice " ]] && [ -n "${OLD_VOICE:-}" ]; then printf '%s\n' $OLD_VOICE; fi
 exit 0
 MOCK
 # 쉬지 않고 몇 초였는지만 남긴다.
@@ -113,21 +115,27 @@ if ! grep -qE 'docker-compose\.voice\.yml|livekit| voice( |$)' "$tmp/calls"; the
   fail=$((fail + 1)); echo '실패: LIVEKIT_PUBLIC_URL 이 비면 지금처럼 배포한다'; sed 's/^/  | /' "$tmp/calls"
 fi
 printf '%s=x\n' LIVEKIT_PUBLIC_URL LIVEKIT_API_KEY LIVEKIT_API_SECRET >"$tmp/dir/.env"
-run '통화를 켠 배포' 0 8 ''
-if [ "$(grep -c 'docker-compose\.voice\.yml' "$tmp/calls")" = 8 ] && grep -q 'pull .* livekit voice$' "$tmp/calls" && grep -q 'up .* launcher livekit voice$' "$tmp/calls"; then pass=$((pass + 1)); else
+run '통화를 켠 배포' 0 9 ''
+if [ "$(grep -c 'docker-compose\.voice\.yml' "$tmp/calls")" = 9 ] && grep -q 'pull .* livekit voice$' "$tmp/calls" && grep -q 'up .* launcher livekit voice$' "$tmp/calls"; then pass=$((pass + 1)); else
   fail=$((fail + 1)); echo '실패: 켠 배포는 livekit·voice 를 받고 올린다'; sed 's/^/  | /' "$tmp/calls"
 fi
+# 떠 있는 voice 는 새 것을 옆에 띄운 뒤에 내리고(하던 통화를 기다린다), 그다음에 worker 를 내린다(#1195)
+OLD_VOICE='aaa bbb' run '통화 중일 수 있는 voice 를 바꾸는 배포' 0 12 ''
+got="$(sed -E 's/^compose -p pickle-clone (-f [^ ]+ )+--project-directory [^ ]+ //' "$tmp/calls" | sed -n '7,11p')"
+check '새 voice → 옛 voice 기다려 내림 → worker' [ "$got" = $'ps -aq voice\nup -d --no-deps --no-recreate --scale voice=3 voice\nstop -t 390 aaa bbb\nrm aaa bbb\nstop worker' ]
+OLD_VOICE=aaa run '옛 voice 를 못 내리면 멈춘다' 2 9 'stop -t'
+OLD_VOICE=aaa run '새 voice 를 못 띄우면 옛 것을 내리지 않는다' 2 8 '--scale'
 printf '%s=x\n' LIVEKIT_PUBLIC_URL LIVEKIT_API_KEY >"$tmp/dir/.env"
 run '통화의 키가 빠지면 아무것도 바꾸지 않는다' 1 0 ''
 # 실제 전화: PHONE_LINE=sip 일 때만 sip 프로필을 올린다. 남아 있는 수신 인증서 값은 무시한다
 printf '%s=x\n' LIVEKIT_PUBLIC_URL LIVEKIT_API_KEY LIVEKIT_API_SECRET PHONE_SIP_LIVEKIT_API_KEY PHONE_SIP_LIVEKIT_API_SECRET PHONE_SIP_PUBLIC_IP >"$tmp/dir/.env"
 echo 'PHONE_LINE=sip' >>"$tmp/dir/.env"
-run '실제 전화를 켠 배포' 0 8 ''
+run '실제 전화를 켠 배포' 0 9 ''
 if grep -q -- '--profile sip .*up .* launcher livekit-redis livekit-sip livekit voice$' "$tmp/calls" && ! grep -q 'sip-inbound' "$tmp/calls"; then pass=$((pass + 1)); else
   fail=$((fail + 1)); echo '실패: 실제 전화는 sip 프로필을 올리고 수신 포트를 열지 않는다'; sed 's/^/  | /' "$tmp/calls"
 fi
 printf '%s=x\n' PHONE_SIP_TLS_CERT PHONE_SIP_TLS_KEY >>"$tmp/dir/.env"
-run '옛 수신 인증서 값이 남은 배포' 0 8 ''
+run '옛 수신 인증서 값이 남은 배포' 0 9 ''
 if ! grep -q 'sip-inbound' "$tmp/calls"; then pass=$((pass + 1)); else
   fail=$((fail + 1)); echo '실패: 옛 인증서 값이 있어도 수신 설정을 겹치지 않는다'; sed 's/^/  | /' "$tmp/calls"
 fi

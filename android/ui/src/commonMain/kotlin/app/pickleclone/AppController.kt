@@ -37,6 +37,7 @@ import app.pickleclone.protocol.StoreArchiveCache
 import app.pickleclone.protocol.AuthLink
 import app.pickleclone.protocol.AuthLinkResult
 import app.pickleclone.protocol.ChatEngine
+import app.pickleclone.protocol.DeviceRequests
 import app.pickleclone.protocol.ChatEvent
 import app.pickleclone.protocol.ConnectFlow
 import app.pickleclone.protocol.ContactLink
@@ -168,6 +169,9 @@ class AppController(
     init {
         scope.launch(start = CoroutineStart.UNDISPATCHED) { sessions.accountDeleted.collect { if (it) leaveDeleted() } }
         scope.launch(start = CoroutineStart.UNDISPATCHED) { chat.artifacts.collect { archive.onCreated(it) } }
+        // 휴대폰이 할 수 있는 일은 아직 없어 실패로 답한다(일은 C2 가 넣는다).
+        val deviceRequests = DeviceRequests(api, sessions, store, scope)
+        scope.launch(start = CoroutineStart.UNDISPATCHED) { chat.deviceRequests.collect(deviceRequests::handle) }
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
             chat.deletedArtifacts.collect {
                 archive.onDeleted(it)

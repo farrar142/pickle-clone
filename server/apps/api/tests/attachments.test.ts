@@ -4,7 +4,7 @@ import type { Readable } from 'node:stream';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { artifacts, messages, uploadReservations, users } from '@pickle/db';
-import { sweepAttachments } from '@pickle/events';
+import { postMessage, sweepAttachments } from '@pickle/events';
 import { bearer, createHarness, newSession, testConfig, type Harness, type Session } from './helpers.js';
 import { TestWs } from './wsClient.js';
 
@@ -75,10 +75,10 @@ const rowOf = async (id: string) => (await h.t.db.select().from(artifacts).where
 const later = () => new Date(Date.now() + 25 * 3600_000);
 
 describe('GET /v1/attachments/policy', () => {
-  it('한도를 주고 동영상 정책은 아직 없다', async () => {
+  it('한도와 동영상 정책을 준다', async () => {
     const s = await user();
     const r = await h.app.inject({ method: 'GET', url: '/v1/attachments/policy', headers: bearer(s) });
-    expect(r.json()).toEqual({ maxBytes: 100 * MB, maxPerMessage: 20, thumbnailMaxBytes: 128 * 1024, video: null });
+    expect(r.json()).toEqual({ maxBytes: 100 * MB, maxPerMessage: 20, thumbnailMaxBytes: 128 * 1024, video: { maxBytes: 100 * MB, longEdge: 1280, bitrate: 3_000_000, fps: 30, maxSeconds: 180 } });
     expect((await h.app.inject({ method: 'GET', url: '/v1/attachments/policy' })).statusCode).toBe(401);
   });
 });
@@ -117,7 +117,19 @@ describe('POST /v1/attachments', () => {
       await small.close();
     }
     expect((await upload(s, { data: png(8000, 5001) })).json()).toMatchObject({ error: { code: 'image_too_large' } });
-    expect((await upload(s, { name: 'v.mp4', type: 'video/mp4', data: Buffer.from('\0\0\0\x18ftypmp42....') })).json()).toMatchObject({ error: { code: 'video_not_supported' } });
+    // 동영상은 파일과 따로인 정책의 크기를 넘지 않아야 하고, 정책이 없으면 받지 않는다.
+    const video = { name: 'v.mp4', type: 'video/mp4', data: Buffer.from('\0\0\0\x18ftypmp42....') };
+    const limits = h.config.attachments;
+    const policy = limits.video!;
+    try {
+      limits.video = { ...policy, maxBytes: 8 };
+      expect((await upload(s, video)).json()).toMatchObject({ error: { code: 'file_too_large' } });
+      limits.video = null;
+      expect((await upload(s, video)).json()).toMatchObject({ error: { code: 'video_not_supported' } });
+    } finally {
+      limits.video = policy;
+    }
+    expect((await uploaded(s, video)).mime).toBe('video/mp4');
     expect((await upload(s, { clientId: 'x' })).statusCode).toBe(400);
     expect((await upload(s, { data: Buffer.alloc(0) })).statusCode).toBe(400);
     expect(await h.t.db.select().from(uploadReservations)).toEqual([]);
@@ -287,6 +299,25 @@ describe('정리와 지우기', () => {
     const list = (await h.app.inject({ method: 'GET', url: '/v1/messages', headers: bearer(s) })).json() as { messages: Array<{ body: { attachments?: Array<{ artifactId: string; deleted?: boolean }> } }> };
     const got = list.messages.flatMap((m) => m.body.attachments ?? []);
     expect(got.map((x) => [x.artifactId, x.deleted ?? false])).toEqual([[a.id, true], [b.id, false]]);
+  });
+
+  it('보관함 목록은 그 파일이 붙은 말의 번호를 주고, 지운 것은 빠진다. 피클이 만든 파일 카드도 지운 것으로 온다', async () => {
+    const s = await user();
+    const c = await connect(s);
+    const a = await uploaded(s);
+    await send(c, { attachments: [a.id] });
+    const [made] = await h.t.db.insert(artifacts).values({ userId: s.user.id, name: '정리.md', mime: 'text/markdown', size: 1, objectKey: `users/${s.user.id}/made.md` }).returning();
+    await postMessage(h.t.db, h.redis, { userId: s.user.id, role: 'pickle', kind: 'file', body: { artifactId: made!.id, name: made!.name, mime: made!.mime, size: 1 }, clientId: `task-file:${made!.id}` });
+    const list = async () => ((await h.app.inject({ method: 'GET', url: '/v1/artifacts', headers: bearer(s) })).json() as { items: Array<{ id: string; messageSeq?: number }> }).items;
+    const said = async () => ((await h.app.inject({ method: 'GET', url: '/v1/messages', headers: bearer(s) })).json() as { messages: Array<{ seq: number; kind: string; body: { deleted?: boolean; attachments?: unknown[] } }> }).messages;
+    const before = await said();
+    const seqs = new Map((await list()).map((i) => [i.id, i.messageSeq]));
+    expect(seqs.get(a.id)).toBe(before.find((m) => m.body.attachments)!.seq);
+    expect(seqs.get(made!.id)).toBe(before.find((m) => m.kind === 'file')!.seq);
+
+    expect((await h.app.inject({ method: 'DELETE', url: `/v1/artifacts/${made!.id}`, headers: bearer(s) })).statusCode).toBe(204);
+    expect((await list()).map((i) => i.id)).toEqual([a.id]);
+    expect((await said()).find((m) => m.kind === 'file')!.body.deleted).toBe(true);
   });
 
   it('지우면 객체가 없어지고 「지운 파일」로 답하며 artifact.deleted 가 간다. 실패한 객체 지우기는 정리가 다시 한다', async () => {

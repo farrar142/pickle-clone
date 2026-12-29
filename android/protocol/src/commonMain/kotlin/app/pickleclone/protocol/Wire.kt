@@ -132,6 +132,8 @@ data class Artifact(
     val mime: String = "text/markdown",
     val size: Long = 0,
     val createdAt: String = "",
+    /** 「채팅에서 보기」가 여는 말의 번호. 목록에만 온다. */
+    val messageSeq: Long? = null,
 )
 
 @Serializable

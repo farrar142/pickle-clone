@@ -160,6 +160,19 @@ describe('첨부를 모델에 싣기', () => {
     expect(seen[1]!.json).toContain('이름으로는 못 찾았어요');
   });
 
+  it('지운 첨부는 찾기에서 빠지고 열면 지운 파일이라고 알린다', async () => {
+    const userId = await newUser();
+    const first = await send(userId, '제주 숙소 예약증', ['IMG_2.jpg']);
+    await run(userId, first.messageId);
+    await e.t.db.update(artifacts).set({ deletedAt: new Date() }).where(eq(artifacts.id, first.ids[0]!));
+    seen = [];
+    reply = (at) => (at === 1 ? toolReply([{ id: 'f1', name: 'find_attachments', input: { query: '숙소' } }, { id: 'o1', name: 'open_attachment', input: { id: first.ids[0] } }]) : textReply('지웠네요.'));
+    await run(userId, (await send(userId, '숙소 예약증 다시 봐줘')).messageId);
+    expect(seen[1]!.json).toContain('이름으로는 못 찾았어요');
+    expect(seen[1]!.json).toContain('지운 파일이에요');
+    expect(seen[1]!.files).toEqual([]);
+  });
+
   it('올린 첨부가 없는 사람에게는 도구를 주지 않는다', async () => {
     const userId = await newUser();
     await run(userId, (await send(userId, '안녕 반가워 오늘')).messageId);

@@ -3,7 +3,7 @@ import { and, asc, eq, gt, isNull, sql } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import type { WebSocket } from 'ws';
 import { events, messages, sessions, users } from '@pickle/db';
-import { answerOffer, changeAutonomyTx, clearPending, currentStatus, markPending, postMessage, publishEnvelope, waitNonePending, wasDeleted, type Envelope, type OfferChoice } from '@pickle/events';
+import { answerOffer, changeAutonomyTx, clearPending, currentStatus, markPending, postMessage, publishEnvelope, touchCalendarDevice, waitNonePending, wasDeleted, type Envelope, type OfferChoice } from '@pickle/events';
 import { ACCOUNT_DELETED, AUTONOMY_OPTIONS, isValidWireMessage, type AutonomyLevel, type ChoiceBody, dictatedSpans } from '@pickle/protocol';
 import type { AppContext } from '../app.js';
 import { requireAuth } from '../auth.js';
@@ -154,6 +154,8 @@ export function registerWsRoutes(app: FastifyInstance, ctx: AppContext): void {
         if (!sent.ok) return reject(sent.code);
         // 같은 clientId 의 재전송은 같은 ack.
         s.send(JSON.stringify({ type: 'message.ack', ts: new Date(now()).toISOString(), payload: { clientId, messageId: sent.messageId } }));
+        // 기기 요청은 마지막으로 말을 보낸 휴대폰에 먼저 간다(명세 15 §7). 차례를 띄우기 전에 적는다.
+        await touchCalendarDevice(db, req.auth!.sessionId, new Date(now()));
         await sent.enqueue();
       } else if (msg.type === 'permission.answer') {
         // 판정을 기다리는 동안 다음 말(다시 바꾸는 말)을 막지 않게 입력 줄 밖에서 돈다.
