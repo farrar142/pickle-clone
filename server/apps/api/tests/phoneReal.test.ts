@@ -130,6 +130,19 @@ describe('실제 전화 API', () => {
     expect((await me.call('POST', `/v1/actions/${actionId}/approve`, body)).statusCode).toBe(204);
   });
 
+  it('다시 걸기 카드는 앞 전화에서 끈 내 번호를 켜지 않고, 켠 것은 켠 채다', async () => {
+    for (const shareNumber of [false, true]) {
+      const me = await user(DAY);
+      expect((await me.call('PUT', '/v1/me/phone', { number: '010-1234-5678' })).statusCode).toBe(200);
+      const [from] = await h.t.db
+        .insert(phoneCalls)
+        .values({ userId: me.id, practice: false, kind: 'book', label: '빵집', purpose: '케이크 예약', number: '0312345678', numberSource: 'user', terms: { people: 2 }, shareNumber, status: 'completed', result: { outcome: 'voicemail', agreed: 'unclear' } })
+        .returning();
+      expect((await me.call('POST', `/v1/phone-calls/${from!.id}/redial`)).statusCode).toBe(204);
+      expect((await h.t.db.select().from(cards).where(eq(cards.userId, me.id)))[0]!.state).toMatchObject({ shareDefault: shareNumber });
+    }
+  });
+
   it('다시 걸기는 걸지 않고 카드만 올린다. 연달아 눌러도 하나다', async () => {
     const me = await user(NIGHT);
     const [from] = await h.t.db

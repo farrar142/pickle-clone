@@ -113,6 +113,7 @@ export function realPhoneCallToolSet(): ToolSet {
           },
           disclose: { type: 'array', items: { type: 'string' }, description: '상대에게 알려 줘도 되는 것. 사용자가 말한 것만, 5개 이내. 사용자의 전화번호는 넣지 않는다.' },
           leaveNumber: { type: 'boolean', description: '사용자가 자기 번호를 남겨 달라고 했을 때만 true. 번호를 말하는 것은 카드의 스위치를 켠 때만이다.' },
+          shareNumber: { type: 'boolean', description: '사용자가 내 번호를 알려 주지 말라고 했을 때만 false. 그 밖에는 뺀다.' },
           quote: { type: 'string', description: '전화해 달라고 한 사용자의 말에서 그대로 옮긴 한 조각.' },
           number: { type: 'string', description: '사용자가 채팅에 글로 적은 상대의 번호. 그 밖의 번호는 넣지 않는다. 모르면 뺀다.' },
           previous: { type: 'string', description: '지난 전화와 같은 곳이면 기록 줄의 「전화 id」 값.' },
