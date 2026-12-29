@@ -1,7 +1,7 @@
 // 실제 전화 규칙(명세 14). 채팅의 `… 02-0000-0011에 … 전화해 줘`, 통화 중의 차례, 되읽은 뒤의 분류.
 // 상대는 스테이징의 가짜 상대(deploy/fake-carrier)다. 받아쓰기가 흔들려도 예약까지 가게, 안 된다는 말이 없으면 긍정으로 본다.
 import { PHONE_ENDING_SYSTEM, PHONE_REFUSAL_SYSTEM, PHONE_REPLY_SYSTEM } from '@pickle/agent';
-import { phoneNumbersIn } from '@pickle/protocol';
+import { maskPhoneNumbers, phoneNumbersIn } from '@pickle/protocol';
 import type { FeatureRule } from './devLlmFeatures.js';
 import { termsOf, turnOf, userTexts } from './devLlmPhone.js';
 import { textOf, type Block, type LlmRequest } from './devLlmRules.js';
@@ -23,7 +23,7 @@ function ask(r: LlmRequest, said: string): Block[] | null {
   if (!CALL.test(said) || said.includes('연습 전화')) return null;
   const number = phoneNumbersIn(said)[0];
   if (!number) return [text(NO_NUMBER)];
-  const asked = REQUEST.exec(said.replace(/[(（]?0[\d\- ]{8,}\d[)）]?/, '').replace(/ {2,}/g, ' '));
+  const asked = REQUEST.exec(maskPhoneNumbers(said).replace(/[(（]?○○○[)）]?/, '').replace(/ {2,}/g, ' '));
   if (!asked) return [text(NO_NUMBER)];
   const purpose = asked[2] || '여쭤볼 것';
   const kind = purpose.includes('예약') ? 'book' : 'ask';
