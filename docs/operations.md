@@ -272,6 +272,23 @@ for a in $(get PHONE_SIP_MEDIA_ADDRESSES); do sudo iptables -I DOCKER-USER -s "$
 - `--ctdir ORIGINAL` 은 응답 패킷이 막히지 않게 규칙에 방향을 넣는다. 이 조건 없이 넣은 줄이 있으면 `sudo iptables -S DOCKER-USER` 로 보고 `-D` 로 지운 뒤 다시 넣는다. 새 줄만 더하면 남은 `DROP` 줄이 계속 버린다.
 - 재부팅하면 사라지므로 Docker 가 뜬 뒤 다시 넣는다. 대역을 바꿀 때는 `sudo iptables -S DOCKER-USER` 로 보고 옛 줄을 `-D` 로 지운 뒤 넣는다.
 - 서버에 공인 IPv6 주소가 있으면 호스트 방화벽에서도 두 포트를 닫는다.
+- `firewall-cmd --reload` 뒤에는 `DOCKER-USER` 규칙이 사라질 수 있으니 다시 넣는다.
+
+firewalld 의 `docker` 영역에 masquerade 가 켜져 있으면(`firewall-cmd --zone=docker --query-masquerade` 가 `yes`) 게시한 포트로 들어온 연결의 출발 주소가 Docker 브리지의 게이트웨이로 바뀐다. 그러면 `PHONE_SIP_ALLOWED_ADDRESSES` 와 맞지 않아 걸어 온 전화가 거절된다. livekit-sip 의 거절 로그(`Rejecting inbound call`)의 `fromIP` 가 업체 주소인지 본다. 게이트웨이를 허용 주소에 더하지 않는다. 누가 보냈는지 가릴 수 없게 된다.
+
+원래 주소는 nft 규칙으로 지킨다. 우선순위를 firewalld(110)보다 앞인 90 으로 둔다. RTP 범위는 `PHONE_SIP_RTP_PORTS` 에 맞춘다. 파일로 두고 `sudo nft -f <파일>` 로 넣으며, 다시 넣어도 줄이 겹치지 않는다. 재부팅하면 다시 넣는다.
+
+```nft
+table ip pickle_phone
+delete table ip pickle_phone
+table ip pickle_phone {
+  chain postrouting {
+    type nat hook postrouting priority 90; policy accept;
+    ct status dnat meta l4proto tcp ct original proto-dst 5061 snat to ip saddr
+    ct status dnat meta l4proto udp ct original proto-dst 10000-10100 snat to ip saddr
+  }
+}
+```
 
 #### 확인
 
@@ -281,7 +298,7 @@ for a in $(get PHONE_SIP_MEDIA_ADDRESSES); do sudo iptables -I DOCKER-USER -s "$
 sudo bash deploy/check-phone.sh <배포 폴더>/.env
 ```
 
-`DOCKER-USER` 는 root 만 읽는다. 업체 통화 녹음은 조회할 수 없어 늘 「확인 못 함」이므로 콘솔에서 본다.
+`DOCKER-USER` 와 nft 표는 root 만 읽는다. 업체 통화 녹음은 조회할 수 없어 늘 「확인 못 함」이므로 콘솔에서 본다.
 
 #### 체험에서 확인하는 순서
 

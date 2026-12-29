@@ -159,7 +159,40 @@ else
   fi
 fi
 
-# 7. 업체의 녹음 설정은 조회할 길이 없다.
+# 7. firewalld 가 Docker 로 가는 연결의 출발 주소를 게이트웨이로 바꾸면 허용 주소와 맞지 않아 걸어 온 전화가 거절된다.
+# 그런 호스트는 nft 표 ip pickle_phone 으로 원래 주소를 지킨다(docs/operations.md 「실제 전화」).
+fwcmd="${FIREWALL_CMD:-firewall-cmd}"
+masquerade() { LC_ALL=C timeout 5 "$@" --zone=docker --query-masquerade 2>&1; }
+answer=no
+if command -v "$fwcmd" >/dev/null; then
+  answer="$(masquerade "$fwcmd")"
+  [[ "$answer" =~ ^(yes|no)$|not\ running|INVALID_ZONE ]] || answer="$(masquerade sudo -n "$fwcmd")"
+fi
+case "$answer" in
+  yes)
+    if table="$(LC_ALL=C timeout 5 nft list table ip pickle_phone 2>&1)" || table="$(LC_ALL=C timeout 5 sudo -n nft list table ip pickle_phone 2>&1)" ||
+      [[ "$table" == *'No such file or directory'* ]]; then
+      lost=()
+      # <프로토콜> <포트> 의 연결에 snat to ip saddr 를 하는 줄이 있는가.
+      kept() { grep -E "(^|[^a-z])$1([^a-z]|$)" <<<"$table" | grep -E "(^|[^0-9-])$2([^0-9-]|$)" | grep -q 'snat to ip saddr'; }
+      ports="$(val PHONE_SIP_RTP_PORTS)"
+      ports="${ports:-10000-10100}"
+      [ "$inbound" = 0 ] || kept tcp 5061 || lost+=('SIP(5061)')
+      kept udp "$ports" || lost+=("RTP($ports)")
+      if [ "${#lost[@]}" = 0 ]; then
+        ok "출발 주소를 지키는 nft 규칙이 있다"
+      else
+        bad "firewalld 의 docker 영역 masquerade 가 켜져 있는데 nft 표 ip pickle_phone 에 ${lost[*]} 의 snat 규칙이 없다"
+      fi
+    else
+      unknown "nft 표 ip pickle_phone(root 로 다시 부른다)"
+    fi
+    ;;
+  no | *'not running'* | *INVALID_ZONE*) ok "출발 주소가 바뀌지 않는다(firewalld 의 docker 영역 masquerade 없음)" ;;
+  *) unknown "firewalld 의 docker 영역 masquerade(root 로 다시 부른다)" ;;
+esac
+
+# 8. 업체의 녹음 설정은 조회할 길이 없다.
 unknown "업체 통화 녹음 꺼짐(콘솔의 부가서비스 → 통화 녹음, 전화번호 → 번호 상세 → 통화 녹음)"
 
 exit "$failed"
