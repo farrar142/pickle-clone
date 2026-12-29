@@ -74,11 +74,12 @@ it('도구는 이번 차례에 쓸 수 있는 것뿐이다', () => {
 });
 
 describe('checkOutbound', () => {
-  const guard = (blocked: string) => {
+  const guard = (...verdicts: string[]) => {
+    let n = 0;
     const light = new MockLanguageModelV4({
       doGenerate: async () =>
         ({
-          content: [{ type: 'text', text: JSON.stringify({ blocked }) }],
+          content: [{ type: 'text', text: JSON.stringify({ blocked: verdicts[Math.min(n++, verdicts.length - 1)] }) }],
           finishReason: { unified: 'stop', raw: 'x' },
           usage: { inputTokens: { total: 1 }, outputTokens: { total: 1 } },
           warnings: [],
@@ -101,5 +102,20 @@ describe('checkOutbound', () => {
     expect(await checkOutbound(g.router, of('번호는 4111 1111 1111 1111 이야'))).toEqual({ ok: true, text: '번호는 [가림] 이야' });
     expect(JSON.stringify(g.light.doGenerateCalls[0]!.prompt)).not.toContain('4111');
     expect(await checkOutbound(guard('commit').router, of('그날 갈게'))).toEqual({ ok: false, reason: 'commit' });
+  });
+
+  it('막는 판정은 생각을 켠 호출로 한 번 더 본다', async () => {
+    const overruled = guard('commit', 'none');
+    expect(await checkOutbound(overruled.router, of('저녁 예약 부탁드려요'))).toEqual({ ok: true, text: '저녁 예약 부탁드려요' });
+    expect(overruled.light.doGenerateCalls).toHaveLength(2);
+    expect(overruled.light.doGenerateCalls[1]!.providerOptions).toBeUndefined();
+
+    const upheld = guard('commit', 'commit');
+    expect(await checkOutbound(upheld.router, of('예약금은 바로 낼게요'))).toEqual({ ok: false, reason: 'commit' });
+    expect(upheld.light.doGenerateCalls).toHaveLength(2);
+
+    const passed = guard('none');
+    await checkOutbound(passed.router, of('감사합니다'));
+    expect(passed.light.doGenerateCalls).toHaveLength(1);
   });
 });

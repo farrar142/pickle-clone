@@ -124,6 +124,9 @@ const RING_CHECK_MS = 1000;
 const PREPARE_TIMEOUT_MS = 20_000;
 /** 사람인지 정하지 못한 말이 이만큼이면 용건 없이 끊는다. */
 const UNKNOWN_MAX = 2;
+/** 한 통에 같은 조건을 되읽는 횟수와 같은 문장을 말하는 횟수. */
+const READ_BACK_MAX = 2;
+const SAME_LINE_MAX = 3;
 
 /** 통화가 끝나 흐름을 멈춘다. */
 class Over extends Error {}
@@ -288,6 +291,8 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
    * 이름·용건처럼 자유로운 글이 든 문장은 넣지 않는다.
    */
   const fixed = new Set<string>([
+    // 첫 문장과 신분을 밝히는 말은 서버 틀에 주인 호칭만 든다. 모델 검사가 막으면 첫 마디를 못 한다.
+    realGreeting(ownerName), whoText(ownerName),
     HELLO_CHECK_TEXT, SAY_AGAIN_TEXT, HOLD_TEXT, TIME_UP_TEXT, REAL_CHECK_TEXT, REAL_WAIT_TEXT, REAL_LATER_TEXT, REAL_BYE_TEXT, OTHER_TIME_TEXT,
     REFUSED_TEXT, IDENTITY_TEXT, BLOCKED_TEXT,
   ]);
@@ -465,6 +470,11 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
     turn = null;
   }
 
+  /** 이 통화에서 문장마다 말한 횟수. */
+  const lineTimes = new Map<string, number>();
+  /** 같은 말만 되풀이하게 됐다. */
+  let stuck = false;
+
   /** 소리를 낸다. 끝까지 틀었으면 true. 통화 글에는 튼 만큼만 적는다. */
   async function play(frames: AsyncIterable<Int16Array> | Int16Array[], text: string, mode: PlayMode): Promise<boolean> {
     check();
@@ -473,6 +483,13 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
     const signal = AbortSignal.any([ac.signal, ended.signal]);
     const limit = mode === 'greeting' ? REAL_TIMING.longSpeechMs : mode === 'normal' ? REAL_TIMING.bargeInMs : mode === 'readback' ? REAL_TIMING.readBackBargeInMs : Infinity;
     if (ear.voicedMs > limit) return false;
+    const times = lineTimes.get(text) ?? 0;
+    if (times >= SAME_LINE_MAX) {
+      // 보류 인사는 되풀이돼도 통화를 끝낼 일이 아니다.
+      stuck ||= text !== HOLD_TEXT;
+      return false;
+    }
+    lineTimes.set(text, times + 1);
     ear.onVoice = (voiced) => {
       if (voiced > limit) ac.abort();
     };
@@ -733,6 +750,7 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
     let unknown = 0;
     let straight = false;
     greeted = false;
+    let retried = false;
     for (;;) {
       if (unsure) {
         const checked = await lineCheck(heard!);
@@ -743,6 +761,12 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
       ear.skip();
       if (!(await speak(realGreeting(ownerName), 'greeting'))) {
         const interrupting = await next(REAL_TIMING.afterCheckMs);
+        if (!interrupting && !retried && !stuck) {
+          // 인사를 못 한 채 끊지 않는다.
+          retried = true;
+          unsure = false;
+          continue;
+        }
         if (!interrupting) cause = 'greeting_interrupted';
         if (!interrupting) return await finish({ outcome: 'cut', agreed: 'unclear' }, false);
         heard = interrupting;
@@ -839,6 +863,8 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
       return;
     }
     holdAcked = false;
+    // 끝까지 들려준 조건에 분명히 그렇다고 했으면 모델에게 묻지 않고 확정한다. 물음이 붙었으면 모델이 답한다.
+    if (confirmation.confirmed && !asksQuestion(u.text)) return finish({ outcome: 'done', agreed: 'yes' }, false);
     if (await readAgain(u)) return;
     // 카드의 조건 그대로 된다는 답에는 모델을 기다리지 않고 미리 만든 되읽기를 튼다.
     const values = offered && isClearYes(u.text) ? cardValues(kind, terms, existing) : null;
@@ -885,11 +911,17 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
   /** 끼어들기로 끝까지 읽지 못한 되읽기. `again` 이면 이미 한 번 더 읽은 것이다. */
   let unread: { values: ConfirmValues; text: string; again: boolean } | null = null;
 
+  const readBackTimes = new Map<string, number>();
+
   /** 서버가 만든 되읽기 문장을 튼다. 끝까지 틀었을 때만 확정의 첫 조건이 선다. */
   async function readBack(values: ConfirmValues): Promise<void> {
+    const text = fixedReadBack(values);
+    const times = readBackTimes.get(text) ?? 0;
+    // 더 읽어 달라는 것은 거절하고 확정 없이 끝낸다.
+    if (times >= READ_BACK_MAX) return finish({ outcome: 'done', agreed: 'unclear' }, false);
+    readBackTimes.set(text, times + 1);
     confirmation.reset();
     ownerSaid.push(spokenWhen(values.date, values.time));
-    const text = fixedReadBack(values);
     const again = unread?.text === text;
     unread = null;
     // 만들면서 틀면 문장 중간이 빌 수 있어 다 만든 뒤 튼다. 만들지 못하면 `speak` 가 그때 만든다.
@@ -1143,6 +1175,7 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
       if (!u) cause = 'idle';
       if (!u) return end({ kind: 'cut' });
       await converse(u);
+      if (stuck) await finish({ outcome: confirmation.pending ? 'done' : 'not_done', agreed: 'unclear' }, false);
     }
   }
 
