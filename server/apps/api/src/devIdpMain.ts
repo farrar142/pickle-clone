@@ -1,4 +1,4 @@
-import { devIdpOptionsFromEnv, startDevIdp } from './devIdp.js';
+import { devIdpOptionsFromEnv, startDevIdp } from './dev/devIdp.js';
 
 const o = devIdpOptionsFromEnv(process.env);
 if (!o.ok) throw new Error(o.reason);

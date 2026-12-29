@@ -3,7 +3,7 @@ import { and, eq } from 'drizzle-orm';
 import { connections, vaultKeys } from '@pickle/db';
 import type { GoogleSettings } from '@pickle/protocol';
 import { VaultError, type VaultRecord } from '@pickle/vault';
-import type { FeatureDeps } from '../feature.js';
+import type { FeatureDeps } from '../base/feature.js';
 import { markReconnect } from './reconnect.js';
 
 export const GOOGLE_SITE = 'googleapis.com';

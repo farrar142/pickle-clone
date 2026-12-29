@@ -1,6 +1,6 @@
 import { and, eq } from 'drizzle-orm';
 import { connections, type Db } from '@pickle/db';
-import type { Connected } from '../feature.js';
+import type { Connected } from '../base/feature.js';
 
 /** 지금 읽을 수 있는 것: 「연결됨」인 연결의 켠 항목. */
 export async function connectedServices(db: Db, userId: string): Promise<Required<Pick<Connected, 'mail' | 'calendar'>>> {

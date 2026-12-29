@@ -5,8 +5,8 @@ import type { Redis } from 'ioredis';
 import { ASK_PERMISSION, COMPUTER_TOOL_NAMES, obj, REQUEST_ACCESS, REQUEST_CARD } from '@pickle/agent';
 import { phoneCalls, tasks, type Db } from '@pickle/db';
 import { publishEvent } from '@pickle/events';
-import { interruptTask, type ResumeQueue } from '../interrupt.js';
-import { ACTIVE_STATUSES } from '../taskState.js';
+import { interruptTask, type ResumeQueue } from '../task/interrupt.js';
+import { ACTIVE_STATUSES } from '../task/taskState.js';
 
 export const PHONE_CALL_TOOL = 'phone_call';
 export const STOP_CALL_TASK = 'stop_call_task';

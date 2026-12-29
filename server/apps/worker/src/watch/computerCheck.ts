@@ -5,11 +5,11 @@ import { CHECK_EVERY, DEFAULT_TIME_ZONE, wallTime } from '@pickle/protocol';
 import { and, eq, gt, isNull, lte, ne, or, sql } from 'drizzle-orm';
 import { firstSaidId, pauseAutomation, tellAutomation } from '../automation/engine.js';
 import { takeUsage } from '../automation/usage.js';
-import type { FeatureDeps, Features } from '../feature.js';
+import type { FeatureDeps, Features } from '../base/feature.js';
 import { publishEvent } from '@pickle/events';
-import { runAutomationJob } from '../feature.js';
-import type { ScheduleSeat } from '../slots.js';
-import { LockBusy, type UserLock } from '../userLock.js';
+import { runAutomationJob } from '../base/feature.js';
+import type { ScheduleSeat } from '../run/slots.js';
+import { LockBusy, type UserLock } from '../base/userLock.js';
 import { pageReader, type ComputerContext } from './computerReader.js';
 import { FIRST_RETRY_AFTER } from './watcher.js';
 

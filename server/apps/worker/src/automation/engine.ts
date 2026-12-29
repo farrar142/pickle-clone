@@ -5,15 +5,15 @@ import { automationEvents, automations, automationUsage, connections, scheduleRu
 import { cancelAutomationRunsTx, lockScheduleOwner, optionsOf, postMessage, publishEvent, ScheduleError, triggerOf, UNFINISHED_RUNS, updateAutomation, watchedPage } from '@pickle/events';
 import { CHECK_EVERY, endsText, MISS_AFTER_MS, nextCycleAt, type AutomationPausedReason, type AutomationWaiting } from '@pickle/protocol';
 import type { AutomationJob } from '@pickle/queues';
-import type { FeatureDeps } from '../feature.js';
+import type { FeatureDeps } from '../base/feature.js';
 import { notifySchedule } from '../schedule/runs.js';
 import { closeDroppedRuns } from '../schedule/taskRun.js';
-import { NeedsComputer, type AutomationRow, type Checked, type CheckResult, type ConnectionRow, type Watcher } from './contract.js';
+import { NeedsComputer, type AutomationRow, type Checked, type CheckResult, type ConnectionRow, type Watcher } from '../base/automationContract.js';
 import { dispatchEvent, redispatch } from './dispatch.js';
-import { automationMarks } from './marks.js';
+import { automationMarks } from '../base/automationMarks.js';
 import { AUTOMATION_PUSH_TITLE } from './notices.js';
 import { startLogin } from './login.js';
-import { markColumns } from '../marks.js';
+import { markColumns } from '../base/marks.js';
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;

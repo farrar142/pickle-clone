@@ -5,7 +5,7 @@ import { createPrivateKey } from 'node:crypto';
 import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { DEV_ORDER_ITEM_LABEL, DEV_SHOP_PASSWORD, DEV_SHOP_TOTP_SECRET, totpCode } from '../../server/apps/api/dist/devShopFixtures.js';
+import { DEV_ORDER_ITEM_LABEL, DEV_SHOP_PASSWORD, DEV_SHOP_TOTP_SECRET, totpCode } from '../../server/apps/api/dist/dev/devShopFixtures.js';
 import { pairCodeHash } from '../../server/packages/pc-protocol/dist/index.js';
 import { FakePc, FakePhone } from '../../server/packages/pc-protocol/dist/testing.js';
 import { createClient } from './client.mjs';

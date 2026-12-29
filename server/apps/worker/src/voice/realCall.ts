@@ -91,12 +91,12 @@ import { callbackWords, asksForNumber,
   isCheckAck,
   offersAgree,
   acceptsCancel,
-} from './realRules.js';
+} from '../phone/realRules.js';
 import type { PhoneSessionDeps } from './phoneSession.js';
 import { BLOCKED_TEXT, cleanQuestion, heardPart, SaySentences, SentenceBuffer } from './text.js';
 import { bufferedSound, hasSwitched } from './tts.js';
 import { END_SILENCE_MS } from './vad.js';
-import { answerHeard } from './realPhoneResult.js';
+import { answerHeard } from '../phone/realPhoneResult.js';
 import { transcriber } from './transcriber.js';
 
 /** 실제 전화의 첫 문장(명세 14 §8.2). */
