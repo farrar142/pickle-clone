@@ -33,3 +33,4 @@ export * from './pageFetch.js';
 export * from './phoneLimits.js';
 export * from './screens.js';
 export * from './basics.js';
+export * from './search.js';

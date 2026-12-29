@@ -1,8 +1,8 @@
-import { and, desc, eq, lt } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, lt, lte, type SQL } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { messages, users } from '@pickle/db';
 import { getCardSnapshot, getCardSnapshots, getOpenCards, toWireMessage } from '@pickle/events';
-import { bundleEtag, findBundle } from '@pickle/protocol';
+import { AROUND_EACH, bundleEtag, findBundle, type MessageWindowResponse } from '@pickle/protocol';
 import type { AppContext } from '../app.js';
 import { requireAuth } from '../auth.js';
 import { ApiError, sendError } from '../http.js';
@@ -13,34 +13,64 @@ const MAX_LIMIT = 100;
 export function registerMessageRoutes(app: FastifyInstance, ctx: AppContext): void {
   const { db, now } = ctx;
 
+  // 카드 말풍선에는 지금 상태와 그것이 반영한 이벤트 번호를 붙인다(앱은 그 번호 이하의 패치를 버린다).
+  async function toWire(userId: string, rows: Array<typeof messages.$inferSelect>) {
+    const cardId = (m: (typeof rows)[number]) => String((m.body as { cardId?: unknown }).cardId);
+    const snaps = await getCardSnapshots(db, userId, rows.filter((m) => m.kind === 'card').map(cardId));
+    const wire = rows.map((m) => {
+      const w = toWireMessage(m);
+      const snap = m.kind === 'card' ? snaps.get(cardId(m)) : undefined;
+      return snap ? { ...w, body: { ...w.body, state: snap.state, eventSeq: snap.eventSeq } } : w;
+    });
+    return { wire, snaps: [...snaps.values()] };
+  }
+
   app.get('/v1/messages', { preHandler: requireAuth(ctx) }, async (req, reply) => {
-    const q = req.query as { before?: string; limit?: string };
-    const before = q.before === undefined ? null : Number(q.before);
+    const q = req.query as { before?: string; after?: string; around?: string; limit?: string };
+    const num = (v: string | undefined) => (v === undefined ? null : Number(v));
+    const [before, after, around] = [num(q.before), num(q.after), num(q.around)];
     const limit = q.limit === undefined ? DEFAULT_LIMIT : Number(q.limit);
-    if ((before !== null && (!Number.isSafeInteger(before) || before < 1)) || !Number.isSafeInteger(limit) || limit < 1) {
-      return sendError(reply, new ApiError(400, 'invalid_request', 'before 와 limit 은 양의 정수여야 해요.'));
+    const positive = (n: number | null) => n === null || (Number.isSafeInteger(n) && n >= 1);
+    if (![before, after, around, limit].every(positive) || [before, after, around].filter((v) => v !== null).length > 1) {
+      return sendError(reply, new ApiError(400, 'invalid_request', 'before·after·around 는 하나만, 값은 양의 정수여야 해요.'));
     }
     const userId = req.auth!.userId;
     // lastEventId 를 먼저 읽는다: 그 뒤에 생긴 메시지는 목록에 들어와도 재생에서 한 번 더 오지만(앱이 id 로 거른다),
     // 순서를 바꾸면 목록에도 재생에도 없는 메시지가 생긴다.
     const [u] = await db.select({ last: users.lastEventSeq }).from(users).where(eq(users.id, userId)).limit(1);
-    const rows = await db
-      .select()
-      .from(messages)
-      .where(and(eq(messages.userId, userId), before === null ? undefined : lt(messages.seq, before)))
-      .orderBy(desc(messages.seq))
-      .limit(Math.min(limit, MAX_LIMIT));
-    const list = rows.reverse();
-    // 카드 말풍선에는 지금 상태와 그것이 반영한 이벤트 번호를 붙인다(앱은 그 번호 이하의 패치를 버린다).
-    const snaps = await getCardSnapshots(db, userId, list.filter((m) => m.kind === 'card').map((m) => String((m.body as { cardId?: unknown }).cardId)));
-    const wire = list.map((m) => {
-      const w = toWireMessage(m);
-      const snap = m.kind === 'card' ? snaps.get(String((m.body as { cardId?: unknown }).cardId)) : undefined;
-      return snap ? { ...w, body: { ...w.body, state: snap.state, eventSeq: snap.eventSeq } } : w;
-    });
-    // 처음 받는 목록에만: 범위 밖의 답할 카드.
-    const openCards = before === null ? await getOpenCards(db, userId) : undefined;
-    return { messages: wire, ...(openCards ? { openCards } : {}), lastEventId: u?.last ?? 0, serverTime: new Date(now()).toISOString() };
+    const read = (range: SQL | undefined, order: SQL, n: number) =>
+      db.select().from(messages).where(and(eq(messages.userId, userId), range)).orderBy(order).limit(n);
+    const tail = () => ({ lastEventId: u?.last ?? 0, serverTime: new Date(now()).toISOString() });
+    const size = Math.min(limit, MAX_LIMIT);
+
+    if (after === null && around === null) {
+      const rows = await read(before === null ? undefined : lt(messages.seq, before), desc(messages.seq), size);
+      const { wire } = await toWire(userId, rows.reverse());
+      // 처음 받는 목록에만: 범위 밖의 답할 카드.
+      const openCards = before === null ? await getOpenCards(db, userId) : undefined;
+      return { messages: wire, ...(openCards ? { openCards } : {}), ...tail() };
+    }
+
+    // 옛 구간: 하나씩 더 읽어 그 너머가 있는지 안다.
+    let rows: Array<typeof messages.$inferSelect>;
+    let hasOlder: boolean;
+    let hasNewer: boolean;
+    if (around !== null) {
+      const [at] = await read(eq(messages.seq, around), asc(messages.seq), 1);
+      if (!at) return sendError(reply, new ApiError(404, 'not_found', '지워진 대화예요.'));
+      const older = await read(lt(messages.seq, around), desc(messages.seq), AROUND_EACH + 1);
+      const newer = await read(gt(messages.seq, around), asc(messages.seq), AROUND_EACH + 1);
+      [hasOlder, hasNewer] = [older.length > AROUND_EACH, newer.length > AROUND_EACH];
+      rows = [...older.slice(0, AROUND_EACH).reverse(), at, ...newer.slice(0, AROUND_EACH)];
+    } else {
+      const newer = await read(gt(messages.seq, after!), asc(messages.seq), size + 1);
+      hasOlder = (await read(lte(messages.seq, after!), desc(messages.seq), 1)).length > 0;
+      hasNewer = newer.length > size;
+      rows = newer.slice(0, size);
+    }
+    const { wire, snaps } = await toWire(userId, rows);
+    const openCards = snaps.filter((c) => (c.state as { status?: unknown } | null)?.status === 'open').map(({ cardId, bundleRef, state, eventSeq }) => ({ cardId, bundleRef, state, eventSeq }));
+    return { messages: wire, hasOlder, hasNewer, openCards, ...tail() } satisfies MessageWindowResponse;
   });
 
   // 앱이 채팅을 화면에 띄웠다. 밤사이 모은 알림은 이 때 전의 것을 보내지 않는다(명세 11 §11).

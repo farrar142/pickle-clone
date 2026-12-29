@@ -3,10 +3,6 @@ import { bearer, createHarness, newSession, type Harness, type Session } from '.
 
 /** 명세 16 의 아직 만들지 않은 길. 단위를 만들 때 자기 묶음을 지운다. */
 const UNBUILT = [
-  // A
-  'GET /v1/search?q=x',
-  'GET /v1/search/days?month=2026-12',
-
   // B
   'GET /v1/tasks',
   'GET /v1/tasks/x',
