@@ -5,7 +5,8 @@ import { createServer } from 'node:http';
 import { createInterface } from 'node:readline';
 import { setTimeout as delay } from 'node:timers/promises';
 import { asc, eq } from 'drizzle-orm';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { RoomServiceClient, SipClient } from 'livekit-server-sdk';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { calls, phoneBlocks, phoneCalls, phoneInbound, phoneInboundLines, phoneUsage } from '@pickle/db';
 import { acceptInbound, phoneNumberHash } from '@pickle/events';
 import { loadPhoneSettings, type PhoneSipSettings } from '@pickle/protocol';
@@ -83,6 +84,11 @@ async function* word(): AsyncIterable<Int16Array> {
 /** 가짜 상대의 콘솔 명령. `SIP_E2E_LOGS` 의 `logs …` 자리에 `exec` 를 둔다. */
 function asterisk(command: string): void {
   execFileSync('docker', [...process.env.SIP_E2E_LOGS!.split(' ').slice(1, -3), 'exec', '-T', 'fake-carrier', 'asterisk', '-rx', command]);
+}
+
+function logs(...services: string[]): string {
+  const [command, ...args] = process.env.SIP_E2E_LOGS!.split(' ');
+  return execFileSync(command!, [...args, ...services], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
 }
 
 /** 컨테이너 로그를 따라 읽으며 줄을 기다린다. */
@@ -375,10 +381,53 @@ describe.skipIf(!url)('SIP e2e(가짜 상대)', () => {
     }
   }, 60_000);
 
+  it.each([
+    ['+82 꼴', 'inbound-out-intl', /^phone-in_\+827000000000_/],
+    ['다른 사용자 이름', 'inbound-out-name', /^phone-in_frontdesk_/],
+  ])('INVITE 의 To 가 %s 여도 걸어 온 전화가 방에 들어온다', async (_, context, room) => {
+    const net = new URL(url!).hostname.replace(/\.\d+$/, '');
+    // 번호를 적어 둔 옛 트렁크가 있어도 진짜 서버에서 비워진다.
+    const trunks = new SipClient(livekit.url.replace(/^ws/, 'http'), livekit.apiKey, livekit.apiSecret);
+    const [old] = await trunks.listSipInboundTrunk();
+    old!.numbers = ['07000000000'];
+    await trunks.updateSipInboundTrunk(old!.sipTrunkId, old!);
+    await createSipLines(livekit, { ...sip, allowedAddresses: [`${net}.0/24`], inboundTls: { cert: 'sip.crt', key: 'sip.key' } }).inbound();
+    expect((await trunks.listSipInboundTrunk()).map((t) => t.numbers)).toEqual([[]]);
+    const read = createInboundReader(livekit);
+    let arrived!: (join: unknown) => void;
+    const joined = new Promise((resolve) => (arrived = resolve));
+    const api = createServer((req, res) => {
+      let body = '';
+      req.on('data', (chunk) => (body += chunk));
+      req.on('end', () => {
+        res.writeHead(204).end();
+        void read(body, req.headers.authorization).then((join) => join && arrived(join));
+      });
+    });
+    await new Promise<void>((listening) => api.listen(8080, `${net}.1`, listening));
+    try {
+      asterisk(`channel originate Local/${NUMBER.greeting}@${context} extension s@inbound-talk`);
+      const join = (await joined) as { room: string; called: string };
+      expect(join).toMatchObject({ called: '07000000000', room: expect.stringMatching(room) });
+      await new RoomServiceClient(livekit.url.replace(/^ws/, 'http'), livekit.apiKey, livekit.apiSecret).deleteRoom(join.room);
+    } finally {
+      api.closeAllConnections();
+      api.close();
+    }
+  }, 20_000);
+
+  it('받지 않은 INVITE 는 까닭이 번호 없이 livekit-sip 로그에 남는다', async () => {
+    await createSipLines(livekit, { ...sip, allowedAddresses: ['192.0.2.1/32'], inboundTls: { cert: 'sip.crt', key: 'sip.key' } }).inbound();
+    const seen = fake.lines.length;
+    asterisk(`channel originate Local/${NUMBER.greeting}@inbound-out-intl extension s@inbound-talk`);
+    await fake.wait(/FAKE inbound dial/, seen);
+    await vi.waitFor(() => expect(logs('livekit-sip')).toMatch(/Rejecting inbound call, doesn't match any Dispatch Rules/), { timeout: 5_000, interval: 250 });
+  }, 20_000);
+
   it('livekit 과 livekit-sip 로그에 번호가 남지 않고, offer 가 거절되지 않는다', () => {
-    const [command, ...args] = process.env.SIP_E2E_LOGS!.split(' ');
-    const log = execFileSync(command!, [...args, 'livekit', 'livekit-sip'], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
-    expect(log).not.toMatch(/0200000\d{3}|07000000000/);
+    const log = logs('livekit', 'livekit-sip');
+    // 국내 꼴, +82 꼴, sip: 주소의 사용자 부분 모두 남지 않는다.
+    expect(log.match(/.*(0200000\d{3}|07000000000|827000000000|sips?:(?!\*\*\*@)[^\s"@]+@).{0,60}/g)).toBeNull();
     // 거절되면 그 참가자의 소리가 상대에게 가지 않는다. 앞의 시험이 소리를 못 보내 시간 초과가 나면 까닭이 여기에 남는다.
     expect(log.match(/remote description exceeds transport limits/g)).toBeNull();
   });

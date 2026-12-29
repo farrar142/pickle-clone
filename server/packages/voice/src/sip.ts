@@ -70,7 +70,7 @@ type InboundClient = Pick<
 export async function ensureInbound(
   client: InboundClient,
   carrier: Carrier,
-  sip: { number: string; allowedAddresses: string[]; inboundTls: object | null },
+  sip: { allowedAddresses: string[]; inboundTls: object | null },
 ): Promise<void> {
   const trunk = (await client.listSipInboundTrunk()).find((t) => t.name === INBOUND_NAME);
   const rules = (await client.listSipDispatchRule()).filter((r) => r.name === INBOUND_NAME);
@@ -85,7 +85,9 @@ export async function ensureInbound(
     media: new SIPMediaConfig({ encryption: SIPMediaEncryption.SIP_MEDIA_ENCRYPT_REQUIRE }),
     ringingTimeout: INBOUND_RINGING_SECONDS,
   };
-  const numbers = [sip.number];
+  // numbers 는 INVITE 의 To 와 글자째 견준다. +82 꼴이나 업체에 적은 URI 의 사용자 이름이 오면 404 라서 비우고,
+  // 보낸 곳은 allowedAddresses 로, 걸려 온 번호는 api 가 헤더로 확인한다.
+  const numbers: string[] = [];
   let trunkId = trunk?.sipTrunkId;
   if (trunkId) {
     const { ringingTimeout, ...rest } = options;
@@ -93,7 +95,7 @@ export async function ensureInbound(
   } else trunkId = (await client.createSipInboundTrunk(INBOUND_NAME, numbers, options)).sipTrunkId;
   if (rules.some((r) => r.trunkIds.includes(trunkId))) return;
   for (const rule of rules) await client.deleteSipDispatchRule(rule.sipDispatchRuleId);
-  // 방 이름에 상대 번호가 들지 않게 받은 번호로 만들고 뒤에 임의 글자를 붙인다. 상대 번호는 참가자 속성으로만 온다.
+  // 방 이름에 상대 번호가 들지 않게 INVITE 의 To 로 만들고 뒤에 임의 글자를 붙인다. 상대 번호는 참가자 속성으로만 온다.
   await client.createSipDispatchRule({ type: 'callee', roomPrefix: INBOUND_ROOM_PREFIX, randomize: true }, { name: INBOUND_NAME, trunkIds: [trunkId], hidePhoneNumber: false });
 }
 

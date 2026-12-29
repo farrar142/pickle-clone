@@ -138,6 +138,19 @@ describe('LiveKit SIP 로그의 번호 가림', () => {
     expect(out).not.toMatch(/\d{4}/);
     expect(out).toContain('status 486');
   });
+
+  it('거절한 까닭은 남기고, 짧은 번호와 sip: 주소의 사용자 부분은 지운다', () => {
+    const script = /sed -u -E '([^']+)'/.exec(compose)![1]!;
+    const fields = '{"fromUser": "1234567", "toUser": "frontdesk", "toHost": "sip.test"}';
+    const reason = `\tINFO\tsip\tsip/inbound.go:1\tRejecting inbound call, doesn't match any Dispatch Rules\t${fields}`;
+    const failed = '\tERROR\tsip\tsip/inbound.go:2\tcall failed\t{"error": "INVITE sip:+82212345678@sip.test;transport=tls", "to": "tel:112", "uri": "sips:frontdesk@sip.test", "other": "sip:112@sip.test"}';
+    const lines = [reason, `\tINFO\tsip\tsip/inbound.go:3\tprocessing invite\t${fields}`, `\tWARN\tsip\tsip/x.go:4\tnoise\t${fields}`, failed];
+    const out = execFileSync('sed', ['-E', script], { input: lines.join('\n'), encoding: 'utf8' });
+    expect(out).toContain("doesn't match any Dispatch Rules");
+    expect(out).toContain('call failed');
+    expect(out).not.toMatch(/processing invite|noise|1234567|frontdesk|82212345678|112/);
+    expect(out).toContain('@sip.test;transport=tls');
+  });
 });
 
 describe('LiveKit 서버 로그의 번호 가림', () => {
