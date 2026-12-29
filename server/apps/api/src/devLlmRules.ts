@@ -10,6 +10,7 @@ import { automationAnswer } from './devLlmAutomation.js';
 import { scheduleAnswer } from './devLlmSchedule.js';
 import { featureReply } from './devLlmFeatures.js';
 import { guardPass, isGuard, isSpeaker, ownerPeerCalls, speak } from './devLlmPeer.js';
+import { textOf } from './devLlmText.js';
 
 export interface LlmRequest {
   model?: string;
@@ -48,8 +49,6 @@ interface Call {
 type Event = ({ kind: 'call' } & Call) | { kind: 'said'; text: string };
 
 const blocksOf = (content: string | Array<Record<string, unknown>>): Array<Record<string, unknown>> => (typeof content === 'string' ? [{ type: 'text', text: content }] : content);
-export const textOf = (content: unknown): string =>
-  typeof content === 'string' ? content : Array.isArray(content) ? content.map((c: { type?: string; text?: string }) => (c.type === 'text' ? (c.text ?? '') : '')).join('\n') : '';
 const withoutNow = (s: string): string => s.replace(/^\[지금\] .*$/gm, '').trim();
 
 export const systemText = (r: LlmRequest): string => (typeof r.system === 'string' ? r.system : (r.system ?? []).map((b) => b.text ?? '').join('\n'));

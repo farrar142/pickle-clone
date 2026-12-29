@@ -45,10 +45,10 @@ class MyScreenTest {
     private val rows = listOf(
         "연결된 앱 및 서비스", "연결된 결제 수단", "추가 비밀 정보",
         "권한 설정", "차단한 사람",
-        "계정 보호", "알림 설정", "개인 정보 보호 안내",
+        "계정 보호", "알림 설정", "화면 및 디자인", "개인 정보 보호 안내",
     )
-    private val working = listOf("권한 설정", "계정 보호", "알림 설정", "개인 정보 보호 안내")
-    private val upcoming = "일일 사용량 한도 · 한도 초기화 티켓 · 정보 공개 범위 설정 · 화면 및 디자인 · 홈 화면 위젯 · 언어 · 고객 지원"
+    private val working = listOf("권한 설정", "계정 보호", "알림 설정", "화면 및 디자인", "개인 정보 보호 안내")
+    private val upcoming = "일일 사용량 한도 · 한도 초기화 티켓 · 정보 공개 범위 설정 · 홈 화면 위젯 · 언어 · 고객 지원"
 
     private var signedOut = 0
     private val sent = mutableListOf<String>()

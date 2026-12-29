@@ -8,7 +8,11 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.uikit.OnFocusBehavior
 import androidx.compose.ui.window.ComposeUIViewController
-import app.pickleclone.designsystem.PickleTheme
+import androidx.compose.runtime.LaunchedEffect
+import app.pickleclone.ui.Display
+import app.pickleclone.ui.DisplayTheme
+import app.pickleclone.ui.FileDisplayStore
+import app.pickleclone.ui.apply
 import app.pickleclone.protocol.ApiResult
 import app.pickleclone.protocol.ChatEngine
 import app.pickleclone.protocol.ContactsApi
@@ -85,6 +89,7 @@ class IosApp(
     private val baseUrl = serverUrl(serverUrl, allowLocalHttp, allowRemoteHttp)
     private val storage = AppStorage()
     private val store = IosSessionStore(storage)
+    private val display = Display(FileDisplayStore(storage.file("display")), themeSelectable = true)
     private val api = PickleApi(baseUrl, platform = "ios")
     private val sessions = SessionManager(api, store)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -169,7 +174,8 @@ class IosApp(
         // 키보드는 화면의 `imePadding` 이 피한다. 여기서 화면을 또 밀면 두 번 올라간다.
         configure = { onFocusBehavior = OnFocusBehavior.DoNothing },
     ) {
-        PickleTheme {
+        DisplayTheme(display) {
+            LaunchedEffect(display.theme) { keyWindow().apply(display.theme) }
             CompositionLocalProvider(LocalNotYet provides NOT_YET, LocalPairScanner provides scanner) {
                 // 아이폰 키보드에는 닫는 키가 없다. 누를 것이 없는 곳을 누르면 닫는다.
                 val focus = LocalFocusManager.current

@@ -47,6 +47,7 @@ import { registerDeviceRoutes } from './routes/devices.js';
 import { registerInviteRoutes } from './routes/invites.js';
 import { registerInviteLinkRoutes } from './routes/inviteLinks.js';
 import { registerSessionRoutes } from './routes/session.js';
+import { registerSearchRoutes } from './routes/search.js';
 import { registerSettingsRoutes } from './routes/settings.js';
 import { registerVaultRoutes } from './routes/vault.js';
 import { registerWsRoutes } from './routes/ws.js';
@@ -244,6 +245,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   registerOnboardingRoutes(app, ctx);
   registerPickleRoutes(app, ctx);
   registerMessageRoutes(app, ctx);
+  registerSearchRoutes(app, ctx);
   registerArtifactRoutes(app, ctx);
   registerAttachmentRoutes(app, ctx);
   registerDictationRoutes(app, ctx);

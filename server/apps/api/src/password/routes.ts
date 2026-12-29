@@ -4,57 +4,22 @@ import { authCodes, authIdentities, consumeInvite, invites, passwordCredentials,
 import type { DeviceCodeRequired } from '@pickle/protocol';
 import type { AppContext } from '../app.js';
 import { ApiError, sendError } from '../http.js';
-import { isMailAddress, type Mail } from '../mail/sender.js';
+import { type Mail } from '../mail/sender.js';
 import type { MailMeta } from '../mail/service.js';
-import { deviceOf, issueSession, type DeviceInfo } from '../routes/session.js';
+import { issueSession } from '../routes/session.js';
 import { verifyInviteToken } from '../tokens.js';
 import { AuthCodes, codeMail, equalText, existsMail, newDeviceMail, newRecoveryCodes, sha256, trustDevice, useRecoveryCode, type CodeFlow, type CodePurpose } from './codes.js';
 import { registerAccountRoutes } from './accountRoutes.js';
 import { lockUser } from './cut.js';
 import { clientKey, AuthLimits, DAY, MINUTE, tooMany } from './limits.js';
 import { checkNewPassword, hashPassword, verifyPassword } from './passwords.js';
+import { PASSWORD_PROVIDER, invalidRequest, codeInvalid, mailUnavailable, bodyOf, text, emailOf, deviceIn, flowIdOf, isUniqueViolation, UUID_RE } from './request.js';
 
-export const PASSWORD_PROVIDER = 'password';
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+export { PASSWORD_PROVIDER };
 
-export const invalidRequest = () => new ApiError(400, 'invalid_request', '요청이 올바르지 않아요.');
-export const codeInvalid = () => new ApiError(400, 'code_invalid', '코드를 확인해 주세요.');
 const badLogin = () => new ApiError(401, 'credentials_invalid', '이메일이나 비밀번호를 확인해 주세요.');
 const inviteRequired = () => new ApiError(403, 'invite_required', '초대 코드가 필요해요.');
-export const mailUnavailable = () => new ApiError(503, 'mail_unavailable', '지금은 메일을 보낼 수 없어요. 잠시 뒤에 다시 하거나 서버 관리자에게 알려 주세요.');
 const signupFailed = () => new ApiError(409, 'signup_failed', '가입할 수 없어요. 로그인해 주세요.');
-
-export type Body = Record<string, unknown>;
-export const bodyOf = (req: FastifyRequest): Body => (req.body ?? {}) as Body;
-
-export function text(body: Body, key: string, max: number): string {
-  const v = body[key];
-  if (typeof v !== 'string' || v.length === 0 || v.length > max) throw invalidRequest();
-  return v;
-}
-
-/** 주소는 ASCII 하나만. 앞뒤 빈칸을 빼고 소문자로 맞춘다. */
-export function emailOf(body: Body): string {
-  const email = text(body, 'email', 300).trim().toLowerCase();
-  if (!isMailAddress(email)) throw new ApiError(400, 'email_invalid', '이메일 주소를 확인해 주세요.');
-  return email;
-}
-
-export function deviceIn(body: Body): DeviceInfo {
-  const device = deviceOf(body.device);
-  if (!device) throw invalidRequest();
-  return device;
-}
-
-export function flowIdOf(raw: string): string {
-  if (!UUID_RE.test(raw)) throw codeInvalid();
-  return raw;
-}
-
-export function isUniqueViolation(e: unknown): boolean {
-  const err = e as { code?: string; cause?: { code?: string } };
-  return (err.cause?.code ?? err.code) === '23505';
-}
 
 /** 자체 로그인의 가입·로그인(명세 09 §5). `password` 방식을 켠 서버에만 등록된다. */
 export function registerPasswordRoutes(app: FastifyInstance, ctx: AppContext): void {

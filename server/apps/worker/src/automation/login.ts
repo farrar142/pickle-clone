@@ -9,7 +9,7 @@ import type { FeatureDeps } from '../feature.js';
 import { markColumns } from '../marks.js';
 import { openRunTask } from '../schedule/taskRun.js';
 import { ACTIVE_STATUSES } from '../taskState.js';
-import { automationMarks } from './dispatch.js';
+import { automationMarks } from './marks.js';
 
 export const loginTaskText = (url: string): string => `${url} 에 로그인해 줘. 로그인되면 더 하지 말고 끝내 줘.`;
 

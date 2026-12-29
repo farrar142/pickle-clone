@@ -1,8 +1,7 @@
 import { and, eq, isNull, sql } from 'drizzle-orm';
 import { cards, permissionRequests, type DbExecutor } from '@pickle/db';
 import type { Envelope } from './bus.js';
-import { patchCardTx } from './cards.js';
-import { ANSWERED_LABEL } from './permissionAnswer.js';
+import { patchCardTx, ANSWERED_LABEL } from './cards.js';
 
 /** 다른 일에 비켜 닫은 카드는 답을 받은 것이 아니다. */
 export const YIELDED_LABEL = '인증번호는 나중에 다시 여쭤볼게요';

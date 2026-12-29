@@ -172,7 +172,7 @@ private fun AddConnection(providers: List<String>, connected: List<Connection>, 
                         choosing = false
                         onPick(provider)
                     },
-                    leading = { InitialAvatar(name, Modifier.clearAndSetSemantics {}) },
+                    leading = { InitialAvatar(name, Modifier.clearAndSetSemantics {}, photo = false) },
                     // 큰 글씨에서도 이름이 좁아지지 않게 상태는 아래 줄에 둔다.
                     below = status?.let { { Note(stringResource(it)) } },
                 )

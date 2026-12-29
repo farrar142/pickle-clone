@@ -37,6 +37,9 @@ class ContrastTest {
 
     @Test
     fun 글자_대비는_4_5_이상() {
-        assertEquals(emptyList<String>(), low("light", LightColors, LightSemantic) + low("dark", DarkColors, DarkSemantic))
+        val found = BubbleColor.entries.flatMap {
+            low("light $it", LightColors, LightSemantic.withBubble(it, false)) + low("dark $it", DarkColors, DarkSemantic.withBubble(it, true))
+        }
+        assertEquals(emptyList<String>(), found)
     }
 }

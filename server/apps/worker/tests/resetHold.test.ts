@@ -6,7 +6,8 @@ import { createAutomation, createSchedule, holdForResetTx, lockScheduleOwner } f
 import { loadConnectSettings } from '@pickle/protocol';
 import { dispatchEvent } from '../src/automation/dispatch.js';
 import type { FeatureDeps } from '../src/feature.js';
-import { startRun, sweepSchedules } from '../src/schedule/engine.js';
+import { sweepSchedules } from '../src/schedule/engine.js';
+import { startRun } from '../src/schedule/runs.js';
 import { addRule, listRules } from '../src/settings.js';
 import { createEnv, newSettingUser, type Env } from './helpers.js';
 

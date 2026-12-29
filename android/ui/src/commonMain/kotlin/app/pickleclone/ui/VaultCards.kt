@@ -25,11 +25,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.Layout
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
+import app.pickleclone.designsystem.effectiveFontScale
 import app.pickleclone.designsystem.ButtonKind
 import app.pickleclone.designsystem.CardState
 import app.pickleclone.designsystem.PickleButton
@@ -396,7 +396,7 @@ private fun CardSiteRows(site: CardSite) {
 /** 라벨·값 한 줄. 값의 왼쪽 끝을 맞추고, 글씨를 크게 키우면 라벨 아래에 값을 둔다. */
 @Composable
 internal fun LabelValues(rows: List<Pair<String, String>>) {
-    val stacked = LocalDensity.current.fontScale > STACKED_FONT_SCALE
+    val stacked = effectiveFontScale() > STACKED_FONT_SCALE
     val columnGap = PickleTheme.spacing.lg
     val rowGap = PickleTheme.spacing.sm
     Layout(

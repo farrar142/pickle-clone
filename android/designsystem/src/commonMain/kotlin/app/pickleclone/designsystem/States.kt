@@ -286,10 +286,12 @@ fun PickleDisc(size: Dp, modifier: Modifier = Modifier) {
     }
 }
 
-/** 상대 사람의 첫 글자 원. */
+/** 상대 사람의 첫 글자 원. [photo] 면 프로필 사진 크기를 따른다. */
 @Composable
-fun InitialAvatar(name: String, modifier: Modifier = Modifier) {
-    Box(modifier.size(PickleTheme.sizes.avatar).backgroundShape(MaterialTheme.colorScheme.primaryContainer, PickleTheme.shapes.pill), Alignment.Center) {
+fun InitialAvatar(name: String, modifier: Modifier = Modifier, photo: Boolean = true) {
+    val size = if (photo) PickleTheme.display.photo else PhotoSize.Normal
+    if (size == PhotoSize.Hidden) return
+    Box(modifier.size(PickleTheme.sizes.avatar * size.scale).backgroundShape(MaterialTheme.colorScheme.primaryContainer, PickleTheme.shapes.pill), Alignment.Center) {
         Text(name.take(1), color = MaterialTheme.colorScheme.onPrimaryContainer, style = MaterialTheme.typography.titleSmall)
     }
 }
@@ -354,7 +356,7 @@ fun PickleTimeDialog(title: String, initial: String, confirm: String, onConfirm:
             ) {
                 Text(title, Modifier.fillMaxWidth().semantics { heading() }, style = PickleTheme.type.emphasis)
                 val density = LocalDensity.current
-                CompositionLocalProvider(LocalDensity provides Density(density.density, minOf(density.fontScale, PickleTheme.sizes.timePickerMaxFontScale))) {
+                CompositionLocalProvider(LocalDensity provides Density(density.density, minOf(density.fontScale, PickleTheme.sizes.timePickerMaxFontScale / PickleTheme.display.text.factor))) {
                     TimePicker(state, layoutType = TimePickerLayoutType.Vertical)
                 }
                 FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {

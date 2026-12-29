@@ -4,7 +4,8 @@ import { request as httpsRequest } from 'node:https';
 import { Readable } from 'node:stream';
 import { APICallError, type wrapLanguageModel, type LanguageModelMiddleware } from 'ai';
 import { recordingFetch, type ModelCallLimits } from './modelCall.js';
-import { userList, type ProviderFactory } from './providers.js';
+import type { ProviderFactory } from './providers.js';
+import { userList } from './userList.js';
 import type { ModelRole } from './router.js';
 
 /**
