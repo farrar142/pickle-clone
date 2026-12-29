@@ -44,6 +44,7 @@ import app.pickleclone.ui.MyTab
 import app.pickleclone.ui.NotificationSetting
 import app.pickleclone.ui.PermissionUi
 import app.pickleclone.ui.call.PhoneRecordScreen
+import app.pickleclone.ui.call.LocalOpenPhoneRecord
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import app.pickleclone.ui.proactive.LocalProactive
@@ -196,7 +197,9 @@ class PhoneRealTest {
 
     @Test
     fun 걸기를_누른_카드는_통화_진행을_보이고_거기서_끊는다() {
-        fun detail(status: String) = server.on("GET", "/v1/phone-calls/p1", """{"phoneCall":{"id":"p1","label":"바른치과","status":"$status","practice":false,"number":"02-1234-5678"},"lines":[]}""")
+        val said = listOf("pickle" to "안녕하세요", "other" to "네 치과입니다", "pickle" to "예약하려고요", "other" to "몇 시요")
+            .mapIndexed { i, (who, text) -> """{"seq":${i + 1},"speaker":"$who","text":"$text"}""" }.joinToString(",")
+        fun detail(status: String, lines: String = "") = server.on("GET", "/v1/phone-calls/p1", """{"phoneCall":{"id":"p1","label":"바른치과","status":"$status","practice":false,"number":"02-1234-5678","calledAt":${if (status == "queued") "null" else "\"2026-03-02T05:00:01.000Z\""}},"lines":[$lines]}""")
         detail("queued")
         // 번호와 만든 때가 같은 통화가 있어도 카드에 전화 id 가 없으면 잇지 않는다.
         server.on("GET", "/v1/phone-calls", """{"phoneCalls":[{"id":"p1","label":"바른치과","status":"queued","practice":false,"number":"02-1234-5678","createdAt":"2026-03-02T05:00:00.010Z"}]}""")
@@ -204,8 +207,9 @@ class PhoneRealTest {
         val old = Value.Obj((state as Value.Obj).fields + mapOf("status" to Value.Str("done"), "statusText" to Value.Str("걸게요")))
         val approved = Value.Obj(old.fields + ("phoneCallId" to Value.Str("p1")))
         val events = MutableSharedFlow<ServerEvent.Proactive>(extraBufferCapacity = 4)
+        var opened: String? = null
         show {
-            CompositionLocalProvider(LocalProactive provides ProactiveUi(server = ProactiveServer(harness.api, harness.sessions, events))) {
+            CompositionLocalProvider(LocalProactive provides ProactiveUi(server = ProactiveServer(harness.api, harness.sessions, events)), LocalOpenPhoneRecord provides { opened = it }) {
                 androidx.compose.foundation.layout.Column(Modifier.verticalScroll(rememberScrollState())) {
                     proactiveCardFor("phone-call-card")!!(ProactiveCard(bundle, approved, "2026-03-02T05:00:00.000Z") { true })
                     proactiveCardFor("phone-call-card")!!(ProactiveCard(bundle, old, "2026-03-02T05:00:00.000Z") { true })
@@ -222,18 +226,31 @@ class PhoneRealTest {
         assertEquals(0, server.requests.count { it.path == "/v1/phone-calls" })
         change("dialing", "거는 중")
         change("waiting_owner", "답 기다림")
+        // 걸기 전에는 볼 대화가 없다.
         change("active", "통화 중")
+        detail("active", said)
+        rule.runOnIdle { events.tryEmit(ServerEvent.Proactive(2, "phone.line", buildJsonObject { put("phoneCallId", "p1") })) }
+        await("몇 시요")
+        // 카드에는 마지막 세 줄만 둔다.
+        rule.onNodeWithText("안녕하세요", substring = true).assertDoesNotExist()
+        rule.onNodeWithText("바른치과 · 네 치과입니다").assertExists()
+        rule.onNodeWithText("내 피클 · 예약하려고요").assertExists()
         shot("phone-real-card-live")
+        rule.onNodeWithText("대화 보기").performScrollTo().performClick()
+        assertEquals("p1", opened)
         rule.onNodeWithText("끊기").performScrollTo().performClick()
         awaitRequest("POST", "/v1/phone-calls/p1/end")
         change("completed", "통화 종료")
         rule.onNodeWithText("끊기").assertDoesNotExist()
+        // 끝난 뒤에는 말을 카드에 두지 않고 기록으로 가는 단추만 남긴다.
+        rule.onNodeWithText("몇 시요", substring = true).assertDoesNotExist()
+        rule.onNodeWithText("대화 보기").assertExists()
     }
 
-    private fun record(status: String, extra: String = "", rows: String = "", lines: String = "") {
+    private fun record(status: String, extra: String = "", rows: String = "", lines: String = "", detail: String = "") {
         server.on(
             "GET", "/v1/phone-calls/p1",
-            """{"phoneCall":{"id":"p1","label":"바른치과","status":"$status","practice":false,"number":"02-1234-5678","source":{"kind":"user"},"createdAt":"2026-03-02T05:00:00.000Z"$extra},
+            """{$detail"phoneCall":{"id":"p1","label":"바른치과","status":"$status","practice":false,"number":"02-1234-5678","source":{"kind":"user"},"createdAt":"2026-03-02T05:00:00.000Z"$extra},
             "rows":[{"label":"용건","value":"예약 · 검진"},{"label":"확정해도 되는 것","value":"2명"}$rows],"lines":[$lines]}""",
         )
         show { PhoneRecordScreen("p1") {} }
@@ -266,6 +283,24 @@ class PhoneRealTest {
         await("채팅에 카드를 올렸어요")
         rule.onNodeWithText("다시 걸기").assertIsNotEnabled()
         assertEquals(1, server.count("/v1/phone-calls/p1/redial"))
+    }
+
+    @Test
+    fun 걸_수_없는_번호의_기록은_까닭을_보이고_다시_걸기가_없다() {
+        record("completed", detail = """"redialBlocked":"그 번호는 걸 수 없어요.",""")
+        rule.onNodeWithText("그 번호는 걸 수 없어요.").assertExists()
+        rule.onNodeWithText("다시 걸기").assertDoesNotExist()
+        shot("phone-real-record-blocked")
+    }
+
+    @Test
+    fun 다시_걸기가_거절되면_서버의_까닭을_그대로_보인다() {
+        server.on("POST", "/v1/phone-calls/p1/redial", """{"error":{"code":"blocked_number","message":"그 번호는 걸 수 없어요."}}""", 409)
+        record("completed")
+        rule.onNodeWithText("다시 걸기").performClick()
+        await("그 번호는 걸 수 없어요.")
+        rule.onNodeWithText("보내지 못했어요", substring = true).assertDoesNotExist()
+        rule.onNodeWithText("다시 걸기").assertDoesNotExist()
     }
 
     @Test

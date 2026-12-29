@@ -134,7 +134,7 @@ describe('실제 전화 API', () => {
     const me = await user(NIGHT);
     const [from] = await h.t.db
       .insert(phoneCalls)
-      .values({ userId: me.id, practice: false, kind: 'ask', label: '빵집', purpose: '영업 확인', number: '0312345678', numberSource: 'web', sourceUrl: 'https://example.com/bakery', sourceTitle: '빵집', status: 'completed', result: { outcome: 'voicemail', agreed: 'unclear' } })
+      .values({ userId: me.id, practice: false, kind: 'ask', label: '빵집', purpose: '영업 확인', number: '0312345678', numberSource: 'web', numberHash: phoneNumberHash('0312345678', 'test-hash-key'), sourceUrl: 'https://example.com/bakery', sourceTitle: '빵집', status: 'completed', result: { outcome: 'voicemail', agreed: 'unclear' } })
       .returning();
     expect((await me.call('GET', `/v1/phone-calls/${from!.id}`)).json()).toMatchObject({
       phoneCall: { source: { kind: 'web', url: 'https://example.com/bakery', title: '빵집' } },
@@ -149,6 +149,12 @@ describe('실제 전화 API', () => {
     expect(calls.map((c) => c.status).sort()).toEqual(['awaiting_approval', 'completed']);
     expect(made[0]!.state).toMatchObject({ phoneCallId: calls.find((c) => c.status === 'awaiting_approval')!.id });
     expect((await me.call('POST', `/v1/phone-calls/${calls.find((c) => c.status === 'awaiting_approval')!.id}/redial`)).statusCode).toBe(409);
+    // 걸 수 없게 된 번호는 기록에서 까닭을 알린다.
+    const blocked = async () => (await me.call('GET', `/v1/phone-calls/${from!.id}`)).json().redialBlocked;
+    expect(await blocked()).toBeNull();
+    await blockPhoneNumber(h.t.db, from!.numberHash!, null, new Date(NIGHT));
+    expect(await blocked()).toBe((await me.call('POST', `/v1/phone-calls/${from!.id}/redial`)).json().error.message);
+    await unblockPhoneNumber(h.t.db, from!.numberHash!);
   });
 
   /** 끝난 전화에 남은 질문 카드. */

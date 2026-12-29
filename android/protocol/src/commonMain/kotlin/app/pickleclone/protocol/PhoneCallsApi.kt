@@ -42,9 +42,9 @@ data class PhoneSource(val kind: String, val url: String? = null, val title: Str
 @Serializable
 data class PhoneInfo(val label: String, val value: String)
 
-/** [rows] 는 실제 전화의 용건·조건·결과 줄. */
+/** [rows] 는 실제 전화의 용건·조건·결과 줄. [redialBlocked] 는 다시 걸 수 없는 번호의 까닭이다. */
 @Serializable
-data class PhoneCallDetail(val phoneCall: PhoneCall, val lines: List<PhoneLine> = emptyList(), val rows: List<PhoneInfo> = emptyList())
+data class PhoneCallDetail(val phoneCall: PhoneCall, val lines: List<PhoneLine> = emptyList(), val rows: List<PhoneInfo> = emptyList(), val redialBlocked: String? = null)
 
 @Serializable
 private data class PhoneApproveBody(val version: Int, val cardVersion: Int, val shareNumber: Boolean, val `when`: String)

@@ -138,7 +138,10 @@ export async function postRealPhoneResult(deps: Pick<FeatureDeps, 'db' | 'redis'
     .select()
     .from(phoneCalls)
     .where(and(eq(phoneCalls.id, job.phoneCallId), eq(phoneCalls.userId, job.userId), eq(phoneCalls.practice, false), isNull(phoneCalls.deletedAt)));
-  if (!phone || !STATUS_WORD[phone.status]) return;
+  if (!phone) return;
+  // 진행 중 알림부터 지운다. 주인이 끊은 전화는 결과 글이 여기가 아니라 API 에서 나간다.
+  if (STATUS_WORD[phone.status] || phone.status === 'cancelled') await deps.push.sendNotice?.(job.userId, { type: 'phone_live', phoneCallId: phone.id, title: '', ended: '1' });
+  if (!STATUS_WORD[phone.status]) return;
   if (phone.status === 'completed' && answersUnused(phone.kind, phone.result as PhoneResult | null)) {
     const { envs } = await deps.db.transaction((tx) => expirePhoneQuestions(tx, { userId: job.userId, phoneCallId: phone.id }));
     for (const env of envs) await publishEnvelope(deps.redis, job.userId, env);

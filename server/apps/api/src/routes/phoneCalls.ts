@@ -104,6 +104,15 @@ export function registerPhoneCallRoutes(app: FastifyInstance, ctx: AppContext): 
     return row;
   }
 
+  /** 이 번호에 다시 걸 수 없는 까닭. 걸 수 있거나 연습 전화면 null. */
+  async function redialRefusal(phone: Row): Promise<string | null> {
+    if (phone.practice) return null;
+    const checked = checkPhoneNumber(phone.number ?? '', phone.numberSource ?? 'user', ctx.calls.phoneSip?.number);
+    if (!checked.ok) return phoneBlockedText(checked.reason, checked.number);
+    const [refused] = phone.numberHash ? await db.select().from(phoneBlocks).where(eq(phoneBlocks.numberHash, phone.numberHash)).limit(1) : [];
+    return refused ? phoneBlockedText('opted_out') : null;
+  }
+
   /** 끝난 걸어 온 전화. 상대 이름은 대응한 발신의 것이다. */
   const inbound = (userId: string, id?: string) =>
     db
@@ -153,7 +162,7 @@ export function registerPhoneCallRoutes(app: FastifyInstance, ctx: AppContext): 
     }
     const phone = await own(db, userId, id);
     const lines = await db.select().from(phoneLines).where(eq(phoneLines.phoneCallId, phone.id)).orderBy(asc(phoneLines.seq));
-    return { phoneCall: toWire(phone), lines: lines.map((l) => ({ seq: l.seq, speaker: l.speaker, text: l.text, createdAt: l.createdAt.toISOString() })), rows: detailRows(phone) };
+    return { phoneCall: toWire(phone), lines: lines.map((l) => ({ seq: l.seq, speaker: l.speaker, text: l.text, createdAt: l.createdAt.toISOString() })), rows: detailRows(phone), redialBlocked: await redialRefusal(phone) };
   });
 
   route('PATCH', '/v1/phone-calls/:id', async (req, _reply, userId, id) => {
@@ -242,12 +251,8 @@ export function registerPhoneCallRoutes(app: FastifyInstance, ctx: AppContext): 
     const line = ctx.calls.phoneLine;
     if (from.practice ? !on() : line !== 'sip') throw notFound();
     if (!ENDED.has(from.status)) throw new ApiError(409, 'not_ended', '끝난 전화만 다시 걸 수 있어요.');
-    if (!from.practice) {
-      const checked = checkPhoneNumber(from.number ?? '', from.numberSource ?? 'user', ctx.calls.phoneSip?.number);
-      if (!checked.ok) throw new ApiError(409, 'blocked_number', phoneBlockedText(checked.reason, checked.number));
-      const [refused] = from.numberHash ? await db.select().from(phoneBlocks).where(eq(phoneBlocks.numberHash, from.numberHash)).limit(1) : [];
-      if (refused) throw new ApiError(409, 'blocked_number', phoneBlockedText('opted_out'));
-    }
+    const blocked = await redialRefusal(from);
+    if (blocked) throw new ApiError(409, 'blocked_number', blocked);
     const at = new Date(now());
     const made = await db.transaction(async (tx) => {
       // 연달아 눌러도 카드는 하나다.

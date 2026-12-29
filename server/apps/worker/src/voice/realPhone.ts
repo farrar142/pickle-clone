@@ -1,7 +1,7 @@
 // 실제 전화의 줄: 걸기 직전 검사와 분 잡기, 아침 8시, 밤 9시, 월 한도, 60분(명세 14 §7·§10).
 // INVITE 와 통화는 음성 에이전트가 한다.
-import { and, asc, eq, inArray, isNull, lt, ne, notInArray } from 'drizzle-orm';
-import { calls, phoneCalls } from '@pickle/db';
+import { and, asc, eq, inArray, isNull, lt, ne, notInArray, sql } from 'drizzle-orm';
+import { calls, cards, pendingActions, phoneCalls } from '@pickle/db';
 import {
   cancelRealPhone,
   closeCall,
@@ -19,9 +19,11 @@ import {
 import {
   CALL_LIMITS,
   isPhoneNight,
+  PHONE_REAL_CALL_CARD_REF,
   PHONE_NIGHT_CARD_TEXT,
   PHONE_NOT_CONNECTED_TEXT,
   PHONE_UNAVAILABLE_TEXT,
+  REAL_PHONE_LIMITS,
   realPhoneRefusalText,
   reserveMinutes,
   type CallSettings,
@@ -88,10 +90,12 @@ export function realDialer(opts: { settings: CallSettings; queues: Pick<Queues, 
       console.warn('[worker] 전화를 걸지 못함', { error: e instanceof Error ? e.name : 'unknown' });
       return cancel(deps, job, PHONE_UNAVAILABLE_TEXT, 'failed');
     }
+    let label = '';
     const step = await deps.db.transaction(async (tx) => {
       await lockCallSlots(tx);
       const [phone] = await tx.select().from(phoneCalls).where(mine).for('update');
       if (!phone || (await mustWait(tx as FeatureDeps['db'], job, queuedAt))) return null;
+      label = phone.label;
       return startRealDial(tx, phone, config, deps.now());
     });
     if (!step) return;
@@ -106,6 +110,20 @@ export function realDialer(opts: { settings: CallSettings; queues: Pick<Queues, 
       return;
     }
     await publishEvent(deps.db, deps.redis, job.userId, 'phone.changed', { phoneCallId: job.phoneCallId, status: 'dialing' });
+    await announceLive(deps, job, label);
+  }
+
+  /** 앱 밖에서도 보이는 진행 중 알림. 누르면 「걸기」를 누른 카드로 간다. 지우는 것은 결과를 낼 때다. */
+  async function announceLive(deps: FeatureDeps, job: PhoneJob, label: string): Promise<void> {
+    const [card] = await deps.db
+      .select({ id: cards.id })
+      .from(cards)
+      .innerJoin(pendingActions, eq(cards.actionId, pendingActions.id))
+      .where(and(eq(cards.userId, job.userId), eq(cards.bundleRef, PHONE_REAL_CALL_CARD_REF), sql`${pendingActions.payload}->>'phoneCallId' = ${job.phoneCallId}`))
+      .limit(1);
+    const data = { type: 'phone_live' as const, phoneCallId: job.phoneCallId, title: PUSH_TITLE, body: `${label}에 전화하고 있어요`, ...(card ? { cardId: card.id } : {}) };
+    // 늦게 닿는 알림은 버린다. 통화는 `maxMinutes` 를 넘지 않는다.
+    await deps.push.sendNotice?.(job.userId, data, { ttlMs: REAL_PHONE_LIMITS.maxMinutes * 60_000 });
   }
 
   async function sweep(deps: FeatureDeps): Promise<void> {

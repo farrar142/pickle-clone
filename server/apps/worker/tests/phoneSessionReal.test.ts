@@ -354,6 +354,8 @@ describe('ARS·사서함·거절', () => {
     expect(c.line.digits).toEqual(['1']);
     await c.leave();
     await running;
+    // 누른 번호는 대화 기록에 한 줄로 남는다.
+    expect(await c.said()).toContain('pickle:(1번 누름)');
   });
 
   it('음성 사서함이면 아무 말 없이 끊는다', async () => {
@@ -1290,7 +1292,7 @@ describe('통화 중 빈틈', () => {
     await c.say(heard);
     // 상대의 대답을 기다리지 않는다.
     await c.waitLine('가능할까요?');
-    expect((await pickleSaid(c)).slice(0, 2)).toEqual([GREETING, '진료 예약 부탁드려요.']);
+    expect((await pickleSaid(c)).slice(0, 3)).toEqual(['(1번 누름)', GREETING, '진료 예약 부탁드려요.']);
     expect(asked).toBe(checks);
     await c.leave();
     await running;

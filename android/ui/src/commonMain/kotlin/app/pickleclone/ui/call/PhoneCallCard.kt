@@ -14,6 +14,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.text.style.TextOverflow
+import app.pickleclone.designsystem.ButtonKind
+import app.pickleclone.designsystem.PickleButton
 import app.pickleclone.designsystem.Text
 import app.pickleclone.interpreter.BundleAction
 import app.pickleclone.interpreter.BundleView
@@ -22,7 +25,9 @@ import app.pickleclone.designsystem.PickleTheme
 import app.pickleclone.protocol.ApiResult
 import app.pickleclone.protocol.PhoneCall
 import app.pickleclone.protocol.endPhoneCall
-import app.pickleclone.protocol.phoneCall
+import app.pickleclone.protocol.PhoneCallDetail
+import app.pickleclone.protocol.PhoneLine
+import app.pickleclone.protocol.phoneCallDetail
 import androidx.compose.runtime.mutableIntStateOf
 import app.pickleclone.protocol.answerAction
 import app.pickleclone.protocol.approvePhoneCall
@@ -34,7 +39,9 @@ import app.pickleclone.ui.proactive.ProactiveCard
 import app.pickleclone.ui.resources.Res
 import app.pickleclone.ui.resources.card_band_permission
 import app.pickleclone.ui.resources.connect_dismiss_failed
+import app.pickleclone.ui.resources.peer_mine
 import app.pickleclone.ui.resources.phone_dial_failed
+import app.pickleclone.ui.resources.phone_record_open
 import app.pickleclone.ui.resources.phone_request_failed
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
@@ -42,6 +49,7 @@ import org.jetbrains.compose.resources.StringResource
 
 private const val SHARE_NUMBER = "shareNumber"
 private const val REAL_CARD_VERSION = 3
+private const val CARD_LINES = 3
 
 /** `phone-call-card`: 전화 허락 카드. 연습(명세 07 §8)과 실제(명세 14 §6.4)가 같은 이름의 번들이다. */
 @Composable
@@ -145,27 +153,35 @@ internal fun PhoneCallCard(card: ProactiveCard) {
         )
         failed?.let { Text(stringResource(it), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
         progress?.call?.let { call ->
+            val live = isLivePhone(call.status)
+            // 통화 중에는 방금 오간 말 몇 줄을 보인다. 전부는 기록에 있다.
+            if (live) progress.lines.takeLast(CARD_LINES).forEach { line ->
+                val who = if (line.speaker == "pickle") stringResource(Res.string.peer_mine) else call.name
+                Text("$who · ${line.text}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
+            val open = LocalOpenPhoneRecord.current
+            if (open != null && (live || call.calledAt != null)) PickleButton(stringResource(Res.string.phone_record_open), { open(call.id) }, kind = ButtonKind.Text)
             PhoneStopButton(call.status, !progress.busy) { if (card.armed()) progress.stop() }
             if (progress.failed) Text(stringResource(Res.string.phone_request_failed), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
         }
     }
 }
 
-private class CardCall(val call: PhoneCall?, val busy: Boolean, val failed: Boolean, val stop: () -> Unit)
+private class CardCall(val call: PhoneCall?, val lines: List<PhoneLine>, val busy: Boolean, val failed: Boolean, val stop: () -> Unit)
 
 @Composable
 private fun rememberCardCall(id: String): CardCall? {
     val server = LocalProactive.current.server ?: return null
     val scope = rememberCoroutineScope()
-    var call by remember(id) { mutableStateOf<PhoneCall?>(null) }
+    var detail by remember(id) { mutableStateOf<PhoneCallDetail?>(null) }
     var version by remember(id) { mutableIntStateOf(0) }
     var busy by remember(id) { mutableStateOf(false) }
     var failed by remember(id) { mutableStateOf(false) }
     ReloadOnPhoneEvents(server, id, version) {
-        val r = server.sessions.authorized { server.api.phoneCall(it, id) }
-        if (r is ApiResult.Ok) call = r.value
+        val r = server.sessions.authorized { server.api.phoneCallDetail(it, id) }
+        if (r is ApiResult.Ok) detail = r.value
     }
-    return CardCall(call, busy, failed) {
+    return CardCall(detail?.phoneCall, detail?.lines.orEmpty(), busy, failed) {
         if (!busy) {
             busy = true
             failed = false
