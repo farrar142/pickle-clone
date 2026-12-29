@@ -25,6 +25,8 @@ import app.pickleclone.designsystem.Text
 import app.pickleclone.protocol.LoginButton
 import app.pickleclone.ui.resources.Res
 import app.pickleclone.ui.resources.error_access_denied
+import app.pickleclone.ui.resources.error_birth_invalid
+import app.pickleclone.ui.resources.error_offensive
 import app.pickleclone.ui.resources.error_invalid_pickle_name
 import app.pickleclone.ui.resources.error_invalid_profile
 import app.pickleclone.ui.resources.error_invite_closed
@@ -60,6 +62,9 @@ internal fun errorText(error: UiError): String = stringResource(
         UiError.LoginFailed -> Res.string.error_login_failed
         UiError.InvalidProfile -> Res.string.error_invalid_profile
         UiError.InvalidPickleName -> Res.string.error_invalid_pickle_name
+        UiError.Offensive -> Res.string.error_offensive
+        // 나이는 [ProfileScreen] 이 세는 수를 넣어 따로 보인다.
+        UiError.Underage -> Res.string.error_birth_invalid
         UiError.SaveFailed -> Res.string.error_save_failed
     },
 )

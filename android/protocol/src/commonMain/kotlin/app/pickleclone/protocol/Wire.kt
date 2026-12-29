@@ -46,13 +46,20 @@ data class RedeemResponse(
 data class TokenPair(val accessToken: String, val refreshToken: String, val expiresIn: Int = 0)
 
 @Serializable
-data class ApiErrorBody(val code: String, val message: String = "", val currentStep: String? = null)
+data class ApiErrorBody(val code: String, val message: String = "", val currentStep: String? = null, val minAge: Int? = null)
 
 @Serializable
 data class ErrorEnvelope(val error: ApiErrorBody)
 
 @Serializable
-data class MeUser(val id: String, val name: String? = null, val birthDate: String? = null)
+data class MeUser(
+    val id: String,
+    val name: String? = null,
+    val birthDate: String? = null,
+    val country: String? = null,
+    /** null 이면 값을 바꾸는 API 가 없는 옛 서버다. */
+    val birthLocked: Boolean? = null,
+)
 
 @Serializable
 data class MePickle(val name: String? = null, val autonomy: String? = null, val readyAt: String? = null)
@@ -73,7 +80,7 @@ data class AutonomyRequest(val autonomy: String)
 data class TermsRequest(val termsVersion: String)
 
 @Serializable
-data class ProfileRequest(val name: String, val birthDate: String)
+data class ProfileRequest(val name: String, val birthDate: String, val country: String? = null)
 
 @Serializable
 data class PickleNameRequest(val name: String)

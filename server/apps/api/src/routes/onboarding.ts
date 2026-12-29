@@ -4,6 +4,7 @@ import { pickles, users } from '@pickle/db';
 import type { AppContext } from '../app.js';
 import { requireAuth } from '../auth.js';
 import { ApiError, sendError } from '../http.js';
+import { assertOldEnough, birthLocked, cleanBirthDate, cleanCountry, cleanName, countryOf, invalid, zoneOf } from '../profile.js';
 
 /** users.onboarding_step 의 순서. 가입 직후는 terms. */
 export const ONBOARDING_STEPS = ['terms', 'profile', 'pickle_name', 'setting', 'autonomy', 'done'] as const;
@@ -12,21 +13,10 @@ export type OnboardingStep = (typeof ONBOARDING_STEPS)[number];
 /** 지금 약관 판. 약관 본문이 바뀌면 앱의 TERMS_VERSION 과 함께 올린다. */
 export const TERMS_VERSION = '2026-12-21';
 
-const invalid = (message: string) => new ApiError(400, 'invalid_request', message);
-
 function cleanText(v: unknown, max: number): string | null {
   if (typeof v !== 'string') return null;
   const t = v.trim();
   return t.length >= 1 && t.length <= max ? t : null;
-}
-
-/** YYYY-MM-DD 이고 실제 있는 날짜이며 오늘 이전일 때만. */
-function cleanBirthDate(v: unknown, nowMs: number): string | null {
-  if (typeof v !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(v)) return null;
-  const d = new Date(`${v}T00:00:00Z`);
-  if (Number.isNaN(d.getTime()) || d.toISOString().slice(0, 10) !== v) return null;
-  if (d.getUTCFullYear() < 1900 || d.getTime() > nowMs) return null;
-  return v;
 }
 
 export function registerOnboardingRoutes(app: FastifyInstance, ctx: AppContext): void {
@@ -43,7 +33,7 @@ export function registerOnboardingRoutes(app: FastifyInstance, ctx: AppContext):
     const [u] = await db.select().from(users).where(eq(users.id, userId)).limit(1);
     const [p] = await db.select().from(pickles).where(eq(pickles.userId, userId)).limit(1);
     return {
-      user: { id: u!.id, name: u!.name, birthDate: u!.birthDate },
+      user: { id: u!.id, name: u!.name, birthDate: u!.birthDate, country: u!.country, birthLocked: birthLocked(u!.birthDate, countryOf(u!.country, zoneOf(req, u!.timezone)), now(), zoneOf(req, u!.timezone)) },
       pickle: p ? { name: p.name, autonomy: p.autonomy, readyAt: p.readyAt } : null,
       onboardingStep: u!.onboardingStep,
       settings: { notifyTaskDone: u!.notifyTaskDone, notifyPeer: u!.notifyPeer },
@@ -64,23 +54,35 @@ export function registerOnboardingRoutes(app: FastifyInstance, ctx: AppContext):
   });
 
   app.post('/v1/onboarding/profile', { preHandler: auth }, async (req, reply) => {
-    const b = (req.body ?? {}) as { name?: unknown; birthDate?: unknown };
-    const name = cleanText(b.name, 50);
-    const birthDate = cleanBirthDate(b.birthDate, now());
-    if (!name) return sendError(reply, invalid('이름을 입력해 주세요.'));
-    if (!birthDate) return sendError(reply, invalid('생년월일(YYYY-MM-DD)을 확인해 주세요.'));
+    const b = (req.body ?? {}) as { name?: unknown; birthDate?: unknown; country?: unknown };
     const userId = req.auth!.userId;
+    let values: { name: string; birthDate: string; country: string | null };
+    try {
+      const [u] = await db.select({ timezone: users.timezone }).from(users).where(eq(users.id, userId)).limit(1);
+      const zone = zoneOf(req, u!.timezone);
+      // `country` 를 안 보내는 옛 앱은 비워 둔다.
+      values = { name: cleanName(b.name, 40, '이름을 입력해 주세요.'), birthDate: cleanBirthDate(b.birthDate, now(), zone), country: b.country === undefined || b.country === null ? null : cleanCountry(b.country) };
+      assertOldEnough(values.birthDate, countryOf(values.country, zone), now(), zone);
+    } catch (e) {
+      if (e instanceof ApiError) return sendError(reply, e);
+      throw e;
+    }
     const [row] = await db
       .update(users)
-      .set({ name, birthDate, onboardingStep: 'pickle_name' })
+      .set({ ...values, onboardingStep: 'pickle_name' })
       .where(and(eq(users.id, userId), eq(users.onboardingStep, 'profile')))
       .returning({ step: users.onboardingStep });
     return row ? { onboardingStep: row.step } : mismatch(reply, userId);
   });
 
   app.post('/v1/onboarding/pickle-name', { preHandler: auth }, async (req, reply) => {
-    const name = cleanText((req.body as { name?: unknown } | null)?.name, 20);
-    if (!name) return sendError(reply, invalid('피클 이름을 입력해 주세요.'));
+    let name: string;
+    try {
+      name = cleanName((req.body as { name?: unknown } | null)?.name, 20, '피클 이름을 입력해 주세요.');
+    } catch (e) {
+      if (e instanceof ApiError) return sendError(reply, e);
+      throw e;
+    }
     const userId = req.auth!.userId;
     // 단계 전이와 피클 생성을 한 트랜잭션으로. 조건부 UPDATE 가 이겨야만 만든다(동시·중복 호출은 한 쪽만).
     const won = await db.transaction(async (tx) => {

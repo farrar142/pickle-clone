@@ -1,6 +1,11 @@
 package app.pickleclone.ui.proactive
 
 import app.pickleclone.ui.BackHandler
+import app.pickleclone.ui.LocalAccountProfile
+import app.pickleclone.ui.basics.AccountEditor
+import app.pickleclone.ui.basics.AccountField
+import app.pickleclone.ui.resources.pickle_profile_name
+import androidx.compose.runtime.produceState
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -34,12 +39,17 @@ import org.jetbrains.compose.resources.stringResource
 fun PickleProfile(pickleName: String, onBack: () -> Unit, voiceReady: Boolean = true) {
     var schedules by rememberSaveable { mutableStateOf(false) }
     var voices by rememberSaveable { mutableStateOf(false) }
+    var renaming by rememberSaveable { mutableStateOf(false) }
+    val account = LocalAccountProfile.current
+    // 값을 바꾸는 API 가 없는 옛 서버에는 「이름」 줄이 없다.
+    val editable by produceState(false, account) { value = account?.load() != null }
     val featureOn = serverFeatureOn()
     val voice = rememberVoiceChoice(voiceReady)
     val back = {
         when {
             schedules -> schedules = false
             voices -> voices = false
+            renaming -> renaming = false
             else -> onBack()
         }
     }
@@ -50,10 +60,13 @@ fun PickleProfile(pickleName: String, onBack: () -> Unit, voiceReady: Boolean = 
             SchedulesScreen(back)
         } else if (voices) {
             SubPage(stringResource(Res.string.voice_title), back) { VoiceList(voice) }
+        } else if (renaming) {
+            SubPage(stringResource(Res.string.pickle_profile_name), back) { AccountEditor(AccountField.PickleName.name) { renaming = false } }
         } else {
             SubPage(pickleName, back) {
                 Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
                     PickleDisc(PickleTheme.sizes.pickleLg, Modifier.align(Alignment.CenterHorizontally).padding(vertical = PickleTheme.spacing.lg))
+                    if (editable) ListRow(stringResource(Res.string.pickle_profile_name), detail = pickleName, onClick = { renaming = true }, trailing = { Chevron() })
                     if (voice.offered) VoiceRow(voice.label) { voices = true }
                     if (featureOn) ListRow(stringResource(Res.string.schedules_title), onClick = { schedules = true }, trailing = { Chevron() })
                 }
