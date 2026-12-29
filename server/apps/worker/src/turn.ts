@@ -27,6 +27,8 @@ import {
   CARD_MISSED_TEXT,
   cardRecordText,
   claimsCard,
+  asksPress,
+  NO_OPEN_CARD_NOTE,
   suggestTaskTitle,
   titleSource,
   SYSTEM_BODY_FLAG,
@@ -48,7 +50,7 @@ import {
 } from '@pickle/agent';
 import { PERMISSION_CARD_REF, TAKEOVER_CARD_REF, TASK_CARD_REF, VAULT_CARD_REF, isPeerCardRef, PHONE_NIGHT_CARD_TEXT, quotableText, saidText } from '@pickle/protocol';
 import type { VaultCardState } from '@pickle/vault';
-import { clearPending, createTaskCard, markPending, patchCard, postMessage, publishStatus, STATUS_TTL_SECONDS, waitNonePending, type PeerDeps, type PermissionCardState, type TaskCardState } from '@pickle/events';
+import { clearPending, createTaskCard, hasOpenPhoneCard, markPending, patchCard, postMessage, publishStatus, STATUS_TTL_SECONDS, waitNonePending, type PeerDeps, type PermissionCardState, type TaskCardState } from '@pickle/events';
 import type { ChatDeps } from './chat.js';
 import { confirmedAppointments } from './appointments.js';
 import { peerRecords } from './peerHistory.js';
@@ -254,6 +256,8 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
         let claimed = false;
         /** 이번 차례에 카드를 만들었거나 움직인 도구가 있다. */
         const cardMade = () => moved || spokenFor.some((r) => r.ok && r.noticed);
+        /** 낼 말이 없는 카드를 가리킨다: 올렸다고 하거나, 열린 카드가 없는데 「걸기」를 누르라고 한다. */
+        const untrueCard = async (text: string) => claimsCard(text) || (asksPress(text) && !(await hasOpenPhoneCard(db, userId)));
         const answered = () => db.update(messages).set({ body: sql`${messages.body} || ${JSON.stringify({ answered: { settings: true } })}::jsonb` }).where(eq(messages.id, messageId));
         /** 그만둔 것이 있다: 함께 시킨 새 일의 제목은 앞의 부탁까지 본다. */
         let cancelled = false;
@@ -270,7 +274,7 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
           const feature = await loadChatTools(opts.features, { userId, messageId, userText: quotable, marks: toolMarks });
           marks = joinMarks(marks, feature.marks);
           Object.assign(toolMarks, marks);
-          const notes = [...(feature.running ? [`켜 둔 것: ${feature.running.join(', ') || '없음'}`] : []), ...(askedCard ? [CARD_MISSED_NOTE] : [])];
+          const notes = [...(feature.running ? [`켜 둔 것: ${feature.running.join(', ') || '없음'}`] : []), ...(askedCard ? [(await hasOpenPhoneCard(db, userId)) ? CARD_MISSED_NOTE : NO_OPEN_CARD_NOTE] : [])];
           const step = await runAgentStep({
             router,
             system: buildSystemPrompt({ ...(opts.peer ? { peer } : {}), appointments, userName: u.name ?? '사용자', pickleName: state.pickleName, activeTasks: active, computer: opts.computerQueue !== undefined, autonomy: state.autonomy, rules: state.rules, records: state.records, addresses: state.addresses, done: await doneWork(db, userId), settingTools: true, waiting: state.waiting, running, lateAnswers, connected: feature.connected, guides: feature.guides, ...(opts.vault ? { vault: { secrets: await vaultSecrets(db, userId), turn: opts.computerQueue !== undefined } } : {}) }),
@@ -290,7 +294,7 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
             continue;
           }
           // 도구 없이 카드를 올렸다고 하면 한 번 다시 시킨다. 그래도면 못 올렸다고 알린다.
-          if (step.calls.length === 0 && !cardMade() && claimsCard(step.text)) {
+          if (step.calls.length === 0 && !cardMade() && (await untrueCard(step.text))) {
             if (!askedCard) {
               askedCard = true;
               console.warn(JSON.stringify({ level: 'warn', event: 'turn_card_claim_retry', messageId, retries: 1 }));
@@ -392,7 +396,7 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
           running = idle();
         }
         text = said || (fallbackOf(spokenFor) ?? '');
-        if (!cardMade() && (claimed || claimsCard(text))) text = CARD_MISSED_TEXT;
+        if (!cardMade() && (claimed || (await untrueCard(text)))) text = CARD_MISSED_TEXT;
         if (!text && moved) return;
         if (!text && smallTalk && !settingsRun) text = '별말씀을요.';
         // `set_*` 를 실행한 차례는 빈 답이 정상이다(말풍선 없음).

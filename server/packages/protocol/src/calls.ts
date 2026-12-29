@@ -161,6 +161,19 @@ export interface PhoneTerms {
   times?: string[];
   /** 시간은 상관없다(실제 전화). */
   anyTime?: boolean;
+  /** 날짜마다 시각이 다를 때. 있으면 `dates` 는 이 날짜들이고 위의 `date`·시각 칸은 비어 있다(실제 전화). */
+  slots?: PhoneSlot[];
+}
+
+export type PhoneSlot = { date: string } & Pick<PhoneTerms, 'time' | 'timeTo' | 'timeFrom' | 'times' | 'anyTime'>;
+
+/** [date] 하루의 조건. 날짜마다 다른 시각이 없으면 그대로다. */
+export function termsOn(t: PhoneTerms, date?: string): PhoneTerms {
+  if (!t.slots?.length) return t;
+  const out: PhoneTerms = { ...t, ...(t.slots.find((s) => s.date === date) ?? t.slots[0]!) };
+  delete out.slots;
+  delete out.dates;
+  return out;
 }
 
 /** 뭉뚱그려 말한 때의 범위(실제 전화). */
@@ -172,7 +185,8 @@ export const PHONE_PERIODS = {
 } as const satisfies Record<string, readonly [string, string]>;
 
 /** 조건에 시각에 관한 말이 있는가. */
-export const hasTimeTerm = (t: PhoneTerms): boolean => !!(t.time || t.timeTo || t.timeFrom || t.times?.length || t.anyTime);
+export const hasTimeTerm = (t: PhoneTerms): boolean =>
+  t.slots?.length ? t.slots.every((s) => hasTimeTerm(s)) : !!(t.time || t.timeTo || t.timeFrom || t.times?.length || t.anyTime);
 
 /** 조건의 시각을 글로. 카드와 통화의 말이 같은 값을 쓰고, 범위를 잇는 말만 다르다. */
 export function phoneTimeTerm(t: PhoneTerms, range: (from: string, to: string) => string): string {

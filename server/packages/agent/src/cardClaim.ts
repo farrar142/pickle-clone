@@ -17,15 +17,19 @@ export const CARD_MISSED_NOTE = '이번 차례에는 카드를 만든 도구가 
 
 export const claimsCard = (text: string): boolean => CLAIM.test(text);
 
+/** 「걸기」를 눌러 달라는 말. 열린 전화 카드가 없으면 누를 것이 없다. */
+export const asksPress = (text: string): boolean => /걸기[」"']?\s*(?:버튼)?\s*(?:을|를)?\s*(?:눌러\s?(?:주|줘)|눌러 ?보)/.test(text);
+export const NO_OPEN_CARD_NOTE = '지금 열려 있는 전화 카드가 없다. 전화 부탁이면 phone_call 을 다시 불러 새로 올린다. 버튼을 눌러 달라고 하지 않는다.';
+
 /** 앞선 알림 말풍선을 모델 이력에 실을 때의 줄. 알림 글을 그대로 실으면 모델이 도구 없이 옮겨 쓴다. */
 export const cardRecordText = (kind: '전화' | '연습 전화' | '화면'): string => `[기록] 도구를 불러 ${kind} 카드가 떴다(알림은 서버가 냈다). 새 부탁은 도구를 다시 불러야 카드가 뜬다.`;
 
 /** 흘려 내는 글을 문장째 보고, 카드를 올렸다는 문장은 내지 않는다. */
-export function cardClaimGate(emit: (chunk: string) => void): { push(chunk: string): void; end(): void; claimed(): boolean } {
+export function cardClaimGate(emit: (chunk: string) => void, untrue: (sentence: string) => boolean = claimsCard): { push(chunk: string): void; end(): void; claimed(): boolean } {
   let held = '';
   let claimed = false;
   const out = (sentence: string) => {
-    if (claimsCard(sentence)) claimed = true;
+    if (untrue(sentence)) claimed = true;
     else if (sentence) emit(sentence);
   };
   return {
