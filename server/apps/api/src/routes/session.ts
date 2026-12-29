@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { and, eq, gt, isNull } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { authTickets, devices, sessions, users, type Db } from '@pickle/db';
-import { publishSessionCut } from '@pickle/events';
+import { disableCalendarDevice, publishSessionCut } from '@pickle/events';
 import type { LoginMethod } from '@pickle/protocol';
 import type { AppContext } from '../app.js';
 import { requireAuth } from '../auth.js';
@@ -41,8 +41,9 @@ export async function issueSession(ctx: AppContext, userId: string, device: Devi
     if (!existing) {
       await tx.insert(devices).values({ id: deviceId, userId, model, appVersion, lastSeenAt: at });
     } else if (existing.userId !== userId) {
-      // 같은 기기에 다른 사람이 로그인했다: 기기를 넘기고, 앞사람의 세션·푸시 토큰은 버린다.
+      // 같은 기기에 다른 사람이 로그인했다: 기기를 넘기고, 앞사람의 세션·푸시 토큰·휴대폰 캘린더는 버린다.
       await tx.update(devices).set({ userId, model, appVersion, fcmToken: null, lastSeenAt: at }).where(eq(devices.id, deviceId));
+      await disableCalendarDevice(tx, existing.userId, deviceId);
     } else {
       await tx.update(devices).set({ model, appVersion, lastSeenAt: at }).where(eq(devices.id, deviceId));
     }

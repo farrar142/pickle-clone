@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import { Redis } from 'ioredis';
 import { calendarDevices, deviceRequests, sessions } from '@pickle/db';
-import { askCalendarDevices, eventChannel, requestDevice, touchCalendarDevice, type DeviceDeps } from '@pickle/events';
+import { answerDeviceRequest, askCalendarDevices, eventChannel, requestDevice, touchCalendarDevice, type DeviceDeps } from '@pickle/events';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { appPair, bearer, createHarness, login, newInvite, newSession, testConfig, type Harness, type Session } from './helpers.js';
 
@@ -45,14 +45,13 @@ const enable = (s: Phone, deviceId: string = s.deviceId) =>
 /** 한 사용자가 휴대폰 두 대로 로그인한다. */
 async function twoPhones(): Promise<[Phone, Phone]> {
   const sub = `two-${randomUUID()}`;
-  const phone = async (): Promise<Phone> => {
-    const { verifier, challenge } = appPair();
-    const { ticket } = await login(h, { challenge, sub, inviteToken: (await newInvite(h)).token });
-    const deviceId = randomUUID();
-    const r = await h.app.inject({ method: 'POST', url: '/v1/auth/ticket/redeem', payload: { ticket, appVerifier: verifier, device: { id: deviceId, model: 'Pixel', appVersion: '1.0' } } });
-    return { ...r.json<Session>(), deviceId };
-  };
-  return [await phone(), await phone()];
+  return [await signIn(sub), await signIn(sub)];
+}
+async function signIn(sub: string, deviceId: string = randomUUID()): Promise<Phone> {
+  const { verifier, challenge } = appPair();
+  const { ticket } = await login(h, { challenge, sub, inviteToken: (await newInvite(h)).token });
+  const r = await h.app.inject({ method: 'POST', url: '/v1/auth/ticket/redeem', payload: { ticket, appVerifier: verifier, device: { id: deviceId, model: 'Pixel', appVersion: '1.0' } } });
+  return { ...r.json<Session>(), deviceId };
 }
 
 describe('기기 요청', () => {
@@ -119,6 +118,20 @@ describe('기기 요청', () => {
     await off();
     expect(replies).toEqual([404, 404, 400, 204]);
   });
+
+  it('받았다고 적혔는데 알림이 사라지면 잠깐 뒤 답 없음으로 끝낸다', async () => {
+    const s = await newSession(h);
+    const userId = s.user.id;
+    // 답을 적은 API 가 알리기 전에 죽은 것과 같다.
+    const mute = { publish: async () => 0 } as unknown as Redis;
+    let taken = '';
+    const off = await watch(userId, async (r) => {
+      taken = await answerDeviceRequest(h.t.db, mute, { userId, deviceId: s.deviceId, requestId: r.requestId, ok: true, result: {}, now: new Date(h.clock.now) });
+    });
+    expect(await requestDevice(deps(200), { userId, deviceId: s.deviceId, kind: 'calendar.read', params: {} })).toEqual({ status: 'no_answer' });
+    await off();
+    expect(taken).toBe('ok');
+  });
 });
 
 describe('캘린더를 켠 기기', () => {
@@ -142,6 +155,17 @@ describe('캘린더를 켠 기기', () => {
     expect((await requestDevice(deps(200), { userId, deviceId: s.deviceId, kind: 'calendar.read', params: {} })).status).toBe('no_answer');
     await off();
     expect(await h.t.db.select().from(calendarDevices).where(eq(calendarDevices.userId, userId))).toEqual([]);
+  });
+
+  it('같은 휴대폰에 다른 계정이 들어오면 앞 계정은 더 시키지 않고, 새 계정이 켠다', async () => {
+    const before = await signIn(`before-${randomUUID()}`);
+    await enable(before);
+    const after = await signIn(`after-${randomUUID()}`, before.deviceId);
+    const read = (userId: string) => askCalendarDevices(deps(30), { userId, kind: 'calendar.read', params: {} });
+    expect(await read(before.user.id)).toEqual({ status: 'no_device' });
+    expect((await enable(after)).statusCode).toBe(204);
+    const [row] = await h.t.db.select().from(calendarDevices).where(eq(calendarDevices.deviceId, after.deviceId));
+    expect(row!.userId).toBe(after.user.id);
   });
 
   it('마지막으로 말을 보낸 기기에 시키고, 읽기는 답이 없으면 다른 기기에 한 번 더 시킨다', async () => {
