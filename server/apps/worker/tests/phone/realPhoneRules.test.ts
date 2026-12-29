@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { asksToWait, asksWho, canConfirm, cardAnswer, cardValues, canPress, fixWeekdays, koreaDate, parseValues, readBackText, spokenTerms, isCheckAck, offersAgree, asksOtherTimeOnly, refusesOnly, Confirmation, hasAnnounceMarker, isHello, isTransfer, mergeProposed, realResult, offersCardTime } from '@pickle/core/phone/realRules.js';
 import { asksForNumber, callbackWords } from '@pickle/core/phone/realRules.js';
 import { realResultMessage, type RealResultInput } from '@pickle/core/phone/realPhoneResult.js';
-import { missingTermsQuestion, parseRealPhoneCall } from '@pickle/core/phone/realPhoneTools.js';
+import { checkRealPhoneCall, missingTermsQuestion, parseRealPhoneCall, unsayableText } from '@pickle/core/phone/realPhoneTools.js';
 
 const book = { date: '2027-01-02', time: '15:00', timeTo: '17:00', people: 2 };
 const ok = { date: '2027-01-02', time: '16:00', people: 2 };
@@ -34,6 +34,30 @@ describe('확정 허용 범위', () => {
     expect(mergeProposed(terms, { items: '김밥 15줄 포장' }).items).toBe('김밥 15줄 포장');
     // 날짜마다 시각이 달라도 품목은 하나다.
     expect(parseRealPhoneCall({ kind: 'book', contact: '미용실', purpose: '예약', terms: { items: '커트만', slots: [{ date: '2027-01-02', time: '15:00' }, { date: '2027-01-03', time: '16:00' }] } })!.terms.items).toBe('커트만');
+  });
+
+  it('품목을 목록으로 보내면 한 줄로 받는다', () => {
+    const book = (items: unknown) => ({ kind: 'book', contact: '꽃집', purpose: '주문', terms: { date: '2027-01-09', time: '17:00', items } });
+    expect(parseRealPhoneCall(book(['장미 20송이']))!.terms.items).toBe('장미 20송이');
+    expect(parseRealPhoneCall(book(['커트', '', '염색']))!.terms.items).toBe('커트, 염색');
+    expect(unsayableText(book(['장미', '비밀번호 1234']))).toContain('비밀번호는');
+    expect([['장미', 20], ['가'.repeat(30), '나'.repeat(30)], { name: '장미' }].map((v) => parseRealPhoneCall(book(v)))).toEqual([null, null, null]);
+  });
+
+  it.each([
+    [{ kind: 'order' }, 'kind', 'format'],
+    [{ contact: '○○○' }, 'contact', 'format'],
+    [{ purpose: '' }, 'purpose', 'missing'],
+    [{ terms: { time: '3시' } }, 'terms.time', 'format'],
+    [{ terms: { 'secret 010-0000-0000': 1 } }, 'terms.(unknown)', 'unknown_key'],
+    [{ terms: { items: '가'.repeat(41) } }, 'terms.items', 'too_long'],
+    [{ terms: { time: '15:00', anyTime: true } }, 'terms.anyTime', 'conflict'],
+    [{ terms: { time: '15:00', timeTo: '14:00' } }, 'terms.timeTo', 'order'],
+    [{ terms: { slots: [{ date: '2027-01-02', time: '3시' }] } }, 'terms.slots.time', 'format'],
+    [{ existing: { people: 2 } }, 'existing.people', 'unknown_key'],
+    [{ disclose: ['비밀번호 1234'] }, 'disclose', 'secret'],
+  ])('%j 를 거절하면 칸과 까닭을 짚는다', (patch, field, why) => {
+    expect(checkRealPhoneCall({ kind: 'book', contact: '분식', purpose: '포장 예약', ...patch })).toEqual({ bad: { field, why } });
   });
 
   it.each([
