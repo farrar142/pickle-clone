@@ -9,7 +9,7 @@ import { loadPhoneSettings, realPhoneResultText, type PhoneCallKind, type PhoneR
 import type { DialRequest, DialResult, PhoneLine, RoomSession } from '@pickle/voice';
 import { LoopbackTransport, StubSpeechToText, StubTextToSpeech } from '@pickle/voice/testing';
 import { PhraseCache, runCall, type AgentDeps } from '../src/voice/agent.js';
-import { HELLO_CHECK_TEXT, HOLD_TEXT, IDENTITY_TEXT, REAL_BYE_TEXT, REAL_CHECK_TEXT, REAL_LATER_TEXT, REAL_WAIT_TEXT, realGreeting, REFUSED_TEXT, SAY_AGAIN_TEXT, TIME_UP_TEXT, whoText } from '../src/voice/realCall.js';
+import { HELLO_CHECK_TEXT, HOLD_TEXT, IDENTITY_TEXT, REAL_BYE_TEXT, REAL_CHECK_TEXT, REAL_LATER_TEXT, REAL_WAIT_TEXT, realGreeting, REFUSED_TEXT, SAY_AGAIN_TEXT, TIME_UP_TEXT } from '../src/voice/realCall.js';
 import type { PhoneSessionDeps } from '../src/voice/phoneSession.js';
 import { realResultMessage } from '../src/voice/realPhoneResult.js';
 import { BLOCKED_TEXT } from '../src/voice/text.js';
