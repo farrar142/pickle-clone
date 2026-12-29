@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { automationCondition, automationTitle, checkEveryText, endsText, parsePeriod } from '../src/index.js';
+import { automationCondition, automationTitle, checkEveryText, endsText, nextCycleAt, parsePeriod, parseSwitchAt, spokenTitle } from '../src/index.js';
 
 const HOUR = 3_600_000;
 /** 서울 2026-12-24(목) 14:00. */
@@ -60,5 +60,50 @@ describe('부탁한 말이 그대로 읽히는 조건과 이름', () => {
 
   it('지켜보기의 뜻 조건을 보인다', () => {
     expect(automationCondition({ type: 'web', url: 'https://school.example.com/notice', watch: 'items', about: '장학금 관련만' })).toBe('school.example.com · 새 글이 올라오면(장학금 관련만)');
+  });
+});
+
+describe('정한 때에 다시 켜기·끄기의 때 읽기', () => {
+  const at = (text: string) => parseSwitchAt(text, 'Asia/Seoul', NOW)?.toISOString() ?? null;
+  const iso = (s: string) => new Date(s).toISOString();
+
+  it('시각·날·기간을 그곳의 시각으로 읽고, 날만 말하면 그날 0시다', () => {
+    expect(at('내일 아침 9시에')).toBe(iso('2026-12-25T00:00:00Z'));
+    expect(at('저녁 6시에')).toBe(iso('2026-12-24T09:00:00Z'));
+    expect(at('6시에')).toBe(iso('2026-12-24T09:00:00Z'));
+    expect(at('오전 9시에')).toBe(iso('2026-12-25T00:00:00Z'));
+    expect(at('월요일부터')).toBe(iso('2026-12-27T15:00:00Z'));
+    expect(at('내일 아침에')).toBe(iso('2026-12-24T23:00:00Z'));
+    expect(at('1시간 뒤에')).toBe(iso('2026-12-24T06:00:00Z'));
+    expect(at('30분 있다가')).toBe(iso('2026-12-24T05:30:00Z'));
+    expect(at('3일 동안')).toBe(iso('2026-12-27T05:00:00Z'));
+    expect(at('내일까지')).toBe(iso('2026-12-25T14:59:00Z'));
+  });
+
+  it('되풀이하는 말과 못 알아듣는 말은 때가 아니다', () => {
+    for (const text of ['매일 밤 11시에', '평일마다 9시에', '나중에', '이번 달 말에']) expect(at(text)).toBeNull();
+  });
+});
+
+describe('요일을 뺀 주기와 낱말 제외, 위쪽 기준', () => {
+  it('뺀 요일의 회차는 건너뛰고 간격의 격자는 지킨다', () => {
+    const trigger = { type: 'cycle' as const, every: 'hours' as const, hours: 5, exceptDays: [6, 0] };
+    // 금 23:00(서울) 다음 회차는 토·일을 지나 월 01:00.
+    const from = new Date('2026-12-25T14:00:00Z');
+    expect(nextCycleAt(trigger, 'Asia/Seoul', from, from).toISOString()).toBe('2026-12-27T16:00:00.000Z');
+  });
+
+  it('조건 한 줄', () => {
+    expect(automationCondition({ type: 'cycle', every: 'hours', hours: 2, exceptDays: [6, 0] })).toBe('2시간마다(주말 빼고)');
+    expect(automationCondition({ type: 'cycle', every: 'hours', hours: 3, exceptDays: [2, 4] })).toBe('3시간마다(화·목 빼고)');
+    expect(automationCondition({ type: 'calendar', when: 'changed', words: [], except: ['회식'] })).toBe('일정(「회식」 빼고)이 새로 잡히거나 바뀌면');
+    expect(automationCondition({ type: 'calendar', when: 'before', minutes: 30, words: ['회의'], except: ['주간', '점심'] })).toBe('회의 일정(「주간」·「점심」 빼고) 30분 전');
+    expect(automationCondition({ type: 'web', url: 'https://fx.example.com/usd', watch: 'price', above: 1400 })).toBe('fx.example.com · 1,400원 위로 올라가면');
+  });
+
+  it('요일을 뺀 주기의 이름은 빼는 말 없이 짓는다', () => {
+    const trigger = { type: 'cycle' as const, every: 'hours' as const, hours: 2, exceptDays: [6, 0] };
+    expect(automationTitle(trigger, '주말 빼고 2시간마다 물 마시라고 알려줘')).toBe('물 마시라고 알려줘');
+    expect(spokenTitle('물 마시기', '2시간마다 주말은 빼고 물 마시라고 알려줘', trigger)).toBe('물 마시기');
   });
 });

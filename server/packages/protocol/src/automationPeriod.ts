@@ -97,6 +97,53 @@ export function endsText(endsAt: Date, timeZone: string, now: Date): string {
   return `${sameDay ? time : `${date} ${time}`}까지`;
 }
 
+/** 되풀이를 말한 것. 다시 켜기·끄기는 한 번만 정한다. */
+const REPEATED = /매일|매주|매달|날마다|마다|평일/;
+const PART_CLOCK: Record<string, string> = { 새벽: '새벽 6시', 아침: '아침 8시', 오전: '오전 9시', 점심: '낮 12시', 낮: '낮 12시', 오후: '오후 1시', 저녁: '저녁 6시', 밤: '밤 9시' };
+
+/**
+ * 다시 켜거나 멈출 때: 「내일 아침 9시에」「월요일부터」「1시간 뒤」「3일 동안」. 알아듣지 못하거나 되풀이하는 말이면 null.
+ * 날만 말하면 그날 0시(「…까지」는 23:59)다. 지난 시각도 그대로 돌려준다.
+ */
+export function parseSwitchAt(text: string, timeZone: string, now: Date): Date | null {
+  let said = text.replace(/\s+/g, ' ').trim();
+  if (REPEATED.test(said)) return null;
+  said = said.replace(/(분|시간|일|주일|주)( ?반)? ?(?:있다가?|이따가?|후에?|뒤에?)/, '$1$2 뒤까지');
+  // 「오늘은 꺼 줘」는 오늘까지다.
+  said = said.replace(/^오늘(?: ?하루)?(?: ?종일)?(?:은|만| ?동안)?$/, '오늘까지');
+  const until = /까지$/.test(said);
+  said = said.replace(/(?: ?(?:에는|에|부터|쯤|께|까지))+$/, '');
+  const spanned = SPAN.test(said) || SPAN_DAYS.test(said);
+  if (spanned || /(?:뒤|후)$/.test(said)) {
+    const span = parsePeriod(spanned ? said : `${said}까지`, timeZone, now);
+    return span && 'forMs' in span ? new Date(now.getTime() + span.forMs) : null;
+  }
+  said = said
+    .replace(/((?:이번|다음) ?주)(?! ?[월화수목금토일]요일)/, until ? '$1' : '$1 월요일')
+    .replace(/주말/, until ? '주말' : '토요일')
+    .replace(/(오늘|내일|모레|요일|일)(?:에|부터)(?= )/, '$1')
+    .replace(/점심(?= ?\d)/, '낮')
+    .replace(/(새벽|아침|오전|점심|낮|오후|저녁|밤)(?! ?\d)/, (part) => PART_CLOCK[part]!);
+  const found = parsePeriod(`${said}까지`, timeZone, now);
+  if (!found || !('at' in found)) return null;
+  let at = Date.parse(found.at);
+  const clock = /\d ?시|자정/.test(said);
+  if (!clock && !until) at -= DAY - MINUTE;
+  // 날을 말하지 않은 지난 시각은 다음에 오는 그 시각이다.
+  if (clock && !/오늘|내일|모레|요일|월 ?\d/.test(said)) {
+    const step = /새벽|아침|오전|낮|오후|저녁|밤/.test(said) ? DAY : DAY / 2;
+    while (at <= now.getTime()) at += step;
+  }
+  return new Date(at);
+}
+
+/** 「오후 6:00」「12월 28일」. 다시 켜기·끄기의 때를 적는다. */
+export function switchText(at: Date, timeZone: string, now: Date): string {
+  const wall = wallTime(at, timeZone);
+  if (wall.getUTCHours() === 0 && wall.getUTCMinutes() === 0) return `${wall.getUTCMonth() + 1}월 ${wall.getUTCDate()}일`;
+  return endsText(at, timeZone, now).replace(/까지$/, '');
+}
+
 const UNTIL_ALL = new RegExp(UNTIL.source, 'g');
 /** 「까지」 뒤가 지켜보는 일이면 끝나는 때다. 「6시까지 온 메일」의 「까지」는 아니다. */
 const WATCHING = /^(?:만| ?(?:\d+ ?(?:분|시간)마다 ?)?(?:(?:새 )?(?:메일|일정)(?:을|를)? ?)?(?:확인|체크|지켜|감시|봐))/;

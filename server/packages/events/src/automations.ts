@@ -10,6 +10,7 @@ import {
   cycleRunsPerDay,
   nextCycleAt,
   pageLabel,
+  switchText,
   usesInstruction,
   withoutStaleSchedule,
   type AutomationAction,
@@ -18,6 +19,7 @@ import {
   type AutomationPatch,
   type AutomationTrigger,
   type ConnectProvider,
+  type MailTopic,
   type WireAutomation,
   type WireAutomationRun,
 } from '@pickle/protocol';
@@ -43,10 +45,13 @@ export function watchedPage(a: Pick<AutomationRecord, 'trigger' | 'watchState'>)
   return t.type === 'web' ? pageLabel(t.url, pageNameOf(a)) : undefined;
 }
 
-/** 조건 한 줄. 끝나는 때가 있으면 덧붙인다(앞 앱도 그대로 보인다). */
+/** 조건 한 줄. 끝나는 때와 다시 켜거나 멈출 때가 있으면 덧붙인다(앞 앱도 그대로 보인다). */
 export function conditionText(a: Pick<AutomationRecord, 'trigger' | 'options'>, timeZone: string, now: Date): string {
-  const { endsAt } = optionsOf(a);
-  return [automationCondition(triggerOf(a)), ...(endsAt ? [endsText(new Date(endsAt), timeZone, now)] : [])].join(' · ');
+  const { endsAt, resumeAt, pauseAt } = optionsOf(a);
+  const at = (iso: string) => switchText(new Date(iso), timeZone, now);
+  // 이른 것부터 적는다.
+  const switches = [...(resumeAt ? [[resumeAt, '에 다시 켜요']] : []), ...(pauseAt ? [[pauseAt, '에 멈춰요']] : [])].sort((x, y) => x[0]!.localeCompare(y[0]!)).map(([iso, what]) => `${at(iso!)}${what}`);
+  return [automationCondition(triggerOf(a)), ...switches, ...(endsAt ? [endsText(new Date(endsAt), timeZone, now)] : [])].join(' · ');
 }
 
 export function toWireAutomation(a: AutomationRecord, timeZone: string, now: Date): WireAutomation {
@@ -70,7 +75,7 @@ export function toWireAutomation(a: AutomationRecord, timeZone: string, now: Dat
     version: a.version,
     ringAtNight: optionsOf(a).ringAtNight,
     ...(t.type === 'cycle' ? { cycle: t.every === 'weekdays' ? { every: t.every, time: t.time } : { every: t.every, hours: t.hours } } : {}),
-    ...(t.type === 'web' ? { url: t.url, ...(t.below !== undefined ? { below: t.below } : {}) } : {}),
+    ...(t.type === 'web' ? { url: t.url, ...(t.below !== undefined ? { below: t.below } : {}), ...(t.above !== undefined ? { above: t.above } : {}) } : {}),
   };
 }
 
@@ -205,6 +210,35 @@ async function lockMine(tx: DbExecutor, userId: string, id: string): Promise<{ r
   return { row, timezone: user.timezone };
 }
 
+/** 대화에서만 고치는 조건(명세 11 §4). 준 것만 바꾸고 `topics: []` 은 지운다. */
+export interface TriggerEdit {
+  from?: string[];
+  topics?: MailTopic[];
+  words?: string[];
+  except?: string[];
+  minutes?: number;
+  exceptDays?: number[];
+}
+
+function edited(trigger: AutomationTrigger, edit: TriggerEdit): AutomationTrigger {
+  const set = <T extends object>(t: T, key: string, list: unknown[] | undefined): T => {
+    if (list === undefined) return t;
+    const next: Record<string, unknown> = { ...(t as Record<string, unknown>), [key]: list };
+    if (list.length === 0) delete next[key];
+    return next as T;
+  };
+  switch (trigger.type) {
+    case 'mail':
+      return set({ ...trigger, ...(edit.from ? { from: edit.from } : {}) }, 'topics', edit.topics);
+    case 'calendar':
+      return set({ ...trigger, ...(edit.words ? { words: edit.words } : {}), ...(edit.minutes !== undefined && trigger.when === 'before' ? { minutes: edit.minutes } : {}) }, 'except', edit.except);
+    case 'cycle':
+      return trigger.every === 'hours' ? set(trigger, 'exceptDays', edit.exceptDays) : trigger;
+    default:
+      return trigger;
+  }
+}
+
 /** 고치기·멈추기·다시 켜기. 다시 켜면 기준을 새로 잡는다. 멈추면 아직 돌지 않는 실행을 취소한다. */
 /** 그 주소를 덮는 저장 로그인의 「한 번 실패하면 멈춤」 표시를 지운다. */
 async function unblockLoginsTx(tx: DbExecutor, userId: string, url: string): Promise<void> {
@@ -214,7 +248,21 @@ async function unblockLoginsTx(tx: DbExecutor, userId: string, url: string): Pro
   if (ids.length > 0) await tx.delete(loginBlocks).where(and(eq(loginBlocks.userId, userId), inArray(loginBlocks.itemId, ids)));
 }
 
-export async function updateAutomation(db: Db, redis: Redis, o: Omit<AutomationPatch, 'version'> & { userId: string; id: string; version?: number; period?: AutomationPeriod | null }, now: Date): Promise<AutomationRecord> {
+export type AutomationUpdate = Omit<AutomationPatch, 'version'> & {
+  userId: string;
+  id: string;
+  version?: number;
+  period?: AutomationPeriod | null;
+  edit?: TriggerEdit;
+  repeat?: AutomationOptions['repeat'];
+  /** 다시 켜거나 멈출 때. `state` 를 함께 주면 앞서 정한 때는 지우고 이것만 남긴다. */
+  resumeAt?: Date;
+  pauseAt?: Date;
+};
+
+export const PAST_SWITCH_TEXT = '그 시각은 이미 지났어요. 언제로 할지 다시 말해 주세요.';
+
+export async function updateAutomation(db: Db, redis: Redis, o: AutomationUpdate, now: Date): Promise<AutomationRecord> {
   const saved = await db.transaction(async (tx) => {
     const { row, timezone } = await lockMine(tx, o.userId, o.id);
     if (o.version !== undefined && o.version !== row.version) throw new ScheduleError('version');
@@ -234,6 +282,18 @@ export async function updateAutomation(db: Db, redis: Redis, o: Omit<AutomationP
     if (o.below !== undefined) {
       if (trigger.type !== 'web' || trigger.watch !== 'price' || !(o.below > 0)) throw new ScheduleError('invalid');
       trigger = { ...trigger, below: o.below };
+      delete trigger.above;
+      set.trigger = trigger;
+    }
+    if (o.above !== undefined) {
+      if (trigger.type !== 'web' || trigger.watch !== 'price' || !(o.above > 0)) throw new ScheduleError('invalid');
+      trigger = { ...trigger, above: o.above };
+      delete trigger.below;
+      delete trigger.dropOnly;
+      set.trigger = trigger;
+    }
+    if (o.edit) {
+      trigger = edited(trigger, o.edit);
       set.trigger = trigger;
     }
     const before = triggerOf(row);
@@ -249,12 +309,21 @@ export async function updateAutomation(db: Db, redis: Redis, o: Omit<AutomationP
     }
     // 앞 시각이 남은 글이 말풍선과 작업에 그대로 나가지 않게 한다.
     if (before.type === 'cycle' && trigger.type === 'cycle') instruction = withoutStaleSchedule(instruction, before, trigger);
-    if (instruction !== row.instruction) {
-      set.instruction = instruction;
-      // 할 일을 새로 말한 것이 아니면 지어 둔 이름은 남긴다.
-      if (o.instruction !== undefined || row.title.startsWith(automationTitle(before, row.instruction))) set.title = await freeTitle(tx, o.userId, automationTitle(trigger, instruction), row.id);
+    if (instruction !== row.instruction) set.instruction = instruction;
+    // 할 일을 새로 말한 것이 아니면 지어 둔 이름은 남긴다. 조건에서 지은 이름은 조건을 따라간다.
+    const renamed = o.edit && automationTitle(trigger, instruction) !== automationTitle(before, row.instruction);
+    if ((instruction !== row.instruction || renamed) && (o.instruction !== undefined || row.title.startsWith(automationTitle(before, row.instruction)))) set.title = await freeTitle(tx, o.userId, automationTitle(trigger, instruction), row.id);
+    const options: AutomationOptions = { ...optionsOf(row), ...(o.ringAtNight !== undefined ? { ringAtNight: o.ringAtNight } : {}), ...(o.repeat ? { repeat: o.repeat } : {}) };
+    if (o.state !== undefined) {
+      delete options.resumeAt;
+      delete options.pauseAt;
     }
-    const options: AutomationOptions = { ...optionsOf(row), ...(o.ringAtNight !== undefined ? { ringAtNight: o.ringAtNight } : {}) };
+    for (const key of ['resumeAt', 'pauseAt'] as const) {
+      const at = o[key];
+      if (!at) continue;
+      if (!(at.getTime() > now.getTime())) throw new ScheduleError('past', PAST_SWITCH_TEXT);
+      options[key] = at.toISOString();
+    }
     // 기한을 고치거나 다시 켜면 마감 중이던 것을 처음부터 다시 본다.
     if (o.period !== undefined || o.state !== undefined) {
       delete options.closing;
@@ -268,7 +337,8 @@ export async function updateAutomation(db: Db, redis: Redis, o: Omit<AutomationP
     if (resumed && options.endsAt && Date.parse(options.endsAt) <= now.getTime()) throw new ScheduleError('past', PAST_PERIOD_TEXT);
     // 연결이 없으면 켜도 다음 확인에서 다시 멈춘다.
     if (resumed && (await missingConnection(tx, o.userId, trigger, row.action))) throw new ScheduleError('disconnected');
-    if (state === 'on' && (resumed || o.cycle !== undefined)) {
+    const recycled = o.cycle !== undefined || o.edit?.exceptDays !== undefined;
+    if (state === 'on' && (resumed || recycled)) {
       await assertOnRoom(tx, o.userId, { cyclePerDay: cycleRunsPerDay(trigger), schedule: false }, row.id);
       set.nextCheckAt = firstCheckAt(trigger, timezone, now);
     }
@@ -282,7 +352,9 @@ export async function updateAutomation(db: Db, redis: Redis, o: Omit<AutomationP
       await skipNewEventsTx(tx, row.id);
     }
     // 값을 새로 정하면 지금 조건부터 다시 본다. 켜져 있으면 다음 확인을 기다리지 않는다.
-    if (o.below !== undefined) Object.assign(set, { baselineAt: null, watchState: kept, ...(state === 'on' ? { nextCheckAt: now } : {}) });
+    if (o.below !== undefined || o.above !== undefined) Object.assign(set, { baselineAt: null, watchState: kept, ...(state === 'on' ? { nextCheckAt: now } : {}) });
+    // 일정의 조건을 고치면 다음 간격을 기다리지 않고 본다.
+    if (o.edit && trigger.type === 'calendar' && state === 'on' && !resumed) set.nextCheckAt = now;
     // 로그인 때문에 멈춘 지켜보기를 사용자가 다시 켜면 한 번 더 로그인해 볼 수 있다.
     if (resumed && trigger.type === 'web' && (row.pausedReason === 'login' || row.pausedReason === 'code')) await unblockLoginsTx(tx, o.userId, trigger.url);
     const [updated] = await tx.update(automations).set(set).where(eq(automations.id, row.id)).returning();

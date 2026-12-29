@@ -2,7 +2,7 @@
 import { and, asc, eq, inArray, isNotNull, isNull, lt, lte, ne, notExists, or, sql } from 'drizzle-orm';
 import { logFailure } from '@pickle/agent';
 import { automationEvents, automations, automationUsage, connections, scheduleRuns, users } from '@pickle/db';
-import { cancelAutomationRunsTx, lockScheduleOwner, optionsOf, postMessage, publishEvent, triggerOf, UNFINISHED_RUNS, watchedPage } from '@pickle/events';
+import { cancelAutomationRunsTx, lockScheduleOwner, optionsOf, postMessage, publishEvent, ScheduleError, triggerOf, UNFINISHED_RUNS, updateAutomation, watchedPage } from '@pickle/events';
 import { CHECK_EVERY, endsText, MISS_AFTER_MS, nextCycleAt, type AutomationPausedReason, type AutomationWaiting } from '@pickle/protocol';
 import type { AutomationJob } from '@pickle/queues';
 import type { FeatureDeps } from '../feature.js';
@@ -108,6 +108,38 @@ async function setWaiting(deps: FeatureDeps, a: AutomationRow, waiting: Automati
 
 const onWhere = and(eq(automations.state, 'on'), isNull(automations.deletedAt));
 const triggerType = sql<string>`${automations.trigger}->>'type'`;
+
+/** 정한 때가 된 것을 다시 켜거나 멈춘다. 말풍선만 내고 폰은 울리지 않는다. */
+async function applySwitches(deps: FeatureDeps): Promise<void> {
+  const now = deps.now();
+  const reached = (key: 'resumeAt' | 'pauseAt') => sql`(${automations.options}->>${sql.raw(`'${key}'`)})::timestamptz <= ${now.toISOString()}::timestamptz`;
+  const due = await deps.db
+    .select()
+    .from(automations)
+    .where(and(isNull(automations.deletedAt), or(and(eq(automations.state, 'paused'), reached('resumeAt')), and(eq(automations.state, 'on'), reached('pauseAt')))))
+    .limit(CLAIM_BATCH);
+  for (const a of due) {
+    const on = a.state === 'paused';
+    const { resumeAt, pauseAt } = optionsOf(a);
+    const later = on ? pauseAt : resumeAt;
+    const say = (text: string) => postMessage(deps.db, deps.redis, { userId: a.userId, role: 'pickle', kind: 'text', body: { text: `자동화 「${a.title}」\n${text}`, automationId: a.id }, clientId: `automation-switch:${a.id}:${a.version}`, ...markColumns(automationMarks(a)) });
+    try {
+      // 함께 정해 둔 다른 쪽 때는 남긴다.
+      const other = later && Date.parse(later) > now.getTime() ? { [on ? 'pauseAt' : 'resumeAt']: new Date(later) } : {};
+      await updateAutomation(deps.db, deps.redis, { userId: a.userId, id: a.id, version: a.version, state: on ? 'on' : 'paused', ...other }, now);
+      await say(on ? '말씀하신 때가 돼서 다시 켰어요.' : '말씀하신 때가 돼서 멈췄어요.');
+    } catch (e) {
+      if (!(e instanceof ScheduleError)) {
+        logFailure('automation_switch_failed', { automationId: a.id }, e);
+        continue;
+      }
+      if (e.code === 'version' || e.code === 'not_found') continue;
+      await deps.db.update(automations).set({ options: sql`${automations.options} - 'resumeAt'`, version: a.version + 1 }).where(and(eq(automations.id, a.id), eq(automations.version, a.version)));
+      await say(`다시 켜지 못했어요. ${e.code === 'disconnected' ? '연결이 없어요. 다시 연결한 뒤 ‘다시 켜 줘’라고 해 주세요.' : e.message}`);
+      await updated(deps, a);
+    }
+  }
+}
 
 /** 때가 된 주기: 회차를 신호로 적고 다음 때로 옮긴다. */
 async function claimCycles(deps: FeatureDeps): Promise<void> {
@@ -380,6 +412,7 @@ async function shutOff(deps: FeatureDeps): Promise<void> {
 export async function sweepAutomations(deps: FeatureDeps, o: { enabled: boolean; watchers: readonly Watcher[] }): Promise<void> {
   if (!o.enabled) return shutOff(deps);
   await retire(deps);
+  await applySwitches(deps);
   await startClosing(deps);
   await claimCycles(deps);
   for (const w of o.watchers) {
