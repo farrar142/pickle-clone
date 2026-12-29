@@ -1488,4 +1488,19 @@ describe('고를 것이 없는 물음', () => {
     expect((await c.said()).filter((l) => l === `pickle:${OTHER}`)).toHaveLength(1);
     expect(await c.read()).toMatchObject({ status: 'completed', result: { outcome: 'not_done', agreed: 'no' } });
   });
+
+  it('모델이 가게에 직접 다른 때를 물은 뒤에도 또 안 된다고 하면 모델을 기다리지 않고 끝낸다', async () => {
+    const ASK = '다른 시간이나 날짜가 있을까요?';
+    const c = await setup({ model: (last) => (/다른 시간도|들려줄 수 없/.test(last) ? aside('가게가 두 번 거절했다.') : textReply(last.includes('그날은') ? ASK : OPENING)) });
+    const { running } = await c.greeted();
+    await c.say('네');
+    await c.waitLine(OPENING);
+    await c.say('죄송하지만 그날은 예약이 어렵습니다');
+    await c.waitLine(ASK);
+    await c.say('죄송해요. 다른 시간도 예약이 어려워요.');
+    await Promise.race([running, c.waitLine(SAY_AGAIN_TEXT)]);
+    expect(await c.said()).not.toContain(`pickle:${SAY_AGAIN_TEXT}`);
+    await running;
+    expect(await c.read()).toMatchObject({ status: 'completed', result: { outcome: 'not_done', agreed: 'no' } });
+  });
 });

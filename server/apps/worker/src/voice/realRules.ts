@@ -234,6 +234,16 @@ export function asksOtherTimeOnly(kind: PhoneCallKind, question: string, terms: 
   return OTHER_TIME.test(question) && REFUSAL.test(heard) && !asksQuestion(heard);
 }
 
+/** 다른 때가 있는지 묻는 말. */
+export const asksOtherTime = (text: string): boolean => OTHER_TIME.test(text) && asksQuestion(text);
+
+/** 된다는 쪽의 말이 섞였다. 안 된다는 말 뒤에 제안이 붙을 수 있다. */
+const OFFER = /(?<!안 ?)(돼|되는|됩니다|되세요)|(?<!불)가능(?![^.!?]{0,8}없)|괜찮|있(어요|습니다|는데|긴)|대신|밖에|어때|어떠/;
+
+/** 제안·물음 없이 안 된다고만 한다. */
+export const refusesOnly = (heard: string): boolean =>
+  REFUSAL.test(heard) && !asksQuestion(heard) && !OFFER.test(heard) && !NAMED_WHEN.test(heard) && !MONEY.test(heard);
+
 /** 확인해 보겠다거나 기다려 달라는 말뿐인 문장. 주인에게 물을 때는 서버가 한 번만 한다. */
 export const isCheckAck = (sentence: string): boolean =>
   sentence.length <= 40 && !/\d/.test(sentence) && (/(확인|여쭤|여쭈어|물어).*(볼게|보겠|드릴게|올게)/.test(sentence) || /^(네[,.]? )?(잠시|잠깐)만.{0,16}$/.test(sentence));

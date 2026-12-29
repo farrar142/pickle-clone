@@ -2,7 +2,7 @@ import { buildRealPhoneContext } from '@pickle/agent';
 // 실제 전화의 서버 판정과 결과 글(명세 14 §8·§11). 순수 함수만 본다.
 import { phoneWhen, realPhoneRows, type PhoneTerms } from '@pickle/protocol';
 import { describe, expect, it } from 'vitest';
-import { asksToWait, asksWho, canConfirm, canPress, fixWeekdays, koreaDate, parseValues, readBackText, spokenTerms, isCheckAck, offersAgree, asksOtherTimeOnly, Confirmation, hasAnnounceMarker, isHello, isTransfer, mergeProposed, realResult } from '../src/voice/realRules.js';
+import { asksToWait, asksWho, canConfirm, canPress, fixWeekdays, koreaDate, parseValues, readBackText, spokenTerms, isCheckAck, offersAgree, asksOtherTimeOnly, refusesOnly, Confirmation, hasAnnounceMarker, isHello, isTransfer, mergeProposed, realResult } from '../src/voice/realRules.js';
 import { realResultMessage, type RealResultInput } from '../src/voice/realPhoneResult.js';
 import { missingTermsQuestion, parseRealPhoneCall } from '../src/voice/realPhoneTools.js';
 
@@ -302,6 +302,21 @@ describe('고를 것이 없는 「다른 때로 할까요」', () => {
   ] as const)('%s', (_, kind, question, proposed, heard, expected) => {
     expect(asksOtherTimeOnly(kind, question, { date: '2027-01-02', time: '15:00' }, proposed, heard)).toBe(expected);
   });
+});
+
+describe('안 된다고만 한 답', () => {
+  it.each([
+    ['죄송해요. 다른 시간도 예약이 어려워요.', true],
+    ['다른 때도 없어요', true],
+    ['그것도 안 돼요', true],
+    ['가능한 시간이 없어요', true],
+    ['그날은 어렵고 5시는 돼요', false],
+    ['이번 주는 꽉 찼고 다음 주는 가능해요', false],
+    ['점심은 힘든데 저녁은 괜찮아요', false],
+    ['그 시간밖에 안 돼요', false],
+    ['없는데, 저녁은 어떠세요?', false],
+    ['예약금 없이는 안 돼요', false],
+  ])('%s', (heard, expected) => expect(refusesOnly(heard)).toBe(expected));
 });
 
 describe('용건 밖의 것', () => {
