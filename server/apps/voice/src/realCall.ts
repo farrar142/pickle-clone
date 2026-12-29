@@ -140,6 +140,8 @@ const ASK_DIFFERENTLY = '[차례] 상대가 짧게만 답했습니다. 물은 �
 const LAST_ASK = '[차례] 더 묻지 않습니다. 들은 것으로 end_call 을 부르고, 답을 못 들었으면 outcome 을 not_done 으로 합니다.';
 const ASK_REPHRASED_TEXT = '방금 여쭌 것, 한 번만 더 알려 주실 수 있을까요?';
 const CANCEL_REPHRASED_TEXT = '취소가 되는 건지 한 번만 더 여쭤봐도 될까요?';
+/** 정해진 말로도 잇지 못해 끝낼 때의 결과. */
+const GIVEN_UP = { outcome: 'not_done', agreed: 'unclear' };
 /** 묻는 전화·취소에서 우리가 묻는 차례의 상한. */
 const QUESTION_TURNS_MAX = 4;
 
@@ -726,6 +728,22 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
     };
   }
 
+  /**
+   * 모델이 낼 말을 못 만들었을 때 잇는 정해진 말. 같은 말을 되풀이하지 않는다:
+   * 처음에는 잇는 말, 곧이어 또 그러면 남은 용건을 다시 묻고, 그래도 그러면 null(다시 연락하겠다고 하고 끝낸다).
+   */
+  function stopgap(heard: string, why: 'aside' | 'no_say' | 'out_of_terms'): string | null {
+    // 왜 모델의 말 대신 정해진 말이 나갔는지만 남긴다.
+    console.warn(JSON.stringify({ event: 'voice_phone_stopgap', phoneCallId, why }));
+    const when = isBookingKind(kind) ? spokenTerms({ ...terms, name: undefined, anyTime: false }) : '';
+    const again = kind === 'cancel' ? CANCEL_REPHRASED_TEXT : when ? `다시 여쭐게요. ${when} 가능할까요?` : ASK_REPHRASED_TEXT;
+    const last = transcript.findLast((l) => l.speaker === 'pickle')?.text;
+    if (last === again) return null;
+    if (last === GO_ON_TEXT || last === QUESTION_LIMIT_TEXT) return again;
+    return asksQuestion(heard) ? QUESTION_LIMIT_TEXT : GO_ON_TEXT;
+  }
+  const laterLines = () => (isBookingKind(kind) ? [REAL_LATER_TEXT, NO_BOOKING_YET_TEXT] : [REAL_LATER_TEXT]);
+
   /** 모델의 한 차례. [voice] 면 `say` 의 글만 낸다. */
   async function model(o: { instruction?: string; voice: boolean; skip?: (sentence: string) => boolean }): Promise<{ calls: Calls; spoke: boolean; cut: boolean; blocked: boolean; dropped: boolean }> {
     check();
@@ -773,7 +791,14 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
           const heard = lines.findLast((l) => l.speaker === 'other')?.text ?? '';
           const values = !confirmation.pending && kind !== 'ask' && kind !== 'tell' && (isClearYes(heard) || isVague(heard)) ? cardValues(kind, terms, existing) : null;
           if (values) calls = [{ name: CONFIRM_BACK, input: values } as Calls[number]];
-          else out.say(asksQuestion(heard) ? QUESTION_LIMIT_TEXT : GO_ON_TEXT);
+          else {
+            const next = stopgap(heard, sayTexts(again.calls).some(isAside) ? 'aside' : 'no_say');
+            if (next) out.say(next);
+            else {
+              laterLines().forEach((l) => out.say(l));
+              calls = [{ name: END_CALL, input: GIVEN_UP } as Calls[number]];
+            }
+          }
         }
       }
       const done = await out.finish(!!callOf(calls, ASK_OWNER), lines.findLast((l) => l.speaker === 'other')?.text ?? '');
@@ -1149,7 +1174,10 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
       if (transcript.at(-1)?.speaker !== 'other') return;
       const card = isBookingKind(kind) ? cardValues(kind, terms, existing) : null;
       if (card) return readBack(card);
-      return void (await speak(GO_ON_TEXT));
+      const next = stopgap(transcript.at(-1)!.text, 'out_of_terms');
+      if (next) return void (await speak(next));
+      for (const l of laterLines()) await speak(l, 'solid');
+      return finish(GIVEN_UP, true);
     }
     if (callOf(calls, END_CALL)) return finish(inputOf(calls, END_CALL), turn.spoke);
   }
