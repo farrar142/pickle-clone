@@ -2,25 +2,21 @@
 import { and, asc, count, eq, gte, inArray, isNotNull, isNull, lt, ne, notInArray } from 'drizzle-orm';
 import { logFailure } from '@pickle/agent';
 import { automationEvents, automations, scheduleRuns, users, type DbExecutor } from '@pickle/db';
-import { lockScheduleOwner, optionsOf, publishEvent, runsOfDay, triggerOf, UNFINISHED_RUNS } from '@pickle/events';
+import { lockScheduleOwner, optionsOf, publishEvent, runsOfDay, UNFINISHED_RUNS } from '@pickle/events';
 import { MISS_AFTER_MS, wallTime } from '@pickle/protocol';
 import { callsLater } from '../contactGate.js';
 import { unusableCallText } from '../voice/storedCall.js';
 import type { FeatureDeps } from '../feature.js';
-import { markColumns, type Marks } from '../marks.js';
-import { DAILY_RUN_MAX, notifySchedule } from '../schedule/engine.js';
+import { markColumns } from '../marks.js';
+import { DAILY_RUN_MAX, notifySchedule } from '../schedule/runs.js';
 import { createRunTaskTx, openRunTask } from '../schedule/taskRun.js';
 import type { AutomationRow } from './contract.js';
+import { automationMarks, isOutsideTriggered } from './marks.js';
 import { noticeSignal } from './notices.js';
 
 /** 메일·일정·웹이 시작한 작업의 자동화마다 하루 횟수(명세 11 §6). */
 export const TRIGGERED_RUNS_PER_DAY = 5;
 const DAY = 24 * 60 * 60_000;
-
-/** 바깥 신호(메일·일정·웹)가 시작시키는가. 그 일은 오염이고 PC 로 옮기지 않는다. */
-export const isOutsideTriggered = (a: AutomationRow): boolean => triggerOf(a).type !== 'cycle';
-
-export const automationMarks = (a: AutomationRow): Marks => (isOutsideTriggered(a) ? { tainted: true, outsideAt: null } : { tainted: a.tainted, outsideAt: a.outsideAt });
 
 /** 한 번만 알리는 자동화를 끝낸다. 도는 실행은 그대로 끝난다. */
 async function endOnce(db: DbExecutor, a: AutomationRow): Promise<void> {

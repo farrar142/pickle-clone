@@ -27,6 +27,8 @@ import app.pickleclone.ui.peer.ContactsUi
 import app.pickleclone.ui.PcUi
 import app.pickleclone.storage.KeystorePhoneKey
 import app.pickleclone.storage.SharedPrefsPcStore
+import app.pickleclone.ui.Display
+import app.pickleclone.ui.SharedPrefsDisplayStore
 import app.pickleclone.storage.SharedPrefsOutboxStore
 import app.pickleclone.storage.SharedPrefsSessionStore
 import app.pickleclone.vault.BackedUpMasterKeyStore
@@ -39,6 +41,9 @@ import app.pickleclone.vault.nodeVerifier
 
 /** 화면이 돌아가도(회전 등) 로그인 진행 상태가 남도록 컨트롤러를 앱 수명에 둔다. */
 class PickleApp : Application() {
+    /** 화면 설정. 활동을 다시 만들어도 같은 것을 쓴다. */
+    val display by lazy { Display(SharedPrefsDisplayStore(this)) }
+
     private val store by lazy { SharedPrefsSessionStore(this) }
     internal val api by lazy { PickleApi(ServerConfig.BASE_URL) }
     internal val sessions by lazy { SessionManager(api, store) }

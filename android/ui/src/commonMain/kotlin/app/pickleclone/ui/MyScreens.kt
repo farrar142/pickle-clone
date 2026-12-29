@@ -2,7 +2,6 @@ package app.pickleclone.ui
 
 import app.pickleclone.ui.basics.HistoryScreen
 import app.pickleclone.ui.basics.SharingScreen
-import app.pickleclone.ui.basics.DisplayScreen
 import app.pickleclone.ui.basics.ReportScreen
 import androidx.compose.ui.platform.LocalUriHandler
 import app.pickleclone.ui.resources.history_title
@@ -140,6 +139,7 @@ private enum class MyPage(val title: StringResource, val parent: MyPage? = null)
     Permission(Res.string.my_permission),
     Account(Res.string.my_account),
     Notifications(Res.string.my_notifications),
+    Display(Res.string.my_display),
     Devices(Res.string.my_devices, Account),
     Login(Res.string.account_login, Account),
     Terms(Res.string.my_terms, Privacy),
@@ -156,11 +156,11 @@ private enum class MyPage(val title: StringResource, val parent: MyPage? = null)
     // 아직 만들지 않은 화면. [HIDDEN_UNTIL_READY] 에 두어 줄이 없다.
     History(Res.string.history_title),
     Sharing(Res.string.my_visibility),
-    Display(Res.string.my_display),
     Report(Res.string.report_title),
 }
 
 internal val MY_NOTIFICATIONS_PAGE = MyPage.Notifications.name
+internal val MY_DISPLAY_PAGE = MyPage.Display.name
 
 internal fun feedbackUri(email: String): String = "mailto:$email"
 
@@ -171,7 +171,7 @@ private val VAULT_PAGES = setOf(MyPage.ConnectedApps, MyPage.Payments, MyPage.Se
 private val PEER_PAGES = setOf(MyPage.Never, MyPage.Facts, MyPage.Blocked)
 
 /** 서버가 아직 주지 않으면 줄 자체를 숨기는 것(기능이 없던 때의 목록에 없던 줄). */
-private val HIDDEN_UNTIL_READY = setOf(MyPage.Never, MyPage.Facts, MyPage.Pcs, MyPage.MyNumber, MyPage.PhoneRecords, MyPage.History, MyPage.Sharing, MyPage.Display, MyPage.Report)
+private val HIDDEN_UNTIL_READY = setOf(MyPage.Never, MyPage.Facts, MyPage.Pcs, MyPage.MyNumber, MyPage.PhoneRecords, MyPage.History, MyPage.Sharing, MyPage.Report)
 
 /** 그 기능이 [LocalNotYet] 에 있으면 줄째 감춘다. 알림은 원격 푸시가 없어 받지 못한다. */
 private fun needs(page: MyPage): NotYet? = when (page) {
@@ -211,8 +211,8 @@ private val MY_SECTIONS: List<Pair<StringResource, List<Pair<StringResource, MyP
         Res.string.phone_my_number to MyPage.MyNumber,
         Res.string.phone_records_title to MyPage.PhoneRecords,
         Res.string.my_notifications to MyPage.Notifications,
-        Res.string.my_privacy to MyPage.Privacy,
         Res.string.my_display to MyPage.Display,
+        Res.string.my_privacy to MyPage.Privacy,
         Res.string.report_title to MyPage.Report,
     ),
 )
@@ -222,7 +222,6 @@ private val MY_UPCOMING = listOf(
     Res.string.my_usage_limit,
     Res.string.my_limit_reset,
     Res.string.my_visibility,
-    Res.string.my_display,
     Res.string.my_widget,
     Res.string.my_language,
     Res.string.my_support,
@@ -321,7 +320,6 @@ fun MyTab(
             when (p) {
                 MyPage.History -> HistoryScreen()
                 MyPage.Sharing -> SharingScreen()
-                MyPage.Display -> DisplayScreen()
                 MyPage.Report -> ReportScreen()
                 MyPage.Account -> {
                     MyRow(stringResource(Res.string.my_devices)) { page = MyPage.Devices }
@@ -349,6 +347,7 @@ fun MyTab(
                 MyPage.Terms -> Document(Res.string.terms_body)
                 MyPage.PrivacyPolicy -> Document(Res.string.privacy_body)
                 MyPage.Notifications -> NotificationPage(notifications)
+                MyPage.Display -> LocalDisplay.current?.let { DisplayPage(it) }
                 MyPage.Permission -> PermissionScreen(pickleName, permission, onTalk)
                 MyPage.ConnectedApps -> if (vault != null) ConnectedApps(vault, editing) { editing = it }
                 MyPage.Payments -> if (vault != null) DeviceLocked(stringResource(p.title), onDenied = { back() }) { PaymentMethods(vault, editing) { editing = it } }

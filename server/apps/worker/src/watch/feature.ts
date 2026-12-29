@@ -5,10 +5,10 @@ import { DEFAULT_TIME_ZONE, instantOf, wallTime } from '@pickle/protocol';
 import { eq } from 'drizzle-orm';
 import { launcherUrlOf } from '../config.js';
 import { pageReader } from './computerReader.js';
-import { automationMarks } from '../automation/dispatch.js';
+import { automationMarks } from '../automation/marks.js';
 import { takeUsage } from '../automation/usage.js';
 import type { WorkerFeature } from '../feature.js';
-import { notifySchedule } from '../schedule/engine.js';
+import { notifySchedule } from '../schedule/runs.js';
 import { pageFetcherOf } from './pageFetcher.js';
 import { webWatcher, type WatcherOptions } from './watcher.js';
 

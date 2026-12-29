@@ -20,13 +20,13 @@ import {
 } from '@pickle/events';
 import { instantOf, isMissed, MISS_AFTER_MS, parseScheduleRule } from '@pickle/protocol';
 import type { AutomationRow } from '../automation/contract.js';
-import { automationMarks } from '../automation/dispatch.js';
+import { automationMarks } from '../automation/marks.js';
 import { isQuiet, quietEnd } from '../automation/quiet.js';
 import type { FeatureDeps } from '../feature.js';
 import { actionsDone } from '../interrupt.js';
 import { ACTIVE_STATUSES, transitionTask } from '../taskState.js';
 import { stoppedText } from '../texts.js';
-import { finishRun, notifySchedule, REQUEUE_AFTER_MS } from './engine.js';
+import { finishRun, notifySchedule, REQUEUE_AFTER_MS } from './runs.js';
 import { markColumns, type Marks } from '../marks.js';
 
 /** 허락·입력·직접 조작 대기는 이만큼 지나면 만료한다(명세 06 §5). */

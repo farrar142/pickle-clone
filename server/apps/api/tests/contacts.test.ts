@@ -93,6 +93,27 @@ describe('연락처', () => {
     expect((await b.call('POST', '/v1/blocks', { contact: added.id })).statusCode).toBe(404);
   });
 
+  it('여러 명의 단계를 한 번에 옮긴다. 남의 것이 하나라도 섞이면 아무도 옮기지 않는다', async () => {
+    const [a, b, c] = [await person('가나'), await person('다라'), await person('마바')];
+    const mine = [(await add(a, b)).json().id, (await add(a, c)).json().id];
+    const theirs = (await add(b, c)).json().id;
+    const levels = async (p: Person) => (await p.call('GET', '/v1/contacts')).json().contacts.map((x: { level: string }) => x.level);
+    const version = async () => (await h.t.db.select({ v: users.shareVersion }).from(users).where(eq(users.id, a.id)))[0]!.v;
+
+    expect((await a.call('PATCH', '/v1/contacts/levels', { ids: [...mine, theirs], level: 'all' })).statusCode).toBe(404);
+    expect([await levels(a), await levels(b)]).toEqual([['stranger', 'stranger'], ['stranger']]);
+    for (const bad of [{ ids: [], level: 'all' }, { ids: mine }, { ids: mine, level: 'best' }, { level: 'all' }, { ids: ['x'], level: 'all' }]) {
+      expect((await a.call('PATCH', '/v1/contacts/levels', bad)).statusCode).toBeGreaterThanOrEqual(400);
+    }
+
+    const before = await version();
+    const res = await a.call('PATCH', '/v1/contacts/levels', { ids: [...mine, mine[0]], level: 'close' });
+    expect(res.statusCode).toBe(200);
+    expect(res.json().contacts.map((x: { id: string; level: string }) => [x.id, x.level]).sort()).toEqual(mine.map((id) => [id, 'close']).sort());
+    expect([await levels(a), await levels(b)]).toEqual([['close', 'close'], ['stranger']]);
+    expect(await version()).toBe(before + 1);
+  });
+
   it('추가 대화에서 추가하면 기다리던 용건이 이어지고, 삭제하면 다시 기다린다', async () => {
     const [a, b] = [await person('가나'), await person('다라')];
     await add(a, b);

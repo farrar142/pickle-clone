@@ -39,6 +39,7 @@ import { createPush } from '../push.js';
 import { activeTasks, answeringView, handOff, historyOf } from '../turn.js';
 import { LockBusy, UserLock } from '../userLock.js';
 import { vaultSecrets } from '../vaultInput.js';
+import { CARD_TEXT } from './cardText.js';
 import { callFeatures } from './features.js';
 import { allowedInCall, CALL_TASK_TOOLS, callControlToolSet, HANG_UP, PHONE_CALL_TOOL, STOP_CALL_TASK, stopCallTasks } from './tools.js';
 
@@ -84,7 +85,6 @@ export type CallTurn = (input: CallTurnInput) => AsyncIterable<string>;
 export const BUSY_TEXT = '잠깐만요, 채팅 답을 마저 하고 있어요.';
 export const GIVE_UP_TEXT = '잠시 뒤에 다시 말해 주세요.';
 export const STARTED_TEXT = '네, 바로 시작할게요. 화면에서 볼 수 있어요.';
-export const CARD_TEXT = '화면에 카드를 띄웠어요. 눌러 주세요.';
 export const STOPPED_TEXT = '네, 그만둘게요.';
 export const NOTHING_TO_STOP_TEXT = '이번 통화에서 맡긴 일은 없어요.';
 export const BYE_TEXT = '네, 끊을게요.';

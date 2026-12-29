@@ -23,29 +23,31 @@ internal fun pretendard(): FontFamily = FontFamily(
 )
 
 // 제목은 어절 단위로 줄을 바꾼다(「알려 주세」/「요」처럼 낱말 가운데서 끊지 않게).
-private fun style(family: FontFamily, size: Int, line: Int, weight: Int, lineBreak: LineBreak = LineBreak.Unspecified) = TextStyle(
-    fontFamily = family,
-    fontWeight = FontWeight(weight),
-    fontSize = size.sp,
-    lineHeight = line.sp,
-    letterSpacing = 0.em,
-    lineBreak = lineBreak,
-)
+private class Styles(private val family: FontFamily, private val scale: Float) {
+    fun style(size: Int, line: Int, weight: Int, lineBreak: LineBreak = LineBreak.Unspecified) = TextStyle(
+        fontFamily = family,
+        fontWeight = FontWeight(weight),
+        fontSize = (size * scale).sp,
+        lineHeight = (line * scale).sp,
+        letterSpacing = 0.em,
+        lineBreak = lineBreak,
+    )
+}
 
-internal fun pickleTypography(family: FontFamily) = Typography(
-    displaySmall = style(family, 28, 36, 800, LineBreak.Heading),
-    headlineMedium = style(family, 28, 36, 800, LineBreak.Heading),
-    headlineSmall = style(family, 22, 30, 700, LineBreak.Heading),
-    titleLarge = style(family, 22, 30, 700, LineBreak.Heading),
-    titleMedium = style(family, 17, 24, 600),
-    titleSmall = style(family, 15, 20, 600),
-    bodyLarge = style(family, 17, 26, 400),
-    bodyMedium = style(family, 15, 22, 400),
-    bodySmall = style(family, 13, 18, 400),
-    labelLarge = style(family, 15, 20, 600),
-    labelMedium = style(family, 13, 16, 600),
-    labelSmall = style(family, 11, 14, 500),
-)
+internal fun pickleTypography(family: FontFamily, scale: Float = 1f) = with(Styles(family, scale)) { Typography(
+    displaySmall = style(28, 36, 800, LineBreak.Heading),
+    headlineMedium = style(28, 36, 800, LineBreak.Heading),
+    headlineSmall = style(22, 30, 700, LineBreak.Heading),
+    titleLarge = style(22, 30, 700, LineBreak.Heading),
+    titleMedium = style(17, 24, 600),
+    titleSmall = style(15, 20, 600),
+    bodyLarge = style(17, 26, 400),
+    bodyMedium = style(15, 22, 400),
+    bodySmall = style(13, 18, 400),
+    labelLarge = style(15, 20, 600),
+    labelMedium = style(13, 16, 600),
+    labelSmall = style(11, 14, 500),
+) }
 
 /** Material 단계에 없는 글자. `PickleTheme.type.amount` 처럼 읽는다. */
 @Immutable
@@ -60,9 +62,9 @@ data class PickleType(
     val toolSelected: TextStyle,
 )
 
-internal fun pickleType(family: FontFamily) = PickleType(
-    amount = style(family, 28, 36, 700),
-    emphasis = style(family, 20, 28, 700, LineBreak.Heading),
-    tabSelected = style(family, 11, 14, 700),
-    toolSelected = style(family, 15, 20, 800),
-)
+internal fun pickleType(family: FontFamily, scale: Float = 1f) = with(Styles(family, scale)) { PickleType(
+    amount = style(28, 36, 700),
+    emphasis = style(20, 28, 700, LineBreak.Heading),
+    tabSelected = style(11, 14, 700),
+    toolSelected = style(15, 20, 800),
+) }

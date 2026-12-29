@@ -132,9 +132,11 @@ fun ChatHomeScreen(
     var contactsStart by remember { mutableStateOf<AppScreen?>(null) }
     val feedbackEmail = LocalFeedbackEmail.current
     val uris = LocalUriHandler.current
+    val display = LocalDisplay.current
     val screens = buildSet {
         if (LocalContacts.current != null) addAll(listOf(AppScreen.Contacts, AppScreen.ContactAdd, AppScreen.Invite))
         if (NotYet.Notifications !in LocalNotYet.current) add(AppScreen.Notifications)
+        if (display != null) add(AppScreen.Display)
         if (feedbackEmail != null) add(AppScreen.Feedback)
     }
     val openScreen: (AppScreen) -> Unit = { screen ->
@@ -145,6 +147,10 @@ fun ChatHomeScreen(
             }
             AppScreen.Notifications -> {
                 myStart = MY_NOTIFICATIONS_PAGE
+                tab = MainTab.My
+            }
+            AppScreen.Display -> {
+                myStart = MY_DISPLAY_PAGE
                 tab = MainTab.My
             }
             AppScreen.Feedback -> feedbackEmail?.let { runCatching { uris.openUri(feedbackUri(it)) } }

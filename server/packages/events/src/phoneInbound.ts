@@ -1,6 +1,6 @@
 // 전에 받은 걸어 온 전화의 지우기(명세 14 §9). 새로 받지 않는다.
 import { and, eq, sql } from 'drizzle-orm';
-import { events, messages, phoneInbound, phoneInboundLines, phoneUsage, type DbExecutor } from '@pickle/db';
+import { events, messages, phoneInbound, phoneInboundLines, type DbExecutor } from '@pickle/db';
 import { closeCall, type CallDeps } from './calls.js';
 
 /** 걸어 온 전화의 말풍선. */
@@ -46,15 +46,4 @@ export async function hangupInbound(deps: CallDeps, inboundIds: string[], now: n
     // 방을 못 지워도 통화는 닫혔고 voice 가 heartbeat 에서 알아차린다.
     if (row?.room) await deps.rooms?.deleteRoom(row.room).catch((e: unknown) => console.warn(JSON.stringify({ event: 'room_delete_failed', callId: id, error: e instanceof Error ? e.name : 'unknown' })));
   }
-}
-
-/** 상대가 이 사용자에게 다시 걸지 말라고 한 번호인가. 카드의 경고에만 쓰고 차단하지 않는다. */
-export async function inboundRefused(db: DbExecutor, userId: string, numberHash: string): Promise<boolean> {
-  const rows = await db
-    .select({ id: phoneInbound.id })
-    .from(phoneInbound)
-    .innerJoin(phoneUsage, eq(phoneUsage.callId, phoneInbound.id))
-    .where(and(eq(phoneInbound.userId, userId), eq(phoneInbound.refused, true), eq(phoneUsage.numberHash, numberHash)))
-    .limit(1);
-  return rows.length > 0;
 }

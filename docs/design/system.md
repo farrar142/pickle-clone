@@ -49,6 +49,17 @@
 | dangerFill / onDangerFill | `#BA1A1A` / `#FFFFFF` | `#C62F2A` / `#FFFFFF` | 끊기·종료 면 |
 | disc | `#1E6B45` | `#1E6B45` | 피클 그림의 원 |
 
+### 말풍선 색 (`BubbleColor`, bubbleMine / onBubbleMine)
+
+| 이름 | 라이트 | 다크 |
+|---|---|---|
+| 기본 | 의미 색의 bubbleMine | 의미 색의 bubbleMine |
+| 검정 | `#1B1C19` / `#FFFFFF` | `#3A3D37` / `#FFFFFF` |
+| 크림 | `#FBEBC0` / `#3A2E0A` | `#4A4022` / `#F6E7B8` |
+| 연보라 | `#E6DDF7` / `#2A1F4A` | `#43385E` / `#EADFFF` |
+| 청록 | `#00696D` / `#FFFFFF` | `#004F52` / `#B8F1F2` |
+| 분홍 | `#FADAE3` / `#4A1426` | `#5E2C3D` / `#FFD9E2` |
+
 ### 작업 단계 색·아이콘 (`TaskStage`)
 
 | 단계(status) | 아이콘 | 색 |
@@ -77,6 +88,8 @@ Pretendard Variable 1.3.9 (`res/font/pretendard_variable.ttf`, 라이선스 `ass
 | `PickleTheme.type.amount` | 28/36 | 700 | 금액 |
 | `PickleTheme.type.emphasis` | 20/28 | 700 | 카드의 강조 값 |
 | `PickleTheme.type.tabSelected` | 11/14 | 700 | 고른 탭 이름 |
+
+글씨 크기 설정(`TextSize`: 0.85·1·1.15배)은 글꼴 단계의 크기·줄 높이에 곱한다. 배율로 화면을 바꾸는 곳은 `effectiveFontScale()` 을 읽는다.
 
 ## 간격 (`PickleTheme.spacing`, 4dp 격자)
 
@@ -148,7 +161,7 @@ Pretendard Variable 1.3.9 (`res/font/pretendard_variable.ttf`, 라이선스 `ass
 | 화면 단위 오류 | `ErrorBox(text)` | |
 | 입력 칸 | `PickleField(value, onValueChange, label, error, help, enabled, singleLine, keyboardOptions, keyboardActions, showLabel, placeholder)` | 이름은 칸 위(위에 `SectionTitle` 이 있으면 `showLabel = false`). 칸 오류는 `error`: 빨간 테두리 + 아래 빨간 글. 빈 칸 안의 흐린 글은 `placeholder` |
 | 피클 그림 | `PickleDisc(size)` | |
-| 이름 아바타 | `InitialAvatar(name)` | |
+| 이름 아바타 | `InitialAvatar(name, photo)` | 사람이면 프로필 사진 크기(`PhotoSize`: 0·0.75·1·1.25·1.5배)를 따른다. 서비스 이름이면 `photo = false` |
 
 ## 아이콘
 

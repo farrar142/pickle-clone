@@ -26,6 +26,7 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text as MaterialText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -158,7 +159,8 @@ fun PickleHeader(name: String, modifier: Modifier = Modifier, status: String? = 
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(PickleTheme.spacing.sm),
         ) {
-            PickleDisc(PickleTheme.sizes.avatarSm)
+            val photo = PickleTheme.display.photo
+            if (photo != PhotoSize.Hidden) PickleDisc(PickleTheme.sizes.avatarSm * photo.scale, Modifier.testTag(PROFILE_PHOTO_TAG))
             FlowRow(horizontalArrangement = Arrangement.spacedBy(PickleTheme.spacing.sm), itemVerticalAlignment = Alignment.CenterVertically) {
                 Text(name, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.titleMedium)
                 if (status != null) {
@@ -215,7 +217,7 @@ fun BottomTabs(tabs: List<BottomTab>, selected: Int, onSelect: (Int) -> Unit, mo
             ) {
                 Icon(painterResource(if (on) tab.icon.filled else tab.icon.outlined), null, Modifier.size(sizes.icon), tint = color)
                 val density = LocalDensity.current
-                CompositionLocalProvider(LocalDensity provides Density(density.density, minOf(density.fontScale, sizes.tabLabelMaxFontScale))) {
+                CompositionLocalProvider(LocalDensity provides Density(density.density, minOf(density.fontScale, sizes.tabLabelMaxFontScale / PickleTheme.display.text.factor))) {
                     Text(tab.label, color = color, style = if (on) PickleTheme.type.tabSelected else MaterialTheme.typography.labelSmall)
                 }
             }

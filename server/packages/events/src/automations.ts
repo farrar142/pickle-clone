@@ -24,7 +24,7 @@ import {
   type WireAutomationRun,
 } from '@pickle/protocol';
 import { publishEvent } from './bus.js';
-import { CYCLE_DAILY_MAX, CYCLE_LIMIT_TEXT, INSTRUCTION_MAX, lockScheduleOwner, ON_LIMIT_TEXT, ScheduleError, SCHEDULE_LIMITS, UNFINISHED_RUNS } from './schedules.js';
+import { CYCLE_DAILY_MAX, CYCLE_LIMIT_TEXT, INSTRUCTION_MAX, lockScheduleOwner, ON_LIMIT_TEXT, ScheduleError, SCHEDULE_LIMITS, UNFINISHED_RUNS } from './scheduleLimits.js';
 
 export type AutomationRecord = typeof automations.$inferSelect;
 

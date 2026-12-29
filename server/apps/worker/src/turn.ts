@@ -67,7 +67,7 @@ import { runSettingTools } from './settings.js';
 import { contactRefusals } from './contactGate.js';
 import { REAL_CALL_CARD_TEXT, REAL_CARD_TEXT, SAME_CARD_TEXT } from './voice/realPhoneTools.js';
 import { CALL_CARD_TEXT as PRACTICE_CALL_CARD_TEXT, CARD_TEXT as PRACTICE_CARD_TEXT } from './voice/phoneFeature.js';
-import { CARD_TEXT as CALL_SCREEN_CARD_TEXT } from './voice/turn.js';
+import { CARD_TEXT as CALL_SCREEN_CARD_TEXT } from './voice/cardText.js';
 import { answerWaitingPhone } from './voice/phoneChatAnswer.js';
 import { alreadyWatching, AHEAD_TEXT, answerAhead, leftOutWatch } from './automation/ahead.js';
 import { loadChatTools, type ChatToolResult, type Features } from './feature.js';

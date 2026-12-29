@@ -12,5 +12,6 @@ describe('명세 16 뼈대', () => {
   it('만든 화면은 명세의 화면 이름 안에 있다', () => {
     expect(SCREEN_TARGETS).toHaveLength(14);
     for (const target of BUILT_SCREEN_TARGETS) expect(SCREEN_TARGETS).toContain(target);
+    expect(BUILT_SCREEN_TARGETS).toContain('display');
   });
 });

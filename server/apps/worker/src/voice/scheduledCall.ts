@@ -4,7 +4,7 @@ import { scheduleRuns, schedules, users } from '@pickle/db';
 import { createSchedule, INSTRUCTION_MAX, postMessage, ScheduleError } from '@pickle/events';
 import { DEFAULT_TIME_ZONE, isPhoneNight, parseScheduleRule, type ScheduleRule } from '@pickle/protocol';
 import type { ChatToolContext, FeatureDeps } from '../feature.js';
-import { deliverableRun, finishRun, heartbeatRun, notifySchedule, startRun } from '../schedule/engine.js';
+import { deliverableRun, finishRun, heartbeatRun, notifySchedule, startRun } from '../schedule/runs.js';
 import { ruleText, whenText } from '../schedule/tools.js';
 import { forgetCall, storedCallOf, unusableCallText, type StoredCall } from './storedCall.js';
 

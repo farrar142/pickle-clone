@@ -3,12 +3,11 @@ import type { Redis } from 'ioredis';
 import { cards, events, permissionRequests, type DbExecutor } from '@pickle/db';
 import { maskScreenCard, maskScreenInput, type ScreenCard } from '@pickle/pc-protocol';
 import { permissionChannel, publishEnvelope, type Envelope } from './bus.js';
-import { patchCardTx } from './cards.js';
+import { patchCardTx, ANSWERED_LABEL } from './cards.js';
 import { closeTakeoverTx } from './takeover.js';
 import { LIVE_KILL_CHANNEL, answerView } from '@pickle/protocol';
 import { applyVaultAnswerTx } from './vaultAnswer.js';
 
-export const ANSWERED_LABEL = '답을 받았어요';
 
 /** 요청 행의 선택지 가운데 `optionId` 가 「하지 않는 쪽」인가. */
 export const declinesOption = (options: unknown, optionId: string | null): boolean =>

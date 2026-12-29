@@ -12,7 +12,11 @@ private const val NAME_TAIL_CHARS = 16
 
 /** 글씨를 크게 키운 화면. 좌우로 나란한 것을 위아래로 놓고, 한 줄로 자르던 것을 여러 줄로 보인다. */
 @Composable
-fun isLargeText(): Boolean = LocalDensity.current.fontScale >= LARGE_FONT_SCALE
+fun isLargeText(): Boolean = effectiveFontScale() >= LARGE_FONT_SCALE
+
+/** 본문 글자에 실제로 곱해지는 배율: 휴대폰 글자 크기 × 앱의 글씨 크기. */
+@Composable
+fun effectiveFontScale(): Float = LocalDensity.current.fontScale * PickleTheme.display.text.factor
 
 /** 아주 긴 이름은 가운데를 줄인다. 끝(확장자)은 남는다. */
 internal fun String.shortenMiddle(): String {

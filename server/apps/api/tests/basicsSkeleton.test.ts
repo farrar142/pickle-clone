@@ -1,4 +1,5 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { loadFeedbackEmail } from '../src/config.js';
 import { bearer, createHarness, newSession, type Harness, type Session } from './helpers.js';
 
 /** 명세 16 의 아직 만들지 않은 길. 단위를 만들 때 자기 묶음을 지운다. */
@@ -16,7 +17,6 @@ const UNBUILT = [
   'DELETE /v1/me',
 
   // E
-  'PATCH /v1/contacts/levels',
   'GET /v1/contacts/defaults',
   'PUT /v1/contacts/defaults',
 
@@ -48,6 +48,14 @@ describe('명세 16 뼈대', () => {
       const r = await h.app.inject({ method, url, headers: bearer(s) });
       expect(r.statusCode, route).toBe(404);
     }
+  });
+
+  it('의견 받는 주소가 틀리면 값 없이 키 이름만 경고한다', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    expect(loadFeedbackEmail({ FEEDBACK_EMAIL: 'not-an-address' })).toBeNull();
+    expect(warn.mock.calls.flat().join(' ')).toContain('FEEDBACK_EMAIL');
+    expect(warn.mock.calls.flat().join(' ')).not.toContain('not-an-address');
+    warn.mockRestore();
   });
 
   it('의견 받는 주소를 앱에 준다', async () => {
