@@ -245,9 +245,15 @@ export const PHONE_CALL_CARD_V3_BUNDLE: Bundle = {
       },
       {
         "type": "Text",
+        "text": "{{ state.sourceTitle }}",
+        "style": "caption",
+        "visible": "state.sourceUrl == null && state.sourceTitle != null"
+      },
+      {
+        "type": "Text",
         "text": "직접 적어 준 번호",
         "style": "caption",
-        "visible": "state.sourceUrl == null && state.number != ''"
+        "visible": "state.sourceUrl == null && state.sourceTitle == null && state.number != ''"
       },
       {
         "type": "Column",

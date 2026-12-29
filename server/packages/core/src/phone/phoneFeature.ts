@@ -30,9 +30,10 @@ import { ASKING_PUSH_BODY, postPhoneResult, ringPushBody, unreportedPhones } fro
 import { sweepInbound } from './inboundResult.js';
 import { realDialer } from './realPhone.js';
 import { REAL_PHONE_TITLE } from './realPhoneResult.js';
-import { realPhoneTools } from './realPhoneTools.js';
+import { NOT_IN_PHONEBOOK_TEXT, realPhoneTools } from './realPhoneTools.js';
 import { fireScheduledCalls, scheduleCall, WHEN_ERROR, whenOf } from './scheduledCall.js';
 import type { StoredCall } from '../schedule/storedCall.js';
+import { notInPhonebookText, phonebookSource, pickPhonebookNumber, whichNumberText, type PickedNumber } from '../base/phonebook.js';
 
 export const DIALING_TEXT = '연습 전화를 걸게요. 직접 받아 주세요';
 export const CARD_TEXT = '연습 전화 카드를 올렸어요. 「연습 전화 걸기」를 누르면 걸게요';
@@ -113,7 +114,9 @@ export function needsCard(o: { autonomy: string | null | undefined; request: Pho
 
 /** worker 에는 LiveKit 관리 키가 없다(명세 07 §9). 방은 음성 에이전트가 만들고 지우니 여기서는 방 클라이언트를 만들지 않는다. */
 export function phoneFeature(opts: CallFeatureOptions & { gateway?: VoiceGateway }): CallFeature {
-  const { settings, queues } = opts;
+  const { settings, queues, phonebookKey } = opts;
+  /** 연습 전화에서도 카드에 번호와 출처를 보인다. 번호는 전화 행에 두지 않는다. */
+  const phonebookRows = (picked: PickedNumber) => ({ entryId: picked.person.id, number: picked.number, source: phonebookSource(picked.person) });
   const on = isPracticePhone(settings.phoneLine);
   const gateway = opts.gateway ?? (settings.gateway ? new HttpVoiceGateway(settings.gateway) : null);
 
@@ -138,8 +141,17 @@ export function phoneFeature(opts: CallFeatureOptions & { gateway?: VoiceGateway
     const when = whenOf(call.input);
     if (when === null) return { call, ok: false, text: WHEN_ERROR, fallback: INVALID_TEXT };
     const values: PracticeValues = { label: request.label, purpose: request.purpose, terms: request.terms, disclose: request.disclose };
+    const input = call.input as { phonebookId?: unknown; numberIndex?: unknown };
+    let picked: PickedNumber | null = null;
+    if (phonebookKey && input.phonebookId) {
+      const got = await pickPhonebookNumber(deps.db, phonebookKey, ctx.userId, input.phonebookId, input.numberIndex);
+      if ('missing' in got) return { call, ok: false, text: notInPhonebookText, fallback: INVALID_TEXT };
+      if ('which' in got) return { call, ok: false, text: whichNumberText(got.which), fallback: INVALID_TEXT };
+      picked = got;
+      values.label = line(got.person.name, PHONE_LIMITS.label) || values.label;
+    }
     if (when) {
-      const text = await scheduleCall(deps, ctx, { rule: when, label: values.label, purpose: values.purpose, call: { practice: true, values: { ...values } }, button: PHONE_APPROVE_LABEL, post: !inCall });
+      const text = await scheduleCall(deps, ctx, { rule: when, label: values.label, purpose: values.purpose, call: { practice: true, values: { ...values }, ...(picked ? { phonebook: { id: picked.person.id, index: picked.index } } : {}) }, button: PHONE_APPROVE_LABEL, post: !inCall });
       return { call, ok: true, noticed: true, endsTurn: true, text: '고정 문구로 알렸다. 더 말하지 않는다.', fallback: text };
     }
     const now = deps.now();
@@ -147,7 +159,8 @@ export function phoneFeature(opts: CallFeatureOptions & { gateway?: VoiceGateway
 
     const [pickle] = await deps.db.select({ autonomy: pickles.autonomy }).from(pickles).where(eq(pickles.userId, ctx.userId)).limit(1);
     // 대화 차례의 도구는 바깥 내용(메일·웹)을 그 차례로 돌려주지 않는다(읽는 것은 뒤의 job·작업이다).
-    const card = needsCard({ autonomy: pickle?.autonomy, request, said: ctx.userText, inCall: !!inCall, readOutside: false });
+    // 연락처의 사람에게 거는 것은 카드로 번호를 확인받는다.
+    const card = !!picked || needsCard({ autonomy: pickle?.autonomy, request, said: ctx.userText, inCall: !!inCall, readOutside: false });
     const [contact] = await deps.db.select({ id: contacts.id }).from(contacts).where(and(eq(contacts.userId, ctx.userId), eq(contacts.alias, request.label))).limit(1);
 
     const made = await deps.db.transaction(async (tx) => {
@@ -170,10 +183,10 @@ export function phoneFeature(opts: CallFeatureOptions & { gateway?: VoiceGateway
       if (same) return null;
       const [phone] = await tx
         .insert(phoneCalls)
-        .values({ ...values, userId: ctx.userId, contactId: contact?.id ?? null, fromCallId: inCall?.callId ?? null, status: card ? 'awaiting_approval' : 'queued', createdAt: now, queuedAt: card ? null : now })
+        .values({ ...values, userId: ctx.userId, contactId: contact?.id ?? null, phonebookEntryId: picked?.person.id ?? null, fromCallId: inCall?.callId ?? null, status: card ? 'awaiting_approval' : 'queued', createdAt: now, queuedAt: card ? null : now })
         .returning({ id: phoneCalls.id });
       if (!card) return { id: phone!.id, envs: [] };
-      return { id: phone!.id, envs: await insertPhoneCallCard(tx, { userId: ctx.userId, phoneCallId: phone!.id, values, now }) };
+      return { id: phone!.id, envs: await insertPhoneCallCard(tx, { userId: ctx.userId, phoneCallId: phone!.id, values, now, ...(picked ? { phonebook: phonebookRows(picked) } : {}) }) };
     });
     if (made) {
       for (const env of made.envs) await publishEnvelope(deps.redis, ctx.userId, env);
@@ -192,12 +205,18 @@ export function phoneFeature(opts: CallFeatureOptions & { gateway?: VoiceGateway
     const now = deps.now();
     if (passedDates(values.terms, null, now) !== 'none') return SCHEDULED_PAST_TEXT;
     if (await phoneLimitReached(deps.db, userId, now)) return PHONE_LIMIT_TEXT;
+    let picked: PickedNumber | null = null;
+    if (stored.phonebook) {
+      const got = phonebookKey ? await pickPhonebookNumber(deps.db, phonebookKey, userId, stored.phonebook.id, stored.phonebook.index) : null;
+      if (!got || !('number' in got)) return NOT_IN_PHONEBOOK_TEXT;
+      picked = got;
+    }
     const [contact] = await deps.db.select({ id: contacts.id }).from(contacts).where(and(eq(contacts.userId, userId), eq(contacts.alias, values.label))).limit(1);
     const made = await deps.db.transaction(async (tx) => {
       // 되풀이의 앞 카드나 같은 용건의 열린 카드는 닫는다. 둘이 남으면 두 번 걸린다.
       const { envs } = await closeSamePhoneCards(tx, { userId, phone: { practice: true, number: null, label: values.label, purpose: values.purpose }, now });
-      const [phone] = await tx.insert(phoneCalls).values({ ...values, userId, contactId: contact?.id ?? null, status: 'awaiting_approval', createdAt: now }).returning({ id: phoneCalls.id });
-      envs.push(...(await insertPhoneCallCard(tx, { userId, phoneCallId: phone!.id, values, now })));
+      const [phone] = await tx.insert(phoneCalls).values({ ...values, userId, contactId: contact?.id ?? null, phonebookEntryId: picked?.person.id ?? null, status: 'awaiting_approval', createdAt: now }).returning({ id: phoneCalls.id });
+      envs.push(...(await insertPhoneCallCard(tx, { userId, phoneCallId: phone!.id, values, now, ...(picked ? { phonebook: phonebookRows(picked) } : {}) })));
       return { id: phone!.id, envs };
     });
     for (const env of made.envs) await publishEnvelope(deps.redis, userId, env);
@@ -337,7 +356,7 @@ export function phoneFeature(opts: CallFeatureOptions & { gateway?: VoiceGateway
       const inCall = prefix === 'call' && callId ? { callId } : null;
       if (tools) return tools.chatTools(deps, ctx, inCall);
       return {
-        tools: phoneCallToolSet(),
+        tools: phoneCallToolSet({ phonebook: !!phonebookKey }),
         guides: [GUIDE],
         connected: { phone: true },
         run: async (requests: AgentCall[]) => {

@@ -6,6 +6,7 @@ import app.pickleclone.interpreter.KNOWN_TYPES
 import app.pickleclone.interpreter.Value
 import app.pickleclone.ui.call.PhoneCallCard
 import app.pickleclone.ui.call.PhoneQuestionCard
+import app.pickleclone.ui.peer.PhoneNumbersCard
 
 /** 여섯째 조각의 카드 하나. [armed] 가 거짓이면 막 나타난 카드라 누름을 버린다. */
 class ProactiveCard(val bundle: Bundle, val state: Value, val now: String, val armed: () -> Boolean)
@@ -21,5 +22,6 @@ fun proactiveCardFor(bundleName: String): (@Composable (ProactiveCard) -> Unit)?
     "offer-card" -> { card -> OfferCard(card) }
     "phone-call-card" -> { card -> PhoneCallCard(card) }
     "phone-question-card" -> { card -> PhoneQuestionCard(card) }
+    "phone-numbers-card" -> { card -> PhoneNumbersCard(card) }
     else -> null
 }
