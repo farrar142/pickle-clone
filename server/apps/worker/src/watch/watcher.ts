@@ -1,5 +1,6 @@
 // 지켜보기 하나를 확인한다(명세 11 §9). 받기(`PageFetcher`)·열기(`PageReader`)는 어댑터고, 페이지 글은 읽는 모델에만 간다.
 // 앞 값·실패 수·robots 는 `watch_state` 에 적는다. 신호를 적고 알리는 것은 부르는 쪽이 한다.
+import { createHash } from 'node:crypto';
 import { material } from '@pickle/agent';
 import { optionsOf, triggerOf } from '@pickle/events';
 import { pageLabel, type PageFetchResult, type WebTrigger } from '@pickle/protocol';
@@ -151,6 +152,8 @@ async function extract(run: Run, page: Page): Promise<Found | null | Stop> {
   const data = page.product;
   if (watch === 'price' && data?.price !== undefined && data.currency) return { watch, price: data.price, currency: data.currency };
   if (watch === 'stock' && data?.inStock !== undefined) return { watch, inStock: data.inStock };
+  // 볼 곳을 못 정한 글 지켜보기는 모델 없이 페이지 글 전체를 견준다.
+  if (watch === 'text' && !about) return { watch, value: createHash('sha256').update(page.text).digest('hex'), whole: true };
   const quota = await run.o.takeExtract(run.deps, run.automation);
   if (!quota.ok) return { stop: { signals: [], notChecked: true, nextCheckAt: quota.resumeAt } };
   const memory = run.state.memory;
@@ -177,7 +180,7 @@ export function changeText(change: Change, url: string, pageName?: string): stri
       case 'stock':
         return '지금 살 수 있어요';
       case 'text':
-        return `바뀌었어요: ${shown(change.value)}`;
+        return change.whole ? '페이지 글이 바뀌었어요' : `바뀌었어요: ${shown(change.value)}`;
       case 'items':
         return `새 글: ${change.items.slice(0, 5).map(shown).join(', ')}${change.items.length > 5 ? ` 외 ${change.items.length - 5}개` : ''}`;
     }
@@ -195,7 +198,7 @@ function readText(found: Found): string {
     case 'stock':
       return found.inStock ? '지금 살 수 있어요' : '지금은 품절이에요';
     case 'text':
-      return `지금 글 ${shown(found.value)}`;
+      return found.whole ? '지금 글을 읽어 뒀어요' : `지금 글 ${shown(found.value)}`;
     case 'items':
       return `지금 첫 글 ${shown(found.items[0]!)}`;
   }

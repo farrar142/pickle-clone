@@ -21,6 +21,19 @@ export const claimsCard = (text: string): boolean => CLAIM.test(text);
 export const asksPress = (text: string): boolean => /걸기[」"']?\s*(?:버튼)?\s*(?:을|를)?\s*(?:눌러\s?(?:주|줘)|눌러 ?보)/.test(text);
 export const NO_OPEN_CARD_NOTE = '지금 열려 있는 전화 카드가 없다. 전화 부탁이면 phone_call 을 다시 불러 새로 올린다. 버튼을 눌러 달라고 하지 않는다.';
 
+/** 「바꿨어요·껐어요」. 남이 바꾼 것(「바뀌었어요」)과 앞으로의 말은 아니다. */
+const CHANGED = new RegExp(`(?:바꿨|바꾸었|고쳤|수정했|변경했|(?<![가-힣])(?:껐|켰))${DONE}|(?:바꿔|고쳐|수정해|변경해|(?<![가-힣])(?:꺼|켜))\\s?(?:뒀|두었|놨|놓았|드렸)${DONE}`);
+/** 바꾸라는 말이나 바꿀지 물은 데 대한 승낙. 「바꿨어?」처럼 묻는 말은 아니다. */
+const ASKED_CHANGE = /바꿔|바꾸|바꿀|고쳐|수정|변경|올려|내려|낮춰|높여|늘려|줄여|멈춰|해제|(?<![가-힣])(?:꺼|끄|켜)|^\s*(?:응|네|넵|어|그래|좋아|맞아)(?![가-힣])/;
+
+/**
+ * 사용자가 [said] 로 바꾸라고 했는데 [reply] 가 바꿨다고 하는가. 이번 차례에 바꾼 도구가 없을 때만 본다.
+ * 「」 안은 옮긴 말이라 보지 않는다.
+ */
+export const claimsChange = (reply: string, said: string): boolean => ASKED_CHANGE.test(said) && CHANGED.test(reply.replace(/「[^」]*」/g, ''));
+export const CHANGE_MISSED_TEXT = '바꾸지 못했어요. 무엇을 어떻게 바꿀지 다시 말해 주세요.';
+export const CHANGE_MISSED_NOTE = '이번 차례에는 무엇을 바꾼 도구가 없다. 바꾸라는 말이면 도구를 부른다. 바꿀 수 없으면 바꾸지 못했다고 말한다.';
+
 /** 앞선 알림 말풍선을 모델 이력에 실을 때의 줄. 알림 글을 그대로 실으면 모델이 도구 없이 옮겨 쓴다. */
 export const cardRecordText = (kind: '전화' | '연습 전화' | '화면'): string => `[기록] 도구를 불러 ${kind} 카드가 떴다(알림은 서버가 냈다). 새 부탁은 도구를 다시 불러야 카드가 뜬다.`;
 

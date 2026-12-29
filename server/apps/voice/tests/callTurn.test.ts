@@ -3,7 +3,7 @@ import { eq } from 'drizzle-orm';
 import { simulateReadableStream } from 'ai';
 import { MockLanguageModelV4 } from 'ai/test';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import type { ModelRouter } from '@pickle/agent';
+import { CHANGE_MISSED_TEXT, type ModelRouter } from '@pickle/agent';
 import { calls, permissionRequests, phoneCalls, pickles, tasks, users } from '@pickle/db';
 import { postMessage } from '@pickle/events';
 import { runTask } from '../../worker/src/run/task.js';
@@ -103,6 +103,13 @@ describe('허용 도구', () => {
     const m = streaming(() => textReply('전화 카드를 올렸어요.'));
     expect(await collect(turnWith(m.router)(input(u, '치과에 전화해 줘', u.bubble('치과에 전화해 줘'))))).toBe('카드를 새로 올리지 못했어요. 필요하면 부탁을 다시 말해 주세요.');
     expect(m.seen).toHaveLength(2);
+  });
+
+  it('도구 없이 바꿨다는 말은 다시 시키지 않고 못 바꿨다는 말을 덧붙인다', async () => {
+    const u = await caller();
+    const m = streaming(() => textReply('알람을 껐어요.'));
+    expect(await collect(turnWith(m.router)(input(u, '알람 꺼 줘', u.bubble('알람 꺼 줘'))))).toBe(`알람을 껐어요.\n${CHANGE_MISSED_TEXT}`);
+    expect(m.seen).toHaveLength(1);
   });
 
   it('말한 「응」은 열린 허락 카드를 승인하지 않고, 목록 밖 도구를 불러도 실행하지 않는다', async () => {
