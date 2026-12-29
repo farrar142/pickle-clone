@@ -2,10 +2,11 @@
 import { randomInt } from 'node:crypto';
 import { and, asc, count, desc, eq, inArray, isNull, ne, notExists, sql } from 'drizzle-orm';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import { blocks, contacts, neverItems, peerErrands, peerMessages, pickles, users, type DbExecutor } from '@pickle/db';
+import { blocks, contactGroupMembers, contactGroups, contacts, neverItems, peerErrands, peerMessages, pickles, users, type DbExecutor } from '@pickle/db';
 import { bumpShareVersion, lockPeerPair, onConnected, onDisconnected, publishEvent, runPeer, type ContactFinder } from '@pickle/events';
 import {
   CONTACT_LEVELS,
+  GROUPS_MAX,
   parsePeerAlias,
   type BlockDto,
   type ContactDto,
@@ -196,7 +197,11 @@ export function registerContactRoutes(app: FastifyInstance, ctx: AppContext): vo
   });
 
   route('POST', '/v1/contacts', async (req, reply, userId) => {
-    const errandId = body(req).errandId;
+    // 추가 확인 화면은 공개 범위와 그룹을 함께 정한다(명세 16 §9). 새로 추가할 때만 쓴다.
+    const { errandId, level, groupIds } = body(req);
+    if (level !== undefined && !CONTACT_LEVELS.includes(level as ContactLevel)) throw invalid();
+    if (groupIds !== undefined && (!Array.isArray(groupIds) || groupIds.length > GROUPS_MAX)) throw invalid();
+    const groups = [...new Set(((groupIds as unknown[] | undefined) ?? []).map((v) => uuid(v).toLowerCase()))];
     let peerId: string;
     let alias: string;
     if (errandId !== undefined) {
@@ -213,8 +218,17 @@ export function registerContactRoutes(app: FastifyInstance, ctx: AppContext): vo
       await lockPeerPair(w.tx, userId, peerId);
       // 다시 추가하는 것은 차단을 푸는 것이다.
       await w.tx.delete(blocks).where(and(eq(blocks.userId, userId), eq(blocks.peerUserId, peerId)));
-      const [inserted] = await w.tx.insert(contacts).values({ userId, peerUserId: peerId, alias }).onConflictDoNothing().returning(contactCols);
+      const [inserted] = await w.tx
+        .insert(contacts)
+        .values({ userId, peerUserId: peerId, alias, ...(level !== undefined ? { level: level as ContactLevel } : {}) })
+        .onConflictDoNothing()
+        .returning(contactCols);
       if (inserted) {
+        if (groups.length) {
+          const mine = await w.tx.select({ id: contactGroups.id }).from(contactGroups).where(and(eq(contactGroups.userId, userId), inArray(contactGroups.id, groups))).for('share');
+          if (mine.length !== groups.length) throw notFound();
+          await w.tx.insert(contactGroupMembers).values(groups.map((groupId) => ({ groupId, contactId: inserted.id })));
+        }
         await onConnected(w, userId, peerId);
         w.after(() => changed(userId));
         return { contact: inserted as ContactDto, added: true };

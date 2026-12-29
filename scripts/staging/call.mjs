@@ -1,8 +1,6 @@
 // 통화 확인(#524 일부): 실제 LiveKit·음성 게이트웨이를 거쳐 한 통화를 한다. 마이크 없는 `say` 를 먼저,
 // 소리 파일(`call.wav`, 합성음)을 다음에 보내 어디서 끊겼는지 가른다. 가짜 모델 앞에서만 돈다.
 import { readFile } from 'node:fs/promises';
-import { PHRASES } from '../../server/apps/voice/dist/conversation.js';
-import { GIVE_UP_TEXT } from '../../server/apps/voice/dist/turn.js';
 
 /** 네이티브 모듈은 voice 앱의 것을 쓴다(glibc 에서만 돈다). */
 const RTC = '../../server/apps/voice/node_modules/@livekit/rtc-node/dist';
@@ -92,6 +90,8 @@ export async function voiceCall({ client: c, signal, say = true }) {
   if (!availability.enabled) return { skip: '서버의 통화가 꺼져 있다' };
   if (availability.blocked === 'voice_unavailable') throw broken('게이트웨이', 'api 가 음성 게이트웨이에 닿지 않는다');
 
+  // voice 의 차례 코드는 읽는 데 1초 넘게 걸린다. `#전화`(say.mjs)는 이 파일을 쓰되 voiceCall 은 부르지 않아 여기서 읽는다.
+  const [{ PHRASES }, { GIVE_UP_TEXT }] = await Promise.all([import('../../server/apps/voice/dist/conversation.js'), import('../../server/apps/voice/dist/turn.js')]);
   const rtc = await loadRtc();
   const wav = await readFile(new URL('./call.wav', import.meta.url));
   const speech = new Int16Array(wav.buffer.slice(wav.byteOffset + 44, wav.byteOffset + wav.length));

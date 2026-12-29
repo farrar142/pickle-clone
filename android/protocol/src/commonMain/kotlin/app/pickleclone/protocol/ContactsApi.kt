@@ -74,6 +74,50 @@ data class Fact(val id: String, val text: String, val category: String, val minL
 @Serializable
 data class NeverItem(val id: String, val text: String)
 
+// 그룹과 추가 대화는 서버의 `packages/protocol/src/groups.ts` 를 따른다(명세 16 §9).
+
+@Serializable
+data class ContactGroup(val id: String, val name: String, val contactIds: List<String> = emptyList())
+
+@Serializable
+data class ContactGroups(val groups: List<ContactGroup> = emptyList())
+
+/** 용건(`peer`) 또는 전화 기록(`phone`) 하나. 걸어 온 전화([inbound])는 지우기만 한다. */
+@Serializable
+data class Conversation(
+    val kind: String,
+    val id: String,
+    val name: String,
+    val title: String = "",
+    val at: String,
+    val archived: Boolean = false,
+    /** 진행 중이면 지우지 못한다. */
+    val active: Boolean = false,
+    val inbound: Boolean = false,
+)
+
+@Serializable
+data class Conversations(val items: List<Conversation> = emptyList(), val next: String? = null)
+
+/** 연락처 그룹과 추가 대화. 화면은 이 자리만 본다. */
+interface ContactTalks {
+    suspend fun groups(): ApiResult<List<ContactGroup>>
+    suspend fun createGroup(name: String): ApiResult<ContactGroup>
+
+    /** 준 값만 바꾼다. [contactIds] 는 사람 전체를 갈아 끼운다. */
+    suspend fun updateGroup(id: String, name: String? = null, contactIds: List<String>? = null): ApiResult<Unit>
+    suspend fun deleteGroup(id: String): ApiResult<Unit>
+
+    /** 추가하면서 공개 범위와 그룹을 함께 정한다. */
+    suspend fun addContact(contactId: String, level: String, groupIds: List<String>): ApiResult<Unit>
+    suspend fun conversations(archived: Boolean, before: String? = null): ApiResult<Conversations>
+
+    /** [title] 이 비면 처음 이름으로 돌아간다. */
+    suspend fun renameConversation(item: Conversation, title: String): ApiResult<Unit>
+    suspend fun archiveConversation(item: Conversation, archived: Boolean): ApiResult<Unit>
+    suspend fun deleteConversation(item: Conversation): ApiResult<Unit>
+}
+
 /** 연락처·차단·말하지 않는 것·피클이 아는 것. 화면은 이 자리만 본다. */
 interface ContactsService {
     suspend fun myId(): ApiResult<String>
@@ -105,7 +149,7 @@ class ContactsApi(
     baseUrl: String,
     private val sessions: SessionManager,
     private val http: HttpClient = pickleHttpClient(),
-) : ContactsService {
+) : ContactsService, ContactTalks {
     private val base = Url(baseUrl)
 
     override suspend fun myId() = get("v1/contact-id") { decode(ContactIdResponse.serializer(), it).contactId }
@@ -155,6 +199,39 @@ class ContactsApi(
 
     override suspend fun deleteFact(id: String) = call("DELETE", "v1/facts/$id") { }
 
+    override suspend fun groups() = get("v1/groups") { decode(ContactGroups.serializer(), it).groups }
+
+    override suspend fun createGroup(name: String) = call("POST", "v1/groups", body("name" to name)) { decode(ContactGroup.serializer(), it) }
+
+    override suspend fun updateGroup(id: String, name: String?, contactIds: List<String>?) = call(
+        "PATCH",
+        "v1/groups/$id",
+        JsonObject(listOfNotNull(name?.let { "name" to JsonPrimitive(it) }, contactIds?.let { ids -> "contactIds" to JsonArray(ids.map(::JsonPrimitive)) }).toMap()),
+    ) { }
+
+    override suspend fun deleteGroup(id: String) = call("DELETE", "v1/groups/$id") { }
+
+    override suspend fun addContact(contactId: String, level: String, groupIds: List<String>) = call(
+        "POST",
+        "v1/contacts",
+        JsonObject(mapOf("contactId" to JsonPrimitive(contactId), "level" to JsonPrimitive(level), "groupIds" to JsonArray(groupIds.map(::JsonPrimitive)))),
+    ) { }
+
+    override suspend fun conversations(archived: Boolean, before: String?) =
+        call("GET", "v1/conversations", query = listOfNotNull("archived" to "$archived", before?.let { "before" to it })) { decode(Conversations.serializer(), it) }
+
+    override suspend fun renameConversation(item: Conversation, title: String) =
+        call("PATCH", item.path(), body("title" to title)) { }
+
+    override suspend fun archiveConversation(item: Conversation, archived: Boolean) =
+        call("PATCH", item.path(), body("archived" to archived)) { }
+
+    override suspend fun deleteConversation(item: Conversation) =
+        call("DELETE", if (item.inbound) "v1/phone-inbound/${item.id}" else item.path()) { }
+
+    /** 전화 기록은 전화의 길이, 용건은 추가 대화의 길이 받는다. */
+    private fun Conversation.path() = if (kind == "phone") "v1/phone-calls/$id" else "v1/conversations/$id"
+
     private fun <T> decode(s: DeserializationStrategy<T>, text: String): T = WireJson.decodeFromString(s, text)
 
     /** 목록 응답. `{facts: [...]}` 처럼 이름 하나에 싸였거나 배열 그대로다. */
@@ -175,14 +252,14 @@ class ContactsApi(
         },
     )
 
-    private suspend fun <T> get(path: String, parse: (String) -> T) = call("GET", path, null, parse)
+    private suspend fun <T> get(path: String, parse: (String) -> T) = call("GET", path, parse = parse)
 
-    private suspend fun <T> call(method: String, path: String, json: JsonObject? = null, parse: (String) -> T): ApiResult<T> =
+    private suspend fun <T> call(method: String, path: String, json: JsonObject? = null, query: List<Pair<String, String>> = emptyList(), parse: (String) -> T): ApiResult<T> =
         sessions.authorized { token ->
             try {
                 http.apiRequest({
                     this.method = HttpMethod.parse(method)
-                    url(URLBuilder(base).appendPathSegments(path.split('/')).build())
+                    url(URLBuilder(base).appendPathSegments(path.split('/')).apply { query.forEach { (k, v) -> parameters.append(k, v) } }.build())
                     bearer(token)
                     json?.let { jsonBody(it.toString()) }
                 }) { it.toResult(parse) }

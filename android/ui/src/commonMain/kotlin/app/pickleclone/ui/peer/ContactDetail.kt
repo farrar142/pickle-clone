@@ -22,6 +22,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
+import app.pickleclone.ui.resources.ask_contact
+import app.pickleclone.ui.resources.ask_contact_message
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalFocusManager
@@ -99,6 +102,11 @@ private fun aliasProblem(alias: String, others: List<String>): StringResource? =
 }
 
 /** 연락처 상세: 별명·단계·당부 문구·알림·용건·삭제·차단. */
+/** 「부탁하기」: 피클에게 내 말로 바로 보내고 기본 채팅을 연다(명세 16 §9). 쓰던 글은 그대로다. */
+class AskPickle(val pickleName: String, val send: (String) -> Unit)
+
+val LocalAskPickle = staticCompositionLocalOf<AskPickle?> { null }
+
 @Composable
 internal fun ContactDetail(ui: ContactsUi, id: String, onErrand: ((String) -> Unit)?, onBack: () -> Unit, onRemoved: () -> Unit) {
     val loader = rememberLoad(id) { ui.service.contacts() }
@@ -189,6 +197,10 @@ private fun Detail(ui: ContactsUi, contact: Contact, others: List<String>, reloa
     val side = Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal)
     Column(Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(vertical = PickleTheme.spacing.md)) {
         if (failed) ErrorBox(stringResource(Res.string.error_save_failed), side)
+        LocalAskPickle.current?.let { ask ->
+            val message = stringResource(Res.string.ask_contact_message, contact.alias)
+            PickleButton(stringResource(Res.string.ask_contact, ask.pickleName), { guard.tryLeave { ask.send(message) } }, side.fillMaxWidth(), ButtonKind.Outline)
+        }
         Field(
             stringResource(Res.string.contact_alias),
             alias,
