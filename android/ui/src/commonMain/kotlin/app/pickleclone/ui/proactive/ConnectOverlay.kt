@@ -17,6 +17,9 @@ import app.pickleclone.designsystem.ScreenHeader
 import app.pickleclone.protocol.ConnectProblem
 import app.pickleclone.protocol.ConnectRequest
 import app.pickleclone.ui.SecureScreen
+import app.pickleclone.ui.peer.LocalContacts
+import app.pickleclone.ui.peer.PhonebookPage
+import app.pickleclone.ui.peer.rememberPhonebook
 import app.pickleclone.ui.resources.Res
 import app.pickleclone.ui.resources.connect_access_off
 import app.pickleclone.ui.resources.connect_consent_title
@@ -31,11 +34,14 @@ import app.pickleclone.ui.resources.connect_failed_wrong_account
 import app.pickleclone.ui.resources.connect_problem_account_title
 import app.pickleclone.ui.resources.connect_problem_title
 import app.pickleclone.ui.resources.phone_calendar_title
+import app.pickleclone.ui.resources.phonebook_title
 import app.pickleclone.vault.Vault
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import org.jetbrains.compose.resources.stringResource
 import org.jetbrains.compose.resources.StringResource
+
+private const val PHONEBOOK_PROVIDER = "phonebook"
 
 /** 채팅 카드에서 연 「연결 전 안내」와, App Link·연결 결과의 실패 알림(#470). */
 @Composable
@@ -53,14 +59,21 @@ fun ConnectOverlay(vault: Vault?) {
     val request by flow.request.collectAsState()
     val problem by flow.problem.collectAsState()
     val open = request
-    // 휴대폰 캘린더는 금고를 쓰지 않는다.
-    val phone = open?.provider == PHONE_CALENDAR_PROVIDER
+    // 휴대폰 캘린더와 주소록은 금고를 쓰지 않는다.
+    val calendar = open?.provider == PHONE_CALENDAR_PROVIDER
+    val phonebook = open?.provider == PHONEBOOK_PROVIDER
+    val phone = calendar || phonebook
     if (phone) {
         BackHandler(onBack = flow::close)
         OverlayScreen {
             Column(Modifier.fillMaxSize()) {
-                ScreenHeader(stringResource(Res.string.connect_consent_title, stringResource(Res.string.phone_calendar_title)), onBack = flow::close)
-                PhoneCalendarPage(onConnected = flow::close)
+                if (calendar) {
+                    ScreenHeader(stringResource(Res.string.connect_consent_title, stringResource(Res.string.phone_calendar_title)), onBack = flow::close)
+                    PhoneCalendarPage(onConnected = flow::close)
+                } else {
+                    ScreenHeader(stringResource(Res.string.phonebook_title), onBack = flow::close)
+                    LocalContacts.current?.phonebook?.let { PhonebookPage(it, rememberPhonebook(it)) }
+                }
             }
         }
     }

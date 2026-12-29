@@ -11,6 +11,10 @@ import app.pickleclone.interpreter.parseBundle
 import app.pickleclone.interpreter.toValue
 import app.pickleclone.protocol.ApiResult
 import app.pickleclone.protocol.ChatState
+import app.pickleclone.protocol.ConnectFlow
+import app.pickleclone.protocol.ConnectRequest
+import app.pickleclone.protocol.ProactiveServer
+import app.pickleclone.protocol.ServerEvent
 import app.pickleclone.protocol.DeviceContact
 import app.pickleclone.protocol.Phonebook
 import app.pickleclone.protocol.PhonebookAccess
@@ -22,8 +26,12 @@ import app.pickleclone.ui.peer.ContactsUi
 import app.pickleclone.ui.peer.LocalContacts
 import app.pickleclone.ui.peer.PhonebookPlatform
 import app.pickleclone.ui.peer.PhonebookUi
+import app.pickleclone.ui.proactive.ConnectOverlay
+import app.pickleclone.ui.proactive.LocalProactive
 import app.pickleclone.ui.proactive.ProactiveCard
+import app.pickleclone.ui.proactive.ProactiveUi
 import app.pickleclone.ui.proactive.proactiveCardFor
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.serialization.json.add
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -115,6 +123,25 @@ class PhonebookScreenTest {
         scrollTap("동의하고 연결")
         rule.waitForIdle()
         assertEquals(listOf("start 1", "chunk", "end"), book.calls)
+    }
+
+    @Test
+    fun 채팅의_연결_카드에서_연_화면에서_불러온다() {
+        val server = FakeServer()
+        val harness = Harness(server)
+        val flow = ConnectFlow(harness.api, harness.sessions, harness.store, server.baseUrl)
+        val proactive = ProactiveServer(harness.api, harness.sessions, MutableSharedFlow<ServerEvent.Proactive>(), flow)
+        val ui = ContactsUi(FakeContacts(), "https://pickle.example.test", phonebook = PhonebookUi(book, FakePhone(PhonebookAccess.Granted)))
+        flow.open(ConnectRequest("phonebook", actionId = "a1"))
+        rule.setContent {
+            PickleTheme {
+                CompositionLocalProvider(LocalContacts provides ui, LocalProactive provides ProactiveUi(server = proactive)) { ConnectOverlay(null) }
+            }
+        }
+        scrollTap("동의하고 연결")
+        rule.waitForIdle()
+        assertEquals(listOf("start 1", "chunk", "end"), book.calls)
+        server.shutdown()
     }
 
     @Test

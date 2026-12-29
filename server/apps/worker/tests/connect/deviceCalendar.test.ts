@@ -2,7 +2,7 @@
 import { asc, eq } from 'drizzle-orm';
 import { Redis } from 'ioredis';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { calendarDevices, cards, devices, messages, pendingActions, users } from '@pickle/db';
+import { calendarDevices, cards, devices, messages, pendingActions, phonebookSyncs, users } from '@pickle/db';
 import { answerDeviceRequest, disableCalendarDevice, eventChannel, postMessage } from '@pickle/events';
 import { loadConnectSettings, type CalendarAddCardState, type CalendarWriteParams, type DeviceCalendarEvent } from '@pickle/protocol';
 import { addEventFeature } from '../../src/connect/addEvent.js';
@@ -10,6 +10,7 @@ import { ATTENDEES_TEXT, changed, NOT_FOUND_TEXT, PICK_TEXT } from '../../src/co
 import { DEVICE_NO_ANSWER_TEXT, mergeEvents } from '../../src/connect/deviceCalendar.js';
 import { lookUpFeature } from '../../src/chat/lookUp.js';
 import type { FeatureDeps, Features } from '@pickle/core/base/feature.js';
+import { linkFeature } from '@pickle/core/automation/link.js';
 import { createTurnRunner } from '@pickle/core/chat/turn.js';
 import { scriptedRouter, textReply, toolReply, type Prompt } from '../computerHelpers.js';
 import { createEnv, newSettingUser, type Env } from '../helpers.js';
@@ -31,8 +32,8 @@ let writeReply: { ok: boolean; result: Record<string, unknown> } = { ok: true, r
 beforeAll(async () => {
   e = await createEnv();
   const connect = { ...loadConnectSettings({ PERSONAL_DATA_PROVIDERS: 'anthropic', CONNECTIONS_ENABLED: '1', VAULT_GATE_URL: 'http://gate', PUBLIC_BASE_URL: 'https://pickle.test' }), deviceWaitMs: 2_000 };
-  deps = { db: e.t.db, redis: e.redis, now: () => clock, router: scripted.router, connect, queues: e.queues, vault: undefined as never, push: undefined as never };
-  features = { list: [lookUpFeature, addEventFeature], deps };
+  deps = { db: e.t.db, redis: e.redis, now: () => clock, router: scripted.router, connect, queues: e.queues, vault: undefined as never, push: undefined as never, phonebook: true };
+  features = { list: [lookUpFeature, addEventFeature, linkFeature], deps };
   listener = e.redis.duplicate();
   listener.on('pmessage', (_p, channel: string, raw: string) => {
     const env = JSON.parse(raw) as { type: string; payload: { requestId: string; deviceId: string; kind: string; params: CalendarWriteParams } };
@@ -166,6 +167,18 @@ describe('휴대폰 캘린더 만들기와 읽기', () => {
     deps.connect.deviceWaitMs = 2_000;
     expect(await actions(userId)).toEqual([]);
     expect((await bubbles(userId)).filter((t) => t === DEVICE_NO_ANSWER_TEXT)).toHaveLength(2);
+  });
+});
+
+describe('번호 연락처 연결 카드', () => {
+  it('불러온 적이 없으면 띄우고, 불러온 뒤에는 띄우지 않는다', async () => {
+    const { userId } = await phoneUser();
+    await say(userId, 'request_connection', { service: 'phonebook' }, '연락처 연결해 줘');
+    expect((await actions(userId)).map((a) => a.payload)).toEqual([{ provider: 'phonebook' }]);
+    const synced = await phoneUser();
+    await e.t.db.insert(phonebookSyncs).values({ userId: synced.userId, deviceId: synced.deviceId, total: 0, partial: false, endedAt: clock });
+    await say(synced.userId, 'request_connection', { service: 'phonebook' }, '연락처 연결해 줘');
+    expect(await actions(synced.userId)).toEqual([]);
   });
 });
 

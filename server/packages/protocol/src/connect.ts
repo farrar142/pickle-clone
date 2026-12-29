@@ -101,7 +101,7 @@ export type PendingActionKind = 'connect' | 'calendar_add' | 'calendar_change' |
 export type PendingActionState = 'open' | 'approved' | 'done' | 'failed' | 'dismissed' | 'expired';
 
 /** 연결 카드가 여는 곳: 서버의 연결이거나 그 휴대폰의 캘린더. */
-export type ConnectTarget = ConnectProvider | 'device-calendar';
+export type ConnectTarget = ConnectProvider | 'device-calendar' | 'phonebook';
 
 /** `connect-card@1` 의 상태. */
 export interface ConnectCardState {

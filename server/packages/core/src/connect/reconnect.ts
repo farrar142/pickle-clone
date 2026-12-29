@@ -23,6 +23,7 @@ export interface ConnectActionPayload {
 
 const SCOPE_TEXT: Record<ConnectTarget, string> = {
   'device-calendar': '일정의 내용은 서버와 모델 제공자를 지나요. 바꾸는 것은 카드를 누른 것만 해요.',
+  phonebook: '이름과 번호는 잠가서 서버에 두고, 모델에는 번호 끝 네 자리만 가요. 연결은 언제든 끊을 수 있어요.',
   google: '메일은 읽기만 하고 보내거나 지우지 않아요. 일정은 승인한 것만 넣어요. 연결은 언제든 끊을 수 있어요.',
   naver: '메일은 읽기만 하고 보내거나 지우지 않아요. 연결은 언제든 끊을 수 있어요.',
 };

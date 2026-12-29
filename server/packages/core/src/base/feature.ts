@@ -23,6 +23,8 @@ export interface FeatureDeps {
   connect: ConnectSettings;
   queues: Pick<Queues, 'connect' | 'read' | 'sync' | 'schedule' | 'automations' | 'computerQueue'>;
   vault?: SecretVault;
+  /** 번호 연락처를 켠 배포(`PHONEBOOK_KEY`). */
+  phonebook?: boolean;
 }
 
 /** 프롬프트의 「아직 연결되어 있지 않으니」에서 빠질 것. */

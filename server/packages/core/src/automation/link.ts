@@ -1,7 +1,7 @@
 // 연결 마무리(connect.complete)·끊기(connect.disconnect)·request_connection 도구·정리(명세 06 §4·§5).
 import { randomInt } from 'node:crypto';
 import { and, eq, inArray, isNotNull, isNull, lt, ne, or, sql } from 'drizzle-orm';
-import { automations, connectFlows, connections, memories, pendingActions, cards, schedules, syncJobs, vaultKeys } from '@pickle/db';
+import { automations, connectFlows, connections, memories, pendingActions, cards, schedules, syncJobs, vaultKeys, phonebookSyncs } from '@pickle/db';
 import { connectionToolSet, readerProviders, type AgentCall } from '@pickle/agent';
 import { hasCalendarDevice, missingConnection, patchCardTx, postMessage, publishEnvelope, triggerOf, type Envelope } from '@pickle/events';
 import { GOOGLE_CALENDAR_SCOPE, GOOGLE_MAIL_SCOPE, NAVER_FLOW, readScopes, unreadScopes, type ConnectionFailedReason, type ConnectProvider, type ConnectTarget, type NaverFlowPayload, type PatchOp } from '@pickle/protocol';
@@ -49,6 +49,7 @@ const PASSWORD_GUIDE =
   '사용자가 채팅에 네이버 애플리케이션 비밀번호를 적으면 그 값을 쓰거나 옮겨 적지 않는다. 네이버에서 그 비밀번호를 지우고 새로 만들어, 채팅이 아니라 네이버 메일 연결 칸에 넣으라고 안내한다.';
 export const CARD: Record<ConnectTarget, { title: string; body: string; buttonLabel: string }> = {
   'device-calendar': { title: '휴대폰 캘린더 연결', body: '연결하면 이 휴대폰의 일정을 보고, 승인한 것을 만들고 바꿔요.', buttonLabel: '휴대폰 캘린더 연결' },
+  phonebook: { title: '주소록 연결', body: '연결하면 이름으로 번호를 찾아 전화를 걸어요.', buttonLabel: '주소록 연결' },
   google: { title: '구글 연결이 필요해요', body: '연결하면 메일을 읽고, 승인한 일정을 캘린더에 넣을 수 있어요.', buttonLabel: '구글 연결' },
   naver: { title: '네이버 메일 연결이 필요해요', body: '연결하면 메일을 읽을 수 있어요.', buttonLabel: '네이버 메일 연결' },
 };
@@ -328,13 +329,19 @@ export const linkFeature: WorkerFeature = {
       if (!naver) offered.push('naver');
       if (!phone) offered.push('device-calendar');
     }
+    // 번호 연락처는 읽는 모델을 쓰지 않는다. 한 번이라도 다 불러왔으면 연결된 것이다.
+    if (deps.phonebook) {
+      const [synced] = await deps.db.select({ id: phonebookSyncs.id }).from(phonebookSyncs).where(and(eq(phonebookSyncs.userId, ctx.userId), isNotNull(phonebookSyncs.endedAt))).limit(1);
+      if (!synced) offered.push('phonebook');
+    }
     if (offered.length === 0) return guides.length ? { tools: {}, guides, run: async () => [] } : null;
     return {
-      tools: connectionToolSet(offered.map((p) => (p === 'device-calendar' ? 'device' : p))),
+      tools: connectionToolSet([...new Set(offered.map((p) => (p === 'device-calendar' || p === 'phonebook' ? 'device' : p)))], { phonebook: offered.includes('phonebook') }),
       guides: [
         ...guides,
         ...(offered.includes('google') ? ['메일이나 일정을 지금 봐야 하는 부탁인데 그것이 연결돼 있지 않으면 request_connection 을 부른다. 지켜보거나 되풀이해 달라는 부탁은 create_automation 만 부른다(연결 카드는 서버가 띄운다).'] : []),
         ...(offered.includes('naver') ? ['사용자가 네이버 메일을 말했는데 네이버 메일이 연결돼 있지 않으면 request_connection 을 provider=naver 로 부른다.'] : []),
+        ...(offered.includes('phonebook') ? ['번호 연락처가 연결돼 있지 않다. 사람의 번호가 필요한데 find_phonebook 에 없거나 「연락처」·「주소록」을 연결해 달라고 하면 request_connection 을 service=phonebook 으로 부른다.'] : []),
         ...(offered.includes('device-calendar')
           ? ['일정이 있어야 하는데 캘린더가 하나도 연결돼 있지 않거나, 「폰 캘린더」를 연결해 달라고 하면 request_connection 을 service=calendar 로 부른다.']
           : phone
@@ -345,7 +352,9 @@ export const linkFeature: WorkerFeature = {
         const input = (calls[0]?.input ?? {}) as { service?: unknown; provider?: unknown };
         const calendar = input.service === 'calendar';
         // 어느 캘린더인지 말하지 않았으면 둘 다 띄워 고르게 한다.
-        const wanted: ConnectTarget[] = calendar
+        const wanted: ConnectTarget[] = input.service === 'phonebook'
+          ? ['phonebook']
+          : calendar
           ? input.provider === 'device'
             ? ['device-calendar']
             : input.provider === 'google'
@@ -353,7 +362,7 @@ export const linkFeature: WorkerFeature = {
               : have.calendar || phone
                 ? []
                 : offered.filter((p) => p === 'google' || p === 'device-calendar')
-          : [input.provider === 'naver' ? 'naver' : (offered.find((p) => p !== 'device-calendar') ?? 'google')];
+          : [input.provider === 'naver' ? 'naver' : (offered.find((p) => p === 'google' || p === 'naver') ?? 'google')];
         const cards = wanted.filter((p) => offered.includes(p));
         if (cards.length === 0) return calls.map((call) => ({ call, ok: false, text: '지금 띄울 수 있는 연결 카드가 아니다.' }));
         for (const provider of cards) await offerConnectCard(deps, { userId: ctx.userId, messageId: ctx.messageId, provider, card: CARD[provider] });

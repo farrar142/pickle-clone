@@ -1,39 +1,16 @@
 // 기기의 휴대폰 캘린더 `/v1/devices/{id}/calendar`, `/v1/calendar-devices`(명세 15 §7).
-import { and, eq, sql } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
-import { calendarDevices, cards, devices, pendingActions, sessions, users, type DbExecutor } from '@pickle/db';
-import { disableCalendarDevice, patchCardTx, publishEnvelope, type Envelope } from '@pickle/events';
-import type { PatchOp } from '@pickle/protocol';
+import { calendarDevices, devices, sessions, users } from '@pickle/db';
+import { disableCalendarDevice, publishEnvelope } from '@pickle/events';
 import type { AppContext } from '../app.js';
 import { requireAuth } from '../auth.js';
+import { closeConnectCards } from '../connectCards.js';
 import { ApiError, sendError } from '../http.js';
 import { zoneOf } from '../profile.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const unknown = () => new ApiError(404, 'not_found', '없는 기기예요');
-
-/** 채팅에 띄운 휴대폰 캘린더 연결 카드는 켜면 닫는다. */
-async function closeConnectCards(tx: DbExecutor, userId: string): Promise<Envelope[]> {
-  const open = await tx
-    .select()
-    .from(pendingActions)
-    .where(and(eq(pendingActions.userId, userId), eq(pendingActions.kind, 'connect'), eq(pendingActions.state, 'open'), sql`${pendingActions.payload}->>'provider' = 'device-calendar'`))
-    .for('update');
-  const envs: Envelope[] = [];
-  for (const a of open) {
-    const version = a.version + 1;
-    await tx.update(pendingActions).set({ state: 'done', version }).where(eq(pendingActions.id, a.id));
-    const [card] = await tx.select({ id: cards.id }).from(cards).where(eq(cards.actionId, a.id)).limit(1);
-    if (!card) continue;
-    const ops: PatchOp[] = [
-      { op: 'replace', path: '/status', value: 'done' },
-      { op: 'replace', path: '/statusText', value: '연결했어요' },
-      { op: 'replace', path: '/version', value: version },
-    ];
-    envs.push((await patchCardTx(tx, { userId, cardId: card.id, ops })).env);
-  }
-  return envs;
-}
 
 export function registerDeviceCalendarRoutes(app: FastifyInstance, ctx: AppContext): void {
   const { db, now } = ctx;
@@ -62,7 +39,7 @@ export function registerDeviceCalendarRoutes(app: FastifyInstance, ctx: AppConte
       await tx.insert(calendarDevices).values({ deviceId: session.deviceId!, userId, createdAt: new Date(now()) }).onConflictDoNothing();
       // 휴대폰 캘린더만 켜도 말의 시간대를 안다.
       await tx.update(users).set({ timezone: zoneOf(req, u!.timezone) }).where(eq(users.id, userId));
-      return closeConnectCards(tx, userId);
+      return closeConnectCards(tx, userId, 'device-calendar');
     });
     for (const env of connected) await publishEnvelope(ctx.redis, userId, env);
     return reply.status(204).send();
