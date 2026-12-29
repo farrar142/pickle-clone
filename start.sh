@@ -142,6 +142,7 @@ fi
 
 echo "== 이미지를 빌드한다(처음에는 오래 걸린다)"
 docker build -f server/Dockerfile -t "$image" .
+docker build -f server/Dockerfile --target extractor -t "$image-extractor" .
 [ -z "$bridge" ] || docker build -f server/apps/claude-bridge/Dockerfile -t "$image-bridge" .
 [ -z "$calls" ] || docker build -f server/Dockerfile --target voice -t "$image-voice" .
 [[ ",$COMPOSE_PROFILES," != *,voice-cpu,* ]] || compose build voice-cpu

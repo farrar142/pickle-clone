@@ -8,6 +8,8 @@ export interface CallFeatureOptions {
   queues: Pick<Queues, 'phone' | 'voice'>;
   /** 작업 컴퓨터가 있다(번호 찾기). */
   computer?: boolean;
+  /** `PHONEBOOK_KEY`. 있으면 번호 연락처의 사람에게 건다(명세 15 §6.3). */
+  phonebookKey?: string;
 }
 
 export interface CallFeature extends WorkerFeature {

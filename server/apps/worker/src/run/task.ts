@@ -193,7 +193,7 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
     await publishStatus(redis, userId, task.title ?? null);
 
     // 부탁 작업에는 여섯째 조각의 도구를 주지 않는다(상대가 주인의 메일·일정에 닿지 않게).
-    d.feature = await loadTaskTools(peer ? undefined : deps.features, { userId, taskId });
+    d.feature = await loadTaskTools(peer ? undefined : deps.features, { userId, taskId, outside: d.outside });
     await graph!.run();
   } catch (e) {
     // 그만두라는 말이 온 작업은 그 뒤 오류가 나도 실패가 아니다.

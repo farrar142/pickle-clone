@@ -133,6 +133,8 @@ services:
       # 갱신은 서비스를 골라 띄운다 — 걸어 두지 않으면 fetcher 가 뜨지 않는다.
       fetcher:
         condition: service_started
+      extractor:
+        condition: service_started
       livekit-sip:
         condition: service_started
       # profile claude-bridge 를 켠 때만 뜬다.

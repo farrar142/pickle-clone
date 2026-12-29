@@ -43,13 +43,20 @@ export function cardContacts(input: unknown): 'call' | 'sms' | null {
 /** 나중에 걸라고 했을 때의 거는 때(명세 07 §8 「정한 때의 전화」). */
 const when = { ...rule, description: '나중에 걸라고 했을 때만 쓰는 「거는 때」(사용자 시간대). 지금 걸면 뺀다. 예약할 날짜·시간은 여기가 아니라 terms 다. once 는 date, weekly 는 weekday, monthly 는 day 를 함께 준다' };
 
+/** 번호 연락처가 있는 서버에서만 더하는 인자(명세 15 §6.3). */
+const phonebookProps = {
+  phonebookId: { type: 'string', description: 'find_phonebook 이 준 식별자. 번호 연락처의 사람에게 걸 때만 넣고 number 는 뺀다.' },
+  numberIndex: { type: 'integer', description: 'find_phonebook 이 준 번호의 순번. 번호가 하나면 뺀다.' },
+};
+
 /** 연습 전화를 거는 도구(명세 07 §8). 대화 차례와 통화 차례만 가진다. */
-export function phoneCallToolSet(): ToolSet {
+export function phoneCallToolSet(o: { phonebook?: boolean } = {}): ToolSet {
   return {
     [PHONE_CALL]: tool({
       description: '전화해 달라는 부탁(예약·문의 전화 포함)은 이 도구로 한다. 사용자 대신 연습 전화를 건다(실제 전화가 아니고 사용자가 앱에서 상대 역할로 받는다).',
       inputSchema: obj(
         {
+          ...(o.phonebook ? phonebookProps : {}),
           contact: { type: 'string', description: '전화할 상대의 이름(가게·사람). 전화번호는 넣지 않는다.' },
           purpose: { type: 'string', description: '용건 한 문장.' },
           terms: {
@@ -80,7 +87,7 @@ const dateProp = { type: 'string', description: 'YYYY-MM-DD' };
 const timeProp = { type: 'string', description: 'HH:MM, 24시간 표기(오후 3시는 15:00). 식당 같은 식사 예약의 5~10시는 저녁(17:00~22:00)으로 적고 묻지 않는다(사용자가 카드에서 확인한다). 병원·미용실 등 그 밖의 가게 예약에서 오전·오후 없이 말한 1~6시는 오후(13:00~18:00)로 적고 묻지 않는다(「3시」는 15:00, 「2시나 4시」는 14:00·16:00. 사용자가 카드에서 확인한다). 7~11시처럼 오전인지 오후인지 갈리고 용건으로도 분명하지 않으면, 짐작해 07:00 이나 19:00 으로 적지 말고 부르기 전에 묻는다.' };
 
 /** 회선이 있는 서버의 전화 도구(명세 14 §6.1). */
-export function realPhoneCallToolSet(): ToolSet {
+export function realPhoneCallToolSet(o: { phonebook?: boolean } = {}): ToolSet {
   return {
     [PHONE_CALL]: tool({
       description: '전화해 달라는 부탁(예약·변경·취소·문의·전하기)은 이 도구로 한다. 실제로 걸리는 전화의 확인 카드를 올린다. 사용자가 카드의 「걸기」를 눌러야 걸린다.',
@@ -125,6 +132,7 @@ export function realPhoneCallToolSet(): ToolSet {
           quote: { type: 'string', description: '전화해 달라고 한 사용자의 말에서 그대로 옮긴 한 조각.' },
           number: { type: 'string', description: '사용자가 채팅에 글로 적은 상대의 번호. 그 밖의 번호는 넣지 않는다. 모르면 뺀다.' },
           previous: { type: 'string', description: '지난 전화와 같은 곳이면 기록 줄의 「전화 id」 값.' },
+          ...(o.phonebook ? phonebookProps : {}),
         },
         ['kind', 'contact', 'purpose'],
       ),

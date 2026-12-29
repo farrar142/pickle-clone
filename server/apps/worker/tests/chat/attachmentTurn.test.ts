@@ -7,7 +7,8 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { artifacts, automations, contacts, messages, peerErrands, scheduleRuns, tasks, users } from '@pickle/db';
 import { postMessage } from '@pickle/events';
 import type { ModelRouter, UseOptions } from '@pickle/agent';
-import type { FileExtractor } from '@pickle/core/base/fileExtractor.js';
+import { FileFaultError, type FileExtractor } from '@pickle/core/base/fileExtractor.js';
+import { attachmentSession } from '@pickle/core/chat/attachmentContent.js';
 import { createTurnRunner } from '@pickle/core/chat/turn.js';
 import { MemoryStore } from '@pickle/storage';
 import { runTask } from '../../src/run/task.js';
@@ -51,7 +52,7 @@ const store = new MemoryStore();
 /** 이름이 `15쪽.pdf` 면 15쪽인 PDF 다. */
 const extractor: FileExtractor = {
   probe: async (f) => ({ kind: 'pdf', pages: Number(/(\d+)쪽/.exec(f.name)?.[1] ?? 1), encrypted: false }),
-  text: async () => ({ text: '뽑은 글 4111 1111 1111 1111', next: 100 }),
+  text: async () => ({ text: `뽑은 글 4111 1111 1111 1111 ${'가'.repeat(25_000)}` }),
   list: async () => [],
   entry: async () => new Uint8Array(),
   pages: async (f) => f.bytes,
@@ -122,7 +123,7 @@ describe('첨부를 모델에 싣기', () => {
     // 뽑은 글은 바깥 글로 싸고 카드 번호를 가린다. 잘렸으면 다음 위치를 적는다.
     expect(seen[0]!.json).toContain('「뽑은 글');
     expect(seen[0]!.json).not.toContain('4111 1111 1111 1111');
-    expect(seen[0]!.json).toContain('offset=100');
+    expect(seen[0]!.json).toContain('offset=20000');
   });
 
   it('그림을 못 보는 공급자에게는 사진 대신 안내를 싣는다', async () => {
@@ -149,6 +150,20 @@ describe('첨부를 모델에 싣기', () => {
     expect(await replyTo(userId, messageId)).toMatchObject({ tainted: true, body: { text: '봤어요.' } });
   });
 
+  it('총량은 줄인 그림의 크기로 센다: 원본 10MB 사진도 열린다', async () => {
+    const userId = await newUser();
+    const { ids } = await send(userId, '', ['큰.jpg']);
+    const [row] = await e.t.db.update(artifacts).set({ size: 10 * 1024 * 1024 }).where(eq(artifacts.id, ids[0]!)).returning();
+    await store.put(row!.objectKey, new Uint8Array(10 * 1024 * 1024), 'image/jpeg');
+    const shrunk = { ...extractor, image: async () => new Uint8Array(100) };
+    reply = open({ id: ids[0] });
+    const { messageId } = await send(userId, '아까 사진 다시 봐');
+    await createTurnRunner(router, { files: { store, extractor: shrunk } })({ db: e.t.db, redis: e.redis }, userId, messageId);
+    // 답하지 않은 말에 실린 것과 도구로 연 것.
+    expect(seen.at(-1)!.files).toEqual(['image/jpeg', 'image/jpeg']);
+    expect(seen.at(-1)!.json).not.toContain('용량이 넘어');
+  });
+
   it('이름·함께 보낸 말로 찾고 못 찾으면 보관함을 알린다', async () => {
     const userId = await newUser();
     const first = await send(userId, '제주 숙소 예약증', ['IMG_1.jpg']);
@@ -158,6 +173,45 @@ describe('첨부를 모델에 싣기', () => {
     await run(userId, (await send(userId, '숙소 예약증이랑 항공권 찾아줘')).messageId);
     expect(seen[1]!.json).toContain(first.ids[0]);
     expect(seen[1]!.json).toContain('이름으로는 못 찾았어요');
+  });
+
+  it('뽑은 글과 열 수 없는 까닭은 저장해 다시 쓰고, 풀이기가 멈춘 것은 저장하지 않는다', async () => {
+    const userId = await newUser();
+    const { ids } = await send(userId, '읽어줘', ['긴글.pdf', '깨짐.pdf', '멈춤.pdf', '묶음.pdf']);
+    const calls: string[] = [];
+    const reading: FileExtractor = {
+      ...extractor,
+      probe: async (f) => {
+        calls.push(`probe ${f.name}`);
+        if (f.name.startsWith('깨짐')) throw new FileFaultError('broken');
+        if (f.name.startsWith('멈춤')) throw new Error('timeout');
+        return { kind: f.name.startsWith('묶음') || f.name === 'in.zip' ? 'zip' : 'text', encrypted: false };
+      },
+      text: async () => {
+        calls.push('text');
+        return { text: `합계 12,000원 4111 1111 1111 1111 ${'가'.repeat(30_000)}` };
+      },
+      list: async () => [{ n: 1, name: 'in.zip', size: 5 }],
+      entry: async () => new Uint8Array(5),
+    };
+    const session = async () => (await attachmentSession({ db: e.t.db, store, extractor: reading }, userId, { images: true, documents: true }))!;
+    const openOne = async (id: string, more: object = {}) => (await (await session()).run({ id: 'c', name: 'open_attachment', input: { id, ...more } })).text;
+
+    const first = await openOne(ids[0]!);
+    // 가려도 금액은 남는다.
+    expect(first).toContain('12,000원');
+    expect(first).not.toContain('4111 1111 1111 1111');
+    expect(first).toContain('offset=20000');
+    expect(await openOne(ids[0]!, { offset: 20_000 })).toContain('가가가');
+    expect(await openOne(ids[1]!)).toContain('파일이 손상돼 열 수 없어요');
+    expect(await openOne(ids[1]!)).toContain('파일이 손상돼 열 수 없어요');
+    expect(await openOne(ids[2]!)).toContain('지금은 파일을 열 수 없어요');
+    await openOne(ids[2]!);
+    expect(calls).toEqual(['probe 긴글.pdf', 'text', 'probe 깨짐.pdf', 'probe 멈춤.pdf', 'probe 멈춤.pdf']);
+    expect(await openOne(ids[3]!, { file: 1 })).toContain('zip 안의 zip 은 열지 않는다');
+
+    const [row] = await e.t.db.select().from(artifacts).where(eq(artifacts.id, ids[0]!));
+    expect(row!.extractedBytes).toBe((await store.get(row!.extractedKey!))!.byteLength);
   });
 
   it('지운 첨부는 찾기에서 빠지고 열면 지운 파일이라고 알린다', async () => {

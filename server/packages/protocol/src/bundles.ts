@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { Bundle } from './bundle.js';
+import { PHONE_NUMBERS_CARD_BUNDLE } from './phonebookCard.js';
 import { SCREEN_CARD_BUNDLE } from './screens.js';
 import { PHONE_CALL_CARD_BUNDLE, PHONE_CALL_CARD_V2_BUNDLE, PHONE_CALL_CARD_V3_BUNDLE, PHONE_QUESTION_CARD_BUNDLE, PHONE_QUESTION_CARD_V2_BUNDLE } from './callBundles.js';
 import { PEER_CARD_BUNDLE, PEER_RESULT_BUNDLE, PEER_CARD_V2_BUNDLE, PEER_RESULT_V2_BUNDLE } from './peerBundles.js';
@@ -724,6 +725,7 @@ export const SERVER_BUNDLES: Readonly<Record<string, Bundle>> = {
   'phone-question-card@1': PHONE_QUESTION_CARD_BUNDLE,
   'phone-question-card@2': PHONE_QUESTION_CARD_V2_BUNDLE,
   'screen-card@1': SCREEN_CARD_BUNDLE,
+  'phone-numbers-card@1': PHONE_NUMBERS_CARD_BUNDLE,
 };
 
 /** 작업 카드가 가리키는 번들 참조. */

@@ -83,6 +83,8 @@ data class ReportRequest(
     val appVersion: String? = null,
     val os: String? = null,
     val model: String? = null,
+    /** 올려 둔 스크린샷·녹화의 첨부 id. */
+    val attachments: List<String> = emptyList(),
 )
 
 @Serializable

@@ -28,7 +28,7 @@ export async function removeArtifactObjects(db: Db, store: ObjectRemover, row: P
     if (!shared) await store.delete(row.objectKey);
   }
   for (const key of [row.thumbnailKey, row.extractedKey]) if (key) await store.delete(key);
-  await db.update(artifacts).set({ objectKey: '', thumbnailKey: null, extractedKey: null }).where(eq(artifacts.id, row.id));
+  await db.update(artifacts).set({ objectKey: '', thumbnailKey: null, extractedKey: null, extractedBytes: 0 }).where(eq(artifacts.id, row.id));
 }
 
 /**
@@ -56,9 +56,9 @@ export async function sweepAttachments(o: { db: Db; redis: Redis; store: ObjectR
   const expired = await db
     .select({ id: artifacts.id, userId: artifacts.userId })
     .from(artifacts)
-    .where(and(isNotNull(artifacts.clientId), isNull(artifacts.messageId), isNull(artifacts.deletedAt), lt(artifacts.createdAt, new Date(now.getTime() - UNATTACHED_TTL_MS))));
+    .where(and(isNotNull(artifacts.clientId), isNull(artifacts.messageId), isNull(artifacts.reportId), isNull(artifacts.deletedAt), lt(artifacts.createdAt, new Date(now.getTime() - UNATTACHED_TTL_MS))));
   for (const e of expired) {
-    await db.update(artifacts).set({ deletedAt: now }).where(and(eq(artifacts.id, e.id), isNull(artifacts.messageId), isNull(artifacts.deletedAt)));
+    await db.update(artifacts).set({ deletedAt: now }).where(and(eq(artifacts.id, e.id), isNull(artifacts.messageId), isNull(artifacts.reportId), isNull(artifacts.deletedAt)));
   }
   const dead = await db.delete(uploadReservations).where(lt(uploadReservations.createdAt, new Date(now.getTime() - RESERVATION_STALE_MS))).returning();
   for (const r of dead) {

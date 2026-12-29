@@ -149,6 +149,26 @@ describe('POST /v1/attachments', () => {
     }
   });
 
+  it('총량에는 뽑은 글과 문제 신고에 붙인 것이 모두 든다', async () => {
+    const s = await user();
+    const sent = await uploaded(s);
+    await h.t.db.update(artifacts).set({ extractedBytes: 7 }).where(eq(artifacts.id, sent.id));
+    const shot = await uploaded(s, { name: 'a.png', data: png(10, 10) });
+    const r = await h.app.inject({ method: 'POST', url: '/v1/reports', headers: bearer(s), payload: { kind: 'chat', body: '화면이 이렇게 보여요', attachments: [shot.id] } });
+    expect(r.statusCode, r.body).toBe(201);
+    const limits = h.config.attachments;
+    const kept = limits.userTotalBytes;
+    const used = sent.size + 7 + shot.size;
+    try {
+      limits.userTotalBytes = used + 4;
+      expect((await upload(s)).json()).toMatchObject({ error: { code: 'storage_quota' } });
+      limits.userTotalBytes = used + 5;
+      expect((await upload(s)).statusCode).toBe(200);
+    } finally {
+      limits.userTotalBytes = kept;
+    }
+  });
+
   it('서버 총량이나 디스크 하한에 닿으면 받지 않는다', async () => {
     const s = await user();
     const limits = h.config.attachments;

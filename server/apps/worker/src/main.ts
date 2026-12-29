@@ -8,6 +8,7 @@ import { HttpLauncher, KernelFs, NekoLiveStream, stillThere, whileMine } from '@
 import { MinioStore, minioConfigFromEnv } from '@pickle/storage';
 import { dbLoginStateRows, NodeLoginStateStore, secretVaultFromEnv } from '@pickle/vault';
 import { storeOutputs } from '@pickle/core/task/artifacts.js';
+import { httpFileExtractor } from '@pickle/core/base/httpFileExtractor.js';
 import type { Features } from '@pickle/core/base/feature.js';
 import { scheduledListFeature } from '@pickle/core/chat/scheduledList.js';
 import { automationFeature } from './automation/feature.js';
@@ -21,6 +22,7 @@ import { closeOrphanCodeWaits, closeOrphanTakeovers, closeStaleTasks, recoverInt
 import { loadWorkerConfig } from '@pickle/core/base/config.js';
 import { silenceTracing } from './run/graph/run.js';
 import { isPcUser } from './pc/pc.js';
+import { phonebookFeature } from '@pickle/core/base/phonebookFeature.js';
 import { callFeatures } from '@pickle/core/phone/features.js';
 import { recoverSetups } from './setup.js';
 import { shutdown } from './shutdown.js';
@@ -54,6 +56,8 @@ const router = createModelRouter(llm, { providers: extra.providers });
 const minio = minioConfigFromEnv();
 const store = minio ? new MinioStore(minio) : undefined;
 if (!store) console.warn('[worker] MINIO_ENDPOINT 가 없다 — 결과 md 를 보관하지 않는다');
+/** 없으면 첨부는 사진만 연다(명세 15 §3.6). */
+const extractor = process.env.EXTRACTOR_URL?.trim() ? httpFileExtractor(process.env.EXTRACTOR_URL.trim()) : undefined;
 // launcher 가 있으면 작업마다 컴퓨터를 띄운다. 없으면 컴퓨터 도구를 모델에 보이지 않고 대화만 한다.
 const launcher = config.launcherUrl ? new HttpLauncher({ baseUrl: config.launcherUrl, timeoutMs: 120_000 }) : undefined;
 if (!launcher) console.warn('[worker] 작업 컴퓨터가 꺼져 있다(COMPUTER_ENABLED=0 이거나 LAUNCHER_URL 이 없다) — 컴퓨터 작업 없이 대화만 한다');
@@ -79,8 +83,10 @@ const calls = loadCallSettings(process.env);
 if (calls.phoneInvalid.length > 0) console.warn(`[phone] 회선 값이 빠졌거나 틀려 전화를 끕니다: ${calls.phoneInvalid.join(', ')}`);
 // 자동화는 연결과 같은 배포에만 올린다. 끈 채로도 올려야 안 끝난 실행을 닫는다(명세 11 §14).
 const automations = connect.enabled ? [automationFeature({ enabled: process.env.AUTOMATIONS_ENABLED === '1', watchers: FEATURES.flatMap((f) => f.watchers ?? []) })] : [];
+// 번호 연락처는 연결·통화와 따로 켠다(명세 15 §6).
+const phonebookKey = process.env.PHONEBOOK_KEY?.trim() || undefined;
 // 목록은 예약·자동화 뒤에 둔다: 같은 응답에서 만들고 지운 것이 담긴다.
-const featureList = [...(connect.enabled ? [...FEATURES, ...automations, scheduledListFeature] : []), ...(calls.enabled ? callFeatures({ settings: calls, queues, computer: !!launcher }) : [])];
+const featureList = [...(connect.enabled ? [...FEATURES, ...automations, scheduledListFeature] : []), ...(phonebookKey ? [phonebookFeature(phonebookKey)] : []), ...(calls.enabled ? callFeatures({ settings: calls, queues, computer: !!launcher, ...(phonebookKey ? { phonebookKey } : {}) }) : [])];
 const features: Features | undefined = featureList.length > 0
   ? { list: featureList, deps: { db: handle.db, redis, now: () => new Date(), router, push, connect, queues, ...(vault ? { vault } : {}) } }
   : undefined;
@@ -96,6 +102,7 @@ const workers = startWorkers({
   speaker: createSpeaker({ db: handle.db, redis, router }),
   peerTasks,
   ...(store ? { store } : {}),
+  ...(extractor ? { extractor } : {}),
   ...(vault ? { vault } : {}),
   ...(live ? { live } : {}),
   ...(loginStates ? { loginStates } : {}),
@@ -103,7 +110,7 @@ const workers = startWorkers({
   ...(pc ? { pc, pcQueue: queues.pcQueue } : {}),
   computer: launcher ? new LauncherComputer({ launcher, ...(store ? { outputsFor: (u) => storeOutputs(store, u) } : {}) }) : unavailableComputer,
   ...(launcher ? { workspace: launcherWorkspace(launcher) } : {}),
-  runTurn: createTurnRunner(router, { peer, vault: !!vault, ...(process.env.ACCOUNT_DELETION_ENABLED === '1' ? { accountDeletion: true } : {}), ...(store ? { files: { store } } : {}), ...(features ? { features } : {}), ...(launcher ? { computerQueue: queues.computerQueue } : {}), ...(pc ? { isPcUser: (userId: string) => isPcUser(pc, userId) } : {}) }),
+  runTurn: createTurnRunner(router, { peer, vault: !!vault, ...(process.env.ACCOUNT_DELETION_ENABLED === '1' ? { accountDeletion: true } : {}), ...(store ? { files: { store, ...(extractor ? { extractor } : {}) } } : {}), ...(features ? { features } : {}), ...(launcher ? { computerQueue: queues.computerQueue } : {}), ...(pc ? { isPcUser: (userId: string) => isPcUser(pc, userId) } : {}) }),
 });
 
 // 용건의 만료·24시간 알림·빠진 차례(명세 05 §5).

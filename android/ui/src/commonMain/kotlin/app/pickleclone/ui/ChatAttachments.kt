@@ -69,6 +69,7 @@ import app.pickleclone.ui.resources.attach_too_many
 import app.pickleclone.ui.resources.attach_unreadable
 import app.pickleclone.ui.resources.attach_video
 import app.pickleclone.ui.resources.attach_video_too_long
+import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
 
@@ -98,7 +99,7 @@ internal fun AttachButton(ui: AttachmentUi, tray: TrayState) {
 
 /** 입력칸 위의 올리는 것들. 올리는 중에 누르면 취소, 실패한 것을 누르면 다시 올린다. */
 @Composable
-internal fun AttachmentTrayRow(tray: TrayState, ui: AttachmentUi) {
+internal fun AttachmentTrayRow(tray: TrayState, ui: AttachmentUi, tooMany: StringResource = Res.string.attach_too_many) {
     if (tray.items.isEmpty() && tray.notice == null) return
     Column(Modifier.fillMaxWidth().padding(horizontal = PickleTheme.spacing.screenHorizontal), verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.xs)) {
         if (tray.items.isNotEmpty()) {
@@ -111,7 +112,7 @@ internal fun AttachmentTrayRow(tray: TrayState, ui: AttachmentUi) {
         tray.notice?.let { notice ->
             val message = when (notice) {
                 AttachmentNotice.TooBig -> Res.string.attach_too_big
-                AttachmentNotice.TooMany -> Res.string.attach_too_many
+                AttachmentNotice.TooMany -> tooMany
                 AttachmentNotice.Video -> Res.string.attach_video
                 AttachmentNotice.VideoTooLong -> Res.string.attach_video_too_long
                 AttachmentNotice.Unreadable -> Res.string.attach_unreadable

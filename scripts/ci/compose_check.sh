@@ -137,7 +137,8 @@ for (const [marker, allowed] of Object.entries(owners)) {
 grep -qF "image: $(cat deploy/vault-node/image)" compose.yaml || { echo "✗ 개발 compose 의 vault-node 이미지가 deploy/vault-node/image 와 다르다" >&2; exit 1; }
 grep -qF 'tags: ghcr.io/${{ github.repository }}:${{ github.sha }}-bridge' .github/workflows/release.yml || { echo "✗ release 가 다리 이미지를 올리지 않는다" >&2; exit 1; }
 grep -qF 'tags: ghcr.io/${{ github.repository }}:${{ github.sha }}-voice' .github/workflows/release.yml || { echo "✗ release 가 음성 에이전트 이미지를 올리지 않는다" >&2; exit 1; }
-grep -qF 'needs: [reuse, check, image, bridge-image, voice-image]' .github/workflows/release.yml || { echo "✗ 승격이 다리·음성 이미지를 기다리지 않는다" >&2; exit 1; }
+grep -qF 'tags: ghcr.io/${{ github.repository }}:${{ github.sha }}-extractor' .github/workflows/release.yml || { echo "✗ release 가 풀이기 이미지를 올리지 않는다" >&2; exit 1; }
+grep -qF 'needs: [reuse, check, image, bridge-image, voice-image, extractor-image]' .github/workflows/release.yml || { echo "✗ 승격이 다리·음성·풀이기 이미지를 기다리지 않는다" >&2; exit 1; }
 # 연습용 메일함(profile mail)은 화면만 이 컴퓨터에 연다.
 docker compose -p pickle-clone -f docker-compose.prod.yml --project-directory "$tmp" --profile mail config --format json \
   | node -e 'const c = JSON.parse(require("fs").readFileSync(0, "utf8")); const p = c.services.mailpit.ports; if (p.length !== 1 || p[0].host_ip !== "127.0.0.1" || p[0].target !== 8025) { console.error("✗ mailpit 은 127.0.0.1:8025 만 연다: " + JSON.stringify(p)); process.exit(1); }'
@@ -317,6 +318,12 @@ if (members("fetch-link") !== "fetcher,worker") fail("fetch-link 에는 worker �
 if (members("fetch-out") !== "fetcher") fail("fetch-out 에는 fetcher 만: " + members("fetch-out"));
 if (prod.networks["fetch-link"].internal !== true) fail("fetch-link 는 internal 이어야 한다");
 if (s.worker.environment.PAGE_FETCHER_URL !== "http://fetcher:8095") fail("worker 의 PAGE_FETCHER_URL 이 다르다");
+// 풀이기(15 §3.6): 비밀값·볼륨·포트 없이 안쪽 망에만 있고, 읽기 전용에 한도를 건다.
+const x = s.extractor;
+if (x.env_file || x.volumes || x.environment || x.ports || x.network_mode) fail("extractor 는 env·볼륨·포트 없이 뜬다");
+if (Object.keys(x.networks).join() !== "extract" || members("extract") !== "extractor,worker" || prod.networks["extract"]["internal"] !== true) fail("extractor 는 worker 와 둘만 있는 안쪽 망에 있어야 한다: " + members("extract"));
+if (!x.read_only || x.cap_drop?.join() !== "ALL" || !x.mem_limit || !x.cpus) fail("extractor 는 읽기 전용에 capability 없이, 메모리·CPU 한도를 두고 돈다");
+if (s.worker.environment.EXTRACTOR_URL !== "http://extractor:8096") fail("worker 의 EXTRACTOR_URL 이 다르다");
 const subnets = [];
 for (const c of [prod, staging]) for (const n of ["fetch-link", "fetch-out"]) {
   const net = c.networks[n];

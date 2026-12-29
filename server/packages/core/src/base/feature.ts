@@ -79,6 +79,13 @@ export interface TaskTools extends ToolsBase {
   run(call: AgentCall, seen?: readonly ModelMessage[]): Promise<{ ok: boolean; label: string; text: string }>;
 }
 
+export interface TaskContext {
+  userId: string;
+  taskId: string;
+  /** 바깥 신호(메일·일정·웹)가 시작한 작업. */
+  outside?: boolean;
+}
+
 type Handlers<J extends { kind: string }> = { [K in J['kind']]?: (deps: FeatureDeps, job: Extract<J, { kind: K }>) => Promise<void> };
 
 export interface WorkerFeature {
@@ -95,7 +102,7 @@ export interface WorkerFeature {
   /** 주 대화의 도구. null 이면 없다. */
   chatTools?(deps: FeatureDeps, ctx: ChatToolContext): Promise<ChatTools | null>;
   /** 작업의 도구. 부탁 작업에는 주지 않는다. */
-  taskTools?(deps: FeatureDeps, ctx: { userId: string; taskId: string }): Promise<TaskTools | null>;
+  taskTools?(deps: FeatureDeps, ctx: TaskContext): Promise<TaskTools | null>;
 }
 
 export interface Features {
@@ -147,7 +154,7 @@ export async function loadChatTools(f: Features | undefined, ctx: ChatToolContex
   };
 }
 
-export async function loadTaskTools(f: Features | undefined, ctx: { userId: string; taskId: string }) {
+export async function loadTaskTools(f: Features | undefined, ctx: TaskContext) {
   const all = merge<TaskTools>(await Promise.all((f?.list ?? []).map((m) => m.taskTools?.(f!.deps, ctx))));
   return { ...all, run: (call: AgentCall, seen?: readonly ModelMessage[]) => all.parts.find((p) => Object.hasOwn(p.tools, call.name))!.run(call, seen) };
 }
