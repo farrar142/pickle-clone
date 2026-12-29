@@ -55,8 +55,10 @@ data class TrayState(
     /** 서버에 첨부 API 가 없으면(404) 고르기를 감춘다. */
     val supported: Boolean = true,
     val policy: AttachmentPolicy = AttachmentPolicy(),
+    /** 서버 한도보다 적게 받는 곳(문제 신고)의 개수. */
+    val limit: Int = Int.MAX_VALUE,
 ) {
-    val remaining: Int get() = (policy.maxPerMessage - items.size).coerceAtLeast(0)
+    val remaining: Int get() = (minOf(policy.maxPerMessage, limit) - items.size).coerceAtLeast(0)
 
     /** 올리는 중이거나 실패한 것이 남아 있으면 보내지 못한다. */
     val canSend: Boolean get() = items.all { it.phase == UploadPhase.Done }
@@ -74,8 +76,9 @@ class AttachmentTray(
     private val newClientId: () -> String = { Uuid.random().toString() },
     /** 서버의 동시 올리기 한도에 걸린 뒤의 기다림(시험에서 바꾼다). */
     private val busyWait: suspend () -> Unit = { delay(2_000) },
+    private val limit: Int = Int.MAX_VALUE,
 ) {
-    private val _state = MutableStateFlow(TrayState())
+    private val _state = MutableStateFlow(TrayState(limit = limit))
     val state: StateFlow<TrayState> = _state.asStateFlow()
 
     private val jobs = HashMap<String, Job>()
@@ -147,7 +150,7 @@ class AttachmentTray(
         jobs.values.forEach { it.cancel() }
         jobs.clear()
         _state.value.items.forEach { p -> p.file?.let(::discard) }
-        _state.value = TrayState()
+        _state.value = TrayState(limit = limit)
     }
 
     private suspend fun upload(id: String, source: PickSource) {

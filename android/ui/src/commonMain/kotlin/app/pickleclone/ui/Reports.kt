@@ -29,7 +29,13 @@ import org.jetbrains.compose.resources.stringResource
 
 /** 문제 신고를 보내는 길과, 말풍선에서 연 신고의 상태. */
 @Stable
-class ReportsUi(val appVersion: String, val model: String, val send: suspend (ReportRequest) -> ApiResult<Unit>) {
+class ReportsUi(
+    val appVersion: String,
+    val model: String,
+    /** 신고 화면이 스크린샷·녹화를 올릴 새 상자. null 이면 붙이기를 두지 않는다. */
+    val newFiles: (() -> AttachmentUi)? = null,
+    val send: suspend (ReportRequest) -> ApiResult<Unit>,
+) {
     /** 길게 누른 말풍선의 글. */
     var picked by mutableStateOf<String?>(null)
 
@@ -45,7 +51,7 @@ val LocalReports = staticCompositionLocalOf<ReportsUi?> { null }
 internal fun rememberReports(controller: AppController): ReportsUi? {
     var served by remember(controller) { mutableStateOf(false) }
     LaunchedEffect(controller) { served = controller.notifyAll() != null }
-    val ui = remember(controller) { ReportsUi(controller.appVersion, controller.deviceModel, controller::sendReport) }
+    val ui = remember(controller) { ReportsUi(controller.appVersion, controller.deviceModel, controller::reportFiles, controller::sendReport) }
     return ui.takeIf { served }
 }
 

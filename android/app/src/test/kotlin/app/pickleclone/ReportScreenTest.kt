@@ -12,6 +12,24 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import app.pickleclone.designsystem.PickleTheme
 import app.pickleclone.protocol.ApiResult
+import app.pickleclone.protocol.AttachmentLibrary
+import app.pickleclone.protocol.AttachmentTray
+import app.pickleclone.protocol.InMemorySessionStore
+import app.pickleclone.protocol.PickSource
+import app.pickleclone.protocol.PickedFile
+import app.pickleclone.protocol.PickleApi
+import app.pickleclone.protocol.SessionManager
+import app.pickleclone.protocol.StoredSession
+import app.pickleclone.protocol.UploadPhase
+import app.pickleclone.ui.AttachmentUi
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import okhttp3.mockwebserver.Dispatcher
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.RecordedRequest
 import app.pickleclone.protocol.ReportRequest
 import app.pickleclone.ui.LocalReports
 import app.pickleclone.ui.ReportOverlay
@@ -40,8 +58,8 @@ class ReportScreenTest {
     private var answer: ApiResult<Unit> = ApiResult.Ok(Unit)
     private val saved = mutableListOf<Boolean>()
 
-    private fun show(chat: ChatState = ChatState()) {
-        val reports = ReportsUi("1.0.0", "Pixel") {
+    private fun show(chat: ChatState = ChatState(), files: (() -> AttachmentUi)? = null) {
+        val reports = ReportsUi("1.0.0", "Pixel", files) {
             sent += it
             answer
         }
@@ -102,5 +120,36 @@ class ReportScreenTest {
         tap("끄기")
         rule.waitForIdle()
         assertEquals(listOf(false), saved)
+    }
+
+    @Test
+    fun 스크린샷과_녹화는_다_올린_뒤에_신고와_함께_보낸다() {
+        val server = MockWebServer()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest) =
+                MockResponse().setBody("""{"id":"art-1","name":"a.png","mime":"image/png","size":1,"createdAt":"t"}""")
+        }
+        server.start()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val store = InMemorySessionStore().also { it.save(StoredSession("a1", "r1", "u1")) }
+        val api = PickleApi(server.url("/").toString().trimEnd('/'))
+        val sessions = SessionManager(api, store)
+        val library = AttachmentLibrary(api, sessions)
+        val tray = AttachmentTray(api, sessions, scope, library, limit = 5)
+        show(files = { AttachmentUi(tray, library) })
+        tap("나의 피클")
+        scrollTap("문제 신고")
+        scrollTap("기타")
+        write("화면이 이렇게 보여요")
+        rule.onNodeWithText("스크린샷·녹화 붙이기").performScrollTo().assertExists()
+        assertEquals(5, tray.state.value.remaining)
+        val file = java.io.File.createTempFile("shot", ".png").apply { writeText("x"); deleteOnExit() }
+        tray.add(listOf(PickSource("a.png", "image/png") { PickedFile(file.path, "a.png", "image/png", 1) }))
+        rule.waitUntil(5_000) { tray.state.value.items.singleOrNull()?.phase == UploadPhase.Done }
+        scrollTap("보내기")
+        rule.waitUntil(5_000) { sent.isNotEmpty() }
+        assertEquals(listOf("art-1"), sent.single().attachments)
+        scope.cancel()
+        server.shutdown()
     }
 }

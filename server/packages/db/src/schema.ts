@@ -410,6 +410,8 @@ export const artifacts = pgTable(
     deletedAt: ts('deleted_at'),
     thumbnailKey: text('thumbnail_key'),
     extractedKey: text('extracted_key'),
+    /** 문제 신고에 붙인 스크린샷·녹화(명세 16 §10). 말에 붙지 않아도 지우지 않는다. */
+    reportId: uuid('report_id').references(() => reports.id, { onDelete: 'set null' }),
     createdAt: createdAt(),
   },
   (t) => [
