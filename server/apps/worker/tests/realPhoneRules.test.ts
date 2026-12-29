@@ -2,7 +2,7 @@ import { buildRealPhoneContext } from '@pickle/agent';
 // 실제 전화의 서버 판정과 결과 글(명세 14 §8·§11). 순수 함수만 본다.
 import { phoneResultLabel, phoneWhen, realPhoneResultText, realPhoneRows, type PhoneTerms } from '@pickle/protocol';
 import { describe, expect, it } from 'vitest';
-import { asksToWait, asksWho, canConfirm, canPress, fixWeekdays, koreaDate, parseValues, readBackText, spokenTerms, isCheckAck, offersAgree, asksOtherTimeOnly, Confirmation, hasAnnounceMarker, isHello, isTransfer, mergeProposed, realResult } from '../src/voice/realRules.js';
+import { asksToWait, asksWho, canConfirm, canPress, fixWeekdays, koreaDate, parseValues, readBackText, spokenTerms, isCheckAck, offersAgree, asksOtherTimeOnly, refusesOnly, Confirmation, hasAnnounceMarker, isHello, isTransfer, mergeProposed, realResult } from '../src/voice/realRules.js';
 import { realResultMessage, type RealResultInput } from '../src/voice/realPhoneResult.js';
 import { missingTermsQuestion, parseRealPhoneCall } from '../src/voice/realPhoneTools.js';
 
@@ -55,16 +55,17 @@ describe('확정 허용 범위', () => {
 });
 
 describe('확정의 조건(§8.3)', () => {
-  const run = (replies: Array<[Parameters<Confirmation['heard']>[0], number]>) => {
+  const run = (replies: Array<Parameters<Confirmation['heard']>>) => {
     const c = new Confirmation();
     c.readBack(ok, 10);
-    for (const [reply, at] of replies) c.heard(reply, at);
+    for (const [reply, at, waiting] of replies) c.heard(reply, at, waiting);
     return realResult('book', { outcome: 'done', agreed: 'yes' }, c.confirmed, '2026-12-23');
   };
 
   it('되읽기 뒤의 긍정만 확정이고 값은 되읽은 것이다', () => {
     expect(run([['yes', 11]])).toMatchObject({ agreed: 'yes', date: '2027-01-02', time: '16:00' });
     expect(run([['yes', 11], ['greeting', 12]])).toMatchObject({ agreed: 'yes' });
+    expect(run([['hold', 11, true], ['yes', 12]])).toMatchObject({ agreed: 'yes' });
   });
 
   it.each([
@@ -72,6 +73,8 @@ describe('확정의 조건(§8.3)', () => {
     ['되읽기 도중에 시작한 긍정', [['yes', 9]]],
     ['긍정 뒤의 다른 값', [['yes', 11], ['change', 12]]],
     ['긍정 뒤의 분류 실패', [['yes', 11], [null, 12]]],
+    ['기다려 달라는 말이 아닌 보류 뒤의 긍정', [['hold', 11], ['yes', 12]]],
+    ['흐린 답 뒤의 긍정', [['unclear', 11], ['yes', 12]]],
   ] as const)('%s 은 확정이 아니다', (_name, replies) => expect(run(replies as never).agreed).toBe('unclear'));
 
   it('되읽기 없는 done 은 확정이 아니다', () => {
@@ -299,6 +302,21 @@ describe('고를 것이 없는 「다른 때로 할까요」', () => {
   ] as const)('%s', (_, kind, question, proposed, heard, expected) => {
     expect(asksOtherTimeOnly(kind, question, { date: '2027-01-02', time: '15:00' }, proposed, heard)).toBe(expected);
   });
+});
+
+describe('안 된다고만 한 답', () => {
+  it.each([
+    ['죄송해요. 다른 시간도 예약이 어려워요.', true],
+    ['다른 때도 없어요', true],
+    ['그것도 안 돼요', true],
+    ['가능한 시간이 없어요', true],
+    ['그날은 어렵고 5시는 돼요', false],
+    ['이번 주는 꽉 찼고 다음 주는 가능해요', false],
+    ['점심은 힘든데 저녁은 괜찮아요', false],
+    ['그 시간밖에 안 돼요', false],
+    ['없는데, 저녁은 어떠세요?', false],
+    ['예약금 없이는 안 돼요', false],
+  ])('%s', (heard, expected) => expect(refusesOnly(heard)).toBe(expected));
 });
 
 describe('용건 밖의 것', () => {

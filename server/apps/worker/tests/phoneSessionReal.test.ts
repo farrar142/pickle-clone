@@ -1388,6 +1388,23 @@ describe('되풀이와 인사', () => {
     while (!ended && (await count(c, text)) < n) await new Promise((resolve) => setImmediate(resolve));
   };
 
+  it('되읽은 값에 조건이 붙은 답 뒤의 「네」로는 확정하지 않는다', async () => {
+    const model = (last: string) =>
+      last.includes('됩니다') ? tool('confirm_back', BOOK) : last.includes('룸은') ? textReply('그건 전해 드릴게요.') : last.includes('네') ? tool('end_call', { outcome: 'done', agreed: 'yes' }, '감사합니다.') : textReply('네.');
+    const c = await setup({ model });
+    const { running } = await c.greeted();
+    await c.say('네');
+    await c.waitLine(OPENING);
+    await c.say('그때 됩니다');
+    await c.waitLine(READ_BACK);
+    // 분류 가짜는 「잠시만」이 든 말을 보류로 본다.
+    await c.say('잠시만요 그런데 룸은 따로 잡아야 해요');
+    await c.waitLine('그건 전해 드릴게요.');
+    await c.say('네');
+    await running;
+    expect((await c.read()).result).toMatchObject({ agreed: 'unclear' });
+  });
+
   it('되읽은 뒤의 「네」는 모델에게 묻지 않고 확정하고 인사한 뒤 끊는다', async () => {
     const { c, running } = await stubborn();
     await saidTimes(c, running, READ_BACK, 1);
@@ -1469,6 +1486,21 @@ describe('고를 것이 없는 물음', () => {
     await running;
     expect(await e.t.db.select().from(phoneQuestions).where(eq(phoneQuestions.phoneCallId, c.phoneCallId))).toEqual([]);
     expect((await c.said()).filter((l) => l === `pickle:${OTHER}`)).toHaveLength(1);
+    expect(await c.read()).toMatchObject({ status: 'completed', result: { outcome: 'not_done', agreed: 'no' } });
+  });
+
+  it('모델이 가게에 직접 다른 때를 물은 뒤에도 또 안 된다고 하면 모델을 기다리지 않고 끝낸다', async () => {
+    const ASK = '다른 시간이나 날짜가 있을까요?';
+    const c = await setup({ model: (last) => (/다른 시간도|들려줄 수 없/.test(last) ? aside('가게가 두 번 거절했다.') : textReply(last.includes('그날은') ? ASK : OPENING)) });
+    const { running } = await c.greeted();
+    await c.say('네');
+    await c.waitLine(OPENING);
+    await c.say('죄송하지만 그날은 예약이 어렵습니다');
+    await c.waitLine(ASK);
+    await c.say('죄송해요. 다른 시간도 예약이 어려워요.');
+    await Promise.race([running, c.waitLine(SAY_AGAIN_TEXT)]);
+    expect(await c.said()).not.toContain(`pickle:${SAY_AGAIN_TEXT}`);
+    await running;
     expect(await c.read()).toMatchObject({ status: 'completed', result: { outcome: 'not_done', agreed: 'no' } });
   });
 });

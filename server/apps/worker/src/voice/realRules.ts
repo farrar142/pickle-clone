@@ -239,6 +239,16 @@ export function asksOtherTimeOnly(kind: PhoneCallKind, question: string, terms: 
   return OTHER_TIME.test(question) && REFUSAL.test(heard) && !asksQuestion(heard);
 }
 
+/** 다른 때가 있는지 묻는 말. */
+export const asksOtherTime = (text: string): boolean => OTHER_TIME.test(text) && asksQuestion(text);
+
+/** 된다는 쪽의 말이 섞였다. 안 된다는 말 뒤에 제안이 붙을 수 있다. */
+const OFFER = /(?<!안 ?)(돼|되는|됩니다|되세요)|(?<!불)가능(?![^.!?]{0,8}없)|괜찮|있(어요|습니다|는데|긴)|대신|밖에|어때|어떠/;
+
+/** 제안·물음 없이 안 된다고만 한다. */
+export const refusesOnly = (heard: string): boolean =>
+  REFUSAL.test(heard) && !asksQuestion(heard) && !OFFER.test(heard) && !NAMED_WHEN.test(heard) && !MONEY.test(heard);
+
 /** 확인해 보겠다거나 기다려 달라는 말뿐인 문장. 주인에게 물을 때는 서버가 한 번만 한다. */
 export const isCheckAck = (sentence: string): boolean =>
   sentence.length <= 40 && !/\d/.test(sentence) && (/(확인|여쭤|여쭈어|물어).*(볼게|보겠|드릴게|올게)/.test(sentence) || /^(네[,.]? )?(잠시|잠깐)만.{0,16}$/.test(sentence));
@@ -388,12 +398,15 @@ export class Confirmation {
   private values: ConfirmValues | null = null;
   private since = 0;
   private yes = false;
+  /** 다시 되읽기 전에는 긍정을 받지 않는다. */
+  private lapsed = false;
 
   /** 되읽기(전하기는 용건)를 끝까지 틀었다. */
   readBack(values: ConfirmValues, tick: number): void {
     this.values = values;
     this.since = tick;
     this.yes = false;
+    this.lapsed = false;
   }
 
   /** 새 되읽기를 틀기 시작했거나 조건이 바뀌었다. */
@@ -406,16 +419,20 @@ export class Confirmation {
     return this.values !== null;
   }
 
-  /** 상대의 말 하나의 분류. 분류하지 못했으면 null. [startedAt] 은 말이 시작된 tick. */
-  heard(reply: ReplyClass | null, startedAt: number): void {
+  /**
+   * 상대의 말 하나의 분류. 분류하지 못했으면 null. [startedAt] 은 말이 시작된 tick, [waiting] 은 기다려 달라는 말뿐인가.
+   * 분류기는 거절·조건인 말도 보류로 볼 수 있어, 기다려 달라는 말이 아닌 보류·애매한 답 뒤에는 다시 되읽어야 한다.
+   */
+  heard(reply: ReplyClass | null, startedAt: number, waiting = false): void {
     if (!this.values || reply === 'greeting') return;
     if (reply === 'yes') {
       // 되읽기 도중에 시작한 「네」는 되읽기 전체에 대한 답이 아니다.
-      if (startedAt > this.since) this.yes = true;
+      if (startedAt > this.since && !this.lapsed) this.yes = true;
       return;
     }
     this.yes = false;
     if (reply === 'no' || reply === 'change') this.values = null;
+    if ((reply === 'hold' || reply === 'unclear') && !waiting) this.lapsed = true;
   }
 
   /** [tick] 전에 시작한 말은 되읽기가 끝나기 전의 말이다. 되읽은 것이 없으면 false. */

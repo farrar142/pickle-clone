@@ -67,7 +67,9 @@ import {
   koreaDate,
   hasAnnounceMarker,
   hasMenuMarker,
+  asksOtherTime,
   asksOtherTimeOnly,
+  refusesOnly,
   asksQuestion,
   isAside,
   isBackchannel,
@@ -670,7 +672,7 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
   async function weigh(u: Utterance): Promise<void> {
     if (!confirmation.pending) return;
     const said = transcript.findLast((l) => l.speaker === 'pickle')?.text ?? '';
-    confirmation.heard(await classify(said, u.text), u.startTick);
+    confirmation.heard(await classify(said, u.text), u.startTick, asksToWait(u.text));
   }
 
   /** 우리 말 뒤에 들린 말의 분류. 분류하지 못했으면 null. */
@@ -867,6 +869,11 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
       return;
     }
     holdAcked = false;
+    // 다른 때를 물은 뒤(`say` 로든 `ask_owner` 로든) 또 안 된다고만 하면 모델에게 묻지 않고 끝낸다.
+    if ((kind === 'book' || kind === 'change') && justAskedOtherTime()) {
+      askedOtherTime = true;
+      if (refusesOnly(u.text)) return finish({ outcome: 'not_done', agreed: 'no' }, false);
+    }
     // 끝까지 들려준 조건에 분명히 그렇다고 했으면 모델에게 묻지 않고 확정한다. 물음이 붙었으면 모델이 답한다.
     if (confirmation.confirmed && !asksQuestion(u.text)) return finish({ outcome: 'done', agreed: 'yes' }, false);
     if (await readAgain(u)) return;
@@ -888,6 +895,16 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
     offered = false;
     if (values) return readBack(values);
     await tools(await model({ voice: true }), false);
+  }
+
+  /** 방금 들은 말 앞에서 다른 때를 물었다. 기다려 달라는 말은 건너뛴다. */
+  function justAskedOtherTime(): boolean {
+    for (let i = transcript.findLastIndex((l) => l.speaker === 'other') - 1; i >= 0; i--) {
+      const l = transcript[i]!;
+      if (l.speaker === 'other' && !asksToWait(l.text)) return false;
+      if (l.speaker === 'pickle' && asksOtherTime(l.text)) return true;
+    }
+    return false;
   }
 
   /** 모델이 부른 도구를 처리한다. */
