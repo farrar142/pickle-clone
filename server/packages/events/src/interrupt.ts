@@ -12,7 +12,7 @@ import { announcePermissionAnswer, applyPermissionAnswerTx, declinesOption } fro
 import { pcEndedText, pcStopOf } from './pc.js';
 import { reportPeerTask } from './peer/index.js';
 import { stoppedText } from './stoppedText.js';
-import { transitionTask } from './taskState.js';
+import { cancelRequested, transitionTask } from './taskState.js';
 
 export type InterruptKind = 'cancel' | 'change';
 
@@ -125,10 +125,13 @@ async function deliverInterrupt(deps: InterruptDeps, o: InterruptInput): Promise
       // 작업 행만 잠근다: 그사이 카드가 뜨거나(running → awaiting_permission) 큐에서 시작하지 못한다.
       const [task] = await tx.select().from(tasks).where(and(eq(tasks.id, o.taskId), eq(tasks.userId, o.userId))).for('no key update').limit(1);
       if (!task || task.status === 'succeeded' || task.status === 'failed' || task.interrupt?.kind === 'sealed') return { done: false as const };
+      // 취소를 요청한 작업은 말을 바꿔도 이어 가지 않는다.
+      if (o.kind === 'change' && task.cancelRequestedAt) return { done: false as const };
       const [open] = task.status === 'awaiting_permission' ? await openRequest(tx, task.id) : [];
       // 열린 요청이 있으면 확정과 같은 잠금 순서(요청 → 카드 → 작업)로 다시 잡아야 한다.
       if (open) return { open: open.id, title: task.title ?? '작업' };
       let envs: Envelope[] = [];
+      if (o.kind === 'cancel') await tx.update(tasks).set({ cancelRequestedAt: cancelRequested(at) }).where(eq(tasks.id, task.id));
       if (task.status === 'queued' && o.kind === 'cancel') envs = await closeStoppedTx(tx, { userId: o.userId, taskId: task.id, title: task.title ?? '작업', at, collect: o.collect });
       else await tx.update(tasks).set({ interrupt: { kind: o.kind, texts: [...(task.interrupt?.texts ?? []), o.text] } }).where(eq(tasks.id, task.id));
       await markAnswered(tx, o.messageId, task.id);
@@ -143,7 +146,10 @@ async function deliverInterrupt(deps: InterruptDeps, o: InterruptInput): Promise
       const [request] = await tx.select().from(permissionRequests).where(eq(permissionRequests.id, noted.open)).for('update').limit(1);
       if (request?.status !== 'open') return null;
       const envs = await applyPermissionAnswerTx(tx, { userId: o.userId, requestId: request.id, taskId: o.taskId, optionId: null, answerText: o.text, answeredBy: 'chat', superseded: o.kind === 'change', declined: o.kind === 'cancel', at }, async () => (await markAnswered(tx, o.messageId, o.taskId), null));
-      if (o.kind === 'cancel') envs.push(...(await closeStoppedTx(tx, { userId: o.userId, taskId: o.taskId, title: noted.title, at, unsent: request.kind !== 'takeover' && !(await everApproved(tx, o.taskId)), collect: o.collect })));
+      if (o.kind === 'cancel') {
+        await tx.update(tasks).set({ cancelRequestedAt: cancelRequested(at) }).where(eq(tasks.id, o.taskId));
+        envs.push(...(await closeStoppedTx(tx, { userId: o.userId, taskId: o.taskId, title: noted.title, at, unsent: request.kind !== 'takeover' && !(await everApproved(tx, o.taskId)), collect: o.collect })));
+      }
       // 직접 조작은 재개가 없다: 기다리는 job 이 같은 컨테이너에서 새 말을 받는다.
       else if (request.kind === 'takeover') {
         const [task] = await tx.select({ interrupt: tasks.interrupt }).from(tasks).where(eq(tasks.id, o.taskId));

@@ -4,7 +4,7 @@ import { cards, pcs, permissionRequests, tasks, type Db } from '@pickle/db';
 import { appGrantMessage, approvalMessage, inputHash, screenActMessage, verifyByPhone, type AskReason, type PcToolName, type ScreenCard } from '@pickle/pc-protocol';
 import type { ComputerQueue } from './app.js';
 import type { PcHub } from './pcHub.js';
-import { announcePermissionAnswer, applyPermissionAnswerTx, declinesOption, patchCardTx, postMessageTx, publishEnvelope, type Envelope } from '@pickle/events';
+import { ACTIVE_STATUSES, cancelRequested, announcePermissionAnswer, applyPermissionAnswerTx, declinesOption, patchCardTx, postMessageTx, publishEnvelope, type Envelope } from '@pickle/events';
 import { answerBubbleText } from '@pickle/protocol';
 
 export { ANSWERED_LABEL } from '@pickle/events';
@@ -111,6 +111,7 @@ export async function screenSignal(deps: { db: Db; redis: Redis; now: () => numb
     if (!task) return null;
     const wait = r?.pc?.type === 'busy' || r?.pc?.type === 'locked' ? r : null;
     const stop = type === 'screen_stopped';
+    if (stop && ACTIVE_STATUSES.some((s) => s === task.status) && task.interrupt?.kind !== 'sealed') await tx.update(tasks).set({ cancelRequestedAt: cancelRequested(new Date(deps.now())) }).where(eq(tasks.id, taskId));
     if (stop && !wait && ['queued', 'provisioning', 'running'].includes(task.status) && task.interrupt?.kind !== 'sealed') {
       await tx.update(tasks).set({ interrupt: { kind: 'cancel', texts: [...(task.interrupt?.texts ?? []), '멈추기'] } }).where(eq(tasks.id, taskId));
     }

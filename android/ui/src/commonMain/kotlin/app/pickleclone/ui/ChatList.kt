@@ -67,6 +67,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
 
@@ -74,6 +75,9 @@ const val OLDER_LOADING_TAG = "older-loading"
 const val SKELETON_TAG = "chat-skeleton"
 private const val START_KEY = "start"
 private const val PHONE_SEEN_AFTER_MILLIS = 3_000L
+
+/** 결과 말풍선으로 가라는 초점 값의 머리. */
+internal const val RESULT_TARGET = "result:"
 
 /** 말풍선 목록: 바닥에 붙기, 위로 올리면 앞의 대화 이어 받기, 화면 밖의 답할 카드 표시. */
 @Composable
@@ -101,11 +105,14 @@ internal fun ChatList(
     fun indexOf(match: (ChatItem) -> Boolean) = state.items.indexOfFirst(match).takeIf { it >= 0 }?.plus(header)
     // 카드 상태까지 받은 뒤에 옮긴다(그 전에는 말풍선 높이가 없다).
     val target = jumpCard ?: focusCardId
-    val focusIndex = target?.takeIf { it in state.cards }?.let { id -> indexOf { it.cardId == id } }
+    // `result:<cardId>` 는 그 작업 카드의 결과 말풍선이다.
+    val resultOf = target?.takeIf { it.startsWith(RESULT_TARGET) }?.removePrefix(RESULT_TARGET)
+    fun isTarget(item: ChatItem) = if (resultOf == null) item.cardId == target else (item.body["taskCardId"] as? JsonPrimitive)?.contentOrNull == resultOf
+    val focusIndex = target?.takeIf { resultOf != null || it in state.cards }?.let { indexOf(::isTarget) }
     // 알림을 새로 누르면 앞서 누른 「답할 카드」 대신 그리로 간다.
     LaunchedEffect(focusCardId) { if (focusCardId != null) jumpCard = null }
     // 갈 카드가 불러온 범위 밖이면 나올 때까지 앞의 대화를 받는다. 못 받으면 「다시 시도」 뒤에 이어 간다.
-    val missing = target != null && state.items.none { it.cardId == target }
+    val missing = target != null && state.items.none(::isTarget)
     val seekOlder by rememberUpdatedState(onLoadOlder)
     LaunchedEffect(target, missing, state.older, state.items.firstOrNull()?.key) {
         if (!missing) return@LaunchedEffect

@@ -1,4 +1,4 @@
-import { and, eq, inArray, isNull } from 'drizzle-orm';
+import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { tasks, type DbExecutor } from '@pickle/db';
 
 export type TaskStatus = 'queued' | 'provisioning' | 'running' | 'awaiting_permission' | 'succeeded' | 'failed';
@@ -32,6 +32,9 @@ export interface TransitionExtra {
   engine?: string;
 }
 
+/** 사용자가 취소를 요청했다고 적는다. 처음 요청한 때를 남긴다. */
+export const cancelRequested = (at: Date) => sql`coalesce(${tasks.cancelRequestedAt}, ${at.toISOString()}::timestamptz)`;
+
 /**
  * 조건부로 상태를 바꾼다(`WHERE status IN (…가능한 이전 상태)`). 이미 다른 상태면 false — 같은 전이를 두 번 하거나
  * 끝난 작업을 되살리지 못한다. 끝난 작업의 이력(handoff·resume)은 지운다. 트랜잭션(`tx`)을 주면 그 안에서 바꾼다.
@@ -47,7 +50,8 @@ export async function transitionTask(db: DbExecutor, taskId: string, to: TaskSta
       ...(extra.finishedAt ? { finishedAt: extra.finishedAt } : {}),
       ...(extra.engine ? { engine: extra.engine } : {}),
       heartbeatAt: new Date(),
-      ...(isTerminal(to) ? { handoff: null, resume: null, interrupt: null } : {}),
+      // 사용자가 취소를 요청한 작업이 닫히면 취소로 닫은 것이다(명세 16 §5). 요청 없는 시스템의 정리는 남기지 않는다.
+      ...(isTerminal(to) ? { handoff: null, resume: null, interrupt: null, cancelledAt: sql`case when ${tasks.cancelRequestedAt} is not null then ${(extra.finishedAt ?? new Date()).toISOString()}::timestamptz end` } : {}),
     })
     .where(and(eq(tasks.id, taskId), inArray(tasks.status, from), extra.unlessInterrupted ? isNull(tasks.interrupt) : undefined))
     .returning({ id: tasks.id });
