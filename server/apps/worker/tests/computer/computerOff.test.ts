@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { loadWorkerConfig } from '../../src/base/config.js';
+import { loadWorkerConfig } from '@pickle/core/base/config.js';
 
 const env = { REDIS_URL: 'redis://r', LAUNCHER_URL: 'http://launcher:8090', LIVE_PUBLIC_URL: 'https://live.example.test' };
 

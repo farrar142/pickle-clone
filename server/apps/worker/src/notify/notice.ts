@@ -3,7 +3,7 @@ import { vaultKeys, type Db } from '@pickle/db';
 import { transferTakenAt } from '@pickle/events';
 import type { NoticeJob } from '@pickle/queues';
 import type { Redis } from 'ioredis';
-import type { PushSender } from './push.js';
+import type { PushSender } from '@pickle/core/notify/push.js';
 
 /** api 가 값을 꺼내기 전에 맡긴 일. 꺼내지 않고 끝난 요청이면 아무것도 하지 않고, 던지면 큐가 다시 한다. */
 export async function runNoticeJob(o: { db: Db; redis: Redis; push?: PushSender }, job: NoticeJob): Promise<void> {

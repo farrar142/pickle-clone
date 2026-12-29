@@ -1,8 +1,8 @@
 // 연결의 메일·일정을 읽지 못했을 때(명세 11 §7·§13).
-import { ConnectionClosed } from '../connect/google.js';
+import { ConnectionClosed } from '@pickle/core/connect/google.js';
 import { GoogleApiError } from '../connect/gmail.js';
-import { ImapError } from '../connect/imap.js';
-import type { AutomationRow, Checked, CheckResult } from '../base/automationContract.js';
+import { ImapError } from '@pickle/core/connect/imap.js';
+import type { AutomationRow, Checked, CheckResult } from '@pickle/core/base/automationContract.js';
 import { forgetSecret } from './secrets.js';
 
 const BACKOFF_MS = { first: 5 * 60_000, max: 60 * 60_000 };

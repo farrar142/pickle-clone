@@ -2,8 +2,8 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { WebTrigger } from '@pickle/protocol';
 import { startDevShop } from '../../../api/src/dev/devShop.js';
-import type { AutomationRow, Checked } from '../../src/base/automationContract.js';
-import type { FeatureDeps } from '../../src/base/feature.js';
+import type { AutomationRow, Checked } from '@pickle/core/base/automationContract.js';
+import type { FeatureDeps } from '@pickle/core/base/feature.js';
 import { FakePageFetcher, type PageFetcher } from '../../src/watch/pageFetcher.js';
 import type { PageRead, PageReader } from '../../src/watch/pageReader.js';
 import { webWatcher, type WatcherOptions, type WatchState } from '../../src/watch/watcher.js';

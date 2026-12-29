@@ -5,7 +5,7 @@ import { PEER_LIMITS, answerProposal, cancelAppointment, cancelErrand, onDisconn
 import { PEER_CARD_REF, PEER_RESULT_CARD_REF, type PeerCardState, type PeerResultCardState } from '@pickle/protocol';
 import { PEER_TURNS_PER_PEER, runPeerTurn, sweepPeer } from '../../src/peer/engine.js';
 import { ASK_ALERTS_PER_DAY, kstDay, sendPeerPush, syncPeerCards, type PeerNotifyDeps } from '../../src/peer/cards.js';
-import { noopPush, type PeerPush } from '../../src/notify/push.js';
+import { noopPush, type PeerPush } from '@pickle/core/notify/push.js';
 import { startWorkers } from '../../src/workers.js';
 import { createEnv, type Env } from '../helpers.js';
 

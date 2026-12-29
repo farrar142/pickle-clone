@@ -6,7 +6,7 @@ import { messages, tasks, users } from '@pickle/db';
 import { createTaskCard, postMessage } from '@pickle/events';
 import { AUTONOMY_OPTIONS } from '@pickle/protocol';
 import { startWorkers, type Workers } from '../../src/workers.js';
-import { createTurnRunner } from '../../src/chat/turn.js';
+import { createTurnRunner } from '@pickle/core/chat/turn.js';
 import { collectEvents, createEnv, newSettingUser, withoutNow, type Env } from '../helpers.js';
 
 let e: Env;

@@ -32,7 +32,10 @@ import app.pickleclone.storage.SecureEnclavePhoneKey
 import app.pickleclone.ui.LocalNotYet
 import app.pickleclone.ui.LocalPairScanner
 import app.pickleclone.ui.PcUi
+import app.pickleclone.protocol.PhonebookApi
 import app.pickleclone.ui.peer.ContactsUi
+import app.pickleclone.ui.peer.IosPhonebook
+import app.pickleclone.ui.peer.PhonebookUi
 import app.pickleclone.ui.peer.IosQrScanner
 import app.pickleclone.vault.IosMasterKeyStore
 import app.pickleclone.vault.IosPendingKeyStore
@@ -127,6 +130,7 @@ class IosApp(
         pendingContact = controller.pendingContact,
         onContactLinkShown = controller::contactLinkShown,
         scanner = scanner,
+        phonebook = PhonebookUi(PhonebookApi(baseUrl, sessions), IosPhonebook()),
     )
 
     private val pcs by lazy {

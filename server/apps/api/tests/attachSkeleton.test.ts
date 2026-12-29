@@ -16,17 +16,6 @@ const UNBUILT = [
   'POST /v1/dictation/session',
   'POST /v1/dictation',
 
-  // P1
-  'GET /v1/phonebook',
-  'GET /v1/phonebook/entries?ids=x',
-  'POST /v1/phonebook/syncs',
-  'PUT /v1/phonebook/syncs/x/chunks/0',
-  'POST /v1/phonebook/syncs/x/end',
-  'DELETE /v1/phonebook?deviceId=x',
-  'POST /v1/phonebook/entries',
-  'PATCH /v1/phonebook/entries/x',
-  'DELETE /v1/phonebook/entries/x',
-
   // C
   'POST /v1/device-requests/x',
 

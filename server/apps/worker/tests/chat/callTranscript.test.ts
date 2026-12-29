@@ -5,7 +5,7 @@ import { messages, users } from '@pickle/db';
 import { postMessage } from '@pickle/events';
 import { TRANSCRIPT_MARK } from '@pickle/protocol';
 import { withSiteRow } from '../../src/base/siteRow.js';
-import { answeringView, createTurnRunner, historyOf } from '../../src/chat/turn.js';
+import { answeringView, createTurnRunner, historyOf } from '@pickle/core/chat/turn.js';
 import { scriptedRouter, textReply } from '../computerHelpers.js';
 import { createEnv, newSettingUser, type Env } from '../helpers.js';
 

@@ -2,11 +2,11 @@ import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { cards, contacts, messages, peerErrands, peerProposals, permissionRequests, tasks } from '@pickle/db';
 import { answerProposal, createPeerTasks, onDisconnected, PEER_TASK_DONE_TEXT, permissionChannel, putPeerCardTx, putPeerResultCardTx, reportPeerTask, runPeer, type PeerDeps, type TaskCardState } from '@pickle/events';
-import { historyOf } from '../../src/chat/turn.js';
-import { doneWork, promptState } from '../../src/chat/promptState.js';
+import { historyOf } from '@pickle/core/chat/turn.js';
+import { doneWork, promptState } from '@pickle/core/chat/promptState.js';
 import { runTask } from '../../src/run/task.js';
-import { PEER_BLOCKED_TEXT, peerPress } from '../../src/peer/task.js';
-import { noopPush, type PermissionPush, type TaskDonePush } from '../../src/notify/push.js';
+import { PEER_BLOCKED_TEXT, peerPress } from '@pickle/core/peer/task.js';
+import { noopPush, type PermissionPush, type TaskDonePush } from '@pickle/core/notify/push.js';
 import { FakeComputer, scriptedRouter, textReply, toolReply, type Prompt } from '../computerHelpers.js';
 import { collectEvents, createEnv, newSettingUser, type Env } from '../helpers.js';
 

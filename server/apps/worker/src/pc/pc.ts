@@ -9,10 +9,10 @@ import { nextOutside, artifacts, cards, messages, pcCommands, permissionRequests
 import { announcePermissionAnswer, applyPermissionAnswerTx, patchCardTx, pcOnlineKey, postMessage, publishEnvelope, recordArtifact, type Envelope } from '@pickle/events';
 import { appId, checkPcInput, isPcTool, isScreenTool, PC_LEVELS, PC_LIMITS, type PcApproval, type PcCall, type PcDirectory, type PcInput, type PcLevel, type PcReply, type PcSummary, type PcToolName, isOlderVersion, type ScreenCard } from '@pickle/pc-protocol';
 import { artifactKey, sanitizeFileName, type ObjectStore } from '@pickle/storage';
-import { markTask } from '../base/marks.js';
-import type { Handoff } from '../task/handoff.js';
+import { markTask } from '@pickle/core/base/marks.js';
+import type { Handoff } from '@pickle/core/task/handoff.js';
 
-import { isTerminal, type TaskStatus } from '../task/taskState.js';
+import { isTerminal, type TaskStatus } from '@pickle/core/task/taskState.js';
 
 export const PC_BUSY_TITLE = '마우스와 키보드에서 3초 동안 손을 떼면 이어 해요';
 export const PC_BUSY_OFFER_MS = 30_000;

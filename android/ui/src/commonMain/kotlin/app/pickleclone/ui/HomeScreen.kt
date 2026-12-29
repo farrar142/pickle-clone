@@ -154,11 +154,13 @@ fun ChatHomeScreen(
     }
     val uris = LocalUriHandler.current
     val display = LocalDisplay.current
+    val accountProfile = LocalAccountProfile.current != null
     val screens = buildSet {
         if (LocalContacts.current != null) addAll(listOf(AppScreen.Contacts, AppScreen.ContactAdd, AppScreen.Invite))
         if (NotYet.Notifications !in LocalNotYet.current) add(AppScreen.Notifications)
         if (display != null) add(AppScreen.Display)
         if (feedbackEmail != null) add(AppScreen.Feedback)
+        if (accountProfile) addAll(listOf(AppScreen.Account, AppScreen.Pickle))
         if (find != null) add(AppScreen.Search)
     }
     val openScreen: (AppScreen) -> Unit = { screen ->
@@ -167,6 +169,11 @@ fun ChatHomeScreen(
                 contactsStart = screen
                 tab = MainTab.Contacts
             }
+            AppScreen.Account -> {
+                myStart = MY_ACCOUNT_PAGE
+                tab = MainTab.My
+            }
+            AppScreen.Pickle -> profile = true
             AppScreen.Notifications -> {
                 myStart = MY_NOTIFICATIONS_PAGE
                 tab = MainTab.My

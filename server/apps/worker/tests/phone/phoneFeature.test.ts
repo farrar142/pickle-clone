@@ -6,12 +6,12 @@ import { calls, cards, messages, pendingActions, phoneCalls, pickles, schedules,
 import { phoneDayStart, postMessage } from '@pickle/events';
 import { CALL_LIMITS, loadCallSettings, parseScheduleRule, type PhoneCallCardState } from '@pickle/protocol';
 import { StubVoiceGateway } from '@pickle/voice/testing';
-import { loadChatTools, loadTaskTools, type FeatureDeps, type Features } from '../../src/base/feature.js';
-import { callsLater } from '../../src/base/contactGate.js';
+import { loadChatTools, loadTaskTools, type FeatureDeps, type Features } from '@pickle/core/base/feature.js';
+import { callsLater } from '@pickle/core/base/contactGate.js';
 import { sweepSchedules } from '../../src/schedule/engine.js';
-import { createTurnRunner } from '../../src/chat/turn.js';
-import { CALL_CARD_TEXT, CARD_TEXT, DIALING_TEXT, needsCard, parsePhoneCall, phoneFeature, type PhoneRequest } from '../../src/phone/phoneFeature.js';
-import { parseRealPhoneCall } from '../../src/phone/realPhoneTools.js';
+import { createTurnRunner } from '@pickle/core/chat/turn.js';
+import { CALL_CARD_TEXT, CARD_TEXT, DIALING_TEXT, needsCard, parsePhoneCall, phoneFeature, type PhoneRequest } from '@pickle/core/phone/phoneFeature.js';
+import { parseRealPhoneCall } from '@pickle/core/phone/realPhoneTools.js';
 import { scriptedRouter, textReply, toolReply } from '../computerHelpers.js';
 import { createEnv, newSettingUser, type Env } from '../helpers.js';
 

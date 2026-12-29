@@ -6,7 +6,7 @@ import { applyPermissionAnswerTx, createPermissionCardTx, pcOnlineKey, type Task
 import { createAddressJudge, createJudge } from '@pickle/pc-agent';
 import { FakePc, FakePcDirectory, FakePhone, fakeExecute } from '@pickle/pc-protocol/testing';
 import type { Execute } from '@pickle/pc-protocol/agent';
-import { markTask } from '../../src/base/marks.js';
+import { markTask } from '@pickle/core/base/marks.js';
 import { pcToolSet } from '@pickle/agent';
 import { answerPermission } from '../../../api/src/permission.js';
 import { offerPcResume, pcTabsSupport, wakePcWaits, type PcDeps } from '../../src/pc/pc.js';

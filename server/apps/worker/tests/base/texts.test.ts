@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { AUTONOMY_OPTIONS } from '@pickle/protocol';
-import { CHOICE_PROMPT, confirmText, introTexts, RECORD_STEP_LIMIT, taskRecordText, doneLineText, stoppedText, allStoppedText } from '../../src/base/texts.js';
+import { CHOICE_PROMPT, confirmText, introTexts, RECORD_STEP_LIMIT, taskRecordText, doneLineText, stoppedText, allStoppedText } from '@pickle/core/base/texts.js';
 
 /** 첫 조각에 없는 기능. 고정 문구가 이런 일을 약속하면 안 된다(리뷰 F10 — #62 는 모델 프롬프트만 고쳤고 이 고정 문구가 남았다). */
 const NOT_IN_FIRST_SLICE = /메일|일정|캘린더|메시지|문자/;
