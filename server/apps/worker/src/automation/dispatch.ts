@@ -4,7 +4,8 @@ import { logFailure } from '@pickle/agent';
 import { automationEvents, automations, scheduleRuns, users, type DbExecutor } from '@pickle/db';
 import { lockScheduleOwner, optionsOf, publishEvent, runsOfDay, triggerOf, UNFINISHED_RUNS } from '@pickle/events';
 import { MISS_AFTER_MS, wallTime } from '@pickle/protocol';
-import { callsLater, laterCallText } from '../contactGate.js';
+import { callsLater } from '../contactGate.js';
+import { unusableCallText } from '../voice/storedCall.js';
 import type { FeatureDeps } from '../feature.js';
 import { markColumns, type Marks } from '../marks.js';
 import { DAILY_RUN_MAX, notifySchedule } from '../schedule/engine.js';
@@ -101,7 +102,7 @@ export async function dispatchEvent(deps: FeatureDeps, eventId: string, card?: (
   if (a.action === 'task' && callsLater(a.instruction)) {
     await settle(deps.db, eventId, 'skipped');
     const day = wallTime(deps.now(), found.timezone).toISOString().slice(0, 10);
-    await notifySchedule(deps, { userId: a.userId, scheduleId: a.id, clientId: `automation-call:${a.id}:${day}`, text: laterCallText(a.title), marks: automationMarks(a) });
+    await notifySchedule(deps, { userId: a.userId, scheduleId: a.id, clientId: `automation-call:${a.id}:${day}`, text: unusableCallText(a.title), marks: automationMarks(a) });
     return;
   }
 

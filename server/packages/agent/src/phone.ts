@@ -1,3 +1,4 @@
+import { rule } from './schedule.js';
 import { PHONE_PERIODS } from '@pickle/protocol';
 import { generateText, jsonSchema, Output, tool, type ModelMessage, type ToolSet } from 'ai';
 import { withModelPurpose } from './modelCall.js';
@@ -12,6 +13,7 @@ const CALLING = [
   /전화\s*(?:를|로|좀)?\s*(?:한\s*(?:통|번)만?\s*)?(?:좀\s*)?(?:해\s*(?:줘|줄|주|드려|달라|다오|라|서)|걸(?!려)|넣|드려|부탁|(?:예약|주문|문의)\s*(?:좀\s*)?(?:해(?!야)|부탁|잡아))/,
   /전화로\s[^.?!\n]{0,30}?(?:예약|문의|주문|물어|확인|말해|전해|취소|알아)/,
   /(?:한테|에게|에|께)\s*전화(?:\s*좀)?\s*(?:[.!~]|$)/,
+  /(?:한테|에게|에|께|면)\s*전화\s*(?:좀\s*)?해\s*(?:[.!~]|$)/,
 ];
 /** 상대를 먼저 찾아야 하는 부탁은 웹 작업으로 시작한다. */
 const FIND_FIRST = /찾|검색|조사|추천|알아보고/;
@@ -38,6 +40,9 @@ export function cardContacts(input: unknown): 'call' | 'sms' | null {
   return texts.some((t) => SMS_CARD.test(t) && !t.includes('인증')) ? 'sms' : null;
 }
 
+/** 나중에 걸라고 했을 때의 거는 때(명세 07 §8 「정한 때의 전화」). */
+const when = { ...rule, description: '나중에 걸라고 했을 때만 쓰는 「거는 때」(사용자 시간대). 지금 걸면 뺀다. 예약할 날짜·시간은 여기가 아니라 terms 다. once 는 date, weekly 는 weekday, monthly 는 day 를 함께 준다' };
+
 /** 연습 전화를 거는 도구(명세 07 §8). 대화 차례와 통화 차례만 가진다. */
 export function phoneCallToolSet(): ToolSet {
   return {
@@ -61,6 +66,7 @@ export function phoneCallToolSet(): ToolSet {
             },
             additionalProperties: false,
           },
+          when,
           disclose: { type: 'array', items: { type: 'string' }, description: '상대에게 알려 줘도 되는 것. 사용자가 말한 것만, 5개 이내.' },
           quote: { type: 'string', description: '전화해 달라고 한 사용자의 말에서 그대로 옮긴 한 조각.' },
         },
@@ -112,6 +118,7 @@ export function realPhoneCallToolSet(): ToolSet {
             properties: { date: dateProp, time: timeProp, name: { type: 'string' } },
             additionalProperties: false,
           },
+          when,
           disclose: { type: 'array', items: { type: 'string' }, description: '상대에게 알려 줘도 되는 것. 사용자가 말한 것만, 5개 이내. 사용자의 전화번호는 넣지 않는다.' },
           leaveNumber: { type: 'boolean', description: '사용자가 자기 번호를 남겨 달라고 했을 때만 true. 번호를 말하는 것은 카드의 스위치를 켠 때만이다.' },
           shareNumber: { type: 'boolean', description: '사용자가 내 번호를 알려 주지 말라고 했을 때만 false. 그 밖에는 뺀다.' },

@@ -1,10 +1,11 @@
 // 실제 전화의 채팅 도구와 번호 찾기(명세 14 §6). 모델·컴퓨터·음성은 가짜, 시계는 주입한다.
 import { and, asc, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { cards, messages, pendingActions, phoneCalls, phoneQuestions, phoneUsage, tasks, users } from '@pickle/db';
+import { cards, messages, pendingActions, phoneCalls, phoneQuestions, phoneUsage, schedules, tasks, users } from '@pickle/db';
 import { insertPhoneQuestionCard, postMessage, saveMyPhoneNumber } from '@pickle/events';
 import { loadCallSettings, PHONE_NIGHT_CARD_TEXT, type PhoneRealCallCardState } from '@pickle/protocol';
 import { StubVoiceGateway } from '@pickle/voice/testing';
+import { sweepSchedules } from '../src/schedule/engine.js';
 import { loadTaskTools, type FeatureDeps, type Features } from '../src/feature.js';
 import { runTask, type Handoff } from '../src/task.js';
 import { createTurnRunner, modelTextOf } from '../src/turn.js';
@@ -63,6 +64,7 @@ beforeEach(async () => {
   await e.t.db.delete(phoneUsage);
   await e.t.db.delete(phoneCalls);
   await e.t.db.delete(pendingActions);
+  await e.t.db.delete(schedules);
 });
 
 async function newUser(): Promise<string> {
@@ -100,6 +102,29 @@ describe('인자', () => {
   });
   it('실제 전화의 기록 줄에는 식별자가 실린다', () => {
     expect(modelTextOf({ fromCall: 'abc', record: '[기록] 전화 대행 · 바른치과 · 걸지 않음' })).toBe('[기록] 전화 대행 · 바른치과 · 걸지 않음 · 전화 id abc');
+  });
+});
+
+describe('정한 때의 전화', () => {
+  it('때가 되면 같은 확인 카드를 올리고(밤이면 아침에 걸기), 번호를 모르면 그때 찾는다', async () => {
+    const userId = await newUser();
+    const when = { every: 'once', date: '2026-12-20', time: '23:00' };
+    await say(userId, '010-2222-3333 민수한테 밤 11시에 전화해서 늦는다고 해', { kind: 'tell', contact: '민수', purpose: '늦는다고 전하기', number: '01022223333', when });
+    expect(await lastText(userId)).toContain('「걸기」를 눌러야 걸어요. 밤 시각이라 그때는 「아침 8시에 걸기」로 올라가요');
+    await say(userId, '밤 11시에 바른치과에 전화해서 진료하는지 물어봐', { kind: 'ask', contact: '바른치과', purpose: '진료하는지 묻기', when });
+    await say(userId, '매주 바른치과에 예약 전화해', { ...book, when: { every: 'weekly', weekday: 1, time: '10:00' } });
+    expect(await lastText(userId)).toContain('되풀이');
+    expect(await phones(userId)).toEqual([]);
+    expect(enqueued).toEqual([]);
+
+    clock = kst('2026-12-20T23:00:10');
+    await sweepSchedules(deps);
+    await feature.sweep!(deps);
+    expect((await phones(userId)).map((p) => [p.label, p.status, p.number])).toEqual([['민수', 'awaiting_approval', '01022223333']]);
+    expect((await cardStates(userId)).map((c) => JSON.stringify(c))).toEqual([expect.stringContaining('morning')]);
+    expect(enqueued).toHaveLength(1);
+    const rows = await e.t.db.select({ target: schedules.target }).from(schedules).where(eq(schedules.userId, userId));
+    expect(rows.map((r) => r.target)).toEqual([null, null]);
   });
 });
 
