@@ -51,7 +51,7 @@ run() {
 
 run '전부 성공' 0 8 ''
 # 호출 순서
-expected=$'pull api db redis minio vault-node\n--profile prefetch pull computer-image\nup -d --wait db redis minio\nrun --rm -T vault-setup\nrun --rm api migrate\nup -d --wait fetcher\nstop worker\nup -d --wait vault-gate vault-node api worker launcher'
+expected=$'pull api extractor db redis minio vault-node\n--profile prefetch pull computer-image\nup -d --wait db redis minio\nrun --rm -T vault-setup\nrun --rm api migrate\nup -d --wait fetcher extractor\nstop worker\nup -d --wait vault-gate vault-node api worker launcher extractor'
 : >"$tmp/calls"
 env PATH="$tmp/bin:$PATH" CALLS="$tmp/calls" APP_IMAGE=x PICKLE_DEPLOY_DIR="$tmp/dir" bash "$deploy" >/dev/null 2>&1
 got="$(sed -E 's/^compose -p pickle-clone (-f [^ ]+ )+--project-directory [^ ]+ //' "$tmp/calls")"
@@ -87,7 +87,7 @@ run '교체 실패' 2 8 'up -d --wait vault-gate'
 run 'APP_IMAGE 없음' 1 0 '' ''
 echo 'COMPOSE_PROFILES=claude-bridge' >"$tmp/dir/.env"
 run '다리를 켠 배포' 0 8 ''
-if grep -q 'pull .*claude-bridge$' "$tmp/calls" && grep -q 'up .*launcher claude-bridge$' "$tmp/calls" && ! grep -q build "$tmp/calls"; then pass=$((pass + 1)); else
+if grep -q 'pull .*claude-bridge$' "$tmp/calls" && grep -q 'up .*launcher extractor claude-bridge$' "$tmp/calls" && ! grep -q build "$tmp/calls"; then pass=$((pass + 1)); else
   fail=$((fail + 1)); echo '실패: 다리는 짓지 않고 받아서 올린다'; sed 's/^/  | /' "$tmp/calls"
 fi
 # 직접 조작: LIVE_PUBLIC_URL 이 있을 때만 겹쳐 live·coturn 을 올린다
@@ -101,7 +101,7 @@ live_env() {
 }
 live_env
 run '직접 조작을 켠 배포' 0 8 ''
-if [ "$(grep -c 'docker-compose\.live\.yml' "$tmp/calls")" = 8 ] && grep -q 'pull .* coturn$' "$tmp/calls" && grep -q 'up .* launcher live coturn$' "$tmp/calls"; then pass=$((pass + 1)); else
+if [ "$(grep -c 'docker-compose\.live\.yml' "$tmp/calls")" = 8 ] && grep -q 'pull .* coturn$' "$tmp/calls" && grep -q 'up .* launcher extractor live coturn$' "$tmp/calls"; then pass=$((pass + 1)); else
   fail=$((fail + 1)); echo '실패: 켠 배포는 live·coturn 을 받고 올린다'; sed 's/^/  | /' "$tmp/calls"
 fi
 grep -v '^LIVE_REDIS_ADMIN_PASSWORD=' "$tmp/dir/.env" >"$tmp/env" && mv "$tmp/env" "$tmp/dir/.env"
@@ -114,7 +114,7 @@ if ! grep -qE 'docker-compose\.voice\.yml|livekit| voice( |$)' "$tmp/calls"; the
 fi
 printf '%s=x\n' LIVEKIT_PUBLIC_URL LIVEKIT_API_KEY LIVEKIT_API_SECRET >"$tmp/dir/.env"
 run '통화를 켠 배포' 0 8 ''
-if [ "$(grep -c 'docker-compose\.voice\.yml' "$tmp/calls")" = 8 ] && grep -q 'pull .* livekit voice$' "$tmp/calls" && grep -q 'up .* launcher livekit voice$' "$tmp/calls"; then pass=$((pass + 1)); else
+if [ "$(grep -c 'docker-compose\.voice\.yml' "$tmp/calls")" = 8 ] && grep -q 'pull .* livekit voice$' "$tmp/calls" && grep -q 'up .* launcher extractor livekit voice$' "$tmp/calls"; then pass=$((pass + 1)); else
   fail=$((fail + 1)); echo '실패: 켠 배포는 livekit·voice 를 받고 올린다'; sed 's/^/  | /' "$tmp/calls"
 fi
 printf '%s=x\n' LIVEKIT_PUBLIC_URL LIVEKIT_API_KEY >"$tmp/dir/.env"
@@ -123,7 +123,7 @@ run '통화의 키가 빠지면 아무것도 바꾸지 않는다' 1 0 ''
 printf '%s=x\n' LIVEKIT_PUBLIC_URL LIVEKIT_API_KEY LIVEKIT_API_SECRET PHONE_SIP_LIVEKIT_API_KEY PHONE_SIP_LIVEKIT_API_SECRET PHONE_SIP_PUBLIC_IP >"$tmp/dir/.env"
 echo 'PHONE_LINE=sip' >>"$tmp/dir/.env"
 run '실제 전화를 켠 배포' 0 8 ''
-if grep -q -- '--profile sip .*up .* launcher livekit-redis livekit-sip livekit voice$' "$tmp/calls" && ! grep -q 'sip-inbound' "$tmp/calls"; then pass=$((pass + 1)); else
+if grep -q -- '--profile sip .*up .* launcher extractor livekit-redis livekit-sip livekit voice$' "$tmp/calls" && ! grep -q 'sip-inbound' "$tmp/calls"; then pass=$((pass + 1)); else
   fail=$((fail + 1)); echo '실패: 실제 전화는 sip 프로필을 올리고 수신 포트를 열지 않는다'; sed 's/^/  | /' "$tmp/calls"
 fi
 printf '%s=x\n' PHONE_SIP_TLS_CERT PHONE_SIP_TLS_KEY >>"$tmp/dir/.env"
