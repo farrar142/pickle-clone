@@ -16,6 +16,8 @@
 | `ANDROID_KEYSTORE_BASE64` · `ANDROID_KEYSTORE_PASSWORD` · `ANDROID_KEY_ALIAS` · `ANDROID_KEY_PASSWORD` | 비밀 | 서명 키 | 저장소의 공개 debug 키 |
 | `GOOGLE_SERVICES_JSON_BASE64` | 비밀 | [Firebase](keys.md#firebase푸시-알림) 의 `google-services.json`. 패키지 이름이 `PICKLE_APPLICATION_ID` 와 같아야 한다 | 푸시 없이 빌드한다 |
 
+「의견 보내기」 받는 주소는 앱 빌드 값이 아니다. 서버 `.env` 의 `FEEDBACK_EMAIL` 에 넣는다.
+
 파일을 한 줄로 바꿀 때는 `base64 -w0 <파일>`(macOS 는 `base64 -i <파일>`).
 
 ## 서명 키

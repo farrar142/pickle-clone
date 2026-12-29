@@ -52,7 +52,20 @@ export const users = pgTable('users', {
   createdAt: createdAt(),
   /** 앱이 채팅을 마지막으로 띄운 때(명세 11 §11). */
   chatSeenAt: ts('chat_seen_at'),
-});
+  /** 아래 여섯은 명세 16. `country` 는 ISO 3166-1 두 글자. */
+  country: text('country'),
+  deletingAt: ts('deleting_at'),
+  /** 지운 사용자가 남에게 남긴 것을 이어받는 묘비 사용자다. */
+  deletedAt: ts('deleted_at'),
+  /** 「모든 알림」. */
+  notifyAll: boolean('notify_all').notNull().default(true),
+  /** 초대로 이어진 사람의 기본 공개 범위. */
+  inviteLevel: text('invite_level').$type<ContactLevel>().notNull().default('stranger'),
+  /** 주소록에서 온 사람의 기본 공개 범위. */
+  phonebookLevel: text('phonebook_level').$type<ContactLevel>().notNull().default('stranger'),
+}, (t) => [
+  check('users_default_level_check', sql`${t.inviteLevel} IN ('stranger', 'acquaintance', 'close', 'all') AND ${t.phonebookLevel} IN ('stranger', 'acquaintance', 'close', 'all')`),
+]);
 
 /** 없앤 접속 코드 로그인의 신원. 옛 DB 에 행이 남아 있다. */
 export const SELF_PROVIDER = 'self';
@@ -77,16 +90,17 @@ export const invites = pgTable(
     id: id(),
     codeHash: text('code_hash').notNull().unique(),
     createdBy: text('created_by'),
-    usedBy: uuid('used_by').references(() => users.id),
+    /** 쓴 사람. 지운 계정은 비므로 「쓰였는지」는 `used_at` 으로 본다. */
+    usedBy: uuid('used_by').references(() => users.id, { onDelete: 'set null' }),
     usedAt: ts('used_at'),
     /** 초대 링크를 만든 사용자. 운영자가 발급한 코드는 null. */
-    inviterUserId: uuid('inviter_user_id').references(() => users.id),
+    inviterUserId: uuid('inviter_user_id').references(() => users.id, { onDelete: 'set null' }),
     /** null 이면 만료가 없다. */
     expiresAt: ts('expires_at'),
     revokedAt: ts('revoked_at'),
     createdAt: createdAt(),
   },
-  (t) => [index('invites_inviter_idx').on(t.inviterUserId), check('invites_used_pair', sql`(${t.usedBy} IS NULL) = (${t.usedAt} IS NULL)`)],
+  (t) => [index('invites_inviter_idx').on(t.inviterUserId)],
 );
 
 export const authFlows = pgTable('auth_flows', {
@@ -152,7 +166,12 @@ export const pickles = pgTable('pickles', {
   contactId: text('contact_id').unique(),
   /** 통화 목소리(합성 어댑터의 id). null 이면 기본 목소리. */
   voice: text('voice'),
-}, (t) => [check('pickles_autonomy_check', sql`${t.autonomy} IN ('ask_always', 'ask_irreversible', 'ask_when_needed')`)]);
+  /** 말투(명세 16 §9). */
+  speechStyle: text('speech_style').$type<'polite' | 'casual'>().notNull().default('polite'),
+}, (t) => [
+  check('pickles_autonomy_check', sql`${t.autonomy} IN ('ask_always', 'ask_irreversible', 'ask_when_needed')`),
+  check('pickles_speech_style_check', sql`${t.speechStyle} IN ('polite', 'casual')`),
+]);
 
 export const messages = pgTable(
   'messages',
@@ -199,6 +218,11 @@ export const tasks = pgTable(
     scheduleRunId: uuid('schedule_run_id').references((): AnyPgColumn => scheduleRuns.id, { onDelete: 'set null' }),
     /** 통화 중에 맡긴 작업이면 그 통화(명세 07 §7). */
     fromCallId: uuid('from_call_id').references((): AnyPgColumn => calls.id, { onDelete: 'set null' }),
+    /** 화면에서 취소를 요청한 때와 취소로 닫은 때(명세 16 §5). */
+    cancelRequestedAt: ts('cancel_requested_at'),
+    cancelledAt: ts('cancelled_at'),
+    /** 「이번 일에만」 말해도 된다고 한 사용자의 말(명세 16 §3). */
+    allowQuote: text('allow_quote'),
     interrupt: jsonb('interrupt').$type<{ kind: 'cancel' | 'change'; texts: string[] } | { kind: 'sealed' }>(),
     /** `pc-task` 큐에서 도는 작업(명세 08 §14). 서버 컴퓨터 칸을 쓰지 않는다. */
     pcTask: boolean('pc_task').notNull().default(false),
@@ -345,7 +369,7 @@ export const cards = pgTable(
     id: id(),
     /** 카드의 주인. 소유 확인은 이 열만 본다. */
     userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
-    // 작업·용건·확인 카드(action)·브리핑 실행 가운데 하나만.
+    // 작업·용건·확인 카드(action)·브리핑 실행 가운데 하나만. 화면 카드는 주인 없이 사용자에게만 속한다.
     taskId: uuid('task_id').references(() => tasks.id, { onDelete: 'cascade' }),
     peerErrandId: uuid('peer_errand_id').references((): AnyPgColumn => peerErrands.id, { onDelete: 'cascade' }),
     actionId: uuid('action_id').references((): AnyPgColumn => pendingActions.id, { onDelete: 'cascade' }),
@@ -359,7 +383,7 @@ export const cards = pgTable(
   },
   (t) => [
     uniqueIndex('cards_task_card_key').on(t.taskId).where(sql`${t.requestId} IS NULL`),
-    check('cards_owner_check', sql`num_nonnulls(${t.taskId}, ${t.peerErrandId}, ${t.actionId}, ${t.briefingRunId}) = 1`),
+    check('cards_owner_check', sql`num_nonnulls(${t.taskId}, ${t.peerErrandId}, ${t.actionId}, ${t.briefingRunId}) = CASE WHEN ${t.bundleRef} LIKE 'screen-card@%' THEN 0 ELSE 1 END`),
     // 용건 하나에 주인마다 번들 이름별로 하나.
     uniqueIndex('cards_peer_card_key').on(t.peerErrandId, t.userId, sql`split_part(${t.bundleRef}, '@', 1)`).where(sql`${t.peerErrandId} IS NOT NULL`),
     index('cards_user_idx').on(t.userId),
@@ -543,6 +567,15 @@ export const peerErrands = pgTable(
     createdAt: createdAt(),
     /** `waiting_owner` 가 만료되는 때. */
     waitUntil: ts('wait_until'),
+    /** 아래는 명세 16. 이름·넣어두기·지우기는 쪽마다 따로다. */
+    requesterTitle: text('requester_title'),
+    responderTitle: text('responder_title'),
+    requesterArchivedAt: ts('requester_archived_at'),
+    responderArchivedAt: ts('responder_archived_at'),
+    requesterDeletedAt: ts('requester_deleted_at'),
+    responderDeletedAt: ts('responder_deleted_at'),
+    /** 요청자가 「이번 일에만」 말해도 된다고 한 말. */
+    allowQuote: text('allow_quote'),
   },
   (t) => [
     check('peer_errands_state_check', sql`${t.state} IN ('held', 'active', 'waiting_owner', 'closed')`),
@@ -1343,3 +1376,49 @@ export const uploadReservations = pgTable(
   },
   (t) => [unique('upload_reservations_user_client_key').on(t.userId, t.clientId)],
 );
+
+/** 연락처를 묶는 그룹(명세 16 §9). 상대는 모른다. */
+export const contactGroups = pgTable(
+  'contact_groups',
+  { id: id(), userId: userRef('user_id'), name: text('name').notNull(), createdAt: createdAt() },
+  (t) => [unique('contact_groups_user_name_key').on(t.userId, t.name)],
+);
+
+export const contactGroupMembers = pgTable(
+  'contact_group_members',
+  {
+    groupId: uuid('group_id').notNull().references(() => contactGroups.id, { onDelete: 'cascade' }),
+    contactId: uuid('contact_id').notNull().references(() => contacts.id, { onDelete: 'cascade' }),
+  },
+  (t) => [primaryKey({ columns: [t.groupId, t.contactId] }), index('contact_group_members_contact_idx').on(t.contactId)],
+);
+
+/** 문제 신고(명세 16 §10). */
+export const reports = pgTable(
+  'reports',
+  {
+    id: id(),
+    userId: userRef('user_id'),
+    kind: text('kind').$type<'chat' | 'voice' | 'apps' | 'friends' | 'privacy' | 'account' | 'other'>().notNull(),
+    body: text('body').notNull(),
+    /** 말풍선에서 열고 체크했을 때만 붙는 그 글. */
+    messageText: text('message_text'),
+    appVersion: text('app_version'),
+    os: text('os'),
+    model: text('model'),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index('reports_user_idx').on(t.userId, t.createdAt),
+    check('reports_kind_check', sql`${t.kind} IN ('chat', 'voice', 'apps', 'friends', 'privacy', 'account', 'other')`),
+  ],
+);
+
+/** 삭제 장부(명세 16 §7). 사용자 행이 지워진 뒤에도 남아야 해 `users` 를 참조하지 않는다. */
+export const accountDeletions = pgTable('account_deletions', {
+  userId: uuid('user_id').primaryKey(),
+  /** 갱신 토큰을 든 기기에 `account_deleted` 를 내려고 적어 둔다. */
+  sessionIds: jsonb('session_ids').$type<string[]>().notNull(),
+  requestedAt: ts('requested_at').notNull(),
+  doneAt: ts('done_at'),
+});

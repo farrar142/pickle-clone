@@ -1,5 +1,12 @@
 package app.pickleclone.ui
 
+import app.pickleclone.ui.basics.HistoryScreen
+import app.pickleclone.ui.basics.SharingScreen
+import app.pickleclone.ui.basics.ReportScreen
+import androidx.compose.ui.platform.LocalUriHandler
+import app.pickleclone.ui.resources.history_title
+import app.pickleclone.ui.resources.report_title
+import app.pickleclone.ui.resources.my_feedback
 import app.pickleclone.ui.call.PhoneRecordsPage
 import app.pickleclone.ui.call.rememberPhoneList
 import app.pickleclone.ui.resources.phone_records_title
@@ -150,7 +157,16 @@ private enum class MyPage(val title: StringResource, val parent: MyPage? = null)
     Pcs(Res.string.my_pcs),
     MyNumber(Res.string.phone_my_number),
     PhoneRecords(Res.string.phone_records_title),
+    // 아직 만들지 않은 화면. [HIDDEN_UNTIL_READY] 에 두어 줄이 없다.
+    History(Res.string.history_title),
+    Sharing(Res.string.my_visibility),
+    Report(Res.string.report_title),
 }
+
+internal val MY_NOTIFICATIONS_PAGE = MyPage.Notifications.name
+internal val MY_DISPLAY_PAGE = MyPage.Display.name
+
+internal fun feedbackUri(email: String): String = "mailto:$email"
 
 /** 금고가 있어야 열리는 화면. */
 private val VAULT_PAGES = setOf(MyPage.ConnectedApps, MyPage.Payments, MyPage.Secrets)
@@ -159,7 +175,7 @@ private val VAULT_PAGES = setOf(MyPage.ConnectedApps, MyPage.Payments, MyPage.Se
 private val PEER_PAGES = setOf(MyPage.Never, MyPage.Facts, MyPage.Blocked)
 
 /** 서버가 아직 주지 않으면 줄 자체를 숨기는 것(기능이 없던 때의 목록에 없던 줄). */
-private val HIDDEN_UNTIL_READY = setOf(MyPage.Never, MyPage.Facts, MyPage.Pcs, MyPage.MyNumber, MyPage.PhoneRecords, MyPage.Phonebook)
+private val HIDDEN_UNTIL_READY = setOf(MyPage.Never, MyPage.Facts, MyPage.Pcs, MyPage.MyNumber, MyPage.PhoneRecords, MyPage.History, MyPage.Sharing, MyPage.Report, MyPage.Phonebook)
 
 /** 그 기능이 [LocalNotYet] 에 있으면 줄째 감춘다. 알림은 원격 푸시가 없어 받지 못한다. */
 private fun needs(page: MyPage): NotYet? = when (page) {
@@ -186,12 +202,14 @@ private val MY_SECTIONS: List<Pair<StringResource, List<Pair<StringResource, MyP
         Res.string.my_secrets to MyPage.Secrets,
         Res.string.my_pcs to MyPage.Pcs,
         Res.string.phonebook_title to MyPage.Phonebook,
+        Res.string.history_title to MyPage.History,
     ),
     Res.string.my_section_guard to listOf(
         Res.string.my_permission to MyPage.Permission,
         Res.string.my_facts to MyPage.Facts,
         Res.string.my_never to MyPage.Never,
         Res.string.my_blocked to MyPage.Blocked,
+        Res.string.my_visibility to MyPage.Sharing,
     ),
     Res.string.my_section_account to listOf(
         Res.string.my_account to MyPage.Account,
@@ -200,6 +218,7 @@ private val MY_SECTIONS: List<Pair<StringResource, List<Pair<StringResource, MyP
         Res.string.my_notifications to MyPage.Notifications,
         Res.string.my_display to MyPage.Display,
         Res.string.my_privacy to MyPage.Privacy,
+        Res.string.report_title to MyPage.Report,
     ),
 )
 
@@ -316,6 +335,9 @@ fun MyTab(
             },
             onBack = { back() }) {
             when (p) {
+                MyPage.History -> HistoryScreen()
+                MyPage.Sharing -> SharingScreen()
+                MyPage.Report -> ReportScreen()
                 MyPage.Account -> {
                     MyRow(stringResource(Res.string.my_devices)) { page = MyPage.Devices }
                     if (account != null) {
@@ -409,8 +431,14 @@ private fun MyList(hasVault: Boolean, peerPages: Set<MyPage>, onOpen: (MyPage) -
                     MyRow(stringResource(label), if (open) ({ onOpen(row) }) else null)
                 }
             }
+            val feedbackEmail = LocalFeedbackEmail.current
+            if (feedbackEmail != null) {
+                val uris = LocalUriHandler.current
+                SectionTitle(stringResource(Res.string.my_support))
+                MyRow(stringResource(Res.string.my_feedback)) { runCatching { uris.openUri(feedbackUri(feedbackEmail)) } }
+            }
             SectionTitle(stringResource(Res.string.my_section_upcoming))
-            val upcoming = MY_UPCOMING.map { stringResource(it) }.joinToString(" · ")
+            val upcoming = MY_UPCOMING.filterNot { feedbackEmail != null && it == Res.string.my_support }.map { stringResource(it) }.joinToString(" · ")
             Text(
                 upcoming,
                 style = MaterialTheme.typography.bodySmall,

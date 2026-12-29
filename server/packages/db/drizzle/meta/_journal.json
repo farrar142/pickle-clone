@@ -316,6 +316,13 @@
       "when": 1798575019760,
       "tag": "0044_attach_dictation_phonebook",
       "breakpoints": true
+    },
+    {
+      "idx": 45,
+      "version": "7",
+      "when": 1798575768567,
+      "tag": "0045_basics",
+      "breakpoints": true
     }
   ]
 }

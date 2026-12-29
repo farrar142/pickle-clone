@@ -47,6 +47,7 @@ export function registerOnboardingRoutes(app: FastifyInstance, ctx: AppContext):
       pickle: p ? { name: p.name, autonomy: p.autonomy, readyAt: p.readyAt } : null,
       onboardingStep: u!.onboardingStep,
       settings: { notifyTaskDone: u!.notifyTaskDone, notifyPeer: u!.notifyPeer },
+      feedbackEmail: ctx.config.feedbackEmail ?? null,
     };
   });
 
