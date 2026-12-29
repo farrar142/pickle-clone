@@ -7,12 +7,6 @@ const UNBUILT = [
   'POST /v1/dictation/session',
   'POST /v1/dictation',
 
-  // C
-  'POST /v1/device-requests/x',
-
-  // C2
-  'PUT /v1/devices/x/calendar',
-  'DELETE /v1/devices/x/calendar',
 ];
 
 let h: Harness;
