@@ -13,7 +13,8 @@ import { HISTORY_LIMIT } from '../turn.js';
 import { runPhoneSession, type PhoneSessionDeps } from './phoneSession.js';
 import { transcriber } from './transcriber.js';
 import { FallbackTextToSpeech, sentenceKind, withVoice } from './tts.js';
-import { CARD_TEXT, type CallTurn, type CallTurnDeps } from './turn.js';
+import { CARD_TEXT } from './cardText.js';
+import type { CallTurn, CallTurnDeps } from './turn.js';
 import type { SpeechDetector } from './vad.js';
 
 export type AgentTransport = Pick<RealtimeTransport, 'createRoom' | 'join' | 'deleteRoom'>;

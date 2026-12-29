@@ -1,4 +1,4 @@
-import { PLACEHOLDER_BASE_URL } from '../config.js';
+import { PLACEHOLDER_BASE_URL } from '../placeholderUrl.js';
 import { isMailAddress } from './sender.js';
 
 export type MailTls = 'tls' | 'starttls' | 'none';

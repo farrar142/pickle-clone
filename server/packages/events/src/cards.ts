@@ -6,6 +6,9 @@ import { PERMISSION_CARD_REF, TAKEOVER_CARD_REF, TASK_CARD_REF, VAULT_CARD_REF, 
 import { publishEnvelope, type Envelope } from './bus.js';
 import { toWireMessage } from './messages.js';
 
+/** 답을 받은 작업 카드의 현재 단계 글. */
+export const ANSWERED_LABEL = '답을 받았어요';
+
 /** 작업 카드 상태(`task-card` 번들이 읽는 값). */
 export interface TaskCardState {
   title: string;

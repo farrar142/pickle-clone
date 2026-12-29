@@ -5,8 +5,7 @@ import type { Redis } from 'ioredis';
 import { cards, permissionRequests, type Db, type DbExecutor, type TakeoverData, type TakeoverResult } from '@pickle/db';
 import { LIVE_KILL_CHANNEL, type LiveDeadline } from '@pickle/protocol';
 import { permissionChannel, publishEnvelope, type Envelope } from './bus.js';
-import { createTakeoverCardTx, patchCardTx, type CreatedCard, type TakeoverCardState } from './cards.js';
-import { ANSWERED_LABEL } from './permissionAnswer.js';
+import { createTakeoverCardTx, patchCardTx, type CreatedCard, type TakeoverCardState, ANSWERED_LABEL } from './cards.js';
 
 const seconds = (s: number): SQL => sql`make_interval(secs => ${s}::double precision)`;
 const capAt = sql`(${permissionRequests.takeover}->>'capAt')::timestamptz`;

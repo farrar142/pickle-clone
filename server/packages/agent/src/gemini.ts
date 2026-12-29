@@ -1,7 +1,8 @@
 import { createGoogleGenerativeAI } from '@ai-sdk/google';
 import { APICallError, wrapLanguageModel, type LanguageModelMiddleware } from 'ai';
 import { recordingFetch } from './modelCall.js';
-import { userList, type ProviderFactory } from './providers.js';
+import type { ProviderFactory } from './providers.js';
+import { userList } from './userList.js';
 
 /**
  * 무료 등급이 있는 안정판 가운데 작업 하나(호출 10~30번)를 하루 한도가 버티는 것. 한도는 모델별이라 두 역할을 나눠 쓴다.

@@ -7,7 +7,7 @@ import { googleCalendarWatch, type CalendarWatch, type WatchedEvent } from '../c
 import { ConnectionClosed } from '../connect/google.js';
 import { outsideLine } from '../connect/mask.js';
 import type { FeatureDeps, WorkerFeature } from '../feature.js';
-import { notifySchedule } from '../schedule/engine.js';
+import { notifySchedule } from '../schedule/runs.js';
 import type { AutomationRow, ConnectionWatcher, Signal } from './contract.js';
 import { droppedSince, saveWatchCursor, watchCursor } from './cursor.js';
 import { readFailed } from './failure.js';
