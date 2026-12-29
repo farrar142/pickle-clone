@@ -12,6 +12,8 @@ export interface StoredCall {
   number?: string;
   /** 실제 전화: 번호를 옮겨 올 지난 전화. */
   previous?: string;
+  /** 번호 연락처의 사람. 번호는 두지 않고 때가 되면 다시 읽는다(명세 15 §6.3). */
+  phonebook?: { id: string; index: number };
 }
 
 export function storedCallOf(s: { kind: string; target: unknown; instruction: string }): StoredCall | null {

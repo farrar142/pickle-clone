@@ -1031,7 +1031,7 @@ export const phoneCalls = pgTable(
     existing: jsonb('existing').$type<{ date?: string; time?: string; name?: string }>(),
     /** 숫자만. */
     number: text('number'),
-    numberSource: text('number_source').$type<'user' | 'web'>(),
+    numberSource: text('number_source').$type<'user' | 'web' | 'phonebook'>(),
     /** 번호 연락처로 건 전화(명세 15 §6.3). */
     phonebookEntryId: uuid('phonebook_entry_id').references((): AnyPgColumn => phonebookEntries.id, { onDelete: 'set null' }),
     sourceUrl: text('source_url'),

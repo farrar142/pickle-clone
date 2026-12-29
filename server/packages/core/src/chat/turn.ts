@@ -7,6 +7,7 @@ import {
   PHONE_CALL,
   CREATE_AUTOMATION,
   LOOK_UP, SHOW_SCHEDULED,
+  FIND_PHONEBOOK, SHOW_PHONE_NUMBER,
   type AgentCall,
   buildSystemPrompt,
   permissionToolSet,
@@ -387,9 +388,15 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
             ...unasked.map((call) => ({ call, ok: false, text: '지금 있는 것을 찾아 달라는 말이 없어 찾지 않았다. 찾았다거나 없다고 말하지 않는다.' })),
             ...unlisted.map((call) => ({ call, ok: true, answersAll: true, text: '목록을 묻지 않아 내지 않았다.' })),
           ];
+          // 연락처의 이름·별명은 바깥 글이다(명세 15 §4).
+          if (featureResults.some((r) => r.call.name === FIND_PHONEBOOK)) {
+            marks = joinMarks(marks, await readNow(db));
+            Object.assign(toolMarks, marks);
+            keepProvider();
+          }
           settingsRun ||= settingCalls.length > 0 || [...peerResults, ...featureResults].some((r) => r.noticed);
           invite ||= peerResults.some((r) => r.invite);
-          changed ||= [...peerResults, ...featureResults].some((r) => r.ok && r.call.name !== LOOK_UP && r.call.name !== SHOW_SCHEDULED);
+          changed ||= [...peerResults, ...featureResults].some((r) => r.ok && r.call.name !== LOOK_UP && r.call.name !== SHOW_SCHEDULED && r.call.name !== FIND_PHONEBOOK && r.call.name !== SHOW_PHONE_NUMBER);
           spokenFor.push(...[...peerResults, ...featureResults].map((r) => ({ ...r, round: n })));
           spokenFor.push(...blocked.map((r) => ({ ...r, round: n })));
           const results = [...cardOutcome.results, ...settingResults, ...peerResults, ...featureResults, ...blocked, ...attachmentResults];

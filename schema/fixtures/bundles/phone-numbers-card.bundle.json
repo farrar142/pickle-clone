@@ -1,0 +1,19 @@
+{
+  "schema": 1,
+  "name": "phone-numbers-card",
+  "version": 1,
+  "root": {
+    "type": "Card",
+    "children": [
+      {
+        "type": "Text",
+        "text": "{{ state.title }}"
+      },
+      {
+        "type": "Text",
+        "text": "앱을 업데이트해 주세요",
+        "style": "caption"
+      }
+    ]
+  }
+}

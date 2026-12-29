@@ -153,7 +153,7 @@ export const PHONE_CALL_STATUSES = ['awaiting_approval', 'scheduled', 'queued', 
 export type PhoneCallStatus = (typeof PHONE_CALL_STATUSES)[number];
 export type PhoneOutcome = 'done' | 'not_done' | 'needs_owner' | 'cut' | 'refused' | 'identity_required' | 'voicemail' | 'ars_failed' | 'wrong_number' | 'no_speech';
 export type PhoneCallKind = 'book' | 'change' | 'cancel' | 'ask' | 'tell';
-export type PhoneNumberSource = 'user' | 'web';
+export type PhoneNumberSource = 'user' | 'web' | 'phonebook';
 export type PhoneAgreed = 'yes' | 'no' | 'unclear';
 
 /** 확정해도 되는 조건. 자유 글 칸은 없다. */

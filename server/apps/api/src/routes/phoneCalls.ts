@@ -107,6 +107,8 @@ export function registerPhoneCallRoutes(app: FastifyInstance, ctx: AppContext): 
   /** 이 번호에 다시 걸 수 없는 까닭. 걸 수 있거나 연습 전화면 null. */
   async function redialRefusal(phone: Row): Promise<string | null> {
     if (phone.practice) return null;
+    // 연락처의 번호는 다시 걸기에 옮기지 않는다(명세 15 §6.3).
+    if (phone.numberSource === 'phonebook') return '번호를 적어 주세요.';
     const checked = checkPhoneNumber(phone.number ?? '', phone.numberSource ?? 'user', ctx.calls.phoneSip?.number);
     if (!checked.ok) return phoneBlockedText(checked.reason, checked.number);
     const [refused] = phone.numberHash ? await db.select().from(phoneBlocks).where(eq(phoneBlocks.numberHash, phone.numberHash)).limit(1) : [];
