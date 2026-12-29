@@ -220,6 +220,20 @@ export function offersAgree(kind: PhoneCallKind, question: string, terms: PhoneT
   });
 }
 
+const OTHER_TIME = /(다른|다시|변경|바꿔|바꿀).{0,12}(날|일정|시간|시각|때(?!문)|요일)|(날짜|시간|일정).{0,8}(바꿀|바꿔|변경)|다시 (잡|예약)/;
+/** 때를 집어 말한 것. 숫자가 없어도 주인이 고를 값이다. */
+const NAMED_WHEN = /\d|(한|두|세|네|다섯|여섯|일곱|여덟|아홉|열|열한|열두) ?시(?!간)|[월화수목금토일]요일|오늘|내일|모레/;
+const REFUSAL = /없(어|습|네|을|는데|다)|안 ?(돼|됩|될|되|받)|어렵|어려|힘들|힘듭|불가|마감|꽉|찼|만석/;
+
+/** 가게가 안 된다고만 했는데 주인에게 다른 때로 할지 묻는가. 고를 값이 없어 가게에 먼저 물을 일이다. */
+export function asksOtherTimeOnly(kind: PhoneCallKind, question: string, terms: PhoneTerms, proposed: ConfirmValues | null, heard: string): boolean {
+  if (kind !== 'book' && kind !== 'change') return false;
+  // 카드의 조건을 그대로 담은 `proposed` 는 가게의 제안이 아니다.
+  if (proposed && (['date', 'time', 'people'] as const).some((k) => proposed[k] !== undefined && !(cardHas(terms, k) && allowed(terms, k, proposed)))) return false;
+  if (MONEY.test(question) || MONEY.test(heard) || NAMED_WHEN.test(question)) return false;
+  return OTHER_TIME.test(question) && REFUSAL.test(heard) && !asksQuestion(heard);
+}
+
 /** 확인해 보겠다거나 기다려 달라는 말뿐인 문장. 주인에게 물을 때는 서버가 한 번만 한다. */
 export const isCheckAck = (sentence: string): boolean =>
   sentence.length <= 40 && !/\d/.test(sentence) && (/(확인|여쭤|여쭈어|물어).*(볼게|보겠|드릴게|올게)/.test(sentence) || /^(네[,.]? )?(잠시|잠깐)만.{0,16}$/.test(sentence));
