@@ -10,9 +10,6 @@ const UNBUILT = [
   'POST /v1/tasks/x/cancel',
   'GET /v1/history',
 
-  // C
-  'PATCH /v1/me',
-
   // D
   'DELETE /v1/me',
 
