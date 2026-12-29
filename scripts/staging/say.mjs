@@ -2,6 +2,7 @@
 // 말 파일의 말을 스테이징 채팅에 차례로 치고 답을 찍는다(docs/staging.md). 먼저 `pnpm build`.
 //   STAGING_URL=<api 주소> STAGING_INVITES=<코드,…> node scripts/staging/say.mjs <말 파일> [--model sonnet|haiku|off] [--google]
 import { readFileSync } from 'node:fs';
+import { basename } from 'node:path';
 import { parseArgs } from 'node:util';
 import { TURN_UNAVAILABLE_TEXT } from '../../server/packages/agent/dist/config.js';
 import { PHONE_AGREE_ANSWER } from '../../server/packages/protocol/dist/calls.js';
@@ -27,7 +28,17 @@ const NOT_FOUND = [
  */
 const found = ({ kind, body }) =>
   kind === 'card' ? String(body.bundleRef).startsWith('calendar-add-card@') : NOT_FOUND.includes(body.text) || Boolean(body.external && !body.automationId && !body.scheduleId);
-const ACTIONS = ['지우기 전부', '지우기 마지막', '멈추기 마지막', '목록', '새 계정'];
+const ACTIONS = ['지우기 전부', '지우기 마지막', '멈추기 마지막', '목록', '보관함', '새 계정'];
+/** `#첨부 <경로>[, <경로>…]`: 다음 부탁 한 줄에 붙인다. */
+const ATTACH = '첨부 ';
+/** `#연락처 <이름> <번호>[ 휴대전화|회사|집]`. */
+const CONTACT = '연락처 ';
+const LABELS = { 휴대전화: 'mobile', 회사: 'work', 집: 'home' };
+/** 스테이징의 가짜 상대 번호(docs/staging.md). 다른 번호는 받지 않는다. */
+const FAKE_NUMBER = /^02-?0000-?00\d{2}$/;
+/** 찍는 글의 전화번호는 끝 네 자리만 남긴다. */
+const PHONE_NUMBER = /(?<![\w.-])(?:\+82[- ]?\d{1,2}|0\d{1,2})[- ]?\d{3,4}[- ]?(\d{4})(?![\w-])/g;
+const mask = (text) => text.replace(PHONE_NUMBER, '…$1');
 /** `#전화 <대본>` 의 이름과 `POST /v1/phone-calls/{id}/script` 의 값. */
 const PHONE_SCRIPTS = { '바로 승낙': 'accept', '다른 시각 제안': 'other_time', '선결제 요구': 'deposit', '카드에 없는 것을 물음': 'unknown', '중간에 끊음': 'hangup', '가격 말해 줌': 'price' };
 const CALL = '전화 ';
@@ -65,19 +76,43 @@ const real = model === 'sonnet' || model === 'haiku';
 function blocksOf(text) {
   const blocks = [{ fresh: false, lines: [] }];
   let answers = [];
-  const unused = () => answers.length && die('#답 뒤에 #전화 가 없다');
+  let files = [];
+  const unused = () => {
+    if (answers.length) die('#답 뒤에 #전화 가 없다');
+    if (files.length) die('#첨부 뒤에 부탁 줄이 없다');
+  };
   for (const [n, raw] of text.split('\n').entries()) {
     const line = raw.trim();
     if (!line) continue;
-    if (!line.startsWith('#')) blocks.at(-1).lines.push({ say: line });
-    else {
+    if (!line.startsWith('#')) {
+      blocks.at(-1).lines.push({ say: line, files });
+      files = [];
+    } else {
       const action = line.slice(1).trim().replace(/\s+/g, ' ');
       if (action.startsWith(ANSWER)) {
         answers.push(action.slice(ANSWER.length));
         continue;
       }
+      const bad = (why) => die(`${n + 1}번째 줄: ${why}`);
+      if (action.startsWith(ATTACH)) {
+        for (const path of action.slice(ATTACH.length).split(',').map((p) => p.trim()).filter(Boolean)) {
+          try {
+            files.push({ name: basename(path), bytes: readFileSync(path) });
+          } catch {
+            bad(`첨부할 파일을 읽지 못한다: ${path}`);
+          }
+        }
+        continue;
+      }
+      if (action.startsWith(CONTACT)) {
+        const [, name, number, label = '휴대전화'] = /^(.+?) (\+?[\d-]+)(?: (휴대전화|회사|집))?$/.exec(action.slice(CONTACT.length)) ?? [];
+        if (!name) bad('#연락처 <이름> <번호>[ 휴대전화|회사|집] 로 적는다');
+        if (!FAKE_NUMBER.test(number)) bad('스테이징의 가짜 번호(02-0000-00xx)만 받는다');
+        blocks.at(-1).lines.push({ contact: { name, number, label } });
+        continue;
+      }
       const script = action.startsWith(CALL) && PHONE_SCRIPTS[action.slice(CALL.length)];
-      if (!script && !ACTIONS.includes(action)) die(`${n + 1}번째 줄: 모르는 동작이다(${[...ACTIONS, ...Object.keys(PHONE_SCRIPTS).map((s) => CALL + s), `${ANSWER}<글>`].map((a) => `#${a}`).join(', ')})`);
+      if (!script && !ACTIONS.includes(action)) die(`${n + 1}번째 줄: 모르는 동작이다(${[...ACTIONS, ...Object.keys(PHONE_SCRIPTS).map((s) => CALL + s), `${ANSWER}<글>`, `${ATTACH}<경로>`, `${CONTACT}<이름> <번호>`].map((a) => `#${a}`).join(', ')})`);
       if (action === '새 계정') {
         unused();
         blocks.push({ fresh: true, lines: [] });
@@ -143,7 +178,9 @@ function turnsOf(lines) {
 
 async function account(block, index) {
   const tag = blocks.length > 1 ? `[계정 ${index + 1}] ` : '';
-  const print = (head, body = []) => console.log([`${tag}${head}`, ...body].join('\n'));
+  const print = (head, body = []) => console.log(mask([`${tag}${head}`, ...body].join('\n')));
+  /** 이 실행이 만든 첨부·연락처. 끝날 때 지운다. */
+  const made = [];
   const sub = block.fresh ? `${prefix}-${run}-${index + 1}` : `${prefix}-1`;
   const setup = () => AbortSignal.any([stop.signal, AbortSignal.timeout(LINE_MS)]);
   let c;
@@ -195,9 +232,16 @@ async function account(block, index) {
   async function show({ kind, body }) {
     if (kind === 'card') {
       const { state } = await c.call('GET', `/v1/cards/${body.cardId}`);
+      const name = body.bundleRef.split('@')[0];
       const rows = (state.rows ?? []).map((r) => `${r.label}: ${r.value}`);
-      const options = state.options ? [`단추: ${state.options.map((o) => o.label).join(' / ')}`] : [];
-      return `  [카드 ${body.bundleRef.split('@')[0]}] ${[state.title, ...rows, ...options, state.currentLabel, state.status].filter(Boolean).join(' · ')}`;
+      // 번호 카드의 상태에는 번호가 없다. 앱처럼 항목을 읽는다.
+      if (name === 'phone-numbers-card') {
+        const { items } = await c.call('GET', `/v1/phonebook/entries?ids=${state.entryIds.join(',')}`);
+        rows.push(...items.map((i) => `${i.name} ${i.numbers.map((n) => n.number).join(', ')}`));
+      }
+      const buttons = state.options?.map((o) => o.label) ?? (state.buttonLabel && state.status === 'open' ? [state.buttonLabel] : null);
+      const said = [state.title, state.body, state.scopeText, ...rows, buttons && `단추: ${buttons.join(' / ')}`, state.currentLabel, state.statusText, state.status];
+      return `  [카드 ${name}] ${said.filter(Boolean).join(' · ')}`;
     }
     const choices = kind === 'choice' ? ` (${body.options.map((o) => o.label).join(' / ')})` : '';
     return `  [${{ text: '글', choice: '고르기', file: '파일' }[kind] ?? kind}] ${String(body.text ?? body.name ?? '').replaceAll('\n', '\n      ')}${choices}`;
@@ -211,14 +255,21 @@ async function account(block, index) {
     for (const { id } of web) await c.next(from, (f) => f.type === 'message.created' && f.payload.message.body.automationId === id && !f.payload.message.body.automationCard, '첫 확인 말풍선');
   }
 
-  async function sayLine(line) {
+  async function sayLine({ say: line, files }) {
+    const attached = [];
+    for (const { name, bytes } of files) {
+      c.extend(setup());
+      const { id } = await c.upload(name, bytes);
+      made.push(`/v1/artifacts/${id}`);
+      attached.push(id);
+    }
     const startedAt = Date.now();
     let from;
     let late = null;
     for (;;) {
       c.extend(setup());
       trackTo(c.frames.length);
-      from = c.say(line);
+      from = c.say(line, attached);
       try {
         const result = await settle(from);
         if (result === 'done') {
@@ -241,7 +292,7 @@ async function account(block, index) {
     const said = bubbles(from);
     const out = [];
     for (const m of said) out.push(await show(m));
-    print(`> ${line}`, [...out, ...(late ? [`  ${late}`] : []), `  (${((Date.now() - startedAt) / 1000).toFixed(1)}초)`]);
+    print(`> ${line}`, [...files.map((f) => `  [첨부] ${f.name}`), ...out, ...(late ? [`  ${late}`] : []), `  (${((Date.now() - startedAt) / 1000).toFixed(1)}초)`]);
     if (real && said.some((m) => m.body.system && String(m.body.text).startsWith(TURN_UNAVAILABLE_TEXT))) halt('진짜 모델이 답하지 못한다. 하루 모델 호출 상한에 걸렸거나 모델 다리를 쓸 수 없다');
   }
 
@@ -370,8 +421,29 @@ async function account(block, index) {
     return items;
   };
 
+  async function addContact({ name, number, label }) {
+    c.extend(setup());
+    const { id } = await c.call('POST', '/v1/phonebook/entries', { name, numbers: [{ number, label: LABELS[label] }], region: 'KR' });
+    made.push(`/v1/phonebook/entries/${id}`);
+    print(`#연락처 ${name} ${number} ${label}`);
+  }
+
+  async function library() {
+    const items = [];
+    let cursor = null;
+    do {
+      const page = await c.call('GET', `/v1/artifacts?limit=100${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`);
+      items.push(...page.items);
+      cursor = page.next;
+    } while (cursor);
+    const media = (a) => /^(image|video|audio)\//.test(a.mime);
+    const names = (list) => list.map((a) => a.name).join(', ') || '(없음)';
+    print('#보관함', [`  아티팩트: ${names(items.filter((a) => !media(a)))}`, `  미디어: ${names(items.filter(media))}`]);
+  }
+
   async function act(action) {
     c.extend(setup());
+    if (action === '보관함') return library();
     const items = await refresh();
     if (action === '목록') return print('#목록', [listText(items)]);
     if (action === '지우기 전부') {
@@ -411,6 +483,10 @@ async function account(block, index) {
       await c.next(from, (_f, i) => (trackTo(i + 1), !left()), '작업 그만두기');
     });
     await tried('만든 것 지우기', clear);
+    await tried('첨부·연락처 지우기', async () => {
+      // 말 가운데 피클이 이미 지운 것은 지나친다.
+      for (const path of made.splice(0)) await c.call('DELETE', path).catch((e) => (/ 404 /.test(e.message) ? null : Promise.reject(e)));
+    });
     await tried('접근 끄기', () => c.vault.off());
   }
 
@@ -429,7 +505,8 @@ async function account(block, index) {
     }
     for (const line of block.lines) {
       if (stopped) break;
-      if (line.say) await sayLine(line.say);
+      if (line.say) await sayLine(line);
+      else if (line.contact) await addContact(line.contact);
       else if (line.script) await phoneCall(line.action, line.script, line.answers);
       else await act(line.action);
       await refresh();
