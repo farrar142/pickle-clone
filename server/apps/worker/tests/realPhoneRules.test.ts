@@ -55,7 +55,7 @@ describe('확정 허용 범위', () => {
 });
 
 describe('확정의 조건(§8.3)', () => {
-  const run = (replies: Array<[Parameters<Confirmation['heard']>[0], number]>) => {
+  const run = (replies: Array<Parameters<Confirmation['heard']>>) => {
     const c = new Confirmation();
     c.readBack(ok, 10);
     for (const [reply, at, waiting] of replies) c.heard(reply, at, waiting);
