@@ -718,6 +718,37 @@ class ChatEngineTest {
         assertEquals("answered", status("late"))
     }
 
+    private val photo = MessageAttachment("art-1", "영수증.jpg", "image/jpeg", 1200)
+
+    @Test
+    fun 첨부만_든_말은_다시_켠_뒤에도_같은_첨부로_보낸다() = wait {
+        hold = true
+        outboxStore.save(listOf(OutboxEntry("cid-old", "", attachments = listOf(photo))))
+        engine.start()
+        val c = transport.next()
+        c.hello(0)
+        until { it.connection == ConnectionState.Online }
+        assertEquals(listOf("""{"type":"message.send","payload":{"clientId":"cid-old","text":"","attachments":["art-1"]}}"""), c.sent.toList())
+        assertEquals(listOf(photo), engine.state.value.items.single().attachments)
+    }
+
+    @Test
+    fun 사라진_첨부는_다시_보내지_않고_표시하며_지운_첨부는_말풍선에_남긴다() = wait {
+        engine.start()
+        val c = transport.next()
+        c.hello(0)
+        until { it.connection == ConnectionState.Online }
+        engine.send("이거", listOf(photo))
+        until { it.items.size == 1 }
+        c.say("""{"type":"error","ts":"t","payload":{"code":"attachment_missing","clientId":"cid-1"}}""")
+        val failed = until { it.items.single().failed }.items.single()
+        assertTrue(failed.attachmentsMissing)
+        assertEquals(emptyList<OutboxEntry>(), outboxStore.load())
+        c.say("""{"id":1,"type":"artifact.deleted","ts":"t","payload":{"artifactId":"art-1"}}""")
+        until { it.items.single().attachments.single().deleted }
+        Unit
+    }
+
     @Test
     fun 옛_구간은_따로_두고_양쪽으로_넘기며_보내면_최신으로_돌아온다() = wait {
         history = page((71..120).map(::message))

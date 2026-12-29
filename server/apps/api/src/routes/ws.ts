@@ -14,6 +14,13 @@ import { sendUserMessage } from '../userMessage.js';
 const OFFER_OPTIONS: Record<string, OfferChoice | undefined> = { daily: { kind: 'accept' }, time: { kind: 'later' }, decline: { kind: 'decline' } };
 
 /** 액세스 토큰이 만료된 연결을 닫는 코드. 앱은 갱신한 뒤 마지막 이벤트 번호로 다시 붙는다. */
+/** `message.send` 의 첨부 id 들. 없으면 빈 목록, 꼴이 틀리거나(겹침 포함) 너무 많으면 `null`. */
+function attachmentIds(raw: unknown, max: number): string[] | null {
+  if (raw === undefined) return [];
+  if (!Array.isArray(raw) || raw.length > max || !raw.every((id): id is string => typeof id === 'string' && UUID.test(id))) return null;
+  return new Set(raw).size === raw.length ? raw : null;
+}
+
 export const CLOSE_TOKEN_EXPIRED = 4401;
 const MAX_TEXT = 4000;
 /** 사용자가 정하는 clientId 는 UUID 만 받는다(서버가 만드는 `setup:`·`turn:`·`confirm:` 이름과 겹치지 않게). */
@@ -133,14 +140,15 @@ export function registerWsRoutes(app: FastifyInstance, ctx: AppContext): void {
 
     async function handleClient(s: WebSocket, msg: { type: string; payload: Record<string, string> }): Promise<void> {
       if (msg.type === 'message.send') {
-        // 첨부는 아직 받지 않는다(명세 15 A1). 글만 보낸 것처럼 처리하지 않는다.
-        if ('attachments' in msg.payload) return closeSocket(1008, 'attachments not supported');
+        const attachments = attachmentIds((msg.payload as { attachments?: unknown }).attachments, ctx.config.attachments.maxPerMessage);
+        if (!attachments) return closeSocket(1008, 'invalid attachments');
         const text = String(msg.payload.text ?? '').trim();
-        if (!text || text.length > MAX_TEXT) return closeSocket(1008, 'invalid text');
+        // 첨부가 있으면 글이 없어도 된다.
+        if ((!text && attachments.length === 0) || text.length > MAX_TEXT) return closeSocket(1008, 'invalid text');
         const clientId = msg.payload.clientId!;
         if (!UUID.test(clientId)) return closeSocket(1008, 'invalid clientId');
         const reject = (code: string) => s.send(JSON.stringify({ type: 'error', ts: new Date(now()).toISOString(), payload: { code, clientId } }));
-        const sent = await sendUserMessage(ctx, userId, { text }, clientId);
+        const sent = await sendUserMessage(ctx, userId, { text }, clientId, attachments);
         if (!sent.ok) return reject(sent.code);
         // 같은 clientId 의 재전송은 같은 ack.
         s.send(JSON.stringify({ type: 'message.ack', ts: new Date(now()).toISOString(), payload: { clientId, messageId: sent.messageId } }));

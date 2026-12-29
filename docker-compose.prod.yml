@@ -64,6 +64,8 @@ services:
       DB_HOST: db
       DB_PORT: "5432"
       MINIO_ENDPOINT: minio:9000
+      # 첨부를 받기 전 객체 저장소 볼륨의 남은 디스크를 잰다(명세 15 §3.2).
+      ATTACHMENT_DISK_PATH: /minio-data
       VAULT_LOG_NAME: *vault_log_name
       # 회선 값이 없으면 연습 전화다(명세 14 §15). 개발용 길은 .env 에 무엇을 적어도 운영에서 켜지지 않는다.
       PHONE_LINE: ${PHONE_LINE:-practice}
@@ -71,6 +73,8 @@ services:
       PHONE_STUB_ALLOW: ""
       PHONE_STUB_TOKEN: ""
       DEV_VOICE_ALLOW: ""
+    volumes:
+      - miniodata:/minio-data:ro
     depends_on:
       db:
         condition: service_healthy

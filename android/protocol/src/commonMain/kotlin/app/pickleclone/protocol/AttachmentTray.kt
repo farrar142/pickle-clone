@@ -1,0 +1,213 @@
+package app.pickleclone.protocol
+
+import kotlin.uuid.Uuid
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
+import kotlinx.io.files.Path
+import kotlinx.io.files.SystemFileSystem
+
+/** 고른 것을 앱 캐시에 옮겨 둔 파일. 사진은 줄이고 위치·기기 정보를 지운 것이다. */
+class PickedFile(val path: String, val name: String, val mime: String, val size: Long, val preview: ByteArray? = null)
+
+/**
+ * 고르기가 넘기는 것. [load] 는 파일을 캐시에 옮긴다. 못 읽으면 null,
+ * 크기가 넘으면 다 옮기지 않고 `maxBytes` 보다 큰 `size` 를 돌려준다.
+ */
+class PickSource(val name: String, val mime: String, val load: suspend (maxBytes: Long) -> PickedFile?)
+
+enum class UploadPhase { Uploading, Done, Failed }
+
+data class PendingAttachment(
+    /** 올리기의 `clientId`. 다시 올려도 같다. */
+    val id: String,
+    val name: String,
+    val mime: String,
+    val file: PickedFile? = null,
+    val phase: UploadPhase = UploadPhase.Uploading,
+    val progress: Float = 0f,
+    val artifactId: String? = null,
+)
+
+enum class AttachmentNotice { TooBig, TooMany, Video, Unreadable, StorageFull, ServerFull }
+
+data class TrayState(
+    val items: List<PendingAttachment> = emptyList(),
+    val notice: AttachmentNotice? = null,
+    /** 서버에 첨부 API 가 없으면(404) 고르기를 감춘다. */
+    val supported: Boolean = true,
+    val policy: AttachmentPolicy = AttachmentPolicy(),
+) {
+    val remaining: Int get() = (policy.maxPerMessage - items.size).coerceAtLeast(0)
+
+    /** 올리는 중이거나 실패한 것이 남아 있으면 보내지 못한다. */
+    val canSend: Boolean get() = items.all { it.phase == UploadPhase.Done }
+}
+
+/**
+ * 입력칸 위의 첨부. 고르자마자 올리고, 보낼 때 [take] 로 넘긴다. 메모리에만 두어 앱이 죽으면 버린다.
+ * 화면 호출은 한 스레드(메인)에서만 온다.
+ */
+class AttachmentTray(
+    private val api: PickleApi,
+    private val sessions: SessionManager,
+    private val scope: CoroutineScope,
+    private val library: AttachmentLibrary,
+    private val newClientId: () -> String = { Uuid.random().toString() },
+    /** 서버의 동시 올리기 한도에 걸린 뒤의 기다림(시험에서 바꾼다). */
+    private val busyWait: suspend () -> Unit = { delay(2_000) },
+) {
+    private val _state = MutableStateFlow(TrayState())
+    val state: StateFlow<TrayState> = _state.asStateFlow()
+
+    private val jobs = HashMap<String, Job>()
+
+    /** 서버의 사용자당 동시 올리기 한도. */
+    private val slots = Semaphore(2)
+
+    fun refreshPolicy() {
+        scope.launch {
+            when (val r = sessions.authorized { api.attachmentPolicy(it) }) {
+                is ApiResult.Ok -> _state.update { it.copy(policy = r.value, supported = true) }
+                is ApiResult.Failure -> if (r.status == 404) _state.update { it.copy(supported = false) }
+                is ApiResult.NetworkError -> Unit
+            }
+        }
+    }
+
+    fun add(sources: List<PickSource>) {
+        _state.update { it.copy(notice = null) }
+        val usable = sources.filterNot { it.mime.startsWith("video/") }
+        if (usable.size < sources.size) notice(AttachmentNotice.Video)
+        val room = _state.value.remaining
+        if (usable.size > room) notice(AttachmentNotice.TooMany)
+        for (source in usable.take(room)) {
+            val id = newClientId()
+            _state.update { it.copy(items = it.items + PendingAttachment(id, source.name, source.mime)) }
+            jobs[id] = scope.launch { slots.withPermit { upload(id, source) } }
+        }
+    }
+
+    /** 실패한 것을 눌러 다시 올린다. */
+    fun retry(id: String) {
+        val item = item(id)?.takeIf { it.phase == UploadPhase.Failed } ?: return
+        val file = item.file ?: return
+        _state.update { it.copy(notice = null) }
+        patch(id) { it.copy(phase = UploadPhase.Uploading, progress = 0f) }
+        jobs[id] = scope.launch { slots.withPermit { upload(id, PickSource(file.name, file.mime) { file }) } }
+    }
+
+    /** 올리는 중이면 취소하고, 이미 올렸으면 서버에서도 바로 지운다. */
+    fun remove(id: String) {
+        val item = item(id) ?: return
+        jobs.remove(id)?.cancel()
+        drop(id)
+        item.file?.let(::discard)
+        item.artifactId?.let { artifactId ->
+            // 못 지워도 붙지 않은 올리기는 서버가 24시간 뒤 지운다.
+            scope.launch { sessions.authorized { api.deleteArtifact(it, artifactId) } }
+        }
+    }
+
+    /** 보낼 첨부를 넘기고 비운다. 다 올리기 전이면 아무것도 넘기지 않는다. */
+    fun take(): List<MessageAttachment> {
+        val s = _state.value
+        if (!s.canSend) return emptyList()
+        val out = s.items.mapNotNull { p ->
+            val file = p.file ?: return@mapNotNull null
+            MessageAttachment(p.artifactId ?: return@mapNotNull null, p.name, p.mime, file.size)
+        }
+        s.items.forEach { p -> p.file?.let(::discard) }
+        jobs.clear()
+        _state.update { it.copy(items = emptyList(), notice = null) }
+        return out
+    }
+
+    /** 로그아웃: 다른 계정에 남지 않게 비운다. */
+    fun clear() {
+        jobs.values.forEach { it.cancel() }
+        jobs.clear()
+        _state.value.items.forEach { p -> p.file?.let(::discard) }
+        _state.value = TrayState()
+    }
+
+    private suspend fun upload(id: String, source: PickSource) {
+        val max = _state.value.policy.maxBytes
+        val file = try {
+            source.load(max)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null
+        }
+        if (file == null) return reject(id, AttachmentNotice.Unreadable)
+        if (file.size > max) {
+            discard(file)
+            return reject(id, AttachmentNotice.TooBig)
+        }
+        patch(id) { it.copy(name = file.name, mime = file.mime, file = file) }
+        var waits = 0
+        while (true) {
+            val r = sessions.authorized { token ->
+                api.uploadAttachment(token, id, file) { sent -> patch(id) { it.copy(progress = if (file.size > 0) sent.toFloat() / file.size else 0f) } }
+            }
+            if (r is ApiResult.Failure && r.status == 429 && waits++ < MAX_BUSY_WAITS) {
+                busyWait()
+                continue
+            }
+            return finish(id, file, r)
+        }
+    }
+
+    private suspend fun finish(id: String, file: PickedFile, r: ApiResult<Artifact>) {
+        if (r !is ApiResult.Ok) {
+            val failure = r as? ApiResult.Failure
+            when (failure?.error?.code) {
+                "file_too_large" -> return reject(id, AttachmentNotice.TooBig).also { discard(file) }
+                "video_not_supported" -> return reject(id, AttachmentNotice.Video).also { discard(file) }
+                "storage_quota" -> notice(AttachmentNotice.StorageFull)
+                "server_full", "storage_unavailable" -> notice(AttachmentNotice.ServerFull)
+            }
+            patch(id) { it.copy(phase = UploadPhase.Failed) }
+            return
+        }
+        val artifactId = r.value.id
+        patch(id) { it.copy(artifactId = artifactId, progress = 1f) }
+        file.preview?.let { preview ->
+            library.remember(artifactId, preview)
+            // 작은 그림은 없어도 첨부는 쓸 수 있다.
+            sessions.authorized { api.putThumbnail(it, artifactId, preview) }
+        }
+        patch(id) { it.copy(phase = UploadPhase.Done) }
+    }
+
+    private fun item(id: String) = _state.value.items.firstOrNull { it.id == id }
+
+    private fun patch(id: String, change: (PendingAttachment) -> PendingAttachment) =
+        _state.update { s -> s.copy(items = s.items.map { if (it.id == id) change(it) else it }) }
+
+    private fun drop(id: String) = _state.update { s -> s.copy(items = s.items.filterNot { it.id == id }) }
+
+    private fun notice(n: AttachmentNotice) = _state.update { it.copy(notice = n) }
+
+    private fun reject(id: String, n: AttachmentNotice) {
+        drop(id)
+        notice(n)
+    }
+
+    private fun discard(file: PickedFile) {
+        runCatching { SystemFileSystem.delete(Path(file.path), mustExist = false) }
+    }
+
+    private companion object {
+        const val MAX_BUSY_WAITS = 5
+    }
+}
