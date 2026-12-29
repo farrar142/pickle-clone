@@ -10,6 +10,18 @@ import app.pickleclone.ui.resources.artifact_failed
 import app.pickleclone.ui.resources.artifact_save_failed
 import app.pickleclone.ui.resources.artifact_saved
 import kotlinx.cinterop.ExperimentalForeignApi
+import app.pickleclone.ui.resources.artifact_copied
+import app.pickleclone.ui.resources.artifact_copy_failed
+import kotlinx.cinterop.BetaInteropApi
+import platform.Foundation.NSData
+import platform.Foundation.NSString
+import platform.Foundation.NSUTF8StringEncoding
+import platform.Foundation.dataWithContentsOfFile
+import platform.Foundation.stringWithContentsOfFile
+import platform.Photos.PHAssetChangeRequest
+import platform.Photos.PHPhotoLibrary
+import platform.UIKit.UIImage
+import platform.UIKit.UIPasteboard
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.getString
@@ -48,6 +60,11 @@ private class Exporter(private val scope: CoroutineScope) : NSObject(), UIDocume
     }
 }
 
+@OptIn(ExperimentalForeignApi::class)
+private fun removeSharedFiles() {
+    NSFileManager.defaultManager.removeItemAtPath(NSTemporaryDirectory() + "shared", null)
+}
+
 /** 내보낼 파일 자리를 임시 `shared/` 에 만든다. 이름은 마지막 조각만 쓰고, 지난 파일은 지운다. */
 @OptIn(ExperimentalForeignApi::class)
 internal fun shareFile(name: String): String? {
@@ -57,6 +74,30 @@ internal fun shareFile(name: String): String? {
     if (!files.createDirectoryAtPath(dir, true, null, null)) return null
     val safe = name.substringAfterLast('/').takeUnless { it.isBlank() || it == "." || it == ".." } ?: "document.md"
     return "$dir/$safe"
+}
+
+/** 사진 앱에 넣는다. 처음이면 시스템이 「사진 추가」 권한을 묻는다. [done] 은 아무 스레드에서나 온다. */
+@OptIn(ExperimentalForeignApi::class)
+private fun addToPhotos(file: NSURL, video: Boolean, done: (Boolean) -> Unit) {
+    PHPhotoLibrary.sharedPhotoLibrary().performChanges({
+        if (video) PHAssetChangeRequest.creationRequestForAssetFromVideoAtFileURL(file)
+        else PHAssetChangeRequest.creationRequestForAssetFromImageAtFileURL(file)
+    }) { ok, _ -> done(ok) }
+}
+
+/** 사진은 그림으로, 글은 글자로, 나머지는 파일 내용을 클립보드에 둔다. */
+@OptIn(ExperimentalForeignApi::class, BetaInteropApi::class)
+private fun copyToPasteboard(file: NSURL, mime: String): Boolean {
+    val path = file.path ?: return false
+    val board = UIPasteboard.generalPasteboard
+    if (mime.startsWith("image/")) {
+        board.image = UIImage.imageWithContentsOfFile(path) ?: return false
+    } else if (mime.startsWith("text/")) {
+        board.string = NSString.stringWithContentsOfFile(path, NSUTF8StringEncoding, null) ?: return false
+    } else {
+        board.setData(NSData.dataWithContentsOfFile(path) ?: return false, forPasteboardType = "public.data")
+    }
+    return true
 }
 
 /** 보관함·md 시트의 실제 동작: 열기·저장(파일 앱)·공유(공유 창)·링크. */
@@ -75,9 +116,28 @@ actual fun rememberArchiveActions(archive: ArchiveEngine): ArchiveActions {
             onSave = { a ->
                 scope.launch {
                     val file = download(a)
-                    if (file == null || !exporter.export(file)) showNotice(getString(Res.string.artifact_save_failed))
+                    if (file != null && (a.mime.startsWith("image/") || a.mime.startsWith("video/"))) {
+                        addToPhotos(file, video = a.mime.startsWith("video/")) { ok ->
+                            scope.launch { showNotice(getString(if (ok) Res.string.artifact_saved else Res.string.artifact_save_failed)) }
+                        }
+                    } else if (file == null || !exporter.export(file)) {
+                        showNotice(getString(Res.string.artifact_save_failed))
+                    }
                 }
             },
+            onOpenOutside = { a ->
+                scope.launch {
+                    val file = download(a)
+                    if (file == null) showNotice(getString(Res.string.artifact_failed)) else presentShare(file)
+                }
+            },
+            onCopy = { a ->
+                scope.launch {
+                    val ok = download(a)?.let { copyToPasteboard(it, a.mime) } == true
+                    showNotice(getString(if (ok) Res.string.artifact_copied else Res.string.artifact_copy_failed))
+                }
+            },
+            onForgetExports = ::removeSharedFiles,
             onShare = { a ->
                 scope.launch {
                     val file = download(a)

@@ -814,6 +814,10 @@ class ChatEngine(
 
     private fun onArtifactDeleted(id: String) {
         fun mark(item: ChatItem): ChatItem {
+            // 피클이 만든 파일 카드.
+            if (item.kind == "file" && (item.body["artifactId"] as? JsonPrimitive)?.content == id) {
+                return item.copy(body = JsonObject(item.body + ("deleted" to JsonPrimitive(true))))
+            }
             val files = item.attachments
             return if (files.none { it.artifactId == id }) item
             else item.copy(body = item.body.withAttachments(files.map { if (it.artifactId == id) it.copy(deleted = true) else it }))
