@@ -54,6 +54,11 @@ import app.pickleclone.ui.resources.archive_empty_artifacts
 import app.pickleclone.ui.resources.archive_empty_media
 import app.pickleclone.ui.resources.archive_media
 import app.pickleclone.ui.resources.artifact_close
+import app.pickleclone.ui.resources.artifact_delete
+import app.pickleclone.ui.resources.artifact_delete_failed
+import app.pickleclone.ui.resources.artifact_delete_message
+import app.pickleclone.ui.resources.artifact_delete_title
+import app.pickleclone.designsystem.PickleConfirmDialog
 import app.pickleclone.ui.resources.artifact_failed
 import app.pickleclone.ui.resources.artifact_kind_md
 import app.pickleclone.ui.resources.artifact_list_error
@@ -76,6 +81,8 @@ class ArchiveActions(
     val onCloseViewer: () -> Unit = {},
     val onSave: (Artifact) -> Unit = {},
     val onShare: (Artifact) -> Unit = {},
+    /** 확인을 받은 뒤 부른다. 없으면 메뉴에 두지 않는다. */
+    val onDelete: ((Artifact) -> Unit)? = null,
     val onOpenLink: (String) -> Unit = {},
 )
 
@@ -89,6 +96,14 @@ fun ArtifactList(state: ArchiveState, actions: ArchiveActions) {
             !state.loaded -> Progress(Modifier.align(Alignment.Center))
             state.items.isEmpty() -> EmptyView(stringResource(Res.string.archive_empty_artifacts))
             else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = PickleTheme.spacing.sm)) {
+                if (state.deleteFailed) item(key = "delete-failed") {
+                    Text(
+                        stringResource(Res.string.artifact_delete_failed),
+                        modifier = Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
                 items(state.shown, key = { it.id }) { a -> ArtifactRow(a, actions) }
                 // 맨 끝에 닿으면 다음 쪽을 받는다.
                 if (state.next != null) item(key = "more:${state.next}") { LaunchedEffect(state.next) { actions.onLoadMore() } }
@@ -101,6 +116,17 @@ fun ArtifactList(state: ArchiveState, actions: ArchiveActions) {
 @Composable
 fun ArtifactRow(a: Artifact, actions: ArchiveActions) {
     var menu by rememberSaveable(a.id) { mutableStateOf(false) }
+    var confirming by rememberSaveable(a.id) { mutableStateOf(false) }
+    if (confirming) {
+        PickleConfirmDialog(
+            stringResource(Res.string.artifact_delete_title, a.name),
+            confirm = stringResource(Res.string.artifact_delete),
+            onConfirm = { confirming = false; actions.onDelete?.invoke(a) },
+            onDismiss = { confirming = false },
+            message = stringResource(Res.string.artifact_delete_message),
+            danger = true,
+        )
+    }
     ListRow(
         a.name,
         detail = fileSubtitle(a),
@@ -121,6 +147,7 @@ fun ArtifactRow(a: Artifact, actions: ArchiveActions) {
                 PickleMenu(menu, { menu = false }) {
                     PickleMenuItem(stringResource(Res.string.artifact_save), { menu = false; actions.onSave(a) })
                     PickleMenuItem(stringResource(Res.string.artifact_share), { menu = false; actions.onShare(a) })
+                    if (actions.onDelete != null) PickleMenuItem(stringResource(Res.string.artifact_delete), { menu = false; confirming = true }, danger = true)
                 }
             }
         }),

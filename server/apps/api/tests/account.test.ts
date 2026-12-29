@@ -56,10 +56,10 @@ describe('가입의 나이 확인', () => {
     expect((await signUp(s, '2008-12-21', 'US', 'No/Where')).json().error.code).toBe('underage');
   });
 
-  it('국가를 안 보내는 옛 앱은 시간대로 기준을 고르고 국가는 비워 둔다', async () => {
+  it('국가를 안 보내는 옛 앱은 시간대로 기준을 고르고 그 나라를 저장한다', async () => {
     const kr = await signingUp();
     expect((await signUp(kr, '2010-12-21')).statusCode).toBe(200);
-    expect((await row(kr)).country).toBeNull();
+    expect((await row(kr)).country).toBe('KR');
     const other = await signingUp();
     expect((await signUp(other, '2010-12-20', undefined, 'Europe/Paris')).json().error.minAge).toBe(18);
   });
@@ -127,8 +127,10 @@ describe('PATCH /v1/me', () => {
     expect((await patch(teen, { country: 'KR' })).statusCode).toBe(200);
   });
 
-  it('국가가 빈 계정의 잠금은 요청의 시간대가 아니라 저장한 시간대로 판단한다', async () => {
-    const s = await member({ birthDate: '2008-05-17', country: null, timezone: 'Asia/Seoul' });
+  it('국가가 빈 계정이 생년월일을 저장하면 나라도 저장해, 시간대가 바뀌어도 잠금이 그대로다', async () => {
+    const s = await member({ birthDate: null, country: null });
+    expect((await patch(s, { birthDate: '2008-05-17' })).json()).toMatchObject({ country: 'KR', birthLocked: true });
+    await h.t.db.update(users).set({ timezone: 'America/Los_Angeles' }).where(eq(users.id, s.user.id));
     const r = await patch(s, { birthDate: '1990-01-01' }, 'America/Los_Angeles');
     expect(r.json().error?.code).toBe('birth_locked');
     expect((await call(s, 'GET', '/v1/me', undefined, 'America/Los_Angeles')).json().user.birthLocked).toBe(true);

@@ -42,12 +42,14 @@ import app.pickleclone.designsystem.PickleIcons
 import app.pickleclone.designsystem.PickleSheet
 import app.pickleclone.designsystem.PickleTheme
 import app.pickleclone.designsystem.Text
+import app.pickleclone.protocol.DeviceSpeech
 import app.pickleclone.protocol.Dictation
 import app.pickleclone.protocol.DictationNotice
 import app.pickleclone.protocol.DictationPhase
 import app.pickleclone.protocol.DictationServer
 import app.pickleclone.protocol.DictationState
 import app.pickleclone.protocol.DraftMarks
+import app.pickleclone.protocol.PcmRecorder
 import app.pickleclone.ui.call.LocalCall
 import app.pickleclone.ui.call.rememberMicAccess
 import app.pickleclone.ui.peer.rememberSeenStore
@@ -69,7 +71,12 @@ import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
 
 /** 받아쓰기가 앱에서 받는 것. [marks] 는 보낼 때 받아쓴 구간을 읽는다. */
-class DictationUi(val server: DictationServer) {
+class DictationUi(
+    val server: DictationServer,
+    /** 시험에서 휴대폰의 녹음·인식 대신 넣는다. */
+    val recorder: PcmRecorder? = null,
+    val speech: DeviceSpeech? = null,
+) {
     val marks = DraftMarks()
 }
 
@@ -95,7 +102,7 @@ internal fun rememberDictationInput(draft: String, onDraft: (String) -> Unit): D
     val ui = LocalDictation.current ?: return null
     val platform = rememberDictationPlatform()
     val scope = rememberCoroutineScope()
-    val dictation = remember(ui, platform) { Dictation(ui.server, platform.recorder, platform.speech, scope) }
+    val dictation = remember(ui, platform) { Dictation(ui.server, ui.recorder ?: platform.recorder, ui.speech ?: platform.speech, scope) }
     val state by dictation.state.collectAsState()
     var unsupported by remember(ui) { mutableStateOf(false) }
     var denied by remember { mutableStateOf<Boolean?>(null) }

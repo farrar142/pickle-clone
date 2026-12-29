@@ -117,7 +117,7 @@ async function loadContext(deps: SpeakerDeps, turn: TurnToken): Promise<PeerCont
   const { db } = deps;
   const { errandId, userId, peerId, side } = turn;
   const [contact] = await db.select().from(contacts).where(and(eq(contacts.userId, userId), eq(contacts.peerUserId, peerId)));
-  const [errand] = await db.select({ quote: peerErrands.quote }).from(peerErrands).where(eq(peerErrands.id, errandId));
+  const [errand] = await db.select({ quote: peerErrands.quote, allowQuote: peerErrands.allowQuote }).from(peerErrands).where(eq(peerErrands.id, errandId));
   if (!contact || !errand) return null;
   const [owner] = await db.select({ name: users.name, pickleName: pickles.name }).from(users).leftJoin(pickles, eq(pickles.userId, users.id)).where(eq(users.id, userId));
   const never = (await db.select({ text: neverItems.text }).from(neverItems).where(eq(neverItems.userId, userId)).orderBy(asc(neverItems.createdAt))).map((r) => r.text);
@@ -150,6 +150,7 @@ async function loadContext(deps: SpeakerDeps, turn: TurnToken): Promise<PeerCont
     never,
     facts: known,
     quote: side === 'requester' ? errand.quote : null,
+    allow: side === 'requester' ? errand.allowQuote : null,
     messages: messages.map((m) => ({ mine: m.senderId === userId, text: m.text })),
     answers,
     rejections,
@@ -168,7 +169,7 @@ export function createSpeaker(deps: SpeakerDeps): Speaker {
     const tools = peerToolSet(turn.allowed);
     const router = pickRouter(deps.router, turn.userId).router;
     const abortSignal = AbortSignal.timeout(router.patience?.turnMs ?? TURN_MS);
-    const owner = [context.quote, ...context.answers.map((a) => a.answer), ...context.rejections.map((r) => r.text)].filter((s): s is string => !!s);
+    const owner = [context.quote, context.allow, ...context.answers.map((a) => a.answer), ...context.rejections.map((r) => r.text)].filter((s): s is string => !!s);
 
     const retries: string[] = [];
     let blocked = false;

@@ -1,7 +1,9 @@
 package app.pickleclone.storage
 
+import app.pickleclone.protocol.MessageAttachment
 import app.pickleclone.protocol.OutboxEntry
 import app.pickleclone.protocol.OutboxStore
+import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.addJsonObject
@@ -28,6 +30,7 @@ class IosOutboxStore(
                     entry.getValue("clientId").jsonPrimitive.content,
                     entry.getValue("text").jsonPrimitive.content,
                     entry["requestId"]?.takeIf { it != JsonNull }?.jsonPrimitive?.content,
+                    entry["attachments"]?.let { Json.decodeFromJsonElement(ATTACHMENTS, it) }.orEmpty(),
                 )
             }
         } catch (_: IllegalArgumentException) {
@@ -45,6 +48,7 @@ class IosOutboxStore(
                     put("clientId", entry.clientId)
                     put("text", entry.text)
                     entry.requestId?.let { put("requestId", it) }
+                    if (entry.attachments.isNotEmpty()) put("attachments", Json.encodeToJsonElement(ATTACHMENTS, entry.attachments))
                 }
             }
         }
@@ -62,5 +66,6 @@ class IosOutboxStore(
 
     private companion object {
         const val KEY = "entries"
+        val ATTACHMENTS = ListSerializer(MessageAttachment.serializer())
     }
 }

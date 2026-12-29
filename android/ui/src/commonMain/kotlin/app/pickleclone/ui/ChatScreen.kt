@@ -10,6 +10,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.background
@@ -52,6 +53,7 @@ import app.pickleclone.protocol.ConnectionState
 import app.pickleclone.ui.dictation.DictationInput
 import app.pickleclone.ui.dictation.rememberDictationInput
 import app.pickleclone.ui.resources.Res
+import app.pickleclone.ui.resources.attach_missing
 import app.pickleclone.ui.resources.call_start
 import app.pickleclone.ui.resources.chat_ask_needed
 import app.pickleclone.ui.resources.chat_failed
@@ -100,6 +102,10 @@ fun ChatTab(
     // 키보드가 떠 있는 채로 내가 답할 카드가 오면, 쓰던 글이 없을 때는 키보드를 내려 카드 제목까지 보이게 한다.
     var composing by remember { mutableStateOf(false) }
     val asked = state.items.lastOrNull { !it.isInputCard && it.isDecisionCard(state) }?.key
+    val attachments = LocalAttachments.current
+    val tray = attachments?.tray?.state?.collectAsState()?.value
+    // 연결이 새로 붙을 때마다 서버의 한도를 다시 본다.
+    LaunchedEffect(attachments, state.helloCount) { attachments?.tray?.refreshPolicy() }
     LaunchedEffect(asked) { if (asked != null && composing && draft.isBlank()) focus.clearFocus() }
     BoxWithConstraints(Modifier.fillMaxSize()) {
     // 가로 화면에 키보드가 뜨면 남는 높이가 적어, 머리글을 접어 입력 칸에 내준다.
@@ -129,6 +135,7 @@ fun ChatTab(
                     modifier = Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal),
                 )
             }
+            if (attachments != null && tray != null) AttachmentTrayRow(tray, attachments)
             val onCall: (() -> Unit)? = if (startCall != null) {
                 {
                     focus.clearFocus()
@@ -142,7 +149,13 @@ fun ChatTab(
             if (dictation?.active == true) {
                 dictation.bar()
             } else {
-                InputBar(draft, onDraft, onCall, blocked = cardNumber, onFocus = { composing = it }, dictation = dictation) { onSend(it) }
+                InputBar(
+                    draft, onDraft, onCall, blocked = cardNumber, onFocus = { composing = it },
+                    attached = tray != null && tray.items.isNotEmpty(),
+                    uploaded = tray?.canSend != false,
+                    leading = { if (attachments != null && tray != null) AttachButton(attachments, tray) },
+                    dictation = dictation,
+                ) { onSend(it) }
             }
         }
     }
@@ -188,8 +201,9 @@ internal fun MessageRow(item: ChatItem, state: ChatState, cards: CardsUi, onChoo
         ChoiceCardView(choice, onPick = { id -> item.messageId?.let { onChoose(it, id) } })
         return
     }
-    // 글이 없는 말풍선(모르는 종류의 이벤트)은 빈 말풍선 대신 그리지 않는다.
-    if (item.text.isNullOrBlank()) return
+    val files = item.attachments
+    // 글도 첨부도 없는 말풍선(모르는 종류의 이벤트)은 빈 말풍선 대신 그리지 않는다.
+    if (item.text.isNullOrBlank() && files.isEmpty()) return
     Column(Modifier.fillMaxWidth(), horizontalAlignment = if (mine) Alignment.End else Alignment.Start) {
         val bg = if (mine) PickleTheme.colors.bubbleMine else PickleTheme.colors.bubbleAgent
         val fg = if (mine) PickleTheme.colors.onBubbleMine else PickleTheme.colors.onBubbleAgent
@@ -197,11 +211,15 @@ internal fun MessageRow(item: ChatItem, state: ChatState, cards: CardsUi, onChoo
             .widthIn(max = PickleTheme.sizes.bubbleMaxWidth)
             .background(bg, if (mine) PickleTheme.shapes.bubbleMine else PickleTheme.shapes.bubbleAgent)
             .padding(horizontal = PickleTheme.spacing.lg, vertical = PickleTheme.spacing.md)
-        if (mine || item.external) Text(item.text.orEmpty(), modifier = bubble, style = MaterialTheme.typography.bodyMedium, color = fg)
-        else MarkdownText(item.text.orEmpty(), color = fg, modifier = bubble)
+        if (files.isNotEmpty()) AttachmentBubble(files)
+        if (!item.text.isNullOrBlank()) {
+            if (mine || item.external) Text(item.text.orEmpty(), modifier = bubble, style = MaterialTheme.typography.bodyMedium, color = fg)
+            else MarkdownText(item.text.orEmpty(), color = fg, modifier = bubble)
+        }
         extras(item)
         if (item.pending) Text(stringResource(Res.string.chat_pending), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        if (item.failed) {
+        if (item.attachmentsMissing) Text(stringResource(Res.string.attach_missing), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.error)
+        else if (item.failed) {
             Text(
                 stringResource(Res.string.chat_failed),
                 modifier = Modifier.heightIn(min = PickleTheme.sizes.touchTarget).clickable(role = Role.Button) { item.clientId?.let(onRetry) },
@@ -254,11 +272,24 @@ private fun ChoiceCardView(choice: app.pickleclone.protocol.ChoiceCard, onPick: 
 
 /** [blocked] 면 칸을 오류로 보이고 보내기를 끈다. */
 @Composable
-private fun InputBar(text: String, onText: (String) -> Unit, onCall: (() -> Unit)?, blocked: Boolean, onFocus: (Boolean) -> Unit, dictation: DictationInput?, onSend: (String) -> Unit) {
+private fun InputBar(
+    text: String,
+    onText: (String) -> Unit,
+    onCall: (() -> Unit)?,
+    blocked: Boolean,
+    onFocus: (Boolean) -> Unit,
+    /** 붙인 것이 있다. 글 없이도 보낸다. */
+    attached: Boolean,
+    /** 붙인 것을 다 올렸다. */
+    uploaded: Boolean,
+    leading: @Composable () -> Unit,
+    dictation: DictationInput?,
+    onSend: (String) -> Unit,
+) {
     val hint = stringResource(Res.string.chat_input_hint)
     // 입력창이 비어 있고 통화가 켜져 있으면 보내기 자리가 통화 버튼이다.
-    val call = onCall?.takeIf { text.isBlank() }
-    val enabled = !blocked && (call != null || text.isNotBlank())
+    val call = onCall?.takeIf { text.isBlank() && !attached }
+    val enabled = !blocked && uploaded && (call != null || attached || text.isNotBlank())
     val label = stringResource(if (call != null) Res.string.call_start else Res.string.chat_send)
     val scheme = MaterialTheme.colorScheme
     Row(
@@ -268,6 +299,7 @@ private fun InputBar(text: String, onText: (String) -> Unit, onCall: (() -> Unit
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(PickleTheme.spacing.sm),
     ) {
+        leading()
         Box(
             Modifier
                 .weight(1f)
