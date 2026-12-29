@@ -42,6 +42,7 @@ export interface LiveKitSettings {
 export interface CallSettings {
   /** `CALLS_ENABLED=1` 이고 LiveKit·음성 게이트웨이 값이 다 있다. 꺼져 있으면 통화 버튼도 연습 전화도 없다. */
   enabled: boolean;
+  /** 서버 전체의 동시 앱 통화(연습 전화 포함). 실제 전화는 `phonePlan.lines` 다. */
   maxConcurrent: number;
   /** `enabled` 일 때만 값이 있다. */
   livekit: LiveKitSettings | null;
@@ -70,7 +71,7 @@ export function loadCallSettings(env: Record<string, string | undefined>): CallS
   const { phoneLine, phoneSip, phonePlan, phoneInvalid } = loadPhoneSettings(env, enabled);
   return {
     enabled,
-    maxConcurrent: Number.isInteger(max) && max > 0 ? max : 1,
+    maxConcurrent: Number.isInteger(max) && max > 0 ? max : 2,
     livekit: enabled ? livekit : null,
     gateway: enabled ? gateway : null,
     phoneLine,
@@ -82,6 +83,16 @@ export function loadCallSettings(env: Record<string, string | undefined>): CallS
     ttsProvider: get('VOICE_TTS_PROVIDER') === 'mac' ? 'mac' : 'edge',
   };
 }
+
+/** 음성 게이트웨이가 알리는 자리(`GET /v1/health`). */
+export interface VoiceSlots {
+  maxSessions?: number;
+  sessions?: number;
+}
+
+/** 게이트웨이에 통화 하나를 더 올릴 자리가 없는가. `open` 은 이 서버에 열린 통화 수다. 알리지 않으면 있다고 본다. */
+export const voiceFull = (voice: VoiceSlots | null | undefined, open: number): boolean =>
+  voice?.maxSessions !== undefined && Math.max(open, voice.sessions ?? 0) >= voice.maxSessions;
 
 /** 시한과 한도(명세 07 §5). 시각은 밀리초. */
 export const CALL_LIMITS = {

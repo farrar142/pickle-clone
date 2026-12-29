@@ -28,6 +28,8 @@ export interface PhonePlanSettings {
   planName: string | null;
   /** 업체 구독 시작 시각. 없으면 기간은 매월 1일 0시(`Asia/Seoul`)부터다. */
   billingAnchor: Date | null;
+  /** 서버 전체에서 동시에 쓰는 회선 수. 거는 전화와 걸어 온 전화가 하나씩 쓴다. */
+  lines: number;
 }
 
 export interface PhoneSettings {
@@ -65,6 +67,8 @@ export function loadPhoneSettings(env: Record<string, string | undefined>, calls
     monthlyMinutes: integer('PHONE_MONTHLY_MINUTES', 50, 0),
     perDay: integer('PHONE_PER_DAY', 3, 0),
     planName: get('PHONE_PLAN_NAME') || null,
+    // 체험 요금제의 동시 통화 수. 유료 개인 요금제는 5다.
+    lines: integer('PHONE_MAX_CONCURRENT', 2, 1),
     billingAnchor,
   };
 

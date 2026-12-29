@@ -14,7 +14,7 @@ import { createEnv, newSettingUser, type Env } from './helpers.js';
 
 const env = {
   CALLS_ENABLED: '1', LIVEKIT_PUBLIC_URL: 'wss://rtc.pickle.test', LIVEKIT_URL: 'ws://livekit:7880', LIVEKIT_API_KEY: 'k', LIVEKIT_API_SECRET: 's',
-  VOICE_API_URL: 'http://voice.test', VOICE_API_TOKEN: 't', PHONE_LINE: 'practice',
+  VOICE_API_URL: 'http://voice.test', VOICE_API_TOKEN: 't', PHONE_LINE: 'practice', CALLS_MAX_CONCURRENT: '1',
 };
 
 let e: Env;

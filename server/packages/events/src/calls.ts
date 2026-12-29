@@ -1,7 +1,7 @@
 // 통화의 상태 전이와 시한(명세 07 §5). 통화를 여는 api 와 음성 에이전트가 함께 쓴다.
 import { and, eq, inArray, isNotNull, ne, sql } from 'drizzle-orm';
 import type { Redis } from 'ioredis';
-import { calls, phoneCalls, type DbExecutor } from '@pickle/db';
+import { calls, phoneCalls, phoneUsage, type DbExecutor } from '@pickle/db';
 import { CALL_LIMITS, type CallEndReason, type CallKind, type CallStatus } from '@pickle/protocol';
 import { publishEnvelope, publishEvent, type Envelope } from './bus.js';
 import { postMessageTx } from './messages.js';
@@ -10,6 +10,16 @@ import { closePhoneAnswerWindow, expirePhoneQuestions } from './phone.js';
 /** 통화 자리를 세고 만드는 트랜잭션은 모두 이것을 먼저 부른다(READ COMMITTED 에서는 트랜잭션만으로 막히지 않는다). */
 export async function lockCallSlots(tx: DbExecutor): Promise<void> {
   await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('pickle:call-slots'))`);
+}
+
+/** 끝나지 않은 통화. `line` 은 회선을 쓰는 실제 전화(사용 장부가 있다: 건 것·걸어 온 것)다. */
+export async function openCalls(db: DbExecutor): Promise<Array<{ userId: string | null; kind: CallKind; line: boolean }>> {
+  const rows = await db
+    .select({ userId: calls.userId, kind: calls.kind, usage: phoneUsage.callId })
+    .from(calls)
+    .leftJoin(phoneUsage, eq(phoneUsage.callId, calls.id))
+    .where(ne(calls.status, 'ended'));
+  return rows.map((r) => ({ userId: r.userId, kind: r.kind, line: r.usage !== null }));
 }
 
 export interface CallDeps {

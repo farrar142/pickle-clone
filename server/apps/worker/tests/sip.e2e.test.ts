@@ -357,7 +357,7 @@ describe.skipIf(!url)('SIP e2e(가짜 상대)', () => {
           const join = await read(body, req.headers.authorization);
           res.writeHead(204).end();
           if (!join) return;
-          const decision = await acceptInbound(e.t.db, { sipCallId: join.sipCallId, room: join.room, number: join.caller, numberHash: phoneNumberHash(join.caller, 'k'), now }, { maxConcurrent: 100, plan: loadPhoneSettings({}, false).phonePlan });
+          const decision = await acceptInbound(e.t.db, { sipCallId: join.sipCallId, room: join.room, number: join.caller, numberHash: phoneNumberHash(join.caller, 'k'), now }, { plan: loadPhoneSettings({ PHONE_MAX_CONCURRENT: '100' }, false).phonePlan });
           if (decision.kind !== 'accepted') return;
           await runInbound(deps, { callId: decision.callId }, new AbortController().signal);
           finish(decision.callId);

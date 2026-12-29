@@ -13,7 +13,12 @@ const full = {
 
 describe('loadCallSettings', () => {
   it('비어 있으면 모두 꺼짐이고 기본값이 있다', () => {
-    expect(loadCallSettings({})).toEqual({ enabled: false, maxConcurrent: 1, livekit: null, gateway: null, phoneLine: 'off', phoneSip: null, phonePlan: { monthlyMinutes: 50, perDay: 3, planName: null, billingAnchor: null }, phoneInvalid: [], phoneStubToken: null, devVoice: false, ttsProvider: 'edge' });
+    expect(loadCallSettings({})).toEqual({ enabled: false, maxConcurrent: 2, livekit: null, gateway: null, phoneLine: 'off', phoneSip: null, phonePlan: { monthlyMinutes: 50, perDay: 3, planName: null, lines: 2, billingAnchor: null }, phoneInvalid: [], phoneStubToken: null, devVoice: false, ttsProvider: 'edge' });
+  });
+
+  it('실제 전화의 회선 수는 `PHONE_MAX_CONCURRENT` 다', () => {
+    expect(loadCallSettings({ PHONE_MAX_CONCURRENT: '5', CALLS_MAX_CONCURRENT: '3' })).toMatchObject({ maxConcurrent: 3, phonePlan: { lines: 5 } });
+    expect(loadCallSettings({ PHONE_MAX_CONCURRENT: '0' })).toMatchObject({ phonePlan: { lines: 2 }, phoneInvalid: [] });
   });
 
   it('값이 하나라도 빠지면 켜지 않고, 연습 전화도 꺼진다', () => {

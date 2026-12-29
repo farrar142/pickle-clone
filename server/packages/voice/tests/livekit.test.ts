@@ -18,10 +18,10 @@ describe('음성 게이트웨이 상태·올리기', () => {
     let status = 200;
     const fake = (async (url: string, init: RequestInit) => {
       seen.push({ url, auth: (init.headers as Record<string, string>).authorization, body: init.body });
-      return new Response(JSON.stringify({ models: { stt: 'loaded', tts: 'unloaded' } }), { status });
+      return new Response(JSON.stringify({ models: { stt: 'loaded', tts: 'unloaded' }, sessions: 1, maxSessions: 4 }), { status });
     }) as typeof fetch;
     const gateway = new HttpVoiceGateway({ url: 'http://voice', token: 't' }, 1000, fake);
-    expect(await gateway.health()).toEqual({ loaded: true });
+    expect(await gateway.health()).toEqual({ loaded: true, sessions: 1, maxSessions: 4 });
     await gateway.load({ tts: false });
     expect(seen).toEqual([
       { url: 'http://voice/v1/health', auth: 'Bearer t', body: undefined },

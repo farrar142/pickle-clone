@@ -9,7 +9,7 @@ function deps(over: { sip?: typeof sip | { inboundTls: { cert: string; key: stri
   return {
     settings: {
       phoneSip: over.sip === null ? null : { ...sip, ...over.sip },
-      phonePlan: { monthlyMinutes: 50, perDay: 3, planName: '요금제', billingAnchor: null },
+      phonePlan: { monthlyMinutes: 50, perDay: 3, planName: '요금제', billingAnchor: null, lines: 2 },
       phoneInvalid: over.sip === null ? ['PHONE_SIP_HOST'] : [],
     },
     sip: {

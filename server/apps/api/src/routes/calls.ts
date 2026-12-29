@@ -1,12 +1,12 @@
 // 통화 `/v1/calls/*` 와 끊긴 통화 청소(명세 07 §5·§13, #510).
-import { isPracticePhone } from '@pickle/protocol';
-import { and, count, eq, inArray, isNull, ne } from 'drizzle-orm';
+import { isPracticePhone, voiceFull } from '@pickle/protocol';
+import { and, eq, inArray, isNull, ne } from 'drizzle-orm';
 import type { Redis } from 'ioredis';
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import { calls, phoneCalls, phoneUsage, type DbExecutor } from '@pickle/db';
-import { closeCall, forgetBlockEvidence, lockCallSlots, publishEvent, settleDeadPhoneUsage, staleCall } from '@pickle/events';
+import { closeCall, forgetBlockEvidence, lockCallSlots, openCalls, publishEvent, settleDeadPhoneUsage, staleCall } from '@pickle/events';
 import type { CallAvailability, CallError, CallJoinResponse } from '@pickle/protocol';
-import { userIdentity, VoiceGatewayStatusError, type VoiceGateway } from '@pickle/voice';
+import { userIdentity, VoiceGatewayStatusError, type VoiceGateway, type VoiceHealth } from '@pickle/voice';
 import type { AppContext } from '../app.js';
 import { requireAuth } from '../auth.js';
 import { holdSession, signedOut } from '../callCut.js';
@@ -32,8 +32,8 @@ function healthFailure(e: unknown): string {
   return name === 'SyntaxError' ? 'bad_response' : 'connect';
 }
 
-/** 지금 자리를 잡지 못하는 까닭. 만들 때는 `lockCallSlots` 뒤에 부른다. */
-async function slotBlock(db: DbExecutor, userId: string, max: number): Promise<'call_active' | 'calls_busy' | null> {
+/** 지금 자리를 잡지 못하는 까닭. 만들 때는 `lockCallSlots` 뒤에 부른다. `max` 는 앱 통화의 자리이고 실제 전화는 세지 않는다. */
+async function slotBlock(db: DbExecutor, userId: string, max: number, voice: VoiceHealth | null): Promise<'call_active' | 'calls_busy' | null> {
   const [own] = await db.select({ id: calls.id }).from(calls).where(and(eq(calls.userId, userId), eq(calls.kind, 'user'), ne(calls.status, 'ended'))).limit(1);
   if (own) return 'call_active';
   // 받는 사람이 사용자 자신이라, 연습 전화가 거는 중·통화 중이면 자기 통화를 걸 수 없다.
@@ -43,8 +43,8 @@ async function slotBlock(db: DbExecutor, userId: string, max: number): Promise<'
     .where(and(eq(phoneCalls.userId, userId), inArray(phoneCalls.status, ['calling', 'dialing', 'active', 'waiting_owner'])))
     .limit(1);
   if (phone) return 'call_active';
-  const [open] = await db.select({ n: count() }).from(calls).where(ne(calls.status, 'ended'));
-  return (open?.n ?? 0) >= max ? 'calls_busy' : null;
+  const open = await openCalls(db);
+  return open.filter((c) => !c.line).length >= max || voiceFull(voice, open.length) ? 'calls_busy' : null;
 }
 
 /**
@@ -103,15 +103,14 @@ export function registerCallRoutes(app: FastifyInstance, ctx: AppContext): void 
   /** 꺼진 배포에는 통화가 없다. */
   const on = ctx.calls.enabled && rooms && voiceGateway ? { rooms, gateway: voiceGateway } : null;
 
-  /** 게이트웨이가 답하는가. 못 답하면 까닭의 종류와 걸린 시간만 남긴다(오류 글에는 주소가 들 수 있다). */
-  const gatewayUp = async (gateway: VoiceGateway): Promise<boolean> => {
+  /** 게이트웨이의 상태. 못 답하면 null 이고 까닭의 종류와 걸린 시간만 남긴다(오류 글에는 주소가 들 수 있다). */
+  const gatewayUp = async (gateway: VoiceGateway): Promise<VoiceHealth | null> => {
     const started = performance.now();
     try {
-      await gateway.health();
-      return true;
+      return await gateway.health();
     } catch (e) {
       console.warn(JSON.stringify({ event: 'voice_health_failed', cause: healthFailure(e), ms: Math.round(performance.now() - started) }));
-      return false;
+      return null;
     }
   };
 
@@ -127,8 +126,9 @@ export function registerCallRoutes(app: FastifyInstance, ctx: AppContext): void 
 
   app.get('/v1/calls/availability', { preHandler: auth }, async (req): Promise<CallAvailability> => {
     if (!on) return { enabled: false, blocked: null };
-    let blocked: CallError | null = await slotBlock(db, req.auth!.userId, ctx.calls.maxConcurrent);
-    blocked ??= (await gatewayUp(on.gateway)) ? null : 'voice_unavailable';
+    const voice = await gatewayUp(on.gateway);
+    let blocked: CallError | null = await slotBlock(db, req.auth!.userId, ctx.calls.maxConcurrent, voice);
+    blocked ??= voice ? null : 'voice_unavailable';
     return { enabled: true, blocked };
   });
 
@@ -142,11 +142,12 @@ export function registerCallRoutes(app: FastifyInstance, ctx: AppContext): void 
     if (tries > ctx.config.chatRatePerMinute) return callError(reply, 'rate_limited');
 
     await sweep();
-    if (!(await gatewayUp(on.gateway))) return callError(reply, 'voice_unavailable');
+    const voice = await gatewayUp(on.gateway);
+    if (!voice) return callError(reply, 'voice_unavailable');
 
     const made = await db.transaction(async (tx) => {
       await lockCallSlots(tx);
-      const block = await slotBlock(tx, userId, ctx.calls.maxConcurrent);
+      const block = await slotBlock(tx, userId, ctx.calls.maxConcurrent, voice);
       if (block) return block;
       // 그사이 끊긴 세션으로는 걸지 않는다. 끊는 쪽이 이 통화를 보려면 만드는 것과 한 줄이어야 한다.
       if (!(await holdSession(tx, req.auth!.sessionId))) return 'signed_out' as const;

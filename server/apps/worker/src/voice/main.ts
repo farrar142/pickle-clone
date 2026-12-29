@@ -87,7 +87,8 @@ if (!settings.enabled) {
   const worker = new Worker<VoiceJob | InboundVoiceJob>(QUEUE_VOICE, (job) => withModelPurpose('call', () => run(job)), {
     connection: redis.duplicate(),
     prefix: DEFAULT_PREFIX,
-    concurrency: settings.maxConcurrent,
+    // 앱 통화의 자리와 실제 전화의 회선을 함께 받는다.
+    concurrency: settings.maxConcurrent + settings.phonePlan.lines,
     // 죽은 에이전트의 통화는 api 의 청소가 닫는다. 다시 들어가지 않는다.
     maxStalledCount: 0,
   });

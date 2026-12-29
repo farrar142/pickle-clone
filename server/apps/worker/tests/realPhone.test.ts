@@ -2,7 +2,7 @@
 import { and, asc, eq, ne } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { calls, cards, messages, phoneBlocks, phoneCalls, phoneUsage } from '@pickle/db';
-import { blockPhoneNumber, forgetBlockEvidence, insertPhoneCallCard, markPhoneDialed, phoneMinutes, phoneNumberHash, settlePhoneUsage } from '@pickle/events';
+import { acceptInbound, blockPhoneNumber, forgetBlockEvidence, insertPhoneCallCard, markPhoneDialed, phoneMinutes, phoneNumberHash, settlePhoneUsage } from '@pickle/events';
 import { loadCallSettings, PHONE_NIGHT_CARD_TEXT, PHONE_NOT_CONNECTED_TEXT } from '@pickle/protocol';
 import { StubVoiceGateway } from '@pickle/voice/testing';
 import type { FeatureDeps } from '../src/feature.js';
@@ -12,7 +12,7 @@ import { createEnv, newSettingUser, type Env } from './helpers.js';
 
 const env = {
   CALLS_ENABLED: '1', LIVEKIT_PUBLIC_URL: 'wss://rtc.pickle.test', LIVEKIT_URL: 'ws://livekit:7880', LIVEKIT_API_KEY: 'k', LIVEKIT_API_SECRET: 's',
-  VOICE_API_URL: 'http://voice.test', VOICE_API_TOKEN: 't', VOICE_MAX_CONCURRENT: '2',
+  VOICE_API_URL: 'http://voice.test', VOICE_API_TOKEN: 't', 
   PHONE_LINE: 'sip', PHONE_CARRIER: 'fake', PHONE_FAKE_ALLOW: '1', PHONE_SIP_HOST: 'sip.test', PHONE_SIP_USERNAME: 'u', PHONE_SIP_PASSWORD: 'p', PHONE_SIP_NUMBER: '07000000000',
   PHONE_SIP_PUBLIC_IP: '192.0.2.1', PHONE_SIP_ALLOWED_ADDRESSES: '192.0.2.0/24', PHONE_NUMBER_HASH_KEY: 'hash-key', PHONE_MONTHLY_MINUTES: '12',
 };
@@ -28,7 +28,8 @@ const jobs: Array<{ queue: string; jobId: string }> = [];
 const pushed: Array<{ body?: string }> = [];
 const record = (queue: string) => ({ add: async (_n: string, _d: unknown, o: { jobId: string }) => void jobs.push({ queue, jobId: o.jobId }) as never });
 const queues = { phone: record('phone'), voice: record('voice') } as never as Env['queues'];
-const feature = phoneFeature({ settings, queues, gateway: new StubVoiceGateway() });
+const gateway = new StubVoiceGateway();
+const feature = phoneFeature({ settings, queues, gateway });
 
 beforeAll(async () => {
   e = await createEnv();
@@ -38,6 +39,7 @@ afterAll(async () => e.close());
 beforeEach(async () => {
   clock = kst('2026-12-23T12:00:00');
   jobs.length = pushed.length = 0;
+  gateway.maxSessions = gateway.sessions = undefined;
   await e.t.db.update(calls).set({ status: 'ended' }).where(ne(calls.status, 'ended'));
   await e.t.db.delete(phoneUsage);
   await e.t.db.delete(phoneCalls);
@@ -90,7 +92,7 @@ describe('실제 전화 걸기', () => {
   });
 
   it('두 통이 같이 걸려도 월 분을 넘게 잡지 않고, 정산을 기다려 건다', async () => {
-    await spent(5);
+    await spent(6);
     const [a, b] = [await phone(), await phone()];
     await Promise.all([job(a), job(b)]);
     expect((await usage()).filter((u) => !u.settledAt).reduce((n, u) => n + u.reservedMinutes, 0)).toBeLessThanOrEqual(7);
@@ -180,5 +182,71 @@ describe('실제 전화 걸기', () => {
     expect((await row(second)).status).toBe('queued');
     await job(first);
     expect((await row(first)).status).toBe('dialing');
+  });
+});
+
+describe('동시 통화', () => {
+  const appCall = async () => e.t.db.insert(calls).values({ userId: await newSettingUser(e), kind: 'user' });
+  const statuses = async (...list: Phone[]) => (await Promise.all(list.map(row))).map((p) => p.status).sort();
+  const arrive = () => acceptInbound(e.t.db, { sipCallId: crypto.randomUUID(), room: `phone-in_${crypto.randomUUID()}`, number: null, numberHash: null, now: clock }, { plan });
+
+  it('앱 통화는 회선을 쓰지 않아 다른 사용자의 전화가 걸린다', async () => {
+    await appCall();
+    await appCall();
+    const p = await phone();
+    await job(p);
+    expect(await statuses(p)).toEqual(['dialing']);
+  });
+
+  it('동시에 승인해도 회선 수만큼만 걸고 나머지는 줄을 선다', async () => {
+    const all = [await phone(), await phone(), await phone()];
+    await Promise.all(all.map(job));
+    expect(await statuses(...all)).toEqual(['dialing', 'dialing', 'queued']);
+    expect(await usage()).toHaveLength(2);
+  });
+
+  it('걸어 온 전화도 회선 하나를 쓰고, 회선이 다 차면 받지 않는다', async () => {
+    await appCall();
+    expect((await arrive()).kind).toBe('accepted');
+    const [a, b] = [await phone(), await phone()];
+    await Promise.all([job(a), job(b)]);
+    expect(await statuses(a, b)).toEqual(['dialing', 'queued']);
+    expect((await arrive()).kind).toBe('rejected');
+  });
+
+  it('같은 사용자의 실제 전화는 한 번에 한 통이고, 하루 통수는 동시에 눌러도 넘지 않는다', async () => {
+    const userId = await newSettingUser(e);
+    for (let n = 0; n < plan.perDay - 1; n++) await phone({ userId, status: 'completed', dialedAt: clock });
+    const [a, b] = [await phone({ userId }), await phone({ userId })];
+    await Promise.all([job(a), job(b)]);
+    expect(await statuses(a, b)).toEqual(['dialing', 'queued']);
+    const [first, second] = (await row(a)).status === 'dialing' ? [a, b] : [b, a];
+    const made = await row(first);
+    await markPhoneDialed(e.t.db, { callId: made.callId!, now: clock }, plan);
+    await e.t.db.update(phoneCalls).set({ status: 'completed' }).where(eq(phoneCalls.id, first.id));
+    await e.t.db.update(calls).set({ status: 'ended' }).where(eq(calls.id, made.callId!));
+    await job(second);
+    expect(await statuses(second)).toEqual(['cancelled']);
+  });
+
+  it('같이 걸어도 차단한 번호는 걸지 않는다', async () => {
+    await blockPhoneNumber(e.t.db, hash('025552222'), '전화하지 마세요', clock);
+    const [blocked, open] = [await phone({ number: '025552222' }), await phone()];
+    await Promise.all([job(blocked), job(open)]);
+    expect([(await row(blocked)).status, (await row(open)).status]).toEqual(['cancelled', 'dialing']);
+  });
+
+  it('음성 게이트웨이의 자리가 회선보다 적으면 그 수까지만 건다', async () => {
+    gateway.maxSessions = 1;
+    const [a, b] = [await phone(), await phone()];
+    await Promise.all([job(a), job(b)]);
+    expect(await statuses(a, b)).toEqual(['dialing', 'queued']);
+  });
+
+  it('다른 서버가 게이트웨이 자리를 다 쓰고 있으면 기다린다', async () => {
+    Object.assign(gateway, { maxSessions: 4, sessions: 4 });
+    const p = await phone();
+    await job(p);
+    expect(await statuses(p)).toEqual(['queued']);
   });
 });

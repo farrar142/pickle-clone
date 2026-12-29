@@ -1,12 +1,13 @@
 // 실제 전화의 줄: 걸기 직전 검사와 분 잡기, 아침 8시, 밤 9시, 월 한도, 60분(명세 14 §7·§10).
 // INVITE 와 통화는 음성 에이전트가 한다.
-import { and, asc, eq, inArray, isNull, lt, ne, notInArray, sql } from 'drizzle-orm';
-import { calls, cards, pendingActions, phoneCalls } from '@pickle/db';
+import { and, asc, eq, inArray, isNull, lt, notInArray, sql } from 'drizzle-orm';
+import { cards, pendingActions, phoneCalls } from '@pickle/db';
 import {
   cancelRealPhone,
   closeCall,
   isPhoneBlocked,
   lockCallSlots,
+  openCalls,
   phoneMinutes,
   phoneNumberHash,
   publishEvent,
@@ -26,8 +27,10 @@ import {
   REAL_PHONE_LIMITS,
   realPhoneRefusalText,
   reserveMinutes,
+  voiceFull,
   type CallSettings,
   type RealPhoneRefusal,
+  type VoiceSlots,
 } from '@pickle/protocol';
 import type { PhoneJob, Queues } from '@pickle/queues';
 import type { VoiceGateway } from '@pickle/voice';
@@ -58,10 +61,10 @@ export function realDialer(opts: { settings: CallSettings; queues: Pick<Queues, 
     await cancel(deps, job, realPhoneRefusalText(refusal, config.plan.perDay));
   }
 
-  /** 자리나 순서를 기다려야 하면 true. 동시 통화는 07 그대로이고 실제 전화는 승인한 순서로 건다. */
-  async function mustWait(db: FeatureDeps['db'], job: PhoneJob, queuedAt: Date): Promise<boolean> {
-    const open = await db.select({ userId: calls.userId, kind: calls.kind }).from(calls).where(ne(calls.status, 'ended'));
-    if (open.length >= settings.maxConcurrent || open.some((c) => c.userId === job.userId && c.kind === 'user')) return true;
+  /** 회선이나 순서를 기다려야 하면 true. 앱 통화는 회선을 쓰지 않고, 실제 전화는 승인한 순서로 건다. */
+  async function mustWait(db: FeatureDeps['db'], job: PhoneJob, queuedAt: Date, voice?: VoiceSlots): Promise<boolean> {
+    const open = await openCalls(db);
+    if (open.filter((c) => c.line).length >= config.plan.lines || voiceFull(voice, open.length) || open.some((c) => c.userId === job.userId && c.kind === 'user')) return true;
     const busy = await db.select({ userId: phoneCalls.userId }).from(phoneCalls).where(inArray(phoneCalls.status, ['calling', 'dialing', 'active', 'waiting_owner']));
     if (busy.some((p) => p.userId === job.userId)) return true;
     // 자기 통화 때문에 못 거는 사람의 전화는 앞에 있어도 기다리지 않는다.
@@ -83,8 +86,9 @@ export function realDialer(opts: { settings: CallSettings; queues: Pick<Queues, 
     if (isPhoneNight(deps.now())) return night(deps, job);
     if (await mustWait(deps.db, job, queuedAt)) return;
     // 분을 잡기 전에 확인한다. 잡은 뒤에는 바로 voice 에 넘긴다.
+    let voice: VoiceSlots;
     try {
-      await gateway!.health();
+      voice = await gateway!.health();
       await gateway!.load({ tts: settings.ttsProvider === 'mac' });
     } catch (e) {
       console.warn('[worker] 전화를 걸지 못함', { error: e instanceof Error ? e.name : 'unknown' });
@@ -94,7 +98,7 @@ export function realDialer(opts: { settings: CallSettings; queues: Pick<Queues, 
     const step = await deps.db.transaction(async (tx) => {
       await lockCallSlots(tx);
       const [phone] = await tx.select().from(phoneCalls).where(mine).for('update');
-      if (!phone || (await mustWait(tx as FeatureDeps['db'], job, queuedAt))) return null;
+      if (!phone || (await mustWait(tx as FeatureDeps['db'], job, queuedAt, voice))) return null;
       label = phone.label;
       return startRealDial(tx, phone, config, deps.now());
     });

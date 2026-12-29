@@ -1,5 +1,5 @@
 // 연습 전화 걸기: `phone_call` 도구, 허락 카드, `phone` 큐, 하루 횟수, 정리(명세 07 §5·§8, #518).
-import { and, eq, inArray, isNull, lte, ne, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNull, lte, sql } from 'drizzle-orm';
 import { calls, contacts, messages, pendingActions, phoneCalls, phoneInbound, phoneQuestions, pickles } from '@pickle/db';
 import { PHONE_CALL, phoneCallToolSet, type AgentCall } from '@pickle/agent';
 import {
@@ -8,6 +8,7 @@ import {
   expirePhoneQuestions,
   insertPhoneCallCard,
   lockCallSlots,
+  openCalls,
   lockPhoneAction,
   PHONE_APPROVE_LABEL,
   PHONE_CARD_BODY,
@@ -19,7 +20,7 @@ import {
   publishEnvelope,
   publishEvent,
 } from '@pickle/events';
-import { CALL_LIMITS, isPracticePhone, isSecretFact, REAL_PHONE_LIMITS, type PhoneTerms } from '@pickle/protocol';
+import { CALL_LIMITS, isPracticePhone, isSecretFact, REAL_PHONE_LIMITS, voiceFull, type PhoneTerms } from '@pickle/protocol';
 import type { PhoneJob } from '@pickle/queues';
 import { HttpVoiceGateway, type VoiceGateway } from '@pickle/voice';
 import type { ChatToolContext, ChatToolResult, FeatureDeps } from '../feature.js';
@@ -199,6 +200,8 @@ export function phoneFeature(opts: CallFeatureOptions & { gateway?: VoiceGateway
   /** 자리가 있으면 건다. 없으면 그대로 두고 api 의 10초 정리가 job 을 다시 넣는다. */
   async function dial(deps: FeatureDeps, job: PhoneJob): Promise<void> {
     const now = deps.now();
+    // 답하지 않는 게이트웨이는 아래에서 다시 물어 실패로 끝낸다.
+    const voice = await gateway!.health().catch(() => null);
     const step = await deps.db.transaction(async (tx) => {
       await lockCallSlots(tx);
       const [phone] = await tx
@@ -208,9 +211,9 @@ export function phoneFeature(opts: CallFeatureOptions & { gateway?: VoiceGateway
         .for('update');
       if (!phone) return null;
       if (now.getTime() - (phone.queuedAt ?? phone.createdAt).getTime() >= CALL_LIMITS.phoneQueueMs) return 'fail' as const;
-      const open = await tx.select({ userId: calls.userId, kind: calls.kind }).from(calls).where(ne(calls.status, 'ended'));
+      const open = await openCalls(tx);
       // 받는 사람이 사용자 자신이라, 내 통화가 살아 있거나 다른 연습 전화가 오는 중이면 자리가 남아도 기다린다.
-      if (open.length >= settings.maxConcurrent || open.some((c) => c.userId === job.userId && c.kind === 'user')) return null;
+      if (open.filter((c) => !c.line).length >= settings.maxConcurrent || voiceFull(voice, open.length) || open.some((c) => c.userId === job.userId && c.kind === 'user')) return null;
       const [busy] = await tx
         .select({ id: phoneCalls.id })
         .from(phoneCalls)

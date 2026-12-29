@@ -1697,3 +1697,36 @@ describe('애매한 답', () => {
     expect((await c.read()).result).not.toHaveProperty('unanswered');
   });
 });
+
+describe('두 통을 함께', () => {
+  it('말·용건·결과가 서로 섞이지 않는다', async () => {
+    const one = { date: '2027-01-02', time: '15:00' };
+    const two = { date: '2027-01-05', time: '11:00' };
+    const model = (terms: PhoneTerms) => (last: string) => {
+      if (last.includes('됩니다')) return tool('confirm_back', terms);
+      if (last.includes('맞아요')) return tool('end_call', { outcome: 'done', agreed: 'yes' });
+      return textReply('네.');
+    };
+    const a = await setup({ terms: one, row: { purpose: '스케일링' }, model: model(one), opening: '1월 2일 오후 3시에 스케일링 될까요?' });
+    const b = await setup({ terms: two, row: { purpose: '염색', label: '미용실', number: '0200000002' }, model: model(two), opening: '1월 5일 오전 11시에 염색 될까요?' });
+    // 음성 에이전트 한 프로세스처럼 안내 말 묶음을 나눠 쓴다(VAD·구독기는 이미 같다).
+    b.deps.phrases = a.deps.phrases;
+    const calls2 = [a, b];
+    const running = await Promise.all(calls2.map((c) => c.greeted()));
+    await Promise.all(calls2.map((c) => c.say('네')));
+    await Promise.all([a.waitLine('스케일링 될까요?'), b.waitLine('염색 될까요?')]);
+    await a.say('세 시 됩니다');
+    await b.say('열한 시 됩니다');
+    await Promise.all([a.waitLine(READ_BACK), b.waitLine('확인할게요. 1월 5일 화요일 오전 11시 예약 부탁드려요. 맞을까요?')]);
+    await Promise.all(calls2.map((c) => c.say('네 맞아요')));
+    await Promise.all(running.map((r) => r.running));
+
+    expect((await a.read()).result).toMatchObject({ outcome: 'done', ...one });
+    expect((await b.read()).result).toMatchObject({ outcome: 'done', ...two });
+    const [linesA, linesB] = [(await a.said()).join(), (await b.said()).join()];
+    expect(linesA).not.toMatch(/11:00|1월 5일|열한 시/);
+    expect(linesB).not.toMatch(/15:00|1월 2일|세 시/);
+    expect(a.seen.join()).not.toMatch(/염색|열한 시|11:00/);
+    expect(b.seen.join()).not.toMatch(/스케일링|세 시|15:00/);
+  });
+});

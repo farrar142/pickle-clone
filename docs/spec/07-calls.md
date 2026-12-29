@@ -238,9 +238,11 @@ stateDiagram-v2
 | 통화 길이 | 30분 |
 | 주인 답 기다림 | 60초 |
 
-통화 자리가 없으면 통화는 `calls_busy`(앱 문구 「지금은 통화 자리가 다 찼어요. 잠시 뒤에 다시 걸어 주세요」)이고, 대행 전화는 줄에 선다. 자리를 잡는 일은 advisory lock 을 건 트랜잭션에서 세고 만드는 것이다(READ COMMITTED 에서는 트랜잭션만으로 막히지 않는다). 줄 선 대행 전화는 `phone` 큐의 지연 작업이 자리가 날 때까지 다시 시도한다. 받는 사람이 사용자 자신이므로, 그 사용자의 통화가 살아 있으면 자리가 남아도 줄에 서고, 연습 전화가 거는 중·통화 중이면 `POST /v1/calls` 는 `call_active` 다. 통화 중에 맡긴 전화는 카드를 누른 뒤에도 통화가 끝날 때까지 줄에 선다. 음성 게이트웨이도 자기 상한(`VOICE_MAX_SESSIONS`)을 따로 지켜, 스테이징과 운영이 같은 mac 을 써도 넘치지 않는다.
+자리는 둘로 나눈다. 앱 통화와 연습 전화는 `CALLS_MAX_CONCURRENT`(기본 2), 실제 전화(건 것·걸어 온 것)는 `PHONE_MAX_CONCURRENT`(기본 2, [14](14-real-phone.md) §10)를 쓴다. 한쪽이 다 차도 다른 쪽은 걸린다. 둘을 합쳐 음성 게이트웨이의 `maxSessions`(`GET /v1/health`)를 넘기지 않는다.
 
-mac 24GB 는 Ollama 와 에뮬레이터 리뷰가 나눠 쓴다. `CALLS_MAX_CONCURRENT` 는 1 이다. 음성 모델은 2.1~4.7GB 를 쓰고 mac 의 스왑은 거의 차 있다.
+통화 자리가 없으면 통화는 `calls_busy`(앱 문구 「지금은 통화 자리가 다 찼어요. 잠시 뒤에 다시 걸어 주세요」)이고, 대행 전화는 줄에 선다. 자리를 잡는 일은 advisory lock 을 건 트랜잭션에서 세고 만드는 것이다(READ COMMITTED 에서는 트랜잭션만으로 막히지 않는다). 줄 선 대행 전화는 `phone` 큐의 지연 작업이 자리가 날 때까지 다시 시도한다. 받는 사람이 사용자 자신이므로, 그 사용자의 통화가 살아 있으면 자리가 남아도 줄에 서고, 연습 전화가 거는 중·통화 중이면 `POST /v1/calls` 는 `call_active` 다. 통화 중에 맡긴 전화는 카드를 누른 뒤에도 통화가 끝날 때까지 줄에 선다. 음성 게이트웨이도 자기 상한(`VOICE_MAX_SESSIONS`, 기본 4)을 지킨다. 서버는 걸기 전에 `maxSessions`·`sessions` 를 읽어, 다른 서버가 자리를 다 쓰고 있으면 통화를 만들지 않는다.
+
+mac 24GB 는 Ollama 와 에뮬레이터 리뷰가 나눠 쓴다. 음성 모델은 2.1~4.7GB 를 쓰고 통화가 늘어도 한 벌이다. 인식·합성은 스레드 하나에서 차례로 돌아, 겹친 통화는 메모리 대신 첫 소리가 늦어진다.
 
 ## 6. 통화 차례
 
@@ -607,14 +609,15 @@ DB 마이그레이션은 0014 부터(구현할 때 마지막 번호를 확인한
 | env | 뜻 |
 |---|---|
 | `CALLS_ENABLED` | 통화 켜기 |
-| `CALLS_MAX_CONCURRENT` | 동시 통화(기본 1) |
+| `CALLS_MAX_CONCURRENT` | 동시 앱 통화·연습 전화(기본 2) |
+| `PHONE_MAX_CONCURRENT` | 실제 전화의 동시 회선(기본 2) |
 | `LIVEKIT_PUBLIC_URL` | 앱이 붙는 주소 |
 | `LIVEKIT_URL` | 서버끼리 주소 |
 | `LIVEKIT_API_KEY` | 비밀 |
 | `LIVEKIT_API_SECRET` | 비밀 |
 | `VOICE_API_URL` | 음성 게이트웨이 |
 | `VOICE_API_TOKEN` | 비밀 |
-| `VOICE_MAX_SESSIONS` | 게이트웨이 상한(mac) |
+| `VOICE_MAX_SESSIONS` | 게이트웨이 상한(기본 4). 위 둘의 합 이상 |
 | `PHONE_LINE` | `off`(코드 기본)·`practice`(운영 compose)·`stub`(스테이징 compose) |
 | `PHONE_STUB_ALLOW` | 스테이징만 |
 | `PHONE_STUB_TOKEN` | 스테이징만 |

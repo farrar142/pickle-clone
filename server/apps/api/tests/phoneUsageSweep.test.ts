@@ -14,7 +14,7 @@ import { bearer, createHarness, newSession, type Harness } from './helpers.js';
 const prefix = `t${randomBytes(4).toString('hex')}`;
 const rooms = new LoopbackTransport();
 const deleted: string[] = [];
-const plan = { monthlyMinutes: 50, perDay: 3, planName: null, billingAnchor: null };
+const plan = { monthlyMinutes: 50, perDay: 3, planName: null, billingAnchor: null, lines: 2 };
 let h: Harness;
 let queues: Queues;
 let ctx: Parameters<typeof sweepCalls>[0];

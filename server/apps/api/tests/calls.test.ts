@@ -101,11 +101,23 @@ describe('통화 API', () => {
     expect((await me.call('GET', '/v1/messages')).json().messages).toEqual([]);
   });
 
-  it('동시에 둘이 걸면 하나만 잡는다', async () => {
-    const [a, b] = [await user(h), await user(h)];
-    const res = await Promise.all([a.call('POST', '/v1/calls'), b.call('POST', '/v1/calls')]);
-    expect(res.map((r) => r.statusCode).sort()).toEqual([200, 409]);
+  it('기본은 앱 통화 둘까지 함께 잡고, 셋이 걸면 하나는 자리가 없다', async () => {
+    const people = [await user(h), await user(h), await user(h)];
+    const res = await Promise.all(people.map((p) => p.call('POST', '/v1/calls')));
+    expect(res.map((r) => r.statusCode).sort()).toEqual([200, 200, 409]);
     expect(res.find((r) => r.statusCode === 409)!.json().error.code).toBe('calls_busy');
+  });
+
+  it('게이트웨이의 자리가 하나면 통화도 하나만 잡는다', async () => {
+    const [a, b] = [await user(h), await user(h)];
+    gateway.maxSessions = 1;
+    try {
+      const res = await Promise.all([a.call('POST', '/v1/calls'), b.call('POST', '/v1/calls')]);
+      expect(res.map((r) => r.statusCode).sort()).toEqual([200, 409]);
+      expect((await b.call('GET', '/v1/calls/availability')).json().blocked).not.toBe(null);
+    } finally {
+      gateway.maxSessions = undefined;
+    }
   });
 
   it('게이트웨이가 꺼져 있으면 만들지 않는다', async () => {
