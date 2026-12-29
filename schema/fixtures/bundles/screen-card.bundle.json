@@ -1,0 +1,31 @@
+{
+  "schema": 1,
+  "name": "screen-card",
+  "version": 1,
+  "root": {
+    "type": "Card",
+    "children": [
+      {
+        "type": "Text",
+        "text": "{{ state.text }}"
+      },
+      {
+        "type": "ScreenActions",
+        "visible": "state.canOpen == true",
+        "children": [
+          {
+            "type": "Button",
+            "text": "{{ state.buttonLabel }}",
+            "onTap": {
+              "action": "openScreen",
+              "target": "{{ state.target }}",
+              "contactId": "{{ state.contactId }}",
+              "query": "{{ state.query }}"
+            },
+            "style": "primary"
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -221,9 +221,11 @@ MAIL_USER=<메일 주소>
 MAIL_PASSWORD=<앱 비밀번호>
 
 ANTHROPIC_API_KEY=<내 키>
+
+FEEDBACK_EMAIL=<의견 받을 메일 주소>
 ```
 
-`MAIL_PRESET` 마다 필요한 값은 [`.env.example`](.env.example) 의 `MAIL_*` 에 있다. 값이 빠졌으면 `start.sh` 가 무엇을 넣어야 하는지 알려 주고 멈춘다. 모델을 바꾸려면 [키와 계정](docs/keys.md#모델)의 값을 대신 넣는다.
+`MAIL_PRESET` 마다 필요한 값은 [`.env.example`](.env.example) 의 `MAIL_*` 에 있다. 값이 빠졌으면 `start.sh` 가 무엇을 넣어야 하는지 알려 주고 멈춘다. 모델을 바꾸려면 [키와 계정](docs/keys.md#모델)의 값을 대신 넣는다. `FEEDBACK_EMAIL` 은 앱의 「의견 보내기」가 여는 메일의 받는 사람이다. 비우면 메뉴가 없고, 바꿔도 앱은 다시 빌드하지 않는다.
 
 아래 기능은 `start.sh` 가 켜지 않는다. 쓰려면 `.env` 에 더한다.
 

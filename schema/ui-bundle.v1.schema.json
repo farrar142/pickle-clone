@@ -39,6 +39,7 @@
         { "if": { "properties": { "type": { "const": "PhoneActions" } } }, "then": { "$ref": "#/$defs/PhoneActions" } },
         { "if": { "properties": { "type": { "const": "PhoneQuestion" } } }, "then": { "$ref": "#/$defs/PhoneQuestion" } },
         { "if": { "properties": { "type": { "const": "RealPhoneActions" } } }, "then": { "$ref": "#/$defs/RealPhoneActions" } },
+        { "if": { "properties": { "type": { "const": "ScreenActions" } } }, "then": { "$ref": "#/$defs/ScreenActions" } },
         { "if": { "properties": { "type": { "const": "Switch" } } }, "then": { "$ref": "#/$defs/Switch" } }
       ]
     },
@@ -125,6 +126,17 @@
         },
         {
           "type": "object",
+          "required": ["action", "target"],
+          "additionalProperties": false,
+          "properties": {
+            "action": { "const": "openScreen" },
+            "target": { "type": "string" },
+            "contactId": { "type": "string" },
+            "query": { "type": "string" }
+          }
+        },
+        {
+          "type": "object",
           "required": ["action", "errandId"],
           "additionalProperties": false,
           "properties": {
@@ -144,6 +156,11 @@
     },
     "PeerActions": {
       "description": "피클끼리 대화 카드의 버튼 묶음. Column 처럼 그린다. 이것을 모르는 옛 앱은 버튼을 눌러도 할 수 있는 것이 없으므로 fallback 글을 보인다.",
+      "allOf": [{ "$ref": "#/$defs/containerCommon" }],
+      "unevaluatedProperties": false
+    },
+    "ScreenActions": {
+      "description": "화면 카드의 단추 묶음. Column 처럼 그린다. 모르는 옛 앱은 건너뛰어 글만 남는다.",
       "allOf": [{ "$ref": "#/$defs/containerCommon" }],
       "unevaluatedProperties": false
     },

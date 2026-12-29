@@ -44,6 +44,8 @@ import {
   isUnavailable,
   TURN_UNAVAILABLE_TEXT,
   settingToolSet,
+  OPEN_SCREEN,
+  appScreenToolSet,
   toolResultMessage,
   type HistoryItem,
   type ModelRouter,
@@ -68,6 +70,7 @@ import { CARD_TEXT as CALL_SCREEN_CARD_TEXT } from '../phone/cardText.js';
 import { answerWaitingPhone } from './phoneChatAnswer.js';
 import { alreadyWatching, AHEAD_TEXT, answerAhead, leftOutWatch } from '../automation/ahead.js';
 import { loadChatTools, type ChatToolResult, type Features } from '../base/feature.js';
+import { runScreenTools, screenOptions } from './screen.js';
 import { asksList, unaskedList } from './scheduledList.js';
 import { ACTIVE_STATUSES, transitionTask } from '../task/taskState.js';
 import type { Handoff } from '../task/handoff.js';
@@ -244,7 +247,7 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
         const spokenFor: RoundResult[] = [];
         // 인사·감사로는 새 작업을 만들지 않는다(#299).
         const smallTalk = isSmallTalk(pendingText);
-        const baseTools = { ...(opts.computerQueue && !smallTalk ? { ...computerToolSet(), ...permissionToolSet(), ...(opts.vault ? vaultTurnToolSet() : {}), ...(opts.isPcUser?.(userId) ? usePcToolSet() : {}) } : {}), ...settingToolSet() };
+        const baseTools = { ...(opts.computerQueue && !smallTalk ? { ...computerToolSet(), ...permissionToolSet(), ...(opts.vault ? vaultTurnToolSet() : {}), ...(opts.isPcUser?.(userId) ? usePcToolSet() : {}) } : {}), ...settingToolSet(), ...appScreenToolSet(screenOptions()) };
         let said = '';
         let settingsRun = false;
         let watching = false;
@@ -312,7 +315,10 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
             await markAlso(db, messageId, saidIds);
           }
           const places = appointments.flatMap((a) => a.place ?? []);
-          const settingResults = await runSettingTools({ db, redis, userId, messageId, userText: quotable, places, marks }, settingCalls);
+          const settingResults = [
+            ...(await runSettingTools({ db, redis, userId, messageId, userText: quotable, places, marks }, settingCalls)),
+            ...(await runScreenTools({ db, redis, userId }, step.calls.filter((c) => c.name === OPEN_SCREEN))),
+          ];
           const peerCalls = step.calls.filter((c) => isOwnerPeerToolName(c.name) && c.name in peerTools);
           const peerResults = await runPeerTools({ db, redis, userId, messageId, saidAt: m.createdAt, said: quotable, before: quotableText(before?.body), peer: opts.peer }, peerCalls);
           const wanted = smallTalk || cardOutcome.changing ? [] : step.calls.filter((c) => isComputerToolName(c.name) || (c.name === USE_PC && c.name in baseTools) || c.name === ASK_PERMISSION || (opts.vault && c.name === REQUEST_ACCESS) || (opts.vault && c.name === REQUEST_CARD));

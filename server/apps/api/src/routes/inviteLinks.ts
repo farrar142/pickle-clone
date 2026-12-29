@@ -28,7 +28,7 @@ async function remainingLinks(db: DbExecutor, userId: string, now: Date): Promis
   const [row] = await db
     .select({ n: count() })
     .from(invites)
-    .where(and(eq(invites.inviterUserId, userId), or(isNotNull(invites.usedBy), usableInvite(now))));
+    .where(and(eq(invites.inviterUserId, userId), or(isNotNull(invites.usedAt), usableInvite(now))));
   return Math.max(0, MAX_LINKS - row!.n);
 }
 
@@ -79,7 +79,7 @@ export function registerInviteLinkRoutes(app: FastifyInstance, ctx: AppContext):
     const items = rows.map(
       (r): InviteLinkDto => ({
         id: r.id,
-        status: r.usedBy ? 'used' : r.revokedAt ? 'revoked' : r.expiresAt! <= at ? 'expired' : 'active',
+        status: r.usedAt ? 'used' : r.revokedAt ? 'revoked' : r.expiresAt! <= at ? 'expired' : 'active',
         createdAt: r.createdAt.toISOString(),
         expiresAt: r.expiresAt!.toISOString(),
       }),
@@ -95,10 +95,10 @@ export function registerInviteLinkRoutes(app: FastifyInstance, ctx: AppContext):
     const notFound = new ApiError(404, 'not_found', '찾을 수 없어요.');
     if (!UUID.test(id)) throw notFound;
     const mine = and(eq(invites.id, id), eq(invites.inviterUserId, userId));
-    await db.update(invites).set({ revokedAt: new Date(now()) }).where(and(mine, isNull(invites.usedBy), isNull(invites.revokedAt)));
-    const [row] = await db.select({ usedBy: invites.usedBy }).from(invites).where(mine);
+    await db.update(invites).set({ revokedAt: new Date(now()) }).where(and(mine, isNull(invites.usedAt), isNull(invites.revokedAt)));
+    const [row] = await db.select({ usedAt: invites.usedAt }).from(invites).where(mine);
     if (!row) throw notFound;
-    if (row.usedBy) throw new ApiError(409, 'invite_used', '이미 사용된 초대예요.');
+    if (row.usedAt) throw new ApiError(409, 'invite_used', '이미 사용된 초대예요.');
     return reply.code(204).send();
   });
 }
