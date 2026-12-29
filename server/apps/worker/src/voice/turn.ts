@@ -5,6 +5,8 @@ import { historyMarks, joinMarks, NO_MARKS, type Marks } from '../base/marks.js'
 import { eq } from 'drizzle-orm';
 import type { Redis } from 'ioredis';
 import {
+  OPEN_SCREEN,
+  appScreenToolSet,
   buildSystemPrompt,
   computerToolSet,
   isSmallTalk,
@@ -31,6 +33,7 @@ import { DEFAULT_PREFIX, type Queues } from '@pickle/queues';
 import { confirmedAppointments } from '../base/appointments.js';
 import { launcherUrlOf } from '../base/config.js';
 import { loadChatTools, type ChatToolResult, type Features } from '../base/feature.js';
+import { runScreenTools, screenOptions } from '../chat/screen.js';
 import { doneWork, promptState } from '../chat/promptState.js';
 import { createPush } from '../notify/push.js';
 import { activeTasks, answeringView, handOff, historyOf } from '../chat/turn.js';
@@ -187,6 +190,7 @@ export function createCallTurn(deps: CallTurnDeps): CallTurn {
       ...(computer && !isSmallTalk(text) ? { ...computerToolSet(), ...permissionToolSet(), ...(vault ? vaultTurnToolSet() : {}) } : {}),
       ...feature.tools,
       ...callControlToolSet(),
+      ...appScreenToolSet(screenOptions()),
     });
     const system = buildSystemPrompt({
       call: true,
@@ -264,7 +268,7 @@ export function createCallTurn(deps: CallTurnDeps): CallTurn {
       }
       const theirs = calls.filter((c) => feature.has(c.name));
       // 말은 `quote` 의 근거가 아니라서 `userText` 는 빈 글이다(명세 07 §7).
-      const results: ChatToolResult[] = [...(theirs.length > 0 ? await (await loadChatTools(features, { userId, messageId, userText: '', marks })).run(theirs) : []), ...blocked];
+      const results: ChatToolResult[] = [...(theirs.length > 0 ? await (await loadChatTools(features, { userId, messageId, userText: '', marks })).run(theirs) : []), ...(await runScreenTools({ db, redis, userId }, calls.filter((c) => c.name === OPEN_SCREEN))), ...blocked];
       const spoke = results.filter((r) => r.noticed || r.endsTurn || r.ok);
       if (spoke.length > 0) fixed(spoke.findLast((r) => r.fallback)?.fallback ?? CARD_TEXT);
       const phone = spoke.find((r) => r.call.name === PHONE_CALL_TOOL);

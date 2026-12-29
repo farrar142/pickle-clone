@@ -1,5 +1,6 @@
 package app.pickleclone.ui.peer
 
+import app.pickleclone.ui.AppScreen
 import app.pickleclone.ui.NotYet
 import app.pickleclone.ui.resources.not_yet_ios
 import app.pickleclone.ui.LocalNotYet
@@ -55,7 +56,12 @@ private const val ERRAND = "errand:"
 
 /** 연락처 탭(명세 05 §10). 서버에 연락처 주소가 아직 없으면 「준비 중이에요」. */
 @Composable
-fun ContactsTab(title: StringResource) {
+fun ContactsTab(
+    title: StringResource,
+    /** 화면 카드에서 왔으면 그곳을 연다. 연 뒤 [onStarted] 를 부른다. */
+    start: AppScreen? = null,
+    onStarted: () -> Unit = {},
+) {
     val ui = LocalContacts.current ?: return EmptyState(title, if (NotYet.Contacts in LocalNotYet.current) Res.string.not_yet_ios else Res.string.empty_contacts)
     val screens = LocalPeerTalkScreens.current
     val guard = LocalLeaveGuard.current
@@ -68,6 +74,15 @@ fun ContactsTab(title: StringResource) {
             guard.tryLeave { stack = arrayListOf(CONFIRM + it) }
             ui.onContactLinkShown()
         }
+    }
+    LaunchedEffect(start) {
+        if (start == null) return@LaunchedEffect
+        stack = when (start) {
+            AppScreen.ContactAdd -> arrayListOf(ADD)
+            AppScreen.Invite -> arrayListOf(INVITE)
+            else -> arrayListOf()
+        }
+        onStarted()
     }
     val page = stack.lastOrNull()
     BackHandler(enabled = page != null) { guard.tryLeave(pop) }

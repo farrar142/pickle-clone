@@ -1,5 +1,6 @@
 package app.pickleclone
 
+import app.pickleclone.ui.LocalFeedbackEmail
 import app.pickleclone.ui.LocalAppVersion
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.assertHasClickAction
@@ -53,9 +54,9 @@ class MyScreenTest {
     private var signedOut = 0
     private val sent = mutableListOf<String>()
 
-    private fun open(notifications: NotificationSetting = NotificationSetting(), loadDevices: suspend () -> List<LoggedInDevice>? = { emptyList() }, permission: PermissionUi = PermissionUi()) {
+    private fun open(notifications: NotificationSetting = NotificationSetting(), loadDevices: suspend () -> List<LoggedInDevice>? = { emptyList() }, permission: PermissionUi = PermissionUi(), feedbackEmail: String? = null) {
         rule.setContent {
-            CompositionLocalProvider(LocalAppVersion provides BuildConfig.VERSION_NAME) {
+            CompositionLocalProvider(LocalAppVersion provides BuildConfig.VERSION_NAME, LocalFeedbackEmail provides feedbackEmail) {
                 PickleTheme { ChatHomeScreen("삐뺘", ChatState(), { sent += it }, { _, _ -> }, { signedOut++ }, loadDevices = loadDevices, notifications = notifications, permission = permission) }
             }
         }
@@ -92,6 +93,13 @@ class MyScreenTest {
             rule.onNodeWithContentDescription("뒤로").performClick()
             rule.onNodeWithText("준비 중").assertExists()
         }
+    }
+
+    @Test
+    fun 의견_받는_주소가_있으면_고객_지원에_의견_보내기가_있다() {
+        open(feedbackEmail = "feedback@example.com")
+        rule.onNodeWithText("의견 보내기").performScrollTo().assertHasClickAction()
+        rule.onNodeWithText(upcoming.removeSuffix(" · 고객 지원")).assertExists()
     }
 
     private fun openDevices(loadDevices: suspend () -> List<LoggedInDevice>?) {
