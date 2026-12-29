@@ -75,7 +75,7 @@ import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
 import org.jetbrains.compose.resources.StringResource
 
-private val BARE_ID = Regex("[A-Za-z0-9]{1,32}")
+private val BARE_ID = Regex("[A-Za-z0-9_]{1,32}")
 
 /** 「추가」: 내 ID·QR·링크와 상대 ID 넣기. */
 @Composable

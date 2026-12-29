@@ -4,6 +4,9 @@ import app.pickleclone.ui.basics.HistoryScreen
 import app.pickleclone.ui.basics.SharingScreen
 import app.pickleclone.ui.basics.ReportScreen
 import androidx.compose.ui.platform.LocalUriHandler
+import app.pickleclone.ui.basics.AccountEditor
+import app.pickleclone.ui.basics.AccountRows
+import app.pickleclone.ui.basics.accountFieldTitle
 import app.pickleclone.ui.resources.history_title
 import app.pickleclone.ui.resources.report_title
 import app.pickleclone.ui.resources.my_feedback
@@ -159,6 +162,7 @@ private enum class MyPage(val title: StringResource, val parent: MyPage? = null)
     Report(Res.string.report_title),
 }
 
+internal val MY_ACCOUNT_PAGE = MyPage.Account.name
 internal val MY_NOTIFICATIONS_PAGE = MyPage.Notifications.name
 internal val MY_DISPLAY_PAGE = MyPage.Display.name
 
@@ -308,6 +312,7 @@ fun MyTab(
                 p == MyPage.Pcs && editing == PC_NEW -> stringResource(Res.string.pc_add)
                 p == MyPage.Pcs && editing?.startsWith(PC_LEVEL) == true -> stringResource(Res.string.pc_level_title)
                 p == MyPage.Pcs && editing != null -> stringResource(Res.string.pc_settings)
+                p == MyPage.Account && editing != null -> accountFieldTitle(editing.orEmpty())
                 p == MyPage.ConnectedApps && editing == KEY_SEND -> stringResource(Res.string.vault_send)
                 p in VAULT_PAGES && editing == ACCESS_LOG -> stringResource(Res.string.vault_log_title)
                 p == MyPage.Payments && editing == NEW_ITEM -> stringResource(Res.string.vault_card_add)
@@ -321,7 +326,10 @@ fun MyTab(
                 MyPage.History -> HistoryScreen()
                 MyPage.Sharing -> SharingScreen()
                 MyPage.Report -> ReportScreen()
-                MyPage.Account -> {
+                MyPage.Account -> if (editing != null) {
+                    AccountEditor(editing.orEmpty()) { editing = null }
+                } else {
+                    AccountRows { editing = it }
                     MyRow(stringResource(Res.string.my_devices)) { page = MyPage.Devices }
                     if (account != null) {
                         val status = account.login.state.collectAsState().value.status

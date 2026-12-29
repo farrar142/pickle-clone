@@ -60,6 +60,9 @@ internal fun errorText(error: UiError): String = stringResource(
         UiError.LoginFailed -> Res.string.error_login_failed
         UiError.InvalidProfile -> Res.string.error_invalid_profile
         UiError.InvalidPickleName -> Res.string.error_invalid_pickle_name
+        UiError.Offensive -> Res.string.error_offensive
+        // 나이는 [ProfileScreen] 이 세는 수를 넣어 따로 보인다.
+        UiError.Underage -> Res.string.error_birth_invalid
         UiError.SaveFailed -> Res.string.error_save_failed
     },
 )

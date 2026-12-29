@@ -35,6 +35,8 @@ import app.pickleclone.designsystem.ScreenState
 import app.pickleclone.designsystem.ScreenStateKind
 import app.pickleclone.designsystem.Text
 import app.pickleclone.ui.resources.Res
+import app.pickleclone.ui.resources.account_delete
+import app.pickleclone.ui.resources.error_underage
 import app.pickleclone.ui.resources.error_birth_future
 import app.pickleclone.ui.resources.error_birth_invalid
 import app.pickleclone.ui.resources.next
@@ -92,7 +94,14 @@ fun TermsScreen(error: UiError?, busy: Boolean, onAgree: () -> Unit) {
 }
 
 @Composable
-fun ProfileScreen(error: UiError?, busy: Boolean, onSubmit: (name: String, birthDate: String) -> Unit) {
+fun ProfileScreen(
+    error: UiError?,
+    busy: Boolean,
+    minAge: Int? = null,
+    /** 나이가 모자란 화면의 「계정 지우기」(명세 16 §6·§7). null 이면 단추가 없다. */
+    onDeleteAccount: (() -> Unit)? = null,
+    onSubmit: (name: String, birthDate: String) -> Unit,
+) {
     var name by rememberSaveable { mutableStateOf("") }
     var year by rememberSaveable { mutableStateOf("") }
     var month by rememberSaveable { mutableStateOf("") }
@@ -121,13 +130,18 @@ fun ProfileScreen(error: UiError?, busy: Boolean, onSubmit: (name: String, birth
         if (issue != null) {
             ErrorBox(stringResource(if (issue == BirthIssue.Future) Res.string.error_birth_future else Res.string.error_birth_invalid))
         }
-        ErrorBoxLine(error)
+        if (error == UiError.Underage && minAge != null) {
+            ErrorBox(stringResource(Res.string.error_underage, minAge))
+            if (onDeleteAccount != null) PickleButton(stringResource(Res.string.account_delete), onDeleteAccount, Modifier.fillMaxWidth(), ButtonKind.TextDanger)
+        } else {
+            ErrorBoxLine(error)
+        }
         if (busy) Progress()
     }
 }
 
 @Composable
-private fun BirthPartField(value: String, label: StringResource, maxLength: Int, modifier: Modifier, isError: Boolean = false, onChange: (String) -> Unit) {
+internal fun BirthPartField(value: String, label: StringResource, maxLength: Int, modifier: Modifier, isError: Boolean = false, onChange: (String) -> Unit) {
     PickleField(
         value = value,
         onValueChange = { onChange(BirthDateInput.digits(it, maxLength)) },
