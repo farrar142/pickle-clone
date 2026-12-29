@@ -96,7 +96,7 @@ class ReportScreenTest {
     fun 모든_알림은_끌_때_묻고_저장한다() {
         show()
         tap("나의 피클")
-        scrollTap("알림")
+        scrollTap("알림 설정")
         tap("모든 알림")
         rule.onNodeWithText("모든 알림을 끌까요?").assertExists()
         tap("끄기")
