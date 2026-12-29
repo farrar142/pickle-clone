@@ -52,6 +52,7 @@ put .env REDIS_URL redis://redis:6379
 put .env MINIO_ROOT_USER pickle
 put .env MINIO_ROOT_PASSWORD "$(random 24)"
 put .env SESSION_JWT_SECRET "$(random)"
+put .env PHONEBOOK_KEY "$(random)"
 put .env PUBLIC_BASE_URL "https://api.$domain"
 put .env LOGIN_METHODS password
 # 작업 컴퓨터(브라우저 일·결과 문서). .env 에 COMPUTER_ENABLED=0 이면 컴퓨터를 띄우지 않고 이미지도 받지 않는다.

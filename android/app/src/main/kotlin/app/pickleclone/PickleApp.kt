@@ -23,7 +23,10 @@ import app.pickleclone.protocol.PcsApi
 import app.pickleclone.protocol.PickleApi
 import app.pickleclone.protocol.SessionManager
 import app.pickleclone.push.PushNotifier
+import app.pickleclone.protocol.PhonebookApi
+import app.pickleclone.ui.peer.AndroidPhonebook
 import app.pickleclone.ui.peer.ContactsUi
+import app.pickleclone.ui.peer.PhonebookUi
 import app.pickleclone.ui.PcUi
 import app.pickleclone.storage.KeystorePhoneKey
 import app.pickleclone.storage.SharedPrefsPcStore
@@ -65,6 +68,7 @@ class PickleApp : Application() {
             changes = merge(controller.chat.contactsChanged, controller.chat.peerChanged),
             pendingContact = controller.pendingContact,
             onContactLinkShown = controller::contactLinkShown,
+            phonebook = PhonebookUi(PhonebookApi(ServerConfig.BASE_URL, sessions), AndroidPhonebook(this)),
         )
     }
 

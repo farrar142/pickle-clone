@@ -22,6 +22,7 @@ export * from './stagingModels.js';
 export * from './inboundRefused.js';
 export * from './phoneInbound.js';
 export * from './realPhone.js';
+export * from './phonebook.js';
 export * from './taskState.js';
 export * from './stoppedText.js';
 export * from './interrupt.js';
