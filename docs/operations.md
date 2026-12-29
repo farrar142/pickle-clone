@@ -12,7 +12,7 @@ PR 은 `bash scripts/ci/merge.sh <PR 번호>` 로 병합한다. PR 검사 뒤에
 
 1. PR 이 main 에 병합되면 `release.yml` 이 검사를 돌리고(PR 에서 같은 내용이 통과한 검사는 건너뛴다 — `scripts/ci/checked.sh`) amd64·arm64 이미지를 `ghcr.io/farrar142/pickle-clone` 에 올린다. 모델 브리지와 음성 에이전트 이미지(arm64)는 같은 패키지에 `<sha>-bridge`·`<sha>-voice` 태그로 나란히 올린다. 스테이징만 쓰는 가짜 전화 상대(arm64)는 `<sha>-carrier` 이고, 승격은 이 이미지를 기다리지 않는다.
 2. 검사와 이미지가 통과하면 `scripts/ci/promote.sh` 가 `production` 브랜치를 그 커밋으로 fast-forward 한다.
-3. `production` push 로 Jenkins 가 `deploy/deploy.sh` 를 부른다: pull → db·redis·minio → 기록 버킷·계정 → 마이그레이션 → worker 내림 → vault-gate·vault-node·api·worker·launcher(직접 조작을 켰으면 live·coturn, 통화를 켰으면 livekit·voice) 교체 → 헬스. worker 를 먼저 내리는 것은 돌던 작업을 마무리하는 동안(최대 60초) 이전 api 가 응답하게 하려는 것이다. 도는 작업이 없는데 5초 안에 닫히지 않으면 worker 는 `[worker] 종료 실패 — …` 한 줄을 남기고 종료 코드 1 로 끝난다.
+3. `production` push 로 Jenkins 가 `deploy/deploy.sh` 를 부른다: pull → db·redis·minio → 기록 버킷·계정 → 마이그레이션 → (통화를 켰으면) voice 교체 → worker 내림 → vault-gate·vault-node·api·worker·launcher(직접 조작을 켰으면 live·coturn, 통화를 켰으면 livekit·voice) 교체 → 헬스. worker 를 먼저 내리는 것은 돌던 작업을 마무리하는 동안(최대 60초) 이전 api 가 응답하게 하려는 것이다. 도는 작업이 없는데 5초 안에 닫히지 않으면 worker 는 `[worker] 종료 실패 — …` 한 줄을 남기고 종료 코드 1 로 끝난다.
 
 종료 코드: 1 교체 전 실패(살아 있는 서비스는 그대로), 2 교체 중·뒤 실패.
 
@@ -184,6 +184,8 @@ Testing 인 동안 사용자가 「액세스 차단됨」을 보면 그 구글 �
 ## 통화
 
 `.env` 에 `LIVEKIT_PUBLIC_URL` 이 있으면 `deploy.sh` 가 `docker-compose.voice.yml` 을 겹쳐 livekit·voice(`<sha>-voice` 이미지)를 실행한다. 통화는 `CALLS_ENABLED=1` 과 아래 값이 다 있어야 켜진다.
+
+배포는 진행 중인 통화를 기다린다. 새 `voice` 를 먼저 띄워 새 전화를 받게 하고, 옛 `voice` 는 하던 통화가 끝나면 내려간다(상한 6분, 넘으면 안내하고 닫는다). 통화가 없으면 바로 넘어간다. `livekit`·`livekit-sip` 의 이미지나 설정을 바꾸는 배포는 통화가 끊긴다.
 
 ```mermaid
 flowchart LR

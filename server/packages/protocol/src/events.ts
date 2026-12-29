@@ -26,6 +26,8 @@ export interface WireArtifact {
   mime: string;
   size: number;
   createdAt: string;
+  /** 보관함 목록에만: 「채팅에서 보기」가 여는 말의 번호. */
+  messageSeq?: number;
 }
 
 export interface PatchOp {

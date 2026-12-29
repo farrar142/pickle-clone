@@ -29,6 +29,7 @@ import app.pickleclone.protocol.ViewerState
 import app.pickleclone.ui.ARTIFACT_BASE_URL
 import app.pickleclone.ui.ArchiveActions
 import app.pickleclone.ui.ChatHomeScreen
+import app.pickleclone.ui.ChatWindowActions
 import app.pickleclone.ui.configureIsolatedWebView
 
 @OptIn(ExperimentalTestApi::class)
@@ -104,6 +105,72 @@ class ArchiveScreenTest {
         rule.onNodeWithText("공유").performClick()
         assertEquals(listOf("a1"), calls.shared)
         assertTrue(calls.opened.isEmpty()) // 메뉴를 눌러도 시트는 열리지 않는다
+    }
+
+    private val photo = Artifact("p1", null, "바다.jpg", "image/jpeg", 2048, "2026-12-03T03:00:00Z", messageSeq = 7)
+    private val sheet = Artifact("x1", null, "견적.pdf", "application/pdf", 4096, "2026-12-01T03:00:00Z", messageSeq = 5)
+
+    @Test
+    fun 파일은_아티팩트에_사진은_미디어에_날짜별로_놓인다() {
+        show(ArchiveState(items = listOf(a1, photo, sheet), loaded = true))
+        rule.onNodeWithText("데이트_코스.md").assertExists()
+        rule.onNodeWithText("12월 3일").assertExists()
+        rule.onNodeWithText("12월 1일").assertExists()
+        rule.onNodeWithContentDescription("바다.jpg").assertDoesNotExist()
+        rule.onNodeWithText("미디어").performClick()
+        rule.onNodeWithContentDescription("바다.jpg").assertExists()
+        rule.onNodeWithText("12월 3일").assertExists()
+        rule.onNodeWithText("견적.pdf").assertDoesNotExist()
+    }
+
+    @Test
+    fun 파일_메뉴의_열기_복사_채팅에서_보기() {
+        val outside = mutableListOf<String>()
+        val copied = mutableListOf<String>()
+        val jumped = mutableListOf<Long>()
+        rule.setContent {
+            PickleTheme {
+                ChatHomeScreen("삐뺘", ChatState(), {}, { _, _ -> }, {}, archive = ArchiveState(items = listOf(sheet), loaded = true), archiveActions = ArchiveActions(onOpenOutside = { outside += it.id }, onCopy = { copied += it.id }), window = ChatWindowActions(onOpen = { jumped += it }))
+            }
+        }
+        rule.onNodeWithText("보관함").performClick()
+        fun menu(item: String) {
+            rule.onNodeWithContentDescription("더 보기").performClick()
+            rule.onNodeWithText(item).performClick()
+        }
+        menu("열기")
+        menu("복사")
+        assertEquals(listOf("x1"), outside)
+        assertEquals(listOf("x1"), copied)
+        menu("채팅에서 보기")
+        assertEquals(listOf(5L), jumped)
+        rule.onNodeWithText("아티팩트").assertDoesNotExist()
+    }
+
+    @Test
+    fun 사진은_크게_보고_저장_복사_지우기를_한다() {
+        val saved = mutableListOf<String>()
+        val copied = mutableListOf<String>()
+        val deleted = mutableListOf<String>()
+        var state by mutableStateOf(ArchiveState(items = listOf(photo), loaded = true))
+        val actions = ArchiveActions(onSave = { saved += it.id }, onCopy = { copied += it.id }, onDelete = { deleted += it.id })
+        rule.setContent { PickleTheme { ChatHomeScreen("삐뺘", ChatState(), {}, { _, _ -> }, {}, archive = state, archiveActions = actions) } }
+        rule.onNodeWithText("보관함").performClick()
+        rule.onNodeWithText("미디어").performClick()
+        rule.onNodeWithContentDescription("바다.jpg").performClick()
+        rule.onNodeWithContentDescription("휴대폰에 저장").performClick()
+        rule.onNodeWithContentDescription("복사").performClick()
+        assertEquals(listOf("p1"), saved)
+        assertEquals(listOf("p1"), copied)
+        rule.onNodeWithContentDescription("더 보기").performClick()
+        rule.onNodeWithText("지우기").performClick()
+        rule.onNodeWithText("통화 기록", substring = true).assertExists()
+        rule.onNodeWithText("지우기").performClick()
+        assertEquals(listOf("p1"), deleted)
+        // 지워졌다는 소식이 오면 크게 보던 창도 닫힌다.
+        state = state.copy(items = emptyList())
+        rule.onNodeWithContentDescription("복사").assertDoesNotExist()
+        rule.onNodeWithText("아직 생성한 미디어가 없어요").assertExists()
     }
 
     @Test

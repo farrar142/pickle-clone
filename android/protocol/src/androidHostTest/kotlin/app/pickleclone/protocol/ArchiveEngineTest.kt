@@ -96,6 +96,15 @@ class ArchiveEngineTest {
     }
 
     @Test
+    fun 목록을_읽기_전에_지워진_소식도_저장해_둔_목록에서_뺀다() {
+        val store = InMemorySessionStore()
+        val cache = StoreArchiveCache(store)
+        cache.save(listOf(Artifact("a1", name = "a1.md"), Artifact("a2", name = "a2.md")))
+        ArchiveEngine(PickleApi("http://unused.invalid"), SessionManager(PickleApi("http://unused.invalid"), store), scope, cache).onDeleted("a1")
+        assertEquals(listOf("a2"), cache.load().map { it.id })
+    }
+
+    @Test
     fun 더_보기는_커서로_다음_쪽을_이어_붙이고_끝에서는_멈춘다() = wait {
         engine.refresh()
         engine.state.first { it.loaded }

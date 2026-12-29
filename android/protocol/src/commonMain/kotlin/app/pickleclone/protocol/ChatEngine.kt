@@ -177,6 +177,11 @@ class ChatEngine(
     /** `transfer.changed`. 놓친 것은 다시 붙을 때 내려받기로 안다. */
     val transferChanged: SharedFlow<TransferChange> = _transferChanged.asSharedFlow()
 
+    private val _deviceRequests = MutableSharedFlow<ServerEvent.DeviceRequest>(extraBufferCapacity = 16)
+
+    /** `device.request`. 어느 기기 앞인지는 받는 쪽이 본다. */
+    val deviceRequests: SharedFlow<ServerEvent.DeviceRequest> = _deviceRequests.asSharedFlow()
+
     private val _pcsChanged = MutableSharedFlow<Unit>(extraBufferCapacity = 16)
 
     /** `pc.status`. */
@@ -766,7 +771,7 @@ class ChatEngine(
             is ServerEvent.Push -> _pushes.tryEmit(ev.data)
             is ServerEvent.ArtifactDeleted -> onArtifactDeleted(ev.artifactId)
             // 기기 요청은 만들 때 받는다(명세 15).
-            is ServerEvent.DeviceRequest -> Unit
+            is ServerEvent.DeviceRequest -> _deviceRequests.tryEmit(ev)
             is ServerEvent.Unknown -> Unit
         }
     }
@@ -809,6 +814,10 @@ class ChatEngine(
 
     private fun onArtifactDeleted(id: String) {
         fun mark(item: ChatItem): ChatItem {
+            // 피클이 만든 파일 카드.
+            if (item.kind == "file" && (item.body["artifactId"] as? JsonPrimitive)?.content == id) {
+                return item.copy(body = JsonObject(item.body + ("deleted" to JsonPrimitive(true))))
+            }
             val files = item.attachments
             return if (files.none { it.artifactId == id }) item
             else item.copy(body = item.body.withAttachments(files.map { if (it.artifactId == id) it.copy(deleted = true) else it }))

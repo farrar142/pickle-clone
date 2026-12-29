@@ -82,6 +82,15 @@ class ChatCardsTest {
     }
 
     @Test
+    fun 지운_파일_카드는_지운_파일로_보이고_열리지_않는다() {
+        val opened = mutableListOf<String>()
+        show(listOf(ChatItem("m:f", "f", null, "pickle", "file", obj("""{"artifactId":"a1","name":"데이트_코스.md","mime":"text/markdown","size":1536,"deleted":true}"""), 6)), opened = opened)
+        rule.onNodeWithText("지운 파일").assertExists()
+        rule.onNodeWithText("데이트_코스.md").performClick()
+        assertEquals(emptyList<String>(), opened)
+    }
+
+    @Test
     fun 파일_카드는_MD와_크기를_보이고_누르면_시트를_연다() {
         val opened = mutableListOf<String>()
         show(listOf(ChatItem("m:f", "f", null, "pickle", "file", obj("""{"artifactId":"a1","name":"데이트_코스.md","mime":"text/markdown","size":1536}"""), 6)), opened = opened)

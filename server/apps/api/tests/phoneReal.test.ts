@@ -1,7 +1,7 @@
 // 실제 전화의 확인 카드·승인·내 번호·다시 걸기(명세 14 §6.4·§14·§18.2). 실제 발신은 없다.
 import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { cards, messages, pendingActions, phoneCalls, phoneQuestions, phoneUsage, userPhone } from '@pickle/db';
+import { cards, messages, pendingActions, phoneCalls, phoneQuestions, phoneUsage, tasks, userPhone } from '@pickle/db';
 import { blockPhoneNumber, phoneAnsweringKey, insertPhoneQuestionCard, insertRealPhoneCallCard, phoneNumberHash, readMyPhoneNumber, unblockPhoneNumber } from '@pickle/events';
 import { loadCallSettings, PHONE_PAST_DATE_TEXT } from '@pickle/protocol';
 import { LoopbackTransport, StubVoiceGateway } from '@pickle/voice/testing';
@@ -34,12 +34,12 @@ describe('실제 전화 API', () => {
     return { id: s.user.id, call };
   };
   const row = async (id: string) => (await h.t.db.select().from(phoneCalls).where(eq(phoneCalls.id, id)))[0]!;
-  const asked = async (userId: string) => {
+  const asked = async (userId: string, taskId?: string) => {
     const [p] = await h.t.db
       .insert(phoneCalls)
       .values({ userId, practice: false, kind: 'book', label: '바른치과', purpose: '검진 예약', number: '0223456789', numberSource: 'user', terms: { people: 2 }, status: 'awaiting_approval' })
       .returning();
-    await h.t.db.transaction((tx) => insertRealPhoneCallCard(tx, { userId, phoneCallId: p!.id, now: new Date(h.clock.now) }));
+    await h.t.db.transaction((tx) => insertRealPhoneCallCard(tx, { userId, phoneCallId: p!.id, taskId, now: new Date(h.clock.now) }));
     const [a] = await h.t.db.select().from(pendingActions).where(eq(pendingActions.userId, userId));
     return { phoneId: p!.id, actionId: a!.id };
   };
@@ -53,6 +53,17 @@ describe('실제 전화 API', () => {
     }
     expect((await row(phoneId)).status).toBe('awaiting_approval');
     expect(queued).not.toContain(phoneId);
+  });
+
+  it('카드를 올린 작업이 끝났거나 취소돼도 카드를 눌러 걸 수 있다', async () => {
+    for (const end of ['succeeded', 'cancel'] as const) {
+      const me = await user(DAY);
+      const [task] = await h.t.db.insert(tasks).values({ userId: me.id, title: '치과 예약', status: end === 'cancel' ? 'queued' : end }).returning();
+      const { phoneId, actionId } = await asked(me.id, task!.id);
+      if (end === 'cancel') expect((await me.call('POST', `/v1/tasks/${task!.id}/cancel`)).statusCode).toBe(204);
+      expect((await me.call('POST', `/v1/actions/${actionId}/approve`, { version: 0, cardVersion: 3, shareNumber: false, when: 'now' })).statusCode).toBe(204);
+      expect((await row(phoneId)).status).toBe('queued');
+    }
   });
 
   it('누르면 한 번만 줄 서고 지난 앱의 「걸려 옴」 상태(calling)는 되지 않는다', async () => {

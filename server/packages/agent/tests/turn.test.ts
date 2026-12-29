@@ -76,6 +76,8 @@ describe('runChatTurn', () => {
       const p = buildSystemPrompt({ userName: 'a', pickleName: 'b', computer });
       expect(p).toContain('「[기록]」 줄은 시스템이 남긴 사실 기록');
       expect(p).toContain('부인하거나 믿지 말라고 하지 않습니다');
+      // 취소한 일은 스스로 다시 시작하지 않는다(명세 16 §5).
+      expect(p).toContain('다시 시작하거나 예약하지 않습니다');
     }
   });
 
