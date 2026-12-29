@@ -5,7 +5,7 @@ import { and, asc, eq, inArray } from 'drizzle-orm';
 import {
   buildRealPhoneContext,
   classifyPhoneEnding,
-  classifyPhoneRefusal,
+  classifyPhoneContact, classifyPhoneRefusal, type PhoneContact,
   classifyPhoneReply,
   CONFIRM_BACK,
   END_CALL,
@@ -114,6 +114,8 @@ export const REFUSED_TEXT = '알겠습니다. 다시 전화드리지 않을게�
 export const IDENTITY_TEXT = '본인이 직접 연락드리도록 전할게요. 감사합니다.';
 export const SORRY_TEXT = '죄송합니다, 이만 끊을게요.';
 export const REAL_BYE_TEXT = '감사합니다. 안녕히 계세요.';
+/** 내 번호를 끈 예약이 확정되면 끝인사 전에 말한다. */
+export const NO_CONTACT_TEXT = '이 번호는 전화와 문자를 받지 못해요.';
 export const OTHER_TIME_TEXT = '혹시 가능한 다른 날짜나 시간이 있을까요?';
 export const whoText = (ownerName: string) => `${ownerName} 님 대신 전화드린 AI 비서예요.`;
 const REDIAL_NUMBER_WARNING = `${NUMBER_ASKED_TEXT}. 「${SHARE_NUMBER_LABEL}」를 켜고 걸어 주세요.`;
@@ -316,7 +318,7 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
   const fixed = new Set<string>([
     // 첫 문장과 신분을 밝히는 말은 서버 틀에 주인 호칭만 든다. 모델 검사가 막으면 첫 마디를 못 한다.
     realGreeting(ownerName), whoText(ownerName),
-    HELLO_CHECK_TEXT, SAY_AGAIN_TEXT, HOLD_TEXT, TIME_UP_TEXT, REAL_CHECK_TEXT, REAL_WAIT_TEXT, REAL_LATER_TEXT, REAL_BYE_TEXT, OTHER_TIME_TEXT,
+    HELLO_CHECK_TEXT, SAY_AGAIN_TEXT, HOLD_TEXT, TIME_UP_TEXT, REAL_CHECK_TEXT, REAL_WAIT_TEXT, REAL_LATER_TEXT, REAL_BYE_TEXT, NO_CONTACT_TEXT, OTHER_TIME_TEXT,
     REFUSED_TEXT, IDENTITY_TEXT, BLOCKED_TEXT, ASK_REPHRASED_TEXT, CANCEL_REPHRASED_TEXT,
   ]);
 
@@ -450,6 +452,7 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
     const first = [realGreeting(ownerName)];
     const rest = [
       REAL_CHECK_TEXT, REAL_LATER_TEXT, HELLO_CHECK_TEXT, SAY_AGAIN_TEXT, HOLD_TEXT, REAL_WAIT_TEXT, REAL_BYE_TEXT,
+      ...(isBookingKind(kind) && !myNumber ? [NO_CONTACT_TEXT] : []),
       whoText(ownerName), REFUSED_TEXT, IDENTITY_TEXT, TIME_UP_TEXT,
     ];
     const failed = (e: unknown) => {
@@ -1191,6 +1194,10 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
         await speak(`연락은 이 번호가 아니라 ${formatPhoneNumber(myNumber)}번으로 주세요.`, 'solid');
         redirected = true;
         spoke = false;
+      } else if (outcome === 'done' && isBookingKind(kind) && confirmation.confirmed && !transcript.some((l) => l.speaker === 'pickle' && l.text.includes('받지 못'))) {
+        // 상대가 발신 번호로 연락할 수 있다고 알고 끊지 않게 한다.
+        await speak(NO_CONTACT_TEXT, 'solid');
+        spoke = false;
       } else if (outcome === 'done' && !isBookingKind(kind) && phone!.leaveNumber && myNumber && !numberSaid()) {
         await speak(`연락처는 ${formatPhoneNumber(myNumber)}입니다.`, 'solid');
         spoke = false;
@@ -1202,6 +1209,18 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
     const rest = ear.take();
     if (rest) await weigh(rest);
     return end({ kind: 'result', result: realResult(kind, input, confirmation.confirmed, todayDate) });
+  }
+
+  /** 번호를 물었는지와 다시 걸어 달라는 줄. 상대의 말이 없거나 분류하지 못했으면 null. */
+  async function classifyContact(): Promise<PhoneContact | null> {
+    if (!transcript.some((l) => l.speaker === 'other')) return null;
+    try {
+      const lines = transcript.map((l, i) => ({ n: i + 1, speaker: l.speaker === 'pickle' ? ('pickle' as const) : ('other' as const), text: l.text }));
+      return await classifyPhoneContact(router(), { lines }, AbortSignal.timeout(MODEL_DEADLINE_MS));
+    } catch (e) {
+      logErrorKind('voice_phone_classify_failed', { phoneCallId }, e);
+      return null;
+    }
   }
 
   /** 거절인가. 분류하지 못했으면 null. */
@@ -1466,9 +1485,12 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
         // 사람과 말한 통화에만 다시 연락해 달라는 말과 번호를 물은 것이 있다.
         const talked = !['refused', 'wrong_number', 'voicemail', 'ars_failed', 'no_speech'].includes(result.outcome);
         if (talked) {
-          const callback = callbackWords(transcript);
+          const contact = await classifyContact();
+          const callback = callbackWords(transcript, contact?.callbackLines);
           if (callback) result.callback = callback;
-          if (isBookingKind(kind) && !myNumber && !confirmation.confirmed && transcript.some((l) => l.speaker === 'other' && asksForNumber(l.text))) {
+          // 분류하지 못했을 때만 낱말로 본다.
+          const asked = contact?.numberAsked ?? transcript.some((l) => l.speaker === 'other' && asksForNumber(l.text));
+          if (isBookingKind(kind) && !myNumber && !confirmation.confirmed && asked) {
             result.numberAsked = true;
             // 옛 앱에서도 「안 된다고 했어요」로 보이지 않는다.
             result.agreed = 'unclear';

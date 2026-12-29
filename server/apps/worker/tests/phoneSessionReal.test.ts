@@ -1628,9 +1628,12 @@ describe('남겨 달라는 내 번호', () => {
     expect((await c.read()).result).toMatchObject({ agreed: 'yes', numberLeft: true });
   });
 
-  it('끄고 걸면 말하지 않고 남기지 않았다고 남긴다', async () => {
+  it('끄고 걸면 번호 없이 이 번호로는 연락이 안 된다고 하고 남기지 않았다고 남긴다', async () => {
     const c = await booked(false);
-    expect((await c.said()).join()).not.toContain('1234');
+    const said = await c.said();
+    expect(said.join()).not.toContain('1234');
+    expect(said.indexOf('pickle:이 번호는 전화와 문자를 받지 못해요.')).toBeGreaterThan(-1);
+    expect(said.indexOf('pickle:이 번호는 전화와 문자를 받지 못해요.')).toBeLessThan(said.indexOf(`pickle:${REAL_BYE_TEXT}`));
     expect((await c.read()).result).toMatchObject({ agreed: 'yes', numberLeft: false });
   });
 });
@@ -1757,18 +1760,19 @@ describe('이 번호로 연락할 수 없는 통화', () => {
     expect(card).toEqual([expect.objectContaining({ status: 'awaiting_approval' })]);
   });
 
-  it('번호를 끈 예약에서 번호를 물어 못 정하면 까닭을 남기고 다시 걸 카드를 올린다', async () => {
-    const t = await talk('연락처 좀 남겨 주세요', '번호는 알려 드릴 수 없어요. 이 번호로는 연락을 받지 못해요.');
+  // 둘째 말은 낱말로는 걸러지지 않아 분류 모델이 판정한다.
+  it.each(['연락처 좀 남겨 주세요', '어디로 연락드리면 돼요?'])('번호를 끈 예약에서 번호를 물어 못 정하면 까닭을 남기고 다시 걸 카드를 올린다: %s', async (asked) => {
+    const t = await talk(asked, '번호는 알려 드릴 수 없어요. 이 번호로는 연락을 받지 못해요.');
     const { result, card } = await end(t);
     expect(result).toMatchObject({ outcome: 'not_done', numberAsked: true });
     expect(card).toEqual([expect.objectContaining({ status: 'awaiting_approval', disclose: [] })]);
   });
 
-  it('전하기의 대답과 다시 전화해 달라는 말이 결과에 남고 다시 걸 카드가 붙는다', async () => {
-    const t = await talk('세 시 이후에 다시 전화 주세요', '네, 전할게요.', { kind: 'tell', terms: {} });
+  it.each(['세 시 이후에 다시 전화 주세요', '아니 퇴근하고 전화하라고 전해 줘'])('전하기의 대답과 다시 전화해 달라는 말이 결과에 남고 다시 걸 카드가 붙는다: %s', async (later) => {
+    const t = await talk(later, '네, 전할게요.', { kind: 'tell', terms: {} });
     const { result, card } = await end(t);
-    expect(result.heard).toContain('세 시 이후에 다시 전화 주세요');
-    expect(result.callback).toContain('세 시 이후에 다시 전화 주세요');
+    expect(result.heard).toContain(later);
+    expect(result.callback).toContain(later);
     expect(card).toHaveLength(1);
   });
 

@@ -421,4 +421,9 @@ describe('연락할 수 없는 번호의 결과 글', () => {
     ['전화번호가 어떻게 되세요', true],
     ['예약 번호 알려 드릴게요', false],
   ])('%s', (heard, asks) => expect(asksForNumber(heard)).toBe(asks));
+
+  it('분류 모델이 고른 줄도 넣되, 상대가 연락하겠다는 말은 넣지 않는다', () => {
+    const said = ['퇴근하고 전화하라고 전해 줘', '바뀌면 지금 거신 번호로 전화드릴게요'].map((text) => ({ speaker: 'other', text }));
+    expect(callbackWords(said, [1, 2])).toBe('퇴근하고 전화하라고 전해 줘');
+  });
 });

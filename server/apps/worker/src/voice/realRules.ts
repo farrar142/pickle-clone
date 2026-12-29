@@ -459,16 +459,19 @@ export const asksForNumber = (heard: string): boolean => /연락처|전화 ?번�
 
 /** 「다시 전화 주세요」. 상대가 걸겠다는 말과 고맙다는 인사는 아니다. */
 const CALL_BACK = /(전화|연락)(을|를)? ?(좀 )?(다시 )?(한 ?번 )?(더 )?(해 ?)?(주세요|주실|주시겠|주시길|주시면|주셔야|줘요|줘$|달라|부탁)|다시 (전화 |연락 )?(걸어|해) ?(주|달|줘)/;
+/** 상대가 연락하겠다는 말. 분류 모델이 골라도 넣지 않는다. */
+const OFFERS_CONTACT = /(전화|연락|문자)[^.?!]{0,8}(드릴|드리겠|줄게|할게)|끊을게/;
 const ASKED_WHEN = /언제.{0,12}(전화|연락|걸)/;
 const CALLBACK_MAX = 200;
 
 /** 다시 연락해 달라는 상대의 말과, 언제 다시 걸지 물은 데 대한 답. 번호 꼴은 가린다. 없으면 빈 글. */
-export function callbackWords(said: ReadonlyArray<{ speaker: string; text: string }>): string {
+export function callbackWords(said: ReadonlyArray<{ speaker: string; text: string }>, picked: ReadonlyArray<number> = []): string {
   let asked = false;
   const words: string[] = [];
-  for (const l of said) {
+  for (const [i, l] of said.entries()) {
     if (l.speaker === 'pickle') asked = ASKED_WHEN.test(l.text);
-    else if (asked || CALL_BACK.test(l.text)) words.push(maskNumberLike(l.text.trim()));
+    // [picked] 는 분류 모델이 고른 줄의 번호(1부터)다.
+    else if (asked || CALL_BACK.test(l.text) || (picked.includes(i + 1) && !OFFERS_CONTACT.test(l.text))) words.push(maskNumberLike(l.text.trim()));
   }
   return [...words.join(' ')].slice(0, CALLBACK_MAX).join('');
 }
