@@ -85,7 +85,9 @@ describe.skipIf(!chrome || !process.env.PC_E2E)('내 탭 붙고 떼기', { timeo
     await pickle.chrome.cdp('Target.createTarget', { url, newWindow: true });
     const page = await sessionFor(url);
     await expect.poll(() => evaluate(page, `document.readyState === 'complete' && !document.querySelector('video')?.paused`)).toBe(true);
-    const tabId = await worker<number>(`chrome.tabs.query({}).then((all) => all.find((t) => t.url === '${url}').id)`);
+    // 문서가 다 읽힌 뒤에도 `chrome.tabs` 의 주소는 늦게 바뀔 수 있다.
+    let tabId!: number;
+    await expect.poll(async () => (tabId = await worker<number>(`chrome.tabs.query({}).then((all) => all.find((t) => t.url === '${url}')?.id)`))).toBeTypeOf('number');
     return { page, tabId };
   };
   const frames = (page: string) => evaluate<number>(page, `new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(document.querySelector('video').getVideoPlaybackQuality().totalVideoFrames))))`);
