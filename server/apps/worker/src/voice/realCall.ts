@@ -102,6 +102,8 @@ export const realGreeting = (ownerName: string) => `안녕하세요, ${ownerName
 export const HELLO_CHECK_TEXT = '여보세요?';
 /** 상대의 말이 무엇인지 모델이 정하지 못했을 때 되묻는 말(명세 14 §8.2). */
 export const SAY_AGAIN_TEXT = '죄송해요, 잘 못 들었어요. 다시 한번 말씀해 주시겠어요?';
+/** 들었는데 모델이 말을 못 만든 차례에 잇는 말. 동의·확정으로 들리지 않아야 한다. */
+export const GO_ON_TEXT = '듣고 있으니 이어서 말씀해 주세요.';
 export const HOLD_TEXT = '기다릴게요.';
 export const TIME_UP_TEXT = '통화 시간이 다 돼서 이만 끊을게요. 감사합니다.';
 export const REAL_CHECK_TEXT = '확인해 볼게요, 잠시만 기다려 주시겠어요?';
@@ -317,7 +319,7 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
    */
   const fixed = new Set<string>([
     // 첫 문장과 신분을 밝히는 말은 서버 틀에 주인 호칭만 든다. 모델 검사가 막으면 첫 마디를 못 한다.
-    realGreeting(ownerName), whoText(ownerName),
+    realGreeting(ownerName), whoText(ownerName), QUESTION_LIMIT_TEXT, GO_ON_TEXT,
     HELLO_CHECK_TEXT, SAY_AGAIN_TEXT, HOLD_TEXT, TIME_UP_TEXT, REAL_CHECK_TEXT, REAL_WAIT_TEXT, REAL_LATER_TEXT, REAL_BYE_TEXT, NO_CONTACT_TEXT, OTHER_TIME_TEXT,
     REFUSED_TEXT, IDENTITY_TEXT, BLOCKED_TEXT, ASK_REPHRASED_TEXT, CANCEL_REPHRASED_TEXT,
   ]);
@@ -757,13 +759,19 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
       check();
       if (!out) return { calls, spoke: false, cut: false, blocked: false, dropped: false };
 
-      // 낼 말이 없는데 판단이 섞였거나 도구 밖에만 적었으면 한 번 다시 만든다.
-      if (!out.started && (sayTexts(calls).some(isAside) || (!calls.length && first.text))) {
+      // 낼 말이 없는데 판단이 섞였거나 도구 밖에만 적었거나 빈 답이면 한 번 다시 만든다.
+      if (!out.started && (sayTexts(calls).some(isAside) || !calls.length)) {
         out.retry();
         const again = await run(`${o.instruction ?? '[차례] 상대의 말에 답합니다.'} ${SAY_ONLY}`);
         check();
         if (!calls.some((c) => c.name !== SAY)) calls = again.calls;
-        if (!sayTexts(again.calls).some((t) => !isAside(t)) && !calls.some((c) => c.name !== SAY)) out.say(SAY_AGAIN_TEXT);
+        if (!sayTexts(again.calls).some((t) => !isAside(t)) && !calls.some((c) => c.name !== SAY)) {
+          // 상대의 말은 들었다. 조건대로 된다는 답에는 되읽고, 그 밖에는 정해진 말로 잇는다.
+          const heard = lines.findLast((l) => l.speaker === 'other')?.text ?? '';
+          const values = !confirmation.pending && kind !== 'ask' && kind !== 'tell' && (isClearYes(heard) || isVague(heard)) ? cardValues(kind, terms, existing) : null;
+          if (values) calls = [{ name: CONFIRM_BACK, input: values } as Calls[number]];
+          else out.say(asksQuestion(heard) ? QUESTION_LIMIT_TEXT : GO_ON_TEXT);
+        }
       }
       const done = await out.finish(!!callOf(calls, ASK_OWNER), lines.findLast((l) => l.speaker === 'other')?.text ?? '');
       check();
@@ -930,6 +938,8 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
           break;
         }
         if (checked.human) return checked.heard;
+        // 또렷한 물음·대답은 모델이 종류를 못 정해도 사람의 말이다. 되묻지 않는다.
+        if (!machine && !suspicious(u) && (asksQuestion(u.text) || isClearYes(u.text) || isVague(u.text))) return u;
         let more: Utterance | null = null;
         if (++unknown < UNKNOWN_MAX) {
           // 잘못 받아 적혔을 수 있다. 안내 방송이 아니면 되묻고 다시 듣는다.

@@ -9,7 +9,7 @@ import { loadPhoneSettings, realPhoneResultText, type PhoneCallKind, type PhoneR
 import type { DialRequest, DialResult, PhoneLine, RoomSession } from '@pickle/voice';
 import { LoopbackTransport, StubSpeechToText, StubTextToSpeech } from '@pickle/voice/testing';
 import { PhraseCache, runCall, type AgentDeps } from '../src/voice/agent.js';
-import { HELLO_CHECK_TEXT, HOLD_TEXT, IDENTITY_TEXT, QUESTION_LIMIT_TEXT, REAL_BYE_TEXT, REAL_CHECK_TEXT, REAL_LATER_TEXT, REAL_WAIT_TEXT, realGreeting, NO_BOOKING_YET_TEXT, REFUSED_TEXT, SAY_AGAIN_TEXT, SORRY_TEXT, TIME_UP_TEXT } from '../src/voice/realCall.js';
+import { GO_ON_TEXT, HELLO_CHECK_TEXT, HOLD_TEXT, IDENTITY_TEXT, QUESTION_LIMIT_TEXT, REAL_BYE_TEXT, REAL_CHECK_TEXT, REAL_LATER_TEXT, REAL_WAIT_TEXT, realGreeting, NO_BOOKING_YET_TEXT, REFUSED_TEXT, SAY_AGAIN_TEXT, SORRY_TEXT, TIME_UP_TEXT } from '../src/voice/realCall.js';
 import type { PhoneSessionDeps } from '../src/voice/phoneSession.js';
 import { realResultMessage } from '../src/voice/realPhoneResult.js';
 import { BLOCKED_TEXT } from '../src/voice/text.js';
@@ -479,6 +479,30 @@ describe('짧은 인사와 그 밖의 말', () => {
     // 끊은 이유 한 줄. 오간 말·번호·이름은 없다.
     expect(log.mock.calls).toContainEqual([JSON.stringify({ event: 'voice_phone_hangup', phoneCallId: c.phoneCallId, reason: 'line_unknown' })]);
     log.mockRestore();
+  });
+
+  it.each(['몇 분이세요?', '네 가능합니다', '그럼요'])('「%s」 처럼 또렷한 물음·대답은 모델이 종류를 못 정해도 되묻지 않고 용건을 잇는다', async (heard) => {
+    const c = await setup({ prepared: true, model: (last) => (isCheck(last) ? tool('say', { text: '2명이에요.' }) : textReply(OPENING)) });
+    const { running } = await c.greeted();
+    await c.say(heard);
+    await Promise.race([c.waitLine(OPENING), c.waitLine(SAY_AGAIN_TEXT)]);
+    expect(await c.said()).not.toContain(`pickle:${SAY_AGAIN_TEXT}`);
+    await c.leave();
+    await running;
+  });
+
+  it('들었는데 모델이 두 번 다 말을 못 만들면 못 들었다고 하지 않고 정해진 말로 잇는다', async () => {
+    const c = await setup({ prepared: true, model: () => textReply('') });
+    const { running } = await c.greeted();
+    await c.say('여보세요');
+    await c.waitLine(OPENING);
+    await c.say('성함은요?');
+    await c.waitLine(QUESTION_LIMIT_TEXT);
+    await c.say('주차장은 뒤편에 있어요');
+    await c.waitLine(GO_ON_TEXT);
+    expect(await c.said()).not.toContain(`pickle:${SAY_AGAIN_TEXT}`);
+    await c.leave();
+    await running;
   });
 
   it('되물은 뒤 사람의 말로 정해지면 용건을 잇는다', async () => {
