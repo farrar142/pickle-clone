@@ -1,13 +1,13 @@
 import { MockLanguageModelV4 } from 'ai/test';
 import { internalMarkGate, withoutInternalMarks } from '../src/internalMarks.js';
 import { scheduleToolSet } from '../src/schedule.js';
-import { claimsCard } from '../src/cardClaim.js';
+import { claimsCard, claimsChange } from '../src/cardClaim.js';
 import { describe, expect, it } from 'vitest';
 import { buildSystemPrompt, NOW_GUIDE, nowLine, runAgentStep, type ModelRouter } from '../src/index.js';
 
 describe('지금 시각', () => {
   it('한국 시간의 날짜·요일·시각이다(UTC 로는 전날이어도)', () => {
-    expect(nowLine(new Date('2026-12-21T15:05:00Z'))).toBe('[지금] 2026년 12월 22일 (화) 00:05 (한국 시간)');
+    expect(nowLine(new Date('2026-12-29T20:10:00Z'))).toBe('[지금] 2026년 12월 30일 (수) 05:10 (한국 시간) · 오늘 12월 30일 (수), 내일 12월 31일 (목), 모레 1월 1일 (금)');
   });
 
   it('호출의 맨 끝에만 붙고 넘긴 이력은 그대로다. 시스템 프롬프트에는 시각이 없다', async () => {
@@ -82,5 +82,23 @@ describe('카드를 올렸다는 말', () => {
   it('지난 일로 말한 것만 잡는다', () => {
     for (const text of ['전화 카드를 올렸어요.', '결제 카드를 새로 만들었습니다', '카드를 띄워 드렸어요', '자동화 카드가 떴어요']) expect(claimsCard(text), text).toBe(true);
     for (const text of ['카드의 「걸기」를 눌러 주세요', '카드를 올릴게요', '새 카드를 만들었군요', '카드를 만들었다면 알려 주세요', '카드를 올리지 못했어요']) expect(claimsCard(text), text).toBe(false);
+  });
+});
+
+describe('바꿨다는 말', () => {
+  it('바꾸라는 말에 바꿨다고 한 답만 잡는다', () => {
+    for (const [said, reply] of [['1,450원으로 올려 줘', '1,450원으로 바꿨어요.'], ['알림 꺼 줘', '알림을 껐어요'], ['시간 바꿔 줘', '네, 10시로 고쳐 뒀어요.'], ['응', '1,450원으로 변경했습니다']]) expect(claimsChange(reply!, said!), reply).toBe(true);
+  });
+
+  it('정상 답은 두고 본다', () => {
+    for (const [said, reply] of [
+      ['아까 그거 바꿨어?', '네, 아까 1,450원으로 바꿨어요.'],
+      ['그 가게 요즘 어때?', '가게가 영업시간을 바꿨어요.'],
+      ['1,450원으로 올려 줘', '바꾸지 못했어요. 어느 것을 바꿀까요?'],
+      ['알림 꺼 줘', '끄면 알려 드릴게요.'],
+      ['환율 알림 올려 줘', '환율이 바뀌었어요.'],
+      ['문구 바꿔 줘', '「알림을 껐어요」라고 적으면 돼요.'],
+      ['일 좀 시켜 줘', '일을 시켰어요.'],
+    ]) expect(claimsChange(reply!, said!), reply).toBe(false);
   });
 });

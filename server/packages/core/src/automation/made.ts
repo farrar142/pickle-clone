@@ -89,7 +89,7 @@ export async function createAndAnnounce(deps: FeatureDeps, input: NewAutomation 
 }
 
 const pendingOf = sql`${pendingActions.payload} ? 'automation'`;
-const without = sql`${pendingActions.payload} - 'automation'`;
+const without = sql`${pendingActions.payload} - 'automation' - 'more'`;
 
 /** [provider] 의 열린 연결 카드에 맡긴 부탁을 꺼낸다. 꺼낸 것은 카드에서 지워 한 번만 만든다. */
 export async function takePending(deps: FeatureDeps, userId: string, provider: ConnectProvider): Promise<PendingAutomation[]> {
@@ -102,7 +102,12 @@ export async function takePending(deps: FeatureDeps, userId: string, provider: C
       .for('update');
     if (rows.length === 0) return [];
     await tx.update(pendingActions).set({ payload: without }).where(inArray(pendingActions.id, rows.map((r) => r.id)));
-    return rows.map((r) => (r.payload as { automation: PendingAutomation }).automation).filter((p) => Date.parse(p.until) > deps.now().getTime());
+    return rows
+      .flatMap((r) => {
+        const { automation, more = [] } = r.payload as { automation: PendingAutomation; more?: PendingAutomation[] };
+        return [...more, automation];
+      })
+      .filter((p) => Date.parse(p.until) > deps.now().getTime());
   });
 }
 
