@@ -80,6 +80,8 @@ export async function insertCard(
     | { peerErrandId: string; taskId?: never; actionId?: never; briefingRunId?: never }
     | { actionId: string; taskId?: never; peerErrandId?: never; briefingRunId?: never }
     | { briefingRunId: string; taskId?: never; peerErrandId?: never; actionId?: never }
+    /** 화면 카드(`screen-card`)만 주인이 없다. */
+    | { taskId?: never; peerErrandId?: never; actionId?: never; briefingRunId?: never }
   ),
 ): Promise<{ card: CreatedCard; envs: Envelope[] }> {
   const cardId = randomUUID();

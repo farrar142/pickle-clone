@@ -4,8 +4,8 @@ import type { VaultFillInput } from '@pickle/agent';
 import { BrowserToolError, type ToolOutcome, type VaultComputer } from '@pickle/computer';
 import { permissionRequests, tasks, vaultCardSites, vaultItems, vaultKeys, vaultOneTime, type Db } from '@pickle/db';
 import { cardSiteBindBytes, itemBindBytes, VaultError, verifyVaultSignature, type ReleaseField, type ReleaseSource, type SecretVault, type VaultRecord } from '@pickle/vault';
-import { covered, purchaseApproval } from './purchase.js';
-import { accessState, CARD_REJECTED_TEXT, type InputRequest } from './vaultInput.js';
+import { covered, purchaseApproval } from '@pickle/core/purchase/purchase.js';
+import { accessState, CARD_REJECTED_TEXT, type InputRequest } from '@pickle/core/purchase/vaultInput.js';
 
 /** 「2초 뒤 한 번 더」. 시험에서 당긴다. */
 export const VAULT_RETRY_MS = 2_000;

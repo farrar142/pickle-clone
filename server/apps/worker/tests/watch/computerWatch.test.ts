@@ -9,10 +9,10 @@ import { createAutomation, pullAutomation, updateAutomation } from '@pickle/even
 import { loadConnectSettings, type WebTrigger } from '@pickle/protocol';
 import { itemBindBytes } from '@pickle/vault';
 import { deviceKeys, fakeRecord, FakeSecretVault, signed } from '@pickle/vault/testing';
-import { runAutomationJob, sweepAutomations } from '../../src/automation/engine.js';
-import { resumeAfterLogin } from '../../src/automation/login.js';
+import { runAutomationJob, sweepAutomations } from '@pickle/core/automation/engine.js';
+import { resumeAfterLogin } from '@pickle/core/automation/login.js';
 import type { ComputerProvider, ComputerSession } from '../../src/computer/computer.js';
-import { runAutomationJob as runJob, type Features } from '../../src/base/feature.js';
+import { runAutomationJob as runJob, type Features } from '@pickle/core/base/feature.js';
 import { sweepOrphanComputers } from '../../src/run/recovery.js';
 import { scheduleSeat } from '../../src/run/slots.js';
 import { runWatchJob, WATCH_RUNS_PER_DAY } from '../../src/watch/computerCheck.js';

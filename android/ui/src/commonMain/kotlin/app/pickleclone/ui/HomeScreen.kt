@@ -1,5 +1,6 @@
 package app.pickleclone.ui
 
+import androidx.compose.ui.platform.LocalUriHandler
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.drop
@@ -128,6 +129,35 @@ fun ChatHomeScreen(
     // 키 일 때문에 다시 로그인한 사람은 키 설정을 닫으면 보던 「나의 피클」 화면으로 돌아간다.
     var myPage by remember { mutableStateOf<String?>(null) }
     var myStart by rememberSaveable { mutableStateOf<String?>(null) }
+    var contactsStart by remember { mutableStateOf<AppScreen?>(null) }
+    val feedbackEmail = LocalFeedbackEmail.current
+    val uris = LocalUriHandler.current
+    val display = LocalDisplay.current
+    val screens = buildSet {
+        if (LocalContacts.current != null) addAll(listOf(AppScreen.Contacts, AppScreen.ContactAdd, AppScreen.Invite))
+        if (NotYet.Notifications !in LocalNotYet.current) add(AppScreen.Notifications)
+        if (display != null) add(AppScreen.Display)
+        if (feedbackEmail != null) add(AppScreen.Feedback)
+    }
+    val openScreen: (AppScreen) -> Unit = { screen ->
+        when (screen) {
+            AppScreen.Contacts, AppScreen.ContactAdd, AppScreen.Invite -> {
+                contactsStart = screen
+                tab = MainTab.Contacts
+            }
+            AppScreen.Notifications -> {
+                myStart = MY_NOTIFICATIONS_PAGE
+                tab = MainTab.My
+            }
+            AppScreen.Display -> {
+                myStart = MY_DISPLAY_PAGE
+                tab = MainTab.My
+            }
+            AppScreen.Feedback -> feedbackEmail?.let { runCatching { uris.openUri(feedbackUri(it)) } }
+            // 아직 만들지 않은 화면은 [screens] 에 없어 단추가 없다.
+            else -> Unit
+        }
+    }
     var sawSetup by remember { mutableStateOf(false) }
     var leaving by remember { mutableStateOf(false) }
     val setupOpen = cards.vault?.setupOpen?.collectAsState()?.value == true
@@ -154,11 +184,11 @@ fun ChatHomeScreen(
                 // 통화 걸기의 권한 런처는 채팅 탭에서만 산다. 다른 탭에 있는 동안 온 결과로 통화를 시작하지 않는다.
                 MainTab.Chat -> {
                     val startCall = rememberStartCall()
-                    ChatTab(pickleName, state, draft, { draft = it }, onSend, onChoose, onRetry, cards.copy(onOpenArtifact = archiveActions.onOpen), focusCardId, onCardFocused, onLoadOlder, onProfile = if (ready.schedules) ({ profile = true }) else null, startCall = startCall.takeIf { callsEnabled }, banner = { CollapsedCallCard() }, bubbleExtras = { ChatBubbleExtras(it) })
+                    ChatTab(pickleName, state, draft, { draft = it }, onSend, onChoose, onRetry, cards.copy(onOpenArtifact = archiveActions.onOpen, screens = screens, onOpenScreen = openScreen), focusCardId, onCardFocused, onLoadOlder, onProfile = if (ready.schedules) ({ profile = true }) else null, startCall = startCall.takeIf { callsEnabled }, banner = { CollapsedCallCard() }, bubbleExtras = { ChatBubbleExtras(it) })
                 }
                 MainTab.Archive -> ArchiveTab(archive, archiveActions)
                 MainTab.Explore -> if (ready.explore) ExploreTab(tab.label, pickleName ?: appName(), onOpenChat = { tab = MainTab.Chat }) else EmptyState(tab.label, Res.string.empty_explore)
-                MainTab.Contacts -> CompositionLocalProvider(LocalLeaveGuard provides leaveGuard) { ContactsTab(tab.label) }
+                MainTab.Contacts -> CompositionLocalProvider(LocalLeaveGuard provides leaveGuard) { ContactsTab(tab.label, contactsStart, onStarted = { contactsStart = null }) }
                 MainTab.My -> MyTab(onSignOut, loadDevices, notifications, pickleName ?: appName(), permission, vault = cards.vault, onTalk = {
                     if (draft.isBlank()) draft = example
                     tab = MainTab.Chat

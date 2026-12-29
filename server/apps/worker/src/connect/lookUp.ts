@@ -3,10 +3,10 @@ import { and, eq } from 'drizzle-orm';
 import { connections } from '@pickle/db';
 import { material } from '@pickle/agent';
 import { instantOf, wallTime } from '@pickle/protocol';
-import type { FeatureDeps } from '../base/feature.js';
-import { ConnectionClosed } from './google.js';
+import type { FeatureDeps } from '@pickle/core/base/feature.js';
+import { ConnectionClosed } from '@pickle/core/connect/google.js';
 import type { CalendarEvent, CheckableMail, MailMessage } from './mail.js';
-import { maskOutside, outsideLine } from './mask.js';
+import { maskOutside, outsideLine } from '@pickle/core/connect/mask.js';
 import { openCalendarSource, openMailSource } from './sources.js';
 
 export const MAIL_LIMIT = 10;

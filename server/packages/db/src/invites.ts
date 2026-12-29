@@ -5,7 +5,7 @@ import { invites, sessions } from './schema.js';
 
 /** 안 썼고, 취소하지 않았고, 만료 전인 초대. */
 export function usableInvite(now: Date) {
-  return and(isNull(invites.usedBy), isNull(invites.revokedAt), or(isNull(invites.expiresAt), gt(invites.expiresAt, now)));
+  return and(isNull(invites.usedAt), isNull(invites.revokedAt), or(isNull(invites.expiresAt), gt(invites.expiresAt, now)));
 }
 
 /** 가입은 만들어졌지만 그 계정이 한 번도 세션을 받지 못했다(로그인을 끝내지 못했다). */
@@ -65,7 +65,7 @@ export type InviteLookup = { status: 'ok'; id: string; inviterUserId: string | n
 export async function lookupInvite(db: DbExecutor, code: string, now = new Date()): Promise<InviteLookup> {
   const [row] = await db.select().from(invites).where(eq(invites.codeHash, hashInviteCode(code))).limit(1);
   if (!row) return { status: 'unknown' };
-  if (row.usedBy) {
+  if (row.usedAt) {
     const [open] = await db.select({ id: invites.id }).from(invites).where(and(eq(invites.id, row.id), unfinishedSignup));
     if (!open) return { status: 'used' };
   } else if (row.revokedAt || (row.expiresAt && row.expiresAt <= now)) return { status: 'closed' };

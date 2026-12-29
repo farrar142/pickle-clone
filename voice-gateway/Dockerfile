@@ -18,7 +18,7 @@ FROM base
 COPY --from=models /models /models
 COPY voice-gateway/pickle_voice pickle_voice
 COPY voice-gateway/measure_nonspeech.py ./
-COPY server/apps/worker/assets/silero_vad.onnx /app/server/apps/worker/assets/
+COPY server/apps/voice/assets/silero_vad.onnx /app/server/apps/voice/assets/
 ENV VOICE_ENGINE=cpu VOICE_STT_MODEL=/models/stt VOICE_TTS_MODEL=/models/tts VOICE_HOST=0.0.0.0 \
     HF_HUB_OFFLINE=1 HF_HUB_DISABLE_TELEMETRY=1 ORT_DISABLE_TELEMETRY=1 PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 USER nobody

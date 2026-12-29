@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { canTransition, isTerminal, type TaskStatus } from '../../src/task/taskState.js';
+import { canTransition, isTerminal, type TaskStatus } from '@pickle/core/task/taskState.js';
 
 const ALL: TaskStatus[] = ['queued', 'provisioning', 'running', 'awaiting_permission', 'succeeded', 'failed'];
 const ALLOWED = new Set(['queued>provisioning', 'queued>failed', 'queued>succeeded', 'provisioning>succeeded', 'provisioning>running', 'provisioning>failed', 'provisioning>queued', 'provisioning>awaiting_permission', 'running>succeeded', 'running>failed', 'running>awaiting_permission', 'running>queued', 'awaiting_permission>running', 'awaiting_permission>provisioning', 'awaiting_permission>succeeded', 'awaiting_permission>failed']);

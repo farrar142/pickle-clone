@@ -7,11 +7,11 @@ import { loadConnectSettings, NAVER_FLOW } from '@pickle/protocol';
 import { itemBindBytes } from '@pickle/vault';
 import { fakeRecord, FakeSecretVault } from '@pickle/vault/testing';
 import { DEV_IMAP_ACCOUNT, startDevImap, type DevImap } from '../../../api/src/dev/devImap.js';
-import { imapLogin, openNaverMail } from '../../src/connect/imap.js';
-import { linkFeature } from '../../src/automation/link.js';
+import { imapLogin, openNaverMail } from '@pickle/core/connect/imap.js';
+import { linkFeature } from '@pickle/core/automation/link.js';
 import { openMailSource } from '../../src/connect/sources.js';
 import { runSync } from '../../src/connect/sync.js';
-import type { FeatureDeps } from '../../src/base/feature.js';
+import type { FeatureDeps } from '@pickle/core/base/feature.js';
 import { scriptedRouter, textReply } from '../computerHelpers.js';
 import { createEnv, newSettingUser, type Env } from '../helpers.js';
 

@@ -6,9 +6,9 @@ import { cards, messages, permissionRequests, tasks, users } from '@pickle/db';
 import { clearPending, markPending, postMessage, type PermissionCardState, type TaskCardState } from '@pickle/events';
 import type { ModelRouter } from '@pickle/agent';
 import { TURN_FAILED_TEXT } from '@pickle/agent';
-import { interruptTask, sealTask } from '../../src/task/interrupt.js';
+import { interruptTask, sealTask } from '@pickle/core/task/interrupt.js';
 import { runTask } from '../../src/run/task.js';
-import { createTurnRunner } from '../../src/chat/turn.js';
+import { createTurnRunner } from '@pickle/core/chat/turn.js';
 import { deferred, FakeComputer, SEARCH, seedTask, textReply, toolReply } from '../computerHelpers.js';
 import { createEnv, newSettingUser, type Env } from '../helpers.js';
 

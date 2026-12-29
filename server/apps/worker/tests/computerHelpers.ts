@@ -5,7 +5,7 @@ import { eq } from 'drizzle-orm';
 import { tasks, type Db } from '@pickle/db';
 import { storedSaver } from '../src/run/graph/saver.js';
 import { fromChannels } from '../src/run/loop/state.js';
-import type { ResumeState } from '../src/task/permission.js';
+import type { ResumeState } from '@pickle/core/task/permission.js';
 import { createTaskCard, type TaskCardState } from '@pickle/events';
 import type { Handoff } from '../src/run/task.js';
 import { withoutNow, type Env } from './helpers.js';

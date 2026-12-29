@@ -12,8 +12,8 @@ import { DEV_LLM_API_KEY, startDevLlm } from '../../../api/src/dev/devLlm.js';
 import { bearer, createHarness, newSession, type Harness, type Session } from '../../../api/tests/helpers.js';
 import { syncPeerCards } from '../../src/peer/cards.js';
 import { runPeerTurn } from '../../src/peer/engine.js';
-import { createSpeaker } from '../../src/peer/speaker.js';
-import { createTurnRunner } from '../../src/chat/turn.js';
+import { createSpeaker } from '@pickle/core/peer/speaker.js';
+import { createTurnRunner } from '@pickle/core/chat/turn.js';
 
 const due: string[] = [];
 const changes: PeerChange[] = [];

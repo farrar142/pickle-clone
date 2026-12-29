@@ -7,11 +7,11 @@ import { postMessage, removeAutomation, removeSchedule } from '@pickle/events';
 import { loadConnectSettings } from '@pickle/protocol';
 import { automationFeature } from '../../src/automation/feature.js';
 import { mailWatcher } from '../../src/automation/mail.js';
-import type { Features } from '../../src/base/feature.js';
-import { onlyOneRequest } from '../../src/base/oneRequest.js';
-import { asksList, NONE_TEXT, scheduledListFeature } from '../../src/chat/scheduledList.js';
-import { scheduleToolsFeature } from '../../src/schedule/tools.js';
-import { createTurnRunner } from '../../src/chat/turn.js';
+import type { Features } from '@pickle/core/base/feature.js';
+import { onlyOneRequest } from '@pickle/core/base/oneRequest.js';
+import { asksList, NONE_TEXT, scheduledListFeature } from '@pickle/core/chat/scheduledList.js';
+import { scheduleToolsFeature } from '@pickle/core/schedule/tools.js';
+import { createTurnRunner } from '@pickle/core/chat/turn.js';
 import { scriptedRouter, textReply, toolReply } from '../computerHelpers.js';
 import { createEnv, newSettingUser, type Env } from '../helpers.js';
 

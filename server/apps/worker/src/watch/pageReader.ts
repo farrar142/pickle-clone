@@ -1,8 +1,8 @@
 // 페이지 열기 어댑터(명세 11 §16): 글만 받아서는 볼 수 없는 페이지를 작업 컴퓨터로 연다. 구현은 `computerReader.ts`.
 // 없으면 지켜보기는 그런 페이지를 「볼 수 없음」으로 멈춘다.
 import type { AutomationPausedReason, AutomationWaiting } from '@pickle/protocol';
-import type { AutomationRow } from '../base/automationContract.js';
-import type { FeatureDeps } from '../base/feature.js';
+import type { AutomationRow } from '@pickle/core/base/automationContract.js';
+import type { FeatureDeps } from '@pickle/core/base/feature.js';
 
 export type PageRead =
   /** `body` 는 HTML 이나 글. `url` 은 마지막 주소. */

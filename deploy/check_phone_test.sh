@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# deploy/check-phone.sh 시험 — docker·openssl·iptables·firewall-cmd·nft·sudo 는 목. LiveKit·DB 판정은 server/apps/worker/tests/voice/phoneCheck.test.ts.
+# deploy/check-phone.sh 시험 — docker·openssl·iptables·firewall-cmd·nft·sudo 는 목. LiveKit·DB 판정은 server/apps/voice/tests/phoneCheck.test.ts.
 #   bash deploy/check_phone_test.sh
 set -uo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"

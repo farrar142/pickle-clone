@@ -11,7 +11,7 @@
     "typecheck": "pnpm build && pnpm -r --no-sort typecheck",
     "test": "pnpm -r test",
     "build": "pnpm -r build",
-    "test:sip-e2e": "sh scripts/build-deps.sh '@pickle/*' && pnpm --filter @pickle/worker exec vitest run tests/voice/sip.e2e.test.ts",
+    "test:sip-e2e": "sh scripts/build-deps.sh '@pickle/*' && pnpm --filter @pickle/voice-agent exec vitest run tests/sip.e2e.test.ts",
     "test:vault-e2e": "sh scripts/build-deps.sh '@pickle/*' && pnpm --filter @pickle/vault exec vitest run tests/device.test.ts && pnpm --filter @pickle/worker exec vitest run tests/vault.e2e.test.ts tests/vaultPay.e2e.test.ts tests/devLlmVault.e2e.test.ts --no-file-parallelism",
     "dev:up": "docker compose up -d --wait",
     "dev:down": "docker compose down",

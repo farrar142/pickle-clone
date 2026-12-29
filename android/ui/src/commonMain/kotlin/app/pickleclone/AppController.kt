@@ -337,6 +337,9 @@ class AppController(
     /** 로그인된 기기 목록. 못 받으면 null. */
     suspend fun devices(): List<LoggedInDevice>? = (sessions.authorized { api.devices(it) } as? ApiResult.Ok)?.value?.items
 
+    /** 「의견 보내기」 받는 주소. 서버에 없거나 못 받으면 null. */
+    suspend fun feedbackEmail(): String? = (sessions.authorized { api.me(it) } as? ApiResult.Ok)?.value?.feedbackEmail
+
     /** 「작업 끝」 알림이 켜져 있는가. 못 받으면 null. */
     suspend fun notifyTaskDone(): Boolean? = (sessions.authorized { api.me(it) } as? ApiResult.Ok)?.value?.settings?.notifyTaskDone
 

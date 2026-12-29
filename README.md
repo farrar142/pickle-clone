@@ -120,7 +120,7 @@ sequenceDiagram
 | `iosApp/` | 아이폰 앱. 지금은 시뮬레이터에서 로그인·온보딩·대화·카드·승인·통화·보관함·연락처·PC 까지 된다 | Swift, Compose Multiplatform |
 | `server/apps/api` | 로그인, 메시지 받기, 실시간 전송 | TypeScript, Fastify, WebSocket |
 | `server/apps/worker` | 대화 차례, 작업 그래프, 예약·자동화, 모델 호출 | LangGraph, BullMQ, Vercel AI SDK |
-| `server/apps/worker/src/voice` | 통화의 음성 에이전트(`voice` 컨테이너) | LiveKit |
+| `server/apps/voice` | 통화의 음성 에이전트(`voice` 컨테이너) | LiveKit |
 | `server/apps/fetcher` | 지켜보는 웹 페이지의 글을 브라우저 없이 가져오기 | TypeScript |
 | `server/apps/launcher` | 작업 컴퓨터 컨테이너 만들기·지우기 | Docker API |
 | `server/apps/live` | 작업 컴퓨터 화면을 폰으로 스트리밍 | neko, WebRTC |
@@ -221,9 +221,11 @@ MAIL_USER=<메일 주소>
 MAIL_PASSWORD=<앱 비밀번호>
 
 ANTHROPIC_API_KEY=<내 키>
+
+FEEDBACK_EMAIL=<의견 받을 메일 주소>
 ```
 
-`MAIL_PRESET` 마다 필요한 값은 [`.env.example`](.env.example) 의 `MAIL_*` 에 있다. 값이 빠졌으면 `start.sh` 가 무엇을 넣어야 하는지 알려 주고 멈춘다. 모델을 바꾸려면 [키와 계정](docs/keys.md#모델)의 값을 대신 넣는다.
+`MAIL_PRESET` 마다 필요한 값은 [`.env.example`](.env.example) 의 `MAIL_*` 에 있다. 값이 빠졌으면 `start.sh` 가 무엇을 넣어야 하는지 알려 주고 멈춘다. 모델을 바꾸려면 [키와 계정](docs/keys.md#모델)의 값을 대신 넣는다. `FEEDBACK_EMAIL` 은 앱의 「의견 보내기」가 여는 메일의 받는 사람이다. 비우면 메뉴가 없고, 바꿔도 앱은 다시 빌드하지 않는다.
 
 아래 기능은 `start.sh` 가 켜지 않는다. 쓰려면 `.env` 에 더한다.
 
@@ -402,7 +404,7 @@ CLAUDE_CODE_OAUTH_TOKEN=<값>
 
 1. [`docker-compose.prod.yml`](docker-compose.prod.yml)과 [`start.sh`](start.sh): 무엇이 함께 실행되고 어떻게 배포하는지
 2. `server/apps/api`: 앱의 메시지가 들어오는 곳
-3. `server/apps/worker/src`: 대화 차례(`turn.ts`)에서 작업(`task.ts`)으로. 작업 그래프는 `graph/`, 단계마다 하는 일은 `loop/`
+3. 대화 차례(`server/packages/core/src/chat/turn.ts`)에서 작업(`server/apps/worker/src/run/task.ts`)으로. 작업 그래프는 `run/graph/`, 단계마다 하는 일은 `run/loop/`
 4. `server/packages/agent`: 모델에게 주는 지시와 도구
 5. `android/app`: 화면
 6. `pc/agent`: PC 에서의 판정과 실행

@@ -3,12 +3,12 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { messages, scheduleRuns, schedules, tasks, users } from '@pickle/db';
 import { postMessage } from '@pickle/events';
 import { loadConnectSettings } from '@pickle/protocol';
-import type { Features } from '../../src/base/feature.js';
-import { historyMarks, markTask } from '../../src/base/marks.js';
-import { createRunTaskTx } from '../../src/schedule/taskRun.js';
-import { scheduleToolsFeature } from '../../src/schedule/tools.js';
+import type { Features } from '@pickle/core/base/feature.js';
+import { historyMarks, markTask } from '@pickle/core/base/marks.js';
+import { createRunTaskTx } from '@pickle/core/schedule/taskRun.js';
+import { scheduleToolsFeature } from '@pickle/core/schedule/tools.js';
 import { runTask } from '../../src/run/task.js';
-import { createTurnRunner } from '../../src/chat/turn.js';
+import { createTurnRunner } from '@pickle/core/chat/turn.js';
 import { FakeComputer, scriptedRouter, seedTask, textReply, toolReply } from '../computerHelpers.js';
 import { createEnv, newSettingUser, type Env } from '../helpers.js';
 

@@ -1,6 +1,6 @@
 import { loadMailConfig, type MailConfig } from './mail/config.js';
 import { PLACEHOLDER_BASE_URL } from './placeholderUrl.js';
-import { LOGIN_METHODS, TAKEOVER_DEFAULTS, type LoginMethod } from '@pickle/protocol';
+import { LOGIN_METHODS, parseFeedbackEmail, TAKEOVER_DEFAULTS, type LoginMethod } from '@pickle/protocol';
 import { loadOidcProviders, type OidcProvider } from './oidcConfig.js';
 
 export interface Config {
@@ -8,6 +8,8 @@ export interface Config {
   /** 외부 OIDC 발급자들. `oidc` 를 끄면 비어 있다. */
   oidc: OidcProvider[];
   sessionJwtSecret: string;
+  /** 번호 연락처를 잠그는 키. 없으면 번호 연락처를 켜지 않는다(명세 15 §6). */
+  phonebookKey: string | null;
   accessTokenTtlSeconds: number;
   refreshTokenTtlSeconds: number;
   /** 직전 갱신 토큰을 한 번 더 받아 주는 시간(동시 갱신 대비). */
@@ -48,6 +50,8 @@ export interface Config {
   pcScreenUserIds?: string[];
   /** 이보다 낮은 PC 프로그램은 받지 않는다. 비면 다 받는다. */
   pcMinAgentVersion: string;
+  /** 앱의 「의견 보내기」가 메일을 보낼 주소(명세 16 §10). 비면 그 줄이 없다. */
+  feedbackEmail?: string | null;
 }
 
 export interface LiveConfig {
@@ -133,6 +137,14 @@ function loadIosDevAppScheme(env: NodeJS.ProcessEnv): string | null {
   return scheme;
 }
 
+export function loadFeedbackEmail(env: NodeJS.ProcessEnv): string | null {
+  const raw = env.FEEDBACK_EMAIL?.trim();
+  if (!raw) return null;
+  const email = parseFeedbackEmail(raw);
+  if (!email) console.warn('[api] 「의견 보내기」를 끈다 — FEEDBACK_EMAIL 이 메일 주소가 아니다');
+  return email;
+}
+
 export const isPcUser = (config: Config, userId: string): boolean => config.pcUserIds.includes('*') || config.pcUserIds.includes(userId);
 
 export const isPcScreenUser = (config: Config, userId: string): boolean =>
@@ -149,6 +161,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     publicBaseUrl,
     oidc: hasOidc ? loadOidcProviders(env, publicBaseUrl) : [],
     sessionJwtSecret: required(env, 'SESSION_JWT_SECRET'),
+    phonebookKey: env.PHONEBOOK_KEY?.trim() || null,
     accessTokenTtlSeconds: int(env, 'ACCESS_TOKEN_TTL_SECONDS', 900),
     refreshTokenTtlSeconds: int(env, 'REFRESH_TOKEN_TTL_SECONDS', 2592000),
     refreshGraceSeconds: int(env, 'REFRESH_GRACE_SECONDS', 10),
@@ -173,5 +186,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     pcUserIds: list(env.PC_USER_IDS),
     pcScreenUserIds: list(env.PC_SCREEN_USER_IDS),
     pcMinAgentVersion: env.PC_MIN_AGENT_VERSION?.trim() ?? '',
+    feedbackEmail: loadFeedbackEmail(env),
   };
 }

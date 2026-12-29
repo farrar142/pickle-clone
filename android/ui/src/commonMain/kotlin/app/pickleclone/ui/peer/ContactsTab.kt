@@ -1,5 +1,6 @@
 package app.pickleclone.ui.peer
 
+import app.pickleclone.ui.AppScreen
 import app.pickleclone.ui.NotYet
 import app.pickleclone.ui.resources.not_yet_ios
 import app.pickleclone.ui.LocalNotYet
@@ -18,6 +19,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -28,6 +30,8 @@ import app.pickleclone.designsystem.InitialAvatar
 import app.pickleclone.designsystem.ListRow
 import app.pickleclone.designsystem.PickleIcons
 import app.pickleclone.designsystem.PickleTheme
+import app.pickleclone.designsystem.SectionTitle
+import app.pickleclone.protocol.PhonebookEntry
 import app.pickleclone.designsystem.Text
 import app.pickleclone.protocol.Contacts
 import app.pickleclone.ui.EmptyState
@@ -42,6 +46,10 @@ import app.pickleclone.ui.resources.contacts_failed
 import app.pickleclone.ui.resources.empty_contacts
 import app.pickleclone.ui.resources.invite_link_title
 import app.pickleclone.ui.resources.peer_inbox
+import app.pickleclone.ui.resources.phonebook_add
+import app.pickleclone.ui.resources.phonebook_edit
+import app.pickleclone.ui.resources.phonebook_numbers
+import app.pickleclone.ui.resources.phonebook_title
 import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
 import org.jetbrains.compose.resources.StringResource
@@ -52,10 +60,19 @@ private const val INVITE = "invite"
 private const val CONFIRM = "confirm:"
 private const val DETAIL = "detail:"
 private const val ERRAND = "errand:"
+private const val PHONEBOOK = "phonebook"
+private const val NUMBER_NEW = "number"
+private const val NUMBER = "number:"
+private const val NUMBER_EDIT = "number-edit:"
 
 /** 연락처 탭(명세 05 §10). 서버에 연락처 주소가 아직 없으면 「준비 중이에요」. */
 @Composable
-fun ContactsTab(title: StringResource) {
+fun ContactsTab(
+    title: StringResource,
+    /** 화면 카드에서 왔으면 그곳을 연다. 연 뒤 [onStarted] 를 부른다. */
+    start: AppScreen? = null,
+    onStarted: () -> Unit = {},
+) {
     val ui = LocalContacts.current ?: return EmptyState(title, if (NotYet.Contacts in LocalNotYet.current) Res.string.not_yet_ios else Res.string.empty_contacts)
     val screens = LocalPeerTalkScreens.current
     val guard = LocalLeaveGuard.current
@@ -69,6 +86,19 @@ fun ContactsTab(title: StringResource) {
             ui.onContactLinkShown()
         }
     }
+    // 연락처·추가·초대 화면에 머무는 동안 권한이 켜지면 한 번 불러온다.
+    val phonebook = ui.phonebook
+    val numbers = phonebook?.let { rememberPhonebook(it) }
+    var editing by remember { mutableStateOf<PhonebookEntry?>(null) }
+    LaunchedEffect(start) {
+        if (start == null) return@LaunchedEffect
+        stack = when (start) {
+            AppScreen.ContactAdd -> arrayListOf(ADD)
+            AppScreen.Invite -> arrayListOf(INVITE)
+            else -> arrayListOf()
+        }
+        onStarted()
+    }
     val page = stack.lastOrNull()
     BackHandler(enabled = page != null) { guard.tryLeave(pop) }
     when {
@@ -78,8 +108,34 @@ fun ContactsTab(title: StringResource) {
             onAdd = { push(ADD) },
             onInbox = screens.inbox?.let { { push(INBOX) } },
             onContact = { push(DETAIL + it) },
+            numbers = numbers?.value?.items.orEmpty(),
+            onNumber = { push(NUMBER + it) },
         )
-        page == ADD -> PeerPage(stringResource(Res.string.contact_add), pop) { AddContact(ui, onInvite = { push(INVITE) }) { push(CONFIRM + it) } }
+        page == ADD -> PeerPage(stringResource(Res.string.contact_add), pop) {
+            val served = numbers?.value != null
+            AddContact(
+                ui,
+                onInvite = { push(INVITE) },
+                onPhonebook = if (served) ({ push(PHONEBOOK) }) else null,
+                onNumber = if (served) ({ push(NUMBER_NEW) }) else null,
+            ) { push(CONFIRM + it) }
+        }
+        page == PHONEBOOK -> PeerPage(stringResource(Res.string.phonebook_title), pop) { if (phonebook != null && numbers != null) PhonebookPage(phonebook, numbers) }
+        page == NUMBER_NEW -> PeerPage(stringResource(Res.string.phonebook_add), pop) {
+            if (phonebook != null) PhonebookForm(phonebook, null) { numbers?.reload?.invoke(); stack = ArrayList() }
+        }
+        page.startsWith(NUMBER) -> PeerPage(stringResource(Res.string.phonebook_numbers), pop) {
+            if (phonebook != null) PhonebookPerson(
+                phonebook,
+                page.removePrefix(NUMBER),
+                onEdit = { editing = it; push(NUMBER_EDIT + it.id) },
+                onDeleted = { numbers?.reload?.invoke(); pop() },
+            )
+        }
+        page.startsWith(NUMBER_EDIT) -> PeerPage(stringResource(Res.string.phonebook_edit), pop) {
+            val entry = editing?.takeIf { it.id == page.removePrefix(NUMBER_EDIT) }
+            if (phonebook != null && entry != null) PhonebookForm(phonebook, entry) { numbers?.reload?.invoke(); pop() }
+        }
         page == INVITE -> PeerPage(stringResource(Res.string.invite_link_title), pop) { InviteLinksPage(ui) }
         page.startsWith(CONFIRM) -> PeerPage(stringResource(Res.string.contact_confirm), pop) {
             ConfirmContact(ui, page.removePrefix(CONFIRM)) { stack = ArrayList() }
@@ -97,7 +153,15 @@ fun ContactsTab(title: StringResource) {
 }
 
 @Composable
-private fun ContactList(ui: ContactsUi, title: StringResource, onAdd: () -> Unit, onInbox: (() -> Unit)?, onContact: (String) -> Unit) {
+private fun ContactList(
+    ui: ContactsUi,
+    title: StringResource,
+    onAdd: () -> Unit,
+    onInbox: (() -> Unit)?,
+    onContact: (String) -> Unit,
+    numbers: List<PhonebookEntry>,
+    onNumber: (String) -> Unit,
+) {
     val loader = rememberLoad<Contacts>(Unit) { ui.service.contacts() }
     if (loader.state is Load.Missing) return EmptyState(title, Res.string.empty_contacts)
     // 아직 안 본 것만: 받은 요청과 넣어 두지 않은 전화 기록.
@@ -143,6 +207,8 @@ private fun ContactList(ui: ContactsUi, title: StringResource, onAdd: () -> Unit
                     )
                 }
                 item { add() }
+                if (numbers.isNotEmpty()) item { SectionTitle(stringResource(Res.string.phonebook_numbers)) }
+                items(numbers, key = { "number:${it.id}" }) { entry -> PhonebookRow(entry) { onNumber(entry.id) } }
             }
         }
     }

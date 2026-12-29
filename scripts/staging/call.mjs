@@ -1,11 +1,11 @@
 // 통화 확인(#524 일부): 실제 LiveKit·음성 게이트웨이를 거쳐 한 통화를 한다. 마이크 없는 `say` 를 먼저,
 // 소리 파일(`call.wav`, 합성음)을 다음에 보내 어디서 끊겼는지 가른다. 가짜 모델 앞에서만 돈다.
 import { readFile } from 'node:fs/promises';
-import { PHRASES } from '../../server/apps/worker/dist/voice/conversation.js';
-import { GIVE_UP_TEXT } from '../../server/apps/worker/dist/voice/turn.js';
+import { PHRASES } from '../../server/apps/voice/dist/conversation.js';
+import { GIVE_UP_TEXT } from '../../server/apps/voice/dist/turn.js';
 
-/** 네이티브 모듈은 worker 의 것을 쓴다(glibc 에서만 돈다). */
-const RTC = '../../server/apps/worker/node_modules/@livekit/rtc-node/dist';
+/** 네이티브 모듈은 voice 앱의 것을 쓴다(glibc 에서만 돈다). */
+const RTC = '../../server/apps/voice/node_modules/@livekit/rtc-node/dist';
 const RATE = 16_000;
 const FRAME = RATE / 100;
 /** 말 끝을 알아채게 뒤에 붙여 보내는 무음. */

@@ -9,7 +9,7 @@ case "$role" in
   api) exec node /app/server/apps/api/dist/main.js ;;
   worker) exec node /app/server/apps/worker/dist/main.js ;;
   launcher) exec node /app/server/apps/launcher/dist/main.js ;;
-  voice) exec node /app/server/apps/worker/dist/voice/main.js ;;
+  voice) exec node /app/server/apps/voice/dist/main.js ;;
   vault-gate) exec node /app/server/apps/vault-gate/dist/main.js ;;
   live) exec node /app/server/apps/live/dist/main.js ;;
   fetcher) exec node /app/server/apps/fetcher/dist/main.js ;;
