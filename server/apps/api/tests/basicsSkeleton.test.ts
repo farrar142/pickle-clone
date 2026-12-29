@@ -12,8 +12,6 @@ const UNBUILT = [
 
   // D
   'DELETE /v1/me',
-
-  // E
 ];
 
 let h: Harness;
