@@ -35,6 +35,12 @@ export function registerPhoneInboundRoutes(app: FastifyInstance, ctx: AppContext
         return reply.status(401).send();
       }
       if (!join) return reply.status(204).send();
+      // 트렁크는 번호를 가리지 않는다. 우리 번호로 걸려 온 것만 받는다.
+      if (normalizePhoneNumber(join.called) !== phoneSip.number) {
+        await rooms.deleteRoom(join.room);
+        req.log.warn({ event: 'phone_inbound', decision: 'not_ours', header: join.called !== '' }, '걸어 온 전화');
+        return reply.status(204).send();
+      }
       const number = normalizePhoneNumber(join.caller);
       const at = new Date(now());
       const decision = await acceptInbound(

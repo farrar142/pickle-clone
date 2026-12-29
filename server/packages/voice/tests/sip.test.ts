@@ -75,11 +75,21 @@ describe('ensureInbound', () => {
     return { client: client as never, trunks, rules };
   }
 
+  it('이미 있는 트렁크의 numbers 도 비운다', async () => {
+    const { client, trunks } = server();
+    trunks.push({ sipTrunkId: 't1', name: 'pickle-inbound', numbers: [sip.number] });
+    const updated: Array<{ numbers: string[] }> = [];
+    Object.assign(client, { updateSipInboundTrunk: async (_: string, trunk: { numbers: string[] }) => void updated.push(trunk) });
+    await ensureInbound(client, carrier, sip);
+    expect(updated.map((t) => t.numbers)).toEqual([[]]);
+  });
+
   it('여러 번 해도 트렁크와 rule 은 하나이고, 인증서가 없으면 지운다', async () => {
     const { client, trunks, rules } = server();
     await ensureInbound(client, carrier, sip);
     await ensureInbound(client, carrier, sip);
-    expect(trunks).toMatchObject([{ allowedAddresses: sip.allowedAddresses, headersToAttributes: { 'X-KAT-CallId': 'phone.callId' } }]);
+    // To 가 번호와 글자까지 같지 않아도 받도록 numbers 는 비우고 주소로만 막는다.
+    expect(trunks).toMatchObject([{ numbers: [], allowedAddresses: sip.allowedAddresses, headersToAttributes: { 'X-KAT-CallId': 'phone.callId' } }]);
     expect(rules).toMatchObject([{ rule: { type: 'callee', roomPrefix: 'phone-in', randomize: true }, hidePhoneNumber: false, trunkIds: ['t1'] }]);
     await ensureInbound(client, carrier, { ...sip, inboundTls: null });
     expect([trunks, rules]).toEqual([[], []]);

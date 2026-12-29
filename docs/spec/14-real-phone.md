@@ -402,6 +402,7 @@ flowchart TD
 
 - api 는 서명을 확인한 LiveKit `participant_joined`(SIP 참가자)를 받아 자리와 한도를 잡고 voice 큐에 넣는다. 이때 전화는 아직 울리는 중이다. 같은 SIP call id 의 webhook 이 다시 와도 자리·장부·작업은 하나다.
 - 상대 번호는 From(번호 표시 제한은 `anonymous`), 걸려 온 070 번호는 `X-KAT-To`, 업체 통화 id 는 `X-KAT-CallId` 헤더다. 두 헤더는 트렁크의 `headers_to_attributes` 로 참가자 속성에 옮기고, `sip_call_id` 에는 업체 통화 id 를 적는다.
+- 수신 트렁크의 `numbers` 는 비우고 `allowed_addresses` 로만 막는다. `numbers` 는 INVITE 의 To 와 글자째 견줘, `+82` 꼴이거나 업체에 적은 URI 에 사용자 이름이 있으면 404 가 된다. api 는 `X-KAT-To` 가 `PHONE_SIP_NUMBER` 가 아니면(헤더가 없어도) 방을 지우고 `phone_inbound` `not_ours` 를 남긴다.
 - 업체의 울림은 30초다. 그 안에 응답하지 못하면 걸어 온 쪽이 끊기므로 dispatch 의 ringing timeout 은 30초보다 짧게 둔다.
 - voice 가 방에 들어가 소리 트랙을 내야 LiveKit SIP 이 응답(200 OK)한다. dispatch 의 ringing timeout 안에 못 내면 486 으로 끝나고 잡은 자리와 장부를 푼다. 첫 문장과 3분 한도는 `sip.callStatus = active` 부터다.
 - 첫 문장: 「안녕하세요, AI 비서예요. 통화 내용은 글로 남아요. 전하실 말씀을 해 주세요.」
@@ -671,7 +672,7 @@ flowchart LR
 | 내 전화번호 | 지우거나 계정을 지울 때까지 |
 | 사용 장부, 차단 목록 | 번호 원문과 사용자 없이 남는다 |
 
-- 로그에는 번호, 이름, 용건, 통화 글을 남기지 않는다. SIP 서비스의 로그 수준도 번호가 찍히지 않게 두고, 찍히면 컨테이너 로그 보관을 짧게 한다.
+- 로그에는 번호, 이름, 용건, 통화 글을 남기지 않는다. livekit-sip 은 오류와 INVITE 를 거절한 까닭만 내고, 번호와 `sip:`·`tel:` 주소의 사용자 부분을 지운다. 찍히면 컨테이너 로그 보관을 짧게 한다.
 - 계정을 지우면 통화 기록과 「내 번호」, 그 사용자의 걸어 온 전화를 지운다.
 - 상대의 말은 STT 와 모델 제공자에게 간다. 지금의 음성 통화와 같은 경로다.
 - 회선 업체도 발신·수신 기록을 따로 보관한다(업체 정책). 앱에서 지워도 업체 기록은 지워지지 않는다. 개인정보 처리 안내에 업체를 적는다.

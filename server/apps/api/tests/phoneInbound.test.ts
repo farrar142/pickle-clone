@@ -69,8 +69,8 @@ const owner = async (number: string | null) => {
   return (await inboundRow(d.callId)).userId;
 };
 
-async function webhook(o: { sipCallId: string; room: string; from?: string; secret?: string }) {
-  const body = JSON.stringify({ event: 'participant_joined', room: { name: o.room }, participant: { identity: 'sip_x', kind: 'SIP', attributes: { 'phone.callId': o.sipCallId, 'sip.phoneNumber': o.from ?? NUMBER } } });
+async function webhook(o: { sipCallId: string; room: string; from?: string; secret?: string; to?: string }) {
+  const body = JSON.stringify({ event: 'participant_joined', room: { name: o.room }, participant: { identity: 'sip_x', kind: 'SIP', attributes: { 'phone.callId': o.sipCallId, 'phone.to': o.to ?? settings.phoneSip!.number, 'sip.phoneNumber': o.from ?? NUMBER } } });
   const token = await new SignJWT({ sha256: createHash('sha256').update(body).digest('base64') })
     .setProtectedHeader({ alg: 'HS256' })
     .setIssuer('k')
@@ -91,6 +91,16 @@ describe('webhook', () => {
     // 같은 통화 id 로 생긴 다른 방은 지운다.
     await webhook({ ...o, room: 'phone-in_b' });
     expect(deleted).toEqual(['phone-in_b']);
+  });
+
+  it('X-KAT-To 가 우리 번호가 아니면 받지 않는다', async () => {
+    for (const [i, to] of ['07099999999', '', 'frontdesk'].entries()) await webhook({ sipCallId: `other-${i}`, room: `phone-in_o${i}`, to });
+    expect(deleted).toEqual(['phone-in_o0', 'phone-in_o1', 'phone-in_o2']);
+    expect(await h.t.db.select().from(phoneInbound)).toHaveLength(0);
+    // +82 꼴은 같은 번호다.
+    await webhook({ sipCallId: 'intl', room: 'phone-in_intl', to: `+82${settings.phoneSip!.number.slice(1)}` });
+    expect(await h.t.db.select().from(phoneInbound)).toHaveLength(1);
+    expect(deleted).toHaveLength(3);
   });
 
   it('서명이 틀리면 아무것도 만들지 않는다', async () => {
