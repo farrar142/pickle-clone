@@ -497,7 +497,6 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
       disclose,
       myNumber,
       leaveNumber: !!(phone.leaveNumber && myNumber),
-      inbound: !!deps.realPhone?.inbound,
       today,
       lines,
       ...(instruction ? { instruction } : {}),

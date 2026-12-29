@@ -1,6 +1,6 @@
 import { SipCallError } from 'livekit-server-sdk';
 import { describe, expect, it } from 'vitest';
-import { createCarrier, ensureInbound, SipLine, type DialRequest } from '../src/index.js';
+import { createCarrier, removeInbound, SipLine, type DialRequest } from '../src/index.js';
 
 const carrier = createCarrier('fake');
 const request: DialRequest = { phoneCallId: 'p', userId: 'u', callId: 'c', room: 'c', number: '0200000001', ringSeconds: 60, maxSeconds: 300 };
@@ -58,40 +58,20 @@ describe('SipLine', () => {
   });
 });
 
-describe('ensureInbound', () => {
-  const sip = { number: '07000000000', allowedAddresses: ['192.0.2.0/24'], inboundTls: { cert: 'c', key: 'k' } };
-  function server() {
-    const trunks: Array<Record<string, unknown>> = [];
-    const rules: Array<Record<string, unknown>> = [];
+describe('removeInbound', () => {
+  it('전에 만든 수신 트렁크와 rule 만 지우고, 여러 번 해도 된다', async () => {
+    const trunks = [{ sipTrunkId: 't1', name: 'pickle-inbound' }, { sipTrunkId: 't2', name: 'other' }];
+    const rules = [{ sipDispatchRuleId: 'r1', name: 'pickle-inbound' }, { sipDispatchRuleId: 'r2', name: 'other' }];
+    const drop = <T>(list: T[], match: (v: T) => boolean) => void list.splice(list.findIndex(match), 1);
     const client = {
-      listSipInboundTrunk: async () => trunks,
-      createSipInboundTrunk: async (name: string, numbers: string[], options: object) => (trunks.push({ sipTrunkId: 't1', name, numbers, ...options }), trunks[0]),
-      updateSipInboundTrunk: async () => undefined,
-      deleteSipTrunk: async () => void trunks.pop(),
-      listSipDispatchRule: async () => rules,
-      createSipDispatchRule: async (rule: object, options: object) => void rules.push({ sipDispatchRuleId: 'r1', rule, ...options }),
-      deleteSipDispatchRule: async () => void rules.pop(),
-    };
-    return { client: client as never, trunks, rules };
-  }
-
-  it('이미 있는 트렁크의 numbers 도 비운다', async () => {
-    const { client, trunks } = server();
-    trunks.push({ sipTrunkId: 't1', name: 'pickle-inbound', numbers: [sip.number] });
-    const updated: Array<{ numbers: string[] }> = [];
-    Object.assign(client, { updateSipInboundTrunk: async (_: string, trunk: { numbers: string[] }) => void updated.push(trunk) });
-    await ensureInbound(client, carrier, sip);
-    expect(updated.map((t) => t.numbers)).toEqual([[]]);
-  });
-
-  it('여러 번 해도 트렁크와 rule 은 하나이고, 인증서가 없으면 지운다', async () => {
-    const { client, trunks, rules } = server();
-    await ensureInbound(client, carrier, sip);
-    await ensureInbound(client, carrier, sip);
-    // To 가 번호와 글자까지 같지 않아도 받도록 numbers 는 비우고 주소로만 막는다.
-    expect(trunks).toMatchObject([{ numbers: [], allowedAddresses: sip.allowedAddresses, headersToAttributes: { 'X-KAT-CallId': 'phone.callId' } }]);
-    expect(rules).toMatchObject([{ rule: { type: 'callee', roomPrefix: 'phone-in', randomize: true }, hidePhoneNumber: false, trunkIds: ['t1'] }]);
-    await ensureInbound(client, carrier, { ...sip, inboundTls: null });
-    expect([trunks, rules]).toEqual([[], []]);
+      listSipInboundTrunk: async () => [...trunks],
+      deleteSipTrunk: async (id: string) => drop(trunks, (t) => t.sipTrunkId === id),
+      listSipDispatchRule: async () => [...rules],
+      deleteSipDispatchRule: async (id: string) => drop(rules, (r) => r.sipDispatchRuleId === id),
+    } as never;
+    await removeInbound(client);
+    await removeInbound(client);
+    expect(trunks.map((t) => t.name)).toEqual(['other']);
+    expect(rules.map((r) => r.name)).toEqual(['other']);
   });
 });

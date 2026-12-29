@@ -2,7 +2,7 @@
 import { and, asc, eq, ne } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { calls, cards, messages, phoneBlocks, phoneCalls, phoneUsage } from '@pickle/db';
-import { acceptInbound, blockPhoneNumber, forgetBlockEvidence, insertPhoneCallCard, markPhoneDialed, phoneMinutes, phoneNumberHash, settlePhoneUsage } from '@pickle/events';
+import { blockPhoneNumber, forgetBlockEvidence, insertPhoneCallCard, markPhoneDialed, phoneMinutes, phoneNumberHash, settlePhoneUsage } from '@pickle/events';
 import { loadCallSettings, PHONE_NIGHT_CARD_TEXT, PHONE_NOT_CONNECTED_TEXT } from '@pickle/protocol';
 import { StubVoiceGateway } from '@pickle/voice/testing';
 import type { FeatureDeps } from '../src/feature.js';
@@ -14,7 +14,7 @@ const env = {
   CALLS_ENABLED: '1', LIVEKIT_PUBLIC_URL: 'wss://rtc.pickle.test', LIVEKIT_URL: 'ws://livekit:7880', LIVEKIT_API_KEY: 'k', LIVEKIT_API_SECRET: 's',
   VOICE_API_URL: 'http://voice.test', VOICE_API_TOKEN: 't', 
   PHONE_LINE: 'sip', PHONE_CARRIER: 'fake', PHONE_FAKE_ALLOW: '1', PHONE_SIP_HOST: 'sip.test', PHONE_SIP_USERNAME: 'u', PHONE_SIP_PASSWORD: 'p', PHONE_SIP_NUMBER: '07000000000',
-  PHONE_SIP_PUBLIC_IP: '192.0.2.1', PHONE_SIP_ALLOWED_ADDRESSES: '192.0.2.0/24', PHONE_NUMBER_HASH_KEY: 'hash-key', PHONE_MONTHLY_MINUTES: '12',
+  PHONE_SIP_PUBLIC_IP: '192.0.2.1', PHONE_NUMBER_HASH_KEY: 'hash-key', PHONE_MONTHLY_MINUTES: '12',
 };
 const settings = loadCallSettings(env);
 const plan = settings.phonePlan;
@@ -188,7 +188,6 @@ describe('실제 전화 걸기', () => {
 describe('동시 통화', () => {
   const appCall = async () => e.t.db.insert(calls).values({ userId: await newSettingUser(e), kind: 'user' });
   const statuses = async (...list: Phone[]) => (await Promise.all(list.map(row))).map((p) => p.status).sort();
-  const arrive = () => acceptInbound(e.t.db, { sipCallId: crypto.randomUUID(), room: `phone-in_${crypto.randomUUID()}`, number: null, numberHash: null, now: clock }, { plan });
 
   it('앱 통화는 회선을 쓰지 않아 다른 사용자의 전화가 걸린다', async () => {
     await appCall();
@@ -205,13 +204,12 @@ describe('동시 통화', () => {
     expect(await usage()).toHaveLength(2);
   });
 
-  it('걸어 온 전화도 회선 하나를 쓰고, 회선이 다 차면 받지 않는다', async () => {
-    await appCall();
-    expect((await arrive()).kind).toBe('accepted');
+  it('남아 있는 걸어 온 전화의 통화는 회선 자리를 쓰지 않는다', async () => {
+    const [old] = await e.t.db.insert(calls).values({ kind: 'inbound', status: 'active', createdAt: clock }).returning();
+    await e.t.db.insert(phoneUsage).values({ callId: old!.id, direction: 'inbound', periodStart: clock, reservedMinutes: 3, createdAt: clock });
     const [a, b] = [await phone(), await phone()];
     await Promise.all([job(a), job(b)]);
-    expect(await statuses(a, b)).toEqual(['dialing', 'queued']);
-    expect((await arrive()).kind).toBe('rejected');
+    expect(await statuses(a, b)).toEqual(['dialing', 'dialing']);
   });
 
   it('같은 사용자의 실제 전화는 한 번에 한 통이고, 하루 통수는 동시에 눌러도 넘지 않는다', async () => {

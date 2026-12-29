@@ -265,12 +265,13 @@ describe('확인하겠다는 말', () => {
 });
 
 describe('연락처를 물을 때의 안내', () => {
-  const system = (o: { myNumber: string | null; inbound: boolean }) =>
-    buildRealPhoneContext({ pickleName: '피클', ownerName: '민지', label: '치과', kind: 'book', purpose: '예약', terms: '', existing: '', disclose: [], today: '2027-01-01', lines: [], ...o }).system;
-  it('걸어 온 전화를 받는 서버는 걸려 온 번호로 전화 달라고 한다', () => {
-    expect(system({ myNumber: null, inbound: true })).toContain('지금 걸려 온 번호로 전화 주시면');
-    expect(system({ myNumber: null, inbound: false })).toContain('번호는 알려 드릴 수 없어요');
-    expect(system({ myNumber: '010-0000-0000', inbound: true })).not.toContain('걸려 온 번호');
+  const system = (myNumber: string | null) =>
+    buildRealPhoneContext({ pickleName: '피클', ownerName: '민지', label: '치과', kind: 'book', purpose: '예약', terms: '', existing: '', disclose: [], today: '2027-01-01', lines: [], myNumber }).system;
+  it('내 번호를 껐으면 피클이 다시 전화하겠다고 하고, 이쪽으로 걸라고 하지 않는다', () => {
+    expect(system(null)).toContain('제가 다시 전화드릴게요');
+    expect(system(null)).not.toMatch(/걸려 온 번호|번호로 전화 주/);
+    expect(system('010-0000-0000')).toContain('010-0000-0000');
+    expect(system('010-0000-0000')).not.toContain('제가 다시 전화드릴게요');
   });
 });
 

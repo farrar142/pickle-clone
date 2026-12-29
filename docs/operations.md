@@ -209,7 +209,7 @@ flowchart LR
 
 ### 실제 전화
 
-`.env` 의 `PHONE_LINE` 이 `sip` 이면 `deploy.sh` 가 `sip` 프로필의 `livekit-redis`·`livekit-sip` 를 함께 올린다. `PHONE_SIP_TLS_CERT`·`PHONE_SIP_TLS_KEY` 가 둘 다 있으면 `docker-compose.sip-inbound.yml` 을 겹쳐 5061/TCP 를 게시하고, 비면 발신만 한다. 통화([켜기 전](#켜기-전-2))가 켜져 있어야 한다.
+`.env` 의 `PHONE_LINE` 이 `sip` 이면 `deploy.sh` 가 `sip` 프로필의 `livekit-redis`·`livekit-sip` 를 함께 올린다. 통화([켜기 전](#켜기-전-2))가 켜져 있어야 한다. 걸어 온 전화는 받지 않는다.
 
 #### 업체 콘솔
 
@@ -219,15 +219,10 @@ flowchart LR
 |---|---|---|
 | 전화번호 → SIP 단말 → 「Credential 추가」 | 허용 번호(ALLOWED NUMBERS)에 내 070 번호를 넣고 발급한다. 비밀번호는 이 화면에서만 보인다 | `domain` → `PHONE_SIP_HOST`, Authentication ID(`auth_id`, 발급 때 적은 USERNAME 과 같음) → `PHONE_SIP_USERNAME`, `password` → `PHONE_SIP_PASSWORD`, 클라이언트 설정의 Username(발신 번호) → `PHONE_SIP_NUMBER` |
 | SIP 단말의 허용 IP | 서버의 나가는 공인 IP(권장) | |
-| 번호 → SIP 엔드포인트 등록 | 도착지 `sip:<내 SIP 도메인>:5061;transport=tls` | |
-| 번호의 인바운드 라우팅 | SIP 로 바꾸고 위 엔드포인트를 고른다 | |
-| SIP 라우팅의 라우트 | 전송 TLS, 「음성 암호화 (SRTP)」 켬, 「외부 SIP 인증 사용」 끔(SRTP 와 함께 쓸 수 없다) | |
 | 부가서비스 → 통화 녹음 | 끔([통화 녹음](https://koreaaitel.com/docs/call-recording)). 켜면 업체가 통화를 저장한다 | |
 | 전화번호 → 번호 상세 → 통화 녹음 | 끔 | |
 
-SIP 업체의 대역은 [네트워크 문서](https://koreaaitel.com/docs/network)에서 받는다. 신호와 음성은 다른 IP 에서 온다. 신호는 `PHONE_SIP_ALLOWED_ADDRESSES`, 음성은 `PHONE_SIP_MEDIA_ADDRESSES` 에 쉼표로 넣는다.
-
-걸어 온 전화를 받으려면 내 SIP 도메인이 서버의 공인 주소로 풀려야 하고, 공인 CA 인증서가 있어야 한다. `PHONE_SIP_TLS_CERT` 에는 중간 인증서까지 든 `fullchain` 파일, `PHONE_SIP_TLS_KEY` 에는 개인 키 파일의 호스트 경로를 넣는다. 인증서를 갱신하면 `docker compose -p pickle-clone restart livekit-sip` 를 실행한다.
+SIP 업체의 음성 대역은 [네트워크 문서](https://koreaaitel.com/docs/network)에서 받아 `PHONE_SIP_MEDIA_ADDRESSES` 에 쉼표로 넣는다.
 
 #### `.env`
 
@@ -240,8 +235,7 @@ SIP 업체의 대역은 [네트워크 문서](https://koreaaitel.com/docs/networ
 | `PHONE_SIP_NUMBER` | 내 070 번호 |
 | `PHONE_SIP_PUBLIC_IP` | 서버의 공인 IP |
 | `PHONE_SIP_LIVEKIT_API_KEY` · `PHONE_SIP_LIVEKIT_API_SECRET` | 임의 값. `LIVEKIT_API_KEY` 와 다르게, secret 은 32자 이상 영문·숫자 |
-| `PHONE_SIP_ALLOWED_ADDRESSES` · `PHONE_SIP_MEDIA_ADDRESSES` | 업체의 신호·음성 대역 |
-| `PHONE_SIP_TLS_CERT` · `PHONE_SIP_TLS_KEY` | 걸어 온 전화를 받을 때만 |
+| `PHONE_SIP_MEDIA_ADDRESSES` | 업체의 음성 대역 |
 | `PHONE_SIP_RTP_PORTS` | 비우면 `10000-10100` |
 | `PHONE_NUMBER_HASH_KEY` | `openssl rand -hex 32`. 바꾸면 차단 목록이 맞지 않는다 |
 | `PHONE_MONTHLY_MINUTES` · `PHONE_PER_DAY` | 비우면 월 50분, 사용자 하루 3통 |
@@ -253,7 +247,6 @@ SIP 업체의 대역은 [네트워크 문서](https://koreaaitel.com/docs/networ
 
 | 방향 | 포트 | 열 곳 |
 |---|---|---|
-| 업체 → 서버 | SIP TLS 5061/TCP | 업체 SIP 신호 대역만 |
 | 양방향 | RTP `PHONE_SIP_RTP_PORTS`/UDP | 업체 미디어 대역만 |
 | 서버 → 업체 | 5061/TCP, RTP/UDP | |
 
@@ -263,8 +256,6 @@ SIP 업체의 대역은 [네트워크 문서](https://koreaaitel.com/docs/networ
 get() { sed -n "s/^$1=//p" .env | tail -n 1 | tr -d "\"'" | tr ',' ' '; }
 ports="$(get PHONE_SIP_RTP_PORTS)"; ports="${ports:-10000-10100}"
 dnat=(-m conntrack --ctstate DNAT --ctdir ORIGINAL --ctorigdstport)
-sudo iptables -I DOCKER-USER -p tcp "${dnat[@]}" 5061 -j DROP
-for a in $(get PHONE_SIP_ALLOWED_ADDRESSES); do sudo iptables -I DOCKER-USER -s "$a" -p tcp "${dnat[@]}" 5061 -j RETURN; done
 sudo iptables -I DOCKER-USER -p udp "${dnat[@]}" "${ports/-/:}" -j DROP
 for a in $(get PHONE_SIP_MEDIA_ADDRESSES); do sudo iptables -I DOCKER-USER -s "$a" -p udp "${dnat[@]}" "${ports/-/:}" -j RETURN; done
 ```
@@ -272,10 +263,10 @@ for a in $(get PHONE_SIP_MEDIA_ADDRESSES); do sudo iptables -I DOCKER-USER -s "$
 - `--ctstate DNAT` 은 게시한 포트로 들어온 연결만 잡는다. 서버가 업체로 거는 연결은 막지 않는다.
 - `--ctdir ORIGINAL` 은 응답 패킷이 막히지 않게 규칙에 방향을 넣는다. 이 조건 없이 넣은 줄이 있으면 `sudo iptables -S DOCKER-USER` 로 보고 `-D` 로 지운 뒤 다시 넣는다. 새 줄만 더하면 남은 `DROP` 줄이 계속 버린다.
 - 재부팅하면 사라지므로 Docker 가 뜬 뒤 다시 넣는다. 대역을 바꿀 때는 `sudo iptables -S DOCKER-USER` 로 보고 옛 줄을 `-D` 로 지운 뒤 넣는다.
-- 서버에 공인 IPv6 주소가 있으면 호스트 방화벽에서도 두 포트를 닫는다.
+- 서버에 공인 IPv6 주소가 있으면 호스트 방화벽에서도 RTP 포트를 닫는다.
 - `firewall-cmd --reload` 뒤에는 `DOCKER-USER` 규칙이 사라질 수 있으니 다시 넣는다.
 
-firewalld 의 `docker` 영역에 masquerade 가 켜져 있으면(`firewall-cmd --zone=docker --query-masquerade` 가 `yes`) 게시한 포트로 들어온 연결의 출발 주소가 Docker 브리지의 게이트웨이로 바뀐다. 그러면 `PHONE_SIP_ALLOWED_ADDRESSES` 와 맞지 않아 걸어 온 전화가 거절된다. livekit-sip 의 거절 로그(`Rejecting inbound call`)의 `fromIP` 가 업체 주소인지 본다. 게이트웨이를 허용 주소에 더하지 않는다. 누가 보냈는지 가릴 수 없게 된다.
+firewalld 의 `docker` 영역에 masquerade 가 켜져 있으면(`firewall-cmd --zone=docker --query-masquerade` 가 `yes`) 게시한 포트로 들어온 패킷의 출발 주소가 Docker 브리지의 게이트웨이로 바뀐다. 그러면 `PHONE_SIP_MEDIA_ADDRESSES` 의 허용 규칙과 맞지 않아 업체의 음성이 버려진다. 게이트웨이를 허용 주소에 더하지 않는다. 누가 보냈는지 가릴 수 없게 된다.
 
 원래 주소는 nft 규칙으로 지킨다. 우선순위를 firewalld(110)보다 앞인 90 으로 둔다. RTP 범위는 `PHONE_SIP_RTP_PORTS` 에 맞춘다. 파일로 두고 `sudo nft -f <파일>` 로 넣으며, 다시 넣어도 줄이 겹치지 않는다. 재부팅하면 다시 넣는다.
 
@@ -285,7 +276,6 @@ delete table ip pickle_phone
 table ip pickle_phone {
   chain postrouting {
     type nat hook postrouting priority 90; policy accept;
-    ct status dnat meta l4proto tcp ct original proto-dst 5061 snat to ip saddr
     ct status dnat meta l4proto udp ct original proto-dst 10000-10100 snat to ip saddr
   }
 }
@@ -303,18 +293,17 @@ sudo bash deploy/check-phone.sh <배포 폴더>/.env
 
 #### 체험에서 확인하는 순서
 
-[7일 체험](https://koreaaitel.com/pricing)은 발신 10분, 동시 통화 2다. 걸어 온 전화는 발신 분을 쓰지 않는다. 체험 동안 `PHONE_MONTHLY_MINUTES=10` 으로 둔다. 통화마다 분을 올려 세고 하루 3통 한도가 있으므로 이틀 넘게 나눠 건다. 모두 통과하기 전에는 사용자에게 열지 않는다.
+[7일 체험](https://koreaaitel.com/pricing)은 발신 10분, 동시 통화 2다. 체험 동안 `PHONE_MONTHLY_MINUTES=10` 으로 둔다. 통화마다 분을 올려 세고 하루 3통 한도가 있으므로 이틀 넘게 나눠 건다. 모두 통과하기 전에는 사용자에게 열지 않는다.
 
 | 순서 | 확인 | 발신 분 |
 |---|---|---|
 | 0 | 업체 통화 녹음이 꺼져 있다. 콘솔의 과금 주기 시작 시각을 `PHONE_BILLING_ANCHOR` 에 넣는다 | 0 |
-| 1 | 070 으로 걸면 서버가 받는다(인증서, 라우팅, SRTP) | 0 |
-| 2 | 내 휴대전화로 건다. 발신 인증이 되고, 양방향 소리가 나며, 화면에 070 번호가 보인다 | 1 |
-| 3 | 실제 ARS 에서 번호 누르기(DTMF)가 먹는다 | 2 |
-| 4 | 사람 목소리의 인식과 응답 지연 | 2 |
-| 5 | 음성 사서함 판별 | 1 |
-| 6 | 실제 가게에서 첫 말과 침묵 처리 | 2 |
-| 7 | 콘솔의 발신 분과 `check-phone.sh` 의 남은 분을 대조한다. 서버가 센 사용 분이 같거나 많다 | 0 |
+| 1 | 내 휴대전화로 건다. 발신 인증이 되고, 양방향 소리가 나며, 화면에 070 번호가 보인다 | 1 |
+| 2 | 실제 ARS 에서 번호 누르기(DTMF)가 먹는다 | 2 |
+| 3 | 사람 목소리의 인식과 응답 지연 | 2 |
+| 4 | 음성 사서함 판별 | 1 |
+| 5 | 실제 가게에서 첫 말과 침묵 처리 | 2 |
+| 6 | 콘솔의 발신 분과 `check-phone.sh` 의 남은 분을 대조한다. 서버가 센 사용 분이 같거나 많다 | 0 |
 
 남는 2분은 다시 거는 데 쓴다. 050X·15XX 로 걸 때의 요금은 걸지 않고 요금표와 업체 문의로 확인한다.
 

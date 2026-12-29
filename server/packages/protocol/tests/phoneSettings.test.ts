@@ -9,16 +9,14 @@ const SIP = {
   PHONE_SIP_PASSWORD: 'p',
   PHONE_SIP_NUMBER: '070-1234-5678',
   PHONE_SIP_PUBLIC_IP: '192.0.2.1',
-  PHONE_SIP_ALLOWED_ADDRESSES: '198.51.100.0/24, 203.0.113.7',
   PHONE_NUMBER_HASH_KEY: 'k',
 };
 
 describe('전화 환경값', () => {
-  it('값이 다 있으면 sip, 인증서가 없으면 발신만', () => {
+  it('발신에 쓰는 값만으로 sip 이 된다', () => {
     const s = loadPhoneSettings(SIP, true);
     expect(s.phoneLine).toBe('sip');
-    expect(s.phoneSip).toMatchObject({ port: 5061, number: '07012345678', allowedAddresses: ['198.51.100.0/24', '203.0.113.7'], inboundTls: null, rtpPorts: '10000-10100' });
-    expect(loadPhoneSettings({ ...SIP, PHONE_SIP_TLS_CERT: '/c', PHONE_SIP_TLS_KEY: '/k' }, true).phoneSip?.inboundTls).toEqual({ cert: '/c', key: '/k' });
+    expect(s.phoneSip).toMatchObject({ port: 5061, number: '07012345678', rtpPorts: '10000-10100' });
   });
 
   it('필수 값이 빠지거나 틀리면 끄고 이름만 남긴다', () => {

@@ -218,24 +218,22 @@ for (const [s, extra, redis] of [[plain, [], "redis://redis:6379"], [both, ["liv
 }
 ' "$plain_cfg" "$both_cfg" "$APP_IMAGE"
 
-# 실제 전화(sip 프로필): 켠 때만 뜨고, 밖에는 음성 범위만 연다. 걸어 온 전화 겹침이 5061 을 더한다.
+# 실제 전화(sip 프로필): 켠 때만 뜨고, 밖에는 음성 범위만 연다.
 printf 'PHONE_SIP_RTP_PORTS=10000-10001\n' >>"$tmp/.env"
 sip_cfg="$(LIVE_PUBLIC_URL= voice_cfg --profile sip)"
-inbound_cfg="$(LIVE_PUBLIC_URL= PHONE_SIP_TLS_CERT=/cert PHONE_SIP_TLS_KEY=/key voice_cfg -f docker-compose.sip-inbound.yml --profile sip)"
 node -e '
 const fail = (m) => { console.error("✗ " + m); process.exit(1); };
-const [plain, sip, inbound] = process.argv.slice(1).map((v) => JSON.parse(v).services);
+const [plain, sip] = process.argv.slice(1).map((v) => JSON.parse(v).services);
 for (const n of ["livekit-sip", "livekit-redis"]) if (plain[n] || !sip[n]) fail(n + " 는 sip 프로필을 켠 때만 뜬다");
 if (sip["livekit-redis"].ports) fail("livekit-redis 는 포트를 열지 않는다");
 const ports = (s) => (s["livekit-sip"].ports ?? []).map((p) => `${p.target}/${p.protocol}`).sort().join();
-if (ports(sip) !== "10000/udp,10001/udp") fail("발신만 켠 livekit-sip 은 음성 범위만 연다: " + ports(sip));
-if (ports(inbound) !== "10000/udp,10001/udp,5061/tcp") fail("걸어 온 전화 겹침은 5061/TCP 를 더한다: " + ports(inbound));
-' "$plain_cfg" "$sip_cfg" "$inbound_cfg"
+if (ports(sip) !== "10000/udp,10001/udp") fail("livekit-sip 은 음성 범위만 연다: " + ports(sip));
+' "$plain_cfg" "$sip_cfg"
 
 # 스테이징 겹침도 해석되고, 넘겨받기 시간은 api 와 worker 가 같다(env 에 없으면 겹침 파일의 기본값).
 grep -vE '^(TAKEOVER_|PHONE_|DEV_VOICE_|DEV_CLOCK_|LIVEKIT_(API_|BIND_|UDP_|TCP_|NODE_))' "$tmp/.env.base" >"$tmp/.env"
 # `.env` 에 업체 값이 있어도 스테이징의 전화는 가짜 상대로만 간다.
-printf '%s\n' PHONE_LINE=sip PHONE_CARRIER=koreaaitel PHONE_SIP_HOST=carrier.example.com PHONE_SIP_PASSWORD=marker-sip PHONE_SIP_PUBLIC_IP=192.0.2.9 PHONE_SIP_ALLOWED_ADDRESSES=192.0.2.0/24 >>"$tmp/.env"
+printf '%s\n' PHONE_LINE=sip PHONE_CARRIER=koreaaitel PHONE_SIP_HOST=carrier.example.com PHONE_SIP_PASSWORD=marker-sip PHONE_SIP_PUBLIC_IP=192.0.2.9 >>"$tmp/.env"
 staging_cfg="$(LIVE_BIND_IP=127.0.0.1 docker compose -p pickle-staging -f docker-compose.prod.yml -f docker-compose.live.yml -f docker-compose.voice.yml -f docker-compose.staging.yml --project-directory "$tmp" config --format json)"
 node -e '
 const s = JSON.parse(process.argv[1]).services;

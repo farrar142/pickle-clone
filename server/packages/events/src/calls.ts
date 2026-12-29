@@ -12,7 +12,7 @@ export async function lockCallSlots(tx: DbExecutor): Promise<void> {
   await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('pickle:call-slots'))`);
 }
 
-/** 끝나지 않은 통화. `line` 은 회선을 쓰는 실제 전화(사용 장부가 있다: 건 것·걸어 온 것)다. */
+/** 끝나지 않은 통화. `line` 은 회선을 쓰는 실제 전화(사용 장부가 있다)다. */
 export async function openCalls(db: DbExecutor): Promise<Array<{ userId: string | null; kind: CallKind; line: boolean }>> {
   const rows = await db
     .select({ userId: calls.userId, kind: calls.kind, usage: phoneUsage.callId })
@@ -72,7 +72,7 @@ export async function activateCall({ db, redis }: CallDeps, callId: string, now:
     .where(and(eq(calls.id, callId), eq(calls.status, 'starting')))
     .returning({ userId: calls.userId });
   if (!row) return false;
-  // 누구에게 온 것인지 모르는 걸어 온 전화는 알릴 사람이 없다.
+  // 주인 없는 통화(전에 받은 걸어 온 전화)는 알릴 사람이 없다.
   if (row.userId) await publishEvent(db, redis, row.userId, 'call.changed', { callId, status: 'active', endReason: null });
   return true;
 }

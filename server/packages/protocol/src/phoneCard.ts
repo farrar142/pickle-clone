@@ -30,7 +30,7 @@ export interface PhoneRealCallCardState {
   sourceTitle: string | null;
   sourceUrl: string | null;
   rows: PhoneRow[];
-  /** 걸기 전에 알릴 것(남은 시간이 짧음, 전에 거절한 걸어 온 전화). 없으면 null. */
+  /** 걸기 전에 알릴 것(남은 시간이 짧음, 전에 걸려 온 전화의 거절). 없으면 null. */
   warning: string | null;
   when: PhoneCallWhen;
   approveLabel: string;

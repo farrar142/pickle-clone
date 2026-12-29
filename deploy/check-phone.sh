@@ -27,7 +27,7 @@ fi
 # 1. 환경값(이름만)
 missing=()
 for key in LIVEKIT_PUBLIC_URL LIVEKIT_API_KEY LIVEKIT_API_SECRET PHONE_CARRIER PHONE_SIP_HOST PHONE_SIP_USERNAME PHONE_SIP_PASSWORD \
-  PHONE_SIP_NUMBER PHONE_SIP_PUBLIC_IP PHONE_SIP_LIVEKIT_API_KEY PHONE_SIP_LIVEKIT_API_SECRET PHONE_SIP_ALLOWED_ADDRESSES PHONE_NUMBER_HASH_KEY; do
+  PHONE_SIP_NUMBER PHONE_SIP_PUBLIC_IP PHONE_SIP_LIVEKIT_API_KEY PHONE_SIP_LIVEKIT_API_SECRET PHONE_NUMBER_HASH_KEY; do
   [ -n "$(val "$key")" ] || missing+=("$key")
 done
 [ "$(val CALLS_ENABLED)" = 1 ] || missing+=(CALLS_ENABLED=1)
@@ -39,8 +39,6 @@ ok "필수 환경값이 있다"
 [ "$(val PHONE_SIP_LIVEKIT_API_KEY)" != "$(val LIVEKIT_API_KEY)" ] || bad "PHONE_SIP_LIVEKIT_API_KEY 는 LIVEKIT_API_KEY 와 달라야 한다"
 
 carrier="$(val PHONE_CARRIER)"
-inbound=0
-if [ -n "$(val PHONE_SIP_TLS_CERT)" ] && [ -n "$(val PHONE_SIP_TLS_KEY)" ]; then inbound=1; fi
 
 # 2. 컨테이너와 LiveKit·Redis
 dc=(docker compose -p pickle-clone)
@@ -52,7 +50,7 @@ done
 nodes="$(timeout 5 "${dc[@]}" exec -T livekit-redis redis-cli hlen nodes 2>/dev/null | tr -d '\r')"
 if [[ "$nodes" =~ ^[1-9][0-9]*$ ]]; then ok "LiveKit 이 livekit-redis 에 붙어 있다"; else bad "LiveKit 이 livekit-redis 에 붙어 있지 않다"; fi
 
-# 3. 트렁크·dispatch rule·남은 분. compose 의 오류 글에는 경로·값이 섞일 수 있어 버린다.
+# 3. 트렁크·남은 분. compose 의 오류 글에는 경로·값이 섞일 수 있어 버린다.
 rc=0
 timeout 20 "${dc[@]}" exec -T voice node /app/server/apps/worker/dist/voice/phoneCheckMain.js 2>/dev/null || rc=$?
 if [ "$rc" != 0 ]; then
@@ -73,38 +71,7 @@ else
   fi
 fi
 
-# 5. 걸어 온 전화의 SIP 포트와 인증서. livekit-sip 이 지금 내는 인증서를 본다.
-if [ "$inbound" = 0 ]; then
-  echo "  걸어 온 전화: 꺼짐(PHONE_SIP_TLS_CERT·PHONE_SIP_TLS_KEY 가 비어 있다)"
-elif ! command -v openssl >/dev/null; then
-  unknown "SIP 포트와 인증서"
-else
-  tmp="$(mktemp -d)"
-  trap 'rm -rf "$tmp"' EXIT
-  timeout 5 openssl s_client -connect 127.0.0.1:5061 -showcerts </dev/null 2>/dev/null |
-    sed -n '/-----BEGIN CERTIFICATE-----/,/-----END CERTIFICATE-----/p' >"$tmp/served.pem"
-  if [ ! -s "$tmp/served.pem" ]; then
-    bad "SIP TLS 5061 이 열려 있지 않다"
-  else
-    ok "SIP TLS 5061 이 열려 있다"
-    end="$(openssl x509 -in "$tmp/served.pem" -noout -enddate 2>/dev/null)"
-    days=$((($(date -d "${end#notAfter=}" +%s 2>/dev/null || echo 0) - $(date +%s)) / 86400))
-    if openssl x509 -in "$tmp/served.pem" -noout -checkend $((14 * 86400)) >/dev/null 2>&1; then
-      ok "SIP 인증서가 ${days}일 남았다"
-    else
-      bad "SIP 인증서가 14일 안에 끝난다. 갱신하고 livekit-sip 을 다시 만든다"
-    fi
-    if [ "$carrier" = fake ]; then
-      unknown "SIP 인증서의 발급자"
-    elif openssl verify -untrusted "$tmp/served.pem" "$tmp/served.pem" >/dev/null 2>&1; then
-      ok "SIP 인증서가 공인 CA 의 것이고 중간 인증서가 있다"
-    else
-      bad "SIP 인증서를 공인 CA 로 확인할 수 없다(fullchain 파일을 쓴다)"
-    fi
-  fi
-fi
-
-# 6. DOCKER-USER 의 허용 대역. 규칙의 모양은 docs/operations.md 「실제 전화」.
+# 5. DOCKER-USER 의 허용 대역. 규칙의 모양은 docs/operations.md 「실제 전화」.
 ipt="${IPTABLES:-iptables}"
 if ! rules="$(timeout 5 "$ipt" -S DOCKER-USER 2>/dev/null)" && ! rules="$(timeout 5 sudo -n "$ipt" -S DOCKER-USER 2>/dev/null)"; then
   unknown "DOCKER-USER 허용 대역 규칙(root 로 다시 부른다)"
@@ -149,9 +116,7 @@ else
   media="$(val PHONE_SIP_MEDIA_ADDRESSES)"
   ports="$(val PHONE_SIP_RTP_PORTS)"
   ports="${ports:-10000-10100}"
-  direction 'SIP(5061)' tcp 5061
   direction RTP udp "${ports/-/:}"
-  [ "$inbound" = 0 ] || allowed 'SIP(5061)' tcp 5061 "$(val PHONE_SIP_ALLOWED_ADDRESSES)"
   if [ -n "$media" ]; then
     allowed RTP udp "${ports/-/:}" "$media"
   else
@@ -159,7 +124,7 @@ else
   fi
 fi
 
-# 7. firewalld 가 Docker 로 가는 연결의 출발 주소를 게이트웨이로 바꾸면 허용 주소와 맞지 않아 걸어 온 전화가 거절된다.
+# 6. firewalld 가 Docker 로 가는 연결의 출발 주소를 게이트웨이로 바꾸면 허용 주소와 맞지 않아 업체의 음성이 버려진다.
 # 그런 호스트는 nft 표 ip pickle_phone 으로 원래 주소를 지킨다(docs/operations.md 「실제 전화」).
 fwcmd="${FIREWALL_CMD:-firewall-cmd}"
 masquerade() { LC_ALL=C timeout 5 "$@" --zone=docker --query-masquerade 2>&1; }
@@ -177,7 +142,6 @@ case "$answer" in
       kept() { grep -E "(^|[^a-z])$1([^a-z]|$)" <<<"$table" | grep -E "(^|[^0-9-])$2([^0-9-]|$)" | grep -q 'snat to ip saddr'; }
       ports="$(val PHONE_SIP_RTP_PORTS)"
       ports="${ports:-10000-10100}"
-      [ "$inbound" = 0 ] || kept tcp 5061 || lost+=('SIP(5061)')
       kept udp "$ports" || lost+=("RTP($ports)")
       if [ "${#lost[@]}" = 0 ]; then
         ok "출발 주소를 지키는 nft 규칙이 있다"
@@ -192,7 +156,7 @@ case "$answer" in
   *) unknown "firewalld 의 docker 영역 masquerade(root 로 다시 부른다)" ;;
 esac
 
-# 8. 업체의 녹음 설정은 조회할 길이 없다.
+# 7. 업체의 녹음 설정은 조회할 길이 없다.
 unknown "업체 통화 녹음 꺼짐(콘솔의 부가서비스 → 통화 녹음, 전화번호 → 번호 상세 → 통화 녹음)"
 
 exit "$failed"

@@ -5,7 +5,7 @@
 # compose 파일은 저장소의 docker-compose.prod.yml, 프로젝트 폴더는 PICKLE_DEPLOY_DIR 이다.
 # .env 에 LIVE_PUBLIC_URL 이 있으면 docker-compose.live.yml 을 겹쳐 live·coturn 도 올린다(직접 조작). 없으면 겹치지 않는다.
 # .env 에 LIVEKIT_PUBLIC_URL 이 있으면 docker-compose.voice.yml 을 겹쳐 livekit·voice 도 올린다(통화). 없으면 겹치지 않는다.
-# 통화를 켠 배포의 .env 가 PHONE_LINE=sip 이면 sip 프로필(livekit-redis·livekit-sip)도 올린다. 인증서 값이 둘 다 있으면 docker-compose.sip-inbound.yml 을 겹친다.
+# 통화를 켠 배포의 .env 가 PHONE_LINE=sip 이면 sip 프로필(livekit-redis·livekit-sip)도 올린다.
 # 순서: pull(컴퓨터 이미지 포함) → db·redis·minio 올림 → 기록 버킷·계정 → 마이그레이션 → fetcher(와 그 망) → worker 내림 → vault·api·worker·launcher 교체 → 헬스.
 # 이미지 받기는 모두 3번까지 다시 한다(교체 전이라 서비스는 그대로다). 이미지가 없음·권한 없음은 바로 끝낸다.
 # 다시 받기에 더 쓰는 시간은 두 받기를 합쳐 PICKLE_PULL_RETRY_SECONDS(기본 600초)까지다.
@@ -65,7 +65,6 @@ if has_value LIVEKIT_PUBLIC_URL; then
     for key in PHONE_SIP_LIVEKIT_API_KEY PHONE_SIP_LIVEKIT_API_SECRET PHONE_SIP_PUBLIC_IP; do
       has_value "$key" || { echo "PHONE_LINE=sip 인데 $key 가 비어 있다" >&2; exit 1; }
     done
-    if has_value PHONE_SIP_TLS_CERT && has_value PHONE_SIP_TLS_KEY; then files+=(-f "$repo/docker-compose.sip-inbound.yml"); fi
     files+=(--profile sip)
     voice=(livekit-redis livekit-sip livekit voice)
   fi

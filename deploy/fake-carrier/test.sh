@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SIP e2e: LiveKit·livekit-sip·가짜 상대를 띄워 발신·수신 시험을 돌리고 내린다. Postgres·Redis(TEST_DATABASE_URL·TEST_REDIS_URL)가 있어야 한다.
+# SIP e2e: LiveKit·livekit-sip·가짜 상대를 띄워 발신 시험을 돌리고 내린다. Postgres·Redis(TEST_DATABASE_URL·TEST_REDIS_URL)가 있어야 한다.
 #   deploy/fake-carrier/test.sh
 # 컨테이너 주소로 붙으므로 Linux 에서만 돈다.
 set -euo pipefail
@@ -28,10 +28,6 @@ openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=fake-ca -keyout "$tm
 openssl req -newkey rsa:2048 -nodes -subj /CN=fake-carrier -keyout "$tmp/server.key" -out "$tmp/server.csr" 2>/dev/null
 openssl x509 -req -in "$tmp/server.csr" -CA "$tmp/ca.crt" -CAkey "$tmp/ca.key" -CAcreateserial -days 1 \
   -extfile <(echo subjectAltName=DNS:fake-carrier) -out "$tmp/server.crt" 2>/dev/null
-# 걸어 온 전화를 받는 livekit-sip 의 인증서.
-openssl req -newkey rsa:2048 -nodes -subj /CN=livekit-sip -keyout "$tmp/sip.key" -out "$tmp/sip.csr" 2>/dev/null
-openssl x509 -req -in "$tmp/sip.csr" -CA "$tmp/ca.crt" -CAkey "$tmp/ca.key" -CAcreateserial -days 1 \
-  -extfile <(echo subjectAltName=DNS:livekit-sip) -out "$tmp/sip.crt" 2>/dev/null
 chmod 755 "$tmp"
 chmod 644 "$tmp"/*
 

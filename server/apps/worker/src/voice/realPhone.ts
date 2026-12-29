@@ -64,7 +64,7 @@ export function realDialer(opts: { settings: CallSettings; queues: Pick<Queues, 
   /** 회선이나 순서를 기다려야 하면 true. 앱 통화는 회선을 쓰지 않고, 실제 전화는 승인한 순서로 건다. */
   async function mustWait(db: FeatureDeps['db'], job: PhoneJob, queuedAt: Date, voice?: VoiceSlots): Promise<boolean> {
     const open = await openCalls(db);
-    if (open.filter((c) => c.line).length >= config.plan.lines || voiceFull(voice, open.length) || open.some((c) => c.userId === job.userId && c.kind === 'user')) return true;
+    if (open.filter((c) => c.line && c.kind === 'phone').length >= config.plan.lines || voiceFull(voice, open.length) || open.some((c) => c.userId === job.userId && c.kind === 'user')) return true;
     const busy = await db.select({ userId: phoneCalls.userId }).from(phoneCalls).where(inArray(phoneCalls.status, ['calling', 'dialing', 'active', 'waiting_owner']));
     if (busy.some((p) => p.userId === job.userId)) return true;
     // 자기 통화 때문에 못 거는 사람의 전화는 앞에 있어도 기다리지 않는다.
