@@ -34,7 +34,7 @@ const ENDED = new Set<Row['status']>(['completed', 'no_answer', 'declined', 'fai
 
 function detailRows(r: Row): PhoneCallDetail['rows'] {
   if (r.practice) return [];
-  const rows = realPhoneRows({ kind: r.kind, purpose: r.purpose, terms: r.terms, existing: r.existing, disclose: r.disclose });
+  const rows = realPhoneRows({ kind: r.kind, purpose: r.purpose, terms: r.terms, existing: r.existing, disclose: r.disclose, leaveNumber: r.leaveNumber });
   return r.result ? [...rows, { label: '결과', value: [realPhoneResultText(r.kind, r.result), realPhoneHeardText(r.result)].filter(Boolean).join('\n') }] : rows;
 }
 
@@ -283,6 +283,7 @@ export function registerPhoneCallRoutes(app: FastifyInstance, ctx: AppContext): 
           purpose: from.purpose,
           terms: from.terms,
           disclose: from.disclose,
+          leaveNumber: from.leaveNumber,
           kind: from.kind,
           existing: from.existing,
           number: from.number,

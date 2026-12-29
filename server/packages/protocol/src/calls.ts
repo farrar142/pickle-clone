@@ -199,6 +199,10 @@ export function phoneTimeTerm(t: PhoneTerms, range: (from: string, to: string) =
 }
 
 export interface PhoneResult {
+  /** 남겨 달라는 내 번호를 상대에게 말했는가. 부탁이 있던 통화에만 있다. */
+  numberLeft?: boolean;
+  /** 다시 물어도 답을 못 들었다. */
+  unanswered?: boolean;
   outcome: PhoneOutcome;
   agreed: PhoneAgreed;
   /** 조건이 없는 전화에서 용건의 물음에 상대가 한 답. 조건이 있는 전화에는 없다. */

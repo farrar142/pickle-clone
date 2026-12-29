@@ -43,6 +43,7 @@ import {
   maskCardNumbers,
   maskNumberLike,
   REAL_PHONE_LIMITS,
+  formatPhoneNumber,
   type PhoneResult,
   type PhoneTerms,
   termsOn,
@@ -58,6 +59,7 @@ import {
   canPress,
   cardOpening,
   isLeadIn,
+  isVague,
   isClearYes,
   isAgreeing,
   cardValues,
@@ -122,6 +124,12 @@ const LINE_CHECK = '[차례] 지금 들린 말이 무엇인지 line_kind 를 부
 const PRESS_NOW = '[차례] 자동 안내입니다. 말하지 않고 용건에 맞는 번호를 지금 send_dtmf 로 누릅니다. 맞는 번호가 없으면 직원 연결 번호를 누르고, 넘길 수 없으면 end_call(ars_failed) 을 부릅니다.';
 const SAY_ONLY = '방금 낸 글은 상대에게 들려줄 수 없습니다. 상대에게 직접 하는 말만 say 에 적고, 판단은 적지 않습니다.';
 const OUT_OF_TERMS = '[차례] 그 값은 확정해도 되는 조건 밖입니다. 확정하지 말고 ask_owner 를 부르거나 조건 안의 값을 상대에게 다시 말합니다.';
+const ASK_DIFFERENTLY = '[차례] 상대가 짧게만 답했습니다. 물은 것의 답으로 충분하면 end_call 을 부릅니다. 아니면 앞 문장을 되풀이하지 말고 말을 바꿔 한 번만 더 묻습니다.';
+const LAST_ASK = '[차례] 더 묻지 않습니다. 들은 것으로 end_call 을 부르고, 답을 못 들었으면 outcome 을 not_done 으로 합니다.';
+const ASK_REPHRASED_TEXT = '방금 여쭌 것, 한 번만 더 알려 주실 수 있을까요?';
+const CANCEL_REPHRASED_TEXT = '취소가 되는 건지 한 번만 더 여쭤봐도 될까요?';
+/** 묻는 전화·취소에서 우리가 묻는 차례의 상한. */
+const QUESTION_TURNS_MAX = 4;
 
 const MODEL_DEADLINE_MS = 60_000;
 const MAX_QUESTIONS = 3;
@@ -303,7 +311,7 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
     // 첫 문장과 신분을 밝히는 말은 서버 틀에 주인 호칭만 든다. 모델 검사가 막으면 첫 마디를 못 한다.
     realGreeting(ownerName), whoText(ownerName),
     HELLO_CHECK_TEXT, SAY_AGAIN_TEXT, HOLD_TEXT, TIME_UP_TEXT, REAL_CHECK_TEXT, REAL_WAIT_TEXT, REAL_LATER_TEXT, REAL_BYE_TEXT, OTHER_TIME_TEXT,
-    REFUSED_TEXT, IDENTITY_TEXT, BLOCKED_TEXT,
+    REFUSED_TEXT, IDENTITY_TEXT, BLOCKED_TEXT, ASK_REPHRASED_TEXT, CANCEL_REPHRASED_TEXT,
   ]);
 
   async function inspect(text: string): Promise<string | null> {
@@ -430,6 +438,7 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
       existing: existingText,
       disclose,
       myNumber,
+      leaveNumber: !!(phone.leaveNumber && myNumber),
       inbound: !!deps.realPhone?.inbound,
       today,
       lines,
@@ -546,7 +555,7 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
    * 한 차례에 낼 문장들. 받는 대로 검사·합성해 차례로 튼다(끼어들면 남은 문장은 버린다).
    * 막히거나 검사하지 못한 문장은 뺀다. 검사에 막혀 상대의 물음에 답할 문장이 남지 않으면 고정 문구를 말한다.
    */
-  function saying() {
+  function saying(skip?: (sentence: string) => boolean) {
     type Ready = { sentence: string; frames: Int16Array[] | null; refused: boolean };
     const jobs: Array<Promise<Ready>> = [];
     /** 「확인해 볼게요」부터 뒤의 문장. 주인에게 묻는 차례인지는 답이 다 와야 안다. */
@@ -557,6 +566,7 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
     let spoke = false;
     let cut = false;
     let blocked = false;
+    let dropped = false;
 
     const add = (sentence: string) => {
       const job = (async () => {
@@ -591,6 +601,7 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
       say(sentence: string): void {
         judged ||= isAside(sentence);
         if (judged) return;
+        if (skip?.(sentence)) return void (dropped = true);
         if (held.length || isCheckAck(sentence)) held.push(sentence);
         else add(sentence);
       },
@@ -611,7 +622,7 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
         closed = true;
         more();
         await player;
-        return { spoke, cut, blocked };
+        return { spoke, cut, blocked, dropped };
       },
       /** 모델 호출이 실패했다. 이미 낸 말만 마저 튼다. */
       async drop(): Promise<void> {
@@ -623,10 +634,10 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
   }
 
   /** 모델의 한 차례. [voice] 면 `say` 의 글만 낸다. */
-  async function model(o: { instruction?: string; voice: boolean }): Promise<{ calls: Calls; spoke: boolean; cut: boolean; blocked: boolean }> {
+  async function model(o: { instruction?: string; voice: boolean; skip?: (sentence: string) => boolean }): Promise<{ calls: Calls; spoke: boolean; cut: boolean; blocked: boolean; dropped: boolean }> {
     check();
     const lines = [...transcript];
-    const out = o.voice ? saying() : null;
+    const out = o.voice ? saying(o.skip) : null;
     const run = async (instruction?: string) => {
       const step = await agentStep(context(lines, instruction), realPhoneToolSet(), out?.say);
       if (out) sentencesOf(sayTexts(step.whole).filter((t) => !isAside(t))).forEach(out.say);
@@ -636,7 +647,7 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
       const first = await run(o.instruction);
       let calls = first.calls;
       check();
-      if (!out) return { calls, spoke: false, cut: false, blocked: false };
+      if (!out) return { calls, spoke: false, cut: false, blocked: false, dropped: false };
 
       // 낼 말이 없는데 판단이 섞였거나 도구 밖에만 적었으면 한 번 다시 만든다.
       if (!out.started && (sayTexts(calls).some(isAside) || (!calls.length && first.text))) {
@@ -889,19 +900,66 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
       const current = cardValues(kind, terms, existing);
       if (current) return readBack(current);
     }
-    // 「가능합니다」는 되는지를 물었을 때의 답이다. 다른 것을 물었으면 한 번만 더 묻는다.
-    if (kind === 'ask' && !askedAnswer && isClearYes(u.text)) {
-      const question = transcript.findLast((l) => l.speaker === 'pickle' && asksQuestion(l.text))?.text;
-      if (question && !/가능|되|돼|될|수 ?있|해 ?주/.test(question)) {
-        askedAnswer = true;
-        return void (await speak(`다시 한번 여쭐게요. ${question}`));
-      }
-    }
+    // 묻는 전화·취소에서 답을 못 얻은 횟수는 서버가 센다. 기다려 달라는 말은 위에서 돌아가 세지 않는다.
+    const question = (kind === 'ask' || kind === 'cancel') && !confirmation.pending ? lastQuestion() : null;
+    // 「가능합니다」는 되는지를 물었을 때의 답이다.
+    const offTopic = kind === 'ask' && !!question && isClearYes(u.text) && !/가능|되|돼|될|수 ?있|해 ?주/.test(question);
+    const vague = !!question && (offTopic || isVague(u.text));
+    misses = vague ? misses + 1 : 0;
+    if (offTopic && misses === 1) return void (await speak(`다시 한번 여쭐게요. ${question}`));
     // 카드의 조건 그대로 된다는 답에는 모델을 기다리지 않고 미리 만든 되읽기를 튼다.
     const values = offered && isClearYes(u.text) ? cardValues(kind, terms, existing) : null;
     offered = false;
     if (values) return readBack(values);
-    await tools(await model({ voice: true }), false);
+    if (!question) return tools(await model({ voice: true }), false);
+    await answerTurn(u, vague);
+  }
+
+  /** 우리가 마지막으로 물은 말. 되읽기와 서버의 되묻는 말은 뺀다. */
+  function lastQuestion(): string | null {
+    const line = transcript.findLast(
+      (l) => l.speaker === 'pickle' && asksQuestion(l.text) && l.text !== HELLO_CHECK_TEXT && l.text !== SAY_AGAIN_TEXT && !l.text.startsWith('확인할게요'),
+    );
+    return line?.text.replace(/^다시 한번 여쭐게요\. /, '') ?? null;
+  }
+
+  /** 우리가 물은 차례의 수. 이어 말한 문장은 한 차례다. */
+  function questionTurns(): number {
+    let turns = 0;
+    let counted = false;
+    for (const l of transcript) {
+      if (l.speaker === 'other') counted = false;
+      else if (!counted && asksQuestion(l.text) && l.text !== HELLO_CHECK_TEXT) {
+        counted = true;
+        turns += 1;
+      }
+    }
+    return turns;
+  }
+
+  /** 물은 뒤의 답에 잇는 모델의 차례. 더 물을 수 없으면 새 물음을 말하지 않고, 끝맺지 않으면 답을 못 들은 것으로 끝낸다. */
+  async function answerTurn(u: Utterance, vague: boolean): Promise<void> {
+    const spent = misses >= 2 || questionTurns() >= QUESTION_TURNS_MAX;
+    const bare = (text: string) => text.replace(/[^\p{L}\p{N}]/gu, '');
+    const already = new Set(transcript.filter((l) => l.speaker === 'pickle').map((l) => bare(l.text)));
+    // 상대가 되물었으면 같은 문장으로 답해도 된다.
+    const skip = (s: string) => asksQuestion(s) && (spent || (already.has(bare(s)) && !asksQuestion(u.text)));
+    const turn = await model({ voice: true, skip, ...(spent ? { instruction: LAST_ASK } : misses ? { instruction: ASK_DIFFERENTLY } : {}) });
+    const ends = !!callOf(turn.calls, END_CALL);
+    const acts = ends || !!callOf(turn.calls, ASK_OWNER) || !!callOf(turn.calls, CONFIRM_BACK);
+    // 다시 물어도 애매하면 확정 없이 낸 끝맺음은 답을 들은 것이 아니다. 묻는 전화의 `done` 은 모델이 답으로 본 것이다.
+    const outcome = ends ? endOutcome(inputOf(turn.calls, END_CALL).outcome) : null;
+    const noAnswer = vague && (outcome === 'not_done' || (outcome === 'done' && kind !== 'ask'));
+    if (spent && (noAnswer || (!acts && (vague || !turn.spoke)))) {
+      unheard = true;
+      return finish({ outcome: 'not_done', agreed: 'unclear' }, ends && turn.spoke);
+    }
+    // 되풀이라서 뺀 물음은 말을 바꿔 묻는다.
+    if (turn.dropped && !spent && !acts && !lastAsked()) {
+      misses = Math.max(misses, 1);
+      await speak(kind === 'cancel' ? CANCEL_REPHRASED_TEXT : ASK_REPHRASED_TEXT);
+    }
+    await tools(turn, false);
   }
 
   /** 방금 들은 말 앞에서 다른 때를 물었다. 기다려 달라는 말은 건너뛴다. */
@@ -948,8 +1006,13 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
 
   /** 지금 상대의 답을 기다리는 말이 카드의 조건이 되는지 묻는 용건이다. */
   let offered = false;
-  /** 묻는 전화에서 답이 분명하지 않아 한 번 더 물었다. */
-  let askedAnswer = false;
+  /** 물은 것의 답을 잇달아 못 얻은 횟수. */
+  let misses = 0;
+  /** 답을 못 들은 채 끝낸다. */
+  let unheard = false;
+
+  /** 상대에게 내 번호를 말했는가. */
+  const numberSaid = () => !!myNumber && transcript.some((l) => l.speaker === 'pickle' && l.text.replace(/\D/g, '').includes(myNumber));
 
   /** 끼어들기로 끝까지 읽지 못한 되읽기. `again` 이면 이미 한 번 더 읽은 것이다. */
   let unread: { values: ConfirmValues; text: string; again: boolean } | null = null;
@@ -1014,6 +1077,11 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
     } else if (outcome === 'identity_required') {
       if (greeted) await speak(IDENTITY_TEXT, 'solid');
     } else if (outcome !== 'voicemail' && outcome !== 'ars_failed') {
+      // 남겨 달라고 한 번호는 상대가 묻지 않아도 끝인사 전에 한 번 말한다.
+      if (outcome === 'done' && (kind === 'ask' || kind === 'tell' || confirmation.confirmed) && phone!.leaveNumber && myNumber && !numberSaid()) {
+        await speak(`연락처는 ${formatPhoneNumber(myNumber)}입니다.`, 'solid');
+        spoke = false;
+      }
       if (!spoke) await speak(REAL_BYE_TEXT, 'solid');
     }
     // 끝인사까지의 상대 말도 같은 분류기로 본다.
@@ -1272,6 +1340,8 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
         const unanswered = how.kind === 'unanswered' ? how.result : null;
         const failed = how.kind === 'failed' || unanswered?.kind === 'failed';
         const result: PhoneResult = how.kind === 'result' ? how.result : endedWith ? realResult(kind, endedWith, confirmation.confirmed, todayDate) : { outcome: 'cut', agreed: 'unclear' };
+        if (phone!.leaveNumber) result.numberLeft = numberSaid();
+        if (unheard) result.unanswered = true;
         const [row] = await db
           .update(phoneCalls)
           .set({

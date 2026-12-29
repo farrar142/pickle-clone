@@ -68,6 +68,10 @@ const CLEAR_YES = /^(?:(?:네|예|넵|아|그럼요?|그때|그 시간|그 시�
 /** 물은 그대로 된다는 답. 다른 말이 섞이면 아니다. */
 export const isClearYes = (text: string): boolean => CLEAR_YES.test(plain(text));
 
+const VAGUE = /^(?:(?:네|예|넵|아|음|어|응|맞아|맞아요|맞습니다|그래요|그렇습니다|그럼요)(?: |$))+$/;
+/** 맞장구·맞다는 말뿐이라 물은 것의 답인지 알 수 없는 말. */
+export const isVague = (text: string): boolean => VAGUE.test(plain(text).replace(/(네|예)(?=네|예)/g, '$1 '));
+
 /** 취소를 해 주겠다는 분명한 답. 안 된다는 말, 돈 이야기, 되묻는 말이 섞이면 아니다. */
 export const acceptsCancel = (text: string): boolean =>
   /취소.{0,8}(해 ?(드릴|드렸|놓을|놨)|하겠|했|됐|되었|처리|완료)/.test(text) && !asksQuestion(text) && !/안 ?[돼됩될되]|못|어렵|어려|수수료|위약금|결제|예약금/.test(text);

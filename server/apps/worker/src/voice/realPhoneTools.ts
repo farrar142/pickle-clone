@@ -73,7 +73,7 @@ export const REAL_GUIDE = [
   '긴급 전화는 바로 직접 걸라고 말한다. 광고·홍보·설문·선거·협박이나 반복 독촉 전화는 하지 않는다고 말한다.',
   '예약·변경은 날짜와 시간이 있어야 한다. 사용자가 말한 때는 후보·범위까지 빠짐없이 terms 에 담는다. 날짜마다 되는 시각이 다르면 terms.slots 에 날짜마다 적고, 말하지 않은 날짜·시각의 짝은 만들지 않는다. 「제일 빠른 때」처럼 날짜를 정할 수 없으면 날짜를 짐작해 넣지 말고 묻는다.',
   '생년월일·주민등록번호·비밀번호·인증번호·카드 번호는 전화에서 말할 수 없다. 전해 달라고 하면 phone_call 을 부르기 전에 그 까닭을 말하고, 그것 없이 걸 수 있으면 그렇게 할지 묻는다.',
-  '내 번호는 disclose 에 넣지 않고, 카드의 「내 번호를 알려 줘도 돼요」를 켜 달라고 말한다.',
+  '내 번호는 disclose 에 넣지 않는다. 사용자가 자기 번호를 남겨 달라고 했으면 leaveNumber 를 true 로 하고, 카드의 「내 번호를 알려 줘도 돼요」를 켜 달라고 말한다.',
   '밤에는 카드가 아침에 걸지 묻는다. 따로 묻지 않는다.',
   '정한 시각에 걸기(「내일 9시에 전화해 줘」), 결과를 보고 다른 곳에 이어 걸기는 할 수 없다. 그렇게 말하고 지금 걸 카드를 올릴지 묻는다(이어 걸기는 첫 곳의 카드만 올린다). 걸기로 한 전화의 취소와 끊기는 전화 기록 화면에서 한다고 안내하고 새 카드를 만들지 않는다.',
   '확정되지 않은 결과를 예약됐다고 말하지 않는다. 문자는 보낼 수 없다.',
@@ -99,6 +99,8 @@ export interface PhoneRequestValues {
   terms: PhoneTerms;
   existing: Existing | null;
   disclose: string[];
+  /** 내 번호를 남겨 달라고 했다. 말하는 것은 카드의 스위치를 켠 때만이다. */
+  leaveNumber: boolean;
 }
 
 /** 번호 찾기 작업이 `tasks.handoff` 에 들고 가는 것. */
@@ -271,6 +273,7 @@ export function parseRealPhoneCall(input: unknown): (PhoneRequestValues & { numb
     terms: kind === 'book' || kind === 'change' ? terms : {},
     existing: (kind === 'change' || kind === 'cancel') && Object.keys(existing).length > 0 ? existing : null,
     disclose: raw.map((d) => line(d, LIMITS.discloseItem)).filter(Boolean),
+    leaveNumber: i.leaveNumber === true,
     number: text(i.number),
     previous: text(i.previous),
   };
@@ -362,8 +365,8 @@ export function realPhoneTools(opts: CallFeatureOptions) {
         .select()
         .from(phoneCalls)
         .where(and(eq(phoneCalls.userId, userId), eq(phoneCalls.practice, false), eq(phoneCalls.status, 'awaiting_approval'), eq(phoneCalls.number, number), eq(phoneCalls.numberSource, found.source), isNull(phoneCalls.deletedAt)));
-      const key = (x: { kind: unknown; label: string; purpose: string; terms: unknown; existing: unknown; disclose: unknown }) =>
-        JSON.stringify([x.kind, x.label, x.purpose, x.terms, x.existing ?? null, x.disclose], (_k, val: unknown) => (val && typeof val === 'object' && !Array.isArray(val) ? Object.fromEntries(Object.entries(val).sort()) : val));
+      const key = (x: { kind: unknown; label: string; purpose: string; terms: unknown; existing: unknown; disclose: unknown; leaveNumber?: boolean }) =>
+        JSON.stringify([x.kind, x.label, x.purpose, x.terms, x.existing ?? null, x.disclose, !!x.leaveNumber], (_k, val: unknown) => (val && typeof val === 'object' && !Array.isArray(val) ? Object.fromEntries(Object.entries(val).sort()) : val));
       if (open.some((o) => key(o) === key(v))) return null;
       const envs = [];
       const closed: string[] = [];
@@ -378,7 +381,7 @@ export function realPhoneTools(opts: CallFeatureOptions) {
         .insert(phoneCalls)
         .values({
           userId, practice: false, contactId: contact?.id ?? null, fromCallId, status: 'awaiting_approval', createdAt: now,
-          kind: v.kind, label: v.label, purpose: v.purpose, terms: v.terms, existing: v.existing, disclose: v.disclose,
+          kind: v.kind, label: v.label, purpose: v.purpose, terms: v.terms, existing: v.existing, disclose: v.disclose, leaveNumber: v.leaveNumber,
           number, numberSource: found.source, numberHash: phoneNumberHash(number, sip!.numberHashKey), sourceUrl: found.sourceUrl, sourceTitle: found.sourceTitle,
         })
         .returning({ id: phoneCalls.id });

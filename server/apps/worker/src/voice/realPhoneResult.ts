@@ -104,6 +104,7 @@ function line(p: RealResultInput): string {
       return p.greeted ? brokenText : named('상대가 바로 끊었어요.');
     case 'done':
     case 'not_done': {
+      if (result.unanswered) return named('답을 못 들었어요. 직접 확인해 주세요.');
       if (result.outcome === 'done' && result.agreed === 'yes') {
         const price = result.price === undefined ? '' : `${result.price.toLocaleString('ko-KR')}원`;
         const name = p.terms?.name ?? p.existing?.name;
@@ -121,7 +122,8 @@ function line(p: RealResultInput): string {
 }
 
 export function realResultMessage(p: RealResultInput): { text: string; record: string; push: string } {
-  const text = line(p);
+  const left = p.result?.numberLeft;
+  const text = [line(p), left === undefined ? '' : left ? '번호를 남겼어요.' : '번호는 남기지 않았어요.'].filter(Boolean).join('\n');
   return { text, push: text.split('\n')[0]!, record: ['[기록] 전화 대행', p.label, STATUS_WORD[p.status]].filter(Boolean).join(' · ') };
 }
 
