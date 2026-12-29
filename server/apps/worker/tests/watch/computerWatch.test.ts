@@ -158,7 +158,7 @@ const updates = async (userId: string, id: string) =>
   (await e.t.db.select().from(events).where(and(eq(events.userId, userId), eq(events.type, 'schedule.updated')))).filter((ev) => (ev.payload as { scheduleId: string }).scheduleId === id).length;
 const released = () => vault.calls.filter((c) => c.method === 'release').length;
 const make = (userId: string, title = '내 값') =>
-  createAutomation(e.t.db, e.redis, { userId, title, instruction: '바뀌면 알려 줘', trigger: { type: 'web', url: URL, watch: 'text' } satisfies WebTrigger, action: 'notify', options: { repeat: 'every', ringAtNight: false } }, new Date(now));
+  createAutomation(e.t.db, e.redis, { userId, title, instruction: '바뀌면 알려 줘', trigger: { type: 'web', url: URL, watch: 'text', about: '값' } satisfies WebTrigger, action: 'notify', options: { repeat: 'every', ringAtNight: false } }, new Date(now));
 const row = async (id: string) => (await e.t.db.select().from(automations).where(eq(automations.id, id)))[0]!;
 const said = async (userId: string) => (await e.t.db.select({ body: messages.body }).from(messages).where(eq(messages.userId, userId)).orderBy(asc(messages.seq))).map((m) => m.body as { text: string; automationId?: string; automationCard?: string });
 const blocks = (userId: string) => e.t.db.select().from(loginBlocks).where(eq(loginBlocks.userId, userId));
