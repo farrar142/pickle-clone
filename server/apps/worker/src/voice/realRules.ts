@@ -1,5 +1,5 @@
 // 실제 전화의 서버 판정(명세 14 §8): 말의 표지, 확정 허용 범위, 되읽기 문장, 누를 수 있는 번호, 결과. 순수 함수만 둔다.
-import { maskNumberLike, DEFAULT_TIME_ZONE, hasTimeTerm, maskCardNumbers, phoneTimeTerm, phoneWhen, termsOn, type PhoneAgreed, type PhoneCallKind, type PhoneOutcome, type PhoneResult, type PhoneTerms, wallTime } from '@pickle/protocol';
+import { isBookingKind, maskNumberLike, DEFAULT_TIME_ZONE, hasTimeTerm, maskCardNumbers, phoneTimeTerm, phoneWhen, termsOn, type PhoneAgreed, type PhoneCallKind, type PhoneOutcome, type PhoneResult, type PhoneTerms, wallTime } from '@pickle/protocol';
 
 export const REAL_TIMING = {
   /** 받은 뒤 상대의 말이 이 안에 없으면 첫 문장만 말한다. */
@@ -218,6 +218,25 @@ export function canConfirm(kind: PhoneCallKind, terms: PhoneTerms, existing: Exi
 }
 
 const MONEY = /예약금|선금|선불|보증금|위약금|수수료|입금|송금|결제|계좌|카드 ?번호/;
+
+/** 가게가 흔히 묻는 것. 말 전체가 이 꼴일 때만 모델 없이 답한다. */
+const ASKS_NAME = /^(?:(?:예약자분|예약자|예약하시는 분|손님) ?)?(?:성함|이름)(?:은|이|을)?(?: ?(?:요|이요|어떻게 (?:되세요|되시죠|되실까요|돼요|될까요)|뭐예요|뭔가요|(?:말씀해|알려) 주(?:세요|시겠어요)|부탁(?:드려요|드립니다)))?$|^(?:어느 분|누구|어떤) (?:이름|성함)으로 ?(?:할까요|해 ?드릴까요|예약할까요|예약해 ?드릴까요|잡아 ?드릴까요|해 ?드리면 될까요)$/;
+const ASKS_PEOPLE = /^(?:몇 분|몇 명|인원)(?:은|이|이나|수는|수가)? ?(?:요|이세요|이시죠|이신가요|이에요|인가요|되세요|되시죠|돼요|될까요|오세요|오시나요|오시죠|오실 건가요|예약하시나요)?$/;
+const ASKS_DATE = /^(?:며칠|몇 일|날짜(?:는|가)?|언제) ?(?:요|이요|이에요|이세요|인가요|되세요|오세요|오시나요|오시죠|예약하시나요)?$/;
+const ASKS_TIME = /^(?:몇 시|시간(?:은|이)?)(?:에|쯤)? ?(?:요|이요|이에요|이세요|인가요|되세요|오세요|오시나요|오시죠|오실 건가요|예약하시나요)?$/;
+
+/** 카드의 값 하나로 답할 수 있는 물음의 답. 없으면 null — 모델이 본다. */
+export function cardAnswer(kind: PhoneCallKind, terms: PhoneTerms, existing: Existing | null, name: string | null, heard: string): string | null {
+  if (!isBookingKind(kind)) return null;
+  const q = heard.replace(/[,.!?~…]+/g, ' ').replace(/\s+/g, ' ').trim().replace(/^(?:(?:네|예|넵|아|그럼|혹시) )+/, '');
+  if (ASKS_NAME.test(q)) return name ? `${name} 이름으로 ${kind === 'book' ? '부탁드려요' : '되어 있어요'}.` : null;
+  const values = cardValues(kind, terms, existing);
+  const said = (text: string) => `${text}${((text.charCodeAt(text.length - 1) - 0xac00) % 28) ? '이에요' : '예요'}.`;
+  if (ASKS_PEOPLE.test(q)) return terms.people ? `${terms.people}명이에요.` : null;
+  if (ASKS_DATE.test(q)) return values?.date ? said(spokenWhen(values.date)) : null;
+  if (ASKS_TIME.test(q)) return values?.time ? said(spokenWhen(undefined, values.time)) : null;
+  return null;
+}
 
 /** 「그렇게 해요」를 보일 질문인가: 예약·변경에서 때나 인원이 바뀌고, 돈 이야기가 아닐 때다. */
 export function offersAgree(kind: PhoneCallKind, question: string, terms: PhoneTerms, existing: Existing | null, proposed: ConfirmValues): boolean {

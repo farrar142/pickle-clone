@@ -139,6 +139,9 @@ describe('예약자 이름', () => {
     expect((await phones(userId)).find((p) => p.status === 'awaiting_approval')!.terms).toMatchObject({ name: '이가짜' });
     await say(userId, '02-345-6780 미용실 예약해 줘', { ...named, contact: '미용실', number: '023456780' });
     expect((await phones(userId)).find((p) => p.label === '미용실')!.terms).toMatchObject({ name: '민지' });
+    // 이름을 말하지 않은 예약도 카드에 계정 이름이 보인다.
+    await say(userId, '02-345-6781 식당 예약해 줘', { ...book, contact: '식당', number: '023456781' });
+    expect((await phones(userId)).find((p) => p.label === '식당')!.terms).toMatchObject({ name: '민지' });
   });
 });
 

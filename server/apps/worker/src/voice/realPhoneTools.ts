@@ -302,7 +302,7 @@ export function readPageIn(seen: readonly ModelMessage[], url: string): { title:
 /** 새 카드를 알린 글. 이 뒤의 말이 이번 부탁이다. */
 const NEW_CARD_TEXTS: readonly string[] = [REAL_CARD_TEXT, REAL_CALL_CARD_TEXT, PHONE_NIGHT_CARD_TEXT];
 
-/** 이번 부탁의 말에도 같은 곳의 열린 카드에도 없는 예약자 이름은 계정 이름으로 바꾼다. 앞 부탁의 이름이 따라오지 않게. */
+/** 예약자 이름이 없거나, 이번 부탁의 말에도 같은 곳의 열린 카드에도 없는 이름이면 계정 이름을 쓴다. 앞 부탁의 이름이 따라오지 않게. */
 async function bookingName(deps: FeatureDeps, userId: string, label: string, terms: PhoneTerms): Promise<PhoneTerms> {
   const tight = (s: string) => s.replace(/\s/g, '');
   const rows = await deps.db
@@ -311,7 +311,7 @@ async function bookingName(deps: FeatureDeps, userId: string, label: string, ter
     .where(and(eq(messages.userId, userId), eq(messages.kind, 'text')))
     .orderBy(desc(messages.seq))
     .limit(50);
-  for (const r of rows) {
+  for (const r of terms.name ? rows : []) {
     if (r.role === 'user' && tight(quotableText(r.body)).includes(tight(terms.name!))) return terms;
     if (r.role === 'pickle' && NEW_CARD_TEXTS.includes((r.body as { text?: string }).text ?? '')) break;
   }
@@ -319,7 +319,7 @@ async function bookingName(deps: FeatureDeps, userId: string, label: string, ter
     .select({ terms: phoneCalls.terms })
     .from(phoneCalls)
     .where(and(eq(phoneCalls.userId, userId), eq(phoneCalls.label, label), eq(phoneCalls.status, 'awaiting_approval'), isNull(phoneCalls.deletedAt)));
-  if (open.some((o) => o.terms?.name === terms.name)) return terms;
+  if (terms.name && open.some((o) => o.terms?.name === terms.name)) return terms;
   const [user] = await deps.db.select({ name: users.name }).from(users).where(eq(users.id, userId));
   const rest = { ...terms };
   delete rest.name;
@@ -467,7 +467,7 @@ export function realPhoneTools(opts: CallFeatureOptions) {
       return { call, ok: false, text: `terms·existing 의 날짜가 지났다. 오늘은 ${phoneToday(deps.now())} 다. 사용자가 말한 때의 가장 가까운 앞날로 다시 부르고, 알 수 없으면 묻는다.`, fallback: PHONE_PAST_DATE_TEXT };
     }
     const fromCallId = inCall?.callId ?? null;
-    if (values.terms.name) values.terms = await bookingName(deps, ctx.userId, values.label, values.terms);
+    if (values.terms.name || values.kind === 'book') values.terms = await bookingName(deps, ctx.userId, values.label, values.terms);
     const missing = missingTermsQuestion(values);
     if (missing) return say(missing);
 

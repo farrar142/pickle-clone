@@ -63,6 +63,7 @@ import { callbackWords, asksForNumber,
   isClearYes,
   isAgreeing,
   cardValues,
+  cardAnswer,
   Confirmation,
   endOutcome,
   fixWeekdays,
@@ -498,6 +499,7 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
     buildRealPhoneContext({
       pickleName: pickle?.name ?? '피클',
       ownerName,
+      ...(isBookingKind(kind) && reservationName() ? { reservationName: reservationName()! } : {}),
       label: phone.label,
       kind,
       purpose: phone.purpose,
@@ -978,6 +980,9 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
     if (kind === 'tell' && complete) confirmation.readBack({}, tick());
   }
 
+  /** 가게에 댈 예약자 이름. 카드의 이름, 없으면 주인을 부르는 이름이다. */
+  const reservationName = () => terms.name ?? existing?.name ?? (owner?.name || null);
+
   async function converse(u: Utterance): Promise<void> {
     await weigh(u);
     if (isTransfer(u.text)) {
@@ -1005,6 +1010,8 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
       return;
     }
     holdAcked = false;
+    const known = cardAnswer(kind, terms, existing, reservationName(), u.text);
+    if (known) return void (await speak(known));
     // 다른 때를 물은 뒤(`say` 로든 `ask_owner` 로든) 또 안 된다고만 하면 모델에게 묻지 않고 끝낸다.
     if ((kind === 'book' || kind === 'change') && justAskedOtherTime()) {
       askedOtherTime = true;
@@ -1114,10 +1121,18 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
     }
     if (callOf(calls, CONFIRM_BACK)) {
       const values = parseValues(inputOf(calls, CONFIRM_BACK), todayDate);
+      // 예약자 이름은 카드의 값이다. 빈 카드에 붙인 계정 이름은 빼고, 빠뜨린 이름은 채운다.
+      if (values && terms.name === undefined && values.name === ownerName) delete values.name;
+      const cardName = terms.name ?? (kind === 'cancel' ? existing?.name : undefined);
+      if (values && values.name === undefined && cardName) values.name = cardName;
       confirmation.reset();
       if (values && canConfirm(kind, terms, existing, values)) return readBack(values);
-      if (retried) return;
-      return tools(await model({ instruction: OUT_OF_TERMS, voice: true }), true);
+      if (!retried) return tools(await model({ instruction: OUT_OF_TERMS, voice: true }), true);
+      // 두 번 다 조건 밖이면 확정하지 않는다. 아무 말 없이 두지 않고 카드의 값을 되읽는다.
+      if (transcript.at(-1)?.speaker !== 'other') return;
+      const card = isBookingKind(kind) ? cardValues(kind, terms, existing) : null;
+      if (card) return readBack(card);
+      return void (await speak(GO_ON_TEXT));
     }
     if (callOf(calls, END_CALL)) return finish(inputOf(calls, END_CALL), turn.spoke);
   }
@@ -1325,7 +1340,10 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
     const key = wanted ? JSON.stringify(Object.entries(wanted).sort(([a], [b]) => a.localeCompare(b))) : text.replace(/[^\p{L}\p{N}]/gu, '');
     const before = answers.get(key);
     if (before) {
-      if (repeating) return;
+      if (repeating) {
+        if (transcript.at(-1)?.speaker === 'other') await speak(QUESTION_LIMIT_TEXT);
+        return;
+      }
       repeating = true;
       try {
         return await relay(text, before);
