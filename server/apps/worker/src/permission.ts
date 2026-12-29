@@ -116,12 +116,12 @@ export async function openWait(deps: { db: Db; redis: Redis }, limits: Permissio
     let held = !a.noContainer && holding.filter((h) => h.code === codeSlot).length < (codeSlot ? limits.maxCodeHolding : limits.maxHolding);
     // 종류를 합친 상한: 넘치면 인증번호 대기만 허락 대기를 비키게 하고 들어간다(허락은 나중에 처음부터 이어 갈 수 있다).
     const over = holding.length - (limits.slots - 1) + 1;
-    // 직접 조작은 비키지 않고, 그것이 쥔 동안에는 인증번호 대기를 받지 않는다(넷째 조각 명세 §6).
+    // 직접 조작은 비키지 않고 길게 간다. 그동안의 인증번호 대기는 비킬 것이 모자라면 새 일 몫의 칸까지 쥔다(넷째 조각 명세 §6).
     const yieldable = codeSlot ? holding.filter((h) => !h.code && h.kind !== 'takeover') : [];
-    if (over > 0 && yieldable.length < over) held = false;
-    if (codeSlot && holding.some((h) => h.kind === 'takeover')) held = false;
+    const spare = codeSlot && holding.some((h) => h.kind === 'takeover') ? 1 : 0;
+    if (over > yieldable.length + spare) held = false;
     if (spec.codeSlot && !held) {
-      const reason = holding.some((h) => h.kind === 'takeover') ? 'takeover_holding' : a.noContainer ? 'no_computer' : holding.filter((h) => h.code).length >= limits.maxCodeHolding ? 'code_slot_taken' : 'slots_full';
+      const reason = a.noContainer ? 'no_computer' : holding.filter((h) => h.code).length >= limits.maxCodeHolding ? 'code_slot_taken' : 'slots_full';
       return { refused: CODE_BUSY_TEXT, reason };
     }
     // 카드 → 사용자 순서로 잠근다(답을 확정하는 쪽과 같은 순서).
