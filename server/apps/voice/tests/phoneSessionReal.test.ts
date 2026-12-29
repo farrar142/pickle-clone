@@ -528,18 +528,24 @@ describe('짧은 인사와 그 밖의 말', () => {
     await running;
   });
 
-  it('들었는데 모델이 두 번 다 말을 못 만들면 못 들었다고 하지 않고 정해진 말로 잇는다', async () => {
-    const c = await setup({ prepared: true, model: () => textReply('') });
+  it.each([
+    ['네 일요일에도 열어요 오전 11시부터예요', GO_ON_TEXT],
+    ['주차는 되시나요?', QUESTION_LIMIT_TEXT],
+  ])('「%s」 부터 모델이 말을 못 만들면 정해진 말 뒤에 용건을 다시 묻고, 그래도 그러면 다시 연락하겠다고 하고 끊는다', async (heard, first) => {
+    const c = await setup({ prepared: true, terms: { date: '2027-01-02', timeTo: '17:00', items: '장미 20송이' }, model: () => textReply('') });
     const { running } = await c.greeted();
     await c.say('여보세요');
     await c.waitLine(OPENING);
-    await c.say('주차는 되시나요?');
-    await c.waitLine(QUESTION_LIMIT_TEXT);
-    await c.say('주차장은 뒤편에 있어요');
-    await c.waitLine(GO_ON_TEXT);
-    expect(await c.said()).not.toContain(`pickle:${SAY_AGAIN_TEXT}`);
-    await c.leave();
+    await c.say(heard);
+    await c.waitLine(first);
+    await c.say('네 맞아요');
+    await c.waitLine('장미 20송이 가능할까요?');
+    await c.say('네 맞아요');
     await running;
+    const said = (await c.said()).filter((l) => l.startsWith('pickle:')).map((l) => l.slice('pickle:'.length));
+    const after = said.slice(said.indexOf(first));
+    expect(after.slice(0, 4)).toEqual([first, expect.stringMatching(/^다시 여쭐게요\. .*장미 20송이 가능할까요\?$/), REAL_LATER_TEXT, NO_BOOKING_YET_TEXT]);
+    expect(said).not.toContain(SAY_AGAIN_TEXT);
   });
 
   it('되물은 뒤 사람의 말로 정해지면 용건을 잇는다', async () => {
