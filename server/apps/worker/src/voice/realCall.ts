@@ -92,6 +92,8 @@ import {
 } from './realRules.js';
 import type { PhoneSessionDeps } from './phoneSession.js';
 import { BLOCKED_TEXT, cleanQuestion, heardPart, SaySentences, SentenceBuffer } from './text.js';
+import { bufferedSound, hasSwitched } from './tts.js';
+import { END_SILENCE_MS } from './vad.js';
 import { answerHeard } from './realPhoneResult.js';
 import { transcriber } from './transcriber.js';
 
@@ -278,7 +280,7 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
           // 되읽기가 끝나기 전의 대꾸는 되읽기의 답도 새 말도 아니다.
           if (u && confirmation.before(u.startTick) && isAgreeing(u.text)) continue;
           if (u) {
-            turn = { endedAt: u.endedAt };
+            turn = { endedAt: u.endedAt, sttMs: u.sttMs, clips: new Map() };
             return u;
           }
           if (expired) return null;
@@ -340,9 +342,11 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
     return verdict;
   }
 
-  /** 만든 소리. 검사를 지난 것만 담는다. 이 통화의 메모리에만 있다. */
-  const made = new Map<string, Int16Array[]>();
-  const making = new Map<string, Promise<Int16Array[] | null>>();
+  /** 만든 소리. 검사를 지난 것만 담는다. 이 통화의 메모리에만 있다. `outside` 는 바깥 목소리다. */
+  const made = new Map<string, { frames: Int16Array[]; outside: boolean }>();
+  /** `passed` 는 검사를 지나고 첫 소리가 오면, `all` 은 소리를 다 받으면 풀린다. 검사를 못 지나면 둘 다 null. */
+  type Making = { passed: Promise<AsyncIterable<Int16Array> | null>; all: Promise<Int16Array[] | null> };
+  const making = new Map<string, Making>();
   /** 신호가 가는 동안 만들어 둔 글. */
   const prepared = new Set<string>();
   /** 미리 만든 용건. 다 만들지 못하면 null. */
@@ -350,24 +354,78 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
 
   const synthSignal = () => AbortSignal.any([ended.signal, AbortSignal.timeout(PREPARE_TIMEOUT_MS)]);
 
-  /** 검사를 지난 글의 소리 전부. 검사를 못 지나면 null. 같은 글은 한 번만 만든다. */
-  function voice(text: string): Promise<Int16Array[] | null> {
-    const ready = made.get(text);
-    if (ready) return Promise.resolve(ready);
-    let job = making.get(text);
-    if (!job) {
-      job = (async () => {
-        if ((await allowed(text)) !== text) return null;
-        const signal = synthSignal();
-        const frames: Int16Array[] = [];
-        for await (const frame of tts.synth(text, null, signal)) frames.push(frame);
-        signal.throwIfAborted();
-        if (!over) made.set(text, frames);
-        return frames;
-      })().finally(() => making.delete(text));
-      making.set(text, job);
+  /** 만들어 둔 소리. mac 으로 갈아탄 뒤에는 바깥 목소리로 만든 것을 쓰지 않는다. */
+  function readyFrames(text: string): Int16Array[] | undefined {
+    const clip = made.get(text);
+    return clip && !(clip.outside && hasSwitched(tts)) ? clip.frames : undefined;
+  }
+
+  /** mac 으로 갈아탄 순간, 바깥 목소리로 만들어 둔 말을 차례로 다시 만든다. */
+  async function remake(): Promise<void> {
+    for (const [text, clip] of [...made]) {
+      if (over) return;
+      if (!clip.outside) continue;
+      made.delete(text);
+      await voice(text).catch((e: unknown) => logErrorKind('voice_phone_prepare_failed', { phoneCallId }, e));
     }
+  }
+
+  /** 상대에게 보낼 말을 검사하고 합성한다. [live] 는 상대가 답을 기다리는 차례다. 같은 글은 한 번만 만든다. */
+  function make(text: string, live: boolean): Making {
+    let job = making.get(text);
+    if (job) return job;
+    const current = turn;
+    const stop = new AbortController();
+    const signal = AbortSignal.any([synthSignal(), stop.signal]);
+    const switchedBefore = hasSwitched(tts);
+    const synth = () => {
+      const startedAt = clock.now();
+      const sound = bufferedSound(tts.synth(text, null, signal));
+      void sound.first().then(() => current?.clips.set(text, { ...current.clips.get(text), ttsMs: clock.now() - startedAt }), () => {});
+      return sound;
+    };
+    const early = !live || hitsNever(text, never) || maskCardNumbers(text) !== text ? null : synth();
+    const checkedAt = clock.now();
+    const passed = allowed(text).then((verdict) => {
+      current?.clips.set(text, { ...current.clips.get(text), checkMs: clock.now() - checkedAt });
+      if (verdict === text) return early ?? synth();
+      stop.abort();
+      return null;
+    });
+    const all = passed
+      .then(async (sound) => {
+        if (!sound) return null;
+        const frames = await sound.all;
+        signal.throwIfAborted();
+        const switched = hasSwitched(tts);
+        // 만드는 도중에 갈아탔으면 두 목소리가 섞였을 수 있어 담지 않는다.
+        if (!over && switched === switchedBefore) made.set(text, { frames, outside: !switched });
+        if (switched && !switchedBefore) void remake();
+        return frames;
+      })
+      .finally(() => making.delete(text));
+    all.catch(() => {});
+    const sounding = passed.then(async (sound) => {
+      if (!sound) return null;
+      await sound.first();
+      return sound.read();
+    });
+    sounding.catch(() => {});
+    job = { passed: sounding, all };
+    making.set(text, job);
     return job;
+  }
+
+  /** 검사를 지난 글의 소리 전부. 검사를 못 지나면 null. */
+  function voice(text: string): Promise<Int16Array[] | null> {
+    const ready = readyFrames(text);
+    return ready ? Promise.resolve(ready) : make(text, false).all;
+  }
+
+  /** 검사를 지난 글의 소리. 다 만들기를 기다리지 않는다. */
+  function sounding(text: string): Promise<AsyncIterable<Int16Array> | Int16Array[] | null> {
+    const ready = readyFrames(text);
+    return ready ? Promise.resolve(ready) : make(text, true).passed;
   }
 
   /** 서버의 되읽기 문장. 이름이 없으면 정해진 값뿐이다. */
@@ -446,14 +504,15 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
     });
 
   /** [heard] 가 있으면 `say` 의 끝난 문장을 답이 다 오기 전에 넘긴다. */
-  async function agentStep(messages: ReturnType<typeof context>, tools: ReturnType<typeof realPhoneToolSet>, heard?: (sentence: string) => void) {
+  async function agentStep(messages: ReturnType<typeof context>, tools: ReturnType<typeof realPhoneToolSet>, heard?: (sentence: string) => void, piece?: () => void) {
     const streams = new Map<string, SaySentences>();
     const give = (sentences: string[]) => sentences.forEach((s) => heard!(fixWeekdays(s, todayDate)));
     const step = await streamAgentStep(
       { router: router(), ...messages, tools, abortSignal: AbortSignal.any([ended.signal, AbortSignal.timeout(MODEL_DEADLINE_MS)]), now: deps.now(), urgent: true, quiet: true },
-      () => {},
+      () => piece?.(),
       heard &&
         ((call, delta) => {
+          piece?.();
           if (call.name !== SAY) return;
           let stream = streams.get(call.id);
           if (!stream) streams.set(call.id, (stream = new SaySentences()));
@@ -479,13 +538,37 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
   }
 
   /** 상대의 말에 답하는 차례. 첫 소리까지의 시간을 남긴다. */
-  let turn: { endedAt: number } | null = null;
+  let turn: {
+    endedAt: number;
+    sttMs: number;
+    /** 모델에게 물은 때, 첫 조각·첫 문장이 온 때. */
+    askedAt?: number;
+    firstAt?: number;
+    sentenceAt?: number;
+    /** 이 차례에 만든 문장의 검사 시간과 합성 첫 소리까지의 시간. */
+    clips: Map<string, { checkMs?: number; ttsMs?: number }>;
+  } | null = null;
 
   /** 이 차례의 첫 소리. 말 내용은 남기지 않는다. */
   function sounded(text: string): void {
     if (!turn) return;
     const how = prepared.has(text) ? 'prepared' : 'model';
-    console.log(JSON.stringify({ event: 'voice_phone_turn', phoneCallId, ms: Math.max(0, clock.now() - turn.endedAt), kind: how }));
+    // 구간은 숫자만 남긴다. `ms` 는 상대가 말을 멈춘 때부터이고, 겹치는 구간이 있어 합이 아니다.
+    const { endedAt, sttMs, askedAt, firstAt, sentenceAt } = turn;
+    const since = (at: number | undefined) => (at === undefined || askedAt === undefined ? undefined : at - askedAt);
+    console.log(JSON.stringify({
+      event: 'voice_phone_turn',
+      phoneCallId,
+      kind: how,
+      ms: Math.max(0, clock.now() - endedAt),
+      silenceMs: END_SILENCE_MS,
+      sttMs,
+      // 받아 적은 뒤 모델에게 묻기까지(되읽기 답 판정·앞 차례의 정리).
+      waitMs: askedAt === undefined ? undefined : Math.max(0, askedAt - endedAt - END_SILENCE_MS - sttMs),
+      firstChunkMs: since(firstAt),
+      sentenceMs: since(sentenceAt),
+      ...turn.clips.get(text),
+    }));
     turn = null;
   }
 
@@ -545,10 +628,9 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
   /** 서버의 말 하나. 만든 것이 있으면 그것을, 없으면 검사하고 만든다. 검사를 못 지나면 말하지 않는다. */
   async function speak(text: string, mode: PlayMode = 'normal'): Promise<boolean> {
     check();
-    const ready = made.get(text) ?? (await making.get(text)?.catch(() => null));
-    if (ready) return play(ready, text, mode);
-    if ((await allowed(text)) !== text) return false;
-    return play(tts.synth(text, null, synthSignal()), text, mode);
+    await making.get(text)?.all.catch(() => null);
+    const frames = await sounding(text);
+    return frames ? play(frames, text, mode) : false;
   }
 
   /**
@@ -556,7 +638,7 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
    * 막히거나 검사하지 못한 문장은 뺀다. 검사에 막혀 상대의 물음에 답할 문장이 남지 않으면 고정 문구를 말한다.
    */
   function saying(skip?: (sentence: string) => boolean) {
-    type Ready = { sentence: string; frames: Int16Array[] | null; refused: boolean };
+    type Ready = { sentence: string; frames: AsyncIterable<Int16Array> | Int16Array[] | null; refused: boolean };
     const jobs: Array<Promise<Ready>> = [];
     /** 「확인해 볼게요」부터 뒤의 문장. 주인에게 묻는 차례인지는 답이 다 와야 안다. */
     const held: string[] = [];
@@ -570,8 +652,8 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
 
     const add = (sentence: string) => {
       const job = (async () => {
-        const verdict = await allowed(sentence);
-        return { sentence, frames: verdict === sentence ? await voice(sentence) : null, refused: verdict === BLOCKED_TEXT };
+        const [frames, verdict] = await Promise.all([sounding(sentence), allowed(sentence)]);
+        return { sentence, frames, refused: verdict === BLOCKED_TEXT };
       })();
       job.catch(() => {});
       jobs.push(job);
@@ -639,7 +721,27 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
     const lines = [...transcript];
     const out = o.voice ? saying(o.skip) : null;
     const run = async (instruction?: string) => {
-      const step = await agentStep(context(lines, instruction), realPhoneToolSet(), out?.say);
+      const current = turn;
+      const askedAt = clock.now();
+      if (current) current.askedAt ??= askedAt;
+      const step = await agentStep(
+        context(lines, instruction),
+        realPhoneToolSet(),
+        out
+          ? (sentence) => {
+              if (current) current.sentenceAt ??= clock.now();
+              out.say(sentence);
+            }
+          : undefined,
+        () => {
+          if (current) current.firstAt ??= clock.now();
+        },
+      );
+      if (current) {
+        // 조각 없이 통째로 온 답.
+        current.firstAt ??= clock.now();
+        if (step.whole.length) current.sentenceAt ??= clock.now();
+      }
       if (out) sentencesOf(sayTexts(step.whole).filter((t) => !isAside(t))).forEach(out.say);
       return step;
     };
@@ -850,7 +952,7 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
     const sentences = await opening;
     check();
     if (sentences) {
-      for (const sentence of sentences) complete &&= await play(made.get(sentence)!, sentence, 'normal');
+      for (const sentence of sentences) complete &&= await speak(sentence);
       offered = complete && kind !== 'tell' && !!cardOpening(kind, phone!.purpose, terms, existingText);
     } else {
       const answer = await model({ instruction: isHello(u.text, phone!.label) ? OPENING : ANSWER_AND_OPEN, voice: true });
@@ -980,7 +1082,7 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
     if (lineKind === 'voicemail' && !callOf(calls, END_CALL)) return finish({ outcome: 'voicemail', agreed: 'unclear' }, turn.spoke);
     if (lineKind === 'ars' && !callOf(calls, END_CALL)) {
       greeted = false;
-      const last = { text: transcript.findLast((l) => l.speaker === 'other')?.text ?? '', voicedMs: 0, startTick: 0, endTick: 0, endedAt: clock.now(), over: null };
+      const last = { text: transcript.findLast((l) => l.speaker === 'other')?.text ?? '', voicedMs: 0, startTick: 0, endTick: 0, endedAt: clock.now(), sttMs: 0, over: null };
       return purpose(await introduce((await lineCheck(last)).heard));
     }
     if (callOf(calls, ASK_OWNER)) {

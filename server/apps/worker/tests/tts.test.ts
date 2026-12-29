@@ -52,6 +52,28 @@ describe('selectTextToSpeech', () => {
     expect(mac.spoken).toEqual([]);
   });
 
+  it.each([
+    ['hang', 'first_sound_timeout'],
+    ['Unexpected server response: 403', 'http_403'],
+    ['Edge TTS connection timed out after 5000 milliseconds.', 'connect_timeout'],
+    ['Edge TTS WebSocket error: wss://host/?Token=secret', 'socket'],
+  ])('갈아탄 까닭을 정해진 이름으로만 남긴다 (%s)', async (failure, reason) => {
+    const outside: TextToSpeech = {
+      voices: async () => [],
+      async *synth(_text, _voice, signal) {
+        if (failure !== 'hang') throw new Error(failure);
+        await new Promise<void>((resolve) => signal.addEventListener('abort', () => resolve()));
+        yield new Int16Array(1);
+      },
+    };
+    const done = collect(selectTextToSpeech(edge, new StubTextToSpeech(), outside).synth('안녕', null, never()));
+    await vi.advanceTimersByTimeAsync(FIRST_SOUND_MS);
+    await done;
+    const [line] = vi.mocked(console.warn).mock.calls[0]!;
+    expect(JSON.parse(String(line))).toMatchObject({ event: 'voice_tts_fallback', reason, heard: false });
+    expect(String(line)).not.toContain('secret');
+  });
+
   it('바깥이 실패하면 그 문장부터 mac 이고 되돌리지 않는다', async () => {
     const mac = new StubTextToSpeech();
     const outside = outsideTts('fail');
