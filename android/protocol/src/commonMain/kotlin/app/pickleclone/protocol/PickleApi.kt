@@ -93,8 +93,8 @@ class PickleApi(
     suspend fun agreeTerms(accessToken: String, version: String): ApiResult<StepResponse> =
         post("v1/onboarding/terms", WireJson.encodeToString(TermsRequest(version)), accessToken) { WireJson.decodeFromString<StepResponse>(it) }
 
-    suspend fun saveProfile(accessToken: String, name: String, birthDate: String): ApiResult<StepResponse> =
-        post("v1/onboarding/profile", WireJson.encodeToString(ProfileRequest(name, birthDate)), accessToken) {
+    suspend fun saveProfile(accessToken: String, name: String, birthDate: String, country: String? = null): ApiResult<StepResponse> =
+        post("v1/onboarding/profile", WireJson.encodeToString(ProfileRequest(name, birthDate, country)), accessToken) {
             WireJson.decodeFromString<StepResponse>(it)
         }
 

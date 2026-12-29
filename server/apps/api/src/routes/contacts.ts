@@ -26,11 +26,15 @@ const ID_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const ID_SHAPE = new RegExp(`^[${ID_ALPHABET}]{10}$`);
 const newContactId = (): string => Array.from({ length: 10 }, () => ID_ALPHABET[randomInt(ID_ALPHABET.length)]).join('');
 
-/** 손으로 적은 ID 의 공백·`-`·소문자를 받아 준다. 꼴이 아니면 null. */
+/**
+ * 손으로 적은 ID 의 공백·`-`·대소문자를 받아 준다. 꼴이 아니면 null.
+ * 서버가 뽑은 ID 는 대문자로, 사용자가 지은 ID(명세 16 §6)는 소문자로 돌려준다.
+ */
 export function parseContactId(input: unknown): string | null {
   if (typeof input !== 'string' || input.length > 40) return null;
-  const s = input.replace(/[\s-]/g, '').toUpperCase();
-  return ID_SHAPE.test(s) ? s : null;
+  const s = input.replace(/[\s-]/g, '');
+  if (ID_SHAPE.test(s.toUpperCase())) return s.toUpperCase();
+  return /^[A-Za-z0-9_]{3,20}$/.test(s) ? s.toLowerCase() : null;
 }
 
 /** 상대가 정한 이름에서 허용하는 글자만 남긴 별명(명세 §7). 2자가 안 되면 「연락처」+ID 끝 4자. */
@@ -66,7 +70,7 @@ export function dbContactFinder(db: DbExecutor): ContactFinder {
         .select({ userId: pickles.userId, pickleName: pickles.name, ownerName: users.name })
         .from(pickles)
         .innerJoin(users, eq(users.id, pickles.userId))
-        .where(eq(pickles.contactId, key));
+        .where(inArray(pickles.contactId, [key, key.toLowerCase()]));
       return row ? { userId: row.userId, pickleName: row.pickleName ?? '', ownerName: row.ownerName ?? '' } : null;
     },
   };

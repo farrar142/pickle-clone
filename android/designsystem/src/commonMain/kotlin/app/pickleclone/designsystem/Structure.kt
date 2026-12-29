@@ -149,7 +149,7 @@ fun TabHeader(title: String, modifier: Modifier = Modifier, actions: @Composable
 /** 채팅 머리: 피클 그림 + 이름 + 상태 줄. [ask] 면 상태를 머스터드 배지로(내가 답해야 할 때만). */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun PickleHeader(name: String, modifier: Modifier = Modifier, status: String? = null, ask: Boolean = false, onClick: (() -> Unit)? = null) {
+fun PickleHeader(name: String, modifier: Modifier = Modifier, status: String? = null, ask: Boolean = false, onClick: (() -> Unit)? = null, actions: @Composable RowScope.() -> Unit = {}) {
     Column(modifier.fillMaxWidth()) {
         Row(
             Modifier.fillMaxWidth()
@@ -161,7 +161,7 @@ fun PickleHeader(name: String, modifier: Modifier = Modifier, status: String? = 
         ) {
             val photo = PickleTheme.display.photo
             if (photo != PhotoSize.Hidden) PickleDisc(PickleTheme.sizes.avatarSm * photo.scale, Modifier.testTag(PROFILE_PHOTO_TAG))
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(PickleTheme.spacing.sm), itemVerticalAlignment = Alignment.CenterVertically) {
+            FlowRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(PickleTheme.spacing.sm), itemVerticalAlignment = Alignment.CenterVertically) {
                 Text(name, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.titleMedium)
                 if (status != null) {
                     if (ask) {
@@ -171,6 +171,7 @@ fun PickleHeader(name: String, modifier: Modifier = Modifier, status: String? = 
                     }
                 }
             }
+            actions()
         }
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
     }

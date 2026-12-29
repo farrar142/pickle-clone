@@ -12,6 +12,11 @@ import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
 import app.pickleclone.live.Takeovers
+import app.pickleclone.protocol.AccountPatch
+import app.pickleclone.protocol.saveAccount
+import app.pickleclone.ui.AccountSave
+import app.pickleclone.ui.AccountValues
+import app.pickleclone.ui.deviceRegion
 import app.pickleclone.protocol.PasswordRequest
 import app.pickleclone.protocol.PasswordResponse
 import app.pickleclone.protocol.RedeemResponse
@@ -350,6 +355,28 @@ class AppController(
     /** 로그인된 기기 목록. 못 받으면 null. */
     suspend fun devices(): List<LoggedInDevice>? = (sessions.authorized { api.devices(it) } as? ApiResult.Ok)?.value?.items
 
+    /** 계정의 값. 못 받았거나 바꾸는 API 가 없는 옛 서버면 null. */
+    suspend fun account(): AccountValues? {
+        val me = (sessions.authorized { api.me(it) } as? ApiResult.Ok)?.value ?: return null
+        val locked = me.user.birthLocked ?: return null
+        return AccountValues(me.user.name, me.user.birthDate, me.user.country, locked, me.pickle?.name)
+    }
+
+    suspend fun saveAccount(patch: AccountPatch): AccountSave = when (val r = sessions.authorized { api.saveAccount(it, patch) }) {
+        is ApiResult.Ok -> {
+            // 채팅 머리와 프로필의 이름을 바로 바꾼다.
+            val renamed = r.value.pickleName
+            if (patch.pickleName != null && renamed != null && _screen.value is Screen.Chat) {
+                pickleName = renamed
+                store.setReadyPickleName(renamed)
+                _screen.value = Screen.Chat(renamed)
+            }
+            AccountSave.Saved
+        }
+        is ApiResult.Failure -> AccountSave.Failed(r.error?.code, r.error?.minAge)
+        is ApiResult.NetworkError -> AccountSave.Failed(null, null)
+    }
+
     /** 「의견 보내기」 받는 주소. 서버에 없거나 못 받으면 null. */
     suspend fun feedbackEmail(): String? = (sessions.authorized { api.me(it) } as? ApiResult.Ok)?.value?.feedbackEmail
 
@@ -519,14 +546,14 @@ class AppController(
 
     suspend fun agreeTerms(version: String) = submit({ Screen.Terms(it, busy = false) }, { Screen.Terms(busy = true) }) { t -> api.agreeTerms(t, version) }
 
-    suspend fun saveProfile(name: String, birthDate: String) {
+    suspend fun saveProfile(name: String, birthDate: String, country: String? = deviceRegion()) {
         val n = name.trim()
         val birth = normalizeBirthDate(birthDate)
-        if (n.isEmpty() || n.length > 50 || !isValidBirthDate(birth)) {
+        if (n.isEmpty() || n.length > 40 || !isValidBirthDate(birth)) {
             _screen.value = Screen.Profile(error = UiError.InvalidProfile)
             return
         }
-        submit({ Screen.Profile(it) }, { Screen.Profile(busy = true) }) { t -> api.saveProfile(t, n, birth) }
+        submit({ Screen.Profile(it) }, { Screen.Profile(busy = true) }) { t -> api.saveProfile(t, n, birth, country) }
     }
 
     suspend fun namePickle(name: String) {
@@ -551,6 +578,8 @@ class AppController(
             is ApiResult.Failure -> when {
                 r.status == 409 && r.error?.currentStep != null -> route(r.error?.currentStep.orEmpty())
                 r.status == 401 -> enterSignedIn()
+                r.error?.code == "underage" -> _screen.value = Screen.Profile(UiError.Underage, minAge = r.error?.minAge)
+                r.error?.code == "offensive" -> _screen.value = onError(UiError.Offensive)
                 r.status == 400 -> _screen.value = onError(errorFor400())
                 else -> _screen.value = onError(UiError.SaveFailed)
             }

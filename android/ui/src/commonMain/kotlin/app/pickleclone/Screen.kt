@@ -14,6 +14,10 @@ enum class UiError {
     InvalidProfile,
     InvalidPickleName,
     SaveFailed,
+    /** 만 나이가 모자란다(명세 16 §6). */
+    Underage,
+    /** 쓸 수 없는 말이 든 이름. */
+    Offensive,
 }
 
 sealed interface Screen {
@@ -30,7 +34,7 @@ sealed interface Screen {
 
     data class Terms(val error: UiError? = null, val busy: Boolean = false) : Screen
 
-    data class Profile(val error: UiError? = null, val busy: Boolean = false) : Screen
+    data class Profile(val error: UiError? = null, val busy: Boolean = false, val minAge: Int? = null) : Screen
 
     data class PickleName(val error: UiError? = null, val busy: Boolean = false) : Screen
 
