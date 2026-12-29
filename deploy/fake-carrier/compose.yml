@@ -11,6 +11,8 @@ services:
 
   livekit-redis:
     extends: { file: ../../docker-compose.voice.yml, service: livekit-redis }
+    # 시험이 도는 호스트의 망 인터페이스를 늘린다. 인터페이스가 많으면 음성 에이전트의 ICE 후보가 LiveKit 의 offer 한도(256)를 넘는지 본다.
+    networks: [default, spare-a, spare-b, spare-c]
 
   livekit-sip:
     extends: { file: ../../docker-compose.voice.yml, service: livekit-sip }
@@ -35,3 +37,6 @@ networks:
     ipam:
       config:
         - subnet: ${SIP_E2E_NET}.0/24
+  spare-a:
+  spare-b:
+  spare-c:
