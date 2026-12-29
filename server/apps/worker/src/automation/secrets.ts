@@ -5,8 +5,8 @@ import { connections, vaultKeys } from '@pickle/db';
 import type { VaultRecord } from '@pickle/vault';
 import { ConnectionClosed, openGoogleAccess } from '../connect/google.js';
 import { openNaverPassword } from '../connect/imap.js';
-import type { FeatureDeps } from '../feature.js';
-import type { ConnectionRow } from './contract.js';
+import type { FeatureDeps } from '../base/feature.js';
+import type { ConnectionRow } from '../base/automationContract.js';
 
 /** 구글의 access token 이 한 시간이라 그보다 조금 짧게 둔다. */
 export const SECRET_TTL_MS = 55 * 60_000;

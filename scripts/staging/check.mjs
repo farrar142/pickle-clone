@@ -1,7 +1,7 @@
 // 스테이징의 주문·결제를 API 로 한꺼번에 확인한다(#342). 가짜 모델·가짜 가게·가짜 IdP 앞에서만 돈다. 사용법은 docs/staging.md.
 //   pnpm build && STAGING_URL=… STAGING_SHOP_URL=… STAGING_LIVE_URL=… STAGING_INVITES=… node scripts/staging/check.mjs
-import { DEV_ORDER_ITEM_LABEL, DEV_SHOP_CARD, DEV_SHOP_PASSWORD, DEV_SHOP_TOTP_SECRET, totpCode } from '../../server/apps/api/dist/devShopFixtures.js';
-import { DEV_IMAP_ACCOUNT } from '../../server/apps/api/dist/devImap.js';
+import { DEV_ORDER_ITEM_LABEL, DEV_SHOP_CARD, DEV_SHOP_PASSWORD, DEV_SHOP_TOTP_SECRET, totpCode } from '../../server/apps/api/dist/dev/devShopFixtures.js';
+import { DEV_IMAP_ACCOUNT } from '../../server/apps/api/dist/dev/devImap.js';
 import { automations } from './automations.mjs';
 import { disposeRtc, voiceCall } from './call.mjs';
 import { createClient, needsInvite } from './client.mjs';

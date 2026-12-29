@@ -2,7 +2,7 @@
 import { ConnectionClosed } from '../connect/google.js';
 import { GoogleApiError } from '../connect/gmail.js';
 import { ImapError } from '../connect/imap.js';
-import type { AutomationRow, Checked, CheckResult } from './contract.js';
+import type { AutomationRow, Checked, CheckResult } from '../base/automationContract.js';
 import { forgetSecret } from './secrets.js';
 
 const BACKOFF_MS = { first: 5 * 60_000, max: 60 * 60_000 };

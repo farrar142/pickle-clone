@@ -9,7 +9,7 @@ import { ConnectionClosed } from '../connect/google.js';
 import type { MailSummary } from '../connect/mail.js';
 import { isSensitiveMail, outsideLine } from '../connect/mask.js';
 import { openMailSource } from '../connect/sources.js';
-import type { FeatureDeps, WorkerFeature } from '../feature.js';
+import type { FeatureDeps, WorkerFeature } from '../base/feature.js';
 import { endSchedule, finishRun, startRun } from './runs.js';
 
 export const REPLY_HINT = [

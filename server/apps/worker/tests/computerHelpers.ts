@@ -3,13 +3,13 @@ import { LauncherError, type ToolOutcome } from '@pickle/computer';
 import type { ModelRouter } from '@pickle/agent';
 import { eq } from 'drizzle-orm';
 import { tasks, type Db } from '@pickle/db';
-import { storedSaver } from '../src/graph/saver.js';
-import { fromChannels } from '../src/loop/state.js';
-import type { ResumeState } from '../src/permission.js';
+import { storedSaver } from '../src/run/graph/saver.js';
+import { fromChannels } from '../src/run/loop/state.js';
+import type { ResumeState } from '../src/task/permission.js';
 import { createTaskCard, type TaskCardState } from '@pickle/events';
-import type { Handoff } from '../src/task.js';
+import type { Handoff } from '../src/run/task.js';
 import { withoutNow, type Env } from './helpers.js';
-import type { ComputerProvider, ComputerSession } from '../src/computer.js';
+import type { ComputerProvider, ComputerSession } from '../src/computer/computer.js';
 
 const usage = { inputTokens: { total: 1, noCache: 1 }, outputTokens: { total: 1, text: 1 } };
 const result = (content: unknown[], tool: boolean) => ({ content, finishReason: { unified: tool ? 'tool-calls' : 'stop', raw: 'x' }, usage, warnings: [] }) as never;

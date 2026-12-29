@@ -4,14 +4,14 @@ import { logFailure } from '@pickle/agent';
 import { automationEvents, automations, scheduleRuns, users, type DbExecutor } from '@pickle/db';
 import { lockScheduleOwner, optionsOf, publishEvent, runsOfDay, UNFINISHED_RUNS } from '@pickle/events';
 import { MISS_AFTER_MS, wallTime } from '@pickle/protocol';
-import { callsLater } from '../contactGate.js';
-import { unusableCallText } from '../voice/storedCall.js';
-import type { FeatureDeps } from '../feature.js';
-import { markColumns } from '../marks.js';
+import { callsLater } from '../base/contactGate.js';
+import { unusableCallText } from '../schedule/storedCall.js';
+import type { FeatureDeps } from '../base/feature.js';
+import { markColumns } from '../base/marks.js';
 import { DAILY_RUN_MAX, notifySchedule } from '../schedule/runs.js';
 import { createRunTaskTx, openRunTask } from '../schedule/taskRun.js';
-import type { AutomationRow } from './contract.js';
-import { automationMarks, isOutsideTriggered } from './marks.js';
+import type { AutomationRow } from '../base/automationContract.js';
+import { automationMarks, isOutsideTriggered } from '../base/automationMarks.js';
 import { noticeSignal } from './notices.js';
 
 /** 메일·일정·웹이 시작한 작업의 자동화마다 하루 횟수(명세 11 §6). */

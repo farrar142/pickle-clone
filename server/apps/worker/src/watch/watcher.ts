@@ -3,9 +3,9 @@
 import { material } from '@pickle/agent';
 import { optionsOf, triggerOf } from '@pickle/events';
 import { pageLabel, type PageFetchResult, type WebTrigger } from '@pickle/protocol';
-import { NeedsComputer, type AutomationRow, type Checked, type Signal, type WebWatcher } from '../automation/contract.js';
+import { NeedsComputer, type AutomationRow, type Checked, type Signal, type WebWatcher } from '../base/automationContract.js';
 import { maskKeepingValues, outsideLine } from '../connect/mask.js';
-import type { FeatureDeps } from '../feature.js';
+import type { FeatureDeps } from '../base/feature.js';
 import { extractWithReader } from './extract.js';
 import { judge, type Change, type Found, type Memory } from './judge.js';
 import { looksLikeLogin, pageHash, readPage, type Page } from './page.js';

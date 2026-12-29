@@ -1,4 +1,4 @@
-// 둘러보기 `/v1/explore`(명세 06 §4·§11, #481). 「제안」은 worker 가 만든다(`apps/worker/src/explore.ts`).
+// 둘러보기 `/v1/explore`(명세 06 §4·§11, #481). 「제안」은 worker 가 만든다(`apps/worker/src/chat/explore.ts`).
 import { and, asc, eq, gte, inArray, isNull, lte, max, sql } from 'drizzle-orm';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { exploreCards, tasks, taskSteps, users, type DbExecutor } from '@pickle/db';

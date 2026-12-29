@@ -5,12 +5,12 @@ import { LauncherError, registrableDomain, TIMED_OUT, within, type LoginScreen, 
 import { loginBlocks, vaultItems, type Db } from '@pickle/db';
 import type { LoginStateStore } from '@pickle/vault';
 import { and, eq, lt } from 'drizzle-orm';
-import { NeedsComputer, type AutomationRow } from '../automation/contract.js';
-import type { ComputerProvider, ComputerSession } from '../computer.js';
-import type { FeatureDeps } from '../feature.js';
-import { keepLoginState, type ComputerLoginState } from '../loginState.js';
-import { vaultFill } from '../vaultFill.js';
-import { accessState } from '../vaultInput.js';
+import { NeedsComputer, type AutomationRow } from '../base/automationContract.js';
+import type { ComputerProvider, ComputerSession } from '../computer/computer.js';
+import type { FeatureDeps } from '../base/feature.js';
+import { keepLoginState, type ComputerLoginState } from '../computer/loginState.js';
+import { vaultFill } from '../purchase/vaultFill.js';
+import { accessState } from '../purchase/vaultInput.js';
 import { loginLike, readPage } from './page.js';
 import type { PageRead, PageReader } from './pageReader.js';
 

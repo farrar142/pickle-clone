@@ -1,7 +1,7 @@
 import type { ComputerEndpoint, Launcher } from '@pickle/computer';
-import { startDevShop } from '../../api/src/devShop.js';
+import { startDevShop } from '../../api/src/dev/devShop.js';
 import { launchChromium } from '../../../packages/computer/tests/chromium.js';
-import { cdpBackend, LauncherComputer } from '../src/launcherComputer.js';
+import { cdpBackend, LauncherComputer } from '../src/computer/launcherComputer.js';
 import type { Prompt } from './computerHelpers.js';
 
 /** 대본 모델이 직전까지의 도구 결과에서 마지막으로 본 요소의 ref 를 읽는다. */

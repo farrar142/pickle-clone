@@ -5,7 +5,7 @@ import { connections, pendingActions, users } from '@pickle/db';
 import { conditionText, createAutomation, listAutomations, postMessage, ScheduleError, triggerOf, type AutomationRecord, type NewAutomation } from '@pickle/events';
 import { automationCondition, CHECK_EVERY, checkEveryText, cycleRunsPerDay, type AutomationTrigger, type ConnectProvider, type MailTopic } from '@pickle/protocol';
 import { askedTopics } from '../connect/mask.js';
-import type { FeatureDeps } from '../feature.js';
+import type { FeatureDeps } from '../base/feature.js';
 import { COMPUTER_RUNS_PER_DAY } from '../schedule/taskRun.js';
 import { logFailure } from '@pickle/agent';
 

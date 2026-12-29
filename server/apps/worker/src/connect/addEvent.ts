@@ -5,7 +5,7 @@ import { cards, connections, messages, pendingActions, tasks, users } from '@pic
 import { ADD_EVENT, addEventToolSet, jsonReply, nowLine, runReader, type AgentCall } from '@pickle/agent';
 import { insertCard, patchCardTx, postMessage, publishEnvelope, type Envelope } from '@pickle/events';
 import { CALENDAR_ADD_CARD_REF, DEFAULT_TIME_ZONE, quotableText, type CalendarAddCardState, type PatchOp, type PendingActionState } from '@pickle/protocol';
-import type { FeatureDeps, WorkerFeature } from '../feature.js';
+import type { FeatureDeps, WorkerFeature } from '../base/feature.js';
 import { ConnectionClosed, openGoogleAccess } from './google.js';
 import type { MailSummary } from './mail.js';
 import { outsideLine } from './mask.js';

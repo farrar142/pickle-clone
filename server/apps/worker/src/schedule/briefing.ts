@@ -6,14 +6,14 @@ import { cards, connections, memories, pendingActions, peerErrands, peerProposal
 import { BRIEFING_DEFAULT_TIME, BRIEFING_TITLE, briefingOffer, closeSettledOffers, createSchedule, insertCard, makeOffers, lockScheduleOwner, peerNameOf, postMessage, publishEnvelope, UNFINISHED_RUNS } from '@pickle/events';
 import { BRIEFING_CARD_REF, DEFAULT_TIME_ZONE, instantOf, parseScheduleRule, wallTime, type BriefingCardState, type BriefingInclude } from '@pickle/protocol';
 import { heldBriefingLine, takeHeld } from '../automation/notices.js';
-import { inBriefingWindow } from '../automation/quiet.js';
+import { inBriefingWindow } from '../notify/quiet.js';
 import type { CalendarAddPayload } from '../connect/addEvent.js';
 import { ConnectionClosed } from '../connect/google.js';
 import type { CalendarEvent, MailSummary } from '../connect/mail.js';
 import { isSensitiveMail, maskOutside, outsideLine } from '../connect/mask.js';
 import { openCalendarSource, openMailSource } from '../connect/sources.js';
-import type { ChatToolContext, ChatToolResult, FeatureDeps, WorkerFeature } from '../feature.js';
-import { NOTICE_SENT_TEXT, QUOTE_MISMATCH_TEXT } from '../settings.js';
+import type { ChatToolContext, ChatToolResult, FeatureDeps, WorkerFeature } from '../base/feature.js';
+import { NOTICE_SENT_TEXT, QUOTE_MISMATCH_TEXT } from '../base/settings.js';
 import { deliverableRun, finishRun, heartbeatRun, readyRun, startRun } from './runs.js';
 
 export const READY_PUSH_TITLE = '아침 브리핑이 준비됐어요';

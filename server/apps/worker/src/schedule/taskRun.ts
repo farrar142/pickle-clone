@@ -19,15 +19,15 @@ import {
   type TaskCardState,
 } from '@pickle/events';
 import { instantOf, isMissed, MISS_AFTER_MS, parseScheduleRule } from '@pickle/protocol';
-import type { AutomationRow } from '../automation/contract.js';
-import { automationMarks } from '../automation/marks.js';
-import { isQuiet, quietEnd } from '../automation/quiet.js';
-import type { FeatureDeps } from '../feature.js';
-import { actionsDone } from '../interrupt.js';
-import { ACTIVE_STATUSES, transitionTask } from '../taskState.js';
-import { stoppedText } from '../texts.js';
+import type { AutomationRow } from '../base/automationContract.js';
+import { automationMarks } from '../base/automationMarks.js';
+import { isQuiet, quietEnd } from '../notify/quiet.js';
+import type { FeatureDeps } from '../base/feature.js';
+import { actionsDone } from '../task/interrupt.js';
+import { ACTIVE_STATUSES, transitionTask } from '../task/taskState.js';
+import { stoppedText } from '../base/texts.js';
 import { finishRun, notifySchedule, REQUEUE_AFTER_MS } from './runs.js';
-import { markColumns, type Marks } from '../marks.js';
+import { markColumns, type Marks } from '../base/marks.js';
 
 /** 허락·입력·직접 조작 대기는 이만큼 지나면 만료한다(명세 06 §5). */
 export const WAIT_EXPIRE_MS = 12 * 60 * 60_000;

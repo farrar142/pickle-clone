@@ -4,9 +4,9 @@ import { and, asc, eq, gt, inArray, isNull, like, lt, ne, sql } from 'drizzle-or
 import { automationEvents, automations, automationUsage, heldNotices, messages, permissionRequests, scheduleRuns, schedules, users, type DbExecutor } from '@pickle/db';
 import { lockScheduleOwner, postMessageTx, publishEnvelope, UNFINISHED_RUNS, type NewMessage } from '@pickle/events';
 import { wallTime, type AutomationTrigger } from '@pickle/protocol';
-import type { FeatureDeps, WorkerFeature } from '../feature.js';
-import { markColumns, NO_MARKS, readNow } from '../marks.js';
-import { inBriefingWindow, isQuiet, isTimed, ringsAtNight } from './quiet.js';
+import type { FeatureDeps, WorkerFeature } from '../base/feature.js';
+import { markColumns, NO_MARKS, readNow } from '../base/marks.js';
+import { inBriefingWindow, isQuiet, isTimed, ringsAtNight } from '../notify/quiet.js';
 
 export const DAILY_NOTICE_MAX = 20;
 export const BUNDLE_LINES = 10;

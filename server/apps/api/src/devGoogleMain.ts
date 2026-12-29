@@ -1,5 +1,5 @@
 /** 개발·스테이징용 가짜 Google 실행: `node dist/devGoogleMain.js`. */
-import { startDevGoogle } from './devGoogle/index.js';
+import { startDevGoogle } from './dev/devGoogle/index.js';
 
 if (process.env.DEV_GOOGLE_ALLOW !== '1') {
   console.error('개발용 가짜 Google 은 DEV_GOOGLE_ALLOW=1 이 있어야 뜬다(운영에 올리지 않는다)');

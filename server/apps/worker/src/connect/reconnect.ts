@@ -4,7 +4,7 @@ import { connections, pendingActions, syncJobs } from '@pickle/db';
 import { insertCard, publishEnvelope, type Envelope } from '@pickle/events';
 import { CONNECT_CARD_REF, type ConnectCardState, type ConnectProvider } from '@pickle/protocol';
 import type { PendingAutomation } from '../automation/made.js';
-import type { FeatureDeps } from '../feature.js';
+import type { FeatureDeps } from '../base/feature.js';
 import { emit } from './events.js';
 
 export const PROVIDER_NAMES: Record<ConnectProvider, string> = { google: '구글', naver: '네이버 메일' };

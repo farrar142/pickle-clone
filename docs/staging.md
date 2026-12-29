@@ -53,7 +53,7 @@ node /app/server/apps/api/dist/devIdpMain.js
 node /app/server/apps/api/dist/devShopMain.js   # 테스트용 쇼핑몰
 node /app/server/apps/api/dist/devLlmMain.js    # 스텁 모델(docs/dev-llm.md). 스테이징 compose 에 들어 있다
 node /app/server/apps/api/dist/devGoogleMain.js  # mock Google(DEV_GOOGLE_ALLOW=1). 스테이징 compose 에 들어 있고 55404 로 연다
-node /app/server/apps/api/dist/devImapMain.js    # mock IMAP(DEV_IMAP_ALLOW=1). 스테이징 compose 에 들어 있다. 계정은 server/apps/api/src/devImap.ts
+node /app/server/apps/api/dist/devImapMain.js    # mock IMAP(DEV_IMAP_ALLOW=1). 스테이징 compose 에 들어 있다. 계정은 server/apps/api/src/dev/devImap.ts
 ```
 
 스테이징 compose 에 새 서비스를 더하면 쓰는 쪽(api·worker)의 `depends_on` 에 넣는다. 갱신할 때는 서비스를 골라 실행하므로 `depends_on` 에 없는 서비스는 실행되지 않는다.

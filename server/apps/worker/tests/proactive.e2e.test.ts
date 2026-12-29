@@ -10,14 +10,14 @@ import { cards, connectFlows, connections, messages, pendingActions, scheduleRun
 import { postMessage, pullSchedule } from '@pickle/events';
 import { loadConnectSettings, type BriefingCardState, type CalendarAddCardState } from '@pickle/protocol';
 import { FakeSecretVault } from '@pickle/vault/testing';
-import { startDevGoogle } from '../../api/src/devGoogle/index.js';
-import { DEV_LLM_API_KEY, startDevLlm } from '../../api/src/devLlm.js';
+import { startDevGoogle } from '../../api/src/dev/devGoogle/index.js';
+import { DEV_LLM_API_KEY, startDevLlm } from '../../api/src/dev/devLlm.js';
 import { addEventFeature } from '../src/connect/addEvent.js';
-import { linkFeature } from '../src/connect/link.js';
-import type { FeatureDeps, Features } from '../src/feature.js';
+import { linkFeature } from '../src/automation/link.js';
+import type { FeatureDeps, Features } from '../src/base/feature.js';
 import { FEATURES } from '../src/features.js';
 import { sweepSchedules } from '../src/schedule/engine.js';
-import { createTurnRunner } from '../src/turn.js';
+import { createTurnRunner } from '../src/chat/turn.js';
 import { createEnv, newSettingUser, type Env } from './helpers.js';
 
 let e: Env;
