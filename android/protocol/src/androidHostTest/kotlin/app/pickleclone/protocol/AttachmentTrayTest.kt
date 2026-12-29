@@ -37,7 +37,11 @@ class AttachmentTrayTest {
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 requests.put("${request.method} ${request.path}" to request.body.readUtf8())
-                return if (request.method == "POST") upload() else MockResponse().setResponseCode(204)
+                return when (request.method) {
+                    "GET" -> MockResponse().setBody("{\"maxBytes\":100,\"video\":{\"maxBytes\":10,\"longEdge\":1280,\"bitrate\":3000000,\"fps\":30,\"maxSeconds\":180}}")
+                    "POST" -> upload()
+                    else -> MockResponse().setResponseCode(204)
+                }
             }
         }
         server.start()
@@ -108,5 +112,22 @@ class AttachmentTrayTest {
         tray.add(List(21) { source(file()) })
         assertEquals(20, tray.state.value.items.size)
         assertEquals(AttachmentNotice.TooMany, tray.state.value.notice)
+    }
+
+    @Test
+    fun 동영상은_정책대로_줄인_것을_올리고_길거나_줄여도_크면_붙이지_않는다() = wait {
+        tray.refreshPolicy()
+        until { it.policy.video != null }
+        request()
+        val f = file()
+        fun video(shrink: () -> PickedFile) = PickSource("v.mov", "video/quicktime", video = { shrink() }) { error("원본은 올리지 않는다") }
+        tray.add(listOf(video { PickedFile(f.path, "v.mp4", "video/mp4", 5) }))
+        until { it.items.singleOrNull()?.phase == UploadPhase.Done }
+        assertEquals("POST /v1/attachments?clientId=cid-1&name=v.mp4", request().first)
+        tray.add(listOf(video { throw VideoTooLongException() }))
+        until { it.notice == AttachmentNotice.VideoTooLong && it.items.size == 1 }
+        tray.add(listOf(video { PickedFile(file().path, "v.mp4", "video/mp4", 11) }))
+        until { it.notice == AttachmentNotice.VideoTooLong && it.items.size == 1 }
+        assertTrue(requests.isEmpty())
     }
 }

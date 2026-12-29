@@ -75,10 +75,10 @@ const rowOf = async (id: string) => (await h.t.db.select().from(artifacts).where
 const later = () => new Date(Date.now() + 25 * 3600_000);
 
 describe('GET /v1/attachments/policy', () => {
-  it('한도를 주고 동영상 정책은 아직 없다', async () => {
+  it('한도와 동영상 정책을 준다', async () => {
     const s = await user();
     const r = await h.app.inject({ method: 'GET', url: '/v1/attachments/policy', headers: bearer(s) });
-    expect(r.json()).toEqual({ maxBytes: 100 * MB, maxPerMessage: 20, thumbnailMaxBytes: 128 * 1024, video: null });
+    expect(r.json()).toEqual({ maxBytes: 100 * MB, maxPerMessage: 20, thumbnailMaxBytes: 128 * 1024, video: { maxBytes: 100 * MB, longEdge: 1280, bitrate: 3_000_000, fps: 30, maxSeconds: 180 } });
     expect((await h.app.inject({ method: 'GET', url: '/v1/attachments/policy' })).statusCode).toBe(401);
   });
 });
@@ -117,7 +117,19 @@ describe('POST /v1/attachments', () => {
       await small.close();
     }
     expect((await upload(s, { data: png(8000, 5001) })).json()).toMatchObject({ error: { code: 'image_too_large' } });
-    expect((await upload(s, { name: 'v.mp4', type: 'video/mp4', data: Buffer.from('\0\0\0\x18ftypmp42....') })).json()).toMatchObject({ error: { code: 'video_not_supported' } });
+    // 동영상은 파일과 따로인 정책의 크기를 넘지 않아야 하고, 정책이 없으면 받지 않는다.
+    const video = { name: 'v.mp4', type: 'video/mp4', data: Buffer.from('\0\0\0\x18ftypmp42....') };
+    const limits = h.config.attachments;
+    const policy = limits.video!;
+    try {
+      limits.video = { ...policy, maxBytes: 8 };
+      expect((await upload(s, video)).json()).toMatchObject({ error: { code: 'file_too_large' } });
+      limits.video = null;
+      expect((await upload(s, video)).json()).toMatchObject({ error: { code: 'video_not_supported' } });
+    } finally {
+      limits.video = policy;
+    }
+    expect((await uploaded(s, video)).mime).toBe('video/mp4');
     expect((await upload(s, { clientId: 'x' })).statusCode).toBe(400);
     expect((await upload(s, { data: Buffer.alloc(0) })).statusCode).toBe(400);
     expect(await h.t.db.select().from(uploadReservations)).toEqual([]);
