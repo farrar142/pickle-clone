@@ -236,7 +236,7 @@ describe('say.mjs', () => {
 
   it('#전화 가 차례를 기다리는 시간은 연결 상한으로 센다', async () => {
     const api = await stub({ lineBusy: true });
-    const { code, out } = await say(api.url, ['연습 전화해 줘', '#전화 바로 승낙'], [], { STAGING_LINE_SECONDS: '600', STAGING_CONNECT_SECONDS: '1' });
+    const { code, out } = await say(api.url, ['연습 전화해 줘', '#전화 바로 승낙'], [], { STAGING_LINE_SECONDS: '600', STAGING_CONNECT_SECONDS: '0.1' });
     api.close();
     expect(out).toContain('안 됨(연결 대기): 끊긴 곳: 서버 — 전화 calling');
     expect(api.calls).toContain('POST /v1/phone-calls/call-1/end');
