@@ -1,7 +1,7 @@
 // 통화 차례(명세 07 §4·§6·§7, #513). 음성 에이전트(#511)는 이 모양만 부른다.
 import type { ModelMessage } from 'ai';
-import { contactRefusals } from '../contactGate.js';
-import { historyMarks, joinMarks, NO_MARKS, type Marks } from '../marks.js';
+import { contactRefusals } from '../base/contactGate.js';
+import { historyMarks, joinMarks, NO_MARKS, type Marks } from '../base/marks.js';
 import { eq } from 'drizzle-orm';
 import type { Redis } from 'ioredis';
 import {
@@ -30,17 +30,17 @@ import { hasOpenPhoneCard } from '@pickle/events';
 import { messages, users, type Db } from '@pickle/db';
 import { loadCallSettings, loadConnectSettings, maskCardNumbers } from '@pickle/protocol';
 import { DEFAULT_PREFIX, type Queues } from '@pickle/queues';
-import { confirmedAppointments } from '../appointments.js';
-import { launcherUrlOf } from '../config.js';
-import { loadChatTools, type ChatToolResult, type Features } from '../feature.js';
-import { runScreenTools, screenOptions } from '../screen.js';
-import { doneWork, promptState } from '../promptState.js';
-import { createPush } from '../push.js';
-import { activeTasks, answeringView, handOff, historyOf } from '../turn.js';
-import { LockBusy, UserLock } from '../userLock.js';
-import { vaultSecrets } from '../vaultInput.js';
-import { CARD_TEXT } from './cardText.js';
-import { callFeatures } from './features.js';
+import { confirmedAppointments } from '../base/appointments.js';
+import { launcherUrlOf } from '../base/config.js';
+import { loadChatTools, type ChatToolResult, type Features } from '../base/feature.js';
+import { runScreenTools, screenOptions } from '../chat/screen.js';
+import { doneWork, promptState } from '../chat/promptState.js';
+import { createPush } from '../notify/push.js';
+import { activeTasks, answeringView, handOff, historyOf } from '../chat/turn.js';
+import { LockBusy, UserLock } from '../base/userLock.js';
+import { vaultSecrets } from '../purchase/vaultInput.js';
+import { CARD_TEXT } from '../phone/cardText.js';
+import { callFeatures } from '../phone/features.js';
 import { allowedInCall, CALL_TASK_TOOLS, callControlToolSet, HANG_UP, PHONE_CALL_TOOL, STOP_CALL_TASK, stopCallTasks } from './tools.js';
 
 export interface CallTurnDeps {

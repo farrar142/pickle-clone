@@ -1,6 +1,6 @@
 // 로그인 e2e(#235): 키 생성 → 로그인 저장 → 가짜 사이트 로그인. 진짜 vault-node 를 띄운 때만 돈다(deploy/vault-node/test.sh).
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { DEV_SHOP_PASSWORD } from '../../api/src/devShopFixtures.js';
+import { DEV_SHOP_PASSWORD } from '../../api/src/dev/devShopFixtures.js';
 import { createDevice, type Device } from './vaultE2e.device.js';
 import { after, explainOnFailure, findText, finished as done_, isState, loginItem as item, play as play_, ref, releases as releases_, traces, useEvents } from './vaultE2e.probe.js';
 import { compose, createStack, LOOKALIKE_HOST, PLAIN_HTTP_HOST, SHOP_HOST, type Stack, type Step } from './vaultE2e.stack.js';

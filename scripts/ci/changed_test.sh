@@ -54,7 +54,7 @@ change scripts/ci/x.sh docs/c.md; check 'CI 스크립트는 둘 다' 'docs_only=
 change pnpm-lock.yaml docs/c.md; check '잠금 파일은 서버' 'docs_only=false server=true app=false'; reset
 change start.sh; check '시작 명령은 띄워 본다' 'docs_only=false server=true app=false start=true'; reset
 change server/apps/api/src/config.ts; check '설정 읽기가 바뀌면 띄워 본다' 'docs_only=false server=true app=false start=true'; reset
-change docs/staging.md scripts/staging/check.mjs server/apps/worker/src/loop/base.ts server/apps/worker/src/loop/tool.ts server/apps/worker/src/loop/wait.ts server/apps/worker/src/permission.ts server/apps/worker/src/vaultInput.ts server/apps/worker/tests/secretInput.test.ts server/apps/worker/tests/takeover.test.ts
+change docs/staging.md scripts/staging/check.mjs server/apps/worker/src/run/loop/base.ts server/apps/worker/src/run/loop/tool.ts server/apps/worker/src/run/loop/wait.ts server/apps/worker/src/task/permission.ts server/apps/worker/src/purchase/vaultInput.ts server/apps/worker/tests/purchase/secretInput.test.ts server/apps/worker/tests/task/takeover.test.ts
 check '#977: 서버와 스테이징 확인은 앱을 켜지 않는다' 'docs_only=false server=true app=false'; reset
 change deploy/deploy.sh docker-compose.staging.yml; check '배포 파일은 앱을 켜지 않는다' 'docs_only=false server=true app=false'; reset
 change deploy/vault-node/upstream-commit; check '앱이 읽는 업스트림 커밋은 둘 다' 'docs_only=false server=true app=true'; reset

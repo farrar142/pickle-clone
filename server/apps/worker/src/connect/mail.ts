@@ -65,3 +65,6 @@ export interface CalendarSource {
   /** 기본 캘린더의 [from, to) 에 걸친 일정을 시작 순서로. 설명·참석자는 읽지 않는다. */
   list(query: { from: Date; to: Date; text?: string; limit: number; timeZone: string }): Promise<CalendarEvent[]>;
 }
+
+/** 어느 연결에서 왔는지 아는 메일. */
+export type CheckableMail = MailSummary & { connectionId: string };

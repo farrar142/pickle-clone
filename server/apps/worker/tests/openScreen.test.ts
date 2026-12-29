@@ -4,7 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { cards, users } from '@pickle/db';
 import type { ModelRouter } from '@pickle/agent';
 import { postMessage } from '@pickle/events';
-import { createTurnRunner } from '../src/turn.js';
+import { createTurnRunner } from '../src/chat/turn.js';
 import { textReply, toolReply } from './computerHelpers.js';
 import { createEnv, newSettingUser, type Env } from './helpers.js';
 

@@ -10,7 +10,12 @@ const exe = findChromium();
 let asked: (answer: () => void) => void;
 const slowFrame = new Promise<() => void>((r) => (asked = r));
 
+/** `/popup?held` 는 부를 때까지 답하지 않는다. */
+let held: (answer: () => void) => void;
+const heldPopup = new Promise<() => void>((r) => (held = r));
+
 const route: Route = (req, res, u) => {
+  if (u.pathname === '/popup' && u.search === '?held') return held(() => html(res, `<input aria-label="팝업">`));
   if (u.pathname === '/frame' && u.search === '?slow') return asked(() => html(res, `<input aria-label="안쪽"> `));
   if (u.searchParams.has('slow')) return html(res, `<iframe src="https://other.example/frame?slow" title="인증"></iframe>`);
   if (u.pathname === '/frame') return html(res, `<input aria-label="안쪽"> `);
@@ -34,7 +39,8 @@ describe.skipIf(!exe)('직접 조작 — 실제 Chromium', () => {
   beforeAll(async () => {
     web = await startFakeWeb(route);
     chrome = await launchChromium(exe!, web.args);
-    session = await BrowserSession.connect(chrome.cdpUrl, { guard: {}, actionTimeoutMs: 3000 });
+    // 감시는 켜되 주소 판정은 건너뛴다: 가짜 이름을 실제 DNS 에 묻지 않는다.
+    session = await BrowserSession.connect(chrome.cdpUrl, { guard: { allow: () => true }, actionTimeoutMs: 3000 });
   });
   afterAll(async () => {
     await session?.close();
@@ -133,6 +139,20 @@ describe.skipIf(!exe)('직접 조작 — 실제 Chromium', () => {
     await expect(session.screenshot()).rejects.toThrow('화면 사진을 찍지 않는다');
     expect(page().context().pages()).toHaveLength(1);
     expect(hosts).toEqual([]);
+  });
+
+  it('끝맺으면 열리는 중인 창도 남지 않는다', async () => {
+    await session.open('https://shop.example/');
+    const run = await session.takeover.start({ onHost: () => {} });
+    await page().evaluate(() => void window.open('/popup?held'));
+    const answer = await heldPopup;
+    await run.finish();
+    const cdp = await page().context().newCDPSession(page());
+    const { targetInfos } = await cdp.send('Target.getTargets');
+    await cdp.detach();
+    answer();
+    expect(targetInfos.filter((t) => t.type === 'page').map((t) => new URL(t.url || 'about:blank').pathname)).toEqual(['/']);
+    expect((await session.read()).url).toBe('https://shop.example/');
   });
 
   it('넘기기 전에 카드 번호·CVC 칸을 비우고 비밀번호 칸은 둔다. 화면이 옮겨 가면 출처를 알린다', async () => {

@@ -3,7 +3,7 @@ import { CREATE_AUTOMATION, LOOK_UP, UPDATE_AUTOMATION, type AgentCall } from '@
 import { listAutomations, postMessage, triggerOf } from '@pickle/events';
 import type { MailTopic } from '@pickle/protocol';
 import { askedTopics, askedWordsIn } from '../connect/mask.js';
-import type { ChatToolResult, FeatureDeps } from '../feature.js';
+import type { ChatToolResult, FeatureDeps } from '../base/feature.js';
 import { ALREADY_ON_FALLBACK } from './tools.js';
 
 const ASKS_AHEAD = /(앞으로|이제부터|다음부터)[^.?!]*(알려|알림)|(오면|올\s*때마다)\s*(?:바로\s*|꼭\s*)?(알려|알림)/;

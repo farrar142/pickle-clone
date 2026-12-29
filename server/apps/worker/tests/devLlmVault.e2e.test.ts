@@ -1,7 +1,7 @@
 // 가짜 모델 서버(dev-llm)의 로그인·비밀 정보·결제 말을 진짜 api·worker 프로세스와 vault-node 로 잇는다(deploy/vault-node/test.sh).
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { DEV_LLM_API_KEY, startDevLlm } from '../../api/src/devLlm.js';
-import { DEV_SHOP_CARD, DEV_SHOP_PASSWORD, DEV_SHOP_TOTP_SECRET, totpCode } from '../../api/src/devShopFixtures.js';
+import { DEV_LLM_API_KEY, startDevLlm } from '../../api/src/dev/devLlm.js';
+import { DEV_SHOP_CARD, DEV_SHOP_PASSWORD, DEV_SHOP_TOTP_SECRET, totpCode } from '../../api/src/dev/devShopFixtures.js';
 import { createDevice, type Device } from './vaultE2e.device.js';
 import { explainOnFailure } from './vaultE2e.probe.js';
 import { CARD_CVC, createStack, OTHER_HOST, PAY_HOST, SITE_HOST, type Stack } from './vaultE2e.stack.js';

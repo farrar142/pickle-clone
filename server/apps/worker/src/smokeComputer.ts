@@ -5,7 +5,7 @@
  */
 import { randomUUID } from 'node:crypto';
 import { HttpLauncher } from '@pickle/computer';
-import { LauncherComputer } from './launcherComputer.js';
+import { LauncherComputer } from './computer/launcherComputer.js';
 
 const launcherUrl = process.env.LAUNCHER_URL;
 if (!launcherUrl) throw new Error('LAUNCHER_URL 이 필요하다');

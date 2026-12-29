@@ -5,7 +5,7 @@ import { createDb, databaseUrlFromEnv } from '@pickle/db';
 import { callSayChannel, createRedis, Subscriber, subscriberConnection, openStagingModels } from '@pickle/events';
 import { loadCallSettings } from '@pickle/protocol';
 import { createQueues, DEFAULT_PREFIX, QUEUE_VOICE, type VoiceJob } from '@pickle/queues';
-import { loadWorkerConfig } from '../config.js';
+import { loadWorkerConfig } from '../base/config.js';
 import { PhraseCache, runCall, type AgentDeps } from './agent.js';
 import { GatewayStt, GatewayTts } from './gateway.js';
 import { createLiveKitTransport } from './livekit.js';

@@ -7,7 +7,7 @@ import PostalMime, { type Address } from 'postal-mime';
 import { connections, vaultKeys } from '@pickle/db';
 import { NAVER_SITE, type ConnectSettings } from '@pickle/protocol';
 import { itemBindBytes, VaultError, verifyVaultSignature, type VaultRecord } from '@pickle/vault';
-import type { FeatureDeps } from '../feature.js';
+import type { FeatureDeps } from '../base/feature.js';
 import { ConnectionClosed } from './google.js';
 import { markReconnect } from './reconnect.js';
 

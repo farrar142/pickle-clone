@@ -5,11 +5,11 @@ import { automations, permissionRequests, tasks, type Db } from '@pickle/db';
 import { declinesOption, ScheduleError, triggerOf, updateAutomation } from '@pickle/events';
 import { and, eq, inArray, isNull } from 'drizzle-orm';
 import type { Redis } from 'ioredis';
-import type { FeatureDeps } from '../feature.js';
-import { markColumns } from '../marks.js';
+import type { FeatureDeps } from '../base/feature.js';
+import { markColumns } from '../base/marks.js';
 import { openRunTask } from '../schedule/taskRun.js';
-import { ACTIVE_STATUSES } from '../taskState.js';
-import { automationMarks } from './marks.js';
+import { ACTIVE_STATUSES } from '../task/taskState.js';
+import { automationMarks } from '../base/automationMarks.js';
 
 export const loginTaskText = (url: string): string => `${url} 에 로그인해 줘. 로그인되면 더 하지 말고 끝내 줘.`;
 

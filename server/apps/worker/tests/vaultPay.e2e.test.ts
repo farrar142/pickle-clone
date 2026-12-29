@@ -1,7 +1,7 @@
 // 결제 e2e(#239): 로그인 → 인증번호 → 카드 넣는 곳 확인 → 다른 도메인 프레임 결제 → 확인 화면. 진짜 vault-node 를 띄운 때만 돈다(deploy/vault-node/test.sh).
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { permissionRequests, vaultOneTime } from '@pickle/db';
-import { DEV_SHOP_CARD, DEV_SHOP_PASSWORD, DEV_SHOP_TOTP_SECRET, totpCode } from '../../api/src/devShopFixtures.js';
+import { DEV_SHOP_CARD, DEV_SHOP_PASSWORD, DEV_SHOP_TOTP_SECRET, totpCode } from '../../api/src/dev/devShopFixtures.js';
 import { createDevice, type Device } from './vaultE2e.device.js';
 import { after, explainOnFailure, findText, finished, loginItem, play, ref, releases, traces } from './vaultE2e.probe.js';
 import { CARD_CVC, createStack, OTHER_HOST, PAY_HOST, SITE_HOST, type Stack, type Step } from './vaultE2e.stack.js';

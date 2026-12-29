@@ -1,8 +1,10 @@
 import { and, asc, eq, isNull } from 'drizzle-orm';
 import type { Redis } from 'ioredis';
-import { pcs, type Db } from '@pickle/db';
+import { pcCommands, pcs, tasks, type Db, type DbExecutor } from '@pickle/db';
+import { PC_NOT_DONE_TEXT, PC_STOPPED_TEXT } from '@pickle/protocol';
 import type { PcCall, PcDirectory, PcReply, PcSummary } from '@pickle/pc-protocol';
 import { subscriberConnection } from './bus.js';
+import type { PcStop } from './stoppedText.js';
 
 /** worker → api. PC 의 연결은 api 가 쥐고 있다(명세 08 §14). */
 export const PC_REQUEST_CHANNEL = 'pickle:pc:requests';
@@ -88,4 +90,24 @@ export class WsPcDirectory implements PcDirectory {
   private publish(request: PcRequest): Promise<number> {
     return this.redis.publish(PC_REQUEST_CHANNEL, JSON.stringify(request));
   }
+}
+
+/** 그만둔 일이 PC 에서 어디까지 갔는지. PC 에 시킨 일이 아니면 undefined. */
+export async function pcStopOf(db: DbExecutor, taskId: string): Promise<PcStop | undefined> {
+  const [task] = await db.select({ pcTask: tasks.pcTask, pcId: tasks.pcId }).from(tasks).where(eq(tasks.id, taskId));
+  if (!task?.pcTask && !task?.pcId) return undefined;
+  const rows = await db.select({ outcome: pcCommands.outcome }).from(pcCommands).where(eq(pcCommands.taskId, taskId));
+  if (rows.some((r) => r.outcome === 'stopped')) return 'stopped';
+  if (rows.some((r) => r.outcome === 'unknown')) return 'unknown';
+  return rows.some((r) => r.outcome === 'ran' || r.outcome === 'approved' || r.outcome === 'failed') ? 'ran' : 'none';
+}
+
+/**
+ * 내 PC 작업이 하지 않고 끝날 때 카드·푸시가 쓰는 말. PC 작업이 아니면 undefined(「그만뒀어요」 그대로).
+ * [stoppedByUser] 는 「멈추기」로 끝낸 것: 이미 돌았으면 「멈췄어요」, 허락하지 않아 끝났으면 「하지 않았어요」.
+ */
+export async function pcEndedText(db: DbExecutor, taskId: string, stoppedByUser: boolean, acted = false): Promise<string | undefined> {
+  const stop = await pcStopOf(db, taskId);
+  if (stop === undefined) return undefined;
+  return stop === 'stopped' || stop === 'unknown' || (stoppedByUser && (acted || stop === 'ran')) ? PC_STOPPED_TEXT : PC_NOT_DONE_TEXT;
 }

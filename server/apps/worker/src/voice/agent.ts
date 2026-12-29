@@ -7,13 +7,13 @@ import { CALL_LIMITS, maskCardNumbers, type CallEndReason } from '@pickle/protoc
 import { AGENT_IDENTITY, userIdentity, type PhoneLine, type RealtimeTransport, type RoomSession, type SpeechToText, type SttSession, type TextToSpeech } from '@pickle/voice';
 import type { VoiceJob } from '@pickle/queues';
 import { Conversation, PHRASES, type Clock } from './conversation.js';
-import { joinMarks, recentMarks, type Marks } from '../marks.js';
-import { promptMarks } from '../promptState.js';
-import { HISTORY_LIMIT } from '../turn.js';
+import { joinMarks, recentMarks, type Marks } from '../base/marks.js';
+import { promptMarks } from '../chat/promptState.js';
+import { HISTORY_LIMIT } from '../chat/turn.js';
 import { runPhoneSession, type PhoneSessionDeps } from './phoneSession.js';
 import { transcriber } from './transcriber.js';
 import { FallbackTextToSpeech, sentenceKind, withVoice } from './tts.js';
-import { CARD_TEXT } from './cardText.js';
+import { CARD_TEXT } from '../phone/cardText.js';
 import type { CallTurn, CallTurnDeps } from './turn.js';
 import type { SpeechDetector } from './vad.js';
 
