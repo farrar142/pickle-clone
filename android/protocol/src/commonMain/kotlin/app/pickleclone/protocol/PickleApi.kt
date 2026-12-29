@@ -29,7 +29,7 @@ sealed interface ApiResult<out T> {
 /** 서버 REST 호출. 인증이 필요한 호출은 액세스 토큰을 받는다(갱신은 [SessionManager] 가 맡는다). */
 class PickleApi(
     baseUrl: String,
-    private val http: HttpClient = pickleHttpClient(),
+    internal val http: HttpClient = pickleHttpClient(),
     /** 로그인·연결 콜백을 받을 앱의 플랫폼. 없으면 서버는 안드로이드로 본다. */
     internal val platform: String? = null,
 ) {

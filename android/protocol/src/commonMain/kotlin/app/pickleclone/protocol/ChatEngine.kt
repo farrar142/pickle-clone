@@ -178,7 +178,7 @@ class ChatEngine(
 
         data class Reconnect(val gen: Int) : Msg
 
-        data class Send(val text: String) : Msg
+        data class Send(val text: String, val dictated: List<DictatedSpan>) : Msg
 
         data class Retry(val clientId: String) : Msg
 
@@ -217,6 +217,11 @@ class ChatEngine(
     private val wake = Channel<Unit>(Channel.CONFLATED)
     private var tokenInUse: String? = null
     private val outbox = LinkedHashMap<String, String>() // clientId → text (보낸 순서)
+
+    /** 받아쓴 구간. 메모리에만 있어 앱을 다시 켜고 보내는 말에는 없다. */
+    private val dictation = mutableMapOf<String, List<DictatedSpan>>()
+
+    private fun wire(clientId: String, text: String) = ClientMessages.send(clientId, text, dictated = dictation[clientId].orEmpty())
     private val pendingChoices = LinkedHashMap<String, String>() // messageId → choiceId
     private val unconfirmed = LinkedHashSet<String>() // 버튼을 눌렀고 아직 카드가 answered 가 안 된 requestId. 답 자체는 두지 않는다.
     private val awaitingReply = HashSet<String>() // 지금 연결로 보냈고 서버가 아직 아무 말도 없는 requestId
@@ -244,9 +249,10 @@ class ChatEngine(
     }
 
     /** 말을 보낸다. 연결이 없으면 보관했다가 붙은 뒤 같은 `clientId` 로 다시 보낸다. */
-    fun send(text: String) {
+    /** [dictated] 는 앞뒤 빈칸을 뗀 [text] 에서 받아쓴 구간이다. */
+    fun send(text: String, dictated: List<DictatedSpan> = emptyList()) {
         val t = text.trim()
-        if (t.isNotEmpty()) inbox.trySend(Msg.Send(t))
+        if (t.isNotEmpty()) inbox.trySend(Msg.Send(t, dictated))
     }
 
     /** 서버가 받지 않은 말을 다시 보낸다. */
@@ -318,8 +324,9 @@ class ChatEngine(
                 is Msg.Send -> {
                     val id = newClientId()
                     outbox[id] = m.text
+                    if (m.dictated.isNotEmpty()) dictation[id] = m.dictated
                     persistOutbox()
-                    if (hello) conn?.send(ClientMessages.send(id, m.text))
+                    if (hello) conn?.send(wire(id, m.text))
                     update { it.copy(items = it.items + ChatItem("c:$id", null, id, "user", "text", JsonObject(mapOf("text" to JsonPrimitive(m.text))), null, pending = true)) }
                 }
                 is Msg.Retry -> {
@@ -329,7 +336,7 @@ class ChatEngine(
                         outbox[m.clientId] = text
                         persistOutbox()
                         update { s -> s.copy(items = s.items.map { if (it.clientId == m.clientId) it.copy(failed = false, pending = true) else it }) }
-                        if (hello) conn?.send(ClientMessages.send(m.clientId, text))
+                        if (hello) conn?.send(wire(m.clientId, text))
                     }
                 }
                 is Msg.Choose -> {
@@ -602,7 +609,7 @@ class ChatEngine(
     /** 붙은 뒤 못 보낸 것을 같은 `clientId` 로 다시 보낸다(서버가 중복을 막는다). */
     private fun resendPending() {
         val c = conn ?: return
-        for ((clientId, text) in outbox) c.send(ClientMessages.send(clientId, text))
+        for ((clientId, text) in outbox) c.send(wire(clientId, text))
         // 선택은 서버가 한 번만 받으므로 보낸 뒤에는 잊는다.
         for ((messageId, choiceId) in pendingChoices) c.send(ClientMessages.choose(messageId, choiceId))
         pendingChoices.clear()

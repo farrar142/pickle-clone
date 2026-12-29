@@ -22,6 +22,7 @@ import app.pickleclone.protocol.PasswordResponse
 import app.pickleclone.protocol.RedeemResponse
 import app.pickleclone.protocol.ApiResult
 import app.pickleclone.protocol.AppVerifier
+import app.pickleclone.protocol.ApiDictationServer
 import app.pickleclone.protocol.ArchiveEngine
 import app.pickleclone.protocol.BundleStore
 import app.pickleclone.protocol.StoreArchiveCache
@@ -33,6 +34,7 @@ import app.pickleclone.protocol.ConnectFlow
 import app.pickleclone.protocol.ContactLink
 import app.pickleclone.protocol.JoinLink
 import app.pickleclone.protocol.Device
+import app.pickleclone.protocol.DictationServer
 import app.pickleclone.protocol.LoggedInDevice
 import app.pickleclone.protocol.MeResponse
 import app.pickleclone.protocol.OnboardingStep
@@ -82,6 +84,8 @@ class AppController(
 
     /** 피클끼리 대화 화면·카드가 쓰는 서버. */
     val peerTalk: PeerTalk = ServerPeerTalk(api, sessions, chat)
+
+    val dictationServer: DictationServer = ApiDictationServer(api, sessions)
 
     /** 연결·예약·기억·둘러보기 화면이 쓰는 서버. */
     val proactive = ProactiveServer(api, sessions, chat.proactive, ConnectFlow(api, sessions, store, serverBaseUrl, newVerifier))

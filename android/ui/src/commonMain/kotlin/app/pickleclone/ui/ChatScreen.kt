@@ -43,6 +43,8 @@ import app.pickleclone.designsystem.isLargeText
 import app.pickleclone.protocol.ChatItem
 import app.pickleclone.protocol.ChatState
 import app.pickleclone.protocol.ConnectionState
+import app.pickleclone.ui.dictation.DictationInput
+import app.pickleclone.ui.dictation.rememberDictationInput
 import app.pickleclone.ui.resources.Res
 import app.pickleclone.ui.resources.call_start
 import app.pickleclone.ui.resources.chat_ask_needed
@@ -113,7 +115,13 @@ fun ChatTab(
             } else {
                 null
             }
-            InputBar(draft, onDraft, onCall, blocked = cardNumber, onFocus = { composing = it }) { onSend(it) }
+            val dictation = rememberDictationInput(draft, onDraft)
+            dictation?.notice?.invoke()
+            if (dictation?.active == true) {
+                dictation.bar()
+            } else {
+                InputBar(draft, onDraft, onCall, blocked = cardNumber, onFocus = { composing = it }, dictation = dictation) { onSend(it) }
+            }
         }
     }
 }
@@ -216,7 +224,7 @@ private fun ChoiceCardView(choice: app.pickleclone.protocol.ChoiceCard, onPick: 
 
 /** [blocked] 면 칸을 오류로 보이고 보내기를 끈다. */
 @Composable
-private fun InputBar(text: String, onText: (String) -> Unit, onCall: (() -> Unit)?, blocked: Boolean, onFocus: (Boolean) -> Unit, onSend: (String) -> Unit) {
+private fun InputBar(text: String, onText: (String) -> Unit, onCall: (() -> Unit)?, blocked: Boolean, onFocus: (Boolean) -> Unit, dictation: DictationInput?, onSend: (String) -> Unit) {
     val hint = stringResource(Res.string.chat_input_hint)
     // 입력창이 비어 있고 통화가 켜져 있으면 보내기 자리가 통화 버튼이다.
     val call = onCall?.takeIf { text.isBlank() }
@@ -241,18 +249,19 @@ private fun InputBar(text: String, onText: (String) -> Unit, onCall: (() -> Unit
             contentAlignment = Alignment.CenterStart,
         ) {
             if (text.isEmpty()) Text(hint, style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
-            BasicTextField(
-                value = text,
-                onValueChange = onText,
-                modifier = Modifier.fillMaxWidth().onFocusChanged { onFocus(it.isFocused) }.semantics {
-                    contentDescription = hint
-                    if (blocked) error(hint)
-                },
-                textStyle = MaterialTheme.typography.bodyMedium.copy(color = scheme.onSurface),
-                cursorBrush = SolidColor(scheme.primary),
-                maxLines = 4,
-            )
+            val field = Modifier.fillMaxWidth().onFocusChanged { onFocus(it.isFocused) }.semantics {
+                contentDescription = hint
+                if (blocked) error(hint)
+            }
+            val style = MaterialTheme.typography.bodyMedium.copy(color = scheme.onSurface)
+            // 받아쓰기가 있으면 커서 자리를 알아야 한다.
+            if (dictation != null) {
+                BasicTextField(dictation.field, dictation.onField, field, textStyle = style, cursorBrush = SolidColor(scheme.primary), maxLines = 4)
+            } else {
+                BasicTextField(text, onText, field, textStyle = style, cursorBrush = SolidColor(scheme.primary), maxLines = 4)
+            }
         }
+        dictation?.mic?.invoke()
         Box(
             Modifier
                 .size(PickleTheme.sizes.inputBarHeight)
