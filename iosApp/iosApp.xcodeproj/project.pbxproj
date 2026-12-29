@@ -197,7 +197,8 @@
 				PICKLE_APP_SCHEME = "pickleclone-dev";
 				PICKLE_SERVER_URL = "https://pickle.example.com";
 				OTHER_LDFLAGS = "$(inherited) -framework PickleShared -licucore";
-				PRODUCT_BUNDLE_IDENTIFIER = "app.pickleclone.ios$(PICKLE_BUNDLE_SUFFIX)";
+				PICKLE_BUNDLE_ID = app.pickleclone.ios;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(PICKLE_BUNDLE_ID)$(PICKLE_BUNDLE_SUFFIX)";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				TARGETED_DEVICE_FAMILY = 1;
 			};
@@ -217,7 +218,9 @@
 				PICKLE_APP_SCHEME = "";
 				PICKLE_SERVER_URL = "https://pickle.example.com";
 				OTHER_LDFLAGS = "$(inherited) -framework PickleShared -licucore";
-				PRODUCT_BUNDLE_IDENTIFIER = app.pickleclone.ios;
+				CODE_SIGN_ENTITLEMENTS = "$(PICKLE_ENTITLEMENTS)";
+				PICKLE_BUNDLE_ID = app.pickleclone.ios;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(PICKLE_BUNDLE_ID)";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				TARGETED_DEVICE_FAMILY = 1;
 			};

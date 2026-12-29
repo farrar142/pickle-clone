@@ -48,3 +48,23 @@ ASSETLINKS_EXTRA_SHA256=<certificate SHA-256 digest 값>
 ```
 
 저장소의 공개 키 지문은 서버에 이미 들어 있어, 내 키로 서명할 때만 `ASSETLINKS_EXTRA_SHA256` 이 필요하다. `https://<서버>/.well-known/assetlinks.json` 에 설치 ID 와 서명 지문이 보이면 된다.
+
+## 아이폰
+
+Mac, Xcode, 유료 Apple 개발자 계정이 필요하다. Xcode 에 계정을 로그인해 두고 저장소 루트에서 빌드한다.
+
+```sh
+xcodebuild -project iosApp/iosApp.xcodeproj -scheme iosApp -configuration Release -xcconfig iosApp/Production.xcconfig \
+  -destination 'generic/platform=iOS' -derivedDataPath iosApp/build -allowProvisioningUpdates \
+  DEVELOPMENT_TEAM=<팀 ID> PICKLE_BUNDLE_ID=com.example.mypickle PICKLE_SERVER_HOST=<서버 호스트> build
+xcrun devicectl device install app --device <기기> iosApp/build/Build/Products/Release-iphoneos/iosApp.app
+```
+
+`PICKLE_SERVER_HOST` 는 `https://` 를 뺀 호스트만 적는다. 외부 OIDC 로그인이 앱으로 돌아오려면 서버의 `.env` 에 같은 팀 ID 와 번들 ID 를 넣고 다시 배포한 뒤 설치한다.
+
+```
+IOS_TEAM_ID=<팀 ID>
+IOS_BUNDLE_ID=com.example.mypickle
+```
+
+`https://<서버>/.well-known/apple-app-site-association` 에 `<팀 ID>.<번들 ID>` 가 보이면 된다. iOS 는 설치할 때 Apple CDN 을 거쳐 이 파일을 읽으므로 서버는 공인 인증서로 밖에서 열려야 한다. 서버를 바꾸기 전에 설치했다면 앱을 지우고 다시 설치한다. 아이폰 원격 푸시는 아직 없다.

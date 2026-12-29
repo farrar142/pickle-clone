@@ -1,0 +1,4 @@
+// 자기 서버에 붙는 실기기 빌드. Release 구성에 덮어 쓴다. 유료 Apple 개발자 팀이 필요하다(Associated Domains).
+// DEVELOPMENT_TEAM, PICKLE_BUNDLE_ID, PICKLE_SERVER_HOST 는 빌드 인자로 받는다(docs/own-app.md).
+PICKLE_ENTITLEMENTS = iosApp/AssociatedDomains.entitlements
+PICKLE_SERVER_URL = https:/$()/$(PICKLE_SERVER_HOST)
