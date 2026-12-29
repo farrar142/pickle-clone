@@ -126,7 +126,7 @@ describe('검색 API', () => {
 
 describe('날짜', () => {
   it('대화가 있는 날과, 그날 첫 말풍선·피클 대화·전화를 사용자 시간대로 준다', async () => {
-    const { sa, sb, a, b } = await pair();
+    const { sa, a, b } = await pair();
     // 서울 10월 3일 = UTC 10월 2일 15:00 부터.
     await bubble(a, '전날', '2026-10-02T14:59:00Z');
     const first = await bubble(a, '그날 첫 말', '2026-10-02T15:00:00Z');
