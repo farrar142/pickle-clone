@@ -13,6 +13,7 @@ import { HELLO_CHECK_TEXT, HOLD_TEXT, IDENTITY_TEXT, REAL_BYE_TEXT, REAL_CHECK_T
 import type { PhoneSessionDeps } from '../src/voice/phoneSession.js';
 import { realResultMessage } from '../src/voice/realPhoneResult.js';
 import { BLOCKED_TEXT } from '../src/voice/text.js';
+import { FallbackTextToSpeech } from '../src/voice/tts.js';
 import { textReply, toolReply } from './computerHelpers.js';
 import { createEnv, newSettingUser, type Env } from './helpers.js';
 import { aside, OPENING, router, streamedSay, tool } from './realPhoneHelpers.js';
@@ -272,9 +273,11 @@ describe('첫 말과 용건', () => {
   it('검사에 막힌 말은 미리 만들지도 말하지도 않는다', async () => {
     const c = await setup({ opening: '집 주소 알려 드릴게요.', model: (last) => (isCheck(last) ? tool('line_kind', { kind: 'human' }) : textReply('집 주소 알려 드릴게요.')) });
     const { running } = await c.greeted();
+    // 미리 만들 때는 검사를 지난 글만 합성한다. 답하는 차례에는 검사와 합성이 겹쳐 합성될 수 있지만 틀지 않는다.
+    expect(c.tts.spoken.join(' ')).not.toContain('집 주소');
     await c.say('무슨 일이시죠 말씀해 보세요 제가 듣고 있습니다');
     await c.waitLine(BLOCKED_TEXT);
-    expect(c.tts.spoken.join(' ')).not.toContain('집 주소');
+    expect((await c.said()).join(' ')).not.toContain('집 주소');
     await c.leave();
     await running;
   });
@@ -941,11 +944,74 @@ describe('늦은 검사·모델·합성', () => {
     expect(s.turns[0]).toMatchObject({ kind: 'prepared' });
     expect(s.turns[0]!.ms).toBeLessThanOrEqual(1500);
     expect(s.turns.map((t) => t.kind)).toEqual(expect.arrayContaining(['prepared', 'model']));
+    // 「주차」 의 답: 검사(2초)와 합성(1초)은 겹친다. 구간은 숫자만 남는다.
+    expect(s.turns.find((t) => t.kind === 'model')).toEqual({
+      event: 'voice_phone_turn', phoneCallId: s.c.phoneCallId, kind: 'model', ms: 5600,
+      silenceMs: 600, sttMs: 0, waitMs: 0, firstChunkMs: 3000, sentenceMs: 3000, checkMs: 2000, ttsMs: 1000,
+    });
     await s.c.say('네 맞아요');
     await s.pump(async () => (await s.c.read()).status === 'completed');
     await running;
     expect((await s.c.read()).result).toMatchObject({ agreed: 'yes' });
     s.restore();
+  });
+});
+
+describe('검사와 합성', () => {
+  const HELD = '차는 안 가져가요.';
+  const parking = (last: string) => (last.includes('주차') ? textReply(HELD) : textReply(OPENING));
+
+  it('검사하는 동안 합성을 시작하고, 검사가 끝나기 전에는 소리를 내지 않는다', async () => {
+    let pass!: () => void;
+    const gate = new Promise<void>((resolve) => (pass = resolve));
+    const c = await setup({ model: parking, check: async (text) => void (text === HELD && (await gate)) });
+    const { running } = await c.greeted();
+    await c.say('네');
+    await c.waitLine(OPENING);
+    await c.say('주차는 하시나요');
+    while (!c.tts.spoken.includes(HELD)) await new Promise((resolve) => setImmediate(resolve));
+    expect(await c.said()).not.toContain(`pickle:${HELD}`);
+    pass();
+    await c.waitLine(HELD);
+    await c.leave();
+    await running;
+  });
+
+  it('규칙 검사에 걸리는 글은 합성에도 보내지 않는다', async () => {
+    const c = await setup({ model: parking, never: '차는 안 가져가요', blocks: (text) => text === HELD });
+    const { running } = await c.greeted();
+    await c.say('네');
+    await c.waitLine(OPENING);
+    await c.say('주차는 하시나요');
+    await c.waitLine(BLOCKED_TEXT);
+    expect(c.tts.spoken).not.toContain(HELD);
+    await c.leave();
+    await running;
+  });
+
+  it('통화 중에 mac 으로 갈아타면 바깥 목소리로 만들어 둔 말도 mac 으로 다시 만든다', async () => {
+    const outside = new StubTextToSpeech();
+    const mac = new StubTextToSpeech();
+    const synth = outside.synth.bind(outside);
+    outside.synth = (text, voice, signal) =>
+      (async function* () {
+        if (text === HELD) throw new Error('blocked');
+        yield* synth(text, voice, signal);
+      })();
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const tts = new FallbackTextToSpeech(outside, mac);
+    const c = await setup({ model: parking, tts: Object.assign(tts, { spoken: outside.spoken }) as unknown as StubTextToSpeech, prepared: true });
+    const { running } = await c.greeted();
+    await c.say('네');
+    await c.waitLine(OPENING);
+    await c.say('주차는 하시나요');
+    await c.waitLine(HELD);
+    await c.say('잠시만요');
+    await c.waitLine(HOLD_TEXT);
+    expect(mac.spoken).toEqual(expect.arrayContaining([HELD, HOLD_TEXT]));
+    await c.leave();
+    await running;
+    warn.mockRestore();
   });
 });
 

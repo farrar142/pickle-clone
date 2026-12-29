@@ -11,6 +11,8 @@ export interface Utterance {
   endTick: number;
   /** 말이 끝난 시각(시계). */
   endedAt: number;
+  /** 말 끝을 알아챈 뒤 받아 적은 글이 오기까지. */
+  sttMs: number;
   /** 말을 시작할 때 우리가 내던 문장. 없으면 null. */
   over: string | null;
 }
@@ -72,13 +74,14 @@ export class Ear {
     this.voicedMs = 0;
     if (voicedMs < TIMING.minVoicedMs) return;
     const endTick = this.io.tick();
-    const endedAt = this.io.now() - END_SILENCE_MS;
+    const closedAt = this.io.now();
+    const endedAt = closedAt - END_SILENCE_MS;
     this.pending += 1;
     this.transcribing = this.transcribing.then(async () => {
       try {
         const text = (await this.io.transcribe(audio))?.trim();
         if (text && !(segment.over && isEcho(text, [segment.over]))) {
-          const utterance = { text, voicedMs, startTick: segment.startTick, endTick, endedAt, over: segment.over };
+          const utterance = { text, voicedMs, startTick: segment.startTick, endTick, endedAt, sttMs: this.io.now() - closedAt, over: segment.over };
           this.queue.push(utterance);
           this.io.heard(utterance);
           this.onHeard?.(utterance);
@@ -103,7 +106,7 @@ export class Ear {
     this.queue = [];
     if (!list.length) return null;
     const last = list.at(-1)!;
-    return { text: list.map((u) => u.text).join(' '), voicedMs: Math.max(...list.map((u) => u.voicedMs)), startTick: list[0]!.startTick, endTick: last.endTick, endedAt: last.endedAt, over: list[0]!.over };
+    return { text: list.map((u) => u.text).join(' '), voicedMs: Math.max(...list.map((u) => u.voicedMs)), startTick: list[0]!.startTick, endTick: last.endTick, endedAt: last.endedAt, sttMs: last.sttMs, over: list[0]!.over };
   }
 
   /** 지금까지 끝난 말을 버린다. */
