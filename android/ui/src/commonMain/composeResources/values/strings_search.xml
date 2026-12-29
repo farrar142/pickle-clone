@@ -1,2 +1,20 @@
 <resources>
+    <string name="search_title">검색</string>
+    <string name="search_hint">찾을 말</string>
+    <string name="search_run">찾기</string>
+    <string name="search_dates">날짜</string>
+    <string name="search_short">두 글자 이상 적어 주세요</string>
+    <string name="search_empty">찾은 대화가 없어요</string>
+    <string name="search_failed">검색하지 못했어요</string>
+    <string name="search_more">더 보기</string>
+    <string name="search_me">나</string>
+    <string name="search_other">상대</string>
+    <string name="search_peer">피클 대화 · %1$s</string>
+    <string name="search_phone">전화 · %1$s</string>
+    <string name="search_day_chat">이날 채팅 보기</string>
+    <string name="search_window_latest">맨 아래로</string>
+    <string name="search_window_new">맨 아래로 · 새 메시지</string>
+    <string name="search_window_retry">다시 불러오기</string>
+    <string name="search_window_failed">불러오지 못했어요</string>
+    <string name="search_window_gone">지워진 대화예요</string>
 </resources>

@@ -1,5 +1,14 @@
 package app.pickleclone.ui
 
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectTapGestures
+import app.pickleclone.ui.call.LocalOpenPhoneRecord
+import app.pickleclone.ui.peer.LocalPeerTalkScreens
+import app.pickleclone.ui.basics.currentMonth
+import app.pickleclone.ui.basics.SearchScreen
+import app.pickleclone.protocol.ApiResult
+import app.pickleclone.protocol.ChatSearch
 import androidx.compose.ui.platform.LocalUriHandler
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.map
@@ -96,6 +105,9 @@ fun ChatHomeScreen(
     permission: PermissionUi = PermissionUi(),
     /** 가장 오래된 말풍선 앞의 대화를 불러온다. */
     onLoadOlder: () -> Unit = {},
+    /** 지난 대화 검색. 서버에 없으면 null. */
+    find: ChatSearch? = null,
+    window: ChatWindowActions = ChatWindowActions(),
 ) {
     var tab by rememberSaveable { mutableStateOf(MainTab.Chat) }
     // 입력창 초안은 탭을 오가도 남는다.
@@ -131,6 +143,15 @@ fun ChatHomeScreen(
     var myStart by rememberSaveable { mutableStateOf<String?>(null) }
     var contactsStart by remember { mutableStateOf<AppScreen?>(null) }
     val feedbackEmail = LocalFeedbackEmail.current
+    // 검색 화면에 채워 둘 낱말. null 이면 닫혀 있다.
+    var search by rememberSaveable { mutableStateOf<String?>(null) }
+    // 알림에서 들어오면 검색과 옛 구간을 닫고 최신 구간을 본다.
+    androidx.compose.runtime.LaunchedEffect(chatRequests, focusCardId) {
+        if (chatRequests > 0 || focusCardId != null) {
+            search = null
+            window.onClose()
+        }
+    }
     val uris = LocalUriHandler.current
     val display = LocalDisplay.current
     val accountProfile = LocalAccountProfile.current != null
@@ -140,6 +161,7 @@ fun ChatHomeScreen(
         if (display != null) add(AppScreen.Display)
         if (feedbackEmail != null) add(AppScreen.Feedback)
         if (accountProfile) addAll(listOf(AppScreen.Account, AppScreen.Pickle))
+        if (find != null) add(AppScreen.Search)
     }
     val openScreen: (AppScreen) -> Unit = { screen ->
         when (screen) {
@@ -191,7 +213,7 @@ fun ChatHomeScreen(
                 // 통화 걸기의 권한 런처는 채팅 탭에서만 산다. 다른 탭에 있는 동안 온 결과로 통화를 시작하지 않는다.
                 MainTab.Chat -> {
                     val startCall = rememberStartCall()
-                    ChatTab(pickleName, state, draft, { draft = it }, onSend, onChoose, onRetry, cards.copy(onOpenArtifact = archiveActions.onOpen, screens = screens, onOpenScreen = openScreen), focusCardId, onCardFocused, onLoadOlder, onProfile = if (ready.schedules) ({ profile = true }) else null, startCall = startCall.takeIf { callsEnabled }, banner = { CollapsedCallCard() }, bubbleExtras = { ChatBubbleExtras(it) })
+                    ChatTab(pickleName, state, draft, { draft = it }, onSend, onChoose, onRetry, cards.copy(onOpenArtifact = archiveActions.onOpen, screens = screens, onOpenScreen = openScreen, onOpenSearch = { search = it }), focusCardId, onCardFocused, onLoadOlder, onProfile = if (ready.schedules) ({ profile = true }) else null, startCall = startCall.takeIf { callsEnabled }, banner = { CollapsedCallCard() }, bubbleExtras = { ChatBubbleExtras(it) }, onSearch = find?.let { { search = "" } }, window = window)
                 }
                 MainTab.Archive -> ArchiveTab(archive, archiveActions)
                 MainTab.Explore -> if (ready.explore) ExploreTab(tab.label, pickleName ?: appName(), onOpenChat = { tab = MainTab.Chat }) else EmptyState(tab.label, Res.string.empty_explore)
@@ -206,6 +228,35 @@ fun ChatHomeScreen(
             }
         }
         if (!keyboardOpen) TabBar(tab) { next -> leaveGuard.tryLeave { tab = next } }
+    }
+    // 검색은 탭 막대까지 덮는다. 대화·전화 기록은 그 위에 열려 뒤로 가면 검색이 남는다.
+    val word = search
+    if (word != null && find != null) {
+        val errand = LocalPeerTalkScreens.current.errand
+        var openErrand by rememberSaveable { mutableStateOf<String?>(null) }
+        val openPhone = LocalOpenPhoneRecord.current
+        FullScreen {
+            BackHandler { search = null }
+            SearchScreen(
+                find,
+                word,
+                onBack = { search = null },
+                onChat = { seq ->
+                    search = null
+                    tab = MainTab.Chat
+                    window.onOpen(seq)
+                },
+                onPeer = errand?.let { { id: String -> openErrand = id } },
+                onPhone = openPhone,
+            )
+        }
+        val id = openErrand
+        if (id != null && errand != null) {
+            FullScreen {
+                BackHandler { openErrand = null }
+                errand(id) { openErrand = null }
+            }
+        }
     }
     // 피클 프로필과 시트는 탭 막대까지 덮는다.
     if (profile) PickleProfile(pickleName ?: appName(), onBack = { profile = false })
@@ -222,6 +273,20 @@ fun ChatHomeScreen(
             onSignOut()
         })
     }
+}
+
+@Composable
+private fun FullScreen(content: @Composable () -> Unit) {
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+            // 아래의 화면이 눌리지 않게 먹는다.
+            .pointerInput(Unit) { detectTapGestures { } }
+            .windowInsetsPadding(WindowInsets.statusBars)
+            .navigationBarsPadding()
+            .imePadding(),
+    ) { content() }
 }
 
 @Composable
@@ -257,7 +322,17 @@ fun HomeScreen(pickleName: String?, chat: app.pickleclone.protocol.ChatEngine, a
             chat.state.map { it.helloCount }.distinctUntilChanged().drop(1).map { TransferSignal.Reconnected },
         )
     }
+    // 검색 API 가 없는 옛 서버(404)에서는 돋보기와 검색 카드의 단추를 두지 않는다.
+    var searchServed by rememberSaveable { mutableStateOf(false) }
+    androidx.compose.runtime.LaunchedEffect(chat, state.helloCount) {
+        when (val r = chat.searchDays(currentMonth())) {
+            is ApiResult.Ok -> searchServed = true
+            is ApiResult.Failure -> if (r.status == 404) searchServed = false
+            is ApiResult.NetworkError -> Unit
+        }
+    }
+    val windowActions = remember(chat) { ChatWindowActions(chat::openWindow, chat::loadWindowOlder, chat::loadWindowNewer, chat::closeWindow) }
     CompositionLocalProvider(LocalTransferSignals provides transferSignals) {
-        ChatHomeScreen(pickleName, state, onSend = askingNotificationOnFirstSend(chat::send), onChoose = chat::choose, onSignOut = onSignOut, onRetry = chat::retry, archive = list, viewer = viewer, archiveActions = rememberArchiveActions(archive), cards = rememberCardsUi(state, bundles).copy(onAnswerPermission = chat::answerPermission, vault = vault, takeover = takeoverActions, peer = peer), chatRequests = chatRequests, loadDevices = loadDevices, focusCardId = focusCardId, onCardFocused = onCardFocused, notifications = notifications, permission = permission, onLoadOlder = chat::loadOlder)
+        ChatHomeScreen(pickleName, state, onSend = askingNotificationOnFirstSend(chat::send), onChoose = chat::choose, onSignOut = onSignOut, onRetry = chat::retry, archive = list, viewer = viewer, archiveActions = rememberArchiveActions(archive), cards = rememberCardsUi(state, bundles).copy(onAnswerPermission = chat::answerPermission, vault = vault, takeover = takeoverActions, peer = peer), chatRequests = chatRequests, loadDevices = loadDevices, focusCardId = focusCardId, onCardFocused = onCardFocused, notifications = notifications, permission = permission, onLoadOlder = chat::loadOlder, find = chat.takeIf { searchServed }, window = windowActions)
     }
 }

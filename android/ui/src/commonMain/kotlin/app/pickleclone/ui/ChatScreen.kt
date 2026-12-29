@@ -1,5 +1,7 @@
 package app.pickleclone.ui
 
+import app.pickleclone.ui.resources.search_title
+import androidx.compose.material3.IconButton
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
@@ -79,6 +81,10 @@ fun ChatTab(
     /** 상단 바로 아래의 띠(접은 통화). */
     banner: @Composable () -> Unit,
     bubbleExtras: @Composable (ChatItem) -> Unit,
+    /** 머리의 돋보기. 서버에 검색이 없으면 null. */
+    onSearch: (() -> Unit)? = null,
+    /** 옛 구간(검색에서 간 자리)의 동작. */
+    window: ChatWindowActions = ChatWindowActions(),
 ) {
     val focus = LocalFocusManager.current
     val name = pickleName ?: appName()
@@ -90,11 +96,20 @@ fun ChatTab(
     // 가로 화면에 키보드가 뜨면 남는 높이가 적어, 머리글을 접어 입력 칸에 내준다.
     val low = maxHeight < PickleTheme.sizes.lowChat
         Column(Modifier.fillMaxSize()) {
-            if (!low) ChatHeader(pickleName, state, onProfile)
+            if (!low) ChatHeader(pickleName, state, onProfile, onSearch)
             banner()
             // 입력 카드가 열려 있는 동안 채팅은 캡처되지 않는다(명세 03 §2).
             if (cards.vault != null && hasOpenInputCard(state)) SecureScreen()
-            ChatList(state, cards, onChoose, onRetry, focusCardId, onCardFocused, onLoadOlder, Modifier.weight(1f).fillMaxWidth(), bubbleExtras)
+            val old = state.window
+            // 찾아간 말풍선을 받지 못했으면 지금 채팅은 그대로 둔다.
+            if (old != null && old.items.isNotEmpty()) {
+                ChatWindowList(state, old, cards, onChoose, onRetry, window, Modifier.weight(1f).fillMaxWidth(), bubbleExtras)
+            } else {
+                Box(Modifier.weight(1f).fillMaxWidth()) {
+                    ChatList(state, cards, onChoose, onRetry, focusCardId, onCardFocused, onLoadOlder, Modifier.fillMaxSize(), bubbleExtras)
+                    if (old != null) WindowOpening(old, window.onClose)
+                }
+            }
             // 카드 번호는 보내지 않고 초안에 남긴다(명세 03 §6).
             val cardNumber = remember(draft) { containsCardNumber(draft) }
             if (cardNumber) {
@@ -120,7 +135,7 @@ fun ChatTab(
 
 /** 상단: 피클 그림·이름·상태 줄. 메뉴·초대는 첫 조각에 기능이 없어 두지 않는다. */
 @Composable
-private fun ChatHeader(pickleName: String?, state: ChatState, onProfile: (() -> Unit)?) {
+private fun ChatHeader(pickleName: String?, state: ChatState, onProfile: (() -> Unit)?, onSearch: (() -> Unit)?) {
     // 상태 줄: 서버가 알려 준 것이 우선이고, 끊겼으면 연결하는 중임을 알린다.
     val offline = !(state.connection == ConnectionState.Online || (!state.loaded && state.connection != ConnectionState.Offline))
     // 내가 답해야 할 카드가 있으면 머스터드 배지가 상태 줄을 대신한다.
@@ -135,7 +150,11 @@ private fun ChatHeader(pickleName: String?, state: ChatState, onProfile: (() -> 
         else -> stringResource(Res.string.chat_ask_needed)
     }
     val line = if (ask) asked else state.status ?: if (offline) stringResource(Res.string.chat_offline) else null
-    PickleHeader(pickleName ?: appName(), status = line, ask = ask, onClick = onProfile)
+    PickleHeader(pickleName ?: appName(), status = line, ask = ask, onClick = onProfile) {
+        if (onSearch != null) {
+            IconButton(onSearch) { Icon(painterResource(PickleIcons.Search), contentDescription = stringResource(Res.string.search_title)) }
+        }
+    }
 }
 
 @Composable
