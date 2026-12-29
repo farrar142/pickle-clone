@@ -1,5 +1,12 @@
 package app.pickleclone.ui
 
+import app.pickleclone.ui.basics.ConversationsScreen
+import app.pickleclone.ui.peer.AskPickle
+import app.pickleclone.ui.peer.LocalAskPickle
+import app.pickleclone.ui.peer.PeerPage
+import app.pickleclone.ui.peer.InviteLinksPage
+import app.pickleclone.ui.peer.talks
+import app.pickleclone.ui.resources.invite_link_title
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -153,6 +160,25 @@ fun ChatHomeScreen(
             window.onClose()
         }
     }
+    val contactsUi = LocalContacts.current
+    // 추가 대화 API 가 없는 옛 서버(404)에서는 대화 목록을 두지 않는다.
+    var talksServed by rememberSaveable { mutableStateOf(false) }
+    androidx.compose.runtime.LaunchedEffect(contactsUi, state.helloCount) {
+        when (val r = contactsUi?.talks?.groups() ?: return@LaunchedEffect) {
+            is ApiResult.Ok -> talksServed = true
+            is ApiResult.Failure -> if (r.status == 404) talksServed = false
+            is ApiResult.NetworkError -> Unit
+        }
+    }
+    val talks = contactsUi?.talks?.takeIf { talksServed }
+    var conversations by rememberSaveable { mutableStateOf(false) }
+    var inviting by rememberSaveable { mutableStateOf(false) }
+    androidx.compose.runtime.LaunchedEffect(chatRequests) {
+        if (chatRequests > 0) {
+            conversations = false
+            inviting = false
+        }
+    }
     val uris = LocalUriHandler.current
     val display = LocalDisplay.current
     val accountProfile = LocalAccountProfile.current != null
@@ -163,9 +189,11 @@ fun ChatHomeScreen(
         if (feedbackEmail != null) add(AppScreen.Feedback)
         if (accountProfile) addAll(listOf(AppScreen.Account, AppScreen.Pickle))
         if (find != null) add(AppScreen.Search)
+        if (talks != null) add(AppScreen.Conversations)
     }
     val openScreen: (AppScreen, String?) -> Unit = { screen, contactId ->
         when (screen) {
+            AppScreen.Conversations -> conversations = true
             AppScreen.Contacts, AppScreen.ContactAdd, AppScreen.Invite, AppScreen.Contact -> {
                 contactsStart = screen
                 contactsStartId = contactId
@@ -219,11 +247,19 @@ fun ChatHomeScreen(
                 // 통화 걸기의 권한 런처는 채팅 탭에서만 산다. 다른 탭에 있는 동안 온 결과로 통화를 시작하지 않는다.
                 MainTab.Chat -> {
                     val startCall = rememberStartCall()
-                    ChatTab(pickleName, state, draft, { draft = it }, onSend, onChoose, onRetry, cards.copy(onOpenArtifact = archiveActions.onOpen, screens = screens, onOpenScreen = openScreen, onOpenSearch = { search = it }), focusCardId, onCardFocused, onLoadOlder, onProfile = if (ready.schedules) ({ profile = true }) else null, startCall = startCall.takeIf { callsEnabled }, banner = { CollapsedCallCard() }, bubbleExtras = { ChatBubbleExtras(it) }, onSearch = find?.let { { search = "" } }, window = window)
+                    ChatTab(pickleName, state, draft, { draft = it }, onSend, onChoose, onRetry, cards.copy(onOpenArtifact = archiveActions.onOpen, screens = screens, onOpenScreen = openScreen, onOpenSearch = { search = it }), focusCardId, onCardFocused, onLoadOlder, onProfile = if (ready.schedules) ({ profile = true }) else null, startCall = startCall.takeIf { callsEnabled }, banner = { CollapsedCallCard() }, bubbleExtras = { ChatBubbleExtras(it) }, onSearch = find?.let { { search = "" } }, window = window, onInvite = contactsUi?.let { { inviting = true } }, onConversations = talks?.let { { conversations = true } })
                 }
                 MainTab.Archive -> ArchiveTab(archive, archiveActions)
                 MainTab.Explore -> if (ready.explore) ExploreTab(tab.label, pickleName ?: appName(), onOpenChat = { tab = MainTab.Chat }) else EmptyState(tab.label, Res.string.empty_explore)
-                MainTab.Contacts -> CompositionLocalProvider(LocalLeaveGuard provides leaveGuard) { ContactsTab(tab.label, contactsStart, contactsStartId, onStarted = { contactsStart = null }) }
+                MainTab.Contacts -> {
+                    // 「부탁하기」: 내 말로 바로 보내고 채팅을 연다. 입력창의 글은 그대로다.
+                    val ask = AskPickle(pickleName ?: appName()) { message ->
+                        onSend(message)
+                        tab = MainTab.Chat
+                        window.onClose()
+                    }
+                    CompositionLocalProvider(LocalLeaveGuard provides leaveGuard, LocalAskPickle provides ask) { ContactsTab(tab.label, contactsStart, contactsStartId, onStarted = { contactsStart = null }) }
+                }
                 MainTab.My -> MyTab(onSignOut, loadDevices, notifications, pickleName ?: appName(), permission, vault = cards.vault, onTalk = {
                     if (draft.isBlank()) draft = example
                     tab = MainTab.Chat
@@ -255,6 +291,31 @@ fun ChatHomeScreen(
                 onPeer = errand?.let { { id: String -> openErrand = id } },
                 onPhone = openPhone,
             )
+        }
+        val id = openErrand
+        if (id != null && errand != null) {
+            FullScreen {
+                BackHandler { openErrand = null }
+                errand(id) { openErrand = null }
+            }
+        }
+    }
+    // 초대와 추가 대화도 탭 막대까지 덮고, 뒤로 가면 채팅이다.
+    if (inviting && contactsUi != null) {
+        FullScreen {
+            BackHandler { inviting = false }
+            PeerPage(stringResource(Res.string.invite_link_title), { inviting = false }) { InviteLinksPage(contactsUi) }
+        }
+    }
+    if (conversations && talks != null) {
+        val errand = LocalPeerTalkScreens.current.errand
+        var openErrand by rememberSaveable { mutableStateOf<String?>(null) }
+        FullScreen {
+            BackHandler { conversations = false }
+            // 상세에서 돌아오면 다시 읽는다.
+            if (openErrand == null) {
+                ConversationsScreen(talks, onBack = { conversations = false }, onErrand = errand?.let { { id: String -> openErrand = id } }, onPhone = LocalOpenPhoneRecord.current)
+            }
         }
         val id = openErrand
         if (id != null && errand != null) {

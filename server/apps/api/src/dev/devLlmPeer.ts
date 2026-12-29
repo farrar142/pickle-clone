@@ -57,7 +57,7 @@ export function speak(r: LlmRequest, system: string, said: string[]): Block[] {
 }
 
 /** 연락처 줄만 읽는다(용건 줄은 뒤에 글이 더 있다). */
-const contactLines = (system: string) => [...system.matchAll(/^- \[id ([^\]]+)\] 「([^」]*)」(?: \(뒤 4자 \w+\))?$/gm)];
+const contactLines = (system: string) => [...system.matchAll(/^- \[id ([^\]]+)\] 「([^」]*)」(?: \(뒤 4자 \w+\))?(?: · 그룹 .*)?$/gm)];
 
 /** 공개 범위를 바꿔 달라는 말. */
 const SHARING = /(처음 보는|아는|친한) 사이로|공개 범위|(한테는?|에게는?) .*말하지\s*마/;

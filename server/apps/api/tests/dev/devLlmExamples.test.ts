@@ -67,6 +67,12 @@ describe('가짜 모델 서버 — 문서의 예시 말', () => {
     expect(opened('민트는 친한 사이로 해 줘')).toMatchObject({ name: 'open_screen', input: { target: 'contact', contactId: '11111111-1111-1111-1111-111111111111' } });
   });
 
+  it('그룹에 든 연락처도 줄에서 찾는다', () => {
+    const grouped = SYSTEM.replace('「민트」', '「민트」 · 그룹 「회사」, 「동창」');
+    expect(say('민트는 친한 사이로 해 줘', grouped)).toMatchObject({ name: 'open_screen', input: { target: 'contact' } });
+    expect(say('민트한테 토요일에 시간 되는지 물어봐', grouped)).toMatchObject({ name: 'talk_to_contact' });
+  });
+
   it('README 의 「사용 방법」에 적은 말마다 그 일을 시작한다', () => {
     const usage = doc('README.md').split('\n## 사용 방법\n')[1]!.split('\n## ')[0]!;
     const written = usage

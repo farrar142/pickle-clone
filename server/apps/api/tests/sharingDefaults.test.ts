@@ -40,6 +40,10 @@ describe('기본 공개 범위', () => {
     expect((await add(b, a)).level).toBe('stranger');
     expect((await a.call('PATCH', '/v1/contacts/defaults', { phonebook: 'all' })).json()).toEqual({ invite: 'close', phonebook: 'all' });
     expect((await a.call('GET', '/v1/contacts')).json().contacts.map((x: { level: string }) => x.level).sort()).toEqual(['close', 'close', 'stranger']);
+    // 요청에 단계가 있으면 초대로 이어진 둘이어도 그 단계다.
+    const e = await person('자차');
+    await h.t.db.insert(invites).values({ codeHash: 'h3', inviterUserId: a.id, usedBy: e.id });
+    expect((await a.call('POST', '/v1/contacts', { contactId: e.contactId, level: 'acquaintance' })).json().level).toBe('acquaintance');
     for (const body of [{}, { invite: 'best' }, { phonebook: 1 }]) expect((await a.call('PATCH', '/v1/contacts/defaults', body)).statusCode).toBe(400);
   });
 });

@@ -2,10 +2,11 @@
 import { randomInt } from 'node:crypto';
 import { and, asc, count, desc, eq, inArray, isNull, ne, notExists, or, sql } from 'drizzle-orm';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import { blocks, contacts, invites, neverItems, peerErrands, peerMessages, pickles, users, type DbExecutor } from '@pickle/db';
+import { blocks, contactGroupMembers, contactGroups, contacts, invites, neverItems, peerErrands, peerMessages, pickles, users, type DbExecutor } from '@pickle/db';
 import { bumpShareVersion, lockPeerPair, onConnected, onDisconnected, publishEvent, runPeer, type ContactFinder } from '@pickle/events';
 import {
   CONTACT_LEVELS,
+  GROUPS_MAX,
   parsePeerAlias,
   type BlockDto,
   type ContactDto,
@@ -196,7 +197,11 @@ export function registerContactRoutes(app: FastifyInstance, ctx: AppContext): vo
   });
 
   route('POST', '/v1/contacts', async (req, reply, userId) => {
-    const errandId = body(req).errandId;
+    // 추가 확인 화면은 공개 범위와 그룹을 함께 정한다(명세 16 §9). 새로 추가할 때만 쓴다.
+    const { errandId, level, groupIds } = body(req);
+    if (level !== undefined && !CONTACT_LEVELS.includes(level as ContactLevel)) throw invalid();
+    if (groupIds !== undefined && (!Array.isArray(groupIds) || groupIds.length > GROUPS_MAX)) throw invalid();
+    const groups = [...new Set(((groupIds as unknown[] | undefined) ?? []).map((v) => uuid(v).toLowerCase()))];
     let peerId: string;
     let alias: string;
     if (errandId !== undefined) {
@@ -213,15 +218,28 @@ export function registerContactRoutes(app: FastifyInstance, ctx: AppContext): vo
       await lockPeerPair(w.tx, userId, peerId);
       // 다시 추가하는 것은 차단을 푸는 것이다.
       await w.tx.delete(blocks).where(and(eq(blocks.userId, userId), eq(blocks.peerUserId, peerId)));
-      // 초대 링크로 이어진 둘이면 내 기본 공개 범위로 넣는다(명세 16 §8).
-      const [linked] = await w.tx
-        .select({ level: users.inviteLevel })
-        .from(users)
-        .innerJoin(invites, or(and(eq(invites.inviterUserId, userId), eq(invites.usedBy, peerId)), and(eq(invites.inviterUserId, peerId), eq(invites.usedBy, userId))))
-        .where(eq(users.id, userId))
-        .limit(1);
-      const [inserted] = await w.tx.insert(contacts).values({ userId, peerUserId: peerId, alias, ...(linked ? { level: linked.level } : {}) }).onConflictDoNothing().returning(contactCols);
+      // 요청에 단계가 없고 초대 링크로 이어진 둘이면 내 기본 공개 범위로 넣는다(명세 16 §8).
+      const [linked] =
+        level !== undefined
+          ? []
+          : await w.tx
+              .select({ level: users.inviteLevel })
+              .from(users)
+              .innerJoin(invites, or(and(eq(invites.inviterUserId, userId), eq(invites.usedBy, peerId)), and(eq(invites.inviterUserId, peerId), eq(invites.usedBy, userId))))
+              .where(eq(users.id, userId))
+              .limit(1);
+      const initial = (level as ContactLevel | undefined) ?? linked?.level;
+      const [inserted] = await w.tx
+        .insert(contacts)
+        .values({ userId, peerUserId: peerId, alias, ...(initial ? { level: initial } : {}) })
+        .onConflictDoNothing()
+        .returning(contactCols);
       if (inserted) {
+        if (groups.length) {
+          const mine = await w.tx.select({ id: contactGroups.id }).from(contactGroups).where(and(eq(contactGroups.userId, userId), inArray(contactGroups.id, groups))).for('share');
+          if (mine.length !== groups.length) throw notFound();
+          await w.tx.insert(contactGroupMembers).values(groups.map((groupId) => ({ groupId, contactId: inserted.id })));
+        }
         await onConnected(w, userId, peerId);
         w.after(() => changed(userId));
         return { contact: inserted as ContactDto, added: true };

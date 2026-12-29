@@ -134,7 +134,7 @@ class ContactsScreenTest {
         val service = FakeContacts(listOf(Contact("c1", "민수", "stranger"), Contact("c2", "지은", "close")))
         show(service)
         tap("나의 피클")
-        tap("정보 공개 범위 설정")
+        rule.onNodeWithText("정보 공개 범위 설정").performScrollTo().performClick()
         rule.onNodeWithText("처음 보는 사이 1명").assertExists()
         tap("옮기기")
         tap("민수")
