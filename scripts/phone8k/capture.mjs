@@ -1,8 +1,8 @@
 // 가짜 상대에게 걸어, voice 가 STT 에 보내는 것과 같은 16kHz PCM 을 파일로 남긴다(명세 14 §18.3). run.sh 가 돌린다.
 import { randomUUID } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
-import { createLiveKitTransport } from '../../server/apps/worker/dist/voice/livekit.js';
-import { createSipLines } from '../../server/apps/worker/dist/voice/sipLine.js';
+import { createLiveKitTransport } from '../../server/apps/voice/dist/livekit.js';
+import { createSipLines } from '../../server/apps/voice/dist/sipLine.js';
 
 const work = process.env.PHONE8K_WORK;
 const { seconds } = JSON.parse(readFileSync(`${work}/layout.json`, 'utf8'));

@@ -69,6 +69,8 @@ import app.pickleclone.ui.resources.contact_share_link
 import app.pickleclone.ui.resources.contact_their_id
 import app.pickleclone.ui.resources.error_save_failed
 import app.pickleclone.ui.resources.invite_link_create
+import app.pickleclone.ui.resources.phonebook_add
+import app.pickleclone.ui.resources.phonebook_connect
 import app.pickleclone.ui.resources.qr_unavailable
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -79,7 +81,13 @@ private val BARE_ID = Regex("[A-Za-z0-9_]{1,32}")
 
 /** 「추가」: 내 ID·QR·링크와 상대 ID 넣기. */
 @Composable
-internal fun AddContact(ui: ContactsUi, onInvite: () -> Unit, onFound: (String) -> Unit) {
+internal fun AddContact(
+    ui: ContactsUi,
+    onInvite: () -> Unit,
+    onPhonebook: (() -> Unit)? = null,
+    onNumber: (() -> Unit)? = null,
+    onFound: (String) -> Unit,
+) {
     val out = rememberShareOut()
     val scope = rememberCoroutineScope()
     val mine = rememberLoad<String>(Unit) { ui.service.myId() }
@@ -148,6 +156,8 @@ internal fun AddContact(ui: ContactsUi, onInvite: () -> Unit, onFound: (String) 
         error?.let { ErrorBox(stringResource(it), side) }
         blocked?.let { ErrorBox(stringResource(Res.string.contact_scan_unavailable, stringResource(it)), side) }
         PickleButton(stringResource(Res.string.invite_link_create), onInvite, wide, ButtonKind.Outline)
+        onPhonebook?.let { PickleButton(stringResource(Res.string.phonebook_connect), it, wide, ButtonKind.Outline) }
+        onNumber?.let { PickleButton(stringResource(Res.string.phonebook_add), it, wide, ButtonKind.Outline) }
         if (id != null) PickleButton(stringResource(Res.string.contact_rotate), { confirming = true }, kind = ButtonKind.Text)
     }
     if (confirming) {

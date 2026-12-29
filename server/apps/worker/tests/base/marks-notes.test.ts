@@ -6,10 +6,10 @@ import { stepLabel } from '@pickle/computer';
 import { loadConnectSettings } from '@pickle/protocol';
 import { mergeMemories } from '../../src/connect/memory.js';
 import { syncFeature } from '../../src/connect/sync.js';
-import type { Features } from '../../src/base/feature.js';
-import { markTask } from '../../src/base/marks.js';
-import { promptState } from '../../src/chat/promptState.js';
-import { createTurnRunner } from '../../src/chat/turn.js';
+import type { Features } from '@pickle/core/base/feature.js';
+import { markTask } from '@pickle/core/base/marks.js';
+import { promptState } from '@pickle/core/chat/promptState.js';
+import { createTurnRunner } from '@pickle/core/chat/turn.js';
 import { scriptedRouter, seedTask, textReply, toolReply } from '../computerHelpers.js';
 import { createEnv, newSettingUser, type Env } from '../helpers.js';
 

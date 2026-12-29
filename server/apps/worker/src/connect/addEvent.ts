@@ -5,10 +5,10 @@ import { cards, connections, messages, pendingActions, tasks, users } from '@pic
 import { ADD_EVENT, addEventToolSet, jsonReply, nowLine, runReader, type AgentCall } from '@pickle/agent';
 import { insertCard, patchCardTx, postMessage, publishEnvelope, type Envelope } from '@pickle/events';
 import { CALENDAR_ADD_CARD_REF, DEFAULT_TIME_ZONE, quotableText, type CalendarAddCardState, type PatchOp, type PendingActionState } from '@pickle/protocol';
-import type { FeatureDeps, WorkerFeature } from '../base/feature.js';
-import { ConnectionClosed, openGoogleAccess } from './google.js';
+import type { FeatureDeps, WorkerFeature } from '@pickle/core/base/feature.js';
+import { ConnectionClosed, openGoogleAccess } from '@pickle/core/connect/google.js';
 import type { MailSummary } from './mail.js';
-import { outsideLine } from './mask.js';
+import { outsideLine } from '@pickle/core/connect/mask.js';
 
 export const TITLE_MAX = 40;
 export const PLACE_MAX = 30;

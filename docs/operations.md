@@ -158,6 +158,10 @@ Testing 인 동안 사용자가 「액세스 차단됨」을 보면 그 구글 �
 | `PERSONAL_DATA_PROVIDERS` | 읽는 모델이 될 수 있는 공급자. 비우면 `local` |
 | `DEV_CLOCK_ALLOW` | `1` 이면 api 에 테스트용 시각 당기기를 연다. 스테이징은 기본 `1`, 운영에는 넣지 않는다 |
 
+## 번호 연락처
+
+`.env`: `PHONEBOOK_KEY=$(openssl rand -hex 32)`. 비우면 번호 연락처를 끈다. 바꾸면 저장한 연락처를 읽지 못하므로 DB 와 함께 백업한다.
+
 ## 자동화
 
 | 키 | 값 |

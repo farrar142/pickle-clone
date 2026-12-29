@@ -7,16 +7,16 @@ import type { LoginStateStore, SecretVault } from '@pickle/vault';
 import type { ObjectStore } from '@pickle/storage';
 import { publishStatus, reportPeerTask, isConnected } from '@pickle/events';
 import type { ComputerProvider } from '../computer/computer.js';
-import { STARTING_LABEL } from '../base/texts.js';
-import { pendingInterrupt, takeCancel, type ResumeQueue } from '../task/interrupt.js';
-import { transitionTask } from '../task/taskState.js';
-import { loadTaskTools, type Features } from '../base/feature.js';
-import { isResumable, markReleased, type PermissionLimits } from '../task/permission.js';
+import { STARTING_LABEL } from '@pickle/core/base/texts.js';
+import { pendingInterrupt, takeCancel, type ResumeQueue } from '@pickle/core/task/interrupt.js';
+import { transitionTask } from '@pickle/core/task/taskState.js';
+import { loadTaskTools, type Features } from '@pickle/core/base/feature.js';
+import { isResumable, markReleased, type PermissionLimits } from '@pickle/core/task/permission.js';
 import { releasePc, type PcDeps } from '../pc/pc.js';
 import { discardOneTime } from '../purchase/vaultFill.js';
-import { inputFormOf } from '../purchase/vaultInput.js';
-import type { PushSender } from '../notify/push.js';
-import { followRun, usedComputer } from '../schedule/taskRun.js';
+import { inputFormOf } from '@pickle/core/purchase/vaultInput.js';
+import type { PushSender } from '@pickle/core/notify/push.js';
+import { followRun, usedComputer } from '@pickle/core/schedule/taskRun.js';
 import type { LiveDeps } from '../task/takeover.js';
 import type { TaskCardState } from '@pickle/events';
 import { ComputerOpenError, EngineMismatchError, EngineUnsupportedError, ReadDeferred, StoppedError } from './loop/base.js';
@@ -29,7 +29,7 @@ import { freshState } from './loop/state.js';
 
 export { DEFAULT_LOGIN_STATE_SAVE_MS, DEFAULT_MAX_STEPS, DEFAULT_STALL_MS, DEFAULT_START_STALL_MS, StalledError } from './loop/base.js';
 
-import type { Handoff } from '../task/handoff.js';
+import type { Handoff } from '@pickle/core/task/handoff.js';
 
 export type { Handoff };
 

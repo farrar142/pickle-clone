@@ -1,6 +1,6 @@
 // 네이버 IMAP(`imap.ts`)을 `MailSource` 로 감싼다(명세 06 §12). id 는 `{box}:{uidValidity}:{uid}`.
 // `threadKey` 는 `Message-ID` 이고, `thread` 는 그 메일과 그것에 답한 것(`In-Reply-To`·`References`)을 찾는다.
-import type { MailBox, MailMessage as ImapMessage, NaverMail } from './imap.js';
+import type { MailBox, MailMessage as ImapMessage, NaverMail } from '@pickle/core/connect/imap.js';
 import type { MailMessage, MailQuery, MailSource, MailSummary } from './mail.js';
 
 const SNIPPET = 200;

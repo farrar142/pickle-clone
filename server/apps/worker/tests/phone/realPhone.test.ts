@@ -5,9 +5,9 @@ import { calls, cards, messages, phoneBlocks, phoneCalls, phoneUsage } from '@pi
 import { blockPhoneNumber, forgetBlockEvidence, insertPhoneCallCard, markPhoneDialed, phoneMinutes, phoneNumberHash, settlePhoneUsage, saveMyPhoneNumber } from '@pickle/events';
 import { loadCallSettings, PHONE_NIGHT_CARD_TEXT, PHONE_NOT_CONNECTED_TEXT } from '@pickle/protocol';
 import { StubVoiceGateway } from '@pickle/voice/testing';
-import type { FeatureDeps } from '../../src/base/feature.js';
-import { MODE_CHANGED_TEXT, phoneFeature } from '../../src/phone/phoneFeature.js';
-import { ASKING_PUSH_BODY } from '../../src/phone/phoneResult.js';
+import type { FeatureDeps } from '@pickle/core/base/feature.js';
+import { MODE_CHANGED_TEXT, phoneFeature } from '@pickle/core/phone/phoneFeature.js';
+import { ASKING_PUSH_BODY } from '@pickle/core/phone/phoneResult.js';
 import { createEnv, newSettingUser, type Env } from '../helpers.js';
 
 const env = {

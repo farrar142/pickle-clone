@@ -7,12 +7,12 @@ import { createAutomation, listAutomations, postMessage, updateAutomation } from
 import { GOOGLE_CALENDAR_SCOPE, loadConnectSettings, type AutomationTrigger } from '@pickle/protocol';
 import { FakeSecretVault } from '@pickle/vault/testing';
 import { startDevGoogle } from '../../../api/src/dev/devGoogle/index.js';
-import { automationChatTools } from '../../src/automation/tools.js';
-import { ConnectionClosed, openGoogleAccess } from '../../src/connect/google.js';
-import { linkFeature } from '../../src/automation/link.js';
+import { automationChatTools } from '@pickle/core/automation/tools.js';
+import { ConnectionClosed, openGoogleAccess } from '@pickle/core/connect/google.js';
+import { linkFeature } from '@pickle/core/automation/link.js';
 import { mergeMemories } from '../../src/connect/memory.js';
-import type { FeatureDeps } from '../../src/base/feature.js';
-import { NO_MARKS } from '../../src/base/marks.js';
+import type { FeatureDeps } from '@pickle/core/base/feature.js';
+import { NO_MARKS } from '@pickle/core/base/marks.js';
 import { createEnv, newSettingUser, type Env } from '../helpers.js';
 
 let e: Env;

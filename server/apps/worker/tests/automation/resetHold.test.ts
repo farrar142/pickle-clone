@@ -4,11 +4,11 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { automationEvents, automations, permissionRules, scheduleRuns, schedules, tasks } from '@pickle/db';
 import { createAutomation, createSchedule, holdForResetTx, lockScheduleOwner } from '@pickle/events';
 import { loadConnectSettings } from '@pickle/protocol';
-import { dispatchEvent } from '../../src/automation/dispatch.js';
-import type { FeatureDeps } from '../../src/base/feature.js';
+import { dispatchEvent } from '@pickle/core/automation/dispatch.js';
+import type { FeatureDeps } from '@pickle/core/base/feature.js';
 import { sweepSchedules } from '../../src/schedule/engine.js';
-import { startRun } from '../../src/schedule/runs.js';
-import { addRule, listRules } from '../../src/base/settings.js';
+import { startRun } from '@pickle/core/schedule/runs.js';
+import { addRule, listRules } from '@pickle/core/base/settings.js';
 import { createEnv, newSettingUser, type Env } from '../helpers.js';
 
 /** 서울 2026-12-23 08:00 과 09:00. */

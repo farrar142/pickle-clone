@@ -7,14 +7,14 @@ import { postMessage } from '@pickle/events';
 import { loadConnectSettings } from '@pickle/protocol';
 import { FakeSecretVault } from '@pickle/vault/testing';
 import { startDevGoogle } from '../../../api/src/dev/devGoogle/index.js';
-import { NOT_ON_TEXT } from '../../src/automation/ahead.js';
+import { NOT_ON_TEXT } from '@pickle/core/automation/ahead.js';
 import { automationFeature } from '../../src/automation/feature.js';
 import { mailWatcher } from '../../src/automation/mail.js';
-import { linkFeature } from '../../src/automation/link.js';
+import { linkFeature } from '@pickle/core/automation/link.js';
 import { ANSWERED_TEXT, CLOSED_TEXT, FAILED_TEXT, LOOKING_TEXT, lookUpFeature } from '../../src/chat/lookUp.js';
 import { openCalendarSource, openMailSource } from '../../src/connect/sources.js';
-import { loadTaskTools, type FeatureDeps, type Features } from '../../src/base/feature.js';
-import { createTurnRunner } from '../../src/chat/turn.js';
+import { loadTaskTools, type FeatureDeps, type Features } from '@pickle/core/base/feature.js';
+import { createTurnRunner } from '@pickle/core/chat/turn.js';
 import { scriptedRouter, textReply, toolReply, type Prompt } from '../computerHelpers.js';
 import { createEnv, newSettingUser, type Env } from '../helpers.js';
 

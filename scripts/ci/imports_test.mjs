@@ -64,3 +64,43 @@ test('그림의 아래쪽 폴더는 건너뛰어 가져올 수 있다', () => {
   });
   assert.equal(out.status, 0, out.stderr);
 });
+
+const apps = {
+  'server/apps/worker/package.json': '{ "name": "@pickle/worker" }',
+  'server/apps/voice/package.json': '{ "name": "@pickle/voice-agent" }',
+  'server/apps/worker/src/main.ts': 'export const w = 1;\n',
+  'server/apps/voice/src/main.ts': 'export const v = 1;\n',
+};
+
+test('앱의 src 와 패키지는 다른 앱을 경로로도 이름으로도 가져오지 않는다', () => {
+  const out = check({
+    ...apps,
+    'server/apps/voice/src/a.ts': "import { w } from '../../worker/src/main.js';\nexport const a = w;\n",
+    'server/apps/worker/src/b.ts': "import type { V } from '@pickle/voice-agent/main.js';\nexport type B = V;\n",
+    'server/packages/core/src/c.ts': "export const c = async () => import('../../../apps/worker/dist/main.js');\n",
+  });
+  assert.equal(out.status, 1);
+  assert.match(out.stderr, /voice\/src\/a\.ts -> \.\.\/\.\.\/worker\/src\/main\.js/);
+  assert.match(out.stderr, /worker\/src\/b\.ts -> @pickle\/voice-agent\/main\.js/);
+  assert.match(out.stderr, /core\/src\/c\.ts -> \.\.\/\.\.\/\.\.\/apps\/worker\/dist\/main\.js/);
+});
+
+test('앱의 tests 는 다른 앱의 시험 도움을 쓸 수 있다', () => {
+  const out = check({ ...apps, 'server/apps/voice/tests/a.test.ts': "import { w } from '../../worker/src/main.js';\nexport const a = w;\n" });
+  assert.equal(out.status, 0, out.stderr);
+});
+
+test('@pickle/core 로 가져오는 것도 폴더 방향을 지킨다', () => {
+  const out = check({
+    'server/apps/worker/README.md': readme,
+    'server/packages/core/README.md': '```mermaid\nflowchart TD\n  chat --> base\n```\n',
+    'server/apps/worker/src/base/a.ts': "import { c } from '@pickle/core/chat/c.js';\nexport const a = c;\n",
+    'server/apps/worker/src/chat/ok.ts': "import { d } from '@pickle/core/base/d.js';\nexport const ok = d;\n",
+    'server/packages/core/src/chat/c.ts': 'export const c = 1;\n',
+    'server/packages/core/src/base/d.ts': "import { c } from '../chat/c.js';\nexport const d = c;\n",
+  });
+  assert.equal(out.status, 1);
+  assert.match(out.stderr, /worker\/src\/base\/a\.ts -> server\/packages\/core\/src\/chat\/c\.ts: base 은 chat 을/);
+  assert.match(out.stderr, /core\/src\/base\/d\.ts -> server\/packages\/core\/src\/chat\/c\.ts: base 은 chat 을/);
+  assert.doesNotMatch(out.stderr, /chat\/ok\.ts/);
+});

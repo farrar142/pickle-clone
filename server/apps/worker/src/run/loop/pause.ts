@@ -1,6 +1,6 @@
 /** 사람을 기다리려 멈추는 자리. 그래프가 멈춘 뒤 job 이 열고 `pause` 노드가 잇는다. */
 import type { Db } from '@pickle/db';
-import type { ResumeState } from '../../task/permission.js';
+import type { ResumeState } from '@pickle/core/task/permission.js';
 import type { Step } from './route.js';
 import type { ToolResults } from './state.js';
 

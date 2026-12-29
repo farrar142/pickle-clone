@@ -7,7 +7,7 @@ import { YIELDED_LABEL } from '@pickle/events';
 import { FakeSecretVault } from '@pickle/vault/testing';
 import { resumeTask, runTask, type TaskDeps } from '../../src/run/task.js';
 import { startWorkers, type Workers } from '../../src/workers.js';
-import { CODE_YIELDED_DONE_TEXT, UNATTENDED_TEXT } from '../../src/purchase/vaultInput.js';
+import { CODE_YIELDED_DONE_TEXT, UNATTENDED_TEXT } from '@pickle/core/purchase/vaultInput.js';
 import { deferred, FakeComputer, scriptedRouter, SEARCH, seedTask, textReply, toolReply, type Deferred } from '../computerHelpers.js';
 import { collectEvents, createEnv, newSettingUser, type Env } from '../helpers.js';
 

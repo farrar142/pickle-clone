@@ -119,3 +119,5 @@ export * from './gateway.js';
 export * from './livekitRooms.js';
 export * from './practiceLine.js';
 export * from './sip.js';
+
+export * from './speechGateway.js';

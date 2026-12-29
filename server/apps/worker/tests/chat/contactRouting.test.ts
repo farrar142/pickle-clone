@@ -6,12 +6,12 @@ import { postMessage } from '@pickle/events';
 import { loadCallSettings, loadConnectSettings } from '@pickle/protocol';
 import { StubVoiceGateway } from '@pickle/voice/testing';
 import { automationFeature } from '../../src/automation/feature.js';
-import type { Features } from '../../src/base/feature.js';
-import { scheduledListFeature } from '../../src/chat/scheduledList.js';
-import { scheduleToolsFeature } from '../../src/schedule/tools.js';
+import type { Features } from '@pickle/core/base/feature.js';
+import { scheduledListFeature } from '@pickle/core/chat/scheduledList.js';
+import { scheduleToolsFeature } from '@pickle/core/schedule/tools.js';
 import { runTask, type Handoff } from '../../src/run/task.js';
-import { createTurnRunner } from '../../src/chat/turn.js';
-import { phoneFeature } from '../../src/phone/phoneFeature.js';
+import { createTurnRunner } from '@pickle/core/chat/turn.js';
+import { phoneFeature } from '@pickle/core/phone/phoneFeature.js';
 import { FakeComputer, scriptedRouter, seedTask, textReply, toolReply } from '../computerHelpers.js';
 import { createEnv, newSettingUser, type Env } from '../helpers.js';
 
