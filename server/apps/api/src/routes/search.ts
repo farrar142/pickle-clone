@@ -39,8 +39,9 @@ function sources(userId: string): Record<Source, (where: Filter) => SQL> {
   const errandJoin = sql`
     LEFT JOIN contacts c ON c.user_id = ${me} AND c.peer_user_id = CASE WHEN e.requester_id = ${me} THEN e.responder_id ELSE e.requester_id END`;
   const other = sql`CASE WHEN e.requester_id = ${me} THEN e.responder_id ELSE e.requester_id END`;
-  // 차단당한 쪽이 연 용건은 받는 쪽에 없는 것이다.
-  const visibleErrand = sql`(e.requester_id = ${me} OR (e.responder_id = ${me} AND NOT e.no_redeliver))`;
+  // 차단당한 쪽이 연 용건은 받는 쪽에 없는 것이다. 지우기와 바꾼 이름은 쪽마다 따로다(명세 16 §9).
+  const visibleErrand = sql`((e.requester_id = ${me} AND e.requester_deleted_at IS NULL) OR (e.responder_id = ${me} AND NOT e.no_redeliver AND e.responder_deleted_at IS NULL))`;
+  const myTitle = sql`CASE WHEN e.requester_id = ${me} THEN e.requester_title ELSE e.responder_title END`;
   // 전화 기록 목록과 같은 것: 지웠거나 카드에서 멈춘 것은 전화가 아니다.
   const visibleCall = sql`p.user_id = ${me} AND p.deleted_at IS NULL AND p.status <> 'awaiting_approval' AND (p.status <> 'cancelled' OR p.called_at IS NOT NULL)`;
   const callAt = sql`coalesce(p.called_at, p.created_at)`;
@@ -57,9 +58,9 @@ function sources(userId: string): Record<Source, (where: Filter) => SQL> {
       WHERE ${visibleErrand} AND ${where(sql`pm.text`, sql`pm.created_at`)}`,
     // 인용은 요청자의 것만 찾고 보인다.
     errand: (where) => sql`SELECT 'errand', 'b' || e.id, ${ms(sql`e.created_at`)}, e.id, NULL::bigint, CASE WHEN e.requester_id = ${me} THEN 'me' ELSE 'peer' END,
-        CASE WHEN e.requester_id = ${me} THEN e.quote ELSE (SELECT f.text FROM peer_messages f WHERE f.errand_id = e.id ORDER BY f.n LIMIT 1) END, c.alias, c.id, ${other}
+        concat_ws(' · ', ${myTitle}, CASE WHEN e.requester_id = ${me} THEN e.quote ELSE (SELECT f.text FROM peer_messages f WHERE f.errand_id = e.id ORDER BY f.n LIMIT 1) END), c.alias, c.id, ${other}
       FROM peer_errands e ${errandJoin}
-      WHERE ${visibleErrand} AND ${where(sql`concat_ws(' ', c.alias, CASE WHEN e.requester_id = ${me} THEN e.quote END)`, sql`e.created_at`)}`,
+      WHERE ${visibleErrand} AND ${where(sql`concat_ws(' ', ${myTitle}, c.alias, CASE WHEN e.requester_id = ${me} THEN e.quote END)`, sql`e.created_at`)}`,
     line: (where) => sql`SELECT 'line', 'e' || p.id || lpad(l.seq::text, 10, '0'), ${ms(sql`l.created_at`)}, p.id, l.seq, l.speaker, l.text, p.label, NULL::uuid, NULL::uuid
       FROM phone_calls p JOIN phone_lines l ON l.phone_call_id = p.id WHERE ${visibleCall} AND ${where(sql`l.text`, sql`l.created_at`)}`,
     call: (where) => sql`SELECT 'call', 'd' || p.id, ${ms(callAt)}, p.id, NULL::bigint, NULL, coalesce(p.title, p.label), p.label, NULL::uuid, NULL::uuid

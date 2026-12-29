@@ -7,11 +7,16 @@ const NOW_PREFIX = '[지금] ';
 const WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토'];
 /** 한국은 서머타임이 없어 UTC+9 고정이다. */
 const KST_OFFSET_MS = 9 * 60 * 60_000;
+const DAY_MS = 24 * 60 * 60_000;
+
+const dayOf = (k: Date) => `${k.getUTCMonth() + 1}월 ${k.getUTCDate()}일 (${WEEKDAYS[k.getUTCDay()]})`;
 
 export function nowLine(now: Date): string {
   const k = new Date(now.getTime() + KST_OFFSET_MS);
+  // 모델이 날짜를 셈하지 않게 말에서 자주 가리키는 날을 적어 준다. 새벽에도 「내일」은 달력의 다음 날이다.
+  const days = ['오늘', '내일', '모레'].map((word, i) => `${word} ${dayOf(new Date(k.getTime() + i * DAY_MS))}`).join(', ');
   const two = (n: number) => String(n).padStart(2, '0');
-  return `${NOW_PREFIX}${k.getUTCFullYear()}년 ${k.getUTCMonth() + 1}월 ${k.getUTCDate()}일 (${WEEKDAYS[k.getUTCDay()]}) ${two(k.getUTCHours())}:${two(k.getUTCMinutes())} (한국 시간)`;
+  return `${NOW_PREFIX}${k.getUTCFullYear()}년 ${dayOf(k)} ${two(k.getUTCHours())}:${two(k.getUTCMinutes())} (한국 시간) · ${days}`;
 }
 
 /** `withNow` 가 붙인 줄. */

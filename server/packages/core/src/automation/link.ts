@@ -13,7 +13,7 @@ import type { FeatureDeps, WorkerFeature } from '../base/feature.js';
 import { emit } from '../connect/events.js';
 import { accountOf, ConnectionClosed, exchangeCode, GOOGLE_SITE, openRefreshToken, revokeToken, type TokenAnswer } from '../connect/google.js';
 import { ImapError, imapLogin, openAppPassword } from '../connect/imap.js';
-import { createConnectCardTx, markReconnect } from '../connect/reconnect.js';
+import { markReconnect, offerConnectCard } from '../connect/reconnect.js';
 import { connectedServices } from '../connect/state.js';
 
 type Job<K extends ConnectJob['kind']> = Extract<ConnectJob, { kind: K }>;
@@ -330,7 +330,7 @@ export const linkFeature: WorkerFeature = {
       tools: connectionToolSet(offered),
       guides: [
         ...guides,
-        ...(offered.includes('google') ? ['메일이나 일정을 봐야 하는 부탁인데 그것이 연결돼 있지 않으면 request_connection 을 부른다.'] : []),
+        ...(offered.includes('google') ? ['메일이나 일정을 지금 봐야 하는 부탁인데 그것이 연결돼 있지 않으면 request_connection 을 부른다. 지켜보거나 되풀이해 달라는 부탁은 create_automation 만 부른다(연결 카드는 서버가 띄운다).'] : []),
         ...(offered.includes('naver') ? ['사용자가 네이버 메일을 말했는데 네이버 메일이 연결돼 있지 않으면 request_connection 을 provider=naver 로 부른다.'] : []),
       ],
       run: async (calls: AgentCall[]) => {
@@ -338,8 +338,7 @@ export const linkFeature: WorkerFeature = {
         // 일정은 구글에만 있다.
         const provider = input.service === 'calendar' ? 'google' : input.provider === 'naver' ? 'naver' : offered[0]!;
         if (!offered.includes(provider)) return calls.map((call) => ({ call, ok: false, text: '지금 띄울 수 있는 연결 카드가 아니다.' }));
-        const envs = await deps.db.transaction((tx) => createConnectCardTx(tx, { userId: ctx.userId, payload: { provider }, ...CARD[provider] }));
-        for (const env of envs) await publishEnvelope(deps.redis, ctx.userId, env);
+        await offerConnectCard(deps, { userId: ctx.userId, messageId: ctx.messageId, provider, card: CARD[provider] });
         return calls.map((call) => ({ call, ok: true, noticed: true, endsTurn: true, text: '연결 카드를 띄웠다.' }));
       },
     };
