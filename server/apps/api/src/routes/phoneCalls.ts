@@ -284,6 +284,7 @@ export function registerPhoneCallRoutes(app: FastifyInstance, ctx: AppContext): 
           terms: from.terms,
           disclose: from.disclose,
           leaveNumber: from.leaveNumber,
+          shareNumber: from.shareNumber,
           kind: from.kind,
           existing: from.existing,
           number: from.number,

@@ -2,7 +2,7 @@
 import { and, asc, eq, ne } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { calls, cards, messages, phoneBlocks, phoneCalls, phoneUsage } from '@pickle/db';
-import { blockPhoneNumber, forgetBlockEvidence, insertPhoneCallCard, markPhoneDialed, phoneMinutes, phoneNumberHash, settlePhoneUsage } from '@pickle/events';
+import { blockPhoneNumber, forgetBlockEvidence, insertPhoneCallCard, markPhoneDialed, phoneMinutes, phoneNumberHash, settlePhoneUsage, saveMyPhoneNumber } from '@pickle/events';
 import { loadCallSettings, PHONE_NIGHT_CARD_TEXT, PHONE_NOT_CONNECTED_TEXT } from '@pickle/protocol';
 import { StubVoiceGateway } from '@pickle/voice/testing';
 import type { FeatureDeps } from '../src/feature.js';
@@ -146,11 +146,13 @@ describe('실제 전화 걸기', () => {
     await job(late);
     expect(await texts(late.userId)).toEqual([PHONE_NOT_CONNECTED_TEXT]);
     clock = kst('2026-12-23T21:00:00');
-    const night = await phone();
+    const night = await phone({ shareNumber: true, leaveNumber: true });
+    await saveMyPhoneNumber(e.t.db, { userId: night.userId, number: '01012345678', secret: 'k', now: clock });
     await feature.sweep!(deps);
     const all = await e.t.db.select().from(phoneCalls).where(eq(phoneCalls.userId, night.userId));
     expect(all.map((p) => p.status).sort()).toEqual(['awaiting_approval', 'cancelled']);
-    expect(await e.t.db.select().from(cards).where(eq(cards.userId, night.userId))).toMatchObject([{ state: { when: 'morning', approveLabel: '아침 8시에 걸기' } }]);
+    expect(await e.t.db.select().from(cards).where(eq(cards.userId, night.userId))).toMatchObject([{ state: { when: 'morning', approveLabel: '아침 8시에 걸기', shareDefault: true } }]);
+    expect(all.find((p) => p.status === 'awaiting_approval')).toMatchObject({ shareNumber: true, leaveNumber: true });
     expect(await texts(night.userId)).toEqual([PHONE_NIGHT_CARD_TEXT]);
     expect(await usage()).toEqual([]);
   });

@@ -42,8 +42,8 @@ export interface PhoneRealCallCardState {
   shareHint: string | null;
 }
 
-/** 「내 번호를 알려 줘도 돼요」의 기본값. 바꿀 곳은 여기 하나다. */
-export const PHONE_SHARE_NUMBER_DEFAULT = false;
+/** 「내 번호를 알려 줘도 돼요」를 처음부터 켜 둘 전화. 바꿀 곳은 여기 하나다. */
+export const phoneShareDefault = (kind: PhoneCallKind | null): boolean => isBookingKind(kind);
 export const PHONE_SHARE_OFF_HINT = '꺼 두면 가게가 연락할 수 없어요';
 
 /** 승인 요청(`POST /v1/actions/{id}/approve`)의 실제 전화 본문. */

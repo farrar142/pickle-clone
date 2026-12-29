@@ -1,10 +1,9 @@
 // 연습 전화 가운데 api 와 worker 가 함께 쓰는 것: 하루 횟수와 허락 카드 닫기(명세 07 §5·§8).
 import { and, asc, count, eq, gt, gte, inArray, isNull, sql } from 'drizzle-orm';
 import { inboundRefused } from './phoneInbound.js';
-import { cards, pendingActions, phoneCalls, phoneQuestions, users, type DbExecutor } from '@pickle/db';
+import { cards, pendingActions, phoneCalls, phoneQuestions, userPhone, users, type DbExecutor } from '@pickle/db';
 import {
   isBookingKind,
-  PHONE_SHARE_NUMBER_DEFAULT,
   PHONE_SHARE_OFF_HINT,
   CALL_LIMITS,
   DEFAULT_TIME_ZONE,
@@ -169,6 +168,8 @@ export async function insertRealPhoneCallCard(tx: DbExecutor, o: { userId: strin
   const when = isPhoneNight(o.now) ? 'morning' : 'now';
   const web = call.numberSource === 'web' && call.sourceUrl !== null;
   const refused = !!call.numberHash && (await inboundRefused(tx, o.userId, call.numberHash));
+  // 저장한 번호가 없으면 켠 채로 보이지 않는다. 켜 두면 「걸기」가 막힌다.
+  const [mine] = call.shareNumber ? await tx.select({ userId: userPhone.userId }).from(userPhone).where(eq(userPhone.userId, o.userId)).limit(1) : [];
   const state: PhoneRealCallCardState = {
     actionId: action!.id,
     version: 0,
@@ -184,7 +185,7 @@ export async function insertRealPhoneCallCard(tx: DbExecutor, o: { userId: strin
     approveLabel: PHONE_APPROVE_LABELS[when],
     status: 'open',
     statusText: null,
-    shareDefault: PHONE_SHARE_NUMBER_DEFAULT,
+    shareDefault: mine !== undefined,
     shareHint: isBookingKind(call.kind) ? PHONE_SHARE_OFF_HINT : null,
   };
   return (await insertCard(tx, { userId: o.userId, actionId: action!.id, bundleRef: PHONE_REAL_CALL_CARD_REF, state })).envs;

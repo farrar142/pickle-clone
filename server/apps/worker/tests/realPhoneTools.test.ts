@@ -2,7 +2,7 @@
 import { and, asc, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { cards, messages, pendingActions, phoneCalls, phoneQuestions, phoneUsage, tasks, users } from '@pickle/db';
-import { insertPhoneQuestionCard, postMessage } from '@pickle/events';
+import { insertPhoneQuestionCard, postMessage, saveMyPhoneNumber } from '@pickle/events';
 import { loadCallSettings, PHONE_NIGHT_CARD_TEXT, type PhoneRealCallCardState } from '@pickle/protocol';
 import { StubVoiceGateway } from '@pickle/voice/testing';
 import { loadTaskTools, type FeatureDeps, type Features } from '../src/feature.js';
@@ -104,11 +104,22 @@ describe('인자', () => {
 });
 
 describe('번호를 남겨 달라는 부탁', () => {
-  it('카드의 「알려 줄 것」에 보이고 스위치는 켜지 않는다', async () => {
-    const userId = await newUser();
-    await say(userId, '02-345-6789 치과 예약 전화해 줘. 내 번호도 남겨 줘', { ...book, number: '023456789', leaveNumber: true });
-    expect((await phones(userId))[0]).toMatchObject({ leaveNumber: true, shareNumber: false });
-    expect((await cardStates(userId))[0]!.rows.at(-1)).toEqual({ label: '알려 줄 것', value: expect.stringContaining('내 번호') });
+  it('예약 카드의 스위치는 켜서 올리고, 번호가 없거나 알려 주지 말라고 했거나 묻기면 끈다', async () => {
+    const card = async (input: object, saved = true) => {
+      const userId = await newUser();
+      if (saved) await saveMyPhoneNumber(e.t.db, { userId, number: '01012345678', secret: 'hash-key', now: clock });
+      await say(userId, '02-345-6789 치과 예약 전화해 줘', { ...book, number: '023456789', ...input });
+      return { userId, state: (await cardStates(userId)).at(-1)! };
+    };
+    const on = await card({ leaveNumber: true });
+    expect(on.state.shareDefault).toBe(true);
+    expect(on.state.rows.at(-1)).toEqual({ label: '알려 줄 것', value: expect.stringContaining('내 번호') });
+    expect((await card({}, false)).state.shareDefault).toBe(false);
+    expect((await card({ shareNumber: false })).state.shareDefault).toBe(false);
+    expect((await card({ kind: 'ask' })).state.shareDefault).toBe(false);
+    // 열린 카드가 있어도 알려 주지 말라고 하면 끈 카드로 바꾼다.
+    await say(on.userId, '내 번호는 알려 주지 마', { ...book, number: '023456789', leaveNumber: true, shareNumber: false });
+    expect((await phones(on.userId)).filter((p) => p.status === 'awaiting_approval')).toMatchObject([{ shareNumber: false }]);
   });
 });
 
