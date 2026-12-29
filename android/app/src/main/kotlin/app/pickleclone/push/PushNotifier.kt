@@ -35,6 +35,7 @@ class PushNotifier(
 ) : Notifier {
     /** 데이터 메시지를 받았다. 알림을 띄웠으면 true. */
     fun handle(data: Map<String, String>): Boolean {
+        if (data["type"] == "phone_live") return phoneLive(data)
         val done = TaskDonePush.from(data)
         val permission = PermissionPush.from(data)
         val peer = PeerPush.from(data)
@@ -47,6 +48,35 @@ class PushNotifier(
         return if (done != null) post(done.taskId, TASK_DONE_ID, taskDone(done)) else post(permission!!.requestId, PERMISSION_ID, permissionRequest(permission))
     }
 
+    /**
+     * 실제 전화를 거는 중·통화 중의 진행 중 알림. 소리 없이 떠 있고 누르면 그 카드로 간다. `ended` 면 지운다.
+     * 지우는 알림이 닿지 않아도 통화 한도가 지나면 사라진다.
+     */
+    private fun phoneLive(data: Map<String, String>): Boolean {
+        val phoneCallId = data["phoneCallId"]?.takeIf { it.isNotBlank() } ?: return false
+        if (data["ended"] != null) {
+            NotificationManagerCompat.from(context).cancel(phoneCallId, PHONE_LIVE_ID)
+            return false
+        }
+        val title = data["title"]?.takeIf { it.isNotBlank() } ?: return false
+        if (Build.VERSION.SDK_INT >= 26) {
+            context.getSystemService(NotificationManager::class.java).createNotificationChannel(
+                NotificationChannel(PHONE_LIVE_CHANNEL_ID, context.getString(R.string.phone_live_channel), NotificationManager.IMPORTANCE_LOW),
+            )
+        }
+        val card = data["cardId"].orEmpty()
+        val notification = builder(PHONE_LIVE_CHANNEL_ID, "live-$phoneCallId", openCardIntent(context, card))
+            .setContentTitle(title)
+            .setContentText(data["body"])
+            .setOngoing(true)
+            .setAutoCancel(false)
+            .setOnlyAlertOnce(true)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setTimeoutAfter(PHONE_LIVE_TIMEOUT_MS)
+            .build()
+        return post(phoneCallId, PHONE_LIVE_ID, notification)
+    }
+
     /** 걸려 오는 중에 받는 화면을 두고 나갔다. */
     fun notifyRinging(phoneCallId: String, label: String) {
         val body = context.getString(R.string.phone_ring_body, label)
@@ -57,6 +87,7 @@ class PushNotifier(
     override fun seenPhone(phoneCallId: String) {
         AppForeground.seenPhones += phoneCallId
         cancelRinging(phoneCallId)
+        NotificationManagerCompat.from(context).cancel(phoneCallId, PHONE_LIVE_ID)
     }
 
     override fun cancelRinging(phoneCallId: String) {
@@ -196,6 +227,9 @@ class PushNotifier(
         const val PEER_CHANNEL_ID = "peer_talk"
         const val PEER_ID = 3
         const val PHONE_ID = 12
+        const val PHONE_LIVE_ID = 13
+        const val PHONE_LIVE_CHANNEL_ID = "phone_live"
+        private const val PHONE_LIVE_TIMEOUT_MS = 10 * 60 * 1_000L
         const val ACTION_OPEN_PHONE = BuildConfig.BASE_APPLICATION_ID + ".OPEN_PHONE"
         const val EXTRA_PHONE_CALL_ID = "phoneCallId"
         const val ACTION_OPEN_CHAT = BuildConfig.BASE_APPLICATION_ID + ".OPEN_CHAT"

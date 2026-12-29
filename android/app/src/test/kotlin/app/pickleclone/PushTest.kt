@@ -4,6 +4,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import app.pickleclone.protocol.CardSnapshot
 import android.app.Application
+import android.app.Notification
 import android.app.NotificationManager
 import android.content.ComponentName
 import androidx.test.core.app.ApplicationProvider
@@ -232,6 +233,30 @@ class PushNotifyTest {
         assertEquals(TaskDonePush("t1", "c1", "맛집 조사", true, "식당 세 곳을 찾았어요."), TaskDonePush.from(DONE))
         assertEquals(false, TaskDonePush.from(DONE + ("status" to "failed"))!!.ok)
         assertNull(TaskDonePush.from(emptyMap()))
+    }
+
+    @Test
+    fun 전화를_거는_동안_조용한_진행_중_알림을_두고_끝나면_지운다() {
+        val notifier = PushNotifier(context, isForeground = { false })
+        val live = mapOf("type" to "phone_live", "phoneCallId" to "p1", "title" to "전화 대행", "body" to "치과에 전화하고 있어요", "cardId" to "c1")
+        assertTrue(notifier.handle(live))
+        val posted = nm.getNotification("p1", PushNotifier.PHONE_LIVE_ID)
+        assertTrue(posted.flags and Notification.FLAG_ONGOING_EVENT != 0)
+        assertTrue(posted.timeoutAfter > 0)
+        assertEquals(NotificationManager.IMPORTANCE_LOW, context.getSystemService(NotificationManager::class.java).getNotificationChannel(posted.channelId).importance)
+        val intent = shadowOf(posted.contentIntent).savedIntent
+        assertEquals(PushNotifier.ACTION_OPEN_CARD, intent.action)
+        assertEquals("c1", intent.getStringExtra(PushNotifier.EXTRA_CARD_ID))
+
+        // 주인에게 묻는 알림은 진행 중 알림과 다른 칸이고 소리가 난다.
+        assertTrue(notifier.handle(mapOf("type" to "phone", "phoneCallId" to "p1", "title" to "전화 대행", "body" to "물어볼 것이 있어요")))
+        val ask = nm.getNotification("p1", PushNotifier.PHONE_ID)
+        assertEquals(NotificationManager.IMPORTANCE_HIGH, context.getSystemService(NotificationManager::class.java).getNotificationChannel(ask.channelId).importance)
+        assertEquals(2, nm.size())
+
+        notifier.handle(mapOf("type" to "phone_live", "phoneCallId" to "p1", "ended" to "1"))
+        assertNull(nm.getNotification("p1", PushNotifier.PHONE_LIVE_ID))
+        assertEquals(1, nm.size())
     }
 }
 

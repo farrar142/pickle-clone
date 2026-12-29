@@ -8,4 +8,6 @@ export type NoticePushData =
   // 연습 전화(명세 07): 거는 중·주인 질문·결과.
   // 본문은 고정 문구와 카드의 상대 이름뿐이다. 상대의 말·질문은 싣지 않는다.
   // `ringing` 은 걸려 옴에만 있다. 앱은 이 알림을 울리는 시간만 띄운다.
-  | { type: 'phone'; phoneCallId: string; title: string; body?: string; ringing?: '1' };
+  | { type: 'phone'; phoneCallId: string; title: string; body?: string; ringing?: '1' }
+  // 실제 전화를 거는 중·통화 중(명세 14 §17). 앱은 진행 중 알림 하나를 두고 `ended` 면 지운다.
+  | { type: 'phone_live'; phoneCallId: string; title: string; body?: string; cardId?: string; ended?: '1' };

@@ -242,6 +242,8 @@ export interface PhoneCallDetail {
   lines: WirePhoneLine[];
   /** 실제 전화의 용건·조건·결과 줄. 연습 전화면 빈 배열. */
   rows: Array<{ label: string; value: string }>;
+  /** 「다시 걸기」를 받지 않는 번호면 그 까닭. 걸 수 있으면 null. */
+  redialBlocked?: string | null;
 }
 
 /** `phone-call-card@2`(옛 카드는 `@1`)의 상태. */

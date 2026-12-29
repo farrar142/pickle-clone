@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="phone_channel">연습 전화</string>
+    <string name="phone_live_channel">진행 중인 전화</string>
     <string name="phone_ring_body">%1$s 역할로 받아 주세요</string>
 </resources>
