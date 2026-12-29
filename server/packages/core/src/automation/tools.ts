@@ -329,6 +329,8 @@ async function editFrom(
   return { ...(Object.keys(edit).length ? { edit } : {}), ...(repeat && repeat !== options.repeat ? { repeat } : {}), ...(ringAtNight !== undefined ? { ringAtNight } : {}) };
 }
 
+const STOP_SAID = /꺼|끄|멈|중지|정지|쉬/;
+
 async function runOne(deps: FeatureDeps, ctx: ChatToolContext, call: AgentCall, kinds: readonly AutomationKind[]): Promise<ChatToolResult> {
   const i = (call.input && typeof call.input === 'object' ? call.input : {}) as Record<string, unknown>;
   const fail = (text: string): ChatToolResult => ({ call, ok: false, text, fallback: '자동화는 바꾸지 못했어요. 다시 말해 주세요.' });
@@ -375,8 +377,11 @@ async function runOne(deps: FeatureDeps, ctx: ChatToolContext, call: AgentCall, 
     if (switching.resumeAt) {
       // 때를 정해 다시 켜는 것은 지금 켜지 않는다. 켜진 것은 지금 멈추라는 말이 있어야 한다.
       if (patch.state === 'on') delete patch.state;
-      // 「6시에 끄고 내일 다시 켜」는 둘을 함께 정한다.
-      const pausesFirst = !!switching.pauseAt && switching.pauseAt < switching.resumeAt;
+      // 「6시에 끄고 내일 다시 켜」는 둘을 함께 정한다. 멈출 때는 앞에서 정해 둔 것일 수도 있다.
+      const pauseAt = switching.pauseAt?.toISOString() ?? optionsOf(row).pauseAt;
+      const pausesFirst = !!pauseAt && Date.parse(pauseAt) < switching.resumeAt.getTime();
+      // 정해 둔 멈출 때가 있으면, 멈추라는 말이 없는 「다시 켜 줘」로 지금 멈추지 않는다.
+      if (row.state === 'on' && pausesFirst && !STOP_SAID.test(ctx.userText)) delete patch.state;
       if (row.state === 'on' && patch.state !== 'paused' && !pausesFirst) return refuse(deps, ctx, call, '바꾸지 못했어요. 지금은 켜져 있어요. 멈췄다가 그때 다시 켤지 말해 주세요.');
       const ends = optionsOf(row).endsAt;
       if (ends && Date.parse(ends) <= switching.resumeAt.getTime()) note = '\n끝나는 때가 그보다 앞이라 다시 켜지 않아요.';
@@ -384,7 +389,9 @@ async function runOne(deps: FeatureDeps, ctx: ChatToolContext, call: AgentCall, 
     }
     if (switching.pauseAt) {
       if (patch.state === 'paused') delete patch.state;
-      if (row.state !== 'on') return refuse(deps, ctx, call, '바꾸지 못했어요. 이미 멈춰 있어요.');
+      // 다시 켤 때가 정해져 있으면 그 뒤에 멈출 때를 더할 수 있다.
+      const { resumeAt } = optionsOf(row);
+      if (row.state !== 'on' && !(resumeAt && Date.parse(resumeAt) < switching.pauseAt.getTime())) return refuse(deps, ctx, call, '바꾸지 못했어요. 이미 멈춰 있어요.');
       patch.pauseAt = switching.pauseAt;
     }
     const edit = await editFrom(deps, ctx, row, i);
