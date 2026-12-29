@@ -1,5 +1,5 @@
 // 음성 게이트웨이의 상태·올리기(규약은 `voice-gateway/README.md`).
-import type { VoiceGateway } from './index.js';
+import type { VoiceGateway, VoiceHealth } from './index.js';
 
 export class VoiceGatewayStatusError extends Error {
   constructor(
@@ -27,9 +27,9 @@ export class HttpVoiceGateway implements VoiceGateway {
     return res;
   }
 
-  async health(): Promise<{ loaded: boolean }> {
-    const body = (await (await this.request('/v1/health')).json()) as { models?: { stt?: string } };
-    return { loaded: body.models?.stt === 'loaded' };
+  async health(): Promise<VoiceHealth> {
+    const body = (await (await this.request('/v1/health')).json()) as { models?: { stt?: string }; maxSessions?: number; sessions?: number };
+    return { loaded: body.models?.stt === 'loaded', maxSessions: body.maxSessions, sessions: body.sessions };
   }
 
   async load(opts: { tts: boolean }): Promise<void> {

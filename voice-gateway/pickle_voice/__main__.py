@@ -38,7 +38,7 @@ def main() -> None:
         idle_seconds=float(env.get("VOICE_IDLE_UNLOAD_SECONDS") or 600),
     )
     web.run_app(
-        create_app(models, token, int(env.get("VOICE_MAX_SESSIONS") or 1)),
+        create_app(models, token, int(env.get("VOICE_MAX_SESSIONS") or 4)),
         host=env.get("VOICE_HOST") or "127.0.0.1",
         port=int(env.get("VOICE_PORT") or 11437),
         access_log=None,

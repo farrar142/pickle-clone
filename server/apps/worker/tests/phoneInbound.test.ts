@@ -34,7 +34,7 @@ async function arrive() {
   const [phone] = await e.t.db.insert(phoneCalls).values({ userId, practice: false, label: '치과', purpose: '진료 예약', number: NUMBER, numberHash: hash, status: 'completed' }).returning();
   await e.t.db.insert(phoneUsage).values({ callId: randomUUID(), phoneCallId: phone!.id, direction: 'outbound', numberHash: hash, periodStart: DAY_TIME, reservedMinutes: 5, createdAt: DAY_TIME, dialedAt: DAY_TIME, settledAt: DAY_TIME });
   const room = `phone-in_${randomUUID()}`;
-  const d = await acceptInbound(e.t.db, { sipCallId: randomUUID(), room, number: NUMBER, numberHash: hash, now: DAY_TIME }, { maxConcurrent: 100, plan: loadPhoneSettings({}, false).phonePlan });
+  const d = await acceptInbound(e.t.db, { sipCallId: randomUUID(), room, number: NUMBER, numberHash: hash, now: DAY_TIME }, { plan: loadPhoneSettings({ PHONE_MAX_CONCURRENT: '100' }, false).phonePlan });
   if (d.kind !== 'accepted') throw new Error(d.kind);
   return { userId, callId: d.callId, room };
 }

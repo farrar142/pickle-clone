@@ -13,7 +13,7 @@ import { sweepCalls } from '../src/routes/calls.js';
 import { bearer, createHarness, newSession, type Harness } from './helpers.js';
 
 const env = {
-  CALLS_ENABLED: '1', CALLS_MAX_CONCURRENT: '50', LIVEKIT_PUBLIC_URL: 'wss://rtc.pickle.test', LIVEKIT_URL: 'ws://livekit:7880', LIVEKIT_API_KEY: 'k', LIVEKIT_API_SECRET: 'inbound-test-secret-inbound-test-secret',
+  CALLS_ENABLED: '1', PHONE_MAX_CONCURRENT: '50', LIVEKIT_PUBLIC_URL: 'wss://rtc.pickle.test', LIVEKIT_URL: 'ws://livekit:7880', LIVEKIT_API_KEY: 'k', LIVEKIT_API_SECRET: 'inbound-test-secret-inbound-test-secret',
   VOICE_API_URL: 'http://voice.test', VOICE_API_TOKEN: 't', PHONE_LINE: 'sip', PHONE_CARRIER: 'fake', PHONE_FAKE_ALLOW: '1', PHONE_SIP_HOST: 'sip.test', PHONE_SIP_USERNAME: 'u', PHONE_SIP_PASSWORD: 'p',
   PHONE_SIP_NUMBER: '07000000000', PHONE_SIP_PUBLIC_IP: '192.0.2.1', PHONE_SIP_ALLOWED_ADDRESSES: '192.0.2.0/24', PHONE_SIP_MEDIA_ADDRESSES: '192.0.2.0/24',
   PHONE_SIP_TLS_CERT: '/certs/sip.crt', PHONE_SIP_TLS_KEY: '/certs/sip.key', PHONE_NUMBER_HASH_KEY: 'hash-key-hash-key-hash-key-hash-key',
@@ -60,7 +60,7 @@ async function dialed(userId: string, over: { number?: string; at?: Date; delete
 }
 
 const arrive = (number: string | null, over: { sipCallId?: string; room?: string } = {}) =>
-  acceptInbound(h.t.db, { sipCallId: over.sipCallId ?? randomUUID(), room: over.room ?? `phone-in_${randomUUID()}`, number, numberHash: number ? hash(number) : null, now: new Date(h.clock.now) }, { maxConcurrent: 50, plan: settings.phonePlan });
+  acceptInbound(h.t.db, { sipCallId: over.sipCallId ?? randomUUID(), room: over.room ?? `phone-in_${randomUUID()}`, number, numberHash: number ? hash(number) : null, now: new Date(h.clock.now) }, { plan: settings.phonePlan });
 
 const inboundRow = async (callId: string) => (await h.t.db.select().from(phoneInbound).where(eq(phoneInbound.id, callId)))[0]!;
 const owner = async (number: string | null) => {

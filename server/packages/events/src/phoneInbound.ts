@@ -2,8 +2,8 @@
 import { randomUUID } from 'node:crypto';
 import { and, count, desc, eq, gte, inArray, isNotNull, isNull, ne, notInArray, or, sql, type SQL } from 'drizzle-orm';
 import { calls, events, messages, phoneCalls, phoneInbound, phoneInboundLines, phoneUsage, type DbExecutor } from '@pickle/db';
-import { INBOUND_LIMITS, phoneBillingPeriod, realPhoneDayStart, type PhonePlanSettings } from '@pickle/protocol';
-import { closeCall, lockCallSlots, type CallDeps } from './calls.js';
+import { INBOUND_LIMITS, phoneBillingPeriod, realPhoneDayStart, voiceFull, type PhonePlanSettings, type VoiceSlots } from '@pickle/protocol';
+import { closeCall, lockCallSlots, openCalls, type CallDeps } from './calls.js';
 
 /** 걸어 온 전화의 말풍선. 모델 이력에는 `record` 만 실린다. */
 export const inboundClientId = (inboundId: string): string => `phone-inbound:${inboundId}`;
@@ -80,7 +80,7 @@ export type InboundDecision =
  * 울리는 전화의 자리와 한도를 잡는다. 같은 `sipCallId` 는 한 번만 처리한다.
  * `phone_inbound.id`·`calls.id`·`phone_usage.call_id` 는 같은 값이다. `calls.user_id` 는 비워 둔다(주인은 `phone_inbound` 에만).
  */
-export async function acceptInbound(db: DbExecutor, o: InboundArrival, config: { maxConcurrent: number; plan: PhonePlanSettings }): Promise<InboundDecision> {
+export async function acceptInbound(db: DbExecutor, o: InboundArrival, config: { plan: PhonePlanSettings; voice?: VoiceSlots | null }): Promise<InboundDecision> {
   return db.transaction(async (tx) => {
     await lockCallSlots(tx);
     const [seen] = await tx
@@ -94,8 +94,9 @@ export async function acceptInbound(db: DbExecutor, o: InboundArrival, config: {
     if (seen) return { kind: 'duplicate', callId: seen.status === 'starting' ? seen.id : null, sameRoom: seen.room === o.room };
 
     const id = randomUUID();
-    const [open] = await tx.select({ n: count() }).from(calls).where(ne(calls.status, 'ended'));
-    const minutes = open!.n >= config.maxConcurrent ? 0 : await inboundMinutes(tx, o.numberHash, o.now);
+    const open = await openCalls(tx);
+    const full = open.filter((c) => c.line).length >= config.plan.lines || voiceFull(config.voice, open.length);
+    const minutes = full ? 0 : await inboundMinutes(tx, o.numberHash, o.now);
     if (minutes === 0) {
       // 누구의 것도 아닌 행만 남겨 같은 통화를 다시 보지 않는다.
       await tx.insert(phoneInbound).values({ id, sipCallId: o.sipCallId, room: o.room, startedAt: o.now, endedAt: o.now });

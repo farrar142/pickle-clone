@@ -43,10 +43,12 @@ export function registerPhoneInboundRoutes(app: FastifyInstance, ctx: AppContext
       }
       const number = normalizePhoneNumber(join.caller);
       const at = new Date(now());
+      // 게이트웨이가 답하지 않으면 자리를 모른 채 받는다.
+      const voice = await ctx.voiceGateway?.health().catch(() => null);
       const decision = await acceptInbound(
         db,
         { sipCallId: join.sipCallId, room: join.room, number, numberHash: number ? phoneNumberHash(number, phoneSip.numberHashKey) : null, now: at },
-        { maxConcurrent: ctx.calls.maxConcurrent, plan: ctx.calls.phonePlan },
+        { plan: ctx.calls.phonePlan, voice },
       );
       // 받지 않는 방은 지워 끊는다.
       if (decision.kind === 'rejected' || (decision.kind === 'duplicate' && !decision.sameRoom)) await rooms.deleteRoom(join.room);

@@ -1,5 +1,5 @@
 // 시험용 스텁(명세 07 §14).
-import { TTS_SAMPLE_RATE, type DialRequest, type DialResult, type PhoneLine, type RealtimeTransport, type RoomSession, type SpeechToText, type SttSession, type TextToSpeech, type Voice, type VoiceGateway } from './index.js';
+import { TTS_SAMPLE_RATE, type DialRequest, type DialResult, type PhoneLine, type RealtimeTransport, type RoomSession, type SpeechToText, type SttSession, type TextToSpeech, type Voice, type VoiceGateway, type VoiceHealth } from './index.js';
 
 /** 넣은 글을 그대로 낸다. `say` 로 넣어 두면 다음 `end()` 가 그 글을 낸다. */
 export class StubSpeechToText implements SpeechToText {
@@ -45,8 +45,11 @@ export class StubTextToSpeech implements TextToSpeech {
 
 export class StubVoiceGateway implements VoiceGateway {
   loaded = false;
-  async health(): Promise<{ loaded: boolean }> {
-    return { loaded: this.loaded };
+  /** 게이트웨이의 자리 수와 쓰는 수. 비우면 알리지 않는다. */
+  maxSessions?: number;
+  sessions?: number;
+  async health(): Promise<VoiceHealth> {
+    return { loaded: this.loaded, maxSessions: this.maxSessions, sessions: this.sessions };
   }
   async load(): Promise<void> {
     this.loaded = true;
