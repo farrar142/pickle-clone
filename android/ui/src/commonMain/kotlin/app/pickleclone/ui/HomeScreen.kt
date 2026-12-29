@@ -1,5 +1,10 @@
 package app.pickleclone.ui
 
+import app.pickleclone.ui.basics.rememberHistoryServed
+import app.pickleclone.ui.basics.TaskNav
+import app.pickleclone.ui.basics.TaskDetailScreen
+import app.pickleclone.ui.basics.LocalTaskNav
+import app.pickleclone.designsystem.OverlayScreen
 import androidx.compose.ui.platform.LocalUriHandler
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.map
@@ -130,6 +135,30 @@ fun ChatHomeScreen(
     var myPage by remember { mutableStateOf<String?>(null) }
     var myStart by rememberSaveable { mutableStateOf<String?>(null) }
     var contactsStart by remember { mutableStateOf<AppScreen?>(null) }
+    // 열어 둔 진행 내역. 「한 일」에서는 작업 id, 채팅의 작업 카드에서는 카드 id 를 안다.
+    var taskId by rememberSaveable { mutableStateOf<String?>(null) }
+    var taskCardId by rememberSaveable { mutableStateOf<String?>(null) }
+    var taskTitle by rememberSaveable { mutableStateOf("") }
+    var resultFocus by rememberSaveable { mutableStateOf<String?>(null) }
+    val taskOpen = taskId != null || taskCardId != null
+    val closeTask = {
+        taskId = null
+        taskCardId = null
+    }
+    androidx.compose.runtime.LaunchedEffect(chatRequests) { if (chatRequests > 0) closeTask() }
+    val taskNav = TaskNav({ id, title ->
+        taskId = id
+        taskTitle = title
+    }, taskOpen)
+    val openTaskCard: ((String, String) -> Unit)? = if (LocalProactive.current.server == null) {
+        null
+    } else {
+        { card, title ->
+            taskCardId = card
+            taskTitle = title
+        }
+    }
+    val historyServed = rememberHistoryServed()
     val feedbackEmail = LocalFeedbackEmail.current
     val uris = LocalUriHandler.current
     val display = LocalDisplay.current
@@ -139,6 +168,7 @@ fun ChatHomeScreen(
         if (NotYet.Notifications !in LocalNotYet.current) add(AppScreen.Notifications)
         if (display != null) add(AppScreen.Display)
         if (feedbackEmail != null) add(AppScreen.Feedback)
+        if (historyServed) add(AppScreen.History)
         if (accountProfile) addAll(listOf(AppScreen.Account, AppScreen.Pickle))
     }
     val openScreen: (AppScreen) -> Unit = { screen ->
@@ -152,6 +182,10 @@ fun ChatHomeScreen(
                 tab = MainTab.My
             }
             AppScreen.Pickle -> profile = true
+            AppScreen.History -> {
+                myStart = MY_HISTORY_PAGE
+                tab = MainTab.My
+            }
             AppScreen.Notifications -> {
                 myStart = MY_NOTIFICATIONS_PAGE
                 tab = MainTab.My
@@ -179,7 +213,7 @@ fun ChatHomeScreen(
         }
     }
     val keyboardOpen = WindowInsets.ime.getBottom(LocalDensity.current) > 0
-    Column(
+    CompositionLocalProvider(LocalTaskNav provides taskNav) { Column(
         Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
@@ -191,7 +225,7 @@ fun ChatHomeScreen(
                 // 통화 걸기의 권한 런처는 채팅 탭에서만 산다. 다른 탭에 있는 동안 온 결과로 통화를 시작하지 않는다.
                 MainTab.Chat -> {
                     val startCall = rememberStartCall()
-                    ChatTab(pickleName, state, draft, { draft = it }, onSend, onChoose, onRetry, cards.copy(onOpenArtifact = archiveActions.onOpen, screens = screens, onOpenScreen = openScreen), focusCardId, onCardFocused, onLoadOlder, onProfile = if (ready.schedules) ({ profile = true }) else null, startCall = startCall.takeIf { callsEnabled }, banner = { CollapsedCallCard() }, bubbleExtras = { ChatBubbleExtras(it) })
+                    ChatTab(pickleName, state, draft, { draft = it }, onSend, onChoose, onRetry, cards.copy(onOpenArtifact = archiveActions.onOpen, screens = screens, onOpenScreen = openScreen, onOpenTask = openTaskCard), resultFocus ?: focusCardId, { if (resultFocus != null) resultFocus = null else onCardFocused() }, onLoadOlder, onProfile = if (ready.schedules) ({ profile = true }) else null, startCall = startCall.takeIf { callsEnabled }, banner = { CollapsedCallCard() }, bubbleExtras = { ChatBubbleExtras(it) })
                 }
                 MainTab.Archive -> ArchiveTab(archive, archiveActions)
                 MainTab.Explore -> if (ready.explore) ExploreTab(tab.label, pickleName ?: appName(), onOpenChat = { tab = MainTab.Chat }) else EmptyState(tab.label, Res.string.empty_explore)
@@ -206,9 +240,19 @@ fun ChatHomeScreen(
             }
         }
         if (!keyboardOpen) TabBar(tab) { next -> leaveGuard.tryLeave { tab = next } }
-    }
+    } }
     // 피클 프로필과 시트는 탭 막대까지 덮는다.
     if (profile) PickleProfile(pickleName ?: appName(), onBack = { profile = false })
+    if (taskOpen) {
+        BackHandler(enabled = viewer == null) { closeTask() }
+        OverlayScreen {
+            TaskDetailScreen(taskId, taskCardId, taskTitle, state.cards, closeTask, onResult = { card ->
+                closeTask()
+                resultFocus = RESULT_TARGET + card
+                tab = MainTab.Chat
+            }, onOpenFile = archiveActions.onOpen)
+        }
+    }
     if (viewer != null) {
         Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.statusBars)) { ArtifactSheet(viewer, archiveActions) }
     }

@@ -1,6 +1,7 @@
 package app.pickleclone.ui
 
-import app.pickleclone.ui.basics.HistoryScreen
+import app.pickleclone.ui.basics.HistoryPage
+import app.pickleclone.ui.basics.rememberHistoryServed
 import app.pickleclone.ui.basics.SharingScreen
 import app.pickleclone.ui.basics.ReportScreen
 import androidx.compose.ui.platform.LocalUriHandler
@@ -160,12 +161,13 @@ private enum class MyPage(val title: StringResource, val parent: MyPage? = null)
     Pcs(Res.string.my_pcs),
     MyNumber(Res.string.phone_my_number),
     PhoneRecords(Res.string.phone_records_title),
-    // 아직 만들지 않은 화면. [HIDDEN_UNTIL_READY] 에 두어 줄이 없다.
     History(Res.string.history_title),
+    // 아직 만들지 않은 화면. [HIDDEN_UNTIL_READY] 에 두어 줄이 없다.
     Sharing(Res.string.my_visibility),
     Report(Res.string.report_title),
 }
 
+internal val MY_HISTORY_PAGE = MyPage.History.name
 internal val MY_ACCOUNT_PAGE = MyPage.Account.name
 internal val MY_NOTIFICATIONS_PAGE = MyPage.Notifications.name
 internal val MY_DISPLAY_PAGE = MyPage.Display.name
@@ -320,10 +322,12 @@ fun MyTab(
             }
             // 통화가 켜진 사용자에게만 「전화 기록」을 둔다.
             val phones = rememberPhoneList()
-            val served = peerPages + listOfNotNull(MyPage.Pcs.takeIf { pcsServed }, MyPage.MyNumber.takeIf { numberServed }, MyPage.PhoneRecords.takeIf { phones != null }, MyPage.Phonebook.takeIf { phonebookServed })
+            val historyServed = rememberHistoryServed()
+            val served = peerPages + listOfNotNull(MyPage.History.takeIf { historyServed }, MyPage.Pcs.takeIf { pcsServed }, MyPage.MyNumber.takeIf { numberServed }, MyPage.PhoneRecords.takeIf { phones != null }, MyPage.Phonebook.takeIf { phonebookServed })
             MyList(vaultOn, served) { page = it }
         }
         MyPage.PhoneRecords -> PhoneRecordsPage { back() }
+        MyPage.History -> HistoryPage { back() }
         else -> SubPage(
             when {
                 p == MyPage.Pcs && editing == PC_NEW -> stringResource(Res.string.pc_add)
@@ -340,7 +344,6 @@ fun MyTab(
             },
             onBack = { back() }) {
             when (p) {
-                MyPage.History -> HistoryScreen()
                 MyPage.Sharing -> SharingScreen()
                 MyPage.Report -> ReportScreen()
                 MyPage.Account -> if (editing != null) {
