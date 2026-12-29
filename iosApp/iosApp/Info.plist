@@ -61,6 +61,8 @@
 #endif
 	<key>NSBluetoothAlwaysUsageDescription</key>
 	<string>보관함 키를 옮길 때 두 기기가 가까이 있는지 확인하는 데 써요.</string>
+	<key>NSContactsUsageDescription</key>
+	<string>주소록을 연결하면 연락처의 이름과 전화번호를 읽어 피클 서버에 저장해요.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>피클과 통화할 때 마이크를 써요.</string>
 	<key>UIBackgroundModes</key>

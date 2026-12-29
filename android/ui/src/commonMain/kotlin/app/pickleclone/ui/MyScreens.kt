@@ -50,6 +50,8 @@ import app.pickleclone.designsystem.SwitchRow
 import app.pickleclone.designsystem.Text
 import app.pickleclone.protocol.ApiResult
 import app.pickleclone.protocol.LoggedInDevice
+import app.pickleclone.ui.peer.PhonebookPage
+import app.pickleclone.ui.peer.rememberPhonebook
 import app.pickleclone.ui.peer.BlockedPage
 import app.pickleclone.ui.peer.FactsPage
 import app.pickleclone.ui.peer.LocalContacts
@@ -70,6 +72,7 @@ import app.pickleclone.ui.resources.devices_sign_out_confirm
 import app.pickleclone.ui.resources.devices_sign_out_message
 import app.pickleclone.ui.resources.devices_sign_out_named
 import app.pickleclone.ui.resources.devices_unknown
+import app.pickleclone.ui.resources.phonebook_title
 import app.pickleclone.ui.resources.my_account
 import app.pickleclone.ui.resources.my_blocked
 import app.pickleclone.ui.resources.my_connected_apps
@@ -133,6 +136,7 @@ private enum class MyPage(val title: StringResource, val parent: MyPage? = null)
     Account(Res.string.my_account),
     Notifications(Res.string.my_notifications),
     Devices(Res.string.my_devices, Account),
+    Phonebook(Res.string.phonebook_title),
     Login(Res.string.account_login, Account),
     Terms(Res.string.my_terms, Privacy),
     PrivacyPolicy(Res.string.privacy_title, Privacy),
@@ -154,7 +158,7 @@ private val VAULT_PAGES = setOf(MyPage.ConnectedApps, MyPage.Payments, MyPage.Se
 private val PEER_PAGES = setOf(MyPage.Never, MyPage.Facts, MyPage.Blocked)
 
 /** 서버가 아직 주지 않으면 줄 자체를 숨기는 것(기능이 없던 때의 목록에 없던 줄). */
-private val HIDDEN_UNTIL_READY = setOf(MyPage.Never, MyPage.Facts, MyPage.Pcs, MyPage.MyNumber, MyPage.PhoneRecords)
+private val HIDDEN_UNTIL_READY = setOf(MyPage.Never, MyPage.Facts, MyPage.Pcs, MyPage.MyNumber, MyPage.PhoneRecords, MyPage.Phonebook)
 
 /** 그 기능이 [LocalNotYet] 에 있으면 줄째 감춘다. 알림은 원격 푸시가 없어 받지 못한다. */
 private fun needs(page: MyPage): NotYet? = when (page) {
@@ -180,6 +184,7 @@ private val MY_SECTIONS: List<Pair<StringResource, List<Pair<StringResource, MyP
         Res.string.my_payment to MyPage.Payments,
         Res.string.my_secrets to MyPage.Secrets,
         Res.string.my_pcs to MyPage.Pcs,
+        Res.string.phonebook_title to MyPage.Phonebook,
     ),
     Res.string.my_section_guard to listOf(
         Res.string.my_permission to MyPage.Permission,
@@ -233,6 +238,8 @@ fun MyTab(
     // 실제 전화를 켠 서버만 「내 전화번호」를 둔다.
     var numberServed by rememberSaveable { mutableStateOf(false) }
     val account = LocalAccountLogin.current
+    // 번호 연락처를 켠 서버만 「주소록」을 둔다.
+    var phonebookServed by rememberSaveable { mutableStateOf(false) }
     val back = {
         val open = editing
         if (page == MyPage.Pcs && open?.startsWith(PC_LEVEL) == true) {
@@ -277,9 +284,19 @@ fun MyTab(
                     }
                 }
             }
+            val phonebook = contacts?.phonebook
+            if (phonebook != null) {
+                LaunchedEffect(phonebook) {
+                    when (phonebook.service.list()) {
+                        is ApiResult.Ok -> phonebookServed = true
+                        is ApiResult.Failure -> phonebookServed = false
+                        is ApiResult.NetworkError -> Unit
+                    }
+                }
+            }
             // 통화가 켜진 사용자에게만 「전화 기록」을 둔다.
             val phones = rememberPhoneList()
-            val served = peerPages + listOfNotNull(MyPage.Pcs.takeIf { pcsServed }, MyPage.MyNumber.takeIf { numberServed }, MyPage.PhoneRecords.takeIf { phones != null })
+            val served = peerPages + listOfNotNull(MyPage.Pcs.takeIf { pcsServed }, MyPage.MyNumber.takeIf { numberServed }, MyPage.PhoneRecords.takeIf { phones != null }, MyPage.Phonebook.takeIf { phonebookServed })
             MyList(vaultOn, served) { page = it }
         }
         MyPage.PhoneRecords -> PhoneRecordsPage { back() }
@@ -330,6 +347,7 @@ fun MyTab(
                 MyPage.Never -> if (contacts != null) NeverPage(contacts)
                 MyPage.Facts -> if (contacts != null) KnownByPickle({ (contacts.service.facts() as? ApiResult.Ok)?.value?.isEmpty() == true }) { FactsPage(contacts) }
                 MyPage.Blocked -> if (contacts != null) BlockedPage(contacts)
+                MyPage.Phonebook -> contacts?.phonebook?.let { PhonebookPage(it, rememberPhonebook(it)) }
                 MyPage.Pcs -> if (pcs != null) PcPages(pcs, editing) { editing = it }
                 MyPage.Secrets -> if (vault != null) DeviceLocked(stringResource(p.title), onDenied = { back() }) { SecretItems(vault, editing) { editing = it } }
                 else -> Unit
