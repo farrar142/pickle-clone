@@ -182,6 +182,17 @@ describe('예약한 작업', () => {
     expect(pushes).toHaveLength(1);
   });
 
+  it('전화가 목적인 예약과 자동화는 때가 돼도 작업을 만들지 않고 알린다', async () => {
+    const { userId, schedule, taskId } = await claimed({ title: '치과에 전화', instruction: '치과에 전화해 줘' });
+    expect(taskId).toBeNull();
+    expect((await runs(schedule.id))[0]).toMatchObject({ status: 'failed' });
+    await createAutomation(e.t.db, e.redis, { userId, title: '꽃집 전화', instruction: '꽃집에 전화해 줘', trigger: { type: 'cycle', every: 'weekdays', time: '09:30' }, action: 'task', options: { repeat: 'every', ringAtNight: false } }, at(START));
+    clock = at('2026-12-23T00:30:10Z');
+    await sweepAutomations(deps, { enabled: true, watchers: [] });
+    expect(await e.t.db.select().from(tasks).where(eq(tasks.userId, userId))).toEqual([]);
+    expect(await texts(userId)).toEqual(['정한 때의 전화는 걸 수 없어요: 「치과에 전화」', '정한 때의 전화는 걸 수 없어요: 「꽃집 전화」']);
+  });
+
   it('지우면 대기 중인 작업을 닫는다', async () => {
     const { userId, schedule, taskId } = await claimed();
     await removeSchedule(e.t.db, e.redis, { userId, id: schedule.id }, clock);

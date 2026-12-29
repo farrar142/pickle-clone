@@ -1,10 +1,11 @@
 // 전화 부탁의 길, 작업의 문맥, 넘기는 이력. 모델은 목 모델.
 import { and, asc, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { calls, messages, permissionRequests, phoneCalls, pickles, tasks, users } from '@pickle/db';
+import { automations, calls, messages, permissionRequests, phoneCalls, pickles, schedules, tasks, users } from '@pickle/db';
 import { postMessage } from '@pickle/events';
 import { loadCallSettings, loadConnectSettings } from '@pickle/protocol';
 import { StubVoiceGateway } from '@pickle/voice/testing';
+import { automationFeature } from '../src/automation/feature.js';
 import type { Features } from '../src/feature.js';
 import { scheduledListFeature } from '../src/scheduledList.js';
 import { scheduleToolsFeature } from '../src/schedule/tools.js';
@@ -99,6 +100,27 @@ describe('전화 부탁', () => {
     await say(userId, '치과에 전화해 줘', off, open, open, open);
     expect(await tasksOf(userId)).toEqual([]);
     expect(await bubbles(userId)).toEqual(['전화는 걸 수 없어요.']);
+  });
+
+  const timed = (said: string): Calls => [{ id: 's1', name: 'create_schedule', input: { quotes: [said], rule: { every: 'once', date: '2026-12-24', time: '09:00' } } }];
+  const everyDay: Calls = [{ id: 'm1', name: 'create_automation', input: { quotes: ['치과에 전화해 줘'], trigger: { type: 'cycle', every: 'weekdays', time: '09:00' }, action: 'task' } }];
+
+  it.each([
+    ['예약', '내일 9시에 치과에 전화해 줘', timed('치과에 전화해 줘')],
+    ['자동화', '매일 9시에 치과에 전화해 줘', everyDay],
+  ])('때를 정한 전화 부탁은 %s으로 만들지 않는다', async (_n, said, wrong) => {
+    const userId = await newUser();
+    await say(userId, said, { list: [...on.list, automationFeature({ enabled: true, watchers: [] })], deps: on.deps }, wrong, '정한 때에 전화를 걸 수는 없어요.');
+    expect(await e.t.db.select().from(schedules).where(eq(schedules.userId, userId))).toEqual([]);
+    expect(await e.t.db.select().from(automations).where(eq(automations.userId, userId))).toEqual([]);
+    expect(scripted.seen[1]!.json).toContain('정한 때에 전화를 걸 수는 없다');
+    expect(await bubbles(userId)).toEqual(['정한 때에 전화를 걸 수는 없어요.']);
+  });
+
+  it('때가 되면 전화하라고 알려 달라는 말은 예약이 된다', async () => {
+    const userId = await newUser();
+    await say(userId, '내일 9시에 치과에 전화 걸라고 알려 줘', on, timed('치과에 전화 걸라고 알려 줘'), '');
+    expect(await e.t.db.select().from(schedules).where(eq(schedules.userId, userId))).toHaveLength(1);
   });
 
   it('전화번호를 찾아 달라는 말은 작업이 된다', async () => {
