@@ -3,8 +3,8 @@ import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { contacts, pickles, users } from '@pickle/db';
 import { beginTurn, openErrand, postMessage, type PeerDeps } from '@pickle/events';
-import { createTurnRunner } from '../../src/chat/turn.js';
-import { createSpeaker } from '../../src/peer/speaker.js';
+import { createTurnRunner } from '@pickle/core/chat/turn.js';
+import { createSpeaker } from '@pickle/core/peer/speaker.js';
 import { scriptedRouter, textReply, toolReply, type Prompt } from '../computerHelpers.js';
 import { createEnv, newSettingUser, type Env } from '../helpers.js';
 
