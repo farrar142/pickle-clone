@@ -5,7 +5,7 @@ import { withConnection } from '@pickle/db';
 import { EngineMismatchError } from '../loop/base.js';
 import type { Desk } from '../loop/desk.js';
 import { CHANNELS, channelsOf, FIRST_CHANNELS, fromChannels, type State } from '../loop/state.js';
-import type { ResumeState } from '../../task/permission.js';
+import type { ResumeState } from '@pickle/core/task/permission.js';
 import { buildGraph, type Job } from './graph.js';
 import { storedSaver, TaskSaver } from './saver.js';
 

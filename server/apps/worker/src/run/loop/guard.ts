@@ -1,7 +1,7 @@
 /** 도구를 실행하기 앞의 검사. 막으면 모델이 받을 말을 낸다. 새 검사는 여기에 한 줄로 들어간다. */
 import type { AgentCall } from '@pickle/agent';
-import { allowPeerPress, peerPress, PEER_BLOCKED_TEXT } from '../../peer/task.js';
-import { ASK_FIRST_TEXT, LIMIT_BLOCKED_TEXT, pressesPayButton } from '../../purchase/purchase.js';
+import { allowPeerPress, peerPress, PEER_BLOCKED_TEXT } from '@pickle/core/peer/task.js';
+import { ASK_FIRST_TEXT, LIMIT_BLOCKED_TEXT, pressesPayButton } from '@pickle/core/purchase/purchase.js';
 import type { Desk } from './desk.js';
 import type { State } from './state.js';
 

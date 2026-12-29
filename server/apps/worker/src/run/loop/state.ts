@@ -6,9 +6,9 @@ import type { ModelMessage } from 'ai';
 import type { AgentCall, toolResultMessage } from '@pickle/agent';
 import type { VaultMark } from '@pickle/computer';
 import { isScreenTool } from '@pickle/pc-protocol';
-import { ResultFiles, type ResultFile } from '../../task/artifacts.js';
+import { ResultFiles, type ResultFile } from '@pickle/core/task/artifacts.js';
 import { hideScreen, SCREEN_HIDDEN, shrinkHistory } from '../../base/history.js';
-import type { ResumeState } from '../../task/permission.js';
+import type { ResumeState } from '@pickle/core/task/permission.js';
 import type { PcApproval } from '@pickle/pc-protocol';
 
 export type ToolResults = Parameters<typeof toolResultMessage>[0];

@@ -2,11 +2,11 @@ import { and, asc, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { cards, contacts, facts, messages, peerErrands, peerMessages, peerProposals, permissionRules, tasks, users } from '@pickle/db';
 import { cancelErrand, postMessage, putPeerCardTx, putPeerResultCardTx, type PeerDeps } from '@pickle/events';
-import { createTurnRunner, historyOf } from '../../src/chat/turn.js';
+import { createTurnRunner, historyOf } from '@pickle/core/chat/turn.js';
 import { syncPeerCards } from '../../src/peer/cards.js';
 import { PEER_CARD_REF, PEER_RESULT_CARD_REF } from '@pickle/protocol';
 import { runTask } from '../../src/run/task.js';
-import { confirmedAppointments } from '../../src/base/appointments.js';
+import { confirmedAppointments } from '@pickle/core/base/appointments.js';
 import { createEnv, newSettingUser, type Env } from '../helpers.js';
 import { FakeComputer, scriptedRouter, textReply, toolReply, type Prompt } from '../computerHelpers.js';
 

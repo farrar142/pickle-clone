@@ -2,7 +2,7 @@ import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { contacts, facts, messages, neverItems, peerMessages, peerQuestions, pickles, users } from '@pickle/db';
 import { answerQuestion, beginTurn, commitTurn, openErrand, type PeerDeps } from '@pickle/events';
-import { BLOCKED_QUESTION, createSpeaker, WITHHELD_NOTICE } from '../../src/peer/speaker.js';
+import { BLOCKED_QUESTION, createSpeaker, WITHHELD_NOTICE } from '@pickle/core/peer/speaker.js';
 import { scriptedRouter, textReply, toolReply, type Prompt } from '../computerHelpers.js';
 import { createEnv, type Env } from '../helpers.js';
 

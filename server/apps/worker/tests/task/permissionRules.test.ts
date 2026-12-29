@@ -3,8 +3,8 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { events, messages, permissionRules, pickles, tasks, users } from '@pickle/db';
 import { postMessage } from '@pickle/events';
 import { runTask } from '../../src/run/task.js';
-import { addRule, listRules } from '../../src/base/settings.js';
-import { createTurnRunner } from '../../src/chat/turn.js';
+import { addRule, listRules } from '@pickle/core/base/settings.js';
+import { createTurnRunner } from '@pickle/core/chat/turn.js';
 import { FakeComputer, scriptedRouter, SEARCH, seedTask, textReply, toolReply, type Prompt } from '../computerHelpers.js';
 import { createEnv, newSettingUser, type Env } from '../helpers.js';
 

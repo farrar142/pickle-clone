@@ -1,9 +1,10 @@
 # worker
 
+음성 컨테이너(`apps/voice`)와 함께 쓰는 코드는 `packages/core` 에 같은 폴더 이름으로 있고, 방향도 아래 그림을 같이 따른다.
+
 | 폴더 | 담는 것 |
 | --- | --- |
 | `src` 바로 아래(root) | 시작 파일 |
-| `voice` | 음성 컨테이너의 코드 |
 | `watch` | 웹 지켜보기 |
 | `run` | 작업 실행(루프·그래프·자리·복구) |
 | `chat` | 대화 차례 |
@@ -25,6 +26,6 @@
 
 ```mermaid
 flowchart TD
-  root --> voice --> watch --> run --> chat --> phone --> peer --> automation
+  root --> watch --> run --> chat --> phone --> peer --> automation
   automation --> schedule --> connect --> pc --> computer --> purchase --> task --> base --> notify
 ```

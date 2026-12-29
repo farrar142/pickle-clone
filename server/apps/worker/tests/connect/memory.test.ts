@@ -1,7 +1,7 @@
 // 기억 후보 거르기(순수, 명세 06 §6).
 import { describe, expect, it } from 'vitest';
 import { parseCandidates } from '../../src/connect/memory.js';
-import { isSensitiveMail, maskOutside } from '../../src/connect/mask.js';
+import { isSensitiveMail, maskOutside } from '@pickle/core/connect/mask.js';
 import { nextCatchUp } from '../../src/connect/sync.js';
 
 const now = new Date('2026-12-23T00:00:00Z');

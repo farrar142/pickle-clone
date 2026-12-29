@@ -1,10 +1,10 @@
 // 연결 id 로 읽기 어댑터를 연다(명세 06 §7·§12). 일 하나(묶음·look_up·실행)를 시작할 때 한 번 열고 끝나면 닫는다.
 import { and, eq } from 'drizzle-orm';
 import { connections } from '@pickle/db';
-import type { FeatureDeps } from '../base/feature.js';
+import type { FeatureDeps } from '@pickle/core/base/feature.js';
 import { gmailSource, googleCalendarSource } from './gmail.js';
-import { ConnectionClosed, openGoogleAccess } from './google.js';
-import { openNaverMail } from './imap.js';
+import { ConnectionClosed, openGoogleAccess } from '@pickle/core/connect/google.js';
+import { openNaverMail } from '@pickle/core/connect/imap.js';
 import type { CalendarSource, MailSource } from './mail.js';
 import { naverSource } from './naver.js';
 

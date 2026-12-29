@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { EXTERNAL_RECORD, modelTextOf } from '../../src/chat/turn.js';
+import { EXTERNAL_RECORD, modelTextOf } from '@pickle/core/chat/turn.js';
 
 describe('메일·일정을 옮긴 말풍선', () => {
   it('모델에는 원문 대신 기록 한 줄만 싣는다', () => {

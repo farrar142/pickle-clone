@@ -2,7 +2,7 @@ import { generateKeyPairSync } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { devices, users } from '@pickle/db';
-import { createPush, dataOf, FcmPush, noopPush, oneLine, parseServiceAccount, permissionDataOf, type PermissionPush, type PushSender, type TaskDonePush } from '../../src/notify/push.js';
+import { createPush, dataOf, FcmPush, noopPush, oneLine, parseServiceAccount, permissionDataOf, type PermissionPush, type PushSender, type TaskDonePush } from '@pickle/core/notify/push.js';
 import { runTask } from '../../src/run/task.js';
 import { FakeComputer, scriptedRouter, seedTask, textReply } from '../computerHelpers.js';
 import { createEnv, newSettingUser, type Env } from '../helpers.js';

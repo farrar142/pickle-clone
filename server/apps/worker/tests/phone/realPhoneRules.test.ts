@@ -2,10 +2,10 @@ import { buildRealPhoneContext } from '@pickle/agent';
 // 실제 전화의 서버 판정과 결과 글(명세 14 §8·§11). 순수 함수만 본다.
 import { phoneResultLabel, phoneWhen, realPhoneResultText, realPhoneRows, type PhoneTerms } from '@pickle/protocol';
 import { describe, expect, it } from 'vitest';
-import { asksToWait, asksWho, canConfirm, cardAnswer, cardValues, canPress, fixWeekdays, koreaDate, parseValues, readBackText, spokenTerms, isCheckAck, offersAgree, asksOtherTimeOnly, refusesOnly, Confirmation, hasAnnounceMarker, isHello, isTransfer, mergeProposed, realResult, offersCardTime } from '../../src/phone/realRules.js';
-import { asksForNumber, callbackWords } from '../../src/phone/realRules.js';
-import { realResultMessage, type RealResultInput } from '../../src/phone/realPhoneResult.js';
-import { missingTermsQuestion, parseRealPhoneCall } from '../../src/phone/realPhoneTools.js';
+import { asksToWait, asksWho, canConfirm, cardAnswer, cardValues, canPress, fixWeekdays, koreaDate, parseValues, readBackText, spokenTerms, isCheckAck, offersAgree, asksOtherTimeOnly, refusesOnly, Confirmation, hasAnnounceMarker, isHello, isTransfer, mergeProposed, realResult, offersCardTime } from '@pickle/core/phone/realRules.js';
+import { asksForNumber, callbackWords } from '@pickle/core/phone/realRules.js';
+import { realResultMessage, type RealResultInput } from '@pickle/core/phone/realPhoneResult.js';
+import { missingTermsQuestion, parseRealPhoneCall } from '@pickle/core/phone/realPhoneTools.js';
 
 const book = { date: '2027-01-02', time: '15:00', timeTo: '17:00', people: 2 };
 const ok = { date: '2027-01-02', time: '16:00', people: 2 };

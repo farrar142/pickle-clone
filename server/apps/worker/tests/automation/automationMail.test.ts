@@ -9,12 +9,12 @@ import { itemBindBytes } from '@pickle/vault';
 import { FakeSecretVault, fakeRecord } from '@pickle/vault/testing';
 import { startDevGoogle } from '../../../api/src/dev/devGoogle/index.js';
 import { DEV_IMAP_ACCOUNT, startDevImap, type DevImap } from '../../../api/src/dev/devImap.js';
-import type { AutomationRow, CheckResult } from '../../src/base/automationContract.js';
-import { commitCheck, runAutomationJob } from '../../src/automation/engine.js';
+import type { AutomationRow, CheckResult } from '@pickle/core/base/automationContract.js';
+import { commitCheck, runAutomationJob } from '@pickle/core/automation/engine.js';
 import { CARD_PUSH_TITLE, GAP_TEXT, JUDGE_CALLS, LIMIT_TEXT, MAIL_JUDGE_SYSTEM, mailWatcher, MODEL_TEXT, passesMailFilters, passesPrivateFilters } from '../../src/automation/mail.js';
 import { watchCursor } from '../../src/automation/cursor.js';
-import { linkFeature } from '../../src/automation/link.js';
-import type { FeatureDeps } from '../../src/base/feature.js';
+import { linkFeature } from '@pickle/core/automation/link.js';
+import type { FeatureDeps } from '@pickle/core/base/feature.js';
 import { scriptedRouter, textReply, type Prompt } from '../computerHelpers.js';
 import { createEnv, newSettingUser, type Env } from '../helpers.js';
 

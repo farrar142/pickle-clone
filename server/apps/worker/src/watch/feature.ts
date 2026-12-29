@@ -3,12 +3,12 @@ import { DEFAULT_PROVIDER } from '@pickle/agent';
 import { users } from '@pickle/db';
 import { DEFAULT_TIME_ZONE, instantOf, wallTime } from '@pickle/protocol';
 import { eq } from 'drizzle-orm';
-import { launcherUrlOf } from '../base/config.js';
+import { launcherUrlOf } from '@pickle/core/base/config.js';
 import { pageReader } from './computerReader.js';
-import { automationMarks } from '../base/automationMarks.js';
+import { automationMarks } from '@pickle/core/base/automationMarks.js';
 import { takeUsage } from '../automation/usage.js';
-import type { WorkerFeature } from '../base/feature.js';
-import { notifySchedule } from '../schedule/runs.js';
+import type { WorkerFeature } from '@pickle/core/base/feature.js';
+import { notifySchedule } from '@pickle/core/schedule/runs.js';
 import { pageFetcherOf } from './pageFetcher.js';
 import { webWatcher, type WatcherOptions } from './watcher.js';
 

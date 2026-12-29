@@ -2,8 +2,8 @@ import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { users } from '@pickle/db';
 import { postMessage } from '@pickle/events';
-import { listRules } from '../../src/base/settings.js';
-import { createTurnRunner } from '../../src/chat/turn.js';
+import { listRules } from '@pickle/core/base/settings.js';
+import { createTurnRunner } from '@pickle/core/chat/turn.js';
 import { scriptedRouter, textReply, toolReply } from '../computerHelpers.js';
 import { createEnv, newSettingUser, type Env } from '../helpers.js';
 

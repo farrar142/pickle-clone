@@ -9,8 +9,8 @@ import type { Queue } from 'bullmq';
 import { permissionRequests, type Db } from '@pickle/db';
 import { permissionChannel } from '@pickle/events';
 import type { ComputerJob } from '@pickle/queues';
-import { isResumable, isYielded, releaseContainer } from '../task/permission.js';
-import { scheduledTaskIds } from '../schedule/taskRun.js';
+import { isResumable, isYielded, releaseContainer } from '@pickle/core/task/permission.js';
+import { scheduledTaskIds } from '@pickle/core/schedule/taskRun.js';
 
 const RELEASE = `if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) else return 0 end`;
 const RENEW = `if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('pexpire', KEYS[1], ARGV[2]) else return 0 end`;

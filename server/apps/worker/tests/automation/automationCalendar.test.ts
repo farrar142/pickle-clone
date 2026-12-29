@@ -8,10 +8,10 @@ import { loadConnectSettings, type CalendarTrigger } from '@pickle/protocol';
 import { FakeSecretVault } from '@pickle/vault/testing';
 import { startDevGoogle } from '../../../api/src/dev/devGoogle/index.js';
 import { alertAt, calendarWatcher } from '../../src/automation/calendar.js';
-import type { AutomationRow, CheckResult } from '../../src/base/automationContract.js';
-import { commitCheck, runAutomationJob } from '../../src/automation/engine.js';
-import { linkFeature } from '../../src/automation/link.js';
-import type { FeatureDeps } from '../../src/base/feature.js';
+import type { AutomationRow, CheckResult } from '@pickle/core/base/automationContract.js';
+import { commitCheck, runAutomationJob } from '@pickle/core/automation/engine.js';
+import { linkFeature } from '@pickle/core/automation/link.js';
+import type { FeatureDeps } from '@pickle/core/base/feature.js';
 import { scriptedRouter, textReply } from '../computerHelpers.js';
 import { createEnv, newSettingUser, type Env } from '../helpers.js';
 
