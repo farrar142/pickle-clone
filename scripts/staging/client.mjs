@@ -50,6 +50,21 @@ export async function createClient({ api, sub, invites, signal: first, onDrop, s
     return text ? JSON.parse(text) : {};
   }
 
+  /** 첨부 하나를 올린다. 서버의 아티팩트를 낸다. */
+  async function upload(name, bytes) {
+    const path = '/v1/attachments';
+    const res = await fetch(`${api}${path}?${new URLSearchParams({ clientId: randomUUID(), name })}`, {
+      method: 'POST',
+      signal,
+      headers: { authorization: `Bearer ${token}`, 'content-type': 'application/octet-stream' },
+      body: bytes,
+    });
+    const text = await res.text();
+    received.push(text);
+    if (!res.ok) throw new Error(`POST ${path}: ${res.status} ${text.slice(0, 200)}`);
+    return JSON.parse(text);
+  }
+
   async function idpSession() {
     const ticket = (inviteToken) => signIn({ api, sub, signal, inviteToken });
     let login = await ticket();
@@ -114,9 +129,9 @@ export async function createClient({ api, sub, invites, signal: first, onDrop, s
   await next(0, (f) => f.type === 'hello', 'hello');
 
   const send = (type, payload) => ws.send(JSON.stringify({ type, payload }));
-  const say = (text) => {
+  const say = (text, attachments) => {
     const from = frames.length;
-    send('message.send', { clientId: randomUUID(), text });
+    send('message.send', { clientId: randomUUID(), text, ...(attachments?.length ? { attachments } : {}) });
     return from;
   };
   const answer = (requestId, optionId) => send('permission.answer', { requestId, optionId });
@@ -265,7 +280,7 @@ export async function createClient({ api, sub, invites, signal: first, onDrop, s
     signal.addEventListener('abort', wake);
   };
 
-  return { sub, session, extend, call, frames, next, say, answer, card, taskOf, own, created, until, finished, vault, received, close: () => {
+  return { sub, session, extend, call, upload, frames, next, say, answer, card, taskOf, own, created, until, finished, vault, received, close: () => {
     closing = true;
     ws.close();
   } };

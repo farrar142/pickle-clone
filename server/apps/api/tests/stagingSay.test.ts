@@ -27,6 +27,8 @@ async function stub(o: { signupStatus?: number; lineBusy?: boolean } = {}) {
   const node = b64u(nodeKeys.signPk);
   const binding = b64u(Buffer.from(JSON.stringify({ sign: node, seal: b64u(x25519PublicOf(sealKey)) })));
   let hasKey = false;
+  const files: Array<{ id: string; name: string; mime: string }> = [];
+  const phonebook: Array<{ id: string; name: string; numbers: unknown[] }> = [];
   let push: Send = () => {};
 
   /** 노드가 받은 명령을 풀어 종류를 적고 서명한 답을 낸다. */
@@ -61,6 +63,12 @@ async function stub(o: { signupStatus?: number; lineBusy?: boolean } = {}) {
       bubble(send, '예약됐어요', { fromCall: 'call-2' });
       return;
     }
+    if (text === '번호 알려 줘') {
+      send('message.created', { message: { role: 'pickle', kind: 'card', body: { cardId: 'numbers', bundleRef: 'phone-numbers-card@1' } } });
+      send('message.created', { message: { role: 'pickle', kind: 'card', body: { cardId: 'connect', bundleRef: 'connect-card@2' } } });
+      status(send, null);
+      return;
+    }
     if (text === '주문해 줘') {
       send('card.created', { cardId: 'task-1', bundleRef: 'task-card@1', state: { title: '주문', status: 'running' } });
       status(send, null);
@@ -85,10 +93,27 @@ async function stub(o: { signupStatus?: number; lineBusy?: boolean } = {}) {
     req.on('data', (d) => (raw += d));
     req.on('end', () => {
       const key = `${req.method} ${pathname}`;
+      if (key === 'POST /v1/attachments') {
+        const name = new URL(req.url!, 'http://stub').searchParams.get('name')!;
+        calls.push(`upload ${name} ${Buffer.byteLength(raw)}`);
+        const made = { id: `file-${files.length + 1}`, name, mime: name.endsWith('.png') ? 'image/png' : 'text/plain' };
+        files.push(made);
+        return json(res, made);
+      }
       calls.push(raw ? `${key} ${raw}` : key);
       if (pathname === '/auth/start') return o.signupStatus ? json(res, { error: 'rate_limited' }, o.signupStatus) : res.writeHead(302, { location: '/app/ticket?t=secret-ticket' }).end();
       if (key === 'POST /v1/auth/ticket/redeem') return json(res, { accessToken: 'secret-token', user: { id: 'u1' } });
       if (key === 'GET /v1/messages') return json(res, { lastEventId: 0, messages: [], openCards: [] });
+      if (key === 'GET /v1/artifacts') return json(res, { items: files, next: null });
+      if (req.method === 'DELETE' && pathname.startsWith('/v1/artifacts/')) files.splice(files.findIndex((f) => pathname.endsWith(f.id)), 1);
+      if (key === 'POST /v1/phonebook/entries') {
+        phonebook.push({ id: 'entry-1', ...(JSON.parse(raw) as { name: string; numbers: unknown[] }) });
+        return json(res, { id: 'entry-1' });
+      }
+      if (key === 'GET /v1/phonebook/entries') return json(res, { items: phonebook });
+      if (key === 'DELETE /v1/phonebook/entries/entry-1') phonebook.splice(0);
+      if (key === 'GET /v1/cards/numbers') return json(res, { state: { title: '전화번호', entryIds: ['entry-1'] } });
+      if (key === 'GET /v1/cards/connect') return json(res, { state: { title: '휴대폰 연락처 연결', body: '연락처를 읽으려면 연결해 주세요.', buttonLabel: '연결하기', statusText: null, status: 'open' } });
       if (key === 'GET /v1/me') return json(res, { onboardingStep: 'done' });
       if (key === 'GET /v1/automations') return json(res, { automations: [] });
       if (key === 'GET /v1/schedules') return json(res, { schedules });
@@ -145,7 +170,7 @@ async function stub(o: { signupStatus?: number; lineBusy?: boolean } = {}) {
     ws.on('message', (data) => {
       const { type, payload } = JSON.parse(String(data));
       if (type !== 'message.send') return;
-      calls.push(`say ${payload.text}`);
+      calls.push(`say ${payload.text}${payload.attachments ? ` [${payload.attachments.join(',')}]` : ''}`);
       send('message.ack', { clientId: payload.clientId });
       turn(send, payload.text);
     });
@@ -156,7 +181,7 @@ async function stub(o: { signupStatus?: number; lineBusy?: boolean } = {}) {
     for (const ws of sockets.clients) ws.terminate();
     server.close();
   };
-  return { url, calls, schedules, connections, close };
+  return { url, calls, schedules, connections, files, phonebook, close };
 }
 
 async function say(url: string, lines: string[], args: string[] = [], env: Record<string, string> = {}) {
@@ -182,6 +207,29 @@ describe('say.mjs', () => {
     expect(api.schedules).toEqual([]);
     expect(api.calls.filter((c) => c.startsWith('PUT /__dev/real-model'))).toEqual(['PUT /__dev/real-model {"model":"haiku"}', 'PUT /__dev/real-model {"model":"off"}']);
     expect(code).toBe(0);
+  });
+
+  it('#첨부·#연락처·#보관함 을 돌리고, 번호는 끝 네 자리만 찍고, 만든 것을 지운다', async () => {
+    const api = await stub();
+    const fixtures = fileURLToPath(new URL('../../../../scripts/staging/fixtures/', import.meta.url));
+    const { code, out } = await say(api.url, ['#연락처 가짜 식당 02-0000-0011 회사', `#첨부 ${fixtures}receipt.png, ${fixtures}injection.txt`, '번호 알려 줘', '#보관함']);
+    api.close();
+    expect(api.calls).toContain('POST /v1/phonebook/entries {"name":"가짜 식당","numbers":[{"number":"02-0000-0011","label":"work"}],"region":"KR"}');
+    expect(api.calls).toContain('say 번호 알려 줘 [file-1,file-2]');
+    expect(out).toContain('#연락처 가짜 식당 …0011 회사');
+    expect(out).toContain('> 번호 알려 줘\n  [첨부] receipt.png\n  [첨부] injection.txt\n');
+    expect(out).toContain('  [카드 phone-numbers-card] 전화번호 · 가짜 식당 …0011\n');
+    expect(out).toContain('  [카드 connect-card] 휴대폰 연락처 연결 · 연락처를 읽으려면 연결해 주세요. · 단추: 연결하기 · open\n');
+    expect(out).toContain('#보관함\n  아티팩트: injection.txt\n  미디어: receipt.png');
+    expect(out).not.toContain('0000-0011');
+    expect([api.files, api.phonebook]).toEqual([[], []]);
+    expect(code).toBe(0);
+  });
+
+  it('#연락처 는 가짜 번호만 받고, #첨부 뒤에는 부탁 줄이 있어야 한다', async () => {
+    // 시작하기 전에 막는다: 서버에 닿지 않는다.
+    expect((await say('http://127.0.0.1:1', ['#연락처 누군가 010-1234-5678'])).out).toContain('가짜 번호(02-0000-00xx)만');
+    expect((await say('http://127.0.0.1:1', [`#첨부 ${SCRIPT}`])).out).toContain('#첨부 뒤에 부탁 줄이 없다');
   });
 
   it('--google 은 접근을 켜고 연결하고, 정리 때 연결을 끊고 접근을 끈다', async () => {
