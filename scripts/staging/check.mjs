@@ -422,7 +422,7 @@ const live = () =>
     const note = await takeover({ client, shop: SHOP, live: LIVE, tcp: env.STAGING_LIVE_TCP === '1', fps: FPS, signal });
     console.log(`      ${note}`);
   });
-/** 직접 조작이 컴퓨터를 쥔 동안에는 인증번호 카드를 받지 않는다(04 §6) — 로그인 둘이 끝난 뒤에 넘겨받는다. */
+/** 직접 조작 중에 인증번호를 기다리면 컴퓨터 칸이 다 차 다른 항목의 일이 줄을 선다(04 §6) — 로그인 둘이 끝난 뒤에 넘겨받는다. */
 async function loginsThenLive() {
   await Promise.all([item('5. 로그인 — 2단계 인증', () => login('totp')), item('5. 로그인 — 문자 인증', () => login('sms'))]);
   if (LIVE) await live();

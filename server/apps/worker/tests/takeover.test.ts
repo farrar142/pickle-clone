@@ -275,7 +275,7 @@ describe('넘기기 거절과 자리', () => {
     expect(computer.screen.started).toBe(0);
   });
 
-  it('차 있으면 허락 대기를 비키게 하고, 인증번호 대기나 다른 넘기기가 쥐었으면 거절한다. 쥔 동안 인증번호 대기도 거절한다', async () => {
+  it('차 있으면 허락 대기를 비키게 하고, 인증번호 대기나 다른 넘기기가 쥐었으면 거절한다. 쥔 동안 인증번호 대기는 하나까지 쥔다', async () => {
     const first = await running();
     const permission = await wait(first, false);
     expect(permission).toMatchObject({ held: true });
@@ -284,7 +284,8 @@ describe('넘기기 거절과 자리', () => {
     expect((await requestsOf(first.taskId))[0]!.containerReleasedAt).not.toBeNull();
     expect(await open(await running())).toBeNull();
     expect(computer.screen.finished).toBe(1);
-    expect(await wait(await running(), true)).toMatchObject({ reason: 'takeover_holding' });
+    expect(await wait(await running(), true)).toMatchObject({ held: true });
+    expect(await wait(await running(), true)).toMatchObject({ reason: 'code_slot_taken' });
     expect(await wait(await running(), false)).toMatchObject({ held: false });
 
     await e.t.db.update(permissionRequests).set({ containerReleasedAt: new Date() });
