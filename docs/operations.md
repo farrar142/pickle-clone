@@ -386,3 +386,41 @@ docker compose … run --rm -T vault-setup < deploy/vault-node/setup.sh
 ### 백업
 
 DB, 기록 버킷(`pickle-log-0000`, `<8자리>-pickle-log-0000`), KMS 키를 함께 백업해야 의미가 있다.
+
+## 계정 삭제
+
+기본은 꺼져 있다. 끄면 `DELETE /v1/me` 가 없고 앱에 줄이 보이지 않는다. 이미 접수한 삭제는 꺼도 worker 가 끝낸다.
+
+### 켜기 전
+
+1. DB·객체 백업 보관 기간을 35일 이내로 줄이고, 그보다 오래된 백업을 지운다.
+2. 서버 로그 보관 기간이 30일 이내인지 확인한다.
+3. 삭제 장부 버킷을 Object Lock 으로 만들고 90일 보존·91일 만료를 건다.
+
+   ```sh
+   mc mb --with-lock store/<장부 버킷>
+   mc retention set --default COMPLIANCE 90d store/<장부 버킷>
+   mc ilm rule add --expire-days 91 --noncurrent-expire-days 1 store/<장부 버킷>
+   ```
+
+4. 장부 버킷은 객체 백업에서 되살리는 대상에서 뺀다. 서버를 통째로 잃어도 남게 다른 저장소에 복제한다.
+5. `.env` 에 `ACCOUNT_DELETION_ENABLED=1`, `ACCOUNT_DELETION_BUCKET=<장부 버킷>` 을 넣고 api·worker 를 다시 만든다. 버킷이나 `MINIO_ENDPOINT` 가 없으면 api 가 뜨지 않는다.
+
+### 복원
+
+백업 시점 뒤에 삭제한 계정은 복원하면 되살아난다. api·worker 를 열기 전에 장부대로 다시 지운다.
+
+```mermaid
+flowchart LR
+  A[api·worker·voice 멈춤] --> B[DB·객체 복원] --> C[redelete] --> D[서비스 열기]
+```
+
+```sh
+docker compose -f docker-compose.prod.yml stop api worker
+docker compose -f docker-compose.prod.yml run --rm worker redelete
+```
+
+`left` 에 계정이 남으면 종료 코드가 1 이다. 원인(객체 저장소·launcher)을 고치고 다시 돌린 뒤에 연다.
+
+worker 로그의 `account_delete_stuck` 은 24시간 넘게 못 지운 계정이다. 1시간마다 다시 하니 객체·볼륨 삭제가 실패하는 원인을 고친다.
+

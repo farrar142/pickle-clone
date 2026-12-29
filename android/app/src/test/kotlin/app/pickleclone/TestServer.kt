@@ -88,7 +88,9 @@ class TestTransport : ChatTransport {
 class Harness(val fake: FakeServer, scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)) {
     val store = InMemorySessionStore()
     val api = PickleApi(fake.baseUrl)
-    val sessions = SessionManager(api, store)
+    /** 계정이 지워져 키를 지운 사용자들. */
+    val wiped = java.util.concurrent.CopyOnWriteArrayList<String>()
+    val sessions = SessionManager(api, store) { wiped += it }
     val transport = TestTransport()
     // 기다림 없이 다시 시도한다. 서버를 닫은 뒤에는 멈춘다: 끝난 시험의 엔진이 남은 시험 내내 CPU 를 먹는다.
     val chat = ChatEngine(api, sessions, transport, scope, backoff = { if (fake.down) kotlinx.coroutines.awaitCancellation() })

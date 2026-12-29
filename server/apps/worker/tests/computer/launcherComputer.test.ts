@@ -38,6 +38,9 @@ class FakeLauncher implements Launcher {
   async ensureVolume(userId: string) {
     this.calls.push(`volume:${userId}`);
   }
+  async removeVolume(userId: string) {
+    this.calls.push(`volume-delete:${userId}`);
+  }
 }
 
 let e: Env;

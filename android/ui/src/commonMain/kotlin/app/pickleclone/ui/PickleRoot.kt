@@ -1,5 +1,17 @@
 package app.pickleclone.ui
 
+import kotlinx.coroutines.launch
+import org.jetbrains.compose.resources.stringResource
+import app.pickleclone.ui.resources.deletion_irreversible
+import app.pickleclone.ui.resources.deletion_failed
+import app.pickleclone.ui.resources.deletion_confirm_title
+import app.pickleclone.ui.resources.deletion_confirm
+import app.pickleclone.ui.resources.Res
+import app.pickleclone.designsystem.PickleConfirmDialog
+import app.pickleclone.DeleteOutcome
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.mutableStateOf
 import app.pickleclone.ui.dictation.DictationUi
 import app.pickleclone.ui.dictation.LocalDictation
 import androidx.compose.runtime.produceState
@@ -55,11 +67,11 @@ private fun Screens(controller: AppController, notifier: Notifier, vault: Vault?
         // 온보딩 단계의 뒤로 가기는 앱을 닫지 않고 뒤로 보낸다: 활동이 살아 있어 다시 열면 쓰던 입력이 그대로다(S19).
         // 로그인을 브라우저로 마쳐 뒤로 가기 스택 아래에 Chrome 이 있어도 거기로 끌려가지 않는다.
         is Screen.Terms -> { BackHandler(onBack = onLeaveApp); TermsScreen(s.error, s.busy) { controller.launch { agreeTerms(TERMS_VERSION) } } }
-        is Screen.Profile -> { BackHandler(onBack = onLeaveApp); ProfileScreen(s.error, s.busy, s.minAge) { name, birth -> controller.launch { saveProfile(name, birth) } } }
+        is Screen.Profile -> { BackHandler(onBack = onLeaveApp); ProfileStep(controller, s) }
         is Screen.PickleName -> { BackHandler(onBack = onLeaveApp); PickleNameScreen(s.error, s.busy) { name -> controller.launch { namePickle(name) } } }
         is Screen.Setting -> { BackHandler(onBack = onLeaveApp); SettingScreen(s.pickleName) { controller.launch { signOut() } } }
         Screen.Offline -> OfflineScreen { controller.launch { retryConnect() } }
-        is Screen.Chat -> CompositionLocalProvider(LocalFeedbackEmail provides produceState<String?>(null, controller) { value = controller.feedbackEmail() }.value, LocalContacts provides contacts, LocalReports provides rememberReports(controller), LocalNotifier provides notifier, LocalAppVersion provides controller.appVersion, LocalProactive provides ProactiveUi(server = controller.proactive, keepAccess = keepAccess), LocalCall provides calls, LocalDictation provides remember(controller) { DictationUi(controller.dictationServer) }, LocalPcs provides pcs, LocalAccountProfile provides remember(controller) { AccountProfileUi(controller::account, controller::saveAccount) }, LocalAccountLogin provides AccountLoginUi(controller.accountLogin) { controller.launch { signOut(Screen.Login(inviteToken = null)) } }) { Box {
+        is Screen.Chat -> CompositionLocalProvider(LocalFeedbackEmail provides produceState<String?>(null, controller) { value = controller.feedbackEmail() }.value, LocalContacts provides contacts, LocalReports provides rememberReports(controller), LocalNotifier provides notifier, LocalAppVersion provides controller.appVersion, LocalProactive provides ProactiveUi(server = controller.proactive, keepAccess = keepAccess), LocalCall provides calls, LocalDictation provides remember(controller) { DictationUi(controller.dictationServer) }, LocalPcs provides pcs, LocalAccountProfile provides remember(controller) { AccountProfileUi(controller::account, controller::saveAccount) }, LocalAccountDeletion provides remember(controller) { AccountDeletionUi(controller::accountDeletionEnabled, controller::deletionPreview, controller::deleteAccount) { controller.launch { signOut(Screen.Login(inviteToken = null)) } } }, LocalAccountLogin provides AccountLoginUi(controller.accountLogin) { controller.launch { signOut(Screen.Login(inviteToken = null)) } }) { Box {
             val chatRequests = controller.chatRequests.collectAsState().value
             val phoneRecord = calls?.phone?.record?.collectAsState()?.value
             val attachments = remember(controller) { AttachmentUi(controller.attachments, controller.attachmentLibrary) }
@@ -114,3 +126,30 @@ private fun AppController.signInActions() = SignInActions(
     chooseProvider = ::chooseProvider,
     backToInvite = ::backToInvite,
 )
+
+/** 가입의 생년월일 단계. 나이가 모자라면 확인 창을 거쳐 반쯤 만든 계정을 지운다(명세 16 §6·§7). */
+@Composable
+private fun ProfileStep(controller: AppController, s: Screen.Profile) {
+    var confirming by remember { mutableStateOf(false) }
+    var failed by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    ProfileScreen(s.error, s.busy, s.minAge, onDeleteAccount = if (controller.canDeleteAccount) ({ failed = false; confirming = true }) else null) { name, birth -> controller.launch { saveProfile(name, birth) } }
+    if (confirming) {
+        PickleConfirmDialog(
+            title = stringResource(Res.string.deletion_confirm_title),
+            confirm = stringResource(Res.string.deletion_confirm),
+            onConfirm = {
+                scope.launch {
+                    when (controller.deleteAccount(null)) {
+                        DeleteOutcome.Accepted -> confirming = false
+                        DeleteOutcome.Reauth -> controller.signOut(Screen.Login(inviteToken = null))
+                        else -> failed = true
+                    }
+                }
+            },
+            onDismiss = { confirming = false },
+            message = stringResource(if (failed) Res.string.deletion_failed else Res.string.deletion_irreversible),
+            danger = true,
+        )
+    }
+}

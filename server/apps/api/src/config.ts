@@ -53,6 +53,8 @@ export interface Config {
   pcMinAgentVersion: string;
   /** 앱의 「의견 보내기」가 메일을 보낼 주소(명세 16 §10). 비면 그 줄이 없다. */
   feedbackEmail?: string | null;
+  /** 계정 삭제를 켰다(명세 16 §7). 되돌릴 수 없어 기본은 끈다. */
+  accountDeletion?: boolean;
   /** 첨부 한도(명세 15 §3.2). */
   attachments: AttachmentLimits;
 }
@@ -190,6 +192,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     pcScreenUserIds: list(env.PC_SCREEN_USER_IDS),
     pcMinAgentVersion: env.PC_MIN_AGENT_VERSION?.trim() ?? '',
     feedbackEmail: loadFeedbackEmail(env),
+    accountDeletion: env.ACCOUNT_DELETION_ENABLED === '1',
     attachments: loadAttachmentLimits(env),
   };
 }

@@ -1,2 +1,21 @@
 <resources>
+    <string name="deletion_title">계정 삭제</string>
+    <string name="deletion_erased_title">지워지는 것</string>
+    <string name="deletion_erased">· 대화, 카드, 작업, 기억, 허락 규칙\n· 첨부, 결과 파일, 화면 사진\n· 예약, 자동화\n· 작업 컴퓨터의 파일과 로그인\n· 저장한 비밀번호와 카드, 연결한 서비스\n· 연락처, 그룹, 전화 기록, 내 번호\n· 로그인 정보, 이름, 생년월일, 피클</string>
+    <string name="deletion_kept_title">남는 것</string>
+    <string name="deletion_kept">· 이미 보낸 결제·예약, 피클이 만든 일정, 서비스의 접속 이력\n· 상대 전화기와 통신 업체의 통화 기록, 알아볼 수 없게 바꾼 전화번호와 통화 시간, 다시 걸지 않는 번호\n· 남에게 보낸 말과 확정한 약속(이름은 「탈퇴한 사용자」), 남이 붙인 별명, 남의 대화에 적힌 내 이야기\n· PC 에 받은 파일과 설치한 프로그램\n· 보관함 사용 기록(365일, 내 키로만 열림), 접속하지 않는 기기의 키, 동기화되지 않은 키 백업\n· 모델 제공자에게 보낸 글(제공자의 보관 정책)\n· 서버 로그(30일 안), 백업(35일 안)</string>
+    <string name="deletion_running_title">진행 중</string>
+    <string name="deletion_running">작업 %1$d · 예약 %2$d · 통화 %3$d</string>
+    <string name="deletion_revoke_title">권한 해제</string>
+    <string name="deletion_revoke_google">Google 계정 → 보안 → 서드 파티 연결에서 해제</string>
+    <string name="deletion_revoke_naver">네이버 → 내정보 → 보안설정에서 네이버 앱 비밀번호 삭제</string>
+    <string name="deletion_name_field">피클 이름 「%1$s」 적기</string>
+    <string name="deletion_irreversible">되돌릴 수 없어요</string>
+    <string name="deletion_confirm">삭제</string>
+    <string name="deletion_confirm_title">계정을 지울까요?</string>
+    <string name="deletion_reauth">다시 로그인한 뒤 5분 안에 지울 수 있어요</string>
+    <string name="deletion_name_mismatch">피클 이름이 달라요</string>
+    <string name="deletion_failed">지우지 못했어요. 다시 시도해 주세요</string>
+    <string name="deletion_load_failed">불러오지 못했어요</string>
+    <string name="deletion_done">계정을 지웠어요</string>
 </resources>

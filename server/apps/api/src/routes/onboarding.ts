@@ -38,6 +38,7 @@ export function registerOnboardingRoutes(app: FastifyInstance, ctx: AppContext):
       onboardingStep: u!.onboardingStep,
       settings: { notifyAll: u!.notifyAll, notifyTaskDone: u!.notifyTaskDone, notifyPeer: u!.notifyPeer },
       feedbackEmail: ctx.config.feedbackEmail ?? null,
+      accountDeletion: !!ctx.config.accountDeletion,
     };
   });
 

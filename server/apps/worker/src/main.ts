@@ -2,6 +2,7 @@ import { createDb, databaseUrlFromEnv, isPcTask } from '@pickle/db';
 import { checkLlmBaseUrl, checkLlmConfig, createModelRouter, loadLlmConfig, loadModelProviders } from '@pickle/agent';
 import { createPeerTasks, createRedis, WsPcDirectory, NO_PEER_TASKS, type PeerDeps, openStagingModels, sweepAttachments } from '@pickle/events';
 import { createQueues } from '@pickle/queues';
+import { DEFAULT_PREFIX } from '@pickle/queues';
 import { loadCallSettings, loadConnectSettings } from '@pickle/protocol';
 import { HttpLauncher, KernelFs, NekoLiveStream, stillThere, whileMine } from '@pickle/computer';
 import { MinioStore, minioConfigFromEnv } from '@pickle/storage';
@@ -27,6 +28,8 @@ import { createTurnRunner } from '@pickle/core/chat/turn.js';
 import { discardOneTime } from './purchase/vaultFill.js';
 import { computerUserLock, startWorkers } from './workers.js';
 import { withinAccess } from './purchase/vaultAccess.js';
+import { RevokeLocked, sweepDeletions, type DeletionDeps } from './account/deletion.js';
+import { ConnectionClosed, openRefreshToken, revokeToken } from '@pickle/core/connect/google.js';
 
 const llmBase = checkLlmBaseUrl();
 if (!llmBase.ok) {
@@ -100,7 +103,7 @@ const workers = startWorkers({
   ...(pc ? { pc, pcQueue: queues.pcQueue } : {}),
   computer: launcher ? new LauncherComputer({ launcher, ...(store ? { outputsFor: (u) => storeOutputs(store, u) } : {}) }) : unavailableComputer,
   ...(launcher ? { workspace: launcherWorkspace(launcher) } : {}),
-  runTurn: createTurnRunner(router, { peer, vault: !!vault, ...(store ? { files: { store } } : {}), ...(features ? { features } : {}), ...(launcher ? { computerQueue: queues.computerQueue } : {}), ...(pc ? { isPcUser: (userId: string) => isPcUser(pc, userId) } : {}) }),
+  runTurn: createTurnRunner(router, { peer, vault: !!vault, ...(process.env.ACCOUNT_DELETION_ENABLED === '1' ? { accountDeletion: true } : {}), ...(store ? { files: { store } } : {}), ...(features ? { features } : {}), ...(launcher ? { computerQueue: queues.computerQueue } : {}), ...(pc ? { isPcUser: (userId: string) => isPcUser(pc, userId) } : {}) }),
 });
 
 // 용건의 만료·24시간 알림·빠진 차례(명세 05 §5).
@@ -144,6 +147,26 @@ requeuer.unref();
 const staleCloser = setInterval(() => void closeStaleTasks({ db: handle.db, redis }).catch((e) => console.error('[worker] 끊긴 작업 닫기 실패', e)), 60_000);
 staleCloser.unref();
 
+// 계정 삭제의 뒤처리(명세 16 §7). 스위치를 꺼도 이미 접수한 것은 끝낸다.
+const revoke = vault && connect.google
+  ? async (row: Parameters<NonNullable<DeletionDeps['revoke']>>[0]) => {
+      const token = await openRefreshToken({ vault }, row, '계정 삭제').catch((e: unknown) => {
+        throw e instanceof ConnectionClosed && e.reason === 'locked' ? new RevokeLocked() : e;
+      });
+      if (!(await revokeToken(connect.google!, token))) throw new Error('revoke');
+    }
+  : undefined;
+const deletion: DeletionDeps = { db: handle.db, redis, now: () => new Date(), prefix: DEFAULT_PREFIX, peer, ...(store ? { store } : {}), ...(launcher ? { launcher } : {}), ...(loginStates ? { loginStates } : {}), ...(revoke ? { revoke } : {}) };
+let deleting = false;
+const deletionSweeper = setInterval(() => {
+  if (deleting) return;
+  deleting = true;
+  void sweepDeletions(deletion)
+    .catch((e) => console.error('[worker] 계정 삭제 실패', (e as Error).name))
+    .finally(() => (deleting = false));
+}, 10_000);
+deletionSweeper.unref();
+
 let stopping = false;
 for (const sig of ['SIGTERM', 'SIGINT'] as const) {
   process.on(sig, () => {
@@ -153,6 +176,7 @@ for (const sig of ['SIGTERM', 'SIGINT'] as const) {
     clearInterval(staleCloser);
     clearInterval(peerSweeper);
     clearInterval(requeuer);
+    clearInterval(deletionSweeper);
     if (featureSweeper) clearInterval(featureSweeper);
     // 새 작업을 받지 않고, 돌던 작업이 끝나면 닫는다.
     void shutdown({

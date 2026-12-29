@@ -23,6 +23,7 @@ const launcher: Launcher = {
   },
   list: async (): Promise<LauncherListing> => ({ containers: [...containers].map((taskId) => ({ taskId, id: taskId, state: 'running', createdAt: new Date().toISOString() })), networks: [] }),
   ensureVolume: async () => {},
+  removeVolume: async () => {},
 };
 const backend: ComputerBackend = { connect: async () => ({ execute: async (tool) => ({ ok: true, label: `${tool} 했어요`, text: '본문' }), close: async () => {} }) };
 const ask = { id: 'p1', name: 'ask_permission', input: { emoji: '🛒', title: '주문할까요?', rows: [{ label: '상품', value: '귤' }], options: [{ label: '주문하기' }, { label: '그만두기' }] } };

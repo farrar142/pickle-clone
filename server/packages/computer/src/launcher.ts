@@ -70,6 +70,8 @@ export interface Launcher {
   list(): Promise<LauncherListing>;
   /** 사용자 `/workspace` 볼륨(`pickle-ws-{userId}`)을 만든다. 이미 있으면 그대로 둔다. */
   ensureVolume(userId: string): Promise<void>;
+  /** 계정 삭제 때 그 볼륨을 지운다. 없으면 그대로 성공이다. */
+  removeVolume(userId: string): Promise<void>;
 }
 
 /** 넘기는 동안 live 를 작업 네트워크에 붙이고 CPU 를 올린다(넷째 조각 명세 §4). 여러 번 불러도 같다. */
@@ -130,6 +132,10 @@ export class HttpLauncher implements Launcher, ComputerHost {
 
   async ensureVolume(userId: string): Promise<void> {
     await this.call('POST', '/v1/volumes/ensure', { userId });
+  }
+
+  async removeVolume(userId: string): Promise<void> {
+    await this.call('POST', '/v1/volumes/delete', { userId });
   }
 
   async attachLive(taskId: string): Promise<void> {

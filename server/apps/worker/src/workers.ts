@@ -6,7 +6,7 @@ import { cards, peerErrands, permissionRequests, tasks, type Db } from '@pickle/
 import type { ObjectStore } from '@pickle/storage';
 import type { LoginStateStore, SecretVault } from '@pickle/vault';
 import type { ResumeQueue } from '@pickle/core/task/interrupt.js';
-import { NO_PEER_TASKS, PC_ONLINE_CHANNEL, subscriberConnection, patchCard, preemptChannel, type PeerDeps, type PcOnline, type Speaker, type TaskCardState } from '@pickle/events';
+import { isGone, NO_PEER_TASKS, PC_ONLINE_CHANNEL, subscriberConnection, patchCard, preemptChannel, type PeerDeps, type PcOnline, type Speaker, type TaskCardState } from '@pickle/events';
 import { errorKind, LlmNotConfiguredError, withModelPurpose, type ModelRouter } from '@pickle/agent';
 import { createPeerQueues, DEFAULT_PREFIX, QUEUE_CHAT, QUEUE_COMPUTER, QUEUE_PC, QUEUE_PEER, QUEUE_NOTICE, QUEUE_PEER_NOTIFY, QUEUE_SETUP, QUEUE_CONNECT, QUEUE_READ, QUEUE_PHONE, QUEUE_SCHEDULE, QUEUE_SYNC, QUEUE_AUTOMATIONS, type AutomationJob, type ConnectJob, type ReadJob, type PhoneJob, type ScheduleJob, type SyncJob, type ChatJob, type ComputerJob, type PeerJob, type NoticeJob, type PeerNotifyJob, type SetupJob } from '@pickle/queues';
 import { runPhoneJob } from '@pickle/core/phone/feature.js';
@@ -129,6 +129,9 @@ export function startWorkers(o: WorkersOptions): Workers {
     async (...args: A): Promise<void> => {
       active++;
       try {
+        // 지우는 중이거나 지운 사용자의 job 은 시작하지 않는다(명세 16 §7).
+        const userId = (args[0] as { data?: { userId?: string } }).data?.userId;
+        if (userId && (await isGone(o.db, userId))) return;
         await process(...args);
       } finally {
         active--;
@@ -331,7 +334,7 @@ export function startWorkers(o: WorkersOptions): Workers {
         QUEUE_PEER,
         counted(async (job: Job<PeerJob>, token?: string) => {
           const [e] = await o.db.select({ turn: peerErrands.turnUserId }).from(peerErrands).where(eq(peerErrands.id, job.data.errandId));
-          if (!e) return;
+          if (!e || (await isGone(o.db, e.turn))) return;
           try {
             await peerLock.run(e.turn, () => withModelPurpose('peer', () => runPeerTurn(peerDeps, speaker, job.data.errandId, e.turn)));
           } catch (err) {

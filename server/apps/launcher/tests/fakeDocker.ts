@@ -122,6 +122,11 @@ export class FakeDocker implements DockerEngine {
     if (!this.volumes.has(name)) this.volumes.set(name, labels);
   }
 
+  async removeVolume(name: string): Promise<void> {
+    this.fail('removeVolume');
+    this.volumes.delete(name);
+  }
+
   /** 시험 확인용: 작업 라벨이 붙은 것들. */
   leftovers(): { containers: string[]; networks: string[] } {
     return {

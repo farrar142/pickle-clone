@@ -57,6 +57,10 @@ export function buildLauncherApp(service: Launcher & ComputerHost): FastifyInsta
     await service.ensureVolume((req.body as { userId: string }).userId);
     return reply.code(204).send();
   });
+  app.post('/v1/volumes/delete', { schema: { body: volumeBody } }, async (req, reply) => {
+    await service.removeVolume((req.body as { userId: string }).userId);
+    return reply.code(204).send();
+  });
   app.post(liveAttachPath(':taskId'), { schema: { params: taskParams } }, async (req, reply) => {
     await service.attachLive((req.params as { taskId: string }).taskId);
     return reply.code(204).send();

@@ -100,6 +100,7 @@ describe.skipIf(!exe)('허락 대기 재개 e2e', () => {
       },
       list: async () => ({ containers: [...running.keys()].map((taskId) => ({ taskId, id: taskId, state: 'running', createdAt: new Date().toISOString() })), networks: [] }),
       ensureVolume: async () => {},
+      removeVolume: async () => {},
     };
     const scripted = scriptedRouter(script(shop));
     const workers: Workers = startWorkers({ db: e.t.db, redis: e.redis, prefix: e.prefix, router: scripted.router, computer: new LauncherComputer({ launcher, backend: cdpBackend({ allow: (u) => u.startsWith(shop) }), waitReady: async () => {} }), permission: { holdSeconds, maxHolding: 100 } });

@@ -39,6 +39,8 @@ export interface PromptContext {
   rules?: Array<{ no: number; text: string }>;
   /** `set_*` 도구를 보이는 호출(대화 차례). */
   settingTools?: boolean;
+  /** 계정 삭제를 켠 서버다(명세 16 §7). */
+  accountDeletion?: boolean;
   /** 최근에 답을 받은 허락과 그 뒤 작업의 결과(서버 기록 한 줄씩). */
   records?: string[];
   /** 지난 24시간의 작업(한 줄씩)과 거기 담지 못한 앞의 작업 수. */
@@ -88,6 +90,11 @@ export const STATIC_PROMPT_END = '- 허락·확인을 어느 카드나 단계에
  * 시스템 프롬프트(명세 §9 요지): 사용자 대신 일하는 피클, 결과는 `/workspace/tasks/{taskId}/` 아래 md 로,
  * 결제 수단은 다루지 않음, 자율 수준에 따른 허락 지침, 입력 언어를 따라 답함.
  */
+/** 탈퇴를 물을 때 지어내지 않게 하는 목록(명세 16 §7 「남는 것」). */
+const DELETION_REMAINS = [
+  '- 계정 삭제(탈퇴)는 설정의 계정 화면에서 사용자가 직접 합니다. 탈퇴해도 남는 것: 이미 보낸 결제·예약과 바깥 서비스의 이용 내역·피클이 만든 일정, 상대방 휴대폰의 통화 기록과 통신 업체의 기록, 다른 사람이 붙인 별명, 남에게 보낸 말과 확정한 약속(이름은 「탈퇴한 사용자」), PC 에 받은 파일과 설치한 프로그램. 전화번호를 알아볼 수 없게 바꾼 값과 통화 시간, 수신 거부 목록도 남습니다. 서버 로그는 30일, 백업은 35일 안에 지워집니다. 네이버 앱 비밀번호는 네이버에서 직접 지워야 합니다. 여기에 없는 것은 모른다고 답합니다.',
+].join('\n');
+
 export function buildSystemPrompt(ctx: PromptContext): string {
   const lines = [
     `당신은 ${ctx.userName}님 대신 일하는 AI 에이전트 「${ctx.pickleName}」(피클)입니다. 직접 일을 처리하는 비서이며, 말투는 친근하고 간결한 ${speechWord(ctx.speechStyle)}입니다.`,
@@ -144,6 +151,7 @@ export function buildSystemPrompt(ctx: PromptContext): string {
   );
   if (ctx.call) lines.push(...CALL_GUIDES);
   if (ctx.settingTools) lines.push(SETTING_GUIDE);
+  if (ctx.settingTools && ctx.accountDeletion) lines.push(DELETION_REMAINS);
   if (ctx.settingTools || ctx.call) lines.push(...APP_FACTS);
   if (ctx.peer) lines.push(...peerLines(ctx.peer));
   lines.push(...appointmentLines(ctx.appointments ?? []));

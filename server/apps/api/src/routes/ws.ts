@@ -3,8 +3,8 @@ import { and, asc, eq, gt, isNull, sql } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import type { WebSocket } from 'ws';
 import { events, messages, sessions, users } from '@pickle/db';
-import { answerOffer, changeAutonomyTx, clearPending, currentStatus, markPending, postMessage, publishEnvelope, waitNonePending, type Envelope, type OfferChoice } from '@pickle/events';
-import { AUTONOMY_OPTIONS, isValidWireMessage, type AutonomyLevel, type ChoiceBody, dictatedSpans } from '@pickle/protocol';
+import { answerOffer, changeAutonomyTx, clearPending, currentStatus, markPending, postMessage, publishEnvelope, waitNonePending, wasDeleted, type Envelope, type OfferChoice } from '@pickle/events';
+import { ACCOUNT_DELETED, AUTONOMY_OPTIONS, isValidWireMessage, type AutonomyLevel, type ChoiceBody, dictatedSpans } from '@pickle/protocol';
 import type { AppContext } from '../app.js';
 import { requireAuth } from '../auth.js';
 import { answerPermission } from '../permission.js';
@@ -98,7 +98,7 @@ export function registerWsRoutes(app: FastifyInstance, ctx: AppContext): void {
     // 재접속 순서: 구독 먼저 → hello → DB 재생 → 쌓인 실시간 → 이후 실시간.
     void (async () => {
       // 세션이 폐기되면 만료를 기다리지 않고 닫는다. 앱은 갱신을 시도하고, 거절되면 로그아웃한다.
-      const cut = () => closeSocket(CLOSE_TOKEN_EXPIRED, 'session_revoked');
+      const cut = () => void wasDeleted(db, userId).catch(() => false).then((deleted) => closeSocket(CLOSE_TOKEN_EXPIRED, deleted ? ACCOUNT_DELETED : 'session_revoked'));
       const offCut = await subscriber.subscribeSessionCut(req.auth!.sessionId, cut);
       if (closed) return void offCut();
       uncut = offCut;
