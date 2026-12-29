@@ -25,6 +25,8 @@ import app.pickleclone.designsystem.Text
 import app.pickleclone.protocol.LoginButton
 import app.pickleclone.ui.resources.Res
 import app.pickleclone.ui.resources.error_access_denied
+import app.pickleclone.ui.resources.error_birth_invalid
+import app.pickleclone.ui.resources.error_offensive
 import app.pickleclone.ui.resources.error_invalid_pickle_name
 import app.pickleclone.ui.resources.error_invalid_profile
 import app.pickleclone.ui.resources.error_invite_closed
