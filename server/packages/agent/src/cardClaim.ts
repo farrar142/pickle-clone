@@ -1,0 +1,45 @@
+// 「카드를 올렸다」는 말. 카드를 만든 도구가 없는 차례에는 사용자에게 내지 않는다: 알림 문구를 모델이 옮겨 쓰면 카드 없이 된 것처럼 보인다.
+
+/** 지난 일로 말한 것만 본다. 「만들었다면」「올렸군요」「올릴게요」는 아니다. */
+const DONE = '(?:어요|습니다|으니|고(?![가-힣])|어(?![가-힣]))';
+const CLAIM = new RegExp(
+  [
+    `카드(?:를|는|도)?\\s*(?:(?:새로|다시|하나)\\s*)?(?:(?:올렸|띄웠|만들었)${DONE}|(?:올려|띄워|만들어)\\s?(?:뒀|두었|놨|놓았|드렸)${DONE})`,
+    `카드가\\s*(?:올라갔|떴|만들어졌|생겼)${DONE}`,
+    // 이력의 기록 줄을 옮겨 쓴 것.
+    `도구를 불러 [^\\n]{0,10}카드가 떴다`,
+  ].join('|'),
+);
+
+export const CARD_MISSED_TEXT = '카드를 새로 올리지 못했어요. 필요하면 부탁을 다시 말해 주세요.';
+/** 다시 시킬 때 덧붙이는 말. */
+export const CARD_MISSED_NOTE = '이번 차례에는 카드를 만든 도구가 없다. 부탁이면 도구를 부른다. 앞에 올린 카드를 가리키는 말이면 새로 올렸다고 하지 말고 버튼을 눌러 달라고만 한다.';
+
+export const claimsCard = (text: string): boolean => CLAIM.test(text);
+
+/** 앞선 알림 말풍선을 모델 이력에 실을 때의 줄. 알림 글을 그대로 실으면 모델이 도구 없이 옮겨 쓴다. */
+export const cardRecordText = (kind: '전화' | '연습 전화' | '화면'): string => `[기록] 도구를 불러 ${kind} 카드가 떴다(알림은 서버가 냈다). 새 부탁은 도구를 다시 불러야 카드가 뜬다.`;
+
+/** 흘려 내는 글을 문장째 보고, 카드를 올렸다는 문장은 내지 않는다. */
+export function cardClaimGate(emit: (chunk: string) => void): { push(chunk: string): void; end(): void; claimed(): boolean } {
+  let held = '';
+  let claimed = false;
+  const out = (sentence: string) => {
+    if (claimsCard(sentence)) claimed = true;
+    else if (sentence) emit(sentence);
+  };
+  return {
+    push(chunk) {
+      held += chunk;
+      for (let end = /[.!?…\n]/.exec(held); end; end = /[.!?…\n]/.exec(held)) {
+        out(held.slice(0, end.index + 1));
+        held = held.slice(end.index + 1);
+      }
+    },
+    end() {
+      out(held);
+      held = '';
+    },
+    claimed: () => claimed,
+  };
+}

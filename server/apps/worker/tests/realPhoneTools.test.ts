@@ -37,8 +37,10 @@ let next: Array<{ id: string; name: string; input: unknown }> = [];
 let taskSteps: Array<ReturnType<typeof toolReply>> = [];
 /** 통화 중 답의 판정. */
 let answered = 'unclear';
+/** 도구를 부르지 않고 말만 하는 답. 앞에서부터 쓴다. */
+let talk: string[] = [];
 const scripted = scriptedRouter(
-  (p) => (p.tools.includes('propose_phone_call') ? (taskSteps.shift() ?? textReply('끝')) : p.roles.at(-1) === 'tool' ? textReply('알겠어요') : toolReply(next)),
+  (p) => (p.tools.includes('propose_phone_call') ? (taskSteps.shift() ?? textReply('끝')) : talk.length > 0 ? textReply(talk.shift()!) : p.roles.at(-1) === 'tool' ? textReply('알겠어요') : toolReply(next)),
   (prompt) => {
     if (judged instanceof Error) throw judged;
     return JSON.stringify(prompt.includes('verdict') ? { verdict: answered } : { ok: judged });
@@ -56,6 +58,7 @@ beforeEach(async () => {
   // 시험의 예약 날짜(12-26)보다 앞이어야 한다.
   clock = kst('2026-12-20T12:00:00');
   judged = true;
+  talk = [];
   enqueued.length = 0;
   await e.t.db.delete(phoneUsage);
   await e.t.db.delete(phoneCalls);
@@ -160,6 +163,29 @@ describe('적어 준 번호', () => {
     const [old] = await phones(userId);
     await say(userId, '아까 그 치과 예약 취소해 줘', { kind: 'cancel', contact: '바른치과', purpose: '예약 취소', previous: old!.id });
     expect((await phones(userId)).find((p) => p.kind === 'cancel')).toMatchObject({ number: '023456789', numberSource: 'user', status: 'awaiting_approval' });
+  });
+
+  it('앞선 카드가 있는 대화에서 도구 없이 올렸다고만 하면 한 번 다시 시키고, 그래도면 못 올렸다고 알린다', async () => {
+    const userId = await newUser();
+    for (const n of [1, 2, 3, 4]) await say(userId, `02-345-678${n} 치과 예약 전화해 줘`, { ...book, number: `02345678${n}` });
+    expect(await phones(userId)).toHaveLength(4);
+
+    talk = [REAL_CARD_TEXT, REAL_CARD_TEXT];
+    let from = scripted.seen.length;
+    await say(userId, '02-345-6785 치과 예약 전화해 줘', book);
+    expect(await lastText(userId)).toBe('카드를 새로 올리지 못했어요. 필요하면 부탁을 다시 말해 주세요.');
+    expect(await phones(userId)).toHaveLength(4);
+    expect(scripted.seen.length - from).toBe(2);
+    // 이력의 앞선 알림은 모델이 옮겨 쓸 문장이 아니라 기록 줄이다.
+    expect(scripted.seen[from]!.json).not.toContain(REAL_CARD_TEXT);
+    expect(scripted.seen[from]!.json).toContain('[기록] 도구를 불러 전화 카드가 떴다');
+
+    talk = [REAL_CARD_TEXT];
+    from = scripted.seen.length;
+    await say(userId, '02-345-6785 치과 예약 전화해 줘', { ...book, number: '023456785' });
+    expect(await lastText(userId)).toBe(REAL_CARD_TEXT);
+    expect(await phones(userId)).toHaveLength(5);
+    expect(scripted.seen.length - from).toBe(2);
   });
 
   it('통화에서 받아 적은 번호, 적지 않은 번호, 긴급 번호는 카드가 없다', async () => {
