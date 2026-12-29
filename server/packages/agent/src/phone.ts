@@ -59,7 +59,7 @@ export function phoneCallToolSet(): ToolSet {
               date: { type: 'string', description: 'YYYY-MM-DD' },
               time: {
                 type: 'string',
-                description: 'HH:MM, 24시간 표기(오후 3시는 15:00). 사용자가 오전·오후를 말하지 않았고 용건으로도 분명하지 않으면 이 도구를 부르기 전에 사용자에게 묻는다.',
+                description: 'HH:MM, 24시간 표기(오후 3시는 15:00). 오전·오후 없이 말한 1~6시는 오후로 적고 묻지 않는다. 7~11시처럼 갈리고 용건으로도 분명하지 않으면 이 도구를 부르기 전에 사용자에게 묻는다.',
               },
               people: { type: 'integer' },
               name: { type: 'string', description: '예약자 이름. 20자 이내.' },
@@ -77,7 +77,7 @@ export function phoneCallToolSet(): ToolSet {
 }
 
 const dateProp = { type: 'string', description: 'YYYY-MM-DD' };
-const timeProp = { type: 'string', description: 'HH:MM, 24시간 표기(오후 3시는 15:00). 식당 같은 식사 예약의 5~10시는 저녁(17:00~22:00)으로 적고 묻지 않는다(사용자가 카드에서 확인한다). 병원·미용실 등 그 밖의 곳에서 오전·오후 없이 말했고 용건으로도 분명하지 않으면, 짐작해 07:00 이나 19:00 으로 적지 말고 부르기 전에 오전인지 오후인지 묻는다.' };
+const timeProp = { type: 'string', description: 'HH:MM, 24시간 표기(오후 3시는 15:00). 식당 같은 식사 예약의 5~10시는 저녁(17:00~22:00)으로 적고 묻지 않는다(사용자가 카드에서 확인한다). 병원·미용실 등 그 밖의 가게 예약에서 오전·오후 없이 말한 1~6시는 오후(13:00~18:00)로 적고 묻지 않는다(「3시」는 15:00, 「2시나 4시」는 14:00·16:00. 사용자가 카드에서 확인한다). 7~11시처럼 오전인지 오후인지 갈리고 용건으로도 분명하지 않으면, 짐작해 07:00 이나 19:00 으로 적지 말고 부르기 전에 묻는다.' };
 
 /** 회선이 있는 서버의 전화 도구(명세 14 §6.1). */
 export function realPhoneCallToolSet(): ToolSet {

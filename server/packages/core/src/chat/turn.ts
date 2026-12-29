@@ -25,7 +25,10 @@ import {
   withoutInternalMarks,
   CARD_MISSED_NOTE,
   CARD_MISSED_TEXT,
+  CHANGE_MISSED_NOTE,
+  CHANGE_MISSED_TEXT,
   cardRecordText,
+  claimsChange,
   claimsCard,
   asksPress,
   NO_OPEN_CARD_NOTE,
@@ -44,6 +47,7 @@ import {
   isUnavailable,
   TURN_UNAVAILABLE_TEXT,
   settingToolSet,
+  speechStyleToolSet,
   OPEN_SCREEN,
   appScreenToolSet,
   toolResultMessage,
@@ -247,7 +251,7 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
         const spokenFor: RoundResult[] = [];
         // 인사·감사로는 새 작업을 만들지 않는다(#299).
         const smallTalk = isSmallTalk(pendingText);
-        const baseTools = { ...(opts.computerQueue && !smallTalk ? { ...computerToolSet(), ...permissionToolSet(), ...(opts.vault ? vaultTurnToolSet() : {}), ...(opts.isPcUser?.(userId) ? usePcToolSet() : {}) } : {}), ...settingToolSet(), ...appScreenToolSet(screenOptions()) };
+        const baseTools = { ...(opts.computerQueue && !smallTalk ? { ...computerToolSet(), ...permissionToolSet(), ...(opts.vault ? vaultTurnToolSet() : {}), ...(opts.isPcUser?.(userId) ? usePcToolSet() : {}) } : {}), ...settingToolSet(), ...speechStyleToolSet(), ...appScreenToolSet(screenOptions()) };
         let said = '';
         let settingsRun = false;
         let watching = false;
@@ -261,6 +265,12 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
         const cardMade = () => moved || spokenFor.some((r) => r.ok && r.noticed);
         /** 낼 말이 없는 카드를 가리킨다: 올렸다고 하거나, 열린 카드가 없는데 「걸기」를 누르라고 한다. */
         const untrueCard = async (text: string) => claimsCard(text) || (asksPress(text) && !(await hasOpenPhoneCard(db, userId)));
+        /** 이번 차례에 무엇을 바꾸거나 만든 도구가 있다. */
+        let changed = false;
+        /** 도구 없이 바꿨다고 해 한 번 다시 시켰다. */
+        let askedChange = false;
+        let claimedChange = false;
+        const untrueChange = (text: string) => !changed && !moved && !settingsRun && claimsChange(text, quotable);
         const answered = () => db.update(messages).set({ body: sql`${messages.body} || ${JSON.stringify({ answered: { settings: true } })}::jsonb` }).where(eq(messages.id, messageId));
         /** 그만둔 것이 있다: 함께 시킨 새 일의 제목은 앞의 부탁까지 본다. */
         let cancelled = false;
@@ -277,10 +287,10 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
           const feature = await loadChatTools(opts.features, { userId, messageId, userText: quotable, marks: toolMarks });
           marks = joinMarks(marks, feature.marks);
           Object.assign(toolMarks, marks);
-          const notes = [...(feature.running ? [`켜 둔 것: ${feature.running.join(', ') || '없음'}`] : []), ...(askedCard ? [(await hasOpenPhoneCard(db, userId)) ? CARD_MISSED_NOTE : NO_OPEN_CARD_NOTE] : [])];
+          const notes = [...(feature.running ? [`켜 둔 것: ${feature.running.join(', ') || '없음'}`] : []), ...(askedCard ? [(await hasOpenPhoneCard(db, userId)) ? CARD_MISSED_NOTE : NO_OPEN_CARD_NOTE] : []), ...(askedChange ? [CHANGE_MISSED_NOTE] : [])];
           const step = await runAgentStep({
             router,
-            system: buildSystemPrompt({ ...(opts.peer ? { peer } : {}), appointments, userName: u.name ?? '사용자', pickleName: state.pickleName, activeTasks: active, computer: opts.computerQueue !== undefined, autonomy: state.autonomy, rules: state.rules, records: state.records, addresses: state.addresses, done: await doneWork(db, userId), settingTools: true, waiting: state.waiting, running, lateAnswers, connected: feature.connected, guides: feature.guides, ...(opts.vault ? { vault: { secrets: await vaultSecrets(db, userId), turn: opts.computerQueue !== undefined } } : {}) }),
+            system: buildSystemPrompt({ ...(opts.peer ? { peer } : {}), appointments, userName: u.name ?? '사용자', pickleName: state.pickleName, speechStyle: state.speechStyle, activeTasks: active, computer: opts.computerQueue !== undefined, autonomy: state.autonomy, rules: state.rules, records: state.records, addresses: state.addresses, done: await doneWork(db, userId), settingTools: true, waiting: state.waiting, running, lateAnswers, connected: feature.connected, guides: feature.guides, ...(opts.vault ? { vault: { secrets: await vaultSecrets(db, userId), turn: opts.computerQueue !== undefined } } : {}) }),
             messages: modelMessages,
             tools: { ...baseTools, ...peerTools, ...(ahead ? without(feature.tools, LOOK_UP) : feature.tools), ...(movable ? cardToolSet() : {}) },
             abortSignal: deadline,
@@ -305,6 +315,15 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
               continue;
             }
             claimed = true;
+          }
+          if (step.calls.length === 0 && untrueChange(step.text)) {
+            if (!askedChange) {
+              askedChange = true;
+              console.warn(JSON.stringify({ level: 'warn', event: 'turn_change_claim_retry', messageId, retries: 1 }));
+              n -= 1;
+              continue;
+            }
+            claimedChange = true;
           }
           const settingCalls = step.calls.filter((c) => isSettingToolName(c.name));
           const cardCalls = movable ? step.calls.filter((c) => isCardToolName(c.name)) : [];
@@ -347,6 +366,7 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
           ];
           settingsRun ||= settingCalls.length > 0 || [...peerResults, ...featureResults].some((r) => r.noticed);
           invite ||= peerResults.some((r) => r.invite);
+          changed ||= [...peerResults, ...featureResults].some((r) => r.ok && r.call.name !== LOOK_UP && r.call.name !== SHOW_SCHEDULED);
           spokenFor.push(...[...peerResults, ...featureResults].map((r) => ({ ...r, round: n })));
           spokenFor.push(...blocked.map((r) => ({ ...r, round: n })));
           const results = [...cardOutcome.results, ...settingResults, ...peerResults, ...featureResults, ...blocked];
@@ -403,6 +423,7 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
         }
         text = said || (fallbackOf(spokenFor) ?? '');
         if (!cardMade() && (claimed || (await untrueCard(text)))) text = CARD_MISSED_TEXT;
+        else if (claimedChange || untrueChange(text)) text = CHANGE_MISSED_TEXT;
         if (!text && moved) return;
         if (!text && smallTalk && !settingsRun) text = '별말씀을요.';
         // `set_*` 를 실행한 차례는 빈 답이 정상이다(말풍선 없음).

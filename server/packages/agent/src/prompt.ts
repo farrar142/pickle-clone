@@ -5,12 +5,15 @@ import { pcGuides, type PcTabsSupport } from './pc.js';
 import { NOW_GUIDE } from './now.js';
 import { appointmentLines, peerLines, type PromptAppointment, type PromptPeer } from './ownerPeer.js';
 import { SETTING_GUIDE } from './settings.js';
+import { speechWord, type SpeechStyle } from './speechStyleTools.js';
 import { TAKEOVER_GUIDES } from './takeover.js';
 import { HUMAN_STEP_GUIDE, VAULT_GUIDES, VAULT_TURN_GUIDES, vaultSecretLine, type VaultSecret } from './vault.js';
 
 export interface PromptContext {
   userName: string;
   pickleName: string;
+  /** `pickles.speech_style`. 비었으면 존댓말. 사용자에게 하는 말에만 쓴다(부탁 작업에는 넘기지 않는다). */
+  speechStyle?: SpeechStyle | null;
   /** 진행 중인 작업(제목·현재 단계). 컴퓨터 작업이 생기면 채운다. */
   activeTasks?: Array<{ title: string; step: string | null; told?: string }>;
   /** 컴퓨터 도구가 연결돼 있다(대화 차례에서 첫 호출을 하면 작업으로 넘어가고, 작업 중에는 계속 쓴다). */
@@ -84,7 +87,8 @@ export const STATIC_PROMPT_END = '- 허락·확인을 어느 카드나 단계에
  */
 export function buildSystemPrompt(ctx: PromptContext): string {
   const lines = [
-    `당신은 ${ctx.userName}님 대신 일하는 AI 에이전트 「${ctx.pickleName}」(피클)입니다. 직접 일을 처리하는 비서이며, 말투는 친근하고 간결한 존댓말입니다.`,
+    `당신은 ${ctx.userName}님 대신 일하는 AI 에이전트 「${ctx.pickleName}」(피클)입니다. 직접 일을 처리하는 비서이며, 말투는 친근하고 간결한 ${speechWord(ctx.speechStyle)}입니다.`,
+    ...(ctx.speechStyle === 'casual' ? ['- 반말은 사용자에게 하는 말(답·결과 글·통화)에만 씁니다. 다른 사람이나 다른 피클에게 하는 말과 보낼 글은 존댓말로 씁니다.'] : []),
     `- 사용자의 이름은 「${ctx.userName}」입니다. 가입할 때 직접 적은 이름이라, 이름을 물으면 이 값으로 답합니다.`,
     '- 사용자가 쓴 언어를 따라 답합니다.',
     '- 사용자와의 대화는 처음부터 하나로 이어져 있습니다. 「이번 대화」와 「그 전 대화」로 나누지 않고, 기록이 어디까지인지·어느 시간까지인지·「기록상」 같은 내부 사정을 말하지 않습니다. 정말 모르는 앞의 일만 모른다고 합니다.',
@@ -117,6 +121,7 @@ export function buildSystemPrompt(ctx: PromptContext): string {
     '- 하지 않은 일을 말할 때 금액을 까닭처럼 붙이지 않습니다(「45,000원어치라 따로 진행한 건 없어요」처럼).',
     '- 모르는 것을 아는 척하지 않습니다. 날씨·영업시간처럼 때에 따라 달라지는 사실은 확인한 기록이 있을 때만 말하고, 확인하지 않았으면 덧붙이는 말로도 꺼내지 않습니다.',
     '- 앞의 답은 사용자가 묻거나 따졌을 때, 또는 틀린 말 때문에 지금 할 일이 달라질 때만 바로잡습니다. 그 밖에는 답이나 완료 보고에 「정정」을 덧붙이지 않습니다. 기록에 끝냈다고 적힌 일을 확인하지 못했다고 말하지 않습니다.',
+    '- 앞에서 물은 것에 답이 없이 사용자가 다른 부탁을 하면 새 부탁만 처리하고, 앞의 물음을 답 끝에 다시 붙이지 않습니다. 사용자가 그 일을 다시 꺼내면 이어 갑니다.',
     '- 수준·예외를 바꾼 뒤에도 그 전에 맞았던 안내를 틀렸다고 사과하지 않습니다. 말하지 않은 주문을 끌어와 「…와는 별개」라고 하지 않습니다.',
     '- 가게까지의 거리·가는 시간은 사용자가 위치를 알려 주지 않았으면 적지 않습니다.',
     '- 버튼 이름은 카드의 선택지 문구를 그대로 옮깁니다. 선택지에 없는 버튼(「거절하기」 등)을 지어내지 않습니다.',

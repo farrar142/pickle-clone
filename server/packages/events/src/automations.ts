@@ -1,4 +1,5 @@
 // 자동화를 만들고 고치고 지우는 곳(명세 11 §4·§6·§14). api(`/v1/automations`)와 worker(대화의 도구)가 함께 쓴다.
+import { isDeepStrictEqual } from 'node:util';
 import { and, asc, count, desc, eq, gte, inArray, isNull, lt, ne, notInArray, or, sql } from 'drizzle-orm';
 import type { Redis } from 'ioredis';
 import { automationEvents, automations, connections, scheduleRuns, schedules, type Db, type DbExecutor, loginBlocks, vaultItems } from '@pickle/db';
@@ -258,9 +259,26 @@ export type AutomationUpdate = Omit<AutomationPatch, 'version'> & {
   /** 다시 켜거나 멈출 때. `state` 를 함께 주면 앞서 정한 때는 지우고 이것만 남긴다. */
   resumeAt?: Date;
   pauseAt?: Date;
+  /** 바뀌는 것이 없으면 거절한다. 말로 고칠 때 바꾸지 않고 바꿨다고 답하지 않게. */
+  requireChange?: boolean;
 };
 
+export const UNCHANGED_TEXT = '지금과 같아서 바꾼 것이 없어요.';
 export const PAST_SWITCH_TEXT = '그 시각은 이미 지났어요. 언제로 할지 다시 말해 주세요.';
+
+/** 사용자에게 보이는 것이 달라지는가. 마감 중이라는 안쪽 표시는 세지 않는다. */
+function differs(row: AutomationRecord, next: { trigger: AutomationTrigger; instruction: string; state: string; options: AutomationOptions }): boolean {
+  const seen = (options: AutomationOptions) => {
+    const rest = { ...options };
+    delete rest.closing;
+    delete rest.checkedLast;
+    return rest;
+  };
+  return !isDeepStrictEqual(
+    { trigger: triggerOf(row), instruction: row.instruction, state: row.state, options: seen(optionsOf(row)) },
+    { ...next, options: seen(next.options) },
+  );
+}
 
 export async function updateAutomation(db: Db, redis: Redis, o: AutomationUpdate, now: Date): Promise<AutomationRecord> {
   const saved = await db.transaction(async (tx) => {
@@ -342,6 +360,7 @@ export async function updateAutomation(db: Db, redis: Redis, o: AutomationUpdate
       await assertOnRoom(tx, o.userId, { cyclePerDay: cycleRunsPerDay(trigger), schedule: false }, row.id);
       set.nextCheckAt = firstCheckAt(trigger, timezone, now);
     }
+    if (o.requireChange && !differs(row, { trigger, instruction, state, options })) throw new ScheduleError('invalid', UNCHANGED_TEXT);
     // 기준을 새로 잡아도 읽어 둔 페이지 이름은 둔다.
     const kept = pageNameOf(row) ? { pageName: pageNameOf(row) } : null;
     if (resumed) Object.assign(set, { state: 'on', pausedReason: null, waiting: null, failures: 0, baselineAt: null, watchState: kept });
