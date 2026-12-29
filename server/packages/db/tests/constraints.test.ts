@@ -1,5 +1,6 @@
+import { eq, inArray } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { consumeInvite, events, invites, messages, users, vaultItems, permissionRequests, tasks } from '../src/index.js';
+import { accountDeletions, cards, consumeInvite, events, invites, lookupInvite, messages, users, vaultItems, permissionRequests, tasks } from '../src/index.js';
 import { createTestDb, type TestDb } from '../src/testing.js';
 
 // pg 오류 코드를 꺼낸다(drizzle 이 원인을 cause 에 싸 둔다).
@@ -68,12 +69,6 @@ describe('제약', () => {
     expect(await consumeInvite(t.db, inv!.id, u2.id)).toBe(false);
   });
 
-  it('invites: 소모 표시는 used_by·used_at 이 함께만', async () => {
-    const u = await newUser();
-    const bad = t.db.insert(invites).values({ codeHash: 'h-half', usedBy: u.id });
-    expect(await pgCode(bad)).toBe('23514');
-  });
-
   it('vault_items: 로그인은 (사용자, 사이트, 아이디)가 하나, 다른 종류는 겹쳐도 된다', async () => {
     const u = await newUser();
     const row = { userId: u.id, keyId: 'k', kind: 'login', site: 'shop.example', username: 'fake-user', record: {} };
@@ -92,4 +87,30 @@ describe('제약', () => {
     await t.db.insert(permissionRequests).values({ ...row, kind: 'takeover', takeover });
   });
 
+
+  it('명세 16: 가입한 사용자를 지워도 쓴 초대는 다시 쓰지 못한다', async () => {
+    const [inviter, joiner, late] = [await newUser(), await newUser(), await newUser()];
+    const [invite] = await t.db.insert(invites).values({ codeHash: 'used-then-deleted', inviterUserId: inviter.id }).returning();
+    expect(await consumeInvite(t.db, invite!.id, joiner.id)).toBe(true);
+    await t.db.delete(users).where(inArray(users.id, [inviter.id, joiner.id]));
+    const [row] = await t.db.select().from(invites).where(eq(invites.id, invite!.id));
+    expect(row).toMatchObject({ usedBy: null, inviterUserId: null });
+    expect(row!.usedAt).not.toBeNull();
+    expect(await consumeInvite(t.db, invite!.id, late.id)).toBe(false);
+    expect(await lookupInvite(t.db, 'used-then-deleted')).toEqual({ status: 'unknown' });
+  });
+
+  it('명세 16: 삭제 장부는 사용자 행이 없어도 남는다', async () => {
+    const a = await newUser();
+    await t.db.insert(accountDeletions).values({ userId: a.id, sessionIds: [], requestedAt: new Date() });
+    await t.db.delete(users).where(eq(users.id, a.id));
+    expect(await t.db.select().from(accountDeletions).where(eq(accountDeletions.userId, a.id))).toHaveLength(1);
+  });
+
+  it('cards: 주인 없는 카드는 화면 카드만', async () => {
+    const a = await newUser();
+    const add = (bundleRef: string) => t.db.insert(cards).values({ userId: a.id, bundleRef, state: {} });
+    await add('screen-card@1');
+    expect(await pgCode(add('offer-card@1'))).toBe('23514');
+  });
 });

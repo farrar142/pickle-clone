@@ -29,3 +29,5 @@ export * from './pc.js';
 export * from './automation.js';
 export * from './realPhoneTalk.js';
 export * from './cardClaim.js';
+export * from './screenTools.js';
+export * from './speechStyleTools.js';
