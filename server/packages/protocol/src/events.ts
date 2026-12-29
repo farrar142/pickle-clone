@@ -2,7 +2,7 @@ import type { CallEndReason, CallStatus, PhoneCallStatus } from './calls.js';
 import { validateEventSchema } from './schemas.js';
 
 export const SERVER_EVENT_TYPES = [
-  'hello', 'message.created', 'message.ack', 'status.changed', 'pickle.ready', 'card.created', 'card.patch', 'artifact.created', 'autonomy.changed', 'contacts.changed', 'peer.changed', 'connection.updated', 'connection.failed', 'schedule.updated', 'memory.updated', 'call.changed', 'phone.changed', 'phone.line', 'pc.status', 'push', 'transfer.changed',
+  'hello', 'message.created', 'message.ack', 'status.changed', 'pickle.ready', 'card.created', 'card.patch', 'artifact.created', 'artifact.deleted', 'device.request', 'autonomy.changed', 'contacts.changed', 'peer.changed', 'connection.updated', 'connection.failed', 'schedule.updated', 'memory.updated', 'call.changed', 'phone.changed', 'phone.line', 'pc.status', 'push', 'transfer.changed',
 ] as const;
 export const CLIENT_EVENT_TYPES = ['message.send', 'choice.select', 'permission.answer'] as const;
 
@@ -51,6 +51,8 @@ export type ServerEvent =
   | Envelope<'card.created', { cardId: string; messageId: string; bundleRef: string; state: Record<string, unknown> }>
   | Envelope<'card.patch', { cardId: string; ops: PatchOp[] }>
   | Envelope<'artifact.created', { artifact: WireArtifact }>
+  | Envelope<'artifact.deleted', { artifactId: string }>
+  | Envelope<'device.request', { requestId: string; deviceId: string; kind: string; params: Record<string, unknown> }>
   | Envelope<'autonomy.changed', { autonomy: AutonomyLevel }>
   // 앱은 받으면 다시 조회한다(명세 05 §11).
   | Envelope<'contacts.changed', Record<string, never>>
@@ -72,7 +74,11 @@ export type ServerEvent =
   | Envelope<'transfer.changed', { requestId: string; state: 'claimed' | 'sealed' | 'cancelled' }>;
 
 export type ClientEvent =
-  | { type: 'message.send'; payload: { clientId: string; text: string } }
+  | {
+      type: 'message.send';
+      /** `attachments` 가 있으면 `text` 는 빈 글이어도 된다. `dictated` 는 받아쓴 구간(UTF-16 위치, `end` 는 다음 자리). */
+      payload: { clientId: string; text: string; attachments?: string[]; dictated?: Array<{ start: number; end: number }> };
+    }
   | { type: 'choice.select'; payload: { messageId: string; choiceId: string } }
   | { type: 'permission.answer'; payload: { requestId: string; optionId: string } };
 

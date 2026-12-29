@@ -29,3 +29,6 @@ export * from './pc.js';
 export * from './automation.js';
 export * from './realPhoneTalk.js';
 export * from './cardClaim.js';
+export * from './attachmentTools.js';
+export * from './phonebookTools.js';
+export * from './deviceCalendarTools.js';

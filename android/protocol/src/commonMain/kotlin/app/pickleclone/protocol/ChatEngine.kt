@@ -592,6 +592,9 @@ class ChatEngine(
             is ServerEvent.PeerChanged -> _peerChanged.tryEmit(ev.errandId)
             is ServerEvent.Proactive -> _proactive.tryEmit(ev)
             is ServerEvent.Push -> _pushes.tryEmit(ev.data)
+            // 보관함과 기기 요청은 만들 때 받는다(명세 15).
+            is ServerEvent.ArtifactDeleted -> Unit
+            is ServerEvent.DeviceRequest -> Unit
             is ServerEvent.Unknown -> Unit
         }
     }
