@@ -217,7 +217,7 @@ flowchart LR
 
 | 곳 | 할 일 | `.env` |
 |---|---|---|
-| 전화번호 → SIP 단말 → 「Credential 추가」 | 허용 번호(ALLOWED NUMBERS)에 내 070 번호를 넣고 발급한다. 비밀번호는 이 화면에서만 보인다 | `domain` → `PHONE_SIP_HOST`, `auth_id` → `PHONE_SIP_USERNAME`, `password` → `PHONE_SIP_PASSWORD` |
+| 전화번호 → SIP 단말 → 「Credential 추가」 | 허용 번호(ALLOWED NUMBERS)에 내 070 번호를 넣고 발급한다. 비밀번호는 이 화면에서만 보인다 | `domain` → `PHONE_SIP_HOST`, Authentication ID(`auth_id`, 발급 때 적은 USERNAME 과 같음) → `PHONE_SIP_USERNAME`, `password` → `PHONE_SIP_PASSWORD`, 클라이언트 설정의 Username(발신 번호) → `PHONE_SIP_NUMBER` |
 | SIP 단말의 허용 IP | 서버의 나가는 공인 IP(권장) | |
 | 번호 → SIP 엔드포인트 등록 | 도착지 `sip:<내 SIP 도메인>:5061;transport=tls` | |
 | 번호의 인바운드 라우팅 | SIP 로 바꾸고 위 엔드포인트를 고른다 | |
@@ -261,7 +261,7 @@ SIP 업체의 대역은 [네트워크 문서](https://koreaaitel.com/docs/networ
 ```bash
 get() { sed -n "s/^$1=//p" .env | tail -n 1 | tr -d "\"'" | tr ',' ' '; }
 ports="$(get PHONE_SIP_RTP_PORTS)"; ports="${ports:-10000-10100}"
-dnat=(-m conntrack --ctstate DNAT --ctorigdstport)
+dnat=(-m conntrack --ctstate DNAT --ctdir ORIGINAL --ctorigdstport)
 sudo iptables -I DOCKER-USER -p tcp "${dnat[@]}" 5061 -j DROP
 for a in $(get PHONE_SIP_ALLOWED_ADDRESSES); do sudo iptables -I DOCKER-USER -s "$a" -p tcp "${dnat[@]}" 5061 -j RETURN; done
 sudo iptables -I DOCKER-USER -p udp "${dnat[@]}" "${ports/-/:}" -j DROP
@@ -269,6 +269,7 @@ for a in $(get PHONE_SIP_MEDIA_ADDRESSES); do sudo iptables -I DOCKER-USER -s "$
 ```
 
 - `--ctstate DNAT` 은 게시한 포트로 들어온 연결만 잡는다. 서버가 업체로 거는 연결은 막지 않는다.
+- `--ctdir ORIGINAL` 은 응답 패킷이 막히지 않게 규칙에 방향을 넣는다. 이 조건 없이 넣은 줄이 있으면 `sudo iptables -S DOCKER-USER` 로 보고 `-D` 로 지운 뒤 다시 넣는다. 새 줄만 더하면 남은 `DROP` 줄이 계속 버린다.
 - 재부팅하면 사라지므로 Docker 가 뜬 뒤 다시 넣는다. 대역을 바꿀 때는 `sudo iptables -S DOCKER-USER` 로 보고 옛 줄을 `-D` 로 지운 뒤 넣는다.
 - 서버에 공인 IPv6 주소가 있으면 호스트 방화벽에서도 두 포트를 닫는다.
 

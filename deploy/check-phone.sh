@@ -134,10 +134,24 @@ else
     done
     ok "DOCKER-USER 에 $name 허용 대역 규칙이 있다"
   }
-  [ "$inbound" = 0 ] || allowed 'SIP(5061)' tcp 5061 "$(val PHONE_SIP_ALLOWED_ADDRESSES)"
+  # --ctorigdstport 는 응답 방향 패킷에도 맞는다. 방향 없는 DROP 은 우리 서버의 응답까지 버린다.
+  direction() {
+    local name="$1" proto="$2" port="$3" line
+    while read -r line; do
+      line=" $line "
+      [[ "$line" == *" -p $proto "* && ("$line" == *" --ctorigdstport $port "* || "$line" == *" --dport $port "*) ]] || continue
+      if [[ "$line" == *" -j DROP "* && "$line" != *" --ctdir ORIGINAL "* ]]; then
+        bad "DOCKER-USER 의 $name DROP 줄에 --ctdir ORIGINAL 이 없다. 지우고 다시 넣는다"
+        return
+      fi
+    done <<<"$rules"
+  }
   media="$(val PHONE_SIP_MEDIA_ADDRESSES)"
   ports="$(val PHONE_SIP_RTP_PORTS)"
   ports="${ports:-10000-10100}"
+  direction 'SIP(5061)' tcp 5061
+  direction RTP udp "${ports/-/:}"
+  [ "$inbound" = 0 ] || allowed 'SIP(5061)' tcp 5061 "$(val PHONE_SIP_ALLOWED_ADDRESSES)"
   if [ -n "$media" ]; then
     allowed RTP udp "${ports/-/:}" "$media"
   else
