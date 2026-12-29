@@ -22,6 +22,10 @@ describe('가짜 모델의 실제 전화', () => {
     expect(chat('확인 식당 02-0000-0011에 1월 2일 저녁 7시 2명 예약 전화해 줘')).toEqual([
       expect.objectContaining({ name: 'phone_call', input: expect.objectContaining({ kind: 'book', contact: '확인 식당', number: '0200000011', terms: { date: '2027-01-02', time: '19:00', people: 2 } }) }),
     ]);
+    // 숫자로 끝나는 상호는 번호와 나눠 그대로 남긴다.
+    for (const [said, contact] of [['확인 식당 ab0 02-0000-0011', '확인 식당 ab0'], ['CU 청담 1020 (02-0000-0011)', 'CU 청담 1020']]) {
+      expect(chat(`${said}에 1월 2일 저녁 7시 예약 전화해 줘`)).toEqual([expect.objectContaining({ input: expect.objectContaining({ contact, number: '0200000011' }) })]);
+    }
     expect(names(chat('확인 식당에 1월 2일 예약 전화해 줘'))).toEqual(['text']);
   });
 

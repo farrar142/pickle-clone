@@ -1043,11 +1043,17 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
     await answerTurn(u, vague);
   }
 
-  /** 상대의 이번 말 앞에 우리가 이어 말한 문장들. */
+  /** 상대의 이번 말 앞에 우리가 이어 말한 문장들. 기다려 달라는 말과 그 사이 우리의 정해진 말은 건너뛴다. */
   function lastTurn(): string[] {
-    const end = transcript.findLastIndex((l) => l.speaker === 'pickle') + 1;
-    const start = transcript.slice(0, end).findLastIndex((l) => l.speaker !== 'pickle') + 1;
-    return transcript.slice(start, end).map((l) => l.text);
+    const fillers = [HOLD_TEXT, HELLO_CHECK_TEXT, SAY_AGAIN_TEXT, REAL_CHECK_TEXT, REAL_WAIT_TEXT];
+    const turn: string[] = [];
+    for (let i = transcript.findLastIndex((l) => l.speaker === 'other') - 1; i >= 0; i--) {
+      const l = transcript[i]!;
+      if (l.speaker === 'pickle') {
+        if (!fillers.includes(l.text)) turn.unshift(l.text);
+      } else if (turn.length || !asksToWait(l.text)) break;
+    }
+    return turn;
   }
 
   /** 우리가 마지막으로 물은 말. 되읽기와 서버의 되묻는 말은 뺀다. */
