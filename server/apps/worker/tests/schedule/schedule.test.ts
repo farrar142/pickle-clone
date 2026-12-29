@@ -3,9 +3,9 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { cards, connections, messages, scheduleRuns, schedules, users } from '@pickle/db';
 import { createSchedule, removeSchedule, setTimeZone, updateSchedule, type NewSchedule, pullSchedule } from '@pickle/events';
 import { briefingLeadMs, loadConnectSettings, type NoticePushData } from '@pickle/protocol';
-import type { FeatureDeps } from '../../src/base/feature.js';
+import type { FeatureDeps } from '@pickle/core/base/feature.js';
 import { fairOrder, scheduleEngineFeature, sweepSchedules } from '../../src/schedule/engine.js';
-import { deliverableRun, finishRun, startRun } from '../../src/schedule/runs.js';
+import { deliverableRun, finishRun, startRun } from '@pickle/core/schedule/runs.js';
 import { createEnv, newSettingUser, type Env } from '../helpers.js';
 
 const at = (iso: string) => new Date(iso);

@@ -1,8 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { ResultFiles } from '../../src/task/artifacts.js';
+import { ResultFiles } from '@pickle/core/task/artifacts.js';
 import { FIELDS, freshState, restore, snapshot, type SavedKey, type State } from '../../src/run/loop/state.js';
-import type { ResumeState } from '../../src/task/permission.js';
+import type { ResumeState } from '@pickle/core/task/permission.js';
 
 const fixtures = JSON.parse(readFileSync(new URL('../fixtures/tasksResume.json', import.meta.url), 'utf8')) as Record<string, ResumeState>;
 

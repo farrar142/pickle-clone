@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { and, eq, inArray, lt } from 'drizzle-orm';
 import { memories, type Db } from '@pickle/db';
 import { isSecretFact, UPCOMING_KEEP_MS, UNSEEN } from '@pickle/protocol';
-import { stripLinks } from './mask.js';
+import { stripLinks } from '@pickle/core/connect/mask.js';
 
 export const MEMORY_KINDS = ['person', 'interest', 'routine', 'upcoming', 'work', 'place'] as const;
 export type MemoryKind = (typeof MEMORY_KINDS)[number];

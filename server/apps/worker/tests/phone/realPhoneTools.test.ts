@@ -6,12 +6,12 @@ import { insertPhoneQuestionCard, postMessage, saveMyPhoneNumber } from '@pickle
 import { loadCallSettings, PHONE_NIGHT_CARD_TEXT, type PhoneRealCallCardState } from '@pickle/protocol';
 import { StubVoiceGateway } from '@pickle/voice/testing';
 import { sweepSchedules } from '../../src/schedule/engine.js';
-import { loadTaskTools, type FeatureDeps, type Features } from '../../src/base/feature.js';
+import { loadTaskTools, type FeatureDeps, type Features } from '@pickle/core/base/feature.js';
 import { runTask, type Handoff } from '../../src/run/task.js';
-import { createTurnRunner, modelTextOf } from '../../src/chat/turn.js';
-import { postPhoneResult } from '../../src/phone/phoneResult.js';
-import { phoneFeature } from '../../src/phone/phoneFeature.js';
-import { LOOKING_TEXT, NO_COMPUTER_TEXT, parseRealPhoneCall, readPageIn, REAL_CARD_TEXT, SAME_CARD_TEXT, missingTermsQuestion, unsayableText } from '../../src/phone/realPhoneTools.js';
+import { createTurnRunner, modelTextOf } from '@pickle/core/chat/turn.js';
+import { postPhoneResult } from '@pickle/core/phone/phoneResult.js';
+import { phoneFeature } from '@pickle/core/phone/phoneFeature.js';
+import { LOOKING_TEXT, NO_COMPUTER_TEXT, parseRealPhoneCall, readPageIn, REAL_CARD_TEXT, SAME_CARD_TEXT, missingTermsQuestion, unsayableText } from '@pickle/core/phone/realPhoneTools.js';
 import { FakeComputer, scriptedRouter, textReply, toolReply } from '../computerHelpers.js';
 import { createEnv, newSettingUser, type Env } from '../helpers.js';
 

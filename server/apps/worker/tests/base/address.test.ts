@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { openedAddresses, recordAddress } from '../../src/base/address.js';
-import { doneLineText, permissionRecordText, taskRecordText } from '../../src/base/texts.js';
+import { openedAddresses, recordAddress } from '@pickle/core/base/address.js';
+import { doneLineText, permissionRecordText, taskRecordText } from '@pickle/core/base/texts.js';
 
 describe('기록에 싣는 주소(#212)', () => {
   it('포트·경로·평범한 쿼리는 두고 사용자 정보·비밀값·토큰 조각은 뺀다', () => {

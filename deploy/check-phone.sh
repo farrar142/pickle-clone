@@ -2,7 +2,7 @@
 # 실제 전화를 켠 배포의 확인(명세 14 §16). 배포 기계에서 부른다. 1분 안에 끝나고 전화를 걸지 않으며 .env 의 값을 찍지 않는다.
 #   bash deploy/check-phone.sh [<.env 경로>]
 # ✓ 통과, ✗ 실패, ? 확인 못 함. 종료 코드: 0 실패 없음, 1 실패, 2 .env 를 읽지 못함. 시험: deploy/check_phone_test.sh
-# LiveKit·DB 쪽 판정은 server/apps/worker/src/voice/phoneCheck.ts.
+# LiveKit·DB 쪽 판정은 server/apps/voice/src/phoneCheck.ts.
 set -uo pipefail
 env_file="${1:-${PICKLE_DEPLOY_DIR:-.}/.env}"
 [ -r "$env_file" ] || { echo "읽을 수 없다: .env 파일" >&2; exit 2; }
@@ -52,7 +52,7 @@ if [[ "$nodes" =~ ^[1-9][0-9]*$ ]]; then ok "LiveKit 이 livekit-redis 에 붙�
 
 # 3. 트렁크·남은 분. compose 의 오류 글에는 경로·값이 섞일 수 있어 버린다.
 rc=0
-timeout 20 "${dc[@]}" exec -T voice node /app/server/apps/worker/dist/voice/phoneCheckMain.js 2>/dev/null || rc=$?
+timeout 20 "${dc[@]}" exec -T voice node /app/server/apps/voice/dist/phoneCheckMain.js 2>/dev/null || rc=$?
 if [ "$rc" != 0 ]; then
   failed=1
   [ "$rc" = 1 ] || echo "✗ voice 안의 확인을 돌리지 못했다"

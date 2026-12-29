@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { phoneInbound } from '@pickle/db';
-import { sweepInbound } from '../../src/phone/inboundResult.js';
+import { sweepInbound } from '@pickle/core/phone/inboundResult.js';
 import { createEnv, type Env } from '../helpers.js';
 
 const NOW = new Date('2026-12-23T03:00:00Z');

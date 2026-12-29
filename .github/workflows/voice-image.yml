@@ -39,7 +39,7 @@ jobs:
           load: true
           tags: voice:pr
       # 네이티브 모듈은 불러올 때 깨진다.
-      - run: docker run --rm -w /app/server/apps/worker --entrypoint node voice:pr --input-type=module -e "await import('@livekit/rtc-node'); await import('onnxruntime-node')"
+      - run: docker run --rm -w /app/server/apps/voice --entrypoint node voice:pr --input-type=module -e "await import('@livekit/rtc-node'); await import('onnxruntime-node')"
       # 시험은 전체 설치에서 돌아, 운영 의존성에서 빠진 모듈은 여기서만 보인다.
       - run: bash scripts/ci/image_boot_check.sh voice:pr voice
       # 공용 이미지(마지막 단계) — build 단계를 위에서 지어 두어 싸다.

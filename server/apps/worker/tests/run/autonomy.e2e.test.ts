@@ -5,9 +5,9 @@ import { messages, permissionRequests, pickles, tasks, users } from '@pickle/db'
 import { AUTONOMY_GUIDES, type ModelRouter } from '@pickle/agent';
 import { postMessage } from '@pickle/events';
 import { findChromium } from '../../../../packages/computer/tests/chromium.js';
-import { listRules } from '../../src/base/settings.js';
+import { listRules } from '@pickle/core/base/settings.js';
 import { runTask } from '../../src/run/task.js';
-import { createTurnRunner } from '../../src/chat/turn.js';
+import { createTurnRunner } from '@pickle/core/chat/turn.js';
 import { textReply, toolReply, type Prompt } from '../computerHelpers.js';
 import { collectEvents, createEnv, newSettingUser, withoutNow, type Env } from '../helpers.js';
 import { firstRef, lastRef, openShop } from '../shopHelpers.js';

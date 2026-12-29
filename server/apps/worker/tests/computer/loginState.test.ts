@@ -8,7 +8,7 @@ import { revokeLoginState, VaultError, type LoginState } from '@pickle/vault';
 import { fakeRecord, FakeLoginStateStore, FakeSecretVault } from '@pickle/vault/testing';
 import { keepLoginState, sweepLoginStates } from '../../src/computer/loginState.js';
 import type { ComputerSession } from '../../src/computer/computer.js';
-import { interruptTask } from '../../src/task/interrupt.js';
+import { interruptTask } from '@pickle/core/task/interrupt.js';
 import { runTask } from '../../src/run/task.js';
 import { startWorkers } from '../../src/workers.js';
 import { FakeComputer, scriptedRouter, seedTask, textReply, toolReply } from '../computerHelpers.js';

@@ -135,7 +135,7 @@ sequenceDiagram
 지금 코드에서 달라져야 하는 것:
 
 - 채팅 차례는 답을 다 만든 뒤 말풍선 하나로 낸다. 통화 차례는 모델 출력을 흘려받아 문장 단위로 합성에 넘긴다. 모델 다리는 SSE 를 이미 낸다. 로컬 모델 호출에는 흘려받기를 더한다.
-- 통화 차례는 BullMQ `chat` 큐를 거치지 않고 음성 에이전트 안에서 바로 돈다. 이력·프롬프트·작업 넘기기·카드는 `apps/worker` 에 있으므로 음성 에이전트를 같은 앱의 다른 시작 명령으로 둔다(`api`·`worker`·`launcher` 처럼). 옮겨 적지 않는다.
+- 통화 차례는 BullMQ `chat` 큐를 거치지 않고 음성 에이전트 안에서 바로 돈다. 이력·프롬프트·작업 넘기기·카드는 `packages/core` 에 있고 음성 에이전트(`apps/voice`)가 worker 와 함께 쓴다. 옮겨 적지 않는다.
 - 흘려받기는 지금의 줄 세우기·한도 처리(`wrapGenerate`)를 건너뛰지 않게 `wrapStream` 에도 똑같이 건다. 다리의 동시 처리 수는 하나 늘린다(`docker-compose.prod.yml` 의 `BRIDGE_MAX_CONCURRENT`). 통화 전용 자리는 아니다. 그래도 429 면 그 차례는 사과말이다.
 - 로컬 모델의 「급한 것·보통·뒤」 줄은 프로세스마다 따로다. 음성 에이전트의 「급한 것」은 worker 가 이미 보낸 요청을 앞지르지 못한다. 컴퓨터 작업이 도는 동안 mac 모델 통화는 목표를 넘을 수 있다.
 
@@ -700,9 +700,9 @@ flowchart LR
 | S | arm64 에서 LiveKit·Agents(Node)·VAD 가 도는지, mac 에서 두 음성 모델을 함께 올린 메모리·속도, 바깥 합성의 첫 소리 시간 | 버리는 코드 |
 | 0 | 프로토콜, DB, env, 어댑터 인터페이스와 스텁, `quotableText`·이력 표시·`call:` 제외·`body.text` 를 읽는 곳 | `packages/*`, `apps/worker` 의 `turn.ts`·`interrupt.ts`·`siteRow.ts`·`peer/cards.ts` |
 | 1 | 음성 게이트웨이(모델 올리기·내리기, 숫자 풀기 포함) | `voice-gateway/`(새 폴더) |
-| 2 | 통화 API, 음성 에이전트, 상태 기계, 청소 | `apps/api`, `apps/worker/src/voice` |
-| 3 | 흘려받는 통화 차례, 허용 도구, 작업의 `from_call_id` | `packages/agent`, `apps/worker`(`voice/`·`task.ts`) |
-| G | Edge TTS 어댑터, mac 으로 갈아타기 | `apps/worker/src/voice` |
+| 2 | 통화 API, 음성 에이전트, 상태 기계, 청소 | `apps/api`, `apps/voice/src` |
+| 3 | 흘려받는 통화 차례, 허용 도구, 작업의 `from_call_id` | `packages/agent`, `apps/voice`, `apps/worker`(`task.ts`) |
+| G | Edge TTS 어댑터, mac 으로 갈아타기 | `apps/voice/src` |
 | 4 | compose 겹침 파일, 운영·스테이징 문서, `compose_check.sh` | 배포 |
 | 5 | 통화 화면·서비스·권한, 말풍선 묶음 | `android/app` |
 | 6 | `phone_call`, 카드, 대행 문맥, 가드, 결과 고정 틀, `/v1/phone-calls` 와 받기·대본 | `apps/worker`, `apps/api` |

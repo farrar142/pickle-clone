@@ -13,7 +13,7 @@ import { DEV_LLM_API_KEY, startDevLlm } from '../../../api/src/dev/devLlm.js';
 import { answerPermission } from '../../../api/src/permission.js';
 import { findChromium } from '../../../../packages/computer/tests/chromium.js';
 import { resumeTask, runTask } from '../../src/run/task.js';
-import { createTurnRunner } from '../../src/chat/turn.js';
+import { createTurnRunner } from '@pickle/core/chat/turn.js';
 import { collectEvents, createEnv, newSettingUser, type Env } from '../helpers.js';
 import { openShop } from '../shopHelpers.js';
 
