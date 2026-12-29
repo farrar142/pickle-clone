@@ -68,7 +68,7 @@ class PhoneCalendarScreenTest {
     fun down() = server.shutdown()
 
     private fun open(answer: Boolean) {
-        harness.store.save(StoredSession("access", "refresh", USER))
+        harness.store.save(StoredSession("access", "refresh", FakeVault.USER))
         server.on("GET", "/v1/calendar-devices", """{"available":true,"deviceId":"d1","devices":[]}""")
         server.on("PUT", "/v1/devices/d1/calendar", "", 204)
         flow.open(ConnectRequest(PHONE_CALENDAR_PROVIDER, actionId = "a1"))
