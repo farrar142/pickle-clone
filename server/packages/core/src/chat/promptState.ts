@@ -205,6 +205,7 @@ export async function promptState(db: Db, userId: string, taskId?: string, o: { 
   return {
     pickleName: p?.name ?? '피클',
     autonomy: p?.autonomy,
+    speechStyle: p?.speechStyle,
     rules: await listRules(db, userId),
     records: records.lines,
     // 내 PC 를 쓰는 사람에게는 주소의 경로·쿼리(페이지가 지은 글일 수 있다)를 싣지 않는다.

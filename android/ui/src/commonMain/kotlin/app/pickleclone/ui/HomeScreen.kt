@@ -265,7 +265,10 @@ fun ChatHomeScreen(
         }
     }
     // 피클 프로필과 시트는 탭 막대까지 덮는다.
-    if (profile) PickleProfile(pickleName ?: appName(), onBack = { profile = false })
+    if (profile) PickleProfile(pickleName ?: appName(), onBack = { profile = false }, onSpeak = {
+        profile = false
+        onSend(it)
+    })
     if (viewer != null) {
         Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.statusBars)) { ArtifactSheet(viewer, archiveActions) }
     }

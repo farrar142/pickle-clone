@@ -62,7 +62,7 @@ data class MeUser(
 )
 
 @Serializable
-data class MePickle(val name: String? = null, val autonomy: String? = null, val readyAt: String? = null)
+data class MePickle(val name: String? = null, val autonomy: String? = null, val readyAt: String? = null, val speechStyle: String? = null)
 
 @Serializable
 data class MeSettings(val notifyTaskDone: Boolean = true, val notifyPeer: Boolean? = null)

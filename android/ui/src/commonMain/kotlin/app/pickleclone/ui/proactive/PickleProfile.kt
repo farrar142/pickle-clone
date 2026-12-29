@@ -1,5 +1,16 @@
 package app.pickleclone.ui.proactive
 
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.material3.RadioButton
+import androidx.compose.ui.semantics.Role
+import app.pickleclone.ui.AccountValues
+import app.pickleclone.ui.resources.speech_casual
+import app.pickleclone.ui.resources.speech_casual_example
+import app.pickleclone.ui.resources.speech_casual_say
+import app.pickleclone.ui.resources.speech_polite
+import app.pickleclone.ui.resources.speech_polite_example
+import app.pickleclone.ui.resources.speech_polite_say
+import app.pickleclone.ui.resources.speech_title
 import app.pickleclone.ui.BackHandler
 import app.pickleclone.ui.LocalAccountProfile
 import app.pickleclone.ui.basics.AccountEditor
@@ -36,13 +47,15 @@ import org.jetbrains.compose.resources.stringResource
 
 /** 채팅 머리의 피클을 누르면 여는 프로필. */
 @Composable
-fun PickleProfile(pickleName: String, onBack: () -> Unit, voiceReady: Boolean = true) {
+fun PickleProfile(pickleName: String, onBack: () -> Unit, onSpeak: (String) -> Unit, voiceReady: Boolean = true) {
     var schedules by rememberSaveable { mutableStateOf(false) }
     var voices by rememberSaveable { mutableStateOf(false) }
     var renaming by rememberSaveable { mutableStateOf(false) }
     val account = LocalAccountProfile.current
-    // 값을 바꾸는 API 가 없는 옛 서버에는 「이름」 줄이 없다.
-    val editable by produceState(false, account) { value = account?.load() != null }
+    // 값을 바꾸는 API 가 없는 옛 서버에는 「이름」·「말투」 줄이 없다.
+    val values by produceState<AccountValues?>(null, account, renaming) { value = account?.load() }
+    var speech by rememberSaveable { mutableStateOf(false) }
+    val style = values?.takeIf { it.country == "KR" || it.country == "JP" }?.speechStyle
     val featureOn = serverFeatureOn()
     val voice = rememberVoiceChoice(voiceReady)
     val back = {
@@ -50,6 +63,7 @@ fun PickleProfile(pickleName: String, onBack: () -> Unit, voiceReady: Boolean = 
             schedules -> schedules = false
             voices -> voices = false
             renaming -> renaming = false
+            speech -> speech = false
             else -> onBack()
         }
     }
@@ -62,15 +76,36 @@ fun PickleProfile(pickleName: String, onBack: () -> Unit, voiceReady: Boolean = 
             SubPage(stringResource(Res.string.voice_title), back) { VoiceList(voice) }
         } else if (renaming) {
             SubPage(stringResource(Res.string.pickle_profile_name), back) { AccountEditor(AccountField.PickleName.name) { renaming = false } }
+        } else if (speech) {
+            SubPage(stringResource(Res.string.speech_title), back) { SpeechStyles(style, onSpeak) }
         } else {
             SubPage(pickleName, back) {
                 Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
                     PickleDisc(PickleTheme.sizes.pickleLg, Modifier.align(Alignment.CenterHorizontally).padding(vertical = PickleTheme.spacing.lg))
-                    if (editable) ListRow(stringResource(Res.string.pickle_profile_name), detail = pickleName, onClick = { renaming = true }, trailing = { Chevron() })
+                    if (values != null) ListRow(stringResource(Res.string.pickle_profile_name), detail = pickleName, onClick = { renaming = true }, trailing = { Chevron() })
+                    if (style != null) ListRow(stringResource(Res.string.speech_title), detail = stringResource(if (style == "casual") Res.string.speech_casual else Res.string.speech_polite), onClick = { speech = true }, trailing = { Chevron() })
                     if (voice.offered) VoiceRow(voice.label) { voices = true }
                     if (featureOn) ListRow(stringResource(Res.string.schedules_title), onClick = { schedules = true }, trailing = { Chevron() })
                 }
             }
+        }
+    }
+}
+
+/** 말투 고르기: 누르면 그 말을 내 말로 보낸다(명세 16 §9). */
+@Composable
+private fun SpeechStyles(current: String?, onSpeak: (String) -> Unit) {
+    Column(Modifier.fillMaxWidth()) {
+        for ((style, texts) in listOf("polite" to Triple(Res.string.speech_polite, Res.string.speech_polite_example, Res.string.speech_polite_say), "casual" to Triple(Res.string.speech_casual, Res.string.speech_casual_example, Res.string.speech_casual_say))) {
+            val (label, example, say) = texts
+            val phrase = stringResource(say)
+            val selected = style == current
+            ListRow(
+                stringResource(label),
+                modifier = Modifier.selectable(selected = selected, role = Role.RadioButton) { onSpeak(phrase) },
+                detail = stringResource(example),
+                trailing = { RadioButton(selected = selected, onClick = null) },
+            )
         }
     }
 }

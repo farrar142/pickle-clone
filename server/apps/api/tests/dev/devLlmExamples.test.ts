@@ -7,7 +7,7 @@ const ctx = { shopUrl: 'http://shop.test', otherShopUrl: 'http://other.test' };
 const doc = (path: string) => readFileSync(new URL(`../../../../../${path}`, import.meta.url), 'utf8');
 
 const TOOLS = [
-  'set_autonomy_level', 'set_permission_rule', 'browser_open', 'ask_permission', 'approve_card', 'change_work', 'cancel_work', 'use_pc',
+  'set_autonomy_level', 'set_permission_rule', 'set_speech_style', 'browser_open', 'ask_permission', 'approve_card', 'change_work', 'cancel_work', 'use_pc',
   'create_schedule', 'delete_schedule', 'pause_schedule', 'remind_later', 'phone_call', 'add_event', 'look_up', 'talk_to_contact',
   'remember_fact', 'request_connection', 'create_automation', 'update_automation', 'delete_automation', 'open_screen',
 ].map((name) => ({ name }));

@@ -43,7 +43,7 @@ class PickleVoiceTest {
         val server = ProactiveServer(api, sessions, MutableSharedFlow<ServerEvent.Proactive>())
         rule.setContent {
             PickleTheme {
-                CompositionLocalProvider(LocalProactive provides ProactiveUi(server = server)) { PickleProfile("삐뺘", {}, voiceReady = true) }
+                CompositionLocalProvider(LocalProactive provides ProactiveUi(server = server)) { PickleProfile("삐뺘", {}, {}, voiceReady = true) }
             }
         }
     }
