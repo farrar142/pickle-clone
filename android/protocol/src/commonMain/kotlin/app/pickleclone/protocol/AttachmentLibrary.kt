@@ -43,5 +43,6 @@ class AttachmentLibrary(private val api: PickleApi, private val sessions: Sessio
 
     private companion object {
         const val CACHE = 100
+        const val GONE = 410
     }
 }
