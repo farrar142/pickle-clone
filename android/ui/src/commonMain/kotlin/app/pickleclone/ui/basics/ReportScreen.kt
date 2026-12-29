@@ -12,7 +12,11 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -30,14 +34,20 @@ import app.pickleclone.designsystem.PickleTheme
 import app.pickleclone.designsystem.SectionTitle
 import app.pickleclone.protocol.ApiResult
 import app.pickleclone.protocol.ReportRequest
+import app.pickleclone.protocol.TrayState
+import app.pickleclone.ui.AttachmentTrayRow
+import app.pickleclone.ui.AttachmentUi
 import app.pickleclone.ui.LocalReports
 import app.pickleclone.ui.osName
 import app.pickleclone.ui.peer.CheckRow
+import app.pickleclone.ui.rememberAttachmentPicker
 import app.pickleclone.ui.resources.Res
 import app.pickleclone.ui.resources.report_attach
 import app.pickleclone.ui.resources.report_body
 import app.pickleclone.ui.resources.report_body_help
 import app.pickleclone.ui.resources.report_failed
+import app.pickleclone.ui.resources.report_files_add
+import app.pickleclone.ui.resources.report_files_too_many
 import app.pickleclone.ui.resources.report_kind
 import app.pickleclone.ui.resources.report_kind_account
 import app.pickleclone.ui.resources.report_kind_apps
@@ -76,6 +86,11 @@ internal fun ReportScreen(messageText: String? = null) {
     var sending by remember { mutableStateOf(false) }
     var failure by remember { mutableStateOf<Int?>(null) }
     val scope = rememberCoroutineScope()
+    val files = remember(reports) { reports.newFiles?.invoke() }
+    val tray = files?.tray?.state?.collectAsState()?.value
+    // 보내지 않고 나가면 올리던 것을 버린다. 서버에 남은 것은 서버가 정리한다.
+    DisposableEffect(files) { onDispose { files?.tray?.clear() } }
+    LaunchedEffect(files) { files?.tray?.refreshPolicy() }
     if (sent) {
         EmptyView(stringResource(Res.string.report_sent))
         return
@@ -95,11 +110,12 @@ internal fun ReportScreen(messageText: String? = null) {
                 Text(messageText, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 CheckRow(stringResource(Res.string.report_attach), attach) { attach = it }
             }
+            if (files != null && tray != null && tray.supported) ReportFiles(files, tray)
             failure?.let { ErrorBox(stringResource(if (it == 429) Res.string.report_limit else Res.string.report_failed)) }
             PickleButton(
                 stringResource(Res.string.report_send),
                 {
-                    val report = ReportRequest(kind.orEmpty(), body.trim(), messageText?.takeIf { attach }, reports.appVersion, osName(), reports.model)
+                    val report = ReportRequest(kind.orEmpty(), body.trim(), messageText?.takeIf { attach }, reports.appVersion, osName(), reports.model, tray?.items?.mapNotNull { it.artifactId }.orEmpty())
                     sending = true
                     failure = null
                     scope.launch {
@@ -112,8 +128,17 @@ internal fun ReportScreen(messageText: String? = null) {
                     }
                 },
                 Modifier.fillMaxWidth(),
-                enabled = !sending && kind != null && body.trim().length >= BODY_MIN,
+                enabled = !sending && kind != null && body.trim().length >= BODY_MIN && tray?.canSend != false,
             )
         }
     }
 }
+
+/** 스크린샷·녹화. 고르자마자 올린다. */
+@Composable
+private fun ReportFiles(files: AttachmentUi, tray: TrayState) {
+    val picker = rememberAttachmentPicker(files.tray::add)
+    AttachmentTrayRow(tray, files, Res.string.report_files_too_many)
+    TextButton({ picker.photos(tray.remaining) }, enabled = tray.remaining > 0) { Text(stringResource(Res.string.report_files_add)) }
+}
+

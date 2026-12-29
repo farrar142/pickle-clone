@@ -412,6 +412,8 @@ export const artifacts = pgTable(
     extractedKey: text('extracted_key'),
     /** 저장해 둔 뽑은 글의 크기. 사용자 용량에 센다(명세 15 §3.2). */
     extractedBytes: bigint('extracted_bytes', { mode: 'number' }).notNull().default(0),
+    /** 문제 신고에 붙인 스크린샷·녹화(명세 16 §10). 말에 붙지 않아도 지우지 않는다. */
+    reportId: uuid('report_id').references(() => reports.id, { onDelete: 'set null' }),
     createdAt: createdAt(),
   },
   (t) => [
@@ -1031,7 +1033,7 @@ export const phoneCalls = pgTable(
     existing: jsonb('existing').$type<{ date?: string; time?: string; name?: string }>(),
     /** 숫자만. */
     number: text('number'),
-    numberSource: text('number_source').$type<'user' | 'web'>(),
+    numberSource: text('number_source').$type<'user' | 'web' | 'phonebook'>(),
     /** 번호 연락처로 건 전화(명세 15 §6.3). */
     phonebookEntryId: uuid('phonebook_entry_id').references((): AnyPgColumn => phonebookEntries.id, { onDelete: 'set null' }),
     sourceUrl: text('source_url'),

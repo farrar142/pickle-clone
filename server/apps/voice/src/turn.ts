@@ -1,7 +1,8 @@
 // 통화 차례(명세 07 §4·§6·§7, #513). 음성 에이전트(#511)는 이 모양만 부른다.
 import type { ModelMessage } from 'ai';
 import { contactRefusals } from '@pickle/core/base/contactGate.js';
-import { historyMarks, joinMarks, NO_MARKS, type Marks } from '@pickle/core/base/marks.js';
+import { historyMarks, joinMarks, NO_MARKS, readNow, type Marks } from '@pickle/core/base/marks.js';
+import { phonebookFeature } from '@pickle/core/base/phonebookFeature.js';
 import { eq } from 'drizzle-orm';
 import type { Redis } from 'ioredis';
 import {
@@ -28,6 +29,8 @@ import {
   asksPress,
   LOOK_UP,
   SHOW_SCHEDULED,
+  FIND_PHONEBOOK,
+  SHOW_PHONE_NUMBER,
   NO_OPEN_CARD_NOTE,
 } from '@pickle/agent';
 import { hasOpenPhoneCard } from '@pickle/events';
@@ -159,8 +162,9 @@ export function createCallTurn(deps: CallTurnDeps): CallTurn {
   const computer = deps.computer ?? !!launcherUrlOf(process.env);
   const vault = deps.vault ?? !!process.env.VAULT_GATE_URL?.trim();
   const sleep = deps.sleep ?? sleepFor;
+  const phonebookKey = process.env.PHONEBOOK_KEY?.trim() || undefined;
   const features: Features = deps.features ?? {
-    list: callFeatures({ settings: loadCallSettings(process.env), queues: deps.queues }),
+    list: [...(phonebookKey ? [phonebookFeature(phonebookKey)] : []), ...callFeatures({ settings: loadCallSettings(process.env), queues: deps.queues, ...(phonebookKey ? { phonebookKey } : {}) })],
     deps: { db, redis, now: deps.now, router: deps.router, push: createPush(db, process.env, redis), connect: loadConnectSettings(process.env), queues: deps.queues },
   };
   // 채팅과 같은 잠금. 잠겨 있으면 줄 서지 않고 바로 돌아와 시한을 센다.
@@ -283,8 +287,10 @@ export function createCallTurn(deps: CallTurnDeps): CallTurn {
       const theirs = calls.filter((c) => feature.has(c.name));
       // 말은 `quote` 의 근거가 아니라서 `userText` 는 빈 글이다(명세 07 §7).
       const results: ChatToolResult[] = [...(theirs.length > 0 ? await (await loadChatTools(features, { userId, messageId, userText: '', marks })).run(theirs) : []), ...(await runScreenTools({ db, redis, userId }, calls.filter((c) => c.name === OPEN_SCREEN))), ...blocked];
-      changed ||= toTask.length > 0 || results.some((r) => r.ok && r.call.name !== OPEN_SCREEN && r.call.name !== LOOK_UP && r.call.name !== SHOW_SCHEDULED);
-      const spoke = results.filter((r) => r.noticed || r.endsTurn || r.ok);
+      changed ||= toTask.length > 0 || results.some((r) => r.ok && r.call.name !== OPEN_SCREEN && r.call.name !== LOOK_UP && r.call.name !== SHOW_SCHEDULED && r.call.name !== FIND_PHONEBOOK && r.call.name !== SHOW_PHONE_NUMBER);
+      // 연락처에서 찾은 것은 모델이 읽고 이어서 말하거나 건다. 그 뒤의 일에는 바깥 글의 표시를 단다.
+      if (results.some((r) => r.call.name === FIND_PHONEBOOK)) Object.assign(marks, joinMarks(marks, await readNow(db)));
+      const spoke = results.filter((r) => r.call.name !== FIND_PHONEBOOK && (r.noticed || r.endsTurn || r.ok));
       if (spoke.length > 0) fixed(spoke.findLast((r) => r.fallback)?.fallback ?? CARD_TEXT);
       const phone = spoke.find((r) => r.call.name === PHONE_CALL_TOOL);
       if (phone?.fallback) input.keepOnly?.(phone.fallback);
