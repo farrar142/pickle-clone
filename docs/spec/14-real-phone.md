@@ -611,7 +611,7 @@ flowchart LR
 | 양방향 | RTP `PHONE_SIP_RTP_PORTS`/UDP | 업체 미디어 대역만 |
 | 서버 → 업체 | 5061/TCP, RTP/UDP | |
 
-- Docker 가 게시한 포트의 허용 대역은 `DOCKER-USER` 사슬 규칙으로 넣는다.
+- Docker 가 게시한 포트의 허용 대역은 `DOCKER-USER` 사슬 규칙으로 넣는다. 응답 패킷이 막히지 않게 규칙에 방향(`--ctdir ORIGINAL`)을 넣는다.
 - LiveKit 설정에 `redis` 와 webhook 을 더한다.
 - 업체 대역과 주소는 [업체의 네트워크 문서](https://koreaaitel.com/docs/network)에서 받아 `.env` 와 방화벽에 넣는다. 저장소에 적지 않는다. 신호와 음성은 서로 다른 IP 에서 오므로 둘 다 연다.
 - 발신은 계정별 호스트에 TLS 5061 로 붙고 SIP digest 로 인증한다. REGISTER 는 하지 않는다. From 은 계정이 가진 번호만 되며 아니면 403 이다.
@@ -632,7 +632,7 @@ flowchart LR
 | 발신 트렁크와 dispatch rule 이 LiveKit 에 있음 | |
 | 업체 SIP 서버와 TLS 연결 | |
 | SIP 포트가 열려 있음, 인증서 남은 기간 | |
-| `DOCKER-USER` 허용 대역 규칙이 있음(권한이 없으면 「확인 못 함」) | |
+| `DOCKER-USER` 허용 대역 규칙이 있고 `DROP` 줄에 `--ctdir ORIGINAL` 이 있음(권한이 없으면 「확인 못 함」) | |
 | 업체 통화 녹음이 꺼져 있음(계정·번호) | 콘솔에서 확인하라고 알린다. 스크립트가 조회하지 못하면 「확인 못 함」 |
 | 이번 기간 남은 분 | |
 

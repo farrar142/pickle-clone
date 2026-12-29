@@ -39,7 +39,7 @@ exec "$@"
 MOCK
 chmod +x "$tmp/bin/"*
 
-rule() { echo "-A DOCKER-USER ${3:+-s $3 }-p $1 -m conntrack --ctstate DNAT --ctorigdstport $2 -j ${4:-RETURN}"; }
+rule() { echo "-A DOCKER-USER ${3:+-s $3 }-p $1 -m conntrack --ctstate DNAT --ctorigdstport $2 --ctdir ORIGINAL -j ${4:-RETURN}"; }
 good_rules="$(rule tcp 5061 192.0.2.1/32; rule tcp 5061 '' DROP; rule udp 10000:10100 192.0.2.2/32; rule udp 10000:10100 192.0.2.3/32; rule udp 10000:10100 '' DROP)"
 good=(
   PHONE_LINE=sip CALLS_ENABLED=1 LIVEKIT_PUBLIC_URL=wss://fake-secret.test LIVEKIT_API_KEY=fake-secret-app LIVEKIT_API_SECRET=fake-secret-1
@@ -86,6 +86,15 @@ grep -v '192\.0\.2\.3' <<<"$good_rules" >"$tmp/rules.next"
 run '음성 대역 하나 빠짐' 1 '✗ DOCKER-USER 에 RTP' ''
 { rule udp 10000:10100 '' DROP; grep -v 'udp.*DROP' <<<"$good_rules"; } >"$tmp/rules.next"
 run '버리는 줄이 허용보다 앞' 1 '✗ DOCKER-USER 에 RTP' ''
+# 방향 없는 DROP 은 응답 패킷까지 버린다. 새 줄이 있어도 옛 줄이 남아 있으면 ✗.
+sed '/tcp.*DROP/s/ --ctdir ORIGINAL//' <<<"$good_rules" >"$tmp/rules.next"
+run '방향 없는 SIP DROP' 1 '✗ DOCKER-USER 의 SIP(5061) DROP' ''
+sed '/udp.*DROP/s/ --ctdir ORIGINAL//' <<<"$good_rules" >"$tmp/rules.next"
+run '방향 없는 RTP DROP(음성 대역 비움)' 1 '✗ DOCKER-USER 의 RTP DROP' 'PHONE_SIP_MEDIA_ADDRESSES='
+{ echo "$good_rules"; rule tcp 5061 '' DROP | sed 's/ --ctdir ORIGINAL//'; } >"$tmp/rules.next"
+run '남은 옛 SIP DROP' 1 '✗ DOCKER-USER 의 SIP(5061) DROP' ''
+sed 's/--ctstate DNAT \(.*\) --ctdir ORIGINAL/--ctdir ORIGINAL --ctstate DNAT \1/' <<<"$good_rules" >"$tmp/rules.next"
+run '방향이 앞에 찍힘' 0 '✓ DOCKER-USER 에 SIP' ''
 
 [ "$fail" = 0 ] && echo 'check_phone_test: 통과'
 exit "$fail"
