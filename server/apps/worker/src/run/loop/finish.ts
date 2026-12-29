@@ -2,10 +2,9 @@
 import { PageStalledError } from '@pickle/computer';
 import type { ModelMessage } from 'ai';
 import { declineToolSet, END_DECLINED, END_DECLINED_RESULT, logFailure, SYSTEM_BODY_FLAG, toolResultMessage, withoutInternalMarks } from '@pickle/agent';
-import { postMessage } from '@pickle/events';
+import { postMessage, pcEndedText, pcStopOf } from '@pickle/events';
 import { saveResultFiles } from '../../task/artifacts.js';
 import { actionsDone } from '../../task/interrupt.js';
-import { pcEndedText, pcStopOf } from '../../pc/pc.js';
 import { taskMarks } from '../../base/marks.js';
 import { DECLINED_TEXT, INTERRUPTED_CALL_TEXT, START_STALLED_TEXT, STOP_NOTICE, stoppedText, taskFailedText, UNABLE_TEXT, withReceipts } from '../../base/texts.js';
 import { LIMIT_STOPPED_TEXT } from '../../purchase/purchase.js';

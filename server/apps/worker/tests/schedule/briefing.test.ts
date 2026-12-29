@@ -9,7 +9,7 @@ import { FakeSecretVault } from '@pickle/vault/testing';
 // @ts-expect-error 타입 없는 스크립트
 import { briefingHold } from '../../../../../scripts/staging/briefingHold.mjs';
 import { startDevGoogle } from '../../../api/src/dev/devGoogle/index.js';
-import { heldBriefingLine } from '../../src/automation/notices.js';
+import { heldBriefingLine } from '../../src/notify/heldNotices.js';
 import { quietEnd } from '../../src/notify/quiet.js';
 import { linkFeature } from '../../src/automation/link.js';
 import type { FeatureDeps } from '../../src/base/feature.js';

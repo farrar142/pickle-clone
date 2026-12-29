@@ -103,7 +103,11 @@ function directions(app) {
   const below = (start) => {
     const seen = new Set();
     const walk = (name) => {
-      for (const next of arrows.get(name)) if (!seen.has(next)) (seen.add(next), walk(next));
+      for (const next of arrows.get(name)) {
+        if (seen.has(next)) continue;
+        seen.add(next);
+        walk(next);
+      }
     };
     walk(start);
     return seen;

@@ -3,7 +3,7 @@ import { mailWatchFeature } from './automation/mail.js';
 import { automationNoticeFeature } from './automation/notices.js';
 import { addEventFeature } from './connect/addEvent.js';
 import { linkFeature } from './automation/link.js';
-import { lookUpFeature } from './connect/lookUp.js';
+import { lookUpFeature } from './chat/lookUp.js';
 import { syncFeature } from './connect/sync.js';
 import { exploreFeature } from './chat/explore.js';
 import type { WorkerFeature } from './base/feature.js';

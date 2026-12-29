@@ -1,13 +1,15 @@
 // 「다시 연결 필요」로 가는 길(명세 06 §5). 구글·네이버가 같이 쓴다.
 import { and, eq, inArray } from 'drizzle-orm';
 import { connections, pendingActions, syncJobs } from '@pickle/db';
-import { insertCard, publishEnvelope, type Envelope } from '@pickle/events';
+import { insertCard, publishEnvelope, type Envelope, type NewAutomation } from '@pickle/events';
 import { CONNECT_CARD_REF, type ConnectCardState, type ConnectProvider } from '@pickle/protocol';
-import type { PendingAutomation } from '../automation/made.js';
 import type { FeatureDeps } from '../base/feature.js';
 import { emit } from './events.js';
 
 export const PROVIDER_NAMES: Record<ConnectProvider, string> = { google: '구글', naver: '네이버 메일' };
+
+/** 연결 카드에 맡겨 둔 부탁. 사용자의 말에서 이미 확인한 것만 담고 `until` 이 지나면 버린다. */
+export type PendingAutomation = Omit<NewAutomation, 'userId' | 'title'> & { until: string; saidEveryMs?: number };
 
 /** `connect` 카드 행의 payload. 다시 연결이면 `connectionId` 가 있다. */
 export interface ConnectActionPayload {

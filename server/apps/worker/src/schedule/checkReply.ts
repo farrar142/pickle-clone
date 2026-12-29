@@ -6,7 +6,7 @@ import { jsonReply } from '@pickle/agent';
 import { createSchedule, postMessage, publishEvent, ScheduleError, SCHEDULE_LIMITS } from '@pickle/events';
 import { instantOf, wallTime } from '@pickle/protocol';
 import { ConnectionClosed } from '../connect/google.js';
-import type { MailSummary } from '../connect/mail.js';
+import type { CheckableMail, MailSummary } from '../connect/mail.js';
 import { isSensitiveMail, outsideLine } from '../connect/mask.js';
 import { openMailSource } from '../connect/sources.js';
 import type { FeatureDeps, WorkerFeature } from '../base/feature.js';
@@ -50,7 +50,7 @@ function mailLabel(m: Pick<MailSummary, 'from' | 'subject'>): string {
   return `${outsideLine(name, 60)} · ${outsideLine(m.subject || '(제목 없음)', 100)}`;
 }
 
-export type CheckableMail = MailSummary & { connectionId: string };
+export type { CheckableMail };
 
 export interface ReplyCheckRequest {
   userId: string;

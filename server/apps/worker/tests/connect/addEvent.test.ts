@@ -9,7 +9,7 @@ import { FakeSecretVault } from '@pickle/vault/testing';
 import { startDevGoogle } from '../../../api/src/dev/devGoogle/index.js';
 import { addEventFeature, DISCONNECTED_TEXT, DONE_TEXT, EXPIRED_TEXT, LOCKED_TEXT, parseEvent, RETRY_APPROVED_MS, RETRY_LABEL, whenText } from '../../src/connect/addEvent.js';
 import { linkFeature } from '../../src/automation/link.js';
-import { lookUpFeature } from '../../src/connect/lookUp.js';
+import { lookUpFeature } from '../../src/chat/lookUp.js';
 import type { FeatureDeps, Features } from '../../src/base/feature.js';
 import { createTurnRunner } from '../../src/chat/turn.js';
 import { scriptedRouter, textReply, toolReply, type Prompt } from '../computerHelpers.js';

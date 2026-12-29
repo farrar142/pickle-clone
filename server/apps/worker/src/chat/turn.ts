@@ -70,7 +70,7 @@ import { alreadyWatching, AHEAD_TEXT, answerAhead, leftOutWatch } from '../autom
 import { loadChatTools, type ChatToolResult, type Features } from '../base/feature.js';
 import { asksList, unaskedList } from './scheduledList.js';
 import { ACTIVE_STATUSES, transitionTask } from '../task/taskState.js';
-import type { Handoff } from '../run/task.js';
+import type { Handoff } from '../task/handoff.js';
 import { INPUT_WAITING_LABEL, vaultSecrets } from '../purchase/vaultInput.js';
 import { historyMarks, joinMarks, markColumns, NO_MARKS, type Marks } from '../base/marks.js';
 import { taskFailedText, taskRecordText, permissionRecordText, vaultRecordText, TARGETS_KEPT_TEXT, TASK_STATUS_TEXT } from '../base/texts.js';

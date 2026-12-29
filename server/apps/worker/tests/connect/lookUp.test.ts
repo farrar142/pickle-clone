@@ -11,7 +11,7 @@ import { NOT_ON_TEXT } from '../../src/automation/ahead.js';
 import { automationFeature } from '../../src/automation/feature.js';
 import { mailWatcher } from '../../src/automation/mail.js';
 import { linkFeature } from '../../src/automation/link.js';
-import { ANSWERED_TEXT, CLOSED_TEXT, FAILED_TEXT, LOOKING_TEXT, lookUpFeature } from '../../src/connect/lookUp.js';
+import { ANSWERED_TEXT, CLOSED_TEXT, FAILED_TEXT, LOOKING_TEXT, lookUpFeature } from '../../src/chat/lookUp.js';
 import { openCalendarSource, openMailSource } from '../../src/connect/sources.js';
 import { loadTaskTools, type FeatureDeps, type Features } from '../../src/base/feature.js';
 import { createTurnRunner } from '../../src/chat/turn.js';

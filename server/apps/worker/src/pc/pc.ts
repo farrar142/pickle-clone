@@ -1,17 +1,16 @@
-import { openCardView, PC_NOT_DONE_TEXT, PC_STOPPED_TEXT } from '@pickle/protocol';
+import { openCardView } from '@pickle/protocol';
 /** 내 PC 에서 하는 도구(명세 08 §7·§12): PC 고르기, 꺼짐 기다림, 명령 승인, 명령 기록, 파일 보관. */
 import { randomUUID } from 'node:crypto';
 import { and, asc, count, eq, gte, lt, or, sql } from 'drizzle-orm';
 import type { Redis } from 'ioredis';
 import { isPcOnlyToolName, opensWebAddress, PC_OPEN_URL_TEXT, parseTakeoverInput, REQUEST_TAKEOVER, strictAutonomy, USE_PC, type AgentCall, type PcTabsSupport } from '@pickle/agent';
 import { stepLabel, type ToolOutcome } from '@pickle/computer';
-import { nextOutside, artifacts, cards, messages, pcCommands, permissionRequests, pickles, tasks, taskSteps, type Db, type DbExecutor, type PcWaitData } from '@pickle/db';
+import { nextOutside, artifacts, cards, messages, pcCommands, permissionRequests, pickles, tasks, taskSteps, type Db, type PcWaitData } from '@pickle/db';
 import { announcePermissionAnswer, applyPermissionAnswerTx, patchCardTx, pcOnlineKey, postMessage, publishEnvelope, recordArtifact, type Envelope } from '@pickle/events';
 import { appId, checkPcInput, isPcTool, isScreenTool, PC_LEVELS, PC_LIMITS, type PcApproval, type PcCall, type PcDirectory, type PcInput, type PcLevel, type PcReply, type PcSummary, type PcToolName, isOlderVersion, type ScreenCard } from '@pickle/pc-protocol';
 import { artifactKey, sanitizeFileName, type ObjectStore } from '@pickle/storage';
 import { markTask } from '../base/marks.js';
-import type { Handoff } from '../run/task.js';
-import type { PcStop } from '../base/texts.js';
+import type { Handoff } from '../task/handoff.js';
 
 import { isTerminal, type TaskStatus } from '../task/taskState.js';
 
@@ -357,26 +356,6 @@ export async function sweepPcCommands(db: Db, now: Date): Promise<void> {
 export async function releasePc(db: Db, pc: PcDeps, taskId: string): Promise<void> {
   const [task] = await db.select({ userId: tasks.userId, pcId: tasks.pcId, status: tasks.status }).from(tasks).where(eq(tasks.id, taskId));
   if (task?.pcId && isTerminal(task.status as TaskStatus)) await pc.directory.release(task.userId, task.pcId, taskId);
-}
-
-/** 그만둔 일이 PC 에서 어디까지 갔는지. PC 에 시킨 일이 아니면 undefined. */
-export async function pcStopOf(db: DbExecutor, taskId: string): Promise<PcStop | undefined> {
-  const [task] = await db.select({ pcTask: tasks.pcTask, pcId: tasks.pcId }).from(tasks).where(eq(tasks.id, taskId));
-  if (!task?.pcTask && !task?.pcId) return undefined;
-  const rows = await db.select({ outcome: pcCommands.outcome }).from(pcCommands).where(eq(pcCommands.taskId, taskId));
-  if (rows.some((r) => r.outcome === 'stopped')) return 'stopped';
-  if (rows.some((r) => r.outcome === 'unknown')) return 'unknown';
-  return rows.some((r) => r.outcome === 'ran' || r.outcome === 'approved' || r.outcome === 'failed') ? 'ran' : 'none';
-}
-
-/**
- * 내 PC 작업이 하지 않고 끝날 때 카드·푸시가 쓰는 말. PC 작업이 아니면 undefined(「그만뒀어요」 그대로).
- * [stoppedByUser] 는 「멈추기」로 끝낸 것: 이미 돌았으면 「멈췄어요」, 허락하지 않아 끝났으면 「하지 않았어요」.
- */
-export async function pcEndedText(db: DbExecutor, taskId: string, stoppedByUser: boolean, acted = false): Promise<string | undefined> {
-  const stop = await pcStopOf(db, taskId);
-  if (stop === undefined) return undefined;
-  return stop === 'stopped' || stop === 'unknown' || (stoppedByUser && (acted || stop === 'ran')) ? PC_STOPPED_TEXT : PC_NOT_DONE_TEXT;
 }
 
 /** 손 떼기가 오래 안 잡히면 「지금 이어서」를 더한다. 눌러도 PC 가 입력을 보면 다시 기다린다. */

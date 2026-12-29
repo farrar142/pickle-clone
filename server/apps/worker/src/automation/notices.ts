@@ -1,11 +1,12 @@
 // 자동화의 알림(명세 11 §11): 신호의 말풍선과 폰 알림, 하루 20번을 넘은 것의 묶음, 밤사이 모은 것의 8시 알림.
 // 밤에 울리지 않는 판정은 여기가 아니라 관문(`gate.ts`)이 한다.
 import { and, asc, eq, gt, inArray, isNull, like, lt, ne, sql } from 'drizzle-orm';
-import { automationEvents, automations, automationUsage, heldNotices, messages, permissionRequests, scheduleRuns, schedules, users, type DbExecutor } from '@pickle/db';
+import { automationEvents, automations, automationUsage, heldNotices, messages, scheduleRuns, schedules, type DbExecutor } from '@pickle/db';
 import { lockScheduleOwner, postMessageTx, publishEnvelope, UNFINISHED_RUNS, type NewMessage } from '@pickle/events';
 import { wallTime, type AutomationTrigger } from '@pickle/protocol';
 import type { FeatureDeps, WorkerFeature } from '../base/feature.js';
 import { markColumns, NO_MARKS, readNow } from '../base/marks.js';
+import { takeHeld } from '../notify/heldNotices.js';
 import { inBriefingWindow, isQuiet, isTimed, ringsAtNight } from '../notify/quiet.js';
 
 export const DAILY_NOTICE_MAX = 20;
@@ -13,7 +14,6 @@ export const BUNDLE_LINES = 10;
 export const BUNDLING_TEXT = `오늘 자동화 알림이 ${DAILY_NOTICE_MAX}번을 넘었어요. 다음 알림부터는 한 시간에 한 번 모아 알려 드려요.`;
 export const AUTOMATION_PUSH_TITLE = '자동화 알림이 있어요';
 export const heldPushTitle = (n: number) => `밤사이 알려 드릴 일이 ${n}건 있어요`;
-export const heldBriefingLine = (n: number) => `밤사이 자동화가 알려 드린 것 ${n}건이 위에 있어요`;
 const HOUR = 3_600_000;
 
 const localDay = (at: Date, timeZone: string) => wallTime(at, timeZone).toISOString().slice(0, 10);
@@ -92,23 +92,6 @@ async function flushBundles(deps: FeatureDeps): Promise<void> {
     if (out.env) await publishEnvelope(deps.redis, userId, out.env);
     if (out.ring) await deps.push.sendNotice?.(userId, { type: 'schedule', scheduleId: out.ring, title: AUTOMATION_PUSH_TITLE });
   }
-}
-
-/**
- * 모은 것을 비우고 아직 알릴 것의 수와 그 자동화 하나를 돌려준다. 앱이 채팅을 띄운 뒤에 생긴 것만 세고, 이미 답한 물음은 뺀다.
- * 부르는 쪽이 사용자 잠금을 잡는다.
- */
-export async function takeHeld(tx: DbExecutor, userId: string): Promise<{ count: number; automationId: string | null }> {
-  const [u] = await tx.select({ seen: users.chatSeenAt }).from(users).where(eq(users.id, userId));
-  const taken = await tx.delete(heldNotices).where(eq(heldNotices.userId, userId)).returning();
-  const unseen = taken.filter((n) => !u?.seen || n.createdAt > u.seen);
-  const asked = unseen.filter((n) => n.kind === 'request').map((n) => n.refId);
-  const open = asked.length === 0 ? [] : await tx.select({ id: permissionRequests.id }).from(permissionRequests).where(and(inArray(permissionRequests.id, asked), eq(permissionRequests.status, 'open')));
-  const count = unseen.length - asked.length + open.length;
-  if (count === 0) return { count, automationId: null };
-  // 알림의 `scheduleId` 자리에 넣을 자동화. 앱은 그 값이 비면 알림을 버린다.
-  const [a] = await tx.select({ id: automations.id }).from(automations).where(eq(automations.userId, userId)).orderBy(sql`${automations.deletedAt} IS NOT NULL`, asc(automations.createdAt)).limit(1);
-  return { count, automationId: a?.id ?? null };
 }
 
 /** 오늘 08:00~08:10 에 갈 브리핑이 아직 안 갔다. */

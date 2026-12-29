@@ -3,14 +3,14 @@ import { isDeepStrictEqual } from 'node:util';
 import { and, eq, inArray, lte, ne, or, sql } from 'drizzle-orm';
 import { connections, pendingActions, users } from '@pickle/db';
 import { conditionText, createAutomation, listAutomations, postMessage, ScheduleError, triggerOf, type AutomationRecord, type NewAutomation } from '@pickle/events';
+import type { PendingAutomation } from '../connect/reconnect.js';
 import { automationCondition, CHECK_EVERY, checkEveryText, cycleRunsPerDay, type AutomationTrigger, type ConnectProvider, type MailTopic } from '@pickle/protocol';
 import { askedTopics } from '../connect/mask.js';
 import type { FeatureDeps } from '../base/feature.js';
 import { COMPUTER_RUNS_PER_DAY } from '../schedule/taskRun.js';
 import { logFailure } from '@pickle/agent';
 
-/** 연결 카드에 맡겨 둔 부탁. 사용자의 말에서 이미 확인한 것만 담고 `until` 이 지나면 버린다. */
-export type PendingAutomation = Omit<NewAutomation, 'userId' | 'title'> & { until: string; saidEveryMs?: number };
+export type { PendingAutomation };
 export const PENDING_KEEP_MS = 24 * 60 * 60_000;
 
 export const timeZoneOf = async (deps: FeatureDeps, userId: string): Promise<string> =>

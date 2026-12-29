@@ -9,7 +9,7 @@ import { itemBindBytes } from '@pickle/vault';
 import { FakeSecretVault, fakeRecord } from '@pickle/vault/testing';
 import { DEV_IMAP_ACCOUNT, startDevImap, type DevImap } from '../../../api/src/dev/devImap.js';
 import { linkFeature } from '../../src/automation/link.js';
-import { answerLookUp } from '../../src/connect/lookUp.js';
+import { answerLookUp } from '../../src/chat/lookUp.js';
 import type { FeatureDeps } from '../../src/base/feature.js';
 import { checkReplyFeature, REPLIED_PUSH_TITLE, takeReplyMark } from '../../src/schedule/checkReply.js';
 import { sweepSchedules } from '../../src/schedule/engine.js';

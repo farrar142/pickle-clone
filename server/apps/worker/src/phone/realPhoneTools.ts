@@ -56,7 +56,7 @@ import { ITEMS_MAX } from './realRules.js';
 import { scheduleCall, WHEN_ERROR, whenOf } from './scheduledCall.js';
 import type { StoredCall } from '../schedule/storedCall.js';
 import type { ChatToolContext, ChatToolResult, ChatTools, FeatureDeps, TaskTools } from '../base/feature.js';
-import type { Handoff } from '../run/task.js';
+import type { Handoff, PhoneLookup, PhoneRequestValues } from '../task/handoff.js';
 import { transitionTask } from '../task/taskState.js';
 import { taskFailedText } from '../base/texts.js';
 import type { CallFeatureOptions } from './feature.js';
@@ -94,30 +94,7 @@ const LIMITS = { label: 30, purpose: 100, disclose: 5, discloseItem: 40, name: 2
 const KINDS: readonly PhoneCallKind[] = ['book', 'change', 'cancel', 'ask', 'tell'];
 const RECENT_MS = 24 * 60 * 60_000;
 
-type Existing = { date?: string; time?: string; name?: string };
-
 const REPEAT_TEXT = '날짜가 있는 전화는 되풀이로 걸 수 없어요. 되풀이는 묻거나 전하는 전화만 돼요.';
-
-/** 카드에 붙는 처음 부탁의 값. */
-export interface PhoneRequestValues {
-  kind: PhoneCallKind;
-  label: string;
-  purpose: string;
-  terms: PhoneTerms;
-  existing: Existing | null;
-  disclose: string[];
-  /** 내 번호를 남겨 달라고 했다. 말하는 것은 카드의 스위치를 켠 때만이다. */
-  leaveNumber: boolean;
-  shareNumber: boolean;
-}
-
-/** 번호 찾기 작업이 `tasks.handoff` 에 들고 가는 것. */
-export interface PhoneLookup {
-  request: PhoneRequestValues;
-  fromCallId: string | null;
-  /** 정한 때에 찾는 번호. 열린 같은 카드는 닫고 새로 올린다. */
-  replace?: boolean;
-}
 
 interface FoundNumber {
   number: string;
