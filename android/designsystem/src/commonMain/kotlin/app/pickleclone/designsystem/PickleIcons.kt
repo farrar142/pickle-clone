@@ -14,6 +14,7 @@ import app.pickleclone.designsystem.resources.ic_speaker
 import app.pickleclone.designsystem.resources.ic_chevron_right
 import app.pickleclone.designsystem.resources.ic_close
 import app.pickleclone.designsystem.resources.ic_delete
+import app.pickleclone.designsystem.resources.ic_copy
 import app.pickleclone.designsystem.resources.ic_download
 import app.pickleclone.designsystem.resources.ic_edit_note
 import app.pickleclone.designsystem.resources.ic_file
@@ -62,6 +63,7 @@ object PickleIcons {
     val ArrowBack = Res.drawable.ic_arrow_back
     val Share = Res.drawable.ic_share
     val Download = Res.drawable.ic_download
+    val Copy = Res.drawable.ic_copy
     val Delete = Res.drawable.ic_delete
     val Search = Res.drawable.ic_search
     val Web = Res.drawable.ic_language

@@ -773,6 +773,17 @@ class ChatEngineTest {
     }
 
     @Test
+    fun 지운_파일의_카드_말풍선도_지운_것으로_바뀐다() = wait {
+        history = """{"messages":[{"id":"m1","seq":7,"role":"pickle","kind":"file","body":{"artifactId":"art-9","name":"정리.md"},"createdAt":"t"}],"lastEventId":7}"""
+        engine.start()
+        val c = transport.next()
+        c.hello(7)
+        c.say("""{"id":8,"type":"artifact.deleted","ts":"t","payload":{"artifactId":"art-9"}}""")
+        until { it.items.single().body["deleted"]?.toString() == "true" }
+        Unit
+    }
+
+    @Test
     fun 옛_구간은_따로_두고_양쪽으로_넘기며_보내면_최신으로_돌아온다() = wait {
         history = page((71..120).map(::message))
         fun window(range: IntRange, older: Boolean, newer: Boolean) = MockResponse().setBody(

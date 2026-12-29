@@ -1,6 +1,6 @@
-import { and, eq, isNotNull, isNull, not, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNotNull, isNull, not, or, sql } from 'drizzle-orm';
 import type { FastifyInstance, FastifyReply } from 'fastify';
-import { artifacts } from '@pickle/db';
+import { artifacts, messages } from '@pickle/db';
 import { toWireArtifact } from '@pickle/events';
 import type { AppContext } from '../app.js';
 import { requireAuth } from '../auth.js';
@@ -68,8 +68,27 @@ export function registerArtifactRoutes(app: FastifyInstance, ctx: AppContext): v
       .limit(take + 1);
     const page = rows.slice(0, take);
     const last = page.at(-1);
-    return { items: page.map((r) => toWireArtifact(r.row)), next: rows.length > take && last ? encodeCursor(last.ts, last.row.id) : null };
+    const seqs = await messageSeqs(req.auth!.userId, page.map((r) => r.row));
+    const items = page.map((r) => ({ ...toWireArtifact(r.row), ...(seqs.has(r.row.id) ? { messageSeq: seqs.get(r.row.id)! } : {}) }));
+    return { items, next: rows.length > take && last ? encodeCursor(last.ts, last.row.id) : null };
   });
+
+  /** 「채팅에서 보기」가 찾아갈 말: 첨부는 붙은 말, 피클이 만든 파일은 그 파일 카드. */
+  async function messageSeqs(userId: string, rows: Row[]): Promise<Map<string, number>> {
+    if (rows.length === 0) return new Map();
+    const card = sql<string | null>`case when ${messages.kind} = 'file' then ${messages.body} ->> 'artifactId' end`;
+    const said = rows.flatMap((r) => (r.messageId ? [r.messageId] : []));
+    const found = await db
+      .select({ id: messages.id, seq: messages.seq, card })
+      .from(messages)
+      .where(and(eq(messages.userId, userId), or(said.length > 0 ? inArray(messages.id, said) : undefined, inArray(card, rows.map((r) => r.id)))));
+    const bySaid = new Map(found.map((m) => [m.id, m.seq]));
+    const byCard = new Map(found.flatMap((m) => (m.card ? [[m.card, m.seq] as const] : [])));
+    return new Map(rows.flatMap((r) => {
+      const seq = r.messageId ? bySaid.get(r.messageId) : byCard.get(r.id);
+      return seq == null ? [] : [[r.id, seq] as const];
+    }));
+  }
 
   async function owned(userId: string, id: string): Promise<Row | null> {
     if (!UUID.test(id)) return null;

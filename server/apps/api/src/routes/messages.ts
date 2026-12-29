@@ -14,10 +14,12 @@ export function registerMessageRoutes(app: FastifyInstance, ctx: AppContext): vo
   const { db, now } = ctx;
 
   const attached = (m: typeof messages.$inferSelect) => (m.body as { attachments?: Array<{ artifactId: string }> }).attachments ?? [];
+  /** 피클이 만든 파일 카드(`kind: file`)가 가리키는 파일. */
+  const made = (m: typeof messages.$inferSelect) => (m.kind === 'file' ? String((m.body as { artifactId?: unknown }).artifactId) : null);
 
   // 지운 첨부는 말풍선에 「지운 파일」로 보인다. 말의 본문은 그대로 두고 내줄 때 표시한다.
   async function deletedAttachments(userId: string, rows: Array<typeof messages.$inferSelect>): Promise<Set<string>> {
-    const ids = rows.flatMap((m) => attached(m).map((f) => f.artifactId));
+    const ids = rows.flatMap((m) => [...attached(m).map((f) => f.artifactId), ...(made(m) ? [made(m)!] : [])]).filter((id) => UUID.test(id));
     if (ids.length === 0) return new Set();
     const found = await db.select({ id: artifacts.id }).from(artifacts).where(and(eq(artifacts.userId, userId), inArray(artifacts.id, ids), isNotNull(artifacts.deletedAt)));
     return new Set(found.map((r) => r.id));
@@ -32,6 +34,8 @@ export function registerMessageRoutes(app: FastifyInstance, ctx: AppContext): vo
       const w = toWireMessage(m);
       const snap = m.kind === 'card' ? snaps.get(cardId(m)) : undefined;
       if (snap) return { ...w, body: { ...w.body, state: snap.state, eventSeq: snap.eventSeq } };
+      const file = made(m);
+      if (file && gone.has(file)) return { ...w, body: { ...w.body, deleted: true } };
       const files = attached(m);
       if (!files.some((f) => gone.has(f.artifactId))) return w;
       return { ...w, body: { ...w.body, attachments: files.map((f) => (gone.has(f.artifactId) ? { ...f, deleted: true } : f)) } };
