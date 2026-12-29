@@ -1,0 +1,22 @@
+<resources>
+    <string name="notify_all">모든 알림</string>
+    <string name="notify_all_off_title">모든 알림을 끌까요?</string>
+    <string name="notify_all_off_message">허락을 묻는 것과 대행 전화 중의 물음도 알리지 않아요. 시간이 지나면 작업이 그만둘 수 있어요.</string>
+    <string name="notify_all_off">끄기</string>
+    <string name="report_bad_answer">답이 이상함</string>
+    <string name="report_kind">종류</string>
+    <string name="report_kind_chat">채팅</string>
+    <string name="report_kind_voice">음성·아바타</string>
+    <string name="report_kind_apps">연결된 앱</string>
+    <string name="report_kind_friends">친구·다른 피클</string>
+    <string name="report_kind_privacy">개인정보·공개 범위</string>
+    <string name="report_kind_account">계정</string>
+    <string name="report_kind_other">기타</string>
+    <string name="report_body">설명</string>
+    <string name="report_body_help">어떻게 했는지, 무엇을 기대했는지, 실제로 무엇이 됐는지 10자 이상 적어 주세요.</string>
+    <string name="report_attach">이 글 함께 보내기</string>
+    <string name="report_send">보내기</string>
+    <string name="report_sent">보냈어요</string>
+    <string name="report_failed">보내지 못했어요</string>
+    <string name="report_limit">신고는 하루에 5건까지 보낼 수 있어요</string>
+</resources>

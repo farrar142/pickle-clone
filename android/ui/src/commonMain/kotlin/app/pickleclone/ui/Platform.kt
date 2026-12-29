@@ -14,5 +14,8 @@ internal expect fun regionName(code: String): String
 /** 켜진 뒤로 흐른 시간(밀리초). 잠든 시간도 센다. */
 internal expect fun elapsedMillis(): Long
 
+/** 문제 신고에 함께 보내는 OS 이름과 판. */
+internal expect fun osName(): String
+
 /** 양옆 [edge] 픽셀까지 시스템의 뒤로 밀기를 받지 않는다. */
 internal expect fun Modifier.excludeSideGestures(edge: Float): Modifier

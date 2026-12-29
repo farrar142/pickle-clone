@@ -65,13 +65,25 @@ data class MeUser(
 data class MePickle(val name: String? = null, val autonomy: String? = null, val readyAt: String? = null, val speechStyle: String? = null)
 
 @Serializable
-data class MeSettings(val notifyTaskDone: Boolean = true, val notifyPeer: Boolean? = null)
+/** `notifyAll` 이 null 이면 전체 끄기와 문제 신고가 없는 옛 서버다. */
+data class MeSettings(val notifyTaskDone: Boolean = true, val notifyPeer: Boolean? = null, val notifyAll: Boolean? = null)
 
 @Serializable
 data class MeResponse(val user: MeUser, val pickle: MePickle? = null, val onboardingStep: String, val settings: MeSettings = MeSettings(), val feedbackEmail: String? = null)
 
 @Serializable
-data class NotificationSettings(val taskDone: Boolean? = null, val peer: Boolean? = null)
+data class NotificationSettings(val taskDone: Boolean? = null, val peer: Boolean? = null, val all: Boolean? = null)
+
+/** `POST /v1/reports`. `messageText` 는 말풍선에서 열고 체크한 때만 채운다. */
+@Serializable
+data class ReportRequest(
+    val kind: String,
+    val body: String,
+    val messageText: String? = null,
+    val appVersion: String? = null,
+    val os: String? = null,
+    val model: String? = null,
+)
 
 @Serializable
 data class AutonomyRequest(val autonomy: String)

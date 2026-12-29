@@ -211,6 +211,7 @@ internal fun MessageRow(item: ChatItem, state: ChatState, cards: CardsUi, onChoo
             .widthIn(max = PickleTheme.sizes.bubbleMaxWidth)
             .background(bg, if (mine) PickleTheme.shapes.bubbleMine else PickleTheme.shapes.bubbleAgent)
             .padding(horizontal = PickleTheme.spacing.lg, vertical = PickleTheme.spacing.md)
+            .reportAnswer(item.text.orEmpty(), own = mine || item.external)
         if (files.isNotEmpty()) AttachmentBubble(files)
         if (!item.text.isNullOrBlank()) {
             if (mine || item.external) Text(item.text.orEmpty(), modifier = bubble, style = MaterialTheme.typography.bodyMedium, color = fg)
