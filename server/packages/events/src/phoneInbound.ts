@@ -1,6 +1,6 @@
 // 걸어 온 전화의 받기·주인 찾기·지우기(명세 14 §9). 상대의 말은 남의 말로만 다룬다.
 import { randomUUID } from 'node:crypto';
-import { and, count, desc, eq, gte, inArray, isNotNull, isNull, ne, notInArray, or, sql, type SQL } from 'drizzle-orm';
+import { and, count, desc, eq, gte, inArray, isNotNull, isNull, notInArray, or, sql, type SQL } from 'drizzle-orm';
 import { calls, events, messages, phoneCalls, phoneInbound, phoneInboundLines, phoneUsage, type DbExecutor } from '@pickle/db';
 import { INBOUND_LIMITS, phoneBillingPeriod, realPhoneDayStart, voiceFull, type PhonePlanSettings, type VoiceSlots } from '@pickle/protocol';
 import { closeCall, lockCallSlots, openCalls, type CallDeps } from './calls.js';
