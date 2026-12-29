@@ -195,6 +195,21 @@ def test_sessions_over_the_limit_get_429():
     run(scenario)
 
 
+def test_dictation_takes_at_most_two_slots():
+    async def scenario(g):
+        async with g.listen("dict:1") as one, g.listen("dict:2") as two:
+            await one.receive_json()
+            await two.receive_json()
+            with pytest.raises(WSServerHandshakeError) as refused:
+                await g.listen("dict:3")
+            assert refused.value.status == 429
+            # 남은 자리는 통화가 쓴다.
+            async with g.listen("call-1") as call:
+                assert await call.receive_json() == {"type": "ready"}
+
+    run(scenario, max_sessions=4)
+
+
 def test_the_slot_is_free_once_the_client_sees_the_call_end(monkeypatch):
     close = web.WebSocketResponse.close
     hold = []

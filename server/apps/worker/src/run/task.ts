@@ -11,6 +11,7 @@ import { STARTING_LABEL } from '@pickle/core/base/texts.js';
 import { pendingInterrupt, takeCancel, type ResumeQueue } from '@pickle/core/task/interrupt.js';
 import { transitionTask } from '@pickle/core/task/taskState.js';
 import { loadTaskTools, type Features } from '@pickle/core/base/feature.js';
+import type { FileExtractor } from '@pickle/core/base/fileExtractor.js';
 import { isResumable, markReleased, type PermissionLimits } from '@pickle/core/task/permission.js';
 import { releasePc, type PcDeps } from '../pc/pc.js';
 import { discardOneTime } from '../purchase/vaultFill.js';
@@ -42,6 +43,8 @@ export interface TaskDeps {
   computer: ComputerProvider;
   /** 결과 md 를 보관할 객체 저장소. 없으면 결과 파일은 보관하지 않는다(답 말풍선만). */
   store?: ObjectStore;
+  /** PDF·문서·zip 을 여는 곳(명세 15 §3.6). 없으면 사진만 연다. */
+  extractor?: FileExtractor;
   /** 이 시간 안에 모델 호출·도구 실행 하나가 끝나지 않으면 멈춘 것(기본 5분). 시험에서 당긴다. */
   stallMs?: number;
   /** 컴퓨터를 내리기 전 로그인 상태 저장 한도(기본 5초). */

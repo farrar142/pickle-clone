@@ -270,6 +270,12 @@ describe('적어 준 번호', () => {
     const userId = await newUser();
     await say(userId, '치과 02-345-6789 예약 전화해 줘', { ...book, number: '023456789' }, features, `call:${crypto.randomUUID()}:1`);
     await say(userId, '치과 예약 전화해 줘', { ...book, number: '029999999' });
+    // 첨부 속 번호: 사용자가 친 글이 아니다.
+    const attachments = [{ artifactId: crypto.randomUUID(), name: '치과 02-999-9999.jpg', mime: 'image/jpeg', size: 1 }];
+    next = [{ id: crypto.randomUUID(), name: 'phone_call', input: { ...book, number: '029999999' } }];
+    const sent = await postMessage(e.t.db, e.redis, { userId, role: 'user', kind: 'text', body: { text: '여기 적힌 번호로 걸어 줘', attachments }, clientId: crypto.randomUUID() });
+    await e.t.db.update(messages).set({ createdAt: clock }).where(eq(messages.id, sent.message.id));
+    await createTurnRunner(scripted.router, { features })({ db: e.t.db, redis: e.redis }, userId, sent.message.id);
     await say(userId, '119에 전화해 줘', { ...book, kind: 'tell', contact: '119', number: '119' });
     expect(await lastText(userId)).toBe('긴급 전화는 대신 걸 수 없어요. 바로 119에 직접 전화해 주세요.');
     expect(await phones(userId)).toEqual([]);

@@ -3,10 +3,6 @@ import { bearer, createHarness, newSession, type Harness, type Session } from '.
 
 /** 명세 15 의 아직 만들지 않은 길. 단위를 만들 때 자기 묶음을 지운다. */
 const UNBUILT = [
-  // D
-  'POST /v1/dictation/session',
-  'POST /v1/dictation',
-
   // C
   'POST /v1/device-requests/x',
 

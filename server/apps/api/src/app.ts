@@ -52,7 +52,7 @@ import { registerSettingsRoutes } from './routes/settings.js';
 import { registerVaultRoutes } from './routes/vault.js';
 import { registerWsRoutes } from './routes/ws.js';
 import { registerAttachmentRoutes } from './routes/attachments.js';
-import { registerDictationRoutes } from './routes/dictation.js';
+import { registerDictationRoutes, type DictationDeps } from './routes/dictation.js';
 import { registerPhonebookRoutes } from './routes/phonebook.js';
 import { registerDeviceRequestRoutes } from './routes/deviceRequests.js';
 import { registerDeviceCalendarRoutes } from './routes/deviceCalendar.js';
@@ -127,6 +127,8 @@ export interface AppDeps {
   /** 방·게이트웨이. 없으면 통화를 만들 수 없다. */
   rooms?: RoomService;
   voiceGateway?: VoiceGateway;
+  /** 받아쓰기의 음성 게이트웨이. 없으면 앱은 기기 음성 인식을 쓴다. */
+  dictation?: DictationDeps;
   /** `voice`·`phone` 큐 생산자. 없으면 버린다. */
   voiceQueue?: VoiceQueue;
   phoneQueue?: Pick<Queues['phone'], 'add'>;
@@ -172,6 +174,7 @@ export interface AppContext {
   phoneContent: PhoneContentCheck;
   rooms: RoomService | null;
   voiceGateway: VoiceGateway | null;
+  dictation: DictationDeps | null;
   voiceQueue: VoiceQueue;
   phoneQueue: Pick<Queues['phone'], 'add'>;
   noticeQueue: Pick<Queues['notice'], 'add'>;
@@ -208,6 +211,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     phoneContent: deps.phoneContent ?? (async () => Promise.reject(new Error('전화 내용 분류가 없다'))),
     rooms: deps.rooms ?? null,
     voiceGateway: deps.voiceGateway ?? null,
+    dictation: deps.dictation ?? null,
     voiceQueue: deps.voiceQueue ?? { add: async () => undefined as never },
     phoneQueue: deps.phoneQueue ?? { add: async () => undefined as never },
     noticeQueue: deps.noticeQueue ?? { add: async () => undefined as never },

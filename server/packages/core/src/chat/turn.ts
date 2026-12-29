@@ -51,6 +51,7 @@ import {
   OPEN_SCREEN,
   appScreenToolSet,
   toolResultMessage,
+  ATTACHMENT_GUIDE,
   type HistoryItem,
   type ModelRouter,
 } from '@pickle/agent';
@@ -58,6 +59,8 @@ import { PERMISSION_CARD_REF, TAKEOVER_CARD_REF, TASK_CARD_REF, VAULT_CARD_REF, 
 import type { VaultCardState } from '@pickle/vault';
 import { clearPending, createTaskCard, hasOpenPhoneCard, markPending, patchCard, postMessage, publishStatus, STATUS_TTL_SECONDS, waitNonePending, type PeerDeps, type PermissionCardState, type TaskCardState } from '@pickle/events';
 import type { ChatDeps } from './chat.js';
+import { attachmentSession, seesOf, withAttachments, withoutAttachmentFiles, type AttachmentDeps } from './attachmentContent.js';
+import { readNow } from '../base/marks.js';
 import { confirmedAppointments } from '../base/appointments.js';
 import { peerRecords } from '../peer/history.js';
 import { peerState, runPeerTools } from '../peer/turn.js';
@@ -135,6 +138,8 @@ export interface TurnOptions {
   peer?: PeerDeps;
   /** 여섯째 조각 기능의 도구. */
   features?: Features;
+  /** 첨부를 모델에 싣고 다시 여는 데 쓴다(명세 15 §3.4). 없으면 이름 줄만 싣는다. */
+  files?: Omit<AttachmentDeps, 'db'>;
 }
 
 
@@ -181,7 +186,9 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
       .limit(1);
     if (latest && latest.id !== messageId) return;
 
-    const { router, provider } = pickRouter(shared, userId);
+    const picked = pickRouter(shared, userId);
+    const { provider } = picked;
+    let { router } = picked;
     // 통화가 답을 기다리는 동안 온 말은 그 물음의 답으로 먼저 본다. 버튼·통화의 말풍선은 아니다.
     // 글 없이 첨부만 보낸 말은 물음의 답이 아니다.
     if ((m.body as { text?: string }).text && !/^(choice|perm|call):/.test(m.clientId ?? '')) {
@@ -246,6 +253,12 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
         const active = await activeTasks(deps, userId);
         let modelMessages: ModelMessage[] = toModelMessages(await historyOf(deps, view.rows));
         const historyLength = modelMessages.length;
+        // 첨부의 내용은 모델 호출에만 붙인다. 이력에는 이름 줄만 남는다(명세 15 §3.4).
+        const attachments = opts.files ? await attachmentSession({ db, ...opts.files }, userId, seesOf(router, shared, provider)) : null;
+        const attached = attachments ? await attachments.load(view.pending) : { parts: [], content: false };
+        /** 첨부의 내용이 실린 호출은 다른 공급자로 넘기지 않는다. */
+        const keepProvider = () => void (router = shared.use?.(provider, userId, { noOverflow: true }) ?? router);
+        if (attached.content) keepProvider();
         marks = joinMarks(await historyMarks(db, view.rows), state.marks);
         /** 이번 말보다 앞의 주인 말(받는 사람 검사가 함께 본다). */
         const before = view.rows.findLast((r) => r.role === 'user' && r.kind === 'text' && !saidIds.includes(r.id) && !r.clientId?.startsWith('perm:') && !r.clientId?.startsWith('choice:') && !isCallBubble(r));
@@ -253,7 +266,7 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
         const spokenFor: RoundResult[] = [];
         // 인사·감사로는 새 작업을 만들지 않는다(#299).
         const smallTalk = isSmallTalk(pendingText);
-        const baseTools = { ...(opts.computerQueue && !smallTalk ? { ...computerToolSet(), ...permissionToolSet(), ...(opts.vault ? vaultTurnToolSet() : {}), ...(opts.isPcUser?.(userId) ? usePcToolSet() : {}) } : {}), ...settingToolSet(), ...speechStyleToolSet(), ...appScreenToolSet(screenOptions()) };
+        const baseTools = { ...(opts.computerQueue && !smallTalk ? { ...computerToolSet(), ...permissionToolSet(), ...(opts.vault ? vaultTurnToolSet() : {}), ...(opts.isPcUser?.(userId) ? usePcToolSet() : {}) } : {}), ...settingToolSet(), ...speechStyleToolSet(), ...appScreenToolSet(screenOptions()), ...attachments?.tools };
         let said = '';
         let settingsRun = false;
         let watching = false;
@@ -292,8 +305,8 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
           const notes = [...(feature.running ? [`켜 둔 것: ${feature.running.join(', ') || '없음'}`] : []), ...(askedCard ? [(await hasOpenPhoneCard(db, userId)) ? CARD_MISSED_NOTE : NO_OPEN_CARD_NOTE] : []), ...(askedChange ? [CHANGE_MISSED_NOTE] : [])];
           const step = await runAgentStep({
             router,
-            system: buildSystemPrompt({ ...(opts.peer ? { peer } : {}), appointments, userName: u.name ?? '사용자', pickleName: state.pickleName, speechStyle: state.speechStyle, activeTasks: active, computer: opts.computerQueue !== undefined, autonomy: state.autonomy, rules: state.rules, records: state.records, addresses: state.addresses, done: await doneWork(db, userId), settingTools: true, waiting: state.waiting, running, lateAnswers, connected: feature.connected, guides: feature.guides, ...(opts.vault ? { vault: { secrets: await vaultSecrets(db, userId), turn: opts.computerQueue !== undefined } } : {}) }),
-            messages: modelMessages,
+            system: buildSystemPrompt({ ...(opts.peer ? { peer } : {}), appointments, userName: u.name ?? '사용자', pickleName: state.pickleName, speechStyle: state.speechStyle, activeTasks: active, computer: opts.computerQueue !== undefined, autonomy: state.autonomy, rules: state.rules, records: state.records, addresses: state.addresses, done: await doneWork(db, userId), settingTools: true, waiting: state.waiting, running, lateAnswers, connected: feature.connected, guides: [...feature.guides, ...(attachments ? [ATTACHMENT_GUIDE] : [])], ...(opts.vault ? { vault: { secrets: await vaultSecrets(db, userId), turn: opts.computerQueue !== undefined } } : {}) }),
+            messages: withAttachments(modelMessages, historyLength - 1, attached.parts),
             tools: { ...baseTools, ...peerTools, ...(ahead ? without(feature.tools, LOOK_UP) : feature.tools), ...(movable ? cardToolSet() : {}) },
             abortSignal: deadline,
             now: opts.now?.() ?? new Date(),
@@ -335,6 +348,14 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
             cancelled ||= cardOutcome.cancelled;
             await markAlso(db, messageId, saidIds);
           }
+          const attachmentResults = [];
+          for (const c of step.calls.filter((c) => attachments?.has(c.name))) attachmentResults.push(await attachments!.run(c));
+          if (attachmentResults.length > 0) {
+            // 파일 이름·내용은 바깥 글이다(명세 15 §4).
+            marks = joinMarks(marks, await readNow(db));
+            Object.assign(toolMarks, marks);
+            keepProvider();
+          }
           const places = appointments.flatMap((a) => a.place ?? []);
           const settingResults = [
             ...(await runSettingTools({ db, redis, userId, messageId, userText: quotable, places, marks }, settingCalls)),
@@ -371,7 +392,7 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
           changed ||= [...peerResults, ...featureResults].some((r) => r.ok && r.call.name !== LOOK_UP && r.call.name !== SHOW_SCHEDULED);
           spokenFor.push(...[...peerResults, ...featureResults].map((r) => ({ ...r, round: n })));
           spokenFor.push(...blocked.map((r) => ({ ...r, round: n })));
-          const results = [...cardOutcome.results, ...settingResults, ...peerResults, ...featureResults, ...blocked];
+          const results = [...cardOutcome.results, ...settingResults, ...peerResults, ...featureResults, ...blocked, ...attachmentResults];
           // 첫 응답의 처리가 끝났다: 잡아 둔 버튼 답을 놓아 주고, 그 답이 확정된 뒤의 상태를 본다.
           if (!released) {
             released = true;
@@ -390,11 +411,11 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
           if (cardOutcome.refused) await post({ text: cardOutcome.refused });
           if (calls.length > 0 && opts.computerQueue) {
             // 첫 컴퓨터 도구 호출: 대화 차례는 여기서 끝나고 작업이 이어받는다.
-            const turnMessages = [...modelMessages, ...responses];
+            const turnMessages = withoutAttachmentFiles([...modelMessages, ...responses]);
             const wide = await answeringView(db, m, HANDOFF_HISTORY_LIMIT);
             const handed = [...toModelMessages(await historyOf(deps, wide.rows)), ...turnMessages.slice(historyLength)];
             marks = joinMarks(marks, await historyMarks(db, wide.rows));
-            await handOff(deps, opts.computerQueue, router, { userId, messageId, userText, deadline, leadIn: claimsCard(spoken) ? '' : withoutInternalMarks(spoken, pendingText, true), replaced: cancelled, apartFrom: state.open.map((w) => w.requestId), messageSeq: m.seq, marks, titleFrom: turnMessages, handoff: { provider, messages: handed, calls: step.calls.filter((c) => calls.includes(c) || toTask.includes(c)), ...(appointments.length > 0 ? { appointments: appointments.map((a) => a.id) } : {}), ...(step.truncated ? { truncated: true } : {}), ...(results.length > 0 ? { doneResults: results } : {}) } });
+            await handOff(deps, opts.computerQueue, router, { userId, messageId, userText, deadline, leadIn: claimsCard(spoken) ? '' : withoutInternalMarks(spoken, pendingText, true), replaced: cancelled, apartFrom: state.open.map((w) => w.requestId), messageSeq: m.seq, marks, titleFrom: turnMessages, handoff: { provider, messages: handed, calls: step.calls.filter((c) => calls.includes(c) || toTask.includes(c)), ...(appointments.length > 0 ? { appointments: appointments.map((a) => a.id) } : {}), ...(step.truncated ? { truncated: true } : {}), ...(results.length > 0 ? { doneResults: results.map((r) => ({ call: r.call, ok: r.ok, text: r.text })) } : {}) } });
             return;
           }
           if (cardOutcome.refused || (cardOutcome.moved && !cardOutcome.otherRequest)) return;
@@ -417,7 +438,7 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
           said = withoutInternalMarks(spoken, pendingText, settingsRun || !!said) || said;
           if (results.length === 0 || n >= MAX_TURN_CALLS) break;
           // 알림 말풍선으로 답이 끝난 말은 다시 부르지 않는다: 이어 부른 답은 알림을 다른 말로 되풀이했다(#251).
-          if ((blocked.length === 0 || featureResults.some((r) => r.ok)) && cardCalls.length === 0 && peerResults.length === 0 && featureResults.every((r) => r.answersAll) && settingResults.every((r) => r.answersAll)) break;
+          if ((blocked.length === 0 || featureResults.some((r) => r.ok)) && cardCalls.length === 0 && peerResults.length === 0 && attachmentResults.length === 0 && featureResults.every((r) => r.answersAll) && settingResults.every((r) => r.answersAll)) break;
           modelMessages = [...modelMessages, ...responses, toolResultMessage(results)];
           state = await promptState(db, userId, undefined, { originsOnly });
           marks = joinMarks(marks, state.marks);

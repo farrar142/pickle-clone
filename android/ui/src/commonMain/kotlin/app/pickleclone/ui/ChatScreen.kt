@@ -50,6 +50,8 @@ import app.pickleclone.designsystem.isLargeText
 import app.pickleclone.protocol.ChatItem
 import app.pickleclone.protocol.ChatState
 import app.pickleclone.protocol.ConnectionState
+import app.pickleclone.ui.dictation.DictationInput
+import app.pickleclone.ui.dictation.rememberDictationInput
 import app.pickleclone.ui.resources.Res
 import app.pickleclone.ui.resources.attach_missing
 import app.pickleclone.ui.resources.call_start
@@ -142,12 +144,19 @@ fun ChatTab(
             } else {
                 null
             }
-            InputBar(
-                draft, onDraft, onCall, blocked = cardNumber, onFocus = { composing = it },
-                attached = tray != null && tray.items.isNotEmpty(),
-                uploaded = tray?.canSend != false,
-                leading = { if (attachments != null && tray != null) AttachButton(attachments, tray) },
-            ) { onSend(it) }
+            val dictation = rememberDictationInput(draft, onDraft)
+            dictation?.notice?.invoke()
+            if (dictation?.active == true) {
+                dictation.bar()
+            } else {
+                InputBar(
+                    draft, onDraft, onCall, blocked = cardNumber, onFocus = { composing = it },
+                    attached = tray != null && tray.items.isNotEmpty(),
+                    uploaded = tray?.canSend != false,
+                    leading = { if (attachments != null && tray != null) AttachButton(attachments, tray) },
+                    dictation = dictation,
+                ) { onSend(it) }
+            }
         }
     }
 }
@@ -202,6 +211,7 @@ internal fun MessageRow(item: ChatItem, state: ChatState, cards: CardsUi, onChoo
             .widthIn(max = PickleTheme.sizes.bubbleMaxWidth)
             .background(bg, if (mine) PickleTheme.shapes.bubbleMine else PickleTheme.shapes.bubbleAgent)
             .padding(horizontal = PickleTheme.spacing.lg, vertical = PickleTheme.spacing.md)
+            .reportAnswer(item.text.orEmpty(), own = mine || item.external)
         if (files.isNotEmpty()) AttachmentBubble(files)
         if (!item.text.isNullOrBlank()) {
             if (mine || item.external) Text(item.text.orEmpty(), modifier = bubble, style = MaterialTheme.typography.bodyMedium, color = fg)
@@ -274,6 +284,7 @@ private fun InputBar(
     /** 붙인 것을 다 올렸다. */
     uploaded: Boolean,
     leading: @Composable () -> Unit,
+    dictation: DictationInput?,
     onSend: (String) -> Unit,
 ) {
     val hint = stringResource(Res.string.chat_input_hint)
@@ -301,18 +312,19 @@ private fun InputBar(
             contentAlignment = Alignment.CenterStart,
         ) {
             if (text.isEmpty()) Text(hint, style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
-            BasicTextField(
-                value = text,
-                onValueChange = onText,
-                modifier = Modifier.fillMaxWidth().onFocusChanged { onFocus(it.isFocused) }.semantics {
-                    contentDescription = hint
-                    if (blocked) error(hint)
-                },
-                textStyle = MaterialTheme.typography.bodyMedium.copy(color = scheme.onSurface),
-                cursorBrush = SolidColor(scheme.primary),
-                maxLines = 4,
-            )
+            val field = Modifier.fillMaxWidth().onFocusChanged { onFocus(it.isFocused) }.semantics {
+                contentDescription = hint
+                if (blocked) error(hint)
+            }
+            val style = MaterialTheme.typography.bodyMedium.copy(color = scheme.onSurface)
+            // 받아쓰기가 있으면 커서 자리를 알아야 한다.
+            if (dictation != null) {
+                BasicTextField(dictation.field, dictation.onField, field, textStyle = style, cursorBrush = SolidColor(scheme.primary), maxLines = 4)
+            } else {
+                BasicTextField(text, onText, field, textStyle = style, cursorBrush = SolidColor(scheme.primary), maxLines = 4)
+            }
         }
+        dictation?.mic?.invoke()
         Box(
             Modifier
                 .size(PickleTheme.sizes.inputBarHeight)

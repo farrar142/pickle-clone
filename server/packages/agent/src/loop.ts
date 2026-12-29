@@ -107,15 +107,15 @@ export async function streamAgentStep(i: AgentStepInput, onText: (delta: string)
 }
 
 /** 도구 결과를 모델 메시지로 만든다. 이미지는 그대로 붙인다. */
-export function toolResultMessage(calls: Array<{ call: AgentCall; ok: boolean; text: string; image?: { data: Uint8Array; mime: string } }>): ModelMessage {
+export function toolResultMessage(calls: Array<{ call: AgentCall; ok: boolean; text: string; image?: { data: Uint8Array; mime: string }; files?: Array<{ data: Uint8Array; mime: string; name?: string }> }>): ModelMessage {
   return {
     role: 'tool',
-    content: calls.map(({ call, ok, text, image }) => ({
+    content: calls.map(({ call, ok, text, image, files = image ? [image] : [] }) => ({
       type: 'tool-result' as const,
       toolCallId: call.id,
       toolName: call.name,
-      output: image
-        ? { type: 'content' as const, value: [{ type: 'text' as const, text }, { type: 'file' as const, data: { type: 'data' as const, data: Buffer.from(image.data).toString('base64') }, mediaType: image.mime }] }
+      output: files.length > 0
+        ? { type: 'content' as const, value: [{ type: 'text' as const, text }, ...files.map((f: { data: Uint8Array; mime: string; name?: string }) => ({ type: 'file' as const, data: { type: 'data' as const, data: Buffer.from(f.data).toString('base64') }, mediaType: f.mime, ...(f.name ? { filename: f.name } : {}) }))] }
         : ok
           ? { type: 'text' as const, value: text }
           : { type: 'error-text' as const, value: text },
