@@ -1,2 +1,9 @@
 <resources>
+    <string name="speech_title">말투</string>
+    <string name="speech_polite">존댓말</string>
+    <string name="speech_casual">반말</string>
+    <string name="speech_polite_example">내일 3시 일정이 있어요. 알려 드릴까요?</string>
+    <string name="speech_casual_example">내일 3시에 일정 있어. 알려 줄까?</string>
+    <string name="speech_polite_say">존댓말로 해 줘</string>
+    <string name="speech_casual_say">편하게 말해 줘</string>
 </resources>
