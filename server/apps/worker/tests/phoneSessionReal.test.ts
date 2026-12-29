@@ -381,6 +381,42 @@ describe('ARS·사서함·거절', () => {
   });
 });
 
+describe('가게가 흔히 묻는 것', () => {
+  it.each([
+    ['성함은요?', '민지 이름으로 부탁드려요.'],
+    ['예약자분 성함이요?', '민지 이름으로 부탁드려요.'],
+    ['어느 분 이름으로 할까요?', '민지 이름으로 부탁드려요.'],
+    ['몇 분이세요?', '2명이에요.'],
+    ['며칠이요?', '1월 2일 토요일이에요.'],
+    ['몇 시에 오세요?', '오후 3시예요.'],
+  ])('「%s」 는 모델도 주인도 기다리지 않고 카드의 값으로 답한다', async (heard, answer) => {
+    const c = await setup({ prepared: true, terms: { ...BOOK, people: 2 }, model: () => tool('ask_owner', { question: '뭐라고 할까요?' }) });
+    const { running } = await c.greeted();
+    await c.say('여보세요');
+    await c.waitLine(OPENING);
+    await c.say(heard);
+    await c.waitLine(answer);
+    expect(c.seen).toHaveLength(0);
+    await c.leave();
+    await running;
+  });
+
+  // 이름이 빈 옛 카드에 모델이 계정 이름을 붙여 확정하려 하거나, 조건 밖 값을 되풀이해도 조용히 있지 않는다.
+  it.each([
+    ['계정 이름을 붙인', { date: '2027-01-02', time: '15:00', name: '민지' }],
+    ['조건 밖의', { date: '2027-01-02', time: '18:00' }],
+  ])('%s 확정 뒤에도 카드의 값을 되읽는다', async (_, values) => {
+    const c = await setup({ prepared: true, model: () => tool('confirm_back', values) });
+    const { running } = await c.greeted();
+    await c.say('여보세요');
+    await c.waitLine(OPENING);
+    await c.say('그렇게 잡아 드리면 되겠네요');
+    await c.waitLine(READ_BACK);
+    await c.leave();
+    await running;
+  });
+});
+
 describe('조건 밖 제안과 시간', () => {
   it('30초 안에 답이 없으면 다시 전화하겠다고 하고 끊되 질문 카드는 남긴다', async () => {
     const c = await setup({ model: (last) => (last.includes('5시') ? tool('ask_owner', { question: '5시는 어떠세요?', proposed: { time: '17:00' } }) : textReply(OPENING)) });
@@ -496,7 +532,7 @@ describe('짧은 인사와 그 밖의 말', () => {
     const { running } = await c.greeted();
     await c.say('여보세요');
     await c.waitLine(OPENING);
-    await c.say('성함은요?');
+    await c.say('주차는 되시나요?');
     await c.waitLine(QUESTION_LIMIT_TEXT);
     await c.say('주차장은 뒤편에 있어요');
     await c.waitLine(GO_ON_TEXT);
