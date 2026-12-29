@@ -9,6 +9,7 @@ describe('open_screen 의 화면', () => {
     expect(targets(true)).toEqual(openableScreens({ feedback: true }));
     expect(targets(true)).toContain('feedback');
     expect(targets(false)).not.toContain('feedback');
-    expect(targets(true)).not.toContain('search');
+    expect(targets(true)).toContain('search');
+    expect(targets(true)).not.toContain('history');
   });
 });

@@ -113,9 +113,9 @@ internal fun ChatWindowList(
         val newWords = state.items.any { (it.seq ?: 0) > window.latest }
         Column(Modifier.align(Alignment.BottomCenter).padding(PickleTheme.spacing.sm), horizontalAlignment = Alignment.CenterHorizontally) {
             if (window.failure != null) {
-                PickleButton(stringResource(Res.string.search_window_retry), { if (window.hasOlder && listState.firstVisibleItemIndex <= PREFETCH) actions.onOlder() else actions.onNewer() }, kind = ButtonKind.Secondary)
+                PickleButton(stringResource(Res.string.search_window_retry), { if (window.hasOlder && listState.firstVisibleItemIndex <= PREFETCH) actions.onOlder() else actions.onNewer() }, kind = ButtonKind.Outline)
             }
-            PickleButton(stringResource(if (newWords) Res.string.search_window_new else Res.string.search_window_latest), actions.onClose, kind = ButtonKind.Secondary)
+            PickleButton(stringResource(if (newWords) Res.string.search_window_new else Res.string.search_window_latest), actions.onClose, kind = ButtonKind.Outline)
         }
     }
 }
