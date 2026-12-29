@@ -24,7 +24,8 @@ const secretLike = (text: string) => asksForSecret(text) || maskCardNumbers(text
 const secretRefused = (reply: FastifyReply) => sendError(reply, new ApiError(400, 'secret', '비밀번호·번호는 보낼 수 없어요.'));
 
 /** 전하지 않는 용건(차단당한 쪽이 연 것)은 응답자에게 없는 것이다. */
-const visibleTo = (e: Errand, userId: string) => e.requesterId === userId || (e.responderId === userId && !e.noRedeliver);
+const visibleTo = (e: Errand, userId: string) =>
+  e.requesterId === userId ? !e.requesterDeletedAt : e.responderId === userId && !e.noRedeliver && !e.responderDeletedAt;
 
 export function registerPeerRoutes(app: FastifyInstance, ctx: AppContext): void {
   const { db } = ctx;

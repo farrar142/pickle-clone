@@ -1,2 +1,33 @@
 <resources>
+    <string name="invite_action">초대</string>
+    <string name="ask_contact">%1$s한테 부탁하기</string>
+    <string name="ask_contact_message">%1$s님 일로 부탁하고 싶어</string>
+    <string name="group_all">전체</string>
+    <string name="group_create">그룹 만들기</string>
+    <string name="group_edit">그룹 고치기</string>
+    <string name="group_name">그룹 이름</string>
+    <string name="group_members">사람</string>
+    <string name="group_section">그룹</string>
+    <string name="group_save">저장</string>
+    <string name="group_delete">그룹 지우기</string>
+    <string name="group_delete_title">%1$s 그룹을 지울까요?</string>
+    <string name="group_delete_message">연락처는 남아요.</string>
+    <string name="group_gone">지워진 그룹이에요</string>
+    <string name="group_save_failed">저장하지 못했어요</string>
+    <string name="conversations_title">추가 대화</string>
+    <string name="conversations_archived">넣어둔 대화</string>
+    <string name="conversations_empty">대화가 없어요</string>
+    <string name="conversations_archived_empty">넣어둔 대화가 없어요</string>
+    <string name="conversations_failed">불러오지 못했어요</string>
+    <string name="conversations_more">더 보기</string>
+    <string name="conversations_inbound">걸려 온 전화</string>
+    <string name="conversation_rename">이름 변경</string>
+    <string name="conversation_rename_label">대화 이름</string>
+    <string name="conversation_archive">넣어두기</string>
+    <string name="conversation_unarchive">꺼내기</string>
+    <string name="conversation_delete">삭제</string>
+    <string name="conversation_delete_title">대화를 삭제할까요?</string>
+    <string name="conversation_delete_message">내 화면에서만 지워져요. 상대에게는 남아요.</string>
+    <string name="conversation_delete_active">그만둔 뒤 지울 수 있어요</string>
+    <string name="conversation_change_failed">바꾸지 못했어요</string>
 </resources>
