@@ -58,6 +58,7 @@ import { callbackWords, asksForNumber,
   canConfirm,
   canPress,
   cardOpening,
+  offersCardTime,
   isLeadIn,
   isVague,
   isClearYes,
@@ -1033,11 +1034,20 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
     misses = vague ? misses + 1 : 0;
     if (offTopic && misses === 1) return void (await speak(`다시 한번 여쭐게요. ${question}`));
     // 카드의 조건 그대로 된다는 답에는 모델을 기다리지 않고 미리 만든 되읽기를 튼다.
-    const values = offered && isClearYes(u.text) ? cardValues(kind, terms, existing) : null;
+    // 용건을 모델이 만들었거나 다시 물은 뒤에도, 마지막에 카드의 때를 물었으면 같다.
+    const card = isClearYes(u.text) && !u.text.includes('?') ? cardValues(kind, terms, existing) : null;
+    const values = card && (offered || ((kind === 'book' || kind === 'change') && !confirmation.pending && !readBackTimes.size && offersCardTime(lastTurn(), card))) ? card : null;
     offered = false;
     if (values) return readBack(values);
     if (!question) return tools(await model({ voice: true }), false);
     await answerTurn(u, vague);
+  }
+
+  /** 상대의 이번 말 앞에 우리가 이어 말한 문장들. */
+  function lastTurn(): string[] {
+    const end = transcript.findLastIndex((l) => l.speaker === 'pickle') + 1;
+    const start = transcript.slice(0, end).findLastIndex((l) => l.speaker !== 'pickle') + 1;
+    return transcript.slice(start, end).map((l) => l.text);
   }
 
   /** 우리가 마지막으로 물은 말. 되읽기와 서버의 되묻는 말은 뺀다. */

@@ -1540,7 +1540,7 @@ describe('되풀이와 인사', () => {
     await saidTimes(c, running, READ_BACK, 2);
     expect(await count(c, READ_BACK)).toBe(1);
     await running;
-    expect(c.seen).toHaveLength(1);
+    expect(c.seen).toHaveLength(0);
     expect((await c.said()).at(-1)).toBe(`pickle:${REAL_BYE_TEXT}`);
     expect((await c.read()).result).toMatchObject({ outcome: 'done', agreed: 'yes', ...BOOK });
   });
@@ -1634,6 +1634,39 @@ describe('고를 것이 없는 물음', () => {
 });
 
 describe('물은 것의 답', () => {
+  it('모델이 만든 용건에서 카드의 때를 물었어도 된다는 답에는 모델 없이 되읽는다', async () => {
+    const opening = '혹시 오후 3시에 자리가 있을까요?';
+    const c = await setup({ opening });
+    const { running } = await c.greeted();
+    await c.say('네, 말씀하세요');
+    await c.waitLine(opening);
+    await c.say('네, 가능합니다');
+    await c.waitLine(READ_BACK);
+    expect(c.seen).toHaveLength(0);
+    await c.leave();
+    await running;
+  });
+
+  it.each([
+    ['네, 근데 창가는 안 돼요', BOOK, OPENING],
+    ['4시는 가능합니다', BOOK, OPENING],
+    ['네?', BOOK, OPENING],
+    ['네, 가능하세요?', BOOK, OPENING],
+    ['네, 가능합니다', { date: BOOK.date, times: ['15:00', '16:00'] }, OPENING],
+    ['네, 가능합니다', BOOK, '1월 2일 오후 3시나 4시에 예약할 수 있을까요?'],
+    ['네, 가능합니다', BOOK, '1월 2일에 예약할 수 있을까요?'],
+  ])('「%s」, 카드 %j, 물은 말 「%s」 이면 모델이 본다', async (heard, terms, opening) => {
+    const c = await setup({ terms, opening });
+    const { running } = await c.greeted();
+    await c.say('네, 말씀하세요');
+    await c.waitLine(opening);
+    await c.say(heard);
+    await c.waitLine('네.');
+    expect(c.seen).toHaveLength(1);
+    await c.leave();
+    await running;
+  });
+
   it('묻지 않은 것에 답한 듯한 「가능합니다」에는 한 번만 더 묻는다', async () => {
     const c = await setup({ kind: 'ask', terms: {}, row: { purpose: '그 책 재고 확인' }, opening: '그 책이 지금 매장에 있나요?', model: () => tool('end_call', { outcome: 'done', agreed: 'unclear', answer: 'yes' }) });
     const { running } = await c.greeted('네, 서점입니다');

@@ -2,7 +2,7 @@ import { buildRealPhoneContext } from '@pickle/agent';
 // 실제 전화의 서버 판정과 결과 글(명세 14 §8·§11). 순수 함수만 본다.
 import { phoneResultLabel, phoneWhen, realPhoneResultText, realPhoneRows, type PhoneTerms } from '@pickle/protocol';
 import { describe, expect, it } from 'vitest';
-import { asksToWait, asksWho, canConfirm, canPress, fixWeekdays, koreaDate, parseValues, readBackText, spokenTerms, isCheckAck, offersAgree, asksOtherTimeOnly, refusesOnly, Confirmation, hasAnnounceMarker, isHello, isTransfer, mergeProposed, realResult } from '../src/voice/realRules.js';
+import { asksToWait, asksWho, canConfirm, canPress, fixWeekdays, koreaDate, parseValues, readBackText, spokenTerms, isCheckAck, offersAgree, asksOtherTimeOnly, refusesOnly, Confirmation, hasAnnounceMarker, isHello, isTransfer, mergeProposed, realResult, offersCardTime } from '../src/voice/realRules.js';
 import { asksForNumber, callbackWords } from '../src/voice/realRules.js';
 import { realResultMessage, type RealResultInput } from '../src/voice/realPhoneResult.js';
 import { missingTermsQuestion, parseRealPhoneCall } from '../src/voice/realPhoneTools.js';
@@ -426,4 +426,26 @@ describe('연락할 수 없는 번호의 결과 글', () => {
     const said = ['퇴근하고 전화하라고 전해 줘', '바뀌면 지금 거신 번호로 전화드릴게요'].map((text) => ({ speaker: 'other', text }));
     expect(callbackWords(said, [1, 2])).toBe('퇴근하고 전화하라고 전해 줘');
   });
+});
+
+describe('카드의 때를 대고 물은 차례', () => {
+  const values = { date: '2027-01-02', time: '19:00', people: 2 };
+
+  it.each([
+    [['혹시 오후 7시에 자리가 있을까요?']],
+    [['1월 2일 저녁 일곱 시에 두 명 예약하고 싶어서 전화드렸어요.']],
+    [['1월 2일 저녁 7시에 2명 자리가 가능한지 여쭤보려고 전화드렸어요.']],
+    [['1월 2일 저녁에 2명 예약 부탁드려요.', '7시쯤 괜찮을까요?']],
+  ])('%j 는 맞다', (turn) => expect(offersCardTime(turn, values)).toBe(true));
+
+  it.each([
+    [['저녁 자리가 있을까요?']],
+    [['7시나 8시에 가능할까요?']],
+    [['오전 7시에 가능할까요?']],
+    [['7시 반에 가능할까요?']],
+    [['1월 3일 7시에 가능할까요?']],
+    [['7시에 세 명 가능할까요?']],
+    [['7시 이후로 가능할까요?']],
+    [['7시 예약으로 알고 있겠습니다.']],
+  ])('%j 는 아니다', (turn) => expect(offersCardTime(turn, values)).toBe(false));
 });

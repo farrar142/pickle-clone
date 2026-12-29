@@ -310,6 +310,29 @@ export function cardValues(kind: PhoneCallKind, terms: PhoneTerms, existing: Exi
   return canConfirm(kind, terms, existing, values) ? values : null;
 }
 
+const ASKS_FOR = /(?:가능|될|되|돼|있|괜찮)[^?]*\?|(?:가능한지|있는지)|부탁|예약(?:하고|을 하고) ?싶|예약해 ?주/;
+const COUNT_WORDS = ['한', '두', '세', '네', '다섯', '여섯', '일곱', '여덟', '아홉', '열', '열한', '열두'];
+const COUNT = `(\\d{1,2}|${[...COUNT_WORDS].reverse().join('|')})`;
+const countOf = (word: string) => COUNT_WORDS.indexOf(word) + 1 || Number(word);
+const SAID_TIME = new RegExp(`${COUNT} ?시(?!간)(?: ?(\\d{1,2})분| ?(반))?`, 'g');
+const SAID_PEOPLE = new RegExp(`${COUNT} ?명`, 'g');
+
+/**
+ * 우리 마지막 차례([turn])가 카드의 때 하나를 대고 되는지 물었거나 부탁했는지.
+ * 다른 때·날짜·인원이나 고를 것이 섞였으면 아니다.
+ */
+export function offersCardTime(turn: string[], values: ConfirmValues): boolean {
+  const said = turn.join(' ');
+  if (!values.time || !turn.some((s) => ASKS_FOR.test(s)) || /아니면|또는|다른|이나 |이전|이후|전후|부터|까지|사이/.test(said)) return false;
+  const [hour, minute] = values.time.split(':').map(Number) as [number, number];
+  const times = [...said.matchAll(SAID_TIME)];
+  if (!times.length || times.some((m) => countOf(m[1]!) % 12 !== hour % 12 || Number(m[2] ?? (m[3] ? 30 : 0)) !== minute)) return false;
+  if (hour >= 12 ? /오전|아침|새벽/.test(said) : /오후|저녁|밤/.test(said)) return false;
+  const [, month, day] = (values.date ?? '').split('-').map(Number);
+  if ([...said.matchAll(/(\d{1,2})월 ?(\d{1,2})일/g)].some((m) => Number(m[1]) !== month || Number(m[2]) !== day)) return false;
+  return [...said.matchAll(SAID_PEOPLE)].every((m) => countOf(m[1]!) === values.people);
+}
+
 /**
  * 카드의 값만으로 만드는 용건 문장. 용건에 값보다 더 담긴 것이 있거나 묻기·전하기면 null(모델이 만든다).
  * [existing] 은 지금 예약을 말 꼴로 적은 글이다.
