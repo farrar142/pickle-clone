@@ -1,3 +1,27 @@
 <resources>
     <string name="history_title">한 일</string>
+    <string name="history_empty">아직 한 일이 없어요</string>
+    <string name="history_failed">한 일을 불러오지 못했어요.</string>
+    <string name="task_queued">대기 중</string>
+    <string name="task_running">작업 중</string>
+    <string name="task_waiting">내 확인 필요</string>
+    <string name="task_cancelling">취소하는 중</string>
+    <string name="task_done">완료</string>
+    <string name="task_failed">실패</string>
+    <string name="task_cancelled">취소됨</string>
+    <string name="task_started_at">시작 %1$s</string>
+    <string name="task_finished_at">끝 %1$s</string>
+    <string name="task_from_schedule">예약 「%1$s」</string>
+    <string name="task_from_automation">자동화 「%1$s」</string>
+    <string name="task_from_peer">%1$s 님의 부탁</string>
+    <string name="task_result">결과로 가기</string>
+    <string name="task_gone">찾을 수 없어요</string>
+    <string name="task_load_failed">작업 내역을 불러오지 못했어요.</string>
+    <string name="task_more">더 보기</string>
+    <string name="task_cancel">작업 취소</string>
+    <string name="task_cancel_confirm">작업을 취소할까요? 이미 보냈거나 결제·예약한 것은 되돌리지 않아요.</string>
+    <string name="task_cancel_keeps_call">진행 중인 전화는 끊기지 않아요. 전화 기록에서 끊거나 취소해 주세요.</string>
+    <string name="task_cancel_yes">취소</string>
+    <string name="task_cancel_no">계속 진행</string>
+    <string name="task_cancel_failed">취소하지 못했어요. 다시 시도해 주세요.</string>
 </resources>

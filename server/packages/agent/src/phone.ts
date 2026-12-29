@@ -108,7 +108,7 @@ export function realPhoneCallToolSet(): ToolSet {
               },
               people: { type: 'integer' },
               name: { type: 'string', description: '예약자 이름. 이번 부탁에서 말한 것만, 20자 이내.' },
-              items: { type: 'string', description: '품목·수량·시술 한 줄(「김밥 20줄 포장」「커트만」). 사용자가 말한 것만, 40자 이내.' },
+              items: { type: 'string', description: '품목·수량·시술을 배열이 아닌 글 하나로(「김밥 20줄 포장」「커트만」). 사용자가 말한 것만, 40자 이내.' },
             },
             additionalProperties: false,
           },

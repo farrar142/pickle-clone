@@ -99,6 +99,8 @@ data class CardsUi(
     /** 화면 카드가 지금 열 수 있는 곳. */
     val screens: Set<AppScreen> = emptySet(),
     val onOpenScreen: (AppScreen, contactId: String?) -> Unit = { _, _ -> },
+    /** 작업 카드를 눌러 진행 내역을 연다. null 이면 누를 수 없다. */
+    val onOpenTask: ((cardId: String, title: String) -> Unit)? = null,
     /** `search` 화면 카드. 값은 채워 둘 낱말. */
     val onOpenSearch: (String) -> Unit = {},
 )
@@ -177,7 +179,10 @@ internal fun CardRow(item: ChatItem, state: ChatState, ui: CardsUi) {
             } else {
                 null
             }
-            TaskStatusCard(task, snapshot.state, decision, state.answeredBelow(item, task.title), state.vaultEndedBelow(item), stop)
+            val open = ui.onOpenTask
+            Box(if (open != null && cardId != null) Modifier.clickable(role = Role.Button) { open(cardId, task.title) } else Modifier) {
+                TaskStatusCard(task, snapshot.state, decision, state.answeredBelow(item, task.title), state.vaultEndedBelow(item), stop)
+            }
             return
         }
     }

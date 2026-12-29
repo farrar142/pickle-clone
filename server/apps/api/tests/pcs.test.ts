@@ -136,6 +136,7 @@ describe('PC 등록과 접속', () => {
     const [task] = await h.t.db.insert(tasks).values({ userId: u.userId, title: '빌드', status: 'running', pcTask: true, pcId }).returning({ id: tasks.id });
     expect((await inject(u.s, 'POST', `/v1/pc/tasks/${task!.id}/stop`)).statusCode).toBe(204);
     expect((await h.t.db.select().from(tasks).where(eq(tasks.id, task!.id)))[0]!.interrupt).toMatchObject({ kind: 'cancel' });
+    expect((await h.t.db.select().from(tasks).where(eq(tasks.id, task!.id)))[0]!.cancelRequestedAt).not.toBeNull();
     await h.t.db.update(tasks).set({ status: 'succeeded' }).where(eq(tasks.id, task!.id));
     expect((await inject(u.s, 'POST', `/v1/pc/tasks/${task!.id}/stop`)).statusCode).toBe(409);
 

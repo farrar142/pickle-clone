@@ -2,7 +2,7 @@
 import { asc, eq } from 'drizzle-orm';
 import { cards, permissionRequests, tasks, taskSteps } from '@pickle/db';
 import { PC_TAKEOVER_DISMISSED_TEXT, PC_TAKEOVER_DONE_TEXT, PC_TAKEOVER_TIMEOUT_TEXT, toolResultMessage } from '@pickle/agent';
-import { declinesOption, patchCard } from '@pickle/events';
+import { cancelRequested, declinesOption, patchCard } from '@pickle/events';
 import { asOfHandoff, resumeNotice } from '../../base/history.js';
 import { recordPcCommand, redactPcRequest, screenProgram } from '../../pc/pc.js';
 import { PcOfflineError, StoppedError } from './base.js';
@@ -61,7 +61,11 @@ async function fromPcWait(d: Desk, s: State): Promise<void> {
   if (request.answeredBy === 'expired' && paused) throw new StoppedError();
   if (request.answeredBy === 'expired' && data.type !== 'approve' && data.type !== 'takeover') throw new PcOfflineError('꺼진 PC 를 하루 동안 기다렸다');
   const declinedByButton = request.answeredBy === 'button' && declinesOption(request.options, request.optionId);
-  if (declinedByButton && data.type !== 'approve' && data.type !== 'takeover') throw new StoppedError();
+  if (declinedByButton && data.type !== 'approve' && data.type !== 'takeover') {
+    // 카드의 「그만두기」는 사용자의 취소다.
+    await db.update(tasks).set({ cancelRequestedAt: cancelRequested(d.now()) }).where(eq(tasks.id, taskId));
+    throw new StoppedError();
+  }
   const steps = await stepRows(d);
   restore(s, saved, (_, keep) => !keep.early);
   s.seq = Math.max(s.seq, steps.at(-1)?.seq ?? 0);

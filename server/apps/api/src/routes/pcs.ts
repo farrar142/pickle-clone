@@ -2,7 +2,7 @@ import { PC_NOT_DONE_TEXT, PC_STOPPED_TEXT } from '@pickle/protocol';
 import { and, desc, eq, gt, isNull, lt, ne, sql } from 'drizzle-orm';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { pcCommands, pcPairings, pcs, permissionRequests, sessions, tasks, users } from '@pickle/db';
-import { listPcs } from '@pickle/events';
+import { cancelRequested, listPcs } from '@pickle/events';
 import {
   capMessage, isOlderVersion, isSignedCap, MAX_PC_NAME, MAX_PCS, pairMessage, PAIR_TTL_MS, pairPollMessage, parsePublicKey, UPLOAD_LIMIT, verifyByPc, verifyByPhone,
   type PairConfirmRequest, type PairLookupResponse, type PcAppListResponse, type PcAppRevokeRequest, type PcAppRevokeResponse, type PcApproveRequest, type PcCommandListResponse, type PairPollResponse, type PairStartResponse, type PcListResponse, type PcView, type SignedCap,
@@ -275,7 +275,7 @@ export function registerPcRoutes(app: FastifyInstance, ctx: AppContext): void {
         const [task] = await tx.select({ status: tasks.status, interrupt: tasks.interrupt }).from(tasks).where(and(eq(tasks.id, taskId), eq(tasks.userId, req.auth!.userId), eq(tasks.pcTask, true))).for('update');
         if (!task) throw notFound();
         if (!['queued', 'provisioning', 'running'].includes(task.status) || task.interrupt?.kind === 'sealed') return false;
-        await tx.update(tasks).set({ interrupt: { kind: 'cancel', texts: [...(task.interrupt?.texts ?? []), '멈추기'] } }).where(eq(tasks.id, taskId));
+        await tx.update(tasks).set({ interrupt: { kind: 'cancel', texts: [...(task.interrupt?.texts ?? []), '멈추기'] }, cancelRequestedAt: cancelRequested(new Date(ctx.now())) }).where(eq(tasks.id, taskId));
         return true;
       });
       if (!stopped) throw new ApiError(409, 'task_not_running', '이미 끝난 일이에요.');

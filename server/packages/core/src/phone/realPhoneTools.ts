@@ -133,43 +133,119 @@ function contactName(v: unknown): string {
 const isDate = (v: unknown): v is string => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) && new Date(`${v}T00:00:00Z`).toJSON()?.slice(0, 10) === v;
 const isTime = (v: unknown): v is string => typeof v === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(v);
 
-/** 정해진 키와 꼴만. 어긋나면 null. */
-function fields(v: unknown, allowed: readonly (keyof PhoneTerms)[]): PhoneTerms | null {
+/** 입력을 거절한 까닭. 로그에 남으므로 칸 이름과 코드만 담는다(값은 담지 않는다). */
+export type RejectWhy = 'missing' | 'format' | 'too_long' | 'range' | 'unknown_key' | 'secret' | 'conflict' | 'order';
+export interface Rejection {
+  field: string;
+  why: RejectWhy;
+}
+
+const WHY_TEXT: Record<RejectWhy, string> = {
+  missing: '비어 있다',
+  format: '꼴이 다르다',
+  too_long: '너무 길다',
+  range: '범위를 벗어났다',
+  unknown_key: '쓰지 않는 칸이다',
+  secret: '전화에서 말할 수 없는 정보다',
+  conflict: '다른 칸과 함께 쓸 수 없다',
+  order: '끝이 시작보다 앞이다',
+};
+
+const FIELD_HELP: Record<string, string> = {
+  kind: 'book·change·cancel·ask·tell 가운데 하나를 쓴다',
+  contact: '번호·○·짝 없는 괄호 없이 상대 이름만 쓴다',
+  purpose: '용건을 한 줄로 쓴다',
+  date: 'YYYY-MM-DD',
+  dates: 'YYYY-MM-DD 5개까지',
+  time: '24시간 HH:MM(오후 3시는 15:00)',
+  timeTo: '24시간 HH:MM',
+  timeFrom: '24시간 HH:MM',
+  times: '24시간 HH:MM 5개까지',
+  anyTime: 'true 만 쓴다. 다른 시각 칸은 뺀다',
+  period: '정해진 값만 쓴다',
+  people: '1 이상의 정수. 말하지 않았으면 뺀다',
+  name: '예약자 이름',
+  items: `품목·수량·시술을 ${ITEMS_MAX}자 이내의 글 하나로 쓴다`,
+  slots: '날짜마다 date 와 시각만 5개까지',
+  disclose: '짧은 글 5개까지. 비밀번호·카드 번호는 넣지 않는다',
+};
+
+/** 모델에 돌려줄 글. */
+function rejectionText({ field, why }: Rejection): string {
+  const help = FIELD_HELP[field.split('.').at(-1)!];
+  return `${field} 칸이 ${WHY_TEXT[why]}.${help ? ` ${help}.` : ''} 그 칸만 고쳐 다시 부른다. 사용자가 말하지 않은 값은 넣지 않고, 알 수 없으면 묻는다.`;
+}
+
+const rejected = (v: object): v is Rejection => 'why' in v;
+
+/** 모델은 품목을 목록으로도 보낸다. 글의 목록이면 한 줄로 잇는다. */
+function itemsLine(v: unknown): string {
+  const list = Array.isArray(v) && v.every((x) => typeof x === 'string') ? v.map((x) => x.trim()).filter(Boolean).join(', ') : v;
+  return typeof list === 'string' ? line(list, list.length) : '';
+}
+
+/** 정해진 키와 꼴만. */
+function fields(v: unknown, allowed: readonly (keyof PhoneTerms)[], at: string): PhoneTerms | Rejection {
   if (v === undefined || v === null) return {};
-  if (typeof v !== 'object' || Array.isArray(v)) return null;
+  if (typeof v !== 'object' || Array.isArray(v)) return { field: at, why: 'format' };
   const out: PhoneTerms = {};
   for (const [key, value] of Object.entries(v)) {
     if (value === undefined || value === null || value === '' || (Array.isArray(value) && value.length === 0) || key === 'slots') continue;
-    if (!(allowed as readonly string[]).includes(key)) return null;
-    if (key === 'date' && isDate(value)) out.date = value;
-    else if (key === 'dates' && Array.isArray(value) && value.length <= LIMITS.dates && value.every(isDate)) out.dates = value;
-    else if ((key === 'time' || key === 'timeTo' || key === 'timeFrom') && isTime(value)) out[key] = value;
-    else if (key === 'times' && Array.isArray(value) && value.length <= LIMITS.times && value.every(isTime)) out.times = [...new Set(value)];
-    else if (key === 'anyTime' && typeof value === 'boolean') {
+    // 모델이 지은 키 이름은 로그에 옮기지 않는다.
+    if (!(allowed as readonly string[]).includes(key)) return { field: `${at}.${key in FIELD_HELP ? key : '(unknown)'}`, why: 'unknown_key' };
+    const bad = (why: RejectWhy): Rejection => ({ field: `${at}.${key}`, why });
+    if (key === 'date') {
+      if (!isDate(value)) return bad('format');
+      out.date = value;
+    } else if (key === 'dates') {
+      if (!Array.isArray(value) || !value.every(isDate)) return bad('format');
+      if (value.length > LIMITS.dates) return bad('range');
+      out.dates = value;
+    } else if (key === 'time' || key === 'timeTo' || key === 'timeFrom') {
+      if (!isTime(value)) return bad('format');
+      out[key] = value;
+    } else if (key === 'times') {
+      if (!Array.isArray(value) || !value.every(isTime)) return bad('format');
+      if (value.length > LIMITS.times) return bad('range');
+      out.times = [...new Set(value)];
+    } else if (key === 'anyTime') {
+      if (typeof value !== 'boolean') return bad('format');
       if (value) out.anyTime = true;
+    } else if (key === 'people') {
+      if (!Number.isInteger(value)) return bad('format');
+      if ((value as number) <= 0 || (value as number) >= 1000) return bad('range');
+      out.people = value as number;
+    } else if (key === 'name') {
+      if (!line(value, LIMITS.name)) return bad('format');
+      out.name = line(value, LIMITS.name);
+    } else {
+      const items = itemsLine(value);
+      if (!items) return bad('format');
+      // 확정하는 값이라 자르지 않는다. 길면 받지 않는다.
+      if ([...items].length > LIMITS.items) return bad('too_long');
+      if (isSecretFact(items)) return bad('secret');
+      out.items = items;
     }
-    else if (key === 'people' && Number.isInteger(value) && (value as number) > 0 && (value as number) < 1000) out.people = value as number;
-    else if (key === 'name' && line(value, LIMITS.name)) out.name = line(value, LIMITS.name);
-    // 확정하는 값이라 자르지 않는다. 길면 받지 않는다.
-    else if (key === 'items' && typeof value === 'string' && line(value, value.length) && [...line(value, value.length)].length <= LIMITS.items && !isSecretFact(value)) out.items = line(value, value.length);
-    else return null;
   }
   return out;
 }
 
 /** 날짜마다 다른 시각. [rest] 는 날짜·시각 밖의 조건이고, 시각이 없는 날에는 [fallback] 의 시각을 쓴다. */
-function slotTerms(slots: unknown, rest: Record<string, unknown>): PhoneTerms | null {
-  if (!Array.isArray(slots) || slots.length > LIMITS.dates) return null;
+function slotTerms(slots: unknown[], rest: Record<string, unknown>, at: string): PhoneTerms | Rejection {
+  if (slots.length > LIMITS.dates) return { field: `${at}.slots`, why: 'range' };
   const { people, name, items, ...time } = rest;
   delete time.date;
   delete time.dates;
-  const base = fields({ people, name, items }, ['people', 'name', 'items']);
-  const fallback = newTerms(time);
-  if (!base || !fallback) return null;
+  const base = fields({ people, name, items }, ['people', 'name', 'items'], at);
+  if (rejected(base)) return base;
+  const fallback = newTerms(time, at);
+  if (rejected(fallback)) return fallback;
   const list: PhoneSlot[] = [];
   for (const slot of slots) {
-    const t = newTerms(slot);
-    if (!t?.date || t.dates || t.slots || t.people || t.name || t.items) return null;
+    const t = newTerms(slot, `${at}.slots`);
+    if (rejected(t)) return t;
+    if (!t.date) return { field: `${at}.slots.date`, why: 'missing' };
+    if (t.dates || t.slots || t.people || t.name || t.items) return { field: `${at}.slots`, why: 'conflict' };
     const { date, ...own } = t;
     list.push({ date, ...(hasTimeTerm(own) ? own : fallback) });
   }
@@ -184,16 +260,16 @@ function slotTerms(slots: unknown, rest: Record<string, unknown>): PhoneTerms | 
   return { dates: list.map((s) => s.date), slots: list, ...base };
 }
 
-/** 새 조건. 뭉뚱그린 때(`period`)는 정한 범위로 바꾸고, 시각의 말은 한 가지 꼴로 맞춘다. 어긋나면 null. */
-function newTerms(v: unknown): PhoneTerms | null {
+/** 새 조건. 뭉뚱그린 때(`period`)는 정한 범위로 바꾸고, 시각의 말은 한 가지 꼴로 맞춘다. */
+function newTerms(v: unknown, at: string): PhoneTerms | Rejection {
   const object = !!v && typeof v === 'object' && !Array.isArray(v);
   const { period, slots, ...rest } = (object ? v : {}) as Record<string, unknown>;
-  if (Array.isArray(slots) && slots.length > 0) return slotTerms(slots, { ...rest, period });
-  const t = fields(object ? rest : v, ['date', 'dates', 'time', 'timeTo', 'timeFrom', 'times', 'anyTime', 'people', 'name', 'items']);
-  if (!t) return null;
+  if (Array.isArray(slots) && slots.length > 0) return slotTerms(slots, { ...rest, period }, at);
+  const t = fields(object ? rest : v, ['date', 'dates', 'time', 'timeTo', 'timeFrom', 'times', 'anyTime', 'people', 'name', 'items'], at);
+  if (rejected(t)) return t;
   if (period !== undefined && period !== null && period !== '') {
     const range = PHONE_PERIODS[period as keyof typeof PHONE_PERIODS];
-    if (!range) return null;
+    if (!range) return { field: `${at}.period`, why: 'format' };
     // 시각까지 말했으면 그쪽이 더 좁다.
     if (!hasTimeTerm(t)) [t.time, t.timeTo] = range;
   }
@@ -206,8 +282,10 @@ function newTerms(v: unknown): PhoneTerms | null {
     delete t.timeFrom;
   }
   const clock = !!(t.time || t.timeTo || t.timeFrom);
-  if ((t.times && (clock || t.anyTime)) || (t.anyTime && clock) || (t.timeFrom && t.time)) return null;
-  if (t.time && t.timeTo && t.timeTo < t.time) return null;
+  if (t.times && (clock || t.anyTime)) return { field: `${at}.times`, why: 'conflict' };
+  if (t.anyTime && clock) return { field: `${at}.anyTime`, why: 'conflict' };
+  if (t.timeFrom && t.time) return { field: `${at}.timeFrom`, why: 'conflict' };
+  if (t.time && t.timeTo && t.timeTo < t.time) return { field: `${at}.timeTo`, why: 'order' };
   return t;
 }
 
@@ -238,37 +316,52 @@ const UNSAYABLE: ReadonlyArray<{ name: string; word: RegExp }> = [
 export function unsayableText(input: unknown): string | null {
   const i = (input ?? {}) as Record<string, unknown>;
   const told = Array.isArray(i.disclose) ? i.disclose.filter((d): d is string => typeof d === 'string') : [];
-  const items = (i.terms as { items?: unknown } | undefined)?.items;
-  if (typeof items === 'string') told.push(items);
+  told.push(itemsLine((i.terms as { items?: unknown } | undefined)?.items));
   const purpose = typeof i.purpose === 'string' && /\d{2}/.test(i.purpose) ? i.purpose : '';
   const found = UNSAYABLE.find(({ word }, n) => told.some((d) => word.test(d)) || (n < 2 && word.test(purpose)));
   return found ? `${found.name} 전화에서 말할 수 없어요. 상대가 본인 확인을 요구하면 통화를 멈추고 알려 드릴게요. 그것 없이 걸까요?` : null;
 }
 
-export function parseRealPhoneCall(input: unknown): (PhoneRequestValues & { number: string | null; previous: string | null }) | null {
+type RealPhoneRequest = PhoneRequestValues & { number: string | null; previous: string | null };
+
+export function checkRealPhoneCall(input: unknown): { call: RealPhoneRequest } | { bad: Rejection } {
   const i = (input ?? {}) as Record<string, unknown>;
+  const no = (field: string, why: RejectWhy) => ({ bad: { field, why } });
   const kind = KINDS.find((k) => k === i.kind);
+  if (!kind) return no('kind', i.kind ? 'format' : 'missing');
   const label = contactName(i.contact);
+  if (!label) return no('contact', i.contact ? 'format' : 'missing');
   const purpose = line(i.purpose, LIMITS.purpose);
-  const terms = newTerms(i.terms);
-  const existing = fields(i.existing, ['date', 'time', 'name']);
+  if (!purpose) return no('purpose', 'missing');
+  const terms = newTerms(i.terms, 'terms');
+  if (rejected(terms)) return { bad: terms };
+  const existing = fields(i.existing, ['date', 'time', 'name'], 'existing');
+  if (rejected(existing)) return { bad: existing };
   const raw = i.disclose ?? [];
-  if (!kind || !label || !purpose || !terms || !existing || !Array.isArray(raw) || raw.length > LIMITS.disclose) return null;
-  if (raw.some((d) => typeof d !== 'string' || isSecretFact(d))) return null;
+  if (!Array.isArray(raw) || raw.some((d) => typeof d !== 'string')) return no('disclose', 'format');
+  if (raw.length > LIMITS.disclose) return no('disclose', 'range');
+  if ((raw as string[]).some((d) => isSecretFact(d))) return no('disclose', 'secret');
   const text = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : null);
   return {
-    kind,
-    label,
-    purpose,
-    // 확정하는 것은 예약·변경뿐이고, 지금 예약은 변경·취소에만 있다.
-    terms: kind === 'book' || kind === 'change' ? terms : {},
-    existing: (kind === 'change' || kind === 'cancel') && Object.keys(existing).length > 0 ? existing : null,
-    disclose: raw.map((d) => line(d, LIMITS.discloseItem)).filter(Boolean),
-    leaveNumber: i.leaveNumber === true,
-    shareNumber: phoneShareDefault(kind) && i.shareNumber !== false,
-    number: text(i.number),
-    previous: text(i.previous),
+    call: {
+      kind,
+      label,
+      purpose,
+      // 확정하는 것은 예약·변경뿐이고, 지금 예약은 변경·취소에만 있다.
+      terms: kind === 'book' || kind === 'change' ? terms : {},
+      existing: (kind === 'change' || kind === 'cancel') && Object.keys(existing).length > 0 ? existing : null,
+      disclose: (raw as string[]).map((d) => line(d, LIMITS.discloseItem)).filter(Boolean),
+      leaveNumber: i.leaveNumber === true,
+      shareNumber: phoneShareDefault(kind) && i.shareNumber !== false,
+      number: text(i.number),
+      previous: text(i.previous),
+    },
   };
+}
+
+export function parseRealPhoneCall(input: unknown): RealPhoneRequest | null {
+  const checked = checkRealPhoneCall(input);
+  return 'call' in checked ? checked.call : null;
 }
 
 const SEARCH_URL = /^https?:\/\/(?:search\.|[^/]*duckduckgo\.com)|^https?:\/\/[^?#]*\/search(?:[/?#.]|$)/i;
@@ -339,7 +432,7 @@ export function realPhoneTools(opts: CallFeatureOptions) {
   }
 
   /** 번호가 정해진 전화의 검사와 카드. 돌려주는 글은 채팅에 남길 말. */
-  async function card(deps: FeatureDeps, userId: string, v: PhoneRequestValues, found: FoundNumber, fromCallId: string | null, replace = false): Promise<{ made: boolean; text: string }> {
+  async function card(deps: FeatureDeps, userId: string, v: PhoneRequestValues, found: FoundNumber, fromCallId: string | null, replace = false, taskId?: string): Promise<{ made: boolean; text: string }> {
     const now = deps.now();
     const check = await checkRealPhone(deps.db, { userId, number: found.number, source: found.source, now, terms: v.terms, existing: v.existing }, config);
     // 밤과 「지금 통화 중」은 거절이 아니다. 카드는 올리고 걸 때 다시 본다.
@@ -379,7 +472,7 @@ export function realPhoneTools(opts: CallFeatureOptions) {
           number, numberSource: found.source, numberHash: phoneNumberHash(number, sip!.numberHashKey), sourceUrl: found.sourceUrl, sourceTitle: found.sourceTitle,
         })
         .returning({ id: phoneCalls.id });
-      envs.push(...(await insertRealPhoneCallCard(tx, { userId, phoneCallId: phone!.id, now, warning: await shortMinutesWarning(tx, config.plan, now) })));
+      envs.push(...(await insertRealPhoneCallCard(tx, { userId, phoneCallId: phone!.id, taskId, now, warning: await shortMinutesWarning(tx, config.plan, now) })));
       return { id: phone!.id, envs, closed };
     });
     if (!made) return { made: true, text: SAME_CARD_TEXT };
@@ -455,16 +548,12 @@ export function realPhoneTools(opts: CallFeatureOptions) {
     if (unsayable) return say(unsayable);
     const when = whenOf(call.input);
     if (when === null) return { call, ok: false, text: WHEN_ERROR, fallback: '언제 걸지 다시 말해 주세요.' };
-    const request = parseRealPhoneCall(call.input);
-    if (!request) {
-      return {
-        call,
-        ok: false,
-        text: 'kind(book|change|cancel|ask|tell)·contact·purpose 가 필요하다. contact 는 번호·○·짝 없는 괄호 없이 상대 이름만 쓴다. terms 는 date·dates(YYYY-MM-DD)·time·timeTo·timeFrom·times(HH:MM)·anyTime·period·people·name·items(40자 이내) 만(시각의 말은 한 가지 꼴만), existing 은 date·time·name 만, disclose 는 짧은 글 5개까지이며 비밀번호·카드 번호는 넣지 않는다.',
-        fallback: '전화를 준비하지 못했어요. 누구에게 어떤 용건인지 다시 말해 주세요.',
-      };
+    const checked = checkRealPhoneCall(call.input);
+    if ('bad' in checked) {
+      console.warn('[worker] phone_call 입력 거절', checked.bad);
+      return { call, ok: false, text: rejectionText(checked.bad), fallback: '전화를 준비하지 못했어요. 누구에게 어떤 용건인지 다시 말해 주세요.' };
     }
-    const { number, previous, ...values } = request;
+    const { number, previous, ...values } = checked.call;
     if (passedDates(values.terms, values.existing, deps.now()) !== 'none') {
       return { call, ok: false, text: `terms·existing 의 날짜가 지났다. 오늘은 ${phoneToday(deps.now())} 다. 사용자가 말한 때의 가장 가까운 앞날로 다시 부르고, 알 수 없으면 묻는다.`, fallback: PHONE_PAST_DATE_TEXT };
     }
@@ -527,7 +616,7 @@ export function realPhoneTools(opts: CallFeatureOptions) {
   }
 
   /** `propose_phone_call`: 읽은 페이지에 있는 번호만 카드가 된다. */
-  async function propose(deps: FeatureDeps, userId: string, lookup: PhoneLookup, call: AgentCall, seen: readonly ModelMessage[]): Promise<{ ok: boolean; label: string; text: string }> {
+  async function propose(deps: FeatureDeps, userId: string, lookup: PhoneLookup, call: AgentCall, seen: readonly ModelMessage[], taskId: string): Promise<{ ok: boolean; label: string; text: string }> {
     const no = (text: string) => ({ ok: false, label: '카드를 올리지 못했어요', text });
     const i = (call.input ?? {}) as Record<string, unknown>;
     const url = typeof i.source_url === 'string' ? i.source_url.trim() : '';
@@ -549,7 +638,7 @@ export function realPhoneTools(opts: CallFeatureOptions) {
     }
     if (!official) return no(`그 사업장·기관의 안내 페이지가 아니다. 다른 공식 페이지가 없으면 마지막 답: 「${NOT_FOUND_TEXT}」`);
     const values = { ...lookup.request, label };
-    const result = await card(deps, userId, values, { number: rule.number, source: 'web', sourceUrl: url, sourceTitle: line(page.title, 80) || null }, lookup.fromCallId, lookup.replace);
+    const result = await card(deps, userId, values, { number: rule.number, source: 'web', sourceUrl: url, sourceTitle: line(page.title, 80) || null }, lookup.fromCallId, lookup.replace, taskId);
     return { ok: result.made, label: result.made ? '전화 카드를 올렸어요' : '카드를 올리지 못했어요', text: `마지막 답은 「${result.text}」만 쓴다.` };
   }
 
@@ -579,7 +668,7 @@ export function realPhoneTools(opts: CallFeatureOptions) {
         guides: [LOOKUP_GUIDE],
         connected: { phone: true },
         run: async (call, seen = []) =>
-          call.name === PROPOSE_PHONE_CALL ? propose(deps, ctx.userId, lookup, call, seen) : { ok: false, label: '실행하지 않았어요', text: `알 수 없는 도구: ${call.name}` },
+          call.name === PROPOSE_PHONE_CALL ? propose(deps, ctx.userId, lookup, call, seen, ctx.taskId) : { ok: false, label: '실행하지 않았어요', text: `알 수 없는 도구: ${call.name}` },
       };
     },
   };
