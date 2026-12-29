@@ -28,3 +28,4 @@ export * from './schedule.js';
 export * from './pc.js';
 export * from './automation.js';
 export * from './realPhoneTalk.js';
+export * from './cardClaim.js';

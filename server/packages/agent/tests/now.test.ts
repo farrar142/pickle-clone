@@ -1,6 +1,7 @@
 import { MockLanguageModelV4 } from 'ai/test';
 import { internalMarkGate, withoutInternalMarks } from '../src/internalMarks.js';
 import { scheduleToolSet } from '../src/schedule.js';
+import { claimsCard } from '../src/cardClaim.js';
 import { describe, expect, it } from 'vitest';
 import { buildSystemPrompt, NOW_GUIDE, nowLine, runAgentStep, type ModelRouter } from '../src/index.js';
 
@@ -74,5 +75,12 @@ describe('내부 표시', () => {
     }
     const asked = '/workspace/tasks/1/a.md 는 어디야?';
     expect(withoutInternalMarks(asked, asked, false)).toBe(asked);
+  });
+});
+
+describe('카드를 올렸다는 말', () => {
+  it('지난 일로 말한 것만 잡는다', () => {
+    for (const text of ['전화 카드를 올렸어요.', '결제 카드를 새로 만들었습니다', '카드를 띄워 드렸어요', '자동화 카드가 떴어요']) expect(claimsCard(text), text).toBe(true);
+    for (const text of ['카드의 「걸기」를 눌러 주세요', '카드를 올릴게요', '새 카드를 만들었군요', '카드를 만들었다면 알려 주세요', '카드를 올리지 못했어요']) expect(claimsCard(text), text).toBe(false);
   });
 });

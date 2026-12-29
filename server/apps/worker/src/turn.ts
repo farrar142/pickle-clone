@@ -23,6 +23,10 @@ import {
   pickRouter,
   runAgentStep,
   withoutInternalMarks,
+  CARD_MISSED_NOTE,
+  CARD_MISSED_TEXT,
+  cardRecordText,
+  claimsCard,
   suggestTaskTitle,
   titleSource,
   SYSTEM_BODY_FLAG,
@@ -42,7 +46,7 @@ import {
   type HistoryItem,
   type ModelRouter,
 } from '@pickle/agent';
-import { PERMISSION_CARD_REF, TAKEOVER_CARD_REF, TASK_CARD_REF, VAULT_CARD_REF, isPeerCardRef, quotableText, saidText } from '@pickle/protocol';
+import { PERMISSION_CARD_REF, TAKEOVER_CARD_REF, TASK_CARD_REF, VAULT_CARD_REF, isPeerCardRef, PHONE_NIGHT_CARD_TEXT, quotableText, saidText } from '@pickle/protocol';
 import type { VaultCardState } from '@pickle/vault';
 import { clearPending, createTaskCard, markPending, patchCard, postMessage, publishStatus, STATUS_TTL_SECONDS, waitNonePending, type PeerDeps, type PermissionCardState, type TaskCardState } from '@pickle/events';
 import type { ChatDeps } from './chat.js';
@@ -56,6 +60,9 @@ import { runningTasks } from './interrupt.js';
 import { optionLabelOf } from './permission.js';
 import { runSettingTools } from './settings.js';
 import { contactRefusals } from './contactGate.js';
+import { REAL_CALL_CARD_TEXT, REAL_CARD_TEXT, SAME_CARD_TEXT } from './voice/realPhoneTools.js';
+import { CALL_CARD_TEXT as PRACTICE_CALL_CARD_TEXT, CARD_TEXT as PRACTICE_CARD_TEXT } from './voice/phoneFeature.js';
+import { CARD_TEXT as CALL_SCREEN_CARD_TEXT } from './voice/turn.js';
 import { answerWaitingPhone } from './voice/phoneChatAnswer.js';
 import { alreadyWatching, AHEAD_TEXT, answerAhead, leftOutWatch } from './automation/ahead.js';
 import { loadChatTools, type ChatToolResult, type Features } from './feature.js';
@@ -242,6 +249,11 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
         /** 찾기만 부른 응답 뒤: 지켜보기를 마저 켠다. */
         let ahead = false;
         let askedAgain = false;
+        /** 도구 없이 카드를 올렸다고 해 한 번 다시 시켰다. */
+        let askedCard = false;
+        let claimed = false;
+        /** 이번 차례에 카드를 만들었거나 움직인 도구가 있다. */
+        const cardMade = () => moved || spokenFor.some((r) => r.ok && r.noticed);
         const answered = () => db.update(messages).set({ body: sql`${messages.body} || ${JSON.stringify({ answered: { settings: true } })}::jsonb` }).where(eq(messages.id, messageId));
         /** 그만둔 것이 있다: 함께 시킨 새 일의 제목은 앞의 부탁까지 본다. */
         let cancelled = false;
@@ -258,6 +270,7 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
           const feature = await loadChatTools(opts.features, { userId, messageId, userText: quotable, marks: toolMarks });
           marks = joinMarks(marks, feature.marks);
           Object.assign(toolMarks, marks);
+          const notes = [...(feature.running ? [`켜 둔 것: ${feature.running.join(', ') || '없음'}`] : []), ...(askedCard ? [CARD_MISSED_NOTE] : [])];
           const step = await runAgentStep({
             router,
             system: buildSystemPrompt({ ...(opts.peer ? { peer } : {}), appointments, userName: u.name ?? '사용자', pickleName: state.pickleName, activeTasks: active, computer: opts.computerQueue !== undefined, autonomy: state.autonomy, rules: state.rules, records: state.records, addresses: state.addresses, done: await doneWork(db, userId), settingTools: true, waiting: state.waiting, running, lateAnswers, connected: feature.connected, guides: feature.guides, ...(opts.vault ? { vault: { secrets: await vaultSecrets(db, userId), turn: opts.computerQueue !== undefined } } : {}) }),
@@ -266,7 +279,7 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
             abortSignal: deadline,
             now: opts.now?.() ?? new Date(),
             nowAfterSaid: true,
-            ...(feature.running ? { nowNote: `켜 둔 것: ${feature.running.join(', ') || '없음'}` } : {}),
+            ...(notes.length > 0 ? { nowNote: notes.join('\n') } : {}),
             urgent: true,
           });
           // 아무것도 하기 전의 빈 답은 같은 호출을 한 번만 다시 한다.
@@ -275,6 +288,16 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
             console.warn(JSON.stringify({ level: 'warn', event: 'turn_empty_retry', messageId, retries: 1 }));
             n -= 1;
             continue;
+          }
+          // 도구 없이 카드를 올렸다고 하면 한 번 다시 시킨다. 그래도면 못 올렸다고 알린다.
+          if (step.calls.length === 0 && !cardMade() && claimsCard(step.text)) {
+            if (!askedCard) {
+              askedCard = true;
+              console.warn(JSON.stringify({ level: 'warn', event: 'turn_card_claim_retry', messageId, retries: 1 }));
+              n -= 1;
+              continue;
+            }
+            claimed = true;
           }
           const settingCalls = step.calls.filter((c) => isSettingToolName(c.name));
           const cardCalls = movable ? step.calls.filter((c) => isCardToolName(c.name)) : [];
@@ -339,7 +362,7 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
             const wide = await answeringView(db, m, HANDOFF_HISTORY_LIMIT);
             const handed = [...toModelMessages(await historyOf(deps, wide.rows)), ...turnMessages.slice(historyLength)];
             marks = joinMarks(marks, await historyMarks(db, wide.rows));
-            await handOff(deps, opts.computerQueue, router, { userId, messageId, userText, deadline, leadIn: withoutInternalMarks(spoken, pendingText, true), replaced: cancelled, apartFrom: state.open.map((w) => w.requestId), messageSeq: m.seq, marks, titleFrom: turnMessages, handoff: { provider, messages: handed, calls: step.calls.filter((c) => calls.includes(c) || toTask.includes(c)), ...(appointments.length > 0 ? { appointments: appointments.map((a) => a.id) } : {}), ...(step.truncated ? { truncated: true } : {}), ...(results.length > 0 ? { doneResults: results } : {}) } });
+            await handOff(deps, opts.computerQueue, router, { userId, messageId, userText, deadline, leadIn: claimsCard(spoken) ? '' : withoutInternalMarks(spoken, pendingText, true), replaced: cancelled, apartFrom: state.open.map((w) => w.requestId), messageSeq: m.seq, marks, titleFrom: turnMessages, handoff: { provider, messages: handed, calls: step.calls.filter((c) => calls.includes(c) || toTask.includes(c)), ...(appointments.length > 0 ? { appointments: appointments.map((a) => a.id) } : {}), ...(step.truncated ? { truncated: true } : {}), ...(results.length > 0 ? { doneResults: results } : {}) } });
             return;
           }
           if (cardOutcome.refused || (cardOutcome.moved && !cardOutcome.otherRequest)) return;
@@ -369,6 +392,7 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
           running = idle();
         }
         text = said || (fallbackOf(spokenFor) ?? '');
+        if (!cardMade() && (claimed || claimsCard(text))) text = CARD_MISSED_TEXT;
         if (!text && moved) return;
         if (!text && smallTalk && !settingsRun) text = '별말씀을요.';
         // `set_*` 를 실행한 차례는 빈 답이 정상이다(말풍선 없음).
@@ -459,6 +483,13 @@ function withState(text: string, body: Record<string, unknown>, gone: Map<string
   return state && !text.startsWith('[기록]') ? `[기록] (여기서 말한 것은 지금 ${state}) ${text}` : text;
 }
 
+/** 서버가 낸 카드 알림이면 이력에 실을 기록 줄. 카드 자체는 이력에 없어, 글만 남으면 그 글이 부탁의 답으로 보인다. */
+function cardNoticeRecord(text: string): string | null {
+  if ([REAL_CARD_TEXT, REAL_CALL_CARD_TEXT, SAME_CARD_TEXT, PHONE_NIGHT_CARD_TEXT].includes(text)) return cardRecordText('전화');
+  if ([PRACTICE_CARD_TEXT, PRACTICE_CALL_CARD_TEXT].includes(text)) return cardRecordText('연습 전화');
+  return text === CALL_SCREEN_CARD_TEXT ? cardRecordText('화면') : null;
+}
+
 /**
  * 말풍선을 모델 이력으로 바꾼다. 사용자에게 보인 안내(실패·오류)는 원문 대신 짧은 기록으로 넣고, 작업 카드는 제목·상태·한 일(카드 단계) 한 줄로 넣는다.
  * 실패를 이력에서 통째로 빼면 모델은 맡은 일이 아직 안 끝난 줄 알고 「안녕」에도 그 일을 다시 시작했다(리뷰 F12).
@@ -487,7 +518,7 @@ export async function historyOf(deps: Pick<ChatDeps, 'db'>, rows: Array<typeof m
     const body = r.body as Record<string, unknown>;
     if (peerBubbles.has(r.id) || ofPeerTask(r.clientId) || peerRequestIds.has((body.permission as { requestId?: string } | undefined)?.requestId ?? '')) continue;
     if (r.kind === 'text' && typeof body.text === 'string') {
-      if (!body[SYSTEM_BODY_FLAG]) out.push({ role: r.role as 'user' | 'pickle', text: r.role === 'user' ? saidText(body) : withState(modelTextOf(body), body, gone) });
+      if (!body[SYSTEM_BODY_FLAG]) out.push({ role: r.role as 'user' | 'pickle', text: r.role === 'user' ? saidText(body) : (cardNoticeRecord(body.text) ?? withState(modelTextOf(body), body, gone)) });
       else if (r.clientId?.startsWith('turn:')) out.push({ role: 'pickle', text: '[기록] 이 말에는 오류로 답하지 못했다.' });
       else if (r.clientId?.startsWith('task-failed:')) out.push({ role: 'pickle', text: `[기록] 작업이 끝나지 못했다: ${body.text}` });
     } else if (r.kind === 'choice' && typeof body.text === 'string' && Array.isArray(body.options)) {

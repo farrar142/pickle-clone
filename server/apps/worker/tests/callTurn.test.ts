@@ -98,6 +98,13 @@ describe('허용 도구', () => {
     expect(phone).toMatchObject({ status: 'awaiting_approval', fromCallId: u.callId });
   });
 
+  it('도구 없이 카드를 올렸다는 말은 읽지 않고 한 번 다시 시키며, 그래도면 못 올렸다고 말한다', async () => {
+    const u = await caller();
+    const m = streaming(() => textReply('전화 카드를 올렸어요.'));
+    expect(await collect(turnWith(m.router)(input(u, '치과에 전화해 줘', u.bubble('치과에 전화해 줘'))))).toBe('카드를 새로 올리지 못했어요. 필요하면 부탁을 다시 말해 주세요.');
+    expect(m.seen).toHaveLength(2);
+  });
+
   it('말한 「응」은 열린 허락 카드를 승인하지 않고, 목록 밖 도구를 불러도 실행하지 않는다', async () => {
     const u = await caller();
     const { taskId } = await seedTask(e, u.userId);
