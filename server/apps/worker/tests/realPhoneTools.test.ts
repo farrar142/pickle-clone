@@ -103,6 +103,36 @@ describe('인자', () => {
   });
 });
 
+describe('열린 카드가 없을 때', () => {
+  it('카드의 「걸기」를 눌러 달라고만 하면 다시 시켜 카드를 올린다', async () => {
+    const userId = await newUser();
+    talk = ['카드를 다시 올리지 않을게요. 카드의 「걸기」 버튼을 눌러 주세요.'];
+    await say(userId, '02-345-6789 치과 예약 전화해 줘', { ...book, number: '023456789' });
+    expect(await lastText(userId)).toBe(REAL_CARD_TEXT);
+    expect(await phones(userId)).toHaveLength(1);
+
+    // 열린 카드가 있으면 그대로 낸다.
+    talk = ['카드의 「걸기」 버튼을 눌러 주세요.'];
+    await say(userId, '응', book);
+    expect(await lastText(userId)).toBe('카드의 「걸기」 버튼을 눌러 주세요.');
+  });
+});
+
+describe('예약자 이름', () => {
+  it('이번 부탁에서 말하지 않은 이름은 계정 이름을 쓴다', async () => {
+    const userId = await newUser();
+    await e.t.db.update(users).set({ name: '민지' }).where(eq(users.id, userId));
+    const named = { ...book, number: '023456789', terms: { ...book.terms, name: '이가짜' } };
+    await say(userId, '02-345-6789 치과 예약, 이름은 이 가짜', named);
+    expect((await phones(userId)).at(-1)!.terms).toMatchObject({ name: '이가짜' });
+    // 열린 카드를 고치는 말에는 이름이 남는다.
+    await say(userId, '4시로 바꿔 줘', { ...named, terms: { ...named.terms, time: '16:00' } });
+    expect((await phones(userId)).find((p) => p.status === 'awaiting_approval')!.terms).toMatchObject({ name: '이가짜' });
+    await say(userId, '02-345-6780 미용실 예약해 줘', { ...named, contact: '미용실', number: '023456780' });
+    expect((await phones(userId)).find((p) => p.label === '미용실')!.terms).toMatchObject({ name: '민지' });
+  });
+});
+
 describe('카드 전에 되묻기', () => {
   it('뭉뚱그린 때는 범위가 되고 어긋난 시각 꼴은 받지 않는다', () => {
     const terms = (t: object) => parseRealPhoneCall({ ...book, terms: t })?.terms;

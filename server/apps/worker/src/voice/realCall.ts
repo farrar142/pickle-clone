@@ -45,6 +45,7 @@ import {
   REAL_PHONE_LIMITS,
   type PhoneResult,
   type PhoneTerms,
+  termsOn,
 } from '@pickle/protocol';
 import { SipLine, type DialResult, type PhoneLine, type RoomSession, type SttSession } from '@pickle/voice';
 import { createOutboundGuard } from '../peer/speaker.js';
@@ -85,9 +86,11 @@ import {
   type ConfirmValues,
   isCheckAck,
   offersAgree,
+  acceptsCancel,
 } from './realRules.js';
 import type { PhoneSessionDeps } from './phoneSession.js';
 import { BLOCKED_TEXT, cleanQuestion, heardPart, SaySentences, SentenceBuffer } from './text.js';
+import { answerHeard } from './realPhoneResult.js';
 import { transcriber } from './transcriber.js';
 
 /** 실제 전화의 첫 문장(명세 14 §8.2). */
@@ -369,7 +372,7 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
   /** 신호가 가는 동안 만든다(명세 14 §8.7). 발신은 기다리지 않는다. 지금 할 말의 검사가 밀리지 않게 먼저 쓸 것부터 차례로 만든다. */
   function prepare(): void {
     // 날짜가 여럿인 카드는 어느 날로 정해질지 몰라 날마다 만든다.
-    const days = (terms.dates?.length ?? 0) > 1 ? terms.dates!.map((d) => ({ ...terms, dates: [d] })) : [terms];
+    const days = (terms.dates?.length ?? 0) > 1 ? terms.dates!.map((d) => (terms.slots ? termsOn(terms, d) : { ...terms, dates: [d] })) : [terms];
     const readBacks = kind === 'tell' ? [] : days.flatMap((t) => {
       const values = cardValues(kind, t, existing);
       return values ? [fixedReadBack(values)] : [];
@@ -462,7 +465,8 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
   async function generateOpening(): Promise<string[]> {
     const { calls } = await agentStep(context([{ speaker: 'pickle', text: realGreeting(ownerName) }, { speaker: 'other', text: '네' }], OPENING), { [SAY]: realPhoneToolSet()[SAY]! });
     const texts = sayTexts(calls);
-    return texts.some(isAside) ? [] : sentencesOf(texts);
+    // 첫 인사에서 이미 밝혔으므로 자기소개는 뺀다.
+    return texts.some(isAside) ? [] : sentencesOf(texts).filter((s) => !/AI ?비서/.test(s));
   }
 
   /** 상대의 말에 답하는 차례. 첫 소리까지의 시간을 남긴다. */
@@ -880,6 +884,19 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
     // 끝까지 들려준 조건에 분명히 그렇다고 했으면 모델에게 묻지 않고 확정한다. 물음이 붙었으면 모델이 답한다.
     if (confirmation.confirmed && !asksQuestion(u.text)) return finish({ outcome: 'done', agreed: 'yes' }, false);
     if (await readAgain(u)) return;
+    // 취소는 해 주겠다는 답이 분명하면 용건을 되풀이하지 않고 한 번 확인한다.
+    if (kind === 'cancel' && !confirmation.pending && !readBackTimes.size && (acceptsCancel(u.text) || isClearYes(u.text))) {
+      const current = cardValues(kind, terms, existing);
+      if (current) return readBack(current);
+    }
+    // 「가능합니다」는 되는지를 물었을 때의 답이다. 다른 것을 물었으면 한 번만 더 묻는다.
+    if (kind === 'ask' && !askedAnswer && isClearYes(u.text)) {
+      const question = transcript.findLast((l) => l.speaker === 'pickle' && asksQuestion(l.text))?.text;
+      if (question && !/가능|되|돼|될|수 ?있|해 ?주/.test(question)) {
+        askedAnswer = true;
+        return void (await speak(`다시 한번 여쭐게요. ${question}`));
+      }
+    }
     // 카드의 조건 그대로 된다는 답에는 모델을 기다리지 않고 미리 만든 되읽기를 튼다.
     const values = offered && isClearYes(u.text) ? cardValues(kind, terms, existing) : null;
     offered = false;
@@ -931,6 +948,8 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
 
   /** 지금 상대의 답을 기다리는 말이 카드의 조건이 되는지 묻는 용건이다. */
   let offered = false;
+  /** 묻는 전화에서 답이 분명하지 않아 한 번 더 물었다. */
+  let askedAnswer = false;
 
   /** 끼어들기로 끝까지 읽지 못한 되읽기. `again` 이면 이미 한 번 더 읽은 것이다. */
   let unread: { values: ConfirmValues; text: string; again: boolean } | null = null;
@@ -1240,6 +1259,10 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
         if (owed && !confirmation.confirmed) await carryOver(owed).catch((e: unknown) => logErrorKind('voice_phone_answer_lost', { phoneCallId }, e));
         const now = deps.now();
         const seconds = answeredAt === null ? 0 : Math.max(1, Math.ceil((now.getTime() - answeredAt) / 1000));
+        if (how.kind === 'result' && kind === 'ask' && !how.result.heard && (how.result.outcome === 'done' || how.result.outcome === 'not_done')) {
+          const heard = answerHeard({ label: phone!.label, said: transcript });
+          if (heard) how.result.heard = heard;
+        }
         const [mine] = await db.select({ dialedAt: phoneCalls.dialedAt }).from(phoneCalls).where(eq(phoneCalls.id, phoneCallId));
         if (dialedHere || !mine?.dialedAt) {
           await settlePhoneUsage(db, { callId, answeredSeconds: seconds, now });

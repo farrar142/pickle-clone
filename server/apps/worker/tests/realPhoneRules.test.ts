@@ -1,6 +1,6 @@
 import { buildRealPhoneContext } from '@pickle/agent';
 // 실제 전화의 서버 판정과 결과 글(명세 14 §8·§11). 순수 함수만 본다.
-import { phoneWhen, realPhoneRows, type PhoneTerms } from '@pickle/protocol';
+import { phoneResultLabel, phoneWhen, realPhoneResultText, realPhoneRows, type PhoneTerms } from '@pickle/protocol';
 import { describe, expect, it } from 'vitest';
 import { asksToWait, asksWho, canConfirm, canPress, fixWeekdays, koreaDate, parseValues, readBackText, spokenTerms, isCheckAck, offersAgree, asksOtherTimeOnly, refusesOnly, Confirmation, hasAnnounceMarker, isHello, isTransfer, mergeProposed, realResult } from '../src/voice/realRules.js';
 import { realResultMessage, type RealResultInput } from '../src/voice/realPhoneResult.js';
@@ -327,5 +327,42 @@ describe('용건 밖의 것', () => {
   });
   it('가게가 안 된다고만 하면 주인이 아니라 가게에 다른 시간을 묻게 한다', () => {
     expect(system).toContain('가게가 안 된다고만 하면');
+  });
+});
+
+describe('날짜마다 다른 시각', () => {
+  const terms = parseRealPhoneCall({ kind: 'book', contact: '식당', purpose: '식당 예약', terms: { people: 6, slots: [{ date: '2027-01-05', times: ['19:00', '20:00'] }, { date: '2027-01-06', time: '19:00' }] } })!.terms;
+
+  it('허락한 날짜와 시각의 짝만 확정한다', () => {
+    const can = (date: string, time: string) => canConfirm('book', terms, null, { date, time, people: 6 });
+    expect([can('2027-01-05', '19:00'), can('2027-01-05', '20:00'), can('2027-01-06', '19:00'), can('2027-01-06', '20:00')]).toEqual([true, true, true, false]);
+  });
+
+  it('카드와 통화의 말에 날짜마다 시각을 적고, 답을 받으면 그 날의 시각이 남는다', () => {
+    const rows = realPhoneRows({ kind: 'book', purpose: '식당 예약', terms, existing: null, disclose: [] });
+    expect(rows.find((r) => r.label === '확정해도 되는 것')!.value).toBe('1월 5일 오후 7시 또는 오후 8시 먼저, 안 되면 1월 6일 오후 7시 · 6명');
+    expect(spokenTerms(terms)).toBe('1월 5일 화요일 오후 7시 또는 오후 8시, 안 되면 1월 6일 수요일 오후 7시, 6명');
+    expect(mergeProposed(terms, { date: '2027-01-06' })).toEqual({ date: '2027-01-06', time: '19:00', people: 6 });
+  });
+});
+
+describe('결과 글', () => {
+  const done = (o: Partial<RealResultInput>) =>
+    realResultMessage({ label: '식당', kind: 'book', status: 'completed', outcome: 'done', result: null, answered: true, connectedSeconds: 30, reservedMinutes: 5, greeted: true, openQuestion: false, ...o }).text;
+
+  it('전해 달라는 말이 음성 사서함에 닿으면 전하지 못했다고 적는다', () => {
+    const result = { outcome: 'voicemail', agreed: 'unclear' } as const;
+    expect(done({ kind: 'tell', result })).toContain('말을 전하지 못했어요');
+    expect(realPhoneResultText('tell', result)).toContain('전하지 못했어요');
+  });
+
+  it('확정한 예약에는 인원과 이름을 적는다', () => {
+    const result = { outcome: 'done', agreed: 'yes', date: '2027-01-05', time: '19:00' } as const;
+    expect(done({ result, terms: { people: 6, name: '민지' } })).toBe('식당 · 예약했다고 답했어요\n1월 5일 오후 7시 · 6명 · 민지 이름으로');
+  });
+
+  it('답을 못 받고 끊은 통화는 목록에도 그렇게 적는다', () => {
+    const label = (kind: 'ask' | 'tell' | 'book') => phoneResultLabel({ kind, status: 'completed', answered: true, result: { outcome: 'not_done', agreed: 'unclear' } });
+    expect([label('ask'), label('tell'), label('book')]).toEqual(['답 못 들음', '전달 확인 못 함', '확정 못 함']);
   });
 });

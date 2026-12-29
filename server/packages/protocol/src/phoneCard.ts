@@ -56,12 +56,16 @@ export interface PhoneCardSource {
   disclose: string[];
 }
 
+/** 날짜가 여럿이면 앞의 것이 먼저다. */
+const inOrder = ([first, ...rest]: string[]) => (rest.length > 0 ? `${first} 먼저, 안 되면 ${rest.join(' 또는 ')}` : first);
+
 function termsText(t: PhoneTerms): string {
-  const [first, ...rest] = (t.dates?.length ? t.dates : t.date ? [t.date] : []).map((d) => phoneWhen(d));
-  // 날짜가 여럿이면 앞의 것이 먼저다.
-  const days = rest.length > 0 ? `${first} 먼저, 안 되면 ${rest.join(' 또는 ')}` : first;
-  const time = phoneTimeTerm(t, (from, to) => `${from}~${to}`);
-  return [[days, time].filter(Boolean).join(rest.length > 0 ? ' · ' : ' '), t.people ? `${t.people}명` : '', t.name ? `${t.name} 이름으로` : ''].filter(Boolean).join(' · ');
+  const range = (from: string, to: string) => `${from}~${to}`;
+  const days = (t.dates?.length ? t.dates : t.date ? [t.date] : []).map((d) => phoneWhen(d));
+  const when = t.slots?.length
+    ? inOrder(t.slots.map((s) => `${phoneWhen(s.date)} ${phoneTimeTerm(s, range)}`))
+    : [inOrder(days), phoneTimeTerm(t, range)].filter(Boolean).join(days.length > 1 ? ' · ' : ' ');
+  return [when, t.people ? `${t.people}명` : '', t.name ? `${t.name} 이름으로` : ''].filter(Boolean).join(' · ');
 }
 
 /** 용건 · 지금 예약(취소할 예약) · 확정해도 되는 것 · 알려 줄 것. */
@@ -92,12 +96,15 @@ const DECLINED_TEXT: Partial<Record<PhoneCallKind, string>> = { book: '그날은
 /** 상대가 분명히 안 된다고 한 예약·변경·취소. 아니면 빈 글. */
 export const realPhoneDeclinedText = (kind: PhoneCallKind | null, r: PhoneResult): string => (r.outcome === 'not_done' && r.agreed === 'no' && kind ? (DECLINED_TEXT[kind] ?? '') : '');
 
-/** 상대가 끊은 통화에서 남긴 상대의 말. 없으면 빈 글. */
-export const realPhoneHeardText = (result: PhoneResult): string => (result.endedBy === 'other' && result.heard ? `상대: 「${result.heard}」` : '');
+/** 상대가 끊은 통화와 묻는 통화에서 남긴 상대의 말. 없으면 빈 글. */
+export const realPhoneHeardText = (result: PhoneResult): string => ((result.endedBy === 'other' || result.answer !== undefined) && result.heard ? `상대: 「${result.heard}」` : '');
 
 /** 끝난 실제 전화의 결과 한 줄(명세 14 §11). */
 export function realPhoneResultText(kind: PhoneCallKind | null, result: PhoneResult): string {
-  if ((result.outcome === 'done' || result.outcome === 'not_done') && realPhoneAnswerText(kind, result)) return `${AGREED_TEXT.ask} · ${realPhoneAnswerText(kind, result)}`;
+  if ((result.outcome === 'done' || result.outcome === 'not_done') && realPhoneAnswerText(kind, result)) {
+    // 상대의 말을 함께 보이면 고른 값은 덧붙이지 않는다.
+    return result.heard ? AGREED_TEXT.ask : `${AGREED_TEXT.ask} · ${realPhoneAnswerText(kind, result)}`;
+  }
   const unfinished = kind === 'ask' ? '답을 못 들었어요' : kind === 'tell' ? '전했는지 확인하지 못했어요' : '확정하지 못했어요';
   switch (result.outcome) {
     case 'done':
@@ -115,7 +122,7 @@ export function realPhoneResultText(kind: PhoneCallKind | null, result: PhoneRes
     case 'identity_required':
       return '본인 확인이 필요해 멈췄어요';
     case 'voicemail':
-      return '음성 사서함으로 넘어갔어요';
+      return kind === 'tell' ? '음성 사서함으로 넘어가 말을 전하지 못했어요' : '음성 사서함으로 넘어갔어요';
     case 'ars_failed':
       return '자동 안내를 넘지 못했어요';
     case 'wrong_number':
@@ -136,6 +143,9 @@ export function phoneResultLabel(p: { kind: PhoneCallKind | null; status: PhoneC
   if (outcome === 'voicemail') return '음성사서함';
   if (outcome === 'refused') return '거절';
   if (outcome === 'cut' || outcome === 'no_speech') return '중간에 끊김';
+  if (outcome === 'not_done' && agreed === 'unclear' && (p.result.answer ?? 'unclear') === 'unclear' && !p.result.endedBy) {
+    return p.kind === 'ask' ? '답 못 들음' : p.kind === 'tell' ? '전달 확인 못 함' : '확정 못 함';
+  }
   // 묻기·전하기는 예약의 말을 쓰지 않는다.
   if ((outcome !== 'done' && outcome !== 'not_done') || p.kind === 'ask' || p.kind === 'tell') return null;
   if (outcome === 'not_done' || agreed === 'no') return '안 된대요';

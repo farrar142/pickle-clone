@@ -308,6 +308,9 @@ const DISCLOSE_ITEM_MAX = 40;
 /** 이 전화에 답을 넣은 동안 켜 두는 키. 음성 에이전트는 시한이 지나도 켜져 있으면 잠깐 더 기다린다. */
 export const phoneAnsweringKey = (phoneCallId: string): string => `pickle:phone:answering:${phoneCallId}`;
 
+const CLOCK = /(?:(?:오전|오후|아침|점심|저녁|밤|낮)\s*)?(?:\d{1,2}\s*시(?!간)(?:\s*(?:\d{1,2}\s*분|반))?|\d{1,2}:\d{2})(?:\s*(?:에|쯤))?/g;
+const withoutClock = (purpose: string): string => purpose.replace(CLOCK, ' ').replace(/\s+/g, ' ').trim() || purpose;
+
 /**
  * 실제 전화의 답을 반영한 새 확인 카드를 올린다. 걸지 않는다(명세 14 §8.5). [proposed] 는 답이 동의한 조건이고,
  * 없으면 답의 글을 번호를 가려 알려 줄 것에 붙인다. 걸 수 있는 번호인지는 부르는 쪽이 본다.
@@ -331,7 +334,8 @@ export async function insertPhoneRedial(
       practice: false,
       kind: phone.kind,
       label: phone.label,
-      purpose: phone.purpose,
+      // 답으로 시각이 바뀌면 용건에 적힌 앞의 시각은 뺀다.
+      purpose: o.proposed && JSON.stringify(o.proposed) !== JSON.stringify(base.terms) ? withoutClock(phone.purpose) : phone.purpose,
       existing: phone.existing,
       terms: o.proposed ?? base.terms,
       disclose: carried ? [...disclose, added].slice(-DISCLOSE_MAX) : disclose,
@@ -346,4 +350,14 @@ export async function insertPhoneRedial(
     })
     .returning({ id: phoneCalls.id });
   return { phoneCallId: again!.id, envs: [...closed.envs, ...(await insertRealPhoneCallCard(tx, { userId: o.userId, phoneCallId: again!.id, now: o.at }))] };
+}
+
+/** 「걸기」를 누를 수 있는 전화 카드가 있는가. */
+export async function hasOpenPhoneCard(db: DbExecutor, userId: string): Promise<boolean> {
+  const rows = await db
+    .select({ id: phoneCalls.id })
+    .from(phoneCalls)
+    .where(and(eq(phoneCalls.userId, userId), eq(phoneCalls.status, 'awaiting_approval'), isNull(phoneCalls.deletedAt)))
+    .limit(1);
+  return rows.length > 0;
 }

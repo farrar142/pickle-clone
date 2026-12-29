@@ -39,6 +39,9 @@ const LINES = {
   full: '죄송하지만 그날은 예약이 어렵습니다.',
   full_again: '죄송해요, 다른 시간도 예약이 어려워요.',
   hours: '네, 일요일에도 열어요. 오전 열한 시부터 저녁 아홉 시까지예요.',
+  // 아래는 대본 음성이 없는 시뮬레이션 전용 문장.
+  in_stock: '네, 있어요.',
+  cancelled: '네, 취소해 드릴게요.',
 };
 
 /** 가게가 끊었다. */
@@ -69,7 +72,7 @@ type Result = { outcome?: string; agreed?: string; answer?: string } | null;
 const BOOK: PhoneTerms = { date: '2027-01-02', time: '19:00', people: 2 };
 const booked = (r: Result) => r?.outcome === 'done' && r.agreed === 'yes';
 
-const SHOPS: Array<{ number: string; kind: PhoneCallKind; purpose: string; terms: PhoneTerms; want: string; ok: (r: Result) => boolean; script: (s: Store) => Promise<void> }> = [
+const SHOPS: Array<{ number: string; kind: PhoneCallKind; purpose: string; terms: PhoneTerms; existing?: { date: string; time: string }; want: string; ok: (r: Result) => boolean; script: (s: Store) => Promise<void> }> = [
   { number: '0011', kind: 'book', purpose: '저녁 예약', terms: BOOK, want: '예약됨', ok: booked, script: booking },
   {
     number: '0012', kind: 'book', purpose: '저녁 예약', terms: BOOK, want: '예약됨', ok: booked,
@@ -132,6 +135,35 @@ const SHOPS: Array<{ number: string; kind: PhoneCallKind; purpose: string; terms
       await s.chat();
     },
   },
+  {
+    number: '0023', kind: 'ask', purpose: '소설책 재고가 있는지 물어보기', terms: {}, want: '답을 들음', ok: (r) => r?.outcome === 'done' && r.answer === 'yes',
+    script: async (s) => {
+      await s.say('shop');
+      await s.listen(20);
+      await s.say('go');
+      await s.listen(30);
+      await s.say('hold');
+      await s.wait(5);
+      await s.say('ok');
+      if (await s.listen(20)) await s.say('in_stock');
+      await s.chat();
+    },
+  },
+  {
+    number: '0025', kind: 'cancel', purpose: '1월 2일 저녁 예약 취소', terms: {}, existing: { date: '2027-01-02', time: '19:00' }, want: '취소됨', ok: booked,
+    script: async (s) => {
+      await s.say('announcement');
+      await s.digit(20);
+      await s.say('shop');
+      await s.listen(20);
+      await s.say('go');
+      await s.listen(30);
+      await s.say('cancelled');
+      await s.listen(30);
+      await s.say('right');
+      await s.chat();
+    },
+  },
 ];
 
 let e: Env;
@@ -170,7 +202,7 @@ async function run(shop: (typeof SHOPS)[number]) {
   const callId = call!.id;
   const [phone] = await e.t.db
     .insert(phoneCalls)
-    .values({ userId, practice: false, kind: shop.kind, label: '식당', purpose: shop.purpose, terms: shop.terms, number: `020000${shop.number}`, status: 'dialing', callId, calledAt: NOW })
+    .values({ userId, practice: false, kind: shop.kind, label: '식당', purpose: shop.purpose, terms: shop.terms, existing: shop.existing, number: `020000${shop.number}`, status: 'dialing', callId, calledAt: NOW })
     .returning();
   const phoneCallId = phone!.id;
   await e.t.db.insert(phoneUsage).values({ callId, phoneCallId, direction: 'outbound', periodStart: NOW, reservedMinutes: 5 });

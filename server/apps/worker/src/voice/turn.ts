@@ -21,7 +21,10 @@ import {
   CARD_MISSED_TEXT,
   cardClaimGate,
   claimsCard,
+  asksPress,
+  NO_OPEN_CARD_NOTE,
 } from '@pickle/agent';
+import { hasOpenPhoneCard } from '@pickle/events';
 import { messages, users, type Db } from '@pickle/db';
 import { loadCallSettings, loadConnectSettings, maskCardNumbers } from '@pickle/protocol';
 import { DEFAULT_PREFIX, type Queues } from '@pickle/queues';
@@ -207,17 +210,19 @@ export function createCallTurn(deps: CallTurnDeps): CallTurn {
     /** 모델이 이미 한 말 뒤에 고정 문구를 이어 말한다. */
     const fixed = (line: string) => say(said ? `\n${line}` : line);
     let askedCard = false;
+    const open = await hasOpenPhoneCard(deps.db, userId);
+    const untrueCard = (line: string) => claimsCard(line) || (!open && asksPress(line));
     for (let n = 1; n <= MAX_MODEL_CALLS; n += 1) {
       // 여기까지 온 차례에는 만든 카드가 없다(카드 도구가 말하면 차례가 끝난다).
       const cards = cardClaimGate((chunk) => {
         said ||= chunk.trim() !== '';
         say(chunk);
-      });
+      }, untrueCard);
       const gate = internalMarkGate(text, cards.push);
-      const step = await streamAgentStep({ router, system, messages: history, tools, abortSignal: deadline, now: deps.now(), nowAfterSaid: true, ...(askedCard ? { nowNote: CARD_MISSED_NOTE } : {}), urgent: true, quiet: true }, gate.push);
+      const step = await streamAgentStep({ router, system, messages: history, tools, abortSignal: deadline, now: deps.now(), nowAfterSaid: true, ...(askedCard ? { nowNote: open ? CARD_MISSED_NOTE : NO_OPEN_CARD_NOTE } : {}), urgent: true, quiet: true }, gate.push);
       gate.end();
       cards.end();
-      if (step.calls.length === 0 && (cards.claimed() || claimsCard(step.text))) {
+      if (step.calls.length === 0 && (cards.claimed() || untrueCard(step.text))) {
         if (askedCard) return fixed(CARD_MISSED_TEXT);
         askedCard = true;
         console.warn(JSON.stringify({ level: 'warn', event: 'turn_card_claim_retry', callId, retries: 1 }));

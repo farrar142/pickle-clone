@@ -1,5 +1,5 @@
 // 실제 전화의 서버 판정(명세 14 §8): 말의 표지, 확정 허용 범위, 되읽기 문장, 누를 수 있는 번호, 결과. 순수 함수만 둔다.
-import { DEFAULT_TIME_ZONE, hasTimeTerm, maskCardNumbers, phoneTimeTerm, phoneWhen, type PhoneAgreed, type PhoneCallKind, type PhoneOutcome, type PhoneResult, type PhoneTerms, wallTime } from '@pickle/protocol';
+import { DEFAULT_TIME_ZONE, hasTimeTerm, maskCardNumbers, phoneTimeTerm, phoneWhen, termsOn, type PhoneAgreed, type PhoneCallKind, type PhoneOutcome, type PhoneResult, type PhoneTerms, wallTime } from '@pickle/protocol';
 
 export const REAL_TIMING = {
   /** 받은 뒤 상대의 말이 이 안에 없으면 첫 문장만 말한다. */
@@ -67,6 +67,10 @@ export const isAgreeing = (text: string): boolean => AGREEING.test(plain(text).r
 const CLEAR_YES = /^(?:(?:네|예|넵|아|그럼요?|그때|그 시간|그 시간에|예약) )*(?:(?:가능(?:합니다|해요|하세요|하십니다|하죠)|됩니다|돼요|되세요|되십니다|해 ?드릴게요)(?: |$))(?:(?:네|예)(?: |$))*$/;
 /** 물은 그대로 된다는 답. 다른 말이 섞이면 아니다. */
 export const isClearYes = (text: string): boolean => CLEAR_YES.test(plain(text));
+
+/** 취소를 해 주겠다는 분명한 답. 안 된다는 말, 돈 이야기, 되묻는 말이 섞이면 아니다. */
+export const acceptsCancel = (text: string): boolean =>
+  /취소.{0,8}(해 ?(드릴|드렸|놓을|놨)|하겠|했|됐|되었|처리|완료)/.test(text) && !asksQuestion(text) && !/안 ?[돼됩될되]|못|어렵|어려|수수료|위약금|결제|예약금/.test(text);
 
 /** 뒤의 말이 있어야 하는 말머리. 혼자 틀면 그 뒤가 빈다. */
 export const isLeadIn = (sentence: string): boolean => (isCourtesy(sentence) && !asksQuestion(sentence)) || /(?:…|\.\.|[^.!?。？！"'」』)\]])$/.test(sentence);
@@ -172,7 +176,8 @@ export function upcomingDate(date: string, today: string): string {
 }
 
 const dateAllowed = (t: PhoneTerms, date: string) => (t.dates?.length ? t.dates.includes(date) || t.date === date : t.date === date);
-const timeAllowed = (t: PhoneTerms, time: string) => {
+const timeAllowed = (t: PhoneTerms, time: string, date?: string): boolean => {
+  if (t.slots?.length) return t.slots.some((s) => (!date || s.date === date) && timeAllowed(s, time));
   if (t.anyTime) return true;
   if (t.times?.length) return t.times.includes(time);
   if (t.timeFrom) return time >= t.timeFrom;
@@ -182,7 +187,7 @@ const timeAllowed = (t: PhoneTerms, time: string) => {
 const cardHas = (t: PhoneTerms, key: keyof ConfirmValues) =>
   key === 'date' ? !!(t.date || t.dates?.length) : key === 'time' ? hasTimeTerm(t) : t[key] !== undefined;
 const allowed = (t: PhoneTerms, key: keyof ConfirmValues, v: ConfirmValues) =>
-  key === 'date' ? dateAllowed(t, v.date!) : key === 'time' ? timeAllowed(t, v.time!) : v[key] === t[key];
+  key === 'date' ? dateAllowed(t, v.date!) : key === 'time' ? timeAllowed(t, v.time!, v.date) : v[key] === t[key];
 
 /** 되읽기에 꼭 있어야 하는 값이 모두 있고, 모든 값이 허용 범위 안인가(명세 14 §8.3 표). */
 export function canConfirm(kind: PhoneCallKind, terms: PhoneTerms, existing: Existing | null, v: ConfirmValues): boolean {
@@ -287,20 +292,24 @@ export function cardValues(kind: PhoneCallKind, terms: PhoneTerms, existing: Exi
  * [existing] 은 지금 예약을 말 꼴로 적은 글이다.
  */
 export function cardOpening(kind: PhoneCallKind, purpose: string, terms: PhoneTerms, existing: string): string[] | null {
-  const when = spokenTerms(terms.anyTime ? { ...terms, anyTime: false } : terms);
+  const when = spokenTerms({ ...terms, anyTime: false, ...(terms.slots ? { slots: terms.slots.map((s) => ({ ...s, anyTime: false })) } : {}) });
   const ask = terms.anyTime ? `${when} 가능한 시간이 있을까요?` : `${when} 가능할까요?`;
   const plainPurpose = (end: RegExp) => purpose.length <= 20 && !/\d/.test(purpose) && end.test(purpose);
   if (kind === 'book') return when && plainPurpose(/예약$/) ? [`${purpose} 부탁드려요.`, ask] : null;
   if (kind === 'change') return when && existing && plainPurpose(/(?:변경|예약)$/) ? [`${existing} 예약을 바꾸고 싶어요.`, ask] : null;
-  if (kind === 'cancel') return existing && plainPurpose(/(?:취소|예약)$/) ? [`${existing} 예약을 취소하고 싶어요.`, '가능할까요?'] : null;
+  // 취소의 날짜·시각은 지금 예약에 있어 용건의 숫자를 따지지 않는다.
+  if (kind === 'cancel') return existing && purpose.length <= 30 && /(?:취소|예약)(?: ?(?:요청|부탁))?$/.test(purpose) ? [`${existing} 예약을 취소하고 싶어요.`, '가능할까요?'] : null;
   return null;
 }
 
 /** 조건·예약을 말 꼴의 한 줄로. */
 export function spokenTerms(t: PhoneTerms): string {
+  const range = (from: string, to: string) => `${from}부터 ${to} 사이`;
   const days = (t.dates?.length ? t.dates : t.date ? [t.date] : []).map((d) => spokenWhen(d)).join(' 또는 ');
-  const time = phoneTimeTerm(t, (from, to) => `${from}부터 ${to} 사이`);
-  return [[days, time].filter(Boolean).join(' '), t.people ? `${t.people}명` : '', t.name ? `${t.name} 이름으로` : ''].filter(Boolean).join(', ');
+  const when = t.slots?.length
+    ? t.slots.map((s) => [spokenWhen(s.date), phoneTimeTerm(s, range)].filter(Boolean).join(' ')).join(', 안 되면 ')
+    : [days, phoneTimeTerm(t, range)].filter(Boolean).join(' ');
+  return [when, t.people ? `${t.people}명` : '', t.name ? `${t.name} 이름으로` : ''].filter(Boolean).join(', ');
 }
 
 /** 서버가 만드는 되읽기 문장. */
@@ -313,7 +322,9 @@ export function readBackText(kind: PhoneCallKind, v: ConfirmValues): string {
 
 /** 상대의 제안을 병합한, 확정될 값 전체. `date` 는 `date`·`dates` 를, `time` 은 시각 조건 전부를 대신한다. */
 export function mergeProposed(terms: PhoneTerms, proposed: ConfirmValues): PhoneTerms {
-  const out: PhoneTerms = { ...terms };
+  // 날짜를 집었으면 그 날의 조건에서 잇는다. 시각만 집었으면 날짜 후보는 남는다.
+  const out: PhoneTerms = { ...(proposed.date ? termsOn(terms, proposed.date) : terms) };
+  if (proposed.time) delete out.slots;
   if (proposed.date) {
     delete out.dates;
     out.date = proposed.date;

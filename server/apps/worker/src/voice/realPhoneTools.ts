@@ -1,7 +1,7 @@
 // 실제 전화의 채팅 도구와 번호 찾기 작업(명세 14 §6.1~§6.4).
 import type { ModelMessage } from 'ai';
 import { and, desc, eq, gte, inArray, isNull, sql } from 'drizzle-orm';
-import { contacts, messages, phoneCalls, tasks } from '@pickle/db';
+import { contacts, messages, phoneCalls, tasks, users } from '@pickle/db';
 import {
   logErrorKind,
   PHONE_CALL,
@@ -46,6 +46,7 @@ import {
   type PhoneCallKind,
   type PhoneNumberSource,
   type PhoneTerms,
+  type PhoneSlot,
   passedDates,
   PHONE_PAST_DATE_TEXT,
   phoneToday,
@@ -65,12 +66,12 @@ export const NO_COMPUTER_TEXT = '지금은 번호를 찾을 수 없어요. 번�
 export const ASK_NUMBER_TEXT = '번호를 채팅에 글로 적어 주시면 걸게요.';
 
 export const REAL_GUIDE = [
-  '사용자가 전화해 달라고 하면 phone_call 을 부른다. 실제로 걸리는 전화이고, 카드의 「걸기」를 눌러야 걸린다. 채팅의 「응」으로는 걸리지 않으니 버튼을 눌러 달라고 말한다(카드를 다시 올리지 않는다).',
+  '사용자가 전화해 달라고 하면 phone_call 을 부른다. 실제로 걸리는 전화이고, 카드의 「걸기」를 눌러야 걸린다. 채팅의 「응」으로는 걸리지 않는다. 방금 올려 아직 열려 있는 카드가 있을 때만 버튼을 눌러 달라고 말하고, 걸었거나 「안 걸기」를 누른 뒤의 새 부탁·다시 해 달라는 말에는 phone_call 을 불러 새로 올린다.',
   '예약·문의도 전화해 달라거나 「물어봐 줘」처럼 상대에게 말해 달라는 부탁이면 웹 도구나 ask_permission 이 아니라 phone_call 이다. 지난 전화로 한 예약을 바꾸거나 취소해 달라는 말도 phone_call 이다. 전화라는 말 없이 동네 병원·식당·미용실의 예약을 처음 부탁하면 「전화로 예약할까요?」 하고 묻는다. 전화번호를 알려 달라는 부탁, 전화 말고 사이트로 해 달라는 부탁은 phone_call 이 아니다.',
   '상대나 용건이 분명하지 않으면 먼저 묻는다. 「거기」「그 식당」은 대화에서 가리킨 상호를 contact 에 쓰고, 기록 줄에 그 전화의 「전화 id」가 있으면 previous 에 넣는다.',
   'number 에는 사용자가 채팅에 글로 적은 번호만 넣는다. 가게·병원·기관의 번호를 모르면 number 를 빼고 부른다. 개인의 번호를 모르면 부르지 말고 번호를 적어 달라고 한다. 음성 통화 중이면 채팅에 적어 달라고 한다.',
   '긴급 전화는 바로 직접 걸라고 말한다. 광고·홍보·설문·선거·협박이나 반복 독촉 전화는 하지 않는다고 말한다.',
-  '예약·변경은 날짜와 시간이 있어야 한다. 사용자가 말한 때는 후보·범위까지 빠짐없이 terms 에 담는다. 「제일 빠른 때」처럼 날짜를 정할 수 없으면 날짜를 짐작해 넣지 말고 묻는다.',
+  '예약·변경은 날짜와 시간이 있어야 한다. 사용자가 말한 때는 후보·범위까지 빠짐없이 terms 에 담는다. 날짜마다 되는 시각이 다르면 terms.slots 에 날짜마다 적고, 말하지 않은 날짜·시각의 짝은 만들지 않는다. 「제일 빠른 때」처럼 날짜를 정할 수 없으면 날짜를 짐작해 넣지 말고 묻는다.',
   '생년월일·주민등록번호·비밀번호·인증번호·카드 번호는 전화에서 말할 수 없다. 전해 달라고 하면 phone_call 을 부르기 전에 그 까닭을 말하고, 그것 없이 걸 수 있으면 그렇게 할지 묻는다.',
   '내 번호는 disclose 에 넣지 않고, 카드의 「내 번호를 알려 줘도 돼요」를 켜 달라고 말한다.',
   '밤에는 카드가 아침에 걸지 묻는다. 따로 묻지 않는다.',
@@ -149,7 +150,7 @@ function fields(v: unknown, allowed: readonly (keyof PhoneTerms)[]): PhoneTerms 
   if (typeof v !== 'object' || Array.isArray(v)) return null;
   const out: PhoneTerms = {};
   for (const [key, value] of Object.entries(v)) {
-    if (value === undefined || value === null || value === '' || (Array.isArray(value) && value.length === 0)) continue;
+    if (value === undefined || value === null || value === '' || (Array.isArray(value) && value.length === 0) || key === 'slots') continue;
     if (!(allowed as readonly string[]).includes(key)) return null;
     if (key === 'date' && isDate(value)) out.date = value;
     else if (key === 'dates' && Array.isArray(value) && value.length <= LIMITS.dates && value.every(isDate)) out.dates = value;
@@ -165,10 +166,38 @@ function fields(v: unknown, allowed: readonly (keyof PhoneTerms)[]): PhoneTerms 
   return out;
 }
 
+/** 날짜마다 다른 시각. [rest] 는 날짜·시각 밖의 조건이고, 시각이 없는 날에는 [fallback] 의 시각을 쓴다. */
+function slotTerms(slots: unknown, rest: Record<string, unknown>): PhoneTerms | null {
+  if (!Array.isArray(slots) || slots.length > LIMITS.dates) return null;
+  const { people, name, ...time } = rest;
+  delete time.date;
+  delete time.dates;
+  const base = fields({ people, name }, ['people', 'name']);
+  const fallback = newTerms(time);
+  if (!base || !fallback) return null;
+  const list: PhoneSlot[] = [];
+  for (const slot of slots) {
+    const t = newTerms(slot);
+    if (!t?.date || t.dates || t.slots || t.people || t.name) return null;
+    const { date, ...own } = t;
+    list.push({ date, ...(hasTimeTerm(own) ? own : fallback) });
+  }
+  const times = list.map((s) => JSON.stringify({ ...s, date: undefined }));
+  // 날마다 같으면 한 가지 조건이다.
+  if (times.every((t) => t === times[0])) {
+    const dates = list.map((s) => s.date);
+    const shared: PhoneTerms = { ...list[0]! };
+    delete shared.date;
+    return { ...shared, ...(dates.length === 1 ? { date: dates[0]! } : { dates }), ...base };
+  }
+  return { dates: list.map((s) => s.date), slots: list, ...base };
+}
+
 /** 새 조건. 뭉뚱그린 때(`period`)는 정한 범위로 바꾸고, 시각의 말은 한 가지 꼴로 맞춘다. 어긋나면 null. */
 function newTerms(v: unknown): PhoneTerms | null {
   const object = !!v && typeof v === 'object' && !Array.isArray(v);
-  const { period, ...rest } = (object ? v : {}) as Record<string, unknown>;
+  const { period, slots, ...rest } = (object ? v : {}) as Record<string, unknown>;
+  if (Array.isArray(slots) && slots.length > 0) return slotTerms(slots, { ...rest, period });
   const t = fields(object ? rest : v, ['date', 'dates', 'time', 'timeTo', 'timeFrom', 'times', 'anyTime', 'people', 'name']);
   if (!t) return null;
   if (period !== undefined && period !== null && period !== '') {
@@ -265,6 +294,34 @@ export function readPageIn(seen: readonly ModelMessage[], url: string): { title:
     }
   }
   return null;
+}
+
+/** 새 카드를 알린 글. 이 뒤의 말이 이번 부탁이다. */
+const NEW_CARD_TEXTS: readonly string[] = [REAL_CARD_TEXT, REAL_CALL_CARD_TEXT, PHONE_NIGHT_CARD_TEXT];
+
+/** 이번 부탁의 말에도 같은 곳의 열린 카드에도 없는 예약자 이름은 계정 이름으로 바꾼다. 앞 부탁의 이름이 따라오지 않게. */
+async function bookingName(deps: FeatureDeps, userId: string, label: string, terms: PhoneTerms): Promise<PhoneTerms> {
+  const tight = (s: string) => s.replace(/\s/g, '');
+  const rows = await deps.db
+    .select({ role: messages.role, body: messages.body })
+    .from(messages)
+    .where(and(eq(messages.userId, userId), eq(messages.kind, 'text')))
+    .orderBy(desc(messages.seq))
+    .limit(50);
+  for (const r of rows) {
+    if (r.role === 'user' && tight(quotableText(r.body)).includes(tight(terms.name!))) return terms;
+    if (r.role === 'pickle' && NEW_CARD_TEXTS.includes((r.body as { text?: string }).text ?? '')) break;
+  }
+  const open = await deps.db
+    .select({ terms: phoneCalls.terms })
+    .from(phoneCalls)
+    .where(and(eq(phoneCalls.userId, userId), eq(phoneCalls.label, label), eq(phoneCalls.status, 'awaiting_approval'), isNull(phoneCalls.deletedAt)));
+  if (open.some((o) => o.terms?.name === terms.name)) return terms;
+  const [user] = await deps.db.select({ name: users.name }).from(users).where(eq(users.id, userId));
+  const rest = { ...terms };
+  delete rest.name;
+  const own = line(user?.name, LIMITS.name);
+  return own ? { ...rest, name: own } : rest;
 }
 
 export function realPhoneTools(opts: CallFeatureOptions) {
@@ -407,6 +464,7 @@ export function realPhoneTools(opts: CallFeatureOptions) {
       return { call, ok: false, text: `terms·existing 의 날짜가 지났다. 오늘은 ${phoneToday(deps.now())} 다. 사용자가 말한 때의 가장 가까운 앞날로 다시 부르고, 알 수 없으면 묻는다.`, fallback: PHONE_PAST_DATE_TEXT };
     }
     const fromCallId = inCall?.callId ?? null;
+    if (values.terms.name) values.terms = await bookingName(deps, ctx.userId, values.label, values.terms);
     const missing = missingTermsQuestion(values);
     if (missing) return say(missing);
 

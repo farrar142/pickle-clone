@@ -2,7 +2,7 @@
 import { and, asc, eq, isNull } from 'drizzle-orm';
 import { phoneCalls, phoneLines, phoneQuestions, phoneUsage } from '@pickle/db';
 import { expirePhoneQuestions, postMessage, publishEnvelope } from '@pickle/events';
-import { maskNumberLike, phoneWhen, realPhoneAnswerText, realPhoneDeclinedText, realPhoneHeardText, realPhoneResultText, type PhoneCallKind, type PhoneCallStatus, type PhoneOutcome, type PhoneResult } from '@pickle/protocol';
+import { maskNumberLike, phoneWhen, realPhoneAnswerText, realPhoneDeclinedText, realPhoneHeardText, realPhoneResultText, type PhoneCallKind, type PhoneCallStatus, type PhoneOutcome, type PhoneResult, type PhoneTerms } from '@pickle/protocol';
 import type { PhoneJob } from '@pickle/queues';
 import type { FeatureDeps } from '../feature.js';
 import { asksToWait, asksWho, isBackchannel, isHello, isTransfer, REAL_TIMING } from './realRules.js';
@@ -29,6 +29,9 @@ export interface RealResultInput {
   /** 첫 문장을 끝까지 말했다. */
   greeted: boolean;
   openQuestion: boolean;
+  /** 카드의 조건과 지금 예약. 확정 글의 인원·이름이 여기서 온다. */
+  terms?: PhoneTerms;
+  existing?: { name?: string } | null;
   /** 통화에서 오간 말, 순서대로. */
   said?: Array<{ speaker: string; text: string }>;
 }
@@ -36,7 +39,7 @@ export interface RealResultInput {
 const greetedAt = (said: NonNullable<RealResultInput['said']>): number => said.findIndex((l) => l.speaker === 'pickle' && l.text.endsWith(GREETED_END));
 
 /** 용건을 말한 뒤 상대가 한 말에서 인사·기다림·끝인사를 뺀 것. 바깥에서 온 글이라 말풍선에만 싣고 번호 꼴은 가린다. 없으면 빈 글. */
-function answerWords(p: RealResultInput): string {
+export function answerHeard(p: Pick<RealResultInput, 'label' | 'said'>): string {
   const said = p.said ?? [];
   const words = said
     .slice(greetedAt(said) + 1)
@@ -47,9 +50,13 @@ function answerWords(p: RealResultInput): string {
   // 내용 있는 답이 있으면 맞장구만 한 말은 뺀다.
   const content = words.filter((t) => !AFFIRM.test(bare(t)));
   const all = [...(content.length ? content : words).join(' ')];
-  if (all.length === 0) return '';
-  return `상대: 「${all.length > HEARD_MAX ? `${all.slice(0, HEARD_MAX).join('')}…` : all.join('')}」`;
+  return all.length > HEARD_MAX ? `${all.slice(0, HEARD_MAX).join('')}…` : all.join('');
 }
+
+const answerWords = (p: RealResultInput): string => {
+  const heard = answerHeard(p);
+  return heard && `상대: 「${heard}」`;
+};
 
 const STATUS_WORD: Partial<Record<PhoneCallStatus, string>> = { completed: '통화 종료', no_answer: '응답 없음', declined: '거절됨', failed: '연결 실패' };
 /** 일이 끝까지 안 됐을 때의 글. 예약·변경·취소, 묻기, 전하기. */
@@ -81,7 +88,7 @@ function line(p: RealResultInput): string {
     case 'no_speech':
       return named('받았지만 말이 없어 용건을 말하지 않고 끊었어요.');
     case 'voicemail':
-      return named('받지 않고 음성 사서함으로 넘어갔어요.');
+      return named(p.kind === 'tell' ? '받지 않고 음성 사서함으로 넘어가 말을 전하지 못했어요.' : '받지 않고 음성 사서함으로 넘어갔어요.');
     case 'identity_required':
       return '본인 확인이 필요해 멈췄어요. 직접 전화해 주세요.';
     case 'ars_failed':
@@ -99,7 +106,8 @@ function line(p: RealResultInput): string {
     case 'not_done': {
       if (result.outcome === 'done' && result.agreed === 'yes') {
         const price = result.price === undefined ? '' : `${result.price.toLocaleString('ko-KR')}원`;
-        const values = [phoneWhen(result.date, result.time), price].filter(Boolean).join(' · ');
+        const name = p.terms?.name ?? p.existing?.name;
+        const values = [phoneWhen(result.date, result.time), p.terms?.people && `${p.terms.people}명`, name && `${name} 이름으로`, price].filter(Boolean).join(' · ');
         return [named(realPhoneResultText(p.kind, result)), values].filter(Boolean).join('\n');
       }
       // 묻는 전화는 답을 들으면 끝이다.
@@ -155,6 +163,8 @@ export async function postRealPhoneResult(deps: Pick<FeatureDeps, 'db' | 'redis'
     // 끊긴 첫 문장은 튼 데까지만 적혀 끝말이 없다.
     greeted: greetedAt(said) >= 0,
     said,
+    terms: phone.terms as PhoneTerms,
+    existing: phone.existing as { name?: string } | null,
     openQuestion: open.length > 0,
   });
   const { created } = await postMessage(deps.db, deps.redis, { userId: job.userId, role: 'pickle', kind: 'text', body: { text, fromCall: job.phoneCallId, record }, clientId });

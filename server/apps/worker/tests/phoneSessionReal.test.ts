@@ -1506,3 +1506,34 @@ describe('고를 것이 없는 물음', () => {
     expect(await c.read()).toMatchObject({ status: 'completed', result: { outcome: 'not_done', agreed: 'no' } });
   });
 });
+
+describe('물은 것의 답', () => {
+  it('묻지 않은 것에 답한 듯한 「가능합니다」에는 한 번만 더 묻는다', async () => {
+    const c = await setup({ kind: 'ask', terms: {}, row: { purpose: '그 책 재고 확인' }, opening: '그 책이 지금 매장에 있나요?', model: () => tool('end_call', { outcome: 'done', agreed: 'unclear', answer: 'yes' }) });
+    const { running } = await c.greeted('네, 서점입니다');
+    await c.say('네, 말씀하세요');
+    await c.waitLine('pickle:그 책이 지금 매장에 있나요?');
+    await c.say('네, 가능합니다');
+    await c.waitLine('pickle:다시 한번 여쭐게요. 그 책이 지금 매장에 있나요?');
+    await c.say('네, 가능합니다');
+    await running;
+    expect((await c.said()).filter((l) => l.includes('여쭐게요'))).toHaveLength(1);
+    expect((await c.read()).result).toMatchObject({ heard: expect.stringContaining('가능합니다') });
+  });
+});
+
+describe('취소', () => {
+  it('해 주겠다는 답에는 용건을 되풀이하지 않고 한 번 확인하고 끝낸다', async () => {
+    const existing = { date: '2027-01-02', time: '15:00' };
+    const c = await setup({ kind: 'cancel', terms: {}, row: { purpose: '1월 2일 진료 예약 취소 요청', existing }, model: () => textReply('1월 2일 오후 3시 예약 취소 부탁드려요.') });
+    const { running } = await c.greeted('네, 바른치과입니다');
+    await c.say('네, 말씀하세요');
+    await c.waitLine('pickle:가능할까요?');
+    await c.say('네 취소해 드릴게요');
+    await c.waitLine('pickle:확인할게요. 1월 2일 토요일 오후 3시 예약을 취소해 주시는 것, 맞을까요?');
+    await c.say('네 맞아요');
+    await running;
+    expect((await c.read()).result).toMatchObject({ outcome: 'done', agreed: 'yes' });
+    expect((await c.said()).filter((l) => l.startsWith('pickle:')).join()).not.toContain('취소 부탁드려요');
+  });
+});
