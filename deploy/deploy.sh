@@ -103,7 +103,7 @@ if grep -qE '^COMPOSE_PROFILES=.*claude-bridge' "$PICKLE_DEPLOY_DIR/.env" 2>/dev
 mail=()
 if grep -qE '^COMPOSE_PROFILES=(.*,)?mail(,|$)' "$PICKLE_DEPLOY_DIR/.env" 2>/dev/null; then mail=(mailpit); fi
 
-pull_images pull api db redis minio vault-node ${bridge[@]+"${bridge[@]}"} ${mail[@]+"${mail[@]}"} ${turn[@]+"${turn[@]}"} ${voice[@]+"${voice[@]}"} || exit 1
+pull_images pull api extractor db redis minio vault-node ${bridge[@]+"${bridge[@]}"} ${mail[@]+"${mail[@]}"} ${turn[@]+"${turn[@]}"} ${voice[@]+"${voice[@]}"} || exit 1
 # 컴퓨터(kernel-images) 이미지는 작업 시작 때 받지 않으니 미리 받아 둔다.
 pull_images --profile prefetch pull computer-image || exit 1
 compose up -d --wait db redis minio || exit 1
@@ -111,7 +111,7 @@ compose run --rm -T vault-setup <"$repo/deploy/vault-node/setup.sh" || exit 1
 compose run --rm api migrate || exit 1
 # `up` 은 바뀐 서비스를 모두 내린 뒤에야 새것을 띄운다. worker 를 여기서 먼저 내려, 그 종료 유예(최대 60초) 동안 옛 api 가 응답하게 한다.
 # worker 가 붙는 fetcher 망은 worker 를 내리기 전에 만든다 — 서브넷이 겹쳐 못 만들면 살아 있는 서비스를 그대로 두고 끝난다.
-compose up -d --wait fetcher || exit 1
+compose up -d --wait fetcher extractor || exit 1
 # 통화 중인 voice 를 바로 바꾸지 않는다. 새 voice 를 옆에 띄워 새 전화를 받게 한 뒤 옛 것을 내린다. 옛 voice 는 새 일을 받지 않고
 # 하던 통화가 끝나면(상한 6분) 내려간다. 아래 up 은 이미 새것인 voice 와, 설정이 그대로인 livekit·livekit-sip 을 다시 만들지 않는다.
 if [ ${#voice[@]} -gt 0 ]; then
@@ -126,4 +126,4 @@ fi
 
 compose stop worker || exit 2
 # worker·launcher 는 api 와 같은 이미지다. 교체된 worker 는 시작 때 남은 작업·컨테이너를 정리한다(§8).
-compose up -d --wait vault-gate vault-node api worker launcher ${bridge[@]+"${bridge[@]}"} ${mail[@]+"${mail[@]}"} ${live[@]+"${live[@]}"} ${voice[@]+"${voice[@]}"} || exit 2
+compose up -d --wait vault-gate vault-node api worker launcher extractor ${bridge[@]+"${bridge[@]}"} ${mail[@]+"${mail[@]}"} ${live[@]+"${live[@]}"} ${voice[@]+"${voice[@]}"} || exit 2
