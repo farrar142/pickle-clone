@@ -2,5 +2,7 @@
 <resources>
     <string name="phone_channel">연습 전화</string>
     <string name="phone_live_channel">진행 중인 전화</string>
+    <string name="phone_live_title">전화 대행</string>
+    <string name="phone_live_body">%1$s에 전화하고 있어요</string>
     <string name="phone_ring_body">%1$s 역할로 받아 주세요</string>
 </resources>

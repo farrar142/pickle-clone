@@ -258,6 +258,25 @@ class PushNotifyTest {
         assertNull(nm.getNotification("p1", PushNotifier.PHONE_LIVE_ID))
         assertEquals(1, nm.size())
     }
+
+    @Test
+    fun 알림을_허용하면_도는_전화의_진행_중_알림을_바로_띄운다() {
+        val server = FakeServer()
+        val harness = Harness(server).also { it.store.save(StoredSession("access", "refresh", "u1")) }
+        fun call(id: String, status: String) = """{"id":"$id","label":"치과","status":"$status","practice":false}"""
+        server.on("GET", "/v1/phone-calls", """{"phoneCalls":[${call("p1", "dialing")},${call("p2", "completed")}]}""")
+        val card = CardSnapshot(buildJsonObject { put("status", "done"); put("phoneCallId", "p1") }, 1)
+        val notifier = PushNotifier(context, isForeground = { true })
+
+        runBlocking { notifier.restoreLive(harness.api, harness.sessions, mapOf("c1" to card)) }
+
+        val posted = nm.getNotification("p1", PushNotifier.PHONE_LIVE_ID)
+        assertEquals("치과에 전화하고 있어요", posted.extras.getCharSequence(Notification.EXTRA_TEXT).toString())
+        assertEquals("c1", shadowOf(posted.contentIntent).savedIntent.getStringExtra(PushNotifier.EXTRA_CARD_ID))
+        // 이미 끝난 전화는 띄우지 않는다.
+        assertEquals(1, nm.size())
+        server.shutdown()
+    }
 }
 
 class PushTokenTest {

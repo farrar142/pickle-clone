@@ -1,5 +1,10 @@
 package app.pickleclone.ui.call
 
+import app.pickleclone.ui.resources.phone_records_title
+import app.pickleclone.ui.resources.phone_records_empty
+import app.pickleclone.ui.peer.LoadingOrFailed
+import app.pickleclone.ui.peer.PeerPage
+import app.pickleclone.ui.BackHandler
 import app.pickleclone.ui.monthDayTime
 import app.pickleclone.ui.localOf
 import androidx.compose.foundation.background
@@ -186,6 +191,32 @@ internal fun LazyListScope.phoneRows(list: PhoneList, showArchived: Boolean, onT
     }
 }
 
+/** 「나의 피클 → 전화 기록」. */
+@Composable
+internal fun PhoneRecordsPage(onBack: () -> Unit) {
+    val phones = rememberPhoneList()
+    var openPhone by rememberSaveable { mutableStateOf<String?>(null) }
+    var showArchived by rememberSaveable { mutableStateOf(false) }
+    openPhone?.let { id ->
+        // 이름·넣어두기는 서버가 이벤트를 안 보내므로 돌아올 때 다시 읽는다.
+        val close = {
+            openPhone = null
+            phones?.reload?.invoke()
+            Unit
+        }
+        BackHandler(onBack = close)
+        PhoneRecordScreen(id, close)
+        return
+    }
+    PeerPage(stringResource(Res.string.phone_records_title), onBack) {
+        when {
+            phones == null || (phones.calls == null && !phones.failed) -> LoadingOrFailed(null, phones?.reload ?: {})
+            !phones.failed && phones.calls.isNullOrEmpty() -> EmptyView(stringResource(Res.string.phone_records_empty))
+            else -> LazyColumn(Modifier.fillMaxSize()) { phoneRows(phones, showArchived, { showArchived = !showArchived }) { openPhone = it } }
+        }
+    }
+}
+
 @Composable
 private fun PhoneRow(call: PhoneCall, onOpen: (String) -> Unit) {
     Column(
@@ -210,7 +241,7 @@ private fun PhoneRow(call: PhoneCall, onOpen: (String) -> Unit) {
 @Composable
 internal fun phoneStatusLabel(call: PhoneCall): String? = call.resultLabel ?: statusText(call.status)?.let { stringResource(it) }
 
-internal fun isLivePhone(status: String) = status == "calling" || status == "dialing" || status == "active" || status == "waiting_owner"
+fun isLivePhone(status: String) = status == "calling" || status == "dialing" || status == "active" || status == "waiting_owner"
 
 /** 걸고 있거나 걸기를 기다리는 전화를 멈추는 단추. 그 밖의 상태에는 없다. */
 @Composable

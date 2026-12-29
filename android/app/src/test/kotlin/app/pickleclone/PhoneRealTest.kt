@@ -141,6 +141,11 @@ class PhoneRealTest {
         shot("phone-real-card")
         rule.onNodeWithText("걸기").performScrollTo().performClick()
         awaitRequest("POST", "/v1/actions/a1/approve")
+        // 「걸기」를 누를 때 알림 권한을 묻고, 답을 기다리지 않고 건다.
+        assertEquals(
+            listOf(android.Manifest.permission.POST_NOTIFICATIONS),
+            org.robolectric.Shadows.shadowOf(rule.activity).lastRequestedPermission?.requestedPermissions?.toList(),
+        )
         assertEquals("""{"version":0,"cardVersion":3,"shareNumber":false,"when":"now"}""", body("POST", "/v1/actions/a1/approve"))
     }
 
@@ -153,11 +158,13 @@ class PhoneRealTest {
         rule.onNodeWithText("내 번호를 알려 줘도 돼요").performScrollTo().performClick()
         await("저장")
         rule.onNodeWithText("걸기").assertIsNotEnabled()
+        rule.onNodeWithText("번호를 저장하면 걸 수 있어요").assertExists()
         rule.onNode(hasSetTextAction()).performScrollTo().performTextInput("01012345678")
         shot("phone-real-card-number-input")
         rule.onNodeWithText("저장").performScrollTo().performClick()
         await("010-1234-5678")
         shot("phone-real-card-shared")
+        rule.onNodeWithText("번호를 저장하면 걸 수 있어요").assertDoesNotExist()
         rule.onNodeWithText("걸기").performScrollTo().performClick()
         awaitRequest("POST", "/v1/actions/a1/approve")
         assertEquals("""{"version":0,"cardVersion":3,"shareNumber":true,"when":"now"}""", body("POST", "/v1/actions/a1/approve"))

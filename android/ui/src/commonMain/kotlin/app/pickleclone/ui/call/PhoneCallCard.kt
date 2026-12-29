@@ -33,6 +33,7 @@ import app.pickleclone.protocol.answerAction
 import app.pickleclone.protocol.approvePhoneCall
 import app.pickleclone.protocol.myPhoneNumber
 import app.pickleclone.ui.BundleCardFrame
+import app.pickleclone.ui.askingNotificationOnCall
 import app.pickleclone.ui.cardStatus
 import app.pickleclone.ui.proactive.LocalProactive
 import app.pickleclone.ui.proactive.ProactiveCard
@@ -40,6 +41,7 @@ import app.pickleclone.ui.resources.Res
 import app.pickleclone.ui.resources.card_band_permission
 import app.pickleclone.ui.resources.connect_dismiss_failed
 import app.pickleclone.ui.resources.peer_mine
+import app.pickleclone.ui.resources.phone_number_save_first
 import app.pickleclone.ui.resources.phone_dial_failed
 import app.pickleclone.ui.resources.phone_record_open
 import app.pickleclone.ui.resources.phone_request_failed
@@ -56,6 +58,7 @@ private const val CARD_LINES = 3
 internal fun PhoneCallCard(card: ProactiveCard) {
     val ui = LocalProactive.current
     val scope = rememberCoroutineScope()
+    val askNotification = askingNotificationOnCall()
     val links = LocalUriHandler.current
     var busy by remember { mutableStateOf(false) }
     var failed by remember(card.state) { mutableStateOf<StringResource?>(null) }
@@ -118,6 +121,7 @@ internal fun PhoneCallCard(card: ProactiveCard) {
                     is BundleAction.ApproveAction -> if (server != null) {
                         val cardVersion = action.cardVersion
                         val wanted = action.wanted
+                        askNotification()
                         send(true) {
                             if (cardVersion != null && wanted != null) {
                                 server.api.approvePhoneCall(it, action.actionId, action.version, cardVersion, share, wanted)
@@ -145,7 +149,11 @@ internal fun PhoneCallCard(card: ProactiveCard) {
                     if (number) {
                         val saved = myNumber
                         if (saved != null) Text(saved, style = MaterialTheme.typography.bodyLarge, softWrap = false, maxLines = 1)
-                        else MyNumberInput(server!!) { myNumber = it }
+                        else {
+                            MyNumberInput(server!!) { myNumber = it }
+                            // 저장하기 전에는 「걸기」가 꺼져 있다.
+                            Text(stringResource(Res.string.phone_number_save_first), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
                     }
                     warning?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error) }
                 }

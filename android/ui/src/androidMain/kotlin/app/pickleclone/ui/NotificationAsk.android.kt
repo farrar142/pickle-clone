@@ -5,18 +5,19 @@ import androidx.compose.runtime.remember
 
 /**
  * 지금까지 [asked]번 물었고 답이 없으면 알림 권한을 [ask] 로 묻는다(Android 13+). 거절한 사람에게는 묻지 않는다.
- * 첫 말 보내기와 첫 통화가 횟수를 함께 써 되풀이해 묻지 않는다. 물었으면 true.
+ * 첫 말 보내기와 첫 통화가 횟수를 함께 써 되풀이해 묻지 않는다. [asked]가 null 이면 횟수를 보지 않는다. 물었으면 true.
  */
-internal fun askNotificationAfter(context: android.content.Context, asked: Int, ask: (String) -> Unit): Boolean {
+internal fun askNotificationAfter(context: android.content.Context, asked: Int?, ask: (String) -> Unit): Boolean {
     if (android.os.Build.VERSION.SDK_INT < 33) return false
     val prefs = context.getSharedPreferences("notification_ask", android.content.Context.MODE_PRIVATE)
-    if (prefs.getInt("count", 0) != asked) return false
+    val count = prefs.getInt("count", 0)
+    if (asked != null && count != asked) return false
     val permission = android.Manifest.permission.POST_NOTIFICATIONS
     if (androidx.core.content.ContextCompat.checkSelfPermission(context, permission) == android.content.pm.PackageManager.PERMISSION_GRANTED) return false
     // 참이면 사용자가 거절을 눌렀다.
     val activity = context.activity() ?: return false
     if (activity.shouldShowRequestPermissionRationale(permission)) return false
-    prefs.edit().putInt("count", asked + 1).apply()
+    prefs.edit().putInt("count", count + 1).apply()
     ask(permission)
     return true
 }
@@ -45,4 +46,12 @@ actual fun askingNotificationOnFirstSend(send: (String) -> Unit): (String) -> Un
         askAfter(0)
         send(text)
     }
+}
+
+/** 실제 전화는 진행 상황을 알림으로 알리므로, 거절하지 않은 사람에게는 「걸기」를 누를 때마다 묻는다. */
+@Composable
+actual fun askingNotificationOnCall(): () -> Unit {
+    val launcher = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) {}
+    val context = androidx.compose.ui.platform.LocalContext.current
+    return { askNotificationAfter(context, null) { launcher.launch(it) } }
 }
