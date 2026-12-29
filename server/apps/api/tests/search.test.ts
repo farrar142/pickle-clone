@@ -86,7 +86,7 @@ describe('검색 API', () => {
   });
 
   it('띄어 쓴 낱말은 모두 든 것만, 와일드카드는 글자로, 별명·상대 이름·제목으로도 찾는다', async () => {
-    const { sa, a, b } = await pair();
+    const { sa, sb, a, b } = await pair();
     await bubble(a, 'Lunch at 100% 확실', '2026-12-01T00:00:00Z');
     await bubble(a, 'lunch 100원', '2026-12-02T00:00:00Z');
     await bubble(a, 'a_b\\c', '2026-12-02T00:00:01Z');
@@ -99,6 +99,14 @@ describe('검색 API', () => {
     expect((await search(sa, '민수')).results).toMatchObject([{ kind: 'peer', errandId: e, n: null }]);
     expect((await search(sa, '미용실')).results).toMatchObject([{ kind: 'phone', phoneCallId: p, line: null, from: null }]);
     expect((await search(sa, '커트 예약')).results).toMatchObject([{ kind: 'phone', phoneCallId: p, line: null }]);
+    // 바꾼 이름은 내 쪽 것만 찾는다. 내가 지운 대화는 안 나오고 상대에게는 남는다.
+    const inPeer = async (q: string, s: Session) => (await search(s, q)).results.filter((x) => x.kind === 'peer');
+    await h.t.db.update(peerErrands).set({ requesterTitle: '등산 모임' }).where(eq(peerErrands.id, e));
+    expect(await inPeer('등산', sa)).toMatchObject([{ errandId: e, n: null, snippet: expect.stringContaining('등산 모임') }]);
+    expect(await inPeer('등산', sb)).toEqual([]);
+    await h.t.db.update(peerErrands).set({ requesterDeletedAt: new Date() }).where(eq(peerErrands.id, e));
+    for (const q of ['등산', '토요일', '민수']) expect(await inPeer(q, sa)).toEqual([]);
+    expect(await inPeer('토요일', sb)).toHaveLength(1);
     for (const q of ['가', '식 당', '', 'x'.repeat(101)]) expect((await post(sa, { q })).statusCode).toBe(400);
     expect((await post(sa, { q: '식당', cursor: 'x' })).statusCode).toBe(400);
     expect((await h.app.inject({ method: 'POST', url: '/v1/search', payload: { q: '식당' } })).statusCode).toBe(401);
@@ -118,7 +126,7 @@ describe('검색 API', () => {
 
 describe('날짜', () => {
   it('대화가 있는 날과, 그날 첫 말풍선·피클 대화·전화를 사용자 시간대로 준다', async () => {
-    const { sa, a, b } = await pair();
+    const { sa, sb, a, b } = await pair();
     // 서울 10월 3일 = UTC 10월 2일 15:00 부터.
     await bubble(a, '전날', '2026-10-02T14:59:00Z');
     const first = await bubble(a, '그날 첫 말', '2026-10-02T15:00:00Z');
