@@ -1,5 +1,10 @@
 package app.pickleclone.push
 
+import app.pickleclone.ui.call.isLivePhone
+import app.pickleclone.protocol.phoneCalls
+import app.pickleclone.protocol.SessionManager
+import app.pickleclone.protocol.PickleApi
+import app.pickleclone.protocol.ApiResult
 import android.Manifest
 import android.app.Notification
 import android.app.NotificationChannel
@@ -75,6 +80,26 @@ class PushNotifier(
             .setTimeoutAfter(PHONE_LIVE_TIMEOUT_MS)
             .build()
         return post(phoneCallId, PHONE_LIVE_ID, notification)
+    }
+
+    /**
+     * 알림을 막 허용했다: 허용 전에 온 `phone_live` 는 버려졌으므로, 지금 도는 실제 전화의 진행 중 알림을 앱이 만든다.
+     * 끝난 전화는 띄우지 않는다. 누르면 갈 카드는 [cards] 에서 찾고, 아직 없으면 채팅이 열린다.
+     */
+    suspend fun restoreLive(api: PickleApi, sessions: SessionManager, cards: Map<String, CardSnapshot>) {
+        val calls = (sessions.authorized { api.phoneCalls(it) } as? ApiResult.Ok)?.value ?: return
+        for (call in calls) {
+            if (call.practice || call.inbound || !isLivePhone(call.status)) continue
+            val card = cards.entries.firstOrNull { (it.value.state as? JsonObject)?.text("phoneCallId") == call.id }?.key.orEmpty()
+            phoneLive(
+                mapOf(
+                    "phoneCallId" to call.id,
+                    "title" to context.getString(R.string.phone_live_title),
+                    "body" to context.getString(R.string.phone_live_body, call.label),
+                    "cardId" to card,
+                ),
+            )
+        }
     }
 
     /** 걸려 오는 중에 받는 화면을 두고 나갔다. */

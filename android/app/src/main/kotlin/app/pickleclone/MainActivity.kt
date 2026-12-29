@@ -1,5 +1,6 @@
 package app.pickleclone
 
+import androidx.core.app.NotificationManagerCompat
 import android.content.Intent
 import android.content.res.Configuration
 import android.net.Uri
@@ -77,6 +78,19 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         AppForeground.resumed = true
+        restoreLiveNotices()
+    }
+
+    private var notificationsEnabled = false
+
+    /** 권한 창·설정에서 알림을 켜고 돌아온 때에 도는 전화의 알림을 띄운다. */
+    private fun restoreLiveNotices() {
+        val enabled = NotificationManagerCompat.from(this).areNotificationsEnabled()
+        if (enabled && !notificationsEnabled) {
+            val app = application as PickleApp
+            controller.launch { PushNotifier(app).restoreLive(app.api, app.sessions, controller.chat.state.value.cards) }
+        }
+        notificationsEnabled = enabled
     }
 
     override fun onPause() {

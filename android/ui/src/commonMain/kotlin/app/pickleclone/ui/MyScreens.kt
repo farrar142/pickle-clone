@@ -1,5 +1,8 @@
 package app.pickleclone.ui
 
+import app.pickleclone.ui.call.PhoneRecordsPage
+import app.pickleclone.ui.call.rememberPhoneList
+import app.pickleclone.ui.resources.phone_records_title
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -141,6 +144,7 @@ private enum class MyPage(val title: StringResource, val parent: MyPage? = null)
     Blocked(Res.string.my_blocked),
     Pcs(Res.string.my_pcs),
     MyNumber(Res.string.phone_my_number),
+    PhoneRecords(Res.string.phone_records_title),
 }
 
 /** 금고가 있어야 열리는 화면. */
@@ -150,7 +154,7 @@ private val VAULT_PAGES = setOf(MyPage.ConnectedApps, MyPage.Payments, MyPage.Se
 private val PEER_PAGES = setOf(MyPage.Never, MyPage.Facts, MyPage.Blocked)
 
 /** 서버가 아직 주지 않으면 줄 자체를 숨기는 것(기능이 없던 때의 목록에 없던 줄). */
-private val HIDDEN_UNTIL_READY = setOf(MyPage.Never, MyPage.Facts, MyPage.Pcs, MyPage.MyNumber)
+private val HIDDEN_UNTIL_READY = setOf(MyPage.Never, MyPage.Facts, MyPage.Pcs, MyPage.MyNumber, MyPage.PhoneRecords)
 
 /** 그 기능이 [LocalNotYet] 에 있으면 줄째 감춘다. 알림은 원격 푸시가 없어 받지 못한다. */
 private fun needs(page: MyPage): NotYet? = when (page) {
@@ -186,6 +190,7 @@ private val MY_SECTIONS: List<Pair<StringResource, List<Pair<StringResource, MyP
     Res.string.my_section_account to listOf(
         Res.string.my_account to MyPage.Account,
         Res.string.phone_my_number to MyPage.MyNumber,
+        Res.string.phone_records_title to MyPage.PhoneRecords,
         Res.string.my_notifications to MyPage.Notifications,
         Res.string.my_privacy to MyPage.Privacy,
     ),
@@ -272,9 +277,12 @@ fun MyTab(
                     }
                 }
             }
-            val served = peerPages + listOfNotNull(MyPage.Pcs.takeIf { pcsServed }, MyPage.MyNumber.takeIf { numberServed })
+            // 통화가 켜진 사용자에게만 「전화 기록」을 둔다.
+            val phones = rememberPhoneList()
+            val served = peerPages + listOfNotNull(MyPage.Pcs.takeIf { pcsServed }, MyPage.MyNumber.takeIf { numberServed }, MyPage.PhoneRecords.takeIf { phones != null })
             MyList(vaultOn, served) { page = it }
         }
+        MyPage.PhoneRecords -> PhoneRecordsPage { back() }
         else -> SubPage(
             when {
                 p == MyPage.Pcs && editing == PC_NEW -> stringResource(Res.string.pc_add)

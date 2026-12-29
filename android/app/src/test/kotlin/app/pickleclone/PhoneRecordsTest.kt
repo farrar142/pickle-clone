@@ -1,5 +1,9 @@
 package app.pickleclone
 
+import androidx.compose.ui.test.performScrollTo
+import app.pickleclone.ui.PermissionUi
+import app.pickleclone.ui.NotificationSetting
+import app.pickleclone.ui.MyTab
 import android.app.Application
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
@@ -366,6 +370,26 @@ class PhoneRecordsTest {
         await("새 요청·전화 기록")
         rule.onNodeWithText("0").assertDoesNotExist()
         rule.onNodeWithText("2").assertDoesNotExist()
+    }
+
+    @Test
+    fun 나의_피클_메뉴에서_전화_기록을_바로_연다() {
+        server.on("GET", "/v1/phone-calls", """{"phoneCalls":[${call("completed")}]}""")
+        server.on("GET", "/v1/phone-calls/p1", """{"phoneCall":${call("completed")},"lines":[]}""")
+        rule.setContent {
+            PickleTheme {
+                CompositionLocalProvider(LocalProactive provides ProactiveUi(server = proactive), LocalCall provides entry(true)) {
+                    MyTab({}, { emptyList() }, NotificationSetting(), "콩이", PermissionUi(), onTalk = {})
+                }
+            }
+        }
+        await("전화 기록")
+        rule.onNodeWithText("전화 기록").performScrollTo().performClick()
+        await("한식당")
+        rule.onNodeWithText("한식당").performClick()
+        await("주고받은 말이 없어요")
+        rule.onNodeWithContentDescription("뒤로").performClick()
+        await("한식당")
     }
 
     @Test
