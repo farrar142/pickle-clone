@@ -108,6 +108,26 @@ export class BrowserTakeover implements TakeoverScreen {
     return hostOfPage(this.o.page().url());
   }
 
+  /** 열리는 중인 창은 `context.pages()` 에 아직 없다. */
+  private async closeOpening(front: Page): Promise<void> {
+    const cdp = await this.o.context.newCDPSession(front);
+    try {
+      const done = await within(
+        this.o.askTimeoutMs,
+        (async () => {
+          const mine = (await cdp.send('Target.getTargetInfo')).targetInfo.targetId;
+          const { targetInfos } = await cdp.send('Target.getTargets');
+          const rest = targetInfos.filter((t) => t.type === 'page' && t.targetId !== mine);
+          // 그 사이에 스스로 닫힌 창은 없어도 된다.
+          await Promise.all(rest.map(({ targetId }) => cdp.send('Target.closeTarget', { targetId }).catch(() => {})));
+        })(),
+      );
+      if (done === TIMED_OUT) throw new PageStalledError('takeover_values');
+    } finally {
+      await cdp.detach().catch(() => {});
+    }
+  }
+
   async start({ onHost }: { onHost(host: string): void }): Promise<TakeoverRun> {
     await this.o.vault.clearCardFields();
     const { context } = this.o;
@@ -244,6 +264,7 @@ export class BrowserTakeover implements TakeoverScreen {
           for (const [value, domains] of typed) this.o.vault.addTyped(value, [...domains, ...tops]);
           const front = this.o.page();
           await Promise.all(context.pages().filter((p) => p !== front).map((p) => p.close()));
+          await this.closeOpening(front);
           await front.bringToFront();
         } finally {
           await release();
