@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# deploy/check-phone.sh 시험 — docker·openssl·iptables·sudo 는 목. LiveKit·DB 판정은 server/apps/worker/tests/phoneCheck.test.ts.
+# deploy/check-phone.sh 시험 — docker·openssl·iptables·firewall-cmd·nft·sudo 는 목. LiveKit·DB 판정은 server/apps/worker/tests/phoneCheck.test.ts.
 #   bash deploy/check_phone_test.sh
 set -uo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -31,6 +31,22 @@ cat >"$tmp/bin/iptables" <<'MOCK'
 #!/usr/bin/env bash
 [ -z "${MOCK_NO_ROOT:-}" ] || exit 4
 cat "$RULES"
+MOCK
+cat >"$tmp/bin/firewall-cmd" <<'MOCK'
+#!/usr/bin/env bash
+case "${MOCK_MASQ:-no}" in
+  yes) echo yes ;;
+  no) echo no; exit 1 ;;
+  off) echo 'FirewallD is not running' >&2; exit 252 ;;
+  *) echo 'Authorization failed.' >&2; exit 253 ;;
+esac
+MOCK
+cat >"$tmp/bin/nft" <<'MOCK'
+#!/usr/bin/env bash
+echo "nft $*" >>"$CALLS"
+[ -z "${MOCK_NO_ROOT:-}" ] || { echo 'Operation not permitted (you must be root)' >&2; exit 1; }
+[ -f "${NFT_TABLE:-}" ] || { echo 'Error: No such file or directory' >&2; exit 1; }
+cat "$NFT_TABLE"
 MOCK
 cat >"$tmp/bin/sudo" <<'MOCK'
 #!/usr/bin/env bash
@@ -95,6 +111,24 @@ run '방향 없는 RTP DROP(음성 대역 비움)' 1 '✗ DOCKER-USER 의 RTP DR
 run '남은 옛 SIP DROP' 1 '✗ DOCKER-USER 의 SIP(5061) DROP' ''
 sed 's/--ctstate DNAT \(.*\) --ctdir ORIGINAL/--ctdir ORIGINAL --ctstate DNAT \1/' <<<"$good_rules" >"$tmp/rules.next"
 run '방향이 앞에 찍힘' 0 '✓ DOCKER-USER 에 SIP' ''
+
+# 출발 주소가 바뀌는 호스트(firewalld 의 docker 영역 masquerade)에서만 nft 규칙을 본다.
+snat() { echo "		ct status dnat meta l4proto $1 ct original proto-dst $2 snat to ip saddr"; }
+{ snat tcp 5061; snat udp 10000-10100; } >"$tmp/nft.good"
+snat tcp 5061 >"$tmp/nft.sip"
+snat udp 10000-10100 >"$tmp/nft.rtp"
+run 'snat 규칙 있음' 0 '✓ 출발 주소를 지키는 nft' '' MOCK_MASQ=yes NFT_TABLE="$tmp/nft.good"
+run 'nft 표 없음' 1 '✗ firewalld 의 docker 영역 masquerade' '' MOCK_MASQ=yes
+run 'RTP snat 없음' 1 'RTP(10000-10100) 의 snat' '' MOCK_MASQ=yes NFT_TABLE="$tmp/nft.sip"
+run 'SIP snat 없음' 1 'SIP(5061) 의 snat' '' MOCK_MASQ=yes NFT_TABLE="$tmp/nft.rtp"
+run 'RTP 범위가 다름' 1 'RTP(20000-20100) 의 snat' 'PHONE_SIP_RTP_PORTS=20000-20100' MOCK_MASQ=yes NFT_TABLE="$tmp/nft.good"
+run '발신만이면 RTP 만' 0 '✓ 출발 주소를 지키는 nft' 'PHONE_SIP_TLS_CERT=' MOCK_MASQ=yes NFT_TABLE="$tmp/nft.rtp"
+run 'nft 를 못 읽음' 0 '? nft' '' MOCK_MASQ=yes MOCK_NO_ROOT=1
+run 'masquerade 를 못 물음' 0 '? firewalld' '' MOCK_MASQ=denied
+for quiet in MOCK_MASQ=no MOCK_MASQ=off FIREWALL_CMD=no-firewalld; do
+  run "$quiet" 0 '✓ 출발 주소가 바뀌지 않는다' '' "$quiet"
+  grep -q '^nft ' "$tmp/calls" && { fail=1; echo "실패: $quiet 인데 nft 를 읽었다"; }
+done
 
 [ "$fail" = 0 ] && echo 'check_phone_test: 통과'
 exit "$fail"

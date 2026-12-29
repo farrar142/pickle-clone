@@ -634,6 +634,7 @@ flowchart LR
 | 업체 SIP 서버와 TLS 연결 | |
 | SIP 포트가 열려 있음, 인증서 남은 기간 | |
 | `DOCKER-USER` 허용 대역 규칙이 있고 `DROP` 줄에 `--ctdir ORIGINAL` 이 있음(권한이 없으면 「확인 못 함」) | |
+| firewalld 의 `docker` 영역 masquerade 가 켜져 있으면 nft 표 `ip pickle_phone` 에 5061·RTP 범위의 `snat to ip saddr` 가 있음(권한이 없으면 「확인 못 함」) | 출발 주소가 바뀌어 수신이 거절된다. `docs/operations.md` 「실제 전화」의 nft 규칙을 넣고 거절 로그의 `fromIP` 를 본다. 허용 주소에 게이트웨이를 더하지 않는다 |
 | 업체 통화 녹음이 꺼져 있음(계정·번호) | 콘솔에서 확인하라고 알린다. 스크립트가 조회하지 못하면 「확인 못 함」 |
 | 이번 기간 남은 분 | |
 
