@@ -379,9 +379,20 @@ export const artifacts = pgTable(
     /** 명세 08 §10. 켜기만 한다. */
     tainted: boolean('tainted').notNull().default(false),
     pcRead: boolean('pc_read').notNull().default(false),
+    /** 아래 다섯은 명세 15. 올린 첨부는 보낸 말에 한 번만 붙는다. */
+    messageId: uuid('message_id').references(() => messages.id, { onDelete: 'set null' }),
+    /** 올리기의 멱등 키. */
+    clientId: text('client_id'),
+    deletedAt: ts('deleted_at'),
+    thumbnailKey: text('thumbnail_key'),
+    extractedKey: text('extracted_key'),
     createdAt: createdAt(),
   },
-  (t) => [index('artifacts_user_created_idx').on(t.userId, t.createdAt)],
+  (t) => [
+    index('artifacts_user_created_idx').on(t.userId, t.createdAt),
+    uniqueIndex('artifacts_user_client_key').on(t.userId, t.clientId).where(sql`${t.clientId} IS NOT NULL`),
+    index('artifacts_message_idx').on(t.messageId),
+  ],
 );
 
 export const events = pgTable(
@@ -748,7 +759,7 @@ export const pendingActions = pgTable(
   },
   (t) => [
     index('pending_actions_user_idx').on(t.userId, t.state),
-    check('pending_actions_kind_check', sql`${t.kind} IN ('connect', 'calendar_add', 'phone_call', 'automation_offer')`),
+    check('pending_actions_kind_check', sql`${t.kind} IN ('connect', 'calendar_add', 'calendar_change', 'calendar_delete', 'phone_call', 'automation_offer')`),
     check('pending_actions_state_check', sql`${t.state} IN ('open', 'approved', 'done', 'failed', 'dismissed', 'expired')`),
   ],
 );
@@ -986,6 +997,8 @@ export const phoneCalls = pgTable(
     /** 숫자만. */
     number: text('number'),
     numberSource: text('number_source').$type<'user' | 'web'>(),
+    /** 번호 연락처로 건 전화(명세 15 §6.3). */
+    phonebookEntryId: uuid('phonebook_entry_id').references((): AnyPgColumn => phonebookEntries.id, { onDelete: 'set null' }),
     sourceUrl: text('source_url'),
     sourceTitle: text('source_title'),
     shareNumber: boolean('share_number').notNull().default(false),
@@ -1016,7 +1029,7 @@ export const phoneCalls = pgTable(
     index('phone_calls_user_idx').on(t.userId, t.createdAt),
     index('phone_calls_number_idx').on(t.numberHash, t.dialedAt).where(sql`${t.dialedAt} IS NOT NULL`),
     check('phone_calls_kind_check', sql`${t.kind} IN ('book', 'change', 'cancel', 'ask', 'tell')`),
-    check('phone_calls_number_source_check', sql`${t.numberSource} IN ('user', 'web')`),
+    check('phone_calls_number_source_check', sql`${t.numberSource} IN ('user', 'web', 'phonebook')`),
     check('phone_calls_status_check', sql`${t.status} IN ('awaiting_approval', 'scheduled', 'queued', 'calling', 'dialing', 'active', 'waiting_owner', 'completed', 'no_answer', 'declined', 'failed', 'cancelled')`),
   ],
 );
@@ -1232,4 +1245,101 @@ export const trustedDevices = pgTable(
     lastUsedAt: ts('last_used_at').notNull(),
   },
   (t) => [primaryKey({ columns: [t.userId, t.deviceId] })],
+);
+
+/** 번호 연락처(명세 15 §6). 이름·번호·별명은 암호문이다. */
+export const phonebookEntries = pgTable(
+  'phonebook_entries',
+  {
+    id: id(),
+    userId: userRef('user_id'),
+    /** 올린 기기. 직접 추가한 사람은 비어 있다. 기기 행이 지워져도 항목은 남아야 해 참조를 걸지 않는다. */
+    deviceId: uuid('device_id'),
+    /** 휴대폰의 연락처 식별자. */
+    externalId: text('external_id'),
+    name: text('name').notNull(),
+    numbers: text('numbers').notNull(),
+    alias: text('alias'),
+    /** 마지막으로 이 항목을 올린 동기화. */
+    syncId: uuid('sync_id'),
+    createdAt: createdAt(),
+    updatedAt: ts('updated_at').notNull().defaultNow(),
+  },
+  (t) => [
+    index('phonebook_entries_user_idx').on(t.userId),
+    uniqueIndex('phonebook_entries_external_key').on(t.userId, t.deviceId, t.externalId).where(sql`${t.externalId} IS NOT NULL`),
+  ],
+);
+
+export const phonebookSyncs = pgTable(
+  'phonebook_syncs',
+  {
+    id: id(),
+    userId: userRef('user_id'),
+    deviceId: uuid('device_id').notNull(),
+    total: integer('total').notNull(),
+    /** 「일부만 허용」. 끝나도 지우지 않는다. */
+    partial: boolean('partial').notNull().default(false),
+    createdAt: createdAt(),
+    endedAt: ts('ended_at'),
+  },
+  (t) => [index('phonebook_syncs_user_idx').on(t.userId, t.deviceId)],
+);
+
+/** 앱에서 지운 연락처. 다시 불러와도 되살리지 않게 이름·번호의 HMAC 만 남긴다. */
+export const phonebookDeleted = pgTable(
+  'phonebook_deleted',
+  {
+    userId: userRef('user_id'),
+    hash: text('hash').notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.hash] })],
+);
+
+/** 휴대폰 캘린더를 켠 기기(명세 15 §7). */
+export const calendarDevices = pgTable(
+  'calendar_devices',
+  {
+    deviceId: uuid('device_id').primaryKey().references(() => devices.id, { onDelete: 'cascade' }),
+    userId: userRef('user_id'),
+    /** 마지막으로 말을 보낸 때. 가장 최근 기기에 먼저 시킨다. */
+    lastMessageAt: ts('last_message_at'),
+    createdAt: createdAt(),
+  },
+  (t) => [index('calendar_devices_user_idx').on(t.userId)],
+);
+
+/** 서버가 기기에 시킨 일. 읽은 일정은 담지 않는다. */
+export const deviceRequests = pgTable(
+  'device_requests',
+  {
+    id: id(),
+    userId: userRef('user_id'),
+    deviceId: uuid('device_id').notNull().references(() => devices.id, { onDelete: 'cascade' }),
+    kind: text('kind').notNull(),
+    params: jsonb('params').$type<Record<string, unknown>>().notNull().default({}),
+    state: text('state').$type<'open' | 'done' | 'failed' | 'expired'>().notNull().default('open'),
+    expiresAt: ts('expires_at').notNull(),
+    answeredAt: ts('answered_at'),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index('device_requests_user_idx').on(t.userId, t.state),
+    check('device_requests_state_check', sql`${t.state} IN ('open', 'done', 'failed', 'expired')`),
+  ],
+);
+
+/** 올리는 중인 첨부가 잡은 총량(명세 15 §3.3). 끝나면 `artifacts` 행이 되고 지운다. */
+export const uploadReservations = pgTable(
+  'upload_reservations',
+  {
+    id: id(),
+    userId: userRef('user_id'),
+    clientId: text('client_id').notNull(),
+    size: bigint('size', { mode: 'number' }).notNull(),
+    objectKey: text('object_key').notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [unique('upload_reservations_user_client_key').on(t.userId, t.clientId)],
 );

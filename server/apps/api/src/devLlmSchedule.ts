@@ -48,7 +48,7 @@ export const scheduleRules: FeatureRule = (r, said, system, tools) => {
   if (change) return changeSchedule(said, system, change[1]!);
   if (/내일 알려 ?줘/.test(said)) {
     const date = tomorrow(r.messages);
-    if (date) return use('remind_later', { text: said.replace(/내일 알려 ?줘/, '').trim() || '알려 달라고 하신 것', rule: { every: 'once', date, time: '09:00' } });
+    if (date) return use('remind_later', { text: said.replace(/내일 알려 ?줘/, '').trim() || '알려 달라고 하신 것', quote: said, rule: { every: 'once', date, time: '09:00' } });
   }
   return null;
 };

@@ -92,4 +92,10 @@ describe('제약', () => {
     await t.db.insert(permissionRequests).values({ ...row, kind: 'takeover', takeover });
   });
 
+
+  it('명세 15: 전화 번호 출처 phonebook 과 새 카드 종류를 받는다', async () => {
+    const a = await newUser();
+    await t.pool.query(`INSERT INTO phone_calls (user_id, label, purpose, status, number_source) VALUES ($1, '민수', '약속', 'completed', 'phonebook')`, [a.id]);
+    for (const kind of ['calendar_change', 'calendar_delete']) await t.pool.query(`INSERT INTO pending_actions (user_id, kind, payload) VALUES ($1, $2, '{}')`, [a.id, kind]);
+  });
 });

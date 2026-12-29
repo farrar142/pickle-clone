@@ -50,6 +50,11 @@ import { registerSessionRoutes } from './routes/session.js';
 import { registerSettingsRoutes } from './routes/settings.js';
 import { registerVaultRoutes } from './routes/vault.js';
 import { registerWsRoutes } from './routes/ws.js';
+import { registerAttachmentRoutes } from './routes/attachments.js';
+import { registerDictationRoutes } from './routes/dictation.js';
+import { registerPhonebookRoutes } from './routes/phonebook.js';
+import { registerDeviceRequestRoutes } from './routes/deviceRequests.js';
+import { registerDeviceCalendarRoutes } from './routes/deviceCalendar.js';
 
 /** `getJob`·`toKey` 는 통화 청소가 voice 작업이 살아 있는지 볼 때 쓴다. */
 export type VoiceQueue = Pick<Queues['voice'], 'add'> & Partial<Pick<Queues['voice'], 'getJob' | 'toKey'>>;
@@ -240,6 +245,11 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   registerPickleRoutes(app, ctx);
   registerMessageRoutes(app, ctx);
   registerArtifactRoutes(app, ctx);
+  registerAttachmentRoutes(app, ctx);
+  registerDictationRoutes(app, ctx);
+  registerPhonebookRoutes(app, ctx);
+  registerDeviceRequestRoutes(app, ctx);
+  registerDeviceCalendarRoutes(app, ctx);
   registerDeviceRoutes(app, ctx);
   registerSettingsRoutes(app, ctx);
   registerVaultRoutes(app, ctx);

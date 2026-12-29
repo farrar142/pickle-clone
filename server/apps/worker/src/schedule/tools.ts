@@ -154,6 +154,8 @@ async function runOne(deps: FeatureDeps, ctx: ChatToolContext, call: AgentCall):
         if (callsLater(what.text) || (onlyOneRequest(ctx.userText) && callsLater(ctx.userText))) return { call, ok: false, ...LATER_CALL_REFUSAL };
         return await make(deps, ctx, call, { kind: 'task', madeBy: 'user', instruction: what.text, rule }, timeZone);
       }
+      const said = typeof i.quote === 'string' ? i.quote.trim() : '';
+      if (!said || !ctx.userText.includes(said)) return fail(QUOTE_MISMATCH_TEXT);
       const text = typeof i.text === 'string' ? i.text.replace(/\s+/g, ' ').trim() : '';
       if (!text || text.length > INSTRUCTION_MAX) return fail(`text 는 1~${INSTRUCTION_MAX}자 한 줄이다.`);
       const first = firstNextAt(rule, timeZone, deps.now());

@@ -133,6 +133,8 @@ export function registerWsRoutes(app: FastifyInstance, ctx: AppContext): void {
 
     async function handleClient(s: WebSocket, msg: { type: string; payload: Record<string, string> }): Promise<void> {
       if (msg.type === 'message.send') {
+        // 첨부는 아직 받지 않는다(명세 15 A1). 글만 보낸 것처럼 처리하지 않는다.
+        if ('attachments' in msg.payload) return closeSocket(1008, 'attachments not supported');
         const text = String(msg.payload.text ?? '').trim();
         if (!text || text.length > MAX_TEXT) return closeSocket(1008, 'invalid text');
         const clientId = msg.payload.clientId!;
