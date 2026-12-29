@@ -55,12 +55,15 @@ cleanup() {
   [ "$status" = 0 ] || compose logs --no-color --tail=40 || true
   compose run --rm --no-deps egress-guard remove >/dev/null 2>&1 || true
   compose down -v --remove-orphans >/dev/null 2>&1 || true
+  [ -z "${ipv6_was:-}" ] || sudo bash scripts/ci/quiet_net.sh "$ipv6_was" >/dev/null
   rm -rf "$tmp" .env .env.minio .env.vault-node .env.vault-gate .env.vault-api .env.vault-worker .env.claude-bridge
   exit "$status"
 }
 trap cleanup EXIT
 
 if [ "$part" = media ]; then
+  # 러너의 브라우저는 서버와 같은 기계에 있다. live 를 작업 네트워크에 붙일 때 생기는 veth 가 페이지 열기를 끊지 않게 한다.
+  ipv6_was="$(sudo bash scripts/ci/quiet_net.sh)"
   # 러너 쪽 클라이언트(start_media.mjs)의 준비는 이미지를 빌드하는 동안 함께 한다(node_modules·dist 는 빌드에 들어가지 않는다).
   { pnpm install --frozen-lockfile && pnpm build && pnpm --filter @pickle/api exec playwright-core install --with-deps chromium; } >"$tmp/prepare" 2>&1 &
   prepare=$!
@@ -71,6 +74,8 @@ fi
 ./start.sh | tee "$tmp/out"
 invite="$(sed -n 's/.*초대 코드 *//p' "$tmp/out")"
 [ -n "$invite" ] || { echo "start.sh 가 초대 코드를 찍지 않았다" >&2; exit 1; }
+# Docker 가 만든 인터페이스도 위의 값을 따랐는지 본다.
+[ "$part" != media ] || [ -z "$(ip -6 -o addr show | awk '$2 ~ /^(veth|br-)/')" ] || { echo "컨테이너 인터페이스에 IPv6 주소가 있다" >&2; exit 1; }
 app() { compose run --rm --no-deps -T -v "$PWD/scripts:/app/scripts:ro" api node "/app/scripts/ci/$1" "${@:2}" </dev/null; }
 session="$(app start_smoke.mjs signup http://api:8080 "$invite" | tail -1)"
 

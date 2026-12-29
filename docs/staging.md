@@ -227,7 +227,7 @@ node scripts/staging/waits.mjs make \
 | 내 PC 꺼짐 카드 | PC 를 켜면 명령 카드, 승인하면 완료 |
 | 직접 조작 | 작업이 실패로 끝나고 넘김 카드가 「화면이 닫혔어요」(`takeover_lost`) |
 
-- 직접 조작이 컴퓨터를 쥔 동안에는 인증번호 카드를 받지 않는다. worker 를 다시 시작하지 않고 `answer` 를 돌리면 직접 조작과 로그인이 함께 떨어진다.
+- worker 를 다시 시작하지 않고 `answer` 를 돌리면 직접 조작이 아직 쥔 채라 직접 조작 항목이 떨어진다.
 - `answer` 는 `make` 의 로그인을 다시 쓴다. 새 비밀 보관 키를 올리는 로그인 확인만 새로 로그인한다.
 - 처음 돌릴 때 초대 코드 4개가 든다. `STAGING_USER_PREFIX`·`STAGING_DEADLINE_SECONDS`(기본 150)를 쓴다.
 - `make` 가 낸 값은 `STAGING_WAITS_FILE`(기본 임시 폴더)에 적고 `answer` 가 성공하면 지운다. 로그인 토큰은 실패해도 `answer` 가 끝나면 지운다.

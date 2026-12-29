@@ -14,9 +14,11 @@ import {
   UNUSED_INSTRUCTION_TEXT,
   updateAutomation,
   type AutomationRecord,
+  type AutomationUpdate,
   type ScheduleErrorCode,
+  type TriggerEdit,
 } from '@pickle/events';
-import { addsOtherSchedule, endsText, saidPeriod, spokenTitle, checkEveryText, conditionWords, parsePeriod, usesInstruction, type AutomationAction, type AutomationPatch, type AutomationPeriod, type AutomationTrigger, type ConnectProvider } from '@pickle/protocol';
+import { addsOtherSchedule, endsText, saidPeriod, spokenTitle, checkEveryText, conditionWords, parsePeriod, parseSwitchAt, usesInstruction, type AutomationAction, type AutomationPeriod, type AutomationTrigger, type ConnectProvider } from '@pickle/protocol';
 import { CARD } from '../connect/link.js';
 import { askedTopics } from '../connect/mask.js';
 import { createConnectCardTx } from '../connect/reconnect.js';
@@ -24,8 +26,8 @@ import type { ChatTools, ChatToolContext, ChatToolResult, FeatureDeps } from '..
 import { joinMarks, NO_MARKS } from '../marks.js';
 import { saidQuotes, type Subject } from '../retried.js';
 import { createAndAnnounce, PENDING_KEEP_MS, sameAutomation, withoutTopics, timeZoneOf, type PendingAutomation } from './made.js';
-import { requestText, saidInterval, saidOnce } from './said.js';
 import { callsLater, LATER_CALL_REFUSAL } from '../contactGate.js';
+import { exceptDaysOf, requestText, saidAbove, saidEvery, saidExcept, saidExceptDays, saidInterval, saidOnce, saidSwitch, saidAll } from './said.js';
 import { instructionOf, saidRecently } from '../schedule/tools.js';
 import { QUOTE_MISMATCH_TEXT } from '../settings.js';
 
@@ -95,7 +97,12 @@ export function triggerFrom(input: unknown, kinds: readonly AutomationKind[], qu
 
   if (type === 'cycle') {
     if (t.every === 'weekdays') return typeof t.time === 'string' && TIME.test(t.time) ? { ok: true, trigger: { type, every: 'weekdays', time: t.time } } : bad('time(HH:MM)이 필요하다. 말에 없으면 사용자에게 묻는다.');
-    if (t.every === 'hours' && Number.isInteger(t.hours) && (t.hours as number) >= 2 && (t.hours as number) <= 12) return { ok: true, trigger: { type, every: 'hours', hours: t.hours as number } };
+    if (t.every === 'hours' && Number.isInteger(t.hours) && (t.hours as number) >= 2 && (t.hours as number) <= 12) {
+      // 모델이 요일을 빠뜨려도 말에 「주말 빼고」가 있으면 담는다.
+      const exceptDays = exceptDaysOf(t.exceptDays) ?? saidExceptDays(quoted);
+      if (exceptDays.length >= 7) return bad('모든 요일을 뺄 수는 없다.');
+      return { ok: true, trigger: { type, every: 'hours', hours: t.hours as number, ...(exceptDays.length ? { exceptDays } : {}) } };
+    }
     return bad('cycle 은 every=weekdays(time) 또는 every=hours(hours 2~12)다.', t.every === 'hours' && badHours(t.hours) ? HOURS_TEXT : undefined);
   }
   if (type === 'mail') {
@@ -109,21 +116,33 @@ export function triggerFrom(input: unknown, kinds: readonly AutomationKind[], qu
   if (type === 'calendar') {
     const raw = words(t.words, quoted);
     if (!raw) return bad('words 는 quotes 안의 2자 이상 글이어야 한다.');
-    const list = conditionWords(raw);
-    if (t.when === 'changed') return { ok: true, trigger: { type, when: 'changed', words: list } };
+    const skip = words(t.except, quoted);
+    if (!skip) return bad('except 는 quotes 안의 2자 이상 글이어야 한다.');
+    // 「회식 빼고」의 회식을 words 에 넣었거나 빠뜨려도 말대로 뺀다.
+    const except = skip.length > 0 ? conditionWords(skip) : saidExcept(quoted);
+    const list = conditionWords(raw).filter((w) => !except.some((e) => e.includes(w) || w.includes(e)));
+    const excluding = except.length ? { except } : {};
+    if (t.when === 'changed') return { ok: true, trigger: { type, when: 'changed', words: list, ...excluding } };
     const minutes = t.minutes;
     return t.when === 'before' && Number.isInteger(minutes) && (minutes as number) >= 5 && (minutes as number) <= 10_080
-      ? { ok: true, trigger: { type, when: 'before', minutes: minutes as number, words: list } }
+      ? { ok: true, trigger: { type, when: 'before', minutes: minutes as number, words: list, ...excluding } }
       : bad('calendar 는 when=before(minutes 5~10080) 또는 when=changed 다.', t.when === 'before' && Number.isInteger(minutes) ? MINUTES_TEXT : undefined);
   }
   const url = typeof t.url === 'string' ? t.url.trim() : '';
   if (!url || !URL.canParse(url) || !saidUrls(said).has(url)) return bad('url 은 사용자가 직접 적은 https 주소 전체여야 한다. 없으면 사용자에게 주소를 묻는다.');
   const watch = (['price', 'stock', 'text', 'items'] as const).find((w) => w === t.watch);
   if (!watch) return bad('watch 는 price·stock·text·items 가운데 하나다.');
-  const below = watch === 'price' && t.below !== undefined ? t.below : undefined;
-  if (below !== undefined && !(typeof below === 'number' && below > 0)) return bad('below 는 0보다 큰 수다.');
-  const dropOnly = watch === 'price' && below === undefined && t.dropOnly === true;
-  return { ok: true, trigger: { type, url, watch, ...(below !== undefined ? { below } : {}), ...(dropOnly ? { dropOnly } : {}), ...meaning } };
+  const givenBelow = watch === 'price' ? t.below : undefined;
+  if (givenBelow !== undefined && !(typeof givenBelow === 'number' && givenBelow > 0)) return bad('below 는 0보다 큰 수다.');
+  let below = givenBelow as number | undefined;
+  const givenAbove = watch === 'price' ? t.above : undefined;
+  if (givenAbove !== undefined && !(typeof givenAbove === 'number' && givenAbove > 0)) return bad('above 는 0보다 큰 수다.');
+  let above = givenAbove as number | undefined;
+  if (below !== undefined && above !== undefined) return bad('below 와 above 는 함께 걸 수 없다. 둘 다 원하면 자동화를 둘로 따로 만든다.');
+  // 「넘으면」을 아래 기준으로 옮기면 반대 때에 알린다.
+  if (below !== undefined && saidAbove(quoted) === true) [above, below] = [below, undefined];
+  const dropOnly = watch === 'price' && below === undefined && above === undefined && t.dropOnly === true;
+  return { ok: true, trigger: { type, url, watch, ...(below !== undefined ? { below } : {}), ...(above !== undefined ? { above } : {}), ...(dropOnly ? { dropOnly } : {}), ...meaning } };
 }
 
 export const ALREADY_ON_FALLBACK = '이미 켜 둔 일이에요.';
@@ -172,7 +191,7 @@ async function make(deps: FeatureDeps, ctx: ChatToolContext, call: AgentCall, i:
     if (topics.length > 0) trigger = { ...trigger, topics };
   }
   const o = (i.options && typeof i.options === 'object' ? i.options : {}) as Record<string, unknown>;
-  const onceByDefault = trigger.type === 'web' && (trigger.watch === 'stock' || (trigger.watch === 'price' && trigger.below !== undefined));
+  const onceByDefault = trigger.type === 'web' && (trigger.watch === 'stock' || (trigger.watch === 'price' && (trigger.below !== undefined || trigger.above !== undefined)));
   const options = {
     repeat: o.repeat === 'every' ? ('every' as const) : (o.repeat === 'once' && saidOnce(asked)) || onceByDefault ? ('once' as const) : ('every' as const),
     ringAtNight: o.ringAtNight === true && NIGHT.test(what.text),
@@ -188,13 +207,13 @@ async function make(deps: FeatureDeps, ctx: ChatToolContext, call: AgentCall, i:
   if (period === null) return refuse(deps, ctx, call, `자동화를 만들지 못했어요. ${PERIOD_UNKNOWN_TEXT}`);
   if (period && 'at' in period && Date.parse(period.at) <= deps.now().getTime()) return refuse(deps, ctx, call, `자동화를 만들지 못했어요. ${pastText(period.at, timeZone, deps.now())}`);
   if (trigger.type === 'mail' && action !== 'event_card' && NEEDS_MAIL_TEXT.test(what.text)) return fail(NEEDS_MAIL_ERROR);
-  // 아래쪽 기준(below)만 있다. 기준을 버린 「바뀌면」·글 지켜보기는 다른 때에 알린다.
-  if (trigger.type === 'web' && trigger.below === undefined && !trigger.dropOnly && (trigger.watch === 'text' || trigger.watch === 'price') && AMOUNT_BOUND.test(asked)) {
-    return fail('금액 기준은 watch=price 의 below(아래로 내려가면)만 된다. 위로 넘으면 알리는 것은 아직 못 한다. 글 지켜보기로 바꿔 만들지 말고 못 한다고 말한다.');
+  // 기준을 버린 「바뀌면」·글 지켜보기는 다른 때에 알린다.
+  if (trigger.type === 'web' && trigger.below === undefined && trigger.above === undefined && !trigger.dropOnly && (trigger.watch === 'text' || trigger.watch === 'price') && AMOUNT_BOUND.test(asked)) {
+    return fail('금액 기준은 watch=price 의 below(아래로 내려가면)나 above(위로 올라가면)에 넣는다. 글 지켜보기로 바꿔 만들지 않는다.');
   }
   const saidEveryMs = saidInterval(asked);
   // 메일·일정·페이지는 조건에서 짓는 이름이 읽기 좋다.
-  const named = trigger.type === 'cycle' && !ctx.marks?.tainted ? spokenTitle(i.title, what.text) : undefined;
+  const named = trigger.type === 'cycle' && !ctx.marks?.tainted ? spokenTitle(i.title, what.text, trigger) : undefined;
   const request = { instruction: what.text, ...(named ? { spokenTitle: named } : {}), trigger, action, options, ...(period ? { period } : {}), ...(saidEveryMs ? { saidEveryMs } : {}), ...ctx.marks };
   const provider = await missingConnection(deps.db, ctx.userId, trigger, action);
   if (provider) {
@@ -209,15 +228,118 @@ async function make(deps: FeatureDeps, ctx: ChatToolContext, call: AgentCall, i:
   const computer = trigger.type === 'cycle' && action === 'task' ? '\n컴퓨터 사용 횟수는 필요하면 말풍선이 말한다. 횟수 한도를 말하지 않는다.' : '';
   const every = checkEveryText(trigger.type);
   // 「주말 빼고」를 담지 못했는데 담았다고 말하지 않게, 도는 날을 적어 준다.
-  const everyDay = trigger.type === 'cycle' && trigger.every !== 'weekdays' ? ' (매일, 주말에도)' : '';
+  const everyDay = trigger.type === 'cycle' && trigger.every !== 'weekdays' && !trigger.exceptDays ? ' (매일, 주말에도)' : '';
   return { call, ok: true, noticed: true, text: `${JSON.stringify({ ok: true, id: made.id, on: `${conditionText(made, await timeZoneOf(deps, ctx.userId), deps.now())}${everyDay}`, ...(every ? { checks: every } : {}), ...(options.repeat === 'once' ? { repeat: 'once' } : {}) })}\n${MADE_TEXT}${computer}` };
+}
+
+type Patch = Omit<AutomationUpdate, 'userId' | 'id' | 'version' | 'period'>;
+
+const SWITCH_UNKNOWN_TEXT = '언제 켜거나 끌지 알아듣지 못했어요. 「내일 아침 9시에」「3일 동안」처럼 말해 주세요.';
+const SWITCH_REPEAT_TEXT = '정한 때에 켜고 끄는 것은 한 번만 돼요. 날마다 되풀이해서는 못 해요.';
+/** 「매일 밤」「밤마다」「밤에는 꺼」. 「오늘 밤에는」은 한 번이다. */
+const SWITCH_REPEATED = /매일|매주|매달|날마다|(새벽|아침|저녁|밤|주말|요일)마다|(?<!(오늘|내일|모레) )(?<![가-힣])(새벽|아침|낮|저녁|밤)(에는|엔)/;
+
+/** 다시 켜거나 멈출 때. 모델이 옮긴 말이 없으면 가장 최근 말에서 읽는다. */
+function switchFrom(i: Record<string, unknown>, userText: string, timeZone: string, now: Date): { resumeAt?: Date; pauseAt?: Date } | { refused: string } {
+  const given = (key: 'resumeAt' | 'pauseAt') => {
+    const text = typeof i[key] === 'string' ? (i[key] as string).trim() : '';
+    return text && userText.includes(text) ? text : undefined;
+  };
+  let phrases = { resumeAt: given('resumeAt'), pauseAt: given('pauseAt') };
+  if (!phrases.resumeAt && !phrases.pauseAt) phrases = { resumeAt: undefined, pauseAt: undefined, ...saidSwitch(userText) };
+  const out: { resumeAt?: Date; pauseAt?: Date } = {};
+  for (const key of ['resumeAt', 'pauseAt'] as const) {
+    const phrase = phrases[key];
+    if (!phrase) continue;
+    // 옮긴 조각에서 「매일」이 빠져도 말에 있으면 되풀이다.
+    if (SWITCH_REPEATED.test(userText)) return { refused: SWITCH_REPEAT_TEXT };
+    const at = parseSwitchAt(phrase, timeZone, now);
+    if (!at) return { refused: SWITCH_UNKNOWN_TEXT };
+    out[key] = at;
+  }
+  return out;
+}
+
+const NOT_SAID = (key: string) => `${key} 의 낱말은 사용자의 말에 있거나 지금 조건에 있는 2자 이상 글이어야 한다.`;
+
+/** 대화에서만 고치는 조건. 새 낱말은 사용자의 말에 있어야 하고, 지금 있는 것은 그대로 남길 수 있다. */
+async function editFrom(
+  deps: FeatureDeps,
+  ctx: ChatToolContext,
+  row: AutomationRecord,
+  i: Record<string, unknown>,
+): Promise<{ edit?: TriggerEdit; repeat?: 'once' | 'every'; ringAtNight?: boolean } | { error: string } | { refused: string }> {
+  const trigger = triggerOf(row);
+  const options = optionsOf(row);
+  const said = ['from', 'words', 'except'].some((k) => i[k] !== undefined) ? (await saidRecently(deps, ctx)).join('\n') : '';
+  const edit: TriggerEdit = {};
+  const list = (value: unknown, now: readonly string[]): string[] | null => {
+    if (!Array.isArray(value) || value.length > 10) return null;
+    const next = value.map((w) => (typeof w === 'string' ? w.trim() : ''));
+    return next.every((w) => now.includes(w) || ([...w].length >= 2 && said.includes(w))) ? [...new Set(conditionWords(next))] : null;
+  };
+  const differs = (a: readonly unknown[], b: readonly unknown[]) => a.length !== b.length || a.some((x) => !b.includes(x));
+  const take = (key: 'from' | 'words' | 'except', given: unknown, now: readonly string[]): { error: string } | { refused: string } | null => {
+    if (given === undefined) return null;
+    const next = list(given, now);
+    if (!next) return { error: NOT_SAID(key) };
+    // 모델이 빈 배열을 채워 보낸 것으로 조건을 지우지 않는다.
+    if (next.length === 0 && now.length > 0 && !saidAll(ctx.userText) && !(key === 'except' && /빼지|포함|넣|다시|도 (알려|받|봐)/.test(ctx.userText))) return null;
+    if (differs(next, now)) edit[key] = next;
+    return null;
+  };
+
+  if (trigger.type === 'mail') {
+    const bad = take('from', i.from ?? i.words, trigger.from);
+    if (bad) return bad;
+    if (edit.from && row.action === 'notify') {
+      const topics = askedTopics([...edit.from, ...(trigger.about ? [trigger.about] : [])]);
+      if ((topics.length > 0 || askedTopics([ctx.userText]).length > 0) && (AMOUNT_BOUND.test(ctx.userText) || BODY_BOUND.test(ctx.userText))) return { refused: '결제·병원 메일은 보낸이와 제목만 보고 알려서 금액이나 본문 조건은 걸 수 없어요.' };
+      if (differs(topics, trigger.topics ?? [])) edit.topics = topics;
+    }
+  }
+  if (trigger.type === 'calendar') {
+    // 모델이 뺄 낱말을 새로 줬으면 그것을 따른다.
+    const fresh = Array.isArray(i.except) && i.except.some((w) => typeof w === 'string' && !(trigger.except ?? []).includes(w) && ctx.userText.includes(w));
+    const excluded = fresh ? [] : saidExcept(ctx.userText);
+    let except = i.except;
+    let wanted = i.words;
+    // 「회식은 빼」를 words 에 넣었거나 except 를 빠뜨려도 말대로 뺀다.
+    if (excluded.length > 0) {
+      const given = Array.isArray(except) ? (except as unknown[]) : [];
+      except = [...new Set([...(trigger.except ?? []), ...given, ...excluded])];
+      if (Array.isArray(wanted)) wanted = wanted.filter((w) => !excluded.includes(w as string));
+    }
+    const bad = take('words', wanted, trigger.words) ?? take('except', except, trigger.except ?? []);
+    if (bad) return bad;
+    // 빼기로 한 낱말은 찾는 낱말에서도 뺀다.
+    const words = edit.words ?? trigger.words;
+    const kept = words.filter((w) => !(edit.except ?? []).includes(w));
+    if (kept.length !== words.length) edit.words = kept;
+    if (typeof i.minutes === 'number' && trigger.when === 'before' && i.minutes !== trigger.minutes) {
+      if (!Number.isInteger(i.minutes) || i.minutes < 5 || i.minutes > 10_080) return { refused: MINUTES_TEXT };
+      edit.minutes = i.minutes;
+    }
+  }
+  if (trigger.type === 'cycle' && trigger.every === 'hours') {
+    const given = exceptDaysOf(i.exceptDays) ?? (saidExceptDays(ctx.userText).length ? saidExceptDays(ctx.userText) : undefined);
+    if (given) {
+      if (given.length >= 7) return { error: '모든 요일을 뺄 수는 없다.' };
+      const now = trigger.exceptDays ?? [];
+      if (differs(given, now) && (given.length > 0 || /주말|요일|매일|날마다/.test(ctx.userText))) edit.exceptDays = given;
+    }
+  }
+  // 말에 없는데 모델이 채워 보낸 밤 알림·반복은 바꾸지 않는다.
+  const ringAtNight = typeof i.ringAtNight === 'boolean' && i.ringAtNight !== options.ringAtNight && NIGHT.test(ctx.userText) ? i.ringAtNight : undefined;
+  const repeat = (i.repeat === 'once' && saidOnce(ctx.userText)) || (i.repeat === 'every' && saidEvery(ctx.userText)) ? (i.repeat as 'once' | 'every') : undefined;
+  return { ...(Object.keys(edit).length ? { edit } : {}), ...(repeat && repeat !== options.repeat ? { repeat } : {}), ...(ringAtNight !== undefined ? { ringAtNight } : {}) };
 }
 
 async function runOne(deps: FeatureDeps, ctx: ChatToolContext, call: AgentCall, kinds: readonly AutomationKind[]): Promise<ChatToolResult> {
   const i = (call.input && typeof call.input === 'object' ? call.input : {}) as Record<string, unknown>;
   const fail = (text: string): ChatToolResult => ({ call, ok: false, text, fallback: '자동화는 바꾸지 못했어요. 다시 말해 주세요.' });
   // 다시 켜기·고치기에서 거절되면 그 자동화의 것을 적어 둔다.
-  let changing: { row: AutomationRecord; patch: Omit<AutomationPatch, 'version'> } | undefined;
+  let changing: { row: AutomationRecord; patch: Patch } | undefined;
   try {
     if (call.name === CREATE_AUTOMATION) return await make(deps, ctx, call, i, kinds);
     const quote = typeof i.quote === 'string' ? i.quote.trim() : '';
@@ -230,7 +352,7 @@ async function runOne(deps: FeatureDeps, ctx: ChatToolContext, call: AgentCall, 
       await removeAutomation(deps.db, deps.redis, mine, deps.now());
       return { call, ok: true, text: JSON.stringify({ ok: true, deleted: row.title }), fallback: '자동화를 지웠어요.' };
     }
-    const patch: Omit<AutomationPatch, 'version'> = {};
+    const patch: Patch = {};
     if (i.state === 'on' || i.state === 'paused') patch.state = i.state;
     if (i.quotes !== undefined) {
       const what = instructionOf(i.quotes, await saidRecently(deps, ctx));
@@ -242,12 +364,41 @@ async function runOne(deps: FeatureDeps, ctx: ChatToolContext, call: AgentCall, 
     if (typeof i.time === 'string') patch.cycle = { time: i.time };
     else if (typeof i.hours === 'number') patch.cycle = { hours: i.hours };
     if (typeof i.below === 'number') patch.below = i.below;
+    if (typeof i.above === 'number') patch.above = i.above;
+    if (patch.below !== undefined && patch.above !== undefined) return fail('below 와 above 는 함께 걸 수 없다. 둘 다 원하면 자동화를 둘로 따로 둔다.');
+    if (patch.below !== undefined && saidAbove(ctx.userText) === true) [patch.above, patch.below] = [patch.below, undefined];
     const timeZone = await timeZoneOf(deps, ctx.userId);
+    const switching = switchFrom(i, ctx.userText, timeZone, deps.now());
+    if ('refused' in switching) return refuse(deps, ctx, call, `바꾸지 못했어요. ${switching.refused}`);
     // 기한은 가장 최근 말에 있는 것만 받는다.
-    const period = i.noEnd === true ? null : periodFrom(i.period, [ctx.userText], timeZone, deps.now());
+    let period = i.noEnd === true ? null : periodFrom(i.period, [ctx.userText], timeZone, deps.now());
+    // 「3일 동안 꺼 둬」의 기간은 끝나는 때가 아니다.
+    if (switching.resumeAt && period !== null) period = undefined;
     if (i.noEnd !== true && period === null) return refuse(deps, ctx, call, `바꾸지 못했어요. ${PERIOD_UNKNOWN_TEXT}`);
     if (period && 'at' in period && Date.parse(period.at) <= deps.now().getTime()) return refuse(deps, ctx, call, `바꾸지 못했어요. ${pastText(period.at, timeZone, deps.now())}`);
     const trigger = triggerOf(row);
+    let note = '';
+    if (switching.resumeAt) {
+      // 때를 정해 다시 켜는 것은 지금 켜지 않는다. 켜진 것은 지금 멈추라는 말이 있어야 한다.
+      if (patch.state === 'on') delete patch.state;
+      // 「6시에 끄고 내일 다시 켜」는 둘을 함께 정한다.
+      const pausesFirst = !!switching.pauseAt && switching.pauseAt < switching.resumeAt;
+      if (row.state === 'on' && patch.state !== 'paused' && !pausesFirst) return refuse(deps, ctx, call, '바꾸지 못했어요. 지금은 켜져 있어요. 멈췄다가 그때 다시 켤지 말해 주세요.');
+      const ends = optionsOf(row).endsAt;
+      if (ends && Date.parse(ends) <= switching.resumeAt.getTime()) note = '\n끝나는 때가 그보다 앞이라 다시 켜지 않아요.';
+      else patch.resumeAt = switching.resumeAt;
+    }
+    if (switching.pauseAt) {
+      if (patch.state === 'paused') delete patch.state;
+      if (row.state !== 'on') return refuse(deps, ctx, call, '바꾸지 못했어요. 이미 멈춰 있어요.');
+      patch.pauseAt = switching.pauseAt;
+    }
+    const edit = await editFrom(deps, ctx, row, i);
+    if ('error' in edit) return fail(edit.error);
+    if ('refused' in edit) return refuse(deps, ctx, call, `바꾸지 못했어요. ${edit.refused}`);
+    if (edit.edit) patch.edit = edit.edit;
+    if (edit.repeat) patch.repeat = edit.repeat;
+    if (edit.ringAtNight !== undefined) patch.ringAtNight = edit.ringAtNight;
     // 쓰이지 않는 할 일 글은 바꾸지 않고, 함께 온 조건만 고친다.
     if (patch.instruction !== undefined && !usesInstruction(trigger.type, row.action)) {
       delete patch.instruction;
@@ -255,15 +406,20 @@ async function runOne(deps: FeatureDeps, ctx: ChatToolContext, call: AgentCall, 
     }
     // 「9시 말고 10시」처럼 주기를 고치는 말은 글로 넣지 않는다.
     if (patch.instruction !== undefined && patch.cycle && trigger.type === 'cycle' && addsOtherSchedule({ ...trigger, ...patch.cycle } as typeof trigger, row.instruction, patch.instruction)) delete patch.instruction;
-    if (Object.keys(patch).length === 0 && period === undefined) return fail('바꿀 것이 없다. state·quotes·time·hours·below·period·noEnd 가운데 하나를 준다.');
+    if (Object.keys(patch).length === 0 && period === undefined) {
+      if (note) return refuse(deps, ctx, call, note.trim());
+      return fail('바꿀 것이 없다. state·resumeAt·pauseAt·quotes·time·hours·exceptDays·from·words·except·minutes·ringAtNight·repeat·below·above·period·noEnd 가운데 하나를 준다.');
+    }
     if (patch.cycle && 'hours' in patch.cycle && badHours(patch.cycle.hours)) return refuse(deps, ctx, call, `바꾸지 못했어요. ${HOURS_TEXT}`);
     changing = { row, patch };
     const saved = await updateAutomation(deps.db, deps.redis, { ...mine, ...patch, ...(period !== undefined ? { period } : {}) }, deps.now());
+    const condition = conditionText(saved, timeZone, deps.now());
+    if (note) return refuse(deps, ctx, call, `${patch.state === 'paused' ? '자동화를 멈췄어요.' : '자동화를 고쳤어요.'}${note}`);
     return {
       call,
       ok: true,
-      text: JSON.stringify({ ok: true, title: saved.title, state: saved.state, condition: conditionText(saved, timeZone, deps.now()), ringAtNight: optionsOf(saved).ringAtNight }),
-      fallback: patch.state === 'paused' ? '자동화를 멈췄어요.' : '자동화를 고쳤어요.',
+      text: JSON.stringify({ ok: true, title: saved.title, state: saved.state, condition, ringAtNight: optionsOf(saved).ringAtNight, repeat: optionsOf(saved).repeat }),
+      fallback: patch.resumeAt || patch.pauseAt ? `알겠어요: ${condition}` : patch.state === 'paused' ? '자동화를 멈췄어요.' : '자동화를 고쳤어요.',
     };
   } catch (e) {
     if (!(e instanceof ScheduleError)) throw e;

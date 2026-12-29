@@ -438,10 +438,10 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
     return ready ? Promise.resolve(ready) : make(text, true).passed;
   }
 
-  /** 서버의 되읽기 문장. 이름이 없으면 정해진 값뿐이다. */
+  /** 서버의 되읽기 문장. 이름·품목이 없으면 정해진 값뿐이다. */
   function fixedReadBack(values: ConfirmValues): string {
     const text = readBackText(kind, values);
-    if (!values.name) fixed.add(text);
+    if (!values.name && !values.items) fixed.add(text);
     return text;
   }
 
@@ -477,7 +477,7 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
     if (card) {
       // 예약의 첫 문장은 용건, 바꾸기·취소의 첫 문장은 지금 예약(이름이 들 수 있다)이다.
       if (kind !== 'book' && !existing?.name) fixed.add(card[0]!);
-      if (kind === 'cancel' || !terms.name) fixed.add(card[1]!);
+      if (kind === 'cancel' || (!terms.name && !terms.items)) fixed.add(card[1]!);
     }
     const sentences = (card ? Promise.resolve(card) : generateOpening()).catch((e: unknown) => (failed(e), [] as string[]));
     const head = one(first[0]!);
@@ -1141,6 +1141,7 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
       if (values && terms.name === undefined && values.name === ownerName) delete values.name;
       const cardName = terms.name ?? (kind === 'cancel' ? existing?.name : undefined);
       if (values && values.name === undefined && cardName) values.name = cardName;
+      if (values && values.items === undefined && terms.items) values.items = terms.items;
       confirmation.reset();
       if (values && canConfirm(kind, terms, existing, values)) return readBack(values);
       if (!retried) return tools(await model({ instruction: OUT_OF_TERMS, voice: true }), true);

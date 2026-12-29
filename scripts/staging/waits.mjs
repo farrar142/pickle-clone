@@ -170,7 +170,7 @@ const kinds = {
   '직접 조작: 내려가면 takeover_lost': {
     name: 'takeover',
     // 넘김 시간은 카드가 뜬 때부터 센다: 다른 대기를 다 만든 뒤에 연다.
-    // answer 에서는 먼저 본다: 직접 조작이 쥔 동안에는 인증번호 카드를 받지 않는다.
+    // answer 에서는 먼저 본다: worker 를 다시 띄우지 않았으면 여기서 바로 안다.
     last: true,
     async make(c) {
       return paused(c, '가짜 캡차 열어', '캡차', 'takeover-card');
@@ -180,7 +180,7 @@ const kinds = {
       const running = AbortSignal.timeout(10_000);
       const task = await Promise.race([
         settled(c, wait.taskCardId),
-        new Promise((_, reject) => running.addEventListener('abort', () => reject(new Error('직접 조작이 아직 쥔 채다: worker 를 다시 띄운 뒤 돌린다(쥔 동안에는 로그인 확인도 떨어진다)')))),
+        new Promise((_, reject) => running.addEventListener('abort', () => reject(new Error('직접 조작이 아직 쥔 채다: worker 를 다시 띄운 뒤 돌린다')))),
       ]);
       const { status, doneText } = await c.card(wait.cardId);
       check(doneText !== '시간이 지나 닫았어요', '넘김 시간(TAKEOVER_HOLD_SECONDS)이 지난 뒤에 내렸다. make 부터 한 명령으로 다시 돌린다');

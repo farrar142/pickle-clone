@@ -2,7 +2,10 @@
 export type AutomationTriggerType = 'cycle' | 'mail' | 'calendar' | 'web';
 
 /** 평일(월~금)의 정한 시각, 또는 몇 시간마다(2~12). 매일·매주·매달·한 번은 예약이다. */
-export type CycleTrigger = { type: 'cycle'; every: 'weekdays'; time: string } | { type: 'cycle'; every: 'hours'; hours: number };
+export type CycleTrigger =
+  | { type: 'cycle'; every: 'weekdays'; time: string }
+  /** `exceptDays` 는 돌지 않는 요일(0=일 … 6=토). */
+  | { type: 'cycle'; every: 'hours'; hours: number; exceptDays?: number[] };
 
 export interface MailTrigger {
   type: 'mail';
@@ -16,7 +19,8 @@ export interface MailTrigger {
 
 export type MailTopic = 'money' | 'health';
 
-export type CalendarTrigger = { type: 'calendar'; words: string[] } & ({ when: 'before'; minutes: number } | { when: 'changed' });
+/** `except` 의 낱말이 제목에 있는 일정은 뺀다. */
+export type CalendarTrigger = { type: 'calendar'; words: string[]; except?: string[] } & ({ when: 'before'; minutes: number } | { when: 'changed' });
 
 export interface WebTrigger {
   type: 'web';
@@ -24,7 +28,9 @@ export interface WebTrigger {
   watch: 'price' | 'stock' | 'text' | 'items';
   /** `price` 만: 이 값 아래로 내려가면. */
   below?: number;
-  /** `price` 이고 `below` 가 없을 때만: 내려갈 때만 알린다. 없으면 「바뀌면」(오를 때도). */
+  /** `price` 만: 이 값 위로 올라가면. `below` 와 함께 두지 않는다. */
+  above?: number;
+  /** `price` 이고 기준 값이 없을 때만: 내려갈 때만 알린다. 없으면 「바뀌면」(오를 때도). */
   dropOnly?: boolean;
   about?: string;
 }
@@ -38,6 +44,9 @@ export interface AutomationOptions {
   ringAtNight: boolean;
   /** 끝나는 때. 사용자가 말했을 때만 있다. 연결 카드의 `until`(부탁을 버리는 때)과 다르다. */
   endsAt?: string;
+  /** 멈춘 것을 다시 켤 때, 켠 것을 멈출 때. 한 번만 쓰고 손으로 켜거나 멈추면 지운다. */
+  resumeAt?: string;
+  pauseAt?: string;
   /** 끝나는 때가 지나 마지막 확인을 기다린다. */
   closing?: true;
   /** 마지막 확인을 마쳤다. */
@@ -69,6 +78,7 @@ export interface WireAutomation {
   cycle?: { every: 'weekdays'; time: string } | { every: 'hours'; hours: number };
   /** `price` 지켜보기만. */
   below?: number;
+  above?: number;
   /** 지켜보기만. */
   url?: string;
   /** 지켜보기만. 첫 확인에서 읽은 페이지 이름(「」 안), 없으면 주소의 뒷부분. 바깥 글이라 모델에 넣지 않는다. */
@@ -89,6 +99,7 @@ export interface AutomationPatch {
   /** 주기의 시각·간격. 종류(`every`)는 바꿀 수 없다. */
   cycle?: { time: string } | { hours: number };
   below?: number;
+  above?: number;
 }
 
 export interface WireAutomationRun {

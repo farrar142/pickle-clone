@@ -109,6 +109,12 @@ describe('비교', () => {
     expect(told(run({ watch: 'price', below: 50_000 }, [won(40_000)]))).toEqual([price(40_000)]);
   });
 
+  it('above: 위로 넘을 때 알리고, 벗어났다가 다시 맞을 때만 또 알린다. 첫 확인부터 위면 바로, 원화만', () => {
+    expect(told(run({ watch: 'price', above: 1_400 }, [won(1_300), won(1_401), won(1_450), won(1_400), won(1_500)]))).toEqual([null, price(1_401), null, null, price(1_500)]);
+    expect(told(run({ watch: 'price', above: 1_400 }, [won(1_500)]))).toEqual([price(1_500)]);
+    expect(told(run({ watch: 'price', above: 5 }, [won(10, 'USD')]))).toEqual(['mismatch']);
+  });
+
   it('「바뀌면」: 오를 때와 내릴 때 모두 전과 뒤를 알리고, 알린 값이 다음 기준', () => {
     const moved = (from: number, to: number) => ({ ...price(to), from });
     expect(told(run({ watch: 'price' }, [won(100), won(100), won(90), won(120), won(120), won(100)]))).toEqual([null, null, moved(100, 90), moved(90, 120), null, moved(120, 100)]);

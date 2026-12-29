@@ -53,18 +53,20 @@ export function registerAutomationRoutes(app: FastifyInstance, ctx: AppContext):
   route('PATCH', '/v1/automations/:id', async (req, _reply, userId) => {
     const id = automationId(req);
     const body = (typeof req.body === 'object' && req.body ? req.body : {}) as Record<string, unknown>;
-    const { version, state, instruction, ringAtNight, cycle, below } = body;
-    if (typeof version !== 'number' || [state, instruction, ringAtNight, cycle, below].every((v) => v === undefined)) throw invalid();
+    const { version, state, instruction, ringAtNight, cycle, below, above } = body;
+    if (typeof version !== 'number' || [state, instruction, ringAtNight, cycle, below, above].every((v) => v === undefined)) throw invalid();
     if (
       (state !== undefined && state !== 'on' && state !== 'paused') ||
       (instruction !== undefined && typeof instruction !== 'string') ||
       (ringAtNight !== undefined && typeof ringAtNight !== 'boolean') ||
       (cycle !== undefined && (typeof cycle !== 'object' || cycle === null)) ||
-      (below !== undefined && typeof below !== 'number')
+      (below !== undefined && typeof below !== 'number') ||
+      (above !== undefined && typeof above !== 'number') ||
+      (below !== undefined && above !== undefined)
     ) {
       throw invalid();
     }
-    const patch = { state, instruction, ringAtNight, cycle, below } as Parameters<typeof updateAutomation>[2];
+    const patch = { state, instruction, ringAtNight, cycle, below, above } as Parameters<typeof updateAutomation>[2];
     return toWireAutomation(await updateAutomation(db, redis, { ...patch, userId, id, version }, now()), await timeZoneOf(userId), now());
   });
 

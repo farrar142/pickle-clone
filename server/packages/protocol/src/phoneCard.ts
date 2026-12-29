@@ -75,7 +75,7 @@ function termsText(t: PhoneTerms): string {
   const when = t.slots?.length
     ? inOrder(t.slots.map((s) => `${phoneWhen(s.date)} ${phoneTimeTerm(s, range)}`))
     : [inOrder(days), phoneTimeTerm(t, range)].filter(Boolean).join(days.length > 1 ? ' · ' : ' ');
-  return [when, t.people ? `${t.people}명` : '', t.name ? `${t.name} 이름으로` : ''].filter(Boolean).join(' · ');
+  return [when, t.items, t.people ? `${t.people}명` : '', t.name ? `${t.name} 이름으로` : ''].filter(Boolean).join(' · ');
 }
 
 /** 용건 · 지금 예약(취소할 예약) · 확정해도 되는 것 · 알려 줄 것. */

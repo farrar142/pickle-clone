@@ -134,6 +134,7 @@ export interface ConfirmValues {
   time?: string;
   people?: number;
   name?: string;
+  items?: string;
 }
 
 export interface Existing {
@@ -144,18 +145,21 @@ export interface Existing {
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
+/** 품목·수량·시술 한 줄의 길이. */
+export const ITEMS_MAX = 40;
 
 /** 모델이 보낸 값 가운데 꼴이 맞는 것만. 꼴이 틀린 값이 하나라도 있으면 null. */
 export function parseValues(input: unknown, today: string): ConfirmValues | null {
   const i = (input ?? {}) as Record<string, unknown>;
   const out: ConfirmValues = {};
-  for (const key of ['date', 'time', 'people', 'name'] as const) {
+  for (const key of ['date', 'time', 'people', 'name', 'items'] as const) {
     const v = i[key];
     if (v === undefined || v === null || v === '') continue;
     if (key === 'date' && typeof v === 'string' && DATE.test(v)) out.date = upcomingDate(v, today);
     else if (key === 'time' && typeof v === 'string' && TIME.test(v)) out.time = v;
     else if (key === 'people' && Number.isInteger(v) && (v as number) > 0 && (v as number) < 1000) out.people = v as number;
     else if (key === 'name' && typeof v === 'string' && v.trim().length <= 20) out.name = v.trim();
+    else if (key === 'items' && typeof v === 'string' && v.trim().length <= ITEMS_MAX) out.items = v.replace(/\s+/g, ' ').trim();
     else return null;
   }
   return out;
@@ -200,19 +204,21 @@ export function canConfirm(kind: PhoneCallKind, terms: PhoneTerms, existing: Exi
     if (!cardHas(terms, 'date') || !cardHas(terms, 'time') || v.date === undefined || v.time === undefined) return false;
     if (cardHas(terms, 'people') && v.people === undefined) return false;
     if (cardHas(terms, 'name') && v.name === undefined) return false;
+    if (cardHas(terms, 'items') && v.items === undefined) return false;
     return given.every((k) => cardHas(terms, k) && allowed(terms, k, v));
   }
   if (kind === 'change') {
     if (v.date === undefined || v.time === undefined) return false;
     if (cardHas(terms, 'people') && v.people === undefined) return false;
     if (cardHas(terms, 'name') && v.name === undefined) return false;
-    return given.every((k) => (cardHas(terms, k) ? allowed(terms, k, v) : k !== 'people' && existing?.[k] !== undefined && existing[k] === v[k]));
+    if (cardHas(terms, 'items') && v.items === undefined) return false;
+    return given.every((k) => (cardHas(terms, k) ? allowed(terms, k, v) : k !== 'people' && k !== 'items' && existing?.[k] !== undefined && existing[k] === v[k]));
   }
   if (kind === 'cancel') {
     if (!existing || (!existing.date && !existing.name)) return false;
     const keys = (['date', 'time', 'name'] as const).filter((k) => existing[k]);
-    // 인원은 취소할 예약을 가리키는 값이 아니라 보지 않는다.
-    return keys.every((k) => v[k] === existing[k]) && given.every((k) => k === 'people' || (keys as string[]).includes(k));
+    // 인원·품목은 취소할 예약을 가리키는 값이 아니라 보지 않는다.
+    return keys.every((k) => v[k] === existing[k]) && given.every((k) => k === 'people' || k === 'items' || (keys as string[]).includes(k));
   }
   return false;
 }
@@ -225,6 +231,14 @@ const ASKS_PEOPLE = /^(?:몇 분|몇 명|인원)(?:은|이|이나|수는|수가)
 const ASKS_DATE = /^(?:며칠|몇 일|날짜(?:는|가)?|언제) ?(?:요|이요|이에요|이세요|인가요|되세요|오세요|오시나요|오시죠|예약하시나요)?$/;
 const ASKS_TIME = /^(?:몇 시|시간(?:은|이)?)(?:에|쯤)? ?(?:요|이요|이에요|이세요|인가요|되세요|오세요|오시나요|오시죠|오실 건가요|예약하시나요)?$/;
 
+const ITEM_KIND = '(?:시술|메뉴|품목|주문)';
+const ITEM_UNIT = '(?:개|줄|잔|마리|판|인분|그릇|봉|상자|박스|세트|장)';
+const ITEM_ASK = '(?: ?(?:요|이요|이세요|인가요|돼요|될까요|드릴까요|해 ?드릴까요|하세요|하시나요|하시죠|하실 거예요|하실 건가요|하시겠어요|원하세요|원하시나요|주문하세요|주문하시나요|주문하시겠어요|예약하시나요|받으실 거예요|받으시나요|받으시겠어요|필요하세요|필요하신가요))?';
+const ASKS_ITEMS = new RegExp(`^(?:(?:어떤|무슨) ?(?:${ITEM_KIND}|걸로|거|것)(?:은|는|이|을|를|으로|로)?|${ITEM_KIND}(?:은|는)? ?(?:뭐|뭘|어떤 (?:거|것|걸로)|어떻게)(?:로)?)${ITEM_ASK}$`);
+const ASKS_COUNT = new RegExp(`^몇 ?${ITEM_UNIT}(?:이나|나|를|이)?${ITEM_ASK}$`);
+/** 품목 줄에 수량이 있는가. 없으면 「몇 개」 는 모델이 본다. */
+const HAS_COUNT = new RegExp(`\\d|(?:한|두|세|네|다섯|여섯|일곱|여덟|아홉|열|스무) ?${ITEM_UNIT}`);
+
 /** 카드의 값 하나로 답할 수 있는 물음의 답. 없으면 null — 모델이 본다. */
 export function cardAnswer(kind: PhoneCallKind, terms: PhoneTerms, existing: Existing | null, name: string | null, heard: string): string | null {
   if (!isBookingKind(kind)) return null;
@@ -233,18 +247,20 @@ export function cardAnswer(kind: PhoneCallKind, terms: PhoneTerms, existing: Exi
   const values = cardValues(kind, terms, existing);
   const said = (text: string) => `${text}${((text.charCodeAt(text.length - 1) - 0xac00) % 28) ? '이에요' : '예요'}.`;
   if (ASKS_PEOPLE.test(q)) return terms.people ? `${terms.people}명이에요.` : null;
+  if (ASKS_ITEMS.test(q)) return terms.items ? said(terms.items) : null;
+  if (ASKS_COUNT.test(q)) return terms.items && HAS_COUNT.test(terms.items) ? said(terms.items) : null;
   if (ASKS_DATE.test(q)) return values?.date ? said(spokenWhen(values.date)) : null;
   if (ASKS_TIME.test(q)) return values?.time ? said(spokenWhen(undefined, values.time)) : null;
   return null;
 }
 
-/** 「그렇게 해요」를 보일 질문인가: 예약·변경에서 때나 인원이 바뀌고, 돈 이야기가 아닐 때다. */
+/** 「그렇게 해요」를 보일 질문인가: 예약·변경에서 때·인원·품목이 바뀌고, 돈 이야기가 아닐 때다. */
 export function offersAgree(kind: PhoneCallKind, question: string, terms: PhoneTerms, existing: Existing | null, proposed: ConfirmValues): boolean {
   if ((kind !== 'book' && kind !== 'change') || MONEY.test(question)) return false;
-  return (['date', 'time', 'people'] as const).some((k) => {
+  return (['date', 'time', 'people', 'items'] as const).some((k) => {
     if (proposed[k] === undefined) return false;
     if (cardHas(terms, k)) return !allowed(terms, k, proposed);
-    return !(kind === 'change' && k !== 'people' && existing?.[k] === proposed[k]);
+    return !(kind === 'change' && k !== 'people' && k !== 'items' && existing?.[k] === proposed[k]);
   });
 }
 
@@ -257,7 +273,7 @@ const REFUSAL = /없(어|습|네|을|는데|다)|안 ?(돼|됩|될|되|받)|어�
 export function asksOtherTimeOnly(kind: PhoneCallKind, question: string, terms: PhoneTerms, proposed: ConfirmValues | null, heard: string): boolean {
   if (kind !== 'book' && kind !== 'change') return false;
   // 카드의 조건을 그대로 담은 `proposed` 는 가게의 제안이 아니다.
-  if (proposed && (['date', 'time', 'people'] as const).some((k) => proposed[k] !== undefined && !(cardHas(terms, k) && allowed(terms, k, proposed)))) return false;
+  if (proposed && (['date', 'time', 'people', 'items'] as const).some((k) => proposed[k] !== undefined && !(cardHas(terms, k) && allowed(terms, k, proposed)))) return false;
   if (MONEY.test(question) || MONEY.test(heard) || NAMED_WHEN.test(question)) return false;
   return OTHER_TIME.test(question) && REFUSAL.test(heard) && !asksQuestion(heard);
 }
@@ -306,6 +322,7 @@ export function cardValues(kind: PhoneCallKind, terms: PhoneTerms, existing: Exi
     ...(from?.time ? { time: from.time } : {}),
     ...(kind !== 'cancel' && terms.people ? { people: terms.people } : {}),
     ...(from?.name ? { name: from.name } : {}),
+    ...(kind !== 'cancel' && terms.items ? { items: terms.items } : {}),
   };
   return canConfirm(kind, terms, existing, values) ? values : null;
 }
@@ -355,14 +372,14 @@ export function spokenTerms(t: PhoneTerms): string {
   const when = t.slots?.length
     ? t.slots.map((s) => [spokenWhen(s.date), phoneTimeTerm(s, range)].filter(Boolean).join(' ')).join(', 안 되면 ')
     : [days, phoneTimeTerm(t, range)].filter(Boolean).join(' ');
-  return [when, t.people ? `${t.people}명` : '', t.name ? `${t.name} 이름으로` : ''].filter(Boolean).join(', ');
+  return [when, t.items, t.people ? `${t.people}명` : '', t.name ? `${t.name} 이름으로` : ''].filter(Boolean).join(', ');
 }
 
 /** 서버가 만드는 되읽기 문장. */
 export function readBackText(kind: PhoneCallKind, v: ConfirmValues): string {
   const when = spokenWhen(v.date, v.time);
   if (kind === 'cancel') return `확인할게요. ${[when, v.name && `${v.name} 이름의`].filter(Boolean).join(' ')} 예약을 취소해 주시는 것, 맞을까요?`;
-  const values = [when, v.people && `${v.people}명`, v.name && `${v.name} 이름으로`].filter(Boolean).join(', ');
+  const values = [when, v.items, v.people && `${v.people}명`, v.name && `${v.name} 이름으로`].filter(Boolean).join(', ');
   return kind === 'change' ? `확인할게요. 바뀐 예약은 ${values}. 이렇게 바꿔 주시는 것, 맞을까요?` : `확인할게요. ${values} 예약 부탁드려요. 맞을까요?`;
 }
 
@@ -383,6 +400,7 @@ export function mergeProposed(terms: PhoneTerms, proposed: ConfirmValues): Phone
     out.time = proposed.time;
   }
   if (proposed.people) out.people = proposed.people;
+  if (proposed.items) out.items = proposed.items;
   return out;
 }
 

@@ -330,6 +330,13 @@ describe('자동화', () => {
     expect(made({ dropOnly: true, below: 30_000 })).toEqual([undefined, 'shop.example.com · 30,000원 아래로 내려가면']);
   });
 
+  it('값 지켜보기: 위로 넘는 기준은 above 로 남고, 위아래를 함께 주면 거절한다', () => {
+    const url = 'https://fx.example.com/usd';
+    const made = (extra: object) => triggerFrom({ type: 'web', url, watch: 'price', ...extra }, ['web'], url, [url]);
+    expect(made({ above: 1400, dropOnly: true })).toEqual({ ok: true, trigger: { type: 'web', url, watch: 'price', above: 1400 } });
+    expect(made({ above: 1400, below: 1300 })).toMatchObject({ ok: false, error: expect.stringContaining('둘') });
+  });
+
   it('주소는 사용자가 적은 전체만, 조건은 옮긴 말 안의 것만 받는다', () => {
     const said = ['https://shop.example.com/item/1?a=b에서 3만원 아래로 내려가면 알려줘', '(https://example.com/x) 도 봐줘'];
     expect([...saidUrls(said)]).toEqual(['https://shop.example.com/item/1?a=b에서', 'https://shop.example.com/item/1?a=b', 'https://example.com/x']);
