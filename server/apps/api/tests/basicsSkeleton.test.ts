@@ -14,8 +14,6 @@ const UNBUILT = [
   'DELETE /v1/me',
 
   // E
-  'GET /v1/contacts/defaults',
-  'PUT /v1/contacts/defaults',
 
   // F
   'GET /v1/groups',
