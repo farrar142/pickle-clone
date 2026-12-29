@@ -75,6 +75,7 @@ jobs:
       - run: bash scripts/ci/check_public_test.sh
       - run: bash scripts/ci/check_digests_test.sh
       - run: bash scripts/ci/checked_test.sh
+      - run: bash scripts/ci/quiet_net_test.sh
       - run: bash deploy/deploy_test.sh
       - run: bash deploy/live_firewall_test.sh
       - run: bash deploy/fork_deploy_test.sh
