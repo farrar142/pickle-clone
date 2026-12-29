@@ -34,6 +34,7 @@ const faultText = (code: FileFault, mime: string): string => {
   return say('파일이 손상돼 열 수 없어요');
 };
 const NOT_YET_TEXT = '이 형식의 내용은 아직 열 수 없다.';
+const DELETED_TEXT = '지운 파일이다. 「지운 파일이에요」라고 답한다.';
 export const NOT_FOUND_TEXT = '못 찾았다. 「이름으로는 못 찾았어요. 보관함의 미디어에서 볼 수 있어요」라고 답한다.';
 
 export interface AttachmentDeps {
@@ -224,7 +225,9 @@ export async function attachmentSession(deps: AttachmentDeps, userId: string, se
     const known = await saved(row);
     let dirty = false;
     const x = extractor && remembering(extractor, known, () => (dirty = true));
-    const got = await render(x, file, row, i).catch((e: unknown) => {
+    const got = await render(x, file, row, i).catch(async (e: unknown) => {
+      // 읽는 사이에 지워졌으면 객체가 없다.
+      if (await wasDeleted(row.id)) return note(DELETED_TEXT);
       if (e instanceof FileFaultError) return note(faultText(e.code, row.mime));
       console.warn(JSON.stringify({ level: 'warn', event: 'attachment_not_opened', artifactId: row.id, error: e instanceof Error ? e.name : typeof e }));
       return note(UNAVAILABLE_TEXT);
@@ -232,6 +235,11 @@ export async function attachmentSession(deps: AttachmentDeps, userId: string, se
     // 저장이 안 되면 다음에 다시 뽑는다.
     if (dirty) await save(row, known).catch(() => console.warn(JSON.stringify({ level: 'warn', event: 'extracted_not_saved', artifactId: row.id })));
     return { parts: [{ type: 'text', text: `[첨부 내용] ${material(row.name)} (${row.id})` }, ...got.parts], content: got.content };
+  };
+
+  const wasDeleted = async (id: string): Promise<boolean> => {
+    if (!/^[0-9a-f-]{36}$/i.test(id)) return false;
+    return (await db.select({ id: artifacts.id }).from(artifacts).where(and(mine, isNotNull(artifacts.deletedAt), eq(artifacts.id, id))).limit(1)).length > 0;
   };
 
   const openRows = async (ids: string[]): Promise<Stored[]> => {
@@ -265,7 +273,7 @@ export async function attachmentSession(deps: AttachmentDeps, userId: string, se
       const input = call.name === OPEN_ATTACHMENT ? parseOpenAttachment(call.input) : null;
       if (!input) return { call, ok: false, text: '입력이 틀렸다. id 는 첨부 id, pages 는 "3" 또는 "3-7" 꼴이다.' };
       const [row] = await openRows([input.id]);
-      if (!row) return { call, ok: false, text: '그런 첨부가 없다(지웠을 수 있다).' };
+      if (!row) return { call, ok: false, text: (await wasDeleted(input.id)) ? DELETED_TEXT : '그런 첨부가 없다.' };
       const got = await open(row, input);
       const files = got.parts.flatMap((p) => (p.type === 'file' ? [{ data: p.data, mime: p.mediaType, ...(p.filename ? { name: p.filename } : {}) }] : []));
       return { call, ok: true, text: [NOT_ORDERS, ...got.parts.flatMap((p) => (p.type === 'text' ? [p.text] : []))].join('\n'), ...(files.length > 0 ? { files } : {}) };

@@ -57,6 +57,11 @@ kotlin {
             implementation(libs.androidx.activity.compose)
             implementation(libs.zxing.core)
             implementation(libs.androidx.browser)
+            implementation(libs.androidx.camera.camera2)
+            implementation(libs.androidx.camera.lifecycle)
+            implementation(libs.androidx.camera.view)
+            implementation(libs.androidx.media3.transformer)
+            implementation(libs.androidx.media3.effect)
             implementation(libs.okhttp)
         }
     }

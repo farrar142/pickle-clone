@@ -338,6 +338,11 @@ describe('자동화의 끝나는 때', () => {
     expect((await only(userId)).options).not.toHaveProperty('resumeAt');
     expect((await texts(userId)).filter((t) => t.startsWith('자동화 「'))).toEqual([expect.stringContaining('멈췄어요'), expect.stringContaining('다시 켰어요')]);
     expect(pushes).toEqual([]);
+
+    // 멈출 때를 정해 둔 채 다시 켤 때를 더한다. 약한 모델이 state 를 함께 내도 지금 멈추지 않는다.
+    await update(userId, '금요일 밤 10시에 꺼줘', { pauseAt: '금요일 밤 10시에' });
+    await update(userId, '다음 주 월요일 8시에 다시 켜 줘', { state: 'paused', resumeAt: '다음 주 월요일 8시에' });
+    expect(await only(userId)).toMatchObject({ state: 'on', options: { pauseAt: '2026-12-25T13:00:00.000Z', resumeAt: '2026-12-27T23:00:00.000Z' } });
   });
 
   it('때를 정해 꺼 두었다 손으로 켜면 예약한 때는 지우고, 되풀이·지난 때는 받지 않으며, 켤 수 없으면 까닭을 말한다', async () => {

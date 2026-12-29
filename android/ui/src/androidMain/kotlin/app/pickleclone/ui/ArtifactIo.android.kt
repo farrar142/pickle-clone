@@ -1,6 +1,16 @@
 package app.pickleclone.ui
 
 import android.content.Context
+import app.pickleclone.ui.resources.artifact_copy_failed
+import app.pickleclone.ui.resources.artifact_copied
+import android.provider.MediaStore
+import android.os.Build
+import android.net.Uri
+import android.content.pm.PackageManager
+import android.content.ContentValues
+import android.content.ClipboardManager
+import android.content.ClipData
+import android.Manifest
 import android.content.Intent
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -36,6 +46,33 @@ internal fun shareFile(context: Context, name: String): File {
     return File(dir, File(name).name.takeUnless { it.isBlank() || it == "." || it == ".." } ?: "document.md")
 }
 
+private fun copyFile(context: Context, name: String): File {
+    val dir = File(context.cacheDir, "shared/copied").apply { deleteRecursively(); mkdirs() }
+    return File(dir, File(name).name.takeUnless { it.isBlank() || it == "." || it == ".." } ?: "document")
+}
+
+/** 사진·동영상을 갤러리에 넣는다. 안드로이드 10 부터는 권한 없이 「Pictures」·「Movies」에 넣는다. */
+internal fun addToGallery(context: Context, a: Artifact, source: File): Boolean {
+    val video = a.mime.startsWith("video/")
+    val values = ContentValues().apply {
+        put(MediaStore.MediaColumns.DISPLAY_NAME, File(a.name).name)
+        put(MediaStore.MediaColumns.MIME_TYPE, a.mime)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) put(MediaStore.MediaColumns.IS_PENDING, 1)
+    }
+    val collection = if (video) MediaStore.Video.Media.EXTERNAL_CONTENT_URI else MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+    val resolver = context.contentResolver
+    val uri = runCatching { resolver.insert(collection, values) }.getOrNull() ?: return false
+    val ok = runCatching { resolver.openOutputStream(uri)?.use { out -> source.inputStream().use { it.copyTo(out) } } != null }.getOrDefault(false)
+    if (!ok) {
+        runCatching { resolver.delete(uri, null, null) }
+        return false
+    }
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) resolver.update(uri, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null)
+    return true
+}
+
+private const val TEXT_COPY_MAX = 100 * 1024
+
 /** 저장 창의 형식을 그 파일의 것으로 한다 — md 가 아닌 파일 이름에 `.md` 가 붙지 않게. */
 private class CreateArtifact(private val mime: () -> String?) : ActivityResultContracts.CreateDocument(MD_MIME) {
     override fun createIntent(context: Context, input: String): Intent = super.createIntent(context, input).setType(mime() ?: MD_MIME)
@@ -48,6 +85,7 @@ actual fun rememberArchiveActions(archive: ArchiveEngine): ArchiveActions {
     val scope = rememberCoroutineScope()
     val openLink = rememberOpenLink()
     var saving by remember { mutableStateOf<Artifact?>(null) }
+    var awaitingPermission by remember { mutableStateOf<Artifact?>(null) }
     val toast: suspend (StringResource) -> Unit = { Toast.makeText(context, getString(it), Toast.LENGTH_SHORT).show() }
     val saver = rememberLauncherForActivityResult(CreateArtifact { saving?.mime }) { uri ->
         val a = saving
@@ -66,16 +104,68 @@ actual fun rememberArchiveActions(archive: ArchiveEngine): ArchiveActions {
             toast(if (ok) Res.string.artifact_saved else Res.string.artifact_save_failed)
         }
     }
+    val intoGallery: (Artifact) -> Unit = { a ->
+        scope.launch {
+            val temp = File.createTempFile("save", null, context.cacheDir)
+            val ok = try {
+                archive.downloadTo(a.id, temp.absolutePath) && withContext(Dispatchers.IO) { addToGallery(context, a, temp) }
+            } finally {
+                temp.delete()
+            }
+            toast(if (ok) Res.string.artifact_saved else Res.string.artifact_save_failed)
+        }
+    }
+    // 안드로이드 8·9 만 저장소 권한이 있어야 갤러리에 넣는다.
+    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        val a = awaitingPermission ?: return@rememberLauncherForActivityResult
+        awaitingPermission = null
+        if (granted) intoGallery(a) else scope.launch { toast(Res.string.artifact_save_failed) }
+    }
     return remember(archive, openLink) {
+        /** 받아 둔 파일을 다른 앱에 읽기 권한과 함께 넘길 주소. */
+        suspend fun exported(a: Artifact, file: File): Uri? =
+            if (archive.downloadTo(a.id, file.absolutePath)) FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file) else null
         ArchiveActions(
             onRefresh = archive::refresh,
             onLoadMore = archive::loadMore,
             onOpen = archive::open,
             onCloseViewer = archive::closeViewer,
             onSave = { a ->
-                saving = a
-                saver.launch(a.name)
+                if (!a.mime.startsWith("image/") && !a.mime.startsWith("video/")) {
+                    saving = a
+                    saver.launch(a.name)
+                } else if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q && context.checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
+                    awaitingPermission = a
+                    permission.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+                } else {
+                    intoGallery(a)
+                }
             },
+            onOpenOutside = { a ->
+                scope.launch {
+                    val file = withContext(Dispatchers.IO) { shareFile(context, a.name) }
+                    val uri = exported(a, file)
+                    val opened = uri != null && runCatching {
+                        context.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri, a.mime).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK))
+                    }.isSuccess
+                    if (!opened) toast(Res.string.artifact_failed)
+                }
+            },
+            onCopy = { a ->
+                scope.launch {
+                    // 공유용 파일과 다른 자리에 둔다. 다음 공유가 복사해 둔 것을 지우지 않는다.
+                    val file = withContext(Dispatchers.IO) { copyFile(context, a.name) }
+                    val uri = exported(a, file)
+                    val clip = when {
+                        uri == null -> null
+                        a.mime.startsWith("text/") && a.size <= TEXT_COPY_MAX -> ClipData.newPlainText(a.name, withContext(Dispatchers.IO) { file.readText() })
+                        else -> ClipData.newUri(context.contentResolver, a.name, uri)
+                    }
+                    val ok = clip != null && runCatching { context.getSystemService(ClipboardManager::class.java).setPrimaryClip(clip) }.isSuccess
+                    toast(if (ok) Res.string.artifact_copied else Res.string.artifact_copy_failed)
+                }
+            },
+            onForgetExports = { File(context.cacheDir, "shared").deleteRecursively() },
             onShare = { a ->
                 scope.launch {
                     val file = withContext(Dispatchers.IO) { shareFile(context, a.name) }

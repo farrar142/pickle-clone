@@ -1,6 +1,23 @@
 package app.pickleclone.ui
 
 import app.pickleclone.designsystem.ClearFocusOnShow
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.runtime.produceState
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.window.Dialog
+import app.pickleclone.designsystem.SectionTitle
+import app.pickleclone.protocol.ApiResult
+import app.pickleclone.protocol.Thumbnail
+import app.pickleclone.ui.resources.artifact_open
+import app.pickleclone.ui.resources.artifact_copy
+import app.pickleclone.ui.resources.artifact_show_in_chat
+import app.pickleclone.ui.resources.artifact_save_device
 import kotlinx.datetime.TimeZone
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -30,7 +47,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.error
 import androidx.compose.ui.text.style.TextAlign
 import app.pickleclone.designsystem.EmptyView
 import app.pickleclone.designsystem.FileName
@@ -84,17 +100,30 @@ class ArchiveActions(
     /** 확인을 받은 뒤 부른다. 없으면 메뉴에 두지 않는다. */
     val onDelete: ((Artifact) -> Unit)? = null,
     val onOpenLink: (String) -> Unit = {},
+    /** 글이 아닌 파일을 시스템 앱으로 연다. */
+    val onOpenOutside: (Artifact) -> Unit = {},
+    val onCopy: (Artifact) -> Unit = {},
+    /** 지워졌다는 소식: 내보내려고 받아 둔 파일을 버린다. */
+    val onForgetExports: () -> Unit = {},
 )
 
-/** 보관함 > 아티팩트 목록(비었을 때 빈 상태). */
+private val Artifact.isMedia: Boolean get() = mime.startsWith("image/") || mime.startsWith("video/")
+
+/** 글은 md 시트가 펴 보이고 나머지는 시스템 앱이 연다. */
+private fun ArchiveActions.open(a: Artifact) = if (a.mime.startsWith("text/")) onOpen(a.id, a.name) else onOpenOutside(a)
+
+private fun dayOf(a: Artifact): String? = localOf(a.createdAt)?.date?.monthDayWithYear()
+
+/** 보관함의 한 탭. 그 탭의 것만 날짜별로 놓는다. */
 @Composable
-fun ArtifactList(state: ArchiveState, actions: ArchiveActions) {
-    LaunchedEffect(Unit) { actions.onRefresh() }
+private fun ArchiveList(state: ArchiveState, actions: ArchiveActions, media: Boolean, onShowInChat: (Long) -> Unit) {
+    val days = state.shown.filter { it.isMedia == media }.groupBy(::dayOf)
+    var viewing by rememberSaveable { mutableStateOf<String?>(null) }
     Box(Modifier.fillMaxSize()) {
         when {
             !state.loaded && state.error -> LoadFailed(stringResource(Res.string.artifact_list_error), actions.onRefresh)
             !state.loaded -> Progress(Modifier.align(Alignment.Center))
-            state.items.isEmpty() -> EmptyView(stringResource(Res.string.archive_empty_artifacts))
+            days.isEmpty() && state.next == null -> EmptyView(stringResource(if (media) Res.string.archive_empty_media else Res.string.archive_empty_artifacts))
             else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = PickleTheme.spacing.sm)) {
                 if (state.deleteFailed) item(key = "delete-failed") {
                     Text(
@@ -104,17 +133,85 @@ fun ArtifactList(state: ArchiveState, actions: ArchiveActions) {
                         color = MaterialTheme.colorScheme.error,
                     )
                 }
-                items(state.shown, key = { it.id }) { a -> ArtifactRow(a, actions) }
+                days.forEach { (day, items) ->
+                    if (day != null) item(key = "day:$day") { SectionTitle(day, Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal)) }
+                    if (media) {
+                        items(items.chunked(MEDIA_COLUMNS), key = { it.first().id }) { line -> MediaLine(line) { viewing = it.id } }
+                    } else {
+                        items(items, key = { it.id }) { a -> ArtifactRow(a, actions, onShowInChat) }
+                    }
+                }
                 // 맨 끝에 닿으면 다음 쪽을 받는다.
                 if (state.next != null) item(key = "more:${state.next}") { LaunchedEffect(state.next) { actions.onLoadMore() } }
             }
         }
     }
+    // 지워진 것은 목록에 없으니 창도 닫힌다.
+    state.items.firstOrNull { it.id == viewing }?.let { a -> MediaViewer(a, actions, onShowInChat) { viewing = null } }
 }
 
-/** 문서 한 줄(MD, 크기). 탭하면 md 시트, 오른쪽 「더 보기」에서 저장·공유. */
 @Composable
-fun ArtifactRow(a: Artifact, actions: ArchiveActions) {
+private fun MediaLine(line: List<Artifact>, onView: (Artifact) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = PickleTheme.spacing.screenHorizontal, vertical = PickleTheme.spacing.xs / 2),
+        horizontalArrangement = Arrangement.spacedBy(PickleTheme.spacing.xs),
+    ) {
+        line.forEach { a -> MediaTile(a, Modifier.weight(1f).aspectRatio(1f)) { onView(a) } }
+        repeat(MEDIA_COLUMNS - line.size) { Spacer(Modifier.weight(1f)) }
+    }
+}
+
+@Composable
+private fun MediaTile(a: Artifact, modifier: Modifier, onClick: () -> Unit) {
+    val library = LocalAttachments.current?.library
+    val image by produceState<ImageBitmap?>(null, a.id, library) {
+        value = (library?.thumbnail(a.id) as? Thumbnail.Ready)?.let { decodeImage(it.bytes, TILE_SIDE) }
+    }
+    Box(
+        modifier
+            .clip(PickleTheme.shapes.card)
+            .background(PickleTheme.colors.surfaceRaised)
+            .clickable(role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = a.name },
+        contentAlignment = Alignment.Center,
+    ) {
+        val bitmap = image
+        if (bitmap != null) Image(bitmap, contentDescription = null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        else Icon(painterResource(PickleIcons.FileImage), contentDescription = null, Modifier.size(PickleTheme.sizes.iconLg), tint = MaterialTheme.colorScheme.primary)
+    }
+}
+
+/** 크게 보기. 사진은 원본을 그리고, 동영상과 못 그리는 것은 눌러 시스템 앱으로 연다. */
+@Composable
+private fun MediaViewer(a: Artifact, actions: ArchiveActions, onShowInChat: (Long) -> Unit, onClose: () -> Unit) {
+    val library = LocalAttachments.current?.library
+    val image by produceState<ImageBitmap?>(null, a.id, library) {
+        value = if (a.mime.startsWith("image/")) (library?.original(a.id) as? ApiResult.Ok)?.let { decodeImage(it.value, FULL_SIDE) } else null
+    }
+    Dialog(onDismissRequest = onClose) {
+        Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface, PickleTheme.shapes.card)) {
+            Row(Modifier.fillMaxWidth().heightIn(min = PickleTheme.sizes.header), verticalAlignment = Alignment.CenterVertically) {
+                SheetButton(PickleIcons.Close, stringResource(Res.string.artifact_close), onClose)
+                Spacer(Modifier.weight(1f))
+                if (NotYet.Files !in LocalNotYet.current) {
+                    SheetButton(PickleIcons.Download, stringResource(Res.string.artifact_save_device)) { actions.onSave(a) }
+                    SheetButton(PickleIcons.Copy, stringResource(Res.string.artifact_copy)) { actions.onCopy(a) }
+                    ArtifactMore(a, actions, onShowInChat)
+                }
+            }
+            val bitmap = image
+            if (bitmap != null) {
+                Image(bitmap, contentDescription = null, Modifier.fillMaxWidth(), contentScale = ContentScale.Fit)
+            } else {
+                ListRow(a.name, detail = fileSubtitle(a), onClick = { actions.onOpenOutside(a) })
+            }
+        }
+    }
+}
+
+/** 「더 보기」: 열기·공유·저장·복사·채팅에서 보기·지우기. */
+@Composable
+private fun ArtifactMore(a: Artifact, actions: ArchiveActions, onShowInChat: (Long) -> Unit) {
     var menu by rememberSaveable(a.id) { mutableStateOf(false) }
     var confirming by rememberSaveable(a.id) { mutableStateOf(false) }
     if (confirming) {
@@ -127,30 +224,39 @@ fun ArtifactRow(a: Artifact, actions: ArchiveActions) {
             danger = true,
         )
     }
+    val save = stringResource(if (a.isMedia) Res.string.artifact_save_device else Res.string.artifact_save)
+    Box {
+        IconButton(onClick = { menu = true }) {
+            Icon(painterResource(PickleIcons.MoreVert), stringResource(Res.string.artifact_more), Modifier.size(PickleTheme.sizes.icon), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        PickleMenu(menu, { menu = false }) {
+            PickleMenuItem(stringResource(Res.string.artifact_open), { menu = false; actions.open(a) })
+            PickleMenuItem(stringResource(Res.string.artifact_share), { menu = false; actions.onShare(a) })
+            PickleMenuItem(save, { menu = false; actions.onSave(a) })
+            PickleMenuItem(stringResource(Res.string.artifact_copy), { menu = false; actions.onCopy(a) })
+            val seq = a.messageSeq
+            if (seq != null) PickleMenuItem(stringResource(Res.string.artifact_show_in_chat), { menu = false; onShowInChat(seq) })
+            if (actions.onDelete != null) PickleMenuItem(stringResource(Res.string.artifact_delete), { menu = false; confirming = true }, danger = true)
+        }
+    }
+}
+
+/** 파일 한 줄(종류, 크기). 탭하면 열고, 오른쪽 「더 보기」에 나머지가 있다. */
+@Composable
+fun ArtifactRow(a: Artifact, actions: ArchiveActions, onShowInChat: (Long) -> Unit = {}) {
     ListRow(
         a.name,
         detail = fileSubtitle(a),
-        onClick = { actions.onOpen(a.id, a.name) },
+        onClick = { actions.open(a) },
         leading = {
             Icon(
-                painterResource(if (a.mime.startsWith("image/")) PickleIcons.FileImage else PickleIcons.File),
+                painterResource(PickleIcons.File),
                 contentDescription = null,
                 modifier = Modifier.size(PickleTheme.sizes.icon),
                 tint = MaterialTheme.colorScheme.primary,
             )
         },
-        trailing = if (NotYet.Files in LocalNotYet.current) null else ({
-            Box {
-                IconButton(onClick = { menu = true }) {
-                    Icon(painterResource(PickleIcons.MoreVert), stringResource(Res.string.artifact_more), Modifier.size(PickleTheme.sizes.icon), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                PickleMenu(menu, { menu = false }) {
-                    PickleMenuItem(stringResource(Res.string.artifact_save), { menu = false; actions.onSave(a) })
-                    PickleMenuItem(stringResource(Res.string.artifact_share), { menu = false; actions.onShare(a) })
-                    if (actions.onDelete != null) PickleMenuItem(stringResource(Res.string.artifact_delete), { menu = false; confirming = true }, danger = true)
-                }
-            }
-        }),
+        trailing = if (NotYet.Files in LocalNotYet.current) null else ({ ArtifactMore(a, actions, onShowInChat) }),
     )
 }
 
@@ -236,13 +342,18 @@ private fun SheetButton(icon: DrawableResource, label: String, onClick: () -> Un
 }
 
 @Composable
-fun ArchiveTab(archive: ArchiveState, actions: ArchiveActions) {
+fun ArchiveTab(archive: ArchiveState, actions: ArchiveActions, onShowInChat: (Long) -> Unit = {}) {
     var sub by rememberSaveable { mutableStateOf(0) }
+    LaunchedEffect(Unit) { actions.onRefresh() }
     Column(Modifier.fillMaxSize()) {
         TabTitle(Res.string.tab_archive)
         TopTabs(listOf(stringResource(Res.string.archive_artifacts), stringResource(Res.string.archive_media)), sub, { sub = it })
         Box(Modifier.weight(1f)) {
-            if (sub == 0) ArtifactList(archive, actions) else EmptyView(stringResource(Res.string.archive_empty_media))
+            ArchiveList(archive, actions, media = sub == 1, onShowInChat)
         }
     }
 }
+
+private const val MEDIA_COLUMNS = 3
+private const val TILE_SIDE = 512
+private const val FULL_SIDE = 8192

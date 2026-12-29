@@ -90,10 +90,10 @@ class ArchiveEngine(
     /** `artifact.deleted` 또는 이 기기의 지우기: 목록과 열린 시트에서 뺀다. */
     fun onDeleted(artifactId: String) {
         val s = _state.value
-        if (s.items.any { it.id == artifactId }) {
-            _state.value = s.copy(items = s.items.filterNot { it.id == artifactId })
-            cache.save(_state.value.items.take(CACHED_ITEMS))
-        }
+        if (s.items.any { it.id == artifactId }) _state.value = s.copy(items = s.items.filterNot { it.id == artifactId })
+        // 목록을 아직 읽지 않았어도 저장해 둔 첫 쪽에는 남아 있을 수 있다.
+        val kept = cache.load()
+        if (kept.any { it.id == artifactId }) cache.save(kept.filterNot { it.id == artifactId })
         if (_viewer.value?.artifactId == artifactId) _viewer.value = null
     }
 

@@ -943,7 +943,8 @@
     <string name="chat_failed">보내지 못했어요. 눌러서 다시 보내요</string>
     <string name="choice_picked">%1$s ✓</string>
     <string name="attach_add">첨부</string>
-    <string name="attach_photo">사진</string>
+    <string name="attach_photo">사진·동영상</string>
+    <string name="attach_camera">카메라</string>
     <string name="attach_file">파일</string>
     <string name="attach_connections">연결된 앱 및 서비스</string>
     <string name="attach_remove">빼기</string>
@@ -962,7 +963,13 @@
     <string name="attach_open_failed">파일을 열지 못했어요</string>
     <string name="artifact_delete">지우기</string>
     <string name="artifact_delete_title">%1$s 을(를) 지울까요?</string>
-    <string name="artifact_delete_message">되돌릴 수 없어요. 대화의 이름 줄, 피클이 답에 옮겨 적은 내용, 그것으로 만든 기억과 결과 문서는 남아요.</string>
+    <string name="artifact_delete_message">되돌릴 수 없어요. 대화의 이름 줄, 통화 기록, 피클이 답에 옮겨 적은 내용, 그것으로 만든 기억과 결과 문서는 남아요.</string>
+    <string name="artifact_open">열기</string>
+    <string name="artifact_copy">복사</string>
+    <string name="artifact_show_in_chat">채팅에서 보기</string>
+    <string name="artifact_save_device">휴대폰에 저장</string>
+    <string name="artifact_copied">복사했어요</string>
+    <string name="artifact_copy_failed">복사하지 못했어요</string>
     <string name="artifact_delete_failed">지우지 못했어요. 연결을 확인해 주세요</string>
     <string name="artifact_save_failed">저장하지 못했어요</string>
     <string name="artifact_saved">저장했어요</string>
@@ -1096,4 +1103,14 @@
     <string name="phonebook_work">직장</string>
     <string name="phonebook_home">집</string>
     <string name="phonebook_alias">별명 %1$s</string>
+    <string name="attach_video_too_long">이 동영상은 너무 길어서 보낼 수 없어요</string>
+    <string name="camera_blocked">설정에서 카메라를 허용해 주세요</string>
+    <string name="camera_open_settings">설정 열기</string>
+    <string name="camera_shoot">촬영</string>
+    <string name="camera_switch">앞뒤 전환</string>
+    <string name="camera_flash_off">플래시 끔</string>
+    <string name="camera_flash_auto">플래시 자동</string>
+    <string name="camera_flash_on">플래시 켬</string>
+    <string name="camera_close">닫기</string>
+    <string name="camera_failed">카메라를 열 수 없어요</string>
 </resources>

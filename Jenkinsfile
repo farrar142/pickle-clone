@@ -27,5 +27,5 @@ deployFromBranch(
   composeProject: 'pickle-clone',
   deployScript: 'deploy/deploy.sh',
   autoRollback: false,
-  timeoutMinutes: 20, // 컴퓨터 이미지(압축 약 1GB)를 처음 받는 배포까지
+  timeoutMinutes: 27, // 컴퓨터 이미지(압축 약 1GB)를 처음 받는 시간 + 하던 통화를 기다리는 시간(최대 6분 30초)
 )

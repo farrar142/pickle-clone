@@ -7,6 +7,7 @@ import { loadCallSettings } from '@pickle/protocol';
 import { createQueues, DEFAULT_PREFIX, QUEUE_VOICE, type VoiceJob } from '@pickle/queues';
 import { loadWorkerConfig } from '@pickle/core/base/config.js';
 import { PhraseCache, runCall, type AgentDeps } from './agent.js';
+import { drain } from './drain.js';
 import { GatewayStt, GatewayTts } from '@pickle/voice';
 import { createLiveKitTransport } from './livekit.js';
 import { createSipLines } from './sipLine.js';
@@ -93,9 +94,8 @@ if (!settings.enabled) {
 
   for (const sig of ['SIGTERM', 'SIGINT'] as const) {
     process.once(sig, () => {
-      stopping.abort();
       void (async () => {
-        await worker.close();
+        await drain(worker, stopping);
         await queues.close();
         await subscriber.close();
         saying.disconnect();

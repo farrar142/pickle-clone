@@ -57,6 +57,7 @@ import app.pickleclone.ui.resources.attach_cancel
 import app.pickleclone.ui.resources.attach_connections
 import app.pickleclone.ui.resources.attach_deleted
 import app.pickleclone.ui.resources.attach_failed
+import app.pickleclone.ui.resources.attach_camera
 import app.pickleclone.ui.resources.attach_file
 import app.pickleclone.ui.resources.attach_photo
 import app.pickleclone.ui.resources.attach_remove
@@ -67,6 +68,7 @@ import app.pickleclone.ui.resources.attach_too_big
 import app.pickleclone.ui.resources.attach_too_many
 import app.pickleclone.ui.resources.attach_unreadable
 import app.pickleclone.ui.resources.attach_video
+import app.pickleclone.ui.resources.attach_video_too_long
 import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
 
@@ -86,6 +88,7 @@ internal fun AttachButton(ui: AttachmentUi, tray: TrayState) {
                 // 다 찼으면 고르기 대신 한도를 알린다.
                 val full = tray.remaining == 0
                 PickleMenuItem(stringResource(Res.string.attach_photo), { menu = false; picker.photos(tray.remaining) }, enabled = !full)
+                PickleMenuItem(stringResource(Res.string.attach_camera), { menu = false; picker.camera(tray.remaining) }, enabled = !full)
                 PickleMenuItem(stringResource(Res.string.attach_file), { menu = false; picker.files(tray.remaining) }, enabled = !full)
             }
             if (connections != null) PickleMenuItem(stringResource(Res.string.attach_connections), { menu = false; connections() })
@@ -110,6 +113,7 @@ internal fun AttachmentTrayRow(tray: TrayState, ui: AttachmentUi) {
                 AttachmentNotice.TooBig -> Res.string.attach_too_big
                 AttachmentNotice.TooMany -> Res.string.attach_too_many
                 AttachmentNotice.Video -> Res.string.attach_video
+                AttachmentNotice.VideoTooLong -> Res.string.attach_video_too_long
                 AttachmentNotice.Unreadable -> Res.string.attach_unreadable
                 AttachmentNotice.StorageFull -> Res.string.attach_storage_full
                 AttachmentNotice.ServerFull -> Res.string.attach_server_full
@@ -162,7 +166,7 @@ private fun FileIcon(mime: String) {
     )
 }
 
-/** 내 말에 붙은 것: 사진은 작은 그림 묶음, 파일은 이름과 크기의 칸. */
+/** 내 말에 붙은 것: 사진·동영상은 작은 그림 묶음, 파일은 이름과 크기의 칸. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun AttachmentBubble(files: List<MessageAttachment>) {
@@ -170,11 +174,11 @@ internal fun AttachmentBubble(files: List<MessageAttachment>) {
     var viewing by remember { mutableStateOf<MessageAttachment?>(null) }
     val opener = ui?.let { rememberAttachmentOpener(it.library) }
     val open: (MessageAttachment) -> Unit = { opener?.invoke(it) }
-    val (photos, others) = files.partition { !it.deleted && it.mime.startsWith("image/") }
+    val (photos, others) = files.partition { !it.deleted && (it.mime.startsWith("image/") || it.mime.startsWith("video/")) }
     Column(Modifier.widthIn(max = PickleTheme.sizes.bubbleMaxWidth), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.xs)) {
         if (photos.isNotEmpty()) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(PickleTheme.spacing.xs, Alignment.End), verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.xs)) {
-                photos.forEach { PhotoTile(it, ui) { viewing = it } }
+                photos.forEach { PhotoTile(it, ui) { if (it.mime.startsWith("video/")) open(it) else viewing = it } }
             }
         }
         others.forEach { file -> FileCell(file) { open(file) } }
@@ -206,6 +210,7 @@ private fun PhotoTile(file: MessageAttachment, ui: AttachmentUi?, onView: () -> 
     ) {
         if (bitmap != null) Image(bitmap, contentDescription = null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
         else FileIcon(file.mime)
+        if (file.mime.startsWith("video/")) Text("▶", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
     }
 }
 

@@ -142,7 +142,10 @@ export function registerAttachmentRoutes(app: FastifyInstance, ctx: AppContext):
       const source = through[Symbol.asyncIterator]() as AsyncIterator<Buffer>;
       const { head, done } = await readHead(source, Math.min(size, HEAD_BYTES));
       found = sniff(head, name);
-      if (found.mime.startsWith('video/') && !limits.video) throw new ApiError(415, 'video_not_supported', '동영상은 아직 보낼 수 없어요.');
+      if (found.mime.startsWith('video/')) {
+        if (!limits.video) throw new ApiError(415, 'video_not_supported', '동영상은 아직 보낼 수 없어요.');
+        if (size > limits.video.maxBytes) throw new ApiError(413, 'file_too_large', '이 동영상은 너무 길어서 보낼 수 없어요');
+      }
       if (found.pixels !== null && found.pixels > limits.maxImagePixels) throw new ApiError(422, 'image_too_large', '사진이 너무 커서 보낼 수 없어요.');
       if (done && head.length !== size) throw broken();
       await store.putStream(reservation.objectKey, Readable.from(whole(head, source, done, beat), { objectMode: false }), size, found.mime);
