@@ -65,6 +65,9 @@ sealed interface BundleAction {
 
     /** `http`·`https` 주소만. */
     data class OpenUrl(val url: String) : BundleAction
+
+    /** 화면 카드의 단추(명세 16 §3). [target] 을 모르는 앱은 단추를 그리지 않는다. */
+    data class OpenScreen(val target: String, val contactId: String? = null, val query: String? = null) : BundleAction
 }
 
 /** 번들의 `Switch` 값. 카드 state 가 아니라 화면이 들고 있다. */
@@ -119,6 +122,7 @@ internal fun ResolvedNode.action(): BundleAction? {
             if (arg("action") != "approveAction") return BundleAction.DismissAction(actionId, version)
             BundleAction.ApproveAction(actionId, version, (tap.fields["cardVersion"] as? Value.Num)?.v?.toInt(), arg("when"))
         }
+        "openScreen" -> arg("target")?.let { BundleAction.OpenScreen(it, arg("contactId"), arg("query")) }
         "openUrl" -> arg("url")?.takeIf { it.startsWith("https://") || it.startsWith("http://") }?.let { BundleAction.OpenUrl(it) }
         else -> null
     }
@@ -169,7 +173,7 @@ fun RenderNode(node: ResolvedNode, onAction: (BundleAction) -> Unit, modifier: M
             // 금액 줄이 있으면 버튼과의 사이는 금액이 가른다.
             if (ruled && !node.hasAmount()) Rule()
         }
-        "PeerActions", "PendingActions", "PhoneActions", "RealPhoneActions" -> Column(modifier, verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.cardGap)) { Children(node, onAction) }
+        "PeerActions", "PendingActions", "PhoneActions", "RealPhoneActions", "ScreenActions" -> Column(modifier, verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.cardGap)) { Children(node, onAction) }
         "Row" -> {
             val amount = node.children?.any { it.str("style") == "amount" } == true
             if (frame?.ask == true && amount) Rule()
