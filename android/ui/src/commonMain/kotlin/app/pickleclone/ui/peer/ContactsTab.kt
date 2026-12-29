@@ -43,6 +43,8 @@ import app.pickleclone.ui.resources.contact_confirm
 import app.pickleclone.ui.resources.contacts_add
 import app.pickleclone.ui.resources.contacts_empty
 import app.pickleclone.ui.resources.contacts_failed
+import app.pickleclone.ui.resources.group_create
+import app.pickleclone.ui.resources.group_edit
 import app.pickleclone.ui.resources.empty_contacts
 import app.pickleclone.ui.resources.invite_link_title
 import app.pickleclone.ui.resources.peer_inbox
@@ -60,6 +62,8 @@ private const val INVITE = "invite"
 private const val CONFIRM = "confirm:"
 private const val DETAIL = "detail:"
 private const val ERRAND = "errand:"
+private const val GROUP_NEW = "group"
+private const val GROUP = "group:"
 private const val PHONEBOOK = "phonebook"
 private const val NUMBER_NEW = "number"
 private const val NUMBER = "number:"
@@ -110,7 +114,10 @@ fun ContactsTab(
             onContact = { push(DETAIL + it) },
             numbers = numbers?.value?.items.orEmpty(),
             onNumber = { push(NUMBER + it) },
+            onGroup = { push(if (it == null) GROUP_NEW else GROUP + it) },
         )
+        page == GROUP_NEW -> PeerPage(stringResource(Res.string.group_create), pop) { GroupPage(ui, null, pop) }
+        page.startsWith(GROUP) -> PeerPage(stringResource(Res.string.group_edit), pop) { GroupPage(ui, page.removePrefix(GROUP), pop) }
         page == ADD -> PeerPage(stringResource(Res.string.contact_add), pop) {
             val served = numbers?.value != null
             AddContact(
@@ -161,6 +168,8 @@ private fun ContactList(
     onContact: (String) -> Unit,
     numbers: List<PhonebookEntry>,
     onNumber: (String) -> Unit,
+    /** null 이면 새로 만든다. */
+    onGroup: (String?) -> Unit,
 ) {
     val loader = rememberLoad<Contacts>(Unit) { ui.service.contacts() }
     if (loader.state is Load.Missing) return EmptyState(title, Res.string.empty_contacts)
@@ -169,8 +178,13 @@ private fun ContactList(
     val requests = LocalPeerTalkScreens.current.requests?.let { load -> rememberLoad(Unit) { load() }.value }.orEmpty()
     val calls = rememberPhoneList()?.calls.orEmpty().filter { !it.archived }.map { it.id }
     val unseen = SeenRecords.unseen(seenStore, requests + calls)
+    // 옛 서버(404)면 줄이 없다.
+    val groups = rememberGroups(ui)?.value
+    var selected by rememberSaveable { mutableStateOf<String?>(null) }
+    val group = groups?.firstOrNull { it.id == selected }
     Column(Modifier.fillMaxSize()) {
         TabTitle(title)
+        if (groups != null) GroupBar(groups, group?.id, onSelect = { selected = it }, onEdit = { onGroup(it) }, onCreate = { onGroup(null) })
         LoadContent(loader, Res.string.contacts_failed) { list ->
             val add: @Composable () -> Unit = { AddButton(stringResource(Res.string.contacts_add), onAdd) }
             LazyColumn(Modifier.fillMaxSize()) {
@@ -197,7 +211,8 @@ private fun ContactList(
                         style = MaterialTheme.typography.bodyMedium,
                     )
                 }
-                items(list.contacts, key = { it.id }) { c ->
+                val shown = if (group == null) list.contacts else list.contacts.filter { it.id in group.contactIds }
+                items(shown, key = { it.id }) { c ->
                     ListRow(
                         c.alias,
                         detail = stringResource(levelLabel(c.level)),
