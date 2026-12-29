@@ -59,6 +59,11 @@ export function router(handler: (last: string) => unknown, opening = OPENING, o:
         return textReply(JSON.stringify(no ? { result: 'declined', line: no.n, answer: 'no' } : { result: 'unknown', line: 0, answer: 'unclear' }));
       }
       if (prompt.includes('AI 전화는 받지 않겠다는')) return textReply(JSON.stringify({ refused: JSON.stringify(o.prompt.at(-1)).includes('하지 마세요') }));
+      if (prompt.includes('연락할 곳을 달라고')) {
+        const { lines } = JSON.parse((o.prompt.at(-1)!.content as Array<{ text: string }>)[0]!.text) as { lines: Array<{ n: number; speaker: string; text: string }> };
+        const other = lines.filter((l) => l.speaker === 'other');
+        return textReply(JSON.stringify({ numberAsked: other.some((l) => /어디로 연락|연락처/.test(l.text)), callbackLines: other.filter((l) => l.text.includes('전화하라고')).map((l) => l.n) }));
+      }
       // 분류 기준 글에도 「잠시만」이 있어 상대의 말만 본다.
       return textReply(JSON.stringify({ reply: JSON.stringify(o.prompt.at(-1)).includes('잠시만') ? 'hold' : JSON.stringify(o.prompt.at(-1)).includes('아니') ? 'no' : 'yes' }));
     },
