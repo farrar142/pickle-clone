@@ -350,7 +350,7 @@ class AppController(
     suspend fun account(): AccountValues? {
         val me = (sessions.authorized { api.me(it) } as? ApiResult.Ok)?.value ?: return null
         val locked = me.user.birthLocked ?: return null
-        return AccountValues(me.user.name, me.user.birthDate, me.user.country, locked, me.pickle?.name)
+        return AccountValues(me.user.name, me.user.birthDate, me.user.country, locked, me.pickle?.name, me.pickle?.speechStyle)
     }
 
     suspend fun saveAccount(patch: AccountPatch): AccountSave = when (val r = sessions.authorized { api.saveAccount(it, patch) }) {

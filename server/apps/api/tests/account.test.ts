@@ -50,6 +50,12 @@ describe('가입의 나이 확인', () => {
     expect((await signUp(s, '2008-12-21', 'US', 'America/Los_Angeles')).statusCode).toBe(400);
   });
 
+  it('모르는 시간대를 보내면 저장한 시간대로 센다', async () => {
+    const s = await signingUp();
+    await h.t.db.update(users).set({ timezone: 'America/Los_Angeles' }).where(eq(users.id, s.user.id));
+    expect((await signUp(s, '2008-12-21', 'US', 'No/Where')).json().error.code).toBe('underage');
+  });
+
   it('국가를 안 보내는 옛 앱은 시간대로 기준을 고르고 국가는 비워 둔다', async () => {
     const kr = await signingUp();
     expect((await signUp(kr, '2010-12-21')).statusCode).toBe(200);
@@ -119,6 +125,13 @@ describe('PATCH /v1/me', () => {
     expect((await patch(teen, { country: 'US' })).json().error).toMatchObject({ code: 'underage', minAge: 18 });
     expect((await row(teen)).country).toBe('JP');
     expect((await patch(teen, { country: 'KR' })).statusCode).toBe(200);
+  });
+
+  it('국가가 빈 계정의 잠금은 요청의 시간대가 아니라 저장한 시간대로 판단한다', async () => {
+    const s = await member({ birthDate: '2008-05-17', country: null, timezone: 'Asia/Seoul' });
+    const r = await patch(s, { birthDate: '1990-01-01' }, 'America/Los_Angeles');
+    expect(r.json().error?.code).toBe('birth_locked');
+    expect((await call(s, 'GET', '/v1/me', undefined, 'America/Los_Angeles')).json().user.birthLocked).toBe(true);
   });
 
   it('한국의 만 19세 미만은 생년월일과 사용 국가를 바꾸지 못한다', async () => {

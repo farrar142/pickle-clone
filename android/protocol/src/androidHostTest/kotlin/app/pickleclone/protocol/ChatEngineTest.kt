@@ -77,6 +77,8 @@ class ChatEngineTest {
 
     /** `before` 가 있는 목록 요청의 답. */
     @Volatile private var olderPage: (before: Long) -> MockResponse = { MockResponse().setResponseCode(404) }
+    /** `around`·`after` 가 있는 목록 요청의 답. */
+    @Volatile private var windowPage: (name: String, seq: Long) -> MockResponse = { _, _ -> MockResponse().setResponseCode(404) }
     private var ids = 0
     private val outboxStore = InMemoryOutboxStore()
     @Volatile private var hold = false
@@ -89,8 +91,10 @@ class ChatEngineTest {
         server = MockWebServer()
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse = when {
-                request.path!!.startsWith("/v1/messages") -> request.requestUrl!!.queryParameter("before")
-                    ?.let { olderPage(it.toLong()) } ?: MockResponse().setBody(history)
+                request.path!!.startsWith("/v1/messages") -> listOf("around", "after")
+                    .firstNotNullOfOrNull { name -> request.requestUrl!!.queryParameter(name)?.let { windowPage(name, it.toLong()) } }
+                    ?: request.requestUrl!!.queryParameter("before")?.let { olderPage(it.toLong()) }
+                    ?: MockResponse().setBody(history)
                 request.path == "/v1/auth/refresh" -> {
                     refreshCalls += request.body.readUtf8()
                     MockResponse().setBody("""{"accessToken":"a2","refreshToken":"r2"}""")
@@ -723,5 +727,47 @@ class ChatEngineTest {
         fun status(id: String) = ((s.cards[id]!!.state as JsonObject)["status"] as JsonPrimitive).content
         assertEquals("answered", status("done"))
         assertEquals("answered", status("late"))
+    }
+
+    @Test
+    fun 옛_구간은_따로_두고_양쪽으로_넘기며_보내면_최신으로_돌아온다() = wait {
+        history = page((71..120).map(::message))
+        fun window(range: IntRange, older: Boolean, newer: Boolean) = MockResponse().setBody(
+            """{"messages":[${range.joinToString(",") { message(it) }}],"hasOlder":$older,"hasNewer":$newer,"openCards":[],"lastEventId":3}""",
+        )
+        windowPage = { name, seq ->
+            when {
+                name == "around" && seq == 10L -> window(5..15, older = true, newer = true)
+                name == "after" -> window(16..20, older = true, newer = false)
+                else -> MockResponse().setResponseCode(404)
+            }
+        }
+        olderPage = { MockResponse().setBody(page((1..4).map(::message))) }
+        engine.start()
+        val c = transport.next()
+        c.hello(120)
+        until { it.loaded }
+
+        engine.openWindow(10)
+        until { it.window?.loading == false }
+        engine.loadWindowOlder()
+        until { it.window?.hasOlder == false && it.window?.loading == false }
+        engine.loadWindowNewer()
+        until { it.window?.hasNewer == false && it.window?.loading == false }
+        c.say(created(121, "m121", "pickle", "새 말"))
+        val s = until { it.items.last().text == "새 말" }
+        assertEquals((1..20).map { "말 $it" }, s.window!!.items.map { it.text })
+        assertEquals(120L, s.window!!.latest)
+        assertEquals(121L, s.lastEventId)
+
+        engine.send("안녕")
+        assertEquals("안녕", until { it.window == null && it.items.last().text == "안녕" }.items.last().text)
+
+        engine.openWindow(999)
+        assertEquals(WindowFailure.Gone, until { it.window?.failure != null }.window!!.failure)
+        assertEquals("안녕", texts().last())
+        engine.closeWindow()
+        until { it.window == null }
+        Unit
     }
 }

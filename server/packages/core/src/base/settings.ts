@@ -1,7 +1,7 @@
 import { and, asc, eq, isNull } from 'drizzle-orm';
 import type { Redis } from 'ioredis';
-import { AUTONOMY_NOTICES, autonomyName, isBlanketDelegation, parseLevelInput, parseRuleInput, PERMISSION_RULE_LIMIT, SET_AUTONOMY_LEVEL, SET_PERMISSION_RULE, type AgentCall } from '@pickle/agent';
-import { permissionRules, users, type Db } from '@pickle/db';
+import { AUTONOMY_NOTICES, autonomyName, isBlanketDelegation, parseLevelInput, parseRuleInput, PERMISSION_RULE_LIMIT, SET_AUTONOMY_LEVEL, SET_PERMISSION_RULE, parseSpeechInput, saysStyle, SET_SPEECH_STYLE, speechWord, type AgentCall } from '@pickle/agent';
+import { permissionRules, pickles, users, type Db } from '@pickle/db';
 import { changeAutonomyTx, postMessageTx, publishEnvelope } from '@pickle/events';
 import { markColumns, NO_MARKS, type Marks } from './marks.js';
 
@@ -53,6 +53,8 @@ export interface SettingContext {
 
 export const QUOTE_MISMATCH_TEXT = 'quote 가 사용자의 가장 최근 말에 없어 실행하지 않았다. 사용자가 분명히 말한 것만 저장한다.';
 
+export const NOT_STYLE_TEXT = 'quote 에 그 말투로 말투를 바꿔 달라는 말이 없어 저장하지 않았다. 바꿨다고 말하지 않는다.';
+
 export const PLACE_IN_RULE_TEXT = '예외 글에 약속 장소의 글이 들어 있고 사용자는 말하지 않아 저장하지 않았다.';
 
 export const NOT_LASTING_TEXT = 'lasting 이 사용자의 가장 최근 말에 없어 저장하지 않았다. 다음 일에도 적용하라는 말일 때만 저장한다.';
@@ -85,6 +87,15 @@ export async function runSettingTool(c: SettingContext, call: AgentCall): Promis
     const changed = await applyLevel(c, level);
     const result = { ok: true, level, name: autonomyName(level), ...(changed ? {} : { unchanged: true }) };
     return changed ? { call, ok: true, noticed: true, answersAll: !otherRequest, text: `${JSON.stringify(result)}\n${LEVEL_HANDLED_TEXT}\n${NOTICE_SENT_TEXT}` } : { call, ok: true, text: `${JSON.stringify(result)}\n${LEVEL_HANDLED_TEXT}` };
+  }
+  if (call.name === SET_SPEECH_STYLE) {
+    const parsed = parseSpeechInput(call.input);
+    if (!parsed.ok) return fail(parsed.error);
+    const { style, quote } = parsed.value;
+    if (!c.userText.includes(quote)) return fail(QUOTE_MISMATCH_TEXT);
+    if (!saysStyle(style, quote)) return fail(NOT_STYLE_TEXT);
+    await c.db.update(pickles).set({ speechStyle: style }).where(eq(pickles.userId, c.userId));
+    return { call, ok: true, text: `${JSON.stringify({ ok: true, style })}\n지금부터 사용자에게 ${speechWord(style)}로 답한다.` };
   }
   if (call.name !== SET_PERMISSION_RULE) return fail(`알 수 없는 도구: ${call.name}`);
   const parsed = parseRuleInput(call.input);

@@ -80,7 +80,26 @@ data class ChatState(
     /** 서버가 받았으나 끝내 확정이 보이지 않은 요청 id. 버튼은 다시 열려 있다. */
     val answerUnconfirmed: Set<String> = emptySet(),
     val older: OlderHistory = OlderHistory.Unknown,
+    /** 검색에서 간 옛 구간. 없으면 최신 목록을 본다. */
+    val window: ChatWindow? = null,
 )
+
+/** 옛 구간(명세 16 §4). 최신 목록([ChatState.items])과 따로 두고, 최신 목록은 뒤에서 계속 받는다. */
+data class ChatWindow(
+    /** 찾아간 말풍선. */
+    val focus: Long,
+    val items: List<ChatItem> = emptyList(),
+    val hasOlder: Boolean = false,
+    val hasNewer: Boolean = false,
+    val loading: Boolean = true,
+    /** 마지막으로 받기에 실패했다. 다시 넘기면 다시 받는다. */
+    val failure: WindowFailure? = null,
+    /** 열 때 최신 목록의 마지막 말풍선. 이보다 뒤의 말이 오면 새 말이 있다. */
+    val latest: Long = 0,
+)
+
+/** [Gone] 은 그 말풍선이 없다. */
+enum class WindowFailure { Failed, Gone }
 
 /** 엔진이 화면 흐름에 알리는 일. */
 sealed interface ChatEvent {
@@ -121,7 +140,7 @@ class ChatEngine(
     private val answerTimeout: suspend () -> Unit = { delay(10_000L) },
     /** 서버가 답을 받은 뒤 확정을 기다리는 시한. 서버가 붙드는 한도(60초)보다 길다. */
     private val confirmTimeout: suspend () -> Unit = { delay(75_000L) },
-) {
+) : ChatSearch {
     private val _state = MutableStateFlow(ChatState())
     val state: StateFlow<ChatState> = _state.asStateFlow()
 
@@ -198,6 +217,20 @@ class ChatEngine(
         /** 앞 대화를 받았다. [resp] 가 null 이면 못 받았다. */
         data class Older(val epoch: Int, val resp: MessagesResponse?, val signedOut: Boolean) : Msg
 
+        data class OpenWindow(val seq: Long) : Msg
+
+        data object WindowOlder : Msg
+
+        data object WindowNewer : Msg
+
+        data object CloseWindow : Msg
+
+        data class Around(val gen: Int, val result: ApiResult<MessageWindowResponse>) : Msg
+
+        data class WindowBefore(val gen: Int, val result: ApiResult<MessagesResponse>) : Msg
+
+        data class WindowAfter(val gen: Int, val result: ApiResult<MessageWindowResponse>) : Msg
+
         data object Resume : Msg
 
         data object Stop : Msg
@@ -229,6 +262,9 @@ class ChatEngine(
     /** 앞 대화를 받는 동안 온 카드 패치. 아직 없는 카드라 버려지므로 받은 뒤에 다시 적용한다. */
     private val latePatches = mutableListOf<ServerEvent.CardPatch>()
     private var epoch = 0
+
+    /** 옛 구간을 새로 열거나 닫을 때 늘어난다. 지난 응답은 버린다. */
+    private var windowGen = 0
 
     /** 시작한다(여러 번 불러도 한 번만). */
     fun start() {
@@ -275,6 +311,30 @@ class ChatEngine(
         inbox.trySend(Msg.LoadOlder)
     }
 
+    /** [seq] 말풍선과 그 앞뒤를 옛 구간으로 연다. */
+    fun openWindow(seq: Long) {
+        inbox.trySend(Msg.OpenWindow(seq))
+    }
+
+    fun loadWindowOlder() {
+        inbox.trySend(Msg.WindowOlder)
+    }
+
+    fun loadWindowNewer() {
+        inbox.trySend(Msg.WindowNewer)
+    }
+
+    /** 최신 목록으로 돌아간다. */
+    fun closeWindow() {
+        inbox.trySend(Msg.CloseWindow)
+    }
+
+    override suspend fun search(query: String, cursor: String?) = sessions.authorized { api.search(it, query, cursor) }
+
+    override suspend fun searchDays(month: String) = sessions.authorized { api.searchDays(it, month) }
+
+    override suspend fun searchDay(date: String) = sessions.authorized { api.searchDay(it, date) }
+
     private suspend fun run() {
         restoreOutbox()
         showCached()
@@ -297,6 +357,7 @@ class ChatEngine(
                     awaitingReply.clear()
                     latePatches.clear()
                     epoch++
+                    windowGen++
                     _state.value = ChatState()
                     cache.save(null)
                     return
@@ -316,12 +377,20 @@ class ChatEngine(
                     connect(returning = true)
                 }
                 Msg.LoadOlder -> requestOlder()
+                is Msg.OpenWindow -> requestAround(m.seq)
+                Msg.WindowOlder -> requestWindowOlder()
+                Msg.WindowNewer -> requestWindowNewer()
+                Msg.CloseWindow -> closeWindowNow()
+                is Msg.Around -> if (m.gen == windowGen) applyAround(m.result)
+                is Msg.WindowBefore -> if (m.gen == windowGen) applyWindowBefore(m.result)
+                is Msg.WindowAfter -> if (m.gen == windowGen) applyWindowAfter(m.result)
                 is Msg.Older -> if (m.epoch == epoch) applyOlder(m)
                 is Msg.Text -> if (m.gen == gen) onText(m.text)
                 is Msg.Closed -> if (m.gen == gen) onDisconnected(m.code)
                 is Msg.Failed -> if (m.gen == gen) onDisconnected(null)
                 is Msg.Reconnect -> if (m.gen == gen) connect()
                 is Msg.Send -> {
+                    closeWindowNow() // 옛 구간에서 보낸 말은 최신 구간으로 간 뒤 보낸다.
                     val id = newClientId()
                     outbox[id] = m.text
                     if (m.dictated.isNotEmpty()) dictation[id] = m.dictated
@@ -341,10 +410,13 @@ class ChatEngine(
                 }
                 is Msg.Choose -> {
                     // 아직 안 고른 선택 카드만 받는다(이미 골랐으면 조용히 무시).
-                    val open = _state.value.items.any { it.messageId == m.messageId && it.choice?.selected == null && it.choice != null }
+                    val open = (_state.value.items + _state.value.window?.items.orEmpty()).any { it.messageId == m.messageId && it.choice?.selected == null && it.choice != null }
                     if (open) {
                         if (!(hello && conn?.send(ClientMessages.choose(m.messageId, m.choiceId)) == true)) pendingChoices[m.messageId] = m.choiceId
-                        update { s -> s.copy(items = s.items.map { if (it.messageId == m.messageId) it.withSelected(m.choiceId) else it }) }
+                        update { s ->
+                            val pick = { item: ChatItem -> if (item.messageId == m.messageId) item.withSelected(m.choiceId) else item }
+                            s.copy(items = s.items.map(pick), window = s.window?.let { w -> w.copy(items = w.items.map(pick)) })
+                        }
                     }
                 }
                 is Msg.Answer -> if (m.requestId !in _state.value.answering) answer(m.requestId, m.optionId)
@@ -459,8 +531,8 @@ class ChatEngine(
         val st = _state.value
         if (st.older != OlderHistory.More && st.older != OlderHistory.Failed) return
         val before = st.items.mapNotNull { it.seq }.minOrNull() ?: return
+        if (!loadingWindow()) latePatches.clear()
         update { it.copy(older = OlderHistory.Loading) }
-        latePatches.clear()
         val e = epoch
         scope.launch {
             val r = sessions.authorized { api.messages(it, before, PAGE_SIZE) }
@@ -472,19 +544,102 @@ class ChatEngine(
         val resp = m.resp
         if (resp == null) {
             if (m.signedOut) _events.tryEmit(ChatEvent.SignedOut)
-            latePatches.clear()
+            if (!loadingWindow()) latePatches.clear()
             update { it.copy(older = OlderHistory.Failed) }
             return
         }
         for (msg in resp.messages) loadCardFromBody(msg)
-        // 응답이 만들어진 뒤의 패치만 적용된다(그 전 것은 번호로 걸러진다).
-        for (p in latePatches) cards.onPatch(p.cardId, p.id ?: continue, p.ops)
-        latePatches.clear()
+        applyLatePatches(otherLoading = loadingWindow())
         update { s ->
             val have = s.items.mapNotNullTo(HashSet()) { it.messageId }
             s.copy(items = resp.messages.filterNot { it.id in have }.map { it.toItem() } + s.items, cards = cards.all(), older = olderAfter(resp))
         }
         reconcileAnswers()
+    }
+
+    private fun loadingWindow() = _state.value.window?.loading == true
+
+    /** 응답이 만들어진 뒤의 패치만 적용된다(그 전 것은 번호로 걸러진다). */
+    private fun applyLatePatches(otherLoading: Boolean) {
+        for (p in latePatches) cards.onPatch(p.cardId, p.id ?: continue, p.ops)
+        if (!otherLoading) latePatches.clear()
+    }
+
+    private fun closeWindowNow() {
+        windowGen++
+        update { it.copy(window = null) }
+    }
+
+    private fun requestAround(seq: Long) {
+        if (_state.value.older != OlderHistory.Loading) latePatches.clear()
+        val g = ++windowGen
+        update { s -> s.copy(window = ChatWindow(seq, latest = s.items.mapNotNull { it.seq }.maxOrNull() ?: 0)) }
+        scope.launch {
+            inbox.trySend(Msg.Around(g, sessions.authorized { api.messagesAround(it, seq) }))
+        }
+    }
+
+    private fun requestWindowOlder() {
+        val w = _state.value.window ?: return
+        if (w.loading || !w.hasOlder) return
+        val before = w.items.firstOrNull()?.seq ?: return
+        if (_state.value.older != OlderHistory.Loading) latePatches.clear()
+        update { it.copy(window = w.copy(loading = true, failure = null)) }
+        val g = windowGen
+        scope.launch {
+            inbox.trySend(Msg.WindowBefore(g, sessions.authorized { api.messages(it, before, PAGE_SIZE) }))
+        }
+    }
+
+    private fun requestWindowNewer() {
+        val w = _state.value.window ?: return
+        if (w.loading || !w.hasNewer) return
+        val after = w.items.lastOrNull()?.seq ?: return
+        if (_state.value.older != OlderHistory.Loading) latePatches.clear()
+        update { it.copy(window = w.copy(loading = true, failure = null)) }
+        val g = windowGen
+        scope.launch {
+            inbox.trySend(Msg.WindowAfter(g, sessions.authorized { api.messagesAfter(it, after, PAGE_SIZE) }))
+        }
+    }
+
+    private fun applyAround(result: ApiResult<MessageWindowResponse>) = applyWindow(result) { w, resp ->
+        w.copy(items = resp.messages.map { it.toItem() }, hasOlder = resp.hasOlder, hasNewer = resp.hasNewer)
+    }
+
+    private fun applyWindowAfter(result: ApiResult<MessageWindowResponse>) = applyWindow(result) { w, resp ->
+        val have = w.items.mapNotNullTo(HashSet()) { it.messageId }
+        w.copy(items = w.items + resp.messages.filterNot { it.id in have }.map { it.toItem() }, hasNewer = resp.hasNewer)
+    }
+
+    /** 옛 구간의 응답으로 이벤트 위치([ChatState.lastEventId])는 바꾸지 않는다. */
+    private fun applyWindow(result: ApiResult<MessageWindowResponse>, merge: (ChatWindow, MessageWindowResponse) -> ChatWindow) {
+        val w = _state.value.window ?: return
+        if (result !is ApiResult.Ok) return windowFailed(w, result)
+        val resp = result.value
+        for (msg in resp.messages) loadCardFromBody(msg)
+        for (c in resp.openCards) cards.loadSnapshot(c.cardId, c.state, c.eventSeq)
+        applyLatePatches(otherLoading = _state.value.older == OlderHistory.Loading)
+        update { it.copy(window = merge(w, resp).copy(loading = false, failure = null), cards = cards.all()) }
+        reconcileAnswers()
+    }
+
+    private fun applyWindowBefore(result: ApiResult<MessagesResponse>) {
+        val w = _state.value.window ?: return
+        if (result !is ApiResult.Ok) return windowFailed(w, result)
+        val resp = result.value
+        for (msg in resp.messages) loadCardFromBody(msg)
+        applyLatePatches(otherLoading = _state.value.older == OlderHistory.Loading)
+        val have = w.items.mapNotNullTo(HashSet()) { it.messageId }
+        val items = resp.messages.filterNot { it.id in have }.map { it.toItem() } + w.items
+        update { it.copy(window = w.copy(items = items, hasOlder = resp.messages.size >= PAGE_SIZE, loading = false), cards = cards.all()) }
+        reconcileAnswers()
+    }
+
+    private fun windowFailed(w: ChatWindow, result: ApiResult<*>) {
+        val status = (result as? ApiResult.Failure)?.status
+        if (status == 401) _events.tryEmit(ChatEvent.SignedOut)
+        update { it.copy(window = w.copy(loading = false, failure = if (status == 404) WindowFailure.Gone else WindowFailure.Failed)) }
     }
 
     /**
@@ -590,7 +745,7 @@ class ChatEngine(
             is ServerEvent.StatusChanged -> update { it.copy(status = ev.text) }
             is ServerEvent.PickleReady -> _events.tryEmit(ChatEvent.PickleReady)
             is ServerEvent.CardCreated -> if (cards.loadSnapshot(ev.cardId, ev.state, ev.id ?: 0)) { saveCache(); publishCards(); reconcileAnswers() }
-            is ServerEvent.CardPatch -> if (_state.value.older == OlderHistory.Loading && cards.snapshot(ev.cardId) == null) latePatches += ev else if (cards.onPatch(ev.cardId, ev.id ?: return, ev.ops)) { saveCache(); publishCards(); reconcileAnswers() }
+            is ServerEvent.CardPatch -> if ((_state.value.older == OlderHistory.Loading || loadingWindow()) && cards.snapshot(ev.cardId) == null) latePatches += ev else if (cards.onPatch(ev.cardId, ev.id ?: return, ev.ops)) { saveCache(); publishCards(); reconcileAnswers() }
             is ServerEvent.ArtifactCreated -> runCatching { WireJson.decodeFromJsonElement(Artifact.serializer(), ev.artifact) }.getOrNull()?.let { _artifacts.tryEmit(it) }
             is ServerEvent.AutonomyChanged -> _autonomy.tryEmit(ev.autonomy)
             is ServerEvent.ContactsChanged -> _contactsChanged.tryEmit(Unit)
@@ -654,6 +809,10 @@ class ChatEngine(
     }
 
     private fun upsert(m: WireMessage) {
+        // 옛 구간에 새 말은 끼워 넣지 않고, 이미 있는 말풍선만 고친다.
+        _state.value.window?.let { w ->
+            if (w.items.any { it.messageId == m.id }) update { it.copy(window = w.copy(items = w.items.map { i -> if (i.messageId == m.id) m.toItem() else i })) }
+        }
         update { s ->
             val idx = s.items.indexOfFirst { it.messageId == m.id }
             val item = m.toItem()
