@@ -1,0 +1,106 @@
+package app.pickleclone
+
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTextInput
+import app.pickleclone.designsystem.PickleTheme
+import app.pickleclone.protocol.ApiResult
+import app.pickleclone.protocol.ReportRequest
+import app.pickleclone.ui.LocalReports
+import app.pickleclone.ui.ReportOverlay
+import app.pickleclone.ui.ReportsUi
+import app.pickleclone.ui.ChatHomeScreen
+import app.pickleclone.ui.NotificationSetting
+import app.pickleclone.protocol.ChatItem
+import app.pickleclone.protocol.ChatState
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+/** 명세 16 §10: 문제 신고와 「모든 알림」. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
+class ReportScreenTest {
+    @get:Rule
+    val rule = createComposeRule()
+
+    private val sent = mutableListOf<ReportRequest>()
+    private var answer: ApiResult<Unit> = ApiResult.Ok(Unit)
+    private val saved = mutableListOf<Boolean>()
+
+    private fun show(chat: ChatState = ChatState()) {
+        val reports = ReportsUi("1.0.0", "Pixel") {
+            sent += it
+            answer
+        }
+        val notifications = NotificationSetting(load = { true }, loadAll = { true }, saveAll = { saved.add(it) })
+        rule.setContent {
+            PickleTheme {
+                CompositionLocalProvider(LocalReports provides reports) {
+                    ChatHomeScreen("삐뺘", chat, {}, { _, _ -> }, {}, notifications = notifications)
+                    ReportOverlay()
+                }
+            }
+        }
+    }
+
+    private fun tap(text: String) = rule.onNodeWithText(text).performClick()
+    private fun scrollTap(text: String) = rule.onNodeWithText(text).performScrollTo().performClick()
+    private fun write(text: String) = rule.onNodeWithContentDescription("설명").performScrollTo().performTextInput(text)
+
+    @Test
+    fun 종류와_열_자가_있어야_보내고_실패하면_적은_글이_남는다() {
+        show()
+        tap("나의 피클")
+        scrollTap("문제 신고")
+        scrollTap("기타")
+        write("짧다")
+        rule.onNodeWithText("보내기").performScrollTo().assertIsNotEnabled()
+        answer = ApiResult.Failure(500, null)
+        write(" 그리고 이어서 더 적은 설명")
+        scrollTap("보내기")
+        rule.onNodeWithText("보내지 못했어요").assertExists()
+        rule.onNodeWithText("짧다 그리고 이어서 더 적은 설명").assertExists()
+        answer = ApiResult.Ok(Unit)
+        scrollTap("보내기")
+        rule.onNodeWithText("보냈어요").assertExists()
+        assertEquals("other", sent.last().kind)
+        assertEquals(null, sent.last().messageText)
+    }
+
+    @Test
+    fun 말풍선에서_열면_체크한_때만_그_글을_붙인다() {
+        show(ChatState(items = listOf(ChatItem("a", "a", null, "agent", "text", JsonObject(mapOf("text" to JsonPrimitive("엉뚱한 답"))), 1)), loaded = true))
+        rule.onNodeWithText("엉뚱한 답").performSemanticsAction(SemanticsActions.OnLongClick)
+        tap("문제 신고")
+        write("물은 것과 다른 답이 왔어요")
+        scrollTap("이 글 함께 보내기")
+        scrollTap("보내기")
+        rule.waitForIdle()
+        assertEquals("chat" to "엉뚱한 답", sent.single().kind to sent.single().messageText)
+    }
+
+    @Test
+    fun 모든_알림은_끌_때_묻고_저장한다() {
+        show()
+        tap("나의 피클")
+        scrollTap("알림")
+        tap("모든 알림")
+        rule.onNodeWithText("모든 알림을 끌까요?").assertExists()
+        tap("끄기")
+        rule.waitForIdle()
+        assertEquals(listOf(false), saved)
+    }
+}

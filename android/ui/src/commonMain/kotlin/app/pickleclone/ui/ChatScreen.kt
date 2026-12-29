@@ -189,6 +189,7 @@ internal fun MessageRow(item: ChatItem, state: ChatState, cards: CardsUi, onChoo
             .widthIn(max = PickleTheme.sizes.bubbleMaxWidth)
             .background(bg, if (mine) PickleTheme.shapes.bubbleMine else PickleTheme.shapes.bubbleAgent)
             .padding(horizontal = PickleTheme.spacing.lg, vertical = PickleTheme.spacing.md)
+            .reportAnswer(item.text.orEmpty(), own = mine || item.external)
         if (mine || item.external) Text(item.text.orEmpty(), modifier = bubble, style = MaterialTheme.typography.bodyMedium, color = fg)
         else MarkdownText(item.text.orEmpty(), color = fg, modifier = bubble)
         extras(item)

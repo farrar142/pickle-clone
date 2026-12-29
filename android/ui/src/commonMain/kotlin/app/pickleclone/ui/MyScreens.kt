@@ -169,6 +169,7 @@ private enum class MyPage(val title: StringResource, val parent: MyPage? = null)
 internal val MY_ACCOUNT_PAGE = MyPage.Account.name
 internal val MY_NOTIFICATIONS_PAGE = MyPage.Notifications.name
 internal val MY_DISPLAY_PAGE = MyPage.Display.name
+internal val MY_REPORT_PAGE = MyPage.Report.name
 
 internal fun feedbackUri(email: String): String = "mailto:$email"
 
@@ -196,6 +197,9 @@ class NotificationSetting(
     /** 「피클 대화」. null 이면 그 줄을 두지 않는다. */
     val loadPeer: suspend () -> Boolean? = { null },
     val savePeer: suspend (Boolean) -> Boolean = { true },
+    /** 「모든 알림」. null 이면 그 줄을 두지 않는다. */
+    val loadAll: suspend () -> Boolean? = { null },
+    val saveAll: suspend (Boolean) -> Boolean = { true },
 )
 
 /** 구역과 줄 순서는 명세 02 「나의 피클 탭」. */
@@ -222,7 +226,6 @@ private val MY_SECTIONS: List<Pair<StringResource, List<Pair<StringResource, MyP
         Res.string.my_notifications to MyPage.Notifications,
         Res.string.my_display to MyPage.Display,
         Res.string.my_privacy to MyPage.Privacy,
-        Res.string.report_title to MyPage.Report,
     ),
 )
 
@@ -320,7 +323,8 @@ fun MyTab(
             }
             // 통화가 켜진 사용자에게만 「전화 기록」을 둔다.
             val phones = rememberPhoneList()
-            val served = peerPages + listOfNotNull(MyPage.Pcs.takeIf { pcsServed }, MyPage.MyNumber.takeIf { numberServed }, MyPage.PhoneRecords.takeIf { phones != null }, MyPage.Phonebook.takeIf { phonebookServed })
+            val reportsServed = LocalReports.current != null
+            val served = peerPages + listOfNotNull(MyPage.Pcs.takeIf { pcsServed }, MyPage.MyNumber.takeIf { numberServed }, MyPage.PhoneRecords.takeIf { phones != null }, MyPage.Phonebook.takeIf { phonebookServed }, MyPage.Report.takeIf { reportsServed })
             MyList(vaultOn, served) { page = it }
         }
         MyPage.PhoneRecords -> PhoneRecordsPage { back() }
@@ -440,13 +444,15 @@ private fun MyList(hasVault: Boolean, peerPages: Set<MyPage>, onOpen: (MyPage) -
                 }
             }
             val feedbackEmail = LocalFeedbackEmail.current
-            if (feedbackEmail != null) {
+            val support = feedbackEmail != null || MyPage.Report in peerPages
+            if (support) {
                 val uris = LocalUriHandler.current
                 SectionTitle(stringResource(Res.string.my_support))
-                MyRow(stringResource(Res.string.my_feedback)) { runCatching { uris.openUri(feedbackUri(feedbackEmail)) } }
+                if (MyPage.Report in peerPages) MyRow(stringResource(Res.string.report_title)) { onOpen(MyPage.Report) }
+                if (feedbackEmail != null) MyRow(stringResource(Res.string.my_feedback)) { runCatching { uris.openUri(feedbackUri(feedbackEmail)) } }
             }
             SectionTitle(stringResource(Res.string.my_section_upcoming))
-            val upcoming = MY_UPCOMING.filterNot { feedbackEmail != null && it == Res.string.my_support }.map { stringResource(it) }.joinToString(" · ")
+            val upcoming = MY_UPCOMING.filterNot { support && it == Res.string.my_support }.map { stringResource(it) }.joinToString(" · ")
             Text(
                 upcoming,
                 style = MaterialTheme.typography.bodySmall,
@@ -567,7 +573,7 @@ private fun DeviceRow(d: LoggedInDevice) {
 private sealed interface SettingState {
     data object Loading : SettingState
     data object Failed : SettingState
-    data class Loaded(val on: Boolean, val peer: Boolean?) : SettingState
+    data class Loaded(val on: Boolean, val peer: Boolean?, val all: Boolean?) : SettingState
 }
 
 /** 「작업 끝」·「피클 대화」 켜기·끄기. */
@@ -577,15 +583,17 @@ private fun NotificationPage(setting: NotificationSetting) {
     var state by remember { mutableStateOf<SettingState>(SettingState.Loading) }
     LaunchedEffect(attempt) {
         state = SettingState.Loading
-        state = setting.load()?.let { SettingState.Loaded(it, setting.loadPeer()) } ?: SettingState.Failed
+        state = setting.load()?.let { SettingState.Loaded(it, setting.loadPeer(), setting.loadAll()) } ?: SettingState.Failed
     }
     Box(Modifier.fillMaxSize()) {
         when (val s = state) {
             SettingState.Loading -> Progress(Modifier.align(Alignment.Center))
             SettingState.Failed -> LoadFailed(stringResource(Res.string.notifications_error), { attempt++ })
             is SettingState.Loaded -> Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
-                NotificationSwitch(Res.string.notifications_task_done, NotificationKind.TaskDone, s.on, setting.save)
-                s.peer?.let { NotificationSwitch(Res.string.notifications_peer, NotificationKind.Peer, it, setting.savePeer) }
+                var all by remember(s) { mutableStateOf(s.all ?: true) }
+                if (s.all != null) AllNotificationsSwitch(all, setting.saveAll) { all = it }
+                NotificationSwitch(Res.string.notifications_task_done, NotificationKind.TaskDone, s.on, setting.save, all)
+                s.peer?.let { NotificationSwitch(Res.string.notifications_peer, NotificationKind.Peer, it, setting.savePeer, all) }
             }
         }
     }
@@ -593,7 +601,7 @@ private fun NotificationPage(setting: NotificationSetting) {
 
 /** 누르면 바로 저장하고, 실패하면 이전 값으로 돌린다. 기기에서 막힌 알림은 누르면 그것을 푸는 설정을 연다. */
 @Composable
-private fun NotificationSwitch(label: StringResource, kind: NotificationKind, initial: Boolean, save: suspend (Boolean) -> Boolean) {
+private fun NotificationSwitch(label: StringResource, kind: NotificationKind, initial: Boolean, save: suspend (Boolean) -> Boolean, allowed: Boolean) {
     val notifier = LocalNotifier.current
     var block by remember { mutableStateOf(notifier.unblock(kind)) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { block = notifier.unblock(kind) }
@@ -626,7 +634,7 @@ private fun NotificationSwitch(label: StringResource, kind: NotificationKind, in
                 saving = false
             }
         },
-        enabled = !saving,
+        enabled = allowed && !saving,
     )
     if (failed) ErrorBox(stringResource(Res.string.notifications_save_error), Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal, vertical = PickleTheme.spacing.md))
 }

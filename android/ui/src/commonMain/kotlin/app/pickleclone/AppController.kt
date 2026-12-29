@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
 import app.pickleclone.live.Takeovers
+import app.pickleclone.protocol.ReportRequest
 import app.pickleclone.protocol.AccountPatch
 import app.pickleclone.protocol.saveAccount
 import app.pickleclone.ui.AccountSave
@@ -366,6 +367,15 @@ class AppController(
 
     /** 「의견 보내기」 받는 주소. 서버에 없거나 못 받으면 null. */
     suspend fun feedbackEmail(): String? = (sessions.authorized { api.me(it) } as? ApiResult.Ok)?.value?.feedbackEmail
+
+    val deviceModel: String get() = install.model
+
+    /** 「모든 알림」. 못 받았거나 서버에 없으면 null. */
+    suspend fun notifyAll(): Boolean? = (sessions.authorized { api.me(it) } as? ApiResult.Ok)?.value?.settings?.notifyAll
+
+    suspend fun setNotifyAll(on: Boolean): Boolean = sessions.authorized { api.saveNotificationSettings(it, all = on) } is ApiResult.Ok
+
+    suspend fun sendReport(report: ReportRequest): ApiResult<Unit> = sessions.authorized { api.sendReport(it, report) }
 
     /** 「작업 끝」 알림이 켜져 있는가. 못 받으면 null. */
     suspend fun notifyTaskDone(): Boolean? = (sessions.authorized { api.me(it) } as? ApiResult.Ok)?.value?.settings?.notifyTaskDone
