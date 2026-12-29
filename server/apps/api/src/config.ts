@@ -1,3 +1,4 @@
+import { loadAttachmentLimits, type AttachmentLimits } from './attachments/limits.js';
 import { loadMailConfig, type MailConfig } from './mail/config.js';
 import { PLACEHOLDER_BASE_URL } from './placeholderUrl.js';
 import { LOGIN_METHODS, parseFeedbackEmail, TAKEOVER_DEFAULTS, type LoginMethod } from '@pickle/protocol';
@@ -52,6 +53,8 @@ export interface Config {
   pcMinAgentVersion: string;
   /** 앱의 「의견 보내기」가 메일을 보낼 주소(명세 16 §10). 비면 그 줄이 없다. */
   feedbackEmail?: string | null;
+  /** 첨부 한도(명세 15 §3.2). */
+  attachments: AttachmentLimits;
 }
 
 export interface LiveConfig {
@@ -187,5 +190,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     pcScreenUserIds: list(env.PC_SCREEN_USER_IDS),
     pcMinAgentVersion: env.PC_MIN_AGENT_VERSION?.trim() ?? '',
     feedbackEmail: loadFeedbackEmail(env),
+    attachments: loadAttachmentLimits(env),
   };
 }
