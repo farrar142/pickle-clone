@@ -1,4 +1,4 @@
-import { Readable } from 'node:stream';
+import { PassThrough, pipeline, Readable } from 'node:stream';
 import { Client } from 'minio';
 
 /** 보관함 객체 저장소(MinIO). 시험에서는 메모리 구현을 끼운다. */
@@ -8,7 +8,16 @@ export interface ObjectStore {
   get(key: string): Promise<Uint8Array | null>;
   /** 없는 것을 지워도 성공이다. */
   delete(key: string): Promise<void>;
+  /** `size` 바이트를 흘려 넣는다(큰 파일을 메모리에 모으지 않는다). `body` 가 끊기면 거절하고 조각을 남기지 않는다. */
+  putStream(key: string, body: Readable, size: number, contentType: string): Promise<void>;
+  /** 없으면 `null`. */
+  getStream(key: string): Promise<Readable | null>;
+  /** 끝나지 않은 올리기의 조각을 지운다. */
+  abort(key: string): Promise<void>;
 }
+
+/** 나눠 올릴 때의 조각 크기. minio 는 이만큼까지 메모리에 든다. */
+const PART_SIZE = 8 * 1024 * 1024;
 
 export interface MinioConfig {
   /** `host:port` 또는 `http(s)://host:port`. */
@@ -39,7 +48,7 @@ export class MinioStore implements ObjectStore {
   private ensured: Promise<void> | null = null;
   constructor(private readonly cfg: MinioConfig) {
     const e = parseEndpoint(cfg.endpoint);
-    this.client = new Client({ endPoint: e.endPoint, ...(e.port ? { port: e.port } : {}), useSSL: e.useSSL, accessKey: cfg.accessKey, secretKey: cfg.secretKey });
+    this.client = new Client({ endPoint: e.endPoint, ...(e.port ? { port: e.port } : {}), useSSL: e.useSSL, partSize: PART_SIZE, accessKey: cfg.accessKey, secretKey: cfg.secretKey });
   }
 
   /** 버킷이 없으면 만든다(처음 한 번). 동시에 만들어도 이미 있다는 오류는 넘긴다. */
@@ -63,15 +72,38 @@ export class MinioStore implements ObjectStore {
     await this.client.putObject(this.cfg.bucket, key, Buffer.from(data), data.byteLength, { 'Content-Type': contentType });
   }
 
-  async get(key: string): Promise<Uint8Array | null> {
+  async getStream(key: string): Promise<Readable | null> {
     await this.ensureBucket();
-    let stream: Readable;
     try {
-      stream = (await this.client.getObject(this.cfg.bucket, key)) as Readable;
+      return (await this.client.getObject(this.cfg.bucket, key)) as Readable;
     } catch (e) {
       if ((e as { code?: string }).code === 'NoSuchKey') return null;
       throw e;
     }
+  }
+
+  async putStream(key: string, body: Readable, size: number, contentType: string): Promise<void> {
+    await this.ensureBucket();
+    // `pipe` 는 원본의 오류를 넘기지 않아, 끊긴 올리기가 끝나지 않는다. 오류를 같이 기다린다.
+    const source = new PassThrough();
+    const failed = new Promise<never>((_, reject) => pipeline(body, source, (e) => e && reject(e)));
+    try {
+      await Promise.race([this.client.putObject(this.cfg.bucket, key, source, size, { 'Content-Type': contentType }), failed]);
+    } catch (e) {
+      source.destroy();
+      await this.abort(key).catch(() => undefined);
+      throw e;
+    }
+  }
+
+  async abort(key: string): Promise<void> {
+    await this.ensureBucket();
+    await this.client.removeIncompleteUpload(this.cfg.bucket, key);
+  }
+
+  async get(key: string): Promise<Uint8Array | null> {
+    const stream = await this.getStream(key);
+    if (!stream) return null;
     const chunks: Buffer[] = [];
     for await (const c of stream) chunks.push(c as Buffer);
     return new Uint8Array(Buffer.concat(chunks));
@@ -95,6 +127,18 @@ export class MemoryStore implements ObjectStore {
   async delete(key: string): Promise<void> {
     this.objects.delete(key);
   }
+  async putStream(key: string, body: Readable, size: number, contentType: string): Promise<void> {
+    const chunks: Buffer[] = [];
+    for await (const c of body) chunks.push(c as Buffer);
+    const data = Buffer.concat(chunks);
+    if (data.byteLength !== size) throw new Error('크기가 다르다');
+    await this.put(key, data, contentType);
+  }
+  async getStream(key: string): Promise<Readable | null> {
+    const data = await this.get(key);
+    return data ? Readable.from([Buffer.from(data)]) : null;
+  }
+  async abort(): Promise<void> {}
 }
 
 const ALLOWED = /[^\p{Script=Hangul}A-Za-z0-9._-]+/gu;

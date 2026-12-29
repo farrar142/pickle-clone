@@ -23,6 +23,8 @@ import app.pickleclone.protocol.RedeemResponse
 import app.pickleclone.protocol.ApiResult
 import app.pickleclone.protocol.AppVerifier
 import app.pickleclone.protocol.ArchiveEngine
+import app.pickleclone.protocol.AttachmentLibrary
+import app.pickleclone.protocol.AttachmentTray
 import app.pickleclone.protocol.BundleStore
 import app.pickleclone.protocol.StoreArchiveCache
 import app.pickleclone.protocol.AuthLink
@@ -65,6 +67,9 @@ class AppController(
     /** 보관함 목록·md 보기. `artifact.created` 가 오면 목록 맨 위에 붙는다. */
     val archive: ArchiveEngine = ArchiveEngine(api, sessions, scope, StoreArchiveCache(store)),
     val bundles: BundleStore = BundleStore(api, store),
+    /** 보낸 첨부 다시 읽기와, 입력칸에 올리는 중인 것. */
+    val attachmentLibrary: AttachmentLibrary = AttachmentLibrary(api, sessions),
+    val attachments: AttachmentTray = AttachmentTray(api, sessions, scope, attachmentLibrary),
     /** 브라우저 직접 조작. live 주소가 없으면 카드의 「직접 하기」가 열리지 않는다. */
     val takeovers: Takeovers = Takeovers(api, sessions, scope, liveUrl = ""),
     /** 이 기기의 FCM 토큰. FCM 이 꺼진 빌드(google-services.json 없음)는 null. */
@@ -145,6 +150,12 @@ class AppController(
 
     init {
         scope.launch(start = CoroutineStart.UNDISPATCHED) { chat.artifacts.collect { archive.onCreated(it) } }
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            chat.deletedArtifacts.collect {
+                archive.onDeleted(it)
+                attachmentLibrary.forget(it)
+            }
+        }
         // 구독이 먼저 걸려야 첫 `hello` 를 놓치지 않는다.
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
             chat.events.collect { ev ->
@@ -157,6 +168,8 @@ class AppController(
                     ChatEvent.SignedOut -> {
                         chat.stop()
                         archive.clear()
+                        attachments.clear()
+                        attachmentLibrary.clear()
                         _screen.value = if (sessions.current() == null) Screen.Invite() else Screen.Login(null, UiError.LoginFailed)
                     }
                 }
@@ -388,6 +401,8 @@ class AppController(
         chat.stop()
         takeovers.close()
         archive.clear()
+        attachments.clear()
+        attachmentLibrary.clear()
         _focusCard.value = null
         setPendingContact(null)
         sessions.signOut()

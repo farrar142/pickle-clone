@@ -9,19 +9,13 @@ import app.pickleclone.ui.resources.Res
 import app.pickleclone.ui.resources.artifact_failed
 import app.pickleclone.ui.resources.artifact_save_failed
 import app.pickleclone.ui.resources.artifact_saved
-import kotlinx.cinterop.BetaInteropApi
 import kotlinx.cinterop.ExperimentalForeignApi
-import kotlinx.cinterop.addressOf
-import kotlinx.cinterop.usePinned
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.getString
-import platform.Foundation.NSData
 import platform.Foundation.NSFileManager
 import platform.Foundation.NSTemporaryDirectory
 import platform.Foundation.NSURL
-import platform.Foundation.create
-import platform.Foundation.writeToURL
 import platform.UIKit.UIDocumentPickerDelegateProtocol
 import platform.UIKit.UIDocumentPickerViewController
 import platform.darwin.NSObject
@@ -54,17 +48,15 @@ private class Exporter(private val scope: CoroutineScope) : NSObject(), UIDocume
     }
 }
 
-/** 보낼 파일을 임시 `shared/` 에 쓴다. 이름은 마지막 조각만 쓰고, 지난 파일은 지운다. */
-@OptIn(ExperimentalForeignApi::class, BetaInteropApi::class)
-private fun writeShareFile(name: String, bytes: ByteArray): NSURL? {
+/** 내보낼 파일 자리를 임시 `shared/` 에 만든다. 이름은 마지막 조각만 쓰고, 지난 파일은 지운다. */
+@OptIn(ExperimentalForeignApi::class)
+internal fun shareFile(name: String): String? {
     val files = NSFileManager.defaultManager
     val dir = NSTemporaryDirectory() + "shared"
     files.removeItemAtPath(dir, null)
     if (!files.createDirectoryAtPath(dir, true, null, null)) return null
     val safe = name.substringAfterLast('/').takeUnless { it.isBlank() || it == "." || it == ".." } ?: "document.md"
-    val url = NSURL.fileURLWithPath("$dir/$safe")
-    val data = if (bytes.isEmpty()) NSData() else bytes.usePinned { NSData.create(bytes = it.addressOf(0), length = bytes.size.toULong()) }
-    return url.takeIf { data.writeToURL(it, atomically = true) }
+    return "$dir/$safe"
 }
 
 /** 보관함·md 시트의 실제 동작: 열기·저장(파일 앱)·공유(공유 창)·링크. */
@@ -74,7 +66,7 @@ actual fun rememberArchiveActions(archive: ArchiveEngine): ArchiveActions {
     val openLink = rememberOpenLink()
     val exporter = remember { Exporter(scope) }
     return remember(archive, openLink) {
-        suspend fun download(a: Artifact): NSURL? = archive.download(a.id)?.let { writeShareFile(a.name, it) }
+        suspend fun download(a: Artifact): NSURL? = shareFile(a.name)?.takeIf { archive.downloadTo(a.id, it) }?.let { NSURL.fileURLWithPath(it) }
         ArchiveActions(
             onRefresh = archive::refresh,
             onLoadMore = archive::loadMore,
@@ -93,6 +85,7 @@ actual fun rememberArchiveActions(archive: ArchiveEngine): ArchiveActions {
                 }
             },
             onOpenLink = openLink,
+            onDelete = { archive.delete(it.id) },
         )
     }
 }
