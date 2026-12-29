@@ -162,6 +162,8 @@ export interface PhoneTerms {
   time?: string;
   people?: number;
   name?: string;
+  /** 품목·수량·시술 한 줄(「김밥 20줄 포장」「커트만」, 실제 전화). */
+  items?: string;
   /** 날짜 후보(실제 전화). */
   dates?: string[];
   /** `time` 부터 이 시각까지. `time` 이 없으면 이 시각까지(실제 전화). */

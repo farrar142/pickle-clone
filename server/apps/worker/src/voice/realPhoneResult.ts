@@ -113,7 +113,7 @@ function line(p: RealResultInput): string {
       if (result.outcome === 'done' && result.agreed === 'yes') {
         const price = result.price === undefined ? '' : `${result.price.toLocaleString('ko-KR')}원`;
         const name = p.terms?.name ?? p.existing?.name;
-        const values = [phoneWhen(result.date, result.time), p.terms?.people && `${p.terms.people}명`, name && `${name} 이름으로`, price].filter(Boolean).join(' · ');
+        const values = [phoneWhen(result.date, result.time), p.terms?.items, p.terms?.people && `${p.terms.people}명`, name && `${name} 이름으로`, price].filter(Boolean).join(' · ');
         return [named(realPhoneResultText(p.kind, result)), values].filter(Boolean).join('\n');
       }
       // 묻는 전화는 답을 들으면 끝이다.

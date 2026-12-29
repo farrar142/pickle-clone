@@ -17,6 +17,7 @@ const VALUES = {
   date: { type: 'string', description: 'YYYY-MM-DD' },
   time: { type: 'string', description: 'HH:MM, 24시간 표기' },
   people: { type: 'integer' },
+  items: { type: 'string', description: '품목·수량·시술 한 줄. 카드의 조건에 있으면 그 글 그대로' },
 } as const;
 
 export function realPhoneToolSet(): ToolSet {
