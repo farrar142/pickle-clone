@@ -8,6 +8,7 @@ import { saidQuotes, type Subject } from '../retried.js';
 import { joinMarks, markUpdate, NO_MARKS } from '../marks.js';
 import { callsLater, LATER_CALL_REFUSAL } from '../contactGate.js';
 import { onlyOneRequest } from '../oneRequest.js';
+import { storedCallOf } from '../voice/storedCall.js';
 import { NOTICE_SENT_TEXT, QUOTE_MISMATCH_TEXT } from '../settings.js';
 
 // 대화의 예약 도구(#479, 명세 06 §4).
@@ -177,6 +178,7 @@ async function runOne(deps: FeatureDeps, ctx: ChatToolContext, call: AgentCall):
 
     const patch: { instruction?: string; rule?: ScheduleRule; state?: 'on' } = {};
     if (i.quotes !== undefined) {
+      if (storedCallOf(row)) return fail('전화 예약은 시각·주기만 바꾼다. 할 말을 바꾸려면 지우고 phone_call 의 when 으로 다시 만든다.');
       const what = instructionOf(i.quotes, await saidRecently(deps, ctx));
       if (!what.ok) return fail(what.error);
       if (row.kind === 'task' && callsLater(what.text)) return { call, ok: false, ...LATER_CALL_REFUSAL };

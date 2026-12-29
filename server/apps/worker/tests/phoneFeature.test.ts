@@ -2,13 +2,16 @@
 import { phoneWhen } from '@pickle/protocol';
 import { asc, eq, ne } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { calls, cards, messages, pendingActions, phoneCalls, pickles, users } from '@pickle/db';
+import { calls, cards, messages, pendingActions, phoneCalls, pickles, schedules, users } from '@pickle/db';
 import { phoneDayStart, postMessage } from '@pickle/events';
-import { CALL_LIMITS, loadCallSettings, type PhoneCallCardState } from '@pickle/protocol';
+import { CALL_LIMITS, loadCallSettings, parseScheduleRule, type PhoneCallCardState } from '@pickle/protocol';
 import { StubVoiceGateway } from '@pickle/voice/testing';
 import { loadChatTools, loadTaskTools, type FeatureDeps, type Features } from '../src/feature.js';
+import { callsLater } from '../src/contactGate.js';
+import { sweepSchedules } from '../src/schedule/engine.js';
 import { createTurnRunner } from '../src/turn.js';
 import { CALL_CARD_TEXT, CARD_TEXT, DIALING_TEXT, needsCard, parsePhoneCall, phoneFeature, type PhoneRequest } from '../src/voice/phoneFeature.js';
+import { parseRealPhoneCall } from '../src/voice/realPhoneTools.js';
 import { scriptedRouter, textReply, toolReply } from './computerHelpers.js';
 import { createEnv, newSettingUser, type Env } from './helpers.js';
 
@@ -43,6 +46,7 @@ beforeEach(async () => {
   await e.t.db.update(calls).set({ status: 'ended' }).where(ne(calls.status, 'ended'));
   await e.t.db.delete(phoneCalls);
   await e.t.db.delete(pendingActions);
+  await e.t.db.delete(schedules);
 });
 
 async function newUser(autonomy = 'ask_when_needed'): Promise<string> {
@@ -83,6 +87,67 @@ describe('카드 없이 거는 조건', () => {
   it('하루는 사용자 시간대의 새벽 4시에 바뀐다', () => {
     expect(phoneDayStart(new Date('2026-12-23T18:59:00Z'), 'Asia/Seoul').toISOString()).toBe('2026-12-22T19:00:00.000Z');
     expect(phoneDayStart(new Date('2026-12-23T19:00:00Z'), 'Asia/Seoul').toISOString()).toBe('2026-12-23T19:00:00.000Z');
+  });
+});
+
+describe('정한 때의 전화', () => {
+  const due = async (at: string) => {
+    clock = new Date(at);
+    await sweepSchedules(deps);
+    await feature.sweep!(deps);
+  };
+
+  it('부탁에는 예약만 하고, 때가 되면 카드를 올린다. 누르기 전에는 걸지 않고, 되풀이는 열린 카드를 한 장만 둔다', async () => {
+    const userId = await newUser();
+    await say(userId, { ...ask, when: { every: 'daily', time: '15:00' } });
+    expect(await phones(userId)).toEqual([]);
+    expect(await texts(userId)).toEqual(['예약했어요: 치과에 전화 · 매일 15:00 · 다음 12월 23일 (수) 15:00. 때가 되면 전화 카드를 올릴게요. 「연습 전화 걸기」를 눌러야 걸어요']);
+
+    await due('2026-12-23T06:00:10Z');
+    expect((await phones(userId)).map((p) => p.status)).toEqual(['awaiting_approval']);
+    expect((await texts(userId)).at(-1)).toBe(`「치과에 전화」 전화 때가 됐어요. ${CARD_TEXT}`);
+    expect(pushed).toContainEqual(expect.objectContaining({ type: 'schedule', title: '연습 전화' }));
+    expect(jobs).toEqual([]);
+
+    await due('2026-12-24T06:00:10Z');
+    expect((await phones(userId)).map((p) => p.status).sort()).toEqual(['awaiting_approval', 'cancelled']);
+  });
+
+  it('한 번짜리는 올린 뒤 값을 지우고, 지난 시각과 하루 한도는 말한다', async () => {
+    const userId = await newUser();
+    await say(userId, { ...ask, when: { every: 'once', date: '2026-12-22', time: '09:00' } });
+    expect((await texts(userId)).at(-1)).toContain('지난 시각');
+    await say(userId, { ...ask, when: { every: 'once', date: '2026-12-23', time: '15:00' } });
+    for (let n = 0; n < CALL_LIMITS.phonePerDay; n++) await e.t.db.insert(phoneCalls).values({ userId, label: '치과', purpose: '묻기', status: 'completed', calledAt: clock });
+    await due('2026-12-23T06:00:10Z');
+    expect((await phones(userId)).filter((p) => p.status === 'awaiting_approval')).toEqual([]);
+    expect((await texts(userId)).at(-1)).toContain('전화 때가 됐어요. 오늘 걸 수 있는 횟수를 다 썼어요');
+    const [row] = await e.t.db.select().from(schedules).where(eq(schedules.userId, userId));
+    expect(row!.target).toBeNull();
+  });
+
+  it('명세 14 §6.5 의 말 15개에 대한 도구 입력을 받는다', () => {
+    const once = (date: string, time: string) => ({ every: 'once', date, time });
+    const real = (kind: string, contact: string, extra: object = {}) => ({ kind, contact, purpose: '용건', ...extra });
+    const calls = [
+      real('ask', '치과', { when: once('2026-12-31', '09:00') }),
+      real('tell', '민수', { number: '01012345678', when: once('2026-12-30', '15:00') }),
+      real('book', '미용실', { terms: { date: '2027-01-05', time: '14:00', items: '커트' }, when: once('2027-01-01', '10:00') }),
+      real('book', '식당', { terms: { date: '2027-01-02', time: '19:00', people: 4 }, when: once('2027-01-01', '18:00') }),
+      real('ask', '도서관', { when: { every: 'weekly', weekday: 1, time: '10:00' } }),
+      real('ask', '엄마', { number: '01012345678', when: { every: 'daily', time: '19:00' } }),
+      real('ask', '관리실', { when: { every: 'monthly', day: 1, time: '11:00' } }),
+      real('ask', '편의점', { when: once('2026-12-30', '23:00') }),
+      real('change', '미용실', { existing: { time: '15:00' }, terms: { date: '2027-01-03', time: '16:00' }, when: once('2026-12-31', '10:00') }),
+      real('book', '치과', { terms: { date: '2026-12-31', time: '14:00' } }),
+      real('ask', '세탁소', { when: once('2026-12-30', '14:30') }),
+    ];
+    for (const input of calls) {
+      expect(parseRealPhoneCall(input)).not.toBeNull();
+      if ('when' in input) expect(parseScheduleRule(input.when)).toEqual(input.when);
+    }
+    expect(callsLater('내일 9시에 치과에 전화하라고 알려 줘')).toBe(false);
+    for (const words of ['평일마다 9시에 회사에 전화해', '거래처 메일 오면 전화해']) expect(callsLater(words)).toBe(true);
   });
 });
 

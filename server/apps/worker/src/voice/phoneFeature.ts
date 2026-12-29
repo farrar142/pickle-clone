@@ -4,6 +4,7 @@ import { calls, contacts, messages, pendingActions, phoneCalls, phoneQuestions, 
 import { PHONE_CALL, phoneCallToolSet, type AgentCall } from '@pickle/agent';
 import {
   closeCall,
+  closeSamePhoneCards,
   closePhoneAction,
   expirePhoneQuestions,
   insertPhoneCallCard,
@@ -20,7 +21,7 @@ import {
   publishEnvelope,
   publishEvent,
 } from '@pickle/events';
-import { CALL_LIMITS, isPracticePhone, isSecretFact, REAL_PHONE_LIMITS, voiceFull, type PhoneTerms } from '@pickle/protocol';
+import { CALL_LIMITS, isPracticePhone, isSecretFact, passedDates, REAL_PHONE_LIMITS, voiceFull, type PhoneTerms } from '@pickle/protocol';
 import type { PhoneJob } from '@pickle/queues';
 import { HttpVoiceGateway, type VoiceGateway } from '@pickle/voice';
 import type { ChatToolContext, ChatToolResult, FeatureDeps } from '../feature.js';
@@ -30,6 +31,8 @@ import { sweepInbound } from './inboundResult.js';
 import { realDialer } from './realPhone.js';
 import { REAL_PHONE_TITLE } from './realPhoneResult.js';
 import { realPhoneTools } from './realPhoneTools.js';
+import { fireScheduledCalls, scheduleCall, WHEN_ERROR, whenOf } from './scheduledCall.js';
+import type { StoredCall } from './storedCall.js';
 
 export const DIALING_TEXT = '연습 전화를 걸게요. 직접 받아 주세요';
 export const CARD_TEXT = '연습 전화 카드를 올렸어요. 「연습 전화 걸기」를 누르면 걸게요';
@@ -40,13 +43,17 @@ const CANCELLED_TEXT = '닫았어요';
 export const MODE_CHANGED_TEXT = '전화 방식이 바뀌어 취소했어요';
 const INVALID_TEXT = '연습 전화를 준비하지 못했어요. 누구에게 어떤 용건인지 다시 말해 주세요.';
 
+const SCHEDULED_MODE_TEXT = '전화 방식이 바뀌어 카드를 올리지 않았어요. 다시 부탁해 주세요';
+const SCHEDULED_PAST_TEXT = '부탁한 날짜가 지나 카드를 올리지 않았어요';
+type PracticeValues = Pick<PhoneRequest, 'label' | 'purpose' | 'terms' | 'disclose'>;
+
 export const PHONE_LIMITS = { label: 30, purpose: 100, disclose: 5, discloseItem: 40, name: 20 } as const;
 
 const GUIDE = [
   '사용자가 누군가에게 전화해 달라고 하면 phone_call 을 부른다. 실제 전화가 아니라 사용자가 앱에서 상대 역할로 받는 「연습 전화」다.',
   '예약·문의가 목적이어도 전화해 달라는 말이면 웹 도구나 ask_permission 이 아니라 phone_call 이다. 전화번호를 찾아 달라는 말, 전화 말고 사이트로 해 달라는 말은 phone_call 이 아니다. 문자는 보낼 수 없다.',
   '부르기 전에 아무 말도 하지 않는다. 상대나 용건이 분명하지 않으면 먼저 묻는다. 전화번호는 묻지도 받지도 않는다.',
-  '정한 때에 걸기는 할 수 없다. 「내일 9시에 전화해 줘」에는 phone_call 도 예약도 하지 않고 그렇게 말한 뒤 지금 걸지 묻는다.',
+  '「내일 9시에 전화해 줘」처럼 나중에 걸라는 말은 phone_call 의 when 에 거는 때를 담는다. 때가 되면 카드가 올라가고 누르면 건다. 시각이 없으면 묻는다. 「평일마다」처럼 when 에 없는 주기는 할 수 없다고 말한다.',
   '연습 전화의 결과를 실제로 예약·결제·약속된 일로 말하지 않는다.',
 ].join(' ');
 
@@ -128,6 +135,13 @@ export function phoneFeature(opts: CallFeatureOptions & { gateway?: VoiceGateway
       if (!inCall) await postMessage(deps.db, deps.redis, { userId: ctx.userId, role: 'pickle', kind: 'text', body: { text }, clientId: `turn:${ctx.messageId}` });
       return { call, ok: true, noticed: true, endsTurn: true, text: '고정 문구로 알렸다. 더 말하지 않는다.', fallback: text };
     };
+    const when = whenOf(call.input);
+    if (when === null) return { call, ok: false, text: WHEN_ERROR, fallback: INVALID_TEXT };
+    const values: PracticeValues = { label: request.label, purpose: request.purpose, terms: request.terms, disclose: request.disclose };
+    if (when) {
+      const text = await scheduleCall(deps, ctx, { rule: when, label: values.label, purpose: values.purpose, call: { practice: true, values: { ...values } }, button: PHONE_APPROVE_LABEL, post: !inCall });
+      return { call, ok: true, noticed: true, endsTurn: true, text: '고정 문구로 알렸다. 더 말하지 않는다.', fallback: text };
+    }
     const now = deps.now();
     if (await phoneLimitReached(deps.db, ctx.userId, now)) return say(PHONE_LIMIT_TEXT);
 
@@ -135,7 +149,6 @@ export function phoneFeature(opts: CallFeatureOptions & { gateway?: VoiceGateway
     // 대화 차례의 도구는 바깥 내용(메일·웹)을 그 차례로 돌려주지 않는다(읽는 것은 뒤의 job·작업이다).
     const card = needsCard({ autonomy: pickle?.autonomy, request, said: ctx.userText, inCall: !!inCall, readOutside: false });
     const [contact] = await deps.db.select({ id: contacts.id }).from(contacts).where(and(eq(contacts.userId, ctx.userId), eq(contacts.alias, request.label))).limit(1);
-    const values = { label: request.label, purpose: request.purpose, terms: request.terms, disclose: request.disclose };
 
     const made = await deps.db.transaction(async (tx) => {
       // 같은 말의 job 이 다시 돌거나 도구를 거듭 불러도 한 통이다.
@@ -169,6 +182,27 @@ export function phoneFeature(opts: CallFeatureOptions & { gateway?: VoiceGateway
       if (!card) await enqueue({ phoneCallId: made.id, userId: ctx.userId }).catch((e: unknown) => console.warn('[worker] 전화를 줄 세우지 못함', { error: e instanceof Error ? e.name : 'unknown' }));
     }
     return say(inCall ? CALL_CARD_TEXT : card ? CARD_TEXT : DIALING_TEXT);
+  }
+
+  /** 정한 때가 된 전화의 카드를 올린다. 자율 수준과 상관없이 늘 카드다. 돌려주는 글은 채팅에 남길 말. */
+  async function fire(deps: FeatureDeps, userId: string, stored: StoredCall): Promise<string> {
+    if (stored.practice ? !on : !tools) return SCHEDULED_MODE_TEXT;
+    if (!stored.practice) return tools!.fire(deps, userId, stored);
+    const values = stored.values as unknown as PracticeValues;
+    const now = deps.now();
+    if (passedDates(values.terms, null, now) !== 'none') return SCHEDULED_PAST_TEXT;
+    if (await phoneLimitReached(deps.db, userId, now)) return PHONE_LIMIT_TEXT;
+    const [contact] = await deps.db.select({ id: contacts.id }).from(contacts).where(and(eq(contacts.userId, userId), eq(contacts.alias, values.label))).limit(1);
+    const made = await deps.db.transaction(async (tx) => {
+      // 되풀이의 앞 카드나 같은 용건의 열린 카드는 닫는다. 둘이 남으면 두 번 걸린다.
+      const { envs } = await closeSamePhoneCards(tx, { userId, phone: { practice: true, number: null, label: values.label, purpose: values.purpose }, now });
+      const [phone] = await tx.insert(phoneCalls).values({ ...values, userId, contactId: contact?.id ?? null, status: 'awaiting_approval', createdAt: now }).returning({ id: phoneCalls.id });
+      envs.push(...(await insertPhoneCallCard(tx, { userId, phoneCallId: phone!.id, values, now })));
+      return { id: phone!.id, envs };
+    });
+    for (const env of made.envs) await publishEnvelope(deps.redis, userId, env);
+    await changed(deps, userId, made.id, 'awaiting_approval');
+    return CARD_TEXT;
   }
 
   /** 60초 안에 받지 않았다. */
@@ -341,6 +375,7 @@ export function phoneFeature(opts: CallFeatureOptions & { gateway?: VoiceGateway
 
     async sweep(deps) {
       await closeOtherMode(deps);
+      await fireScheduledCalls(deps, (userId, stored) => fire(deps, userId, stored), (stored) => (stored.practice ? PHONE_TITLE : REAL_PHONE_TITLE));
       const now = deps.now();
       const cards = await deps.db
         .select({ id: pendingActions.id, userId: pendingActions.userId, expiresAt: pendingActions.expiresAt, payload: pendingActions.payload })

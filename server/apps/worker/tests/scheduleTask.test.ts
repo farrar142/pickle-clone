@@ -190,7 +190,7 @@ describe('예약한 작업', () => {
     clock = at('2026-12-23T00:30:10Z');
     await sweepAutomations(deps, { enabled: true, watchers: [] });
     expect(await e.t.db.select().from(tasks).where(eq(tasks.userId, userId))).toEqual([]);
-    expect(await texts(userId)).toEqual(['정한 때의 전화는 걸 수 없어요: 「치과에 전화」', '정한 때의 전화는 걸 수 없어요: 「꽃집 전화」']);
+    expect(await texts(userId)).toEqual(['이 예약으로는 전화를 걸 수 없어요: 「치과에 전화」. 전화는 다시 부탁해 주세요', '이 예약으로는 전화를 걸 수 없어요: 「꽃집 전화」. 전화는 다시 부탁해 주세요']);
   });
 
   it('지우면 대기 중인 작업을 닫는다', async () => {

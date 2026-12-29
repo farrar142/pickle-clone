@@ -339,7 +339,7 @@ export async function updateSchedule(db: Db, redis: Redis, patch: SchedulePatch,
 export async function removeSchedule(db: Db, redis: Redis, o: { userId: string; id: string }, now: Date): Promise<void> {
   await db.transaction(async (tx) => {
     const { row } = await lockMine(tx, o.userId, o.id);
-    await tx.update(schedules).set({ deletedAt: now, instruction: '', nextAt: null, version: row.version + 1 }).where(eq(schedules.id, row.id));
+    await tx.update(schedules).set({ deletedAt: now, instruction: '', nextAt: null, version: row.version + 1, target: sql`${schedules.target} - 'call'` }).where(eq(schedules.id, row.id));
     await cancelRunsTx(tx, row.id, now, { running: true });
     if (row.kind === 'briefing') await tx.update(users).set({ briefingState: 'removed' }).where(eq(users.id, o.userId));
   });

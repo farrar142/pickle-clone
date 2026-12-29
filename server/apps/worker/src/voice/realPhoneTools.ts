@@ -53,6 +53,8 @@ import {
   phoneShareDefault,
 } from '@pickle/protocol';
 import { ITEMS_MAX } from './realRules.js';
+import { scheduleCall, WHEN_ERROR, whenOf } from './scheduledCall.js';
+import type { StoredCall } from './storedCall.js';
 import type { ChatToolContext, ChatToolResult, ChatTools, FeatureDeps, TaskTools } from '../feature.js';
 import type { Handoff } from '../task.js';
 import { transitionTask } from '../taskState.js';
@@ -77,7 +79,8 @@ export const REAL_GUIDE = [
   '생년월일·주민등록번호·비밀번호·인증번호·카드 번호는 전화에서 말할 수 없다. 전해 달라고 하면 phone_call 을 부르기 전에 그 까닭을 말하고, 그것 없이 걸 수 있으면 그렇게 할지 묻는다.',
   '내 번호는 disclose 에 넣지 않는다. 사용자가 자기 번호를 남겨 달라고 했으면 leaveNumber 를 true 로 한다. 예약·변경·취소 카드의 「내 번호를 알려 줘도 돼요」는 켜진 채 올라간다. 사용자가 번호를 알려 주지 말라고 했으면 shareNumber 를 false 로 한다. 카드에서 꺼져 있는데 남겨 달라고 했으면 켜 달라고 말한다.',
   '밤에는 카드가 아침에 걸지 묻는다. 따로 묻지 않는다.',
-  '정한 시각에 걸기(「내일 9시에 전화해 줘」), 결과를 보고 다른 곳에 이어 걸기는 할 수 없다. 그렇게 말하고 지금 걸 카드를 올릴지 묻는다(이어 걸기는 첫 곳의 카드만 올린다). 걸기로 한 전화의 취소와 끊기는 전화 기록 화면에서 한다고 안내하고 새 카드를 만들지 않는다.',
+  '「내일 9시에 전화해 줘」처럼 나중에 걸라는 말은 when 에 거는 때를 담아 부른다. 때가 되면 카드가 올라간다. 예약할 날짜·시간은 terms 다. 시각이 없으면 묻는다. 「평일마다」처럼 when 에 없는 주기는 할 수 없다고 말한다.',
+  '결과를 보고 다른 곳에 이어 걸기는 할 수 없다. 그렇게 말하고 첫 곳의 카드만 올린다. 걸기로 한 전화의 취소와 끊기는 전화 기록 화면에서 한다고 안내하고 새 카드를 만들지 않는다.',
   '확정되지 않은 결과를 예약됐다고 말하지 않는다. 문자는 보낼 수 없다.',
 ].join(' ');
 
@@ -92,6 +95,8 @@ const KINDS: readonly PhoneCallKind[] = ['book', 'change', 'cancel', 'ask', 'tel
 const RECENT_MS = 24 * 60 * 60_000;
 
 type Existing = { date?: string; time?: string; name?: string };
+
+const REPEAT_TEXT = '날짜가 있는 전화는 되풀이로 걸 수 없어요. 되풀이는 묻거나 전하는 전화만 돼요.';
 
 /** 카드에 붙는 처음 부탁의 값. */
 export interface PhoneRequestValues {
@@ -110,6 +115,8 @@ export interface PhoneRequestValues {
 export interface PhoneLookup {
   request: PhoneRequestValues;
   fromCallId: string | null;
+  /** 정한 때에 찾는 번호. 열린 같은 카드는 닫고 새로 올린다. */
+  replace?: boolean;
 }
 
 interface FoundNumber {
@@ -355,7 +362,7 @@ export function realPhoneTools(opts: CallFeatureOptions) {
   }
 
   /** 번호가 정해진 전화의 검사와 카드. 돌려주는 글은 채팅에 남길 말. */
-  async function card(deps: FeatureDeps, userId: string, v: PhoneRequestValues, found: FoundNumber, fromCallId: string | null): Promise<{ made: boolean; text: string }> {
+  async function card(deps: FeatureDeps, userId: string, v: PhoneRequestValues, found: FoundNumber, fromCallId: string | null, replace = false): Promise<{ made: boolean; text: string }> {
     const now = deps.now();
     const check = await checkRealPhone(deps.db, { userId, number: found.number, source: found.source, now, terms: v.terms, existing: v.existing }, config);
     // 밤과 「지금 통화 중」은 거절이 아니다. 카드는 올리고 걸 때 다시 본다.
@@ -377,7 +384,7 @@ export function realPhoneTools(opts: CallFeatureOptions) {
         JSON.stringify([x.kind, x.label, x.purpose, x.terms, x.existing ?? null, x.disclose, !!x.leaveNumber], (_k, val: unknown) => (val && typeof val === 'object' && !Array.isArray(val) ? Object.fromEntries(Object.entries(val).sort()) : val));
       // 알려 주지 말라는 말은 켠 카드를 새 카드로 바꾼다.
       const declined = phoneShareDefault(v.kind) && !v.shareNumber;
-      if (open.some((o) => key(o) === key(v) && !(declined && o.shareNumber))) return null;
+      if (!replace && open.some((o) => key(o) === key(v) && !(declined && o.shareNumber))) return null;
       const envs = [];
       const closed: string[] = [];
       for (const old of open) {
@@ -416,11 +423,17 @@ export function realPhoneTools(opts: CallFeatureOptions) {
     return rows.some((r) => !/^(call|perm|choice):/.test(r.clientId ?? '') && phoneNumbersIn(quotableText(r.body)).includes(number));
   }
 
-  async function startLookup(deps: FeatureDeps, ctx: ChatToolContext, v: PhoneRequestValues, fromCallId: string | null): Promise<string> {
+  async function startLookup(
+    deps: FeatureDeps,
+    ctx: { userId: string; userText: string; messageId: string | null },
+    v: PhoneRequestValues,
+    fromCallId: string | null,
+    replace = false,
+  ): Promise<string> {
     const { settledLeft, end } = await phoneMinutes(deps.db, config.plan, deps.now());
     if (reserveMinutes(settledLeft) === null) return realPhoneRefusalText({ reason: 'month', until: end }, config.plan.perDay);
     if (!computer) return NO_COMPUTER_TEXT;
-    const lookup: PhoneLookup = { request: v, fromCallId };
+    const lookup: PhoneLookup = { request: v, fromCallId, ...(replace ? { replace } : {}) };
     const handoff: Handoff = {
       provider: pickRouter(deps.router, ctx.userId).provider,
       messages: [{ role: 'user', content: [ctx.userText, `「${v.label}」의 전화번호를 찾아 주세요. 용건: ${v.purpose}`].filter(Boolean).join('\n\n') }],
@@ -463,6 +476,8 @@ export function realPhoneTools(opts: CallFeatureOptions) {
     };
     const unsayable = unsayableText(call.input);
     if (unsayable) return say(unsayable);
+    const when = whenOf(call.input);
+    if (when === null) return { call, ok: false, text: WHEN_ERROR, fallback: '언제 걸지 다시 말해 주세요.' };
     const request = parseRealPhoneCall(call.input);
     if (!request) {
       return {
@@ -475,6 +490,13 @@ export function realPhoneTools(opts: CallFeatureOptions) {
     const { number, previous, ...values } = request;
     if (passedDates(values.terms, values.existing, deps.now()) !== 'none') {
       return { call, ok: false, text: `terms·existing 의 날짜가 지났다. 오늘은 ${phoneToday(deps.now())} 다. 사용자가 말한 때의 가장 가까운 앞날로 다시 부르고, 알 수 없으면 묻는다.`, fallback: PHONE_PAST_DATE_TEXT };
+    }
+    if (when) {
+      const dates = [...(values.terms.date ? [values.terms.date] : []), ...(values.terms.dates ?? []), ...(values.terms.slots ?? []).map((s) => s.date), ...(values.existing?.date ? [values.existing.date] : [])];
+      if (when.every !== 'once' && ((values.kind !== 'ask' && values.kind !== 'tell') || dates.length > 0)) return say(REPEAT_TEXT);
+      if (when.every === 'once' && dates.some((d) => d < when.date)) {
+        return { call, ok: false, text: '거는 날(when.date)이 예약 날짜보다 뒤다. 언제 걸지와 언제 예약인지 확인해 다시 부른다.', fallback: '거는 날이 예약 날짜보다 뒤예요. 언제 걸지 다시 말해 주세요.' };
+      }
     }
     const fromCallId = inCall?.callId ?? null;
     if (values.terms.name || values.kind === 'book') values.terms = await bookingName(deps, ctx.userId, values.label, values.terms);
@@ -500,7 +522,31 @@ export function realPhoneTools(opts: CallFeatureOptions) {
 
     const refused = await contentRefusal(deps, ctx.userId, values);
     if (refused) return say(refused);
+    if (when) {
+      if (!found && !previous && !computer) return say(NO_COMPUTER_TEXT);
+      const text = await scheduleCall(deps, ctx, {
+        rule: when,
+        label: values.label,
+        purpose: values.purpose,
+        call: { practice: false, values: { ...values }, ...(number && found ? { number: found.number } : previous ? { previous } : {}) },
+        button: '걸기',
+        post: !inCall,
+      });
+      return { call, ok: true, noticed: true, endsTurn: true, text: '고정 문구로 알렸다. 더 말하지 않는다.', fallback: text };
+    }
     return say(found ? (await card(deps, ctx.userId, values, found, fromCallId)).text : await startLookup(deps, ctx, values, fromCallId));
+  }
+
+  /** 정한 때가 된 전화: 같은 확인 카드를 올린다. 번호를 모르면 지금 찾는다. */
+  async function fire(deps: FeatureDeps, userId: string, stored: StoredCall): Promise<string> {
+    const values = stored.values as unknown as PhoneRequestValues;
+    if (passedDates(values.terms, values.existing, deps.now()) !== 'none') return '부탁한 날짜가 지나 카드를 올리지 않았어요';
+    let found: FoundNumber | null = stored.number ? { number: stored.number, source: 'user', sourceUrl: null, sourceTitle: null } : null;
+    if (stored.previous) {
+      const [old] = await deps.db.select().from(phoneCalls).where(and(eq(phoneCalls.id, stored.previous), eq(phoneCalls.userId, userId), eq(phoneCalls.practice, false))).limit(1);
+      if (old?.number && old.numberSource) found = { number: old.number, source: old.numberSource, sourceUrl: old.sourceUrl, sourceTitle: old.sourceTitle };
+    }
+    return found ? (await card(deps, userId, values, found, null, true)).text : startLookup(deps, { userId, userText: '', messageId: null }, values, null, true);
   }
 
   /** `propose_phone_call`: 읽은 페이지에 있는 번호만 카드가 된다. */
@@ -526,11 +572,12 @@ export function realPhoneTools(opts: CallFeatureOptions) {
     }
     if (!official) return no(`그 사업장·기관의 안내 페이지가 아니다. 다른 공식 페이지가 없으면 마지막 답: 「${NOT_FOUND_TEXT}」`);
     const values = { ...lookup.request, label };
-    const result = await card(deps, userId, values, { number: rule.number, source: 'web', sourceUrl: url, sourceTitle: line(page.title, 80) || null }, lookup.fromCallId);
+    const result = await card(deps, userId, values, { number: rule.number, source: 'web', sourceUrl: url, sourceTitle: line(page.title, 80) || null }, lookup.fromCallId, lookup.replace);
     return { ok: result.made, label: result.made ? '전화 카드를 올렸어요' : '카드를 올리지 못했어요', text: `마지막 답은 「${result.text}」만 쓴다.` };
   }
 
   return {
+    fire,
     async chatTools(deps: FeatureDeps, ctx: ChatToolContext, inCall: { callId: string } | null): Promise<ChatTools> {
       return {
         tools: realPhoneCallToolSet(),
