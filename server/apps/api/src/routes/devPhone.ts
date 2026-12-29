@@ -10,7 +10,7 @@ import { closeCall, phoneScriptKey, publishEvent } from '@pickle/events';
 import { CALL_LIMITS, PHONE_SCRIPTS, type PhoneScript } from '@pickle/protocol';
 import { userIdentity } from '@pickle/voice';
 import type { AppContext } from '../app.js';
-import { DEV_PHONE_HTML, DEV_PHONE_SCRIPT } from '../devPhonePage.js';
+import { DEV_PHONE_HTML, DEV_PHONE_SCRIPT } from '../dev/devPhonePage.js';
 import { ApiError, sendError } from '../http.js';
 import { answerRing, phoneEnded } from '../phoneRing.js';
 import { RateLimiter } from '../rateLimit.js';

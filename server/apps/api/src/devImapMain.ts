@@ -1,5 +1,5 @@
 /** 개발·스테이징용 가짜 IMAP 실행: `node dist/devImapMain.js`. 계정은 `devImap.ts` 의 `DEV_IMAP_ACCOUNT`. */
-import { startDevImap } from './devImap.js';
+import { startDevImap } from './dev/devImap.js';
 
 if (process.env.DEV_IMAP_ALLOW !== '1') {
   console.error('개발용 가짜 IMAP 은 DEV_IMAP_ALLOW=1 이 있어야 뜬다(운영에 올리지 않는다)');

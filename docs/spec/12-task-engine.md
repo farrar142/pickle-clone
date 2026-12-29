@@ -1,6 +1,6 @@
 # 열두째 조각: 작업 엔진
 
-작업 루프(`server/apps/worker/src/task.ts` 와 `loop/`)를 LangGraph 그래프로 옮긴다. 채팅 차례(`turn.ts`)는 그대로다. 사용자에게 보이는 동작은 바뀌지 않는다. 이슈는 우산 #943 아래 #937~#942 다.
+작업 루프(`server/apps/worker/src/run/task.ts` 와 `loop/`)를 LangGraph 그래프로 옮긴다. 채팅 차례(`turn.ts`)는 그대로다. 사용자에게 보이는 동작은 바뀌지 않는다. 이슈는 우산 #943 아래 #937~#942 다.
 
 ## 1. 단계
 
@@ -35,7 +35,7 @@ select count(*) from tasks where engine = 'graph' and status not in ('succeeded'
 
 ## 3. 그래프
 
-상태는 [`loop/state.ts`](../../server/apps/worker/src/loop/state.ts) 의 선언을 따른다.
+상태는 [`loop/state.ts`](../../server/apps/worker/src/run/loop/state.ts) 의 선언을 따른다.
 
 - `saved` 로 선언한 값이 채널이 된다. 채널 값은 `tasks.resume` 처럼 JSON 으로 옮겨지는 꼴(결과 파일은 목록, 시각은 ISO 글)만 쓴다.
 - 대기를 건너야 하는 `resume.results`, `resume.pc`, `resume.state.vaultMark` 도 채널이다.

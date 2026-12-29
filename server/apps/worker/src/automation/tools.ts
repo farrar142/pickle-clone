@@ -19,17 +19,17 @@ import {
   type TriggerEdit,
 } from '@pickle/events';
 import { addsOtherSchedule, endsText, saidPeriod, spokenTitle, checkEveryText, conditionWords, parsePeriod, parseSwitchAt, usesInstruction, type AutomationAction, type AutomationPeriod, type AutomationTrigger, type ConnectProvider } from '@pickle/protocol';
-import { CARD } from '../connect/link.js';
+import { CARD } from './link.js';
 import { askedTopics } from '../connect/mask.js';
 import { createConnectCardTx } from '../connect/reconnect.js';
-import type { ChatTools, ChatToolContext, ChatToolResult, FeatureDeps } from '../feature.js';
-import { joinMarks, NO_MARKS } from '../marks.js';
-import { saidQuotes, type Subject } from '../retried.js';
+import type { ChatTools, ChatToolContext, ChatToolResult, FeatureDeps } from '../base/feature.js';
+import { joinMarks, NO_MARKS } from '../base/marks.js';
+import { saidQuotes, type Subject } from '../base/retried.js';
 import { createAndAnnounce, PENDING_KEEP_MS, sameAutomation, withoutTopics, timeZoneOf, type PendingAutomation } from './made.js';
-import { callsLater, LATER_CALL_REFUSAL } from '../contactGate.js';
+import { callsLater, LATER_CALL_REFUSAL } from '../base/contactGate.js';
 import { exceptDaysOf, requestText, saidAbove, saidEvery, saidExcept, saidExceptDays, saidInterval, saidOnce, saidSwitch, saidAll } from './said.js';
 import { instructionOf, saidRecently } from '../schedule/tools.js';
-import { QUOTE_MISMATCH_TEXT } from '../settings.js';
+import { QUOTE_MISMATCH_TEXT } from '../base/settings.js';
 
 const NIGHT = /밤|새벽|자는|잠|언제든|아무\s?때|몇\s?시든|시간\s?(상관|관계)/;
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;

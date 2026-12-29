@@ -3,7 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { events, messages, pickles, users } from '@pickle/db';
 import { postMessage } from '@pickle/events';
 import { AUTONOMY_OPTIONS } from '@pickle/protocol';
-import { handleChatJob } from '../src/chat.js';
+import { handleChatJob } from '../src/chat/chat.js';
 import { recoverSetups, runSetup } from '../src/setup.js';
 import { startWorkers, type Workers } from '../src/workers.js';
 import { collectEvents, createEnv, newSettingUser, type Env } from './helpers.js';

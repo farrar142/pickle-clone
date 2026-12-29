@@ -101,17 +101,17 @@ flowchart LR
 
 | 자리 | 지금 | 이 조각 |
 |---|---|---|
-| `server/apps/worker/src/computer.ts` `ComputerProvider`·`ComputerSession` | 작업마다 `open` → `run(tool,input,{seq})` | `PcComputer` 가 같은 모양을 구현하고, 작업의 `tasks.pc_id` 가 있으면 `LauncherComputer` 대신 쓴다. 서버 컴퓨터의 동작은 바뀌지 않는다 |
-| `server/apps/worker/src/launcherComputer.ts` `Connection` | `execute`·`close`·`waitingAt` | PC 쪽 `PcConnection` 이 같은 모양을 구현한다. `vault`·`takeover` 는 비운다 |
+| `server/apps/worker/src/computer/computer.ts` `ComputerProvider`·`ComputerSession` | 작업마다 `open` → `run(tool,input,{seq})` | `PcComputer` 가 같은 모양을 구현하고, 작업의 `tasks.pc_id` 가 있으면 `LauncherComputer` 대신 쓴다. 서버 컴퓨터의 동작은 바뀌지 않는다 |
+| `server/apps/worker/src/computer/launcherComputer.ts` `Connection` | `execute`·`close`·`waitingAt` | PC 쪽 `PcConnection` 이 같은 모양을 구현한다. `vault`·`takeover` 는 비운다 |
 | `server/packages/computer/src/launcher.ts` `Launcher` | 컨테이너 만들기·지우기 | 구현하지 않는다. PC 는 띄우는 것이 아니라 접속해 오는 것이라 `PcDirectory`(목록·켜짐·보내기) 이음새를 따로 둔다. 구현은 `WsPcDirectory`(실제)와 `FakePc`(시험) |
 | `server/packages/computer/src/browser.ts` `BrowserSession` | `connectOverCDP(주소)` | PC 프로그램이 그대로 쓴다. 주소는 PC 안의 중계(§6) |
 | `server/packages/computer/src/tools.ts` `ComputerTools` | browser 5개 + `file_write` | PC 프로그램이 `browser_*` 를 그대로 쓰고 `OutputStore` 만 바꾼다. `file_write` 는 `normalizeTaskPath`·`/workspace` 접두사에 묶여 있어 PC 용은 `pc_write` 로 보내는 따로 된 구현이다(상대 경로는 「피클」 폴더 기준) |
 | `server/packages/computer/src/{redact,paths}.ts` | 가리기, 작업 폴더 경로 | `redact` 는 그대로 쓴다. `paths` 의 이름 규칙은 공백·괄호를 거절해 윈도우 파일에 못 쓰므로 윈도우 경로 판정은 새 코드(§9) |
-| `server/apps/worker/src/task.ts` | 시작할 때 도구 묶음을 만들고 컨테이너를 연다(지연 열기는 예약만), `resume.flags` | PC 작업은 컨테이너를 열지 않고 PC 용 도구 묶음·시스템 프롬프트로 만든다(`vault_*`·`live` 직접 하기 없음, 로그인 상태 저장 없음). 오염 표시와 「PC 기다림」 대기를 더한다 |
-| `server/apps/worker/src/turn.ts` | 컴퓨터 도구·`ask_permission` 이 불려야 작업을 만든다 | 채팅 도구에 `use_pc` 를 더한다. 불리면 `handOff` 한다 |
+| `server/apps/worker/src/run/task.ts` | 시작할 때 도구 묶음을 만들고 컨테이너를 연다(지연 열기는 예약만), `resume.flags` | PC 작업은 컨테이너를 열지 않고 PC 용 도구 묶음·시스템 프롬프트로 만든다(`vault_*`·`live` 직접 하기 없음, 로그인 상태 저장 없음). 오염 표시와 「PC 기다림」 대기를 더한다 |
+| `server/apps/worker/src/chat/turn.ts` | 컴퓨터 도구·`ask_permission` 이 불려야 작업을 만든다 | 채팅 도구에 `use_pc` 를 더한다. 불리면 `handOff` 한다 |
 | `server/apps/worker/src/main.ts` | `LAUNCHER_URL` 이 없으면 작업 큐를 넘기지 않아 작업이 안 생긴다. 큐의 동시 실행 수 = 서버 컴퓨터 칸 | 작업 큐는 launcher 가 있거나 `PC_USER_IDS` 가 있으면 넘긴다. launcher 가 없으면 `browser_*` 는 `use_pc` 뒤에만 보인다. PC 작업은 별도 큐 `pc-task` 에서 돌아 서버 칸을 쓰지 않는다 |
-| `server/apps/worker/src/permission.ts` | 작업당 물음 5번, 대기 5개 | PC 카드는 따로 센다: 작업당 30번, 한 번에 한 장, 늘 job 을 내려놓고 기다린다 |
-| `server/apps/worker/src/slots.ts` | 서버 컴퓨터 자리 | 서버에서 돌던 일이 `use_pc` 를 부르면 지금의 「내려놓고 이어 가기」(`resume`)로 컨테이너·job·자리를 놓고 `pc-task` 큐에 다시 넣는다. 지금의 재개는 답이 온 `permission_requests` 행이 있어야 돌므로, PC 로 옮기기·PC 기다림에서 이어 가는 재개 길을 새로 둔다. 도중에 도구를 바꿔 끼우지 않는다 |
+| `server/apps/worker/src/task/permission.ts` | 작업당 물음 5번, 대기 5개 | PC 카드는 따로 센다: 작업당 30번, 한 번에 한 장, 늘 job 을 내려놓고 기다린다 |
+| `server/apps/worker/src/run/slots.ts` | 서버 컴퓨터 자리 | 서버에서 돌던 일이 `use_pc` 를 부르면 지금의 「내려놓고 이어 가기」(`resume`)로 컨테이너·job·자리를 놓고 `pc-task` 큐에 다시 넣는다. 지금의 재개는 답이 온 `permission_requests` 행이 있어야 돌므로, PC 로 옮기기·PC 기다림에서 이어 가는 재개 길을 새로 둔다. 도중에 도구를 바꿔 끼우지 않는다 |
 | `server/apps/api/src/app.ts` | WebSocket `maxPayload` 64KB | 늘리지 않는다. 큰 결과는 HTTP 로 올린다(§13) |
 | `server/packages/db/src/schema.ts` | | 표 추가(§14) |
 
@@ -327,7 +327,7 @@ PC 를 고른 작업에만 보인다.
 
 `pc_write` 의 덧붙이기는 있던 파일의 인코딩(UTF-8·BOM 있는 UTF-16·CP949)과 줄바꿈을 따르고, 인코딩을 모르거나 그 인코딩에 없는 글자가 있거나 10MB 를 넘으면 쓰지 않는다. 덮어쓰기는 UTF-8 이며 있던 인코딩이 바뀌면 결과에 적는다.
 
-지금 보관함은 `.md` 만 저장하고(`worker/src/artifacts.ts`) 뷰어도 markdown 으로 그린다(`api/src/routes/artifacts.ts`). `pc_send_file` 을 위해 형식 그대로 저장·내려받기 API 와, 앱의 파일 화면(이름·크기·「저장」·「공유」, 그리지 않음)을 더한다.
+지금 보관함은 `.md` 만 저장하고(`worker/src/task/artifacts.ts`) 뷰어도 markdown 으로 그린다(`api/src/routes/artifacts.ts`). `pc_send_file` 을 위해 형식 그대로 저장·내려받기 API 와, 앱의 파일 화면(이름·크기·「저장」·「공유」, 그리지 않음)을 더한다.
 
 키보드·마우스 입력과 사용자가 열어 둔 크롬 탭은 다루지 못한다. 안내(`PC_GUIDES`)는 그런 명령을 실행하지 말고 못 한다고 말하게 하고, 명령이 끝난 것만으로 됐다고 말하지 않게 한다.
 
@@ -369,7 +369,7 @@ sequenceDiagram
 PC 명령 카드는 서버가 주는 UI 번들이 아니라 **앱에 든 고정 화면**이다(금고 카드와 같은 까닭, [03 금고](03-vault.md)). 서버는 값만 보낸다. 파일 쓰기 승인은 내용 전체를 펼쳐 볼 수 있고, 100,000자를 넘는 쓰기는 승인 대상이면 거절한다.
 
 - 되풀이: PC 는 쓴 난수를 만료까지 기억하고 자기가 주지 않은 난수는 거절한다. 다른 PC·다른 명령에는 서명이 맞지 않는다.
-- 수준: PC 가 쓰는 수준 = `min(폰이 서명한 상한, PC 고정 상한, 서버가 말한 수준)`. 상한은 폰이 서명해 준 값(번호가 커지는 것만 받고, 30일이 지나면 「매번」으로 돌아감)이고, 등록 때 기본은 「매번」이다. 자율 수준은 설정 화면뿐 아니라 채팅으로도 바뀐다(`worker/src/settings.ts`). 앱은 서명해 둔 상한과 지금 수준이 다르면, 낮추는 것은 바로 서명하고 올리는 것은 「PC 에도 적용」 확인을 받아 서명한다. PC 상세의 「허락 수준」 줄은 이 PC 의 수준을 고르는 화면을 연다: 고르면 바로 서명하고(올릴 때는 확인 한 번), 피클 전체의 수준보다 높은 것은 고를 수 없다. 전체보다 낮게 고른 PC 는 앱을 열 때 올릴지 다시 묻지 않는다. 만료 7일 전부터 앱을 열 때 같은 수준을 다시 서명한다. 확장 팝업에 지금 상한을 보이고 거기서 낮출 수 있다. PC 에서 낮춘 값은 따로 저장한 「PC 고정 상한」이라 폰의 서명으로 올라가지 않고, PC 에서만 푼다. 전화에서 온 일의 낮춤(`strictAutonomy`)은 서버가 말한 수준으로 들어간다.
+- 수준: PC 가 쓰는 수준 = `min(폰이 서명한 상한, PC 고정 상한, 서버가 말한 수준)`. 상한은 폰이 서명해 준 값(번호가 커지는 것만 받고, 30일이 지나면 「매번」으로 돌아감)이고, 등록 때 기본은 「매번」이다. 자율 수준은 설정 화면뿐 아니라 채팅으로도 바뀐다(`worker/src/base/settings.ts`). 앱은 서명해 둔 상한과 지금 수준이 다르면, 낮추는 것은 바로 서명하고 올리는 것은 「PC 에도 적용」 확인을 받아 서명한다. PC 상세의 「허락 수준」 줄은 이 PC 의 수준을 고르는 화면을 연다: 고르면 바로 서명하고(올릴 때는 확인 한 번), 피클 전체의 수준보다 높은 것은 고를 수 없다. 전체보다 낮게 고른 PC 는 앱을 열 때 올릴지 다시 묻지 않는다. 만료 7일 전부터 앱을 열 때 같은 수준을 다시 서명한다. 확장 팝업에 지금 상한을 보이고 거기서 낮출 수 있다. PC 에서 낮춘 값은 따로 저장한 「PC 고정 상한」이라 폰의 서명으로 올라가지 않고, PC 에서만 푼다. 전화에서 온 일의 낮춤(`strictAutonomy`)은 서버가 말한 수준으로 들어간다.
 - 상태 말: 내 PC 작업은 허락하지 않은 것을 「하지 않았어요」, 돌다가 멈춘 것을 「멈췄어요」라고 한다. 작업 카드(`state.declinedText`)·답·명령 기록(`statusText`)이 같은 말을 쓴다.
 - 오염: PC 는 서버가 말한 오염과 자기가 본 오염 가운데 하나라도 켜지면 켠다(§10). PC 의 모든 응답은 `tainted` 를 싣고, worker 는 켜진 것을 `tasks.tainted` 에 저장한다. 그래야 말풍선·예약·다른 PC 로 넘어간다.
 - 카드의 승인은 버튼만이다. 채팅의 「응」(`gate.ts`)으로는 승인되지 않는다.

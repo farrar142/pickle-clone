@@ -1,6 +1,6 @@
 // 구글·네이버 연결(명세 06 §4). 가짜 Google·가짜 IMAP 앞에서만 돈다. 가짜 IMAP 계정은 한 사용자만 쓸 수 있어 끝에 끊는다.
 import { createHash, randomBytes } from 'node:crypto';
-import { DEV_IMAP_ACCOUNT } from '../../server/apps/api/dist/devImap.js';
+import { DEV_IMAP_ACCOUNT } from '../../server/apps/api/dist/dev/devImap.js';
 
 export const list = async (c) => (await c.call('GET', '/v1/connections')).connections;
 

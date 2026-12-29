@@ -3,8 +3,8 @@ import { readFileSync } from 'node:fs';
 import { sql } from 'drizzle-orm';
 import { expect } from 'vitest';
 import type { Db } from '@pickle/db';
-import { dropCheckpoints } from '../src/graph/rows.js';
-import { storedSaver } from '../src/graph/saver.js';
+import { dropCheckpoints } from '../src/run/graph/rows.js';
+import { storedSaver } from '../src/run/graph/saver.js';
 
 /** 저장한 체크포인트 세 표의 행과, 거기서 읽혀야 하는 채널 값. */
 export interface Fixture {

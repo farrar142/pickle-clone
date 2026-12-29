@@ -3,10 +3,10 @@ import { and, eq, inArray, isNull, ne, sql } from 'drizzle-orm';
 import { automations, scheduleRuns, schedules, users, type DbExecutor } from '@pickle/db';
 import { cancelAutomationRunsTx, cancelRunsTx, postMessage, publishEvent, UNFINISHED_RUNS, type ScheduleRow, type ScheduleRunRow, type ScheduleRunStatus } from '@pickle/events';
 import { instantOf, isMissed, parseScheduleRule } from '@pickle/protocol';
-import type { FeatureDeps } from '../feature.js';
-import { markColumns, type Marks } from '../marks.js';
-import { automationMarks } from '../automation/marks.js';
-import { forgetCall, storedCallOf } from '../voice/storedCall.js';
+import type { FeatureDeps } from '../base/feature.js';
+import { markColumns, type Marks } from '../base/marks.js';
+import { automationMarks } from '../base/automationMarks.js';
+import { forgetCall, storedCallOf } from './storedCall.js';
 
 /** 「줄섬」이 이만큼 남아 있으면 큐에 다시 넣는다. */
 export const REQUEUE_AFTER_MS = 60_000;

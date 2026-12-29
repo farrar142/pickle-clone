@@ -1,6 +1,6 @@
 // start_smoke.sh — 비밀번호 보관과 가짜 가게: 로그인 저장 → 작업 컴퓨터가 채우기 → 주문 허락 → 결제 → 접근 기록. api 컨테이너 안에서 돈다.
 //   node scripts/ci/start_vault.mjs <api 주소> <로그인 응답 JSON>
-import { DEV_ORDER_ITEM_LABEL, DEV_SHOP_CARD, DEV_SHOP_PASSWORD } from '../../server/apps/api/dist/devShopFixtures.js';
+import { DEV_ORDER_ITEM_LABEL, DEV_SHOP_CARD, DEV_SHOP_PASSWORD } from '../../server/apps/api/dist/dev/devShopFixtures.js';
 import { createClient } from '../staging/client.mjs';
 
 const [api, session] = process.argv.slice(2);
