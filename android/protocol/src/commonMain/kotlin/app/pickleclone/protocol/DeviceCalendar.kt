@@ -1,0 +1,152 @@
+package app.pickleclone.protocol
+
+import kotlin.math.abs
+import kotlin.time.Clock
+import kotlin.time.Instant
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.decodeFromJsonElement
+import kotlinx.serialization.json.encodeToJsonElement
+
+// 휴대폰 캘린더(명세 15 §7). 서버의 `deviceCalendar.ts` 와 같은 꼴이다.
+// 시각은 ISO 순간이고, 종일이면 `YYYY-MM-DD` 이며 끝은 마지막 날의 다음 날이다.
+
+const val CALENDAR_LIST = "calendar.list"
+const val CALENDAR_WRITE = "calendar.write"
+private const val EVENT_LIMIT = 500
+
+/** 두 번 쓰지 않으려고 남기는 카드 id 의 수. */
+private const val WRITTEN_KEPT = 200
+
+@Serializable
+data class PhoneEvent(
+    /** 반복 일정은 그 한 번을 가리킨다. */
+    val id: String,
+    val calendarId: String,
+    val calendar: String,
+    val title: String,
+    val start: String,
+    val end: String,
+    val allDay: Boolean,
+    val location: String? = null,
+    val hasAttendees: Boolean,
+    val recurring: Boolean,
+    val writable: Boolean,
+) {
+    val values get() = PhoneEventValues(title, start, end, allDay, location)
+}
+
+@Serializable
+data class PhoneCalendar(val id: String, val name: String, val writable: Boolean, val primary: Boolean)
+
+@Serializable
+data class PhoneEventValues(
+    val title: String,
+    val start: String,
+    val end: String,
+    val allDay: Boolean,
+    val location: String? = null,
+    val memo: String? = null,
+)
+
+/** OS 캘린더. `update`·`delete` 는 반복 일정이면 그 한 번만 바꾼다. */
+interface PhoneCalendarStore {
+    /** 읽기와 쓰기 권한이 모두 있는가. */
+    fun allowed(): Boolean
+    suspend fun calendars(): List<PhoneCalendar>
+    suspend fun events(from: Instant, to: Instant): List<PhoneEvent>
+    suspend fun find(id: String): PhoneEvent?
+    suspend fun create(calendarId: String, values: PhoneEventValues, timeZone: String)
+    suspend fun update(id: String, values: PhoneEventValues, timeZone: String)
+    suspend fun delete(id: String)
+
+    /** 이미 쓴 확인 카드의 id. 오래된 것부터. */
+    var written: List<String>
+}
+
+@Serializable
+private data class ListParams(val from: String, val to: String, val limit: Int = EVENT_LIMIT)
+
+@Serializable
+private data class ListResult(val events: List<PhoneEvent>, val calendars: List<PhoneCalendar>, val truncated: Boolean)
+
+@Serializable
+private data class WriteParams(
+    val actionId: String,
+    val op: String,
+    val expiresAt: String,
+    val timeZone: String,
+    val calendarId: String,
+    val eventId: String? = null,
+    val before: PhoneEventValues? = null,
+    val values: PhoneEventValues? = null,
+)
+
+private fun refused(reason: String) = DeviceAnswer(false, JsonObject(mapOf("reason" to JsonPrimitive(reason))))
+
+/** 시작이 지금에 가까운 것부터 [limit] 개를 남기고 시간순으로 둔다. */
+private fun nearest(events: List<PhoneEvent>, now: Instant, limit: Int): List<PhoneEvent> {
+    // 종일의 날짜는 그날 0시(UTC)로 친다.
+    fun at(e: PhoneEvent) = Instant.parse(if (e.allDay) "${e.start}T00:00:00Z" else e.start)
+    return events.sortedBy { abs((at(it) - now).inWholeSeconds) }.take(limit).sortedBy(::at)
+}
+
+/** 서버가 이 휴대폰 캘린더에 시키는 일. */
+fun calendarTasks(store: PhoneCalendarStore, now: () -> Instant = { Clock.System.now() }): Map<String, DeviceTask> {
+    val writing = Mutex()
+    val list = DeviceTask { raw ->
+        if (!store.allowed()) return@DeviceTask refused("denied")
+        val params = WireJson.decodeFromJsonElement<ListParams>(raw)
+        val found = store.events(Instant.parse(params.from), Instant.parse(params.to))
+        val limit = params.limit.coerceIn(1, EVENT_LIMIT)
+        val result = ListResult(nearest(found, now(), limit), store.calendars(), found.size > limit)
+        DeviceAnswer(true, WireJson.encodeToJsonElement(result) as JsonObject)
+    }
+    suspend fun write(params: WriteParams): DeviceAnswer {
+        // 답을 못 받은 서버가 같은 카드를 다시 시킨다.
+        if (params.actionId in store.written) return DeviceAnswer(true)
+        if (Instant.parse(params.expiresAt) <= now()) return refused("expired")
+        if (!store.allowed()) return refused("denied")
+        if (params.op == "create") {
+            if (store.calendars().none { it.id == params.calendarId && it.writable }) return refused("readonly")
+            store.create(params.calendarId, requireNotNull(params.values), params.timeZone)
+        } else {
+            val current = params.eventId?.let { store.find(it) } ?: return refused("changed")
+            if (!current.writable) return refused("readonly")
+            if (current.hasAttendees) return refused("attendees")
+            if (current.values != params.before?.copy(memo = null)) return refused("changed")
+            when (params.op) {
+                "update" -> store.update(current.id, requireNotNull(params.values), params.timeZone)
+                "delete" -> store.delete(current.id)
+                else -> return DeviceAnswer(false)
+            }
+        }
+        store.written = (store.written + params.actionId).takeLast(WRITTEN_KEPT)
+        return DeviceAnswer(true)
+    }
+    return mapOf(
+        CALENDAR_LIST to list,
+        CALENDAR_WRITE to DeviceTask { raw -> writing.withLock { write(WireJson.decodeFromJsonElement<WriteParams>(raw)) } },
+    )
+}
+
+/** 캘린더를 켠 내 휴대폰들. [deviceId] 는 이 휴대폰. */
+@Serializable
+data class CalendarDevices(val available: Boolean, val deviceId: String? = null, val devices: List<CalendarDevice> = emptyList()) {
+    val connected get() = devices.any { it.id == deviceId }
+}
+
+@Serializable
+data class CalendarDevice(val id: String, val model: String? = null)
+
+suspend fun PickleApi.calendarDevices(accessToken: String): ApiResult<CalendarDevices> =
+    get("v1/calendar-devices", accessToken) { WireJson.decodeFromString(CalendarDevices.serializer(), it) }
+
+suspend fun PickleApi.enableCalendar(accessToken: String, deviceId: String): ApiResult<Unit> =
+    put("v1/devices/$deviceId/calendar", "{}", accessToken) {}
+
+suspend fun PickleApi.disableCalendar(accessToken: String, deviceId: String): ApiResult<Unit> =
+    delete("v1/devices/$deviceId/calendar", accessToken) {}

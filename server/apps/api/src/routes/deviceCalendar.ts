@@ -1,4 +1,4 @@
-// 기기의 휴대폰 캘린더 `/v1/devices/{id}/calendar`(명세 15 §7).
+// 기기의 휴대폰 캘린더 `/v1/devices/{id}/calendar`, `/v1/calendar-devices`(명세 15 §7).
 import { and, eq, sql } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { calendarDevices, cards, devices, pendingActions, sessions, users, type DbExecutor } from '@pickle/db';
@@ -38,6 +38,19 @@ async function closeConnectCards(tx: DbExecutor, userId: string): Promise<Envelo
 export function registerDeviceCalendarRoutes(app: FastifyInstance, ctx: AppContext): void {
   const { db, now } = ctx;
   const auth = requireAuth(ctx);
+
+  // 연결 화면: 캘린더를 켠 내 휴대폰들과 이 휴대폰. 확인 카드를 쓸 수 없는 서버면 `available` 이 false 다.
+  app.get('/v1/calendar-devices', { preHandler: auth }, async (req) => {
+    const { userId, sessionId } = req.auth!;
+    const [session] = await db.select({ deviceId: sessions.deviceId }).from(sessions).where(eq(sessions.id, sessionId)).limit(1);
+    const rows = await db
+      .select({ id: devices.id, model: devices.model })
+      .from(calendarDevices)
+      .innerJoin(devices, eq(devices.id, calendarDevices.deviceId))
+      .where(eq(calendarDevices.userId, userId))
+      .orderBy(calendarDevices.createdAt);
+    return { available: ctx.connect.enabled, deviceId: session?.deviceId ?? null, devices: rows };
+  });
 
   // 캘린더 권한은 그 휴대폰에 있다. 켜는 것은 자기 자신만이다.
   app.put<{ Params: { id: string } }>('/v1/devices/:id/calendar', { preHandler: auth }, async (req, reply) => {

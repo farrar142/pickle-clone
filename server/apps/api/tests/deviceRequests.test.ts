@@ -151,6 +151,8 @@ describe('캘린더를 켠 기기', () => {
     expect((await enable(s, other.deviceId)).statusCode).toBe(404);
     expect((await enable(s)).statusCode).toBe(204);
     expect(await state(connect)).toBe('done');
+    const listed = await h.app.inject({ method: 'GET', url: '/v1/calendar-devices', headers: bearer(s) });
+    expect(listed.json()).toEqual({ available: false, deviceId: s.deviceId, devices: [{ id: s.deviceId, model: 'Pixel' }] });
     expect((await enable(s)).statusCode).toBe(204);
     const userId = s.user.id;
     const off = await watch(userId, async (r) => {

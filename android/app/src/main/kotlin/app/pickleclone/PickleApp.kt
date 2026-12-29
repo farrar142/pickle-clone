@@ -25,6 +25,7 @@ import app.pickleclone.protocol.SessionManager
 import app.pickleclone.push.PushNotifier
 import app.pickleclone.protocol.PhonebookApi
 import app.pickleclone.ui.peer.AndroidPhonebook
+import app.pickleclone.ui.proactive.AndroidPhoneCalendar
 import app.pickleclone.ui.peer.ContactsUi
 import app.pickleclone.ui.peer.PhonebookUi
 import app.pickleclone.ui.PcUi
@@ -103,6 +104,7 @@ class PickleApp : Application() {
         scope.launch { chat.state.map { it.cards }.distinctUntilChanged().collect { notifier.cancelAnswered(it.values) } }
         scope.launch { chat.pushes.collect { notifier.handle(it) } }
         AppController(
+            phoneCalendar = AndroidPhoneCalendar(this),
             api = api,
             sessions = sessions,
             store = store,
