@@ -25,6 +25,8 @@ const NAVER_IMAP_DEFAULT_HOST = 'imap.naver.com';
 export const NAVER_SITE = 'naver.com';
 
 export interface ConnectSettings {
+  /** 휴대폰의 답을 기다리는 시간. 시험만 바꾼다. */
+  deviceWaitMs?: number;
   /** `CONNECTIONS_ENABLED=1` 이고 비밀 보관(`VAULT_GATE_URL`)이 있다. 꺼져 있으면 아무 서비스도 연결할 수 없다. */
   enabled: boolean;
   /** `GOOGLE_CLIENT_ID` 가 없으면 null. */
@@ -95,14 +97,17 @@ export interface ConnectionsResponse {
   connections: WireConnection[];
 }
 
-export type PendingActionKind = 'connect' | 'calendar_add' | 'phone_call' | 'automation_offer';
+export type PendingActionKind = 'connect' | 'calendar_add' | 'calendar_change' | 'calendar_delete' | 'phone_call' | 'automation_offer';
 export type PendingActionState = 'open' | 'approved' | 'done' | 'failed' | 'dismissed' | 'expired';
+
+/** 연결 카드가 여는 곳: 서버의 연결이거나 그 휴대폰의 캘린더. */
+export type ConnectTarget = ConnectProvider | 'device-calendar';
 
 /** `connect-card@1` 의 상태. */
 export interface ConnectCardState {
   actionId: string;
   version: number;
-  provider: ConnectProvider | null;
+  provider: ConnectTarget | null;
   title: string;
   body: string;
   /** 연결하면 무엇을 읽는지 한 줄. */

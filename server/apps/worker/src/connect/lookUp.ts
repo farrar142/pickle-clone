@@ -8,6 +8,8 @@ import { ConnectionClosed } from '@pickle/core/connect/google.js';
 import type { CalendarEvent, CheckableMail, MailMessage } from './mail.js';
 import { maskOutside, outsideLine } from '@pickle/core/connect/mask.js';
 import { openCalendarSource, openMailSource } from './sources.js';
+import { hasCalendarDevice } from '@pickle/events';
+import { DeviceCalendarSource, DeviceUnread, mergeEvents, nearest, PHONE_UNREAD_TEXT } from './deviceCalendar.js';
 
 export const MAIL_LIMIT = 10;
 export const BODY_LIMIT = 4_000;
@@ -65,11 +67,15 @@ export const eventLines = (events: CalendarEvent[], timeZone: string): string[] 
     return `- ${when} ${material(`${outsideLine(ev.title, 100)}${ev.place ? ` · 장소: ${outsideLine(ev.place, 100)}` : ''}`)}`;
   });
 
-/** 켠 연결에서 찾는다. 열 수 있는 연결이 하나도 없으면 그 까닭을 던진다. */
-export async function searchConnections(deps: FeatureDeps, userId: string, args: LookUpArgs, timeZone: string, seen?: CheckableMail[]): Promise<string[]> {
+/**
+ * 켠 연결과 휴대폰 캘린더에서 찾는다. 열 수 있는 곳이 하나도 없으면 그 까닭을 던진다.
+ * 답 끝에 서버가 붙일 말은 [notes] 에 더한다.
+ */
+export async function searchConnections(deps: FeatureDeps, userId: string, args: LookUpArgs, timeZone: string, seen?: CheckableMail[], notes: string[] = []): Promise<string[]> {
   const on = args.kind === 'mail' ? connections.mailOn : connections.calendarOn;
   const rows = await deps.db.select({ id: connections.id }).from(connections).where(and(eq(connections.userId, userId), eq(connections.status, 'connected'), eq(on, true)));
-  if (rows.length === 0) throw new ConnectionClosed('gone');
+  const phone = args.kind === 'calendar' && (await hasCalendarDevice(deps.db, userId));
+  if (rows.length === 0 && !phone) throw new ConnectionClosed('gone');
   const now = deps.now();
   const range = rangeOf(args, timeZone);
   const mails: Array<MailMessage & { connectionId: string }> = [];
@@ -101,11 +107,30 @@ export async function searchConnections(deps: FeatureDeps, userId: string, args:
       closed = e;
     }
   }
+  let merged = events;
+  let truncated = false;
+  if (phone) {
+    const source = new DeviceCalendarSource(deps, userId);
+    const from = range.from ?? new Date(Math.min(now.getTime(), range.to?.getTime() ?? now.getTime()) - MAIL_DAYS * DAY);
+    const to = range.to ?? new Date(Math.max(now.getTime(), from.getTime()) + MAIL_DAYS * DAY);
+    try {
+      // 말한 것이 없으면 읽기는 앞뒤 90일이고, 답에는 앞으로의 것을 먼저 싣는다.
+      const found = await source.list({ from, to, text: args.query, limit: Number.MAX_SAFE_INTEGER, timeZone });
+      const ahead = !range.from && !range.to && !args.query ? found.filter((ev) => ev.end > now && ev.start.getTime() < now.getTime() + CALENDAR_AHEAD_DAYS * DAY) : found;
+      merged = mergeEvents(events, ahead);
+      truncated = source.truncated;
+      opened += 1;
+    } catch (e) {
+      if (!(e instanceof DeviceUnread)) throw e;
+      if (opened > 0) notes.push(PHONE_UNREAD_TEXT);
+      else closed = closed ?? e;
+    }
+  }
   if (opened === 0) throw closed;
   if (args.kind === 'mail') {
     const shown = mails.sort((a, b) => b.date.getTime() - a.date.getTime()).slice(0, MAIL_LIMIT);
     seen?.push(...shown);
     return mailLines(shown, timeZone);
   }
-  return eventLines(events.sort((a, b) => a.start.getTime() - b.start.getTime()).slice(0, EVENT_LIMIT), timeZone);
+  return [...eventLines(nearest(merged, EVENT_LIMIT, now), timeZone), ...(truncated ? ['(일정이 많아 지금에 가까운 것만 봤다)'] : [])];
 }

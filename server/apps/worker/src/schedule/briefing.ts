@@ -3,13 +3,14 @@
 import { and, desc, eq, gt, inArray, isNull, lt, lte, ne, or } from 'drizzle-orm';
 import { briefingToolSet, material, nowLine, runReader, TURN_ON_BRIEFING, speechWord, type AgentCall } from '@pickle/agent';
 import { cards, connections, memories, pendingActions, peerErrands, peerProposals, peerQuestions, permissionRequests, pickles, scheduleRuns, schedules, users } from '@pickle/db';
-import { BRIEFING_DEFAULT_TIME, BRIEFING_TITLE, briefingOffer, closeSettledOffers, createSchedule, insertCard, makeOffers, lockScheduleOwner, peerNameOf, postMessage, publishEnvelope, UNFINISHED_RUNS } from '@pickle/events';
+import { BRIEFING_DEFAULT_TIME, BRIEFING_TITLE, briefingOffer, closeSettledOffers, createSchedule, insertCard, makeOffers, lockScheduleOwner, peerNameOf, postMessage, publishEnvelope, UNFINISHED_RUNS, hasCalendarDevice } from '@pickle/events';
 import { BRIEFING_CARD_REF, DEFAULT_TIME_ZONE, instantOf, parseScheduleRule, wallTime, type BriefingCardState, type BriefingInclude } from '@pickle/protocol';
 import { heldBriefingLine, takeHeld } from '@pickle/core/notify/heldNotices.js';
 import { inBriefingWindow } from '@pickle/core/notify/quiet.js';
 import type { CalendarAddPayload } from '../connect/addEvent.js';
 import { ConnectionClosed } from '@pickle/core/connect/google.js';
 import type { CalendarEvent, MailSummary } from '../connect/mail.js';
+import { DeviceCalendarSource, DeviceUnread, mergeEvents, PHONE_UNREAD_TEXT } from '../connect/deviceCalendar.js';
 import { isSensitiveMail, maskOutside, outsideLine } from '@pickle/core/connect/mask.js';
 import { openCalendarSource, openMailSource } from '../connect/sources.js';
 import type { ChatToolContext, ChatToolResult, FeatureDeps, WorkerFeature } from '@pickle/core/base/feature.js';
@@ -188,18 +189,21 @@ const clock = (at: Date, timeZone: string) => {
   return `${two(w.getUTCHours())}:${two(w.getUTCMinutes())}`;
 };
 
-async function todayEvents(deps: FeatureDeps, userId: string, at: Date, timeZone: string): Promise<Reading<BriefingEvent>> {
+const dayOf = (at: Date, timeZone: string) => {
   const day = wallTime(at, timeZone);
   day.setUTCHours(0, 0, 0, 0);
-  const from = instantOf(day, timeZone);
-  const to = instantOf(new Date(day.getTime() + DAY), timeZone);
+  return { from: instantOf(day, timeZone), to: instantOf(new Date(day.getTime() + DAY), timeZone) };
+};
+
+async function todayEvents(deps: FeatureDeps, userId: string, at: Date, timeZone: string): Promise<Reading<BriefingEvent>> {
+  const { from, to } = dayOf(at, timeZone);
   return eachConnection(deps, userId, 'calendar', async (connectionId) => {
     const source = await openCalendarSource(deps, { userId, connectionId, context: '아침 브리핑' });
     return (await source.list({ from, to, limit: EVENT_SHOWN, timeZone })).map((ev) => ({ ...ev, connectionId }));
   });
 }
 
-const eventLine = (ev: BriefingEvent, timeZone: string) => `${ev.allDay ? '종일' : clock(ev.start, timeZone)} ${outsideLine(ev.title || '(제목 없음)', 80)}${ev.place ? ` · ${outsideLine(ev.place, 40)}` : ''}`;
+const eventLine = (ev: CalendarEvent, timeZone: string) => `${ev.allDay ? '종일' : clock(ev.start, timeZone)} ${outsideLine(ev.title || '(제목 없음)', 80)}${ev.place ? ` · ${outsideLine(ev.place, 40)}` : ''}`;
 
 /** 일정 카드의 벽시계 시작(`YYYY-MM-DD[THH:MM]`)을 「 · 12월 25일 15:00」으로. */
 const whenOf = (start: string | undefined): string => {
@@ -261,6 +265,7 @@ export async function deliverBriefing(deps: FeatureDeps, runId: string): Promise
   const at = run.deliverAt ?? deps.now();
   const mails = include.mail === false ? null : await mailsSince(deps, userId, await overnightSince(deps, schedule.id, at));
   const events = include.calendar === false ? null : await todayEvents(deps, userId, at, timeZone);
+  const phone = include.calendar !== false && !events?.locked && (await hasCalendarDevice(deps.db, userId)) ? await phoneToday(deps, userId, at, timeZone) : null;
   const locked = !!(mails?.locked || events?.locked);
   const decisions = include.decisions === false ? [] : await decisionLines(deps, userId);
 
@@ -289,14 +294,15 @@ export async function deliverBriefing(deps: FeatureDeps, runId: string): Promise
       const rest = got.filter((m) => !summarized.has(mailKey(m)));
       const head = rest.length < got.length ? '그 밖의 메일' : '밤사이 메일';
       if (rest.length > 0) sections.push({ title: `${head} ${rest.length}통${got.length >= MAIL_SCAN ? ' 이상' : ''}`, lines: rest.slice(0, MAIL_SHOWN).map(mailLine), external: true });
-      const today = (events?.items ?? []).filter((ev) => calendarOk.has(ev.connectionId)).sort((a, b) => a.start.getTime() - b.start.getTime());
+      const google = (events?.items ?? []).filter((ev) => calendarOk.has(ev.connectionId));
+      const today = mergeEvents(google, phone?.items ?? []).sort((a, b) => a.start.getTime() - b.start.getTime());
       if (today.length > 0) sections.push({ title: '오늘 일정', lines: today.slice(0, EVENT_SHOWN).map((ev) => eventLine(ev, timeZone)), external: true });
     }
     if (decisions.length > 0) sections.push({ title: '결정할 일', lines: decisions });
     // 08:00~08:10 에 가는 브리핑은 밤사이 모은 것의 알림을 대신한다(명세 11 §11).
     const held = inBriefingWindow(deps.now(), timeZone) ? (await takeHeld(tx, userId)).count : 0;
     const read = locked ? LOCKED_NOTE : mails?.failed || events?.failed ? UNREAD_NOTE : sections.length === 0 && held === 0 ? EMPTY_NOTE : null;
-    const note = held > 0 ? [read, heldBriefingLine(held)].filter(Boolean).join('\n') : read;
+    const note = [read, ...(phone && phone.items === null ? [PHONE_UNREAD_TEXT] : []), ...(held > 0 ? [heldBriefingLine(held)] : [])].filter(Boolean).join('\n') || null;
     const state: BriefingCardState = { runId, title: BRIEFING_TITLE, sections, note };
     const { envs } = await insertCard(tx, { userId, bundleRef: BRIEFING_CARD_REF, state, briefingRunId: runId });
     return { envs, sent: true };
@@ -307,10 +313,20 @@ export async function deliverBriefing(deps: FeatureDeps, runId: string): Promise
   if (out.sent) await deps.push.sendNotice?.(userId, { type: 'briefing', title: READY_PUSH_TITLE });
 }
 
+/** 오늘의 휴대폰 일정. 휴대폰이 답하지 않으면 `items` 가 null 이다. */
+async function phoneToday(deps: FeatureDeps, userId: string, at: Date, timeZone: string): Promise<{ items: CalendarEvent[] | null }> {
+  try {
+    return { items: await new DeviceCalendarSource(deps, userId).list({ ...dayOf(at, timeZone), limit: EVENT_SHOWN, timeZone }) };
+  } catch (e) {
+    if (!(e instanceof DeviceUnread)) throw e;
+    return { items: null };
+  }
+}
+
 /** 허락하고 켜 둔 것만 말한다. */
 async function enabledText(deps: FeatureDeps, userId: string, time: string): Promise<string> {
   const rows = await deps.db.select({ mail: connections.mailOn, calendar: connections.calendarOn }).from(connections).where(and(eq(connections.userId, userId), eq(connections.status, 'connected')));
-  const read = [rows.some((r) => r.mail) && '메일', rows.some((r) => r.calendar) && '일정'].filter(Boolean).join('·');
+  const read = [rows.some((r) => r.mail) && '메일', (rows.some((r) => r.calendar) || (await hasCalendarDevice(deps.db, userId))) && '일정'].filter(Boolean).join('·');
   return `아침 브리핑을 켰어요. 매일 ${time} 에 ${read ? `${read}과 ` : ''}결정할 일을 정리해 보내 드려요.`;
 }
 

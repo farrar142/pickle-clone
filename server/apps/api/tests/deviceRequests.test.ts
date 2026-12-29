@@ -2,7 +2,7 @@
 import { randomUUID } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import { Redis } from 'ioredis';
-import { calendarDevices, deviceRequests, sessions } from '@pickle/db';
+import { calendarDevices, deviceRequests, pendingActions, sessions } from '@pickle/db';
 import { answerDeviceRequest, askCalendarDevices, eventChannel, requestDevice, touchCalendarDevice, type DeviceDeps } from '@pickle/events';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { appPair, bearer, createHarness, login, newInvite, newSession, testConfig, type Harness, type Session } from './helpers.js';
@@ -98,7 +98,7 @@ describe('기기 요청', () => {
       h.clock.now -= 15_001;
       replies.push((await answer(s, r.requestId, { ok: false })).statusCode);
     });
-    expect(await requestDevice(deps(), { userId, deviceId: s.deviceId, kind: 'calendar.read', params: {} })).toEqual({ status: 'failed' });
+    expect(await requestDevice(deps(), { userId, deviceId: s.deviceId, kind: 'calendar.read', params: {} })).toEqual({ status: 'failed', result: {} });
     await off();
     expect(replies).toEqual([410, 204]);
   });
@@ -140,11 +140,17 @@ describe('캘린더를 켠 기기', () => {
     expect(await askCalendarDevices(deps(), { userId: s.user.id, kind: 'calendar.read', params: {} })).toEqual({ status: 'no_device' });
   });
 
-  it('자기 기기만 켜고, 끄면 열린 요청도 닫는다', async () => {
+  it('자기 기기만 켜고, 끄면 열린 요청과 확인 카드도 닫는다', async () => {
     const s = await newSession(h);
     const other = await newSession(h);
+    const pending = async (kind: 'connect' | 'calendar_add', payload: object) =>
+      (await h.t.db.insert(pendingActions).values({ userId: s.user.id, kind, payload }).returning())[0]!.id;
+    const state = async (id: string) => (await h.t.db.select().from(pendingActions).where(eq(pendingActions.id, id)))[0]!.state;
+    const connect = await pending('connect', { provider: 'device-calendar' });
+    const card = await pending('calendar_add', { device: { deviceId: s.deviceId } });
     expect((await enable(s, other.deviceId)).statusCode).toBe(404);
     expect((await enable(s)).statusCode).toBe(204);
+    expect(await state(connect)).toBe('done');
     expect((await enable(s)).statusCode).toBe(204);
     const userId = s.user.id;
     const off = await watch(userId, async (r) => {
@@ -155,6 +161,7 @@ describe('캘린더를 켠 기기', () => {
     expect((await requestDevice(deps(200), { userId, deviceId: s.deviceId, kind: 'calendar.read', params: {} })).status).toBe('no_answer');
     await off();
     expect(await h.t.db.select().from(calendarDevices).where(eq(calendarDevices.userId, userId))).toEqual([]);
+    expect(await state(card)).toBe('expired');
   });
 
   it('같은 휴대폰에 다른 계정이 들어오면 앞 계정은 더 시키지 않고, 새 계정이 켠다', async () => {
@@ -183,11 +190,11 @@ describe('캘린더를 켠 기기', () => {
       if (r.deviceId === second.deviceId) await answer(second, r.requestId, { ok: true, result: { events: [] } });
     });
     const read = { userId, kind: 'calendar.read', params: {} };
-    expect(await askCalendarDevices(deps(100), { ...read, retry: true })).toEqual({ status: 'done', result: { events: [] } });
+    expect(await askCalendarDevices(deps(100), { ...read, retry: true })).toEqual({ status: 'done', result: { events: [] }, deviceId: second.deviceId });
     expect(asked).toEqual([first.deviceId, second.deviceId]);
     // 쓰기는 한 기기에만 시킨다.
     asked.length = 0;
-    expect(await askCalendarDevices(deps(30), read)).toEqual({ status: 'no_answer' });
+    expect(await askCalendarDevices(deps(30), read)).toEqual({ status: 'no_answer', deviceId: first.deviceId });
     await off();
     expect(asked).toEqual([first.deviceId]);
   });

@@ -4,14 +4,14 @@ import { obj } from './tools.js';
 export const REQUEST_CONNECTION = 'request_connection';
 
 /** 메일·일정이 필요한데 연결이 없을 때 대화 차례가 연결 카드를 띄우는 도구(명세 06 §4). */
-export function connectionToolSet(providers: readonly ('google' | 'naver')[]): ToolSet {
+export function connectionToolSet(providers: readonly ('google' | 'naver' | 'device')[]): ToolSet {
   return {
     [REQUEST_CONNECTION]: tool({
       description: '사용자의 메일이나 일정이 있어야 할 수 있는 부탁인데 연결돼 있지 않을 때 연결 카드를 띄운다. 연결 방법을 말로 설명하지 않는다.',
       inputSchema: obj(
         {
           service: { type: 'string', enum: ['mail', 'calendar'] },
-          provider: { type: 'string', enum: [...providers], description: '사용자가 네이버 메일을 말했으면 naver, 아니면 google. 일정은 google 에만 있다.' },
+          provider: { type: 'string', enum: [...providers], description: '사용자가 네이버 메일을 말했으면 naver. 일정에서 「폰 캘린더」「휴대폰 일정」이라 하면 device, 「구글」이라 하면 google, 어느 것인지 말하지 않았으면 뺀다.' },
         },
         ['service'],
       ),
@@ -55,9 +55,43 @@ export function addEventToolSet(): ToolSet {
           start: { type: 'string', description: '시작 YYYY-MM-DDTHH:mm. 종일이면 YYYY-MM-DD.' },
           end: { type: 'string', description: '끝(start 와 같은 꼴). 말하지 않았으면 뺀다.' },
           place: { type: 'string', description: '장소. 30자 이내. 말하지 않았으면 뺀다.' },
+          calendar: { type: 'string', description: '사용자가 「휴대폰에」라고 했으면 휴대폰, 캘린더 이름을 말했으면 그 이름. 말하지 않았으면 뺀다.' },
+          memo: { type: 'string', description: '사용자가 메모로 남기라고 한 말. 말하지 않았으면 뺀다.' },
         },
         ['quote', 'title', 'start'],
       ),
+    }),
+  };
+}
+
+export const CHANGE_EVENT = 'change_event';
+export const DELETE_EVENT = 'delete_event';
+
+const FIND_EVENT = {
+  quote: { type: 'string' as const, description: '고치거나 지워 달라고 한 사용자의 말에서 그대로 옮긴 한 조각.' },
+  query: { type: 'string' as const, description: '지금 일정 제목에 실제로 들어 있을 낱말 한두 개. 날짜만 말했으면 뺀다.' },
+  date: { type: 'string' as const, description: '지금 일정이 있는 날 YYYY-MM-DD. 모르면 뺀다.' },
+};
+
+/** 휴대폰 캘린더의 일정을 고치고 지우는 확인 카드(명세 15 §7). 일정은 서버가 찾는다. */
+export function editEventToolSet(): ToolSet {
+  return {
+    [CHANGE_EVENT]: tool({
+      description: '휴대폰 캘린더의 일정을 고칠지 묻는 확인 카드를 띄운다. 새 값만 적는다. 반복 일정은 그 한 번만 고친다.',
+      inputSchema: obj(
+        {
+          ...FIND_EVENT,
+          start: { type: 'string', description: '새 시작 YYYY-MM-DDTHH:mm. 종일이면 YYYY-MM-DD. 바꾸지 않으면 뺀다.' },
+          end: { type: 'string', description: '새 끝(start 와 같은 꼴). 말하지 않았으면 뺀다.' },
+          title: { type: 'string', description: '새 제목. 바꾸지 않으면 뺀다.' },
+          place: { type: 'string', description: '새 장소. 바꾸지 않으면 뺀다.' },
+        },
+        ['quote'],
+      ),
+    }),
+    [DELETE_EVENT]: tool({
+      description: '휴대폰 캘린더의 일정을 지울지 묻는 확인 카드를 띄운다. 반복 일정은 그 한 번만 지운다.',
+      inputSchema: obj(FIND_EVENT, ['quote']),
     }),
   };
 }

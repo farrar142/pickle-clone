@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { and, eq, gt, isNull } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { authTickets, devices, sessions, users, type Db } from '@pickle/db';
-import { disableCalendarDevice, publishSessionCut } from '@pickle/events';
+import { disableCalendarDevice, publishEnvelope, publishSessionCut, type Envelope } from '@pickle/events';
 import type { LoginMethod } from '@pickle/protocol';
 import type { AppContext } from '../app.js';
 import { requireAuth } from '../auth.js';
@@ -36,6 +36,7 @@ export async function issueSession(ctx: AppContext, userId: string, device: Devi
   const { db, config, now } = ctx;
   const { id: deviceId, model, appVersion } = device;
   const at = new Date(now());
+  let closedCards: { userId: string; envs: Envelope[] } | null = null;
   const result = await db.transaction(async (tx) => {
     const [existing] = await tx.select().from(devices).where(eq(devices.id, deviceId)).limit(1);
     if (!existing) {
@@ -43,7 +44,7 @@ export async function issueSession(ctx: AppContext, userId: string, device: Devi
     } else if (existing.userId !== userId) {
       // 같은 기기에 다른 사람이 로그인했다: 기기를 넘기고, 앞사람의 세션·푸시 토큰·휴대폰 캘린더는 버린다.
       await tx.update(devices).set({ userId, model, appVersion, fcmToken: null, lastSeenAt: at }).where(eq(devices.id, deviceId));
-      await disableCalendarDevice(tx, existing.userId, deviceId);
+      closedCards = { userId: existing.userId, envs: await disableCalendarDevice(tx, existing.userId, deviceId) };
     } else {
       await tx.update(devices).set({ model, appVersion, lastSeenAt: at }).where(eq(devices.id, deviceId));
     }
@@ -61,6 +62,8 @@ export async function issueSession(ctx: AppContext, userId: string, device: Devi
     });
     return { sessionId, refresh, replaced };
   });
+  const cut = closedCards as { userId: string; envs: Envelope[] } | null;
+  for (const env of cut?.envs ?? []) await publishEnvelope(ctx.redis, cut!.userId, env);
   await cutLive(db, ctx.redis, [...new Set(result.replaced.map((r) => r.userId))]);
   // 같은 사람의 다시 로그인은 닫지 않는다: 앱이 새 토큰을 저장하기 전에 닫히면 옛 갱신 토큰이 거절돼 로그아웃된다.
   await publishSessionCut(ctx.redis, result.replaced.filter((r) => r.userId !== userId).map((r) => r.id));
