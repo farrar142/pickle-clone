@@ -184,7 +184,9 @@ fun ChatHomeScreen(
                 // 통화 걸기의 권한 런처는 채팅 탭에서만 산다. 다른 탭에 있는 동안 온 결과로 통화를 시작하지 않는다.
                 MainTab.Chat -> {
                     val startCall = rememberStartCall()
-                    ChatTab(pickleName, state, draft, { draft = it }, onSend, onChoose, onRetry, cards.copy(onOpenArtifact = archiveActions.onOpen, screens = screens, onOpenScreen = openScreen), focusCardId, onCardFocused, onLoadOlder, onProfile = if (ready.schedules) ({ profile = true }) else null, startCall = startCall.takeIf { callsEnabled }, banner = { CollapsedCallCard() }, bubbleExtras = { ChatBubbleExtras(it) })
+                    CompositionLocalProvider(LocalOpenConnections provides { myStart = CONNECTIONS_PAGE; tab = MainTab.My }) {
+                        ChatTab(pickleName, state, draft, { draft = it }, onSend, onChoose, onRetry, cards.copy(onOpenArtifact = archiveActions.onOpen, screens = screens, onOpenScreen = openScreen), focusCardId, onCardFocused, onLoadOlder, onProfile = if (ready.schedules) ({ profile = true }) else null, startCall = startCall.takeIf { callsEnabled }, banner = { CollapsedCallCard() }, bubbleExtras = { ChatBubbleExtras(it) })
+                    }
                 }
                 MainTab.Archive -> ArchiveTab(archive, archiveActions)
                 MainTab.Explore -> if (ready.explore) ExploreTab(tab.label, pickleName ?: appName(), onOpenChat = { tab = MainTab.Chat }) else EmptyState(tab.label, Res.string.empty_explore)
@@ -234,7 +236,7 @@ private fun ChatBubbleExtras(item: ChatItem) {
 
 /** 엔진의 상태를 [ChatHomeScreen] 에 잇는다. */
 @Composable
-fun HomeScreen(pickleName: String?, chat: app.pickleclone.protocol.ChatEngine, archive: ArchiveEngine, bundles: app.pickleclone.protocol.BundleStore, chatRequests: Int = 0, loadDevices: suspend () -> List<app.pickleclone.protocol.LoggedInDevice>?, focusCardId: String? = null, onCardFocused: () -> Unit = {}, notifications: NotificationSetting = NotificationSetting(), permission: PermissionUi = PermissionUi(), vault: Vault? = null, takeovers: app.pickleclone.live.Takeovers, peer: PeerCardActions = PeerCardActions(), onSignOut: () -> Unit) {
+fun HomeScreen(pickleName: String?, chat: app.pickleclone.protocol.ChatEngine, attachments: AttachmentUi, archive: ArchiveEngine, bundles: app.pickleclone.protocol.BundleStore, chatRequests: Int = 0, loadDevices: suspend () -> List<app.pickleclone.protocol.LoggedInDevice>?, focusCardId: String? = null, onCardFocused: () -> Unit = {}, notifications: NotificationSetting = NotificationSetting(), permission: PermissionUi = PermissionUi(), vault: Vault? = null, takeovers: app.pickleclone.live.Takeovers, peer: PeerCardActions = PeerCardActions(), onSignOut: () -> Unit) {
     val state by chat.state.collectAsState()
     val list by archive.state.collectAsState()
     val viewer by archive.viewer.collectAsState()
@@ -250,7 +252,7 @@ fun HomeScreen(pickleName: String?, chat: app.pickleclone.protocol.ChatEngine, a
             chat.state.map { it.helloCount }.distinctUntilChanged().drop(1).map { TransferSignal.Reconnected },
         )
     }
-    CompositionLocalProvider(LocalTransferSignals provides transferSignals) {
-        ChatHomeScreen(pickleName, state, onSend = askingNotificationOnFirstSend(chat::send), onChoose = chat::choose, onSignOut = onSignOut, onRetry = chat::retry, archive = list, viewer = viewer, archiveActions = rememberArchiveActions(archive), cards = rememberCardsUi(state, bundles).copy(onAnswerPermission = chat::answerPermission, vault = vault, takeover = takeoverActions, peer = peer), chatRequests = chatRequests, loadDevices = loadDevices, focusCardId = focusCardId, onCardFocused = onCardFocused, notifications = notifications, permission = permission, onLoadOlder = chat::loadOlder)
+    CompositionLocalProvider(LocalTransferSignals provides transferSignals, LocalAttachments provides attachments) {
+        ChatHomeScreen(pickleName, state, onSend = askingNotificationOnFirstSend { chat.send(it, attachments.tray.take()) }, onChoose = chat::choose, onSignOut = onSignOut, onRetry = chat::retry, archive = list, viewer = viewer, archiveActions = rememberArchiveActions(archive), cards = rememberCardsUi(state, bundles).copy(onAnswerPermission = chat::answerPermission, vault = vault, takeover = takeoverActions, peer = peer), chatRequests = chatRequests, loadDevices = loadDevices, focusCardId = focusCardId, onCardFocused = onCardFocused, notifications = notifications, permission = permission, onLoadOlder = chat::loadOlder)
     }
 }

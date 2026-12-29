@@ -278,6 +278,17 @@ describe('정리와 지우기', () => {
     }
   });
 
+  it('대화를 다시 받으면 지운 첨부는 deleted 로 온다', async () => {
+    const s = await user();
+    const c = await connect(s);
+    const [a, b] = [await uploaded(s), await uploaded(s)];
+    expect((await send(c, { attachments: [a.id, b.id] })).type).toBe('message.ack');
+    await h.app.inject({ method: 'DELETE', url: `/v1/artifacts/${a.id}`, headers: bearer(s) });
+    const list = (await h.app.inject({ method: 'GET', url: '/v1/messages', headers: bearer(s) })).json() as { messages: Array<{ body: { attachments?: Array<{ artifactId: string; deleted?: boolean }> } }> };
+    const got = list.messages.flatMap((m) => m.body.attachments ?? []);
+    expect(got.map((x) => [x.artifactId, x.deleted ?? false])).toEqual([[a.id, true], [b.id, false]]);
+  });
+
   it('지우면 객체가 없어지고 「지운 파일」로 답하며 artifact.deleted 가 간다. 실패한 객체 지우기는 정리가 다시 한다', async () => {
     const s = await user();
     const other = await user();
