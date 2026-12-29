@@ -11,13 +11,6 @@ const UNBUILT = [
   'GET /v1/contacts/defaults',
   'PUT /v1/contacts/defaults',
 
-  // F
-  'GET /v1/groups',
-  'POST /v1/groups',
-  'PATCH /v1/groups/x',
-  'DELETE /v1/groups/x',
-  'GET /v1/conversations',
-
   // H
   'POST /v1/reports',
 ];

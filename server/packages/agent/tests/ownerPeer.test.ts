@@ -31,6 +31,11 @@ describe('도구와 프롬프트', () => {
     expect(text).toContain('「민수」 (뒤 4자 1111)');
     expect(text).toContain('「민수」 (뒤 4자 2222)');
     expect(text).not.toContain('뒤 4자 3333');
+    // 그룹 이름은 그 사람 줄에 붙고, 여럿에게 한 번에 보내지 않는다(명세 16 §9).
+    const grouped = peerLines({ contacts: [{ id: 'x-1111', alias: '민수', groups: ['동아리', '밴드'] }], errands: [], awaitingMe: [] }).join('\n');
+    expect(grouped).toContain('「민수」 · 그룹 「동아리」, 「밴드」');
+    expect(grouped).toContain('한 명씩');
+    expect(text).not.toContain('한 명씩');
   });
 
   it('약속은 시각·장소를, 취소한 것은 장소 없이 낸다', () => {

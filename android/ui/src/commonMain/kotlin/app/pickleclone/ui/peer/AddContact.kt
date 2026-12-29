@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -52,6 +53,8 @@ import app.pickleclone.ui.resources.contact_add
 import app.pickleclone.ui.resources.contact_add_failed
 import app.pickleclone.ui.resources.contact_copy
 import app.pickleclone.ui.resources.contact_id_failed
+import app.pickleclone.ui.resources.contact_level
+import app.pickleclone.ui.resources.group_section
 import app.pickleclone.ui.resources.contact_lookup_failed
 import app.pickleclone.ui.resources.contact_my_id
 import app.pickleclone.ui.resources.contact_my_qr
@@ -187,6 +190,10 @@ internal fun ConfirmContact(ui: ContactsUi, contactId: String, onAdded: () -> Un
     val found = rememberLoad(contactId) { ui.service.lookup(contactId) }
     val contacts = rememberLoad(Unit) { ui.service.contacts() }
     var adding by remember { mutableStateOf(false) }
+    // 공개 범위와 그룹을 함께 정한다(명세 16 §9). 그룹이 없는 옛 서버면 이름만 보인다.
+    val groups = rememberGroups(ui)?.value
+    var level by rememberSaveable { mutableStateOf("stranger") }
+    var chosen by rememberSaveable { mutableStateOf(ArrayList<String>()) }
     var failed by remember { mutableStateOf(false) }
     // 400 `self_contact`: 내 ID 를 넣었다.
     val failedText = if ((found.state as? Load.Failed)?.status == 400) Res.string.contact_self else Res.string.contact_lookup_failed
@@ -204,6 +211,18 @@ internal fun ConfirmContact(ui: ContactsUi, contactId: String, onAdded: () -> Un
                 if (contacts.value?.contacts.orEmpty().any { it.alias == person.pickleName || it.alias == person.ownerName }) {
                     ErrorBox(stringResource(Res.string.contact_same_alias, contactId.filter(Char::isLetterOrDigit).takeLast(4).uppercase()))
                 }
+                if (groups != null) {
+                    SectionTitle(stringResource(Res.string.contact_level))
+                    Column(Modifier.selectableGroup()) {
+                        for ((each, _) in CONTACT_LEVELS) LevelRow(each, level == each) { level = each }
+                    }
+                    if (groups.isNotEmpty()) {
+                        SectionTitle(stringResource(Res.string.group_section))
+                        for (g in groups) {
+                            CheckRow(g.name, g.id in chosen) { on -> chosen = ArrayList(if (on) chosen + g.id else chosen - g.id) }
+                        }
+                    }
+                }
                 if (failed) ErrorBox(stringResource(Res.string.contact_add_failed))
             }
             BottomDock {
@@ -213,7 +232,13 @@ internal fun ConfirmContact(ui: ContactsUi, contactId: String, onAdded: () -> Un
                       adding = true
                       failed = false
                       scope.launch {
-                          if (ui.service.add(contactId) is ApiResult.Ok) onAdded() else failed = true
+                          val talks = ui.talks
+                          val r = if (talks != null && groups != null) {
+                              talks.addContact(contactId, level, chosen.filter { id -> groups.any { it.id == id } })
+                          } else {
+                              ui.service.add(contactId)
+                          }
+                          if (r is ApiResult.Ok) onAdded() else failed = true
                           adding = false
                       }
                   },

@@ -15,7 +15,7 @@ import {
   type AgentCall,
   type PromptPeer,
 } from '@pickle/agent';
-import { contacts, facts, peerErrands, peerProposals, peerQuestions, users, type Db } from '@pickle/db';
+import { contactGroupMembers, contactGroups, contacts, facts, peerErrands, peerProposals, peerQuestions, users, type Db } from '@pickle/db';
 import { bumpShareVersion, cancelErrand, openErrand, postMessageTx, publishEnvelope, type OpenRefusal, type PeerDeps } from '@pickle/events';
 import { categoryMinLevel, FACT_TEXT_MAX, isSecretFact } from '@pickle/protocol';
 import { peerNames } from '../base/appointments.js';
@@ -24,6 +24,13 @@ import { NOTICE_SENT_TEXT, QUOTE_MISMATCH_TEXT, type SettingResult } from '../ba
 /** 대화 차례가 보는 연락처·용건. 연락처가 없으면 도구도 절도 없다. */
 export async function peerState(db: Db, userId: string): Promise<PromptPeer> {
   const list = await db.select({ id: contacts.id, alias: contacts.alias }).from(contacts).where(eq(contacts.userId, userId)).orderBy(asc(contacts.createdAt), asc(contacts.id));
+  const grouped = await db
+    .select({ contactId: contactGroupMembers.contactId, name: contactGroups.name })
+    .from(contactGroupMembers)
+    .innerJoin(contactGroups, eq(contactGroups.id, contactGroupMembers.groupId))
+    .where(eq(contactGroups.userId, userId))
+    .orderBy(asc(contactGroups.createdAt), asc(contactGroups.id));
+  const groupsOf = (contactId: string) => grouped.filter((g) => g.contactId === contactId).map((g) => g.name);
   const name = await peerNames(db, userId);
   const mine = await db
     .select()
@@ -49,7 +56,7 @@ export async function peerState(db: Db, userId: string): Promise<PromptPeer> {
   });
   const awaitingMe = [...questions, ...open].map((r) => name(r.requesterId === userId ? r.responderId : r.requesterId));
   return {
-    contacts: list,
+    contacts: list.map((c) => ({ ...c, groups: groupsOf(c.id) })),
     // 연결 여부가 드러나지 않게 `held` 와 `active` 는 같은 말이다.
     errands: mine.map((e) => ({ id: e.id, alias: name(e.responderId), quote: e.quote, state: '답을 기다리는 중' })),
     awaitingMe: [...new Set(awaitingMe)],
