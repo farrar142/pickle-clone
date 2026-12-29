@@ -1,7 +1,9 @@
 // 문제 신고와 전체 알림 값(명세 16 §10).
+import { randomUUID } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { reports, users } from '@pickle/db';
+import { artifacts, reports, users } from '@pickle/db';
+import { sweepAttachments } from '@pickle/events';
 import { bearer, createHarness, newSession, type Harness, type Session } from './helpers.js';
 
 let h: Harness;
@@ -36,6 +38,37 @@ describe('문제 신고', () => {
     // 어제 것은 세지 않는다.
     await h.t.db.update(reports).set({ createdAt: new Date(Date.now() - 25 * 3600_000) }).where(eq(reports.userId, s.user.id));
     expect((await report()).statusCode).toBe(201);
+  });
+});
+
+describe('문제 신고의 스크린샷·녹화', () => {
+  const upload = async (s: Session, name: string, data: Buffer) => {
+    const q = new URLSearchParams({ clientId: randomUUID(), name });
+    const r = await h.app.inject({ method: 'POST', url: `/v1/attachments?${q}`, headers: { ...bearer(s), 'content-type': 'application/octet-stream' }, payload: data });
+    return (r.json() as { id: string }).id;
+  };
+  const png = Buffer.concat([Buffer.from('\x89PNG\r\n\x1a\n', 'latin1'), Buffer.from('\0\0\0\x0dIHDR\0\0\0\x0a\0\0\0\x0a\x08\x02\0\0\0', 'latin1')]);
+  const video = Buffer.from('\0\0\0\x18ftypmp42....');
+
+  it('내가 올린 그림·동영상 5개까지 신고에 붙고, 붙은 것은 정리하지 않는다', async () => {
+    const s = await newSession(h);
+    const report = (attachments: unknown) => send(s, { kind: 'chat', body: '화면이 이렇게 보여요', attachments });
+    const ids = [await upload(s, 'a.png', png), await upload(s, 'b.mp4', video)];
+    expect((await report([...ids, randomUUID(), randomUUID(), randomUUID(), randomUUID()])).statusCode).toBe(400);
+    const others = await upload(await newSession(h), 'c.png', png);
+    for (const bad of [others, await upload(s, '메모.txt', Buffer.from('hello'))]) {
+      expect((await report([ids[0], bad])).json()).toMatchObject({ error: { code: 'attachment_gone' } });
+    }
+    expect(await stored(s)).toEqual([]);
+    expect((await report(ids)).statusCode).toBe(201);
+    const [row] = await stored(s);
+    await sweepAttachments({ db: h.t.db, redis: h.redis, store: h.store }, new Date(Date.now() + 25 * 3600_000));
+    for (const id of ids) {
+      const [a] = await h.t.db.select().from(artifacts).where(eq(artifacts.id, id));
+      expect(a).toMatchObject({ reportId: row!.id, deletedAt: null });
+    }
+    // 한 번 붙은 것은 다른 신고에 다시 붙지 않는다.
+    expect((await report([ids[0]])).statusCode).toBe(410);
   });
 });
 

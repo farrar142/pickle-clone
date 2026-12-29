@@ -27,6 +27,7 @@ import app.pickleclone.protocol.ApiDictationServer
 import app.pickleclone.protocol.ArchiveEngine
 import app.pickleclone.protocol.AttachmentLibrary
 import app.pickleclone.protocol.AttachmentTray
+import app.pickleclone.ui.AttachmentUi
 import app.pickleclone.protocol.BundleStore
 import app.pickleclone.protocol.StoreArchiveCache
 import app.pickleclone.protocol.AuthLink
@@ -58,6 +59,8 @@ sealed interface Effect {
     /** Custom Tabs 로 연다. */
     data class OpenUrl(val url: String) : Effect
 }
+
+private const val REPORT_FILES_MAX = 5
 
 /** 초대 코드 → 로그인 → 세션 저장까지의 흐름. 안드로이드에 기대지 않아 JVM 에서 시험한다. */
 class AppController(
@@ -398,6 +401,9 @@ class AppController(
     suspend fun notifyAll(): Boolean? = (sessions.authorized { api.me(it) } as? ApiResult.Ok)?.value?.settings?.notifyAll
 
     suspend fun setNotifyAll(on: Boolean): Boolean = sessions.authorized { api.saveNotificationSettings(it, all = on) } is ApiResult.Ok
+
+    /** 문제 신고의 스크린샷·녹화를 올리는 상자. */
+    fun reportFiles(): AttachmentUi = AttachmentUi(AttachmentTray(api, sessions, scope, attachmentLibrary, limit = REPORT_FILES_MAX), attachmentLibrary)
 
     suspend fun sendReport(report: ReportRequest): ApiResult<Unit> = sessions.authorized { api.sendReport(it, report) }
 
