@@ -1,4 +1,5 @@
 // 통화 차례의 도구(명세 07 §6). 통화에는 허용 목록에 있는 것만 있다.
+import { FIND_PHONEBOOK, SHOW_PHONE_NUMBER } from '@pickle/agent';
 import { and, eq, inArray } from 'drizzle-orm';
 import { tool, type ToolSet } from 'ai';
 import type { Redis } from 'ioredis';
@@ -16,7 +17,7 @@ export const HANG_UP = 'hang_up';
 export const CALL_TASK_TOOLS: readonly string[] = [...COMPUTER_TOOL_NAMES, ASK_PERMISSION, REQUEST_ACCESS, REQUEST_CARD];
 
 /** 통화에 있는 도구의 전부. 새로 생기는 도구는 여기에 더하기 전에는 통화에 없다. */
-export const CALL_ALLOWED_TOOLS: readonly string[] = [...CALL_TASK_TOOLS, PHONE_CALL_TOOL, STOP_CALL_TASK, HANG_UP, OPEN_SCREEN];
+export const CALL_ALLOWED_TOOLS: readonly string[] = [...CALL_TASK_TOOLS, PHONE_CALL_TOOL, STOP_CALL_TASK, HANG_UP, OPEN_SCREEN, FIND_PHONEBOOK, SHOW_PHONE_NUMBER];
 
 export const allowedInCall = (tools: ToolSet): ToolSet => Object.fromEntries(Object.entries(tools).filter(([name]) => CALL_ALLOWED_TOOLS.includes(name)));
 

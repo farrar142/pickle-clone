@@ -5,15 +5,17 @@ import { devices, phoneCalls, phonebookDeleted, phonebookEntries, phonebookSyncs
 import {
   closePhoneAction,
   lockPhoneAction,
-  openPhonebookText,
+  mergePhonebook,
+  openPhonebookPerson,
   phonebookDeletedHash,
-  phonebookDigits,
   publishEnvelope,
+  samePersonKey,
   sealPhonebookText,
   type Envelope,
   type PhonebookField,
   type PhonebookNumber,
   type PhonebookNumbers,
+  type PhonebookPerson as Person,
 } from '@pickle/events';
 import type { AppContext } from '../app.js';
 import { requireAuth } from '../auth.js';
@@ -53,30 +55,8 @@ function cleanNumbers(v: unknown): PhonebookNumber[] {
   return out;
 }
 
-interface Person {
-  id: string;
-  name: string;
-  numbers: PhonebookNumbers;
-  alias: string | null;
-  deviceId: string | null;
-}
-
-/** 이름과 번호가 같으면 한 사람이다. */
-const sameKey = (p: Person) => JSON.stringify([p.name, [...new Set(p.numbers.items.map((n) => phonebookDigits(n.number)))].sort()]);
-
-/** 같은 사람을 하나로. 직접 추가한 것의 id 를 앞세운다. */
-function merged(people: Person[]) {
-  const by = new Map<string, Person>();
-  for (const p of people) {
-    const k = sameKey(p);
-    const had = by.get(k);
-    if (!had) by.set(k, p);
-    else by.set(k, { ...(had.deviceId !== null && p.deviceId === null ? p : had), alias: had.alias ?? p.alias });
-  }
-  return [...by.values()]
-    .sort((a, b) => a.name.localeCompare(b.name, 'ko'))
-    .map((p) => ({ id: p.id, name: p.name, numbers: p.numbers.items, alias: p.alias, source: p.deviceId === null ? ('manual' as const) : ('device' as const) }));
-}
+const view = (people: Person[]) =>
+  mergePhonebook(people).map((p) => ({ id: p.id, name: p.name, numbers: p.numbers.items, alias: p.alias, source: p.deviceId === null ? ('manual' as const) : ('device' as const) }));
 
 type Handler = (req: FastifyRequest, reply: FastifyReply, userId: string, sessionId: string) => Promise<unknown>;
 
@@ -103,14 +83,7 @@ export function registerPhonebookRoutes(app: FastifyInstance, ctx: AppContext): 
     });
 
   const seal = (userId: string, field: PhonebookField, text: string) => sealPhonebookText({ secret, userId, field, text });
-  const open = (userId: string, field: PhonebookField, sealed: string) => openPhonebookText({ secret, userId, field, sealed });
-  const person = (row: typeof phonebookEntries.$inferSelect): Person => ({
-    id: row.id,
-    name: open(row.userId, 'name', row.name),
-    numbers: JSON.parse(open(row.userId, 'numbers', row.numbers)) as PhonebookNumbers,
-    alias: row.alias === null ? null : open(row.userId, 'alias', row.alias),
-    deviceId: row.deviceId,
-  });
+  const person = (row: typeof phonebookEntries.$inferSelect): Person => openPhonebookPerson(secret, row);
   const hashes = (userId: string, name: string, numbers: PhonebookNumber[]) =>
     numbers.map((n) => phonebookDeletedHash({ secret, userId, name, number: n.number }));
 
@@ -186,7 +159,7 @@ export function registerPhonebookRoutes(app: FastifyInstance, ctx: AppContext): 
         syncedAt: synced.find((s) => s.deviceId === deviceId)?.endedAt?.toISOString() ?? null,
         current: deviceId === me?.deviceId,
       })),
-      items: merged(people),
+      items: view(people),
     };
   });
 
@@ -195,7 +168,7 @@ export function registerPhonebookRoutes(app: FastifyInstance, ctx: AppContext): 
     const ids = typeof query === 'string' ? query.split(',').filter((id) => UUID.test(id)).slice(0, MAX_IDS) : [];
     const rows = ids.length ? await db.select().from(phonebookEntries).where(and(eq(phonebookEntries.userId, userId), inArray(phonebookEntries.id, ids))) : [];
     // 카드가 가리킨 항목마다 하나씩 — 합치지 않는다.
-    return { items: rows.map(person).flatMap((p) => merged([p])) };
+    return { items: rows.map(person).flatMap((p) => view([p])) };
   });
 
   route('POST', '/v1/phonebook/syncs', async (req, _reply, userId, sessionId) => {
@@ -381,7 +354,7 @@ export function registerPhonebookRoutes(app: FastifyInstance, ctx: AppContext): 
   route('DELETE', '/v1/phonebook/entries/:id', async (req, reply, userId) => {
     const envs = await locked(userId, async (tx) => {
       const one = await owned(tx, userId, (req.params as { id: string }).id);
-      const same = (await all(tx, userId)).filter((p) => sameKey(p) === sameKey(one));
+      const same = (await all(tx, userId)).filter((p) => samePersonKey(p) === samePersonKey(one));
       await tx
         .insert(phonebookDeleted)
         .values(hashes(userId, one.name, one.numbers.items).map((hash) => ({ userId, hash })))

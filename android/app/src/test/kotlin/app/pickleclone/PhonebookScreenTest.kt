@@ -7,6 +7,8 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import app.pickleclone.designsystem.PickleTheme
+import app.pickleclone.interpreter.parseBundle
+import app.pickleclone.interpreter.toValue
 import app.pickleclone.protocol.ApiResult
 import app.pickleclone.protocol.ChatState
 import app.pickleclone.protocol.DeviceContact
@@ -20,6 +22,12 @@ import app.pickleclone.ui.peer.ContactsUi
 import app.pickleclone.ui.peer.LocalContacts
 import app.pickleclone.ui.peer.PhonebookPlatform
 import app.pickleclone.ui.peer.PhonebookUi
+import app.pickleclone.ui.proactive.ProactiveCard
+import app.pickleclone.ui.proactive.proactiveCardFor
+import kotlinx.serialization.json.add
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -78,6 +86,27 @@ class PhonebookScreenTest {
 
     private fun tap(text: String) = rule.onNodeWithText(text).performClick()
     private fun scrollTap(text: String) = rule.onNodeWithText(text).performScrollTo().performClick()
+
+    @Test
+    fun 번호_카드는_식별자로_이름과_번호를_받아_보인다() {
+        val ui = ContactsUi(FakeContacts(), "https://pickle.example.test", phonebook = PhonebookUi(book, FakePhone(PhonebookAccess.None)))
+        val bundle = parseBundle(java.io.File(System.getProperty("pickle.fixtures"), "bundles/phone-numbers-card.bundle.json").readText())!!
+        val state = buildJsonObject {
+            put("title", "전화번호")
+            putJsonArray("entryIds") { add("e1") }
+        }.toValue()
+        rule.setContent {
+            PickleTheme {
+                CompositionLocalProvider(LocalContacts provides ui) {
+                    proactiveCardFor("phone-numbers-card")!!(ProactiveCard(bundle, state, "2026-01-01T00:00:00.000Z") { true })
+                }
+            }
+        }
+        rule.waitForIdle()
+        rule.onNodeWithText("엄마").assertExists()
+        rule.onNodeWithText("휴대전화 01000000000").assertExists()
+        rule.onNodeWithText("직접 추가").assertExists()
+    }
 
     @Test
     fun 동의하고_허락하면_불러온다() {

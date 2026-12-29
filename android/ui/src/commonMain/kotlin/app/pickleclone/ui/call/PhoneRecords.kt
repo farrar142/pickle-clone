@@ -426,6 +426,8 @@ private fun RealCallInfo(call: PhoneCall, rows: List<PhoneInfo>) {
             }
         } else if (source?.kind == "user") {
             Text(stringResource(Res.string.phone_number_typed), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        } else if (source?.kind == "phonebook") {
+            source.title?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         }
         if (call.status == "scheduled") localOf(call.scheduledAt.orEmpty())?.let {
             Text(stringResource(Res.string.phone_scheduled_at, it.monthDayTime()), style = MaterialTheme.typography.bodyLarge)

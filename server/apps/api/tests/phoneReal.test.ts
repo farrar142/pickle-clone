@@ -181,6 +181,18 @@ describe('실제 전화 API', () => {
     await unblockPhoneNumber(h.t.db, from!.numberHash!);
   });
 
+  it('연락처 번호로 건 전화는 다시 걸기에 번호를 옮기지 않는다', async () => {
+    const me = await user(DAY);
+    const [from] = await h.t.db
+      .insert(phoneCalls)
+      .values({ userId: me.id, practice: false, kind: 'ask', label: '민수', purpose: '약속 확인', number: '01098765432', numberSource: 'phonebook', sourceTitle: '휴대폰 주소록', status: 'completed', result: { outcome: 'voicemail', agreed: 'unclear' } })
+      .returning();
+    expect((await me.call('GET', `/v1/phone-calls/${from!.id}`)).json().redialBlocked).toBe('번호를 적어 주세요.');
+    expect((await me.call('POST', `/v1/phone-calls/${from!.id}/redial`)).statusCode).toBe(409);
+    expect(await h.t.db.select().from(phoneCalls).where(eq(phoneCalls.userId, me.id))).toHaveLength(1);
+    expect(await h.t.db.select().from(cards).where(eq(cards.userId, me.id))).toHaveLength(0);
+  });
+
   /** 끝난 전화에 남은 질문 카드. */
   const question = async (userId: string, askedAt: number) => {
     const [p] = await h.t.db

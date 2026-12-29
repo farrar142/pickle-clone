@@ -52,6 +52,7 @@ import {
   phoneToday,
   phoneShareDefault,
 } from '@pickle/protocol';
+import { notInPhonebookText, phonebookSource, pickPhonebookNumber, whichNumberText, type PickedNumber } from '../base/phonebook.js';
 import { ITEMS_MAX } from './realRules.js';
 import { scheduleCall, WHEN_ERROR, whenOf } from './scheduledCall.js';
 import type { StoredCall } from '../schedule/storedCall.js';
@@ -68,6 +69,10 @@ export const LOOKING_TEXT = '번호를 찾아볼게요. 찾으면 카드를 올�
 export const NOT_FOUND_TEXT = '번호를 찾지 못했어요. 번호를 적어 주시면 걸게요.';
 export const NO_COMPUTER_TEXT = '지금은 번호를 찾을 수 없어요. 번호를 적어 주시면 걸게요.';
 export const ASK_NUMBER_TEXT = '번호를 채팅에 글로 적어 주시면 걸게요.';
+export const NOT_IN_PHONEBOOK_TEXT = '연락처에서 찾지 못했어요. 번호를 적어 주시면 걸게요.';
+export const WHICH_NUMBER_TEXT = '어느 번호로 걸까요?';
+/** 연락처의 번호는 다시 걸기에 옮기지 않는다(명세 15 §6.3). */
+export const RETYPE_NUMBER_TEXT = '번호를 적어 주세요.';
 
 export const REAL_GUIDE = [
   '사용자가 전화해 달라고 하면 phone_call 을 부른다. 실제로 걸리는 전화이고, 카드의 「걸기」를 눌러야 걸린다. 채팅의 「응」으로는 걸리지 않는다. 방금 올려 아직 열려 있는 카드가 있을 때만 버튼을 눌러 달라고 말하고, 걸었거나 「안 걸기」를 누른 뒤의 새 부탁·다시 해 달라는 말에는 phone_call 을 불러 새로 올린다.',
@@ -83,6 +88,10 @@ export const REAL_GUIDE = [
   '결과를 보고 다른 곳에 이어 걸기는 할 수 없다. 그렇게 말하고 첫 곳의 카드만 올린다. 걸기로 한 전화의 취소와 끊기는 전화 기록 화면에서 한다고 안내하고 새 카드를 만들지 않는다.',
   '확정되지 않은 결과를 예약됐다고 말하지 않는다. 문자는 보낼 수 없다.',
 ].join(' ');
+
+const PERSONAL_RULE = '개인의 번호를 모르면 부르지 말고 번호를 적어 달라고 한다.';
+/** 번호 연락처가 있으면 개인의 번호를 거기서 먼저 찾는다. */
+export const realGuide = (phonebook: boolean): string => (phonebook ? REAL_GUIDE.replace(PERSONAL_RULE, '개인의 번호는 find_phonebook 으로 먼저 찾고, 없으면 적어 달라고 한다.') : REAL_GUIDE);
 
 export const LOOKUP_GUIDE = [
   '이 작업은 전화번호를 찾아 `propose_phone_call` 로 확인 카드를 올리는 일입니다. 직접 걸지 않습니다. 그 가게·기관의 공식 페이지나 지도에서 찾고, 같은 이름의 지점이 여럿이면 어느 곳인지 묻습니다. 010 번호는 올리지 않습니다.',
@@ -101,7 +110,10 @@ interface FoundNumber {
   source: PhoneNumberSource;
   sourceUrl: string | null;
   sourceTitle: string | null;
+  phonebookEntryId?: string | null;
 }
+
+const fromPhonebook = (picked: PickedNumber, number: string): FoundNumber => ({ number, source: 'phonebook', sourceUrl: null, sourceTitle: phonebookSource(picked.person), phonebookEntryId: picked.person.id });
 
 function line(v: unknown, max: number): string {
   const s = typeof v === 'string' ? maskPhoneNumbers(v).replace(/\s+/g, ' ').trim() : '';
@@ -413,7 +425,7 @@ async function bookingName(deps: FeatureDeps, userId: string, label: string, ter
 }
 
 export function realPhoneTools(opts: CallFeatureOptions) {
-  const { settings, computer } = opts;
+  const { settings, computer, phonebookKey } = opts;
   const sip = settings.phoneSip;
   if (settings.phoneLine !== 'sip' || !sip) return null;
   const config: RealPhoneConfig = { sip, plan: settings.phonePlan };
@@ -469,7 +481,7 @@ export function realPhoneTools(opts: CallFeatureOptions) {
         .values({
           userId, practice: false, contactId: contact?.id ?? null, fromCallId, status: 'awaiting_approval', createdAt: now,
           kind: v.kind, label: v.label, purpose: v.purpose, terms: v.terms, existing: v.existing, disclose: v.disclose, leaveNumber: v.leaveNumber, shareNumber: v.shareNumber,
-          number, numberSource: found.source, numberHash: phoneNumberHash(number, sip!.numberHashKey), sourceUrl: found.sourceUrl, sourceTitle: found.sourceTitle,
+          number, numberSource: found.source, numberHash: phoneNumberHash(number, sip!.numberHashKey), sourceUrl: found.sourceUrl, sourceTitle: found.sourceTitle, phonebookEntryId: found.phonebookEntryId ?? null,
         })
         .returning({ id: phoneCalls.id });
       envs.push(...(await insertRealPhoneCallCard(tx, { userId, phoneCallId: phone!.id, taskId, now, warning: await shortMinutesWarning(tx, config.plan, now) })));
@@ -554,6 +566,16 @@ export function realPhoneTools(opts: CallFeatureOptions) {
       return { call, ok: false, text: rejectionText(checked.bad), fallback: '전화를 준비하지 못했어요. 누구에게 어떤 용건인지 다시 말해 주세요.' };
     }
     const { number, previous, ...values } = checked.call;
+    // 적어 준 번호가 연락처보다 앞선다.
+    const input = call.input as { phonebookId?: unknown; numberIndex?: unknown };
+    let picked: PickedNumber | null = null;
+    if (phonebookKey && input.phonebookId && !number) {
+      const got = await pickPhonebookNumber(deps.db, phonebookKey, ctx.userId, input.phonebookId, input.numberIndex);
+      if ('missing' in got) return { call, ok: false, text: notInPhonebookText, fallback: NOT_IN_PHONEBOOK_TEXT };
+      if ('which' in got) return { call, ok: false, text: whichNumberText(got.which), fallback: WHICH_NUMBER_TEXT };
+      picked = got;
+      values.label = contactName(got.person.name) || values.label;
+    }
     if (passedDates(values.terms, values.existing, deps.now()) !== 'none') {
       return { call, ok: false, text: `terms·existing 의 날짜가 지났다. 오늘은 ${phoneToday(deps.now())} 다. 사용자가 말한 때의 가장 가까운 앞날로 다시 부르고, 알 수 없으면 묻는다.`, fallback: PHONE_PAST_DATE_TEXT };
     }
@@ -577,13 +599,20 @@ export function realPhoneTools(opts: CallFeatureOptions) {
         return { call, ok: false, text: 'number 는 사용자가 채팅에 글로 적은 번호가 아니다. 가게·기관이면 number 를 빼고 다시 부르고, 개인이면 번호를 적어 달라고 한다.', fallback: ASK_NUMBER_TEXT };
       }
       found = { number: rule.number, source: 'user', sourceUrl: null, sourceTitle: null };
-    } else if (previous) {
+    } else if (previous && !picked) {
       const [old] = /^[0-9a-f-]{36}$/i.test(previous)
         ? await deps.db.select().from(phoneCalls).where(and(eq(phoneCalls.id, previous), eq(phoneCalls.userId, ctx.userId), eq(phoneCalls.practice, false))).limit(1)
         : [];
       if (!old) return { call, ok: false, text: 'previous 인 전화가 없다. previous 를 빼고 다시 부른다.', fallback: ASK_NUMBER_TEXT };
+      if (old.numberSource === 'phonebook') return say(RETYPE_NUMBER_TEXT);
       // 번호가 지워졌으면 다시 찾는다.
       if (old.number && old.numberSource) found = { number: old.number, source: old.numberSource, sourceUrl: old.sourceUrl, sourceTitle: old.sourceTitle };
+    }
+
+    if (picked) {
+      const rule = checkPhoneNumber(picked.number, 'phonebook', sip!.number);
+      if (!rule.ok) return say(phoneBlockedText(rule.reason, rule.number));
+      found = fromPhonebook(picked, rule.number);
     }
 
     const refused = await contentRefusal(deps, ctx.userId, values);
@@ -594,7 +623,7 @@ export function realPhoneTools(opts: CallFeatureOptions) {
         rule: when,
         label: values.label,
         purpose: values.purpose,
-        call: { practice: false, values: { ...values }, ...(number && found ? { number: found.number } : previous ? { previous } : {}) },
+        call: { practice: false, values: { ...values }, ...(picked ? { phonebook: { id: picked.person.id, index: picked.index } } : number && found ? { number: found.number } : previous ? { previous } : {}) },
         button: '걸기',
         post: !inCall,
       });
@@ -610,7 +639,13 @@ export function realPhoneTools(opts: CallFeatureOptions) {
     let found: FoundNumber | null = stored.number ? { number: stored.number, source: 'user', sourceUrl: null, sourceTitle: null } : null;
     if (stored.previous) {
       const [old] = await deps.db.select().from(phoneCalls).where(and(eq(phoneCalls.id, stored.previous), eq(phoneCalls.userId, userId), eq(phoneCalls.practice, false))).limit(1);
+      if (old?.numberSource === 'phonebook') return RETYPE_NUMBER_TEXT;
       if (old?.number && old.numberSource) found = { number: old.number, source: old.numberSource, sourceUrl: old.sourceUrl, sourceTitle: old.sourceTitle };
+    }
+    if (stored.phonebook) {
+      const got = phonebookKey ? await pickPhonebookNumber(deps.db, phonebookKey, userId, stored.phonebook.id, stored.phonebook.index) : null;
+      if (!got || !('number' in got)) return NOT_IN_PHONEBOOK_TEXT;
+      found = fromPhonebook(got, got.number);
     }
     return found ? (await card(deps, userId, values, found, null, true)).text : startLookup(deps, { userId, userText: '', messageId: null }, values, null, true);
   }
@@ -646,8 +681,8 @@ export function realPhoneTools(opts: CallFeatureOptions) {
     fire,
     async chatTools(deps: FeatureDeps, ctx: ChatToolContext, inCall: { callId: string } | null): Promise<ChatTools> {
       return {
-        tools: realPhoneCallToolSet(),
-        guides: [REAL_GUIDE],
+        tools: realPhoneCallToolSet({ phonebook: !!phonebookKey }),
+        guides: [realGuide(!!phonebookKey)],
         connected: { phone: true },
         run: async (requests: AgentCall[]) => {
           const out: ChatToolResult[] = [];

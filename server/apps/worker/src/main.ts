@@ -21,6 +21,7 @@ import { closeOrphanCodeWaits, closeOrphanTakeovers, closeStaleTasks, recoverInt
 import { loadWorkerConfig } from '@pickle/core/base/config.js';
 import { silenceTracing } from './run/graph/run.js';
 import { isPcUser } from './pc/pc.js';
+import { phonebookFeature } from '@pickle/core/base/phonebookFeature.js';
 import { callFeatures } from '@pickle/core/phone/features.js';
 import { recoverSetups } from './setup.js';
 import { shutdown } from './shutdown.js';
@@ -79,8 +80,10 @@ const calls = loadCallSettings(process.env);
 if (calls.phoneInvalid.length > 0) console.warn(`[phone] 회선 값이 빠졌거나 틀려 전화를 끕니다: ${calls.phoneInvalid.join(', ')}`);
 // 자동화는 연결과 같은 배포에만 올린다. 끈 채로도 올려야 안 끝난 실행을 닫는다(명세 11 §14).
 const automations = connect.enabled ? [automationFeature({ enabled: process.env.AUTOMATIONS_ENABLED === '1', watchers: FEATURES.flatMap((f) => f.watchers ?? []) })] : [];
+// 번호 연락처는 연결·통화와 따로 켠다(명세 15 §6).
+const phonebookKey = process.env.PHONEBOOK_KEY?.trim() || undefined;
 // 목록은 예약·자동화 뒤에 둔다: 같은 응답에서 만들고 지운 것이 담긴다.
-const featureList = [...(connect.enabled ? [...FEATURES, ...automations, scheduledListFeature] : []), ...(calls.enabled ? callFeatures({ settings: calls, queues, computer: !!launcher }) : [])];
+const featureList = [...(connect.enabled ? [...FEATURES, ...automations, scheduledListFeature] : []), ...(phonebookKey ? [phonebookFeature(phonebookKey)] : []), ...(calls.enabled ? callFeatures({ settings: calls, queues, computer: !!launcher, ...(phonebookKey ? { phonebookKey } : {}) }) : [])];
 const features: Features | undefined = featureList.length > 0
   ? { list: featureList, deps: { db: handle.db, redis, now: () => new Date(), router, push, connect, queues, ...(vault ? { vault } : {}) } }
   : undefined;

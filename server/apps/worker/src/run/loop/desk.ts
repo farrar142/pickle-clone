@@ -55,7 +55,7 @@ export async function openDesk(deps: TaskDeps, taskId: string, resumeRequestId: 
   const push = deps.push ?? noopPush;
 
   const d = {
-    deps, db, redis, now, task, card, taskId, userId, handoff, peer, router, provider, screen, stallMs, judgeWaitMs, push, runId, pcMode, request, resume, resumeRequestId, busy,
+    deps, db, redis, now, task, card, taskId, userId, handoff, peer, outside: !!origin?.outside, router, provider, screen, stallMs, judgeWaitMs, push, runId, pcMode, request, resume, resumeRequestId, busy,
     maxSteps: deps.maxSteps ?? DEFAULT_MAX_STEPS,
     heading: runId ? `${(origin ? automationHeading : runHeading)(task.title ?? '작업')}\n` : '',
     fromAutomation: origin ? { automationId: origin.automationId } : {},
