@@ -6,11 +6,6 @@ import { bearer, createHarness, newSession, type Harness, type Session } from '.
 const UNBUILT = [
   // D
   'DELETE /v1/me',
-
-  // E
-
-  // H
-  'POST /v1/reports',
 ];
 
 let h: Harness;

@@ -51,6 +51,21 @@ describe('WebSocket 알림', () => {
     await push.sendTaskDone(p);
     expect(sent).toHaveLength(1);
   });
+
+  it('「모든 알림」을 끄면 어느 것도 보내지 않고, 진행 중 알림을 지우는 것만 보낸다', async () => {
+    const userId = await newSettingUser(e);
+    const sent: Array<{ payload: { data: { type: string; ended?: string } } }> = [];
+    const redis = { publish: async (_: string, raw: string) => sent.push(JSON.parse(raw)) } as never;
+    const push = createPush(e.t.db, {}, redis);
+    await e.t.db.update(users).set({ notifyAll: false }).where(eq(users.id, userId));
+    await push.sendTaskDone({ userId, taskId: 't', cardId: 'c', title: '제목', ok: true, summary: '끝' });
+    await push.sendPermissionRequest({ userId, requestId: 'r', taskId: 't', cardId: 'c', title: '할까요?' });
+    await push.sendPeer!({ userId, errandId: 'e', cardId: '', kind: 'result', title: '제목', body: '본문' });
+    await push.sendNotice!(userId, { type: 'briefing', title: '브리핑' });
+    expect(sent).toHaveLength(0);
+    await push.sendNotice!(userId, { type: 'phone_live', phoneCallId: 'p', title: '통화', ended: '1' });
+    expect(sent.map((m) => m.payload.data.ended)).toEqual(['1']);
+  });
 });
 
 describe('FCM 발송(가짜 fetch)', () => {

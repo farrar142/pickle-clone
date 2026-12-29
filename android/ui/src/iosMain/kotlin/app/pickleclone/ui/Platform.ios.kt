@@ -6,10 +6,13 @@ import platform.Foundation.NSLocale
 import platform.Foundation.countryCode
 import platform.Foundation.currentLocale
 import platform.Foundation.localizedStringForCountryCode
+import platform.UIKit.UIDevice
 import platform.posix.CLOCK_MONOTONIC_RAW
 import platform.posix.clock_gettime_nsec_np
 
 internal actual fun elapsedMillis(): Long = (clock_gettime_nsec_np(CLOCK_MONOTONIC_RAW.toUInt()) / 1_000_000u).toLong()
+
+internal actual fun osName(): String = UIDevice.currentDevice.let { "${it.systemName} ${it.systemVersion}" }
 
 internal actual fun Modifier.excludeSideGestures(edge: Float): Modifier = this
 

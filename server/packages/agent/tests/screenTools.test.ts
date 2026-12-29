@@ -10,7 +10,7 @@ describe('open_screen 의 화면', () => {
     expect(targets(true)).toContain('feedback');
     expect(targets(false)).not.toContain('feedback');
     expect(targets(true)).toContain('search');
-    expect(targets(true)).not.toContain('report');
+    expect(targets(true)).toContain('report');
     expect(targets(true)).toContain('history');
   });
 

@@ -85,10 +85,13 @@ class PickleApi(
         get("v1/me", accessToken) { WireJson.decodeFromString<MeResponse>(it) }
 
     /** null 인 칸은 그대로 둔다. */
-    suspend fun saveNotificationSettings(accessToken: String, taskDone: Boolean? = null, peer: Boolean? = null): ApiResult<NotificationSettings> =
-        put("v1/settings/notifications", WireJson.encodeToString(NotificationSettings(taskDone, peer)), accessToken) {
+    suspend fun saveNotificationSettings(accessToken: String, taskDone: Boolean? = null, peer: Boolean? = null, all: Boolean? = null): ApiResult<NotificationSettings> =
+        put("v1/settings/notifications", WireJson.encodeToString(NotificationSettings(taskDone, peer, all)), accessToken) {
             WireJson.decodeFromString<NotificationSettings>(it)
         }
+
+    suspend fun sendReport(accessToken: String, report: ReportRequest): ApiResult<Unit> =
+        post("v1/reports", WireJson.encodeToString(report), accessToken) { }
 
     suspend fun agreeTerms(accessToken: String, version: String): ApiResult<StepResponse> =
         post("v1/onboarding/terms", WireJson.encodeToString(TermsRequest(version)), accessToken) { WireJson.decodeFromString<StepResponse>(it) }

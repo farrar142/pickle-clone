@@ -1,3 +1,4 @@
+import { APP_FACTS } from './appFacts.js';
 import { TRANSCRIPT_MARK } from '@pickle/protocol';
 import { CARD_GUIDE, type RunningTask } from './cards.js';
 import { autonomyLines, strictAutonomy } from './autonomy.js';
@@ -143,6 +144,7 @@ export function buildSystemPrompt(ctx: PromptContext): string {
   );
   if (ctx.call) lines.push(...CALL_GUIDES);
   if (ctx.settingTools) lines.push(SETTING_GUIDE);
+  if (ctx.settingTools || ctx.call) lines.push(...APP_FACTS);
   if (ctx.peer) lines.push(...peerLines(ctx.peer));
   lines.push(...appointmentLines(ctx.appointments ?? []));
   lines.push(...(ctx.guides ?? []));
