@@ -27,7 +27,7 @@
 	<key>NSCameraUsageDescription</key>
 	<string>PC 연결과 연락처 추가에 쓸 QR 코드를 찍어요.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
-	<string>공유한 사진·영상을 사진 앱에 저장해요.</string>
+	<string>고른 사진·영상을 사진 앱에 저장해요.</string>
 	<key>NSFaceIDUsageDescription</key>
 	<string>결제 수단과 비밀 정보를 열 때 본인인지 확인해요.</string>
 	<key>PickleServerURL</key>

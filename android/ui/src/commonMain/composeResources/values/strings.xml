@@ -962,7 +962,13 @@
     <string name="attach_open_failed">파일을 열지 못했어요</string>
     <string name="artifact_delete">지우기</string>
     <string name="artifact_delete_title">%1$s 을(를) 지울까요?</string>
-    <string name="artifact_delete_message">되돌릴 수 없어요. 대화의 이름 줄, 피클이 답에 옮겨 적은 내용, 그것으로 만든 기억과 결과 문서는 남아요.</string>
+    <string name="artifact_delete_message">되돌릴 수 없어요. 대화의 이름 줄, 통화 기록, 피클이 답에 옮겨 적은 내용, 그것으로 만든 기억과 결과 문서는 남아요.</string>
+    <string name="artifact_open">열기</string>
+    <string name="artifact_copy">복사</string>
+    <string name="artifact_show_in_chat">채팅에서 보기</string>
+    <string name="artifact_save_device">휴대폰에 저장</string>
+    <string name="artifact_copied">복사했어요</string>
+    <string name="artifact_copy_failed">복사하지 못했어요</string>
     <string name="artifact_delete_failed">지우지 못했어요. 연결을 확인해 주세요</string>
     <string name="artifact_save_failed">저장하지 못했어요</string>
     <string name="artifact_saved">저장했어요</string>

@@ -252,7 +252,10 @@ fun ChatHomeScreen(
                         ChatTab(pickleName, state, draft, { draft = it }, onSend, onChoose, onRetry, cards.copy(onOpenArtifact = archiveActions.onOpen, screens = screens, onOpenScreen = openScreen, onOpenSearch = { search = it }), focusCardId, onCardFocused, onLoadOlder, onProfile = if (ready.schedules) ({ profile = true }) else null, startCall = startCall.takeIf { callsEnabled }, banner = { CollapsedCallCard() }, bubbleExtras = { ChatBubbleExtras(it) }, onSearch = find?.let { { search = "" } }, window = window, onInvite = contactsUi?.let { { inviting = true } }, onConversations = talks?.let { { conversations = true } })
                     }
                 }
-                MainTab.Archive -> ArchiveTab(archive, archiveActions)
+                MainTab.Archive -> ArchiveTab(archive, archiveActions) { seq ->
+                    tab = MainTab.Chat
+                    window.onOpen(seq)
+                }
                 MainTab.Explore -> if (ready.explore) ExploreTab(tab.label, pickleName ?: appName(), onOpenChat = { tab = MainTab.Chat }) else EmptyState(tab.label, Res.string.empty_explore)
                 MainTab.Contacts -> {
                     // 「부탁하기」: 내 말로 바로 보내고 채팅을 연다. 입력창의 글은 그대로다.
@@ -404,9 +407,11 @@ fun HomeScreen(pickleName: String?, chat: app.pickleclone.protocol.ChatEngine, a
             is ApiResult.NetworkError -> Unit
         }
     }
+    val archiveActions = rememberArchiveActions(archive)
+    androidx.compose.runtime.LaunchedEffect(chat, archiveActions) { chat.deletedArtifacts.collect { archiveActions.onForgetExports() } }
     val windowActions = remember(chat) { ChatWindowActions(chat::openWindow, chat::loadWindowOlder, chat::loadWindowNewer, chat::closeWindow) }
     val dictation = LocalDictation.current
     CompositionLocalProvider(LocalTransferSignals provides transferSignals, LocalAttachments provides attachments) {
-        ChatHomeScreen(pickleName, state, onSend = askingNotificationOnFirstSend { chat.send(it, attachments.tray.take(), dictation?.marks?.spansForSending(it).orEmpty()) }, onChoose = chat::choose, onSignOut = onSignOut, onRetry = chat::retry, archive = list, viewer = viewer, archiveActions = rememberArchiveActions(archive), cards = rememberCardsUi(state, bundles).copy(onAnswerPermission = chat::answerPermission, vault = vault, takeover = takeoverActions, peer = peer), chatRequests = chatRequests, loadDevices = loadDevices, focusCardId = focusCardId, onCardFocused = onCardFocused, notifications = notifications, permission = permission, onLoadOlder = chat::loadOlder, find = chat.takeIf { searchServed }, window = windowActions)
+        ChatHomeScreen(pickleName, state, onSend = askingNotificationOnFirstSend { chat.send(it, attachments.tray.take(), dictation?.marks?.spansForSending(it).orEmpty()) }, onChoose = chat::choose, onSignOut = onSignOut, onRetry = chat::retry, archive = list, viewer = viewer, archiveActions = archiveActions, cards = rememberCardsUi(state, bundles).copy(onAnswerPermission = chat::answerPermission, vault = vault, takeover = takeoverActions, peer = peer), chatRequests = chatRequests, loadDevices = loadDevices, focusCardId = focusCardId, onCardFocused = onCardFocused, notifications = notifications, permission = permission, onLoadOlder = chat::loadOlder, find = chat.takeIf { searchServed }, window = windowActions)
     }
 }

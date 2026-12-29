@@ -63,6 +63,7 @@ import app.pickleclone.ui.proactive.ProactiveCard
 import app.pickleclone.ui.proactive.proactiveCardFor
 import app.pickleclone.ui.resources.Res
 import app.pickleclone.ui.resources.artifact_kind_md
+import app.pickleclone.ui.resources.attach_deleted
 import app.pickleclone.ui.resources.card_band_permission
 import app.pickleclone.ui.resources.peer_check
 import app.pickleclone.ui.resources.peer_detail
@@ -385,23 +386,24 @@ internal fun FileRow(item: ChatItem, onOpen: (String, String?) -> Unit) {
     val mime = (item.body["mime"] as? JsonPrimitive)?.content ?: "text/markdown"
     val size = (item.body["size"] as? JsonPrimitive)?.content?.toLongOrNull() ?: 0L
     val kind = if (mime.startsWith("text/markdown") || name.endsWith(".md", ignoreCase = true)) stringResource(Res.string.artifact_kind_md) else mime
+    val deleted = (item.body["deleted"] as? JsonPrimitive)?.content == "true"
     Row(
         Modifier
             .fillMaxWidth()
             .background(PickleTheme.colors.surfaceRaised, PickleTheme.shapes.card)
             .border(PickleTheme.sizes.divider, MaterialTheme.colorScheme.outlineVariant, PickleTheme.shapes.card)
-            .clickable(role = Role.Button) { onOpen(id, name) }
+            .clickable(enabled = !deleted, role = Role.Button) { onOpen(id, name) }
             .padding(PickleTheme.spacing.cardPadding),
         horizontalArrangement = Arrangement.spacedBy(PickleTheme.spacing.md),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         FileBadge(mime)
         Column(Modifier.weight(1f)) {
-            FileName(name, MaterialTheme.typography.titleSmall)
-            Text("$kind · ${formatBytes(size)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            FileName(if (deleted) stringResource(Res.string.attach_deleted) else name, MaterialTheme.typography.titleSmall)
+            Text(if (deleted) name else "$kind · ${formatBytes(size)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         // 누를 수 있는 줄은 오른쪽 chevron(디자인 시스템).
-        Icon(
+        if (!deleted) Icon(
             painterResource(PickleIcons.ChevronRight),
             contentDescription = null,
             tint = MaterialTheme.colorScheme.onSurfaceVariant,
