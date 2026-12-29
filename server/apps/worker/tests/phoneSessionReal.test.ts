@@ -1453,3 +1453,22 @@ describe('되풀이와 인사', () => {
     await running;
   });
 });
+
+describe('고를 것이 없는 물음', () => {
+  const asksOther = () => tool('ask_owner', { question: '다른 날짜나 시간으로 다시 잡을까요?' });
+  const OTHER = '혹시 가능한 다른 날짜나 시간이 있을까요?';
+
+  it.each(['진료 잡기', '진료 잡기. 안 되면 다른 시간을 물어봐 주세요'])('제안이 없으면 주인에게 묻지 않고 가게에 한 번 묻고, 없다고 하면 끝낸다(%s)', async (purpose) => {
+    const c = await setup({ row: { purpose }, model: (last) => (/마감|없어요/.test(last) ? asksOther() : textReply(OPENING)) });
+    const { running } = await c.greeted();
+    await c.say('네');
+    await c.waitLine(OPENING);
+    await c.say('그날은 자리가 마감됐어요');
+    await c.waitLine(OTHER);
+    await c.say('다른 때도 없어요');
+    await running;
+    expect(await e.t.db.select().from(phoneQuestions).where(eq(phoneQuestions.phoneCallId, c.phoneCallId))).toEqual([]);
+    expect((await c.said()).filter((l) => l === `pickle:${OTHER}`)).toHaveLength(1);
+    expect(await c.read()).toMatchObject({ status: 'completed', result: { outcome: 'not_done', agreed: 'no' } });
+  });
+});

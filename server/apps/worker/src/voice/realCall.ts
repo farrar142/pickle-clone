@@ -66,6 +66,7 @@ import {
   koreaDate,
   hasAnnounceMarker,
   hasMenuMarker,
+  asksOtherTimeOnly,
   asksQuestion,
   isAside,
   isBackchannel,
@@ -102,6 +103,7 @@ export const REFUSED_TEXT = '알겠습니다. 다시 전화드리지 않을게�
 export const IDENTITY_TEXT = '본인이 직접 연락드리도록 전할게요. 감사합니다.';
 export const SORRY_TEXT = '죄송합니다, 다시 연락드릴게요.';
 export const REAL_BYE_TEXT = '감사합니다. 안녕히 계세요.';
+export const OTHER_TIME_TEXT = '혹시 가능한 다른 날짜나 시간이 있을까요?';
 export const whoText = (ownerName: string) => `${ownerName} 님 대신 전화드린 AI 비서예요.`;
 /** 카드의 답이 이 글이면 상대의 제안을 병합한 값이 조건이 된다(명세 14 §8.5). */
 export const AGREE_ANSWER = '그렇게 해요';
@@ -291,7 +293,7 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
   const fixed = new Set<string>([
     // 첫 문장과 신분을 밝히는 말은 서버 틀에 주인 호칭만 든다. 모델 검사가 막으면 첫 마디를 못 한다.
     realGreeting(ownerName), whoText(ownerName),
-    HELLO_CHECK_TEXT, SAY_AGAIN_TEXT, HOLD_TEXT, TIME_UP_TEXT, REAL_CHECK_TEXT, REAL_WAIT_TEXT, REAL_LATER_TEXT, REAL_BYE_TEXT,
+    HELLO_CHECK_TEXT, SAY_AGAIN_TEXT, HOLD_TEXT, TIME_UP_TEXT, REAL_CHECK_TEXT, REAL_WAIT_TEXT, REAL_LATER_TEXT, REAL_BYE_TEXT, OTHER_TIME_TEXT,
     REFUSED_TEXT, IDENTITY_TEXT, BLOCKED_TEXT,
   ]);
 
@@ -653,6 +655,8 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
   let holdAcked = false;
   let asked = 0;
   let refusedLine = false;
+  /** 다른 때가 있는지 가게에 이미 물었다. */
+  let askedOtherTime = false;
   /** 지금 회선이 사람이 아니다: 모델이 자동 안내·음성 사서함이라고 했거나(`said`), 정하지 않았는데 안내 낱말이 있다(`marked`). */
   let machine: false | 'said' | 'marked' = false;
   /** 모델이 통화를 끝내며 낸 값. 마무리 말 중에 끝나도 이 결과가 남는다. */
@@ -882,7 +886,14 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
     }
     if (callOf(calls, ASK_OWNER)) {
       const input = inputOf(calls, ASK_OWNER);
-      return askOwner(cleanQuestion(String(input.question ?? '')), parseValues(input.proposed ?? {}, todayDate));
+      const text = cleanQuestion(String(input.question ?? ''));
+      const proposed = parseValues(input.proposed ?? {}, todayDate);
+      if (!asksOtherTimeOnly(kind, text, terms, proposed, transcript.findLast((l) => l.speaker === 'other')?.text ?? '')) return askOwner(text, proposed);
+      if (askedOtherTime) return finish({ outcome: 'not_done', agreed: 'no' }, false);
+      askedOtherTime = true;
+      // 모델이 같은 차례에 가게에 이미 물었으면 겹쳐 묻지 않는다.
+      if (!(turn.spoke && asksQuestion(transcript.findLast((l) => l.speaker === 'pickle')?.text ?? ''))) await speak(OTHER_TIME_TEXT);
+      return;
     }
     if (callOf(calls, CONFIRM_BACK)) {
       const values = parseValues(inputOf(calls, CONFIRM_BACK), todayDate);

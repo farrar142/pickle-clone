@@ -13,6 +13,9 @@ const AGREED_ASK = '답을 들었어요';
 const GREETED_END = '통화 내용은 글로 남아요.';
 const HEARD_MAX = 200;
 const CLOSING = /^(?:(?:네|예) )*(?:(?:감사합니다|고맙습니다|안녕히 ?(?:계세요|가세요)|들어가세요|수고하세요|수고하셨습니다)(?: |$))+$/;
+/** 「네」「네 맞아요」처럼 맞장구만 있는 말. */
+const AFFIRM = /^(?:(?:네|예|넵|아|음|어|응|맞아|맞아요|맞습니다|그래요|그렇습니다|그럼요)(?: |$))+$/;
+const bare = (t: string) => t.replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 
 export interface RealResultInput {
   label: string;
@@ -39,9 +42,11 @@ function answerWords(p: RealResultInput): string {
     .slice(greetedAt(said) + 1)
     .filter((l) => l.speaker === 'other')
     .map((l) => l.text.trim())
-    .filter((t) => !(isBackchannel(t) || isHello(t, p.label) || asksToWait(t) || asksWho(t) || isTransfer(t) || CLOSING.test(t.replace(/[^\p{L}\p{N}]+/gu, ' ').trim())))
+    .filter((t) => !(isBackchannel(t) || isHello(t, p.label) || asksToWait(t) || asksWho(t) || isTransfer(t) || CLOSING.test(bare(t))))
     .map(maskNumberLike);
-  const all = [...words.join(' ')];
+  // 내용 있는 답이 있으면 맞장구만 한 말은 뺀다.
+  const content = words.filter((t) => !AFFIRM.test(bare(t)));
+  const all = [...(content.length ? content : words).join(' ')];
   if (all.length === 0) return '';
   return `상대: 「${all.length > HEARD_MAX ? `${all.slice(0, HEARD_MAX).join('')}…` : all.join('')}」`;
 }
