@@ -1647,6 +1647,38 @@ describe('물은 것의 답', () => {
     await running;
   });
 
+  it('보류한 뒤의 승낙에도 모델 없이 되읽는다', async () => {
+    const opening = '혹시 오후 3시에 자리가 있을까요?';
+    const c = await setup({ opening });
+    const { running } = await c.greeted();
+    await c.say('네, 말씀하세요');
+    await c.waitLine(opening);
+    await c.say('아 잠시만요');
+    await c.waitLine(HOLD_TEXT);
+    await c.say('네, 가능합니다');
+    await c.waitLine(READ_BACK);
+    expect(c.seen).toHaveLength(0);
+    await c.leave();
+    await running;
+  });
+
+  it('보류 사이에 다른 말이 있었으면 승낙은 모델이 본다', async () => {
+    const opening = '혹시 오후 3시에 자리가 있을까요?';
+    const c = await setup({ opening });
+    const { running } = await c.greeted();
+    await c.say('네, 말씀하세요');
+    await c.waitLine(opening);
+    await c.say('창가는 안 돼요');
+    await c.waitLine('네.');
+    await c.say('잠시만요');
+    await c.waitLine(HOLD_TEXT);
+    const before = c.seen.length;
+    await c.say('네, 가능합니다');
+    while (c.seen.length === before) await new Promise((resolve) => setImmediate(resolve));
+    await c.leave();
+    await running;
+  });
+
   it.each([
     ['네, 근데 창가는 안 돼요', BOOK, OPENING],
     ['4시는 가능합니다', BOOK, OPENING],
