@@ -173,6 +173,18 @@ class ChatEngineTest {
     }
 
     @Test
+    fun 기기_요청_이벤트를_흘린다() = wait {
+        val got = java.util.concurrent.LinkedBlockingQueue<String>()
+        val job = scope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) { engine.deviceRequests.collect { got.put("${it.requestId} ${it.deviceId} ${it.kind}") } }
+        engine.start()
+        val c = transport.next()
+        c.hello(0)
+        c.say("""{"type":"device.request","ts":"t","payload":{"requestId":"q1","deviceId":"d1","kind":"calendar.read","params":{}}}""")
+        assertEquals("q1 d1 calendar.read", got.poll(5, java.util.concurrent.TimeUnit.SECONDS))
+        job.cancel()
+    }
+
+    @Test
     fun 연락처와_용건_이벤트를_흘린다() = wait {
         history = """{"messages":[],"lastEventId":5}"""
         val got = java.util.concurrent.LinkedBlockingQueue<String>()
