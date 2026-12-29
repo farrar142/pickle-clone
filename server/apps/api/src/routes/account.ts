@@ -42,11 +42,13 @@ export function registerAccountRoutes(app: FastifyInstance, ctx: AppContext): vo
         const zone = zoneOf(req, u!.timezone);
 
         const birthDate = body.birthDate === undefined ? u!.birthDate : cleanBirthDate(body.birthDate, now(), zone);
-        const nextCountry = country ?? u!.country;
+        let nextCountry = country ?? u!.country;
         if (birthDate !== u!.birthDate || nextCountry !== u!.country) {
           if (birthLocked(u!.birthDate, u!.country, now(), u!.timezone)) throw new ApiError(403, 'birth_locked', '생년월일과 사용 국가를 바꿀 수 없어요. 잘못 넣었으면 의견 보내기로 알려 주세요.');
           if (birthDate) assertOldEnough(birthDate, countryOf(nextCountry, zone), now(), zone);
         }
+        // 생년월일을 저장할 때 사용 국가도 함께 저장한다.
+        if (birthDate !== u!.birthDate) nextCountry = countryOf(nextCountry, zone);
 
         if (pickleId !== undefined && pickleId !== p!.contactId) {
           if (limiter.hit(userId) !== null) throw new ApiError(429, 'rate_limited', '시도가 너무 많아요. 잠시 뒤에 다시 해 주세요.');

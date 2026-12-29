@@ -1,10 +1,11 @@
 package app.pickleclone.ui
 
-import app.pickleclone.ui.basics.rememberHistoryServed
-import app.pickleclone.ui.basics.TaskNav
-import app.pickleclone.ui.basics.TaskDetailScreen
-import app.pickleclone.ui.basics.LocalTaskNav
 import app.pickleclone.designsystem.OverlayScreen
+import app.pickleclone.ui.basics.LocalTaskNav
+import app.pickleclone.ui.basics.TaskDetailScreen
+import app.pickleclone.ui.basics.TaskNav
+import app.pickleclone.ui.basics.rememberHistoryServed
+import app.pickleclone.ui.dictation.LocalDictation
 import app.pickleclone.ui.basics.ConversationsScreen
 import app.pickleclone.ui.peer.AskPickle
 import app.pickleclone.ui.peer.LocalAskPickle
@@ -177,6 +178,7 @@ fun ChatHomeScreen(
         }
     }
     val historyServed = rememberHistoryServed()
+    var contactsStartId by remember { mutableStateOf<String?>(null) }
     val feedbackEmail = LocalFeedbackEmail.current
     // 검색 화면에 채워 둘 낱말. null 이면 닫혀 있다.
     var search by rememberSaveable { mutableStateOf<String?>(null) }
@@ -211,7 +213,7 @@ fun ChatHomeScreen(
     val display = LocalDisplay.current
     val accountProfile = LocalAccountProfile.current != null
     val screens = buildSet {
-        if (LocalContacts.current != null) addAll(listOf(AppScreen.Contacts, AppScreen.ContactAdd, AppScreen.Invite))
+        if (LocalContacts.current != null) addAll(listOf(AppScreen.Contacts, AppScreen.ContactAdd, AppScreen.Invite, AppScreen.Contact, AppScreen.Sharing))
         if (NotYet.Notifications !in LocalNotYet.current) add(AppScreen.Notifications)
         if (display != null) add(AppScreen.Display)
         if (feedbackEmail != null) add(AppScreen.Feedback)
@@ -220,15 +222,20 @@ fun ChatHomeScreen(
         if (find != null) add(AppScreen.Search)
         if (talks != null) add(AppScreen.Conversations)
     }
-    val openScreen: (AppScreen) -> Unit = { screen ->
+    val openScreen: (AppScreen, String?) -> Unit = { screen, contactId ->
         when (screen) {
             AppScreen.Conversations -> conversations = true
-            AppScreen.Contacts, AppScreen.ContactAdd, AppScreen.Invite -> {
+            AppScreen.Contacts, AppScreen.ContactAdd, AppScreen.Invite, AppScreen.Contact -> {
                 contactsStart = screen
+                contactsStartId = contactId
                 tab = MainTab.Contacts
             }
             AppScreen.Account -> {
                 myStart = MY_ACCOUNT_PAGE
+                tab = MainTab.My
+            }
+            AppScreen.Sharing -> {
+                myStart = MY_SHARING_PAGE
                 tab = MainTab.My
             }
             AppScreen.Pickle -> profile = true
@@ -275,7 +282,9 @@ fun ChatHomeScreen(
                 // 통화 걸기의 권한 런처는 채팅 탭에서만 산다. 다른 탭에 있는 동안 온 결과로 통화를 시작하지 않는다.
                 MainTab.Chat -> {
                     val startCall = rememberStartCall()
-                    ChatTab(pickleName, state, draft, { draft = it }, onSend, onChoose, onRetry, cards.copy(onOpenArtifact = archiveActions.onOpen, screens = screens, onOpenScreen = openScreen, onOpenSearch = { search = it }, onOpenTask = openTaskCard), resultFocus ?: focusCardId, { if (resultFocus != null) resultFocus = null else onCardFocused() }, onLoadOlder, onProfile = if (ready.schedules) ({ profile = true }) else null, startCall = startCall.takeIf { callsEnabled }, banner = { CollapsedCallCard() }, bubbleExtras = { ChatBubbleExtras(it) }, onSearch = find?.let { { search = "" } }, window = window, onInvite = contactsUi?.let { { inviting = true } }, onConversations = talks?.let { { conversations = true } })
+                    CompositionLocalProvider(LocalOpenConnections provides { myStart = CONNECTIONS_PAGE; tab = MainTab.My }) {
+                        ChatTab(pickleName, state, draft, { draft = it }, onSend, onChoose, onRetry, cards.copy(onOpenArtifact = archiveActions.onOpen, screens = screens, onOpenScreen = openScreen, onOpenSearch = { search = it }, onOpenTask = openTaskCard), resultFocus ?: focusCardId, { if (resultFocus != null) resultFocus = null else onCardFocused() }, onLoadOlder, onProfile = if (ready.schedules) ({ profile = true }) else null, startCall = startCall.takeIf { callsEnabled }, banner = { CollapsedCallCard() }, bubbleExtras = { ChatBubbleExtras(it) }, onSearch = find?.let { { search = "" } }, window = window, onInvite = contactsUi?.let { { inviting = true } }, onConversations = talks?.let { { conversations = true } })
+                    }
                 }
                 MainTab.Archive -> ArchiveTab(archive, archiveActions)
                 MainTab.Explore -> if (ready.explore) ExploreTab(tab.label, pickleName ?: appName(), onOpenChat = { tab = MainTab.Chat }) else EmptyState(tab.label, Res.string.empty_explore)
@@ -286,7 +295,7 @@ fun ChatHomeScreen(
                         tab = MainTab.Chat
                         window.onClose()
                     }
-                    CompositionLocalProvider(LocalLeaveGuard provides leaveGuard, LocalAskPickle provides ask) { ContactsTab(tab.label, contactsStart, onStarted = { contactsStart = null }) }
+                    CompositionLocalProvider(LocalLeaveGuard provides leaveGuard, LocalAskPickle provides ask) { ContactsTab(tab.label, contactsStart, contactsStartId, onStarted = { contactsStart = null }) }
                 }
                 MainTab.My -> MyTab(onSignOut, loadDevices, notifications, pickleName ?: appName(), permission, vault = cards.vault, onTalk = {
                     if (draft.isBlank()) draft = example
@@ -415,7 +424,7 @@ private fun ChatBubbleExtras(item: ChatItem) {
 
 /** 엔진의 상태를 [ChatHomeScreen] 에 잇는다. */
 @Composable
-fun HomeScreen(pickleName: String?, chat: app.pickleclone.protocol.ChatEngine, archive: ArchiveEngine, bundles: app.pickleclone.protocol.BundleStore, chatRequests: Int = 0, loadDevices: suspend () -> List<app.pickleclone.protocol.LoggedInDevice>?, focusCardId: String? = null, onCardFocused: () -> Unit = {}, notifications: NotificationSetting = NotificationSetting(), permission: PermissionUi = PermissionUi(), vault: Vault? = null, takeovers: app.pickleclone.live.Takeovers, peer: PeerCardActions = PeerCardActions(), onSignOut: () -> Unit) {
+fun HomeScreen(pickleName: String?, chat: app.pickleclone.protocol.ChatEngine, attachments: AttachmentUi, archive: ArchiveEngine, bundles: app.pickleclone.protocol.BundleStore, chatRequests: Int = 0, loadDevices: suspend () -> List<app.pickleclone.protocol.LoggedInDevice>?, focusCardId: String? = null, onCardFocused: () -> Unit = {}, notifications: NotificationSetting = NotificationSetting(), permission: PermissionUi = PermissionUi(), vault: Vault? = null, takeovers: app.pickleclone.live.Takeovers, peer: PeerCardActions = PeerCardActions(), onSignOut: () -> Unit) {
     val state by chat.state.collectAsState()
     val list by archive.state.collectAsState()
     val viewer by archive.viewer.collectAsState()
@@ -441,7 +450,8 @@ fun HomeScreen(pickleName: String?, chat: app.pickleclone.protocol.ChatEngine, a
         }
     }
     val windowActions = remember(chat) { ChatWindowActions(chat::openWindow, chat::loadWindowOlder, chat::loadWindowNewer, chat::closeWindow) }
-    CompositionLocalProvider(LocalTransferSignals provides transferSignals) {
-        ChatHomeScreen(pickleName, state, onSend = askingNotificationOnFirstSend(chat::send), onChoose = chat::choose, onSignOut = onSignOut, onRetry = chat::retry, archive = list, viewer = viewer, archiveActions = rememberArchiveActions(archive), cards = rememberCardsUi(state, bundles).copy(onAnswerPermission = chat::answerPermission, vault = vault, takeover = takeoverActions, peer = peer), chatRequests = chatRequests, loadDevices = loadDevices, focusCardId = focusCardId, onCardFocused = onCardFocused, notifications = notifications, permission = permission, onLoadOlder = chat::loadOlder, find = chat.takeIf { searchServed }, window = windowActions)
+    val dictation = LocalDictation.current
+    CompositionLocalProvider(LocalTransferSignals provides transferSignals, LocalAttachments provides attachments) {
+        ChatHomeScreen(pickleName, state, onSend = askingNotificationOnFirstSend { chat.send(it, attachments.tray.take(), dictation?.marks?.spansForSending(it).orEmpty()) }, onChoose = chat::choose, onSignOut = onSignOut, onRetry = chat::retry, archive = list, viewer = viewer, archiveActions = rememberArchiveActions(archive), cards = rememberCardsUi(state, bundles).copy(onAnswerPermission = chat::answerPermission, vault = vault, takeover = takeoverActions, peer = peer), chatRequests = chatRequests, loadDevices = loadDevices, focusCardId = focusCardId, onCardFocused = onCardFocused, notifications = notifications, permission = permission, onLoadOlder = chat::loadOlder, find = chat.takeIf { searchServed }, window = windowActions)
     }
 }

@@ -15,6 +15,8 @@ data class ArchiveState(
     /** 처음 목록을 받았다(그 전에는 「비었어요」를 보이지 않는다). */
     val loaded: Boolean = false,
     val error: Boolean = false,
+    /** 마지막으로 누른 지우기가 안 됐다(오프라인 포함). */
+    val deleteFailed: Boolean = false,
 ) {
     /** 화면에 그리는 순서: 최신 묶음이 위, 한 작업에서 나온 문서끼리는 쓴 순서(1편이 위)(S16). */
     val shown: List<Artifact> get() = seriesInWriteOrder(items)
@@ -85,6 +87,25 @@ class ArchiveEngine(
         _state.value = _state.value.let { s -> if (s.items.any { it.id == a.id }) s else s.copy(items = listOf(a) + s.items) }
     }
 
+    /** `artifact.deleted` 또는 이 기기의 지우기: 목록과 열린 시트에서 뺀다. */
+    fun onDeleted(artifactId: String) {
+        val s = _state.value
+        if (s.items.any { it.id == artifactId }) {
+            _state.value = s.copy(items = s.items.filterNot { it.id == artifactId })
+            cache.save(_state.value.items.take(CACHED_ITEMS))
+        }
+        if (_viewer.value?.artifactId == artifactId) _viewer.value = null
+    }
+
+    /** 지운다. 되돌릴 수 없어 화면이 먼저 확인받는다. 서버에 닿지 못하면 그대로 둔다. */
+    fun delete(artifactId: String) {
+        _state.value = _state.value.copy(deleteFailed = false)
+        scope.launch {
+            if (sessions.authorized { api.deleteArtifact(it, artifactId) } is ApiResult.Ok) onDeleted(artifactId)
+            else _state.value = _state.value.copy(deleteFailed = true)
+        }
+    }
+
     /** md 보기 시트를 연다. 목록에 없는 id(채팅 파일 카드)면 메타를 따로 받는다. */
     fun open(artifactId: String, nameHint: String? = null) {
         val known = _state.value.items.firstOrNull { it.id == artifactId }
@@ -109,6 +130,9 @@ class ArchiveEngine(
 
     /** 원본 md. 저장·공유가 쓴다. 실패하면 null. */
     suspend fun download(artifactId: String): ByteArray? = (sessions.authorized { api.artifactDownload(it, artifactId) } as? ApiResult.Ok)?.value
+
+    /** 원본을 [path] 파일로 흘려 받는다. 큰 첨부의 저장·공유가 쓴다. */
+    suspend fun downloadTo(artifactId: String, path: String): Boolean = sessions.authorized { api.downloadToFile(it, artifactId, path) } is ApiResult.Ok
 
     /** 로그아웃: 다른 계정에 남지 않게 비운다. */
     fun clear() {
@@ -145,6 +169,8 @@ class ArchiveEngine(
         }
     }
 }
+
+private const val CACHED_ITEMS = 50
 
 /** 보관함 첫 쪽의 기기 보관. */
 interface ArchiveCache {

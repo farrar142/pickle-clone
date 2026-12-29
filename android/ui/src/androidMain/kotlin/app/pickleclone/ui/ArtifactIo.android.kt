@@ -28,12 +28,12 @@ import org.jetbrains.compose.resources.getString
 
 private const val MD_MIME = "text/markdown"
 
-/** 공유할 파일을 캐시 `shared/` 에 쓴다. 이름은 경로 없이 마지막 조각만(서버가 이미 정리했지만 한 번 더). */
-internal fun writeShareFile(context: Context, name: String, bytes: ByteArray): File {
+/** 내보낼 파일 자리를 캐시 `shared/` 에 만든다. 이름은 경로 없이 마지막 조각만(서버가 이미 정리했지만 한 번 더). */
+internal fun shareFile(context: Context, name: String): File {
     val dir = File(context.cacheDir, "shared").apply { mkdirs() }
     // 지난 공유 파일은 지운다(캐시에 쌓이지 않게).
     dir.listFiles()?.forEach { it.delete() }
-    return File(dir, File(name).name.ifBlank { "document.md" }).also { it.writeBytes(bytes) }
+    return File(dir, File(name).name.takeUnless { it.isBlank() || it == "." || it == ".." } ?: "document.md")
 }
 
 /** 저장 창의 형식을 그 파일의 것으로 한다 — md 가 아닌 파일 이름에 `.md` 가 붙지 않게. */
@@ -54,9 +54,15 @@ actual fun rememberArchiveActions(archive: ArchiveEngine): ArchiveActions {
         saving = null
         if (uri == null || a == null) return@rememberLauncherForActivityResult
         scope.launch {
-            val ok = archive.download(a.id)?.let { bytes ->
-                runCatching { withContext(Dispatchers.IO) { context.contentResolver.openOutputStream(uri)?.use { it.write(bytes) } != null } }.getOrDefault(false)
-            } ?: false
+            // 큰 첨부를 메모리에 올리지 않고 임시 파일을 거쳐 옮긴다.
+            val temp = File.createTempFile("save", null, context.cacheDir)
+            val ok = try {
+                archive.downloadTo(a.id, temp.absolutePath) && withContext(Dispatchers.IO) {
+                    runCatching { context.contentResolver.openOutputStream(uri)?.use { out -> temp.inputStream().use { it.copyTo(out) } } != null }.getOrDefault(false)
+                }
+            } finally {
+                temp.delete()
+            }
             toast(if (ok) Res.string.artifact_saved else Res.string.artifact_save_failed)
         }
     }
@@ -72,12 +78,11 @@ actual fun rememberArchiveActions(archive: ArchiveEngine): ArchiveActions {
             },
             onShare = { a ->
                 scope.launch {
-                    val bytes = archive.download(a.id)
-                    if (bytes == null) {
+                    val file = withContext(Dispatchers.IO) { shareFile(context, a.name) }
+                    if (!archive.downloadTo(a.id, file.absolutePath)) {
                         toast(Res.string.artifact_failed)
                         return@launch
                     }
-                    val file = withContext(Dispatchers.IO) { writeShareFile(context, a.name, bytes) }
                     val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
                     val send = Intent(Intent.ACTION_SEND).apply {
                         type = a.mime
@@ -88,6 +93,7 @@ actual fun rememberArchiveActions(archive: ArchiveEngine): ArchiveActions {
                 }
             },
             onOpenLink = openLink,
+            onDelete = { archive.delete(it.id) },
         )
     }
 }

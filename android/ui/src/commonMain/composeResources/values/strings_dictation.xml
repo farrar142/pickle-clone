@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="dictation_start">받아쓰기</string>
+    <string name="dictation_stop">중지</string>
+    <string name="dictation_cancel">취소</string>
+    <string name="dictation_preparing">준비하는 중</string>
+    <string name="dictation_listening">듣고 있어요</string>
+    <string name="dictation_transcribing">받아 적는 중</string>
+    <string name="dictation_no_speech">말소리를 알아듣지 못했어요</string>
+    <string name="dictation_unavailable">이 휴대폰에서는 받아쓰기를 쓸 수 없어요</string>
+    <string name="dictation_say_again">다시 말해 주세요</string>
+    <string name="dictation_mic_denied">마이크를 허용해야 받아쓸 수 있어요</string>
+    <string name="dictation_open_settings">설정 열기</string>
+    <string name="dictation_notice">말한 소리는 글로 바꾸려고 서버와 음성 인식을 지나요. 휴대폰의 음성 인식을 쓸 때는 소리가 제조사 서버로 갈 수 있어요.</string>
+    <string name="dictation_notice_ok">확인</string>
+</resources>

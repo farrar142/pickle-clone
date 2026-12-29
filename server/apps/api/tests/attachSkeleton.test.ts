@@ -1,21 +1,8 @@
-import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { bearer, createHarness, newSession, type Harness, type Session } from './helpers.js';
-import { TestWs } from './wsClient.js';
 
 /** 명세 15 의 아직 만들지 않은 길. 단위를 만들 때 자기 묶음을 지운다. */
 const UNBUILT = [
-  // A1
-  'GET /v1/attachments/policy',
-  'POST /v1/attachments',
-  'PUT /v1/attachments/x/thumbnail',
-  'GET /v1/attachments/x/thumbnail',
-  'DELETE /v1/artifacts/x',
-
-  // D
-  'POST /v1/dictation/session',
-  'POST /v1/dictation',
-
   // C
   'POST /v1/device-requests/x',
 
@@ -43,12 +30,4 @@ describe('아직 만들지 않은 기능', () => {
     }
   });
 
-  it('첨부가 든 말은 글만 보내지 않고 거절한다', async () => {
-    await h.app.listen({ host: '127.0.0.1', port: 0 });
-    const addr = h.app.server.address();
-    const c = await TestWs.connect(`ws://127.0.0.1:${typeof addr === 'object' && addr ? addr.port : 0}/v1/ws`, s.accessToken);
-    await c.waitForFrame('hello');
-    c.send('message.send', { clientId: randomUUID(), text: '이거 봐', attachments: ['x'] });
-    expect((await c.waitClosed()).code).toBe(1008);
-  });
 });

@@ -2,6 +2,7 @@ package app.pickleclone.storage
 
 import android.content.Context
 import android.content.SharedPreferences
+import app.pickleclone.protocol.MessageAttachment
 import app.pickleclone.protocol.OutboxEntry
 import app.pickleclone.protocol.OutboxStore
 import org.json.JSONArray
@@ -22,7 +23,7 @@ class SharedPrefsOutboxStore(
         val sealed = prefs.getString(KEY, null) ?: return emptyList()
         return try {
             val arr = JSONArray(box.open(sealed) ?: return clearAndEmpty())
-            List(arr.length()) { i -> arr.getJSONObject(i).let { OutboxEntry(it.getString("clientId"), it.getString("text"), it.optString("requestId").ifEmpty { null }) } }
+            List(arr.length()) { i -> arr.getJSONObject(i).let { OutboxEntry(it.getString("clientId"), it.getString("text"), it.optString("requestId").ifEmpty { null }, readAttachments(it)) } }
         } catch (_: Exception) {
             clearAndEmpty()
         }
@@ -33,8 +34,17 @@ class SharedPrefsOutboxStore(
             prefs.edit().remove(KEY).apply()
             return
         }
-        val arr = JSONArray().apply { entries.forEach { put(JSONObject().put("clientId", it.clientId).put("text", it.text).putOpt("requestId", it.requestId)) } }
+        val arr = JSONArray().apply { entries.forEach { put(JSONObject().put("clientId", it.clientId).put("text", it.text).putOpt("requestId", it.requestId).putOpt("attachments", writeAttachments(it.attachments))) } }
         prefs.edit().putString(KEY, box.seal(arr.toString())).apply()
+    }
+
+    private fun readAttachments(entry: JSONObject): List<MessageAttachment> {
+        val arr = entry.optJSONArray("attachments") ?: return emptyList()
+        return List(arr.length()) { i -> arr.getJSONObject(i).let { MessageAttachment(it.getString("artifactId"), it.getString("name"), it.getString("mime"), it.getLong("size")) } }
+    }
+
+    private fun writeAttachments(list: List<MessageAttachment>): JSONArray? = if (list.isEmpty()) null else JSONArray().apply {
+        list.forEach { put(JSONObject().put("artifactId", it.artifactId).put("name", it.name).put("mime", it.mime).put("size", it.size)) }
     }
 
     private fun clearAndEmpty(): List<OutboxEntry> {

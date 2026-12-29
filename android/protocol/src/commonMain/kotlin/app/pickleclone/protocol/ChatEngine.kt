@@ -32,10 +32,13 @@ data class ChatItem(
     val pending: Boolean = false,
     /** 서버가 받지 않았다. 눌러서 다시 보낸다. */
     val failed: Boolean = false,
+    /** 보낸 첨부가 서버에서 사라졌다. 다시 골라야 한다. */
+    val attachmentsMissing: Boolean = false,
     /** 서버가 적은 시각(ISO 8601). 보내는 중인 말은 비어 있다. */
     val createdAt: String = "",
 ) {
     val text: String? get() = (body["text"] as? JsonPrimitive)?.content
+    val attachments: List<MessageAttachment> get() = if (role == "user") attachmentsOf(body) else emptyList()
     /** `kind: card` 의 카드 id·번들 참조(`task-card@1`). */
     val cardId: String? get() = if (kind == "card") (body["cardId"] as? JsonPrimitive)?.content else null
     val bundleRef: String? get() = if (kind == "card") (body["bundleRef"] as? JsonPrimitive)?.content else null
@@ -154,6 +157,11 @@ class ChatEngine(
     /** 서버가 보관함에 파일을 더했다(`artifact.created`). 번호로 중복은 이미 걸렀다. */
     val artifacts: SharedFlow<Artifact> = _artifacts.asSharedFlow()
 
+    private val _deletedArtifacts = MutableSharedFlow<String>(extraBufferCapacity = 16)
+
+    /** 보관함 항목이 지워졌다(`artifact.deleted`). 값은 첨부·문서 id. */
+    val deletedArtifacts: SharedFlow<String> = _deletedArtifacts.asSharedFlow()
+
     private val _autonomy = MutableSharedFlow<String>(extraBufferCapacity = 16)
 
     /** 자율 수준이 바뀌었다(`autonomy.changed`). 값은 `pickles.autonomy` 의 저장값. */
@@ -197,7 +205,7 @@ class ChatEngine(
 
         data class Reconnect(val gen: Int) : Msg
 
-        data class Send(val text: String) : Msg
+        data class Send(val text: String, val attachments: List<MessageAttachment>, val dictated: List<DictatedSpan>) : Msg
 
         data class Retry(val clientId: String) : Msg
 
@@ -249,7 +257,10 @@ class ChatEngine(
     /** 목록을 다시 받기 전 기다림을 [resume] 이 끊는다. */
     private val wake = Channel<Unit>(Channel.CONFLATED)
     private var tokenInUse: String? = null
-    private val outbox = LinkedHashMap<String, String>() // clientId → text (보낸 순서)
+    private val outbox = LinkedHashMap<String, OutboxEntry>() // clientId → 말 (보낸 순서)
+
+    /** 받아쓴 구간. 메모리에만 있어 앱을 다시 켜고 보내는 말에는 없다. */
+    private val dictation = mutableMapOf<String, List<DictatedSpan>>()
     private val pendingChoices = LinkedHashMap<String, String>() // messageId → choiceId
     private val unconfirmed = LinkedHashSet<String>() // 버튼을 눌렀고 아직 카드가 answered 가 안 된 requestId. 답 자체는 두지 않는다.
     private val awaitingReply = HashSet<String>() // 지금 연결로 보냈고 서버가 아직 아무 말도 없는 requestId
@@ -280,9 +291,10 @@ class ChatEngine(
     }
 
     /** 말을 보낸다. 연결이 없으면 보관했다가 붙은 뒤 같은 `clientId` 로 다시 보낸다. */
-    fun send(text: String) {
+    /** [dictated] 는 앞뒤 빈칸을 뗀 [text] 에서 받아쓴 구간이다. */
+    fun send(text: String, attachments: List<MessageAttachment> = emptyList(), dictated: List<DictatedSpan> = emptyList()) {
         val t = text.trim()
-        if (t.isNotEmpty()) inbox.trySend(Msg.Send(t))
+        if (t.isNotEmpty() || attachments.isNotEmpty()) inbox.trySend(Msg.Send(t, attachments, dictated))
     }
 
     /** 서버가 받지 않은 말을 다시 보낸다. */
@@ -385,20 +397,21 @@ class ChatEngine(
                 is Msg.Reconnect -> if (m.gen == gen) connect()
                 is Msg.Send -> {
                     closeWindowNow() // 옛 구간에서 보낸 말은 최신 구간으로 간 뒤 보낸다.
-                    val id = newClientId()
-                    outbox[id] = m.text
+                    val entry = OutboxEntry(newClientId(), m.text, attachments = m.attachments)
+                    outbox[entry.clientId] = entry
+                    if (m.dictated.isNotEmpty()) dictation[entry.clientId] = m.dictated
                     persistOutbox()
-                    if (hello) conn?.send(ClientMessages.send(id, m.text))
-                    update { it.copy(items = it.items + ChatItem("c:$id", null, id, "user", "text", JsonObject(mapOf("text" to JsonPrimitive(m.text))), null, pending = true)) }
+                    if (hello) conn?.send(entry.frame())
+                    update { it.copy(items = it.items + entry.toItem()) }
                 }
                 is Msg.Retry -> {
-                    val item = _state.value.items.firstOrNull { it.clientId == m.clientId && it.failed }
+                    val item = _state.value.items.firstOrNull { it.clientId == m.clientId && it.failed && !it.attachmentsMissing }
                     if (item != null) {
-                        val text = item.text.orEmpty()
-                        outbox[m.clientId] = text
+                        val entry = OutboxEntry(m.clientId, item.text.orEmpty(), attachments = item.attachments)
+                        outbox[m.clientId] = entry
                         persistOutbox()
                         update { s -> s.copy(items = s.items.map { if (it.clientId == m.clientId) it.copy(failed = false, pending = true) else it }) }
-                        if (hello) conn?.send(ClientMessages.send(m.clientId, text))
+                        if (hello) conn?.send(entry.frame())
                     }
                 }
                 is Msg.Choose -> {
@@ -445,7 +458,7 @@ class ChatEngine(
     }
 
     private fun persistOutbox() = outboxStore.save(
-        outbox.map { (id, text) -> OutboxEntry(id, text) } +
+        outbox.values.toList() +
             unconfirmed.map { OutboxEntry("perm:$it", "", it) },
     )
 
@@ -479,9 +492,13 @@ class ChatEngine(
         for (a in answers) unconfirmed += a.requestId!!
         if (answers.isNotEmpty()) update { it.copy(answerFailed = it.answerFailed + unconfirmed) }
         if (saved.isEmpty()) return
-        for (e in saved) outbox[e.clientId] = e.text
-        update { s -> s.copy(items = s.items + saved.map { ChatItem("c:${it.clientId}", null, it.clientId, "user", "text", JsonObject(mapOf("text" to JsonPrimitive(it.text))), null, pending = true) }) }
+        for (e in saved) outbox[e.clientId] = e
+        update { s -> s.copy(items = s.items + saved.map { it.toItem() }) }
     }
+
+    private fun OutboxEntry.frame() = ClientMessages.send(clientId, text, attachments.map { it.artifactId }, dictation[clientId].orEmpty())
+
+    private fun OutboxEntry.toItem() = ChatItem("c:$clientId", null, clientId, "user", "text", userBody(text, attachments), null, pending = true)
 
     /** 기기에 둔 지난 대화를 먼저 그린다(서버 목록이 오면 바뀐다). 연결 번호는 받은 목록으로만 정한다. */
     private fun showCached() {
@@ -747,8 +764,8 @@ class ChatEngine(
             is ServerEvent.PeerChanged -> _peerChanged.tryEmit(ev.errandId)
             is ServerEvent.Proactive -> _proactive.tryEmit(ev)
             is ServerEvent.Push -> _pushes.tryEmit(ev.data)
-            // 보관함과 기기 요청은 만들 때 받는다(명세 15).
-            is ServerEvent.ArtifactDeleted -> Unit
+            is ServerEvent.ArtifactDeleted -> onArtifactDeleted(ev.artifactId)
+            // 기기 요청은 만들 때 받는다(명세 15).
             is ServerEvent.DeviceRequest -> Unit
             is ServerEvent.Unknown -> Unit
         }
@@ -757,7 +774,7 @@ class ChatEngine(
     /** 붙은 뒤 못 보낸 것을 같은 `clientId` 로 다시 보낸다(서버가 중복을 막는다). */
     private fun resendPending() {
         val c = conn ?: return
-        for ((clientId, text) in outbox) c.send(ClientMessages.send(clientId, text))
+        for (entry in outbox.values) c.send(entry.frame())
         // 선택은 서버가 한 번만 받으므로 보낸 뒤에는 잊는다.
         for ((messageId, choiceId) in pendingChoices) c.send(ClientMessages.choose(messageId, choiceId))
         pendingChoices.clear()
@@ -786,7 +803,19 @@ class ChatEngine(
         val id = ev.clientId ?: return
         if (outbox.remove(id) == null) return
         persistOutbox()
-        update { s -> s.copy(items = s.items.map { if (it.clientId == id && it.messageId == null) it.copy(pending = false, failed = true) else it }) }
+        val missing = ev.code == "attachment_missing"
+        update { s -> s.copy(items = s.items.map { if (it.clientId == id && it.messageId == null) it.copy(pending = false, failed = true, attachmentsMissing = missing) else it }) }
+    }
+
+    private fun onArtifactDeleted(id: String) {
+        fun mark(item: ChatItem): ChatItem {
+            val files = item.attachments
+            return if (files.none { it.artifactId == id }) item
+            else item.copy(body = item.body.withAttachments(files.map { if (it.artifactId == id) it.copy(deleted = true) else it }))
+        }
+        update { s -> s.copy(items = s.items.map(::mark), window = s.window?.let { it.copy(items = it.items.map(::mark)) }) }
+        saveCache()
+        _deletedArtifacts.tryEmit(id)
     }
 
     private fun onAck(ev: ServerEvent.MessageAck) {

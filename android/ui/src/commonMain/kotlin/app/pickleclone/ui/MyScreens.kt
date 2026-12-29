@@ -171,6 +171,7 @@ internal val MY_HISTORY_PAGE = MyPage.History.name
 internal val MY_ACCOUNT_PAGE = MyPage.Account.name
 internal val MY_NOTIFICATIONS_PAGE = MyPage.Notifications.name
 internal val MY_DISPLAY_PAGE = MyPage.Display.name
+internal val MY_SHARING_PAGE = MyPage.Sharing.name
 
 internal fun feedbackUri(email: String): String = "mailto:$email"
 
@@ -187,7 +188,7 @@ private val HIDDEN_UNTIL_READY = setOf(MyPage.Never, MyPage.Facts, MyPage.Pcs, M
 private fun needs(page: MyPage): NotYet? = when (page) {
     in VAULT_PAGES -> NotYet.Vault
     MyPage.Notifications -> NotYet.Notifications
-    MyPage.Blocked -> NotYet.Contacts
+    MyPage.Blocked, MyPage.Sharing -> NotYet.Contacts
     else -> null
 }
 
@@ -288,6 +289,7 @@ fun MyTab(
                         if (service.neverItems() is ApiResult.Ok) add(MyPage.Never)
                         if (service.facts() is ApiResult.Ok) add(MyPage.Facts)
                         if (service.blocks() is ApiResult.Ok) add(MyPage.Blocked)
+                        if (service.sharingDefaults() is ApiResult.Ok) add(MyPage.Sharing)
                     }
                 }
             }

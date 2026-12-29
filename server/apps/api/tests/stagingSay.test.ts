@@ -1,7 +1,7 @@
 // `scripts/staging/say.mjs` 를 스텁 api 앞에서 돌린다: 답을 사건으로 끝까지 받고, 만든 것을 지우고, 상한에 걸리면 멈춘다.
 import { spawn } from 'node:child_process';
 import { randomBytes, randomUUID } from 'node:crypto';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -236,11 +236,17 @@ describe('say.mjs', () => {
 
   it('#전화 가 차례를 기다리는 시간은 연결 상한으로 센다', async () => {
     const api = await stub({ lineBusy: true });
-    const { code, out } = await say(api.url, ['연습 전화해 줘', '#전화 바로 승낙'], [], { STAGING_LINE_SECONDS: '600', STAGING_CONNECT_SECONDS: '1' });
+    const { code, out } = await say(api.url, ['연습 전화해 줘', '#전화 바로 승낙'], [], { STAGING_LINE_SECONDS: '600', STAGING_CONNECT_SECONDS: '0.5' });
     api.close();
     expect(out).toContain('안 됨(연결 대기): 끊긴 곳: 서버 — 전화 calling');
     expect(api.calls).toContain('POST /v1/phone-calls/call-1/end');
     expect(code).toBe(1);
+  });
+
+  it('#전화 가 읽는 call.mjs 는 voice 빌드를 시작할 때 읽지 않는다', () => {
+    // 읽는 데 1초 넘게 걸려 `#전화` 를 쓰는 시험마다 붙는다.
+    const source = readFileSync(new URL('./call.mjs', `file://${SCRIPT}`), 'utf8');
+    expect(source).not.toMatch(/^import .*\/apps\/voice\//m);
   });
 
   it('모르는 대본은 시작하기 전에 막는다', async () => {

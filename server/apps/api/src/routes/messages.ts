@@ -1,6 +1,6 @@
-import { and, asc, desc, eq, gt, lt, lte, type SQL } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, inArray, isNotNull, lt, lte, type SQL } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
-import { messages, users } from '@pickle/db';
+import { artifacts, messages, users } from '@pickle/db';
 import { getCardSnapshot, getCardSnapshots, getOpenCards, toWireMessage } from '@pickle/events';
 import { AROUND_EACH, bundleEtag, findBundle, type MessageWindowResponse } from '@pickle/protocol';
 import type { AppContext } from '../app.js';
@@ -13,14 +13,28 @@ const MAX_LIMIT = 100;
 export function registerMessageRoutes(app: FastifyInstance, ctx: AppContext): void {
   const { db, now } = ctx;
 
+  const attached = (m: typeof messages.$inferSelect) => (m.body as { attachments?: Array<{ artifactId: string }> }).attachments ?? [];
+
+  // 지운 첨부는 말풍선에 「지운 파일」로 보인다. 말의 본문은 그대로 두고 내줄 때 표시한다.
+  async function deletedAttachments(userId: string, rows: Array<typeof messages.$inferSelect>): Promise<Set<string>> {
+    const ids = rows.flatMap((m) => attached(m).map((f) => f.artifactId));
+    if (ids.length === 0) return new Set();
+    const found = await db.select({ id: artifacts.id }).from(artifacts).where(and(eq(artifacts.userId, userId), inArray(artifacts.id, ids), isNotNull(artifacts.deletedAt)));
+    return new Set(found.map((r) => r.id));
+  }
+
   // 카드 말풍선에는 지금 상태와 그것이 반영한 이벤트 번호를 붙인다(앱은 그 번호 이하의 패치를 버린다).
   async function toWire(userId: string, rows: Array<typeof messages.$inferSelect>) {
     const cardId = (m: (typeof rows)[number]) => String((m.body as { cardId?: unknown }).cardId);
     const snaps = await getCardSnapshots(db, userId, rows.filter((m) => m.kind === 'card').map(cardId));
+    const gone = await deletedAttachments(userId, rows);
     const wire = rows.map((m) => {
       const w = toWireMessage(m);
       const snap = m.kind === 'card' ? snaps.get(cardId(m)) : undefined;
-      return snap ? { ...w, body: { ...w.body, state: snap.state, eventSeq: snap.eventSeq } } : w;
+      if (snap) return { ...w, body: { ...w.body, state: snap.state, eventSeq: snap.eventSeq } };
+      const files = attached(m);
+      if (!files.some((f) => gone.has(f.artifactId))) return w;
+      return { ...w, body: { ...w.body, attachments: files.map((f) => (gone.has(f.artifactId) ? { ...f, deleted: true } : f)) } };
     });
     return { wire, snaps: [...snaps.values()] };
   }
