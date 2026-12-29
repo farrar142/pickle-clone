@@ -25,6 +25,7 @@ import { joinMarks, NO_MARKS } from '../marks.js';
 import { saidQuotes, type Subject } from '../retried.js';
 import { createAndAnnounce, PENDING_KEEP_MS, sameAutomation, withoutTopics, timeZoneOf, type PendingAutomation } from './made.js';
 import { requestText, saidInterval, saidOnce } from './said.js';
+import { callsLater, LATER_CALL_REFUSAL } from '../contactGate.js';
 import { instructionOf, saidRecently } from '../schedule/tools.js';
 import { QUOTE_MISMATCH_TEXT } from '../settings.js';
 
@@ -159,6 +160,7 @@ async function make(deps: FeatureDeps, ctx: ChatToolContext, call: AgentCall, i:
   if (!found.ok) return found.say ? refuse(deps, ctx, call, `자동화를 만들지 못했어요. ${found.say}`) : fail(found.error);
   let trigger = found.trigger;
   const action: AutomationAction = i.action === 'task' ? 'task' : i.action === 'event_card' && trigger.type === 'mail' ? 'event_card' : 'notify';
+  if (action === 'task' && callsLater(what.text)) return { call, ok: false, ...LATER_CALL_REFUSAL };
   const about = (mine: RegExp, others: RegExp) => requestText(said, i.quotes, mine, others);
   // 금액·본문·간격은 모델이 고른 quotes 가 아니라 그 부탁이 든 말에서 본다.
   const asked = trigger.type === 'mail' ? about(/메일/, OTHER_THAN_MAIL) : trigger.type === 'web' ? about(/https:/, /메일|일정/) : trigger.type === 'calendar' ? about(/일정/, /메일|https:/) : what.text;
@@ -234,6 +236,7 @@ async function runOne(deps: FeatureDeps, ctx: ChatToolContext, call: AgentCall, 
       const what = instructionOf(i.quotes, await saidRecently(deps, ctx));
       if (!what.ok) return fail(what.error);
       if (triggerOf(row).type === 'mail' && row.action === 'task' && NEEDS_MAIL_TEXT.test(what.text)) return fail(NEEDS_MAIL_ERROR);
+      if (row.action === 'task' && callsLater(what.text)) return { call, ok: false, ...LATER_CALL_REFUSAL };
       patch.instruction = what.text;
     }
     if (typeof i.time === 'string') patch.cycle = { time: i.time };

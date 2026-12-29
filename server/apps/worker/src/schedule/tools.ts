@@ -6,6 +6,7 @@ import { briefingLeadMs, DEFAULT_TIME_ZONE, firstNextAt, parseScheduleRule, quot
 import type { ChatToolContext, ChatToolResult, FeatureDeps, WorkerFeature } from '../feature.js';
 import { saidQuotes, type Subject } from '../retried.js';
 import { joinMarks, markUpdate, NO_MARKS } from '../marks.js';
+import { callsLater, LATER_CALL_REFUSAL } from '../contactGate.js';
 import { onlyOneRequest } from '../oneRequest.js';
 import { NOTICE_SENT_TEXT, QUOTE_MISMATCH_TEXT } from '../settings.js';
 
@@ -148,6 +149,8 @@ async function runOne(deps: FeatureDeps, ctx: ChatToolContext, call: AgentCall):
         if (!ctx.userText) return fail(QUOTE_MISMATCH_TEXT);
         const what = instructionOf(i.quotes, await saidRecently(deps, ctx));
         if (!what.ok) return fail(what.error);
+        // 모델이 「전화해」를 빼고 옮겨도, 부탁이 하나뿐인 말은 그 말로 본다.
+        if (callsLater(what.text) || (onlyOneRequest(ctx.userText) && callsLater(ctx.userText))) return { call, ok: false, ...LATER_CALL_REFUSAL };
         return await make(deps, ctx, call, { kind: 'task', madeBy: 'user', instruction: what.text, rule }, timeZone);
       }
       const text = typeof i.text === 'string' ? i.text.replace(/\s+/g, ' ').trim() : '';
@@ -176,6 +179,7 @@ async function runOne(deps: FeatureDeps, ctx: ChatToolContext, call: AgentCall):
     if (i.quotes !== undefined) {
       const what = instructionOf(i.quotes, await saidRecently(deps, ctx));
       if (!what.ok) return fail(what.error);
+      if (row.kind === 'task' && callsLater(what.text)) return { call, ok: false, ...LATER_CALL_REFUSAL };
       patch.instruction = what.text;
     }
     const current = parseScheduleRule(row.rule)!;

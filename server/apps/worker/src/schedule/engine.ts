@@ -6,6 +6,7 @@ import { firstNextAt, instantOf, isMissed, parseScheduleRule, planDue, wallTime,
 import type { FeatureDeps, WorkerFeature } from '../feature.js';
 import { markColumns, type Marks } from '../marks.js';
 import { automationMarks } from '../automation/dispatch.js';
+import { callsLater, laterCallText } from '../contactGate.js';
 import { closeDroppedRuns, createRunTaskTx, openRunTask, sweepTaskRuns } from './taskRun.js';
 
 /** 지금 돌릴 수 있는 종류. 빠진 종류는 때가 돼도 잡지 않는다. 예약한 작업(`task`)은 `taskRun.ts` 가 작업으로 돌린다. */
@@ -257,9 +258,16 @@ async function claim(deps: FeatureDeps, id: string, userId: string): Promise<Cla
       .set({ nextAt: state === 'ended' ? null : plan.nextAt, state, ...(dueNow ? { target: Object.keys(target).length > 0 ? target : null } : {}) })
       .where(eq(schedules.id, s.id));
     if (!run) return null;
-    const taskId = s.kind === 'task' && status === 'queued' ? await createRunTaskTx(tx, deps, { userId: s.userId, runId: run.id, title: s.title, instruction: s.instruction, marks: s }) : null;
+    // 전화가 목적인 예약은 작업으로 돌지 않는다(명세 07 §8).
+    const call = s.kind === 'task' && status === 'queued' && callsLater(s.instruction);
+    if (call) {
+      await tx.update(scheduleRuns).set({ status: 'failed', finishedAt: now }).where(eq(scheduleRuns.id, run.id));
+      run.status = 'failed';
+    }
+    const taskId = s.kind === 'task' && status === 'queued' && !call ? await createRunTaskTx(tx, deps, { userId: s.userId, runId: run.id, title: s.title, instruction: s.instruction, marks: s }) : null;
 
-    if (status !== 'queued' && rule.every === 'once') tell = missedText(s.title);
+    if (call) tell = laterCallText(s.title);
+    else if (status !== 'queued' && rule.every === 'once') tell = missedText(s.title);
     else if (busy) {
       // 잇따른 건너뜀이 딱 세 번이 된 때 한 번만 알린다.
       const last = await tx.select({ status: scheduleRuns.status }).from(scheduleRuns).where(eq(scheduleRuns.scheduleId, s.id)).orderBy(desc(scheduleRuns.slot)).limit(SKIPS_TO_TELL + 1);

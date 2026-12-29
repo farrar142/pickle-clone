@@ -15,3 +15,17 @@ export function contactRefusals(calls: readonly AgentCall[], said: string, phone
   const refusal = REFUSALS[kind === 'call' && phone ? 'phone' : kind];
   return calls.map((call) => ({ call, ok: false, ...refusal }));
 }
+
+/** 「전화 걸라고 알려 줘」처럼 그때 알려 달라는 말. */
+const REMIND_ONLY = /(?:라고|야\s*(?:한)?다고)\s*(?:꼭\s*|좀\s*)?(?:알려|알림|깨워|리마인드)/;
+
+/** 때가 돼서 돌 일 [instruction] 의 목적이 전화인지(명세 07 §8). 전화는 정한 때에 걸 수 없고 작업으로도 하지 않는다. */
+export const callsLater = (instruction: string): boolean => asksToCall(instruction) && !REMIND_ONLY.test(instruction);
+
+/** 예약·자동화로 만들려던 전화 부탁을 돌려보낼 때의 글. */
+export const LATER_CALL_REFUSAL = {
+  text: '만들지 않았다. 정한 때에 전화를 걸 수는 없다. 그렇게 말하고, 지금은 걸지 않는다. phone_call 이 있으면 지금 걸지 묻고, 때에 맞춰 알려 주기만 원하면 remind_later 를 쓴다.',
+  fallback: '정한 때에 전화를 걸 수는 없어요. 그때 전화하라고 알려 드릴 수는 있어요.',
+};
+
+export const laterCallText = (title: string): string => `정한 때의 전화는 걸 수 없어요: 「${title}」`;
