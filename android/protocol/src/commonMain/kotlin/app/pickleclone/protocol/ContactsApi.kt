@@ -40,6 +40,10 @@ data class Contact(val id: String, val alias: String, val level: String, val not
 @Serializable
 data class Contacts(val contacts: List<Contact>, val inboxCount: Int = 0)
 
+/** 새 연락처의 기본 공개 범위(명세 16 §8). */
+@Serializable
+data class SharingDefaults(val invite: String)
+
 @Serializable
 data class BlockedPerson(val id: String, val name: String)
 
@@ -98,6 +102,11 @@ interface ContactsService {
     suspend fun deleteNever(id: String): ApiResult<Unit>
     suspend fun facts(): ApiResult<List<Fact>>
     suspend fun updateFact(id: String, text: String, category: String, minLevel: String): ApiResult<Unit>
+
+    /** 여러 연락처를 한 단계로 옮긴다. */
+    suspend fun move(ids: List<String>, level: String): ApiResult<Unit>
+    suspend fun sharingDefaults(): ApiResult<SharingDefaults>
+    suspend fun setInviteLevel(level: String): ApiResult<SharingDefaults>
     suspend fun deleteFact(id: String): ApiResult<Unit>
 }
 
@@ -130,6 +139,14 @@ class ContactsApi(
         call("PATCH", "v1/contacts/$id", body("level" to level, "note" to note, "alias" to alias, "muted" to muted)) { }
 
     override suspend fun delete(id: String) = call("DELETE", "v1/contacts/$id") { }
+
+    override suspend fun move(ids: List<String>, level: String) =
+        call("PATCH", "v1/contacts/levels", body("ids" to ids, "level" to level)) { }
+
+    override suspend fun sharingDefaults() = get("v1/contacts/defaults") { decode(SharingDefaults.serializer(), it) }
+
+    override suspend fun setInviteLevel(level: String) =
+        call("PATCH", "v1/contacts/defaults", body("invite" to level)) { decode(SharingDefaults.serializer(), it) }
 
     override suspend fun block(contact: String) = call("POST", "v1/blocks", body("contact" to contact)) { }
 
@@ -170,6 +187,7 @@ class ContactsApi(
             k to when (v) {
                 is Boolean -> JsonPrimitive(v)
                 is String -> JsonPrimitive(v)
+                is List<*> -> JsonArray(v.map { JsonPrimitive(it as String) })
                 else -> JsonNull as JsonElement
             }
         },

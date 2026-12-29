@@ -1,7 +1,158 @@
 package app.pickleclone.ui.basics
 
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Checkbox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
+import app.pickleclone.designsystem.ButtonKind
+import app.pickleclone.designsystem.ListRow
+import app.pickleclone.designsystem.PickleButton
+import app.pickleclone.designsystem.PickleConfirmDialog
+import app.pickleclone.designsystem.PickleTheme
+import app.pickleclone.designsystem.SectionTitle
+import app.pickleclone.protocol.ApiResult
+import app.pickleclone.protocol.Contacts
+import app.pickleclone.ui.peer.CONTACT_LEVELS
+import app.pickleclone.ui.peer.ContactsUi
+import app.pickleclone.ui.peer.LevelRow
+import app.pickleclone.ui.peer.LoadContent
+import app.pickleclone.ui.peer.LocalContacts
+import app.pickleclone.ui.peer.levelLabel
+import app.pickleclone.ui.peer.rememberLoad
+import app.pickleclone.ui.resources.Res
+import app.pickleclone.ui.resources.cancel
+import app.pickleclone.ui.resources.confirm
+import app.pickleclone.ui.resources.contacts_failed
+import app.pickleclone.ui.resources.error_save_failed
+import app.pickleclone.ui.resources.sharing_default_invite
+import app.pickleclone.ui.resources.sharing_defaults
+import app.pickleclone.ui.resources.sharing_group
+import app.pickleclone.ui.resources.sharing_move
+import app.pickleclone.ui.resources.sharing_move_title
+import app.pickleclone.ui.resources.sharing_wider
+import kotlinx.coroutines.launch
+import org.jetbrains.compose.resources.StringResource
+import org.jetbrains.compose.resources.stringResource
 
-/** 정보 공개 범위 설정(명세 16 §8). 아직 만들지 않았다. */
+private fun rank(level: String): Int = CONTACT_LEVELS.indexOfFirst { it.first == level }
+
+/** 정보 공개 범위 설정(명세 16 §8). */
 @Composable
-internal fun SharingScreen() {}
+internal fun SharingScreen() {
+    val ui = LocalContacts.current ?: return
+    val loader = rememberLoad<Contacts>(Unit) { ui.service.contacts() }
+    LoadContent(loader, Res.string.contacts_failed) { SharingList(ui, it, loader.reload) }
+}
+
+@Composable
+private fun SharingList(ui: ContactsUi, list: Contacts, reload: () -> Unit) {
+    val defaults = rememberLoad(Unit) { ui.service.sharingDefaults() }
+    val scope = rememberCoroutineScope()
+    var picking by remember { mutableStateOf(false) }
+    var picked by remember { mutableStateOf(emptySet<String>()) }
+    var choosing by remember { mutableStateOf(false) }
+    var widening by remember { mutableStateOf<String?>(null) }
+    var choosingDefault by remember { mutableStateOf(false) }
+    var failed by remember { mutableStateOf<StringResource?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    val wide = Modifier.fillMaxWidth().padding(horizontal = PickleTheme.spacing.screenHorizontal)
+
+    fun save(call: suspend () -> ApiResult<*>, done: () -> Unit) {
+        if (busy) return
+        busy = true
+        scope.launch {
+            val ok = call() is ApiResult.Ok
+            failed = if (ok) null else Res.string.error_save_failed
+            if (ok) done()
+            busy = false
+        }
+    }
+    fun move(level: String) {
+        widening = null
+        val ids = list.contacts.map { it.id }.filter { it in picked }
+        save({ ui.service.move(ids, level) }) {
+            picking = false
+            picked = emptySet()
+            reload()
+        }
+    }
+    fun widerCount(level: String) = list.contacts.count { it.id in picked && rank(it.level) < rank(level) }
+
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+        if (picking) {
+            PickleButton(stringResource(Res.string.sharing_move), { choosing = true }, wide, enabled = picked.isNotEmpty() && !busy)
+            PickleButton(stringResource(Res.string.cancel), { picking = false; picked = emptySet() }, wide, ButtonKind.Text)
+        } else if (list.contacts.isNotEmpty()) {
+            PickleButton(stringResource(Res.string.sharing_move), { picking = true }, wide, ButtonKind.Outline)
+        }
+        failed?.let { ListRow(stringResource(it)) }
+        for ((level, label) in CONTACT_LEVELS) {
+            val members = list.contacts.filter { it.level == level }
+            SectionTitle(stringResource(Res.string.sharing_group, stringResource(label), members.size))
+            for (c in members) {
+                if (picking) {
+                    val on = c.id in picked
+                    ListRow(
+                        c.alias,
+                        Modifier.toggleable(on, role = Role.Checkbox) { picked = if (on) picked - c.id else picked + c.id },
+                        leading = { Checkbox(checked = on, onCheckedChange = null) },
+                    )
+                } else {
+                    ListRow(c.alias)
+                }
+            }
+        }
+        defaults.value?.let { now ->
+            SectionTitle(stringResource(Res.string.sharing_defaults))
+            ListRow(
+                stringResource(Res.string.sharing_default_invite),
+                detail = stringResource(levelLabel(now.invite)),
+                onClick = { choosingDefault = true },
+            )
+        }
+    }
+
+    if (choosing) {
+        LevelDialog(stringResource(Res.string.sharing_move_title), null, { choosing = false }) { level ->
+            choosing = false
+            if (widerCount(level) > 0) widening = level else move(level)
+        }
+    }
+    widening?.let { level ->
+        PickleConfirmDialog(
+            title = stringResource(Res.string.sharing_wider, widerCount(level)),
+            confirm = stringResource(Res.string.confirm),
+            onConfirm = { move(level) },
+            onDismiss = { widening = null },
+            dismiss = stringResource(Res.string.cancel),
+        )
+    }
+    if (choosingDefault) {
+        LevelDialog(stringResource(Res.string.sharing_default_invite), defaults.value?.invite, { choosingDefault = false }) { level ->
+            choosingDefault = false
+            save({ ui.service.setInviteLevel(level) }) { defaults.reload() }
+        }
+    }
+}
+
+@Composable
+private fun LevelDialog(title: String, selected: String?, onDismiss: () -> Unit, onSelect: (String) -> Unit) {
+    PickleConfirmDialog(title = title, confirm = null, onConfirm = {}, onDismiss = onDismiss) {
+        Column(Modifier.selectableGroup().verticalScroll(rememberScrollState())) {
+            for ((level, _) in CONTACT_LEVELS) LevelRow(level, level == selected) { onSelect(level) }
+        }
+    }
+}

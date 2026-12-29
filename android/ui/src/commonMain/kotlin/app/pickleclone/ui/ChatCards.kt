@@ -98,7 +98,7 @@ data class CardsUi(
     val holdMillis: Long = CARD_HOLD_MS,
     /** 화면 카드가 지금 열 수 있는 곳. */
     val screens: Set<AppScreen> = emptySet(),
-    val onOpenScreen: (AppScreen) -> Unit = {},
+    val onOpenScreen: (AppScreen, contactId: String?) -> Unit = { _, _ -> },
 )
 
 /**
@@ -195,7 +195,7 @@ internal fun CardRow(item: ChatItem, state: ChatState, ui: CardsUi) {
                 ui.peer.onAnswer(action.proposalId, action.version, action.approve, field("approveLabel") == "확정", field("title").orEmpty())
             }
             is BundleAction.OpenPeer -> ui.peer.onOpen(action.errandId)
-            is BundleAction.OpenScreen -> AppScreen.of(action.target)?.let(ui.onOpenScreen)
+            is BundleAction.OpenScreen -> AppScreen.of(action.target)?.let { ui.onOpenScreen(it, action.contactId) }
             // 여섯째 조각의 단추는 그 카드의 파일(`ui/proactive`)이 받는다.
             is BundleAction.OpenConnect, is BundleAction.ApproveAction, is BundleAction.DismissAction, is BundleAction.OpenUrl -> Unit
         }

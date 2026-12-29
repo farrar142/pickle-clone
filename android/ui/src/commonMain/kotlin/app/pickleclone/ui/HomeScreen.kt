@@ -130,25 +130,31 @@ fun ChatHomeScreen(
     var myPage by remember { mutableStateOf<String?>(null) }
     var myStart by rememberSaveable { mutableStateOf<String?>(null) }
     var contactsStart by remember { mutableStateOf<AppScreen?>(null) }
+    var contactsStartId by remember { mutableStateOf<String?>(null) }
     val feedbackEmail = LocalFeedbackEmail.current
     val uris = LocalUriHandler.current
     val display = LocalDisplay.current
     val accountProfile = LocalAccountProfile.current != null
     val screens = buildSet {
-        if (LocalContacts.current != null) addAll(listOf(AppScreen.Contacts, AppScreen.ContactAdd, AppScreen.Invite))
+        if (LocalContacts.current != null) addAll(listOf(AppScreen.Contacts, AppScreen.ContactAdd, AppScreen.Invite, AppScreen.Contact, AppScreen.Sharing))
         if (NotYet.Notifications !in LocalNotYet.current) add(AppScreen.Notifications)
         if (display != null) add(AppScreen.Display)
         if (feedbackEmail != null) add(AppScreen.Feedback)
         if (accountProfile) addAll(listOf(AppScreen.Account, AppScreen.Pickle))
     }
-    val openScreen: (AppScreen) -> Unit = { screen ->
+    val openScreen: (AppScreen, String?) -> Unit = { screen, contactId ->
         when (screen) {
-            AppScreen.Contacts, AppScreen.ContactAdd, AppScreen.Invite -> {
+            AppScreen.Contacts, AppScreen.ContactAdd, AppScreen.Invite, AppScreen.Contact -> {
                 contactsStart = screen
+                contactsStartId = contactId
                 tab = MainTab.Contacts
             }
             AppScreen.Account -> {
                 myStart = MY_ACCOUNT_PAGE
+                tab = MainTab.My
+            }
+            AppScreen.Sharing -> {
+                myStart = MY_SHARING_PAGE
                 tab = MainTab.My
             }
             AppScreen.Pickle -> profile = true
@@ -195,7 +201,7 @@ fun ChatHomeScreen(
                 }
                 MainTab.Archive -> ArchiveTab(archive, archiveActions)
                 MainTab.Explore -> if (ready.explore) ExploreTab(tab.label, pickleName ?: appName(), onOpenChat = { tab = MainTab.Chat }) else EmptyState(tab.label, Res.string.empty_explore)
-                MainTab.Contacts -> CompositionLocalProvider(LocalLeaveGuard provides leaveGuard) { ContactsTab(tab.label, contactsStart, onStarted = { contactsStart = null }) }
+                MainTab.Contacts -> CompositionLocalProvider(LocalLeaveGuard provides leaveGuard) { ContactsTab(tab.label, contactsStart, contactsStartId, onStarted = { contactsStart = null }) }
                 MainTab.My -> MyTab(onSignOut, loadDevices, notifications, pickleName ?: appName(), permission, vault = cards.vault, onTalk = {
                     if (draft.isBlank()) draft = example
                     tab = MainTab.Chat
