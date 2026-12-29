@@ -5,16 +5,16 @@ import { briefingToolSet, material, nowLine, runReader, TURN_ON_BRIEFING, type A
 import { cards, connections, memories, pendingActions, peerErrands, peerProposals, peerQuestions, permissionRequests, scheduleRuns, schedules, users } from '@pickle/db';
 import { BRIEFING_DEFAULT_TIME, BRIEFING_TITLE, briefingOffer, closeSettledOffers, createSchedule, insertCard, makeOffers, lockScheduleOwner, peerNameOf, postMessage, publishEnvelope, UNFINISHED_RUNS } from '@pickle/events';
 import { BRIEFING_CARD_REF, DEFAULT_TIME_ZONE, instantOf, parseScheduleRule, wallTime, type BriefingCardState, type BriefingInclude } from '@pickle/protocol';
-import { heldBriefingLine, takeHeld } from '../notify/heldNotices.js';
-import { inBriefingWindow } from '../notify/quiet.js';
+import { heldBriefingLine, takeHeld } from '@pickle/core/notify/heldNotices.js';
+import { inBriefingWindow } from '@pickle/core/notify/quiet.js';
 import type { CalendarAddPayload } from '../connect/addEvent.js';
-import { ConnectionClosed } from '../connect/google.js';
+import { ConnectionClosed } from '@pickle/core/connect/google.js';
 import type { CalendarEvent, MailSummary } from '../connect/mail.js';
-import { isSensitiveMail, maskOutside, outsideLine } from '../connect/mask.js';
+import { isSensitiveMail, maskOutside, outsideLine } from '@pickle/core/connect/mask.js';
 import { openCalendarSource, openMailSource } from '../connect/sources.js';
-import type { ChatToolContext, ChatToolResult, FeatureDeps, WorkerFeature } from '../base/feature.js';
-import { NOTICE_SENT_TEXT, QUOTE_MISMATCH_TEXT } from '../base/settings.js';
-import { deliverableRun, finishRun, heartbeatRun, readyRun, startRun } from './runs.js';
+import type { ChatToolContext, ChatToolResult, FeatureDeps, WorkerFeature } from '@pickle/core/base/feature.js';
+import { NOTICE_SENT_TEXT, QUOTE_MISMATCH_TEXT } from '@pickle/core/base/settings.js';
+import { deliverableRun, finishRun, heartbeatRun, readyRun, startRun } from '@pickle/core/schedule/runs.js';
 
 export const READY_PUSH_TITLE = '아침 브리핑이 준비됐어요';
 export const LOCKED_NOTE = '앱을 열면 메일과 일정을 다시 읽어요';

@@ -656,7 +656,7 @@ flowchart LR
 |---|---|---|
 | 0 | 마이그레이션 0013 전부, `protocol` 타입, 도구 모음을 모듈로 등록하는 자리, 큐 이름과 정리 루프 등록 자리, 라우터와 로컬 줄의 「뒤」, `body.external` 을 이력에서 빼기, 시스템 프롬프트의 「메일·일정·알림은 아직 연결되어 있지 않다」 문장을 연결 상태에 따라 바꾸기, 앱의 화면·카드 자리, 로컬 모델 속도 재기 | `db`, `protocol`, `queues`, `agent`, `turn.ts`, `main.ts`, 앱 내비게이션 |
 | 가1 | OAuth 흐름, 비밀 보관 저장, 끊기, 연결 화면·안내·카드, 가짜 구글 | `routes/connections.ts`, `worker/src/connect/`, 새 화면 |
-| 가2 | IMAP 어댑터, 네이버 카드, 가짜 IMAP | `worker/src/connect/imap.ts` |
+| 가2 | IMAP 어댑터, 네이버 카드, 가짜 IMAP | `core/src/connect/imap.ts` |
 | 가3 | `look_up`, 읽는 모델, 공급자 목록, `add_event` 와 카드 | `agent/src/connect*.ts`, `worker/src/connect/` |
 | 가4 | 첫 읽기·따라잡기, 기억, 기억 화면 | `worker/src/connect/sync.ts`, `routes/memories.ts` |
 | 나1 | 다음 실행 계산, 정리·`schedule` 큐, 예약에서 작업 만들기, 컴퓨터를 처음 쓸 때 열기, 컴퓨터 칸 규칙, 만료 | `worker/src/schedule/`, `task.ts`, `slots.ts` |

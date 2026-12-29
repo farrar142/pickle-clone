@@ -9,7 +9,7 @@ from pathlib import Path
 
 log = logging.getLogger("pickle_voice")
 
-VAD_MODEL = Path(__file__).resolve().parents[2] / "server/apps/worker/assets/silero_vad.onnx"
+VAD_MODEL = Path(__file__).resolve().parents[2] / "server/apps/voice/assets/silero_vad.onnx"
 WINDOW = 512
 WINDOW_MS = 32
 SPEECH_PROB = 0.5

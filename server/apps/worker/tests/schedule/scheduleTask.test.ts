@@ -6,10 +6,10 @@ import { cards, messages, permissionRequests, scheduleRuns, schedules, taskSteps
 import { createAutomation, createSchedule, removeSchedule, type NewSchedule, type TaskCardState } from '@pickle/events';
 import { loadConnectSettings, type NoticePushData } from '@pickle/protocol';
 import { QUEUE_COMPUTER } from '@pickle/queues';
-import type { FeatureDeps, WorkerFeature } from '../../src/base/feature.js';
+import type { FeatureDeps, WorkerFeature } from '@pickle/core/base/feature.js';
 import { sweepSchedules } from '../../src/schedule/engine.js';
 import { scheduleSeat } from '../../src/run/slots.js';
-import { sweepAutomations } from '../../src/automation/engine.js';
+import { sweepAutomations } from '@pickle/core/automation/engine.js';
 import { runTask } from '../../src/run/task.js';
 import { startWorkers } from '../../src/workers.js';
 import { FakeComputer, scriptedRouter, SEARCH, seedTask, textReply, toolReply } from '../computerHelpers.js';

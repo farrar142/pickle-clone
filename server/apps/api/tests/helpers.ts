@@ -22,6 +22,7 @@ export const TEST_ENV: NodeJS.ProcessEnv = {
   OIDC_MAIN_BUTTON_GOOGLE_ENTRY: 'https://auth.test/login/google?next={authorize_path}',
   OIDC_MAIN_BUTTON_KAKAO_ENTRY: 'https://auth.test/login/kakao?next={authorize_path}',
   SESSION_JWT_SECRET: 'test-secret-test-secret-test-secret-32',
+  PHONEBOOK_KEY: 'test-phonebook-key-test-phonebook-32',
   INVITE_TOKEN_TTL_SECONDS: '600',
   INVITE_CHECK_MAX_ATTEMPTS: '3',
   INVITE_CHECK_WINDOW_SECONDS: '600',

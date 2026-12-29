@@ -7,11 +7,11 @@ import { cards, messages, permissionRequests, taskSteps, tasks, users, vaultItem
 import { permissionChannel, postMessage, type TaskCardState } from '@pickle/events';
 import { itemBindBytes, VAULT_LIMITS } from '@pickle/vault';
 import { deviceKeys, fakeRecord, FakeSecretVault, signed } from '@pickle/vault/testing';
-import { runCardCalls } from '../../src/chat/chatAnswer.js';
-import { promptState } from '../../src/chat/promptState.js';
-import { noopPush, permissionDataOf, type PermissionPush } from '../../src/notify/push.js';
+import { runCardCalls } from '@pickle/core/chat/chatAnswer.js';
+import { promptState } from '@pickle/core/chat/promptState.js';
+import { noopPush, permissionDataOf, type PermissionPush } from '@pickle/core/notify/push.js';
 import { resumeTask, runTask } from '../../src/run/task.js';
-import { createTurnRunner, historyOf } from '../../src/chat/turn.js';
+import { createTurnRunner, historyOf } from '@pickle/core/chat/turn.js';
 import { startWorkers } from '../../src/workers.js';
 import { BAD_SIGNATURE_TEXT, NOT_LISTED_TEXT, OLD_KEY_TEXT } from '../../src/purchase/vaultFill.js';
 import { FakeComputer, scriptedRouter, SEARCH, seedTask, textReply, toolReply, type Prompt } from '../computerHelpers.js';

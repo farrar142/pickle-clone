@@ -8,12 +8,12 @@ import { loadConnectSettings } from '@pickle/protocol';
 import { FakeSecretVault } from '@pickle/vault/testing';
 import { startDevGoogle } from '../../../api/src/dev/devGoogle/index.js';
 import { memoriesFrom } from '../../../api/src/dev/devLlmSync.js';
-import { linkFeature } from '../../src/automation/link.js';
+import { linkFeature } from '@pickle/core/automation/link.js';
 import { MEMORY_MAX, mergeMemories } from '../../src/connect/memory.js';
 import { runSync, saveBatch, syncFeature, SYNC_SYSTEM } from '../../src/connect/sync.js';
-import type { FeatureDeps, Features } from '../../src/base/feature.js';
-import { createSpeaker } from '../../src/peer/speaker.js';
-import { createTurnRunner } from '../../src/chat/turn.js';
+import type { FeatureDeps, Features } from '@pickle/core/base/feature.js';
+import { createSpeaker } from '@pickle/core/peer/speaker.js';
+import { createTurnRunner } from '@pickle/core/chat/turn.js';
 import { scriptedRouter, textReply, toolReply, type Prompt } from '../computerHelpers.js';
 import { createEnv, newSettingUser, type Env } from '../helpers.js';
 

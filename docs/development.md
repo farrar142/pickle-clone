@@ -64,6 +64,7 @@ pnpm build && pnpm --filter @pickle/db invite --count 5 --by 이름   # 코드�
 | `OIDC_MAIN_ALLOW_HTTP` · `OIDC_MAIN_SUBJECT_KEY` | `1` · `oidc` |
 | `OIDC_MAIN_BUTTONS` | `google:Google로 계속하기,kakao:카카오로 계속하기` |
 | `SESSION_JWT_SECRET` | 32자 이상 아무 문자열 |
+| `PHONEBOOK_KEY` | 아무 문자열. 비우면 번호 연락처를 끈다 |
 | `REDIS_URL` | `redis://127.0.0.1:46379` (`pnpm dev:up` 의 Redis) |
 
 ## 실행

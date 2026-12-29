@@ -1,7 +1,7 @@
 // 확인의 위치(`connections.cursors.watch`, 명세 11 §14). 동기의 `cursors.mail` 과 섞지 않고 제 칸만 바꾼다.
 import { eq, inArray, sql } from 'drizzle-orm';
 import { automations, connections, type DbExecutor } from '@pickle/db';
-import type { AutomationRow } from '../base/automationContract.js';
+import type { AutomationRow } from '@pickle/core/base/automationContract.js';
 
 export type WatchKind = 'mail' | 'calendar';
 

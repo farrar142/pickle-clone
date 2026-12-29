@@ -2,13 +2,13 @@ import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { cards, messages, permissionRequests, taskSteps, tasks } from '@pickle/db';
 import { applyPermissionAnswerTx, permissionChannel, type TaskCardState } from '@pickle/events';
-import { historyOf } from '../../src/chat/turn.js';
-import { promptState } from '../../src/chat/promptState.js';
+import { historyOf } from '@pickle/core/chat/turn.js';
+import { promptState } from '@pickle/core/chat/promptState.js';
 import { resumeTask, runTask } from '../../src/run/task.js';
-import { isResumable, releaseContainer, type PermissionLimits } from '../../src/task/permission.js';
+import { isResumable, releaseContainer, type PermissionLimits } from '@pickle/core/task/permission.js';
 import { startWorkers } from '../../src/workers.js';
-import { noopPush, type PermissionPush } from '../../src/notify/push.js';
-import { LIMIT_BLOCKED_TEXT, LIMIT_STOPPED_TEXT } from '../../src/purchase/purchase.js';
+import { noopPush, type PermissionPush } from '@pickle/core/notify/push.js';
+import { LIMIT_BLOCKED_TEXT, LIMIT_STOPPED_TEXT } from '@pickle/core/purchase/purchase.js';
 import { FakeComputer, scriptedRouter, SEARCH, seedTask, textReply, toolReply, type Prompt, savedState } from '../computerHelpers.js';
 import { collectEvents, createEnv, newSettingUser, type Env } from '../helpers.js';
 

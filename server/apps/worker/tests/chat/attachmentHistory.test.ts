@@ -2,7 +2,7 @@ import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { messages, users } from '@pickle/db';
 import { createTestDb, type TestDb } from '@pickle/db/testing';
-import { historyOf } from '../../src/chat/turn.js';
+import { historyOf } from '@pickle/core/chat/turn.js';
 
 let t: TestDb;
 beforeAll(async () => {

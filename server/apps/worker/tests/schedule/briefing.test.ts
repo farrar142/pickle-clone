@@ -9,10 +9,10 @@ import { FakeSecretVault } from '@pickle/vault/testing';
 // @ts-expect-error 타입 없는 스크립트
 import { briefingHold } from '../../../../../scripts/staging/briefingHold.mjs';
 import { startDevGoogle } from '../../../api/src/dev/devGoogle/index.js';
-import { heldBriefingLine } from '../../src/notify/heldNotices.js';
-import { quietEnd } from '../../src/notify/quiet.js';
-import { linkFeature } from '../../src/automation/link.js';
-import type { FeatureDeps } from '../../src/base/feature.js';
+import { heldBriefingLine } from '@pickle/core/notify/heldNotices.js';
+import { quietEnd } from '@pickle/core/notify/quiet.js';
+import { linkFeature } from '@pickle/core/automation/link.js';
+import type { FeatureDeps } from '@pickle/core/base/feature.js';
 import { briefingFeature, BRIEFING_SYSTEM, deliverBriefing, LOCKED_NOTE, READY_PUSH_TITLE } from '../../src/schedule/briefing.js';
 import { sweepSchedules } from '../../src/schedule/engine.js';
 import { scriptedRouter, textReply } from '../computerHelpers.js';

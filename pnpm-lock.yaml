@@ -181,6 +181,64 @@ importers:
 
   server/apps/vault-gate: {}
 
+  server/apps/voice:
+    dependencies:
+      '@livekit/rtc-node':
+        specifier: 1.2.4
+        version: 1.2.4
+      '@pickle/agent':
+        specifier: workspace:*
+        version: link:../../packages/agent
+      '@pickle/core':
+        specifier: workspace:*
+        version: link:../../packages/core
+      '@pickle/db':
+        specifier: workspace:*
+        version: link:../../packages/db
+      '@pickle/events':
+        specifier: workspace:*
+        version: link:../../packages/events
+      '@pickle/protocol':
+        specifier: workspace:*
+        version: link:../../packages/protocol
+      '@pickle/queues':
+        specifier: workspace:*
+        version: link:../../packages/queues
+      '@pickle/voice':
+        specifier: workspace:*
+        version: link:../../packages/voice
+      ai:
+        specifier: ^7.1.16
+        version: 7.1.16(zod@4.6.7)
+      bullmq:
+        specifier: ^5.58.0
+        version: 5.81.6
+      drizzle-orm:
+        specifier: ^0.45.4
+        version: 0.45.4(@types/pg@8.23.1)(pg@8.23.1)
+      ioredis:
+        specifier: ^5.6.1
+        version: 5.11.1
+      livekit-server-sdk:
+        specifier: ^2.21.0
+        version: 2.21.0
+      mpg123-decoder:
+        specifier: ^1.0.3
+        version: 1.0.3
+      msedge-tts:
+        specifier: ^2.1.1
+        version: 2.1.1
+      onnxruntime-node:
+        specifier: 1.24.3
+        version: 1.24.3
+    devDependencies:
+      '@types/ws':
+        specifier: ^8.18.2
+        version: 8.18.2
+      ws:
+        specifier: ^8.23.4
+        version: 8.23.4
+
   server/apps/worker:
     dependencies:
       '@langchain/core':
@@ -195,15 +253,15 @@ importers:
       '@langchain/langgraph-checkpoint-postgres':
         specifier: 1.2.0
         version: 1.2.0(@langchain/core@1.5.7(ws@8.23.4))(@langchain/langgraph-checkpoint@1.2.3(@langchain/core@1.5.7(ws@8.23.4)))
-      '@livekit/rtc-node':
-        specifier: 1.2.4
-        version: 1.2.4
       '@pickle/agent':
         specifier: workspace:*
         version: link:../../packages/agent
       '@pickle/computer':
         specifier: workspace:*
         version: link:../../packages/computer
+      '@pickle/core':
+        specifier: workspace:*
+        version: link:../../packages/core
       '@pickle/db':
         specifier: workspace:*
         version: link:../../packages/db
@@ -243,24 +301,6 @@ importers:
       ioredis:
         specifier: ^5.6.1
         version: 5.11.1
-      livekit-server-sdk:
-        specifier: ^2.21.0
-        version: 2.21.0
-      mpg123-decoder:
-        specifier: ^1.0.3
-        version: 1.0.3
-      msedge-tts:
-        specifier: ^2.1.1
-        version: 2.1.1
-      onnxruntime-node:
-        specifier: 1.24.3
-        version: 1.24.3
-      postal-mime:
-        specifier: ^4.3.0
-        version: 4.3.0
-      ws:
-        specifier: ^8.23.4
-        version: 8.23.4
     devDependencies:
       '@pickle/pc-agent':
         specifier: workspace:*
@@ -307,6 +347,48 @@ importers:
       tldts:
         specifier: ^7.6.10
         version: 7.6.10
+
+  server/packages/core:
+    dependencies:
+      '@pickle/agent':
+        specifier: workspace:*
+        version: link:../agent
+      '@pickle/computer':
+        specifier: workspace:*
+        version: link:../computer
+      '@pickle/db':
+        specifier: workspace:*
+        version: link:../db
+      '@pickle/events':
+        specifier: workspace:*
+        version: link:../events
+      '@pickle/protocol':
+        specifier: workspace:*
+        version: link:../protocol
+      '@pickle/queues':
+        specifier: workspace:*
+        version: link:../queues
+      '@pickle/storage':
+        specifier: workspace:*
+        version: link:../storage
+      '@pickle/vault':
+        specifier: workspace:*
+        version: link:../vault
+      '@pickle/voice':
+        specifier: workspace:*
+        version: link:../voice
+      ai:
+        specifier: ^7.1.16
+        version: 7.1.16(zod@4.6.7)
+      drizzle-orm:
+        specifier: ^0.45.4
+        version: 0.45.4(@types/pg@8.23.1)(pg@8.23.1)
+      ioredis:
+        specifier: ^5.6.1
+        version: 5.11.1
+      postal-mime:
+        specifier: ^4.3.0
+        version: 4.3.0
 
   server/packages/db:
     dependencies:
@@ -402,6 +484,13 @@ importers:
       livekit-server-sdk:
         specifier: ^2.21.0
         version: 2.21.0
+      ws:
+        specifier: ^8.23.4
+        version: 8.23.4
+    devDependencies:
+      '@types/ws':
+        specifier: ^8.18.2
+        version: 8.18.2
 
 packages:
 

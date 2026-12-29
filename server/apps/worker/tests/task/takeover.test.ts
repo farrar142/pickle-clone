@@ -6,13 +6,13 @@ import { cards, messages, permissionRequests, tasks, type TakeoverData } from '@
 import { claimTakeover, closeTakeover, createTakeoverTx, permissionChannel, type TaskCardState } from '@pickle/events';
 import { LIVE_KILL_CHANNEL, liveConnKey, liveHostKey, liveLeaseKey, takeoverChannel, TAKEOVER_PREPARE } from '@pickle/protocol';
 import { runTask, type TaskDeps } from '../../src/run/task.js';
-import { interruptTask } from '../../src/task/interrupt.js';
+import { interruptTask } from '@pickle/core/task/interrupt.js';
 import { closeOrphanTakeovers } from '../../src/run/recovery.js';
-import { DEFAULT_PERMISSION_LIMITS, isResumable, openWait, type PermissionLimits } from '../../src/task/permission.js';
-import { purchaseApproval } from '../../src/purchase/purchase.js';
+import { DEFAULT_PERMISSION_LIMITS, isResumable, openWait, type PermissionLimits } from '@pickle/core/task/permission.js';
+import { purchaseApproval } from '@pickle/core/purchase/purchase.js';
 import { openTakeover, TAKEOVER_QUEUED_LABEL, TAKEOVER_WAITING_LABEL, type LiveDeps } from '../../src/task/takeover.js';
 import { computerUserLock, startWorkers } from '../../src/workers.js';
-import { noopPush, type PermissionPush } from '../../src/notify/push.js';
+import { noopPush, type PermissionPush } from '@pickle/core/notify/push.js';
 import { deferred, FakeComputer, scriptedRouter, SEARCH, seedTask, textReply, toolReply, type Prompt } from '../computerHelpers.js';
 import { collectEvents, createEnv, newSettingUser, type Env } from '../helpers.js';
 

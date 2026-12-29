@@ -3,7 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { exploreCards, memories, schedules, tasks, users } from '@pickle/db';
 import { explorePendingKey } from '@pickle/protocol';
 import { cleanExploreCards, drainExploreRequests, parseSuggestions, suggestFor, textKey } from '../../src/chat/explore.js';
-import type { FeatureDeps } from '../../src/base/feature.js';
+import type { FeatureDeps } from '@pickle/core/base/feature.js';
 import { scriptedRouter, textReply } from '../computerHelpers.js';
 import { createEnv, newSettingUser, type Env } from '../helpers.js';
 

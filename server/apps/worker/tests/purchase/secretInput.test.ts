@@ -9,9 +9,9 @@ import { deviceKeys, fakeRecord, FakeSecretVault, signed } from '@pickle/vault/t
 import { closeOrphanCodeWaits } from '../../src/run/recovery.js';
 import { computerUserLock, startWorkers } from '../../src/workers.js';
 import { resumeTask, runTask, type TaskDeps } from '../../src/run/task.js';
-import { CARD_REJECTED_TEXT } from '../../src/purchase/vaultInput.js';
+import { CARD_REJECTED_TEXT } from '@pickle/core/purchase/vaultInput.js';
 import { NEEDS_PERMISSION_TEXT, WRONG_FIELD_TEXT } from '../../src/purchase/vaultFill.js';
-import { CODE_BUSY_TEXT } from '../../src/task/permission.js';
+import { CODE_BUSY_TEXT } from '@pickle/core/task/permission.js';
 import { FakeComputer, scriptedRouter, SEARCH, seedTask, textReply, toolReply, type Prompt } from '../computerHelpers.js';
 import { createEnv, newSettingUser, type Env } from '../helpers.js';
 

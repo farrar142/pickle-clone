@@ -4,12 +4,12 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { automationEvents, automations, automationUsage, events, messages, scheduleRuns, tasks } from '@pickle/db';
 import { createAutomation, toWireAutomation, updateAutomation, type NewAutomation } from '@pickle/events';
 import { loadConnectSettings, type WebTrigger } from '@pickle/protocol';
-import { runAutomationJob, sweepAutomations } from '../../src/automation/engine.js';
-import type { FeatureDeps } from '../../src/base/feature.js';
+import { runAutomationJob, sweepAutomations } from '@pickle/core/automation/engine.js';
+import type { FeatureDeps } from '@pickle/core/base/feature.js';
 import { FakePageFetcher } from '../../src/watch/pageFetcher.js';
 import { EXTRACT_LIMIT_TEXT, EXTRACTS_PER_DAY, takeExtract, webWatchFeature } from '../../src/watch/feature.js';
 import { webWatcher } from '../../src/watch/watcher.js';
-import { modelTextOf } from '../../src/chat/turn.js';
+import { modelTextOf } from '@pickle/core/chat/turn.js';
 import { scriptedRouter, textReply } from '../computerHelpers.js';
 import { createEnv, newSettingUser, type Env } from '../helpers.js';
 

@@ -4,7 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { artifacts, cards, messages, tasks, taskSteps } from '@pickle/db';
 import type { Envelope } from '@pickle/events';
 import { MemoryStore, MinioStore, type ObjectStore } from '@pickle/storage';
-import { artifactNames, ResultFiles, storeOutputs } from '../../src/task/artifacts.js';
+import { artifactNames, ResultFiles, storeOutputs } from '@pickle/core/task/artifacts.js';
 import { runTask } from '../../src/run/task.js';
 import { FakeComputer, scriptedRouter, seedTask, textReply } from '../computerHelpers.js';
 import { collectEvents, createEnv, newSettingUser, type Env } from '../helpers.js';

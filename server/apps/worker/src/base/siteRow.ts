@@ -3,7 +3,7 @@ import { naverSearchQuery, siteName } from '@pickle/computer';
 import { messages, taskSteps, tasks, type Db } from '@pickle/db';
 import type { PermissionInput } from '@pickle/agent';
 import { isSpoken } from '@pickle/protocol';
-import { openedAddresses } from './address.js';
+import { openedAddresses } from '@pickle/core/base/address.js';
 
 type Rows = PermissionInput['rows'];
 

@@ -14,9 +14,9 @@
     "@langchain/langgraph": "1.8.2",
     "@langchain/langgraph-checkpoint": "1.2.3",
     "@langchain/langgraph-checkpoint-postgres": "1.2.0",
-    "@livekit/rtc-node": "1.2.4",
     "@pickle/agent": "workspace:*",
     "@pickle/computer": "workspace:*",
+    "@pickle/core": "workspace:*",
     "@pickle/db": "workspace:*",
     "@pickle/events": "workspace:*",
     "@pickle/pc-protocol": "workspace:*",
@@ -29,13 +29,7 @@
     "bullmq": "^5.58.0",
     "drizzle-orm": "^0.45.4",
     "htmlparser2": "^12.0.0",
-    "ioredis": "^5.6.1",
-    "livekit-server-sdk": "^2.21.0",
-    "mpg123-decoder": "^1.0.3",
-    "msedge-tts": "^2.1.1",
-    "onnxruntime-node": "1.24.3",
-    "postal-mime": "^4.3.0",
-    "ws": "^8.23.4"
+    "ioredis": "^5.6.1"
   },
   "devDependencies": {
     "@pickle/pc-agent": "workspace:*",

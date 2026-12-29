@@ -7,7 +7,7 @@ import { applyPermissionAnswerTx } from '@pickle/events';
 import { createAddressJudge, createJudge } from '@pickle/pc-agent';
 import { FakePc, FakePcDirectory, FakePhone, fakeExecute } from '@pickle/pc-protocol/testing';
 import type { PcDeps } from '../../src/pc/pc.js';
-import type { ResumeState } from '../../src/task/permission.js';
+import type { ResumeState } from '@pickle/core/task/permission.js';
 import { resumeTask, runTask } from '../../src/run/task.js';
 import { FakeComputer, scriptedRouter, seedTask, textReply, toolReply, type Prompt } from '../computerHelpers.js';
 import { createEnv, newSettingUser, type Env } from '../helpers.js';

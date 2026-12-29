@@ -3,9 +3,9 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { messages, schedules, users } from '@pickle/db';
 import { postMessage, removeSchedule } from '@pickle/events';
 import { loadConnectSettings } from '@pickle/protocol';
-import type { Features } from '../../src/base/feature.js';
-import { instructionOf, scheduleToolsFeature } from '../../src/schedule/tools.js';
-import { createTurnRunner } from '../../src/chat/turn.js';
+import type { Features } from '@pickle/core/base/feature.js';
+import { instructionOf, scheduleToolsFeature } from '@pickle/core/schedule/tools.js';
+import { createTurnRunner } from '@pickle/core/chat/turn.js';
 import { scriptedRouter, textReply, toolReply } from '../computerHelpers.js';
 import { createEnv, newSettingUser, type Env } from '../helpers.js';
 
