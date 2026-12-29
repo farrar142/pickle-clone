@@ -47,6 +47,8 @@ const tool = (name: string) => ({ name, description: `${name} 설명`, input_sch
 const ask = (model: string, extra: object = {}) => ({ model, max_tokens: 100, messages: [{ role: 'user', content: '비밀스러운 말' }], ...extra });
 const events = (sse: string) => sse.split('\n').filter((l) => l.startsWith('data: ')).map((l) => JSON.parse(l.slice(6)));
 
+const format = { type: 'json_schema', schema: { type: 'object', properties: { blocked: { type: 'string', enum: ['never', 'none'] } }, required: ['blocked'], additionalProperties: false } };
+
 describe('claude-bridge', () => {
   it('호출자의 도구 호출을 실행하지 않고 tool_use 로 돌려준다(여럿 동시)', async () => {
     const post = await start();
@@ -83,7 +85,7 @@ describe('claude-bridge', () => {
     const post = await start();
     const blocked = type === 'boolean' ? { type } : { type, enum: ['never', 'none'] };
     const format = { type: 'json_schema', schema: { type: 'object', properties: { blocked }, required: ['blocked'], additionalProperties: false } };
-    const body = await (await post(ask(model, { system: '검사한다', thinking: { type: 'disabled' }, output_config: { format } }))).json();
+      const body = await (await post(ask(model, { system: '검사한다', thinking: { type: 'disabled' }, output_config: { format } }))).json();
     expect(body.content).toEqual([{ type: 'text', text }]);
     expect(body.stop_reason).toBe('end_turn');
     expect(seen().args).not.toContain('--json-schema');
@@ -116,15 +118,54 @@ describe('claude-bridge', () => {
     expect(input[4].message.content).toEqual([{ type: 'text', text: ' /cost' }]);
   });
 
-  it('기본 도구·설정·세션 저장을 끄고, 다리 토큰과 부모 환경을 넘기지 않는다', async () => {
+  // 모델에게 가는 요청은 인자·환경이 정한다. 바꾸면 그 요청을 다시 확인한다.
+  it('정한 인자·환경으로만 부른다: 도구·설정·세션 저장을 끄고, 다리 토큰과 부모 환경을 넘기지 않는다', async () => {
     const post = await start();
     await post(ask('fake-ok'));
     const { args, env } = seen();
-    expect(args).toEqual(expect.arrayContaining(['--strict-mcp-config', '--no-session-persistence', '--disable-slash-commands']));
-    expect(args[args.indexOf('--tools') + 1]).toBe('');
-    expect(args[args.indexOf('--setting-sources') + 1]).toBe('');
-    expect(env).toMatchObject({ CLAUDE_CODE_DISABLE_ATTACHMENTS: '1', CLAUDE_CODE_DISABLE_CLAUDE_MDS: '1', CLAUDE_CODE_OAUTH_TOKEN: 'fake-oauth' });
-    expect(Object.keys(env).filter((k) => k.startsWith('MODEL_BRIDGE') || k.startsWith('VITEST'))).toEqual([]);
+    expect(args).toEqual([
+      '-p', '--model', 'fake-ok', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--include-partial-messages',
+      '--tools', '', '--strict-mcp-config', '--setting-sources', '', '--disable-slash-commands', '--no-session-persistence', '--permission-mode', 'dontAsk',
+    ]);
+    expect(env).toEqual({
+      PATH: process.env.PATH,
+      HOME: dir,
+      CLAUDE_CODE_OAUTH_TOKEN: 'fake-oauth',
+      CLAUDE_CODE_MAX_OUTPUT_TOKENS: '100',
+      CLAUDE_CODE_MAX_RETRIES: '0',
+      CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
+      DISABLE_AUTOUPDATER: '1',
+      CLAUDE_CODE_DISABLE_ATTACHMENTS: '1',
+      CLAUDE_CODE_DISABLE_CLAUDE_MDS: '1',
+      CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1',
+      CLAUDE_CODE_DISABLE_THINKING: '1',
+      CLAUDE_CODE_ENABLE_FINE_GRAINED_TOOL_STREAMING: '1',
+      DISABLE_COMPACT: '1',
+      ENABLE_TOOL_SEARCH: 'false',
+      MCP_CONNECTION_NONBLOCKING: 'false',
+    });
+  });
+
+  it('로그인한 계정의 이메일은 글·도구 값·구조화 출력 어디로도 내보내지 않는다', async () => {
+    const post = await start();
+    for (const stream of [false, true]) {
+      const res = await post(ask('fake-email', { tools: [tool('say')], stream }));
+      const body = await res.text();
+      expect(body.toLowerCase()).not.toContain('owner.person');
+      if (stream) {
+        const out = events(body);
+        const joined = (type: string, key: string) => out.filter((e) => e.delta?.type === type).map((e) => e.delta[key]).join('');
+        expect(joined('text_delta', 'text')).toBe('안녕 메일은 [이메일] 이고 guest@example.com, own');
+        expect(JSON.parse(joined('input_json_delta', 'partial_json'))).toEqual({ text: '\n[이메일] 로 보낼게요' });
+      } else {
+        expect(JSON.parse(body).content).toEqual([
+          { type: 'text', text: '안녕 메일은 [이메일] 이고 guest@example.com, own' },
+          { type: 'tool_use', id: 'toolu_m', name: 'say', input: { text: '\n[이메일] 로 보낼게요' } },
+        ]);
+      }
+      const schema = await post(ask('fake-email-schema', { output_config: { format }, stream }));
+      expect((await schema.text()).toLowerCase()).not.toContain('owner.person');
+    }
   });
 
   it('HOME 을 주지 않으면 요청마다 만들고 지운다', async () => {
@@ -140,8 +181,6 @@ describe('claude-bridge', () => {
     const post = await start();
     expect((await post(ask('fake-leak'))).status).toBe(500);
   });
-
-  const format = { type: 'json_schema', schema: { type: 'object', properties: { blocked: { type: 'string', enum: ['never', 'none'] } }, required: ['blocked'], additionalProperties: false } };
 
   it('구조화 출력은 `claude` 의 스키마 출력으로 넘기고, 답은 JSON 글 하나로 돌려준다', async () => {
     const post = await start();
