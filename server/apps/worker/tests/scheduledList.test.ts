@@ -70,7 +70,7 @@ describe('켜 둔 것', () => {
 
     await say(userId, '뭐 켜 놨지?', show, '이 글은 나가지 않는다');
     expect(scripted.seen).toHaveLength(1);
-    expect(nowSent()).toBe(`[지금] 2026년 12월 23일 (수) 08:00 (한국 시간) · 켜 둔 것: 「${NEWS}」, 「${a!.title}」(멈춤)`);
+    expect(nowSent()).toBe(`[지금] 2026년 12월 23일 (수) 08:00 (한국 시간) · 오늘 12월 23일 (수), 내일 12월 24일 (목), 모레 12월 25일 (금) · 켜 둔 것: 「${NEWS}」, 「${a!.title}」(멈춤)`);
     expect((await bubbles(userId)).at(-1)).toBe(`예약·자동화 2개예요.\n· ${NEWS} · 매일 09:00\n· ${a!.title} · 오전 10:00까지 · 멈춤`);
 
     const [s] = await e.t.db.select().from(schedules).where(eq(schedules.userId, userId));
