@@ -132,7 +132,7 @@ fun CallControls(
     onEnd: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val compact = LocalDensity.current.fontScale > COMPACT_FONT_SCALE
+    val compact = effectiveFontScale() > COMPACT_FONT_SCALE
     val gap = Arrangement.spacedBy(PickleTheme.spacing.sm)
     if (compact) {
         Row(modifier.fillMaxWidth(), horizontalArrangement = gap) {

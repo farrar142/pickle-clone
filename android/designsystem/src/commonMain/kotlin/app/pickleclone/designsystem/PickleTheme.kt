@@ -9,6 +9,8 @@ import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 
+private val LocalDisplayStyle = staticCompositionLocalOf { DisplayStyle() }
+private val LocalDark = staticCompositionLocalOf { false }
 private val LocalSemantic = staticCompositionLocalOf { LightSemantic }
 private val LocalSpacing = staticCompositionLocalOf { PickleSpacing() }
 private val LocalSizes = staticCompositionLocalOf { PickleSizes() }
@@ -22,21 +24,23 @@ private val LocalType = staticCompositionLocalOf<PickleType> { error("PickleThem
  * 화면 코드는 색·글꼴·모양을 [MaterialTheme] 와 [PickleTheme] 객체에서만 읽는다.
  */
 @Composable
-fun PickleTheme(darkTheme: Boolean = isSystemInDarkTheme(), content: @Composable () -> Unit) {
+fun PickleTheme(darkTheme: Boolean = isSystemInDarkTheme(), display: DisplayStyle = DisplayStyle(), content: @Composable () -> Unit) {
     val family = pretendard()
     CompositionLocalProvider(
-        LocalSemantic provides if (darkTheme) DarkSemantic else LightSemantic,
+        LocalSemantic provides remember(darkTheme, display.bubble) { (if (darkTheme) DarkSemantic else LightSemantic).withBubble(display.bubble, darkTheme) },
+        LocalDisplayStyle provides display,
+        LocalDark provides darkTheme,
         LocalSpacing provides PickleSpacing(),
         LocalSizes provides PickleSizes(),
         LocalElevation provides PickleElevation(),
         LocalShapes provides PickleShapes(),
         LocalAlpha provides PickleAlpha(),
-        LocalType provides remember(family) { pickleType(family) },
+        LocalType provides remember(family, display.text) { pickleType(family, display.text.factor) },
     ) {
         val colors = if (darkTheme) DarkColors else LightColors
         MaterialTheme(
             colorScheme = colors,
-            typography = remember(family) { pickleTypography(family) },
+            typography = remember(family, display.text) { pickleTypography(family, display.text.factor) },
             shapes = PickleMaterialShapes,
         ) {
             // 색을 주지 않은 Text·Icon 의 기본색. 없으면 Material 기본(검정)이라 다크 모드에서 묻힌다(리뷰 F6).
@@ -47,6 +51,11 @@ fun PickleTheme(darkTheme: Boolean = isSystemInDarkTheme(), content: @Composable
 
 /** Material 역할 밖의 토큰. `PickleTheme.spacing.lg` 처럼 읽는다. */
 object PickleTheme {
+    /** 사용자가 고른 화면 모양. */
+    val display: DisplayStyle
+        @Composable @ReadOnlyComposable get() = LocalDisplayStyle.current
+    val dark: Boolean
+        @Composable @ReadOnlyComposable get() = LocalDark.current
     val colors: PickleSemanticColors
         @Composable @ReadOnlyComposable get() = LocalSemantic.current
     val spacing: PickleSpacing

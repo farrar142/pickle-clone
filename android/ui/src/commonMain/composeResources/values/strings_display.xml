@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="display_theme">테마</string>
+    <string name="display_theme_system">시스템 설정</string>
+    <string name="display_theme_light">라이트</string>
+    <string name="display_theme_dark">다크</string>
+    <string name="display_text">글씨 크기</string>
+    <string name="display_text_small">글씨 작게</string>
+    <string name="display_text_normal">글씨 보통</string>
+    <string name="display_text_large">글씨 크게</string>
+    <string name="display_bubble">말풍선 색</string>
+    <string name="display_bubble_default">기본</string>
+    <string name="display_bubble_black">검정</string>
+    <string name="display_bubble_cream">크림</string>
+    <string name="display_bubble_lavender">연보라</string>
+    <string name="display_bubble_teal">청록</string>
+    <string name="display_bubble_pink">분홍</string>
+    <string name="display_photo">프로필 사진 크기</string>
+    <string name="display_photo_hidden">숨기기</string>
+    <string name="display_photo_small">작게</string>
+    <string name="display_photo_normal">보통</string>
+    <string name="display_photo_large">크게</string>
+    <string name="display_photo_xlarge">매우 크게</string>
+</resources>
