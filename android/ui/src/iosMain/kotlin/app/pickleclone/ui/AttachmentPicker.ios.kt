@@ -84,6 +84,7 @@ actual fun rememberAttachmentPicker(onPicked: (List<PickSource>) -> Unit): Attac
     }
 }
 
+@OptIn(ExperimentalForeignApi::class)
 private fun photoSource(provider: NSItemProvider): PickSource {
     val gif = provider.hasItemConformingToTypeIdentifier(GIF_TYPE)
     val name = provider.suggestedName?.takeIf { it.isNotBlank() } ?: "photo"
@@ -99,6 +100,7 @@ private fun photoSource(provider: NSItemProvider): PickSource {
     }
 }
 
+@OptIn(ExperimentalForeignApi::class)
 private fun fileSource(url: NSURL): PickSource {
     val name = url.lastPathComponent ?: "file"
     val mime = UTType.typeWithFilenameExtension(name.substringAfterLast('.', ""))?.preferredMIMEType ?: OCTET
