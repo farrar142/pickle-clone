@@ -14,7 +14,8 @@ const dayOf = (k: Date) => `${k.getUTCMonth() + 1}월 ${k.getUTCDate()}일 (${WE
 export function nowLine(now: Date): string {
   const k = new Date(now.getTime() + KST_OFFSET_MS);
   // 모델이 날짜를 셈하지 않게 말에서 자주 가리키는 날을 적어 준다. 새벽에도 「내일」은 달력의 다음 날이다.
-  const days = ['오늘', '내일', '모레'].map((word, i) => `${word} ${dayOf(new Date(k.getTime() + i * DAY_MS))}`).join(', ');
+  // 「이번 주말」도 셈하지 않게 앞으로 7일을 요일까지 적는다.
+  const days = Array.from({ length: 8 }, (_, i) => [['오늘', '내일', '모레'][i], dayOf(new Date(k.getTime() + i * DAY_MS))].filter(Boolean).join(' ')).join(', ');
   const two = (n: number) => String(n).padStart(2, '0');
   return `${NOW_PREFIX}${k.getUTCFullYear()}년 ${dayOf(k)} ${two(k.getUTCHours())}:${two(k.getUTCMinutes())} (한국 시간) · ${days}`;
 }
