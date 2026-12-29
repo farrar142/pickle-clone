@@ -56,6 +56,12 @@ export function speak(r: LlmRequest, system: string, said: string[]): Block[] {
   return reply(`「${heard.replace(/\?/g, '').slice(0, 60)}」라고 하셨네요.`);
 }
 
+/** 연락처 줄만 읽는다(용건 줄은 뒤에 글이 더 있다). */
+const contactLines = (system: string) => [...system.matchAll(/^- \[id ([^\]]+)\] 「([^」]*)」(?: \(뒤 4자 \w+\))?(?: · 그룹 .*)?$/gm)];
+
+/** 공개 범위를 바꿔 달라는 말. */
+const SHARING = /(처음 보는|아는|친한) 사이로|공개 범위|(한테는?|에게는?) .*말하지\s*마/;
+
 /** 주 대화의 말. 해당하지 않으면 null. */
 export function ownerPeerCalls(said: string, system: string, tools: Set<string | undefined>): Block[] | null {
   const remember = /^(.+?)(?:이)?라고\s*기억해/.exec(said)?.[1];
@@ -63,9 +69,12 @@ export function ownerPeerCalls(said: string, system: string, tools: Set<string |
     const category = /알레르기|병원|치료|약을/.test(remember) ? 'health' : /좋아/.test(remember) ? 'hobby' : 'general';
     return [use('remember_fact', { text: remember, category })];
   }
+  if (SHARING.test(said) && tools.has('open_screen')) {
+    const found = contactLines(system).find(([, , alias]) => said.includes(alias!));
+    if (found) return [use('open_screen', { target: 'contact', contactId: found[1] })];
+    if (!/말하지/.test(said)) return [use('open_screen', { target: 'sharing' })];
+  }
   if (!tools.has('talk_to_contact') || !/물어/.test(said)) return null;
-  // 연락처 줄만 읽는다(용건 줄은 뒤에 글이 더 있다).
-  const contacts = [...system.matchAll(/^- \[id ([^\]]+)\] 「([^」]*)」(?: \(뒤 4자 \w+\))?$/gm)];
-  const found = contacts.find(([, , alias]) => namesRecipient(said, alias!));
+  const found = contactLines(system).find(([, , alias]) => namesRecipient(said, alias!));
   return found ? [use('talk_to_contact', { contactId: found[1], quote: said })] : null;
 }

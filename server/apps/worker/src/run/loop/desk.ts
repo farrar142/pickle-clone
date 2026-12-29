@@ -13,6 +13,7 @@ import { recentScreens } from '../../base/history.js';
 import { noopPush } from '@pickle/core/notify/push.js';
 import { hasClosedCard, retitleOps } from '../../base/retitle.js';
 import { loadTaskTools } from '@pickle/core/base/feature.js';
+import { attachmentSession, openedAttachment, seesOf } from '@pickle/core/chat/attachmentContent.js';
 import { followRun, computerRunsOfDay, automationHeading, runHeading, runOrigin, COMPUTER_LIMIT_TEXT, COMPUTER_RUNS_PER_DAY } from '@pickle/core/schedule/taskRun.js';
 import type { ResumeState } from '@pickle/core/task/permission.js';
 import type { BusyWait, Handoff, TaskDeps } from '../task.js';
@@ -85,6 +86,8 @@ export async function openDesk(deps: TaskDeps, taskId: string, resumeRequestId: 
     /** 이 PC 가 내 탭을 다룰 수 있는가. 작업 중에 PC 를 고를 수 있어 프롬프트를 만들 때마다 다시 본다. */
     pcTabs: 'none' as PcTabsSupport,
     feature: null as unknown as Awaited<ReturnType<typeof loadTaskTools>>,
+    /** 지난 첨부를 보는 도구(명세 15 §3.4). 부탁 작업과 바깥 신호가 띄운 작업에는 없다. */
+    attachments: !peer && !origin?.outside && deps.store ? await attachmentSession({ db, store: deps.store, ...(deps.extractor ? { extractor: deps.extractor } : {}) }, userId, seesOf(router, deps.router, provider)) : null,
     /** 사람을 기다리려 멈춘다. 그래프를 돌리는 job 이 바꿔 끼운다. */
     suspend: (() => Promise.reject(new Error('대기를 받을 그래프가 없다'))) as (p: Pause) => Promise<Step>,
 
@@ -111,7 +114,9 @@ export async function openDesk(deps: TaskDeps, taskId: string, resumeRequestId: 
     askModel: async (input: Omit<Parameters<typeof runAgentStep>[0], 'router' | 'abortSignal' | 'now'>) => {
       const beat = router.patience && setInterval(() => void db.update(tasks).set({ heartbeatAt: now() }).where(eq(tasks.id, taskId)).catch(() => {}), 60_000);
       try {
-        return await withStall(modelStallMs, 'model', (signal) => runAgentStep({ router, ...input, messages: recentScreens(input.messages), abortSignal: signal, now: now() }));
+        // 첨부를 연 결과가 실린 호출은 다른 공급자로 넘기지 않는다.
+        const used = openedAttachment(input.messages) ? (deps.router.use?.(provider, userId, { noOverflow: true }) ?? router) : router;
+        return await withStall(modelStallMs, 'model', (signal) => runAgentStep({ router: used, ...input, messages: recentScreens(input.messages), abortSignal: signal, now: now() }));
       } finally {
         clearInterval(beat);
       }

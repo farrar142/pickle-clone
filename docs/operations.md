@@ -207,6 +207,8 @@ flowchart LR
    | `LIVEKIT_NODE_IP` | 비워 둔다. 공인 주소를 알아내지 못하면 그 주소 |
    | `VOICE_API_URL` · `VOICE_API_TOKEN` | 게이트웨이 주소·토큰 |
 
+   채팅의 받아쓰기도 `VOICE_API_URL` · `VOICE_API_TOKEN` 을 쓴다(`CALLS_ENABLED` 와 무관). 비워 두면 앱은 휴대폰의 음성 인식을 쓴다.
+
 ### 연습 전화
 
 통화가 켜지면 함께 켜진다. `.env` 에 `PHONE_LINE` 을 비우면 `practice` 다. 운영 compose 는 개발용 수신 화면·대본 테스트 토큰·`say` 경로를 비운다. 포트는 통화와 같다.

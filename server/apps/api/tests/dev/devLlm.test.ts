@@ -28,6 +28,17 @@ describe('가짜 모델 서버 — 환경 변수', () => {
 });
 
 describe('가짜 모델 서버 — 말 알아듣기', () => {
+  it('실린 첨부의 이름과 개수를 되돌려 말한다', () => {
+    const id = '0f6b9c1e-1111-2222-3333-444455556666';
+    const content = [
+      { type: 'text', text: `이거 봐 줘\n[첨부] 영수증.jpg (${id})` },
+      { type: 'text', text: `[첨부 내용] 영수증.jpg (${id})` },
+      { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: '' } },
+      { type: 'text', text: `[첨부 내용] 안내.pdf (${id})` },
+    ];
+    expect(reply({ system: '', tools: CHAT, messages: [{ role: 'user', content }] }, ctx)).toEqual([{ type: 'text', text: '첨부 2개를 받았어요: 영수증.jpg, 안내.pdf' }]);
+  });
+
   it('일을 시작하는 말', () => {
     expect(intentOf('머그컵 2개랑 차 세 개 주문해 줘')).toEqual({ kind: 'order', cart: { 머그컵: 2, 차: 3 } });
     expect(intentOf('로그인해 줘')).toEqual({ kind: 'login', account: 'shopper@example.test' });

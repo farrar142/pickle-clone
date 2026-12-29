@@ -2,7 +2,7 @@
 import { eq } from 'drizzle-orm';
 import { stepLabel } from '@pickle/computer';
 import { tasks, taskSteps } from '@pickle/db';
-import { END_DECLINED, END_DECLINED_RESULT, END_UNABLE_RESULT, isComputerToolName, isPcOnlyToolName, logFailure, parseVaultFillInput, REQUEST_TAKEOVER, saysUnable, toolResultMessage, TRUNCATED_CALL_TEXT, USE_PC, VAULT_FILL, type AgentCall } from '@pickle/agent';
+import { END_DECLINED, END_DECLINED_RESULT, END_UNABLE_RESULT, isComputerToolName, isPcOnlyToolName, logFailure, OPEN_ATTACHMENT, parseVaultFillInput, REQUEST_TAKEOVER, saysUnable, toolResultMessage, TRUNCATED_CALL_TEXT, USE_PC, VAULT_FILL, type AgentCall } from '@pickle/agent';
 import { createPermissionCardTx, publishStatus, type PermissionCardState } from '@pickle/events';
 import { openCardView } from '@pickle/protocol';
 import { isScreenTool, maskScreenInput } from '@pickle/pc-protocol';
@@ -136,7 +136,7 @@ async function runCall(d: Desk, s: State, call: AgentCall, cut: boolean): Promis
     }
   }
   const failed = (text: string): VaultFillOutcome => ({ ok: false, label: stepLabel(call.name, call.input, { failed: true }), text });
-  const run = async (): Promise<VaultFillOutcome> => {
+  const run = async (): Promise<VaultFillOutcome & Pick<NonNullable<Parameters<typeof toolResultMessage>[0]>[number], 'files'>> => {
     if (resumed?.refused) return { ok: false, label: '실행하지 않았어요', text: resumed.refused };
     if (resumed?.handedBack) return { ok: true, label: '직접 하셨어요', text: resumed.handedBack };
     if (ranPc && 'outcome' in ranPc) return ranPc.outcome;
@@ -145,6 +145,10 @@ async function runCall(d: Desk, s: State, call: AgentCall, cut: boolean): Promis
     if (isComputerToolName(call.name) && !pcMode) return d.runTool(call, seq, isAction);
     if (call.name === VAULT_FILL && vault) return withStall(stallMs, 'vault_fill', () => ((d.attempting = true), fill(d, s, call)));
     if (runId && call.name === 'look_up' && (await lookUpCount(db, taskId)) >= LOOK_UPS_PER_RUN) return failed(LOOK_UP_LIMIT_TEXT);
+    if (d.attachments?.has(call.name)) {
+      const got = await d.attachments.run(call);
+      return { ok: got.ok, label: call.name === OPEN_ATTACHMENT ? '첨부를 봤어요' : '첨부를 찾았어요', text: got.text, ...(got.files ? { files: got.files } : {}) };
+    }
     if (!feature.has(call.name)) return { ok: false, label: stepLabel(call.name, call.input), text: `알 수 없는 도구: ${call.name}` };
     return feature.ownsTime.includes(call.name) ? feature.run(call, s.messages) : withStall(stallMs, call.name, () => feature.run(call, s.messages));
   };
@@ -155,7 +159,7 @@ async function runCall(d: Desk, s: State, call: AgentCall, cut: boolean): Promis
   }
   // 명세 08 §10. 실패한 결과에도 읽은 글이 실린다.
   if (!skip && !resumed?.refused && !ranPc && readsOutside(call.name)) await markTask(db, taskId, await readNow(db));
-  if (!outcome.ok) logToolFailed(taskId, call.name, cut ? 'truncated' : blocked ? 'blocked' : resumed?.refused ? 'refused' : !isComputerToolName(call.name) && call.name !== VAULT_FILL && !feature.has(call.name) && !ranPc ? 'unknown_tool' : 'tool_error');
+  if (!outcome.ok) logToolFailed(taskId, call.name, cut ? 'truncated' : blocked ? 'blocked' : resumed?.refused ? 'refused' : !isComputerToolName(call.name) && call.name !== VAULT_FILL && !feature.has(call.name) && !d.attachments?.has(call.name) && !ranPc ? 'unknown_tool' : 'tool_error');
   if (cut) logFailure('tool_call_truncated', { taskId, seq, tool: call.name }, new Error('출력 상한에 걸린 도구 호출'));
   const input = await redactDeep(call.input, d.redact);
   if (!isScreenTool(call.name)) s.files.record({ ...call, input }, outcome);
@@ -185,7 +189,7 @@ async function runCall(d: Desk, s: State, call: AgentCall, cut: boolean): Promis
     { op: 'add', path: '/steps/-', value: { seq, tool: call.name, label: outcome.label } },
     { op: 'replace', path: '/currentLabel', value: outcome.label },
   ]);
-  return { result: { call, ok: outcome.ok, text: outcome.text, ...(outcome.image ? { image: outcome.image } : {}) } };
+  return { result: { call, ok: outcome.ok, text: outcome.text, ...(outcome.image ? { image: outcome.image } : {}), ...('files' in outcome ? { files: outcome.files } : {}) } };
 }
 
 async function fill(d: Desk, s: State, call: AgentCall): Promise<VaultFillOutcome> {

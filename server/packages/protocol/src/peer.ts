@@ -112,6 +112,12 @@ export interface ContactDto {
   muted: boolean;
 }
 
+/** 새로 생기는 연락처의 기본 공개 범위(명세 16 §8). */
+export interface SharingDefaults {
+  invite: ContactLevel;
+  phonebook: ContactLevel;
+}
+
 export interface ContactsResponse {
   contacts: ContactDto[];
   /** 「추가 대화」의 수. */

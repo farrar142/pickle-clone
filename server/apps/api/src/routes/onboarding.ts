@@ -60,9 +60,10 @@ export function registerOnboardingRoutes(app: FastifyInstance, ctx: AppContext):
     try {
       const [u] = await db.select({ timezone: users.timezone }).from(users).where(eq(users.id, userId)).limit(1);
       const zone = zoneOf(req, u!.timezone);
-      // `country` 를 안 보내는 옛 앱은 비워 둔다.
+      // `country` 를 안 보내는 옛 앱은 시간대로 고른 나라를 저장한다.
       values = { name: cleanName(b.name, 40, '이름을 입력해 주세요.'), birthDate: cleanBirthDate(b.birthDate, now(), zone), country: b.country === undefined || b.country === null ? null : cleanCountry(b.country) };
-      assertOldEnough(values.birthDate, countryOf(values.country, zone), now(), zone);
+      values.country = countryOf(values.country, zone);
+      assertOldEnough(values.birthDate, values.country, now(), zone);
     } catch (e) {
       if (e instanceof ApiError) return sendError(reply, e);
       throw e;
