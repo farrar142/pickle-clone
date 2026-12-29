@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { migrate } from 'drizzle-orm/node-postgres/migrator';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { messages, permissionRules, runMigrations, schedules } from '../src/index.js';
+import { runMigrations } from '../src/index.js';
 import { migrationsFolder } from '../src/migrate.js';
 import { createTestDb, type TestDb } from '../src/testing.js';
 
@@ -38,19 +38,10 @@ describe('마이그레이션', () => {
     await runMigrations(t.db);
     const first = await state();
     expect(first.tables).toEqual([...TABLES].sort());
+    const { rows } = await t.pool.query(`SELECT table_name FROM information_schema.columns WHERE table_schema = 'public' AND column_name = 'pc_read' ORDER BY 1`);
+    expect(rows.map((r) => r.table_name)).toEqual(['artifacts', 'tasks']);
     await runMigrations(t.db);
     expect(await state()).toEqual(first);
-  });
-
-  // 다음 판의 마이그레이션이 지울 열. 배포 중에는 이 판의 코드가 그 스키마에서 돈다.
-  it('쓰지 않는 pc_read 열이 없어도 그 표를 읽고 쓴다', async () => {
-    await t.pool.query(['messages', 'permission_rules', 'schedules'].map((name) => `ALTER TABLE ${name} DROP COLUMN pc_read;`).join(''));
-    const { rows } = await t.pool.query(`INSERT INTO users DEFAULT VALUES RETURNING id`);
-    const userId = rows[0].id as string;
-    await t.db.insert(messages).values({ userId, role: 'user', kind: 'text', body: {} }).returning();
-    await t.db.insert(permissionRules).values({ userId, no: 1, text: '예외' }).returning();
-    await t.db.insert(schedules).values({ userId, kind: 'task', madeBy: 'user', title: '예약', rule: {} }).returning();
-    for (const table of [messages, permissionRules, schedules]) expect(await t.db.select().from(table)).toHaveLength(1);
   });
 });
 
