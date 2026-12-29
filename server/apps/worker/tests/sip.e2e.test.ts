@@ -375,10 +375,12 @@ describe.skipIf(!url)('SIP e2e(가짜 상대)', () => {
     }
   }, 60_000);
 
-  it('livekit 과 livekit-sip 로그에 번호가 남지 않는다', () => {
+  it('livekit 과 livekit-sip 로그에 번호가 남지 않고, offer 가 거절되지 않는다', () => {
     const [command, ...args] = process.env.SIP_E2E_LOGS!.split(' ');
     const log = execFileSync(command!, [...args, 'livekit', 'livekit-sip'], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
     expect(log).not.toMatch(/0200000\d{3}|07000000000/);
+    // 거절되면 그 참가자의 소리가 상대에게 가지 않는다. 앞의 시험이 소리를 못 보내 시간 초과가 나면 까닭이 여기에 남는다.
+    expect(log.match(/remote description exceeds transport limits/g)).toBeNull();
   });
 });
 

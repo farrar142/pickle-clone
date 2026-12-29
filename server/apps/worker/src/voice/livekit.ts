@@ -62,7 +62,11 @@ async function joinRoom(url: string, jwt: string): Promise<RoomSession & { onMut
   room.on(RoomEvent.ParticipantDisconnected, (p) => {
     for (const l of participant) l(p.identity, false);
   });
-  await room.connect(url, jwt, { autoSubscribe: true, dynacast: false });
+  // 연결을 게시와 구독으로 나눈다. 하나로 쓰면 offer 의 미디어 칸마다 ICE 후보가 실려, 망 인터페이스가 서너 개면
+  // LiveKit 의 한도(offer 하나에 256개)를 넘는다. 거절된 offer 의 트랙은 게시되지 않아 상대에게 소리가 가지 않는다.
+  // `singlePeerConnection` 은 rtc-node 1.2.4 의 타입에 없고 네이티브 모듈로는 그대로 넘어간다.
+  const options = { autoSubscribe: true, dynacast: false, singlePeerConnection: false };
+  await room.connect(url, jwt, options);
   const source = new AudioSource(TTS_SAMPLE_RATE, 1, QUEUE_MS);
   const track = LocalAudioTrack.createAudioTrack('agent', source);
   await room.localParticipant!.publishTrack(track, new TrackPublishOptions({ source: TrackSource.SOURCE_MICROPHONE }));
