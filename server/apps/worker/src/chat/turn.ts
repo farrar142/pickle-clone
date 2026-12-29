@@ -44,6 +44,7 @@ import {
   isUnavailable,
   TURN_UNAVAILABLE_TEXT,
   settingToolSet,
+  speechStyleToolSet,
   OPEN_SCREEN,
   appScreenToolSet,
   toolResultMessage,
@@ -247,7 +248,7 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
         const spokenFor: RoundResult[] = [];
         // 인사·감사로는 새 작업을 만들지 않는다(#299).
         const smallTalk = isSmallTalk(pendingText);
-        const baseTools = { ...(opts.computerQueue && !smallTalk ? { ...computerToolSet(), ...permissionToolSet(), ...(opts.vault ? vaultTurnToolSet() : {}), ...(opts.isPcUser?.(userId) ? usePcToolSet() : {}) } : {}), ...settingToolSet(), ...appScreenToolSet(screenOptions()) };
+        const baseTools = { ...(opts.computerQueue && !smallTalk ? { ...computerToolSet(), ...permissionToolSet(), ...(opts.vault ? vaultTurnToolSet() : {}), ...(opts.isPcUser?.(userId) ? usePcToolSet() : {}) } : {}), ...settingToolSet(), ...speechStyleToolSet(), ...appScreenToolSet(screenOptions()) };
         let said = '';
         let settingsRun = false;
         let watching = false;
@@ -280,7 +281,7 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
           const notes = [...(feature.running ? [`켜 둔 것: ${feature.running.join(', ') || '없음'}`] : []), ...(askedCard ? [(await hasOpenPhoneCard(db, userId)) ? CARD_MISSED_NOTE : NO_OPEN_CARD_NOTE] : [])];
           const step = await runAgentStep({
             router,
-            system: buildSystemPrompt({ ...(opts.peer ? { peer } : {}), appointments, userName: u.name ?? '사용자', pickleName: state.pickleName, activeTasks: active, computer: opts.computerQueue !== undefined, autonomy: state.autonomy, rules: state.rules, records: state.records, addresses: state.addresses, done: await doneWork(db, userId), settingTools: true, waiting: state.waiting, running, lateAnswers, connected: feature.connected, guides: feature.guides, ...(opts.vault ? { vault: { secrets: await vaultSecrets(db, userId), turn: opts.computerQueue !== undefined } } : {}) }),
+            system: buildSystemPrompt({ ...(opts.peer ? { peer } : {}), appointments, userName: u.name ?? '사용자', pickleName: state.pickleName, speechStyle: state.speechStyle, activeTasks: active, computer: opts.computerQueue !== undefined, autonomy: state.autonomy, rules: state.rules, records: state.records, addresses: state.addresses, done: await doneWork(db, userId), settingTools: true, waiting: state.waiting, running, lateAnswers, connected: feature.connected, guides: feature.guides, ...(opts.vault ? { vault: { secrets: await vaultSecrets(db, userId), turn: opts.computerQueue !== undefined } } : {}) }),
             messages: modelMessages,
             tools: { ...baseTools, ...peerTools, ...(ahead ? without(feature.tools, LOOK_UP) : feature.tools), ...(movable ? cardToolSet() : {}) },
             abortSignal: deadline,

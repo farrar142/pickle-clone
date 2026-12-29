@@ -1,8 +1,8 @@
 // look_up 도구와 read 큐(명세 06 §4). 일하는 모델은 찾을 조건만 고르고, 찾은 것은 도구 없는 읽는 모델만 본다.
 // 읽는 모델의 답은 바깥 내용 말풍선(`body.external`)으로 사용자에게만 간다.
 import { and, desc, eq, isNull, sql } from 'drizzle-orm';
-import { memories, messages, tasks, users } from '@pickle/db';
-import { LOOK_UP, lookUpToolSet, material, nowLine, readerProviders, runReader, type AgentCall } from '@pickle/agent';
+import { memories, messages, pickles, tasks, users } from '@pickle/db';
+import { LOOK_UP, lookUpToolSet, material, nowLine, readerProviders, runReader, speechWord, type AgentCall } from '@pickle/agent';
 import { postMessage } from '@pickle/events';
 import { DEFAULT_TIME_ZONE, isSpoken, saidText } from '@pickle/protocol';
 import type { FeatureDeps, WorkerFeature } from '../base/feature.js';
@@ -89,6 +89,7 @@ export async function answerLookUp(deps: FeatureDeps, o: LookUpRequest): Promise
   const say = (body: Record<string, unknown>) => postMessage(deps.db, deps.redis, { userId: o.userId, role: 'pickle', kind: 'text', body, clientId: o.clientId });
   try {
     const [u] = await deps.db.select({ timezone: users.timezone }).from(users).where(eq(users.id, o.userId)).limit(1);
+    const [pickle] = await deps.db.select({ speechStyle: pickles.speechStyle }).from(pickles).where(eq(pickles.userId, o.userId)).limit(1);
     const timeZone = u?.timezone ?? DEFAULT_TIME_ZONE;
     // 읽을 곳이 없으면 메일·일정을 열지 않는다.
     if (readerProviders(deps.router, o.userId, deps.connect.personalDataProviders).length === 0) throw new Error('no reader');
@@ -104,7 +105,7 @@ export async function answerLookUp(deps: FeatureDeps, o: LookUpRequest): Promise
       router: deps.router,
       userId: o.userId,
       allowed: deps.connect.personalDataProviders,
-      system: `${READER_SYSTEM}\n\n${nowLine(deps.now())}${timeZone === DEFAULT_TIME_ZONE ? '' : `\n자료의 시각은 ${timeZone} 기준이다.`}${o.mayCheckReply && mails.length > 0 ? `\n\n${REPLY_HINT}` : ''}`,
+      system: `${READER_SYSTEM.replace('존댓말', speechWord(pickle?.speechStyle))}\n\n${nowLine(deps.now())}${timeZone === DEFAULT_TIME_ZONE ? '' : `\n자료의 시각은 ${timeZone} 기준이다.`}${o.mayCheckReply && mails.length > 0 ? `\n\n${REPLY_HINT}` : ''}`,
       prompt: await readerPrompt(deps, o.userId, o.asked, found),
       priority: 'urgent',
     });

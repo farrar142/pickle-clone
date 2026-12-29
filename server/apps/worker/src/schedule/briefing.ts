@@ -1,8 +1,8 @@
 // 아침 브리핑(schedule.briefing·briefing_deliver)(#483, 명세 06 §4). 준비 job 은 읽는 모델의 메일 요약만 만들고,
 // 모델 없는 부분은 보내는 때에 만든다. 메일·일정 글은 job 데이터·알림·로그에 남기지 않는다.
 import { and, desc, eq, gt, inArray, isNull, lt, lte, ne, or } from 'drizzle-orm';
-import { briefingToolSet, material, nowLine, runReader, TURN_ON_BRIEFING, type AgentCall } from '@pickle/agent';
-import { cards, connections, memories, pendingActions, peerErrands, peerProposals, peerQuestions, permissionRequests, scheduleRuns, schedules, users } from '@pickle/db';
+import { briefingToolSet, material, nowLine, runReader, TURN_ON_BRIEFING, speechWord, type AgentCall } from '@pickle/agent';
+import { cards, connections, memories, pendingActions, peerErrands, peerProposals, peerQuestions, permissionRequests, pickles, scheduleRuns, schedules, users } from '@pickle/db';
 import { BRIEFING_DEFAULT_TIME, BRIEFING_TITLE, briefingOffer, closeSettledOffers, createSchedule, insertCard, makeOffers, lockScheduleOwner, peerNameOf, postMessage, publishEnvelope, UNFINISHED_RUNS } from '@pickle/events';
 import { BRIEFING_CARD_REF, DEFAULT_TIME_ZONE, instantOf, parseScheduleRule, wallTime, type BriefingCardState, type BriefingInclude } from '@pickle/protocol';
 import { heldBriefingLine, takeHeld } from '../notify/heldNotices.js';
@@ -137,11 +137,12 @@ export function summaryLines(text: string): { lines: string[]; refs: number[] } 
 async function summarize(deps: FeatureDeps, userId: string, instruction: string, mails: BriefingMail[], abortSignal: AbortSignal): Promise<{ lines: string[]; mails: string[] }> {
   const known = await deps.db.select({ text: memories.text }).from(memories).where(and(eq(memories.userId, userId), isNull(memories.deletedAt))).orderBy(desc(memories.lastSeenAt)).limit(40);
   const items = mails.slice(0, SUMMARY_MAILS).map((m, n) => `${n + 1}.\n${material(`보낸이: ${outsideLine(m.from, 120)}\n제목: ${outsideLine(m.subject, 200)}\n${maskOutside(m.snippet).slice(0, 200)}`)}`);
+  const [pickle] = await deps.db.select({ speechStyle: pickles.speechStyle }).from(pickles).where(eq(pickles.userId, userId)).limit(1);
   const { text } = await runReader({
     router: deps.router,
     userId,
     allowed: deps.connect.personalDataProviders,
-    system: `${BRIEFING_SYSTEM}\n\n${nowLine(deps.now())}`,
+    system: `${BRIEFING_SYSTEM.replace('존댓말', speechWord(pickle?.speechStyle))}\n\n${nowLine(deps.now())}`,
     prompt: [
       ...(known.length > 0 ? [`[알고 있는 것]\n${known.map((k) => `- ${material(k.text)}`).join('\n')}`] : []),
       `[밤사이 받은 메일]\n${items.join('\n')}`,

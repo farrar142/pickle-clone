@@ -26,11 +26,11 @@ async function systemNow(d: Desk): Promise<string> {
     const [p] = await db.select({ name: pickles.name }).from(pickles).where(eq(pickles.userId, userId));
     return buildSystemPrompt({ userName: u?.name ?? '사용자', pickleName: p?.name ?? '피클', computer: true, autonomy: 'ask_always', peerRequest: task.title ?? '부탁', ...(deps.live ? { takeover: true } : {}) });
   }
-  const { pickleName, autonomy, rules, records, addresses, waiting, marks } = await promptState(db, userId, taskId, { originsOnly: d.pcAllowed });
+  const { pickleName, speechStyle, autonomy, rules, records, addresses, waiting, marks } = await promptState(db, userId, taskId, { originsOnly: d.pcAllowed });
   await markTask(db, taskId, joinMarks(marks, feature.marks));
   const appointments = await confirmedAppointments(db, userId, d.now(), d.handoff?.appointments ?? []);
   if (pcMode) d.pcTabs = await pcTabsOf(db, deps.pc!, userId, taskId);
-  return buildSystemPrompt({ appointments, userName: u?.name ?? '사용자', pickleName, computer: true, autonomy, rules, records, addresses, waiting, connected: feature.connected, guides: feature.guides, ...(task.fromCallId ? { fromCall: true } : {}), ...(pcMode ? { pc: true, pcTabs: d.pcTabs, ...(screen ? { screen } : {}) } : {}), ...(deps.live && !pcMode ? { takeover: true } : {}), ...(vault ? { vault: { secrets: await vaultSecrets(db, userId) } } : {}) });
+  return buildSystemPrompt({ appointments, userName: u?.name ?? '사용자', pickleName, speechStyle, computer: true, autonomy, rules, records, addresses, waiting, connected: feature.connected, guides: feature.guides, ...(task.fromCallId ? { fromCall: true } : {}), ...(pcMode ? { pc: true, pcTabs: d.pcTabs, ...(screen ? { screen } : {}) } : {}), ...(deps.live && !pcMode ? { takeover: true } : {}), ...(vault ? { vault: { secrets: await vaultSecrets(db, userId) } } : {}) });
 }
 
 const toolsNow = (d: Desk) =>

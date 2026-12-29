@@ -196,6 +196,7 @@ export function createCallTurn(deps: CallTurnDeps): CallTurn {
       call: true,
       userName: u.name ?? '사용자',
       pickleName: state.pickleName,
+      speechStyle: state.speechStyle,
       computer,
       autonomy: state.autonomy,
       rules: state.rules,
