@@ -6,7 +6,6 @@ import { levelAtLeast, maskCardNumbers, MEMO_MAX, ROW_LABEL_MAX, ROW_VALUE_MAX, 
 import type { ModelRouter } from './router.js';
 import { obj } from './tools.js';
 import { withModelPurpose } from './modelCall.js';
-import { noThinking } from './thinking.js';
 
 export type PeerToolName = 'reply' | 'ask_owner' | 'propose' | 'request_owner_action';
 
@@ -149,34 +148,26 @@ const GUARD_SYSTEM = [
   '- none: 위에 해당하지 않는다.',
 ].join('\n');
 
-/**
- * 상대에게 가는 글의 검사(§6): 서버 규칙을 먼저 보고, 가벼운 모델(도구 없음)에 맡긴다. 모델 호출이 실패하면 던진다.
- * 생각을 끈 호출은 빠르지만 멀쩡한 말도 막는다. 막는 판정이 나왔을 때만 생각을 켠 호출이 다시 정한다.
- */
+/** 상대에게 가는 글의 검사(§6): 서버 규칙을 먼저 보고, 가벼운 모델(도구 없음)에 맡긴다. 모델 호출이 실패하면 던진다. */
 export async function checkOutbound(router: ModelRouter, i: OutboundInput, abortSignal?: AbortSignal): Promise<PeerVerdict> {
   const text = maskCardNumbers(i.text);
   if (hitsNever(text, i.never)) return { ok: false, reason: 'never' };
   const model = router.model('light');
-  const judge = async (providerOptions?: ReturnType<typeof noThinking>) => {
-    const r = await withModelPurpose('peer_check', () => generateText({
-      model,
-      providerOptions,
-      system: GUARD_SYSTEM,
-      prompt: JSON.stringify({ text, never: i.never, note: i.note, owner: i.owner }),
-      output: Output.object({
-        schema: jsonSchema<{ blocked: PeerBlock | 'none' }>({
-          type: 'object',
-          properties: { blocked: { type: 'string', enum: ['never', 'note', 'commit', 'none'] } },
-          required: ['blocked'],
-          additionalProperties: false,
-        }),
+  const r = await withModelPurpose('peer_check', () => generateText({
+    model,
+    system: GUARD_SYSTEM,
+    prompt: JSON.stringify({ text, never: i.never, note: i.note, owner: i.owner }),
+    output: Output.object({
+      schema: jsonSchema<{ blocked: PeerBlock | 'none' }>({
+        type: 'object',
+        properties: { blocked: { type: 'string', enum: ['never', 'note', 'commit', 'none'] } },
+        required: ['blocked'],
+        additionalProperties: false,
       }),
-      abortSignal,
-    }));
-    return r.output.blocked;
-  };
-  let blocked = await judge(noThinking(model));
-  if (blocked !== 'none') blocked = await judge(undefined);
+    }),
+    abortSignal,
+  }));
+  const blocked = r.output.blocked;
   if (blocked === 'none') return { ok: true, text };
   if (blocked !== 'never' && blocked !== 'note' && blocked !== 'commit') throw new Error('나가는 검사의 답을 읽지 못했다');
   return { ok: false, reason: blocked };

@@ -92,8 +92,8 @@ describe('모델 다리의 요청 해석기', () => {
 
   it.each<[string, Call, string]>([
     ['통화의 답', (router) => agent.streamAgentStep({ router, system: '너는 피클', messages, tools: toolSets.realPhone!, quiet: true }, () => {}), 'between_tools'],
-    ...kinds.filter(([name]) => /실제 전화의|끊은 통화|나가는 말/.test(name)).map(([name, call]): [string, Call, string] => [name, call, 'disabled']),
-  ])('통화의 답과 검사는 생각 없이 부른다: %s', async (_name, call, type) => {
+    ...kinds.filter(([name]) => /실제 전화의|끊은 통화/.test(name)).map(([name, call]): [string, Call, string] => [name, call, 'disabled']),
+  ])('통화의 답과 상대 말 판정은 생각 없이 부른다: %s', async (_name, call, type) => {
     const thinking: Array<string | null> = [];
     await sent(call, thinking);
     expect([...new Set(thinking)]).toEqual([type]);
