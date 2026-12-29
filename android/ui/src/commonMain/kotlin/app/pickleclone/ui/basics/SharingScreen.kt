@@ -151,7 +151,7 @@ private fun SharingList(ui: ContactsUi, list: Contacts, reload: () -> Unit) {
 @Composable
 private fun LevelDialog(title: String, selected: String?, onDismiss: () -> Unit, onSelect: (String) -> Unit) {
     PickleConfirmDialog(title = title, confirm = null, onConfirm = {}, onDismiss = onDismiss) {
-        Column(Modifier.selectableGroup().verticalScroll(rememberScrollState())) {
+        Column(Modifier.selectableGroup()) {
             for ((level, _) in CONTACT_LEVELS) LevelRow(level, level == selected) { onSelect(level) }
         }
     }
