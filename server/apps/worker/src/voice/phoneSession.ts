@@ -40,7 +40,7 @@ export interface PhoneSessionDeps extends CallTurnDeps {
   /** 실제 전화의 회선. 회선 설정이 없는 서버에는 없다. */
   sipLine?(room: RoomSession): PhoneLine;
   /** 실제 전화의 플랜 한도와 번호 해시 키. 회선 설정이 없는 서버에는 없다. */
-  realPhone?: { plan: PhonePlanSettings; numberHashKey: string; inbound?: boolean };
+  realPhone?: { plan: PhonePlanSettings; numberHashKey: string };
 }
 
 /** 울리는 동안 행 상태를 다시 보는 간격. 끊기 이벤트를 놓쳐도 참가자를 지운다. */

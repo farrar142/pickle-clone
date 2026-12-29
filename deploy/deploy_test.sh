@@ -119,7 +119,7 @@ if [ "$(grep -c 'docker-compose\.voice\.yml' "$tmp/calls")" = 8 ] && grep -q 'pu
 fi
 printf '%s=x\n' LIVEKIT_PUBLIC_URL LIVEKIT_API_KEY >"$tmp/dir/.env"
 run '통화의 키가 빠지면 아무것도 바꾸지 않는다' 1 0 ''
-# 실제 전화: PHONE_LINE=sip 일 때만 sip 프로필을 올리고, 인증서가 있을 때만 수신 포트를 겹친다
+# 실제 전화: PHONE_LINE=sip 일 때만 sip 프로필을 올린다. 남아 있는 수신 인증서 값은 무시한다
 printf '%s=x\n' LIVEKIT_PUBLIC_URL LIVEKIT_API_KEY LIVEKIT_API_SECRET PHONE_SIP_LIVEKIT_API_KEY PHONE_SIP_LIVEKIT_API_SECRET PHONE_SIP_PUBLIC_IP >"$tmp/dir/.env"
 echo 'PHONE_LINE=sip' >>"$tmp/dir/.env"
 run '실제 전화를 켠 배포' 0 8 ''
@@ -127,9 +127,9 @@ if grep -q -- '--profile sip .*up .* launcher livekit-redis livekit-sip livekit 
   fail=$((fail + 1)); echo '실패: 실제 전화는 sip 프로필을 올리고 수신 포트를 열지 않는다'; sed 's/^/  | /' "$tmp/calls"
 fi
 printf '%s=x\n' PHONE_SIP_TLS_CERT PHONE_SIP_TLS_KEY >>"$tmp/dir/.env"
-run '걸어 온 전화를 받는 배포' 0 8 ''
-if [ "$(grep -c 'docker-compose\.sip-inbound\.yml' "$tmp/calls")" = 8 ]; then pass=$((pass + 1)); else
-  fail=$((fail + 1)); echo '실패: 인증서가 있으면 수신 설정을 겹친다'; sed 's/^/  | /' "$tmp/calls"
+run '옛 수신 인증서 값이 남은 배포' 0 8 ''
+if ! grep -q 'sip-inbound' "$tmp/calls"; then pass=$((pass + 1)); else
+  fail=$((fail + 1)); echo '실패: 옛 인증서 값이 있어도 수신 설정을 겹치지 않는다'; sed 's/^/  | /' "$tmp/calls"
 fi
 grep -v '^PHONE_SIP_LIVEKIT_API_SECRET=' "$tmp/dir/.env" >"$tmp/env" && mv "$tmp/env" "$tmp/dir/.env"
 run '실제 전화의 키가 빠지면 아무것도 바꾸지 않는다' 1 0 ''

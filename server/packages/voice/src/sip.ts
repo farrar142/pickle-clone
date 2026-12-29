@@ -1,5 +1,5 @@
 // 실제 전화의 발신(명세 14 §13). LiveKit SIP 참가자를 `PhoneLine` 뒤에 두고, 업체마다 다른 것은 `Carrier` 에만 둔다.
-import { SIPInboundTrunkInfo, SIPMediaConfig, SIPMediaEncryption, SIPOutboundTrunkInfo, SIPTransport } from '@livekit/protocol';
+import { SIPMediaConfig, SIPMediaEncryption, SIPOutboundTrunkInfo, SIPTransport } from '@livekit/protocol';
 import { SipCallError, TwirpError, type SipClient } from 'livekit-server-sdk';
 import type { Carrier, DialRequest, DialResult, PhoneLine, RoomSession } from './index.js';
 
@@ -16,9 +16,6 @@ function outcome(sipStatus: number): Failed {
   return NETWORK;
 }
 
-/** 걸어 온 전화의 참가자 속성 가운데 업체 헤더에서 옮기는 것. */
-export const INBOUND_ATTRIBUTES = { calledNumber: 'phone.to', providerCallId: 'phone.callId' } as const;
-
 /** `fake` 는 업체와 같은 규칙을 따르는 시험용 상대다. */
 export function createCarrier(name: Carrier['name']): Carrier {
   return {
@@ -27,7 +24,6 @@ export function createCarrier(name: Carrier['name']): Carrier {
     callerId: (number) => number,
     outcome,
     billingUnitSeconds: 60,
-    inboundHeaders: { 'X-KAT-To': INBOUND_ATTRIBUTES.calledNumber, 'X-KAT-CallId': INBOUND_ATTRIBUTES.providerCallId },
   };
 }
 
@@ -53,50 +49,19 @@ export async function ensureOutboundTrunk(
   return found.sipTrunkId;
 }
 
-export const INBOUND_NAME = 'pickle-inbound';
-/** dispatch rule 이 만드는 방 이름의 앞. api 는 이 방의 SIP 참가자만 걸어 온 전화로 본다. */
-export const INBOUND_ROOM_PREFIX = 'phone-in';
-/** 업체가 울리는 30초보다 짧게 둔다. */
-const INBOUND_RINGING_SECONDS = 25;
+/** 걸어 온 전화를 받던 때의 수신 트렁크와 dispatch rule 의 이름. */
+const INBOUND_NAME = 'pickle-inbound';
 
-type InboundClient = Pick<
-  SipClient,
-  'listSipInboundTrunk' | 'createSipInboundTrunk' | 'updateSipInboundTrunk' | 'deleteSipTrunk' | 'listSipDispatchRule' | 'createSipDispatchRule' | 'deleteSipDispatchRule'
->;
+type InboundClient = Pick<SipClient, 'listSipInboundTrunk' | 'deleteSipTrunk' | 'listSipDispatchRule' | 'deleteSipDispatchRule'>;
 
-/**
- * 수신 트렁크와 dispatch rule 을 지금 값으로 맞춘다. 수신 인증서가 없는 서버에서는 지운다. 여러 번 해도 같다.
- */
-export async function ensureInbound(
-  client: InboundClient,
-  carrier: Carrier,
-  sip: { allowedAddresses: string[]; inboundTls: object | null },
-): Promise<void> {
-  const trunk = (await client.listSipInboundTrunk()).find((t) => t.name === INBOUND_NAME);
-  const rules = (await client.listSipDispatchRule()).filter((r) => r.name === INBOUND_NAME);
-  if (!sip.inboundTls) {
-    for (const rule of rules) await client.deleteSipDispatchRule(rule.sipDispatchRuleId);
-    if (trunk) await client.deleteSipTrunk(trunk.sipTrunkId);
-    return;
+/** 걸어 온 전화는 받지 않는다. 남아 있는 것을 지워 번호로 걸면 거절되게 한다. 여러 번 해도 같다. */
+export async function removeInbound(client: InboundClient): Promise<void> {
+  for (const rule of await client.listSipDispatchRule()) {
+    if (rule.name === INBOUND_NAME) await client.deleteSipDispatchRule(rule.sipDispatchRuleId);
   }
-  const options = {
-    allowedAddresses: sip.allowedAddresses,
-    headersToAttributes: carrier.inboundHeaders,
-    media: new SIPMediaConfig({ encryption: SIPMediaEncryption.SIP_MEDIA_ENCRYPT_REQUIRE }),
-    ringingTimeout: INBOUND_RINGING_SECONDS,
-  };
-  // numbers 는 INVITE 의 To 와 글자째 견준다. +82 꼴이나 업체에 적은 URI 의 사용자 이름이 오면 404 라서 비우고,
-  // 보낸 곳은 allowedAddresses 로, 걸려 온 번호는 api 가 헤더로 확인한다.
-  const numbers: string[] = [];
-  let trunkId = trunk?.sipTrunkId;
-  if (trunkId) {
-    const { ringingTimeout, ...rest } = options;
-    await client.updateSipInboundTrunk(trunkId, new SIPInboundTrunkInfo({ name: INBOUND_NAME, numbers, ...rest, ringingTimeout: { seconds: BigInt(ringingTimeout) } }));
-  } else trunkId = (await client.createSipInboundTrunk(INBOUND_NAME, numbers, options)).sipTrunkId;
-  if (rules.some((r) => r.trunkIds.includes(trunkId))) return;
-  for (const rule of rules) await client.deleteSipDispatchRule(rule.sipDispatchRuleId);
-  // 방 이름에 상대 번호가 들지 않게 INVITE 의 To 로 만들고 뒤에 임의 글자를 붙인다. 상대 번호는 참가자 속성으로만 온다.
-  await client.createSipDispatchRule({ type: 'callee', roomPrefix: INBOUND_ROOM_PREFIX, randomize: true }, { name: INBOUND_NAME, trunkIds: [trunkId], hidePhoneNumber: false });
+  for (const trunk of await client.listSipInboundTrunk()) {
+    if (trunk.name === INBOUND_NAME) await client.deleteSipTrunk(trunk.sipTrunkId);
+  }
 }
 
 export interface SipLineDeps {

@@ -1,19 +1,16 @@
 // 명세 14 §18.2 SIP e2e: 진짜 LiveKit·livekit-sip 로 가짜 상대에게 TLS·SRTP 로 건다. `deploy/fake-carrier/test.sh` 가 띄우고 돌린다.
 import { spawn, execFileSync, type ChildProcess } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { createServer } from 'node:http';
 import { createInterface } from 'node:readline';
 import { setTimeout as delay } from 'node:timers/promises';
-import { asc, eq } from 'drizzle-orm';
-import { RoomServiceClient, SipClient } from 'livekit-server-sdk';
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { calls, phoneBlocks, phoneCalls, phoneInbound, phoneInboundLines, phoneUsage } from '@pickle/db';
-import { acceptInbound, phoneNumberHash } from '@pickle/events';
+import { eq } from 'drizzle-orm';
+import { SipClient } from 'livekit-server-sdk';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { calls, phoneBlocks, phoneCalls, phoneUsage } from '@pickle/db';
 import { loadPhoneSettings, type PhoneSipSettings } from '@pickle/protocol';
-import { createInboundReader, type DialRequest, type RoomSession, type SipLine } from '@pickle/voice';
+import { type DialRequest, type RoomSession, type SipLine } from '@pickle/voice';
 import { StubSpeechToText, StubTextToSpeech } from '@pickle/voice/testing';
 import { PhraseCache, runCall, type AgentDeps } from '../src/voice/agent.js';
-import { INBOUND_GREETING, runInbound } from '../src/voice/inboundCall.js';
 import { createLiveKitTransport } from '../src/voice/livekit.js';
 import type { PhoneSessionDeps } from '../src/voice/phoneSession.js';
 import { createSipLines } from '../src/voice/sipLine.js';
@@ -323,105 +320,15 @@ describe.skipIf(!url)('SIP e2e(가짜 상대)', () => {
     }
   }, 20_000);
 
-  it('걸어 온 전화를 받아 전할 말을 적는다', async () => {
-    const e = await createEnv();
-    const net = new URL(url!).hostname.replace(/\.\d+$/, '');
-    const from = NUMBER.greeting;
-    const userId = await newSettingUser(e);
-    const now = new Date();
-    const [phone] = await e.t.db.insert(phoneCalls).values({ userId, practice: false, label: '치과', purpose: '예약', number: from, numberHash: phoneNumberHash(from, 'k'), status: 'completed' }).returning();
-    await e.t.db.insert(phoneUsage).values({ callId: randomUUID(), phoneCallId: phone!.id, direction: 'outbound', numberHash: phoneNumberHash(from, 'k'), periodStart: now, reservedMinutes: 1, createdAt: now, dialedAt: now, settledAt: now });
-    await createSipLines(livekit, { ...sip, allowedAddresses: [`${net}.0/24`], inboundTls: { cert: 'sip.crt', key: 'sip.key' } }).inbound();
-
-    const stt = new StubSpeechToText();
-    stt.say('내일 오후로 바꿔 주세요');
-    const started = Date.now();
-    const deps = {
-      db: e.t.db, redis: e.redis, now: () => new Date(now.getTime() + Date.now() - started), router: router(() => textReply('네, 전해 드릴게요.')).router, queues: e.queues,
-      clock: { now: Date.now, after: (ms: number, fn: () => void) => { const timer = setTimeout(fn, ms); return () => clearTimeout(timer); } },
-      transport: createLiveKitTransport(livekit), speech: () => ({ stt, tts: new ToneTextToSpeech() }), detector: () => loudness, turn: async function* () {},
-      subscriber: e.subscriber, phrases: new PhraseCache(),
-      guard: { check: async ({ text }: { text: string }) => ({ ok: true, text }) },
-    } as unknown as Parameters<typeof runInbound>[0];
-
-    // api 의 webhook 자리. 서명 확인과 자리 잡기는 같은 함수를 쓴다.
-    const read = createInboundReader(livekit);
-    let finish!: (callId: string) => void;
-    let fail!: (error: unknown) => void;
-    const done = new Promise<string>((resolve, reject) => ((finish = resolve), (fail = reject)));
-    const api = createServer((req, res) => {
-      let body = '';
-      req.on('data', (chunk) => (body += chunk));
-      req.on('end', () => {
-        void (async () => {
-          const join = await read(body, req.headers.authorization);
-          res.writeHead(204).end();
-          if (!join) return;
-          const decision = await acceptInbound(e.t.db, { sipCallId: join.sipCallId, room: join.room, number: join.caller, numberHash: phoneNumberHash(join.caller, 'k'), now }, { plan: loadPhoneSettings({ PHONE_MAX_CONCURRENT: '100' }, false).phonePlan });
-          if (decision.kind !== 'accepted') return;
-          await runInbound(deps, { callId: decision.callId }, new AbortController().signal);
-          finish(decision.callId);
-        })().catch(fail);
-      });
-    });
-    await new Promise<void>((listening) => api.listen(8080, `${net}.1`, listening));
-    try {
-      const log = fake.lines.length;
-      asterisk(`channel originate Local/${from}@inbound-out extension s@inbound-talk`);
-      expect(await fake.wait(/FAKE inbound heard/, log)).toContain('NOISE');
-      const callId = await done;
-      const [row] = await e.t.db.select().from(phoneInbound).where(eq(phoneInbound.id, callId));
-      expect(row).toMatchObject({ userId, number: from });
-      const said = await e.t.db.select().from(phoneInboundLines).where(eq(phoneInboundLines.inboundId, callId)).orderBy(asc(phoneInboundLines.seq));
-      expect(said.map((l) => l.text)).toEqual(expect.arrayContaining([INBOUND_GREETING, '내일 오후로 바꿔 주세요']));
-    } finally {
-      api.closeAllConnections();
-      api.close();
-      await e.close();
-    }
-  }, 60_000);
-
-  it.each([
-    ['+82 꼴', 'inbound-out-intl', /^phone-in_\+827000000000_/],
-    ['다른 사용자 이름', 'inbound-out-name', /^phone-in_frontdesk_/],
-  ])('INVITE 의 To 가 %s 여도 걸어 온 전화가 방에 들어온다', async (_, context, room) => {
-    const net = new URL(url!).hostname.replace(/\.\d+$/, '');
-    // 번호를 적어 둔 옛 트렁크가 있어도 진짜 서버에서 비워진다.
-    const trunks = new SipClient(livekit.url.replace(/^ws/, 'http'), livekit.apiKey, livekit.apiSecret);
-    const [old] = await trunks.listSipInboundTrunk();
-    old!.numbers = ['07000000000'];
-    await trunks.updateSipInboundTrunk(old!.sipTrunkId, old!);
-    await createSipLines(livekit, { ...sip, allowedAddresses: [`${net}.0/24`], inboundTls: { cert: 'sip.crt', key: 'sip.key' } }).inbound();
-    expect((await trunks.listSipInboundTrunk()).map((t) => t.numbers)).toEqual([[]]);
-    const read = createInboundReader(livekit);
-    let arrived!: (join: unknown) => void;
-    const joined = new Promise((resolve) => (arrived = resolve));
-    const api = createServer((req, res) => {
-      let body = '';
-      req.on('data', (chunk) => (body += chunk));
-      req.on('end', () => {
-        res.writeHead(204).end();
-        void read(body, req.headers.authorization).then((join) => join && arrived(join));
-      });
-    });
-    await new Promise<void>((listening) => api.listen(8080, `${net}.1`, listening));
-    try {
-      asterisk(`channel originate Local/${NUMBER.greeting}@${context} extension s@inbound-talk`);
-      const join = (await joined) as { room: string; called: string };
-      expect(join).toMatchObject({ called: '07000000000', room: expect.stringMatching(room) });
-      await new RoomServiceClient(livekit.url.replace(/^ws/, 'http'), livekit.apiKey, livekit.apiSecret).deleteRoom(join.room);
-    } finally {
-      api.closeAllConnections();
-      api.close();
-    }
-  }, 20_000);
-
-  it('받지 않은 INVITE 는 까닭이 번호 없이 livekit-sip 로그에 남는다', async () => {
-    await createSipLines(livekit, { ...sip, allowedAddresses: ['192.0.2.1/32'], inboundTls: { cert: 'sip.crt', key: 'sip.key' } }).inbound();
+  it('전에 만든 수신 트렁크를 지우면 걸어 온 전화는 거절된다', async () => {
+    const client = new SipClient(livekit.url.replace(/^ws/, 'http'), livekit.apiKey, livekit.apiSecret);
+    const trunk = await client.createSipInboundTrunk('pickle-inbound', [], { allowedAddresses: ['0.0.0.0/0'] });
+    await client.createSipDispatchRule({ type: 'callee', roomPrefix: 'phone-in' }, { name: 'pickle-inbound', trunkIds: [trunk.sipTrunkId] });
+    await lines.removeInbound();
+    expect([await client.listSipInboundTrunk(), await client.listSipDispatchRule()]).toEqual([[], []]);
     const seen = fake.lines.length;
-    asterisk(`channel originate Local/${NUMBER.greeting}@inbound-out-intl extension s@inbound-talk`);
-    await fake.wait(/FAKE inbound dial/, seen);
-    await vi.waitFor(() => expect(logs('livekit-sip')).toMatch(/Rejecting inbound call, doesn't match any Dispatch Rules/), { timeout: 5_000, interval: 250 });
+    asterisk(`channel originate Local/${NUMBER.greeting}@inbound-out extension s@inbound-talk`);
+    expect(await fake.wait(/FAKE inbound dial/, seen)).not.toContain('ANSWER');
   }, 20_000);
 
   it('livekit 과 livekit-sip 로그에 번호가 남지 않고, offer 가 거절되지 않는다', () => {

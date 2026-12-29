@@ -9,7 +9,7 @@ import { loadPhoneSettings, realPhoneResultText, type PhoneCallKind, type PhoneR
 import type { DialRequest, DialResult, PhoneLine, RoomSession } from '@pickle/voice';
 import { LoopbackTransport, StubSpeechToText, StubTextToSpeech } from '@pickle/voice/testing';
 import { PhraseCache, runCall, type AgentDeps } from '../src/voice/agent.js';
-import { HELLO_CHECK_TEXT, HOLD_TEXT, IDENTITY_TEXT, REAL_BYE_TEXT, REAL_CHECK_TEXT, REAL_LATER_TEXT, REAL_WAIT_TEXT, realGreeting, REFUSED_TEXT, SAY_AGAIN_TEXT, TIME_UP_TEXT } from '../src/voice/realCall.js';
+import { HELLO_CHECK_TEXT, HOLD_TEXT, IDENTITY_TEXT, QUESTION_LIMIT_TEXT, REAL_BYE_TEXT, REAL_CHECK_TEXT, REAL_LATER_TEXT, REAL_WAIT_TEXT, realGreeting, NO_BOOKING_YET_TEXT, REFUSED_TEXT, SAY_AGAIN_TEXT, SORRY_TEXT, TIME_UP_TEXT } from '../src/voice/realCall.js';
 import type { PhoneSessionDeps } from '../src/voice/phoneSession.js';
 import { realResultMessage } from '../src/voice/realPhoneResult.js';
 import { BLOCKED_TEXT } from '../src/voice/text.js';
@@ -392,7 +392,7 @@ describe('조건 밖 제안과 시간', () => {
     await c.waitLine(REAL_CHECK_TEXT);
     await waited;
     await running;
-    expect((await c.said()).at(-1)).toBe(`pickle:${REAL_LATER_TEXT}`);
+    expect((await c.said()).slice(-2)).toEqual([`pickle:${REAL_LATER_TEXT}`, `pickle:${NO_BOOKING_YET_TEXT}`]);
     expect(await c.read()).toMatchObject({ status: 'completed', outcome: 'needs_owner' });
     const [question] = await e.t.db.select().from(phoneQuestions).where(eq(phoneQuestions.phoneCallId, c.phoneCallId));
     expect(question).toMatchObject({ status: 'open' });
@@ -1101,9 +1101,9 @@ describe('상대가 끊은 통화의 결과', () => {
     release();
     await running;
     const row = await c.read();
-    expect(realPhoneResultText('book', row.result as PhoneResult)).toBe('상대가 바로 끊었어요');
+    expect(realPhoneResultText('book', row.result as PhoneResult)).toBe('상대가 바로 끊었어요 · 확정 안 됨');
     const chat = realResultMessage({ label: '치과', kind: 'book', status: 'completed', outcome: row.outcome, result: row.result as PhoneResult, answered: true, connectedSeconds: 3, reservedMinutes: 5, greeted: false, openQuestion: false });
-    expect(chat.text.split('\n')[0]).toBe('치과 · 상대가 바로 끊었어요.');
+    expect(chat.text.split('\n')[0]).toBe('치과 · 상대가 바로 끊었어요 · 확정 안 됨');
   });
 });
 
@@ -1606,7 +1606,6 @@ describe('취소', () => {
 
 describe('남겨 달라는 내 번호', () => {
   const MINE = '01012345678';
-  const NUMBER_LINE = 'pickle:연락처는 010-1234-5678입니다.';
   async function booked(shareNumber: boolean) {
     const c = await setup({ row: { shareNumber, leaveNumber: true }, model: () => tool('confirm_back', BOOK) });
     await saveMyPhoneNumber(e.t.db, { userId: c.userId, number: MINE, secret: 'k', now: NOW });
@@ -1620,11 +1619,12 @@ describe('남겨 달라는 내 번호', () => {
     return c;
   }
 
-  it('켜고 걸면 묻지 않아도 확정 뒤 끝인사 전에 한 번 말한다', async () => {
+  it('켜고 걸면 묻지 않아도 확정 뒤 끝인사 전에 이 번호가 아닌 연락처를 한 번 말한다', async () => {
     const c = await booked(true);
     const said = await c.said();
-    expect(said.filter((l) => l === NUMBER_LINE)).toHaveLength(1);
-    expect(said.indexOf(NUMBER_LINE)).toBeLessThan(said.indexOf(`pickle:${REAL_BYE_TEXT}`));
+    const redirect = 'pickle:연락은 이 번호가 아니라 010-1234-5678번으로 주세요.';
+    expect(said.filter((l) => l.includes('5678'))).toEqual([redirect]);
+    expect(said.indexOf(redirect)).toBeLessThan(said.indexOf(`pickle:${REAL_BYE_TEXT}`));
     expect((await c.read()).result).toMatchObject({ agreed: 'yes', numberLeft: true });
   });
 
@@ -1728,5 +1728,55 @@ describe('두 통을 함께', () => {
     expect(linesB).not.toMatch(/15:00|1월 2일|세 시/);
     expect(a.seen.join()).not.toMatch(/염색|열한 시|11:00/);
     expect(b.seen.join()).not.toMatch(/스케일링|세 시|15:00/);
+  });
+});
+
+describe('이 번호로 연락할 수 없는 통화', () => {
+  /** 상대의 말 하나에 모델이 [reply] 를 하고, 다음 말에 끝낸다. */
+  async function talk(heard: string, reply: string, o: Parameters<typeof setup>[0] = {}) {
+    const c = await setup({ model: (last) => (last.includes(heard) ? textReply(reply) : last.includes('그만요') ? tool('end_call', { outcome: 'not_done', agreed: 'unclear' }) : textReply(OPENING)), ...o });
+    const { running } = await c.greeted();
+    await c.say('네');
+    await c.waitLine(OPENING);
+    await c.say(heard);
+    await c.waitLine(reply.split(/(?<=[.?]) /).at(-1)!);
+    return { c, running };
+  }
+  const end = async (t: Awaited<ReturnType<typeof talk>>, last = '네 그만요') => {
+    await t.c.say(last);
+    await t.running;
+    return { card: await redials(t.c), result: (await t.c.read()).result as PhoneResult };
+  };
+
+  it('연락·문자를 하겠다면 받지 못한다고 바로잡고, 알아보고 연락 준다면 언제 다시 걸지 묻는다', async () => {
+    const t = await talk('알아보고 연락 줄게요', '이 번호로는 받지 못해요. 언제쯤 다시 전화드리면 될까요?');
+    await t.c.say('내일 오후 두 시쯤이요');
+    await t.c.waitLine(OPENING);
+    const { result, card } = await end(t);
+    expect(result.callback).toContain('내일 오후 두 시쯤이요');
+    expect(card).toEqual([expect.objectContaining({ status: 'awaiting_approval' })]);
+  });
+
+  it('번호를 끈 예약에서 번호를 물어 못 정하면 까닭을 남기고 다시 걸 카드를 올린다', async () => {
+    const t = await talk('연락처 좀 남겨 주세요', '번호는 알려 드릴 수 없어요. 이 번호로는 연락을 받지 못해요.');
+    const { result, card } = await end(t);
+    expect(result).toMatchObject({ outcome: 'not_done', numberAsked: true });
+    expect(card).toEqual([expect.objectContaining({ status: 'awaiting_approval', disclose: [] })]);
+  });
+
+  it('전하기의 대답과 다시 전화해 달라는 말이 결과에 남고 다시 걸 카드가 붙는다', async () => {
+    const t = await talk('세 시 이후에 다시 전화 주세요', '네, 전할게요.', { kind: 'tell', terms: {} });
+    const { result, card } = await end(t);
+    expect(result.heard).toContain('세 시 이후에 다시 전화 주세요');
+    expect(result.callback).toContain('세 시 이후에 다시 전화 주세요');
+    expect(card).toHaveLength(1);
+  });
+
+  it('질문을 다 쓰면 다시 연락하겠다고 하지 않고, 답을 못 받고 끊을 때는 예약을 잡지 말아 달라고 한다', async () => {
+    expect(QUESTION_LIMIT_TEXT + SORRY_TEXT).not.toMatch(/다시|연락드/);
+    const { c, running } = await asking();
+    await c.clock.advance(120_000);
+    await running;
+    expect((await c.said()).slice(-2)).toEqual([`pickle:${REAL_LATER_TEXT}`, `pickle:${NO_BOOKING_YET_TEXT}`]);
   });
 });

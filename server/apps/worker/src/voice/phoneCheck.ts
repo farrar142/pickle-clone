@@ -6,7 +6,7 @@ import { createCarrier, TRUNK_NAME } from '@pickle/voice';
 
 export interface PhoneCheckDeps {
   settings: Pick<CallSettings, 'phoneSip' | 'phonePlan' | 'phoneInvalid'>;
-  sip: Pick<SipClient, 'listSipOutboundTrunk' | 'listSipDispatchRule'>;
+  sip: Pick<SipClient, 'listSipOutboundTrunk'>;
   /** 이번 과금 기간에 남은 발신 분. */
   minutesLeft(): Promise<number>;
   timeoutMs?: number;
@@ -39,7 +39,6 @@ export async function checkPhone(deps: PhoneCheckDeps): Promise<PhoneCheckResult
     const trunk = (await deps.sip.listSipOutboundTrunk()).find((t) => t.name === TRUNK_NAME);
     return !!trunk && trunk.address === want.address && trunk.numbers.join() === sip.number;
   });
-  if (sip.inboundTls) await check('LiveKit 에 걸어 온 전화의 dispatch rule 이 있다', async () => (await deps.sip.listSipDispatchRule()).length > 0);
   await check('사용 장부를 읽는다', async () => {
     const left = await deps.minutesLeft();
     const name = plan.planName ? ` (${plan.planName})` : '';

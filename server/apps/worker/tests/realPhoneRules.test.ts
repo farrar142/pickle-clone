@@ -3,6 +3,7 @@ import { buildRealPhoneContext } from '@pickle/agent';
 import { phoneResultLabel, phoneWhen, realPhoneResultText, realPhoneRows, type PhoneTerms } from '@pickle/protocol';
 import { describe, expect, it } from 'vitest';
 import { asksToWait, asksWho, canConfirm, canPress, fixWeekdays, koreaDate, parseValues, readBackText, spokenTerms, isCheckAck, offersAgree, asksOtherTimeOnly, refusesOnly, Confirmation, hasAnnounceMarker, isHello, isTransfer, mergeProposed, realResult } from '../src/voice/realRules.js';
+import { asksForNumber, callbackWords } from '../src/voice/realRules.js';
 import { realResultMessage, type RealResultInput } from '../src/voice/realPhoneResult.js';
 import { missingTermsQuestion, parseRealPhoneCall } from '../src/voice/realPhoneTools.js';
 
@@ -265,12 +266,19 @@ describe('확인하겠다는 말', () => {
 });
 
 describe('연락처를 물을 때의 안내', () => {
-  const system = (o: { myNumber: string | null; inbound: boolean }) =>
-    buildRealPhoneContext({ pickleName: '피클', ownerName: '민지', label: '치과', kind: 'book', purpose: '예약', terms: '', existing: '', disclose: [], today: '2027-01-01', lines: [], ...o }).system;
-  it('걸어 온 전화를 받는 서버는 걸려 온 번호로 전화 달라고 한다', () => {
-    expect(system({ myNumber: null, inbound: true })).toContain('지금 걸려 온 번호로 전화 주시면');
-    expect(system({ myNumber: null, inbound: false })).toContain('번호는 알려 드릴 수 없어요');
-    expect(system({ myNumber: '010-0000-0000', inbound: true })).not.toContain('걸려 온 번호');
+  const system = (myNumber: string | null) =>
+    buildRealPhoneContext({ pickleName: '피클', ownerName: '민지', label: '치과', kind: 'book', purpose: '예약', terms: '', existing: '', disclose: [], today: '2027-01-01', lines: [], myNumber }).system;
+  it('내 번호를 껐으면 이 번호로는 못 받는다고 하고, 다시 전화하겠다고 약속하지 않는다', () => {
+    expect(system(null)).toContain('번호는 알려 드릴 수 없어요');
+    expect(system(null)).not.toMatch(/걸려 온 번호|번호로 전화 주|다시 전화드릴게요/);
+    expect(system('010-0000-0000')).toContain('010-0000-0000');
+    expect(system('010-0000-0000')).not.toContain('번호는 알려 드릴 수 없어요');
+  });
+  it('번호를 켰든 껐든 이 번호는 못 받는다고 바로잡고, 알아보고 연락 준다면 언제 걸지 묻는다', () => {
+    for (const s of [system(null), system('010-0000-0000')]) {
+      expect(s).toContain('이 번호는 전화와 문자를 받지 못합니다');
+      expect(s).toContain('언제쯤 다시 전화드리면 될까요?');
+    }
   });
 });
 
@@ -373,4 +381,44 @@ describe('결과 글', () => {
     const label = (kind: 'ask' | 'tell' | 'book') => phoneResultLabel({ kind, status: 'completed', answered: true, result: { outcome: 'not_done', agreed: 'unclear' } });
     expect([label('ask'), label('tell'), label('book')]).toEqual(['답 못 들음', '전달 확인 못 함', '확정 못 함']);
   });
+});
+
+describe('연락할 수 없는 번호의 결과 글', () => {
+  const base: RealResultInput = { label: '치과', kind: 'book', status: 'completed', outcome: 'not_done', result: null, answered: true, connectedSeconds: 30, reservedMinutes: 5, greeted: true, openQuestion: false };
+  const text = (p: Partial<RealResultInput>) => realResultMessage({ ...base, ...p }).text;
+
+  it('번호를 물어 못 정한 예약은 그날이 안 된다고 쓰지 않는다', () => {
+    const t = text({ result: { outcome: 'not_done', agreed: 'no', numberAsked: true } });
+    expect(t).toContain('가게가 연락받을 번호를 물었어요');
+    expect(t).not.toContain('안 된다');
+  });
+
+  it('다시 연락해 달라는 말은 어느 결과에도 붙는다', () => {
+    expect(text({ result: { outcome: 'done', agreed: 'yes', callback: '내일 다시 전화 주세요' } })).toContain('상대: 「내일 다시 전화 주세요」');
+  });
+
+  it('확정 전에 상대가 끊으면 확정 안 됨이 보인다', () => {
+    expect(text({ outcome: 'cut', result: { outcome: 'cut', agreed: 'unclear', endedBy: 'other' } })).toContain('확정 안 됨');
+    expect(text({ outcome: 'cut', result: { outcome: 'cut', agreed: 'unclear' } })).toContain('확정된 것으로 보지 말고');
+  });
+
+  it('직접 적어 준 사람이 안 받으면 직접 연락하라고 한다', () => {
+    const said = '전하지 못했어요. 직접 연락해 주세요.';
+    expect(text({ kind: 'tell', status: 'no_answer', outcome: null, personal: true })).toContain(said);
+    expect(text({ kind: 'tell', status: 'no_answer', outcome: null })).not.toContain(said);
+  });
+
+  it.each([
+    ['다시 전화 주세요', true],
+    ['이따 연락 좀 부탁드려요', true],
+    ['전화해 주셔서 감사합니다', false],
+    ['제가 알아보고 연락 줄게요', false],
+    ['문자 주세요', false],
+  ])('%s', (heard, asks) => expect(!!callbackWords([{ speaker: 'other', text: heard }])).toBe(asks));
+
+  it.each([
+    ['연락처 좀 남겨 주세요', true],
+    ['전화번호가 어떻게 되세요', true],
+    ['예약 번호 알려 드릴게요', false],
+  ])('%s', (heard, asks) => expect(asksForNumber(heard)).toBe(asks));
 });

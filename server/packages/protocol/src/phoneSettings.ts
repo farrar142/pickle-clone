@@ -13,11 +13,7 @@ export interface PhoneSipSettings {
   /** 발신번호(자기 070). 숫자만. */
   number: string;
   publicIp: string;
-  /** 걸어 온 전화를 받을 업체 신호 대역. */
-  allowedAddresses: string[];
   mediaAddresses: string[];
-  /** 인증서가 둘 다 있을 때만. 없으면 발신만 한다. */
-  inboundTls: { cert: string; key: string } | null;
   rtpPorts: string;
   numberHashKey: string;
 }
@@ -28,7 +24,7 @@ export interface PhonePlanSettings {
   planName: string | null;
   /** 업체 구독 시작 시각. 없으면 기간은 매월 1일 0시(`Asia/Seoul`)부터다. */
   billingAnchor: Date | null;
-  /** 서버 전체에서 동시에 쓰는 회선 수. 거는 전화와 걸어 온 전화가 하나씩 쓴다. */
+  /** 서버 전체에서 동시에 쓰는 회선 수. 거는 전화가 하나씩 쓴다. */
   lines: number;
 }
 
@@ -83,10 +79,6 @@ export function loadPhoneSettings(env: Record<string, string | undefined>, calls
   if (carrier !== 'koreaaitel' && !(carrier === 'fake' && get('PHONE_FAKE_ALLOW') === '1')) invalid.push('PHONE_CARRIER');
   const number = normalizePhoneNumber(get('PHONE_SIP_NUMBER')) ?? '';
   if (!/^070\d{8}$/.test(number)) invalid.push('PHONE_SIP_NUMBER');
-  const allowedAddresses = list(get('PHONE_SIP_ALLOWED_ADDRESSES'));
-  if (allowedAddresses.length === 0) invalid.push('PHONE_SIP_ALLOWED_ADDRESSES');
-  const cert = get('PHONE_SIP_TLS_CERT');
-  const key = get('PHONE_SIP_TLS_KEY');
   const phoneSip: PhoneSipSettings = {
     carrier: carrier as PhoneCarrierName,
     host: required('PHONE_SIP_HOST'),
@@ -95,9 +87,7 @@ export function loadPhoneSettings(env: Record<string, string | undefined>, calls
     password: required('PHONE_SIP_PASSWORD'),
     number,
     publicIp: required('PHONE_SIP_PUBLIC_IP'),
-    allowedAddresses,
     mediaAddresses: list(get('PHONE_SIP_MEDIA_ADDRESSES')),
-    inboundTls: cert && key ? { cert, key } : null,
     rtpPorts: get('PHONE_SIP_RTP_PORTS') || '10000-10100',
     numberHashKey: required('PHONE_NUMBER_HASH_KEY'),
   };

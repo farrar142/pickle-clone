@@ -225,8 +225,12 @@ export interface PhoneResult {
   endedBy?: 'other';
   /** 첫 문장을 끝까지 말하기 전에 끊었다. */
   early?: boolean;
-  /** 상대가 끊은 통화에서 까닭·답이 담긴 말, 모르면 마지막에 들은 말. */
+  /** 상대가 끊은 통화에서 까닭·답이 담긴 말, 묻기·전하기의 대답, 모르면 마지막에 들은 말. */
   heard?: string;
+  /** 연락받을 번호를 물었는데 알려 주지 않기로 해 확정하지 못했다. */
+  numberAsked?: boolean;
+  /** 다시 연락해 달라는 상대의 말이나, 언제 다시 걸지 물은 답. */
+  callback?: string;
 }
 
 /** `GET /v1/phone-calls` 의 항목. */

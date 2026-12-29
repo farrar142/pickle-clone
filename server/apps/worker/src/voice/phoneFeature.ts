@@ -1,6 +1,6 @@
 // 연습 전화 걸기: `phone_call` 도구, 허락 카드, `phone` 큐, 하루 횟수, 정리(명세 07 §5·§8, #518).
 import { and, eq, inArray, isNull, lte, sql } from 'drizzle-orm';
-import { calls, contacts, messages, pendingActions, phoneCalls, phoneInbound, phoneQuestions, pickles } from '@pickle/db';
+import { calls, contacts, messages, pendingActions, phoneCalls, phoneQuestions, pickles } from '@pickle/db';
 import { PHONE_CALL, phoneCallToolSet, type AgentCall } from '@pickle/agent';
 import {
   closeCall,
@@ -320,9 +320,6 @@ export function phoneFeature(opts: CallFeatureOptions & { gateway?: VoiceGateway
     },
 
     async phoneJob(deps, job) {
-      // 걸어 온 전화의 job 은 `phoneCallId` 자리에 `phone_inbound.id` 가 온다.
-      const [received] = await deps.db.select({ id: phoneInbound.id }).from(phoneInbound).where(eq(phoneInbound.id, job.phoneCallId));
-      if (received) return sweepInbound(deps);
       const [phone] = await deps.db
         .select({ status: phoneCalls.status, practice: phoneCalls.practice })
         .from(phoneCalls)

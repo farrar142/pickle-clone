@@ -64,13 +64,14 @@ internal fun PhoneCallCard(card: ProactiveCard) {
     var failed by remember(card.state) { mutableStateOf<StringResource?>(null) }
     // 한도·차단으로 막힌 까닭(409 `phone_refused`). 카드 패치가 늦어도 바로 보인다.
     var refused by remember { mutableStateOf<String?>(null) }
-    var share by rememberSaveable { mutableStateOf(false) }
+    val fields = (card.state as? Value.Obj)?.fields.orEmpty()
+    // 처음 값은 서버가 정한다.
+    var share by rememberSaveable { mutableStateOf((fields["shareDefault"] as? Value.Bool)?.v == true) }
     // 저장한 「내 전화번호」. null 이면 아직 모르거나 없다.
     var myNumber by remember { mutableStateOf<String?>(null) }
     var noNumber by remember { mutableStateOf(false) }
     val open = card.state.cardStatus() == "open"
     // 실제 전화 카드는 막힌 까닭을 번들의 자리(버튼에서 먼 위) 대신 「걸기」 바로 위에 그린다.
-    val fields = (card.state as? Value.Obj)?.fields.orEmpty()
     val movesWarning = card.bundle.version == REAL_CARD_VERSION
     val warning = if (movesWarning && open) refused ?: (fields["warning"] as? Value.Str)?.v else null
     // 걸기를 누른 실제 전화 카드는 그 전화의 진행과 멈추는 단추를 보인다. 전화 id 가 없는 옛 카드는 보이지 않는다.
@@ -82,6 +83,8 @@ internal fun PhoneCallCard(card: ProactiveCard) {
         label != null -> Value.Obj(fields + ("warning" to Value.Null) + ("statusText" to Value.Str(label)))
         else -> Value.Obj(fields + ("warning" to Value.Null))
     }
+    // 꺼 두면 상대가 연락할 길이 없는 전화(예약·변경·취소)에만 온다.
+    val shareHint = if (open && !share) (fields["shareHint"] as? Value.Str)?.v else null
     if (share && open) {
         LaunchedEffect(ui.server) {
             val server = ui.server ?: return@LaunchedEffect
@@ -143,7 +146,7 @@ internal fun PhoneCallCard(card: ProactiveCard) {
                 val server = ui.server
                 if (name != SHARE_NUMBER) return@BundleView
                 val number = share && server != null && (myNumber != null || noNumber)
-                if (!number && warning == null) return@BundleView
+                if (!number && warning == null && shareHint == null) return@BundleView
                 // 아래 버튼과 다른 줄만큼 띄운다.
                 Column(Modifier.padding(bottom = PickleTheme.spacing.md), verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.md)) {
                     if (number) {
@@ -155,6 +158,7 @@ internal fun PhoneCallCard(card: ProactiveCard) {
                             Text(stringResource(Res.string.phone_number_save_first), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
+                    shareHint?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                     warning?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error) }
                 }
             },

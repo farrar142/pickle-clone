@@ -238,7 +238,7 @@ stateDiagram-v2
 | 통화 길이 | 30분 |
 | 주인 답 기다림 | 60초 |
 
-자리는 둘로 나눈다. 앱 통화와 연습 전화는 `CALLS_MAX_CONCURRENT`(기본 2), 실제 전화(건 것·걸어 온 것)는 `PHONE_MAX_CONCURRENT`(기본 2, [14](14-real-phone.md) §10)를 쓴다. 한쪽이 다 차도 다른 쪽은 걸린다. 둘을 합쳐 음성 게이트웨이의 `maxSessions`(`GET /v1/health`)를 넘기지 않는다.
+자리는 둘로 나눈다. 앱 통화와 연습 전화는 `CALLS_MAX_CONCURRENT`(기본 2), 실제 전화는 `PHONE_MAX_CONCURRENT`(기본 2, [14](14-real-phone.md) §10)를 쓴다. 한쪽이 다 차도 다른 쪽은 걸린다. 둘을 합쳐 음성 게이트웨이의 `maxSessions`(`GET /v1/health`)를 넘기지 않는다.
 
 통화 자리가 없으면 통화는 `calls_busy`(앱 문구 「지금은 통화 자리가 다 찼어요. 잠시 뒤에 다시 걸어 주세요」)이고, 대행 전화는 줄에 선다. 자리를 잡는 일은 advisory lock 을 건 트랜잭션에서 세고 만드는 것이다(READ COMMITTED 에서는 트랜잭션만으로 막히지 않는다). 줄 선 대행 전화는 `phone` 큐의 지연 작업이 자리가 날 때까지 다시 시도한다. 받는 사람이 사용자 자신이므로, 그 사용자의 통화가 살아 있으면 자리가 남아도 줄에 서고, 연습 전화가 거는 중·통화 중이면 `POST /v1/calls` 는 `call_active` 다. 통화 중에 맡긴 전화는 카드를 누른 뒤에도 통화가 끝날 때까지 줄에 선다. 음성 게이트웨이도 자기 상한(`VOICE_MAX_SESSIONS`, 기본 4)을 지킨다. 서버는 걸기 전에 `maxSessions`·`sessions` 를 읽어, 다른 서버가 자리를 다 쓰고 있으면 통화를 만들지 않는다.
 

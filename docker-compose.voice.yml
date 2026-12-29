@@ -63,7 +63,7 @@ services:
       LIVEKIT_NODE_IP: ${LIVEKIT_NODE_IP:-}
       LIVEKIT_UDP_PORT: ${LIVEKIT_UDP_PORT:-7882}
       LIVEKIT_TCP_PORT: ${LIVEKIT_TCP_PORT:-7881}
-      # 실제 전화(`PHONE_LINE=sip`)면 livekit-sip 와 잇는 Redis, api 로 보내는 webhook, livekit-sip 전용 키를 더한다(명세 14 §16).
+      # 실제 전화(`PHONE_LINE=sip`)면 livekit-sip 와 잇는 Redis, livekit-sip 전용 키를 더한다(명세 14 §16).
       SIP_LINE: ${PHONE_LINE:-}
       PHONE_SIP_LIVEKIT_API_KEY: ${PHONE_SIP_LIVEKIT_API_KEY:-}
       PHONE_SIP_LIVEKIT_API_SECRET: ${PHONE_SIP_LIVEKIT_API_SECRET:-}
@@ -86,10 +86,6 @@ services:
           export LIVEKIT_CONFIG="$$LIVEKIT_CONFIG
         redis:
           address: livekit-redis:6379
-        webhook:
-          api_key: $${LIVEKIT_KEYS%%:*}
-          urls:
-            - http://api:8080/internal/livekit/webhook
         "
           [ -z "$$PHONE_SIP_LIVEKIT_API_KEY" ] || export LIVEKIT_KEYS="$$LIVEKIT_KEYS
         $$PHONE_SIP_LIVEKIT_API_KEY: $$PHONE_SIP_LIVEKIT_API_SECRET"
@@ -134,7 +130,7 @@ services:
       timeout: 3s
       retries: 15
 
-  # 밖에 여는 것은 음성(RTP)뿐이다. 걸어 온 전화의 SIP 수신은 docker-compose.sip-inbound.yml 이 더한다.
+  # 밖에 여는 것은 음성(RTP)뿐이다.
   # livekit-sip 은 INVITE 를 거절한 까닭(info)까지 내고, 오류가 아닌 줄은 그 까닭만 남긴다. 번호는 지워 낸다.
   livekit-sip:
     profiles: [sip]
@@ -164,15 +160,6 @@ services:
         logging:
           level: info
         "
-        if [ -f /certs/sip.crt ]; then
-          export SIP_CONFIG_BODY="$$SIP_CONFIG_BODY
-        tls:
-          port: 5061
-          certs:
-            - cert_file: /certs/sip.crt
-              key_file: /certs/sip.key
-        "
-        fi
         # 로그에 상대 번호가 섞인다. 사용자 이름 칸과 sip:·tel: 주소의 사용자 부분은 길이와 상관없이,
         # 그 밖의 긴 숫자는 하이픈·공백이 끼어도 지운다.
         exec livekit-sip > >(sed -u -E '/\t(DEBUG|INFO|WARN)\t/{/ejecting|Inbound call closed|invalid invite|Authentication failed/!d}; s/"(fromUser|toUser|user|transferTo)": *"[^"]*"/"\1": "***"/g; s/(sips?:)[^@" >]*@/\1***@/g; s/tel:[+0-9().-]+/tel:***/g; s/[+]?[0-9]([ ()-]{0,2}[0-9]){7,}/***/g') 2>&1

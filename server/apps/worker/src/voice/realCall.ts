@@ -20,8 +20,8 @@ import {
   type AgentStep,
   hitsNever,
 } from '@pickle/agent';
-import { neverItems, phoneBlocks, phoneCalls, phoneLines, phoneQuestions, phoneUsage, pickles, users } from '@pickle/db';
-import {
+import { type DbExecutor, neverItems, phoneBlocks, phoneCalls, phoneLines, phoneQuestions, phoneUsage, pickles, users } from '@pickle/db';
+import { type Envelope,
   activateCall,
   blockPhoneNumber,
   closeCall,
@@ -37,7 +37,7 @@ import {
   readMyPhoneNumber,
   settlePhoneUsage,
 } from '@pickle/events';
-import {
+import { SHARE_NUMBER_LABEL, NUMBER_ASKED_TEXT, isBookingKind,
   asksForSecret,
   isSecretFact,
   maskCardNumbers,
@@ -51,7 +51,7 @@ import {
 import { SipLine, type DialResult, type PhoneLine, type RoomSession, type SttSession } from '@pickle/voice';
 import { createOutboundGuard } from '../peer/speaker.js';
 import { Ear, type Utterance } from './realEar.js';
-import {
+import { callbackWords, asksForNumber,
   ARS_MENU_MAX,
   asksToWait,
   asksWho,
@@ -107,13 +107,17 @@ export const TIME_UP_TEXT = '통화 시간이 다 돼서 이만 끊을게요. �
 export const REAL_CHECK_TEXT = '확인해 볼게요, 잠시만 기다려 주시겠어요?';
 export const REAL_WAIT_TEXT = '잠시만 더 기다려 주세요.';
 export const REAL_LATER_TEXT = '확인하고 다시 전화드릴게요.';
-export const QUESTION_LIMIT_TEXT = '그건 확인해서 다시 연락드릴게요.';
+/** 예약류를 확인하지 못한 채 끊을 때 [REAL_LATER_TEXT] 에 붙는다. */
+export const NO_BOOKING_YET_TEXT = '다시 전화드리기 전에는 예약을 잡지 말아 주세요.';
+export const QUESTION_LIMIT_TEXT = '그건 지금 답하기 어려워요.';
 export const REFUSED_TEXT = '알겠습니다. 다시 전화드리지 않을게요. 죄송합니다.';
 export const IDENTITY_TEXT = '본인이 직접 연락드리도록 전할게요. 감사합니다.';
-export const SORRY_TEXT = '죄송합니다, 다시 연락드릴게요.';
+export const SORRY_TEXT = '죄송합니다, 이만 끊을게요.';
 export const REAL_BYE_TEXT = '감사합니다. 안녕히 계세요.';
 export const OTHER_TIME_TEXT = '혹시 가능한 다른 날짜나 시간이 있을까요?';
 export const whoText = (ownerName: string) => `${ownerName} 님 대신 전화드린 AI 비서예요.`;
+const REDIAL_NUMBER_WARNING = `${NUMBER_ASKED_TEXT}. 「${SHARE_NUMBER_LABEL}」를 켜고 걸어 주세요.`;
+const REDIAL_CALLBACK_WARNING = '상대가 다시 연락해 달라고 했어요.';
 /** 카드의 답이 이 글이면 상대의 제안을 병합한 값이 조건이 된다(명세 14 §8.5). */
 export const AGREE_ANSWER = '그렇게 해요';
 const UNDELIVERED_TEXT = '상대에게 전하지 못했어요';
@@ -497,7 +501,6 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
       disclose,
       myNumber,
       leaveNumber: !!(phone.leaveNumber && myNumber),
-      inbound: !!deps.realPhone?.inbound,
       today,
       lines,
       ...(instruction ? { instruction } : {}),
@@ -1159,6 +1162,9 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
     return true;
   }
 
+  /** 「연락은 이 번호가 아니라」를 말했다. */
+  let redirected = false;
+
   /** 통화를 마무리한다. 돌아오지 않는다. */
   async function finish(said: Record<string, unknown>, spoke: boolean): Promise<never> {
     // 거절인지는 거절 분류로 정한다. 자동 안내·음성 사서함에는 차단도 말도 없다.
@@ -1180,7 +1186,12 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
       if (greeted) await speak(IDENTITY_TEXT, 'solid');
     } else if (outcome !== 'voicemail' && outcome !== 'ars_failed') {
       // 남겨 달라고 한 번호는 상대가 묻지 않아도 끝인사 전에 한 번 말한다.
-      if (outcome === 'done' && (kind === 'ask' || kind === 'tell' || confirmation.confirmed) && phone!.leaveNumber && myNumber && !numberSaid()) {
+      if (outcome === 'done' && isBookingKind(kind) && confirmation.confirmed && myNumber) {
+        // 이 번호는 받지 못하므로 남겨 달라는 부탁이 없어도 말한다.
+        await speak(`연락은 이 번호가 아니라 ${formatPhoneNumber(myNumber)}번으로 주세요.`, 'solid');
+        redirected = true;
+        spoke = false;
+      } else if (outcome === 'done' && !isBookingKind(kind) && phone!.leaveNumber && myNumber && !numberSaid()) {
         await speak(`연락처는 ${formatPhoneNumber(myNumber)}입니다.`, 'solid');
         spoke = false;
       }
@@ -1242,24 +1253,32 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
     })());
   }
 
-  /** 전하지 못한 답을 새 확인 카드로 옮긴다. 다시 걸 수 없는 번호면 전하지 못했다고 남긴다. */
-  async function carryOver(o: NonNullable<typeof owed>): Promise<void> {
+  /**
+   * 새 확인 카드를 올려 다시 걸 수 있게 한다. 다시 걸 수 없는 번호면 [blocked] 만 한다.
+   * 걸지는 사용자가 카드에서 정하고 허락·한도는 첫 전화와 같다.
+   */
+  async function redial(o: { answer?: string; proposed?: PhoneTerms; warning?: string; blocked?: (tx: DbExecutor) => Promise<Envelope[]> }): Promise<void> {
     const at = deps.now();
     const done = await db.transaction(async (tx) => {
       const [current] = await tx.select().from(phoneCalls).where(eq(phoneCalls.id, phoneCallId));
       if (!current || current.deletedAt) return null;
       const [blocked] = current.numberHash ? await tx.select().from(phoneBlocks).where(eq(phoneBlocks.numberHash, current.numberHash)).limit(1) : [];
-      if (blocked) {
-        const ops = [{ op: 'replace' as const, path: '/doneText', value: `${UNDELIVERED_TEXT}\n내 답: ${o.answer}` }];
-        return { again: null, envs: await patchPhoneQuestionCard(tx, { userId, questionId: o.questionId, ops }) };
-      }
-      const again = await insertPhoneRedial(tx, { userId, phone: current, answer: o.answer, ...(o.proposed ? { proposed: o.proposed } : {}), at });
+      if (blocked) return { again: null, envs: (await o.blocked?.(tx)) ?? [] };
+      const again = await insertPhoneRedial(tx, { userId, phone: current, at, ...(o.answer ? { answer: o.answer } : {}), ...(o.proposed ? { proposed: o.proposed } : {}), ...(o.warning ? { warning: o.warning } : {}) });
       return { again: again.phoneCallId, envs: again.envs };
     });
     if (!done) return;
     for (const env of done.envs) await publishEnvelope(redis, userId, env);
     if (done.again) await publishEvent(db, redis, userId, 'phone.changed', { phoneCallId: done.again, status: 'awaiting_approval' });
   }
+
+  /** 전하지 못한 답을 새 확인 카드로 옮긴다. 다시 걸 수 없는 번호면 전하지 못했다고 남긴다. */
+  const carryOver = (o: NonNullable<typeof owed>): Promise<void> =>
+    redial({
+      answer: o.answer,
+      ...(o.proposed ? { proposed: o.proposed } : {}),
+      blocked: (tx) => patchPhoneQuestionCard(tx, { userId, questionId: o.questionId, ops: [{ op: 'replace', path: '/doneText', value: `${UNDELIVERED_TEXT}\n내 답: ${o.answer}` }] }),
+    });
 
   /** 주인의 답을 상대에게 전한다. 제안에 동의했으면 서버의 되읽기로, 그 밖에는 모델이 잇는다. */
   async function relay(question: string, a: { agreed: boolean; told: string }): Promise<void> {
@@ -1340,6 +1359,7 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
     if (answer === null) {
       // 질문 카드는 열어 둔다(명세 14 §8.5).
       await speak(REAL_LATER_TEXT, 'solid');
+      if (isBookingKind(kind)) await speak(NO_BOOKING_YET_TEXT, 'solid');
       return end({ kind: 'result', result: { outcome: 'needs_owner', agreed: 'unclear' } });
     }
     let told: string;
@@ -1429,7 +1449,7 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
         if (owed && !confirmation.confirmed) await carryOver(owed).catch((e: unknown) => logErrorKind('voice_phone_answer_lost', { phoneCallId }, e));
         const now = deps.now();
         const seconds = answeredAt === null ? 0 : Math.max(1, Math.ceil((now.getTime() - answeredAt) / 1000));
-        if (how.kind === 'result' && kind === 'ask' && !how.result.heard && (how.result.outcome === 'done' || how.result.outcome === 'not_done')) {
+        if (how.kind === 'result' && (kind === 'ask' || kind === 'tell') && !how.result.heard && (how.result.outcome === 'done' || how.result.outcome === 'not_done')) {
           const heard = answerHeard({ label: phone!.label, said: transcript });
           if (heard) how.result.heard = heard;
         }
@@ -1442,7 +1462,18 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
         const unanswered = how.kind === 'unanswered' ? how.result : null;
         const failed = how.kind === 'failed' || unanswered?.kind === 'failed';
         const result: PhoneResult = how.kind === 'result' ? how.result : endedWith ? realResult(kind, endedWith, confirmation.confirmed, todayDate) : { outcome: 'cut', agreed: 'unclear' };
-        if (phone!.leaveNumber) result.numberLeft = numberSaid();
+        if (phone!.leaveNumber || redirected) result.numberLeft = numberSaid();
+        // 사람과 말한 통화에만 다시 연락해 달라는 말과 번호를 물은 것이 있다.
+        const talked = !['refused', 'wrong_number', 'voicemail', 'ars_failed', 'no_speech'].includes(result.outcome);
+        if (talked) {
+          const callback = callbackWords(transcript);
+          if (callback) result.callback = callback;
+          if (isBookingKind(kind) && !myNumber && !confirmation.confirmed && transcript.some((l) => l.speaker === 'other' && asksForNumber(l.text))) {
+            result.numberAsked = true;
+            // 옛 앱에서도 「안 된다고 했어요」로 보이지 않는다.
+            result.agreed = 'unclear';
+          }
+        }
         if (unheard) result.unanswered = true;
         const [row] = await db
           .update(phoneCalls)
@@ -1457,6 +1488,9 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
           .where(and(eq(phoneCalls.id, phoneCallId), inArray(phoneCalls.status, ['dialing', 'active', 'waiting_owner'])))
           .returning({ status: phoneCalls.status });
         if (row) await publishEvent(db, redis, userId, 'phone.changed', { phoneCallId, status: row.status });
+        if (row?.status === 'completed' && (result.numberAsked || result.callback)) {
+          await redial({ warning: result.numberAsked ? REDIAL_NUMBER_WARNING : REDIAL_CALLBACK_WARNING }).catch((e: unknown) => logErrorKind('voice_phone_redial_failed', { phoneCallId }, e));
+        }
         await closeCall({ db, redis }, callId, failed ? 'voice_unavailable' : 'user', now.getTime());
       } finally {
         (session as SttSession | null)?.close();
