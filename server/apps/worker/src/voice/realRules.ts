@@ -377,12 +377,15 @@ export class Confirmation {
   private values: ConfirmValues | null = null;
   private since = 0;
   private yes = false;
+  /** 다시 되읽기 전에는 긍정을 받지 않는다. */
+  private lapsed = false;
 
   /** 되읽기(전하기는 용건)를 끝까지 틀었다. */
   readBack(values: ConfirmValues, tick: number): void {
     this.values = values;
     this.since = tick;
     this.yes = false;
+    this.lapsed = false;
   }
 
   /** 새 되읽기를 틀기 시작했거나 조건이 바뀌었다. */
@@ -395,16 +398,20 @@ export class Confirmation {
     return this.values !== null;
   }
 
-  /** 상대의 말 하나의 분류. 분류하지 못했으면 null. [startedAt] 은 말이 시작된 tick. */
-  heard(reply: ReplyClass | null, startedAt: number): void {
+  /**
+   * 상대의 말 하나의 분류. 분류하지 못했으면 null. [startedAt] 은 말이 시작된 tick, [waiting] 은 기다려 달라는 말뿐인가.
+   * 분류기는 거절·조건인 말도 보류로 볼 수 있어, 기다려 달라는 말이 아닌 보류·애매한 답 뒤에는 다시 되읽어야 한다.
+   */
+  heard(reply: ReplyClass | null, startedAt: number, waiting = false): void {
     if (!this.values || reply === 'greeting') return;
     if (reply === 'yes') {
       // 되읽기 도중에 시작한 「네」는 되읽기 전체에 대한 답이 아니다.
-      if (startedAt > this.since) this.yes = true;
+      if (startedAt > this.since && !this.lapsed) this.yes = true;
       return;
     }
     this.yes = false;
     if (reply === 'no' || reply === 'change') this.values = null;
+    if ((reply === 'hold' || reply === 'unclear') && !waiting) this.lapsed = true;
   }
 
   /** [tick] 전에 시작한 말은 되읽기가 끝나기 전의 말이다. 되읽은 것이 없으면 false. */

@@ -58,13 +58,14 @@ describe('확정의 조건(§8.3)', () => {
   const run = (replies: Array<[Parameters<Confirmation['heard']>[0], number]>) => {
     const c = new Confirmation();
     c.readBack(ok, 10);
-    for (const [reply, at] of replies) c.heard(reply, at);
+    for (const [reply, at, waiting] of replies) c.heard(reply, at, waiting);
     return realResult('book', { outcome: 'done', agreed: 'yes' }, c.confirmed, '2026-12-23');
   };
 
   it('되읽기 뒤의 긍정만 확정이고 값은 되읽은 것이다', () => {
     expect(run([['yes', 11]])).toMatchObject({ agreed: 'yes', date: '2027-01-02', time: '16:00' });
     expect(run([['yes', 11], ['greeting', 12]])).toMatchObject({ agreed: 'yes' });
+    expect(run([['hold', 11, true], ['yes', 12]])).toMatchObject({ agreed: 'yes' });
   });
 
   it.each([
@@ -72,6 +73,8 @@ describe('확정의 조건(§8.3)', () => {
     ['되읽기 도중에 시작한 긍정', [['yes', 9]]],
     ['긍정 뒤의 다른 값', [['yes', 11], ['change', 12]]],
     ['긍정 뒤의 분류 실패', [['yes', 11], [null, 12]]],
+    ['기다려 달라는 말이 아닌 보류 뒤의 긍정', [['hold', 11], ['yes', 12]]],
+    ['흐린 답 뒤의 긍정', [['unclear', 11], ['yes', 12]]],
   ] as const)('%s 은 확정이 아니다', (_name, replies) => expect(run(replies as never).agreed).toBe('unclear'));
 
   it('되읽기 없는 done 은 확정이 아니다', () => {

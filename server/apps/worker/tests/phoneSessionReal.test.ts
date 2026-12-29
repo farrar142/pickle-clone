@@ -1388,6 +1388,23 @@ describe('되풀이와 인사', () => {
     while (!ended && (await count(c, text)) < n) await new Promise((resolve) => setImmediate(resolve));
   };
 
+  it('되읽은 값에 조건이 붙은 답 뒤의 「네」로는 확정하지 않는다', async () => {
+    const model = (last: string) =>
+      last.includes('됩니다') ? tool('confirm_back', BOOK) : last.includes('룸은') ? textReply('그건 전해 드릴게요.') : last.includes('네') ? tool('end_call', { outcome: 'done', agreed: 'yes' }, '감사합니다.') : textReply('네.');
+    const c = await setup({ model });
+    const { running } = await c.greeted();
+    await c.say('네');
+    await c.waitLine(OPENING);
+    await c.say('그때 됩니다');
+    await c.waitLine(READ_BACK);
+    // 분류 가짜는 「잠시만」이 든 말을 보류로 본다.
+    await c.say('잠시만요 그런데 룸은 따로 잡아야 해요');
+    await c.waitLine('그건 전해 드릴게요.');
+    await c.say('네');
+    await running;
+    expect((await c.read()).result).toMatchObject({ agreed: 'unclear' });
+  });
+
   it('되읽은 뒤의 「네」는 모델에게 묻지 않고 확정하고 인사한 뒤 끊는다', async () => {
     const { c, running } = await stubborn();
     await saidTimes(c, running, READ_BACK, 1);
