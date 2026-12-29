@@ -17,14 +17,14 @@ import {
   type ScheduleErrorCode,
   type TriggerEdit,
 } from '@pickle/events';
-import { addsOtherSchedule, endsText, saidPeriod, spokenTitle, checkEveryText, conditionWords, parsePeriod, parseSwitchAt, usesInstruction, type AutomationAction, type AutomationPeriod, type AutomationTrigger, type ConnectProvider } from '@pickle/protocol';
+import { addsOtherSchedule, endsText, saidPeriod, spokenTitle, checkEveryText, conditionWords, parsePeriod, parseSwitchAt, usesInstruction, type AutomationAction, type AutomationPeriod, type AutomationTrigger } from '@pickle/protocol';
 import { CARD } from './link.js';
 import { askedTopics } from '../connect/mask.js';
 import { offerConnectCard } from '../connect/reconnect.js';
 import type { ChatTools, ChatToolContext, ChatToolResult, FeatureDeps } from '../base/feature.js';
 import { joinMarks, NO_MARKS } from '../base/marks.js';
 import { saidQuotes, type Subject } from '../base/retried.js';
-import { createAndAnnounce, PENDING_KEEP_MS, sameAutomation, withoutTopics, timeZoneOf, type PendingAutomation } from './made.js';
+import { createAndAnnounce, PENDING_KEEP_MS, sameAutomation, withoutTopics, timeZoneOf } from './made.js';
 import { callsLater, LATER_CALL_REFUSAL } from '../base/contactGate.js';
 import { exceptDaysOf, requestText, saidAbove, saidEvery, saidExcept, saidExceptDays, saidInterval, saidOnce, saidSwitch, saidAll } from './said.js';
 import { instructionOf, saidRecently } from '../schedule/tools.js';
