@@ -410,6 +410,8 @@ export const artifacts = pgTable(
     deletedAt: ts('deleted_at'),
     thumbnailKey: text('thumbnail_key'),
     extractedKey: text('extracted_key'),
+    /** 저장해 둔 뽑은 글의 크기. 사용자 용량에 센다(명세 15 §3.2). */
+    extractedBytes: bigint('extracted_bytes', { mode: 'number' }).notNull().default(0),
     createdAt: createdAt(),
   },
   (t) => [

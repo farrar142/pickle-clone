@@ -49,6 +49,8 @@
 
 따로 받는 이미지(PostgreSQL, Redis, MinIO, Caddy, LiveKit, coturn)는 각 프로젝트의 라이선스를 따른다. 이 저장소가 굽는 두 이미지의 바탕은 [onkernel/kernel-images](https://github.com/onkernel/kernel-images)(Apache 2.0, 안에 neko·Chromium·리눅스 패키지가 각자의 라이선스로 들어 있다)와 [pickle-com/credential-enclave](https://github.com/pickle-com/credential-enclave)(Apache 2.0)다.
 
+풀이기 이미지(`server/Dockerfile` 의 `extractor` 단계)에는 Debian 꾸러미 [poppler](https://poppler.freedesktop.org)(GPL-2.0 또는 GPL-3.0, poppler-data 는 파일마다 다르다), [ImageMagick](https://imagemagick.org/script/license.php)(ImageMagick License), [libheif](https://github.com/strukturag/libheif)(LGPL-3.0)와 그 의존 꾸러미가 들어 있다. 라이선스 전문은 이미지의 `/usr/share/doc/<꾸러미>/copyright` 에 있다. 별도 프로그램으로 실행만 하고 이 저장소 코드에 링크하지 않는다.
+
 ### 음성 관문 컨테이너(`voice-gateway/Dockerfile`)
 
 이미지는 올려 두지 않고 쓰는 사람이 짓는다. 지을 때 받아 이미지에 담는 모델:

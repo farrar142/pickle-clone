@@ -81,11 +81,24 @@ services:
       REDIS_URL: redis://redis:6379
       MINIO_ENDPOINT: minio:9000
       LAUNCHER_URL: http://launcher:8090
+      EXTRACTOR_URL: http://extractor:8096
     depends_on:
       db: { condition: service_healthy }
       redis: { condition: service_started }
       launcher: { condition: service_started }
-    networks: [default, launcher]
+      extractor: { condition: service_started }
+    networks: [default, launcher, extract]
+
+  # 첨부 PDF·문서·zip·사진을 여는 풀이기(명세 15 §3.6). worker 와 둘만 있는 안쪽 망에 있다.
+  extractor:
+    profiles: [computer]
+    build: { context: ., dockerfile: server/Dockerfile, target: extractor }
+    image: pickle-dev-extractor
+    networks: [extract]
+    read_only: true
+    tmpfs: ["/tmp:size=400m"]
+    cap_drop: [ALL]
+    mem_limit: 1g
 
   # --- profile shop: 허락 흐름을 시험하는 가짜 가게(개발·스테이징 전용) ---
   dev-shop:
@@ -215,6 +228,8 @@ services:
 
 networks:
   launcher:
+    internal: true
+  extract:
     internal: true
   # redis·live 만 있다. api 는 호스트에서 돌아 internal 로 두지 않는다.
   live:

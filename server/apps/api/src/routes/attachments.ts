@@ -105,11 +105,11 @@ export function registerAttachmentRoutes(app: FastifyInstance, ctx: AppContext):
         .from(uploadReservations)
         .where(alive);
       if (held!.own >= limits.userConcurrent || held!.count >= limits.serverConcurrent) throw busy();
-      // 원본과 작은 그림(상한으로 센다). 피클이 만든 파일은 세지 않는다.
+      // 원본과 작은 그림(상한으로 센다), 뽑은 글. 피클이 만든 파일은 세지 않는다.
       const [used] = await tx
         .select({
-          total: sql<number>`coalesce(sum(${artifacts.size} + case when ${artifacts.thumbnailKey} is null then 0 else ${limits.thumbnailMaxBytes} end), 0)::float8`,
-          own: sql<number>`coalesce(sum(${artifacts.size} + case when ${artifacts.thumbnailKey} is null then 0 else ${limits.thumbnailMaxBytes} end) filter (where ${artifacts.userId} = ${userId}), 0)::float8`,
+          total: sql<number>`coalesce(sum(${artifacts.size} + ${artifacts.extractedBytes} + case when ${artifacts.thumbnailKey} is null then 0 else ${limits.thumbnailMaxBytes} end), 0)::float8`,
+          own: sql<number>`coalesce(sum(${artifacts.size} + ${artifacts.extractedBytes} + case when ${artifacts.thumbnailKey} is null then 0 else ${limits.thumbnailMaxBytes} end) filter (where ${artifacts.userId} = ${userId}), 0)::float8`,
         })
         .from(artifacts)
         .where(and(isNotNull(artifacts.clientId), isNull(artifacts.deletedAt)));

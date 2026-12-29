@@ -67,6 +67,7 @@ flowchart LR
   worker -->|"브라우저 조작"| box
   worker -->|"채우기 요청"| vault["비밀번호 보관소"]
   worker -->|"페이지 요청"| fetcher["fetcher<br>지켜보는 페이지 가져오기"]
+  worker -->|"첨부 파일"| extractor["풀이기<br>PDF · 문서 · zip · 사진"]
   app <-->|"직접 조작"| live["화면 스트리밍"]
   live --> box
   app <-->|"통화 소리"| livekit["LiveKit"]
@@ -121,6 +122,7 @@ sequenceDiagram
 | `server/apps/api` | 로그인, 메시지 받기, 실시간 전송 | TypeScript, Fastify, WebSocket |
 | `server/apps/worker` | 대화 차례, 작업 그래프, 예약·자동화, 모델 호출 | LangGraph, BullMQ, Vercel AI SDK |
 | `server/apps/voice` | 통화의 음성 에이전트(`voice` 컨테이너) | LiveKit |
+| `server/apps/extractor` | 첨부 PDF·문서·zip·사진 열기(바깥 네트워크 없는 컨테이너) | TypeScript, poppler, ImageMagick |
 | `server/apps/fetcher` | 지켜보는 웹 페이지의 글을 브라우저 없이 가져오기 | TypeScript |
 | `server/apps/launcher` | 작업 컴퓨터 컨테이너 만들기·지우기 | Docker API |
 | `server/apps/live` | 작업 컴퓨터 화면을 폰으로 스트리밍 | neko, WebRTC |
