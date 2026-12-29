@@ -91,7 +91,7 @@ describe('인자', () => {
       terms: { dates: ['2026-12-26', '2026-12-27'], timeTo: '17:00' },
     });
     expect(parseRealPhoneCall({ ...book, kind: 'ask' })!.terms).toEqual({});
-    for (const bad of [{ kind: 'order' }, { terms: { price: 1 } }, { contact: '02-123-4567' }, { disclose: ['비밀번호 1234'] }]) expect(parseRealPhoneCall({ ...book, ...bad })).toBeNull();
+    for (const bad of [{ kind: 'order' }, { terms: { price: 1 } }, { contact: '02-123-4567' }, { disclose: ['비밀번호 1234'] }, { terms: { items: '가'.repeat(41) } }]) expect(parseRealPhoneCall({ ...book, ...bad })).toBeNull();
   });
   it('읽은 페이지는 첫 줄의 주소가 같은 browser_read 결과다', () => {
     const seen = [{ role: 'tool' as const, content: [{ type: 'tool-result' as const, toolCallId: 'a', toolName: 'browser_read', output: { type: 'text' as const, value: '바른치과 — https://dental.example/\n전화 02-123-4567' } }] }];

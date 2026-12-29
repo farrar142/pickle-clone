@@ -324,6 +324,7 @@ describe('서버 문장의 검사', () => {
   it.each([
     ['값이 날짜·시각뿐', BOOK, []],
     ['이름이 섞임', { ...BOOK, name: '김민지' }, ['1월 2일 토요일 오후 3시, 김민지 이름으로 가능할까요?', '확인할게요. 1월 2일 토요일 오후 3시, 김민지 이름으로 예약 부탁드려요. 맞을까요?']],
+    ['품목이 섞임', { ...BOOK, items: '커트만' }, ['1월 2일 토요일 오후 3시, 커트만 가능할까요?', '확인할게요. 1월 2일 토요일 오후 3시, 커트만 예약 부탁드려요. 맞을까요?']],
   ])('%s: 자유 글이 섞인 문장만 모델 검사를 부른다', async (_name, terms, named) => {
     const checked: string[] = [];
     const c = await setup({ prepared: true, terms, row: { purpose: '진료 예약' }, check: async (text) => void checked.push(text) });

@@ -2,7 +2,7 @@ import { buildRealPhoneContext } from '@pickle/agent';
 // 실제 전화의 서버 판정과 결과 글(명세 14 §8·§11). 순수 함수만 본다.
 import { phoneResultLabel, phoneWhen, realPhoneResultText, realPhoneRows, type PhoneTerms } from '@pickle/protocol';
 import { describe, expect, it } from 'vitest';
-import { asksToWait, asksWho, canConfirm, canPress, fixWeekdays, koreaDate, parseValues, readBackText, spokenTerms, isCheckAck, offersAgree, asksOtherTimeOnly, refusesOnly, Confirmation, hasAnnounceMarker, isHello, isTransfer, mergeProposed, realResult, offersCardTime } from '../src/voice/realRules.js';
+import { asksToWait, asksWho, canConfirm, cardAnswer, cardValues, canPress, fixWeekdays, koreaDate, parseValues, readBackText, spokenTerms, isCheckAck, offersAgree, asksOtherTimeOnly, refusesOnly, Confirmation, hasAnnounceMarker, isHello, isTransfer, mergeProposed, realResult, offersCardTime } from '../src/voice/realRules.js';
 import { asksForNumber, callbackWords } from '../src/voice/realRules.js';
 import { realResultMessage, type RealResultInput } from '../src/voice/realPhoneResult.js';
 import { missingTermsQuestion, parseRealPhoneCall } from '../src/voice/realPhoneTools.js';
@@ -19,6 +19,35 @@ describe('확정 허용 범위', () => {
     ['시각 없음', { date: '2027-01-02', people: 2 }, false],
     ['카드에 없는 값', { ...ok, name: '누구' }, false],
   ])('%s', (_name, values, expected) => expect(canConfirm('book', book, null, values)).toBe(expected));
+
+  it('품목·시술은 카드의 값과 같아야 하고, 카드·되읽기·통화의 말에 들어간다', () => {
+    const terms = parseRealPhoneCall({ kind: 'book', contact: '분식', purpose: '포장 예약', terms: { date: '2027-01-02', time: '15:00', items: '김밥 20줄 포장' } })!.terms;
+    const full = { date: '2027-01-02', time: '15:00', items: '김밥 20줄 포장' };
+    expect(cardValues('book', terms, null)).toEqual(full);
+    expect(parseValues(full, '2026-12-30')).toEqual(full);
+    expect([full, { ...full, items: '김밥 15줄 포장' }, { date: full.date, time: full.time }].map((v) => canConfirm('book', terms, null, v))).toEqual([true, false, false]);
+    expect(canConfirm('book', book, null, { ...ok, items: '김밥' })).toBe(false);
+    expect(realPhoneRows({ kind: 'book', purpose: '포장 예약', terms, existing: null, disclose: [] })[1]!.value).toBe('1월 2일 오후 3시 · 김밥 20줄 포장');
+    expect(spokenTerms(terms)).toBe('1월 2일 토요일 오후 3시, 김밥 20줄 포장');
+    expect(readBackText('book', full)).toBe('확인할게요. 1월 2일 토요일 오후 3시, 김밥 20줄 포장 예약 부탁드려요. 맞을까요?');
+    expect(offersAgree('book', '15줄만 된다는데 괜찮을까요?', terms, null, { items: '김밥 15줄 포장' })).toBe(true);
+    expect(mergeProposed(terms, { items: '김밥 15줄 포장' }).items).toBe('김밥 15줄 포장');
+    // 날짜마다 시각이 달라도 품목은 하나다.
+    expect(parseRealPhoneCall({ kind: 'book', contact: '미용실', purpose: '예약', terms: { items: '커트만', slots: [{ date: '2027-01-02', time: '15:00' }, { date: '2027-01-03', time: '16:00' }] } })!.terms.items).toBe('커트만');
+  });
+
+  it.each([
+    ['어떤 시술이세요?', '커트만', '커트만이에요.'],
+    ['시술은 뭐 하실 거예요?', '커트만', '커트만이에요.'],
+    ['네, 메뉴는 어떤 걸로 하시겠어요?', '김밥 20줄 포장', '김밥 20줄 포장이에요.'],
+    ['몇 개요?', '김밥 20줄 포장', '김밥 20줄 포장이에요.'],
+    ['몇 줄이나 필요하세요?', '김밥 20줄 포장', '김밥 20줄 포장이에요.'],
+    ['몇 개요?', '커트만', null],
+    ['어떤 시술이세요?', undefined, null],
+    ['커트 말고 어떤 시술이 더 있으세요?', '커트만', null],
+  ])('「%s」 에 카드의 품목 %s 로 답한다', (heard, items, answer) => {
+    expect(cardAnswer('book', { ...book, ...(items ? { items } : {}) }, null, null, heard)).toBe(answer);
+  });
 
   it('취소는 지금 예약의 값과 같아야 한다', () => {
     const existing = { date: '2027-01-02', time: '15:00' };
