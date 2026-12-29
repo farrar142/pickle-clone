@@ -492,7 +492,7 @@ describe('오염과 「PC 파일 읽음」(명세 08 §10)', () => {
     await add(userId, new FakePhone(), { level: 'ask_when_needed', pc: new FakePc({ judge, execute: (call, context) => (ran.push(call.tool), execute(call, context)) }) });
     const first = await outsideTask(userId, [USE, LIST]);
     expect(await marks(first)).toMatchObject({ pcRead: true });
-    await e.t.db.insert(permissionRules).values({ userId, no: 1, text: '옛 예외', pcRead: true });
+    await e.t.db.insert(permissionRules).values({ userId, no: 1, text: '옛 예외' });
 
     const next = await outsideTask(userId, [USE, SITE]);
     expect(await taskRow(next)).toMatchObject({ status: 'succeeded', pcRead: false });
