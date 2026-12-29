@@ -280,6 +280,17 @@ describe('자동화와 연결', () => {
     expect(await list(userId)).toHaveLength(1);
   });
 
+  it('열린 연결 카드가 있으면 새 카드를 만들지 않고 부탁을 모두 맡긴다', async () => {
+    const userId = await newUser();
+    await mailAsk(userId);
+    await ask(userId, '김부장 메일이 오면 알려 줘', { trigger: { type: 'mail', from: ['김부장'] }, action: 'notify' });
+    const open = await e.t.db.select().from(cards).innerJoin(pendingActions, eq(cards.actionId, pendingActions.id)).where(eq(pendingActions.userId, userId));
+    expect(open).toHaveLength(1);
+    expect((await bodies(userId)).at(-1)).toContain('위 연결 카드');
+    await complete(userId, await consent(userId, 'auto2@example.com'));
+    expect((await list(userId)).map((a) => a.instruction).sort()).toEqual(['김부장 메일이 오면 알려 줘', '새 메일이 오면 알려 줘']);
+  });
+
   it('닫은 카드와 하루가 지난 카드의 부탁은 버린다', async () => {
     const closed = await newUser();
     const late = await newUser();

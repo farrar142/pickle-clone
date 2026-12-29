@@ -34,7 +34,7 @@ describe('온보딩', () => {
     expect(await me(s)).toMatchObject({ onboardingStep: 'pickle_name', user: { name: '김하나', birthDate: '1990-05-17' } });
 
     expect((await pickleName(s)).json()).toEqual({ onboardingStep: 'setting' });
-    expect(await me(s)).toMatchObject({ onboardingStep: 'setting', pickle: { name: '콩이', autonomy: null, readyAt: null } });
+    expect(await me(s)).toMatchObject({ onboardingStep: 'setting', pickle: { name: '콩이', autonomy: null, speechStyle: 'polite', readyAt: null } });
     expect(h.setups).toContain(s.user.id);
   });
 

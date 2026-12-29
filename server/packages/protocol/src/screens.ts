@@ -5,7 +5,7 @@ export const SCREEN_TARGETS = ['contact', 'contacts', 'contact_add', 'sharing', 
 export type ScreenTarget = (typeof SCREEN_TARGETS)[number];
 
 /** 앱에 화면이 있는 것. 모델에는 이것만 준다. 단위를 만들면 여기에 이름을 더한다. `feedback` 은 받는 주소가 있을 때만 준다. */
-export const BUILT_SCREEN_TARGETS: readonly ScreenTarget[] = ['contacts', 'contact_add', 'account', 'pickle', 'invite', 'history', 'display', 'notifications', 'feedback'];
+export const BUILT_SCREEN_TARGETS: readonly ScreenTarget[] = ['contacts', 'contact_add', 'account', 'pickle', 'invite', 'history', 'display', 'notifications', 'feedback', 'search'];
 
 /** `screen-card@1` 의 상태. */
 export interface ScreenCardState {

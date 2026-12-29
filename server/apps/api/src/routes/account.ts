@@ -44,7 +44,7 @@ export function registerAccountRoutes(app: FastifyInstance, ctx: AppContext): vo
         const birthDate = body.birthDate === undefined ? u!.birthDate : cleanBirthDate(body.birthDate, now(), zone);
         const nextCountry = country ?? u!.country;
         if (birthDate !== u!.birthDate || nextCountry !== u!.country) {
-          if (birthLocked(u!.birthDate, countryOf(u!.country, zone), now(), zone)) throw new ApiError(403, 'birth_locked', '생년월일과 사용 국가를 바꿀 수 없어요. 잘못 넣었으면 의견 보내기로 알려 주세요.');
+          if (birthLocked(u!.birthDate, u!.country, now(), u!.timezone)) throw new ApiError(403, 'birth_locked', '생년월일과 사용 국가를 바꿀 수 없어요. 잘못 넣었으면 의견 보내기로 알려 주세요.');
           if (birthDate) assertOldEnough(birthDate, countryOf(nextCountry, zone), now(), zone);
         }
 
@@ -66,7 +66,7 @@ export function registerAccountRoutes(app: FastifyInstance, ctx: AppContext): vo
           name: nextName,
           birthDate,
           country: nextCountry,
-          birthLocked: birthLocked(birthDate, countryOf(nextCountry, zone), now(), zone),
+          birthLocked: birthLocked(birthDate, nextCountry, now(), u!.timezone),
           pickleName: nextPickle.name,
           pickleId: nextPickle.contactId,
         };

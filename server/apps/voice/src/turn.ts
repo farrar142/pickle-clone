@@ -23,7 +23,11 @@ import {
   CARD_MISSED_TEXT,
   cardClaimGate,
   claimsCard,
+  CHANGE_MISSED_TEXT,
+  claimsChange,
   asksPress,
+  LOOK_UP,
+  SHOW_SCHEDULED,
   NO_OPEN_CARD_NOTE,
 } from '@pickle/agent';
 import { hasOpenPhoneCard } from '@pickle/events';
@@ -196,6 +200,7 @@ export function createCallTurn(deps: CallTurnDeps): CallTurn {
       call: true,
       userName: u.name ?? '사용자',
       pickleName: state.pickleName,
+      speechStyle: state.speechStyle,
       computer,
       autonomy: state.autonomy,
       rules: state.rules,
@@ -214,12 +219,20 @@ export function createCallTurn(deps: CallTurnDeps): CallTurn {
     /** 모델이 이미 한 말 뒤에 고정 문구를 이어 말한다. */
     const fixed = (line: string) => say(said ? `\n${line}` : line);
     let askedCard = false;
+    /** 이번 차례에 모델이 말한 글과, 무엇을 바꾸거나 만든 도구가 있었는지. */
+    let spokenText = '';
+    let changed = false;
+    /** 이미 읽은 말은 거두지 못하고 다시 시키면 늦어진다: 바꾼 것 없이 바꿨다고 했으면 바로잡는 말을 덧붙인다. */
+    const correct = () => {
+      if (!changed && claimsChange(spokenText, text)) fixed(CHANGE_MISSED_TEXT);
+    };
     const open = await hasOpenPhoneCard(deps.db, userId);
     const untrueCard = (line: string) => claimsCard(line) || (!open && asksPress(line));
     for (let n = 1; n <= MAX_MODEL_CALLS; n += 1) {
       // 여기까지 온 차례에는 만든 카드가 없다(카드 도구가 말하면 차례가 끝난다).
       const cards = cardClaimGate((chunk) => {
         said ||= chunk.trim() !== '';
+        spokenText += chunk;
         say(chunk);
       }, untrueCard);
       const gate = internalMarkGate(text, cards.push);
@@ -236,7 +249,7 @@ export function createCallTurn(deps: CallTurnDeps): CallTurn {
       const calls = step.truncated ? [] : step.calls.filter((c) => Object.hasOwn(tools, c.name));
       if (calls.length === 0) {
         if (!said) say(step.calls.length > 0 ? REFUSED_TEXT : '');
-        return;
+        return correct();
       }
       // 도구는 말이 확정된 뒤에 실행한다.
       const messageId = await confirmedId(input);
@@ -244,6 +257,7 @@ export function createCallTurn(deps: CallTurnDeps): CallTurn {
 
       if (calls.some((c) => c.name === STOP_CALL_TASK)) {
         const stopped = await stopCallTasks({ db, redis, computerQueue: deps.queues.computerQueue, now: deps.now }, { userId, callId, text, messageId });
+        changed ||= stopped > 0;
         fixed(stopped > 0 ? STOPPED_TEXT : NOTHING_TO_STOP_TEXT);
       }
       const wanted = calls.filter((c) => CALL_TASK_TOOLS.includes(c.name));
@@ -269,20 +283,23 @@ export function createCallTurn(deps: CallTurnDeps): CallTurn {
       const theirs = calls.filter((c) => feature.has(c.name));
       // 말은 `quote` 의 근거가 아니라서 `userText` 는 빈 글이다(명세 07 §7).
       const results: ChatToolResult[] = [...(theirs.length > 0 ? await (await loadChatTools(features, { userId, messageId, userText: '', marks })).run(theirs) : []), ...(await runScreenTools({ db, redis, userId }, calls.filter((c) => c.name === OPEN_SCREEN))), ...blocked];
+      changed ||= toTask.length > 0 || results.some((r) => r.ok && r.call.name !== OPEN_SCREEN && r.call.name !== LOOK_UP && r.call.name !== SHOW_SCHEDULED);
       const spoke = results.filter((r) => r.noticed || r.endsTurn || r.ok);
       if (spoke.length > 0) fixed(spoke.findLast((r) => r.fallback)?.fallback ?? CARD_TEXT);
       const phone = spoke.find((r) => r.call.name === PHONE_CALL_TOOL);
       if (phone?.fallback) input.keepOnly?.(phone.fallback);
       if (calls.some((c) => c.name === HANG_UP)) {
         if (!said && toTask.length === 0 && results.length === 0) say(BYE_TEXT);
+        correct();
         input.hangUp?.();
         return;
       }
       // 도구가 실패했으면 모델이 까닭을 보고 다시 말한다.
-      if (toTask.length > 0 || results.length === 0 || spoke.length > 0) return;
+      if (toTask.length > 0 || results.length === 0 || spoke.length > 0) return correct();
       history = [...history, ...step.responseMessages, toolResultMessage(results)];
       if (n === MAX_MODEL_CALLS && !said && blocked[0]) say(blocked[0].fallback);
     }
+    correct();
   }
 
   async function locked(input: CallTurnInput, say: (chunk: string) => void): Promise<void> {
