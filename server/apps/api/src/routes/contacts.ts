@@ -1,6 +1,6 @@
 // 연락처 ID·조회·추가·단계·차단·추가 대화·말하지 않는 것(명세 05 §11). #420
 import { randomInt } from 'node:crypto';
-import { and, asc, count, desc, eq, isNull, ne, notExists, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, inArray, isNull, ne, notExists, sql } from 'drizzle-orm';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { blocks, contacts, neverItems, peerErrands, peerMessages, pickles, users, type DbExecutor } from '@pickle/db';
 import { bumpShareVersion, lockPeerPair, onConnected, onDisconnected, publishEvent, runPeer, type ContactFinder } from '@pickle/events';
@@ -46,6 +46,7 @@ const NEVER_MAX = 30;
 const NEVER_LENGTH = 100;
 const NOTE_MAX = 500;
 const INBOX_MAX = 20;
+const BULK_MAX = 500;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const notFound = () => new ApiError(404, 'not_found', '찾을 수 없어요.');
@@ -218,6 +219,25 @@ export function registerContactRoutes(app: FastifyInstance, ctx: AppContext): vo
       return { contact: existing! as ContactDto, added: false };
     });
     return reply.status(added ? 201 : 200).send(contact);
+  });
+
+  /** 공개 범위 화면의 「옮기기」. 하나라도 내 연락처가 아니면 아무것도 바꾸지 않는다(명세 16 §8). */
+  route('PATCH', '/v1/contacts/levels', async (req, _reply, userId) => {
+    const { ids, level } = body(req);
+    if (!Array.isArray(ids) || !ids.length || ids.length > BULK_MAX || !CONTACT_LEVELS.includes(level as ContactLevel)) throw invalid();
+    const wanted = [...new Set(ids.map((v: unknown) => uuid(v).toLowerCase()))];
+    const moved = await db.transaction(async (tx) => {
+      const rows = await tx
+        .update(contacts)
+        .set({ level: level as ContactLevel })
+        .where(and(inArray(contacts.id, wanted), eq(contacts.userId, userId)))
+        .returning(contactCols);
+      if (rows.length !== wanted.length) throw notFound();
+      await bumpShareVersion(tx, userId);
+      return rows;
+    });
+    await changed(userId);
+    return { contacts: moved };
   });
 
   route('PATCH', '/v1/contacts/:id', async (req, _reply, userId) => {
