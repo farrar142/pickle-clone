@@ -7,6 +7,7 @@ import { HttpLauncher, KernelFs, NekoLiveStream, stillThere, whileMine } from '@
 import { MinioStore, minioConfigFromEnv } from '@pickle/storage';
 import { dbLoginStateRows, NodeLoginStateStore, secretVaultFromEnv } from '@pickle/vault';
 import { storeOutputs } from '@pickle/core/task/artifacts.js';
+import { httpFileExtractor } from '@pickle/core/base/httpFileExtractor.js';
 import type { Features } from '@pickle/core/base/feature.js';
 import { scheduledListFeature } from '@pickle/core/chat/scheduledList.js';
 import { automationFeature } from './automation/feature.js';
@@ -51,6 +52,8 @@ const router = createModelRouter(llm, { providers: extra.providers });
 const minio = minioConfigFromEnv();
 const store = minio ? new MinioStore(minio) : undefined;
 if (!store) console.warn('[worker] MINIO_ENDPOINT 가 없다 — 결과 md 를 보관하지 않는다');
+/** 없으면 첨부는 사진만 연다(명세 15 §3.6). */
+const extractor = process.env.EXTRACTOR_URL?.trim() ? httpFileExtractor(process.env.EXTRACTOR_URL.trim()) : undefined;
 // launcher 가 있으면 작업마다 컴퓨터를 띄운다. 없으면 컴퓨터 도구를 모델에 보이지 않고 대화만 한다.
 const launcher = config.launcherUrl ? new HttpLauncher({ baseUrl: config.launcherUrl, timeoutMs: 120_000 }) : undefined;
 if (!launcher) console.warn('[worker] 작업 컴퓨터가 꺼져 있다(COMPUTER_ENABLED=0 이거나 LAUNCHER_URL 이 없다) — 컴퓨터 작업 없이 대화만 한다');
@@ -93,6 +96,7 @@ const workers = startWorkers({
   speaker: createSpeaker({ db: handle.db, redis, router }),
   peerTasks,
   ...(store ? { store } : {}),
+  ...(extractor ? { extractor } : {}),
   ...(vault ? { vault } : {}),
   ...(live ? { live } : {}),
   ...(loginStates ? { loginStates } : {}),
@@ -100,7 +104,7 @@ const workers = startWorkers({
   ...(pc ? { pc, pcQueue: queues.pcQueue } : {}),
   computer: launcher ? new LauncherComputer({ launcher, ...(store ? { outputsFor: (u) => storeOutputs(store, u) } : {}) }) : unavailableComputer,
   ...(launcher ? { workspace: launcherWorkspace(launcher) } : {}),
-  runTurn: createTurnRunner(router, { peer, vault: !!vault, ...(store ? { files: { store } } : {}), ...(features ? { features } : {}), ...(launcher ? { computerQueue: queues.computerQueue } : {}), ...(pc ? { isPcUser: (userId: string) => isPcUser(pc, userId) } : {}) }),
+  runTurn: createTurnRunner(router, { peer, vault: !!vault, ...(store ? { files: { store, ...(extractor ? { extractor } : {}) } } : {}), ...(features ? { features } : {}), ...(launcher ? { computerQueue: queues.computerQueue } : {}), ...(pc ? { isPcUser: (userId: string) => isPcUser(pc, userId) } : {}) }),
 });
 
 // 용건의 만료·24시간 알림·빠진 차례(명세 05 §5).

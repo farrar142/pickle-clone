@@ -1,0 +1,1 @@
+ALTER TABLE "artifacts" ADD COLUMN "extracted_bytes" bigint DEFAULT 0 NOT NULL;
