@@ -22,7 +22,7 @@ import { PracticeLine, userIdentity, type DialRequest, type DialResult, type Pho
 import { createOutboundGuard } from '../peer/speaker.js';
 import { Conversation, PHRASES, type Clock, type TurnRequest } from './conversation.js';
 import { runRealCall } from './realCall.js';
-import { resultOf } from './phoneResult.js';
+import { resultOf } from '../phone/phoneResult.js';
 import { phoneScriptLines } from './phoneScripts.js';
 import { BLOCKED_TEXT, cleanQuestion, SentenceBuffer } from './text.js';
 import { transcriber } from './transcriber.js';

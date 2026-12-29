@@ -1,4 +1,4 @@
-import { devShopOptionsFromEnv, startDevShop } from './devShop.js';
+import { devShopOptionsFromEnv, startDevShop } from './dev/devShop.js';
 
 const o = devShopOptionsFromEnv(process.env);
 if (!o.ok) {

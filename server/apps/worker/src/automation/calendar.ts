@@ -6,9 +6,9 @@ import { CHECK_EVERY, DEFAULT_TIME_ZONE, instantOf, wallTime, type CalendarTrigg
 import { googleCalendarWatch, type CalendarWatch, type WatchedEvent } from '../connect/calendarWatch.js';
 import { ConnectionClosed } from '../connect/google.js';
 import { outsideLine } from '../connect/mask.js';
-import type { FeatureDeps, WorkerFeature } from '../feature.js';
+import type { FeatureDeps, WorkerFeature } from '../base/feature.js';
 import { notifySchedule } from '../schedule/runs.js';
-import type { AutomationRow, ConnectionWatcher, Signal } from './contract.js';
+import type { AutomationRow, ConnectionWatcher, Signal } from '../base/automationContract.js';
 import { droppedSince, saveWatchCursor, watchCursor } from './cursor.js';
 import { readFailed } from './failure.js';
 import { watchSecret } from './secrets.js';

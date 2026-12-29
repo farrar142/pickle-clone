@@ -2,7 +2,7 @@
 // 일회용 주소·토큰·중계 자격은 던지는 글에도 넣지 않는다.
 /* global window, document -- page.evaluate 안은 브라우저에서 돈다 */
 import { chromium } from '../../server/apps/api/node_modules/playwright-core/index.mjs';
-import { DEV_SHOP_CAPTCHA_WORD } from '../../server/apps/api/dist/devShopFixtures.js';
+import { DEV_SHOP_CAPTCHA_WORD } from '../../server/apps/api/dist/dev/devShopFixtures.js';
 
 const check = (ok, message) => {
   if (!ok) throw new Error(message);

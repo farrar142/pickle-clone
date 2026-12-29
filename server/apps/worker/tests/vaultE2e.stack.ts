@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { pickles, sessions, users } from '@pickle/db';
 import { createTestDb, type TestDb } from '@pickle/db/testing';
 import { Redis } from 'ioredis';
-import { startDevShop } from '../../api/src/devShop.js';
+import { startDevShop } from '../../api/src/dev/devShop.js';
 import { signAccessToken } from '../../api/src/session.js';
 import type { Config } from '../../api/src/config.js';
 import { createCallerServer } from '../../vault-gate/src/gate.js';

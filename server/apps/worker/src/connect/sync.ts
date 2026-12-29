@@ -5,7 +5,7 @@ import { connections, memories, syncJobs, users } from '@pickle/db';
 import { jsonReply, material, nowLine, ReaderError, runReader } from '@pickle/agent';
 import { postMessage } from '@pickle/events';
 import { DEFAULT_TIME_ZONE, instantOf, readScopes, unreadScopes, wallTime, shownWhole, type ReadScopes } from '@pickle/protocol';
-import type { FeatureDeps, WorkerFeature } from '../feature.js';
+import type { FeatureDeps, WorkerFeature } from '../base/feature.js';
 import { emit } from './events.js';
 import { GoogleApiError } from './gmail.js';
 import { ConnectionClosed } from './google.js';
@@ -14,7 +14,7 @@ import { eventLines } from './lookUp.js';
 import type { CalendarEvent, MailSource, MailSummary } from './mail.js';
 import { maskOutside, outsideLine, isSensitiveMail } from './mask.js';
 import { dropOneSided, expireMemories, isAutomatedSender, mergeMemories, MEMORY_TEXT_MAX, parseCandidates, type Candidate } from './memory.js';
-import { NO_MARKS, type Marks } from '../marks.js';
+import { NO_MARKS, type Marks } from '../base/marks.js';
 import { openCalendarSource, openMailSource } from './sources.js';
 
 export const MAIL_BATCH = 10;

@@ -10,7 +10,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { authIdentities, users } from '@pickle/db';
 import { buildApp } from '../src/app.js';
 import { loadConfig } from '../src/config.js';
-import { startDevIdp } from '../src/devIdp.js';
+import { startDevIdp } from '../src/dev/devIdp.js';
 import { appPair, createHarness, TEST_ENV, type Harness } from './helpers.js';
 
 const CHECK = fileURLToPath(new URL('../../../../deploy/check-login.sh', import.meta.url));
