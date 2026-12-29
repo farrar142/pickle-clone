@@ -1,15 +1,17 @@
-import { and, eq, sql } from 'drizzle-orm';
+import { and, eq, isNotNull, isNull, not, sql } from 'drizzle-orm';
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import { artifacts } from '@pickle/db';
 import { toWireArtifact } from '@pickle/events';
-import type { ObjectStore } from '@pickle/storage';
 import type { AppContext } from '../app.js';
 import { requireAuth } from '../auth.js';
 import { ApiError, sendError } from '../http.js';
 import { RENDER_CSP, renderMarkdown } from '../render.js';
+import { deletedFile } from './attachments.js';
 
 const DEFAULT_LIMIT = 30;
 const MAX_LIMIT = 100;
+/** 보관함에서 글로 펴 보이는 상한(명세 15 §3.3). 넘으면 내려받기만 한다. */
+const RENDER_MAX_BYTES = 1024 * 1024;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 type Row = typeof artifacts.$inferSelect;
@@ -56,6 +58,9 @@ export function registerArtifactRoutes(app: FastifyInstance, ctx: AppContext): v
       .where(
         and(
           eq(artifacts.userId, req.auth!.userId),
+          isNull(artifacts.deletedAt),
+          // 올리고 아직 보내지 않은 첨부는 보이지 않는다.
+          not(and(isNotNull(artifacts.clientId), isNull(artifacts.messageId))!),
           cursor ? sql`(${artifacts.createdAt}, ${artifacts.id}) < (${cursor.ts}::timestamptz, ${cursor.id}::uuid)` : undefined,
         ),
       )
@@ -72,42 +77,48 @@ export function registerArtifactRoutes(app: FastifyInstance, ctx: AppContext): v
     return r ?? null;
   }
 
-  /** 소유 확인 뒤 원본 md 를 MinIO 에서 읽는다. 객체가 없으면 404. */
-  async function load(store: ObjectStore, userId: string, id: string): Promise<{ row: Row; data: Uint8Array } | null> {
-    const row = await owned(userId, id);
-    if (!row) return null;
-    const data = await store.get(row.objectKey);
-    return data ? { row, data } : null;
+  /** 주인의 파일. 없으면 404, 지운 것은 410 으로 답하고 `null`. */
+  async function live(req: { auth?: { userId: string } | null; params: unknown }, reply: FastifyReply): Promise<Row | null> {
+    const row = await owned(req.auth!.userId, (req.params as { id: string }).id);
+    if (row && !row.deletedAt) return row;
+    void (row ? sendError(reply, deletedFile()) : notFound(reply));
+    return null;
   }
 
   app.get('/v1/artifacts/:id', auth, async (req, reply) => {
-    const row = await owned(req.auth!.userId, (req.params as { id: string }).id);
-    return row ? toWireArtifact(row) : notFound(reply);
+    const row = await live(req, reply);
+    return row ? toWireArtifact(row) : reply;
   });
 
   app.get('/v1/artifacts/:id/render', auth, async (req, reply) => {
     if (!ctx.store) return storageDown(reply);
-    const got = await load(ctx.store, req.auth!.userId, (req.params as { id: string }).id);
-    if (!got) return notFound(reply);
+    const row = await live(req, reply);
+    if (!row) return reply;
+    // PC·첨부에서 온 파일은 글이 아닐 수 있다: 이름만 보인다.
+    const readable = row.mime.startsWith('text/') && row.size <= RENDER_MAX_BYTES;
+    const data = readable ? await ctx.store.get(row.objectKey) : null;
+    if (readable && !data) return notFound(reply);
     return reply
       .header('Content-Security-Policy', RENDER_CSP)
       .header('X-Content-Type-Options', 'nosniff')
       .header('Cache-Control', 'private, no-store')
       .type('text/html; charset=utf-8')
-      // PC 에서 온 파일은 글이 아닐 수 있다: 이름만 보인다.
-      .send(renderMarkdown(got.row.mime.startsWith('text/') ? Buffer.from(got.data).toString('utf8') : `# ${got.row.name}`));
+      .send(renderMarkdown(data ? Buffer.from(data).toString('utf8') : `# ${row.name}`));
   });
 
   app.get('/v1/artifacts/:id/download', auth, async (req, reply) => {
     if (!ctx.store) return storageDown(reply);
-    const got = await load(ctx.store, req.auth!.userId, (req.params as { id: string }).id);
-    if (!got) return notFound(reply);
+    const row = await live(req, reply);
+    if (!row) return reply;
+    const data = await ctx.store.getStream(row.objectKey);
+    if (!data) return notFound(reply);
     return reply
-      .header('Content-Disposition', attachment(got.row.name))
+      .header('Content-Disposition', attachment(row.name))
+      .header('Content-Length', row.size)
       .header('X-Content-Type-Options', 'nosniff')
       .header('Cache-Control', 'private, no-store')
-      .type(!got.row.mime.startsWith('text/') || got.row.mime.includes('charset') ? got.row.mime : `${got.row.mime}; charset=utf-8`)
-      .send(Buffer.from(got.data));
+      .type(!row.mime.startsWith('text/') || row.mime.includes('charset') ? row.mime : `${row.mime}; charset=utf-8`)
+      .send(data);
   });
 
 }

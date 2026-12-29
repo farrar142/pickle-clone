@@ -77,6 +77,7 @@ import type { Handoff } from '../task/handoff.js';
 import { INPUT_WAITING_LABEL, vaultSecrets } from '../purchase/vaultInput.js';
 import { historyMarks, joinMarks, markColumns, NO_MARKS, type Marks } from '../base/marks.js';
 import { taskFailedText, taskRecordText, permissionRecordText, vaultRecordText, TARGETS_KEPT_TEXT, TASK_STATUS_TEXT } from '../base/texts.js';
+import { saidWithAttachments } from './attachments.js';
 
 /** 이력에 기록 줄로 남기는 카드 묶음(판은 따지지 않는다). */
 const RECORDED_CARDS = new Set([TASK_CARD_REF, PERMISSION_CARD_REF, VAULT_CARD_REF, TAKEOVER_CARD_REF].map((ref) => ref.split('@')[0]!));
@@ -178,7 +179,8 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
 
     const { router, provider } = pickRouter(shared, userId);
     // 통화가 답을 기다리는 동안 온 말은 그 물음의 답으로 먼저 본다. 버튼·통화의 말풍선은 아니다.
-    if (!/^(choice|perm|call):/.test(m.clientId ?? '')) {
+    // 글 없이 첨부만 보낸 말은 물음의 답이 아니다.
+    if ((m.body as { text?: string }).text && !/^(choice|perm|call):/.test(m.clientId ?? '')) {
       const phone = await answerWaitingPhone(deps, { userId, said: (m.body as { text?: string }).text ?? '', router, now: opts.now?.() ?? new Date() });
       if (phone) {
         await postMessage(db, redis, { userId, role: 'pickle', kind: 'text', body: { ...phone }, clientId: replyId });
@@ -528,7 +530,7 @@ export async function historyOf(deps: Pick<ChatDeps, 'db'>, rows: Array<typeof m
     const body = r.body as Record<string, unknown>;
     if (peerBubbles.has(r.id) || ofPeerTask(r.clientId) || peerRequestIds.has((body.permission as { requestId?: string } | undefined)?.requestId ?? '')) continue;
     if (r.kind === 'text' && typeof body.text === 'string') {
-      if (!body[SYSTEM_BODY_FLAG]) out.push({ role: r.role as 'user' | 'pickle', text: r.role === 'user' ? saidText(body) : (cardNoticeRecord(body.text) ?? withState(modelTextOf(body), body, gone)) });
+      if (!body[SYSTEM_BODY_FLAG]) out.push({ role: r.role as 'user' | 'pickle', text: r.role === 'user' ? saidWithAttachments(body) : (cardNoticeRecord(body.text) ?? withState(modelTextOf(body), body, gone)) });
       else if (r.clientId?.startsWith('turn:')) out.push({ role: 'pickle', text: '[기록] 이 말에는 오류로 답하지 못했다.' });
       else if (r.clientId?.startsWith('task-failed:')) out.push({ role: 'pickle', text: `[기록] 작업이 끝나지 못했다: ${body.text}` });
     } else if (r.kind === 'choice' && typeof body.text === 'string' && Array.isArray(body.options)) {

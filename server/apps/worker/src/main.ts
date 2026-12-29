@@ -1,6 +1,6 @@
 import { createDb, databaseUrlFromEnv, isPcTask } from '@pickle/db';
 import { checkLlmBaseUrl, checkLlmConfig, createModelRouter, loadLlmConfig, loadModelProviders } from '@pickle/agent';
-import { createPeerTasks, createRedis, WsPcDirectory, NO_PEER_TASKS, type PeerDeps, openStagingModels } from '@pickle/events';
+import { createPeerTasks, createRedis, WsPcDirectory, NO_PEER_TASKS, type PeerDeps, openStagingModels, sweepAttachments } from '@pickle/events';
 import { createQueues } from '@pickle/queues';
 import { loadCallSettings, loadConnectSettings } from '@pickle/protocol';
 import { HttpLauncher, KernelFs, NekoLiveStream, stillThere, whileMine } from '@pickle/computer';
@@ -137,6 +137,7 @@ const requeuer = setInterval(() => {
   void workers.sweepPc().catch((e) => console.error('[worker] PC 정리 실패', e));
   if (loginStates) void sweepLoginStates({ db: handle.db, store: loginStates }).catch((e) => console.error('[worker] 만료된 로그인 상태 지우기 실패', (e as Error).name));
   if (vault) void discardOneTime(handle.db, vault).catch((e) => console.error('[worker] 맡긴 값 거두기 실패', (e as Error).name));
+  if (store) void sweepAttachments({ db: handle.db, redis, store }, new Date()).catch((e) => console.error('[worker] 첨부 정리 실패', (e as Error).name));
 }, 60_000);
 requeuer.unref();
 // 다른 worker 가 죽으며 남긴 작업은 소식이 끊긴 뒤에야 끊긴 것으로 보이니, 시작 때 한 번이 아니라 주기적으로 닫는다.
