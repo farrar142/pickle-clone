@@ -11,6 +11,7 @@ warm() {
   pids+=($!)
 }
 warm -f server/Dockerfile -t prewarm/app .
+warm -f server/Dockerfile --target extractor -t prewarm/extractor .
 warm -f server/Dockerfile --target voice -t prewarm/voice .
 warm -f voice-gateway/Dockerfile -t prewarm/voice-cpu .
 warm -t prewarm/egress deploy/egress

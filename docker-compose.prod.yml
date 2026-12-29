@@ -108,6 +108,8 @@ services:
       LAUNCHER_URL: http://launcher:8090
       # 브라우저 없이 페이지 글을 받는 곳(열한째 조각). worker 는 바깥 페이지를 직접 받지 않는다.
       PAGE_FETCHER_URL: http://fetcher:8095
+      # 첨부 PDF·문서·zip·사진을 여는 곳(명세 15 §3.6). worker 는 파일을 직접 열지 않는다.
+      EXTRACTOR_URL: http://extractor:8096
       # 회선 값이 없으면 연습 전화다(명세 14 §15). 개발용 길은 .env 에 무엇을 적어도 운영에서 켜지지 않는다.
       PHONE_LINE: ${PHONE_LINE:-practice}
       PHONE_FAKE_ALLOW: ""
@@ -123,11 +125,31 @@ services:
         condition: service_started
       launcher:
         condition: service_healthy
-    networks: [default, launcher, claude-bridge, fetch-link]
+    networks: [default, launcher, claude-bridge, fetch-link, extract]
     mem_limit: 768m
     restart: unless-stopped
     # 배포 때 SIGTERM 을 받으면 새 작업을 받지 않고 진행 중인 것을 마무리한다(§8).
     stop_grace_period: 60s
+
+  # 풀이기: 남이 보낸 파일을 연다. 비밀값·볼륨 없이 worker 와 둘만 있는 안쪽 망에 있고, 받은 파일은 tmpfs 에만 두었다가 지운다.
+  # 메모리(tmpfs 포함) 1GB 는 풀면 95MB 인 문서 둘을 함께 열 때의 최고치 853MB 를 재서 정했다.
+  extractor:
+    image: ${APP_IMAGE:?APP_IMAGE 가 없다}-extractor
+    networks: [extract]
+    read_only: true
+    tmpfs: ["/tmp:size=400m"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 128
+    mem_limit: 1g
+    cpus: 1
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8096/healthz').then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 5s
 
   # 가입·로그인 코드를 받아 보는 연습용 메일함(profile mail 을 켠 배포에만 뜬다). 밖으로 보내지 않고, 화면은 이 컴퓨터의 8025 에만 연다.
   mailpit:
@@ -327,6 +349,8 @@ networks:
     internal: true
   # 밖(모델 API)으로 나가야 해서 internal 이 아니다.
   claude-bridge:
+  extract:
+    internal: true
   # 대역을 바꾸면 FETCHER_SUBNET_POOL 안에 두거나 그 값도 함께 바꾼다.
   fetch-link:
     internal: true

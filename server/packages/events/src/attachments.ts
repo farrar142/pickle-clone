@@ -28,7 +28,7 @@ export async function removeArtifactObjects(db: Db, store: ObjectRemover, row: P
     if (!shared) await store.delete(row.objectKey);
   }
   for (const key of [row.thumbnailKey, row.extractedKey]) if (key) await store.delete(key);
-  await db.update(artifacts).set({ objectKey: '', thumbnailKey: null, extractedKey: null }).where(eq(artifacts.id, row.id));
+  await db.update(artifacts).set({ objectKey: '', thumbnailKey: null, extractedKey: null, extractedBytes: 0 }).where(eq(artifacts.id, row.id));
 }
 
 /**

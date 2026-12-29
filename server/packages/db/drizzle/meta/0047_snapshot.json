@@ -1,5 +1,5 @@
 {
-  "id": "366ac11b-3bbe-4267-9908-9988a7ed64a4",
+  "id": "c515d319-f79f-474e-a0de-87402c2c07d0",
   "prevId": "96d7cafb-9ece-4513-8655-63f63d5ee47c",
   "version": "7",
   "dialect": "postgresql",
@@ -132,11 +132,12 @@
           "primaryKey": false,
           "notNull": false
         },
-        "report_id": {
-          "name": "report_id",
-          "type": "uuid",
+        "extracted_bytes": {
+          "name": "extracted_bytes",
+          "type": "bigint",
           "primaryKey": false,
-          "notNull": false
+          "notNull": true,
+          "default": 0
         },
         "created_at": {
           "name": "created_at",
@@ -239,19 +240,6 @@
           "tableTo": "messages",
           "columnsFrom": [
             "message_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        },
-        "artifacts_report_id_reports_id_fk": {
-          "name": "artifacts_report_id_reports_id_fk",
-          "tableFrom": "artifacts",
-          "tableTo": "reports",
-          "columnsFrom": [
-            "report_id"
           ],
           "columnsTo": [
             "id"
