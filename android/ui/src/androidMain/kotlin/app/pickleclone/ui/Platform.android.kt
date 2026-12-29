@@ -1,9 +1,16 @@
 package app.pickleclone.ui
 
+import java.util.Locale
 import android.os.SystemClock
 import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
+
+internal actual fun deviceRegion(): String? = Locale.getDefault().country.takeIf { it.length == 2 }
+
+internal actual fun regionCodes(): List<String> = Locale.getISOCountries().toList()
+
+internal actual fun regionName(code: String): String = Locale("", code).getDisplayCountry(Locale.KOREAN).ifEmpty { code }
 
 internal actual fun elapsedMillis(): Long = SystemClock.elapsedRealtime()
 

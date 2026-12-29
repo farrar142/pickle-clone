@@ -17,6 +17,8 @@ class ContactLinkTest {
     fun 호스트의_퍼센트_인코딩은_받지_않고_쿼리의_비ASCII_는_받는다() {
         assertNull(ContactLink.parse("https://pickle%2Eexample.test/add/AB12", base))
         assertEquals("AB12", ContactLink.parse("$base/add/AB12?x=한글", base))
+        // 사용자가 지은 ID(명세 16 §6).
+        assertEquals("hana_01", ContactLink.parse("$base/add/hana_01", base))
     }
 
     @Test

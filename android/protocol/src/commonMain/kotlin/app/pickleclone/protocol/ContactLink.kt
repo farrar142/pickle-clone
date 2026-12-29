@@ -18,7 +18,7 @@ object JoinLink {
 /** 연락처 추가 링크(`/add/{피클 ID}`). QR 도 같은 값이다(명세 05 §10). */
 object ContactLink {
     private const val PATH = "/add/"
-    private val ID = Regex("[A-Za-z0-9]{1,32}")
+    private val ID = Regex("[A-Za-z0-9_]{1,32}")
 
     fun of(serverBaseUrl: String, contactId: String): String = serverBaseUrl.trimEnd('/') + PATH + contactId
 
