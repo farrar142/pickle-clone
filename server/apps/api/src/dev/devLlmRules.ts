@@ -296,7 +296,7 @@ function chat(r: LlmRequest, c: RuleContext): Block[] {
     const results = events(r).flatMap((e) => (e.kind === 'call' ? [e] : []));
     const last = results.at(-1);
     // 용건을 열었으면 서버의 고정 문구(「…님 피클에게 물어볼게요.」)가 답이다.
-    return last?.result.includes('알림 말풍선') || (last?.name === 'talk_to_contact' && !last.failed) ? [] : [text(scheduleAnswer(last?.name, last?.result ?? '') ?? automationAnswer(last?.name, last?.result ?? '') ?? '알겠어요.')];
+    return last?.result.includes('알림 말풍선') || (last?.name === 'talk_to_contact' && !last.failed) ? [] : [text(scheduleAnswer(last?.name, last?.result ?? '') ?? automationAnswer(last?.name, last?.result ?? '') ?? (last?.name === 'set_speech_style' && last.result.includes('"casual"') ? '알겠어.' : '알겠어요.'))];
   }
   const s = unmark(said);
   const targets = tools.has('cancel_work') ? targetsIn(system) : [];
@@ -336,8 +336,16 @@ const LEVELS: Array<[RegExp, string]> = [
   [/^(이제\s*)?(앞으로(는)?\s*)?(알아서\s*해|필요할\s*때만)/, 'ask_when_needed'],
 ];
 
-/** 자율 수준·예외를 바꾸는 말. */
+/** 피클의 말투를 바꾸는 말. */
+const STYLES: Array<[RegExp, string]> = [
+  [/^(이제(부터)?\s*)?((나한테\s*)?반말(로)?\s*(해|말해)|편하게\s*말해|말\s*(놔|놓))/, 'casual'],
+  [/^(이제(부터)?\s*)?((나한테\s*)?(존댓말|존대)(로)?\s*(해|말해))/, 'polite'],
+];
+
+/** 자율 수준·예외·말투를 바꾸는 말. */
 function settingCalls(s: string, system: string): Block[] {
+  const style = STYLES.find(([re]) => re.test(s))?.[1];
+  if (style) return [use('set_speech_style', { style, quote: s })];
   const level = LEVELS.find(([re]) => re.test(s))?.[1];
   if (level) return [use('set_autonomy_level', { level, quote: s, other_request: false })];
   const remove = /(\d+)\s*번\s*예외.*(지워|빼|삭제)/.exec(s);
