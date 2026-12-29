@@ -7,7 +7,6 @@ import {
   missingConnection,
   optionsOf,
   postMessage,
-  publishEnvelope,
   removeAutomation,
   ScheduleError,
   triggerOf,
@@ -21,7 +20,7 @@ import {
 import { addsOtherSchedule, endsText, saidPeriod, spokenTitle, checkEveryText, conditionWords, parsePeriod, parseSwitchAt, usesInstruction, type AutomationAction, type AutomationPeriod, type AutomationTrigger, type ConnectProvider } from '@pickle/protocol';
 import { CARD } from './link.js';
 import { askedTopics } from '../connect/mask.js';
-import { createConnectCardTx } from '../connect/reconnect.js';
+import { offerConnectCard } from '../connect/reconnect.js';
 import type { ChatTools, ChatToolContext, ChatToolResult, FeatureDeps } from '../base/feature.js';
 import { joinMarks, NO_MARKS } from '../base/marks.js';
 import { saidQuotes, type Subject } from '../base/retried.js';
@@ -165,11 +164,6 @@ async function refuse(deps: FeatureDeps, ctx: ChatToolContext, call: AgentCall, 
   return { call, ok: false, noticed: true, endsTurn: true, text };
 }
 
-async function connectCard(deps: FeatureDeps, userId: string, provider: ConnectProvider, automation?: PendingAutomation): Promise<void> {
-  const envs = await deps.db.transaction((tx) => createConnectCardTx(tx, { userId, payload: { provider, ...(automation ? { automation } : {}) }, ...CARD[provider] }));
-  for (const env of envs) await publishEnvelope(deps.redis, userId, env);
-}
-
 async function make(deps: FeatureDeps, ctx: ChatToolContext, call: AgentCall, i: Record<string, unknown>, kinds: readonly AutomationKind[]): Promise<ChatToolResult> {
   const fail = (text: string): ChatToolResult => ({ call, ok: false, text, fallback: '자동화는 만들지 못했어요. 다시 말해 주세요.', partialFallback: '다른 하나는 자동화로 만들지 못했어요. 그것만 다시 말해 주세요.' });
   const said = await saidRecently(deps, ctx);
@@ -217,7 +211,7 @@ async function make(deps: FeatureDeps, ctx: ChatToolContext, call: AgentCall, i:
   const request = { instruction: what.text, ...(named ? { spokenTitle: named } : {}), trigger, action, options, ...(period ? { period } : {}), ...(saidEveryMs ? { saidEveryMs } : {}), ...ctx.marks };
   const provider = await missingConnection(deps.db, ctx.userId, trigger, action);
   if (provider) {
-    await connectCard(deps, ctx.userId, provider, { ...request, until: new Date(deps.now().getTime() + PENDING_KEEP_MS).toISOString() });
+    await offerConnectCard(deps, { userId: ctx.userId, messageId: ctx.messageId, provider, automation: { ...request, until: new Date(deps.now().getTime() + PENDING_KEEP_MS).toISOString() }, card: CARD[provider] });
     return { call, ok: true, noticed: true, endsTurn: true, text: '연결이 없어 자동화를 아직 만들지 않고 연결 카드를 띄웠다. 연결하면 서버가 만든다.' };
   }
   if (await sameAutomation(deps, ctx.userId, request)) return { call, ok: true, text: `같은 자동화가 이미 있어 새로 만들지 않았다.${period ? ' 끝나는 때는 update_automation 의 period 로 바꾼다.' : ''}`, fallback: ALREADY_ON_FALLBACK };
@@ -228,7 +222,7 @@ async function make(deps: FeatureDeps, ctx: ChatToolContext, call: AgentCall, i:
   const computer = trigger.type === 'cycle' && action === 'task' ? '\n컴퓨터 사용 횟수는 필요하면 말풍선이 말한다. 횟수 한도를 말하지 않는다.' : '';
   const every = checkEveryText(trigger.type);
   // 「주말 빼고」를 담지 못했는데 담았다고 말하지 않게, 도는 날을 적어 준다.
-  const everyDay = trigger.type === 'cycle' && trigger.every !== 'weekdays' && !trigger.exceptDays ? ' (매일, 주말에도)' : '';
+  const everyDay = trigger.type === 'cycle' && trigger.every !== 'weekdays' && !trigger.exceptDays ? ' (매일, 주말에도)' : trigger.type === 'web' ? ' (주말에도 확인)' : '';
   return { call, ok: true, noticed: true, text: `${JSON.stringify({ ok: true, id: made.id, on: `${conditionText(made, await timeZoneOf(deps, ctx.userId), deps.now())}${everyDay}`, ...(every ? { checks: every } : {}), ...(options.repeat === 'once' ? { repeat: 'once' } : {}) })}\n${MADE_TEXT}${computer}` };
 }
 
@@ -412,7 +406,7 @@ async function runOne(deps: FeatureDeps, ctx: ChatToolContext, call: AgentCall, 
     }
     if (patch.cycle && 'hours' in patch.cycle && badHours(patch.cycle.hours)) return refuse(deps, ctx, call, `바꾸지 못했어요. ${HOURS_TEXT}`);
     changing = { row, patch };
-    const saved = await updateAutomation(deps.db, deps.redis, { ...mine, ...patch, ...(period !== undefined ? { period } : {}) }, deps.now());
+    const saved = await updateAutomation(deps.db, deps.redis, { ...mine, ...patch, ...(period !== undefined ? { period } : {}), requireChange: true }, deps.now());
     const condition = conditionText(saved, timeZone, deps.now());
     if (note) return refuse(deps, ctx, call, `${patch.state === 'paused' ? '자동화를 멈췄어요.' : '자동화를 고쳤어요.'}${note}`);
     return {
@@ -428,7 +422,7 @@ async function runOne(deps: FeatureDeps, ctx: ChatToolContext, call: AgentCall, 
     const out = await refuse(deps, ctx, call, `${what} ${e.message}`);
     if (e.code === 'disconnected' && changing) {
       const provider = await missingConnection(deps.db, ctx.userId, triggerOf(changing.row), changing.row.action);
-      if (provider) await connectCard(deps, ctx.userId, provider);
+      if (provider) await offerConnectCard(deps, { userId: ctx.userId, messageId: ctx.messageId, provider, card: CARD[provider] });
     }
     return out;
   }

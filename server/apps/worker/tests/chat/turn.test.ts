@@ -1,7 +1,7 @@
 import { eq } from 'drizzle-orm';
 import { MockLanguageModelV4 } from 'ai/test';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { createModelRouter, loadLlmConfig, NOT_CONFIGURED_TEXT, TURN_FAILED_TEXT, TURN_NO_RESPONSE_TEXT, type ModelRouter } from '@pickle/agent';
+import { CHANGE_MISSED_TEXT, createModelRouter, loadLlmConfig, NOT_CONFIGURED_TEXT, TURN_FAILED_TEXT, TURN_NO_RESPONSE_TEXT, type ModelRouter } from '@pickle/agent';
 import { messages, tasks, users } from '@pickle/db';
 import { createTaskCard, postMessage } from '@pickle/events';
 import { AUTONOMY_OPTIONS } from '@pickle/protocol';
@@ -93,6 +93,17 @@ describe('대화 차례', () => {
     expect(prompts.length).toBe(calls); // 두 번째는 모델을 부르지도 않는다
     const rows = await e.t.db.select().from(messages).where(eq(messages.userId, userId));
     expect(rows.filter((r) => r.role === 'pickle')).toHaveLength(1);
+  });
+
+  it('도구 없이 바꿨다고 하면 한 번 다시 시키고, 그래도면 못 바꿨다고 한다', async () => {
+    const userId = await newChatUser();
+    nextReply = () => '알림을 3시로 바꿨어요.';
+    const calls = prompts.length;
+    const msg = await userSays(userId, '알림 3시로 바꿔 줘', 'c1');
+    await createTurnRunner(router)({ db: e.t.db, redis: e.redis }, userId, msg.id);
+    expect(prompts.length).toBe(calls + 2);
+    const said = (await e.t.db.select().from(messages).where(eq(messages.userId, userId))).filter((r) => r.role === 'pickle');
+    expect(said.map((r) => (r.body as { text: string }).text)).toEqual([CHANGE_MISSED_TEXT]);
   });
 
   it('모델이 실패하면 안내 말풍선을 낸다', async () => {

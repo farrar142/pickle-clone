@@ -1,7 +1,7 @@
 // 「다시 연결 필요」로 가는 길(명세 06 §5). 구글·네이버가 같이 쓴다.
-import { and, eq, inArray } from 'drizzle-orm';
-import { connections, pendingActions, syncJobs } from '@pickle/db';
-import { insertCard, publishEnvelope, type Envelope, type NewAutomation } from '@pickle/events';
+import { and, desc, eq, inArray, sql } from 'drizzle-orm';
+import { connections, messages, pendingActions, syncJobs } from '@pickle/db';
+import { insertCard, postMessage, publishEnvelope, type Envelope, type NewAutomation } from '@pickle/events';
 import { CONNECT_CARD_REF, type ConnectCardState, type ConnectProvider } from '@pickle/protocol';
 import type { FeatureDeps } from '../base/feature.js';
 import { emit } from './events.js';
@@ -17,14 +17,16 @@ export interface ConnectActionPayload {
   connectionId?: string;
   /** 연결을 마치면 만들 자동화(명세 11 §4). */
   automation?: PendingAutomation;
+  /** 같은 카드에 먼저 맡겨 둔 부탁들. */
+  more?: PendingAutomation[];
 }
 
-/** 연결 카드를 만든다. 발행은 부르는 쪽이 커밋 뒤에 한다. */
 const SCOPE_TEXT: Record<ConnectProvider, string> = {
   google: '메일은 읽기만 하고 보내거나 지우지 않아요. 일정은 승인한 것만 넣어요. 연결은 언제든 끊을 수 있어요.',
   naver: '메일은 읽기만 하고 보내거나 지우지 않아요. 연결은 언제든 끊을 수 있어요.',
 };
 
+/** 연결 카드를 만든다. 발행은 부르는 쪽이 커밋 뒤에 한다. */
 export async function createConnectCardTx(
   tx: Parameters<typeof insertCard>[0],
   o: { userId: string; payload: ConnectActionPayload; title: string; body: string; buttonLabel: string },
@@ -32,6 +34,35 @@ export async function createConnectCardTx(
   const [action] = await tx.insert(pendingActions).values({ userId: o.userId, kind: 'connect', payload: o.payload }).returning();
   const state: ConnectCardState = { actionId: action!.id, version: 0, provider: o.payload.provider, title: o.title, body: o.body, scopeText: o.payload.provider ? SCOPE_TEXT[o.payload.provider] : null, buttonLabel: o.buttonLabel, status: 'open', statusText: null };
   return (await insertCard(tx, { userId: o.userId, actionId: action!.id, bundleRef: CONNECT_CARD_REF, state })).envs;
+}
+
+const CARD_ABOVE_TEXT = '위 연결 카드에서 연결해 주세요.';
+
+/** 말에서 부른 연결 카드. 그 공급자의 열린 카드가 있으면 새로 만들지 않고 부탁만 거기에 맡긴다. */
+export async function offerConnectCard(
+  deps: Pick<FeatureDeps, 'db' | 'redis'>,
+  o: { userId: string; messageId: string; provider: ConnectProvider; automation?: PendingAutomation; card: { title: string; body: string; buttonLabel: string } },
+): Promise<void> {
+  const { envs, above } = await deps.db.transaction(async (tx) => {
+    const [open] = await tx
+      .select()
+      .from(pendingActions)
+      .where(and(eq(pendingActions.userId, o.userId), eq(pendingActions.kind, 'connect'), eq(pendingActions.state, 'open'), sql`${pendingActions.payload}->>'provider' = ${o.provider}`))
+      .orderBy(desc(pendingActions.createdAt))
+      .limit(1)
+      .for('update');
+    if (!open) return { envs: await createConnectCardTx(tx, { userId: o.userId, payload: { provider: o.provider, ...(o.automation ? { automation: o.automation } : {}) }, ...o.card }), above: false };
+    if (o.automation) {
+      const had = open.payload as ConnectActionPayload;
+      const payload: ConnectActionPayload = { ...had, automation: o.automation, ...(had.automation ? { more: [...(had.more ?? []), had.automation] } : {}) };
+      await tx.update(pendingActions).set({ payload }).where(eq(pendingActions.id, open.id));
+    }
+    // 이번 말보다 먼저 만든 카드면 어디에 있는지 말한다. 같은 차례에 만든 카드는 바로 보인다.
+    const [said] = await tx.select({ at: messages.createdAt }).from(messages).where(eq(messages.id, o.messageId));
+    return { envs: [], above: !!said && open.createdAt < said.at };
+  });
+  for (const env of envs) await publishEnvelope(deps.redis, o.userId, env);
+  if (above) await postMessage(deps.db, deps.redis, { userId: o.userId, role: 'pickle', kind: 'text', body: { text: CARD_ABOVE_TEXT }, clientId: `connect-card:${o.messageId}` });
 }
 
 /**

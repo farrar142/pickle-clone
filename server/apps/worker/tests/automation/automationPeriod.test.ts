@@ -180,6 +180,8 @@ describe('자동화의 끝나는 때', () => {
     const { id } = await only(userId);
     await call(userId, '오늘까지로 해 줘', 'update_automation', { id, quote: '오늘까지로 해 줘', period: '오늘까지' });
     expect((await only(userId)).options).toMatchObject({ endsAt: '2026-12-24T14:59:00.000Z' });
+    // 지금과 같게 고치라는 호출은 실패다.
+    expect(await call(userId, '오늘까지로 해 줘 다시', 'update_automation', { id, quote: '오늘까지로 해 줘', period: '오늘까지' })).toMatchObject({ ok: false, text: expect.stringContaining('지금과 같아서') });
     await call(userId, '끝나는 때 없애 줘', 'update_automation', { id, quote: '끝나는 때 없애 줘', noEnd: true });
     expect((await only(userId)).options).not.toHaveProperty('endsAt');
 
@@ -217,6 +219,8 @@ describe('자동화의 끝나는 때', () => {
     const [out] = await chat.run([{ id: 'c1', name: 'create_automation', input: { quotes: [rate], trigger: { type: 'web', url: 'https://fx.example.com/usd', watch: 'text' }, action: 'notify' } }]);
     expect(out).toMatchObject({ ok: false, text: expect.stringContaining('below') });
     expect(await only(userId)).toBeUndefined();
+    const [web] = await chat.run([{ id: 'c2', name: 'create_automation', input: { quotes: [rate], trigger: { type: 'web', url: 'https://fx.example.com/usd', watch: 'price', below: 1300 }, action: 'notify' } }]);
+    expect(web!.text).toContain('주말에도 확인');
   });
 
   it('결제 메일은 주제를 붙여 켜고, 금액 조건은 못 건다고 말하고, 주제 없이 켜 둔 같은 부탁은 바꾼다', async () => {

@@ -4,7 +4,8 @@ import type { WebTrigger } from '@pickle/protocol';
 export type Found =
   | { watch: 'price'; price: number; currency: string }
   | { watch: 'stock'; inStock: boolean }
-  | { watch: 'text'; value: string }
+  /** `whole` 이면 `value` 는 페이지 글 전체의 해시다. */
+  | { watch: 'text'; value: string; whole?: true }
   | { watch: 'items'; items: string[] };
 
 /** 앞 값. `watch_state` 에 그대로 적는다. */
@@ -24,7 +25,7 @@ export interface Memory {
 export type Change =
   | { watch: 'price'; price: number; currency: string; from?: number }
   | { watch: 'stock' }
-  | { watch: 'text'; value: string }
+  | { watch: 'text'; value: string; whole?: true }
   | { watch: 'items'; items: string[] };
 
 export type Judged =
@@ -69,11 +70,12 @@ export function judge(trigger: Pick<WebTrigger, 'watch' | 'below' | 'above' | 'd
     }
     case 'text': {
       const base = prev.base?.watch === 'text' ? prev.base : undefined;
-      if (!base) return { kind: 'done', memory: { base: found } };
+      // 뽑은 값과 글 전체의 해시는 견줄 수 없다: 기준을 새로 잡는다.
+      if (!base || base.whole !== found.whole) return { kind: 'done', memory: { base: found } };
       if (sameText(base.value, found.value)) return { kind: 'done', memory: prev };
       if (!pending) return { kind: 'confirm', memory: { ...prev, pending: found } };
       if (!(pending.watch === 'text' && sameText(pending.value, found.value))) return { kind: 'done', memory: prev };
-      return { kind: 'done', memory: { base: found }, change: { watch: 'text', value: found.value } };
+      return { kind: 'done', memory: { base: found }, change: { watch: 'text', value: found.value, ...(found.whole ? { whole: true as const } : {}) } };
     }
     case 'items': {
       const seen = prev.seen ?? [];

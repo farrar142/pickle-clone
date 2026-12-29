@@ -110,6 +110,16 @@ describe('지켜보기', () => {
     expect((await h.later()).signals).toEqual([]);
   });
 
+  it('about 이 없는 글 지켜보기는 모델 없이 페이지 글 전체를 견준다', async () => {
+    const h = harness({ watch: 'text' }, { says: () => '{"value": null}' });
+    h.fake.page(URL, page('접수 중'));
+    expect((await h.check()).first).toContain('지금 글을 읽어 뒀어요');
+    h.fake.page(URL, page('접수 마감'));
+    await h.later();
+    expect(summaries(await h.later(MINUTE))).toEqual([`페이지 글이 바뀌었어요\n${URL}`]);
+    expect(h.scripted.seen).toHaveLength(0);
+  });
+
   it('확인에서 다른 값이 나오면 버리고 평소 간격으로 돌아간다', async () => {
     let titles = ['가'];
     const h = harness({ watch: 'items' }, { says: () => JSON.stringify({ items: titles }) });
@@ -220,14 +230,14 @@ describe('지켜보기 — 물러나기', () => {
         });
       },
     };
-    const h = harness({ watch: 'text' }, { reader, says: () => JSON.stringify({ value }) });
+    const h = harness({ watch: 'text' }, { reader });
     // 로그인해서 보는 페이지는 robots.txt 가 막아도 컴퓨터로 본다.
     h.fake.page(ROBOTS, 'User-agent: *\nDisallow: /', 'text/plain');
     const first = await h.check();
     expect(first.method).toBe('computer');
     expect(h.inMs(first)).toBeGreaterThanOrEqual(3 * HOUR);
     value = 'b';
-    expect(summaries(await h.later(3 * HOUR))).toEqual([`바뀌었어요: 「b」\n${URL}`]);
+    expect(summaries(await h.later(3 * HOUR))).toEqual([`페이지 글이 바뀌었어요\n${URL}`]);
     expect([opens, loads]).toEqual([2, 3]);
     expect(reads(h)).toEqual([ROBOTS]);
   });
