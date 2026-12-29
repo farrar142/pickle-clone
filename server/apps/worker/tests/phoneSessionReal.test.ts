@@ -65,7 +65,7 @@ class RingingLine implements PhoneLine {
   }
 }
 
-async function setup(o: { row?: Partial<typeof phoneCalls.$inferInsert>; model?: (last: string) => unknown; kind?: PhoneCallKind; terms?: PhoneTerms; reserved?: number; opening?: string; prepared?: boolean; tts?: StubTextToSpeech; router?: ModelRouter; delay?: () => Promise<void>; check?: (text: string) => Promise<void>; never?: string } = {}) {
+async function setup(o: { row?: Partial<typeof phoneCalls.$inferInsert>; model?: (last: string) => unknown; kind?: PhoneCallKind; terms?: PhoneTerms; reserved?: number; opening?: string; prepared?: boolean; tts?: StubTextToSpeech; router?: ModelRouter; delay?: () => Promise<void>; check?: (text: string) => Promise<void>; blocks?: (text: string) => boolean; never?: string } = {}) {
   const userId = await newSettingUser(e);
   if (o.never) await e.t.db.insert(neverItems).values({ userId, text: o.never });
   await e.t.db.update(users).set({ name: '민지' }).where(eq(users.id, userId));
@@ -97,7 +97,7 @@ async function setup(o: { row?: Partial<typeof phoneCalls.$inferInsert>; model?:
     guard: {
       check: async ({ text }) => {
         await o.check?.(text);
-        return text.includes('집 주소') ? { ok: false, reason: 'note' } : { ok: true, text };
+        return text.includes('집 주소') || o.blocks?.(text) ? { ok: false, reason: 'note' } : { ok: true, text };
       },
     } as PhoneSessionDeps['guard'],
   };
@@ -329,7 +329,7 @@ describe('서버 문장의 검사', () => {
     await c.waitLine('가능할까요?');
     await c.leave();
     await running;
-    expect(checked.sort()).toEqual([GREETING, whoText('민지'), '진료 예약 부탁드려요.', ...named].sort());
+    expect(checked.sort()).toEqual(['진료 예약 부탁드려요.', ...named].sort());
     expect(c.tts.spoken).toEqual(expect.arrayContaining([REAL_CHECK_TEXT, HOLD_TEXT]));
   });
 
@@ -933,7 +933,7 @@ describe('늦은 검사·모델·합성', () => {
     await s.pump(() => s.said(READ_BACK));
     // 값이 날짜·시각뿐인 되읽기는 모델 검사를 부르지 않는다.
     expect(s.checked.filter((t) => t === READ_BACK)).toHaveLength(0);
-    expect(s.checked.filter((t) => t === GREETING)).toHaveLength(1);
+    expect(s.checked.filter((t) => t === GREETING)).toHaveLength(0);
 
     // 첫 차례는 미리 만든 용건이다. 뒤의 되읽기는 모델이 정한 뒤에 나간다.
     expect(s.turns[0]).toMatchObject({ kind: 'prepared' });
@@ -1176,7 +1176,7 @@ describe('되읽기', () => {
 });
 
 /** 되읽기를 트는 중간에 멈춰 두고, 그 사이에 상대가 말하게 한다. 끊기면 남은 소리는 나가지 않는다. */
-function holdReadBack(c: Awaited<ReturnType<typeof setup>>) {
+function holdReadBack(c: Awaited<ReturnType<typeof setup>>, at = { mark: 7 as number | null, frames: 20 }) {
   let started!: () => void;
   const playing = new Promise<void>((resolve) => (started = resolve));
   let release!: () => void;
@@ -1193,7 +1193,7 @@ function holdReadBack(c: Awaited<ReturnType<typeof setup>>) {
           let sent = 0;
           for await (const frame of source) {
             yield frame;
-            if (frame[0] !== 7 || ++sent !== 20 || held) continue;
+            if ((at.mark !== null && frame[0] !== at.mark) || ++sent !== at.frames || held) continue;
             held = true;
             const aborted = new Promise((resolve) => signal.addEventListener('abort', resolve, { once: true }));
             started();
@@ -1229,10 +1229,9 @@ describe('통화 중 빈틈', () => {
     await c.say('네 맞아요', 1400);
     release();
     await c.waitLine(READ_BACK);
-    const last = c.elapse(3000);
     await c.say('네');
-    await last;
     await running;
+    expect(c.seen).toEqual([]);
     expect((await pickleSaid(c)).filter((t) => t.startsWith('확인할게요'))).toEqual([READ_BACK]);
     expect((await c.read()).result).toMatchObject({ agreed: 'yes', ...BOOK });
   });
@@ -1366,6 +1365,90 @@ describe('맞장구', () => {
     await c.waitLine('두 분이에요.');
     expect(c.seen.join(' ')).not.toContain('네네"');
     expect(c.seen).toHaveLength(1);
+    await c.leave();
+    await running;
+  });
+});
+
+describe('되풀이와 인사', () => {
+  /** 무슨 말에도 되읽기 도구를 부르는 모델. */
+  async function stubborn() {
+    const c = await setup({ model: () => tool('confirm_back', BOOK) });
+    const { running } = await c.greeted();
+    await c.say('네');
+    await c.waitLine(OPENING);
+    await c.say('그때 됩니다');
+    return { c, running };
+  }
+  const count = async (c: Awaited<ReturnType<typeof setup>>, text: string) => (await c.said()).filter((l) => l === `pickle:${text}`).length;
+  /** 통화가 끝났거나 `n` 번째 말이 적혔다. */
+  const saidTimes = async (c: Awaited<ReturnType<typeof setup>>, running: Promise<void>, text: string, n: number) => {
+    let ended = false;
+    void running.then(() => (ended = true));
+    while (!ended && (await count(c, text)) < n) await new Promise((resolve) => setImmediate(resolve));
+  };
+
+  it('되읽은 뒤의 「네」는 모델에게 묻지 않고 확정하고 인사한 뒤 끊는다', async () => {
+    const { c, running } = await stubborn();
+    await saidTimes(c, running, READ_BACK, 1);
+    await c.say('네 맞아요');
+    await saidTimes(c, running, READ_BACK, 2);
+    expect(await count(c, READ_BACK)).toBe(1);
+    await running;
+    expect(c.seen).toHaveLength(1);
+    expect((await c.said()).at(-1)).toBe(`pickle:${REAL_BYE_TEXT}`);
+    expect((await c.read()).result).toMatchObject({ outcome: 'done', agreed: 'yes', ...BOOK });
+  });
+
+  it('같은 조건은 두 번까지만 되읽고, 모델이 또 부르면 확정 없이 끝낸다', async () => {
+    const { c, running } = await stubborn();
+    for (const n of [1, 2]) {
+      await saidTimes(c, running, READ_BACK, n);
+      await c.say('아니 그게 아니고요');
+    }
+    await saidTimes(c, running, READ_BACK, 3);
+    expect(await count(c, READ_BACK)).toBe(2);
+    await running;
+    expect((await c.said()).at(-1)).toBe(`pickle:${REAL_BYE_TEXT}`);
+    expect((await c.read()).result).toMatchObject({ agreed: 'unclear' });
+  });
+
+  it('같은 문장은 세 번까지만 말하고 통화를 끝낸다', async () => {
+    const answer = '차는 안 가져가요.';
+    const c = await setup({ model: (last) => (isCheck(last) ? human() : textReply(answer)) });
+    const { running } = await c.greeted();
+    await c.say('네');
+    await c.waitLine(OPENING);
+    for (const n of [1, 2, 3, 4]) {
+      await c.say('주차하세요?');
+      await saidTimes(c, running, answer, n);
+    }
+    expect(await count(c, answer)).toBe(3);
+    await running;
+    expect((await c.said()).at(-1)).toBe(`pickle:${REAL_BYE_TEXT}`);
+  });
+
+  it('첫 문장은 모델 검사가 막지 않는다', async () => {
+    const c = await setup({ blocks: (text) => text === GREETING });
+    const { running } = await c.answer();
+    await c.say('네 가짜 식당입니다');
+    await Promise.race([c.waitLine(GREETING), running]);
+    expect(await c.said()).toContain(`pickle:${GREETING}`);
+    await c.leave();
+    await running;
+  });
+
+  it('첫 문장이 끊겨 다 못 했고 말이 이어지지 않으면 한 번 더 인사한다', async () => {
+    const c = await setup();
+    const hold = holdReadBack(c, { mark: null, frames: 1 });
+    const { running } = await c.answer();
+    await c.say('네');
+    await hold.playing;
+    const silent = c.elapse(5000);
+    // 받아 적을 것이 없는 긴 소리.
+    await c.say('', 3500);
+    await Promise.race([silent.then(() => c.waitLine(GREETING)), running]);
+    expect(await c.said()).toContain(`pickle:${GREETING}`);
     await c.leave();
     await running;
   });
