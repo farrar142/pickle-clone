@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isSensitiveMail, maskOutside, stripLinks } from '../../src/connect/mask.js';
+import { isSensitiveMail, maskOutside, stripLinks } from '@pickle/core/connect/mask.js';
 
 describe('바깥 내용 가리기', () => {
   it('링크를 지우고 메일 주소는 남긴다', () => {

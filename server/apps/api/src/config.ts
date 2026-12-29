@@ -8,6 +8,8 @@ export interface Config {
   /** 외부 OIDC 발급자들. `oidc` 를 끄면 비어 있다. */
   oidc: OidcProvider[];
   sessionJwtSecret: string;
+  /** 번호 연락처를 잠그는 키. 없으면 번호 연락처를 켜지 않는다(명세 15 §6). */
+  phonebookKey: string | null;
   accessTokenTtlSeconds: number;
   refreshTokenTtlSeconds: number;
   /** 직전 갱신 토큰을 한 번 더 받아 주는 시간(동시 갱신 대비). */
@@ -159,6 +161,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     publicBaseUrl,
     oidc: hasOidc ? loadOidcProviders(env, publicBaseUrl) : [],
     sessionJwtSecret: required(env, 'SESSION_JWT_SECRET'),
+    phonebookKey: env.PHONEBOOK_KEY?.trim() || null,
     accessTokenTtlSeconds: int(env, 'ACCESS_TOKEN_TTL_SECONDS', 900),
     refreshTokenTtlSeconds: int(env, 'REFRESH_TOKEN_TTL_SECONDS', 2592000),
     refreshGraceSeconds: int(env, 'REFRESH_GRACE_SECONDS', 10),

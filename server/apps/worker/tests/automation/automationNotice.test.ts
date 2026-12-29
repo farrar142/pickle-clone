@@ -7,13 +7,13 @@ import { and, asc, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { automationEvents, automations, heldNotices, messages, permissionRequests, scheduleRuns, schedules, tasks, users } from '@pickle/db';
 import type { AutomationTrigger } from '@pickle/protocol';
-import { gatedPush } from '../../src/notify/gate.js';
-import { automationNoticeFeature, BUNDLING_TEXT, DAILY_NOTICE_MAX, noticeSignal } from '../../src/automation/notices.js';
-import { takeHeld } from '../../src/notify/heldNotices.js';
-import { inBriefingWindow, isQuiet, quietEnd } from '../../src/notify/quiet.js';
-import type { FeatureDeps } from '../../src/base/feature.js';
-import type { PushSender } from '../../src/notify/push.js';
-import { waitDeadline } from '../../src/schedule/taskRun.js';
+import { gatedPush } from '@pickle/core/notify/gate.js';
+import { automationNoticeFeature, BUNDLING_TEXT, DAILY_NOTICE_MAX, noticeSignal } from '@pickle/core/automation/notices.js';
+import { takeHeld } from '@pickle/core/notify/heldNotices.js';
+import { inBriefingWindow, isQuiet, quietEnd } from '@pickle/core/notify/quiet.js';
+import type { FeatureDeps } from '@pickle/core/base/feature.js';
+import type { PushSender } from '@pickle/core/notify/push.js';
+import { waitDeadline } from '@pickle/core/schedule/taskRun.js';
 import { createEnv, newSettingUser, type Env } from '../helpers.js';
 
 const SEOUL = 'Asia/Seoul';
@@ -248,6 +248,6 @@ describe('관문을 돌아가는 길이 없다', () => {
   const having = (re: RegExp) => sources.filter((f) => re.test(readFileSync(f, 'utf8'))).map((f) => relative(root, f)).sort();
 
   it('FCM 발송·앱 소켓 push·발송기 만들기는 push.ts 에만 있다', () => {
-    expect(having(/messages:send|type: 'push'|new (FcmPush|SocketPush)\b/)).toEqual(['apps/worker/src/notify/push.ts']);
+    expect(having(/messages:send|type: 'push'|new (FcmPush|SocketPush)\b/)).toEqual(['packages/core/src/notify/push.ts']);
   });
 });

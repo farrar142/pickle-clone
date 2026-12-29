@@ -7,7 +7,7 @@ import { peerNameOf, proposalRows, proposalStatusFor, publishEnvelope, putPeerCa
 import { PEER_CARD_REF, PEER_RESULT_CARD_REF, type PeerCardState } from '@pickle/protocol';
 import type { PeerNotifyJob } from '@pickle/queues';
 import { CANCELLED_APPOINTMENT_TEXT, NOT_AGREED_TEXT, peerCardStateOf, peerResultStateOf, type PeerCardView } from './cardState.js';
-import type { PeerPush, PushSender } from '../notify/push.js';
+import type { PeerPush, PushSender } from '@pickle/core/notify/push.js';
 
 /** 질문·확인 알림의 상대마다 하루 한도(명세 05 §7). */
 export const ASK_ALERTS_PER_DAY = 5;

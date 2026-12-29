@@ -2,7 +2,7 @@
 // 답은 정해진 꼴만 받고, 맞지 않으면 「못 뽑음」이다.
 import { jsonReply, material, runReader, type ModelRouter } from '@pickle/agent';
 import type { WebTrigger } from '@pickle/protocol';
-import { maskKeepingValues } from '../connect/mask.js';
+import { maskKeepingValues } from '@pickle/core/connect/mask.js';
 import type { Found } from './judge.js';
 
 export const PAGE_TEXT_MAX = 30_000;

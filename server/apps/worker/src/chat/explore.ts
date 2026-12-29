@@ -4,7 +4,7 @@ import { and, desc, eq, gte, inArray, isNotNull, isNull, lt, ne, or, gt, sql } f
 import { pickRouter, runAgentStep, withModelPurpose } from '@pickle/agent';
 import { exploreCards, memories, schedules, tasks, users } from '@pickle/db';
 import { EXPLORE_WANT_KEY, exploreDailyKey, explorePendingKey, isSecretFact, localDay } from '@pickle/protocol';
-import type { FeatureDeps, WorkerFeature } from '../base/feature.js';
+import type { FeatureDeps, WorkerFeature } from '@pickle/core/base/feature.js';
 
 /** 가짜 모델이 알아보는 첫 줄. */
 export const EXPLORE_SYSTEM = [

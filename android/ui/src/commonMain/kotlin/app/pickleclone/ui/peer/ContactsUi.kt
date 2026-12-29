@@ -26,8 +26,10 @@ class ContactsUi(
     val pendingContact: StateFlow<String?> = MutableStateFlow(null),
     val onContactLinkShown: () -> Unit = {},
     val scanner: QrScanner = QrScanner { null },
+    /** 번호 연락처. null 이면 그 화면이 없다. */
+    val phonebook: PhonebookUi? = null,
 ) {
-    fun withScanner(scanner: QrScanner) = ContactsUi(service, serverBaseUrl, changes, pendingContact, onContactLinkShown, scanner)
+    fun withScanner(scanner: QrScanner) = ContactsUi(service, serverBaseUrl, changes, pendingContact, onContactLinkShown, scanner, phonebook)
 }
 
 val LocalContacts = staticCompositionLocalOf<ContactsUi?> { null }

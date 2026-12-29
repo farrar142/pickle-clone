@@ -5,12 +5,12 @@ import { connections, schedules } from '@pickle/db';
 import { jsonReply } from '@pickle/agent';
 import { createSchedule, postMessage, publishEvent, ScheduleError, SCHEDULE_LIMITS } from '@pickle/events';
 import { instantOf, wallTime } from '@pickle/protocol';
-import { ConnectionClosed } from '../connect/google.js';
+import { ConnectionClosed } from '@pickle/core/connect/google.js';
 import type { CheckableMail, MailSummary } from '../connect/mail.js';
-import { isSensitiveMail, outsideLine } from '../connect/mask.js';
+import { isSensitiveMail, outsideLine } from '@pickle/core/connect/mask.js';
 import { openMailSource } from '../connect/sources.js';
-import type { FeatureDeps, WorkerFeature } from '../base/feature.js';
-import { endSchedule, finishRun, startRun } from './runs.js';
+import type { FeatureDeps, WorkerFeature } from '@pickle/core/base/feature.js';
+import { endSchedule, finishRun, startRun } from '@pickle/core/schedule/runs.js';
 
 export const REPLY_HINT = [
   '찾은 메일 가운데 사용자가 답장을 기다리는 것(사용자가 보내고 답이 아직 없는 것, 상대가 나중에 알려 주겠다고 한 것)이 있으면 답 맨 끝 줄에 다음 꼴을 하나만 덧붙인다. 없으면 덧붙이지 않는다.',

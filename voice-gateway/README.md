@@ -127,7 +127,7 @@ launchctl bootout "gui/$(id -u)/app.pickleclone.voice"
 
 중간 글은 내지 않는다. 말 하나는 마지막 60초까지다.
 
-말이 아닌 소리의 판정(`pickle_voice/speech.py`)은 `../server/apps/worker/assets/silero_vad.onnx` 를 쓴다. 판정기를 못 올리면 로그에 `load detector failed` 를 남기고 거르지 않는다.
+말이 아닌 소리의 판정(`pickle_voice/speech.py`)은 `../server/apps/voice/assets/silero_vad.onnx` 를 쓴다. 판정기를 못 올리면 로그에 `load detector failed` 를 남기고 거르지 않는다.
 
 모델은 열린 `session` 이 없고 마지막 사용에서 `VOICE_IDLE_UNLOAD_SECONDS`(600초)가 지나면 내린다. 합성은 `/v1/load` 나 첫 `/v1/tts` 때 올린다.
 

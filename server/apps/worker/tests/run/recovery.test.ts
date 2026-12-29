@@ -3,7 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Launcher, LauncherListing } from '@pickle/computer';
 import { cards, messages, permissionRequests, tasks } from '@pickle/db';
 import { createTaskCard } from '@pickle/events';
-import { transitionTask } from '../../src/task/taskState.js';
+import { transitionTask } from '@pickle/core/task/taskState.js';
 import { closeStaleTasks, recoverInterruptedTasks, STALE_TASK_MS, sweepOrphanComputers } from '../../src/run/recovery.js';
 import { seedTask } from '../computerHelpers.js';
 import { collectEvents, createEnv, newSettingUser, type Env } from '../helpers.js';

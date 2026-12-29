@@ -23,7 +23,7 @@ import { redisLiveStore } from '../../../live/src/store.js';
 import { fakeNeko, ORIGIN, pageClient, type NekoEvent } from '../../../live/tests/fakes.js';
 import { chromium, findChromium, type Page } from '../../../../packages/computer/tests/chromium.js';
 import { runTask } from '../../src/run/task.js';
-import { createTurnRunner } from '../../src/chat/turn.js';
+import { createTurnRunner } from '@pickle/core/chat/turn.js';
 import { collectEvents, type Env } from '../helpers.js';
 import { openShop } from '../shopHelpers.js';
 

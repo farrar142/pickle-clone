@@ -48,7 +48,7 @@ mkdir -p "$SIP_E2E_CERTS"
 chmod 755 "$work" "$SIP_E2E_CERTS" "$PHONE8K_AUDIO"
 
 "${compose[@]}" up -d --build --wait --wait-timeout 180
-(cd "$root" && sh scripts/build-deps.sh '@pickle/*' && pnpm --filter @pickle/worker build)
+(cd "$root" && sh scripts/build-deps.sh '@pickle/*' && pnpm --filter @pickle/voice-agent build)
 PHONE8K_WORK="$work" node "$here/capture.mjs"
 "${compose[@]}" logs --no-log-prefix --no-color fake-carrier | grep 'FAKE measure' || true
 cleanup

@@ -9,7 +9,10 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import app.pickleclone.protocol.AccountPatch
 import app.pickleclone.protocol.StoredSession
+import app.pickleclone.ui.AccountSave
+import app.pickleclone.ui.AccountValues
 
 class OnboardingControllerTest {
     private lateinit var fake: FakeServer
@@ -41,6 +44,31 @@ class OnboardingControllerTest {
             c.start()
             assertEquals(step, screen, c.screen.value)
         }
+    }
+
+    @Test
+    fun 나이가_모자라면_세는_수를_들고_프로필에_남는다() = runBlocking {
+        me("profile")
+        c.start()
+        fake.on("POST", "/v1/onboarding/profile", """{"error":{"code":"underage","message":"m","minAge":16}}""", 400)
+        c.saveProfile("민수", "2015-01-01", "KR")
+        assertEquals(Screen.Profile(error = UiError.Underage, minAge = 16), c.screen.value)
+        assertTrue(fake.requests.last().body.readUtf8().contains("\"country\":\"KR\""))
+    }
+
+    @Test
+    fun 옛_서버에는_바꿀_계정_값이_없고_피클_이름을_바꾸면_채팅의_이름도_바뀐다() = runBlocking {
+        me("done", """{"name":"콩이"}""")
+        c.start()
+        assertNull(c.account())
+        fake.on("GET", "/v1/me", """{"user":{"id":"u1","name":"민수","birthLocked":false,"country":"KR"},"pickle":{"name":"콩이"},"onboardingStep":"done"}""")
+        assertEquals(AccountValues("민수", null, "KR", false, "콩이"), c.account())
+        fake.on("PATCH", "/v1/me", """{"name":"민수","pickleName":"밤이","birthLocked":false}""")
+        assertEquals(AccountSave.Saved, c.saveAccount(AccountPatch(pickleName = "밤이")))
+        assertEquals(Screen.Chat("밤이"), c.screen.value)
+        assertEquals("""{"pickleName":"밤이"}""", fake.requests.last().body.readUtf8())
+        fake.on("PATCH", "/v1/me", """{"error":{"code":"id_taken","message":"m"}}""", 409)
+        assertEquals(AccountSave.Failed("id_taken", null), c.saveAccount(AccountPatch(pickleId = "hana")))
     }
 
     @Test

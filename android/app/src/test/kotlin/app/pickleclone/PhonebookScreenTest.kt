@@ -1,0 +1,99 @@
+package app.pickleclone
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import app.pickleclone.designsystem.PickleTheme
+import app.pickleclone.protocol.ApiResult
+import app.pickleclone.protocol.ChatState
+import app.pickleclone.protocol.DeviceContact
+import app.pickleclone.protocol.Phonebook
+import app.pickleclone.protocol.PhonebookAccess
+import app.pickleclone.protocol.PhonebookEntry
+import app.pickleclone.protocol.PhonebookNumber
+import app.pickleclone.protocol.PhonebookService
+import app.pickleclone.ui.ChatHomeScreen
+import app.pickleclone.ui.peer.ContactsUi
+import app.pickleclone.ui.peer.LocalContacts
+import app.pickleclone.ui.peer.PhonebookPlatform
+import app.pickleclone.ui.peer.PhonebookUi
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+private class FakePhone(private val answer: PhonebookAccess) : PhonebookPlatform {
+    private var granted = PhonebookAccess.None
+    override var consented: String? = null
+    override var sawAccess = false
+    override fun access() = granted
+    override suspend fun read() = listOf(DeviceContact("1", "민지", listOf(PhonebookNumber("01012345678"))))
+    override fun region() = "KR"
+
+    @Composable
+    override fun rememberAsk(onAnswer: () -> Unit): () -> Unit = {
+        granted = answer
+        onAnswer()
+    }
+
+    override fun openSettings() = Unit
+}
+
+private class FakePhonebook : PhonebookService {
+    val calls = mutableListOf<String>()
+    private fun done(call: String): ApiResult<Unit> = ApiResult.Ok(Unit).also { calls += call }
+    override suspend fun list() = ApiResult.Ok(Phonebook("u1", items = listOf(PhonebookEntry("e1", "엄마", listOf(PhonebookNumber("01000000000"))))))
+    override suspend fun entries(ids: List<String>) = ApiResult.Ok((list() as ApiResult.Ok).value.items)
+    override suspend fun startSync(total: Int, partial: Boolean) = ApiResult.Ok("s1").also { calls += "start $total" }
+    override suspend fun sendChunk(syncId: String, index: Int, region: String?, contacts: List<DeviceContact>) = ApiResult.Ok(false).also { calls += "chunk" }
+    override suspend fun endSync(syncId: String) = done("end")
+    override suspend fun disconnect(deviceId: String) = done("disconnect")
+    override suspend fun create(name: String, number: String) = done("create $name $number")
+    override suspend fun update(id: String, name: String, numbers: List<PhonebookNumber>?) = done("update")
+    override suspend fun delete(id: String) = done("delete $id")
+}
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
+class PhonebookScreenTest {
+    @get:Rule
+    val rule = createComposeRule()
+
+    private val book = FakePhonebook()
+
+    private fun openAdd(answer: PhonebookAccess) {
+        val ui = ContactsUi(FakeContacts(), "https://pickle.example.test", phonebook = PhonebookUi(book, FakePhone(answer)))
+        rule.setContent {
+            PickleTheme { CompositionLocalProvider(LocalContacts provides ui) { ChatHomeScreen("삐뺘", ChatState(), {}, { _, _ -> }, {}) } }
+        }
+        tap("연락처")
+        rule.onNodeWithText("엄마").assertExists()
+        tap("연락처 추가")
+    }
+
+    private fun tap(text: String) = rule.onNodeWithText(text).performClick()
+    private fun scrollTap(text: String) = rule.onNodeWithText(text).performScrollTo().performClick()
+
+    @Test
+    fun 동의하고_허락하면_불러온다() {
+        openAdd(PhonebookAccess.Granted)
+        scrollTap("주소록 연결하기")
+        scrollTap("동의하고 연결")
+        rule.waitForIdle()
+        assertEquals(listOf("start 1", "chunk", "end"), book.calls)
+    }
+
+    @Test
+    fun 거절하면_설정_안내만_하고_올리지_않는다() {
+        openAdd(PhonebookAccess.None)
+        scrollTap("주소록 연결하기")
+        scrollTap("동의하고 연결")
+        rule.onNodeWithText("설정에서 허용해 주세요").assertExists()
+        assertEquals(emptyList<String>(), book.calls)
+    }
+}

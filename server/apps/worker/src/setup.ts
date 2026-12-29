@@ -3,7 +3,7 @@ import type { Redis } from 'ioredis';
 import { appendEvent, pickles, users, type Db } from '@pickle/db';
 import { postMessage, publishEnvelope, publishStatus } from '@pickle/events';
 import { AUTONOMY_OPTIONS, type ChoiceBody } from '@pickle/protocol';
-import { CHOICE_PROMPT, introTexts } from './base/texts.js';
+import { CHOICE_PROMPT, introTexts } from '@pickle/core/base/texts.js';
 import type { WorkspaceProvisioner } from './computer/workspace.js';
 
 export interface SetupDeps {

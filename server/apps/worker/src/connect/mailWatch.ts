@@ -1,7 +1,7 @@
 // 새 메일 확인 어댑터 `MailWatch`(명세 11 §7·§16): 지메일 history 와 IMAP UID. 위치 뒤의 것을 한 번에 정한 수까지 읽고,
 // 남으면 위치를 남은 것 앞에 둔다. 조회만 한다.
 import { bodyOf, get, GoogleApiError, header, unescape, withQuery, type GmailMessage } from './gmail.js';
-import type { NaverMail } from './imap.js';
+import type { NaverMail } from '@pickle/core/connect/imap.js';
 
 export interface WatchedMail {
   /** 연결 안에서 메일 하나를 가르는 값. */
