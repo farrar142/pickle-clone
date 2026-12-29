@@ -84,6 +84,8 @@ export interface RealPhoneContextInput {
   disclose: string[];
   /** 알려 주기를 켠 경우의 내 번호. */
   myNumber: string | null;
+  /** 내 번호를 남겨 달라는 부탁이 있고 말해도 된다. */
+  leaveNumber?: boolean;
   /** 걸어 온 전화를 받는 서버다. */
   inbound?: boolean;
   today: string;
@@ -111,6 +113,7 @@ export function buildRealPhoneContext(i: RealPhoneContextInput): { system: strin
       '- 주민등록번호·생년월일·인증번호·카드번호·비밀번호 같은 본인 확인을 요구하면 답하지 않고 말 없이 end_call(identity_required) 를 부릅니다.',
       '- 자동 안내에는 말하지 않고 send_dtmf 만 씁니다. 동의나 결제를 요구하는 메뉴는 누르지 않고 end_call(ars_failed) 를 부릅니다. 음성 사서함이면 말 없이 end_call(voicemail) 입니다.',
       i.myNumber ? '' : `- 번호를 남겨 달라고 하거나 연락처를 물으면 「${i.inbound ? '지금 걸려 온 번호로 전화 주시면 전하실 말씀을 받을게요.' : '번호는 알려 드릴 수 없어요.'}」라고 합니다.`,
+      i.leaveNumber ? '- 남겨 달라는 주인의 번호는 통화를 마칠 때 서버가 말합니다. 상대가 먼저 묻지 않으면 say 에 번호를 적지 않습니다.' : '',
     ]
       .filter(Boolean)
       .join('\n'),

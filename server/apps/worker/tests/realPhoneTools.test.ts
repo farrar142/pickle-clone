@@ -103,6 +103,15 @@ describe('인자', () => {
   });
 });
 
+describe('번호를 남겨 달라는 부탁', () => {
+  it('카드의 「알려 줄 것」에 보이고 스위치는 켜지 않는다', async () => {
+    const userId = await newUser();
+    await say(userId, '02-345-6789 치과 예약 전화해 줘. 내 번호도 남겨 줘', { ...book, number: '023456789', leaveNumber: true });
+    expect((await phones(userId))[0]).toMatchObject({ leaveNumber: true, shareNumber: false });
+    expect((await cardStates(userId))[0]!.rows.at(-1)).toEqual({ label: '알려 줄 것', value: expect.stringContaining('내 번호') });
+  });
+});
+
 describe('열린 카드가 없을 때', () => {
   it('카드의 「걸기」를 눌러 달라고만 하면 다시 시켜 카드를 올린다', async () => {
     const userId = await newUser();

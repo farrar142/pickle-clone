@@ -98,13 +98,14 @@ sequenceDiagram
 
 ### 6.1 도구와 안내문
 
-`phone_call(kind, contact, purpose, terms, existing, disclose, quote, number, previous)`
+`phone_call(kind, contact, purpose, terms, existing, disclose, leaveNumber, quote, number, previous)`
 
 | 인자 | 내용 |
 |---|---|
 | `kind` | `book`·`change`·`cancel`·`ask`·`tell` |
 | `terms` | 확정해도 되는 것: `date` 또는 `dates`(후보), 시각, `people`, `name`. 시각은 `time`(정각), `time`·`timeTo`(범위), `timeFrom`(이후), `timeTo`만(까지), `times`(떨어진 후보), `anyTime`(상관없음) 가운데 한 꼴이다. 때만 말하면 `period` 로 받아 서버가 범위로 바꾼다: 오전 09~12시, 점심 11~14시, 오후 12~18시, 저녁 17~21시 |
 | `existing` | `change`·`cancel` 의 지금 예약(날짜·시간·이름). 확정 허용 범위가 아니다 |
+| `leaveNumber` | 내 번호를 남겨 달라는 부탁. 말하는 것은 카드의 스위치를 켠 때만이다 |
 | `number` | 사용자가 채팅에 글로 적은 번호. 모르면 뺀다 |
 | `previous` | 지난 전화의 식별자. 서버가 그 행의 번호·`number_source`·출처를 복사한다. 번호는 모델에 주지 않고, 기록 줄에 식별자를 싣는다 |
 
@@ -115,7 +116,7 @@ sequenceDiagram
 > 사용자가 전화해 달라고 하면 phone_call 을 부른다. 실제로 걸리는 전화이고, 카드의 「걸기」를 눌러야 걸린다. 채팅의 「응」으로는 걸리지 않으니 버튼을 눌러 달라고 말한다.
 > number 에는 사용자가 채팅에 글로 적은 번호만 넣는다. 가게·병원·기관의 번호를 모르면 number 를 빼고 부른다. 개인의 번호를 모르면 부르지 말고 번호를 적어 달라고 한다. 음성 통화 중이면 채팅에 적어 달라고 한다.
 > 긴급 전화는 바로 직접 걸라고 말한다. 광고·홍보·설문·선거·협박이나 반복 독촉 전화는 하지 않는다고 말한다.
-> 내 번호는 disclose 에 넣지 않고, 카드의 「내 번호를 알려 줘도 돼요」를 켜 달라고 말한다.
+> 내 번호는 disclose 에 넣지 않는다. 남겨 달라고 했으면 leaveNumber 를 true 로 하고, 카드의 「내 번호를 알려 줘도 돼요」를 켜 달라고 말한다.
 > 밤에는 카드가 아침에 걸지 묻는다. 따로 묻지 않는다.
 > 정한 시각에 걸기, 결과를 보고 다른 곳에 이어 걸기는 할 수 없다. 그렇게 말하고 지금 걸 카드를 올릴지 묻는다. 취소와 끊기는 전화 기록 화면에서 한다고 안내한다.
 > 확정되지 않은 결과를 예약됐다고 말하지 않는다. 문자는 보낼 수 없다.
@@ -172,7 +173,7 @@ sequenceDiagram
 | 번호 | 전체 번호. 아래에 출처(페이지 제목과 주소, 열어 볼 수 있다) 또는 「직접 적어 준 번호」 |
 | 용건 | 종류와 용건. `change` 는 지금 예약, `cancel` 은 취소할 예약 |
 | 확정해도 되는 것 | 날짜·시간·인원·이름. 날짜가 여럿이면 「{날짜} 먼저, 안 되면 {날짜}」. `cancel` 은 「예약 취소」. 없으면 「묻기만 해요」, `tell` 은 「전하기만 해요」. 바꿀 값이 없는 `change` 는 카드 전에 되묻는다 |
-| 알려 줄 것 | 07 의 `disclose` |
+| 알려 줄 것 | 07 의 `disclose`. `leaveNumber` 면 「내 번호(「내 번호를 알려 줘도 돼요」를 켜면 남겨요)」를 더한다 |
 | 「내 번호를 알려 줘도 돼요」 | 기본 꺼짐 |
 | 버튼 | 「걸기」「안 걸기」. 밤이면 「아침 8시에 걸기」「안 걸기」 |
 
@@ -311,6 +312,10 @@ flowchart TD
 
 묻거나 되읽은 뒤 상대가 8초 조용하면 「여보세요?」 하고 되읽기(또는 물음)를 한 번 더 말한다. 다시 8초 조용하면 끝인사 뒤 끊는다(제안).
 
+묻기·취소에서 상대의 답이 맞장구뿐이면 말을 바꿔 한 번만 더 묻는다. 그래도 답을 못 얻으면 끝인사 뒤 끊고 결과에 「답을 못 들었어요」를 남긴다. 횟수는 서버가 세고 「잠시만요」는 넣지 않는다. 우리가 묻는 차례는 한 통에 4번까지다.
+
+남겨 달라는 부탁이 있고 스위치를 켠 통화는, 상대가 묻지 않아도 확정(묻기·전하기는 완료) 뒤 끝인사 전에 「연락처는 …입니다.」를 한 번 말한다. 부탁이 없으면 상대가 물을 때만 말한다. 부탁이 있던 통화의 결과 글에는 「번호를 남겼어요.」 또는 「번호는 남기지 않았어요.」를 붙인다.
+
 | `kind` | 되읽기에 꼭 있어야 하는 값 | 값의 검사 | 카드에 없는 값 |
 |---|---|---|---|
 | `book` | 날짜, 시간. 카드에 있으면 인원·이름 | 날짜는 `date` 와 같거나 `dates` 안. 시간은 카드의 시각 꼴(§6.1) 안. `anyTime` 이면 어느 시각이든. 인원·이름은 같음 | 카드에 날짜나 시간이 없으면 확정하지 않는다 |
@@ -350,7 +355,7 @@ flowchart TD
 - 질문은 답이 쓰일 곳이 없으면 닫는다: 일이 확정됐거나 답을 들은 묻기, 거절, 잘못 건 번호, 주인이 직접 끊은 전화, 같은 번호에 새로 거는 승인.
 
 - 앞의 답으로 올린 카드가 열려 있으면 그 값에 이번 답을 얹고 앞 카드는 닫는다.
-- 새 행에 `practice`, `kind`, 상대, 용건, `existing`, `terms`, `disclose`, `share_number`, `number`, `number_source`, 출처를 복사한다.
+- 새 행에 `practice`, `kind`, 상대, 용건, `existing`, `terms`, `disclose`, `share_number`, `leave_number`, `number`, `number_source`, 출처를 복사한다.
 - 「그렇게 해요」는 §8.3 의 병합 값이 조건이 되고, 직접 쓴 답은 내용 검사(광고·괴롭힘)를 거쳐 `disclose` 에 붙되 전화번호는 가린다. 검사에 걸리거나 검사하지 못하면 카드를 만들지 않고 질문을 남긴다. 통화 중의 답도 모델에 줄 때 전화번호를 가린다.
 - 새 카드는 번호 규칙·광고 분류·차단·밤·한도를 새 전화와 같이 거친다.
 
@@ -531,7 +536,7 @@ interface PhoneLine {
 
 | 테이블 | 바꿈 |
 |---|---|
-| `phone_calls` | `kind`, `existing`, `number`, `number_source`(`user`·`web`), `source_url`, `source_title`, `share_number`, `scheduled_at`, `dialed_at`, `connected_seconds`, `number_hash` 더함. `status` 에 `scheduled`·`dialing`, `outcome` 에 `refused`·`identity_required`·`voicemail`·`ars_failed`·`wrong_number`·`no_speech` 더함. `terms` 에 `dates`·`timeTo` |
+| `phone_calls` | `kind`, `existing`, `number`, `number_source`(`user`·`web`), `source_url`, `source_title`, `share_number`, `leave_number`, `scheduled_at`, `dialed_at`, `connected_seconds`, `number_hash` 더함. `status` 에 `scheduled`·`dialing`, `outcome` 에 `refused`·`identity_required`·`voicemail`·`ars_failed`·`wrong_number`·`no_speech` 더함. `terms` 에 `dates`·`timeTo` |
 | `phone_usage` | 새로. `id`, `call_id`(`calls.id`, voice 작업을 찾는 키), `phone_call_id`(null 가능), `direction`, `number_hash`, `period_start`, `dialed_at`(발신만. INVITE CAS 가 `phone_calls` 와 함께 적음), `answered_at`(걸어 온 전화만. voice 가 `sip.callStatus = active` 에 적음), `reserved_minutes`, `billed_minutes`, `created_at`, `settled_at`. 사용자·번호 원문을 담지 않아 계정 삭제 뒤에도 남는다 |
 | `phone_blocks` | 새로. `number_hash`(HMAC), `evidence`(거절로 판정한 말, 운영자만 보고 90일 뒤 비움, 제안), `created_at` |
 | `phone_inbound` | 새로. `id`(`calls.id` 와 같음), `user_id`(null 가능), `sip_call_id`(unique), `phone_call_id`(대응한 발신), `room`, `number`(숨김이면 null), `refused`, `started_at`, `ended_at`, `noticed_at`(알린 시각) |

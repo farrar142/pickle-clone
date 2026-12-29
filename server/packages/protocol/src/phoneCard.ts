@@ -54,6 +54,8 @@ export interface PhoneCardSource {
   terms: PhoneTerms;
   existing: { date?: string; time?: string; name?: string } | null;
   disclose: string[];
+  /** 내 번호를 남겨 달라는 부탁. */
+  leaveNumber?: boolean;
 }
 
 /** 날짜가 여럿이면 앞의 것이 먼저다. */
@@ -76,7 +78,8 @@ export function realPhoneRows(v: PhoneCardSource): PhoneRow[] {
     if (current) rows.push({ label: v.kind === 'cancel' ? '취소할 예약' : '지금 예약', value: current });
   }
   rows.push({ label: '확정해도 되는 것', value: v.kind === 'cancel' ? KIND_LABELS.cancel : termsText(v.terms) || (v.kind === 'tell' ? '전하기만 해요' : '묻기만 해요') });
-  rows.push({ label: '알려 줄 것', value: v.disclose.join(' · ') || '없음' });
+  const number = v.leaveNumber ? '내 번호(「내 번호를 알려 줘도 돼요」를 켜면 남겨요)' : '';
+  rows.push({ label: '알려 줄 것', value: [...v.disclose, number].filter(Boolean).join(' · ') || '없음' });
   return rows;
 }
 
@@ -101,6 +104,7 @@ export const realPhoneHeardText = (result: PhoneResult): string => ((result.ende
 
 /** 끝난 실제 전화의 결과 한 줄(명세 14 §11). */
 export function realPhoneResultText(kind: PhoneCallKind | null, result: PhoneResult): string {
+  if (result.unanswered) return '답을 못 들었어요';
   if ((result.outcome === 'done' || result.outcome === 'not_done') && realPhoneAnswerText(kind, result)) {
     // 상대의 말을 함께 보이면 고른 값은 덧붙이지 않는다.
     return result.heard ? AGREED_TEXT.ask : `${AGREED_TEXT.ask} · ${realPhoneAnswerText(kind, result)}`;

@@ -71,7 +71,7 @@ export function phoneCallToolSet(): ToolSet {
 }
 
 const dateProp = { type: 'string', description: 'YYYY-MM-DD' };
-const timeProp = { type: 'string', description: 'HH:MM, 24시간 표기(오후 3시는 15:00). 오전·오후를 말하지 않았고 용건으로도 분명하지 않으면 부르기 전에 묻는다.' };
+const timeProp = { type: 'string', description: 'HH:MM, 24시간 표기(오후 3시는 15:00). 식당 같은 식사 예약의 5~10시는 저녁(17:00~22:00)으로 적고 묻지 않는다(사용자가 카드에서 확인한다). 병원·미용실 등 그 밖의 곳에서 오전·오후 없이 말했고 용건으로도 분명하지 않으면, 짐작해 07:00 이나 19:00 으로 적지 말고 부르기 전에 오전인지 오후인지 묻는다.' };
 
 /** 회선이 있는 서버의 전화 도구(명세 14 §6.1). */
 export function realPhoneCallToolSet(): ToolSet {
@@ -112,6 +112,7 @@ export function realPhoneCallToolSet(): ToolSet {
             additionalProperties: false,
           },
           disclose: { type: 'array', items: { type: 'string' }, description: '상대에게 알려 줘도 되는 것. 사용자가 말한 것만, 5개 이내. 사용자의 전화번호는 넣지 않는다.' },
+          leaveNumber: { type: 'boolean', description: '사용자가 자기 번호를 남겨 달라고 했을 때만 true. 번호를 말하는 것은 카드의 스위치를 켠 때만이다.' },
           quote: { type: 'string', description: '전화해 달라고 한 사용자의 말에서 그대로 옮긴 한 조각.' },
           number: { type: 'string', description: '사용자가 채팅에 글로 적은 상대의 번호. 그 밖의 번호는 넣지 않는다. 모르면 뺀다.' },
           previous: { type: 'string', description: '지난 전화와 같은 곳이면 기록 줄의 「전화 id」 값.' },

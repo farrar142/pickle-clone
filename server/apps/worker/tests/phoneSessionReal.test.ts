@@ -2,7 +2,7 @@
 import { asc, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { calls, cards, neverItems, pendingActions, phoneBlocks, phoneCalls, phoneLines, phoneQuestions, phoneUsage, users } from '@pickle/db';
-import { phoneAnsweringKey, publishEvent } from '@pickle/events';
+import { phoneAnsweringKey, publishEvent, saveMyPhoneNumber } from '@pickle/events';
 import { createModelRouter, loadLlmConfig, type ModelRouter } from '@pickle/agent';
 import { DEV_LLM_API_KEY, startDevLlm } from '../../api/src/devLlm.js';
 import { loadPhoneSettings, realPhoneResultText, type PhoneCallKind, type PhoneResult, type PhoneTerms } from '@pickle/protocol';
@@ -1535,5 +1535,99 @@ describe('취소', () => {
     await running;
     expect((await c.read()).result).toMatchObject({ outcome: 'done', agreed: 'yes' });
     expect((await c.said()).filter((l) => l.startsWith('pickle:')).join()).not.toContain('취소 부탁드려요');
+  });
+});
+
+describe('남겨 달라는 내 번호', () => {
+  const MINE = '01012345678';
+  const NUMBER_LINE = 'pickle:연락처는 010-1234-5678입니다.';
+  async function booked(shareNumber: boolean) {
+    const c = await setup({ row: { shareNumber, leaveNumber: true }, model: () => tool('confirm_back', BOOK) });
+    await saveMyPhoneNumber(e.t.db, { userId: c.userId, number: MINE, secret: 'k', now: NOW });
+    const { running } = await c.greeted();
+    await c.say('네');
+    await c.waitLine(OPENING);
+    await c.say('그때 됩니다');
+    await c.waitLine(READ_BACK);
+    await c.say('네 맞아요');
+    await running;
+    return c;
+  }
+
+  it('켜고 걸면 묻지 않아도 확정 뒤 끝인사 전에 한 번 말한다', async () => {
+    const c = await booked(true);
+    const said = await c.said();
+    expect(said.filter((l) => l === NUMBER_LINE)).toHaveLength(1);
+    expect(said.indexOf(NUMBER_LINE)).toBeLessThan(said.indexOf(`pickle:${REAL_BYE_TEXT}`));
+    expect((await c.read()).result).toMatchObject({ agreed: 'yes', numberLeft: true });
+  });
+
+  it('끄고 걸면 말하지 않고 남기지 않았다고 남긴다', async () => {
+    const c = await booked(false);
+    expect((await c.said()).join()).not.toContain('1234');
+    expect((await c.read()).result).toMatchObject({ agreed: 'yes', numberLeft: false });
+  });
+});
+
+describe('애매한 답', () => {
+  const mine = async (c: Awaited<ReturnType<typeof setup>>) => (await c.said()).filter((l) => l.startsWith('pickle:'));
+
+  it('묻는 전화에서 맞장구만 돌아오면 말을 바꿔 한 번만 더 묻고, 답을 못 들었다고 끝낸다', async () => {
+    const questions = ['재고가 있다는 말씀이 맞나요?', '그 책을 지금 살 수 있을까요?', '재고가 있다는 말씀이 맞나요?'];
+    let n = 0;
+    const c = await setup({ kind: 'ask', terms: {}, row: { purpose: '그 책 재고 확인' }, opening: '그 책이 지금 매장에 있나요?', model: () => textReply(questions[n++ % 3]!) });
+    const { running } = await c.greeted('네, 서점입니다');
+    await c.say('네, 말씀하세요');
+    await c.waitLine('pickle:그 책이 지금 매장에 있나요?');
+    await c.say('네 맞아요');
+    await c.waitLine(`pickle:${questions[0]}`);
+    await c.say('네 맞아요');
+    await running;
+    expect((await mine(c)).filter((l) => l.endsWith('?'))).toEqual(['pickle:그 책이 지금 매장에 있나요?', `pickle:${questions[0]}`]);
+    expect((await c.read()).result).toMatchObject({ outcome: 'not_done', agreed: 'unclear', unanswered: true });
+  });
+
+  it('취소에서 같은 문장으로 다시 묻지 않는다', async () => {
+    const existing = { date: '2027-01-02', time: '15:00' };
+    const AGAIN = '취소해 주실 수 있을까요?';
+    const c = await setup({ kind: 'cancel', terms: {}, row: { purpose: '1월 2일 진료 예약 취소 요청', existing }, model: () => textReply(AGAIN) });
+    const { running } = await c.greeted('네, 바른치과입니다');
+    await c.say('네, 말씀하세요');
+    await c.waitLine('pickle:가능할까요?');
+    await c.say('네 맞아요');
+    await c.waitLine(`pickle:${AGAIN}`);
+    await c.say('네 맞아요');
+    await running;
+    expect((await mine(c)).filter((l) => l === `pickle:${AGAIN}`)).toHaveLength(1);
+    expect((await c.read()).result).toMatchObject({ unanswered: true });
+  });
+
+  it('취소에서 두 번 다 애매한데 모델이 됐다고 끝내면 답을 못 들은 것으로 남긴다', async () => {
+    const existing = { date: '2027-01-02', time: '15:00' };
+    let n = 0;
+    const c = await setup({ kind: 'cancel', terms: {}, row: { purpose: '1월 2일 진료 예약 취소 요청', existing }, model: () => (n++ ? tool('end_call', { outcome: 'done', agreed: 'yes' }, '감사합니다.') : textReply('취소해 주실 수 있을까요?')) });
+    const { running } = await c.greeted('네, 바른치과입니다');
+    await c.say('네, 말씀하세요');
+    await c.waitLine('pickle:가능할까요?');
+    await c.say('네 맞아요');
+    await c.waitLine('pickle:취소해 주실 수 있을까요?');
+    await c.say('네 맞아요');
+    await running;
+    expect((await c.read()).result).toMatchObject({ outcome: 'not_done', agreed: 'unclear', unanswered: true });
+  });
+
+  it('「잠시만요」는 횟수에 넣지 않는다', async () => {
+    let n = 0;
+    const c = await setup({ kind: 'ask', terms: {}, row: { purpose: '그 책 재고 확인' }, opening: '그 책이 지금 매장에 있나요?', model: () => (n++ ? tool('end_call', { outcome: 'done', agreed: 'unclear', answer: 'yes' }, '감사합니다.') : textReply('지금 살 수 있다는 뜻일까요?')) });
+    const { running } = await c.greeted('네, 서점입니다');
+    await c.say('네, 말씀하세요');
+    await c.waitLine('pickle:그 책이 지금 매장에 있나요?');
+    await c.say('네 맞아요');
+    await c.waitLine('pickle:지금 살 수 있다는 뜻일까요?');
+    await c.say('아 잠시만요');
+    await c.say('네 있어요');
+    await running;
+    expect((await c.read()).result).toMatchObject({ outcome: 'done', answer: 'yes' });
+    expect((await c.read()).result).not.toHaveProperty('unanswered');
   });
 });

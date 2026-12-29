@@ -1,0 +1,1 @@
+ALTER TABLE "phone_calls" ADD COLUMN "leave_number" boolean DEFAULT false NOT NULL;

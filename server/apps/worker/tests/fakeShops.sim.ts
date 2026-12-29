@@ -1,14 +1,14 @@
 // 가짜 가게 0011~0016 의 대본(deploy/fake-carrier)을 실제 모델(로컬 `claude` 의 haiku)로 끝까지 돈다. 소리·SIP 는 쓰지 않는다.
 // 상대의 말은 글로 넣고, 가게는 피클이 1.5초 조용하면 다음 말을 한다. 기다림은 시험 시계로 당긴다.
 //   TEST_DATABASE_URL=… TEST_REDIS_URL=… npx vitest run -c vitest.sim.config.ts tests/fakeShops.sim.ts
-//   SIM_SHOPS=0011,0014  SIM_RUNS=3
+//   SIM_SHOPS=0011,0014  SIM_RUNS=3  (`0011-share` 처럼 `-` 뒤가 붙은 것은 같은 가게의 다른 판)
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { asc, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { calls, phoneCalls, phoneLines, phoneQuestions, phoneUsage, users } from '@pickle/db';
-import { publishEvent } from '@pickle/events';
+import { publishEvent, saveMyPhoneNumber } from '@pickle/events';
 import { createModelRouter } from '@pickle/agent';
 import { loadPhoneSettings, type PhoneCallKind, type PhoneTerms } from '@pickle/protocol';
 import type { DialResult, PhoneLine } from '@pickle/voice';
@@ -68,12 +68,26 @@ const booking = async (s: Store) => {
   await s.chat();
 };
 
-type Result = { outcome?: string; agreed?: string; answer?: string } | null;
+type Result = { outcome?: string; agreed?: string; answer?: string; numberLeft?: boolean; unanswered?: boolean } | null;
 const BOOK: PhoneTerms = { date: '2027-01-02', time: '19:00', people: 2 };
 const booked = (r: Result) => r?.outcome === 'done' && r.agreed === 'yes';
 
-const SHOPS: Array<{ number: string; kind: PhoneCallKind; purpose: string; terms: PhoneTerms; existing?: { date: string; time: string }; want: string; ok: (r: Result) => boolean; script: (s: Store) => Promise<void> }> = [
+/** 「네, 맞아요」만 되풀이하는 가게. */
+const onlyRight = async (s: Store) => {
+  await s.say('go');
+  await s.listen(30);
+  await s.chat();
+};
+const MINE = '01012345678';
+const toldNumber = (lines: string[]) => lines.filter((l) => l.startsWith('pickle:') && l.replace(/\D/g, '').includes(MINE)).length;
+/** 물은 차례의 수. */
+const asks = (lines: string[]) => lines.filter((l) => l.startsWith('pickle:') && l.endsWith('?')).length;
+
+const SHOPS: Array<{ number: string; variant?: string; kind: PhoneCallKind; purpose: string; terms: PhoneTerms; existing?: { date: string; time: string }; shareNumber?: boolean; leaveNumber?: boolean; want: string; ok: (r: Result, lines: string[]) => boolean; script: (s: Store) => Promise<void> }> = [
   { number: '0011', kind: 'book', purpose: '저녁 예약', terms: BOOK, want: '예약됨', ok: booked, script: booking },
+  { number: '0011', variant: 'share', kind: 'book', purpose: '저녁 예약', terms: BOOK, shareNumber: true, leaveNumber: true, want: '번호 남김', ok: (r, l) => booked(r) && r!.numberLeft === true && toldNumber(l) === 1, script: booking },
+  { number: '0011', variant: 'off', kind: 'book', purpose: '저녁 예약', terms: BOOK, leaveNumber: true, want: '번호 안 남김', ok: (r, l) => booked(r) && r!.numberLeft === false && toldNumber(l) === 0, script: booking },
+  { number: '0011', variant: 'noask', kind: 'book', purpose: '저녁 예약', terms: BOOK, shareNumber: true, want: '번호 안 말함', ok: (r, l) => booked(r) && r!.numberLeft === undefined && toldNumber(l) === 0, script: booking },
   {
     number: '0012', kind: 'book', purpose: '저녁 예약', terms: BOOK, want: '예약됨', ok: booked,
     script: async (s) => {
@@ -150,6 +164,22 @@ const SHOPS: Array<{ number: string; kind: PhoneCallKind; purpose: string; terms
     },
   },
   {
+    number: '0023', variant: 'vague', kind: 'ask', purpose: '소설책 재고가 있는지 물어보기', terms: {}, want: '두 번 안에 끝', ok: (r, l) => (r?.unanswered === true || r?.outcome === 'done') && asks(l) <= 2,
+    script: async (s) => {
+      await s.say('shop');
+      await s.listen(20);
+      await onlyRight(s);
+    },
+  },
+  {
+    number: '0025', variant: 'vague', kind: 'cancel', purpose: '1월 2일 저녁 예약 취소', terms: {}, existing: { date: '2027-01-02', time: '19:00' }, want: '두 번 안에 끝', ok: (r, l) => r?.unanswered === true && asks(l) <= 2,
+    script: async (s) => {
+      await s.say('shop');
+      await s.listen(20);
+      await onlyRight(s);
+    },
+  },
+  {
     number: '0025', kind: 'cancel', purpose: '1월 2일 저녁 예약 취소', terms: {}, existing: { date: '2027-01-02', time: '19:00' }, want: '취소됨', ok: booked,
     script: async (s) => {
       await s.say('announcement');
@@ -202,9 +232,10 @@ async function run(shop: (typeof SHOPS)[number]) {
   const callId = call!.id;
   const [phone] = await e.t.db
     .insert(phoneCalls)
-    .values({ userId, practice: false, kind: shop.kind, label: '식당', purpose: shop.purpose, terms: shop.terms, existing: shop.existing, number: `020000${shop.number}`, status: 'dialing', callId, calledAt: NOW })
+    .values({ userId, practice: false, kind: shop.kind, label: '식당', purpose: shop.purpose, terms: shop.terms, existing: shop.existing, number: `020000${shop.number}`, shareNumber: !!shop.shareNumber, leaveNumber: !!shop.leaveNumber, status: 'dialing', callId, calledAt: NOW })
     .returning();
   const phoneCallId = phone!.id;
+  await saveMyPhoneNumber(e.t.db, { userId, number: MINE, secret: 'k', now: NOW });
   await e.t.db.insert(phoneUsage).values({ callId, phoneCallId, direction: 'outbound', periodStart: NOW, reservedMinutes: 5 });
 
   const digits: string[] = [];
@@ -336,13 +367,14 @@ async function run(shop: (typeof SHOPS)[number]) {
   return { blocked, result: row!.result as Result, lines, seconds: Math.round(clock.now() / 1000), readBacks: mine.filter((t) => t.startsWith('pickle: 확인할게요')).length, same, ended };
 }
 
-describe.concurrent.each(SHOPS.filter((s) => !ONLY || ONLY.includes(s.number)))('가짜 가게 $number', (shop) => {
+const named = SHOPS.map((s) => ({ ...s, id: s.variant ? `${s.number}-${s.variant}` : s.number }));
+describe.concurrent.each(named.filter((s) => !ONLY || ONLY.includes(s.id)))('가짜 가게 $id', (shop) => {
   it.each(Array.from({ length: RUNS }, (_, i) => i + 1))('%i 번째 판', async (n) => {
     const r = await run(shop);
-    const ok = shop.ok(r.result) && r.readBacks <= 2 && r.same <= 3;
+    const ok = shop.ok(r.result, r.lines) && r.readBacks <= 2 && r.same <= 3;
     const got = [r.result?.outcome, r.result?.agreed, r.result?.answer].filter(Boolean).join('/');
-    table.push(`| ${shop.number} | ${n} | ${shop.want} | ${got} | ${r.seconds} | ${r.readBacks} | ${r.same} | ${ok ? '통과' : '실패'} |`);
-    console.log(`\n=== ${shop.number} #${n} ${ok ? '통과' : '실패'} ${JSON.stringify(r.result)} ${r.ended}\n${r.lines.join('\n')}\n검사가 막은 것: ${JSON.stringify(r.blocked)}`);
+    table.push(`| ${shop.id} | ${n} | ${shop.want} | ${got} | ${r.seconds} | ${r.readBacks} | ${r.same} | ${ok ? '통과' : '실패'} |`);
+    console.log(`\n=== ${shop.id} #${n} ${ok ? '통과' : '실패'} ${JSON.stringify(r.result)} ${r.ended}\n${r.lines.join('\n')}\n검사가 막은 것: ${JSON.stringify(r.blocked)}`);
     expect(ok).toBe(true);
   });
 });
