@@ -23,9 +23,15 @@ interface AttachmentPicker {
     fun photos(remaining: Int)
 
     fun files(remaining: Int)
+
+    /** 앱 안 촬영. 사진 한 장을 찍는다. */
+    fun camera(remaining: Int)
 }
 
-/** 고른 것은 [onPicked] 로 온다. 사진은 읽을 때 긴 변 1600px JPEG 로 바꾸고 위치·기기 정보를 지운다. */
+/**
+ * 고른 것은 [onPicked] 로 온다. 사진은 읽을 때 긴 변 1600px JPEG 로 바꾸고 위치·기기 정보를 지운다.
+ * 동영상은 서버 정책대로 줄이고 위치 정보를 지운다.
+ */
 @Composable
 expect fun rememberAttachmentPicker(onPicked: (List<PickSource>) -> Unit): AttachmentPicker
 

@@ -21,8 +21,18 @@ class PickedFile(val path: String, val name: String, val mime: String, val size:
 /**
  * 고르기가 넘기는 것. [load] 는 파일을 캐시에 옮긴다. 못 읽으면 null,
  * 크기가 넘으면 다 옮기지 않고 `maxBytes` 보다 큰 `size` 를 돌려준다.
+ *
+ * 동영상은 [load] 대신 [video] 를 쓴다. 정책대로 줄이고 위치 정보를 지운 사본을 만든다.
+ * 못 줄이면 null(원본을 올리지 않는다), 정책보다 길면 [VideoTooLongException].
  */
-class PickSource(val name: String, val mime: String, val load: suspend (maxBytes: Long) -> PickedFile?)
+class PickSource(
+    val name: String,
+    val mime: String,
+    val video: (suspend (VideoPolicy) -> PickedFile?)? = null,
+    val load: suspend (maxBytes: Long) -> PickedFile?,
+)
+
+class VideoTooLongException : Exception()
 
 enum class UploadPhase { Uploading, Done, Failed }
 
@@ -37,7 +47,7 @@ data class PendingAttachment(
     val artifactId: String? = null,
 )
 
-enum class AttachmentNotice { TooBig, TooMany, Video, Unreadable, StorageFull, ServerFull }
+enum class AttachmentNotice { TooBig, TooMany, Video, VideoTooLong, Unreadable, StorageFull, ServerFull }
 
 data class TrayState(
     val items: List<PendingAttachment> = emptyList(),
@@ -85,7 +95,8 @@ class AttachmentTray(
 
     fun add(sources: List<PickSource>) {
         _state.update { it.copy(notice = null) }
-        val usable = sources.filterNot { it.mime.startsWith("video/") }
+        // 정책을 못 받았거나 줄일 수 없으면 동영상은 붙이지 않는다.
+        val usable = sources.filterNot { it.mime.startsWith("video/") && (_state.value.policy.video == null || it.video == null) }
         if (usable.size < sources.size) notice(AttachmentNotice.Video)
         val room = _state.value.remaining
         if (usable.size > room) notice(AttachmentNotice.TooMany)
@@ -140,18 +151,23 @@ class AttachmentTray(
     }
 
     private suspend fun upload(id: String, source: PickSource) {
-        val max = _state.value.policy.maxBytes
+        val policy = _state.value.policy
+        // 줄인 동영상을 다시 올릴 때는 video 가 없어 그대로 읽는다.
+        val video = policy.video?.takeIf { source.video != null }
+        val max = video?.let { minOf(it.maxBytes, policy.maxBytes) } ?: policy.maxBytes
         val file = try {
-            source.load(max)
+            if (video != null) source.video!!(video) else source.load(max)
         } catch (e: CancellationException) {
             throw e
+        } catch (_: VideoTooLongException) {
+            return reject(id, AttachmentNotice.VideoTooLong)
         } catch (_: Exception) {
             null
         }
         if (file == null) return reject(id, AttachmentNotice.Unreadable)
         if (file.size > max) {
             discard(file)
-            return reject(id, AttachmentNotice.TooBig)
+            return reject(id, if (video != null) AttachmentNotice.VideoTooLong else AttachmentNotice.TooBig)
         }
         patch(id) { it.copy(name = file.name, mime = file.mime, file = file) }
         var waits = 0

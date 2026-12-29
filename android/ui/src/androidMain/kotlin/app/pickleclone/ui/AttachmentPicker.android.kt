@@ -19,9 +19,11 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.FileProvider
 import app.pickleclone.protocol.ApiResult
@@ -29,6 +31,7 @@ import app.pickleclone.protocol.AttachmentLibrary
 import app.pickleclone.protocol.MessageAttachment
 import app.pickleclone.protocol.PickSource
 import app.pickleclone.protocol.PickedFile
+import app.pickleclone.protocol.VideoPolicy
 import app.pickleclone.ui.resources.Res
 import app.pickleclone.ui.resources.attach_deleted_notice
 import app.pickleclone.ui.resources.attach_open_failed
@@ -60,14 +63,29 @@ actual fun rememberAttachmentPicker(onPicked: (List<PickSource>) -> Unit): Attac
     val one = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { receive(listOfNotNull(it)) }
     val many = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(PHOTO_MAX)) { receive(it) }
     val documents = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { receive(it) }
+    var shooting by remember { mutableStateOf(false) }
+    if (shooting) {
+        CameraCapture(
+            target = { File(attachDir(context), "shot-${UUID.randomUUID()}.jpg") },
+            onShot = { shot ->
+                shooting = false
+                picked(listOf(shotSource(context, shot)))
+            },
+            onClose = { shooting = false },
+        )
+    }
     return remember(one, many, documents) {
         object : AttachmentPicker {
             override fun photos(remaining: Int) {
-                val request = PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                val request = PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)
                 if (remaining == 1) one.launch(request) else many.launch(request)
             }
 
             override fun files(remaining: Int) = documents.launch(arrayOf("*/*"))
+
+            override fun camera(remaining: Int) {
+                shooting = true
+            }
         }
     }
 }
@@ -78,7 +96,26 @@ private fun sourceOf(context: Context, uri: Uri): PickSource {
         resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null }
     }.getOrNull()?.takeIf { it.isNotBlank() } ?: uri.lastPathSegment?.substringAfterLast('/') ?: "file"
     val mime = resolver.getType(uri) ?: MimeTypeMap.getSingleton().getMimeTypeFromExtension(name.substringAfterLast('.', "").lowercase()) ?: OCTET
-    return PickSource(name, mime) { max -> load(context, uri, name, mime, max) }
+    val video: (suspend (VideoPolicy) -> PickedFile?)? = if (mime.startsWith("video/")) ({ policy -> loadVideo(context, uri, name, policy) }) else null
+    return PickSource(name, mime, video) { max -> load(context, uri, name, mime, max) }
+}
+
+/** 찍은 원본은 줄인 사본을 만든 뒤 지운다. */
+private fun shotSource(context: Context, shot: File) = PickSource("photo.jpg", "image/jpeg") { max ->
+    load(context, Uri.fromFile(shot), "photo.jpg", "image/jpeg", max).also { shot.delete() }
+}
+
+private suspend fun loadVideo(context: Context, uri: Uri, name: String, policy: VideoPolicy): PickedFile? {
+    val out = File(withContext(Dispatchers.IO) { attachDir(context) }, "${UUID.randomUUID()}.mp4")
+    var done = false
+    try {
+        if (!shrinkVideo(context, uri, out, policy)) return null
+        val preview = withContext(Dispatchers.IO) { firstFrame(out)?.let(::thumbnailOf) }
+        done = true
+        return PickedFile(out.path, name.substringBeforeLast('.').ifBlank { "video" } + ".mp4", "video/mp4", out.length(), preview)
+    } finally {
+        if (!done) out.delete()
+    }
 }
 
 private var attachDirReady = false

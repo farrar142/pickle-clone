@@ -943,7 +943,8 @@
     <string name="chat_failed">보내지 못했어요. 눌러서 다시 보내요</string>
     <string name="choice_picked">%1$s ✓</string>
     <string name="attach_add">첨부</string>
-    <string name="attach_photo">사진</string>
+    <string name="attach_photo">사진·동영상</string>
+    <string name="attach_camera">카메라</string>
     <string name="attach_file">파일</string>
     <string name="attach_connections">연결된 앱 및 서비스</string>
     <string name="attach_remove">빼기</string>
@@ -1096,4 +1097,14 @@
     <string name="phonebook_work">직장</string>
     <string name="phonebook_home">집</string>
     <string name="phonebook_alias">별명 %1$s</string>
+    <string name="attach_video_too_long">이 동영상은 너무 길어서 보낼 수 없어요</string>
+    <string name="camera_blocked">설정에서 카메라를 허용해 주세요</string>
+    <string name="camera_open_settings">설정 열기</string>
+    <string name="camera_shoot">촬영</string>
+    <string name="camera_switch">앞뒤 전환</string>
+    <string name="camera_flash_off">플래시 끔</string>
+    <string name="camera_flash_auto">플래시 자동</string>
+    <string name="camera_flash_on">플래시 켬</string>
+    <string name="camera_close">닫기</string>
+    <string name="camera_failed">카메라를 열 수 없어요</string>
 </resources>

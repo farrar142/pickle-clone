@@ -17,6 +17,8 @@ kotlinx-datetime = "0.9.1"
 coroutines = "1.11.0"
 browser = "1.10.0"
 livekit = "2.32.0"
+camerax = "1.5.3"
+media3 = "1.9.3"
 firebaseBom = "35.3.0"
 bouncycastle = "1.87"
 tink = "1.24.0"
@@ -49,6 +51,11 @@ firebase-bom = { module = "com.google.firebase:firebase-bom", version.ref = "fir
 play-services-auth-blockstore = { module = "com.google.android.gms:play-services-auth-blockstore", version = "16.4.0" }
 firebase-messaging = { module = "com.google.firebase:firebase-messaging" }
 play-services-code-scanner = { module = "com.google.android.gms:play-services-code-scanner", version = "16.1.0" }
+androidx-camera-camera2 = { module = "androidx.camera:camera-camera2", version.ref = "camerax" }
+androidx-camera-lifecycle = { module = "androidx.camera:camera-lifecycle", version.ref = "camerax" }
+androidx-camera-view = { module = "androidx.camera:camera-view", version.ref = "camerax" }
+androidx-media3-transformer = { module = "androidx.media3:media3-transformer", version.ref = "media3" }
+androidx-media3-effect = { module = "androidx.media3:media3-effect", version.ref = "media3" }
 livekit-android = { module = "io.livekit:livekit-android", version.ref = "livekit" }
 zxing-core = { module = "com.google.zxing:core", version = "3.5.3" }
 androidx-browser = { module = "androidx.browser:browser", version.ref = "browser" }

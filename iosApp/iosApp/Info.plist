@@ -25,7 +25,7 @@
 	<key>CADisableMinimumFrameDurationOnPhone</key>
 	<true/>
 	<key>NSCameraUsageDescription</key>
-	<string>PC 연결과 연락처 추가에 쓸 QR 코드를 찍어요.</string>
+	<string>채팅에 보낼 사진을 찍고, PC 연결과 연락처 추가에 쓸 QR 코드를 읽어요.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>공유한 사진·영상을 사진 앱에 저장해요.</string>
 	<key>NSFaceIDUsageDescription</key>
