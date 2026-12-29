@@ -12,7 +12,7 @@ import androidx.compose.runtime.remember
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
-import app.pickleclone.designsystem.PickleTheme
+import app.pickleclone.ui.DisplayTheme
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -34,7 +34,7 @@ class MainActivity : ComponentActivity() {
         val scanner = GmsQrScanner(this)
         val contacts = (application as PickleApp).contacts.withScanner(scanner)
         setContent {
-            PickleTheme {
+            DisplayTheme((application as PickleApp).display) {
                 CompositionLocalProvider(LocalPairScanner provides scanner) {
                     val notifier = remember { PushNotifier(this@MainActivity) }
                     PickleRoot(controller, notifier = notifier, vault = (application as PickleApp).vault, contacts = contacts, calls = (application as PickleApp).calls, pcs = (application as PickleApp).pcs)

@@ -1,0 +1,106 @@
+package app.pickleclone.ui
+
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.RadioButton
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
+import app.pickleclone.designsystem.BubbleColor
+import app.pickleclone.designsystem.BubbleSwatch
+import app.pickleclone.designsystem.ListRow
+import app.pickleclone.designsystem.PhotoSize
+import app.pickleclone.designsystem.PickleTheme
+import app.pickleclone.designsystem.SectionTitle
+import app.pickleclone.designsystem.TextSize
+import app.pickleclone.ui.resources.Res
+import app.pickleclone.ui.resources.display_bubble
+import app.pickleclone.ui.resources.display_bubble_black
+import app.pickleclone.ui.resources.display_bubble_cream
+import app.pickleclone.ui.resources.display_bubble_default
+import app.pickleclone.ui.resources.display_bubble_lavender
+import app.pickleclone.ui.resources.display_bubble_pink
+import app.pickleclone.ui.resources.display_bubble_teal
+import app.pickleclone.ui.resources.display_photo
+import app.pickleclone.ui.resources.display_photo_hidden
+import app.pickleclone.ui.resources.display_photo_large
+import app.pickleclone.ui.resources.display_photo_normal
+import app.pickleclone.ui.resources.display_photo_small
+import app.pickleclone.ui.resources.display_photo_xlarge
+import app.pickleclone.ui.resources.display_text
+import app.pickleclone.ui.resources.display_text_large
+import app.pickleclone.ui.resources.display_text_normal
+import app.pickleclone.ui.resources.display_text_small
+import app.pickleclone.ui.resources.display_theme
+import app.pickleclone.ui.resources.display_theme_dark
+import app.pickleclone.ui.resources.display_theme_light
+import app.pickleclone.ui.resources.display_theme_system
+import org.jetbrains.compose.resources.StringResource
+import org.jetbrains.compose.resources.stringResource
+
+/** 「화면 및 디자인」. 고르면 바로 바뀐다. */
+@Composable
+internal fun DisplayPage(display: Display) {
+    val style = display.style
+    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+        if (display.themeSelectable) {
+            Options(Res.string.display_theme, ThemeChoice.entries, display.theme, display::chooseTheme, {
+                when (it) {
+                    ThemeChoice.System -> Res.string.display_theme_system
+                    ThemeChoice.Light -> Res.string.display_theme_light
+                    ThemeChoice.Dark -> Res.string.display_theme_dark
+                }
+            })
+        }
+        Options(Res.string.display_text, TextSize.entries, style.text, { display.choose(style.copy(text = it)) }, {
+            when (it) {
+                TextSize.Small -> Res.string.display_text_small
+                TextSize.Normal -> Res.string.display_text_normal
+                TextSize.Large -> Res.string.display_text_large
+            }
+        })
+        val dark = PickleTheme.dark
+        Options(Res.string.display_bubble, BubbleColor.entries, style.bubble, { display.choose(style.copy(bubble = it)) }, {
+            when (it) {
+                BubbleColor.Default -> Res.string.display_bubble_default
+                BubbleColor.Black -> Res.string.display_bubble_black
+                BubbleColor.Cream -> Res.string.display_bubble_cream
+                BubbleColor.Lavender -> Res.string.display_bubble_lavender
+                BubbleColor.Teal -> Res.string.display_bubble_teal
+                BubbleColor.Pink -> Res.string.display_bubble_pink
+            }
+        }) { BubbleSwatch(it, dark) }
+        Options(Res.string.display_photo, PhotoSize.entries, style.photo, { display.choose(style.copy(photo = it)) }, {
+            when (it) {
+                PhotoSize.Hidden -> Res.string.display_photo_hidden
+                PhotoSize.Small -> Res.string.display_photo_small
+                PhotoSize.Normal -> Res.string.display_photo_normal
+                PhotoSize.Large -> Res.string.display_photo_large
+                PhotoSize.XLarge -> Res.string.display_photo_xlarge
+            }
+        })
+    }
+}
+
+@Composable
+private fun <T> Options(
+    title: StringResource,
+    values: List<T>,
+    selected: T,
+    onSelect: (T) -> Unit,
+    label: (T) -> StringResource,
+    swatch: (@Composable (T) -> Unit)? = null,
+) {
+    SectionTitle(stringResource(title))
+    for (value in values) {
+        ListRow(
+            stringResource(label(value)),
+            Modifier.selectable(value == selected, role = Role.RadioButton) { onSelect(value) },
+            leading = { RadioButton(value == selected, onClick = null) },
+            trailing = swatch?.let { { it(value) } },
+        )
+    }
+}

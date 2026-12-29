@@ -132,6 +132,7 @@ private enum class MyPage(val title: StringResource, val parent: MyPage? = null)
     Permission(Res.string.my_permission),
     Account(Res.string.my_account),
     Notifications(Res.string.my_notifications),
+    Display(Res.string.my_display),
     Devices(Res.string.my_devices, Account),
     Login(Res.string.account_login, Account),
     Terms(Res.string.my_terms, Privacy),
@@ -192,6 +193,7 @@ private val MY_SECTIONS: List<Pair<StringResource, List<Pair<StringResource, MyP
         Res.string.phone_my_number to MyPage.MyNumber,
         Res.string.phone_records_title to MyPage.PhoneRecords,
         Res.string.my_notifications to MyPage.Notifications,
+        Res.string.my_display to MyPage.Display,
         Res.string.my_privacy to MyPage.Privacy,
     ),
 )
@@ -201,7 +203,6 @@ private val MY_UPCOMING = listOf(
     Res.string.my_usage_limit,
     Res.string.my_limit_reset,
     Res.string.my_visibility,
-    Res.string.my_display,
     Res.string.my_widget,
     Res.string.my_language,
     Res.string.my_support,
@@ -324,6 +325,7 @@ fun MyTab(
                 MyPage.Terms -> Document(Res.string.terms_body)
                 MyPage.PrivacyPolicy -> Document(Res.string.privacy_body)
                 MyPage.Notifications -> NotificationPage(notifications)
+                MyPage.Display -> LocalDisplay.current?.let { DisplayPage(it) }
                 MyPage.Permission -> PermissionScreen(pickleName, permission, onTalk)
                 MyPage.ConnectedApps -> if (vault != null) ConnectedApps(vault, editing) { editing = it }
                 MyPage.Payments -> if (vault != null) DeviceLocked(stringResource(p.title), onDenied = { back() }) { PaymentMethods(vault, editing) { editing = it } }
