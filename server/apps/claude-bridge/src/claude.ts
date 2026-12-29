@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
+import { accountEmail, masker } from './mask.js';
 import { TOOL_PREFIX, type BridgeRequest, type Choice } from './request.js';
 
 export interface ClaudeOptions {
@@ -119,6 +120,10 @@ export function runClaude(o: ClaudeOptions, r: BridgeRequest, mcpUrl: string | n
     let sent = 0;
     /** 블록 번호 → 밖으로 내는 번호(생각 블록은 뺀다). */
     const indexes = new Map<number, number>();
+    /** 계정 이메일을 지우는 것. 로그인 정보가 없으면 null. */
+    let email: ReturnType<typeof masker> | null = null;
+    /** 지금 블록의 조각 종류. */
+    let deltaKey: { type: string; key: 'text' | 'partial_json' } | null = null;
 
     const kill = () => {
       try {
@@ -152,7 +157,11 @@ export function runClaude(o: ClaudeOptions, r: BridgeRequest, mcpUrl: string | n
 
     const forward = (e: Json) => {
       if (e.type === 'ping') return;
-      if (e.type === 'message_start') started = e.message as Json;
+      if (e.type === 'message_start') {
+        started = e.message as Json;
+        const address = accountEmail(home);
+        email = address ? masker(address) : null;
+      }
       if (r.schema) return;
       if (e.type === 'content_block_start') {
         const block = e.content_block as Json;
@@ -165,7 +174,22 @@ export function runClaude(o: ClaudeOptions, r: BridgeRequest, mcpUrl: string | n
         }
       }
       if (e.type === 'content_block_start' || e.type === 'content_block_delta' || e.type === 'content_block_stop') {
-        if (indexes.has(e.index)) onEvent({ ...e, index: indexes.get(e.index) });
+        if (!indexes.has(e.index)) return;
+        const index = indexes.get(e.index);
+        const delta = e.delta as Json | undefined;
+        if (email && (delta?.type === 'text_delta' || delta?.type === 'input_json_delta')) {
+          const key = delta.type === 'text_delta' ? 'text' : 'partial_json';
+          deltaKey = { type: delta.type, key };
+          const masked = email.push(delta[key] as string);
+          if (masked) onEvent({ ...e, index, delta: { ...delta, [key]: masked } });
+          return;
+        }
+        if (email && deltaKey && e.type === 'content_block_stop') {
+          const rest = email.flush();
+          if (rest) onEvent({ type: 'content_block_delta', index, delta: { type: deltaKey.type, [deltaKey.key]: rest } });
+          deltaKey = null;
+        }
+        onEvent({ ...e, index });
         return;
       }
       onEvent(e);
@@ -189,7 +213,7 @@ export function runClaude(o: ClaudeOptions, r: BridgeRequest, mcpUrl: string | n
         else if (r.schema) {
           const text = r.choice ? (typeof m.result === 'string' ? chosen(r.choice, m.result) : null) : m.structured_output === undefined ? null : JSON.stringify(m.structured_output);
           if (text === null) return finish(upstream(500));
-          for (const e of schemaAnswer(started, text, m.usage ?? {})) onEvent(e);
+          for (const e of schemaAnswer(started, email ? email.mask(text) : text, m.usage ?? {})) onEvent(e);
           finish();
         }
       }
