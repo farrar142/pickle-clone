@@ -54,6 +54,29 @@ describe('마이그레이션', () => {
   });
 });
 
+describe('0045 상태에서 올리기', () => {
+  it('생년월일이 있고 사용 국가가 빈 계정은 저장한 시간대로 채운다', async () => {
+    const t = await createTestDb({ migrate: false });
+    const old = await mkdtemp(join(tmpdir(), 'drizzle-0045-'));
+    try {
+      await cp(migrationsFolder, old, { recursive: true });
+      const journal = join(old, 'meta', '_journal.json');
+      const j = JSON.parse(await readFile(journal, 'utf8')) as { entries: Array<{ idx: number }> };
+      await writeFile(journal, JSON.stringify({ ...j, entries: j.entries.filter((e) => e.idx <= 45) }));
+      await migrate(t.db, { migrationsFolder: old });
+      await t.pool.query(`INSERT INTO users (name, birth_date, country, timezone) VALUES
+        ('kr', '2000-01-01', NULL, 'Asia/Seoul'), ('jp', '2000-01-01', NULL, 'Asia/Tokyo'),
+        ('fr', '2000-01-01', NULL, 'Europe/Paris'), ('us', '2000-01-01', 'US', 'Asia/Seoul'), ('new', NULL, NULL, 'Asia/Seoul')`);
+      await runMigrations(t.db);
+      const { rows } = await t.pool.query(`SELECT name, country FROM users ORDER BY name`);
+      expect(rows.map((r) => [r.name, r.country])).toEqual([['fr', null], ['jp', 'JP'], ['kr', 'KR'], ['new', null], ['us', 'US']]);
+    } finally {
+      await rm(old, { recursive: true, force: true });
+      await t.drop();
+    }
+  });
+});
+
 describe('0009 상태에서 올리기', () => {
   it('허락 요청이 있는 DB 에 0010 이 걸린다', async () => {
     const t = await createTestDb({ migrate: false });

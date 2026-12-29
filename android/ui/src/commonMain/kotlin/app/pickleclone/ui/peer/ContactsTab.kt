@@ -75,6 +75,8 @@ fun ContactsTab(
     title: StringResource,
     /** 화면 카드에서 왔으면 그곳을 연다. 연 뒤 [onStarted] 를 부른다. */
     start: AppScreen? = null,
+    /** [start] 가 연락처 상세일 때의 그 연락처. */
+    startContact: String? = null,
     onStarted: () -> Unit = {},
 ) {
     val ui = LocalContacts.current ?: return EmptyState(title, if (NotYet.Contacts in LocalNotYet.current) Res.string.not_yet_ios else Res.string.empty_contacts)
@@ -99,6 +101,7 @@ fun ContactsTab(
         stack = when (start) {
             AppScreen.ContactAdd -> arrayListOf(ADD)
             AppScreen.Invite -> arrayListOf(INVITE)
+            AppScreen.Contact -> startContact?.let { arrayListOf(DETAIL + it) } ?: arrayListOf()
             else -> arrayListOf()
         }
         onStarted()

@@ -149,6 +149,7 @@ fun ChatHomeScreen(
     var myPage by remember { mutableStateOf<String?>(null) }
     var myStart by rememberSaveable { mutableStateOf<String?>(null) }
     var contactsStart by remember { mutableStateOf<AppScreen?>(null) }
+    var contactsStartId by remember { mutableStateOf<String?>(null) }
     val feedbackEmail = LocalFeedbackEmail.current
     // 검색 화면에 채워 둘 낱말. null 이면 닫혀 있다.
     var search by rememberSaveable { mutableStateOf<String?>(null) }
@@ -182,7 +183,7 @@ fun ChatHomeScreen(
     val display = LocalDisplay.current
     val accountProfile = LocalAccountProfile.current != null
     val screens = buildSet {
-        if (LocalContacts.current != null) addAll(listOf(AppScreen.Contacts, AppScreen.ContactAdd, AppScreen.Invite))
+        if (LocalContacts.current != null) addAll(listOf(AppScreen.Contacts, AppScreen.ContactAdd, AppScreen.Invite, AppScreen.Contact, AppScreen.Sharing))
         if (NotYet.Notifications !in LocalNotYet.current) add(AppScreen.Notifications)
         if (display != null) add(AppScreen.Display)
         if (feedbackEmail != null) add(AppScreen.Feedback)
@@ -190,15 +191,20 @@ fun ChatHomeScreen(
         if (find != null) add(AppScreen.Search)
         if (talks != null) add(AppScreen.Conversations)
     }
-    val openScreen: (AppScreen) -> Unit = { screen ->
+    val openScreen: (AppScreen, String?) -> Unit = { screen, contactId ->
         when (screen) {
             AppScreen.Conversations -> conversations = true
-            AppScreen.Contacts, AppScreen.ContactAdd, AppScreen.Invite -> {
+            AppScreen.Contacts, AppScreen.ContactAdd, AppScreen.Invite, AppScreen.Contact -> {
                 contactsStart = screen
+                contactsStartId = contactId
                 tab = MainTab.Contacts
             }
             AppScreen.Account -> {
                 myStart = MY_ACCOUNT_PAGE
+                tab = MainTab.My
+            }
+            AppScreen.Sharing -> {
+                myStart = MY_SHARING_PAGE
                 tab = MainTab.My
             }
             AppScreen.Pickle -> profile = true
@@ -254,7 +260,7 @@ fun ChatHomeScreen(
                         tab = MainTab.Chat
                         window.onClose()
                     }
-                    CompositionLocalProvider(LocalLeaveGuard provides leaveGuard, LocalAskPickle provides ask) { ContactsTab(tab.label, contactsStart, onStarted = { contactsStart = null }) }
+                    CompositionLocalProvider(LocalLeaveGuard provides leaveGuard, LocalAskPickle provides ask) { ContactsTab(tab.label, contactsStart, contactsStartId, onStarted = { contactsStart = null }) }
                 }
                 MainTab.My -> MyTab(onSignOut, loadDevices, notifications, pickleName ?: appName(), permission, vault = cards.vault, onTalk = {
                     if (draft.isBlank()) draft = example

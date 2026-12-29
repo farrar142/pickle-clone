@@ -285,7 +285,7 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
           const appointments = await confirmedAppointments(db, userId, opts.now?.() ?? new Date());
           // 연락처가 없는 사람에게는 보이지 않는다.
           const known = peer.contacts.length > 0;
-          const peerTools = ownerPeerToolSet({ talk: known && !!opts.peer, cancel: peer.errands.length > 0 && !!opts.peer, remember: known, invite: !!opts.peer });
+          const peerTools = ownerPeerToolSet({ talk: known && !!opts.peer, cancel: peer.errands.length > 0 && !!opts.peer, remember: known, invite: !!opts.peer, allow: peer.errands.length > 0 || reachable.length > 0 });
           const feature = await loadChatTools(opts.features, { userId, messageId, userText: quotable, marks: toolMarks });
           marks = joinMarks(marks, feature.marks);
           Object.assign(toolMarks, marks);

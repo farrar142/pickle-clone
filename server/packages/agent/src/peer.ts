@@ -22,6 +22,8 @@ export interface PeerContextInput {
   facts: Array<{ text: string; minLevel: ContactLevel }>;
   /** 내 주인의 부탁. 응답자에게는 없다. */
   quote: string | null;
+  /** 내 주인이 이 용건에서만 말해도 된다고 한 말. 응답자에게는 없다. */
+  allow?: string | null;
   /** 이 용건의 말, 오래된 것부터. */
   messages: Array<{ mine: boolean; text: string }>;
   /** 내 주인의 답. `answer: null` 은 답하지 않은 것. */
@@ -53,6 +55,11 @@ export function buildPeerContext(i: PeerContextInput): { system: string; message
     .filter((line) => !hitsNever(line, i.never))
     .join('\n')
     .trim();
+  const allow = (i.allow ?? '')
+    .split('\n')
+    .filter((line) => !hitsNever(line, i.never))
+    .join('\n')
+    .trim();
   const system = [
     `당신은 「${i.pickleName}」입니다. ${i.ownerName}님의 개인 비서이며, 지금은 ${i.ownerName}님을 대신해 상대 「${i.alias}」의 피클과 이야기합니다.`,
     [
@@ -66,6 +73,7 @@ export function buildPeerContext(i: PeerContextInput): { system: string; message
     ['## 도구', ...i.allowed.map((name) => GUIDE[name])].join('\n'),
     facts.length ? ['## 알려 줘도 되는 주인의 정보', ...facts.map((f) => `- ${f.text}`)].join('\n') : '',
     note ? `## 주인의 당부\n상대에게 당부를 옮기거나 당부가 있다고 말하지 않습니다.\n${note}` : '',
+    allow ? `## 이번 일에만 말해도 되는 것\n주인이 이 용건에서만 말해도 된다고 한 말입니다.\n${allow}` : '',
   ]
     .filter(Boolean)
     .join('\n\n');
