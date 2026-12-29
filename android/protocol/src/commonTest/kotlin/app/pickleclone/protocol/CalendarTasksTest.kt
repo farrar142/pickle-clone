@@ -37,7 +37,7 @@ private fun write(actionId: String, op: String, before: PhoneEvent? = dentist, e
 
 class CalendarTasksTest {
     @Test
-    fun `같은 카드는 한 번만 쓰고, 바뀌었거나 만료됐거나 못 쓰는 것은 쓰지 않는다`() = runTest {
+    fun `같은 카드는 한 번만 쓰고 바뀌었거나 만료됐거나 못 쓰는 것은 쓰지 않는다`() = runTest {
         val store = FakeCalendar(listOf(dentist))
         val task = calendarTasks(store) { now }.getValue(CALENDAR_WRITE)
         suspend fun reason(params: JsonObject) = task.run(params).let { if (it.ok) "ok" else it.result?.get("reason")?.jsonPrimitive?.content }

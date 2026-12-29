@@ -95,7 +95,7 @@ class IosPhoneCalendar : PhoneCalendarPlatform {
             allDay = allDay,
             location = event.location?.takeIf { it.isNotBlank() },
             hasAttendees = event.hasAttendees,
-            recurring = event.hasRecurrenceRules || event.detached,
+            recurring = event.hasRecurrenceRules || event.isDetached,
             writable = event.calendar?.allowsContentModifications == true,
         )
     }
