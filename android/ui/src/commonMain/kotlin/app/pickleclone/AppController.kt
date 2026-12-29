@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
 import app.pickleclone.live.Takeovers
+import app.pickleclone.protocol.ReportRequest
 import app.pickleclone.protocol.AccountPatch
 import app.pickleclone.protocol.saveAccount
 import app.pickleclone.ui.AccountSave
@@ -22,6 +23,7 @@ import app.pickleclone.protocol.PasswordResponse
 import app.pickleclone.protocol.RedeemResponse
 import app.pickleclone.protocol.ApiResult
 import app.pickleclone.protocol.AppVerifier
+import app.pickleclone.protocol.ApiDictationServer
 import app.pickleclone.protocol.ArchiveEngine
 import app.pickleclone.protocol.AttachmentLibrary
 import app.pickleclone.protocol.AttachmentTray
@@ -36,6 +38,7 @@ import app.pickleclone.protocol.ConnectFlow
 import app.pickleclone.protocol.ContactLink
 import app.pickleclone.protocol.JoinLink
 import app.pickleclone.protocol.Device
+import app.pickleclone.protocol.DictationServer
 import app.pickleclone.protocol.LoggedInDevice
 import app.pickleclone.protocol.MeResponse
 import app.pickleclone.protocol.OnboardingStep
@@ -88,6 +91,8 @@ class AppController(
 
     /** 피클끼리 대화 화면·카드가 쓰는 서버. */
     val peerTalk: PeerTalk = ServerPeerTalk(api, sessions, chat)
+
+    val dictationServer: DictationServer = ApiDictationServer(api, sessions)
 
     /** 연결·예약·기억·둘러보기 화면이 쓰는 서버. */
     val proactive = ProactiveServer(api, sessions, chat.proactive, ConnectFlow(api, sessions, store, serverBaseUrl, newVerifier))
@@ -383,6 +388,15 @@ class AppController(
 
     /** 「의견 보내기」 받는 주소. 서버에 없거나 못 받으면 null. */
     suspend fun feedbackEmail(): String? = (sessions.authorized { api.me(it) } as? ApiResult.Ok)?.value?.feedbackEmail
+
+    val deviceModel: String get() = install.model
+
+    /** 「모든 알림」. 못 받았거나 서버에 없으면 null. */
+    suspend fun notifyAll(): Boolean? = (sessions.authorized { api.me(it) } as? ApiResult.Ok)?.value?.settings?.notifyAll
+
+    suspend fun setNotifyAll(on: Boolean): Boolean = sessions.authorized { api.saveNotificationSettings(it, all = on) } is ApiResult.Ok
+
+    suspend fun sendReport(report: ReportRequest): ApiResult<Unit> = sessions.authorized { api.sendReport(it, report) }
 
     /** 「작업 끝」 알림이 켜져 있는가. 못 받으면 null. */
     suspend fun notifyTaskDone(): Boolean? = (sessions.authorized { api.me(it) } as? ApiResult.Ok)?.value?.settings?.notifyTaskDone

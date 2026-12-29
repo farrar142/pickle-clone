@@ -27,6 +27,8 @@ export interface ModelProvider {
   exhaustedUntil?(error: unknown, now: number): number | null;
   /** 도구 결과의 그림을 본다(명세 10 §10). 비우면 안 보는 것으로 친다. */
   images?: boolean;
+  /** PDF 원본을 받는다(명세 15 §3.5). 비우면 못 받는 것으로 친다. */
+  documents?: boolean;
   /** 다른 공급자의 하루 한도 넘침을 받는다. */
   takesOverflow?: boolean;
 }

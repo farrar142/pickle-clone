@@ -31,6 +31,13 @@
     <uses-permission android:name="android.permission.BLUETOOTH_SCAN" android:usesPermissionFlags="neverForLocation" />
     <uses-feature android:name="android.hardware.bluetooth_le" android:required="false" />
 
+    <!-- 받아쓰기(명세 15 §5): 휴대폰의 음성 인식기를 찾는다. -->
+    <queries>
+        <intent>
+            <action android:name="android.speech.RecognitionService" />
+        </intent>
+    </queries>
+
     <application
         android:name=".PickleApp"
         android:allowBackup="false"

@@ -1,7 +1,119 @@
 package app.pickleclone.ui.basics
 
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
+import app.pickleclone.designsystem.EmptyView
+import app.pickleclone.designsystem.ErrorBox
+import app.pickleclone.designsystem.ListRow
+import app.pickleclone.designsystem.PickleButton
+import app.pickleclone.designsystem.PickleField
+import app.pickleclone.designsystem.PickleTheme
+import app.pickleclone.designsystem.SectionTitle
+import app.pickleclone.protocol.ApiResult
+import app.pickleclone.protocol.ReportRequest
+import app.pickleclone.ui.LocalReports
+import app.pickleclone.ui.osName
+import app.pickleclone.ui.peer.CheckRow
+import app.pickleclone.ui.resources.Res
+import app.pickleclone.ui.resources.report_attach
+import app.pickleclone.ui.resources.report_body
+import app.pickleclone.ui.resources.report_body_help
+import app.pickleclone.ui.resources.report_failed
+import app.pickleclone.ui.resources.report_kind
+import app.pickleclone.ui.resources.report_kind_account
+import app.pickleclone.ui.resources.report_kind_apps
+import app.pickleclone.ui.resources.report_kind_chat
+import app.pickleclone.ui.resources.report_kind_friends
+import app.pickleclone.ui.resources.report_kind_other
+import app.pickleclone.ui.resources.report_kind_privacy
+import app.pickleclone.ui.resources.report_kind_voice
+import app.pickleclone.ui.resources.report_limit
+import app.pickleclone.ui.resources.report_send
+import app.pickleclone.ui.resources.report_sent
+import kotlinx.coroutines.launch
+import org.jetbrains.compose.resources.stringResource
 
-/** 문제 신고(명세 16 §10). 아직 만들지 않았다. */
+private const val BODY_MIN = 10
+private const val BODY_MAX = 2000
+
+private val KINDS = listOf(
+    "chat" to Res.string.report_kind_chat,
+    "voice" to Res.string.report_kind_voice,
+    "apps" to Res.string.report_kind_apps,
+    "friends" to Res.string.report_kind_friends,
+    "privacy" to Res.string.report_kind_privacy,
+    "account" to Res.string.report_kind_account,
+    "other" to Res.string.report_kind_other,
+)
+
+/** 문제 신고(명세 16 §10). 대화나 화면은 붙이지 않고, [messageText] 는 체크한 때만 보낸다. */
 @Composable
-internal fun ReportScreen() {}
+internal fun ReportScreen(messageText: String? = null) {
+    val reports = LocalReports.current ?: return
+    var kind by rememberSaveable { mutableStateOf(if (messageText != null) "chat" else null) }
+    var body by rememberSaveable { mutableStateOf("") }
+    var attach by rememberSaveable { mutableStateOf(false) }
+    var sent by rememberSaveable { mutableStateOf(false) }
+    var sending by remember { mutableStateOf(false) }
+    var failure by remember { mutableStateOf<Int?>(null) }
+    val scope = rememberCoroutineScope()
+    if (sent) {
+        EmptyView(stringResource(Res.string.report_sent))
+        return
+    }
+    Column(Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState())) {
+        SectionTitle(stringResource(Res.string.report_kind))
+        for ((value, label) in KINDS) {
+            ListRow(
+                stringResource(label),
+                Modifier.selectable(kind == value, role = Role.RadioButton) { kind = value },
+                leading = { RadioButton(kind == value, onClick = null) },
+            )
+        }
+        Column(Modifier.fillMaxWidth().padding(PickleTheme.spacing.screenHorizontal), verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.md)) {
+            PickleField(body, { body = it.take(BODY_MAX) }, stringResource(Res.string.report_body), help = stringResource(Res.string.report_body_help), singleLine = false)
+            if (messageText != null) {
+                Text(messageText, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                CheckRow(stringResource(Res.string.report_attach), attach) { attach = it }
+            }
+            failure?.let { ErrorBox(stringResource(if (it == 429) Res.string.report_limit else Res.string.report_failed)) }
+            PickleButton(
+                stringResource(Res.string.report_send),
+                {
+                    val report = ReportRequest(kind.orEmpty(), body.trim(), messageText?.takeIf { attach }, reports.appVersion, osName(), reports.model)
+                    sending = true
+                    failure = null
+                    scope.launch {
+                        when (val r = reports.send(report)) {
+                            is ApiResult.Ok -> sent = true
+                            is ApiResult.Failure -> failure = r.status
+                            is ApiResult.NetworkError -> failure = 0
+                        }
+                        sending = false
+                    }
+                },
+                Modifier.fillMaxWidth(),
+                enabled = !sending && kind != null && body.trim().length >= BODY_MIN,
+            )
+        }
+    }
+}

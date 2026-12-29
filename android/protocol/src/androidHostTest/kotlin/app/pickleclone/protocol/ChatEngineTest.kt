@@ -235,6 +235,17 @@ class ChatEngineTest {
     }
 
     @Test
+    fun 받아쓴_구간은_말과_함께_보낸다() = wait {
+        engine.start()
+        val conn = transport.next()
+        conn.hello(0)
+        until { it.connection == ConnectionState.Online }
+        engine.send(" 내일 치과 ", dictated = listOf(DictatedSpan(0, 5)))
+        until { it.items.isNotEmpty() }
+        assertEquals(ClientMessages.send("cid-1", "내일 치과", dictated = listOf(DictatedSpan(0, 5))), conn.sent.single())
+    }
+
+    @Test
     fun 끊긴_동안_쓴_말은_붙은_뒤_같은_clientId_로_다시_보낸다() = wait {
         hold = true
         engine.start()

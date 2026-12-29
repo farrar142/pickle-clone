@@ -210,7 +210,7 @@ class ChatEngine(
 
         data class Reconnect(val gen: Int) : Msg
 
-        data class Send(val text: String, val attachments: List<MessageAttachment>) : Msg
+        data class Send(val text: String, val attachments: List<MessageAttachment>, val dictated: List<DictatedSpan>) : Msg
 
         data class Retry(val clientId: String) : Msg
 
@@ -263,6 +263,9 @@ class ChatEngine(
     private val wake = Channel<Unit>(Channel.CONFLATED)
     private var tokenInUse: String? = null
     private val outbox = LinkedHashMap<String, OutboxEntry>() // clientId → 말 (보낸 순서)
+
+    /** 받아쓴 구간. 메모리에만 있어 앱을 다시 켜고 보내는 말에는 없다. */
+    private val dictation = mutableMapOf<String, List<DictatedSpan>>()
     private val pendingChoices = LinkedHashMap<String, String>() // messageId → choiceId
     private val unconfirmed = LinkedHashSet<String>() // 버튼을 눌렀고 아직 카드가 answered 가 안 된 requestId. 답 자체는 두지 않는다.
     private val awaitingReply = HashSet<String>() // 지금 연결로 보냈고 서버가 아직 아무 말도 없는 requestId
@@ -293,9 +296,10 @@ class ChatEngine(
     }
 
     /** 말을 보낸다. 연결이 없으면 보관했다가 붙은 뒤 같은 `clientId` 로 다시 보낸다. */
-    fun send(text: String, attachments: List<MessageAttachment> = emptyList()) {
+    /** [dictated] 는 앞뒤 빈칸을 뗀 [text] 에서 받아쓴 구간이다. */
+    fun send(text: String, attachments: List<MessageAttachment> = emptyList(), dictated: List<DictatedSpan> = emptyList()) {
         val t = text.trim()
-        if (t.isNotEmpty() || attachments.isNotEmpty()) inbox.trySend(Msg.Send(t, attachments))
+        if (t.isNotEmpty() || attachments.isNotEmpty()) inbox.trySend(Msg.Send(t, attachments, dictated))
     }
 
     /** 서버가 받지 않은 말을 다시 보낸다. */
@@ -400,6 +404,7 @@ class ChatEngine(
                     closeWindowNow() // 옛 구간에서 보낸 말은 최신 구간으로 간 뒤 보낸다.
                     val entry = OutboxEntry(newClientId(), m.text, attachments = m.attachments)
                     outbox[entry.clientId] = entry
+                    if (m.dictated.isNotEmpty()) dictation[entry.clientId] = m.dictated
                     persistOutbox()
                     if (hello) conn?.send(entry.frame())
                     update { it.copy(items = it.items + entry.toItem()) }
@@ -496,7 +501,7 @@ class ChatEngine(
         update { s -> s.copy(items = s.items + saved.map { it.toItem() }) }
     }
 
-    private fun OutboxEntry.frame() = ClientMessages.send(clientId, text, attachments.map { it.artifactId })
+    private fun OutboxEntry.frame() = ClientMessages.send(clientId, text, attachments.map { it.artifactId }, dictation[clientId].orEmpty())
 
     private fun OutboxEntry.toItem() = ChatItem("c:$clientId", null, clientId, "user", "text", userBody(text, attachments), null, pending = true)
 

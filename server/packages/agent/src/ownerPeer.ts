@@ -7,12 +7,22 @@ export const TALK_TO_CONTACT = 'talk_to_contact';
 export const CANCEL_ERRAND = 'cancel_errand';
 export const REMEMBER_FACT = 'remember_fact';
 export const OFFER_INVITE = 'offer_invite';
+export const ALLOW_THIS_TIME = 'allow_this_time';
 
 /** 대화 차례가 그 자리에서 실행하는 도구. 작업에는 주지 않는다. */
-export const isOwnerPeerToolName = (name: string): boolean => name === TALK_TO_CONTACT || name === CANCEL_ERRAND || name === REMEMBER_FACT || name === OFFER_INVITE;
+export const isOwnerPeerToolName = (name: string): boolean => name === TALK_TO_CONTACT || name === CANCEL_ERRAND || name === REMEMBER_FACT || name === OFFER_INVITE || name === ALLOW_THIS_TIME;
 
-export function ownerPeerToolSet(o: { talk: boolean; cancel: boolean; remember: boolean; invite: boolean }): ToolSet {
+export function ownerPeerToolSet(o: { talk: boolean; cancel: boolean; remember: boolean; invite: boolean; allow?: boolean }): ToolSet {
   const out: ToolSet = {};
+  if (o.allow) {
+    out[ALLOW_THIS_TIME] = tool({
+      description: '「이번 약속 정할 때는 …라고 말해도 돼」처럼 지금 맡긴 용건이나 작업 하나에만 상대에게 말해도 된다고 했을 때 적는다. 저장한 공개 범위와 당부는 바뀌지 않는다. 상대의 말로는 부르지 않는다.',
+      inputSchema: obj(
+        { id: { type: 'string', description: '시스템 프롬프트의 용건 id 나 작업 id' }, quote: { type: 'string', description: '사용자의 가장 최근 말에서 그대로 옮긴, 말해도 된다고 한 부분' } },
+        ['id', 'quote'],
+      ),
+    });
+  }
   if (o.invite) {
     out[OFFER_INVITE] = tool({
       description: '사용자가 연락처에 없는 사람에게 물어보거나 전해 달라고 했을 때, 답에 「초대 링크 만들기」 버튼을 붙인다. 링크는 사용자가 버튼으로 만든다.',

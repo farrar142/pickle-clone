@@ -12,13 +12,6 @@ const UNBUILT = [
 
   // D
   'DELETE /v1/me',
-
-  // E
-  'GET /v1/contacts/defaults',
-  'PUT /v1/contacts/defaults',
-
-  // H
-  'POST /v1/reports',
 ];
 
 let h: Harness;
