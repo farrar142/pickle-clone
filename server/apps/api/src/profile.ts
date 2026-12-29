@@ -1,6 +1,6 @@
 // 이름·생년월일·사용 국가의 규칙(명세 16 §6). 가입과 계정 화면이 같이 쓴다.
 import type { FastifyRequest } from 'fastify';
-import { localDay } from '@pickle/protocol';
+import { isTimeZone, localDay } from '@pickle/protocol';
 import { ApiError } from './http.js';
 
 export const invalid = (message: string) => new ApiError(400, 'invalid_request', message);
@@ -29,10 +29,10 @@ export function cleanCountry(v: unknown): string {
   return v;
 }
 
-/** 요청이 알려 준 시간대, 없으면 저장한 것. */
+/** 요청이 알려 준 시간대, 없거나 모르는 값이면 저장한 것. */
 export function zoneOf(req: FastifyRequest, stored: string): string {
   const zone = req.headers['x-time-zone'];
-  return typeof zone === 'string' && zone ? zone : stored;
+  return isTimeZone(zone) ? zone : stored;
 }
 
 /** 사용 국가가 없는 계정(16 앞의 가입, 옛 앱)은 시간대로 고른다. */
@@ -62,7 +62,7 @@ export function assertOldEnough(birthDate: string, country: string | null, nowMs
   if (ageOn(birthDate, localDay(nowMs, zone)) < min) throw new ApiError(400, 'underage', `만 ${min}세부터 쓸 수 있어요`, { minAge: min });
 }
 
-/** 한국의 만 19세 미만으로 등록한 계정은 생년월일과 사용 국가를 바꾸지 못한다. */
-export function birthLocked(birthDate: string | null, country: string | null, nowMs: number, zone: string): boolean {
-  return birthDate !== null && country === 'KR' && ageOn(birthDate, localDay(nowMs, zone)) < 19;
+/** 한국의 만 19세 미만으로 등록한 계정은 생년월일과 사용 국가를 바꾸지 못한다. 잠금은 요청 머리말이 아니라 저장한 시간대로 본다. */
+export function birthLocked(birthDate: string | null, country: string | null, nowMs: number, stored: string): boolean {
+  return birthDate !== null && countryOf(country, stored) === 'KR' && ageOn(birthDate, localDay(nowMs, stored)) < 19;
 }
