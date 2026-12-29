@@ -131,11 +131,21 @@ function causeOf(e: unknown): string {
   return c ? `${e.message}: ${c.code ?? c.message ?? String(c)}` : e.message;
 }
 
-/** 알림 종류마다의 데이터를 만든다. 어디로 보낼지는 [send] 가 정한다. */
+/** 알림 종류마다의 데이터를 만든다. 어디로 보낼지는 [transport] 가 정한다. */
 abstract class DataPush implements PushSender {
   constructor(protected readonly db: Db) {}
 
-  protected abstract send(userId: string, taskId: string, dataFor: () => Promise<Record<string, string> | null>, opts?: PushOptions): Promise<void>;
+  protected abstract transport(userId: string, taskId: string, dataFor: () => Promise<Record<string, string> | null>, opts?: PushOptions): Promise<void>;
+
+  /** 「모든 알림」을 끈 사용자에게는 보내지 않는다(명세 16 §10). 떠 있는 진행 중 알림을 지우는 `ended` 는 보낸다. */
+  private send(userId: string, taskId: string, dataFor: () => Promise<Record<string, string> | null>, opts?: PushOptions): Promise<void> {
+    return this.transport(userId, taskId, async () => {
+      const data = await dataFor();
+      if (!data || data.ended) return data;
+      const [u] = await this.db.select({ on: users.notifyAll }).from(users).where(eq(users.id, userId)).limit(1);
+      return u?.on ? data : null;
+    }, opts);
+  }
 
   async sendTaskDone(p: TaskDonePush): Promise<void> {
     await this.send(p.userId, p.taskId, async () => {
@@ -209,7 +219,7 @@ export class FcmPush extends DataPush {
   }
 
   /** 사용자의 토큰 있는 기기마다 보낸다. `dataFor` 가 null 이면 보내지 않는다. */
-  protected async send(userId: string, taskId: string, dataFor: () => Promise<Record<string, string> | null>, { ttlMs }: PushOptions = {}): Promise<void> {
+  protected async transport(userId: string, taskId: string, dataFor: () => Promise<Record<string, string> | null>, { ttlMs }: PushOptions = {}): Promise<void> {
     // FCM HTTP v1 의 `ttl` 은 초 단위 글이다. 0 은 지금 닿지 않으면 버린다.
     const android = { priority: 'HIGH', ...(ttlMs === undefined ? {} : { ttl: `${Math.max(0, Math.floor(ttlMs / 1000))}s` }) };
     try {
@@ -249,7 +259,7 @@ export class SocketPush extends DataPush {
     super(db);
   }
 
-  protected async send(userId: string, taskId: string, dataFor: () => Promise<Record<string, string> | null>): Promise<void> {
+  protected async transport(userId: string, taskId: string, dataFor: () => Promise<Record<string, string> | null>): Promise<void> {
     try {
       const data = await dataFor();
       if (!data) return;

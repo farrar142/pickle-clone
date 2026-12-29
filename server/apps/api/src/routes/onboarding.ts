@@ -36,7 +36,7 @@ export function registerOnboardingRoutes(app: FastifyInstance, ctx: AppContext):
       user: { id: u!.id, name: u!.name, birthDate: u!.birthDate, country: u!.country, birthLocked: birthLocked(u!.birthDate, u!.country, now(), u!.timezone) },
       pickle: p ? { name: p.name, autonomy: p.autonomy, speechStyle: p.speechStyle, readyAt: p.readyAt } : null,
       onboardingStep: u!.onboardingStep,
-      settings: { notifyTaskDone: u!.notifyTaskDone, notifyPeer: u!.notifyPeer },
+      settings: { notifyAll: u!.notifyAll, notifyTaskDone: u!.notifyTaskDone, notifyPeer: u!.notifyPeer },
       feedbackEmail: ctx.config.feedbackEmail ?? null,
     };
   });
