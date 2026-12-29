@@ -1,7 +1,9 @@
 // 대화 차례의 피클끼리 대화(명세 05 §4·§6): 프롬프트에 넣는 연락처·용건, 그리고 `talk_to_contact`·`cancel_errand`·`remember_fact`.
-import { and, asc, eq, gte, inArray, ne } from 'drizzle-orm';
+import { and, asc, eq, gte, inArray, isNull, ne, sql, type AnyColumn } from 'drizzle-orm';
 import type { Redis } from 'ioredis';
 import {
+  ALLOW_THIS_TIME,
+  hitsNever,
   CANCEL_ERRAND,
   factNotice,
   idSuffix,
@@ -15,7 +17,7 @@ import {
   type AgentCall,
   type PromptPeer,
 } from '@pickle/agent';
-import { contacts, facts, peerErrands, peerProposals, peerQuestions, users, type Db } from '@pickle/db';
+import { contacts, facts, neverItems, peerErrands, peerProposals, peerQuestions, tasks, users, type Db } from '@pickle/db';
 import { bumpShareVersion, cancelErrand, openErrand, postMessageTx, publishEnvelope, type OpenRefusal, type PeerDeps } from '@pickle/events';
 import { categoryMinLevel, FACT_TEXT_MAX, isSecretFact } from '@pickle/protocol';
 import { peerNames } from '../base/appointments.js';
@@ -79,6 +81,28 @@ export interface PeerResult extends SettingResult {
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** 「이번 일에만」: 내 용건 하나나 내 작업 하나에 사용자의 말을 덧붙인다(명세 16 §3). */
+async function allow(c: PeerToolContext, call: AgentCall): Promise<PeerResult> {
+  const fail = (text: string): PeerResult => ({ call, ok: false, text });
+  const input = (call.input ?? {}) as { id?: unknown; quote?: unknown };
+  const id = typeof input.id === 'string' && UUID.test(input.id) ? input.id : null;
+  const quote = typeof input.quote === 'string' ? input.quote.trim() : '';
+  if (!id || !quote) return fail('id 는 시스템 프롬프트의 용건·작업 id, quote 는 사용자의 말에서 옮긴 글이다. 고쳐서 다시 부른다.');
+  if (!c.said.includes(quote)) return fail(QUOTE_MISMATCH_TEXT);
+  const never = (await c.db.select({ text: neverItems.text }).from(neverItems).where(eq(neverItems.userId, c.userId))).map((r) => r.text);
+  if (hitsNever(quote, never)) return fail('말하지 않는 것에 있는 내용이라 적지 않았다. 그 부분은 말하지 않고 진행한다고 사용자에게 알린다.');
+  const added = (column: AnyColumn) => sql`concat_ws(E'\\n', ${column}, ${quote}::text)`;
+  const errands = await c.db
+    .update(peerErrands)
+    .set({ allowQuote: added(peerErrands.allowQuote) })
+    .where(and(eq(peerErrands.id, id), eq(peerErrands.requesterId, c.userId), ne(peerErrands.state, 'closed')))
+    .returning({ id: peerErrands.id });
+  const mine = errands.length
+    ? errands
+    : await c.db.update(tasks).set({ allowQuote: added(tasks.allowQuote) }).where(and(eq(tasks.id, id), eq(tasks.userId, c.userId), isNull(tasks.peerErrandId))).returning({ id: tasks.id });
+  return mine.length ? { call, ok: true, text: '이 일에만 말해도 되는 것으로 적었다. 저장한 공개 범위와 당부는 그대로다.' } : fail('그런 용건·작업이 없다. 적었다고 말하지 않는다.');
+}
 
 const NO_RECIPIENT_TEXT = 'quote 나 받는 사람이 사용자의 말에서 확인되지 않아 보내지 않았다. 사용자에게 누구에게 무엇을 물을지 되묻는다.';
 
@@ -175,6 +199,7 @@ export async function runPeerTools(c: PeerToolContext, calls: AgentCall[]): Prom
     else if (call.name === CANCEL_ERRAND) out.push(await cancel(c, call));
     else if (call.name === REMEMBER_FACT) out.push(await remember(c, call));
     else if (call.name === OFFER_INVITE) out.push(offerInvite(call));
+    else if (call.name === ALLOW_THIS_TIME) out.push(await allow(c, call));
   }
   return out;
 }

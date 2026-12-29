@@ -1,8 +1,8 @@
 // 연락처 ID·조회·추가·단계·차단·추가 대화·말하지 않는 것(명세 05 §11). #420
 import { randomInt } from 'node:crypto';
-import { and, asc, count, desc, eq, inArray, isNull, ne, notExists, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, inArray, isNull, ne, notExists, or, sql } from 'drizzle-orm';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import { blocks, contacts, neverItems, peerErrands, peerMessages, pickles, users, type DbExecutor } from '@pickle/db';
+import { blocks, contacts, invites, neverItems, peerErrands, peerMessages, pickles, users, type DbExecutor } from '@pickle/db';
 import { bumpShareVersion, lockPeerPair, onConnected, onDisconnected, publishEvent, runPeer, type ContactFinder } from '@pickle/events';
 import {
   CONTACT_LEVELS,
@@ -213,7 +213,14 @@ export function registerContactRoutes(app: FastifyInstance, ctx: AppContext): vo
       await lockPeerPair(w.tx, userId, peerId);
       // 다시 추가하는 것은 차단을 푸는 것이다.
       await w.tx.delete(blocks).where(and(eq(blocks.userId, userId), eq(blocks.peerUserId, peerId)));
-      const [inserted] = await w.tx.insert(contacts).values({ userId, peerUserId: peerId, alias }).onConflictDoNothing().returning(contactCols);
+      // 초대 링크로 이어진 둘이면 내 기본 공개 범위로 넣는다(명세 16 §8).
+      const [linked] = await w.tx
+        .select({ level: users.inviteLevel })
+        .from(users)
+        .innerJoin(invites, or(and(eq(invites.inviterUserId, userId), eq(invites.usedBy, peerId)), and(eq(invites.inviterUserId, peerId), eq(invites.usedBy, userId))))
+        .where(eq(users.id, userId))
+        .limit(1);
+      const [inserted] = await w.tx.insert(contacts).values({ userId, peerUserId: peerId, alias, ...(linked ? { level: linked.level } : {}) }).onConflictDoNothing().returning(contactCols);
       if (inserted) {
         await onConnected(w, userId, peerId);
         w.after(() => changed(userId));

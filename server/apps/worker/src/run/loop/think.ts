@@ -1,7 +1,7 @@
 /** 생각: 그 사이 온 사용자의 말을 받고 모델을 한 번 부른다. */
 import { eq } from 'drizzle-orm';
-import { pickles, users } from '@pickle/db';
-import { buildSystemPrompt, computerToolSet, declineToolSet, pcToolSet, permissionToolSet, screenToolSet, takeoverToolSet, usePcToolSet, vaultToolSet, withoutInternalMarks } from '@pickle/agent';
+import { neverItems, pickles, tasks, users } from '@pickle/db';
+import { buildSystemPrompt, computerToolSet, declineToolSet, hitsNever, pcToolSet, permissionToolSet, screenToolSet, takeoverToolSet, usePcToolSet, vaultToolSet, withoutInternalMarks } from '@pickle/agent';
 import { waitNonePending } from '@pickle/events';
 import { sealTask, takeInterrupt } from '@pickle/core/task/interrupt.js';
 import { promptState } from '@pickle/core/chat/promptState.js';
@@ -30,7 +30,10 @@ async function systemNow(d: Desk): Promise<string> {
   await markTask(db, taskId, joinMarks(marks, feature.marks));
   const appointments = await confirmedAppointments(db, userId, d.now(), d.handoff?.appointments ?? []);
   if (pcMode) d.pcTabs = await pcTabsOf(db, deps.pc!, userId, taskId);
-  return buildSystemPrompt({ appointments, userName: u?.name ?? '사용자', pickleName, computer: true, autonomy, rules, records, addresses, waiting, connected: feature.connected, guides: feature.guides, ...(task.fromCallId ? { fromCall: true } : {}), ...(pcMode ? { pc: true, pcTabs: d.pcTabs, ...(screen ? { screen } : {}) } : {}), ...(deps.live && !pcMode ? { takeover: true } : {}), ...(vault ? { vault: { secrets: await vaultSecrets(db, userId) } } : {}) });
+  const [own] = await db.select({ allowQuote: tasks.allowQuote }).from(tasks).where(eq(tasks.id, taskId));
+  const never = own?.allowQuote ? (await db.select({ text: neverItems.text }).from(neverItems).where(eq(neverItems.userId, userId))).map((r) => r.text) : [];
+  const allowQuote = own?.allowQuote?.split('\n').filter((line) => !hitsNever(line, never)).join(' ');
+  return buildSystemPrompt({ ...(allowQuote ? { allowQuote } : {}), appointments, userName: u?.name ?? '사용자', pickleName, computer: true, autonomy, rules, records, addresses, waiting, connected: feature.connected, guides: feature.guides, ...(task.fromCallId ? { fromCall: true } : {}), ...(pcMode ? { pc: true, pcTabs: d.pcTabs, ...(screen ? { screen } : {}) } : {}), ...(deps.live && !pcMode ? { takeover: true } : {}), ...(vault ? { vault: { secrets: await vaultSecrets(db, userId) } } : {}) });
 }
 
 const toolsNow = (d: Desk) =>
