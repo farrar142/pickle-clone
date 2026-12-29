@@ -412,6 +412,8 @@ export const artifacts = pgTable(
     extractedKey: text('extracted_key'),
     /** 저장해 둔 뽑은 글의 크기. 사용자 용량에 센다(명세 15 §3.2). */
     extractedBytes: bigint('extracted_bytes', { mode: 'number' }).notNull().default(0),
+    /** 문제 신고에 붙인 스크린샷·녹화(명세 16 §10). 말에 붙지 않아도 지우지 않는다. */
+    reportId: uuid('report_id').references(() => reports.id, { onDelete: 'set null' }),
     createdAt: createdAt(),
   },
   (t) => [
