@@ -12,9 +12,6 @@ const UNBUILT = [
   'GET /v1/attachments/x/thumbnail',
   'DELETE /v1/artifacts/x',
 
-  // D
-  'POST /v1/dictation/session',
-  'POST /v1/dictation',
 
   // C
   'POST /v1/device-requests/x',

@@ -4,7 +4,7 @@ import type { FastifyInstance } from 'fastify';
 import type { WebSocket } from 'ws';
 import { events, messages, sessions, users } from '@pickle/db';
 import { answerOffer, changeAutonomyTx, clearPending, currentStatus, markPending, postMessage, publishEnvelope, waitNonePending, type Envelope, type OfferChoice } from '@pickle/events';
-import { AUTONOMY_OPTIONS, isValidWireMessage, type AutonomyLevel, type ChoiceBody } from '@pickle/protocol';
+import { AUTONOMY_OPTIONS, isValidWireMessage, type AutonomyLevel, type ChoiceBody, dictatedSpans } from '@pickle/protocol';
 import type { AppContext } from '../app.js';
 import { requireAuth } from '../auth.js';
 import { answerPermission } from '../permission.js';
@@ -135,12 +135,14 @@ export function registerWsRoutes(app: FastifyInstance, ctx: AppContext): void {
       if (msg.type === 'message.send') {
         // 첨부는 아직 받지 않는다(명세 15 A1). 글만 보낸 것처럼 처리하지 않는다.
         if ('attachments' in msg.payload) return closeSocket(1008, 'attachments not supported');
-        const text = String(msg.payload.text ?? '').trim();
+        const raw = String(msg.payload.text ?? '');
+        const text = raw.trim();
         if (!text || text.length > MAX_TEXT) return closeSocket(1008, 'invalid text');
         const clientId = msg.payload.clientId!;
         if (!UUID.test(clientId)) return closeSocket(1008, 'invalid clientId');
         const reject = (code: string) => s.send(JSON.stringify({ type: 'error', ts: new Date(now()).toISOString(), payload: { code, clientId } }));
-        const sent = await sendUserMessage(ctx, userId, { text }, clientId);
+        const dictated = dictatedSpans(msg.payload.dictated, text, raw.length - raw.trimStart().length);
+        const sent = await sendUserMessage(ctx, userId, { text, ...(dictated.length ? { dictated } : {}) }, clientId);
         if (!sent.ok) return reject(sent.code);
         // 같은 clientId 의 재전송은 같은 ack.
         s.send(JSON.stringify({ type: 'message.ack', ts: new Date(now()).toISOString(), payload: { clientId, messageId: sent.messageId } }));

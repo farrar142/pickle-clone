@@ -1,3 +1,4 @@
+import type { DictatedSpan } from '@pickle/protocol';
 import { eq } from 'drizzle-orm';
 import { users } from '@pickle/db';
 import { markPending, postMessage } from '@pickle/events';
@@ -12,7 +13,7 @@ export type SentMessage =
   | { ok: true; messageId: string; enqueue: () => Promise<void> };
 
 /** 사용자의 말 하나를 저장한다: `message.send` 와 둘러보기 「시작하기」가 함께 쓴다. */
-export async function sendUserMessage(ctx: AppContext, userId: string, body: { text: string; fromExplore?: true }, clientId: string): Promise<SentMessage> {
+export async function sendUserMessage(ctx: AppContext, userId: string, body: { text: string; fromExplore?: true; dictated?: DictatedSpan[] }, clientId: string): Promise<SentMessage> {
   const { db, redis, now } = ctx;
   const [u] = await db.select({ step: users.onboardingStep }).from(users).where(eq(users.id, userId)).limit(1);
   if (!u || !CHAT_STEPS.has(u.step)) return { ok: false, code: 'onboarding_required' };

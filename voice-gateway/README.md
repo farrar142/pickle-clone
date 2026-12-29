@@ -105,7 +105,7 @@ launchctl bootout "gui/$(id -u)/app.pickleclone.voice"
 
 ## API
 
-모든 요청에 `Authorization: Bearer <VOICE_API_TOKEN>`. `session` 은 통화 id(`[A-Za-z0-9_:-]`, 64자)다. 같은 `session` 의 인식 연결과 합성 요청은 자리 하나를 같이 쓰고, `session` 수가 `VOICE_MAX_SESSIONS` 를 넘으면 429 다.
+모든 요청에 `Authorization: Bearer <VOICE_API_TOKEN>`. `session` 은 통화 id(`[A-Za-z0-9_:-]`, 64자)다. 같은 `session` 의 인식 연결과 합성 요청은 자리 하나를 같이 쓰고, `session` 수가 `VOICE_MAX_SESSIONS` 를 넘으면 429 다. 받아쓰기는 `session` 이 `dict:` 로 시작하고 동시에 2개까지다.
 
 | 경로 | 요청 | 응답 |
 |---|---|---|
