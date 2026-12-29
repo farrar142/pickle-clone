@@ -191,6 +191,10 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
     const last = transcript.at(-1);
     if (before && last?.speaker === 'other' && last.text === before) transcript.splice(-1, 0, { speaker, text });
     else transcript.push({ speaker, text });
+    save(speaker, text);
+  };
+  /** 기록 화면에 남기는 한 줄. 모델이 읽는 대화에는 넣지 않는다. */
+  const save = (speaker: 'pickle' | 'other', text: string): void => {
     const n = ++seq;
     writes = writes
       .then(async () => {
@@ -682,13 +686,16 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
   const suspicious = (u: Utterance) => hasAnnounceMarker(u.text) || u.voicedMs > REAL_TIMING.longSpeechMs;
 
   async function press(calls: Calls, keys: { run: string; all: string }): Promise<void> {
+    let sent = '';
     for (const c of calls.filter((c) => c.name === SEND_DTMF)) {
       const digit = String((c.input as { digit?: unknown }).digit ?? '');
       if (!canPress({ digit, ...keys, withheld: withheldNumber })) continue;
       keys.run += digit;
       keys.all += digit;
       await line!.sendDtmf?.(digit);
+      sent += digit;
     }
+    if (sent) save('pickle', `(${sent}번 누름)`);
   }
   const pressed = { run: '', all: '' };
 

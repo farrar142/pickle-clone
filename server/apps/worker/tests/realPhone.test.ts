@@ -7,6 +7,7 @@ import { loadCallSettings, PHONE_NIGHT_CARD_TEXT, PHONE_NOT_CONNECTED_TEXT } fro
 import { StubVoiceGateway } from '@pickle/voice/testing';
 import type { FeatureDeps } from '../src/feature.js';
 import { MODE_CHANGED_TEXT, phoneFeature } from '../src/voice/phoneFeature.js';
+import { ASKING_PUSH_BODY } from '../src/voice/phoneResult.js';
 import { createEnv, newSettingUser, type Env } from './helpers.js';
 
 const env = {
@@ -74,6 +75,18 @@ describe('실제 전화 걸기', () => {
     expect(await settlePhoneUsage(e.t.db, { callId: made.callId!, answeredSeconds: 61, now: clock })).toBe(true);
     expect(await settlePhoneUsage(e.t.db, { callId: made.callId!, answeredSeconds: 300, now: clock })).toBe(false);
     expect(await usage()).toMatchObject([{ billedMinutes: 2 }]);
+
+    const live = { type: 'phone_live', phoneCallId: p.id, title: '전화 대행' };
+    expect(pushed).toEqual([{ ...live, body: '치과에 전화하고 있어요' }]);
+    // 주인에게 묻는 동안의 알림은 소리 나는 `phone` 이다.
+    await e.t.db.update(phoneCalls).set({ status: 'waiting_owner' }).where(eq(phoneCalls.id, p.id));
+    await job(p);
+    expect(pushed.at(-1)).toMatchObject({ type: 'phone', phoneCallId: p.id, body: ASKING_PUSH_BODY });
+    // 끝나면 진행 중 알림부터 지운다.
+    pushed.length = 0;
+    await e.t.db.update(phoneCalls).set({ status: 'cancelled' }).where(eq(phoneCalls.id, p.id));
+    await job(p);
+    expect(pushed).toEqual([{ type: 'phone_live', phoneCallId: p.id, title: '', ended: '1' }]);
   });
 
   it('두 통이 같이 걸려도 월 분을 넘게 잡지 않고, 정산을 기다려 건다', async () => {
@@ -93,6 +106,7 @@ describe('실제 전화 걸기', () => {
 
     await e.t.db.delete(phoneUsage);
     await spent(11, false);
+    pushed.length = 0;
     const waiting = await phone();
     await job(waiting);
     await feature.sweep!(deps);

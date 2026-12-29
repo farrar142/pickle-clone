@@ -49,6 +49,7 @@ import app.pickleclone.designsystem.PickleField
 import app.pickleclone.designsystem.PickleTheme
 import app.pickleclone.designsystem.Progress
 import app.pickleclone.designsystem.Text
+import app.pickleclone.protocol.ApiErrorBody
 import app.pickleclone.protocol.ApiResult
 import app.pickleclone.protocol.ChatItem
 import app.pickleclone.protocol.PhoneCall
@@ -119,6 +120,7 @@ import org.jetbrains.compose.resources.stringResource
 import org.jetbrains.compose.resources.StringResource
 
 private const val TITLE_MAX = 40
+private const val BLOCKED_NUMBER = "blocked_number"
 
 /** 결과 말풍선의 「대화 보기」가 그 전화 기록을 연다. null 이면 단추가 없다. */
 val LocalOpenPhoneRecord = compositionLocalOf<((String) -> Unit)?> { null }
@@ -246,6 +248,8 @@ fun PhoneRecordScreen(id: String, onBack: () -> Unit) {
     var version by remember(id) { mutableIntStateOf(0) }
     var busy by remember(id) { mutableStateOf(false) }
     var redialed by remember(id) { mutableStateOf(false) }
+    // 「다시 걸기」를 거절하며 서버가 준 까닭.
+    var refused by remember(id) { mutableStateOf<ApiErrorBody?>(null) }
     var renaming by rememberSaveable(id) { mutableStateOf<String?>(null) }
     var deleting by rememberSaveable(id) { mutableStateOf(false) }
     ReloadOnPhoneEvents(server, id, version) {
@@ -263,12 +267,19 @@ fun PhoneRecordScreen(id: String, onBack: () -> Unit) {
             is ApiResult.NetworkError -> failure = Res.string.phone_records_failed
         }
     }
-    fun run(then: () -> Unit = { version++ }, call: suspend (String) -> ApiResult<Unit>) {
+    fun run(then: () -> Unit = { version++ }, onRefused: ((ApiErrorBody) -> Unit)? = null, call: suspend (String) -> ApiResult<Unit>) {
         if (busy) return
         busy = true
         actionFailed = false
+        refused = null
         scope.launch {
-            if (server.sessions.authorized { call(it) } is ApiResult.Ok) then() else actionFailed = true
+            val result = server.sessions.authorized { call(it) }
+            val error = (result as? ApiResult.Failure)?.error?.takeIf { it.message.isNotBlank() }
+            when {
+                result is ApiResult.Ok -> then()
+                onRefused != null && error != null -> onRefused(error)
+                else -> actionFailed = true
+            }
             busy = false
         }
     }
@@ -316,12 +327,16 @@ fun PhoneRecordScreen(id: String, onBack: () -> Unit) {
                 }
             }
             if (actionFailed) ErrorBox(stringResource(Res.string.phone_request_failed), side)
+            val blocked = detail?.redialBlocked ?: refused?.takeIf { it.code == BLOCKED_NUMBER }?.message
+            (blocked ?: refused?.message)?.let { ErrorBox(it, side) }
             if (redialed) Text(stringResource(Res.string.phone_redialed), side, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             // 대화 자리를 넓게 두려고 한 줄에 모은다(큰 글씨에서만 넘어간다).
             FlowRow(Modifier.fillMaxWidth().padding(horizontal = PickleTheme.spacing.xs), horizontalArrangement = Arrangement.SpaceEvenly) {
                 PhoneStopButton(call.status, !busy) { run { server.api.endPhoneCall(it, id) } }
-                if (!call.inbound && call.status in REDIALABLE) PickleButton(stringResource(Res.string.phone_redial), { run(then = { redialed = true }) { server.api.redialPhoneCall(it, id) } }, kind = ButtonKind.Text, enabled = !busy && !redialed)
+                if (!call.inbound && call.status in REDIALABLE && blocked == null) {
+                    PickleButton(stringResource(Res.string.phone_redial), { run(then = { redialed = true }, onRefused = { refused = it }) { server.api.redialPhoneCall(it, id) } }, kind = ButtonKind.Text, enabled = !busy && !redialed)
+                }
                 if (!call.inbound) {
                     PickleButton(stringResource(Res.string.phone_rename), { renaming = call.name }, kind = ButtonKind.Text, enabled = !busy)
                     PickleButton(
