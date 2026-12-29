@@ -20,7 +20,7 @@ export const bridgeProvider: ProviderFactory = (env, deps) => {
   if (!url || !token || userIds.size === 0) return null;
   const anthropic = createAnthropic({ baseURL: `${url}/v1`, apiKey: token, fetch: recordingFetch(deps.fetch ?? globalThis.fetch) });
   const models = { main: (env.MODEL_MAIN ?? '').trim() || DEFAULT_MODEL_MAIN, light: (env.MODEL_LIGHT ?? '').trim() || DEFAULT_MODEL_LIGHT };
-  return { name: 'bridge', onlyServed: true, images: true, serves: (userId) => userIds.has(userId), model: (role) => anthropic(models[role]), limits: LIMITS };
+  return { name: 'bridge', onlyServed: true, images: true, documents: true, serves: (userId) => userIds.has(userId), model: (role) => anthropic(models[role]), limits: LIMITS };
 };
 
 export interface StagingModelChoices {
@@ -49,6 +49,7 @@ export function stagingBridgeProvider(env: NodeJS.ProcessEnv, choices: StagingMo
     name: 'bridge',
     onlyServed: true,
     images: true,
+    documents: true,
     serves: (userId) => choices.choice(userId) !== undefined,
     model: (_role, userId) => {
       const choice = userId === undefined ? undefined : choices.choice(userId);
