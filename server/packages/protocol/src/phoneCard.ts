@@ -36,7 +36,15 @@ export interface PhoneRealCallCardState {
   approveLabel: string;
   status: PendingActionState;
   statusText: string | null;
+  /** 「내 번호」 스위치의 처음 값. */
+  shareDefault: boolean;
+  /** 스위치를 꺼 두었을 때 옆에 보이는 말. 확정할 것이 없는 전화는 null. */
+  shareHint: string | null;
 }
+
+/** 「내 번호를 알려 줘도 돼요」의 기본값. 바꿀 곳은 여기 하나다. */
+export const PHONE_SHARE_NUMBER_DEFAULT = false;
+export const PHONE_SHARE_OFF_HINT = '꺼 두면 가게가 연락할 수 없어요';
 
 /** 승인 요청(`POST /v1/actions/{id}/approve`)의 실제 전화 본문. */
 export interface PhoneApproveRequest {
@@ -99,12 +107,23 @@ const DECLINED_TEXT: Partial<Record<PhoneCallKind, string>> = { book: '그날은
 /** 상대가 분명히 안 된다고 한 예약·변경·취소. 아니면 빈 글. */
 export const realPhoneDeclinedText = (kind: PhoneCallKind | null, r: PhoneResult): string => (r.outcome === 'not_done' && r.agreed === 'no' && kind ? (DECLINED_TEXT[kind] ?? '') : '');
 
-/** 상대가 끊은 통화와 묻는 통화에서 남긴 상대의 말. 없으면 빈 글. */
-export const realPhoneHeardText = (result: PhoneResult): string => ((result.endedBy === 'other' || result.answer !== undefined) && result.heard ? `상대: 「${result.heard}」` : '');
+/** 결과에 남긴 상대의 말. 다시 연락해 달라는 말이 대답에 없으면 줄을 더한다. 없으면 빈 글. */
+export const realPhoneHeardText = (result: PhoneResult): string =>
+  [result.heard, result.callback && !result.heard?.includes(result.callback) ? result.callback : '']
+    .filter(Boolean)
+    .map((words) => `상대: 「${words}」`)
+    .join('\n');
+
+export const NUMBER_ASKED_TEXT = '가게가 연락받을 번호를 물었어요';
+/** 확정 문장까지 못 가고 끊긴 예약류에 붙는다. */
+export const NOT_CONFIRMED_TEXT = '확정 안 됨';
+/** 상대에게 확정할 것이 있는 통화. */
+export const isBookingKind = (kind: PhoneCallKind | null): boolean => kind === 'book' || kind === 'change' || kind === 'cancel';
 
 /** 끝난 실제 전화의 결과 한 줄(명세 14 §11). */
 export function realPhoneResultText(kind: PhoneCallKind | null, result: PhoneResult): string {
   if (result.unanswered) return '답을 못 들었어요';
+  if (result.numberAsked) return NUMBER_ASKED_TEXT;
   if ((result.outcome === 'done' || result.outcome === 'not_done') && realPhoneAnswerText(kind, result)) {
     // 상대의 말을 함께 보이면 고른 값은 덧붙이지 않는다.
     return result.heard ? AGREED_TEXT.ask : `${AGREED_TEXT.ask} · ${realPhoneAnswerText(kind, result)}`;
@@ -118,9 +137,10 @@ export function realPhoneResultText(kind: PhoneCallKind | null, result: PhoneRes
       return realPhoneDeclinedText(kind, result) || unfinished;
     case 'needs_owner':
       return '직접 확인이 필요해요';
-    case 'cut':
-      if (result.endedBy !== 'other') return '중간에 끊겼어요';
-      return result.early ? '상대가 바로 끊었어요' : '상대가 먼저 끊었어요';
+    case 'cut': {
+      const cut = result.endedBy !== 'other' ? '중간에 끊겼어요' : result.early ? '상대가 바로 끊었어요' : '상대가 먼저 끊었어요';
+      return isBookingKind(kind) ? `${cut} · ${NOT_CONFIRMED_TEXT}` : cut;
+    }
     case 'refused':
       return 'AI 전화를 원하지 않아 끊었어요';
     case 'identity_required':
@@ -143,7 +163,8 @@ export function phoneResultLabel(p: { kind: PhoneCallKind | null; status: PhoneC
   if (p.status === 'cancelled') return '취소';
   if (p.status === 'failed') return p.answered ? '중간에 끊김' : null;
   if (p.status !== 'completed' || !p.result) return null;
-  const { outcome, agreed } = p.result;
+  const { outcome, agreed, numberAsked } = p.result;
+  if (numberAsked) return '확정 못 함';
   if (outcome === 'voicemail') return '음성사서함';
   if (outcome === 'refused') return '거절';
   if (outcome === 'cut' || outcome === 'no_speech') return '중간에 끊김';

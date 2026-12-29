@@ -86,3 +86,27 @@ describe('0010 상태에서 올리기', () => {
     }
   });
 });
+
+describe('0041 상태에서 올리기', () => {
+  it('걸어 온 전화에서 다시 걸지 말라고 한 번호는 차단 목록으로 간다', async () => {
+    const t = await createTestDb({ migrate: false });
+    const old = await mkdtemp(join(tmpdir(), 'drizzle-0041-'));
+    try {
+      await cp(migrationsFolder, old, { recursive: true });
+      const journal = join(old, 'meta', '_journal.json');
+      const j = JSON.parse(await readFile(journal, 'utf8')) as { entries: Array<{ idx: number }> };
+      await writeFile(journal, JSON.stringify({ ...j, entries: j.entries.filter((e) => e.idx <= 41) }));
+      await migrate(t.db, { migrationsFolder: old });
+      await t.pool.query(`
+        WITH i AS (INSERT INTO phone_inbound (sip_call_id, started_at, refused) VALUES ('a', now(), true), ('b', now(), false), ('c', now(), true) RETURNING id, sip_call_id)
+        INSERT INTO phone_usage (call_id, number_hash, direction, period_start, reserved_minutes)
+        SELECT id, CASE sip_call_id WHEN 'b' THEN 'ok' ELSE 'refused' END, 'inbound', now(), 1 FROM i`);
+      await runMigrations(t.db);
+      const { rows } = await t.pool.query(`SELECT number_hash, evidence FROM phone_blocks`);
+      expect(rows).toEqual([{ number_hash: 'refused', evidence: null }]);
+    } finally {
+      await rm(old, { recursive: true, force: true });
+      await t.drop();
+    }
+  });
+});

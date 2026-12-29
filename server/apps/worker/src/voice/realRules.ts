@@ -1,5 +1,5 @@
 // 실제 전화의 서버 판정(명세 14 §8): 말의 표지, 확정 허용 범위, 되읽기 문장, 누를 수 있는 번호, 결과. 순수 함수만 둔다.
-import { DEFAULT_TIME_ZONE, hasTimeTerm, maskCardNumbers, phoneTimeTerm, phoneWhen, termsOn, type PhoneAgreed, type PhoneCallKind, type PhoneOutcome, type PhoneResult, type PhoneTerms, wallTime } from '@pickle/protocol';
+import { maskNumberLike, DEFAULT_TIME_ZONE, hasTimeTerm, maskCardNumbers, phoneTimeTerm, phoneWhen, termsOn, type PhoneAgreed, type PhoneCallKind, type PhoneOutcome, type PhoneResult, type PhoneTerms, wallTime } from '@pickle/protocol';
 
 export const REAL_TIMING = {
   /** 받은 뒤 상대의 말이 이 안에 없으면 첫 문장만 말한다. */
@@ -452,4 +452,23 @@ export class Confirmation {
   get confirmed(): ConfirmValues | null {
     return this.yes ? this.values : null;
   }
+}
+
+/** 상대가 주인의 연락처를 물었다. 예약 번호처럼 우리에게 알려 주는 번호는 아니다. */
+export const asksForNumber = (heard: string): boolean => /연락처|전화 ?번호|(핸드폰|휴대폰) ?번호|연락 ?(받으실|주실|드릴) 번호|번호(를)? ?(하나 )?(좀 )?(남겨|불러)/.test(heard);
+
+/** 「다시 전화 주세요」. 상대가 걸겠다는 말과 고맙다는 인사는 아니다. */
+const CALL_BACK = /(전화|연락)(을|를)? ?(좀 )?(다시 )?(한 ?번 )?(더 )?(해 ?)?(주세요|주실|주시겠|주시길|주시면|주셔야|줘요|줘$|달라|부탁)|다시 (전화 |연락 )?(걸어|해) ?(주|달|줘)/;
+const ASKED_WHEN = /언제.{0,12}(전화|연락|걸)/;
+const CALLBACK_MAX = 200;
+
+/** 다시 연락해 달라는 상대의 말과, 언제 다시 걸지 물은 데 대한 답. 번호 꼴은 가린다. 없으면 빈 글. */
+export function callbackWords(said: ReadonlyArray<{ speaker: string; text: string }>): string {
+  let asked = false;
+  const words: string[] = [];
+  for (const l of said) {
+    if (l.speaker === 'pickle') asked = ASKED_WHEN.test(l.text);
+    else if (asked || CALL_BACK.test(l.text)) words.push(maskNumberLike(l.text.trim()));
+  }
+  return [...words.join(' ')].slice(0, CALLBACK_MAX).join('');
 }

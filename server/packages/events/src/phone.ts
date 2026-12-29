@@ -3,6 +3,9 @@ import { and, asc, count, eq, gt, gte, inArray, isNull, sql } from 'drizzle-orm'
 import { inboundRefused } from './phoneInbound.js';
 import { cards, pendingActions, phoneCalls, phoneQuestions, users, type DbExecutor } from '@pickle/db';
 import {
+  isBookingKind,
+  PHONE_SHARE_NUMBER_DEFAULT,
+  PHONE_SHARE_OFF_HINT,
   CALL_LIMITS,
   DEFAULT_TIME_ZONE,
   formatPhoneNumber,
@@ -181,6 +184,8 @@ export async function insertRealPhoneCallCard(tx: DbExecutor, o: { userId: strin
     approveLabel: PHONE_APPROVE_LABELS[when],
     status: 'open',
     statusText: null,
+    shareDefault: PHONE_SHARE_NUMBER_DEFAULT,
+    shareHint: isBookingKind(call.kind) ? PHONE_SHARE_OFF_HINT : null,
   };
   return (await insertCard(tx, { userId: o.userId, actionId: action!.id, bundleRef: PHONE_REAL_CALL_CARD_REF, state })).envs;
 }
@@ -317,15 +322,16 @@ const withoutClock = (purpose: string): string => purpose.replace(CLOCK, ' ').re
  */
 export async function insertPhoneRedial(
   tx: DbExecutor,
-  o: { userId: string; phone: typeof phoneCalls.$inferSelect; answer: string; proposed?: PhoneTerms; at: Date },
+  o: { userId: string; phone: typeof phoneCalls.$inferSelect; answer?: string; proposed?: PhoneTerms; warning?: string; at: Date },
 ): Promise<{ phoneCallId: string; envs: Envelope[] }> {
   const { phone } = o;
   // 앞의 답으로 올린 카드가 있으면 그 값에 이번 답을 얹는다.
   const closed = await closeSamePhoneCards(tx, { userId: o.userId, phone: { ...phone, practice: false }, now: o.at });
   const base = closed.previous ?? phone;
   const disclose = base.disclose as string[];
-  const added = [...maskNumberLike(o.answer)].slice(0, DISCLOSE_ITEM_MAX).join('');
-  const carried = !o.proposed && !asksForSecret(o.answer) && !isSecretFact(o.answer);
+  const answer = o.answer ?? '';
+  const added = [...maskNumberLike(answer)].slice(0, DISCLOSE_ITEM_MAX).join('');
+  const carried = !!answer && !o.proposed && !asksForSecret(answer) && !isSecretFact(answer);
   const [again] = await tx
     .insert(phoneCalls)
     .values({
@@ -350,7 +356,7 @@ export async function insertPhoneRedial(
       createdAt: o.at,
     })
     .returning({ id: phoneCalls.id });
-  return { phoneCallId: again!.id, envs: [...closed.envs, ...(await insertRealPhoneCallCard(tx, { userId: o.userId, phoneCallId: again!.id, now: o.at }))] };
+  return { phoneCallId: again!.id, envs: [...closed.envs, ...(await insertRealPhoneCallCard(tx, { userId: o.userId, phoneCallId: again!.id, now: o.at, warning: o.warning }))] };
 }
 
 /** 「걸기」를 누를 수 있는 전화 카드가 있는가. */

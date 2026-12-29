@@ -83,7 +83,7 @@ class PhoneRealTest {
     private val state = Json.parseToJsonElement(
         """{"actionId":"a1","version":0,"title":"전화 걸기","name":"바른치과","number":"02-1234-5678","sourceTitle":"바른치과 안내","sourceUrl":"https://example.com/dental",
         "rows":[{"label":"용건","value":"예약 · 검진"},{"label":"확정해도 되는 것","value":"3월 7일 (토) 오후 3시 · 2명"},{"label":"알려 줄 것","value":"이름"}],
-        "warning":null,"when":"now","approveLabel":"걸기","status":"open","statusText":null}""",
+        "warning":null,"when":"now","approveLabel":"걸기","status":"open","statusText":null,"shareDefault":false,"shareHint":"꺼 두면 가게가 연락할 수 없어요"}""",
     ).jsonObject.toValue()
 
     private fun show(content: @Composable () -> Unit) = rule.setContent {
@@ -155,8 +155,10 @@ class PhoneRealTest {
         server.on("PUT", "/v1/me/phone", """{"number":"010-1234-5678"}""")
         server.on("POST", "/v1/actions/a1/approve", "{}")
         card()
+        await("꺼 두면 가게가 연락할 수 없어요")
         rule.onNodeWithText("내 번호를 알려 줘도 돼요").performScrollTo().performClick()
         await("저장")
+        rule.onNodeWithText("꺼 두면 가게가 연락할 수 없어요").assertDoesNotExist()
         rule.onNodeWithText("걸기").assertIsNotEnabled()
         rule.onNodeWithText("번호를 저장하면 걸 수 있어요").assertExists()
         rule.onNode(hasSetTextAction()).performScrollTo().performTextInput("01012345678")
