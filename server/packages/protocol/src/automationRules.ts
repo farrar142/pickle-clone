@@ -9,7 +9,11 @@ export function nextCycleAt(trigger: CycleTrigger, timeZone: string, after: Date
   if (trigger.every === 'hours') {
     const step = trigger.hours * HOUR;
     const passed = Math.floor((after.getTime() - from.getTime()) / step);
-    return new Date(from.getTime() + (Math.max(0, passed) + 1) * step);
+    let next = from.getTime() + (Math.max(0, passed) + 1) * step;
+    const skipped = new Set(trigger.exceptDays);
+    // 일주일을 넘겨 찾지 않는다(모든 요일을 뺀 값은 받지 않는다).
+    for (let n = 0; n < (7 * 24) / trigger.hours && skipped.has(wallTime(new Date(next), timeZone).getUTCDay()); n++) next += step;
+    return new Date(next);
   }
   let at = after;
   for (;;) {
@@ -39,6 +43,17 @@ const WHEN_IN_TEXT = /(?:평일|매일)(?:마다)?|(?:\d{1,2}|한|두|세|네) ?
 /** 반복·날짜·시각을 말한 조각. 바로 뒤에 때를 따로 적는 이름에서 뺀다. */
 const DATE_IN_TEXT = /(?:오늘|내일|모레)(?!의)|(?:매주|이번 ?주|다음 ?주)(?: ?[월화수목금토일]요일)?(?:마다|에)?|[월화수목금토일]요일(?:마다|에)|(?:매월|매달) ?\d{1,2}일(?:마다|에)?|\d{1,2}월 ?\d{1,2}일(?:에)?|(?:딱 )?(?:한|1) ?번(?:만)?/g;
 
+/** 「주말 빼고」「화요일이랑 목요일은 제외」. 요일을 뺀 주기의 이름에서 뺀다. */
+const DAY_SKIP = /(?:(?:주말|[월화수목금토일]요일)(?:이랑|하고|과|와|랑|,|·)? ?)+(?:에는|엔|은|는)? ?(?:빼고|제외(?:하고|한)?|말고)(?:는)?/g;
+const hasSkippedDays = (t: AutomationTrigger | undefined): boolean => t?.type === 'cycle' && t.every === 'hours' && !!t.exceptDays?.length;
+const withoutSkippedDays = (text: string, t: AutomationTrigger | undefined): string => (hasSkippedDays(t) ? text.replace(DAY_SKIP, ' ').replace(/(?:평일|주말)(?:에)?만 ?/g, ' ').replace(/\s+/g, ' ').trim() : text);
+
+/** 「주말」「화·목」. 월요일부터 적는다. */
+function daysText(days: readonly number[]): string {
+  const sorted = [...days].sort((a, b) => ((a + 6) % 7) - ((b + 6) % 7));
+  return sorted.join() === '6,0' ? '주말' : sorted.map((d) => '일월화수목금토'[d]).join('·');
+}
+
 /** 때를 뺀 할 일. 다 빠지면 받은 글 그대로다. */
 export function withoutWhen(instruction: string): string {
   const what = instruction.replace(DATE_IN_TEXT, ' ').replace(WHEN_IN_TEXT, ' ').replace(/\s+/g, ' ').trim();
@@ -54,7 +69,8 @@ const NEGATIONS = ['빼고', '제외', '말고', '않'];
 /**
  * 모델이 낸 이름. 보이는 데만 쓴다. 길거나 여러 줄이거나 주소가 있거나, 할 일에 없는 말(없는 조건)을 붙였으면 쓰지 않는다.
  */
-export function spokenTitle(title: unknown, instruction: string): string | undefined {
+export function spokenTitle(title: unknown, asked: string, trigger?: AutomationTrigger): string | undefined {
+  const instruction = withoutSkippedDays(asked, trigger);
   if (typeof title !== 'string' || /[\r\n「」[\]<>·]|https?:|www\.|\.[a-z]{2,}/i.test(title)) return undefined;
   const name = withoutWhen(title.replace(/\s+/g, ' ').trim());
   if ([...name].length < 2 || [...name].length > SPOKEN_TITLE_MAX) return undefined;
@@ -71,7 +87,7 @@ export function spokenTitle(title: unknown, instruction: string): string | undef
 export function automationTitle(t: AutomationTrigger, instruction: string): string {
   switch (t.type) {
     case 'cycle': {
-      const what = instruction.replace(URL_IN_TEXT, ' ').replace(WHEN_IN_TEXT, ' ').replace(/\s+/g, ' ').trim();
+      const what = withoutSkippedDays(instruction, t).replace(URL_IN_TEXT, ' ').replace(WHEN_IN_TEXT, ' ').replace(/\s+/g, ' ').trim();
       return short(what || '주기 알림');
     }
     case 'mail':
@@ -129,15 +145,16 @@ const calendarWhat = (words: readonly string[]): string => (words.length > 0 ? w
 export function automationCondition(t: AutomationTrigger): string {
   switch (t.type) {
     case 'cycle':
-      return t.every === 'weekdays' ? `평일 ${t.time}` : `${t.hours}시간마다`;
+      return t.every === 'weekdays' ? `평일 ${t.time}` : `${t.hours}시간마다${t.exceptDays?.length ? `(${daysText(t.exceptDays)} 빼고)` : ''}`;
     case 'mail':
       return mailText([...t.from, ...(t.about ? [t.about] : [])]);
     case 'calendar': {
-      const what = calendarWhat(t.words);
+      const except = t.except?.length ? `(${t.except.map((w) => `「${w}」`).join('·')} 빼고)` : '';
+      const what = `${calendarWhat(t.words)}${except}`;
       return t.when === 'before' ? `${what} ${minutesText(t.minutes)} 전` : `${what}이 새로 잡히거나 바뀌면`;
     }
     case 'web': {
-      const what = t.watch === 'price' ? (t.below ? `${t.below.toLocaleString('ko-KR')}원 아래로 내려가면` : t.dropOnly ? '값이 내려가면' : '값이 바뀌면') : t.watch === 'stock' ? '재고가 들어오면' : t.watch === 'items' ? '새 글이 올라오면' : '글이 바뀌면';
+      const what = t.watch === 'price' ? (t.below ? `${t.below.toLocaleString('ko-KR')}원 아래로 내려가면` : t.above ? `${t.above.toLocaleString('ko-KR')}원 위로 올라가면` : t.dropOnly ? '값이 내려가면' : '값이 바뀌면') : t.watch === 'stock' ? '재고가 들어오면' : t.watch === 'items' ? '새 글이 올라오면' : '글이 바뀌면';
       return `${hostOf(t.url)} · ${what}${t.about ? `(${t.about})` : ''}`;
     }
   }

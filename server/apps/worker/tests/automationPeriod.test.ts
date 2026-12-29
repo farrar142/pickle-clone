@@ -203,7 +203,7 @@ describe('자동화의 끝나는 때', () => {
     expect((await only(userId)).state).toBe('ended');
   });
 
-  it('메일 내용이 있어야 하는 일과 위쪽 금액 기준은 만들지 않는다', async () => {
+  it('메일 내용이 있어야 하는 일과 금액 기준을 버린 글 지켜보기는 만들지 않는다', async () => {
     for (const [words, from] of [['팀장님(kim.boss@example.com)한테 메일 오면 알려주고 급한거면 답장 초안도 써놔', ['kim.boss@example.com']], ['광고메일 빼고 메일 오면 요약해줘', []]] as const) {
       const mailTask = await connected({ quotes: [words], trigger: { type: 'mail', from }, action: 'task' }, words);
       expect(mailTask.out).toMatchObject({ ok: false, text: expect.stringContaining('답장 초안') });
@@ -310,6 +310,97 @@ describe('자동화의 끝나는 때', () => {
     expect(said[1]).toBe(missing);
     expect(await turn('')).toHaveLength(1);
     expect(await turn('[지금] 표시는 서버가 붙인 시각이에요. 따로 답할 내용은 없어요.')).toHaveLength(1);
+  });
+
+  const rowsOf = (userId: string) => e.t.db.select().from(automations).where(eq(automations.userId, userId));
+  const update = async (userId: string, words: string, input: Record<string, unknown>) => call(userId, words, 'update_automation', { id: (await only(userId)).id, quote: words, ...input });
+
+  it('정한 때에 다시 켜고 끄며, 그때 폰 없이 말하고 목록의 조건에 보인다', async () => {
+    const words = '2시간마다 물 마시라고 알려줘';
+    const { userId } = await connected({ quotes: [words], trigger: { type: 'cycle', every: 'hours', hours: 2 }, action: 'notify' }, words);
+    // 약한 모델은 때와 함께 state 도 낸다. 때가 있으면 지금 멈추지 않는다.
+    await update(userId, '물 알림은 저녁 6시에 꺼줘', { state: 'paused', pauseAt: '저녁 6시에' });
+    expect(await only(userId)).toMatchObject({ state: 'on', options: { pauseAt: '2026-12-24T09:00:00.000Z' } });
+    expect(toWireAutomation(await only(userId), 'Asia/Seoul', clock).condition).toBe('2시간마다 · 오후 6:00에 멈춰요');
+    await check('2026-12-24T09:00:10Z');
+    expect(await only(userId)).toMatchObject({ state: 'paused', pausedReason: 'user' });
+    expect((await only(userId)).options).not.toHaveProperty('pauseAt');
+
+    // 모델이 때를 빠뜨려도 말에서 읽는다: 말없이 계속 꺼 두지 않는다.
+    await update(userId, '내일 아침 8시에 다시 켜줘', { state: 'on' });
+    expect(await only(userId)).toMatchObject({ state: 'paused', options: { resumeAt: '2026-12-24T23:00:00.000Z' } });
+    await check('2026-12-24T23:00:10Z');
+    expect(await only(userId)).toMatchObject({ state: 'on' });
+    expect((await only(userId)).options).not.toHaveProperty('resumeAt');
+    expect((await texts(userId)).filter((t) => t.startsWith('자동화 「'))).toEqual([expect.stringContaining('멈췄어요'), expect.stringContaining('다시 켰어요')]);
+    expect(pushes).toEqual([]);
+  });
+
+  it('때를 정해 꺼 두었다 손으로 켜면 예약한 때는 지우고, 되풀이·지난 때는 받지 않으며, 켤 수 없으면 까닭을 말한다', async () => {
+    const { userId } = await connected();
+    await update(userId, '이 알림 내일까지 꺼 둬', { state: 'paused' });
+    expect(await only(userId)).toMatchObject({ state: 'paused' });
+    // 끝나는 때(2시간)보다 뒤에는 켤 것이 없다.
+    expect((await only(userId)).options).not.toHaveProperty('resumeAt');
+    expect((await texts(userId)).at(-1)).toContain('끝나는 때');
+
+    await e.t.db.update(automations).set({ options: { repeat: 'every', ringAtNight: false } }).where(eq(automations.userId, userId));
+    await update(userId, '3일 동안 꺼 둬', { state: 'paused', resumeAt: '3일 동안' });
+    expect((await only(userId)).options).toMatchObject({ resumeAt: '2026-12-26T23:00:00.000Z' });
+    await update(userId, '지금 다시 켜', { state: 'on' });
+    expect((await only(userId)).options).not.toHaveProperty('resumeAt');
+
+    await update(userId, '매일 밤 11시에 꺼줘', { pauseAt: '매일 밤 11시에' });
+    expect((await texts(userId)).at(-1)).toContain('한 번만');
+    expect(await only(userId)).toMatchObject({ state: 'on' });
+
+    await update(userId, '멈춰 두고 1시간 뒤에 켜', { state: 'paused', resumeAt: '1시간 뒤에' });
+    await e.t.db.delete(connections).where(eq(connections.userId, userId));
+    await check('2026-12-24T00:00:10Z');
+    expect((await only(userId)).state).toBe('paused');
+    expect((await only(userId)).options).not.toHaveProperty('resumeAt');
+    expect((await texts(userId)).at(-1)).toContain('다시 켜지 못했어요');
+  });
+
+  it('주말을 뺀 간격 주기와 낱말을 뺀 일정은 모델이 빠뜨려도 말에서 읽는다', async () => {
+    const water = '주말 빼고 2시간마다 물 마시라고 알려줘';
+    const cycle = await connected({ quotes: [water], title: '물 마시기', trigger: { type: 'cycle', every: 'hours', hours: 2 }, action: 'notify' }, water);
+    expect(await only(cycle.userId)).toMatchObject({ title: '물 마시기', trigger: { exceptDays: [6, 0] } });
+    expect((await texts(cycle.userId))[0]).toContain('2시간마다(주말 빼고)');
+    expect(cycle.out.text).not.toContain('주말에도');
+
+    const meeting = '회식 빼고 일정 바뀌면 알려줘';
+    for (const trigger of [{ type: 'calendar', when: 'changed', words: [], except: ['회식'] }, { type: 'calendar', when: 'changed', words: ['회식'] }]) {
+      const made = await connected({ quotes: [meeting], trigger, action: 'notify' }, meeting);
+      expect((await only(made.userId)).trigger).toEqual({ type: 'calendar', when: 'changed', words: [], except: ['회식'] });
+    }
+  });
+
+  it('말로 보낸이·낱말·분·밤 알림·한 번을 고치고, 말에 없는 것은 받지 않는다', async () => {
+    const words = '김대리 메일 오면 알려줘';
+    const { userId } = await connected({ quotes: [words], trigger: { type: 'mail', from: ['김대리'] }, action: 'notify' }, words);
+    await update(userId, '박과장 메일도 알려줘', { from: ['김대리', '박과장'] });
+    expect(await only(userId)).toMatchObject({ title: '김대리, 박과장 메일', trigger: { type: 'mail', from: ['김대리', '박과장'] } });
+    expect((await update(userId, '한 명 더 넣어줘', { from: ['김대리', '최부장'] })).ok).toBe(false);
+    await update(userId, '김대리는 빼줘', { from: ['박과장'] });
+    expect((await only(userId)).trigger).toMatchObject({ from: ['박과장'] });
+
+    await update(userId, '밤에도 알려줘', { ringAtNight: true });
+    await update(userId, '이제 한 번만 알려줘', { repeat: 'once' });
+    expect((await only(userId)).options).toMatchObject({ ringAtNight: true, repeat: 'once' });
+    // 약한 모델이 채워 넣은 기본값은 말에 없으면 바꾸지 않는다.
+    await update(userId, '올 때마다 알려줘', { repeat: 'every', ringAtNight: false, from: [] });
+    expect(await only(userId)).toMatchObject({ options: { ringAtNight: true, repeat: 'every' }, trigger: { from: ['박과장'] } });
+    await update(userId, '밤에는 울리지 마', { ringAtNight: false });
+    expect((await only(userId)).options).toMatchObject({ ringAtNight: false });
+
+    const meeting = '회의 일정 1시간 전에 알려줘';
+    const cal = await connected({ quotes: [meeting], trigger: { type: 'calendar', when: 'before', minutes: 60, words: ['회의'] }, action: 'notify' }, meeting);
+    await update(cal.userId, '30분 전으로 바꿔', { minutes: 30 });
+    await update(cal.userId, '주간 회의는 빼', { except: ['주간'] });
+    expect(await only(cal.userId)).toMatchObject({ title: '회의 일정 미리 알림', trigger: { minutes: 30, words: ['회의'], except: ['주간'] } });
+    expect((await texts(cal.userId)).length).toBeGreaterThan(0);
+    expect(await rowsOf(cal.userId)).toHaveLength(1);
   });
 });
 

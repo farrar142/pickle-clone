@@ -43,7 +43,10 @@ interface CalendarState {
 
 const triggerOfCalendar = (a: AutomationRow) => a.trigger as CalendarTrigger;
 
-const named = (title: string, words: string[]): boolean => words.length === 0 || words.some((w) => title.toLowerCase().includes(w.toLowerCase()));
+const named = (title: string, { words, except = [] }: CalendarTrigger): boolean => {
+  const has = (w: string) => title.toLowerCase().includes(w.toLowerCase());
+  return (words.length === 0 || words.some(has)) && !except.some(has);
+};
 
 /** 시작 [start] 의 일정을 알릴 때. 종일 일정은 시작 시각이 없어 아침 8시다: 날 단위면 N일 전, 아니면 그날. */
 export function alertAt(start: Date, allDay: boolean, minutes: number, timeZone: string): Date {
@@ -108,7 +111,7 @@ function changedSignals(connectionId: string, a: AutomationRow, events: WatchedE
   };
   const series = new Map<string, WatchedEvent>();
   for (const e of events) {
-    if (!a.baselineAt || e.declined || e.updated < a.baselineAt || !named(e.title, triggerOfCalendar(a).words)) continue;
+    if (!a.baselineAt || e.declined || e.updated < a.baselineAt || !named(e.title, triggerOfCalendar(a))) continue;
     const key = e.seriesId ?? e.id;
     const kept = series.get(key);
     if (!kept || kept.updated < e.updated) series.set(key, e);
@@ -162,7 +165,7 @@ async function beforeSignals(
   let next: number | undefined;
   for (const listedEvent of events) {
     const { id, start, allDay } = listedEvent;
-    if (!start || listedEvent.cancelled || listedEvent.declined || now >= overAt(start, allDay) || !named(listedEvent.title, trigger.words)) continue;
+    if (!start || listedEvent.cancelled || listedEvent.declined || now >= overAt(start, allDay) || !named(listedEvent.title, trigger)) continue;
     if (told.get(id)?.start === start.toISOString()) continue;
     const at = alertAt(start, allDay, trigger.minutes, timeZone).getTime();
     if (at > now) {

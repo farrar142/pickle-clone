@@ -6,6 +6,9 @@ export const CREATE_AUTOMATION = 'create_automation';
 export const UPDATE_AUTOMATION = 'update_automation';
 export const DELETE_AUTOMATION = 'delete_automation';
 
+const DAY_NAMES = ['월', '화', '수', '목', '금', '토', '일'] as const;
+const words = (description: string) => ({ type: 'array', items: { type: 'string' }, description });
+
 /** 지금 만들 수 있는 신호 종류. 확인하는 쪽이 없는 종류는 주지 않는다. */
 export type AutomationKind = 'cycle' | 'mail' | 'calendar' | 'web';
 
@@ -24,6 +27,7 @@ const TRIGGER_FIELDS: Record<AutomationKind, Record<string, unknown>> = {
     every: { type: 'string', enum: ['weekdays', 'hours'], description: 'cycle: 평일(월~금)마다, 또는 몇 시간마다' },
     time: { type: 'string', description: 'cycle weekdays: HH:MM (24시간). 사용자가 말하지 않았으면 만들지 말고 묻는다' },
     hours: { type: 'integer', description: 'cycle hours: 2~12' },
+    exceptDays: { type: 'array', items: { type: 'string', enum: [...DAY_NAMES] }, description: 'cycle hours: 돌지 않는 요일. 「주말 빼고」·「평일에만」이면 ["토","일"]. 말하지 않았으면 넣지 않는다' },
   },
   mail: {
     from: { type: 'array', items: { type: 'string' }, description: 'mail: 보낸이·제목에서 찾을 낱말(quotes 안의 글, 2자 이상)' },
@@ -33,11 +37,13 @@ const TRIGGER_FIELDS: Record<AutomationKind, Record<string, unknown>> = {
     when: { type: 'string', enum: ['before', 'changed'], description: 'calendar: 일정 전, 또는 새로 잡히거나 바뀌면' },
     minutes: { type: 'integer', description: 'calendar before: 몇 분 전(5~10080)' },
     words: { type: 'array', items: { type: 'string' }, description: 'calendar: 일정 제목에서 찾을 낱말(quotes 안의 글). 모든 일정이면 빈 배열' },
+    except: { type: 'array', items: { type: 'string' }, description: 'calendar: 제목에 있으면 빼는 낱말(「회식은 빼고」의 회식). words 에 넣지 않는다' },
   },
   web: {
     url: { type: 'string', description: 'web: 사용자가 직접 적은 https 주소 전체. 없으면 만들지 말고 묻는다' },
     watch: { type: 'string', enum: ['price', 'stock', 'text', 'items'], description: 'web: 값·재고·글·새 글' },
-    below: { type: 'number', description: 'web price: 이 값 아래로 내려가면. 「넘으면·이상」 같은 위쪽 기준은 아직 없으니 못 한다고 말한다. 금액 기준을 watch=text 로 바꿔 만들지 않는다' },
+    below: { type: 'number', description: 'web price: 이 값 아래로 내려가면(「밑이면·이하·미만」). 금액 기준을 watch=text 로 바꿔 만들지 않는다' },
+    above: { type: 'number', description: 'web price: 이 값 위로 올라가면(「넘으면·이상·초과」). below 와 함께 넣지 않는다. 둘 다 말했으면 따로 두 번 부른다' },
     dropOnly: { type: 'boolean', description: 'web price: 금액 없이 「내려가면」이라고 했을 때만 true. 「바뀌면」이면(오를 때도 알림) 넣지 않는다' },
     about: { type: 'string', description: 'mail·web: 뜻 조건(quotes 안의 글)' },
   },
@@ -69,16 +75,26 @@ export function automationToolSet(o: { kinds: readonly AutomationKind[]; existin
     ...(o.existing
       ? {
           [UPDATE_AUTOMATION]: tool({
-            description: '사용자가 말한 대로 자동화를 멈추거나, 다시 켜거나, 할 일·시각·간격·기준 값·끝나는 때를 고친다.',
+            description: '사용자가 말한 대로 있는 자동화를 멈추거나, 다시 켜거나, 정한 때에 켜고 끄게 하거나, 할 일·시각·간격·요일·보낸이·낱말·분·기준 값·밤 알림·한 번/매번·끝나는 때를 고친다. 고치는 것만 넣는다. 지우고 새로 만들지 않는다.',
             inputSchema: obj(
               {
                 id,
                 quote,
-                state: { type: 'string', enum: ['on', 'paused'] },
+                state: { type: 'string', enum: ['on', 'paused'], description: '지금 멈추면 paused, 지금 켜면 on. 때를 정해 켜거나 끄는 것은 resumeAt·pauseAt' },
+                resumeAt: { type: 'string', description: '정한 때에 다시 켜기: 때를 말한 부분을 그대로 옮긴다(「내일 아침 9시에」「월요일부터」「3일 동안」). 「3일 동안 꺼 둬」는 state=paused 와 함께 넣는다. 시각을 셈하지 않는다' },
+                pauseAt: { type: 'string', description: '정한 때에 멈추기(나중에 다시 켤 수 있다): 「6시에 꺼」의 「6시에」. 「6시까지만 해」처럼 그때 끝내는 것은 period' },
                 quotes,
                 time: { type: 'string', description: '평일 주기의 새 시각 HH:MM' },
                 hours: { type: 'integer', description: '몇 시간마다의 새 간격(2~12)' },
-                below: { type: 'number', description: '값 지켜보기의 새 기준' },
+                below: { type: 'number', description: '값 지켜보기의 새 아래 기준(「밑이면」)' },
+                above: { type: 'number', description: '값 지켜보기의 새 위 기준(「넘으면」)' },
+                from: words('mail: 고친 뒤의 보낸이·제목 낱말 전체(남길 것과 새로 말한 것). 모든 메일이면 빈 배열'),
+                words: words('calendar: 고친 뒤의 제목 낱말 전체. 모든 일정이면 빈 배열'),
+                except: words('calendar: 고친 뒤의 빼는 낱말 전체'),
+                minutes: { type: 'integer', description: 'calendar before: 새 「몇 분 전」(5~10080)' },
+                exceptDays: { type: 'array', items: { type: 'string', enum: [...DAY_NAMES] }, description: '몇 시간마다: 고친 뒤의 돌지 않는 요일 전체. 「주말에도」면 빈 배열' },
+                ringAtNight: { type: 'boolean', description: '「밤에도 알려」면 true, 「밤에는 울리지 마」면 false' },
+                repeat: { type: 'string', enum: ['once', 'every'], description: '「한 번만」이면 once, 「올 때마다·매번」이면 every' },
                 period,
                 noEnd: { type: 'boolean', description: '끝나는 때를 없애 달라고 했을 때만 true' },
               },
@@ -93,6 +109,7 @@ export function automationToolSet(o: { kinds: readonly AutomationKind[]; existin
 
 export const AUTOMATION_GUIDE =
   '- 새 메일·일정·페이지가 바뀌면, 평일마다, 몇 시간마다 해 달라는 부탁은 create_automation 입니다. 주소나 시각이 필요한데 말에 없으면 지어내지 말고 묻습니다. 만들고 고치고 지웠다고 말하기 전에 도구를 부릅니다. 메일·일정 연결이 없어도 자동화 부탁이면 request_connection 말고 create_automation 을 부릅니다(연결 카드는 서버가 띄우고, 연결하면 만듭니다). 「2시간 동안」「금요일까지」처럼 끝나는 때를 말했으면 options.period 에 그 말을 옮깁니다.\n' +
+  '- 있는 자동화의 보낸이·낱말·분·밤 알림·한 번/매번 같은 것을 바꾸자는 말은 update_automation 입니다. 「6시에 꺼」「내일 다시 켜」처럼 때를 정한 것은 pauseAt·resumeAt, 「6시까지만」처럼 그때 끝내는 것은 period 입니다. 날마다 되풀이해서 켜고 끄는 것은 못 합니다.\n' +
   '- 결제·은행·병원 메일은 사용자가 그 메일을 알려 달라고 할 때만 알리고, 보낸이와 제목으로만 가립니다(주제는 서버가 말에서 정합니다). 금액·본문 조건은 못 걸고, 작업이나 일정 카드에는 쓰지 않고 알림만 됩니다. 인증번호·비밀번호·로그인 메일은 어떤 부탁에서도 알리지 않습니다.\n' +
   '- 메일이 시작한 작업은 메일 내용을 받지 않습니다. 온 메일의 「답장 초안」「요약」은 못 한다고 말하고, 그 부분은 quotes 에서 빼고 알림(notify)만 켭니다.\n' +
   `- ${QUIET_FROM_HOUR}시~${QUIET_TO_HOUR}시에는 원래 폰이 울리지 않고 ${QUIET_TO_HOUR}시에 모아 한 번 알립니다. 시각을 정한 알림(평일 몇 시, 약속 몇 분 전)과 ringAtNight 는 밤에도 울립니다. 이 시간대는 바꿀 수 없습니다.\n` +
