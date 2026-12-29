@@ -1,6 +1,6 @@
 import { and, eq, inArray, isNull, ne, or, sql } from 'drizzle-orm';
 import { authCodes, authIdentities, authTickets, devices, passwordCredentials, pcPairings, pcs, phoneCalls, recoveryCodes, sessions, tasks, trustedDevices, users, vaultKeys, type Db, type DbExecutor } from '@pickle/db';
-import { publishSessionCut } from '@pickle/events';
+import { cancelRequested, publishSessionCut } from '@pickle/events';
 import type { Redis } from 'ioredis';
 import { cutLive } from '../liveCut.js';
 import { clearTransfer } from '../vaultTransfer.js';
@@ -53,7 +53,7 @@ export async function cutGrants(tx: DbExecutor, userId: string, at: Date): Promi
   await tx.update(phoneCalls).set({ status: 'cancelled', endedAt: at }).where(and(eq(phoneCalls.userId, userId), inArray(phoneCalls.status, ['awaiting_approval', 'scheduled', 'queued'])));
   await tx
     .update(tasks)
-    .set({ interrupt: { kind: 'cancel', texts: [] } })
+    .set({ interrupt: { kind: 'cancel', texts: [] }, cancelRequestedAt: cancelRequested(at) })
     .where(and(eq(tasks.userId, userId), inArray(tasks.status, ['queued', 'provisioning', 'running', 'awaiting_permission']), sql`coalesce(${tasks.interrupt}->>'kind', '') <> 'sealed'`));
   return gone.map((p) => p.id);
 }

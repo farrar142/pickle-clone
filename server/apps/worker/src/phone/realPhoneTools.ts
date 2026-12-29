@@ -339,7 +339,7 @@ export function realPhoneTools(opts: CallFeatureOptions) {
   }
 
   /** 번호가 정해진 전화의 검사와 카드. 돌려주는 글은 채팅에 남길 말. */
-  async function card(deps: FeatureDeps, userId: string, v: PhoneRequestValues, found: FoundNumber, fromCallId: string | null, replace = false): Promise<{ made: boolean; text: string }> {
+  async function card(deps: FeatureDeps, userId: string, v: PhoneRequestValues, found: FoundNumber, fromCallId: string | null, replace = false, taskId?: string): Promise<{ made: boolean; text: string }> {
     const now = deps.now();
     const check = await checkRealPhone(deps.db, { userId, number: found.number, source: found.source, now, terms: v.terms, existing: v.existing }, config);
     // 밤과 「지금 통화 중」은 거절이 아니다. 카드는 올리고 걸 때 다시 본다.
@@ -379,7 +379,7 @@ export function realPhoneTools(opts: CallFeatureOptions) {
           number, numberSource: found.source, numberHash: phoneNumberHash(number, sip!.numberHashKey), sourceUrl: found.sourceUrl, sourceTitle: found.sourceTitle,
         })
         .returning({ id: phoneCalls.id });
-      envs.push(...(await insertRealPhoneCallCard(tx, { userId, phoneCallId: phone!.id, now, warning: await shortMinutesWarning(tx, config.plan, now) })));
+      envs.push(...(await insertRealPhoneCallCard(tx, { userId, phoneCallId: phone!.id, taskId, now, warning: await shortMinutesWarning(tx, config.plan, now) })));
       return { id: phone!.id, envs, closed };
     });
     if (!made) return { made: true, text: SAME_CARD_TEXT };
@@ -527,7 +527,7 @@ export function realPhoneTools(opts: CallFeatureOptions) {
   }
 
   /** `propose_phone_call`: 읽은 페이지에 있는 번호만 카드가 된다. */
-  async function propose(deps: FeatureDeps, userId: string, lookup: PhoneLookup, call: AgentCall, seen: readonly ModelMessage[]): Promise<{ ok: boolean; label: string; text: string }> {
+  async function propose(deps: FeatureDeps, userId: string, lookup: PhoneLookup, call: AgentCall, seen: readonly ModelMessage[], taskId: string): Promise<{ ok: boolean; label: string; text: string }> {
     const no = (text: string) => ({ ok: false, label: '카드를 올리지 못했어요', text });
     const i = (call.input ?? {}) as Record<string, unknown>;
     const url = typeof i.source_url === 'string' ? i.source_url.trim() : '';
@@ -549,7 +549,7 @@ export function realPhoneTools(opts: CallFeatureOptions) {
     }
     if (!official) return no(`그 사업장·기관의 안내 페이지가 아니다. 다른 공식 페이지가 없으면 마지막 답: 「${NOT_FOUND_TEXT}」`);
     const values = { ...lookup.request, label };
-    const result = await card(deps, userId, values, { number: rule.number, source: 'web', sourceUrl: url, sourceTitle: line(page.title, 80) || null }, lookup.fromCallId, lookup.replace);
+    const result = await card(deps, userId, values, { number: rule.number, source: 'web', sourceUrl: url, sourceTitle: line(page.title, 80) || null }, lookup.fromCallId, lookup.replace, taskId);
     return { ok: result.made, label: result.made ? '전화 카드를 올렸어요' : '카드를 올리지 못했어요', text: `마지막 답은 「${result.text}」만 쓴다.` };
   }
 
@@ -579,7 +579,7 @@ export function realPhoneTools(opts: CallFeatureOptions) {
         guides: [LOOKUP_GUIDE],
         connected: { phone: true },
         run: async (call, seen = []) =>
-          call.name === PROPOSE_PHONE_CALL ? propose(deps, ctx.userId, lookup, call, seen) : { ok: false, label: '실행하지 않았어요', text: `알 수 없는 도구: ${call.name}` },
+          call.name === PROPOSE_PHONE_CALL ? propose(deps, ctx.userId, lookup, call, seen, ctx.taskId) : { ok: false, label: '실행하지 않았어요', text: `알 수 없는 도구: ${call.name}` },
       };
     },
   };

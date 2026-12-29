@@ -154,7 +154,7 @@ export async function insertPhoneCallCard(tx: DbExecutor, o: { userId: string; p
  * 허락을 기다리는 실제 전화의 `phone-call-card@3`(명세 14 §6.4). 내용은 전화 행에서 읽는다.
  * 트랜잭션 안에서 부르고 발행은 커밋 뒤. [warning] 은 걸기 전에 알릴 것.
  */
-export async function insertRealPhoneCallCard(tx: DbExecutor, o: { userId: string; phoneCallId: string; now: Date; warning?: string | null }): Promise<Envelope[]> {
+export async function insertRealPhoneCallCard(tx: DbExecutor, o: { userId: string; phoneCallId: string; now: Date; warning?: string | null; taskId?: string }): Promise<Envelope[]> {
   const [call] = await tx
     .select()
     .from(phoneCalls)
@@ -163,7 +163,7 @@ export async function insertRealPhoneCallCard(tx: DbExecutor, o: { userId: strin
   if (!call?.number) throw new Error('번호가 없는 전화에는 카드를 올릴 수 없다');
   const [action] = await tx
     .insert(pendingActions)
-    .values({ userId: o.userId, kind: 'phone_call', payload: { phoneCallId: call.id }, expiresAt: new Date(o.now.getTime() + PHONE_CARD_TTL_MS) })
+    .values({ userId: o.userId, kind: 'phone_call', taskId: o.taskId ?? null, payload: { phoneCallId: call.id }, expiresAt: new Date(o.now.getTime() + PHONE_CARD_TTL_MS) })
     .returning({ id: pendingActions.id });
   const when = isPhoneNight(o.now) ? 'morning' : 'now';
   const web = call.numberSource === 'web' && call.sourceUrl !== null;
