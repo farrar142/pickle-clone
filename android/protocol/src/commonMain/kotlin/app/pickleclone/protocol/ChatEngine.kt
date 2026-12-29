@@ -177,6 +177,11 @@ class ChatEngine(
     /** `transfer.changed`. 놓친 것은 다시 붙을 때 내려받기로 안다. */
     val transferChanged: SharedFlow<TransferChange> = _transferChanged.asSharedFlow()
 
+    private val _deviceRequests = MutableSharedFlow<ServerEvent.DeviceRequest>(extraBufferCapacity = 16)
+
+    /** `device.request`. 어느 기기 앞인지는 받는 쪽이 본다. */
+    val deviceRequests: SharedFlow<ServerEvent.DeviceRequest> = _deviceRequests.asSharedFlow()
+
     private val _pcsChanged = MutableSharedFlow<Unit>(extraBufferCapacity = 16)
 
     /** `pc.status`. */
@@ -766,7 +771,7 @@ class ChatEngine(
             is ServerEvent.Push -> _pushes.tryEmit(ev.data)
             is ServerEvent.ArtifactDeleted -> onArtifactDeleted(ev.artifactId)
             // 기기 요청은 만들 때 받는다(명세 15).
-            is ServerEvent.DeviceRequest -> Unit
+            is ServerEvent.DeviceRequest -> _deviceRequests.tryEmit(ev)
             is ServerEvent.Unknown -> Unit
         }
     }
