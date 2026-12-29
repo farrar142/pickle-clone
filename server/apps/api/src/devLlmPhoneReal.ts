@@ -3,8 +3,8 @@
 import { PHONE_ENDING_SYSTEM, PHONE_REFUSAL_SYSTEM, PHONE_REPLY_SYSTEM } from '@pickle/agent';
 import { maskPhoneNumbers, phoneNumbersIn } from '@pickle/protocol';
 import type { FeatureRule } from './devLlmFeatures.js';
-import { termsOf, turnOf, userTexts } from './devLlmPhone.js';
-import { textOf, type Block, type LlmRequest } from './devLlmRules.js';
+import type { Block, LlmRequest } from './devLlmRules.js';
+import { termsOf, textOf, turnOf, userTexts } from './devLlmText.js';
 
 const use = (name: string, input: Record<string, unknown>): Block => ({ type: 'tool_use', name, input });
 const text = (t: string): Block => ({ type: 'text', text: t });

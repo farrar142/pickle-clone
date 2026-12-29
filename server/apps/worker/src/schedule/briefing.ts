@@ -14,7 +14,7 @@ import { isSensitiveMail, maskOutside, outsideLine } from '../connect/mask.js';
 import { openCalendarSource, openMailSource } from '../connect/sources.js';
 import type { ChatToolContext, ChatToolResult, FeatureDeps, WorkerFeature } from '../feature.js';
 import { NOTICE_SENT_TEXT, QUOTE_MISMATCH_TEXT } from '../settings.js';
-import { deliverableRun, finishRun, heartbeatRun, readyRun, startRun } from './engine.js';
+import { deliverableRun, finishRun, heartbeatRun, readyRun, startRun } from './runs.js';
 
 export const READY_PUSH_TITLE = '아침 브리핑이 준비됐어요';
 export const LOCKED_NOTE = '앱을 열면 메일과 일정을 다시 읽어요';

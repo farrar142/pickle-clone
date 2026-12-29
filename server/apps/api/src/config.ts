@@ -1,4 +1,5 @@
 import { loadMailConfig, type MailConfig } from './mail/config.js';
+import { PLACEHOLDER_BASE_URL } from './placeholderUrl.js';
 import { LOGIN_METHODS, TAKEOVER_DEFAULTS, type LoginMethod } from '@pickle/protocol';
 import { loadOidcProviders, type OidcProvider } from './oidcConfig.js';
 
@@ -87,8 +88,7 @@ const fingerprint = (raw: string): string => {
 
 const list = (raw: string | undefined): string[] => (raw ?? '').split(',').map((s) => s.trim()).filter(Boolean);
 
-/** `oidc` 가 없는 서버에는 브라우저 주소가 없을 수 있다. 링크를 만드는 코드가 빈 값을 받지 않게 두는 자리값. */
-export const PLACEHOLDER_BASE_URL = 'https://self.invalid';
+export { PLACEHOLDER_BASE_URL };
 
 /** `oidc` 가 없는 서버는 App Link 를 쓰지 않을 수 있다. */
 const DEFAULT_ANDROID_PACKAGE = 'app.pickleclone.android';

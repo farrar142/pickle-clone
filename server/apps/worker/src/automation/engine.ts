@@ -6,10 +6,11 @@ import { cancelAutomationRunsTx, lockScheduleOwner, optionsOf, postMessage, publ
 import { CHECK_EVERY, endsText, MISS_AFTER_MS, nextCycleAt, type AutomationPausedReason, type AutomationWaiting } from '@pickle/protocol';
 import type { AutomationJob } from '@pickle/queues';
 import type { FeatureDeps } from '../feature.js';
-import { notifySchedule } from '../schedule/engine.js';
+import { notifySchedule } from '../schedule/runs.js';
 import { closeDroppedRuns } from '../schedule/taskRun.js';
 import { NeedsComputer, type AutomationRow, type Checked, type CheckResult, type ConnectionRow, type Watcher } from './contract.js';
-import { automationMarks, dispatchEvent, redispatch } from './dispatch.js';
+import { dispatchEvent, redispatch } from './dispatch.js';
+import { automationMarks } from './marks.js';
 import { AUTOMATION_PUSH_TITLE } from './notices.js';
 import { startLogin } from './login.js';
 import { markColumns } from '../marks.js';

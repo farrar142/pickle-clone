@@ -10,7 +10,7 @@ import type { MailSummary } from '../connect/mail.js';
 import { isSensitiveMail, outsideLine } from '../connect/mask.js';
 import { openMailSource } from '../connect/sources.js';
 import type { FeatureDeps, WorkerFeature } from '../feature.js';
-import { endSchedule, finishRun, startRun } from './engine.js';
+import { endSchedule, finishRun, startRun } from './runs.js';
 
 export const REPLY_HINT = [
   '찾은 메일 가운데 사용자가 답장을 기다리는 것(사용자가 보내고 답이 아직 없는 것, 상대가 나중에 알려 주겠다고 한 것)이 있으면 답 맨 끝 줄에 다음 꼴을 하나만 덧붙인다. 없으면 덧붙이지 않는다.',

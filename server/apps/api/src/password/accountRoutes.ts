@@ -25,7 +25,8 @@ import { announceAccountCut } from './accountCut.js';
 import { announceSignInCut, cutGrants, cutSignIns, lockUser, setPasswordHash } from './cut.js';
 import { clientKey, DAY, MINUTE, tooMany, type AuthLimits } from './limits.js';
 import { checkNewPassword, hashPassword, verifyPassword } from './passwords.js';
-import { bodyOf, codeInvalid, deviceIn, emailOf, flowIdOf, isUniqueViolation, mailUnavailable, PASSWORD_PROVIDER, text, type PasswordParts } from './routes.js';
+import { bodyOf, codeInvalid, deviceIn, emailOf, flowIdOf, isUniqueViolation, mailUnavailable, PASSWORD_PROVIDER, text } from './request.js';
+import type { PasswordParts } from './routes.js';
 
 const NOBODY = '00000000-0000-0000-0000-000000000000';
 

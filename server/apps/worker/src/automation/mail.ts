@@ -12,7 +12,7 @@ import { mailLines } from '../connect/lookUp.js';
 import { gmailWatch, imapWatch, type MailPosition, type MailWatch, type WatchedMail } from '../connect/mailWatch.js';
 import { isPrivateSubject, isSecretMail, isSensitiveMail, maskOutside, narrowingWords, outsideLine, topicsOfMail } from '../connect/mask.js';
 import type { FeatureDeps, WorkerFeature } from '../feature.js';
-import { notifySchedule } from '../schedule/engine.js';
+import { notifySchedule } from '../schedule/runs.js';
 import type { AutomationRow, ConnectionRow, ConnectionWatcher, Signal } from './contract.js';
 import { droppedSince, saveWatchCursor, watchCursor } from './cursor.js';
 import { readFailed } from './failure.js';

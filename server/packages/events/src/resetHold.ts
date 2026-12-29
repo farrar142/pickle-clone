@@ -5,7 +5,7 @@ import type { Redis } from 'ioredis';
 import { automationEvents, automations, permissionRules, scheduleRuns, schedules, type Db, type DbExecutor } from '@pickle/db';
 import { publishEnvelope, publishEvent, type Envelope } from './bus.js';
 import { postMessageTx } from './messages.js';
-import { UNFINISHED_RUNS } from './schedules.js';
+import { UNFINISHED_RUNS } from './scheduleLimits.js';
 
 export interface ResetHold {
   /** 멈춘 예약과 자동화의 id. */
