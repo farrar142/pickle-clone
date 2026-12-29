@@ -1,0 +1,204 @@
+/**
+ * 첨부를 모델에 싣기(명세 15 §3.4·§3.5·§4). 모델·풀이기는 가짜고, 모델이 받은 입력과 도구 목록을 본다.
+ */
+import { and, eq } from 'drizzle-orm';
+import { MockLanguageModelV4 } from 'ai/test';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { artifacts, automations, contacts, messages, peerErrands, scheduleRuns, tasks, users } from '@pickle/db';
+import { postMessage } from '@pickle/events';
+import type { ModelRouter, UseOptions } from '@pickle/agent';
+import type { FileExtractor } from '@pickle/core/base/fileExtractor.js';
+import { createTurnRunner } from '@pickle/core/chat/turn.js';
+import { MemoryStore } from '@pickle/storage';
+import { runTask } from '../../src/run/task.js';
+import { FakeComputer, seedTask, textReply, toolReply } from '../computerHelpers.js';
+import { createEnv, newSettingUser, withoutNow, type Env } from '../helpers.js';
+
+interface Seen {
+  /** 모델이 받은 메시지(시스템 프롬프트 제외). */
+  json: string;
+  files: string[];
+  tools: string[];
+}
+
+let e: Env;
+let seen: Seen[] = [];
+let used: Array<UseOptions | undefined> = [];
+let images = true;
+let reply: (n: number) => unknown = () => textReply('받았어요.');
+
+const main = new MockLanguageModelV4({
+  doGenerate: async (o) => {
+    const prompt = withoutNow(o.prompt as Array<{ role: string; content: unknown }>).slice(1);
+    const parts = prompt.flatMap((m) => (Array.isArray(m.content) ? (m.content as Array<Record<string, unknown>>) : []));
+    const nested = parts.flatMap((p) => (p.type === 'tool-result' && (p.output as { type: string }).type === 'content' ? (p.output as { value: Array<Record<string, unknown>> }).value : []));
+    seen.push({ json: JSON.stringify(prompt), files: [...parts, ...nested].flatMap((p) => (p.type === 'file' ? [String(p.mediaType)] : [])), tools: (o.tools ?? []).map((t) => t.name) });
+    return reply(seen.length) as never;
+  },
+});
+const light = new MockLanguageModelV4({ doGenerate: async () => textReply('새 일') as never });
+const router: ModelRouter = {
+  model: (role) => (role === 'main' ? main : light),
+  use: (_provider, _userId, o) => {
+    used.push(o);
+    return router;
+  },
+  seesImages: () => images,
+  seesDocuments: () => true,
+};
+
+const store = new MemoryStore();
+/** 이름이 `15쪽.pdf` 면 15쪽인 PDF 다. */
+const extractor: FileExtractor = {
+  probe: async (f) => ({ kind: 'pdf', pages: Number(/(\d+)쪽/.exec(f.name)?.[1] ?? 1), encrypted: false }),
+  text: async () => ({ text: '뽑은 글 4111 1111 1111 1111', next: 100 }),
+  list: async () => [],
+  entry: async () => new Uint8Array(),
+  pages: async (f) => f.bytes,
+  image: async (f) => f.bytes,
+};
+
+beforeAll(async () => {
+  e = await createEnv();
+});
+afterAll(async () => {
+  await e.close();
+});
+beforeEach(() => {
+  seen = [];
+  used = [];
+  images = true;
+  reply = () => textReply('받았어요.');
+});
+
+async function newUser(): Promise<string> {
+  const userId = await newSettingUser(e);
+  await e.t.db.update(users).set({ onboardingStep: 'done' }).where(eq(users.id, userId));
+  return userId;
+}
+
+let n = 0;
+/** 첨부를 붙여 보낸 말. 저장 모양은 API 의 `message.send` 와 같다. */
+async function send(userId: string, text: string, names: string[] = []) {
+  const files = [];
+  for (const name of names) {
+    const mime = name.endsWith('.pdf') ? 'application/pdf' : 'image/jpeg';
+    const data = new TextEncoder().encode(name);
+    const [a] = await e.t.db.insert(artifacts).values({ userId, name, mime, size: data.byteLength, objectKey: `k${(n += 1)}`, clientId: `up${n}`, tainted: true }).returning();
+    await store.put(a!.objectKey, data, mime);
+    files.push({ artifactId: a!.id, name, mime, size: data.byteLength });
+  }
+  const { message } = await postMessage(e.t.db, e.redis, { userId, role: 'user', kind: 'text', body: { text, ...(files.length > 0 ? { attachments: files } : {}) }, tainted: files.length > 0, clientId: `say${(n += 1)}` });
+  for (const f of files) await e.t.db.update(artifacts).set({ messageId: message.id }).where(eq(artifacts.id, f.artifactId));
+  return { messageId: message.id, ids: files.map((f) => f.artifactId) };
+}
+const run = (userId: string, messageId: string) => createTurnRunner(router, { files: { store, extractor } })({ db: e.t.db, redis: e.redis }, userId, messageId);
+const replyTo = async (userId: string, messageId: string) => (await e.t.db.select().from(messages).where(and(eq(messages.userId, userId), eq(messages.clientId, `turn:${messageId}`))))[0]!;
+const open = (input: unknown) => (at: number) => (at === 1 ? toolReply([{ id: 'a1', name: 'open_attachment', input }]) : textReply('봤어요.'));
+
+describe('첨부를 모델에 싣기', () => {
+  it('답하지 않은 말의 첨부가 함께 실리고 다음 차례에는 이름 한 줄만 남는다', async () => {
+    const userId = await newUser();
+    await send(userId, '', ['영수증.jpg']);
+    const { messageId } = await send(userId, '이거 얼마야');
+    await run(userId, messageId);
+    expect(seen[0]!.files).toEqual(['image/jpeg']);
+    expect(used.at(-1)).toEqual({ noOverflow: true });
+    expect(seen[0]!.tools).toContain('open_attachment');
+
+    used = [];
+    await run(userId, (await send(userId, '고마워 그럼')).messageId);
+    expect(seen[1]!.files).toEqual([]);
+    expect(seen[1]!.json).toContain('[첨부] 「영수증.jpg」');
+    expect(seen[1]!.json).not.toContain('[첨부 내용]');
+    expect(used).not.toContainEqual({ noOverflow: true });
+  });
+
+  it('한 차례의 총량을 넘으면 사진은 이름만, PDF 는 뽑은 글을 싣는다', async () => {
+    const userId = await newUser();
+    const { messageId } = await send(userId, '다 봐', [...Array.from({ length: 21 }, (_, i) => `${i}.jpg`), '15쪽.pdf', '15쪽-2.pdf']);
+    await run(userId, messageId);
+    expect(seen[0]!.files).toEqual([...Array<string>(20).fill('image/jpeg'), 'application/pdf']);
+    // 뽑은 글은 바깥 글로 싸고 카드 번호를 가린다. 잘렸으면 다음 위치를 적는다.
+    expect(seen[0]!.json).toContain('「뽑은 글');
+    expect(seen[0]!.json).not.toContain('4111 1111 1111 1111');
+    expect(seen[0]!.json).toContain('offset=100');
+  });
+
+  it('그림을 못 보는 공급자에게는 사진 대신 안내를 싣는다', async () => {
+    images = false;
+    const userId = await newUser();
+    await run(userId, (await send(userId, '뭐야', ['a.jpg'])).messageId);
+    expect(seen[0]!.files).toEqual([]);
+    expect(seen[0]!.json).toContain('이 모델은 사진을 볼 수 없음');
+  });
+
+  it('지난 첨부를 열면 결과에 실리고 답에 바깥 글 표시가 켜진다', async () => {
+    const userId = await newUser();
+    const first = await send(userId, '', ['메뉴.jpg']);
+    await run(userId, first.messageId);
+    // 앞 첨부의 표시가 아니라 도구가 켠 표시를 본다.
+    await e.t.db.update(messages).set({ tainted: false, outsideAt: null }).where(eq(messages.userId, userId));
+    seen = [];
+    used = [];
+    reply = open({ id: first.ids[0] });
+    const { messageId } = await send(userId, '아까 메뉴 다시 봐줘');
+    await run(userId, messageId);
+    expect(seen[1]!.files).toEqual(['image/jpeg']);
+    expect(used.at(-1)).toEqual({ noOverflow: true });
+    expect(await replyTo(userId, messageId)).toMatchObject({ tainted: true, body: { text: '봤어요.' } });
+  });
+
+  it('이름·함께 보낸 말로 찾고 못 찾으면 보관함을 알린다', async () => {
+    const userId = await newUser();
+    const first = await send(userId, '제주 숙소 예약증', ['IMG_1.jpg']);
+    await run(userId, first.messageId);
+    seen = [];
+    reply = (at) => (at === 1 ? toolReply([{ id: 'f1', name: 'find_attachments', input: { query: '숙소' } }, { id: 'f2', name: 'find_attachments', input: { query: '항공권' } }]) : textReply('찾았어요.'));
+    await run(userId, (await send(userId, '숙소 예약증이랑 항공권 찾아줘')).messageId);
+    expect(seen[1]!.json).toContain(first.ids[0]);
+    expect(seen[1]!.json).toContain('이름으로는 못 찾았어요');
+  });
+
+  it('올린 첨부가 없는 사람에게는 도구를 주지 않는다', async () => {
+    const userId = await newUser();
+    await run(userId, (await send(userId, '안녕 반가워 오늘')).messageId);
+    expect(seen[0]!.tools).not.toContain('open_attachment');
+  });
+});
+
+describe('작업의 첨부 도구', () => {
+  const task = (taskId: string) => runTask({ db: e.t.db, redis: e.redis, router, computer: new FakeComputer(), store, extractor, permission: { holdSeconds: 0 } }, taskId);
+  const seeded = async (userId: string, id: string) => (await seedTask(e, userId, [{ id: 'a1', name: 'open_attachment', input: { id } }])).taskId;
+
+  it('사용자가 시작한 작업은 첨부를 열고 바깥 글을 읽었다고 적는다', async () => {
+    const userId = await newUser();
+    const { ids } = await send(userId, '이 메뉴로 주문해', ['메뉴.jpg']);
+    const taskId = await seeded(userId, ids[0]!);
+    reply = () => textReply('끝냈어요.');
+    await task(taskId);
+    expect(seen[0]!.files).toEqual(['image/jpeg']);
+    expect(used.at(-1)).toEqual({ noOverflow: true });
+    expect((await e.t.db.select().from(tasks).where(eq(tasks.id, taskId)))[0]).toMatchObject({ tainted: true, status: 'succeeded' });
+  });
+
+  it('부탁 작업과 바깥 신호가 띄운 작업에는 도구를 주지 않는다', async () => {
+    const [userId, friend] = [await newUser(), await newUser()];
+    await send(userId, '', ['비밀.jpg']);
+    await e.t.db.insert(contacts).values([{ userId, peerUserId: friend, alias: '민수' }, { userId: friend, peerUserId: userId, alias: '지은' }]);
+    const [errand] = await e.t.db.insert(peerErrands).values({ requesterId: friend, responderId: userId, quote: '물어봐', state: 'active', turnUserId: userId }).returning();
+    const peer = (await seedTask(e, userId)).taskId;
+    const [row] = await e.t.db.select().from(tasks).where(eq(tasks.id, peer));
+    await e.t.db.update(tasks).set({ peerErrandId: errand!.id, handoff: { ...(row!.handoff as object), peer: true } }).where(eq(tasks.id, peer));
+    const outside = (await seedTask(e, userId)).taskId;
+    const [a] = await e.t.db.insert(automations).values({ userId, title: '메일', instruction: '해 줘', trigger: { type: 'mail', from: [] }, action: 'task', options: {} }).returning();
+    const [r] = await e.t.db.insert(scheduleRuns).values({ automationId: a!.id, slot: new Date(), status: 'running' }).returning();
+    await e.t.db.update(tasks).set({ scheduleRunId: r!.id }).where(eq(tasks.id, outside));
+    reply = () => textReply('끝냈어요.');
+    for (const taskId of [peer, outside]) {
+      seen = [];
+      await task(taskId);
+      expect(seen[0]!.tools).not.toContain('open_attachment');
+    }
+  });
+});

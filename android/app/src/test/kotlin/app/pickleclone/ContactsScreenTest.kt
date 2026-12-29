@@ -38,6 +38,7 @@ import app.pickleclone.protocol.ErrandProposal
 import app.pickleclone.protocol.ErrandSummary
 import app.pickleclone.protocol.Fact
 import app.pickleclone.protocol.NeverItem
+import app.pickleclone.protocol.SharingDefaults
 import app.pickleclone.ui.ChatHomeScreen
 import app.pickleclone.ui.peer.ContactsUi
 import app.pickleclone.ui.peer.LocalContacts
@@ -89,6 +90,13 @@ internal class FakeContacts(var list: List<Contact> = emptyList(), val missing: 
     override suspend fun facts() = read(facts)
     override suspend fun updateFact(id: String, text: String, category: String, minLevel: String) = done("fact $id")
     override suspend fun deleteFact(id: String) = done("deleteFact $id")
+    var inviteLevel = "stranger"
+    override suspend fun move(ids: List<String>, level: String): ApiResult<Unit> {
+        list = list.map { if (it.id in ids) it.copy(level = level) else it }
+        return done("move " + ids.joinToString(",") + " $level")
+    }
+    override suspend fun sharingDefaults() = read(SharingDefaults(inviteLevel))
+    override suspend fun setInviteLevel(level: String) = ApiResult.Ok(SharingDefaults(level)).also { inviteLevel = level; calls += "invite level $level" }
 }
 
 @RunWith(RobolectricTestRunner::class)
@@ -119,6 +127,26 @@ class ContactsScreenTest {
         rule.onNodeWithText("ABCD234567").performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
         assertEquals(1, layouts.single().lineCount)
         assertTrue(!layouts.single().hasVisualOverflow)
+    }
+
+    @Test
+    fun 공개_범위에서_더_넓게_옮기면_확인을_받고_옮긴다() {
+        val service = FakeContacts(listOf(Contact("c1", "민수", "stranger"), Contact("c2", "지은", "close")))
+        show(service)
+        tap("나의 피클")
+        rule.onNodeWithText("정보 공개 범위 설정").performScrollTo().performClick()
+        rule.onNodeWithText("처음 보는 사이 1명").assertExists()
+        tap("옮기기")
+        tap("민수")
+        tap("지은")
+        tap("옮기기")
+        tap("친한 사이")
+        rule.onNodeWithText("1명에게 더 많이 알려 줘요").assertExists()
+        assertTrue(service.calls.none { it.startsWith("move") })
+        tap("확인")
+        rule.waitForIdle()
+        assertEquals("move c1,c2 close", service.calls.last { it.startsWith("move") })
+        rule.onNodeWithText("친한 사이 2명").assertExists()
     }
 
     @Test

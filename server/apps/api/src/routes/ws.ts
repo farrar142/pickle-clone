@@ -4,7 +4,7 @@ import type { FastifyInstance } from 'fastify';
 import type { WebSocket } from 'ws';
 import { events, messages, sessions, users } from '@pickle/db';
 import { answerOffer, changeAutonomyTx, clearPending, currentStatus, markPending, postMessage, publishEnvelope, waitNonePending, type Envelope, type OfferChoice } from '@pickle/events';
-import { AUTONOMY_OPTIONS, isValidWireMessage, type AutonomyLevel, type ChoiceBody } from '@pickle/protocol';
+import { AUTONOMY_OPTIONS, isValidWireMessage, type AutonomyLevel, type ChoiceBody, dictatedSpans } from '@pickle/protocol';
 import type { AppContext } from '../app.js';
 import { requireAuth } from '../auth.js';
 import { answerPermission } from '../permission.js';
@@ -142,13 +142,15 @@ export function registerWsRoutes(app: FastifyInstance, ctx: AppContext): void {
       if (msg.type === 'message.send') {
         const attachments = attachmentIds((msg.payload as { attachments?: unknown }).attachments, ctx.config.attachments.maxPerMessage);
         if (!attachments) return closeSocket(1008, 'invalid attachments');
-        const text = String(msg.payload.text ?? '').trim();
+        const raw = String(msg.payload.text ?? '');
+        const text = raw.trim();
         // 첨부가 있으면 글이 없어도 된다.
         if ((!text && attachments.length === 0) || text.length > MAX_TEXT) return closeSocket(1008, 'invalid text');
         const clientId = msg.payload.clientId!;
         if (!UUID.test(clientId)) return closeSocket(1008, 'invalid clientId');
         const reject = (code: string) => s.send(JSON.stringify({ type: 'error', ts: new Date(now()).toISOString(), payload: { code, clientId } }));
-        const sent = await sendUserMessage(ctx, userId, { text }, clientId, attachments);
+        const dictated = dictatedSpans(msg.payload.dictated, text, raw.length - raw.trimStart().length);
+        const sent = await sendUserMessage(ctx, userId, { text, ...(dictated.length ? { dictated } : {}) }, clientId, attachments);
         if (!sent.ok) return reject(sent.code);
         // 같은 clientId 의 재전송은 같은 ack.
         s.send(JSON.stringify({ type: 'message.ack', ts: new Date(now()).toISOString(), payload: { clientId, messageId: sent.messageId } }));

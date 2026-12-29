@@ -19,6 +19,8 @@ MAX_UTTERANCE_BYTES = STT_SAMPLE_RATE * 2 * 60
 MIN_UTTERANCE_BYTES = STT_SAMPLE_RATE * 2 // 10
 MAX_TTS_CHARS = 1_000
 _SESSION_ID = re.compile(r"[A-Za-z0-9_:-]{1,64}")
+DICTATION_PREFIX = "dict:"
+MAX_DICTATIONS = 2
 
 MODELS = web.AppKey("models", Models)
 SESSIONS = web.AppKey("sessions", object)
@@ -35,8 +37,11 @@ class Sessions:
         return len(self._refs)
 
     def acquire(self, session: str) -> bool:
-        if session not in self._refs and len(self._refs) >= self.limit:
-            return False
+        if session not in self._refs:
+            if len(self._refs) >= self.limit:
+                return False
+            if session.startswith(DICTATION_PREFIX) and sum(k.startswith(DICTATION_PREFIX) for k in self._refs) >= MAX_DICTATIONS:
+                return False
         self._refs[session] = self._refs.get(session, 0) + 1
         return True
 
