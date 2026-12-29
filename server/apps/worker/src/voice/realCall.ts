@@ -666,7 +666,7 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
   async function weigh(u: Utterance): Promise<void> {
     if (!confirmation.pending) return;
     const said = transcript.findLast((l) => l.speaker === 'pickle')?.text ?? '';
-    confirmation.heard(await classify(said, u.text), u.startTick);
+    confirmation.heard(await classify(said, u.text), u.startTick, asksToWait(u.text));
   }
 
   /** 우리 말 뒤에 들린 말의 분류. 분류하지 못했으면 null. */
