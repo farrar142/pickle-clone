@@ -27,6 +27,10 @@ export type TaskProgressPushData = {
   state: TaskProgressState;
   title: string;
   body: string;
+  /** 구간 길이(「33,33,34」). 없으면 끝없는 막대다. */
+  segments?: string;
+  /** 채운 구간 수. */
+  done?: string;
   ended?: '1';
   /** done·failed 만. ISO 시각이 아니라 epoch ms. */
   dismissAt?: string;

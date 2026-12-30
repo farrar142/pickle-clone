@@ -21,6 +21,13 @@ export class FakeVaultComputer implements VaultComputer {
     return { origin: this.page.origin, host: this.page.host, topHost: this.page.topHost };
   }
 
+  /** 캐시에 있는 파비콘. */
+  icon: string | null = null;
+
+  async favicon(host: string): Promise<string | null> {
+    return host === this.page.topHost ? this.icon : null;
+  }
+
   async hold(target: FillTarget): Promise<HeldFields> {
     const refusal = this.refuse;
     this.refuse = null;

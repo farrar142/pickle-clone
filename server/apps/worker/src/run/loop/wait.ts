@@ -15,6 +15,7 @@ import { pendingInterrupt } from '@pickle/core/task/interrupt.js';
 import { logToolFailed } from './base.js';
 import { answeredCardOf, askChoice, askPermission, awaitAnswer, DEFAULT_PERMISSION_LIMITS, openWait, optionLabelOf, requestCount, tooManyWaiting, WAITING_LABEL, type Opened, type WaitInput } from '@pickle/core/task/permission.js';
 import { alreadyApprovedText, covered, missingCardText, namesSavedCard, paysFor, payLabels, previousPayment, PREVIOUS_LABEL, purchaseApproval } from '@pickle/core/purchase/purchase.js';
+import { isLoginService } from '@pickle/core/purchase/loginServices.js';
 import { askInput, expireCode, inputFormOf, inputResultText, inputTitle, toolOfForm, wrongPassword, codeFilled, accessState, ACCESS_ON_TEXT, ACCESS_UNKNOWN_TEXT, UNATTENDED_TEXT, type InputRequest } from '@pickle/core/purchase/vaultInput.js';
 import { cardTitleOps } from '../../base/retitle.js';
 import { redactDeep } from '../../base/redact.js';
@@ -155,7 +156,9 @@ async function prepareWait(d: Desk, s: State, call: AgentCall): Promise<{ error:
         const { channel, wrong } = parseRequestCodeInput(call.input);
         again = { ...(channel ? { channel } : {}), ...(wrong && (await codeFilled(db, taskId, site)) ? { reason: 'wrong_code' as const } : {}) };
       }
-      return inputWait(d, { form, site, ...secret, ...again, ...(form === 'login' || form === 'code' ? { topHost } : {}) });
+      const signIn = form === 'login' || form === 'code';
+      const icon = signIn && isLoginService(site, topHost) ? await d.session.vault.favicon(site) : null;
+      return inputWait(d, { form, site, ...secret, ...again, ...(signIn ? { topHost } : {}), ...(icon ? { icon } : {}) });
     } catch (e) {
       if (e instanceof BrowserToolError) return { error: e.message, reason: 'screen_unusable' };
       throw e;

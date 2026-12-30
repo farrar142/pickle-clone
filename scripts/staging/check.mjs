@@ -431,13 +431,27 @@ const isNew = (name) => needsInvite({ api: API, sub: `${PREFIX}-${name}`, signal
 // 로그인 시작은 IP 당 10분에 60번이다. 첫 사용자가 이미 있으면 처음이 아니라 나머지를 묻지 않는다.
 firstRun = users.length > 0 && (await isNew(users[0]));
 const extra = !FPS && wants(18) ? 1 : 0; // 계정 삭제 항목의 남는 계정
+// 사용자마다 로그인을 시작해 세면 그 한도를 써 버려 다음 실행이 429 로 막힌다. 처음 실행이면 모두 새 사용자로 센다.
 if (firstRun && invites.length < users.length + extra) {
-  const fresh = await Promise.all(users.map(isNew));
-  const need = fresh.filter(Boolean).length + extra;
-  if (need > invites.length) {
-    console.log(`안 됨: 초대 코드가 ${need}개 필요한데 ${invites.length}개다(STAGING_INVITES)`);
-    process.exit(1);
-  }
+  console.log(`안 됨: 초대 코드가 ${users.length + extra}개 필요한데 ${invites.length}개다(STAGING_INVITES)`);
+  process.exit(1);
+}
+
+/** 긴 가짜 작업의 진행 알림이 소켓에 `running` 다음 `done` 으로 온다. */
+async function progress(c) {
+  const from = c.say('가게 정보 조사해 줘 [오래]');
+  const task = await c.created(from, 'task-card', () => true, '긴 작업');
+  const pushed = (state) => c.next(from, (f) => f.type === 'push' && f.payload.data.type === 'task_progress' && f.payload.data.cardId === task.cardId && f.payload.data.state === state, `진행 알림 ${state}`);
+  await pushed('running');
+  await pushed('done');
+}
+
+/** 25 는 17 의 사용자를 이어 쓴다 — 로그인 시작을 늘리지 않는다. */
+async function attachThenProgress() {
+  let c = null;
+  const shared = async () => (c ??= await client('attach'));
+  await item('17. 첨부: 올리기·답·보관함·지우기', async () => attachCheck({ client: await shared() }));
+  await item('25. 작업 진행 알림: running → done', async () => progress(await shared()));
 }
 
 /** 11·12 는 한 사용자로 차례로 돈다 — 동시에 여는 통화의 기본 상한이 1이고 초대 코드도 늘지 않는다. */
@@ -488,7 +502,7 @@ await Promise.all(
         item('13. 내 PC: 명령 카드·거절·꺼짐 기다림', () => pcCheck({ client, api: API })),
         automationsThenTasks(),
         item('15. 보관함 키 옮기기: 만들기·선점·올리기·내려받기 한 번', () => transferCheck({ api: API, sub: `${PREFIX}-transfer`, invites, fresh: firstRun, signal })),
-        item('17. 첨부: 올리기·답·보관함·지우기', async () => attachCheck({ client: await client('attach') })),
+        attachThenProgress(),
         item('18. 계정 삭제: 거절·세션 끊김·끝남·다시 가입·상대의 기록', deletion),
         item('22. 공개 범위: 「말하지 않음」인 상대 대화에 기억이 없음', () => peerShareCheck({ client, api: API, signal, prefix: PREFIX, run })),
         ...(MAIL ? [item('16. 이메일 가입·로그인: 메일함의 확인 코드', () => emailCheck({ api: API, mail: MAIL, email: `${PREFIX}-mail@example.test`, invites, signal }))] : []),

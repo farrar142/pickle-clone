@@ -1,4 +1,5 @@
 import type { ModelMessage, ToolSet } from 'ai';
+import { planText } from '../task/plan.js';
 import { fallbackOf, type RoundResult } from '../base/retried.js';
 import { and, desc, eq, gt, inArray, isNotNull, isNull, like, lt, notLike, or, lte, max, sql } from 'drizzle-orm';
 import { automations, cards, messages, pendingActions, permissionRequests, schedules, tasks, users, type Db, notRewound } from '@pickle/db';
@@ -914,6 +915,9 @@ async function buttonAnswersAfter(deps: ChatDeps, userId: string, seq: number): 
   return rows.map((r) => ({ title: r.title, rows: r.rows as Array<{ label: string; value: string }>, answer: r.answer ?? '' }));
 }
 
+/** 단계 줄 뒤에 「3단계 중 1단계 끝」을 붙인다(명세 20 §4). */
+const withPlan = (step: string | null, plan: TaskCardState['plan']): string | null => (plan ? [step, planText(plan)].filter(Boolean).join(' · ') : step);
+
 /** 진행 중인 작업의 제목과 현재 단계 줄(모델이 새 말에 답할 때 본다). */
 export async function activeTasks(deps: ChatDeps, userId: string): Promise<Array<{ title: string; step: string | null; told?: string }>> {
   const rows = await deps.db
@@ -927,7 +931,7 @@ export async function activeTasks(deps: ChatDeps, userId: string): Promise<Array
     ...(told.has(r.id) ? { told: told.get(r.id) } : {}),
     title: r.title ?? '작업',
     // 그만두라고 전한 일은 아직 안 닫혔어도 「준비하는 중」이 아니다(#306).
-    step: r.peerErrandId ? peerStatusText(r.status, r.state as TaskCardState | null) : r.interrupt?.kind === 'cancel' ? '그만두는 중' : r.status === 'running' ? ((r.state as TaskCardState | null)?.currentLabel ?? null) : r.status === 'awaiting_permission' ? ((r.state as TaskCardState | null)?.currentLabel === INPUT_WAITING_LABEL ? '입력 대기' : (r.state as TaskCardState | null)?.currentLabel === CHOICE_WAITING_LABEL ? '선택 대기' : TASK_STATUS_TEXT.awaiting_permission!) : '준비하는 중',
+    step: withPlan(r.peerErrandId ? peerStatusText(r.status, r.state as TaskCardState | null) : r.interrupt?.kind === 'cancel' ? '그만두는 중' : r.status === 'running' ? ((r.state as TaskCardState | null)?.currentLabel ?? null) : r.status === 'awaiting_permission' ? ((r.state as TaskCardState | null)?.currentLabel === INPUT_WAITING_LABEL ? '입력 대기' : (r.state as TaskCardState | null)?.currentLabel === CHOICE_WAITING_LABEL ? '선택 대기' : TASK_STATUS_TEXT.awaiting_permission!) : '준비하는 중', (r.state as TaskCardState | null)?.plan),
   }));
 }
 

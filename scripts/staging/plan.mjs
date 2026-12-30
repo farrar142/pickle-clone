@@ -29,6 +29,7 @@ const USERS = {
   22: peerShare,
   23: look,
   24: mcpUser,
+  25: ['attach'],
 };
 
 /** 이번 실행의 사용자. `wants(번호)` 는 돌릴 항목인가. */
