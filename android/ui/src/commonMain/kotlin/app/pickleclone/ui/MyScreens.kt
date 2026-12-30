@@ -115,6 +115,9 @@ import app.pickleclone.ui.resources.phone_delete
 import app.pickleclone.ui.resources.phone_my_number
 import app.pickleclone.ui.resources.phone_my_number_failed
 import app.pickleclone.ui.call.MyNumberInput
+import app.pickleclone.ui.call.PhoneIdentityPage
+import app.pickleclone.ui.call.rememberPhoneIdentity
+import app.pickleclone.ui.resources.phone_identity_title
 import app.pickleclone.ui.proactive.LocalProactive
 import app.pickleclone.protocol.ProactiveServer
 import app.pickleclone.protocol.MyPhoneNumber
@@ -164,6 +167,7 @@ private enum class MyPage(val title: StringResource, val parent: MyPage? = null)
     Blocked(Res.string.my_blocked),
     Pcs(Res.string.my_pcs),
     MyNumber(Res.string.phone_my_number),
+    Phone(Res.string.phone_identity_title, Account),
     PhoneRecords(Res.string.phone_records_title),
     History(Res.string.history_title),
     // 아직 만들지 않은 화면. [HIDDEN_UNTIL_READY] 에 두어 줄이 없다.
@@ -177,6 +181,7 @@ internal val MY_NOTIFICATIONS_PAGE = MyPage.Notifications.name
 internal val MY_DISPLAY_PAGE = MyPage.Display.name
 internal val MY_REPORT_PAGE = MyPage.Report.name
 internal val MY_SHARING_PAGE = MyPage.Sharing.name
+internal val MY_PHONE_PAGE = MyPage.Phone.name
 
 internal fun feedbackUri(email: String): String = "mailto:$email"
 
@@ -270,6 +275,8 @@ fun MyTab(
     // 실제 전화를 켠 서버만 「내 전화번호」를 둔다.
     var numberServed by rememberSaveable { mutableStateOf(false) }
     val account = LocalAccountLogin.current
+    // 번호 인증을 켠 서버(명세 17)는 「내 계정」에 「전화번호」를 두고 「내 전화번호」를 없앤다.
+    val identity = rememberPhoneIdentity(server)
     // 번호 연락처를 켠 서버만 「주소록」을 둔다.
     var phonebookServed by rememberSaveable { mutableStateOf(false) }
     val back = {
@@ -331,7 +338,7 @@ fun MyTab(
             val phones = rememberPhoneList()
             val historyServed = rememberHistoryServed()
             val reportsServed = LocalReports.current != null
-            val served = peerPages + listOfNotNull(MyPage.History.takeIf { historyServed }, MyPage.Pcs.takeIf { pcsServed }, MyPage.MyNumber.takeIf { numberServed }, MyPage.PhoneRecords.takeIf { phones != null }, MyPage.Phonebook.takeIf { phonebookServed }, MyPage.Report.takeIf { reportsServed })
+            val served = peerPages + listOfNotNull(MyPage.History.takeIf { historyServed }, MyPage.Pcs.takeIf { pcsServed }, MyPage.MyNumber.takeIf { numberServed && identity == false }, MyPage.PhoneRecords.takeIf { phones != null }, MyPage.Phonebook.takeIf { phonebookServed }, MyPage.Report.takeIf { reportsServed })
             MyList(vaultOn, served) { page = it }
         }
         MyPage.PhoneRecords -> PhoneRecordsPage { back() }
@@ -357,28 +364,33 @@ fun MyTab(
                 MyPage.Account -> if (editing != null) {
                     AccountEditor(editing.orEmpty()) { editing = null }
                 } else {
-                    AccountRows { editing = it }
-                    MyRow(stringResource(Res.string.my_devices)) { page = MyPage.Devices }
-                    if (account != null) {
-                        val status = account.login.state.collectAsState().value.status
-                        LaunchedEffect(account) { account.login.refresh() }
-                        if (status != null) {
-                            val few = status.email != null && status.recoveryCodesLeft <= FEW_RECOVERY_CODES
-                            ListRow(
-                                stringResource(Res.string.account_login),
-                                below = if (few) ({ FewCodesBadge(status.recoveryCodesLeft) }) else null,
-                                onClick = { page = MyPage.Login },
-                                trailing = { Chevron() },
-                            )
+                    // 큰 글씨에서는 줄이 화면을 넘는다.
+                    Column(Modifier.verticalScroll(rememberScrollState())) {
+                        AccountRows { editing = it }
+                        if (identity == true) MyRow(stringResource(Res.string.phone_identity_title)) { page = MyPage.Phone }
+                        MyRow(stringResource(Res.string.my_devices)) { page = MyPage.Devices }
+                        if (account != null) {
+                            val status = account.login.state.collectAsState().value.status
+                            LaunchedEffect(account) { account.login.refresh() }
+                            if (status != null) {
+                                val few = status.email != null && status.recoveryCodesLeft <= FEW_RECOVERY_CODES
+                                ListRow(
+                                    stringResource(Res.string.account_login),
+                                    below = if (few) ({ FewCodesBadge(status.recoveryCodesLeft) }) else null,
+                                    onClick = { page = MyPage.Login },
+                                    trailing = { Chevron() },
+                                )
+                            }
                         }
-                    }
-                    val deletion = LocalAccountDeletion.current
-                    if (deletion != null && produceState(false, deletion) { value = deletion.enabled() }.value) {
-                        MyRow(stringResource(Res.string.deletion_title)) { page = MyPage.DeleteAccount }
+                        val deletion = LocalAccountDeletion.current
+                        if (deletion != null && produceState(false, deletion) { value = deletion.enabled() }.value) {
+                            MyRow(stringResource(Res.string.deletion_title)) { page = MyPage.DeleteAccount }
+                        }
                     }
                 }
                 MyPage.DeleteAccount -> AccountDeletionScreen()
                 MyPage.MyNumber -> if (server != null) MyNumberPage(server)
+                MyPage.Phone -> if (server != null) PhoneIdentityPage(server)
                 MyPage.Login -> if (account != null) AccountLoginPage(account)
                 MyPage.Devices -> DeviceList(loadDevices, onSignOut)
                 MyPage.Privacy -> {

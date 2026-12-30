@@ -32,6 +32,10 @@ import androidx.compose.runtime.mutableIntStateOf
 import app.pickleclone.protocol.answerAction
 import app.pickleclone.protocol.approvePhoneCall
 import app.pickleclone.protocol.myPhoneNumber
+import app.pickleclone.protocol.verifiedPhone
+import app.pickleclone.ui.resources.phone_identity_verify_first
+import app.pickleclone.ui.resources.phone_identity_verify_number
+import androidx.compose.foundation.layout.fillMaxWidth
 import app.pickleclone.ui.BundleCardFrame
 import app.pickleclone.ui.askingNotificationOnCall
 import app.pickleclone.ui.cardStatus
@@ -85,11 +89,15 @@ internal fun PhoneCallCard(card: ProactiveCard) {
     }
     // 꺼 두면 상대가 연락할 길이 없는 전화(예약·변경·취소)에만 온다.
     val shareHint = if (open && !share) (fields["shareHint"] as? Value.Str)?.v else null
+    // 번호 인증을 켠 서버(명세 17)는 번호를 적는 대신 인증한다.
+    var mustVerify by remember { mutableStateOf(false) }
+    val verify = LocalPhoneVerify.current
     if (share && open) {
-        LaunchedEffect(ui.server) {
+        LaunchedEffect(ui.server, verify?.closed) {
             val server = ui.server ?: return@LaunchedEffect
             val r = server.sessions.authorized { server.api.myPhoneNumber(it) }
             if (r is ApiResult.Ok) {
+                if (r.value.number == null) mustVerify = server.sessions.authorized { server.api.verifiedPhone(it) } is ApiResult.Ok
                 myNumber = r.value.number
                 noNumber = r.value.number == null
             }
@@ -152,7 +160,10 @@ internal fun PhoneCallCard(card: ProactiveCard) {
                     if (number) {
                         val saved = myNumber
                         if (saved != null) Text(saved, style = MaterialTheme.typography.bodyLarge, softWrap = false, maxLines = 1)
-                        else {
+                        else if (mustVerify && verify != null) {
+                            PickleButton(stringResource(Res.string.phone_identity_verify_number), verify.open, Modifier.fillMaxWidth(), ButtonKind.Outline)
+                            Text(stringResource(Res.string.phone_identity_verify_first), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        } else {
                             MyNumberInput(server!!) { myNumber = it }
                             // 저장하기 전에는 「걸기」가 꺼져 있다.
                             Text(stringResource(Res.string.phone_number_save_first), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
