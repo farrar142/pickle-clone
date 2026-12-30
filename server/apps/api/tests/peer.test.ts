@@ -84,6 +84,18 @@ describe('용건 API', () => {
     expect((await get(x.sb, `/v1/peer/errands/${x.id}`)).json().proposals[0].rows).toEqual([{ label: '할 일', value: '식당 예약' }]);
   });
 
+  it('약속 확인의 줄 이름은 사용자 언어로, 값은 저장한 그대로 보낸다', async () => {
+    const { sa, id, say } = await setup();
+    await say({ kind: 'reply', text: '돼?' });
+    await say({ kind: 'propose', startsAt: '2026-12-26T19:00', place: '장소', memo: '메모' });
+    const rows = async (language?: string) =>
+      (await h.app.inject({ method: 'GET', url: `/v1/peer/errands/${id}`, headers: { ...bearer(sa), ...(language ? { 'accept-language': language } : {}) } })).json().proposals[0].rows as { label: string; value: string }[];
+    const ko = await rows();
+    for (const [language, labels] of [['en', ['Time', 'Place', 'Memo']], ['ja', ['時刻', '場所', 'メモ']]] as const) {
+      expect(await rows(language)).toEqual(ko.map((r, i) => ({ label: labels[i], value: r.value })));
+    }
+  });
+
   it('요청자가 끝낼 때는 상대가 승인해 둔 약속이 있어야 알림이 간다', async () => {
     const { sa, sb, id, say } = await setup();
     await say({ kind: 'reply', text: '돼?' });
