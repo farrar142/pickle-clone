@@ -3,6 +3,7 @@ package app.pickleclone.ui
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
+import android.webkit.MimeTypeMap
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -32,16 +33,24 @@ import kotlinx.coroutines.withContext
 import org.jetbrains.compose.resources.getString
 import org.jetbrains.compose.resources.stringResource
 
+private const val UNKNOWN = "application/octet-stream"
+
 /** 받아 둔 파일. [open] 이 거짓이면 열 앱이 없다. */
 internal class Received(val file: File, val name: String, val mime: String) {
     fun uri(context: Context) = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
 
-    /** 다른 앱에서 연다. 열 앱이 없으면 false. 다른 실패는 던진다. */
-    fun open(context: Context): Boolean = try {
-        context.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri(context), mime).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK))
-        true
-    } catch (_: ActivityNotFoundException) {
-        false
+    /** 다른 앱에서 연다. 형식을 모르거나 열 앱이 없으면 false. 다른 실패는 던진다. */
+    fun open(context: Context): Boolean {
+        // 형식을 모르는 채 넘기면 상관없는 앱이 받는다.
+        val type = mime.takeUnless { it.isBlank() || it == UNKNOWN || it == "*/*" }
+            ?: MimeTypeMap.getSingleton().getMimeTypeFromExtension(name.substringAfterLast('.', "").lowercase())?.takeUnless { it == UNKNOWN }
+            ?: return false
+        return try {
+            context.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri(context), type).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK))
+            true
+        } catch (_: ActivityNotFoundException) {
+            false
+        }
     }
 
     fun share(context: Context) {
