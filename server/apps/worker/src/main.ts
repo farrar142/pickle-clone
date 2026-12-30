@@ -1,6 +1,6 @@
 import { createDb, databaseUrlFromEnv, isPcTask } from '@pickle/db';
 import { checkLlmBaseUrl, checkLlmConfig, createModelRouter, loadLlmConfig, loadModelProviders } from '@pickle/agent';
-import { createPeerTasks, createRedis, WsPcDirectory, NO_PEER_TASKS, type PeerDeps, openStagingModels, sweepAttachments } from '@pickle/events';
+import { createPeerTasks, createRedis, WsPcDirectory, NO_PEER_TASKS, type PeerDeps, openStagingModels, smsSenderDaysLeft, sweepAttachments, sweepPhoneRecords } from '@pickle/events';
 import { createQueues } from '@pickle/queues';
 import { DEFAULT_PREFIX } from '@pickle/queues';
 import { loadCallSettings, loadConnectSettings } from '@pickle/protocol';
@@ -182,6 +182,18 @@ const deletionSweeper = setInterval(() => {
     .finally(() => (deleting = false));
 }, 10_000);
 deletionSweeper.unref();
+const sweepPhone = () => void sweepPhoneRecords(handle.db, new Date()).catch((e) => console.error('[worker] 문자 발송 기록 정리 실패', (e as Error).name));
+const phoneSweeper = setInterval(sweepPhone, 3600_000);
+phoneSweeper.unref();
+sweepPhone();
+// 잔액을 보는 것은 업체 어댑터가 생기면 여기에 더한다.
+const warnSender = () => {
+  const days = smsSenderDaysLeft(process.env, Date.now());
+  if (days !== null && days < 30) console.warn(`[sms] 발신번호 만료까지 ${days}일`);
+};
+const senderWarner = setInterval(warnSender, 24 * 3600_000);
+senderWarner.unref();
+warnSender();
 
 let stopping = false;
 for (const sig of ['SIGTERM', 'SIGINT'] as const) {
@@ -193,6 +205,8 @@ for (const sig of ['SIGTERM', 'SIGINT'] as const) {
     clearInterval(peerSweeper);
     clearInterval(requeuer);
     clearInterval(deletionSweeper);
+    clearInterval(phoneSweeper);
+    clearInterval(senderWarner);
     if (featureSweeper) clearInterval(featureSweeper);
     // 새 작업을 받지 않고, 돌던 작업이 끝나면 닫는다.
     void shutdown({

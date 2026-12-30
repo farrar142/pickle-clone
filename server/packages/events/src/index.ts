@@ -18,6 +18,8 @@ export * from './automations.js';
 export * from './calls.js';
 export * from './phone.js';
 export * from './phoneMyNumber.js';
+export * from './phoneIdentity.js';
+export * from './sms.js';
 export * from './pc.js';
 export * from './offers.js';
 export * from './stagingModels.js';

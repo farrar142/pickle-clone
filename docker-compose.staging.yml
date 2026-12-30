@@ -54,6 +54,8 @@ x-fake-phone: &fake_phone
   PHONE_SIP_PUBLIC_IP: ${STAGING_PHONE_NET:-10.242.0}.11
   PHONE_NUMBER_HASH_KEY: ${PHONE_NUMBER_HASH_KEY:-pickle-staging-not-a-secret-0000}
   PHONEBOOK_KEY: ${PHONEBOOK_KEY:-pickle-staging-not-a-secret-0000}
+  # 번호 인증은 스텁으로 연다. 코드는 api 로그에 남는다.
+  SMS_PROVIDER: ${SMS_PROVIDER:-stub}
   # 리뷰가 하루 통수·월 분에 막히지 않는다. 밤은 DEV_CLOCK_ALLOW 가 연다.
   PHONE_PER_DAY: "100"
   PHONE_MONTHLY_MINUTES: "10000"

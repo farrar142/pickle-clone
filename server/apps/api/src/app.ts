@@ -3,7 +3,7 @@ import websocket from '@fastify/websocket';
 import Fastify, { type FastifyInstance } from 'fastify';
 import type { Redis } from 'ioredis';
 import type { Db } from '@pickle/db';
-import { Subscriber, subscriberConnection, type PeerDeps, type StagingModels } from '@pickle/events';
+import { type SmsSender, Subscriber, subscriberConnection, type PeerDeps, type StagingModels } from '@pickle/events';
 import { loadCallSettings, loadConnectSettings, type CallSettings, type ConnectSettings, type MediaRelay, localeOf, localizeDeep } from '@pickle/protocol';
 import type { NoticeMailJob, Queues } from '@pickle/queues';
 import type { ObjectStore } from '@pickle/storage';
@@ -49,6 +49,7 @@ import { registerInviteLinkRoutes } from './routes/inviteLinks.js';
 import { registerSessionRoutes } from './routes/session.js';
 import { registerSearchRoutes } from './routes/search.js';
 import { registerSettingsRoutes } from './routes/settings.js';
+import { registerVerifiedPhoneRoutes } from './routes/verifiedPhone.js';
 import { registerVaultRoutes } from './routes/vault.js';
 import { registerWsRoutes } from './routes/ws.js';
 import { registerAttachmentRoutes } from './routes/attachments.js';
@@ -147,6 +148,8 @@ export interface AppDeps {
   phoneContent?: PhoneContentCheck;
   /** 통화 중 물음에 영어·일본어로 적은 답을 한국어로 옮긴다. 없으면 옮기지 못한 것으로 본다. */
   phoneKorean?: PhoneTranslate;
+  /** 시험의 문자 발송기. 없으면 설정의 `SMS_PROVIDER` 를 쓴다. */
+  smsSender?: SmsSender;
 }
 
 export type PhoneContentCheck = (userId: string, content: Record<string, unknown>) => Promise<boolean>;
@@ -285,6 +288,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   registerDeviceCalendarRoutes(app, ctx);
   registerDeviceRoutes(app, ctx);
   registerSettingsRoutes(app, ctx);
+  registerVerifiedPhoneRoutes(app, ctx, deps.smsSender);
   registerVaultRoutes(app, ctx);
   registerLiveRoutes(app, ctx);
   registerContactRoutes(app, ctx);

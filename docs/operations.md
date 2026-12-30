@@ -166,6 +166,45 @@ Testing 인 동안 사용자가 「액세스 차단됨」을 보면 그 구글 �
 
 `.env`: `PHONEBOOK_KEY=$(openssl rand -hex 32)`. 비우면 번호 연락처를 끈다. 바꾸면 저장한 연락처를 읽지 못하므로 DB 와 함께 백업한다.
 
+## 번호 인증
+
+`SMS_PROVIDER` 와 `PHONEBOOK_KEY` 가 둘 다 있으면 켠다. 비우면 끈다.
+
+### 스텁
+
+업체 없이 `SMS_PROVIDER=stub` 으로 켠다. 문자를 보내지 않고 api 로그에 번호 끝 네 자리와 코드를 남긴다.
+
+```bash
+docker compose -p pickle-clone logs api | grep sms_stub
+```
+
+### 문자 업체
+
+업체 어댑터는 아직 없다. 어댑터(`server/packages/events/src/sms.ts` 의 `SmsSender`)를 더한 뒤 순서는 아래와 같다.
+
+1. 업체에 가입한다.
+2. 발신번호를 등록한다.
+3. `bash deploy/check-sms.sh` 가 보여 주는 서버 IP 를 업체에 등록한다.
+4. 잔액을 채운다.
+5. `.env` 에 `SMS_PROVIDER`, `SMS_API_KEY`, `SMS_API_SECRET`, `SMS_SENDER`, `SMS_SENDER_EXPIRES` 를 넣고 다시 배포한다.
+6. `bash deploy/check-sms.sh .env --send <내 번호>` 로 한 통을 보내 본다.
+
+### 상한과 계정 명령
+
+| 항목 | 값 |
+|---|---|
+| `SMS_DAILY_CAP` · `SMS_MONTHLY_CAP` | 서버 전체의 하루·30일 발송 상한. 비우면 100·1000 |
+| `account release-phone <번호>` | 그 번호를 인증한 계정에서 푼다 |
+| `account reset-sms <id 또는 이메일>` | 그 계정과 그 계정이 요청한 번호의 발송 수를 비운다 |
+
+### 점검
+
+`deploy/check-sms.sh` 는 최근 24시간에 잔액 부족·업체 거절·서버 상한이 있었거나 발신번호 만료가 30일 안이면 종료 코드 1 이다. cron 예:
+
+```
+0 9 * * * cd <배포 폴더> && bash deploy/check-sms.sh .env || <알림 명령>
+```
+
 ## 자동화
 
 | 키 | 값 |
