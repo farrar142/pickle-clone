@@ -1,3 +1,5 @@
+import { FILE_NAME_CHARS } from '@pickle/protocol';
+
 /** 작업 폴더 밖으로 나가거나 허용 밖 이름을 쓰는 경로. 모델에게 돌려줄 수 있는 한국어 이유가 들어 있다. */
 export class PathRejected extends Error {
   constructor(message: string) {
@@ -7,8 +9,7 @@ export class PathRejected extends Error {
 }
 
 export const TASK_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
-/** 파일·폴더 이름 한 토막에 허용하는 글자: 한글·영문·숫자·`-`·`_`·`.` */
-export const NAME_SEGMENT_PATTERN = /^[가-힣ㄱ-ㅎㅏ-ㅣA-Za-z0-9_.-]+$/u;
+export const NAME_SEGMENT_PATTERN = new RegExp(`^[${FILE_NAME_CHARS}]+$`, 'u');
 export const MAX_SEGMENT_LENGTH = 100;
 export const MAX_PATH_LENGTH = 200;
 
@@ -45,7 +46,7 @@ export function normalizeTaskPath(taskId: string, input: unknown): TaskPath {
     if (s === '') throw new PathRejected('빈 폴더 이름이 있다(//)');
     if (s === '.' || s === '..') throw new PathRejected('상위 경로(..)나 현재 경로(.)는 쓸 수 없다');
     if (s.length > MAX_SEGMENT_LENGTH) throw new PathRejected(`이름이 너무 길다(최대 ${MAX_SEGMENT_LENGTH}자): ${s.slice(0, 20)}…`);
-    if (!NAME_SEGMENT_PATTERN.test(s)) throw new PathRejected(`허용하지 않는 글자가 있다: ${s} — 한글·영문·숫자·-_. 만 쓸 수 있다`);
+    if (!NAME_SEGMENT_PATTERN.test(s)) throw new PathRejected(`허용하지 않는 글자가 있다: ${s} — 한글·영문·일본어(가나·한자)·숫자·-_. 만 쓸 수 있다`);
   }
   return { rel: segments.join('/'), abs: `${dir}/${segments.join('/')}`, fileName: segments.at(-1)! };
 }

@@ -488,6 +488,9 @@ importers:
 
   server/packages/storage:
     dependencies:
+      '@pickle/protocol':
+        specifier: workspace:*
+        version: link:../protocol
       minio:
         specifier: ^8.0.6
         version: 8.0.7

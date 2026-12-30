@@ -1,7 +1,7 @@
 // 카드(worker)와 API(api)가 같은 값으로 그리는 것들.
 import { and, eq } from 'drizzle-orm';
 import { contacts, pickles, users, type DbExecutor, type peerProposals } from '@pickle/db';
-import { DELETED_USER_NAME, formatStartsAt, parsePeerAlias, type PeerRow } from '@pickle/protocol';
+import { ALIAS_CHARS, DELETED_USER_NAME, formatStartsAt, parsePeerAlias, type PeerRow } from '@pickle/protocol';
 import { contactNames, identityKey } from '../contactNames.js';
 
 /** 「시각」·「장소」·「메모」 줄은 서버가 저장한 값으로 만든다(명세 05 §5). 부탁은 그 줄 그대로다. */
@@ -26,7 +26,7 @@ export async function peerNameOf(db: DbExecutor, viewerId: string, otherId: stri
 
 /** 상대가 정한 이름에서 허용하는 글자만 남긴 별명(명세 05 §7). 2자가 안 되면 「연락처」+ID 끝 4자. */
 export function peerAlias(name: string | null, id: string): string {
-  const kept = (name ?? '').replace(/[^가-힣A-Za-z0-9 ·(),&'-]/gu, '').trim().slice(0, 20);
+  const kept = (name ?? '').replace(new RegExp(`[^${ALIAS_CHARS}]`, 'gu'), '').trim().slice(0, 20);
   return parsePeerAlias(kept) ?? `연락처${id.slice(-4)}`;
 }
 

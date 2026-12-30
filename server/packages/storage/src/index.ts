@@ -1,4 +1,5 @@
 import { PassThrough, pipeline, Readable } from 'node:stream';
+import { FILE_NAME_CHARS } from '@pickle/protocol';
 import { Client } from 'minio';
 
 /** 보관함 객체 저장소(MinIO). 시험에서는 메모리 구현을 끼운다. */
@@ -184,13 +185,14 @@ export class MemoryStore implements ObjectStore {
   }
 }
 
-const ALLOWED = /[^\p{Script=Hangul}A-Za-z0-9._-]+/gu;
+const DISALLOWED = new RegExp(`[^${FILE_NAME_CHARS}]+`, 'gu');
 
-/** 파일명에서 허용 문자(한글·영문·숫자·`-_.`)만 남긴다. 다 지워지면 `file`, 맨 앞 점은 지운다(숨김 파일·`..` 방지). */
+/** 파일명에서 허용 문자([FILE_NAME_CHARS])만 남긴다. 다 지워지면 `file`, 맨 앞 점은 지운다(숨김 파일·`..` 방지). */
 export function sanitizeFileName(name: string): string {
-  const base = name.split(/[\\/]/).pop() ?? '';
-  const cleaned = base.replace(ALLOWED, '_').replace(/^[.]+/, '').replace(/_+/g, '_');
-  return cleaned.replace(/^_+|_+$/g, '').slice(0, 120) || 'file';
+  // 맥에서 온 이름은 자모가 풀린 꼴(NFD)이라 먼저 모은다.
+  const base = name.normalize('NFC').split(/[\\/]/).pop() ?? '';
+  const cleaned = base.replace(DISALLOWED, '_').replace(/^[.]+/, '').replace(/_+/g, '_');
+  return [...cleaned.replace(/^_+|_+$/g, '')].slice(0, 120).join('') || 'file';
 }
 
 /** 객체 키 `users/{userId}/tasks/{taskId}/{정리한 파일명}`(명세 §7). */
