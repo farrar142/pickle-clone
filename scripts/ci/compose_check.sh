@@ -140,7 +140,13 @@ grep -qF "image: $(cat deploy/vault-node/image)" compose.yaml || { echo "✗ 개
 grep -qF 'tags: ghcr.io/${{ github.repository }}:${{ github.sha }}-bridge' .github/workflows/release.yml || { echo "✗ release 가 다리 이미지를 올리지 않는다" >&2; exit 1; }
 grep -qF 'tags: ghcr.io/${{ github.repository }}:${{ github.sha }}-voice' .github/workflows/release.yml || { echo "✗ release 가 음성 에이전트 이미지를 올리지 않는다" >&2; exit 1; }
 grep -qF 'tags: ghcr.io/${{ github.repository }}:${{ github.sha }}-extractor' .github/workflows/release.yml || { echo "✗ release 가 풀이기 이미지를 올리지 않는다" >&2; exit 1; }
-grep -qF 'needs: [reuse, check, image, bridge-image, voice-image, extractor-image]' .github/workflows/release.yml || { echo "✗ 승격이 다리·음성·풀이기 이미지를 기다리지 않는다" >&2; exit 1; }
+grep -qF 'needs: [reuse, check, image, bridge-image, voice-image, extractor-image, sip-image]' .github/workflows/release.yml || { echo "✗ 승격이 다리·음성·풀이기·livekit-sip 이미지를 기다리지 않는다" >&2; exit 1; }
+grep -qF "needs.sip-image.result == 'success'" .github/workflows/release.yml || { echo "✗ 승격이 livekit-sip 이미지의 성공을 보지 않는다" >&2; exit 1; }
+# livekit-sip 은 deploy/livekit-sip 에서 지은 이미지다. 태그는 그 입력의 해시라 compose 두 곳이 함께 바뀌어야 한다.
+sip_image="$(bash scripts/ci/sip_image.sh)"
+for f in docker-compose.voice.yml docker-compose.staging.yml; do
+  grep -qxF "    image: $sip_image" "$f" || { echo "✗ $f 의 livekit-sip 이미지가 $sip_image 가 아니다" >&2; exit 1; }
+done
 # 연습용 메일함(profile mail)은 화면만 이 컴퓨터에 연다.
 docker compose -p pickle-clone -f docker-compose.prod.yml --project-directory "$tmp" --profile mail config --format json \
   | node -e 'const c = JSON.parse(require("fs").readFileSync(0, "utf8")); const p = c.services.mailpit.ports; if (p.length !== 1 || p[0].host_ip !== "127.0.0.1" || p[0].target !== 8025) { console.error("✗ mailpit 은 127.0.0.1:8025 만 연다: " + JSON.stringify(p)); process.exit(1); }'
@@ -237,6 +243,12 @@ if (sip["livekit-redis"].ports) fail("livekit-redis 는 포트를 열지 않는�
 const ports = (s) => (s["livekit-sip"].ports ?? []).map((p) => `${p.target}/${p.protocol}`).sort().join();
 if (ports(sip) !== "10000/udp,10001/udp") fail("livekit-sip 은 음성 범위만 연다: " + ports(sip));
 ' "$plain_cfg" "$sip_cfg"
+
+# livekit-sip 의 로그 거르개: 응답을 놓친 발신(info 로 온다)은 남기고 번호는 지운다. 그 밖의 info 는 버린다.
+filter="$(sed -n "s/.*exec livekit-sip > >(sed -u -E '\(.*\)') 2>&1$/\1/p" docker-compose.voice.yml)"
+[ -n "$filter" ] || { echo "✗ livekit-sip 의 로그 거르개를 못 찾았다" >&2; exit 1; }
+kept="$(printf 't\tINFO\tsip\tSIP call ok\nt\tINFO\tsip\tSIP invite failed\t{"toUser": "0200000486", "error": "transaction failed to complete (0 intermediate responses)"}\n' | sed -u -E "$filter")"
+[ "$kept" = "$(printf 't\tINFO\tsip\tSIP invite failed\t{"toUser": "***", "error": "transaction failed to complete (0 intermediate responses)"}')" ] || { echo "✗ livekit-sip 로그에 놓친 응답의 줄이 남지 않거나 번호가 남는다: $kept" >&2; exit 1; }
 
 # 스테이징 겹침도 해석되고, 넘겨받기 시간은 api 와 worker 가 같다(env 에 없으면 겹침 파일의 기본값).
 grep -vE '^(ACCOUNT_DELETION_|TAKEOVER_|PHONE_|DEV_VOICE_|DEV_CLOCK_|LIVEKIT_(API_|BIND_|UDP_|TCP_|NODE_))' "$tmp/.env.base" >"$tmp/.env"
