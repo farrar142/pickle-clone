@@ -62,6 +62,6 @@ export async function applyVaultAnswerTx(tx: DbExecutor, a: VaultAnswer, write: 
     ],
   });
   envs.push(closed.env);
-  if (taskCard) envs.push((await patchCardTx(tx, { userId: a.userId, cardId: taskCard.id, ops: [{ op: 'replace', path: '/currentLabel', value: a.closedBy === 'yield' ? YIELDED_LABEL : ANSWERED_LABEL }] })).env);
+  if (taskCard) envs.push((await patchCardTx(tx, { userId: a.userId, cardId: taskCard.id, ops: [{ op: 'replace', path: '/currentLabel', value: a.closedBy === 'yield' ? YIELDED_LABEL : a.result === 'dismissed' ? CANCELLED_TEXT : ANSWERED_LABEL }] })).env);
   return envs;
 }

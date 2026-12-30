@@ -3,7 +3,7 @@ import type { Redis } from 'ioredis';
 import { cards, events, permissionRequests, type DbExecutor } from '@pickle/db';
 import { maskScreenCard, maskScreenInput, type ScreenCard } from '@pickle/pc-protocol';
 import { permissionChannel, publishEnvelope, type Envelope } from './bus.js';
-import { patchCardTx, ANSWERED_LABEL } from './cards.js';
+import { patchCardTx, ANSWERED_LABEL, CANCELLED_TEXT } from './cards.js';
 import { closeTakeoverTx } from './takeover.js';
 import { LIVE_KILL_CHANNEL, answerView } from '@pickle/protocol';
 import { applyVaultAnswerTx } from './vaultAnswer.js';
@@ -77,7 +77,7 @@ export async function applyPermissionAnswerTx(tx: DbExecutor, a: PermissionAnswe
   envs.push(answered.env);
   const shown = request!.pc?.type === 'approve' ? request!.pc : null;
   if (shown?.request.screen) envs.push(...(await maskScreenRequestTx(tx, { userId: a.userId, requestId: a.requestId, cardId: permissionCard!.id })));
-  if (taskCard) envs.push((await patchCardTx(tx, { userId: a.userId, cardId: taskCard.id, ops: [{ op: 'replace', path: '/currentLabel', value: ANSWERED_LABEL }] })).env);
+  if (taskCard) envs.push((await patchCardTx(tx, { userId: a.userId, cardId: taskCard.id, ops: [{ op: 'replace', path: '/currentLabel', value: a.declined ? CANCELLED_TEXT : ANSWERED_LABEL }] })).env);
   return envs;
 }
 

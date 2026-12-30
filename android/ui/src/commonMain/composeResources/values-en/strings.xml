@@ -182,6 +182,7 @@
     <string name="empty_contacts">Coming soon</string>
     <string name="not_yet_ios">Not available on iPhone yet</string>
     <string name="my_never">Things never to say</string>
+    <string name="card_band_choice">Please choose</string>
     <string name="card_band_permission">Permission needed</string>
     <string name="card_band_confirm">Please check</string>
     <string name="vault_apps_empty">No saved logins</string>

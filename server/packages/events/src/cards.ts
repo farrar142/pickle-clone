@@ -49,6 +49,8 @@ export interface PermissionCardState {
   /** `myAnswer`·`unconfirmedText` 는 눌렀지만 아직 반영되지 않은 동안 앱이 그린다. */
   options: Array<{ id: string; label: string; myAnswer?: string; unconfirmedText?: string }>;
   status: 'open' | 'answered';
+  /** 로그인 방법을 고르는 카드다. 허락이 아니다. */
+  choice?: true;
   /** 답한 뒤의 첫 줄·그 종류·덧줄·내 답(`AnswerView`). */
   resultText?: string;
   result?: 'answered' | 'no';

@@ -182,6 +182,7 @@
     <string name="empty_contacts">準備中です</string>
     <string name="not_yet_ios">iPhoneではまだ使えません</string>
     <string name="my_never">話さないこと</string>
+    <string name="card_band_choice">選んでください</string>
     <string name="card_band_permission">許可が必要です</string>
     <string name="card_band_confirm">確認してください</string>
     <string name="vault_apps_empty">保存したログインはありません</string>

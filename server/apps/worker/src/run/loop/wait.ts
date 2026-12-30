@@ -118,7 +118,7 @@ async function prepareChoice(d: Desk, call: AgentCall): Promise<{ error: string;
     const { host } = await d.session.vault.currentSite();
     const names = await Promise.all(methods.map((m) => d.redact(m)));
     const rest = (call.input as { others?: unknown }).others;
-    const others = await d.redact((Array.isArray(rest) ? rest : []).filter((m): m is string => typeof m === 'string' && m.trim() !== '').map((m) => m.trim().slice(0, 24)).slice(0, 6).join(', '));
+    const others = await Promise.all((Array.isArray(rest) ? rest : []).filter((m): m is string => typeof m === 'string').map((m) => m.trim().slice(0, 24)).filter((m) => m !== '' && m !== '그만두기').slice(0, 6).map((m) => d.redact(m)));
     return {
       open: (db, base) => askChoice({ db, redis: d.redis }, limitsOf(d), { ...base, host, methods: names, others }),
       opened: async () => {},

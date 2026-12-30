@@ -696,6 +696,8 @@ private fun NotificationSwitch(label: StringResource, kind: NotificationKind, in
                 if (!save(next)) {
                     on = before
                     failed = true
+                } else if (!next && kind == NotificationKind.TaskProgress) {
+                    notifier.clearTaskProgress()
                 }
                 saving = false
             }
