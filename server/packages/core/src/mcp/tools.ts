@@ -69,8 +69,11 @@ export function createMcpFeature(settings: McpSettings): WorkerFeature {
           return mcpCard(entry, call.input);
         },
         async run(call, _seen, approved) {
-          const { server, tool, read } = find(call.name);
+          const entry = find(call.name);
+          const { server, tool, read } = entry;
           const label = `${server.name}에서 ${tool.name}`;
+          // 허락이 필요한 호출은 승인받은 카드 없이는 보내지 않는다.
+          if (!approved && needsCard(entry, call.input, (await taskMarks(deps.db, ctx.taskId)).tainted)) return { ok: false, label: `${label} 실행하지 않았어요`, text: '허락 카드 없이는 부르지 않는다. 했다고 말하지 않는다.' };
           // 승인받은 카드와 다른 도구로는 부르지 않는다.
           if (approved && (approved.serverId !== server.id || approved.tool !== tool.name)) return { ok: false, label: `${label} 실행하지 않았어요`, text: '허락받은 도구가 아니라 부르지 않았다.' };
           const out = await callMcp({ ...deps, fetch }, { userId: ctx.userId, server, tool: tool.name, args: call.input, read, ...(approved ? { hash: approved.hash } : {}) });

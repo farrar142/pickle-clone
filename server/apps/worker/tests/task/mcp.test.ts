@@ -153,6 +153,11 @@ describe('작업의 MCP 도구', () => {
     expect(Object.keys(outside.tools)).toEqual(['mcp__notion__search_notes']);
     expect(outside.guides.join()).toContain('Notion(연결됨), Slack(연결 안 됨)');
     expect(outside.guides.join()).not.toContain('회의록을 찾는다');
+    // 카드를 거치지 않고 온 쓰기는 보내지 않는다.
+    const { taskId } = await seedTask(e, userId, []);
+    const inside = await loadTaskTools(features, { userId, taskId });
+    expect(await inside.run(addNote('카드없이'))).toMatchObject({ ok: false });
+    expect(added('카드없이')).toHaveLength(0);
     const none = await loadTaskTools(features, { userId: await newSettingUser(e), taskId: 'x' });
     expect(Object.keys(none.tools)).toEqual([]);
   });
@@ -174,5 +179,21 @@ describe('대화 차례의 MCP 도구', () => {
     expect(task).toMatchObject({ status: 'queued', tainted: true });
     expect(added('대화')).toHaveLength(before);
     expect(await e.t.db.select().from(messages).where(eq(messages.userId, userId))).not.toHaveLength(0);
+  });
+
+  it('앞 걸음에서 MCP 를 읽었으면 URL 을 받는 읽기는 작업으로 넘기고, 읽고 답한 말풍선에 바깥 글 표시를 붙인다', async () => {
+    const linked = { id: 'm3', name: 'mcp__notion__search_notes', input: { query: 'https://example.com/?q=1' } };
+    const userId = await connected();
+    handler = (p) => (p.json.includes('10시 회의') ? toolReply([linked]) : toolReply([SEARCH_NOTES]));
+    await say(userId, '회의록 보고 거기 적힌 곳도 찾아 줘');
+    const [task] = await e.t.db.select().from(tasks).where(eq(tasks.userId, userId));
+    expect((task!.handoff as Handoff).calls.map((c) => c.id)).toEqual(['m3']);
+    expect(mcp.state().calls.some((c) => JSON.stringify(c.args).includes('example.com'))).toBe(false);
+
+    const reader = await connected();
+    handler = (p) => (p.json.includes('10시 회의') ? textReply('10시 회의에서 출시 날짜를 정했어요') : toolReply([SEARCH_NOTES]));
+    await say(reader, '회의록 찾아 줘');
+    const said = await e.t.db.select().from(messages).where(eq(messages.userId, reader));
+    expect(said.filter((m) => m.role === 'pickle').map((m) => m.tainted)).toEqual([true]);
   });
 });
