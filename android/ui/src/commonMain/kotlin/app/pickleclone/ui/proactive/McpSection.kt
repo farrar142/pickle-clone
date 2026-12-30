@@ -13,6 +13,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.Lifecycle
@@ -49,6 +50,10 @@ import app.pickleclone.ui.resources.mcp_reconnect
 import app.pickleclone.ui.resources.mcp_title
 import app.pickleclone.ui.resources.mcp_token
 import app.pickleclone.ui.resources.mcp_user_allow_again
+import app.pickleclone.ui.resources.mcp_user_ask
+import app.pickleclone.ui.resources.mcp_user_tool_list
+import app.pickleclone.ui.resources.mcp_user_tool_list_close
+import app.pickleclone.ui.resources.mcp_user_tool_read
 import app.pickleclone.ui.resources.mcp_user_skipped
 import app.pickleclone.ui.resources.mcp_user_tools
 import app.pickleclone.vault.Vault
@@ -195,6 +200,7 @@ internal fun McpServerRow(vault: Vault, target: McpServer, onChanged: () -> Unit
             if (allowing) McpAllow(tools, attempt.busy, onAllow = { run { allow(tools.map { McpAllowedTool(it.name, it.hash) }) } }, onAsk = { allowing = false })
         }
     }
+    if (target.user && target.status == "connected") McpServerTools(target)
     Column(side, Arrangement.spacedBy(PickleTheme.spacing.sm)) { McpProblem(attempt) }
 
     if (leaving) {
@@ -212,5 +218,22 @@ internal fun McpServerRow(vault: Vault, target: McpServer, onChanged: () -> Unit
             dismiss = stringResource(Res.string.cancel),
             danger = true,
         )
+    }
+}
+
+/** 내 서버의 도구 목록. 접어 두고 누르면 편다. 「읽기」는 서버가 스스로 말한 것이다. */
+@Composable
+private fun McpServerTools(target: McpServer) {
+    val lines = target.readTools.map { McpToolLine(it.title, it.description, Res.string.mcp_user_tool_read) } +
+        target.askTools.map { McpToolLine(it.title, it.description, Res.string.mcp_user_ask) }
+    if (lines.isEmpty()) return
+    var open by rememberSaveable(target.id) { mutableStateOf(false) }
+    Column(Modifier.fillMaxWidth().padding(horizontal = PickleTheme.spacing.screenHorizontal)) {
+        PickleButton(
+            if (open) stringResource(Res.string.mcp_user_tool_list_close) else stringResource(Res.string.mcp_user_tool_list, lines.size),
+            { open = !open },
+            kind = ButtonKind.Text,
+        )
+        if (open) McpToolList(lines)
     }
 }

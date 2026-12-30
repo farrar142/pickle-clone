@@ -8,6 +8,7 @@ import app.pickleclone.protocol.mcpServers
 import app.pickleclone.ui.resources.mcp_user_add
 import app.pickleclone.ui.resources.mcp_user_say
 import app.pickleclone.ui.resources.mcp_user_search
+import app.pickleclone.ui.resources.mcp_user_add_address
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -229,9 +230,10 @@ private fun AddConnection(vault: Vault, providers: List<String>, connected: List
                 found = true
                 key(target.id) { McpServerRow(vault, target, onMcpChanged) }
             }
-            if (!found && wanted.isNotEmpty() && mcp != null && say != null) {
+            val address = SERVER_ADDRESS.matches(wanted)
+            if ((address || !found) && wanted.isNotEmpty() && mcp != null && say != null) {
                 val words = stringResource(Res.string.mcp_user_say, wanted)
-                ListRow(stringResource(Res.string.mcp_user_add, wanted), onClick = {
+                ListRow(if (address) stringResource(Res.string.mcp_user_add_address) else stringResource(Res.string.mcp_user_add, wanted), onClick = {
                     choosing = false
                     say(words)
                 })
@@ -239,6 +241,9 @@ private fun AddConnection(vault: Vault, providers: List<String>, connected: List
         }
     }
 }
+
+/** 친 글이 주소 꼴인가. 받을 수 있는 주소인지는 채팅 쪽에서 서버가 본다. */
+private val SERVER_ADDRESS = Regex("https?://[!-~]+|[A-Za-z0-9-]+(\\.[A-Za-z0-9-]+)*\\.[A-Za-z]{2,}(:[0-9]+)?(/[!-~]*)?", RegexOption.IGNORE_CASE)
 
 private fun pageProvider(page: String): String = page.removePrefix(CONNECT_PAGE).substringBefore(':')
 

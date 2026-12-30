@@ -22,9 +22,12 @@ export const mcpRules: FeatureRule = (r, said, _system, tools): Block[] | null =
   if (ASKED.test(said) && tools.has(SEARCH)) return [{ type: 'tool_use', name: SEARCH, input: { query: '회의록' } }];
   const last = r.messages.at(-1)?.content;
   if (!Array.isArray(last)) return null;
+  // 실패한 결과를 성공처럼 답하지 않는다.
+  const errored = last.some((b) => b.type === 'tool_result' && b.is_error);
   const done = new Set(last.filter((b) => b.type === 'tool_result').map((b) => b.tool_use_id));
   const answered = r.messages.flatMap((m) => (Array.isArray(m.content) ? m.content : [])).filter((b) => b.type === 'tool_use' && done.has(b.id)).map((b) => b.name);
-  if (answered.some((name) => USER_TOOL.test(String(name)))) return [{ type: 'text', text: '서버에서 확인했어요.' }];
+  if (answered.some((name) => USER_TOOL.test(String(name)))) return [{ type: 'text', text: errored ? '하지 못했어요.' : '서버에서 확인했어요.' }];
+  if (errored && answered.includes('add_mcp_server')) return [{ type: 'text', text: '그 주소는 연결할 수 없어요. https 주소를 알려 주세요.' }];
   if (answered.includes(ADD)) return [{ type: 'text', text: '노션에 적었어요.' }];
   if (answered.includes(SEARCH) && tools.has(ADD)) return [{ type: 'tool_use', name: ADD, input: { title: '오늘 한 일', text: '10시 회의에서 출시 날짜를 정했다.' } }];
   return null;

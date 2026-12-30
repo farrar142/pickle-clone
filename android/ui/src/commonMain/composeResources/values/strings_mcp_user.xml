@@ -10,12 +10,16 @@
     <string name="mcp_user_code">로그인 코드</string>
     <string name="mcp_user_open_login">로그인 열기</string>
     <string name="mcp_user_tools">묻지 않고 쓸 도구 %1$d개</string>
-    <string name="mcp_user_tools_note">이 서버는 읽기라고 말할 뿐이고 요청 내용을 받아요</string>
+    <string name="mcp_user_tools_note">읽기 전용이라는 것은 이 서버의 설명일 뿐 확인된 것은 아니에요. 찾는 내용은 이 서버로 전달돼요.</string>
     <string name="mcp_user_allow">허락</string>
     <string name="mcp_user_ask">매번 묻기</string>
     <string name="mcp_user_allow_again">다시 허락</string>
     <string name="mcp_user_skipped">쓸 수 없어 뺀 도구 %1$d개</string>
-    <string name="mcp_user_search">서비스 찾기</string>
+    <string name="mcp_user_search">서비스 이름이나 MCP 서버 주소</string>
     <string name="mcp_user_add">%1$s 연결 추가</string>
     <string name="mcp_user_say">%1$s 연결하고 싶어</string>
+    <string name="mcp_user_add_address">이 주소의 MCP 서버 연결</string>
+    <string name="mcp_user_tool_read">읽기 (서버 설명)</string>
+    <string name="mcp_user_tool_list">도구 %1$d개 보기</string>
+    <string name="mcp_user_tool_list_close">도구 접기</string>
 </resources>

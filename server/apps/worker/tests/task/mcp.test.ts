@@ -166,7 +166,22 @@ describe('작업의 MCP 도구', () => {
     expect((await requestsOf(cut.taskId))[0]).toMatchObject({ status: 'answered', answeredBy: 'expired' });
     await resumeTask(taskDeps(), cut.taskId, cut.request.id);
     expect(added('끊김')).toHaveLength(0);
+    expect(scripted.seen.at(-1)!.json).toContain('연결이 끊겨서 하지 않았다');
     expect(await taskRow(cut.taskId)).toMatchObject({ status: 'succeeded' });
+  });
+
+  it('승인한 뒤 실행하기 전에 연결을 끊으면 서버를 부르지 않고 하지 않았다고 알린다', async () => {
+    const { userId, taskId, request } = await waiting('승인 뒤 끊김');
+    await e.t.db.transaction((tx) => applyPermissionAnswerTx(tx, { userId, requestId: request.id, taskId, optionId: 'o1', answerText: '실행하기', answeredBy: 'button', declined: false, at: new Date() }, async () => null));
+    await e.t.db.delete(mcpConnections).where(eq(mcpConnections.userId, userId));
+    const before = mcp.state().requests;
+    await resumeTask(taskDeps(), taskId, request.id);
+    expect(mcp.state().requests).toBe(before);
+    expect(added('승인 뒤 끊김')).toHaveLength(0);
+    expect(scripted.seen.at(-1)!.json).toContain('그 도구가 없어져 하지 않았다');
+    const steps = await e.t.db.select({ label: taskSteps.label }).from(taskSteps).where(eq(taskSteps.taskId, taskId));
+    expect(steps.map((x) => x.label)).toContain('실행하지 않았어요');
+    expect(await taskRow(taskId)).toMatchObject({ status: 'succeeded' });
   });
 
   it('자동화가 시작한 일은 읽기만 받고, 연결하지 않으면 도구 없이 상태만 안내한다', async () => {
