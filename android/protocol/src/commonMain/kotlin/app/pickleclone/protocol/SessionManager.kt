@@ -1,9 +1,11 @@
 package app.pickleclone.protocol
 
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 
 data class StoredSession(val accessToken: String, val refreshToken: String, val userId: String)
 
@@ -243,25 +245,28 @@ class SessionManager(
     suspend fun refresh(staleAccess: String?): RefreshOutcome = mutex.withLock {
         val cur = store.load() ?: return@withLock RefreshOutcome.SignedOut
         if (staleAccess != null && cur.accessToken != staleAccess) return@withLock RefreshOutcome.Refreshed(cur)
-        when (val r = api.refresh(cur.refreshToken)) {
-            is ApiResult.Ok -> {
-                val next = cur.copy(accessToken = r.value.accessToken, refreshToken = r.value.refreshToken)
-                if (save(next)) {
-                    RefreshOutcome.Refreshed(next)
-                } else {
-                    // 서버는 앞의 갱신 토큰을 이미 버렸다. 남겨 두지 않고 다시 로그인하게 한다.
-                    end()
-                    RefreshOutcome.SignedOut
+        // 서버는 답하면서 앞의 갱신 토큰을 버린다. 부른 쪽이 취소돼도 받아서 저장하는 데까지 마친다.
+        withContext(NonCancellable) {
+            when (val r = api.refresh(cur.refreshToken)) {
+                is ApiResult.Ok -> {
+                    val next = cur.copy(accessToken = r.value.accessToken, refreshToken = r.value.refreshToken)
+                    if (save(next)) {
+                        RefreshOutcome.Refreshed(next)
+                    } else {
+                        // 서버는 앞의 갱신 토큰을 이미 버렸다. 남겨 두지 않고 다시 로그인하게 한다.
+                        end()
+                        RefreshOutcome.SignedOut
+                    }
                 }
+                is ApiResult.Failure ->
+                    if (r.status == 401) {
+                        if (r.error?.code == ACCOUNT_DELETED) markDeleted(cur.userId) else end()
+                        RefreshOutcome.SignedOut
+                    } else {
+                        RefreshOutcome.Unavailable
+                    }
+                is ApiResult.NetworkError -> RefreshOutcome.Unavailable
             }
-            is ApiResult.Failure ->
-                if (r.status == 401) {
-                    if (r.error?.code == ACCOUNT_DELETED) markDeleted(cur.userId) else end()
-                    RefreshOutcome.SignedOut
-                } else {
-                    RefreshOutcome.Unavailable
-                }
-            is ApiResult.NetworkError -> RefreshOutcome.Unavailable
         }
     }
 
