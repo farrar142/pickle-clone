@@ -50,6 +50,7 @@ kotlinx-coroutines-test = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-t
 firebase-bom = { module = "com.google.firebase:firebase-bom", version.ref = "firebaseBom" }
 play-services-auth-blockstore = { module = "com.google.android.gms:play-services-auth-blockstore", version = "16.4.0" }
 firebase-messaging = { module = "com.google.firebase:firebase-messaging" }
+play-services-auth-api-phone = { module = "com.google.android.gms:play-services-auth-api-phone", version = "18.2.0" }
 play-services-code-scanner = { module = "com.google.android.gms:play-services-code-scanner", version = "16.1.0" }
 androidx-camera-camera2 = { module = "androidx.camera:camera-camera2", version.ref = "camerax" }
 androidx-camera-lifecycle = { module = "androidx.camera:camera-lifecycle", version.ref = "camerax" }

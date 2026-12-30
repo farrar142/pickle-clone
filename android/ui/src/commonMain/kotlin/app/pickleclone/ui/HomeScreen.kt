@@ -1,6 +1,8 @@
 package app.pickleclone.ui
 
 import app.pickleclone.designsystem.OverlayScreen
+import app.pickleclone.ui.call.PhoneVerifyHost
+import app.pickleclone.ui.call.rememberPhoneIdentity
 import app.pickleclone.ui.basics.LocalTaskNav
 import app.pickleclone.ui.basics.TaskDetailScreen
 import app.pickleclone.ui.basics.TaskNav
@@ -213,6 +215,7 @@ fun ChatHomeScreen(
     val display = LocalDisplay.current
     val accountProfile = LocalAccountProfile.current != null
     val reports = LocalReports.current
+    val phoneServed = rememberPhoneIdentity(LocalProactive.current.server, state.helloCount) == true
     val screens = buildSet {
         add(AppScreen.Archive)
         if (LocalContacts.current != null) addAll(listOf(AppScreen.Contacts, AppScreen.ContactAdd, AppScreen.Invite, AppScreen.Contact, AppScreen.Sharing))
@@ -224,6 +227,7 @@ fun ChatHomeScreen(
         if (find != null) add(AppScreen.Search)
         if (talks != null) add(AppScreen.Conversations)
         if (reports != null) add(AppScreen.Report)
+        if (phoneServed) add(AppScreen.Phone)
     }
     val openScreen: (AppScreen, String?) -> Unit = { screen, contactId ->
         when (screen) {
@@ -259,6 +263,10 @@ fun ChatHomeScreen(
                 myStart = MY_DISPLAY_PAGE
                 tab = MainTab.My
             }
+            AppScreen.Phone -> {
+                myStart = MY_PHONE_PAGE
+                tab = MainTab.My
+            }
             AppScreen.Feedback -> feedbackEmail?.let { runCatching { uris.openUri(feedbackUri(it)) } }
             // 아직 만들지 않은 화면은 [screens] 에 없어 단추가 없다.
             else -> Unit
@@ -278,7 +286,7 @@ fun ChatHomeScreen(
         }
     }
     val keyboardOpen = WindowInsets.ime.getBottom(LocalDensity.current) > 0
-    CompositionLocalProvider(LocalTaskNav provides taskNav) { Column(
+    PhoneVerifyHost(dismiss = chatRequests) { CompositionLocalProvider(LocalTaskNav provides taskNav) { Column(
         Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
@@ -318,7 +326,7 @@ fun ChatHomeScreen(
             }
         }
         if (!keyboardOpen) TabBar(tab) { next -> leaveGuard.tryLeave { tab = next } }
-    } }
+    } } }
     // 검색은 탭 막대까지 덮는다. 대화·전화 기록은 그 위에 열려 뒤로 가면 검색이 남는다.
     val word = search
     if (word != null && find != null) {
@@ -406,7 +414,7 @@ fun ChatHomeScreen(
 }
 
 @Composable
-private fun FullScreen(content: @Composable () -> Unit) {
+internal fun FullScreen(content: @Composable () -> Unit) {
     Box(
         Modifier
             .fillMaxSize()

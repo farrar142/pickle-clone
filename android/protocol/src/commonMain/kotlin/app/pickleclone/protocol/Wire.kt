@@ -46,7 +46,7 @@ data class RedeemResponse(
 data class TokenPair(val accessToken: String, val refreshToken: String, val expiresIn: Int = 0)
 
 @Serializable
-data class ApiErrorBody(val code: String, val message: String = "", val currentStep: String? = null, val minAge: Int? = null)
+data class ApiErrorBody(val code: String, val message: String = "", val currentStep: String? = null, val minAge: Int? = null, val retryAfterSeconds: Int? = null)
 
 @Serializable
 data class ErrorEnvelope(val error: ApiErrorBody)
