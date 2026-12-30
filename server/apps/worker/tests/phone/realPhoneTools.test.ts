@@ -2,7 +2,7 @@
 import { and, asc, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { cards, messages, pendingActions, phoneCalls, phoneQuestions, phoneUsage, schedules, tasks, users } from '@pickle/db';
-import { insertPhoneQuestionCard, postMessage, saveMyPhoneNumber } from '@pickle/events';
+import { insertPhoneQuestionCard, phoneAnswerOwnWords, postMessage, saveMyPhoneNumber } from '@pickle/events';
 import { loadCallSettings, PHONE_NIGHT_CARD_TEXT, type PhoneRealCallCardState } from '@pickle/protocol';
 import { StubVoiceGateway } from '@pickle/voice/testing';
 import { sweepSchedules } from '../../src/schedule/engine.js';
@@ -279,6 +279,14 @@ describe('카드 전에 되묻기', () => {
     expect(await phones(userId)).toEqual([]);
   });
 
+  it('말한 요일과 다른 날짜의 카드는 올리지 않는다', async () => {
+    const userId = await newUser();
+    await say(userId, '02-345-6789 に土曜日の15時で診療を予約して', { ...book, number: '023456789', terms: { date: '2026-12-27', time: '15:00' } });
+    expect(await phones(userId)).toEqual([]);
+    await say(userId, '02-345-6789 に土曜日の15時で診療を予約して', { ...book, number: '023456789' });
+    expect(await phones(userId)).toHaveLength(1);
+  });
+
   it('되물을 때는 카드가 없다', async () => {
     const userId = await newUser();
     await say(userId, '치과 예약 전화해 줘 02-345-6789', { ...book, number: '023456789', terms: { time: '15:00' } });
@@ -464,7 +472,7 @@ describe('통화 중 물음에 채팅으로 답하기', () => {
   it('관계없는 말은 평소처럼 답하고 물음은 열어 둔다', async () => {
     const { userId, state, questionId } = await waiting();
     answered = 'unrelated';
-    await say(userId, '내일 날씨 어때', book);
+    await say(userId, '요즘 날씨 어때', book);
     expect(await state()).toEqual({ call: 'waiting_owner', answer: null });
     expect((await e.t.db.select().from(phoneQuestions).where(eq(phoneQuestions.id, questionId)))[0]!.status).toBe('open');
     expect(await lastText(userId)).not.toContain('4시는 어떠세요?');
@@ -483,7 +491,7 @@ describe('통화 중 물음에 채팅으로 답하기', () => {
     answered = verdict;
     await say(userId, words, book);
     expect(await state()).toEqual({ call: sent ? 'active' : 'waiting_owner', answer: sent });
-    expect(await lastText(userId)).toContain(sent ? '전했어요' : '4시는 어떠세요?');
+    expect(await lastText(userId)).toContain(sent ? '전할게요' : '4시는 어떠세요?');
     expect(await phones(userId)).toHaveLength(1);
   });
 });
@@ -502,6 +510,8 @@ describe('통화 중 물음에 영어로 답하기', () => {
     expect(classified).toHaveLength(1);
     expect(classified[0]).toContain(korean);
     expect(await lastText(userId)).toContain(korean);
+    // 통화에서 말한 뒤의 알림이 쓴다.
+    expect(await phoneAnswerOwnWords(e.t.db, { userId, questionId: q!.id })).toBe('Ask if 5 works');
   });
 });
 

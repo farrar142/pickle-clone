@@ -87,7 +87,7 @@ export async function answerWaitingPhone({ db, redis }: ChatDeps, o: { userId: s
     for (const env of envs) await publishEnvelope(redis, o.userId, env);
     await publishEvent(db, redis, o.userId, 'phone.changed', { phoneCallId: phone.id, status: 'active' });
     // 옮긴 답은 무엇이라고 전했는지 보인다.
-    return reply(text === PHONE_AGREE_ANSWER || text !== own ? `통화에 「${text}」라고 전했어요.` : '통화에 그 답을 전했어요.', '답을 전함');
+    return reply(text === PHONE_AGREE_ANSWER || text !== own ? `통화에서 「${text}」라고 전할게요.` : '그 답을 통화에서 전할게요.', '답을 전달 중');
   } finally {
     await redis.del(phoneAnsweringKey(phone.id));
   }

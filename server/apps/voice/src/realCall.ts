@@ -7,6 +7,7 @@ import {
   classifyPhoneEnding,
   classifyPhoneContact, classifyPhoneRefusal, type PhoneContact,
   classifyPhoneReply,
+  classifyPhoneSameQuestion,
   CONFIRM_BACK,
   END_CALL,
   ASK_OWNER,
@@ -29,6 +30,8 @@ import { type Envelope,
   insertPhoneQuestionCard,
   insertPhoneRedial,
   patchPhoneQuestionCard,
+  phoneAnswerOwnWords,
+  postMessage,
   phoneAnsweringKey,
   markPhoneDialed,
   phoneNumberHash,
@@ -66,6 +69,7 @@ import { callbackWords, asksForNumber,
   cardValues,
   cardAnswer,
   Confirmation,
+  defersAnswer,
   endOutcome,
   fixWeekdays,
   koreaDate,
@@ -147,6 +151,11 @@ const QUESTION_TURNS_MAX = 4;
 
 const MODEL_DEADLINE_MS = 60_000;
 const MAX_QUESTIONS = 3;
+/** 못 알아들어 되묻는 말. 주인에게 옮겨 물을 것이 없다. */
+const NOT_HEARD = /여보세요|뭐라(고|구)|다시 (한 ?번 )?(말|얘기)|안 ?들(려|리)|^(네|예)\?$/;
+const CONTACT_WORDS = /번호|연락처|어디로|연락 ?(받|주|남)|남겨/;
+/** 피클에게 시키는 말(「물어봐 주세요」). 상대에게 그대로 말하지 않는다. */
+const ORDERS = /(물어|말해|전해|알려|확인해|해) ?(줘|주세요|봐|줄래)/;
 const RING_CHECK_MS = 1000;
 const PREPARE_TIMEOUT_MS = 20_000;
 /** 사람인지 정하지 못한 말이 이만큼이면 용건 없이 끊는다. */
@@ -514,6 +523,7 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
       today,
       lines,
       ...(instruction ? { instruction } : {}),
+      answered: [...answers.values()].map((a) => ({ question: a.question, told: a.told })),
     });
 
   /** [heard] 가 있으면 `say` 의 끝난 문장을 답이 다 오기 전에 넘긴다. */
@@ -697,7 +707,7 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
         judged ||= isAside(sentence);
         if (judged) return;
         if (skip?.(sentence)) return void (dropped = true);
-        if (held.length || isCheckAck(sentence)) held.push(sentence);
+        if (held.length || isCheckAck(sentence) || defersAnswer(sentence)) held.push(sentence);
         else add(sentence);
       },
       get started(): boolean {
@@ -708,9 +718,14 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
         judged = false;
         held.length = 0;
       },
-      /** 남은 문장을 다 말한다. [asking] 이면 「확인해 볼게요」는 서버가 한다. */
+      /** 낸 문장이 인사·「확인해 볼게요」·답하기 어렵다는 말뿐이다. */
+      async deferred(): Promise<boolean> {
+        const ready = await Promise.all(jobs);
+        return ready.every((r) => isCourtesy(r.sentence)) && held.every((s) => isCheckAck(s) || defersAnswer(s) || isCourtesy(s));
+      },
+      /** 남은 문장을 다 말한다. [asking] 이면 「확인해 볼게요」와 넘기는 말은 하지 않는다. */
       async finish(asking: boolean, heard: string) {
-        held.splice(0).filter((s) => !(asking && isCheckAck(s))).forEach(add);
+        held.splice(0).filter((s) => !(asking && (isCheckAck(s) || defersAnswer(s)))).forEach(add);
         const ready = await Promise.all(jobs);
         const answered = ready.filter((r) => r.frames);
         if (ready.some((r) => r.refused) && (!answered.length || (asksQuestion(heard) && answered.every((r) => isCourtesy(r.sentence))))) add(BLOCKED_TEXT);
@@ -742,10 +757,13 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
     if (last === GO_ON_TEXT || last === QUESTION_LIMIT_TEXT) return again;
     return asksQuestion(heard) ? QUESTION_LIMIT_TEXT : GO_ON_TEXT;
   }
+  /** 상대의 말이 주인에게 옮겨 물을 수 있는 물음이다. */
+  const canAsk = (heard: string) => asksQuestion(heard) && !asksWho(heard) && !asksToWait(heard) && !NOT_HEARD.test(heard) && asked < MAX_QUESTIONS;
   const laterLines = () => (isBookingKind(kind) ? [REAL_LATER_TEXT, NO_BOOKING_YET_TEXT] : [REAL_LATER_TEXT]);
 
   /** 모델의 한 차례. [voice] 면 `say` 의 글만 낸다. */
-  async function model(o: { instruction?: string; voice: boolean; skip?: (sentence: string) => boolean }): Promise<{ calls: Calls; spoke: boolean; cut: boolean; blocked: boolean; dropped: boolean }> {
+  /** [relaying] 이면 주인의 답을 전하는 차례다: 낼 말이 없어도 정해진 말로 잇지 않고, 주인에게 되묻지 않는다. */
+  async function model(o: { instruction?: string; voice: boolean; skip?: (sentence: string) => boolean; relaying?: boolean }): Promise<{ calls: Calls; spoke: boolean; cut: boolean; blocked: boolean; dropped: boolean }> {
     check();
     const lines = [...transcript];
     const out = o.voice ? saying(o.skip) : null;
@@ -789,9 +807,10 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
         if (!sayTexts(again.calls).some((t) => !isAside(t)) && !calls.some((c) => c.name !== SAY)) {
           // 상대의 말은 들었다. 조건대로 된다는 답에는 되읽고, 그 밖에는 정해진 말로 잇는다.
           const heard = lines.findLast((l) => l.speaker === 'other')?.text ?? '';
-          const values = !confirmation.pending && kind !== 'ask' && kind !== 'tell' && (isClearYes(heard) || isVague(heard)) ? cardValues(kind, terms, existing) : null;
+          const values = !o.relaying && !confirmation.pending && kind !== 'ask' && kind !== 'tell' && (isClearYes(heard) || isVague(heard)) ? cardValues(kind, terms, existing) : null;
           if (values) calls = [{ name: CONFIRM_BACK, input: values } as Calls[number]];
-          else {
+          // 답하지 못할 물음은 아래에서 주인에게 묻는다.
+          else if (!o.relaying && !canAsk(heard)) {
             const next = stopgap(heard, sayTexts(again.calls).some(isAside) ? 'aside' : 'no_say');
             if (next) out.say(next);
             else {
@@ -801,7 +820,12 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
           }
         }
       }
-      const done = await out.finish(!!callOf(calls, ASK_OWNER), lines.findLast((l) => l.speaker === 'other')?.text ?? '');
+      // 카드에 없는 물음을 말로 넘기면 서버가 주인에게 묻는 물음으로 바꾼다.
+      const heard = lines.findLast((l) => l.speaker === 'other')?.text ?? '';
+      if (!o.relaying && canAsk(heard) && calls.every((c) => c.name === SAY || c.name === LINE_KIND) && (await out.deferred())) {
+        calls = [...calls, { name: ASK_OWNER, input: { question: heard } } as Calls[number]];
+      }
+      const done = await out.finish(!!callOf(calls, ASK_OWNER), heard);
       check();
       return { calls, ...done };
     } catch (e) {
@@ -1064,6 +1088,11 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
     const values = card && (offered || ((kind === 'book' || kind === 'change') && !confirmation.pending && !readBackTimes.size && offersCardTime(lastTurn(), card))) ? card : null;
     offered = false;
     if (values) return readBack(values);
+    // 받고도 전하지 못한 답은 상대의 다음 말에 한 번 더 전한다.
+    if (owed?.a && !owed.again && !owed.a.agreed) {
+      owed.again = true;
+      return relay(owed.a.question, owed.a);
+    }
     if (!question) return tools(await model({ voice: true }), false);
     await answerTurn(u, vague);
   }
@@ -1211,8 +1240,8 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
     // 만들면서 틀면 문장 중간이 빌 수 있어 다 만든 뒤 튼다. 만들지 못하면 `speak` 가 그때 만든다.
     await voice(text).catch((e: unknown) => logErrorKind('voice_phone_prepare_failed', { phoneCallId }, e));
     if (await speak(text, 'readback')) {
-      owed = null;
       confirmation.readBack(values, tick());
+      await deliver(text);
     } else {
       unread = { values, text, again };
     }
@@ -1319,10 +1348,34 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
   }
   let question: Question | null = null;
   /** 이 통화에서 올린 질문의 값과 받은 답. 같은 값은 다시 올리지 않는다. */
-  const answers = new Map<string, { agreed: boolean; told: string }>();
+  interface Answer {
+    question: string;
+    agreed: boolean;
+    told: string;
+    withheld: boolean;
+    /** 상대에게 말했다. */
+    delivered: boolean;
+  }
+  const answers = new Map<string, Answer>();
   let repeating = false;
   /** 제때 받았고 아직 상대에게 전하지 못한 답. 통화가 끝날 때까지 남으면 새 확인 카드가 된다. */
-  let owed: { questionId: string; answer: string; proposed: PhoneTerms | null } | null = null;
+  let owed: { questionId: string; answer: string; proposed: PhoneTerms | null; a?: Answer; again?: boolean } | null = null;
+
+  /** 채팅에 남기는 답의 처리. */
+  const tell = (questionId: string, text: string) =>
+    postMessage(db, redis, { userId, role: 'pickle', kind: 'text', body: { text }, clientId: `phone-told:${questionId}` }).catch((e: unknown) => logErrorKind('voice_phone_answer_lost', { phoneCallId }, e));
+  /** 주인이 적은 말. 옮기지 않았으면 전할 답 그대로다. */
+  const ownWords = async (o: NonNullable<typeof owed>) => (await phoneAnswerOwnWords(db, { userId, questionId: o.questionId }).catch(() => null)) ?? o.answer;
+
+  /** 답을 담아 상대에게 실제로 한 말을 남긴다. 말하기 전에는 전했다고 하지 않는다. */
+  async function deliver(spoken: string): Promise<void> {
+    if (!owed) return;
+    const done = owed;
+    owed = null;
+    if (done.a) done.a.delivered = true;
+    const own = await ownWords(done);
+    await tell(done.questionId, own === spoken || own === AGREE_ANSWER ? `통화에서 「${spoken}」라고 말했어요.` : `「${own}」 답을 받아 통화에서 「${spoken}」라고 말했어요.`);
+  }
 
   /**
    * 답 창을 닫고 그때까지 제때 들어온 답을 준다. 뒤의 답은 늦은 답이다. 질문 하나에 한 번만 돈다.
@@ -1370,12 +1423,32 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
     });
 
   /** 주인의 답을 상대에게 전한다. 제안에 동의했으면 서버의 되읽기로, 그 밖에는 모델이 잇는다. */
-  async function relay(question: string, a: { agreed: boolean; told: string }): Promise<void> {
+  async function relay(question: string, a: Answer): Promise<void> {
     const values = a.agreed ? cardValues(kind, terms, existing) : null;
     if (values) return readBack(values);
-    const answer = await model({ instruction: `[주인의 답] ${question}\n${a.told}\n상대에게 이 답에 따라 이어 말합니다. 같은 것을 주인에게 다시 묻지 않습니다.`, voice: true });
-    if (answer.spoke && !answer.cut && !answer.blocked) owed = null;
-    await tools(answer, false);
+    const from = transcript.length;
+    const answer = await model({ instruction: `[주인의 답] ${question}\n${a.told}\n상대에게 이 답에 따라 이어 말합니다. 같은 것을 주인에게 다시 묻지 않습니다.`, voice: true, relaying: true });
+    if (owed?.a === a && !answer.cut) {
+      // 인사·「확인해 볼게요」·정해진 말은 답을 전한 것이 아니다.
+      const fixed = [QUESTION_LIMIT_TEXT, GO_ON_TEXT, BLOCKED_TEXT, REAL_CHECK_TEXT, REAL_WAIT_TEXT];
+      const spoken = transcript
+        .slice(from)
+        .filter((l) => l.speaker === 'pickle' && !fixed.includes(l.text) && !isCourtesy(l.text) && !isCheckAck(l.text) && !defersAnswer(l.text))
+        .map((l) => l.text)
+        .join(' ');
+      if (a.withheld) {
+        if (answer.spoke) {
+          const done = owed;
+          owed = null;
+          a.delivered = true;
+          await tell(done.questionId, `「${await ownWords(done)}」 답은 상대에게 말할 수 없어 전하지 않았어요.`);
+        }
+      } else if (spoken && !answer.blocked) await deliver(spoken);
+      // 모델이 말로 옮기지 못하면 받은 답을 그대로 말한다. 시키는 말은 상대에게 그대로 하지 않는다.
+      else if (!a.agreed && !callOf(answer.calls, CONFIRM_BACK) && !ORDERS.test(a.told) && (await speak(a.told))) await deliver(a.told);
+    }
+    // 방금 전한 답의 물음을 같은 차례에 다시 올리지 않는다.
+    await tools({ calls: a.delivered ? answer.calls.filter((c) => c.name !== ASK_OWNER) : answer.calls, spoke: answer.spoke }, false);
   }
 
   async function askOwner(asked_: string, proposed: ConfirmValues | null): Promise<void> {
@@ -1383,8 +1456,19 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
     if (!text) return;
     const wanted = proposed && Object.keys(proposed).length ? mergeProposed(terms, proposed) : null;
     const key = wanted ? JSON.stringify(Object.entries(wanted).sort(([a], [b]) => a.localeCompare(b))) : text.replace(/[^\p{L}\p{N}]/gu, '');
-    const before = answers.get(key);
+    let before = answers.get(key);
+    // 값을 제안한 물음이 아니면 말만 바꿔 다시 묻는 것인지 본다.
+    if (!before && !wanted && answers.size) {
+      const done = [...answers.values()];
+      const same = await classifyPhoneSameQuestion(router(), { answered: done.map((a) => a.question), question: text }, AbortSignal.any([ended.signal, AbortSignal.timeout(MODEL_DEADLINE_MS)])).catch((e: unknown) => {
+        logErrorKind('voice_phone_classify_failed', { phoneCallId }, e);
+        return -1;
+      });
+      before = done[same];
+    }
     if (before) {
+      // 전한 뒤 상대가 다시 말하지 않았으면 더 할 말이 없다.
+      if (before.delivered && transcript.at(-1)?.speaker !== 'other') return;
       if (repeating) {
         if (transcript.at(-1)?.speaker === 'other') await speak(QUESTION_LIMIT_TEXT);
         return;
@@ -1455,20 +1539,24 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
       return end({ kind: 'result', result: { outcome: 'needs_owner', agreed: 'unclear' } });
     }
     let told: string;
+    let withheld = false;
     if (answer === AGREE_ANSWER && changed) {
       terms = merged;
       ownerSaid.push(spokenTerms(terms));
       await db.update(phoneCalls).set({ terms }).where(eq(phoneCalls.id, phoneCallId));
       told = `${AGREE_ANSWER}. 확정해도 되는 조건이 바뀌었습니다: ${spokenTerms(terms)}`;
     } else {
-      const withheld = answer.includes('[가림]') || asksForSecret(answer) || isSecretFact(answer);
+      withheld = answer.includes('[가림]') || asksForSecret(answer) || isSecretFact(answer);
       // 번호는 늦은 답처럼 가리고 나머지를 전한다.
       const open = maskNumberLike(answer);
       if (!withheld) ownerSaid.push(open);
       told = withheld ? '(이 답은 상대에게 말할 수 없습니다)' : open;
     }
-    const a = { agreed: answer === AGREE_ANSWER && changed, told };
+    const a: Answer = { question: text, agreed: answer === AGREE_ANSWER && changed, told, withheld, delivered: false };
     answers.set(key, a);
+    // `closeQuestion` 이 적은 받은 답에 잇는다.
+    const received = owed as { a?: Answer } | null;
+    if (received) received.a = a;
     await relay(text, a);
   }
 
@@ -1538,7 +1626,11 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
         await writes;
         // 받은 답은 통화에 반영됐거나 새 확인 카드가 된다.
         if (question) await closeQuestion(question).catch((e: unknown) => logErrorKind('voice_phone_answer_lost', { phoneCallId }, e));
-        if (owed && !confirmation.confirmed) await carryOver(owed).catch((e: unknown) => logErrorKind('voice_phone_answer_lost', { phoneCallId }, e));
+        if (owed) {
+          const lost = owed;
+          await tell(lost.questionId, `「${await ownWords(lost)}」 답은 통화에서 전하지 못했어요.`);
+          if (!confirmation.confirmed) await carryOver(lost).catch((e: unknown) => logErrorKind('voice_phone_answer_lost', { phoneCallId }, e));
+        }
         const now = deps.now();
         const seconds = answeredAt === null ? 0 : Math.max(1, Math.ceil((now.getTime() - answeredAt) / 1000));
         if (how.kind === 'result' && (kind === 'ask' || kind === 'tell') && !how.result.heard && (how.result.outcome === 'done' || how.result.outcome === 'not_done')) {
@@ -1562,7 +1654,9 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
           const callback = callbackWords(transcript, contact?.callbackLines);
           if (callback) result.callback = callback;
           // 분류하지 못했을 때만 낱말로 본다.
-          const asked = contact?.numberAsked ?? transcript.some((l) => l.speaker === 'other' && asksForNumber(l.text));
+          // 분류가 그렇다고 해도 상대의 말에 번호·연락할 곳 이야기가 없으면 묻지 않은 것이다.
+          const theirs = transcript.filter((l) => l.speaker === 'other').map((l) => l.text);
+          const asked = contact ? contact.numberAsked && theirs.some((t) => CONTACT_WORDS.test(t)) : theirs.some(asksForNumber);
           if (isBookingKind(kind) && !myNumber && !confirmation.confirmed && asked) {
             result.numberAsked = true;
             // 옛 앱에서도 「안 된다고 했어요」로 보이지 않는다.

@@ -62,7 +62,12 @@ export function router(handler: (last: string) => unknown, opening = OPENING, o:
       if (prompt.includes('연락할 곳을 달라고')) {
         const { lines } = JSON.parse((o.prompt.at(-1)!.content as Array<{ text: string }>)[0]!.text) as { lines: Array<{ n: number; speaker: string; text: string }> };
         const other = lines.filter((l) => l.speaker === 'other');
-        return textReply(JSON.stringify({ numberAsked: other.some((l) => /어디로 연락|연락처/.test(l.text)), callbackLines: other.filter((l) => l.text.includes('전화하라고')).map((l) => l.n) }));
+        // 「아기 의자」는 분류가 틀리게 답하는 경우다.
+        return textReply(JSON.stringify({ numberAsked: other.some((l) => /어디로 연락|연락처|아기 의자/.test(l.text)), callbackLines: other.filter((l) => l.text.includes('전화하라고')).map((l) => l.n) }));
+      }
+      if (prompt.includes('이미 답한 물음')) {
+        const { answered, question } = JSON.parse((o.prompt.at(-1)!.content as Array<{ text: string }>)[0]!.text) as { answered: string[]; question: string };
+        return textReply(JSON.stringify({ same: question.includes('의자') ? answered.findIndex((q) => q.includes('의자')) + 1 : 0 }));
       }
       // 분류 기준 글에도 「잠시만」이 있어 상대의 말만 본다.
       return textReply(JSON.stringify({ reply: JSON.stringify(o.prompt.at(-1)).includes('잠시만') ? 'hold' : JSON.stringify(o.prompt.at(-1)).includes('아니') ? 'no' : 'yes' }));

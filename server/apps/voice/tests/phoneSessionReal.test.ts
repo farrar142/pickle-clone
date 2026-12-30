@@ -1,7 +1,7 @@
 // 실제 전화의 통화(명세 14 §7·§8): 발신, 첫 말, 확정, ARS, 질문. 회선은 시험이 답을 정하고 모델은 목, 시계는 주입한다.
-import { asc, eq } from 'drizzle-orm';
+import { and, asc, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { calls, cards, neverItems, pendingActions, phoneBlocks, phoneCalls, phoneLines, phoneQuestions, phoneUsage, users } from '@pickle/db';
+import { calls, cards, messages, neverItems, pendingActions, phoneBlocks, phoneCalls, phoneLines, phoneQuestions, phoneUsage, users } from '@pickle/db';
 import { phoneAnsweringKey, publishEvent, saveMyPhoneNumber } from '@pickle/events';
 import { createModelRouter, loadLlmConfig, type ModelRouter } from '@pickle/agent';
 import { DEV_LLM_API_KEY, startDevLlm } from '../../api/src/dev/devLlm.js';
@@ -530,7 +530,7 @@ describe('짧은 인사와 그 밖의 말', () => {
 
   it.each([
     ['네 일요일에도 열어요 오전 11시부터예요', GO_ON_TEXT],
-    ['주차는 되시나요?', QUESTION_LIMIT_TEXT],
+    ['네 주차장은 건물 뒤에 있어요', GO_ON_TEXT],
   ])('「%s」 부터 모델이 말을 못 만들면 정해진 말 뒤에 용건을 다시 묻고, 그래도 그러면 다시 연락하겠다고 하고 끊는다', async (heard, first) => {
     const c = await setup({ prepared: true, terms: { date: '2027-01-02', timeTo: '17:00', items: '장미 20송이' }, model: () => textReply('') });
     const { running } = await c.greeted();
@@ -799,6 +799,7 @@ describe('받은 답', () => {
     await c.leave();
     await running;
     expect(await redials(c)).toEqual([expect.objectContaining({ status: 'awaiting_approval', terms: { date: '2027-01-02', time: '16:00' } })]);
+    expect(await notices(c.userId)).toContain('「그렇게 해요」 답은 통화에서 전하지 못했어요.');
   });
 
   it('상대에게 전한 답은 카드를 만들지 않는다', async () => {
@@ -844,6 +845,50 @@ describe('받은 답', () => {
     await c.waitLine('전할게요.');
     await c.leave();
     await running;
+  });
+
+  const notices = async (userId: string) =>
+    (await e.t.db.select().from(messages).where(and(eq(messages.userId, userId), eq(messages.role, 'pickle'), eq(messages.kind, 'text'))).orderBy(asc(messages.seq))).map((m) => (m.body as { text: string }).text);
+  const questions = (phoneCallId: string) => e.t.db.select().from(phoneQuestions).where(eq(phoneQuestions.phoneCallId, phoneCallId));
+  /** 카드에 없는 「아기 의자」를 묻고 답을 받은 통화. [replies] 는 답을 받은 차례의 모델이다. */
+  async function chair(replies: () => unknown, ask: () => unknown = () => tool('ask_owner', { question: '아기 의자 필요하세요?' })) {
+    const c = await setup({ model: (last) => (last.includes('주인의 답') ? replies() : /의자|\[차례\]/.test(last) ? ask() : textReply(OPENING)) });
+    const { running } = await c.greeted();
+    await c.say('네');
+    await c.waitLine(OPENING);
+    await c.say('아기 의자 필요하세요?');
+    await c.waitLine(REAL_CHECK_TEXT);
+    const reply = async (answer: string, line: string) => {
+      await answerInTime(c, answer);
+      await publishEvent(e.t.db, e.redis, c.userId, 'phone.changed', { phoneCallId: c.phoneCallId, status: 'active' });
+      await c.waitLine(line);
+      await c.leave();
+      await running;
+    };
+    return { c, running, reply };
+  }
+
+  it('모델이 답을 말하지 않으면 받은 답을 말하고, 말한 뒤에 전했다고 적는다', async () => {
+    const { c, reply } = await chair(() => textReply(''));
+    await reply('네, 아기 의자가 필요합니다.', '네, 아기 의자가 필요합니다.');
+    expect(await c.said()).not.toContain(`pickle:${QUESTION_LIMIT_TEXT}`);
+    expect(await notices(c.userId)).toContain('통화에서 「네, 아기 의자가 필요합니다.」라고 말했어요.');
+    expect(await redials(c)).toEqual([]);
+  });
+
+  it('답을 받은 물음은 말을 바꿔 물어도 다시 올리지 않는다', async () => {
+    const { c, reply } = await chair(() => tool('ask_owner', { question: '아기 의자를 요청하면 괜찮을까요?' }, '네, 아기 의자 부탁드려요.'));
+    await reply('네, 필요해요.', '네, 아기 의자 부탁드려요.');
+    expect(await questions(c.phoneCallId)).toHaveLength(1);
+  });
+
+  it.each(['', QUESTION_LIMIT_TEXT, '확인해 볼게요.'])('카드에 없는 물음에 「%s」로 넘기려 하면 사용자에게 묻는다', async (deferral) => {
+    const { c, reply } = await chair(() => textReply('네, 필요합니다.'), () => textReply(deferral));
+    expect((await questions(c.phoneCallId)).map((q) => q.question)).toEqual(['아기 의자 필요하세요?']);
+    await reply('네, 필요해요.', '네, 필요합니다.');
+    expect(await c.said()).not.toContain(`pickle:${QUESTION_LIMIT_TEXT}`);
+    // 가게가 번호를 말하지 않았으면 분류가 그렇다고 해도 번호를 물은 것이 아니다.
+    expect((await c.read()).result).not.toHaveProperty('numberAsked');
   });
 });
 

@@ -220,6 +220,13 @@ export async function answerPhoneQuestion(tx: DbExecutor, o: { userId: string; q
   // [own] 은 주인이 적은 말. 한국어로 옮겨 전한 답은 둘 다 보인다.
   const mine = o.own && o.own !== o.text ? `내 답: ${o.own}\n통화에서 할 말: ${o.text}` : `내 답: ${o.text}`;
   await tx.update(phoneQuestions).set({ status: 'answered', answer: o.text, answeredAt: o.at }).where(eq(phoneQuestions.id, o.questionId));
+  // 말한 뒤의 알림에 주인이 적은 말도 보인다.
+  if (o.own && o.own !== o.text) {
+    await tx
+      .update(pendingActions)
+      .set({ payload: sql`${pendingActions.payload} || ${JSON.stringify({ own: o.own })}::jsonb` })
+      .where(and(eq(pendingActions.userId, o.userId), sql`${pendingActions.payload}->>'phoneQuestionId' = ${o.questionId}`));
+  }
   const ops: PatchOp[] = [
     { op: 'replace', path: '/status', value: o.delivered ? 'answered' : 'expired' },
     { op: 'replace', path: '/doneText', value: `${o.delivered ? '답했어요' : '상대에게 전하지 못했어요'}\n${mine}` },
@@ -370,4 +377,14 @@ export async function hasOpenPhoneCard(db: DbExecutor, userId: string): Promise<
     .where(and(eq(phoneCalls.userId, userId), eq(phoneCalls.status, 'awaiting_approval'), isNull(phoneCalls.deletedAt)))
     .limit(1);
   return rows.length > 0;
+}
+
+/** 주인이 다른 말로 적은 답의 원문. 없으면 null. */
+export async function phoneAnswerOwnWords(db: DbExecutor, o: { userId: string; questionId: string }): Promise<string | null> {
+  const [row] = await db
+    .select({ own: sql<string | null>`${pendingActions.payload}->>'own'` })
+    .from(pendingActions)
+    .where(and(eq(pendingActions.userId, o.userId), sql`${pendingActions.payload}->>'phoneQuestionId' = ${o.questionId}`))
+    .limit(1);
+  return row?.own ?? null;
 }
