@@ -458,6 +458,15 @@ async function loginsThenLive() {
   await Promise.all([item('5. 로그인 — 2단계 인증', () => login('totp')), item('5. 로그인 — 문자 인증', () => login('sms'))]);
   if (LIVE) await live();
 }
+/** 14 는 작업 컴퓨터를 쓰는 일이 많아, 늦게 더해진 19·20·21 의 작업과 칸을 다투면 시간 한도에 걸린다 — 14 가 끝난 뒤에 돈다. */
+async function automationsThenTasks() {
+  await item('14. 자동화: 주기·메일·일정·웹·조용한 시간·묶기·내 PC', () => automations({ client, api: API, shop: SHOP, signal, prefix: PREFIX, password: DEV_SHOP_PASSWORD, run }));
+  await Promise.all([
+    item('19. 문서 네 형식: 만들기·받아서 다시 읽기', () => documentsCheck({ client, api: API, signal, prefix: PREFIX, run })),
+    item('20. 대화 되돌리기: 남는 것·거절', () => rewindCheck({ client, api: API, signal, prefix: PREFIX, run })),
+    item('21. MCP: 연결·읽기·쓰기 카드·끊기', () => mcpCheck({ client, api: API, signal, prefix: PREFIX, run })),
+  ]);
+}
 // fps 를 잴 때는 다른 항목의 작업 컴퓨터가 섞이지 않게 직접 조작만 돈다.
 await Promise.all(
   FPS
@@ -473,13 +482,10 @@ await Promise.all(
         item('9. 구글·네이버 연결', async () => connections({ client: await client('connect'), api: API, signal, account: `${PREFIX}-connect@example.com` })),
         item('10. 연결·예약: 일부 동의·다시 연결·끊기·브리핑·메일 속 지시', () => proactive({ client, api: API, signal, prefix: PREFIX, run })),
         item('13. 내 PC: 명령 카드·거절·꺼짐 기다림', () => pcCheck({ client, api: API })),
-        item('14. 자동화: 주기·메일·일정·웹·조용한 시간·묶기·내 PC', () => automations({ client, api: API, shop: SHOP, signal, prefix: PREFIX, password: DEV_SHOP_PASSWORD, run })),
+        automationsThenTasks(),
         item('15. 보관함 키 옮기기: 만들기·선점·올리기·내려받기 한 번', () => transferCheck({ api: API, sub: `${PREFIX}-transfer`, invites, fresh: firstRun, signal })),
         item('17. 첨부: 올리기·답·보관함·지우기', async () => attachCheck({ client: await client('attach') })),
         item('18. 계정 삭제: 거절·세션 끊김·끝남·다시 가입·상대의 기록', deletion),
-        item('19. 문서 네 형식: 만들기·받아서 다시 읽기', () => documentsCheck({ client, api: API, signal, prefix: PREFIX, run })),
-        item('20. 대화 되돌리기: 남는 것·거절', () => rewindCheck({ client, api: API, signal, prefix: PREFIX, run })),
-        item('21. MCP: 연결·읽기·쓰기 카드·끊기', () => mcpCheck({ client, api: API, signal, prefix: PREFIX, run })),
         item('22. 공개 범위: 「말하지 않음」인 상대 대화에 기억이 없음', () => peerShareCheck({ client, api: API, signal, prefix: PREFIX, run })),
         ...(MAIL ? [item('16. 이메일 가입·로그인: 메일함의 확인 코드', () => emailCheck({ api: API, mail: MAIL, email: `${PREFIX}-mail@example.test`, invites, signal }))] : []),
         voice(),
