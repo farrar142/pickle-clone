@@ -212,30 +212,33 @@ export function startNoticeMailWorker(redis: Redis, run: (job: NoticeMailJob) =>
   };
 }
 
+/** 실패한 job 은 살펴볼 만큼만 둔다(사용자 id 가 든다). */
+const KEPT_FAILED = { age: 7 * 24 * 60 * 60, count: 100 };
+
 /** 큐 생산자. 연결은 부르는 쪽이 준다(BullMQ 가 필요하면 복제해 쓴다). */
 export function createQueues(redis: Redis, opts: QueueOptions = {}): Queues {
   const prefix = opts.prefix ?? DEFAULT_PREFIX;
   const setup = new Queue<SetupJob>(QUEUE_SETUP, {
     connection: conn(redis),
     prefix,
-    defaultJobOptions: { attempts: 3, backoff: { type: 'exponential', delay: 2000 }, removeOnComplete: true, removeOnFail: 100 },
+    defaultJobOptions: { attempts: 3, backoff: { type: 'exponential', delay: 2000 }, removeOnComplete: true, removeOnFail: KEPT_FAILED },
   });
   // 대화는 재시도하지 않는다(말풍선이 두 번 나가면 안 된다).
   const chat = new Queue<ChatJob>(QUEUE_CHAT, {
     connection: conn(redis),
     prefix,
-    defaultJobOptions: { attempts: 1, removeOnComplete: true, removeOnFail: 100 },
+    defaultJobOptions: { attempts: 1, removeOnComplete: true, removeOnFail: KEPT_FAILED },
   });
   // 에이전트 작업은 재시도하지 않는다(명세 §8).
   const computer = new Queue<ComputerJob>(QUEUE_COMPUTER, {
     connection: conn(redis),
     prefix,
-    defaultJobOptions: { attempts: 1, removeOnComplete: true, removeOnFail: 100 },
+    defaultJobOptions: { attempts: 1, removeOnComplete: true, removeOnFail: KEPT_FAILED },
   });
   const pc = new Queue<ComputerJob>(QUEUE_PC, {
     connection: conn(redis),
     prefix,
-    defaultJobOptions: { attempts: 1, removeOnComplete: true, removeOnFail: 100 },
+    defaultJobOptions: { attempts: 1, removeOnComplete: true, removeOnFail: KEPT_FAILED },
   });
   const producer = (queue: Queue<ComputerJob>) => ({
     enqueue: async (taskId: string, userId: string) => void (await queue.add('task', { taskId, userId }, { jobId: `task-${taskId}` })),

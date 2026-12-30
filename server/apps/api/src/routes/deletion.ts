@@ -4,8 +4,8 @@
  */
 import { and, count, eq, inArray, isNull, ne } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
-import { automations, connections, phoneCalls, pickles, schedules, sessions, tasks, users, type DbExecutor } from '@pickle/db';
-import { writeLedger } from '@pickle/events';
+import { automations, connections, invites, phoneCalls, pickles, schedules, sessions, tasks, users, type DbExecutor } from '@pickle/db';
+import { putLedger, recordDeletion, type LedgerEntry } from '@pickle/events';
 import { PICKLE_NAME_MISMATCH, type AccountDeletionPreview } from '@pickle/protocol';
 import type { AppContext } from '../app.js';
 import { requireAuth } from '../auth.js';
@@ -59,13 +59,17 @@ export function registerDeletionRoutes(app: FastifyInstance, ctx: AppContext): v
       await tx.update(users).set({ deletingAt: at }).where(eq(users.id, userId));
       await tx.update(schedules).set({ state: 'ended', nextAt: null }).where(eq(schedules.userId, userId));
       await tx.update(automations).set({ state: 'ended' }).where(eq(automations.userId, userId));
+      await tx.update(invites).set({ revokedAt: at }).where(and(eq(invites.inviterUserId, userId), isNull(invites.usedAt), isNull(invites.revokedAt)));
       // 지난 세션도 적는다: 오래 꺼 둔 기기의 갱신 토큰에도 지웠다고 답한다.
       const all = await tx.select({ id: sessions.id }).from(sessions).where(eq(sessions.userId, userId));
-      await writeLedger(tx, ledger, { userId, sessionIds: all.map((s) => s.id), requestedAt: at.toISOString() });
-      return { sessionIds, pcIds };
+      const entry: LedgerEntry = { userId, sessionIds: all.map((s) => s.id), requestedAt: at.toISOString() };
+      await recordDeletion(tx, entry);
+      return { sessionIds, pcIds, entry };
     });
     await announceSignInCut(db, redis, userId, cut.sessionIds);
     await announceAccountCut(ctx, userId, cut.pcIds);
+    // 못 써도 접수는 됐다. worker 가 지우기 전에 다시 쓴다.
+    await putLedger(ledger, cut.entry).catch((e: unknown) => console.error(JSON.stringify({ event: 'account_ledger_put_failed', userId, error: (e as Error).name })));
     return reply.code(202).send({});
   });
 }

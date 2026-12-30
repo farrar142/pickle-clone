@@ -1,12 +1,13 @@
 /**
  * 계정 삭제의 뒤처리(명세 16 §7). 장부에서 `done_at` 이 빈 것을 주기적으로 집는다. 몇 번을 돌려도 같다.
- * 차례: 연결 권한 철회 → 금고 접근 끊기 → 도는 일 기다리기 → 용건 닫기 → 객체·볼륨 → DB 행 → 객체 한 번 더.
+ * 차례: 로그인·통화·PC 끊기 → 바깥 장부 → 연결 권한 철회 → 금고 접근 끊기 → 도는 일 기다리기 → 용건 닫기 → 객체·볼륨 → DB 행.
+ * 지운 뒤 하루 동안은 객체·볼륨과 작업 없는 체크포인트를 1시간마다 다시 지운다.
  */
 import { randomUUID } from 'node:crypto';
-import { and, eq, inArray, isNotNull, isNull, lt, or, sql } from 'drizzle-orm';
+import { and, eq, gte, inArray, isNotNull, isNull, lt, or, sql } from 'drizzle-orm';
 import type { Redis } from 'ioredis';
-import { accountDeletions, connections, contacts, invites, pcPairings, peerErrands, peerMessages, peerProposals, phoneCalls, sessions, tasks, users, vaultKeys, type Db, type DbExecutor } from '@pickle/db';
-import { cancelErrand, LEDGER_PREFIX, postMessage, runPeer, type LedgerEntry, type PeerDeps } from '@pickle/events';
+import { accountDeletions, connections, contacts, invites, pcPairings, pcs, peerErrands, peerMessages, peerProposals, phoneCalls, sessions, tasks, users, vaultKeys, type Db, type DbExecutor } from '@pickle/db';
+import { cancelErrand, closeSessionCalls, cutLive, LEDGER_PREFIX, ledgerKey, PC_REQUEST_CHANNEL, postMessage, publishSessionCut, putLedger, runPeer, transferKey, type CallDeps, type LedgerEntry, type PcRequest, type PeerDeps } from '@pickle/events';
 import type { Launcher } from '@pickle/computer';
 import { LockBusy, UserLock } from '@pickle/core/base/userLock.js';
 import type { ObjectStore } from '@pickle/storage';
@@ -20,6 +21,9 @@ const RETRY_FIRST_MS = 60_000;
 const RETRY_MAX_MS = 60 * 60_000;
 const STUCK_MS = 24 * 60 * 60_000;
 const LEDGER_DAYS = 90;
+/** 지운 뒤 다시 지우는 기간과 간격. */
+const AFTER_MS = 24 * 60 * 60_000;
+const AFTER_EVERY_MS = 60 * 60_000;
 /** 상대의 채팅에 남기는 고정 문구. */
 export const PEER_GONE_TEXT = '상대가 탈퇴해서 용건을 닫았어요';
 
@@ -36,7 +40,12 @@ export interface DeletionDeps {
   redis: Redis;
   now: () => Date;
   peer: PeerDeps;
+  /** 바깥 삭제 장부. 여기에 쓰지 못하면 아무것도 지우지 않는다. */
+  ledger: Pick<ObjectStore, 'get' | 'put'>;
+  /** `store`·`launcher` 가 없으면 지우지 않고 다시 한다. */
   store?: ObjectStore;
+  /** 통화를 켠 서버의 방 지우기. */
+  rooms?: CallDeps['rooms'];
   launcher?: Launcher;
   loginStates?: Pick<LoginStateStore, 'delete'>;
   /** 연결 하나의 권한을 서비스에서 철회한다. 실패하면 던진다. */
@@ -58,6 +67,23 @@ async function withTimeout<T>(work: Promise<T>, ms: number): Promise<T> {
   } finally {
     clearTimeout(timer);
   }
+}
+
+/** 접수 때 api 가 한 끊기를 job 도 알린다. */
+async function announceCuts(deps: DeletionDeps, userId: string, sessionIds: string[]): Promise<void> {
+  const { db, redis, rooms } = deps;
+  await publishSessionCut(redis, sessionIds);
+  await redis.del(transferKey(userId));
+  await cutLive(db, redis, [userId]);
+  await closeSessionCalls({ db, redis, ...(rooms ? { rooms } : {}) }, userId, 'all', deps.now().getTime());
+  const mine = await db.select({ id: pcs.id }).from(pcs).where(eq(pcs.userId, userId));
+  for (const { id } of mine) await redis.publish(PC_REQUEST_CHANNEL, JSON.stringify({ kind: 'revoke', userId, pcId: id } satisfies PcRequest));
+}
+
+async function ensureLedger(deps: DeletionDeps, row: typeof accountDeletions.$inferSelect): Promise<void> {
+  // 잠긴 버킷에 같은 것을 거듭 쓰지 않는다.
+  if (await deps.ledger.get(ledgerKey(row.userId))) return;
+  await putLedger(deps.ledger, { userId: row.userId, sessionIds: row.sessionIds, requestedAt: row.requestedAt.toISOString() });
 }
 
 /** 접근이 살아 있어야 토큰을 풀 수 있어 금고를 닫기 전에 한다. 끝내 못 해도 토큰은 지우고 넘어간다. */
@@ -116,23 +142,24 @@ async function closeErrands(deps: DeletionDeps, userId: string): Promise<void> {
     const other = asked ? e.responderId : e.requesterId;
     peers.add(other);
     if (e.state === 'closed') continue;
+    // 내가 요청했는데 상대가 나를 막은 용건은 상대가 본 적이 없다. 닫기 전에 알려야 다시 할 때도 알린다(`clientId` 로 한 번만).
+    if (!e.noRedeliver) {
+      await postMessage(deps.db, deps.redis, { userId: other, role: 'pickle', kind: 'text', body: { text: PEER_GONE_TEXT }, clientId: `account-gone:${e.id}` });
+    }
     // 상대가 차단돼 나에게 오지 않은 용건은 상대에게 아무것도 알리지 않는다.
     if (!asked && e.noRedeliver) {
       await deps.db.update(peerErrands).set({ state: 'closed', closedReason: 'expired', waitUntil: null, retryAt: null }).where(eq(peerErrands.id, e.id));
     } else {
       await cancelErrand(deps.peer, userId, e.id);
     }
-    // 내가 요청했는데 상대가 나를 막은 용건은 상대가 본 적이 없다.
-    if (!e.noRedeliver) {
-      await postMessage(deps.db, deps.redis, { userId: other, role: 'pickle', kind: 'text', body: { text: PEER_GONE_TEXT }, clientId: `account-gone:${e.id}` });
-    }
   }
   for (const other of peers) await runPeer(deps.peer, async (w) => w.deps.tasks.cancel(w, { userId: other, peerId: userId }));
 }
 
 async function removeFiles(deps: DeletionDeps, userId: string): Promise<void> {
-  await deps.store?.deletePrefix(`users/${userId}/`);
-  await deps.launcher?.removeVolume(userId);
+  if (!deps.store || !deps.launcher) throw new Error('store_or_launcher_missing');
+  await deps.store.deletePrefix(`users/${userId}/`);
+  await deps.launcher.removeVolume(userId);
 }
 
 /** 남는 참조만 묘비 사용자(신원·이름·생년월일이 없는 새 행)로 옮기고 원래 행을 지운다. 나머지는 cascade 가 지운다. */
@@ -144,7 +171,9 @@ async function removeRows(deps: DeletionDeps, userId: string): Promise<void> {
     if (await isReferenced(tx, userId)) {
       const tombstone = randomUUID();
       await tx.insert(users).values({ id: tombstone, deletedAt: at });
-      await tx.update(peerErrands).set({ quote: '', allowQuote: null }).where(eq(peerErrands.requesterId, userId));
+      // 내게만 보이던 글.
+      await tx.update(peerErrands).set({ quote: '', allowQuote: null, requesterTitle: null }).where(eq(peerErrands.requesterId, userId));
+      await tx.update(peerErrands).set({ responderTitle: null }).where(eq(peerErrands.responderId, userId));
       await tx.update(peerErrands).set({ requesterId: tombstone }).where(eq(peerErrands.requesterId, userId));
       await tx.update(peerErrands).set({ responderId: tombstone }).where(eq(peerErrands.responderId, userId));
       await tx.update(peerErrands).set({ turnUserId: tombstone }).where(eq(peerErrands.turnUserId, userId));
@@ -183,7 +212,11 @@ async function sweepTombstones(tx: DbExecutor): Promise<void> {
   );
 }
 
-async function steps(deps: DeletionDeps, userId: string, requestedAt: Date, force: boolean): Promise<'done' | 'waiting'> {
+async function steps(deps: DeletionDeps, row: typeof accountDeletions.$inferSelect, force: boolean): Promise<'done' | 'waiting'> {
+  const { userId, requestedAt } = row;
+  await announceCuts(deps, userId, row.sessionIds);
+  await ensureLedger(deps, row);
+  if (!deps.store || !deps.launcher) throw new Error('store_or_launcher_missing');
   const [user] = await deps.db.select({ id: users.id }).from(users).where(eq(users.id, userId));
   if (user) {
     await revokeConnections(deps, userId);
@@ -211,7 +244,7 @@ export async function runDeletion(deps: DeletionDeps, userId: string, o: { force
       const [row] = await deps.db.select().from(accountDeletions).where(and(eq(accountDeletions.userId, userId), isNull(accountDeletions.doneAt)));
       if (!row) return 'done';
       try {
-        const out = await steps(deps, userId, row.requestedAt, !!o.force);
+        const out = await steps(deps, row, !!o.force);
         if (out === 'done') await deps.redis.del(nextKey(deps, userId), triesKey(deps, userId));
         return out;
       } catch (e) {
@@ -234,7 +267,7 @@ export async function runDeletion(deps: DeletionDeps, userId: string, o: { force
  * DB·객체를 백업에서 되살린 뒤, 서비스를 열기 전에 바깥 장부의 계정을 다시 지운다. 몇 번을 돌려도 같다.
  * 못 지운 id 는 `left` 로 돌려준다.
  */
-export async function redelete(deps: DeletionDeps, ledger: Pick<ObjectStore, 'list' | 'get'>): Promise<{ done: number; left: string[] }> {
+export async function redelete(deps: DeletionDeps, ledger: Pick<ObjectStore, 'list' | 'get' | 'put'>): Promise<{ done: number; left: string[] }> {
   const out = { done: 0, left: [] as string[] };
   for (const key of await ledger.list(LEDGER_PREFIX)) {
     const entry = JSON.parse(new TextDecoder().decode((await ledger.get(key))!)) as LedgerEntry;
@@ -247,18 +280,46 @@ export async function redelete(deps: DeletionDeps, ledger: Pick<ObjectStore, 'li
       await tx.update(users).set({ deletingAt: requestedAt }).where(eq(users.id, entry.userId));
       await tx.update(sessions).set({ revokedAt: deps.now() }).where(and(eq(sessions.userId, entry.userId), isNull(sessions.revokedAt)));
     });
-    if ((await runDeletion(deps, entry.userId, { force: true })) === 'done') out.done += 1;
+    if ((await runDeletion({ ...deps, ledger }, entry.userId, { force: true })) === 'done') out.done += 1;
     else out.left.push(entry.userId);
   }
   return out;
 }
 
-/** 남은 삭제를 하나씩 잇고, 오래된 장부 행을 지운다. */
+/** 장부가 0건이면 버킷을 잘못 가리켰을 수 있어 `allowEmpty` 로 밝혀야 성공이다. */
+export function redeleteExitCode(out: { done: number; left: string[] }, allowEmpty: boolean): 0 | 1 {
+  return out.left.length > 0 || (out.done === 0 && !allowEmpty) ? 1 : 0;
+}
+
+/** 지운 뒤에 끝난 일이 남긴 객체·볼륨·체크포인트를 다시 지운다. */
+async function sweepAfter(deps: DeletionDeps): Promise<void> {
+  const done = await deps.db.select({ userId: accountDeletions.userId }).from(accountDeletions).where(gte(accountDeletions.doneAt, new Date(deps.now().getTime() - AFTER_MS)));
+  let swept = false;
+  for (const { userId } of done) {
+    const key = `${deps.prefix}:account-delete:after:${userId}`;
+    if (Number(await deps.redis.get(key)) > deps.now().getTime()) continue;
+    try {
+      await removeFiles(deps, userId);
+      await deps.redis.set(key, String(deps.now().getTime() + AFTER_EVERY_MS), 'PX', 2 * AFTER_MS);
+      swept = true;
+    } catch (e) {
+      console.warn(JSON.stringify({ event: 'account_delete_resweep_failed', userId, error: (e as Error).name }));
+    }
+  }
+  if (!swept) return;
+  // 체크포인트의 thread_id 는 작업 id 다. FK 가 없어 작업 행이 지워진 뒤에 쓴 것은 남는다.
+  for (const table of ['checkpoint_writes', 'checkpoint_blobs', 'checkpoints']) {
+    await deps.db.execute(sql`DELETE FROM ${sql.identifier(table)} c WHERE NOT EXISTS (SELECT 1 FROM ${tasks} WHERE ${tasks.id}::text = c.thread_id)`);
+  }
+}
+
+/** 남은 삭제를 하나씩 잇고, 지운 지 하루 안의 것을 다시 쓸고, 오래된 장부 행을 지운다. */
 export async function sweepDeletions(deps: DeletionDeps): Promise<void> {
   const open = await deps.db.select({ userId: accountDeletions.userId }).from(accountDeletions).where(isNull(accountDeletions.doneAt));
   for (const { userId } of open) {
     if (Number(await deps.redis.get(nextKey(deps, userId))) > deps.now().getTime()) continue;
     await runDeletion(deps, userId);
   }
+  await sweepAfter(deps);
   await deps.db.delete(accountDeletions).where(and(isNotNull(accountDeletions.doneAt), lt(accountDeletions.requestedAt, new Date(deps.now().getTime() - LEDGER_DAYS * 24 * 60 * 60_000))));
 }

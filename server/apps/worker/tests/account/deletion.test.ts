@@ -2,10 +2,14 @@
 import { randomUUID } from 'node:crypto';
 import { eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { accountDeletions, connections, contacts, invites, messages, peerErrands, peerProposals, tasks, users, vaultKeys } from '@pickle/db';
-import { NO_PEER_TASKS, openErrand, peerNameOf } from '@pickle/events';
+import { accountDeletions, calls, connections, contacts, invites, messages, pcs, peerErrands, peerProposals, permissionRequests, tasks, users, vaultKeys } from '@pickle/db';
+import { NO_PEER_TASKS, openErrand, PC_REQUEST_CHANNEL, peerNameOf, sessionCutChannel, transferKey } from '@pickle/events';
+import { LIVE_KILL_CHANNEL } from '@pickle/protocol';
+import { QUEUE_COMPUTER } from '@pickle/queues';
 import { MemoryStore } from '@pickle/storage';
-import { DRAIN_MS, PEER_GONE_TEXT, redelete, runDeletion, sweepDeletions, type DeletionDeps } from '../../src/account/deletion.js';
+import { checkDeletion } from '../../src/account/checkDeletion.js';
+import { DRAIN_MS, PEER_GONE_TEXT, redelete, redeleteExitCode, runDeletion, sweepDeletions, type DeletionDeps } from '../../src/account/deletion.js';
+import { deletionSettings } from '../../src/account/settings.js';
 import { createEnv, newSettingUser, type Env } from '../helpers.js';
 
 let e: Env;
@@ -117,6 +121,7 @@ async function tracesOf(userId: string): Promise<string[]> {
 function setup(over: Partial<DeletionDeps> = {}) {
   const clock = { now: Date.parse('2026-12-21T00:00:00Z') };
   const store = new MemoryStore();
+  const ledger = new MemoryStore();
   const removed: string[] = [];
   const launcher = { create: async () => undefined as never, delete: async (id: string) => void removed.push(`task:${id}`), list: async () => ({ containers: [], networks: [] }), ensureVolume: async () => {}, removeVolume: async (id: string) => void removed.push(`volume:${id}`) };
   const deps: DeletionDeps = {
@@ -125,11 +130,12 @@ function setup(over: Partial<DeletionDeps> = {}) {
     now: () => new Date(clock.now),
     prefix: e.prefix,
     store,
+    ledger,
     launcher,
     peer: { db: e.t.db, redis: e.redis, now: () => new Date(clock.now), tasks: NO_PEER_TASKS, transport: { deliver: async () => {} }, changed: async () => {} },
     ...over,
   };
-  return { deps, clock, store, removed };
+  return { deps, clock, store, ledger, removed };
 }
 
 async function request(deps: DeletionDeps, userId: string): Promise<void> {
@@ -138,6 +144,47 @@ async function request(deps: DeletionDeps, userId: string): Promise<void> {
 }
 const exists = async (userId: string) => (await e.t.db.select().from(users).where(eq(users.id, userId))).length > 0;
 const ledgerRow = async (userId: string) => (await e.t.db.select().from(accountDeletions).where(eq(accountDeletions.userId, userId)))[0];
+
+/** 사용자를 지우면 같이 지워지지 않아도 되는 것. 새로 넣으려면 그 데이터가 어떻게 지워지는지(또는 왜 남는지) 적는다. */
+const ALLOWED = {
+  // 비워지고 행은 남는다: 「쓰인 초대」, 묘비로 옮긴 뒤의 취소한 사람.
+  fk: ['invites.inviter_user_id', 'invites.used_by', 'peer_proposals.cancelled_by'],
+  // FK 가 없는 사용자 열: 삭제 장부. `username` 은 저장한 로그인의 아이디다(행이 cascade).
+  column: ['account_deletions.user_id', 'vault_items.username'],
+  table: [
+    'account_deletions', // 장부
+    'auth_flows', // 짧게 산다
+    'checkpoint_blobs', 'checkpoint_migrations', 'checkpoint_writes', 'checkpoints', // tasks 트리거와 삭제 job
+    'invites',
+    'pc_pairings', // approval->>'userId' 로 지운다
+    'phone_blocks', 'phone_usage', // 명세상 남긴다
+    'users',
+  ],
+};
+
+/** `users` 에서 지워지지 않고 남을 수 있는 곳 가운데 허용 목록에 없는 것. */
+async function schemaGaps(db: Pick<Env['t']['db'], 'execute'>): Promise<string[]> {
+  const rows = async <T>(text: ReturnType<typeof sql>) => (await db.execute(text)).rows as T[];
+  const fks = await rows<{ t: string; c: string; ref: string; del: string }>(sql`
+    SELECT k.conrelid::regclass::text AS t, a.attname AS c, k.confrelid::regclass::text AS ref, k.confdeltype AS del
+    FROM pg_constraint k JOIN pg_attribute a ON a.attrelid = k.conrelid AND a.attnum = k.conkey[1]
+    WHERE k.contype = 'f' AND k.connamespace = 'public'::regnamespace`);
+  const cols = await rows<{ t: string; c: string }>(sql`
+    SELECT table_name AS t, column_name AS c FROM information_schema.columns
+    WHERE table_schema = 'public' AND data_type IN ('uuid', 'text') AND column_name ~ 'user'`);
+  const tables = await rows<{ t: string }>(sql`SELECT relname AS t FROM pg_class WHERE relkind = 'r' AND relnamespace = 'public'::regnamespace`);
+  const reached = new Set(['users']);
+  for (let size = 0; size !== reached.size; ) {
+    size = reached.size;
+    for (const f of fks) if (f.del === 'c' && reached.has(f.ref)) reached.add(f.t);
+  }
+  const gaps = (kind: keyof typeof ALLOWED, found: string[]) => found.filter((x) => !ALLOWED[kind].includes(x)).sort().map((x) => `${kind} ${x}`);
+  return [
+    ...gaps('fk', fks.filter((f) => f.ref === 'users' && f.del !== 'c').map((f) => `${f.t}.${f.c}`)),
+    ...gaps('column', cols.filter((x) => !fks.some((f) => f.t === x.t && f.c === x.c)).map((x) => `${x.t}.${x.c}`)),
+    ...gaps('table', tables.map((x) => x.t).filter((t) => !reached.has(t) || t === 'users')),
+  ];
+}
 
 describe('계정 삭제 job', () => {
   it('어느 표와 객체에도 id 가 남지 않는다', async () => {
@@ -165,13 +212,18 @@ describe('계정 삭제 job', () => {
     await e.t.db.insert(contacts).values([{ userId, peerUserId: friend, alias: '민수' }, { userId: friend, peerUserId: userId, alias: '지은이' }]);
     const open = await openErrand(deps.peer, { requesterId: userId, responderId: friend, quote: '토요일 점심' });
     if (!open.ok) throw new Error(open.reason);
+    const asked = await openErrand(deps.peer, { requesterId: friend, responderId: userId, quote: '영화' });
+    if (!asked.ok) throw new Error(asked.reason);
+    await e.t.db.update(peerErrands).set({ requesterTitle: '내가 붙인 제목', responderTitle: '상대가 붙인 제목' }).where(eq(peerErrands.id, open.errandId));
+    await e.t.db.update(peerErrands).set({ requesterTitle: '상대가 붙인 제목', responderTitle: '내가 붙인 제목' }).where(eq(peerErrands.id, asked.errandId));
     const [agreed] = await e.t.db.insert(peerProposals).values({ errandId: open.errandId, version: 1, kind: 'appointment', startsAt: new Date(clock.now), status: 'agreed', expiresAt: new Date(clock.now) }).returning();
     await request(deps, userId);
     expect(await openErrand(deps.peer, { requesterId: friend, responderId: userId, quote: '또' })).toEqual({ ok: false, reason: 'not_contact' });
 
     expect(await runDeletion(deps, userId)).toBe('done');
     const [errand] = await e.t.db.select().from(peerErrands).where(eq(peerErrands.id, open.errandId));
-    expect(errand).toMatchObject({ state: 'closed', quote: '', responderId: friend });
+    expect(errand).toMatchObject({ state: 'closed', quote: '', responderId: friend, requesterTitle: null, responderTitle: '상대가 붙인 제목' });
+    expect((await e.t.db.select().from(peerErrands).where(eq(peerErrands.id, asked.errandId)))[0]).toMatchObject({ requesterTitle: '상대가 붙인 제목', responderTitle: null });
     const [tomb] = await e.t.db.select().from(users).where(eq(users.id, errand!.requesterId));
     expect(tomb).toMatchObject({ name: null, birthDate: null });
     expect(tomb!.deletedAt).not.toBeNull();
@@ -231,11 +283,13 @@ describe('계정 삭제 job', () => {
     const fail = vi.spyOn(store, 'deletePrefix').mockRejectedValue(new Error('down'));
     await sweepDeletions(deps);
     expect(await exists(userId)).toBe(true);
+    // 앞서 지운 계정을 다시 쓰는 호출은 빼고 센다.
+    const tries = () => fail.mock.calls.filter(([prefix]) => prefix === `users/${userId}/`).length;
     await sweepDeletions(deps);
-    expect(fail).toHaveBeenCalledTimes(1);
+    expect(tries()).toBe(1);
     clock.now += 60_000;
     await sweepDeletions(deps);
-    expect(fail).toHaveBeenCalledTimes(2);
+    expect(tries()).toBe(2);
     clock.now += 24 * 60 * 60_000;
     await sweepDeletions(deps);
     expect(vi.mocked(console.error).mock.calls.at(-1)![0]).toContain('account_delete_stuck');
@@ -253,7 +307,11 @@ describe('계정 삭제 job', () => {
     const userId = await newSettingUser(e);
     const ledger = new MemoryStore();
     await ledger.put(`deletions/${userId}.json`, new TextEncoder().encode(JSON.stringify({ userId, sessionIds: ['s1'], requestedAt: deps.now().toISOString() })), 'application/json');
-    expect(await redelete(deps, ledger)).toEqual({ done: 1, left: [] });
+    const out = await redelete(deps, ledger);
+    expect(out).toEqual({ done: 1, left: [] });
+    // 장부가 0건이면 버킷을 잘못 가리킨 것일 수 있어, 그렇다고 밝혀야 성공이다.
+    const none = await redelete(deps, new MemoryStore());
+    expect([redeleteExitCode(out, false), redeleteExitCode(none, false), redeleteExitCode(none, true), redeleteExitCode({ done: 0, left: ['x'] }, true)]).toEqual([0, 1, 0, 1]);
     expect(await exists(userId)).toBe(false);
     expect((await ledgerRow(userId))!.sessionIds).toEqual(['s1']);
   });
@@ -265,5 +323,146 @@ describe('계정 삭제 job', () => {
     await request(deps, userId);
     expect(await runDeletion(deps, userId)).toBe('done');
     expect((await e.t.db.select().from(invites).where(eq(invites.id, inv!.id)))[0]).toMatchObject({ usedBy: null, usedAt: null });
+  });
+
+  it('바깥 장부를 쓰기 전에는 아무것도 지우지 않는다', async () => {
+    const { deps, store, ledger } = setup();
+    const userId = await newSettingUser(e);
+    await e.t.db.insert(connections).values({ userId, provider: 'google', accountEmail: 'a@example.com', accountKey: 'a', keyRecord: {} });
+    await request(deps, userId);
+    const put = vi.spyOn(ledger, 'put').mockRejectedValueOnce(new Error('down'));
+    expect(await runDeletion(deps, userId)).toBe('retry');
+    expect(await e.t.db.select().from(connections).where(eq(connections.userId, userId))).toHaveLength(1);
+    expect(await exists(userId)).toBe(true);
+
+    const written: boolean[] = [];
+    const real = store.deletePrefix.bind(store);
+    vi.spyOn(store, 'deletePrefix').mockImplementation(async (prefix) => {
+      written.push(ledger.objects.has(`deletions/${userId}.json`));
+      await real(prefix);
+    });
+    expect(await runDeletion(deps, userId)).toBe('done');
+    expect(written.every(Boolean)).toBe(true);
+    expect(JSON.parse(new TextDecoder().decode((await ledger.get(`deletions/${userId}.json`))!))).toEqual({ userId, sessionIds: [], requestedAt: deps.now().toISOString() });
+    expect(put).toHaveBeenCalledTimes(2);
+  });
+
+  it('객체 저장소나 launcher 가 없으면 지우지 않고, 켠 서버에서는 시작하지 못한다', async () => {
+    const userId = await newSettingUser(e);
+    for (const missing of [{ store: undefined }, { launcher: undefined }]) {
+      const { deps, clock } = setup(missing);
+      await request(deps, userId).catch(() => {});
+      clock.now += 60 * 60_000;
+      expect(await runDeletion(deps, userId)).toBe('retry');
+      expect(await exists(userId)).toBe(true);
+    }
+    await runDeletion(setup().deps, userId);
+
+    const env = { ACCOUNT_DELETION_ENABLED: '1', ACCOUNT_DELETION_BUCKET: 'l', MINIO_ENDPOINT: 'minio:9000', MINIO_ROOT_USER: 'u', MINIO_ROOT_PASSWORD: 'p' };
+    expect(deletionSettings(env, 'http://launcher')).toMatchObject({ enabled: true, missing: [] });
+    expect(deletionSettings({ ACCOUNT_DELETION_ENABLED: '1' }, null)).toMatchObject({ enabled: true, missing: ['MINIO_ENDPOINT', 'ACCOUNT_DELETION_BUCKET', 'LAUNCHER_URL'] });
+    expect(deletionSettings({}, null)).toMatchObject({ enabled: false });
+  });
+
+  it('상대에게 알리지 못했으면 다시 할 때 알린다', async () => {
+    const { deps, clock } = setup();
+    const userId = await newSettingUser(e);
+    const friend = await newSettingUser(e, '민수');
+    await e.t.db.insert(contacts).values([{ userId, peerUserId: friend, alias: '민수' }, { userId: friend, peerUserId: userId, alias: '지은이' }]);
+    const open = await openErrand(deps.peer, { requesterId: userId, responderId: friend, quote: '점심' });
+    if (!open.ok) throw new Error(open.reason);
+    await request(deps, userId);
+    await e.t.db.execute(sql`CREATE FUNCTION fail_gone() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'down'; END $$`);
+    await e.t.db.execute(sql`CREATE TRIGGER fail_gone BEFORE INSERT ON messages FOR EACH ROW WHEN (NEW.client_id LIKE 'account-gone:%') EXECUTE FUNCTION fail_gone()`);
+    expect(await runDeletion(deps, userId)).toBe('retry');
+    await e.t.db.execute(sql`DROP FUNCTION fail_gone() CASCADE`);
+    clock.now += 60_000;
+    expect(await runDeletion(deps, userId)).toBe('done');
+    const got = (await e.t.db.select().from(messages).where(eq(messages.userId, friend))).filter((m) => (m.body as { text?: string }).text === PEER_GONE_TEXT);
+    expect(got).toHaveLength(1);
+  });
+
+  it('지운 뒤 하루 동안 뒤늦게 남은 객체와 체크포인트를 다시 지운다', async () => {
+    const { deps, store, clock } = setup();
+    const userId = await newSettingUser(e);
+    await request(deps, userId);
+    expect(await runDeletion(deps, userId)).toBe('done');
+    const late = async () => {
+      await store.put(`users/${userId}/tasks/t/late.md`, new Uint8Array(1), 'text/markdown');
+      await e.t.db.execute(sql`INSERT INTO checkpoints (thread_id, checkpoint_id, checkpoint) VALUES (${randomUUID()}, 'c', '{}')`);
+    };
+    const left = async () => [store.objects.size, (await q(sql`SELECT 1 FROM checkpoints`)).length];
+    for (const wait of [0, 60 * 60_000]) {
+      await late();
+      clock.now += wait;
+      await sweepDeletions(deps);
+      expect(await left()).toEqual([0, 0]);
+    }
+    // DB 는 지운 사용자의 행을 받지 않는다.
+    await expect(e.t.db.insert(messages).values({ userId, role: 'pickle', kind: 'text', body: {} })).rejects.toThrow();
+    clock.now += 25 * 60 * 60_000;
+    await late();
+    await sweepDeletions(deps);
+    expect(store.objects.size).toBe(1);
+    await e.t.db.execute(sql`DELETE FROM checkpoints`);
+  });
+
+  it('job 은 로그인·통화·PC·직접 조작 끊기를 다시 알린다', async () => {
+    const deleted: string[] = [];
+    const { deps } = setup({ rooms: { deleteRoom: async (id: string) => void deleted.push(id) } });
+    const userId = await newSettingUser(e);
+    const [pc] = await e.t.db.insert(pcs).values({ userId, name: 'p', pcPublicKey: 'k', phonePublicKey: 'k', cap: {} as never, version: '1', revokedAt: deps.now() }).returning({ id: pcs.id });
+    const [call] = await e.t.db.insert(calls).values({ userId, kind: 'user', status: 'active' }).returning({ id: calls.id });
+    const [task] = await e.t.db.insert(tasks).values({ userId, title: 't', status: 'succeeded' }).returning({ id: tasks.id });
+    const [req] = await e.t.db.insert(permissionRequests).values({ userId, taskId: task!.id, callId: 'c', kind: 'takeover', takeover: {} as never, emoji: 'x', title: 't', rows: [], options: [], holdUntil: deps.now() }).returning({ id: permissionRequests.id });
+    await e.redis.set(transferKey(userId), '{}');
+    await request(deps, userId);
+    await e.t.db.update(accountDeletions).set({ sessionIds: ['s-1'] }).where(eq(accountDeletions.userId, userId));
+
+    const heard: Array<[string, string]> = [];
+    const sub = e.redis.duplicate();
+    sub.on('message', (channel, message) => heard.push([channel, message]));
+    await sub.subscribe(sessionCutChannel('s-1'), LIVE_KILL_CHANNEL, PC_REQUEST_CHANNEL);
+    expect(await runDeletion(deps, userId)).toBe('done');
+    await expect.poll(() => heard.map(([c]) => c)).toEqual(expect.arrayContaining([sessionCutChannel('s-1'), LIVE_KILL_CHANNEL, PC_REQUEST_CHANNEL]));
+    sub.disconnect();
+    expect(heard).toContainEqual([LIVE_KILL_CHANNEL, req!.id]);
+    expect(heard).toContainEqual([PC_REQUEST_CHANNEL, JSON.stringify({ kind: 'revoke', userId, pcId: pc!.id })]);
+    expect(deleted).toEqual([call!.id]);
+    expect(await e.redis.exists(transferKey(userId))).toBe(0);
+  });
+
+  it('점검은 장부 버킷·잠금과 하루 넘게 남은 삭제를 본다', async () => {
+    const { deps, clock } = setup();
+    const userId = await newSettingUser(e);
+    await request(deps, userId);
+    const locked = { assertObjectLock: async () => {} };
+    const check = async (ledger: typeof locked) => (await checkDeletion({ db: e.t.db, ledger, missing: [], now: deps.now() })).map((r) => r.ok);
+    expect(await check(locked)).toEqual([true, true, true]);
+    clock.now += 24 * 60 * 60_000 + 1;
+    expect(await check({ assertObjectLock: async () => Promise.reject(new Error('no lock')) })).toEqual([true, false, false]);
+    await runDeletion(deps, userId);
+  });
+
+  it('실패한 job 은 기한이 지나면 Redis 에서 지운다', async () => {
+    const taskId = randomUUID();
+    await e.queues.computerQueue.enqueue(taskId, randomUUID());
+    const opts = JSON.parse((await e.redis.hget(`${e.prefix}:${QUEUE_COMPUTER}:task-${taskId}`, 'opts'))!) as { removeOnFail: unknown };
+    expect(opts.removeOnFail).toEqual({ age: 7 * 24 * 60 * 60, count: 100 });
+  });
+
+  it('users 에 닿지 않는 새 표·열은 허용 목록에 있어야 한다', async () => {
+    expect(await schemaGaps(e.t.db)).toEqual([]);
+    // 새 표가 생기면 실제로 걸리는지.
+    const found: string[] = [];
+    await e.t.db
+      .transaction(async (tx) => {
+        await tx.execute(sql`CREATE TABLE bad_owner (owner_user uuid)`);
+        await tx.execute(sql`CREATE TABLE bad_kept (user_id uuid REFERENCES users(id) ON DELETE SET NULL, body text)`);
+        found.push(...(await schemaGaps(tx)));
+        tx.rollback();
+      })
+      .catch(() => {});
+    expect(found).toEqual(['fk bad_kept.user_id', 'column bad_owner.owner_user', 'table bad_kept', 'table bad_owner']);
   });
 });

@@ -1,6 +1,6 @@
 /**
  * 계정 삭제 장부와 「지우는 중」 판정(명세 16 §7). 장부는 사용자 행을 참조하지 않아 지운 뒤에도 남고,
- * 같은 내용을 덧쓰기만 되는 버킷에도 둔다: DB 를 백업에서 되돌린 뒤 그것을 읽어 다시 지운다.
+ * 커밋한 행의 내용을 덧쓰기만 되는 버킷에도 둔다: DB 를 백업에서 되돌린 뒤 그것을 읽어 다시 지운다.
  */
 import { eq, sql } from 'drizzle-orm';
 import { accountDeletions, users, type DbExecutor } from '@pickle/db';
@@ -19,11 +19,15 @@ export interface LedgerStore {
 export const LEDGER_PREFIX = 'deletions/';
 export const ledgerKey = (userId: string): string => `${LEDGER_PREFIX}${userId}.json`;
 
-export async function writeLedger(db: DbExecutor, store: LedgerStore, entry: LedgerEntry): Promise<void> {
+/** 접수 트랜잭션에서 DB 장부 행을 쓴다. 바깥 장부는 커밋한 뒤 `putLedger` 로 쓴다. */
+export async function recordDeletion(db: DbExecutor, entry: LedgerEntry): Promise<void> {
   await db
     .insert(accountDeletions)
     .values({ userId: entry.userId, sessionIds: entry.sessionIds, requestedAt: new Date(entry.requestedAt) })
     .onConflictDoNothing();
+}
+
+export async function putLedger(store: LedgerStore, entry: LedgerEntry): Promise<void> {
   await store.put(ledgerKey(entry.userId), new TextEncoder().encode(JSON.stringify(entry)), 'application/json');
 }
 

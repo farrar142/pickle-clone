@@ -242,6 +242,7 @@ export class PcHub {
     if (request.kind === 'forget') return this.drop(request.callId);
     if (request.kind === 'cancel') return this.cancel(request.userId, request.pcId, request.callId);
     if (request.kind === 'release') return this.release(request.userId, request.pcId, request.taskId);
+    if (request.kind === 'revoke') return void this.track(this.revoke(request.userId, request.pcId));
     const { userId, pcId, call, timeoutMs } = request;
     const c = this.connections.get(pcId);
     if (c?.userId !== userId) return this.reply(call.id, { status: 'offline' });
