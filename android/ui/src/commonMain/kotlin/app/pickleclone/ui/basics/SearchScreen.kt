@@ -79,6 +79,7 @@ private data class Found(val word: String, val hits: List<SearchHit> = emptyList
 @Composable
 internal fun SearchScreen(
     find: ChatSearch,
+    pickle: String,
     initialQuery: String,
     onBack: () -> Unit,
     onChat: (seq: Long) -> Unit,
@@ -143,13 +144,13 @@ internal fun SearchScreen(
         if (short) Text(stringResource(Res.string.search_short), Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal))
         val now = found
         when {
-            dates -> Dates(find, onChat, onPeer, onPhone)
+            dates -> Dates(find, pickle, onChat, onPeer, onPhone)
             now == null -> Unit
             now.hits.isEmpty() && now.loading -> Progress(Modifier.align(Alignment.CenterHorizontally))
             now.hits.isEmpty() && now.failed -> LoadFailed(stringResource(Res.string.search_failed), { attempt++ })
             now.hits.isEmpty() -> EmptyView(stringResource(Res.string.search_empty))
             else -> LazyColumn(Modifier.fillMaxSize()) {
-                items(now.hits) { HitRow(it, onChat, onPeer, onPhone) }
+                items(now.hits) { HitRow(it, pickle, onChat, onPeer, onPhone) }
                 if (now.failed) item { LoadFailed(stringResource(Res.string.search_failed), { found = now.copy(failed = false, loading = false); more() }) }
                 else if (now.next != null) item { PickleButton(stringResource(Res.string.search_more), { more() }, kind = ButtonKind.Text, enabled = !now.loading) }
             }
@@ -158,7 +159,7 @@ internal fun SearchScreen(
 }
 
 @Composable
-private fun HitRow(hit: SearchHit, onChat: (Long) -> Unit, onPeer: ((String) -> Unit)?, onPhone: ((String) -> Unit)?) {
+private fun HitRow(hit: SearchHit, pickle: String, onChat: (Long) -> Unit, onPeer: ((String) -> Unit)?, onPhone: ((String) -> Unit)?) {
     val who = when (hit.kind) {
         "peer" -> stringResource(Res.string.search_peer, hit.contactName.orEmpty())
         "phone" -> stringResource(Res.string.search_phone, hit.name.orEmpty())
@@ -166,7 +167,7 @@ private fun HitRow(hit: SearchHit, onChat: (Long) -> Unit, onPeer: ((String) -> 
     }
     val sender = when (hit.from) {
         "me" -> stringResource(Res.string.search_me)
-        "pickle" -> appNameOfPickle()
+        "pickle" -> pickle
         "peer", "other" -> stringResource(Res.string.search_other)
         else -> null
     }
@@ -176,16 +177,16 @@ private fun HitRow(hit: SearchHit, onChat: (Long) -> Unit, onPeer: ((String) -> 
         "phone" -> hit.phoneCallId?.let { id -> onPhone?.let { { it(id) } } }
         else -> null
     }
-    ListRow(hit.snippet, detail = listOfNotNull(who, sender, localOf(hit.at)?.monthDayTime()).joinToString(" · "), onClick = open)
+    ListRow(hit.snippet.replace(MARKS, ""), detail = listOfNotNull(who, sender, localOf(hit.at)?.monthDayTime()).joinToString(" · "), onClick = open)
 }
 
-@Composable
-private fun appNameOfPickle() = app.pickleclone.ui.appName()
+/** 답의 마크다운 표시. 한 줄 미리보기에서는 뺀다. */
+private val MARKS = Regex("""\*\*|__|`|(?m)^#{1,6}\s+""")
 
 /** 대화가 있는 날만 누를 수 있다. 고르면 그날의 피클 대화·전화와 채팅으로 가는 단추. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun Dates(find: ChatSearch, onChat: (Long) -> Unit, onPeer: ((String) -> Unit)?, onPhone: ((String) -> Unit)?) {
+private fun Dates(find: ChatSearch, pickle: String, onChat: (Long) -> Unit, onPeer: ((String) -> Unit)?, onPhone: ((String) -> Unit)?) {
     var days by remember { mutableStateOf(emptySet<String>()) }
     var failed by remember { mutableStateOf(false) }
     var attempt by remember { mutableStateOf(0) }
@@ -215,7 +216,7 @@ private fun Dates(find: ChatSearch, onChat: (Long) -> Unit, onPeer: ((String) ->
         if (failed) item { LoadFailed(stringResource(Res.string.search_failed), { attempt++ }) }
         day?.let { chosen ->
             chosen.seq?.let { seq -> item { PickleButton(stringResource(Res.string.search_day_chat), { onChat(seq) }, Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal)) } }
-            items(chosen.peer + chosen.phone) { HitRow(it, onChat, onPeer, onPhone) }
+            items(chosen.peer + chosen.phone) { HitRow(it, pickle, onChat, onPeer, onPhone) }
         }
     }
 }

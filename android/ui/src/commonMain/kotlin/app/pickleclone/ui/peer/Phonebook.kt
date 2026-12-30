@@ -64,6 +64,7 @@ import app.pickleclone.ui.resources.phonebook_home
 import app.pickleclone.ui.resources.phonebook_limited
 import app.pickleclone.ui.resources.phonebook_loading
 import app.pickleclone.ui.resources.phonebook_mobile
+import app.pickleclone.ui.resources.phonebook_more
 import app.pickleclone.ui.resources.phonebook_name
 import app.pickleclone.ui.resources.phonebook_notice
 import app.pickleclone.ui.resources.phonebook_number
@@ -209,7 +210,9 @@ internal fun PhonebookPage(ui: PhonebookUi, book: Loader<Phonebook>) {
 /** 「전화번호」 묶음. 연락처 목록 아래에 둔다. */
 @Composable
 internal fun PhonebookRow(entry: PhonebookEntry, onClick: () -> Unit) {
-    ListRow(entry.alias ?: entry.name, detail = entry.numbers.firstOrNull()?.number, onClick = onClick)
+    val first = entry.numbers.firstOrNull()?.number
+    val more = entry.numbers.size - 1
+    ListRow(entry.alias ?: entry.name, detail = if (first != null && more > 0) stringResource(Res.string.phonebook_more, first, more) else first, onClick = onClick)
 }
 
 private fun label(number: PhonebookNumber): StringResource = when (number.label) {

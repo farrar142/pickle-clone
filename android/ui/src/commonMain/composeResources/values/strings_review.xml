@@ -11,4 +11,5 @@
     <string name="kind_zip">압축 파일</string>
     <string name="kind_text">글 문서</string>
     <string name="kind_file">파일</string>
+    <string name="phonebook_more">%1$s 외 %2$d</string>
 </resources>

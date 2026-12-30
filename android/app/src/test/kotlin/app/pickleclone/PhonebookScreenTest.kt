@@ -63,7 +63,7 @@ private class FakePhone(private val answer: PhonebookAccess) : PhonebookPlatform
 private class FakePhonebook : PhonebookService {
     val calls = mutableListOf<String>()
     private fun done(call: String): ApiResult<Unit> = ApiResult.Ok(Unit).also { calls += call }
-    override suspend fun list() = ApiResult.Ok(Phonebook("u1", items = listOf(PhonebookEntry("e1", "엄마", listOf(PhonebookNumber("01000000000"))))))
+    override suspend fun list() = ApiResult.Ok(Phonebook("u1", items = listOf(PhonebookEntry("e1", "엄마", listOf(PhonebookNumber("01000000000"), PhonebookNumber("0200000000"))))))
     override suspend fun entries(ids: List<String>) = ApiResult.Ok((list() as ApiResult.Ok).value.items)
     override suspend fun startSync(total: Int, partial: Boolean) = ApiResult.Ok("s1").also { calls += "start $total" }
     override suspend fun sendChunk(syncId: String, index: Int, region: String?, contacts: List<DeviceContact>) = ApiResult.Ok(false).also { calls += "chunk" }
@@ -89,6 +89,9 @@ class PhonebookScreenTest {
         }
         tap("연락처")
         rule.onNodeWithText("엄마").assertExists()
+        // 번호 목록이 있으면 비었다고 하지 않고, 번호가 여럿이면 나머지 수를 적는다.
+        rule.onNodeWithText("아직 연락처가 없어요").assertDoesNotExist()
+        rule.onNodeWithText("01000000000 외 1").assertExists()
         tap("연락처 추가")
     }
 

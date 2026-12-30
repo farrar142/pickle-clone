@@ -202,7 +202,7 @@ private fun ContactList(
                         },
                     )
                 }
-                if (list.contacts.isEmpty()) item {
+                if (list.contacts.isEmpty() && numbers.isEmpty()) item {
                     Text(
                         stringResource(Res.string.contacts_empty),
                         Modifier.fillMaxWidth().padding(
