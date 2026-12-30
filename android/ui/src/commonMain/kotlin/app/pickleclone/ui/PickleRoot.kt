@@ -21,6 +21,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.SideEffect
+import app.pickleclone.call.CallPhase
+import app.pickleclone.call.PhoneCallController
+import app.pickleclone.call.PhonePhase
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -50,8 +54,37 @@ import app.pickleclone.vault.Vault
 const val TERMS_VERSION = "2026-12-21"
 
 @Composable
-fun PickleRoot(controller: AppController, notifier: Notifier, vault: Vault? = null, contacts: ContactsUi? = null, onLeaveApp: () -> Unit = rememberLeaveApp(), calls: CallEntry? = null, pcs: PcUi? = null) =
-    SideSafeArea { Screens(controller, notifier, vault, contacts, onLeaveApp, calls, pcs) }
+fun PickleRoot(controller: AppController, notifier: Notifier, vault: Vault? = null, contacts: ContactsUi? = null, onLeaveApp: () -> Unit = rememberLeaveApp(), calls: CallEntry? = null, pcs: PcUi? = null, lock: AppLock? = null) =
+    SideSafeArea {
+        val screen by controller.screen.collectAsState()
+        val phone = calls?.phone
+        val ringing = phone?.state?.collectAsState()?.value != null
+        if (lock != null) SideEffect { lock.busy = { callInFront(controller, calls) } }
+        LockLayer(
+            lock,
+            onLeaveApp,
+            aboveShown = screen is Screen.Chat && ringing,
+            above = { if (screen is Screen.Chat && phone != null) CompositionLocalProvider(LocalNotifier provides notifier) { IncomingPhone(controller, phone) } },
+        ) {
+            CompositionLocalProvider(LocalAppLock provides lock) { Screens(controller, notifier, vault, contacts, onLeaveApp, calls, pcs) }
+        }
+    }
+
+/** 통화·직접 조작 화면이 앞에 있는가. 받지 않은 전화는 잠금 위에 뜨므로 세지 않는다. */
+private fun callInFront(controller: AppController, calls: CallEntry?): Boolean {
+    val call = calls?.calls?.state?.value
+    val phone = calls?.phone?.state?.value?.phase
+    return (call != null && call.phase != CallPhase.Ended && !call.collapsed) ||
+        phone == PhonePhase.Connecting || phone == PhonePhase.Active ||
+        controller.takeovers.open.value?.visible == true
+}
+
+@Composable
+private fun IncomingPhone(controller: AppController, phone: PhoneCallController) {
+    val online = remember(controller) { controller.chat.state.map { it.helloCount }.distinctUntilChanged() }.collectAsState(0).value
+    val questions = remember(controller) { controller.chat.state.map { openPhoneQuestions(it.cards.values) }.distinctUntilChanged() }.collectAsState(emptyList()).value
+    PhoneHost(phone, online, questions)
+}
 
 @Composable
 private fun Screens(controller: AppController, notifier: Notifier, vault: Vault?, contacts: ContactsUi?, onLeaveApp: () -> Unit, calls: CallEntry?, pcs: PcUi?) {
@@ -88,11 +121,8 @@ private fun Screens(controller: AppController, notifier: Notifier, vault: Vault?
                 }
             }
             if (calls != null) CallHost(calls.calls) { home() } else home()
-            calls?.phone?.let { phone ->
-                val online = remember(controller) { controller.chat.state.map { it.helloCount }.distinctUntilChanged() }.collectAsState(0).value
-                val questions = remember(controller) { controller.chat.state.map { openPhoneQuestions(it.cards.values) }.distinctUntilChanged() }.collectAsState(emptyList()).value
-                PhoneHost(phone, online, questions)
-            }
+            // 잠겨 있으면 덮개 위에 그린다.
+            if (LocalAppLock.current?.locked != true) calls?.phone?.let { IncomingPhone(controller, it) }
         } }
     }
 }
