@@ -41,6 +41,8 @@ export interface VaultMark {
 export interface VaultComputer {
   /** 입력 카드의 사이트: 지금 로그인·입력 화면의 프레임. `https` 가 아니면 던진다. */
   currentSite(): Promise<FrameSite>;
+  /** 맨 위 문서가 [host] 일 때 그 페이지가 받아 둔 파비콘(64×64 PNG, base64). 읽지 못하면 `null`. */
+  favicon(host: string): Promise<string | null>;
   /** 주소·칸 종류·`sites`·카드 체인이 맞지 않으면 던진다. */
   hold(target: FillTarget): Promise<HeldFields>;
   /** 주어진 등록 도메인의 쿠키와 `localStorage`. */

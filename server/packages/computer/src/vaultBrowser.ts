@@ -2,6 +2,7 @@
 import type { BrowserContext, ElementHandle, Frame, Locator, Page } from 'playwright-core';
 import type { FillField, LoginState } from '@pickle/vault';
 import { BrowserToolError, PageStalledError } from './errors.js';
+import { cachedFavicon } from './favicon.js';
 import { STATE_PAGE_PATH } from './guard.js';
 import { Redactor } from './redact.js';
 import { registrableDomain, siteOf, squash, underSite } from './site.js';
@@ -141,6 +142,12 @@ export class BrowserVault implements VaultComputer {
       }
     }
     return this.judge(target);
+  }
+
+  async favicon(host: string): Promise<string | null> {
+    // 아이콘은 없어도 되는 것이라 늦거나 실패하면 글자 원으로 둔다.
+    const got = await within(this.o.askTimeoutMs, cachedFavicon(this.o.page(), host).catch(() => null));
+    return got === TIMED_OUT ? null : got;
   }
 
   /**

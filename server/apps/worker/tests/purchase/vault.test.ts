@@ -201,6 +201,21 @@ describe('입력 대기', () => {
     expect(resumed).toContain('browser_read 로 다시 읽는다');
   });
 
+  it('목록 서비스의 로그인 카드에는 받아 둔 파비콘을 싣는다(명세 20 §2)', async () => {
+    const { userId, itemId } = await userWithItem();
+    computer.screen = new FakeVaultComputer();
+    computer.screen.page = { origin: 'https://accounts.google.com', host: 'accounts.google.com', topHost: 'accounts.google.com', chain: [] };
+    computer.screen.icon = 'fake-icon';
+    handler = loginFlow(itemId);
+    const { taskId } = await seedTask(e, userId, [SEARCH]);
+    const c = await collectEvents(e, userId);
+    const done = runTask(deps(), taskId);
+    await inputCardShown(c);
+    expect((await cardsOf(taskId)).input!.state).toMatchObject({ icon: 'fake-icon' });
+    await complete((await requestsOf(taskId))[0]!.id, 'saved', itemId);
+    await done;
+  });
+
   it('새 일이 락을 기다리면 비켜 주고, 저장하면 이어 간다(preempt)', async () => {
     const { userId, itemId } = await userWithItem();
     computer.screen = new FakeVaultComputer();
