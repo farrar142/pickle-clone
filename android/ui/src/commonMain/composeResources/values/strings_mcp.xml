@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="mcp_title">다른 서비스</string>
+    <string name="mcp_connect">연결</string>
+    <string name="mcp_reconnect">다시 연결</string>
+    <string name="mcp_disconnect">끊기</string>
+    <string name="mcp_connected">연결됨</string>
+    <string name="mcp_needs_reconnect">다시 연결해 주세요</string>
+    <string name="mcp_failed">연결하지 못했어요</string>
+    <string name="mcp_token_rejected">토큰을 확인해 주세요</string>
+    <string name="mcp_disconnect_failed">끊지 못했어요. 다시 시도해 주세요</string>
+    <string name="mcp_token">액세스 토큰</string>
+    <string name="mcp_disconnect_confirm">%1$s 연결을 끊을까요?</string>
+</resources>

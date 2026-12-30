@@ -1,0 +1,4 @@
+[
+  { "id": "notion", "name": "Notion", "url": "http://dev-mcp:8095/mcp", "auth": "oauth" },
+  { "id": "devtoken", "name": "Token 시험", "url": "http://dev-mcp:8095/mcp", "auth": "token" }
+]

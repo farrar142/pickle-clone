@@ -141,6 +141,8 @@ export const CATALOG: ReadonlyArray<readonly [ko: string, en: string, ja: string
   ['암호화 키가 필요해요.', 'An encryption key is required.', '暗号化キーが必要です。'],
   ['보안 서버에 닿지 않아요. 잠시 뒤에 다시 해 주세요.', 'Can’t reach the security server. Please try again later.', 'セキュリティサーバーに接続できません。後でもう一度お試しください。'],
   ['접근이 꺼져 있어요.', 'Access is off.', 'アクセスがオフです。'],
+  ['연결하지 못했어요.', 'Couldn’t connect.', '接続できませんでした。'],
+  ['연결하지 못했어요. 토큰을 확인해 주세요.', 'Couldn’t connect. Please check the token.', '接続できませんでした。トークンを確認してください。'],
   ['네이버 메일 주소를 확인해 주세요.', 'Please check the Naver mail address.', 'Naverメールのアドレスを確認してください。'],
   ['서명이 맞지 않아요.', 'The signature doesn’t match.', '署名が一致しません。'],
   ['끊는 중이에요.', 'Disconnecting.', '解除中です。'],
