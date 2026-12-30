@@ -1,6 +1,6 @@
 // add_event 도구, 메일에서 뽑은 일정, 확인 카드, 승인한 일정 넣기(connect.calendar_add)(명세 06 §4, #474).
 // 일정은 사용자가 카드의 단추를 눌러야만 들어간다. 메일에서 온 값은 제목·시각·장소뿐이다.
-import { and, desc, eq, inArray, isNull, lt, lte, notLike, or } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull, lt, lte, notLike, or, sql } from 'drizzle-orm';
 import { cards, connections, messages, pendingActions, tasks, notRewound } from '@pickle/db';
 import { ADD_EVENT, addEventToolSet, CHANGE_EVENT, DELETE_EVENT, editEventToolSet, jsonReply, nowLine, runReader, type AgentCall } from '@pickle/agent';
 import { hasCalendarDevice, patchCardTx, postMessage, publishEnvelope, requestDevice, type Envelope } from '@pickle/events';
@@ -23,6 +23,8 @@ const RECENT_SAID = 5;
 const CALLS_MAX = 3;
 /** 「승인」이 이보다 오래 남으면 job 을 잃은 것으로 보고 다시 넣는다. */
 export const RETRY_APPROVED_MS = 60_000;
+/** 닫힌 카드의 값을 두는 기간(§13). 닫힌 때는 카드의 시한으로 본다: 열린 카드는 시한에 닫힌다. */
+const PAYLOAD_TTL_MS = 30 * 24 * 3600_000;
 const TIMEOUT_MS = 20_000;
 
 export const PROPOSE_TITLE = '일정에 넣을까요?';
@@ -392,7 +394,7 @@ async function writePhone(deps: FeatureDeps, userId: string, action: typeof pend
   return { state: 'failed', text: reason === 'denied' ? WRITE_DENIED_TEXT : kind === 'calendar_add' ? FAILED_TEXT : '하지 못했어요' };
 }
 
-/** 24시간 지난 카드를 닫고, job 을 잃은 승인 카드를 다시 넣는다. */
+/** 24시간 지난 카드를 닫고, job 을 잃은 승인 카드를 다시 넣고, 오래전에 닫힌 카드의 값을 비운다. */
 async function sweep(deps: FeatureDeps): Promise<void> {
   const now = deps.now();
   const mine = inArray(pendingActions.kind, [...CALENDAR_KINDS]);
@@ -401,6 +403,11 @@ async function sweep(deps: FeatureDeps): Promise<void> {
     .from(pendingActions)
     .where(and(mine, inArray(pendingActions.state, ['open', 'failed']), lt(pendingActions.expiresAt, now)));
   for (const a of old) await close(deps, a.userId, a.id, ['open', 'failed'], { state: 'expired', text: EXPIRED_TEXT });
+
+  await deps.db
+    .update(pendingActions)
+    .set({ payload: {} })
+    .where(and(mine, inArray(pendingActions.state, ['done', 'dismissed', 'expired']), lt(pendingActions.expiresAt, new Date(now.getTime() - PAYLOAD_TTL_MS)), sql`${pendingActions.payload} <> '{}'::jsonb`));
 
   const stuck = await deps.db.select().from(pendingActions).where(and(mine, eq(pendingActions.state, 'approved')));
   for (const a of stuck) {
