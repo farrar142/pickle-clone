@@ -20,7 +20,8 @@ export function createMcpFeature(settings: McpSettings): WorkerFeature {
     name: 'mcp',
     connectJobs: {
       async mcp_release(deps, job: Extract<ConnectJob, { kind: 'mcp_release' }>) {
-        await expireDisconnected(deps, job.userId, job.serverId);
+        // 철회하는 것이 끊기다. 다시 연결해 옛 토큰을 버릴 때는 카드를 둔다.
+        if (job.revoke) await expireDisconnected(deps, job.userId, job.serverId);
         if (!deps.vault) return;
         const server = settings.servers.find((s) => s.id === job.serverId);
         await releaseRecord(deps.vault, { userId: job.userId, record: job.record as VaultRecord, server, fetch, revoke: job.revoke, context: `${server?.name ?? job.serverId} 연결 끊기` })

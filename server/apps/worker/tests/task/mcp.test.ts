@@ -139,8 +139,12 @@ describe('작업의 MCP 도구', () => {
     expect(await cardState(changed.request.id)).toMatchObject({ answeredBy: 'expired', result: 'no' });
 
     const cut = await waiting('끊김');
+    // 다시 연결해 옛 토큰만 버릴 때는 카드가 남는다.
+    const release = (revoke: boolean) => features.list[0]!.connectJobs!.mcp_release!(deps, { kind: 'mcp_release', userId: cut.userId, serverId: 'notion', record: {}, revoke });
+    await release(false);
+    expect((await requestsOf(cut.taskId))[0]).toMatchObject({ status: 'open' });
     await e.t.db.delete(mcpConnections).where(eq(mcpConnections.userId, cut.userId));
-    await features.list[0]!.connectJobs!.mcp_release!(deps, { kind: 'mcp_release', userId: cut.userId, serverId: 'notion', record: {}, revoke: false });
+    await release(true);
     expect((await requestsOf(cut.taskId))[0]).toMatchObject({ status: 'answered', answeredBy: 'expired' });
     await resumeTask(taskDeps(), cut.taskId, cut.request.id);
     expect(added('끊김')).toHaveLength(0);
