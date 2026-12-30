@@ -83,14 +83,30 @@ interface ToolsBase {
   numberAsked?: boolean;
 }
 
+/** 부르기 전에 허락 카드를 거치는 호출(명세 18 §9). */
+export interface ToolConfirm {
+  emoji: string;
+  title: string;
+  rows: Array<{ label: string; value: string }>;
+  /** 카드에 고정하는 것: 승인 뒤 `run` 에 그대로 돌려준다. */
+  pin: { serverId: string; tool: string; hash: string };
+}
+
+/** 승인받은 카드. */
+export type ApprovedCall = ToolConfirm['pin'] & { requestId: string };
+
 export interface ChatTools extends ToolsBase {
+  /** 대화 차례에서 돌리지 않고 작업에 넘기는 호출(거기서 허락 카드를 띄운다). */
+  handsOff?(call: AgentCall): boolean;
   /** `tools` 에 있는 이름의 호출만 온다. 호출마다 결과 하나. */
   run(calls: AgentCall[]): Promise<ChatToolResult[]>;
 }
 
 export interface TaskTools extends ToolsBase {
   /** `seen` 은 작업의 모델 이력(도구 결과 포함). */
-  run(call: AgentCall, seen?: readonly ModelMessage[]): Promise<{ ok: boolean; label: string; text: string }>;
+  run(call: AgentCall, seen?: readonly ModelMessage[], approved?: ApprovedCall): Promise<{ ok: boolean; label: string; text: string }>;
+  /** 허락 카드가 필요한 호출이면 카드의 내용. */
+  confirm?(call: AgentCall): Promise<ToolConfirm | null>;
 }
 
 export interface TaskContext {
@@ -161,6 +177,7 @@ export async function loadChatTools(f: Features | undefined, ctx: ChatToolContex
   const all = merge<ChatTools>(await Promise.all((f?.list ?? []).map((m) => m.chatTools?.(f!.deps, ctx))));
   return {
     ...all,
+    handsOff: (call: AgentCall): boolean => all.parts.some((p) => Object.hasOwn(p.tools, call.name) && p.handsOff?.(call) === true),
     async run(calls: AgentCall[]): Promise<ChatToolResult[]> {
       const out: ChatToolResult[] = [];
       for (const p of all.parts) {
@@ -174,7 +191,12 @@ export async function loadChatTools(f: Features | undefined, ctx: ChatToolContex
 
 export async function loadTaskTools(f: Features | undefined, ctx: TaskContext) {
   const all = merge<TaskTools>(await Promise.all((f?.list ?? []).map((m) => m.taskTools?.(f!.deps, ctx))));
-  return { ...all, run: (call: AgentCall, seen?: readonly ModelMessage[]) => all.parts.find((p) => Object.hasOwn(p.tools, call.name))!.run(call, seen) };
+  const of = (call: AgentCall) => all.parts.find((p) => Object.hasOwn(p.tools, call.name));
+  return {
+    ...all,
+    run: (call: AgentCall, seen?: readonly ModelMessage[], approved?: ApprovedCall) => of(call)!.run(call, seen, approved),
+    confirm: async (call: AgentCall): Promise<ToolConfirm | null> => (await of(call)?.confirm?.(call)) ?? null,
+  };
 }
 
 export async function runConnectJob(f: Features, job: ConnectJob): Promise<void> {

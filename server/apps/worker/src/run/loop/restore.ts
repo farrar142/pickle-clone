@@ -3,6 +3,7 @@ import { asc, eq } from 'drizzle-orm';
 import { cards, permissionRequests, tasks, taskSteps } from '@pickle/db';
 import { PC_TAKEOVER_DISMISSED_TEXT, PC_TAKEOVER_DONE_TEXT, PC_TAKEOVER_TIMEOUT_TEXT, toolResultMessage } from '@pickle/agent';
 import { cancelRequested, declinesOption, patchCard } from '@pickle/events';
+import { mcpPinOf } from '@pickle/core/mcp/cards.js';
 import { asOfHandoff, resumeNotice } from '../../base/history.js';
 import { recordPcCommand, redactPcRequest, screenProgram } from '../../pc/pc.js';
 import { PcOfflineError, StoppedError } from './base.js';
@@ -14,6 +15,7 @@ import { afterAnswer, applyAnswer } from './wait.js';
 /** 사용자가 거절해 PC 에서 실행하지 않았다. */
 const PC_REFUSED_TEXT = '사용자가 거절해 실행하지 않았다. 같은 일을 다른 방법으로 시도하지 않는다.';
 const PC_CHANGED_TEXT = '사용자가 바꿔 말해 실행하지 않았다.';
+const TOOL_EXPIRED_TEXT = '연결이 끊기거나 카드가 만료돼 실행하지 않았다.';
 const pcPausedText = ({ type, typed }: { type: 'busy' | 'locked'; typed?: number }): string =>
   `${type === 'locked' ? 'PC 가 잠겨서' : '사용자가 PC 를 만져서'} 멈췄다.${typed === undefined ? '' : ` ${typed}자까지 적었다.`} 화면을 다시 읽은 뒤 남은 일만 이어 간다.`;
 
@@ -32,7 +34,7 @@ export function restoreEarly(d: Desk, s: State): void {
     s.changedAt ??= d.request?.createdAt ?? d.now();
     s.permitted ||= moved?.flags.permitted === true;
   }
-  s.permitted ||= d.request?.kind === 'permission';
+  s.permitted ||= d.request?.kind === 'permission' && !mcpPinOf(d.request);
   s.freeAnswer = d.request?.answeredBy === 'chat' && !d.request.optionId;
 }
 
@@ -41,6 +43,7 @@ const stepRows = (d: Desk) => d.db.select().from(taskSteps).where(eq(taskSteps.t
 export async function restoreRest(d: Desk, s: State): Promise<void> {
   const { request, resume } = d;
   if (request && resume && request.kind === 'pc') await fromPcWait(d, s);
+  else if (request && resume?.pc && mcpPinOf(request)) await fromToolCard(d, s);
   else if (request && resume) await fromAnswer(d, s);
   else return fromHandoff(d, s);
   // 옮길 때의 값을 합친다.
@@ -97,6 +100,22 @@ async function fromPcWait(d: Desk, s: State): Promise<void> {
   }
   const instruction = await afterAnswer(d, s, request.id);
   if (request.answeredBy === 'chat' && !request.optionId) pcResume.refused = PC_CHANGED_TEXT + instruction;
+  s.pending = [held.call, ...held.rest];
+  s.carried = saved.results ?? [];
+}
+
+/** 연결한 앱의 도구 카드의 답: 승인이면 고정한 인자 그대로 부르고, 아니면 부르지 않는다. */
+async function fromToolCard(d: Desk, s: State): Promise<void> {
+  const request = d.request!;
+  const saved = d.resume!;
+  const held = saved.pc!;
+  const steps = await stepRows(d);
+  restore(s, saved, (_, keep) => !keep.early);
+  s.seq = Math.max(s.seq, steps.at(-1)?.seq ?? 0);
+  const instruction = await afterAnswer(d, s, request.id);
+  const approved = request.answeredBy !== 'expired' && request.optionId !== null && !declinesOption(request.options, request.optionId);
+  const refusedText = request.answeredBy === 'expired' ? TOOL_EXPIRED_TEXT : request.answeredBy === 'chat' && !request.optionId ? PC_CHANGED_TEXT : PC_REFUSED_TEXT;
+  s.pcResume = { callId: held.call.id, seq: held.seq, ...(approved ? { approved: { ...mcpPinOf(request)!, requestId: request.id } } : { refused: refusedText + instruction }) };
   s.pending = [held.call, ...held.rest];
   s.carried = saved.results ?? [];
 }

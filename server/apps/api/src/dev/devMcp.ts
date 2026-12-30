@@ -29,6 +29,8 @@ export interface DevMcp {
   state(): DevMcpState;
   /** 살아 있는 토큰을 모두 버린다(갱신이 거절된다). */
   forget(): void;
+  /** 도구의 설명을 바꾼다(정의가 달라진 서버의 시험). */
+  describe(name: string, description: string): void;
   close(): Promise<void>;
 }
 
@@ -62,6 +64,7 @@ export async function startDevMcp(options: DevMcpOptions): Promise<DevMcp> {
   let revoked = 0;
   let refreshed = 0;
   let url = '';
+  const tools = TOOLS.map((t) => ({ ...t }));
 
   const issue = () => {
     const made = { access_token: token(), refresh_token: token(), token_type: 'Bearer', expires_in: options.expiresIn ?? 3600 };
@@ -73,7 +76,7 @@ export async function startDevMcp(options: DevMcpOptions): Promise<DevMcp> {
   const answer = (method: string, params: Record<string, unknown>): { result: unknown } | { error: { code: number; message: string } } => {
     if (method === 'initialize') return { result: { protocolVersion: params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: 'dev-mcp', version: '1' } } };
     if (method === 'ping') return { result: {} };
-    if (method === 'tools/list') return { result: { tools: TOOLS } };
+    if (method === 'tools/list') return { result: { tools } };
     if (method === 'tools/call') {
       const args = (params.arguments ?? {}) as { query?: string; title?: string; text?: string };
       calls.push({ tool: String(params.name), args });
@@ -169,6 +172,7 @@ export async function startDevMcp(options: DevMcpOptions): Promise<DevMcp> {
       access.clear();
       refresh.clear();
     },
+    describe: (name, description) => void (tools.find((t) => t.name === name)!.description = description),
     close: () => new Promise((resolve) => (server.close(() => resolve()), server.closeAllConnections())),
   };
 }

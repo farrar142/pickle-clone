@@ -10,6 +10,7 @@ import { ACTION_TOOLS, pendingInterrupt, sealTask } from '@pickle/core/task/inte
 import { isPcModeTool, offerPcResume, PC_BUSY_OFFER_MS, redactPcInput, runPcTool, type PcRan, type PcWait } from '../../pc/pc.js';
 import { spendApproval, spendOnPress } from '@pickle/core/purchase/purchase.js';
 import { hostOfUrl } from '@pickle/core/peer/task.js';
+import type { ToolConfirm } from '@pickle/core/base/feature.js';
 import { markTask, readNow, readsOutside } from '@pickle/core/base/marks.js';
 import { dropCheckpoints } from '../graph/rows.js';
 import { shrinkHistory } from '../../base/history.js';
@@ -27,7 +28,7 @@ import type { Desk } from './desk.js';
 import { guard } from './guard.js';
 import { checkStepLimit, type Step } from './route.js';
 import { snapshot, type State, type ToolResults } from './state.js';
-import { cardPause, inputWait } from './wait.js';
+import { cardPause, inputWait, toolCardPause } from './wait.js';
 
 /** 확인 카드 때문에 같은 응답에서 실행하지 않은 호출에 주는 글. */
 const AFTER_CONFIRM_TEXT = '카드를 넣는 곳의 확인을 먼저 받느라 실행하지 않았다.';
@@ -45,7 +46,7 @@ function loggedInput(input: unknown): unknown {
 }
 
 /** 호출 하나를 실행한 뒤. `confirm` 은 확인 카드를 띄워야 하고, `pcWait` 은 PC 를 기다리며 내려놓는다. */
-type Ran = { result: ToolResults[number] } | { confirm: InputRequest } | { pcWait: PcWait; seq: number };
+type Ran = { result: ToolResults[number] } | { confirm: InputRequest } | { pcWait: PcWait; seq: number } | { card: ToolConfirm; seq: number };
 
 export async function tools(d: Desk, s: State): Promise<Step> {
   checkStepLimit(d, s);
@@ -79,6 +80,7 @@ export async function tools(d: Desk, s: State): Promise<Step> {
     if (call.name === USE_PC && d.pcAllowed && !d.pcMode && !cut && d.deps.pcQueue) return moveToPc(d, s, index, results);
     const ran = await runCall(d, s, call, cut);
     if ('pcWait' in ran) return waitForPc(d, s, { call, seq: ran.seq, rest: s.pending.slice(index + 1) }, ran.pcWait, results);
+    if ('card' in ran) return d.suspend(toolCardPause(d, s, { call, seq: ran.seq, rest: s.pending.slice(index + 1) }, ran.card, results, () => afterBatch(d, s)));
     if ('confirm' in ran) confirm = { call, request: ran.confirm };
     else results.push(ran.result);
   }
@@ -119,6 +121,11 @@ async function runCall(d: Desk, s: State, call: AgentCall, cut: boolean): Promis
   if (blocked?.overLimit) s.blockedActions += 1;
   const seq = resumed ? resumed.seq : ++s.seq;
   const startedStep = d.now();
+  // 허락 카드가 필요한 연결 도구는 답을 받기 전에 아무것도 하지 않는다.
+  if (!skip && !resumed && feature.has(call.name)) {
+    const card = await feature.confirm(call);
+    if (card) return { card, seq };
+  }
   if (call.name === 'file_write') s.fileWriteTried = true;
   if (!skip && isAction) {
     s.everTouched = true;
@@ -150,7 +157,7 @@ async function runCall(d: Desk, s: State, call: AgentCall, cut: boolean): Promis
       return { ok: got.ok, label: call.name === OPEN_ATTACHMENT ? '첨부를 봤어요' : '첨부를 찾았어요', text: got.text, ...(got.files ? { files: got.files } : {}) };
     }
     if (!feature.has(call.name)) return { ok: false, label: stepLabel(call.name, call.input), text: `알 수 없는 도구: ${call.name}` };
-    return feature.ownsTime.includes(call.name) ? feature.run(call, s.messages) : withStall(stallMs, call.name, () => feature.run(call, s.messages));
+    return feature.ownsTime.includes(call.name) ? feature.run(call, s.messages, resumed?.approved) : withStall(stallMs, call.name, () => feature.run(call, s.messages));
   };
   const outcome = await run();
   if ('confirm' in outcome) {

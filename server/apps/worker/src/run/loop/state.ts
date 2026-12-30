@@ -10,6 +10,7 @@ import { ResultFiles, type ResultFile } from '@pickle/core/task/artifacts.js';
 import { hideScreen, SCREEN_HIDDEN, shrinkHistory } from '../../base/history.js';
 import type { ResumeState } from '@pickle/core/task/permission.js';
 import type { PcApproval } from '@pickle/pc-protocol';
+import type { ApprovedCall } from '@pickle/core/base/feature.js';
 
 export type ToolResults = Parameters<typeof toolResultMessage>[0];
 
@@ -20,6 +21,8 @@ export interface PcResume {
   approval?: PcApproval;
   refused?: string;
   handedBack?: string;
+  /** 연결한 앱의 도구 카드를 승인받았다. */
+  approved?: ApprovedCall;
 }
 
 type Flags = ResumeState['state']['flags'];

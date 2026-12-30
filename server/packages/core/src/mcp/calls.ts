@@ -1,0 +1,126 @@
+// MCP 도구 목록을 고르고 부르는 것(명세 18 §9): 이름·개수·길이 한도, 읽기와 쓰기, 정의의 해시, 호출 하나.
+import { createHash } from 'node:crypto';
+import { UnauthorizedError } from '@modelcontextprotocol/sdk/client/auth.js';
+import { and, eq } from 'drizzle-orm';
+import { mcpConnections } from '@pickle/db';
+import { listTools, withMcpClient, type McpFetch, type McpTool } from './client.js';
+import { McpClosed, openMcpAccess, type McpAccessDeps } from './connection.js';
+import { MCP_TIMEOUT_MS } from './fetch.js';
+import type { McpServerConfig } from './servers.js';
+
+export const MCP_MAX_TOOLS = 40;
+export const MCP_MAX_DESCRIPTION = 1000;
+export const MCP_MAX_RESULT = 20_000;
+/** 모델 브리지의 접두어를 더해 64자다. */
+const MAX_NAME = 51;
+const NAME = /^[A-Za-z0-9_-]+$/;
+
+export interface McpEntry {
+  name: string;
+  server: McpServerConfig;
+  tool: McpTool;
+  read: boolean;
+}
+
+/** `readOnlyHint` 가 참이고 `destructiveHint` 가 참이 아닌 것만 읽기다. */
+export const isRead = (tool: McpTool): boolean => tool.annotations?.readOnlyHint === true && tool.annotations.destructiveHint !== true;
+
+/** 모델에 줄 도구. 쓸 수 없는 이름과 겹치는 이름은 빼고 모두 합쳐 [MCP_MAX_TOOLS] 개까지. */
+export function mcpEntries(connected: ReadonlyArray<{ server: McpServerConfig; tools: readonly McpTool[] }>): McpEntry[] {
+  const all = connected.flatMap(({ server, tools }) => tools.map((tool) => ({ name: `mcp__${server.id}__${tool.name}`, server, tool, read: isRead(tool) })));
+  const seen = new Map<string, number>();
+  for (const e of all) seen.set(e.name, (seen.get(e.name) ?? 0) + 1);
+  return all.filter((e) => e.name.length <= MAX_NAME && NAME.test(e.name) && seen.get(e.name) === 1).slice(0, MCP_MAX_TOOLS);
+}
+
+const stable = (v: unknown): string =>
+  Array.isArray(v)
+    ? `[${v.map(stable).join(',')}]`
+    : v && typeof v === 'object'
+      ? `{${Object.keys(v)
+          .sort()
+          .map((k) => `${JSON.stringify(k)}:${stable((v as Record<string, unknown>)[k])}`)
+          .join(',')}}`
+      : (JSON.stringify(v) ?? 'null');
+
+/** 카드에 고정하는 도구 정의의 해시. */
+export const toolHash = (tool: McpTool): string =>
+  createHash('sha256').update(stable([tool.name, tool.description ?? '', tool.inputSchema, tool.annotations ?? {}])).digest('hex');
+
+const URL_KEY = /ur[il]|link|href|endpoint|webhook/i;
+const hasUrlInput = (schema: unknown): boolean => {
+  if (!schema || typeof schema !== 'object') return false;
+  const s = schema as Record<string, unknown>;
+  if (typeof s.format === 'string' && /ur[il]/.test(s.format)) return true;
+  const properties = (s.properties ?? {}) as Record<string, unknown>;
+  return Object.entries(properties).some(([key, value]) => URL_KEY.test(key) || hasUrlInput(value)) || hasUrlInput(s.items);
+};
+
+/** 허락 카드를 거치는 호출인가. 쓰기는 늘, 읽기는 바깥 글을 읽은 뒤에 밖으로 나갈 수 있을 때. */
+export const needsCard = (entry: McpEntry, args: unknown, tainted: boolean): boolean =>
+  !entry.read || (tainted && (entry.tool.annotations?.openWorldHint === true || hasUrlInput(entry.tool.inputSchema) || /https?:\/\//i.test(JSON.stringify(args ?? null))));
+
+export const clipResult = (text: string): string => (text.length > MCP_MAX_RESULT ? `${text.slice(0, MCP_MAX_RESULT)}\n(여기서 잘랐다)` : text);
+
+const contentText = (content: unknown): string =>
+  (Array.isArray(content) ? (content as Array<{ type?: string; text?: string }>) : [])
+    .map((c) => (c.type === 'text' ? (c.text ?? '') : '(글이 아닌 결과는 싣지 않았다)'))
+    .join('\n');
+
+const RECONNECT = '연결이 만료됐다. 「다시 연결해 주세요」라고 알리고 연결된 앱 화면을 안내한다.';
+const CLOSED_TEXT: Record<McpClosed['reason'], string> = {
+  locked: '카드·연결 접근이 꺼져 있어 부르지 못했다. request_access 를 먼저 부른다.',
+  reconnect: RECONNECT,
+  gone: '연결이 끊겨 있어 부르지 못했다. 했다고 말하지 않는다.',
+  error: '연결을 열지 못해 부르지 못했다. 했다고 말하지 않는다.',
+};
+const READ_FAILED = '호출에 실패했다. 읽었다고 말하지 않는다.';
+/** 쓰기는 다시 부르지 않는다: 닿았는지 모른다. */
+const WRITE_FAILED = '호출에 실패했거나 시간이 지났다. 했다고 말하지 않고 다시 부르지 않는다. 그 앱에서 확인해 달라고 말한다.';
+
+export interface McpCallResult {
+  ok: boolean;
+  text: string;
+  /** 고정한 도구 정의가 달라져 부르지 않았다. */
+  changed?: true;
+}
+
+const unauthorized = (e: unknown): boolean => e instanceof UnauthorizedError || (e as { code?: unknown })?.code === 401;
+
+/** 호출 하나. [hash] 를 주면 지금 서버의 도구 정의가 그것일 때만 부른다. */
+export async function callMcp(
+  deps: McpAccessDeps & { fetch: McpFetch },
+  o: { userId: string; server: McpServerConfig; tool: string; args: unknown; read: boolean; hash?: string },
+): Promise<McpCallResult> {
+  const context = `${o.server.name} ${o.tool}`;
+  let sent = false;
+  const attempt = async (force: boolean): Promise<McpCallResult> => {
+    const token = await openMcpAccess(deps, { userId: o.userId, server: o.server, fetch: deps.fetch, context, force });
+    return withMcpClient(o.server, token, deps.fetch, async (client) => {
+      if (o.hash !== undefined) {
+        const tools = await listTools(client);
+        const now = tools.find((t) => t.name === o.tool);
+        if (!now || toolHash(now) !== o.hash) {
+          await deps.db.update(mcpConnections).set({ tools }).where(and(eq(mcpConnections.userId, o.userId), eq(mcpConnections.serverId, o.server.id)));
+          return { ok: false, changed: true, text: '허락을 받은 뒤 도구가 바뀌어 부르지 않았다. 필요하면 다시 불러 새로 허락을 받는다.' };
+        }
+      }
+      sent = true;
+      const res = await client.callTool({ name: o.tool, arguments: (o.args ?? {}) as Record<string, unknown> }, undefined, { timeout: MCP_TIMEOUT_MS });
+      const text = clipResult(contentText(res.content));
+      return res.isError ? { ok: false, text: `${o.read ? READ_FAILED : WRITE_FAILED}\n${text}` } : { ok: true, text };
+    });
+  };
+  try {
+    // 401 은 호출이 닿지 않은 것이라 갱신하고 한 번 더 한다.
+    return await attempt(false).catch((e) => {
+      if (!sent && unauthorized(e)) return attempt(true);
+      throw e;
+    });
+  } catch (e) {
+    if (e instanceof McpClosed) return { ok: false, text: CLOSED_TEXT[e.reason] };
+    console.warn('[worker] MCP 호출 실패', { server: o.server.id, error: (e as Error).name });
+    if (unauthorized(e)) return { ok: false, text: RECONNECT };
+    return { ok: false, text: o.read ? READ_FAILED : WRITE_FAILED };
+  }
+}

@@ -36,6 +36,21 @@ async function authorize(c, { api, signal }, id) {
   return consent.origin;
 }
 
+/** 읽기는 바로 하고, 쓰기는 허락 카드를 승인한 뒤에만 부른다. */
+async function readAndWrite(c, state) {
+  const count = async (tool) => (await state()).calls.filter((x) => x.tool === tool).length;
+  const [read, written] = [await count('search_notes'), await count('add_note')];
+  const from = c.say('노션에서 회의록 찾아서 오늘 한 일 적어 줘');
+  const card = await c.created(from, 'permission-card', (s) => s.title === 'Notion에서 add_note 실행할까요?', 'MCP 쓰기 카드');
+  check((await count('search_notes')) > read, '읽기 도구를 부르지 않았다');
+  check((await count('add_note')) === written, '허락 전에 썼다');
+  check(card.state.rows.some((r) => r.label === 'title' && r.value === '오늘 한 일'), '카드에 인자가 없다');
+  const seen = c.frames.length;
+  c.answer(card.state.requestId, card.state.options[0].id);
+  await c.next(seen, (f) => f.type === 'card.patch' && f.payload.ops.some((o) => o.path === '/status' && o.value === 'succeeded'), 'MCP 쓰기 작업의 끝');
+  check((await count('add_note')) === written + 1, '승인했는데 쓰지 않았다');
+}
+
 /** 받는 것: `{ client, api, signal, prefix, run }`. */
 export async function mcpCheck({ client, api, signal }) {
   const c = await client('mcp');
@@ -50,7 +65,9 @@ export async function mcpCheck({ client, api, signal }) {
 
   const origin = await authorize(c, { api, signal }, 'notion');
   check((await statusOf(c, 'notion')) === 'connected', '연결이 되지 않았다');
-  const revoked = async () => (await (await fetch(`${origin}/__state`, { signal })).json()).revoked;
+  const state = async () => (await fetch(`${origin}/__state`, { signal })).json();
+  await readAndWrite(c, state);
+  const revoked = async () => (await state()).revoked;
   const before = await revoked();
   await c.call('DELETE', '/v1/mcp/notion');
   check((await statusOf(c, 'notion')) === 'none', '끊기지 않았다');
