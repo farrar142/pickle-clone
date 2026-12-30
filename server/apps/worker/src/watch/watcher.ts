@@ -25,7 +25,7 @@ const RETRY_AFTER = 5 * MINUTE;
 const STRIKES_MAX = 5;
 const FIRST_STRIKES_MAX = 3;
 const GONE_MAX = 2;
-const JITTER = 10 * MINUTE;
+export const JITTER = 10 * MINUTE;
 
 export interface WatchState {
   /** 읽은 페이지 이름(가리고 자른 것). */
@@ -38,6 +38,8 @@ export interface WatchState {
   gone?: number;
   /** 429 로 벌린 간격. */
   backoffMs?: number;
+  /** 첫 확인에서 로그인 화면을 만났는가. 이 값을 적기 전에 켠 것에는 없다. */
+  login?: boolean;
   /** origin 마다 하루. */
   robots?: Record<string, { at: number; rules: RobotsRule[] }>;
 }
@@ -118,16 +120,37 @@ async function robots(run: Run, url: string): Promise<{ allowed: boolean } | Sto
   return { allowed: robotsAllow(found.rules, url) };
 }
 
-type Fetched = { page: Page } | Stop | 'computer';
+/** `probe` 는 컴퓨터로 열어 로그인 화면이 나오는지 봐야 안다. */
+type Opening = 'computer' | 'probe';
+type Fetched = { page: Page } | Stop | Opening;
+
+/** robots 를 따르지 않는 「로그인해서 보는 페이지」: 저장 로그인이 있고 첫 확인에서 로그인 화면을 만난 것. */
+async function behindLogin(run: Run): Promise<boolean> {
+  if (!(run.state.login ?? !run.first)) return false;
+  return !!(await run.o.reader?.hasLogin(run.deps, { automation: run.automation, url: run.trigger.url }));
+}
+
+/** 로그인해서 보는 페이지는 컴퓨터로 본다. 막힌 공개 페이지는 컴퓨터로도 보지 않는다. */
+async function blocked(run: Run): Promise<Stop | Opening> {
+  if (await behindLogin(run)) return 'computer';
+  if (run.first && run.state.login === undefined && (await run.o.reader?.hasLogin(run.deps, { automation: run.automation, url: run.trigger.url }))) return 'probe';
+  return { stop: paused('robots') };
+}
+
+/** 컴퓨터 방식도 공개 페이지는 열기 전에 robots 를 본다. */
+async function reopened(run: Run): Promise<Stop | Opening> {
+  if (await behindLogin(run)) return 'computer';
+  const found = await robots(run, run.trigger.url);
+  if ('stop' in found) return found;
+  return found.allowed ? 'computer' : blocked(run);
+}
 
 /** 글만 받는다. 컴퓨터로 봐야 하는 페이지면 `computer`. */
 async function fetched(run: Run): Promise<Fetched> {
   const url = run.trigger.url;
-  // 로그인해서 보는 페이지는 robots 를 따르지 않고 컴퓨터로 본다. 막힌 공개 페이지는 컴퓨터로도 보지 않는다.
-  const blocked = async (): Promise<Fetched> => ((await run.o.reader?.hasLogin(run.deps, { automation: run.automation, url })) ? 'computer' : { stop: paused('robots') });
   const before = await robots(run, url);
   if ('stop' in before) return before;
-  if (!before.allowed) return blocked();
+  if (!before.allowed) return blocked(run);
   const res = await run.o.fetcher.fetch(url, run.automation.userId);
   if (!res.ok || res.status < 200 || res.status >= 300) {
     if (res.ok && res.status === 403 && run.o.reader) return 'computer';
@@ -136,10 +159,12 @@ async function fetched(run: Run): Promise<Fetched> {
   if (res.url !== url) {
     const there = await robots(run, res.url);
     if ('stop' in there) return there;
-    if (!there.allowed) return blocked();
+    if (!there.allowed) return blocked(run);
   }
   const page = readPage(res.text, res.contentType);
-  if (looksLikeLogin(page, res.url) || (!page.text && !page.product)) {
+  const login = looksLikeLogin(page, res.url);
+  if (login && run.first) run.state.login = true;
+  if (login || (!page.text && !page.product)) {
     if (run.o.reader) return 'computer';
     return { stop: run.first ? paused('unreadable') : strike(run) };
   }
@@ -249,17 +274,28 @@ async function compare(run: Run, page: Page): Promise<Compared | 'confirm'> {
 }
 
 /** 컴퓨터로 한 번 열어 본다. 확인할 것이 있으면 같은 열기에서 새로 고친다. */
-function computer(run: Run): Promise<Result> {
+function computer(run: Run, opening: Opening): Promise<Result> {
   const reader = run.o.reader;
   if (!reader) return Promise.resolve(paused('unreadable'));
-  return reader.visit(run.deps, { automation: run.automation, url: run.trigger.url }, async (load) => {
+  // 남겨 둔 로그인 상태를 되살리면 로그인 화면이 나오지 않는다.
+  const fresh = opening === 'probe';
+  return reader.visit(run.deps, { automation: run.automation, url: run.trigger.url, ...(fresh ? { fresh } : {}) }, async (load) => {
     for (let again = false; ; again = true) {
       const read: PageRead = await load();
+      if (read.login && run.first) run.state.login = true;
       if (!read.ok) {
         if (read.skipped) return { signals: [], notChecked: true as const };
         if ('status' in read) return refused(run, { ok: true, status: read.status, url: run.trigger.url, contentType: 'text/html', text: '' });
         if ('waiting' in read) return { signals: [], notChecked: true as const, waiting: read.waiting };
         return paused(read.pause);
+      }
+      // 막힌 주소와 넘어간 주소는 로그인해서 보는 페이지만 읽는다.
+      const exempt = !!read.login || (await behindLogin(run));
+      if (!exempt && opening === 'probe') return paused('robots');
+      if (!exempt && read.url !== run.trigger.url) {
+        const there = await robots(run, read.url);
+        if ('stop' in there) return there.stop;
+        if (!there.allowed) return paused('robots');
       }
       const page = readPage(read.body, read.contentType);
       if (!page.text && !page.product) return run.first ? paused('unreadable') : strike(run);
@@ -290,14 +326,15 @@ export function webWatcher(o: WatcherOptions): WebWatcher {
         state: structuredClone((automation.watchState ?? {}) as WatchState),
         first: !automation.baselineAt,
       };
-      const got = automation.method === 'computer' ? 'computer' : await fetched(run);
+      const got = automation.method === 'computer' ? await reopened(run) : await fetched(run);
       let result: Result;
-      if (got === 'computer') result = await computer(run);
+      if (got === 'computer' || got === 'probe') result = await computer(run, got);
       else if ('stop' in got) result = got.stop;
       else {
         const compared = await compare(run, got.page);
         result = compared === 'confirm' ? { signals: [], method: 'fetch', nextCheckAt: after(run, CONFIRM_AFTER) } : sayFirst(run, { ...compared, method: 'fetch' });
       }
+      if (run.first && !result.notChecked && !result.pause) run.state.login ??= false;
       if (run.first && !result.notChecked && !result.nextCheckAt) result.nextCheckAt = after(run, WATCH_EVERY[result.method ?? 'fetch'] + jitter(automation.id));
       // 본 것이 있으면 기다리던 것은 풀린 것이다.
       if (automation.waiting && !result.notChecked) result.waiting = null;

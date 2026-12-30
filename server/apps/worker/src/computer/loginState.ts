@@ -23,6 +23,8 @@ export interface LoginStateDeps {
   onSaved?: (domain: string) => Promise<void>;
   /** 저장해 둔 상태를 넣었다(02 의 `acted`·`touched` 판정). */
   onRestore?: () => void;
+  /** false 면 남겨 둔 것을 되살리지 않는다. 남기기는 한다. */
+  restore?: boolean;
 }
 
 export type SaveStep = 'allowed' | 'export' | 'vault_store' | 'object_put' | 'row_put' | 'recheck';
@@ -52,6 +54,7 @@ export async function keepLoginState(d: LoginStateDeps): Promise<ComputerLoginSt
   };
 
   const load = async (domain: string, late: AbortSignal): Promise<void> => {
+    if (d.restore === false) return;
     try {
       if (!(await (saved ??= d.store.domains(d.userId))).includes(domain)) return;
       const state = await d.store.load({ userId: d.userId, domain, context: await contextOf(domain, '되살림') });

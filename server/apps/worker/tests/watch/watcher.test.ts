@@ -226,7 +226,7 @@ describe('지켜보기 — 물러나기', () => {
         opens++;
         return use(async (): Promise<PageRead> => {
           loads++;
-          return { ok: true, url: URL, contentType: 'text/html', body: page(value) };
+          return { ok: true, url: URL, contentType: 'text/html', body: page(value), ...(loads === 1 ? { login: true } : {}) };
         });
       },
     };
@@ -240,6 +240,59 @@ describe('지켜보기 — 물러나기', () => {
     expect(summaries(await h.later(3 * HOUR))).toEqual([`페이지 글이 바뀌었어요\n${URL}`]);
     expect([opens, loads]).toEqual([2, 3]);
     expect(reads(h)).toEqual([ROBOTS]);
+  });
+});
+
+describe('지켜보기 — 컴퓨터로 볼 때의 robots.txt', () => {
+  const BLOCK = 'User-agent: *\nDisallow: /';
+  const DAY = 24 * HOUR;
+
+  function computer(o: { saved: boolean; body?: () => string; url?: () => string }) {
+    const opens: unknown[] = [];
+    const reader: PageReader = {
+      hasLogin: async () => o.saved,
+      visit: (_, q, use) => {
+        opens.push(q.url);
+        return use(async (): Promise<PageRead> => ({ ok: true, url: o.url?.() ?? URL, contentType: 'text/html', body: o.body?.() ?? page('글') }));
+      },
+    };
+    return { opens, h: harness({ watch: 'text' }, { reader }) };
+  }
+
+  it.each([false, true])('공개 페이지는 열 때마다 robots.txt 를 보고, 켜진 뒤에 막히면 열지 않고 멈춘다(저장 로그인 %s)', async (saved) => {
+    const { h, opens } = computer({ saved });
+    h.fake.page(URL, page(''));
+    expect((await h.check()).method).toBe('computer');
+    h.fake.page(ROBOTS, BLOCK, 'text/plain');
+    expect((await h.later(DAY)).pause).toBe('robots');
+    expect(opens).toHaveLength(1);
+  });
+
+  it('저장 로그인만 있고 첫 확인에서 로그인 화면을 만나지 않으면 robots.txt 를 따른다', async () => {
+    const { h } = computer({ saved: true });
+    h.fake.page(ROBOTS, BLOCK, 'text/plain');
+    const first = await h.check();
+    expect([first.pause, first.signals]).toEqual(['robots', []]);
+    expect(h.scripted.seen).toHaveLength(0);
+  });
+
+  it('컴퓨터로 열어 넘어간 곳이 막혀 있으면 멈춘다', async () => {
+    let url = URL;
+    const { h } = computer({ saved: false, url: () => url });
+    h.fake.page(ROBOTS, 'User-agent: *\nDisallow: /private', 'text/plain');
+    h.fake.page(URL, page(''));
+    await h.check();
+    url = 'https://shop.test/private/1';
+    expect((await h.later(3 * HOUR)).pause).toBe('robots');
+  });
+
+  it('글만 받을 때 로그인 화면을 만난 페이지는 나중에 막혀도 저장 로그인으로 본다', async () => {
+    const { h, opens } = computer({ saved: true });
+    h.fake.page(URL, '<form><input type="password"></form><p>로그인</p>');
+    await h.check();
+    h.fake.page(ROBOTS, BLOCK, 'text/plain');
+    expect((await h.later(DAY)).pause).toBeUndefined();
+    expect(opens).toHaveLength(2);
   });
 });
 
