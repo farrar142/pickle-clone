@@ -33,6 +33,16 @@ const RULE = /앞으로|항상|다음부터|이제부터/;
 /** 그만두라는 말. 「아니」만으로는 아니다. */
 const STOP = /취소|그만|하지\s*(마|말)|됐어|필요\s*없|멈춰|중지|관둬|패스|나중에/;
 
+/** 영어·일본어의 같은 말. 일본어는 띄어 쓰지 않아 [tokens] 로 나누지 않고 말 전체에서 본다. */
+const ALL_FOREIGN = /\b(?:all(?! right\b)|everything|both)\b|全部|すべて|全て|両方|どちらも|どっちも/i;
+const STOP_FOREIGN = /\b(?:cancel|stop|never ?mind|forget (?:it|that)|don['’]t (?:need|bother)|no need|drop it|quit|skip|later)\b|キャンセル|取り?消|やめ|止め|中止|いらない|要らない|不要|もういい|あとで|後で/i;
+const PLAIN_FOREIGN = /^(?:(?:yes|yeah|yep|sure|ok(?:ay)?|right|correct|please|thanks?(?: you)?|great|good|fine|cool|got it|sounds good|go ahead|do it|はい|うん|ええ|そう(?:です)?|そうして(?:ください)?|お願い(?:します|いたします)?|いいよ|いいです|大丈夫(?:です)?|了解(?:です)?|わかりました|ありがとう(?:ございます)?|どうも)[\s,.!、。！]*)+$/i;
+const foreign = (text: string): boolean => /[A-Za-z\u3041-\u30ff\u4e00-\u9fff]/.test(text) && !/[가-힣ㄱ-ㅎ]/.test(text);
+const saysAll = (text: string): boolean => ALL.test(text) || ALL_FOREIGN.test(text);
+const saysStop = (text: string): boolean => STOP.test(text) || STOP_FOREIGN.test(text);
+/** 무엇을 가리키는지 없는 「응」「고마워」뿐인 말. */
+const onlyPlain = (text: string): boolean => (foreign(text) ? PLAIN_FOREIGN.test(text.trim()) : tokens(text).every(plain));
+
 const NOT_ITEM_ROW = /가게|사이트|쇼핑|합계|금액|가격|배송|참고|결제|주소|받는|시각|시간|수량|방법/;
 const GENERIC = /^(주문|세트|결제|신청|예약|담기|장바구니|구매|개|원|상품|하기|작업|해|줘|주세요|해줘|주문해|주문해줘|부탁|부탁해|바꿔|바꿔서|하나|한|두|세|네)$/;
 
@@ -205,22 +215,26 @@ export interface Reply {
 export function canClose(text: string, closing: string[], open: OpenPermission[], running: RunningTask[], reply: Reply | null, cancel: boolean): boolean {
   const targets = [...open.map(cardTarget), ...running.map(taskTarget)];
   // 물은 적 없는 「응」「고마워」로는 닫지 않는다.
-  if (tokens(text).every(plain)) {
+  if (onlyPlain(text)) {
     if (!closing.every((id) => reply?.after.has(id))) return false;
     // 그만둘지 물은 적이 없는데 「맞아」로 그만두지 않는다: 바꾸자는 물음의 답일 수 있다.
-    if (cancel && !STOP.test(reply!.text)) return false;
+    if (cancel && !saysStop(reply!.text)) return false;
   }
-  if (ALL.test(text)) return true;
+  if (saysAll(text)) return true;
   const named = targets.filter((t) => mentions(text, t));
   if (named.length > 0) return closing.every((id) => named.some((t) => t.id === id));
   if (targets.length === 1) return true;
-  if (cancel && closing.length === targets.length && STOP.test(text)) return true;
+  if (cancel && closing.length === targets.length && saysStop(text)) return true;
   const asked = reply ? targets.filter((t) => reply.after.has(t.id) && mentions(reply.text, t)) : [];
   return closing.length === 1 && asked.length === 1 && asked[0]!.id === closing[0];
 }
 
+const THANKS_FOREIGN = /thank|thx|great job|good job|well done|nice work|appreciate|ありがとう|お疲れ|助かった|助かりました/i;
+const SMALL_FOREIGN = /^(?:(?:thanks|thank you|thx|great job|good job|well done|nice work|i appreciate it|appreciate it|ok(?:ay)?|yes|great|cool|so much|very much|a lot|ありがとう(?:ございます|ございました)?|お疲れ(?:様|さま)?(?:です|でした)?|助かった(?:よ)?|助かりました|本当に|どうも)[\s,.!、。！〜~]*)+$/i;
+
 /** 감사·수고뿐인 말. 이런 말로는 새 작업을 만들지 않는다. */
 export function isSmallTalk(text: string): boolean {
+  if (foreign(text)) return THANKS_FOREIGN.test(text) && SMALL_FOREIGN.test(text.trim());
   const ts = tokens(text);
   return ts.some((t) => THANKS.test(t)) && ts.every((t) => THANKS.test(t) || YES.test(t) || FILLER.test(t));
 }
@@ -229,8 +243,20 @@ const DELEGATION = /^(앞으로|이제|이제부터|다음부터|항상|그냥|�
 const NO_ASK = /^(묻지|물어보지|여쭤보지|확인하지|허락|허락받지|말고|않고|말아|마|마라|없이|받지)$/;
 const JUST_DO = /^(해|해줘|해라|해요|해주세요|해도|돼|진행해|진행해줘|처리해|처리해줘|괜찮아)$/;
 
+const DELEGATION_FOREIGN = [
+  /^(?:from now on,? )?(?:just )?(?:(?:don['’]t|do not|no need to) (?:ask|check)(?: (?:me|with me|first|beforehand|for (?:permission|confirmation)|anymore))*,? (?:and )?(?:just )?(?:do it|go ahead|proceed)|do (?:it|everything|anything|whatever) without (?:asking|checking)(?: me)?)[.!]?$/i,
+  /^(?:これから(?:は)?|今後(?:は)?)?(?:もう)?(?:いちいち)?(?:聞かず|確認せず|確認なし|許可なし|聞かないで|確認しないで)(?:に|で)?(?:全部)?(?:やって|して|進めて|実行して)(?:いいよ|いい|ください|ね|よ)?[。!！]?$/,
+];
+
 /** 대상 없이 「앞으로는 묻지 말고 해」처럼 두루 맡기는 말. 특정 일의 예외가 아니라 자율 수준이다. */
 export function isBlanketDelegation(text: string): boolean {
+  if (foreign(text)) return DELEGATION_FOREIGN.some((p) => p.test(text.trim()));
   const ts = tokens(text);
   return ts.length > 0 && ts.every((t) => DELEGATION.test(t) || DELEGATION.test(t.replace(/(은|는|도)$/, '')) || NO_ASK.test(t) || JUST_DO.test(t)) && ts.some((t) => NO_ASK.test(t) || t === '알아서');
 }
+
+/** 지금 있는 것을 찾아 달라는 말. 없으면 메일 지켜보기를 만들며 함께 부른 찾기는 하지 않는다. */
+const LOOK_NOW = /지금|이미|찾아|검색|왔(?:어|나|니|는지|던)|있었|있(?:어|나|니)\s*(?:\?|$)|있는지 (?:봐|확인)|최근|어제|지난|보여/;
+const LOOK_NOW_FOREIGN = /(?<!from )\bnow\b|\b(?:already|find|search|look (?:for|up)|check (?:if|whether|my)|did\b.*\b(?:arrive|come)|any(?:thing)? (?:new|from)|any new|recent|latest|yesterday|last|show me|is there|are there|do i have)\b|今(?![後度日週月年回])|すでに|探して|検索|調べて|届いた|来てた|ある[？?]|ありますか|最近|昨日|この前|見せて|確認して/i;
+
+export const asksLookNow = (text: string): boolean => LOOK_NOW.test(text) || LOOK_NOW_FOREIGN.test(text);

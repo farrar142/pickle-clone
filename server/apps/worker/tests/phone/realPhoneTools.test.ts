@@ -38,12 +38,17 @@ let next: Array<{ id: string; name: string; input: unknown }> = [];
 let taskSteps: Array<ReturnType<typeof toolReply>> = [];
 /** 통화 중 답의 판정. */
 let answered = 'unclear';
+/** 영어·일본어 답을 옮긴 한국어와, 광고·괴롭힘 분류가 받은 글. */
+let korean = '';
+const classified: string[] = [];
 /** 도구를 부르지 않고 말만 하는 답. 앞에서부터 쓴다. */
 let talk: string[] = [];
 const scripted = scriptedRouter(
   (p) => (p.tools.includes('propose_phone_call') ? (taskSteps.shift() ?? textReply('끝')) : talk.length > 0 ? textReply(talk.shift()!) : p.roles.at(-1) === 'tool' ? textReply('알겠어요') : toolReply(next)),
   (prompt) => {
     if (judged instanceof Error) throw judged;
+    if (prompt.includes('translate')) return JSON.stringify({ korean });
+    if (prompt.includes('answer\\":')) classified.push(prompt);
     return JSON.stringify(prompt.includes('verdict') ? { verdict: answered } : { ok: judged });
   },
 );
@@ -438,6 +443,23 @@ describe('통화 중 물음에 채팅으로 답하기', () => {
     expect(await state()).toEqual({ call: sent ? 'active' : 'waiting_owner', answer: sent });
     expect(await lastText(userId)).toContain(sent ? '전했어요' : '4시는 어떠세요?');
     expect(await phones(userId)).toHaveLength(1);
+  });
+});
+
+describe('통화 중 물음에 영어로 답하기', () => {
+  it('한국어로 옮긴 말을 검사해 전하고, 사용자에게도 보인다', async () => {
+    const userId = await newUser();
+    const [phone] = await e.t.db.insert(phoneCalls).values({ userId, practice: false, kind: 'book', label: '바른치과', purpose: '검진 예약', number: '023456789', numberSource: 'user', terms: {}, status: 'waiting_owner' }).returning();
+    const [q] = await e.t.db.insert(phoneQuestions).values({ phoneCallId: phone!.id, question: '4시는 어떠세요?', createdAt: clock }).returning();
+    await e.t.db.transaction((tx) => insertPhoneQuestionCard(tx, { userId, phoneCallId: phone!.id, questionId: q!.id, question: q!.question, real: { name: '바른치과', answerBy: new Date(clock.getTime() + 30_000).toISOString() } }));
+    answered = 'answer';
+    korean = '5시는 되는지 물어봐 주세요';
+    classified.length = 0;
+    await say(userId, 'Ask if 5 works', book);
+    expect((await e.t.db.select().from(phoneQuestions).where(eq(phoneQuestions.id, q!.id)))[0]!.answer).toBe(korean);
+    expect(classified).toHaveLength(1);
+    expect(classified[0]).toContain(korean);
+    expect(await lastText(userId)).toContain(korean);
   });
 });
 

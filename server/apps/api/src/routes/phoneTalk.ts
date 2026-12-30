@@ -4,7 +4,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { pendingActions, phoneBlocks, phoneCalls, phoneQuestions, type DbExecutor } from '@pickle/db';
 import { answerPhoneQuestion, closeSamePhoneCards, insertPhoneCallCard, insertPhoneRedial, phoneAnsweringKey, phoneScriptKey, publishEnvelope, publishEvent, type Envelope } from '@pickle/events';
 import { asksForSecret, asPhoneAnswer, checkPhoneNumber, isSecretFact, maskCardNumbers, PHONE_AGREE_ANSWER, PHONE_SCRIPTS, PHONE_UNAVAILABLE_TEXT, phoneBlockedText, REAL_PHONE_LIMITS, type PhoneScript, type PhoneTerms } from '@pickle/protocol';
-import { logErrorKind } from '@pickle/agent';
+import { logErrorKind, foreignAnswer } from '@pickle/agent';
 import type { AppContext } from '../app.js';
 import { requireAuth } from '../auth.js';
 import { ApiError, sendError } from '../http.js';
@@ -45,24 +45,30 @@ export function registerPhoneTalkRoutes(app: FastifyInstance, ctx: AppContext): 
     return { envs: o.envs, changed: { phoneCallId: again.phoneCallId, status: 'awaiting_approval' as const } };
   }
 
-  /** 실제 전화의 답도 광고·괴롭힘을 막는다(명세 14 §6.3). 분류하지 못하면 받지 않는다. */
-  async function refuseContent(userId: string, id: string, questionId: string, answer: string, at: Date): Promise<void> {
+  /**
+   * 통화에서 말할 답. 영어·일본어로 적은 답은 한국어로 옮긴다. 실제 전화의 답도 광고·괴롭힘을 막으며(명세 14 §6.3),
+   * 옮기거나 분류하지 못하면 받지 않는다.
+   */
+  async function spokenAnswer(userId: string, id: string, questionId: string, answer: string, at: Date): Promise<string> {
     // 「그렇게 해요」는 서버가 보인 값에 대한 동의다.
-    if (answer === PHONE_AGREE_ANSWER) return;
+    if (answer === PHONE_AGREE_ANSWER) return answer;
     const [phone] = await db.select().from(phoneCalls).where(mine(userId, id));
-    if (!phone || phone.practice) return;
-    const [question] = await db.select({ answeredAt: phoneQuestions.answeredAt, createdAt: phoneQuestions.createdAt }).from(phoneQuestions).where(and(eq(phoneQuestions.id, questionId), eq(phoneQuestions.phoneCallId, id)));
-    if (!question || question.answeredAt) return;
+    if (!phone || phone.practice) return answer;
+    const [question] = await db.select({ question: phoneQuestions.question, answeredAt: phoneQuestions.answeredAt, createdAt: phoneQuestions.createdAt }).from(phoneQuestions).where(and(eq(phoneQuestions.id, questionId), eq(phoneQuestions.phoneCallId, id)));
+    if (!question || question.answeredAt) return answer;
     // 시한은 답이 들어온 시각으로 잰다. 검사하는 동안 음성 에이전트가 기다린다.
     if (at.getTime() - question.createdAt.getTime() < REAL_PHONE_LIMITS.ownerAnswerMs) await redis.set(phoneAnsweringKey(id), questionId, 'EX', ANSWERING_TTL_SECONDS);
+    let text = answer;
     let allowed: boolean;
     try {
-      allowed = await ctx.phoneContent(userId, { kind: phone.kind, contact: phone.label, purpose: phone.purpose, terms: phone.terms, existing: phone.existing, disclose: phone.disclose, answer });
+      if (foreignAnswer(answer)) text = [...maskCardNumbers(await ctx.phoneKorean(userId, { question: question.question, said: answer }))].slice(0, ANSWER_MAX).join('');
+      allowed = await ctx.phoneContent(userId, { kind: phone.kind, contact: phone.label, purpose: phone.purpose, terms: phone.terms, existing: phone.existing, disclose: phone.disclose, answer: text });
     } catch (e) {
       logErrorKind('phone_content_unchecked', { userId }, e);
       throw new ApiError(503, 'phone_unavailable', PHONE_UNAVAILABLE_TEXT);
     }
     if (!allowed) throw new ApiError(409, 'blocked_content', phoneBlockedText('abuse'));
+    return text;
   }
 
   type Handler = (req: FastifyRequest, userId: string, id: string) => Promise<void>;
@@ -97,9 +103,9 @@ export function registerPhoneTalkRoutes(app: FastifyInstance, ctx: AppContext): 
     const questionId = body.questionId;
     const raw = typeof body.text === 'string' ? body.text.trim() : '';
     if (typeof questionId !== 'string' || !UUID.test(questionId) || !raw || raw.length > ANSWER_MAX) throw invalid();
-    const text = maskCardNumbers(asPhoneAnswer(raw));
+    const own = maskCardNumbers(asPhoneAnswer(raw));
     const at = new Date(now());
-    await refuseContent(userId, id, questionId, text, at);
+    const text = await spokenAnswer(userId, id, questionId, own, at);
 
     const done = await db.transaction(async (tx) => {
       const [phone] = await tx.select().from(phoneCalls).where(mine(userId, id)).for('update');
@@ -115,14 +121,14 @@ export function registerPhoneTalkRoutes(app: FastifyInstance, ctx: AppContext): 
       // 실제 전화의 질문 카드는 24시간 남는다(명세 14 §8.5).
       if (!inTime && !phone.practice && (question.status !== 'open' || at.getTime() - question.createdAt.getTime() >= REAL_PHONE_LIMITS.questionCardMs)) throw gone();
       // 늦은 답은 상대에게 간 것처럼 보이지 않게 한다.
-      const envs: Envelope[] = await answerPhoneQuestion(tx, { userId, questionId, text, at, delivered: inTime || !phone.practice });
+      const envs: Envelope[] = await answerPhoneQuestion(tx, { userId, questionId, text, own, at, delivered: inTime || !phone.practice });
       if (inTime) {
         await tx.update(phoneCalls).set({ status: 'active' }).where(eq(phoneCalls.id, id));
         return { envs, changed: { phoneCallId: id, status: 'active' as const } };
       }
       if (!phone.practice) return redialWithAnswer(tx, { userId, phone, questionId, text, at, envs });
       // 늦게 온 답: 다시 거는 것은 새 전화이고 카드 규칙과 하루 횟수를 따른다.
-      const carried = text === raw && !asksForSecret(text) && !isSecretFact(text);
+      const carried = own === raw && !asksForSecret(text) && !isSecretFact(text);
       const closed = await closeSamePhoneCards(tx, { userId, phone, now: at });
       envs.push(...closed.envs);
       const disclose = (closed.previous ?? phone).disclose as string[];

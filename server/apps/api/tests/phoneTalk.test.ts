@@ -13,6 +13,38 @@ const settings = loadCallSettings({
   VOICE_API_URL: 'http://voice.test', VOICE_API_TOKEN: 't', PHONE_LINE: 'practice',
 });
 
+describe('실제 전화의 질문 카드에 영어로 답하기', () => {
+  const checked: unknown[] = [];
+  let allowed = true;
+  let h: Harness;
+  beforeAll(async () => {
+    h = await createHarness({}, { calls: settings, rooms: new LoopbackTransport(), voiceGateway: new StubVoiceGateway(), phoneKorean: async () => '5시는 되나요', phoneContent: async (_userId, content) => (checked.push(content.answer), allowed) });
+  });
+  afterAll(async () => h.close());
+
+  it('한국어로 옮긴 말을 검사해 전하고, 적은 말과 함께 보인다', async () => {
+    const s = await newSession(h);
+    const userId = s.user.id;
+    const answer = async () => {
+      const [p] = await h.t.db.insert(phoneCalls).values({ userId, practice: false, label: '치과', purpose: '묻기', number: '023456789', numberSource: 'user', terms: {}, status: 'waiting_owner' }).returning();
+      const [q] = await h.t.db.insert(phoneQuestions).values({ phoneCallId: p!.id, question: '4시는 어떠세요?' }).returning();
+      await h.t.db.transaction((tx) => insertPhoneQuestionCard(tx, { userId, phoneCallId: p!.id, questionId: q!.id, question: q!.question }));
+      const res = await h.app.inject({ method: 'POST', url: `/v1/phone-calls/${p!.id}/answer`, headers: bearer(s), payload: { questionId: q!.id, text: 'Is 5 OK?' } });
+      return { res, question: (await h.t.db.select().from(phoneQuestions).where(eq(phoneQuestions.id, q!.id)))[0]! };
+    };
+    const sent = await answer();
+    expect(sent.res.statusCode).toBe(204);
+    expect(sent.question.answer).toBe('5시는 되나요');
+    const card = (await h.t.db.select().from(cards).where(eq(cards.userId, userId)))[0]!.state;
+    expect(card).toMatchObject({ doneText: '답했어요\n내 답: Is 5 OK?\n통화에서 할 말: 5시는 되나요' });
+    allowed = false;
+    const blocked = await answer();
+    expect(blocked.res.statusCode).toBe(409);
+    expect(blocked.question.answer).toBeNull();
+    expect(checked).toEqual(['5시는 되나요', '5시는 되나요']);
+  });
+});
+
 describe('연습 전화의 대본과 주인 답', () => {
   let h: Harness;
   beforeAll(async () => {

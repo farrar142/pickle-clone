@@ -145,9 +145,12 @@ export interface AppDeps {
   stagingModels?: StagingModels | null;
   /** 실제 전화의 광고·괴롭힘 분류. 없으면 분류하지 못한 것으로 본다. */
   phoneContent?: PhoneContentCheck;
+  /** 통화 중 물음에 영어·일본어로 적은 답을 한국어로 옮긴다. 없으면 옮기지 못한 것으로 본다. */
+  phoneKorean?: PhoneTranslate;
 }
 
 export type PhoneContentCheck = (userId: string, content: Record<string, unknown>) => Promise<boolean>;
+export type PhoneTranslate = (userId: string, asked: { question: string; said: string }) => Promise<string>;
 
 export interface AppContext {
   db: Db;
@@ -175,6 +178,7 @@ export interface AppContext {
   automationQueue: Pick<Queues['automations'], 'add'>;
   calls: CallSettings;
   phoneContent: PhoneContentCheck;
+  phoneKorean: PhoneTranslate;
   rooms: RoomService | null;
   voiceGateway: VoiceGateway | null;
   dictation: DictationDeps | null;
@@ -215,6 +219,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     automationQueue: deps.automationQueue ?? { add: async () => undefined as never },
     calls: deps.calls ?? loadCallSettings(process.env),
     phoneContent: deps.phoneContent ?? (async () => Promise.reject(new Error('전화 내용 분류가 없다'))),
+    phoneKorean: deps.phoneKorean ?? (async () => Promise.reject(new Error('전화 답을 옮길 수 없다'))),
     rooms: deps.rooms ?? null,
     voiceGateway: deps.voiceGateway ?? null,
     dictation: deps.dictation ?? null,
