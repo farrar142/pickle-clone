@@ -24,6 +24,7 @@
     <string name="vault_protect_login_sent">保存したサイトとIDはAIモデルに送ります。</string>
     <string name="vault_protect_login_fill">保存したサイトとそのサブドメインにだけ入力します。</string>
     <string name="vault_protect_card_sent">下4桁、有効期限、名義、確認した支払い先サイトはAIモデルに送ります。</string>
+    <string name="vault_protect_admin_short">サーバー管理者は見られます</string>
     <string name="vault_protect_admin">現在の方式では、サーバー管理者が入力した値を見られます。</string>
     <string name="vault_setup_card">カード情報は\n暗号化して保存します</string>
     <string name="vault_setup_secret">秘密情報は\n暗号化して保存します</string>

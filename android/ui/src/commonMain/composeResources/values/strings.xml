@@ -24,6 +24,7 @@
     <string name="vault_protect_login_sent">저장한 사이트와 아이디는 AI 모델에 보내요.</string>
     <string name="vault_protect_login_fill">저장한 사이트와 그 하위 주소에만 넣어요.</string>
     <string name="vault_protect_card_sent">끝 네 자리, 유효기간, 명의자, 카드를 넣는 곳으로 확인한 사이트는 AI 모델에 보내요.</string>
+    <string name="vault_protect_admin_short">서버 관리자는 볼 수 있어요</string>
     <string name="vault_protect_admin">지금 방식에서는 서버 관리자가 넣은 값을 볼 수 있어요.</string>
     <string name="vault_setup_card">카드 정보를\n암호화해서 저장해요</string>
     <string name="vault_setup_secret">비밀 정보를\n암호화해서 저장해요</string>
