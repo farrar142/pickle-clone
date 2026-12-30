@@ -216,11 +216,13 @@ export async function patchPhoneQuestionCard(tx: DbExecutor, o: { userId: string
 }
 
 /** 질문에 답을 적고 카드를 닫는다. [delivered] 가 아니면 상대에게 간 것처럼 보이지 않게 한다. 트랜잭션 안에서 부르고 발행은 커밋 뒤. */
-export async function answerPhoneQuestion(tx: DbExecutor, o: { userId: string; questionId: string; text: string; at: Date; delivered: boolean }): Promise<Envelope[]> {
+export async function answerPhoneQuestion(tx: DbExecutor, o: { userId: string; questionId: string; text: string; own?: string; at: Date; delivered: boolean }): Promise<Envelope[]> {
+  // [own] 은 주인이 적은 말. 한국어로 옮겨 전한 답은 둘 다 보인다.
+  const mine = o.own && o.own !== o.text ? `내 답: ${o.own}\n통화에서 할 말: ${o.text}` : `내 답: ${o.text}`;
   await tx.update(phoneQuestions).set({ status: 'answered', answer: o.text, answeredAt: o.at }).where(eq(phoneQuestions.id, o.questionId));
   const ops: PatchOp[] = [
     { op: 'replace', path: '/status', value: o.delivered ? 'answered' : 'expired' },
-    { op: 'replace', path: '/doneText', value: `${o.delivered ? '답했어요' : '상대에게 전하지 못했어요'}\n내 답: ${o.text}` },
+    { op: 'replace', path: '/doneText', value: `${o.delivered ? '답했어요' : '상대에게 전하지 못했어요'}\n${mine}` },
   ];
   return patchPhoneQuestionCard(tx, { userId: o.userId, questionId: o.questionId, ops });
 }

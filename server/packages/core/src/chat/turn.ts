@@ -42,6 +42,7 @@ import {
   isSettingToolName,
   isOwnerPeerToolName,
   ownerPeerToolSet,
+  asksLookNow,
   isSmallTalk,
   cardToolSet,
   isCardToolName,
@@ -397,7 +398,7 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
           const toTask = calls.length > 0 && opts.computerQueue ? step.calls.filter((c) => feature.runsInTask.includes(c.name)) : [];
           // 메일 자동화를 만드는 말은 지금 있는 것을 찾아 달라는 말이 아니면 찾지 않는다.
           watching ||= step.calls.some(createsMailWatch);
-          const unasked = watching && !LOOK_NOW.test(quotable) ? step.calls.filter((c) => c.name === LOOK_UP) : [];
+          const unasked = watching && !asksLookNow(quotable) ? step.calls.filter((c) => c.name === LOOK_UP) : [];
           const made = await feature.run(step.calls.filter((c) => feature.has(c.name) && c.name !== SHOW_SCHEDULED && !toTask.includes(c) && !unasked.includes(c)));
           // 만들고 고친 답이 나갔거나 지켜보기의 답이 나갈 차례다: 묻지 않은 목록은 내지 않는다.
           const answersWatch = ahead || leftOutWatch(step.calls, quotable);
@@ -511,8 +512,6 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
 
 type MessageRow = typeof messages.$inferSelect;
 
-/** 지금 이미 있는 것을 묻는 말. */
-const LOOK_NOW = /지금|이미|찾아|검색|왔(?:어|나|니|는지|던)|있었|있(?:어|나|니)\s*(?:\?|$)|있는지 (?:봐|확인)|최근|어제|지난|보여/;
 const createsMailWatch = (c: AgentCall): boolean => c.name === CREATE_AUTOMATION && (c.input as { trigger?: { type?: unknown } } | null)?.trigger?.type === 'mail';
 
 const without = (tools: ToolSet, name: string): ToolSet => Object.fromEntries(Object.entries(tools).filter(([k]) => k !== name));

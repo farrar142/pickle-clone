@@ -1,7 +1,7 @@
 // 통화가 주인의 답을 기다리는 동안 온 채팅(명세 14 §8.4). 질문 카드의 답과 같은 길로 전한다.
 import { and, desc, eq, isNull, sql } from 'drizzle-orm';
 import { pendingActions, phoneCalls, phoneQuestions } from '@pickle/db';
-import { logErrorKind, phoneAnswerVerdict, phoneContentAllowed, type ModelRouter, type PhoneAnswerVerdict } from '@pickle/agent';
+import { foreignAnswer, logErrorKind, phoneAnswerKorean, phoneAnswerVerdict, phoneContentAllowed, type ModelRouter, type PhoneAnswerVerdict } from '@pickle/agent';
 import { answerPhoneQuestion, phoneAnsweringKey, publishEnvelope, publishEvent } from '@pickle/events';
 import { asPhoneAnswer, maskCardNumbers, PHONE_AGREE_ANSWER, PHONE_UNAVAILABLE_TEXT, phoneBlockedText } from '@pickle/protocol';
 import type { ChatDeps } from './chat.js';
@@ -48,8 +48,19 @@ export async function answerWaitingPhone({ db, redis }: ChatDeps, o: { userId: s
       });
     }
     if (verdict === 'unrelated') return null;
-    const text = verdict === 'agree' && proposed ? PHONE_AGREE_ANSWER : asPhoneAnswer(said);
+    let text = verdict === 'agree' && proposed ? PHONE_AGREE_ANSWER : asPhoneAnswer(said);
     if (verdict === 'unclear' && text !== PHONE_AGREE_ANSWER) return reply(`지금 통화에서 이걸 묻고 있어요. 어떻게 답할까요?\n${question}`, '답을 다시 물음');
+
+    // 영어·일본어로 적은 답은 상대에게 말할 한국어로 옮긴다.
+    const own = text;
+    if (text !== PHONE_AGREE_ANSWER && !phone.practice && foreignAnswer(text)) {
+      try {
+        text = maskCardNumbers(await phoneAnswerKorean(o.router, { question, said: text })).slice(0, ANSWER_MAX);
+      } catch (e) {
+        logErrorKind('phone_answer_untranslated', { userId: o.userId }, e);
+        return reply(PHONE_UNAVAILABLE_TEXT, '답을 전하지 못함');
+      }
+    }
 
     // 「그렇게 해요」는 서버가 보인 값에 대한 동의다. 나머지 답은 단추의 답처럼 내용을 검사한다.
     if (text !== PHONE_AGREE_ANSWER && !phone.practice) {
@@ -67,14 +78,15 @@ export async function answerWaitingPhone({ db, redis }: ChatDeps, o: { userId: s
       const [now] = await tx.select({ status: phoneCalls.status }).from(phoneCalls).where(eq(phoneCalls.id, phone.id)).for('update');
       const [open] = await tx.select({ status: phoneQuestions.status }).from(phoneQuestions).where(eq(phoneQuestions.id, questionId)).for('update');
       if (now?.status !== 'waiting_owner' || open?.status !== 'open') return null;
-      const patched = await answerPhoneQuestion(tx, { userId: o.userId, questionId, text, at: o.now, delivered: true });
+      const patched = await answerPhoneQuestion(tx, { userId: o.userId, questionId, text, own, at: o.now, delivered: true });
       await tx.update(phoneCalls).set({ status: 'active' }).where(eq(phoneCalls.id, phone.id));
       return patched;
     });
     if (!envs) return reply(TOO_LATE_TEXT, '답할 시간이 지남');
     for (const env of envs) await publishEnvelope(redis, o.userId, env);
     await publishEvent(db, redis, o.userId, 'phone.changed', { phoneCallId: phone.id, status: 'active' });
-    return reply(text === PHONE_AGREE_ANSWER ? `통화에 「${PHONE_AGREE_ANSWER}」라고 전했어요.` : '통화에 그 답을 전했어요.', '답을 전함');
+    // 옮긴 답은 무엇이라고 전했는지 보인다.
+    return reply(text === PHONE_AGREE_ANSWER || text !== own ? `통화에 「${text}」라고 전했어요.` : '통화에 그 답을 전했어요.', '답을 전함');
   } finally {
     await redis.del(phoneAnsweringKey(phone.id));
   }

@@ -930,6 +930,7 @@ export const CATALOG: ReadonlyArray<readonly [ko: string, en: string, ja: string
   ['용건', 'Matter', '用件'],
   ['확정해도 되는 조건', 'OK to confirm if', '確定してよい条件'],
   ['알려 줄 것', 'Information to share', '伝えること'],
+  ['통화에서 할 말: {0}', 'Said in Korean: {0}', '韓国語で伝える内容: {0}'],
   ['번호', 'Number', '番号'],
   ['출처', 'Source', '出典'],
   ['전에 걸려 온 전화에서 다시 걸지 말라고 했어요.', 'They asked in an earlier call not to be called again.', '以前の通話で、二度とかけないでほしいと言われました。'],
