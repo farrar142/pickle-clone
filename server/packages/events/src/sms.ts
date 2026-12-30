@@ -34,6 +34,12 @@ export function loadSmsConfig(env: NodeJS.ProcessEnv): SmsConfig | null {
   return { provider: provider as SmsConfig['provider'], dailyCap: cap(env, 'SMS_DAILY_CAP', 100), monthlyCap: cap(env, 'SMS_MONTHLY_CAP', 1000) };
 }
 
+/** 발신번호 만료(`SMS_SENDER_EXPIRES`)까지 남은 날. 켠 서버가 아니거나 날짜가 없으면 null. */
+export function smsSenderDaysLeft(env: NodeJS.ProcessEnv, now: number): number | null {
+  const at = Date.parse(env.SMS_SENDER_EXPIRES?.trim() ?? '');
+  return phoneIdentityOn(env) && !Number.isNaN(at) ? Math.floor((at - now) / 86_400_000) : null;
+}
+
 /** 문자를 보내지 않는다. 코드를 로그에 쓰는 곳은 여기뿐이다. */
 export const stubSmsSender: SmsSender = {
   send: async (to, text) => {

@@ -65,10 +65,12 @@ async function overLimit(db: DbExecutor, sms: SmsConfig, o: { userId: string; nu
     [[number, counted, today], 10],
     [[number, counted, month], 20],
     [[eq(smsSends.ipHash, o.ipHash), counted, today], 20],
-    [[today], sms.dailyCap],
-    [[month], sms.monthlyCap],
   ];
   for (const [where, limit] of limits) if ((await sends(db, ...where)) >= limit) return {};
+  if ((await sends(db, today)) >= sms.dailyCap || (await sends(db, month)) >= sms.monthlyCap) {
+    console.warn('[sms] 서버 상한에 닿았다');
+    return {};
+  }
   return null;
 }
 

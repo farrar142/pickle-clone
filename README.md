@@ -236,6 +236,7 @@ FEEDBACK_EMAIL=<의견 받을 메일 주소>
 | 자동화 | `AUTOMATIONS_ENABLED=1` | 새 메일·일정은 [계정 연결](docs/keys.md#외부-계정) |
 | 화면을 보고 PC 프로그램 다루기 | `PC_SCREEN_USER_IDS=*`(또는 사용자 id 를 쉼표로) | 윈도우 PC 프로그램, 그림을 보는 모델 |
 | 외부 OIDC 로그인 | `LOGIN_METHODS=oidc,password`, `OIDC_PROVIDERS` 와 `OIDC_<이름>_*` | [OIDC 공급자 설정](docs/keys.md#외부-로그인oidc) |
+| 번호 인증 | `SMS_PROVIDER=stub` | [번호 인증](docs/operations.md#번호-인증) |
 
 ### 5. 실행
 
@@ -298,6 +299,8 @@ ASSETLINKS_EXTRA_SHA256=<내 키로 서명할 때만: 그 키의 SHA256 지문>
 | 복구 코드 내주기 | `./start.sh compose run --rm api account recover <이메일>` |
 | 계정의 로그인 모두 끊기 | `./start.sh compose run --rm api account logout <id>` |
 | 더한 이메일 로그인 지우기(다른 로그인 방법이 있는 계정만) | `./start.sh compose run --rm api account remove-email <이메일>` |
+| 인증한 전화번호 풀기 | `./start.sh compose run --rm api account release-phone <번호>` |
+| 문자 코드 발송 수 비우기 | `./start.sh compose run --rm api account reset-sms <id 또는 이메일>` |
 | 끄기 | `./start.sh compose down` |
 | 데이터까지 지우기(되돌릴 수 없다) | `./start.sh compose down -v` |
 
