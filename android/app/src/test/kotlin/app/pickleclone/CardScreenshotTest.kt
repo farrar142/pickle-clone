@@ -29,7 +29,7 @@ import java.io.File
 /** 허락·일정·연결·브리핑·연습 전화 카드를 그린다. 그림 파일은 [ChatScreenshotTest] 처럼 폴더를 줄 때만 남긴다. */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], qualifiers = "w360dp-h800dp-xhdpi")
+@Config(sdk = [35], qualifiers = "+w360dp-h800dp-xhdpi")
 class CardScreenshotTest {
     @get:Rule
     val rule = createAndroidComposeRule<ComponentActivity>()

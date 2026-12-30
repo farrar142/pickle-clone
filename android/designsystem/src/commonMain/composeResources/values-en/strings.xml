@@ -1,0 +1,7 @@
+<resources>
+    <string name="ds_back">Back</string>
+    <string name="ds_close">Close</string>
+    <string name="ds_retry">Try again</string>
+    <string name="ds_on">On</string>
+    <string name="ds_off">Off</string>
+</resources>

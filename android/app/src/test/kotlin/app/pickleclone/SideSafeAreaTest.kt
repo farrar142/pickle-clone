@@ -21,7 +21,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], qualifiers = "w800dp-h360dp-land")
+@Config(sdk = [35], qualifiers = "+w800dp-h360dp-land")
 class SideSafeAreaTest {
     @get:Rule
     val compose = createAndroidComposeRule<ComponentActivity>()

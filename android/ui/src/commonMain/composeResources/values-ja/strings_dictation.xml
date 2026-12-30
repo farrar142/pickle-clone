@@ -1,0 +1,15 @@
+<resources>
+    <string name="dictation_start">音声入力</string>
+    <string name="dictation_stop">停止</string>
+    <string name="dictation_cancel">キャンセル</string>
+    <string name="dictation_preparing">準備中</string>
+    <string name="dictation_listening">聞いています</string>
+    <string name="dictation_transcribing">書き起こし中</string>
+    <string name="dictation_no_speech">音声を聞き取れませんでした</string>
+    <string name="dictation_unavailable">この端末では音声入力を使えません</string>
+    <string name="dictation_say_again">もう一度話してください</string>
+    <string name="dictation_mic_denied">音声入力にはマイクの許可が必要です</string>
+    <string name="dictation_open_settings">設定を開く</string>
+    <string name="dictation_notice">話した音声は文字にするためにサーバーと音声認識を経由します。端末の音声認識を使う場合、音声がメーカーのサーバーに送られることがあります。</string>
+    <string name="dictation_notice_ok">確認</string>
+</resources>

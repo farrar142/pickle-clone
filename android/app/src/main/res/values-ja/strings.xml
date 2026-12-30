@@ -1,0 +1,18 @@
+<resources>
+    <string name="push_channel">作業完了</string>
+    <string name="push_done">作業完了</string>
+    <string name="push_failed">できませんでした</string>
+    <string name="push_permission_channel">許可の依頼</string>
+    <string name="push_permission">許可が必要です</string>
+    <string name="back">戻る</string>
+    <string name="artifact_retry">再試行</string>
+    <string name="push_input">入力が必要です</string>
+    <string name="push_takeover">自分で操作が必要な手順があります</string>
+    <string name="push_input_login">%1$s ログイン</string>
+    <string name="push_input_code">%1$s 認証コード</string>
+    <string name="push_input_card">支払い方法</string>
+    <string name="push_input_secret">秘密情報</string>
+    <string name="push_input_access">アクセスがオフです</string>
+    <string name="push_input_card_site">初めて入力する場所です</string>
+    <string name="vault_unlock_again">ロック解除</string>
+</resources>

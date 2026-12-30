@@ -1,0 +1,21 @@
+<resources>
+    <string name="deletion_title">Delete account</string>
+    <string name="deletion_erased_title">What is erased</string>
+    <string name="deletion_erased">· Conversations, cards, tasks, memories, permission rules\n· Attachments, result files, screen captures\n· Schedules, automations\n· Files and logins on the work computer\n· Saved passwords and cards, connected services\n· Contacts, groups, call records, my number\n· Sign-in information, name, date of birth, Pickle</string>
+    <string name="deletion_kept_title">What remains</string>
+    <string name="deletion_kept">· Payments and bookings already sent, events Pickle created, access history at services\n· Call records on the other phone and carrier, unrecognizably transformed numbers and call times, numbers not to call again\n· Words sent to others and confirmed appointments (shown as “Deleted user”), nicknames others gave you, what others’ chats say about you\n· Files received on PCs and installed programs\n· Vault usage records (365 days, openable only with my key), keys on devices that no longer connect, unsynced key backups\n· Text sent to the model provider (under their retention policy)\n· Server logs (up to 30 days), backups (up to 35 days)</string>
+    <string name="deletion_running_title">In progress</string>
+    <string name="deletion_running">Tasks %1$d · Schedules %2$d · Calls %3$d</string>
+    <string name="deletion_revoke_title">Revoke access</string>
+    <string name="deletion_revoke_google">Revoke in Google Account → Security → Third-party connections</string>
+    <string name="deletion_revoke_naver">Delete the Naver application password in Naver → My info → Security settings</string>
+    <string name="deletion_name_field">Type the Pickle name “%1$s”</string>
+    <string name="deletion_irreversible">This cannot be undone</string>
+    <string name="deletion_confirm">Delete</string>
+    <string name="deletion_confirm_title">Delete the account?</string>
+    <string name="deletion_reauth">Sign in again, then delete within 5 minutes</string>
+    <string name="deletion_name_mismatch">The Pickle name does not match</string>
+    <string name="deletion_failed">Could not delete. Please try again</string>
+    <string name="deletion_load_failed">Could not load</string>
+    <string name="deletion_done">Your account was deleted</string>
+</resources>

@@ -54,7 +54,7 @@ import java.io.File
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], qualifiers = "w412dp-h915dp-xhdpi")
+@Config(sdk = [35], qualifiers = "+w412dp-h915dp-xhdpi")
 class ContactsScreenshotTest {
     @get:Rule
     val rule = createAndroidComposeRule<ComponentActivity>()
@@ -109,11 +109,11 @@ class ContactsScreenshotTest {
     fun 부탁_둘_거절_어두운_화면() = twoDeclined("peer-declined-twice-dark")
 
     @Test
-    @Config(qualifiers = "w320dp-h1400dp-xhdpi", fontScale = 2f)
+    @Config(qualifiers = "+w320dp-h1400dp-xhdpi", fontScale = 2f)
     fun 부탁_둘_거절_큰_글씨_좁은_화면() = twoDeclined("peer-declined-twice-large")
 
     @Test
-    @Config(qualifiers = "w320dp-h1800dp-night-xhdpi", fontScale = 2f)
+    @Config(qualifiers = "+w320dp-h1800dp-night-xhdpi", fontScale = 2f)
     fun 끝난_카드_큰_글씨_좁은_어두운_화면() {
         twoDeclined("peer-ended-large-dark", longEndedErrands())
         // 부탁한 말과 받은 말은 한 줄에서 끊기지 않고 줄을 바꾼다(글 노드의 높이가 한 줄짜리 머리말보다 크다).

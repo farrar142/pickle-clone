@@ -27,17 +27,21 @@ import app.pickleclone.PickleApp
 import app.pickleclone.ui.NotificationKind
 import app.pickleclone.ui.Notifier
 import app.pickleclone.R
+import app.pickleclone.inAppLanguage
 import app.pickleclone.protocol.CardSnapshot
 
 /** 작업 끝·허락 요청 알림. 앱이 전경이면 띄우지 않는다(연습 전화는 받는 화면이 보일 때만). */
 class PushNotifier(
-    private val context: Context,
+    base: Context,
     /** 종류별 파일이 만드는 알림(`type=briefing`·`schedule`·`connection`·`phone`). */
     private val notices: List<(Context, Map<String, String>) -> Notice?> = listOf(::briefingNotice, ::scheduleNotice, ::connectionNotice, ::phoneNotice),
     /** 그 전화의 받는 화면·통화 화면이 지금 눈앞에 있다. */
-    private val phoneOnScreen: (String) -> Boolean = { id -> AppForeground.resumed && (context.applicationContext as? PickleApp)?.calls?.phone?.onScreen(id) == true },
+    private val phoneOnScreen: (String) -> Boolean = { id -> AppForeground.resumed && (base.applicationContext as? PickleApp)?.calls?.phone?.onScreen(id) == true },
     private val isForeground: () -> Boolean = { AppForeground.isForeground },
 ) : Notifier {
+    /** 앱에서 고른 언어로 글을 읽는다. */
+    private val context = base.inAppLanguage()
+
     /** 데이터 메시지를 받았다. 알림을 띄웠으면 true. */
     fun handle(data: Map<String, String>): Boolean {
         if (data["type"] == "phone_live") return phoneLive(data)

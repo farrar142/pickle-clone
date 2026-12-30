@@ -58,7 +58,7 @@ private const val LATER = 1_798_171_200_000L
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], qualifiers = "w360dp-h800dp-xhdpi")
+@Config(sdk = [35], qualifiers = "+w360dp-h800dp-xhdpi")
 class PcCardTest {
     @get:Rule
     val rule = createAndroidComposeRule<ComponentActivity>()
@@ -168,7 +168,7 @@ class PcCardTest {
     }
 
     @Test
-    @Config(qualifiers = "w320dp-h640dp-night-xhdpi", fontScale = 2f)
+    @Config(qualifiers = "+w320dp-h640dp-night-xhdpi", fontScale = 2f)
     fun 어두운_큰_글씨_좁은_화면() = walk("-large-dark")
 
     @Test
@@ -297,7 +297,7 @@ class PcCardTest {
     }
 
     @Test
-    @Config(qualifiers = "w320dp-h640dp-night-xhdpi", fontScale = 2f)
+    @Config(qualifiers = "+w320dp-h640dp-night-xhdpi", fontScale = 2f)
     fun 탭_카드는_어두운_큰_글씨_좁은_화면에서도_다_읽힌다() = walkTabs("-large-dark")
 
     @Test

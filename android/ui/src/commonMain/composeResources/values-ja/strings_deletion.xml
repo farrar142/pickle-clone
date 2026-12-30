@@ -1,0 +1,21 @@
+<resources>
+    <string name="deletion_title">アカウント削除</string>
+    <string name="deletion_erased_title">削除されるもの</string>
+    <string name="deletion_erased">· 会話、カード、作業、記憶、許可ルール\n· 添付、結果ファイル、画面写真\n· 予約、自動化\n· 作業用コンピューターのファイルとログイン\n· 保存したパスワードとカード、連携したサービス\n· 連絡先、グループ、通話記録、自分の番号\n· ログイン情報、名前、生年月日、Pickle</string>
+    <string name="deletion_kept_title">残るもの</string>
+    <string name="deletion_kept">· すでに送った支払い・予約、Pickleが作った予定、サービス側の接続履歴\n· 相手の電話と通信事業者の通話記録、判別できないように変換した電話番号と通話時間、かけ直さない番号\n· 他の人に送った言葉と確定した約束（名前は「退会したユーザー」）、他の人が付けた別名、他の人の会話に書かれた自分の話\n· PCに受け取ったファイルとインストールしたプログラム\n· 保管庫の利用記録（365日、自分の鍵でのみ開ける）、接続しなくなった端末の鍵、同期されていない鍵のバックアップ\n· モデル提供者に送った文章（提供者の保管方針）\n· サーバーログ（30日以内）、バックアップ（35日以内）</string>
+    <string name="deletion_running_title">進行中</string>
+    <string name="deletion_running">作業 %1$d · 予約 %2$d · 通話 %3$d</string>
+    <string name="deletion_revoke_title">権限の解除</string>
+    <string name="deletion_revoke_google">Googleアカウント → セキュリティ → サードパーティとの接続で解除</string>
+    <string name="deletion_revoke_naver">Naver → 個人情報 → セキュリティ設定でNaverのアプリパスワードを削除</string>
+    <string name="deletion_name_field">Pickleの名前「%1$s」を入力</string>
+    <string name="deletion_irreversible">元に戻せません</string>
+    <string name="deletion_confirm">削除</string>
+    <string name="deletion_confirm_title">アカウントを削除しますか？</string>
+    <string name="deletion_reauth">もう一度ログインして5分以内に削除できます</string>
+    <string name="deletion_name_mismatch">Pickleの名前が違います</string>
+    <string name="deletion_failed">削除できませんでした。もう一度お試しください</string>
+    <string name="deletion_load_failed">読み込めませんでした</string>
+    <string name="deletion_done">アカウントを削除しました</string>
+</resources>

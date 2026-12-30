@@ -1,0 +1,15 @@
+<resources>
+    <string name="dictation_start">Dictate</string>
+    <string name="dictation_stop">Stop</string>
+    <string name="dictation_cancel">Cancel</string>
+    <string name="dictation_preparing">Getting ready</string>
+    <string name="dictation_listening">Listening</string>
+    <string name="dictation_transcribing">Transcribing</string>
+    <string name="dictation_no_speech">Couldn’t make out any speech</string>
+    <string name="dictation_unavailable">Dictation isn’t available on this phone</string>
+    <string name="dictation_say_again">Please say it again</string>
+    <string name="dictation_mic_denied">Allow the microphone to dictate</string>
+    <string name="dictation_open_settings">Open settings</string>
+    <string name="dictation_notice">Your voice passes through the server and speech recognition to become text. When the phone’s speech recognition is used, audio may go to the manufacturer’s server.</string>
+    <string name="dictation_notice_ok">OK</string>
+</resources>

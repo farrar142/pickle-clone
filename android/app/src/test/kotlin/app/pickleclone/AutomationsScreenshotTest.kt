@@ -45,7 +45,7 @@ import org.robolectric.annotation.GraphicsMode
 @OptIn(ExperimentalTestApi::class)
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], qualifiers = "w412dp-h915dp-xhdpi")
+@Config(sdk = [35], qualifiers = "+w412dp-h915dp-xhdpi")
 class AutomationsScreenshotTest {
     @get:Rule
     val rule = createAndroidComposeRule<ComponentActivity>()
@@ -129,13 +129,13 @@ class AutomationsScreenshotTest {
     fun 어두운_화면() = screens("-dark")
 
     @Test
-    @Config(qualifiers = "w320dp-h1400dp-xhdpi", fontScale = 2f)
+    @Config(qualifiers = "+w320dp-h1400dp-xhdpi", fontScale = 2f)
     fun 큰_글씨_좁은_화면() = screens("-large")
 
     @Test
     fun 말풍선() = bubbles("")
 
     @Test
-    @Config(qualifiers = "w320dp-h1400dp-night-xhdpi", fontScale = 2f)
+    @Config(qualifiers = "+w320dp-h1400dp-night-xhdpi", fontScale = 2f)
     fun 말풍선_큰_글씨_좁은_어두운_화면() = bubbles("-large-dark")
 }

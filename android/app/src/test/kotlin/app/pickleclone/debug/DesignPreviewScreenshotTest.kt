@@ -18,7 +18,7 @@ import org.robolectric.annotation.GraphicsMode
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], qualifiers = "w400dp-h860dp-xxhdpi")
+@Config(sdk = [35], qualifiers = "+w400dp-h860dp-xxhdpi")
 class DesignPreviewScreenshotTest {
     @get:Rule
     val rule = createAndroidComposeRule<DesignPreviewActivity>()

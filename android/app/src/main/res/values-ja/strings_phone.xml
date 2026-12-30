@@ -1,0 +1,7 @@
+<resources>
+    <string name="phone_channel">練習電話</string>
+    <string name="phone_live_channel">進行中の電話</string>
+    <string name="phone_live_title">電話代行</string>
+    <string name="phone_live_body">%1$sに電話しています</string>
+    <string name="phone_ring_body">%1$sの役で出てください</string>
+</resources>

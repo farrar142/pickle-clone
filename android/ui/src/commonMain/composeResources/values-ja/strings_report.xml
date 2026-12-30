@@ -1,0 +1,24 @@
+<resources>
+    <string name="notify_all">すべての通知</string>
+    <string name="notify_all_off_title">すべての通知をオフにしますか？</string>
+    <string name="notify_all_off_message">許可の確認や代行電話中の質問も通知しません。時間が過ぎると作業を中止することがあります。</string>
+    <string name="notify_all_off">オフにする</string>
+    <string name="report_bad_answer">回答がおかしい</string>
+    <string name="report_kind">種類</string>
+    <string name="report_kind_chat">チャット</string>
+    <string name="report_kind_voice">音声・アバター</string>
+    <string name="report_kind_apps">連携アプリ</string>
+    <string name="report_kind_friends">友だち・他のPickle</string>
+    <string name="report_kind_privacy">個人情報・公開範囲</string>
+    <string name="report_kind_account">アカウント</string>
+    <string name="report_kind_other">その他</string>
+    <string name="report_body">説明</string>
+    <string name="report_body_help">何をしたか、何を期待したか、実際どうなったかを10文字以上で書いてください。</string>
+    <string name="report_attach">この文章も送る</string>
+    <string name="report_send">送る</string>
+    <string name="report_sent">送りました</string>
+    <string name="report_failed">送れませんでした</string>
+    <string name="report_limit">報告は1日5件まで送れます</string>
+    <string name="report_files_add">スクリーンショット・録画を添付</string>
+    <string name="report_files_too_many">5個まで添付できます</string>
+</resources>

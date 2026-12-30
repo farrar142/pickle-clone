@@ -1,0 +1,18 @@
+<resources>
+    <string name="account_name">名前</string>
+    <string name="account_pickle_id">Pickle ID</string>
+    <string name="account_pickle_id_hint">英小文字・数字・_ 3〜20文字</string>
+    <string name="account_pickle_id_warning">変更すると古いID・QR・リンクは使えません。</string>
+    <string name="account_birth_date">生年月日</string>
+    <string name="account_country">利用する国</string>
+    <string name="account_country_search">国を検索</string>
+    <string name="account_unset">未設定</string>
+    <string name="account_birth_locked">19歳未満は変更できません。誤って入力した場合はご意見を送ってお知らせください。</string>
+    <string name="account_save">保存</string>
+    <string name="account_save_failed">保存できませんでした。</string>
+    <string name="account_id_taken">使用中のIDです。</string>
+    <string name="account_delete">アカウントを削除</string>
+    <string name="pickle_profile_name">名前</string>
+    <string name="error_underage">満%1$d歳から利用できます</string>
+    <string name="error_offensive">使用できない表現です。</string>
+</resources>

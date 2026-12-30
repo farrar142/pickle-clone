@@ -35,7 +35,7 @@ import org.robolectric.annotation.GraphicsMode
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], qualifiers = "w412dp-h915dp-xhdpi")
+@Config(sdk = [35], qualifiers = "+w412dp-h915dp-xhdpi")
 class StartScreenshotTest {
     @get:Rule
     val rule = createAndroidComposeRule<ComponentActivity>()
@@ -90,14 +90,14 @@ class StartScreenshotTest {
     }
 
     @Test
-    @Config(qualifiers = "w320dp-h480dp-xhdpi", fontScale = 2f)
+    @Config(qualifiers = "+w320dp-h480dp-xhdpi", fontScale = 2f)
     fun 좁고_글씨가_커도_주_동작은_아래에_고정된다() {
         rule.setContent { PickleTheme { ProfileScreen(null, false) { _, _ -> } } }
         rule.onNodeWithText("다음").assertIsDisplayed()
     }
 
     @Test
-    @Config(qualifiers = "w320dp-h480dp-xhdpi", fontScale = 2f)
+    @Config(qualifiers = "+w320dp-h480dp-xhdpi", fontScale = 2f)
     fun 큰_글씨_화면() = shootAll("-large")
 
     @Test
