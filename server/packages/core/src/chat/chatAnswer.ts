@@ -87,6 +87,7 @@ interface Answer {
   kind: 'approve' | 'change' | 'cancel';
   instruction?: string;
   passwordUnknown?: boolean;
+  usernameUnknown?: boolean;
 }
 
 /** 열린 요청을 채팅 답으로 확정한다. 그 사이 확정됐으면 false. */
@@ -98,7 +99,7 @@ async function confirm(deps: Deps, t: CardTurn, a: Answer): Promise<boolean> {
     if (r?.status !== 'open') return null;
     const [task] = await tx.select({ status: tasks.status }).from(tasks).where(eq(tasks.id, r.taskId)).limit(1);
     if (task?.status !== 'awaiting_permission') return null;
-    const envs = await applyPermissionAnswerTx(tx, { userId, requestId: r.id, taskId: r.taskId, optionId: a.optionId, answerText: clipAnswer(t.text), answeredBy: 'chat', superseded: a.kind === 'change', declined: a.kind === 'cancel', passwordUnknown: a.passwordUnknown, at: new Date() }, async () => {
+    const envs = await applyPermissionAnswerTx(tx, { userId, requestId: r.id, taskId: r.taskId, optionId: a.optionId, answerText: clipAnswer(t.text), answeredBy: 'chat', superseded: a.kind === 'change', declined: a.kind === 'cancel', passwordUnknown: a.passwordUnknown, usernameUnknown: a.usernameUnknown, at: new Date() }, async () => {
       await tx
         .update(messages)
         .set({ body: sql`${messages.body} || ${JSON.stringify({ answered: { requestId: r.id, optionId: a.optionId, ...(a.instruction ? { instruction: a.instruction } : {}) } })}::jsonb` })
@@ -158,13 +159,13 @@ async function runCardCall(deps: Deps, t: CardTurn, c: CardCall, reply: Reply | 
   };
 
   // 「비밀번호를 모르겠어요」는 그만두라는 말이 아니라 로그인 카드의 단추와 같은 답이다.
-  if (c.name === CANCEL_WORK && c.passwordUnknown) {
+  if (c.name === CANCEL_WORK && (c.passwordUnknown || c.usernameUnknown)) {
     const logins = t.open.filter((r) => r.login);
     const card = logins.find((r) => c.ids.includes(r.requestId));
     if (!card) return invalid(UNKNOWN_ID);
     // 열린 로그인 카드가 하나뿐이고 비밀번호를 두고 한 말이면 어느 카드인지 분명하다.
     if (!(logins.length === 1 && PASSWORD_TALK.test(t.text)) && !closable([card.requestId], true)) return { result: 'refused' };
-    return done(await confirm(deps, t, { card, optionId: 'forgot', kind: 'cancel', passwordUnknown: true }));
+    return done(await confirm(deps, t, { card, optionId: 'forgot', kind: 'cancel', ...(c.passwordUnknown ? { passwordUnknown: true } : { usernameUnknown: true }) }));
   }
 
   if (c.name === APPROVE_CARD) {
@@ -172,11 +173,11 @@ async function runCardCall(deps: Deps, t: CardTurn, c: CardCall, reply: Reply | 
     if (!card) return invalid(UNKNOWN_ID);
     if (card.input) return invalid('입력 카드는 채팅 말로 승인되지 않는다. 사용자가 카드에서 입력해야 한다.');
     const yes = card.options.filter((o) => !o.declines);
-    const option = c.optionId ? card.options.find((o) => o.id === c.optionId) : yes.length === 1 ? yes[0] : undefined;
+    const option = c.optionId ? card.options.find((o) => o.id === c.optionId) : yes.length === 1 || card.choice ? yes[0] : undefined;
     if (!option) return invalid(`고른 선택지가 분명하지 않아 승인하지 않았다. option_id 는 ${card.options.map((o) => o.id).join('|')} 가운데 하나다. 모르면 되묻는다.`);
     if (option.declines) return closable([card.requestId], true) ? cancelCard(card) : { result: 'refused' };
     const repliedAfter = reply?.after.has(card.requestId) ?? false;
-    if (card.seq == null || card.seq >= t.firstSeq || !canApprove(t.text, card, t.open, repliedAfter)) return { result: 'refused' };
+    if (card.seq == null || card.seq >= t.firstSeq || (!card.choice && !canApprove(t.text, card, t.open, repliedAfter))) return { result: 'refused' };
     return done(await confirm(deps, t, { card, optionId: option.id, kind: 'approve' }));
   }
 
@@ -237,7 +238,7 @@ export async function runCardCalls(deps: Deps, t: CardTurn, calls: AgentCall[]):
     } else {
       out.results.push({ call, ok: true, text: DONE });
       out.moved = true;
-      out.cancelled ||= c.name === CANCEL_WORK && !c.passwordUnknown;
+      out.cancelled ||= c.name === CANCEL_WORK && !c.passwordUnknown && !c.usernameUnknown;
     }
   }
   return out;

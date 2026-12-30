@@ -71,7 +71,7 @@ export interface AskInput extends WaitInput {
 }
 
 export interface WaitSpec {
-  request: Pick<typeof permissionRequests.$inferInsert, 'kind' | 'vault' | 'pc' | 'emoji' | 'title' | 'rows' | 'options'>;
+  request: Pick<typeof permissionRequests.$inferInsert, 'kind' | 'vault' | 'pc' | 'emoji' | 'title' | 'rows' | 'options' | 'choice'>;
   createCard: (tx: DbExecutor, requestId: string) => Promise<{ card: { cardId: string }; envs: Envelope[] }>;
   step: { tool: string; label: string; input: unknown };
   waitingLabel: string;
@@ -92,7 +92,7 @@ export async function tooManyWaiting(db: Db, userId: string, max: number): Promi
 /** 이 작업이 지금까지 연 요청 수(허락과 입력은 따로 센다). */
 export async function requestCount(db: Db, taskId: string, kind: 'permission' | 'vault'): Promise<number> {
   // 다른 일에 비켜 닫힌 것은 세지 않는다.
-  const [asked] = await db.select({ n: count() }).from(permissionRequests).where(and(eq(permissionRequests.taskId, taskId), eq(permissionRequests.kind, kind), sql`coalesce(${permissionRequests.vault}->>'closedBy', '') <> 'yield'`));
+  const [asked] = await db.select({ n: count() }).from(permissionRequests).where(and(eq(permissionRequests.taskId, taskId), eq(permissionRequests.kind, kind), eq(permissionRequests.choice, false), sql`coalesce(${permissionRequests.vault}->>'closedBy', '') <> 'yield'`));
   return asked!.n;
 }
 
@@ -185,6 +185,27 @@ export async function askPermission(deps: { db: Db; redis: Redis }, limits: Perm
     createCard: (tx, requestId) => createPermissionCardTx(tx, { userId: a.userId, taskId: a.taskId, requestId, state: { requestId, emoji, title, ...openCardView({ title, rows, options: stored }), status: 'open', answerText: null, answeredBy: null } }),
     step: { tool: 'ask_permission', label: `허락을 여쭤봤어요: ${title}`, input: a.input },
     waitingLabel: last?.by === 'chat' && !last.optionId ? ASKED_AGAIN_LABEL : WAITING_LABEL,
+  });
+}
+
+export const CHOICE_WAITING_LABEL = '선택을 기다리는 중';
+export const MAX_CHOICES_PER_TASK = 2;
+const CHOICE_LIMIT_TEXT = '이 작업에서 로그인 방법은 더 묻지 않는다. 화면에 있는 방법으로 진행하거나 사용자에게 말로 알린다.';
+
+/** 로그인 방법을 고르게 한다. 고른 답은 어떤 동작의 허락도 아니다. */
+export async function askChoice(deps: { db: Db; redis: Redis }, limits: PermissionLimits, a: WaitInput & { host: string; methods: string[]; others?: string }): Promise<Opened> {
+  const [asked] = await deps.db.select({ n: count() }).from(permissionRequests).where(and(eq(permissionRequests.taskId, a.taskId), eq(permissionRequests.choice, true)));
+  if (asked!.n >= MAX_CHOICES_PER_TASK) return { error: CHOICE_LIMIT_TEXT, reason: 'task_limit' };
+  if (await tooManyWaiting(deps.db, a.userId, limits.maxWaiting)) return { error: permissionWaitingLimitText(limits.maxWaiting), reason: 'waiting_limit', limit: true };
+  const emoji = '🔑';
+  const title = `${a.host} 로그인 방법`;
+  const rows = [{ label: '사이트', value: a.host }, ...(a.others ? [{ label: '다른 방법', value: a.others }] : [])];
+  const options = [...a.methods.map((label, i) => ({ id: `o${i + 1}`, label })), { id: `o${a.methods.length + 1}`, label: '그만두기', declines: true }];
+  return openWait(deps, limits, a, {
+    request: { emoji, title, rows, options, choice: true },
+    createCard: (tx, requestId) => createPermissionCardTx(tx, { userId: a.userId, taskId: a.taskId, requestId, state: { requestId, emoji, title, ...openCardView({ title, rows, options }), status: 'open', answerText: null, answeredBy: null } }),
+    step: { tool: 'choose_login_method', label: '로그인 방법을 여쭤봤어요', input: { methods: a.methods } },
+    waitingLabel: CHOICE_WAITING_LABEL,
   });
 }
 

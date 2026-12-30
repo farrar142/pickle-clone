@@ -93,6 +93,8 @@ export interface CompleteResponse {
 /** `POST /v1/vault/requests/{id}/dismiss` */
 export interface DismissRequest {
   reason: 'closed' | 'forgot';
+  /** `forgot` 에만. 없으면 비밀번호를 모른다. */
+  what?: 'username';
 }
 
 /** `GET /v1/vault/nodes` */

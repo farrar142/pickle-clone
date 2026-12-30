@@ -28,6 +28,8 @@ export interface PermissionAnswer {
   declined?: boolean;
   /** 비밀번호를 모른다는 말로 로그인 카드를 닫았다: 「비밀번호를 모르겠어요」 단추와 같다(#324). */
   passwordUnknown?: boolean;
+  /** 아이디를 모른다는 말로 닫았다. */
+  usernameUnknown?: boolean;
   /** `answerText` 가 사용자의 말이 아니라 서버가 닫으며 적은 글이다. */
   system?: boolean;
   at: Date;
@@ -42,7 +44,7 @@ export async function applyPermissionAnswerTx(tx: DbExecutor, a: PermissionAnswe
   // 입력 대기는 채팅 말로만 여기에 온다: 카드를 닫기만 한다(셋째 조각 명세 §8).
   if (request?.kind === 'vault') {
     const { userId, requestId, taskId, optionId, answerText, at } = a;
-    return applyVaultAnswerTx(tx, { userId, requestId, taskId, optionId, answerText, at, answeredBy: 'chat', status: 'closed', doneText: null, result: a.passwordUnknown ? 'forgot' : a.declined ? 'dismissed' : null }, write);
+    return applyVaultAnswerTx(tx, { userId, requestId, taskId, optionId, answerText, at, answeredBy: 'chat', status: 'closed', doneText: null, result: a.passwordUnknown || a.usernameUnknown ? 'forgot' : a.declined ? 'dismissed' : null, ...(a.usernameUnknown ? { what: 'username' as const } : {}) }, write);
   }
   // 직접 조작은 답이 아니다(넷째 조각 명세 §6·§8): 그만두거나 바꾸는 말만 요청을 `cancelled` 로 닫는다.
   if (request?.kind === 'takeover') {

@@ -59,6 +59,7 @@ describe('알림 관문·모음·묶기', () => {
       sendTaskDone: async (p) => void sent.push({ how: 'taskDone', userId: p.userId }),
       sendPermissionRequest: async (p) => void sent.push({ how: 'permission', userId: p.userId }),
       sendPeer: async (p) => void sent.push({ how: 'peer', userId: p.userId }),
+      progress: async () => false,
       sendNotice: async (userId, data) => void sent.push({ how: data.type, userId, title: data.title, ...(data.type === 'schedule' ? { scheduleId: data.scheduleId } : {}) }),
     };
     push = gatedPush(e.t.db, inner, () => clock);

@@ -21,19 +21,21 @@ export interface VaultAnswer {
   itemId?: string;
   /** 답 없이 닫은 까닭(`permission_requests.vault.closedBy`). */
   closedBy?: 'yield' | 'timeout';
+  /** `forgot` 가운데 아이디를 모른다. */
+  what?: 'username';
   at: Date;
 }
 
 /** 입력 없이 닫은 카드의 결과 글(#324). */
-const closedText = (form: string, result: VaultAnswer['result']): string =>
-  result === 'forgot' ? '비밀번호를 모른다고 했어요' : form === 'card_site' ? '넣지 않았어요' : form === 'access' ? '켜지 않았어요' : '입력하지 않았어요';
+const closedText = (form: string, result: VaultAnswer['result'], what?: 'username'): string =>
+  result === 'forgot' && what === 'username' ? '아이디를 모른다고 했어요' : result === 'forgot' ? '비밀번호를 모른다고 했어요' : form === 'card_site' ? '넣지 않았어요' : form === 'access' ? '켜지 않았어요' : '입력하지 않았어요';
 
 /**
  * 입력 대기의 답을 확정하는 쓰기(앱·채팅·만료 공통): 요청 → `answered`, 입력 카드 닫기, 작업 카드 문구.
  * 부르는 규칙은 `applyPermissionAnswerTx` 와 같고, 커밋 뒤에는 `announcePermissionAnswer` 를 부른다.
  */
 export async function applyVaultAnswerTx(tx: DbExecutor, a: VaultAnswer, write: () => Promise<Envelope | null> = async () => null): Promise<Envelope[]> {
-  const patch = { result: a.result, ...(a.itemId ? { itemId: a.itemId } : {}), ...(a.closedBy ? { closedBy: a.closedBy } : {}) };
+  const patch = { result: a.result, ...(a.itemId ? { itemId: a.itemId } : {}), ...(a.closedBy ? { closedBy: a.closedBy } : {}), ...(a.what ? { what: a.what } : {}) };
   const [request] = await tx
     .update(permissionRequests)
     .set({
@@ -46,7 +48,7 @@ export async function applyVaultAnswerTx(tx: DbExecutor, a: VaultAnswer, write: 
     })
     .where(eq(permissionRequests.id, a.requestId))
     .returning({ vault: permissionRequests.vault });
-  const doneText = a.status === 'closed' ? closedText((request!.vault as { form: string }).form, a.result) : a.doneText;
+  const doneText = a.status === 'closed' ? closedText((request!.vault as { form: string }).form, a.result, a.what) : a.doneText;
   const [vaultCard] = await tx.select({ id: cards.id }).from(cards).where(eq(cards.requestId, a.requestId)).for('update');
   const [taskCard] = await tx.select({ id: cards.id }).from(cards).where(and(eq(cards.taskId, a.taskId), isNull(cards.requestId))).for('update');
   const written = await write();

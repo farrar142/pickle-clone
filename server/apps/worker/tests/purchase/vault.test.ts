@@ -1,7 +1,10 @@
 import { randomBytes } from 'node:crypto';
 import { asc, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { INPUT_ALONE_TEXT } from '@pickle/agent';
+import { canApprove, INPUT_ALONE_TEXT } from '@pickle/agent';
+import { everApproved } from '@pickle/events';
+import { purchaseApproval } from '@pickle/core/purchase/purchase.js';
+import { requestCount } from '@pickle/core/task/permission.js';
 import { FakeVaultComputer } from '@pickle/computer/testing';
 import { cards, messages, permissionRequests, taskSteps, tasks, users, vaultItems, vaultKeys } from '@pickle/db';
 import { permissionChannel, postMessage, type TaskCardState } from '@pickle/events';
@@ -93,6 +96,43 @@ const loginFlow = (itemId: string) => (p: Prompt) => {
   return toolReply([login()]);
 };
 
+describe('로그인 방법 고르기', () => {
+  it('고른 답은 허락이 아니다: 승인·한도에 세지 않고, 못 담은 방법은 카드에 적는다', async () => {
+    const { userId } = await userWithItem();
+    computer.screen = new FakeVaultComputer();
+    const choose = { id: 'm1', name: 'choose_login_method', input: { methods: ['아이디', '구글'], others: ['애플'] } };
+    handler = (p) => (p.json.includes('허락도 아니다') ? textReply('골랐어요') : toolReply([choose]));
+    const { taskId } = await seedTask(e, userId, [SEARCH]);
+    let notify!: (p: PermissionPush) => void;
+    const asked = new Promise<PermissionPush>((r) => (notify = r));
+    const done = runTask({ ...deps(), push: { ...push, sendPermissionRequest: async (p: PermissionPush) => notify(p) } }, taskId);
+    const pushedChoice = await asked;
+
+    const [request] = await requestsOf(taskId);
+    expect(request).toMatchObject({ kind: 'permission', choice: true, title: 'shop.example 로그인 방법', rows: [{ label: '사이트', value: 'shop.example' }, { label: '다른 방법', value: '애플' }], options: [{ id: 'o1', label: '아이디' }, { id: 'o2', label: '구글' }, { id: 'o3', label: '그만두기', declines: true }] });
+    expect((await cardsOf(taskId)).task.currentLabel).toBe('선택을 기다리는 중');
+    expect((await promptState(e.t.db, userId)).waiting).toMatchObject([{ choice: true }]);
+    expect(permissionDataOf(pushedChoice)).toMatchObject({ input: '1', choice: '1' });
+
+    await e.t.db.update(permissionRequests).set({ status: 'answered', answeredBy: 'button', optionId: 'o2', answerText: '구글', answeredAt: new Date() }).where(eq(permissionRequests.id, request!.id));
+    await e.redis.publish(permissionChannel(taskId), 'x');
+    await done;
+
+    expect((await taskRow(taskId)).status).toBe('succeeded');
+    expect(await everApproved(e.t.db, taskId)).toBe(false);
+    expect(await purchaseApproval(e.t.db, taskId)).toBeNull();
+    expect(await requestCount(e.t.db, taskId, 'permission')).toBe(0);
+  });
+
+  it('고르기 카드가 함께 떠 있어도 결제 카드의 승인 안전장치는 느슨해지지 않는다', () => {
+    const pay = { requestId: 'p', title: '컵 결제', options: [{ id: 'o1', label: '결제하기' }, { id: 'o2', label: '그만두기', declines: true }] };
+    const choice = { requestId: 'c', title: 'shop.example 로그인 방법', choice: true, options: [{ id: 'o1', label: '구글' }] };
+    for (const text of ['응', '구글', '구글로 해 줘', '전부 구글로 해']) {
+      expect(canApprove(text, pay, [pay, choice], false), text).toBe(false);
+    }
+  });
+});
+
 describe('입력 대기', () => {
   it('request_login: 입력 카드를 띄우고 기다리다가, 저장하면 결과를 받아 비밀번호를 넣고 마친다', async () => {
     const { userId, itemId } = await userWithItem();
@@ -111,6 +151,8 @@ describe('입력 대기', () => {
     expect(waiting.task.currentLabel).toBe('입력을 기다리는 중');
     expect(waiting.input!.state).toMatchObject({ form: 'login', site: 'shop.example', status: 'open' });
     expect(computer.screen.mark().screenshotBlocked).toBe(true);
+    const said = await e.t.db.select({ body: messages.body }).from(messages).where(eq(messages.clientId, `vault-ask:${taskId}:shop.example`));
+    expect(said).toEqual([{ body: { text: 'shop.example 로그인 정보를 넣어 주세요.', system: true } }]);
     expect((await promptState(e.t.db, userId)).waiting).toMatchObject([{ title: 'shop.example 로그인', input: true }]);
 
     await complete(request!.id, 'saved', itemId);

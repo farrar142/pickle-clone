@@ -54,9 +54,9 @@ export function vaultToolSet(): ToolSet {
     [REQUEST_ACCESS]: requestAccessDefinition(),
     [REQUEST_CARD]: requestCardDefinition(),
     [CHOOSE_LOGIN_METHOD]: tool({
-      description: '지금 열린 로그인 화면에 로그인 방법이 여럿이고, 저장한 로그인이 없고, 사용자가 어떤 방법으로 할지 말하지 않았을 때 방법을 고르는 카드를 띄우고 답을 기다린다. 버튼은 적은 방법과 「그만두기」다. 사용자가 이미 방법을 말했으면(「구글로 로그인해 줘」) 부르지 않는다. 고른 것은 로그인 방법일 뿐 결제·전송 같은 어떤 동작의 허락도 아니다. 다른 도구와 함께 부르지 않는다.',
+      description: '지금 열린 로그인 화면에 로그인 방법이 여럿이고, 저장한 로그인이 없고, 사용자가 어떤 방법으로 할지 말하지 않았을 때 방법을 고르는 카드를 띄우고 답을 기다린다. 버튼은 적은 방법과 「그만두기」다. 사용자가 이미 방법을 말했으면(「구글로 로그인해 줘」) 부르지 않는다. methods 에는 로그인하는 방법(계정·인증 수단)만 적는다. 「아이디 찾기」「비밀번호 찾기」「회원가입」은 방법이 아니다. 방법이 하나뿐이면 부르지 않는다. 방법이 셋 이상이면 아이디·비밀번호(이메일) 로그인이 있을 때 그것을 하나로 넣고, 버튼에 못 담은 방법 이름은 others 에 적어 카드에 보이고 채팅으로 고를 수 있게 한다. 카드가 묻는 말은 되풀이하지 않는다. 고른 것은 로그인 방법일 뿐 결제·전송 같은 어떤 동작의 허락도 아니다. 다른 도구와 함께 부르지 않는다.',
       inputSchema: obj(
-        { methods: { type: 'array', description: '화면에 있는 방법 가운데 1~2개의 버튼 이름(24자 이내, 서로 다르게). 「그만두기」는 적지 않는다', items: { type: 'string' } } },
+        { methods: { type: 'array', description: '화면에 있는 방법 가운데 1~2개의 버튼 이름(24자 이내, 서로 다르게). 「그만두기」는 적지 않는다', items: { type: 'string' } }, others: { type: 'array', description: '버튼에 못 담은 화면의 다른 방법 이름', items: { type: 'string' } } },
         ['methods'],
       ),
     }),
@@ -190,6 +190,7 @@ export const VAULT_GUIDES: readonly string[] = [
   '결제할 카드가 없으면 request_card, 저장되지 않은 비밀 값은 request_secret, 화면이 인증번호를 물으면 request_code 를 부른다. 2단계 인증 키가 있는 로그인의 인증번호는 묻지 않고 vault_fill 의 totp 로 넣는다.',
   '사용자가 채팅에 비밀번호를 적어 보냈으면 그 값은 쓰지 않고 로그인 카드를 띄운다.',
   '로그인 방법이 여럿이고(아이디 로그인과 다른 계정 로그인 등) 저장한 로그인이 없고 사용자가 방법을 말하지 않았을 때만 choose_login_method 로 고르게 한다. 방법을 이미 말했으면 묻지 않고 그 방법으로 간다. 고른 것은 허락이 아니라서, 허락이 필요한 동작 앞에서는 따로 ask_permission 을 부른다.',
+  '사용자가 아이디를 모른다·생각 안 난다고 하면, 다른 로그인 방법이 있으면 choose_login_method 로 고르게 하고, 없으면 사이트의 「아이디 찾기」로 확인하는 길을 알려 준다. 사람만 할 수 있는 본인 인증이면 request_takeover 로 넘긴다. 전화번호나 인증번호를 채팅으로 받지 않는다.',
   '로그인이나 본인 확인에 막혀 맡은 일을 하지 못하고 끝내면 end_declined 를 부른 뒤 끝맺는다.',
   ...COMMON_GUIDES,
   '카드를 넣으며 결제할 때는 ask_permission 을 먼저 부르지 않고, 첫 vault_fill 에 purchase 로 사려는 것과 금액을 담는다. 구매 허락이 아직 없다는 답이 오면 ask_permission 을 부른다.',

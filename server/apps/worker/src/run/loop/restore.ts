@@ -34,7 +34,7 @@ export function restoreEarly(d: Desk, s: State): void {
     s.changedAt ??= d.request?.createdAt ?? d.now();
     s.permitted ||= moved?.flags.permitted === true;
   }
-  s.permitted ||= d.request?.kind === 'permission' && !mcpPinOf(d.request);
+  s.permitted ||= d.request?.kind === 'permission' && !d.request.choice && !mcpPinOf(d.request);
   s.freeAnswer = d.request?.answeredBy === 'chat' && !d.request.optionId;
 }
 

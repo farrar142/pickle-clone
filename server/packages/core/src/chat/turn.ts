@@ -112,6 +112,7 @@ import { asksList, unaskedList } from './scheduledList.js';
 import { ACTIVE_STATUSES, transitionTask } from '../task/taskState.js';
 import type { Handoff } from '../task/handoff.js';
 import { INPUT_WAITING_LABEL, vaultSecrets } from '../purchase/vaultInput.js';
+import { CHOICE_WAITING_LABEL } from '../task/permission.js';
 import { historyMarks, joinMarks, markColumns, NO_MARKS, type Marks } from '../base/marks.js';
 import { kstStamp, taskFailedText, taskRecordText, permissionRecordText, vaultRecordText, TARGETS_KEPT_TEXT, TASK_STATUS_TEXT } from '../base/texts.js';
 import { saidWithAttachments } from './attachments.js';
@@ -926,7 +927,7 @@ export async function activeTasks(deps: ChatDeps, userId: string): Promise<Array
     ...(told.has(r.id) ? { told: told.get(r.id) } : {}),
     title: r.title ?? '작업',
     // 그만두라고 전한 일은 아직 안 닫혔어도 「준비하는 중」이 아니다(#306).
-    step: r.peerErrandId ? peerStatusText(r.status, r.state as TaskCardState | null) : r.interrupt?.kind === 'cancel' ? '그만두는 중' : r.status === 'running' ? ((r.state as TaskCardState | null)?.currentLabel ?? null) : r.status === 'awaiting_permission' ? ((r.state as TaskCardState | null)?.currentLabel === INPUT_WAITING_LABEL ? '입력 대기' : TASK_STATUS_TEXT.awaiting_permission!) : '준비하는 중',
+    step: r.peerErrandId ? peerStatusText(r.status, r.state as TaskCardState | null) : r.interrupt?.kind === 'cancel' ? '그만두는 중' : r.status === 'running' ? ((r.state as TaskCardState | null)?.currentLabel ?? null) : r.status === 'awaiting_permission' ? ((r.state as TaskCardState | null)?.currentLabel === INPUT_WAITING_LABEL ? '입력 대기' : (r.state as TaskCardState | null)?.currentLabel === CHOICE_WAITING_LABEL ? '선택 대기' : TASK_STATUS_TEXT.awaiting_permission!) : '준비하는 중',
   }));
 }
 

@@ -1,9 +1,9 @@
 /** 입력 대기(셋째 조각 명세 §8): 입력 카드를 띄우고, 답을 원래 도구의 결과 글로 옮긴다. */
 import { and, asc, desc, eq, inArray } from 'drizzle-orm';
 import type { Redis } from 'ioredis';
-import { REQUEST_ACCESS, REQUEST_CARD, REQUEST_CODE, REQUEST_LOGIN, REQUEST_SECRET, VAULT_FILL, type VaultSecret } from '@pickle/agent';
+import { REQUEST_ACCESS, REQUEST_CARD, REQUEST_CODE, REQUEST_LOGIN, REQUEST_SECRET, SYSTEM_BODY_FLAG, VAULT_FILL, type VaultSecret } from '@pickle/agent';
 import { permissionRequests, taskSteps, tasks, vaultCardSites, vaultItems, vaultKeys, type Db } from '@pickle/db';
-import { announcePermissionAnswer, applyVaultAnswerTx, createVaultCardTx } from '@pickle/events';
+import { announcePermissionAnswer, applyVaultAnswerTx, createVaultCardTx, postMessageTx } from '@pickle/events';
 import { VAULT_LIMITS, VaultError, type SecretVault, type VaultAskReason, type VaultCardState, type VaultForm, type VaultRequestData } from '@pickle/vault';
 import { approvalText, purchaseApproval } from './purchase.js';
 import { openWait, requestCount, tooManyWaiting, type Opened, type PermissionLimits, type WaitInput } from '../task/permission.js';
@@ -46,6 +46,8 @@ export interface InputRequest {
   reason?: VaultAskReason;
   username?: string;
   channel?: VaultCardState['channel'];
+  /** 입력 틀이 든 맨 위 문서의 호스트. `site` 와 다를 때만 카드에 싣는다. */
+  topHost?: string;
 }
 
 export function inputTitle(a: Pick<InputRequest, 'form' | 'site' | 'label'>): string {
@@ -79,15 +81,20 @@ export async function askInput(deps: { db: Db; redis: Redis }, limits: Permissio
   if ((await requestCount(deps.db, a.taskId, 'vault')) >= VAULT_LIMITS.inputRequestsPerTask) return { error: inputTaskLimitText(VAULT_LIMITS.inputRequestsPerTask), reason: 'task_limit' };
   if (await tooManyWaiting(deps.db, a.userId, limits.maxWaiting)) return { error: inputWaitingLimitText(limits.maxWaiting), reason: 'waiting_limit' };
 
-  const { form, site, label = null, once = false, itemId, recordId, chain, cardLast4, purchase, reason, username, channel } = a.request;
+  const { form, site, label = null, once = false, itemId, recordId, chain, cardLast4, purchase, reason, username, channel, topHost } = a.request;
   const title = inputTitle({ form, site, label });
   const cardSite = form === 'card_site' ? { recordId, chain, purchase: purchase ?? null } : {};
   const vault: VaultRequestData = { form, site, label, once, result: null, ...(itemId ? { itemId } : {}), ...cardSite };
   return openWait(deps, limits, a, {
     request: { kind: 'vault', vault, emoji: '🔐', title, rows: [], options: [STOP_OPTION] },
-    createCard: (tx, requestId) => {
-      const state: VaultCardState = { requestId, taskCardId: a.taskCardId, form, site, label, once, status: 'open', doneText: null, ...(cardLast4 ? { cardLast4 } : {}), ...(reason ? { reason } : {}), ...(username ? { username } : {}), ...(channel ? { channel } : {}), ...cardSite };
-      return createVaultCardTx(tx, { userId: a.userId, taskId: a.taskId, requestId, state });
+    createCard: async (tx, requestId) => {
+      const state: VaultCardState = { requestId, taskCardId: a.taskCardId, form, site, label, once, status: 'open', doneText: null, ...(cardLast4 ? { cardLast4 } : {}), ...(reason ? { reason } : {}), ...(username ? { username } : {}), ...(channel ? { channel } : {}), ...(topHost && topHost !== site ? { topHost } : {}), ...cardSite };
+      // 로그인 카드만 뜨면 왜 뜬 것인지 읽히지 않는다: 그 앞에 한 줄을 둔다. 다시 묻는 카드에는 붙이지 않는다.
+      const said = form === 'login' && reason !== 'wrong_password'
+        ? await postMessageTx(tx, { userId: a.userId, role: 'pickle', kind: 'text', body: { text: `${site} 로그인 정보를 넣어 주세요.`, [SYSTEM_BODY_FLAG]: true }, clientId: `vault-ask:${a.taskId}:${site}` })
+        : null;
+      const created = await createVaultCardTx(tx, { userId: a.userId, taskId: a.taskId, requestId, state });
+      return { card: created.card, envs: [...(said?.env ? [said.env] : []), ...created.envs] };
     },
     // 확인 카드를 여쭌 것은 값을 넣은 것이 아니다: 「이미 한 일」에 들지 않는 이름으로 남긴다.
     step: { tool: form === 'card_site' ? 'vault_confirm' : toolOfForm(form), label: stepLabelOf(a.request), input: {} },
@@ -191,6 +198,7 @@ export async function inputResultText(db: Db, userId: string, requestId: string,
   const data = r.vault as VaultRequestData;
   const forgot = 'forgot — 사용자가 비밀번호를 모른다고 답했다. 로그인 카드를 다시 띄우지 말고, 로그인 없이 할 수 있는 만큼 하고 비밀번호를 찾거나 바꾸는 길을 알려 준다. 「나의 피클」에는 새 로그인을 더하는 단추가 없으니 거기서 저장하라고 하지 않고, 비밀번호를 알게 되면 다시 시켜 달라고(그러면 로그인 카드가 뜬다고) 말한다.';
   // 채팅으로 모른다고 한 것도 단추를 누른 것과 같다.
+  if (data.result === 'forgot' && data.what === 'username') return 'forgot — 사용자가 아이디를 모른다고 답했다. 로그인 카드를 다시 띄우지 말고, 로그인 없이 할 수 있는 만큼 하고 사이트의 「아이디 찾기」로 확인하는 길을 알려 준다. 「나의 피클」에는 새 로그인을 더하는 단추가 없으니 거기서 저장하라고 하지 않고, 아이디를 알게 되면 다시 시켜 달라고 말한다.';
   if (data.result === 'forgot') return forgot;
   if (data.form === 'card_site' && data.result === 'dismissed') return `dismissed — ${CARD_REJECTED_TEXT}`;
   if (r.answeredBy === 'chat') return `dismissed — 사용자가 채팅으로 「${r.answerText}」라고 말해 카드를 닫았다. 저장하거나 켜지 않았다. 그만두라는 말이면 더 하지 않고, 바꾸는 말이면 바꾼 대로 한다.`;
