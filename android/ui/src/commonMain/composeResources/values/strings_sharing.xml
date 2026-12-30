@@ -5,4 +5,5 @@
     <string name="sharing_wider">%1$d명에게 더 많이 알려 줘요</string>
     <string name="sharing_defaults">기본 공개 범위</string>
     <string name="sharing_default_invite">초대로 이어진 사람</string>
+    <string name="sharing_default_phonebook">주소록에서 온 사람</string>
 </resources>

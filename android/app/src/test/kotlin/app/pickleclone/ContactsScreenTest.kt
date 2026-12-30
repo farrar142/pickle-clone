@@ -38,6 +38,7 @@ import app.pickleclone.protocol.ErrandProposal
 import app.pickleclone.protocol.ErrandSummary
 import app.pickleclone.protocol.Fact
 import app.pickleclone.protocol.NeverItem
+import app.pickleclone.protocol.PhonebookAsk
 import app.pickleclone.protocol.SharingDefaults
 import app.pickleclone.ui.ChatHomeScreen
 import app.pickleclone.ui.peer.ContactsUi
@@ -67,7 +68,8 @@ internal class FakeContacts(var list: List<Contact> = emptyList(), val missing: 
     override suspend fun inviteLinks() = read(InviteLinks(listOf(InviteLink("i1", "active", "2026-12-30T00:00:00Z")), 4, inviteBlocked))
     override suspend fun revokeInviteLink(id: String) = done("revoke $id")
     override suspend fun lookup(contactId: String) = lookupResult
-    override suspend fun contacts() = read(Contacts(list))
+    var asks = emptyList<PhonebookAsk>()
+    override suspend fun contacts() = read(Contacts(list, asks = asks))
     override suspend fun add(contactId: String) = done("add $contactId")
     override suspend fun update(id: String, level: String?, note: String?, alias: String?, muted: Boolean?): ApiResult<Unit> {
         if (updateFails) return ApiResult.Failure(500, null)
@@ -95,7 +97,11 @@ internal class FakeContacts(var list: List<Contact> = emptyList(), val missing: 
         list = list.map { if (it.id in ids) it.copy(level = level) else it }
         return done("move " + ids.joinToString(",") + " $level")
     }
-    override suspend fun sharingDefaults() = read(SharingDefaults(inviteLevel))
+    var phonebookLevel = "stranger"
+    override suspend fun sharingDefaults() = read(SharingDefaults(inviteLevel, phonebookLevel))
+    override suspend fun setPhonebookLevel(level: String) = ApiResult.Ok(SharingDefaults(inviteLevel, level)).also { phonebookLevel = level; calls += "phonebook level $level" }
+    override suspend fun unlink(id: String) = done("unlink $id").also { list = list.filterNot { it.id == id } }
+    override suspend fun answerAsk(id: String, accept: Boolean) = done("ask $id $accept").also { asks = asks.filterNot { it.id == id } }
     override suspend fun setInviteLevel(level: String) = ApiResult.Ok(SharingDefaults(level)).also { inviteLevel = level; calls += "invite level $level" }
 }
 

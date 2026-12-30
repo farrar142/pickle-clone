@@ -34,15 +34,34 @@ data class InviteLinks(val items: List<InviteLink>, val remaining: Int, val bloc
 @Serializable
 data class ContactLookup(val pickleName: String, val ownerName: String)
 
+/** 연락처에 이어진 주소록 항목(명세 17 §7). 여러 항목은 번호를 합친 하나다. */
 @Serializable
-data class Contact(val id: String, val alias: String, val level: String, val note: String = "", val muted: Boolean = false)
+data class LinkedPhonebook(val name: String, val numbers: List<PhonebookNumber> = emptyList(), val entryIds: List<String> = emptyList())
 
 @Serializable
-data class Contacts(val contacts: List<Contact>, val inboxCount: Int = 0)
+data class Contact(
+    val id: String,
+    val alias: String,
+    val level: String,
+    val note: String = "",
+    val muted: Boolean = false,
+    val fromPhonebook: Boolean = false,
+    val phonebook: LinkedPhonebook? = null,
+) {
+    /** 화면에 보이는 이름. */
+    val shownName: String get() = phonebook?.name ?: alias
+}
+
+/** 확인받는 연결(명세 17 §5). [kind] 는 `other_account`·`seen_before`. */
+@Serializable
+data class PhonebookAsk(val id: String, val name: String, val kind: String)
+
+@Serializable
+data class Contacts(val contacts: List<Contact>, val inboxCount: Int = 0, val asks: List<PhonebookAsk> = emptyList())
 
 /** 새 연락처의 기본 공개 범위(명세 16 §8). */
 @Serializable
-data class SharingDefaults(val invite: String)
+data class SharingDefaults(val invite: String, val phonebook: String? = null)
 
 @Serializable
 data class BlockedPerson(val id: String, val name: String)
@@ -151,6 +170,13 @@ interface ContactsService {
     suspend fun move(ids: List<String>, level: String): ApiResult<Unit>
     suspend fun sharingDefaults(): ApiResult<SharingDefaults>
     suspend fun setInviteLevel(level: String): ApiResult<SharingDefaults>
+
+    /** 「주소록에서 온 사람」의 기본 공개 범위. */
+    suspend fun setPhonebookLevel(level: String): ApiResult<SharingDefaults>
+
+    /** 「이 사람이 아니에요」: 연락처만 지우고 주소록의 번호는 남긴다. */
+    suspend fun unlink(id: String): ApiResult<Unit>
+    suspend fun answerAsk(id: String, accept: Boolean): ApiResult<Unit>
     suspend fun deleteFact(id: String): ApiResult<Unit>
 }
 
@@ -191,6 +217,13 @@ class ContactsApi(
 
     override suspend fun setInviteLevel(level: String) =
         call("PATCH", "v1/contacts/defaults", body("invite" to level)) { decode(SharingDefaults.serializer(), it) }
+
+    override suspend fun setPhonebookLevel(level: String) =
+        call("PATCH", "v1/contacts/defaults", body("phonebook" to level)) { decode(SharingDefaults.serializer(), it) }
+
+    override suspend fun unlink(id: String) = call("POST", "v1/contacts/$id/unlink", JsonObject(emptyMap())) { }
+
+    override suspend fun answerAsk(id: String, accept: Boolean) = call("POST", "v1/phonebook/links/$id", body("accept" to accept)) { }
 
     override suspend fun block(contact: String) = call("POST", "v1/blocks", body("contact" to contact)) { }
 

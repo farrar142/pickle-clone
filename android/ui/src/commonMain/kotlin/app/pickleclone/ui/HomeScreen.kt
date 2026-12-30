@@ -1,5 +1,9 @@
 package app.pickleclone.ui
 
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import kotlinx.coroutines.launch
 import app.pickleclone.designsystem.OverlayScreen
 import app.pickleclone.ui.call.PhoneVerifyHost
 import app.pickleclone.ui.call.rememberPhoneIdentity
@@ -216,6 +220,12 @@ fun ChatHomeScreen(
     val accountProfile = LocalAccountProfile.current != null
     val reports = LocalReports.current
     val phoneServed = rememberPhoneIdentity(LocalProactive.current.server, state.helloCount) == true
+    // 연결해 둔 휴대폰은 앱을 열 때 달라진 주소록을 올린다(명세 17 §6).
+    val phonebook = contactsUi?.phonebook?.takeIf { phoneServed }
+    if (phonebook != null) {
+        val scope = rememberCoroutineScope()
+        LifecycleEventEffect(Lifecycle.Event.ON_START) { scope.launch { phonebook.sync.reopen() } }
+    }
     val screens = buildSet {
         add(AppScreen.Archive)
         if (LocalContacts.current != null) addAll(listOf(AppScreen.Contacts, AppScreen.ContactAdd, AppScreen.Invite, AppScreen.Contact, AppScreen.Sharing))
@@ -228,6 +238,7 @@ fun ChatHomeScreen(
         if (talks != null) add(AppScreen.Conversations)
         if (reports != null) add(AppScreen.Report)
         if (phoneServed) add(AppScreen.Phone)
+        if (phonebook != null) add(AppScreen.Phonebook)
     }
     val openScreen: (AppScreen, String?) -> Unit = { screen, contactId ->
         when (screen) {
@@ -265,6 +276,10 @@ fun ChatHomeScreen(
             }
             AppScreen.Phone -> {
                 myStart = MY_PHONE_PAGE
+                tab = MainTab.My
+            }
+            AppScreen.Phonebook -> {
+                myStart = MY_PHONEBOOK_PAGE
                 tab = MainTab.My
             }
             AppScreen.Feedback -> feedbackEmail?.let { runCatching { uris.openUri(feedbackUri(it)) } }

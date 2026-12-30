@@ -5,4 +5,5 @@
     <string name="sharing_wider">%1$d people get to know more</string>
     <string name="sharing_defaults">Default sharing scope</string>
     <string name="sharing_default_invite">People connected by invite</string>
+    <string name="sharing_default_phonebook">People from your address book</string>
 </resources>

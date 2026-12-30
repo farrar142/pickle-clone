@@ -1,5 +1,8 @@
 package app.pickleclone.ui.basics
 
+import app.pickleclone.ui.call.rememberPhoneIdentity
+import app.pickleclone.ui.proactive.LocalProactive
+import app.pickleclone.ui.resources.sharing_default_phonebook
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -66,6 +69,9 @@ private fun SharingList(ui: ContactsUi, list: Contacts, reload: () -> Unit) {
     var choosing by remember { mutableStateOf(false) }
     var widening by remember { mutableStateOf<String?>(null) }
     var choosingDefault by remember { mutableStateOf(false) }
+    var choosingPhonebook by remember { mutableStateOf(false) }
+    // 번호 인증을 켠 서버만 「주소록에서 온 사람」의 기본값이 쓰인다(명세 17 §7).
+    val identity = rememberPhoneIdentity(LocalProactive.current.server) == true
     var failed by remember { mutableStateOf<StringResource?>(null) }
     var busy by remember { mutableStateOf(false) }
     val wide = Modifier.fillMaxWidth().padding(horizontal = PickleTheme.spacing.screenHorizontal)
@@ -99,6 +105,15 @@ private fun SharingList(ui: ContactsUi, list: Contacts, reload: () -> Unit) {
             PickleButton(stringResource(Res.string.sharing_move), { picking = true }, wide, ButtonKind.Outline)
         }
         failed?.let { ListRow(stringResource(it)) }
+        val imported = list.contacts.filter { it.fromPhonebook }.map { it.id }.toSet()
+        if (picking && imported.isNotEmpty()) {
+            val on = picked.containsAll(imported)
+            ListRow(
+                stringResource(Res.string.sharing_default_phonebook),
+                Modifier.toggleable(on, role = Role.Checkbox) { picked = if (on) picked - imported else picked + imported },
+                leading = { Checkbox(checked = on, onCheckedChange = null) },
+            )
+        }
         for ((level, label) in CONTACT_LEVELS) {
             val members = list.contacts.filter { it.level == level }
             SectionTitle(stringResource(Res.string.sharing_group, stringResource(label), members.size))
@@ -106,12 +121,12 @@ private fun SharingList(ui: ContactsUi, list: Contacts, reload: () -> Unit) {
                 if (picking) {
                     val on = c.id in picked
                     ListRow(
-                        c.alias,
+                        c.shownName,
                         Modifier.toggleable(on, role = Role.Checkbox) { picked = if (on) picked - c.id else picked + c.id },
                         leading = { Checkbox(checked = on, onCheckedChange = null) },
                     )
                 } else {
-                    ListRow(c.alias)
+                    ListRow(c.shownName)
                 }
             }
         }
@@ -122,6 +137,14 @@ private fun SharingList(ui: ContactsUi, list: Contacts, reload: () -> Unit) {
                 detail = stringResource(levelLabel(now.invite)),
                 onClick = { choosingDefault = true },
             )
+            val phonebook = now.phonebook
+            if (identity && phonebook != null) {
+                ListRow(
+                    stringResource(Res.string.sharing_default_phonebook),
+                    detail = stringResource(levelLabel(phonebook)),
+                    onClick = { choosingPhonebook = true },
+                )
+            }
         }
     }
 
@@ -144,6 +167,12 @@ private fun SharingList(ui: ContactsUi, list: Contacts, reload: () -> Unit) {
         LevelDialog(stringResource(Res.string.sharing_default_invite), defaults.value?.invite, { choosingDefault = false }) { level ->
             choosingDefault = false
             save({ ui.service.setInviteLevel(level) }) { defaults.reload() }
+        }
+    }
+    if (choosingPhonebook) {
+        LevelDialog(stringResource(Res.string.sharing_default_phonebook), defaults.value?.phonebook, { choosingPhonebook = false }) { level ->
+            choosingPhonebook = false
+            save({ ui.service.setPhonebookLevel(level) }) { defaults.reload() }
         }
     }
 }

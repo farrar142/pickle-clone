@@ -19,6 +19,7 @@ import kotlinx.coroutines.withContext
 
 private const val CONSENTED = "consented"
 private const val SAW_ACCESS = "saw_access"
+private const val SYNCED = "synced"
 
 /** 안드로이드 주소록. 이름과 번호만 읽는다. */
 class AndroidPhonebook(private val context: Context) : PhonebookPlatform {
@@ -31,6 +32,10 @@ class AndroidPhonebook(private val context: Context) : PhonebookPlatform {
     override var sawAccess: Boolean
         get() = prefs.getBoolean(SAW_ACCESS, false)
         set(value) = prefs.edit().putBoolean(SAW_ACCESS, value).apply()
+
+    override var synced: String?
+        get() = prefs.getString(SYNCED, null)
+        set(value) = prefs.edit().putString(SYNCED, value).apply()
 
     override fun access() =
         if (context.checkSelfPermission(Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED) PhonebookAccess.Granted else PhonebookAccess.None
