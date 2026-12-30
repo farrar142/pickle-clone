@@ -1,5 +1,6 @@
 package app.pickleclone.protocol
 
+import app.pickleclone.ui.uiLanguage
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
@@ -50,6 +51,19 @@ class HttpContractTest {
     @Test
     fun 다시_붙기_간격() {
         assertEquals(listOf(1000L, 2000L, 4000L, 8000L, 15_000L, 15_000L), (1..6).map(::reconnectDelayMillis))
+    }
+
+    @Test
+    fun 요청마다_화면_언어를_싣는다() = runBlocking {
+        server.handle = { call, _ -> call.json(me) }
+        val api = PickleApi(server.url, pickleHttpClient { "Asia/Seoul" })
+        try {
+            uiLanguage = "ja"
+            api.me("t")
+            assertEquals("ja", server.next().header("Accept-Language"))
+        } finally {
+            uiLanguage = "ko"
+        }
     }
 
     @Test

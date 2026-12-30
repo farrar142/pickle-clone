@@ -2,8 +2,9 @@ import { randomUUID } from 'node:crypto';
 import { and, asc, eq, isNull, sql } from 'drizzle-orm';
 import type { Redis } from 'ioredis';
 import { appendEvent, cards, messages, type Db, type DbExecutor } from '@pickle/db';
-import { PERMISSION_CARD_REF, TAKEOVER_CARD_REF, TASK_CARD_REF, VAULT_CARD_REF, type PatchOp } from '@pickle/protocol';
+import { PERMISSION_CARD_REF, TAKEOVER_CARD_REF, TASK_CARD_REF, VAULT_CARD_REF, localizeDeep, type PatchOp } from '@pickle/protocol';
 import { publishEnvelope, type Envelope } from './bus.js';
+import { userLocale } from './locale.js';
 import { toWireMessage } from './messages.js';
 
 /** 답을 받은 작업 카드의 현재 단계 글. */
@@ -85,11 +86,12 @@ export async function insertCard(
   ),
 ): Promise<{ card: CreatedCard; envs: Envelope[] }> {
   const cardId = randomUUID();
+  const state = localizeDeep(await userLocale(tx, o.userId), o.state);
   const [row] = await tx.insert(messages).values({ userId: o.userId, role: 'pickle', kind: 'card', body: { cardId, bundleRef: o.bundleRef } }).returning();
   const m = await appendEvent(tx, o.userId, 'message.created', (seq) => ({ message: toWireMessage({ ...row!, seq }) }));
   await tx.update(messages).set({ seq: m.seq }).where(eq(messages.id, row!.id));
-  const c = await appendEvent(tx, o.userId, 'card.created', { cardId, messageId: row!.id, bundleRef: o.bundleRef, state: o.state });
-  await tx.insert(cards).values({ id: cardId, userId: o.userId, taskId: o.taskId ?? null, peerErrandId: o.peerErrandId ?? null, actionId: o.actionId ?? null, briefingRunId: o.briefingRunId ?? null, messageId: row!.id, bundleRef: o.bundleRef, state: o.state, eventSeq: c.seq, requestId: o.requestId ?? null });
+  const c = await appendEvent(tx, o.userId, 'card.created', { cardId, messageId: row!.id, bundleRef: o.bundleRef, state });
+  await tx.insert(cards).values({ id: cardId, userId: o.userId, taskId: o.taskId ?? null, peerErrandId: o.peerErrandId ?? null, actionId: o.actionId ?? null, briefingRunId: o.briefingRunId ?? null, messageId: row!.id, bundleRef: o.bundleRef, state, eventSeq: c.seq, requestId: o.requestId ?? null });
   const env = (ev: typeof m): Envelope => ({ id: ev.seq, type: ev.type, ts: ev.createdAt.toISOString(), payload: ev.payload });
   return { card: { cardId, messageId: row!.id, eventSeq: c.seq }, envs: [env(m), env(c)] };
 }
@@ -130,8 +132,10 @@ export async function patchCardTx(tx: DbExecutor, o: { userId: string; cardId: s
   return tx.transaction(async (t) => {
     const [c] = await t.select().from(cards).where(eq(cards.id, o.cardId)).for('update').limit(1);
     if (!c) throw new Error(`카드가 없다: ${o.cardId}`);
-    const state = applyOps(c.state, o.ops);
-    const ev = await appendEvent(t, o.userId, 'card.patch', { cardId: o.cardId, ops: o.ops });
+    const locale = await userLocale(t, o.userId);
+    const ops = o.ops.map((op) => ('value' in op ? { ...op, value: localizeDeep(locale, op.value) } : op));
+    const state = applyOps(c.state, ops);
+    const ev = await appendEvent(t, o.userId, 'card.patch', { cardId: o.cardId, ops });
     await t.update(cards).set({ state, eventSeq: ev.seq }).where(eq(cards.id, o.cardId));
     return { seq: ev.seq, env: { id: ev.seq, type: ev.type, ts: ev.createdAt.toISOString(), payload: ev.payload } as Envelope };
   });

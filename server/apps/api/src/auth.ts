@@ -1,8 +1,8 @@
 import { wasDeleted } from '@pickle/events';
-import { ACCOUNT_DELETED } from '@pickle/protocol';
+import { ACCOUNT_DELETED, localeOf } from '@pickle/protocol';
 import { and, eq, gt, isNull } from 'drizzle-orm';
 import type { FastifyReply, FastifyRequest } from 'fastify';
-import { sessions } from '@pickle/db';
+import { sessions, users } from '@pickle/db';
 import type { AppContext } from './app.js';
 import { ApiError, sendError } from './http.js';
 import { verifyAccessToken } from './session.js';
@@ -28,8 +28,9 @@ export async function authenticate(ctx: AppContext, req: FastifyRequest): Promis
   const check = await verifyAccessToken(ctx.config, m[1]!, ctx.now());
   if (!check.ok) throw new ApiError(401, check.reason === 'expired' ? 'token_expired' : 'unauthorized', '로그인이 필요해요.');
   const [s] = await ctx.db
-    .select({ id: sessions.id })
+    .select({ id: sessions.id, locale: users.locale })
     .from(sessions)
+    .innerJoin(users, eq(users.id, sessions.userId))
     .where(and(eq(sessions.id, check.sessionId), eq(sessions.userId, check.userId), isNull(sessions.revokedAt), gt(sessions.expiresAt, new Date(ctx.now()))))
     .limit(1);
   if (!s) {
@@ -37,6 +38,9 @@ export async function authenticate(ctx: AppContext, req: FastifyRequest): Promis
     if (await wasDeleted(ctx.db, check.userId)) throw new ApiError(401, ACCOUNT_DELETED, '지운 계정이에요.');
     throw new ApiError(401, 'unauthorized', '로그인이 필요해요.');
   }
+  // 헤더를 보내지 않는 옛 앱은 저장한 값을 그대로 둔다(명세 16 §10).
+  const language = req.headers['accept-language'];
+  if (language && localeOf(language) !== s.locale) await ctx.db.update(users).set({ locale: localeOf(language) }).where(eq(users.id, check.userId));
   return { userId: check.userId, sessionId: check.sessionId, expiresAtMs: check.expiresAtMs };
 }
 

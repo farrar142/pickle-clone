@@ -1,0 +1,42 @@
+import { postMessage } from '@pickle/events';
+import { eq } from 'drizzle-orm';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { users } from '@pickle/db';
+import { bearer, createHarness, newSession, type Harness } from './helpers.js';
+
+/** 서버가 만드는 글의 언어(명세 16 §10). */
+describe('Accept-Language', () => {
+  let h: Harness;
+  beforeAll(async () => {
+    h = await createHarness();
+  });
+  afterAll(() => h.close());
+
+  it('알려 준 언어를 저장하고, 새 말풍선만 그 언어로 만든다', async () => {
+    const s = await newSession(h);
+    const [u] = await h.t.db.select({ id: users.id }).from(users);
+    const say = (clientId: string) => postMessage(h.t.db, h.redis, { userId: u!.id, role: 'pickle', kind: 'text', body: { text: '통화 종료' }, clientId });
+    const texts = async (language?: string) => {
+      const res = await h.app.inject({ method: 'GET', url: '/v1/messages', headers: { ...bearer(s), ...(language ? { 'accept-language': language } : {}) } });
+      return (res.json() as { messages: Array<{ body: { text?: string } }> }).messages.map((m) => m.body.text);
+    };
+    await say('a');
+    await texts('en-US');
+    await say('b');
+    // 헤더가 없는 옛 앱의 요청은 저장한 언어를 지우지 않는다.
+    await texts();
+    await say('c');
+    const after = await texts('ja');
+    expect(after.filter((t) => t === '통화 종료' || t === 'Call ended')).toEqual(['통화 종료', 'Call ended', 'Call ended']);
+    expect((await h.t.db.select({ locale: users.locale }).from(users).where(eq(users.id, u!.id)))[0]!.locale).toBe('ja');
+  });
+
+  it('오류와 카드 번들을 요청의 언어로 낸다', async () => {
+    const error = await h.app.inject({ method: 'GET', url: '/v1/messages', headers: { 'accept-language': 'en' } });
+    expect(error.json()).toEqual({ error: { code: 'unauthorized', message: 'You need to sign in.' } });
+    const ko = await h.app.inject({ method: 'GET', url: '/v1/bundles/task-card@5' });
+    const en = await h.app.inject({ method: 'GET', url: '/v1/bundles/task-card@5', headers: { 'accept-language': 'en' } });
+    expect(en.headers.etag).not.toBe(ko.headers.etag);
+    expect(en.body).not.toMatch(/[가-힣]/);
+  });
+});

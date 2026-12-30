@@ -4,7 +4,7 @@ import type { FastifyInstance } from 'fastify';
 import type { WebSocket } from 'ws';
 import { events, messages, sessions, users } from '@pickle/db';
 import { answerOffer, changeAutonomyTx, clearPending, currentStatus, markPending, postMessage, publishEnvelope, touchCalendarDevice, waitNonePending, wasDeleted, type Envelope, type OfferChoice } from '@pickle/events';
-import { ACCOUNT_DELETED, AUTONOMY_OPTIONS, isValidWireMessage, type AutonomyLevel, type ChoiceBody, dictatedSpans } from '@pickle/protocol';
+import { ACCOUNT_DELETED, AUTONOMY_OPTIONS, isValidWireMessage, type AutonomyLevel, type ChoiceBody, dictatedSpans, localeOf, localizeDeep } from '@pickle/protocol';
 import type { AppContext } from '../app.js';
 import { requireAuth } from '../auth.js';
 import { answerPermission } from '../permission.js';
@@ -33,6 +33,7 @@ export function registerWsRoutes(app: FastifyInstance, ctx: AppContext): void {
 
   app.get('/v1/ws', { websocket: true, preHandler: requireAuth(ctx) }, (socket, req) => {
     const { userId, expiresAtMs } = req.auth!;
+    const locale = localeOf(req.headers['accept-language']);
     const afterRaw = (req.query as { after?: string }).after;
     const after = afterRaw === undefined ? null : Number(afterRaw);
     const closeSocket = (code: number, reason: string) => {
@@ -69,7 +70,8 @@ export function registerWsRoutes(app: FastifyInstance, ctx: AppContext): void {
     };
 
     const deliver = async (env: Envelope) => {
-      if (env.id === undefined) return send(env); // 일시적인 이벤트(status.changed)
+      // 일시적인 이벤트(status.changed)는 저장하지 않아 보낼 때 옮긴다.
+      if (env.id === undefined) return send(env.type === 'status.changed' ? { ...env, payload: localizeDeep(locale, env.payload) } : env);
       if (env.id <= sent) return; // 이미 보낸 번호(재생과 구독이 겹침)
       if (env.id === sent + 1) {
         send(env);
@@ -114,7 +116,7 @@ export function registerWsRoutes(app: FastifyInstance, ctx: AppContext): void {
       const [u] = await db.select({ last: users.lastEventSeq }).from(users).where(eq(users.id, userId)).limit(1);
       const lastEventId = u?.last ?? 0;
       if (after === null) sent = lastEventId; // after 가 없으면 지금부터
-      send({ type: 'hello', ts: new Date(now()).toISOString(), payload: { lastEventId, serverTime: new Date(now()).toISOString(), status: await currentStatus(redis, userId) } });
+      send({ type: 'hello', ts: new Date(now()).toISOString(), payload: { lastEventId, serverTime: new Date(now()).toISOString(), status: localizeDeep(locale, await currentStatus(redis, userId)) } });
       await enqueue(async () => {
         await catchUp();
         live = true;

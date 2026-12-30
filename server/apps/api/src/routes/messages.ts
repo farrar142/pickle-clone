@@ -2,7 +2,7 @@ import { and, asc, desc, eq, gt, inArray, isNotNull, lt, lte, type SQL } from 'd
 import type { FastifyInstance } from 'fastify';
 import { artifacts, messages, users } from '@pickle/db';
 import { getCardSnapshot, getCardSnapshots, getOpenCards, toWireMessage } from '@pickle/events';
-import { AROUND_EACH, bundleEtag, findBundle, type MessageWindowResponse } from '@pickle/protocol';
+import { AROUND_EACH, bundleEtag, findBundle, localeOf, localizeBundle, type MessageWindowResponse } from '@pickle/protocol';
 import type { AppContext } from '../app.js';
 import { requireAuth } from '../auth.js';
 import { ApiError, sendError } from '../http.js';
@@ -108,8 +108,10 @@ export function registerMessageRoutes(app: FastifyInstance, ctx: AppContext): vo
   // 번들 원본은 누구에게나 같고 이름에 버전이 들어 있어 인증 없이 조건부 요청(ETag)으로 받는다.
   app.get('/v1/bundles/:name', async (req, reply) => {
     const { name } = req.params as { name: string };
-    const bundle = findBundle(name);
-    if (!bundle) return sendError(reply, new ApiError(404, 'not_found', '번들을 찾을 수 없어요.'));
+    const found = findBundle(name);
+    if (!found) return sendError(reply, new ApiError(404, 'not_found', '번들을 찾을 수 없어요.'));
+    const bundle = localizeBundle(localeOf(req.headers['accept-language']), found);
+    void reply.header('Vary', 'Accept-Language');
     const etag = bundleEtag(bundle);
     void reply.header('ETag', etag).header('Cache-Control', 'no-cache');
     if (matchesEtag(req.headers['if-none-match'], etag)) return reply.status(304).send();

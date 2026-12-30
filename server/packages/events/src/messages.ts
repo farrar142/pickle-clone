@@ -1,8 +1,9 @@
 import { and, eq, type SQL } from 'drizzle-orm';
 import type { Redis } from 'ioredis';
 import { nextOutsideSql, appendEvent, messages, type Db, type DbExecutor } from '@pickle/db';
-import type { WireMessage } from '@pickle/protocol';
+import { localizeDeep, type WireMessage } from '@pickle/protocol';
 import { publishEnvelope, type Envelope } from './bus.js';
+import { userLocale } from './locale.js';
 
 type MessageRow = typeof messages.$inferSelect;
 
@@ -47,9 +48,10 @@ export interface StagedMessage extends PostedMessage {
  */
 export async function postMessageTx(tx: DbExecutor, m: NewMessage): Promise<StagedMessage> {
   return tx.transaction(async (t) => {
+    const body = m.role === 'user' ? m.body : localizeDeep(await userLocale(t, m.userId), m.body);
     const [row] = await t
       .insert(messages)
-      .values({ userId: m.userId, clientId: m.clientId ?? null, role: m.role, kind: m.kind, body: m.body, tainted: m.tainted ?? false, outsideAt: m.tainted || (m.body as { external?: unknown }).external ? (m.outsideAt ?? nextOutsideSql) : null })
+      .values({ userId: m.userId, clientId: m.clientId ?? null, role: m.role, kind: m.kind, body, tainted: m.tainted ?? false, outsideAt: m.tainted || (m.body as { external?: unknown }).external ? (m.outsideAt ?? nextOutsideSql) : null })
       .onConflictDoNothing({ target: [messages.userId, messages.clientId] })
       .returning();
     if (!row) {

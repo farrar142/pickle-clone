@@ -1,5 +1,6 @@
 package app.pickleclone.protocol
 
+import app.pickleclone.ui.uiLanguage
 import io.ktor.client.HttpClient
 import io.ktor.client.HttpClientConfig
 import io.ktor.client.plugins.HttpTimeout
@@ -36,12 +37,13 @@ internal const val MAX_REQUESTS = 64
 internal fun deviceZone(): String = TimeZone.currentSystemDefault().id
 
 /**
- * 서버로 가는 모든 요청에 기기의 시간대(`X-Time-Zone`, IANA 이름, 명세 06 §11)와 `User-Agent` 를 싣는다.
+ * 서버로 가는 모든 요청에 기기의 시간대(`X-Time-Zone`, IANA 이름, 명세 06 §11), 화면 언어(`Accept-Language`, 명세 16 §10), `User-Agent` 를 싣는다.
  * 시간대는 요청마다 다시 읽는다. `User-Agent` 를 비우면 Ktor 가 `ktor-client` 를 넣는다.
  */
 internal fun commonHeaders(zone: () -> String) = createClientPlugin("CommonHeaders") {
     onRequest { request, _ ->
         request.headers["X-Time-Zone"] = zone()
+        request.headers[HttpHeaders.AcceptLanguage] = uiLanguage
         if (HttpHeaders.UserAgent !in request.headers) request.headers[HttpHeaders.UserAgent] = defaultUserAgent
     }
 }

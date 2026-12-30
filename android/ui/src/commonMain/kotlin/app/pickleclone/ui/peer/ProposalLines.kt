@@ -1,6 +1,9 @@
 package app.pickleclone.ui.peer
 
+import app.pickleclone.ui.monthDayWithYear
 import app.pickleclone.ui.thisYear
+import app.pickleclone.ui.uiLanguage
+import kotlinx.datetime.LocalDate
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.material3.MaterialTheme
@@ -23,12 +26,25 @@ private val STARTS_AT = Regex("""(\d{4})년 (\d+월 \d+일) \((.)\) (\d\d:\d\d)"
 
 /** 올해면 연도를 뺀다. */
 data class StartsAt(val year: Int, val day: String, val weekday: String, val time: String) {
-    private fun prefix(thisYear: Int) = if (year == thisYear) "" else "${year}년 "
+    /** 「12월 26일」을 화면 언어로. 올해면 연도를 뺀다. */
+    private fun monthDay(thisYear: Int): String {
+        val (month, date) = day.split("월 ", "일").let { it[0].toInt() to it[1].toInt() }
+        return LocalDate(year, month, date).monthDayWithYear(thisYear)
+    }
 
-    fun date(thisYear: Int = thisYear()) = "${prefix(thisYear)}$day ($weekday)"
+    private fun weekdayName(): String {
+        val names = when (uiLanguage) {
+            "en" -> listOf("Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat")
+            "ja" -> listOf("日", "月", "火", "水", "木", "金", "土")
+            else -> return weekday
+        }
+        return names.getOrElse("일월화수목금토".indexOf(weekday)) { weekday }
+    }
+
+    fun date(thisYear: Int = thisYear()) = "${monthDay(thisYear)} (${weekdayName()})"
 
     /** 요일 없이 한 줄 요약에 쓰는 꼴. */
-    fun short(thisYear: Int = thisYear()) = "${prefix(thisYear)}$day $time"
+    fun short(thisYear: Int = thisYear()) = "${monthDay(thisYear)} $time"
 
     fun full(thisYear: Int = thisYear()) = "${date(thisYear)} $time"
 }

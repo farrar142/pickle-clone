@@ -1,4 +1,4 @@
-import type { NoticePushData, PeerPushData } from '@pickle/protocol';
+import { localizeDeep, type NoticePushData, type PeerPushData } from '@pickle/protocol';
 import { createSign } from 'node:crypto';
 import { eq, isNotNull, and } from 'drizzle-orm';
 import { devices, users, type Db } from '@pickle/db';
@@ -142,8 +142,8 @@ abstract class DataPush implements PushSender {
     return this.transport(userId, taskId, async () => {
       const data = await dataFor();
       if (!data || data.ended) return data;
-      const [u] = await this.db.select({ on: users.notifyAll }).from(users).where(eq(users.id, userId)).limit(1);
-      return u?.on ? data : null;
+      const [u] = await this.db.select({ on: users.notifyAll, locale: users.locale }).from(users).where(eq(users.id, userId)).limit(1);
+      return u?.on ? localizeDeep(u.locale, data) : null;
     }, opts);
   }
 

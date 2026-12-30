@@ -48,6 +48,8 @@ export const users = pgTable('users', {
   shareVersion: integer('share_version').notNull().default(0),
   /** 앱이 `X-Time-Zone` 으로 알려 주는 시간대(명세 06 §11). */
   timezone: text('timezone').notNull().default('Asia/Seoul'),
+  /** 앱이 `Accept-Language` 로 알려 주는 화면 언어. 서버가 만드는 글을 이 언어로 낸다(명세 16 §10). */
+  locale: text('locale').$type<'ko' | 'en' | 'ja'>().notNull().default('ko'),
   briefingState: text('briefing_state').$type<'offered' | 'created' | 'removed'>(),
   createdAt: createdAt(),
   /** 앱이 채팅을 마지막으로 띄운 때(명세 11 §11). */

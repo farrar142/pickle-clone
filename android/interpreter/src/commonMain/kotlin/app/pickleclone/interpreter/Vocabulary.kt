@@ -235,7 +235,12 @@ fun RenderNode(node: ResolvedNode, onAction: (BundleAction) -> Unit, modifier: M
             }
         }
         "Button" -> BundleButton(node, onAction, modifier)
-        "SecretForm", "Takeover" -> Text("앱을 업데이트해 주세요", modifier, style = MaterialTheme.typography.bodyMedium)
+        "SecretForm", "Takeover" -> Text(
+            when (exprLanguage) {
+                "en" -> "Please update the app"
+                "ja" -> "アプリを更新してください"
+                else -> "앱을 업데이트해 주세요"
+            }, modifier, style = MaterialTheme.typography.bodyMedium)
         "Icon" -> if (frame == null) Text(node.str("emoji"), modifier, style = MaterialTheme.typography.titleLarge)
         "Spacer" -> Spacer(modifier.size((node.num("size") ?: 0f).dp))
         "Divider" -> HorizontalDivider(modifier, thickness = PickleTheme.sizes.divider, color = MaterialTheme.colorScheme.outlineVariant)
