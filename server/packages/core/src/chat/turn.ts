@@ -44,6 +44,7 @@ import {
   ownerPeerToolSet,
   asksLookNow,
   isSmallTalk,
+  splitAsks,
   cardToolSet,
   isCardToolName,
   isUnavailable,
@@ -112,6 +113,9 @@ const MAX_TURN_CALLS = 3;
 /** 카드를 처리한 뒤, 잡혀 있던 버튼 답이 확정되기를 기다리는 최장 시간. */
 const HELD_ANSWER_WAIT_MS = 2_000;
 
+/** 이어 보낸 말을 부탁 단위로 나누는 판정의 시간 한도. */
+const SPLIT_DEADLINE_MS = 10_000;
+
 /** 대화가 열린 온보딩 단계(자율 수준 고르기부터). */
 const CHAT_STEPS = new Set(['autonomy', 'done']);
 
@@ -121,8 +125,9 @@ const CHAT_STEPS = new Set(['autonomy', 'done']);
  *
  * 이력은 말풍선 하나 기준이 아니라 지금까지의 전체(최근 HISTORY_LIMIT 개)다. 앞 차례의 답도 보여야 모델이
  * 이미 답한 말에 거듭 답하지 않는다. 더 나중 사용자 말이 이미 있으면 이 차례는 건너뛴다 — 그 말의 차례가
- * 밀린 말을 한꺼번에 보고 한 번만 답한다. 앞 차례를 처리하는 사이에 온 말(`cameDuringTurn`)은 건너뛰지 않고 따로 답한다:
- * 뒤의 말에 합치면 모델이 뒤의 말에만 답하고, 도구의 검사도 뒤의 말만 본다.
+ * 밀린 말을 함께 처리한다. 앞 차례를 처리하는 사이에 온 말(`cameDuringTurn`)은 건너뛰지 않는다.
+ * 밀린 말은 부탁 단위로 나눠(`groupAsks`) 부탁마다 차례를 돈다: 한 차례는 카드·작업 하나로 끝날 수 있고 모델은 한 말에만 답하기도 한다.
+ * 나눠 보낸 말과 정정은 한 묶음이라 함께 읽고, 도구의 검사는 묶음의 말 전부를 본다.
  * 모델 호출이 안 되면(자격 없음·오류) 그 이유를 말풍선으로 알린다(`body.system` — 이력에는 넣지 않는다).
  */
 export interface TurnOptions {
@@ -161,18 +166,22 @@ function withoutResults(messages: ModelMessage[], ids: string[]): ModelMessage[]
 }
 export function createTurnRunner(router: ModelRouter, opts: TurnOptions = {}) {
   const run = createTurn(router, opts);
-  const one = async (deps: ChatDeps, userId: string, messageId: string): Promise<void> => {
+  const one = async (deps: ChatDeps, userId: string, messageId: string, due = false): Promise<void> => {
     try {
-      await run(deps, userId, messageId);
+      await run(deps, userId, messageId, due);
     } finally {
       // 건너뛴 차례도 잡아 둔 버튼 답을 놓아 준다.
       await clearPending(deps.redis, 'judging', userId, messageId);
     }
   };
   return async (deps: ChatDeps, userId: string, messageId: string): Promise<void> => {
-    // 잠금을 기다리던 앞 말의 job 보다 뒤 말의 job 이 먼저 돌 수 있다: 보낸 순서대로 답한다.
-    for (const id of await heldBefore(deps.db, userId, messageId)) await one(deps, userId, id);
-    await one(deps, userId, messageId);
+    const turns = await dueTurns(deps.db, pickRouter(router, userId).router, userId, messageId, opts.deadlineMs);
+    if (!turns) return one(deps, userId, messageId);
+    try {
+      for (const id of turns) await one(deps, userId, id, true);
+    } finally {
+      await clearPending(deps.redis, 'judging', userId, messageId);
+    }
   };
 }
 
@@ -182,37 +191,74 @@ async function cameDuringTurn(db: Db, m: MessageRow): Promise<boolean> {
   return !!after;
 }
 
-/** [messageId] 보다 먼저 답해야 하는 말: 앞 차례를 처리하는 사이에 왔고 아직 답하지 않은 것. */
-async function heldBefore(db: Db, userId: string, messageId: string): Promise<string[]> {
+/** 마지막 사용자 말(선택·허락 버튼·통화 말풍선 제외). */
+async function latestSaid(db: Db, userId: string): Promise<MessageRow | undefined> {
+  const [latest] = await db
+    .select()
+    .from(messages)
+    .where(and(eq(messages.userId, userId), eq(messages.role, 'user'), or(isNull(messages.clientId), and(notLike(messages.clientId, 'choice:%'), notLike(messages.clientId, 'perm:%'), notLike(messages.clientId, 'call:%')))))
+    .orderBy(desc(messages.seq))
+    .limit(1);
+  return latest;
+}
+
+/** 답했거나, 허락의 답으로 처리했거나, 작업으로 넘긴 말이다. */
+async function handled(db: Db, m: MessageRow): Promise<boolean> {
+  if ((m.body as { answered?: unknown }).answered) return true;
+  const [done] = await db.select({ id: messages.id }).from(messages).where(and(eq(messages.userId, m.userId), eq(messages.clientId, `turn:${m.id}`))).limit(1);
+  if (done) return true;
+  const [handed] = await db.select({ id: tasks.id }).from(tasks).where(and(eq(tasks.userId, m.userId), eq(tasks.messageId, m.id))).limit(1);
+  return !!handed;
+}
+
+/**
+ * [messageId] 의 job 이 돌 차례들(묶음의 마지막 말, 보낸 순서). 잠금을 기다리던 앞 말의 job 보다 뒤 말의 job 이 먼저 돌 수 있어
+ * 앞 묶음부터 돈다. 버튼·통화의 말이나 건너뛸 말이면 null.
+ */
+async function dueTurns(db: Db, router: ModelRouter, userId: string, messageId: string, deadlineMs?: number): Promise<string[] | null> {
   const [m] = await db.select().from(messages).where(and(eq(messages.id, messageId), eq(messages.userId, userId))).limit(1);
-  if (!m || m.role !== 'user' || m.seq == null) return [];
-  const held: string[] = [];
-  for (const r of (await answeringView(db, m)).pending) if (r.id !== m.id && (await cameDuringTurn(db, r))) held.push(r.id);
-  return held;
+  if (!m || m.role !== 'user' || m.seq == null || /^(choice|perm|call):/.test(m.clientId ?? '') || (await handled(db, m))) return null;
+  const [u] = await db.select({ step: users.onboardingStep }).from(users).where(eq(users.id, userId)).limit(1);
+  if (!u || !CHAT_STEPS.has(u.step)) return null;
+  const latest = (await latestSaid(db, userId)) ?? m;
+  if (latest.id !== m.id && !(await cameDuringTurn(db, m))) return null;
+  // 뒤의 말이 이미 처리됐으면 이 말도 함께 처리한 것이다.
+  if (latest.id !== m.id && (await handled(db, latest))) return [];
+  const { pending } = await answeringView(db, latest);
+  if (!pending.some((r) => r.id === m.id)) return [];
+  const groups = await groupAsks(db, router, pending, deadlineMs);
+  return groups.slice(0, groups.findIndex((g) => g.some((r) => r.id === m.id)) + 1).map((g) => g.at(-1)!.id);
+}
+
+/** 밀린 말을 부탁 단위의 묶음으로 나눈다. 판정이 안 되면 처리 중에 온 말만 따로 두고 나머지는 함께 본다. */
+async function groupAsks(db: Db, router: ModelRouter, pending: MessageRow[], deadlineMs?: number): Promise<MessageRow[][]> {
+  if (pending.length < 2) return [pending];
+  try {
+    const starts = await splitAsks(router, pending.map((r) => (r.body as { text?: string }).text || '[첨부]'), AbortSignal.timeout(deadlineMs ?? SPLIT_DEADLINE_MS));
+    return starts.map((from, i) => pending.slice(from, starts[i + 1]));
+  } catch (e) {
+    console.warn(JSON.stringify({ level: 'warn', event: 'turn_split_failed', messageId: pending.at(-1)!.id, error: e instanceof Error ? e.name : 'unknown' }));
+    const held = await Promise.all(pending.map((r) => cameDuringTurn(db, r)));
+    const rest = pending.filter((_, i) => !held[i]);
+    return [...pending.filter((_, i) => held[i]).map((r) => [r]), ...(rest.length > 0 ? [rest] : [])];
+  }
 }
 
 function createTurn(shared: ModelRouter, opts: TurnOptions) {
-  return async (deps: ChatDeps, userId: string, messageId: string): Promise<void> => {
+  return async (deps: ChatDeps, userId: string, messageId: string, due: boolean): Promise<void> => {
     const { db, redis } = deps;
     const [m] = await db.select().from(messages).where(and(eq(messages.id, messageId), eq(messages.userId, userId))).limit(1);
     if (!m || m.role !== 'user' || m.seq == null) return;
     const replyId = `turn:${messageId}`;
-    const [done] = await db.select({ id: messages.id }).from(messages).where(and(eq(messages.userId, userId), eq(messages.clientId, replyId))).limit(1);
-    if (done) return; // 이미 답했다
-    if ((m.body as { answered?: unknown }).answered) return; // 이미 허락의 답으로 처리했다
-    const [handed] = await db.select({ id: tasks.id }).from(tasks).where(and(eq(tasks.userId, userId), eq(tasks.messageId, messageId))).limit(1);
-    if (handed) return; // 이미 작업으로 넘겼다
+    if (await handled(db, m)) return;
 
     const [u] = await db.select().from(users).where(eq(users.id, userId)).limit(1);
     if (!u || !CHAT_STEPS.has(u.onboardingStep)) return; // 온보딩 전에는 모델을 부르지 않는다
-    // 더 나중 사용자 말(선택·허락 버튼·통화 말풍선 제외)이 있으면 그 차례가 대신 답한다. 앞 차례를 처리하는 사이에 온 말은 빼고.
-    const [latest] = await db
-      .select({ id: messages.id })
-      .from(messages)
-      .where(and(eq(messages.userId, userId), eq(messages.role, 'user'), or(isNull(messages.clientId), and(notLike(messages.clientId, 'choice:%'), notLike(messages.clientId, 'perm:%'), notLike(messages.clientId, 'call:%')))))
-      .orderBy(desc(messages.seq))
-      .limit(1);
-    if (latest && latest.id !== messageId && !(await cameDuringTurn(db, m))) return;
+    // 더 나중 사용자 말이 있으면 그 차례가 함께 처리한다. 지금 돌릴 차례로 고른 것(`due`)은 빼고.
+    if (!due) {
+      const latest = await latestSaid(db, userId);
+      if (latest && latest.id !== messageId && !(await cameDuringTurn(db, m))) return;
+    }
 
     const picked = pickRouter(shared, userId);
     const { provider } = picked;
@@ -257,14 +303,13 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
         const idle = () => reachable.filter((r) => !state.open.some((w) => w.taskId === r.taskId));
         let running = idle();
         hasTargets = state.open.length > 0 || running.length > 0;
-        const userText = (m.body as { text?: string }).text ?? '';
-        // 답하기 전에 이어 보낸 말은 함께 본다(앞 차례는 건너뛰었다).
+        // 이번 차례의 말: 아직 답하지 않은 말 전부(나눠 보낸 말·정정). 도구의 검사도 이것을 본다.
         const view = await answeringView(db, m);
-        /** 이번 말: 카드가 있으면 아직 답하지 않은 말 전부. */
-        const pendingText = hasTargets ? view.pending.map((r) => (r.body as { text?: string }).text ?? '').filter(Boolean).join('\n') : userText;
+        const pendingText = view.pending.map((r) => (r.body as { text?: string }).text ?? '').filter(Boolean).join('\n');
         const saidIds = view.pending.map((r) => r.id);
         /** `quote` 검사가 보는 말: 둘러보기 「제안」에서 온 것은 뺀다. */
-        const quotable = hasTargets ? view.pending.map((r) => quotableText(r.body)).filter(Boolean).join('\n') : quotableText(m.body);
+        // 제안에서 온 말의 차례는 앞의 말도 근거로 옮기지 않는다(카드·작업을 가리키는 때는 빼고).
+        const quotable = hasTargets || quotableText(m.body) ? view.pending.map((r) => quotableText(r.body)).filter(Boolean).join('\n') : '';
         const lastSaid = view.rows.findLast((r) => r.role === 'pickle' && (r.kind === 'text' || r.kind === 'choice'));
         const cardTurn = (): CardTurn => ({
           userId,
@@ -333,7 +378,7 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
           const notes = [...(feature.running ? [`켜 둔 것: ${feature.running.join(', ') || '없음'}`] : []), ...(askedCard ? [(await hasOpenPhoneCard(db, userId)) ? CARD_MISSED_NOTE : NO_OPEN_CARD_NOTE] : []), ...(askedChange ? [CHANGE_MISSED_NOTE] : [])];
           const step = await runAgentStep({
             router,
-            system: buildSystemPrompt({ said: languageOf(quotable) ?? u.locale, locale: u.locale, ...(opts.peer ? { peer } : {}), appointments, userName: u.name ?? '사용자', pickleName: state.pickleName, speechStyle: state.speechStyle, activeTasks: active, computer: opts.computerQueue !== undefined, autonomy: state.autonomy, rules: state.rules, records: state.records, addresses: state.addresses, done: await doneWork(db, userId), settingTools: true, ...(opts.accountDeletion ? { accountDeletion: true } : {}), waiting: state.waiting, running, lateAnswers, connected: feature.connected, guides: [...feature.guides, ...(attachments ? [ATTACHMENT_GUIDE] : [])], ...(opts.vault ? { vault: { secrets: await vaultSecrets(db, userId), turn: opts.computerQueue !== undefined } } : {}) }),
+            system: buildSystemPrompt({ said: languageOf(quotableText(m.body)) ?? languageOf(quotable) ?? u.locale, locale: u.locale, ...(opts.peer ? { peer } : {}), appointments, userName: u.name ?? '사용자', pickleName: state.pickleName, speechStyle: state.speechStyle, activeTasks: active, computer: opts.computerQueue !== undefined, autonomy: state.autonomy, rules: state.rules, records: state.records, addresses: state.addresses, done: await doneWork(db, userId), settingTools: true, ...(opts.accountDeletion ? { accountDeletion: true } : {}), waiting: state.waiting, running, lateAnswers, connected: feature.connected, guides: [...feature.guides, ...(attachments ? [ATTACHMENT_GUIDE] : [])], ...(opts.vault ? { vault: { secrets: await vaultSecrets(db, userId), turn: opts.computerQueue !== undefined } } : {}) }),
             messages: withAttachments(modelMessages, historyLength - 1, attached.parts),
             tools: { ...baseTools, ...peerTools, ...(ahead ? without(feature.tools, LOOK_UP) : feature.tools), ...(movable ? cardToolSet() : {}) },
             abortSignal: deadline,
@@ -449,7 +494,7 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
             const wide = await answeringView(db, m, HANDOFF_HISTORY_LIMIT);
             const handed = [...toModelMessages(await historyOf(deps, wide.rows)), ...turnMessages.slice(historyLength)];
             marks = joinMarks(marks, await historyMarks(db, wide.rows));
-            await handOff(deps, opts.computerQueue, router, { userId, messageId, userText, deadline, leadIn: claimsCard(spoken) ? '' : withoutInternalMarks(spoken, pendingText, true), replaced: cancelled, apartFrom: state.open.map((w) => w.requestId), messageSeq: m.seq, marks, titleFrom: turnMessages, handoff: { provider, messages: handed, calls: step.calls.filter((c) => calls.includes(c) || toTask.includes(c)), ...(appointments.length > 0 ? { appointments: appointments.map((a) => a.id) } : {}), ...(step.truncated ? { truncated: true } : {}), ...(results.length > 0 ? { doneResults: results.map((r) => ({ call: r.call, ok: r.ok, text: r.text })) } : {}) } });
+            await handOff(deps, opts.computerQueue, router, { userId, messageId, userText: pendingText, deadline, leadIn: claimsCard(spoken) ? '' : withoutInternalMarks(spoken, pendingText, true), replaced: cancelled, apartFrom: state.open.map((w) => w.requestId), messageSeq: m.seq, marks, titleFrom: turnMessages, handoff: { provider, messages: handed, calls: step.calls.filter((c) => calls.includes(c) || toTask.includes(c)), ...(appointments.length > 0 ? { appointments: appointments.map((a) => a.id) } : {}), ...(step.truncated ? { truncated: true } : {}), ...(results.length > 0 ? { doneResults: results.map((r) => ({ call: r.call, ok: r.ok, text: r.text })) } : {}) } });
             return;
           }
           if (cardOutcome.refused || (cardOutcome.moved && !cardOutcome.otherRequest)) return;

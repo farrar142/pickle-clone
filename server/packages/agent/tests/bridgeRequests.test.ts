@@ -73,6 +73,7 @@ const kinds: Array<[string, Call]> = [
   ['탐색(가벼운 모델, 도구 없음)', (router) => agent.runAgentStep({ router, role: 'light', priority: 'back', system: '읽어라', messages, tools: {}, maxOutputTokens: 1000 })],
   ['읽기·요약', (_router, root) => agent.runReader({ router: root, userId: 'u', allowed: ['bridge'], system: '요약해라', prompt: '글', priority: 'back', log: () => {} })],
   ['제목', (router) => agent.suggestTaskTitle(router, '이번 말: 내일 날씨 알려 줘')],
+  ['이어 보낸 말 나누기', (router) => agent.splitAsks(router, ['가람식당 번호 알려 줘', '내일 날씨 알려 줘'])],
   ['제목 다시 짓기', (router) => agent.suggestRetitle(router, '지금 제목: 날씨')],
   ['전화 내용 판정', (router) => agent.phoneContentAllowed(router, { purpose: '예약 문의' })],
   ['전화 물음의 채팅 답 판정', (router) => agent.phoneAnswerVerdict(router, { question: '7시는 안 된대요. 8시도 괜찮을까요?', proposed: true, said: '그렇게 해요' })],
@@ -114,6 +115,7 @@ describe('모델 다리의 요청 해석기', () => {
         }
       }
     expect(found).toEqual({
+      'packages/agent/src/asks.ts': 1,
       'packages/agent/src/loop.ts': 4,
       // 로컬 모델을 손으로 확인하는 명령. 다리로 가지 않는다.
       'packages/agent/src/localCheck.ts': 1,
