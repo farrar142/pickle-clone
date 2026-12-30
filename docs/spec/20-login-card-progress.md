@@ -123,8 +123,8 @@
 
 | 작업 | `state` |
 |---|---|
-| `cancelledAt` 있음(그만두기·바꾸기), 행 없음 | `removed`: 글 없이 지운다 |
-| `errorCode` 있음, `declined`, `unable`, `failed` | `failed` |
+| `cancelledAt` 있음(그만두기·바꾸기), 하지 않고 끝냄(`declined`), 행 없음 | `removed`: 글 없이 지운다 |
+| `errorCode` 있음, `unable`, `failed` | `failed` |
 | 그 밖의 `succeeded` | `done` |
 | `awaiting_permission` + 허락 요청 | `approval` |
 | `awaiting_permission` + 입력·직접 조작·고르기 | `input` |

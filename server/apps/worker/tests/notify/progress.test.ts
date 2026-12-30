@@ -19,7 +19,9 @@ describe('순수', () => {
     expect(progressStateOf(task('awaiting_permission'), undefined, { kind: 'vault', choice: false })).toBe('input');
     expect(progressStateOf(task('awaiting_permission'), undefined, { kind: 'pc', choice: false, pc: { type: 'approve' } })).toBe('approval');
     expect(progressStateOf(task('succeeded'), {}, undefined)).toBe('done');
-    expect(progressStateOf(task('succeeded'), { declined: true }, undefined)).toBe('failed');
+    // 그만둔 일은 그만두기처럼 지운다. 막혀서 못 한 일은 실패다.
+    expect(progressStateOf(task('succeeded'), { declined: true }, undefined)).toBe('removed');
+    expect(progressStateOf(task('succeeded'), { declined: true, unable: true }, undefined)).toBe('failed');
     expect(progressStateOf(task('failed'), undefined, undefined)).toBe('failed');
     expect(progressStateOf(task('succeeded', { cancelledAt: new Date() }), {}, undefined)).toBe('removed');
     expect(progressStateOf(undefined, undefined, undefined)).toBe('removed');

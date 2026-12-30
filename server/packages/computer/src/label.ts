@@ -38,6 +38,33 @@ export interface LabelContext {
   pageUrl?: string | null;
   /** 단계가 실패했다(`ok:false`) — 「읽었어요」라고 말하지 않는다. */
   failed?: boolean;
+  /** 누른 것의 이름([buttonName] 을 지난 것). 모르거나 적으면 안 되면 비운다. */
+  button?: string | null;
+}
+
+/** 이름이 긴 것은 버튼이 아니라 글 덩어리다. */
+const BUTTON_NAME_LIMIT = 30;
+
+/**
+ * 누른 요소의 접근성 줄(`- button "결제하기"`)에서 단계에 적을 이름. 버튼·링크·메뉴만 적는다.
+ * 개인 정보가 섞였을 수 있는 이름(메일 주소, 네 자리 넘는 번호, 「…님」, 이 작업에서 입력한 값)은 적지 않는다.
+ */
+export function buttonName(aria: string, typed: Iterable<string>): string | null {
+  const quoted = /^- (?:button|link|menuitem) ("(?:[^"\\]|\\.)*")/.exec(aria)?.[1];
+  if (!quoted) return null;
+  let name: string;
+  try {
+    name = (JSON.parse(quoted) as string).replace(/\s+/g, ' ').trim();
+  } catch {
+    return null;
+  }
+  if (!name || name.length > BUTTON_NAME_LIMIT || /@|\d{4}|\d[- ]\d{3}|[*•●]|\S님/.test(name)) return null;
+  const flat = name.toLowerCase();
+  for (const value of typed) {
+    const v = value.trim().toLowerCase();
+    if (v.length >= 2 && flat.includes(v)) return null;
+  }
+  return name;
 }
 
 /**
@@ -79,7 +106,8 @@ export function stepLabel(tool: string, input: unknown, ctx: LabelContext = {}):
     case 'read_document':
       return ctx.failed ? '문서를 읽지 못했어요' : '문서를 읽었어요';
     case 'browser_click':
-      return ctx.failed ? '페이지의 버튼을 누르지 못했어요' : '페이지의 버튼을 눌렀어요';
+      if (ctx.failed) return '페이지의 버튼을 누르지 못했어요';
+      return ctx.button ? `「${ctx.button}」 버튼을 눌렀어요` : '페이지의 버튼을 눌렀어요';
     case 'browser_type':
       if (ctx.failed) return '입력칸에 입력하지 못했어요';
       return i.submit ? '입력하고 보냈어요' : '입력칸에 입력했어요';

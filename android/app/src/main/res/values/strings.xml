@@ -6,6 +6,10 @@
     <string name="push_channel">작업 끝</string>
     <string name="push_done">작업 끝</string>
     <string name="push_failed">하지 못했어요</string>
+    <string name="task_progress_channel">작업 진행</string>
+    <string name="task_progress_working">작업 중</string>
+    <string name="task_progress_choice">선택이 필요해요</string>
+    <string name="task_progress_done">작업을 마쳤어요</string>
     <string name="push_permission_channel">허락 요청</string>
     <string name="push_permission">허락이 필요해요</string>
     <string name="back">뒤로</string>

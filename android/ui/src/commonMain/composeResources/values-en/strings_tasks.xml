@@ -24,4 +24,5 @@
     <string name="task_cancel_yes">Cancel task</string>
     <string name="task_cancel_no">Keep going</string>
     <string name="task_cancel_failed">Could not cancel. Please try again.</string>
+    <string name="task_cancel_late">It had already finished, so it couldn’t be cancelled.</string>
 </resources>

@@ -95,7 +95,9 @@ internal fun ReportScreen(messageText: String? = null) {
         EmptyView(stringResource(Res.string.report_sent))
         return
     }
-    Column(Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState())) {
+    Column(Modifier.fillMaxSize().imePadding()) {
+    // 보내기는 키보드 위에 남고, 적는 것만 민다.
+    Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())) {
         SectionTitle(stringResource(Res.string.report_kind))
         for ((value, label) in KINDS) {
             ListRow(
@@ -111,6 +113,9 @@ internal fun ReportScreen(messageText: String? = null) {
                 CheckRow(stringResource(Res.string.report_attach), attach) { attach = it }
             }
             if (files != null && tray != null && tray.supported) ReportFiles(files, tray)
+        }
+    }
+        Column(Modifier.fillMaxWidth().padding(horizontal = PickleTheme.spacing.screenHorizontal, vertical = PickleTheme.spacing.sm), verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.sm)) {
             failure?.let { ErrorBox(stringResource(if (it == 429) Res.string.report_limit else Res.string.report_failed)) }
             PickleButton(
                 stringResource(Res.string.report_send),

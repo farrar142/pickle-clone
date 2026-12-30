@@ -9,6 +9,7 @@
     <string name="dictation_unavailable">この端末では音声入力を使えません</string>
     <string name="dictation_say_again">もう一度話してください</string>
     <string name="dictation_mic_denied">音声入力にはマイクの許可が必要です</string>
+    <string name="dictation_dismiss">お知らせを閉じる</string>
     <string name="dictation_open_settings">設定を開く</string>
     <string name="dictation_notice">話した音声は文字にするためにサーバーと音声認識を経由します。端末の音声認識を使う場合、音声がメーカーのサーバーに送られることがあります。</string>
     <string name="dictation_notice_ok">確認</string>

@@ -1,5 +1,6 @@
 package app.pickleclone.ui
 
+import androidx.compose.foundation.ScrollState
 import app.pickleclone.ui.basics.HistoryPage
 import app.pickleclone.ui.basics.rememberHistoryServed
 import app.pickleclone.ui.basics.SharingScreen
@@ -130,6 +131,7 @@ import app.pickleclone.protocol.deleteMyPhoneNumber
 import app.pickleclone.ui.resources.notifications_device_off
 import app.pickleclone.ui.resources.notifications_error
 import app.pickleclone.ui.resources.notifications_peer
+import app.pickleclone.ui.resources.notifications_progress
 import app.pickleclone.ui.resources.notifications_save_error
 import app.pickleclone.ui.resources.notifications_task_done
 import app.pickleclone.ui.resources.pc_add
@@ -223,6 +225,9 @@ class NotificationSetting(
     /** 「모든 알림」. null 이면 그 줄을 두지 않는다. */
     val loadAll: suspend () -> Boolean? = { null },
     val saveAll: suspend (Boolean) -> Boolean = { true },
+    /** 「작업 진행」. null 이면 그 줄을 두지 않는다. */
+    val loadProgress: suspend () -> Boolean? = { null },
+    val saveProgress: suspend (Boolean) -> Boolean = { true },
 )
 
 /** 구역과 줄 순서는 명세 02 「나의 피클 탭」. */
@@ -282,6 +287,8 @@ fun MyTab(
     val entry: String? = rememberSaveable { startPage.takeIf { onExit != null }.orEmpty() }
     LaunchedEffect(page) { onPage(page?.name) }
     var editing by rememberSaveable { mutableStateOf<String?>(null) }
+    // 안쪽 화면에서 돌아오면 보던 자리다.
+    val listScroll = rememberScrollState()
     val contacts = LocalContacts.current
     var peerPages by remember { mutableStateOf(emptySet<MyPage>()) }
     val pcs = LocalPcs.current
@@ -357,7 +364,7 @@ fun MyTab(
             val reportsServed = LocalReports.current != null
             val lock = LocalAppLock.current
             val served = peerPages + listOfNotNull(MyPage.History.takeIf { historyServed }, MyPage.Pcs.takeIf { pcsServed }, MyPage.MyNumber.takeIf { numberServed && identity == false }, MyPage.PhoneRecords.takeIf { phones != null }, MyPage.Phonebook.takeIf { phonebookServed }, MyPage.Report.takeIf { reportsServed }, MyPage.Security.takeIf { lock != null })
-            MyList(vaultOn, served) { page = it }
+            MyList(vaultOn, served, listScroll) { page = it }
         }
         MyPage.PhoneRecords -> PhoneRecordsPage { back() }
         MyPage.History -> HistoryPage { back() }
@@ -491,12 +498,12 @@ private fun MyNumberPage(server: ProactiveServer) {
 }
 
 @Composable
-private fun MyList(hasVault: Boolean, peerPages: Set<MyPage>, onOpen: (MyPage) -> Unit) {
+private fun MyList(hasVault: Boolean, peerPages: Set<MyPage>, scroll: ScrollState, onOpen: (MyPage) -> Unit) {
     val notYet = LocalNotYet.current
     val widgets = LocalWidgetPin.current != null
     Column(Modifier.fillMaxSize()) {
         TabTitle(Res.string.tab_my)
-        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())) {
+        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(scroll)) {
             for ((section, all) in MY_SECTIONS) {
                 val rows = all.filterNot { (_, row) ->
                     needs(row) in notYet || (row in HIDDEN_UNTIL_READY && row !in peerPages) || (row == MyPage.Widget && !widgets)
@@ -630,17 +637,18 @@ private fun DeviceRow(d: LoggedInDevice) {
 private sealed interface SettingState {
     data object Loading : SettingState
     data object Failed : SettingState
-    data class Loaded(val on: Boolean, val peer: Boolean?, val all: Boolean?) : SettingState
+    data class Loaded(val on: Boolean, val peer: Boolean?, val all: Boolean?, val progress: Boolean?) : SettingState
 }
 
-/** 「작업 끝」·「피클 대화」 켜기·끄기. */
+/** 「작업 끝」·「작업 진행」·「피클 대화」 켜기·끄기. */
 @Composable
 private fun NotificationPage(setting: NotificationSetting) {
     var attempt by remember { mutableIntStateOf(0) }
     var state by remember { mutableStateOf<SettingState>(SettingState.Loading) }
+    val showsProgress = LocalNotifier.current.showsTaskProgress
     LaunchedEffect(attempt) {
         state = SettingState.Loading
-        state = setting.load()?.let { SettingState.Loaded(it, setting.loadPeer(), setting.loadAll()) } ?: SettingState.Failed
+        state = setting.load()?.let { SettingState.Loaded(it, setting.loadPeer(), setting.loadAll(), if (showsProgress) setting.loadProgress() else null) } ?: SettingState.Failed
     }
     Box(Modifier.fillMaxSize()) {
         when (val s = state) {
@@ -650,6 +658,7 @@ private fun NotificationPage(setting: NotificationSetting) {
                 var all by remember(s) { mutableStateOf(s.all ?: true) }
                 if (s.all != null) AllNotificationsSwitch(all, setting.saveAll) { all = it }
                 NotificationSwitch(Res.string.notifications_task_done, NotificationKind.TaskDone, s.on, setting.save, all)
+                s.progress?.let { NotificationSwitch(Res.string.notifications_progress, NotificationKind.TaskProgress, it, setting.saveProgress, all) }
                 s.peer?.let { NotificationSwitch(Res.string.notifications_peer, NotificationKind.Peer, it, setting.savePeer, all) }
             }
         }

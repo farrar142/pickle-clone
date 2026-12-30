@@ -8,6 +8,8 @@
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />
 
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Android 16 의 Live Update(작업 진행 알림, 명세 20 §3). -->
+    <uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS" />
 
     <!-- 채팅의 앱 안 촬영(명세 15 §3.1). QR 스캔은 Play 서비스 화면이라 이 권한을 쓰지 않는다. -->
     <uses-permission android:name="android.permission.CAMERA" />
@@ -162,6 +164,10 @@
                 <action android:name="com.google.firebase.MESSAGING_EVENT" />
             </intent-filter>
         </service>
+        <!-- 작업 진행 알림을 밀어서 지운 것을 적는다. -->
+        <receiver
+            android:name=".push.TaskProgressDismissReceiver"
+            android:exported="false" />
         <!-- md 공유: 캐시의 shared/ 파일만 다른 앱에 읽기로 건넨다 -->
         <provider
             android:name="androidx.core.content.FileProvider"

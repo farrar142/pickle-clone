@@ -790,6 +790,7 @@
     <string name="pc_disconnect_failed">解除できませんでした。もう一度お試しください</string>
     <string name="my_section_upcoming">準備中</string>
     <string name="notifications_task_done">作業完了</string>
+    <string name="notifications_progress">作業の進行</string>
     <string name="notifications_device_off">端末でオフ</string>
     <string name="notifications_error">通知設定を読み込めませんでした</string>
     <string name="notifications_save_error">保存できませんでした。もう一度押してください。</string>

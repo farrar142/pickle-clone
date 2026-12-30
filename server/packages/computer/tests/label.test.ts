@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { naverSearchQuery, stepLabel } from '../src/label.js';
+import { naverSearchQuery, buttonName, stepLabel } from '../src/label.js';
 
 const naver = (q: string) => `https://search.naver.com/search.naver?query=${encodeURIComponent(q)}`;
 
@@ -35,6 +35,8 @@ describe('stepLabel', () => {
 
   it('그 밖의 도구 단계는 영어 문장', () => {
     expect(stepLabel('browser_click', { ref: 'e3' })).toBe('페이지의 버튼을 눌렀어요');
+    expect(stepLabel('browser_click', { ref: 'e3' }, { button: buttonName('- button "결제하기"', []) })).toBe('「결제하기」 버튼을 눌렀어요');
+    for (const hidden of ['- textbox "아이디"', '- button "a@b.com 로그아웃"', '- button "010-1234-5678 삭제"', '- link "홍길동님 정보"', '- button "hunter2 복사"', `- button "${'가'.repeat(31)}"`]) expect(buttonName(hidden, ['hunter2'])).toBeNull();
     expect(stepLabel('browser_type', { ref: 'e3', text: 'x' })).toBe('입력칸에 입력했어요');
     expect(stepLabel('browser_type', { ref: 'e3', text: 'x', submit: true })).toBe('입력하고 보냈어요');
     expect(stepLabel('browser_screenshot', {})).toBe('화면을 찍었어요');

@@ -1,5 +1,6 @@
 package app.pickleclone.ui
 
+import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -92,6 +93,8 @@ internal fun ChatList(
     modifier: Modifier,
     /** 말풍선 글 아래에 붙는 것(초대 링크·예약). */
     bubbleExtras: @Composable (ChatItem) -> Unit,
+    /** 손가락으로 끌기 시작하면 부른다. 키보드를 내렸으면 true. */
+    onDrag: () -> Boolean = { false },
 ) {
     val listState = rememberLazyListState()
     val scroll = remember(listState) { ListScroll(listState) }
@@ -101,6 +104,16 @@ internal fun ChatList(
     var jumpCard by remember { mutableStateOf<String?>(null) }
     var focusedKey by remember { mutableStateOf<String?>(null) }
     var positioned by remember { mutableStateOf(false) }
+    val keyboard = remember(listState) { KeyboardDrop() }
+    val drag by rememberUpdatedState(onDrag)
+    LaunchedEffect(listState) {
+        listState.interactionSource.interactions.collect {
+            if (it is DragInteraction.Start) {
+                val atEnd = !listState.canScrollForward
+                if (drag() && atEnd) keyboard.fromEnd = true
+            }
+        }
+    }
 
     fun indexOf(match: (ChatItem) -> Boolean) = state.items.indexOfFirst(match).takeIf { it >= 0 }?.plus(header)
     // 카드 상태까지 받은 뒤에 옮긴다(그 전에는 말풍선 높이가 없다).
@@ -136,6 +149,7 @@ internal fun ChatList(
         asked = asked?.let { card -> indexOf { it.key == card.key }?.let { Asked(card.key, it, card.seq, card.bundleRef?.startsWith("phone-call-card@") == true) } },
         onFocused = { if (jumpCard != null) jumpCard = null else onCardFocused() },
         onPositioned = { positioned = true },
+        keyboard = keyboard,
     )
 
     // 화면 맨 위에 가장 오래된 말풍선이 보이면 앞의 것을 받는다. 앞에 붙은 뒤에는 읽던 말풍선이 그대로 맨 위라 다시 받지 않는다.
@@ -340,6 +354,7 @@ private fun StickToBottom(
     asked: Asked?,
     onFocused: () -> Unit,
     onPositioned: () -> Unit,
+    keyboard: KeyboardDrop,
 ) {
     val focus by rememberUpdatedState(focusIndex)
     val end by rememberUpdatedState(tail)
@@ -377,7 +392,7 @@ private fun StickToBottom(
         }.collect { now ->
             if (now.scrolling) { wasScrolling = true; return@collect }
             // 스크롤을 놓은 자리가 바닥이 아니면(위로 올려 읽는 중) 붙어 있기를 멈춘다.
-            if (wasScrolling) { wasScrolling = false; held = false; parked = emptySet(); stick = !listState.canScrollForward; pinned = null; holding = null }
+            if (wasScrolling) { wasScrolling = false; held = false; parked = emptySet(); stick = !listState.canScrollForward || (keyboard.fromEnd && listState.lastVisible()); keyboard.fromEnd = false; pinned = null; holding = null }
             if (now.asked?.key != seenAsked) {
                 seenAsked = now.asked?.key
                 val seq = now.asked?.seq ?: Long.MIN_VALUE
@@ -456,6 +471,13 @@ private fun StickToBottom(
         }
     }
 }
+
+/** 바닥에서 끌어 키보드를 내렸다. 마지막 말이 아직 보이면 다시 바닥에 붙어 가리지 않게 한다. */
+private class KeyboardDrop {
+    var fromEnd = false
+}
+
+private fun LazyListState.lastVisible() = layoutInfo.visibleItemsInfo.lastOrNull()?.index == layoutInfo.totalItemsCount - 1
 
 private const val MAX_STICK_PASSES = 4
 

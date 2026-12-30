@@ -18,6 +18,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import app.pickleclone.push.AppForeground
 import app.pickleclone.push.PushNotifier
+import app.pickleclone.push.TaskProgressNotifier
 import app.pickleclone.ui.PickleRoot
 import app.pickleclone.ui.matchSystemBarIcons
 import app.pickleclone.ui.repaintSystemBars
@@ -83,6 +84,7 @@ class MainActivity : ComponentActivity() {
         super.onStart()
         // 어느 탭이든 돌아오면 바로 다시 맞춘다(#347).
         if (AppForeground.onStart()) controller.chat.resume()
+        TaskProgressNotifier.cancelEnded(this)
     }
 
     override fun onResume() {
@@ -91,6 +93,16 @@ class MainActivity : ComponentActivity() {
         (application as PickleApp).display.refreshLanguage()
         AppForeground.resumed = true
         restoreLiveNotices()
+        reportTaskProgress()
+    }
+
+    private var taskProgressOn: Boolean? = null
+
+    /** 알림 설정에서 「작업 진행」을 바꾸고 돌아오면 서버에 다시 알린다. 처음 값은 로그인할 때의 등록이 싣는다. */
+    private fun reportTaskProgress() {
+        val on = TaskProgressNotifier.channelOn(this)
+        if (taskProgressOn != null && taskProgressOn != on) controller.launch { syncPushToken() }
+        taskProgressOn = on
     }
 
     private var notificationsEnabled = false

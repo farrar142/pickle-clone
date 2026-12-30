@@ -213,6 +213,7 @@ dependencies {
     implementation(libs.androidx.activity.compose)
     implementation(libs.compose.ui)
     implementation(libs.compose.material3)
+    implementation(libs.androidx.core)
     implementation(libs.androidx.browser)
     // 연락처 QR: 찍기(Play 서비스)와 그리기.
     implementation(libs.play.services.code.scanner)
