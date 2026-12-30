@@ -15,6 +15,8 @@ export const ALLOWED: Record<Caller, ReadonlySet<string>> = {
     'POST /v4/commands',
     'POST /v4/delegations/query',
     'POST /v4/log/list',
+    // api 는 MCP 토큰을 봉하기만 한다(명세 18 §9). 푸는 `vault/release` 는 worker 만 부른다.
+    'POST /v4/store',
   ]),
   // query 는 접근 카드를 띄우기 전에 접근이 켜져 있는지 보는 데 쓴다(#286).
   worker: new Set(['GET /v4/attestation', 'POST /v4/delegations/query', 'POST /v4/vault/release', 'POST /v4/vault/discard', 'POST /v4/store']),
