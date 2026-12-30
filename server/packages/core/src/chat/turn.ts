@@ -73,7 +73,7 @@ import {
   type HistoryItem,
   type ModelRouter,
 } from '@pickle/agent';
-import { isText, languageOf, PERMISSION_CARD_REF, TAKEOVER_CARD_REF, TASK_CARD_REF, VAULT_CARD_REF, isPeerCardRef, PHONE_NIGHT_CARD_TEXT, PHONE_NUMBERS_CARD_REF, SCREEN_CARD_REF, quotableText, saidText, type ScreenCardState } from '@pickle/protocol';
+import { isText, languageOf, localize, PERMISSION_CARD_REF, TAKEOVER_CARD_REF, TASK_CARD_REF, VAULT_CARD_REF, isPeerCardRef, PHONE_NIGHT_CARD_TEXT, PHONE_NUMBERS_CARD_REF, SCREEN_CARD_REF, quotableText, saidText, type ScreenCardState } from '@pickle/protocol';
 import type { VaultCardState } from '@pickle/vault';
 import { clearPending, createTaskCard, hasOpenPhoneCard, identityKey, markPending, patchCard, postMessage, publishStatus, STATUS_TTL_SECONDS, waitNonePending, type PeerDeps, type PermissionCardState, type TaskCardState } from '@pickle/events';
 import type { ChatDeps } from './chat.js';
@@ -292,6 +292,8 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
     let text: string;
     let system = false;
     let invite = false;
+    /** 시험용 읽기 제공자를 거쳤으면 답에 붙일 표시(명세 18 §4). */
+    let stubMark: string | null = null;
     let current: string | null = THINKING;
     await publishStatus(redis, userId, current);
     // 차례가 길어져도 상태가 TTL 로 사라지지 않게 갱신한다. worker 가 죽으면 TTL 뒤에 저절로 지워진다.
@@ -507,7 +509,7 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
           const peerCalls = step.calls.filter((c) => isOwnerPeerToolName(c.name) && c.name in peerTools);
           const peerContext = { db, redis, userId, messageId, saidAt: m.createdAt, said: quotable, before: quotableText(before?.body), peer: opts.peer, ...(bookKey ? { book: { secret: bookKey, sought } } : {}) };
           const peerResults = await runPeerTools(peerContext, peerCalls);
-          const wanted = smallTalk || cardOutcome.changing ? [] : step.calls.filter((c) => isComputerToolName(c.name) || (c.name === USE_PC && c.name in baseTools) || c.name === ASK_PERMISSION || (opts.vault && c.name === REQUEST_ACCESS) || (opts.vault && c.name === REQUEST_CARD));
+          const wanted = smallTalk || cardOutcome.changing ? [] : step.calls.filter((c) => isComputerToolName(c.name) || (c.name === USE_PC && c.name in baseTools) || c.name === ASK_PERMISSION || (opts.vault && c.name === REQUEST_ACCESS) || (opts.vault && c.name === REQUEST_CARD) || feature.startsTask.includes(c.name));
           const contactBlocked = contactRefusals(wanted, pendingText, feature.has(PHONE_CALL), feature.numberAsked && onlyOneRequest(pendingText));
           const blocked = contactBlocked.length === 0 && TALK_TO_CONTACT in peerTools ? await relayRefusals(peerContext, wanted, state.rules.length > 0) : contactBlocked;
           const calls = blocked.length > 0 ? [] : wanted;
@@ -516,7 +518,7 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
           // 메일 자동화를 만드는 말은 지금 있는 것을 찾아 달라는 말이 아니면 찾지 않는다.
           watching ||= step.calls.some(createsMailWatch);
           const unasked = watching && !asksLookNow(quotable) ? step.calls.filter((c) => c.name === LOOK_UP) : [];
-          const made = await feature.run(step.calls.filter((c) => feature.has(c.name) && c.name !== SHOW_SCHEDULED && !toTask.includes(c) && !unasked.includes(c)));
+          const made = await feature.run(step.calls.filter((c) => feature.has(c.name) && c.name !== SHOW_SCHEDULED && !toTask.includes(c) && !calls.includes(c) && !unasked.includes(c)));
           // 만들고 고친 답이 나갔거나 지켜보기의 답이 나갈 차례다: 묻지 않은 목록은 내지 않는다.
           const answersWatch = ahead || leftOutWatch(step.calls, quotable);
           const unlisted = answersWatch ? step.calls.filter((c) => c.name === SHOW_SCHEDULED && !asksList(quotable)) : unaskedList(step.calls, quotable, [...spokenFor, ...made]);
@@ -618,6 +620,7 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
           await db.update(messages).set({ body: sql`${messages.body} || ${JSON.stringify({ answered: { settings: true } })}::jsonb` }).where(eq(messages.id, messageId));
           return;
         }
+        stubMark = attachments?.stubMark() ?? null;
         if (!text) throw new Error('모델이 빈 답을 돌려줬다');
         current = TYPING;
         await publishStatus(redis, userId, current);
@@ -631,6 +634,7 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
         if (kept) text = `${text} ${TARGETS_KEPT_TEXT}`;
         if (!(e instanceof LlmNotConfiguredError)) logFailure(unavailable ? 'turn_unavailable' : 'turn_failed', { userId, messageId, elapsedMs: Date.now() - startedAt, deadlineHit: deadline.aborted }, e);
       }
+      if (stubMark && !system) text = `${text}\n\n${localize(u.locale, stubMark)}`;
       await post(system ? { text, [SYSTEM_BODY_FLAG]: true } : { text, ...(invite ? { invite: true } : {}) });
     } finally {
       clearInterval(keepAlive);

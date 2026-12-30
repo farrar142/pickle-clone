@@ -1197,4 +1197,9 @@ export const CATALOG: ReadonlyArray<readonly [ko: string, en: string, ja: string
   ['🔎 웹 조사', '🔎 Web research', '🔎 ウェブ調査'],
   ['🌐 링크 페이지 정리', '🌐 Linked page summary', '🌐 リンク先の整理'],
   ['한 일을 답으로 정리하지 못했어요. 다시 맡겨 주세요.', 'I couldn’t put what I did into an answer. Please ask me again.', '行ったことを回答にまとめられませんでした。もう一度お願いします。'],
+  ['그림을 만들었어요', 'Made a picture', '画像を作りました'],
+  ['그림을 만들지 못했어요', 'Couldn’t make the picture', '画像を作れませんでした'],
+  ['실제 그림이 아니에요(그림 만들기 연결 전 시험용)', 'This isn’t a real picture (a test placeholder until picture making is connected)', '本物の画像ではありません（画像作成の接続前のテスト用）'],
+  ['시험용 결과. 파일 내용을 읽지 않았습니다', 'Test result. The file’s contents weren’t read.', 'テスト用の結果です。ファイルの内容は読んでいません。'],
+  ['들려주지 못했어요', 'Couldn’t play the sample', '再生できませんでした'],
 ];

@@ -234,12 +234,6 @@ importers:
       livekit-server-sdk:
         specifier: ^2.21.0
         version: 2.21.0
-      mpg123-decoder:
-        specifier: ^1.0.3
-        version: 1.0.3
-      msedge-tts:
-        specifier: ^2.1.1
-        version: 2.1.1
       onnxruntime-node:
         specifier: 1.24.3
         version: 1.24.3
@@ -496,9 +490,18 @@ importers:
       '@livekit/protocol':
         specifier: 1.56.0
         version: 1.56.0
+      '@pickle/protocol':
+        specifier: workspace:*
+        version: link:../protocol
       livekit-server-sdk:
         specifier: ^2.21.0
         version: 2.21.0
+      mpg123-decoder:
+        specifier: ^1.0.3
+        version: 1.0.3
+      msedge-tts:
+        specifier: ^2.1.1
+        version: 2.1.1
       ws:
         specifier: ^8.23.4
         version: 8.23.4

@@ -27,6 +27,7 @@ import app.pickleclone.protocol.pickleVoices
 import app.pickleclone.protocol.setPickleVoice
 import app.pickleclone.ui.proactive.LocalProactive
 import app.pickleclone.ui.resources.Res
+import app.pickleclone.ui.resources.voice_preview_failed
 import app.pickleclone.ui.resources.voice_save_failed
 import app.pickleclone.ui.resources.voice_injoon
 import app.pickleclone.ui.resources.voice_sunhi
@@ -92,15 +93,20 @@ internal fun VoiceRow(label: String, onClick: () -> Unit) {
 
 @Composable
 internal fun VoiceList(choice: VoiceChoice) {
+    val preview = rememberVoicePreview()
     Column(Modifier.fillMaxWidth()) {
         for (voice in choice.voices.voices) {
             val selected = voice.id == choice.voices.voice
             ListRow(
                 voiceName(voice),
                 modifier = Modifier.selectable(selected = selected, role = Role.RadioButton) { choice.select(voice.id) },
-                trailing = { RadioButton(selected = selected, onClick = null) },
+                trailing = {
+                    VoicePlayButton(voice, preview)
+                    RadioButton(selected = selected, onClick = null)
+                },
             )
         }
+        if (preview.failed) ErrorBox(stringResource(Res.string.voice_preview_failed), Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal, vertical = PickleTheme.spacing.md))
         if (choice.failed) ErrorBox(stringResource(Res.string.voice_save_failed), Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal, vertical = PickleTheme.spacing.md))
     }
 }

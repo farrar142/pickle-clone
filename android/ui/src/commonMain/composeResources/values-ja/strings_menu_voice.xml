@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="chat_menu">メニュー</string>
+    <string name="archive_add">作成</string>
+    <string name="archive_make_document">文書を作る</string>
+    <string name="archive_make_document_say">文書を作りたい</string>
+    <string name="archive_make_image">画像を作る</string>
+    <string name="archive_make_image_say">画像を作りたい</string>
+    <string name="voice_preview_play">%1$sを聞く</string>
+    <string name="voice_preview_failed">再生できませんでした</string>
+    <string name="voice_preview_korean">韓国語の声なので、韓国語で再生します</string>
+</resources>

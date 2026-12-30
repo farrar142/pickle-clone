@@ -64,6 +64,8 @@ export function stepLabel(tool: string, input: unknown, ctx: LabelContext = {}):
       if (ctx.failed) return site ? `${site} 페이지를 읽지 못했어요` : '페이지를 읽지 못했어요';
       return site ? `${site} 페이지를 읽었어요` : '페이지를 읽었어요';
     }
+    case 'make_image':
+      return ctx.failed ? '그림을 만들지 못했어요' : '그림을 만들었어요';
     case 'file_write': {
       const p = typeof i.path === 'string' ? i.path : '';
       const name = p.split('/').filter(Boolean).at(-1);

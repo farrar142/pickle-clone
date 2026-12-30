@@ -9,6 +9,7 @@ import { postMessage } from '@pickle/events';
 import type { ModelRouter, UseOptions } from '@pickle/agent';
 import { FileFaultError, type FileExtractor } from '@pickle/core/base/fileExtractor.js';
 import { attachmentSession } from '@pickle/core/chat/attachmentContent.js';
+import { readerStub, STUB_READ_MARK } from '@pickle/core/media/providers/readerStub.js';
 import { createTurnRunner } from '@pickle/core/chat/turn.js';
 import { MemoryStore } from '@pickle/storage';
 import { runTask } from '../../src/run/task.js';
@@ -83,7 +84,7 @@ let n = 0;
 async function send(userId: string, text: string, names: string[] = []) {
   const files = [];
   for (const name of names) {
-    const mime = name.endsWith('.pdf') ? 'application/pdf' : name.endsWith('.zip') ? 'application/zip' : 'image/jpeg';
+    const mime = name.endsWith('.pdf') ? 'application/pdf' : name.endsWith('.zip') ? 'application/zip' : name.endsWith('.mp4') ? 'video/mp4' : name.endsWith('.m4a') ? 'audio/mp4' : 'image/jpeg';
     const data = new TextEncoder().encode(name);
     const [a] = await e.t.db.insert(artifacts).values({ userId, name, mime, size: data.byteLength, objectKey: `k${(n += 1)}`, clientId: `up${n}`, tainted: true }).returning();
     await store.put(a!.objectKey, data, mime);
@@ -124,6 +125,28 @@ describe('첨부를 모델에 싣기', () => {
     expect(seen[0]!.json).toContain('「뽑은 글');
     expect(seen[0]!.json).not.toContain('4111 1111 1111 1111');
     expect(seen[0]!.json).toContain('offset=20000');
+  });
+
+  it('읽기 제공자가 없으면 동영상·음성은 못 읽는다고 알린다', async () => {
+    const userId = await newUser();
+    await run(userId, (await send(userId, '뭐라고 하는지 알려 줘', ['a.mp4', 'b.m4a'])).messageId);
+    expect(seen[0]!.json.match(/지금 서버에서는 동영상·음성 내용을 읽을 수 없어요/g)).toHaveLength(2);
+  });
+
+  it('읽기 스텁이면 파일을 읽지 않았다고 서버가 답에 적는다', async () => {
+    const userId = await newUser();
+    const { messageId } = await send(userId, '받아 적어 줘', ['b.m4a']);
+    await createTurnRunner(router, { files: { store, extractor, reader: readerStub() } })({ db: e.t.db, redis: e.redis }, userId, messageId);
+    expect(seen[0]!.json).toContain(STUB_READ_MARK);
+    expect((await replyTo(userId, messageId)).body).toMatchObject({ text: `받았어요.\n\n${STUB_READ_MARK}` });
+  });
+
+  it('읽기 제공자가 읽은 글은 바깥 글로 싣는다', async () => {
+    const userId = await newUser();
+    const { messageId } = await send(userId, '받아 적어 줘', ['b.m4a']);
+    await createTurnRunner(router, { files: { store, extractor, reader: { read: async () => ({ text: '내일 세 시에 만나' }) } } })({ db: e.t.db, redis: e.redis }, userId, messageId);
+    expect(seen[0]!.json).toContain('「내일 세 시에 만나');
+    expect(await replyTo(userId, messageId)).toMatchObject({ tainted: true, body: { text: '받았어요.' } });
   });
 
   it('그림을 못 보는 공급자에게는 사진 대신 안내를 싣는다', async () => {

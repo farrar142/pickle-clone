@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="chat_menu">Menu</string>
+    <string name="archive_add">Create</string>
+    <string name="archive_make_document">Make a document</string>
+    <string name="archive_make_document_say">I want to make a document</string>
+    <string name="archive_make_image">Make a picture</string>
+    <string name="archive_make_image_say">I want to make a picture</string>
+    <string name="voice_preview_play">Play %1$s</string>
+    <string name="voice_preview_failed">Couldn’t play the sample</string>
+    <string name="voice_preview_korean">This is a Korean voice, so the sample is in Korean</string>
+</resources>

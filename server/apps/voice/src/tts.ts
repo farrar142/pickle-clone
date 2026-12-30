@@ -3,7 +3,7 @@ import { errorKind } from '@pickle/agent';
 import type { CallSettings } from '@pickle/protocol';
 import type { TextToSpeech, Voice } from '@pickle/voice';
 import { PHRASES } from './conversation.js';
-import { EdgeTextToSpeech } from './edge.js';
+import { EdgeTextToSpeech } from '@pickle/voice/edge';
 
 /** 바깥 합성의 첫 소리를 기다리는 시간. */
 export const FIRST_SOUND_MS = 1_500;
