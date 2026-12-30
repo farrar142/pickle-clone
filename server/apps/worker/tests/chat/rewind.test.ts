@@ -158,7 +158,7 @@ describe('되돌리기 확인 문구', () => {
   it('도구 설명이 앱의 확인 문구를 그대로 옮긴다', () => {
     const xml = readFileSync(new URL('../../../../../android/ui/src/commonMain/composeResources/values/strings_rewind.xml', import.meta.url), 'utf8');
     const shown = /name="rewind_message">([^<]*)</.exec(xml)![1]!;
-    expect(shown).toContain('대화에서만 사라져요. 피클이 기억한 내용은 남아 있으니, 지우려면 「기억」에서 지워 주세요.');
+    expect(shown).toBe('이 말부터 뒤의 대화가 사라지고, 되살릴 수 없어요. 피클이 기억한 내용은 남으니 「기억」에서 따로 지워 주세요. 작업·보낸 것·예약은 취소되지 않아요.');
     expect(rewindFeatureDescription).toContain(shown);
   });
 });
