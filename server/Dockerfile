@@ -28,7 +28,7 @@ USER node
 ENTRYPOINT ["sh", "/app/server/entrypoint.sh"]
 CMD ["voice"]
 
-# 풀이기(`extractor`): 첨부 PDF·사진·문서를 연다. 바깥 망이 없는 컨테이너로 따로 뜨고, 공용 이미지에는 poppler·ImageMagick 을 넣지 않는다.
+# 풀이기(`extractor`): 첨부 PDF·사진·문서를 열고 문서를 만든다(PDF 글꼴은 fonts-noto-cjk). 바깥 망이 없는 컨테이너로 따로 뜨고, 공용 이미지에는 poppler·ImageMagick 을 넣지 않는다.
 FROM build AS extractor-deps
 RUN rm -rf node_modules server/*/*/node_modules \
  && pnpm install --frozen-lockfile --prod --filter '@pickle/extractor...'
@@ -36,7 +36,7 @@ RUN rm -rf node_modules server/*/*/node_modules \
 FROM mirror.gcr.io/library/node:22-bookworm-slim AS extractor
 ENV NODE_ENV=production
 RUN apt-get update \
- && apt-get install -y --no-install-recommends poppler-utils poppler-data imagemagick libheif1 \
+ && apt-get install -y --no-install-recommends poppler-utils poppler-data imagemagick libheif1 fonts-noto-cjk \
  && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY --from=extractor-deps /app/node_modules /app/node_modules
