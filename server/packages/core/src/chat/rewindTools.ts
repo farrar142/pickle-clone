@@ -10,12 +10,12 @@ import { onlyOneRequest } from '../base/oneRequest.js';
 /** 대화 되돌리기 도구(명세 18 §5). 지우지 않고 확인 카드만 올린다. 지우는 것은 사용자가 누른 뒤의 `POST /v1/messages/{id}/rewind` 다. */
 export const REWIND = 'rewind_conversation';
 
-const DESCRIPTION =
-  '사용자가 대화를 지워 달라고 분명히 말할 때만 부른다. 「취소해」「그만」은 cancel_work 이고, 함께 말한 취소는 그 도구를 따로 부른다. quote 로 사용자가 전에 한 말을 찾아(「방금 말」「마지막 부탁」은 바로 앞의 말) 그 말을 보이는 확인 카드를 올린다. 카드의 내용: 「이 말부터 뒤의 대화가 안 보여요. 기억과 기록은 남고 기억은 따로 지워야 해요. 작업·보낸 것·예약은 취소되지 않아요. 되살릴 수 없어요.」 단추를 누르기 전에는 지워지지 않으니 지웠다고 말하지 않는다.';
+export const REWIND_DESCRIPTION =
+  '사용자가 대화를 지워 달라고 분명히 말할 때만 부른다. 「취소해」「그만」은 cancel_work 이고, 함께 말한 취소는 그 도구를 따로 부른다. quote 로 사용자가 전에 한 말을 찾아(「방금 말」「마지막 부탁」은 바로 앞의 말) 그 말을 보이는 확인 카드를 올린다. 카드의 내용: 「이 말부터 뒤의 대화가 사라지고, 되살릴 수 없어요. 피클이 기억한 내용은 남으니 「기억」에서 따로 지워 주세요. 작업·보낸 것·예약은 취소되지 않아요.」 단추를 누르기 전에는 지워지지 않으니 지웠다고 말하지 않는다.';
 
 const rewindToolSet = () => ({
   [REWIND]: tool({
-    description: DESCRIPTION,
+    description: REWIND_DESCRIPTION,
     inputSchema: jsonSchema({
       type: 'object',
       properties: { quote: { type: 'string', description: '지우기 시작할 사용자의 말에 들어 있는 글이나 낱말. 바로 앞의 말이면 「방금 말」' } },

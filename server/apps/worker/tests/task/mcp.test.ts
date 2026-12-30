@@ -5,7 +5,7 @@ import { cards, mcpConnections, messages, permissionRequests, taskSteps, tasks, 
 import { applyPermissionAnswerTx, postMessage } from '@pickle/events';
 import { loadTaskTools, type FeatureDeps, type Features } from '@pickle/core/base/feature.js';
 import { createTurnRunner } from '@pickle/core/chat/turn.js';
-import { clipResult, MCP_MAX_RESULT, mcpEntries, needsCard } from '@pickle/core/mcp/calls.js';
+import { clipResult, MCP_MAX_RESULT, mcpEntries, needsCard, toolTitle } from '@pickle/core/mcp/calls.js';
 import { sealSecret, saveConnection } from '@pickle/core/mcp/connection.js';
 import { guardedFetch } from '@pickle/core/mcp/fetch.js';
 import { listTools, withMcpClient, type McpTool } from '@pickle/core/mcp/client.js';
@@ -103,6 +103,15 @@ describe('MCP 도구 목록', () => {
   });
 });
 
+describe('허락 카드에 쓰는 도구 이름', () => {
+  it('title, annotations.title, 이름을 띄어 쓴 것 순서다', () => {
+    const tool = (o: Partial<McpTool>): McpTool => ({ name: 'add_note-now', inputSchema: {}, ...o });
+    expect(toolTitle(tool({ title: '노트 적기', annotations: { title: '다른 이름' } }))).toBe('노트 적기');
+    expect(toolTitle(tool({ annotations: { title: '노트 적기' } }))).toBe('노트 적기');
+    expect(toolTitle(tool({ title: ' \n ' }))).toBe('add note now');
+  });
+});
+
 describe('작업의 MCP 도구', () => {
   it('읽기는 바로 하고, 쓰기는 인자를 모두 보인 카드를 승인해야 그 인자로 부른다', async () => {
     const userId = await connected();
@@ -111,7 +120,7 @@ describe('작업의 MCP 도구', () => {
     await run(taskId);
 
     const [request] = await requestsOf(taskId);
-    expect(request).toMatchObject({ kind: 'permission', title: 'Notion에서 add_note 실행할까요?', status: 'open' });
+    expect(request).toMatchObject({ kind: 'permission', title: 'Notion에서 노트 새로 적기 실행할까요?', status: 'open' });
     expect(request!.rows).toEqual([{ label: '서비스', value: 'Notion' }, { label: '도구', value: 'add_note' }, { label: 'title', value: '보고' }, { label: 'text', value: '오늘 한 일' }]);
     expect((await cardState(request!.id)).options).toEqual([{ id: 'o1', label: '실행하기' }, { id: 'o2', label: '그만두기' }]);
     expect(scripted.seen.at(-1)!.json).toContain('10시 회의');
@@ -123,7 +132,7 @@ describe('작업의 MCP 도구', () => {
     expect(await taskRow(taskId)).toMatchObject({ status: 'succeeded' });
     expect(await requestsOf(taskId)).toHaveLength(1);
     const steps = await e.t.db.select({ label: taskSteps.label }).from(taskSteps).where(eq(taskSteps.taskId, taskId)).orderBy(asc(taskSteps.seq));
-    expect(steps.map((s) => s.label)).toContain('Notion에서 add_note 실행했어요');
+    expect(steps.map((s) => s.label)).toContain('Notion에서 노트 새로 적기 실행했어요');
   });
 
   it('거절하면 부르지 않고, 도구 정의가 바뀌면 카드를 만료하고, 연결을 끊으면 대기 중 카드를 만료한다', async () => {
@@ -199,5 +208,23 @@ describe('대화 차례의 MCP 도구', () => {
     await say(reader, '회의록 찾아 줘');
     const said = await e.t.db.select().from(messages).where(eq(messages.userId, reader));
     expect(said.filter((m) => m.role === 'pickle').map((m) => m.tainted)).toEqual([true]);
+  });
+
+  it('쓰기는 먼저 묻지 말고 도구를 바로 부르게, 끊긴 앱은 끊겨 있다고 말하게 안내한다', async () => {
+    const userId = await connected();
+    let system = '';
+    handler = (p) => {
+      system = p.json;
+      return textReply('네');
+    };
+    await say(userId, 'Notion 에 「시험 회의」 새 페이지를 만들어 줘');
+    expect(system).toContain('ask_permission 을 부르지 않고 바로 그 도구를 부른다');
+    expect(system).toContain('Slack(연결 안 됨)');
+    expect(system).toContain('연결이 끊겨 있다고 말하고');
+
+    await e.t.db.delete(mcpConnections).where(eq(mcpConnections.userId, userId));
+    await say(userId, '회의록 찾아 줘');
+    expect(system).toContain('연결이 끊겨 있다고 말하고');
+    expect(system).not.toContain('ask_permission 을 부르지 않고 바로 그 도구를 부른다');
   });
 });

@@ -9,9 +9,10 @@ export type McpFetch = (url: string | URL, init?: RequestInit) => Promise<Respon
 /** 연결 행에 담는 도구 하나(서버가 알린 그대로). */
 export interface McpTool {
   name: string;
+  title?: string;
   description?: string;
   inputSchema: Record<string, unknown>;
-  annotations?: { readOnlyHint?: boolean; destructiveHint?: boolean; openWorldHint?: boolean };
+  annotations?: { title?: string; readOnlyHint?: boolean; destructiveHint?: boolean; openWorldHint?: boolean };
 }
 
 const MAX_TOOLS = 200;
@@ -34,7 +35,7 @@ export async function listTools(client: Client): Promise<McpTool[]> {
   do {
     const page = await client.listTools(cursor ? { cursor } : {}, { timeout: MCP_TIMEOUT_MS });
     for (const t of page.tools) {
-      tools.push({ name: t.name, ...(t.description ? { description: t.description } : {}), inputSchema: t.inputSchema, ...(t.annotations ? { annotations: t.annotations } : {}) });
+      tools.push({ name: t.name, ...(t.title ? { title: t.title } : {}), ...(t.description ? { description: t.description } : {}), inputSchema: t.inputSchema, ...(t.annotations ? { annotations: t.annotations } : {}) });
     }
     cursor = page.nextCursor;
   } while (cursor && tools.length < MAX_TOOLS);
