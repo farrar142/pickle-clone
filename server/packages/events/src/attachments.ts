@@ -38,7 +38,7 @@ export async function removeArtifactObjects(db: Db, store: ObjectRemover, row: P
 export async function deleteArtifact(o: { db: Db; redis: Redis; store: ObjectRemover }, userId: string, id: string, at: Date): Promise<boolean> {
   const mine = and(eq(artifacts.id, id), eq(artifacts.userId, userId));
   const done = await o.db.transaction(async (tx) => {
-    const [row] = await tx.update(artifacts).set({ deletedAt: at }).where(and(mine, isNull(artifacts.deletedAt))).returning();
+    const [row] = await tx.update(artifacts).set({ deletedAt: at, document: null }).where(and(mine, isNull(artifacts.deletedAt))).returning();
     if (!row) return null;
     const ev = await appendEvent(tx, userId, 'artifact.deleted', { artifactId: id });
     return { row, env: { id: ev.seq, type: ev.type, ts: ev.createdAt.toISOString(), payload: ev.payload } as Envelope };

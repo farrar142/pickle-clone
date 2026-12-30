@@ -95,6 +95,30 @@ describe('0052 상태에서 올리기', () => {
   });
 });
 
+describe('0053 상태에서 올리기', () => {
+  it('지운 문서는 내용을 비우고 지우지 않은 문서는 그대로다', async () => {
+    const t = await createTestDb({ migrate: false });
+    const old = await mkdtemp(join(tmpdir(), 'drizzle-0053-'));
+    try {
+      await cp(migrationsFolder, old, { recursive: true });
+      const journal = join(old, 'meta', '_journal.json');
+      const j = JSON.parse(await readFile(journal, 'utf8')) as { entries: Array<{ idx: number }> };
+      await writeFile(journal, JSON.stringify({ ...j, entries: j.entries.filter((e) => e.idx <= 53) }));
+      await migrate(t.db, { migrationsFolder: old });
+      await t.pool.query(`
+        WITH u AS (INSERT INTO users DEFAULT VALUES RETURNING id)
+        INSERT INTO artifacts (user_id, name, mime, size, object_key, document, deleted_at)
+        SELECT id, v.name, 'application/pdf', 1, '', '{"title":"t"}'::jsonb, v.deleted_at FROM u, (VALUES ('gone', now()), ('kept', NULL)) AS v(name, deleted_at)`);
+      await runMigrations(t.db);
+      const { rows } = await t.pool.query(`SELECT name, document FROM artifacts ORDER BY name`);
+      expect(rows).toEqual([{ name: 'gone', document: null }, { name: 'kept', document: { title: 't' } }]);
+    } finally {
+      await rm(old, { recursive: true, force: true });
+      await t.drop();
+    }
+  });
+});
+
 describe('0009 상태에서 올리기', () => {
   it('허락 요청이 있는 DB 에 0010 이 걸린다', async () => {
     const t = await createTestDb({ migrate: false });
