@@ -169,6 +169,13 @@ describe('번호 연락처', () => {
     expect((await chunk(s, syncId, [{ id: 'a', name: 'n', numbers: [], junk: 'x'.repeat(2 * 1024 * 1024) }])).statusCode).toBe(413);
   });
 
+  it('불러오기가 끝나면 채팅의 연결 카드를 닫는다', async () => {
+    const s = await newSession(h);
+    const [a] = await h.t.db.insert(pendingActions).values({ userId: s.user.id, kind: 'connect', payload: { provider: 'phonebook' } }).returning();
+    await sync(s, [who('1', '홍길동', '010-1111-2222')]);
+    expect((await h.t.db.select().from(pendingActions).where(eq(pendingActions.id, a!.id)))[0]!.state).toBe('done');
+  });
+
   it('이름·번호를 로그에 남기지 않는다', async () => {
     const s = await newSession(h);
     const seen: string[] = [];

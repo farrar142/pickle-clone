@@ -2,7 +2,7 @@
 import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import { connections, messages, pendingActions, syncJobs } from '@pickle/db';
 import { insertCard, postMessage, publishEnvelope, type Envelope, type NewAutomation } from '@pickle/events';
-import { CONNECT_CARD_REF, type ConnectCardState, type ConnectProvider } from '@pickle/protocol';
+import { CONNECT_CARD_REF, type ConnectCardState, type ConnectProvider, type ConnectTarget } from '@pickle/protocol';
 import type { FeatureDeps } from '../base/feature.js';
 import { emit } from './events.js';
 
@@ -13,7 +13,7 @@ export type PendingAutomation = Omit<NewAutomation, 'userId' | 'title'> & { unti
 
 /** `connect` 카드 행의 payload. 다시 연결이면 `connectionId` 가 있다. */
 export interface ConnectActionPayload {
-  provider: ConnectProvider;
+  provider: ConnectTarget;
   connectionId?: string;
   /** 연결을 마치면 만들 자동화(명세 11 §4). */
   automation?: PendingAutomation;
@@ -21,7 +21,9 @@ export interface ConnectActionPayload {
   more?: PendingAutomation[];
 }
 
-const SCOPE_TEXT: Record<ConnectProvider, string> = {
+const SCOPE_TEXT: Record<ConnectTarget, string> = {
+  'device-calendar': '일정의 내용은 서버와 모델 제공자를 지나요. 바꾸는 것은 카드를 누른 것만 해요.',
+  phonebook: '이름과 번호는 잠가서 서버에 두고, 모델에는 번호 끝 네 자리만 가요. 연결은 언제든 끊을 수 있어요.',
   google: '메일은 읽기만 하고 보내거나 지우지 않아요. 일정은 승인한 것만 넣어요. 연결은 언제든 끊을 수 있어요.',
   naver: '메일은 읽기만 하고 보내거나 지우지 않아요. 연결은 언제든 끊을 수 있어요.',
 };
@@ -41,7 +43,7 @@ const CARD_ABOVE_TEXT = '위 연결 카드에서 연결해 주세요.';
 /** 말에서 부른 연결 카드. 그 공급자의 열린 카드가 있으면 새로 만들지 않고 부탁만 거기에 맡긴다. */
 export async function offerConnectCard(
   deps: Pick<FeatureDeps, 'db' | 'redis'>,
-  o: { userId: string; messageId: string; provider: ConnectProvider; automation?: PendingAutomation; card: { title: string; body: string; buttonLabel: string } },
+  o: { userId: string; messageId: string; provider: ConnectTarget; automation?: PendingAutomation; card: { title: string; body: string; buttonLabel: string } },
 ): Promise<void> {
   const { envs, above } = await deps.db.transaction(async (tx) => {
     const [open] = await tx

@@ -96,7 +96,7 @@ const phonebookKey = process.env.PHONEBOOK_KEY?.trim() || undefined;
 // 목록은 예약·자동화 뒤에 둔다: 같은 응답에서 만들고 지운 것이 담긴다.
 const featureList = [...(connect.enabled ? [...FEATURES, ...automations, scheduledListFeature] : []), ...(phonebookKey ? [phonebookFeature(phonebookKey)] : []), ...(calls.enabled ? callFeatures({ settings: calls, queues, computer: !!launcher, ...(phonebookKey ? { phonebookKey } : {}) }) : [])];
 const features: Features | undefined = featureList.length > 0
-  ? { list: featureList, deps: { db: handle.db, redis, now: () => new Date(), router, push, connect, queues, ...(vault ? { vault } : {}) } }
+  ? { list: featureList, deps: { db: handle.db, redis, now: () => new Date(), router, push, connect, queues, phonebook: !!phonebookKey, ...(vault ? { vault } : {}) } }
   : undefined;
 const workers = startWorkers({
   db: handle.db,

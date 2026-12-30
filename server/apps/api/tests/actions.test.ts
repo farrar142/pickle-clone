@@ -1,4 +1,5 @@
 // 확인 카드의 승인·닫기(명세 06 §11). 넣는 것은 worker 몫이라 여기서는 작업이 들어가는 것까지.
+import { randomUUID } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { cards, pendingActions, schedules, users } from '@pickle/db';
@@ -21,8 +22,8 @@ type Session = Awaited<ReturnType<typeof newSession>>;
 const answer = (s: Session, id: string, verb: 'approve' | 'dismiss', version: number) =>
   h.app.inject({ method: 'POST', url: `/v1/actions/${id}/${verb}`, headers: bearer(s), payload: { version } });
 
-async function action(s: Session, kind: 'calendar_add' | 'connect' = 'calendar_add') {
-  const [a] = await h.t.db.insert(pendingActions).values({ userId: s.user.id, kind, payload: { connectionId: 'c1' }, expiresAt: new Date(h.clock.now + 60_000) }).returning();
+async function action(s: Session, kind: 'calendar_add' | 'calendar_delete' | 'connect' = 'calendar_add', payload: object = { connectionId: 'c1' }) {
+  const [a] = await h.t.db.insert(pendingActions).values({ userId: s.user.id, kind, payload, expiresAt: new Date(h.clock.now + 60_000) }).returning();
   await h.t.db.transaction((tx) => insertCard(tx, { userId: s.user.id, actionId: a!.id, bundleRef: CALENDAR_ADD_CARD_REF, state: { actionId: a!.id, version: 0, status: 'open', statusText: null } }));
   return a!.id;
 }
@@ -30,6 +31,22 @@ const row = async (id: string) => (await h.t.db.select().from(pendingActions).wh
 const shown = async (id: string) => (await h.t.db.select().from(cards).where(eq(cards.actionId, id)))[0]!.state;
 
 describe('/v1/actions', () => {
+  it('휴대폰 일정 카드는 그 휴대폰에서만 누르고, 거두는 것은 어디서나 한다', async () => {
+    const s = await newSession(h);
+    const elsewhere = await action(s, 'calendar_delete', { device: { deviceId: randomUUID() } });
+    jobs.length = 0;
+    const refused = await answer(s, elsewhere, 'approve', 0);
+    expect([refused.statusCode, refused.json().error.code]).toEqual([409, 'other_device']);
+    expect((await row(elsewhere)).state).toBe('open');
+    expect((await answer(s, elsewhere, 'dismiss', 0)).statusCode).toBe(204);
+    expect(await shown(elsewhere)).toMatchObject({ status: 'dismissed', statusText: '지우지 않았어요' });
+
+    const here = await action(s, 'calendar_delete', { device: { deviceId: s.deviceId } });
+    expect((await answer(s, here, 'approve', 0)).statusCode).toBe(204);
+    expect((await answer(s, here, 'approve', 0)).statusCode).toBe(409);
+    expect(jobs).toEqual([{ kind: 'calendar_add', userId: s.user.id, actionId: here }]);
+  });
+
   it('두 번 눌러도 작업은 하나고, 실패한 것은 새 version 으로 다시 누른다', async () => {
     const s = await newSession(h);
     const id = await action(s);

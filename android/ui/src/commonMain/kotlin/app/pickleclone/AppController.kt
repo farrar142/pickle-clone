@@ -39,6 +39,8 @@ import app.pickleclone.protocol.AuthLink
 import app.pickleclone.protocol.AuthLinkResult
 import app.pickleclone.protocol.ChatEngine
 import app.pickleclone.protocol.DeviceRequests
+import app.pickleclone.protocol.calendarTasks
+import app.pickleclone.ui.proactive.PhoneCalendarPlatform
 import app.pickleclone.protocol.ChatEvent
 import app.pickleclone.protocol.ConnectFlow
 import app.pickleclone.protocol.ContactLink
@@ -86,6 +88,8 @@ class AppController(
     val takeovers: Takeovers = Takeovers(api, sessions, scope, liveUrl = ""),
     /** 이 기기의 FCM 토큰. FCM 이 꺼진 빌드(google-services.json 없음)는 null. */
     private val pushToken: suspend () -> String? = { null },
+    /** 휴대폰 캘린더. 서버가 시키는 읽기·쓰기를 한다. */
+    val phoneCalendar: PhoneCalendarPlatform? = null,
     private val now: () -> Long = { Clock.System.now().toEpochMilliseconds() },
     /** 세팅 화면을 남은 만큼만 더 보일 때 쓴다(시험은 바꿔 끼운다). */
     private val pause: suspend (Long) -> Unit = { kotlinx.coroutines.delay(it) },
@@ -172,8 +176,7 @@ class AppController(
     init {
         scope.launch(start = CoroutineStart.UNDISPATCHED) { sessions.accountDeleted.collect { if (it) leaveDeleted() } }
         scope.launch(start = CoroutineStart.UNDISPATCHED) { chat.artifacts.collect { archive.onCreated(it) } }
-        // 휴대폰이 할 수 있는 일은 아직 없어 실패로 답한다(일은 C2 가 넣는다).
-        val deviceRequests = DeviceRequests(api, sessions, store, scope)
+        val deviceRequests = DeviceRequests(api, sessions, store, scope, phoneCalendar?.let { calendarTasks(it) }.orEmpty())
         scope.launch(start = CoroutineStart.UNDISPATCHED) { chat.deviceRequests.collect(deviceRequests::handle) }
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
             chat.deletedArtifacts.collect {
