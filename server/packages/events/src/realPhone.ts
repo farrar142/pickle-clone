@@ -86,7 +86,7 @@ export type RealPhoneCheck = { ok: true; number: string; numberHash: string; min
  */
 export async function checkRealPhone(
   db: DbExecutor,
-  o: { userId: string; number: string; source: PhoneNumberSource; now: Date; terms: PhoneTerms; existing: { date?: string } | null },
+  o: { userId: string; number: string; source: PhoneNumberSource; now: Date; terms: PhoneTerms; existing: { date?: string } | null; nightOk?: boolean },
   config: RealPhoneConfig,
 ): Promise<RealPhoneCheck> {
   const rule = checkPhoneNumber(o.number, o.source, config.sip.number);
@@ -105,7 +105,7 @@ export async function checkRealPhone(
   if (reserveMinutes(settledLeft) === null) return { ok: false, reason: 'month', until: end };
   const minutes = reserveMinutes(left);
   if (minutes === null) return { ok: false, reason: 'busy' };
-  if (isPhoneNight(o.now)) return { ok: false, reason: 'night' };
+  if (!o.nightOk && isPhoneNight(o.now)) return { ok: false, reason: 'night' };
   return { ok: true, number: rule.number, numberHash, minutes, periodStart: start };
 }
 
@@ -115,11 +115,11 @@ export async function checkRealPhone(
  */
 export async function startRealDial(
   tx: DbExecutor,
-  phone: { id: string; userId: string; number: string | null; numberSource: PhoneNumberSource | null; terms: PhoneTerms; existing: { date?: string } | null },
+  phone: { id: string; userId: string; number: string | null; numberSource: PhoneNumberSource | null; terms: PhoneTerms; existing: { date?: string } | null; nightOk?: boolean },
   config: RealPhoneConfig,
   now: Date,
 ): Promise<{ ok: true; callId: string; minutes: number } | ({ ok: false } & RealPhoneRefusal)> {
-  const check = await checkRealPhone(tx, { userId: phone.userId, number: phone.number ?? '', source: phone.numberSource ?? 'web', now, terms: phone.terms, existing: phone.existing }, config);
+  const check = await checkRealPhone(tx, { userId: phone.userId, number: phone.number ?? '', source: phone.numberSource ?? 'web', now, terms: phone.terms, existing: phone.existing, nightOk: phone.nightOk }, config);
   if (!check.ok) return check;
   const [call] = await tx.insert(calls).values({ userId: phone.userId, kind: 'phone', createdAt: now }).returning({ id: calls.id });
   await tx.update(phoneCalls).set({ status: 'dialing', calledAt: now, callId: call!.id, number: check.number, numberHash: check.numberHash }).where(eq(phoneCalls.id, phone.id));
@@ -221,7 +221,7 @@ export async function cancelRealPhone(
   return true;
 }
 
-/** 줄에서 밤 9시를 넘긴 전화: 취소하고 같은 값의 새 전화와 카드를 만든다. */
+/** 줄에서 밤 9시를 넘겼거나 승인한 내 번호가 바뀐 전화: 취소하고 같은 값의 새 전화와 카드를 만든다. */
 export async function reaskRealPhone(
   { db, redis }: Pick<CallDeps, 'db' | 'redis'>,
   o: { phoneCallId: string; userId: string; now: Date; text: string; plan: PhonePlanSettings },
@@ -246,7 +246,7 @@ export async function reaskRealPhone(
       })
       .returning({ id: phoneCalls.id });
     const envs = await insertRealPhoneCallCard(tx, { userId: o.userId, phoneCallId: made!.id, now: o.now, warning: await shortMinutesWarning(tx, o.plan, o.now) });
-    const posted = await postMessageTx(tx, { userId: o.userId, role: 'pickle', kind: 'text', body: { text: o.text }, clientId: `phone-night:${old.id}` });
+    const posted = await postMessageTx(tx, { userId: o.userId, role: 'pickle', kind: 'text', body: { text: o.text }, clientId: `phone-reask:${old.id}` });
     return { id: made!.id, envs: [...closed.envs, ...envs, ...(posted.env ? [posted.env] : [])] };
   });
   if (!done) return false;

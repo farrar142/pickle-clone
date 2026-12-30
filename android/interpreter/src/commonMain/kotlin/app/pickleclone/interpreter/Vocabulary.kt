@@ -58,7 +58,7 @@ sealed interface BundleAction {
     /** 연결 카드의 단추(명세 06). */
     data class OpenConnect(val actionId: String, val provider: String) : BundleAction
 
-    /** [cardVersion]·[wanted] 는 실제 전화 카드만 싣는다. [wanted] 는 누른 버튼의 때(`now`·`morning`). */
+    /** [cardVersion]·[wanted] 는 실제 전화 카드만 싣는다. [wanted] 는 누른 버튼의 때(`now`·`morning`·`nightNow`). */
     data class ApproveAction(val actionId: String, val version: Int, val cardVersion: Int? = null, val wanted: String? = null) : BundleAction
 
     data class DismissAction(val actionId: String, val version: Int) : BundleAction
@@ -237,7 +237,7 @@ fun RenderNode(node: ResolvedNode, onAction: (BundleAction) -> Unit, modifier: M
                 )
             }
         }
-        "Button" -> BundleButton(node, onAction, modifier)
+        "Button", "NightCallButton" -> BundleButton(node, onAction, modifier)
         "SecretForm", "Takeover" -> Text(
             when (exprLanguage) {
                 "en" -> "Please update the app"

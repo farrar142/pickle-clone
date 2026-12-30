@@ -3,7 +3,7 @@ import { and, asc, eq, ne } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { calls, cards, messages, phoneBlocks, phoneCalls, phoneUsage } from '@pickle/db';
 import { blockPhoneNumber, forgetBlockEvidence, insertPhoneCallCard, markPhoneDialed, phoneMinutes, phoneNumberHash, settlePhoneUsage, saveMyPhoneNumber } from '@pickle/events';
-import { loadCallSettings, PHONE_NIGHT_CARD_TEXT, PHONE_NOT_CONNECTED_TEXT } from '@pickle/protocol';
+import { loadCallSettings, PHONE_NIGHT_CARD_TEXT, PHONE_NOT_CONNECTED_TEXT, PHONE_NUMBER_CHANGED_CARD_TEXT } from '@pickle/protocol';
 import { StubVoiceGateway } from '@pickle/voice/testing';
 import type { FeatureDeps } from '@pickle/core/base/feature.js';
 import { MODE_CHANGED_TEXT, phoneFeature } from '@pickle/core/phone/phoneFeature.js';
@@ -154,6 +154,32 @@ describe('실제 전화 걸기', () => {
     expect(await e.t.db.select().from(cards).where(eq(cards.userId, night.userId))).toMatchObject([{ state: { when: 'morning', approveLabel: '아침 8시에 걸기', shareDefault: true } }]);
     expect(all.find((p) => p.status === 'awaiting_approval')).toMatchObject({ shareNumber: true, leaveNumber: true });
     expect(await texts(night.userId)).toEqual([PHONE_NIGHT_CARD_TEXT]);
+    expect(await usage()).toEqual([]);
+  });
+
+  it('밤에 「지금 걸기」를 누른 전화는 줄에서도 청소에서도 그대로 건다. 통수 제한은 같다', async () => {
+    clock = kst('2026-12-23T23:00:00');
+    const p = await phone({ nightOk: true });
+    await feature.sweep!(deps);
+    expect((await row(p)).status).toBe('queued');
+    await job(p);
+    expect((await row(p)).status).toBe('dialing');
+
+    const userId = await newSettingUser(e);
+    for (let n = 0; n < 3; n++) await phone({ userId, status: 'completed', dialedAt: clock });
+    const fourth = await phone({ userId, nightOk: true });
+    await job(fourth);
+    expect((await row(fourth)).status).toBe('cancelled');
+  });
+
+  it('승인한 뒤에 내 번호가 바뀌었으면 걸지 않고 새 카드로 다시 묻는다', async () => {
+    const userId = await newSettingUser(e);
+    await saveMyPhoneNumber(e.t.db, { userId, number: '01099998888', secret: 'hash-key', now: clock });
+    const p = await phone({ userId, shareNumber: true, sharedNumberHash: hash('01012345678') });
+    await job(p);
+    expect((await row(p)).status).toBe('cancelled');
+    expect(await e.t.db.select().from(phoneCalls).where(and(eq(phoneCalls.userId, userId), eq(phoneCalls.status, 'awaiting_approval')))).toMatchObject([{ shareNumber: true, sharedNumberHash: null, nightOk: false }]);
+    expect(await texts(userId)).toEqual([PHONE_NUMBER_CHANGED_CARD_TEXT]);
     expect(await usage()).toEqual([]);
   });
 

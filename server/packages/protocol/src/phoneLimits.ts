@@ -49,7 +49,9 @@ export type RealPhoneRefusal =
   | { reason: 'night' }
   | { reason: 'month'; until: Date };
 
-export const PHONE_NIGHT_CARD_TEXT = '지금은 밤이라 바로 걸지 않아요. 카드에서 「아침 8시에 걸기」를 누르면 그때 걸게요';
+export const PHONE_NIGHT_CARD_TEXT = '지금은 밤이에요. 카드에서 「아침 8시에 걸기」를 누르면 그때 걸고, 「지금 걸기」를 누르면 바로 걸게요';
+/** 승인한 뒤 걸기 전에 「내 전화번호」가 바뀌어 새 카드로 다시 물을 때. */
+export const PHONE_NUMBER_CHANGED_CARD_TEXT = '내 전화번호가 바뀌어서 걸지 않았어요. 카드에서 번호를 확인하고 다시 눌러 주세요';
 export const PHONE_NOT_CONNECTED_TEXT = '전화가 연결되지 않았어요. 잠시 뒤 다시 부탁해 주세요.';
 export const PHONE_UNAVAILABLE_TEXT = '지금은 전화를 걸 수 없어요.';
 
