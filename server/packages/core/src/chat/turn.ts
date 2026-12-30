@@ -414,6 +414,8 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
           // 연락처가 없는 사람에게는 보이지 않는다.
           const known = peer.contacts.length > 0;
           const peerTools = ownerPeerToolSet({ talk: known && !!opts.peer, cancel: peer.errands.length > 0 && !!opts.peer, remember: known, invite: !!opts.peer, allow: peer.errands.length > 0 || reachable.length > 0 });
+          // 도구를 올릴 때부터 이력의 표시를 본다.
+          Object.assign(toolMarks, marks);
           const feature = await loadChatTools(opts.features, { userId, messageId, userText: quotable, said: pendingText, marks: toolMarks });
           marks = joinMarks(marks, feature.marks);
           Object.assign(toolMarks, marks);
