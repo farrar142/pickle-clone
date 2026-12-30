@@ -26,6 +26,9 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -208,7 +211,7 @@ internal fun MessageRow(item: ChatItem, state: ChatState, cards: CardsUi, onChoo
         val bg = if (mine) PickleTheme.colors.bubbleMine else PickleTheme.colors.bubbleAgent
         val fg = if (mine) PickleTheme.colors.onBubbleMine else PickleTheme.colors.onBubbleAgent
         val bubble = Modifier
-            .widthIn(max = PickleTheme.sizes.bubbleMaxWidth)
+            .widthIn(max = bubbleWidth())
             .background(bg, if (mine) PickleTheme.shapes.bubbleMine else PickleTheme.shapes.bubbleAgent)
             .padding(horizontal = PickleTheme.spacing.lg, vertical = PickleTheme.spacing.md)
             .reportAnswer(item.text.orEmpty(), own = mine || item.external)
@@ -344,3 +347,12 @@ private fun InputBar(
 }
 
 private fun hasOpenInputCard(state: ChatState): Boolean = state.items.any { it.isInputCard && it.isOpenCard(state) }
+
+/** 말풍선의 최대 폭. 가로 화면처럼 넓으면 창 폭에 맞춰 넓힌다. */
+@Composable
+private fun bubbleWidth(): Dp {
+    val window = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp() }
+    return (window * WIDE_BUBBLE).coerceAtLeast(PickleTheme.sizes.bubbleMaxWidth)
+}
+
+private const val WIDE_BUBBLE = 0.7f

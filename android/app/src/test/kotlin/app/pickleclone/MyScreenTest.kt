@@ -31,6 +31,11 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import org.robolectric.annotation.GraphicsMode
 import org.junit.Assert.assertTrue
 import org.junit.Assert.assertEquals
+import androidx.compose.ui.test.performTextReplacement
+import app.pickleclone.ui.AccountProfileUi
+import app.pickleclone.ui.AccountSave
+import app.pickleclone.ui.AccountValues
+import app.pickleclone.ui.LocalAccountProfile
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -49,7 +54,7 @@ class MyScreenTest {
         "계정 보호", "알림 설정", "화면 및 디자인", "개인 정보 보호 안내",
     )
     private val working = listOf("권한 설정", "계정 보호", "알림 설정", "화면 및 디자인", "개인 정보 보호 안내")
-    private val upcoming = "일일 사용량 한도 · 한도 초기화 티켓 · 정보 공개 범위 설정 · 홈 화면 위젯 · 언어 · 고객 지원"
+    private val upcoming = "일일 사용량 한도 · 한도 초기화 티켓 · 홈 화면 위젯 · 언어 · 고객 지원"
 
     private var signedOut = 0
     private val sent = mutableListOf<String>()
@@ -279,5 +284,17 @@ class MyScreenTest {
         rule.onNodeWithContentDescription("메시지를 입력하세요").assertTextEquals("쓰던 말")
         assertEquals(emptyList<String>(), sent)
     }
-}
 
+    @Test
+    fun 앞날인_생년월일은_없는_날짜가_아니라_앞날이라고_한다() {
+        val account = AccountProfileUi(load = { AccountValues("삐뺘", "1990-01-01", "KR", false, "콩이") }, save = { AccountSave.Saved })
+        rule.setContent {
+            CompositionLocalProvider(LocalAccountProfile provides account) { PickleTheme { ChatHomeScreen("삐뺘", ChatState(), {}, { _, _ -> }, {}) } }
+        }
+        rule.onNodeWithText("나의 피클").performClick()
+        rule.onNodeWithText("계정 보호").performScrollTo().performClick()
+        rule.onNodeWithText("생년월일").performClick()
+        rule.onNodeWithText("1990").performTextReplacement("2999")
+        rule.onNodeWithText("오늘 이후의 날짜는 쓸 수 없어요.").assertExists()
+    }
+}

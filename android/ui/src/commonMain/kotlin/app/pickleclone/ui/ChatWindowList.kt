@@ -12,6 +12,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -38,7 +39,7 @@ import app.pickleclone.ui.resources.search_window_gone
 import app.pickleclone.ui.resources.search_window_latest
 import app.pickleclone.ui.resources.search_window_new
 import app.pickleclone.ui.resources.search_window_retry
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import org.jetbrains.compose.resources.stringResource
 
 /** 옛 구간에서 할 수 있는 것. */
@@ -51,12 +52,11 @@ data class ChatWindowActions(
 
 const val FOUND_BUBBLE_TAG = "found-bubble"
 
-private const val HIGHLIGHT_MILLIS = 2_000L
 
 /** 끝에서 이만큼 안이 보이면 이어 받는다. */
 private const val PREFETCH = 2
 
-/** 찾아간 구간. 처음에 그 말풍선으로 가 잠깐 강조하고, 위아래로 넘기면 이어 받는다. */
+/** 찾아간 구간. 처음에 그 말풍선으로 가 강조하고, 위아래로 넘기면 이어 받는다. */
 @Composable
 internal fun ChatWindowList(
     state: ChatState,
@@ -75,7 +75,10 @@ internal fun ChatWindowList(
         val index = window.items.indexOfFirst { it.seq == window.focus }
         if (index >= 0) listState.scrollToItem(index)
         positioned = true
-        delay(HIGHLIGHT_MILLIS)
+    }
+    // 찾아간 말은 손으로 넘기기 전까지 강조해 둔다.
+    LaunchedEffect(listState, window.focus) {
+        listState.interactionSource.interactions.first { it is DragInteraction.Start }
         highlighted = null
     }
     val current by rememberUpdatedState(window)
@@ -92,7 +95,9 @@ internal fun ChatWindowList(
             if (older) act.onOlder() else if (newer) act.onNewer()
         }
     }
-    Box(modifier) {
+    // 단추는 목록 아래에 따로 둔다. 글을 덮지 않는다.
+    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(Modifier.weight(1f).fillMaxWidth()) {
         LazyColumn(
             Modifier.fillMaxSize(),
             state = listState,
@@ -110,8 +115,9 @@ internal fun ChatWindowList(
             }
         }
         if (window.loading) Progress(Modifier.align(Alignment.TopCenter).padding(PickleTheme.spacing.sm), small = true)
+        }
         val newWords = state.items.any { (it.seq ?: 0) > window.latest }
-        Column(Modifier.align(Alignment.BottomCenter).padding(PickleTheme.spacing.sm), horizontalAlignment = Alignment.CenterHorizontally) {
+        Column(Modifier.padding(PickleTheme.spacing.sm), horizontalAlignment = Alignment.CenterHorizontally) {
             if (window.failure != null) {
                 PickleButton(stringResource(Res.string.search_window_retry), { if (window.hasOlder && listState.firstVisibleItemIndex <= PREFETCH) actions.onOlder() else actions.onNewer() }, kind = ButtonKind.Outline)
             }
