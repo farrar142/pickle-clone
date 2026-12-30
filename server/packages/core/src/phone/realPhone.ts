@@ -12,6 +12,7 @@ import {
   phoneNumberHash,
   publishEvent,
   queueScheduledPhones,
+  readMyPhoneNumber,
   reaskRealPhone,
   settlePhoneUsage,
   startRealDial,
@@ -23,6 +24,7 @@ import {
   PHONE_REAL_CALL_CARD_REF,
   PHONE_NIGHT_CARD_TEXT,
   PHONE_NOT_CONNECTED_TEXT,
+  PHONE_NUMBER_CHANGED_CARD_TEXT,
   PHONE_UNAVAILABLE_TEXT,
   REAL_PHONE_LIMITS,
   realPhoneRefusalText,
@@ -50,9 +52,18 @@ export function realDialer(opts: { settings: CallSettings; queues: Pick<Queues, 
     await deps.push.sendNotice?.(job.userId, { type: 'phone', phoneCallId: job.phoneCallId, title: PUSH_TITLE, body: text });
   }
 
-  async function night(deps: FeatureDeps, job: PhoneJob): Promise<void> {
-    if (!(await reaskRealPhone(deps, { ...job, now: deps.now(), text: PHONE_NIGHT_CARD_TEXT, plan: config.plan }))) return;
-    await deps.push.sendNotice?.(job.userId, { type: 'phone', phoneCallId: job.phoneCallId, title: PUSH_TITLE, body: PHONE_NIGHT_CARD_TEXT });
+  /** 걸지 않고 새 카드로 다시 묻는다. */
+  async function reask(deps: FeatureDeps, job: PhoneJob, text: string): Promise<void> {
+    if (!(await reaskRealPhone(deps, { ...job, now: deps.now(), text, plan: config.plan }))) return;
+    await deps.push.sendNotice?.(job.userId, { type: 'phone', phoneCallId: job.phoneCallId, title: PUSH_TITLE, body: text });
+  }
+
+  const night = (deps: FeatureDeps, job: PhoneJob) => reask(deps, job, PHONE_NIGHT_CARD_TEXT);
+
+  /** 승인할 때 알려 주기로 한 번호가 지금 저장한 번호와 다른가(지운 것 포함). */
+  async function numberChanged(db: FeatureDeps['db'], userId: string, sharedHash: string): Promise<boolean> {
+    const mine = await readMyPhoneNumber(db, { userId, secret: config.sip.numberHashKey });
+    return !mine || phoneNumberHash(mine, config.sip.numberHashKey) !== sharedHash;
   }
 
   async function refused(deps: FeatureDeps, job: PhoneJob, refusal: RealPhoneRefusal): Promise<void> {
@@ -83,7 +94,8 @@ export function realDialer(opts: { settings: CallSettings; queues: Pick<Queues, 
     if (!seen) return;
     const queuedAt = seen.queuedAt ?? seen.createdAt;
     if (deps.now().getTime() - queuedAt.getTime() >= CALL_LIMITS.phoneQueueMs) return cancel(deps, job, PHONE_NOT_CONNECTED_TEXT);
-    if (isPhoneNight(deps.now())) return night(deps, job);
+    if (!seen.nightOk && isPhoneNight(deps.now())) return night(deps, job);
+    if (seen.shareNumber && seen.sharedNumberHash && (await numberChanged(deps.db, job.userId, seen.sharedNumberHash))) return reask(deps, job, PHONE_NUMBER_CHANGED_CARD_TEXT);
     if (await mustWait(deps.db, job, queuedAt)) return;
     // 분을 잡기 전에 확인한다. 잡은 뒤에는 바로 voice 에 넘긴다.
     let voice: VoiceSlots;
@@ -154,7 +166,7 @@ export function realDialer(opts: { settings: CallSettings; queues: Pick<Queues, 
       if (reserveMinutes(settledLeft) === null) await refused(deps, job, { reason: 'month', until: end });
       else if (p.status !== 'queued') continue;
       else if (now.getTime() - (p.queuedAt ?? p.createdAt).getTime() >= CALL_LIMITS.phoneQueueMs) await cancel(deps, job, PHONE_NOT_CONNECTED_TEXT);
-      else if (isPhoneNight(now)) await night(deps, job);
+      else if (!p.nightOk && isPhoneNight(now)) await night(deps, job);
     }
   }
 

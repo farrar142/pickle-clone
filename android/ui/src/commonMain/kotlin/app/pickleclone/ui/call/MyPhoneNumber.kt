@@ -20,6 +20,7 @@ import app.pickleclone.protocol.ApiResult
 import app.pickleclone.protocol.saveMyPhoneNumber
 import app.pickleclone.protocol.ProactiveServer
 import app.pickleclone.ui.resources.Res
+import app.pickleclone.ui.resources.cancel
 import app.pickleclone.ui.resources.phone_my_number
 import app.pickleclone.ui.resources.phone_my_number_invalid
 import app.pickleclone.ui.resources.phone_request_failed
@@ -30,7 +31,7 @@ import org.jetbrains.compose.resources.stringResource
 
 /** 010 번호를 적고 저장한다. 설정과 전화 확인 카드가 같이 쓴다. */
 @Composable
-internal fun MyNumberInput(server: ProactiveServer, modifier: Modifier = Modifier, initial: String = "", onSaved: (String) -> Unit) {
+internal fun MyNumberInput(server: ProactiveServer, modifier: Modifier = Modifier, initial: String = "", onCancel: (() -> Unit)? = null, onSaved: (String) -> Unit) {
     val scope = rememberCoroutineScope()
     var number by remember(initial) { mutableStateOf(initial) }
     var busy by remember { mutableStateOf(false) }
@@ -61,5 +62,6 @@ internal fun MyNumberInput(server: ProactiveServer, modifier: Modifier = Modifie
             ButtonKind.Outline,
             enabled = !busy && number.isNotBlank(),
         )
+        onCancel?.let { PickleButton(stringResource(Res.string.cancel), it, Modifier.fillMaxWidth(), ButtonKind.Text) }
     }
 }

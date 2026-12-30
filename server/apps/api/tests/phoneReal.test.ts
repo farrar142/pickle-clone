@@ -92,6 +92,37 @@ describe('실제 전화 API', () => {
     expect((await row(phoneId)).status).toBe('cancelled');
   });
 
+  it('밤 카드의 「지금 걸기」만 바로 줄에 서고, 「아침」과 지난 앱의 승인은 08:00 예약이다', async () => {
+    for (const when of ['nightNow', 'morning'] as const) {
+      const me = await user(NIGHT);
+      const { phoneId, actionId } = await asked(me.id);
+      expect(await cardState(actionId)).toMatchObject({ when: 'morning', approveLabel: '아침 8시에 걸기' });
+      expect((await me.call('POST', `/v1/actions/${actionId}/approve`, { version: 0, cardVersion: 3, shareNumber: false, when })).statusCode).toBe(204);
+      expect(await row(phoneId)).toMatchObject(when === 'nightNow' ? { status: 'queued', nightOk: true } : { status: 'scheduled', nightOk: false, scheduledAt: new Date('2026-03-03T08:00:00+09:00') });
+      expect(queued.includes(phoneId)).toBe(when === 'nightNow');
+    }
+  });
+
+  it('밤에 그린 카드의 「지금 걸기」를 아침에 눌러도 바로 걸고, 밤을 넘겨 걸 허락은 남기지 않는다', async () => {
+    const me = await user(Date.parse('2026-03-03T07:59:00+09:00'));
+    const { phoneId, actionId } = await asked(me.id);
+    h.clock.now = Date.parse('2026-03-03T08:00:00+09:00');
+    expect((await me.call('POST', `/v1/actions/${actionId}/approve`, { version: 0, cardVersion: 3, shareNumber: false, when: 'nightNow' })).statusCode).toBe(204);
+    expect(await row(phoneId)).toMatchObject({ status: 'queued', nightOk: false });
+  });
+
+  it('카드에 보인 내 번호가 그 뒤에 바뀌었으면 걸지 않고, 다시 확인해 누르면 건다', async () => {
+    const me = await user(DAY);
+    const { phoneId, actionId } = await asked(me.id);
+    await me.call('PUT', '/v1/me/phone', { number: '010-1111-2222' });
+    const body = { version: 0, cardVersion: 3, shareNumber: true, when: 'now', myNumber: '010-1234-5678' };
+    const refused = await me.call('POST', `/v1/actions/${actionId}/approve`, body);
+    expect([refused.statusCode, refused.json().error.code]).toEqual([409, 'phone_number_changed']);
+    expect((await row(phoneId)).status).toBe('awaiting_approval');
+    expect((await me.call('POST', `/v1/actions/${actionId}/approve`, { ...body, myNumber: '010-1111-2222' })).statusCode).toBe(204);
+    expect(await row(phoneId)).toMatchObject({ status: 'queued', sharedNumberHash: phoneNumberHash('01011112222', 'test-hash-key') });
+  });
+
   it('내 번호를 알려 주려면 저장한 번호가 있어야 한다. 번호는 암호문으로 두고 지울 수 있다', async () => {
     const me = await user(DAY);
     const { phoneId, actionId } = await asked(me.id);

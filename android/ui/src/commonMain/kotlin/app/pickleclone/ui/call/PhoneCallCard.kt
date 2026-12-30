@@ -2,6 +2,8 @@ package app.pickleclone.ui.call
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.ui.Alignment
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -48,6 +50,7 @@ import app.pickleclone.ui.resources.Res
 import app.pickleclone.ui.resources.card_band_permission
 import app.pickleclone.ui.resources.connect_dismiss_failed
 import app.pickleclone.ui.resources.peer_mine
+import app.pickleclone.ui.resources.schedules_edit
 import app.pickleclone.ui.resources.phone_number_save_first
 import app.pickleclone.ui.resources.phone_dial_failed
 import app.pickleclone.ui.resources.phone_record_open
@@ -59,6 +62,7 @@ import org.jetbrains.compose.resources.StringResource
 private const val SHARE_NUMBER = "shareNumber"
 private const val REAL_CARD_VERSION = 3
 private const val CARD_LINES = 3
+private const val NUMBER_CHANGED = "phone_number_changed"
 
 /** `phone-call-card`: 전화 허락 카드. 연습(명세 07 §8)과 실제(명세 14 §6.4)가 같은 이름의 번들이다. */
 @Composable
@@ -77,6 +81,10 @@ internal fun PhoneCallCard(card: ProactiveCard) {
     // 저장한 「내 전화번호」. null 이면 아직 모르거나 없다.
     var myNumber by remember { mutableStateOf<String?>(null) }
     var noNumber by remember { mutableStateOf(false) }
+    // 저장한 번호를 카드에서 고치는 중.
+    var editing by rememberSaveable { mutableStateOf(false) }
+    // 서버가 번호가 바뀌었다고 하면 올려 다시 읽는다.
+    var reload by remember { mutableIntStateOf(0) }
     val open = card.state.cardStatus() == "open"
     // 실제 전화 카드는 막힌 까닭을 번들의 자리(버튼에서 먼 위) 대신 「걸기」 바로 위에 그린다.
     val movesWarning = card.bundle.version == REAL_CARD_VERSION
@@ -96,11 +104,11 @@ internal fun PhoneCallCard(card: ProactiveCard) {
     var mustVerify by remember { mutableStateOf(false) }
     val verify = LocalPhoneVerify.current
     if (share && open) {
-        LaunchedEffect(ui.server, verify?.closed) {
+        LaunchedEffect(ui.server, verify?.closed, reload) {
             val server = ui.server ?: return@LaunchedEffect
             val r = server.sessions.authorized { server.api.myPhoneNumber(it) }
             if (r is ApiResult.Ok) {
-                if (r.value.number == null) mustVerify = server.sessions.authorized { server.api.verifiedPhone(it) } is ApiResult.Ok
+                mustVerify = server.sessions.authorized { server.api.verifiedPhone(it) } is ApiResult.Ok
                 myNumber = r.value.number
                 noNumber = r.value.number == null
             }
@@ -114,7 +122,9 @@ internal fun PhoneCallCard(card: ProactiveCard) {
         refused = null
         scope.launch {
             val result = server.sessions.authorized { call(it) }
-            val reason = (result as? ApiResult.Failure)?.error?.takeIf { it.code == "phone_refused" }?.message
+            val error = (result as? ApiResult.Failure)?.error
+            if (error?.code == NUMBER_CHANGED) reload++
+            val reason = error?.takeIf { it.code == "phone_refused" || it.code == NUMBER_CHANGED }?.message
             if (reason != null) refused = reason
             else if (result !is ApiResult.Ok) failed = if (approve) Res.string.phone_dial_failed else Res.string.connect_dismiss_failed
             busy = false
@@ -136,9 +146,10 @@ internal fun PhoneCallCard(card: ProactiveCard) {
                         val cardVersion = action.cardVersion
                         val wanted = action.wanted
                         askNotification()
+                        val seen = myNumber.takeIf { share }
                         send(true) {
                             if (cardVersion != null && wanted != null) {
-                                server.api.approvePhoneCall(it, action.actionId, action.version, cardVersion, share, wanted)
+                                server.api.approvePhoneCall(it, action.actionId, action.version, cardVersion, share, wanted, seen)
                             } else {
                                 server.api.answerAction(it, action.actionId, true, action.version)
                             }
@@ -148,8 +159,8 @@ internal fun PhoneCallCard(card: ProactiveCard) {
                     else -> Unit
                 }
             },
-            // 알려 주기로 했는데 번호가 아직 없으면 저장하기 전에는 걸지 않는다.
-            blocked = { share && myNumber == null && it is BundleAction.ApproveAction },
+            // 알려 주기로 했는데 번호가 아직 없거나 고치는 중이면 저장하기 전에는 걸지 않는다.
+            blocked = { share && (myNumber == null || editing) && it is BundleAction.ApproveAction },
             frame = frame,
             switches = mapOf(SHARE_NUMBER to share),
             onSwitch = { name, on -> if (name == SHARE_NUMBER) share = on },
@@ -162,8 +173,19 @@ internal fun PhoneCallCard(card: ProactiveCard) {
                 Column(Modifier.padding(bottom = PickleTheme.spacing.md), verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.md)) {
                     if (number) {
                         val saved = myNumber
-                        if (saved != null) {
-                            Text(saved, style = MaterialTheme.typography.bodyLarge, softWrap = false, maxLines = 1)
+                        if (saved != null && editing && open) {
+                            MyNumberInput(server!!, initial = saved, onCancel = { editing = false }) {
+                                myNumber = it
+                                editing = false
+                            }
+                        }
+                        else if (saved != null) {
+                            // 큰 글씨에서는 「수정」이 다음 줄로 간다.
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(PickleTheme.spacing.sm), itemVerticalAlignment = Alignment.CenterVertically) {
+                                Text(saved, style = MaterialTheme.typography.bodyLarge, softWrap = false, maxLines = 1)
+                                // 번호 인증을 켠 서버에서는 인증 화면에서 바꾼다.
+                                if (open) PickleButton(stringResource(Res.string.schedules_edit), { if (mustVerify && verify != null) verify.open() else editing = true }, kind = ButtonKind.Text)
+                            }
                             if (mustVerify && verify?.verified == true) ResultLine(ResultKind.Succeeded, stringResource(Res.string.phone_identity_verified))
                         }
                         else if (mustVerify && verify != null) {

@@ -7,7 +7,7 @@ export const REAL_PHONE_TITLE = '전화 대행';
 export const REAL_PHONE_CARD_TITLE = '전화 걸기';
 export const SHARE_NUMBER_LABEL = '내 번호를 알려 줘도 돼요';
 
-/** 「걸기」를 누르는 때. 밤이면 `morning`. */
+/** 카드 버튼의 때. 밤이면 `morning`. */
 export type PhoneCallWhen = 'now' | 'morning';
 export const PHONE_APPROVE_LABELS: Record<PhoneCallWhen, string> = { now: '걸기', morning: '아침 8시에 걸기' };
 
@@ -53,7 +53,10 @@ export interface PhoneApproveRequest {
   version: number;
   cardVersion: 3;
   shareNumber: boolean;
-  when: PhoneCallWhen;
+  /** 누른 버튼. `nightNow` 는 밤 카드의 「지금 걸기」다. */
+  when: PhoneCallWhen | 'nightNow';
+  /** `shareNumber` 일 때 카드에 보인 「내 전화번호」. 보내지 않는 옛 앱도 있다. */
+  myNumber?: string;
 }
 
 const KIND_LABELS: Record<PhoneCallKind, string> = { book: '예약', change: '예약 변경', cancel: '예약 취소', ask: '묻기', tell: '전하기' };

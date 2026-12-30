@@ -2,7 +2,7 @@
 import { and, asc, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { calls, cards, messages, neverItems, pendingActions, phoneBlocks, phoneCalls, phoneLines, phoneQuestions, phoneUsage, users } from '@pickle/db';
-import { phoneAnsweringKey, publishEvent, saveMyPhoneNumber } from '@pickle/events';
+import { phoneAnsweringKey, phoneNumberHash, publishEvent, saveMyPhoneNumber } from '@pickle/events';
 import { createModelRouter, loadLlmConfig, type ModelRouter } from '@pickle/agent';
 import { DEV_LLM_API_KEY, startDevLlm } from '../../api/src/dev/devLlm.js';
 import { loadPhoneSettings, realPhoneResultText, type PhoneCallKind, type PhoneResult, type PhoneTerms } from '@pickle/protocol';
@@ -1912,8 +1912,8 @@ describe('취소', () => {
 
 describe('남겨 달라는 내 번호', () => {
   const MINE = '01012345678';
-  async function booked(shareNumber: boolean) {
-    const c = await setup({ row: { shareNumber, leaveNumber: true }, model: () => tool('confirm_back', BOOK) });
+  async function booked(shareNumber: boolean, sharedNumberHash?: string) {
+    const c = await setup({ row: { shareNumber, leaveNumber: true, sharedNumberHash }, model: () => tool('confirm_back', BOOK) });
     await saveMyPhoneNumber(e.t.db, { userId: c.userId, number: MINE, secret: 'k', now: NOW });
     const { running } = await c.greeted();
     await c.say('네');
@@ -1932,6 +1932,12 @@ describe('남겨 달라는 내 번호', () => {
     expect(said.filter((l) => l.includes('5678'))).toEqual([redirect]);
     expect(said.indexOf(redirect)).toBeLessThan(said.indexOf(`pickle:${REAL_BYE_TEXT}`));
     expect((await c.read()).result).toMatchObject({ agreed: 'yes', numberLeft: true });
+  });
+
+  it('거는 사이에 내 번호가 바뀌었으면 승인 때 보지 못한 번호는 말하지 않는다', async () => {
+    const c = await booked(true, phoneNumberHash('01099998888', 'k'));
+    expect((await c.said()).join()).not.toContain('5678');
+    expect((await c.read()).result).toMatchObject({ numberLeft: false });
   });
 
   it('끄고 걸면 번호 없이 이 번호로는 연락이 안 된다고 하고 남기지 않았다고 남긴다', async () => {
