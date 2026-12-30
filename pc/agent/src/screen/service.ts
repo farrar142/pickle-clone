@@ -2,15 +2,16 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { appId, canonicalJson, type AppGrantCard, type AskReason, type JudgeQuery, type PcCall, type ScreenActCard, type ScreenCard, type ScreenKey, type Verdict } from '@pickle/pc-protocol';
 import type { Execute, PcExecution, PcScreenHost } from '@pickle/pc-protocol/agent';
-import type { Lookup } from '../policy/judge.js';
+import { resolveTarget, type Lookup } from '../policy/judge.js';
 import type { PolicyPlaces } from '../policy/rules.js';
-import { checkInput, fileDialog, forbiddenKind, identityOf, judgeDialog, judgeWindow } from '../policy/screen.js';
+import { checkInput, confirmsDialog, dialogPath, fileDialog, forbiddenKind, identityOf, judgeDialog, judgeWindow } from '../policy/screen.js';
 import { actReasons, actTarget, type ScreenAct } from '../policy/screenAct.js';
 import { blocked } from '../policy/winPath.js';
 import { holdAct, performAct, type HeldAct } from './act.js';
 import { CaptureRefused, InputRefused, type ScreenDriver, type ScreenInput, type ScreenPoint, type ScreenReader, type ScreenShot, type ScreenWindow } from './driver.js';
 import type { AppGrants } from './grants.js';
 import { captureWindow, readWindow, renderTree } from './read.js';
+import type { AgentState } from '../state/agentState.js';
 import type { PopupScreen, ScreenSettings } from './settings.js';
 import type { TypedMemory } from './typed.js';
 
@@ -22,6 +23,7 @@ export interface ScreenServiceOptions {
   grants: AppGrants;
   typed: TypedMemory;
   settings: ScreenSettings;
+  state: Pick<AgentState, 'recordSaved'>;
   places: PolicyPlaces;
   lookup: Lookup;
   now?: () => number;
@@ -311,14 +313,14 @@ export class ScreenService {
     return { kind: 'run' };
   }
 
-  readonly execute: Execute = async (call, { approvedScreen }) => {
+  readonly execute: Execute = async (call, { approvedScreen, tainted }) => {
     let ran: Ran;
     this.waiting.delete(call.taskId);
     const key = keyOf(call);
     const why = this.deferred.get(key) ?? this.halt(call.tool);
     this.deferred.delete(key);
     try {
-      ran = !this.on ? fail(OFF) : why ? paused(why) : await this.run(call, approvedScreen);
+      ran = !this.on ? fail(OFF) : why ? paused(why) : await this.run(call, approvedScreen, tainted);
     } catch (error) {
       if (!(error instanceof InputRefused || error instanceof CaptureRefused)) throw error;
       ran = error instanceof InputRefused && (error.why === 'user' || error.why === 'locked') ? paused(error.why) : fail(error.message);
@@ -343,7 +345,7 @@ export class ScreenService {
     return { ...done, ...(read ? { tainted: true, pcRead: true } : glanced ? { tainted: true, read: false } : {}) };
   };
 
-  private async run(call: PcCall, approved: ScreenCard | undefined): Promise<Ran> {
+  private async run(call: PcCall, approved: ScreenCard | undefined, tainted: boolean): Promise<Ran> {
     const { taskId, tool, input } = call;
     if (tool === 'screen_windows') return this.list();
     if (tool === 'screen_use') return this.use(taskId, Number(input.window), approved?.kind === 'app-grant' ? approved : undefined);
@@ -367,7 +369,20 @@ export class ScreenService {
     if (!act) return fail('이 PC 프로그램은 아직 할 수 없는 일이에요.');
     // 적기는 도중에 실패해도 창에 글이 남을 수 있어 하기 전에 기억한다.
     if (act.do === 'type') this.o.typed.note(target.appId);
+    // 확정한 뒤에는 대화상자가 없어 하기 전에 적는다.
+    if (tainted) await this.noteSaved(window, act);
     return approved?.kind === 'screen-act' ? this.performApproved(call, target, act) : this.perform(window.id, target, act);
+  }
+
+  private async noteSaved(window: ScreenWindow, act: ScreenAct): Promise<void> {
+    if (act.do !== 'press' && act.do !== 'key') return;
+    const elements = await this.o.screen.tree(window.id);
+    const dialog = fileDialog(window, elements);
+    if (dialog?.mode !== 'save' || !confirmsDialog(dialog, act, elements)) return;
+    const path = dialogPath(dialog.name.value ?? '');
+    if (!path) return;
+    const found = await resolveTarget(path, this.o.places, this.o.lookup);
+    if (found.kind === 'target') this.o.state.recordSaved(found.facts.real);
   }
 
   private async performApproved(call: PcCall, target: Target, act: ScreenAct): Promise<Ran> {
