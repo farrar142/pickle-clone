@@ -1,5 +1,5 @@
 import { jsonSchema, tool, type JSONSchema7, type ModelMessage, type ToolSet } from 'ai';
-import { and, desc, eq, isNotNull } from 'drizzle-orm';
+import { and, desc, eq, isNotNull, isNull } from 'drizzle-orm';
 import type { AgentCall } from '@pickle/agent';
 import { artifacts, messages } from '@pickle/db';
 import { artifactsOfTask, inheritedMarks, userLocale } from '@pickle/events';
@@ -151,7 +151,7 @@ function appended(base: Record<string, unknown>, more: Record<string, unknown>):
 
 async function documentOf(deps: FeatureDeps, userId: string, id: unknown) {
   if (typeof id !== 'string' || !/^[0-9a-f-]{36}$/i.test(id)) return null;
-  const [row] = await deps.db.select().from(artifacts).where(and(eq(artifacts.id, id), eq(artifacts.userId, userId), isNotNull(artifacts.document)));
+  const [row] = await deps.db.select().from(artifacts).where(and(eq(artifacts.id, id), eq(artifacts.userId, userId), isNotNull(artifacts.document), isNull(artifacts.deletedAt)));
   return row ?? null;
 }
 
@@ -201,7 +201,12 @@ function documentTasks(url: string, send: typeof fetch, deps: FeatureDeps, ctx: 
     if (row.tainted) await markTask(db, taskId, await readNow(db));
     await store.put(row.objectKey, file.data, row.mime);
     const size = file.data.byteLength;
-    await db.update(artifacts).set({ document, size, ...(await inheritedMarks(db, taskId, row)) }).where(eq(artifacts.id, row.id));
+    const [kept] = await db.update(artifacts).set({ document, size, ...(await inheritedMarks(db, taskId, row)) }).where(and(eq(artifacts.id, row.id), isNull(artifacts.deletedAt))).returning({ id: artifacts.id });
+    if (!kept) {
+      // 만드는 사이에 지웠다: 방금 올린 객체를 거둔다.
+      await store.delete(row.objectKey);
+      return notMade(`${row.name} 은 지운 파일이다.`);
+    }
     await db
       .update(messages)
       .set({ body: { artifactId: row.id, name: row.name, mime: row.mime, size } })
@@ -240,7 +245,7 @@ async function recent(deps: FeatureDeps, userId: string) {
   const rows = await deps.db
     .select({ id: artifacts.id, name: artifacts.name, tainted: artifacts.tainted })
     .from(artifacts)
-    .where(and(eq(artifacts.userId, userId), isNotNull(artifacts.document)))
+    .where(and(eq(artifacts.userId, userId), isNotNull(artifacts.document), isNull(artifacts.deletedAt)))
     .orderBy(desc(artifacts.createdAt))
     .limit(5);
   const listed = rows.map((r) => `${marker(r.id)} ${r.tainted ? `(${r.name.split('.').at(-1)})` : r.name}`);

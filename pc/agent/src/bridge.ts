@@ -16,6 +16,8 @@ export interface PopupStatus {
   level: PcLevel;
   /** 서버에 붙어 있다. */
   online: boolean;
+  /** 서버가 이 판을 더 받지 않는다. */
+  outdated?: boolean;
   running: boolean;
   /** 이 PC 프로그램이 내 탭을 다룬다. 팝업은 이때만 「내 탭 다루기」를 보인다. */
   userTabs?: boolean;

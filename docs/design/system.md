@@ -107,7 +107,8 @@ Pretendard Variable 1.3.9 (`res/font/pretendard_variable.ttf`, 라이선스 `ass
 |---|---|
 | iconSm / iconMd / icon / iconLg | 16 / 20 / 24 / 32 |
 | touchTarget / button / row | 48 / 48 / 56 |
-| header / tabHeader / tabBarHeight / inputBarHeight | 56 / 68 / 64 / 52 |
+| header / tabHeader / tabBarHeight / inputBarHeight | 56 / 68 / 64 / 48 |
+| composerDisc(입력칸 안 보내기의 보이는 원, 눌리는 자리는 48) | 36 |
 | avatarSm / avatar / avatarLg / pickleLg | 32 / 40 / 72 / 144 |
 | divider / rule | 1 / 2 |
 | markBar × markWidth / quoteBar | 3 × 32 / 3 |
@@ -125,6 +126,7 @@ Pretendard Variable 1.3.9 (`res/font/pretendard_variable.ttf`, 라이선스 `ass
 | bubbleMine / bubbleAgent | 18, 꼬리 4 (오른쪽 위 / 왼쪽 위) |
 | card / button, field / badge | 12 / 10 / 8 |
 | dialog / sheet / pill | 16 / 위 24 / 원 |
+| composer(채팅 입력칸) | 28. 한 줄(48)에서는 알약, 여러 줄로 높아져도 그대로. 한 줄에 「+ · 글 · 마이크 · 보내기」, 두 줄부터 글이 위·버튼이 아래, 여섯 줄 뒤로는 칸 안에서 스크롤 |
 
 | `PickleTheme.elevation` | dp | 쓰는 곳 |
 |---|---|---|

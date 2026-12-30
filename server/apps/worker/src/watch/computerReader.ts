@@ -60,6 +60,8 @@ interface Visit {
   vault: VaultComputer | undefined;
   opened: boolean;
   loggedIn: boolean;
+  /** 로그인·인증 화면을 만났다. */
+  met: boolean;
 }
 
 /** 지금 화면이 로그인하거나 인증을 받아야 지나가는 화면이면 그 모양. */
@@ -136,6 +138,7 @@ async function load(v: Visit): Promise<PageRead> {
   // 저장한 로그인 상태는 적은 주소의 등록 도메인에서만 쓴다.
   if (domainOf(read.url) !== domainOf(v.url)) return pause('login');
   if (screen.kind !== 'none') {
+    v.met = true;
     const failed = await relogin(v, screen);
     if (failed) return failed;
     ({ read } = await gate(v));
@@ -169,7 +172,7 @@ export function computerReader(): ComputerReader {
       return (await loginsFor(deps.db, automation.userId, hostOf(url))).length > 0;
     },
 
-    async visit(deps, { automation, url }, use) {
+    async visit(deps, { automation, url, fresh }, use) {
       const here = running.getStore();
       const ctx = here?.automationId === automation.id ? here.ctx : undefined;
       if (!ctx) throw new NeedsComputer();
@@ -192,13 +195,14 @@ export function computerReader(): ComputerReader {
         const vault = session.vault;
         let keeping: ComputerLoginState | null = null;
         if (saved && ctx.loginStates && vault) {
-          keeping = await keepLoginState({ store: ctx.loginStates, vault: onlyDomain(vault, domainOf(url)), db: deps.db, redis: deps.redis, userId, title: automation.title, now: deps.now });
+          keeping = await keepLoginState({ store: ctx.loginStates, vault: onlyDomain(vault, domainOf(url)), db: deps.db, redis: deps.redis, userId, title: automation.title, now: deps.now, ...(fresh ? { restore: false } : {}) });
         }
-        const v: Visit = { deps, ctx, automation, url: opened(url), probe, vault, opened: false, loggedIn: false };
+        const v: Visit = { deps, ctx, automation, url: opened(url), probe, vault, opened: false, loggedIn: false, met: false };
         ctx.used = true;
         let good = false;
         const work = use(async () => {
-          const read = await load(v);
+          const loaded = await load(v);
+          const read = v.met ? { ...loaded, login: true } : loaded;
           good = read.ok;
           if (!read.ok && 'skipped' in read && read.skipped) ctx.used = false;
           return read;
