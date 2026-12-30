@@ -176,6 +176,8 @@ export interface PhoneTerms {
   anyTime?: boolean;
   /** 날짜마다 시각이 다를 때. 있으면 `dates` 는 이 날짜들이고 위의 `date`·시각 칸은 비어 있다(실제 전화). */
   slots?: PhoneSlot[];
+  /** 사용자의 말(영어·일본어)로 쓴 용건. 카드·기록에만 보이고 상대에게 말하지 않는다. */
+  shown?: string;
 }
 
 export type PhoneSlot = { date: string } & Pick<PhoneTerms, 'time' | 'timeTo' | 'timeFrom' | 'times' | 'anyTime'>;

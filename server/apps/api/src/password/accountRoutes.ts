@@ -1,7 +1,7 @@
 import { and, eq, isNull, ne } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { authIdentities, passwordCredentials, sessions, type Db, type DbExecutor } from '@pickle/db';
-import type { PasswordStatusResponse } from '@pickle/protocol';
+import { localeOf, type PasswordStatusResponse } from '@pickle/protocol';
 import type { AppContext } from '../app.js';
 import { requireAuth } from '../auth.js';
 import { ApiError } from '../http.js';
@@ -10,6 +10,7 @@ import {
   addedElsewhereMail,
   addedMail,
   codeMail,
+  mailIn,
   countRecoveryCodes,
   existsMail,
   findRecoveryCode,
@@ -63,7 +64,7 @@ export function registerAccountRoutes(app: FastifyInstance, ctx: AppContext, par
     if (!(await mail.reserve('reset'))) throw mailUnavailable();
     const found = await account(email);
     const { flowId, code } = await codes.create(db, { purpose: 'reset', email, deviceId: device.id, userId: found?.userId ?? null, send: !!found, replace: true });
-    if (found) later(codeMail(email, code), { purpose: 'reset', flowId, userId: found.userId });
+    if (found) later(mailIn(localeOf(req.headers['accept-language']), codeMail(email, code)), { purpose: 'reset', flowId, userId: found.userId });
     return { flowId };
   });
 
@@ -116,7 +117,7 @@ export function registerAccountRoutes(app: FastifyInstance, ctx: AppContext, par
     await announceSignInCut(db, ctx.redis, userId, done.sessionIds);
     await announceAccountCut(ctx, userId, done.pcIds);
     await announceResetHold(db, ctx.redis, userId, done.held);
-    await notice(passwordChangedMail(email), userId);
+    await notice(mailIn(localeOf(req.headers['accept-language']), passwordChangedMail(email)), userId);
     return done.body;
   });
 
@@ -160,7 +161,7 @@ export function registerAccountRoutes(app: FastifyInstance, ctx: AppContext, par
     if (!(await mail.reserve('add'))) throw mailUnavailable();
     const taken = await account(email);
     const { flowId, code } = await codes.create(db, { purpose: 'add', email, deviceId: device.id, userId, send: !taken, replace: true });
-    later(taken ? existsMail(email) : codeMail(email, code), { purpose: 'add', flowId, userId });
+    later(mailIn(localeOf(req.headers['accept-language']), taken ? existsMail(email) : codeMail(email, code)), { purpose: 'add', flowId, userId });
     return { flowId };
   });
 
@@ -190,9 +191,9 @@ export function registerAccountRoutes(app: FastifyInstance, ctx: AppContext, par
       if (isUniqueViolation(e)) throw alreadyAdded();
       throw e;
     }
-    await notice(addedMail(flow.email), userId);
+    await notice(mailIn(localeOf(req.headers['accept-language']), addedMail(flow.email)), userId);
     const known = await db.selectDistinct({ email: authIdentities.email }).from(authIdentities).where(and(eq(authIdentities.userId, userId), ne(authIdentities.provider, PASSWORD_PROVIDER)));
-    for (const { email } of known) if (email && email.toLowerCase() !== flow.email) await notice(addedElsewhereMail(email, flow.email), userId);
+    for (const { email } of known) if (email && email.toLowerCase() !== flow.email) await notice(mailIn(localeOf(req.headers['accept-language']), addedElsewhereMail(email, flow.email)), userId);
     return result;
   });
 
@@ -215,7 +216,7 @@ export function registerAccountRoutes(app: FastifyInstance, ctx: AppContext, par
     });
     await announceSignInCut(db, ctx.redis, userId, done.sessionIds);
     await closeCutCalls(ctx, userId, { keep: sessionId });
-    await notice(passwordChangedMail(email), userId);
+    await notice(mailIn(localeOf(req.headers['accept-language']), passwordChangedMail(email)), userId);
     return { trustToken: done.trustToken, recoveryCodes: done.recoveryCodes };
   });
 

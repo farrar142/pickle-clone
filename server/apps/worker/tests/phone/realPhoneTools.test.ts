@@ -138,7 +138,7 @@ describe('번호를 남겨 달라는 부탁', () => {
     };
     const on = await card({ leaveNumber: true });
     expect(on.state.shareDefault).toBe(true);
-    expect(on.state.rows.at(-1)).toEqual({ label: '알려 줄 것', value: expect.stringContaining('내 번호') });
+    expect(on.state.rows.at(-1)).toEqual({ label: '알려 줄 것', value: expect.stringContaining('내 번호'), ours: true });
     expect((await card({}, false)).state.shareDefault).toBe(false);
     expect((await card({ shareNumber: false })).state.shareDefault).toBe(false);
     expect((await card({ kind: 'ask' })).state.shareDefault).toBe(false);

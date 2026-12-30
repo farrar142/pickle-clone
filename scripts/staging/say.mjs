@@ -44,6 +44,9 @@ const PHONE_SCRIPTS = { '바로 승낙': 'accept', '다른 시각 제안': 'othe
 const CALL = '전화 ';
 /** `#답 <글>`: 다음 `#전화` 의 통화 중 물음에 차례로 쓰는 답. */
 const ANSWER = '답 ';
+/** `#언어 en|ja|ko`: 그 뒤의 가입과 요청을 그 언어로 보낸다. */
+const LANGUAGE = '언어 ';
+const LANGUAGES = ['en', 'ja', 'ko'];
 const CALL_ENDED = new Set(['completed', 'failed', 'cancelled']);
 const RUNNING = new Set(['queued', 'provisioning', 'running']);
 const ENDED = new Set(['succeeded', 'failed']);
@@ -77,6 +80,7 @@ function blocksOf(text) {
   const blocks = [{ fresh: false, lines: [] }];
   let answers = [];
   let files = [];
+  let language = null;
   const unused = () => {
     if (answers.length) die('#답 뒤에 #전화 가 없다');
     if (files.length) die('#첨부 뒤에 부탁 줄이 없다');
@@ -85,7 +89,7 @@ function blocksOf(text) {
     const line = raw.trim();
     if (!line) continue;
     if (!line.startsWith('#')) {
-      blocks.at(-1).lines.push({ say: line, files });
+      blocks.at(-1).lines.push({ say: line, files, language });
       files = [];
     } else {
       const action = line.slice(1).trim().replace(/\s+/g, ' ');
@@ -94,6 +98,11 @@ function blocksOf(text) {
         continue;
       }
       const bad = (why) => die(`${n + 1}번째 줄: ${why}`);
+      if (action.startsWith(LANGUAGE)) {
+        language = action.slice(LANGUAGE.length);
+        if (!LANGUAGES.includes(language)) bad(`#언어 ${LANGUAGES.join('|')} 로 적는다`);
+        continue;
+      }
       if (action.startsWith(ATTACH)) {
         for (const path of action.slice(ATTACH.length).split(',').map((p) => p.trim()).filter(Boolean)) {
           try {
@@ -108,18 +117,18 @@ function blocksOf(text) {
         const [, name, number, label = '휴대전화'] = /^(.+?) (\+?[\d-]+)(?: (휴대전화|회사|집))?$/.exec(action.slice(CONTACT.length)) ?? [];
         if (!name) bad('#연락처 <이름> <번호>[ 휴대전화|회사|집] 로 적는다');
         if (!FAKE_NUMBER.test(number)) bad('스테이징의 가짜 번호(02-0000-00xx)만 받는다');
-        blocks.at(-1).lines.push({ contact: { name, number, label } });
+        blocks.at(-1).lines.push({ contact: { name, number, label }, language });
         continue;
       }
       const script = action.startsWith(CALL) && PHONE_SCRIPTS[action.slice(CALL.length)];
-      if (!script && !ACTIONS.includes(action)) die(`${n + 1}번째 줄: 모르는 동작이다(${[...ACTIONS, ...Object.keys(PHONE_SCRIPTS).map((s) => CALL + s), `${ANSWER}<글>`, `${ATTACH}<경로>`, `${CONTACT}<이름> <번호>`].map((a) => `#${a}`).join(', ')})`);
+      if (!script && !ACTIONS.includes(action)) die(`${n + 1}번째 줄: 모르는 동작이다(${[...ACTIONS, ...Object.keys(PHONE_SCRIPTS).map((s) => CALL + s), `${ANSWER}<글>`, `${ATTACH}<경로>`, `${CONTACT}<이름> <번호>`, `${LANGUAGE}<${LANGUAGES.join('|')}>`].map((a) => `#${a}`).join(', ')})`);
       if (action === '새 계정') {
         unused();
         blocks.push({ fresh: true, lines: [] });
       } else if (script) {
-        blocks.at(-1).lines.push({ action, script, answers });
+        blocks.at(-1).lines.push({ action, script, answers, language });
         answers = [];
-      } else blocks.at(-1).lines.push({ action });
+      } else blocks.at(-1).lines.push({ action, language });
     }
   }
   unused();
@@ -491,7 +500,7 @@ async function account(block, index) {
   }
 
   try {
-    c = await createClient({ api, sub, invites, signal: setup() });
+    c = await createClient({ api, sub, invites, signal: setup(), language: block.lines[0].language });
     // 앞 실행이 남긴 것이 있으면 지우고 시작한다.
     await clear();
     if (model) {
@@ -505,6 +514,7 @@ async function account(block, index) {
     }
     for (const line of block.lines) {
       if (stopped) break;
+      await c.speak(line.language);
       if (line.say) await sayLine(line);
       else if (line.contact) await addContact(line.contact);
       else if (line.script) await phoneCall(line.action, line.script, line.answers);

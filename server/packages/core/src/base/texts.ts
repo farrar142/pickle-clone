@@ -92,7 +92,11 @@ export const PARTIAL_TEXT = '일부만 끝냈어요';
 export const notDoneText = (unable?: boolean, declinedText?: string): string => (declinedText === PARTIAL_TEXT ? PARTIAL_TEXT : `${unable ? UNABLE_TEXT : DECLINED_TEXT}(하지 않음)`);
 
 /** 마지막 답이 맡은 일을 끝내지 못했다고 말하는가. 문장 앞의 「조사가」「아직」만 본다(「배송은 아직 끝나지 않았어요」는 아니다). */
+const UNFINISHED_FOREIGN =
+  /(?:^|[.!?。！？\n]\s*)(?:(?:sorry,?\s+(?:but\s+)?)?(?:I (?:have not|haven't|could not|couldn't|was not able to|wasn't able to) (?:yet )?(?:finish|complete)|the (?:task|research|comparison|search) (?:is not|isn't|was not|wasn't|has not been) (?:yet )?(?:finished|completed|done))|(?:申し訳[^。\n]{0,20}、)?(?:まだ)?(?:調査|作業|比較|検索|依頼)(?:は|を|が)?(?:まだ)?(?:終わって(?:いません|おりません)|完了して(?:いません|おりません)|完了できませんでした|終えられませんでした))/i;
+
 export const saysUnfinished = (answer: string): boolean =>
+  UNFINISHED_FOREIGN.test(answer) ||
   /(?:^|[.!?\n]\s*)(?:죄송\S*\s+)?(?:(?:(?:요청|부탁|맡기)하?신\s*)?(?:조사|작업|정리|비교|검색|일)(?:는|은|를|을|이|가)?\s*(?:아직\s*)?(?:다\s*)?|아직\s*(?:다\s*)?)(?:끝나지|끝내지|마치지|마무리(?:하지|되지)|완료(?:하지|되지))(?:는|도)?\s*(?:않|못)/.test(answer);
 
 export const TASK_STATUS_TEXT: Readonly<Record<string, string>> = {

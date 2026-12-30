@@ -308,7 +308,7 @@ export function missingTermsQuestion(v: Pick<PhoneRequestValues, 'kind' | 'terms
   if (v.kind !== 'book' && v.kind !== 'change') return null;
   const date = !!(v.terms.date || v.terms.dates?.length || v.existing?.date);
   const time = hasTimeTerm(v.terms) || !!v.existing?.time;
-  if (v.kind === 'change' && date && time && Object.keys(v.terms).length === 0) return '예약을 어떻게 바꿀까요? 바꿀 날짜나 시간, 인원을 알려 주세요.';
+  if (v.kind === 'change' && date && time && Object.keys(v.terms).every((k) => k === 'shown')) return '예약을 어떻게 바꿀까요? 바꿀 날짜나 시간, 인원을 알려 주세요.';
   if (date && time) return null;
   if (date) return '몇 시가 좋으세요? 상관없으면 그렇게 말해 주세요.';
   const day = v.kind === 'change' ? '지금 예약과 바꿀 날짜' : '날짜';
@@ -347,6 +347,7 @@ export function checkRealPhoneCall(input: unknown): { call: RealPhoneRequest } |
   if (!label) return no('contact', i.contact ? 'format' : 'missing');
   const purpose = line(i.purpose, LIMITS.purpose);
   if (!purpose) return no('purpose', 'missing');
+  const shown = typeof i.purposeShown === 'string' ? line(i.purposeShown, LIMITS.purpose) : '';
   const terms = newTerms(i.terms, 'terms');
   if (rejected(terms)) return { bad: terms };
   const existing = fields(i.existing, ['date', 'time', 'name'], 'existing');
@@ -362,7 +363,7 @@ export function checkRealPhoneCall(input: unknown): { call: RealPhoneRequest } |
       label,
       purpose,
       // 확정하는 것은 예약·변경뿐이고, 지금 예약은 변경·취소에만 있다.
-      terms: kind === 'book' || kind === 'change' ? terms : {},
+      terms: { ...(kind === 'book' || kind === 'change' ? terms : {}), ...(shown ? { shown } : {}) },
       existing: (kind === 'change' || kind === 'cancel') && Object.keys(existing).length > 0 ? existing : null,
       disclose: (raw as string[]).map((d) => line(d, LIMITS.discloseItem)).filter(Boolean),
       leaveNumber: i.leaveNumber === true,

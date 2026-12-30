@@ -10,6 +10,7 @@ import { MailService } from '../src/mail/service.js';
 import { runAccount } from '../src/password/account.js';
 import { lockUser, setPasswordHash } from '../src/password/cut.js';
 import { AuthLimits, clientKey, DAY, HOUR } from '../src/password/limits.js';
+import { addedElsewhereMail, addedMail, existsMail, mailIn, newDeviceMail, passwordChangedMail } from '../src/password/codes.js';
 import { appPair, bearer, createHarness, login, newInvite, newSession, TEST_ENV, type Harness } from './helpers.js';
 
 const sender = new MemoryMailSender();
@@ -164,6 +165,31 @@ describe('가입', () => {
     expect((await start(email, d, invite.token)).body.error).toMatchObject({ code: 'rate_limited', retryAfterSeconds: 60 });
     for (let i = 0; i < 2; i++) expect((await start(newEmail(), d, invite.token)).status).toBe(200);
     expect((await start(newEmail(), d, invite.token)).body.error.code).toBe('invite_limit');
+  });
+
+  it('확인 메일은 요청의 언어로 가고, 계정도 그 언어로 만들어진다', async () => {
+    const invite = await newInvite(h);
+    const d = device();
+    const email = newEmail();
+    const say = async (path: string, payload: object, language = 'en') =>
+      (await h.app.inject({ method: 'POST', url: `/v1/auth/password/${path}`, payload, headers: { 'accept-language': language }, remoteAddress: newIp() })).json() as Body;
+    const { flowId } = await say('signup/start', { email, device: d, inviteToken: invite.token });
+    const mail = await mailTo(email);
+    expect(mail.subject + mail.text).not.toMatch(/[가-힣]/);
+    const code = /(\d{4}) (\d{4})/.exec(mail.text)!.slice(1).join('');
+    const verified = await say('signup/verify', { flowId, code, device: d });
+    const done = await say('signup/complete', { signupToken: verified.signupToken, password: PASSWORD, device: d });
+    secrets.push(code, email, PASSWORD, done.trustToken, ...done.recoveryCodes);
+    const [row] = await h.t.db.select({ locale: users.locale }).from(users).where(eq(users.id, done.user.id));
+    expect(row!.locale).toBe('en');
+    later();
+    await say('reset/start', { email, device: device() }, 'ja');
+    const reset = await mailTo(email);
+    expect(reset.subject).toMatch(/[ぁ-ヿ一-鿿]/);
+    expect(reset.subject + reset.text).not.toMatch(/[가-힣]/);
+    secrets.push(/(\d{4}) (\d{4})/.exec(reset.text)!.slice(1).join(''));
+    for (const made of [existsMail(email), newDeviceMail(email), passwordChangedMail(email), addedMail(email), addedElsewhereMail(email, email)])
+      for (const locale of ['en', 'ja'] as const) expect(mailIn(locale, made).subject + mailIn(locale, made).text).not.toMatch(/[가-힣]/);
   });
 });
 

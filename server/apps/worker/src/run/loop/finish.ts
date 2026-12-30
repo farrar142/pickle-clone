@@ -72,7 +72,9 @@ export async function finish(d: Desk, s: State): Promise<void> {
   // 중간에 한 번 실패해도 뒤 단계가 성공했으면(다른 페이지로 돌아간 경우 등) 요약 답만으로 성립한다(명세 §8).
   // 파일이 하나 남았어도 마지막 도구가 실패했으면 요청의 나머지를 못 한 것이다(메모만 쓰고 열지 못한 주소 같은 경우, S17): 완료가 아니다. 쓴 문서는 실패 뒤에도 남는다.
   // 허락 답 없이 알린 「하지 않았다」는 도구 실패를 덮지 않는다.
-  if (!s.lastToolOk && !(s.declined && s.permitted) && !s.gaveUp) throw new NoResultError(s.fileWritten ? '문서는 남겼지만 마지막 도구가 실패로 끝났다' : '결과 파일 없이 마지막 도구가 실패로 끝났다');
+  // 페이지를 읽어 답까지 낸 뒤 마지막 도구만 실패한 조사는 「실패」가 아니라 「일부만」이다(카드가 답과 어긋난다).
+  const readThenFailed = !s.lastToolOk && !s.acted && !s.fileWriteTried && hasReadPage(s.messages);
+  if (!s.lastToolOk && !readThenFailed && !(s.declined && s.permitted) && !s.gaveUp) throw new NoResultError(s.fileWritten ? '문서는 남겼지만 마지막 도구가 실패로 끝났다' : '결과 파일 없이 마지막 도구가 실패로 끝났다');
   if (deps.store) await saveResultFiles({ db, redis, store: deps.store, userId, taskId, files: s.files.list() }).catch((e) => { throw new StorageError(e); });
   // 허락이 확실하지 않은 답 뒤에 아무 동작도 하지 않고 끝났으면 「완료」로 보이지 않게 한다(명세 §6).
   if (s.freeAnswer && !s.acted && !s.fileWritten) s.declined = true;
@@ -92,7 +94,7 @@ export async function finish(d: Desk, s: State): Promise<void> {
   // 번호 찾기가 전화 카드를 올리지 못했거나 답이 끝내지 못했다고 하면 「완료」가 아니다. 막혀 그만둔 작업에 문서가 남았으면 일부만 한 것이다.
   const noNumber = !!d.handoff?.phone && !(await phoneCardMade(d));
   const unfinished = noNumber || saysUnfinished(answer);
-  const partial = s.fileWritten && (unfinished || (s.gaveUp && s.declined));
+  const partial = readThenFailed || (s.fileWritten && (unfinished || (s.gaveUp && s.declined)));
   if (unfinished && d.receipts.length === 0) s.declined = true;
   if (partial) s.declined = true;
   const { declined } = s;
@@ -116,6 +118,10 @@ export async function finish(d: Desk, s: State): Promise<void> {
   ]);
   await d.notify(true, oneLine(declined ? `${unable ? UNABLE_TEXT : (declinedText ?? DECLINED_TEXT)} · ${answer}` : answer), declined);
 }
+
+/** `browser_read` 가 한 번이라도 페이지를 읽었는가. 읽은 결과의 첫 줄은 `제목 — 주소` 다. */
+const hasReadPage = (messages: readonly ModelMessage[]): boolean =>
+  messages.some((m) => m.role === 'tool' && m.content.some((p) => p.type === 'tool-result' && p.toolName === 'browser_read' && p.output.type === 'text' && / — https?:\/\//.test(p.output.value.split('\n', 1)[0]!)));
 
 async function phoneCardMade(d: Desk): Promise<boolean> {
   const [made] = await d.db.select({ id: pendingActions.id }).from(pendingActions).where(and(eq(pendingActions.taskId, d.taskId), eq(pendingActions.kind, 'phone_call'))).limit(1);

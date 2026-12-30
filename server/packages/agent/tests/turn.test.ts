@@ -54,7 +54,7 @@ describe('runChatTurn', () => {
     const prompt = seen[0] as Array<{ role: string; content: unknown }>;
     const system = String(prompt[0]!.content);
     expect(prompt[0]!.role).toBe('system');
-    for (const point of ['지은님 대신 일하는', '피클이', '사용자가 쓴 언어를 따라', '/workspace/tasks/{taskId}/', '결제 수단(카드)은 다룰 수 없습니다']) expect(system).toContain(point);
+    for (const point of ['지은님 대신 일하는', '피클이', '사용자가 방금 쓴 말의 언어를 따라', '/workspace/tasks/{taskId}/', '결제 수단(카드)은 다룰 수 없습니다']) expect(system).toContain(point);
     expect(prompt.slice(1).map((m) => m.role)).toEqual(['user', 'assistant', 'user']);
     expect(JSON.stringify(prompt.at(-1))).toContain('그럼 이어서 해줘');
   });

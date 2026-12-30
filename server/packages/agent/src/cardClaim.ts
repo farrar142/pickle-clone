@@ -15,10 +15,13 @@ export const CARD_MISSED_TEXT = '카드를 새로 올리지 못했어요. 필요
 /** 다시 시킬 때 덧붙이는 말. */
 export const CARD_MISSED_NOTE = '이번 차례에는 카드를 만든 도구가 없다. 부탁이면 도구를 부른다. 앞에 올린 카드를 가리키는 말이면 새로 올렸다고 하지 말고 버튼을 눌러 달라고만 한다.';
 
-export const claimsCard = (text: string): boolean => CLAIM.test(text);
+const CLAIM_FOREIGN = /\bI(?:'ve|’ve| have)? (?:just )?(?:put up|posted|created|made|added) (?:a |an |the )?(?:new )?(?:[\w-]+ )?card\b|カードを(?:表示し|作成し|作り|出し)(?:ました|ておきました)/i;
+
+export const claimsCard = (text: string): boolean => CLAIM.test(text) || CLAIM_FOREIGN.test(text);
 
 /** 「걸기」를 눌러 달라는 말. 열린 전화 카드가 없으면 누를 것이 없다. */
-export const asksPress = (text: string): boolean => /걸기[」"']?\s*(?:버튼)?\s*(?:을|를)?\s*(?:눌러\s?(?:주|줘)|눌러 ?보)/.test(text);
+export const asksPress = (text: string): boolean =>
+  /걸기[」"']?\s*(?:버튼)?\s*(?:을|를)?\s*(?:눌러\s?(?:주|줘)|눌러 ?보)|\b(?:tap|press|click) (?:the )?[“"']?Call\b|「(?:かける|発信)」(?:ボタン)?を(?:押して|タップして)/i.test(text);
 export const NO_OPEN_CARD_NOTE = '지금 열려 있는 전화 카드가 없다. 전화 부탁이면 phone_call 을 다시 불러 새로 올린다. 버튼을 눌러 달라고 하지 않는다.';
 
 /** 「바꿨어요·껐어요」. 남이 바꾼 것(「바뀌었어요」)과 앞으로의 말은 아니다. */
@@ -30,7 +33,13 @@ const ASKED_CHANGE = /바꿔|바꾸|바꿀|고쳐|수정|변경|올려|내려|�
  * 사용자가 [said] 로 바꾸라고 했는데 [reply] 가 바꿨다고 하는가. 이번 차례에 바꾼 도구가 없을 때만 본다.
  * 「」 안은 옮긴 말이라 보지 않는다.
  */
-export const claimsChange = (reply: string, said: string): boolean => ASKED_CHANGE.test(said) && CHANGED.test(reply.replace(/「[^」]*」/g, ''));
+const ASKED_CHANGE_FOREIGN = /\b(?:change|update|edit|raise|lower|increase|decrease|move|pause|stop|turn (?:on|off))\b|^\s*(?:yes|yeah|ok(?:ay)?|sure)\b|変え|変更|直し|止め|オフ|オン|上げ|下げ|^\s*(?:はい|うん)/i;
+const CHANGED_FOREIGN = /\bI(?:'ve|’ve| have)? (?:now )?(?:changed|updated|edited|paused|switched|turned (?:it )?(?:on|off))\b|(?:変更し|変え|直し|止め|オンにし|オフにし)(?:ました|ておきました)/i;
+
+export const claimsChange = (reply: string, said: string): boolean => {
+  const own = reply.replace(/「[^」]*」/g, '');
+  return (ASKED_CHANGE.test(said) && CHANGED.test(own)) || (ASKED_CHANGE_FOREIGN.test(said) && CHANGED_FOREIGN.test(own));
+};
 export const CHANGE_MISSED_TEXT = '바꾸지 못했어요. 무엇을 어떻게 바꿀지 다시 말해 주세요.';
 export const CHANGE_MISSED_NOTE = '이번 차례에는 무엇을 바꾼 도구가 없다. 바꾸라는 말이면 도구를 부른다. 바꿀 수 없으면 바꾸지 못했다고 말한다.';
 
@@ -48,7 +57,7 @@ export function cardClaimGate(emit: (chunk: string) => void, untrue: (sentence: 
   return {
     push(chunk) {
       held += chunk;
-      for (let end = /[.!?…\n]/.exec(held); end; end = /[.!?…\n]/.exec(held)) {
+      for (let end = /[.!?…。！？\n]/.exec(held); end; end = /[.!?…。！？\n]/.exec(held)) {
         out(held.slice(0, end.index + 1));
         held = held.slice(end.index + 1);
       }

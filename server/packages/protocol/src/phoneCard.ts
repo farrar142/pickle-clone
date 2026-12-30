@@ -14,6 +14,8 @@ export const PHONE_APPROVE_LABELS: Record<PhoneCallWhen, string> = { now: '걸�
 export interface PhoneRow {
   label: string;
   value: string;
+  /** 서버가 「 · 」로 이어 만든 값. 화면 언어로 마디마다 옮긴다. */
+  ours?: boolean;
 }
 
 export interface PhoneRealCallCardState {
@@ -80,14 +82,16 @@ function termsText(t: PhoneTerms): string {
 
 /** 용건 · 지금 예약(취소할 예약) · 확정해도 되는 것 · 알려 줄 것. */
 export function realPhoneRows(v: PhoneCardSource): PhoneRow[] {
-  const rows: PhoneRow[] = [{ label: '용건', value: v.kind ? `${KIND_LABELS[v.kind]} · ${v.purpose}` : v.purpose }];
+  // 카드에는 사용자의 말로 쓴 용건을 보인다. 통화는 `purpose`(한국어)로 한다.
+  const purpose = v.terms.shown || v.purpose;
+  const rows: PhoneRow[] = [{ label: '용건', value: v.kind ? `${KIND_LABELS[v.kind]} · ${purpose}` : purpose, ...(v.kind ? { ours: true } : {}) }];
   if ((v.kind === 'change' || v.kind === 'cancel') && v.existing) {
     const current = [phoneWhen(v.existing.date, v.existing.time), v.existing.name && `${v.existing.name} 이름`].filter(Boolean).join(' · ');
-    if (current) rows.push({ label: v.kind === 'cancel' ? '취소할 예약' : '지금 예약', value: current });
+    if (current) rows.push({ label: v.kind === 'cancel' ? '취소할 예약' : '지금 예약', value: current, ours: true });
   }
-  rows.push({ label: '확정해도 되는 것', value: v.kind === 'cancel' ? KIND_LABELS.cancel : termsText(v.terms) || (v.kind === 'tell' ? '전하기만 해요' : '묻기만 해요') });
+  rows.push({ label: '확정해도 되는 것', value: v.kind === 'cancel' ? KIND_LABELS.cancel : termsText(v.terms) || (v.kind === 'tell' ? '전하기만 해요' : '묻기만 해요'), ours: true });
   const number = v.leaveNumber ? '내 번호(「내 번호를 알려 줘도 돼요」를 켜면 남겨요)' : '';
-  rows.push({ label: '알려 줄 것', value: [...v.disclose, number].filter(Boolean).join(' · ') || '없음' });
+  rows.push({ label: '알려 줄 것', value: [...v.disclose, number].filter(Boolean).join(' · ') || '없음', ours: true });
   return rows;
 }
 

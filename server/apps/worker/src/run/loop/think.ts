@@ -1,8 +1,8 @@
 /** 생각: 그 사이 온 사용자의 말을 받고 모델을 한 번 부른다. */
 import { eq } from 'drizzle-orm';
 import { neverItems, pickles, tasks, users } from '@pickle/db';
-import { ATTACHMENT_GUIDE, buildSystemPrompt, computerToolSet, declineToolSet, hitsNever, pcToolSet, permissionToolSet, screenToolSet, takeoverToolSet, usePcToolSet, vaultToolSet, withoutInternalMarks } from '@pickle/agent';
-import { waitNonePending } from '@pickle/events';
+import { ATTACHMENT_GUIDE, buildSystemPrompt, computerToolSet, declineToolSet, hitsNever, pcToolSet, permissionToolSet, screenToolSet, takeoverToolSet, onlyNowSentence, usePcToolSet, vaultToolSet, withoutInternalMarks } from '@pickle/agent';
+import { lastSaid, waitNonePending } from '@pickle/events';
 import { sealTask, takeInterrupt } from '@pickle/core/task/interrupt.js';
 import { promptState } from '@pickle/core/chat/promptState.js';
 import { confirmedAppointments } from '@pickle/core/base/appointments.js';
@@ -12,19 +12,20 @@ import { changeNotice } from '@pickle/core/base/texts.js';
 import { vaultSecrets } from '@pickle/core/purchase/vaultInput.js';
 import { RUN_LIMIT_MS } from '@pickle/core/schedule/taskRun.js';
 import { requestCount } from '@pickle/core/task/permission.js';
+import { languageOf } from '@pickle/protocol';
 import { StoppedError, TimeLimitError } from './base.js';
 import type { Desk } from './desk.js';
 import { route, type Step } from './route.js';
 import type { State } from './state.js';
 
 /** 모델을 부를 때마다 다시 만든다: 작업 중에 바뀐 자율 수준이 다음 호출부터 반영된다(둘째 조각 명세 §6). */
-async function systemNow(d: Desk): Promise<string> {
+async function systemNow(d: Desk, said: string): Promise<string> {
   const { db, userId, taskId, task, deps, pcMode, screen, vault, feature } = d;
   const [u] = await db.select().from(users).where(eq(users.id, userId)).limit(1);
   // 부탁 작업의 프롬프트에는 기록·지난 작업·연 주소·대기 중 카드·비밀 목록·예외를 넣지 않는다.
   if (d.peer) {
     const [p] = await db.select({ name: pickles.name }).from(pickles).where(eq(pickles.userId, userId));
-    return buildSystemPrompt({ userName: u?.name ?? '사용자', pickleName: p?.name ?? '피클', computer: true, autonomy: 'ask_always', peerRequest: task.title ?? '부탁', ...(deps.live ? { takeover: true } : {}) });
+    return buildSystemPrompt({ userName: u?.name ?? '사용자', pickleName: p?.name ?? '피클', said: u?.locale ?? 'ko', locale: u?.locale, computer: true, autonomy: 'ask_always', peerRequest: task.title ?? '부탁', ...(deps.live ? { takeover: true } : {}) });
   }
   const { pickleName, speechStyle, autonomy, rules, records, addresses, waiting, marks } = await promptState(db, userId, taskId, { originsOnly: d.pcAllowed });
   await markTask(db, taskId, joinMarks(marks, feature.marks));
@@ -33,7 +34,7 @@ async function systemNow(d: Desk): Promise<string> {
   const [own] = await db.select({ allowQuote: tasks.allowQuote }).from(tasks).where(eq(tasks.id, taskId));
   const never = own?.allowQuote ? (await db.select({ text: neverItems.text }).from(neverItems).where(eq(neverItems.userId, userId))).map((r) => r.text) : [];
   const allowQuote = own?.allowQuote?.split('\n').filter((line) => !hitsNever(line, never)).join(' ');
-  return buildSystemPrompt({ ...(allowQuote ? { allowQuote } : {}), appointments, userName: u?.name ?? '사용자', pickleName, speechStyle, computer: true, autonomy, rules, records, addresses, waiting, connected: feature.connected, guides: [...feature.guides, ...(d.attachments ? [ATTACHMENT_GUIDE] : [])], ...(task.fromCallId ? { fromCall: true } : {}), ...(pcMode ? { pc: true, pcTabs: d.pcTabs, ...(screen ? { screen } : {}) } : {}), ...(deps.live && !pcMode ? { takeover: true } : {}), ...(vault ? { vault: { secrets: await vaultSecrets(db, userId) } } : {}) });
+  return buildSystemPrompt({ said: languageOf(said) ?? u?.locale ?? 'ko', locale: u?.locale, ...(allowQuote ? { allowQuote } : {}), appointments, userName: u?.name ?? '사용자', pickleName, speechStyle, computer: true, autonomy, rules, records, addresses, waiting, connected: feature.connected, guides: [...feature.guides, ...(d.attachments ? [ATTACHMENT_GUIDE] : [])], ...(task.fromCallId ? { fromCall: true } : {}), ...(pcMode ? { pc: true, pcTabs: d.pcTabs, ...(screen ? { screen } : {}) } : {}), ...(deps.live && !pcMode ? { takeover: true } : {}), ...(vault ? { vault: { secrets: await vaultSecrets(db, userId) } } : {}) });
 }
 
 const toolsNow = (d: Desk) =>
@@ -44,7 +45,8 @@ const toolsNow = (d: Desk) =>
 export async function think(d: Desk, s: State): Promise<Step> {
   const { db, redis, userId, taskId } = d;
   const note = await takeInterrupt(db, taskId);
-  d.system = await systemNow(d);
+  const said = d.peer ? '' : await lastSaid(db, userId);
+  d.system = await systemNow(d, said);
   if (note?.kind === 'cancel') throw new StoppedError();
   if (note) {
     s.messages.push({ role: 'user', content: changeNotice(note.texts) });
@@ -60,7 +62,12 @@ export async function think(d: Desk, s: State): Promise<Step> {
   // 묻지 못하고 이어 가는데 아직 컴퓨터가 없으면 이제 연다.
   if (!d.computerGone && !d.lazy && !d.pcMode) d.session ??= await d.openSession();
   if (d.runId && d.now().getTime() - s.startedAt.getTime() > RUN_LIMIT_MS) throw new TimeLimitError('예약한 작업의 시간 한도를 넘었다');
-  const step = await d.askModel({ system: d.system, messages: s.messages, tools: toolsNow(d) });
+  const ask = { system: d.system, messages: s.messages, tools: toolsNow(d) };
+  let step = await d.askModel(ask);
+  // 도구를 부른 뒤의 맨 끝 「[지금]」 줄에 답했으면, 그 줄을 사용자의 말 뒤로 옮겨 한 번 다시 묻는다. 또 그러면 답이 없는 것이다.
+  const echoed = () => step.calls.length === 0 && onlyNowSentence(step.text, said);
+  if (echoed()) step = await d.askModel({ ...ask, nowAfterSaid: true });
+  if (echoed()) step = { ...step, text: '', responseMessages: [] };
   s.messages.push(...step.responseMessages);
   s.truncated = step.truncated;
   if (step.calls.length === 0) {
