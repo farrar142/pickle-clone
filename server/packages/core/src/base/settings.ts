@@ -1,8 +1,9 @@
 import { and, asc, eq, isNull } from 'drizzle-orm';
 import type { Redis } from 'ioredis';
-import { AUTONOMY_NOTICES, autonomyName, isBlanketDelegation, parseLevelInput, parseRuleInput, PERMISSION_RULE_LIMIT, SET_AUTONOMY_LEVEL, SET_PERMISSION_RULE, parseSpeechInput, saysStyle, SET_SPEECH_STYLE, speechWord, type AgentCall } from '@pickle/agent';
+import { AUTONOMY_NOTICES, autonomyName, isBlanketDelegation, parseLevelInput, parseRuleInput, PERMISSION_RULE_LIMIT, SET_AUTONOMY_LEVEL, SET_PERMISSION_RULE, parseSpeechInput, saysStyle, SET_SPEECH_STYLE, mergeLook, parseLookInput, saysLook, SET_PICKLE_LOOK, speechWord, type AgentCall } from '@pickle/agent';
 import { permissionRules, pickles, users, type Db } from '@pickle/db';
 import { changeAutonomyTx, postMessageTx, publishEnvelope } from '@pickle/events';
+import { readLook, saveLook } from './look.js';
 import { markColumns, NO_MARKS, type Marks } from './marks.js';
 
 export interface SettingResult {
@@ -53,6 +54,7 @@ export interface SettingContext {
 
 export const QUOTE_MISMATCH_TEXT = 'quote 가 사용자의 가장 최근 말에 없어 실행하지 않았다. 사용자가 분명히 말한 것만 저장한다.';
 
+const NOT_LOOK_TEXT = '모습·색·모양·재질을 말한 것이 아니어서 저장하지 않았다. 바꿀 값을 모르면 open_screen(pickle) 을 부른다.';
 export const NOT_STYLE_TEXT = 'quote 에 그 말투로 말투를 바꿔 달라는 말이 없어 저장하지 않았다. 바꿨다고 말하지 않는다.';
 
 export const PLACE_IN_RULE_TEXT = '예외 글에 약속 장소의 글이 들어 있고 사용자는 말하지 않아 저장하지 않았다.';
@@ -96,6 +98,15 @@ export async function runSettingTool(c: SettingContext, call: AgentCall): Promis
     if (!saysStyle(style, quote)) return fail(NOT_STYLE_TEXT);
     await c.db.update(pickles).set({ speechStyle: style }).where(eq(pickles.userId, c.userId));
     return { call, ok: true, text: `${JSON.stringify({ ok: true, style })}\n지금부터 사용자에게 ${speechWord(style)}로 답한다.` };
+  }
+  if (call.name === SET_PICKLE_LOOK) {
+    const parsed = parseLookInput(call.input);
+    if (!parsed.ok) return fail(parsed.error);
+    if (!c.userText.includes(parsed.value.quote)) return fail(QUOTE_MISMATCH_TEXT);
+    if (!saysLook(parsed.value.quote)) return fail(NOT_LOOK_TEXT);
+    const look = mergeLook(await readLook(c.db, c.userId), parsed.value);
+    if (!(await saveLook(c.db, c.redis, c.userId, look))) return fail('피클이 아직 없어 저장하지 못했다.');
+    return { call, ok: true, text: `${JSON.stringify({ ok: true, look })}\n피클의 모습을 바꿨다. 짧게 알린다.` };
   }
   if (call.name !== SET_PERMISSION_RULE) return fail(`알 수 없는 도구: ${call.name}`);
   const parsed = parseRuleInput(call.input);
