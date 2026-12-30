@@ -4,10 +4,10 @@ import type { Redis } from 'ioredis';
 import { openableScreens, SCREEN_LABELS, type AgentCall } from '@pickle/agent';
 import { contacts, devices, type Db } from '@pickle/db';
 import { insertCard, publishEnvelope } from '@pickle/events';
-import { parseFeedbackEmail, SCREEN_CARD_REF, type ScreenCardState } from '@pickle/protocol';
+import { parseFeedbackEmail, phoneIdentityOn, SCREEN_CARD_REF, type ScreenCardState } from '@pickle/protocol';
 import type { SettingResult } from '../base/settings.js';
 
-export const screenOptions = (env: NodeJS.ProcessEnv = process.env): { feedback: boolean } => ({ feedback: parseFeedbackEmail(env.FEEDBACK_EMAIL) !== null });
+export const screenOptions = (env: NodeJS.ProcessEnv = process.env): { feedback: boolean; identity: boolean } => ({ feedback: parseFeedbackEmail(env.FEEDBACK_EMAIL) !== null, identity: phoneIdentityOn(env) });
 
 /** 마지막으로 접속한 기기가 아이폰인가. 화면 밝기·테마는 아이폰 앱에만 있다(명세 16 §10). */
 export async function usesIphone(db: Db, userId: string): Promise<boolean> {

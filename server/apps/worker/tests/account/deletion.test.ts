@@ -45,6 +45,8 @@ const FIXED: Record<string, Record<string, unknown>> = {
   peer_messages: { kind: 'model' },
   peer_proposals: { kind: 'action', rows: [], status: 'open' },
   pending_actions: { kind: 'connect' },
+  phonebook_links: { state: 'linked' },
+  sms_sends: { outcome: 'sent' },
   permission_requests: { kind: 'permission' },
   phone_calls: { status: 'completed', number_source: 'user', kind: 'book' },
   reports: { kind: 'chat' },
@@ -148,7 +150,8 @@ const ledgerRow = async (userId: string) => (await e.t.db.select().from(accountD
 /** 사용자를 지우면 같이 지워지지 않아도 되는 것. 새로 넣으려면 그 데이터가 어떻게 지워지는지(또는 왜 남는지) 적는다. */
 const ALLOWED = {
   // 비워지고 행은 남는다: 「쓰인 초대」, 묘비로 옮긴 뒤의 취소한 사람.
-  fk: ['invites.inviter_user_id', 'invites.used_by', 'peer_proposals.cancelled_by'],
+  // 발송 기록은 30일 상한을 세려고 계정만 비우고 남긴다.
+  fk: ['invites.inviter_user_id', 'invites.used_by', 'peer_proposals.cancelled_by', 'sms_sends.user_id'],
   // FK 가 없는 사용자 열: 삭제 장부. `username` 은 저장한 로그인의 아이디다(행이 cascade).
   column: ['account_deletions.user_id', 'vault_items.username'],
   table: [
@@ -158,6 +161,7 @@ const ALLOWED = {
     'invites',
     'pc_pairings', // approval->>'userId' 로 지운다
     'phone_blocks', 'phone_usage', // 명세상 남긴다
+    'sms_sends', // 30일 뒤 worker 가 지운다
     'users',
   ],
 };

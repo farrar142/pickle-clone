@@ -534,6 +534,8 @@ export const contacts = pgTable(
     level: text('level').$type<ContactLevel>().notNull().default('stranger'),
     note: text('note').notNull().default(''),
     muted: boolean('muted').notNull().default(false),
+    /** 주소록의 번호로 자동 추가했다(명세 17 §5). `alias` 는 상대의 공개 이름이고 읽을 때 주소록 이름을 쓴다. */
+    fromPhonebook: boolean('from_phonebook').notNull().default(false),
     createdAt: createdAt(),
   },
   (t) => [
@@ -1304,6 +1306,8 @@ export const phonebookEntries = pgTable(
     alias: text('alias'),
     /** 마지막으로 이 항목을 올린 동기화. */
     syncId: uuid('sync_id'),
+    /** `phonebook_numbers` 를 채운 때. 비면 worker 가 채운다(명세 17 §8). 번호를 고치면 다시 비운다. */
+    hashedAt: ts('hashed_at'),
     createdAt: createdAt(),
     updatedAt: ts('updated_at').notNull().defaultNow(),
   },
@@ -1431,3 +1435,98 @@ export const accountDeletions = pgTable('account_deletions', {
   requestedAt: ts('requested_at').notNull(),
   doneAt: ts('done_at'),
 });
+
+// --- 번호 인증과 맞추기(명세 17 §8). 키는 `PHONEBOOK_KEY` 에서 끌어낸다 ---
+
+/** 문자 코드로 확인한 내 번호. 한 번호는 한 계정에만 있다. */
+export const verifiedPhones = pgTable('verified_phones', {
+  userId: userRef('user_id').primaryKey(),
+  numberHash: text('number_hash').notNull().unique(),
+  /** 봉인한 번호. */
+  record: text('record').notNull(),
+  discoverable: boolean('discoverable').notNull().default(true),
+  verifiedAt: ts('verified_at').notNull().defaultNow(),
+});
+
+export const phoneCodes = pgTable(
+  'phone_codes',
+  {
+    id: id(),
+    userId: userRef('user_id'),
+    numberHash: text('number_hash').notNull(),
+    record: text('record').notNull(),
+    codeHmac: text('code_hmac').notNull(),
+    /** 코드를 받을 때 고른 「번호로 나를 찾게 하기」. */
+    discoverable: boolean('discoverable').notNull().default(true),
+    attempts: integer('attempts').notNull().default(0),
+    createdAt: createdAt(),
+    expiresAt: ts('expires_at').notNull(),
+    usedAt: ts('used_at'),
+  },
+  (t) => [index('phone_codes_user_idx').on(t.userId, t.numberHash)],
+);
+
+/**
+ * 보낸 문자의 셈. 30일 뒤 지운다. 계정을 지우면 `userId` 만 비운다.
+ * `outcome`: `sent` 보냄, `unconfirmed` 보냈는지 모름, `refused` 업체가 거절(서버 상한에만 센다), `verified` 인증까지 끝남, `reset` 운영 명령이 비움(서버 상한에만 센다).
+ */
+export const smsSends = pgTable(
+  'sms_sends',
+  {
+    id: id(),
+    userId: uuid('user_id').references(() => users.id, { onDelete: 'set null' }),
+    numberHash: text('number_hash').notNull(),
+    ipHash: text('ip_hash').notNull(),
+    outcome: text('outcome').$type<'sent' | 'unconfirmed' | 'refused' | 'verified' | 'reset'>().notNull(),
+    at: ts('at').notNull().defaultNow(),
+  },
+  (t) => [
+    check('sms_sends_outcome_check', sql`${t.outcome} IN ('sent', 'unconfirmed', 'refused', 'verified', 'reset')`),
+    index('sms_sends_number_idx').on(t.numberHash, t.at),
+    index('sms_sends_user_idx').on(t.userId, t.at),
+    index('sms_sends_ip_idx').on(t.ipHash, t.at),
+    index('sms_sends_at_idx').on(t.at),
+  ],
+);
+
+/** 주소록 항목의 010 번호 해시. */
+export const phonebookNumbers = pgTable(
+  'phonebook_numbers',
+  {
+    entryId: uuid('entry_id').notNull().references(() => phonebookEntries.id, { onDelete: 'cascade' }),
+    userId: userRef('user_id'),
+    hash: text('hash').notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.entryId, t.hash] }), index('phonebook_numbers_hash_idx').on(t.hash), index('phonebook_numbers_user_idx').on(t.userId)],
+);
+
+/** 주소록 항목과 피클 계정의 연결. `ask` 는 사용자에게 확인받는 중이다. */
+export const phonebookLinks = pgTable(
+  'phonebook_links',
+  {
+    id: id(),
+    entryId: uuid('entry_id').notNull().references(() => phonebookEntries.id, { onDelete: 'cascade' }),
+    peerUserId: userRef('peer_user_id'),
+    numberHash: text('number_hash').notNull(),
+    state: text('state').$type<'linked' | 'ask'>().notNull(),
+  },
+  (t) => [
+    unique('phonebook_links_entry_peer_key').on(t.entryId, t.peerUserId),
+    check('phonebook_links_state_check', sql`${t.state} IN ('linked', 'ask')`),
+    index('phonebook_links_peer_idx').on(t.peerUserId),
+  ],
+);
+
+/** 다시 잇지 않는 상대: 지웠거나 「이 사람이 아니에요」·「아니요」라고 한 사람. */
+export const phonebookUnlinked = pgTable(
+  'phonebook_unlinked',
+  { userId: userRef('user_id'), peerUserId: userRef('peer_user_id'), createdAt: createdAt() },
+  (t) => [primaryKey({ columns: [t.userId, t.peerUserId] })],
+);
+
+/** 맞춰 본 번호 해시. 30일에 새 해시의 상한을 센다(§5). */
+export const phonebookProbes = pgTable(
+  'phonebook_probes',
+  { userId: userRef('user_id'), hash: text('hash').notNull(), at: ts('at').notNull().defaultNow() },
+  (t) => [primaryKey({ columns: [t.userId, t.hash] }), index('phonebook_probes_at_idx').on(t.userId, t.at)],
+);

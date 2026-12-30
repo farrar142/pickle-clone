@@ -1,6 +1,6 @@
 import { eq, inArray } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { accountDeletions, cards, consumeInvite, events, invites, lookupInvite, messages, users, vaultItems, permissionRequests, tasks } from '../src/index.js';
+import { accountDeletions, cards, consumeInvite, events, invites, smsSends, verifiedPhones, lookupInvite, messages, users, vaultItems, permissionRequests, tasks } from '../src/index.js';
 import { createTestDb, type TestDb } from '../src/testing.js';
 
 // pg 오류 코드를 꺼낸다(drizzle 이 원인을 cause 에 싸 둔다).
@@ -118,5 +118,17 @@ describe('제약', () => {
     const add = (bundleRef: string) => t.db.insert(cards).values({ userId: a.id, bundleRef, state: {} });
     await add('screen-card@1');
     expect(await pgCode(add('offer-card@1'))).toBe('23514');
+  });
+
+  it('명세 17: 한 번호는 한 계정에만 있고, 계정을 지우면 발송 셈에서 사용자만 빠진다', async () => {
+    const a = await newUser();
+    const b = await newUser();
+    const phone = (userId: string) => ({ userId, numberHash: 'h-one', record: 'r' });
+    await t.db.insert(verifiedPhones).values(phone(a.id));
+    expect(await pgCode(t.db.insert(verifiedPhones).values(phone(b.id)))).toBe('23505');
+    await t.db.insert(smsSends).values({ userId: a.id, numberHash: 'h-one', ipHash: 'ip', outcome: 'sent' });
+    await t.db.delete(users).where(eq(users.id, a.id));
+    expect(await t.db.select().from(verifiedPhones)).toHaveLength(0);
+    expect(await t.db.select({ userId: smsSends.userId }).from(smsSends)).toEqual([{ userId: null }]);
   });
 });

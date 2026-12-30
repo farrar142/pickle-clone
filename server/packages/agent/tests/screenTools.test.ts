@@ -21,4 +21,9 @@ describe('open_screen 의 화면', () => {
     // 안드로이드 앱에는 그 설정이 없다.
     expect(description).toContain('휴대폰 설정에서 바꾼다고 말한다');
   });
+
+  it('번호 인증이 꺼진 서버는 전화번호·주소록 화면을 주지 않는다', () => {
+    expect(openableScreens({ feedback: true })).not.toEqual(expect.arrayContaining(['phone']));
+    expect(openableScreens({ feedback: true })).not.toContain('phonebook');
+  });
 });
