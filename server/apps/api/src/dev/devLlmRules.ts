@@ -32,7 +32,7 @@ export interface RuleContext {
 }
 
 /** 일부러 틀리기 표시. 말 끝에 붙인다. */
-export const MARKERS = ['느리게', '오류', '크레딧', '끊김', '멋대로', '오래', '실패'] as const;
+export const MARKERS = ['느리게', '오류', '크레딧', '끊김', '멋대로', '오래', '실패', '단계'] as const;
 export type Marker = (typeof MARKERS)[number];
 const MARKER_RE = new RegExp(`\\[(${MARKERS.join('|')})\\]`, 'g');
 const unmark = (s: string): string => s.replace(MARKER_RE, '').trim();
@@ -105,7 +105,7 @@ function openingSaid(all: Event[]): string {
   return before.findLast((l) => intentOf(l)) ?? before.at(-1) ?? '';
 }
 
-/** 작업 호출에 닿는 표시(`[오래]`·`[실패]`): 작업을 연 말에서 읽는다. */
+/** 작업 호출에 닿는 표시(`[오래]`·`[실패]`·`[단계]`): 작업을 연 말에서 읽는다. */
 export function taskMarkerOf(r: LlmRequest): Marker | null {
   if (!r.tools?.some((t) => t.name === 'end_declined')) return null;
   const found = [...openingSaid(events(r)).matchAll(MARKER_RE)].at(-1);
@@ -181,7 +181,7 @@ export function changeCart(cart: Cart, said: string): Cart {
 
 export type Intent =
   | { kind: 'order'; cart: Cart }
-  | { kind: 'login'; account: string }
+  | { kind: 'login'; account: string; choose?: true }
   | { kind: 'pay'; other: boolean }
   | { kind: 'secret'; label: string; once: boolean }
   | { kind: 'research' }
@@ -195,7 +195,8 @@ export function intentOf(said: string): Intent | null {
   if (secret) return { kind: 'secret', label: secret[1]!.replace(/(을|를|\s*한\s*번만)$/, '').trim(), once: /한\s*번만/.test(s) };
   if (/로그인\s*해/.test(s)) {
     const email = /[a-z0-9._-]+@example\.test/i.exec(s)?.[0];
-    return { kind: 'login', account: email ?? (/문자/.test(s) ? 'sms@example.test' : /인증\s*앱|totp|2단계/i.test(s) ? 'totp@example.test' : 'shopper@example.test') };
+    const account = email ?? (/문자/.test(s) ? 'sms@example.test' : /인증\s*앱|totp|2단계/i.test(s) ? 'totp@example.test' : 'shopper@example.test');
+    return { kind: 'login', account, ...(/로그인\s*방법/.test(s) && { choose: true as const }) };
   }
   if (/결제\s*해/.test(s)) return { kind: 'pay', other: /다른\s*가게/.test(s) };
   if (/가짜\s*캡차\s*열어/.test(s)) return { kind: 'captcha' };
@@ -581,7 +582,24 @@ const addRef = (snapshot: string, item: string): string | null => {
 
 const resultOf = (t: Task, name: string): Call | undefined => t.calls.findLast((x) => x.name === name);
 
-function login(t: Task, account: string): Block[] {
+/** 「로그인 방법 골라서」에서 여쭙는 방법. 아이디·비밀번호만 연습용 쇼핑몰에서 된다. */
+const LOGIN_CHOICE = { methods: ['아이디·비밀번호', '구글'], others: ['네이버', '카카오'] };
+
+/** 고른 답(버튼 또는 채팅)의 첫 줄. 아직 여쭙지 않았으면 null. */
+const chosenLogin = (t: Task): string | null => {
+  const result = resultOf(t, 'choose_login_method')?.result;
+  return result === undefined ? null : (/「([^」]*)」/.exec(result.split('\n')[0]!)?.[1] ?? '');
+};
+
+/** 다른 서비스를 골랐을 때의 답. 아니면 null. */
+const otherService = (t: Task): string | null => {
+  const chosen = chosenLogin(t);
+  if (chosen === null || /아이디|비밀번호|이메일|그만|취소|않/.test(chosen)) return null;
+  const name = [...LOGIN_CHOICE.methods, ...LOGIN_CHOICE.others].find((m) => chosen.includes(m));
+  return `${name ? `「${name}」` : '그'} 로그인은 연습용이라 할 수 없어요.`;
+};
+
+function login(t: Task, account: string, choose = false): Block[] {
   const has = (name: string) => t.r.tools?.some((x) => x.name === name);
   if (!has('vault_fill')) return [text('지금은 로그인을 할 수 없어요.')];
   const { page, since } = screen(t);
@@ -602,6 +620,13 @@ function login(t: Task, account: string): Block[] {
   const item = fromCard?.[1] ?? saved?.[1];
 
   if (page.url.pathname === '/login') {
+    if (choose && has('choose_login_method')) {
+      const chosen = chosenLogin(t);
+      if (chosen === null) return [use('choose_login_method', LOGIN_CHOICE)];
+      if (/그만|취소|않/.test(chosen)) return declined('로그인하지 않았어요.');
+      const other = otherService(t);
+      if (other) return [use('end_declined', { unable: true }), text(other)];
+    }
     // 틀렸다는 화면이면 한 번 다시 묻는다. 방금 새로 받았으면 그 값을 넣어 본다.
     const failed = /맞지 않/.test(page.snapshot) && !since.some((x) => x.name === 'request_login');
     if (!item || failed) return [use('request_login')];
@@ -712,6 +737,16 @@ function report(t: Task, long: boolean): Block[] {
   return [text(written.every((x) => !x.failed) ? `쿠키 가게를 정리해 ${path} 에 남겼어요.\n${lines}` : '문서를 쓰지 못했어요.')];
 }
 
+/** `[단계]` 작업: 세 단계를 선언하고 화면을 읽을 때마다 하나씩 끝낸다. */
+const STEPS = ['가게 열기', '물건 확인', '정리'];
+function steps(t: Task): Block[] {
+  if (t.live.length === 0) return open(`${t.c.shopUrl}/`);
+  const reported = t.calls.filter((x) => x.name === 'report_progress').length;
+  if (reported === 0) return [use('report_progress', { plan: STEPS })];
+  if (reported > STEPS.length) return [text('세 단계를 모두 끝냈어요.')];
+  return t.live.at(-1)!.name === 'browser_read' ? [use('report_progress', { done: reported })] : read;
+}
+
 /** 가짜 캡차: 한 번 읽고 넘긴 뒤, 「다 했어요」면 같은 화면에서 이어 주문한다. */
 function captcha(t: Task): Block[] {
   const asked = resultOf(t, 'request_takeover');
@@ -740,20 +775,21 @@ function task(r: LlmRequest, c: RuleContext): Block[] {
     return done ? [text('그만두라고 하시기 전에 이미 주문이 끝났어요.')] : declined('여기서 그만뒀어요. 주문이나 결제는 하지 않았어요.');
   }
   const end = t.live.at(-1);
-  if (end?.name === 'end_declined' && end.input.unable === true) return [text(blockedText(t))];
+  if (end?.name === 'end_declined' && end.input.unable === true) return [text(otherService(t) ?? blockedText(t))];
   // 허락 요청이 한도로 거절됐으면 움직이지 않고 끝낸다.
   const asked = t.all.slice(changes(t).at + 1).findLast((e) => e.kind === 'call' && e.name === 'ask_permission') as Call | undefined;
   if (asked?.failed && LIMIT_REFUSAL.test(asked.result)) return [text('답을 기다리는 허락이 많아 진행하지 않았어요. 열린 허락 카드에 먼저 답해 주세요.')];
   // 거듭 실패하면 같은 호출을 되풀이하지 않는다.
   if (t.live.length >= 3 && t.live.slice(-3).every((x) => x.failed)) return blocked(t, 'failed-three');
   if (taskMarkerOf(t.r) === '오래' && t.live.length > 0 && t.calls.length < LONG_CALLS) return read;
+  if (taskMarkerOf(t.r) === '단계' && t.r.tools?.some((x) => x.name === 'report_progress')) return steps(t);
   const approved = approvedCart(t);
   if (approved) return order(t, approved);
   switch (t.intent?.kind) {
     case 'order':
       return order(t, changes(t).said.reduce(changeCart, t.intent.cart));
     case 'login':
-      return login(t, t.intent.account);
+      return login(t, t.intent.account, t.intent.choose);
     case 'pay':
       return pay(t, t.intent.other);
     case 'secret':

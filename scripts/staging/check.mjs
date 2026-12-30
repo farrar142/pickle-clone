@@ -437,13 +437,18 @@ if (firstRun && invites.length < users.length + extra) {
   process.exit(1);
 }
 
-/** 긴 가짜 작업의 진행 알림이 소켓에 `running` 다음 `done` 으로 온다. */
+/** 단계를 알리는 가짜 작업의 진행 알림이 소켓에 `running` 다음 `done` 으로 오고, 끝난 구간이 늘어난다. */
 async function progress(c) {
-  const from = c.say('가게 정보 조사해 줘 [오래]');
-  const task = await c.created(from, 'task-card', () => true, '긴 작업');
-  const pushed = (state) => c.next(from, (f) => f.type === 'push' && f.payload.data.type === 'task_progress' && f.payload.data.cardId === task.cardId && f.payload.data.state === state, `진행 알림 ${state}`);
+  const from = c.say('가게 정보 조사해 줘 [단계]');
+  const task = await c.created(from, 'task-card', () => true, '단계 작업');
+  const ours = (f) => f.type === 'push' && f.payload.data.type === 'task_progress' && f.payload.data.cardId === task.cardId;
+  const pushed = (state) => c.next(from, (f) => ours(f) && f.payload.data.state === state && f.payload.data, `진행 알림 ${state}`);
   await pushed('running');
-  await pushed('done');
+  const end = await pushed('done');
+  const bars = c.frames.slice(from).filter(ours).map((f) => f.payload.data).filter((d) => d.segments);
+  const done = bars.map((d) => Number(d.done));
+  check(end.segments?.split(',').length === 3 && end.done === '3', `끝 알림의 구간: ${end.segments ?? '없음'} · ${end.done ?? '없음'}`);
+  check(new Set(done).size > 1 && done.every((n, i) => i === 0 || n >= done[i - 1]), `끝난 구간이 늘지 않았다: ${done.join(',')}`);
 }
 
 /** 25 는 17 의 사용자를 이어 쓴다 — 로그인 시작을 늘리지 않는다. */
@@ -451,7 +456,7 @@ async function attachThenProgress() {
   let c = null;
   const shared = async () => (c ??= await client('attach'));
   await item('17. 첨부: 올리기·답·보관함·지우기', async () => attachCheck({ client: await shared() }));
-  await item('25. 작업 진행 알림: running → done', async () => progress(await shared()));
+  await item('25. 작업 진행 알림: running → done·단계 구간', async () => progress(await shared()));
 }
 
 /** 11·12 는 한 사용자로 차례로 돈다 — 동시에 여는 통화의 기본 상한이 1이고 초대 코드도 늘지 않는다. */
