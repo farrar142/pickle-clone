@@ -24,7 +24,7 @@ export function devLlmOptionsFromEnv(env: NodeJS.ProcessEnv): DevLlmEnvResult {
   const shopUrl = trim(env.DEV_LLM_SHOP_URL || 'http://127.0.0.1:8091');
   const otherShopUrl = trim(env.DEV_LLM_OTHER_SHOP_URL || shopUrl);
   if (![shopUrl, otherShopUrl].every((u) => /^https?:\/\/[^/\s]+$/.test(u))) return { ok: false, reason: 'DEV_LLM_SHOP_URL·DEV_LLM_OTHER_SHOP_URL 은 http(s)://호스트[:포트] 꼴이어야 한다' };
-  return { ok: true, options: { host: env.DEV_LLM_HOST || '127.0.0.1', port: Number(env.DEV_LLM_PORT || 8092), shopUrl, otherShopUrl } };
+  return { ok: true, options: { host: env.DEV_LLM_HOST || '127.0.0.1', port: Number(env.DEV_LLM_PORT || 8092), shopUrl, otherShopUrl, ...(env.DEV_LLM_LABEL === '1' && { label: true }) } };
 }
 
 const usage = { input_tokens: 1, output_tokens: 1 };

@@ -60,6 +60,9 @@ services:
       - .env
       - path: .env.vault-api
         required: false
+      # start.sh 의 스텁 값(값이 없는 기능만). 운영 배포에는 없다.
+      - path: .env.stub
+        required: false
     environment:
       DB_HOST: db
       DB_PORT: "5432"
@@ -106,6 +109,9 @@ services:
     env_file:
       - .env
       - path: .env.vault-worker
+        required: false
+      # start.sh 의 스텁 값(값이 없는 기능만). 운영 배포에는 없다.
+      - path: .env.stub
         required: false
     environment:
       DB_HOST: db

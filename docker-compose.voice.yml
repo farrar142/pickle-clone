@@ -27,7 +27,10 @@ services:
   voice:
     image: ${APP_IMAGE:-}-voice
     command: ["voice"]
-    env_file: .env
+    env_file:
+      - .env
+      - path: .env.stub
+        required: false
     environment:
       DB_HOST: db
       DB_PORT: "5432"

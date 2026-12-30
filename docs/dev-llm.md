@@ -4,7 +4,7 @@ Anthropic Messages API 를 흉내 내는 테스트용 서버. 같은 입력에 �
 
 ## 셀프호스팅
 
-`.env` 에 아래를 적고 `./start.sh` 를 실행한다. 모델(`stub-llm`)과 [테스트용 쇼핑몰](development.md#테스트용-쇼핑몰)(`devshop`)이 함께 실행된다.
+모델 값이 없으면 `./start.sh` 가 자동으로 쓴다(답 앞에 「(시험용)」). `PICKLE_STUB=off` 인 서버에서는 `.env` 에 아래를 적는다. 모델(`stub-llm`)과 [테스트용 쇼핑몰](development.md#테스트용-쇼핑몰)(`devshop`)이 함께 실행된다.
 
 ```
 COMPOSE_PROFILES=stub
