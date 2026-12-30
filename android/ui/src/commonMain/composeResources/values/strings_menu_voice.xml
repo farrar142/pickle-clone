@@ -9,4 +9,5 @@
     <string name="voice_preview_play">%1$s 들어 보기</string>
     <string name="voice_preview_failed">들려주지 못했어요</string>
     <string name="voice_preview_korean">한국어 목소리라 한국어로 들려줘요</string>
+    <string name="voice_preview_stop">%1$s 들어 보기 멈추기</string>
 </resources>

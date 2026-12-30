@@ -1169,4 +1169,6 @@
     <string name="contact_unlinked">연결을 끊었어요</string>
     <string name="contact_peer_name">상대가 쓰는 이름</string>
     <string name="phonebook_use_linked">내 연락처 목록, 전화 부탁, 피클 쓰는 사람 찾기</string>
+    <string name="open_no_app">이 파일을 열 수 있는 앱이 없어요</string>
+    <string name="connect_key_required">암호화 키를 만들어야 연결할 수 있어요</string>
 </resources>

@@ -296,10 +296,14 @@ fun ArtifactRow(a: Artifact, actions: ArchiveActions, onShowInChat: (Long) -> Un
 /** 「MD · 1.2 KB」. 채팅 파일 카드도 같은 글을 쓴다. */
 @Composable
 fun fileSubtitle(a: Artifact): String {
-    val kind = stringResource(kindOf(a.mime, a.name))
+    val kind = fileKind(a.mime, a.name)
     val date = createdLabel(a.createdAt)
     return listOfNotNull(kind, formatBytes(a.size), date).joinToString(" · ")
 }
+
+/** 「표 문서」처럼. 채팅의 파일 카드도 같은 이름을 쓴다. */
+@Composable
+internal fun fileKind(mime: String, name: String): String = stringResource(kindOf(mime, name))
 
 private fun kindOf(mime: String, name: String): StringResource {
     val extension = name.substringAfterLast('.', "").lowercase()

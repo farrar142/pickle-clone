@@ -144,7 +144,7 @@ fun ChatHomeScreen(
     val example = stringResource(Res.string.permission_talk_example)
     androidx.compose.runtime.LaunchedEffect(chatRequests) {
         if (chatRequests > 0) leaveGuard.tryLeave { tab = MainTab.Chat }
-        if (chatRequests > 0 && focusCardId != null) archiveActions.onCloseViewer()
+        if (chatRequests > 0) archiveActions.onCloseViewer()
     }
     // 추가 링크로 들어오면 연락처 탭이 「추가 확인」을 띄운다.
     val pendingContact = LocalContacts.current?.pendingContact?.collectAsState()?.value
@@ -333,7 +333,7 @@ fun ChatHomeScreen(
         }
     }
     val keyboardOpen = WindowInsets.ime.getBottom(LocalDensity.current) > 0
-    PhoneVerifyHost(dismiss = chatRequests) { CompositionLocalProvider(LocalTaskNav provides taskNav) { Column(
+    PhoneVerifyHost(dismiss = chatRequests) { CompositionLocalProvider(LocalTaskNav provides taskNav, LocalChatRequests provides chatRequests) { Column(
         Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
@@ -530,6 +530,7 @@ fun HomeScreen(pickleName: String?, chat: app.pickleclone.protocol.ChatEngine, a
     val dictation = LocalDictation.current
     var rewinding by rememberSaveable { mutableStateOf<String?>(null) }
     val bubbleActions = BubbleActions(state.replying, chat::reply, chat::cancelReply, { rewinding = it }, windowActions.onOpen)
+    androidx.compose.runtime.LaunchedEffect(chatRequests) { if (chatRequests > 0) rewinding = null }
     rewinding?.let { id -> RewindDialog(id, chat::rewind) { rewinding = null } }
     CompositionLocalProvider(LocalTransferSignals provides transferSignals, LocalAttachments provides attachments, LocalBubbleActions provides bubbleActions) {
         ChatHomeScreen(pickleName, state, onSend = askingNotificationOnFirstSend { chat.send(it, attachments.tray.take(), dictation?.marks?.spansForSending(it).orEmpty()) }, onChoose = chat::choose, onSignOut = onSignOut, onRetry = chat::retry, archive = list, viewer = viewer, archiveActions = archiveActions, cards = rememberCardsUi(state, bundles).copy(onAnswerPermission = chat::answerPermission, vault = vault, takeover = takeoverActions, peer = peer), chatRequests = chatRequests, loadDevices = loadDevices, focusCardId = focusCardId, onCardFocused = onCardFocused, notifications = notifications, permission = permission, onLoadOlder = chat::loadOlder, find = chat.takeIf { searchServed }, window = windowActions)

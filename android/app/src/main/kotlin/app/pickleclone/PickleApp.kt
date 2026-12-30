@@ -1,5 +1,6 @@
 package app.pickleclone
 
+import androidx.core.app.NotificationManagerCompat
 import android.app.Application
 import android.content.res.Configuration
 import android.os.Build
@@ -62,7 +63,11 @@ open class PickleApp : Application() {
     val display by lazy { Display(SharedPrefsDisplayStore(this), applyLanguage = ::useChosenLanguage) }
 
     /** 앱 잠금과 화면 가리기. 프로세스에 하나다: 새로 시작하면 잠겨 있다. */
-    val lock by lazy { AppLock(SharedPrefsDisplayStore(this, "pickle_lock"), android.os.SystemClock::elapsedRealtime) }
+    val lock by lazy {
+        AppLock(SharedPrefsDisplayStore(this, "pickle_lock"), android.os.SystemClock::elapsedRealtime).also {
+            it.onEnabled = { NotificationManagerCompat.from(this).cancelAll() }
+        }
+    }
 
     // 화면·푸시·서비스 어느 쪽으로 깨어나든 첫 요청보다 먼저 언어를 적용한다.
     override fun onCreate() {

@@ -1,5 +1,6 @@
 package app.pickleclone
 
+import app.pickleclone.protocol.ViewerState
 import org.robolectric.annotation.GraphicsMode
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -184,5 +185,23 @@ class ChatCardsTest {
         long = true
         rule.waitForIdle()
         assertEquals(oneLine, heights())
+    }
+
+    @Test
+    fun 파일_카드는_형식_문자열_대신_종류_이름을_보인다() {
+        show(listOf(ChatItem("m:f", "f", null, "pickle", "file", obj("""{"artifactId":"a1","name":"예산.xlsx","mime":"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet","size":9318}"""), 6)))
+        rule.onNodeWithText("표 문서 · 9.1 KB").assertExists()
+    }
+
+    @Test
+    fun 알림이_채팅을_열면_열어_둔_파일을_닫는다() {
+        var closed = 0
+        rule.setContent {
+            PickleTheme {
+                ChatHomeScreen("피클", ChatState(loaded = true), {}, { _, _ -> }, {}, viewer = ViewerState.Failed("a1", notFound = true, name = "예산.md"), archiveActions = ArchiveActions(onCloseViewer = { closed++ }), chatRequests = 1)
+            }
+        }
+        rule.waitForIdle()
+        assertEquals(1, closed)
     }
 }

@@ -1,5 +1,6 @@
 package app.pickleclone
 
+import androidx.lifecycle.Lifecycle
 import android.app.Activity
 import android.app.KeyguardManager
 import android.content.Intent
@@ -279,6 +280,9 @@ class SecurityScreenTest {
         assertEquals(0, unlock.asked)
 
         unlock.secure = true
+        rule.activityRule.scenario.moveToState(Lifecycle.State.STARTED)
+        rule.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
+        rule.onNodeWithText("휴대폰에 잠금을 먼저 설정해 주세요").assertDoesNotExist()
         unlock.answer = false
         rule.onNodeWithText("앱 잠금").performClick()
         rule.waitForIdle()

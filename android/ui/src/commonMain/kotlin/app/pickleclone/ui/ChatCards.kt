@@ -62,7 +62,6 @@ import app.pickleclone.ui.peer.peerResultKind
 import app.pickleclone.ui.proactive.ProactiveCard
 import app.pickleclone.ui.proactive.proactiveCardFor
 import app.pickleclone.ui.resources.Res
-import app.pickleclone.ui.resources.artifact_kind_md
 import app.pickleclone.ui.resources.attach_deleted
 import app.pickleclone.ui.resources.card_band_permission
 import app.pickleclone.ui.resources.peer_check
@@ -399,7 +398,7 @@ internal fun FileRow(item: ChatItem, onOpen: (String, String?) -> Unit) {
     val name = (item.body["name"] as? JsonPrimitive)?.content ?: return
     val mime = (item.body["mime"] as? JsonPrimitive)?.content ?: "text/markdown"
     val size = (item.body["size"] as? JsonPrimitive)?.content?.toLongOrNull() ?: 0L
-    val kind = if (mime.startsWith("text/markdown") || name.endsWith(".md", ignoreCase = true)) stringResource(Res.string.artifact_kind_md) else mime
+    val kind = fileKind(mime, name)
     val deleted = (item.body["deleted"] as? JsonPrimitive)?.content == "true"
     Row(
         Modifier

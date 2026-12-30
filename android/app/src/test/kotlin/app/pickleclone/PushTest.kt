@@ -277,6 +277,19 @@ class PushNotifyTest {
         assertEquals(1, nm.size())
         server.shutdown()
     }
+
+    @Test
+    fun 앱_잠금이_켜져_있으면_알림에_종류_이름만_싣는다() {
+        PushNotifier(context, hideContent = { true }).apply {
+            handle(DONE)
+            handle(ASK)
+        }
+        val done = nm.getNotification("t1", PushNotifier.TASK_DONE_ID).extras
+        assertEquals("작업 끝", done.getCharSequence("android.title").toString())
+        assertEquals("앱에서 확인해 주세요", done.getCharSequence("android.text").toString())
+        assertEquals(null, done.getCharSequence("android.subText"))
+        assertEquals("앱에서 확인해 주세요", posted("r1").extras.getCharSequence("android.text").toString())
+    }
 }
 
 class PushTokenTest {

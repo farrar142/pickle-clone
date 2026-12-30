@@ -1,5 +1,6 @@
 package app.pickleclone.ui
 
+import app.pickleclone.interpreter.LocalFileKind
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
 import app.pickleclone.ui.resources.deletion_irreversible
@@ -66,7 +67,7 @@ fun PickleRoot(controller: AppController, notifier: Notifier, vault: Vault? = nu
             aboveShown = screen is Screen.Chat && ringing,
             above = { if (screen is Screen.Chat && phone != null) CompositionLocalProvider(LocalNotifier provides notifier) { IncomingPhone(controller, phone) } },
         ) {
-            CompositionLocalProvider(LocalAppLock provides lock) { Screens(controller, notifier, vault, contacts, onLeaveApp, calls, pcs) }
+            CompositionLocalProvider(LocalAppLock provides lock, LocalFileKind provides { mime, name -> fileKind(mime, name) }) { Screens(controller, notifier, vault, contacts, onLeaveApp, calls, pcs) }
         }
     }
 

@@ -151,13 +151,13 @@ internal fun NaverConnect(vault: Vault, request: ConnectRequest, onConnected: ()
     }
 
     fun failed(e: VaultError) {
-        if (e == VaultError.NoKey) vault.openSetup() else error = if (e == VaultError.Network) Res.string.connect_failed_network else Res.string.connect_failed
+        if (e == VaultError.NoKey) vault.openSetup(forConnect = true) else error = if (e == VaultError.Network) Res.string.connect_failed_network else Res.string.connect_failed
     }
 
     suspend fun send(account: String) {
         when (val status = vault.status()) {
             is VaultResult.Failed -> return failed(status.error)
-            is VaultResult.Ok -> if (status.value.key != KeyState.Ready) return vault.openSetup()
+            is VaultResult.Ok -> if (status.value.key != KeyState.Ready) return vault.openSetup(forConnect = true)
         }
         vault.keepAccess()?.let { return failed(it) }
         // 네이버가 나눠 보여 주는 대로 붙여 넣어도 된다.
@@ -173,7 +173,7 @@ internal fun NaverConnect(vault: Vault, request: ConnectRequest, onConnected: ()
         }
         when (result.code) {
             "access_off" -> accessOff = true
-            "key_required", "key_mismatch" -> vault.openSetup()
+            "key_required", "key_mismatch" -> vault.openSetup(forConnect = true)
             "invalid_email" -> error = Res.string.connect_failed_naver_email
             "rate_limited" -> error = Res.string.connect_failed_too_many
             null -> error = Res.string.connect_failed_network

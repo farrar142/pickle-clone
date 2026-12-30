@@ -38,6 +38,8 @@ class PushNotifier(
     /** 그 전화의 받는 화면·통화 화면이 지금 눈앞에 있다. */
     private val phoneOnScreen: (String) -> Boolean = { id -> AppForeground.resumed && (base.applicationContext as? PickleApp)?.calls?.phone?.onScreen(id) == true },
     private val isForeground: () -> Boolean = { AppForeground.isForeground },
+    /** 앱 잠금이 켜져 있으면 알림에 내용을 싣지 않는다. */
+    private val hideContent: () -> Boolean = { (base.applicationContext as? PickleApp)?.lock?.enabled == true },
 ) : Notifier {
     /** 앱에서 고른 언어로 글을 읽는다. */
     private val context get() = base.inAppLanguage()
@@ -167,8 +169,21 @@ class PushNotifier(
         if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return false
         ensureChannels()
         // 권한 확인과 notify 를 한 함수에 둔다 — lint(MissingPermission)는 함수 밖의 확인을 보지 못한다.
+        if (hideContent()) hide(notification)
         NotificationManagerCompat.from(context).notify(tag, id, notification)
         return true
+    }
+
+    /** 제목은 종류 이름(채널 이름)만, 본문은 고정 문구로 바꾼다. */
+    private fun hide(notification: Notification) {
+        val kind = context.getSystemService(NotificationManager::class.java).getNotificationChannel(notification.channelId)?.name
+        notification.extras.apply {
+            putCharSequence(Notification.EXTRA_TITLE, kind)
+            putCharSequence(Notification.EXTRA_TEXT, context.getString(R.string.push_hidden))
+            remove(Notification.EXTRA_SUB_TEXT)
+            remove(Notification.EXTRA_BIG_TEXT)
+        }
+        notification.tickerText = null
     }
 
     /** 앱에서 답했거나 만료돼 닫힌 카드의 허락·입력 알림을 거둔다. */

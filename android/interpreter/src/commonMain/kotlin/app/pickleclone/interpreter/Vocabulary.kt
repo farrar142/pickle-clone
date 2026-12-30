@@ -73,6 +73,9 @@ sealed interface BundleAction {
 /** 번들의 `Switch` 값. 카드 state 가 아니라 화면이 들고 있다. */
 private class Switches(val on: Map<String, Boolean>, val toggle: (String, Boolean) -> Unit, val below: @Composable (String) -> Unit)
 
+/** 파일 카드에 보일 종류 이름. 앱이 보관함과 같은 이름을 넣는다. */
+val LocalFileKind = compositionLocalOf<@Composable (mime: String, name: String) -> String> { { mime, _ -> mime } }
+
 private val LocalSwitches = compositionLocalOf { Switches(emptyMap(), { _, _ -> }, {}) }
 
 /** 지금 누를 수 없는 버튼 동작(보낸 답을 기다리는 중). */
@@ -271,7 +274,7 @@ fun RenderNode(node: ResolvedNode, onAction: (BundleAction) -> Unit, modifier: M
                     // 그리는 중의 식 오류가 앱을 죽이면 안 된다: 크기를 못 읽으면 비워 둔다.
                     val sizeText = if (size is Value.Num) runCatching { (callFunction("fmtBytes", listOf(size)) as Value.Str).v }.getOrDefault("") else node.str("size")
                     Text(
-                        listOf(node.str("mime"), sizeText).filter { it.isNotEmpty() }.joinToString(" · "),
+                        listOf(LocalFileKind.current(node.str("mime"), node.str("name")), sizeText).filter { it.isNotEmpty() }.joinToString(" · "),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

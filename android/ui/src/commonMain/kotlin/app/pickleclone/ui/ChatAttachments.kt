@@ -1,5 +1,6 @@
 package app.pickleclone.ui
 
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -74,6 +75,9 @@ import app.pickleclone.ui.resources.attach_video_too_long
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
+
+/** 알림이 채팅을 열 때마다 는다. */
+internal val LocalChatRequests = compositionLocalOf { 0 }
 
 /** 입력칸 왼쪽의 `+` 메뉴. */
 @Composable
@@ -177,7 +181,8 @@ private fun FileIcon(mime: String) {
 @Composable
 internal fun AttachmentBubble(files: List<MessageAttachment>) {
     val ui = LocalAttachments.current
-    var viewing by remember { mutableStateOf<MessageAttachment?>(null) }
+    // 알림을 누르면 크게 보던 것을 닫는다.
+    var viewing by remember(LocalChatRequests.current) { mutableStateOf<MessageAttachment?>(null) }
     val opener = ui?.let { rememberAttachmentOpener(it.library) }
     val open: (MessageAttachment) -> Unit = { opener?.invoke(it) }
     val (photos, others) = files.partition { !it.deleted && (it.mime.startsWith("image/") || it.mime.startsWith("video/")) }

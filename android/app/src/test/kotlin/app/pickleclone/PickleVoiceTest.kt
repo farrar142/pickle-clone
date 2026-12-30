@@ -36,9 +36,11 @@ class PickleVoiceTest {
 
     private val fake = FakeServer()
     private val played = java.util.concurrent.CopyOnWriteArrayList<String>()
+    private var hold = false
     private val player = object : SamplePlayer {
         override suspend fun play(wav: ByteArray) {
             played += wav.decodeToString()
+            if (hold) kotlinx.coroutines.awaitCancellation()
         }
     }
 
@@ -92,5 +94,18 @@ class PickleVoiceTest {
         rule.waitUntil(5_000) { fake.count("/v1/pickle/voice") > 0 }
         rule.waitForIdle()
         rule.onNodeWithText("목소리").assertDoesNotExist()
+    }
+
+    @Test
+    fun 트는_동안_그_줄은_멈춤_버튼이다() {
+        hold = true
+        fake.on("GET", "/v1/pickle/voice/a/preview?lang=ko", "RIFF")
+        show("""{"voices":[{"id":"a","label":"선히"},{"id":"b","label":"인준"}],"voice":"a"}""")
+        await("목소리")
+        rule.onNodeWithText("목소리").performClick()
+        rule.onNodeWithContentDescription("선히 들어 보기").performClick()
+        rule.waitUntil(5_000) { played.isNotEmpty() }
+        rule.onNodeWithContentDescription("선히 들어 보기 멈추기").performClick()
+        rule.onNodeWithContentDescription("선히 들어 보기").assertExists()
     }
 }

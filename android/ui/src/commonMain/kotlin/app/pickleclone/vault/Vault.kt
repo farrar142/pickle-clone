@@ -110,9 +110,27 @@ class Vault(
         }
     }
 
-    fun openSetup(subject: SetupSubject = SetupSubject.LOGIN) {
+    fun openSetup(subject: SetupSubject = SetupSubject.LOGIN, forConnect: Boolean = false) {
         setupSubject = subject
+        setupForConnect = forConnect
+        _connectRefused.value = false
         _setupOpen.value = true
+    }
+
+    private var setupForConnect = false
+    private val _connectRefused = MutableStateFlow(false)
+
+    /** 연결하려다 연 키 설정 화면을 그냥 닫았다. */
+    val connectRefused: StateFlow<Boolean> = _connectRefused
+
+    /** 사용자가 키 설정 화면을 닫았다. */
+    fun dismissSetup() {
+        _connectRefused.value = setupForConnect
+        closeSetup()
+    }
+
+    fun connectRefusedShown() {
+        _connectRefused.value = false
     }
 
     fun closeSetup() {

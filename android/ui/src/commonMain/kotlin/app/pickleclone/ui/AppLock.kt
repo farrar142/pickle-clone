@@ -28,6 +28,9 @@ class AppLock(private val store: DisplayStore, private val now: () -> Long = { e
     /** 통화·직접 조작이 앞에 있는가. 있으면 돌아와도 잠그지 않는다. */
     var busy: () -> Boolean = { false }
 
+    /** 잠금을 켠 때. 이미 떠 있는 알림의 내용을 거둔다. */
+    var onEnabled: () -> Unit = {}
+
     private var leftAt: Long? = null
     private val pending = mutableListOf<() -> Unit>()
 
@@ -59,7 +62,7 @@ class AppLock(private val store: DisplayStore, private val now: () -> Long = { e
     fun chooseEnabled(on: Boolean) {
         enabled = on
         store.put(APP_LOCK, if (on) ON else OFF)
-        if (!on) unlock()
+        if (on) onEnabled() else unlock()
     }
 
     fun chooseHideScreen(on: Boolean) {
