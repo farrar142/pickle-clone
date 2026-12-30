@@ -119,30 +119,6 @@ describe('0053 상태에서 올리기', () => {
   });
 });
 
-describe('0054 상태에서 올리기', () => {
-  it('옛 피클·대기 카드가 있는 DB 에 0055 가 걸리고 모습은 비어 있다', async () => {
-    const t = await createTestDb({ migrate: false });
-    const old = await mkdtemp(join(tmpdir(), 'drizzle-0054-'));
-    try {
-      await cp(migrationsFolder, old, { recursive: true });
-      const journal = join(old, 'meta', '_journal.json');
-      const j = JSON.parse(await readFile(journal, 'utf8')) as { entries: Array<{ idx: number }> };
-      await writeFile(journal, JSON.stringify({ ...j, entries: j.entries.filter((e) => e.idx <= 54) }));
-      await migrate(t.db, { migrationsFolder: old });
-      await t.pool.query(`
-        WITH u AS (INSERT INTO users DEFAULT VALUES RETURNING id),
-          p AS (INSERT INTO pickles (user_id, name) SELECT id, '옛 피클' FROM u)
-        INSERT INTO pending_actions (user_id, kind, payload) SELECT id, 'connect', '{}' FROM u`);
-      await runMigrations(t.db);
-      expect((await t.pool.query(`SELECT name, look FROM pickles`)).rows).toEqual([{ name: '옛 피클', look: null }]);
-      await t.pool.query(`INSERT INTO pending_actions (user_id, kind, payload) SELECT user_id, 'mcp_add', '{}' FROM pickles`);
-    } finally {
-      await rm(old, { recursive: true, force: true });
-      await t.drop();
-    }
-  });
-});
-
 describe('0009 상태에서 올리기', () => {
   it('허락 요청이 있는 DB 에 0010 이 걸린다', async () => {
     const t = await createTestDb({ migrate: false });
@@ -206,6 +182,30 @@ describe('0041 상태에서 올리기', () => {
       await runMigrations(t.db);
       const { rows } = await t.pool.query(`SELECT number_hash, evidence FROM phone_blocks`);
       expect(rows).toEqual([{ number_hash: 'refused', evidence: null }]);
+    } finally {
+      await rm(old, { recursive: true, force: true });
+      await t.drop();
+    }
+  });
+});
+
+describe('0054 상태에서 올리기', () => {
+  it('옛 피클·대기 카드가 있는 DB 에 0055 가 걸리고 모습은 비어 있다', async () => {
+    const t = await createTestDb({ migrate: false });
+    const old = await mkdtemp(join(tmpdir(), 'drizzle-0054-'));
+    try {
+      await cp(migrationsFolder, old, { recursive: true });
+      const journal = join(old, 'meta', '_journal.json');
+      const j = JSON.parse(await readFile(journal, 'utf8')) as { entries: Array<{ idx: number }> };
+      await writeFile(journal, JSON.stringify({ ...j, entries: j.entries.filter((e) => e.idx <= 54) }));
+      await migrate(t.db, { migrationsFolder: old });
+      await t.pool.query(`
+        WITH u AS (INSERT INTO users DEFAULT VALUES RETURNING id),
+          p AS (INSERT INTO pickles (user_id, name) SELECT id, '옛 피클' FROM u)
+        INSERT INTO pending_actions (user_id, kind, payload) SELECT id, 'connect', '{}' FROM u`);
+      await runMigrations(t.db);
+      expect((await t.pool.query(`SELECT name, look FROM pickles`)).rows).toEqual([{ name: '옛 피클', look: null }]);
+      await t.pool.query(`INSERT INTO pending_actions (user_id, kind, payload) SELECT user_id, 'mcp_add', '{}' FROM pickles`);
     } finally {
       await rm(old, { recursive: true, force: true });
       await t.drop();
