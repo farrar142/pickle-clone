@@ -1,7 +1,7 @@
 // look_up 도구와 read 큐(명세 06 §4). 일하는 모델은 찾을 조건만 고르고, 찾은 것은 도구 없는 읽는 모델만 본다.
 // 읽는 모델의 답은 바깥 내용 말풍선(`body.external`)으로 사용자에게만 간다.
 import { and, desc, eq, isNull, sql } from 'drizzle-orm';
-import { memories, messages, pickles, tasks, users } from '@pickle/db';
+import { memories, messages, pickles, tasks, users, notRewound } from '@pickle/db';
 import { inLocale, LOOK_UP, lookUpToolSet, material, nowLine, readerProviders, runReader, speechWord, type AgentCall } from '@pickle/agent';
 import { postMessage, userLocale } from '@pickle/events';
 import { DEFAULT_TIME_ZONE, languageOf, isSpoken, saidText } from '@pickle/protocol';
@@ -49,7 +49,7 @@ async function priorAnswers(deps: FeatureDeps, userId: string): Promise<string[]
   const rows = await deps.db
     .select({ body: messages.body })
     .from(messages)
-    .where(and(eq(messages.userId, userId), eq(messages.role, 'pickle'), sql`${messages.body}->>'external' = 'true'`))
+    .where(and(notRewound, eq(messages.userId, userId), eq(messages.role, 'pickle'), sql`${messages.body}->>'external' = 'true'`))
     .orderBy(desc(messages.seq))
     .limit(PRIOR_ANSWERS);
   return rows.reverse().map((r) => material((r.body as { text: string }).text));
@@ -86,6 +86,7 @@ export interface LookUpRequest {
 
 /** 찾고, 읽는 모델에 묻고, 말풍선을 낸다. 답을 보냈으면 true. 던지지 않는다. */
 export async function answerLookUp(deps: FeatureDeps, o: LookUpRequest): Promise<boolean> {
+  // rewound-ok: 이미 냈는지 찾는다
   const [done] = await deps.db.select({ body: messages.body }).from(messages).where(and(eq(messages.userId, o.userId), eq(messages.clientId, o.clientId))).limit(1);
   if (done) return !!(done.body as { external?: unknown }).external;
   const say = (body: Record<string, unknown>) => postMessage(deps.db, deps.redis, { userId: o.userId, role: 'pickle', kind: 'text', body, clientId: o.clientId });
@@ -164,9 +165,10 @@ export const lookUpFeature: WorkerFeature = {
 
   async readJob(deps, job) {
     const args = parseLookUp(job.args);
-    const [m] = await deps.db.select().from(messages).where(and(eq(messages.id, job.messageId), eq(messages.userId, job.userId))).limit(1);
+    const [m] = await deps.db.select().from(messages).where(and(notRewound, eq(messages.id, job.messageId), eq(messages.userId, job.userId))).limit(1);
     if (!args || !m || m.seq == null) return;
     // 이 차례가 본 말: 답 전에 이어 보낸 말까지. 「찾아볼게요」가 생긴 뒤라 앞 말은 그 앞에서 다시 센다.
+    // rewound-ok: 이미 냈는지 찾는다
     const [looking] = await deps.db.select({ seq: messages.seq }).from(messages).where(and(eq(messages.userId, job.userId), eq(messages.clientId, `turn:${m.id}`))).limit(1);
     const view = await answeringView(deps.db, m);
     const asked = view.pending.filter((r) => !looking || r.seq! < looking.seq!).map((r) => (r.body as { text?: string }).text ?? '').filter(Boolean).join('\n');
@@ -186,7 +188,7 @@ export const lookUpFeature: WorkerFeature = {
         const args = parseLookUp(call.input);
         if (!args) return { ok: false, label, text: 'kind 는 mail 이나 calendar 다.' };
         const [task] = await deps.db.select({ messageId: tasks.messageId, handoff: tasks.handoff }).from(tasks).where(and(eq(tasks.id, ctx.taskId), eq(tasks.userId, ctx.userId))).limit(1);
-        const [m] = task?.messageId ? await deps.db.select({ body: messages.body }).from(messages).where(eq(messages.id, task.messageId)).limit(1) : [];
+        const [m] = task?.messageId ? await deps.db.select({ body: messages.body }).from(messages).where(and(eq(messages.id, task.messageId), notRewound)).limit(1) : [];
         // 예약 실행에는 사용자 말풍선이 없다: 넘겨받은 한 마디(`instruction`)가 물음이다.
         const handed = (task?.handoff as { messages?: Array<{ content: unknown }> } | null)?.messages?.[0]?.content;
         const asked = m ? saidText(m.body) : typeof handed === 'string' ? handed : '';

@@ -354,9 +354,6 @@ OAuth 리다이렉트 주소는 API 의 공개 주소 아래 `/v1/mcp/callback` 
 
 | 때 | 할 일 | 값·환경 |
 |---|---|---|
-| 지금 | 운영에 올릴 MCP 서버 정하기(비워 두면 MCP 화면이 없다) | `MCP_SERVERS_FILE` |
-| 지금 | 스테이징의 가짜 MCP 호스트 허용 | `MCP_ALLOW_HOSTS`(운영은 빈 값) |
-| 지금 | 휴대폰에서 앱 잠금·화면 가리기, 아이폰 앱 전환 화면, 만든 문서 네 형식 열기 | 안드로이드·아이폰 |
 | 켤 때 | Notion: 본인 계정으로 연결해 읽기·쓰기 확인 | 서버 목록 |
 | 켤 때 | Slack: 앱 등록(내부 앱 또는 마켓플레이스), 리다이렉트 주소 등록 | `clientIdEnv`·`clientSecretEnv` 에 적은 이름 |
 | 켤 때 | Microsoft: 조직 테넌트, Entra 앱 등록, 관리자 동의, 과금 설정 | `clientIdEnv`·`clientSecretEnv` 에 적은 이름 |

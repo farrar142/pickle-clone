@@ -2,7 +2,7 @@
 import { and, asc, desc, eq, inArray, isNotNull, isNull, ne, or, sql, type SQL } from 'drizzle-orm';
 import type { AnyPgColumn } from 'drizzle-orm/pg-core';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import { artifacts, automations, cards, contacts, messages, pendingActions, peerErrands, phoneCalls, schedules, scheduleRuns, tasks, taskSteps } from '@pickle/db';
+import { artifacts, automations, cards, contacts, messages, pendingActions, peerErrands, phoneCalls, schedules, scheduleRuns, tasks, taskSteps, notRewound } from '@pickle/db';
 import { ACTIVE_STATUSES, interruptTask, peerNameOf } from '@pickle/events';
 import { phoneResultLabel, type HistoryItem, type HistoryPage, type TaskDetail, type TaskViewStatus } from '@pickle/protocol';
 import type { AppContext } from '../app.js';
@@ -99,7 +99,7 @@ export function registerTaskRoutes(app: FastifyInstance, ctx: AppContext): void 
     const said = await db
       .select({ clientId: messages.clientId, body: messages.body })
       .from(messages)
-      .where(and(eq(messages.userId, userId), inArray(messages.clientId, [`task-final:${task.id}`, `task-failed:${task.id}`])));
+      .where(and(notRewound, eq(messages.userId, userId), inArray(messages.clientId, [`task-final:${task.id}`, `task-failed:${task.id}`])));
     const failed = said.find((m) => m.clientId?.startsWith('task-failed:'));
     const [card] = said.some((m) => m.clientId?.startsWith('task-final:')) ? await db.select({ id: cards.id }).from(cards).where(and(eq(cards.taskId, task.id), isNull(cards.requestId))) : [];
     const files = await db

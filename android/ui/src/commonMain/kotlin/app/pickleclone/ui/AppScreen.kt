@@ -21,6 +21,7 @@ enum class AppScreen(val target: String) {
     Archive("archive"),
     Phone("phone"),
     Phonebook("phonebook"),
+    Connections("connections"),
     ;
 
     companion object {

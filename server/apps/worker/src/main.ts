@@ -13,7 +13,7 @@ import { httpFileExtractor } from '@pickle/core/base/httpFileExtractor.js';
 import type { Features } from '@pickle/core/base/feature.js';
 import { scheduledListFeature } from '@pickle/core/chat/scheduledList.js';
 import { automationFeature } from './automation/feature.js';
-import { FEATURES } from './features.js';
+import { FEATURES, TOOL_FEATURES } from './features.js';
 import { unavailableComputer } from './computer/computer.js';
 import { LauncherComputer, launcherWorkspace } from './computer/launcherComputer.js';
 import { createSpeaker } from '@pickle/core/peer/speaker.js';
@@ -94,16 +94,14 @@ const automations = connect.enabled ? [automationFeature({ enabled: process.env.
 // 번호 연락처는 연결·통화와 따로 켠다(명세 15 §6).
 const phonebookKey = process.env.PHONEBOOK_KEY?.trim() || undefined;
 // 목록은 예약·자동화 뒤에 둔다: 같은 응답에서 만들고 지운 것이 담긴다.
-const featureList = [...(connect.enabled ? [...FEATURES, ...automations, scheduledListFeature] : []), ...(phonebookKey ? [phonebookFeature(phonebookKey)] : []), ...(calls.enabled ? callFeatures({ settings: calls, queues, computer: !!launcher, ...(phonebookKey ? { phonebookKey } : {}) }) : [])];
-const features: Features | undefined = featureList.length > 0
-  ? { list: featureList, deps: { db: handle.db, redis, now: () => new Date(), router, push, connect, queues, phonebook: !!phonebookKey, ...(vault ? { vault } : {}) } }
-  : undefined;
+const featureList = [...(connect.enabled ? [...FEATURES, ...automations, scheduledListFeature] : []), ...(phonebookKey ? [phonebookFeature(phonebookKey)] : []), ...(calls.enabled ? callFeatures({ settings: calls, queues, computer: !!launcher, ...(phonebookKey ? { phonebookKey } : {}) }) : []), ...TOOL_FEATURES];
+const features: Features = { list: featureList, deps: { db: handle.db, redis, now: () => new Date(), router, push, connect, queues, phonebook: !!phonebookKey, ...(vault ? { vault } : {}), ...(store ? { store } : {}), ...(extractor ? { extractor } : {}) } };
 const workers = startWorkers({
   db: handle.db,
   redis,
   chatConcurrency: config.chatConcurrency,
   push,
-  ...(features ? { features } : {}),
+  features,
   permission: config.permission,
   computerConcurrency: config.computerSlots,
   router,
@@ -119,7 +117,7 @@ const workers = startWorkers({
   ...(pc ? { pc, pcQueue: queues.pcQueue } : {}),
   computer: launcher ? new LauncherComputer({ launcher, ...(store ? { outputsFor: (u) => storeOutputs(store, u) } : {}) }) : unavailableComputer,
   ...(launcher ? { workspace: launcherWorkspace(launcher) } : {}),
-  runTurn: createTurnRunner(router, { peer, vault: !!vault, ...(process.env.ACCOUNT_DELETION_ENABLED === '1' ? { accountDeletion: true } : {}), ...(store ? { files: { store, ...(extractor ? { extractor } : {}) } } : {}), ...(features ? { features } : {}), ...(launcher ? { computerQueue: queues.computerQueue } : {}), ...(pc ? { isPcUser: (userId: string) => isPcUser(pc, userId) } : {}) }),
+  runTurn: createTurnRunner(router, { peer, vault: !!vault, ...(process.env.ACCOUNT_DELETION_ENABLED === '1' ? { accountDeletion: true } : {}), ...(store ? { files: { store, ...(extractor ? { extractor } : {}) } } : {}), features, ...(launcher ? { computerQueue: queues.computerQueue } : {}), ...(pc ? { isPcUser: (userId: string) => isPcUser(pc, userId) } : {}) }),
 });
 
 // 용건의 만료·24시간 알림·빠진 차례(명세 05 §5).
@@ -128,8 +126,8 @@ peerSweeper.unref();
 
 // 시험 시계(DEV_CLOCK_ALLOW)를 켠 곳은 당긴 예약을 바로 집게 간격을 줄일 수 있다.
 const sweepMs = (process.env.DEV_CLOCK_ALLOW === '1' && Number(process.env.FEATURE_SWEEP_MS)) || 30_000;
-const featureSweeper = features ? setInterval(() => void workers.sweepFeatures(), sweepMs) : undefined;
-featureSweeper?.unref();
+const featureSweeper = setInterval(() => void workers.sweepFeatures(), sweepMs);
+featureSweeper.unref();
 
 // 세팅 단계에서 멈춘 사용자를 다시 줄 세운다(jobId 가 같아 이미 줄 서 있으면 겹치지 않는다).
 const recovered = await recoverSetups(handle.db, queues.setupQueue.enqueue);

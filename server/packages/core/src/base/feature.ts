@@ -7,6 +7,8 @@ import type { Db } from '@pickle/db';
 import type { ConnectSettings } from '@pickle/protocol';
 import type { AutomationJob, ConnectJob, Queues, ReadJob, ScheduleJob, SyncJob } from '@pickle/queues';
 import type { SecretVault } from '@pickle/vault';
+import type { ObjectStore } from '@pickle/storage';
+import type { FileExtractor } from './fileExtractor.js';
 import type { Watcher } from './automationContract.js';
 import { joinMarks, NO_MARKS, type Marks } from './marks.js';
 import type { PushSender } from '../notify/push.js';
@@ -25,6 +27,10 @@ export interface FeatureDeps {
   vault?: SecretVault;
   /** 번호 연락처를 켠 배포(`PHONEBOOK_KEY`). */
   phonebook?: boolean;
+  /** 결과 파일 보관소. */
+  store?: ObjectStore;
+  /** 풀이기(`EXTRACTOR_URL`). */
+  extractor?: FileExtractor;
 }
 
 /** 프롬프트의 「아직 연결되어 있지 않으니」에서 빠질 것. */

@@ -1,6 +1,6 @@
 // 연습 전화 걸기: `phone_call` 도구, 허락 카드, `phone` 큐, 하루 횟수, 정리(명세 07 §5·§8, #518).
 import { and, eq, inArray, isNull, lte, sql } from 'drizzle-orm';
-import { calls, contacts, messages, pendingActions, phoneCalls, phoneQuestions, pickles } from '@pickle/db';
+import { calls, contacts, messages, pendingActions, phoneCalls, phoneQuestions, pickles, notRewound } from '@pickle/db';
 import { PHONE_CALL, phoneCallToolSet, type AgentCall } from '@pickle/agent';
 import {
   closeCall,
@@ -350,7 +350,7 @@ export function phoneFeature(opts: CallFeatureOptions & { gateway?: VoiceGateway
 
     async chatTools(deps, ctx) {
       if (!on && !tools) return null;
-      const [said] = await deps.db.select({ clientId: messages.clientId }).from(messages).where(and(eq(messages.id, ctx.messageId), eq(messages.userId, ctx.userId))).limit(1);
+      const [said] = await deps.db.select({ clientId: messages.clientId }).from(messages).where(and(notRewound, eq(messages.id, ctx.messageId), eq(messages.userId, ctx.userId))).limit(1);
       // 통화의 말은 `call:{callId}:{n}` 이다.
       const [prefix, callId] = said?.clientId?.split(':') ?? [];
       const inCall = prefix === 'call' && callId ? { callId } : null;

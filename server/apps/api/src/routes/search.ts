@@ -1,7 +1,7 @@
 // 지난 대화 검색과 날짜(명세 16 §4). 색인 없이 그 사용자의 것만 훑는다. 검색어가 접근 기록에 남지 않게 POST 본문으로 받는다.
 import { eq, sql, type SQL } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
-import { users } from '@pickle/db';
+import { users, notRewoundSql } from '@pickle/db';
 import { peerLabels, peerNameOf } from '@pickle/events';
 import { SEARCH_PAGE, SEARCH_QUERY_MAX, SEARCH_WORD_MIN, type SearchDayResponse, type SearchDaysResponse, type SearchHit, type SearchResponse } from '@pickle/protocol';
 import type { AppContext } from '../app.js';
@@ -51,7 +51,7 @@ function sources(userId: string): Record<Source, (where: Filter) => SQL> {
     chat: (where) => {
       const text = sql`CASE WHEN m.kind = 'file' THEN m.body->>'name' ELSE m.body->>'text' END`;
       return sql`SELECT 'chat' AS source, 'a' || lpad(m.seq::text, 19, '0') AS key, ${ms(sql`m.created_at`)} AS at, m.id AS ref, m.seq AS num, m.role AS sender, ${text} AS text, NULL AS name, NULL::uuid AS contact, NULL::uuid AS other
-        FROM messages m WHERE m.user_id = ${me} AND m.seq IS NOT NULL AND m.kind IN ('text', 'file') AND ${where(text, sql`m.created_at`)}`;
+        FROM messages m WHERE m.user_id = ${me} AND m.seq IS NOT NULL AND ${notRewoundSql('m')} AND m.kind IN ('text', 'file') AND ${where(text, sql`m.created_at`)}`;
     },
     peer: (where) => sql`SELECT 'peer', 'c' || e.id || lpad(pm.n::text, 10, '0'), ${ms(sql`pm.created_at`)}, e.id, pm.n, CASE WHEN pm.sender_id = ${me} THEN 'me' ELSE 'peer' END, pm.text, c.alias, c.id, ${other}
       FROM peer_errands e JOIN peer_messages pm ON pm.errand_id = e.id ${errandJoin}
@@ -146,7 +146,7 @@ export function registerSearchRoutes(app: FastifyInstance, ctx: AppContext): voi
     const inMonth: Filter = (_text, at) => sql`${at} >= (${first}::date)::timestamp AT TIME ZONE ${tz} AND ${at} < (${first}::date + interval '1 month') AT TIME ZONE ${tz}`;
     const s = sources(userId);
     // 카드 말풍선만 있는 날도 채팅에서 갈 수 있다.
-    const chat = sql`SELECT m.created_at AS at FROM messages m WHERE m.user_id = ${userId}::uuid AND m.seq IS NOT NULL AND ${inMonth(sql``, sql`m.created_at`)}`;
+    const chat = sql`SELECT m.created_at AS at FROM messages m WHERE m.user_id = ${userId}::uuid AND m.seq IS NOT NULL AND ${notRewoundSql('m')} AND ${inMonth(sql``, sql`m.created_at`)}`;
     const rest = sql.join([s.peer, s.call, s.inbound].map((source) => sql`SELECT at FROM (${source(inMonth)}) AS x ${COLUMNS}`), sql` UNION ALL `);
     const { rows } = await db.execute<{ day: string }>(
       sql`SELECT DISTINCT to_char(at AT TIME ZONE ${tz}, 'YYYY-MM-DD') AS day FROM (${chat} UNION ALL ${rest}) t ORDER BY day`,
@@ -164,8 +164,8 @@ export function registerSearchRoutes(app: FastifyInstance, ctx: AppContext): voi
     const onDay: Filter = (_text, at) => sql`${at} >= ${start} AND ${at} < (${date}::date + interval '1 day') AT TIME ZONE ${tz}`;
     // 그날 첫 말풍선, 없으면 그 뒤 첫 말풍선, 그것도 없으면 마지막 말풍선.
     const jump = await db.execute<{ seq: string | null }>(sql`SELECT coalesce(
-      (SELECT seq FROM messages WHERE user_id = ${userId}::uuid AND seq IS NOT NULL AND created_at >= ${start} ORDER BY created_at, seq LIMIT 1),
-      (SELECT seq FROM messages WHERE user_id = ${userId}::uuid AND seq IS NOT NULL ORDER BY seq DESC LIMIT 1)) AS seq`);
+      (SELECT seq FROM messages WHERE user_id = ${userId}::uuid AND seq IS NOT NULL AND rewound_at IS NULL AND created_at >= ${start} ORDER BY created_at, seq LIMIT 1),
+      (SELECT seq FROM messages WHERE user_id = ${userId}::uuid AND seq IS NOT NULL AND rewound_at IS NULL ORDER BY seq DESC LIMIT 1)) AS seq`);
     const s = sources(userId);
     // 용건마다 그날의 마지막 말 한 줄, 전화마다 한 줄.
     const peer = await db.execute<Row>(sql`SELECT * FROM (SELECT DISTINCT ON (ref) * FROM (${s.peer(onDay)}) AS x ${COLUMNS} ORDER BY ref, num DESC) y ORDER BY at DESC`);

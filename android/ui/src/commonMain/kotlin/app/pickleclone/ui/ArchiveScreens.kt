@@ -401,6 +401,7 @@ fun ArchiveTab(archive: ArchiveState, actions: ArchiveActions, onShowInChat: (Lo
         TopTabs(listOf(stringResource(Res.string.archive_artifacts), stringResource(Res.string.archive_media)), sub, { sub = it })
         Box(Modifier.weight(1f)) {
             ArchiveList(archive, actions, media = sub == 1, onShowInChat)
+            ArchiveAddMenu(Modifier.align(Alignment.BottomEnd))
         }
     }
 }

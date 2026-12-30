@@ -772,6 +772,7 @@ class ChatEngine(
             is ServerEvent.ArtifactDeleted -> onArtifactDeleted(ev.artifactId)
             // 기기 요청은 만들 때 받는다(명세 15).
             is ServerEvent.DeviceRequest -> _deviceRequests.tryEmit(ev)
+            is ServerEvent.MessagesRewound -> Unit
             is ServerEvent.Unknown -> Unit
         }
     }

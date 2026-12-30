@@ -5,7 +5,7 @@ import { and, asc, count, eq, gte, lt, or, sql } from 'drizzle-orm';
 import type { Redis } from 'ioredis';
 import { isPcOnlyToolName, opensWebAddress, PC_OPEN_URL_TEXT, parseTakeoverInput, REQUEST_TAKEOVER, strictAutonomy, USE_PC, type AgentCall, type PcTabsSupport } from '@pickle/agent';
 import { stepLabel, type ToolOutcome } from '@pickle/computer';
-import { nextOutside, artifacts, cards, messages, pcCommands, permissionRequests, pickles, tasks, taskSteps, type Db, type PcWaitData } from '@pickle/db';
+import { nextOutside, artifacts, cards, messages, pcCommands, permissionRequests, pickles, tasks, taskSteps, type Db, type PcWaitData, notRewound } from '@pickle/db';
 import { announcePermissionAnswer, applyPermissionAnswerTx, patchCardTx, pcOnlineKey, postMessage, publishEnvelope, recordArtifact, type Envelope } from '@pickle/events';
 import { appId, checkPcInput, isPcTool, isScreenTool, PC_LEVELS, PC_LIMITS, type PcApproval, type PcCall, type PcDirectory, type PcInput, type PcLevel, type PcReply, type PcSummary, type PcToolName, isOlderVersion, type ScreenCard } from '@pickle/pc-protocol';
 import { artifactKey, sanitizeFileName, type ObjectStore } from '@pickle/storage';
@@ -482,7 +482,7 @@ async function userWrote(ctx: PcContext, command: string): Promise<boolean> {
   const rows = await ctx.db
     .select({ body: messages.body })
     .from(messages)
-    .where(and(eq(messages.userId, ctx.userId), eq(messages.role, 'user'), or(gte(messages.createdAt, task!.queuedAt), task!.messageId ? eq(messages.id, task!.messageId) : undefined)));
+    .where(and(notRewound, eq(messages.userId, ctx.userId), eq(messages.role, 'user'), or(gte(messages.createdAt, task!.queuedAt), task!.messageId ? eq(messages.id, task!.messageId) : undefined)));
   const said = [
     ...(typeof asked === 'string' ? [asked] : (asked ?? []).flatMap((p) => (p.type === 'text' ? [p.text] : []))),
     ...rows.map((r) => String((r.body as { text?: unknown }).text ?? '')),
