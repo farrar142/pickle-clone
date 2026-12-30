@@ -10,10 +10,14 @@ import {
   isPracticePhone,
   phoneBlockedText,
   realPhoneHeardText,
+  localeOf,
+  localize,
+  phonePurpose,
   phoneResultLabel,
   realPhoneResultText,
   realPhoneRows,
   type CallJoinResponse,
+  type Locale,
   type PhoneCallDetail,
   type WirePhoneCall,
 } from '@pickle/protocol';
@@ -51,12 +55,13 @@ function stoppedText(r: Row): string | null {
   return `${r.label} · 통화를 직접 끊었어요.${unsure}`;
 }
 
-const toWire = (r: Row): WirePhoneCall => ({
+const toWire = (r: Row, locale: Locale): WirePhoneCall => ({
   id: r.id,
   contactId: r.contactId,
   label: r.label,
   title: r.title,
-  purpose: r.terms?.shown || r.purpose,
+  // `purpose` 는 응답 번역이 건드리지 않는 자리라 여기서 옮긴다.
+  purpose: localize(locale, phonePurpose({ purpose: r.purpose, terms: r.terms ?? {} })),
   status: r.status,
   result: r.result,
   resultLabel: phoneResultLabel({ kind: r.kind, status: r.status, result: r.result, answered: !!r.answeredAt }),
@@ -143,7 +148,7 @@ export function registerPhoneCallRoutes(app: FastifyInstance, ctx: AppContext): 
     });
   }
 
-  route('GET', '/v1/phone-calls', async (_req, _reply, userId) => {
+  route('GET', '/v1/phone-calls', async (req, _reply, userId) => {
     const rows = await db
       .select()
       .from(phoneCalls)
@@ -152,11 +157,11 @@ export function registerPhoneCallRoutes(app: FastifyInstance, ctx: AppContext): 
       .orderBy(desc(sql`coalesce(${phoneCalls.calledAt}, ${phoneCalls.createdAt})`))
       .limit(LIST_MAX);
     const received = await inbound(userId);
-    const all = [...rows.map(toWire), ...received.map(inboundWire)].sort((a, b) => (b.calledAt ?? b.createdAt).localeCompare(a.calledAt ?? a.createdAt));
+    const all = [...rows.map((r) => toWire(r, localeOf(req.headers['accept-language']))), ...received.map(inboundWire)].sort((a, b) => (b.calledAt ?? b.createdAt).localeCompare(a.calledAt ?? a.createdAt));
     return { phoneCalls: all.slice(0, LIST_MAX) };
   });
 
-  route('GET', '/v1/phone-calls/:id', async (_req, _reply, userId, id): Promise<PhoneCallDetail> => {
+  route('GET', '/v1/phone-calls/:id', async (req, _reply, userId, id): Promise<PhoneCallDetail> => {
     const [received] = UUID.test(id) ? await inbound(userId, id) : [];
     if (received) {
       const said = await db.select().from(phoneInboundLines).where(eq(phoneInboundLines.inboundId, id)).orderBy(asc(phoneInboundLines.seq));
@@ -164,7 +169,7 @@ export function registerPhoneCallRoutes(app: FastifyInstance, ctx: AppContext): 
     }
     const phone = await own(db, userId, id);
     const lines = await db.select().from(phoneLines).where(eq(phoneLines.phoneCallId, phone.id)).orderBy(asc(phoneLines.seq));
-    return { phoneCall: toWire(phone), lines: lines.map((l) => ({ seq: l.seq, speaker: l.speaker, text: l.text, createdAt: l.createdAt.toISOString() })), rows: detailRows(phone), redialBlocked: await redialRefusal(phone) };
+    return { phoneCall: toWire(phone, localeOf(req.headers['accept-language'])), lines: lines.map((l) => ({ seq: l.seq, speaker: l.speaker, text: l.text, createdAt: l.createdAt.toISOString() })), rows: detailRows(phone), redialBlocked: await redialRefusal(phone) };
   });
 
   route('PATCH', '/v1/phone-calls/:id', async (req, _reply, userId, id) => {
@@ -180,7 +185,7 @@ export function registerPhoneCallRoutes(app: FastifyInstance, ctx: AppContext): 
       .where(mine(userId, id))
       .returning();
     if (!row) throw notFound();
-    return toWire(row);
+    return toWire(row, localeOf(req.headers['accept-language']));
   });
 
   route('DELETE', '/v1/phone-calls/:id', async (_req, reply, userId, id) => {

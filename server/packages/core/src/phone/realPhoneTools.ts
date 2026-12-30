@@ -52,6 +52,7 @@ import {
   phoneToday,
   phoneShareDefault,
   isText,
+  languageOf,
 } from '@pickle/protocol';
 import { loadPhonebook, manyInPhonebookText, namesakes, notInPhonebookText, phonebookSource, pickPhonebookNumber, searchPhonebook, type PickedNumber, whichNamesakeText, whichNumberText } from '../base/phonebook.js';
 import { ITEMS_MAX } from './realRules.js';
@@ -569,6 +570,8 @@ export function realPhoneTools(opts: CallFeatureOptions) {
       return { call, ok: false, text: rejectionText(checked.bad), fallback: '전화를 준비하지 못했어요. 누구에게 어떤 용건인지 다시 말해 주세요.' };
     }
     const { number, previous, ...values } = checked.call;
+    // 카드에 따로 보일 것은 다른 언어로 말한 사용자의 용건뿐이다.
+    if (values.terms.shown && (values.terms.shown === values.purpose || languageOf(ctx.said ?? ctx.userText) === 'ko')) delete values.terms.shown;
     // 적어 준 번호가 연락처보다 앞선다.
     const input = call.input as { phonebookId?: unknown; numberIndex?: unknown };
     let picked: PickedNumber | null = null;
