@@ -4,6 +4,9 @@ const $ = (id) => document.getElementById(id);
 
 const WHEN = { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' };
 
+const OUTDATED = { ko: 'PC 프로그램을 새로 받아 주세요', en: 'Please download the PC program again', ja: 'PCプログラムを新しく入手してください' };
+const offline = (status) => (status.outdated ? (OUTDATED[navigator.language.slice(0, 2)] ?? OUTDATED.ko) : '서버 연결 안 됨');
+
 function showScreen(screen) {
   // 화면 다루기를 받은 PC 프로그램만 알려 온다.
   $('screen').hidden = !screen;
@@ -14,7 +17,7 @@ function showScreen(screen) {
 }
 
 function show({ status, refused, userTabs, borrowed }) {
-  $('state').textContent = refused ? '다른 크롬 프로필에서 쓰는 중' : !status ? 'PC 프로그램 연결 안 됨' : !status.online ? '서버 연결 안 됨' : status.running ? '일하는 중' : '켜짐';
+  $('state').textContent = refused ? '다른 크롬 프로필에서 쓰는 중' : !status ? 'PC 프로그램 연결 안 됨' : !status.online ? offline(status) : status.running ? '일하는 중' : '켜짐';
   $('main').hidden = !status;
   if (!status) return;
   $('name').textContent = status.pcName;

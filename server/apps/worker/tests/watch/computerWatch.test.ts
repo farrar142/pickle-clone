@@ -223,6 +223,33 @@ describe('작업 컴퓨터로 지켜보기', () => {
     expect(await row(a.id)).toMatchObject({ state: 'on', baselineAt: null, nextCheckAt: new Date(now + 60_000) });
   });
 
+  it('robots.txt 가 막은 곳도 첫 확인에서 로그인 화면을 만나면 저장 로그인으로 본다', async () => {
+    const { userId } = await user();
+    const a = await make(userId);
+    fetcher.page('https://shop.example/robots.txt', 'User-agent: *\nDisallow: /', 'text/plain');
+    try {
+      await round(userId, a.id);
+      await round(userId, a.id);
+    } finally {
+      fetcher.pages.delete('https://shop.example/robots.txt');
+    }
+    expect(await row(a.id)).toMatchObject({ state: 'on', pausedReason: null, method: 'computer' });
+    expect(computer.opened).toHaveLength(2);
+  });
+
+  it('뽑기 한도로 쉬는 시각이 3시간보다 뒤면 그때까지 쉰다', async () => {
+    const { userId } = await user();
+    const a = await make(userId);
+    await round(userId, a.id);
+    // 시각을 서울의 09:00 으로 당긴다: 자정까지 15시간이 남는다.
+    now = Math.ceil(now / (24 * HOUR)) * 24 * HOUR;
+    await e.t.db.insert(automationUsage).values({ userId, kind: 'extract', day: new Date(now).toISOString().slice(0, 10), count: 10_000 }).onConflictDoUpdate({ target: [automationUsage.userId, automationUsage.automationId, automationUsage.day, automationUsage.kind], set: { count: 10_000 } });
+    computer.site.value = 'b';
+    computer.site.loggedIn = true;
+    await round(userId, a.id, 0);
+    expect((await row(a.id)).nextCheckAt).toEqual(new Date(now + 15 * HOUR));
+  });
+
   it('아이디를 먼저 묻는 화면도 로그인한다', async () => {
     const { userId } = await user();
     const a = await make(userId);
