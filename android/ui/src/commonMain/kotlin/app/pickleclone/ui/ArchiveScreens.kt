@@ -86,6 +86,20 @@ import app.pickleclone.ui.resources.artifact_save
 import app.pickleclone.ui.resources.artifact_share
 import app.pickleclone.ui.resources.tab_archive
 import org.jetbrains.compose.resources.DrawableResource
+import org.jetbrains.compose.resources.StringResource
+import app.pickleclone.ui.resources.kind_audio
+import app.pickleclone.ui.resources.kind_file
+import app.pickleclone.ui.resources.kind_hwp
+import app.pickleclone.ui.resources.kind_pdf
+import app.pickleclone.ui.resources.kind_photo
+import app.pickleclone.ui.resources.kind_sheet
+import app.pickleclone.ui.resources.kind_slides
+import app.pickleclone.ui.resources.kind_text
+import app.pickleclone.ui.resources.kind_video
+import app.pickleclone.ui.resources.kind_word
+import app.pickleclone.ui.resources.kind_zip
+import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.testTag
 import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
 
@@ -105,6 +119,8 @@ class ArchiveActions(
     val onCopy: (Artifact) -> Unit = {},
     /** 지워졌다는 소식: 내보내려고 받아 둔 파일을 버린다. */
     val onForgetExports: () -> Unit = {},
+    /** 안에서 틀 파일을 받아 그 경로를 돌려준다. 못 받으면 null. */
+    val onFetch: suspend (Artifact) -> String? = { null },
 )
 
 private val Artifact.isMedia: Boolean get() = mime.startsWith("image/") || mime.startsWith("video/")
@@ -178,10 +194,11 @@ private fun MediaTile(a: Artifact, modifier: Modifier, onClick: () -> Unit) {
         val bitmap = image
         if (bitmap != null) Image(bitmap, contentDescription = null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
         else Icon(painterResource(PickleIcons.FileImage), contentDescription = null, Modifier.size(PickleTheme.sizes.iconLg), tint = MaterialTheme.colorScheme.primary)
+        if (a.mime.startsWith("video/")) Text("▶", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
     }
 }
 
-/** 크게 보기. 사진은 원본을 그리고, 동영상과 못 그리는 것은 눌러 시스템 앱으로 연다. */
+/** 크게 보기. 사진은 원본을 그리고 동영상은 튼다. 못 그리거나 못 트는 것은 눌러 시스템 앱으로 연다. */
 @Composable
 private fun MediaViewer(a: Artifact, actions: ArchiveActions, onShowInChat: (Long) -> Unit, onClose: () -> Unit) {
     val library = LocalAttachments.current?.library
@@ -203,9 +220,25 @@ private fun MediaViewer(a: Artifact, actions: ArchiveActions, onShowInChat: (Lon
             if (bitmap != null) {
                 Image(bitmap, contentDescription = null, Modifier.fillMaxWidth(), contentScale = ContentScale.Fit)
             } else {
+                if (a.mime.startsWith("video/")) VideoBox(a, actions)
                 ListRow(a.name, detail = fileSubtitle(a), onClick = { actions.onOpenOutside(a) })
             }
         }
+    }
+}
+
+/** 동영상을 받아 튼다. 받지 못했거나 틀 수 없으면 자리를 비우고 아래 줄로 연다. */
+@Composable
+private fun VideoBox(a: Artifact, actions: ArchiveActions) {
+    var failed by remember(a.id) { mutableStateOf(false) }
+    val path by produceState<String?>(null, a.id) {
+        value = actions.onFetch(a)
+        failed = value == null
+    }
+    if (failed) return
+    Box(Modifier.fillMaxWidth().aspectRatio(1f), contentAlignment = Alignment.Center) {
+        val file = path
+        if (file == null) Progress() else VideoPlayer(file, { failed = true }, Modifier.fillMaxSize().testTag("video"))
     }
 }
 
@@ -263,9 +296,27 @@ fun ArtifactRow(a: Artifact, actions: ArchiveActions, onShowInChat: (Long) -> Un
 /** 「MD · 1.2 KB」. 채팅 파일 카드도 같은 글을 쓴다. */
 @Composable
 fun fileSubtitle(a: Artifact): String {
-    val kind = if (a.mime.startsWith("text/markdown") || a.name.endsWith(".md", ignoreCase = true)) stringResource(Res.string.artifact_kind_md) else a.mime
+    val kind = stringResource(kindOf(a.mime, a.name))
     val date = createdLabel(a.createdAt)
     return listOfNotNull(kind, formatBytes(a.size), date).joinToString(" · ")
+}
+
+private fun kindOf(mime: String, name: String): StringResource {
+    val extension = name.substringAfterLast('.', "").lowercase()
+    return when {
+        mime.startsWith("text/markdown") || extension == "md" -> Res.string.artifact_kind_md
+        mime.startsWith("image/") -> Res.string.kind_photo
+        mime.startsWith("video/") -> Res.string.kind_video
+        mime.startsWith("audio/") -> Res.string.kind_audio
+        mime == "application/pdf" -> Res.string.kind_pdf
+        "wordprocessingml" in mime || mime == "application/msword" -> Res.string.kind_word
+        "spreadsheetml" in mime || mime == "application/vnd.ms-excel" || mime == "text/csv" -> Res.string.kind_sheet
+        "presentationml" in mime || mime == "application/vnd.ms-powerpoint" -> Res.string.kind_slides
+        extension == "hwp" || extension == "hwpx" -> Res.string.kind_hwp
+        "zip" in mime || extension == "zip" -> Res.string.kind_zip
+        mime.startsWith("text/") -> Res.string.kind_text
+        else -> Res.string.kind_file
+    }
 }
 
 /** 만든 때를 이 기기 시간대로 「12월 3일 09:00」처럼. 이름이 같은 문서를 가른다. 읽지 못하면 뺀다. */

@@ -57,6 +57,7 @@ import app.pickleclone.ui.resources.attach_cancel
 import app.pickleclone.ui.resources.attach_connections
 import app.pickleclone.ui.resources.attach_deleted
 import app.pickleclone.ui.resources.attach_failed
+import app.pickleclone.designsystem.FileName
 import app.pickleclone.ui.resources.attach_camera
 import app.pickleclone.ui.resources.attach_file
 import app.pickleclone.ui.resources.attach_photo
@@ -145,11 +146,14 @@ private fun PendingTile(item: PendingAttachment, ui: AttachmentUi) {
         ) {
             val bitmap = image
             if (bitmap != null) Image(bitmap, contentDescription = null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-            else FileIcon(item.mime)
-            if (uploading) CircularProgressIndicator(progress = { item.progress }, modifier = Modifier.size(PickleTheme.sizes.iconLg), strokeWidth = PickleTheme.sizes.progressStroke)
+            else if (!uploading && !failed) FileIcon(item.mime)
+            if (uploading) {
+                CircularProgressIndicator(progress = { item.progress }, modifier = Modifier.fillMaxSize().padding(PickleTheme.spacing.xs), strokeWidth = PickleTheme.sizes.progressStroke)
+                Text("${(item.progress * 100).toInt()}%", style = MaterialTheme.typography.labelMedium, modifier = Modifier.background(PickleTheme.colors.surfaceRaised))
+            }
             if (failed) Text(action, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.error, modifier = Modifier.background(PickleTheme.colors.surfaceRaised))
         }
-        if (image == null) Text(item.name, style = MaterialTheme.typography.labelSmall, maxLines = 1)
+        if (image == null) FileName(item.name, MaterialTheme.typography.labelSmall)
         val remove = stringResource(Res.string.attach_remove)
         IconButton(onClick = { ui.tray.remove(item.id) }) {
             Icon(painterResource(PickleIcons.Close), "${item.name}, $remove", Modifier.size(PickleTheme.sizes.iconSm), tint = MaterialTheme.colorScheme.onSurfaceVariant)

@@ -3,6 +3,7 @@ package app.pickleclone
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -120,6 +121,7 @@ class ReportScreenTest {
         tap("끄기")
         rule.waitForIdle()
         assertEquals(listOf(false), saved)
+        rule.onNodeWithText("작업 끝").assertIsOff()
     }
 
     @Test

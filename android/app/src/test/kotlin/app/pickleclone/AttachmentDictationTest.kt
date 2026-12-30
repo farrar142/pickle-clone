@@ -108,6 +108,8 @@ class AttachmentDictationTest {
             }
         }
         val attached = "a.txt, 올리기 취소"
+        // 올리는 중에는 몇 % 인지 적는다.
+        rule.onNodeWithText("%", substring = true, useUnmergedTree = true).assertExists()
 
         rule.onNodeWithContentDescription("받아쓰기").performClick()
         rule.onNodeWithText("확인").performClick()

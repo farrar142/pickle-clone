@@ -16,12 +16,12 @@ import androidx.media3.effect.Presentation
 import androidx.media3.muxer.Muxer
 import androidx.media3.transformer.Composition
 import androidx.media3.transformer.DefaultEncoderFactory
-import androidx.media3.transformer.DefaultMuxer
 import androidx.media3.transformer.EditedMediaItem
 import androidx.media3.transformer.EditedMediaItemSequence
 import androidx.media3.transformer.Effects
 import androidx.media3.transformer.ExportException
 import androidx.media3.transformer.ExportResult
+import androidx.media3.transformer.FrameworkMuxer
 import androidx.media3.transformer.Transformer
 import androidx.media3.transformer.VideoEncoderSettings
 import app.pickleclone.protocol.VideoPolicy
@@ -50,9 +50,12 @@ private fun infoOf(context: Context, uri: Uri): VideoInfo? = runCatching {
     }
 }.getOrNull()
 
-/** 원본의 위치 정보가 따라오지 않게 컨테이너 메타데이터를 버린다. */
-private object BareMuxer : Muxer.Factory by DefaultMuxer.Factory() {
-    private val base = DefaultMuxer.Factory()
+/**
+ * 원본의 위치 정보가 따라오지 않게 컨테이너 메타데이터를 버린다.
+ * media3 기본 muxer 는 `moov` 자리를 400KB 쯤 미리 잡아 짧은 영상이 원본보다 커지므로 플랫폼 muxer 를 쓴다.
+ */
+private object BareMuxer : Muxer.Factory by FrameworkMuxer.Factory() {
+    private val base = FrameworkMuxer.Factory()
 
     override fun create(path: String): Muxer {
         val muxer = base.create(path)
@@ -78,17 +81,28 @@ internal suspend fun shrinkVideo(context: Context, uri: Uri, out: File, policy: 
             add(Presentation.createForHeight(height.coerceAtLeast(2)))
         }
     }
+    return transform(context, uri, out, effects, policy.bitrate)
+}
+
+/** 다시 인코딩하지 않고 새 MP4 에 옮겨 담는다. 컨테이너의 위치 정보는 버린다. 못 하면 false. */
+internal suspend fun copyVideo(context: Context, uri: Uri, out: File): Boolean = transform(context, uri, out, emptyList(), bitrate = null)
+
+private suspend fun transform(context: Context, uri: Uri, out: File, effects: List<Effect>, bitrate: Int?): Boolean =
     // Transformer 는 만든 스레드(Looper)에서만 부른다.
-    return withContext(Dispatchers.Main) {
+    withContext(Dispatchers.Main) {
         suspendCancellableCoroutine { waiting ->
-            val transformer = Transformer.Builder(context)
-                .setVideoMimeType(MimeTypes.VIDEO_H264)
-                .setAudioMimeType(MimeTypes.AUDIO_AAC)
-                .setEncoderFactory(
-                    DefaultEncoderFactory.Builder(context)
-                        .setRequestedVideoEncoderSettings(VideoEncoderSettings.Builder().setBitrate(policy.bitrate).build())
-                        .build(),
-                )
+            val builder = Transformer.Builder(context)
+            // 비트레이트가 없으면 다시 인코딩하지 않고 옮겨 담는다.
+            if (bitrate != null) {
+                builder.setVideoMimeType(MimeTypes.VIDEO_H264)
+                    .setAudioMimeType(MimeTypes.AUDIO_AAC)
+                    .setEncoderFactory(
+                        DefaultEncoderFactory.Builder(context)
+                            .setRequestedVideoEncoderSettings(VideoEncoderSettings.Builder().setBitrate(bitrate).build())
+                            .build(),
+                    )
+            }
+            val transformer = builder
                 .setMuxerFactory(BareMuxer)
                 .addListener(object : Transformer.Listener {
                     override fun onCompleted(composition: Composition, exportResult: ExportResult) = waiting.resume(true)
@@ -98,13 +112,13 @@ internal suspend fun shrinkVideo(context: Context, uri: Uri, out: File, policy: 
                 .build()
             val item = EditedMediaItem.Builder(MediaItem.fromUri(uri)).setEffects(Effects(emptyList(), effects)).build()
             val composition = Composition.Builder(EditedMediaItemSequence.Builder(item).build())
-                .setHdrMode(Composition.HDR_MODE_TONE_MAP_HDR_TO_SDR_USING_OPEN_GL)
+                // HDR 을 바꾸라고 하면 옮겨 담지 않고 다시 인코딩한다.
+                .apply { if (bitrate != null) setHdrMode(Composition.HDR_MODE_TONE_MAP_HDR_TO_SDR_USING_OPEN_GL) }
                 .build()
             waiting.invokeOnCancellation { Handler(Looper.getMainLooper()).post { transformer.cancel() } }
             runCatching { transformer.start(composition, out.path) }.onFailure { waiting.resume(false) }
         }
     }
-}
 
 /** 첫 장. 작은 그림에 쓴다. */
 internal fun firstFrame(file: File) = runCatching {

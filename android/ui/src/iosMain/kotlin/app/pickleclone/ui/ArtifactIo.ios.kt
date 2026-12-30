@@ -101,6 +101,7 @@ private fun copyToPasteboard(file: NSURL, mime: String): Boolean {
 }
 
 /** 보관함·md 시트의 실제 동작: 열기·저장(파일 앱)·공유(공유 창)·링크. */
+@OptIn(ExperimentalForeignApi::class)
 @Composable
 actual fun rememberArchiveActions(archive: ArchiveEngine): ArchiveActions {
     val scope = rememberCoroutineScope()
@@ -136,6 +137,14 @@ actual fun rememberArchiveActions(archive: ArchiveEngine): ArchiveActions {
                     val ok = download(a)?.let { copyToPasteboard(it, a.mime) } == true
                     showNotice(getString(if (ok) Res.string.artifact_copied else Res.string.artifact_copy_failed))
                 }
+            },
+            onFetch = { a ->
+                val dir = NSTemporaryDirectory() + "shared/played"
+                val files = NSFileManager.defaultManager
+                files.removeItemAtPath(dir, null)
+                files.createDirectoryAtPath(dir, true, null, null)
+                val path = "$dir/${a.id}.${a.name.substringAfterLast('.', "mp4")}"
+                path.takeIf { archive.downloadTo(a.id, it) }
             },
             onForgetExports = ::removeSharedFiles,
             onShare = { a ->

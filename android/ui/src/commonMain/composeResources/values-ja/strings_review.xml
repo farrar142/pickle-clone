@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="kind_photo">写真</string>
+    <string name="kind_video">動画</string>
+    <string name="kind_audio">音声</string>
+    <string name="kind_pdf">PDF文書</string>
+    <string name="kind_word">Word文書</string>
+    <string name="kind_sheet">表計算ファイル</string>
+    <string name="kind_slides">プレゼンテーション</string>
+    <string name="kind_hwp">HWP文書</string>
+    <string name="kind_zip">圧縮ファイル</string>
+    <string name="kind_text">テキスト文書</string>
+    <string name="kind_file">ファイル</string>
+    <string name="phonebook_more">%1$s ほか%2$d件</string>
+</resources>
