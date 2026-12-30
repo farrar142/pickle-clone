@@ -79,6 +79,13 @@ async function* word(): AsyncIterable<Int16Array> {
   }
 }
 
+/** 말하고 1초 쉰 뒤 다시 말한다(「확인해 볼게요」 뒤에 바로 온 답). */
+async function* twoWords(): AsyncIterable<Int16Array> {
+  yield* word();
+  for (let frame = 0; frame < 50; frame++) yield new Int16Array(480);
+  yield* word();
+}
+
 /** 가짜 상대의 콘솔 명령. `SIP_E2E_LOGS` 의 `logs …` 자리에 `exec` 를 둔다. */
 function asterisk(command: string): void {
   execFileSync('docker', [...process.env.SIP_E2E_LOGS!.split(' ').slice(1, -3), 'exec', '-T', 'fake-carrier', 'asterisk', '-rx', command]);
@@ -265,7 +272,7 @@ describe.skipIf(!url)('SIP e2e(가짜 상대)', () => {
       await c.line.hangup();
     }
 
-    /** 카드에 없는 것을 물은 뒤 「확인해 볼게요」를 듣고, 그다음에 온 답을 되말하고 받는지 본다. */
+    /** 카드에 없는 것을 물은 뒤 「확인해 볼게요」를 듣고, 바로 온 답도 되말하고 받는지 본다. */
     async function offCard(): Promise<void> {
       const c = await call(NUMBER.offCard, { maxSeconds: 90 });
       expect((await c.dial()).kind).toBe('answered');
@@ -282,9 +289,7 @@ describe.skipIf(!url)('SIP e2e(가짜 상대)', () => {
         await next(`say ${NUMBER.offCard} ${answer}`);
       }
       await next(listening);
-      await speak();
-      await next(`waiting ${NUMBER.offCard}`);
-      await speak();
+      await c.session.play(twoWords(), new AbortController().signal);
       await next(`say ${NUMBER.offCard} echo`);
       await next(`say ${NUMBER.offCard} ok`);
       await c.line.hangup();

@@ -1,7 +1,7 @@
 import { MockLanguageModelV4 } from 'ai/test';
 import { internalMarkGate, noResultAnswer, onlyNowSentence, withoutInternalMarks } from '../src/internalMarks.js';
 import { scheduleToolSet } from '../src/schedule.js';
-import { claimsButton, claimsCard, claimsChange, offersRelay, offersScreen, pointsAtButton } from '../src/cardClaim.js';
+import { claimsButton, claimsCard, claimsChange, claimsMissingContact, offersRelay, offersScreen, pointsAtButton } from '../src/cardClaim.js';
 import { describe, expect, it } from 'vitest';
 import { buildSystemPrompt, NOW_GUIDE, nowLine, runAgentStep, type ModelRouter } from '../src/index.js';
 
@@ -114,6 +114,38 @@ describe('단추를 올렸다는 말', () => {
   it('지난 일로 말한 것만 잡는다', () => {
     for (const text of ['단추를 올렸어요.', '「주소록」 버튼을 띄워 드렸어요', 'I’ve added a button for you.', 'ボタンを表示しました。']) expect(claimsButton(text), text).toBe(true);
     for (const text of ['단추를 눌러 주세요', '단추를 올릴게요', '앞에 올린 단추예요', 'Tap the button above', 'ボタンを押してください']) expect(claimsButton(text), text).toBe(false);
+  });
+});
+
+describe('연락처에 없다는 말', () => {
+  it('연락처·주소록에서 누구를 못 찾았다는 말만 잡는다', () => {
+    for (const text of [
+      '연락처에서 花子 님을 찾지 못했어요.',
+      '주소록에 花子 님이 없어요. 이름을 다시 알려 주세요.',
+      '연락처에는 그런 분이 없는 것 같아요.',
+      '연락처 목록에 등록되어 있지 않아요.',
+      '花子 님 연락처를 찾지 못했어요.',
+      '花子さんは連絡先に見つかりませんでした。',
+      '連絡先の中に花子さんはいないようです。',
+      'アドレス帳に登録されていません。',
+      "I couldn't find Hanako in your contacts.",
+      'Hanako isn’t in your address book.',
+      "I don't see anyone named Hanako in your contacts.",
+      'Your contacts don’t include a Hanako.',
+    ]) expect(claimsMissingContact(text), text).toBe(true);
+    for (const text of [
+      '파일을 찾지 못했어요.',
+      '연락처에 있는 花子 님께 물어볼게요.',
+      '연락처에 없는 사람에게는 보낼 수 없어요.',
+      '연락처에 없으면 번호를 알려 주세요.',
+      '「연락처에 없어요」라고 적어 보냈어요.',
+      '연락처를 열면 없던 사람도 추가할 수 있어요.',
+      'その件は見つかりませんでした。',
+      '連絡先にいない人には送れません。',
+      "I couldn't find that file.",
+      'If they are not in your contacts, send me the number.',
+      "People who aren't in your contacts can't be reached.",
+    ]) expect(claimsMissingContact(text), text).toBe(false);
   });
 });
 
