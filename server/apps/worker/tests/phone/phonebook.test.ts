@@ -527,6 +527,13 @@ describe('번호 인증을 켠 서버: 말 전하기의 받는 사람(명세 17 
     // 연락처 이름을 그대로 부르면 찾지 않고 바로 통과한다.
     await tell(userId, '田中太郎さんに遅れると伝えて', talk(tanaka, '遅れる'), textReply('はい'));
     expect((await sent(userId)).sort()).toEqual([john, tanaka].sort());
+    // 피클 연락처 목록에 없는 주소록 사람은 찾아보고 답한다.
+    const hanako = await entry(userId, '花子', [MOBILE]);
+    // 도구 결과 뒤의 빈 답은 한 번 다시 부른다.
+    await tell(userId, '花子さんのピクルに明日空いてるか聞いて', find('花子さん'), textReply(''), textReply('電話しますか？'));
+    expect(scripted.seen).toHaveLength(3);
+    expect(prompts()).toContain(`id=${hanako}`);
+    expect(scripted.seen[0]!.system).toContain('찾아보기 전에는 연락처에 없다고 말하지 않습니다');
   });
 
   it('이름 속 번호는 모델에 안 가고, 피클 사용자로 보이지 않는 사람은 contactId 가 없다. 문자 보내기는 거절하라고 알린다', async () => {

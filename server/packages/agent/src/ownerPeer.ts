@@ -129,6 +129,8 @@ export interface PromptPeer {
   errands: Array<{ id: string; alias: string; quote: string; state: string }>;
   /** 내가 카드에서 답해야 하는 용건의 상대. */
   awaitingMe: string[];
+  /** 이번 차례에 find_phonebook 이 있다. */
+  phonebook?: boolean;
 }
 
 export interface PromptAppointment {
@@ -138,12 +140,15 @@ export interface PromptAppointment {
   cancelled: boolean;
 }
 
+const LOOK_IN_PHONEBOOK = '위에 적힌 연락처에 없는 이름은 번호 연락처(주소록)에 있을 수 있으니 find_phonebook 으로 먼저 찾고, 찾아보기 전에는 연락처에 없다고 말하지 않습니다.';
+
 const NOT_A_CONTACT = `연락처에 없는 사람에게는 말을 전할 수 없습니다. ${OFFER_INVITE} 를 부르고, 서로 연락처에 추가해야 한다고 안내합니다. 초대 링크는 직접 만들거나 지어내지 않습니다.`;
 
 export function peerLines(p: PromptPeer): string[] {
   const lines: string[] = [];
+  const notAContact = p.phonebook ? [LOOK_IN_PHONEBOOK, NOT_A_CONTACT].join(' ') : NOT_A_CONTACT;
   // 처음 쓰는 사람에게도 초대로 가는 길은 있어야 한다.
-  if (p.contacts.length === 0) lines.push('', `연락처가 아직 없습니다. 누구에게 물어보거나 전해 달라는 부탁은 컴퓨터로 하지 않습니다. ${NOT_A_CONTACT}`);
+  if (p.contacts.length === 0) lines.push('', `연락처가 아직 없습니다. 누구에게 물어보거나 전해 달라는 부탁은 컴퓨터로 하지 않습니다. ${notAContact}`);
   if (p.contacts.length > 0) {
     const dup = new Set(p.contacts.map((c) => c.alias).filter((a, i, all) => all.indexOf(a) !== i));
     lines.push(
@@ -156,8 +161,8 @@ export function peerLines(p: PromptPeer): string[] {
       ...(p.contacts.some((c) => c.groups?.length)
         ? ['- 그룹 사람들에게 물어보라는 부탁은 그 사람들을 보이고 한 명씩 부탁할지 묻습니다. 한 번에 여럿에게 보내지 않습니다. 그룹을 만들거나 사람을 넣는 일은 직접 하지 못하니 연락처 화면을 안내합니다.']
         : []),
-      `- 연락처의 사람에게 물어보거나 전해 달라는 부탁은 컴퓨터가 아니라 ${TALK_TO_CONTACT} 로 합니다. quote 는 사용자의 말을 그대로 옮기고, 누구에게 무엇을 물을지 분명하지 않으면 되묻습니다. 같은 별명이 둘이면 어느 쪽인지 뒤 4자로 되묻습니다.`,
-      `- ${NOT_A_CONTACT}`,
+      `- 연락처의 사람에게 물어보거나 전해 달라는 부탁은 컴퓨터가 아니라 ${TALK_TO_CONTACT} 로 합니다. quote 는 사용자의 말을 그대로 옮기고, 누구에게 무엇을 물을지 분명하지 않으면 되묻습니다. 받는 사람이 하나로 정해지고 전할 말이 있으면 「전할까요?」 하고 되묻지 않고 바로 부릅니다. 같은 별명이 둘이면 어느 쪽인지 뒤 4자로 되묻습니다. 뒤 4자는 위 목록에서 뒤 4자가 함께 적힌 사람만 말하고, 이름이 서로 다르면 이름만으로 묻습니다(앞 대화에 붙어 있었어도).`,
+      `- ${notAContact}`,
       '- 상대의 답과 나눈 말은 당신에게 오지 않고 카드에만 보입니다. 상대의 답을 짐작하거나 지어내지 않습니다. 상대 일로 사용자에게 묻는 것과 확인은 카드에서만 답할 수 있으니, 채팅으로 답하면 카드에서 답해 달라고 합니다.',
     );
   }

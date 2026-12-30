@@ -137,6 +137,22 @@ describe('켜 둔 것', () => {
     await say(userId, '거기 있어?', '', '');
     expect(scripted.seen).toHaveLength(2);
     expect((await bubbles(userId)).at(-1)).toContain('문제가 생겼어요');
+
+    // 서버가 지우는 답(기록 줄 옮겨 적기), 받을 곳 없는 도구 호출도 한 번 다시 부른다. 로그에는 종류만 남는다.
+    const record = '[기록] 이 말에는 오류로 답하지 못했다.';
+    const unknown: Calls = [{ id: 'x1', name: 'no_such_tool', input: {} }];
+    for (const [kind, ...script] of [['filtered', record], ['unhandled_call', unknown]] as const) {
+      warn.mockClear();
+      await say(userId, '민수 피클 써?', ...script, '네, 써요');
+      expect((await bubbles(userId)).at(-1)).toBe('네, 써요');
+      const logged = warn.mock.calls.map((c) => String(c[0])).filter((l) => l.includes('turn_empty_retry'));
+      expect(logged).toHaveLength(1);
+      expect(JSON.parse(logged[0]!)).toMatchObject({ kind });
+      expect(logged[0]).not.toContain('오류로 답하지');
+    }
+    await say(userId, '거기 있어?', record, record);
+    expect(scripted.seen).toHaveLength(2);
+    expect((await bubbles(userId)).at(-1)).toContain('문제가 생겼어요');
     warn.mockRestore();
     error.mockRestore();
   });

@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBars
@@ -59,7 +60,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.window.Dialog
 import app.pickleclone.designsystem.resources.Res
 import app.pickleclone.designsystem.resources.ds_close
 import app.pickleclone.designsystem.resources.ds_retry
@@ -256,7 +256,7 @@ fun PickleConfirmDialog(
     confirmEnabled: Boolean = true,
     content: (@Composable ColumnScope.() -> Unit)? = null,
 ) {
-    Dialog(onDismissRequest = onDismiss) {
+    PickleDialog(onDismissRequest = onDismiss) {
         Surface(shape = PickleTheme.shapes.dialog, color = PickleTheme.colors.surfaceRaised, contentColor = MaterialTheme.colorScheme.onSurface) {
             Column(
                 Modifier.verticalScroll(rememberScrollState()).padding(start = PickleTheme.spacing.xl, end = PickleTheme.spacing.xl, top = PickleTheme.spacing.xl, bottom = PickleTheme.spacing.md),
@@ -300,6 +300,8 @@ fun InitialAvatar(name: String, modifier: Modifier = Modifier, photo: Boolean = 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PickleSheet(title: String, onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+    // 창 안에서는 키보드 높이가 0 으로 온다.
+    val keyboard = WindowInsets.ime.getBottom(LocalDensity.current) > 0
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
@@ -307,6 +309,7 @@ fun PickleSheet(title: String, onDismiss: () -> Unit, content: @Composable Colum
         containerColor = PickleTheme.colors.surfaceRaised,
         contentColor = MaterialTheme.colorScheme.onSurface,
     ) {
+        LayerBack(keyboard, onDismiss)
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = PickleTheme.spacing.lg)) {
             Text(title, Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal).semantics { heading() }, style = PickleTheme.type.emphasis)
             content()
@@ -317,7 +320,10 @@ fun PickleSheet(title: String, onDismiss: () -> Unit, content: @Composable Colum
 /** 단추 자리에 붙는 메뉴. 모서리·색은 앱 토큰이다. */
 @Composable
 fun PickleMenu(expanded: Boolean, onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
-    DropdownMenu(expanded = expanded, onDismissRequest = onDismiss, shape = PickleTheme.shapes.card, containerColor = PickleTheme.colors.surfaceRaised, content = content)
+    DropdownMenu(expanded = expanded, onDismissRequest = onDismiss, shape = PickleTheme.shapes.card, containerColor = PickleTheme.colors.surfaceRaised) {
+        LayerBack(keyboard = false, onDismiss)
+        content()
+    }
 }
 
 /** [PickleMenu] 의 한 줄. [danger] 는 되돌릴 수 없는 일. */
@@ -342,7 +348,7 @@ fun PickleTimeDialog(title: String, initial: String, confirm: String, onConfirm:
         is24Hour = true,
     )
     // 기본 창 폭은 320dp 화면에서 시계판보다 좁다.
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+    PickleDialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(
             Modifier.padding(PickleTheme.spacing.sm).widthIn(max = PickleTheme.sizes.timeDialogWidth),
             shape = PickleTheme.shapes.dialog,
