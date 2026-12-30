@@ -24,6 +24,8 @@ export const QUEUE_AUTOMATIONS = 'automations';
 export const QUEUE_PHONE = 'phone';
 /** 방에 들어갈 통화를 음성 에이전트(`voice` 명령)에 알린다. job id 는 `call-{callId}`. */
 export const QUEUE_VOICE = 'voice';
+/** 주소록의 번호로 사용자를 맞춘다(명세 17 §5). */
+export const QUEUE_PHONEBOOK = 'phonebook';
 
 /** api 가 worker 에게 맡기는 알림. */
 export const QUEUE_NOTICE = 'notice';
@@ -95,6 +97,9 @@ export type AutomationJob =
   /** 로그인 카드의 「이어서 로그인」. */
   | { kind: 'login'; userId: string; automationId: string };
 
+/** `owner` 는 그 계정의 주소록, `peer` 는 그 계정을 번호로 가진 주소록을 맞춘다. */
+export type PhonebookMatchJob = { owner: string } | { peer: string };
+
 export interface PhoneJob {
   phoneCallId: string;
   userId: string;
@@ -138,6 +143,7 @@ export interface Queues extends PeerQueues {
   schedule: Queue<ScheduleJob>;
   automations: Queue<AutomationJob>;
   phone: Queue<PhoneJob>;
+  phonebook: Queue<PhonebookMatchJob>;
   voice: Queue<VoiceJob>;
   notice: Queue<NoticeJob>;
   noticeMail: Queue<NoticeMailJob>;
@@ -255,6 +261,7 @@ export function createQueues(redis: Redis, opts: QueueOptions = {}): Queues {
   const schedule = new Queue<ScheduleJob>(QUEUE_SCHEDULE, once);
   const automations = new Queue<AutomationJob>(QUEUE_AUTOMATIONS, once);
   const phone = new Queue<PhoneJob>(QUEUE_PHONE, once);
+  const phonebook = new Queue<PhonebookMatchJob>(QUEUE_PHONEBOOK, once);
   const voice = new Queue<VoiceJob>(QUEUE_VOICE, once);
   // 값을 꺼내기 전에 넣으므로, 꺼낼 때까지(길어야 2분) 다시 한다. 끝난 job 을 잠시 두어 같은 jobId 가 다시 들어오지 않게 한다.
   const noticeOptions = { connection: conn(redis), prefix, defaultJobOptions: { attempts: 10, backoff: { type: 'exponential', delay: 1000 }, removeOnComplete: { age: 600 }, removeOnFail: { age: 86_400 } } };
@@ -268,6 +275,7 @@ export function createQueues(redis: Redis, opts: QueueOptions = {}): Queues {
     schedule,
     automations,
     phone,
+    phonebook,
     voice,
     notice,
     noticeMail,

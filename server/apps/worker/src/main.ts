@@ -1,9 +1,9 @@
 import { createDb, databaseUrlFromEnv, isPcTask } from '@pickle/db';
 import { checkLlmBaseUrl, checkLlmConfig, createModelRouter, loadLlmConfig, loadModelProviders } from '@pickle/agent';
-import { createPeerTasks, createRedis, WsPcDirectory, NO_PEER_TASKS, type PeerDeps, openStagingModels, smsSenderDaysLeft, sweepAttachments, sweepPhoneRecords } from '@pickle/events';
+import { createPeerTasks, createRedis, WsPcDirectory, NO_PEER_TASKS, type PeerDeps, openStagingModels, smsSenderDaysLeft, sweepAttachments, sweepPhonebook, sweepPhoneRecords } from '@pickle/events';
 import { createQueues } from '@pickle/queues';
 import { DEFAULT_PREFIX } from '@pickle/queues';
-import { loadCallSettings, loadConnectSettings } from '@pickle/protocol';
+import { loadCallSettings, loadConnectSettings, phoneIdentityOn } from '@pickle/protocol';
 import { LiveKitRooms } from '@pickle/voice';
 import { HttpLauncher, KernelFs, NekoLiveStream, stillThere, whileMine } from '@pickle/computer';
 import { MinioStore, minioConfigFromEnv } from '@pickle/storage';
@@ -109,6 +109,7 @@ const workers = startWorkers({
   router,
   speaker: createSpeaker({ db: handle.db, redis, router }),
   peerTasks,
+  ...(phonebookKey && phoneIdentityOn(process.env) ? { phoneIdentityKey: phonebookKey } : {}),
   ...(store ? { store } : {}),
   ...(extractor ? { extractor } : {}),
   ...(vault ? { vault } : {}),
@@ -186,6 +187,14 @@ const sweepPhone = () => void sweepPhoneRecords(handle.db, new Date()).catch((e)
 const phoneSweeper = setInterval(sweepPhone, 3600_000);
 phoneSweeper.unref();
 sweepPhone();
+// 이미 저장한 주소록 채우기, 상한에 밀린 번호, 놓친 맞추기(명세 17 §5·§8).
+const sweepBooks = () => {
+  if (!phonebookKey || !phoneIdentityOn(process.env)) return;
+  void sweepPhonebook({ ...peer, secret: phonebookKey }).catch((e) => console.error('[worker] 주소록 맞추기 실패', (e as Error).name));
+};
+const bookSweeper = setInterval(sweepBooks, 3600_000);
+bookSweeper.unref();
+sweepBooks();
 // 잔액을 보는 것은 업체 어댑터가 생기면 여기에 더한다.
 const warnSender = () => {
   const days = smsSenderDaysLeft(process.env, Date.now());
@@ -206,6 +215,7 @@ for (const sig of ['SIGTERM', 'SIGINT'] as const) {
     clearInterval(requeuer);
     clearInterval(deletionSweeper);
     clearInterval(phoneSweeper);
+    clearInterval(bookSweeper);
     clearInterval(senderWarner);
     if (featureSweeper) clearInterval(featureSweeper);
     // 새 작업을 받지 않고, 돌던 작업이 끝나면 닫는다.

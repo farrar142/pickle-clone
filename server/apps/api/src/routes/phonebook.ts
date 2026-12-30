@@ -1,9 +1,14 @@
 // 번호 연락처 `/v1/phonebook`(명세 15 §6). 이름과 번호는 로그에 남기지 않는다.
 import { and, count, desc, eq, inArray, isNotNull, isNull, lt, ne, or, sql } from 'drizzle-orm';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import { devices, phoneCalls, phonebookDeleted, phonebookEntries, phonebookSyncs, sessions, type DbExecutor } from '@pickle/db';
+import { devices, phoneCalls, phonebookDeleted, phonebookEntries, phonebookLinks, phonebookSyncs, phonebookUnlinked, sessions, verifiedPhones, type DbExecutor } from '@pickle/db';
 import {
   closePhoneAction,
+  dropOrphanContacts,
+  forgetUnlinked,
+  phoneMatchHash,
+  unlinkPeer,
+  lockPhonebook,
   lockPhoneAction,
   mergePhonebook,
   openPhonebookPerson,
@@ -17,6 +22,7 @@ import {
   type PhonebookNumbers,
   type PhonebookPerson as Person,
 } from '@pickle/events';
+import { ownMobileNumber } from '@pickle/protocol';
 import type { AppContext } from '../app.js';
 import { requireAuth } from '../auth.js';
 import { closeConnectCards } from '../connectCards.js';
@@ -37,6 +43,45 @@ const SYNC_TTL_MS = 60 * 60_000;
 const invalid = () => new ApiError(400, 'invalid_request', '요청이 올바르지 않아요.');
 const notFound = () => new ApiError(404, 'not_found', '찾을 수 없어요.');
 const full = () => new ApiError(409, 'phonebook_full', '연락처는 10,000명까지 담을 수 있어요.');
+
+/** 항목을 지운다. 그 사람에게 걸려던 확인 카드는 만료시키고 번호를 지운다. 지난 전화 기록은 남는다. */
+async function removeEntries(tx: DbExecutor, userId: string, ids: string[], now: Date): Promise<Envelope[]> {
+  const envs: Envelope[] = [];
+  for (let i = 0; i < ids.length; i += MAX_CHUNK) {
+    const part = ids.slice(i, i + MAX_CHUNK);
+    const waiting = await tx
+      .select({ id: phoneCalls.id })
+      .from(phoneCalls)
+      .where(and(eq(phoneCalls.userId, userId), inArray(phoneCalls.phonebookEntryId, part), eq(phoneCalls.status, 'awaiting_approval')));
+    for (const { id } of waiting) {
+      const action = await lockPhoneAction(tx, userId, id);
+      if (action?.state === 'open') {
+        const closed = await closePhoneAction(tx, { userId, action, state: 'expired', statusText: '연락처를 지웠어요', now, wipe: true });
+        envs.push(...closed.envs);
+      }
+      await tx.update(phoneCalls).set({ status: 'cancelled', endedAt: now, label: '', number: null, numberHash: null }).where(eq(phoneCalls.id, id));
+    }
+    await tx.delete(phonebookEntries).where(and(eq(phonebookEntries.userId, userId), inArray(phonebookEntries.id, part)));
+  }
+  return envs;
+}
+
+/**
+ * 연락처를 지울 때 이어진 주소록 항목을 함께 지우고 번호·계정을 기억한다(명세 17 §6).
+ * 다른 계정과도 이어진 항목은 남기고 이 상대의 연결만 푼다.
+ */
+export async function forgetPerson(tx: DbExecutor, o: { secret: string; userId: string; peerId: string; now: Date }): Promise<Envelope[]> {
+  const { secret, userId } = o;
+  const ids = await unlinkPeer(tx, userId, o.peerId);
+  if (!ids.length) return [];
+  const shared = new Set((await tx.select({ id: phonebookLinks.entryId }).from(phonebookLinks).where(and(inArray(phonebookLinks.entryId, ids), eq(phonebookLinks.state, 'linked')))).map((r) => r.id));
+  const own = ids.filter((id) => !shared.has(id));
+  if (!own.length) return [];
+  const rows = await tx.select().from(phonebookEntries).where(and(eq(phonebookEntries.userId, userId), inArray(phonebookEntries.id, own)));
+  const hashes = rows.map((r) => openPhonebookPerson(secret, r)).flatMap((p) => p.numbers.items.map((n) => phonebookDeletedHash({ secret, userId, name: p.name, number: n.number })));
+  await tx.insert(phonebookDeleted).values(hashes.map((hash) => ({ userId, hash }))).onConflictDoNothing();
+  return removeEntries(tx, userId, own, o.now);
+}
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const cleanName = (v: unknown) => (typeof v === 'string' ? [...v.trim()].slice(0, MAX_NAME).join('').trim() : '');
@@ -94,35 +139,24 @@ export function registerPhonebookRoutes(app: FastifyInstance, ctx: AppContext): 
   /** 한 사용자의 목록을 바꾸는 일은 차례로 한다. */
   const locked = <T>(userId: string, work: (tx: DbExecutor) => Promise<T>) =>
     db.transaction(async (tx) => {
-      await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${`phonebook:${userId}`}, 0))`);
+      await lockPhonebook(tx, userId);
       return work(tx);
     });
+
+  /** 번호 인증을 켠 서버만 주소록을 맞춘다(명세 17 §5). 응답에는 가입 여부가 없다. */
+  const match = async (userId: string) => {
+    if (config.sms) await ctx.phonebookQueue.add('match', { owner: userId });
+  };
 
   const publish = async (userId: string, envs: Envelope[]) => {
     for (const env of envs) await publishEnvelope(redis, userId, env);
   };
 
-  /** 항목을 지운다. 그 사람에게 걸려던 확인 카드는 만료시키고 번호를 지운다. 지난 전화 기록은 남는다. */
-  async function remove(tx: DbExecutor, userId: string, ids: string[]): Promise<Envelope[]> {
-    const envs: Envelope[] = [];
-    for (let i = 0; i < ids.length; i += MAX_CHUNK) {
-      const part = ids.slice(i, i + MAX_CHUNK);
-      const waiting = await tx
-        .select({ id: phoneCalls.id })
-        .from(phoneCalls)
-        .where(and(eq(phoneCalls.userId, userId), inArray(phoneCalls.phonebookEntryId, part), eq(phoneCalls.status, 'awaiting_approval')));
-      for (const { id } of waiting) {
-        const action = await lockPhoneAction(tx, userId, id);
-        if (action?.state === 'open') {
-          const closed = await closePhoneAction(tx, { userId, action, state: 'expired', statusText: '연락처를 지웠어요', now: new Date(now()), wipe: true });
-          envs.push(...closed.envs);
-        }
-        await tx.update(phoneCalls).set({ status: 'cancelled', endedAt: new Date(now()), label: '', number: null, numberHash: null }).where(eq(phoneCalls.id, id));
-      }
-      await tx.delete(phonebookEntries).where(and(eq(phonebookEntries.userId, userId), inArray(phonebookEntries.id, part)));
-    }
-    return envs;
-  }
+  const remove = (tx: DbExecutor, userId: string, ids: string[]) => removeEntries(tx, userId, ids, new Date(now()));
+  /** 항목이 빠진 뒤, 다른 항목이 남지 않은 자동 추가 연락처를 정리한다(명세 17 §6). */
+  const drop = async (userId: string) => {
+    if (config.sms) await dropOrphanContacts({ ...ctx.peer, secret }, userId);
+  };
 
   const sessionDevice = async (sessionId: string) => {
     const [row] = await db.select({ deviceId: sessions.deviceId }).from(sessions).where(eq(sessions.id, sessionId)).limit(1);
@@ -253,7 +287,7 @@ export function registerPhonebookRoutes(app: FastifyInstance, ctx: AppContext): 
             .onConflictDoUpdate({
               target: [phonebookEntries.userId, phonebookEntries.deviceId, phonebookEntries.externalId],
               targetWhere: sql`${phonebookEntries.externalId} IS NOT NULL`,
-              set: { name: sql`excluded.name`, numbers: sql`excluded.numbers`, syncId: sync.id, updatedAt: new Date(now()) },
+              set: { name: sql`excluded.name`, numbers: sql`excluded.numbers`, hashedAt: null, syncId: sync.id, updatedAt: new Date(now()) },
             });
         }
         if (capped) await tx.update(phonebookSyncs).set({ partial: true, total: Math.max(sync.total, MAX_ENTRIES + 1) }).where(eq(phonebookSyncs.id, sync.id));
@@ -282,6 +316,8 @@ export function registerPhonebookRoutes(app: FastifyInstance, ctx: AppContext): 
       return { envs, result: { count: n!.n, capped: sync.total > MAX_ENTRIES } };
     });
     await publish(userId, done.envs);
+    await drop(userId);
+    await match(userId);
     return done.result;
   });
 
@@ -292,9 +328,18 @@ export function registerPhonebookRoutes(app: FastifyInstance, ctx: AppContext): 
       const rows = await tx.select({ id: phonebookEntries.id }).from(phonebookEntries).where(and(eq(phonebookEntries.userId, userId), eq(phonebookEntries.deviceId, deviceId)));
       const envs = await remove(tx, userId, rows.map((r) => r.id));
       await tx.delete(phonebookSyncs).where(and(eq(phonebookSyncs.userId, userId), eq(phonebookSyncs.deviceId, deviceId)));
+      // 주소록이 하나도 남지 않으면 삭제 기억도 지운다(명세 17 §6).
+      if (config.sms) {
+        const [left] = await tx.select({ n: count() }).from(phonebookEntries).where(eq(phonebookEntries.userId, userId));
+        if (!left!.n) {
+          await tx.delete(phonebookDeleted).where(eq(phonebookDeleted.userId, userId));
+          await tx.delete(phonebookUnlinked).where(eq(phonebookUnlinked.userId, userId));
+        }
+      }
       return envs;
     });
     await publish(userId, envs);
+    await drop(userId);
     return reply.status(204).send();
   });
 
@@ -312,16 +357,27 @@ export function registerPhonebookRoutes(app: FastifyInstance, ctx: AppContext): 
     const body = isObject(req.body) ? req.body : {};
     const { name, items } = typed(body);
     if (!name || !items) throw invalid();
-    return locked(userId, async (tx) => {
+    const added = await locked(userId, async (tx) => {
       const [used] = await tx.select({ n: count() }).from(phonebookEntries).where(eq(phonebookEntries.userId, userId));
       if (used!.n >= MAX_ENTRIES) throw full();
       await revive(tx, userId, name, items);
+      // 번호를 직접 넣으면 그 번호의 상대를 지웠던 기억을 지운다(명세 17 §6).
+      if (config.sms) {
+        const wanted = items.flatMap((n) => {
+          const number = ownMobileNumber(n.number);
+          return number ? [phoneMatchHash(secret, number)] : [];
+        });
+        const peers = wanted.length ? await tx.select({ id: verifiedPhones.userId }).from(verifiedPhones).where(inArray(verifiedPhones.numberHash, wanted)) : [];
+        await forgetUnlinked(tx, userId, peers.map((p) => p.id));
+      }
       const [row] = await tx
         .insert(phonebookEntries)
         .values({ userId, name: seal(userId, 'name', name), numbers: seal(userId, 'numbers', JSON.stringify({ region: cleanRegion(body.region), items } satisfies PhonebookNumbers)) })
         .returning({ id: phonebookEntries.id });
       return { id: row!.id };
     });
+    await match(userId);
+    return added;
   });
 
   const owned = async (tx: DbExecutor, userId: string, id: string) => {
@@ -345,10 +401,12 @@ export function registerPhonebookRoutes(app: FastifyInstance, ctx: AppContext): 
         .set({
           name: seal(userId, 'name', next.name),
           numbers: seal(userId, 'numbers', JSON.stringify({ region: cleanRegion(body.region) ?? had.numbers.region, items: next.items } satisfies PhonebookNumbers)),
+          hashedAt: null,
           updatedAt: new Date(now()),
         })
         .where(eq(phonebookEntries.id, had.id));
     });
+    await match(userId);
     return reply.status(204).send();
   });
 
@@ -364,6 +422,7 @@ export function registerPhonebookRoutes(app: FastifyInstance, ctx: AppContext): 
       return remove(tx, userId, same.map((p) => p.id));
     });
     await publish(userId, envs);
+    await drop(userId);
     return reply.status(204).send();
   });
 }

@@ -6,9 +6,9 @@ import { cards, peerErrands, permissionRequests, tasks, type Db } from '@pickle/
 import type { ObjectStore } from '@pickle/storage';
 import type { LoginStateStore, SecretVault } from '@pickle/vault';
 import type { ResumeQueue } from '@pickle/core/task/interrupt.js';
-import { isGone, NO_PEER_TASKS, PC_ONLINE_CHANNEL, subscriberConnection, patchCard, preemptChannel, type PeerDeps, type PcOnline, type Speaker, type TaskCardState } from '@pickle/events';
+import { isGone, matchPhonebook, NO_PEER_TASKS, PC_ONLINE_CHANNEL, subscriberConnection, patchCard, preemptChannel, type PeerDeps, type PcOnline, type Speaker, type TaskCardState } from '@pickle/events';
 import { errorKind, LlmNotConfiguredError, withModelPurpose, type ModelRouter } from '@pickle/agent';
-import { createPeerQueues, DEFAULT_PREFIX, QUEUE_CHAT, QUEUE_COMPUTER, QUEUE_PC, QUEUE_PEER, QUEUE_NOTICE, QUEUE_PEER_NOTIFY, QUEUE_SETUP, QUEUE_CONNECT, QUEUE_READ, QUEUE_PHONE, QUEUE_SCHEDULE, QUEUE_SYNC, QUEUE_AUTOMATIONS, type AutomationJob, type ConnectJob, type ReadJob, type PhoneJob, type ScheduleJob, type SyncJob, type ChatJob, type ComputerJob, type PeerJob, type NoticeJob, type PeerNotifyJob, type SetupJob } from '@pickle/queues';
+import { createPeerQueues, DEFAULT_PREFIX, QUEUE_CHAT, QUEUE_COMPUTER, QUEUE_PC, QUEUE_PEER, QUEUE_NOTICE, QUEUE_PEER_NOTIFY, QUEUE_SETUP, QUEUE_CONNECT, QUEUE_READ, QUEUE_PHONE, QUEUE_PHONEBOOK, QUEUE_SCHEDULE, QUEUE_SYNC, QUEUE_AUTOMATIONS, type AutomationJob, type ConnectJob, type ReadJob, type PhoneJob, type PhonebookMatchJob, type ScheduleJob, type SyncJob, type ChatJob, type ComputerJob, type PeerJob, type NoticeJob, type PeerNotifyJob, type SetupJob } from '@pickle/queues';
 import { runPhoneJob } from '@pickle/core/phone/feature.js';
 import { unavailableComputer, type ComputerProvider } from './computer/computer.js';
 import type { PushSender } from '@pickle/core/notify/push.js';
@@ -80,6 +80,8 @@ export interface WorkersOptions {
   now?: () => Date;
   /** 여섯째 조각의 기능. 없으면(설정이 꺼짐) 그 큐를 돌리지 않는다. */
   features?: Features;
+  /** 번호 인증을 켠 배포의 `PHONEBOOK_KEY`. 주소록의 번호를 맞춘다(명세 17 §5). */
+  phoneIdentityKey?: string;
   /** 시험에서 작업 처리 앞뒤를 보려고 끼운다. */
   onComputerJob?: (job: ComputerJob, phase: 'start' | 'end') => void;
   /** 시험에서 작업 처리 앞뒤를 보려고 끼운다. */
@@ -378,6 +380,9 @@ export function startWorkers(o: WorkersOptions): Workers {
       ]
     : [];
 
+  const phoneKey = o.phoneIdentityKey;
+  const phonebook = phoneKey ? featureWorker<PhonebookMatchJob>(QUEUE_PHONEBOOK, 1, (job) => matchPhonebook({ ...peerDeps, secret: phoneKey }, job)) : null;
+
   for (const w of [peer, peerNotify]) w?.on('error', (err) => console.error('[worker]', err));
   peer?.on('failed', (job, err) => console.error('[worker] 대화 차례 실패', job?.data, err));
   peerNotify.on('failed', (job, err) => console.error('[worker] 용건 카드 맞추기 실패', job?.data, err));
@@ -436,7 +441,7 @@ export function startWorkers(o: WorkersOptions): Workers {
     active: () => active,
     close: async () => {
       stopping.abort();
-      await Promise.all([setup.close(), chat.close(), computer.close(), pcWorker?.close(), events.close(), peer?.close(), peerNotify.close(), notice.close(), ...featureWorkers.map((w) => w.close())]);
+      await Promise.all([setup.close(), chat.close(), computer.close(), pcWorker?.close(), events.close(), peer?.close(), peerNotify.close(), notice.close(), phonebook?.close(), ...featureWorkers.map((w) => w.close())]);
       await keeper.settled();
       await queue.close();
       await peerQueues.close();
