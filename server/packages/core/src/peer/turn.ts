@@ -8,6 +8,8 @@ import {
   factNotice,
   idSuffix,
   namesRecipient,
+  relaysOnly,
+  tellsOnly,
   parseCancelErrandInput,
   parseRememberInput,
   parseTalkInput,
@@ -152,6 +154,31 @@ const REFUSALS: Record<OpenRefusal | 'not_contact', string> = {
   daily_total: '오늘 열 수 있는 용건을 다 써서 새로 열지 않았다.',
 };
 
+const RELAY_REFUSAL = {
+  text: `작업을 만들지 않았다. 연락처 사람에게 말을 전하거나 묻기만 하는 부탁은 작업이 아니라 ${TALK_TO_CONTACT} 를 부른다(ask_permission·웹 도구 아님).`,
+  fallback: '말을 전하지 못했어요. 누구에게 무엇을 전할지 다시 말해 주세요.',
+};
+
+/**
+ * 작업이 되려던 호출 [calls] 가운데, 이번 말이 피클 연락처에게 전하기만 하는 부탁이라 돌려보내는 것. 그런 부탁이 아니면 빈 배열.
+ * 작업에는 `talk_to_contact` 가 없다.
+ */
+export async function relayRefusals(c: PeerToolContext, calls: readonly AgentCall[], rules = false) {
+  if (calls.length === 0 || !c.peer || !relaysOnly(c.said)) return [];
+  const said = [c.said, c.before];
+  const mine = await c.db.select({ id: contacts.id, alias: contacts.alias }).from(contacts).where(eq(contacts.userId, c.userId));
+  let reaches: boolean;
+  if (c.book) {
+    const people = await loadPeople(c.db, c.book.secret, c.userId);
+    reaches = mine.some((m) => pickRecipient(people, { contactId: m.id, said, sought: c.book!.sought }).ok);
+  } else {
+    reaches = mine.some((m) => namesRecipient(c.said, m.alias) && mine.filter((o) => o.alias === m.alias).length === 1);
+  }
+  // 작업의 허락 카드 대신 대화에서 묻는다.
+  const refusal = rules ? { ...RELAY_REFUSAL, text: `${RELAY_REFUSAL.text} 사용자가 정해 둔 예외에 보내기 전에 물으라는 것이 있으면 아직 부르지 말고 먼저 말로 묻는다.` } : RELAY_REFUSAL;
+  return reaches ? calls.map((call) => ({ call, ok: false, ...refusal })) : [];
+}
+
 async function talk(c: PeerToolContext, call: AgentCall): Promise<PeerResult> {
   const fail = (text: string): PeerResult => ({ call, ok: false, text });
   const input = parseTalkInput(call.input);
@@ -171,7 +198,7 @@ async function talk(c: PeerToolContext, call: AgentCall): Promise<PeerResult> {
     const twins = await c.db.select({ id: contacts.id }).from(contacts).where(and(eq(contacts.userId, c.userId), eq(contacts.alias, contact.alias)));
     if (twins.length > 1 && !said.some((s) => s.includes(idSuffix(contact.id)))) return fail(`「${contact.alias}」이 둘이라 보내지 않았다. 사용자에게 뒤 4자(${twins.map((t) => idSuffix(t.id)).join(', ')}) 중 어느 쪽인지 되묻는다.`);
   }
-  const ok = { call, ok: true, text: JSON.stringify({ ok: true, to: name, note: '말을 전하기 시작했다. 답은 카드로 오며 아직 알 수 없다.' }), fallback: `${name}님 피클에게 물어볼게요.` };
+  const ok = { call, ok: true, text: JSON.stringify({ ok: true, to: name, note: '말을 전하기 시작했다. 답은 카드로 오며 아직 알 수 없다.' }), fallback: tellsOnly(c.said) ? `${name}님 피클에게 전할게요.` : `${name}님 피클에게 물어볼게요.` };
   const [same] = await c.db
     .select({ id: peerErrands.id })
     .from(peerErrands)

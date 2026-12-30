@@ -128,6 +128,9 @@ const DATE_GREETINGS = [
 ];
 const ASKS_DATE = /날짜|며칠|요일|몇 ?월|date|what day|何日|曜日|日付/i;
 
+/** 작은 모델은 일본어에서 「ピクル」를 「ピクルス」(절임)로 쓴다. 사람의 피클·기능을 가리키는 자리만 고친다. */
+const withPickleName = (text: string): string => text.replace(/(?<=さん(?:の)?)ピクルス|ピクルス(?=に(?:聞|伝|尋)|の(?:連絡先|ユーザー)|ユーザー|アプリ|を使)/g, 'ピクル');
+
 /** 묻지 않은 날짜 인사를 첫머리에서 뺀다. 남는 말이 없으면 그대로 둔다. */
 function withoutDateGreeting(text: string, said: string): string {
   if (ASKS_DATE.test(said)) return text;
@@ -135,7 +138,7 @@ function withoutDateGreeting(text: string, said: string): string {
 }
 
 export function withoutInternalMarks(spoken: string, said: string, answered: boolean): string {
-  const text = withoutTag(withoutDateGreeting(withoutNowSentence(withoutServerPaths(spoken, said), said), said), said);
+  const text = withPickleName(withoutTag(withoutDateGreeting(withoutNowSentence(withoutServerPaths(spoken, said), said), said), said));
   const name = leaked(text, said);
   if (!name) return text;
   if (answered) return '';

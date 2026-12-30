@@ -1,7 +1,7 @@
 import { MockLanguageModelV4 } from 'ai/test';
 import { internalMarkGate, noResultAnswer, onlyNowSentence, withoutInternalMarks } from '../src/internalMarks.js';
 import { scheduleToolSet } from '../src/schedule.js';
-import { claimsCard, claimsChange } from '../src/cardClaim.js';
+import { claimsButton, claimsCard, claimsChange } from '../src/cardClaim.js';
 import { describe, expect, it } from 'vitest';
 import { buildSystemPrompt, NOW_GUIDE, nowLine, runAgentStep, type ModelRouter } from '../src/index.js';
 
@@ -107,6 +107,21 @@ describe('카드를 올렸다는 말', () => {
   it('지난 일로 말한 것만 잡는다', () => {
     for (const text of ['전화 카드를 올렸어요.', '결제 카드를 새로 만들었습니다', '카드를 띄워 드렸어요', '자동화 카드가 떴어요']) expect(claimsCard(text), text).toBe(true);
     for (const text of ['카드의 「걸기」를 눌러 주세요', '카드를 올릴게요', '새 카드를 만들었군요', '카드를 만들었다면 알려 주세요', '카드를 올리지 못했어요']) expect(claimsCard(text), text).toBe(false);
+  });
+});
+
+describe('단추를 올렸다는 말', () => {
+  it('지난 일로 말한 것만 잡는다', () => {
+    for (const text of ['단추를 올렸어요.', '「주소록」 버튼을 띄워 드렸어요', 'I’ve added a button for you.', 'ボタンを表示しました。']) expect(claimsButton(text), text).toBe(true);
+    for (const text of ['단추를 눌러 주세요', '단추를 올릴게요', '앞에 올린 단추예요', 'Tap the button above', 'ボタンを押してください']) expect(claimsButton(text), text).toBe(false);
+  });
+});
+
+describe('일본어 답의 피클 이름', () => {
+  it('피클을 가리키는 「ピクルス」는 「ピクル」로 고친다', () => {
+    expect(withoutInternalMarks('田中さんのピクルスに聞いてみます。', '田中さんに聞いて', false)).toBe('田中さんのピクルに聞いてみます。');
+    expect(withoutInternalMarks('ピクルスの連絡先を使います。', '聞いて', false)).toBe('ピクルの連絡先を使います。');
+    expect(withoutInternalMarks('きゅうりのピクルスのレシピです。', 'レシピを教えて', false)).toBe('きゅうりのピクルスのレシピです。');
   });
 });
 
