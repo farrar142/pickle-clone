@@ -13,6 +13,7 @@ import { runScreenTools } from '@pickle/core/chat/screen.js';
 import { createTurnRunner } from '@pickle/core/chat/turn.js';
 import { phoneFeature } from '@pickle/core/phone/phoneFeature.js';
 import { REAL_CARD_TEXT, RETYPE_NUMBER_TEXT } from '@pickle/core/phone/realPhoneTools.js';
+import { CONTACT_MISSED_TEXT } from '@pickle/agent';
 import { scriptedRouter, textReply, toolReply } from '../computerHelpers.js';
 import { createEnv, newSettingUser, type Env } from '../helpers.js';
 
@@ -170,6 +171,30 @@ describe('채팅', () => {
     for (let i = 0; i < 21; i += 1) await entry(userId, `박${i}`, [MOBILE]);
     await say(userId, '박씨 찾아 줘', call('find_phonebook', { name: '박씨' }));
     expect(prompts()).toContain('21명이 맞는다');
+  });
+
+  it.each([
+    ['ko', '민수 번호 있어?', '연락처에서 민수 님을 찾지 못했어요.'],
+    ['ja', '花子さんのピクルに明日空いてるか聞いて', '花子さんは連絡先に見つかりませんでした。'],
+    ['en', 'Do I have a number for Hanako?', "I couldn't find Hanako in your contacts."],
+  ])('찾아보지 않고 연락처에 없다고 하면 `find_phonebook` 만 주고 한 번 다시 시킨다: %s', async (_lang, words, missing) => {
+    const userId = await newUser();
+    await entry(userId, '花子', [MOBILE]);
+    await say(userId, words, textReply(missing), call('find_phonebook', { name: '花子' }), textReply('찾았어요'));
+    expect(scripted.seen[1]!.tools).toEqual(['find_phonebook']);
+    expect(await lastText(userId)).toBe('찾았어요');
+  });
+
+  it('찾아본 뒤 없다는 답과 연락처가 아닌 못 찾음은 두고, 다시 시켜도 찾지 않으면 확인하지 못했다고 한다', async () => {
+    const userId = await newUser();
+    const missing = '연락처에서 영희 님을 찾지 못했어요.';
+    await say(userId, '영희 번호 있어?', call('find_phonebook', { name: '영희' }), textReply(missing));
+    expect(await lastText(userId)).toBe(missing);
+    await say(userId, '그 파일 있어?', textReply('파일을 찾지 못했어요.'));
+    expect(await lastText(userId)).toBe('파일을 찾지 못했어요.');
+    expect(scripted.seen).toHaveLength(3);
+    await say(userId, '영희 번호 있어?', textReply(missing), textReply(missing));
+    expect(await lastText(userId)).toBe(CONTACT_MISSED_TEXT);
   });
 
   it('phonebookId 로 건 전화는 서버가 번호를 옮기고, 다시 걸기는 옮기지 않는다', async () => {

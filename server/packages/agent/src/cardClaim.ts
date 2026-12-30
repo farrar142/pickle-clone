@@ -89,6 +89,22 @@ export const CHANGE_MISSED_TEXT = '바꾸지 못했어요. 무엇을 어떻게 �
 export const CHANGE_MISSED_NOTE = '이번 차례에는 무엇을 바꾼 도구가 없다. 바꾸라는 말이면 도구를 부른다. 바꿀 수 없으면 바꾸지 못했다고 말한다.';
 export const RECORD_COPIED_NOTE = '「[기록]」 줄은 시스템이 남긴 것이라 답으로 내지 않는다. 옮겨 적지 말고 사용자에게 할 말을 적는다.';
 
+/** 「연락처에 없다·찾지 못했다」는 말. 「없는 사람에게는」 같은 일반 규칙과 조건문은 아니다. */
+const NO_CONTACT = new RegExp(
+  [
+    `(?:연락처|주소록)(?:\\s?목록)?(?:에|에서|엔|에선|에는|에서는|에도|에서도)(?![가-힣])[^.?!。\\n]{0,40}?(?:(?<!수 ?)없(?:어|습|네|었|다(?!면)|으(?!면))|없는 (?:것|듯|이름)|없는 (?:분|사람)(?:이|인|으로|입|이에|이라)|찾지 ?못|찾을 수(?:가)? ?없|안 ?보|보이지 ?않|검색되지|등록(?:되어|돼) ?있지 ?않)`,
+    `연락처(?:를|는|가|도)? ?(?:찾지 ?못|찾을 수(?:가)? ?없)`,
+    `(?:連絡先|アドレス帳)(?:一覧)?(?:に|で|の中)[^.?!。？！\\n]{0,30}?(?:見つかりません|見つかりませんでした|見つからな|ありません|いません|いらっしゃいません|登録されていません|見当たりません|いない(?!人|方|相手|場合))`,
+    `\\b(?:couldn't|could not|can't|cannot|didn't|did not|wasn't able to|was unable to) find\\b[^.?!\\n]{0,60}?\\b(?:contacts|address book|phone ?book)\\b`,
+    `^(?![^\\n]*\\b(?:if|people|anyone who|someone who)\\b)[^.?!\\n]*?(?:\\b(?:isn't|is not|aren't|not|don't (?:see|have)|do not (?:see|have))\\b[^.?!\\n]{0,40}?\\bin (?:your |the )?(?:contacts|address book|phone ?book)\\b|\\bno (?:contact|one) (?:named|called)\\b|\\b(?:contacts|address book|phone ?book) (?:don't|doesn't|does not|do not) (?:include|have|list)\\b)`,
+  ].join('|'),
+  'i',
+);
+export const claimsMissingContact = (text: string): boolean => sentences(text.replace(/「[^」]*」/g, '').replace(/’/g, "'")).some((s) => NO_CONTACT.test(s));
+export const CONTACT_MISSED_TEXT = '연락처를 확인하지 못했어요. 다시 말해 주세요.';
+/** 다시 시키는 호출에는 `find_phonebook` 만 준다. */
+export const CONTACT_MISSED_NOTE = '이번 차례에는 연락처를 찾지 않았다. 없다고 답하지 말고 지금 find_phonebook 을 부른다.';
+
 /** 앞선 알림 말풍선을 모델 이력에 실을 때의 줄. 알림 글을 그대로 실으면 모델이 도구 없이 옮겨 쓴다. */
 export const cardRecordText = (kind: '전화' | '연습 전화' | '화면'): string => `[기록] 도구를 불러 ${kind} 카드가 떴다(알림은 서버가 냈다). 새 부탁은 도구를 다시 불러야 카드가 뜬다.`;
 
