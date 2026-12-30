@@ -1,5 +1,11 @@
 package app.pickleclone.ui
 
+import app.pickleclone.ui.resources.deletion_done
+import app.pickleclone.designsystem.PickleConfirmDialog
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -69,6 +75,11 @@ fun SignIn(screen: Screen, ways: LoginWays, actions: SignInActions) {
     val login = screen as? Screen.Login
     val error = invite?.error ?: login?.error
     val busy = invite?.busy == true || login?.busy == true
+
+    var told by rememberSaveable { mutableStateOf(false) }
+    if (invite?.deleted == true && !told) {
+        PickleConfirmDialog(stringResource(Res.string.deletion_done), confirm = null, onConfirm = {}, onDismiss = { told = true })
+    }
 
     when (signInView(ways, invite != null)) {
         SignInView.Failed -> Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {

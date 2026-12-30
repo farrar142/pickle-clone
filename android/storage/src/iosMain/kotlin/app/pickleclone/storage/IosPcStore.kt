@@ -40,5 +40,7 @@ class IosPcStore(private val file: FileStore) : PcStore {
 
     override fun remove(id: String) = file.edit(mapOf(id to null))
 
+    override fun clear() = file.clear()
+
     override fun isEmpty(): Boolean = file.isEmpty()
 }

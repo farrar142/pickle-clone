@@ -20,11 +20,21 @@ enum class UiError {
     Offensive,
 }
 
+/** 「계정 삭제」를 보낸 결과. */
+enum class DeleteOutcome {
+    Accepted,
+
+    /** 5분 안의 로그인이 필요하다. */
+    Reauth,
+    NameMismatch,
+    Failed,
+}
+
 sealed interface Screen {
     data object Loading : Screen
 
     /** `code` 는 초대 링크로 받아 칸에 채울 코드. */
-    data class Invite(val error: UiError? = null, val busy: Boolean = false, val code: String? = null) : Screen
+    data class Invite(val error: UiError? = null, val busy: Boolean = false, val code: String? = null, val deleted: Boolean = false) : Screen
 
     /** `inviteToken` 이 없으면 「이미 가입했어요」로 들어온 로그인. */
     data class Login(val inviteToken: String?, val error: UiError? = null, val busy: Boolean = false, val emailError: EmailError? = null) : Screen

@@ -30,6 +30,8 @@ class SharedPrefsPcStore(private val prefs: SharedPreferences) : PcStore {
 
     override fun remove(id: String) = prefs.edit().remove(id).apply()
 
+    override fun clear() = prefs.edit().clear().apply()
+
     override fun isEmpty(): Boolean = prefs.all.isEmpty()
 
     private companion object {

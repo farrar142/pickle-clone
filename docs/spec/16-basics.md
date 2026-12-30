@@ -286,6 +286,7 @@ sequenceDiagram
 ### 삭제 장부와 복원
 
 - `account_deletions(user_id, session_ids, requested_at, done_at)`. `users` 를 FK 로 가리키지 않는다. 90일 뒤 지운다(우리 값, 백업 보존보다 길게).
+- 서버 환경값 `ACCOUNT_DELETION_ENABLED=1` 일 때만 삭제를 받는다(기본 꺼짐). 그때 `ACCOUNT_DELETION_BUCKET` 은 삭제 장부 버킷이다.
 - 같은 내용을 DB 백업과 따로, 추가만 하는 객체(삭제 전용 버킷)로 적는다. DB 안의 장부만으로는 백업 시점 뒤의 삭제가 복원과 함께 사라진다.
 - 복원 절차: DB·객체를 되살린 뒤 서비스를 열기 전에 바깥 장부를 읽어 그 계정을 다시 지운다. `docs/operations.md` 에 절차를 적고 다시 지우는 명령을 만드는 것까지 D 의 범위다.
 

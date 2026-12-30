@@ -92,7 +92,16 @@ class IosApp(
     private val store = IosSessionStore(storage)
     private val display = Display(FileDisplayStore(storage.file("display")), themeSelectable = true)
     private val api = PickleApi(baseUrl, platform = "ios")
-    private val sessions = SessionManager(api, store)
+    private val masterKeys = IosMasterKeyStore(storage)
+    private val pendingKeys = IosPendingKeyStore(storage)
+    private val pcStore = IosPcStore(storage)
+    private val outbox = IosOutboxStore(storage)
+    private val sessions = SessionManager(api, store) { userId ->
+        masterKeys.delete(userId)
+        pendingKeys.pending = null
+        pcStore.clear()
+        outbox.save(emptyList())
+    }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val browser = LoginBrowser(baseUrl, ::keyWindow, appScheme.ifEmpty { null })
 
@@ -109,7 +118,7 @@ class IosApp(
             sessions,
             WebSocketChatTransport(baseUrl),
             CoroutineScope(SupervisorJob() + Dispatchers.IO),
-            outboxStore = IosOutboxStore(storage),
+            outboxStore = outbox,
             cache = StoreChatCache(store),
         ),
     )
@@ -117,10 +126,10 @@ class IosApp(
     private val vault = Vault(
         VaultApi(baseUrl),
         sessions,
-        IosMasterKeyStore(storage),
+        masterKeys,
         // 앱이 받는 금고 노드의 플랫폼. 안드로이드 빌드 설정과 같고 서버 응답으로 바뀌지 않는다(명세 03 §4).
         nodeVerifier("local"),
-        IosPendingKeyStore(storage),
+        pendingKeys,
     )
 
     private val scanner = IosQrScanner()
@@ -139,7 +148,7 @@ class IosApp(
         val links = PcLinks(
             PcsApi(baseUrl, sessions),
             phoneKey ?: SecureEnclavePhoneKey(),
-            IosPcStore(storage),
+            pcStore,
             displayName = { (sessions.authorized { api.me(it) } as? ApiResult.Ok)?.value?.user?.let { it.name.orEmpty() } },
         )
         PcUi(links, controller.chat.pcsChanged, controller::autonomy, controller.chat.autonomy)

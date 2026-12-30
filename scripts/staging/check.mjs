@@ -2,6 +2,7 @@
 //   pnpm build && STAGING_URL=… STAGING_SHOP_URL=… STAGING_LIVE_URL=… STAGING_INVITES=… node scripts/staging/check.mjs
 import { DEV_ORDER_ITEM_LABEL, DEV_SHOP_CARD, DEV_SHOP_PASSWORD, DEV_SHOP_TOTP_SECRET, totpCode } from '../../server/apps/api/dist/dev/devShopFixtures.js';
 import { DEV_IMAP_ACCOUNT } from '../../server/apps/api/dist/dev/devImap.js';
+import { attachCheck } from './attach.mjs';
 import { automations } from './automations.mjs';
 import { disposeRtc, voiceCall } from './call.mjs';
 import { createClient, needsInvite } from './client.mjs';
@@ -397,7 +398,7 @@ async function item(name, work) {
 }
 
 // 초대 코드가 모자라면 항목을 돌리기 전에 몇 개가 필요한지 말하고 멈춘다.
-const users = FPS ? ['takeover', 'takeover-busy'] : ['order', 'own-way', 'late', 'pay', 'pay-2', 'pay-other', 'pay-other-2', 'totp', 'sms', 'peer-a', 'peer-b', 'peer-c', 'peer-d', 'peer-e', 'connect', 'pro-a', 'pro-b', 'pro-c', 'pc', 'call', 'auto', 'auto-mail', 'auto-web', 'auto-computer', 'transfer', ...(LIVE ? ['takeover'] : [])];
+const users = FPS ? ['takeover', 'takeover-busy'] : ['order', 'own-way', 'late', 'pay', 'pay-2', 'pay-other', 'pay-other-2', 'totp', 'sms', 'peer-a', 'peer-b', 'peer-c', 'peer-d', 'peer-e', 'connect', 'pro-a', 'pro-b', 'pro-c', 'pc', 'call', 'auto', 'auto-mail', 'auto-web', 'auto-computer', 'transfer', 'attach', ...(LIVE ? ['takeover'] : [])];
 if (invites.length < users.length) {
   const fresh = await Promise.all(users.map((name) => needsInvite({ api: API, sub: `${PREFIX}-${name}`, signal })));
   const need = fresh.filter(Boolean).length;
@@ -444,6 +445,7 @@ await Promise.all(
         item('13. 내 PC: 명령 카드·거절·꺼짐 기다림', () => pcCheck({ client, api: API })),
         item('14. 자동화: 주기·메일·일정·웹·조용한 시간·묶기·내 PC', () => automations({ client, api: API, shop: SHOP, signal, prefix: PREFIX, password: DEV_SHOP_PASSWORD, run })),
         item('15. 보관함 키 옮기기: 만들기·선점·올리기·내려받기 한 번', () => transferCheck({ api: API, sub: `${PREFIX}-transfer`, invites, signal })),
+        item('17. 첨부: 올리기·답·보관함·지우기', async () => attachCheck({ client: await client('attach') })),
         ...(MAIL ? [item('16. 이메일 가입·로그인: 메일함의 확인 코드', () => emailCheck({ api: API, mail: MAIL, email: `${PREFIX}-mail@example.test`, invites, signal }))] : []),
         voice(),
       ],

@@ -30,6 +30,7 @@ export async function openShop(exe: string, o: { apiPort?: number; endpoint?: Pa
     delete: async (taskId) => void running.delete(taskId),
     list: async () => ({ containers: [...running].map((taskId) => ({ taskId, id: taskId, state: 'running', createdAt: new Date().toISOString() })), networks: [] }),
     ensureVolume: async () => {},
+    removeVolume: async () => {},
   };
   return {
     url: shop.url,

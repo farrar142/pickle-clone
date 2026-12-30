@@ -50,15 +50,26 @@ class PickleApp : Application() {
 
     private val store by lazy { SharedPrefsSessionStore(this) }
     internal val api by lazy { PickleApi(ServerConfig.BASE_URL) }
-    internal val sessions by lazy { SessionManager(api, store) }
+    private val masterKeys by lazy { BackedUpMasterKeyStore(KeystoreMasterKeyStore(this), PlayBlockStore(this)) }
+    private val pendingKeys by lazy { SharedPrefsPendingKeyStore(this) }
+    private val pcStore by lazy { SharedPrefsPcStore(this) }
+    private val outbox by lazy { SharedPrefsOutboxStore(this) }
+    internal val sessions by lazy {
+        SessionManager(api, store) { userId ->
+            masterKeys.delete(userId)
+            pendingKeys.pending = null
+            pcStore.clear()
+            outbox.save(emptyList())
+        }
+    }
 
     val vault: Vault by lazy {
         Vault(
             VaultApi(ServerConfig.BASE_URL),
             sessions,
-            BackedUpMasterKeyStore(KeystoreMasterKeyStore(this), PlayBlockStore(this)),
+            masterKeys,
             nodeVerifier(BuildConfig.VAULT_NODE_PLATFORM),
-            SharedPrefsPendingKeyStore(this),
+            pendingKeys,
         )
     }
 
@@ -77,7 +88,7 @@ class PickleApp : Application() {
         val links = PcLinks(
             PcsApi(ServerConfig.BASE_URL, sessions),
             KeystorePhoneKey(),
-            SharedPrefsPcStore(this),
+            pcStore,
             displayName = { (sessions.authorized { api.me(it) } as? ApiResult.Ok)?.value?.user?.let { user -> user.name.orEmpty() } },
         )
         PcUi(links, controller.chat.pcsChanged, controller::autonomy, controller.chat.autonomy)
@@ -99,7 +110,7 @@ class PickleApp : Application() {
 
     val controller: AppController by lazy {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-        val chat = ChatEngine(api, sessions, WebSocketChatTransport(ServerConfig.BASE_URL), CoroutineScope(SupervisorJob() + Dispatchers.Default), outboxStore = SharedPrefsOutboxStore(this), cache = app.pickleclone.protocol.StoreChatCache(store))
+        val chat = ChatEngine(api, sessions, WebSocketChatTransport(ServerConfig.BASE_URL), CoroutineScope(SupervisorJob() + Dispatchers.Default), outboxStore = outbox, cache = app.pickleclone.protocol.StoreChatCache(store))
         val notifier = PushNotifier(this)
         scope.launch { chat.state.map { it.cards }.distinctUntilChanged().collect { notifier.cancelAnswered(it.values) } }
         scope.launch { chat.pushes.collect { notifier.handle(it) } }

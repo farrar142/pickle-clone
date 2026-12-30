@@ -52,6 +52,13 @@ class IosSessionStore(
         file.edit(listOf(ACCESS, REFRESH, USER, READY).associateWith { null })
     }
 
+    override fun wipe() {
+        val device = deviceId()
+        cache.drop()
+        file.clear()
+        write(DEVICE, device)
+    }
+
     override fun trustToken(server: String): String? = read(TRUST + server)
 
     override fun setTrustToken(server: String, token: String) = write(TRUST + server, token)

@@ -31,6 +31,8 @@ describe('launcher HTTP ↔ worker 쪽 클라이언트', () => {
     expect(docker.leftovers()).toEqual({ containers: [], networks: [] });
     await client.ensureVolume(U1);
     expect(docker.volumes.has(`pickle-ws-${U1}`)).toBe(true);
+    await client.removeVolume(U1);
+    expect(docker.volumes.size).toBe(0);
   });
 
   it('칸이 차면 busy 로 올라온다', async () => {

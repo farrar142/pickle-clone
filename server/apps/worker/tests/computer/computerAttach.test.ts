@@ -26,6 +26,7 @@ describe.skipIf(!exe)('지운 컴퓨터에 다시 붙지 않는다', () => {
     delete: async () => {},
     list: async () => ({ containers: [{ taskId: at === 'mine' ? 'task-a' : 'task-b', id: at, state: 'running', createdAt: new Date().toISOString() }], networks: [] }),
     ensureVolume: async () => {},
+    removeVolume: async () => {},
   };
   const open = (waitReady = async () => {}) => new LauncherComputer({ launcher, backend: cdpBackend(), waitReady }).open({ taskId: 'task-a', userId: 'u' });
 

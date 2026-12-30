@@ -217,6 +217,11 @@ export class LauncherService implements Launcher, ComputerHost {
     await this.docker.ensureVolume(volumeName(userId), { [LABEL_USER]: userId });
   }
 
+  async removeVolume(userId: string): Promise<void> {
+    if (!isUserId(userId)) throw new LauncherError('bad_request', 'userId 가 올바르지 않다');
+    await this.docker.removeVolume(volumeName(userId));
+  }
+
   /** worker 가 못 지운 오래된 것을 지운다(안전망). 지운 작업 수를 돌려준다. */
   reapExpired(): Promise<number> {
     // create 도중의(네트워크만 있는) 작업을 지우지 않게 create 와 같은 줄에 선다.

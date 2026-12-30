@@ -14,6 +14,10 @@ export interface ObjectStore {
   getStream(key: string): Promise<Readable | null>;
   /** 끝나지 않은 올리기의 조각을 지운다. */
   abort(key: string): Promise<void>;
+  /** 접두사로 시작하는 객체 키. */
+  list(prefix: string): Promise<string[]>;
+  /** 접두사 아래 객체와 끝나지 않은 올리기를 모두 지운다. */
+  deletePrefix(prefix: string): Promise<void>;
 }
 
 /** 나눠 올릴 때의 조각 크기. minio 는 이만큼까지 메모리에 든다. */
@@ -113,6 +117,24 @@ export class MinioStore implements ObjectStore {
     await this.ensureBucket();
     await this.client.removeObject(this.cfg.bucket, key);
   }
+
+  async list(prefix: string): Promise<string[]> {
+    await this.ensureBucket();
+    const keys: string[] = [];
+    for await (const o of this.client.listObjectsV2(this.cfg.bucket, prefix, true)) keys.push((o as { name: string }).name);
+    return keys;
+  }
+
+  async deletePrefix(prefix: string): Promise<void> {
+    const keys = await this.list(prefix);
+    for (let i = 0; i < keys.length; i += 1000) {
+      const failed = (await this.client.removeObjects(this.cfg.bucket, keys.slice(i, i + 1000))).filter(Boolean);
+      if (failed.length > 0) throw new Error(`객체 ${failed.length}개를 지우지 못했다`);
+    }
+    const pending: string[] = [];
+    for await (const u of this.client.listIncompleteUploads(this.cfg.bucket, prefix, true)) pending.push((u as { key: string }).key);
+    for (const key of pending) await this.client.removeIncompleteUpload(this.cfg.bucket, key);
+  }
 }
 
 /** 시험·로컬용 메모리 저장소. */
@@ -139,6 +161,12 @@ export class MemoryStore implements ObjectStore {
     return data ? Readable.from([Buffer.from(data)]) : null;
   }
   async abort(): Promise<void> {}
+  async list(prefix: string): Promise<string[]> {
+    return [...this.objects.keys()].filter((k) => k.startsWith(prefix));
+  }
+  async deletePrefix(prefix: string): Promise<void> {
+    for (const key of this.objects.keys()) if (key.startsWith(prefix)) this.objects.delete(key);
+  }
 }
 
 const ALLOWED = /[^\p{Script=Hangul}A-Za-z0-9._-]+/gu;

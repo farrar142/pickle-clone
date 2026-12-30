@@ -73,6 +73,8 @@ export interface DockerEngine {
   /** 돌고 있는 컨테이너의 CPU 코어 수를 바꾼다. */
   updateCpus(id: string, cpus: number): Promise<void>;
   ensureVolume(name: string, labels: Record<string, string>): Promise<void>;
+  /** 없는 것을 지워도 성공이다. 컨테이너가 쓰는 중이면 실패한다. */
+  removeVolume(name: string): Promise<void>;
 }
 
 export interface DockerClientOptions {
@@ -231,6 +233,10 @@ export class DockerClient implements DockerEngine {
 
   async updateCpus(id: string, cpus: number): Promise<void> {
     await this.request('POST', `/containers/${encodeURIComponent(id)}/update`, { NanoCpus: Math.round(cpus * 1e9) });
+  }
+
+  async removeVolume(name: string): Promise<void> {
+    await this.request('DELETE', `/volumes/${encodeURIComponent(name)}`, undefined, [404]);
   }
 
   async ensureVolume(name: string, labels: Record<string, string>): Promise<void> {

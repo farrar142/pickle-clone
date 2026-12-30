@@ -69,7 +69,7 @@ data class MePickle(val name: String? = null, val autonomy: String? = null, val 
 data class MeSettings(val notifyTaskDone: Boolean = true, val notifyPeer: Boolean? = null, val notifyAll: Boolean? = null)
 
 @Serializable
-data class MeResponse(val user: MeUser, val pickle: MePickle? = null, val onboardingStep: String, val settings: MeSettings = MeSettings(), val feedbackEmail: String? = null)
+data class MeResponse(val user: MeUser, val pickle: MePickle? = null, val onboardingStep: String, val settings: MeSettings = MeSettings(), val feedbackEmail: String? = null, val accountDeletion: Boolean = false)
 
 @Serializable
 data class NotificationSettings(val taskDone: Boolean? = null, val peer: Boolean? = null, val all: Boolean? = null)

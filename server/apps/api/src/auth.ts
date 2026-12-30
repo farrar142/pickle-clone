@@ -1,3 +1,5 @@
+import { wasDeleted } from '@pickle/events';
+import { ACCOUNT_DELETED } from '@pickle/protocol';
 import { and, eq, gt, isNull } from 'drizzle-orm';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { sessions } from '@pickle/db';
@@ -30,7 +32,11 @@ export async function authenticate(ctx: AppContext, req: FastifyRequest): Promis
     .from(sessions)
     .where(and(eq(sessions.id, check.sessionId), eq(sessions.userId, check.userId), isNull(sessions.revokedAt), gt(sessions.expiresAt, new Date(ctx.now()))))
     .limit(1);
-  if (!s) throw new ApiError(401, 'unauthorized', '로그인이 필요해요.');
+  if (!s) {
+    // 지운 계정의 토큰: 앱은 이 코드를 받으면 기기에 둔 것을 지운다(명세 16 §7). 행을 지운 뒤에도 장부로 답한다.
+    if (await wasDeleted(ctx.db, check.userId)) throw new ApiError(401, ACCOUNT_DELETED, '지운 계정이에요.');
+    throw new ApiError(401, 'unauthorized', '로그인이 필요해요.');
+  }
   return { userId: check.userId, sessionId: check.sessionId, expiresAtMs: check.expiresAtMs };
 }
 

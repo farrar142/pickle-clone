@@ -29,6 +29,9 @@ interface PcStore {
     fun put(record: PcRecord)
     fun remove(id: String)
 
+    /** 계정이 지워졌다. */
+    fun clear() {}
+
     /** 이 폰이 아는 PC 가 하나도 없다. */
     fun isEmpty(): Boolean
 }

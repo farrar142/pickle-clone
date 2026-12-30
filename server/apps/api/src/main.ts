@@ -20,6 +20,8 @@ const redis = createRedis(config.redisUrl);
 const queues = createQueues(redis, { isPc: (taskId) => isPcTask(handle.db, taskId) });
 const minio = minioConfigFromEnv();
 if (!minio) console.warn('[api] MINIO_ENDPOINT 가 없다 — 보관함 본문(render·download)은 503');
+if (config.accountDeletion && (!minio || !process.env.ACCOUNT_DELETION_BUCKET)) throw new Error('ACCOUNT_DELETION_ENABLED=1 이면 MINIO_ENDPOINT 와 ACCOUNT_DELETION_BUCKET 이 있어야 한다');
+const deletionLedger = minio && process.env.ACCOUNT_DELETION_BUCKET ? new MinioStore({ ...minio, bucket: process.env.ACCOUNT_DELETION_BUCKET }) : undefined;
 const llmCheck = checkLlmConfig();
 console.log(JSON.stringify({ event: 'llm_config', ...llmCheck }));
 if (!llmCheck.ok) console.warn(`[api] 모델 설정이 비어 있다 — 빠진 키: ${llmCheck.missing.join(', ')}`);
@@ -46,7 +48,7 @@ const gatewayToken = process.env.VOICE_API_TOKEN?.trim() ?? '';
 const dictation = gatewayUrl && gatewayToken
   ? { gateway: new HttpVoiceGateway({ url: gatewayUrl, token: gatewayToken }), stt: (session: string) => new GatewayStt({ url: gatewayUrl, token: gatewayToken, session }) }
   : null;
-const app = buildApp({ ...(dictation ? { dictation } : {}), stagingModels, calls, phoneContent: (userId, content) => phoneContentAllowed(pickRouter(router, userId).router, content), ...voice, connect, canRead,  db: handle.db, config, redis, ...(store ? { store } : {}), ...(vault ? { vault } : {}), setupQueue: queues.setupQueue, chatQueue: queues.chatQueue, computerQueue: queues.computerQueue, connectQueue: queues.connect, scheduleQueue: queues.schedule, automationQueue: queues.automations, voiceQueue: queues.voice, phoneQueue: queues.phone, noticeQueue: queues.notice, noticeMailQueue: queues.noticeMail, noticeMails: (run) => startNoticeMailWorker(redis, run), peer: { transport: queues.peerTransport, tasks: createPeerTasks({ computerQueue: queues.computerQueue }), changed: queues.peerChanged } });
+const app = buildApp({ ...(dictation ? { dictation } : {}), stagingModels, calls, phoneContent: (userId, content) => phoneContentAllowed(pickRouter(router, userId).router, content), ...voice, connect, canRead,  db: handle.db, config, redis, ...(store ? { store } : {}), ...(deletionLedger ? { deletionLedger } : {}), ...(vault ? { vault } : {}), setupQueue: queues.setupQueue, chatQueue: queues.chatQueue, computerQueue: queues.computerQueue, connectQueue: queues.connect, scheduleQueue: queues.schedule, automationQueue: queues.automations, voiceQueue: queues.voice, phoneQueue: queues.phone, noticeQueue: queues.notice, noticeMailQueue: queues.noticeMail, noticeMails: (run) => startNoticeMailWorker(redis, run), peer: { transport: queues.peerTransport, tasks: createPeerTasks({ computerQueue: queues.computerQueue }), changed: queues.peerChanged } });
 await assertSubjectKeys(handle.db, config);
 await app.listen({ host, port });
 void countLockedOutUsers(handle.db, config.loginMethods)

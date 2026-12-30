@@ -26,6 +26,7 @@ const launcherOf = (listing: LauncherListing, deleted: string[] = [], failList =
     return listing;
   },
   ensureVolume: async () => {},
+  removeVolume: async () => {},
 });
 /** 「소식이 끊긴 지 한참 뒤」의 지금. */
 const later = () => new Date(Date.now() + STALE_TASK_MS + 5_000);

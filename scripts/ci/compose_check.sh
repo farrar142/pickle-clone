@@ -33,7 +33,7 @@ fifteenth_keys="$(grep -oE '\b(ATTACHMENT|PHONEBOOK)_[A-Z_]+' docs/spec/15-attac
 # 열넷째 조각 §15 의 표: 첫 칸의 `PHONE_*` 키와 `_KEY` 처럼 줄여 적은 짝.
 fourteenth_keys="$(awk '/^## 15[.] /{f=1;next} f&&/^## /{exit} f&&/^\| `/' docs/spec/14-real-phone.md | cut -d'|' -f2 | grep -oE 'PHONE_[A-Z_]+')"
 [ -n "$fourteenth_keys" ] || { echo "명세에서 키 목록을 못 읽었다" >&2; exit 1; }
-sixteenth_keys="$(grep -oE '\bFEEDBACK_[A-Z_]+' docs/spec/16-basics.md | sort -u)"
+sixteenth_keys="$(grep -oE '\b(FEEDBACK|ACCOUNT_DELETION)_[A-Z_]+' docs/spec/16-basics.md | sort -u)"
 [ -n "$sixteenth_keys" ] || { echo "명세에서 키 목록을 못 읽었다" >&2; exit 1; }
 spec_keys="$(printf '%s\n' "$first_keys" "$second_keys" "$fourth_keys" "$sixth_keys" "$seventh_keys" "$eighth_keys" "$ninth_keys" "$tenth_keys" "$eleventh_keys" "$thirteenth_keys" "$fourteenth_keys" "$fifteenth_keys" "$sixteenth_keys" | sort -u)"
 env_keys="$(sed -n 's/^\([A-Z][A-Z0-9_]*\)=.*/\1/p' .env.example | sort)"
