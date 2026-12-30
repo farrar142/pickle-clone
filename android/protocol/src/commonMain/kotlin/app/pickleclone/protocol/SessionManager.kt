@@ -196,7 +196,9 @@ const val ACCOUNT_DELETING = "account_deleting"
 class SessionManager(
     private val api: PickleApi,
     private val store: SessionStore,
-    /** 그 사용자의 계정이 지워졌을 때 저장소 밖의 기기 데이터(보관함 키·PC·못 보낸 말)를 지운다. */
+    /** 로그아웃하거나 계정이 바뀌면 저장소 밖에 남은 것(못 보낸 말 등)을 비운다. 세션이 끝나는 모든 길이 여기를 지난다. */
+    private val leaveDevice: () -> Unit = {},
+    /** 그 사용자의 계정이 지워졌을 때 저장소 밖의 기기 데이터(보관함 키·PC·앱 잠금)를 지운다. */
     private val wipeDevice: (userId: String) -> Unit = {},
 ) {
     private val mutex = Mutex()
@@ -206,7 +208,17 @@ class SessionManager(
     /** 이 기기의 계정이 지워졌다. 다시 로그인하면 내려간다. */
     val accountDeleted: StateFlow<Boolean> = _accountDeleted
 
+    private fun leave() {
+        runCatching { leaveDevice() }
+    }
+
+    private fun end() {
+        leave()
+        runCatching { store.clear() }
+    }
+
     fun markDeleted(userId: String) {
+        leave()
         runCatching { wipeDevice(userId) }
         runCatching { store.wipe() }
         _accountDeleted.value = true
@@ -217,6 +229,9 @@ class SessionManager(
     /** 세션을 저장하지 못하면 `false` — 로그인하지 못한 것으로 다룬다. */
     fun signIn(response: RedeemResponse): Boolean {
         _accountDeleted.value = false
+        // 같은 계정의 토큰 교체가 아니면 앞에 남은 것을 비우고 들어온다.
+        val previous = store.load()
+        if (previous == null) leave() else if (previous.userId != response.user.id) end()
         return save(StoredSession(response.accessToken, response.refreshToken, response.user.id))
     }
 
@@ -235,13 +250,13 @@ class SessionManager(
                     RefreshOutcome.Refreshed(next)
                 } else {
                     // 서버는 앞의 갱신 토큰을 이미 버렸다. 남겨 두지 않고 다시 로그인하게 한다.
-                    runCatching { store.clear() }
+                    end()
                     RefreshOutcome.SignedOut
                 }
             }
             is ApiResult.Failure ->
                 if (r.status == 401) {
-                    if (r.error?.code == ACCOUNT_DELETED) markDeleted(cur.userId) else store.clear()
+                    if (r.error?.code == ACCOUNT_DELETED) markDeleted(cur.userId) else end()
                     RefreshOutcome.SignedOut
                 } else {
                     RefreshOutcome.Unavailable
@@ -265,6 +280,6 @@ class SessionManager(
     /** 액세스 토큰이 만료됐으면 갱신해서라도 서버 세션을 닫는다. 실패해도 기기에서는 지운다. */
     suspend fun signOut() {
         authorized { api.logout(it) }
-        store.clear()
+        end()
     }
 }

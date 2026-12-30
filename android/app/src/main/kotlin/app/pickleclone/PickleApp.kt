@@ -94,12 +94,17 @@ open class PickleApp : Application() {
     private val pendingKeys by lazy { SharedPrefsPendingKeyStore(this) }
     private val pcStore by lazy { SharedPrefsPcStore(this) }
     private val outbox by lazy { newOutboxStore() }
+
+    /** 세션이 끝나거나 계정이 바뀔 때 비우는 것. */
+    private fun leaveDevice() {
+        pendingKeys.pending = null
+        outbox.save(emptyList())
+    }
+
     internal val sessions by lazy {
-        SessionManager(api, store) { userId ->
+        SessionManager(api, store, leaveDevice = ::leaveDevice) { userId ->
             masterKeys.delete(userId)
-            pendingKeys.pending = null
             pcStore.clear()
-            outbox.save(emptyList())
             lock.clear()
         }
     }
