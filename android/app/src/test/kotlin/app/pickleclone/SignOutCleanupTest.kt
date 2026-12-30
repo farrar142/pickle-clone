@@ -1,17 +1,25 @@
 package app.pickleclone
 
+import android.Manifest
+import android.app.Application
+import android.app.NotificationManager
 import androidx.test.core.app.ApplicationProvider
 import app.pickleclone.protocol.InMemoryOutboxStore
 import app.pickleclone.protocol.OutboxEntry
 import app.pickleclone.protocol.RedeemResponse
 import app.pickleclone.protocol.UserSummary
+import app.pickleclone.push.AppForeground
+import app.pickleclone.push.PickleMessagingService
+import com.google.firebase.messaging.RemoteMessage
 import kotlinx.coroutines.runBlocking
 import okhttp3.mockwebserver.MockResponse
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 class LeftoverApp : SignedInApp() {
@@ -49,6 +57,27 @@ class SignOutCleanupTest {
         app.sessions.signOut()
 
         assertEquals(emptyList<OutboxEntry>(), app.outboxSeen.load())
+    }
+
+    private val data = mapOf("type" to "briefing", "title" to "브리핑")
+
+    private fun shown() = shadowOf(app.getSystemService(NotificationManager::class.java)).allNotifications.size
+
+    private fun push() = Robolectric.buildService(PickleMessagingService::class.java).create().get()
+        .onMessageReceived(RemoteMessage.Builder("app@example.invalid").setData(data).build())
+
+    @Test
+    fun `로그아웃하면 떠 있는 알림을 거두고, 그 뒤에 온 푸시는 버린다`() = runBlocking {
+        shadowOf(app as Application).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
+        AppForeground.reset()
+        push()
+        assertEquals(1, shown())
+
+        app.sessions.signOut()
+        assertEquals(0, shown())
+
+        push()
+        assertEquals(0, shown())
     }
 
     @Test

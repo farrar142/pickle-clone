@@ -99,6 +99,9 @@ open class PickleApp : Application() {
     private fun leaveDevice() {
         pendingKeys.pending = null
         outbox.save(emptyList())
+        NotificationManagerCompat.from(this).cancelAll()
+        // 세션이 끝나는 것이면 이 기기의 푸시 토큰도 버린다. 서버에 로그아웃이 닿지 않아도 옛 토큰으로는 오지 않는다.
+        if (store.load() != null) app.pickleclone.push.Fcm.deleteToken(this)
     }
 
     internal val sessions by lazy {
