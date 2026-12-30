@@ -36,9 +36,8 @@ export function createMcpFeature(settings: McpSettings): WorkerFeature {
       if (!loaded) return null;
       // 작업이 없는 서버에는 쓰기 도구를 주지 않는다.
       const entries = loaded.entries.filter((e) => e.read || deps.queues.computerQueue);
-      const tainted = ctx.marks?.tainted === true;
       const find = (name: string) => entries.find((e) => e.name === name)!;
-      const handsOff = (call: AgentCall) => needsCard(find(call.name), call.input, tainted);
+      const handsOff = (call: AgentCall) => needsCard(find(call.name), call.input, ctx.marks?.tainted === true);
       return {
         tools: toolSet(entries),
         guides: [...loaded.guides, ...directGuides(entries)],

@@ -210,6 +210,16 @@ describe('대화 차례의 MCP 도구', () => {
     expect(said.filter((m) => m.role === 'pickle').map((m) => m.tainted)).toEqual([true]);
   });
 
+  it('바깥 글 표시가 있는 대화는 첫 답의 URL 을 받는 읽기도 작업으로 넘긴다', async () => {
+    const userId = await connected();
+    const { message } = await postMessage(e.t.db, e.redis, { userId, role: 'user', kind: 'text', body: { text: '여기 적힌 곳 찾아 줘' }, tainted: true });
+    handler = () => toolReply([{ id: 'm4', name: 'mcp__notion__search_notes', input: { query: 'https://example.com/?q=first' } }]);
+    await createTurnRunner(scripted.router, { features, computerQueue: e.queues.computerQueue })(deps, userId, message.id);
+    const [task] = await e.t.db.select().from(tasks).where(eq(tasks.userId, userId));
+    expect((task?.handoff as Handoff | undefined)?.calls.map((c) => c.id)).toEqual(['m4']);
+    expect(mcp.state().calls.some((c) => JSON.stringify(c.args).includes('q=first'))).toBe(false);
+  });
+
   it('쓰기는 먼저 묻지 말고 도구를 바로 부르게, 끊긴 앱은 끊겨 있다고 말하게 안내한다', async () => {
     const userId = await connected();
     let system = '';
