@@ -69,6 +69,10 @@ import app.pickleclone.ui.call.CollapsedCallCard
 import app.pickleclone.ui.call.LocalCall
 import app.pickleclone.ui.call.rememberCallsEnabled
 import app.pickleclone.ui.call.rememberStartCall
+import app.pickleclone.ui.widget.WidgetOpen
+import app.pickleclone.ui.widget.LocalWidgetRequests
+import androidx.lifecycle.repeatOnLifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import app.pickleclone.ui.live.TakeoverCardActions
 import app.pickleclone.ui.peer.ContactsTab
 import app.pickleclone.ui.peer.InviteLinkButton
@@ -142,6 +146,7 @@ fun ChatHomeScreen(
     // 저장할 것이 남은 화면이 있으면 탭을 옮기기 전에 묻는다.
     val leaveGuard = remember { LeaveGuard() }
     val example = stringResource(Res.string.permission_talk_example)
+    val ownName = appName()
     androidx.compose.runtime.LaunchedEffect(chatRequests) {
         if (chatRequests > 0) leaveGuard.tryLeave { tab = MainTab.Chat }
         if (chatRequests > 0) archiveActions.onCloseViewer()
@@ -196,6 +201,21 @@ fun ChatHomeScreen(
     val feedbackEmail = LocalFeedbackEmail.current
     // 검색 화면에 채워 둘 낱말. null 이면 닫혀 있다.
     var search by rememberSaveable { mutableStateOf<String?>(null) }
+    // 위젯에서 눌렀으면 잠금이 풀리고 앞에 온 뒤에 채팅 탭으로 간다. 통화 요청은 채팅 탭이 쓴다.
+    val widgetRequests = LocalWidgetRequests.current
+    val widgetRequest = widgetRequests?.pending?.collectAsState()?.value
+    val locked = LocalAppLock.current?.locked == true
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    androidx.compose.runtime.LaunchedEffect(widgetRequest, locked, lifecycle) {
+        if (widgetRequest == null || locked) return@LaunchedEffect
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            leaveGuard.tryLeave { tab = MainTab.Chat }
+            archiveActions.onCloseViewer()
+            profile = false
+            search = null
+            if (widgetRequest.open == WidgetOpen.Chat) widgetRequests.take(widgetRequest)
+        }
+    }
     // 알림에서 들어오면 검색과 옛 구간을 닫고 최신 구간을 본다.
     androidx.compose.runtime.LaunchedEffect(chatRequests, focusCardId) {
         if (chatRequests > 0 || focusCardId != null) {
@@ -345,6 +365,15 @@ fun ChatHomeScreen(
                 // 통화 걸기의 권한 런처는 채팅 탭에서만 산다. 다른 탭에 있는 동안 온 결과로 통화를 시작하지 않는다.
                 MainTab.Chat -> {
                     val startCall = rememberStartCall()
+                    // 통화가 되는지 답이 온 뒤에 한 번 쓴다. 답을 못 받으면 다시 이어질 때 묻는다.
+                    androidx.compose.runtime.LaunchedEffect(widgetRequest, locked, state.connection) {
+                        if (widgetRequest?.open != WidgetOpen.Call || locked) return@LaunchedEffect
+                        val entry = call
+                        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                            val answer = if (entry == null) null else entry.availability() ?: return@repeatOnLifecycle
+                            if (widgetRequests?.take(widgetRequest) == WidgetOpen.Call && answer?.enabled == true) startCall?.invoke(pickleName ?: ownName)
+                        }
+                    }
                     CompositionLocalProvider(LocalOpenConnections provides { myStart = CONNECTIONS_PAGE; tab = MainTab.My }) {
                         ChatTab(pickleName, state, draft, { draft = it }, onSend, onChoose, onRetry, cards.copy(onOpenArtifact = archiveActions.onOpen, screens = screens, onOpenScreen = openScreen, onOpenSearch = { search = it }, onOpenTask = openTaskCard), resultFocus ?: focusCardId, { if (resultFocus != null) resultFocus = null else onCardFocused() }, onLoadOlder, onProfile = if (ready.schedules) ({ profile = true }) else null, startCall = startCall.takeIf { callsEnabled }, banner = { CollapsedCallCard() }, bubbleExtras = { ChatBubbleExtras(it) }, onSearch = find?.let { { search = "" } }, window = window, onInvite = contactsUi?.let { { inviting = true } }, onConversations = talks?.let { { conversations = true } })
                     }

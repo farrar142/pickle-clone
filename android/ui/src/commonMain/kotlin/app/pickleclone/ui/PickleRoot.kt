@@ -23,6 +23,9 @@ import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
+import app.pickleclone.designsystem.LocalPickleLook
+import app.pickleclone.ui.widget.LocalWidgetPin
+import app.pickleclone.ui.widget.LocalWidgetRequests
 import app.pickleclone.call.CallPhase
 import app.pickleclone.call.PhoneCallController
 import app.pickleclone.call.PhonePhase
@@ -67,7 +70,8 @@ fun PickleRoot(controller: AppController, notifier: Notifier, vault: Vault? = nu
             aboveShown = screen is Screen.Chat && ringing,
             above = { if (screen is Screen.Chat && phone != null) CompositionLocalProvider(LocalNotifier provides notifier) { IncomingPhone(controller, phone) } },
         ) {
-            CompositionLocalProvider(LocalAppLock provides lock, LocalFileKind provides { mime, name -> fileKind(mime, name) }) { Screens(controller, notifier, vault, contacts, onLeaveApp, calls, pcs) }
+            SideEffect { lock?.onLeaveLocked = controller.widgetRequests::clear }
+            CompositionLocalProvider(LocalPickleLook provides controller.look.collectAsState().value, LocalWidgetRequests provides controller.widgetRequests, LocalWidgetPin provides controller.widgetPin, LocalAppLock provides lock, LocalFileKind provides { mime, name -> fileKind(mime, name) }) { Screens(controller, notifier, vault, contacts, onLeaveApp, calls, pcs) }
         }
     }
 

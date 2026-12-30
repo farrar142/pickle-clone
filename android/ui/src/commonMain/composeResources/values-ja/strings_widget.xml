@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_title">ホーム画面ウィジェット</string>
+    <string name="widget_add">ホーム画面に追加</string>
+    <string name="widget_manual">この端末ではアプリから追加できません。ホーム画面を長押しして、ウィジェットから追加してください。</string>
+</resources>

@@ -10,7 +10,9 @@ import { connections } from './connect.mjs';
 import { deletionCheck } from './deletion.mjs';
 import { documentsCheck } from './documents.mjs';
 import { emailCheck } from './mail.mjs';
+import { lookCheck } from './look.mjs';
 import { mcpCheck } from './mcp.mjs';
+import { mcpUserCheck } from './mcpUser.mjs';
 import { pcCheck } from './pc.mjs';
 import { peerShareCheck } from './peerShare.mjs';
 import { phoneCheck } from './phone.mjs';
@@ -465,6 +467,8 @@ async function automationsThenTasks() {
     item('19. 문서 네 형식: 만들기·받아서 다시 읽기', () => documentsCheck({ client, api: API, signal, prefix: PREFIX, run })),
     item('20. 대화 되돌리기: 남는 것·거절', () => rewindCheck({ client, api: API, signal, prefix: PREFIX, run })),
     item('21. MCP: 연결·읽기·쓰기 카드·끊기', () => mcpCheck({ client, api: API, signal, prefix: PREFIX, run })),
+    item('23. 피클 모습: 저장·다른 기기·연락처·말로 바꾸기', () => lookCheck({ client, api: API, signal, prefix: PREFIX, run })),
+    item('24. MCP 직접 추가: 카드·기기 승인·읽기 허락·끊기', () => mcpUserCheck({ client, api: API, signal, prefix: PREFIX, run })),
   ]);
 }
 // fps 를 잴 때는 다른 항목의 작업 컴퓨터가 섞이지 않게 직접 조작만 돈다.

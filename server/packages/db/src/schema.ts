@@ -170,6 +170,8 @@ export const pickles = pgTable('pickles', {
   voice: text('voice'),
   /** 말투(명세 16 §9). */
   speechStyle: text('speech_style').$type<'polite' | 'casual'>().notNull().default('polite'),
+  /** 모습(명세 19 §2). null 이면 기본 모습. */
+  look: jsonb('look'),
 }, (t) => [
   check('pickles_autonomy_check', sql`${t.autonomy} IN ('ask_always', 'ask_irreversible', 'ask_when_needed')`),
   check('pickles_speech_style_check', sql`${t.speechStyle} IN ('polite', 'casual')`),
@@ -853,12 +855,48 @@ export const mcpClients = pgTable('mcp_clients', {
   createdAt: createdAt(),
 });
 
+/** 사용자가 더한 MCP 서버(명세 19 §4). `id` 는 `u-` + 8자. */
+export const mcpUserServers = pgTable(
+  'mcp_user_servers',
+  {
+    id: text('id').primaryKey(),
+    userId: userRef('user_id'),
+    name: text('name').notNull(),
+    url: text('url').notNull(),
+    auth: text('auth').$type<'none' | 'device' | 'oauth' | 'token'>(),
+    /** 묻지 않고 쓸 도구: 도구 이름 → 정의 해시. */
+    allowed: jsonb('allowed').$type<Record<string, string>>().notNull().default({}),
+    createdAt: createdAt(),
+  },
+  (t) => [unique('mcp_user_servers_user_url_key').on(t.userId, t.url), check('mcp_user_servers_auth_check', sql`${t.auth} IN ('none', 'device', 'oauth', 'token')`)],
+);
+
+/** 기기 승인을 기다리는 중(명세 19 §4). */
+export const mcpDeviceFlows = pgTable(
+  'mcp_device_flows',
+  {
+    id: id(),
+    userId: userRef('user_id'),
+    serverId: text('server_id').notNull(),
+    actionId: uuid('action_id').references((): AnyPgColumn => pendingActions.id, { onDelete: 'cascade' }),
+    deviceCode: text('device_code').notNull(),
+    userCode: text('user_code').notNull(),
+    verificationUri: text('verification_uri').notNull(),
+    intervalSeconds: integer('interval_seconds').notNull(),
+    /** 다시 물은 횟수. 작업 id 가 흐름 id + 회차다. */
+    round: integer('round').notNull().default(0),
+    oauth: jsonb('oauth').notNull(),
+    expiresAt: ts('expires_at').notNull(),
+  },
+  (t) => [index('mcp_device_flows_user_idx').on(t.userId)],
+);
+
 export const pendingActions = pgTable(
   'pending_actions',
   {
     id: id(),
     userId: userRef('user_id'),
-    kind: text('kind').$type<'connect' | 'calendar_add' | 'calendar_change' | 'calendar_delete' | 'phone_call' | 'automation_offer'>().notNull(),
+    kind: text('kind').$type<'connect' | 'calendar_add' | 'calendar_change' | 'calendar_delete' | 'phone_call' | 'automation_offer' | 'mcp_add'>().notNull(),
     payload: jsonb('payload').notNull(),
     state: text('state').$type<'open' | 'approved' | 'done' | 'failed' | 'dismissed' | 'expired'>().notNull().default('open'),
     version: integer('version').notNull().default(0),
@@ -868,7 +906,7 @@ export const pendingActions = pgTable(
   },
   (t) => [
     index('pending_actions_user_idx').on(t.userId, t.state),
-    check('pending_actions_kind_check', sql`${t.kind} IN ('connect', 'calendar_add', 'calendar_change', 'calendar_delete', 'phone_call', 'automation_offer')`),
+    check('pending_actions_kind_check', sql`${t.kind} IN ('connect', 'calendar_add', 'calendar_change', 'calendar_delete', 'phone_call', 'automation_offer', 'mcp_add')`),
     check('pending_actions_state_check', sql`${t.state} IN ('open', 'approved', 'done', 'failed', 'dismissed', 'expired')`),
   ],
 );

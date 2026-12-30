@@ -84,6 +84,21 @@ class SessionManagerTest {
         assertNull(store.load())
     }
 
+    @Test
+    fun 로그아웃_삭제_갱신_거절은_지운_것을_알린다() = runBlocking {
+        var cleared = 0
+        manager.addOnCleared { cleared++ }
+        server.enqueue(json("""{"error":{"code":"invalid_refresh","message":"x"}}""", 401))
+        manager.refresh("old-access")
+        assertEquals(1, cleared)
+        manager.markDeleted("u1")
+        assertEquals(2, cleared)
+        store.save(StoredSession("a", "r", "u1"))
+        server.enqueue(MockResponse().setResponseCode(204))
+        manager.signOut()
+        assertEquals(3, cleared)
+    }
+
     private fun unwritable() = SessionManager(
         PickleApi(server.url("/").toString()),
         object : SessionStore by store {

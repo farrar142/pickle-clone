@@ -11,11 +11,25 @@ import kotlinx.serialization.json.put
 data class ReplyQuote(val messageId: String, val seq: Long? = null, val text: String, val deleted: Boolean = false)
 
 @Serializable
-data class Features(val documents: Boolean = false, val imageGeneration: Boolean = false, val mediaReading: Boolean = false)
+data class Features(val documents: Boolean = false, val imageGeneration: Boolean = false, val mediaReading: Boolean = false, val pickleLook: Boolean = false, val mcpUserServers: Boolean = false)
 
-/** [status] 는 `none`·`connected`·`reconnect`, [auth] 는 `oauth`·`token`. */
+/** 직접 추가한 서버의 읽기 도구. */
 @Serializable
-data class McpServer(val id: String, val name: String, val auth: String, val status: String)
+data class McpReadTool(val name: String, val title: String, val hash: String, val allowed: Boolean = false)
+
+@Serializable
+data class McpAllowedTool(val name: String, val hash: String)
+
+@Serializable
+private data class McpAllowedBody(val tools: List<McpAllowedTool>)
+
+/** `connected`·`oauth`·`device`·`token` 가운데 하나를 [status] 에 담는다. */
+@Serializable
+data class McpUserConnect(val status: String, val url: String? = null, val userCode: String? = null, val verificationUri: String? = null, val expiresAt: String? = null, val authHost: String? = null)
+
+/** [status] 는 `none`·`connected`·`reconnect`, [auth] 는 `oauth`·`token`·`device`·`none`. */
+@Serializable
+data class McpServer(val id: String, val name: String, val auth: String, val status: String, val user: Boolean = false, val host: String? = null, val description: String? = null, val readTools: List<McpReadTool> = emptyList(), val skippedTools: Int = 0)
 
 @Serializable
 data class McpServers(val servers: List<McpServer> = emptyList())
@@ -54,3 +68,16 @@ suspend fun PickleApi.completeMcp(accessToken: String, ticket: String, appVerifi
 
 suspend fun PickleApi.disconnectMcp(accessToken: String, serverId: String): ApiResult<Unit> =
     delete("v1/mcp/$serverId", accessToken) { }
+
+/** 확인 카드([actionId])에서 고른 서버를 추가한다. */
+suspend fun PickleApi.addUserMcp(accessToken: String, actionId: String, appChallenge: String? = null, token: String? = null): ApiResult<McpUserConnect> {
+    val body = buildJsonObject {
+        put("actionId", actionId)
+        appChallenge?.let { put("appChallenge", it) }
+        token?.let { put("token", it) }
+    }
+    return post("v1/mcp/user-servers", body.toString(), accessToken) { WireJson.decodeFromString<McpUserConnect>(it) }
+}
+
+suspend fun PickleApi.setMcpAllowed(accessToken: String, serverId: String, tools: List<McpAllowedTool>): ApiResult<Unit> =
+    put("v1/mcp/user-servers/$serverId/allowed", WireJson.encodeToString(McpAllowedBody.serializer(), McpAllowedBody(tools)), accessToken) { }

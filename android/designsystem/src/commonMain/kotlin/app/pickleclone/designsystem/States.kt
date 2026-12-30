@@ -16,6 +16,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -281,6 +282,11 @@ fun PickleConfirmDialog(
 /** 피클 그림. 머리·빈 화면·통화가 같은 그림이다. */
 @Composable
 fun PickleDisc(size: Dp, modifier: Modifier = Modifier) {
+    val look = LocalPickleLook.current
+    if (look != null) {
+        Canvas(modifier.size(size)) { drawPickleLook(look) }
+        return
+    }
     Box(modifier.size(size).backgroundShape(PickleTheme.colors.disc, PickleTheme.shapes.pill), Alignment.Center) {
         Image(painterResource(Res.drawable.pickle), contentDescription = null, Modifier.size(size))
     }
