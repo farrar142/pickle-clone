@@ -5,6 +5,7 @@
     <string name="notify_all_off">Turn off</string>
     <string name="report_bad_answer">Strange answer</string>
     <string name="report_kind">Type</string>
+    <string name="report_kind_needed">Choose a type</string>
     <string name="report_kind_chat">Chat</string>
     <string name="report_kind_voice">Voice and avatar</string>
     <string name="report_kind_apps">Connected apps</string>

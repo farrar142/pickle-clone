@@ -5,6 +5,7 @@
     <string name="notify_all_off">オフにする</string>
     <string name="report_bad_answer">回答がおかしい</string>
     <string name="report_kind">種類</string>
+    <string name="report_kind_needed">種類を選んでください</string>
     <string name="report_kind_chat">チャット</string>
     <string name="report_kind_voice">音声・アバター</string>
     <string name="report_kind_apps">連携アプリ</string>

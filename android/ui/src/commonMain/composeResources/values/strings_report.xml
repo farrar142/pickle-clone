@@ -5,6 +5,7 @@
     <string name="notify_all_off">끄기</string>
     <string name="report_bad_answer">답이 이상함</string>
     <string name="report_kind">종류</string>
+    <string name="report_kind_needed">종류를 골라 주세요</string>
     <string name="report_kind_chat">채팅</string>
     <string name="report_kind_voice">음성·아바타</string>
     <string name="report_kind_apps">연결된 앱</string>

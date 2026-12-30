@@ -1,5 +1,9 @@
 package app.pickleclone.ui.basics
 
+import app.pickleclone.ui.resources.report_kind_needed
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -95,6 +99,10 @@ internal fun ReportScreen(messageText: String? = null) {
         EmptyView(stringResource(Res.string.report_sent))
         return
     }
+    // 적는 글이 늘면 치는 줄까지 민다.
+    val typing = remember { BringIntoViewRequester() }
+    var focused by remember { mutableStateOf(false) }
+    LaunchedEffect(body) { if (focused) typing.bringIntoView() }
     Column(Modifier.fillMaxSize().imePadding()) {
     // 보내기는 키보드 위에 남고, 적는 것만 민다.
     Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())) {
@@ -107,7 +115,7 @@ internal fun ReportScreen(messageText: String? = null) {
             )
         }
         Column(Modifier.fillMaxWidth().padding(PickleTheme.spacing.screenHorizontal), verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.md)) {
-            PickleField(body, { body = it.take(BODY_MAX) }, stringResource(Res.string.report_body), help = stringResource(Res.string.report_body_help), singleLine = false)
+            PickleField(body, { body = it.take(BODY_MAX) }, stringResource(Res.string.report_body), help = stringResource(Res.string.report_body_help), singleLine = false, modifier = Modifier.bringIntoViewRequester(typing).onFocusChanged { focused = it.hasFocus })
             if (messageText != null) {
                 Text(messageText, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 CheckRow(stringResource(Res.string.report_attach), attach) { attach = it }
@@ -116,6 +124,7 @@ internal fun ReportScreen(messageText: String? = null) {
         }
     }
         Column(Modifier.fillMaxWidth().padding(horizontal = PickleTheme.spacing.screenHorizontal, vertical = PickleTheme.spacing.sm), verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.sm)) {
+            if (kind == null) Text(stringResource(Res.string.report_kind_needed), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             failure?.let { ErrorBox(stringResource(if (it == 429) Res.string.report_limit else Res.string.report_failed)) }
             PickleButton(
                 stringResource(Res.string.report_send),
