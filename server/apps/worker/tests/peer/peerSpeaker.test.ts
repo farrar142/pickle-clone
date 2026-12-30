@@ -1,6 +1,6 @@
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { contacts, facts, messages, neverItems, peerMessages, peerQuestions, pickles, users } from '@pickle/db';
+import { connections, contacts, facts, memories, memorySources, messages, neverItems, peerMessages, peerQuestions, pickles, users } from '@pickle/db';
 import { answerQuestion, beginTurn, commitTurn, openErrand, type PeerDeps } from '@pickle/events';
 import { BLOCKED_QUESTION, createSpeaker, WITHHELD_NOTICE } from '@pickle/core/peer/speaker.js';
 import { scriptedRouter, textReply, toolReply, type Prompt } from '../computerHelpers.js';
@@ -65,6 +65,56 @@ describe('말하는 쪽', () => {
     expect(s.seen[1]!.json).toContain('[상대 피클] 저녁 되세요?');
     expect(s.seen[1]!.json).not.toContain('[주인의 부탁]');
     expect((await e.t.db.select().from(peerMessages).where(eq(peerMessages.errandId, id))).length).toBe(2);
+  });
+
+  it('연결에서 안 것은 「공개 범위에 따라」인 연결의 확인·분류된 기억만 단계대로 들어간다', async () => {
+    const { b, id } = await errand();
+    await e.t.db.update(contacts).set({ level: 'all' }).where(eq(contacts.userId, b));
+    await e.t.db.insert(neverItems).values({ userId: b, text: '보라색 우산' });
+    const connect = async (peerShare?: 'by_level', status: 'connected' | 'disconnecting' = 'connected') => {
+      const [c] = await e.t.db
+        .insert(connections)
+        .values({ userId: b, provider: 'google', accountEmail: 'a@example.test', accountKey: crypto.randomUUID(), status, ...(peerShare ? { peerShare } : {}) })
+        .returning({ id: connections.id });
+      return c!.id;
+    };
+    const [never, open, closing] = [await connect(), await connect('by_level'), await connect('by_level', 'disconnecting')];
+    let n = 0;
+    const remember = async (text: string, over: Partial<typeof memories.$inferInsert> = {}) => {
+      const [m] = await e.t.db
+        .insert(memories)
+        .values({ userId: b, kind: 'interest', source: 'gmail', text, textHash: `${b}-${n++}`, category: 'general', connectionId: open, confirmedAt: now, ...over })
+        .returning({ id: memories.id });
+      return m!.id;
+    };
+    await remember('열린 기억');
+    await remember('기본 연결 기억', { connectionId: never });
+    await remember('끊는 중 기억', { connectionId: closing });
+    await remember('확인 전 기억', { confirmedAt: null });
+    await remember('분류 없는 기억', { category: null });
+    await remember('모르는 분류 기억', { category: 'secret' });
+    await remember('연결 없는 기억', { connectionId: null });
+    await remember('지운 기억', { deletedAt: now });
+    await remember('지난 기억', { expiresAt: new Date(now.getTime() - 1) });
+    await remember('보라색 우산 기억');
+    const both = await remember('두 곳에서 본 기억');
+    await e.t.db.insert(memorySources).values([{ memoryId: both, connectionId: open }, { memoryId: both, connectionId: never }]);
+
+    const s = speaker(() => reply('되세요?'));
+    // 첫 차례의 말하는 쪽은 요청자다. 기억의 주인이 말하는 차례로 넘긴다.
+    await turn(id, s);
+    s.seen.length = 0;
+    await s.speaker.speak((await beginTurn(deps, id))!, now);
+    const system = s.seen[0]!.system;
+    expect(system).toContain('「열린 기억」');
+    for (const hidden of ['기본 연결', '끊는 중', '확인 전', '분류 없는', '모르는 분류', '연결 없는', '지운', '지난', '보라색', '두 곳']) expect(system).not.toContain(hidden);
+
+    // 건강·돈·관계처럼 좁은 분류는 가까운 사이에도 가지 않는다.
+    await e.t.db.update(memories).set({ category: 'health' }).where(eq(memories.userId, b));
+    await e.t.db.update(contacts).set({ level: 'close' }).where(eq(contacts.userId, b));
+    s.seen.length = 0;
+    await s.speaker.speak((await beginTurn(deps, id))!, now);
+    expect(s.seen[0]!.system).not.toContain('열린 기억');
   });
 
   it('막히면 한 번 다시 만들고, 또 막히면 주인에게 묻는다', async () => {

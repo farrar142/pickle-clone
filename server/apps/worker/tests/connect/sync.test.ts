@@ -2,14 +2,14 @@
 import { createHash } from 'node:crypto';
 import { and, asc, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { connectFlows, connections, contacts, memories, messages, pickles, syncJobs, users, vaultKeys } from '@pickle/db';
+import { connectFlows, connections, contacts, memories, memorySources, messages, pickles, syncJobs, users, vaultKeys } from '@pickle/db';
 import { beginTurn, openErrand, postMessage, type PeerDeps } from '@pickle/events';
 import { loadConnectSettings } from '@pickle/protocol';
 import { FakeSecretVault } from '@pickle/vault/testing';
 import { startDevGoogle } from '../../../api/src/dev/devGoogle/index.js';
 import { memoriesFrom } from '../../../api/src/dev/devLlmSync.js';
 import { linkFeature } from '@pickle/core/automation/link.js';
-import { MEMORY_MAX, mergeMemories } from '../../src/connect/memory.js';
+import { MEMORY_MAX, mergeMemories, parseCandidates, textHash } from '../../src/connect/memory.js';
 import { runSync, saveBatch, syncFeature, SYNC_SYSTEM } from '../../src/connect/sync.js';
 import type { FeatureDeps, Features } from '@pickle/core/base/feature.js';
 import { createSpeaker } from '@pickle/core/peer/speaker.js';
@@ -223,6 +223,36 @@ describe('뒤늦게 허락한 몫', () => {
 });
 
 describe('기억', () => {
+  it('뽑을 때 분류를 매기고 본 연결을 모두 남긴다. 분류 없는 옛 줄은 다시 봐도 그대로다', async () => {
+    const { userId, connectionId } = await connected();
+    const [other] = await e.t.db.insert(connections).values({ userId, provider: 'naver', accountEmail: 'o@example.test', accountKey: `other-${userId}` }).returning({ id: connections.id });
+    const merge = (from: string, text: string, category: string | null, o: { shown?: string[]; same?: number } = {}) =>
+      e.t.db.transaction((tx) =>
+        mergeMemories(tx, { userId, connectionId: from, source: 'gmail', shown: o.shown ?? [], now: clock, candidates: parseCandidates({ memories: [{ kind: 'interest', text, category, same: o.same }] }, clock)! }),
+      );
+    const row = async (text: string) => (await known(userId)).find((m) => m.text === text)!;
+    const sources = async (id: string) => (await e.t.db.select().from(memorySources).where(eq(memorySources.memoryId, id))).map((r) => r.connectionId).sort();
+
+    await e.t.db.insert(memories).values({ userId, kind: 'interest', source: 'gmail', text: '옛 줄', textHash: textHash('옛 줄'), connectionId: other!.id });
+    await merge(connectionId, '옛 줄', 'general');
+    expect((await row('옛 줄')).category).toBeNull();
+    expect(await sources((await row('옛 줄')).id)).toEqual([connectionId, other!.id].sort());
+
+    await merge(connectionId, '등산을 좋아함', 'hobby');
+    await merge(connectionId, '없는 분류', 'secret');
+    expect((await row('등산을 좋아함')).category).toBe('hobby');
+    expect((await row('없는 분류')).category).toBeNull();
+    // 다시 볼 때는 더 좁은 분류를 따른다.
+    await merge(other!.id, '등산을 좋아함', 'health');
+    await merge(connectionId, '등산을 좋아함', 'general');
+    expect((await row('등산을 좋아함')).category).toBe('health');
+
+    const target = (await row('등산을 좋아함')).id;
+    await merge(connectionId, '주말마다 등산을 함', 'hobby', { shown: [target], same: 1 });
+    expect(await sources((await row('주말마다 등산을 함')).id)).toEqual([connectionId, other!.id].sort());
+    expect((await row('주말마다 등산을 함')).category).toBe('health');
+  });
+
   it('지운 글은 다시 뽑지 않고, 합쳐 글이 바뀌면 다시 확인 전이며, 100개를 넘으면 오래된 확인 전부터 지운다', async () => {
     const { userId, connectionId } = await connected();
     const merge = (texts: string[], o: { shown?: string[]; same?: number; at?: number } = {}) =>
