@@ -163,6 +163,30 @@ describe('add_event', () => {
     clock = new Date('2026-12-23T03:00:00Z');
   });
 
+  it('닫힌 지 30일이 지난 카드의 값은 비우고 행은 남긴다', async () => {
+    const userId = await connected();
+    await say(userId);
+    const actionId = await approve(userId);
+    await run(userId, actionId);
+    const open = await connected();
+    await say(open);
+    const start = clock;
+    try {
+      clock = new Date(start.getTime() + 30 * 24 * 3600_000);
+      await addEventFeature.sweep!(deps);
+      expect((await actions(userId))[0]!.payload).not.toEqual({});
+      clock = new Date(start.getTime() + 31 * 24 * 3600_000 + 1);
+      await addEventFeature.sweep!(deps);
+      const [done] = await actions(userId);
+      expect([done!.state, done!.payload]).toEqual(['done', {}]);
+      // 시간이 지나 닫은 것도 비운다.
+      const [expired] = await actions(open);
+      expect([expired!.state, expired!.payload]).toEqual(['expired', {}]);
+    } finally {
+      clock = start;
+    }
+  });
+
   it('승인한 뒤 끊기와 겹치면 넣지 않고 값을 지운다', async () => {
     const userId = await connected();
     await say(userId);

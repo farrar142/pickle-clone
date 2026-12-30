@@ -4,7 +4,7 @@ import type { ModelMessage } from 'ai';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { toolResultMessage } from '@pickle/agent';
 import { artifacts, messages, tasks, users } from '@pickle/db';
-import { postMessage } from '@pickle/events';
+import { deleteArtifact, postMessage } from '@pickle/events';
 import { loadConnectSettings } from '@pickle/protocol';
 import { MemoryStore } from '@pickle/storage';
 import { loadChatTools, loadTaskTools, type FeatureDeps, type Features } from '@pickle/core/base/feature.js';
@@ -137,6 +137,35 @@ describe('문서 도구', () => {
     await e.t.db.update(tasks).set({ tainted: false, pcRead: false }).where(eq(tasks.id, taskId));
     await tools.run(append);
     expect((await rows(userId))[0]).toMatchObject({ tainted: true, pcRead: true });
+  });
+
+  it('지운 문서는 내용도 비우고, 최근 문서·읽기·고치기·이어 붙이기에 나오지 않는다', async () => {
+    const userId = await newSettingUser(e);
+    const tools = await loadTaskTools(features, { userId, taskId: await newTask(userId) });
+    await tools.run(MAKE);
+    const [row] = await rows(userId);
+    expect(await deleteArtifact({ db: e.t.db, redis: e.redis, store }, userId, row!.id, new Date())).toBe(true);
+    expect((await rows(userId))[0]!.document).toBeNull();
+
+    const chat = await loadChatTools(features, { userId, messageId: crypto.randomUUID(), userText: '' });
+    expect(chat.guides.join('\n')).not.toContain(row!.id);
+    expect(await tools.run({ id: 'r', name: 'read_document', input: { id: row!.id } })).toMatchObject({ ok: false });
+    expect(await tools.run({ id: 'a', name: 'append_document', input: { id: row!.id, content: CONTENT } })).toMatchObject({ ok: false });
+  });
+
+  it('이어 붙이는 사이에 지운 문서는 내용도 객체도 되살리지 않는다', async () => {
+    const userId = await newSettingUser(e);
+    const taskId = await newTask(userId);
+    await (await loadTaskTools(features, { userId, taskId })).run(MAKE);
+    const [row] = await rows(userId);
+    const deleting = (async (_: unknown, init?: RequestInit) => {
+      await deleteArtifact({ db: e.t.db, redis: e.redis, store }, userId, row!.id, new Date());
+      return new Response(String(init!.body));
+    }) as typeof fetch;
+    const tools = await loadTaskTools({ list: [documentFeatureOf(ENV, deleting)], deps }, { userId, taskId });
+    expect(await tools.run({ id: 'a', name: 'append_document', input: { id: row!.id, content: CONTENT } })).toMatchObject({ ok: false });
+    expect((await rows(userId))[0]!.document).toBeNull();
+    expect(await store.get(row!.objectKey)).toBeFalsy();
   });
 
   it('대화에는 표시 있는 문서의 이름을 싣지 않고 표시도 붙이지 않는다. 읽으면 작업에 붙는다', async () => {

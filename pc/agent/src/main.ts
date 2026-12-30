@@ -47,6 +47,7 @@ const hostFiles = (config = newBridgeConfig()) => ({ config, ...writeHostFiles({
 /** 등록 하나로 일한다. 확장 팝업에 상태를 보이고 거기서 누른 것을 따른다. */
 async function work(config: Config, places: PolicyPlaces, bridge: Bridge, signal: AbortSignal): Promise<void> {
   let online = false;
+  let outdated = false;
   let running = false;
   let update = (): void => {};
   let pages: BrowserExecutor | undefined;
@@ -91,7 +92,7 @@ async function work(config: Config, places: PolicyPlaces, bridge: Bridge, signal
   update = bindPopup(bridge, runtime, {
     status: () => {
       const shown = screenPopup.popup();
-      return { pcName: config.name, displayName: config.displayName, online, running, userTabs: true, version, ...(shown ? { screen: shown } : {}) };
+      return { pcName: config.name, displayName: config.displayName, online, outdated, running, userTabs: true, version, ...(shown ? { screen: shown } : {}) };
     },
     saveFixed: (level) => saveLowered(dir, level),
     disconnect: () => forgetConfig(dir),
@@ -106,8 +107,9 @@ async function work(config: Config, places: PolicyPlaces, bridge: Bridge, signal
     screen,
     version,
     signal,
-    onOnline: (value) => {
+    onOnline: (value, old = false) => {
       online = value;
+      outdated = old;
       // 서버와 끊기면 내 탭에 붙어 있지 않는다.
       if (!value) void pages?.release();
       update();

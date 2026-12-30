@@ -30,8 +30,8 @@ export interface ServeOptions {
   screen?: PcScreenHost;
   version: string;
   signal: AbortSignal;
-  /** 서버에 붙거나 끊기면. */
-  onOnline?: (online: boolean) => void;
+  /** 서버에 붙거나 끊기면. `outdated` 는 낮은 버전이라 끊겼을 때다. */
+  onOnline?: (online: boolean, outdated?: boolean) => void;
   connect?: typeof connectPc;
   wait?: (ms: number, signal: AbortSignal) => Promise<unknown>;
 }
@@ -62,7 +62,7 @@ export async function serve({ dir, config, runtime, screen, version, signal, onO
       onOnline?.(true);
     }
     const { code, revoked } = await link.closed;
-    onOnline?.(false);
+    onOnline?.(false, code === CLOSE.upgradeRequired);
     signal.removeEventListener('abort', stop);
     if (revoked) {
       runtime.cancelAll();

@@ -93,6 +93,13 @@ describe('접속', () => {
     expect(loadConfig(dir)).toBeNull();
   });
 
+  it('서버가 낮은 버전이라고 끊으면 알리고, 다시 붙으면 거둔다', async () => {
+    const seen: [boolean, boolean][] = [];
+    const links = [link(4426), link(4401, true)];
+    await serve({ dir: folder(), config: config(), runtime, version: '0.1.0', signal: new AbortController().signal, connect: () => links.shift()!, wait: async () => {}, onOnline: (online, outdated) => void seen.push([online, outdated ?? false]) });
+    expect(seen).toEqual([[true, false], [false, true], [true, false], [false, false]]);
+  });
+
   it('앱에서 끊거나 등록을 놓으면 돌던 일을 멈추고, 통신이 끊긴 것만으로는 멈추지 않는다', async () => {
     const cancelAll = vi.fn();
     const serving = (links: PcLink[], signal = new AbortController().signal, wait = async (): Promise<void> => {}) =>

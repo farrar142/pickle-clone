@@ -19,7 +19,8 @@ import { LauncherComputer, launcherWorkspace } from './computer/launcherComputer
 import { createSpeaker } from '@pickle/core/peer/speaker.js';
 import { sweepLoginStates } from './computer/loginState.js';
 import { createPush } from '@pickle/core/notify/push.js';
-import { closeOrphanCodeWaits, closeOrphanTakeovers, closeStaleTasks, recoverInterruptedTasks, requeueResumes, sweepOrphanComputers } from './run/recovery.js';
+import { requeueTurns } from '@pickle/core/chat/chat.js';
+import { closeOrphanCodeWaits, closeOrphanTakeovers, closeStaleTasks, recoverInterruptedTasks, requeueQueuedTasks, requeueResumes, sweepOrphanComputers } from './run/recovery.js';
 import { loadWorkerConfig } from '@pickle/core/base/config.js';
 import { silenceTracing } from './run/graph/run.js';
 import { isPcUser } from './pc/pc.js';
@@ -143,6 +144,12 @@ sweeper?.unref();
 // 답은 확정됐는데 재개 job 이 없는 작업은 다시 줄 세운다.
 const requeue = () => void requeueResumes({ db: handle.db, queue: queues.computerQueue }).catch((e) => console.error('[worker] 재개 다시 넣기 실패', e));
 requeue();
+// job 을 잃은 대기 작업도 다시 줄 세운다.
+const requeueTasks = () => void requeueQueuedTasks({ db: handle.db, queue: queues.computerQueue }).catch((e) => console.error('[worker] 대기 작업 다시 넣기 실패', e));
+requeueTasks();
+// 저장만 되고 차례가 들어가지 못한 말도 다시 줄 세운다.
+const requeueChat = () => void requeueTurns({ db: handle.db, redis, queue: queues.chatQueue }).catch((e) => console.error('[worker] 대화 차례 다시 넣기 실패', e));
+requeueChat();
 // 인증번호를 기다리던 worker 가 죽었으면 그 카드를 닫고 작업을 잇는다(죽은 worker 의 잠금이 풀린 뒤에 잡힌다).
 const codeLock = computerUserLock(redis);
 const closeCodes = () => void closeOrphanCodeWaits({ db: handle.db, redis, lock: codeLock, queue: queues.computerQueue }).catch((e) => console.error('[worker] 인증번호 대기 정리 실패', e));
@@ -153,6 +160,8 @@ closeTakeovers();
 // 작업이 끝났는데 남은 맡긴 값(작업 밖에서 닫힌 것·지우기 실패)은 같은 간격으로 거둔다.
 const requeuer = setInterval(() => {
   requeue();
+  requeueTasks();
+  requeueChat();
   closeCodes();
   closeTakeovers();
   void workers.sweepPc().catch((e) => console.error('[worker] PC 정리 실패', e));

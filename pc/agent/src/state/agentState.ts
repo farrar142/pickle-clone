@@ -90,8 +90,15 @@ export class AgentState {
     for (const key of this.taintKeys(path, content)) this.write('tainted', key, true);
   }
 
+  /** 저장 대화상자가 적은 경로. 확장자가 없으면 프로그램이 붙일 확장자를 몰라 이름이 같은 파일을 모두 본다. */
+  recordSaved(path: string): void {
+    this.recordTainted(path, Buffer.alloc(0));
+    if (!win32.extname(path)) this.write('tainted', `name:${path.toLowerCase()}`, true);
+  }
+
   isTainted(path: string, content: Buffer): boolean {
-    return this.taintKeys(path, content).some((key) => this.read('tainted', key) === true) || this.inTaintedTree(path);
+    const keys = [...this.taintKeys(path, content), `name:${path.slice(0, path.length - win32.extname(path).length).toLowerCase()}`];
+    return keys.some((key) => this.read('tainted', key) === true) || this.inTaintedTree(path);
   }
 
   /**

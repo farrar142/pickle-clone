@@ -1,4 +1,4 @@
-import { and, eq, inArray, isNull, lt, max, sql, gt } from 'drizzle-orm';
+import { and, eq, exists, inArray, isNull, lt, max, sql, gt } from 'drizzle-orm';
 import type { Redis } from 'ioredis';
 import type { Launcher } from '@pickle/computer';
 import { cards, permissionRequests, tasks, TAKEOVER_LOST_ERROR, type Db, automations } from '@pickle/db';
@@ -48,6 +48,35 @@ export async function closeStaleTasks(deps: { db: Db; redis: Redis; now?: () => 
     await announceFailed(db, redis, { userId: t.userId, taskId: t.id, code: 'interrupted', finishedAt });
   }
   return interrupted;
+}
+
+/** 이만큼 대기 중이면 job 이 있는지 다시 넣어 본다. */
+export const TASK_REQUEUE_MS = 5 * 60_000;
+/** 이보다 오래된 작업은 사용자가 더 기다리지 않는 일이라 뒤늦게 시작하지 않는다. */
+const TASK_REQUEUE_UNTIL_MS = 24 * 60 * 60_000;
+
+/**
+ * 대기 중인 작업을 다시 줄 세운다. jobId 가 같아 이미 줄 서 있으면 겹치지 않고, 실행은 `queued` 를 벗어난 한 job 만 한다.
+ * 예약 실행의 작업은 [sweepTaskRuns] 가 본다.
+ */
+export async function requeueQueuedTasks(deps: { db: Db; queue: { enqueue(taskId: string, userId: string): Promise<void> }; now?: () => Date }): Promise<string[]> {
+  const now = deps.now?.() ?? new Date();
+  const rows = await deps.db
+    .update(tasks)
+    .set({ heartbeatAt: now })
+    .where(
+      and(
+        eq(tasks.status, 'queued'),
+        isNull(tasks.scheduleRunId),
+        gt(tasks.queuedAt, new Date(now.getTime() - TASK_REQUEUE_UNTIL_MS)),
+        lt(sql`coalesce(${tasks.heartbeatAt}, ${tasks.queuedAt})`, new Date(now.getTime() - TASK_REQUEUE_MS).toISOString()),
+        // 카드를 만들기 전에 끊긴 작업은 돌릴 수 없다.
+        exists(deps.db.select({ id: cards.id }).from(cards).where(and(eq(cards.taskId, tasks.id), isNull(cards.requestId)))),
+      ),
+    )
+    .returning({ id: tasks.id, userId: tasks.userId });
+  for (const t of rows) await deps.queue.enqueue(t.id, t.userId);
+  return rows.map((t) => t.id);
 }
 
 /**

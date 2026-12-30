@@ -37,6 +37,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.error
@@ -158,6 +163,8 @@ fun ChatTab(
                     uploaded = tray?.canSend != false,
                     leading = { if (attachments != null && tray != null) AttachButton(attachments, tray) },
                     dictation = dictation,
+                    // 낮은 화면(가로 + 키보드)에서는 두 줄까지만 늘고 그 안에서 민다.
+                    maxLines = if (low) 2 else COMPOSER_MAX_LINES,
                 ) { onSend(it) }
             }
         }
@@ -274,6 +281,11 @@ private fun ChoiceCardView(choice: app.pickleclone.protocol.ChoiceCard, onPick: 
     }
 }
 
+private const val COMPOSER_MAX_LINES = 6
+
+/** 입력칸(둥근 테두리) 자리. 시험이 크기를 잰다. */
+const val COMPOSER_TAG = "composer"
+
 /** [blocked] 면 칸을 오류로 보이고 보내기를 끈다. */
 @Composable
 private fun InputBar(
@@ -288,6 +300,7 @@ private fun InputBar(
     uploaded: Boolean,
     leading: @Composable () -> Unit,
     dictation: DictationInput?,
+    maxLines: Int,
     onSend: (String) -> Unit,
 ) {
     val hint = stringResource(Res.string.chat_input_hint)
@@ -296,52 +309,103 @@ private fun InputBar(
     val enabled = !blocked && uploaded && (call != null || attached || text.isNotBlank())
     val label = stringResource(if (call != null) Res.string.call_start else Res.string.chat_send)
     val scheme = MaterialTheme.colorScheme
-    Row(
-        Modifier
+    val style = MaterialTheme.typography.bodyMedium.copy(color = scheme.onSurface)
+    val shape = PickleTheme.shapes.composer
+    ComposerLayout(
+        value = dictation?.field?.text ?: text,
+        style = style,
+        modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = PickleTheme.spacing.screenHorizontal, vertical = PickleTheme.spacing.sm),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(PickleTheme.spacing.sm),
-    ) {
-        leading()
-        Box(
-            Modifier
-                .weight(1f)
-                .heightIn(min = PickleTheme.sizes.inputBarHeight)
-                .background(PickleTheme.colors.surfaceRaised, PickleTheme.shapes.pill)
-                .border(if (blocked) PickleTheme.sizes.askBorder else PickleTheme.sizes.divider, if (blocked) scheme.error else scheme.outline, PickleTheme.shapes.pill)
-                // 큰 글씨는 두 줄이 되어 테두리에 붙으므로 위아래를 넓힌다.
-                .padding(horizontal = PickleTheme.spacing.xl, vertical = if (isLargeText()) PickleTheme.spacing.md else PickleTheme.spacing.xs),
-            contentAlignment = Alignment.CenterStart,
-        ) {
-            if (text.isEmpty()) Text(hint, style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
-            val field = Modifier.fillMaxWidth().onFocusChanged { onFocus(it.isFocused) }.semantics {
-                contentDescription = hint
-                if (blocked) error(hint)
-            }
-            val style = MaterialTheme.typography.bodyMedium.copy(color = scheme.onSurface)
-            // 받아쓰기가 있으면 커서 자리를 알아야 한다.
-            if (dictation != null) {
-                BasicTextField(dictation.field, dictation.onField, field, textStyle = style, cursorBrush = SolidColor(scheme.primary), maxLines = 4)
-            } else {
-                BasicTextField(text, onText, field, textStyle = style, cursorBrush = SolidColor(scheme.primary), maxLines = 4)
-            }
-        }
-        dictation?.mic?.invoke()
-        Box(
-            Modifier
-                .size(PickleTheme.sizes.inputBarHeight)
-                .background(if (enabled) scheme.primary else scheme.surfaceContainer, PickleTheme.shapes.pill)
-                .clickable(enabled = enabled, role = Role.Button) {
-                    if (call != null) call() else {
-                        onSend(text)
-                        onText("")
-                    }
+            .padding(horizontal = PickleTheme.spacing.screenHorizontal, vertical = PickleTheme.spacing.sm)
+            .testTag(COMPOSER_TAG)
+            .background(PickleTheme.colors.surfaceRaised, shape)
+            .border(if (blocked) PickleTheme.sizes.askBorder else PickleTheme.sizes.divider, if (blocked) scheme.error else scheme.outline, shape),
+        leading = leading,
+        field = {
+            Box(contentAlignment = Alignment.CenterStart) {
+                if (text.isEmpty()) Text(hint, style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
+                val field = Modifier.fillMaxWidth().onFocusChanged { onFocus(it.isFocused) }.semantics {
+                    contentDescription = hint
+                    if (blocked) error(hint)
                 }
-                .semantics { contentDescription = label },
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(painterResource(if (call != null) PickleIcons.Call else PickleIcons.Send), contentDescription = null, modifier = Modifier.size(PickleTheme.sizes.icon), tint = if (enabled) scheme.onPrimary else PickleTheme.colors.textOff)
+                // 받아쓰기가 있으면 커서 자리를 알아야 한다.
+                if (dictation != null) {
+                    BasicTextField(dictation.field, dictation.onField, field, textStyle = style, cursorBrush = SolidColor(scheme.primary), maxLines = maxLines)
+                } else {
+                    BasicTextField(text, onText, field, textStyle = style, cursorBrush = SolidColor(scheme.primary), maxLines = maxLines)
+                }
+            }
+        },
+        trailing = {
+            dictation?.mic?.invoke()
+            Box(
+                Modifier
+                    .size(PickleTheme.sizes.touchTarget)
+                    .clickable(enabled = enabled, role = Role.Button) {
+                        if (call != null) call() else {
+                            onSend(text)
+                            onText("")
+                        }
+                    }
+                    .semantics { contentDescription = label },
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(
+                    Modifier.size(PickleTheme.sizes.composerDisc).background(if (enabled) scheme.primary else scheme.surfaceContainer, PickleTheme.shapes.pill),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(painterResource(if (call != null) PickleIcons.Call else PickleIcons.Send), contentDescription = null, modifier = Modifier.size(PickleTheme.sizes.iconMd), tint = if (enabled) scheme.onPrimary else PickleTheme.colors.textOff)
+                }
+            }
+        },
+    )
+}
+
+/**
+ * 채팅 입력칸의 배치. 글이 한 줄 배치의 글 폭에 들어가면 「앞 · 글 · 뒤」가 한 줄이고, 아니면 글이 위에서 칸 폭을 쓰고 버튼은 아래 줄이다.
+ * 판정은 늘 한 줄 배치의 폭으로 해, 경계 길이에서 두 배치를 오가지 않는다. 자리만 옮기므로 글칸의 초점·커서·조합 중인 글자가 남는다.
+ */
+@Composable
+private fun ComposerLayout(
+    value: String,
+    style: TextStyle,
+    modifier: Modifier,
+    leading: @Composable () -> Unit,
+    field: @Composable () -> Unit,
+    trailing: @Composable () -> Unit,
+) {
+    val measurer = rememberTextMeasurer()
+    val side = PickleTheme.spacing.lg
+    val top = PickleTheme.spacing.md
+    // 큰 글씨는 안내 글이 두 줄이 될 수 있어 위아래를 넓힌다.
+    val inset = if (isLargeText()) PickleTheme.spacing.md else PickleTheme.spacing.xs
+    val row = PickleTheme.sizes.inputBarHeight
+    // 커서가 글 끝에 설 자리.
+    val caret = PickleTheme.spacing.xs
+    Layout(listOf(leading, field, trailing), modifier) { (leads, fields, trails), constraints ->
+        val before = leads.map { it.measure(Constraints()) }
+        val after = trails.map { it.measure(Constraints()) }
+        val width = constraints.maxWidth
+        val start = before.sumOf { it.width }.takeIf { it > 0 } ?: side.roundToPx()
+        val end = after.sumOf { it.width }
+        val narrow = (width - start - end).coerceAtLeast(0)
+        val wrapped = '\n' in value || measurer.measure(value, style, softWrap = false).size.width > narrow - caret.roundToPx()
+        val body = fields.single().measure(Constraints.fixedWidth(if (wrapped) (width - side.roundToPx() * 2).coerceAtLeast(0) else narrow))
+        val height = if (wrapped) top.roundToPx() + body.height + row.roundToPx() else maxOf(row.roundToPx(), body.height + inset.roundToPx() * 2)
+        layout(width, height) {
+            body.place(if (wrapped) side.roundToPx() else start, if (wrapped) top.roundToPx() else (height - body.height) / 2)
+            // 버튼은 바닥에 붙는다.
+            fun bottom(item: Int) = height - (row.roundToPx() + item) / 2
+            var x = 0
+            for (p in before) {
+                p.place(x, bottom(p.height))
+                x += p.width
+            }
+            x = width - end
+            for (p in after) {
+                p.place(x, bottom(p.height))
+                x += p.width
+            }
         }
     }
 }

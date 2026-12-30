@@ -5,7 +5,7 @@ import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 import type { PcAsk, PcCall, PcInput, PcResult, PcToolName } from '@pickle/pc-protocol';
 import { PcRuntime, type Journal } from '@pickle/pc-protocol/agent';
 import { FakePhone } from '@pickle/pc-protocol/testing';
-import { AppGrants, createJudge, FakeScreen, ScreenService, ScreenSettings, TypedMemory, type FakeWindow, type ScreenElement } from '../src/index.js';
+import { AgentState, AppGrants, createJudge, FakeScreen, ScreenService, ScreenSettings, TypedMemory, type FakeWindow, type ScreenElement } from '../src/index.js';
 
 const root = mkdtempSync(join(tmpdir(), 'pickle-screen-'));
 afterAll(() => rmSync(root, { recursive: true, force: true }));
@@ -20,13 +20,15 @@ const chat = (): FakeWindow => ({
 function pc(now?: () => number) {
   const dir = mkdtempSync(join(root, 'pc-'));
   const screen = new FakeScreen([chat()]);
-  const places = { pickle: 'C:\\Users\\a\\피클' } as never;
-  const service = new ScreenService({ screen, grants: new AppGrants(dir), typed: new TypedMemory(dir), settings: new ScreenSettings(dir), places, lookup: {} as never, ...(now ? { now } : {}) });
+  const places = { home: 'C:\\Users\\a', pickle: 'C:\\Users\\a\\피클', program: 'C:\\Users\\a\\AppData\\Local\\Pickle' };
+  const lookup = async (path: string) => ({ kind: 'facts' as const, facts: { real: path, kind: 'missing' as const, links: 1 } });
+  const state = new AgentState(dir);
+  const service = new ScreenService({ screen, grants: new AppGrants(dir), typed: new TypedMemory(dir), settings: new ScreenSettings(dir), state, places, lookup, ...(now ? { now } : {}) });
   const phone = new FakePhone();
   const journal = new Map<string, unknown>();
   const runtime = new PcRuntime({
     pcId: 'pc', userId: 'u', phonePublicKey: phone.publicKey,
-    judge: createJudge({ places, lookup: {} as never, screen: (query) => service.judge(query) }),
+    judge: createJudge({ places, lookup, screen: (query) => service.judge(query) }),
     execute: service.execute,
     onRelease: (taskId) => service.release(taskId),
     journal: { get: (k) => journal.get(k), put: (k, v) => void journal.set(k, v) } as Journal,
@@ -38,7 +40,7 @@ function pc(now?: () => number) {
     const request = call('screen_use', { window: 7 });
     return approve(request, await runtime.handle(request));
   };
-  return { screen, runtime, call, approve, use, journal, service, dir };
+  return { screen, runtime, call, approve, use, journal, service, state, dir };
 }
 
 const askOf = (result: PcResult): PcAsk => {
@@ -377,3 +379,39 @@ describe('화면 다루기 스위치와 거두기', () => {
     expect(await runtime.handle(call('screen_windows'))).toMatchObject({ status: 'blocked' });
   });
 });
+
+describe('저장 대화상자', () => {
+  const save = (name: string): FakeWindow => ({
+    ...chat(), className: '#32770', title: '다른 이름으로 저장',
+    elements: [element('name', { type: 'Edit', automationId: '1001', pressable: false, value: name }), element('host', { type: 'ComboBox', automationId: 'FileNameControlHost' }), element('ok', { name: '저장', automationId: '1' }), element('no', { name: '취소', automationId: '2' })],
+  });
+  const folder = 'C:\\Users\\a\\피클';
+
+  async function press(name: string, ref: string) {
+    const t = pc();
+    t.screen.open.splice(0, 1, save(name));
+    await t.use();
+    const request = t.call('screen_press', { ref, effect: 'none' });
+    let result = await t.runtime.handle(request);
+    if (result.status === 'ask') result = await t.approve(request, result);
+    expect(result).toMatchObject({ status: 'done', ok: true });
+    return (path: string) => t.state.isTainted(path, Buffer.alloc(0));
+  }
+
+  it('저장한 파일의 출처를 기록한다', async () => {
+    const tainted = await press(`${folder}\\memo.txt`, 'ok');
+    expect(tainted(`${folder}\\memo.txt`)).toBe(true);
+    expect(tainted(`${folder}\\memo.md`)).toBe(false);
+  });
+
+  it('확장자 없이 적은 이름은 프로그램이 붙인 확장자까지 기록한다', async () => {
+    const tainted = await press(`${folder}\\memo`, 'ok');
+    expect(tainted(`${folder}\\memo.txt`)).toBe(true);
+    expect(tainted(`${folder}\\memo2.txt`)).toBe(false);
+  });
+
+  it('취소는 기록하지 않는다', async () => {
+    expect((await press(`${folder}\\memo.txt`, 'no'))(`${folder}\\memo.txt`)).toBe(false);
+  });
+});
+

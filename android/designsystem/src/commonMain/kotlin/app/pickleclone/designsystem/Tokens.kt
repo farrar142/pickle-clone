@@ -46,7 +46,9 @@ data class PickleSizes(
     val timePickerMaxFontScale: Float = 1.2f,
     /** 시각 고르기 창의 최대 폭. */
     val timeDialogWidth: Dp = 328.dp,
-    val inputBarHeight: Dp = 52.dp,
+    val inputBarHeight: Dp = 48.dp,
+    /** 입력칸 안 보내기·통화의 보이는 원. 눌리는 자리는 [touchTarget] 이다. */
+    val composerDisc: Dp = 36.dp,
     val fileBadge: Dp = 40.dp,
     val qr: Dp = 200.dp,
     val divider: Dp = 1.dp,
@@ -114,6 +116,8 @@ data class PickleShapes(
     val dialog: Shape = RoundedCornerShape(16.dp),
     val sheet: Shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
     val pill: Shape = CircleShape,
+    /** 채팅 입력칸. 한 줄에서는 알약이고, 여러 줄로 높아져도 모서리는 커지지 않는다. */
+    val composer: Shape = RoundedCornerShape(28.dp),
 )
 
 internal val PickleMaterialShapes = Shapes(
