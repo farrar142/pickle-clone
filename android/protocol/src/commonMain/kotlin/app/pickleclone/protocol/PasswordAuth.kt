@@ -32,6 +32,8 @@ data class PasswordResponse(
     val user: UserSummary? = null,
     val trustToken: String? = null,
     val recoveryCodes: List<String> = emptyList(),
+    /** 재설정 답: 보관함 키를 다른 기기에 옮긴 적이 있다. */
+    val keyTaken: Boolean = false,
 ) {
     fun session(): RedeemResponse? = if (accessToken != null && refreshToken != null && user != null) RedeemResponse(accessToken, refreshToken, expiresIn, user) else null
 }

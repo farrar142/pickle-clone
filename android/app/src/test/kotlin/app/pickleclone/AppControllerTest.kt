@@ -143,6 +143,19 @@ class AppControllerTest {
     }
 
     @Test
+    fun 세션이_만료되면_로그아웃처럼_추가_확인할_사람도_비운다() = runBlocking {
+        h.store.save(StoredSession("a", "r", "u1"))
+        fake.on("POST", "/v1/invites/check", """{"inviteToken":"tok-1","inviterContactId":"ZZ23456789"}""")
+        c.submitInvite("ABCDEFGHJKLM")
+        assertEquals("ZZ23456789", c.pendingContact.value)
+        fake.on("POST", "/v1/auth/refresh", """{"error":{"code":"invalid_refresh"}}""", 401)
+        h.chat.start()
+        h.transport.next().listener.onClosed(4401, "expired")
+        withTimeout(5_000) { c.pendingContact.first { it == null } }
+        assertNull(h.store.pendingContact())
+    }
+
+    @Test
     fun 초대_링크는_코드를_채우고_가입_뒤_추가_확인할_사람을_갖고_있는다() = runBlocking {
         c.onLink("${fake.baseUrl}/join/ABCDEFGHJKLM")
         assertEquals(Screen.Invite(code = "ABCDEFGHJKLM"), c.screen.value)

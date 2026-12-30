@@ -94,12 +94,20 @@ open class PickleApp : Application() {
     private val pendingKeys by lazy { SharedPrefsPendingKeyStore(this) }
     private val pcStore by lazy { SharedPrefsPcStore(this) }
     private val outbox by lazy { newOutboxStore() }
+
+    /** 세션이 끝나거나 계정이 바뀔 때 비우는 것. */
+    private fun leaveDevice() {
+        pendingKeys.pending = null
+        outbox.save(emptyList())
+        NotificationManagerCompat.from(this).cancelAll()
+        // 세션이 끝나는 것이면 이 기기의 푸시 토큰도 버린다. 서버에 로그아웃이 닿지 않아도 옛 토큰으로는 오지 않는다.
+        if (store.load() != null) app.pickleclone.push.Fcm.deleteToken(this)
+    }
+
     internal val sessions by lazy {
-        SessionManager(api, store) { userId ->
+        SessionManager(api, store, leaveDevice = ::leaveDevice) { userId ->
             masterKeys.delete(userId)
-            pendingKeys.pending = null
             pcStore.clear()
-            outbox.save(emptyList())
             lock.clear()
         }
     }

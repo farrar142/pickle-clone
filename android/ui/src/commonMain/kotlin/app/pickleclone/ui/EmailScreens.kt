@@ -41,6 +41,7 @@ import app.pickleclone.ui.resources.email_code_sent
 import app.pickleclone.ui.resources.email_code_title
 import app.pickleclone.ui.resources.email_codes_title
 import app.pickleclone.ui.resources.email_codes_warning
+import app.pickleclone.ui.resources.email_key_taken
 import app.pickleclone.ui.resources.email_forgot
 import app.pickleclone.ui.resources.email_hide_password
 import app.pickleclone.ui.resources.email_login
@@ -194,6 +195,7 @@ fun EmailStepScreen(
                 Text(stringResource(Res.string.email_codes_title), style = MaterialTheme.typography.headlineMedium)
                 Text(stringResource(Res.string.email_codes_warning), style = MaterialTheme.typography.bodyMedium)
                 RecoveryCodes(step.codes)
+                if (step.keyTaken) Text(stringResource(Res.string.email_key_taken), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
                 if (busy) Progress()
             }
         }
