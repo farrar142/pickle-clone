@@ -1,17 +1,14 @@
 package app.pickleclone.ui
 
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -23,15 +20,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import app.pickleclone.designsystem.LetterCircle
 import app.pickleclone.designsystem.ButtonKind
 import app.pickleclone.designsystem.PickleButton
 import app.pickleclone.designsystem.PickleIcons
@@ -88,9 +84,7 @@ internal fun ServiceIcon(service: LoginService?, encoded: String?) {
     }
     val size = Modifier.size(PickleTheme.sizes.avatar).clearAndSetSemantics {}
     image?.let { return Image(it, null, size) }
-    Box(size.clip(CircleShape).background(Color(0xFF000000 or service.rgb)), Alignment.Center) {
-        Text(service.name.take(1), color = Color.White, style = MaterialTheme.typography.titleSmall)
-    }
+    LetterCircle(service.name.take(1), service.rgb, size)
 }
 
 @Composable
