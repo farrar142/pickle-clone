@@ -101,6 +101,7 @@ private fun copyToPasteboard(file: NSURL, mime: String): Boolean {
 }
 
 /** 보관함·md 시트의 실제 동작: 열기·저장(파일 앱)·공유(공유 창)·링크. */
+@OptIn(ExperimentalForeignApi::class)
 @Composable
 actual fun rememberArchiveActions(archive: ArchiveEngine): ArchiveActions {
     val scope = rememberCoroutineScope()

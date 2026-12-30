@@ -78,17 +78,26 @@ internal suspend fun shrinkVideo(context: Context, uri: Uri, out: File, policy: 
             add(Presentation.createForHeight(height.coerceAtLeast(2)))
         }
     }
+    return transform(context, uri, out, effects) {
+        setVideoMimeType(MimeTypes.VIDEO_H264)
+        setAudioMimeType(MimeTypes.AUDIO_AAC)
+        setEncoderFactory(
+            DefaultEncoderFactory.Builder(context)
+                .setRequestedVideoEncoderSettings(VideoEncoderSettings.Builder().setBitrate(policy.bitrate).build())
+                .build(),
+        )
+    }
+}
+
+/** 다시 인코딩하지 않고 새 MP4 에 옮겨 담는다. 컨테이너의 위치 정보는 버린다. 못 하면 false. */
+internal suspend fun copyVideo(context: Context, uri: Uri, out: File): Boolean = transform(context, uri, out, emptyList()) {}
+
+private suspend fun transform(context: Context, uri: Uri, out: File, effects: List<Effect>, configure: Transformer.Builder.() -> Unit): Boolean =
     // Transformer 는 만든 스레드(Looper)에서만 부른다.
-    return withContext(Dispatchers.Main) {
+    withContext(Dispatchers.Main) {
         suspendCancellableCoroutine { waiting ->
             val transformer = Transformer.Builder(context)
-                .setVideoMimeType(MimeTypes.VIDEO_H264)
-                .setAudioMimeType(MimeTypes.AUDIO_AAC)
-                .setEncoderFactory(
-                    DefaultEncoderFactory.Builder(context)
-                        .setRequestedVideoEncoderSettings(VideoEncoderSettings.Builder().setBitrate(policy.bitrate).build())
-                        .build(),
-                )
+                .apply(configure)
                 .setMuxerFactory(BareMuxer)
                 .addListener(object : Transformer.Listener {
                     override fun onCompleted(composition: Composition, exportResult: ExportResult) = waiting.resume(true)
@@ -104,7 +113,6 @@ internal suspend fun shrinkVideo(context: Context, uri: Uri, out: File, policy: 
             runCatching { transformer.start(composition, out.path) }.onFailure { waiting.resume(false) }
         }
     }
-}
 
 /** 첫 장. 작은 그림에 쓴다. */
 internal fun firstFrame(file: File) = runCatching {

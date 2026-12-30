@@ -110,9 +110,13 @@ private suspend fun loadVideo(context: Context, uri: Uri, name: String, policy: 
     var done = false
     try {
         if (!shrinkVideo(context, uri, out, policy)) return null
-        val preview = withContext(Dispatchers.IO) { firstFrame(out)?.let(::thumbnailOf) }
+        val copy = File(out.parentFile, "${UUID.randomUUID()}.mp4")
+        val original = withContext(Dispatchers.IO) { runCatching { context.contentResolver.openAssetFileDescriptor(uri, "r")?.use { it.length } }.getOrNull() ?: -1L }
+        val result = smallerVideo(original, out, File::length) { copy.takeIf { copyVideo(context, uri, it) } }
+        if (result != copy) copy.delete() else out.delete()
+        val preview = withContext(Dispatchers.IO) { firstFrame(result)?.let(::thumbnailOf) }
         done = true
-        return PickedFile(out.path, name.substringBeforeLast('.').ifBlank { "video" } + ".mp4", "video/mp4", out.length(), preview)
+        return PickedFile(result.path, name.substringBeforeLast('.').ifBlank { "video" } + ".mp4", "video/mp4", result.length(), preview)
     } finally {
         if (!done) out.delete()
     }
