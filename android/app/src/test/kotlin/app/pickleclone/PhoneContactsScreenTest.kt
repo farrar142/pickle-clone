@@ -25,6 +25,12 @@ import app.pickleclone.designsystem.PickleTheme
 import app.pickleclone.interpreter.parseBundle
 import app.pickleclone.protocol.CardSnapshot
 import app.pickleclone.protocol.ChatItem
+import app.pickleclone.protocol.ApiResult
+import app.pickleclone.ui.ReportsUi
+import app.pickleclone.ui.LocalReports
+import app.pickleclone.ui.LocalDisplay
+import app.pickleclone.ui.DisplayStore
+import app.pickleclone.ui.Display
 import app.pickleclone.ui.AccountProfileUi
 import app.pickleclone.ui.AccountSave
 import app.pickleclone.ui.CardsUi
@@ -279,14 +285,21 @@ class PhoneContactsScreenTest {
     @Test
     fun `채팅의 화면 카드로 연 화면에서 뒤로 가면 그 카드로 돌아온다`() {
         verified("01000000000")
-        val targets = listOf("contact", "contacts", "contact_add", "invite", "sharing", "account", "notifications", "phone", "phonebook", "archive")
+        val targets = listOf("contact", "contacts", "contact_add", "invite", "sharing", "account", "history", "display", "report", "notifications", "phone", "phonebook", "archive")
         val bundle = parseBundle(File(System.getProperty("pickle.fixtures")!!, "bundles/screen-card.bundle.json").readText())!!
         val items = targets.mapIndexed { i, t ->
             ChatItem("m:$t", t, null, "pickle", "card", Json.parseToJsonElement("""{"cardId":"$t","bundleRef":"screen-card@1"}""").jsonObject, i + 1L)
         }
         val cards = targets.associateWith { CardSnapshot(Json.parseToJsonElement("""{"target":"$it","text":"$it 카드","buttonLabel":"$it 열기","contactId":"c2"}"""), 1) }
+        server.on("GET", "/v1/history", """{"items":[],"next":null}""")
+        val store = object : DisplayStore {
+            override fun get(key: String): String? = null
+
+            override fun put(key: String, value: String) = Unit
+        }
+        val reports = ReportsUi("1.0.0", "Pixel", null) { ApiResult.Ok(Unit) }
         show {
-            CompositionLocalProvider(LocalAccountProfile provides AccountProfileUi({ null }, { AccountSave.Saved })) {
+            CompositionLocalProvider(LocalAccountProfile provides AccountProfileUi({ null }, { AccountSave.Saved }), LocalDisplay provides Display(store), LocalReports provides reports) {
                 ChatHomeScreen("콩이", ChatState(items = items, loaded = true, cards = cards), {}, { _, _ -> }, {}, cards = CardsUi(mapOf("screen-card@1" to bundle), holdMillis = 0))
             }
         }

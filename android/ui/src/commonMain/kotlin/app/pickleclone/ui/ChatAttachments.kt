@@ -36,7 +36,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.window.Dialog
+import app.pickleclone.designsystem.PickleDialog
 import app.pickleclone.designsystem.PickleIcons
 import app.pickleclone.designsystem.PickleMenu
 import app.pickleclone.designsystem.PickleMenuItem
@@ -252,7 +252,7 @@ private fun PhotoViewer(file: MessageAttachment, ui: AttachmentUi, onOpenOutside
         }
     }
     val close = stringResource(Res.string.artifact_close)
-    Dialog(onDismissRequest = onClose) {
+    PickleDialog(onDismissRequest = onClose) {
         Box(Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = close, onClick = onClose), contentAlignment = Alignment.Center) {
             val bitmap = image
             if (bitmap != null) Image(bitmap, contentDescription = file.name, Modifier.fillMaxWidth(), contentScale = ContentScale.Fit)

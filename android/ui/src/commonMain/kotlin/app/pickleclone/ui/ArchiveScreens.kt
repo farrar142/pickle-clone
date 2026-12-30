@@ -10,7 +10,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.window.Dialog
+import app.pickleclone.designsystem.PickleDialog
 import app.pickleclone.designsystem.SectionTitle
 import app.pickleclone.protocol.ApiResult
 import app.pickleclone.protocol.Thumbnail
@@ -205,7 +205,7 @@ private fun MediaViewer(a: Artifact, actions: ArchiveActions, onShowInChat: (Lon
     val image by produceState<ImageBitmap?>(null, a.id, library) {
         value = if (a.mime.startsWith("image/")) (library?.original(a.id) as? ApiResult.Ok)?.let { decodeImage(it.value, FULL_SIDE) } else null
     }
-    Dialog(onDismissRequest = onClose) {
+    PickleDialog(onDismissRequest = onClose) {
         Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface, PickleTheme.shapes.card)) {
             Row(Modifier.fillMaxWidth().heightIn(min = PickleTheme.sizes.header), verticalAlignment = Alignment.CenterVertically) {
                 SheetButton(PickleIcons.Close, stringResource(Res.string.artifact_close), onClose)

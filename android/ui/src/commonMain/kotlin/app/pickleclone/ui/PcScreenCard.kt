@@ -28,7 +28,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.window.Dialog
+import app.pickleclone.designsystem.PickleDialog
 import androidx.compose.ui.window.DialogProperties
 import app.pickleclone.designsystem.ButtonKind
 import app.pickleclone.designsystem.CardState
@@ -248,7 +248,7 @@ private fun PreviewImage(image: ImageBitmap, rect: List<Long>) {
         contentScale = ContentScale.FillWidth,
     )
     if (large) {
-        Dialog({ large = false }, DialogProperties(usePlatformDefaultWidth = false)) {
+        PickleDialog({ large = false }, DialogProperties(usePlatformDefaultWidth = false)) {
             val size = with(LocalDensity.current) { Modifier.requiredSize((image.width * 2).toDp(), (image.height * 2).toDp()) }
             Box(Modifier.fillMaxSize().clickable { large = false }.verticalScroll(rememberScrollState()).horizontalScroll(rememberScrollState())) {
                 Image(image, description, size.then(marked), contentScale = ContentScale.FillBounds)
