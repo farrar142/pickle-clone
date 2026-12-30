@@ -36,6 +36,7 @@ import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
@@ -262,9 +263,14 @@ class PhoneIdentityScreenTest {
         await("번호를 인증했어요")
         await("010-0000-0000")
         rule.onNodeWithText("남은 시간", substring = true).assertDoesNotExist()
+        // 저장한 번호의 「수정」은 입력칸 대신 인증 화면을 연다.
+        rule.onNodeWithText("수정").performScrollTo().performClick()
+        await("인증 코드 받기")
+        rule.onNodeWithContentDescription("뒤로").performClick()
+        await("010-0000-0000")
         rule.onNodeWithText("걸기").performScrollTo().assertIsDisplayed().performClick()
         awaitRequest("POST", "/v1/actions/a1/approve")
-        assertEquals("""{"version":0,"cardVersion":3,"shareNumber":true,"when":"now"}""", body("POST", "/v1/actions/a1/approve"))
+        assertEquals("""{"version":0,"cardVersion":3,"shareNumber":true,"when":"now","myNumber":"010-0000-0000"}""", body("POST", "/v1/actions/a1/approve"))
     }
 
     @Test

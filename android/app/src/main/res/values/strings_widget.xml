@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_chat">대화</string>
+    <string name="widget_call">통화</string>
+    <string name="widget_chat_desc">%1$s과 대화</string>
+    <string name="widget_chat_desc_vowel">%1$s와 대화</string>
+    <string name="widget_call_desc">%1$s에게 전화</string>
+    <string name="widget_default_name">피클</string>
+    <string name="widget_small_description">대화·통화 (작게)</string>
+    <string name="widget_large_description">대화·통화 (크게)</string>
+</resources>

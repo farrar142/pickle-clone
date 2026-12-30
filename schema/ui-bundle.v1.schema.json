@@ -32,6 +32,7 @@
         { "if": { "properties": { "type": { "const": "Progress" } } }, "then": { "$ref": "#/$defs/Progress" } },
         { "if": { "properties": { "type": { "const": "FileCard" } } }, "then": { "$ref": "#/$defs/FileCard" } },
         { "if": { "properties": { "type": { "const": "Button" } } }, "then": { "$ref": "#/$defs/Button" } },
+        { "if": { "properties": { "type": { "const": "NightCallButton" } } }, "then": { "$ref": "#/$defs/NightCallButton" } },
         { "if": { "properties": { "type": { "const": "SecretForm" } } }, "then": { "$ref": "#/$defs/SecretForm" } },
         { "if": { "properties": { "type": { "const": "Takeover" } } }, "then": { "$ref": "#/$defs/Takeover" } },
         { "if": { "properties": { "type": { "const": "PeerActions" } } }, "then": { "$ref": "#/$defs/PeerActions" } },
@@ -255,6 +256,10 @@
         "style": { "enum": ["primary", "secondary"] }
       },
       "unevaluatedProperties": false
+    },
+    "NightCallButton": {
+      "description": "밤의 전화 카드의 「지금 걸기」. Button 처럼 그린다. 모르는 앱은 그리지 않는다.",
+      "allOf": [{ "$ref": "#/$defs/Button" }]
     },
     "SecretForm": {
       "description": "비밀 입력 카드. 앱이 네이티브로 그린다. 값은 모두 카드 state 를 가리키는 식이고, 입력한 비밀은 번들·state 에 없다.",

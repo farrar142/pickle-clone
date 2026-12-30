@@ -1,5 +1,6 @@
 package app.pickleclone.designsystem
 
+import app.pickleclone.protocol.PickleLook
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.CompositionLocalProvider
@@ -294,9 +295,14 @@ fun PickleDisc(size: Dp, modifier: Modifier = Modifier) {
 
 /** 상대 사람의 첫 글자 원. [photo] 면 프로필 사진 크기를 따른다. */
 @Composable
-fun InitialAvatar(name: String, modifier: Modifier = Modifier, photo: Boolean = true) {
+fun InitialAvatar(name: String, modifier: Modifier = Modifier, photo: Boolean = true, look: PickleLook? = null) {
     val size = if (photo) PickleTheme.display.photo else PhotoSize.Normal
     if (size == PhotoSize.Hidden) return
+    // 상대가 고른 모습이 있으면 같은 크기로 그린다.
+    if (look != null) {
+        Canvas(modifier.size(PickleTheme.sizes.avatar * size.scale)) { drawPickleLook(look) }
+        return
+    }
     Box(modifier.size(PickleTheme.sizes.avatar * size.scale).backgroundShape(MaterialTheme.colorScheme.primaryContainer, PickleTheme.shapes.pill), Alignment.Center) {
         Text(name.take(1), color = MaterialTheme.colorScheme.onPrimaryContainer, style = MaterialTheme.typography.titleSmall)
     }

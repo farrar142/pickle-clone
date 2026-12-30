@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="look_change">모습 변경하기</string>
+    <string name="look_save">저장</string>
+    <string name="look_save_failed">저장하지 못했어요</string>
+    <string name="look_default">기본</string>
+    <string name="look_plain">단색</string>
+    <string name="look_consonant">자음</string>
+    <string name="look_figure">모양</string>
+    <string name="look_tab_color">색</string>
+    <string name="look_tab_shape">모양</string>
+    <string name="look_tab_material">재질</string>
+    <string name="look_shape_named">%1$s 모양</string>
+    <string name="look_material_named">%1$s 재질</string>
+    <string name="look_color_green">초록</string>
+    <string name="look_color_blue">파랑</string>
+    <string name="look_color_purple">보라</string>
+    <string name="look_color_pink">분홍</string>
+    <string name="look_color_red">빨강</string>
+    <string name="look_color_orange">주황</string>
+    <string name="look_color_yellow">노랑</string>
+    <string name="look_color_gray">회색</string>
+    <string name="look_figure_round">동글</string>
+    <string name="look_figure_drop">물방울</string>
+    <string name="look_figure_bean">콩</string>
+    <string name="look_figure_cloud">구름</string>
+    <string name="look_figure_star">별</string>
+    <string name="look_figure_heart">하트</string>
+    <string name="look_figure_square">네모</string>
+    <string name="look_figure_flower">꽃</string>
+    <string name="look_material_matte">민무늬</string>
+    <string name="look_material_jelly">젤리</string>
+    <string name="look_material_knit">뜨개질</string>
+    <string name="look_material_dots">점박이</string>
+</resources>

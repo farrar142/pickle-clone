@@ -10,6 +10,7 @@ import { DELETED_USER_NAME,
   parsePeerAlias,
   type BlockDto,
   type ContactDto,
+  type PickleLook,
   type ContactLevel,
   type ContactsResponse,
   type InboxItemDto,
@@ -107,6 +108,23 @@ export function registerContactRoutes(app: FastifyInstance, ctx: AppContext): vo
 
   const changed = (userId: string) => publishEvent(db, redis, userId, 'contacts.changed', {});
 
+  /** 상대들의 피클 모습. 어느 쪽이든 차단했거나 삭제한 사용자는 빠진다. */
+  async function looksFor(userId: string, peerIds: string[]): Promise<Map<string, PickleLook>> {
+    if (!peerIds.length) return new Map();
+    const rows = await db
+      .select({ userId: pickles.userId, look: pickles.look })
+      .from(pickles)
+      .innerJoin(users, eq(users.id, pickles.userId))
+      .where(
+        and(
+          inArray(pickles.userId, peerIds),
+          isNull(users.deletedAt),
+          notExists(db.select({ x: sql`1` }).from(blocks).where(or(and(eq(blocks.userId, userId), eq(blocks.peerUserId, pickles.userId)), and(eq(blocks.userId, pickles.userId), eq(blocks.peerUserId, userId))))),
+        ),
+      );
+    return new Map(rows.map((r) => [r.userId, r.look as PickleLook]));
+  }
+
   async function contactIdOf(userId: string): Promise<string> {
     const id = await ensureContactId(db, userId);
     if (!id) throw notFound();
@@ -158,8 +176,9 @@ export function registerContactRoutes(app: FastifyInstance, ctx: AppContext): vo
   });
 
   route('POST', '/v1/contacts/lookup', async (req, _reply, userId) => {
-    const { pickleName, ownerName } = await findById(req, userId);
-    return { pickleName, ownerName };
+    const { pickleName, ownerName, userId: peerId } = await findById(req, userId);
+    const look = (await looksFor(userId, [peerId])).get(peerId);
+    return { pickleName, ownerName, ...(look ? { look } : {}) };
   });
 
   /** 추가 대화의 용건: 내가 아직 추가·차단하지 않은 상대마다 가장 새 것 하나. */
@@ -192,7 +211,9 @@ export function registerContactRoutes(app: FastifyInstance, ctx: AppContext): vo
   route('GET', '/v1/peer/inbox', async (_req, _reply, userId) => ({ items: await inbox(userId) }));
 
   route('GET', '/v1/contacts', async (_req, _reply, userId): Promise<ContactsResponse> => {
-    const rows = await db.select(contactCols).from(contacts).where(eq(contacts.userId, userId)).orderBy(asc(contacts.alias), asc(contacts.id));
+    const found = await db.select({ ...contactCols, peerId: contacts.peerUserId }).from(contacts).where(eq(contacts.userId, userId)).orderBy(asc(contacts.alias), asc(contacts.id));
+    const looks = await looksFor(userId, found.map((r) => r.peerId));
+    const rows = found.map(({ peerId, ...r }) => ({ ...r, ...(looks.get(peerId) ? { look: looks.get(peerId)! } : {}) }));
     const inboxCount = (await inbox(userId)).length;
     if (!identity) return { contacts: rows, inboxCount };
     const linked = await linkedPhonebook(db, identity.secret, userId);

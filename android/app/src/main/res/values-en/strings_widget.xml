@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_chat">Chat</string>
+    <string name="widget_call">Call</string>
+    <string name="widget_chat_desc">Chat with %1$s</string>
+    <string name="widget_chat_desc_vowel">Chat with %1$s</string>
+    <string name="widget_call_desc">Call %1$s</string>
+    <string name="widget_default_name">Pickle</string>
+    <string name="widget_small_description">Chat and call (small)</string>
+    <string name="widget_large_description">Chat and call (large)</string>
+</resources>

@@ -47,7 +47,7 @@ data class PhoneInfo(val label: String, val value: String)
 data class PhoneCallDetail(val phoneCall: PhoneCall, val lines: List<PhoneLine> = emptyList(), val rows: List<PhoneInfo> = emptyList(), val redialBlocked: String? = null)
 
 @Serializable
-private data class PhoneApproveBody(val version: Int, val cardVersion: Int, val shareNumber: Boolean, val `when`: String)
+private data class PhoneApproveBody(val version: Int, val cardVersion: Int, val shareNumber: Boolean, val `when`: String, val myNumber: String? = null)
 
 /** 「내 전화번호」. 없으면 [number] 가 null. */
 @Serializable
@@ -109,9 +109,9 @@ suspend fun PickleApi.endPhoneCall(accessToken: String, id: String, notJoined: B
 suspend fun PickleApi.choosePhoneScript(accessToken: String, id: String, script: String): ApiResult<Unit> =
     post("v1/phone-calls/$id/script", WireJson.encodeToString(PhoneScriptRequest(script)), accessToken) { }
 
-/** 실제 전화 카드의 승인. 밤낮이 바뀌었으면 409 이고 카드가 새로 그려진다. */
-suspend fun PickleApi.approvePhoneCall(accessToken: String, actionId: String, version: Int, cardVersion: Int, shareNumber: Boolean, wanted: String): ApiResult<Unit> =
-    post("v1/actions/$actionId/approve", WireJson.encodeToString(PhoneApproveBody(version, cardVersion, shareNumber, wanted)), accessToken) { }
+/** 실제 전화 카드의 승인. 밤낮이 바뀌었으면 409 이고 카드가 새로 그려진다. [myNumber] 는 카드에 보인 내 번호다. 저장한 번호가 그새 바뀌었으면 409 `phone_number_changed`. */
+suspend fun PickleApi.approvePhoneCall(accessToken: String, actionId: String, version: Int, cardVersion: Int, shareNumber: Boolean, wanted: String, myNumber: String? = null): ApiResult<Unit> =
+    post("v1/actions/$actionId/approve", WireJson.encodeToString(PhoneApproveBody(version, cardVersion, shareNumber, wanted, myNumber)), accessToken) { }
 
 /** 같은 상대의 확인 카드를 새로 올린다. 걸지 않는다. */
 suspend fun PickleApi.redialPhoneCall(accessToken: String, id: String): ApiResult<Unit> =

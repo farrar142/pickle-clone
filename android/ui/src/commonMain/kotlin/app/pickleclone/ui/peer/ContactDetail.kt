@@ -1,5 +1,7 @@
 package app.pickleclone.ui.peer
 
+import androidx.compose.ui.Alignment
+import app.pickleclone.designsystem.InitialAvatar
 import app.pickleclone.ui.resources.confirm
 import app.pickleclone.ui.resources.contact_delete_phonebook
 import app.pickleclone.ui.resources.contact_unlink
@@ -205,6 +207,7 @@ private fun Detail(ui: ContactsUi, contact: Contact, others: List<String>, reloa
     val side = Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal)
     Column(Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(vertical = PickleTheme.spacing.md)) {
         if (failed) ErrorBox(stringResource(Res.string.error_save_failed), side)
+        InitialAvatar(contact.shownName, Modifier.align(Alignment.CenterHorizontally), look = contact.look)
         LocalAskPickle.current?.let { ask ->
             val message = stringResource(Res.string.ask_contact_message, contact.shownName)
             PickleButton(stringResource(Res.string.ask_contact, ask.pickleName), { guard.tryLeave { ask.send(message) } }, side.fillMaxWidth(), ButtonKind.Outline)

@@ -20,6 +20,8 @@ lane_of() {
     scripts/staging/* | start.sh | docker-compose*.yml | deploy/*) echo server ;;
     README.md | docs/dev-llm.md) echo server ;;
     server/* | pc/* | package.json | pnpm-*.yaml | tsconfig*.json | eslint.config.* | .dockerignore | compose.yaml) echo server ;;
+    # 서버 시험이 읽는 앱 파일. changed_test.sh 가 서버 시험을 뒤져 빠진 것을 잡는다.
+    android/ui/src/commonMain/composeResources/values/strings_rewind.xml | android/ui/src/commonMain/kotlin/app/pickleclone/ui/peer/ContactDetail.kt) echo both ;;
     android/* | iosApp/*) echo app ;;
     voice-gateway/*) echo scripts ;;
     *) echo both ;; # schema/·scripts/ci/·.github/ 와 모르는 파일

@@ -61,7 +61,7 @@ export async function scheduleCall(
       deps.now(),
     );
     const [user] = await deps.db.select({ timezone: users.timezone }).from(users).where(eq(users.id, ctx.userId)).limit(1);
-    const night = !o.call.practice && isPhoneNight(schedule.nextAt!) ? '. 밤 시각이라 그때는 「아침 8시에 걸기」로 올라가요' : '';
+    const night = !o.call.practice && isPhoneNight(schedule.nextAt!) ? '. 밤 시각이라 그때는 「아침 8시에 걸기」와 「지금 걸기」 중에 골라요' : '';
     const text = `예약했어요: ${title} · ${ruleText(o.rule)} · 다음 ${whenText(schedule.nextAt!, user?.timezone ?? DEFAULT_TIME_ZONE)}. 때가 되면 전화 카드를 올릴게요. 「${o.button}」를 눌러야 걸어요${night}`;
     return say(text, `schedule:${schedule.id}`, schedule.id, shownOf(schedule));
   } catch (e) {

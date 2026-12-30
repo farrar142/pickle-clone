@@ -265,7 +265,7 @@ private fun ContactList(
                         c.shownName,
                         detail = stringResource(levelLabel(c.level)),
                         onClick = { onContact(c.id) },
-                        leading = { InitialAvatar(c.shownName) },
+                        leading = { InitialAvatar(c.shownName, look = c.look) },
                         trailing = {
                             if (c.phonebook != null) Text(stringResource(Res.string.contact_pickle_badge), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
                             Chevron()

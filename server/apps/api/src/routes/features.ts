@@ -11,8 +11,8 @@ export function registerFeatureRoutes(app: FastifyInstance, ctx: AppContext, env
     documents: !!(env.EXTRACTOR_URL?.trim() && launcherUrlOf(env)),
     imageGeneration: imageGenerator(env) !== null,
     mediaReading: mediaReader(env) !== null,
-    // 명세 19 의 티켓 1·4 가 켠다.
-    pickleLook: false,
+    pickleLook: true,
+    // 명세 19 의 티켓 4 가 켠다.
     mcpUserServers: false,
   };
   app.get('/v1/features', { preHandler: requireAuth(ctx) }, async () => features);

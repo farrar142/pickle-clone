@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="look_change">Change look</string>
+    <string name="look_save">Save</string>
+    <string name="look_save_failed">Couldn’t save</string>
+    <string name="look_default">Default</string>
+    <string name="look_plain">Solid</string>
+    <string name="look_consonant">Consonant</string>
+    <string name="look_figure">Shape</string>
+    <string name="look_tab_color">Color</string>
+    <string name="look_tab_shape">Shape</string>
+    <string name="look_tab_material">Material</string>
+    <string name="look_shape_named">%1$s shape</string>
+    <string name="look_material_named">%1$s material</string>
+    <string name="look_color_green">Green</string>
+    <string name="look_color_blue">Blue</string>
+    <string name="look_color_purple">Purple</string>
+    <string name="look_color_pink">Pink</string>
+    <string name="look_color_red">Red</string>
+    <string name="look_color_orange">Orange</string>
+    <string name="look_color_yellow">Yellow</string>
+    <string name="look_color_gray">Gray</string>
+    <string name="look_figure_round">Round</string>
+    <string name="look_figure_drop">Drop</string>
+    <string name="look_figure_bean">Bean</string>
+    <string name="look_figure_cloud">Cloud</string>
+    <string name="look_figure_star">Star</string>
+    <string name="look_figure_heart">Heart</string>
+    <string name="look_figure_square">Square</string>
+    <string name="look_figure_flower">Flower</string>
+    <string name="look_material_matte">Matte</string>
+    <string name="look_material_jelly">Jelly</string>
+    <string name="look_material_knit">Knit</string>
+    <string name="look_material_dots">Dotted</string>
+</resources>

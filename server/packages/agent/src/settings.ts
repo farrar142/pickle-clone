@@ -1,5 +1,6 @@
 import { tool, type ToolSet } from 'ai';
 import { AUTONOMY_LEVELS, AUTONOMY_OPTIONS, isAutonomyLevel, PERMISSION_RULE_TEXT_LIMIT, type AutonomyLevel } from '@pickle/protocol';
+import { SET_PICKLE_LOOK } from './lookTools.js';
 import { SET_SPEECH_STYLE } from './speechStyleTools.js';
 import { obj } from './tools.js';
 
@@ -8,7 +9,7 @@ export const SET_PERMISSION_RULE = 'set_permission_rule';
 export const SET_AUTONOMY_LEVEL = 'set_autonomy_level';
 
 /** 대화 차례가 그 자리에서 실행하는 도구. */
-export const isSettingToolName = (name: string): boolean => name === SET_PERMISSION_RULE || name === SET_AUTONOMY_LEVEL || name === SET_SPEECH_STYLE;
+export const isSettingToolName = (name: string): boolean => name === SET_PERMISSION_RULE || name === SET_AUTONOMY_LEVEL || name === SET_SPEECH_STYLE || name === SET_PICKLE_LOOK;
 
 export const PERMISSION_RULE_LIMIT = 20;
 export { PERMISSION_RULE_TEXT_LIMIT };

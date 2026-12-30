@@ -76,6 +76,7 @@ import {
   TURN_UNAVAILABLE_TEXT,
   settingToolSet,
   speechStyleToolSet,
+  lookToolSet,
   OPEN_SCREEN,
   appScreenToolSet,
   toolResultMessage,
@@ -83,7 +84,7 @@ import {
   type HistoryItem,
   type ModelRouter,
 } from '@pickle/agent';
-import { isText, languageOf, localize, PERMISSION_CARD_REF, TAKEOVER_CARD_REF, TASK_CARD_REF, VAULT_CARD_REF, isPeerCardRef, PHONE_NIGHT_CARD_TEXT, PHONE_CARD_CLOSED_TEXT, PHONE_NUMBERS_CARD_REF, SCREEN_CARD_REF, quotableText, saidText, type ScreenCardState } from '@pickle/protocol';
+import { isText, languageOf, localize, PERMISSION_CARD_REF, TAKEOVER_CARD_REF, TASK_CARD_REF, VAULT_CARD_REF, isPeerCardRef, PHONE_NIGHT_CARD_TEXT, PHONE_CARD_CLOSED_TEXT, PHONE_NUMBER_CHANGED_CARD_TEXT, PHONE_NUMBERS_CARD_REF, SCREEN_CARD_REF, quotableText, saidText, type ScreenCardState } from '@pickle/protocol';
 import type { VaultCardState } from '@pickle/vault';
 import { clearPending, createTaskCard, hasOpenPhoneCard, identityKey, markPending, patchCard, postMessage, publishStatus, quoteText, STATUS_TTL_SECONDS, waitNonePending, type PeerDeps, type PermissionCardState, type TaskCardState } from '@pickle/events';
 import type { ChatDeps } from './chat.js';
@@ -368,7 +369,7 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
         const spokenFor: RoundResult[] = [];
         // 인사·감사로는 새 작업을 만들지 않는다(#299).
         const smallTalk = isSmallTalk(pendingText);
-        const baseTools = { ...(opts.computerQueue && !smallTalk ? { ...computerToolSet(), ...permissionToolSet(), ...(opts.vault ? vaultTurnToolSet() : {}), ...(opts.isPcUser?.(userId) ? usePcToolSet() : {}) } : {}), ...settingToolSet(), ...speechStyleToolSet(), ...appScreenToolSet({ ...screenOptions(), ios: await usesIphone(db, userId) }), ...attachments?.tools };
+        const baseTools = { ...(opts.computerQueue && !smallTalk ? { ...computerToolSet(), ...permissionToolSet(), ...(opts.vault ? vaultTurnToolSet() : {}), ...(opts.isPcUser?.(userId) ? usePcToolSet() : {}) } : {}), ...settingToolSet(), ...speechStyleToolSet(), ...lookToolSet(), ...appScreenToolSet({ ...screenOptions(), ios: await usesIphone(db, userId) }), ...attachments?.tools };
         let said = '';
         let settingsRun = false;
         let watching = false;
@@ -756,7 +757,7 @@ function withState(text: string, body: Record<string, unknown>, gone: Map<string
 /** 서버가 낸 카드 알림이면 이력에 실을 기록 줄. 카드 자체는 이력에 없어, 글만 남으면 그 글이 부탁의 답으로 보인다. */
 function cardNoticeRecord(text: string): string | null {
   const is = (korean: string) => isText(text, korean);
-  if ([REAL_CARD_TEXT, REAL_CALL_CARD_TEXT, SAME_CARD_TEXT, PHONE_NIGHT_CARD_TEXT].some(is)) return cardRecordText('전화');
+  if ([REAL_CARD_TEXT, REAL_CALL_CARD_TEXT, SAME_CARD_TEXT, PHONE_NIGHT_CARD_TEXT, PHONE_NUMBER_CHANGED_CARD_TEXT].some(is)) return cardRecordText('전화');
   if ([PRACTICE_CARD_TEXT, PRACTICE_CALL_CARD_TEXT].some(is)) return cardRecordText('연습 전화');
   if (is(PHONE_CARD_CLOSED_TEXT)) return cardRecordText('전화');
   return is(CALL_SCREEN_CARD_TEXT) ? cardRecordText('화면') : null;

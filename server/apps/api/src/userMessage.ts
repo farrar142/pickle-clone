@@ -35,11 +35,15 @@ export async function sendUserMessage(ctx: AppContext, userId: string, body: { t
     if (quoted) marks = await historyMarks(db, [quoted]);
   }
   const reply = { ...(replyTo === undefined ? {} : { replyTo }), ...(marks.tainted ? { tainted: true, outsideAt: marks.outsideAt } : {}) };
+  // 말투 화면에서 고른 말은 모델에 기대지 않고 바로 저장한다. 말풍선이 앱에 돌아가기 전에 저장한다.
+  const style = screenStyleOf(body.text);
+  if (style) {
+    // rewound-ok: 멱등 키 찾기: 다시 보낸 말이 그 뒤에 고친 말투를 덮지 않는다
+    const [sent] = await db.select({ id: messages.id }).from(messages).where(and(eq(messages.userId, userId), eq(messages.clientId, clientId))).limit(1);
+    if (!sent) await db.update(pickles).set({ speechStyle: style }).where(eq(pickles.userId, userId));
+  }
   const posted = attachments.length > 0 ? await postWithAttachments(ctx, userId, body.text, clientId, attachments, reply) : await postMessage(db, redis, { userId, role: 'user', kind: 'text', body, clientId, ...reply });
   if (!posted) return { ok: false, code: 'attachment_missing' };
-  // 말투 화면에서 고른 말은 모델에 기대지 않고 바로 저장한다.
-  const style = posted.created ? screenStyleOf(body.text) : null;
-  if (style) await db.update(pickles).set({ speechStyle: style }).where(eq(pickles.userId, userId));
   // 새 말의 판정이 끝날 때까지 버튼 답을 잡아 둔다(둘째 조각 명세 §6). 표시는 worker 가 치운다.
   if (posted.created) await markPending(redis, 'judging', userId, posted.message.id, ctx.config.judgeHoldMs);
   return { ok: true, messageId: posted.message.id, enqueue: async () => void (posted.created && (await ctx.chatQueue.enqueueTurn(userId, posted.message.id))) };
