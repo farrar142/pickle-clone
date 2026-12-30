@@ -76,6 +76,8 @@ describe('작업 넘김부터 완료까지', () => {
     await c.until(() => pickleTexts(c.got).includes('서울 맛집 세 곳을 찾았어요.'));
     await c.until(() => patchesOf(c.got).some((ops) => ops.some((o) => o.path === '/finishedAt')));
 
+    // 도구를 부른 뒤의 호출은 도구 결과로 끝난다: 맨 끝의 「[지금]」 줄은 새로 온 말로 보여 모델이 그 줄에 답한다.
+    expect(scripted.seen.at(-1)!.rawLast).not.toContain('[지금]');
     // 이벤트 순서: 첫 한마디 → 카드 말풍선 → card.created → 준비·진행·단계·완료 패치 → 최종 답
     const seq = c.got.filter((g) => g.id !== undefined).map((g) => g.id!);
     expect(seq).toEqual([...seq].sort((a, b) => a - b)); // 번호는 순서대로

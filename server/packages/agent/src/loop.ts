@@ -44,6 +44,8 @@ export interface AgentStepInput {
   nowAfterSaid?: boolean;
   /** `now` 의 줄에 덧붙일 말(지금 켜 둔 것). 같은 줄이어야 내부 표시 거름에 함께 걸린다. */
   nowNote?: string;
+  /** 사용자가 방금 쓴 말의 언어. 한국어가 아니면 `now` 의 줄에 그 언어로 답하라는 말을 덧붙인다(작은 모델은 안내 속의 한 줄을 놓친다). */
+  said?: 'ko' | 'en' | 'ja';
   /** 사람이 기다리는 대화의 호출. 동시 처리 줄이 있는 공급자에서 작업보다 먼저 나간다. */
   urgent?: boolean;
   /** 줄의 단을 직접 정한다(`back`: 읽기·정리). 있으면 `urgent` 보다 앞선다. */
@@ -58,13 +60,19 @@ function pickleOptions(i: AgentStepInput): { providerOptions?: { pickle: Record<
   return pickle ? { providerOptions: { pickle } } : {};
 }
 
+const SAID_NOTE = {
+  en: 'Reply in English, including reminder text and titles.',
+  ja: '返答・リマインダーの文・タイトルは日本語で書くこと。',
+} as const;
+
 function stepOptions(i: AgentStepInput) {
+  const note = [i.nowNote, i.said && i.said !== 'ko' ? SAID_NOTE[i.said] : ''].filter(Boolean).join(' · ');
   const model = i.router.model(i.role ?? 'main');
   const pickle = pickleOptions(i).providerOptions;
   return {
     model,
     system: i.system,
-    messages: i.now ? withNow(i.messages, i.now, i.nowAfterSaid, i.nowNote) : i.messages,
+    messages: i.now ? withNow(i.messages, i.now, i.nowAfterSaid, note) : i.messages,
     tools: i.tools,
     maxOutputTokens: i.maxOutputTokens ?? AGENT_MAX_OUTPUT_TOKENS,
     abortSignal: i.abortSignal,

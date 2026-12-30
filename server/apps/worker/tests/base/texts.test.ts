@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { AUTONOMY_OPTIONS } from '@pickle/protocol';
-import { CHOICE_PROMPT, confirmText, introTexts, RECORD_STEP_LIMIT, taskRecordText, doneLineText, stoppedText, allStoppedText } from '@pickle/core/base/texts.js';
+import { CHOICE_PROMPT, confirmText, introTexts, RECORD_STEP_LIMIT, taskRecordText, doneLineText, stoppedText, allStoppedText, saysUnfinished } from '@pickle/core/base/texts.js';
 
 /** 첫 조각에 없는 기능. 고정 문구가 이런 일을 약속하면 안 된다(리뷰 F10 — #62 는 모델 프롬프트만 고쳤고 이 고정 문구가 남았다). */
 const NOT_IN_FIRST_SLICE = /메일|일정|캘린더|메시지|문자/;
@@ -58,4 +58,21 @@ describe('멈춤 안내', () => {
     expect(stoppedText('PC 에서 sleep 60 실행해', [], false, false, 'none')).toMatch(/^「PC 에서 sleep 60 실행해」 일은 하지 않았어요\./);
     expect(allStoppedText([{ title: '긴 일…', actions: [], unsent: false }, { title: '짧은 일', actions: [], unsent: false }])).toMatch(/^맡긴 일 2건은 /);
   });
+});
+
+describe('찾지 못했다고 끝낸 답은 「완료」가 아니다', () => {
+  it.each([
+    'I couldn’t find the price of that lamp.',
+    'Sorry, but I was unable to get any results from the store page.',
+    '申し訳ありません、価格は見つかりませんでした。',
+    '죄송해요, 그 램프의 가격을 찾지 못했어요.',
+  ])('%s', (answer) => expect(saysUnfinished(answer)).toBe(true));
+  it.each([
+    'I couldn’t find the price on the first site, but another store lists it.',
+    'I couldn’t find the price on one site. Another store sells it for $20.',
+    'I couldn’t find a reply with that information.',
+    '価格は見つかりませんでしたが、在庫はあります。',
+    '가격은 확인하지 못했지만 재고는 있어요.',
+    'I found the price.',
+  ])('%s', (answer) => expect(saysUnfinished(answer)).toBe(false));
 });

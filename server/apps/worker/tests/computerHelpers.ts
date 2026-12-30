@@ -26,6 +26,8 @@ export interface Prompt {
   roles: string[];
   json: string;
   tools: string[];
+  /** 「[지금]」 줄을 떼기 전의 마지막 메시지. */
+  rawLast: string;
 }
 
 /** 프롬프트를 보고 답을 고르는 목 모델. 부른 프롬프트는 `seen` 에 쌓인다. */
@@ -34,7 +36,7 @@ export function scriptedRouter(handler: (p: Prompt, n: number) => unknown, title
   const main = new MockLanguageModelV4({
     doGenerate: async (o) => {
       const prompt = withoutNow(o.prompt as Array<{ role: string; content: unknown }>);
-      const p: Prompt = { system: String(prompt[0]!.content), roles: prompt.slice(1).map((m) => m.role), json: JSON.stringify(prompt), tools: (o.tools ?? []).map((t) => t.name) };
+      const p: Prompt = { system: String(prompt[0]!.content), roles: prompt.slice(1).map((m) => m.role), json: JSON.stringify(prompt), tools: (o.tools ?? []).map((t) => t.name), rawLast: JSON.stringify(o.prompt.at(-1)) };
       seen.push(p);
       const r = handler(p, seen.length);
       if (r instanceof Error) throw r;

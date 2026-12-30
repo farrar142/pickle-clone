@@ -123,6 +123,27 @@ const AUTHORED = new Set(['title', 'body']);
 /** 서버가 붙이는 짧은 제목. [AUTHORED] 자리에서도 옮긴다. */
 const SERVER_TITLES = new Set(['전화 걸기', '전화 대행', '연습 전화']);
 
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const CARD_TIME = '(오전|오후) (\\d{1,2})시(?: (\\d{1,2})분)?';
+const CARD_WHEN = new RegExp(`(\\d{1,2})월 (\\d{1,2})일 \\(([${WEEKDAYS}])\\)(?: ${CARD_TIME})?|${CARD_TIME}`, 'g');
+/** 전화 확인 카드에서 조건을 적는 줄. */
+const CARD_TERM_ROWS = new Set(['확정해도 되는 것', '지금 예약', '취소할 예약']);
+
+/** 카드 안의 날짜·시각은 한 가지 꼴(en `Sat, Jan 2, 6:00 PM`)이다. 이름은 한글이어도 「이름으로」를 옮긴다. */
+function cardTerms(locale: 'en' | 'ja', text: string): string {
+  const time = (half: string, h: string, m: string | undefined) => (locale === 'en' ? `${h}:${(m ?? '').padStart(2, '0')} ${half === '오전' ? 'AM' : 'PM'}` : `${half === '오전' ? '午前' : '午後'}${h}時${m ? `${m}分` : ''}`);
+  return text
+    .replace(CARD_WHEN, (_, month?: string, day?: string, weekday?: string, half?: string, h?: string, m?: string, onlyHalf?: string, onlyH?: string, onlyM?: string) => {
+      if (!month) return time(onlyHalf!, onlyH!, onlyM);
+      const at = WEEKDAYS.indexOf(weekday!);
+      const date = locale === 'en' ? `${WEEKDAY_NAMES.en[at]}, ${MONTHS[Number(month) - 1]} ${day}` : `${month}月${day}日（${WEEKDAY_NAMES.ja[at]}）`;
+      return half ? `${date}${locale === 'en' ? ', ' : ' '}${time(half, h!, m)}` : date;
+    })
+    .split(' · ')
+    .map((part) => part.replace(/^(.+) 이름으로$/, locale === 'en' ? 'Under the name $1' : '$1の名前で').replace(/^(.+) 이름$/, locale === 'en' ? 'Name for $1' : '$1の名前'))
+    .join(' · ');
+}
+
 /**
  * 객체·배열에서 [SHOWN] 자리의 글만 옮긴다. 글 하나를 주면 그 글을 옮긴다.
  * [keepShort] 면 [AUTHORED] 자리의 짧은 글은 그대로 둔다(저장해 둔 카드).
@@ -138,7 +159,13 @@ export function localizeDeep<T>(locale: Locale, value: T, keepShort = false): T 
     if (v && typeof v === 'object' && Object.getPrototypeOf(v) === Object.prototype) {
       // 서버가 「 · 」로 이어 만든 줄의 값(`ours`)은 마디마다 옮긴다.
       const ours = list === 'rows' && (v as { ours?: unknown }).ours === true;
-      return Object.fromEntries(Object.entries(v).map(([k, item]) => [k, ours && k === 'value' ? String(item).split(' · ').map((part) => localize(locale, part)).join(' · ') : walk(item, k, list)]));
+      const value = (item: unknown) => {
+        const text = CARD_TERM_ROWS.has((v as { label?: string }).label ?? '') ? cardTerms(locale, String(item)) : String(item);
+        const joined = text.split(' · ').map((part) => localize(locale, part)).join(' · ');
+        // 「용건」 줄의 첫 낱말은 문장의 첫머리다.
+        return (v as { label?: string }).label === '용건' ? joined.charAt(0).toUpperCase() + joined.slice(1) : joined;
+      };
+      return Object.fromEntries(Object.entries(v).map(([k, item]) => [k, ours && k === 'value' ? value(item) : walk(item, k, list)]));
     }
     return v;
   };

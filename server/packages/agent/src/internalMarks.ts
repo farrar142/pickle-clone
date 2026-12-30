@@ -81,8 +81,21 @@ const bare = (text: string): string => text.replace(MARK, '').trim();
  * 내부 표시로 시작하는 답을 뺀다. 말풍선이 이미 답했으면([answered]) 통째로, 아니면 표시가 붙은 문단만 뺀다.
  * 시각을 물은 답처럼 「[지금]」 문단뿐이면 표시만 떼고 낸다.
  */
+/** 날짜 줄에 대답한 첫마디. */
+const DATE_GREETINGS = [
+  /^\s*thank(?:s| you)[,!.]? (?:for (?:sharing |providing |confirming |giving me )?(?:today['’]s |the |the current )?(?:date|time)(?: and time)?(?: info(?:rmation)?)?|i (?:now )?(?:have|see|got|know) (?:today['’]s|the current) date(?: and time)?)[.!]\s*(?:(?:so,? )?(?:it['’]s|today is) (?:Mon|Tues|Wednes|Thurs|Fri|Satur|Sun)day[^.!\n]*[.!]\s*)?/i,
+  /^\s*(?:今日|本日)は\s*\d{1,2}月\s*\d{1,2}日\s*(?:[（(][月火水木金土日](?:曜日?)?[）)])?\s*(?:です(?:ね|よね)?)?[。！]\s*/,
+];
+const ASKS_DATE = /날짜|며칠|요일|몇 ?월|date|what day|何日|曜日|日付/i;
+
+/** 묻지 않은 날짜 인사를 첫머리에서 뺀다. 남는 말이 없으면 그대로 둔다. */
+function withoutDateGreeting(text: string, said: string): string {
+  if (ASKS_DATE.test(said)) return text;
+  return DATE_GREETINGS.reduce((t, greeting) => t.replace(greeting, '') || t, text);
+}
+
 export function withoutInternalMarks(spoken: string, said: string, answered: boolean): string {
-  const text = withoutNowSentence(withoutServerPaths(spoken, said), said);
+  const text = withoutDateGreeting(withoutNowSentence(withoutServerPaths(spoken, said), said), said);
   const name = leaked(text, said);
   if (!name) return text;
   if (answered) return '';

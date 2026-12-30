@@ -193,7 +193,7 @@ export interface AppContext {
   pcHub: PcHub | null;
 }
 
-const LOCALIZED_ROUTES = /^\/v1\/(explore|automations|schedules|connections|phone-calls|phone-inbound|tasks)\b/;
+const LOCALIZED_ROUTES = /^\/v1\/(explore|automations|schedules|connections|phone-calls|phone-inbound|tasks|history)\b/;
 
 export function buildApp(deps: AppDeps): FastifyInstance {
   // 프록시(NPMplus)가 붙인 X-Forwarded-For 만 믿는다. 오른쪽부터 믿는 주소를 건너뛰어 처음 나오는 믿지 않는 주소가 클라이언트라서,

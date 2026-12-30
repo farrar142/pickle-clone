@@ -27,7 +27,7 @@ describe('확정 허용 범위', () => {
     expect(parseValues(full, '2026-12-30')).toEqual(full);
     expect([full, { ...full, items: '김밥 15줄 포장' }, { date: full.date, time: full.time }].map((v) => canConfirm('book', terms, null, v))).toEqual([true, false, false]);
     expect(canConfirm('book', book, null, { ...ok, items: '김밥' })).toBe(false);
-    expect(realPhoneRows({ kind: 'book', purpose: '포장 예약', terms, existing: null, disclose: [] })[1]!.value).toBe('1월 2일 오후 3시 · 김밥 20줄 포장');
+    expect(realPhoneRows({ kind: 'book', purpose: '포장 예약', terms, existing: null, disclose: [] })[1]!.value).toBe('1월 2일 (토) 오후 3시 · 김밥 20줄 포장');
     expect(spokenTerms(terms)).toBe('1월 2일 토요일 오후 3시, 김밥 20줄 포장');
     expect(readBackText('book', full)).toBe('확인할게요. 1월 2일 토요일 오후 3시, 김밥 20줄 포장 예약 부탁드려요. 맞을까요?');
     expect(offersAgree('book', '15줄만 된다는데 괜찮을까요?', terms, null, { items: '김밥 15줄 포장' })).toBe(true);
@@ -91,7 +91,7 @@ describe('확정 허용 범위', () => {
   ])('%o: 카드의 글과 판정과 되읽기가 같은 값을 본다', (time, inside, outside, shown) => {
     const terms = { date: '2027-01-02', ...time };
     const rows = realPhoneRows({ kind: 'book', purpose: '예약', terms, existing: null, disclose: [] });
-    expect(rows.find((r) => r.label === '확정해도 되는 것')!.value).toBe(`1월 2일 ${shown}`);
+    expect(rows.find((r) => r.label === '확정해도 되는 것')!.value).toBe(`1월 2일 (토) ${shown}`);
     expect(canConfirm('book', terms, null, { date: '2027-01-02', time: inside })).toBe(true);
     expect(readBackText('book', { date: '2027-01-02', time: inside })).toContain(phoneWhen(undefined, inside));
     if (outside) expect(canConfirm('book', terms, null, { date: '2027-01-02', time: outside })).toBe(false);
@@ -409,7 +409,7 @@ describe('날짜마다 다른 시각', () => {
 
   it('카드와 통화의 말에 날짜마다 시각을 적고, 답을 받으면 그 날의 시각이 남는다', () => {
     const rows = realPhoneRows({ kind: 'book', purpose: '식당 예약', terms, existing: null, disclose: [] });
-    expect(rows.find((r) => r.label === '확정해도 되는 것')!.value).toBe('1월 5일 오후 7시 또는 오후 8시 먼저, 안 되면 1월 6일 오후 7시 · 6명');
+    expect(rows.find((r) => r.label === '확정해도 되는 것')!.value).toBe('1월 5일 (화) 오후 7시 또는 오후 8시 먼저, 안 되면 1월 6일 (수) 오후 7시 · 6명');
     expect(spokenTerms(terms)).toBe('1월 5일 화요일 오후 7시 또는 오후 8시, 안 되면 1월 6일 수요일 오후 7시, 6명');
     expect(mergeProposed(terms, { date: '2027-01-06' })).toEqual({ date: '2027-01-06', time: '19:00', people: 6 });
   });
