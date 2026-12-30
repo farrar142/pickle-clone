@@ -20,8 +20,8 @@ import { LOOK_UPS_PER_RUN, LOOK_UP_LIMIT_TEXT, lookUpCount } from '@pickle/core/
 import { redactDeep } from '../../base/redact.js';
 import { shopOf } from '../../base/siteRow.js';
 import { vaultFill, type VaultFillOutcome } from '../../purchase/vaultFill.js';
-import { UNATTENDED_TEXT, type InputRequest } from '@pickle/core/purchase/vaultInput.js';
-import { INTERRUPTED_CALL_TEXT } from '@pickle/core/base/texts.js';
+import { inputRefused, UNATTENDED_TEXT, type InputRequest } from '@pickle/core/purchase/vaultInput.js';
+import { DECLINED_TEXT, INTERRUPTED_CALL_TEXT, UNABLE_TEXT } from '@pickle/core/base/texts.js';
 import { transitionTask } from '@pickle/core/task/taskState.js';
 import type { Handoff } from '../task.js';
 import { logToolFailed, withStall } from './base.js';
@@ -58,6 +58,8 @@ export async function tools(d: Desk, s: State): Promise<Step> {
   // 출력 상한에 걸리면 잘린 것은 마지막 호출뿐이다(모델 출력은 순서대로 나온다). 앞의 온전한 호출까지 버리면
   // 나눠 쓴 문서를 한 응답에 몰아 쓴 경우 매번 전부 버려져 같은 시도를 되풀이하다 단계 상한에 닿는다.
   const cutIndex = s.truncated ? s.pending.length - 1 : -1;
+  // 거절로 끝낸다고 알리고도 다시 그것만 알리면 더 묻지 않고 끝낸다.
+  const declinedAgain = s.declined && !s.truncated && s.pending.every((c) => c.name === END_DECLINED);
   for (const [index, call] of s.pending.entries()) {
     const cut = index === cutIndex;
     // 그만두거나 바꾸라는 말이 왔으면 남은 호출은 실행하지 않는다.
@@ -91,6 +93,11 @@ export async function tools(d: Desk, s: State): Promise<Step> {
   }
   if (!confirm) s.messages.push(toolResultMessage(results));
   else return d.suspend(cardPause(d, s, confirm.call, inputWait(d, confirm.request), results, () => afterBatch(d, s)));
+  if (declinedAgain && (await sealTask(d.db, d.taskId))) {
+    const byUser = !s.gaveUp && (s.permitted || s.changed || s.refusedIdle || (d.vault !== undefined && (await inputRefused(d.db, d.taskId))));
+    s.answer = byUser ? DECLINED_TEXT : UNABLE_TEXT;
+    return 'finish';
+  }
   return afterBatch(d, s);
 }
 

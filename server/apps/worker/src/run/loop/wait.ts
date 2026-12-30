@@ -77,8 +77,11 @@ export async function applyAnswer(d: Desk, s: State, request: typeof permissionR
   s.freeAnswer = request.answeredBy === 'chat' && !request.optionId;
   if (s.freeAnswer) {
     s.stepBase = s.seq;
+    s.modelCalls = 0;
     s.askBase = await requestCount(db, taskId, 'permission');
   }
+  // 사람이 답했으면 진전이 있다.
+  s.repeated = { turn: '', times: 0 };
   const input = request.kind === 'vault' ? (request.vault as VaultRequestData) : null;
   if (input) heardInput(s, input.result);
   // 확인 카드로 받은 구매 승인은 허락이다.

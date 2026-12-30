@@ -1,7 +1,7 @@
 /** 생각: 그 사이 온 사용자의 말을 받고 모델을 한 번 부른다. */
 import { eq, and } from 'drizzle-orm';
 import { messages, neverItems, pickles, tasks, users, notRewound } from '@pickle/db';
-import { ATTACHMENT_GUIDE, buildSystemPrompt, computerToolSet, declineToolSet, progressToolSet, hitsNever, pcToolSet, permissionToolSet, screenToolSet, takeoverToolSet, noResultAnswer, onlyNowSentence, usePcToolSet, vaultToolSet, withoutInternalMarks } from '@pickle/agent';
+import { ASK_PERMISSION, ATTACHMENT_GUIDE, CHOOSE_LOGIN_METHOD, END_DECLINED, isVaultRequestName, REPORT_PROGRESS, buildSystemPrompt, computerToolSet, declineToolSet, progressToolSet, hitsNever, pcToolSet, permissionToolSet, screenToolSet, takeoverToolSet, noResultAnswer, onlyNowSentence, usePcToolSet, vaultToolSet, withoutInternalMarks } from '@pickle/agent';
 import { lastSaid, waitNonePending } from '@pickle/events';
 import { sealTask, takeInterrupt } from '@pickle/core/task/interrupt.js';
 import { promptState } from '@pickle/core/chat/promptState.js';
@@ -13,7 +13,7 @@ import { vaultSecrets } from '@pickle/core/purchase/vaultInput.js';
 import { RUN_LIMIT_MS } from '@pickle/core/schedule/taskRun.js';
 import { requestCount } from '@pickle/core/task/permission.js';
 import { languageOf } from '@pickle/protocol';
-import { StoppedError, TimeLimitError } from './base.js';
+import { REPEATED_TURNS_MAX, StepLimitError, StoppedError, TimeLimitError } from './base.js';
 import type { Desk } from './desk.js';
 import { route, type Step } from './route.js';
 import type { State } from './state.js';
@@ -61,6 +61,7 @@ export async function think(d: Desk, s: State): Promise<Step> {
     s.mustAsk ||= s.permitted;
     s.limitRefused = false;
     s.stepBase = s.seq;
+    s.modelCalls = 0;
     s.askBase = await requestCount(db, taskId, 'permission');
     s.declined = s.gaveUp = false;
     s.refusedIdle = false;
@@ -71,6 +72,8 @@ export async function think(d: Desk, s: State): Promise<Step> {
   if (d.runId && d.now().getTime() - s.startedAt.getTime() > RUN_LIMIT_MS) throw new TimeLimitError('예약한 작업의 시간 한도를 넘었다');
   const lang = languageOf(said);
   const ask = { system: d.system, messages: s.messages, tools: toolsNow(d), ...(lang && lang !== 'ko' ? { said: lang } : {}) };
+  if (s.modelCalls >= d.maxModelCalls) throw new StepLimitError(`모델 호출이 ${d.maxModelCalls}번을 넘는다`);
+  s.modelCalls += 1;
   let step = await d.askModel(ask);
   // 「[지금]」 줄에 답했거나 다음 할 일만 물었으면 결과를 다시 묻는다. 또 그러면 하지 못한 것이다.
   const empty = () => step.calls.length === 0 && (onlyNowSentence(step.text, said) || noResultAnswer(step.text, said, d.now()));
@@ -91,6 +94,11 @@ export async function think(d: Desk, s: State): Promise<Step> {
     s.answer = withoutInternalMarks(await d.redact(step.text), '', false);
     return 'finish';
   }
+  // 화면을 다루지 않는 호출만 같은 입력으로 이어지면 진전이 없다. 읽기·스크롤처럼 같은 입력이 정상인 도구는 세지 않는다.
+  const idle = step.calls.every((c) => c.name === END_DECLINED || c.name === REPORT_PROGRESS || c.name === ASK_PERMISSION || c.name === CHOOSE_LOGIN_METHOD || isVaultRequestName(c.name));
+  const turn = idle ? JSON.stringify(step.calls.map((c) => [c.name, c.input])) : '';
+  s.repeated = { turn, times: turn && s.repeated.turn === turn ? s.repeated.times + 1 : 1 };
+  if (s.repeated.times > REPEATED_TURNS_MAX) throw new StepLimitError('같은 호출이 진전 없이 이어진다');
   s.pending = step.calls;
   return route(d, s);
 }

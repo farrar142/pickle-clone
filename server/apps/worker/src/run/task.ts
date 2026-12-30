@@ -53,6 +53,7 @@ export interface TaskDeps {
   startStallMs?: number;
   /** 한 작업의 최대 도구 호출 수. */
   maxSteps?: number;
+  maxModelCalls?: number;
   /** 작업 끝(성공·실패)·허락 요청 푸시 발송기. 없으면 보내지 않는다. */
   push?: PushSender;
   now?: () => Date;

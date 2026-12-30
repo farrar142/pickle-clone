@@ -25,6 +25,7 @@ const SAMPLES: { [K in SavedKey]: State[K] } = {
   mustAsk: true,
   limitRefused: true,
   stepBase: 2,
+  modelCalls: 4,
   askBase: 1,
   changedAt: new Date('2026-01-02T03:04:05.000Z'),
   askedHosts: { p1: 'shop.test' },
