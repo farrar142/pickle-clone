@@ -50,8 +50,20 @@ describe('열린 허락 카드의 상태', () => {
 describe('영어·일본어로 적은 카드', () => {
   it('내는 일의 낱말은 언어와 무관하게 알아본다', () => {
     expect(['Place order', 'Book a table', 'Pay $12', '注文する', '予約を確定'].map((t) => paysFor([t]))).toEqual([true, true, true, true, true]);
-    expect(['Add to cart to order later', 'カートに入れて注文', 'Open the page', 'Send a message'].map((t) => paysFor([t]))).toEqual([false, false, false, false]);
+    expect(['Open the page', 'Check out the new menu', 'Send a message'].map((t) => paysFor([t]))).toEqual([false, false, false]);
   });
+
+  it.each([
+    '장바구니에 담기', '주문할 상품 장바구니 담기', '장바구니에 넣기', '장바구니에 추가', '예약 상품 담기', '장바구니에 담아 두기', '장바구니에 담아 줘',
+    'Add to cart', 'Add to cart to order later', 'Add the pre-order item to your shopping cart', 'Put it in the basket to buy later',
+    'カートに入れる', '予約商品をカートに追加', '注文する商品をカートに入れる', 'カートに入れておく',
+  ])('장바구니에 담기만 하는 「%s」는 내는 일이 아니다', (title) => expect(paysFor([title])).toBe(false));
+
+  it.each([
+    '장바구니 상품 주문', '장바구니에 담긴 상품 결제', '장바구니에 담은 것 구매', '장바구니에 담아 주문하기', '장바구니에 담고 결제', '장바구니 담기 후 주문',
+    'Check out your cart', 'Checkout cart', 'Order the items in your cart', 'Buy what you added to your cart', 'Add to cart and check out', 'Add to cart, then pay',
+    'カートの商品を注文', 'カートに入れた商品を購入', 'カートに追加した商品を注文する', 'カートに入れて注文',
+  ])('장바구니의 것을 사는 「%s」는 내는 일이다', (title) => expect(paysFor([title])).toBe(true));
 
   it('확인 못 했을 때의 글을 싣고, 그 글은 보는 언어로 옮겨진다', () => {
     const card = { title: 'Order from Garam Mart', rows: [], options: [{ id: 'o1', label: 'Place order' }, { id: 'o2', label: 'Don’t order', declines: true }] };
