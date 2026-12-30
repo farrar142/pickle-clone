@@ -2,7 +2,7 @@
 import { and, asc, eq, isNull } from 'drizzle-orm';
 import { phoneCalls, phoneLines, phoneQuestions, phoneUsage } from '@pickle/db';
 import { expirePhoneQuestions, postMessage, publishEnvelope } from '@pickle/events';
-import { maskNumberLike, phoneWhen, realPhoneAnswerText, realPhoneDeclinedText, realPhoneHeardText, realPhoneResultText, isBookingKind, NOT_CONFIRMED_TEXT, NUMBER_ASKED_TEXT, type PhoneCallKind, type PhoneCallStatus, type PhoneOutcome, type PhoneResult, type PhoneTerms } from '@pickle/protocol';
+import { cardWhen, maskNumberLike, realPhoneAnswerText, realPhoneDeclinedText, realPhoneHeardText, realPhoneResultText, isBookingKind, NOT_CONFIRMED_TEXT, NUMBER_ASKED_TEXT, type PhoneCallKind, type PhoneCallStatus, type PhoneOutcome, type PhoneResult, type PhoneTerms } from '@pickle/protocol';
 import type { PhoneJob } from '@pickle/queues';
 import type { FeatureDeps } from '../base/feature.js';
 import { asksToWait, asksWho, isBackchannel, isHello, isTransfer, REAL_TIMING } from './realRules.js';
@@ -113,7 +113,7 @@ function line(p: RealResultInput): string {
       if (result.outcome === 'done' && result.agreed === 'yes') {
         const price = result.price === undefined ? '' : `${result.price.toLocaleString('ko-KR')}원`;
         const name = p.terms?.name ?? p.existing?.name;
-        const values = [phoneWhen(result.date, result.time), p.terms?.items, p.terms?.people && `${p.terms.people}명`, name && `${name} 이름으로`, price].filter(Boolean).join(' · ');
+        const values = [cardWhen(result.date, result.time), p.terms?.items, p.terms?.people && `${p.terms.people}명`, name && `${name} 이름으로`, price].filter(Boolean).join(' · ');
         return [named(realPhoneResultText(p.kind, result)), values].filter(Boolean).join('\n');
       }
       // 묻는 전화는 답을 들으면 끝이다.

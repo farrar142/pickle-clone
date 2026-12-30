@@ -322,7 +322,7 @@ export function registerContactRoutes(app: FastifyInstance, ctx: AppContext): vo
     }
     if (alias !== undefined) {
       const parsed = typeof alias === 'string' ? parsePeerAlias(alias) : null;
-      if (!parsed) throw new ApiError(400, 'alias_invalid', '별명은 2~20자의 한글·영문·숫자로 정해 주세요.');
+      if (!parsed) throw new ApiError(400, 'alias_invalid', '별명은 2~20자의 한글·일본어·영문·숫자로 정해 주세요.');
       set.alias = parsed;
     }
     if (muted !== undefined) {

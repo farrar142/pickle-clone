@@ -98,8 +98,12 @@ export function languageOf(said: string): Locale | null {
 function segment(locale: 'en' | 'ja', text: string): string {
   const range = text.split('~');
   if (range.length === 2 && range.every((v) => WHEN.test(v))) return range.map((v) => one(locale, v) ?? v).join('~');
-  return one(locale, text) ?? text;
+  // 통화 결과의 조건 줄은 확인 카드와 같은 꼴로 옮긴다.
+  if (CARD_DATE.test(text)) return cardTerms(locale, text);
+  return one(locale, text) ?? (UNDER_NAME.test(text) ? cardTerms(locale, text) : text);
 }
+const CARD_DATE = new RegExp(`^\\d{1,2}월 \\d{1,2}일 \\([${WEEKDAYS}]\\)`);
+const UNDER_NAME = /^[^.!?]{1,30} 이름으로$/;
 
 /** 맞는 틀이 없는 줄은 서버가 마디를 이어 만든 것일 수 있다(「가게 이름 · 결과」). */
 const line = (locale: 'en' | 'ja', text: string): string => one(locale, text) ?? text.split(' · ').map((part) => segment(locale, part)).join(' · ');
@@ -121,7 +125,7 @@ const LABELLED = new Set(['rows', 'options', 'steps', 'sections', 'receipts']);
 /** 사용자·모델이 지었을 수도 있는 자리. 짧은 글은 표의 낱말과 우연히 같을 수 있어 옮기지 않는다. */
 const AUTHORED = new Set(['title', 'body']);
 /** 서버가 붙이는 짧은 제목. [AUTHORED] 자리에서도 옮긴다. */
-const SERVER_TITLES = new Set(['전화 걸기', '전화 대행', '연습 전화']);
+const SERVER_TITLES = new Set(['전화 걸기', '전화 대행', '연습 전화', '📄 문서 정리', '🔎 웹 조사']);
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const CARD_TIME = '(오전|오후) (\\d{1,2})시(?: (\\d{1,2})분)?';
@@ -178,6 +182,8 @@ export function localizeOp<T extends { path: string; value?: unknown }>(locale: 
   const parts = op.path.split('/').slice(1);
   const key = parts.reverse().find((part) => !/^(\d+|-)$/.test(part)) ?? '';
   const list = parts.find((part) => LABELLED.has(part));
+  // 목록에 하나를 더하는 연산(`/steps/-`)은 목록의 항목으로 보고 옮긴다.
+  if (list === key && !Array.isArray(op.value)) return { ...op, value: (localizeDeep(locale, { [key]: [op.value] }, true) as Record<string, unknown[]>)[key]![0] };
   const wrapped = localizeDeep(locale, list && list !== key ? { [list]: [{ [key]: op.value }] } : { [key]: op.value }, true) as Record<string, unknown>;
   return { ...op, value: list && list !== key ? (wrapped[list] as Array<Record<string, unknown>>)[0]![key] : wrapped[key] };
 }

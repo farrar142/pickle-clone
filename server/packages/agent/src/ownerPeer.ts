@@ -96,12 +96,12 @@ export function parseRememberInput(input: unknown): { ok: true; text: string; ca
   return text ? { ok: true, text, category } : { ok: false, error: `${REMEMBER_FACT} 입력이 제한을 벗어났다: text. 고쳐서 다시 부른다.` };
 }
 
-const PARTICLES = '(?:한테|에게|께|님|씨|랑|이한테|이랑)';
+const PARTICLES = '(?:한테|에게|께|님|씨|랑|이한테|이랑|さん|くん|ちゃん|さま|様|氏|君|先生|に|へ|と)';
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /** 별명이 받는 사람 자리에 있는가: 별명 바로 뒤가 조사·존칭이거나, 말 전체가 별명이다. 다른 이름의 뒷부분은 아니다. */
 export function namesRecipient(text: string, alias: string): boolean {
-  if (text.trim().replace(/[.!?~]+$/, '') === alias) return true;
+  if (text.trim().replace(/[.!?~。！？]+$/, '') === alias) return true;
   return new RegExp(`(?<![가-힣A-Za-z0-9])${escape(alias)}${PARTICLES}`, 'u').test(text);
 }
 

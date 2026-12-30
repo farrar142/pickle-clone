@@ -42,10 +42,13 @@ export function parsePlace(input: string): string | null {
   return s.length >= 1 && s.length <= PLACE_MAX && PLAIN.test(s) ? s : null;
 }
 
-/** 상대가 정한 이름을 별명으로 쓸 수 있는지(2~20자, 장소와 같은 글자). 안 되면 null. */
+/** 별명은 일본어 글자(가나·한자)도 받는다. 앱의 `ContactDetail` 과 같은 글자 집합이다. */
+const ALIAS = /^[가-힣A-Za-z0-9 ·(),&'\u3005\u3040-\u30FF\u3400-\u4DBF\u4E00-\u9FFF\uFF66-\uFF9F-]+$/u;
+
+/** 상대가 정한 이름을 별명으로 쓸 수 있는지(2~20자, 장소의 글자와 일본어 글자). 안 되면 null. */
 export function parsePeerAlias(input: string): string | null {
   const s = input.replace(/^ +| +$/g, '');
-  return s.length >= 2 && s.length <= 20 && PLAIN.test(s) ? s : null;
+  return s.length >= 2 && s.length <= 20 && ALIAS.test(s) ? s : null;
 }
 
 const KST_OFFSET_MS = 9 * 60 * 60 * 1000;

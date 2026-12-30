@@ -91,7 +91,7 @@ private const val ALIAS_MAX = 20
 private const val ALIAS_MIN = 2
 
 /** 서버의 `parsePeerAlias` 가 받는 글자. */
-private val ALIAS_CHARS = Regex("[가-힣A-Za-z0-9 ·(),&'-]+")
+private val ALIAS_CHARS = Regex("[가-힣A-Za-z0-9 ·(),&'\\u3005\\u3040-\\u30FF\\u3400-\\u4DBF\\u4E00-\\u9FFF\\uFF66-\\uFF9F-]+")
 
 /** 별명을 저장할 수 없는 까닭. */
 private fun aliasProblem(alias: String, others: List<String>): StringResource? = when {

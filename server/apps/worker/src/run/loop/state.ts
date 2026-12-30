@@ -129,6 +129,8 @@ export const FIELDS = {
   declined: job(() => false),
   /** 모델이 「막혀서 하지 못했다」고 알렸다. */
   gaveUp: job(() => false),
+  /** 다시 물어도 마지막 답에 결과가 없었다. */
+  noResult: job(() => false),
   /** 일하는 중에 사용자가 바꿔 말했다. */
   changed: job(() => false),
   /** 마지막 답이 어느 선택지와도 뜻이 같지 않은 채팅 말이다(허락이 확실하지 않다). */

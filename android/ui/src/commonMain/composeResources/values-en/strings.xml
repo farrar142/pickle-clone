@@ -204,7 +204,7 @@
     <string name="contact_gone">Not in your contacts</string>
     <string name="contact_alias">Nickname</string>
     <string name="contact_alias_empty">Enter a nickname</string>
-    <string name="contact_alias_invalid">Use 2 to 20 Korean, Latin or number characters</string>
+    <string name="contact_alias_invalid">Use 2 to 20 Korean, Japanese, Latin or number characters</string>
     <string name="contact_alias_taken">A contact with this nickname exists</string>
     <string name="contact_keep_editing">Keep editing</string>
     <string name="contact_discard">Discard and leave</string>

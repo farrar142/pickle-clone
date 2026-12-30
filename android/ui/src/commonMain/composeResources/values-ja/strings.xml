@@ -204,7 +204,7 @@
     <string name="contact_gone">連絡先にありません</string>
     <string name="contact_alias">別名</string>
     <string name="contact_alias_empty">別名を入力してください</string>
-    <string name="contact_alias_invalid">別名は2〜20文字のハングル・英字・数字にしてください</string>
+    <string name="contact_alias_invalid">別名は2〜20文字のハングル・日本語・英字・数字にしてください</string>
     <string name="contact_alias_taken">同じ別名の連絡先があります</string>
     <string name="contact_keep_editing">編集を続ける</string>
     <string name="contact_discard">破棄して戻る</string>
