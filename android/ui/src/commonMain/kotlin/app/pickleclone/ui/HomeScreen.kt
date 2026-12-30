@@ -454,7 +454,15 @@ fun ChatHomeScreen(
         }
     }
     if (viewer != null) {
-        Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.statusBars)) { ArtifactSheet(viewer, archiveActions) }
+        if (viewer is ViewerState.Outside) {
+            OutsideArtifact(viewer.artifact, archiveActions) { seq ->
+                archiveActions.onCloseViewer()
+                window.onOpen(seq)
+                tab = MainTab.Chat
+            }
+        } else {
+            Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.statusBars)) { ArtifactSheet(viewer, archiveActions) }
+        }
     }
     // 키 설정은 탭 막대까지 덮는다. 다시 로그인은 로그아웃해 로그인 화면으로 간다.
     val vault = cards.vault

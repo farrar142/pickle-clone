@@ -7,4 +7,5 @@
     <string name="rewind_failed">지우지 못했어요</string>
     <string name="reply_deleted">지운 메시지</string>
     <string name="reply_cancel">답장 취소</string>
+    <string name="rewind_unfinished_message">작업이 끝나거나 멈춘 뒤에 다시 지울 수 있어요</string>
 </resources>

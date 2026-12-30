@@ -73,6 +73,7 @@ class ReplyRewindTest {
         rule.waitForIdle()
         assertEquals(listOf("u1"), rewound)
         rule.onNodeWithText("끝나지 않은 일이 있어요").assertExists()
+        rule.onNodeWithText("작업이 끝나거나 멈춘 뒤에 다시 지울 수 있어요").assertExists()
         rule.onAllNodesWithText("이 말부터 지울까요?").fetchSemanticsNodes().let { assertEquals(0, it.size) }
     }
 }

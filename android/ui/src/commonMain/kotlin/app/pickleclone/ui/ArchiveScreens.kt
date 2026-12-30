@@ -198,6 +198,19 @@ private fun MediaTile(a: Artifact, modifier: Modifier, onClick: () -> Unit) {
     }
 }
 
+/** 채팅·작업 화면에서 연 글이 아닌 파일. 사진·동영상은 크게 보고, 나머지는 시스템 앱이 연다. */
+@Composable
+internal fun OutsideArtifact(a: Artifact, actions: ArchiveActions, onShowInChat: (Long) -> Unit) {
+    if (a.isMedia) {
+        MediaViewer(a, actions, onShowInChat, actions.onCloseViewer)
+    } else {
+        LaunchedEffect(a.id) {
+            actions.onCloseViewer()
+            actions.onOpenOutside(a)
+        }
+    }
+}
+
 /** 크게 보기. 사진은 원본을 그리고 동영상은 튼다. 못 그리거나 못 트는 것은 눌러 시스템 앱으로 연다. */
 @Composable
 private fun MediaViewer(a: Artifact, actions: ArchiveActions, onShowInChat: (Long) -> Unit, onClose: () -> Unit) {
@@ -334,6 +347,7 @@ fun ArtifactSheet(viewer: ViewerState, actions: ArchiveActions) {
         is ViewerState.Ready -> viewer.artifact
         is ViewerState.Loading -> viewer.artifact
         is ViewerState.Failed -> null
+        is ViewerState.Outside -> viewer.artifact
     }
     val name = artifact?.name ?: (viewer as? ViewerState.Failed)?.name
     val ready = viewer is ViewerState.Ready
@@ -367,6 +381,7 @@ fun ArtifactSheet(viewer: ViewerState, actions: ArchiveActions) {
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         Box(Modifier.weight(1f).fillMaxWidth()) {
             when (viewer) {
+                is ViewerState.Outside -> Unit
                 is ViewerState.Loading -> Column(
                     Modifier.fillMaxSize().padding(PickleTheme.spacing.screenHorizontal),
                     Arrangement.spacedBy(PickleTheme.spacing.md, Alignment.CenterVertically),

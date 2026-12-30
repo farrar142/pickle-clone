@@ -182,6 +182,17 @@ class LockLayerTest {
     }
 
     @Test
+    fun 잠긴_동안_아래_내용은_화면_읽기에_없다() {
+        show()
+        rule.onNodeWithText("눌림 0").performClick()
+        comeBackAfterAMinute()
+        rule.onNodeWithText("눌림 1").assertDoesNotExist()
+        rule.onNodeWithText("고르기").assertDoesNotExist()
+        rule.runOnIdle { lock.unlock() }
+        rule.onNodeWithText("눌림 1").assertExists()
+    }
+
+    @Test
     fun 고르기_창에서_1분_뒤_돌아와도_고른_결과와_화면_상태가_남는다() {
         show()
         rule.onNodeWithText("눌림 0").performClick()

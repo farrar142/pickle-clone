@@ -14,6 +14,7 @@ import app.pickleclone.ui.resources.rewind_failed
 import app.pickleclone.ui.resources.rewind_message
 import app.pickleclone.ui.resources.rewind_title
 import app.pickleclone.ui.resources.rewind_unfinished
+import app.pickleclone.ui.resources.rewind_unfinished_message
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
 
@@ -28,6 +29,7 @@ fun RewindDialog(messageId: String, rewind: suspend (String) -> ApiResult<Unit>,
         val unfinished = failed is ApiResult.Failure && failed.status == 409
         PickleConfirmDialog(
             title = stringResource(if (unfinished) Res.string.rewind_unfinished else Res.string.rewind_failed),
+            message = if (unfinished) stringResource(Res.string.rewind_unfinished_message) else null,
             confirm = null,
             onConfirm = {},
             onDismiss = onClose,
