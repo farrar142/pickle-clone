@@ -1,0 +1,24 @@
+<resources>
+    <string name="notify_all">All notifications</string>
+    <string name="notify_all_off_title">Turn off all notifications?</string>
+    <string name="notify_all_off_message">You also won’t be notified of permission requests or questions during calls on your behalf. A task may give up if time runs out.</string>
+    <string name="notify_all_off">Turn off</string>
+    <string name="report_bad_answer">Strange answer</string>
+    <string name="report_kind">Type</string>
+    <string name="report_kind_chat">Chat</string>
+    <string name="report_kind_voice">Voice and avatar</string>
+    <string name="report_kind_apps">Connected apps</string>
+    <string name="report_kind_friends">Friends and other Pickles</string>
+    <string name="report_kind_privacy">Privacy and sharing</string>
+    <string name="report_kind_account">Account</string>
+    <string name="report_kind_other">Other</string>
+    <string name="report_body">Description</string>
+    <string name="report_body_help">Write at least 10 characters: what you did, what you expected and what actually happened.</string>
+    <string name="report_attach">Send this text too</string>
+    <string name="report_send">Send</string>
+    <string name="report_sent">Sent</string>
+    <string name="report_failed">Could not send</string>
+    <string name="report_limit">You can send up to 5 reports a day</string>
+    <string name="report_files_add">Attach screenshots or recordings</string>
+    <string name="report_files_too_many">You can attach up to 5</string>
+</resources>

@@ -1,3 +1,4 @@
+import { Client } from 'minio';
 import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { artifactKey, MemoryStore, MinioStore, minioConfigFromEnv, sanitizeFileName, stepOutputKey } from '../src/index.js';
@@ -62,5 +63,29 @@ describe.skipIf(!process.env.TEST_MINIO_ENDPOINT)('MinioStore (실제 MinIO)', (
     expect(await s.get('users/u/tasks/t/none.md')).toBeNull();
     await s.deletePrefix('users/u/');
     expect(await s.get('users/u/tasks/t/a.md')).toBeNull();
+  });
+  it('장부 저장소는 버킷을 만들지 않고, 버킷과 Object Lock 을 확인한다', async () => {
+    const cfg = { endpoint: process.env.TEST_MINIO_ENDPOINT!, accessKey: process.env.MINIO_ROOT_USER ?? 'pickle', secretKey: process.env.MINIO_ROOT_PASSWORD ?? 'pickle-local-only' };
+    const [host, port] = cfg.endpoint.split(':');
+    const raw = new Client({ endPoint: host!, port: Number(port), useSSL: false, accessKey: cfg.accessKey, secretKey: cfg.secretKey });
+    const name = () => `pickle-ledger-${randomUUID().slice(0, 8)}`;
+    const ledger = (bucket: string) => new MinioStore({ ...cfg, bucket }, { createBucket: false });
+
+    const missing = name();
+    await expect(ledger(missing).assertObjectLock()).rejects.toThrow('버킷이 없다');
+    await expect(ledger(missing).list('')).rejects.toThrow();
+    expect(await raw.bucketExists(missing)).toBe(false);
+
+    const open = name();
+    await raw.makeBucket(open);
+    await expect(ledger(open).assertObjectLock()).rejects.toThrow('Object Lock');
+
+    const locked = name();
+    await raw.makeBucket(locked, '', { ObjectLocking: true });
+    await expect(ledger(locked).assertObjectLock()).rejects.toThrow('Object Lock');
+    await raw.setObjectLockConfig(locked, { mode: 'COMPLIANCE', unit: 'Days', validity: 1 } as never);
+    await ledger(locked).assertObjectLock();
+    await ledger(locked).put('deletions/a.json', new Uint8Array(1), 'application/json');
+    expect(await ledger(locked).list('deletions/')).toEqual(['deletions/a.json']);
   });
 });

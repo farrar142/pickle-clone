@@ -1,0 +1,20 @@
+<resources>
+    <string name="search_title">検索</string>
+    <string name="search_hint">検索する言葉</string>
+    <string name="search_run">検索</string>
+    <string name="search_dates">日付</string>
+    <string name="search_short">2文字以上入力してください</string>
+    <string name="search_empty">会話が見つかりません</string>
+    <string name="search_failed">検索できませんでした</string>
+    <string name="search_more">もっと見る</string>
+    <string name="search_me">自分</string>
+    <string name="search_other">相手</string>
+    <string name="search_peer">Pickleの会話 · %1$s</string>
+    <string name="search_phone">電話 · %1$s</string>
+    <string name="search_day_chat">この日のチャットを見る</string>
+    <string name="search_window_latest">一番下へ</string>
+    <string name="search_window_new">一番下へ · 新着メッセージ</string>
+    <string name="search_window_retry">再読み込み</string>
+    <string name="search_window_failed">読み込めませんでした</string>
+    <string name="search_window_gone">削除された会話です</string>
+</resources>

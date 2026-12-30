@@ -1,0 +1,33 @@
+<resources>
+    <string name="invite_action">招待</string>
+    <string name="ask_contact">%1$sに頼む</string>
+    <string name="ask_contact_message">%1$sさんのことで頼みたい</string>
+    <string name="group_all">すべて</string>
+    <string name="group_create">グループを作る</string>
+    <string name="group_edit">グループを編集</string>
+    <string name="group_name">グループ名</string>
+    <string name="group_members">メンバー</string>
+    <string name="group_section">グループ</string>
+    <string name="group_save">保存</string>
+    <string name="group_delete">グループを削除</string>
+    <string name="group_delete_title">グループ %1$s を削除しますか？</string>
+    <string name="group_delete_message">連絡先は残ります。</string>
+    <string name="group_gone">削除されたグループです</string>
+    <string name="group_save_failed">保存できませんでした</string>
+    <string name="conversations_title">その他の会話</string>
+    <string name="conversations_archived">しまった会話</string>
+    <string name="conversations_empty">会話はありません</string>
+    <string name="conversations_archived_empty">しまった会話はありません</string>
+    <string name="conversations_failed">読み込めませんでした</string>
+    <string name="conversations_more">もっと見る</string>
+    <string name="conversations_inbound">かかってきた電話</string>
+    <string name="conversation_rename">名前を変更</string>
+    <string name="conversation_rename_label">会話の名前</string>
+    <string name="conversation_archive">しまう</string>
+    <string name="conversation_unarchive">取り出す</string>
+    <string name="conversation_delete">削除</string>
+    <string name="conversation_delete_title">会話を削除しますか？</string>
+    <string name="conversation_delete_message">自分の画面からだけ消えます。相手には残ります。</string>
+    <string name="conversation_delete_active">やめた後に削除できます</string>
+    <string name="conversation_change_failed">変更できませんでした</string>
+</resources>

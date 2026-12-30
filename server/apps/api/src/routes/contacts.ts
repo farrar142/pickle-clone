@@ -3,7 +3,7 @@ import { randomInt } from 'node:crypto';
 import { and, asc, count, desc, eq, inArray, isNull, ne, notExists, or, sql } from 'drizzle-orm';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { blocks, contactGroupMembers, contactGroups, contacts, invites, neverItems, peerErrands, peerMessages, pickles, users, type DbExecutor } from '@pickle/db';
-import { bumpShareVersion, lockPeerPair, onConnected, onDisconnected, publishEvent, runPeer, type ContactFinder } from '@pickle/events';
+import { bumpShareVersion, isGone, lockPeerPair, onConnected, onDisconnected, publishEvent, runPeer, type ContactFinder } from '@pickle/events';
 import { DELETED_USER_NAME,
   CONTACT_LEVELS,
   GROUPS_MAX,
@@ -123,7 +123,7 @@ export function registerContactRoutes(app: FastifyInstance, ctx: AppContext): vo
     }
     const key = parseContactId(body(req).contactId);
     const found = key ? await finder.find(key) : null;
-    if (!key || !found) throw new ApiError(404, 'not_found', '찾을 수 없는 ID 예요.');
+    if (!key || !found || (await isGone(db, found.userId))) throw new ApiError(404, 'not_found', '찾을 수 없는 ID 예요.');
     if (found.userId === userId) throw new ApiError(400, 'self_contact', '내 ID 예요.');
     return { ...found, contactId: key };
   }
@@ -217,6 +217,7 @@ export function registerContactRoutes(app: FastifyInstance, ctx: AppContext): vo
     }
     const { contact, added } = await runPeer(ctx.peer, async (w) => {
       await lockPeerPair(w.tx, userId, peerId);
+      if (await isGone(w.tx, peerId)) throw notFound();
       // 다시 추가하는 것은 차단을 푸는 것이다.
       await w.tx.delete(blocks).where(and(eq(blocks.userId, userId), eq(blocks.peerUserId, peerId)));
       // 요청에 단계가 없고 초대 링크로 이어진 둘이면 내 기본 공개 범위로 넣는다(명세 16 §8).

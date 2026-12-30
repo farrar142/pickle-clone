@@ -124,7 +124,6 @@ import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalDateTime
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.minus
-import kotlinx.datetime.number
 import kotlinx.datetime.toLocalDateTime
 
 /** 접근 기록을 여는 `editing` 값. 서버의 id 와 겹치지 않는다. */
@@ -348,7 +347,7 @@ private fun Detail(row: List<AccessEntry>, items: List<VaultItemView>, onClose: 
         if (entry.origin.isNotEmpty()) add((if (entry.category == AccessCategory.STATE) Res.string.vault_log_origin else Res.string.vault_log_filled_origin) to hostOf(entry.origin))
         task?.via?.let { add(Res.string.vault_came_through to it) }
         filled?.let { add(Res.string.vault_log_values to it) }
-        add(Res.string.vault_log_time to local(entry.timeMs).let { "${monthDay(it.date)} ${clockTime(it)}" })
+        add(Res.string.vault_log_time to local(entry.timeMs).monthDayTime())
         if (memo != null) add(Res.string.vault_log_memo to (task?.name ?: memo))
         if (item != null) {
             add(Res.string.vault_log_item to itemName(item))
@@ -404,7 +403,7 @@ private fun itemName(item: VaultItemView): String = when (item.kind) {
 private fun dayLabel(date: LocalDate, today: LocalDate): String = when (date) {
     today -> stringResource(Res.string.vault_log_today)
     today.minus(1, DateTimeUnit.DAY) -> stringResource(Res.string.vault_log_yesterday)
-    else -> if (date.year == today.year) monthDay(date) else "${date.year}년 ${monthDay(date)}"
+    else -> date.monthDayWithYear(today.year)
 }
 
 /** 기록의 `origin` 은 서버가 `https://` 를 붙인 것이라 실제 스킴이 아니다. 호스트만 보인다. */
@@ -453,5 +452,3 @@ private val OLD_MEMO = Regex("」 작업에서 ([^ ]+)에 저장한 값을 넣�
 private fun local(timeMs: Long): LocalDateTime = Instant.fromEpochMilliseconds(timeMs).toLocalDateTime(TimeZone.currentSystemDefault())
 
 private fun clockTime(at: LocalDateTime): String = "${at.hour.toString().padStart(2, '0')}:${at.minute.toString().padStart(2, '0')}"
-
-private fun monthDay(date: LocalDate): String = "${date.month.number}월 ${date.day}일"

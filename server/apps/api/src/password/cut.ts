@@ -1,8 +1,7 @@
 import { and, eq, inArray, isNull, ne, or, sql } from 'drizzle-orm';
 import { authCodes, authIdentities, authTickets, devices, passwordCredentials, pcPairings, pcs, phoneCalls, recoveryCodes, sessions, tasks, trustedDevices, users, vaultKeys, type Db, type DbExecutor } from '@pickle/db';
-import { cancelRequested, publishSessionCut } from '@pickle/events';
+import { cancelRequested, cutLive, publishSessionCut } from '@pickle/events';
 import type { Redis } from 'ioredis';
-import { cutLive } from '../liveCut.js';
 import { clearTransfer } from '../vaultTransfer.js';
 
 /**

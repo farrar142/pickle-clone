@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { cards, messages, pcCommands, pcs, permissionRequests, tasks } from '@pickle/db';
-import { createPermissionCardTx, createTaskCard, WsPcDirectory } from '@pickle/events';
+import { createPermissionCardTx, createTaskCard, WsPcDirectory, PC_REQUEST_CHANNEL } from '@pickle/events';
 import { INLINE_RESULT_LIMIT, MAX_PCS, pairCodeHash, type PcCall, type PcListResponse, type PairLookupResponse } from '@pickle/pc-protocol';
 import { FakePc, FakePhone } from '@pickle/pc-protocol/testing';
 import { answerPermission } from '../src/permission.js';
@@ -160,6 +160,12 @@ describe('PC 등록과 접속', () => {
     await pc.disconnect();
     await expect.poll(async () => (await listed(u.s))[0]!.online).toBe(false);
     expect((await listed(u.s))[0]!.lastSeenAt).not.toBeNull();
+
+    // worker 는 연결을 쥐지 않아 Redis 로 끊기를 시킨다(계정 삭제).
+    await pc.connect();
+    await h.redis.publish(PC_REQUEST_CHANNEL, JSON.stringify({ kind: 'revoke', userId: u.userId, pcId }));
+    await expect.poll(async () => (await listed(u.s))[0]!.online).toBe(false);
+    await pc.disconnect();
   });
 
   it('서버가 시키고 PC 가 답한다: 물음·서명·실행, 큰 답은 올린다', async () => {

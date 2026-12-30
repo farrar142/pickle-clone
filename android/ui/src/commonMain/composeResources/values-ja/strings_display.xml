@@ -1,0 +1,24 @@
+<resources>
+    <string name="display_theme">テーマ</string>
+    <string name="display_theme_system">システム設定</string>
+    <string name="display_theme_light">ライト</string>
+    <string name="display_theme_dark">ダーク</string>
+    <string name="display_text">文字サイズ</string>
+    <string name="display_text_small">文字を小さく</string>
+    <string name="display_text_normal">文字は標準</string>
+    <string name="display_text_large">文字を大きく</string>
+    <string name="display_bubble">吹き出しの色</string>
+    <string name="display_bubble_default">標準</string>
+    <string name="display_bubble_black">黒</string>
+    <string name="display_bubble_cream">クリーム</string>
+    <string name="display_bubble_lavender">薄紫</string>
+    <string name="display_bubble_teal">青緑</string>
+    <string name="display_bubble_pink">ピンク</string>
+    <string name="display_photo">プロフィール写真のサイズ</string>
+    <string name="display_photo_hidden">非表示</string>
+    <string name="display_photo_small">小</string>
+    <string name="display_photo_normal">標準</string>
+    <string name="display_photo_large">大</string>
+    <string name="display_photo_xlarge">特大</string>
+    <string name="display_language_system">端末の設定</string>
+</resources>

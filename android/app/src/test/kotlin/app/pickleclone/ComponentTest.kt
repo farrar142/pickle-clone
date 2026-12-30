@@ -24,7 +24,7 @@ import app.pickleclone.designsystem.PickleIcons
 
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], qualifiers = "w320dp-h640dp-xhdpi")
+@Config(sdk = [35], qualifiers = "+w320dp-h640dp-xhdpi")
 class ComponentTest {
     @get:Rule
     val rule = createComposeRule()

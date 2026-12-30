@@ -1,18 +1,17 @@
 package app.pickleclone
 
-import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.Modifier
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.uikit.OnFocusBehavior
 import androidx.compose.ui.window.ComposeUIViewController
-import androidx.compose.runtime.LaunchedEffect
-import app.pickleclone.ui.Display
-import app.pickleclone.ui.DisplayTheme
-import app.pickleclone.ui.FileDisplayStore
-import app.pickleclone.ui.apply
+import app.pickleclone.call.CallEngine
+import app.pickleclone.call.CallForeground
+import app.pickleclone.call.iosCallTransport
 import app.pickleclone.protocol.ApiResult
 import app.pickleclone.protocol.ChatEngine
 import app.pickleclone.protocol.ContactsApi
@@ -20,6 +19,7 @@ import app.pickleclone.protocol.LoginBrowser
 import app.pickleclone.protocol.PcLinks
 import app.pickleclone.protocol.PcsApi
 import app.pickleclone.protocol.PhoneKey
+import app.pickleclone.protocol.PhonebookApi
 import app.pickleclone.protocol.PickleApi
 import app.pickleclone.protocol.SessionManager
 import app.pickleclone.protocol.StoreChatCache
@@ -29,28 +29,29 @@ import app.pickleclone.storage.IosOutboxStore
 import app.pickleclone.storage.IosPcStore
 import app.pickleclone.storage.IosSessionStore
 import app.pickleclone.storage.SecureEnclavePhoneKey
+import app.pickleclone.ui.Display
+import app.pickleclone.ui.DisplayTheme
+import app.pickleclone.ui.FileDisplayStore
 import app.pickleclone.ui.LocalNotYet
 import app.pickleclone.ui.LocalPairScanner
+import app.pickleclone.ui.NotYet
+import app.pickleclone.ui.Notifier
 import app.pickleclone.ui.PcUi
-import app.pickleclone.protocol.PhonebookApi
+import app.pickleclone.ui.PickleRoot
+import app.pickleclone.ui.apply
+import app.pickleclone.ui.call.callEntry
+import app.pickleclone.ui.elapsedMillis
 import app.pickleclone.ui.peer.ContactsUi
 import app.pickleclone.ui.peer.IosPhonebook
-import app.pickleclone.ui.proactive.IosPhoneCalendar
-import app.pickleclone.ui.peer.PhonebookUi
 import app.pickleclone.ui.peer.IosQrScanner
+import app.pickleclone.ui.peer.PhonebookUi
+import app.pickleclone.ui.proactive.IosPhoneCalendar
+import app.pickleclone.ui.uiLanguage
 import app.pickleclone.vault.IosMasterKeyStore
 import app.pickleclone.vault.IosPendingKeyStore
 import app.pickleclone.vault.Vault
 import app.pickleclone.vault.VaultApi
 import app.pickleclone.vault.nodeVerifier
-import app.pickleclone.ui.NotYet
-import app.pickleclone.call.CallEngine
-import app.pickleclone.call.CallForeground
-import app.pickleclone.call.iosCallTransport
-import app.pickleclone.ui.call.callEntry
-import app.pickleclone.ui.elapsedMillis
-import app.pickleclone.ui.Notifier
-import app.pickleclone.ui.PickleRoot
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -60,8 +61,10 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.launch
+import platform.Foundation.NSLocale
 import platform.Foundation.NSNotificationCenter
 import platform.Foundation.NSOperationQueue
+import platform.Foundation.preferredLanguages
 import platform.UIKit.UIApplication
 import platform.UIKit.UIApplicationWillEnterForegroundNotification
 import platform.UIKit.UIViewController
@@ -87,6 +90,11 @@ class IosApp(
     newCallEngine: () -> CallEngine,
     allowRemoteHttp: Boolean,
 ) {
+    init {
+        // 아이폰은 설정 앱의 앱 언어를 따른다(명세 16 §10).
+        uiLanguage = NSLocale.preferredLanguages.firstOrNull() as? String ?: "ko"
+    }
+
     private val baseUrl = serverUrl(serverUrl, allowLocalHttp, allowRemoteHttp)
     private val storage = AppStorage()
     private val store = IosSessionStore(storage)

@@ -18,7 +18,7 @@ case "$role" in
   keys-check) exec node /app/server/packages/agent/dist/keysCheckMain.js ;;
   invite) shift; exec node /app/server/packages/db/dist/invite-cli.js "$@" ;;
   phone-block) shift; exec node /app/server/apps/worker/dist/phoneBlockMain.js "$@" ;;
-  redelete) exec node /app/server/apps/worker/dist/redeleteMain.js ;;
+  redelete) shift; exec node /app/server/apps/worker/dist/redeleteMain.js "$@" ;;
   account) shift; exec node /app/server/apps/api/dist/accountMain.js "$@" ;;
   mail-test) shift; exec node /app/server/apps/api/dist/mailTestMain.js "$@" ;;
   migrate) exec node /app/server/packages/db/dist/migrate-cli.js ;;

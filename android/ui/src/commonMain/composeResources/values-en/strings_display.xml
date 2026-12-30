@@ -1,0 +1,24 @@
+<resources>
+    <string name="display_theme">Theme</string>
+    <string name="display_theme_system">System setting</string>
+    <string name="display_theme_light">Light</string>
+    <string name="display_theme_dark">Dark</string>
+    <string name="display_text">Text size</string>
+    <string name="display_text_small">Small text</string>
+    <string name="display_text_normal">Normal text</string>
+    <string name="display_text_large">Large text</string>
+    <string name="display_bubble">Bubble color</string>
+    <string name="display_bubble_default">Default</string>
+    <string name="display_bubble_black">Black</string>
+    <string name="display_bubble_cream">Cream</string>
+    <string name="display_bubble_lavender">Lavender</string>
+    <string name="display_bubble_teal">Teal</string>
+    <string name="display_bubble_pink">Pink</string>
+    <string name="display_photo">Profile photo size</string>
+    <string name="display_photo_hidden">Hidden</string>
+    <string name="display_photo_small">Small</string>
+    <string name="display_photo_normal">Normal</string>
+    <string name="display_photo_large">Large</string>
+    <string name="display_photo_xlarge">Extra large</string>
+    <string name="display_language_system">Phone setting</string>
+</resources>

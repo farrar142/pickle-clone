@@ -33,7 +33,7 @@ import org.robolectric.annotation.GraphicsMode
 /** 「나의 피클」 → 「로그인」. 그림은 `-Ppickle.screenshotDir` 를 줄 때만 남긴다. */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], qualifiers = "w412dp-h915dp-xhdpi")
+@Config(sdk = [35], qualifiers = "+w412dp-h915dp-xhdpi")
 class AccountLoginScreenTest {
     @get:Rule
     val rule = createAndroidComposeRule<ComponentActivity>()
@@ -104,6 +104,6 @@ class AccountLoginScreenTest {
     fun 어두운_화면() = walk("-dark")
 
     @Test
-    @Config(qualifiers = "w320dp-h480dp-xhdpi", fontScale = 2f)
+    @Config(qualifiers = "+w320dp-h480dp-xhdpi", fontScale = 2f)
     fun 큰_글씨_화면() = walk("-large")
 }

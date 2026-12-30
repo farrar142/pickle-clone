@@ -1,0 +1,8 @@
+"NSCameraUsageDescription" = "チャットで送る写真の撮影と、PC接続や連絡先追加のQRコード読み取りに使います。";
+"NSPhotoLibraryAddUsageDescription" = "選んだ写真・動画を写真アプリに保存します。";
+"NSFaceIDUsageDescription" = "支払い方法や秘密情報を開くときの本人確認に使います。";
+"NSBluetoothAlwaysUsageDescription" = "保管庫の鍵を移すとき、2台の端末が近くにあることの確認に使います。";
+"NSContactsUsageDescription" = "連絡先を連携すると、連絡先の名前と電話番号を読み取ってPickleサーバーに保存します。";
+"NSMicrophoneUsageDescription" = "Pickleとの通話や音声入力でマイクを使います。";
+"NSSpeechRecognitionUsageDescription" = "話した内容を文字にするために使います。";
+"NSCalendarsFullAccessUsageDescription" = "端末のカレンダーを連携すると予定を読み取り、確認したものを作成・変更します。予定の内容はサーバーとモデル提供者を経由します。";

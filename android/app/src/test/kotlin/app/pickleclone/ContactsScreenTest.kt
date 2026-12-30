@@ -117,7 +117,7 @@ class ContactsScreenTest {
     private fun tap(text: String) = rule.onNodeWithText(text).performClick()
 
     @Test
-    @Config(qualifiers = "w320dp-h640dp-night", fontScale = 2f)
+    @Config(qualifiers = "+w320dp-h640dp-night", fontScale = 2f)
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun 큰_글씨_좁은_화면에서_내_ID는_잘리지_않고_한_줄이다() {
         show(FakeContacts())

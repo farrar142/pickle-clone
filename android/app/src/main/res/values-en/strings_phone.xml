@@ -1,0 +1,7 @@
+<resources>
+    <string name="phone_channel">Practice call</string>
+    <string name="phone_live_channel">Ongoing call</string>
+    <string name="phone_live_title">Call on my behalf</string>
+    <string name="phone_live_body">Calling %1$s</string>
+    <string name="phone_ring_body">Please answer as %1$s</string>
+</resources>

@@ -23,6 +23,8 @@ export type PcRequest =
   | { kind: 'send'; userId: string; pcId: string; call: PcCall; timeoutMs: number }
   | { kind: 'cancel'; userId: string; pcId: string; callId: string }
   | { kind: 'release'; userId: string; pcId: string; taskId: string }
+  /** 그 PC 의 연결을 닫는다(계정 삭제). */
+  | { kind: 'revoke'; userId: string; pcId: string }
   /** 기다리던 쪽이 그만 기다린다. PC 에는 알리지 않는다. */
   | { kind: 'forget'; callId: string };
 

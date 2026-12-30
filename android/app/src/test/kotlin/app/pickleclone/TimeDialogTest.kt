@@ -26,7 +26,7 @@ import java.io.File
 /** 가장 좁고 큰 조건(폭 320dp·어두운 화면·글자 200%)에서 시각 고르기의 시계판과 단추에 닿는다. */
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], qualifiers = "w320dp-h640dp-night-xhdpi")
+@Config(sdk = [35], qualifiers = "+w320dp-h640dp-night-xhdpi")
 class TimeDialogTest {
     @get:Rule
     val rule = createComposeRule()
@@ -43,8 +43,8 @@ class TimeDialogTest {
             }
         }
         // 안쪽·바깥쪽 고리의 끝 숫자가 모두 화면 안이다.
-        rule.onNodeWithContentDescription("18 hours").assertIsDisplayed()
-        rule.onNodeWithContentDescription("12 hours").assertIsDisplayed()
+        rule.onNodeWithContentDescription("18시간").assertIsDisplayed()
+        rule.onNodeWithContentDescription("12시간").assertIsDisplayed()
         save()
         rule.onNodeWithText("이 시각에 받기").performScrollTo().performClick()
         assertEquals("08:05", picked)

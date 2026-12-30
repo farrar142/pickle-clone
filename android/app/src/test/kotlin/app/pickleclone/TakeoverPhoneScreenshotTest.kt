@@ -86,7 +86,7 @@ import org.robolectric.annotation.GraphicsMode
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], application = Application::class, qualifiers = "w360dp-h640dp-xhdpi")
+@Config(sdk = [35], application = Application::class, qualifiers = "+w360dp-h640dp-xhdpi")
 class TakeoverPhoneScreenshotTest {
     @get:Rule
     val rule = createAndroidComposeRule<ComponentActivity>()
@@ -183,7 +183,7 @@ class TakeoverPhoneScreenshotTest {
     }
 
     @Test
-    @Config(qualifiers = "w800dp-h360dp-land-xhdpi")
+    @Config(qualifiers = "+w800dp-h360dp-land-xhdpi")
     fun 가로_통화() {
         start()
         shoot("phone-voice-call-land") { CallScreen(CallUi("콩이", CallPhase.Active, activeSince = 0), { 84_000 }, {}, {}, {}, {}) }
