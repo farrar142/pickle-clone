@@ -151,7 +151,7 @@ describe('입력 카드를 채팅으로 닫기(#324)', () => {
 
   it.each([
     ['비밀번호를 모르겠어요', true, 'forgot', '비밀번호를 모른다고 했어요'],
-    ['취소해', false, 'dismissed', '입력하지 않았어요'],
+    ['취소해', false, 'dismissed', '취소됨'],
   ])('「%s」는 카드를 닫고 결과 글을 적는다', async (words, passwordUnknown, result, doneText) => {
     const u = await loginCard();
     await u.say(words, ({ id }) => toolReply([call('cancel_work', { ids: [id(LOGIN)], quote: words, password_unknown: passwordUnknown })]));

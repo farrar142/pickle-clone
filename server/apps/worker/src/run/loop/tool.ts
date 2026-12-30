@@ -169,7 +169,7 @@ async function runCall(d: Desk, s: State, call: AgentCall, cut: boolean): Promis
       return { ok: got.ok, label: call.name === OPEN_ATTACHMENT ? '첨부를 봤어요' : '첨부를 찾았어요', text: got.text, ...(got.files ? { files: got.files } : {}) };
     }
     // 승인한 뒤 실행하기 전에 끊었으면 도구가 목록에 없다.
-    if (resumed?.approved && !feature.has(call.name)) return { ok: false, label: '실행하지 않았어요', text: '연결이 끊겼거나 그 도구가 없어져 하지 않았다. 했다고 말하지 말고, 하지 못했다고 말한다.' };
+    if (resumed?.approved && !feature.has(call.name)) return (s.cutOff = true), { ok: false, label: '실행하지 않았어요', text: '연결이 끊겼거나 그 도구가 없어져 하지 않았다. 했다고 말하지 말고, 하지 못했다고 말한다.' };
     if (!feature.has(call.name)) return { ok: false, label: stepLabel(call.name, call.input), text: `알 수 없는 도구: ${call.name}` };
     return feature.ownsTime.includes(call.name) ? feature.run(call, s.messages, resumed?.approved) : withStall(stallMs, call.name, () => feature.run(call, s.messages));
   };
@@ -188,7 +188,7 @@ async function runCall(d: Desk, s: State, call: AgentCall, cut: boolean): Promis
   if (outcome.pageUrl) s.lastHost = hostOfUrl(outcome.pageUrl);
   if (call.name === 'file_write' && outcome.ok) s.fileWritten = true;
   if (s.permitted && outcome.ok && isAction) s.acted = true;
-  if (outcome.ok && (isAction || call.name === 'file_write')) s.refusedIdle = false;
+  if (outcome.ok && (isAction || call.name === 'file_write')) s.refusedIdle = s.cutOff = false;
   // 잘려서 버렸거나 새 허락 전이라 막은 호출은 도구가 실패한 것이 아니다.
   if ((isComputerToolName(call.name) || call.name === VAULT_FILL) && !skip && !d.computerGone && !s.computerDenied) s.lastToolOk = outcome.ok;
   if (ranPc && 'skipped' in ranPc) s.computerDenied = true;

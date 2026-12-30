@@ -9,6 +9,8 @@ import { toWireMessage } from './messages.js';
 
 /** 답을 받은 작업 카드의 현재 단계 글. */
 export const ANSWERED_LABEL = '답을 받았어요';
+/** 사용자가 그만둔 일을 카드·작업 상태·알림이 부르는 말. 할 수 없던 것은 「하지 못했어요」다. */
+export const CANCELLED_TEXT = '취소됨';
 
 /** 작업 카드 상태(`task-card` 번들이 읽는 값). */
 export interface TaskCardState {

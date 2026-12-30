@@ -1,7 +1,7 @@
 import { and, eq, isNull, sql } from 'drizzle-orm';
 import { cards, permissionRequests, type DbExecutor } from '@pickle/db';
 import type { Envelope } from './bus.js';
-import { patchCardTx, ANSWERED_LABEL } from './cards.js';
+import { patchCardTx, ANSWERED_LABEL, CANCELLED_TEXT } from './cards.js';
 
 /** 다른 일에 비켜 닫은 카드는 답을 받은 것이 아니다. */
 export const YIELDED_LABEL = '인증번호는 나중에 다시 여쭤볼게요';
@@ -28,7 +28,7 @@ export interface VaultAnswer {
 
 /** 입력 없이 닫은 카드의 결과 글(#324). */
 const closedText = (form: string, result: VaultAnswer['result'], what?: 'username'): string =>
-  result === 'forgot' && what === 'username' ? '아이디를 모른다고 했어요' : result === 'forgot' ? '비밀번호를 모른다고 했어요' : form === 'card_site' ? '넣지 않았어요' : form === 'access' ? '켜지 않았어요' : '입력하지 않았어요';
+  result === 'forgot' && what === 'username' ? '아이디를 모른다고 했어요' : result === 'forgot' ? '비밀번호를 모른다고 했어요' : CANCELLED_TEXT;
 
 /**
  * 입력 대기의 답을 확정하는 쓰기(앱·채팅·만료 공통): 요청 → `answered`, 입력 카드 닫기, 작업 카드 문구.

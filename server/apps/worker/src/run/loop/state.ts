@@ -136,6 +136,8 @@ export const FIELDS = {
   declined: job(() => false),
   /** 모델이 「막혀서 하지 못했다」고 알렸다. */
   gaveUp: job(() => false),
+  /** 연결이 끊겨 승인·대기 중이던 도구를 부르지 못했다. */
+  cutOff: job(() => false),
   /** 다시 물어도 마지막 답에 결과가 없었다. */
   noResult: job(() => false),
   /** 일하는 중에 사용자가 바꿔 말했다. */
