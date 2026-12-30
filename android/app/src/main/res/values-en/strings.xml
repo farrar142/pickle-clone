@@ -2,6 +2,10 @@
     <string name="push_channel">Task finished</string>
     <string name="push_done">Task finished</string>
     <string name="push_failed">Couldn’t do it</string>
+    <string name="task_progress_channel">Task progress</string>
+    <string name="task_progress_working">Working</string>
+    <string name="task_progress_choice">Your choice needed</string>
+    <string name="task_progress_done">Task finished</string>
     <string name="push_permission_channel">Permission requests</string>
     <string name="push_permission">Permission needed</string>
     <string name="back">Back</string>

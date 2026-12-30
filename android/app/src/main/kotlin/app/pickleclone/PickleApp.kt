@@ -30,6 +30,7 @@ import app.pickleclone.protocol.SessionManager
 import app.pickleclone.protocol.SessionStore
 import app.pickleclone.protocol.OutboxStore
 import app.pickleclone.push.PushNotifier
+import app.pickleclone.push.TaskProgressNotifier
 import app.pickleclone.protocol.PhonebookApi
 import app.pickleclone.ui.peer.AndroidPhonebook
 import app.pickleclone.ui.proactive.AndroidPhoneCalendar
@@ -118,6 +119,9 @@ open class PickleApp : Application() {
             masterKeys.delete(userId)
             pcStore.clear()
             lock.clear()
+        }.also { manager ->
+            // 저장한 세션을 지운 뒤라, 그 사이에 겹쳐 온 진행 알림도 남지 않는다.
+            manager.addOnCleared { TaskProgressNotifier.clear(this) }
         }
     }
 
@@ -172,6 +176,9 @@ open class PickleApp : Application() {
         val notifier = PushNotifier(this)
         scope.launch { chat.state.map { it.cards }.distinctUntilChanged().collect { notifier.cancelAnswered(it.values) } }
         scope.launch { chat.pushes.collect { notifier.handle(it) } }
+        if (!app.pickleclone.push.Fcm.enabled(this)) {
+            scope.launch { chat.state.map { it.cards }.distinctUntilChanged().collect { notifier.cancelFinishedProgress(it) } }
+        }
         AppController(
             phoneCalendar = AndroidPhoneCalendar(this),
             api = api,
@@ -182,6 +189,7 @@ open class PickleApp : Application() {
             scope = scope,
             takeovers = Takeovers(api, sessions, scope, ServerConfig.LIVE_URL, android.os.SystemClock::elapsedRealtime),
             pushToken = { app.pickleclone.push.Fcm.token(this) },
+            taskProgress = { TaskProgressNotifier.channelOn(this) },
             chat = chat,
             widget = widgetSnapshot,
             widgetPin = AndroidWidgetPin(this),

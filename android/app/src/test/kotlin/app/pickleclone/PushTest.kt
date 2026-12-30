@@ -315,7 +315,9 @@ class PushTokenTest {
         controller(h, null).syncPushToken("new-token")
         val req = fake.requests.single { it.path == "/v1/devices/push-token" }
         assertEquals("Bearer a1", req.getHeader("Authorization"))
-        assertTrue(req.body.readUtf8().contains("\"fcmToken\":\"new-token\""))
+        val body = req.body.readUtf8()
+        assertTrue(body.contains("\"fcmToken\":\"new-token\""))
+        assertTrue(body.contains("\"taskProgress\":false"))
     }
 
     @Test

@@ -2,6 +2,10 @@
     <string name="push_channel">作業完了</string>
     <string name="push_done">作業完了</string>
     <string name="push_failed">できませんでした</string>
+    <string name="task_progress_channel">作業の進行</string>
+    <string name="task_progress_working">作業中</string>
+    <string name="task_progress_choice">選択が必要です</string>
+    <string name="task_progress_done">作業が終わりました</string>
     <string name="push_permission_channel">許可の依頼</string>
     <string name="push_permission">許可が必要です</string>
     <string name="back">戻る</string>

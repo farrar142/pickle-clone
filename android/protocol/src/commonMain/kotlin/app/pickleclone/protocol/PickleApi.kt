@@ -73,8 +73,8 @@ class PickleApi(
     suspend fun saveAppVersion(accessToken: String, appVersion: String): ApiResult<Unit> =
         post("v1/devices/app-version", WireJson.encodeToString(AppVersionRequest(appVersion)), accessToken) { }
 
-    suspend fun registerPushToken(accessToken: String, fcmToken: String): ApiResult<Unit> =
-        post("v1/devices/push-token", WireJson.encodeToString(PushTokenRequest(fcmToken)), accessToken) { }
+    suspend fun registerPushToken(accessToken: String, fcmToken: String, taskProgress: Boolean = false): ApiResult<Unit> =
+        post("v1/devices/push-token", WireJson.encodeToString(PushTokenRequest(fcmToken, taskProgress)), accessToken) { }
 
     suspend fun logout(accessToken: String): ApiResult<Unit> = post("v1/auth/logout", "{}", accessToken) { }
 
@@ -85,8 +85,8 @@ class PickleApi(
         get("v1/me", accessToken) { WireJson.decodeFromString<MeResponse>(it) }
 
     /** null 인 칸은 그대로 둔다. */
-    suspend fun saveNotificationSettings(accessToken: String, taskDone: Boolean? = null, peer: Boolean? = null, all: Boolean? = null): ApiResult<NotificationSettings> =
-        put("v1/settings/notifications", WireJson.encodeToString(NotificationSettings(taskDone, peer, all)), accessToken) {
+    suspend fun saveNotificationSettings(accessToken: String, taskDone: Boolean? = null, peer: Boolean? = null, all: Boolean? = null, progress: Boolean? = null): ApiResult<NotificationSettings> =
+        put("v1/settings/notifications", WireJson.encodeToString(NotificationSettings(taskDone, peer, all, progress)), accessToken) {
             WireJson.decodeFromString<NotificationSettings>(it)
         }
 

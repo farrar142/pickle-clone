@@ -771,6 +771,7 @@
     <string name="pc_disconnect_failed">Could not disconnect. Please try again</string>
     <string name="my_section_upcoming">Coming soon</string>
     <string name="notifications_task_done">Task finished</string>
+    <string name="notifications_progress">Task progress</string>
     <string name="notifications_device_off">Off on this device</string>
     <string name="notifications_error">Could not load notification settings</string>
     <string name="notifications_save_error">Could not save. Please tap again.</string>

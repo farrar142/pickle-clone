@@ -130,6 +130,7 @@ import app.pickleclone.protocol.deleteMyPhoneNumber
 import app.pickleclone.ui.resources.notifications_device_off
 import app.pickleclone.ui.resources.notifications_error
 import app.pickleclone.ui.resources.notifications_peer
+import app.pickleclone.ui.resources.notifications_progress
 import app.pickleclone.ui.resources.notifications_save_error
 import app.pickleclone.ui.resources.notifications_task_done
 import app.pickleclone.ui.resources.pc_add
@@ -223,6 +224,9 @@ class NotificationSetting(
     /** 「모든 알림」. null 이면 그 줄을 두지 않는다. */
     val loadAll: suspend () -> Boolean? = { null },
     val saveAll: suspend (Boolean) -> Boolean = { true },
+    /** 「작업 진행」. null 이면 그 줄을 두지 않는다. */
+    val loadProgress: suspend () -> Boolean? = { null },
+    val saveProgress: suspend (Boolean) -> Boolean = { true },
 )
 
 /** 구역과 줄 순서는 명세 02 「나의 피클 탭」. */
@@ -630,17 +634,18 @@ private fun DeviceRow(d: LoggedInDevice) {
 private sealed interface SettingState {
     data object Loading : SettingState
     data object Failed : SettingState
-    data class Loaded(val on: Boolean, val peer: Boolean?, val all: Boolean?) : SettingState
+    data class Loaded(val on: Boolean, val peer: Boolean?, val all: Boolean?, val progress: Boolean?) : SettingState
 }
 
-/** 「작업 끝」·「피클 대화」 켜기·끄기. */
+/** 「작업 끝」·「작업 진행」·「피클 대화」 켜기·끄기. */
 @Composable
 private fun NotificationPage(setting: NotificationSetting) {
     var attempt by remember { mutableIntStateOf(0) }
     var state by remember { mutableStateOf<SettingState>(SettingState.Loading) }
+    val showsProgress = LocalNotifier.current.showsTaskProgress
     LaunchedEffect(attempt) {
         state = SettingState.Loading
-        state = setting.load()?.let { SettingState.Loaded(it, setting.loadPeer(), setting.loadAll()) } ?: SettingState.Failed
+        state = setting.load()?.let { SettingState.Loaded(it, setting.loadPeer(), setting.loadAll(), if (showsProgress) setting.loadProgress() else null) } ?: SettingState.Failed
     }
     Box(Modifier.fillMaxSize()) {
         when (val s = state) {
@@ -650,6 +655,7 @@ private fun NotificationPage(setting: NotificationSetting) {
                 var all by remember(s) { mutableStateOf(s.all ?: true) }
                 if (s.all != null) AllNotificationsSwitch(all, setting.saveAll) { all = it }
                 NotificationSwitch(Res.string.notifications_task_done, NotificationKind.TaskDone, s.on, setting.save, all)
+                s.progress?.let { NotificationSwitch(Res.string.notifications_progress, NotificationKind.TaskProgress, it, setting.saveProgress, all) }
                 s.peer?.let { NotificationSwitch(Res.string.notifications_peer, NotificationKind.Peer, it, setting.savePeer, all) }
             }
         }
