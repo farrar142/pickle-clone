@@ -1,4 +1,4 @@
-import { localizeDeep, type NoticePushData, type PeerPushData } from '@pickle/protocol';
+import { localizeDeep, type NoticePushData, type PeerPushData, type TaskProgressPushData } from '@pickle/protocol';
 import { createSign } from 'node:crypto';
 import { eq, isNotNull, and } from 'drizzle-orm';
 import { devices, users, type Db } from '@pickle/db';
@@ -28,6 +28,8 @@ export interface PermissionPush extends PushOptions {
   title: string;
   /** 입력 대기: 알림 제목이 「입력이 필요해요」다. */
   input?: boolean;
+  /** 고르기 카드(명세 20 §2): 「선택이 필요해요」. 옛 앱은 입력 대기로 보인다. */
+  choice?: boolean;
 }
 
 /** 피클끼리 대화의 알림(명세 05 §10). 상대의 글은 넣지 않는다. */
@@ -59,6 +61,13 @@ export interface PushSender {
   sendPeer?(p: PeerPush): Promise<void>;
   /** 브리핑·예약 알림·연결 알림. 본문은 고정 문구다. */
   sendNotice?(userId: string, data: NoticePushData & { body?: string }, opts?: PushOptions): Promise<void>;
+  /** 작업 진행 알림(명세 20 §3). 끈 설정 때문에 보내지 않았으면 false. */
+  progress?(data: TaskProgressPushData, opts: ProgressOptions): Promise<boolean>;
+}
+
+export interface ProgressOptions extends PushOptions {
+  /** 휴대폰을 깨워서라도 바로 닿아야 하는 것만. */
+  priority: 'HIGH' | 'NORMAL';
 }
 
 export const noopPush: PushSender = { sendTaskDone: async () => {}, sendPermissionRequest: async () => {} };
@@ -69,7 +78,7 @@ export function dataOf(p: TaskDonePush): Record<string, string> {
 }
 
 export function permissionDataOf(p: PermissionPush): Record<string, string> {
-  return { type: 'permission_request', requestId: p.requestId, taskId: p.taskId, cardId: p.cardId, title: p.title, ...(p.input ? { input: '1' } : {}) };
+  return { type: 'permission_request', requestId: p.requestId, taskId: p.taskId, cardId: p.cardId, title: p.title, ...(p.input ? { input: '1' } : {}), ...(p.choice ? { choice: '1' } : {}) };
 }
 
 /** 알림은 마크다운을 그리지 않는다: 제목·목록 표시, 강조, 코드, 링크 기호를 걷어 낸다. `3*4`·`file_name` 은 둔다. */
@@ -135,14 +144,28 @@ function causeOf(e: unknown): string {
 abstract class DataPush implements PushSender {
   constructor(protected readonly db: Db) {}
 
-  protected abstract transport(userId: string, taskId: string, dataFor: () => Promise<Record<string, string> | null>, opts?: PushOptions): Promise<void>;
+  protected abstract transport(userId: string, taskId: string, dataFor: () => Promise<Record<string, string> | null>, opts?: PushOptions & Partial<ProgressOptions> & { progress?: boolean }): Promise<void>;
 
-  /** 「모든 알림」을 끈 사용자에게는 보내지 않는다(명세 16 §10). 떠 있는 진행 중 알림을 지우는 `ended` 는 보낸다. */
+  /** `update` 는 「모든 알림」과 「작업 진행」이 모두 켜졌을 때만. 이미 띄운 것을 끝내는 `ended` 는 늘 보낸다. */
+  async progress(data: TaskProgressPushData, opts: ProgressOptions): Promise<boolean> {
+    let sent = false;
+    await this.transport(data.userId, data.taskId, async () => {
+      const [u] = await this.db.select({ all: users.notifyAll, progress: users.notifyProgress, locale: users.locale, deletedAt: users.deletedAt }).from(users).where(eq(users.id, data.userId)).limit(1);
+      if (!data.ended && !(u && u.all && u.progress && !u.deletedAt)) return null;
+      sent = true;
+      const out = data as unknown as Record<string, string>;
+      return u ? localizeDeep(u.locale, out, true) : out;
+    }, { ...opts, progress: true });
+    return sent;
+  }
+
+  /** 「모든 알림」을 끈 사용자에게는 보내지 않는다(명세 16 §10). 떠 있는 진행 중 알림을 지우는 `ended` 는 번역해서 보낸다. */
   private send(userId: string, taskId: string, dataFor: () => Promise<Record<string, string> | null>, opts?: PushOptions): Promise<void> {
     return this.transport(userId, taskId, async () => {
       const data = await dataFor();
-      if (!data || data.ended) return data;
+      if (!data) return data;
       const [u] = await this.db.select({ on: users.notifyAll, locale: users.locale }).from(users).where(eq(users.id, userId)).limit(1);
+      if (data.ended) return u ? localizeDeep(u.locale, data, true) : data;
       return u?.on ? localizeDeep(u.locale, data, true) : null;
     }, opts);
   }
@@ -219,13 +242,13 @@ export class FcmPush extends DataPush {
   }
 
   /** 사용자의 토큰 있는 기기마다 보낸다. `dataFor` 가 null 이면 보내지 않는다. */
-  protected async transport(userId: string, taskId: string, dataFor: () => Promise<Record<string, string> | null>, { ttlMs }: PushOptions = {}): Promise<void> {
+  protected async transport(userId: string, taskId: string, dataFor: () => Promise<Record<string, string> | null>, { ttlMs, priority = 'HIGH', progress = false }: PushOptions & Partial<ProgressOptions> & { progress?: boolean } = {}): Promise<void> {
     // FCM HTTP v1 의 `ttl` 은 초 단위 글이다. 0 은 지금 닿지 않으면 버린다.
-    const android = { priority: 'HIGH', ...(ttlMs === undefined ? {} : { ttl: `${Math.max(0, Math.floor(ttlMs / 1000))}s` }) };
+    const android = { priority, ...(ttlMs === undefined ? {} : { ttl: `${Math.max(0, Math.floor(ttlMs / 1000))}s` }) };
     try {
       const data = await dataFor();
       if (!data) return;
-      const rows = await this.o.db.select({ id: devices.id, token: devices.fcmToken }).from(devices).where(and(eq(devices.userId, userId), isNotNull(devices.fcmToken)));
+      const rows = await this.o.db.select({ id: devices.id, token: devices.fcmToken }).from(devices).where(and(eq(devices.userId, userId), isNotNull(devices.fcmToken), ...(progress ? [eq(devices.taskProgress, true)] : [])));
       if (rows.length === 0) return;
       const access = await this.accessToken(taskId);
       const url = `https://fcm.googleapis.com/v1/projects/${this.o.account.project_id}/messages:send`;
@@ -277,12 +300,14 @@ function both(a: PushSender, b: PushSender): PushSender {
     sendPermissionRequest: async (p) => void (await Promise.all([a.sendPermissionRequest(p), b.sendPermissionRequest(p)])),
     sendPeer: async (p) => void (await Promise.all([a.sendPeer?.(p), b.sendPeer?.(p)])),
     sendNotice: async (userId, data, opts) => void (await Promise.all([a.sendNotice?.(userId, data, opts), b.sendNotice?.(userId, data, opts)])),
+    progress: async (data, opts) => (await Promise.all([a.progress?.(data, opts), b.progress?.(data, opts)])).some(Boolean),
   };
 }
 
 /**
  * 서비스 계정이 있으면 FCM, 없으면 WebSocket(`redis` 가 없으면 아무것도 안 함).
  * `PUSH_OVER_SOCKET=1` 이면 FCM 이 있어도 함께 보낸다: Firebase 없이 빌드한 앱도 켜져 있는 동안은 알림을 받는다.
+ * 작업 진행 알림은 그 값과 무관하게 소켓에도 늘 보낸다(앱이 `seq` 로 겹친 것을 버린다).
  * 보내는 발송기는 모두 조용한 시간 관문(`automation/gate.ts`)을 지난다.
  */
 export function createPush(db: Db, env: NodeJS.ProcessEnv = process.env, redis?: Redis): PushSender {
@@ -293,5 +318,7 @@ export function createPush(db: Db, env: NodeJS.ProcessEnv = process.env, redis?:
     return socket ? gatedPush(db, socket) : noopPush;
   }
   const fcm = new FcmPush({ db, account });
-  return gatedPush(db, socket && env.PUSH_OVER_SOCKET === '1' ? both(fcm, socket) : fcm);
+  if (!socket) return gatedPush(db, fcm);
+  const all = both(fcm, socket);
+  return gatedPush(db, env.PUSH_OVER_SOCKET === '1' ? all : { ...both(fcm, noopPush), progress: all.progress });
 }

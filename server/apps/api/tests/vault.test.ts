@@ -268,6 +268,11 @@ describe('입력 카드 답', () => {
     const forgot = await waiting(owner.s.user.id, 'login');
     expect((await dismiss(owner.s, forgot.requestId, 'forgot')).statusCode).toBe(200);
     expect(await requestOf(forgot.requestId)).toMatchObject({ vault: { result: 'forgot' } });
+
+    const noId = await waiting(owner.s.user.id, 'login');
+    expect((await call(owner.s, 'POST', `/v1/vault/requests/${noId.requestId}/dismiss`, { reason: 'forgot', what: 'username' })).statusCode).toBe(200);
+    expect(await requestOf(noId.requestId)).toMatchObject({ vault: { result: 'forgot', what: 'username' } });
+    expect(await stateOf(noId.cardId)).toMatchObject({ doneText: '아이디를 모른다고 했어요' });
   });
 
   it('남의 요청은 없는 것이고, 카드의 사이트가 아닌 저장은 거절한다', async () => {

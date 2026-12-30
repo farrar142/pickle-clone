@@ -5,7 +5,7 @@
 import { eq } from 'drizzle-orm';
 import { BrowserToolError } from '@pickle/computer';
 import { permissionRequests, pickles, type Db } from '@pickle/db';
-import { cardContacts, ASK_PERMISSION, COMPUTER_CLOSED_TEXT, INPUT_ALONE_TEXT, logFailure, permissionTaskLimitText, permissionWaitingLimitText, parsePermissionInput, parseRequestCodeInput, parseRequestSecretInput, parseTakeoverInput, PERMISSION_ALONE_TEXT, permissionResultText, strictAutonomy, TAKEOVER_ALONE_TEXT, TAKEOVER_CHANGED_TEXT, TAKEOVER_DISMISSED_TEXT, TAKEOVER_DONE_CLOSING_TEXT, TAKEOVER_DONE_TEXT, TAKEOVER_REFUSED_TEXT, TAKEOVER_TIMEOUT_TEXT, toolResultMessage, TRUNCATED_CALL_TEXT, type AgentCall } from '@pickle/agent';
+import { cardContacts, ASK_PERMISSION, CHOOSE_LOGIN_METHOD, COMPUTER_CLOSED_TEXT, INPUT_ALONE_TEXT, logFailure, permissionTaskLimitText, permissionWaitingLimitText, parsePermissionInput, parseRequestCodeInput, parseRequestSecretInput, parseTakeoverInput, PERMISSION_ALONE_TEXT, permissionResultText, strictAutonomy, TAKEOVER_ALONE_TEXT, TAKEOVER_CHANGED_TEXT, TAKEOVER_DISMISSED_TEXT, TAKEOVER_DONE_CLOSING_TEXT, TAKEOVER_DONE_TEXT, TAKEOVER_REFUSED_TEXT, TAKEOVER_TIMEOUT_TEXT, toolResultMessage, TRUNCATED_CALL_TEXT, type AgentCall } from '@pickle/agent';
 import { closeTakeover, createPermissionCardTx, declinesOption, publishStatus } from '@pickle/events';
 import type { ToolConfirm } from '@pickle/core/base/feature.js';
 import { mcpPinOf } from '@pickle/core/mcp/cards.js';
@@ -13,7 +13,7 @@ import type { VaultRequestData } from '@pickle/vault';
 import { changeInstruction } from '@pickle/core/chat/chatAnswer.js';
 import { pendingInterrupt } from '@pickle/core/task/interrupt.js';
 import { logToolFailed } from './base.js';
-import { answeredCardOf, askPermission, awaitAnswer, DEFAULT_PERMISSION_LIMITS, openWait, optionLabelOf, requestCount, tooManyWaiting, WAITING_LABEL, type Opened, type WaitInput } from '@pickle/core/task/permission.js';
+import { answeredCardOf, askChoice, askPermission, awaitAnswer, DEFAULT_PERMISSION_LIMITS, openWait, optionLabelOf, requestCount, tooManyWaiting, WAITING_LABEL, type Opened, type WaitInput } from '@pickle/core/task/permission.js';
 import { alreadyApprovedText, covered, missingCardText, namesSavedCard, paysFor, payLabels, previousPayment, PREVIOUS_LABEL, purchaseApproval } from '@pickle/core/purchase/purchase.js';
 import { askInput, expireCode, inputFormOf, inputResultText, inputTitle, toolOfForm, wrongPassword, codeFilled, accessState, ACCESS_ON_TEXT, ACCESS_UNKNOWN_TEXT, UNATTENDED_TEXT, type InputRequest } from '@pickle/core/purchase/vaultInput.js';
 import { cardTitleOps } from '../../base/retitle.js';
@@ -34,7 +34,7 @@ const ACCESS_REMINDED = 'access-off';
 const ACCESS_FIRST_TEXT = '허락 카드를 띄우지 않았다. 카드·연결 접근이 꺼져 있어 저장한 카드를 쓸 수 없다. request_access 를 먼저 부르고, 접근이 켜지면 허락을 묻는다.';
 
 /** 대기를 여는 데 필요한 것. */
-export type Prepared = { open: (db: Db, base: WaitInput) => Promise<Opened>; opened: () => Promise<void>; title: string; input: boolean; code?: boolean };
+export type Prepared = { open: (db: Db, base: WaitInput) => Promise<Opened>; opened: () => Promise<void>; title: string; input: boolean; code?: boolean; choice?: boolean };
 
 const limitsOf = (d: Desk) => ({ ...DEFAULT_PERMISSION_LIMITS, ...d.deps.permission });
 
@@ -52,7 +52,7 @@ function approves(r: typeof permissionRequests.$inferSelect): boolean {
     const v = r.vault as VaultRequestData;
     return v.result === 'confirmed' && v.purchase !== undefined;
   }
-  return r.kind === 'permission' && r.optionId !== null && !declinesOption(r.options, r.optionId);
+  return r.kind === 'permission' && !r.choice && r.optionId !== null && !declinesOption(r.options, r.optionId);
 }
 
 /** 답 [requestId] 를 반영해 `mustAsk` 를 고치고, 바꾸는 답이면 모델에 덧붙일 글을 낸다. */
@@ -81,10 +81,12 @@ export async function applyAnswer(d: Desk, s: State, request: typeof permissionR
   const input = request.kind === 'vault' ? (request.vault as VaultRequestData) : null;
   if (input) heardInput(s, input.result);
   // 확인 카드로 받은 구매 승인은 허락이다.
-  if (input ? input.result === 'confirmed' && input.purchase : request.kind === 'permission') s.permitted = true;
+  if (input ? input.result === 'confirmed' && input.purchase : request.kind === 'permission' && !request.choice) s.permitted = true;
   const changedTo = await afterAnswer(d, s, request.id);
   if (input) return { name: toolOfForm(input.form), text: `${await inputResultText(db, userId, request.id, o.resumed ? { resumed: true } : {})}${changedTo}` };
-  return { name: ASK_PERMISSION, text: `${permissionResultText(request.answeredBy, request.answerText ?? '', optionLabelOf(request), answeredCardOf(request))}${changedTo}` };
+  const answer = permissionResultText(request.answeredBy, request.answerText ?? '', optionLabelOf(request), answeredCardOf(request));
+  if (request.choice) return { name: CHOOSE_LOGIN_METHOD, text: `${answer}\n로그인 방법을 고른 것이며 어떤 동작의 허락도 아니다.${changedTo}` };
+  return { name: ASK_PERMISSION, text: `${answer}${changedTo}` };
 }
 
 export function inputWait(d: Desk, request: InputRequest): Prepared {
@@ -99,10 +101,36 @@ export function inputWait(d: Desk, request: InputRequest): Prepared {
 
 const CANNOT_CONTACT_TEXT = '이 작업은 전화를 걸거나 문자를 보낼 수 없어 카드를 띄우지 않았다. 할 수 없다고 말하고, 대신 할 수 있는 일만 한다.';
 
+async function prepareChoice(d: Desk, call: AgentCall): Promise<{ error: string; reason: string } | Prepared> {
+  const raw = (call.input as { methods?: unknown } | null)?.methods;
+  const methods = Array.isArray(raw) ? [...new Set(raw.map((m) => (typeof m === 'string' ? m.trim() : '')))] : [];
+  if (methods.length < 1 || methods.length > 2 || methods.some((m) => !m || m.length > 24 || m === '그만두기')) {
+    return { error: 'methods 는 화면의 로그인 버튼 이름 1~2개(각 24자 이하)다. 「그만두기」는 넣지 않는다.', reason: 'bad_input' };
+  }
+  if (!d.session?.vault) return { error: '지금은 비밀 보관을 쓸 수 없다. 입력을 요구하는 화면에서 멈추고 사용자에게 알린다.', reason: 'no_vault' };
+  try {
+    const { host } = await d.session.vault.currentSite();
+    const names = await Promise.all(methods.map((m) => d.redact(m)));
+    const rest = (call.input as { others?: unknown }).others;
+    const others = await d.redact((Array.isArray(rest) ? rest : []).filter((m): m is string => typeof m === 'string' && m.trim() !== '').map((m) => m.trim().slice(0, 24)).slice(0, 6).join(', '));
+    return {
+      open: (db, base) => askChoice({ db, redis: d.redis }, limitsOf(d), { ...base, host, methods: names, others }),
+      opened: async () => {},
+      title: `${host} 로그인 방법`,
+      input: true,
+      choice: true,
+    };
+  } catch (e) {
+    if (e instanceof BrowserToolError) return { error: e.message, reason: 'screen_unusable' };
+    throw e;
+  }
+}
+
 /** 대기를 여는 호출 하나를 준비한다. 열 수 없으면 모델에 돌려줄 오류 글. */
 async function prepareWait(d: Desk, s: State, call: AgentCall): Promise<{ error: string; reason: string } | Prepared> {
   const { db, redis, userId, taskId, task, peer, vault, runId } = d;
   if (d.computerGone) return { error: COMPUTER_CLOSED_TEXT, reason: 'computer_closed' };
+  if (call.name === CHOOSE_LOGIN_METHOD) return prepareChoice(d, call);
   const form = inputFormOf(call.name);
   if (form) {
     if (d.unattended && (form === 'login' || form === 'code')) return { error: UNATTENDED_TEXT, reason: 'unattended' };
@@ -120,14 +148,14 @@ async function prepareWait(d: Desk, s: State, call: AgentCall): Promise<{ error:
     }
     if (!d.session?.vault) return { error: '지금은 비밀 보관을 쓸 수 없다. 입력을 요구하는 화면에서 멈추고 사용자에게 알린다.', reason: 'no_vault' };
     try {
-      const site = (await d.session.vault.currentSite()).host;
+      const { host: site, topHost } = await d.session.vault.currentSite();
       let again: Pick<InputRequest, 'reason' | 'username' | 'channel'> = {};
       if (form === 'login') again = (await wrongPassword(db, userId, taskId, site)) ?? {};
       if (form === 'code') {
         const { channel, wrong } = parseRequestCodeInput(call.input);
         again = { ...(channel ? { channel } : {}), ...(wrong && (await codeFilled(db, taskId, site)) ? { reason: 'wrong_code' as const } : {}) };
       }
-      return inputWait(d, { form, site, ...secret, ...again });
+      return inputWait(d, { form, site, ...secret, ...again, ...(form === 'login' || form === 'code' ? { topHost } : {}) });
     } catch (e) {
       if (e instanceof BrowserToolError) return { error: e.message, reason: 'screen_unusable' };
       throw e;
@@ -216,7 +244,7 @@ export function cardPause(d: Desk, s: State, call: AgentCall, prepared: Prepared
           await d.follow();
           await publishStatus(redis, userId, null);
           // 기다림을 늦추지 않게 발송은 따로 둔다.
-          void d.push.sendPermissionRequest({ userId, requestId: asked.requestId, taskId, cardId: asked.cardId, title: prepared.title, ...(prepared.input ? { input: true } : {}), ...(prepared.code ? { ttlMs: asked.holdUntil.getTime() - now().getTime() } : {}) }).catch(() => {});
+          void d.push.sendPermissionRequest({ userId, requestId: asked.requestId, taskId, cardId: asked.cardId, title: prepared.title, ...(prepared.input ? { input: true } : {}), ...(prepared.choice ? { choice: true } : {}), ...(prepared.code ? { ttlMs: asked.holdUntil.getTime() - now().getTime() } : {}) }).catch(() => {});
           // 컨테이너를 쥐지 않는 대기: job 을 끝내고 답이 오면 재개 job 이 잇는다.
           if (!asked.held) return null;
           deps.onHeld?.();

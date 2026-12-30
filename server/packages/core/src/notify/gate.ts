@@ -61,6 +61,14 @@ export function gatedPush(db: Db, inner: PushSender, now: () => Date = () => new
     async sendPeer(p) {
       await inner.sendPeer?.(p);
     },
+    async progress(data, opts) {
+      // 조용한 시간의 자동화 작업은 띄우지 않고 모으지도 않는다. 이미 띄운 것을 끝내는 것은 보낸다.
+      if (!data.ended) {
+        const a = await automationOfTask(data.userId, data.taskId);
+        if (a && (await quietFor(a))) return false;
+      }
+      return (await inner.progress?.(data, opts)) ?? false;
+    },
     async sendNotice(userId, data, opts) {
       // 브리핑·연결·통화는 자동화의 것이 아니다. `schedule` 은 `scheduleId` 가 자동화 id 면 자동화의 것이다.
       const held = await hold(async () => {

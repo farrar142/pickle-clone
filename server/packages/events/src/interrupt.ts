@@ -68,7 +68,7 @@ export async function everApproved(db: DbExecutor, taskId: string): Promise<bool
   const rows = await db
     .select({ optionId: permissionRequests.optionId, options: permissionRequests.options })
     .from(permissionRequests)
-    .where(and(eq(permissionRequests.taskId, taskId), eq(permissionRequests.status, 'answered')));
+    .where(and(eq(permissionRequests.taskId, taskId), eq(permissionRequests.status, 'answered'), eq(permissionRequests.choice, false)));
   return rows.some((r) => r.optionId !== null && !declinesOption(r.options, r.optionId));
 }
 

@@ -38,7 +38,7 @@ export async function answerPermission(deps: { db: Db; redis: Redis; now: () => 
     if (task?.status !== 'awaiting_permission') return { result: 'permission_closed' };
     const envs = await applyPermissionAnswerTx(tx, { userId, requestId, taskId: r.taskId, optionId, answerText: option.label, answeredBy: 'button', declined: declinesOption(r.options, optionId), at: new Date(deps.now()) }, async () =>
       // PC 일의 카드는 어느 단추도 말풍선을 올리지 않는다. 고른 것은 카드에 남는다(명세 08 §8).
-      r.kind === 'pc' ? null : (await postMessageTx(tx, { userId, role: 'user', kind: 'text', body: { text: answerBubbleText({ title: r.title, rows: r.rows as Array<{ label: string; value: string }>, options: r.options as Array<{ id: string; label: string; declines?: boolean }> }, option.label), permission: { requestId, optionId } }, clientId: `perm:${requestId}` })).env,
+      r.kind === 'pc' ? null : (await postMessageTx(tx, { userId, role: 'user', kind: 'text', body: r.choice ? { text: option.label } : { text: answerBubbleText({ title: r.title, rows: r.rows as Array<{ label: string; value: string }>, options: r.options as Array<{ id: string; label: string; declines?: boolean }> }, option.label), permission: { requestId, optionId } }, clientId: `perm:${requestId}` })).env,
     );
     return { result: 'ok', taskId: r.taskId, envs };
   });
