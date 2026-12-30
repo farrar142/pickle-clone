@@ -518,11 +518,13 @@ describe('번호 인증을 켠 서버: 말 전하기의 받는 사람(명세 17 
   it.each([
     ['contact_add', '010… 이 번호 피클 써?', 'Does this number, 010…, use Pickle?', 'この番号010…はピクルを使ってる？'],
     ['contacts', '피클 쓰는 사람 누구야?', 'Who uses Pickle?', 'ピクルを使ってるのは誰？'],
+    ['phonebook', '걔 피클 깔았다는데 왜 표시가 안 떠?', "They say they installed Pickle. Why isn't the badge showing?", 'ピクルを入れたと言うのに、なぜマークが出ないの？'],
     ['phone', '내 번호 바꿔 줘', 'Change my number', '私の番号を変えて'],
     ['phone', '엄마 번호로 인증 코드 보내 줘', "Send a verification code to my mom's number", '母の番号に認証コードを送って'],
     ['phone', '번호로 나 못 찾게 해', "Don't let people find me by my number", '番号で私を検索できないようにして'],
     ['contact', '피클 표시 뜬 이 사람 내가 아는 민수 아닌데', "This person with the Pickle badge isn't the Minsu I know", 'ピクルのマークが出たこの人、私の知ってるミンスじゃない'],
     ['contact_add', '지웠던 지연이 번호로 다시 추가해 줘', 'Add Jiyeon, whom I deleted, back by number', '削除したジヨンを番号でもう一度追加して'],
+    ['phonebook', '주소록 다시 불러와', 'Reload my contacts', '連絡先を読み込み直して'],
     ['sharing', '주소록에서 온 사람들 다 친한 사이로', 'Set everyone from my phone contacts as close friends', '連絡先から来た人は全員「親しい」にして'],
   ])('§10 %s 화면: %s', async (target, ...said) => {
     const userId = await newUser();
