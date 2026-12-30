@@ -279,7 +279,9 @@
         "purchase": { "type": "string" },
         "reason": { "type": "string" },
         "username": { "type": "string" },
-        "channel": { "type": "string" }
+        "channel": { "type": "string" },
+        "icon": { "type": "string" },
+        "topHost": { "type": "string" }
       },
       "unevaluatedProperties": false
     },
