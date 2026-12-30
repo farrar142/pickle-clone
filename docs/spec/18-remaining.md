@@ -151,7 +151,7 @@
 [{ "id": "notion", "name": "Notion", "url": "https://mcp.notion.com/mcp", "auth": "oauth" }]
 ```
 
-`auth` 는 `oauth`(동적 등록, 또는 `clientIdEnv`·`clientSecretEnv`) 또는 `token`(사용자가 붙여 넣는다). 사용자가 주소를 직접 적는 길은 두지 않는다 (우리 값).
+`auth` 는 `oauth`(동적 등록, 또는 `clientIdEnv`·`clientSecretEnv`) 또는 `token`(사용자가 붙여 넣는다). 사용자가 더하는 서버는 [19번 명세](19-look-widget.md) §4 를 따른다.
 
 ### 확인한 공식 서버 (2026-12-30)
 
@@ -350,7 +350,7 @@ OAuth 리다이렉트 주소는 API 의 공개 주소 아래 `/v1/mcp/callback` 
 - 푸시 알림·TestFlight([#1041](https://github.com/farrar142/pickle-clone/issues/1041))
 - 이미지·동영상·음성의 실제 제공자
 - 사용량 한도·티켓·요금제, 3D 월드
-- 서비스마다의 전용 연동, 로컬(stdio) MCP 서버, 사용자가 적는 MCP 주소
+- 서비스마다의 전용 연동, 로컬(stdio) MCP 서버
 - 되돌린 대화 살리기, 만든 문서 편집, hwp 만들기
 
 ## 16. 운영하는 사람이 할 일
