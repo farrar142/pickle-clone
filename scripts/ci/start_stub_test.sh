@@ -12,8 +12,8 @@ cat >"$tmp/bin/docker" <<'FAKE'
 #!/usr/bin/env bash
 case "$1" in
   info) echo "${FAKE_DOCKER_OS:-Ubuntu}" ;;
-  network) echo 172.17.0.1 ;;
-  run) echo "192.0.2.1 via 10.0.0.1 dev eth0 src 10.0.0.5 uid 0" ;;
+  network) echo 198.51.100.17 ;;
+  run) echo "192.0.2.1 via 203.0.113.1 dev eth0 src 203.0.113.5 uid 0" ;;
   build) ;;
   compose)
     [ "$2" != version ] || exit 0
@@ -63,7 +63,7 @@ has .env.stub SMS_PROVIDER=stub
 has .env.stub PUBLIC_BASE_URL=http://localhost:18420
 for p in mail stub stub-google stub-naver egress; do profile "$p"; done
 no_profile https
-grep -q 'shop=172.17.0.1 live=http://localhost:18421 livekit=ws://localhost:7880 ::' "$dir/log" || fail "localhost 주소나 가짜 가게 주소가 compose 에 가지 않았다"
+grep -q 'shop=198.51.100.17 live=http://localhost:18421 livekit=ws://localhost:7880 ::' "$dir/log" || fail "localhost 주소나 가짜 가게 주소가 compose 에 가지 않았다"
 # 스텁 값과 localhost 주소는 .env 에 남기지 않는다(값을 넣으면 바로 실제가 되게).
 for k in MAIL_PRESET ANTHROPIC GOOGLE_CLIENT NAVER_IMAP SMS_PROVIDER PUBLIC_BASE_URL LIVE_PUBLIC_URL LIVEKIT_PUBLIC_URL LIVE_TURN_URLS; do lacks .env "^$k"; done
 row 주소 localhost
@@ -116,7 +116,7 @@ fresh four-lines COMPOSE_PROFILES=stub ANTHROPIC_BASE_URL=http://stub-llm:8092/v
 ok
 lacks .env.stub ANTHROPIC
 profile stub
-grep -q 'shop=172.17.0.1 ' "$dir/log" || fail "가짜 가게 주소가 없다"
+grep -q 'shop=198.51.100.17 ' "$dir/log" || fail "가짜 가게 주소가 없다"
 row 모델 스텁
 
 # 구독 토큰·로컬 모델·Gemini 키도 모델 값이다.
@@ -127,7 +127,7 @@ lacks .env.stub ANTHROPIC
 no_profile stub
 row 모델 실제
 lacks out oauth-secret-value
-fresh local-model LOCAL_MODEL_URL=http://10.0.0.9:11434
+fresh local-model LOCAL_MODEL_URL=http://203.0.113.9:11434
 ok
 lacks .env.stub ANTHROPIC
 has .env.stub LOCAL_MODEL_USER_IDS=*
