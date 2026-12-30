@@ -34,6 +34,10 @@ import { withinAccess } from './purchase/vaultAccess.js';
 import { RevokeLocked, sweepDeletions, type DeletionDeps } from './account/deletion.js';
 import { deletionSettings, openLedger } from './account/settings.js';
 import { ConnectionClosed, openRefreshToken, revokeToken } from '@pickle/core/connect/google.js';
+import { McpClosed, releaseRecord } from '@pickle/core/mcp/connection.js';
+import { guardedFetch } from '@pickle/core/mcp/fetch.js';
+import { mcpSettings } from '@pickle/core/mcp/tools.js';
+import type { VaultRecord } from '@pickle/vault';
 
 const llmBase = checkLlmBaseUrl();
 if (!llmBase.ok) {
@@ -170,8 +174,17 @@ const revoke = vault && connect.google
       if (!(await revokeToken(connect.google!, token))) throw new Error('revoke');
     }
   : undefined;
+const mcpFetch = guardedFetch(mcpSettings);
+const revokeMcp = vault
+  ? async (row: Parameters<NonNullable<DeletionDeps['revokeMcp']>>[0]) => {
+      const server = mcpSettings.servers.find((s) => s.id === row.serverId);
+      await releaseRecord(vault, { userId: row.userId, record: row.keyRecord as VaultRecord, server, fetch: mcpFetch, revoke: true, context: '계정 삭제' }).catch((e: unknown) => {
+        throw e instanceof McpClosed && e.reason === 'locked' ? new RevokeLocked() : e;
+      });
+    }
+  : undefined;
 const noLedger: DeletionDeps['ledger'] = { get: async () => null, put: async () => Promise.reject(new Error('ledger_missing')) };
-const deletion: DeletionDeps = { db: handle.db, redis, now: () => new Date(), prefix: DEFAULT_PREFIX, peer, ledger: ledger ?? noLedger, ...(calls.livekit ? { rooms: new LiveKitRooms(calls.livekit) } : {}), ...(store ? { store } : {}), ...(launcher ? { launcher } : {}), ...(loginStates ? { loginStates } : {}), ...(revoke ? { revoke } : {}) };
+const deletion: DeletionDeps = { db: handle.db, redis, now: () => new Date(), prefix: DEFAULT_PREFIX, peer, ledger: ledger ?? noLedger, ...(calls.livekit ? { rooms: new LiveKitRooms(calls.livekit) } : {}), ...(store ? { store } : {}), ...(launcher ? { launcher } : {}), ...(loginStates ? { loginStates } : {}), ...(revoke ? { revoke } : {}), ...(revokeMcp ? { revokeMcp } : {}) };
 let deleting = false;
 const deletionSweeper = setInterval(() => {
   if (deleting) return;

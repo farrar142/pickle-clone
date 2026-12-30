@@ -159,6 +159,9 @@ importers:
 
   server/apps/fetcher:
     dependencies:
+      '@pickle/core':
+        specifier: workspace:*
+        version: link:../../packages/core
       '@pickle/protocol':
         specifier: workspace:*
         version: link:../../packages/protocol

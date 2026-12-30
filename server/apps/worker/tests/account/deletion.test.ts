@@ -2,7 +2,7 @@
 import { randomUUID } from 'node:crypto';
 import { eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { accountDeletions, calls, connections, contacts, invites, messages, pcs, peerErrands, peerProposals, permissionRequests, tasks, users, vaultKeys } from '@pickle/db';
+import { accountDeletions, calls, connections, contacts, invites, mcpConnections, messages, pcs, peerErrands, peerProposals, permissionRequests, tasks, users, vaultKeys } from '@pickle/db';
 import { NO_PEER_TASKS, openErrand, PC_REQUEST_CHANNEL, peerNameOf, sessionCutChannel, transferKey } from '@pickle/events';
 import { LIVE_KILL_CHANNEL } from '@pickle/protocol';
 import { QUEUE_COMPUTER } from '@pickle/queues';
@@ -299,6 +299,20 @@ describe('계정 삭제 job', () => {
     expect(await runDeletion(late, silent)).toBe('done');
     expect(revoke).toHaveBeenCalledTimes(3);
     expect(await tokens(silent)).toEqual([]);
+  });
+
+  it('MCP 연결도 접근을 끊기 전에 철회하고 지운다(명세 18 §9)', async () => {
+    const userId = await newSettingUser(e);
+    await e.t.db.insert(vaultKeys).values({ userId, keyId: 'k', signPk: 's', logPk: 'l' });
+    await e.t.db.insert(mcpConnections).values({ userId, serverId: 'notion', keyRecord: {} });
+    const seen: Array<[string, Date | null]> = [];
+    const { deps } = setup({
+      revokeMcp: async (row) => void seen.push([row.serverId, (await e.t.db.select().from(vaultKeys).where(eq(vaultKeys.userId, userId)))[0]!.accessUntil]),
+    });
+    await request(deps, userId);
+    expect(await runDeletion(deps, userId)).toBe('done');
+    expect(seen).toEqual([['notion', null]]);
+    expect(await e.t.db.select().from(mcpConnections).where(eq(mcpConnections.userId, userId))).toEqual([]);
   });
 
   it('객체를 못 지우면 행을 남기고 간격을 늘려 다시 하고, 하루가 지나면 알린다', async () => {

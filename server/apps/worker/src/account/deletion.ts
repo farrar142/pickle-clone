@@ -6,7 +6,7 @@
 import { randomUUID } from 'node:crypto';
 import { and, eq, gte, inArray, isNotNull, isNull, lt, or, sql } from 'drizzle-orm';
 import type { Redis } from 'ioredis';
-import { accountDeletions, connections, contacts, invites, pcPairings, pcs, peerErrands, peerMessages, peerProposals, phoneCalls, sessions, tasks, users, vaultKeys, type Db, type DbExecutor } from '@pickle/db';
+import { accountDeletions, connections, contacts, invites, mcpConnections, mcpFlows, pcPairings, pcs, peerErrands, peerMessages, peerProposals, phoneCalls, sessions, tasks, users, vaultKeys, type Db, type DbExecutor } from '@pickle/db';
 import { cancelErrand, closeSessionCalls, cutLive, LEDGER_PREFIX, ledgerKey, PC_REQUEST_CHANNEL, postMessage, publishSessionCut, putLedger, runPeer, transferKey, type CallDeps, type LedgerEntry, type PcRequest, type PeerDeps } from '@pickle/events';
 import type { Launcher } from '@pickle/computer';
 import { LockBusy, UserLock } from '@pickle/core/base/userLock.js';
@@ -51,6 +51,8 @@ export interface DeletionDeps {
   /** 연결 하나의 권한을 서비스에서 철회한다. 실패하면 던진다. */
   revoke?: (connection: typeof connections.$inferSelect) => Promise<void>;
   revokeTimeoutMs?: number;
+  /** MCP 연결 하나의 토큰을 서버에서 철회하고 버린다(명세 18 §9). 실패하면 던진다. */
+  revokeMcp?: (connection: typeof mcpConnections.$inferSelect) => Promise<void>;
   /** 큐·잠금의 Redis 접두사. */
   prefix: string;
 }
@@ -86,20 +88,30 @@ async function ensureLedger(deps: DeletionDeps, row: typeof accountDeletions.$in
   await putLedger(deps.ledger, { userId: row.userId, sessionIds: row.sessionIds, requestedAt: row.requestedAt.toISOString() });
 }
 
-/** 접근이 살아 있어야 토큰을 풀 수 있어 금고를 닫기 전에 한다. 끝내 못 해도 토큰은 지우고 넘어간다. */
+/** 서비스에 철회를 몇 번 해 본다. 끝내 못 해도 토큰은 지우고 넘어간다. */
+async function tryRevoke(deps: DeletionDeps, revoke: () => Promise<void>): Promise<void> {
+  for (let tried = 1; tried <= REVOKE_TRIES; tried += 1) {
+    try {
+      await withTimeout(revoke(), deps.revokeTimeoutMs ?? REVOKE_TIMEOUT_MS);
+      return;
+    } catch (e) {
+      console.warn(JSON.stringify({ event: 'account_delete_revoke_failed', error: (e as Error).name, tried }));
+      if (e instanceof RevokeLocked) return;
+    }
+  }
+}
+
+/** 접근이 살아 있어야 토큰을 풀 수 있어 금고를 닫기 전에 한다. */
 async function revokeConnections(deps: DeletionDeps, userId: string): Promise<void> {
   const rows = await deps.db.select().from(connections).where(eq(connections.userId, userId));
   for (const row of rows) {
     if (row.provider !== 'google' || !row.keyRecord || !deps.revoke) continue;
-    for (let tried = 1; tried <= REVOKE_TRIES; tried += 1) {
-      try {
-        await withTimeout(deps.revoke(row), deps.revokeTimeoutMs ?? REVOKE_TIMEOUT_MS);
-        break;
-      } catch (e) {
-        console.warn(JSON.stringify({ event: 'account_delete_revoke_failed', error: (e as Error).name, tried }));
-        if (e instanceof RevokeLocked) break;
-      }
-    }
+    await tryRevoke(deps, () => deps.revoke!(row));
+  }
+  const mcp = await deps.db.select().from(mcpConnections).where(eq(mcpConnections.userId, userId));
+  for (const row of mcp) {
+    if (!row.keyRecord || !deps.revokeMcp) continue;
+    await tryRevoke(deps, () => deps.revokeMcp!(row));
   }
 }
 
@@ -108,6 +120,8 @@ async function closeAccess(deps: DeletionDeps, userId: string): Promise<void> {
   await revokeLoginState(deps.redis, userId);
   await deps.loginStates?.delete({ userId });
   await deps.db.delete(connections).where(eq(connections.userId, userId));
+  await deps.db.delete(mcpFlows).where(eq(mcpFlows.userId, userId));
+  await deps.db.delete(mcpConnections).where(eq(mcpConnections.userId, userId));
 }
 
 /** 기다리는 동안 다시 들어온 것도 매번 닫는다. 도는 job 이 없는 작업은 바로 닫는다. */

@@ -10,6 +10,7 @@
     "start": "node dist/main.js"
   },
   "dependencies": {
+    "@pickle/core": "workspace:*",
     "@pickle/protocol": "workspace:*"
   }
 }

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="mcp_title">その他のサービス</string>
+    <string name="mcp_connect">接続</string>
+    <string name="mcp_reconnect">再接続</string>
+    <string name="mcp_disconnect">解除</string>
+    <string name="mcp_connected">接続済み</string>
+    <string name="mcp_needs_reconnect">もう一度接続してください</string>
+    <string name="mcp_failed">接続できませんでした</string>
+    <string name="mcp_token_rejected">トークンを確認してください</string>
+    <string name="mcp_disconnect_failed">解除できませんでした。もう一度お試しください</string>
+    <string name="mcp_token">アクセストークン</string>
+    <string name="mcp_disconnect_confirm">%1$sとの接続を解除しますか？</string>
+</resources>
