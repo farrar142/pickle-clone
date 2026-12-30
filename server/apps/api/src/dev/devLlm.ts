@@ -11,7 +11,7 @@ export interface DevLlmOptions extends RuleContext {
   host?: string;
   /** `[느리게]` 가 답을 늦추는 시간. 시험에서 당긴다. */
   slowMs?: number;
-  /** `[오래]` 작업의 도구 호출 하나를 늦추는 시간. 시험에서 당긴다. */
+  /** `[오래]`·`[단계]` 작업의 도구 호출 하나를 늦추는 시간. 시험에서 당긴다. */
   longStepMs?: number;
 }
 
@@ -96,7 +96,7 @@ export async function startDevLlm(o: DevLlmOptions) {
       const task = taskMarkerOf(request);
       if (task === '실패') return apiError(res, 400, 'invalid_request_error', '일부러 낸 작업 실패');
       const blocks = reply(request, o);
-      const longStep = task === '오래' && blocks.some((b) => b.type === 'tool_use');
+      const longStep = (task === '오래' || task === '단계') && blocks.some((b) => b.type === 'tool_use');
       await answer(res, request, blocks, marker, marker === '느리게' ? (o.slowMs ?? 20_000) : longStep ? (o.longStepMs ?? 5_000) : 0);
     })().catch((e: unknown) => {
       console.error('[dev-llm]', e instanceof Error ? e.message : e);

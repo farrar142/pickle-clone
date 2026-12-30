@@ -328,6 +328,45 @@ describe('가짜 모델 서버 — 가짜 캡차', () => {
   });
 });
 
+describe('가짜 모델 서버 — 로그인 방법과 단계(명세 20)', () => {
+  const TASK = tools('browser_open', 'browser_read', 'browser_click', 'browser_type', 'vault_fill', 'request_login', 'choose_login_method', 'report_progress', 'end_declined');
+  const login = '로그인 — http://shop.test/login\n- textbox "아이디" [ref=e1]\n- textbox "비밀번호" [ref=e2]';
+  const task = (words: string, ...calls: Array<[string, string]>): LlmRequest => ({
+    system: '',
+    tools: TASK,
+    messages: [
+      { role: 'user', content: words },
+      ...calls.flatMap(([name, result], i) => [
+        { role: 'assistant', content: [{ type: 'tool_use', id: `t${i}`, name, input: {} }] },
+        { role: 'user', content: [{ type: 'tool_result', tool_use_id: `t${i}`, content: result }] },
+      ]),
+    ],
+  });
+  const CHOOSE = '로그인 방법 골라서 가게에 로그인해 줘';
+  const opened: Array<[string, string]> = [['browser_open', '열었다'], ['browser_read', login]];
+  const picked = (answer: string) => reply(task(CHOOSE, ...opened, ['choose_login_method', answer]), ctx);
+
+  it('방법을 셋 이상 여쭙고 고른 것에 따라 잇는다', () => {
+    expect(reply(task(CHOOSE, ...opened), ctx)).toEqual([{ type: 'tool_use', name: 'choose_login_method', input: { methods: ['아이디·비밀번호', '구글'], others: ['네이버', '카카오'] } }]);
+    expect(picked('사용자가 「아이디·비밀번호」 버튼을 눌렀다.')).toMatchObject([{ name: 'request_login' }]);
+    expect(picked('사용자가 「구글」 버튼을 눌렀다.')).toMatchObject([{ name: 'end_declined', input: { unable: true } }, { text: '「구글」 로그인은 연습용이라 할 수 없어요.' }]);
+    expect(picked('사용자가 채팅으로 답했다: 「카카오로 해」')).toMatchObject([{ name: 'end_declined' }, { text: '「카카오」 로그인은 연습용이라 할 수 없어요.' }]);
+    expect(picked('사용자가 「그만두기」 버튼을 눌렀다.')).toMatchObject([{ name: 'end_declined', input: {} }, { type: 'text' }]);
+  });
+
+  it('`[단계]` 는 세 단계를 선언하고 하나씩 끝낸다', () => {
+    const calls: Array<[string, string]> = [['browser_open', '열었다']];
+    const made: unknown[] = [];
+    for (;;) {
+      const [block] = reply(task('가게 정보 조사해 줘 [단계]', ...calls), ctx);
+      if (block!.type !== 'tool_use') break;
+      made.push(block!.name === 'report_progress' ? block!.input : block!.name);
+      calls.push([block!.name, 'ok']);
+    }
+    expect(made).toEqual([{ plan: ['가게 열기', '물건 확인', '정리'] }, 'browser_read', { done: 1 }, 'browser_read', { done: 2 }, 'browser_read', { done: 3 }]);
+  });
+});
+
 describe('가짜 모델 서버 — HTTP', () => {
   let llm: Awaited<ReturnType<typeof startDevLlm>>;
   beforeAll(async () => {
