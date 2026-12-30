@@ -3,7 +3,7 @@ import { and, asc, desc, eq, inArray, isNotNull, isNull, ne, or, sql, type SQL }
 import type { AnyPgColumn } from 'drizzle-orm/pg-core';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { artifacts, automations, cards, contacts, messages, pendingActions, peerErrands, phoneCalls, schedules, scheduleRuns, tasks, taskSteps, notRewound } from '@pickle/db';
-import { ACTIVE_STATUSES, interruptTask, peerNameOf, taskOutcome, type TaskCardState } from '@pickle/events';
+import { ACTIVE_STATUSES, interruptTask, peerNameOf, taskOutcome } from '@pickle/events';
 import { phoneResultLabel, type HistoryItem, type HistoryPage, type TaskDetail, type TaskViewStatus } from '@pickle/protocol';
 import type { AppContext } from '../app.js';
 import { unpaidPurchase } from '@pickle/core/purchase/purchase.js';
