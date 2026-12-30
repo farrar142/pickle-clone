@@ -359,6 +359,19 @@ class ChatEngineTest {
     }
 
     @Test
+    fun 바뀐_말풍선은_가진_것만_바꾸고_없는_것은_덧붙이지_않는다() = wait {
+        engine.start()
+        val c = transport.next()
+        c.hello(0)
+        c.say(created(1, "p1", "pickle", "가"))
+        until { it.items.size == 1 }
+        c.say(created(2, "p0", "pickle", "옛말", 0).replace("message.created", "message.updated"))
+        c.say(created(3, "p1", "pickle", "나", 1).replace("message.created", "message.updated"))
+        until { it.lastEventId == 3L }
+        assertEquals(listOf<String?>("나"), texts())
+    }
+
+    @Test
     fun 만료로_4401_이면_갱신한_뒤_마지막_번호로_새_토큰으로_붙는다() = wait {
         engine.start()
         val first = transport.next()

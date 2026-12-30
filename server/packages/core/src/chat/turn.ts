@@ -43,6 +43,16 @@ import {
   CHANGE_MISSED_NOTE,
   RECORD_COPIED_NOTE,
   CHANGE_MISSED_TEXT,
+  askedStyle,
+  asksRemember,
+  claimsRemember,
+  claimsStyle,
+  rememberText,
+  REMEMBER_FACT,
+  REMEMBER_MISSED_TEXT,
+  SET_SPEECH_STYLE,
+  STYLE_MISSED_NOTE,
+  STYLE_MISSED_TEXT,
   cardRecordText,
   claimsChange,
   claimsCard,
@@ -73,7 +83,7 @@ import {
   type HistoryItem,
   type ModelRouter,
 } from '@pickle/agent';
-import { isText, languageOf, localize, PERMISSION_CARD_REF, TAKEOVER_CARD_REF, TASK_CARD_REF, VAULT_CARD_REF, isPeerCardRef, PHONE_NIGHT_CARD_TEXT, PHONE_NUMBERS_CARD_REF, SCREEN_CARD_REF, quotableText, saidText, type ScreenCardState } from '@pickle/protocol';
+import { isText, languageOf, localize, PERMISSION_CARD_REF, TAKEOVER_CARD_REF, TASK_CARD_REF, VAULT_CARD_REF, isPeerCardRef, PHONE_NIGHT_CARD_TEXT, PHONE_CARD_CLOSED_TEXT, PHONE_NUMBERS_CARD_REF, SCREEN_CARD_REF, quotableText, saidText, type ScreenCardState } from '@pickle/protocol';
 import type { VaultCardState } from '@pickle/vault';
 import { clearPending, createTaskCard, hasOpenPhoneCard, identityKey, markPending, patchCard, postMessage, publishStatus, quoteText, STATUS_TTL_SECONDS, waitNonePending, type PeerDeps, type PermissionCardState, type TaskCardState } from '@pickle/events';
 import type { ChatDeps } from './chat.js';
@@ -391,6 +401,13 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
         let askedChange = false;
         let claimedChange = false;
         const untrueChange = (text: string) => !changed && !moved && !settingsRun && claimsChange(text, quotable);
+        /** 말로 부탁한 말투. 저장된 것과 같으면 할 일이 없다. */
+        const askedFor = askedStyle(quotable);
+        const wantedStyle = askedFor === state.speechStyle ? null : askedFor;
+        let styleSet = false;
+        /** 저장하지 않고 말투를 바꾸겠다고 해 한 번 다시 시켰다. */
+        let retriedStyle = false;
+        let claimedStyle = false;
         const answered = () => db.update(messages).set({ body: sql`${messages.body} || ${JSON.stringify({ answered: { settings: true } })}::jsonb` }).where(eq(messages.id, messageId));
         /** 그만둔 것이 있다: 함께 시킨 새 일의 제목은 앞의 부탁까지 본다. */
         let cancelled = false;
@@ -413,13 +430,13 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
           const appointments = await confirmedAppointments(db, userId, opts.now?.() ?? new Date());
           // 연락처가 없는 사람에게는 보이지 않는다.
           const known = peer.contacts.length > 0;
-          const peerTools = ownerPeerToolSet({ talk: known && !!opts.peer, cancel: peer.errands.length > 0 && !!opts.peer, remember: known, invite: !!opts.peer, allow: peer.errands.length > 0 || reachable.length > 0 });
+          const peerTools = ownerPeerToolSet({ talk: known && !!opts.peer, cancel: peer.errands.length > 0 && !!opts.peer, remember: true, invite: !!opts.peer, allow: peer.errands.length > 0 || reachable.length > 0 });
           // 도구를 올릴 때부터 이력의 표시를 본다.
           Object.assign(toolMarks, marks);
           const feature = await loadChatTools(opts.features, { userId, messageId, userText: quotable, said: pendingText, marks: toolMarks });
           marks = joinMarks(marks, feature.marks);
           Object.assign(toolMarks, marks);
-          const notes = [...(feature.running ? [`켜 둔 것: ${feature.running.join(', ') || '없음'}`] : []), ...(askedCard ? [(await hasOpenPhoneCard(db, userId)) ? CARD_MISSED_NOTE : NO_OPEN_CARD_NOTE] : []), ...(screenOnly ? [BUTTON_MISSED_NOTE] : []), ...(lookOnly ? [CONTACT_MISSED_NOTE] : []), ...(askedRelay ? [RELAY_ASKED_NOTE] : []), ...(askedChange ? [CHANGE_MISSED_NOTE] : []), ...(copiedRecord ? [RECORD_COPIED_NOTE] : [])];
+          const notes = [...(feature.running ? [`켜 둔 것: ${feature.running.join(', ') || '없음'}`] : []), ...(askedCard ? [(await hasOpenPhoneCard(db, userId)) ? CARD_MISSED_NOTE : NO_OPEN_CARD_NOTE] : []), ...(screenOnly ? [BUTTON_MISSED_NOTE] : []), ...(lookOnly ? [CONTACT_MISSED_NOTE] : []), ...(askedRelay ? [RELAY_ASKED_NOTE] : []), ...(askedChange ? [CHANGE_MISSED_NOTE] : []), ...(retriedStyle && !styleSet ? [STYLE_MISSED_NOTE] : []), ...(copiedRecord ? [RECORD_COPIED_NOTE] : [])];
           const step = await runAgentStep({
             router,
             system: buildSystemPrompt({ said: languageOf(quotableText(m.body)) ?? languageOf(quotable) ?? u.locale, locale: u.locale, ...(opts.peer ? { peer: { ...peer, phonebook: feature.has(FIND_PHONEBOOK) } } : {}), appointments, userName: u.name ?? '사용자', pickleName: state.pickleName, speechStyle: state.speechStyle, activeTasks: active, computer: opts.computerQueue !== undefined, autonomy: state.autonomy, rules: state.rules, records: state.records, addresses: state.addresses, done: await doneWork(db, userId), settingTools: true, ...(opts.accountDeletion ? { accountDeletion: true } : {}), waiting: state.waiting, running, lateAnswers, connected: feature.connected, guides: [...feature.guides, ...(attachments ? [ATTACHMENT_GUIDE] : [])], ...(opts.vault ? { vault: { secrets: await vaultSecrets(db, userId), turn: opts.computerQueue !== undefined } } : {}) }),
@@ -473,6 +490,15 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
             n -= 1;
             continue;
           }
+          if (step.calls.length === 0 && wantedStyle && !styleSet && claimsStyle(step.text)) {
+            if (!retriedStyle) {
+              retriedStyle = true;
+              console.warn(JSON.stringify({ level: 'warn', event: 'turn_style_claim_retry', messageId, retries: 1 }));
+              n -= 1;
+              continue;
+            }
+            claimedStyle = true;
+          }
           if (step.calls.length === 0 && untrueChange(step.text)) {
             if (!askedChange) {
               askedChange = true;
@@ -503,6 +529,7 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
             ...(await runSettingTools({ db, redis, userId, messageId, userText: quotable, places, marks }, settingCalls)),
             ...(await runScreenTools({ db, redis, userId, said: pendingText }, step.calls.filter((c) => c.name === OPEN_SCREEN))),
           ];
+          styleSet ||= settingResults.some((r) => r.ok && r.call.name === SET_SPEECH_STYLE);
           buttonMade ||= settingResults.some((r) => r.ok && r.call.name === OPEN_SCREEN);
           for (const c of step.calls.filter((c) => c.name === FIND_PHONEBOOK && feature.has(c.name))) {
             const name = (c.input as { name?: unknown } | null)?.name;
@@ -612,8 +639,23 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
         text = said || (fallbackOf(spokenFor) ?? '');
         if (!cardMade() && (claimed || (await untrueCard(text)))) text = CARD_MISSED_TEXT;
         else if (claimedButton || untrueButton(text)) text = BUTTON_MISSED_TEXT;
+        else if (claimedStyle && !styleSet) text = STYLE_MISSED_TEXT;
         else if (claimedChange || untrueChange(text)) text = CHANGE_MISSED_TEXT;
         else if (claimedContact) text = CONTACT_MISSED_TEXT;
+        // 부탁한 기억은 모델이 저장하지 않았어도 이 차례에 저장한다. 저장하지 않았으면 저장했다고 답하지 않는다.
+        let remembered = spokenFor.some((r) => r.ok && r.call.name === REMEMBER_FACT);
+        const fact = !remembered && asksRemember(quotable) ? rememberText(quotable) : null;
+        if (fact) {
+          const call = { id: `remember:${messageId}`, name: REMEMBER_FACT, input: { text: fact, category: 'other' } };
+          const [r] = await runPeerTools({ db, redis, userId, messageId, saidAt: m.createdAt, said: quotable, before: '' }, [call]);
+          remembered = !!r?.ok;
+          // 알림 말풍선이 나갔으면 같은 말의 답은 되풀이다.
+          if (r?.noticed && claimsRemember(text, quotable)) {
+            text = '';
+            settingsRun = true;
+          }
+        }
+        if (!remembered && !settingsRun && !/[?？]\s*$/.test(quotable) && claimsRemember(text, quotable)) text = REMEMBER_MISSED_TEXT;
         if (!text && moved) return;
         if (!text && smallTalk && !settingsRun) text = '별말씀을요.';
         // `set_*` 를 실행한 차례는 빈 답이 정상이다(말풍선 없음).
@@ -716,6 +758,7 @@ function cardNoticeRecord(text: string): string | null {
   const is = (korean: string) => isText(text, korean);
   if ([REAL_CARD_TEXT, REAL_CALL_CARD_TEXT, SAME_CARD_TEXT, PHONE_NIGHT_CARD_TEXT].some(is)) return cardRecordText('전화');
   if ([PRACTICE_CARD_TEXT, PRACTICE_CALL_CARD_TEXT].some(is)) return cardRecordText('연습 전화');
+  if (is(PHONE_CARD_CLOSED_TEXT)) return cardRecordText('전화');
   return is(CALL_SCREEN_CARD_TEXT) ? cardRecordText('화면') : null;
 }
 

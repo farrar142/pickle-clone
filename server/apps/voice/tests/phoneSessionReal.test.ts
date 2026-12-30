@@ -1938,8 +1938,8 @@ describe('남겨 달라는 내 번호', () => {
     const c = await booked(false);
     const said = await c.said();
     expect(said.join()).not.toContain('1234');
-    expect(said.indexOf('pickle:이 번호는 전화와 문자를 받지 못해요.')).toBeGreaterThan(-1);
-    expect(said.indexOf('pickle:이 번호는 전화와 문자를 받지 못해요.')).toBeLessThan(said.indexOf(`pickle:${REAL_BYE_TEXT}`));
+    expect(said.indexOf('pickle:지금 전화드린 이 번호는 전화와 문자를 받지 못해요.')).toBeGreaterThan(-1);
+    expect(said.indexOf('pickle:지금 전화드린 이 번호는 전화와 문자를 받지 못해요.')).toBeLessThan(said.indexOf(`pickle:${REAL_BYE_TEXT}`));
     expect((await c.read()).result).toMatchObject({ agreed: 'yes', numberLeft: false });
   });
 });

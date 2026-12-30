@@ -5,6 +5,7 @@ import { withNow } from './now.js';
 import type { ModelRole, ModelRouter } from './router.js';
 import { withModelPurpose } from './modelCall.js';
 import { noThinking } from './thinking.js';
+import { toolTalkGate, withoutToolTalk } from './toolTalk.js';
 
 export interface AgentCall {
   id: string;
@@ -85,8 +86,16 @@ const MARKUP = /<\/?[a-z][a-z0-9]*(?:\s[^<>]*)?\/?>|&nbsp;/gi;
 /** 「.」처럼, 태그를 빼고 글자·숫자·그림 문자가 하나도 없는 답은 빈 답이다. */
 const says = (text: string): boolean => /[\p{L}\p{N}\p{Extended_Pictographic}\p{Regional_Indicator}]/u.test(text.replace(MARKUP, ''));
 
-const stepOf = (text: string, calls: ReadonlyArray<{ toolCallId: string; toolName: string; input: unknown }>, responseMessages: unknown, finishReason: string): AgentStep => ({
-  text: says(text) ? text.trim() : '',
+/** 사용자가 최근에 한 말: 도구 꼴의 글을 직접 물었는지 본다. */
+const recentlySaid = (messages: ModelMessage[]): string =>
+  messages
+    .filter((m) => m.role === 'user')
+    .slice(-3)
+    .flatMap((m) => (typeof m.content === 'string' ? m.content : m.content.flatMap((p) => (p.type === 'text' ? p.text : []))))
+    .join('\n');
+
+const stepOf = (said: string, text: string, calls: ReadonlyArray<{ toolCallId: string; toolName: string; input: unknown }>, responseMessages: unknown, finishReason: string): AgentStep => ({
+  text: says(withoutToolTalk(text, said)) ? withoutToolTalk(text, said).trim() : '',
   calls: calls.map((c) => ({ id: c.toolCallId, name: c.toolName, input: c.input })),
   responseMessages: responseMessages as ModelMessage[],
   truncated: finishReason === 'length',
@@ -95,7 +104,7 @@ const stepOf = (text: string, calls: ReadonlyArray<{ toolCallId: string; toolNam
 /** 모델을 한 번 부른다. 도구는 실행하지 않고 호출만 돌려준다(루프는 부르는 쪽이 돈다). */
 export async function runAgentStep(i: AgentStepInput): Promise<AgentStep> {
   const r = await generateText(stepOptions(i));
-  return stepOf(r.text, r.toolCalls, r.response.messages, r.finishReason);
+  return stepOf(recentlySaid(i.messages), r.text, r.toolCalls, r.response.messages, r.finishReason);
 }
 
 /** `runAgentStep` 의 흘려받는 꼴: 글 조각이 오는 대로 `onText` 에 넘긴다. */
@@ -103,18 +112,21 @@ export async function streamAgentStep(i: AgentStepInput, onText: (delta: string)
   // 오류는 흐름의 `error` 조각으로 받아 던진다. SDK 기본값은 콘솔에 찍는다.
   const r = streamText({ ...stepOptions(i), onError: () => {} });
   let text = '';
+  const said = recentlySaid(i.messages);
+  const gate = toolTalkGate(said, onText);
   const names = new Map<string, string>();
   for await (const part of r.stream) {
     if (part.type === 'tool-input-start') names.set(part.id, part.toolName);
     else if (part.type === 'tool-input-delta') onToolInput?.({ id: part.id, name: names.get(part.id) ?? '' }, part.delta);
     else if (part.type === 'text-delta') {
       text += part.text;
-      onText(part.text);
+      gate.push(part.text);
     } else if (part.type === 'error') throw part.error;
     else if (part.type === 'abort') break;
   }
   i.abortSignal?.throwIfAborted();
-  return stepOf(text, await r.toolCalls, await r.responseMessages, await r.finishReason);
+  gate.end();
+  return stepOf(said, text, await r.toolCalls, await r.responseMessages, await r.finishReason);
 }
 
 /** 도구 결과를 모델 메시지로 만든다. 이미지는 그대로 붙인다. */

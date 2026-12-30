@@ -11,6 +11,13 @@ const NOW = new Date('2026-12-23T03:00:00Z');
 const card = (title: string, message = `${title} 해 줘`) => ({ title, body: '까닭', message });
 
 describe('parseSuggestions', () => {
+  it('설명이 평서체(「~다」)인 제안은 버린다', () => {
+    const body = (body: string) => JSON.stringify([{ ...card('가격 보기'), body }]);
+    expect(parseSuggestions(body('값을 놓치기 쉽다.'))).toEqual([]);
+    expect(parseSuggestions(body('값을 놓치기 쉬워요.'))).toHaveLength(1);
+    expect(parseSuggestions(body('값을 놓치지 않습니다.'))).toHaveLength(1);
+  });
+
   it('셋까지, 길이를 넘거나 주소·긴 숫자·비밀 꼴이면 버린다', () => {
     const list = [card('가'), card('나', 'https://x.test 열어 줘'), card('다', '010-1234-5678 로 알려 줘'), card('라', '비밀번호 바꿔 줘'), card('마'.repeat(31)), card('바'), card('바2', '바  해줘!'), card('사'), card('아')];
     expect(parseSuggestions(`답: ${JSON.stringify(list)}`).map((s) => s.title)).toEqual(['가', '바', '사']);

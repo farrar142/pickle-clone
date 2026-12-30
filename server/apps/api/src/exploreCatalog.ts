@@ -39,7 +39,7 @@ export const POPULAR_CARDS: Readonly<Record<SiteCategory, FixedCard>> = {
   news: card('popular:news', '오늘 소식 정리', '관심 있는 주제의 새 소식을 모아요.', '오늘 주요 소식을 짧게 정리해 줘.'),
   booking: card('popular:booking', '예약 알아보기', '식당·숙소·교통편의 빈자리를 찾아요.', '예약할 곳을 알아봐 줘. 날짜와 인원을 먼저 물어봐 줘.'),
   culture: card('popular:culture', '상영·공연 찾기', '지금 볼 수 있는 영화와 공연을 모아요.', '요즘 볼 만한 영화나 공연과 시간표를 찾아 줘.'),
-  weather: card('popular:weather', '날씨 확인', '이번 주 날씨와 챙길 것을 알려 줘요.', '이번 주 날씨를 확인하고 챙길 것을 알려 줘.'),
+  weather: card('popular:weather', '날씨 확인', '이번 주 날씨와 챙길 것을 알려 드려요.', '이번 주 날씨를 확인하고 챙길 것을 알려 줘.'),
 };
 
 export const STARTER_CARDS: readonly FixedCard[] = [

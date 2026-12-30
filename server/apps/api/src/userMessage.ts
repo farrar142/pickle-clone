@@ -1,7 +1,8 @@
+import { screenStyleOf } from '@pickle/agent';
 import type { DictatedSpan } from '@pickle/protocol';
 import { and, eq, inArray } from 'drizzle-orm';
 import { historyMarks, NO_MARKS } from '@pickle/core/base/marks.js';
-import { appendEvent, artifacts, messages, notRewound, users } from '@pickle/db';
+import { appendEvent, artifacts, messages, notRewound, pickles, users } from '@pickle/db';
 import { markPending, postMessage, postMessageTx, publishEnvelope, toWireArtifact, type Envelope } from '@pickle/events';
 import type { AppContext } from './app.js';
 
@@ -36,6 +37,9 @@ export async function sendUserMessage(ctx: AppContext, userId: string, body: { t
   const reply = { ...(replyTo === undefined ? {} : { replyTo }), ...(marks.tainted ? { tainted: true, outsideAt: marks.outsideAt } : {}) };
   const posted = attachments.length > 0 ? await postWithAttachments(ctx, userId, body.text, clientId, attachments, reply) : await postMessage(db, redis, { userId, role: 'user', kind: 'text', body, clientId, ...reply });
   if (!posted) return { ok: false, code: 'attachment_missing' };
+  // 말투 화면에서 고른 말은 모델에 기대지 않고 바로 저장한다.
+  const style = posted.created ? screenStyleOf(body.text) : null;
+  if (style) await db.update(pickles).set({ speechStyle: style }).where(eq(pickles.userId, userId));
   // 새 말의 판정이 끝날 때까지 버튼 답을 잡아 둔다(둘째 조각 명세 §6). 표시는 worker 가 치운다.
   if (posted.created) await markPending(redis, 'judging', userId, posted.message.id, ctx.config.judgeHoldMs);
   return { ok: true, messageId: posted.message.id, enqueue: async () => void (posted.created && (await ctx.chatQueue.enqueueTurn(userId, posted.message.id))) };

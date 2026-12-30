@@ -1,4 +1,6 @@
+import { readFileSync } from 'node:fs';
 import { eq } from 'drizzle-orm';
+import { screenStyleOf } from '@pickle/agent';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { appendEvent, messages, pickles, users } from '@pickle/db';
 import { postMessage, publishEnvelope, publishStatus } from '@pickle/events';
@@ -142,6 +144,25 @@ describe('message.send', () => {
     c.send('message.send', { clientId: CID1, text: '안녕' });
     expect((await c.waitForFrame('error')).payload).toEqual({ code: 'rate_limited', clientId: CID1 });
     expect(await h.t.db.select().from(messages).where(eq(messages.userId, s.user.id))).toHaveLength(0);
+  });
+
+  it('말투 화면에서 고른 말은 모델을 기다리지 않고 바로 저장한다', async () => {
+    const s = await newSession(h);
+    await setStep(s, 'done');
+    await h.t.db.insert(pickles).values({ userId: s.user.id, name: '콩이' }).onConflictDoNothing();
+    const style = async () => (await h.t.db.select({ style: pickles.speechStyle }).from(pickles).where(eq(pickles.userId, s.user.id)))[0]!.style;
+    const c = await connect(s, 0);
+    await c.waitForFrame('hello');
+    c.send('message.send', { clientId: CID1, text: '편하게 말해 줘' });
+    await c.waitForFrame('message.created');
+    expect(await style()).toBe('casual');
+  });
+
+  it('말투 화면이 보내는 말을 앱의 문자열과 똑같이 안다', () => {
+    for (const dir of ['values', 'values-en', 'values-ja']) {
+      const xml = readFileSync(new URL(`../../../../android/ui/src/commonMain/composeResources/${dir}/strings_speech.xml`, import.meta.url), 'utf8');
+      for (const style of ['polite', 'casual']) expect(screenStyleOf(new RegExp(`name="speech_${style}_say">([^<]*)<`).exec(xml)![1]!)).toBe(style);
+    }
   });
 
   it('UUID 가 아닌 clientId(서버가 쓰는 setup:choice 같은 이름)는 1008', async () => {

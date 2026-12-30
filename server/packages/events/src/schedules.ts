@@ -9,6 +9,7 @@ import {
   nextCycleAt,
   parseScheduleRule,
   wallTime,
+  withoutWhen,
   type CycleTrigger,
   type ScheduleKind,
   type ScheduleRule,
@@ -275,6 +276,13 @@ export async function updateSchedule(db: Db, redis: Redis, patch: SchedulePatch,
       if (row.kind === 'check_reply' || text.length > INSTRUCTION_MAX || (!text && row.kind !== 'briefing')) throw new ScheduleError('invalid');
       set.instruction = text;
       if (row.kind !== 'briefing') set.title = text;
+    }
+    // 시각을 고치면 할 일과 이름에 남은 옛 때의 말을 뺀다.
+    const retimed = patch.rule !== undefined && JSON.stringify(rule) !== JSON.stringify(parseScheduleRule(row.rule));
+    const sameWords = patch.instruction === undefined || patch.instruction.trim() === row.instruction;
+    if (retimed && sameWords && (row.kind === 'task' || row.kind === 'reminder') && !(row.target as { call?: unknown } | null)?.call) {
+      set.instruction = withoutWhen(row.instruction);
+      set.title = withoutWhen(row.title);
     }
     const state: ScheduleState = patch.state ?? (row.state === 'ended' && patch.rule !== undefined ? 'on' : row.state);
     if (state === 'on' && (row.state !== 'on' || patch.rule !== undefined)) {

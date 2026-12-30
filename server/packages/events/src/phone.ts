@@ -1,6 +1,7 @@
 // 연습 전화 가운데 api 와 worker 가 함께 쓰는 것: 하루 횟수와 허락 카드 닫기(명세 07 §5·§8).
 import { and, asc, count, eq, gt, gte, inArray, isNull, sql } from 'drizzle-orm';
 import { inboundRefused } from './inboundRefused.js';
+import { closePhoneCardBubbles } from './phoneCardBubble.js';
 import { cards, pendingActions, phoneCalls, phoneQuestions, userPhone, users, type DbExecutor } from '@pickle/db';
 import {
   isBookingKind,
@@ -97,14 +98,15 @@ export async function closePhoneAction(
     cancelled = row?.id ?? null;
   }
   const [card] = await tx.select({ id: cards.id, bundleRef: cards.bundleRef }).from(cards).where(eq(cards.actionId, o.action.id)).limit(1);
-  if (!card) return { envs: [], version, cancelled };
+  const bubbles = o.state === 'done' ? [] : await closePhoneCardBubbles(tx, o.userId, o.action.id);
+  if (!card) return { envs: bubbles, version, cancelled };
   const ops: PatchOp[] = [
     { op: 'replace', path: '/status', value: o.state },
     { op: 'replace', path: '/statusText', value: o.statusText },
     { op: 'replace', path: '/version', value: version },
     ...(o.wipe ? wipeOps(card.bundleRef) : []),
   ];
-  return { envs: [(await patchCardTx(tx, { userId: o.userId, cardId: card.id, ops })).env], version, cancelled };
+  return { envs: [(await patchCardTx(tx, { userId: o.userId, cardId: card.id, ops })).env, ...bubbles], version, cancelled };
 }
 
 /** 지운 전화의 카드에 남으면 안 되는 칸. 실제 전화 카드는 상대·번호·출처도 비운다. */

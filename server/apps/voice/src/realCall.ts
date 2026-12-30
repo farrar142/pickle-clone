@@ -124,7 +124,7 @@ export const IDENTITY_TEXT = '본인이 직접 연락드리도록 전할게요. 
 export const SORRY_TEXT = '죄송합니다, 이만 끊을게요.';
 export const REAL_BYE_TEXT = '감사합니다. 안녕히 계세요.';
 /** 내 번호를 끈 예약이 확정되면 끝인사 전에 말한다. */
-export const NO_CONTACT_TEXT = '이 번호는 전화와 문자를 받지 못해요.';
+export const NO_CONTACT_TEXT = '지금 전화드린 이 번호는 전화와 문자를 받지 못해요.';
 export const OTHER_TIME_TEXT = '혹시 가능한 다른 날짜나 시간이 있을까요?';
 export const whoText = (ownerName: string) => `${ownerName} 님 대신 전화드린 AI 비서예요.`;
 const REDIAL_NUMBER_WARNING = `${NUMBER_ASKED_TEXT}. 「${SHARE_NUMBER_LABEL}」를 켜고 걸어 주세요.`;
