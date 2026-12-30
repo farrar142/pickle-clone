@@ -80,8 +80,10 @@ function stepOptions(i: AgentStepInput) {
   };
 }
 
-/** 「.」처럼 글자·숫자·그림 문자가 하나도 없는 답은 빈 답이다. */
-const says = (text: string): boolean => /[\p{L}\p{N}\p{Extended_Pictographic}\p{Regional_Indicator}]/u.test(text);
+/** 「<br>」·「<p></p>」 같은 태그와 「&nbsp;」. 「<https://…>」 같은 주소는 아니다. */
+const MARKUP = /<\/?[a-z][a-z0-9]*(?:\s[^<>]*)?\/?>|&nbsp;/gi;
+/** 「.」처럼, 태그를 빼고 글자·숫자·그림 문자가 하나도 없는 답은 빈 답이다. */
+const says = (text: string): boolean => /[\p{L}\p{N}\p{Extended_Pictographic}\p{Regional_Indicator}]/u.test(text.replace(MARKUP, ''));
 
 const stepOf = (text: string, calls: ReadonlyArray<{ toolCallId: string; toolName: string; input: unknown }>, responseMessages: unknown, finishReason: string): AgentStep => ({
   text: says(text) ? text.trim() : '',

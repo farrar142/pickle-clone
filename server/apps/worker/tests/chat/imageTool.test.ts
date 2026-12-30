@@ -1,7 +1,7 @@
 /** 그림 만들기(명세 18 §4): 제공자가 없으면 도구가 없고, 스텁이면 시험용 표시가 붙는다. */
 import { asc, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { artifacts, messages } from '@pickle/db';
+import { artifacts, messages, users } from '@pickle/db';
 import { loadChatTools, loadTaskTools, type Features } from '@pickle/core/base/feature.js';
 import { imageFeatureOf, NO_IMAGE_GUIDE } from '@pickle/core/media/imageTools.js';
 import { STUB_IMAGE_MARK } from '@pickle/core/media/providers/imageStub.js';
@@ -46,5 +46,18 @@ describe('그림 만들기', () => {
     expect([...(await store.get(file!.objectKey))!.slice(0, 4)]).toEqual([0x89, 0x50, 0x4e, 0x47]);
     const posted = await e.t.db.select({ kind: messages.kind, body: messages.body }).from(messages).where(eq(messages.userId, userId)).orderBy(asc(messages.seq));
     expect(posted.slice(-2)).toMatchObject([{ kind: 'file' }, { kind: 'text', body: { text: STUB_IMAGE_MARK } }]);
+  });
+
+  it.each([
+    ['en', 'image.png'],
+    ['ja', '画像.png'],
+  ] as const)('파일 이름은 사용자 언어로 짓는다(%s)', async (locale, name) => {
+    const userId = await newSettingUser(e);
+    await e.t.db.update(users).set({ locale }).where(eq(users.id, userId));
+    const { taskId } = await seedTask(e, userId);
+    const task = await loadTaskTools(features({ IMAGE_PROVIDER: 'stub', LAUNCHER_URL: 'http://launcher.test' }), { userId, taskId });
+    await task.run({ id: 'c1', name: 'make_image', input: { prompt: '파란 바다' } });
+    const [file] = await e.t.db.select({ name: artifacts.name }).from(artifacts).where(eq(artifacts.taskId, taskId));
+    expect(file!.name).toBe(name);
   });
 });

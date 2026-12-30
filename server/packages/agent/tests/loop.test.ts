@@ -57,6 +57,12 @@ describe('runAgentStep', () => {
     expect(seen[0]!.tools!.map((t) => t.name).sort()).toEqual([...COMPUTER_TOOL_NAMES].sort());
   });
 
+  it('태그와 공백뿐인 답은 빈 답이고, 글이 있는 답은 그대로다', async () => {
+    const answer = async (text: string) => (await runAgentStep({ router: routerOf(modelWith([{ type: 'text', text }], 'stop')), system: 's', messages: [{ role: 'user', content: 'x' }], tools: {} })).text;
+    for (const text of ['<br>', ' <br/>\n<br /> ', '<p></p>', '<p>&nbsp;</p>']) expect(await answer(text)).toBe('');
+    for (const text of ['예약했어요.<br>', '<p>네</p>', '<https://example.com>']) expect(await answer(text)).toBe(text);
+  });
+
   it('도구 없이 끝나면 호출이 비어 있다', async () => {
     const r = await runAgentStep({ router: routerOf(modelWith([{ type: 'text', text: '끝' }], 'stop')), system: 's', messages: [{ role: 'user', content: 'x' }], tools: computerToolSet() });
     expect(r).toMatchObject({ text: '끝', calls: [] });

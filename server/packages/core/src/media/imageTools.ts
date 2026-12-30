@@ -5,12 +5,14 @@ import type { WorkerFeature } from '../base/feature.js';
 import { saveFile } from '../base/savedFile.js';
 import { imageGenerator } from './index.js';
 import { STUB_IMAGE_MARK } from './providers/imageStub.js';
-import { postMessage } from '@pickle/events';
+import { postMessage, userLocale } from '@pickle/events';
 
 export const MAKE_IMAGE = 'make_image';
 export const NO_IMAGE_GUIDE = '그림은 지금 못 만든다. 다른 방법으로 대신하지 않는다';
 const GUIDE = `그림을 만들어 달라면 ${MAKE_IMAGE} 를 부른다. 만든 그림은 채팅과 보관함에 저절로 올라간다.`;
 const FAILED = '그림을 만들지 못했다. 「지금은 만들 수 없어요」라고 답한다.';
+
+const FILE_NAME = { ko: '그림', en: 'image', ja: '画像' } as const;
 
 const tools: ToolSet = {
   [MAKE_IMAGE]: tool({
@@ -51,7 +53,7 @@ export function imageFeatureOf(env: NodeJS.ProcessEnv): WorkerFeature {
             console.warn(JSON.stringify({ level: 'warn', event: 'image_not_made', taskId, error: e instanceof Error ? e.name : typeof e }));
             return done(false, FAILED);
           }
-          const art = await saveFile({ db, redis, store, userId, taskId, name: `그림.${made.mime.split('/')[1] ?? 'png'}`, mime: made.mime, data: made.bytes });
+          const art = await saveFile({ db, redis, store, userId, taskId, name: `${FILE_NAME[await userLocale(db, userId)]}.${made.mime.split('/')[1] ?? 'png'}`, mime: made.mime, data: made.bytes });
           if (!images.stub) return done(true, `「${art.name}」을 만들어 채팅과 보관함에 올렸다.`);
           await postMessage(db, redis, { userId, role: 'pickle', kind: 'text', body: { text: STUB_IMAGE_MARK }, clientId: `task-file:${taskId}:${art.name}:stub` });
           return done(true, `「${art.name}」은 단색 시험용 파일이다. 부탁한 그림은 그려지지 않았다. 만들었다거나 무엇이 그려졌다고 말하지 않고, 실제 그림 만들기는 아직 연결되지 않았다고만 말한다. 잠시 뒤 다시 부탁하면 된다고 말하지 않는다.`);

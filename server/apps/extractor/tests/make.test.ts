@@ -83,17 +83,20 @@ describe('슬라이드 나누기', () => {
 describe('슬라이드 모양', () => {
   const xmlAt = (bytes: Uint8Array, name: string) => new TextDecoder().decode(inflate(readZip(bytes).find((e) => e.name === name)!, Number.MAX_SAFE_INTEGER));
 
-  it('첫 장은 제목 장이고 나머지 장은 같은 색 띠 위에 제목을 놓는다', async () => {
-    const slides = [{ title: '안건', bullets: ['예산'] }, { title: '일정', text: '다음 주' }];
+  it('장을 덧붙이지 않고 낸 슬라이드 수대로 만든다', async () => {
+    const slides = Array.from({ length: 5 }, (_, i) => ({ title: `안건 ${i + 1}`, bullets: ['예산'] }));
     const pptx = await make({ format: 'pptx', title: '3분기 회의', lang: 'ko', content: { slides } });
-    const read = documentText('pptx', pptx);
-    expect(read.indexOf('3분기 회의')).toBeLessThan(read.indexOf('안건'));
-    expect(read).toContain('[슬라이드 3]');
-    for (const n of [1, 2, 3]) expect(xmlAt(pptx, `ppt/slides/slide${n}.xml`)).toContain('2F5D8A');
+    const names = readZip(pptx).map((e) => e.name).filter((n) => /^ppt\/slides\/slide\d+\.xml$/.test(n));
+    expect(names).toHaveLength(5);
+    for (const name of names) expect(xmlAt(pptx, name)).toContain('2F5D8A');
     expect(xmlOf(pptx)).not.toContain('<p:pic>');
+    expect(layout(slides).some((p) => p.cover)).toBe(false);
+  });
 
-    expect(layout([{ title: '3분기 회의', text: '12월' }, ...slides], '3분기 회의')).toHaveLength(3);
-    expect(layout(Array.from({ length: MAKE_LIMITS.slides }, () => ({ title: 'a', text: '글' })), '제목')).toHaveLength(MAKE_LIMITS.slides);
+  it('첫 슬라이드가 제목과 짧은 글뿐이면 제목 장 모양이다', () => {
+    const rest = { title: '일정', text: '다음 주' };
+    expect(layout([{ title: '3분기 회의', text: '12월' }, rest]).map((p) => p.cover ?? false)).toEqual([true, false]);
+    expect(layout([{ title: '3분기 회의', text: '긴 설명입니다. '.repeat(20) }, rest])[0]!.cover).toBeUndefined();
   });
 });
 

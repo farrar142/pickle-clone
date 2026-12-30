@@ -26,7 +26,7 @@ export interface Page {
   items: Item[];
   size: number;
   table?: Table & { widths: number[]; size: number };
-  /** 첫 장인 제목 장. */
+  /** 제목 장 모양으로 그리는 첫 장. */
   cover?: true;
 }
 
@@ -96,15 +96,14 @@ const SUBTITLE = { size: 18, h: 1 };
 /** 띠 색. */
 const BAND = '2F5D8A';
 
-/** 첫 장은 제목 장이다. 첫 슬라이드가 제목과 짧은 글뿐이면 그것을 쓰고, 아니면 문서 제목으로 한 장을 앞에 둔다(30장이 찼으면 두지 않는다). */
-function withCover(pages: Page[], first: Slide | undefined, title: string): Page[] {
+/** 첫 슬라이드가 제목과 짧은 글뿐이면 제목 장 모양으로 그린다. 장은 덧붙이지 않는다. */
+function withCover(pages: Page[], first: Slide | undefined): Page[] {
   const head = pages[0];
   const opens = first && !first.bullets?.length && !first.table && head && textHeight(head.items, SUBTITLE.size) <= SUBTITLE.h * PT;
-  if (opens) return [{ ...head, size: SUBTITLE.size, cover: true }, ...pages.slice(1)];
-  return title && pages.length < MAKE_LIMITS.slides ? [{ title, items: [], size: SUBTITLE.size, cover: true }, ...pages] : pages;
+  return opens ? [{ ...head, size: SUBTITLE.size, cover: true }, ...pages.slice(1)] : pages;
 }
 
-export function layout(slides: Slide[], title = ''): Page[] {
+export function layout(slides: Slide[]): Page[] {
   const pages = slides.flatMap((s): Page[] => {
     const items: Item[] = [...(s.text ? s.text.split('\n').filter(Boolean).map((text) => ({ text, bullet: false })) : []), ...(s.bullets ?? []).map((text) => ({ text, bullet: true }))];
     const fits = SIZES.find((size) => textHeight(items, size) <= BODY.h * PT);
@@ -124,7 +123,7 @@ export function layout(slides: Slide[], title = ''): Page[] {
     return out.length ? out : [{ title: s.title, items: [], size }];
   });
   if (pages.length > MAKE_LIMITS.slides) throw new ExtractFailure('too_big');
-  return withCover(pages, slides[0], title);
+  return withCover(pages, slides[0]);
 }
 
 /** 제목 상자에 두 줄까지 드는 크기. */
@@ -137,7 +136,7 @@ export async function makePptx(title: string, slides: Slide[], lang: Lang): Prom
   pptx.title = title;
   pptx.theme = { headFontFace: font, bodyFontFace: font };
   const base = { fontFace: font, lang: tag, color: '222222' };
-  for (const page of layout(slides, title)) {
+  for (const page of layout(slides)) {
     const slide = pptx.addSlide();
     const cover = page.cover || (!page.items.length && !page.table);
     slide.addShape(pptx.ShapeType.rect, { x: 0, y: cover ? 1.4 : 0, w: 10, h: cover ? 2.8 : 1.25, fill: { color: BAND } });
