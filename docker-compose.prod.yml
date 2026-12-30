@@ -80,7 +80,7 @@ services:
       DEV_VOICE_ALLOW: ""
     volumes:
       - miniodata:/minio-data:ro
-      - ${MCP_SERVERS_FILE:-./deploy/mcp-servers.none.json}:/etc/pickle/mcp-servers.json:ro
+      - ${MCP_SERVERS_FILE:-/dev/null}:/etc/pickle/mcp-servers.json:ro
     depends_on:
       db:
         condition: service_healthy
@@ -125,7 +125,7 @@ services:
       PHONE_STUB_TOKEN: ""
       DEV_VOICE_ALLOW: ""
     volumes:
-      - ${MCP_SERVERS_FILE:-./deploy/mcp-servers.none.json}:/etc/pickle/mcp-servers.json:ro
+      - ${MCP_SERVERS_FILE:-/dev/null}:/etc/pickle/mcp-servers.json:ro
     depends_on:
       db:
         condition: service_healthy
