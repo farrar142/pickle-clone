@@ -1,5 +1,7 @@
 package app.pickleclone.ui.call
 
+import app.pickleclone.ui.resources.contacts_find_by_number
+import app.pickleclone.ui.resources.contacts_verify
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -99,6 +101,29 @@ internal fun rememberPhoneIdentity(server: ProactiveServer?, key: Any? = null): 
         }
     }
     return served
+}
+
+/** 번호 인증을 켠 서버에서 내가 아직 인증하지 않았으면 인증을 안내한다(명세 17 §7). */
+@Composable
+internal fun VerifyHint() {
+    val verify = LocalPhoneVerify.current ?: return
+    val server = LocalProactive.current.server ?: return
+    var unverified by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(server, verify.closed) {
+        when (val r = server.sessions.authorized { server.api.verifiedPhone(it) }) {
+            is ApiResult.Ok -> unverified = r.value.number == null
+            is ApiResult.Failure -> unverified = false
+            is ApiResult.NetworkError -> Unit
+        }
+    }
+    if (!unverified) return
+    Column(
+        Modifier.fillMaxWidth().padding(horizontal = PickleTheme.spacing.screenHorizontal, vertical = PickleTheme.spacing.md),
+        verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.md),
+    ) {
+        Text(stringResource(Res.string.contacts_find_by_number), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        PickleButton(stringResource(Res.string.contacts_verify), verify.open, Modifier.fillMaxWidth(), ButtonKind.Outline)
+    }
 }
 
 /** 전화 카드의 「번호 인증하기」. [closed] 는 화면을 닫은 횟수라, 바뀌면 번호를 다시 읽는다. */

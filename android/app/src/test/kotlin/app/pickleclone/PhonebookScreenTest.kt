@@ -43,10 +43,11 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-private class FakePhone(private val answer: PhonebookAccess) : PhonebookPlatform {
+internal class FakePhone(private val answer: PhonebookAccess) : PhonebookPlatform {
     private var granted = PhonebookAccess.None
     override var consented: String? = null
     override var sawAccess = false
+    override var synced: String? = null
     override fun access() = granted
     override suspend fun read() = listOf(DeviceContact("1", "민지", listOf(PhonebookNumber("01012345678"))))
     override fun region() = "KR"
@@ -60,7 +61,7 @@ private class FakePhone(private val answer: PhonebookAccess) : PhonebookPlatform
     override fun openSettings() = Unit
 }
 
-private class FakePhonebook : PhonebookService {
+internal class FakePhonebook : PhonebookService {
     val calls = mutableListOf<String>()
     private fun done(call: String): ApiResult<Unit> = ApiResult.Ok(Unit).also { calls += call }
     override suspend fun list() = ApiResult.Ok(Phonebook("u1", items = listOf(PhonebookEntry("e1", "엄마", listOf(PhonebookNumber("01000000000"), PhonebookNumber("0200000000"))))))

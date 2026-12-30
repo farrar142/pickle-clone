@@ -40,6 +40,7 @@ import platform.darwin.dispatch_get_main_queue
 
 private const val CONSENTED = "pickle.phonebook.consented"
 private const val SAW_ACCESS = "pickle.phonebook.sawAccess"
+private const val SYNCED = "pickle.phonebook.synced"
 
 /** `CNAuthorizationStatusLimited`(iOS 18). 그 전 SDK 에도 빌드되게 값으로 둔다. */
 private const val LIMITED = 4L
@@ -55,6 +56,10 @@ class IosPhonebook : PhonebookPlatform {
     override var sawAccess: Boolean
         get() = defaults.boolForKey(SAW_ACCESS)
         set(value) = defaults.setBool(value, forKey = SAW_ACCESS)
+
+    override var synced: String?
+        get() = defaults.stringForKey(SYNCED)
+        set(value) = if (value == null) defaults.removeObjectForKey(SYNCED) else defaults.setObject(value, forKey = SYNCED)
 
     override fun access(): PhonebookAccess {
         val status = CNContactStore.authorizationStatusForEntityType(CNEntityType.CNEntityTypeContacts)
