@@ -1,5 +1,6 @@
 package app.pickleclone.ui.basics
 
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -93,7 +94,9 @@ fun AccountDeletionScreen() {
     @Composable
     fun body(text: String) = Text(text, inset, style = MaterialTheme.typography.bodyMedium)
 
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = PickleTheme.spacing.xl), verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.sm)) {
+    // 삭제 버튼은 키보드 위에 남고, 읽고 적는 것만 민다.
+    Column(Modifier.fillMaxSize().imePadding()) {
+    Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = PickleTheme.spacing.xl), verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.sm)) {
         SectionTitle(stringResource(Res.string.deletion_erased_title))
         body(stringResource(Res.string.deletion_erased))
         SectionTitle(stringResource(Res.string.deletion_kept_title))
@@ -108,6 +111,10 @@ fun AccountDeletionScreen() {
         val name = p.pickleName
         Column(inset.fillMaxWidth().padding(top = PickleTheme.spacing.xl), verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.sm), horizontalAlignment = Alignment.Start) {
             if (name != null) PickleField(typed, { typed = it }, stringResource(Res.string.deletion_name_field, name))
+        }
+    }
+        Column(inset.fillMaxWidth().padding(vertical = PickleTheme.spacing.sm), verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.sm)) {
+            val name = p.pickleName
             Text(stringResource(Res.string.deletion_irreversible), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
             when (outcome) {
                 DeleteOutcome.Reauth -> {

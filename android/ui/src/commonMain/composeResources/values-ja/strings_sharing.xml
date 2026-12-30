@@ -5,5 +5,6 @@
     <string name="sharing_wider">%1$d人により多くを伝えます</string>
     <string name="sharing_defaults">基本の公開範囲</string>
     <string name="sharing_default_invite">招待でつながった人</string>
+    <string name="sharing_group_empty">誰もいません</string>
     <string name="sharing_default_phonebook">アドレス帳から追加した人</string>
 </resources>

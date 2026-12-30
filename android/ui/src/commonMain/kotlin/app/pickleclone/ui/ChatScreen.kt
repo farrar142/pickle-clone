@@ -119,7 +119,9 @@ fun ChatTab(
     // 가로 화면에 키보드가 뜨면 남는 높이가 적어, 머리글을 접어 입력 칸에 내준다.
     val low = maxHeight < PickleTheme.sizes.lowChat
         Column(Modifier.fillMaxSize()) {
-            if (!low) ChatHeader(pickleName, state, onProfile, onSearch, onInvite, onConversations)
+            // 다른 화면이 덮으면 키보드는 내린다.
+            fun leaving(open: (() -> Unit)?): (() -> Unit)? = open?.let { { focus.clearFocus(); it() } }
+            if (!low) ChatHeader(pickleName, state, leaving(onProfile), leaving(onSearch), leaving(onInvite), leaving(onConversations))
             banner()
             // 입력 카드가 열려 있는 동안 채팅은 캡처되지 않는다(명세 03 §2).
             if (cards.vault != null && hasOpenInputCard(state)) SecureScreen()
@@ -129,7 +131,7 @@ fun ChatTab(
                 ChatWindowList(state, old, cards, onChoose, onRetry, window, Modifier.weight(1f).fillMaxWidth(), bubbleExtras)
             } else {
                 Box(Modifier.weight(1f).fillMaxWidth()) {
-                    ChatList(state, cards, onChoose, onRetry, focusCardId, onCardFocused, onLoadOlder, Modifier.fillMaxSize(), bubbleExtras)
+                    ChatList(state, cards, onChoose, onRetry, focusCardId, onCardFocused, onLoadOlder, Modifier.fillMaxSize(), bubbleExtras, onDrag = { composing.also { if (it) focus.clearFocus() } })
                     if (old != null) WindowOpening(old, window.onClose)
                 }
             }

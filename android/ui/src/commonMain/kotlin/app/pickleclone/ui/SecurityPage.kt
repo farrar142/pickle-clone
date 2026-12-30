@@ -55,8 +55,7 @@ internal fun SecurityPage(lock: AppLock) {
             },
         )
         if (noDeviceLock) ErrorBox(stringResource(Res.string.security_no_device_lock), Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal, vertical = PickleTheme.spacing.sm))
-        SwitchRow(stringResource(Res.string.security_hide_screen), checked = lock.hideScreen, onCheckedChange = lock::chooseHideScreen)
-        if (!canBlockCapture) HideScreenScope()
+        SwitchRow(stringResource(Res.string.security_hide_screen), checked = lock.hideScreen, onCheckedChange = lock::chooseHideScreen, info = if (canBlockCapture) null else ({ HideScreenScope() }))
     }
     wanted?.let { on ->
         unlock.Prompt(stringResource(Res.string.security_app_lock_prompt)) { ok ->
@@ -76,7 +75,6 @@ private fun HideScreenScope() {
         positionProvider = TooltipDefaults.rememberPlainTooltipPositionProvider(),
         tooltip = { PlainTooltip { SystemTextSize { Text(stringResource(Res.string.security_hide_screen_scope)) } } },
         state = state,
-        modifier = Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal),
     ) {
         TextButton(onClick = { scope.launch { state.show() } }) { Text("ⓘ") }
     }
