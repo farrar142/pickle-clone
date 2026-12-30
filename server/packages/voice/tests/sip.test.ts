@@ -1,4 +1,4 @@
-import { SipCallError } from 'livekit-server-sdk';
+import { SipCallError, TwirpError } from 'livekit-server-sdk';
 import { describe, expect, it } from 'vitest';
 import { createCarrier, removeInbound, SipLine, type DialRequest } from '../src/index.js';
 
@@ -30,6 +30,16 @@ describe('SipLine', () => {
     [488, { kind: 'failed', reason: 'network' }],
   ])('SIP %i', async (status, result) => {
     const error = new SipCallError('TwirpError', 'x', 500, 'unknown', { sip_status_code: String(status) });
+    const { sip } = line(async () => Promise.reject(error));
+    expect(await sip.dial(request, new AbortController().signal)).toEqual(result);
+  });
+
+  // SIP 상태 없이 온 408 의 글. 뒤의 것은 livekit-sip v1.30.0 이 거절 응답(407 등)을 받고도 트랜잭션 끝을 먼저 읽을 때다(livekit/sip#950).
+  it.each([
+    ['sip request timed out', { kind: 'no_answer' }],
+    ['transaction failed to complete (0 intermediate responses)', { kind: 'failed', reason: 'network' }],
+  ])('SIP 상태 없는 408: %s', async (message, result) => {
+    const error = new TwirpError('TwirpError', message, 408, 'canceled');
     const { sip } = line(async () => Promise.reject(error));
     expect(await sip.dial(request, new AbortController().signal)).toEqual(result);
   });
