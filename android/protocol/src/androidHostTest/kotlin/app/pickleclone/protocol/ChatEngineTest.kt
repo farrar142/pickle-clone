@@ -81,12 +81,12 @@ class ChatEngineTest {
     @Volatile private var windowPage: (name: String, seq: Long) -> MockResponse = { _, _ -> MockResponse().setResponseCode(404) }
     private var ids = 0
     private val outboxStore = InMemoryOutboxStore()
-    @Volatile private var cached: ChatSnapshot? = null
+    private val cached = kotlinx.coroutines.flow.MutableStateFlow<ChatSnapshot?>(null)
     private val cache = object : ChatCache {
-        override fun load() = cached
+        override fun load() = cached.value
 
         override fun save(snapshot: ChatSnapshot?) {
-            cached = snapshot
+            cached.value = snapshot
         }
     }
     @Volatile private var hold = false
@@ -416,7 +416,8 @@ class ChatEngineTest {
         val rewound = until { s -> s.items.none { it.seq == 3L } }
         assertEquals(listOf("첫 말", "그거 말인데"), rewound.items.map { it.text })
         assertNull(rewound.replying)
-        assertEquals(listOf("m1"), cached?.messages?.map { it.id })
+        // 기기 보관은 화면 상태를 바꾼 뒤에 쓴다.
+        cached.first { saved -> saved?.messages?.map { it.id } == listOf("m1") }
     }
 
     @Test
