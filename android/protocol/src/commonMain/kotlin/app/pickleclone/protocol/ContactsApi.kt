@@ -32,7 +32,7 @@ data class InviteLink(val id: String, val status: String, val expiresAt: String)
 data class InviteLinks(val items: List<InviteLink>, val remaining: Int, val blockedReason: String? = null)
 
 @Serializable
-data class ContactLookup(val pickleName: String, val ownerName: String)
+data class ContactLookup(val pickleName: String, val ownerName: String, val look: PickleLook? = null)
 
 /** 연락처에 이어진 주소록 항목(명세 17 §7). 여러 항목은 번호를 합친 하나다. */
 @Serializable
@@ -47,6 +47,7 @@ data class Contact(
     val muted: Boolean = false,
     val fromPhonebook: Boolean = false,
     val phonebook: LinkedPhonebook? = null,
+    val look: PickleLook? = null,
 ) {
     /** 화면에 보이는 이름. */
     val shownName: String get() = phonebook?.name ?: alias

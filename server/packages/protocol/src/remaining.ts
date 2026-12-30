@@ -13,6 +13,10 @@ export interface FeaturesResponse {
   documents: boolean;
   imageGeneration: boolean;
   mediaReading: boolean;
+  /** 모습 바꾸기(명세 19 §2). */
+  pickleLook: boolean;
+  /** 내 MCP 서버 직접 추가(명세 19 §4). */
+  mcpUserServers: boolean;
 }
 
 /** 연결에서 기억한 것을 상대에게 말할지(`PATCH /v1/connections/{id}`). */
@@ -26,9 +30,40 @@ export interface ConnectionPatch {
 export interface McpServerView {
   id: string;
   name: string;
-  auth: 'oauth' | 'token';
+  auth: 'oauth' | 'token' | 'device' | 'none';
   status: 'none' | 'connected' | 'reconnect';
+  /** 아래는 내가 더한 서버(명세 19 §4). */
+  user?: boolean;
+  host?: string;
+  readTools?: McpReadTool[];
+  /** 한도에 걸려 뺀 도구의 수. */
+  skippedTools?: number;
 }
+/** 「묻지 않고 쓸 도구」 후보. */
+export interface McpReadTool {
+  name: string;
+  title: string;
+  description: string;
+  hash: string;
+  allowed: boolean;
+}
+/** `PUT /v1/mcp/user-servers/{id}/allowed`. 빈 배열은 끄기. */
+export interface McpAllowedRequest {
+  tools: Array<{ name: string; hash: string }>;
+}
+/** `POST /v1/mcp/user-servers`. 주소는 `mcp_add` 카드에서만 온다. */
+export interface McpUserServerRequest {
+  actionId: string;
+  appChallenge?: string;
+  token?: string;
+}
+/** `POST /v1/mcp/user-servers` 와 내 서버의 `POST /v1/mcp/{serverId}/connect`. */
+export type McpUserConnectResponse =
+  | { kind: 'connected'; serverId: string }
+  | { kind: 'oauth'; serverId: string; url: string; authHost?: string }
+  | { kind: 'device'; serverId: string; userCode: string; verificationUri: string; expiresAt: string; authHost?: string }
+  | { kind: 'token'; serverId: string };
+export const MCP_USER_ERRORS = ['mcp_address_blocked', 'mcp_unreachable', 'mcp_not_mcp', 'mcp_auth_unsupported', 'mcp_user_limit'] as const;
 export interface McpServersResponse {
   servers: McpServerView[];
 }

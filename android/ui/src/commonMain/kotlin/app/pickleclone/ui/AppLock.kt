@@ -34,7 +34,11 @@ class AppLock(private val store: DisplayStore, private val now: () -> Long = { e
     private var leftAt: Long? = null
     private val pending = mutableListOf<() -> Unit>()
 
+    /** 잠금 화면에서 앱을 나갔다. */
+    var onLeaveLocked: () -> Unit = {}
+
     fun leave() {
+        if (locked) onLeaveLocked()
         leftAt = now()
     }
 

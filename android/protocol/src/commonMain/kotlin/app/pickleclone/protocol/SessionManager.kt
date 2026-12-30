@@ -1,9 +1,11 @@
 package app.pickleclone.protocol
 
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 
 data class StoredSession(val accessToken: String, val refreshToken: String, val userId: String)
 
@@ -46,6 +48,9 @@ interface SessionStore {
 
     /** 한 번이라도 채팅까지 들어온 계정의 피클 이름(이름이 없어도 빈 글). null 이면 아직 온보딩 중이다. 오프라인 첫 실행의 갈림길이다(S20). */
     fun readyPickleName(): String? = null
+
+    fun pickleLookCache(): String? = null
+    fun setPickleLookCache(json: String?) {}
 
     fun setReadyPickleName(name: String?) {}
 
@@ -105,6 +110,7 @@ class InMemorySessionStore(private val deviceId: String = "00000000-0000-4000-80
         ready = null
         archive = null
         chat = null
+        look = null
     }
 
     private var chat: String? = null
@@ -120,6 +126,14 @@ class InMemorySessionStore(private val deviceId: String = "00000000-0000-4000-80
 
     override fun setChatCache(json: String?) {
         chat = json
+    }
+
+    private var look: String? = null
+
+    override fun pickleLookCache() = look
+
+    override fun setPickleLookCache(json: String?) {
+        look = json
     }
 
     private var ready: String? = null
@@ -170,6 +184,7 @@ class InMemorySessionStore(private val deviceId: String = "00000000-0000-4000-80
         bundles = null
         trust.clear()
         ready = null
+        look = null
         before = false
     }
 
@@ -196,7 +211,9 @@ const val ACCOUNT_DELETING = "account_deleting"
 class SessionManager(
     private val api: PickleApi,
     private val store: SessionStore,
-    /** 그 사용자의 계정이 지워졌을 때 저장소 밖의 기기 데이터(보관함 키·PC·못 보낸 말)를 지운다. */
+    /** 로그아웃하거나 계정이 바뀌면 저장소 밖에 남은 것(못 보낸 말 등)을 비운다. 세션이 끝나는 모든 길이 여기를 지난다. */
+    private val leaveDevice: () -> Unit = {},
+    /** 그 사용자의 계정이 지워졌을 때 저장소 밖의 기기 데이터(보관함 키·PC·앱 잠금)를 지운다. */
     private val wipeDevice: (userId: String) -> Unit = {},
 ) {
     private val mutex = Mutex()
@@ -206,9 +223,30 @@ class SessionManager(
     /** 이 기기의 계정이 지워졌다. 다시 로그인하면 내려간다. */
     val accountDeleted: StateFlow<Boolean> = _accountDeleted
 
+    private val cleared = mutableListOf<() -> Unit>()
+
+    /** 저장한 것을 지우는 모든 길(로그아웃·계정 삭제·갱신 거절·계정 바꿈)에서 부른다. 세션 밖에 둔 복사본을 지운다. */
+    fun addOnCleared(callback: () -> Unit) {
+        cleared += callback
+    }
+
+    private fun notifyCleared() = cleared.forEach { runCatching { it() } }
+
+    private fun leave() {
+        runCatching { leaveDevice() }
+    }
+
+    private fun end() {
+        leave()
+        runCatching { store.clear() }
+        notifyCleared()
+    }
+
     fun markDeleted(userId: String) {
+        leave()
         runCatching { wipeDevice(userId) }
         runCatching { store.wipe() }
+        notifyCleared()
         _accountDeleted.value = true
     }
 
@@ -217,6 +255,9 @@ class SessionManager(
     /** 세션을 저장하지 못하면 `false` — 로그인하지 못한 것으로 다룬다. */
     fun signIn(response: RedeemResponse): Boolean {
         _accountDeleted.value = false
+        // 같은 계정의 토큰 교체가 아니면 앞에 남은 것을 비우고 들어온다.
+        val previous = store.load()
+        if (previous == null) leave() else if (previous.userId != response.user.id) end()
         return save(StoredSession(response.accessToken, response.refreshToken, response.user.id))
     }
 
@@ -228,25 +269,28 @@ class SessionManager(
     suspend fun refresh(staleAccess: String?): RefreshOutcome = mutex.withLock {
         val cur = store.load() ?: return@withLock RefreshOutcome.SignedOut
         if (staleAccess != null && cur.accessToken != staleAccess) return@withLock RefreshOutcome.Refreshed(cur)
-        when (val r = api.refresh(cur.refreshToken)) {
-            is ApiResult.Ok -> {
-                val next = cur.copy(accessToken = r.value.accessToken, refreshToken = r.value.refreshToken)
-                if (save(next)) {
-                    RefreshOutcome.Refreshed(next)
-                } else {
-                    // 서버는 앞의 갱신 토큰을 이미 버렸다. 남겨 두지 않고 다시 로그인하게 한다.
-                    runCatching { store.clear() }
-                    RefreshOutcome.SignedOut
+        // 서버는 답하면서 앞의 갱신 토큰을 버린다. 부른 쪽이 취소돼도 받아서 저장하는 데까지 마친다.
+        withContext(NonCancellable) {
+            when (val r = api.refresh(cur.refreshToken)) {
+                is ApiResult.Ok -> {
+                    val next = cur.copy(accessToken = r.value.accessToken, refreshToken = r.value.refreshToken)
+                    if (save(next)) {
+                        RefreshOutcome.Refreshed(next)
+                    } else {
+                        // 서버는 앞의 갱신 토큰을 이미 버렸다. 남겨 두지 않고 다시 로그인하게 한다.
+                        end()
+                        RefreshOutcome.SignedOut
+                    }
                 }
+                is ApiResult.Failure ->
+                    if (r.status == 401) {
+                        if (r.error?.code == ACCOUNT_DELETED) markDeleted(cur.userId) else end()
+                        RefreshOutcome.SignedOut
+                    } else {
+                        RefreshOutcome.Unavailable
+                    }
+                is ApiResult.NetworkError -> RefreshOutcome.Unavailable
             }
-            is ApiResult.Failure ->
-                if (r.status == 401) {
-                    if (r.error?.code == ACCOUNT_DELETED) markDeleted(cur.userId) else store.clear()
-                    RefreshOutcome.SignedOut
-                } else {
-                    RefreshOutcome.Unavailable
-                }
-            is ApiResult.NetworkError -> RefreshOutcome.Unavailable
         }
     }
 
@@ -265,6 +309,6 @@ class SessionManager(
     /** 액세스 토큰이 만료됐으면 갱신해서라도 서버 세션을 닫는다. 실패해도 기기에서는 지운다. */
     suspend fun signOut() {
         authorized { api.logout(it) }
-        store.clear()
+        end()
     }
 }

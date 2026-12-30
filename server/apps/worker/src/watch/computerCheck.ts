@@ -2,7 +2,7 @@
 // 못 들어가면 기다리지 않고 버린다: 다음 차례에 다시 본다.
 import { automations, automationUsage, messages, users } from '@pickle/db';
 import { CHECK_EVERY, DEFAULT_TIME_ZONE, wallTime } from '@pickle/protocol';
-import { and, eq, gt, isNull, lte, ne, or, sql } from 'drizzle-orm';
+import { and, eq, gt, isNull, lt, lte, ne, or, sql } from 'drizzle-orm';
 import { firstSaidId, pauseAutomation, tellAutomation } from '@pickle/core/automation/engine.js';
 import { takeUsage } from '../automation/usage.js';
 import type { FeatureDeps, Features } from '@pickle/core/base/feature.js';
@@ -11,7 +11,7 @@ import { runAutomationJob } from '@pickle/core/base/feature.js';
 import type { ScheduleSeat } from '../run/slots.js';
 import { LockBusy, type UserLock } from '@pickle/core/base/userLock.js';
 import { pageReader, type ComputerContext } from './computerReader.js';
-import { FIRST_RETRY_AFTER } from './watcher.js';
+import { FIRST_RETRY_AFTER, JITTER } from './watcher.js';
 
 /** 사람당 하루에 컴퓨터로 보는 횟수. */
 export const WATCH_RUNS_PER_DAY = 8;
@@ -75,7 +75,10 @@ export async function runWatchJob(
       const notPulled = or(automation.nextCheckAt ? eq(automations.nextCheckAt, automation.nextCheckAt) : undefined, gt(automations.nextCheckAt, deps.now()));
       // 첫 확인이 실패해 곧 다시 보기로 한 것은 늦추지 않는다.
       const retrying = !after.baselineAt && after.nextCheckAt !== null && after.nextCheckAt.getTime() <= deps.now().getTime() + FIRST_RETRY_AFTER;
-      if (!retrying) await deps.db.update(automations).set({ nextCheckAt: new Date(deps.now().getTime() + CHECK_EVERY.computer) }).where(and(eq(automations.id, automationId), notPulled));
+      // 확인이 흩뜨린 주기보다 뒤로 잡은 것(하루 한도)은 당기지 않는다.
+      const next = new Date(deps.now().getTime() + CHECK_EVERY.computer);
+      const notLater = or(isNull(automations.nextCheckAt), lt(automations.nextCheckAt, new Date(next.getTime() + JITTER)));
+      if (!retrying) await deps.db.update(automations).set({ nextCheckAt: next }).where(and(eq(automations.id, automationId), notPulled, notLater));
       // 첫 확인이 끝났거나 주기가 한 시간에서 바뀌었을 때만 화면이 다시 읽는다.
       if (after.baselineAt && (!automation.baselineAt || automation.method !== 'computer')) await publishEvent(deps.db, deps.redis, userId, 'schedule.updated', { scheduleId: automationId });
       // 첫 확인의 말풍선이 주기를 함께 말한다. 그 뒤에 컴퓨터로 넘어간 것만 따로 알린다.

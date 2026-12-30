@@ -49,7 +49,7 @@ class IosSessionStore(
     override fun clear() {
         if (file.get(ACCESS) != null) file.edit(mapOf(SIGNED_IN to "1"))
         writeCache { listOf(ARCHIVE, CHAT).associateWith { null } }
-        file.edit(listOf(ACCESS, REFRESH, USER, READY).associateWith { null })
+        file.edit(listOf(ACCESS, REFRESH, USER, READY, LOOK).associateWith { null })
     }
 
     override fun wipe() {
@@ -83,6 +83,10 @@ class IosSessionStore(
 
     override fun setReadyPickleName(name: String?) = write(READY, name)
 
+    override fun pickleLookCache(): String? = read(LOOK)
+
+    override fun setPickleLookCache(json: String?) = write(LOOK, json)
+
     override fun archiveCache(): String? = readCache(ARCHIVE)
 
     override fun setArchiveCache(json: String?) = writeCache(ARCHIVE, json)
@@ -109,6 +113,7 @@ class IosSessionStore(
         const val CONNECT_VERIFIER = "connect_verifier"
         const val DEVICE = "device"
         const val READY = "ready_pickle"
+        const val LOOK = "pickle_look"
         const val ARCHIVE = "archive_cache"
         const val CHAT = "chat_cache"
         const val BUNDLES = "bundle_cache"

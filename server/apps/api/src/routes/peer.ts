@@ -27,6 +27,10 @@ const secretRefused = (reply: FastifyReply) => sendError(reply, new ApiError(400
 const visibleTo = (e: Errand, userId: string) =>
   e.requesterId === userId ? !e.requesterDeletedAt : e.responderId === userId && !e.noRedeliver && !e.responderDeletedAt;
 
+/** 약속의 줄 이름만 옮긴다. 값은 앱이 해석하고, 부탁의 줄은 모델이 쓴 글이다. */
+const shownRows = (p: Parameters<typeof proposalRows>[0], locale: Locale) =>
+  p.kind === 'appointment' ? proposalRows(p).map((r) => ({ ...r, label: localize(locale, r.label) })) : proposalRows(p);
+
 export function registerPeerRoutes(app: FastifyInstance, ctx: AppContext): void {
   const { db } = ctx;
   const auth = { preHandler: requireAuth(ctx) };
@@ -99,7 +103,7 @@ export function registerPeerRoutes(app: FastifyInstance, ctx: AppContext): void 
             id: p.id,
             version: p.version,
             kind: p.kind,
-            rows: proposalRows(p),
+            rows: shownRows(p, localeOf(req.headers['accept-language'])),
             myAnswer: mine ? p.requesterAnswer : p.responderAnswer,
             status: proposalStatusFor(p, userId, mine ? 'requester' : 'responder'),
             cancellable: p.kind === 'appointment' && p.status === 'agreed' && !hidden,

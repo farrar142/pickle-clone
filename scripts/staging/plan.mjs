@@ -1,6 +1,8 @@
 // 확인 항목의 번호와 쓰는 사용자, `STAGING_ONLY`(check.mjs).
 import { users as documents } from './documents.mjs';
+import { users as look } from './look.mjs';
 import { users as mcp } from './mcp.mjs';
+import { users as mcpUser } from './mcpUser.mjs';
 import { users as peerShare } from './peerShare.mjs';
 import { users as rewind } from './rewind.mjs';
 
@@ -25,6 +27,8 @@ const USERS = {
   20: rewind,
   21: mcp,
   22: peerShare,
+  23: look,
+  24: mcpUser,
 };
 
 /** 이번 실행의 사용자. `wants(번호)` 는 돌릴 항목인가. */

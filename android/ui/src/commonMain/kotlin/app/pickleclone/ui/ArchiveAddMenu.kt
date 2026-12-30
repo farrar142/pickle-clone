@@ -15,6 +15,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import app.pickleclone.designsystem.PickleIcons
 import app.pickleclone.designsystem.PickleTheme
+import app.pickleclone.designsystem.SystemTextSize
 import app.pickleclone.designsystem.Text
 import app.pickleclone.protocol.ApiResult
 import app.pickleclone.protocol.Features
@@ -47,11 +48,13 @@ internal fun ArchiveAddMenu(onAsk: (String) -> Unit, modifier: Modifier = Modifi
     Box(modifier.padding(PickleTheme.spacing.screenHorizontal)) {
         FloatingActionButton({ open = true }) { Icon(painterResource(PickleIcons.Add), contentDescription = stringResource(Res.string.archive_add)) }
         DropdownMenu(open, { open = false }) {
-            for ((label, say) in rows) {
-                DropdownMenuItem(text = { Text(label) }, onClick = {
-                    open = false
-                    onAsk(say)
-                })
+            SystemTextSize {
+                for ((label, say) in rows) {
+                    DropdownMenuItem(text = { Text(label) }, onClick = {
+                        open = false
+                        onAsk(say)
+                    })
+                }
             }
         }
     }

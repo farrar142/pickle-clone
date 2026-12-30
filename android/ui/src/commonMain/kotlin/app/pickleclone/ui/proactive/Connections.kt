@@ -53,6 +53,7 @@ import app.pickleclone.designsystem.ResultKind
 import app.pickleclone.designsystem.ResultLine
 import app.pickleclone.designsystem.SectionTitle
 import app.pickleclone.designsystem.SwitchRow
+import app.pickleclone.designsystem.SystemTextSize
 import app.pickleclone.designsystem.Text
 import app.pickleclone.protocol.ApiResult
 import app.pickleclone.protocol.ConnectRequest
@@ -352,7 +353,7 @@ private fun PeerShareRow(share: String, enabled: Boolean, modifier: Modifier, on
     Column(modifier) {
         TooltipBox(
             positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Above),
-            tooltip = { PlainTooltip { Text(stringResource(Res.string.peer_share_hint)) } },
+            tooltip = { PlainTooltip { SystemTextSize { Text(stringResource(Res.string.peer_share_hint)) } } },
             state = hint,
         ) {
             Box(Modifier.heightIn(min = PickleTheme.sizes.touchTarget).clickable { scope.launch { hint.show() } }, Alignment.CenterStart) {

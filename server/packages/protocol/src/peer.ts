@@ -1,3 +1,4 @@
+import type { PickleLook } from './look.js';
 import type { LinkedPhonebookDto, PhonebookAskDto } from './phoneIdentity.js';
 import type { PeerResultKind } from './peerBundles.js';
 // 피클끼리 대화(명세 05)의 공용 타입과 값 검사. 서버의 모든 덩어리가 이것만 본다.
@@ -107,10 +108,14 @@ export interface ContactIdResponse {
 export interface ContactLookupResponse {
   pickleName: string;
   ownerName: string;
+  /** 상대 피클의 모습(명세 19 §2). */
+  look?: PickleLook;
 }
 
 export interface ContactDto {
   id: string;
+  /** 상대 피클의 모습(명세 19 §2). 없거나 null 이면 첫 글자 원. */
+  look?: PickleLook;
   alias: string;
   level: ContactLevel;
   note: string;

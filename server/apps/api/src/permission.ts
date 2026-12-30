@@ -4,7 +4,7 @@ import { cards, pcs, permissionRequests, tasks, type Db } from '@pickle/db';
 import { appGrantMessage, approvalMessage, inputHash, screenActMessage, verifyByPhone, type AskReason, type PcToolName, type ScreenCard } from '@pickle/pc-protocol';
 import type { ComputerQueue } from './app.js';
 import type { PcHub } from './pcHub.js';
-import { ACTIVE_STATUSES, cancelRequested, announcePermissionAnswer, applyPermissionAnswerTx, declinesOption, patchCardTx, postMessageTx, publishEnvelope, type Envelope } from '@pickle/events';
+import { ACTIVE_STATUSES, cancelRequested, announcePermissionAnswer, applyPermissionAnswerTx, declinesOption, interruptTask, patchCardTx, postMessageTx, publishEnvelope, type Envelope } from '@pickle/events';
 import { answerBubbleText } from '@pickle/protocol';
 
 export { ANSWERED_LABEL } from '@pickle/events';
@@ -111,10 +111,9 @@ export async function screenSignal(deps: { db: Db; redis: Redis; now: () => numb
     if (!task) return null;
     const wait = r?.pc?.type === 'busy' || r?.pc?.type === 'locked' ? r : null;
     const stop = type === 'screen_stopped';
+    // 기다리는 카드가 없는 멈춤은 앱의 멈추기처럼 작업을 끝낸다.
+    if (stop && !wait) return { cancel: true as const };
     if (stop && ACTIVE_STATUSES.some((s) => s === task.status) && task.interrupt?.kind !== 'sealed') await tx.update(tasks).set({ cancelRequestedAt: cancelRequested(new Date(deps.now())) }).where(eq(tasks.id, taskId));
-    if (stop && !wait && ['queued', 'provisioning', 'running'].includes(task.status) && task.interrupt?.kind !== 'sealed') {
-      await tx.update(tasks).set({ interrupt: { kind: 'cancel', texts: [...(task.interrupt?.texts ?? []), '멈추기'] } }).where(eq(tasks.id, taskId));
-    }
     if (!wait || (!stop && wait.pc!.type !== 'busy')) return null;
     const answer = stop
       ? { optionId: 'stop', answerText: '그만두기', answeredBy: 'button' as const, declined: true }
@@ -122,6 +121,10 @@ export async function screenSignal(deps: { db: Db; redis: Redis; now: () => numb
     return { requestId: wait.id, envs: await applyPermissionAnswerTx(tx, { userId, requestId: wait.id, taskId, ...answer, at: new Date(deps.now()) }, async () => null) };
   });
   if (!out) return;
+  if ('cancel' in out) {
+    await interruptTask({ db, redis, computerQueue: deps.computerQueue, log: (event, ctx, e) => console.error(`[api] ${event}`, ctx, e) }, { userId, taskId, kind: 'cancel', text: '멈추기' });
+    return;
+  }
   await announcePermissionAnswer(redis, { userId, taskId, requestId: out.requestId, envs: out.envs });
   await deps.computerQueue?.enqueueResume(taskId, userId, out.requestId).catch((e) => console.error('[api] 재개 job 을 넣지 못했다', { taskId }, e));
 }

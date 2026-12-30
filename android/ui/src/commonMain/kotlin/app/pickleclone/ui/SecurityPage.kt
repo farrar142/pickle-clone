@@ -23,6 +23,7 @@ import androidx.compose.ui.Modifier
 import app.pickleclone.designsystem.ErrorBox
 import app.pickleclone.designsystem.PickleTheme
 import app.pickleclone.designsystem.SwitchRow
+import app.pickleclone.designsystem.SystemTextSize
 import app.pickleclone.ui.resources.Res
 import app.pickleclone.ui.resources.security_app_lock
 import app.pickleclone.ui.resources.security_app_lock_prompt
@@ -73,7 +74,7 @@ private fun HideScreenScope() {
     val scope = rememberCoroutineScope()
     TooltipBox(
         positionProvider = TooltipDefaults.rememberPlainTooltipPositionProvider(),
-        tooltip = { PlainTooltip { Text(stringResource(Res.string.security_hide_screen_scope)) } },
+        tooltip = { PlainTooltip { SystemTextSize { Text(stringResource(Res.string.security_hide_screen_scope)) } } },
         state = state,
         modifier = Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal),
     ) {

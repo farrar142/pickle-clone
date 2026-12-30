@@ -13,6 +13,15 @@ class ContrastTest {
         return (hi + 0.05f) / (lo + 0.05f)
     }
 
+    @Test
+    fun 모습의_색은_두_테마의_바탕과_3_이상이다() {
+        val low = LookPalette.flatMap { (name, color) ->
+            listOf("light" to LightColors.background, "dark" to DarkColors.background)
+                .filter { ratio(color, it.second) < 3f }.map { "$name/${it.first}" }
+        }
+        assertEquals(emptyList(), low)
+    }
+
     private fun low(theme: String, c: ColorScheme, t: PickleSemanticColors): List<String> {
         val pairs = buildList {
             for ((bgName, bg) in listOf("background" to c.background, "surfaceRaised" to t.surfaceRaised, "quiet" to c.surfaceContainer)) {

@@ -84,6 +84,23 @@ const DEFAULT_BUTTON = '1';
 const CANCEL_BUTTON = '2';
 const DIALOG_KEYS: readonly ScreenKey[] = ['Tab', 'Shift+Tab', 'Escape'];
 
+type FileDialog = NonNullable<ReturnType<typeof fileDialog>>;
+
+/** 대화상자에서 그 동작이 누르는 자리. */
+function dialogRole(dialog: FileDialog, element: ScreenElement | undefined): 'name' | 'confirm' | 'cancel' | null {
+  if (element?.ref === dialog.name.ref) return 'name';
+  if (element?.type !== 'Button') return null;
+  return element.automationId === DEFAULT_BUTTON ? 'confirm' : element.automationId === CANCEL_BUTTON ? 'cancel' : null;
+}
+
+/** 파일 이름 칸의 값으로 열기·저장을 확정하는 동작인가. */
+export function confirmsDialog(dialog: FileDialog, action: DialogAction, elements: readonly ScreenElement[]): boolean {
+  if (action.do === 'press') return dialogRole(dialog, elements.find((e) => e.ref === action.ref)) === 'confirm';
+  if (action.do !== 'key' || action.key !== 'Enter') return false;
+  const focused = dialogRole(dialog, elements.find((e) => e.focused));
+  return focused === 'name' || focused === 'confirm';
+}
+
 /**
  * 파일 대화상자에서 되는 것만 지나보낸다. 확인(기본 단추·Enter)은 지금 칸의 값을 §8·§9 로 판정한다:
  * 저장은 쓰기, 열기는 읽기다.
@@ -105,22 +122,17 @@ export async function judgeDialog(
     const tool = dialog.mode === 'save' ? 'pc_write' : 'pc_read';
     return judgeFile({ ...query, tool, input: tool === 'pc_write' ? { path, content: '' } : { path } }, target, places);
   };
-  const role = (element: ScreenElement | undefined): 'name' | 'confirm' | 'cancel' | null => {
-    if (element?.ref === dialog.name.ref) return 'name';
-    if (element?.type !== 'Button') return null;
-    return element.automationId === DEFAULT_BUTTON ? 'confirm' : element.automationId === CANCEL_BUTTON ? 'cancel' : null;
-  };
   const byRef = (ref: string) => elements.find((e) => e.ref === ref);
 
-  if (action.do === 'type') return role(byRef(action.ref)) !== 'name' ? refuse : dialogPath(action.text) ? { kind: 'run' } : badPath;
+  if (action.do === 'type') return dialogRole(dialog, byRef(action.ref)) !== 'name' ? refuse : dialogPath(action.text) ? { kind: 'run' } : badPath;
   if (action.do === 'press') {
-    const pressed = role(byRef(action.ref));
+    const pressed = dialogRole(dialog, byRef(action.ref));
     return pressed === 'cancel' ? { kind: 'run' } : pressed === 'confirm' ? confirm() : refuse;
   }
   if (action.do !== 'key') return refuse;
   if (DIALOG_KEYS.includes(action.key)) return { kind: 'run' };
   if (action.key !== 'Enter') return refuse;
-  const focused = role(elements.find((e) => e.focused));
+  const focused = dialogRole(dialog, elements.find((e) => e.focused));
   return focused === 'cancel' ? { kind: 'run' } : focused ? confirm() : refuse;
 }
 
