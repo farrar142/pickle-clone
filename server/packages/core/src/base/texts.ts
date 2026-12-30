@@ -93,7 +93,13 @@ export const notDoneText = (unable?: boolean, declinedText?: string): string => 
 
 /** 마지막 답이 맡은 일을 끝내지 못했다고 말하는가. 문장 앞의 「조사가」「아직」만 본다(「배송은 아직 끝나지 않았어요」는 아니다). */
 const UNFINISHED_FOREIGN =
-  /(?:^|[.!?。！？\n]\s*)(?:(?:sorry,?\s+(?:but\s+)?)?(?:I (?:have not|haven't|could not|couldn't|was not able to|wasn't able to) (?:yet )?(?:finish|complete)|the (?:task|research|comparison|search) (?:is not|isn't|was not|wasn't|has not been) (?:yet )?(?:finished|completed|done))|(?:申し訳[^。\n]{0,20}、)?(?:まだ)?(?:調査|作業|比較|検索|依頼)(?:は|を|が)?(?:まだ)?(?:終わって(?:いません|おりません)|完了して(?:いません|おりません)|完了できませんでした|終えられませんでした))/i;
+  /(?:^|[.!?。！？\n]\s*)(?:(?:sorry,?\s+(?:but\s+)?)?(?:I (?:have not|haven['’]t|could not|couldn['’]t|did not|didn['’]t|was not able to|wasn['’]t able to|was unable to) (?:yet )?(?:finish|complete)|the (?:task|research|comparison|search) (?:is not|isn't|was not|wasn't|has not been) (?:yet )?(?:finished|completed|done))|(?:申し訳[^。\n]{0,20}、)?(?:まだ)?(?:調査|作業|比較|検索|依頼)(?:は|を|が)?(?:まだ)?(?:終わって(?:いません|おりません)|完了して(?:いません|おりません)|完了できませんでした|終えられませんでした))/i;
+
+/** 첫 문장이 맡은 일을 끝내지 못했다고 하는가(「価格比較は、最後までできませんでした」). 뒤에 참고 금액이 있어도 같다. */
+const UNFINISHED_FIRST = [
+  /^[^。\n]*?(?:調査|作業|比較|検索|依頼)(?:は|を|が)?、?(?:まだ)?(?:最後まで(?:は)?)?(?:できませんでした|できていません|終えられませんでした|完了できませんでした)(?!が)/,
+  /^(?:죄송\S*\s+)?[^.!?\n]{0,30}?(?:조사|작업|비교|검색)(?:를|을|는|은)?\s*끝까지\s*(?:(?:하지|해\s*내지)는?\s*)?못/,
+];
 
 /** 첫 문장이 찾던 것을 찾지 못했다고만 하는가. 뒤에 다른 결과를 잇는 문장(but·ですが·지만)은 아니다. */
 const NOT_FOUND = [
@@ -106,8 +112,14 @@ const AMOUNT = /\d[\d,.]*\s*(?:원|円|달러)|[$¥€£₩]\s*\d/;
 
 export const saysUnfinished = (answer: string): boolean =>
   UNFINISHED_FOREIGN.test(answer) ||
+  UNFINISHED_FIRST.some((p) => p.test(answer.trim())) ||
   (NOT_FOUND.some((p) => p.test(answer.trim())) && !AMOUNT.test(answer)) ||
   /(?:^|[.!?\n]\s*)(?:죄송\S*\s+)?(?:(?:(?:요청|부탁|맡기)하?신\s*)?(?:조사|작업|정리|비교|검색|일)(?:는|은|를|을|이|가)?\s*(?:아직\s*)?(?:다\s*)?|아직\s*(?:다\s*)?)(?:끝나지|끝내지|마치지|마무리(?:하지|되지)|완료(?:하지|되지))(?:는|도)?\s*(?:않|못)/.test(answer);
+
+/** 작업의 마지막 답에 결과가 없을 때 대신하는 답. */
+export const NO_RESULT_TEXT = '한 일을 답으로 정리하지 못했어요. 다시 맡겨 주세요.';
+/** 결과 없는 답에 한 번 다시 묻는 말. */
+export const ANSWER_NOW = '(서버) 방금 답에는 맡은 일의 결과가 없습니다. 지금까지 한 것으로 결과를 답합니다. 날짜를 말하거나 다음에 할 일을 묻지 않습니다.';
 
 export const TASK_STATUS_TEXT: Readonly<Record<string, string>> = {
   queued: '준비 중',

@@ -195,7 +195,7 @@ describe('결과 글(§11)', () => {
     ['말 없음', { result: { outcome: 'no_speech', agreed: 'unclear' } }, '치과 · 받았지만 말이 없어 용건을 말하지 않고 끊었어요.'],
     ['시간 끝', { result: { outcome: 'cut', agreed: 'unclear' }, connectedSeconds: 290 }, '통화가 5분을 넘어 끊었어요. 확정된 것으로 보지 말고 확인해 주세요.'],
     ['바로 끊음', { result: { outcome: 'cut', agreed: 'unclear' }, greeted: false }, '치과 · 상대가 바로 끊었어요.'],
-    ['확정', { result: { outcome: 'done', agreed: 'yes', date: '2027-01-02', time: '16:00' } }, '치과 · 예약했다고 답했어요\n1월 2일 오후 4시'],
+    ['확정', { result: { outcome: 'done', agreed: 'yes', date: '2027-01-02', time: '16:00' } }, '치과 · 예약했다고 답했어요\n1월 2일 (토) 오후 4시'],
     ['확정 못 함', { result: { outcome: 'done', agreed: 'unclear' } }, '치과 · 확정은 못 했어요. 직접 확인해 주세요.'],
     ['전했는지 모름', { kind: 'tell', result: { outcome: 'done', agreed: 'unclear' } }, '치과 · 전했는지 확인하지 못했어요. 직접 확인해 주세요.'],
     ['물은 답', { kind: 'ask', result: { outcome: 'done', agreed: 'unclear', answer: 'yes', date: '2027-01-02', time: '16:00', price: 150000 } }, '치과 · 답을 들었어요\n상대 답: 그렇대요 · 1월 2일 오후 4시 · 150,000원'],
@@ -427,7 +427,7 @@ describe('결과 글', () => {
 
   it('확정한 예약에는 인원과 이름을 적는다', () => {
     const result = { outcome: 'done', agreed: 'yes', date: '2027-01-05', time: '19:00' } as const;
-    expect(done({ result, terms: { people: 6, name: '민지' } })).toBe('식당 · 예약했다고 답했어요\n1월 5일 오후 7시 · 6명 · 민지 이름으로');
+    expect(done({ result, terms: { people: 6, name: '민지' } })).toBe('식당 · 예약했다고 답했어요\n1월 5일 (화) 오후 7시 · 6명 · 민지 이름으로');
   });
 
   it('답을 못 받고 끊은 통화는 목록에도 그렇게 적는다', () => {

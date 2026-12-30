@@ -1,14 +1,14 @@
 /** 생각: 그 사이 온 사용자의 말을 받고 모델을 한 번 부른다. */
 import { eq } from 'drizzle-orm';
 import { messages, neverItems, pickles, tasks, users } from '@pickle/db';
-import { ATTACHMENT_GUIDE, buildSystemPrompt, computerToolSet, declineToolSet, hitsNever, pcToolSet, permissionToolSet, screenToolSet, takeoverToolSet, onlyNowSentence, usePcToolSet, vaultToolSet, withoutInternalMarks } from '@pickle/agent';
+import { ATTACHMENT_GUIDE, buildSystemPrompt, computerToolSet, declineToolSet, hitsNever, pcToolSet, permissionToolSet, screenToolSet, takeoverToolSet, noResultAnswer, onlyNowSentence, usePcToolSet, vaultToolSet, withoutInternalMarks } from '@pickle/agent';
 import { lastSaid, waitNonePending } from '@pickle/events';
 import { sealTask, takeInterrupt } from '@pickle/core/task/interrupt.js';
 import { promptState } from '@pickle/core/chat/promptState.js';
 import { confirmedAppointments } from '@pickle/core/base/appointments.js';
 import { joinMarks, markTask } from '@pickle/core/base/marks.js';
 import { pcTabsOf } from '../../pc/pc.js';
-import { changeNotice } from '@pickle/core/base/texts.js';
+import { ANSWER_NOW, changeNotice, NO_RESULT_TEXT } from '@pickle/core/base/texts.js';
 import { vaultSecrets } from '@pickle/core/purchase/vaultInput.js';
 import { RUN_LIMIT_MS } from '@pickle/core/schedule/taskRun.js';
 import { requestCount } from '@pickle/core/task/permission.js';
@@ -72,10 +72,13 @@ export async function think(d: Desk, s: State): Promise<Step> {
   const lang = languageOf(said);
   const ask = { system: d.system, messages: s.messages, tools: toolsNow(d), ...(lang && lang !== 'ko' ? { said: lang } : {}) };
   let step = await d.askModel(ask);
-  // 「[지금]」 줄에만 답했으면 한 번 다시 묻는다. 또 그러면 답이 없는 것이다.
-  const echoed = () => step.calls.length === 0 && onlyNowSentence(step.text, said);
-  if (echoed()) step = await d.askModel(ask);
-  if (echoed()) step = { ...step, text: '', responseMessages: [] };
+  // 「[지금]」 줄에 답했거나 다음 할 일만 물었으면 결과를 다시 묻는다. 또 그러면 하지 못한 것이다.
+  const empty = () => step.calls.length === 0 && (onlyNowSentence(step.text, said) || noResultAnswer(step.text, said, d.now()));
+  if (empty()) step = await d.askModel({ ...ask, messages: [...s.messages, { role: 'user', content: ANSWER_NOW }] });
+  if (empty()) {
+    s.noResult = true;
+    step = { ...step, text: NO_RESULT_TEXT, responseMessages: [] };
+  }
   s.messages.push(...step.responseMessages);
   s.truncated = step.truncated;
   if (step.calls.length === 0) {

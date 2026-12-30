@@ -66,6 +66,10 @@ describe('찾지 못했다고 끝낸 답은 「완료」가 아니다', () => {
     'Sorry, but I was unable to get any results from the store page.',
     '申し訳ありません、価格は見つかりませんでした。',
     '죄송해요, 그 램프의 가격을 찾지 못했어요.',
+    'I couldn’t finish the price comparison. For reference, one lamp was $20.',
+    'I was unable to complete the price comparison, but here is one price: $20.',
+    'デスクライトの価格比較は、最後までできませんでした。参考までに19,000ウォンの商品がありました。',
+    '죄송해요, 가격 비교를 끝까지 하지 못했어요. 참고로 19,000원짜리가 있었어요.',
   ])('%s', (answer) => expect(saysUnfinished(answer)).toBe(true));
   it.each([
     'I couldn’t find the price on the first site, but another store lists it.',
@@ -74,5 +78,7 @@ describe('찾지 못했다고 끝낸 답은 「완료」가 아니다', () => {
     '価格は見つかりませんでしたが、在庫はあります。',
     '가격은 확인하지 못했지만 재고는 있어요.',
     'I found the price.',
+    '価格比較をしました。2番目の店は注文ができませんでした。',
+    '比較はできました。',
   ])('%s', (answer) => expect(saysUnfinished(answer)).toBe(false));
 });

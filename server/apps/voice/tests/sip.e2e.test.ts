@@ -38,6 +38,7 @@ const NUMBER = {
   shopMenu: '0200000015',
   hours: '0200000016',
   otherTime: '0200000012',
+  offCard: '0200000017',
 };
 
 /** 사람 소리로 셀 만한 크기(PCM16 RMS). */
@@ -264,7 +265,32 @@ describe.skipIf(!url)('SIP e2e(가짜 상대)', () => {
       await c.line.hangup();
     }
 
-    const [shop, full, hours] = await Promise.all([converse(NUMBER.shop, 4), converse(NUMBER.full, 4), converse(NUMBER.hours, 4), menu(), readback()]);
+    /** 카드에 없는 것을 물은 뒤 「확인해 볼게요」를 듣고, 그다음에 온 답을 되말하고 받는지 본다. */
+    async function offCard(): Promise<void> {
+      const c = await call(NUMBER.offCard, { maxSeconds: 90 });
+      expect((await c.dial()).kind).toBe('answered');
+      let at = from;
+      const next = async (what: string) => {
+        const pattern = new RegExp(`FAKE ${what}`);
+        at = fake.lines.indexOf(await fake.wait(pattern, at), at) + 1;
+      };
+      const speak = () => c.session.play(word(), new AbortController().signal);
+      const listening = `listening ${NUMBER.offCard}`;
+      for (const answer of ['go', 'baby_chair']) {
+        await next(listening);
+        await speak();
+        await next(`say ${NUMBER.offCard} ${answer}`);
+      }
+      await next(listening);
+      await speak();
+      await next(`waiting ${NUMBER.offCard}`);
+      await speak();
+      await next(`say ${NUMBER.offCard} echo`);
+      await next(`say ${NUMBER.offCard} ok`);
+      await c.line.hangup();
+    }
+
+    const [shop, full, hours] = await Promise.all([converse(NUMBER.shop, 4), converse(NUMBER.full, 4), converse(NUMBER.hours, 4), menu(), readback(), offCard()]);
     expect({ shop: shop.said, full: full.said, hours: hours.said }).toEqual({
       shop: ['shop', 'go', 'ok', 'right', 'right'],
       full: ['shop', 'go', 'full', 'full_again'],

@@ -1,6 +1,8 @@
 // 서버가 모델에 붙이는 표시(「[지금]」·「[기록]」)와 그것을 흉내 낸 「[시스템 알림]」은 답으로 내지 않는다(명세 11 §4).
 // 서버 안의 작업 폴더 경로도 내지 않는다: 파일 이름만 남긴다.
 
+import { languageOf } from '@pickle/protocol';
+
 const MARK = /^[\s*_>「"'(]*\[\s*(지금|기록|시스템[^\]\n]{0,10})\s*\]/;
 /** 아직 표시인지 알 수 없는 앞부분. */
 const PARTIAL = /^[\s*_>「"'(]*(\[[^\]\n]{0,14})?$/;
@@ -30,6 +32,44 @@ function withoutNowSentence(text: string, said: string): string {
   if (ASKS_TIME.test(said)) return text;
   const rest = text.replace(NOW_SENTENCE, '');
   return rest === text || !rest.trim() ? text : rest.replace(/\n{3,}/g, '\n\n').trim();
+}
+
+/** 날짜·요일·시각을 적은 토막. */
+const DATE_WORDS =
+  /\b(?:mon|tues|wednes|thurs|fri|satur|sun)day\b|\b(?:jan|feb|mar|apr|may|june?|july?|aug|sep(?:t)?|oct|nov|dec)(?:[a-z]*)\.? \d{1,2}(?:st|nd|rd|th)?\b|\b\d{4}\b|\b\d{1,2}:\d{2}\b|\d{4}[年년]|\d{1,2}\s*[月월]\s*\d{1,2}\s*[日일]|[（(]\s*[月火水木金土日월화수목금토](?:曜日?|요일)?\s*[）)]|[月火水木金土日]曜日|[월화수목금토일]요일/gi;
+/** 받아 적는 말에 쓰는 낱말. 이것과 날짜뿐인 문장은 맡은 일을 말하지 않는다. */
+const FILLER =
+  /\b(?:thanks?|you|for|the|i|have|see|now|got|it|it['’]s|noted|understood|okay|ok|so|that|today(?:['’]s)?|current|is|as|and|date|time|information|info|sharing|providing|confirming|in|korea|seoul)\b|今日|本日|日付|現在|韓国|ありがとう(?:ございます)?|承知(?:しました|いたしました)|(?:分|わ)かりました|です|ですね|よね|は|の|ね|오늘|날짜|지금|알려 ?주셔서|감사합니다|고마워요|고맙습니다|알겠(?:습니다|어요)|확인했(?:습니다|어요)|이네요|이에요|예요|입니다|이군요|은|는/gi;
+/** 다음에 무엇을 할지 되묻는 말. 맡은 일을 가리키지 않는다. */
+const WHAT_NEXT =
+  /\bwhat (?:would you like|do you want|should i|can i)\b[^?]*\b(?:do|help)\b|\bhow (?:can|may) i (?:help|assist)\b|(?:何|なに)を(?:しましょう|すれば|お手伝い|いたしましょう)|どうしま(?:すか|しょうか)|(?:무엇을|뭘|어떤 것을) (?:도와|해 ?드|할)|어떻게 도와/i;
+
+/**
+ * 맡은 일의 결과가 하나도 없는 답인가: 문장마다 오늘 날짜를 받아 적거나 다음에 할 일을 묻기만 한다.
+ * 날짜를 물은 일에는 날짜가 답이다.
+ */
+export function noResultAnswer(text: string, said: string, now: Date): boolean {
+  if (ASKS_TIME.test(said) || ASKS_DATE.test(said)) return false;
+  const day = new Date(now.getTime() + 9 * 60 * 60_000);
+  const [m, d] = [day.getUTCMonth() + 1, day.getUTCDate()];
+  const month = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'][m - 1]!;
+  const today = new RegExp(`\\b${month}[a-z]*\\.? ${d}\\b|(?<!\\d)${m}\\s*[月월]\\s*${d}\\s*[日일]|today['’]s date|the current date|日付|날짜`, 'i');
+  let chatter = false;
+  for (const sentence of text.split(/(?<=[.!?…。！？])\s*|\n+/).filter((s) => /[\p{L}\p{N}]/u.test(s))) {
+    const rest = sentence.replace(DATE_WORDS, ' ');
+    if (WHAT_NEXT.test(sentence) && !/\d/.test(rest)) chatter = true;
+    else if (/[\p{L}\p{N}]/u.test(rest.replace(FILLER, ' '))) return false;
+    else chatter ||= today.test(sentence);
+  }
+  return chatter;
+}
+
+/** 답 앞에 모델이 덧붙인 「[…]」 표식. 번호(「[1]」)와 링크의 글은 표식이 아니다. 한국어 말에는 「[공지]」처럼 글의 일부일 수 있어 둔다. */
+const TAG = /^\s*\[(?![^\]\n]*\d)([^\]\n]{1,12})\](?![(:[])\s*/;
+
+function withoutTag(text: string, said: string): string {
+  const tag = TAG.exec(text);
+  return tag && languageOf(said) !== 'ko' && !MARK.test(text) && !said.includes(`[${tag[1]}]`) ? text.slice(tag[0].length) || text : text;
 }
 
 const ROOT = '/workspace';
@@ -95,7 +135,7 @@ function withoutDateGreeting(text: string, said: string): string {
 }
 
 export function withoutInternalMarks(spoken: string, said: string, answered: boolean): string {
-  const text = withoutDateGreeting(withoutNowSentence(withoutServerPaths(spoken, said), said), said);
+  const text = withoutTag(withoutDateGreeting(withoutNowSentence(withoutServerPaths(spoken, said), said), said), said);
   const name = leaked(text, said);
   if (!name) return text;
   if (answered) return '';
@@ -132,9 +172,10 @@ export function internalMarkGate(said: string, emit: (chunk: string) => void): {
     }
     held += delta;
     if (leaked(held, said)) state = 'drop';
-    else if (held.includes('\n') || !PARTIAL.test(held)) state = 'pass';
+    // 「[…]」 뒤에 무엇이 오는지 알아야 표식인지 링크의 글인지 안다.
+    else if (held.includes('\n') || (!PARTIAL.test(held) && !(!emitted && TAG.exec(held)?.[0].trim() === held.trim()))) state = 'pass';
     else return;
-    const chunk = held;
+    const chunk = emitted || state === 'drop' ? held : withoutTag(held, said);
     held = '';
     push(chunk);
   };

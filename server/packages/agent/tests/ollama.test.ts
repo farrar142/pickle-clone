@@ -100,6 +100,19 @@ describe('로컬 모델 어댑터', () => {
     expect(sent[4]!.images).toEqual([Buffer.from([1, 2, 3]).toString('base64')]);
   });
 
+  it('「[지금]」 줄은 따로 된 사용자 말이 아니라 맡긴 말 앞에 붙는다: 작은 모델이 그 줄에 답하지 않는다', async () => {
+    const router = routerFor(env());
+    const now = new Date('2026-12-30T03:00:00Z');
+    const call = { type: 'tool-call' as const, toolCallId: 'a', toolName: 'browser_read', input: {} };
+    const result = { type: 'tool-result' as const, toolCallId: 'a', toolName: 'browser_read', output: { type: 'text' as const, value: '결과' } };
+    const messages: ModelMessage[] = [{ role: 'user', content: 'Find lamp prices' }, { role: 'assistant', content: [call] }, { role: 'tool', content: [result] }];
+    for (const nowAfterSaid of [true, false]) await runAgentStep({ router, system: 's', messages, tools: computerToolSet(), now, nowAfterSaid, said: 'en' });
+    for (const sent of seen.map((b) => b.messages)) {
+      expect(sent.map((m) => m.role)).toEqual(['system', 'user', 'assistant', 'tool']);
+      expect(sent[1]!.content).toMatch(/^\[지금\] [^\n]*Reply in English[^\n]*\nFind lamp prices$/);
+    }
+  });
+
   it('구조화 출력은 스키마를 format 으로 보낸다', async () => {
     replies = [say('{"name":"가"}')];
     const schema = { type: 'object' as const, properties: { name: { type: 'string' as const } }, required: ['name'] };

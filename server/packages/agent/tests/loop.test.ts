@@ -12,6 +12,36 @@ const modelWith = (content: unknown[], finish: 'stop' | 'tool-calls', seen: unkn
   });
 const routerOf = (main: MockLanguageModelV4, light = main): ModelRouter => ({ model: (r) => (r === 'main' ? main : light) });
 
+describe('제목의 언어', () => {
+  const titled = async (answers: string[], said: string) => {
+    const seen: Array<{ prompt: Array<{ content: unknown }> }> = [];
+    let n = 0;
+    const light = new MockLanguageModelV4({
+      doGenerate: async (o) => {
+        seen.push(o as never);
+        return { content: [{ type: 'text', text: answers[Math.min(n++, answers.length - 1)]! }], finishReason: { unified: 'stop', raw: 'stop' }, usage, warnings: [] } as never;
+      },
+    });
+    return { title: await suggestTaskTitle(routerOf(modelWith([], 'stop'), light), titleSource([said], [])), system: String(seen[0]!.prompt[0]!.content) };
+  };
+
+  it('일본어로 맡긴 일에 한국어 제목이 오면 다시 묻고, 또 그러면 버린다', async () => {
+    const said = '3万ウォン以下のデスクライトの価格を比較して';
+    expect((await titled(['🔎 3만원 이하 데스크라이트 가격 비교', '🔎 デスクライトの価格比較'], said)).title).toBe('🔎 デスクライトの価格比較');
+    expect((await titled(['🔎 3만원 이하 데스크라이트 가격 비교'], said)).title).toBe('');
+    // 작은 모델은 안내의 예를 따라 쓴다: 예도 그 언어다.
+    expect((await titled(['🔎 価格比較'], said)).system.split('\n').filter((l) => l.startsWith('예:')).join()).not.toMatch(/공휴일/);
+  });
+
+  it('맡긴 말에 있던 한글 이름은 제목에 남는다', async () => {
+    expect((await titled(['📞 Call 김민지'], 'Call 김민지 about dinner')).title).toBe('📞 Call 김민지');
+  });
+
+  it('띄어 쓰지 않는 말도 대체 제목은 그 말에서 온다', () => {
+    expect(keywordTitle('3万ウォン以下のデスクライトの価格を比較して', [])).toMatch(/^📄 3万ウォン以下のデスクライト.*…$/);
+  });
+});
+
 describe('runAgentStep', () => {
   it('도구를 부르면 실행하지 않고 호출과 이력에 더할 메시지만 돌려준다', async () => {
     const seen: Array<{ tools?: Array<{ name: string }> }> = [];

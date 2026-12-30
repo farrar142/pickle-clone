@@ -41,6 +41,8 @@ let answered = 'unclear';
 /** 영어·일본어 답을 옮긴 한국어와, 광고·괴롭힘 분류가 받은 글. */
 let korean = '';
 let cardKorean: object = {};
+/** 한국어 용건을 사용자의 말로 옮긴 것. */
+let shownPurpose: object = {};
 const classified: string[] = [];
 /** 도구를 부르지 않고 말만 하는 답. 앞에서부터 쓴다. */
 let talk: string[] = [];
@@ -49,6 +51,7 @@ const scripted = scriptedRouter(
   (prompt) => {
     if (judged instanceof Error) throw judged;
     if (prompt.includes('translateCard')) return JSON.stringify(cardKorean);
+    if (prompt.includes('showPurpose')) return JSON.stringify(shownPurpose);
     if (prompt.includes('translate')) return JSON.stringify({ korean });
     if (prompt.includes('answer\\":')) classified.push(prompt);
     return JSON.stringify(prompt.includes('verdict') ? { verdict: answered } : { ok: judged });
@@ -125,6 +128,23 @@ describe('카드의 용건', () => {
       const got = await rows(words, shown);
       expect(got[0]).toEqual(['용건', '예약 · 진료 예약']);
       expect(got[1]![0]).not.toBe('통화에서 할 말');
+    }
+  });
+});
+
+describe('사용자의 말로 보일 용건을 빠뜨렸을 때', () => {
+  const rows = async () => {
+    const userId = await newUser();
+    await say(userId, '02-345-6789 に診療の予約をして', { ...book, number: '023456789' });
+    return (await cardStates(userId))[0]!.rows.slice(0, 2).map((r) => [r.label, r.value]);
+  };
+
+  it('서버가 옮겨 채운다. 옮기지 못하면 한국어만 보이고 카드는 올린다', async () => {
+    shownPurpose = { shown: '診療の予約' };
+    expect(await rows()).toEqual([['용건', '예약 · 診療の予約'], ['통화에서 할 말', '진료 예약']]);
+    for (const bad of [{}, { shown: '진료 예약' }]) {
+      shownPurpose = bad;
+      expect((await rows())[0]).toEqual(['용건', '예약 · 진료 예약']);
     }
   });
 });

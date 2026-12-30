@@ -79,6 +79,7 @@ const kinds: Array<[string, Call]> = [
   ['전화 물음의 채팅 답 판정', (router) => agent.phoneAnswerVerdict(router, { question: '7시는 안 된대요. 8시도 괜찮을까요?', proposed: true, said: '그렇게 해요' })],
   ['전화 답 옮기기', (router) => agent.phoneAnswerKorean(router, { question: '4시는 어떠세요?', said: 'Is 5 OK?' })],
   ['전화 카드 옮기기', (router) => agent.phoneCardKorean(router, { purpose: 'Table reservation', items: '', disclose: [] })],
+  ['전화 카드의 보일 용건', (router) => agent.phonePurposeShown(router, '예약 문의', 'en')],
   ['전화번호 출처 판정', (router) => agent.phoneSourceAllowed(router, { contact: '바른치과', number: '02-345-6789', url: 'https://dental.example/', title: '바른치과', text: '예약 전화 02-345-6789' })],
   ['실제 전화의 긍정 판정', (router) => agent.classifyPhoneReply(router, { said: '3시 맞을까요?', heard: '네' })],
   ['실제 전화의 거절 판정', (router) => agent.classifyPhoneRefusal(router, ['다시 전화하지 마세요'])],
@@ -121,7 +122,7 @@ describe('모델 다리의 요청 해석기', () => {
       // 로컬 모델을 손으로 확인하는 명령. 다리로 가지 않는다.
       'packages/agent/src/localCheck.ts': 1,
       'packages/agent/src/peer.ts': 1,
-      'packages/agent/src/phone.ts': 4,
+      'packages/agent/src/phone.ts': 5,
       'packages/agent/src/reader.ts': 1,
       'packages/agent/src/realPhoneTalk.ts': 4,
       'packages/agent/src/turn.ts': 1,

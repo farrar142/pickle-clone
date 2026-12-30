@@ -204,7 +204,7 @@
     <string name="contact_gone">연락처에 없어요</string>
     <string name="contact_alias">별명</string>
     <string name="contact_alias_empty">별명을 적어 주세요</string>
-    <string name="contact_alias_invalid">별명은 2~20자의 한글·영문·숫자로 정해 주세요</string>
+    <string name="contact_alias_invalid">별명은 2~20자의 한글·일본어·영문·숫자로 정해 주세요</string>
     <string name="contact_alias_taken">같은 별명의 연락처가 있어요</string>
     <string name="contact_keep_editing">고치기</string>
     <string name="contact_discard">버리고 나가기</string>

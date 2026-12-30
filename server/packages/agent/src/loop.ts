@@ -178,12 +178,25 @@ export function titleSource(userTexts: string[], calls: Array<{ name: string; in
 }
 
 const TITLE_NOUN = '20자 이내 한국어 명사구';
+const TITLE_EXAMPLES = '📅 2027년 공휴일 정리 / 🌤️ 서울 오늘 날씨 / 🍽️ 강남 점심 맛집 조사';
+const LINK_EXAMPLE = '🌐 링크 페이지 정리';
+/** 작은 모델은 안내보다 예의 언어를 따른다: 예도 그 말의 언어로 준다. */
+const IN = {
+  en: { noun: '40자 이내 영어 명사구(영어로만)', examples: '📅 2027 public holidays / 🌤️ Seoul weather today / 🍽️ Lunch spots in Gangnam', link: '🌐 Linked page summary' },
+  ja: { noun: '20자 이내 일본어 명사구(일본어로만)', examples: '📅 2027年の祝日まとめ / 🌤️ ソウルの今日の天気 / 🍽️ 江南のランチ調査', link: '🌐 リンク先の整理' },
+};
 /** 제목은 그 말의 언어로 짓는다. 안내가 한국어라 적어 주지 않으면 한국어로 나온다. */
 const inLanguage = (system: string, said: string): string => {
   const lang = languageOf(said);
   if (lang !== 'en' && lang !== 'ja') return system;
-  return system.replace(TITLE_NOUN, lang === 'en' ? '40자 이내 영어 명사구(영어로만)' : '20자 이내 일본어 명사구(일본어로만)');
+  return system.replace(TITLE_NOUN, IN[lang].noun).replace(TITLE_EXAMPLES, IN[lang].examples).replace(LINK_EXAMPLE, IN[lang].link);
 };
+
+/** 영어·일본어로 맡긴 일의 제목에, 맡긴 말에 없던 한글이 있으면 언어가 다른 제목이다. */
+function wrongLanguage(title: string, said: string, source: string): boolean {
+  const lang = languageOf(said);
+  return (lang === 'en' || lang === 'ja') && (title.match(/[가-힣]+/g) ?? []).some((word) => !source.includes(word));
+}
 
 const TITLE_SYSTEM = [
   '아래 대화와 할 일을 보고, 지금 맡은 일을 한 줄 제목으로 짓는다.',
@@ -193,8 +206,8 @@ const TITLE_SYSTEM = [
   '제목에는 「이번 말」과 「할 일」에 있는 것만 넣는다. 「이전 말」은 이번 말이 「그거」「응」처럼 앞을 가리킬 때 뜻을 찾는 데만 쓰고, 거기에만 있는 물건·일은 넣지 않는다.',
   `맨 앞에 일에 어울리는 이모지 하나, 띄우고 ${TITLE_NOUN}.`,
   '제목은 할 일만 말한다. 진행·대기·완료·취소 같은 상태는 담지 않는다.',
-  '예: 📅 2027년 공휴일 정리 / 🌤️ 서울 오늘 날씨 / 🍽️ 강남 점심 맛집 조사',
-  '도구·함수 이름(browser_open 같은 영문 식별자)은 쓰지 않고, 사용자가 쓴 낱말로 짓는다. 예: 🌐 링크 페이지 정리',
+  `예: ${TITLE_EXAMPLES}`,
+  `도구·함수 이름(browser_open 같은 영문 식별자)은 쓰지 않고, 사용자가 쓴 낱말로 짓는다. 예: ${LINK_EXAMPLE}`,
   '제목만 쓴다. 따옴표·마침표·설명·머리말은 쓰지 않는다.',
 ].join('\n');
 
@@ -240,17 +253,18 @@ function shortenSource(source: string): string {
  */
 export async function suggestTaskTitle(router: ModelRouter, source: string, abortSignal?: AbortSignal, onEmpty?: (attempts: TitleAttempt[]) => void): Promise<string> {
   const attempts: TitleAttempt[] = [];
+  const said = source.split('\n').findLast((l) => l.startsWith(REQUEST_PREFIX))?.slice(REQUEST_PREFIX.length) ?? '';
   for (const src of [source, shortenSource(source)]) {
     const r = await withModelPurpose('title', () => generateText({
       model: router.model('light'),
-      system: inLanguage(TITLE_SYSTEM, source.split('\n').findLast((l) => l.startsWith(REQUEST_PREFIX))?.slice(REQUEST_PREFIX.length) ?? ''),
+      system: inLanguage(TITLE_SYSTEM, said),
       messages: [{ role: 'user', content: titleRequest(src) }],
       maxOutputTokens: 200,
       providerOptions: { anthropic: { thinking: { type: 'disabled' } } },
       abortSignal,
     }));
     const title = groundTitle(cleanTitle(r.text), source);
-    if (title) return title;
+    if (title && !wrongLanguage(title, said, source)) return title;
     attempts.push({ finishReason: String(r.finishReason), text: r.text.slice(0, 80) });
   }
   onEmpty?.(attempts);
@@ -392,6 +406,7 @@ export function keywordTitle(userText: string, calls: Array<{ name: string; inpu
   }
   const last = words.at(-1);
   if (last) words[words.length - 1] = last.replace(TRAILING_PARTICLE, '') || last;
-  const phrase = words.join(' ');
+  // 띄어 쓰지 않는 말(일본어)은 낱말로 나뉘지 않아 글자에서 자른다.
+  const phrase = words.join(' ') || (/^[^ ]*[\u3041-\u30ff\u4e00-\u9fff]/.test(sentence) ? [...sentence].slice(0, 17).join('') : '');
   return /[\p{L}\p{N}]/u.test(phrase) ? `${emoji} ${phrase}${cut ? '…' : ''}` : base;
 }

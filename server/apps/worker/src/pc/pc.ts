@@ -112,7 +112,7 @@ export interface PcContext {
 const OFFLINE_SKIP_TEXT = 'PC 가 꺼져 있어 예약한 일은 하지 않았다. 하지 못했다고 알린다.';
 const UNKNOWN_TEXT = '실행했는지, 결과가 무엇인지 알 수 없다. 같은 일을 다시 실행하지 말고 사용자에게 PC 를 확인해 달라고 한다.';
 
-const LABELS: Record<string, [string, string]> = {
+export const PC_LABELS: Record<string, [string, string]> = {
   pc_list: ['폴더를 살펴봤어요', '폴더를 살펴보지 못했어요'],
   pc_read: ['파일을 읽었어요', '파일을 읽지 못했어요'],
   pc_search: ['파일을 찾았어요', '파일을 찾지 못했어요'],
@@ -136,7 +136,7 @@ const LABELS: Record<string, [string, string]> = {
   screen_scroll: ['창을 굴렸어요', '창을 굴리지 못했어요'],
 };
 
-const labelOf = (tool: string, input: unknown, ok: boolean): string => LABELS[tool]?.[ok ? 0 : 1] ?? stepLabel(tool, input, { failed: !ok });
+const labelOf = (tool: string, input: unknown, ok: boolean): string => PC_LABELS[tool]?.[ok ? 0 : 1] ?? stepLabel(tool, input, { failed: !ok });
 
 const failed = (tool: string, input: unknown, text: string): PcRan => ({ outcome: { ok: false, label: labelOf(tool, input, false), text } });
 
