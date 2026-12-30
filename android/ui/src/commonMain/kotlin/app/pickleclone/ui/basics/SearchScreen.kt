@@ -19,6 +19,7 @@ import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -209,7 +210,8 @@ private fun Dates(find: ChatSearch, onChat: (Long) -> Unit, onPeer: ((String) ->
         if (r is ApiResult.Ok) day = r.value
     }
     LazyColumn(Modifier.fillMaxSize()) {
-        item { DatePicker(picker, title = null, headline = null, showModeToggle = false) }
+        // 달력은 날짜마다 누를 수 있는지를 처음 한 번만 묻는다. 대화가 있는 날을 받으면 새로 그린다.
+        item { key(days) { DatePicker(picker, title = null, headline = null, showModeToggle = false) } }
         if (failed) item { LoadFailed(stringResource(Res.string.search_failed), { attempt++ }) }
         day?.let { chosen ->
             chosen.seq?.let { seq -> item { PickleButton(stringResource(Res.string.search_day_chat), { onChat(seq) }, Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal)) } }

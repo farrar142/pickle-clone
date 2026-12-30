@@ -1,0 +1,51 @@
+package app.pickleclone
+
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import app.pickleclone.designsystem.PickleTheme
+import app.pickleclone.protocol.ApiResult
+import app.pickleclone.protocol.ChatSearch
+import app.pickleclone.protocol.ChatState
+import app.pickleclone.protocol.SearchDay
+import app.pickleclone.protocol.SearchDays
+import app.pickleclone.protocol.SearchPage
+import app.pickleclone.ui.ChatHomeScreen
+import java.time.LocalDate
+import java.time.ZoneOffset
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], qualifiers = "ko-rKR-w411dp-h891dp")
+class SearchDatesTest {
+    @get:Rule
+    val rule = createComposeRule()
+
+    private val today = LocalDate.now(ZoneOffset.UTC)
+
+    private val search = object : ChatSearch {
+        override suspend fun search(query: String, cursor: String?) = ApiResult.Ok(SearchPage(emptyList()))
+        override suspend fun searchDays(month: String) = ApiResult.Ok(SearchDays(listOf(today.toString())))
+        override suspend fun searchDay(date: String) = ApiResult.Ok(SearchDay(seq = 1))
+    }
+
+    @Test
+    fun 달력이_뜬_뒤에_받은_대화_날짜를_누를_수_있다() {
+        rule.setContent { PickleTheme { ChatHomeScreen("삐뺘", ChatState(), {}, { _, _ -> }, {}, find = search) } }
+        rule.onNodeWithContentDescription("검색").performClick()
+        rule.onNodeWithText("날짜").performClick()
+        rule.waitForIdle()
+        val day = rule.onNode(hasText("${today.monthValue}월 ${today.dayOfMonth}일", substring = true) and hasClickAction())
+        day.assertIsEnabled()
+        day.performClick()
+        rule.onNodeWithText("이날 채팅 보기").assertExists()
+    }
+}
