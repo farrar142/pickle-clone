@@ -7,7 +7,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
-# 1) .env.example 키 == 첫 조각 명세 §11 + 둘째 조각 명세 §13·넷째 조각 명세 §11·여섯째 조각 명세 §14·일곱째 조각 명세 §16·여덟째 조각 명세 §17·아홉째 조각 명세 §5·§7·열째 조각 명세 §12·열한째 조각 명세 §16·열넷째 조각 명세 §15·열다섯째 조각 명세 §3.2·§6·열여섯째 조각 명세 §10 + 작업 엔진 설계의 키 목록
+# 1) .env.example 키 == 첫 조각 명세 §11 + 둘째 조각 명세 §13·넷째 조각 명세 §11·여섯째 조각 명세 §14·일곱째 조각 명세 §16·여덟째 조각 명세 §17·아홉째 조각 명세 §5·§7·열째 조각 명세 §12·열한째 조각 명세 §16·열넷째 조각 명세 §15·열다섯째 조각 명세 §3.2·§6·열여섯째 조각 명세 §10 ·열일곱째 조각 명세 §9 + 작업 엔진 설계의 키 목록
 keys_in() { # keys_in <명세> <제목 정규식> <몇 번째 ``` 에서 멈추나>
   awk -v head="$2" -v end="$3" '$0 ~ head {f=1} f&&/^```$/{n++; if(n==end) exit} f&&/^[A-Z][A-Z0-9_]*=/{sub(/=.*/,""); print}' "$1"
 }
@@ -35,7 +35,9 @@ fourteenth_keys="$(awk '/^## 15[.] /{f=1;next} f&&/^## /{exit} f&&/^\| `/' docs/
 [ -n "$fourteenth_keys" ] || { echo "명세에서 키 목록을 못 읽었다" >&2; exit 1; }
 sixteenth_keys="$(grep -oE '\b(FEEDBACK|ACCOUNT_DELETION)_[A-Z_]+' docs/spec/16-basics.md | sort -u)"
 [ -n "$sixteenth_keys" ] || { echo "명세에서 키 목록을 못 읽었다" >&2; exit 1; }
-spec_keys="$(printf '%s\n' "$first_keys" "$second_keys" "$fourth_keys" "$sixth_keys" "$seventh_keys" "$eighth_keys" "$ninth_keys" "$tenth_keys" "$eleventh_keys" "$thirteenth_keys" "$fourteenth_keys" "$fifteenth_keys" "$sixteenth_keys" | sort -u)"
+seventeenth_keys="$(grep -oE '\bSMS_[A-Z_]+' docs/spec/17-phone-identity.md | sort -u)"
+[ -n "$seventeenth_keys" ] || { echo "명세에서 키 목록을 못 읽었다" >&2; exit 1; }
+spec_keys="$(printf '%s\n' "$first_keys" "$second_keys" "$fourth_keys" "$sixth_keys" "$seventh_keys" "$eighth_keys" "$ninth_keys" "$tenth_keys" "$eleventh_keys" "$thirteenth_keys" "$fourteenth_keys" "$fifteenth_keys" "$sixteenth_keys" "$seventeenth_keys" | sort -u)"
 env_keys="$(sed -n 's/^\([A-Z][A-Z0-9_]*\)=.*/\1/p' .env.example | sort)"
 [ -n "$spec_keys" ] || { echo "명세에서 키 목록을 못 읽었다" >&2; exit 1; }
 if [ "$spec_keys" != "$env_keys" ]; then
@@ -237,7 +239,7 @@ if (ports(sip) !== "10000/udp,10001/udp") fail("livekit-sip 은 음성 범위만
 ' "$plain_cfg" "$sip_cfg"
 
 # 스테이징 겹침도 해석되고, 넘겨받기 시간은 api 와 worker 가 같다(env 에 없으면 겹침 파일의 기본값).
-grep -vE '^(TAKEOVER_|PHONE_|DEV_VOICE_|DEV_CLOCK_|LIVEKIT_(API_|BIND_|UDP_|TCP_|NODE_))' "$tmp/.env.base" >"$tmp/.env"
+grep -vE '^(ACCOUNT_DELETION_|TAKEOVER_|PHONE_|DEV_VOICE_|DEV_CLOCK_|LIVEKIT_(API_|BIND_|UDP_|TCP_|NODE_))' "$tmp/.env.base" >"$tmp/.env"
 # `.env` 에 업체 값이 있어도 스테이징의 전화는 가짜 상대로만 간다.
 printf '%s\n' PHONE_LINE=sip PHONE_CARRIER=koreaaitel PHONE_SIP_HOST=carrier.example.com PHONE_SIP_PASSWORD=marker-sip PHONE_SIP_PUBLIC_IP=192.0.2.9 >>"$tmp/.env"
 staging_cfg="$(LIVE_BIND_IP=127.0.0.1 docker compose -p pickle-staging -f docker-compose.prod.yml -f docker-compose.live.yml -f docker-compose.voice.yml -f docker-compose.staging.yml --project-directory "$tmp" config --format json)"
@@ -277,6 +279,18 @@ if (box.length !== 1 || box[0].host_ip !== "127.0.0.1" || String(box[0].publishe
 const published = Object.values(s).flatMap((v) => (v.ports ?? []).map((p) => `${p.published}/${p.protocol}`));
 if (new Set(published).size !== published.length) fail("스테이징의 여는 포트가 겹친다: " + published.sort());
 ' "$staging_cfg"
+# 스테이징은 계정 삭제를 켠다(docs/staging.md): api·worker 는 장부 버킷을 만든 뒤에 뜬다. 운영은 그대로 꺼져 있다.
+node -e '
+const [prod, staging] = process.argv.slice(1).map((v) => JSON.parse(v).services);
+const fail = (m) => { console.error("✗ " + m); process.exit(1); };
+for (const n of ["api", "worker"]) {
+  const e = staging[n].environment;
+  if (e.ACCOUNT_DELETION_ENABLED !== "1" || !e.ACCOUNT_DELETION_BUCKET || e.ACCOUNT_DELETION_BUCKET !== staging["deletion-ledger"]?.environment.ACCOUNT_DELETION_BUCKET) fail(`스테이징 ${n} 의 계정 삭제 설정이 다르다`);
+  if (staging[n].depends_on["deletion-ledger"]?.condition !== "service_completed_successfully") fail(`스테이징 ${n} 는 장부 버킷을 만든 뒤에 뜬다`);
+  if (prod[n].environment.ACCOUNT_DELETION_ENABLED === "1" || prod[n].depends_on["deletion-ledger"]) fail(`운영 ${n} 의 계정 삭제가 달라졌다`);
+}
+if (staging["deletion-ledger"].image !== staging.minio.image || staging["deletion-ledger"].restart !== "no" || prod["deletion-ledger"]) fail("장부 버킷은 스테이징에서만 MinIO 이미지로 한 번 만든다");
+' "$cfg" "$staging_cfg"
 # 스테이징의 리뷰용 「진짜 모델」(docs/staging.md): 내부 토큰이 없으면 가짜 모델뿐이고, 넣으면 다리를 가리키되 구독 토큰은 다리만 받는다.
 printf 'CLAUDE_CODE_OAUTH_TOKEN=marker-oauth\n' >"$tmp/.env.claude-bridge.on"
 cp "$tmp/.env.claude-bridge" "$tmp/.env.claude-bridge.off" 2>/dev/null || :

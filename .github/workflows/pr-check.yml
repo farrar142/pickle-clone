@@ -85,6 +85,7 @@ jobs:
       - run: bash deploy/check_automations_test.sh
       - run: bash deploy/check_staging_bridge_test.sh
       - run: bash deploy/check_deletion_test.sh
+      - run: bash deploy/check_sms_test.sh
       - run: bash scripts/ci/compose_check.sh
       - run: bash scripts/ci/model_env_check_test.sh
       # 음성 게이트웨이(mac)의 모델 없이 도는 시험.

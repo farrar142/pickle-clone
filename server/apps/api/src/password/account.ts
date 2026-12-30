@@ -1,13 +1,14 @@
-import { and, eq, max } from 'drizzle-orm';
+import { and, eq, inArray, max, or } from 'drizzle-orm';
 import type { Redis } from 'ioredis';
-import { authIdentities, devices, users, type Db } from '@pickle/db';
-import { closeSessionCalls, userLocale, type CallDeps } from '@pickle/events';
+import { authIdentities, devices, phoneCodes, smsSends, users, verifiedPhones, type Db } from '@pickle/db';
+import { closeSessionCalls, phoneMatchHash, removeVerifiedPhone, userLocale, type CallDeps } from '@pickle/events';
+import { ownMobileNumber } from '@pickle/protocol';
 import type { MailSender } from '../mail/sender.js';
 import { dropSavedRecoveryCodes, mailIn, newOperatorCode, removedMail } from './codes.js';
 import { announceSignInCut, cutSignIns, removeEmailLogin } from './cut.js';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-const USAGE = '사용: account list | account recover <이메일> | account logout <id> | account remove-email <이메일>';
+const USAGE = '사용: account list | account recover <이메일> | account logout <id> | account remove-email <이메일> | account release-phone <번호> | account reset-sms <id 또는 이메일>';
 
 export interface AccountDeps {
   db: Db;
@@ -18,10 +19,12 @@ export interface AccountDeps {
   rooms?: CallDeps['rooms'];
   /** 메일을 설정한 배포만. */
   mail?: Pick<MailSender, 'send'>;
+  /** 번호 인증(명세 17)을 쓰는 서버의 `PHONEBOOK_KEY`. */
+  phonebookKey?: string | null;
 }
 
 /** 서버 컴퓨터에서 돌리는 계정 명령(명세 09 §9). 네트워크 API 는 만들지 않는다. 돌려주는 값은 종료 코드. */
-export async function runAccount(args: string[], { db, redis, now, print, rooms, mail }: AccountDeps): Promise<number> {
+export async function runAccount(args: string[], { db, redis, now, print, rooms, mail, phonebookKey }: AccountDeps): Promise<number> {
   const [command, arg] = args.filter((a) => a !== '--');
   if (command === 'list') {
     const rows = await db
@@ -101,6 +104,38 @@ export async function runAccount(args: string[], { db, redis, now, print, rooms,
         print(`알림 메일을 보내지 못했다: ${to}`);
       }
     }
+    return 0;
+  }
+  // 번호는 출력하지 않는다.
+  if (command === 'release-phone' && arg) {
+    const number = ownMobileNumber(arg);
+    if (!number || !phonebookKey) {
+      print(number ? 'PHONEBOOK_KEY 가 없다.' : '010으로 시작하는 번호를 적는다.');
+      return 1;
+    }
+    const [found] = await db.select({ userId: verifiedPhones.userId }).from(verifiedPhones).where(eq(verifiedPhones.numberHash, phoneMatchHash(phonebookKey, number)));
+    if (!found) {
+      print('그 번호를 인증한 계정이 없다.');
+      return 1;
+    }
+    await db.transaction((tx) => removeVerifiedPhone(tx, found.userId, new Date(now())));
+    print(`계정 ${found.userId} 의 번호를 풀었다.`);
+    return 0;
+  }
+  if (command === 'reset-sms' && arg) {
+    const [user] = UUID_RE.test(arg)
+      ? await db.select({ id: users.id }).from(users).where(eq(users.id, arg))
+      : await db.select({ id: authIdentities.userId }).from(authIdentities).where(eq(authIdentities.email, arg.trim().toLowerCase())).limit(1);
+    if (!user) {
+      print('그런 계정이 없다.');
+      return 1;
+    }
+    await db.transaction(async (tx) => {
+      const numbers = tx.select({ hash: smsSends.numberHash }).from(smsSends).where(eq(smsSends.userId, user.id));
+      await tx.update(smsSends).set({ outcome: 'reset' }).where(or(eq(smsSends.userId, user.id), inArray(smsSends.numberHash, numbers)));
+      await tx.update(phoneCodes).set({ attempts: 0 }).where(eq(phoneCodes.userId, user.id));
+    });
+    print('코드 발송 수와 틀린 횟수를 비웠다.');
     return 0;
   }
   print(USAGE);

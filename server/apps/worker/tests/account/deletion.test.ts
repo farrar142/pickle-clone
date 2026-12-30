@@ -245,6 +245,16 @@ describe('계정 삭제 job', () => {
     expect(await exists(tomb!.id)).toBe(false);
   });
 
+  it('주소록에서 자동으로 추가한 연락처는 지운다(명세 17 §6)', async () => {
+    const { deps } = setup();
+    const userId = await newSettingUser(e);
+    const friend = await newSettingUser(e, '민수');
+    await e.t.db.insert(contacts).values({ userId: friend, peerUserId: userId, alias: '지은', fromPhonebook: true });
+    await request(deps, userId);
+    expect(await runDeletion(deps, userId)).toBe('done');
+    expect(await e.t.db.select().from(contacts).where(eq(contacts.userId, friend))).toEqual([]);
+  });
+
   it('도는 작업을 10분 기다린 뒤 컴퓨터를 지우고 닫는다', async () => {
     const { deps, clock, removed } = setup();
     const userId = await newSettingUser(e);

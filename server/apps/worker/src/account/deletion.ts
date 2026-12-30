@@ -168,6 +168,8 @@ async function removeRows(deps: DeletionDeps, userId: string): Promise<void> {
   await deps.db.transaction(async (tx) => {
     const [user] = await tx.select({ step: users.onboardingStep }).from(users).where(eq(users.id, userId)).for('update');
     if (!user) return;
+    // 주소록에서 자동으로 추가한 남의 연락처는 지워 주소록 줄만 남긴다(명세 17 §6). 대화는 「탈퇴한 사용자」로 남는다.
+    await tx.delete(contacts).where(and(eq(contacts.peerUserId, userId), eq(contacts.fromPhonebook, true)));
     if (await isReferenced(tx, userId)) {
       const tombstone = randomUUID();
       await tx.insert(users).values({ id: tombstone, deletedAt: at });

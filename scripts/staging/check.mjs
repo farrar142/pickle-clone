@@ -7,6 +7,7 @@ import { automations } from './automations.mjs';
 import { disposeRtc, voiceCall } from './call.mjs';
 import { createClient, needsInvite } from './client.mjs';
 import { connections } from './connect.mjs';
+import { deletionCheck } from './deletion.mjs';
 import { emailCheck } from './mail.mjs';
 import { pcCheck } from './pc.mjs';
 import { phoneCheck } from './phone.mjs';
@@ -355,6 +356,16 @@ async function peers() {
   ]);
 }
 
+/** 지우는 계정은 실행마다 새로 만든다. 남는 계정에 초대 코드 하나가 들고, 지우는 계정은 그 계정의 초대 링크로 가입한다. */
+const talk = async (c, alias) => {
+  const { cardId, errandId } = await ask(c, alias, '다 말해 달라고');
+  await closed(c, cardId);
+  return errandId;
+};
+async function deletion() {
+  await deletionCheck({ api: API, sub: `${PREFIX}-del-${run}`, peer: await client(`del-peer-${run}`), signal, befriend, talk });
+}
+
 /** 채팅(사건·말풍선), 작업 기록(카드), 접근 기록에서 비밀 값을 뒤진다. */
 async function leaks() {
   check(clients.length > 0, '뒤질 것이 없다');
@@ -399,9 +410,11 @@ async function item(name, work) {
 
 // 초대 코드가 모자라면 항목을 돌리기 전에 몇 개가 필요한지 말하고 멈춘다.
 const users = FPS ? ['takeover', 'takeover-busy'] : ['order', 'own-way', 'late', 'pay', 'pay-2', 'pay-other', 'pay-other-2', 'totp', 'sms', 'peer-a', 'peer-b', 'peer-c', 'peer-d', 'peer-e', 'connect', 'pro-a', 'pro-b', 'pro-c', 'pc', 'call', 'auto', 'auto-mail', 'auto-web', 'auto-computer', 'transfer', 'attach', ...(LIVE ? ['takeover'] : [])];
-if (invites.length < users.length) {
-  const fresh = await Promise.all(users.map((name) => needsInvite({ api: API, sub: `${PREFIX}-${name}`, signal })));
-  const need = fresh.filter(Boolean).length;
+const isNew = (name) => needsInvite({ api: API, sub: `${PREFIX}-${name}`, signal });
+// 로그인 시작은 IP 당 10분에 60번이다. 첫 사용자가 이미 있으면 처음이 아니라 나머지를 묻지 않는다.
+if (invites.length < users.length && (await isNew(users[0]))) {
+  const fresh = await Promise.all(users.map(isNew));
+  const need = fresh.filter(Boolean).length + (FPS ? 0 : 1); // 하나는 계정 삭제 항목의 새 계정
   if (need > invites.length) {
     console.log(`안 됨: 초대 코드가 ${need}개 필요한데 ${invites.length}개다(STAGING_INVITES)`);
     process.exit(1);
@@ -446,6 +459,7 @@ await Promise.all(
         item('14. 자동화: 주기·메일·일정·웹·조용한 시간·묶기·내 PC', () => automations({ client, api: API, shop: SHOP, signal, prefix: PREFIX, password: DEV_SHOP_PASSWORD, run })),
         item('15. 보관함 키 옮기기: 만들기·선점·올리기·내려받기 한 번', () => transferCheck({ api: API, sub: `${PREFIX}-transfer`, invites, signal })),
         item('17. 첨부: 올리기·답·보관함·지우기', async () => attachCheck({ client: await client('attach') })),
+        item('18. 계정 삭제: 거절·세션 끊김·끝남·다시 가입·상대의 기록', deletion),
         ...(MAIL ? [item('16. 이메일 가입·로그인: 메일함의 확인 코드', () => emailCheck({ api: API, mail: MAIL, email: `${PREFIX}-mail@example.test`, invites, signal }))] : []),
         voice(),
       ],

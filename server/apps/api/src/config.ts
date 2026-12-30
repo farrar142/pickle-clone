@@ -1,5 +1,6 @@
 import { loadAttachmentLimits, type AttachmentLimits } from './attachments/limits.js';
 import { loadMailConfig, type MailConfig } from './mail/config.js';
+import { loadSmsConfig, type SmsConfig } from '@pickle/events';
 import { PLACEHOLDER_BASE_URL } from './placeholderUrl.js';
 import { LOGIN_METHODS, parseFeedbackEmail, TAKEOVER_DEFAULTS, type LoginMethod } from '@pickle/protocol';
 import { loadOidcProviders, type OidcProvider } from './oidcConfig.js';
@@ -11,6 +12,8 @@ export interface Config {
   sessionJwtSecret: string;
   /** 번호 연락처를 잠그는 키. 없으면 번호 연락처를 켜지 않는다(명세 15 §6). */
   phonebookKey: string | null;
+  /** 번호 인증(명세 17). `SMS_PROVIDER` 나 `PHONEBOOK_KEY` 가 비면 null. */
+  sms?: SmsConfig | null;
   accessTokenTtlSeconds: number;
   refreshTokenTtlSeconds: number;
   /** 직전 갱신 토큰을 한 번 더 받아 주는 시간(동시 갱신 대비). */
@@ -167,6 +170,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     oidc: hasOidc ? loadOidcProviders(env, publicBaseUrl) : [],
     sessionJwtSecret: required(env, 'SESSION_JWT_SECRET'),
     phonebookKey: env.PHONEBOOK_KEY?.trim() || null,
+    sms: loadSmsConfig(env),
     accessTokenTtlSeconds: int(env, 'ACCESS_TOKEN_TTL_SECONDS', 900),
     refreshTokenTtlSeconds: int(env, 'REFRESH_TOKEN_TTL_SECONDS', 2592000),
     refreshGraceSeconds: int(env, 'REFRESH_GRACE_SECONDS', 10),
