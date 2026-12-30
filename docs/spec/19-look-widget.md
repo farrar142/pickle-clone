@@ -79,7 +79,7 @@ type PickleLook =
 
 ### 저장과 동기화
 
-마이그레이션 `0054` 하나: `pickles.look jsonb`(NULL 허용). 옛 줄은 NULL 이다.
+마이그레이션 `0055` 하나: `pickles.look jsonb`(NULL 허용). 옛 줄은 NULL 이다.
 
 | API·프로토콜 | 내용 |
 |---|---|
@@ -257,7 +257,7 @@ flowchart TD
 
 ### 저장, 끊기, 환경값
 
-마이그레이션 `0054` 에 함께 넣는다.
+마이그레이션 `0055` 에 함께 넣는다.
 
 | 표 | 내용 |
 |---|---|
@@ -305,7 +305,7 @@ flowchart TD
 
 | 티켓 | 맡는 곳 |
 |---|---|
-| 0 뼈대 | 마이그레이션 `0054`, 프로토콜 타입·이벤트, 앱 API 클라이언트와 가짜, `LocalPickleLook`, 모습 그리기(`designsystem/PickleLook.kt`), `WidgetSnapshot` 과 쓰기·지우기 호출, 채팅·통화 열기 요청, 「나의 피클」 위젯 화면, §4 의 표(`0054`)·프로토콜 타입(`mcp_add` 카드, `mcp.changed`) |
+| 0 뼈대 | 마이그레이션 `0055`, 프로토콜 타입·이벤트, 앱 API 클라이언트와 가짜, `LocalPickleLook`, 모습 그리기(`designsystem/PickleLook.kt`), `WidgetSnapshot` 과 쓰기·지우기 호출, 채팅·통화 열기 요청, 「나의 피클」 위젯 화면, §4 의 표(`0055`)·프로토콜 타입(`mcp_add` 카드, `mcp.changed`) |
 | 1 모습 | `PUT`·`/v1/me`·features, `agent/lookTools`, `core/base/settings`, 연락처 DTO, 편집 화면, `PickleProfile`, `ui/peer`, 스테이징 23 |
 | 2 안드로이드 위젯 | `app/widget`, 매니페스트, `res/*_widget*`, 고정 요청 |
 | 3 아이폰 위젯 | `iosApp`(타깃·권한·xcconfig), `ui/iosMain` 의 스냅샷, 문서 |
