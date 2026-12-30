@@ -2,7 +2,7 @@
 import { asc, eq } from 'drizzle-orm';
 import { Redis } from 'ioredis';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { calendarDevices, cards, devices, messages, pendingActions, phonebookSyncs, users } from '@pickle/db';
+import { calendarDevices, cards, devices, messages, pendingActions, phonebookEntries, phonebookSyncs, users } from '@pickle/db';
 import { answerDeviceRequest, disableCalendarDevice, eventChannel, postMessage } from '@pickle/events';
 import { loadConnectSettings, type CalendarAddCardState, type CalendarWriteParams, type DeviceCalendarEvent } from '@pickle/protocol';
 import { addEventFeature } from '../../src/connect/addEvent.js';
@@ -179,6 +179,15 @@ describe('번호 연락처 연결 카드', () => {
     await e.t.db.insert(phonebookSyncs).values({ userId: synced.userId, deviceId: synced.deviceId, total: 0, partial: false, endedAt: clock });
     await say(synced.userId, 'request_connection', { service: 'phonebook' }, '연락처 연결해 줘');
     expect(await actions(synced.userId)).toEqual([]);
+
+    // 저장된 사람이 있으면 없는 사람 때문에는 띄우지 않고, 연결해 달라는 말에만 띄운다.
+    const some = await phoneUser();
+    await e.t.db.insert(phonebookEntries).values({ userId: some.userId, name: 'sealed', numbers: 'sealed' });
+    await say(some.userId, 'request_connection', { service: 'phonebook' }, '김영희 번호 알려 줘');
+    await say(some.userId, 'request_connection', { service: 'phonebook' }, '연락처에 없는 김영희한테 전화 연결해 줘');
+    expect(await actions(some.userId)).toEqual([]);
+    await say(some.userId, 'request_connection', { service: 'phonebook' }, '휴대폰 주소록도 연결해 줘');
+    expect((await actions(some.userId)).map((a) => a.payload)).toEqual([{ provider: 'phonebook' }]);
   });
 });
 

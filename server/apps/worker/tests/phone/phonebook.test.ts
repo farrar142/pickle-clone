@@ -6,7 +6,7 @@ import { openPhonebookText, postMessage, sealPhonebookText, type PhonebookNumber
 import { loadCallSettings } from '@pickle/protocol';
 import { StubVoiceGateway } from '@pickle/voice/testing';
 import { loadTaskTools, type FeatureDeps, type Features } from '@pickle/core/base/feature.js';
-import { searchPhonebook } from '@pickle/core/base/phonebook.js';
+import { mentionedIn, searchPhonebook } from '@pickle/core/base/phonebook.js';
 import { NUMBERS_CARD_TEXT, phonebookFeature } from '@pickle/core/base/phonebookFeature.js';
 import { createTurnRunner } from '@pickle/core/chat/turn.js';
 import { phoneFeature } from '@pickle/core/phone/phoneFeature.js';
@@ -81,6 +81,16 @@ it('호칭과 조사를 떼고 부분 일치로 찾는다. 「김씨」는 첫 �
   expect(find('김씨')).toEqual(['김민수']);
   expect(find('엄마')).toEqual(['이서연']);
   expect(find('철수')).toEqual([]);
+
+  // 받침 뒤의 「이」는 떼고 찾는다. 「이」까지가 이름인 사람이 있으면 그쪽이 먼저다.
+  const young = ['박서준', '박서준', '김영이', '박영수', '하이'].map((name, i) => ({ id: String(i), name, numbers: { region: null, items: [] }, alias: null, deviceId: null }));
+  const ids = (q: string) => searchPhonebook(young, q).map((p) => p.id);
+  const said = (q: string) => mentionedIn(young, q).map((p) => p.id);
+  for (const q of ['서준이한테', '서준이에게', '서준이']) expect(ids(q)).toEqual(['0', '1']);
+  expect(ids('영이한테')).toEqual(['2']);
+  expect(ids('하이한테')).toEqual(['4']);
+  expect(said('서준이한테 전화해 줘')).toEqual(['0', '1']);
+  expect(said('영이한테 전화해 줘')).toEqual(['2']);
 });
 
 describe('채팅', () => {
@@ -195,6 +205,17 @@ it('번호 카드는 이번에 말한 이름만 받고, 전화를 부탁한 말�
   expect(await shown()).toEqual([]);
   expect(await phones(userId)).toEqual([]);
   expect(await lastText(userId)).toBe('연락처에 「정민수」가 2명이에요(끝 2222, 4444). 어느 분에게 걸까요?');
+
+  // 부탁을 돌려보낼 때도 규칙 문장은 주지 않는다.
+  expect(prompts()).not.toContain('번호 카드를 올리지 않는다');
+
+  // 「서준이」도 같은 이름이면 바로 되묻는다.
+  const seojun = await entry(userId, '박서준', namesake('010-5555-6666'));
+  await entry(userId, '박서준', namesake('010-7777-8888'));
+  await say(userId, '서준이한테 전화해서 내일 영업하는지 물어봐 줘', call('find_phonebook', { name: '서준이한테' }), call('phone_call', { kind: 'ask', contact: '서준', purpose: '영업하는지 묻기', phonebookId: seojun }), textReply(''));
+  expect(prompts()).toContain('말한 이름은 아래 2명이다');
+  expect(await lastText(userId)).toBe('연락처에 「박서준」가 2명이에요(끝 6666, 8888). 어느 분에게 걸까요?');
+  expect(await phones(userId)).toEqual([]);
 
   // 끝 네 자리로 고르면 건다.
   await say(userId, '끝 2222 정민수한테 전화해 줘', call('phone_call', { kind: 'ask', contact: '정민수', purpose: '영업하는지 묻기', phonebookId: first }));

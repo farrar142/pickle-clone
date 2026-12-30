@@ -29,11 +29,20 @@ const HONORIFIC = /(?:선생님|선생|과장님|과장|부장님|부장|차장�
 
 const tight = (s: string) => s.replace(/\s/g, '').toLowerCase();
 
+/** 받침 있는 이름에 붙여 부르는 「이」를 뗀다(「서준이」 → 「서준」). 남는 것이 한 글자면 두고, 「이」까지가 이름일 수 있어 그대로 찾아 없을 때만 쓴다. */
+function withoutNameI(s: string): string {
+  const chars = [...s];
+  if (chars.length < 3 || chars.at(-1) !== '이') return s;
+  const code = chars.at(-2)!.codePointAt(0)! - 0xac00;
+  return code >= 0 && code <= 11171 && code % 28 !== 0 ? chars.slice(0, -1).join('') : s;
+}
+
 /** 호칭과 조사를 뗀 이름으로 찾는다. 앞의 모양부터 보고 처음 맞은 것을 쓴다. 한 글자(「김씨」)는 첫 글자다. */
 export function searchPhonebook(people: readonly PhonebookPerson[], query: string): PhonebookPerson[] {
   const raw = tight(query);
   const bare = raw.replace(PARTICLE, '');
-  const candidates = [raw, bare, raw.replace(HONORIFIC, ''), bare.replace(HONORIFIC, '')];
+  const said = [raw, bare, raw.replace(HONORIFIC, ''), bare.replace(HONORIFIC, '')];
+  const candidates = [...said, ...said.map(withoutNameI)];
   for (const c of new Set(candidates.filter(Boolean))) {
     const match = (name: string) => ([...c].length === 1 ? tight(name).startsWith(c) : tight(name).includes(c));
     const found = people.filter((p) => match(p.name) || (p.alias !== null && match(p.alias)));
@@ -57,6 +66,9 @@ export function mentionedIn(people: readonly PhonebookPerson[], said: string): P
       for (const c of [form, bare]) if ([...c].length > 1) parts.add(c);
       if (bare !== form && [...bare].length === 1 && !/[양군]$/.test(form)) surnames.add(bare);
     }
+  }
+  for (const c of [...parts]) {
+    if (!people.some((p) => tight(p.name).includes(c) || (p.alias !== null && tight(p.alias).includes(c)))) parts.add(withoutNameI(c));
   }
   const all = tight(said);
   const named = (name: string) => {

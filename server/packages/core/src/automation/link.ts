@@ -1,7 +1,7 @@
 // 연결 마무리(connect.complete)·끊기(connect.disconnect)·request_connection 도구·정리(명세 06 §4·§5).
 import { randomInt } from 'node:crypto';
 import { and, eq, inArray, isNotNull, isNull, lt, ne, or, sql } from 'drizzle-orm';
-import { automations, connectFlows, connections, memories, pendingActions, cards, schedules, syncJobs, vaultKeys, phonebookSyncs } from '@pickle/db';
+import { automations, connectFlows, connections, memories, pendingActions, cards, schedules, syncJobs, vaultKeys, phonebookEntries, phonebookSyncs } from '@pickle/db';
 import { connectionToolSet, readerProviders, type AgentCall } from '@pickle/agent';
 import { hasCalendarDevice, missingConnection, patchCardTx, postMessage, publishEnvelope, triggerOf, type Envelope } from '@pickle/events';
 import { GOOGLE_CALENDAR_SCOPE, GOOGLE_MAIL_SCOPE, NAVER_FLOW, readScopes, unreadScopes, type ConnectionFailedReason, type ConnectProvider, type ConnectTarget, type NaverFlowPayload, type PatchOp } from '@pickle/protocol';
@@ -53,6 +53,9 @@ export const CARD: Record<ConnectTarget, { title: string; body: string; buttonLa
   google: { title: '구글 연결이 필요해요', body: '연결하면 메일을 읽고, 승인한 일정을 캘린더에 넣을 수 있어요.', buttonLabel: '구글 연결' },
   naver: { title: '네이버 메일 연결이 필요해요', body: '연결하면 메일을 읽을 수 있어요.', buttonLabel: '네이버 메일 연결' },
 };
+/** 저장된 사람이 있을 때 연결 카드를 띄워 주는 말. 「전화 연결해 줘」는 아니다. */
+const ASKS_PHONEBOOK = /(?:연락처|주소록|전화번호부)[^.!?\n]{0,12}?(?:연결|연동|동기화)|(?:연결|연동|동기화)[^.!?\n]{0,8}(?:연락처|주소록)|(?:연락처|주소록|전화번호부)\s*(?:를|을|도)?\s*(?:좀\s*)?(?:가져[오와]|불러\s*[오와])/;
+const asksPhonebook = (said: string): boolean => ASKS_PHONEBOOK.test(said.replace(/전화\s*(?:로\s*)?연결/g, ''));
 const REVOKE_GUIDE_TEXT = '연결은 끊었어요. 구글에 남은 권한은 구글 계정의 「타사 앱 및 서비스」에서 직접 지워 주세요.';
 
 class Rejected extends Error {
@@ -330,7 +333,9 @@ export const linkFeature: WorkerFeature = {
       if (!phone) offered.push('device-calendar');
     }
     // 번호 연락처는 읽는 모델을 쓰지 않는다. 한 번이라도 다 불러왔으면 연결된 것이다.
+    let havePeople = false;
     if (deps.phonebook) {
+      havePeople = (await deps.db.select({ id: phonebookEntries.id }).from(phonebookEntries).where(eq(phonebookEntries.userId, ctx.userId)).limit(1)).length > 0;
       const [synced] = await deps.db.select({ id: phonebookSyncs.id }).from(phonebookSyncs).where(and(eq(phonebookSyncs.userId, ctx.userId), isNotNull(phonebookSyncs.endedAt))).limit(1);
       if (!synced) offered.push('phonebook');
     }
@@ -341,7 +346,11 @@ export const linkFeature: WorkerFeature = {
         ...guides,
         ...(offered.includes('google') ? ['메일이나 일정을 지금 봐야 하는 부탁인데 그것이 연결돼 있지 않으면 request_connection 을 부른다. 지켜보거나 되풀이해 달라는 부탁은 create_automation 만 부른다(연결 카드는 서버가 띄운다).'] : []),
         ...(offered.includes('naver') ? ['사용자가 네이버 메일을 말했는데 네이버 메일이 연결돼 있지 않으면 request_connection 을 provider=naver 로 부른다.'] : []),
-        ...(offered.includes('phonebook') ? ['번호 연락처가 연결돼 있지 않다. 사람의 번호가 필요한데 find_phonebook 에 없거나 「연락처」·「주소록」을 연결해 달라고 하면 request_connection 을 service=phonebook 으로 부른다.'] : []),
+        ...(offered.includes('phonebook')
+          ? [havePeople
+              ? '휴대폰 주소록이 연결돼 있지 않다. 「연락처」·「주소록」을 연결해 달라고 할 때만 request_connection 을 service=phonebook 으로 부른다.'
+              : '번호 연락처가 연결돼 있지 않다. 사람의 번호가 필요한데 find_phonebook 에 없거나 「연락처」·「주소록」을 연결해 달라고 하면 request_connection 을 service=phonebook 으로 부른다.']
+          : []),
         ...(offered.includes('device-calendar')
           ? ['일정이 있어야 하는데 캘린더가 하나도 연결돼 있지 않거나, 「폰 캘린더」를 연결해 달라고 하면 request_connection 을 service=calendar 로 부른다.']
           : phone
@@ -350,6 +359,10 @@ export const linkFeature: WorkerFeature = {
       ],
       run: async (calls: AgentCall[]) => {
         const input = (calls[0]?.input ?? {}) as { service?: unknown; provider?: unknown };
+        // 저장된 사람이 있으면 없는 사람 때문에는 띄우지 않는다.
+        if (input.service === 'phonebook' && havePeople && !asksPhonebook(ctx.said ?? ctx.userText)) {
+          return calls.map((call) => ({ call, ok: false, text: '연락처는 있다. 찾는 사람이 없으면 「연락처에 {이름} 님이 없어요」라고 답한다.' }));
+        }
         const calendar = input.service === 'calendar';
         // 어느 캘린더인지 말하지 않았으면 둘 다 띄워 고르게 한다.
         const wanted: ConnectTarget[] = input.service === 'phonebook'
