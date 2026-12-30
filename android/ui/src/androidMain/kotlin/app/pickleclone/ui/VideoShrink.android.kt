@@ -78,26 +78,28 @@ internal suspend fun shrinkVideo(context: Context, uri: Uri, out: File, policy: 
             add(Presentation.createForHeight(height.coerceAtLeast(2)))
         }
     }
-    return transform(context, uri, out, effects) {
-        setVideoMimeType(MimeTypes.VIDEO_H264)
-        setAudioMimeType(MimeTypes.AUDIO_AAC)
-        setEncoderFactory(
-            DefaultEncoderFactory.Builder(context)
-                .setRequestedVideoEncoderSettings(VideoEncoderSettings.Builder().setBitrate(policy.bitrate).build())
-                .build(),
-        )
-    }
+    return transform(context, uri, out, effects, policy.bitrate)
 }
 
 /** 다시 인코딩하지 않고 새 MP4 에 옮겨 담는다. 컨테이너의 위치 정보는 버린다. 못 하면 false. */
-internal suspend fun copyVideo(context: Context, uri: Uri, out: File): Boolean = transform(context, uri, out, emptyList()) {}
+internal suspend fun copyVideo(context: Context, uri: Uri, out: File): Boolean = transform(context, uri, out, emptyList(), bitrate = null)
 
-private suspend fun transform(context: Context, uri: Uri, out: File, effects: List<Effect>, configure: Transformer.Builder.() -> Unit): Boolean =
+private suspend fun transform(context: Context, uri: Uri, out: File, effects: List<Effect>, bitrate: Int?): Boolean =
     // Transformer 는 만든 스레드(Looper)에서만 부른다.
     withContext(Dispatchers.Main) {
         suspendCancellableCoroutine { waiting ->
-            val transformer = Transformer.Builder(context)
-                .apply(configure)
+            val builder = Transformer.Builder(context)
+            // 비트레이트가 없으면 다시 인코딩하지 않고 옮겨 담는다.
+            if (bitrate != null) {
+                builder.setVideoMimeType(MimeTypes.VIDEO_H264)
+                    .setAudioMimeType(MimeTypes.AUDIO_AAC)
+                    .setEncoderFactory(
+                        DefaultEncoderFactory.Builder(context)
+                            .setRequestedVideoEncoderSettings(VideoEncoderSettings.Builder().setBitrate(bitrate).build())
+                            .build(),
+                    )
+            }
+            val transformer = builder
                 .setMuxerFactory(BareMuxer)
                 .addListener(object : Transformer.Listener {
                     override fun onCompleted(composition: Composition, exportResult: ExportResult) = waiting.resume(true)
