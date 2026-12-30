@@ -198,8 +198,9 @@ class PhoneContactsScreenTest {
         await("번호를 인증하면 피클 쓰는 사람을 찾아요")
         tap("연락처 추가")
         scrollTap("주소록 연결하기")
+        // 안내 글은 앞 화면에도 있어, 연결 화면에만 있는 글을 먼저 기다린다.
+        await("내 연락처 목록, 전화 부탁, 피클 쓰는 사람 찾기")
         await("번호를 인증하면 피클 쓰는 사람을 찾아요")
-        rule.onNodeWithText("내 연락처 목록, 전화 부탁, 피클 쓰는 사람 찾기").assertExists()
         scrollTap("인증하기")
         await("인증 코드 받기")
     }

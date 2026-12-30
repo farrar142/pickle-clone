@@ -544,7 +544,8 @@ describe('번호 인증을 켠 서버: 말 전하기의 받는 사람(명세 17 
     expect(prompts()).toContain(`id=${plain}`);
     expect(prompts()).not.toContain(`contactId=`);
     expect(prompts()).toContain('「거래처」');
-    expect(prompts()).not.toMatch(/9876|6789/);
+    // 도구 호출 id(무작위 UUID)에 우연히 든 숫자는 번호가 아니다.
+    expect(prompts().replace(/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}/g, '')).not.toMatch(/9876|6789/);
     expect(scripted.seen[0]!.system).toContain('사용자 대신 문자 보내기');
     expect(scripted.seen[0]!.tools.filter((t) => /sms|send_message/.test(t))).toEqual([]);
   });

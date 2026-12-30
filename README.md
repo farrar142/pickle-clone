@@ -171,14 +171,16 @@ flowchart LR
 
 ### 준비물
 
-| 항목 | 필요 | 내용 |
-|---|---|---|
-| 도메인 | 필수 | DNS 레코드를 직접 넣을 수 있는 것 |
-| 모델 키 | 필수 | [키와 계정](docs/keys.md#모델). 연습만 하려면 [스텁 모델](#스텁stub-모델) |
-| 메일 발송 계정(SMTP) | 필수 | 가입 확인 메일을 보낸다. Gmail·네이버의 앱 비밀번호나 Resend·SendGrid·SES([만드는 법](docs/keys.md#메일-보내기smtp)) |
-| 서버 | 필수 | 공인 IP 가 있는 리눅스 한 대. Docker(Compose 2.24 이상), Git, `openssl` |
-| 디스크·메모리 | | 디스크는 이미지와 빌드 캐시로 약 15GB. 메모리는 4GB 이상(통화까지 쓰면 8GB). 작업 컴퓨터는 일 하나에 메모리 최대 1.5GB 를 더 쓴다. `.env` 에 `COMPUTER_ENABLED=0` 을 적으면 끈다(브라우저 작업·결과 문서·내 PC 에 일 시키기를 못 한다) |
-| 앱 빌드 | | JDK 17 이상, Android SDK |
+Docker(Compose 2.24 이상), Git, `openssl`. 값 없이 `./start.sh` 만 실행하면 모두 스텁으로 `localhost` 에 뜬다. 아래는 그 기능을 실제로 쓸 때 필요하다.
+
+| 항목 | 내용 |
+|---|---|
+| 도메인 | DNS 레코드를 직접 넣을 수 있는 것. 없으면 이 컴퓨터에서만 쓴다(아래 2·3번은 건너뛴다) |
+| 모델 | [키와 계정](docs/keys.md#모델)의 API 키·구독 토큰·로컬 모델 가운데 하나 |
+| 메일 발송 계정(SMTP) | 가입 확인 메일을 보낸다. Gmail·네이버의 앱 비밀번호나 Resend·SendGrid·SES([만드는 법](docs/keys.md#메일-보내기smtp)) |
+| 서버 | 도메인을 쓰면 공인 IP 가 있는 리눅스 한 대 |
+| 디스크·메모리 | 디스크는 이미지와 빌드 캐시로 약 15GB. 메모리는 4GB 이상(통화까지 쓰면 8GB). 작업 컴퓨터는 일 하나에 메모리 최대 1.5GB 를 더 쓴다. `.env` 에 `COMPUTER_ENABLED=0` 을 적으면 끈다(브라우저 작업·결과 문서·내 PC 에 일 시키기를 못 한다) |
+| 앱 빌드 | JDK 17 이상, Android SDK |
 
 집 컴퓨터는 공유기에서 포트 열기가 되는 경우에만 서버로 쓸 수 있다. 통신사가 공인 IP 를 주지 않으면 안 되고, 집 IP 가 바뀌면 DNS 레코드를 다시 고치기 전까지 끊긴다.
 
@@ -213,7 +215,7 @@ cd pickle-clone
 
 ### 4. 값 넣기
 
-저장소 폴더에 `.env` 를 만든다. 비밀값(DB 비밀번호, 세션 키, 보관소 키 등)은 적지 않는다. `start.sh` 가 만든다.
+저장소 폴더의 `.env` 에 실제로 쓸 것만 적고 `./start.sh` 를 다시 실행한다. 비밀값(DB 비밀번호, 세션 키, 보관소 키 등)은 `start.sh` 가 만든다.
 
 ```
 PICKLE_DOMAIN=<내 도메인>
@@ -227,7 +229,18 @@ ANTHROPIC_API_KEY=<내 키>
 FEEDBACK_EMAIL=<의견 받을 메일 주소>
 ```
 
-`MAIL_PRESET` 마다 필요한 값은 [`.env.example`](.env.example) 의 `MAIL_*` 에 있다. 값이 빠졌으면 `start.sh` 가 무엇을 넣어야 하는지 알려 주고 멈춘다. 모델을 바꾸려면 [키와 계정](docs/keys.md#모델)의 값을 대신 넣는다. `FEEDBACK_EMAIL` 은 앱의 「의견 보내기」가 여는 메일의 받는 사람이다. 비우면 메뉴가 없고, 바꿔도 앱은 다시 빌드하지 않는다.
+| 기능 | 값이 없으면 | 실제로 바꾸는 값 |
+|---|---|---|
+| 주소 | `http://localhost:18420` | `PICKLE_DOMAIN` |
+| 메일 | 시험용 메일함 `http://127.0.0.1:8025`. 도메인이 있어도 가입 메일이 실제로 가지 않는다 | `MAIL_PRESET` 과 그 `MAIL_*`([`.env.example`](.env.example)) |
+| 모델 | [스텁 모델](#스텁stub-모델) | [키와 계정](docs/keys.md#모델) |
+| Google 메일·일정 | 가짜 Google(`127.0.0.1:18494`) | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` |
+| 네이버 메일 | 가짜 메일 서버 | `NAVER_IMAP_HOST=imap.naver.com` |
+| 문자 | `stub` | `SMS_PROVIDER`(실제 문자 업체는 아직 없다) |
+
+`MAIL_*` 가 일부만 있으면 `start.sh` 가 무엇을 넣어야 하는지 알려 주고 멈춘다. 실행이 끝나면 기능마다 스텁인지 실제인지 보여 준다. `FEEDBACK_EMAIL` 은 앱의 「의견 보내기」가 여는 메일의 받는 사람이다. 비우면 메뉴가 없고, 바꿔도 앱은 다시 빌드하지 않는다.
+
+`start.sh` 가 `.env` 에 적는 `PICKLE_STUB` 이 `auto` 면 위처럼 채우고, `off` 면 스텁 없이 도메인과 메일 계정을 요구한다. 이 값이 생기기 전에 띄운 서버는 `off` 다.
 
 아래 기능은 `start.sh` 가 켜지 않는다. 쓰려면 `.env` 에 더한다.
 
@@ -236,7 +249,7 @@ FEEDBACK_EMAIL=<의견 받을 메일 주소>
 | 자동화 | `AUTOMATIONS_ENABLED=1` | 새 메일·일정은 [계정 연결](docs/keys.md#외부-계정) |
 | 화면을 보고 PC 프로그램 다루기 | `PC_SCREEN_USER_IDS=*`(또는 사용자 id 를 쉼표로) | 윈도우 PC 프로그램, 그림을 보는 모델 |
 | 외부 OIDC 로그인 | `LOGIN_METHODS=oidc,password`, `OIDC_PROVIDERS` 와 `OIDC_<이름>_*` | [OIDC 공급자 설정](docs/keys.md#외부-로그인oidc) |
-| 번호 인증 | `SMS_PROVIDER=stub` | [번호 인증](docs/operations.md#번호-인증) |
+| 번호 인증(`PICKLE_STUB=off` 일 때) | `SMS_PROVIDER=stub` | [번호 인증](docs/operations.md#번호-인증) |
 
 ### 5. 실행
 
@@ -330,14 +343,7 @@ ASSETLINKS_EXTRA_SHA256=<내 키로 서명할 때만: 그 키의 SHA256 지문>
 
 ### 스텁(stub) 모델
 
-모델 키 없이 실행하고, [정해 둔 말](docs/dev-llm.md)만 알아듣는다. `.env` 에 `ANTHROPIC_API_KEY` 대신 넣는다. 로그인·주문·결제를 해 볼 [테스트용 쇼핑몰](docs/dev-llm.md#셀프호스팅)이 함께 실행된다.
-
-```
-COMPOSE_PROFILES=stub
-ANTHROPIC_BASE_URL=http://stub-llm:8092/v1
-ANTHROPIC_API_KEY=fake-dev-llm-key
-DEV_LLM_ALLOW=1
-```
+모델 값(API 키, 구독 토큰, 로컬 모델)이 없으면 쓴다. [정해 둔 말](docs/dev-llm.md)만 알아듣고 답 앞에 「(시험용)」이 붙는다. 로그인·주문·결제를 해 볼 [테스트용 쇼핑몰](docs/dev-llm.md#셀프호스팅)이 함께 실행된다(Docker Desktop 에서는 쇼핑몰을 열지 못한다).
 
 ### 내 Claude 구독으로
 
