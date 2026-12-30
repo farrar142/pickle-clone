@@ -39,7 +39,7 @@ const CONTENT: JSONSchema7 = {
         required: ['type'],
       },
     },
-    slides: { type: 'array', items: { type: 'object', properties: { title: { type: 'string' }, text: { type: 'string' }, bullets: BULLETS, table: TABLE }, required: ['title'] } },
+    slides: { type: 'array', description: '문서의 첫 슬라이드는 제목 장(제목과 한두 줄, 글머리표 없음)이고 부탁한 장 수에 든다.', items: { type: 'object', properties: { title: { type: 'string' }, text: { type: 'string' }, bullets: BULLETS, table: TABLE }, required: ['title'] } },
     sheets: { type: 'array', items: { type: 'object', properties: { name: { type: 'string' }, rows: TABLE.properties.rows }, required: ['name', 'rows'] } },
   },
 };
