@@ -58,6 +58,12 @@ change docs/staging.md scripts/staging/check.mjs server/apps/worker/src/run/loop
 check '#977: 서버와 스테이징 확인은 앱을 켜지 않는다' 'docs_only=false server=true app=false'; reset
 change deploy/deploy.sh docker-compose.staging.yml; check '배포 파일은 앱을 켜지 않는다' 'docs_only=false server=true app=false'; reset
 change deploy/vault-node/upstream-commit; check '앱이 읽는 업스트림 커밋은 둘 다' 'docs_only=false server=true app=true'; reset
+# 서버 시험이 읽는 앱 파일은 서버 잡도 돌린다. 목록은 서버 시험에서 찾는다.
+read_by_server=$(grep -rhoE "(\.\./)+(android|iosApp)/[^'\"\`]+" "$here"/../../server/{apps,packages}/*/tests | sed -E 's#^(\.\./)+##' | sort -u)
+[ -n "$read_by_server" ] || { echo "서버 시험이 읽는 앱 파일을 찾지 못했다"; exit 1; }
+for f in $read_by_server; do
+  change "$f"; check "서버 시험이 읽는 $f" 'docs_only=false server=true app=true'; reset
+done
 change android/app/a.kt scripts/staging/check.mjs; check '앱과 함께 바뀌면 앱도' 'docs_only=false server=true app=true'; reset
 change schema/x.json scripts/staging/check.mjs; check '프로토콜과 함께 바뀌면 둘 다' 'docs_only=false server=true app=true'; reset
 change scripts/x.sh; check '모르는 스크립트는 둘 다' 'docs_only=false server=true app=true'; reset
