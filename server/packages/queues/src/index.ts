@@ -69,7 +69,9 @@ export interface PeerNotifyJob {
 export type ConnectJob =
   | { kind: 'complete'; userId: string; flowState: string }
   | { kind: 'disconnect'; userId: string; connectionId: string; deleteMemories: boolean }
-  | { kind: 'calendar_add'; userId: string; actionId: string };
+  | { kind: 'calendar_add'; userId: string; actionId: string }
+  /** 버리는 MCP 토큰 기록(명세 18 §9). `record` 는 봉한 암호문이다. */
+  | { kind: 'mcp_release'; userId: string; serverId: string; record: object; revoke: boolean };
 
 export interface ReadJob {
   userId: string;
