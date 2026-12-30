@@ -168,14 +168,14 @@ describe('token 연결과 거절', () => {
 describe('주소 검사와 서버 목록', () => {
   it('https 가 아니거나 안쪽 주소면 보내지 않는다. 허용 호스트의 리다이렉트도 다시 검사한다', async () => {
     const fetchOf = (addresses: string[]) => guardedFetch({ allowHosts: new Set(['127.0.0.1']), resolve: async () => addresses });
-    await expect(fetchOf(['10.0.0.1'])('https://mcp.example.com/mcp')).rejects.toThrow('address');
-    await expect(fetchOf(['93.184.216.34', '127.0.0.1'])('https://mcp.example.com/mcp')).rejects.toThrow('address');
+    await expect(fetchOf(['fd00::1'])('https://mcp.example.com/mcp')).rejects.toThrow('address');
+    await expect(fetchOf(['2606:4700::1', '::1'])('https://mcp.example.com/mcp')).rejects.toThrow('address');
     await expect(fetchOf([])('https://[::1]/mcp')).rejects.toThrow('address');
-    await expect(fetchOf(['93.184.216.34'])('http://mcp.example.com/mcp')).rejects.toThrow('scheme');
+    await expect(fetchOf(['2606:4700::1'])('http://mcp.example.com/mcp')).rejects.toThrow('scheme');
     const redirect = await fetch(`${mcp.url}/.well-known/oauth-authorization-server`);
     expect(redirect.ok).toBe(true);
     const hop = createHash('sha256').update('x').digest('base64url');
-    const away = `${mcp.url}/authorize?${new URLSearchParams({ client_id: 'c', code_challenge: hop, redirect_uri: 'http://10.0.0.1/', state: 's' })}`;
+    const away = `${mcp.url}/authorize?${new URLSearchParams({ client_id: 'c', code_challenge: hop, redirect_uri: 'http://inside.example.test/', state: 's' })}`;
     await expect(fetchOf([])(away)).rejects.toThrow('scheme');
   });
 
