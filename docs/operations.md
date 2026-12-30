@@ -401,6 +401,25 @@ DB, 기록 버킷(`pickle-log-0000`, `<8자리>-pickle-log-0000`), KMS 키를 �
 
 1. DB·객체 백업 보관 기간을 35일 이내로 줄이고, 그보다 오래된 백업을 지운다.
 2. 서버 로그 보관 기간이 30일 이내인지 확인한다.
+   - Postgres 는 기본값에서 오류의 `DETAIL`(겹친 키 값 등)과 `STATEMENT` 를 로그에 남긴다. 둘을 끈다. DB 재시작은 없고 열려 있는 연결에도 적용된다.
+
+     ```sh
+     docker compose -f docker-compose.prod.yml exec db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" \
+       -c "ALTER SYSTEM SET log_error_verbosity = terse" \
+       -c "ALTER SYSTEM SET log_min_error_statement = panic" \
+       -c "SELECT pg_reload_conf()"'
+     docker compose -f docker-compose.prod.yml exec db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" \
+       -c "SHOW log_error_verbosity" -c "SHOW log_min_error_statement"'
+     ```
+
+     두 번째 명령에 `terse` 와 `panic` 이 나오면 된 것이다. `ERROR` 줄 자체에는 잘못 들어온 입력값이 남을 수 있어 보관 기간은 그대로 지킨다.
+   - 컨테이너 로그를 크기로만 돌리면 양이 적은 서비스는 30일 넘게 남는다. 컨테이너마다 첫 로그의 날짜가 30일 안인지 본다.
+
+     ```sh
+     for c in $(docker compose -p pickle-clone ps -aq); do
+       echo "$(docker inspect -f '{{.Name}}' "$c") $(docker logs -t "$c" 2>&1 | head -n 1 | cut -c1-10)"
+     done
+     ```
 3. 삭제 장부 버킷을 Object Lock 으로 만들고 90일 보존·91일 만료를 건다.
 
    ```sh
