@@ -64,8 +64,10 @@ export async function mcpUserCheck({ client, signal }) {
 
   const writing = c.say('더한 서버에서 회의록 적어 줘');
   const write = await c.created(writing, 'permission-card', (s) => s.title.includes(titleOf('add_note')), 'MCP 쓰기 카드');
+  const seen = c.frames.length;
   c.answer(write.state.requestId, write.state.options[0].id);
-  await c.until(write.cardId, (s) => s.status === 'succeeded', 'MCP 쓰기의 끝');
+  // 허락 카드는 `answered` 가 끝이다. 끝나는 것은 작업 카드다.
+  await c.next(seen, (f) => f.type === 'card.patch' && f.payload.ops.some((o) => o.path === '/status' && o.value === 'succeeded'), 'MCP 쓰기 작업의 끝');
   // 답은 일이 끝나야 온다. 받고 넘어가야 다음 읽기의 답과 섞이지 않는다.
   await c.next(writing, replied, '쓰기를 시킨 말의 답');
 
