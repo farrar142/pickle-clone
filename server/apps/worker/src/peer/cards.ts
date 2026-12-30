@@ -2,7 +2,7 @@
 import { isDeepStrictEqual } from 'node:util';
 import { and, asc, desc, eq, gt, isNull, lt, notLike, or, sql } from 'drizzle-orm';
 import type { Redis } from 'ioredis';
-import { cards, contacts, messages, peerErrands, peerMessages, peerProposals, peerQuestions, peerUsage, users, type Db, type DbExecutor } from '@pickle/db';
+import { cards, contacts, messages, peerErrands, peerMessages, peerProposals, peerQuestions, peerUsage, users, type Db, type DbExecutor, notRewound } from '@pickle/db';
 import { peerNameOf, proposalRows, proposalStatusFor, publishEnvelope, putPeerCardTx, putPeerResultCardTx, type Envelope } from '@pickle/events';
 import { PEER_CARD_REF, PEER_RESULT_CARD_REF, type PeerCardState } from '@pickle/protocol';
 import type { PeerNotifyJob } from '@pickle/queues';
@@ -68,15 +68,15 @@ async function cardState<T>(tx: DbExecutor, errandId: string, userId: string, bu
 
 /** 용건 카드 뒤에 용건을 연 그 차례의 피클 말풍선만 있으면 아직 밀려나지 않은 것이다. 통화를 닫으며 남긴 줄(`call:…:end`)은 세지 않는다. */
 async function isNotPushedAway(tx: DbExecutor, userId: string, cardId: string): Promise<boolean> {
-  const [card] = await tx.select({ seq: messages.seq }).from(cards).innerJoin(messages, eq(messages.id, cards.messageId)).where(eq(cards.id, cardId));
+  const [card] = await tx.select({ seq: messages.seq }).from(cards).innerJoin(messages, and(eq(messages.id, cards.messageId), notRewound)).where(eq(cards.id, cardId));
   if (card?.seq == null) return false;
-  const after = await tx.select({ role: messages.role, clientId: messages.clientId }).from(messages).where(and(eq(messages.userId, userId), gt(messages.seq, card.seq), or(isNull(messages.clientId), notLike(messages.clientId, 'call:%:end'))));
+  const after = await tx.select({ role: messages.role, clientId: messages.clientId }).from(messages).where(and(notRewound, eq(messages.userId, userId), gt(messages.seq, card.seq), or(isNull(messages.clientId), notLike(messages.clientId, 'call:%:end'))));
   if (after.length === 0) return true;
   // 그 차례는 카드 앞의 마지막 말에서 시작했다. 승인 답(`perm:`)과 통화의 말(`call:`)은 채팅 차례를 열지 않는다.
   const [said] = await tx
     .select({ id: messages.id })
     .from(messages)
-    .where(and(eq(messages.userId, userId), eq(messages.role, 'user'), lt(messages.seq, card.seq), or(isNull(messages.clientId), and(notLike(messages.clientId, 'perm:%'), notLike(messages.clientId, 'call:%')))))
+    .where(and(notRewound, eq(messages.userId, userId), eq(messages.role, 'user'), lt(messages.seq, card.seq), or(isNull(messages.clientId), and(notLike(messages.clientId, 'perm:%'), notLike(messages.clientId, 'call:%')))))
     .orderBy(desc(messages.seq))
     .limit(1);
   if (!said) return false;

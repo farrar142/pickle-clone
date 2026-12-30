@@ -106,7 +106,7 @@ describe('능동형 핵심 흐름', { timeout: 30_000 }, () => {
   });
 
   it('일정 카드 승인', async () => {
-    // 가짜 구글에는 「치과」가 지금 정시의 20시간 뒤에 있다. 같은 제목이면 19시대(KST)에 겹쳐 카드가 안 뜬다.
+    // 가짜 구글의 「치과」는 지금(정시)+20시간이라, 19시(KST)대에는 내일 15시와 겹쳐 「같은 일정」이 된다. 다른 제목을 쓴다.
     await say('일정에 안과 넣어 줘');
     expect(await cardOf<CalendarAddCardState>('calendar-add-card@2')).toBeDefined();
     const [action] = await e.t.db.select().from(pendingActions).where(and(eq(pendingActions.userId, userId), eq(pendingActions.kind, 'calendar_add')));

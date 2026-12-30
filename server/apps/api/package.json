@@ -15,6 +15,7 @@
     "@node-rs/argon2": "^2.2.2",
     "@pickle/agent": "workspace:*",
     "@pickle/computer": "workspace:*",
+    "@pickle/core": "workspace:*",
     "@pickle/db": "workspace:*",
     "@pickle/events": "workspace:*",
     "@pickle/pc-protocol": "workspace:*",

@@ -1,0 +1,16 @@
+import type { FastifyInstance } from 'fastify';
+import { imageGenerator, mediaReader } from '@pickle/core/media/index.js';
+import { launcherUrlOf } from '@pickle/core/base/config.js';
+import type { FeaturesResponse } from '@pickle/protocol';
+import type { AppContext } from '../app.js';
+import { requireAuth } from '../auth.js';
+
+export function registerFeatureRoutes(app: FastifyInstance, ctx: AppContext, env: NodeJS.ProcessEnv = process.env): void {
+  // 문서는 작업에서 풀이기가 만든다(명세 18 §3). 만드는 도구가 올라갈 때까지는 없다고 한다.
+  const features: FeaturesResponse = {
+    documents: !!(env.EXTRACTOR_URL?.trim() && launcherUrlOf(env)),
+    imageGeneration: imageGenerator(env) !== null,
+    mediaReading: mediaReader(env) !== null,
+  };
+  app.get('/v1/features', { preHandler: requireAuth(ctx) }, async () => features);
+}

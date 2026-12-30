@@ -23,4 +23,6 @@
 flowchart TD
   chat --> phone --> peer --> automation
   automation --> schedule --> connect --> purchase --> task --> base --> notify
+  task --> media --> base
+  task --> mcp --> base
 ```

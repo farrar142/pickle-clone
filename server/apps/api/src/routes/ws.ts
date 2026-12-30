@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { and, asc, eq, gt, isNull, sql } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import type { WebSocket } from 'ws';
-import { events, messages, sessions, users } from '@pickle/db';
+import { events, messages, sessions, users, notRewound } from '@pickle/db';
 import { answerOffer, changeAutonomyTx, clearPending, currentStatus, markPending, postMessage, publishEnvelope, touchCalendarDevice, waitNonePending, wasDeleted, type Envelope, type OfferChoice } from '@pickle/events';
 import { ACCOUNT_DELETED, AUTONOMY_OPTIONS, isValidWireMessage, type AutonomyLevel, type ChoiceBody, dictatedSpans, localeOf, localizeDeep } from '@pickle/protocol';
 import type { AppContext } from '../app.js';
@@ -152,7 +152,9 @@ export function registerWsRoutes(app: FastifyInstance, ctx: AppContext): void {
         if (!UUID.test(clientId)) return closeSocket(1008, 'invalid clientId');
         const reject = (code: string) => s.send(JSON.stringify({ type: 'error', ts: new Date(now()).toISOString(), payload: { code, clientId } }));
         const dictated = dictatedSpans(msg.payload.dictated, text, raw.length - raw.trimStart().length);
-        const sent = await sendUserMessage(ctx, userId, { text, ...(dictated.length ? { dictated } : {}) }, clientId, attachments);
+        const replyTo = (msg.payload as { replyTo?: unknown }).replyTo;
+        if (replyTo !== undefined && (typeof replyTo !== 'string' || !UUID.test(replyTo))) return reject('reply_missing');
+        const sent = await sendUserMessage(ctx, userId, { text, ...(dictated.length ? { dictated } : {}) }, clientId, attachments, replyTo);
         if (!sent.ok) return reject(sent.code);
         // 같은 clientId 의 재전송은 같은 ack.
         s.send(JSON.stringify({ type: 'message.ack', ts: new Date(now()).toISOString(), payload: { clientId, messageId: sent.messageId } }));
@@ -197,7 +199,7 @@ export function registerWsRoutes(app: FastifyInstance, ctx: AppContext): void {
     }
 
     async function selectChoice(messageId: string, choiceId: string): Promise<void> {
-      const [m] = await db.select().from(messages).where(and(eq(messages.id, messageId), eq(messages.userId, userId))).limit(1);
+      const [m] = await db.select().from(messages).where(and(notRewound, eq(messages.id, messageId), eq(messages.userId, userId))).limit(1);
       const body = m?.kind === 'choice' && m.role === 'pickle' ? (m.body as unknown as ChoiceBody) : null;
       if (!body || body.purpose !== 'autonomy' || !AUTONOMY_OPTIONS.some((o) => o.id === choiceId) || !body.options.some((o) => o.id === choiceId)) {
         return closeSocket(1008, 'invalid choice');
