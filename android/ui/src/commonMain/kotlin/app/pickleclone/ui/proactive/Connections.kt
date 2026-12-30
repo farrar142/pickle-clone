@@ -1,5 +1,20 @@
 package app.pickleclone.ui.proactive
 
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.PlainTooltip
+import androidx.compose.material3.TooltipAnchorPosition
+import androidx.compose.material3.TooltipBox
+import androidx.compose.material3.TooltipDefaults
+import androidx.compose.material3.rememberTooltipState
+import app.pickleclone.protocol.setPeerShare
+import app.pickleclone.ui.resources.peer_share_by_level
+import app.pickleclone.ui.resources.peer_share_hint
+import app.pickleclone.ui.resources.peer_share_label
+import app.pickleclone.ui.resources.peer_share_never
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -285,6 +300,10 @@ private fun ConnectionRow(server: ProactiveServer, connection: Connection, naver
                 )
             }
         }
+        // 옛 서버는 공개 범위를 주지 않는다.
+        connection.peerShare?.let { share ->
+            PeerShareRow(share, !busy, side) { next -> run { server.api.setPeerShare(it, connection.id, next) } }
+        }
         if (failed) ErrorBox(stringResource(Res.string.connect_change_failed), side)
         if (again && !reconnect) PickleButton(stringResource(Res.string.connect_again), onReconnect, side)
         PickleButton(
@@ -320,6 +339,30 @@ private fun ConnectionRow(server: ProactiveServer, connection: Connection, naver
                 Text(stringResource(Res.string.connect_delete_memories), style = MaterialTheme.typography.bodyLarge)
             }
             if (deleteMemories) ErrorBox(stringResource(Res.string.connect_delete_memories_warning))
+        }
+    }
+}
+
+/** 이 연결에서 기억한 것을 상대에게 말할지(명세 18 §8). 라벨을 누르면 툴팁이 뜬다. */
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+private fun PeerShareRow(share: String, enabled: Boolean, modifier: Modifier, onPick: (String) -> Unit) {
+    val scope = rememberCoroutineScope()
+    val hint = rememberTooltipState(isPersistent = true)
+    Column(modifier) {
+        TooltipBox(
+            positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Above),
+            tooltip = { PlainTooltip { Text(stringResource(Res.string.peer_share_hint)) } },
+            state = hint,
+        ) {
+            Box(Modifier.heightIn(min = PickleTheme.sizes.touchTarget).clickable { scope.launch { hint.show() } }, Alignment.CenterStart) {
+                Text("${stringResource(Res.string.peer_share_label)} ⓘ", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
+            }
+        }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(PickleTheme.spacing.sm)) {
+            for ((value, label) in listOf("never" to Res.string.peer_share_never, "by_level" to Res.string.peer_share_by_level)) {
+                FilterChip(selected = share == value, onClick = { if (share != value) onPick(value) }, label = { Text(stringResource(label)) }, enabled = enabled)
+            }
         }
     }
 }

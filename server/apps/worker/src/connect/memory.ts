@@ -1,8 +1,8 @@
 // 기억 후보 거르기와 저장(명세 06 §6 「기억」). 후보는 읽는 모델의 답이라 믿지 않는 입력이다.
 import { createHash } from 'node:crypto';
 import { and, eq, inArray, lt } from 'drizzle-orm';
-import { memories, type Db } from '@pickle/db';
-import { isSecretFact, UPCOMING_KEEP_MS, UNSEEN } from '@pickle/protocol';
+import { memories, memorySources, type Db } from '@pickle/db';
+import { CONTACT_LEVELS, categoryMinLevel, FACT_CATEGORIES, isSecretFact, UPCOMING_KEEP_MS, UNSEEN, type FactCategory } from '@pickle/protocol';
 import { stripLinks } from '@pickle/core/connect/mask.js';
 
 export const MEMORY_KINDS = ['person', 'interest', 'routine', 'upcoming', 'work', 'place'] as const;
@@ -15,6 +15,8 @@ export interface Candidate {
   kind: MemoryKind;
   text: string;
   expiresAt: Date | null;
+  /** 상대에게 말할 단계를 정하는 분류(명세 18 §8). 없으면 상대에게 말하지 않는다. */
+  category?: FactCategory;
   /** 「이미 아는 것」의 번호(1부터). 그 기억에 합친다. */
   same?: number;
 }
@@ -44,7 +46,8 @@ export function parseCandidates(reply: Record<string, unknown>, now: Date): Cand
       expiresAt = new Date(at + UPCOMING_KEEP_MS);
     }
     const same = Number.isInteger(c.same) && (c.same as number) > 0 ? (c.same as number) : undefined;
-    out.push({ kind: c.kind as MemoryKind, text, expiresAt, ...(same ? { same } : {}) });
+    const category = FACT_CATEGORIES.find((x) => x === c.category);
+    out.push({ kind: c.kind as MemoryKind, text, expiresAt, ...(category ? { category } : {}), ...(same ? { same } : {}) });
   }
   return out;
 }
@@ -76,6 +79,14 @@ export interface MergeInput {
   now: Date;
 }
 
+const narrowness = (c: string) => CONTACT_LEVELS.indexOf(categoryMinLevel(c as FactCategory));
+
+/** 이 기억을 본 연결을 남긴다. 상대에게 말할지는 본 연결 가운데 좁은 설정을 따른다(명세 18 §8). */
+async function sawFrom(tx: Tx, memoryId: string, connectionIds: Array<string | null>): Promise<void> {
+  const ids = [...new Set(connectionIds.filter((c): c is string => c !== null))];
+  if (ids.length > 0) await tx.insert(memorySources).values(ids.map((connectionId) => ({ memoryId, connectionId }))).onConflictDoNothing();
+}
+
 /**
  * 후보를 기억에 합친다. 지운 글은 다시 뽑지 않고, 합치며 글이 바뀌면 다시 「확인 전」이다.
  * 100개를 넘으면 확인 전 가운데 오래 다시 안 보인 것부터 지운다.
@@ -90,19 +101,29 @@ export async function mergeMemories(tx: Tx, o: MergeInput): Promise<void> {
     const hash = textHash(c.text);
     const hit = byHash.get(hash);
     if (hit) {
-      if (!hit.deletedAt) await tx.update(memories).set({ ...seen, ...(c.expiresAt ? { expiresAt: c.expiresAt } : {}) }).where(eq(memories.id, hit.id));
+      if (!hit.deletedAt) {
+        // 분류 없는 옛 줄에는 매기지 않는다. 있으면 더 좁은 것을 따른다.
+        const category = c.category && hit.category && narrowness(c.category) > narrowness(hit.category) ? c.category : hit.category;
+        await tx.update(memories).set({ ...seen, category, ...(c.expiresAt ? { expiresAt: c.expiresAt } : {}) }).where(eq(memories.id, hit.id));
+        await sawFrom(tx, hit.id, [hit.connectionId, o.connectionId]);
+        byHash.set(hash, { ...hit, ...seen, category });
+      }
       continue;
     }
     const target = c.same ? byId.get(o.shown[c.same - 1] ?? '') : undefined;
     const values = { ...seen, kind: c.kind, text: c.text, textHash: hash, expiresAt: c.expiresAt };
     // 글이 바뀌면 새 행이다. 옛 글을 보고 누른 「맞아요」가 새 글을 확인하지 않는다.
     const replaced = target && !target.deletedAt ? target : undefined;
+    const before = replaced ? [replaced.connectionId, ...(await tx.select().from(memorySources).where(eq(memorySources.memoryId, replaced.id))).map((s) => s.connectionId)] : [];
+    // 글을 합치면 앞 글의 분류도 남는다. 앞 글에 분류가 없으면 매기지 않는다.
+    const category = !replaced ? c.category : c.category && replaced.category ? (narrowness(replaced.category) > narrowness(c.category) ? replaced.category : c.category) : null;
     if (replaced) {
       await tx.delete(memories).where(eq(memories.id, replaced.id));
       byHash.delete(replaced.textHash);
       byId.delete(replaced.id);
     }
-    const [made] = await tx.insert(memories).values({ userId: o.userId, ...values, observedAt: replaced?.observedAt ?? o.now }).returning();
+    const [made] = await tx.insert(memories).values({ userId: o.userId, ...values, category: category ?? null, observedAt: replaced?.observedAt ?? o.now }).returning();
+    await sawFrom(tx, made!.id, [...before, o.connectionId]);
     byHash.set(hash, made!);
   }
   const live = [...byHash.values()].filter((r) => !r.deletedAt);

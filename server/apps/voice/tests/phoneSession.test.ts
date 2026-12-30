@@ -4,7 +4,7 @@ import { simulateReadableStream } from 'ai';
 import { MockLanguageModelV4 } from 'ai/test';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { ModelRouter } from '@pickle/agent';
-import { calls, cards, facts, messages, phoneCalls, phoneLines, phoneQuestions, schedules, tasks, users } from '@pickle/db';
+import { calls, cards, connections, contacts, facts, memories, messages, phoneCalls, phoneLines, phoneQuestions, schedules, tasks, users } from '@pickle/db';
 import { phoneScriptKey, publishEvent } from '@pickle/events';
 import { CALL_LIMITS, loadCallSettings, PHONE_QUESTION_CARD_REF, quotableText, type PhoneScript, type PhoneTerms } from '@pickle/protocol';
 import { userIdentity } from '@pickle/voice';
@@ -60,7 +60,7 @@ function router(handler: (s: Seen) => unknown) {
 const end = (input: object, lead?: string) => toolReply([{ id: crypto.randomUUID(), name: 'end_call', input }], lead);
 const askOwner = (question: string) => toolReply([{ id: crypto.randomUUID(), name: 'ask_owner', input: { question } }]);
 
-async function setup(script: PhoneScript, handler: (s: Seen) => unknown, terms: PhoneTerms = TERMS) {
+async function setup(script: PhoneScript, handler: (s: Seen) => unknown, terms: PhoneTerms = TERMS, seed?: (userId: string) => Promise<{ contactId: string }>) {
   const userId = await newSettingUser(e);
   await e.t.db.update(users).set({ name: '민지' }).where(eq(users.id, userId));
   await e.t.db.insert(facts).values([
@@ -70,7 +70,7 @@ async function setup(script: PhoneScript, handler: (s: Seen) => unknown, terms: 
   const [call] = await e.t.db.insert(calls).values({ userId, kind: 'phone', createdAt: NOW }).returning();
   const [phone] = await e.t.db
     .insert(phoneCalls)
-    .values({ userId, label: '치과', purpose: '진료 예약 묻기', terms, status: 'active', callId: call!.id, calledAt: NOW, answeredAt: NOW })
+    .values({ userId, label: '치과', purpose: '진료 예약 묻기', terms, status: 'active', callId: call!.id, calledAt: NOW, answeredAt: NOW, ...(seed ? await seed(userId) : {}) })
     .returning();
   const callId = call!.id;
   const phoneCallId = phone!.id;
@@ -110,6 +110,22 @@ async function report(c: { userId: string; phoneCallId: string }) {
 const isOpening = (s: Seen) => s.last.includes('용건을 한두 문장으로');
 
 describe('받은 연습 전화의 대본', () => {
+  it('연결에서 안 것은 「공개 범위에 따라」인 것만 문맥에 들어간다', async () => {
+    const seed = async (userId: string) => {
+      const peer = await newSettingUser(e);
+      const [contact] = await e.t.db.insert(contacts).values({ userId, peerUserId: peer, alias: '치과', level: 'all' }).returning({ id: contacts.id });
+      for (const [text, peerShare] of [['열린 기억', 'by_level'], ['닫힌 기억', 'never']] as const) {
+        const [c] = await e.t.db.insert(connections).values({ userId, provider: 'google', accountEmail: 'a@example.test', accountKey: `${userId}-${peerShare}`, peerShare }).returning({ id: connections.id });
+        await e.t.db.insert(memories).values({ userId, kind: 'interest', source: 'gmail', text, textHash: peerShare, category: 'general', connectionId: c!.id, confirmedAt: NOW });
+      }
+      return { contactId: contact!.id };
+    };
+    const c = await setup('accept', () => end({ outcome: 'done', agreed: 'yes', ...TERMS }, '감사합니다.'), TERMS, seed);
+    await c.run();
+    expect(c.seen[0]!.system).toContain('「열린 기억」');
+    expect(c.seen[0]!.system).not.toContain('닫힌 기억');
+  });
+
   it('바로 승낙: 고정 첫마디와 용건 뒤에 조건대로 끝나고, 결과는 실제가 아니라고 남는다', async () => {
     const c = await setup('accept', (s) => {
       if (isOpening(s)) return textReply('12월 25일 저녁 7시에 가능한가요? 집 주소는 어디예요.');

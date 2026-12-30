@@ -27,6 +27,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 
 class MainActivity : ComponentActivity() {
     private val controller get() = (application as PickleApp).controller
+    private val lock get() = (application as PickleApp).lock
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -37,7 +38,7 @@ class MainActivity : ComponentActivity() {
             DisplayTheme((application as PickleApp).display) {
                 CompositionLocalProvider(LocalPairScanner provides scanner) {
                     val notifier = remember { PushNotifier(this@MainActivity) }
-                    PickleRoot(controller, notifier = notifier, vault = (application as PickleApp).vault, contacts = contacts, calls = (application as PickleApp).calls, pcs = (application as PickleApp).pcs)
+                    PickleRoot(controller, notifier = notifier, vault = (application as PickleApp).vault, contacts = contacts, calls = (application as PickleApp).calls, pcs = (application as PickleApp).pcs, lock = lock)
                 }
             }
         }
@@ -58,9 +59,14 @@ class MainActivity : ComponentActivity() {
         }
         // 복원된 화면에는 같은 인텐트가 다시 온다: 이미 간 카드로 또 끌고 가지 않는다.
         if (savedInstanceState == null) openFromNotification(intent)
-        else if (intent?.action == PushNotifier.ACTION_OPEN_CHAT) controller.showChat()
+        else if (intent?.action == PushNotifier.ACTION_OPEN_CHAT) lock.afterUnlock { controller.showChat() }
         // 처음 열린 주소가 로그인 복귀면 그것부터, 아니면 저장된 세션으로 시작한다. 프로세스가 죽었다 복원돼도(savedInstanceState 가 있어도) 컨트롤러는 새로라 시작해야 한다.
-        lifecycleScope.launch { controller.open(intent?.data?.toString(), restored = savedInstanceState != null) }
+        val link = intent?.data?.toString()
+        val restored = savedInstanceState != null
+        // 잠겨 있으면 링크는 해제 뒤에 연다. 시작은 그대로 한다.
+        val held = lock.locked && !restored && link != null
+        if (held) openLink(link)
+        lifecycleScope.launch { controller.open(link.takeUnless { held }, restored) }
     }
 
     /** 밝기·글씨·화면 크기·휴대폰 언어가 바뀌어도 다시 만들지 않는다: 넣던 비밀 값은 메모리에만 있어 같이 사라진다. */
@@ -70,7 +76,10 @@ class MainActivity : ComponentActivity() {
         (application as PickleApp).display.refreshLanguage()
     }
 
+    private fun openLink(link: String?) = lock.afterUnlock { controller.launch { onLink(link) } }
+
     override fun onStart() {
+        lock.comeBack()
         super.onStart()
         // 어느 탭이든 돌아오면 바로 다시 맞춘다(#347).
         if (AppForeground.onStart()) controller.chat.resume()
@@ -102,6 +111,8 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onStop() {
+        // 설정 변경으로 다시 만드는 것은 뒤로 간 것이 아니다.
+        if (!isChangingConfigurations) lock.leave()
         if (AppForeground.onStop(isChangingConfigurations)) {
             val chat = controller.chat.state.value
             PushNotifier(this).notifyPending(chat.cards, chat.answering)
@@ -115,10 +126,11 @@ class MainActivity : ComponentActivity() {
 
     private fun openFromNotification(intent: Intent?) {
         when (intent?.action) {
-            PushNotifier.ACTION_OPEN_CHAT -> controller.showChat()
-            PushNotifier.ACTION_OPEN_CARD -> controller.showChat(intent.getStringExtra(PushNotifier.EXTRA_CARD_ID))
+            PushNotifier.ACTION_OPEN_CHAT -> lock.afterUnlock { controller.showChat() }
+            PushNotifier.ACTION_OPEN_CARD -> lock.afterUnlock { controller.showChat(intent.getStringExtra(PushNotifier.EXTRA_CARD_ID)) }
             PushNotifier.ACTION_OPEN_PHONE -> {
-                controller.showChat()
+                lock.afterUnlock { controller.showChat() }
+                // 걸려 온 통화는 덮개 위에 바로 뜬다.
                 intent.getStringExtra(PushNotifier.EXTRA_PHONE_CALL_ID)?.let { (application as PickleApp).calls.phone?.open(it, tapped = true) }
             }
         }
@@ -128,6 +140,6 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         openFromNotification(intent)
-        lifecycleScope.launch { controller.onLink(intent.data?.toString()) }
+        openLink(intent.data?.toString())
     }
 }

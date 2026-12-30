@@ -29,6 +29,7 @@ import app.pickleclone.storage.IosOutboxStore
 import app.pickleclone.storage.IosPcStore
 import app.pickleclone.storage.IosSessionStore
 import app.pickleclone.storage.SecureEnclavePhoneKey
+import app.pickleclone.ui.AppLock
 import app.pickleclone.ui.Display
 import app.pickleclone.ui.DisplayTheme
 import app.pickleclone.ui.FileDisplayStore
@@ -66,6 +67,7 @@ import platform.Foundation.NSNotificationCenter
 import platform.Foundation.NSOperationQueue
 import platform.Foundation.preferredLanguages
 import platform.UIKit.UIApplication
+import platform.UIKit.UIApplicationDidEnterBackgroundNotification
 import platform.UIKit.UIApplicationWillEnterForegroundNotification
 import platform.UIKit.UIViewController
 import platform.UIKit.UIWindow
@@ -99,6 +101,7 @@ class IosApp(
     private val storage = AppStorage()
     private val store = IosSessionStore(storage)
     private val display = Display(FileDisplayStore(storage.file("display")), themeSelectable = true)
+    private val lock = AppLock(FileDisplayStore(storage.file("lock")))
     private val api = PickleApi(baseUrl, platform = "ios")
     private val masterKeys = IosMasterKeyStore(storage)
     private val pendingKeys = IosPendingKeyStore(storage)
@@ -109,6 +112,7 @@ class IosApp(
         pendingKeys.pending = null
         pcStore.clear()
         outbox.save(emptyList())
+        lock.clear()
     }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val browser = LoginBrowser(baseUrl, ::keyWindow, appScheme.ifEmpty { null })
@@ -184,6 +188,8 @@ class IosApp(
             controller.chat.resume()
             if (controller.screen.value is Screen.Chat) keepVault()
         }
+        NSNotificationCenter.defaultCenter.addObserverForName(UIApplicationDidEnterBackgroundNotification, null, NSOperationQueue.mainQueue) { lock.leave() }
+        NSNotificationCenter.defaultCenter.addObserverForName(UIApplicationWillEnterForegroundNotification, null, NSOperationQueue.mainQueue) { lock.comeBack() }
         // 금고: 채팅에 들어온 때와 다시 앞으로 올 때마다 접근을 이어 간다(명세 03 §4).
         scope.launch { controller.screen.map { it is Screen.Chat }.distinctUntilChanged().collect { if (it) keepVault() } }
         scope.launch { controller.open(null, restored = false) }
@@ -200,7 +206,7 @@ class IosApp(
                 val focus = LocalFocusManager.current
                 Box(Modifier.pointerInput(focus) { detectTapGestures { focus.clearFocus() } }) {
                     TransferPasteHost {
-                        PickleRoot(controller, Notifier.None, vault = vault, contacts = contacts, calls = calls, pcs = pcs)
+                        PickleRoot(controller, Notifier.None, vault = vault, contacts = contacts, calls = calls, pcs = pcs, lock = lock)
                     }
                 }
             }
@@ -209,7 +215,7 @@ class IosApp(
 
     /** 개발용 앱 스킴 링크로 열렸을 때. */
     fun openUrl(url: String) {
-        scope.launch { controller.onLink(url) }
+        lock.afterUnlock { scope.launch { controller.onLink(url) } }
     }
 
     private fun keepVault() {

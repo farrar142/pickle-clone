@@ -15,6 +15,8 @@ import platform.UIKit.UIViewAutoresizingFlexibleWidth
 import platform.UIKit.systemBackgroundColor
 import platform.darwin.NSObjectProtocol
 
+internal actual val canBlockCapture: Boolean = false
+
 /** 아이폰은 캡처를 막을 수 없어, 앱 전환 화면에 찍히는 그림만 가린다(명세 13). */
 @Composable
 actual fun CaptureBlock() {

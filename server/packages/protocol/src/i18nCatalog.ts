@@ -1180,6 +1180,8 @@ export const CATALOG: ReadonlyArray<readonly [ko: string, en: string, ja: string
   ['주소록 열기', 'Open phonebook', 'アドレス帳を開く'],
   ['연결된 앱에서 바꿀 수 있어요.', 'You can change it in Connected apps.', '連携アプリで変更できます。'],
   ['연결된 앱 열기', 'Open connected apps', '連携アプリを開く'],
+  ['아직 바뀌지 않았어요. 보안 화면에서 켜고 끌 수 있어요.', 'Nothing has changed yet. You can turn it on or off on the security screen.', 'まだ変わっていません。セキュリティ画面でオン・オフできます。'],
+  ['보안 열기', 'Open security', 'セキュリティを開く'],
   ['“{0}” 검색을 했어요', 'Searched for “{0}”', '「{0}」を検索しました'],
   ['“{0}” 검색을 하지 못했어요', 'Couldn’t search for “{0}”', '「{0}」を検索できませんでした'],
   ['{0} 페이지를 읽었어요', 'Read a page on {0}', '{0}のページを読みました'],

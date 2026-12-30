@@ -3,8 +3,8 @@ import { APP_PLATFORMS, type AppPlatform } from '@pickle/protocol';
 import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, ne, sql } from 'drizzle-orm';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { appendEvent, connectFlows, connections, pendingActions, syncJobs, vaultKeys } from '@pickle/db';
-import { publishEnvelope, type Envelope } from '@pickle/events';
-import { availableProviders, GOOGLE_SCOPES, NAVER_FLOW, NAVER_SITE, naverEmail, unreadScopes, type ConnectionsResponse, type ConnectProvider, type GoogleStartResponse, type NaverFlowPayload, type WireConnection } from '@pickle/protocol';
+import { bumpShareVersion, publishEnvelope, type Envelope } from '@pickle/events';
+import { availableProviders, GOOGLE_SCOPES, NAVER_FLOW, NAVER_SITE, naverEmail, PEER_SHARES, unreadScopes, type ConnectionsResponse, type ConnectProvider, type GoogleStartResponse, type NaverFlowPayload, type WireConnection } from '@pickle/protocol';
 import { itemBindBytes, verifyVaultSignature } from '@pickle/vault';
 import type { AppContext } from '../app.js';
 import { appHref, browserPlatform } from '../appLinks.js';
@@ -76,6 +76,7 @@ export function registerConnectionRoutes(app: FastifyInstance, ctx: AppContext):
       status: row.status,
       granted: { mail: (row.granted as { mail?: boolean } | null)?.mail === true, calendar: (row.granted as { calendar?: boolean } | null)?.calendar === true },
       sync: sync ? { status: sync.status, done: sync.done, total: sync.total } : null,
+      peerShare: row.peerShare,
     };
   };
 
@@ -254,6 +255,7 @@ export function registerConnectionRoutes(app: FastifyInstance, ctx: AppContext):
     await db.transaction(async (tx) => {
       await tx.update(connections).set({ status: 'disconnecting', cursors: { disconnect: { at: new Date(now()).toISOString(), deleteMemories } } }).where(eq(connections.id, row.id));
       await tx.update(syncJobs).set({ status: 'cancelled', pendingIds: null }).where(and(eq(syncJobs.connectionId, row.id), inArray(syncJobs.status, ['queued', 'reading', 'stopped'])));
+      await bumpShareVersion(tx, userId);
     });
     await emit(userId, row.id);
     await ctx.connectQueue.add('disconnect', { kind: 'disconnect', userId, connectionId: row.id, deleteMemories }, { jobId: `disconnect-${row.id}` });
@@ -263,7 +265,10 @@ export function registerConnectionRoutes(app: FastifyInstance, ctx: AppContext):
   route('PATCH', '/v1/connections/:id', async (req, _reply, userId): Promise<WireConnection> => {
     if (!ctx.connect.enabled) throw notFound();
     const body = req.body;
-    if (!isObject(body) || !onlyKeys(body, ['mailOn', 'calendarOn']) || Object.values(body).some((v) => typeof v !== 'boolean')) throw invalid();
+    if (!isObject(body) || !onlyKeys(body, ['mailOn', 'calendarOn', 'peerShare'])) throw invalid();
+    const { peerShare: asked, ...switches } = body;
+    const peerShare = PEER_SHARES.find((p) => p === asked);
+    if ((asked !== undefined && !peerShare) || Object.values(switches).some((v) => typeof v !== 'boolean')) throw invalid();
     const row = await mine(userId, idOf(req));
     if (row.status === 'disconnecting') throw new ApiError(409, 'disconnecting', '끊는 중이에요.');
     const granted = row.granted as { mail?: boolean; calendar?: boolean } | null;
@@ -274,7 +279,11 @@ export function registerConnectionRoutes(app: FastifyInstance, ctx: AppContext):
     let cursors = sql`${connections.cursors}`;
     if (row.mailOn && !mailOn) cursors = sql`${cursors} #- '{watch,mail}'`;
     if (row.calendarOn && !calendarOn) cursors = sql`${cursors} #- '{watch,calendar}'`;
-    const [next] = await db.update(connections).set({ mailOn, calendarOn, cursors }).where(eq(connections.id, row.id)).returning();
+    const [next] = await db.transaction(async (tx) => {
+      // 좁히면 이미 만들던 상대에게 갈 말을 버린다(명세 18 §8).
+      if (peerShare === 'never' && row.peerShare !== 'never') await bumpShareVersion(tx, userId);
+      return tx.update(connections).set({ mailOn, calendarOn, cursors, ...(peerShare ? { peerShare } : {}) }).where(eq(connections.id, row.id)).returning();
+    });
     const stopped = row.mailOn && !mailOn
       ? await db.update(syncJobs).set({ status: 'cancelled', pendingIds: null }).where(and(eq(syncJobs.connectionId, row.id), inArray(syncJobs.status, ['queued', 'reading', 'stopped']))).returning({ id: syncJobs.id })
       : [];
