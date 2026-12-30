@@ -8,12 +8,16 @@ SWIFT_ACTIVE_COMPILATION_CONDITIONS = $(inherited) PICKLE_DEVICE_TEST
 // 홈 화면 위젯은 App ID(`.widget`)와 App Group 을 등록해야 서명되어 기본으로 뺀다. PICKLE_WIDGET=1 을 넘기면 넣는다.
 // 빼면 위젯 대상을 빌드·서명하지 않고(의존성과 임베드를 함께 뺀다) 앱에 App Group 권한도 넣지 않는다.
 // 무료 계정도 App Group 을 쓸 수 있지만 만들 수 있는 App ID 수에 제한이 있다.
-PICKLE_WIDGET = 0
-PICKLE_ENTITLEMENTS = $(PICKLE_ENTITLEMENTS_$(PICKLE_WIDGET))
+// `-xcconfig` 의 값은 명령줄 값보다 앞서므로 여기서는 PICKLE_WIDGET 에 직접 대입하지 않고 읽기만 한다.
+// 위젯을 뺄 때도 PICKLE_ENTITLEMENTS 는 빈 값이 아니라 빈 권한 파일을 가리킨다. 빈 덮어쓰기는 Xcode 의
+// 서명 준비 단계가 건너뛰고 대상의 값을 써서 App Group 이 든 프로파일을 요구한다.
+PICKLE_USE_WIDGET = $(PICKLE_WIDGET:default=0)
+PICKLE_ENTITLEMENTS = $(PICKLE_ENTITLEMENTS_$(PICKLE_USE_WIDGET))
+PICKLE_ENTITLEMENTS_0 = iosApp/DeviceTest.entitlements
 PICKLE_ENTITLEMENTS_1 = iosApp/AppGroup.entitlements
-PICKLE_APP_GROUP = $(PICKLE_APP_GROUP_$(PICKLE_WIDGET))
+PICKLE_APP_GROUP = $(PICKLE_APP_GROUP_$(PICKLE_USE_WIDGET))
 PICKLE_APP_GROUP_1 = group.$(PRODUCT_BUNDLE_IDENTIFIER)
-EXCLUDED_EXPLICIT_TARGET_DEPENDENCIES = $(PICKLE_NO_TARGET_$(PICKLE_WIDGET))
+EXCLUDED_EXPLICIT_TARGET_DEPENDENCIES = $(PICKLE_NO_TARGET_$(PICKLE_USE_WIDGET))
 PICKLE_NO_TARGET_0 = PickleWidget
-EXCLUDED_SOURCE_FILE_NAMES = $(PICKLE_NO_PRODUCT_$(PICKLE_WIDGET))
+EXCLUDED_SOURCE_FILE_NAMES = $(PICKLE_NO_PRODUCT_$(PICKLE_USE_WIDGET))
 PICKLE_NO_PRODUCT_0 = PickleWidget.appex
