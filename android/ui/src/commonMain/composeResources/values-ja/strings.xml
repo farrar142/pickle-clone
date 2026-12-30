@@ -940,7 +940,7 @@
     <string name="chat_older_failed">過去の会話を読み込めませんでした</string>
     <string name="chat_older_start">会話の始まり</string>
     <string name="chat_card_waiting">回答するカード</string>
-    <string name="chat_ask_needed">あなたの許可が必要です</string>
+    <string name="chat_ask_needed">許可待ち</string>
     <string name="chat_takeover_needed">直接操作してください</string>
     <string name="chat_typing">入力中</string>
     <string name="chat_pending">送信中</string>

@@ -89,7 +89,7 @@ fun EmailLoginScreen(
             PickleButton(stringResource(Res.string.email_login), { submit() }, Modifier.fillMaxWidth(), enabled = ready)
             if (!typing) {
                 if (onSignup != null) PickleButton(stringResource(Res.string.email_signup), onSignup, Modifier.fillMaxWidth(), ButtonKind.Outline, !busy)
-                buttons.forEach { b -> PickleButton(b.label, { onProvider(b.id) }, Modifier.fillMaxWidth(), ButtonKind.Outline, !busy) }
+                buttons.forEach { b -> PickleButton(providerLabel(b), { onProvider(b.id) }, Modifier.fillMaxWidth(), ButtonKind.Outline, !busy) }
                 PickleButton(stringResource(Res.string.email_back), onBack, Modifier.fillMaxWidth(), ButtonKind.Text, !busy)
             }
         },
