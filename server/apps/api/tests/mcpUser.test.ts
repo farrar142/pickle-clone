@@ -281,7 +281,7 @@ describe('OAuth 와 토큰', () => {
 describe('거절', () => {
   it('내부 주소는 연결하지 않고, 서버는 다섯 개까지다', async () => {
     const s = await newUser();
-    for (const url of ['https://10.0.0.1/mcp', `http://127.0.0.1:1/mcp`]) {
+    for (const url of ['https://169.254.169.254/mcp', `http://127.0.0.1:1/mcp`]) {
       const res = await press(s, await card(s, url));
       expect(res.json()).toMatchObject({ error: { code: url.startsWith('https') ? 'mcp_address_blocked' : 'mcp_unreachable' } });
     }
