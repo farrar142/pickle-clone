@@ -93,7 +93,7 @@ export async function finish(d: Desk, s: State): Promise<void> {
   if (s.gaveUp && d.receipts.length > 0) s.declined = false;
   // 번호 찾기가 전화 카드를 올리지 못했거나 답이 끝내지 못했다고 하면 「완료」가 아니다. 막혀 그만둔 작업에 문서가 남았으면 일부만 한 것이다.
   const noNumber = !!d.handoff?.phone && !(await phoneCardMade(d));
-  const unfinished = noNumber || saysUnfinished(answer);
+  const unfinished = !!s.noResult || noNumber || saysUnfinished(answer);
   const partial = readThenFailed || (s.fileWritten && (unfinished || (s.gaveUp && s.declined)));
   if (unfinished && d.receipts.length === 0) s.declined = true;
   if (partial) s.declined = true;

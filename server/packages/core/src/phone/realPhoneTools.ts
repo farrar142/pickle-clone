@@ -7,6 +7,7 @@ import {
   logErrorKind,
   PHONE_CALL,
   phoneCardKorean,
+  phonePurposeShown,
   phoneContentAllowed,
   phoneSourceAllowed,
   pickRouter,
@@ -594,7 +595,8 @@ export function realPhoneTools(opts: CallFeatureOptions) {
       return { call, ok: false, text: rejectionText(checked.bad), fallback: '전화를 준비하지 못했어요. 누구에게 어떤 용건인지 다시 말해 주세요.' };
     }
     const { number, previous, ...asked } = checked.call;
-    const userKorean = languageOf(ctx.said ?? ctx.userText) === 'ko';
+    const spokenIn = languageOf(ctx.said ?? ctx.userText);
+    const userKorean = spokenIn === 'ko';
     const values = await koreanWords(deps, ctx.userId, asked, userKorean);
     if (!values) return { call, ok: false, text: 'purpose·terms.items·disclose 는 통화에서 말하므로 한국어로 써서 다시 부른다. 사용자의 말로 쓴 용건은 purposeShown 에 넣는다.', fallback: '전화를 준비하지 못했어요. 누구에게 어떤 용건인지 다시 말해 주세요.' };
     if (values !== asked) {
@@ -605,6 +607,15 @@ export function realPhoneTools(opts: CallFeatureOptions) {
     }
     // 카드에 따로 보일 것은 다른 언어로 말한 사용자의 용건뿐이다.
     if (values.terms.shown && (values.terms.shown === values.purpose || userKorean)) delete values.terms.shown;
+    // 모델이 빠뜨렸으면 서버가 옮겨 채운다. 옮기지 못하면 한국어만 보인다.
+    if (!values.terms.shown && (spokenIn === 'en' || spokenIn === 'ja')) {
+      try {
+        const shown = line(await phonePurposeShown(pickRouter(deps.router, ctx.userId).router, values.purpose, spokenIn), LIMITS.purpose);
+        if (foreignAnswer(shown)) values.terms = { ...values.terms, shown };
+      } catch (e) {
+        logErrorKind('phone_card_unshown', { userId: ctx.userId }, e);
+      }
+    }
     // 적어 준 번호가 연락처보다 앞선다.
     const input = call.input as { phonebookId?: unknown; numberIndex?: unknown };
     let picked: PickedNumber | null = null;

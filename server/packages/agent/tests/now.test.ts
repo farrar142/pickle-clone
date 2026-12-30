@@ -1,5 +1,5 @@
 import { MockLanguageModelV4 } from 'ai/test';
-import { internalMarkGate, onlyNowSentence, withoutInternalMarks } from '../src/internalMarks.js';
+import { internalMarkGate, noResultAnswer, onlyNowSentence, withoutInternalMarks } from '../src/internalMarks.js';
 import { scheduleToolSet } from '../src/schedule.js';
 import { claimsCard, claimsChange } from '../src/cardClaim.js';
 import { describe, expect, it } from 'vitest';
@@ -133,5 +133,39 @@ describe('onlyNowSentence', () => {
     expect(onlyNowSentence('現在の時刻は15:20です。', '3万ウォン以下のライトの価格を比較して')).toBe(true);
     expect(onlyNowSentence('It’s currently 3:20 PM.'.replace('’', "'"), 'Compare desk lamps')).toBe(true);
     expect(onlyNowSentence('現在の時刻は15:20です。', '今何時ですか')).toBe(false);
+  });
+});
+
+describe('결과 없이 끝난 답', () => {
+  const now = new Date('2026-12-30T03:00:00Z');
+  const said = 'Compare desk lamp prices under 30,000 won';
+  it.each([
+    'Thanks, I have today as Wednesday, December 30, 2026. What would you like me to do next?',
+    'Got it, today is December 30. How can I help?',
+    '今日は12月30日（水）ですね。次は何をしましょうか？',
+    '오늘은 12월 30일이네요. 무엇을 도와드릴까요?',
+    'What would you like me to do next?',
+  ])('%s', (text) => expect(noResultAnswer(text, said, now)).toBe(true));
+  it.each([
+    'As of December 30, the cheapest lamp is 19,000 won. Anything else?',
+    'Today is December 30 and the store is closed. What would you like me to do next?',
+    'Which city do you mean?',
+    'I saved the comparison to lamps.md.',
+  ])('%s 는 답이다', (text) => expect(noResultAnswer(text, said, now)).toBe(false));
+  it('날짜를 물었으면 날짜가 답이다', () => expect(noResultAnswer('Today is December 30.', 'What day is it today?', now)).toBe(false));
+});
+
+describe('답 앞의 표식', () => {
+  it.each([
+    ['[ボリューム] 価格を調べます。', '価格を調べます。'],
+    ['[Task]\nI’ll compare the prices.', 'I’ll compare the prices.'],
+  ])('%s', (text, want) => expect(withoutInternalMarks(text, 'デスクライトを比較して', false)).toBe(want));
+  it.each(['[1] 첫 번째 출처입니다.', '[가격표](https://example.com/a) 를 보세요.', '램프 [3000K] 입니다.'])('%s 는 그대로다', (text) => expect(withoutInternalMarks(text, '램프', false)).toBe(text));
+  it('흘려 내는 글에서도 뗀다', () => {
+    let out = '';
+    const gate = internalMarkGate('比較して', (c) => (out += c));
+    for (const c of ['[ボリュ', 'ーム] ', '調べます。']) gate.push(c);
+    gate.end();
+    expect(out).toBe('調べます。');
   });
 });

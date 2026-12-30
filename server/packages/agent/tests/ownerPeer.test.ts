@@ -10,6 +10,9 @@ describe('받는 사람 자리', () => {
     expect(namesRecipient(text, '민수')).toBe(false);
   });
 
+  it.each(['佐藤さんに土曜日空いてるか聞いて', '佐藤に聞いて', '佐藤くんと相談して'])('일본어로 부른 별명: %s', (text) => expect(namesRecipient(text, '佐藤')).toBe(true));
+  it('일본어에서도 다른 말의 일부는 아니다', () => expect(namesRecipient('佐藤の家の近くの店', '佐藤')).toBe(false));
+
   it('별명의 정규식 글자는 글자 그대로다', () => {
     expect(namesRecipient('a(1)한테 물어봐', 'a(1)')).toBe(true);
     expect(namesRecipient('a1한테 물어봐', 'a(1)')).toBe(false);

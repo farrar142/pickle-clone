@@ -7,6 +7,7 @@ import { recordingFetch, type ModelCallLimits } from './modelCall.js';
 import type { ProviderFactory } from './providers.js';
 import { userList } from './userList.js';
 import type { ModelRole } from './router.js';
+import { isNowLine } from './now.js';
 
 /**
  * 우리 기계의 Ollama. 자체 API(`/api/chat`)를 쓴다: OpenAI·Anthropic 호환 주소는 문맥 길이(`num_ctx`)를 정할 수 없고
@@ -89,8 +90,22 @@ function toolText(output: NonNullable<LoosePart['output']>): string {
 }
 
 /** 앞선 메시지의 모양은 뒤에 무엇이 붙어도 같아야 Ollama 가 앞부분 캐시를 살린다. */
+/**
+ * 「[지금]」 줄이 따로 된 사용자 메시지로 가면 작은 모델의 채팅 틀은 그것을 마지막 말로 읽고 거기에 답한다.
+ * 앞의 사용자 말 머리에 붙여, 말의 끝에는 사용자가 맡긴 것이 오게 한다.
+ */
+function nowWithSaid(messages: OllamaMessage[]): OllamaMessage[] {
+  const kept: OllamaMessage[] = [];
+  for (const m of messages) {
+    const at = m.role === 'user' && isNowLine(m.content) ? kept.findLastIndex((k) => k.role === 'user' && !k.images) : -1;
+    if (at < 0) kept.push(m);
+    else kept[at] = { ...kept[at]!, content: `${m.content}\n${kept[at]!.content}` };
+  }
+  return kept;
+}
+
 function toMessages(prompt: Options['prompt']): OllamaMessage[] {
-  return prompt.flatMap((m): OllamaMessage[] => {
+  return nowWithSaid(prompt.flatMap((m): OllamaMessage[] => {
     if (m.role === 'system') return [{ role: 'system', content: m.content }];
     const parts = m.content as unknown as LoosePart[];
     if (m.role === 'user') {
@@ -110,7 +125,7 @@ function toMessages(prompt: Options['prompt']): OllamaMessage[] {
       // 도구 메시지의 그림을 읽지 않는 채팅 틀이 있어 사용자 메시지로 붙인다.
       ...(images.length > 0 ? [{ role: 'user' as const, content: '(위 도구 결과에 붙은 화면 사진)', images }] : []),
     ];
-  });
+  }));
 }
 
 function requestBody(model: string, numCtx: number, o: Options) {

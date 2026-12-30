@@ -533,6 +533,21 @@ describe('끝내지 못한 일', () => {
     return { userId, row: await taskRow(taskId), card: (await cardState(taskId)).state };
   };
 
+  it('날짜 줄에 대답하거나 다음 할 일만 묻는 답은 다시 묻고, 또 그러면 「하지 못했어요」', async () => {
+    const chatter = 'Thanks, I have today’s date. What would you like me to do next?';
+    const userId = await readyUser();
+    const { taskId } = await seedTask(userId);
+    let calls = 0;
+    handler = () => textReply(++calls === 1 ? chatter : '값은 19,000원이에요.');
+    await run(taskId);
+    expect((await taskRow(taskId)).errorCode).toBeNull();
+    expect(calls).toBe(2);
+
+    const again = await answered(chatter);
+    expect(again.card).toMatchObject({ status: 'succeeded', declined: true, unable: true });
+    expect(again.row).toMatchObject({ errorCode: 'unable' });
+  });
+
   it('답이 끝내지 못했다고 하면 문서가 없으면 「하지 못했어요」, 있으면 「일부만 끝냈어요」', async () => {
     const none = await answered('조사가 아직 끝나지 않았어요. 조금 더 걸려요.');
     expect(none.card).toMatchObject({ status: 'succeeded', declined: true, unable: true });

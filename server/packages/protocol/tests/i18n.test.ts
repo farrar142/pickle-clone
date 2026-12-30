@@ -71,6 +71,17 @@ describe('영어·일본어에서 남던 글', () => {
     expect(localizeDeep('en', { title: '맛집 조사' }, true).title).toBe('맛집 조사');
   });
 
+  it('전화 결과의 조건 줄은 확인 카드와 같은 날짜·이름 꼴이다', () => {
+    const text = '바른치과 · 예약했다고 답했어요\n1월 2일 (토) 오후 6시 · 2명 · 점검 이름으로';
+    expect(localize('en', text).split('\n')[1]).toBe('Sat, Jan 2, 6:00 PM · 2 people · Under the name 점검');
+    expect(localize('ja', text).split('\n')[1]).toBe('1月2日（土） 午後6時 · 2名 · 점검の名前で');
+  });
+
+  it('실시간으로 더하는 단계의 글도 옮긴다', () => {
+    const step = { seq: 1, tool: 'browser_screenshot', label: '화면을 찍었어요' };
+    expect(localizeOp('en', { op: 'add', path: '/steps/-', value: step }).value).toEqual({ ...step, label: expect.not.stringMatching(/[가-힣]/) });
+  });
+
   it('방금 쓴 말의 언어를 안다', () => {
     expect(['What can you do?', '3万ウォン以下のライトを比較して', '「안녕하세요」 means what?', '서준이에게 전화해 줘', '02-123-4567'].map(languageOf)).toEqual(['en', 'ja', 'en', 'ko', null]);
   });

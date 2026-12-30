@@ -69,7 +69,7 @@ export interface PhoneCardSource {
 }
 
 /** 카드의 날짜는 요일까지 적는다. 다른 언어 화면은 이 꼴에서 옮긴다. */
-function cardWhen(date?: string, time?: string): string {
+export function cardWhen(date?: string, time?: string): string {
   const text = phoneWhen(date, time);
   if (!date) return text;
   const day = phoneWhen(date);
