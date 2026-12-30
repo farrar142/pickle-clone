@@ -132,10 +132,11 @@ services:
       retries: 15
 
   # 밖에 여는 것은 음성(RTP)뿐이다.
-  # livekit-sip 은 INVITE 를 거절한 까닭(info)까지 내고, 오류가 아닌 줄은 그 까닭만 남긴다. 번호는 지워 낸다.
+  # livekit-sip 은 INVITE 를 거절한 까닭과 응답 없이 끝난 요청(info)까지 내고, 오류가 아닌 줄은 그 까닭만 남긴다. 번호는 지워 낸다.
+  # 이미지는 deploy/livekit-sip(원본 v1.30.0 + livekit/sip#950 수정). 태그는 scripts/ci/sip_image.sh 가 정한다.
   livekit-sip:
     profiles: [sip]
-    image: mirror.gcr.io/livekit/sip:v1.30.0@sha256:ef2433f46269281faba544e7d32a1ac48e0384781a0ae413ab12fd4b5504e423
+    image: ghcr.io/farrar142/pickle-clone:sip-f22a18687dcb4c69
     environment:
       PHONE_SIP_LIVEKIT_API_KEY: ${PHONE_SIP_LIVEKIT_API_KEY:-}
       PHONE_SIP_LIVEKIT_API_SECRET: ${PHONE_SIP_LIVEKIT_API_SECRET:-}
@@ -163,7 +164,7 @@ services:
         "
         # 로그에 상대 번호가 섞인다. 사용자 이름 칸과 sip:·tel: 주소의 사용자 부분은 길이와 상관없이,
         # 그 밖의 긴 숫자는 하이픈·공백이 끼어도 지운다.
-        exec livekit-sip > >(sed -u -E '/\t(DEBUG|INFO|WARN)\t/{/ejecting|Inbound call closed|invalid invite|Authentication failed/!d}; s/"(fromUser|toUser|user|transferTo)": *"[^"]*"/"\1": "***"/g; s/(sips?:)[^@" >]*@/\1***@/g; s/tel:[+0-9().-]+/tel:***/g; s/[+]?[0-9]([ ()-]{0,2}[0-9]){7,}/***/g') 2>&1
+        exec livekit-sip > >(sed -u -E '/\t(DEBUG|INFO|WARN)\t/{/ejecting|Inbound call closed|invalid invite|Authentication failed|transaction failed/!d}; s/"(fromUser|toUser|user|transferTo)": *"[^"]*"/"\1": "***"/g; s/(sips?:)[^@" >]*@/\1***@/g; s/tel:[+0-9().-]+/tel:***/g; s/[+]?[0-9]([ ()-]{0,2}[0-9]){7,}/***/g') 2>&1
     depends_on:
       livekit-redis:
         condition: service_healthy

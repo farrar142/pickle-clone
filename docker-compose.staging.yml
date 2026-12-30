@@ -306,7 +306,7 @@ services:
     networks: [fake-phone]
 
   livekit-sip:
-    image: mirror.gcr.io/livekit/sip:v1.30.0@sha256:ef2433f46269281faba544e7d32a1ac48e0384781a0ae413ab12fd4b5504e423
+    image: ghcr.io/farrar142/pickle-clone:sip-f22a18687dcb4c69
     profiles: !reset []
     ports: !reset []
     environment:

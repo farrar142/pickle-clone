@@ -262,6 +262,8 @@ flowchart LR
 
 `.env` 의 `PHONE_LINE` 이 `sip` 이면 `deploy.sh` 가 `sip` 프로필의 `livekit-redis`·`livekit-sip` 를 함께 올린다. 통화([켜기 전](#켜기-전-2))가 켜져 있어야 한다. 걸어 온 전화는 받지 않는다.
 
+`livekit-sip` 는 TLS 발신에서 응답을 놓치는 것([livekit/sip#950](https://github.com/livekit/sip/issues/950))을 고친 버전(`deploy/livekit-sip`)을 쓴다. 수정이 든 정식 버전이 나오면 두 compose 의 `image` 를 `mirror.gcr.io/livekit/sip:<버전>`(다이제스트 고정)으로 되돌리고 `deploy/livekit-sip` 와 이미지 잡을 지운다.
+
 #### 업체 콘솔
 
 [한국AI통신](https://koreaaitel.com/docs/sip-trunk)에서 070 번호를 받는다.

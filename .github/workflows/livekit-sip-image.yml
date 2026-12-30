@@ -1,0 +1,27 @@
+# livekit-sip 이미지(deploy/livekit-sip)가 배포 대상 arm64 에서 지어지고 원본 시험이 통과하는지 PR 에서 본다. 올리지 않는다.
+# amd64 는 pr-check 의 SIP e2e 가 짓고 쓴다.
+name: livekit-sip-image
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - deploy/livekit-sip/**
+      - .github/workflows/livekit-sip-image.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: livekit-sip-image-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - run: docker build deploy/livekit-sip

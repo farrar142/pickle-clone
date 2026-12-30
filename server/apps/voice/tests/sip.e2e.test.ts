@@ -5,10 +5,10 @@ import { createInterface } from 'node:readline';
 import { setTimeout as delay } from 'node:timers/promises';
 import { eq } from 'drizzle-orm';
 import { SipClient } from 'livekit-server-sdk';
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { calls, phoneBlocks, phoneCalls, phoneUsage } from '@pickle/db';
 import { loadPhoneSettings, type PhoneSipSettings } from '@pickle/protocol';
-import { type DialRequest, type DialResult, type RoomSession, type SipLine } from '@pickle/voice';
+import { type DialRequest, type RoomSession, type SipLine } from '@pickle/voice';
 import { StubSpeechToText, StubTextToSpeech } from '@pickle/voice/testing';
 import { PhraseCache, runCall, type AgentDeps } from '../src/agent.js';
 import { createLiveKitTransport } from '../src/livekit.js';
@@ -125,7 +125,6 @@ describe.skipIf(!url)('SIP e2e(가짜 상대)', () => {
   let lines: ReturnType<typeof createSipLines>;
   const rooms: Array<{ name: string; session: RoomSession }> = [];
   let fake: Logs;
-  const participants = vi.spyOn(SipClient.prototype, 'createSipParticipant');
 
   beforeAll(async () => {
     transport = createLiveKitTransport(livekit);
@@ -135,7 +134,6 @@ describe.skipIf(!url)('SIP e2e(가짜 상대)', () => {
   });
 
   afterAll(async () => {
-    participants.mockRestore();
     fake?.close();
     for (const { name, session } of rooms) {
       await session.leave().catch(() => {});
@@ -163,21 +161,6 @@ describe.skipIf(!url)('SIP e2e(가짜 상대)', () => {
     };
     const dial = (signal = new AbortController().signal) => line.dial(request, signal);
     return { session, line, dial, heard, left };
-  }
-
-  /**
-   * 거절을 보는 발신. livekit-sip v1.30.0 은 가끔 최종 응답을 놓쳐 `network` 가 된다(livekit/sip#950). 그때만 한 번 더 건다.
-   * 고친 판의 이미지로 올리면 지운다.
-   */
-  async function refused(number: string, options?: Parameters<typeof call>[1]): Promise<DialResult> {
-    const dial = async () => (await call(number, options)).dial();
-    const first = await dial();
-    if (first.kind !== 'failed' || first.reason !== 'network') return first;
-    const at = participants.mock.calls.findLastIndex((args) => args[1] === number);
-    const error: unknown = await participants.mock.results[at]?.value.then(() => null, (e: unknown) => e);
-    const text = error instanceof Error ? `${error.name}: ${error.message}` : String(error);
-    console.warn(`SIP 다시 걸기: ${text.replace(/sips?:\S+|\+?\d{7,}/g, '…')}`);
-    return dial();
   }
 
   /** 상대가 방에서 사라질 때까지. 나간 사건은 지우기 요청의 응답보다 늦게 올 수 있다. */
@@ -317,7 +300,8 @@ describe.skipIf(!url)('SIP e2e(가짜 상대)', () => {
   }, 90_000);
 
   it('거절·없는 번호·업체 오류를 나눈다', async () => {
-    expect(await Promise.all([NUMBER.busy, NUMBER.decline, NUMBER.unknown, NUMBER.unavailable].map((number) => refused(number)))).toEqual([
+    const dial = async (number: string) => (await call(number)).dial();
+    expect(await Promise.all([NUMBER.busy, NUMBER.decline, NUMBER.unknown, NUMBER.unavailable].map(dial))).toEqual([
       { kind: 'declined' },
       { kind: 'declined' },
       { kind: 'failed', reason: 'unknown_number' },
@@ -354,7 +338,8 @@ describe.skipIf(!url)('SIP e2e(가짜 상대)', () => {
   it('암호가 틀리면 auth 다', async () => {
     const wrong = createSipLines(livekit, { ...sip, password: 'wrong' });
     try {
-      expect(await refused(NUMBER.greeting, { line: wrong.line })).toEqual({ kind: 'failed', reason: 'auth' });
+      const c = await call(NUMBER.greeting, { line: wrong.line });
+      expect(await c.dial()).toEqual({ kind: 'failed', reason: 'auth' });
     } finally {
       // 트렁크는 하나라 다음 실행을 위해 되돌린다.
       await createSipLines(livekit, sip).trunk();

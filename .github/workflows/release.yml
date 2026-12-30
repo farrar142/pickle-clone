@@ -570,11 +570,76 @@ jobs:
           provenance: false
           cache-to: type=registry,ref=ghcr.io/${{ github.repository }}:buildcache-carrier-arm64,mode=max,compression=zstd
 
+  # livekit-sip(deploy/livekit-sip). 태그가 입력의 해시라(scripts/ci/sip_image.sh) 이미 있으면 짓지 않는다. 운영은 arm64, CI 는 amd64 를 쓴다.
+  sip-image-build:
+    if: github.repository == 'farrar142/pickle-clone'
+    strategy:
+      matrix:
+        include:
+          - { arch: amd64, runner: ubuntu-latest }
+          - { arch: arm64, runner: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      # 조회가 그 밖의 까닭으로 실패하면 멈춘다. 있는 태그를 다시 올리면 배포 때 livekit-sip 이 다시 만들어진다.
+      - id: image
+        run: |
+          image=$(bash scripts/ci/sip_image.sh)
+          found=true
+          if ! error=$(docker buildx imagetools inspect "$image" 2>&1 >/dev/null); then
+            grep -qiE 'not found|manifest unknown' <<<"$error" || { echo "$error" >&2; exit 1; }
+            found=false
+          fi
+          echo "$image found=$found"
+          printf 'ref=%s\nfound=%s\n' "$image" "$found" >>"$GITHUB_OUTPUT"
+      - if: steps.image.outputs.found == 'false'
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
+        with:
+          context: deploy/livekit-sip
+          platforms: linux/${{ matrix.arch }}
+          push: true
+          provenance: false
+          tags: ${{ steps.image.outputs.ref }}-${{ matrix.arch }}
+
+  # 두 아키텍처를 compose 가 쓰는 태그 하나로 묶는다.
+  sip-image:
+    needs: sip-image-build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - run: |
+          image=$(bash scripts/ci/sip_image.sh)
+          docker buildx imagetools inspect "$image" >/dev/null 2>&1 || docker buildx imagetools create -t "$image" "$image-amd64" "$image-arm64"
+
   promote:
-    needs: [reuse, check, image, bridge-image, voice-image, extractor-image]
+    needs: [reuse, check, image, bridge-image, voice-image, extractor-image, sip-image]
     # 검사·이미지 안에서 건너뛴 잡이 있어도 승격이 같이 건너뛰어지지 않게 결과를 직접 본다.
     if: >-
-      ${{ !cancelled() && needs.image.result == 'success' && needs.bridge-image.result == 'success' && needs.voice-image.result == 'success' && needs.extractor-image.result == 'success' &&
+      ${{ !cancelled() && needs.image.result == 'success' && needs.bridge-image.result == 'success' && needs.voice-image.result == 'success' && needs.extractor-image.result == 'success' && needs.sip-image.result == 'success' &&
       (needs.check.result == 'success' || (needs.check.result == 'skipped' && needs.reuse.outputs.check == 'false')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
