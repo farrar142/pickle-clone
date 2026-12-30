@@ -7,6 +7,7 @@ import { loadCallSettings } from '@pickle/protocol';
 import { StubVoiceGateway } from '@pickle/voice/testing';
 import { loadTaskTools, type FeatureDeps, type Features } from '@pickle/core/base/feature.js';
 import { mentionedIn, searchPhonebook } from '@pickle/core/base/phonebook.js';
+import { pickRecipient, type Person } from '@pickle/core/base/recipients.js';
 import { NUMBERS_CARD_TEXT, phonebookFeature } from '@pickle/core/base/phonebookFeature.js';
 import { runScreenTools } from '@pickle/core/chat/screen.js';
 import { createTurnRunner } from '@pickle/core/chat/turn.js';
@@ -101,6 +102,39 @@ it('호칭과 조사를 떼고 부분 일치로 찾는다. 「김씨」는 첫 �
   expect(ids('하이한테')).toEqual(['4']);
   expect(said('서준이한테 전화해 줘')).toEqual(['0', '1']);
   expect(said('영이한테 전화해 줘')).toEqual(['2']);
+});
+
+const PEOPLE: Person[] = ['John', 'John Smith', 'Mary', '田中', '佐藤', 'Ann Lee', 'Ann Lee', 'Mom'].map((name, i) => ({ contactId: `c${i}`, called: [name], label: name }));
+/** 말에 부른 이름만으로(`find_phonebook` 없이) 통과하는 사람들. */
+const direct = (said: string) => PEOPLE.filter((p) => pickRecipient(PEOPLE, { contactId: p.contactId!, said: [said], sought: [] }).ok).map((p) => p.contactId);
+
+it.each([
+  ["Tell John I'm late", ['c0']],
+  ["Tell John Smith I'm late", ['c1']],
+  ["Can you ask Mom's Pickle if she had dinner?", ['c7']],
+  ['Please let Mary know', ['c2']],
+  ['Tell John that Mary is late', ['c0']],
+  ['Ask Bob about Mary', []],
+  ["Tell John's mom I'm late", []],
+  ['Tell John Brown I am late', []],
+  ["Tell Ann Lee I'm late", []],
+  ["I saw Mary. What's for dinner?", []],
+  ['田中さんに遅れると伝えて', ['c3']],
+  ['佐藤のピクルに聞いて', ['c4']],
+  ['佐藤さんに田中さんが遅れると伝えて', ['c4']],
+  ['鈴木に田中さんが来ると伝えて', []],
+  ['田中さんの家の近くの店を教えて', []],
+])('영어·일본어의 받는 사람 자리: %s', (said, expected) => expect(direct(said)).toEqual(expected));
+
+it.each([
+  ["Tell Manager Kim I'm late", 'Kim', true],
+  ['Please send this to Kim', 'Kim', true],
+  ['Tell Bob that Kim is late', 'Kim', false],
+  ['Tell Bob Kim is late', 'Kim', false],
+  ['鈴木にキムが遅れると伝えて', 'キム', false],
+])('find_phonebook 뒤에도 말의 내용에만 나온 이름으로는 보내지 않는다: %s', (said, name, ok) => {
+  const people: Person[] = [{ contactId: 'k', called: [name], label: name }];
+  expect(pickRecipient(people, { contactId: 'k', said: [said], sought: [name] }).ok).toBe(ok);
 });
 
 describe('채팅', () => {
@@ -488,7 +522,8 @@ describe('번호 인증을 켠 서버: 말 전하기의 받는 사람(명세 17 
     await tell(userId, "Tell John I'm late", find('John'), talk(tanaka, "I'm late"), textReply('?'));
     expect(await sent(userId)).toEqual([]);
     await tell(userId, "Tell John I'm late", find('John'), talk(john, "I'm late"), textReply('ok'));
-    await tell(userId, '田中さんに遅れると伝えて', find('田中さん'), talk(tanaka, '遅れる'), textReply('はい'));
+    // 연락처 이름을 그대로 부르면 찾지 않고 바로 통과한다.
+    await tell(userId, '田中太郎さんに遅れると伝えて', talk(tanaka, '遅れる'), textReply('はい'));
     expect((await sent(userId)).sort()).toEqual([john, tanaka].sort());
   });
 

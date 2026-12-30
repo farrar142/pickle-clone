@@ -1,5 +1,6 @@
 // 피클 연락처와 번호 연락처를 사람 단위로 모아 말 전하기의 받는 사람을 가린다(명세 17 §7). 번호 인증을 켠 서버만 쓴다.
 import { eq } from 'drizzle-orm';
+import { JA_HONORIFICS, PARTICLES } from '@pickle/agent';
 import { verifiedPhones, type Db } from '@pickle/db';
 import { contactNames, safeName, samePersonKey, type PhonebookPerson } from '@pickle/events';
 import { HONORIFIC, isKorean, loadPhonebook, phonebookByIds, searchPhonebook } from './phonebook.js';
@@ -37,13 +38,23 @@ export function searchPeople(people: readonly Person[], query: string): Person[]
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const WORD = '[가-힣A-Za-z0-9]';
 const TITLE = HONORIFIC.source.replace(/\$$/, '');
-/** 받는 사람 자리: 이름 뒤에 호칭과 「피클」이 올 수 있고 조사·존칭이 붙는다. */
-const AFTER = `(?=(?:\\s?${TITLE})?(?:\\s?피클)?(?:한테|에게|께|랑|이랑|이한테|님|씨))`;
-const PICKLE_CALLED = /피클\s?(?:한테|에게|께)/;
+/** 일본어에서 이름 뒤에 이것이 오면 말의 내용에 나온 사람이다(「田中さんが」「田中の家」). */
+const JA_CONTENT = `${JA_HONORIFICS}?(?:が|は|も|を|の(?!ピクル))`;
+/** 받는 사람 자리(한국어·일본어): 이름 뒤에 호칭과 「피클」이 올 수 있고 조사·존칭이 붙는다. */
+const AFTER = `(?!${JA_CONTENT})(?=(?:\\s?${TITLE})?(?:\\s?피클|のピクル)?${PARTICLES})`;
+const PICKLE_CALLED = /피클\s?(?:한테|에게|께)|['’]s\s+Pickle\b|のピクル/i;
+/** 영어에서 받는 사람 자리를 여는 말. 말이나 문장의 처음에 있어야 한다. */
+const EN_ASK = "(?:^|[.!?]\\s)\\s*(?:(?:please|can you|could you|hey),?\\s+)*(?:tell|ask|message|ping|remind|notify|let)\\s+";
+/** 이름이 여기서 끝났다고 볼 수 있는 것. 그 밖의 낱말이 오면 다른 이름(「John Brown」)일 수 있어 가리지 않는다. */
+const EN_END = "(?=\\s*(?:$|[.,!?:;])|(?:['’]s)?\\s+Pickle\\b|\\s+(?:I|that|to|if|whether|about|the|my|our|we|he|she|they|it|when|where|what|how|why|know|hi|hello|thanks|happy|not)\\b)";
 
 function spans(text: string, form: string): Array<[number, number]> {
-  if (text.trim().replace(/[.!?~]+$/, '') === form) return [[0, text.length]];
-  return [...text.matchAll(new RegExp(`(?<!${WORD})${escape(form)}${AFTER}`, 'gu'))].map((m) => [m.index, m.index + form.length]);
+  if (text.trim().replace(/[.!?~。！？]+$/, '') === form) return [[0, text.length]];
+  const at = (pattern: string, flags: string) => [...text.matchAll(new RegExp(pattern, flags))].map((m): [number, number] => {
+    const start = m.index + m[0].length - form.length;
+    return [start, start + form.length];
+  });
+  return [...at(`(?<!${WORD})${escape(form)}${AFTER}`, 'gu'), ...at(`${EN_ASK}${escape(form)}${EN_END}`, 'giu')];
 }
 
 /** 말에 이름이 받는 사람 자리로 적힌 사람들. 더 긴 이름 안에만 있는 것(「민수 엄마」의 「엄마」)은 뺀다. */
@@ -57,15 +68,23 @@ function namedIn(people: readonly Person[], text: string): Person[] {
   return hits.filter((h) => h.at.some((s) => !inside(s))).map((h) => h.p);
 }
 
-/** `find_phonebook` 에 준 이름이 말에 그대로 있을 때 그 이름에 맞는 사람들. 한국어 말은 받는 사람 자리여야 한다. */
+/**
+ * 한국어가 아닌 말에 [name] 이 받는 사람으로 적혔을 수 있는가. 「Tell …」로 시작하면 바로 뒤(호칭 하나까지)여야 하고,
+ * 일본어에서는 내용의 사람으로 적힌 것을 뺀다. 그 밖의 말은 자리를 가리지 못해 이름이 있으면 된다.
+ */
+function mentionedAsRecipient(text: string, name: string): boolean {
+  const word = `(?<![A-Za-z0-9])${escape(name)}(?![A-Za-z0-9])`;
+  if (new RegExp(EN_ASK, 'iu').test(text)) return new RegExp(`${EN_ASK}(?:(?:my|the|manager|mr\\.?|ms\\.?|mrs\\.?|dr\\.?)\\s+)?${word}`, 'iu').test(text);
+  return new RegExp(`${word}(?!${JA_CONTENT})`, 'iu').test(text);
+}
+
+/** `find_phonebook` 에 준 이름이 말의 받는 사람 자리에 있을 때 그 이름에 맞는 사람들. */
 function soughtIn(people: readonly Person[], sought: readonly string[], text: string): Person[] {
   const found = new Set<Person>();
   for (const query of sought) {
     const core = query.trim().replace(/(?:이한테|한테|에게|께)$/, '').replace(/\s?피클$/, '');
     if (!core) continue;
-    const there = isKorean(text)
-      ? spans(text, core).length > 0
-      : [...core].length > 1 && new RegExp(`(?<![A-Za-z0-9])${escape(core)}(?![A-Za-z0-9])`, 'iu').test(text);
+    const there = isKorean(text) ? spans(text, core).length > 0 : [...core].length > 1 && mentionedAsRecipient(text, core);
     if (there) for (const p of searchPeople(people, core)) found.add(p);
   }
   return [...found];
