@@ -117,4 +117,29 @@ describe('rewind_conversation', () => {
     for (const quote of ['점심', '저녁']) await say(userId, `${quote} 얘기부터 대화 지워 줘`, {}, call(quote), '어느 말부터 지울까요?');
     expect(await screenCards(userId)).toEqual([]);
   });
+
+  it('그대로 맞는 말이 없으면 낱말이 겹치는 내 말 하나를 고르고, 지금 부탁한 말은 뺀다', async () => {
+    const userId = await newUser();
+    const lunch = await post(userId, 'user', '내일 점심 뭐 먹을지 세 가지만 추천해 줘');
+    await post(userId, 'pickle', '국수, 비빔밥, 김밥', { clientId: `turn:${lunch.id}` });
+    await say(userId, '아까 점심 얘기부터 지워 줘', {}, call('아까 점심 얘기'), '');
+    expect((await screenCards(userId)).map((c) => (c.state as { query: string }).query)).toEqual([lunch.id]);
+  });
+
+  it.each(['마지막 부탁', '방금 말'])('「%s」은 바로 앞의 내 말이다', async (quote) => {
+    const userId = await newUser();
+    await post(userId, 'user', '점심 뭐 먹지');
+    const last = await post(userId, 'user', '서울 날씨 알려 줘');
+    await say(userId, `${quote}부터 지워 줘`, {}, call(quote), '');
+    expect((await screenCards(userId)).map((c) => (c.state as { query: string }).query)).toEqual([last.id]);
+  });
+
+  it('여럿이면 후보의 앞부분을 도구 결과로 돌려준다', async () => {
+    const userId = await newUser();
+    await post(userId, 'user', '점심 뭐 먹지');
+    await post(userId, 'user', '점심 값 얼마야');
+    await say(userId, '아까 점심 얘기부터 지워 줘', {}, call('점심 얘기'), '어느 말부터 지울까요?');
+    expect(scripted.seen[1]!.json).toContain('1) 「점심 값 얼마야」 2) 「점심 뭐 먹지」');
+    expect(await screenCards(userId)).toEqual([]);
+  });
 });
