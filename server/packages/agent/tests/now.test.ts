@@ -49,6 +49,22 @@ describe('내부 표시', () => {
     expect(withoutInternalMarks('[지금] 은 제목이에요.', '「[지금]」 이라고 적어 줘', false)).toBe('[지금] 은 제목이에요.');
   });
 
+  it('「[기록 없음]」처럼 흉내 낸 줄 머리 표시는 표시만 뗀다', () => {
+    for (const [text, want] of [
+      ['[기록 없음] 취소할 일이 없어요.', '취소할 일이 없어요.'],
+      ['[기록 없음]\n취소할 일이 없어요.', '취소할 일이 없어요.'],
+      ['알겠어요.\n**[기록 없음]** 취소할 일이 없어요.', '알겠어요.\n취소할 일이 없어요.'],
+    ] as const) {
+      expect(withoutInternalMarks(text, '취소해', false)).toBe(want);
+      expect(stream('취소해', text)).toBe(want);
+    }
+    for (const text of ['| 할 일 | [ ] |\n[x] 완료', '표 안의 [기록 없음] 칸', '[기록 보관함](https://example.com)']) {
+      expect(withoutInternalMarks(text, '보여 줘', false)).toBe(text);
+      expect(stream('보여 줘', text)).toBe(text);
+    }
+    expect(withoutInternalMarks('[기록 없음] 이라고 적었어요.', '「[기록 없음]」이라고 적어 줘', false)).toBe('[기록 없음] 이라고 적었어요.');
+  });
+
   it('흘려 내는 글에서도 표시 줄은 나가지 않는다', () => {
     expect(stream('안녕', `${LEAK}\n반가워요. [지금] 은 그대로예요.`)).toBe('반가워요. [지금] 은 그대로예요.');
     expect(stream('몇 시야?', '[지금] 3시예요.')).toBe('3시예요.');

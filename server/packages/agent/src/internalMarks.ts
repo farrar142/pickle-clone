@@ -7,6 +7,12 @@ const MARK = /^[\s*_>「"'(]*\[\s*(지금|기록|시스템[^\]\n]{0,10})\s*\]/;
 /** 아직 표시인지 알 수 없는 앞부분. */
 const PARTIAL = /^[\s*_>「"'(]*(\[[^\]\n]{0,14})?$/;
 
+/** 「[기록 없음]」처럼 모델이 「[기록]」을 흉내 낸 줄 머리 표시. 뒤의 글은 답이라 표시만 뗀다. 링크의 글은 아니다. */
+const COPIED_RECORD = /^[ \t*_>「"'(]*(\[[ \t]*기록[ \t·:\-—][^\]\n]{0,16}\])[*_」"')]*(?![(:[])[ \t]*/;
+const COPIED_RECORD_LINES = new RegExp(`${COPIED_RECORD.source}(?:\\n|$)?`, 'gm');
+
+const withoutCopiedRecords = (text: string, said: string): string => text.replace(COPIED_RECORD_LINES, (all, tag: string) => (said.includes(tag) ? all : ''));
+
 /** 사용자가 스스로 적은 표시는 답에서 지우지 않는다. */
 const leaked = (text: string, said: string): string | null => {
   const name = MARK.exec(text)?.[1];
@@ -138,7 +144,7 @@ function withoutDateGreeting(text: string, said: string): string {
 }
 
 export function withoutInternalMarks(spoken: string, said: string, answered: boolean): string {
-  const text = withPickleName(withoutTag(withoutDateGreeting(withoutNowSentence(withoutServerPaths(spoken, said), said), said), said));
+  const text = withPickleName(withoutTag(withoutDateGreeting(withoutNowSentence(withoutServerPaths(withoutCopiedRecords(spoken, said), said), said), said), said));
   const name = leaked(text, said);
   if (!name) return text;
   if (answered) return '';
@@ -174,6 +180,14 @@ export function internalMarkGate(said: string, emit: (chunk: string) => void): {
       return push(delta.slice(newline + 1));
     }
     held += delta;
+    const copied = COPIED_RECORD.exec(held);
+    if (copied && !said.includes(copied[1]!)) {
+      // 링크의 글인지는 다음 글자를 봐야 안다.
+      if (copied[0].length === held.length) return;
+      const rest = held.slice(copied[0].length).replace(/^\n/, '');
+      held = '';
+      return push(rest);
+    }
     if (leaked(held, said)) state = 'drop';
     // 「[…]」 뒤에 무엇이 오는지 알아야 표식인지 링크의 글인지 안다.
     else if (held.includes('\n') || (!PARTIAL.test(held) && !(!emitted && TAG.exec(held)?.[0].trim() === held.trim()))) state = 'pass';
@@ -185,7 +199,7 @@ export function internalMarkGate(said: string, emit: (chunk: string) => void): {
   return {
     push,
     end() {
-      out(held);
+      out(withoutCopiedRecords(held, said));
       held = '';
       if (!emitted && MARK.exec(dropped)?.[1] === '지금') out(bare(dropped));
       paths.end();

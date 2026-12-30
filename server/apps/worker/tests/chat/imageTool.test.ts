@@ -38,7 +38,8 @@ describe('그림 만들기', () => {
     const task = await loadTaskTools(f, { userId, taskId });
     const made = await task.run({ id: 'c1', name: 'make_image', input: { prompt: '파란 바다' } });
     expect(made).toMatchObject({ ok: true, label: '그림을 만들었어요' });
-    expect(made.text).toContain(STUB_IMAGE_MARK);
+    expect(made.text).toContain('부탁한 그림은 그려지지 않았다');
+    expect(made.text).toContain('잠시 뒤 다시 부탁하면 된다고 말하지 않는다');
 
     const [file] = await e.t.db.select().from(artifacts).where(eq(artifacts.taskId, taskId));
     expect(file).toMatchObject({ name: '그림.png', mime: 'image/png' });
