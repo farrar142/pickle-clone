@@ -4,6 +4,7 @@ import kotlin.time.Clock
 import kotlin.uuid.Uuid
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -12,6 +13,7 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.selects.select
 import kotlinx.serialization.json.JsonObject
@@ -261,8 +263,15 @@ class ChatEngine(
         data object Stop : Msg
     }
 
-    private val inbox = Channel<Msg>(Channel.UNLIMITED)
+    private var inbox = Channel<Msg>(Channel.UNLIMITED)
     private var job: Job? = null
+    private var running = false
+
+    /** [run] 이 띄운 일(목록 받기·기다림·타이머)의 범위. 멈추면 함께 끝나, 늦은 답이 다음 로그인에 닿지 않는다. */
+    private lateinit var session: CoroutineScope
+
+    /** 지금 도는 [run] 의 받은편지함. [session] 의 일은 여기로만 답한다. */
+    private lateinit var current: Channel<Msg>
 
     // run() 안에서만 만진다.
     private var gen = 0
@@ -291,8 +300,21 @@ class ChatEngine(
 
     /** 시작한다(여러 번 불러도 한 번만). */
     fun start() {
-        if (job?.isActive == true) return
-        job = scope.launch { run() }
+        if (running && job?.isActive == true) return
+        running = true
+        val previous = job
+        val mine = inbox
+        job = scope.launch {
+            previous?.join()
+            val children = SupervisorJob(coroutineContext.job)
+            session = CoroutineScope(coroutineContext + children)
+            try {
+                current = mine
+                run(mine)
+            } finally {
+                children.cancel()
+            }
+        }
     }
 
     /**
@@ -300,11 +322,15 @@ class ChatEngine(
      * 기다리지 않고 새로 붙어 마지막 번호 뒤의 사건을 받는다. 시작 전이면 아무것도 하지 않는다.
      */
     fun resume() {
-        if (job?.isActive == true) inbox.trySend(Msg.Resume)
+        if (running) inbox.trySend(Msg.Resume)
     }
 
+    /** 돌고 있지 않으면 아무것도 하지 않는다. 뒤에 오는 것은 다음 [start] 의 받은편지함에 담긴다. */
     fun stop() {
+        if (!running) return
+        running = false
         inbox.trySend(Msg.Stop)
+        inbox = Channel(Channel.UNLIMITED)
     }
 
     /** 말을 보낸다. 연결이 없으면 보관했다가 붙은 뒤 같은 `clientId` 로 다시 보낸다. */
@@ -376,12 +402,12 @@ class ChatEngine(
 
     override suspend fun searchDay(date: String) = sessions.authorized { api.searchDay(it, date) }
 
-    private suspend fun run() {
+    private suspend fun run(messages: Channel<Msg>) {
         restoreOutbox()
         showCached()
         // 목록을 받는 동안(오프라인이면 계속) 보낸 말이 막히지 않게, 받기는 따로 돌리고 이 루프는 바로 연다.
-        scope.launch { inbox.trySend(Msg.History(fetchHistory())) }
-        for (m in inbox) {
+        session.launch { current.trySend(Msg.History(fetchHistory())) }
+        for (m in messages) {
             when (m) {
                 Msg.Stop -> {
                     conn?.close()
@@ -397,6 +423,7 @@ class ChatEngine(
                     unconfirmed.clear()
                     awaitingReply.clear()
                     latePatches.clear()
+                    cards.clear()
                     epoch++
                     windowGen++
                     _state.value = ChatState()
@@ -486,9 +513,9 @@ class ChatEngine(
                 it.copy(answering = it.answering + requestId, pressed = it.pressed + (requestId to optionId), answerFailed = it.answerFailed - requestId, answerUnconfirmed = it.answerUnconfirmed - requestId)
             }
             val g = gen
-            scope.launch {
+            session.launch {
                 answerTimeout()
-                inbox.trySend(Msg.AnswerTimeout(g, requestId))
+                current.trySend(Msg.AnswerTimeout(g, requestId))
             }
         } else {
             update { it.copy(answerFailed = it.answerFailed + requestId) }
@@ -554,7 +581,7 @@ class ChatEngine(
             if (r is ApiResult.Failure && r.status == 401) return null
             wake.tryReceive() // 지난 신호로 건너뛰지 않는다. Offline 을 알린 뒤의 신호는 버리지 않는다.
             update { it.copy(connection = ConnectionState.Offline) }
-            val wait = scope.launch { backoff(++tries) }
+            val wait = session.launch { backoff(++tries) }
             select<Unit> {
                 wait.onJoin {}
                 wake.onReceive {}
@@ -582,9 +609,9 @@ class ChatEngine(
         if (!loadingWindow()) latePatches.clear()
         update { it.copy(older = OlderHistory.Loading) }
         val e = epoch
-        scope.launch {
+        session.launch {
             val r = sessions.authorized { api.messages(it, before, PAGE_SIZE) }
-            inbox.trySend(Msg.Older(e, (r as? ApiResult.Ok)?.value, r is ApiResult.Failure && r.status == 401))
+            current.trySend(Msg.Older(e, (r as? ApiResult.Ok)?.value, r is ApiResult.Failure && r.status == 401))
         }
     }
 
@@ -622,8 +649,8 @@ class ChatEngine(
         if (_state.value.older != OlderHistory.Loading) latePatches.clear()
         val g = ++windowGen
         update { s -> s.copy(window = ChatWindow(seq, latest = s.items.mapNotNull { it.seq }.maxOrNull() ?: 0)) }
-        scope.launch {
-            inbox.trySend(Msg.Around(g, sessions.authorized { api.messagesAround(it, seq) }))
+        session.launch {
+            current.trySend(Msg.Around(g, sessions.authorized { api.messagesAround(it, seq) }))
         }
     }
 
@@ -634,8 +661,8 @@ class ChatEngine(
         if (_state.value.older != OlderHistory.Loading) latePatches.clear()
         update { it.copy(window = w.copy(loading = true, failure = null)) }
         val g = windowGen
-        scope.launch {
-            inbox.trySend(Msg.WindowBefore(g, sessions.authorized { api.messages(it, before, PAGE_SIZE) }))
+        session.launch {
+            current.trySend(Msg.WindowBefore(g, sessions.authorized { api.messages(it, before, PAGE_SIZE) }))
         }
     }
 
@@ -646,8 +673,8 @@ class ChatEngine(
         if (_state.value.older != OlderHistory.Loading) latePatches.clear()
         update { it.copy(window = w.copy(loading = true, failure = null)) }
         val g = windowGen
-        scope.launch {
-            inbox.trySend(Msg.WindowAfter(g, sessions.authorized { api.messagesAfter(it, after, PAGE_SIZE) }))
+        session.launch {
+            current.trySend(Msg.WindowAfter(g, sessions.authorized { api.messagesAfter(it, after, PAGE_SIZE) }))
         }
     }
 
@@ -753,7 +780,7 @@ class ChatEngine(
         update { it.copy(connection = ConnectionState.Offline, status = null) }
         saveCache()
         val g = gen
-        scope.launch {
+        session.launch {
             if (code == CLOSE_TOKEN_EXPIRED) {
                 // 갱신은 앱 안에서 동시에 하나만(SessionManager 가 보장). 거부되면 로그아웃이다.
                 when (sessions.refresh(tokenInUse)) {
@@ -767,7 +794,7 @@ class ChatEngine(
             } else {
                 backoff(++attempt)
             }
-            inbox.trySend(Msg.Reconnect(g))
+            current.trySend(Msg.Reconnect(g))
         }
     }
 
@@ -824,9 +851,9 @@ class ChatEngine(
         // 닿은 답은 앱을 다시 켜도 「보내지 못했어요」가 아니다.
         if (unconfirmed.remove(requestId)) persistOutbox()
         update { it.copy(answerReceived = it.answerReceived + requestId) }
-        scope.launch {
+        session.launch {
             confirmTimeout()
-            inbox.trySend(Msg.ConfirmTimeout(requestId))
+            current.trySend(Msg.ConfirmTimeout(requestId))
         }
     }
 
@@ -867,9 +894,9 @@ class ChatEngine(
     }
 
     private fun refill() {
-        scope.launch {
+        session.launch {
             val r = sessions.authorized { api.messages(it) }
-            if (r is ApiResult.Ok) inbox.trySend(Msg.Refilled(r.value))
+            if (r is ApiResult.Ok) current.trySend(Msg.Refilled(r.value))
         }
     }
 

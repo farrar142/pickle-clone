@@ -108,11 +108,15 @@ class IosApp(
     private val pendingKeys = IosPendingKeyStore(storage)
     private val pcStore = IosPcStore(storage)
     private val outbox = IosOutboxStore(storage)
-    private val sessions = SessionManager(api, store) { userId ->
-        masterKeys.delete(userId)
+    /** 세션이 끝나거나 계정이 바뀔 때 비우는 것. */
+    private fun leaveDevice() {
         pendingKeys.pending = null
-        pcStore.clear()
         outbox.save(emptyList())
+    }
+
+    private val sessions = SessionManager(api, store, leaveDevice = ::leaveDevice) { userId ->
+        masterKeys.delete(userId)
+        pcStore.clear()
         lock.clear()
     }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)

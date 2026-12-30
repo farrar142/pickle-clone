@@ -52,9 +52,7 @@ class PhonebookSync(
         withContext(NonCancellable) {
             val access = device.access()
             if (access == PhonebookAccess.None) {
-                device.sawAccess = false
-                val mine = book.thisDevice
-                if (mine != null && service.disconnect(mine.deviceId) is ApiResult.Ok) service.list() else listed
+                if (drop(book)) service.list() else listed
             } else {
                 val turnedOn = !device.sawAccess
                 device.sawAccess = true
@@ -69,11 +67,17 @@ class PhonebookSync(
     }
 
     /**
-     * 앱을 열 때 부른다(명세 17 §6). 연결해 둔 휴대폰의 주소록이 지난번과 달라졌으면 올린다. 하루 한 번까지다.
+     * 앱을 열 때 부른다(명세 17 §6). 권한이 없어졌으면 끊고, 연결해 둔 휴대폰의 주소록이 지난번과 달라졌으면
+     * 올린다. 올리는 것은 하루 한 번까지다.
      */
     suspend fun reopen(): Unit = mutex.withLock {
         val access = device.access()
-        if (access == PhonebookAccess.None || device.consented == null) return@withLock
+        if (device.consented == null) return@withLock
+        if (access == PhonebookAccess.None) {
+            val book = (service.list() as? ApiResult.Ok)?.value ?: return@withLock
+            if (device.consented == book.account) withContext(NonCancellable) { drop(book) }
+            return@withLock
+        }
         val last = device.synced
         if (last != null && now() - (last.substringBefore(':').toLongOrNull() ?: 0) < DAY_MS) return@withLock
         val book = (service.list() as? ApiResult.Ok)?.value ?: return@withLock
@@ -81,6 +85,13 @@ class PhonebookSync(
         val contacts = read() ?: return@withLock
         if (last?.substringAfter(':') == digest(contacts)) return@withLock
         withContext(NonCancellable) { send(access, contacts) }
+    }
+
+    /** 권한이 없어진 휴대폰을 끊는다. 끊은 것이 있으면 true. */
+    private suspend fun drop(book: Phonebook): Boolean {
+        device.sawAccess = false
+        val mine = book.thisDevice ?: return false
+        return service.disconnect(mine.deviceId) is ApiResult.Ok
     }
 
     /** 「동의하고 연결」. 권한을 묻기 전에 부른다. */

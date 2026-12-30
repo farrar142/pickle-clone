@@ -61,6 +61,22 @@ class PhonebookSyncTest {
     }
 
     @Test
+    fun disconnectsOnOpenWhenPermissionIsTakenAway() = runTest {
+        val book = FakeBook(connected = true)
+        val device = FakeDevice(PhonebookAccess.None).apply { consented = "u1" }
+        PhonebookSync(book, device).reopen()
+        assertEquals(listOf("disconnect d1"), book.calls)
+    }
+
+    @Test
+    fun keepsOnOpenWhenAnotherAccountConsented() = runTest {
+        val book = FakeBook(connected = true)
+        val device = FakeDevice(PhonebookAccess.None).apply { consented = "someone-else" }
+        PhonebookSync(book, device).reopen()
+        assertEquals(emptyList(), book.calls)
+    }
+
+    @Test
     fun stopsSendingWhenServerIsFull() = runTest {
         val book = FakeBook(capAt = 0)
         val result = PhonebookSync(book, FakeDevice(PhonebookAccess.Granted, people(2_000))).upload()

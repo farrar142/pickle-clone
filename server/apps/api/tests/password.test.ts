@@ -57,6 +57,7 @@ type Body = {
   trustToken: string;
   status: string;
   recoveryCodes: string[];
+  keyTaken: boolean;
   user: { id: string };
   error: { code: string };
 };
@@ -250,7 +251,7 @@ describe('재설정', () => {
     const old = await post('login', { email: me.email, password: PASSWORD, device: me.d, trustToken: me.trustToken });
     later();
     const [pc] = await h.t.db.insert(pcs).values({ userId: me.userId, name: 'pc', pcPublicKey: 'k', phonePublicKey: 'p', cap: {}, version: '1' }).returning({ id: pcs.id });
-    await h.t.db.insert(vaultKeys).values({ userId: me.userId, keyId: 'k', signPk: 's', logPk: 'l', accessUntil: new Date(h.clock.now + 3_600_000) });
+    await h.t.db.insert(vaultKeys).values({ userId: me.userId, keyId: 'k', signPk: 's', logPk: 'l', accessUntil: new Date(h.clock.now + 3_600_000), takenByModel: 'Pixel', takenAt: new Date(h.clock.now) });
     const [task] = await h.t.db.insert(tasks).values({ userId: me.userId, status: 'running' }).returning({ id: tasks.id });
     const phones = await h.t.db
       .insert(phoneCalls)
@@ -265,6 +266,7 @@ describe('재설정', () => {
     secrets.push(NEXT, done.body.trustToken);
     expect(done.status).toBe(200);
     expect(done.body.user.id).toBe(me.userId);
+    expect(done.body.keyTaken).toBe(true);
     expect(await refresh(old.body.refreshToken)).toBe(401);
     expect(await refresh(done.body.refreshToken)).toBe(200);
     expect((await h.t.db.select().from(pcs).where(eq(pcs.id, pc!.id)))[0]!.revokedAt).not.toBeNull();
@@ -314,6 +316,7 @@ describe('재설정', () => {
     const me = await signup();
     const d = device();
     const done = await reset({ email: me.email, password: NEXT, recoveryCode: me.recovery[0], device: d });
+    expect(done.body.keyTaken).toBe(false);
     expect(done.status).toBe(200);
     expect(done.body.recoveryCodes).toHaveLength(10);
     secrets.push(...done.body.recoveryCodes);

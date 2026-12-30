@@ -3,6 +3,8 @@ package app.pickleclone.protocol
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.job
+import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
@@ -129,6 +131,49 @@ class ChatEngineTest {
     private fun texts() = engine.state.value.items.map { it.text }
 
     private suspend fun until(pred: (ChatState) -> Boolean) = engine.state.first(pred)
+
+    /** 멈춘 엔진이 띄운 일이 다 끝날 때까지. */
+    private suspend fun settled() = scope.coroutineContext.job.children.toList().joinAll()
+
+    @Test
+    fun 시작_전에_멈춰도_다음_시작은_붙는다() = wait {
+        engine.stop()
+        engine.start()
+        transport.next()
+        Unit
+    }
+
+    @Test
+    fun 멈추면_받던_목록도_함께_끝난다() = wait {
+        val arrived = java.util.concurrent.CountDownLatch(1)
+        val release = java.util.concurrent.CountDownLatch(1)
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                arrived.countDown()
+                release.await(10, java.util.concurrent.TimeUnit.SECONDS)
+                return MockResponse().setBody(history)
+            }
+        }
+        engine.start()
+        arrived.await()
+        engine.stop()
+        try {
+            settled()
+        } finally {
+            release.countDown()
+        }
+    }
+
+    @Test
+    fun 멈추면_받아_둔_카드도_비운다() = wait {
+        history = """{"messages":[],"openCards":[{"cardId":"p1","bundleRef":"permission-card@1","state":{"status":"open"},"eventSeq":3}],"lastEventId":5}"""
+        engine.start()
+        transport.next()
+        until { it.openCards.isNotEmpty() }
+        engine.stop()
+        settled()
+        assertTrue(engine.cards.all().isEmpty())
+    }
 
     @Test
     fun 시작하면_목록을_받고_그_번호로_붙는다() = wait {
