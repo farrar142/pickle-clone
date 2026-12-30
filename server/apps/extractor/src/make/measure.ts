@@ -2,7 +2,7 @@
 
 const WIDE = /[ᄀ-ᇿ⺀-鿿가-힣豈-﫿＀-｠￠-￦]|\p{Extended_Pictographic}/u;
 
-export const emOf = (char: string): number => (WIDE.test(char) ? 1 : /[ .,:;!|'()ilI\[\]]/.test(char) ? 0.3 : /[MWmw@%]/.test(char) ? 0.9 : /[A-Z0-9]/.test(char) ? 0.65 : 0.55);
+export const emOf = (char: string): number => (WIDE.test(char) ? 1 : /[ .,:;!|'()ilI[\]]/.test(char) ? 0.3 : /[MWmw@%]/.test(char) ? 0.9 : /[A-Z0-9]/.test(char) ? 0.65 : 0.55);
 
 export const widthOf = (text: string): number => [...text].reduce((sum, c) => sum + emOf(c), 0);
 
