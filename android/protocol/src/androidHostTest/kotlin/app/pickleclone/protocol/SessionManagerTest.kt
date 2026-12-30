@@ -59,6 +59,25 @@ class SessionManagerTest {
     }
 
     @Test
+    fun 부른_쪽이_취소돼도_토큰_갱신은_끝까지_마친다() = runBlocking {
+        val arrived = java.util.concurrent.CountDownLatch(1)
+        val release = java.util.concurrent.CountDownLatch(1)
+        server.dispatcher = object : okhttp3.mockwebserver.Dispatcher() {
+            override fun dispatch(request: okhttp3.mockwebserver.RecordedRequest): MockResponse {
+                arrived.countDown()
+                release.await(10, TimeUnit.SECONDS)
+                return json("""{"accessToken":"new-access","refreshToken":"new-refresh"}""")
+            }
+        }
+        val caller = async(Dispatchers.IO) { manager.refresh("old-access") }
+        assertTrue(arrived.await(5, TimeUnit.SECONDS))
+        caller.cancel()
+        release.countDown()
+        caller.join()
+        assertEquals(StoredSession("new-access", "new-refresh", "u1"), store.load())
+    }
+
+    @Test
     fun 갱신_토큰이_거부되면_세션을_지우고_로그아웃_결과() = runBlocking {
         server.enqueue(json("""{"error":{"code":"invalid_refresh","message":"x"}}""", 401))
         assertEquals(RefreshOutcome.SignedOut, manager.refresh("old-access"))

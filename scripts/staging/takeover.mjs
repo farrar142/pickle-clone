@@ -8,7 +8,10 @@ const check = (ok, message) => {
   if (!ok) throw new Error(message);
 };
 
-/** 페이지의 RTCPeerConnection 과 앱에 알리는 말을 모은다. `tcp` 면 TCP 중계만 남긴다. */
+/**
+ * 페이지의 RTCPeerConnection 과 앱에 알리는 말을 모은다. 중계는 `tcp` 면 TCP, 아니면 UDP 하나만 남긴다:
+ * 둘 다 두면 어느 쪽이 뽑힐지는 연결 확인이 먼저 끝나는 순서에 달려 있다.
+ */
 function spy(tcp) {
   const Peer = window.RTCPeerConnection;
   window.probe = { peers: [], states: [], left: [], host: '' };
@@ -19,8 +22,8 @@ function spy(tcp) {
   };
   window.RTCPeerConnection = class extends Peer {
     constructor(config) {
-      const only = (s) => ({ ...s, urls: [s.urls].flat().filter((u) => u.includes('transport=tcp')) });
-      super(tcp ? { ...config, iceServers: config.iceServers.map(only).filter((s) => s.urls.length) } : config);
+      const only = (s) => ({ ...s, urls: [s.urls].flat().filter((u) => u.includes('transport=tcp') === Boolean(tcp)) });
+      super({ ...config, iceServers: config.iceServers.map(only).filter((s) => s.urls.length) });
       window.probe.peers.push(this);
     }
   };
@@ -49,7 +52,7 @@ async function stats() {
  * @param {(name: string) => Promise<any>} o.client 시험 사용자를 만든다
  * @param {string} o.shop 가짜 가게 주소
  * @param {string} o.live live 의 공개 주소
- * @param {boolean} o.tcp TCP 중계만 남긴다
+ * @param {boolean} o.tcp UDP 대신 TCP 중계로 확인한다
  * @param {boolean} o.fps 30초씩 받은 fps 를 혼자일 때·다른 작업 컴퓨터가 돌 때 잰다
  * @param {AbortSignal} o.signal
  * @param {object} [o.pageOptions] live 화면을 여는 쪽의 Playwright 옵션(시험용 인증서)

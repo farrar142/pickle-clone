@@ -703,6 +703,7 @@
     <string name="email_code">確認コード</string>
     <string name="email_codes_title">復旧コードを保存してください</string>
     <string name="email_codes_warning">一度だけ表示されます。メールを受け取れないときに使います。</string>
+    <string name="email_key_taken">他の端末に送った保管庫の鍵は取り戻せません。誤って送った場合は新しい鍵を作り、保存していたパスワードをサイトで変更してください。</string>
     <string name="email_saved">保存しました</string>
     <string name="email_new_password">新しいパスワード</string>
     <string name="login_ways_failed">サーバーからログイン方法を読み込めませんでした</string>
