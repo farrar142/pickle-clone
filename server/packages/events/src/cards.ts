@@ -28,6 +28,13 @@ export interface TaskCardState {
   receipts?: string[];
   /** PC 에서 명령이 도는 동안 그 PC(「멈추기」를 보인다). */
   pc?: { name: string } | null;
+  /** 모델이 선언한 큰 단계. `segments` 는 구간 길이(합 100), `done` 은 채운 구간 수. */
+  plan?: TaskPlan;
+}
+
+export interface TaskPlan {
+  segments: number[];
+  done: number;
 }
 
 /** 허락 카드 상태(`permission-card` 번들이 읽는 값). */
