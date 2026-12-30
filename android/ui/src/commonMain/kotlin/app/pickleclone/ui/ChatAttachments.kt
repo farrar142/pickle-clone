@@ -1,5 +1,6 @@
 package app.pickleclone.ui
 
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -139,6 +140,7 @@ private fun PendingTile(item: PendingAttachment, ui: AttachmentUi) {
     val uploading = item.phase == UploadPhase.Uploading
     val action = stringResource(if (failed) Res.string.attach_retry else Res.string.attach_cancel)
     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.widthIn(max = tile)) {
+        Box(Modifier.size(tile)) {
         Box(
             Modifier
                 .size(tile)
@@ -158,11 +160,21 @@ private fun PendingTile(item: PendingAttachment, ui: AttachmentUi) {
             }
             if (failed) Text(action, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.error, modifier = Modifier.background(PickleTheme.colors.surfaceRaised))
         }
-        if (image == null) FileName(item.name, MaterialTheme.typography.labelSmall)
+        // 지우기는 그림 모서리에 붙는다. 누르는 자리는 48dp 다.
         val remove = stringResource(Res.string.attach_remove)
-        IconButton(onClick = { ui.tray.remove(item.id) }) {
-            Icon(painterResource(PickleIcons.Close), "${item.name}, $remove", Modifier.size(PickleTheme.sizes.iconSm), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        Box(
+            Modifier.align(Alignment.TopEnd).size(PickleTheme.sizes.touchTarget).clickable(role = Role.Button) { ui.tray.remove(item.id) },
+            contentAlignment = Alignment.TopEnd,
+        ) {
+            Icon(
+                painterResource(PickleIcons.Close),
+                "${item.name}, $remove",
+                Modifier.padding(PickleTheme.spacing.xs).clip(CircleShape).background(PickleTheme.colors.surfaceRaised).size(PickleTheme.sizes.iconSm),
+                tint = MaterialTheme.colorScheme.onSurface,
+            )
         }
+        }
+        if (image == null) FileName(item.name, MaterialTheme.typography.labelSmall)
     }
 }
 

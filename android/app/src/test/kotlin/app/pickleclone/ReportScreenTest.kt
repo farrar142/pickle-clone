@@ -1,5 +1,6 @@
 package app.pickleclone
 
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -86,14 +87,15 @@ class ReportScreenTest {
         scrollTap("문제 신고")
         scrollTap("기타")
         write("짧다")
-        rule.onNodeWithText("보내기").performScrollTo().assertIsNotEnabled()
+        // 보내기는 밀지 않아도 보인다.
+        rule.onNodeWithText("보내기").assertIsDisplayed().assertIsNotEnabled()
         answer = ApiResult.Failure(500, null)
         write(" 그리고 이어서 더 적은 설명")
-        scrollTap("보내기")
+        tap("보내기")
         rule.onNodeWithText("보내지 못했어요").assertExists()
         rule.onNodeWithText("짧다 그리고 이어서 더 적은 설명").assertExists()
         answer = ApiResult.Ok(Unit)
-        scrollTap("보내기")
+        tap("보내기")
         rule.onNodeWithText("보냈어요").assertExists()
         assertEquals("other", sent.last().kind)
         assertEquals(null, sent.last().messageText)
@@ -106,7 +108,7 @@ class ReportScreenTest {
         tap("문제 신고")
         write("물은 것과 다른 답이 왔어요")
         scrollTap("이 글 함께 보내기")
-        scrollTap("보내기")
+        tap("보내기")
         rule.waitForIdle()
         assertEquals("chat" to "엉뚱한 답", sent.single().kind to sent.single().messageText)
     }
@@ -148,10 +150,19 @@ class ReportScreenTest {
         val file = java.io.File.createTempFile("shot", ".png").apply { writeText("x"); deleteOnExit() }
         tray.add(listOf(PickSource("a.png", "image/png") { PickedFile(file.path, "a.png", "image/png", 1) }))
         rule.waitUntil(5_000) { tray.state.value.items.singleOrNull()?.phase == UploadPhase.Done }
-        scrollTap("보내기")
+        tap("보내기")
         rule.waitUntil(5_000) { sent.isNotEmpty() }
         assertEquals(listOf("art-1"), sent.single().attachments)
         scope.cancel()
         server.shutdown()
+    }
+
+    @Test
+    fun 안쪽_화면에서_돌아오면_나의_피클은_보던_자리다() {
+        show()
+        tap("나의 피클")
+        scrollTap("문제 신고")
+        rule.onNodeWithContentDescription("뒤로").performClick()
+        rule.onNodeWithText("문제 신고").assertIsDisplayed()
     }
 }

@@ -3,6 +3,7 @@ package app.pickleclone
 import androidx.activity.ComponentActivity
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -47,12 +48,12 @@ class AccountDeletionScreenTest {
         rule.onNodeWithText("Google 계정", substring = true).assertExists()
         rule.onNodeWithText("네이버 앱 비밀번호", substring = true).assertDoesNotExist()
         val button = rule.onNodeWithText("삭제")
-        button.performScrollTo().assertIsNotEnabled()
+        button.assertIsDisplayed().assertIsNotEnabled()
         rule.onNodeWithContentDescription("피클 이름 「콩이」 적기").performScrollTo().performTextInput(" 콩이 ")
-        button.performScrollTo().assertIsEnabled().performClick()
+        button.assertIsDisplayed().assertIsEnabled().performClick()
         rule.waitForIdle()
         assertEquals(listOf<String?>("콩이"), sent)
-        rule.onNodeWithText("다시 로그인").performScrollTo().performClick()
+        rule.onNodeWithText("다시 로그인").assertIsDisplayed().performClick()
         assertEquals(1, signedIn)
     }
 }

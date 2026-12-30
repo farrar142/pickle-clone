@@ -1,5 +1,12 @@
 package app.pickleclone
 
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotFocused
+import androidx.compose.ui.test.swipe
+import androidx.compose.ui.test.performTouchInput
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.JsonObject
+import app.pickleclone.protocol.ChatItem
 import android.Manifest
 import android.app.Application
 import android.graphics.Bitmap
@@ -254,4 +261,16 @@ class ChatInputTest {
     @Test
     @Config(qualifiers = "+night")
     fun 그림_어두운_화면() = shoot("dark")
+
+    @Test
+    fun 채팅_목록을_끌면_키보드가_내려가고_마지막_말이_보인다() {
+        val items = (1..30).map { ChatItem("m:$it", "$it", null, "pickle", "text", JsonObject(mapOf("text" to JsonPrimitive("말 $it"))), it.toLong()) }
+        rule.setContent { PickleTheme { ChatHomeScreen("콩이", ChatState(loaded = true, connection = ConnectionState.Online, items = items), {}, { _, _ -> }, {}) } }
+        field().performClick()
+        field().assertIsFocused()
+        rule.onNodeWithText("말 29").performTouchInput { swipe(center, center + Offset(0f, 60f)) }
+        rule.waitForIdle()
+        field().assertIsNotFocused()
+        rule.onNodeWithText("말 30").assertIsDisplayed()
+    }
 }

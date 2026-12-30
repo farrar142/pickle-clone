@@ -1,5 +1,6 @@
 package app.pickleclone.ui
 
+import androidx.compose.foundation.ScrollState
 import app.pickleclone.ui.basics.HistoryPage
 import app.pickleclone.ui.basics.rememberHistoryServed
 import app.pickleclone.ui.basics.SharingScreen
@@ -286,6 +287,8 @@ fun MyTab(
     val entry: String? = rememberSaveable { startPage.takeIf { onExit != null }.orEmpty() }
     LaunchedEffect(page) { onPage(page?.name) }
     var editing by rememberSaveable { mutableStateOf<String?>(null) }
+    // 안쪽 화면에서 돌아오면 보던 자리다.
+    val listScroll = rememberScrollState()
     val contacts = LocalContacts.current
     var peerPages by remember { mutableStateOf(emptySet<MyPage>()) }
     val pcs = LocalPcs.current
@@ -361,7 +364,7 @@ fun MyTab(
             val reportsServed = LocalReports.current != null
             val lock = LocalAppLock.current
             val served = peerPages + listOfNotNull(MyPage.History.takeIf { historyServed }, MyPage.Pcs.takeIf { pcsServed }, MyPage.MyNumber.takeIf { numberServed && identity == false }, MyPage.PhoneRecords.takeIf { phones != null }, MyPage.Phonebook.takeIf { phonebookServed }, MyPage.Report.takeIf { reportsServed }, MyPage.Security.takeIf { lock != null })
-            MyList(vaultOn, served) { page = it }
+            MyList(vaultOn, served, listScroll) { page = it }
         }
         MyPage.PhoneRecords -> PhoneRecordsPage { back() }
         MyPage.History -> HistoryPage { back() }
@@ -495,12 +498,12 @@ private fun MyNumberPage(server: ProactiveServer) {
 }
 
 @Composable
-private fun MyList(hasVault: Boolean, peerPages: Set<MyPage>, onOpen: (MyPage) -> Unit) {
+private fun MyList(hasVault: Boolean, peerPages: Set<MyPage>, scroll: ScrollState, onOpen: (MyPage) -> Unit) {
     val notYet = LocalNotYet.current
     val widgets = LocalWidgetPin.current != null
     Column(Modifier.fillMaxSize()) {
         TabTitle(Res.string.tab_my)
-        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())) {
+        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(scroll)) {
             for ((section, all) in MY_SECTIONS) {
                 val rows = all.filterNot { (_, row) ->
                     needs(row) in notYet || (row in HIDDEN_UNTIL_READY && row !in peerPages) || (row == MyPage.Widget && !widgets)

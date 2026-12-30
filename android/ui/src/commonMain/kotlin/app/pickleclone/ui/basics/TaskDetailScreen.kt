@@ -50,6 +50,7 @@ import app.pickleclone.ui.resources.Res
 import app.pickleclone.ui.resources.task_cancel
 import app.pickleclone.ui.resources.task_cancel_confirm
 import app.pickleclone.ui.resources.task_cancel_failed
+import app.pickleclone.ui.resources.task_cancel_late
 import app.pickleclone.ui.resources.task_cancel_keeps_call
 import app.pickleclone.ui.resources.task_cancel_no
 import app.pickleclone.ui.resources.task_cancel_yes
@@ -74,6 +75,7 @@ import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
 
 private val CANCELLABLE = setOf("queued", "running", "waiting")
+private val FINISHED_UNCANCELLED = setOf("done", "failed")
 
 @Composable
 internal fun taskStatusText(status: String): String? = when (status) {
@@ -137,6 +139,16 @@ internal fun TaskDetailScreen(
     }
     val task = detail.takeIf { error != LoadError.Gone }
     val cancellable = task != null && task.status in CANCELLABLE
+    val late = stringResource(Res.string.task_cancel_late)
+    // 취소를 고르는 사이에 끝나면 메뉴와 확인을 거두고 그렇게 알린다.
+    LaunchedEffect(task?.status) {
+        if (task?.status in FINISHED_UNCANCELLED && (menu || asking)) {
+            menu = false
+            asking = false
+            refused = late
+            cancelFailed = true
+        }
+    }
     Column(Modifier.fillMaxSize()) {
         ScreenHeader(task?.title ?: title, onBack = onBack, line = true, actions = {
             if (cancellable) {

@@ -1,5 +1,7 @@
 package app.pickleclone
 
+import androidx.compose.ui.test.hasContentDescription
+import androidx.lifecycle.Lifecycle
 import android.app.Application
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
@@ -68,5 +70,33 @@ class TaskHistoryTest {
             rule.waitForIdle()
             server.requests.any { it.method == "POST" && it.path == "/v1/tasks/t1/cancel" }
         }
+    }
+
+    @Test
+    fun 취소를_묻는_사이에_끝나면_취소하지_못했다고_알린다() {
+        server.on("GET", "/v1/history", """{"items":[{"kind":"task","id":"t1","title":"긴 문서","status":"queued","at":"2026-01-01T03:00:00.000Z"}],"next":null}""")
+        server.on("GET", "/v1/tasks/t1", """{"id":"t1","title":"긴 문서","status":"queued","createdAt":"2026-01-01T03:00:00.000Z","steps":[],"keepsCall":false}""")
+        rule.setContent {
+            PickleTheme {
+                CompositionLocalProvider(LocalProactive provides ProactiveUi(server = proactive)) {
+                    ChatHomeScreen("피클", ChatState(), {}, { _, _ -> }, {})
+                }
+            }
+        }
+        rule.onNodeWithText("나의 피클").performClick()
+        await("한 일")
+        rule.onNodeWithText("한 일").performClick()
+        await("긴 문서")
+        rule.onNodeWithText("긴 문서").performClick()
+        rule.waitUntil(5_000) {
+            rule.waitForIdle()
+            rule.onAllNodes(hasContentDescription("더 보기")).fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.onNodeWithContentDescription("더 보기").performClick()
+        server.on("GET", "/v1/tasks/t1", """{"id":"t1","title":"긴 문서","status":"done","createdAt":"2026-01-01T03:00:00.000Z","steps":[],"keepsCall":false}""")
+        // 다시 앞에 오면 새로 읽는다.
+        rule.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
+        rule.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
+        await("이미 끝나서 취소하지 못했어요")
     }
 }

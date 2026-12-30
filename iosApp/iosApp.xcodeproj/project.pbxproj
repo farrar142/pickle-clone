@@ -301,6 +301,7 @@
 				CODE_SIGN_ENTITLEMENTS = "$(PICKLE_ENTITLEMENTS)";
 				PICKLE_ENTITLEMENTS = iosApp/AppGroup.entitlements;
 				PICKLE_APP_GROUP = "group.$(PRODUCT_BUNDLE_IDENTIFIER)";
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				INFOPLIST_FILE = iosApp/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
 				INFOPLIST_OTHER_PREPROCESSOR_FLAGS = "-traditional";
@@ -320,6 +321,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				FRAMEWORK_SEARCH_PATHS = "$(SRCROOT)/../android/ui/build/xcode-frameworks/$(CONFIGURATION)/$(SDK_NAME)";
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				INFOPLIST_FILE = iosApp/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
 				INFOPLIST_OTHER_PREPROCESSOR_FLAGS = "-traditional";

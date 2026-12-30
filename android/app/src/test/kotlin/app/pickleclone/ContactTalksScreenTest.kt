@@ -1,5 +1,8 @@
 package app.pickleclone
 
+import androidx.compose.ui.test.assertIsNotFocused
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -92,5 +95,16 @@ class ContactTalksScreenTest {
         rule.onNodeWithContentDescription("메뉴").performClick()
         tap("추가 대화")
         rule.onNodeWithText("불러오지 못했어요").assertExists()
+    }
+
+    @Test
+    fun 추가_대화를_열면_입력칸의_키보드가_내려간다() {
+        show()
+        rule.onNode(hasSetTextAction()).performClick()
+        rule.onNode(hasSetTextAction()).assertIsFocused()
+        rule.onNodeWithContentDescription("메뉴").performClick()
+        tap("추가 대화")
+        rule.onNodeWithContentDescription("뒤로").performClick()
+        rule.onNode(hasSetTextAction()).assertIsNotFocused()
     }
 }

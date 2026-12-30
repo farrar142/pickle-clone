@@ -1,5 +1,7 @@
 package app.pickleclone.ui.dictation
 
+import androidx.compose.material3.IconButton
+import app.pickleclone.ui.resources.dictation_dismiss
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -204,7 +206,7 @@ internal fun rememberDictationInput(draft: String, onDraft: (String) -> Unit): D
             }
         },
         bar = { ListeningBar(state, onStop = dictation::stop, onCancel = dictation::cancel) },
-        notice = { Notice(state.notice, denied, onSettings = access::openSettings) },
+        notice = { Notice(state.notice, denied, onSettings = access::openSettings) { dictation.dismissNotice(); denied = null } },
         dismissOnPress = dismissOnPress,
     )
 }
@@ -252,7 +254,7 @@ private fun ListeningBar(state: DictationState, onStop: () -> Unit, onCancel: ()
 }
 
 @Composable
-private fun Notice(notice: DictationNotice?, denied: Boolean?, onSettings: () -> Unit) {
+private fun Notice(notice: DictationNotice?, denied: Boolean?, onSettings: () -> Unit, onDismiss: () -> Unit) {
     val text = when {
         denied != null -> Res.string.dictation_mic_denied
         notice == DictationNotice.NoSpeech -> Res.string.dictation_no_speech
@@ -263,5 +265,6 @@ private fun Notice(notice: DictationNotice?, denied: Boolean?, onSettings: () ->
     Row(Modifier.fillMaxWidth().padding(horizontal = PickleTheme.spacing.screenHorizontal), verticalAlignment = Alignment.CenterVertically) {
         Text(stringResource(text), Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
         if (denied == true) PickleButton(stringResource(Res.string.dictation_open_settings), onSettings, kind = ButtonKind.Text)
+        IconButton(onDismiss) { Icon(painterResource(PickleIcons.Close), stringResource(Res.string.dictation_dismiss), Modifier.size(PickleTheme.sizes.iconSm)) }
     }
 }

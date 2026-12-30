@@ -101,6 +101,19 @@ export function bare(url: string): string {
   return `${origin}${pathname}`;
 }
 
+/** `ariaSnapshot` 은 앞서 읽은 ref 를 새로 매기므로 쓰지 않고 요소에서 직접 읽는다. */
+function pressedLine(target: ElementHandle | Locator): Promise<string> {
+  return (target as Locator)
+    .evaluate((node) => {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const e = (node as any).closest('button, a[href], input[type=button], input[type=submit], input[type=image], [role=button], [role=link], [role=menuitem]');
+      if (!e) return '';
+      const name: string = e.getAttribute('aria-label') || (e.tagName === 'INPUT' ? e.value || e.getAttribute('alt') : e.innerText) || '';
+      return `- button ${JSON.stringify(name)}`;
+    }, undefined, { timeout: 500 })
+    .catch(() => '');
+}
+
 /**
  * 누르면(`submit` 이면 Enter 로 보내면) 새 창이 열리는 링크·양식의 주소. 아니면 null, 주소를 만들 수 없는 양식(POST)은 ''.
  * 문자열이 아니라 함수로 넘긴다. 브라우저 안에서 돈다.
@@ -617,18 +630,21 @@ export class BrowserSession {
     if (typeof ref === 'string' && ref.startsWith('f')) this.actedInFrame = true;
   }
 
-  async click(ref: unknown): Promise<PageInfo> {
+  /** `pressed` 는 누른 버튼·링크를 접근성 줄 꼴로 적은 것이다(버튼·링크가 아니거나 읽지 못하면 빈 글). */
+  async click(ref: unknown): Promise<PageInfo & { pressed: string }> {
     this.assertFreshRefs();
     const page = this.current;
     const target = await locateRef(page, ref);
+    // 누르면 사라질 수 있어 먼저 읽는다.
+    const pressed = await pressedLine(target);
     if (page === this.mine) {
       const href = await windowTarget(target);
-      if (href !== null) return this.openInstead(href);
+      if (href !== null) return { ...(await this.openInstead(href)), pressed };
     }
     this.markActed(ref);
     await this.unlessClosed(page, () => target.click());
     await this.settle();
-    return this.info();
+    return { ...(await this.info()), pressed };
   }
 
   async type(ref: unknown, text: unknown, submit?: unknown): Promise<PageInfo> {
