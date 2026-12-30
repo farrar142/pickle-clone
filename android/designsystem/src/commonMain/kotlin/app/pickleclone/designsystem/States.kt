@@ -310,9 +310,11 @@ fun PickleSheet(title: String, onDismiss: () -> Unit, content: @Composable Colum
         contentColor = MaterialTheme.colorScheme.onSurface,
     ) {
         LayerBack(keyboard, onDismiss)
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = PickleTheme.spacing.lg)) {
-            Text(title, Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal).semantics { heading() }, style = PickleTheme.type.emphasis)
-            content()
+        SystemTextSize {
+            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = PickleTheme.spacing.lg)) {
+                Text(title, Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal).semantics { heading() }, style = PickleTheme.type.emphasis)
+                content()
+            }
         }
     }
 }
@@ -322,7 +324,7 @@ fun PickleSheet(title: String, onDismiss: () -> Unit, content: @Composable Colum
 fun PickleMenu(expanded: Boolean, onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
     DropdownMenu(expanded = expanded, onDismissRequest = onDismiss, shape = PickleTheme.shapes.card, containerColor = PickleTheme.colors.surfaceRaised) {
         LayerBack(keyboard = false, onDismiss)
-        content()
+        SystemTextSize { content() }
     }
 }
 

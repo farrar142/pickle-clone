@@ -5,6 +5,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.window.ComposeUIViewController
+import app.pickleclone.designsystem.FollowSystemTextSize
 import platform.UIKit.UIWindow
 import platform.UIKit.UIWindowLevelAlert
 import platform.UIKit.UIWindowScene
@@ -24,7 +25,7 @@ internal actual fun TopCover(content: @Composable () -> Unit) {
             previous?.let { window.overrideUserInterfaceStyle = it.overrideUserInterfaceStyle }
             window.rootViewController = ComposeUIViewController {
                 val shown = display
-                if (shown != null) DisplayTheme(shown) { current() } else current()
+                FollowSystemTextSize { if (shown != null) DisplayTheme(shown) { current() } else current() }
             }
             window.makeKeyAndVisible()
         }

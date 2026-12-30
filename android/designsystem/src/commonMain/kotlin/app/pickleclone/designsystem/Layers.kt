@@ -17,7 +17,7 @@ fun PickleDialog(onDismissRequest: () -> Unit, properties: DialogProperties = Di
     val keyboard = WindowInsets.ime.getBottom(LocalDensity.current) > 0
     Dialog(onDismissRequest, properties) {
         if (properties.dismissOnBackPress) LayerBack(keyboard, onDismissRequest)
-        content()
+        SystemTextSize(content)
     }
 }
 

@@ -366,8 +366,6 @@
     <string name="connect_halted">停止</string>
     <string name="connect_delete_memories_warning">このアカウントから知った記憶を削除します。元に戻せません。</string>
     <string name="connect_problem_title">連携できませんでした</string>
-    <string name="connect_summary_after_label">解除後:</string>
-    <string name="connect_summary_after">記憶は残ります。</string>
     <string name="connect_summary_briefing_label">ブリーフィング:</string>
     <string name="connect_summary_briefing">連携後、受け取るかチャットで聞きます。</string>
     <string name="connect_summary_not_label">しないこと:</string>
