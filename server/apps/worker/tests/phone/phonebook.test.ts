@@ -29,13 +29,13 @@ const clock = new Date('2026-12-20T12:00:00+09:00');
 /** 함수는 그 모델 호출이 온 때에 돈다(답을 만드는 사이의 일). */
 let steps: Array<ReturnType<typeof toolReply> | (() => Promise<ReturnType<typeof toolReply>>)> = [];
 /** 이어 보낸 말을 나누는 판정의 답: 새 부탁이 시작하는 말의 번호. */
-let starts: number[] = [];
+let starts: number[] | null = null;
 const scripted = scriptedRouter(
   () => {
     const step = steps.shift() ?? textReply('알겠어요');
     return typeof step === 'function' ? step() : step;
   },
-  (prompt) => JSON.stringify(prompt.includes('새 부탁') ? { starts } : { ok: true }),
+  (prompt) => JSON.stringify(starts && prompt.includes('starts 에') ? { starts } : { ok: true }),
 );
 
 beforeAll(async () => {
@@ -47,7 +47,7 @@ beforeAll(async () => {
 afterAll(async () => e.close());
 beforeEach(() => {
   steps = [];
-  starts = [];
+  starts = null;
   scripted.seen.length = 0;
 });
 

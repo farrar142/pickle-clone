@@ -29,6 +29,8 @@ beforeAll(async () => {
   const model = new MockLanguageModelV4({
     doGenerate: async (o) => {
       const prompt = o.prompt as Array<{ role: string; content: unknown }>;
+      // 이어 보낸 말을 나누는 판정은 차례의 호출로 세지 않는다. 답이 어긋나면 처리 중에 온 말만 따로 본다.
+      if (String(prompt[0]!.content).includes('starts 에')) return reply('{}');
       nowLines.push(JSON.stringify(prompt.at(-1)?.content));
       prompts.push(withoutNow(prompt) as never);
       const r = nextReply();
