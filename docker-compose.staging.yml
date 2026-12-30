@@ -60,10 +60,15 @@ x-fake-phone: &fake_phone
   PHONE_PER_DAY: "100"
   PHONE_MONTHLY_MINUTES: "10000"
 
+# 계정 삭제(docs/staging.md 「계정 삭제」). 스테이징은 켠다. 끄려면 `.env` 에 `ACCOUNT_DELETION_ENABLED=0`.
+x-staging-deletion: &staging_deletion
+  ACCOUNT_DELETION_ENABLED: ${ACCOUNT_DELETION_ENABLED:-1}
+  ACCOUNT_DELETION_BUCKET: ${ACCOUNT_DELETION_BUCKET:-pickle-staging-deletions}
+
 services:
   api:
     environment:
-      <<: [*fake_model, *fake_connections, *fake_phone]
+      <<: [*fake_model, *fake_connections, *fake_phone, *staging_deletion]
       # 예약을 지금으로 당기는 시험용 경로(`/__dev/schedules/{id}/due`). 운영에는 없다.
       DEV_CLOCK_ALLOW: ${DEV_CLOCK_ALLOW:-1}
       # 연습 전화의 개발용 받는 화면(`/__dev/phone`, 토큰이 있어야 열린다)과 마이크 없는 시험 경로. 운영에는 없다.
@@ -102,10 +107,12 @@ services:
         condition: service_started
       mailpit:
         condition: service_started
+      deletion-ledger:
+        condition: service_completed_successfully
 
   worker:
     environment:
-      <<: [*fake_model, *fake_connections, *fake_phone]
+      <<: [*fake_model, *fake_connections, *fake_phone, *staging_deletion]
       AUTOMATIONS_ENABLED: ${AUTOMATIONS_ENABLED:-}
       # 당긴 예약·자동화를 30초 정리까지 기다리지 않는다(scripts/staging/check.mjs). 운영에는 없다.
       DEV_CLOCK_ALLOW: ${DEV_CLOCK_ALLOW:-1}
@@ -139,10 +146,42 @@ services:
         condition: service_started
       livekit-sip:
         condition: service_started
+      deletion-ledger:
+        condition: service_completed_successfully
       # profile claude-bridge 를 켠 때만 뜬다.
       claude-bridge:
         condition: service_started
         required: false
+
+  # 삭제 장부 버킷. 배포마다 한 번 돌고 끝나며 여러 번 돌려도 같다. api·worker 는 이 버킷이 없으면 뜨지 않는다.
+  # 보존 1일·만료 2일은 스테이징 값이다. 운영은 docs/operations.md 「계정 삭제」.
+  deletion-ledger:
+    image: cgr.dev/chainguard/minio@sha256:c20251e189233dc49ed79646784d8ffa01ce5571f9a77754d2a53af0447ab904
+    entrypoint:
+      - sh
+      - -ec
+      - |
+        export MC_CONFIG_DIR=/tmp/mc
+        tries=0
+        until printf '%s\n%s\n' "$$MINIO_ROOT_USER" "$$MINIO_ROOT_PASSWORD" | mc alias set store http://minio:9000 >/dev/null 2>&1 && mc ls store >/dev/null 2>&1; do
+          tries=$$((tries + 1))
+          [ "$$tries" -lt 60 ] || { echo "MinIO 에 붙지 못했다" >&2; exit 1; }
+          sleep 1
+        done
+        bucket="store/$$ACCOUNT_DELETION_BUCKET"
+        mc mb --with-lock --ignore-existing "$$bucket" >/dev/null
+        # Object Lock 없이 만들어진 같은 이름의 버킷이면 여기서 실패한다.
+        mc retention set --default COMPLIANCE 1d "$$bucket" >/dev/null
+        echo '{"Rules":[{"ID":"expire","Status":"Enabled","Expiration":{"Days":2},"NoncurrentVersionExpiration":{"NoncurrentDays":1}}]}' | mc ilm rule import "$$bucket" >/dev/null
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-}
+      ACCOUNT_DELETION_BUCKET: ${ACCOUNT_DELETION_BUCKET:-pickle-staging-deletions}
+    depends_on:
+      minio:
+        condition: service_started
+    mem_limit: 128m
+    restart: "no"
 
   # 스테이징의 가짜 가게만 `http`·사설 주소로 받는다. 둘 다 비면 운영과 같다. 방화벽의 LIVE_FW_ALLOW 에도 그 주소가 있어야 닿는다.
   fetcher:
