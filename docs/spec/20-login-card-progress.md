@@ -56,7 +56,7 @@
 
 ### 로그인 방법 고르기
 
-1. 로그인 방법이 여럿이고, 저장한 로그인이 없고, **사용자가 방법을 말하지 않았을 때만** 새 도구 `choose_login_method` 로 묻는다(「구글로 로그인해 줘」면 묻지 않는다). 버튼은 방법 최대 2개와 「그만두기」.
+1. 로그인 방법이 여럿이고, 저장한 로그인이 없고, **사용자가 방법을 말하지 않았을 때만** 새 도구 `choose_login_method` 로 묻는다(「구글로 로그인해 줘」면 묻지 않는다). 버튼은 방법마다 하나와 「그만두기」.
 2. 카드는 허락 카드 모양이지만 서버가 요청 행에 **「고르기」**로 표시한다. 고른 것은 어떤 허락도 아니다.
    - `mustAsk`·한도 거절 해제(`approves`), `permitted`, `everApproved`, `approvalOf`·결제 승인 조회(「마지막 답」에서도 건너뛴다)에서 뺀다.
    - 허락 묻기 한도 5번에 세지 않는다(작업마다 고르기 2번까지, 우리 값).
@@ -108,6 +108,8 @@
 | 결제 수단 | 끝 네 자리, 유효기간, 명의자, 카드를 넣는 곳으로 확인한 사이트는 AI 모델에 보내요. | The last four digits, expiry, cardholder name and confirmed checkout sites are sent to the AI model. | 下4桁、有効期限、名義、確認した支払い先サイトはAIモデルに送ります。 |
 | 모두 | 지금 방식에서는 서버 관리자가 넣은 값을 볼 수 있어요. | With the current setup, the server administrator can see the values you enter. | 現在の方式では、サーバー管理者が入力した値を見られます。 |
 
+- 접힌 보호 안내에도 「서버 관리자는 볼 수 있어요」(The server admin can see it / サーバー管理者は見られます)를 함께 보인다.
+- 앱이 뒤로 가면 비밀번호 보기를 끈다.
 - 「아무도 볼 수 없다」, 「피클도 볼 수 없다」는 쓰지 않는다. 채팅에 직접 적은 비밀번호는 모델에 가므로 안내는 「여기에 넣은」 값만 말한다.
 - 접근성: 글자 200% 에서 제목 줄바꿈, 접기 버튼 48dp, 시트 스크롤. 글자 원 대비 4.5:1. 제목은 heading, 아이콘은 장식, 접기·펼침은 상태를 읽고, 눈 버튼은 지금 동작을 읽는다.
 
@@ -189,7 +191,9 @@ type TaskProgressPushData = {
 - 채널 `task_progress`, `IMPORTANCE_LOW`. 작업마다 알림 하나(`tag=taskId`, id 14). `setOnlyAlertOnce(true)`, `setTimeoutAfter(8시간)`.
 - `NotificationCompat.ProgressStyle` 과 `setRequestPromotedOngoing` 은 `androidx.core` 1.17.0 부터다. 올리고 compileSdk 36 빌드를 확인한다.
 - Android 16 승격([Live Update](https://developer.android.com/develop/ui/views/notifications/live-update)): 도는 동안 `setOngoing(true)`+`deleteIntent`, 제목 있음, `colorized` 아님, `POST_PROMOTED_NOTIFICATIONS`. `canPostPromotedNotifications` 가 거짓이면 보통 알림. 그 아래 버전은 밀 수 있게 `setOngoing(false)`. 끝나면 모두 `false`.
-- 색과 작은 아이콘: `running` 기본, `input` 파랑·연필, `approval` 파랑·방패, `failed` 주황·느낌표, `done` 기본·체크.
+- 색: `running` 기본, `input`·`approval` 파랑, `failed` 주황, `done` 기본. 작은 아이콘은 앱의 다른 알림과 같다.
+- 입력·허락을 기다리는 일 하나에는 알림 하나다. 진행 알림이 떠 있으면 요청 알림으로 바뀌며 한 번 소리를 내고, 「작업 진행」이 꺼졌거나 진행 알림이 없으면 요청 알림이 뜬다.
+- 「작업 진행」을 끄면 떠 있던 진행 알림을 바로 지운다.
 - `ended` 는 `dismissAt` 에 지운다(지났거나 `removed` 면 바로). 같은 `taskId` 의 작업 끝 알림을 **실제로 띄우면** 그때 지운다. 앱이 앞으로 오면 끝난 것을 지운다.
 - 지운 `taskId`, 끝난 `taskId`, 마지막 `seq` 를 최근 50개 둔다. 지웠거나 끝난 작업의 `update` 는 버린다. 로그아웃·계정 전환 때 비운다.
 - 지금 `hide()` 를 쓰지 않는 자체 경로다. **올릴 때마다** 앱 잠금을 확인해 켜졌으면 제목은 상태만, 본문 없음. 잠금 화면은 `VISIBILITY_PRIVATE`, `publicVersion` 에 제목·본문 없음.
@@ -207,6 +211,13 @@ type TaskProgressPushData = {
 | `failed` | 하지 못했어요 | Couldn’t do it | できませんでした |
 
 `running` 은 제목=작업 제목, 본문=`body`. 나머지는 제목=상태 문구(고르기는 「선택이 필요해요」), 본문=작업 제목.
+
+### 작업의 끝과 기다림
+
+- 사용자가 그만둔 일은 카드·작업 머리·「한 일」·알림에서 「취소됨」, 연결이 끊기는 등 할 수 없던 일은 「하지 못했어요」다. 채팅에서 피클이 하는 말은 따로다.
+- 작업 카드와 금고 카드의 상태 말은 화면 언어로 그린다.
+- 같은 사용자의 컴퓨터 일은 하나씩 돈다. 기다리는 일의 카드는 「앞 일이 끝나면 시작해요」.
+- 작업 하나의 모델 호출 수에 상한을 둔다. 다른 도구 없이 그만둔다고 두 번째로 알리면 작업을 끝낸다.
 
 ## 4. 단계 점
 
