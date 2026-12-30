@@ -13,6 +13,7 @@ describe('앱 설정의 값(명세 16 §10)', () => {
 
   it('계정 삭제를 켠 서버의 대화 차례에만 탈퇴 뒤 남는 것이 있다(§7)', () => {
     expect(prompt({ settingTools: true, accountDeletion: true })).toContain('탈퇴해도 남는 것');
+    for (const kept of ['보관함 사용 기록(365일)', '모델 제공자', '남의 대화에 적힌']) expect(prompt({ settingTools: true, accountDeletion: true })).toContain(kept);
     expect(prompt({ settingTools: true })).not.toContain('탈퇴');
   });
 

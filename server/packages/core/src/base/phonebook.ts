@@ -60,6 +60,7 @@ export async function pickPhonebookNumber(db: DbExecutor, secret: string, userId
 }
 
 export const notInPhonebookText = 'phonebookId 가 연락처에 없다. find_phonebook 으로 다시 찾는다.';
+export const manyInPhonebookText = '연락처에 맞는 이름이 여럿이다. find_phonebook 으로 찾아 어느 쪽인지 사용자에게 묻고 phonebookId 를 넣어 다시 부른다.';
 /** 어느 번호인지 사용자에게 물을 것. */
 export const whichNumberText = (p: PhonebookPerson): string =>
   `번호가 여럿이다: ${p.numbers.items.map((n, i) => `${i + 1} ${NUMBER_LABELS[n.label]} 끝 ${n.number.replace(/\D/g, '').slice(-4)}`).join(', ')}. 어느 번호인지 정해 numberIndex 를 넣는다.`;

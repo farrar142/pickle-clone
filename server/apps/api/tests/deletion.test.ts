@@ -1,7 +1,7 @@
 /** 계정 삭제 접수(명세 16 §7). 지우는 일 자체는 worker 시험이 본다. */
 import { eq } from 'drizzle-orm';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { accountDeletions, pickles, schedules, tasks, users } from '@pickle/db';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { accountDeletions, invites, pickles, schedules, tasks, users } from '@pickle/db';
 import { MemoryStore } from '@pickle/storage';
 import { bearer, createHarness, appPair, login, newSession, type Harness } from './helpers.js';
 
@@ -61,6 +61,33 @@ describe('계정 삭제 접수', () => {
     const [row] = await h.t.db.select().from(accountDeletions).where(eq(accountDeletions.userId, s.user.id));
     expect(row!.sessionIds).toHaveLength(1);
     expect(JSON.parse(new TextDecoder().decode((await ledger.get(`deletions/${s.user.id}.json`))!))).toMatchObject({ userId: s.user.id, sessionIds: row!.sessionIds });
+  });
+
+  it('바깥 장부는 커밋한 행에서 쓰고, 못 써도 접수한다', async () => {
+    const s = await withPickle(h);
+    const committed: boolean[] = [];
+    const put = vi.spyOn(ledger, 'put').mockImplementationOnce(async (key, data, type) => {
+      committed.push((await h.t.db.select().from(accountDeletions).where(eq(accountDeletions.userId, s.user.id))).length === 1);
+      ledger.objects.set(key, { data, contentType: type });
+      throw new Error('lost');
+    });
+    vi.spyOn(console, 'error').mockImplementationOnce(() => {});
+    expect((await remove(h, s, '콩이')).statusCode).toBe(202);
+    expect(committed).toEqual([true]);
+    expect((await h.t.db.select().from(users).where(eq(users.id, s.user.id)))[0]!.deletingAt).not.toBeNull();
+    put.mockRestore();
+  });
+
+  it('접수하면 안 쓴 초대를 끊고, 지우는 중인 ID 는 연락처에 넣지 못한다', async () => {
+    const s = await withPickle(h);
+    const friend = await withPickle(h);
+    await h.t.db.update(pickles).set({ contactId: `gone${h.clock.now}` }).where(eq(pickles.userId, s.user.id));
+    const [invite] = await h.t.db.insert(invites).values({ codeHash: `del-invite-${s.user.id}`, inviterUserId: s.user.id }).returning();
+    const post = (url: string) => h.app.inject({ method: 'POST', url, headers: bearer(friend), payload: { contactId: `gone${h.clock.now}` } });
+    expect((await post('/v1/contacts/lookup')).statusCode).toBe(200);
+    expect((await remove(h, s, '콩이')).statusCode).toBe(202);
+    expect((await h.t.db.select().from(invites).where(eq(invites.id, invite!.id)))[0]!.revokedAt).not.toBeNull();
+    for (const url of ['/v1/contacts/lookup', '/v1/contacts']) expect((await post(url)).statusCode).toBe(404);
   });
 
   it('다른 기기의 토큰은 행을 지운 뒤에도 account_deleted 를 받는다', async () => {

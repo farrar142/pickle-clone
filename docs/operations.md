@@ -410,7 +410,15 @@ DB, 기록 버킷(`pickle-log-0000`, `<8자리>-pickle-log-0000`), KMS 키를 �
    ```
 
 4. 장부 버킷은 객체 백업에서 되살리는 대상에서 뺀다. 서버를 통째로 잃어도 남게 다른 저장소에 복제한다.
-5. `.env` 에 `ACCOUNT_DELETION_ENABLED=1`, `ACCOUNT_DELETION_BUCKET=<장부 버킷>` 을 넣고 api·worker 를 다시 만든다. 버킷이나 `MINIO_ENDPOINT` 가 없으면 api 가 뜨지 않는다.
+5. `.env` 에 `ACCOUNT_DELETION_ENABLED=1`, `ACCOUNT_DELETION_BUCKET=<장부 버킷>` 을 넣고 api·worker 를 다시 만든다.
+   - api·worker 는 버킷이 없거나 Object Lock 기본 보존(COMPLIANCE)이 없으면 뜨지 않는다. 장부 버킷은 앱이 만들지 않는다.
+   - worker 는 `MINIO_ENDPOINT`·`ACCOUNT_DELETION_BUCKET`·작업 컴퓨터 launcher(`COMPUTER_ENABLED=0` 이 아니고 `LAUNCHER_URL` 이 있다) 가운데 하나라도 없으면 뜨지 않는다.
+6. `bash deploy/check-deletion.sh` 를 돌리고 cron 에 건다. 버킷·잠금과 24시간 넘게 남은 삭제를 보고, 문제면 0 이 아닌 코드로 끝난다. 아래 줄은 실패할 때만 출력해 cron 이 `MAILTO` 로 보낸다.
+
+   ```cron
+   MAILTO=<운영자 메일>
+   17 * * * * out=$(bash <저장소>/deploy/check-deletion.sh 2>&1) || echo "$out"
+   ```
 
 ### 복원
 
@@ -429,5 +437,7 @@ docker compose -f docker-compose.prod.yml run --rm worker redelete
 
 `left` 에 계정이 남으면 종료 코드가 1 이다. 원인(객체 저장소·launcher)을 고치고 다시 돌린 뒤에 연다.
 
-worker 로그의 `account_delete_stuck` 은 24시간 넘게 못 지운 계정이다. 1시간마다 다시 하니 객체·볼륨 삭제가 실패하는 원인을 고친다.
+장부가 0건이어도 종료 코드가 1 이다. 장부 버킷 이름과 복제를 확인하고, 삭제한 계정이 정말 없으면 `redelete --allow-empty` 로 돌린다.
+
+`check-deletion.sh` 의 남은 삭제와 worker 로그의 `account_delete_stuck` 은 24시간 넘게 못 지운 계정이다. 1시간마다 다시 하니 객체·볼륨 삭제가 실패하는 원인을 고친다.
 

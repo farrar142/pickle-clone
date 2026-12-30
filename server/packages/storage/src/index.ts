@@ -50,13 +50,15 @@ function parseEndpoint(raw: string): { endPoint: string; port: number | undefine
 export class MinioStore implements ObjectStore {
   private readonly client: Client;
   private ensured: Promise<void> | null = null;
-  constructor(private readonly cfg: MinioConfig) {
+  /** `createBucket: false` 는 버킷을 만들지 않는다: 잠금을 걸어 미리 만든 버킷(삭제 장부)만 쓴다. */
+  constructor(private readonly cfg: MinioConfig, private readonly options: { createBucket?: boolean } = {}) {
     const e = parseEndpoint(cfg.endpoint);
     this.client = new Client({ endPoint: e.endPoint, ...(e.port ? { port: e.port } : {}), useSSL: e.useSSL, partSize: PART_SIZE, accessKey: cfg.accessKey, secretKey: cfg.secretKey });
   }
 
   /** 버킷이 없으면 만든다(처음 한 번). 동시에 만들어도 이미 있다는 오류는 넘긴다. */
   private ensureBucket(): Promise<void> {
+    if (this.options.createBucket === false) return Promise.resolve();
     this.ensured ??= (async () => {
       if (await this.client.bucketExists(this.cfg.bucket)) return;
       try {
@@ -69,6 +71,19 @@ export class MinioStore implements ObjectStore {
       throw e;
     });
     return this.ensured;
+  }
+
+  /** 버킷이 있고 Object Lock 기본 보존이 COMPLIANCE 가 아니면 던진다. */
+  async assertObjectLock(): Promise<void> {
+    if (!(await this.client.bucketExists(this.cfg.bucket))) throw new Error('삭제 장부 버킷이 없다');
+    let lock: { objectLockEnabled?: string; mode?: string } | undefined;
+    try {
+      // 타입은 콜백 꼴만 적혀 있다.
+      lock = (await (this.client.getObjectLockConfig(this.cfg.bucket) as unknown)) as typeof lock;
+    } catch (e) {
+      if ((e as { code?: string }).code !== 'ObjectLockConfigurationNotFoundError') throw e;
+    }
+    if (lock?.objectLockEnabled !== 'Enabled' || lock.mode !== 'COMPLIANCE') throw new Error('삭제 장부 버킷에 Object Lock 기본 보존(COMPLIANCE)이 없다');
   }
 
   async put(key: string, data: Uint8Array, contentType: string): Promise<void> {

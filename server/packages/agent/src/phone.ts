@@ -45,7 +45,7 @@ const when = { ...rule, description: '나중에 걸라고 했을 때만 쓰는 �
 
 /** 번호 연락처가 있는 서버에서만 더하는 인자(명세 15 §6.3). */
 const phonebookProps = {
-  phonebookId: { type: 'string', description: 'find_phonebook 이 준 식별자. 번호 연락처의 사람에게 걸 때만 넣고 number 는 뺀다.' },
+  phonebookId: { type: 'string', description: 'find_phonebook 이 준 식별자. 번호 연락처에 있는 상대(사람·가게)에게 걸 때만 넣고 number 는 뺀다.' },
   numberIndex: { type: 'integer', description: 'find_phonebook 이 준 번호의 순번. 번호가 하나면 뺀다.' },
 };
 
@@ -94,7 +94,7 @@ export function realPhoneCallToolSet(o: { phonebook?: boolean } = {}): ToolSet {
       inputSchema: obj(
         {
           kind: { type: 'string', enum: ['book', 'change', 'cancel', 'ask', 'tell'], description: 'book 새 예약, change 있는 예약 바꾸기, cancel 있는 예약 취소(걸기로 한 전화를 취소하는 것이 아니다), ask 묻기만, tell 전하기만.' },
-          contact: { type: 'string', description: '전화할 상대의 이름(가게·기관·사람). 지점을 말했으면 함께. 전화번호는 넣지 않는다.' },
+          contact: { type: 'string', description: '전화할 상대의 이름(가게·기관·사람). 지점·지역을 말했으면 함께. 전화번호는 넣지 않는다.' },
           purpose: { type: 'string', description: '용건 한 문장. 상대가 알아야 할 내용(무엇을 묻는지, 무엇을 전하는지, 무슨 시술인지)을 담는다.' },
           terms: {
             type: 'object',
