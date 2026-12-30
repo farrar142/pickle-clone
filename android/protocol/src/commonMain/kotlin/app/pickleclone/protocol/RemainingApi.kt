@@ -15,7 +15,11 @@ data class Features(val documents: Boolean = false, val imageGeneration: Boolean
 
 /** 직접 추가한 서버의 읽기 도구. */
 @Serializable
+<<<<<<< HEAD
 data class McpReadTool(val name: String, val title: String, val hash: String, val allowed: Boolean = false, val description: String = "")
+=======
+data class McpReadTool(val name: String, val title: String, val hash: String, val allowed: Boolean = false)
+>>>>>>> origin/main
 
 @Serializable
 data class McpAllowedTool(val name: String, val hash: String)
@@ -23,9 +27,15 @@ data class McpAllowedTool(val name: String, val hash: String)
 @Serializable
 private data class McpAllowedBody(val tools: List<McpAllowedTool>)
 
+<<<<<<< HEAD
 /** `connected`·`oauth`·`device`·`token` 가운데 하나를 [kind] 에 담는다. */
 @Serializable
 data class McpUserConnect(val kind: String, val serverId: String? = null, val url: String? = null, val userCode: String? = null, val verificationUri: String? = null, val expiresAt: String? = null, val authHost: String? = null)
+=======
+/** `connected`·`oauth`·`device`·`token` 가운데 하나를 [status] 에 담는다. */
+@Serializable
+data class McpUserConnect(val status: String, val url: String? = null, val userCode: String? = null, val verificationUri: String? = null, val expiresAt: String? = null, val authHost: String? = null)
+>>>>>>> origin/main
 
 /** [status] 는 `none`·`connected`·`reconnect`, [auth] 는 `oauth`·`token`·`device`·`none`. */
 @Serializable
