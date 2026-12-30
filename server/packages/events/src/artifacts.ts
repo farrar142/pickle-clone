@@ -1,6 +1,6 @@
 import { eq } from 'drizzle-orm';
 import type { Redis } from 'ioredis';
-import { appendEvent, artifacts, tasks, type Db } from '@pickle/db';
+import { appendEvent, artifacts, tasks, type Db, type DbExecutor } from '@pickle/db';
 import type { WireArtifact } from '@pickle/protocol';
 import { publishEnvelope, type Envelope } from './bus.js';
 
@@ -24,12 +24,16 @@ export interface NewArtifact {
   tainted?: boolean;
 }
 
+/** 파일은 그 작업이 읽은 것의 표시를 이어받는다(명세 08 §10). 이미 붙은 표시는 지우지 않는다. */
+export async function inheritedMarks(db: DbExecutor, taskId: string, own: { tainted?: boolean; pcRead?: boolean } = {}) {
+  const [task] = await db.select({ tainted: tasks.tainted, pcRead: tasks.pcRead }).from(tasks).where(eq(tasks.id, taskId));
+  return { tainted: !!own.tainted || !!task?.tainted, pcRead: !!own.pcRead || !!task?.pcRead };
+}
+
 /** 보관함 행과 `artifact.created` 이벤트를 한 트랜잭션에 쓴다. 발행은 커밋 뒤. */
 export async function recordArtifact(db: Db, redis: Redis, a: NewArtifact): Promise<WireArtifact> {
   const { wire, env } = await db.transaction(async (tx) => {
-    // 파일은 그 작업이 읽은 것의 표시를 이어받는다(명세 08 §10).
-    const [task] = await tx.select({ tainted: tasks.tainted, pcRead: tasks.pcRead }).from(tasks).where(eq(tasks.id, a.taskId));
-    const [row] = await tx.insert(artifacts).values({ ...a, ...task, tainted: a.tainted || (task?.tainted ?? false) }).returning();
+    const [row] = await tx.insert(artifacts).values({ ...a, ...(await inheritedMarks(tx, a.taskId, a)) }).returning();
     const wire = toWireArtifact(row!);
     const ev = await appendEvent(tx, a.userId, 'artifact.created', { artifact: wire });
     return { wire, env: { id: ev.seq, type: ev.type, ts: ev.createdAt.toISOString(), payload: ev.payload } as Envelope };

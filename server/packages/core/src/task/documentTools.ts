@@ -2,7 +2,7 @@ import { jsonSchema, tool, type JSONSchema7, type ModelMessage, type ToolSet } f
 import { and, desc, eq, isNotNull } from 'drizzle-orm';
 import type { AgentCall } from '@pickle/agent';
 import { artifacts, messages } from '@pickle/db';
-import { artifactsOfTask, userLocale } from '@pickle/events';
+import { artifactsOfTask, inheritedMarks, userLocale } from '@pickle/events';
 import { launcherUrlOf } from '../base/config.js';
 import type { FeatureDeps, TaskContext, TaskTools, WorkerFeature } from '../base/feature.js';
 import { markTask, readNow } from '../base/marks.js';
@@ -190,9 +190,10 @@ function documentTasks(url: string, send: typeof fetch, deps: FeatureDeps, ctx: 
     const document: Doc = { ...before, content: appended(before.content, more) };
     const file = await build(document);
     if (!file.ok) return notMade(`${FAILURE[file.code]} ${row.name} 은 앞 내용 그대로다.`);
+    if (row.tainted) await markTask(db, taskId, await readNow(db));
     await store.put(row.objectKey, file.data, row.mime);
     const size = file.data.byteLength;
-    await db.update(artifacts).set({ document, size }).where(eq(artifacts.id, row.id));
+    await db.update(artifacts).set({ document, size, ...(await inheritedMarks(db, taskId, row)) }).where(eq(artifacts.id, row.id));
     await db
       .update(messages)
       .set({ body: { artifactId: row.id, name: row.name, mime: row.mime, size } })
@@ -223,7 +224,10 @@ function documentTasks(url: string, send: typeof fetch, deps: FeatureDeps, ctx: 
   };
 }
 
-/** 최근에 만든 문서. 「아까 만든 거」가 가리키는 id 를 여기서 찾는다. */
+/**
+ * 최근에 만든 문서. 「아까 만든 거」가 가리키는 id 를 여기서 찾는다.
+ * 표시 있는 문서는 이름(바깥 글일 수 있다) 없이 형식만 싣는다: 표시는 읽거나 고칠 때만 붙는다.
+ */
 async function recent(deps: FeatureDeps, userId: string) {
   const rows = await deps.db
     .select({ id: artifacts.id, name: artifacts.name, tainted: artifacts.tainted })
@@ -231,10 +235,8 @@ async function recent(deps: FeatureDeps, userId: string) {
     .where(and(eq(artifacts.userId, userId), isNotNull(artifacts.document)))
     .orderBy(desc(artifacts.createdAt))
     .limit(5);
-  return {
-    guides: rows.length ? [`- 최근에 만든 문서(새 것부터): ${rows.map((r) => `${marker(r.id)} ${r.name}`).join(', ')}`] : [],
-    marks: rows.some((r) => r.tainted) ? { tainted: true, outsideAt: null } : undefined,
-  };
+  const listed = rows.map((r) => `${marker(r.id)} ${r.tainted ? `(${r.name.split('.').at(-1)})` : r.name}`);
+  return rows.length ? [`- 최근에 만든 문서(새 것부터): ${listed.join(', ')}`] : [];
 }
 
 /**
@@ -248,11 +250,10 @@ export function documentFeatureOf(env: NodeJS.ProcessEnv, send: typeof fetch = f
     name: 'documents',
     chatTools: async (deps, ctx) => {
       if (!on(deps)) return null;
-      const { guides, marks } = await recent(deps, ctx.userId);
+      const guides = await recent(deps, ctx.userId);
       return {
         tools: TOOLS,
         guides: [...GUIDES, ...guides],
-        ...(marks ? { marks } : {}),
         startsTask: [...NAMES],
         run: async (calls) => calls.map((call) => ({ call, ok: false, text: '문서는 작업에서 만든다. 지금은 만들지 않았다. 만들었다고 말하지 않는다.' })),
       };
@@ -260,7 +261,7 @@ export function documentFeatureOf(env: NodeJS.ProcessEnv, send: typeof fetch = f
     taskTools: async (deps, ctx) => {
       if (!on(deps)) return null;
       const tasks = documentTasks(url!, send, deps, ctx);
-      return { ...tasks, guides: [...GUIDES, ...(await recent(deps, ctx.userId)).guides] };
+      return { ...tasks, guides: [...GUIDES, ...(await recent(deps, ctx.userId))] };
     },
   };
 }
