@@ -3,7 +3,7 @@ import { and, eq, isNull, sql } from 'drizzle-orm';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { pendingActions, phoneBlocks, phoneCalls, phoneQuestions, type DbExecutor } from '@pickle/db';
 import { answerPhoneQuestion, closeSamePhoneCards, insertPhoneCallCard, insertPhoneRedial, phoneAnsweringKey, phoneScriptKey, publishEnvelope, publishEvent, type Envelope } from '@pickle/events';
-import { asksForSecret, asPhoneAnswer, checkPhoneNumber, isSecretFact, maskCardNumbers, PHONE_AGREE_ANSWER, PHONE_SCRIPTS, PHONE_UNAVAILABLE_TEXT, phoneBlockedText, REAL_PHONE_LIMITS, type PhoneScript, type PhoneTerms } from '@pickle/protocol';
+import { asksForSecret, asPhoneAnswer, checkPhoneNumber, isSecretFact, maskCardNumbers, PHONE_AGREE_ANSWER, PHONE_SCRIPTS, PHONE_UNAVAILABLE_TEXT, phoneBlockedText, REAL_PHONE_LIMITS, type PhoneCallStatus, type PhoneScript, type PhoneTerms } from '@pickle/protocol';
 import { logErrorKind, foreignAnswer } from '@pickle/agent';
 import type { AppContext } from '../app.js';
 import { requireAuth } from '../auth.js';
@@ -71,43 +71,8 @@ export function registerPhoneTalkRoutes(app: FastifyInstance, ctx: AppContext): 
     return text;
   }
 
-  type Handler = (req: FastifyRequest, userId: string, id: string) => Promise<void>;
-  function route(url: string, handle: Handler): void {
-    app.post(url, { preHandler: auth }, async (req: FastifyRequest, reply: FastifyReply) => {
-      try {
-        const { id } = req.params as { id: string };
-        if (!UUID.test(id)) throw notFound();
-        await handle(req, req.auth!.userId, id);
-        return reply.status(204).send();
-      } catch (e) {
-        if (e instanceof ApiError) return sendError(reply, e);
-        throw e;
-      }
-    });
-  }
-
-  route('/v1/phone-calls/:id/script', async (req, userId, id) => {
-    const script = (req.body as { script?: unknown } | null)?.script;
-    if (!PHONE_SCRIPTS.includes(script as PhoneScript)) throw invalid();
-    const [phone] = await db.select({ status: phoneCalls.status }).from(phoneCalls).where(mine(userId, id));
-    if (!phone) throw notFound();
-    if (phone.status !== 'active' && phone.status !== 'waiting_owner') throw gone();
-    const first = await redis.set(phoneScriptKey(id), script as string, 'EX', SCRIPT_TTL_SECONDS, 'NX');
-    if (!first) throw new ApiError(409, 'script_chosen', '대본을 이미 골랐어요');
-    // 음성 에이전트가 이 알림에 대본을 읽는다.
-    await publishEvent(db, redis, userId, 'phone.changed', { phoneCallId: id, status: phone.status });
-  });
-
-  route('/v1/phone-calls/:id/answer', async (req, userId, id) => {
-    const body = (req.body ?? {}) as { questionId?: unknown; text?: unknown };
-    const questionId = body.questionId;
-    const raw = typeof body.text === 'string' ? body.text.trim() : '';
-    if (typeof questionId !== 'string' || !UUID.test(questionId) || !raw || raw.length > ANSWER_MAX) throw invalid();
-    const own = maskCardNumbers(asPhoneAnswer(raw));
-    const at = new Date(now());
-    const text = await spokenAnswer(userId, id, questionId, own, at);
-
-    const done = await db.transaction(async (tx) => {
+  function saveAnswer(userId: string, id: string, questionId: string, raw: string, own: string, text: string, at: Date): Promise<{ envs: Envelope[]; changed: { phoneCallId: string; status: PhoneCallStatus } }> {
+    return db.transaction(async (tx) => {
       const [phone] = await tx.select().from(phoneCalls).where(mine(userId, id)).for('update');
       if (!phone) throw notFound();
       const [question] = await tx
@@ -145,7 +110,49 @@ export function registerPhoneTalkRoutes(app: FastifyInstance, ctx: AppContext): 
       envs.push(...(await insertPhoneCallCard(tx, { userId, phoneCallId: again!.id, values, now: at, body: RECALL_BODY })));
       return { envs, changed: { phoneCallId: again!.id, status: 'awaiting_approval' as const } };
     });
-    await redis.del(phoneAnsweringKey(id));
+  }
+
+  type Handler = (req: FastifyRequest, userId: string, id: string) => Promise<void>;
+  function route(url: string, handle: Handler): void {
+    app.post(url, { preHandler: auth }, async (req: FastifyRequest, reply: FastifyReply) => {
+      try {
+        const { id } = req.params as { id: string };
+        if (!UUID.test(id)) throw notFound();
+        await handle(req, req.auth!.userId, id);
+        return reply.status(204).send();
+      } catch (e) {
+        if (e instanceof ApiError) return sendError(reply, e);
+        throw e;
+      }
+    });
+  }
+
+  route('/v1/phone-calls/:id/script', async (req, userId, id) => {
+    const script = (req.body as { script?: unknown } | null)?.script;
+    if (!PHONE_SCRIPTS.includes(script as PhoneScript)) throw invalid();
+    const [phone] = await db.select({ status: phoneCalls.status }).from(phoneCalls).where(mine(userId, id));
+    if (!phone) throw notFound();
+    if (phone.status !== 'active' && phone.status !== 'waiting_owner') throw gone();
+    const first = await redis.set(phoneScriptKey(id), script as string, 'EX', SCRIPT_TTL_SECONDS, 'NX');
+    if (!first) throw new ApiError(409, 'script_chosen', '대본을 이미 골랐어요');
+    // 음성 에이전트가 이 알림에 대본을 읽는다.
+    await publishEvent(db, redis, userId, 'phone.changed', { phoneCallId: id, status: phone.status });
+  });
+
+  route('/v1/phone-calls/:id/answer', async (req, userId, id) => {
+    const body = (req.body ?? {}) as { questionId?: unknown; text?: unknown };
+    const questionId = body.questionId;
+    const raw = typeof body.text === 'string' ? body.text.trim() : '';
+    if (typeof questionId !== 'string' || !UUID.test(questionId) || !raw || raw.length > ANSWER_MAX) throw invalid();
+    const own = maskCardNumbers(asPhoneAnswer(raw));
+    const at = new Date(now());
+    // 검사·저장이 끝나면 되든 안 되든 「받는 중」을 푼다.
+    let done: { envs: Envelope[]; changed: { phoneCallId: string; status: PhoneCallStatus } };
+    try {
+      done = await saveAnswer(userId, id, questionId, raw, own, await spokenAnswer(userId, id, questionId, own, at), at);
+    } finally {
+      await redis.del(phoneAnsweringKey(id));
+    }
     for (const env of done.envs) await publishEnvelope(redis, userId, env);
     await publishEvent(db, redis, userId, 'phone.changed', done.changed);
   });

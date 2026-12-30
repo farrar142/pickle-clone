@@ -2,7 +2,7 @@
 import { asc, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { cards, phoneCalls, phoneQuestions } from '@pickle/db';
-import { insertPhoneQuestionCard, phoneScriptKey } from '@pickle/events';
+import { insertPhoneQuestionCard, phoneAnsweringKey, phoneScriptKey } from '@pickle/events';
 import { loadCallSettings, type PhoneCallStatus } from '@pickle/protocol';
 import { LoopbackTransport, StubVoiceGateway } from '@pickle/voice/testing';
 import { RECALL_BODY } from '../src/routes/phoneTalk.js';
@@ -30,6 +30,7 @@ describe('실제 전화의 질문 카드에 영어로 답하기', () => {
       const [q] = await h.t.db.insert(phoneQuestions).values({ phoneCallId: p!.id, question: '4시는 어떠세요?' }).returning();
       await h.t.db.transaction((tx) => insertPhoneQuestionCard(tx, { userId, phoneCallId: p!.id, questionId: q!.id, question: q!.question }));
       const res = await h.app.inject({ method: 'POST', url: `/v1/phone-calls/${p!.id}/answer`, headers: bearer(s), payload: { questionId: q!.id, text: 'Is 5 OK?' } });
+      expect(await h.redis.exists(phoneAnsweringKey(p!.id))).toBe(0);
       return { res, question: (await h.t.db.select().from(phoneQuestions).where(eq(phoneQuestions.id, q!.id)))[0]! };
     };
     const sent = await answer();
