@@ -1,10 +1,15 @@
 import { and, desc, eq, gt, inArray, sql } from 'drizzle-orm';
 import type { Redis } from 'ioredis';
-import { calendarDevices, deviceRequests, sessions, type Db, type DbExecutor } from '@pickle/db';
+import { calendarDevices, cards, deviceRequests, pendingActions, sessions, type Db, type DbExecutor } from '@pickle/db';
+import type { PatchOp } from '@pickle/protocol';
 import { eventChannel, type Envelope } from './bus.js';
+import { patchCardTx } from './cards.js';
 
 /** 앱의 답을 기다리는 시간(명세 15 §7). */
 export const DEVICE_WAIT_MS = 15_000;
+
+/** 시간이 다 된 순간에 받은 답의 알림을 더 기다리는 상한. */
+const LATE_ANSWER_MS = 1_000;
 
 export interface DeviceDeps {
   db: Db;
@@ -19,7 +24,7 @@ export interface DeviceAsk {
   params: Record<string, unknown>;
 }
 
-export type DeviceOutcome = { status: 'done'; result: Record<string, unknown> } | { status: 'failed' } | { status: 'no_answer' };
+export type DeviceOutcome = { status: 'done'; result: Record<string, unknown> } | { status: 'failed'; result: Record<string, unknown> } | { status: 'no_answer' };
 
 interface Answer {
   ok: boolean;
@@ -64,12 +69,15 @@ export async function requestDevice(deps: DeviceDeps, ask: DeviceAsk & { deviceI
         .where(and(eq(deviceRequests.id, requestId), eq(deviceRequests.state, 'open')))
         .returning({ id: deviceRequests.id });
       if (expired.length) return { status: 'no_answer' };
-      // 시간이 다 된 순간에 답을 받았으면 그 답이 곧 온다. 기기를 꺼서 닫힌 것이면 오지 않는다.
+      // 시간이 다 된 순간에 답을 받았으면 그 알림이 곧 온다. 기기를 꺼서 닫힌 것이면 오지 않는다.
       const [closed] = await db.select({ state: deviceRequests.state }).from(deviceRequests).where(eq(deviceRequests.id, requestId)).limit(1);
       if (closed?.state !== 'done' && closed?.state !== 'failed') return { status: 'no_answer' };
-      got = await answer;
+      // 답을 받은 쪽이 알리기 전에 죽으면 알림은 오지 않는다.
+      const late = new Promise<null>((resolve) => (timer = setTimeout(resolve, Math.min(waitMs, LATE_ANSWER_MS), null)));
+      got = await Promise.race([answer, late]);
+      if (!got) return { status: 'no_answer' };
     }
-    return got.ok ? { status: 'done', result: got.result } : { status: 'failed' };
+    return got.ok ? { status: 'done', result: got.result } : { status: 'failed', result: got.result };
   } finally {
     clearTimeout(timer);
     sub.disconnect();
@@ -83,16 +91,16 @@ export async function requestDevice(deps: DeviceDeps, ask: DeviceAsk & { deviceI
 export async function askCalendarDevices(
   deps: DeviceDeps,
   ask: DeviceAsk & { retry?: boolean },
-): Promise<DeviceOutcome | { status: 'no_device' }> {
+): Promise<(DeviceOutcome & { deviceId: string }) | { status: 'no_device' }> {
   const devices = await deps.db
     .select({ deviceId: calendarDevices.deviceId })
     .from(calendarDevices)
     .where(eq(calendarDevices.userId, ask.userId))
     .orderBy(sql`${calendarDevices.lastMessageAt} DESC NULLS LAST`, desc(calendarDevices.createdAt))
     .limit(ask.retry ? 2 : 1);
-  let outcome: DeviceOutcome | { status: 'no_device' } = { status: 'no_device' };
+  let outcome: (DeviceOutcome & { deviceId: string }) | { status: 'no_device' } = { status: 'no_device' };
   for (const { deviceId } of devices) {
-    outcome = await requestDevice(deps, { userId: ask.userId, deviceId, kind: ask.kind, params: ask.params });
+    outcome = { ...(await requestDevice(deps, { userId: ask.userId, deviceId, kind: ask.kind, params: ask.params })), deviceId };
     if (outcome.status !== 'no_answer') break;
   }
   return outcome;
@@ -124,13 +132,44 @@ export async function touchCalendarDevice(db: DbExecutor, sessionId: string, now
   await db.update(calendarDevices).set({ lastMessageAt: now }).where(inArray(calendarDevices.deviceId, device));
 }
 
-/** 기기의 휴대폰 캘린더를 끈다. 기다리는 요청은 닫는다. */
-export async function disableCalendarDevice(db: Db, userId: string, deviceId: string): Promise<void> {
-  await db.transaction(async (tx) => {
+/** 그 사용자의 켠 휴대폰 캘린더가 있는가. */
+export async function hasCalendarDevice(db: DbExecutor, userId: string): Promise<boolean> {
+  const [row] = await db.select({ id: calendarDevices.deviceId }).from(calendarDevices).where(eq(calendarDevices.userId, userId)).limit(1);
+  return !!row;
+}
+
+export const CALENDAR_DISCONNECTED_TEXT = '연결을 끊어 닫았어요';
+
+/**
+ * 기기의 휴대폰 캘린더를 끈다. 기다리는 요청과 그 휴대폰의 대기 중 카드는 닫고 카드에 옮긴 값을 지운다.
+ * 돌려준 봉투는 커밋한 뒤 보낸다.
+ */
+export async function disableCalendarDevice(db: DbExecutor, userId: string, deviceId: string): Promise<Envelope[]> {
+  return db.transaction(async (tx) => {
     await tx.delete(calendarDevices).where(and(eq(calendarDevices.userId, userId), eq(calendarDevices.deviceId, deviceId)));
     await tx
       .update(deviceRequests)
       .set({ state: 'expired' })
       .where(and(eq(deviceRequests.userId, userId), eq(deviceRequests.deviceId, deviceId), eq(deviceRequests.state, 'open')));
+    const waiting = await tx
+      .select()
+      .from(pendingActions)
+      .where(and(eq(pendingActions.userId, userId), inArray(pendingActions.state, ['open', 'approved', 'failed']), sql`${pendingActions.payload}->'device'->>'deviceId' = ${deviceId}`))
+      .for('update');
+    const envs: Envelope[] = [];
+    for (const a of waiting) {
+      const version = a.version + 1;
+      await tx.update(pendingActions).set({ state: 'expired', version, payload: {} }).where(eq(pendingActions.id, a.id));
+      const [card] = await tx.select({ id: cards.id }).from(cards).where(eq(cards.actionId, a.id)).limit(1);
+      if (!card) continue;
+      const ops: PatchOp[] = [
+        { op: 'replace', path: '/status', value: 'expired' },
+        { op: 'replace', path: '/statusText', value: CALENDAR_DISCONNECTED_TEXT },
+        { op: 'replace', path: '/version', value: version },
+        { op: 'replace', path: '/rows', value: [] },
+      ];
+      envs.push((await patchCardTx(tx, { userId, cardId: card.id, ops })).env);
+    }
+    return envs;
   });
 }

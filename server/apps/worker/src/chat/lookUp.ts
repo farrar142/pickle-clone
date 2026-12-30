@@ -11,6 +11,8 @@ import { ConnectionClosed } from '@pickle/core/connect/google.js';
 import { parseLookUp, searchConnections, type LookUpArgs } from '../connect/lookUp.js';
 import type { CheckableMail } from '../connect/mail.js';
 import { stripLinks } from '@pickle/core/connect/mask.js';
+import { hasCalendarDevice } from '@pickle/events';
+import { DEVICE_FAILED_TEXT, DEVICE_NO_ANSWER_TEXT, DeviceUnread } from '../connect/deviceCalendar.js';
 import { connectedServices } from '@pickle/core/connect/state.js';
 import { planReplyCheck, REPLY_HINT, takeReplyMark } from '../schedule/checkReply.js';
 import { answeringView } from '@pickle/core/chat/turn.js';
@@ -95,9 +97,11 @@ export async function answerLookUp(deps: FeatureDeps, o: LookUpRequest): Promise
     if (readerProviders(deps.router, o.userId, deps.connect.personalDataProviders).length === 0) throw new Error('no reader');
     const since = deps.now();
     const mails: CheckableMail[] = [];
-    const found = await searchConnections(deps, o.userId, o.args, timeZone, mails);
+    const notes: string[] = [];
+    const found = await searchConnections(deps, o.userId, o.args, timeZone, mails, notes);
+    const tail = notes.map((n) => `\n\n${n}`).join('');
     if (found.length === 0) {
-      await say({ text: NOTHING_TEXT });
+      await say({ text: `${NOTHING_TEXT}${tail}` });
       return false;
     }
     if (o.args.purpose === 'add_event') return await proposeFromMail(deps, o, { mails, lines: found, timeZone });
@@ -112,13 +116,13 @@ export async function answerLookUp(deps: FeatureDeps, o: LookUpRequest): Promise
     const { text, mark } = takeReplyMark(reply.text);
     const answer = stripLinks(text).slice(0, ANSWER_LIMIT);
     // 고정 문구는 바깥 글이 아니다(명세 08 §10).
-    await say(answer ? { text: answer, external: true } : { text: FAILED_TEXT });
+    await say(answer ? { text: `${answer}${tail}`, external: true } : { text: FAILED_TEXT });
     // 답은 이미 나갔다: 예약을 못 잡아도 「찾지 못했어요」를 덧붙이지 않는다.
     if (mark && o.mayCheckReply) await planReplyCheck(deps, { userId: o.userId, mark, mails, timeZone, since }).catch((e) => console.warn('[worker] 답장 확인 예약 실패', { error: (e as Error).name }));
     return true;
   } catch (e) {
     console.warn('[worker] look_up 실패', { error: (e as Error).name, ...(e instanceof ConnectionClosed ? { reason: e.reason } : {}) });
-    await say({ text: e instanceof ConnectionClosed ? CLOSED_TEXT[e.reason] : FAILED_TEXT });
+    await say({ text: e instanceof ConnectionClosed ? CLOSED_TEXT[e.reason] : e instanceof DeviceUnread ? (e.reason === 'failed' ? DEVICE_FAILED_TEXT : DEVICE_NO_ANSWER_TEXT) : FAILED_TEXT });
     return false;
   }
 }
@@ -126,7 +130,8 @@ export async function answerLookUp(deps: FeatureDeps, o: LookUpRequest): Promise
 /** 지금 look_up 을 줄 수 있으면 읽을 수 있는 것, 아니면 null. */
 async function available(deps: FeatureDeps, userId: string) {
   if (!deps.connect.enabled || readerProviders(deps.router, userId, deps.connect.personalDataProviders).length === 0) return null;
-  const have = await connectedServices(deps.db, userId);
+  const connected = await connectedServices(deps.db, userId);
+  const have = { ...connected, calendar: connected.calendar || (await hasCalendarDevice(deps.db, userId)) };
   return have.mail || have.calendar ? have : null;
 }
 
