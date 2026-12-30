@@ -156,6 +156,8 @@ naver=real
 mcp=
 [ -z "$(get .env MCP_SERVERS_FILE)" ] || mcp=real
 sms="$(get .env SMS_PROVIDER)"
+image_provider="$(get .env IMAGE_PROVIDER)"
+reader_provider="$(get .env MEDIA_READER_PROVIDER)"
 
 if [ -n "$auto" ]; then
   # Gemini·로컬 모델만 넣었으면 모든 계정이 그 모델을 쓴다.
@@ -197,6 +199,14 @@ if [ -n "$auto" ]; then
   if [ -z "$sms" ]; then
     sms=stub
     stub SMS_PROVIDER stub
+  fi
+  if [ -z "$image_provider" ]; then
+    image_provider=stub
+    stub IMAGE_PROVIDER stub
+  fi
+  if [ -z "$reader_provider" ]; then
+    reader_provider=stub
+    stub MEDIA_READER_PROVIDER stub
   fi
 fi
 export COMPOSE_PROFILES="${profiles#,}"
@@ -310,6 +320,8 @@ row Google "$(state "$google")" "GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET"
 row 네이버 "$(state "$naver")" "NAVER_IMAP_HOST=imap.naver.com"
 row 문자 "$(state "$sms")" "SMS_PROVIDER (실제 문자 업체는 아직 없다)"
 row MCP "$(state "$mcp")" MCP_SERVERS_FILE
+row 그림 "$(state "$image_provider")" "IMAGE_PROVIDER (실제 업체는 아직 없다)"
+row 읽기 "$(state "$reader_provider")" "MEDIA_READER_PROVIDER (실제 업체는 아직 없다)"
 case "$line" in
   sip) row 전화 실제 PHONE_LINE ;;
   *) row 전화 "연습 전화" "PHONE_LINE=sip 과 PHONE_SIP_* (docs/operations.md 「실제 전화」)" ;;

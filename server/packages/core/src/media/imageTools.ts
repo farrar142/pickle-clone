@@ -2,7 +2,7 @@ import { jsonSchema, tool, type ToolSet } from 'ai';
 import { stepLabel } from '@pickle/computer';
 import { launcherUrlOf } from '../base/config.js';
 import type { WorkerFeature } from '../base/feature.js';
-import { saveFile } from '../task/artifacts.js';
+import { saveFile } from '../base/savedFile.js';
 import { imageGenerator } from './index.js';
 import { STUB_IMAGE_MARK } from './providers/imageStub.js';
 import { postMessage } from '@pickle/events';
