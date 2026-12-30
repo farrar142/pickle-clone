@@ -62,6 +62,7 @@
 | `conversations` | 추가 대화, 넣어둔 대화 |
 | `display` · `notifications` · `report` · `feedback` | 화면 및 디자인, 알림, 문제 신고, 의견 보내기 |
 | `search` | 검색. `query` 를 채운다 |
+| `archive` | 보관함([15](15-attach-dictation-phonebook.md) §8) |
 
 - `contactId` 는 시스템 프롬프트의 연락처 id 만 받는다. 같은 이름이 여럿이면 묻는다.
 - `search` 의 `query` 는 낱말 하나다. 띄어 쓴 낱말은 모두 든 말만 찾으므로, 「이것 아니면 저것」을 둘 다 채우지 않는다.

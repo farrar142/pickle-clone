@@ -18,6 +18,7 @@ enum class AppScreen(val target: String) {
     Report("report"),
     Feedback("feedback"),
     Search("search"),
+    Archive("archive"),
     ;
 
     companion object {

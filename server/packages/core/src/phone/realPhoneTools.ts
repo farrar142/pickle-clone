@@ -52,7 +52,7 @@ import {
   phoneToday,
   phoneShareDefault,
 } from '@pickle/protocol';
-import { notInPhonebookText, phonebookSource, pickPhonebookNumber, whichNumberText, type PickedNumber } from '../base/phonebook.js';
+import { loadPhonebook, manyInPhonebookText, notInPhonebookText, phonebookSource, pickPhonebookNumber, searchPhonebook, whichNumberText, type PickedNumber } from '../base/phonebook.js';
 import { ITEMS_MAX } from './realRules.js';
 import { scheduleCall, WHEN_ERROR, whenOf } from './scheduledCall.js';
 import type { StoredCall } from '../schedule/storedCall.js';
@@ -71,6 +71,7 @@ export const NO_COMPUTER_TEXT = '지금은 번호를 찾을 수 없어요. 번�
 export const ASK_NUMBER_TEXT = '번호를 채팅에 글로 적어 주시면 걸게요.';
 export const NOT_IN_PHONEBOOK_TEXT = '연락처에서 찾지 못했어요. 번호를 적어 주시면 걸게요.';
 export const WHICH_NUMBER_TEXT = '어느 번호로 걸까요?';
+const WHICH_CONTACT_TEXT = '연락처에 맞는 이름이 여럿이에요. 어느 쪽에 걸까요?';
 /** 연락처의 번호는 다시 걸기에 옮기지 않는다(명세 15 §6.3). */
 export const RETYPE_NUMBER_TEXT = '번호를 적어 주세요.';
 
@@ -575,6 +576,19 @@ export function realPhoneTools(opts: CallFeatureOptions) {
       if ('which' in got) return { call, ok: false, text: whichNumberText(got.which), fallback: WHICH_NUMBER_TEXT };
       picked = got;
       values.label = contactName(got.person.name) || values.label;
+    }
+    // 번호도 식별자도 없으면 웹에서 찾기 전에 연락처에서 상대 이름을 찾는다. 다른 지점·지역은 이름에 함께 와서 맞지 않는다.
+    if (phonebookKey && !picked && !number && !previous && [...values.label].length > 1) {
+      const matches = searchPhonebook(await loadPhonebook(deps.db, phonebookKey, ctx.userId), values.label);
+      if (matches.length > 1) return { call, ok: false, text: manyInPhonebookText, fallback: WHICH_CONTACT_TEXT };
+      if (matches[0]) {
+        const got = await pickPhonebookNumber(deps.db, phonebookKey, ctx.userId, matches[0].id, input.numberIndex);
+        if ('which' in got) return { call, ok: false, text: `연락처에 있다(phonebookId=${got.which.id}). ${whichNumberText(got.which)}`, fallback: WHICH_NUMBER_TEXT };
+        if ('number' in got) {
+          picked = got;
+          values.label = contactName(got.person.name) || values.label;
+        }
+      }
     }
     if (passedDates(values.terms, values.existing, deps.now()) !== 'none') {
       return { call, ok: false, text: `terms·existing 의 날짜가 지났다. 오늘은 ${phoneToday(deps.now())} 다. 사용자가 말한 때의 가장 가까운 앞날로 다시 부르고, 알 수 없으면 묻는다.`, fallback: PHONE_PAST_DATE_TEXT };
