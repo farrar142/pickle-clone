@@ -23,6 +23,8 @@ describe('loadMailConfig', () => {
     ['resend', { MAIL_PASSWORD: SECRET, MAIL_FROM: 'a@example.test' }, 'smtp.resend.com', 465, 'tls', 'resend', 'a@example.test'],
     ['sendgrid', { MAIL_USER: 'ignored', MAIL_PASSWORD: SECRET, MAIL_FROM: 'a@example.test' }, 'smtp.sendgrid.net', 587, 'starttls', 'apikey', 'a@example.test'],
     ['ses', { ...account, MAIL_REGION: 'ap-northeast-2', MAIL_FROM: 'a@example.test' }, 'email-smtp.ap-northeast-2.amazonaws.com', 587, 'starttls', 'someone', 'a@example.test'],
+    // start.sh 의 시험용 메일함: 공개 주소가 있어도 알고 켠 것이다.
+    ['mailpit', { PUBLIC_BASE_URL: 'https://pickle.test', MAIL_SANDBOX_ALLOW: '1' }, 'mailpit', 1025, 'none', null, 'pickle@localhost'],
   ])('%s 의 미리 정한 값', (preset, env, host, port, tls, user, from) => {
     const c = loadMailConfig({ MAIL_PRESET: preset, ...env });
     expect([c.host, c.port, c.tls, c.auth?.user ?? null, c.from, c.dailyCap]).toEqual([host, port, tls, user, from, 90]);

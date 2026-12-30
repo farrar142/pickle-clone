@@ -2,6 +2,7 @@
 # 내 서버 확인 — start.sh 로 띄우고 이메일 가입·채팅까지 한다. 모델은 연습용(stub)이다. 가짜 가게의 로그인 칸 채우기·주문·결제, 송신 차단, fetcher 의 갇힘(check-automations.sh),
 # 자율 수준·내 PC(가짜)·예약·알림(start_features.mjs), 프록시의 막은 길, keys-check, 다시 돌려도 값이 그대로인지 본다. START_BRIDGE=1 이면 모델 값(구독 토큰)만 넣고 다리(가짜 `claude`)를 거친다.
 # START_PART=media 이면 띄우고 가입한 뒤 직접 조작·통화·연습 전화만 본다(Node·pnpm 이 있는 기계, sudo). 그 밖의 확인은 비워 두거나 features 로 돌린다.
+# START_PART=empty 이면 빈 .env 로 띄운다(모두 스텁, localhost): 가입·채팅과 가짜 화면을 이 컴퓨터에만 여는지 본다.
 # CI 는 두 쪽을 잡 둘로 함께 돌린다. 새 확인은 직접 조작·통화에 기대지 않으면 아래 features 쪽(start_features.mjs)에 더한다.
 # 연습용 모델이면 결과 문서까지 가는 일(start_computer.mjs), 가짜 Google 연결과 아침 브리핑(start_briefing.mjs), 작업 컴퓨터를 끈 서버도 본다.
 # 이 컴퓨터의 방화벽을 바꾸고 폴더에 환경 파일을 만든다(빈 검사 기계용). 인증서는 공인 기관이 아니라 프록시 안의 것이다.
@@ -16,6 +17,42 @@ tmp="$(mktemp -d)"
 domain=pickle.test
 https=28443
 
+part="${START_PART:-features}"
+case "$part" in features | media | empty) ;; *) echo "START_PART 는 features·media·empty 가운데 하나다" >&2; exit 1 ;; esac
+compose() { ./start.sh compose "$@"; }
+cleanup() {
+  status=$?
+  [ "$status" = 0 ] || compose logs --no-color --tail=40 || true
+  compose run --rm --no-deps egress-guard remove >/dev/null 2>&1 || true
+  compose down -v --remove-orphans >/dev/null 2>&1 || true
+  [ -z "${ipv6_was:-}" ] || sudo bash scripts/ci/quiet_net.sh "$ipv6_was" >/dev/null
+  rm -rf "$tmp" .env .env.stub .env.minio .env.vault-node .env.vault-gate .env.vault-api .env.vault-worker .env.claude-bridge
+  exit "$status"
+}
+app() { compose run --rm --no-deps -T -v "$PWD/scripts:/app/scripts:ro" api node "/app/scripts/ci/$1" "${@:2}" </dev/null; }
+
+if [ "$part" = empty ]; then
+  unset PICKLE_COMPOSE_EXTRA
+  : >.env
+  trap cleanup EXIT
+  # 포트는 다른 확인과 겹치지 않게 셸에서만 바꾼다. .env 는 빈 채다.
+  export API_BIND_PORT=28520 LIVE_BIND_PORT=28521 STUB_GOOGLE_PORT=28594
+  ./start.sh | tee "$tmp/out"
+  invite="$(sed -n 's/.*초대 코드 *//p' "$tmp/out")"
+  [ -n "$invite" ] || { echo "start.sh 가 초대 코드를 찍지 않았다" >&2; exit 1; }
+  for k in 메일 모델 Google 네이버 문자; do grep -qE "^  $k +스텁" "$tmp/out" || { echo "표의 $k 가 스텁이 아니다" >&2; exit 1; }; done
+  ! grep -qE '^(MAIL_|ANTHROPIC_|GOOGLE_|NAVER_|SMS_|PUBLIC_BASE_URL)' .env || { echo "스텁 값이 .env 에 남았다" >&2; exit 1; }
+  session="$(app start_smoke.mjs signup http://api:8080 "$invite" | tail -1)"
+  app start_smoke.mjs chat http://api:8080 "$session" "(시험용)"
+  curl -sf http://127.0.0.1:28520/healthz >/dev/null || { echo "localhost 의 api 가 답하지 않는다" >&2; exit 1; }
+  curl -sf "http://127.0.0.1:28594/o/oauth2/v2/auth" | grep -q '시험용' || { echo "가짜 Google 화면이 없다" >&2; exit 1; }
+  # 가짜 화면과 메일함은 127.0.0.1 에만 연다.
+  [ "$(compose port dev-google 8094)" = 127.0.0.1:28594 ] && [ "$(compose port mailpit 8025)" = 127.0.0.1:8025 ] || { echo "가짜 화면이 밖에 열렸다" >&2; exit 1; }
+  [ -n "$(compose ps -q dev-imap)" ] || { echo "가짜 네이버 메일이 없다" >&2; exit 1; }
+  echo "✓ 확인 통과"
+  exit
+fi
+
 cat >.env <<ENV
 PICKLE_DOMAIN=$domain
 MAIL_PRESET=custom
@@ -29,8 +66,6 @@ PROXY_HTTPS_PORT=$https
 API_BIND_PORT=28420
 ENV
 # 직접 조작·통화의 값은 start.sh 가 만든다. 러너의 브라우저가 여는 live 주소만 검사용 포트를 붙여 적는다.
-part="${START_PART:-features}"
-case "$part" in features | media) ;; *) echo "START_PART 는 features 나 media 다" >&2; exit 1 ;; esac
 [ "$part" != media ] || echo "LIVE_PUBLIC_URL=https://live.$domain:$https" >>.env
 expect=""
 # 메일을 받아 볼 메일함은 compose 의 profile mail 이다.
@@ -49,16 +84,6 @@ else
 fi
 echo "COMPOSE_PROFILES=$profiles" >>.env
 
-compose() { ./start.sh compose "$@"; }
-cleanup() {
-  status=$?
-  [ "$status" = 0 ] || compose logs --no-color --tail=40 || true
-  compose run --rm --no-deps egress-guard remove >/dev/null 2>&1 || true
-  compose down -v --remove-orphans >/dev/null 2>&1 || true
-  [ -z "${ipv6_was:-}" ] || sudo bash scripts/ci/quiet_net.sh "$ipv6_was" >/dev/null
-  rm -rf "$tmp" .env .env.minio .env.vault-node .env.vault-gate .env.vault-api .env.vault-worker .env.claude-bridge
-  exit "$status"
-}
 trap cleanup EXIT
 
 if [ "$part" = media ]; then
@@ -76,7 +101,6 @@ invite="$(sed -n 's/.*초대 코드 *//p' "$tmp/out")"
 [ -n "$invite" ] || { echo "start.sh 가 초대 코드를 찍지 않았다" >&2; exit 1; }
 # Docker 가 만든 인터페이스도 위의 값을 따랐는지 본다.
 [ "$part" != media ] || [ -z "$(ip -6 -o addr show | awk '$2 ~ /^(veth|br-)/')" ] || { echo "컨테이너 인터페이스에 IPv6 주소가 있다" >&2; exit 1; }
-app() { compose run --rm --no-deps -T -v "$PWD/scripts:/app/scripts:ro" api node "/app/scripts/ci/$1" "${@:2}" </dev/null; }
 session="$(app start_smoke.mjs signup http://api:8080 "$invite" | tail -1)"
 
 if [ "$part" = media ]; then

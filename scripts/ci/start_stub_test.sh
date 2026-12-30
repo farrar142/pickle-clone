@@ -1,0 +1,175 @@
+#!/usr/bin/env bash
+# start.sh 의 스텁/실제 고르기 시험. 가짜 docker 로 끝까지 돌려 .env·.env.stub·찍은 표를 본다(컨테이너를 띄우지 않는다).
+#   bash scripts/ci/start_stub_test.sh
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+root="$PWD"
+tmp="$(mktemp -d)"
+trap 'rm -rf "$tmp"' EXIT
+
+mkdir "$tmp/bin"
+cat >"$tmp/bin/docker" <<'FAKE'
+#!/usr/bin/env bash
+case "$1" in
+  info) echo "${FAKE_DOCKER_OS:-Ubuntu}" ;;
+  network) echo 172.17.0.1 ;;
+  run) echo "192.0.2.1 via 10.0.0.1 dev eth0 src 10.0.0.5 uid 0" ;;
+  build) ;;
+  compose)
+    [ "$2" != version ] || exit 0
+    echo "profiles=${COMPOSE_PROFILES:-} shop=${STUB_SHOP_IP:-} live=${LIVE_PUBLIC_URL:-} livekit=${LIVEKIT_PUBLIC_URL:-} :: $*" >>"$FAKE_LOG"
+    case "$*" in *" api invite") echo FAKE-INVITE ;; esac
+    ;;
+esac
+FAKE
+chmod +x "$tmp/bin/docker"
+
+fail() { echo "✗ $case_name: $*" >&2; [ ! -f "$dir/out" ] || cat "$dir/out" >&2; exit 1; }
+# fresh <이름> <.env 줄…>
+fresh() {
+  case_name="$1"
+  shift
+  dir="$tmp/$case_name"
+  mkdir -p "$dir/deploy/vault-node"
+  : >"$dir/deploy/vault-node/setup.sh"
+  cp "$root/start.sh" "$dir/"
+  : >"$dir/.env"
+  [ "$#" = 0 ] || printf '%s\n' "$@" >"$dir/.env"
+}
+run() { (cd "$dir" && env -u COMPOSE_PROFILES PATH="$tmp/bin:$PATH" FAKE_LOG="$dir/log" ./start.sh "$@") >"$dir/out" 2>&1; }
+ok() { : >"$dir/log"; run || fail "start.sh 가 실패했다"; }
+has() { grep -qxF -- "$2" "$dir/$1" || fail "$1 에 「$2」가 없다"; }
+lacks() { ! grep -q -- "$2" "$dir/$1" || fail "$1 에 「$2」가 있다"; }
+# row <기능> <상태>
+row() { grep -qE -- "^  $1 +$2" "$dir/out" || fail "표의 「$1」이 「$2」가 아니다"; }
+profile() { grep -qE "^profiles=([^ ]*,)?$1[, ]" "$dir/log" || fail "profile $1 이 없다"; }
+no_profile() { ! grep -qE "^profiles=([^ ]*,)?$1[, ]" "$dir/log" || fail "profile $1 이 켜졌다"; }
+
+mail=(MAIL_PRESET=gmail MAIL_USER=a@example.com MAIL_PASSWORD=mail-secret-value)
+
+fresh empty
+ok
+has .env PICKLE_STUB=auto
+has .env.stub MAIL_PRESET=mailpit
+has .env.stub MAIL_SANDBOX_ALLOW=1
+has .env.stub ANTHROPIC_BASE_URL=http://stub-llm:8092/v1
+has .env.stub ANTHROPIC_API_KEY=fake-dev-llm-key
+has .env.stub DEV_LLM_ALLOW=1
+has .env.stub GOOGLE_CLIENT_ID=dev-google-client
+has .env.stub GOOGLE_AUTH_URL=http://127.0.0.1:18494/o/oauth2/v2/auth
+has .env.stub NAVER_IMAP_HOST=dev-imap
+has .env.stub DEV_IMAP_ALLOW=1
+has .env.stub SMS_PROVIDER=stub
+has .env.stub PUBLIC_BASE_URL=http://localhost:18420
+for p in mail stub stub-google stub-naver egress; do profile "$p"; done
+no_profile https
+grep -q 'shop=172.17.0.1 live=http://localhost:18421 livekit=ws://localhost:7880 ::' "$dir/log" || fail "localhost 주소나 가짜 가게 주소가 compose 에 가지 않았다"
+# 스텁 값과 localhost 주소는 .env 에 남기지 않는다(값을 넣으면 바로 실제가 되게).
+for k in MAIL_PRESET ANTHROPIC GOOGLE_CLIENT NAVER_IMAP SMS_PROVIDER PUBLIC_BASE_URL LIVE_PUBLIC_URL LIVEKIT_PUBLIC_URL LIVE_TURN_URLS; do lacks .env "^$k"; done
+row 주소 localhost
+row 메일 스텁
+row 모델 스텁
+row Google 스텁
+row 네이버 스텁
+row 문자 스텁
+row 전화 "연습 전화"
+grep -q 'http://localhost:18420' "$dir/out" || fail "서버 주소가 localhost 가 아니다"
+grep -q 'FAKE-INVITE' "$dir/out" || fail "초대 코드가 없다"
+
+# 값을 넣으면 그 기능만 바뀐다.
+case_name=add-model
+echo ANTHROPIC_API_KEY=real-model-secret >>"$dir/.env"
+ok
+lacks .env.stub ANTHROPIC
+lacks .env.stub DEV_LLM
+has .env.stub MAIL_PRESET=mailpit
+has .env.stub GOOGLE_CLIENT_ID=dev-google-client
+no_profile stub
+grep -q 'shop= ' "$dir/log" || fail "모델이 실제인데 가짜 가게의 방화벽 예외가 남았다"
+grep -q 'rm -sf stub-llm devshop' "$dir/log" || fail "남은 스텁 모델 컨테이너를 내리지 않는다"
+row 모델 실제
+row 메일 스텁
+lacks out real-model-secret
+
+case_name=add-rest
+printf '%s\n' "${mail[@]}" PICKLE_DOMAIN=pickle.test GOOGLE_CLIENT_ID=real-google GOOGLE_CLIENT_SECRET=google-secret-value NAVER_IMAP_HOST=imap.naver.com >>"$dir/.env"
+ok
+for k in MAIL_ GOOGLE_ NAVER_ DEV_IMAP PUBLIC_BASE_URL; do lacks .env.stub "^$k"; done
+has .env PUBLIC_BASE_URL=https://api.pickle.test
+has .env LIVE_PUBLIC_URL=https://live.pickle.test
+profile https
+for p in mail stub-google stub-naver; do no_profile "$p"; done
+for k in 메일 모델 Google 네이버; do row "$k" 실제; done
+row 주소 실제
+lacks out mail-secret-value
+lacks out google-secret-value
+
+# 도메인이 있는 서버도 메일 값이 없으면 시험용 메일함으로 뜨고 알린다.
+fresh public-no-mail PICKLE_DOMAIN=pickle.test
+ok
+has .env.stub MAIL_PRESET=mailpit
+lacks .env.stub PUBLIC_BASE_URL
+grep -q '가입 메일은 실제로 가지 않는다' "$dir/out" || fail "메일이 가지 않는다고 알리지 않는다"
+
+# 연습용 모델 네 줄을 적어 둔 .env 는 그대로다.
+fresh four-lines COMPOSE_PROFILES=stub ANTHROPIC_BASE_URL=http://stub-llm:8092/v1 ANTHROPIC_API_KEY=fake-dev-llm-key DEV_LLM_ALLOW=1
+ok
+lacks .env.stub ANTHROPIC
+profile stub
+grep -q 'shop=172.17.0.1 ' "$dir/log" || fail "가짜 가게 주소가 없다"
+row 모델 스텁
+
+# 구독 토큰·로컬 모델·Gemini 키도 모델 값이다.
+fresh bridge
+echo CLAUDE_CODE_OAUTH_TOKEN=oauth-secret-value >"$dir/.env.claude-bridge"
+ok
+lacks .env.stub ANTHROPIC
+no_profile stub
+row 모델 실제
+lacks out oauth-secret-value
+fresh local-model LOCAL_MODEL_URL=http://10.0.0.9:11434
+ok
+lacks .env.stub ANTHROPIC
+has .env.stub LOCAL_MODEL_USER_IDS=*
+row 모델 실제
+fresh gemini GEMINI_API_KEY=gemini-secret-value
+ok
+lacks .env.stub ANTHROPIC
+has .env.stub GEMINI_USER_IDS=*
+
+# 전에 start.sh 로 띄운 서버(DB_PASSWORD 가 이미 있다)는 아무것도 스텁이 되지 않는다. 네이버는 실제 서버 그대로다.
+old=(PICKLE_DOMAIN=pickle.test "${mail[@]}" DB_PASSWORD=kept PUBLIC_BASE_URL=https://api.pickle.test)
+fresh deployed "${old[@]}"
+echo stale >"$dir/.env.stub"
+ok
+has .env PICKLE_STUB=off
+[ ! -e "$dir/.env.stub" ] || fail "스텁 값 파일이 남았다"
+for k in NAVER_IMAP DEV_IMAP ANTHROPIC GOOGLE_CLIENT SMS_PROVIDER; do lacks .env "^$k"; done
+for p in mail stub stub-google stub-naver; do no_profile "$p"; done
+lacks log 'docker-compose.stub.yml'
+lacks log ' rm -sf'
+row 네이버 실제
+row 모델 끔
+row Google 끔
+row 문자 끔
+ok
+has .env PICKLE_STUB=off
+
+# 스텁을 쓰지 않는 서버는 전처럼 도메인과 메일이 있어야 뜬다.
+die() { run && fail "멈춰야 한다"; grep -q -- "$1" "$dir/out" || fail "「$1」을 알리지 않는다"; }
+fresh deployed-no-domain DB_PASSWORD=kept
+die PICKLE_DOMAIN
+fresh deployed-mailpit PICKLE_DOMAIN=pickle.test DB_PASSWORD=kept MAIL_PRESET=mailpit
+die mailpit
+# 메일 값을 넣다 만 것은 스텁으로 넘어가지 않는다.
+fresh half-mail MAIL_USER=a@example.com MAIL_PASSWORD=x
+die MAIL_PRESET
+fresh half-preset MAIL_PRESET=gmail
+die MAIL_USER
+
+# Docker Desktop 은 도커 기본 망 주소에 포트를 열지 못한다.
+fresh desktop
+FAKE_DOCKER_OS="Docker Desktop" ok
+grep -q 'shop= ' "$dir/log" || fail "Docker Desktop 에서 가짜 가게를 도커 망 주소에 열려고 한다"
+
+echo "✓ start.sh 스텁 확인 통과"
