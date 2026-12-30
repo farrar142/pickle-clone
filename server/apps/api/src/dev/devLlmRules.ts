@@ -23,6 +23,8 @@ export interface LlmRequest {
 export type Block = { type: 'text'; text: string } | { type: 'tool_use'; name: string; input: Record<string, unknown> };
 
 export interface RuleContext {
+  /** 답에 「시험용」을 붙인다. */
+  label?: boolean;
   /** 가짜 가게의 주소(끝 `/` 없음). */
   shopUrl: string;
   /** 같은 결제를 하는 다른 가짜 가게. */
@@ -752,6 +754,9 @@ function task(r: LlmRequest, c: RuleContext): Block[] {
   }
 }
 
+/** start.sh 의 스텁이 답 앞에 붙이는 말. 언어는 안내의 언어 지시를 따른다. */
+const stubLabel = (system: string): string => (system.includes('Reply in English') ? '(Test) ' : system.includes('日本語') ? '(テスト用) ' : '(시험용) ');
+
 export function reply(r: LlmRequest, c: RuleContext): Block[] {
   const tools = new Set(r.tools?.map((t) => t.name));
   const system = systemText(r);
@@ -768,8 +773,8 @@ export function reply(r: LlmRequest, c: RuleContext): Block[] {
   }
   // 허락의 답에 섞인 규칙 말.
   if (system.startsWith('사용자의 말은 허락 요청에 대한 답')) return settingCalls(unmark(lastLine(withoutNow(content))), system);
-  const feature = featureReply(r, latestSaid(r), system, tools);
-  if (feature) return feature;
-  if (tools.has('end_declined')) return task(r, c);
-  return chat(r, c);
+  const blocks = featureReply(r, latestSaid(r), system, tools) ?? (tools.has('end_declined') ? task(r, c) : chat(r, c));
+  // 도구 없는 호출은 서버가 값으로 읽는다.
+  if (!c.label || tools.size === 0) return blocks;
+  return blocks.map((b) => (b.type === 'text' ? { ...b, text: stubLabel(system) + b.text } : b));
 }

@@ -23,6 +23,8 @@ export const REAL_TIMING = {
   readBackBargeInMs: 2000,
   /** 묻거나 되읽은 뒤 이만큼 조용하면 「여보세요?」 하고 한 번 더 말한다. */
   askedMs: 8000,
+  /** 묻지 않은 말 뒤의 같은 기다림. */
+  quietMs: 10_000,
 } as const;
 
 export const PRESS_MAX = 20;
@@ -295,6 +297,13 @@ export const refusesOnly = (heard: string): boolean =>
 /** 확인해 보겠다거나 기다려 달라는 말뿐인 문장. 주인에게 물을 때는 서버가 한 번만 한다. */
 export const isCheckAck = (sentence: string): boolean =>
   sentence.length <= 40 && !/\d/.test(sentence) && (/(확인|여쭤|여쭈어|물어).*(볼게|보겠|드릴게|올게)/.test(sentence) || /^(네[,.]? )?(잠시|잠깐)만.{0,16}$/.test(sentence));
+
+/** 조건·날짜를 다시 확인받는 문장. */
+const RECHECK = /^확인할게요|맞(?:을까요|나요|으시죠|죠)|확인 ?부탁|\d+\s*월\s*\d+\s*일|(?:오전|오후)\s*\d/;
+const COMMON_WORDS = new Set(['확인', '부탁', '예약']);
+/** [answer] 를 담을 수 있는 문장인가. 확인받는 문장은 답의 낱말(앞 두 글자)이 있을 때만이다. */
+export const mayCarryAnswer = (sentence: string, answer: string): boolean =>
+  !RECHECK.test(sentence) || (answer.match(/[\p{L}\p{N}]{2,}/gu) ?? []).map((w) => w.slice(0, 2)).some((w) => !COMMON_WORDS.has(w) && sentence.includes(w));
 
 const WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토'];
 

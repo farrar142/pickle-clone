@@ -41,8 +41,8 @@ async function form(req: IncomingMessage): Promise<URLSearchParams> {
 
 function consentPage(q: URLSearchParams): string {
   const hidden = ['client_id', 'redirect_uri', 'state', 'code_challenge'].map((k) => `<input type="hidden" name="${k}" value="${escape(q.get(k) ?? '')}">`).join('');
-  return `<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>가짜 Google</title></head>
-<body><h1>가짜 Google</h1><form method="get" action="/o/oauth2/approve">${hidden}
+  return `<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>가짜 Google(시험용)</title></head>
+<body><h1>가짜 Google</h1><p>시험용 · Test only · テスト用</p><form method="get" action="/o/oauth2/approve">${hidden}
 <p><label>계정 <input name="account" type="email" value="${DEV_ACCOUNT}"></label></p>
 <p><label><input type="checkbox" name="grant" value="mail" checked> 메일 읽기</label></p>
 <p><label><input type="checkbox" name="grant" value="calendar" checked> 캘린더 일정</label></p>

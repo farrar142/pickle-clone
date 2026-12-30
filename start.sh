@@ -2,7 +2,7 @@
 # 내 서버에 띄운다. 운영과 같은 compose 파일(docker-compose.prod.yml, 켰으면 live·voice)을 쓰고 다른 것은 환경 파일의 값뿐이다.
 #   ./start.sh                  환경 파일·비밀값을 없는 것만 만들고, 지금 폴더의 코드로 이미지를 빌드해 띄운다
 #   ./start.sh compose <인자…>  같은 구성으로 docker compose 를 부른다(logs, run, down …)
-# 먼저 .env 에 PICKLE_DOMAIN 과 MAIL_* 를 적는다(README). 이미 있는 값과 데이터는 덮어쓰지 않는다.
+# 새로 받은 폴더는 값 없이 실행하면 모두 스텁이고, .env 에 값을 넣고 다시 실행하면 그 기능만 실제가 된다(README). 이미 있는 값과 데이터는 덮어쓰지 않는다.
 set -euo pipefail
 cd "$(dirname "$0")"
 umask 077
@@ -24,19 +24,37 @@ random() { openssl rand -hex "${1:-32}"; }
 
 touch .env .env.minio .env.vault-node .env.vault-gate .env.vault-api .env.vault-worker .env.claude-bridge
 
-domain="$(get .env PICKLE_DOMAIN)"
-[ -n "$domain" ] || die "폴더의 .env 에 PICKLE_DOMAIN=<내 도메인> 을 적는다(README 「셀프호스팅」)."
+# 값이 없는 기능을 스텁으로 채울지. 처음 띄우는 폴더만 auto 이고, 전에 띄운 서버(비밀값이 이미 있다)는 조용히 바꾸지 않는다.
+stubs="$(get .env PICKLE_STUB)"
+if [ -z "$stubs" ]; then
+  stubs=auto
+  [ -z "$(get .env DB_PASSWORD)" ] || stubs=off
+  put .env PICKLE_STUB "$stubs"
+fi
+auto=
+[ "$stubs" != auto ] || auto=1
 
-# 가입 확인 메일을 보낼 계정. 공개 주소가 있는 서버는 연습용 메일함으로 뜨지 않는다.
+domain="$(get .env PICKLE_DOMAIN)"
+[ -n "$domain$auto" ] || die "폴더의 .env 에 PICKLE_DOMAIN=<내 도메인> 을 적는다(README 「셀프호스팅」)."
+
+# 가입 확인 메일을 보낼 계정. 적다 만 값은 스텁으로 넘어가지 않는다.
 preset="$(get .env MAIL_PRESET)"
 need() {
   local missing=() key
   for key in "$@"; do [ -n "$(get .env "$key")" ] || missing+=("$key"); done
   [ "${#missing[@]}" = 0 ] || die "메일 값이 모자라다. .env 에 ${missing[*]} 를 적는다(MAIL_PRESET=$preset)."
 }
+mail_stub=
 case "$preset" in
-  "") die "메일을 보낼 계정이 필요하다. .env 에 MAIL_PRESET(gmail·naver·resend·sendgrid·ses·custom)과 그 계정 값을 적는다." ;;
-  mailpit) die "MAIL_PRESET=mailpit 은 밖에서 들어오는 서버에 쓸 수 없다. 진짜 메일 발송 계정을 적는다." ;;
+  "")
+    [ -n "$auto" ] && [ -z "$(get .env MAIL_USER)$(get .env MAIL_PASSWORD)$(get .env MAIL_FROM)$(get .env MAIL_HOST)" ] ||
+      die "메일을 보낼 계정이 필요하다. .env 에 MAIL_PRESET(gmail·naver·resend·sendgrid·ses·custom)과 그 계정 값을 적는다."
+    mail_stub=1
+    ;;
+  mailpit)
+    [ -n "$auto" ] || die "MAIL_PRESET=mailpit 은 밖에서 들어오는 서버에 쓸 수 없다. 진짜 메일 발송 계정을 적는다."
+    mail_stub=1
+    ;;
   gmail | naver) need MAIL_USER MAIL_PASSWORD ;;
   resend | sendgrid) need MAIL_PASSWORD MAIL_FROM ;;
   ses) need MAIL_USER MAIL_PASSWORD MAIL_FROM MAIL_REGION ;;
@@ -53,7 +71,7 @@ put .env MINIO_ROOT_USER pickle
 put .env MINIO_ROOT_PASSWORD "$(random 24)"
 put .env SESSION_JWT_SECRET "$(random)"
 put .env PHONEBOOK_KEY "$(random)"
-put .env PUBLIC_BASE_URL "https://api.$domain"
+[ -z "$domain" ] || put .env PUBLIC_BASE_URL "https://api.$domain"
 put .env LOGIN_METHODS password
 # 작업 컴퓨터(브라우저 일·결과 문서). .env 에 COMPUTER_ENABLED=0 이면 컴퓨터를 띄우지 않고 이미지도 받지 않는다.
 put .env COMPUTER_ENABLED 1
@@ -75,9 +93,9 @@ put .env.vault-api VAULT_LOG_READ_SECRET_KEY "$(random 24)"
 put .env.vault-worker VAULT_GATE_WORKER_TOKEN "$(get .env.vault-gate VAULT_GATE_WORKER_TOKEN)"
 
 # 직접 조작(docs/operations.md 「직접 조작」): 주소·토큰·TURN 값을 도메인에서 만든다. LIVE_TURN_IP 는 아래에서 알아낸다.
-put .env LIVE_PUBLIC_URL "https://live.$domain"
+[ -z "$domain" ] || put .env LIVE_PUBLIC_URL "https://live.$domain"
 put .env LIVE_INTERNAL_TOKEN "$(random)"
-put .env LIVE_TURN_URLS "turn:live.$domain:3478?transport=udp,turn:live.$domain:3478?transport=tcp"
+[ -z "$domain" ] || put .env LIVE_TURN_URLS "turn:live.$domain:3478?transport=udp,turn:live.$domain:3478?transport=tcp"
 put .env LIVE_TURN_SECRET "$(random)"
 put .env LIVE_REDIS_PASSWORD "$(random 24)"
 put .env LIVE_REDIS_ADMIN_PASSWORD "$(random 24)"
@@ -87,7 +105,7 @@ put .env CALLS_ENABLED 1
 calls=
 if [ "$(get .env CALLS_ENABLED)" = 1 ]; then
   calls=1
-  put .env LIVEKIT_PUBLIC_URL "wss://livekit.$domain"
+  [ -z "$domain" ] || put .env LIVEKIT_PUBLIC_URL "wss://livekit.$domain"
   put .env LIVEKIT_API_KEY "pickle$(random 8)"
   put .env LIVEKIT_API_SECRET "$(random)"
   put .env VOICE_API_URL http://voice-cpu:11437
@@ -96,8 +114,9 @@ fi
 
 image="$(get .env APP_IMAGE)"
 
-# 켤 profile: .env 의 것에 HTTPS 프록시와 송신 차단을 더한다.
-profiles="$(get .env COMPOSE_PROFILES),https,egress"
+# 켤 profile: .env 의 것에 HTTPS 프록시(도메인이 있을 때)와 송신 차단을 더한다.
+profiles="$(get .env COMPOSE_PROFILES),egress"
+[ -z "$domain" ] || profiles="$profiles,https"
 
 # VOICE_API_URL 에 다른 음성 게이트웨이를 적었으면 CPU 음성은 띄우지 않는다.
 if [ -n "$calls" ] && [ "$(get .env VOICE_API_URL)" = http://voice-cpu:11437 ]; then
@@ -116,25 +135,108 @@ elif [ "$(get .env MODEL_BRIDGE_URL)" = http://claude-bridge:8093 ]; then
   # 토큰을 뺐으면 뜨지 않는 다리를 가리키지 않게 한다.
   sed -i.bak '/^MODEL_BRIDGE_URL=/d' .env && rm -f .env.bak
 fi
+# 값이 없는 기능의 스텁 값은 .env 가 아니라 .env.stub 에 실행할 때마다 새로 적는다(compose 가 .env 뒤에 읽는다).
+# 화면: 가짜 Google 과 시험용 메일함은 이 컴퓨터(127.0.0.1)에만 연다.
+rm -f .env.stub
+stub() { printf '%s=%s\n' "$1" "$2" >>.env.stub; }
+# 셸에 같은 이름이 있으면 compose 가 그 값을 쓴다.
+port() { local value="${!1:-}"; [ -n "$value" ] || value="$(get .env "$1")"; printf '%s' "${value:-$2}"; }
+api_port="$(port API_BIND_PORT 18420)"
+google_port="$(port STUB_GOOGLE_PORT 18494)"
+
+# 모델: 열쇠·구독 토큰·로컬 모델 가운데 하나라도 있으면 실제다.
+model=
+[ -z "$(get .env ANTHROPIC_API_KEY)$(get .env AI_FEDERATION_RULE_ID)$(get .env GEMINI_API_KEY)$(get .env LOCAL_MODEL_URL)$(get .env MODEL_BRIDGE_URL)$bridge" ] || model=real
+[ "$(get .env ANTHROPIC_API_KEY)" != fake-dev-llm-key ] || model=stub
+[ -z "$auto" ] || [ -n "$model" ] || { model=stub; profiles="$profiles,stub"; stub ANTHROPIC_BASE_URL http://stub-llm:8092/v1; stub ANTHROPIC_API_KEY fake-dev-llm-key; stub DEV_LLM_ALLOW 1; }
+
+google=
+[ -z "$(get .env GOOGLE_CLIENT_ID)" ] || google=real
+naver=real
+sms="$(get .env SMS_PROVIDER)"
+
+if [ -n "$auto" ]; then
+  # Gemini·로컬 모델만 넣었으면 모든 계정이 그 모델을 쓴다.
+  if [ -z "$(get .env ANTHROPIC_API_KEY)" ]; then
+    [ -z "$(get .env GEMINI_API_KEY)" ] || [ -n "$(get .env GEMINI_USER_IDS)" ] || stub GEMINI_USER_IDS '*'
+    [ -z "$(get .env LOCAL_MODEL_URL)" ] || [ -n "$(get .env LOCAL_MODEL_USER_IDS)" ] || stub LOCAL_MODEL_USER_IDS '*'
+  fi
+  if [ -n "$mail_stub" ]; then
+    profiles="$profiles,mail"
+    stub MAIL_PRESET mailpit
+    stub MAIL_SANDBOX_ALLOW 1
+  fi
+  if [ -z "$google" ]; then
+    google=stub
+    profiles="$profiles,stub-google"
+    stub GOOGLE_CLIENT_ID dev-google-client
+    stub GOOGLE_CLIENT_SECRET dev-google-secret
+    stub GOOGLE_AUTH_URL "http://127.0.0.1:$google_port/o/oauth2/v2/auth"
+    stub GOOGLE_TOKEN_URL http://dev-google:8094/token
+    stub GOOGLE_REVOKE_URL http://dev-google:8094/revoke
+    stub GMAIL_API_URL http://dev-google:8094
+    stub CALENDAR_API_URL http://dev-google:8094/calendar/v3
+  fi
+  if [ -z "$(get .env NAVER_IMAP_HOST)" ]; then
+    naver=stub
+    profiles="$profiles,stub-naver"
+    stub NAVER_IMAP_HOST dev-imap
+    stub NAVER_IMAP_PORT 8143
+    stub DEV_IMAP_ALLOW 1
+  fi
+  # 읽는 것이 모두 가짜 데이터면 어느 모델이 읽어도 된다.
+  [ "$google$naver" != stubstub ] || [ -n "$(get .env PERSONAL_DATA_PROVIDERS)" ] || stub PERSONAL_DATA_PROVIDERS bridge,local,anthropic
+  if [ -z "$sms" ]; then
+    sms=stub
+    stub SMS_PROVIDER stub
+  fi
+fi
 export COMPOSE_PROFILES="${profiles#,}"
+
+# 도메인이 없으면 이 컴퓨터의 주소를 쓴다. 나중에 도메인을 넣을 수 있게 .env 에는 남기지 않는다.
+if [ -z "$domain" ]; then
+  # local_url <키> <기본값>: .env 에 적은 값이 있으면 그것을 둔다.
+  local_url() {
+    [ -z "$(get .env "$1")" ] || return 0
+    export "$1=$2"
+    stub "$1" "$2"
+  }
+  local_url PUBLIC_BASE_URL "http://localhost:$api_port"
+  local_url LIVE_PUBLIC_URL "http://localhost:$(port LIVE_BIND_PORT 18421)"
+  [ -z "$calls" ] || local_url LIVEKIT_PUBLIC_URL "ws://localhost:$(port LIVEKIT_BIND_PORT 7880)"
+fi
 
 # 운영(deploy/deploy.sh)과 같은 파일을 겹친다.
 files=(-f docker-compose.prod.yml -f docker-compose.live.yml)
 [ -z "$calls" ] || files+=(-f docker-compose.voice.yml)
-# 연습용 모델이면 가짜 가게를 함께 띄운다(docs/dev-llm.md). 작업 컴퓨터가 닿는 주소는 도커 기본 망의 이 서버 주소다.
-if [[ ",$COMPOSE_PROFILES," == *,stub,* ]]; then
-  STUB_SHOP_IP="$(get .env STUB_SHOP_IP)"
-  [ -n "$STUB_SHOP_IP" ] || STUB_SHOP_IP="$(docker network inspect bridge --format '{{(index .IPAM.Config 0).Gateway}}')"
-  [ -n "$STUB_SHOP_IP" ] || die "가짜 가게의 주소를 알아내지 못했다. .env 에 STUB_SHOP_IP=<도커 기본 망의 이 서버 주소> 를 적는다."
-  export STUB_SHOP_IP STUB_SHOP_DASH="${STUB_SHOP_IP//./-}"
-  files+=(-f docker-compose.stub.yml)
+# 스텁 겹침의 가짜 가게는 연습용 모델(profile stub)일 때만 뜬다. 작업 컴퓨터가 닿는 주소는 도커 기본 망의 이 서버 주소다.
+# Docker Desktop 은 그 주소에 포트를 열지 못하므로 가게를 쓰지 못한다.
+shop_ip=
+if [[ ",$COMPOSE_PROFILES," == *,stub,* ]] && [ "$(docker info --format '{{.OperatingSystem}}' 2>/dev/null || true)" != "Docker Desktop" ]; then
+  shop_ip="$(get .env STUB_SHOP_IP)"
+  [ -n "$shop_ip" ] || shop_ip="$(docker network inspect bridge --format '{{(index .IPAM.Config 0).Gateway}}')"
+  [ -n "$shop_ip" ] || die "가짜 가게의 주소를 알아내지 못했다. .env 에 STUB_SHOP_IP=<도커 기본 망의 이 서버 주소> 를 적는다."
 fi
+export STUB_SHOP_IP="$shop_ip" STUB_SHOP_DASH="${shop_ip//./-}"
+[ -z "$auto" ] && [[ ",$COMPOSE_PROFILES," != *,stub,* ]] || files+=(-f docker-compose.stub.yml)
 # 자동 검사가 더하는 겹침 파일(scripts/ci).
 for f in ${PICKLE_COMPOSE_EXTRA:-}; do files+=(-f "$f"); done
 compose() { docker compose -p "${PICKLE_PROJECT:-pickle-clone}" "${files[@]}" --project-directory . "$@"; }
 
+# TURN 주소는 서버 주소를 알아낸 뒤에야 안다. 도메인이 없으면 그 주소를 그대로 쓴다.
+local_media() {
+  local ip
+  ip="$(get .env LIVE_TURN_IP)"
+  [ -z "$domain" ] && [ -n "$ip" ] || return 0
+  [ -n "$(get .env LIVEKIT_NODE_IP)" ] || export LIVEKIT_NODE_IP="$ip"
+  [ -z "$(get .env LIVE_TURN_URLS)" ] || return 0
+  export LIVE_TURN_URLS="turn:$ip:3478?transport=udp,turn:$ip:3478?transport=tcp"
+  stub LIVE_TURN_URLS "$LIVE_TURN_URLS"
+}
+
 if [ "${1:-}" = compose ]; then
   shift
+  local_media
   compose "$@"
   exit
 fi
@@ -157,6 +259,7 @@ if [ -z "$(get .env LIVE_TURN_IP)" ]; then
   [ -n "$turn_ip" ] || die "서버 주소를 알아내지 못했다. .env 에 LIVE_TURN_IP=<서버의 주소> 를 적는다."
   put .env LIVE_TURN_IP "$turn_ip"
 fi
+local_media
 
 echo "== 띄운다"
 # 순서는 deploy/deploy.sh 와 같다.
@@ -173,11 +276,41 @@ owner="$(users)"
 
 compose up -d --wait
 
+# 전에 스텁이던 기능이 실제가 되면 그 가짜 서비스를 내린다.
+if [ -n "$auto" ]; then
+  gone() { [[ ",$COMPOSE_PROFILES," == *",$1,"* ]] || { local profile="$1"; shift; compose --profile "$profile" rm -sf "$@" </dev/null; }; }
+  gone stub stub-llm devshop
+  gone mail mailpit
+  gone stub-google dev-google
+  gone stub-naver dev-imap
+fi
+
 # 자동 배포(deploy/fork-deploy.sh)의 로그에는 초대 코드와 주소를 남기지 않는다.
 [ -z "${PICKLE_UNATTENDED:-}" ] || exit 0
 
+# 기능마다 스텁인지 실제인지. 값은 찍지 않는다.
+row() { printf '  %-10s%s  %s\n' "$1" "$2" "$3"; }
+state() { case "$1" in real) echo 실제 ;; stub) echo 스텁 ;; *) echo 끔 ;; esac; }
+line="$(get .env PHONE_LINE)"
 echo
-echo "  서버 주소   https://api.$domain"
+echo "  기능        상태 · 실제로 바꾸는 값"
+if [ -n "$domain" ]; then row 주소 실제 PICKLE_DOMAIN; else row 주소 localhost PICKLE_DOMAIN; fi
+row 메일 "$(state "$([ -n "$mail_stub" ] && echo stub || echo real)")" "MAIL_PRESET, MAIL_USER, MAIL_PASSWORD"
+row 모델 "$(state "$model")" "ANTHROPIC_API_KEY (또는 .env.claude-bridge 의 CLAUDE_CODE_OAUTH_TOKEN, LOCAL_MODEL_URL, GEMINI_API_KEY)"
+row Google "$(state "$google")" "GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET"
+row 네이버 "$(state "$naver")" "NAVER_IMAP_HOST=imap.naver.com"
+row 문자 "$(state "$sms")" "SMS_PROVIDER (실제 문자 업체는 아직 없다)"
+case "$line" in
+  sip) row 전화 실제 PHONE_LINE ;;
+  *) row 전화 "연습 전화" "PHONE_LINE=sip 과 PHONE_SIP_* (docs/operations.md 「실제 전화」)" ;;
+esac
+[ -z "$calls" ] || [ "$(get .env VOICE_API_URL)" = http://voice-cpu:11437 ] || row 음성 "직접 지정" VOICE_API_URL
+
+echo
+if [ -n "$domain" ]; then echo "  서버 주소   https://api.$domain"; else echo "  서버 주소   http://localhost:$api_port"; fi
+if [ -n "$auto" ] && [ -n "$mail_stub" ]; then
+  echo "  가입 메일은 실제로 가지 않는다. 확인 코드는 이 컴퓨터의 http://127.0.0.1:8025 에서 본다."
+fi
 [ -n "$(get .env ANDROID_PACKAGE)" ] || echo "  내 앱을 쓰면 .env 에 ANDROID_PACKAGE 와 ASSETLINKS_EXTRA_SHA256 을 적는다(docs/own-app.md)."
 if [ -z "$owner" ]; then
   echo "  초대 코드   $(compose run --rm -T --no-deps api invite </dev/null | tail -1)"

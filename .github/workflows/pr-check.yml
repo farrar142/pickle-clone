@@ -69,6 +69,7 @@ jobs:
       - run: bash scripts/ci/promote_test.sh
       - run: bash scripts/ci/merge_test.sh
       - run: bash scripts/ci/changed_test.sh
+      - run: bash scripts/ci/start_stub_test.sh
       - run: bash scripts/ci/openssl_latest_test.sh
       - run: bash scripts/ci/apk_plan_test.sh
       - run: bash scripts/ci/apk_identity_test.sh
@@ -308,7 +309,7 @@ jobs:
           - { bridge: '0', part: features, prewarm: '1' }
           - { bridge: '0', part: media, prewarm: '1' }
           # 모델 값만 넣은 경우(구독 다리, 가짜 `claude`)
-          - { bridge: '1' }
+          - { bridge: '1', empty: '1' }
           - { bridge: '1', runner: ubuntu-24.04-arm }
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
@@ -327,6 +328,9 @@ jobs:
           START_BRIDGE: ${{ matrix.bridge }}
           START_PART: ${{ matrix.part }}
           START_PREWARM: ${{ matrix.prewarm }}
+      # 값 없이 실행: 빈 .env 로 띄워 가입하고 한 마디 한다. 이미지는 위에서 지은 것을 다시 쓴다.
+      - if: matrix.empty == '1'
+        run: START_PART=empty bash scripts/ci/start_smoke.sh
 
   # 필수 검사로 걸 이름. 건너뛰기로 했으면 앞 잡이 없어도 초록, 아니면 모두 success 여야 초록.
   pr-check:

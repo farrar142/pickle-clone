@@ -39,6 +39,15 @@ describe('가짜 모델 서버 — 말 알아듣기', () => {
     expect(reply({ system: '', tools: CHAT, messages: [{ role: 'user', content }] }, ctx)).toEqual([{ type: 'text', text: '첨부 2개를 받았어요: 영수증.jpg, 안내.pdf' }]);
   });
 
+  it('start.sh 의 스텁은 채팅의 답에 「시험용」을 화면의 언어로 붙이고, 도구 없는 안쪽 호출에는 붙이지 않는다', () => {
+    const first = (request: LlmRequest) => reply(request, { ...ctx, label: true }).flatMap((b) => (b.type === 'text' ? [b.text] : []))[0] ?? '';
+    expect(first(said('안녕'))).toMatch(/^\(시험용\) /);
+    expect(first(said('안녕', 'Reply in English only'))).toMatch(/^\(Test\) /);
+    expect(first(said('안녕', '日本語だけで返答してください'))).toMatch(/^\(テスト用\) /);
+    expect(first({ system: '아래 대화와 할 일을 보고', messages: [{ role: 'user', content: '이번 말: 장 보기' }] })).not.toContain('시험용');
+    expect(reply(said('안녕'), ctx)).not.toEqual(reply(said('안녕'), { ...ctx, label: true }));
+  });
+
   it('일을 시작하는 말', () => {
     expect(intentOf('머그컵 2개랑 차 세 개 주문해 줘')).toEqual({ kind: 'order', cart: { 머그컵: 2, 차: 3 } });
     expect(intentOf('로그인해 줘')).toEqual({ kind: 'login', account: 'shopper@example.test' });

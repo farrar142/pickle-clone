@@ -23,7 +23,7 @@
 
 ## 모델
 
-아래 가운데 하나면 된다.
+아래 가운데 하나면 실제 모델이 답하고, 하나도 없으면 [스텁 모델](../README.md#스텁stub-모델)이다. `ANTHROPIC_API_KEY` 없이 로컬 모델이나 Gemini 만 넣으면 모든 계정이 그 모델을 쓴다.
 
 ### Anthropic API 키
 
@@ -68,6 +68,11 @@ GEMINI_USER_IDS=*
 
 ## 외부 계정
 
+값이 없으면 `start.sh` 는 Google·네이버를 가짜 서비스로 채운다(`PICKLE_STUB=auto`).
+
+- 가짜 Google 의 동의 화면은 서버 컴퓨터의 `127.0.0.1:18494`(`STUB_GOOGLE_PORT`)에만 열린다. 에뮬레이터·USB 폰에서는 `adb reverse tcp:18420 tcp:18420` 과 `adb reverse tcp:18494 tcp:18494`.
+- 가짜 네이버 메일은 `pickle.dev@naver.com`, 애플리케이션 비밀번호 `devimappassword` 로 연결한다(공개된 시험값).
+
 메뉴 이름은 2026-12-24 에 본 것이고, 이 절의 절차는 **처음부터 끝까지 직접 해 보지 못했다.**
 
 ### Google Cloud(구글 메일·일정 연결)
@@ -93,7 +98,7 @@ FCM 은 무료(Spark) 요금제에서 결제 수단 없이 된다([요금](https
 
 ### 네이버 메일(애플리케이션 비밀번호)
 
-서버에 넣는 값은 없다. 사용자가 앱의 연결 화면에서 메일 주소와 애플리케이션 비밀번호를 넣는다(비밀번호 보관소 필요).
+서버에는 `NAVER_IMAP_HOST=imap.naver.com` 만 넣는다(`PICKLE_STUB=off` 인 서버는 넣지 않아도 실제다). 사용자가 앱의 연결 화면에서 메일 주소와 애플리케이션 비밀번호를 넣는다(비밀번호 보관소 필요).
 
 1. [2단계 인증](https://help.naver.com/service/5640/contents/19238)을 켠다.
 2. 애플리케이션 비밀번호를 만든다.
@@ -109,7 +114,7 @@ FCM 은 무료(Spark) 요금제에서 결제 수단 없이 된다([요금](https
 
 발송되는지는 `./start.sh compose run --rm api mail-test <받는 주소>` 로 본다. `MAIL_PRESET` 마다 필요한 값은 [`.env.example`](../.env.example) 에도 있다.
 
-테스트할 때만 테스트용 메일함을 쓴다: `COMPOSE_PROFILES` 에 `mail`, `MAIL_PRESET=mailpit`. 메일은 외부로 발송되지 않고 `http://127.0.0.1:8025` 에서 본다. 이 화면은 인터넷에 열지 않는다. `start.sh` 로 도메인에 배포하는 서버는 `mailpit` 을 받지 않는다.
+메일 값이 하나도 없으면 `start.sh` 가 시험용 메일함을 띄운다(`PICKLE_STUB=auto`). 메일은 외부로 발송되지 않고 `http://127.0.0.1:8025` 에서 본다. 이 화면은 인터넷에 열지 않는다. `PICKLE_STUB=off` 인 서버는 `mailpit` 을 받지 않는다.
 
 ### 외부 로그인(OIDC)
 
