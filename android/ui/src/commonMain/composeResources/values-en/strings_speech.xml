@@ -1,0 +1,9 @@
+<resources>
+    <string name="speech_title">Speaking style</string>
+    <string name="speech_polite">Polite</string>
+    <string name="speech_casual">Casual</string>
+    <string name="speech_polite_example">You have an appointment tomorrow at 3. Shall I remind you?</string>
+    <string name="speech_casual_example">You’ve got a thing tomorrow at 3. Want a reminder?</string>
+    <string name="speech_polite_say">Please speak politely</string>
+    <string name="speech_casual_say">Talk casually</string>
+</resources>

@@ -1,0 +1,7 @@
+"NSCameraUsageDescription" = "Used to take photos for chat and to scan QR codes for connecting a PC or adding contacts.";
+"NSPhotoLibraryAddUsageDescription" = "Used to save the photos and videos you choose to the Photos app.";
+"NSFaceIDUsageDescription" = "Used to confirm it’s you when opening payment methods and secret information.";
+"NSBluetoothAlwaysUsageDescription" = "Used to check that the two devices are close when moving vault keys.";
+"NSContactsUsageDescription" = "When you connect contacts, their names and phone numbers are read and stored on the Pickle server.";
+"NSMicrophoneUsageDescription" = "The microphone is used when you call Pickle or dictate.";
+"NSSpeechRecognitionUsageDescription" = "Used to turn what you say into text.";

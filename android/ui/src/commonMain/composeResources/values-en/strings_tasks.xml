@@ -1,0 +1,27 @@
+<resources>
+    <string name="history_title">What was done</string>
+    <string name="history_empty">Nothing done yet</string>
+    <string name="history_failed">Could not load the history.</string>
+    <string name="task_queued">Waiting</string>
+    <string name="task_running">Working</string>
+    <string name="task_waiting">Needs my check</string>
+    <string name="task_cancelling">Cancelling</string>
+    <string name="task_done">Done</string>
+    <string name="task_failed">Failed</string>
+    <string name="task_cancelled">Cancelled</string>
+    <string name="task_started_at">Started %1$s</string>
+    <string name="task_finished_at">Finished %1$s</string>
+    <string name="task_from_schedule">Schedule “%1$s”</string>
+    <string name="task_from_automation">Automation “%1$s”</string>
+    <string name="task_from_peer">Request from %1$s</string>
+    <string name="task_result">Go to result</string>
+    <string name="task_gone">Not found</string>
+    <string name="task_load_failed">Could not load the task history.</string>
+    <string name="task_more">Show more</string>
+    <string name="task_cancel">Cancel task</string>
+    <string name="task_cancel_confirm">Cancel the task? Things already sent, paid or booked are not undone.</string>
+    <string name="task_cancel_keeps_call">An ongoing call is not cut off. Hang up or cancel it from the call log.</string>
+    <string name="task_cancel_yes">Cancel task</string>
+    <string name="task_cancel_no">Keep going</string>
+    <string name="task_cancel_failed">Could not cancel. Please try again.</string>
+</resources>

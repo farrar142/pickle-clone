@@ -30,4 +30,21 @@ class TimeTextTest {
         assertEquals("1970-01-01T00:00:00.000Z", utcMillisText(Instant.fromEpochMilliseconds(0)))
         assertEquals("2026-12-03T00:05:09.040Z", utcMillisText(Instant.parse("2026-12-03T09:05:09.040987+09:00")))
     }
+
+    @Test
+    fun 날짜는_화면_언어의_꼴로_쓴다() {
+        val day = LocalDate(2027, 3, 5)
+        try {
+            uiLanguage = "en"
+            assertEquals("Mar 5", day.monthDayWithYear(thisYear = 2027))
+            assertEquals("Mar 5, 2027", day.monthDayWithYear(thisYear = 2026))
+            assertEquals("Dec 3, 09:05", localOf("2026-12-03T00:05:00Z", seoul)?.monthDayTime())
+            uiLanguage = "ja"
+            assertEquals("3月5日", day.monthDay())
+            assertEquals("2027年3月5日", day.monthDayWithYear(thisYear = 2026))
+            assertEquals("12月3日 09:05", localOf("2026-12-03T00:05:00Z", seoul)?.monthDayTime())
+        } finally {
+            uiLanguage = "ko"
+        }
+    }
 }

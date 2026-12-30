@@ -242,7 +242,6 @@ private val MY_UPCOMING = listOf(
     Res.string.my_limit_reset,
     Res.string.my_visibility,
     Res.string.my_widget,
-    Res.string.my_language,
     Res.string.my_support,
 )
 

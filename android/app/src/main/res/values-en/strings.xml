@@ -1,0 +1,18 @@
+<resources>
+    <string name="push_channel">Task finished</string>
+    <string name="push_done">Task finished</string>
+    <string name="push_failed">Couldn’t do it</string>
+    <string name="push_permission_channel">Permission requests</string>
+    <string name="push_permission">Permission needed</string>
+    <string name="back">Back</string>
+    <string name="artifact_retry">Try again</string>
+    <string name="push_input">Input needed</string>
+    <string name="push_takeover">There is a step you need to do yourself</string>
+    <string name="push_input_login">%1$s sign-in</string>
+    <string name="push_input_code">%1$s verification code</string>
+    <string name="push_input_card">Payment method</string>
+    <string name="push_input_secret">Secret information</string>
+    <string name="push_input_access">Access is off</string>
+    <string name="push_input_card_site">First time filling here</string>
+    <string name="vault_unlock_again">Unlock</string>
+</resources>

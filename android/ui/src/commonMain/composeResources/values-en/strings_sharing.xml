@@ -1,0 +1,8 @@
+<resources>
+    <string name="sharing_group">%1$s %2$d people</string>
+    <string name="sharing_move">Move</string>
+    <string name="sharing_move_title">Level to move to</string>
+    <string name="sharing_wider">%1$d people get to know more</string>
+    <string name="sharing_defaults">Default sharing scope</string>
+    <string name="sharing_default_invite">People connected by invite</string>
+</resources>

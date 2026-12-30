@@ -38,12 +38,13 @@ import app.pickleclone.ui.resources.display_theme
 import app.pickleclone.ui.resources.display_theme_dark
 import app.pickleclone.ui.resources.display_theme_light
 import app.pickleclone.ui.resources.display_theme_system
+import app.pickleclone.ui.resources.my_language
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 
 /** 「화면 및 디자인」. 고르면 바로 바뀐다. */
 @Composable
-internal fun DisplayPage(display: Display) {
+fun DisplayPage(display: Display) {
     val style = display.style
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
         if (display.themeSelectable) {
@@ -54,6 +55,23 @@ internal fun DisplayPage(display: Display) {
                     ThemeChoice.Dark -> Res.string.display_theme_dark
                 }
             })
+        }
+        if (display.languageSelectable) {
+            SectionTitle(stringResource(Res.string.my_language))
+            for (value in AppLanguage.entries) {
+                // 언어 이름은 그 언어로 적어 번역하지 않는다.
+                val name = when (value) {
+                    AppLanguage.System -> stringResource(Res.string.display_theme_system)
+                    AppLanguage.Korean -> "한국어"
+                    AppLanguage.English -> "English"
+                    AppLanguage.Japanese -> "日本語"
+                }
+                ListRow(
+                    name,
+                    Modifier.selectable(value == display.language, role = Role.RadioButton) { display.chooseLanguage(value) },
+                    leading = { RadioButton(value == display.language, onClick = null) },
+                )
+            }
         }
         Options(Res.string.display_text, TextSize.entries, style.text, { display.choose(style.copy(text = it)) }, {
             when (it) {

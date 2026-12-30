@@ -14,9 +14,14 @@ import app.pickleclone.BuildConfig
 import app.pickleclone.MainActivity
 import app.pickleclone.PickleApp
 import app.pickleclone.R
+import app.pickleclone.inAppLanguage
 
 /** 홈 화면으로 나가도 마이크를 쓰도록 통화 동안 떠 있는다. 통화 화면이 앞에 있을 때 시작한다. */
 class CallService : Service() {
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(newBase.inAppLanguage())
+    }
+
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {

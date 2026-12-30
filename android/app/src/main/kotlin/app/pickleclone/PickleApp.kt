@@ -45,7 +45,7 @@ import app.pickleclone.vault.nodeVerifier
 /** 화면이 돌아가도(회전 등) 로그인 진행 상태가 남도록 컨트롤러를 앱 수명에 둔다. */
 class PickleApp : Application() {
     /** 화면 설정. 활동을 다시 만들어도 같은 것을 쓴다. */
-    val display by lazy { Display(SharedPrefsDisplayStore(this)) }
+    val display by lazy { Display(SharedPrefsDisplayStore(this), languageSelectable = true) }
 
     private val store by lazy { SharedPrefsSessionStore(this) }
     internal val api by lazy { PickleApi(ServerConfig.BASE_URL) }
@@ -101,7 +101,7 @@ class PickleApp : Application() {
             controller,
             { openMic -> LiveKitCallTransport(this, openMic = openMic) },
             CallService.foreground(this),
-            getString(R.string.phone_channel),
+            inAppLanguage().getString(R.string.phone_channel),
             android.os.SystemClock::elapsedRealtime,
             onCancelled = { PushNotifier(this).seenPhone(it) },
         )
