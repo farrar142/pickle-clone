@@ -200,7 +200,7 @@ internal fun CardRow(item: ChatItem, state: ChatState, ui: CardsUi) {
             is BundleAction.AnswerPeer -> if (hold.armed) {
                 // 단추 글은 서버 고정이다: 약속은 「확정」, 부탁은 「해 주세요」.
                 fun field(key: String) = ((snapshot.state as? JsonObject)?.get(key) as? JsonPrimitive)?.content
-                ui.peer.onAnswer(action.proposalId, action.version, action.approve, field("approveLabel") == "확정", field("title").orEmpty())
+                ui.peer.onAnswer(action.proposalId, action.version, action.approve, field("approveLabel") in CONFIRM_LABELS, field("title").orEmpty())
             }
             is BundleAction.OpenPeer -> ui.peer.onOpen(action.errandId)
             is BundleAction.OpenScreen -> AppScreen.of(action.target)?.let {
@@ -261,6 +261,10 @@ private fun ChatState.peerCard(bundle: String, errandId: String): Value? = items
     card?.takeIf { (it["errandId"] as? JsonPrimitive)?.content == errandId }?.toValue()
 }
 
+/** 서버 고정 글은 만든 때의 언어로 저장돼 있다(명세 16 §10). */
+private val CONFIRM_LABELS = setOf("확정", "Confirm", "確定")
+private val TIME_LABELS = setOf("시각", "Time", "時刻")
+
 /** 큰 글씨에서도 어느 부탁인지 읽히는 줄 수. 전체는 용건 화면에 있다. */
 private const val TOPIC_LINES = 3
 
@@ -287,7 +291,7 @@ private fun PeerDoneCard(value: Value, asked: Value?, modifier: Modifier, onActi
         Text(value.field("title"), style = MaterialTheme.typography.titleLarge)
         ResultLine(peerResultKind(value.field("resultKind")), value.field(if ("outcome" in fields) "outcome" else "statusText"))
         // 「시각」 줄이 있으면 확정한 약속이라 줄이 무엇인지 말한다.
-        if (rows.none { it.label == "시각" }) PeerTopic(asked)
+        if (rows.none { it.label in TIME_LABELS }) PeerTopic(asked)
         for (row in rows) ProposalLine(row, null)
         val said = value.field("peerText")
         if (rows.isEmpty() && said.isNotEmpty()) {

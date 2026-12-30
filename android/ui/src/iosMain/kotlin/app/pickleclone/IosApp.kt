@@ -46,6 +46,7 @@ import app.pickleclone.ui.peer.IosPhonebook
 import app.pickleclone.ui.peer.IosQrScanner
 import app.pickleclone.ui.peer.PhonebookUi
 import app.pickleclone.ui.proactive.IosPhoneCalendar
+import app.pickleclone.interpreter.exprLanguage
 import app.pickleclone.ui.uiLanguage
 import app.pickleclone.vault.IosMasterKeyStore
 import app.pickleclone.vault.IosPendingKeyStore
@@ -93,6 +94,7 @@ class IosApp(
     init {
         // 아이폰은 설정 앱의 앱 언어를 따른다(명세 16 §10).
         uiLanguage = NSLocale.preferredLanguages.firstOrNull() as? String ?: "ko"
+        exprLanguage = uiLanguage
     }
 
     private val baseUrl = serverUrl(serverUrl, allowLocalHttp, allowRemoteHttp)

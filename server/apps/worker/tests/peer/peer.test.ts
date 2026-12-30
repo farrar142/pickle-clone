@@ -1,7 +1,7 @@
-import { and, eq } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { cards, contacts, peerErrands, peerMessages, peerProposals, peerUsage, pickles, users } from '@pickle/db';
-import { PEER_LIMITS, answerProposal, cancelAppointment, cancelErrand, onDisconnected, postMessage, openErrand, runPeer, type PeerChange, type PeerDeps, type Speaker, type SpeakerAction } from '@pickle/events';
+import { cards, contacts, events, peerErrands, peerMessages, peerProposals, peerUsage, pickles, users } from '@pickle/db';
+import { PEER_LIMITS, answerProposal, cancelAppointment, cancelErrand, getCardSnapshot, onDisconnected, postMessage, openErrand, runPeer, type PeerChange, type PeerDeps, type Speaker, type SpeakerAction } from '@pickle/events';
 import { PEER_CARD_REF, PEER_RESULT_CARD_REF, type PeerCardState, type PeerResultCardState } from '@pickle/protocol';
 import { PEER_TURNS_PER_PEER, runPeerTurn, sweepPeer } from '../../src/peer/engine.js';
 import { ASK_ALERTS_PER_DAY, kstDay, sendPeerPush, syncPeerCards, type PeerNotifyDeps } from '../../src/peer/cards.js';
@@ -110,6 +110,28 @@ describe('대화 차례', () => {
     expect((await result(id, a))!.outcome).toBe('취소한 약속');
     expect(pushedTo(a).at(-1)).toBe('민수님과의 약속이 취소됐어요');
     expect(pushedTo(b)).toHaveLength(1);
+  });
+
+  it('영어 사용자의 카드는 원문으로 견줘, 다시 맞춰도 patch 와 푸시가 되풀이되지 않는다', async () => {
+    const { a, b } = await pair();
+    await env.t.db.update(users).set({ locale: 'en' }).where(inArray(users.id, [a, b]));
+    const id = await open(a, b);
+    await turn(id, a, reply('토요일 저녁 돼?'));
+    await turn(id, b, propose);
+    const p = await proposalOf(id);
+    await answerProposal(deps, a, p.id, { version: p.version, approve: true });
+    await answerProposal(deps, b, p.id, { version: p.version, approve: true });
+    await sync();
+    await cancelAppointment(deps, b, p.id);
+    await sync();
+    const count = async () => (await env.t.db.select({ id: events.seq }).from(events).where(and(eq(events.userId, a), eq(events.type, 'card.patch')))).length;
+    const [patches, pushed] = [await count(), pushedTo(a).length];
+    await syncPeerCards(notify, { kind: 'held', errandId: id, userIds: [] });
+    await syncPeerCards(notify, { kind: 'held', errandId: id, userIds: [] });
+    expect([await count(), pushedTo(a).length]).toEqual([patches, pushed]);
+    expect(await card(id, a)).toMatchObject({ statusText: '취소한 약속' });
+    const [row] = (await cardsOf(id, a)).filter((c) => c.bundleRef === PEER_CARD_REF);
+    expect((await getCardSnapshot(env.t.db, a, row!.id))!.state).toMatchObject({ statusText: 'Cancelled appointment', title: '민수', rows: [{ label: 'Time', value: '2026년 12월 26일 (토) 19:00' }, { label: 'Place', value: '강남역' }] });
   });
 
   it('용건 카드가 아직 맨 아래 말이면 결과 카드를 더 띄우지 않고, 나중에 취소해도 그렇다', async () => {

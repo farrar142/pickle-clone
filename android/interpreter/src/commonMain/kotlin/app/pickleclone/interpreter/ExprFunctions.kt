@@ -27,16 +27,24 @@ private fun fmtElapsed(from: Value, to: Value): Value {
     return Value.Str(if (h > 0) "$h:${two(m)}:${two(s)}" else "$m:${two(s)}")
 }
 
+/** 카드에 쓰는 화면 언어(`ko`·`en`·`ja`). 이 모듈은 화면 문구를 모르니 앱이 알려 준다. */
+var exprLanguage: String = "ko"
+
 /** 방금 · N분 전 · N시간 전 · N일 전. 미래는 방금. */
 private fun fmtAgo(time: Value, now: Value): Value {
     if (time is Value.Null || now is Value.Null) return Value.Str("")
     val secs = (parseTime(now, "fmtAgo") - parseTime(time, "fmtAgo")).floorDiv(1000L)
+    val (just, minutes, hours, days) = when (exprLanguage) {
+        "en" -> listOf("just now", "m ago", "h ago", "d ago")
+        "ja" -> listOf("たった今", "分前", "時間前", "日前")
+        else -> listOf("방금", "분 전", "시간 전", "일 전")
+    }
     return Value.Str(
         when {
-            secs < 60 -> "방금"
-            secs < 3600 -> "${secs / 60}분 전"
-            secs < 86400 -> "${secs / 3600}시간 전"
-            else -> "${secs / 86400}일 전"
+            secs < 60 -> just
+            secs < 3600 -> "${secs / 60}$minutes"
+            secs < 86400 -> "${secs / 3600}$hours"
+            else -> "${secs / 86400}$days"
         },
     )
 }

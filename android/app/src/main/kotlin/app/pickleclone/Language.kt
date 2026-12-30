@@ -5,6 +5,7 @@ import android.content.res.Configuration
 import android.content.res.Resources
 import android.os.LocaleList
 import app.pickleclone.ui.AppLanguage
+import app.pickleclone.interpreter.exprLanguage
 import app.pickleclone.ui.uiLanguage
 import java.util.Locale
 
@@ -22,6 +23,7 @@ fun applyLanguage(language: AppLanguage) {
     val locale = locale(language)
     LocaleList.setDefault(LocaleList(locale))
     uiLanguage = locale.language
+    exprLanguage = uiLanguage
 }
 
 /** 알림처럼 화면 밖에서 `R.string` 을 읽는 곳의 [Context]. */

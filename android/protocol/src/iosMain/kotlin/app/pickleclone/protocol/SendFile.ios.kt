@@ -1,5 +1,7 @@
 package app.pickleclone.protocol
 
+import io.ktor.http.HttpHeaders
+import app.pickleclone.ui.uiLanguage
 import io.ktor.http.Url
 import kotlin.coroutines.resume
 import kotlinx.cinterop.BetaInteropApi
@@ -26,6 +28,7 @@ internal actual suspend fun PickleApi.sendFile(url: Url, token: String, mime: St
         request.setValue(mime, forHTTPHeaderField = "Content-Type")
         request.setValue(defaultUserAgent, forHTTPHeaderField = "User-Agent")
         request.setValue(deviceZone(), forHTTPHeaderField = "X-Time-Zone")
+        request.setValue(uiLanguage, forHTTPHeaderField = HttpHeaders.AcceptLanguage)
         val session = NSURLSession.sessionWithConfiguration(NSURLSessionConfiguration.ephemeralSessionConfiguration, UploadProgress(onProgress), null)
         val task = session.uploadTaskWithRequest(request, fromFile = NSURL.fileURLWithPath(path)) { data, response, error ->
             val status = (response as? NSHTTPURLResponse)?.statusCode?.toInt()

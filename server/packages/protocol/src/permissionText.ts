@@ -1,19 +1,30 @@
 // 허락 카드의 글(#609). 서버가 아는 사실만 적는다: 답은 주문 완료가 아니다.
 
-const PAYS = /결제|주문|구매|예약|신청/;
-const CART = /장바구니|담기/;
+/** 내는 일의 낱말과 그 일의 이름. 모델은 사용자의 말로 카드를 쓰므로 세 언어를 본다. */
+const PAY_WORDS: ReadonlyArray<readonly [RegExp, string]> = [
+  [/결제|\b(?:pay|payment|checkout)\b|支払|決済/i, '결제'],
+  [/주문|\border\b|注文/i, '주문'],
+  [/구매|\b(?:purchase|buy)\b|購入/i, '구매'],
+  [/예약|\b(?:book|booking|reserve|reservation)\b|予約/i, '예약'],
+  [/신청|\b(?:apply|subscribe|subscription)\b|申し?込/i, '신청'],
+];
+const CART = /장바구니|담기|\b(?:cart|basket)\b|カート/i;
 /** 내 PC 일의 끝난 상태 말. 작업 카드·답·푸시·명령 기록이 함께 쓴다. */
 export const PC_NOT_DONE_TEXT = '하지 않았어요';
 export const PC_STOPPED_TEXT = '멈췄어요';
 
 /** 이미 낸 것을 되돌리는 카드: 「주문하지 않았어요」라고 적으면 거짓이 된다. */
-const UNDOES = /취소|환불|해지|변경/;
+const UNDOES = /취소|환불|해지|변경|\b(?:cancel|refund|change|modify|unsubscribe)\b|キャンセル|取り?消|返金|解約|変更/i;
 const DECLINE_LABEL = /지 (않기|말기)$/;
+const FOREIGN_DECLINE = /^(?:don[’']?t|do not|no\b|not now)|しない$|やめる$/i;
+/** 처음 나오는 낱말의 일 이름. */
+const payWord = (text: string): string | null =>
+  CART.test(text) ? null : (PAY_WORDS.flatMap(([words, name]) => { const at = words.exec(text)?.index; return at === undefined ? [] : [{ at, name }]; }).sort((a, b) => a.at - b.at)[0]?.name ?? null);
 
-export const paysFor = (texts: string[]): boolean => texts.some((t) => PAYS.test(t) && !CART.test(t));
+export const paysFor = (texts: string[]): boolean => texts.some((t) => payWord(t) !== null);
 
 /** 결제를 가리키는지 볼 글: 제목과 하지 않는 쪽이 아닌 선택지. */
-export const payLabels = (input: { title: string; options: Array<{ label: string; declines?: boolean }> }): string[] => [input.title, ...input.options.filter((o) => !o.declines && !DECLINE_LABEL.test(o.label)).map((o) => o.label)];
+export const payLabels = (input: { title: string; options: Array<{ label: string; declines?: boolean }> }): string[] => [input.title, ...input.options.filter((o) => !o.declines && !DECLINE_LABEL.test(o.label) && !FOREIGN_DECLINE.test(o.label)).map((o) => o.label)];
 
 type Option = { id: string; label: string; declines?: boolean };
 
@@ -21,7 +32,7 @@ type Option = { id: string; label: string; declines?: boolean };
 function payVerb(card: { title: string; options: Option[] }): string | null {
   if (UNDOES.test(card.title)) return null;
   const found = payLabels(card).find((t) => paysFor([t]) && !UNDOES.test(t));
-  return found ? PAYS.exec(found)![0] : null;
+  return found ? payWord(found) : null;
 }
 
 const myAnswerOf = (words: string) => `내 답: ${words}`;
@@ -56,7 +67,7 @@ export function openCardView(card: { title: string; rows: Array<{ label: string;
   const verb = payVerb(card);
   const where = verb && ['주문', '구매', '결제'].includes(verb) ? '가게의 ' : '';
   const unconfirmed = verb && `${verb}됐는지 아직 몰라요. 다시 ${verb}하지 말고 ${where}${verb} 내역을 확인해 주세요.`;
-  const options = card.options.map((o) => ({ id: o.id, label: o.label, myAnswer: myAnswerOf(o.label), ...(unconfirmed && !o.declines && !DECLINE_LABEL.test(o.label) ? { unconfirmedText: unconfirmed } : {}) }));
+  const options = card.options.map((o) => ({ id: o.id, label: o.label, myAnswer: myAnswerOf(o.label), ...(unconfirmed && !o.declines && !DECLINE_LABEL.test(o.label) && !FOREIGN_DECLINE.test(o.label) ? { unconfirmedText: unconfirmed } : {}) }));
   return { rows, options };
 }
 

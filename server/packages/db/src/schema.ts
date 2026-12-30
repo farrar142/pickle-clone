@@ -48,6 +48,8 @@ export const users = pgTable('users', {
   shareVersion: integer('share_version').notNull().default(0),
   /** 앱이 `X-Time-Zone` 으로 알려 주는 시간대(명세 06 §11). */
   timezone: text('timezone').notNull().default('Asia/Seoul'),
+  /** 앱이 `Accept-Language` 로 알려 주는 화면 언어. 서버가 만드는 글을 이 언어로 낸다(명세 16 §10). */
+  locale: text('locale').$type<'ko' | 'en' | 'ja'>().notNull().default('ko'),
   briefingState: text('briefing_state').$type<'offered' | 'created' | 'removed'>(),
   createdAt: createdAt(),
   /** 앱이 채팅을 마지막으로 띄운 때(명세 11 §11). */
@@ -376,7 +378,10 @@ export const cards = pgTable(
     briefingRunId: uuid('briefing_run_id').references((): AnyPgColumn => scheduleRuns.id, { onDelete: 'cascade' }),
     messageId: uuid('message_id').references(() => messages.id),
     bundleRef: text('bundle_ref').notNull(),
+    /** 한국어 원문. 앱에 낼 때 [locale] 로 옮긴다(명세 16 §10). */
     state: jsonb('state').notNull(),
+    /** 카드를 만들 때의 화면 언어. 뒤에 바꿔도 이 카드는 그대로다. */
+    locale: text('locale').notNull().default('ko'),
     eventSeq: bigint('event_seq', { mode: 'number' }).notNull().default(0),
     // 허락 카드면 그 요청. 작업 카드는 비어 있고 작업당 하나다.
     requestId: uuid('request_id').unique().references(() => permissionRequests.id, { onDelete: 'cascade' }),

@@ -1,5 +1,6 @@
 package app.pickleclone.protocol
 
+import app.pickleclone.ui.uiLanguage
 import io.ktor.http.HttpHeaders
 import io.ktor.http.Url
 import kotlinx.cinterop.addressOf
@@ -55,6 +56,7 @@ actual class WebSocketChatTransport actual constructor(
         request.setTimeoutInterval(NO_TIMEOUT_SECONDS)
         request.setValue("Bearer $accessToken", forHTTPHeaderField = HttpHeaders.Authorization)
         request.setValue(zone(), forHTTPHeaderField = "X-Time-Zone")
+        request.setValue(uiLanguage, forHTTPHeaderField = HttpHeaders.AcceptLanguage)
         request.setValue(defaultUserAgent, forHTTPHeaderField = HttpHeaders.UserAgent)
 
         val delegate = Delegate()
