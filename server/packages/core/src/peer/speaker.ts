@@ -30,6 +30,7 @@ import {
   ROWS_MAX,
   SAY_MAX,
 } from '@pickle/protocol';
+import { peerMemories } from './memories.js';
 
 /** 검사에 두 번 막혔을 때 주인에게 묻는 고정 문구. */
 export const BLOCKED_QUESTION = '상대에게 보낼 말을 정하지 못했어요. 어떻게 답할까요?';
@@ -113,7 +114,7 @@ async function withhold(deps: SpeakerDeps, userId: string, questionId: string): 
 }
 
 /** 이번 차례의 문맥에 들어갈 값(§6 표). 연락처가 없으면 null. */
-async function loadContext(deps: SpeakerDeps, turn: TurnToken): Promise<PeerContextInput | null> {
+async function loadContext(deps: SpeakerDeps, turn: TurnToken, now: Date): Promise<PeerContextInput | null> {
   const { db } = deps;
   const { errandId, userId, peerId, side } = turn;
   const [contact] = await db.select().from(contacts).where(and(eq(contacts.userId, userId), eq(contacts.peerUserId, peerId)));
@@ -148,7 +149,7 @@ async function loadContext(deps: SpeakerDeps, turn: TurnToken): Promise<PeerCont
     level: contact.level,
     note: contact.note,
     never,
-    facts: known,
+    facts: [...known, ...(await peerMemories(db, userId, now))],
     quote: side === 'requester' ? errand.quote : null,
     allow: side === 'requester' ? errand.allowQuote : null,
     messages: messages.map((m) => ({ mine: m.senderId === userId, text: m.text })),
@@ -163,7 +164,7 @@ export function createSpeaker(deps: SpeakerDeps): Speaker {
   const log = deps.log ?? console.log;
 
   async function speak(turn: TurnToken, now: Date): Promise<SpeakerAction> {
-    const context = await loadContext(deps, turn);
+    const context = await loadContext(deps, turn, now);
     if (!context) return { kind: 'failed' };
     const { system, messages } = buildPeerContext(context);
     const tools = peerToolSet(turn.allowed);

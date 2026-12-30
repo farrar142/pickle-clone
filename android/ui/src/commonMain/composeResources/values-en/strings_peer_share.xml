@@ -1,0 +1,6 @@
+<resources>
+    <string name="peer_share_never">Don\'t share</string>
+    <string name="peer_share_by_level">By sharing level</string>
+    <string name="peer_share_hint">Only what was remembered from it, never the events or mail themselves</string>
+    <string name="peer_share_label">Sharing with others</string>
+</resources>
