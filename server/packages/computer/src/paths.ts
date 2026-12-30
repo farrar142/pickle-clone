@@ -1,4 +1,4 @@
-import { FILE_NAME_CHARS } from '@pickle/protocol';
+import { FILE_NAME_CHARS } from '@pickle/protocol/names';
 
 /** 작업 폴더 밖으로 나가거나 허용 밖 이름을 쓰는 경로. 모델에게 돌려줄 수 있는 한국어 이유가 들어 있다. */
 export class PathRejected extends Error {
