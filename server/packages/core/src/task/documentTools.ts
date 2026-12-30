@@ -3,6 +3,7 @@ import { and, desc, eq, isNotNull } from 'drizzle-orm';
 import type { AgentCall } from '@pickle/agent';
 import { artifacts, messages } from '@pickle/db';
 import { artifactsOfTask, inheritedMarks, userLocale } from '@pickle/events';
+import { sanitizeFileName } from '@pickle/storage';
 import { launcherUrlOf } from '../base/config.js';
 import type { FeatureDeps, TaskContext, TaskTools, WorkerFeature } from '../base/feature.js';
 import { markTask, readNow } from '../base/marks.js';
@@ -160,7 +161,8 @@ function documentTasks(url: string, send: typeof fetch, deps: FeatureDeps, ctx: 
     if (!Object.hasOwn(MIME, format) || !content) return notMade(FAILURE.unsupported);
     if (charsOf(content) > CALL_CHARS) return notMade(`한 번에 ${CALL_CHARS}자를 넘었다. 앞부분만으로 만든 뒤 append_document 로 이어 붙인다.`);
     const title = typeof input.title === 'string' ? input.title.trim().slice(0, 80) : '';
-    let stem = title || '문서';
+    // 제목에 이름으로 남길 글자가 하나도 없으면 `file` 이 되지 않게 `문서` 로 한다.
+    let stem = sanitizeFileName(title) === 'file' ? '문서' : title;
     let taken: string[] = [];
     if (input.baseId !== undefined && input.baseId !== null && input.baseId !== '') {
       const base = await documentOf(deps, userId, input.baseId);

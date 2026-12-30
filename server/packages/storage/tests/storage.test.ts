@@ -9,6 +9,10 @@ describe('파일명 정리', () => {
     expect(sanitizeFileName('a b/c.md')).toBe('c.md');
     expect(sanitizeFileName('plan-1_v2.md')).toBe('plan-1_v2.md');
   });
+  it('일본어 이름을 남긴다', () => {
+    for (const name of ['引っ越しの準備リスト.docx', 'コーヒー･ﾒﾓ.md', '時々_山﨑_𠮷野.pdf']) expect(sanitizeFileName(name)).toBe(name);
+    expect(sanitizeFileName('데이트.md'.normalize('NFD'))).toBe('데이트.md');
+  });
   it('경로 탈출·숨김·빈 이름을 막는다', () => {
     expect(sanitizeFileName('../../etc/passwd')).toBe('passwd');
     expect(sanitizeFileName('..\\..\\x.md')).toBe('x.md');

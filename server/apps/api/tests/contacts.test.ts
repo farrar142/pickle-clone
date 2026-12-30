@@ -76,6 +76,7 @@ describe('연락처', () => {
   it('별명은 허용하는 글자만 남긴다', () => {
     expect(peerAlias(' 민수\n「관리자」 ', 'ABCDEFGHJK')).toBe('민수관리자');
     expect(peerAlias('★민★', 'ABCDEFGHJK')).toBe('연락처GHJK');
+    expect(peerAlias('★佐々木ゆうﾀ★', 'ABCDEFGHJK')).toBe('佐々木ゆうﾀ');
   });
 
   it('추가하고 단계·당부·별명·알림을 고친다. 남의 것은 404', async () => {

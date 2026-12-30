@@ -67,6 +67,15 @@ describe('문서 도구', () => {
     expect(bubbles.filter((m) => m.kind === 'file').map((m) => m.body)).toMatchObject([{ artifactId: row!.id }]);
   });
 
+  it('일본어 제목이 파일 이름이 되고, 남길 글자가 없는 제목도 `file` 이 되지 않는다', async () => {
+    const userId = await newSettingUser(e);
+    for (const title of ['引っ越しの準備リスト', '🎉']) {
+      const tools = await loadTaskTools(features, { userId, taskId: await newTask(userId) });
+      await tools.run({ ...MAKE, input: { ...MAKE.input, title } });
+    }
+    expect((await rows(userId)).map((r) => r.name)).toEqual(['引っ越しの準備リスト.docx', '문서.docx']);
+  });
+
   it('고친 파일은 원래 문서를 읽은 뒤에만 번호를 붙여 새로 만든다', async () => {
     const userId = await newSettingUser(e);
     const first = await loadTaskTools(features, { userId, taskId: await newTask(userId) });
