@@ -126,7 +126,7 @@ export interface LoginResult {
 /** /auth/start → (가짜 IdP 가 코드를 내줌) → /auth/callback 을 끝까지 돈다. */
 export async function login(
   h: Harness,
-  o: { challenge: string; sub: string; provider?: string; inviteToken?: string; tamper?: Partial<CodeSpec>; stateOverride?: string; platform?: string },
+  o: { challenge: string; sub: string; provider?: string; inviteToken?: string; tamper?: Partial<CodeSpec>; stateOverride?: string; platform?: string; language?: string },
 ): Promise<LoginResult> {
   const q = new URLSearchParams({ provider: o.provider ?? 'google', app_challenge: o.challenge });
   if (o.inviteToken) q.set('invite_token', o.inviteToken);
@@ -141,7 +141,8 @@ export async function login(
     challenge: authorize.searchParams.get('code_challenge')!,
     ...o.tamper,
   });
-  const cb = await h.app.inject({ method: 'GET', url: `/auth/callback?code=${code}&state=${o.stateOverride ?? state}` });
+  const headers = o.language ? { 'accept-language': o.language } : {};
+  const cb = await h.app.inject({ method: 'GET', url: `/auth/callback?code=${code}&state=${o.stateOverride ?? state}`, headers });
   const location = cb.headers.location as string;
   const u = new URL(location);
   return { location, ticket: u.searchParams.get('t'), error: u.searchParams.get('error'), state };

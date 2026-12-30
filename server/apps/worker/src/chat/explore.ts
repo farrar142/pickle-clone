@@ -1,8 +1,9 @@
 // 둘러보기 「제안」(명세 06 §4·§13, #481). api 가 Redis 집합에 넣은 사용자를 30초 정리가 빼서 만든다.
 import { createHash } from 'node:crypto';
 import { and, desc, eq, gte, inArray, isNotNull, isNull, lt, ne, or, gt, sql } from 'drizzle-orm';
-import { pickRouter, runAgentStep, withModelPurpose } from '@pickle/agent';
+import { inLocale, pickRouter, runAgentStep, withModelPurpose } from '@pickle/agent';
 import { exploreCards, memories, schedules, tasks, users } from '@pickle/db';
+import { userLocale } from '@pickle/events';
 import { EXPLORE_WANT_KEY, exploreDailyKey, explorePendingKey, isSecretFact, localDay } from '@pickle/protocol';
 import type { FeatureDeps, WorkerFeature } from '@pickle/core/base/feature.js';
 
@@ -96,7 +97,8 @@ export async function suggestFor(deps: FeatureDeps, userId: string): Promise<voi
   const source = await material(deps, userId);
   if (!source) return;
   const { router } = pickRouter(deps.router, userId);
-  const step = await withModelPurpose('explore', () => runAgentStep({ router, role: 'light', priority: 'back', system: EXPLORE_SYSTEM, messages: [{ role: 'user', content: source }], tools: {}, maxOutputTokens: 1_000 }));
+  const system = inLocale(EXPLORE_SYSTEM, await userLocale(db, userId));
+  const step = await withModelPurpose('explore', () => runAgentStep({ router, role: 'light', priority: 'back', system, messages: [{ role: 'user', content: source }], tools: {}, maxOutputTokens: 1_000 }));
   const made = parseSuggestions(step.text);
   const day = localDay(now().getTime(), u.timezone);
   await db.transaction(async (tx) => {

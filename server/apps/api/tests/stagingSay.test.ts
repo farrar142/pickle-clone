@@ -30,6 +30,12 @@ async function stub(o: { signupStatus?: number; lineBusy?: boolean } = {}) {
   const files: Array<{ id: string; name: string; mime: string }> = [];
   const phonebook: Array<{ id: string; name: string; numbers: unknown[] }> = [];
   let push: Send = () => {};
+  /** 마지막 HTTP 요청의 언어, 말마다의 언어, 가입을 시작한 요청의 언어. */
+  let heard: string | undefined;
+  const spoken: Record<string, string | undefined> = {};
+  const signups: Array<string | undefined> = [];
+  const history: Array<{ seq: number; role: string; kind: string; body: object }> = [];
+  const keep = (role: string, text: string) => history.push({ seq: history.length + 1, role, kind: 'text', body: { text } });
 
   /** 노드가 받은 명령을 풀어 종류를 적고 서명한 답을 낸다. */
   const command = ({ enc, ct }: { enc: string; ct: string }) => {
@@ -46,6 +52,16 @@ async function stub(o: { signupStatus?: number; lineBusy?: boolean } = {}) {
   /** 친 말마다 서버가 내는 사건. */
   const turn = (send: Send, text: string) => {
     status(send, '생각 중');
+    // 다음 말이 와야 답한다: 기다리지 않고 보내는지 본다.
+    if (text === '느린 말') return;
+    if (text === '이어 말') {
+      for (const [role, said] of [['pickle', '느린 답'], ['pickle', '이은 답']] as const) {
+        keep(role, said);
+        bubble(send, said);
+      }
+      status(send, null);
+      return;
+    }
     if (text === '찾아 줘') {
       bubble(send, '찾아볼게요');
       status(send, null);
@@ -101,9 +117,11 @@ async function stub(o: { signupStatus?: number; lineBusy?: boolean } = {}) {
         return json(res, made);
       }
       calls.push(raw ? `${key} ${raw}` : key);
+      heard = req.headers['accept-language'];
+      if (pathname === '/auth/start') signups.push(heard);
       if (pathname === '/auth/start') return o.signupStatus ? json(res, { error: 'rate_limited' }, o.signupStatus) : res.writeHead(302, { location: '/app/ticket?t=secret-ticket' }).end();
       if (key === 'POST /v1/auth/ticket/redeem') return json(res, { accessToken: 'secret-token', user: { id: 'u1' } });
-      if (key === 'GET /v1/messages') return json(res, { lastEventId: 0, messages: [], openCards: [] });
+      if (key === 'GET /v1/messages') return json(res, { lastEventId: 0, messages: history, openCards: [] });
       if (key === 'GET /v1/artifacts') return json(res, { items: files, next: null });
       if (req.method === 'DELETE' && pathname.startsWith('/v1/artifacts/')) files.splice(files.findIndex((f) => pathname.endsWith(f.id)), 1);
       if (key === 'POST /v1/phonebook/entries') {
@@ -170,6 +188,8 @@ async function stub(o: { signupStatus?: number; lineBusy?: boolean } = {}) {
     ws.on('message', (data) => {
       const { type, payload } = JSON.parse(String(data));
       if (type !== 'message.send') return;
+      spoken[payload.text] = heard;
+      keep('user', payload.text);
       calls.push(`say ${payload.text}${payload.attachments ? ` [${payload.attachments.join(',')}]` : ''}`);
       send('message.ack', { clientId: payload.clientId });
       turn(send, payload.text);
@@ -181,7 +201,7 @@ async function stub(o: { signupStatus?: number; lineBusy?: boolean } = {}) {
     for (const ws of sockets.clients) ws.terminate();
     server.close();
   };
-  return { url, calls, schedules, connections, files, phonebook, close };
+  return { url, calls, spoken, signups, schedules, connections, files, phonebook, close };
 }
 
 async function say(url: string, lines: string[], args: string[] = [], env: Record<string, string> = {}) {
@@ -289,6 +309,25 @@ describe('say.mjs', () => {
     expect(out).toContain('안 됨(연결 대기): 끊긴 곳: 서버 — 전화 calling');
     expect(api.calls).toContain('POST /v1/phone-calls/call-1/end');
     expect(code).toBe(1);
+  });
+
+  it('#바로 다음 말은 답을 기다리지 않고 보내고, 말과 답을 저장된 순서로 찍는다', async () => {
+    const api = await stub();
+    const { code, out } = await say(api.url, ['느린 말', '#바로', '이어 말'], [], { STAGING_GAP_SECONDS: '0.01', STAGING_QUIET_SECONDS: '0.05' });
+    api.close();
+    expect(out).toMatch(/#바로 2마디\n> 느린 말\n> 이어 말\n {2}\[글\] 느린 답\n {2}\[글\] 이은 답\n/);
+    expect(code).toBe(0);
+  });
+
+  it('#언어 뒤의 새 계정과 요청은 그 언어로 나간다', async () => {
+    const api = await stub();
+    const same = await say(api.url, ['안녕', '#언어 en', 'hello', '#언어 ja', 'こんにちは']);
+    const fresh = await say(api.url, ['#언어 en', '#새 계정', 'hi again']);
+    api.close();
+    // 언어를 정하기 전에는 node 의 기본값(*)이 나간다.
+    expect(api.spoken).toEqual({ 안녕: '*', hello: 'en', こんにちは: 'ja', 'hi again': 'en' });
+    expect(api.signups).toEqual(['*', 'en']);
+    expect([same.code, fresh.code]).toEqual([0, 0]);
   });
 
   it('#전화 가 읽는 call.mjs 는 voice 빌드를 시작할 때 읽지 않는다', () => {

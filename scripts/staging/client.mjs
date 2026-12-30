@@ -31,8 +31,11 @@ export async function needsInvite(o) {
  * `session`(로그인 응답)을 주면 가짜 IdP 로 로그인하지 않고 그것을 쓴다.
  * `signal` 이 끊기면 기다리던 것이 모두 던진다(전체 시간 한도). `onDrop` 은 api 가 연결을 끊었을 때.
  */
-export async function createClient({ api, sub, invites, signal: first, onDrop, session: given, keep = false }) {
+export async function createClient({ api, sub, invites, signal: first, onDrop, session: given, keep = false, language: firstLanguage = null }) {
   let signal = first;
+  let language = firstLanguage;
+  /** 앱이 화면 언어를 보내는 것처럼 보내는 헤더. 언어를 정하지 않으면 보내지 않는다. */
+  const spoken = () => (language ? { 'accept-language': language } : {});
   /** api 에서 받은 글 전부. 비밀 값이 섞였는지 뒤진다. */
   const received = [];
   let token = null;
@@ -41,7 +44,7 @@ export async function createClient({ api, sub, invites, signal: first, onDrop, s
     const res = await fetch(`${api}${path}`, {
       method,
       signal,
-      headers: { ...extra, ...(token ? { authorization: `Bearer ${token}` } : {}), ...(body ? { 'content-type': 'application/json' } : {}) },
+      headers: { ...spoken(), ...extra, ...(token ? { authorization: `Bearer ${token}` } : {}), ...(body ? { 'content-type': 'application/json' } : {}) },
       ...(body ? { body: JSON.stringify(body) } : {}),
     });
     const text = await res.text();
@@ -56,7 +59,7 @@ export async function createClient({ api, sub, invites, signal: first, onDrop, s
     const res = await fetch(`${api}${path}?${new URLSearchParams({ clientId: randomUUID(), name })}`, {
       method: 'POST',
       signal,
-      headers: { authorization: `Bearer ${token}`, 'content-type': 'application/octet-stream' },
+      headers: { ...spoken(), authorization: `Bearer ${token}`, 'content-type': 'application/octet-stream' },
       body: bytes,
     });
     const text = await res.text();
@@ -66,7 +69,7 @@ export async function createClient({ api, sub, invites, signal: first, onDrop, s
   }
 
   async function idpSession() {
-    const ticket = (inviteToken) => signIn({ api, sub, signal, inviteToken });
+    const ticket = (inviteToken) => signIn({ api, sub, signal, inviteToken, headers: spoken() });
     let login = await ticket();
     if (login.error === 'invite_required') {
       let inviteToken = null;
@@ -84,6 +87,13 @@ export async function createClient({ api, sub, invites, signal: first, onDrop, s
   token = session.accessToken;
   const userId = session.user.id;
 
+  /** 다음 요청부터 이 언어로 보낸다. 채팅은 WebSocket 으로 가므로 요청 하나를 먼저 보내 계정의 언어를 바꿔 둔다. */
+  async function speak(next) {
+    if (next === language) return;
+    language = next;
+    await call('GET', '/v1/messages?limit=1');
+  }
+
   // ── 사건 ──
 
   const { lastEventId } = await call('GET', '/v1/messages?limit=1');
@@ -91,7 +101,7 @@ export async function createClient({ api, sub, invites, signal: first, onDrop, s
   const waiters = new Set();
   const wake = () => waiters.forEach((w) => w());
   // Node 의 WebSocket 은 둘째 인자로 헤더를 받는다.
-  const ws = new WebSocket(`${api.replace(/^http/, 'ws')}/v1/ws?after=${lastEventId ?? 0}`, { headers: { authorization: `Bearer ${token}` } });
+  const ws = new WebSocket(`${api.replace(/^http/, 'ws')}/v1/ws?after=${lastEventId ?? 0}`, { headers: { ...spoken(), authorization: `Bearer ${token}` } });
   let closed = false;
   let closing = false;
   ws.addEventListener('message', (e) => {
@@ -280,7 +290,7 @@ export async function createClient({ api, sub, invites, signal: first, onDrop, s
     signal.addEventListener('abort', wake);
   };
 
-  return { sub, session, extend, call, upload, frames, next, say, answer, card, taskOf, own, created, until, finished, vault, received, close: () => {
+  return { sub, session, extend, speak, call, upload, frames, next, say, answer, card, taskOf, own, created, until, finished, vault, received, close: () => {
     closing = true;
     ws.close();
   } };

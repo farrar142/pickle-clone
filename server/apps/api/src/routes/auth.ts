@@ -1,4 +1,4 @@
-import { APP_PLATFORMS, type AppPlatform } from '@pickle/protocol';
+import { APP_PLATFORMS, localeOf, type AppPlatform, type Locale } from '@pickle/protocol';
 import { and, eq, lt } from 'drizzle-orm';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { authFlows, authIdentities, authTickets, consumeInvite, enterableInvite, invites, users } from '@pickle/db';
@@ -113,7 +113,7 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: AppContext): void 
     }
 
     try {
-      const userId = await resolveUser(provider, identity, flow.inviteId);
+      const userId = await resolveUser(provider, identity, flow.inviteId, localeOf(req.headers['accept-language']));
       if (userId === 'issuer_mismatch') {
         req.log.warn({ provider: provider.name }, '저장된 issuer 와 다른 발급자');
         return fail('server_error');
@@ -136,7 +136,7 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: AppContext): void 
    * 신원은 (`SUBJECT_KEY`, sub) 다. 이메일로는 잇지 않는다. 아는 신원이면 그 사용자, 아니면 초대로 가입.
    * 초대가 없거나 이미 쓰였으면 null, 저장된 issuer 와 다르면 `issuer_mismatch`.
    */
-  async function resolveUser(provider: OidcProvider, { subject, email }: Identity, inviteId: string | null): Promise<string | null> {
+  async function resolveUser(provider: OidcProvider, { subject, email }: Identity, inviteId: string | null, locale: Locale): Promise<string | null> {
     const find = async () => {
       const mine = and(eq(authIdentities.provider, provider.subjectKey), eq(authIdentities.subject, subject));
       const [row] = await db.select({ userId: authIdentities.userId, issuer: authIdentities.issuer }).from(authIdentities).where(mine).limit(1);
@@ -150,7 +150,7 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: AppContext): void 
     if (!inviteId) return null;
     try {
       return await db.transaction(async (tx) => {
-        const [user] = await tx.insert(users).values({ onboardingStep: 'terms' }).returning({ id: users.id });
+        const [user] = await tx.insert(users).values({ onboardingStep: 'terms', locale }).returning({ id: users.id });
         await tx.insert(authIdentities).values({ userId: user!.id, provider: provider.subjectKey, subject, email, issuer: provider.issuer });
         if (!(await consumeInvite(tx, inviteId, user!.id, new Date(now())))) throw new SignupRejected();
         return user!.id;

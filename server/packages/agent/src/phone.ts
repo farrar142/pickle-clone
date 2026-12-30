@@ -112,7 +112,8 @@ export function realPhoneCallToolSet(o: { phonebook?: boolean } = {}): ToolSet {
         {
           kind: { type: 'string', enum: ['book', 'change', 'cancel', 'ask', 'tell'], description: 'book 새 예약, change 있는 예약 바꾸기, cancel 있는 예약 취소(걸기로 한 전화를 취소하는 것이 아니다), ask 묻기만, tell 전하기만.' },
           contact: { type: 'string', description: '전화할 상대의 이름(가게·기관·사람). 지점·지역을 말했으면 함께. 전화번호는 넣지 않는다.' },
-          purpose: { type: 'string', description: '용건 한 문장. 상대가 알아야 할 내용(무엇을 묻는지, 무엇을 전하는지, 무슨 시술인지)을 담는다.' },
+          purpose: { type: 'string', description: '용건 한 문장. 상대가 알아야 할 내용(무엇을 묻는지, 무엇을 전하는지, 무슨 시술인지)을 담는다. 통화에서 상대에게 말하므로 사용자가 다른 언어로 말했어도 한국어로 쓴다(items·disclose 도 같다).' },
+          purposeShown: { type: 'string', description: '사용자가 방금 영어·일본어로 말했을 때만: purpose 를 그 언어로 옮긴 한 문장. 카드에 보인다. 한국어 사용자면 넣지 않는다.' },
           terms: {
             type: 'object',
             description: 'book·change 에서 상대와 확정해도 되는 새 조건. 사용자가 말한 것만.',

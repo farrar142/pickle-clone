@@ -1,6 +1,7 @@
 import { createHash, createHmac, randomBytes, randomInt, randomUUID, timingSafeEqual } from 'node:crypto';
 import { and, eq, gt, isNotNull, isNull, lt, or, sql } from 'drizzle-orm';
 import { authCodes, generateInviteCode, hashInviteCode, recoveryCodes, trustedDevices, type DbExecutor } from '@pickle/db';
+import { localize, type Locale } from '@pickle/protocol';
 import type { Mail } from '../mail/sender.js';
 
 export const CODE_TTL_MS = 10 * 60_000;
@@ -129,6 +130,9 @@ export async function trustDevice(db: DbExecutor, userId: string, deviceId: stri
     .onConflictDoUpdate({ target: [trustedDevices.userId, trustedDevices.deviceId], set: row });
   return token;
 }
+
+/** 받는 사람의 말로 옮긴 메일. 요청의 `Accept-Language`([localeOf])를 넘긴다. */
+export const mailIn = (locale: Locale, m: Mail): Mail => ({ ...m, subject: localize(locale, m.subject), text: localize(locale, m.text) });
 
 const spaced = (code: string): string => `${code.slice(0, 4)} ${code.slice(4)}`;
 

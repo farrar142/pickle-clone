@@ -1,9 +1,9 @@
 import { and, eq, max } from 'drizzle-orm';
 import type { Redis } from 'ioredis';
 import { authIdentities, devices, users, type Db } from '@pickle/db';
-import { closeSessionCalls, type CallDeps } from '@pickle/events';
+import { closeSessionCalls, userLocale, type CallDeps } from '@pickle/events';
 import type { MailSender } from '../mail/sender.js';
-import { dropSavedRecoveryCodes, newOperatorCode, removedMail } from './codes.js';
+import { dropSavedRecoveryCodes, mailIn, newOperatorCode, removedMail } from './codes.js';
 import { announceSignInCut, cutSignIns, removeEmailLogin } from './cut.js';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -95,7 +95,7 @@ export async function runAccount(args: string[], { db, redis, now, print, rooms,
     for (const to of done.remaining) {
       try {
         if (!mail) throw new Error('unset');
-        await mail.send(removedMail(to, email));
+        await mail.send(mailIn(await userLocale(db, found.userId), removedMail(to, email)));
         print(`알렸다: ${to}`);
       } catch {
         print(`알림 메일을 보내지 못했다: ${to}`);

@@ -248,7 +248,7 @@ describe('결과 글(§11)', () => {
     expect(text({ result: { ...result, numberLeft: false } }).split('\n').at(-1)).toBe('번호는 남기지 않았어요.');
     expect(text({ result: { ...result, numberLeft: true } }).split('\n').at(-1)).toBe('번호를 남겼어요.');
     expect(text({ kind: 'cancel', result: { outcome: 'not_done', agreed: 'unclear', unanswered: true } })).toBe('치과 · 답을 못 들었어요. 직접 확인해 주세요.');
-    expect(realPhoneRows({ kind: 'book', purpose: '저녁 예약', terms: {}, existing: null, disclose: [], leaveNumber: true }).at(-1)).toEqual({ label: '알려 줄 것', value: '내 번호(「내 번호를 알려 줘도 돼요」를 켜면 남겨요)' });
+    expect(realPhoneRows({ kind: 'book', purpose: '저녁 예약', terms: {}, existing: null, disclose: [], leaveNumber: true }).at(-1)).toEqual({ label: '알려 줄 것', value: '내 번호(「내 번호를 알려 줘도 돼요」를 켜면 남겨요)', ours: true });
   });
 
   it('이력 줄에는 상태만 남는다', () => {

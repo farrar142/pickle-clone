@@ -35,7 +35,7 @@ import {
 } from '@pickle/agent';
 import { hasOpenPhoneCard } from '@pickle/events';
 import { messages, users, type Db } from '@pickle/db';
-import { loadCallSettings, loadConnectSettings, maskCardNumbers } from '@pickle/protocol';
+import { languageOf, loadCallSettings, loadConnectSettings, maskCardNumbers } from '@pickle/protocol';
 import { DEFAULT_PREFIX, type Queues } from '@pickle/queues';
 import { confirmedAppointments } from '@pickle/core/base/appointments.js';
 import { launcherUrlOf } from '@pickle/core/base/config.js';
@@ -202,6 +202,8 @@ export function createCallTurn(deps: CallTurnDeps): CallTurn {
     });
     const system = buildSystemPrompt({
       call: true,
+      said: languageOf(text) ?? u.locale,
+      locale: u.locale,
       userName: u.name ?? '사용자',
       pickleName: state.pickleName,
       speechStyle: state.speechStyle,

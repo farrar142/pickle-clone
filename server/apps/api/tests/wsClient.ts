@@ -27,9 +27,9 @@ export class TestWs {
     for (const w of this.waiters.splice(0)) w();
   }
 
-  static connect(url: string, accessToken: string): Promise<TestWs> {
+  static connect(url: string, accessToken: string, headers: Record<string, string> = {}): Promise<TestWs> {
     return new Promise((resolve, reject) => {
-      const ws = new WebSocket(url, { headers: { authorization: `Bearer ${accessToken}` } });
+      const ws = new WebSocket(url, { headers: { ...headers, authorization: `Bearer ${accessToken}` } });
       const c = new TestWs(ws);
       ws.once('open', () => resolve(c));
       ws.once('unexpected-response', (_req, res) => {

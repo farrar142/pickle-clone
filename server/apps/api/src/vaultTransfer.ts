@@ -5,7 +5,8 @@ import { and, eq } from 'drizzle-orm';
 import { authIdentities, type Db } from '@pickle/db';
 import type { NoticeMailJob } from '@pickle/queues';
 import type { MailService } from './mail/service.js';
-import { keyTakenMail } from './password/codes.js';
+import { userLocale } from '@pickle/events';
+import { keyTakenMail, mailIn } from './password/codes.js';
 
 /** 보관함 키 옮기기(명세 13)의 요청. 계정마다 하나이고 Redis 에만 TTL 로 둔다. */
 
@@ -167,5 +168,5 @@ export async function sendKeyTakenMail(o: { db: Db; redis: Redis; mail: MailServ
   if (at === 'pending') throw new Error('transfer_pending');
   const [identity] = await o.db.select({ email: authIdentities.subject }).from(authIdentities).where(and(eq(authIdentities.userId, userId), eq(authIdentities.provider, 'password'))).limit(1);
   if (!identity) return;
-  if (!(await o.mail.reserve('notice')) || !(await o.mail.deliver(keyTakenMail(identity.email), { purpose: 'notice', userId }))) throw new Error('mail_not_sent');
+  if (!(await o.mail.reserve('notice')) || !(await o.mail.deliver(mailIn(await userLocale(o.db, userId), keyTakenMail(identity.email)), { purpose: 'notice', userId }))) throw new Error('mail_not_sent');
 }

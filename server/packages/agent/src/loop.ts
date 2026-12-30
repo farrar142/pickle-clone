@@ -1,4 +1,5 @@
 import type { CallPriority } from './ollama.js';
+import { languageOf } from '@pickle/protocol';
 import { generateText, streamText, type ModelMessage, type ToolSet } from 'ai';
 import { withNow } from './now.js';
 import type { ModelRole, ModelRouter } from './router.js';
@@ -168,13 +169,21 @@ export function titleSource(userTexts: string[], calls: Array<{ name: string; in
   return lines.join('\n');
 }
 
+const TITLE_NOUN = '20자 이내 한국어 명사구';
+/** 제목은 그 말의 언어로 짓는다. 안내가 한국어라 적어 주지 않으면 한국어로 나온다. */
+const inLanguage = (system: string, said: string): string => {
+  const lang = languageOf(said);
+  if (lang !== 'en' && lang !== 'ja') return system;
+  return system.replace(TITLE_NOUN, lang === 'en' ? '40자 이내 영어 명사구(영어로만)' : '20자 이내 일본어 명사구(일본어로만)');
+};
+
 const TITLE_SYSTEM = [
   '아래 대화와 할 일을 보고, 지금 맡은 일을 한 줄 제목으로 짓는다.',
   '상품·가게·사람 이름은 자료에 쓰인 그대로 옮기고 수식어를 덧붙이지 않는다(「쿠키 세트」는 「버터쿠키 세트」가 아니다).',
   '제목은 사용자가 이루려는 일(주문·조사·정리)을 말한다. 페이지 열기·장바구니 담기 같은 중간 단계는 제목으로 쓰지 않는다.',
   '「같은 가게」「거기」처럼 앞을 가리키는 말은 제목에 옮기지 않는다. 무엇인지 알면 그 이름을 쓰고 모르면 뺀다.',
   '제목에는 「이번 말」과 「할 일」에 있는 것만 넣는다. 「이전 말」은 이번 말이 「그거」「응」처럼 앞을 가리킬 때 뜻을 찾는 데만 쓰고, 거기에만 있는 물건·일은 넣지 않는다.',
-  '맨 앞에 일에 어울리는 이모지 하나, 띄우고 20자 이내 한국어 명사구.',
+  `맨 앞에 일에 어울리는 이모지 하나, 띄우고 ${TITLE_NOUN}.`,
   '제목은 할 일만 말한다. 진행·대기·완료·취소 같은 상태는 담지 않는다.',
   '예: 📅 2027년 공휴일 정리 / 🌤️ 서울 오늘 날씨 / 🍽️ 강남 점심 맛집 조사',
   '도구·함수 이름(browser_open 같은 영문 식별자)은 쓰지 않고, 사용자가 쓴 낱말로 짓는다. 예: 🌐 링크 페이지 정리',
@@ -226,7 +235,7 @@ export async function suggestTaskTitle(router: ModelRouter, source: string, abor
   for (const src of [source, shortenSource(source)]) {
     const r = await withModelPurpose('title', () => generateText({
       model: router.model('light'),
-      system: TITLE_SYSTEM,
+      system: inLanguage(TITLE_SYSTEM, source.split('\n').findLast((l) => l.startsWith(REQUEST_PREFIX))?.slice(REQUEST_PREFIX.length) ?? ''),
       messages: [{ role: 'user', content: titleRequest(src) }],
       maxOutputTokens: 200,
       providerOptions: { anthropic: { thinking: { type: 'disabled' } } },
@@ -261,7 +270,7 @@ const RETITLE_SYSTEM = [
   '허락 카드는 그때 하려던 내용이다. 그 뒤의 사용자 말이 내용(상품·수량·받는 사람·시각)을 바꾸거나 더하면 바뀐 전체를 말한다. 그대로 남는 것은 빼지 않는다.',
   '「마친 뒤 보고」가 있으면 실제로 한 일에 맞춘다. 빠지거나 바뀐 것은 제목에 남기지 않는다. 보고가 되묻기만 하면 제목은 사용자가 마지막에 부탁한 일이다.',
   '내용이 바뀌지 않았으면(조건을 달았을 뿐이어도) 지금 제목을 그대로 쓴다.',
-  '맨 앞에 일에 어울리는 이모지 하나, 띄우고 20자 이내 한국어 명사구.',
+  `맨 앞에 일에 어울리는 이모지 하나, 띄우고 ${TITLE_NOUN}.`,
   '제목은 할 일만 말한다. 진행·대기·완료·취소 같은 상태는 담지 않는다.',
   '제목만 쓴다. 따옴표·마침표·설명·머리말은 쓰지 않는다.',
 ].join('\n');
@@ -270,7 +279,7 @@ const RETITLE_SYSTEM = [
 export async function suggestRetitle(router: ModelRouter, source: string, abortSignal?: AbortSignal): Promise<string> {
   const r = await withModelPurpose('title', () => generateText({
     model: router.model('light'),
-    system: RETITLE_SYSTEM,
+    system: inLanguage(RETITLE_SYSTEM, source.split('\n', 1)[0]!.replace('지금 제목: ', '')),
     messages: [{ role: 'user', content: `<일>\n${source}\n</일>\n위 일의 지금 제목 한 줄만 써라. 일 자체를 하지 않는다.` }],
     maxOutputTokens: 200,
     providerOptions: { anthropic: { thinking: { type: 'disabled' } } },

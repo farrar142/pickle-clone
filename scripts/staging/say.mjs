@@ -44,6 +44,11 @@ const PHONE_SCRIPTS = { '바로 승낙': 'accept', '다른 시각 제안': 'othe
 const CALL = '전화 ';
 /** `#답 <글>`: 다음 `#전화` 의 통화 중 물음에 차례로 쓰는 답. */
 const ANSWER = '답 ';
+/** `#언어 en|ja|ko`: 그 뒤의 가입과 요청을 그 언어로 보낸다. */
+/** `#바로`: 다음 말은 앞 말의 답을 기다리지 않고 잠깐 뒤에 보낸다. */
+const AT_ONCE = '바로';
+const LANGUAGE = '언어 ';
+const LANGUAGES = ['en', 'ja', 'ko'];
 const CALL_ENDED = new Set(['completed', 'failed', 'cancelled']);
 const RUNNING = new Set(['queued', 'provisioning', 'running']);
 const ENDED = new Set(['succeeded', 'failed']);
@@ -70,6 +75,10 @@ const prefix = env.STAGING_USER_PREFIX || 'say';
 const LINE_MS = Number(env.STAGING_LINE_SECONDS || 180) * 1000;
 /** `#전화` 가 통화에 연결되기까지의 상한. 서버가 동시에 한 통만 받으면 앞 전화를 기다린다. */
 const CONNECT_MS = Number(env.STAGING_CONNECT_SECONDS || 900) * 1000;
+/** `#바로` 의 말 사이 간격. */
+const GAP_MS = Number(env.STAGING_GAP_SECONDS || 1) * 1000;
+/** `#바로` 로 보낸 말에 답이 따로 올 수 있다: 이만큼 새 차례가 없으면 끝난 것으로 본다. */
+const QUIET_MS = Number(env.STAGING_QUIET_SECONDS || 5) * 1000;
 const real = model === 'sonnet' || model === 'haiku';
 
 /** `#새 계정` 마다 나눈 묶음. 첫 묶음은 늘 같은 계정, 그 뒤는 새로 가입한 계정이다. */
@@ -77,15 +86,21 @@ function blocksOf(text) {
   const blocks = [{ fresh: false, lines: [] }];
   let answers = [];
   let files = [];
+  let language = null;
+  let atOnce = false;
   const unused = () => {
     if (answers.length) die('#답 뒤에 #전화 가 없다');
     if (files.length) die('#첨부 뒤에 부탁 줄이 없다');
+    if (atOnce) die('#바로 뒤에 부탁 줄이 없다');
   };
   for (const [n, raw] of text.split('\n').entries()) {
     const line = raw.trim();
     if (!line) continue;
     if (!line.startsWith('#')) {
-      blocks.at(-1).lines.push({ say: line, files });
+      const said = { say: line, files, language };
+      if (atOnce) blocks.at(-1).lines.at(-1).more.push(said);
+      else blocks.at(-1).lines.push({ ...said, more: [] });
+      atOnce = false;
       files = [];
     } else {
       const action = line.slice(1).trim().replace(/\s+/g, ' ');
@@ -94,6 +109,16 @@ function blocksOf(text) {
         continue;
       }
       const bad = (why) => die(`${n + 1}번째 줄: ${why}`);
+      if (action === AT_ONCE) {
+        if (!blocks.at(-1).lines.at(-1)?.say) bad('#바로 앞에 부탁 줄이 없다');
+        atOnce = true;
+        continue;
+      }
+      if (action.startsWith(LANGUAGE)) {
+        language = action.slice(LANGUAGE.length);
+        if (!LANGUAGES.includes(language)) bad(`#언어 ${LANGUAGES.join('|')} 로 적는다`);
+        continue;
+      }
       if (action.startsWith(ATTACH)) {
         for (const path of action.slice(ATTACH.length).split(',').map((p) => p.trim()).filter(Boolean)) {
           try {
@@ -108,18 +133,18 @@ function blocksOf(text) {
         const [, name, number, label = '휴대전화'] = /^(.+?) (\+?[\d-]+)(?: (휴대전화|회사|집))?$/.exec(action.slice(CONTACT.length)) ?? [];
         if (!name) bad('#연락처 <이름> <번호>[ 휴대전화|회사|집] 로 적는다');
         if (!FAKE_NUMBER.test(number)) bad('스테이징의 가짜 번호(02-0000-00xx)만 받는다');
-        blocks.at(-1).lines.push({ contact: { name, number, label } });
+        blocks.at(-1).lines.push({ contact: { name, number, label }, language });
         continue;
       }
       const script = action.startsWith(CALL) && PHONE_SCRIPTS[action.slice(CALL.length)];
-      if (!script && !ACTIONS.includes(action)) die(`${n + 1}번째 줄: 모르는 동작이다(${[...ACTIONS, ...Object.keys(PHONE_SCRIPTS).map((s) => CALL + s), `${ANSWER}<글>`, `${ATTACH}<경로>`, `${CONTACT}<이름> <번호>`].map((a) => `#${a}`).join(', ')})`);
+      if (!script && !ACTIONS.includes(action)) die(`${n + 1}번째 줄: 모르는 동작이다(${[...ACTIONS, ...Object.keys(PHONE_SCRIPTS).map((s) => CALL + s), `${ANSWER}<글>`, `${ATTACH}<경로>`, `${CONTACT}<이름> <번호>`, `${LANGUAGE}<${LANGUAGES.join('|')}>`, AT_ONCE].map((a) => `#${a}`).join(', ')})`);
       if (action === '새 계정') {
         unused();
         blocks.push({ fresh: true, lines: [] });
       } else if (script) {
-        blocks.at(-1).lines.push({ action, script, answers });
+        blocks.at(-1).lines.push({ action, script, answers, language });
         answers = [];
-      } else blocks.at(-1).lines.push({ action });
+      } else blocks.at(-1).lines.push({ action, language });
     }
   }
   unused();
@@ -255,7 +280,7 @@ async function account(block, index) {
     for (const { id } of web) await c.next(from, (f) => f.type === 'message.created' && f.payload.message.body.automationId === id && !f.payload.message.body.automationCard, '첫 확인 말풍선');
   }
 
-  async function sayLine({ say: line, files }) {
+  async function upload(files) {
     const attached = [];
     for (const { name, bytes } of files) {
       c.extend(setup());
@@ -263,6 +288,57 @@ async function account(block, index) {
       made.push(`/v1/artifacts/${id}`);
       attached.push(id);
     }
+    return attached;
+  }
+
+  /** `#바로` 로 이은 말: 답을 기다리지 않고 보내고, 모두 끝나면 저장된 순서로 찍는다. */
+  async function sayTogether(lines) {
+    const startedAt = Date.now();
+    let from = 0;
+    let first = null;
+    let late = null;
+    for (const [i, { say: line, files, language }] of lines.entries()) {
+      if (i > 0) await new Promise((r) => setTimeout(r, GAP_MS));
+      await c.speak(language);
+      const attached = await upload(files);
+      c.extend(setup());
+      trackTo(c.frames.length);
+      from = c.say(line, attached);
+      first ??= from;
+    }
+    try {
+      const result = await settle(from);
+      if (result !== 'done') throw new Error(`말이 거절됐다: ${result}`);
+      // 앞 말의 차례가 끝난 뒤 뒤 말의 차례가 이어 돌 수 있다.
+      for (;;) {
+        const seen = c.frames.length;
+        await new Promise((r) => setTimeout(r, QUIET_MS));
+        trackTo(c.frames.length);
+        const last = c.frames.findLastIndex((f) => f.type === 'status.changed');
+        const thinking = last >= from && c.frames[last].payload.text !== null;
+        if (!thinking && !busy() && !c.frames.slice(seen).some((f) => f.type === 'status.changed' || f.type === 'message.created')) break;
+        c.extend(setup());
+        if (thinking) await c.next(last, (f, i) => (trackTo(i + 1), f.type === 'status.changed' && f.payload.text === null), '답');
+      }
+      await firstChecks(first);
+    } catch (e) {
+      if (stopped) return;
+      if (!e.message.startsWith('시간 안에')) throw e;
+      late = e.message;
+      failed = true;
+    }
+    c.extend(setup());
+    const { messages } = await c.call('GET', '/v1/messages?limit=100');
+    const stored = messages.toSorted((a, b) => (a.seq ?? 0) - (b.seq ?? 0));
+    const start = stored.findLastIndex((m) => m.role === 'user' && m.body.text === lines[0].say);
+    const out = [];
+    for (const m of start < 0 ? [] : stored.slice(start)) out.push(m.role === 'user' ? `> ${m.body.text ?? ''}` : await show(m));
+    print(`#바로 ${lines.length}마디`, [...out, ...(late ? [`  ${late}`] : []), `  (${((Date.now() - startedAt) / 1000).toFixed(1)}초)`]);
+    if (real && bubbles(first).some((m) => m.body.system && String(m.body.text).startsWith(TURN_UNAVAILABLE_TEXT))) halt('진짜 모델이 답하지 못한다. 하루 모델 호출 상한에 걸렸거나 모델 다리를 쓸 수 없다');
+  }
+
+  async function sayLine({ say: line, files }) {
+    const attached = await upload(files);
     const startedAt = Date.now();
     let from;
     let late = null;
@@ -491,7 +567,7 @@ async function account(block, index) {
   }
 
   try {
-    c = await createClient({ api, sub, invites, signal: setup() });
+    c = await createClient({ api, sub, invites, signal: setup(), language: block.lines[0].language });
     // 앞 실행이 남긴 것이 있으면 지우고 시작한다.
     await clear();
     if (model) {
@@ -505,7 +581,8 @@ async function account(block, index) {
     }
     for (const line of block.lines) {
       if (stopped) break;
-      if (line.say) await sayLine(line);
+      await c.speak(line.language);
+      if (line.say) await (line.more.length ? sayTogether([line, ...line.more]) : sayLine(line));
       else if (line.contact) await addContact(line.contact);
       else if (line.script) await phoneCall(line.action, line.script, line.answers);
       else await act(line.action);
