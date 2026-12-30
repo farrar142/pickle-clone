@@ -44,7 +44,7 @@
 | 앱이 뒤에 있을 때의 푸시 알림 | 됨 | 실제 Firebase 를 쓰는 스테이징과 에뮬레이터의 앱에서, 알림이 오고 누르면 그 대화가 열렸다. Firebase 프로젝트를 새로 만들어 넣는 절차는 테스트하지 않았다([키와 계정](docs/keys.md)) |
 | 직접 조작(작업 컴퓨터 화면을 넘겨받기) | 됨 | [직접 조작](docs/operations.md#직접-조작). 브라우저로 live 화면을 열어 확인했다 |
 | 통화와 연습 전화 | 됨 | 음성 인식·합성은 서버의 CPU 가 한다([음성 게이트웨이](voice-gateway/README.md)). 전화 대행은 **연습 전화**이고, 회선 업체를 설정한 서버는 [실제 전화](docs/operations.md#실제-전화)를 건다. 걸어 온 전화는 받지 않는다 |
-| 첨부(사진·동영상·파일·zip) | 확인 안 함 | 서버·앱 테스트만 했다. PDF·문서·zip·사진은 풀이기가 연다. 동영상·음성은 내용을 읽지 않고 이름과 크기만 안다 |
+| 첨부(사진·동영상·파일·zip) | 확인 안 함 | 서버·앱 테스트만 했다. PDF·문서·zip·사진은 풀이기가 연다. 동영상·음성은 [읽기 어댑터](#어댑터-더하기)가 읽는다 |
 | 받아쓰기(말로 입력칸 채우기) | 확인 안 함 | 서버·앱 테스트만 했다. 휴대폰의 음성 인식은 실제 기기에서 확인하지 않았다 |
 | 휴대폰 주소록·캘린더 | 확인 안 함 | 서버·앱 테스트만 했다. 주소록은 `PHONEBOOK_KEY` 가 있어야 켜진다 |
 | 지난 대화 검색 | 확인 안 함 | 서버·앱 테스트만 했다 |
@@ -52,6 +52,15 @@
 | 계정 삭제 | 확인 안 함 | `ACCOUNT_DELETION_ENABLED=1`. 켜기 전에 [계정 삭제](docs/operations.md#계정-삭제) |
 | 화면 언어(한국어·영어·일본어) | 확인 안 함 | 서버·앱 테스트만 했다 |
 | 번호로 피클 사용자 알아보기 | 확인 안 함 | `SMS_PROVIDER` 와 `PHONEBOOK_KEY` 를 정한 서버만. stub 으로 서버·앱 테스트를 했고 실제 문자 발송은 확인하지 않았다([번호 인증](docs/spec/17-phone-identity.md)) |
+| 문서 만들기(docx·xlsx·pptx·pdf) | 확인 안 함 | 서버·앱 테스트만 했다. 작업 컴퓨터를 켠 서버에서 글과 표를 담은 새 파일을 만든다. 첨부한 파일을 고치거나 그림·차트·수식을 넣지는 않는다 |
+| 답장, 「이 말부터 지우기」 | 확인 안 함 | 서버·앱 테스트만 했다. 지우기는 대화에서 안 보이게 할 뿐이다. 기억과 기록은 남고, 작업·보낸 것·예약은 취소되지 않으며, 되살릴 수 없다 |
+| 앱 잠금, 화면 가리기 | 확인 안 함 | 앱 테스트만 했다. 기기에만 저장하는 설정이다. 앱 잠금은 기기 잠금이 있어야 켜지고, 백그라운드로 간 지 1분 뒤 잠근다 |
+| 왼쪽 메뉴(추가 대화·검색) | 확인 안 함 | 앱 테스트만 했다 |
+| 목소리 미리 듣기 | 확인 안 함 | 서버·앱 테스트만 했다. 목소리를 고를 수 있는 서버(`VOICE_TTS_PROVIDER=edge`)에서만 보인다. `start.sh` 의 CPU 음성 기본값에서는 목록이 없다 |
+| 연결한 앱마다의 공개 범위 | 확인 안 함 | 서버·앱 테스트만 했다. Google·네이버 연결마다 「말하지 않음」(기본) 또는 「공개 범위에 따라」 |
+| [MCP 서버 연결](#mcp-서버-연결) | 확인 안 함 | 저장소의 가짜 MCP 서버로 테스트했다. 실제 외부 MCP 서버에는 연결해 보지 않았다 |
+| 그림 만들기 | 확인 안 함 | [어댑터](#어댑터-더하기)와 스텁(단색 그림)만 있다. 실제 업체는 아직 없다. 작업 컴퓨터를 켠 서버에서 만든다 |
+| 동영상·음성 내용 읽기 | 확인 안 함 | 어댑터와 스텁만 있다. 스텁은 파일을 읽지 않는다. 파일당 100MB 까지 |
 
 아직 없는 것: 아이폰 앱의 알림·직접 조작, 앱의 「나의 피클」에 「준비 중」으로 적힌 것(사용량 한도, 한도 초기화 티켓, 홈 화면 위젯. 지원 메뉴가 없는 서버에서는 고객 지원도).
 
@@ -77,7 +86,9 @@ flowchart LR
   worker -->|"브라우저 조작"| box
   worker -->|"채우기 요청"| vault["비밀번호 보관소"]
   worker -->|"페이지 요청"| fetcher["fetcher<br>지켜보는 페이지 가져오기"]
-  worker -->|"첨부 파일"| extractor["풀이기<br>PDF · 문서 · zip · 사진"]
+  worker -->|"첨부 열기 · 문서 만들기"| extractor["풀이기<br>PDF · 문서 · zip · 사진"]
+  worker <-->|"Streamable HTTP"| mcp["MCP 서버<br>운영자가 정한 목록"]
+  worker <--> media["그림 · 동영상 · 음성<br>어댑터"]
   app <-->|"직접 조작"| live["화면 스트리밍"]
   live --> box
   app <-->|"통화 소리"| livekit["LiveKit"]
@@ -132,13 +143,13 @@ sequenceDiagram
 | `server/apps/api` | 로그인, 메시지 받기, 실시간 전송 | TypeScript, Fastify, WebSocket |
 | `server/apps/worker` | 대화 차례, 작업 그래프, 예약·자동화, 모델 호출 | LangGraph, BullMQ, Vercel AI SDK |
 | `server/apps/voice` | 통화의 음성 에이전트(`voice` 컨테이너) | LiveKit |
-| `server/apps/extractor` | 첨부 PDF·문서·zip·사진 열기(바깥 네트워크 없는 컨테이너) | TypeScript, poppler, ImageMagick |
+| `server/apps/extractor` | 첨부 PDF·문서·zip·사진 열기, docx·xlsx·pptx·pdf 만들기(바깥 네트워크 없는 컨테이너) | TypeScript, poppler, ImageMagick, docx, ExcelJS, PptxGenJS, PDFKit |
 | `server/apps/fetcher` | 지켜보는 웹 페이지의 글을 브라우저 없이 가져오기 | TypeScript |
 | `server/apps/launcher` | 작업 컴퓨터 컨테이너 만들기·지우기 | Docker API |
 | `server/apps/live` | 작업 컴퓨터 화면을 폰으로 스트리밍 | neko, WebRTC |
 | `server/apps/vault-gate` | 비밀번호 보관소 앞의 게이트웨이 | TypeScript |
 | `server/apps/claude-bridge` | 공식 `claude -p` 를 Anthropic Messages API 형식의 API 로 감싼다(OpenAI 호환 아님) | TypeScript, Claude Code |
-| `server/packages/` | 서버가 함께 쓰는 코드(DB, 에이전트, 브라우저 조작, 음성, 규약 등) | Drizzle, Playwright |
+| `server/packages/` | 서버가 함께 쓰는 코드(DB, 에이전트, 브라우저 조작, 음성, 규약 등). MCP 는 `core/src/mcp`, 그림·동영상·음성 어댑터는 `core/src/media` | Drizzle, Playwright |
 | `computer-image/` | 작업 컴퓨터 이미지 | Chromium |
 | `pc/agent`, `pc/extension` | 내 PC 프로그램과 크롬 확장 | TypeScript, Chrome 확장 |
 | `voice-gateway/` | 음성 인식과 합성. CPU 컨테이너(`voice-cpu`) 또는 Apple silicon mac | Python, Whisper, Supertonic 3, Qwen3-TTS |
@@ -155,7 +166,7 @@ sequenceDiagram
 | 격리된 컴퓨터 | AI 가 여는 웹 페이지는 믿을 수 없다. 일마다 새 컨테이너를 만들고, Docker 를 다루는 권한은 런처에만 준다 | [01](docs/spec/01-first-slice.md) |
 | 허락 | 주문·전송처럼 되돌리기 힘든 일은 사람이 마지막에 정한다. 기다리는 동안 일은 멈춰 있고 나중에 눌러도 이어 간다 | [02](docs/spec/02-autonomy.md) |
 | 비밀번호 보관함 | 비밀번호는 모델에게 보여 주지 않는다. 폰에서 암호화하고, 쓸 때 브라우저의 입력칸에만 채운다. 새 휴대폰에는 두 기기가 가까이 있을 때만 키를 옮긴다 | [03](docs/spec/03-vault.md) |
-| 교체 가능한 어댑터 | 모델·보관소·메일·음성·로그인 방식 같은 외부 의존성을 인터페이스 뒤에 두어, 테스트에서는 mock 을 끼우고 나중에 다른 구현으로 교체한다 | [03 §13](docs/spec/03-vault.md#13-어댑터), [06 §12](docs/spec/06-proactive.md#12-어댑터), [07 §14](docs/spec/07-calls.md#14-어댑터), [09](docs/spec/09-login.md) |
+| 교체 가능한 어댑터 | 모델·보관소·메일·음성·로그인 방식·그림·동영상 같은 외부 의존성을 인터페이스 뒤에 두어, 테스트에서는 mock 을 끼우고 나중에 다른 구현으로 교체한다 | [03 §13](docs/spec/03-vault.md#13-어댑터), [06 §12](docs/spec/06-proactive.md#12-어댑터), [07 §14](docs/spec/07-calls.md#14-어댑터), [09](docs/spec/09-login.md), [18 §4](docs/spec/18-remaining.md#4-이미지-만들기-동영상음성-읽기) |
 | 내 PC | 서버의 빈 컴퓨터에는 내 파일도 로그인도 없다. 판단은 서버가 하고, 실행과 「허락이 필요한가」 판정은 PC 가 한다 | [08](docs/spec/08-my-pc.md) |
 | 화면 다루기 | 명령·파일·크롬으로 안 되는 프로그램만 화면으로 한다. 허락한 프로그램의 창만 찍고, 무엇을 만질 수 있는지는 PC 가 정한다 | [10](docs/spec/10-computer-use.md) |
 | 자동화 | 메일은 시작 신호일 뿐이고 메일 글은 도구를 가진 모델에게 넘기지 않는다. 사용자가 적은 주소로 나가는 fetcher 에는 DB·Redis·비밀값을 주지 않는다 | [11](docs/spec/11-automations.md) |
@@ -239,16 +250,20 @@ ANTHROPIC_API_KEY=<내 키>
 FEEDBACK_EMAIL=<의견 받을 메일 주소>
 ```
 
-| 기능 | 값이 없으면 | 실제로 바꾸는 값 |
-|---|---|---|
-| 주소 | `http://localhost:18420` | `PICKLE_DOMAIN` |
-| 메일 | 시험용 메일함 `http://127.0.0.1:8025`. 도메인이 있어도 가입 메일이 실제로 가지 않는다 | `MAIL_PRESET` 과 그 `MAIL_*`([`.env.example`](.env.example)) |
-| 모델 | [스텁 모델](#스텁stub-모델) | [키와 계정](docs/keys.md#모델) |
-| Google 메일·일정 | 가짜 Google(`127.0.0.1:18494`) | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` |
-| 네이버 메일 | 가짜 메일 서버 | `NAVER_IMAP_HOST=imap.naver.com` |
-| 문자 | `stub` | `SMS_PROVIDER`(실제 문자 업체는 아직 없다) |
-| 그림 만들기 | `stub`(단색 시험용 그림) | `IMAGE_PROVIDER`(실제 업체는 아직 없다) |
-| 동영상·음성 읽기 | `stub`(파일 내용을 읽지 않는 시험용 결과) | `MEDIA_READER_PROVIDER`(실제 업체는 아직 없다) |
+| 기능 | 넣을 환경값 | 값이 없으면 | 새 업체를 붙일 때 고치는 파일 |
+|---|---|---|---|
+| 주소 | `PICKLE_DOMAIN` | `http://localhost:18420` | |
+| 메일 | `MAIL_PRESET` 과 그 `MAIL_*`([`.env.example`](.env.example)) | 시험용 메일함 `http://127.0.0.1:8025`. 도메인이 있어도 가입 메일이 실제로 가지 않는다 | 다른 SMTP 는 `MAIL_PRESET=custom`. 프리셋 추가는 `server/apps/api/src/mail/config.ts` |
+| 모델 | [키와 계정](docs/keys.md#모델) | [스텁 모델](#스텁stub-모델) | `server/packages/agent/src/providers.ts` 의 `ModelProvider` |
+| Google 메일·일정 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | 가짜 Google(`127.0.0.1:18494`) | `server/packages/core/src/connect/google.ts` |
+| 네이버 메일 | `NAVER_IMAP_HOST=imap.naver.com` | 가짜 메일 서버 | `server/packages/core/src/connect/imap.ts` |
+| 문자 | `SMS_PROVIDER`(실제 문자 업체는 아직 없다) | `stub`. 코드를 api 로그에 남긴다 | `server/packages/events/src/sms.ts`, `server/packages/protocol/src/phoneIdentity.ts` |
+| [MCP](#mcp-서버-연결) | `MCP_SERVERS_FILE` | 가짜 MCP 서버 둘(승인 화면 `127.0.0.1:55409`) | 코드 없이 서버 목록 파일 |
+| 그림 만들기 | `IMAGE_PROVIDER`, `IMAGE_API_KEY`(실제 업체는 아직 없다) | `stub`(단색 시험용 그림) | [`server/packages/core/src/media/`](#어댑터-더하기) |
+| 동영상·음성 읽기 | `MEDIA_READER_PROVIDER`, `MEDIA_READER_API_KEY`(실제 업체는 아직 없다) | `stub`(파일 내용을 읽지 않는 시험용 결과) | [`server/packages/core/src/media/`](#어댑터-더하기) |
+| 실제 전화 | `PHONE_LINE=sip` 과 `PHONE_SIP_*`([실제 전화](docs/operations.md#실제-전화)) | 연습 전화 | `server/packages/protocol/src/phoneSettings.ts`, `server/packages/voice/src/sip.ts` |
+| 통화의 음성 | `VOICE_API_URL`, `VOICE_TTS_PROVIDER` | 서버 CPU 의 `voice-cpu` 컨테이너 | `server/apps/voice/src/tts.ts`, `server/packages/voice/src/speechGateway.ts` |
+| 푸시 알림 | `FCM_SERVICE_ACCOUNT_JSON` | 앱이 켜져 있는 동안 WebSocket | `server/packages/core/src/notify/push.ts` |
 
 `MAIL_*` 가 일부만 있으면 `start.sh` 가 무엇을 넣어야 하는지 알려 주고 멈춘다. 실행이 끝나면 기능마다 스텁인지 실제인지 보여 준다. `FEEDBACK_EMAIL` 은 앱의 「의견 보내기」가 여는 메일의 받는 사람이다. 비우면 메뉴가 없고, 바꿔도 앱은 다시 빌드하지 않는다.
 
@@ -367,6 +382,76 @@ CLAUDE_CODE_OAUTH_TOKEN=<값>
 
 도메인을 사기 전에는 [개발 문서](docs/development.md)의 `localhost` 방식으로 확인한다.
 
+### MCP 서버 연결
+
+운영자가 JSON 파일에 적은 원격 MCP 서버(Streamable HTTP)만 사용자가 연결한다. 로컬(stdio) 서버와 사용자가 직접 적는 주소는 받지 않는다.
+
+```json
+[
+  { "id": "docs", "name": "Docs", "url": "https://mcp.example.com/mcp", "auth": "oauth" },
+  { "id": "tickets", "name": "Tickets", "url": "https://tickets.example.com/mcp", "auth": "token" },
+  { "id": "chat", "name": "Chat", "url": "https://chat.example.com/mcp", "auth": "oauth", "clientIdEnv": "CHAT_CLIENT_ID", "clientSecretEnv": "CHAT_CLIENT_SECRET" }
+]
+```
+
+| 항목 | 값 |
+|---|---|
+| `id` | `[a-z0-9-]` 1~16자, 겹치지 않게 |
+| `name` | 화면에 보이는 이름, 40자까지 |
+| `url` | `https` 주소. 사설망 주소에는 연결하지 않는다 |
+| `auth` | `oauth`(동적 등록) 또는 `token`(사용자가 앱에 붙여 넣는다) |
+| `clientIdEnv`, `clientSecretEnv` | 동적 등록이 없는 서버만. 값을 담은 환경 변수 **이름** |
+
+```
+MCP_SERVERS_FILE=/srv/pickle/mcp-servers.json
+CHAT_CLIENT_ID=<값>
+CHAT_CLIENT_SECRET=<값>
+```
+
+- 파일은 컨테이너의 `node` 계정이 읽을 수 있어야 한다. 비밀값은 파일이 아니라 `.env` 에 둔다.
+- 직접 등록하는 OAuth 클라이언트의 리디렉션 URI 는 `https://api.<도메인>/v1/mcp/callback` 이다.
+- 목록을 고친 뒤에는 `./start.sh compose restart api worker`. 형식이 틀리면 api 와 워커가 뜨지 않는다.
+- 사용자는 「나의 피클」 → 「연결된 앱 및 서비스」에서 연결한다. 비밀 보관의 암호화 키를 만들고 접근을 켜야 한다.
+- 읽기 도구(`readOnlyHint`)는 바로 부르고, 쓰기 도구는 매번 허락 카드를 거친다. 바깥 글을 읽은 뒤에는 읽기 도구도 카드가 뜰 수 있다.
+
+### 어댑터 더하기
+
+그림은 `ImageGenerator`, 동영상·음성은 `MediaReader`([`types.ts`](server/packages/core/src/media/types.ts))를 구현한다.
+
+```ts
+// server/packages/core/src/media/providers/imageExample.ts
+import type { ImageGenerator } from '../types.js';
+
+export const imageExample = (env: NodeJS.ProcessEnv): ImageGenerator | null => {
+  const key = env.IMAGE_API_KEY?.trim();
+  if (!key) return null;
+  return {
+    async generate({ prompt }) {
+      const res = await fetch('https://image.example.com/v1/images', {
+        method: 'POST',
+        headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' },
+        body: JSON.stringify({ prompt }),
+      });
+      if (!res.ok) throw new Error(`image ${res.status}`);
+      return { bytes: new Uint8Array(await res.arrayBuffer()), mime: 'image/png' };
+    },
+  };
+};
+```
+
+[`media/index.ts`](server/packages/core/src/media/index.ts)에 이름을 더하고 `.env` 에 고른다.
+
+```ts
+const IMAGE = { stub: imageStub, example: imageExample }; // 타입 표기는 그대로
+```
+
+```
+IMAGE_PROVIDER=example
+IMAGE_API_KEY=<내 키>
+```
+
+동영상·음성도 같다. `read({ stream, mime })` 가 `{ text }` 를 돌려주게 만들고, 같은 파일의 `READER` 에 더한 뒤 `MEDIA_READER_PROVIDER` 와 `MEDIA_READER_API_KEY` 를 넣는다.
+
 ## 사용 방법
 
 ### 첫 부탁
@@ -407,6 +492,20 @@ CLAUDE_CODE_OAUTH_TOKEN=<값>
 | 통화·연습 전화 | `확인 치과에 내일 저녁 7시 진료 되는지 연습 전화해 줘`. 통화는 입력칸이 비어 있을 때 보이는 통화 버튼을 누른다 | [07](docs/spec/07-calls.md) |
 | 자동화 | `면접 내용의 메일이 오면 바로 알려 줘`, `https://shop.example.com/p 값이 50,000원 아래로 내려가면 알려 줘` | [11](docs/spec/11-automations.md) |
 | PC 프로그램 다루기 | `메모장에 회의 메모 적어 줘` | [10](docs/spec/10-computer-use.md) |
+| 문서 만들기 | `회의 안건 워드로 만들어 줘`(워드·엑셀·PPT·PDF) | [18](docs/spec/18-remaining.md) |
+| 대화 지우기 | `점심 얘기부터 대화 지워 줘`(확인 카드가 뜬다) | [18](docs/spec/18-remaining.md) |
+| MCP | `Docs 에서 회의록 찾아 줘`(연결한 뒤, 이름은 서버 목록의 `name`) | [18](docs/spec/18-remaining.md) |
+
+### 화면에서 하는 것
+
+| 할 일 | 위치 |
+|---|---|
+| 답장, 이 말부터 지우기 | 말풍선을 길게 누른다. 지우기는 내 말에만 있다 |
+| 추가 대화, 검색 | 채팅 상단의 메뉴 버튼 |
+| 문서 만들기 | 보관함의 + |
+| 앱 잠금, 화면 가리기 | 「나의 피클」 → 「보안」 |
+| 목소리 미리 듣기 | 피클 프로필의 목소리 목록에서 재생 버튼 |
+| 앱마다의 공개 범위, MCP 연결 | 「나의 피클」 → 「연결된 앱 및 서비스」 |
 
 ## 포트폴리오로 낼 때
 
@@ -420,7 +519,7 @@ CLAUDE_CODE_OAUTH_TOKEN=<값>
 - 학습용으로 따라 만든 것이다. 원래 서비스와 그 회사와는 관계가 없다.
 - 가입에는 초대 코드가 필요하다. `PASSWORD_SIGNUP_INVITE=off` 는 누구나 가입하게 하니 켜지 않는다.
 - **실제 비밀번호·카드 번호로 테스트하지 않는다.** 지어낸 값을 쓴다.
-- 대화, PC 에서 읽은 파일과 화면, 연결한 메일·일정과 지켜보는 페이지에서 읽은 내용은 고른 모델 제공자에게 전달될 수 있다.
+- 대화, PC 에서 읽은 파일과 화면, 연결한 메일·일정·MCP 서버와 지켜보는 페이지에서 읽은 내용은 고른 모델 제공자에게 전달될 수 있다.
 - 서버 컨테이너 가운데 `launcher` 는 Docker 를 조종할 수 있고, `start.sh` 는 서버의 방화벽 규칙을 바꾼다. 이 서버에 다른 것을 함께 두지 않는 것이 안전하다.
 
 ## 코드 읽는 순서
@@ -448,6 +547,12 @@ CLAUDE_CODE_OAUTH_TOKEN=<값>
 | [10](docs/spec/10-computer-use.md) | 화면을 보고 PC 프로그램 다루기 |
 | [11](docs/spec/11-automations.md) | 새 메일·일정·웹 페이지·주기로 도는 자동화 |
 | [12](docs/spec/12-task-engine.md) | 작업 엔진(LangGraph) |
+| [13](docs/spec/13-multiplatform.md) | 안드로이드·아이폰 공용 앱 |
+| [14](docs/spec/14-real-phone.md) | 실제 전화 |
+| [15](docs/spec/15-attach-dictation-phonebook.md) | 첨부, 받아쓰기, 주소록 |
+| [16](docs/spec/16-basics.md) | 검색, 작업 내역, 계정, 공개 범위, 연락처, 화면·언어·알림 |
+| [17](docs/spec/17-phone-identity.md) | 번호 인증 |
+| [18](docs/spec/18-remaining.md) | 문서 만들기, 답장, 앱 잠금, MCP, 어댑터 |
 
 수정하고 테스트하려면 [개발 문서](docs/development.md).
 

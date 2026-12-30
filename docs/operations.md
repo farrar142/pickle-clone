@@ -25,7 +25,7 @@ PR 은 `bash scripts/ci/merge.sh <PR 번호>` 로 병합한다. PR 검사 뒤에
 
 ## extractor
 
-`extractor`(`<SHA>-extractor` 이미지)는 첨부 PDF·문서·zip·사진을 연다. env 파일·볼륨·포트가 없고, worker 와 둘만 있는 `extract`(internal) 네트워크에 연결된다. 읽기 전용에 tmpfs 400MB, 메모리 1GB(tmpfs 포함), CPU 1 로 돈다. 동시에 2건을 열고 10건까지 기다린다. 뜨지 않으면 worker 는 「지금은 파일을 열 수 없어요」로 답한다.
+`extractor`(`<SHA>-extractor` 이미지)는 첨부 PDF·문서·zip·사진을 열고 docx·xlsx·pptx·pdf 를 만든다. env 파일·볼륨·포트가 없고, worker 와 둘만 있는 `extract`(internal) 네트워크에 연결된다. 읽기 전용에 tmpfs 400MB, 메모리 1GB(tmpfs 포함), CPU 1 로 돈다. 동시에 2건을 처리하고 10건까지 기다린다. 문서 만들기는 동시에 1건이다. 뜨지 않으면 worker 는 「지금은 파일을 열 수 없어요」로 답한다.
 
 ## fetcher
 
