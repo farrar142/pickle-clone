@@ -331,6 +331,19 @@ describe('번호 찾기', () => {
     expect(await phones(userId)).toMatchObject([{ label: '바른치과 역삼점', number: '023456789', numberSource: 'web', sourceUrl: 'https://dental.example/', sourceTitle: '바른치과', kind: 'book', terms: book.terms, status: 'awaiting_approval' }]);
   });
 
+  it('번호를 정하지 못하고 끝난 번호 찾기는 완료가 아니다', async () => {
+    const userId = await newUser();
+    await say(userId, '바른치과에 전화로 예약해 줘', book);
+    const taskId = enqueued[0]!;
+    const computer = new FakeComputer();
+    taskSteps = [textReply('어느 지점인지 알 수 없어 번호를 정하지 못했어요.')];
+    await runTask({ db: e.t.db, redis: e.redis, router: scripted.router, computer, now: () => clock, features }, taskId);
+    const [row] = await e.t.db.select().from(tasks).where(eq(tasks.id, taskId));
+    expect(row).toMatchObject({ status: 'succeeded', errorCode: 'unable' });
+    const [card] = await e.t.db.select({ state: cards.state }).from(cards).where(eq(cards.taskId, taskId));
+    expect(card!.state).toMatchObject({ declined: true, unable: true });
+  });
+
   it('읽지 않은 페이지, 검색 결과, 페이지에 없는 번호, 010, 로그인한 화면, 막는 판정은 카드가 없다', async () => {
     const userId = await newUser();
     await say(userId, '바른치과에 전화로 예약해 줘', book);

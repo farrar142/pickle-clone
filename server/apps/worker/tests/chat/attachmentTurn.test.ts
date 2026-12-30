@@ -83,7 +83,7 @@ let n = 0;
 async function send(userId: string, text: string, names: string[] = []) {
   const files = [];
   for (const name of names) {
-    const mime = name.endsWith('.pdf') ? 'application/pdf' : 'image/jpeg';
+    const mime = name.endsWith('.pdf') ? 'application/pdf' : name.endsWith('.zip') ? 'application/zip' : 'image/jpeg';
     const data = new TextEncoder().encode(name);
     const [a] = await e.t.db.insert(artifacts).values({ userId, name, mime, size: data.byteLength, objectKey: `k${(n += 1)}`, clientId: `up${n}`, tainted: true }).returning();
     await store.put(a!.objectKey, data, mime);
@@ -209,6 +209,10 @@ describe('첨부를 모델에 싣기', () => {
     await openOne(ids[2]!);
     expect(calls).toEqual(['probe 긴글.pdf', 'text', 'probe 깨짐.pdf', 'probe 멈춤.pdf', 'probe 멈춤.pdf']);
     expect(await openOne(ids[3]!, { file: 1 })).toContain('zip 안의 zip 은 열지 않는다');
+    // 암호가 걸린 zip 은 암호를 받아도 열지 못한다. 암호를 다시 확인하라고 하지 않는다.
+    const locked = await send(userId, '비번은 1234야, 열어 줘', ['잠긴.zip']);
+    reading.probe = async () => ({ kind: 'zip', encrypted: true });
+    expect(await openOne(locked.ids[0]!)).toContain('암호가 걸린 zip 은 열지 못해요');
 
     const [row] = await e.t.db.select().from(artifacts).where(eq(artifacts.id, ids[0]!));
     expect(row!.extractedBytes).toBe((await store.get(row!.extractedKey!))!.byteLength);

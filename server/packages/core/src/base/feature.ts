@@ -41,6 +41,8 @@ export interface ChatToolContext {
   messageId: string;
   /** 이 차례의 사용자 말. */
   userText: string;
+  /** 이번에 사용자가 한 말. [userText] 가 근거로 옮길 수 있는 말만 담아 이것과 다를 때 넣는다(제안에서 온 말·통화). */
+  said?: string;
   /** 모델에 실린 이력의 표시(명세 08 §10). */
   marks?: Marks;
 }

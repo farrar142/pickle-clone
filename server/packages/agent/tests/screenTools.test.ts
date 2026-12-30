@@ -17,6 +17,8 @@ describe('open_screen 의 화면', () => {
   it('되묻지 않고 바로 단추를 올리라고 안내한다', () => {
     const { description } = appScreenToolSet({ feedback: true })[OPEN_SCREEN]!;
     expect(description).toContain('되묻지 말고 바로 부른다');
-    expect(description).toContain('「화면 어둡게 해 줘」는 display');
+    expect(appScreenToolSet({ feedback: true, ios: true })[OPEN_SCREEN]!.description).toContain('「화면 어둡게 해 줘」는 display');
+    // 안드로이드 앱에는 그 설정이 없다.
+    expect(description).toContain('휴대폰 설정에서 바꾼다고 말한다');
   });
 });

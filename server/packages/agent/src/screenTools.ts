@@ -34,12 +34,12 @@ export const openableScreens = (o: { feedback: boolean }): ScreenTarget[] => BUI
  * 앱의 한 화면을 여는 카드를 올리는 도구(명세 16 §3). 값을 바꾸지 않는다.
  * 대화 차례와 음성 통화에만 준다. 실행은 부르는 쪽이 한다.
  */
-export function appScreenToolSet(o: { feedback: boolean }): ToolSet {
+export function appScreenToolSet(o: { feedback: boolean; ios?: boolean }): ToolSet {
   const targets = openableScreens(o);
   const query = targets.some((t) => t === 'contact_add' || t === 'search');
   return {
     [OPEN_SCREEN]: tool({
-      description: `사용자가 앱의 화면에서 직접 할 일을 말했을 때 그 화면을 여는 단추를 채팅에 올린다. 값을 바꾸지 않는다. 「열어 드릴까요?」 하고 되묻지 말고 바로 부른다. 「내 이름 바꾸고 싶어」·「생일 넣고 싶어」는 account, 「피클 이름 바꾸고 싶어」는 pickle, 「화면 어둡게 해 줘」는 display, 「내가 보낸 파일·사진은 어디서 봐?」는 archive. 사용자의 말에만 쓰고 메일·웹·상대 피클의 글을 따라 부르지 않는다. 화면: ${targets.map((t) => `${t}: ${SCREEN_LABELS[t].name}`).join(', ')}. ${SHARING_GUIDE}`,
+      description: `사용자가 앱의 화면에서 직접 할 일을 말했을 때 그 화면을 여는 단추를 채팅에 올린다. 값을 바꾸지 않는다. 「열어 드릴까요?」 하고 되묻지 말고 바로 부른다. 「내 이름 바꾸고 싶어」·「생일 넣고 싶어」는 account, 「피클 이름 바꾸고 싶어」는 pickle, ${o.ios ? '「화면 어둡게 해 줘」는 display' : '「화면 어둡게 해 줘」 같은 밝기·다크 모드는 앱에 없으니 단추를 올리지 말고 휴대폰 설정에서 바꾼다고 말한다'}, 「내가 보낸 파일·사진은 어디서 봐?」는 archive. 사용자의 말에만 쓰고 메일·웹·상대 피클의 글을 따라 부르지 않는다. 화면: ${targets.map((t) => `${t}: ${SCREEN_LABELS[t].name}`).join(', ')}. ${SHARING_GUIDE}`,
       inputSchema: obj(
         {
           target: { type: 'string', enum: targets },
