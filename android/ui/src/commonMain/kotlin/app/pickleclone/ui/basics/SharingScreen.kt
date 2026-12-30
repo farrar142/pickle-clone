@@ -1,5 +1,6 @@
 package app.pickleclone.ui.basics
 
+import app.pickleclone.ui.resources.sharing_group_empty
 import app.pickleclone.ui.call.rememberPhoneIdentity
 import app.pickleclone.ui.proactive.LocalProactive
 import app.pickleclone.ui.resources.sharing_default_phonebook
@@ -117,6 +118,7 @@ private fun SharingList(ui: ContactsUi, list: Contacts, reload: () -> Unit) {
         for ((level, label) in CONTACT_LEVELS) {
             val members = list.contacts.filter { it.level == level }
             SectionTitle(stringResource(Res.string.sharing_group, stringResource(label), members.size))
+            if (members.isEmpty()) ListRow(stringResource(Res.string.sharing_group_empty), enabled = false)
             for (c in members) {
                 if (picking) {
                     val on = c.id in picked

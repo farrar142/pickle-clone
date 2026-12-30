@@ -790,6 +790,7 @@
     <string name="pc_disconnect_failed">끊지 못했어요. 다시 시도해 주세요</string>
     <string name="my_section_upcoming">준비 중</string>
     <string name="notifications_task_done">작업 끝</string>
+    <string name="notifications_progress">작업 진행</string>
     <string name="notifications_device_off">기기에서 꺼짐</string>
     <string name="notifications_error">알림 설정을 불러오지 못했어요</string>
     <string name="notifications_save_error">저장하지 못했어요. 다시 눌러 주세요.</string>

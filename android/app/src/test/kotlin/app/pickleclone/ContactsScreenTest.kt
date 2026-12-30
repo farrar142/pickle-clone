@@ -144,8 +144,9 @@ class ContactsScreenTest {
         rule.onNodeWithText("처음 보는 사이 1명").assertExists()
         tap("옮기기")
         tap("민수")
-        tap("지은")
-        tap("옮기기")
+        // 빈 묶음의 줄이 더해져 화면 아래에 있다.
+        rule.onNodeWithText("지은").performScrollTo().performClick()
+        rule.onNodeWithText("옮기기").performScrollTo().performClick()
         tap("친한 사이")
         rule.onNodeWithText("1명에게 더 많이 알려 줘요").assertExists()
         assertTrue(service.calls.none { it.startsWith("move") })

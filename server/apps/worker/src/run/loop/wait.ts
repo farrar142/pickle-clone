@@ -83,6 +83,8 @@ export async function applyAnswer(d: Desk, s: State, request: typeof permissionR
   if (input) heardInput(s, input.result);
   // 확인 카드로 받은 구매 승인은 허락이다.
   if (input ? input.result === 'confirmed' && input.purchase : request.kind === 'permission' && !request.choice) s.permitted = true;
+  // 고르기 카드의 「그만두기」는 모델이 end_declined 를 부르지 않아도 그만둔 것이다.
+  if (request.choice && declinesOption(request.options, request.optionId)) s.refusedIdle = true;
   const changedTo = await afterAnswer(d, s, request.id);
   if (input) return { name: toolOfForm(input.form), text: `${await inputResultText(db, userId, request.id, o.resumed ? { resumed: true } : {})}${changedTo}` };
   const answer = permissionResultText(request.answeredBy, request.answerText ?? '', optionLabelOf(request), answeredCardOf(request));

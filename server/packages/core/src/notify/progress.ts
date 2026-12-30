@@ -3,7 +3,7 @@
 import { and, desc, eq, inArray, isNull, lte } from 'drizzle-orm';
 import type { Redis } from 'ioredis';
 import { cards, permissionRequests, tasks, users, type Db } from '@pickle/db';
-import type { TaskCardState } from '@pickle/events';
+import { taskOutcome, type TaskCardState } from '@pickle/events';
 import type { TaskProgressPushData, TaskProgressState } from '@pickle/protocol';
 import type { PushSender } from './push.js';
 
@@ -38,6 +38,7 @@ interface Mark {
 export interface ProgressTask {
   status: string;
   errorCode: string | null;
+  cancelRequestedAt?: Date | null;
   cancelledAt: Date | null;
 }
 
@@ -49,8 +50,11 @@ export interface ProgressWait {
 
 /** 작업과 작업 카드, 열린 요청에서 알림의 상태를 정한다. `task` 가 없으면 지워진 작업이다. */
 export function progressStateOf(task: ProgressTask | undefined, card: Pick<TaskCardState, 'declined' | 'unable'> | undefined, wait: ProgressWait | undefined): TaskProgressState {
-  if (!task || task.cancelledAt) return 'removed';
-  if (task.status === 'failed' || task.status === 'succeeded') return task.status === 'failed' || task.errorCode || card?.declined || card?.unable ? 'failed' : 'done';
+  if (!task) return 'removed';
+  // 끝난 모양은 「한 일」과 같은 곳에서 정한다. 그만둔 일은 그만두기처럼 지운다.
+  const outcome = taskOutcome(task, card);
+  if (outcome === 'cancelled' || outcome === 'declined') return 'removed';
+  if (outcome === 'done' || outcome === 'failed') return outcome;
   if (task.status !== 'awaiting_permission' || !wait) return 'running';
   // PC 는 명령 확인만 허락이고 PC 고르기는 입력, 그 밖(켜지기·손 떼기를 기다림)은 도는 중이다.
   if (wait.kind === 'pc') return wait.pc?.type === 'approve' ? 'approval' : wait.pc?.type === 'pick' ? 'input' : 'running';

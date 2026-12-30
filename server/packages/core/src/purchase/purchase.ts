@@ -3,7 +3,7 @@
  * 지금 묻는 것이 그 안인지 금액으로 가린다. 어느 쪽인지 모르면 다시 묻는다.
  */
 import { and, desc, eq, gt, isNull, max, sql } from 'drizzle-orm';
-import { permissionRequests, taskSteps, vaultItems, type Db } from '@pickle/db';
+import { cards, permissionRequests, taskSteps, vaultItems, type Db } from '@pickle/db';
 import type { VaultRequestData } from '@pickle/vault';
 import { payLabels, paysFor } from '@pickle/protocol';
 import { mcpPinOf } from '../mcp/cards.js';
@@ -153,6 +153,21 @@ export async function spendOnPress(db: Db, o: { taskId: string; tool: string; in
   // 보거나 다음 화면으로 가기만 하는 이름은 승인을 쓰지 않는다.
   const pays = click && ((!!line && endsPayment(nameOf(unquoteLine(line)))) || (pressesPayButton(input, o.seen) && !(line && passesOnly(line))));
   if (pays || (await cardFilled(db, o.taskId))) await spendApproval(db, o.taskId, o.at);
+}
+
+/** 결제를 묻거나 카드를 쓰려 한 일인데 결제가 나가지 않은 것이 분명하다. 눌렀거나 사용자가 직접 화면을 만졌으면 거짓이다. */
+export async function unpaidPurchase(db: Db, taskId: string): Promise<boolean> {
+  const rows = await db.select().from(permissionRequests).where(eq(permissionRequests.taskId, taskId));
+  if (rows.some((r) => r.spentAt || r.takeover?.openedAt)) return false;
+  const [receipt] = await db
+    .select({ id: cards.id })
+    .from(cards)
+    .where(and(eq(cards.taskId, taskId), isNull(cards.requestId), sql`jsonb_array_length(coalesce(${cards.state}->'receipts', '[]'::jsonb)) > 0`));
+  if (receipt) return false;
+  return rows.some((r) => {
+    if (r.kind === 'vault') return ['card', 'card_site'].includes((r.vault as VaultRequestData).form);
+    return r.kind === 'permission' && !mcpPinOf(r) && paysFor([r.title, ...(r.options as Array<{ label: string }>).map((o) => o.label)]);
+  });
 }
 
 export const approvalText = (a: PurchaseApproval): string => `「${a.title}」${a.lines.length ? ` (${a.lines.join(', ')})` : ''}`;

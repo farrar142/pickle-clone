@@ -346,13 +346,23 @@ fun Chevron() {
 
 /** 켜고 끄는 줄: 「켜짐/꺼짐」 글 + 스위치. 줄 전체가 눌린다. */
 @Composable
-fun SwitchRow(title: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit, modifier: Modifier = Modifier, detail: String? = null, enabled: Boolean = true) {
+fun SwitchRow(
+    title: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+    detail: String? = null,
+    enabled: Boolean = true,
+    /** 스위치 옆의 설명 단추. */
+    info: (@Composable () -> Unit)? = null,
+) {
     ListRow(
         title,
         modifier.toggleable(value = checked, enabled = enabled, role = Role.Switch, onValueChange = onCheckedChange),
         detail = detail,
         enabled = enabled,
         trailing = {
+            info?.invoke()
             Text(
                 stringResource(if (checked) Res.string.ds_on else Res.string.ds_off),
                 color = if (checked && enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
