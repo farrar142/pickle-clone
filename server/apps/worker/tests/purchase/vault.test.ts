@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto';
+import { taskOutcome } from '@pickle/events';
 import { asc, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { canApprove, INPUT_ALONE_TEXT } from '@pickle/agent';
@@ -122,6 +123,26 @@ describe('로그인 방법 고르기', () => {
     expect(await everApproved(e.t.db, taskId)).toBe(false);
     expect(await purchaseApproval(e.t.db, taskId)).toBeNull();
     expect(await requestCount(e.t.db, taskId, 'permission')).toBe(0);
+  });
+
+  it('고르기 카드의 「그만두기」로 끝낸 일은 그만둔 일이다', async () => {
+    const { userId } = await userWithItem();
+    computer.screen = new FakeVaultComputer();
+    const choose = { id: 'm1', name: 'choose_login_method', input: { methods: ['아이디', '구글'] } };
+    handler = (p) => (p.json.includes('허락도 아니다') ? textReply('그만뒀어요') : toolReply([choose]));
+    const { taskId } = await seedTask(e, userId, [SEARCH]);
+    let notify!: () => void;
+    const asked = new Promise<void>((r) => (notify = r));
+    const done = runTask({ ...deps(), push: { ...push, sendPermissionRequest: async () => notify() } }, taskId);
+    await asked;
+
+    const [request] = await requestsOf(taskId);
+    await e.t.db.update(permissionRequests).set({ status: 'answered', answeredBy: 'button', optionId: 'o3', answerText: '그만두기', answeredAt: new Date() }).where(eq(permissionRequests.id, request!.id));
+    await e.redis.publish(permissionChannel(taskId), 'x');
+    await done;
+
+    const row = await taskRow(taskId);
+    expect(taskOutcome(row, (await cardsOf(taskId)).task)).toBe('declined');
   });
 
   it('고르기 카드가 함께 떠 있어도 결제 카드의 승인 안전장치는 느슨해지지 않는다', () => {

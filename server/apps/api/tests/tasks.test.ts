@@ -89,6 +89,9 @@ describe('작업 API', () => {
     expect(await lines(card.id)).toEqual(['결제하지 않았어요']);
     expect([await lines(login.id), await lines(pressed.id)]).toEqual([[], []]);
     expect((await me.history()).items.map((i) => i.status)).toEqual(['cancelled', 'cancelled', 'cancelled']);
+    // 막혀서 못 한 것은 그만둔 것이 아니다.
+    await h.t.db.update(cards).set({ state: { declined: true, unable: true } }).where(eq(cards.taskId, login.id));
+    expect((await me.detail(login.id)).status).toBe('failed');
   });
 
   it('남의 작업은 상세·취소·한 일 어디에도 없다', async () => {

@@ -21,7 +21,7 @@ const notFound = () => new ApiError(404, 'not_found', '찾을 수 없어요.');
 type Task = typeof tasks.$inferSelect;
 
 /** 「한 일」의 상태. 그만두라는 답으로 끝난 일은 취소와 같게 보인다(옛 앱이 아는 값이다). */
-function viewStatus(t: Task, card: { declined?: boolean } | null | undefined): TaskViewStatus {
+function viewStatus(t: Task, card: { declined?: boolean; unable?: boolean } | null | undefined): TaskViewStatus {
   const outcome = taskOutcome(t, card);
   return outcome === 'declined' ? 'cancelled' : outcome;
 }
@@ -91,13 +91,14 @@ export function registerTaskRoutes(app: FastifyInstance, ctx: AppContext): void 
   }
 
   /** 그만두라는 답으로 끝난 작업들. */
-  async function declinedOf(taskIds: string[]): Promise<Set<string>> {
-    if (taskIds.length === 0) return new Set();
+  /** 작업 카드에 적힌 「하지 않음」·「하지 못함」. */
+  async function endedOf(taskIds: string[]): Promise<Map<string, { declined?: boolean; unable?: boolean }>> {
+    if (taskIds.length === 0) return new Map();
     const rows = await db
-      .select({ taskId: cards.taskId })
+      .select({ taskId: cards.taskId, state: cards.state })
       .from(cards)
-      .where(and(inArray(cards.taskId, taskIds), isNull(cards.requestId), sql`${cards.state}->>'declined' = 'true'`));
-    return new Set(rows.map((r) => r.taskId!));
+      .where(and(inArray(cards.taskId, taskIds), isNull(cards.requestId), sql`${cards.state}->>'declined' = 'true' or ${cards.state}->>'unable' = 'true'`));
+    return new Map(rows.map((r) => [r.taskId!, r.state as { declined?: boolean; unable?: boolean }]));
   }
 
   route('GET', '/v1/tasks/:id', async (_req, _reply, userId, id): Promise<TaskDetail> => {
@@ -116,7 +117,7 @@ export function registerTaskRoutes(app: FastifyInstance, ctx: AppContext): void 
       // 사용자가 올린 첨부(`message_id`)는 만든 파일이 아니다.
       .where(and(eq(artifacts.userId, userId), eq(artifacts.taskId, task.id), isNull(artifacts.messageId), isNull(artifacts.deletedAt)))
       .orderBy(asc(artifacts.createdAt));
-    const status = viewStatus(task, { declined: (await declinedOf([task.id])).has(task.id) });
+    const status = viewStatus(task, (await endedOf([task.id])).get(task.id));
     // 결제를 그만둔 일은 결제하지 않았다는 줄을 남긴다. 결제가 나갔을 수 있으면 적지 않는다.
     const unpaid = status === 'cancelled' && (await unpaidPurchase(db, task.id));
     const reason = (failed?.body as { text?: unknown } | undefined)?.text;
@@ -156,7 +157,7 @@ export function registerTaskRoutes(app: FastifyInstance, ctx: AppContext): void 
       .where(and(eq(tasks.userId, userId), older(taskAt, tasks.id)))
       .orderBy(desc(taskAt), desc(tasks.id))
       .limit(HISTORY_PAGE + 1);
-    const declined = await declinedOf(made.map((t) => t.id));
+    const ended = await endedOf(made.map((t) => t.id));
     const phoneAt = sql<Date>`date_trunc('milliseconds', coalesce(${phoneCalls.calledAt}, ${phoneCalls.createdAt}))`;
     const called = !phones ? [] : await db
       .select()
@@ -166,7 +167,7 @@ export function registerTaskRoutes(app: FastifyInstance, ctx: AppContext): void 
       .orderBy(desc(phoneAt), desc(phoneCalls.id))
       .limit(HISTORY_PAGE + 1);
     const all: HistoryItem[] = [
-      ...made.map((t): HistoryItem => ({ kind: 'task', id: t.id, title: t.title ?? UNTITLED, status: viewStatus(t, { declined: declined.has(t.id) }), at: t.queuedAt.toISOString() })),
+      ...made.map((t): HistoryItem => ({ kind: 'task', id: t.id, title: t.title ?? UNTITLED, status: viewStatus(t, ended.get(t.id)), at: t.queuedAt.toISOString() })),
       ...called.map((p): HistoryItem => ({ kind: 'phone', id: p.id, title: p.title ?? p.label, status: p.status, resultLabel: phoneResultLabel({ kind: p.kind, status: p.status, result: p.result, answered: !!p.answeredAt }), at: (p.calledAt ?? p.createdAt).toISOString() })),
     ].sort((a, b) => b.at.localeCompare(a.at) || b.id.localeCompare(a.id));
     const items = all.slice(0, HISTORY_PAGE);
