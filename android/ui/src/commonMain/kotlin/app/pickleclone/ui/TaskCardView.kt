@@ -96,6 +96,11 @@ internal fun TaskStatusCard(task: TaskCardText, state: JsonElement, decisionOpen
         for (caption in task.captions) {
             Text(caption, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
+        // 다 찬 뒤에도 도는 일은 몇 단계인지 더 말할 것이 없다.
+        taskPlan(state)?.let { plan ->
+            val done = if (card == CardState.Done) plan.segments.size else plan.done
+            if (done < plan.segments.size || card == CardState.Done || card == CardState.Failed) StepDots(plan.segments, done)
+        }
         if (stop != null) StopButton(stop)
     }
 }
