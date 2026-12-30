@@ -38,6 +38,18 @@ describe('전화·문자를 하겠다는 허락 카드', () => {
   it.each(['본인 인증 문자 보내기', '전화 상담 신청', '전화번호 저장', '꽃다발 1개 주문', '상담 신청'])('%s 는 아니다', (title) => expect(cardContacts(card(title))).toBeNull());
 });
 
+describe('영어·일본어로 적은 전화·문자 허락 카드', () => {
+  const card = (title: string) => ({ title, rows: [], options: [{ label: 'OK', declines: false }] });
+  it.each([
+    ['Call the dentist', 'call'], ['Phone the restaurant', 'call'], ['Make a phone call to Mom', 'call'], ['歯医者に電話する', 'call'], ['レストランに電話をかける', 'call'], ['電話で予約', 'call'],
+    ['Send a text to Alex', 'sms'], ['Send SMS reminder', 'sms'], ['Text message to the shop', 'sms'], ['友だちにSMSを送る', 'sms'], ['ショートメールを送信', 'sms'],
+  ])('%s', (title, kind) => expect(cardContacts(card(title))).toBe(kind));
+  it.each([
+    'Send a verification text', 'Request a call back', 'Save the phone number', 'Call a taxi', 'Order a phone case', 'Send a message', 'Change the text size',
+    '電話番号を保存', '認証SMSを送信', '電話相談を申し込む', 'メッセージを送る',
+  ])('%s 는 아니다', (title) => expect(cardContacts(card(title))).toBeNull());
+});
+
 describe('묻지 않은 현재 시각 문장', () => {
   const NOW = '지금은 2026년 12월 28일 08:31이에요.';
   it('답의 앞뒤에서 뗀다', () => {

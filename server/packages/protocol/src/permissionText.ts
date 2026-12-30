@@ -2,13 +2,18 @@
 
 /** 내는 일의 낱말과 그 일의 이름. 모델은 사용자의 말로 카드를 쓰므로 세 언어를 본다. */
 const PAY_WORDS: ReadonlyArray<readonly [RegExp, string]> = [
-  [/결제|\b(?:pay|payment|checkout)\b|支払|決済/i, '결제'],
+  [/결제|\b(?:pay|payment|checkout)\b|\bcheck[ -]out\b(?=\s*(?:$|now\b|(?:(?:your|the|my)\s+)?(?:shopping\s+)?(?:cart|basket|order)\b))|支払|決済/i, '결제'],
   [/주문|\border\b|注文/i, '주문'],
   [/구매|\b(?:purchase|buy)\b|購入/i, '구매'],
   [/예약|\b(?:book|booking|reserve|reservation)\b|予約/i, '예약'],
   [/신청|\b(?:apply|subscribe|subscription)\b|申し?込/i, '신청'],
 ];
-const CART = /장바구니|담기|\b(?:cart|basket)\b|カート/i;
+/** 장바구니에 담기만 하는 말. 담고 나서 사거나(「담아 주문」·add … and pay·入れて注文) 담긴 것을 사는 글은 아니다. */
+const ADDS_TO_CART = [
+  /(?:담기(?!\s*(?:후|하고|및))|담아\s*(?:두|놓|줘|줄|드)|(?:장바구니|카트)(?:에|로)?\s*(?:넣기|추가(?!한|했|된)|넣어\s*(?:두|놓|줘|줄|드)))/,
+  /\b(?:add|put|save)\b(?:(?!\b(?:and|then)\b)[^.\n]){0,60}?\b(?:to|in|into)\s+(?:(?:the|your|my|a)\s+)?(?:shopping\s+)?(?:cart|basket)\b(?!\s*(?:and\b|then\b|&|,))/i,
+  /カート(?:に|へ)?(?:追加(?!し|さ|済)|入れる|入れて(?:おく|おき|ください)|追加して(?:おく|ください))/,
+];
 /** 내 PC 일의 끝난 상태 말. 작업 카드·답·푸시·명령 기록이 함께 쓴다. */
 export const PC_NOT_DONE_TEXT = '하지 않았어요';
 export const PC_STOPPED_TEXT = '멈췄어요';
@@ -19,7 +24,7 @@ const DECLINE_LABEL = /지 (않기|말기)$/;
 const FOREIGN_DECLINE = /^(?:don[’']?t|do not|no\b|not now)|しない$|やめる$/i;
 /** 처음 나오는 낱말의 일 이름. */
 const payWord = (text: string): string | null =>
-  CART.test(text) ? null : (PAY_WORDS.flatMap(([words, name]) => { const at = words.exec(text)?.index; return at === undefined ? [] : [{ at, name }]; }).sort((a, b) => a.at - b.at)[0]?.name ?? null);
+  ADDS_TO_CART.some((p) => p.test(text)) ? null : (PAY_WORDS.flatMap(([words, name]) => { const at = words.exec(text)?.index; return at === undefined ? [] : [{ at, name }]; }).sort((a, b) => a.at - b.at)[0]?.name ?? null);
 
 export const paysFor = (texts: string[]): boolean => texts.some((t) => payWord(t) !== null);
 

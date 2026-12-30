@@ -31,13 +31,18 @@ export function asksToCall(text: string): boolean {
 const CALL_CARD = /전화(?!\s*번호)\s*(?:를|로)?\s*(?:한\s*통\s*)?(?:걸|예약|하기|해|드리|문의|연결|넣)/;
 const SMS_CARD = /(?:문자|SMS)\s*(?:메시지)?\s*(?:를|로)?\s*(?:보내|발송|전송)/i;
 
+/** 영어·일본어로 적은 카드의 같은 말. */
+const CALL_CARD_FOREIGN = /^(?:call(?!\s+(?:a\s+|an\s+)?(?:taxi|cab)\b)|phone(?!\s*(?:number|case)))\b|\b(?:make|place)\s+(?:a\s+)?(?:phone\s+)?call\b|電話(?:を)?(?:かけ|する|します|して)|電話(?:で)?予約/i;
+const SMS_CARD_FOREIGN = /\bsend\s+(?:(?:a|an|the)\s+)?(?:sms|text(?!\s+(?:file|size)))\b|^(?:sms|text)\b(?!\s+(?:file|size))|(?:SMS|ショートメール|ショートメッセージ)\s*(?:を)?\s*(?:送|送信)/i;
+const VERIFYING = /인증|verification|verify|認証/i;
+
 /** 전화를 걸거나 문자를 보내겠다는 허락 카드인지. 제목과 진행 단추의 글만 본다. */
 export function cardContacts(input: unknown): 'call' | 'sms' | null {
   const i = (input ?? {}) as { title?: unknown; options?: unknown };
   const options = Array.isArray(i.options) ? (i.options as Array<{ label?: unknown; declines?: unknown } | null>) : [];
   const texts = [i.title, ...options.filter((o) => !o?.declines).map((o) => o?.label)].filter((t): t is string => typeof t === 'string');
-  if (texts.some((t) => CALL_CARD.test(t))) return 'call';
-  return texts.some((t) => SMS_CARD.test(t) && !t.includes('인증')) ? 'sms' : null;
+  if (texts.some((t) => CALL_CARD.test(t) || CALL_CARD_FOREIGN.test(t))) return 'call';
+  return texts.some((t) => (SMS_CARD.test(t) || SMS_CARD_FOREIGN.test(t)) && !VERIFYING.test(t)) ? 'sms' : null;
 }
 
 /** 나중에 걸라고 했을 때의 거는 때(명세 07 §8 「정한 때의 전화」). */
