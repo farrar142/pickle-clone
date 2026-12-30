@@ -62,7 +62,7 @@ xcodebuild -project iosApp/iosApp.xcodeproj -scheme iosApp -configuration Releas
 xcrun devicectl device install app --device <기기> iosApp/build/Build/Products/Release-iphoneos/iosApp.app
 ```
 
-홈 화면 위젯 때문에 서명에는 App ID 둘(`<번들 ID>`, `<번들 ID>.widget`)과 App Group `group.<번들 ID>` 가 든다. `-allowProvisioningUpdates` 가 만들지 못하면 Apple 개발자 계정에서 두 App ID 에 App Groups 를 켜고 같은 그룹을 넣는다.
+홈 화면 위젯 때문에 서명에는 App ID 둘(`<번들 ID>`, `<번들 ID>.widget`)과 App Group `group.<번들 ID>` 가 든다. `-allowProvisioningUpdates` 가 만들지 못하면 Apple 개발자 계정에서 두 App ID 에 App Groups 를 켜고 같은 그룹을 넣는다. 등록 없이 기기에서 시험하려면 위젯을 빼는 기기 시험 구성(`iosApp/DeviceTest.xcconfig`)을 쓴다.
 
 `PICKLE_SERVER_HOST` 는 `https://` 를 뺀 호스트만 적는다. 외부 OIDC 로그인이 앱으로 돌아오려면 서버의 `.env` 에 같은 팀 ID 와 번들 ID 를 넣고 다시 배포한 뒤 설치한다.
 

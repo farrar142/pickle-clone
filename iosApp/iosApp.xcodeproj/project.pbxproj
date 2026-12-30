@@ -298,7 +298,9 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				FRAMEWORK_SEARCH_PATHS = "$(SRCROOT)/../android/ui/build/xcode-frameworks/$(CONFIGURATION)/$(SDK_NAME)";
-				CODE_SIGN_ENTITLEMENTS = iosApp/AppGroup.entitlements;
+				CODE_SIGN_ENTITLEMENTS = "$(PICKLE_ENTITLEMENTS)";
+				PICKLE_ENTITLEMENTS = iosApp/AppGroup.entitlements;
+				PICKLE_APP_GROUP = "group.$(PRODUCT_BUNDLE_IDENTIFIER)";
 				INFOPLIST_FILE = iosApp/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
 				INFOPLIST_OTHER_PREPROCESSOR_FLAGS = "-traditional";
@@ -326,6 +328,7 @@
 				PICKLE_SERVER_URL = "https://pickle.example.com";
 				OTHER_LDFLAGS = "$(inherited) -framework PickleShared -licucore";
 				CODE_SIGN_ENTITLEMENTS = "$(PICKLE_ENTITLEMENTS)";
+				PICKLE_APP_GROUP = "group.$(PRODUCT_BUNDLE_IDENTIFIER)";
 				PICKLE_ENTITLEMENTS = iosApp/AppGroup.entitlements;
 				PRODUCT_BUNDLE_IDENTIFIER = "$(PICKLE_BUNDLE_ID)";
 				PRODUCT_NAME = "$(TARGET_NAME)";

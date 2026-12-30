@@ -1,7 +1,19 @@
 // 실제 아이폰에 까는 시험용 구성. Debug 위에 덮어 쓰고 배포용(Release)에는 쓰지 않는다.
 // 본 앱과 나란히 깔리고, 빌드 때 넣은 서버가 http 여도 붙는다. 팀과 서버 주소는 빌드 인자로 받는다(docs/development.md).
-// 푸시·Associated Domains 같은 권한이 없어 무료 Apple 계정으로도 서명된다. 위젯이 쓰는 App Group 은 무료 계정도 지원한다.
-// 무료 계정은 만들 수 있는 App ID 수에 제한이 있고 위젯 확장도 하나를 쓴다.
+// 푸시·Associated Domains 같은 권한이 없어 무료 Apple 계정으로도 서명된다.
 PICKLE_BUNDLE_SUFFIX = .devicetest
 INFOPLIST_PREPROCESSOR_DEFINITIONS = DEBUG=1 DEVICE_TEST=1
 SWIFT_ACTIVE_COMPILATION_CONDITIONS = $(inherited) PICKLE_DEVICE_TEST
+
+// 홈 화면 위젯은 App ID(`.widget`)와 App Group 을 등록해야 서명되어 기본으로 뺀다. PICKLE_WIDGET=1 을 넘기면 넣는다.
+// 빼면 위젯 대상을 빌드·서명하지 않고(의존성과 임베드를 함께 뺀다) 앱에 App Group 권한도 넣지 않는다.
+// 무료 계정도 App Group 을 쓸 수 있지만 만들 수 있는 App ID 수에 제한이 있다.
+PICKLE_WIDGET = 0
+PICKLE_ENTITLEMENTS = $(PICKLE_ENTITLEMENTS_$(PICKLE_WIDGET))
+PICKLE_ENTITLEMENTS_1 = iosApp/AppGroup.entitlements
+PICKLE_APP_GROUP = $(PICKLE_APP_GROUP_$(PICKLE_WIDGET))
+PICKLE_APP_GROUP_1 = group.$(PRODUCT_BUNDLE_IDENTIFIER)
+EXCLUDED_EXPLICIT_TARGET_DEPENDENCIES = $(PICKLE_NO_TARGET_$(PICKLE_WIDGET))
+PICKLE_NO_TARGET_0 = PickleWidget
+EXCLUDED_SOURCE_FILE_NAMES = $(PICKLE_NO_PRODUCT_$(PICKLE_WIDGET))
+PICKLE_NO_PRODUCT_0 = PickleWidget.appex

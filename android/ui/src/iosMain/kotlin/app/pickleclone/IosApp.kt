@@ -87,7 +87,7 @@ private val NOT_YET = setOf(NotYet.Notifications, NotYet.Takeover)
  *
  * [phoneKey] 는 Secure Enclave 가 없는 개발 빌드의 대체 키다. 없으면 Secure Enclave 를 쓴다.
  * [newCallEngine] 은 Swift 의 LiveKit 구현이다. 통화마다 새로 만든다.
- * [widgetGroup] 은 위젯 확장과 함께 쓰는 App Group id, [widgetReloader] 는 Swift 의 WidgetKit 새로 그리기다.
+ * [widgetGroup] 은 위젯 확장과 함께 쓰는 App Group id(위젯을 뺀 빌드는 빈 값), [widgetReloader] 는 Swift 의 WidgetKit 새로 그리기다.
  */
 class IosApp(
     serverUrl: String,
@@ -138,11 +138,13 @@ class IosApp(
         serverBaseUrl = baseUrl,
         scope = scope,
         phoneCalendar = IosPhoneCalendar(),
-        widget = IosWidgetSnapshot(
-            NSFileManager.defaultManager.containerURLForSecurityApplicationGroupIdentifier(widgetGroup)?.path?.let { "$it/widget" },
-            widgetReloader,
-        ),
-        widgetPin = IosWidgetPin,
+        widget = widgetGroup.takeIf { it.isNotEmpty() }?.let { group ->
+            IosWidgetSnapshot(
+                NSFileManager.defaultManager.containerURLForSecurityApplicationGroupIdentifier(group)?.path?.let { "$it/widget" },
+                widgetReloader,
+            )
+        },
+        widgetPin = IosWidgetPin.takeIf { widgetGroup.isNotEmpty() },
         chat = ChatEngine(
             api,
             sessions,
