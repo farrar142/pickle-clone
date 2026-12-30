@@ -478,7 +478,7 @@
     <string name="contact_delete_title">Delete %1$s?</string>
     <string name="contact_block_title">Block %1$s?</string>
     <string name="invite_link_new">Link just created</string>
-    <string name="invite_link_none">No active invite links</string>
+    <string name="invite_link_none">No invite links you can use</string>
     <string name="errand_agreed_at">%1$s · %2$s</string>
     <string name="level_stranger_detail">My name and Pickle’s name</string>
     <string name="level_acquaintance_detail">Name, general and hobbies</string>
@@ -724,7 +724,7 @@
     <string name="pickle_name_title">Name your\nPickle</string>
     <string name="pickle_name_hint">Pickle name</string>
     <string name="setting_in_progress">Setting up %1$s</string>
-    <string name="archive_artifacts">Artifacts</string>
+    <string name="archive_artifacts">Documents</string>
     <string name="archive_media">Media</string>
     <string name="archive_empty_artifacts">No documents created yet</string>
     <string name="archive_empty_media">No media created yet</string>
