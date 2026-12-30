@@ -23,6 +23,8 @@ enum class AppScreen(val target: String) {
     Phonebook("phonebook"),
     Connections("connections"),
     Security("security"),
+    /** 「이 말부터 지우기」 확인 창. 화면 카드의 `query` 가 그 말의 id 다. */
+    Rewind("rewind"),
     ;
 
     companion object {

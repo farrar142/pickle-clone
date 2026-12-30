@@ -1,7 +1,7 @@
 import type { ModelMessage, ToolSet } from 'ai';
 import { fallbackOf, type RoundResult } from '../base/retried.js';
-import { and, desc, eq, gt, inArray, isNotNull, isNull, like, notLike, or, lte, max, sql } from 'drizzle-orm';
-import { automations, cards, messages, permissionRequests, schedules, tasks, users, type Db, notRewound } from '@pickle/db';
+import { and, desc, eq, gt, inArray, isNotNull, isNull, like, lt, notLike, or, lte, max, sql } from 'drizzle-orm';
+import { automations, cards, messages, pendingActions, permissionRequests, schedules, tasks, users, type Db, notRewound } from '@pickle/db';
 import {
   ASK_PERMISSION,
   PHONE_CALL,
@@ -75,7 +75,7 @@ import {
 } from '@pickle/agent';
 import { isText, languageOf, PERMISSION_CARD_REF, TAKEOVER_CARD_REF, TASK_CARD_REF, VAULT_CARD_REF, isPeerCardRef, PHONE_NIGHT_CARD_TEXT, PHONE_NUMBERS_CARD_REF, SCREEN_CARD_REF, quotableText, saidText, type ScreenCardState } from '@pickle/protocol';
 import type { VaultCardState } from '@pickle/vault';
-import { clearPending, createTaskCard, hasOpenPhoneCard, identityKey, markPending, patchCard, postMessage, publishStatus, STATUS_TTL_SECONDS, waitNonePending, type PeerDeps, type PermissionCardState, type TaskCardState } from '@pickle/events';
+import { clearPending, createTaskCard, hasOpenPhoneCard, identityKey, markPending, patchCard, postMessage, publishStatus, quoteText, STATUS_TTL_SECONDS, waitNonePending, type PeerDeps, type PermissionCardState, type TaskCardState } from '@pickle/events';
 import type { ChatDeps } from './chat.js';
 import { attachmentSession, seesOf, withAttachments, withoutAttachmentFiles, type AttachmentDeps } from './attachmentContent.js';
 import { readNow } from '../base/marks.js';
@@ -341,7 +341,7 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
         if (hasTargets && view.pending.length === 1 && (await approveAtOnce(deps, cardTurn()))) return;
 
         const active = await activeTasks(deps, userId);
-        let modelMessages: ModelMessage[] = toModelMessages(await historyOf(deps, view.rows));
+        let modelMessages: ModelMessage[] = toModelMessages(await historyOf(deps, view.rows, new Set(saidIds)));
         const historyLength = modelMessages.length;
         // 첨부의 내용은 모델 호출에만 붙인다. 이력에는 이름 줄만 남는다(명세 15 §3.4).
         const attachments = opts.files ? await attachmentSession({ db, ...opts.files }, userId, seesOf(router, shared, provider)) : null;
@@ -349,7 +349,7 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
         /** 첨부의 내용이 실린 호출은 다른 공급자로 넘기지 않는다. */
         const keepProvider = () => void (router = shared.use?.(provider, userId, { noOverflow: true }) ?? router);
         if (attached.content) keepProvider();
-        marks = joinMarks(await historyMarks(db, view.rows), state.marks);
+        marks = joinMarks(await historyMarks(db, await withRewound(db, view.rows)), state.marks);
         /** 이번 말보다 앞의 주인 말(받는 사람 검사가 함께 본다). */
         const before = view.rows.findLast((r) => r.role === 'user' && r.kind === 'text' && !saidIds.includes(r.id) && !r.clientId?.startsWith('perm:') && !r.clientId?.startsWith('choice:') && !isCallBubble(r));
         /** 알림 말풍선 없이 답이 끝나도 되는 용건 도구의 대답. */
@@ -566,7 +566,7 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
             const turnMessages = withoutAttachmentFiles([...modelMessages, ...responses]);
             const wide = await answeringView(db, m, HANDOFF_HISTORY_LIMIT);
             const handed = [...toModelMessages(await historyOf(deps, wide.rows)), ...turnMessages.slice(historyLength)];
-            marks = joinMarks(marks, await historyMarks(db, wide.rows));
+            marks = joinMarks(marks, await historyMarks(db, await withRewound(db, wide.rows)));
             await handOff(deps, opts.computerQueue, router, { userId, messageId, userText: pendingText, deadline, leadIn: claimsCard(spoken) ? '' : withoutInternalMarks(spoken, pendingText, true), replaced: cancelled, apartFrom: state.open.map((w) => w.requestId), messageSeq: m.seq, marks, titleFrom: turnMessages, handoff: { provider, messages: handed, calls: step.calls.filter((c) => calls.includes(c) || toTask.includes(c)), ...(appointments.length > 0 ? { appointments: appointments.map((a) => a.id) } : {}), ...(step.truncated ? { truncated: true } : {}), ...(results.length > 0 ? { doneResults: results.map((r) => ({ call: r.call, ok: r.ok, text: r.text })) } : {}) } });
             return;
           }
@@ -718,7 +718,8 @@ function cardNoticeRecord(text: string): string | null {
  * 실패를 이력에서 통째로 빼면 모델은 맡은 일이 아직 안 끝난 줄 알고 「안녕」에도 그 일을 다시 시작했다(리뷰 F12).
  * 오류로 답하지 못한 차례는 「답하지 못함」으로 닫는다 — 답 없는 요청으로 남아 다음 차례가 이어받지 않게.
  */
-export async function historyOf(deps: Pick<ChatDeps, 'db'>, rows: Array<typeof messages.$inferSelect>): Promise<HistoryItem[]> {
+export async function historyOf(deps: Pick<ChatDeps, 'db'>, surviving: Array<typeof messages.$inferSelect>, answering: ReadonlySet<string> = new Set()): Promise<HistoryItem[]> {
+  const rows = await withRewound(deps.db, surviving);
   const cardIds = rows.filter((r) => r.kind === 'card').map((r) => (r.body as { cardId?: unknown }).cardId).filter((id): id is string => typeof id === 'string');
   // 부탁 작업은 「[기록] {별명}님 부탁: {상태}」 한 줄로만 싣는다(명세 05 §8): 시작·결과 말풍선과 파일, 허락 카드는 버린다.
   const peers = rows.length > 0 ? await peerTasksOf(deps.db, rows[0]!.userId) : [];
@@ -727,7 +728,7 @@ export async function historyOf(deps: Pick<ChatDeps, 'db'>, rows: Array<typeof m
   const ofPeerTask = (clientId: string | null) => /^task-(?:final|failed|file):/.test(clientId ?? '') && peerById.has(clientId!.split(':')[1]!);
   const peerAsks = peers.length > 0 ? await deps.db.select({ id: permissionRequests.id }).from(permissionRequests).where(inArray(permissionRequests.taskId, peers.map((t) => t.id))) : [];
   const peerRequestIds = new Set(peerAsks.map((q) => q.id));
-  const cardRows = cardIds.length > 0 ? await deps.db.select({ id: cards.id, taskId: cards.taskId, state: cards.state, requestId: cards.requestId, bundleRef: cards.bundleRef, peerErrandId: cards.peerErrandId }).from(cards).where(inArray(cards.id, cardIds)) : [];
+  const cardRows = cardIds.length > 0 ? await deps.db.select({ id: cards.id, taskId: cards.taskId, state: cards.state, requestId: cards.requestId, bundleRef: cards.bundleRef, peerErrandId: cards.peerErrandId, actionId: cards.actionId }).from(cards).where(inArray(cards.id, cardIds)) : [];
   const cardById = new Map(cardRows.map((c) => [c.id, c]));
   const requestIds = cardRows.map((c) => c.requestId).filter((id): id is string => id !== null);
   const requestRows = requestIds.length > 0 ? await deps.db.select({ id: permissionRequests.id, options: permissionRequests.options, optionId: permissionRequests.optionId, answeredAt: permissionRequests.answeredAt }).from(permissionRequests).where(inArray(permissionRequests.id, requestIds)) : [];
@@ -736,12 +737,30 @@ export async function historyOf(deps: Pick<ChatDeps, 'db'>, rows: Array<typeof m
   const userId = rows[0]?.userId;
   const records = userId ? await peerRecords(deps.db, userId, [...new Set(cardRows.flatMap((c) => c.peerErrandId ?? []))]) : new Map<string, string>();
   const gone = userId ? await goneStates(deps.db, userId, rows) : new Map<string, string>();
+  const acted = await actedKinds(deps.db, rows.filter((r) => r.rewoundAt).flatMap((r) => cardById.get(String((r.body as { cardId?: unknown }).cardId))?.actionId ?? []));
+  const quoted = userId ? await quotedLines(deps.db, userId, rows, answering) : new Map<string, string>();
   const out: HistoryItem[] = [];
   for (const r of rows) {
     const body = r.body as Record<string, unknown>;
+    // 되돌린 구간은 말을 싣지 않고 실행한 일만 「[기록]」 한 줄로 남긴다(명세 18 §5).
+    if (r.rewoundAt && r.kind === 'text') {
+      if (body.fromCall) out.push({ role: 'pickle', text: modelTextOf(body) });
+      else if (body.scheduleId || body.automationId) out.push({ role: 'pickle', text: body.scheduleId ? '[기록] 예약을 만들었다.' : '[기록] 자동화를 만들었다.' });
+      continue;
+    }
+    if (r.rewoundAt && r.kind === 'card') {
+      const card = cardById.get(String(body.cardId));
+      if (card?.actionId) {
+        const done = ACTED[acted.get(card.actionId) ?? ''];
+        const state = card.state as { status?: string; title?: string };
+        if (done && state.status === 'done') out.push({ role: 'pickle', text: `[기록] ${done}${state.title ? `: ${state.title}` : ''}` });
+        continue;
+      }
+      if (card?.bundleRef === SCREEN_CARD_REF || card?.bundleRef === PHONE_NUMBERS_CARD_REF) continue;
+    }
     if (peerBubbles.has(r.id) || ofPeerTask(r.clientId) || peerRequestIds.has((body.permission as { requestId?: string } | undefined)?.requestId ?? '')) continue;
     if (r.kind === 'text' && typeof body.text === 'string') {
-      if (!body[SYSTEM_BODY_FLAG]) out.push({ role: r.role as 'user' | 'pickle', text: r.role === 'user' ? saidWithAttachments(body) : (cardNoticeRecord(body.text) ?? withState(modelTextOf(body), body, gone)) });
+      if (!body[SYSTEM_BODY_FLAG]) out.push({ role: r.role as 'user' | 'pickle', text: r.role === 'user' ? `${quoted.get(r.id) ?? ''}${saidWithAttachments(body)}` : (cardNoticeRecord(body.text) ?? withState(modelTextOf(body), body, gone)) });
       else if (r.clientId?.startsWith('turn:')) out.push({ role: 'pickle', text: '[기록] 이 말에는 오류로 답하지 못했다.' });
       else if (r.clientId?.startsWith('task-failed:')) out.push({ role: 'pickle', text: `[기록] 작업이 끝나지 못했다: ${body.text}` });
     } else if (r.kind === 'choice' && typeof body.text === 'string' && Array.isArray(body.options)) {
@@ -778,6 +797,53 @@ export async function historyOf(deps: Pick<ChatDeps, 'db'>, rows: Array<typeof m
     }
   }
   return out;
+}
+
+/** 되돌린 구간에서 실행한 승인 카드의 「[기록]」 글. */
+const ACTED: Record<string, string> = { calendar_add: '일정을 캘린더에 넣었다', calendar_change: '일정을 바꿨다', calendar_delete: '일정을 지웠다', phone_call: '전화 걸기를 승인받아 진행했다' };
+
+async function actedKinds(db: Db, ids: string[]): Promise<Map<string, string>> {
+  if (ids.length === 0) return new Map();
+  const found = await db.select({ id: pendingActions.id, kind: pendingActions.kind }).from(pendingActions).where(and(inArray(pendingActions.id, ids), eq(pendingActions.state, 'done')));
+  return new Map(found.map((a) => [a.id, a.kind]));
+}
+
+/** 실행한 일이 남을 수 있는 되돌린 줄. 사용자의 말은 읽지 않는다. */
+const EXECUTED = sql`(${messages.kind} in ('card', 'file') or (${messages.role} = 'pickle' and ${messages.body} ?| array['fromCall', 'scheduleId', 'automationId']))`;
+
+/** 실린 이력의 범위에 되돌린 구간의 「한 일」 줄을 번호 순서로 끼운다. */
+async function withRewound(db: Db, rows: MessageRow[]): Promise<MessageRow[]> {
+  const last = rows.at(-1);
+  if (!last || last.seq == null || rows.some((r) => r.rewoundAt)) return rows;
+  // rewound-ok: 되돌린 구간에서 실행한 일만 「[기록]」 으로 싣는다
+  const gone = await db.select().from(messages).where(and(eq(messages.userId, last.userId), isNotNull(messages.rewoundAt), lt(messages.seq, last.seq), EXECUTED)).orderBy(desc(messages.seq)).limit(HISTORY_LIMIT);
+  // 창이 꽉 찼으면 그보다 오래된 일은 싣지 않는다.
+  const from = rows.length >= HISTORY_LIMIT ? (rows[0]!.seq ?? 0) : 0;
+  const added = gone.filter((r) => (r.seq ?? 0) > from);
+  return added.length === 0 ? rows : [...rows, ...added].sort((a, b) => (a.seq ?? 0) - (b.seq ?? 0));
+}
+
+/** 답하는 차례의 인용과 지난 이력의 인용 길이(명세 18 §5). */
+const QUOTE_NOW_MAX = 8_000;
+const QUOTE_PAST_MAX = 500;
+
+/** 답장한 사용자 말의 id → 모델에 그 말 앞에 붙일 인용 줄. */
+async function quotedLines(db: Db, userId: string, rows: MessageRow[], answering: ReadonlySet<string>): Promise<Map<string, string>> {
+  const replies = rows.filter((r) => r.role === 'user' && r.replyTo && !r.rewoundAt);
+  if (replies.length === 0) return new Map();
+  // rewound-ok: 감춘 말은 「지운 메시지」로 싣는다
+  const found = await db.select().from(messages).where(and(eq(messages.userId, userId), inArray(messages.id, replies.map((r) => r.replyTo!))));
+  const byId = new Map(found.map((q) => [q.id, q]));
+  return new Map(
+    replies.map((r) => {
+      const q = byId.get(r.replyTo!);
+      if (!q || q.rewoundAt) return [r.id, '(답장한 말: 지운 메시지)\n'] as const;
+      // 통화 상대의 말에서 나온 값은 고정 한 줄만 싣는다(명세 07 §8).
+      const text = [...((q.body as { fromCall?: unknown }).fromCall ? modelTextOf(q.body) : quoteText(q.body))];
+      const max = answering.has(r.id) ? QUOTE_NOW_MAX : QUOTE_PAST_MAX;
+      return [r.id, `(답장한 말: 「${text.length > max ? `${text.slice(0, max).join('')} (뒤 생략)` : text.join('')}」)\n`] as const;
+    }),
+  );
 }
 
 /** 이 말보다 먼저 떠 있던 허락 카드 가운데, 말을 보낸 뒤에 버튼으로 답한 것. 그 말은 반영되지 않았다. */

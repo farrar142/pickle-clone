@@ -1,10 +1,123 @@
 package app.pickleclone.ui
 
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.onLongClick
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
+import app.pickleclone.designsystem.PickleTheme
 import app.pickleclone.protocol.ChatItem
+import app.pickleclone.protocol.ReplyQuote
+import app.pickleclone.ui.resources.Res
+import app.pickleclone.ui.resources.bubble_reply
+import app.pickleclone.ui.resources.bubble_rewind
+import app.pickleclone.ui.resources.report_bad_answer
+import app.pickleclone.ui.resources.reply_deleted
+import org.jetbrains.compose.resources.stringResource
 
-/** 말풍선 메뉴 자리: 답장, 이 말부터 지우기(명세 18 §5). */
+/** 말풍선에서 할 수 있는 것과 답장하려고 고른 말. 두지 않으면 메뉴가 없다. */
+data class BubbleActions(
+    val replying: ReplyQuote? = null,
+    val onReply: (ChatItem) -> Unit = {},
+    val onCancelReply: () -> Unit = {},
+    /** 「이 말부터 지우기」 확인 창을 연다. */
+    val onRewind: (messageId: String) -> Unit = {},
+    /** 인용한 말의 자리로 간다. */
+    val onOpenQuote: (seq: Long) -> Unit = {},
+)
+
+val LocalBubbleActions = compositionLocalOf<BubbleActions?> { null }
+
+/** 지금 말풍선의 메뉴를 여는 길. */
+internal val LocalBubbleHold = compositionLocalOf<(() -> Unit)?> { null }
+
+/** 말풍선 메뉴: 답장, 이 말부터 지우기(명세 18 §5). 위에는 답장한 말 한 줄이 붙는다. */
 @Composable
 internal fun BubbleMenu(item: ChatItem, bubble: @Composable () -> Unit) {
-    bubble()
+    val actions = LocalBubbleActions.current
+    val reports = LocalReports.current
+    var open by remember(item.key) { mutableStateOf(false) }
+    val mine = item.role == "user"
+    val quote = item.replyTo
+    Box {
+        Column(Modifier.fillMaxWidth(), horizontalAlignment = if (mine) Alignment.End else Alignment.Start) {
+            if (quote != null) {
+                val seq = quote.seq.takeUnless { quote.deleted }
+                Text(
+                    "↩ " + if (quote.deleted) stringResource(Res.string.reply_deleted) else quote.text.replace('\n', ' '),
+                    Modifier.heightIn(min = PickleTheme.sizes.touchTarget)
+                        .then(if (actions != null && seq != null) Modifier.clickable(role = Role.Button) { actions.onOpenQuote(seq) } else Modifier),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            val hold = if (actions != null && item.messageId != null) ({ open = true }) else null
+            CompositionLocalProvider(LocalBubbleHold provides hold) { bubble() }
+        }
+        if (open && actions != null) {
+            DropdownMenu(expanded = true, onDismissRequest = { open = false }) {
+                DropdownMenuItem(
+                    text = { Text(stringResource(Res.string.bubble_reply)) },
+                    onClick = {
+                        open = false
+                        actions.onReply(item)
+                    },
+                )
+                val id = item.messageId
+                if (mine && id != null && !item.pending) {
+                    DropdownMenuItem(
+                        text = { Text(stringResource(Res.string.bubble_rewind)) },
+                        onClick = {
+                            open = false
+                            actions.onRewind(id)
+                        },
+                    )
+                }
+                if (!mine && !item.external && reports != null) {
+                    DropdownMenuItem(
+                        text = { Text(stringResource(Res.string.report_bad_answer)) },
+                        onClick = {
+                            open = false
+                            reports.asking = item.text.orEmpty()
+                        },
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** 말풍선을 길게 누르면 메뉴를 연다. 메뉴가 없는 자리에서는 피클의 말에 「답이 이상함」만 묻는다. */
+@Composable
+internal fun Modifier.bubbleHold(item: ChatItem): Modifier {
+    val hold = LocalBubbleHold.current ?: return reportAnswer(item.text.orEmpty(), own = item.role == "user" || item.external)
+    val label = stringResource(Res.string.bubble_reply)
+    return pointerInput(item.key) { detectTapGestures(onLongPress = { hold() }) }
+        .semantics {
+            onLongClick(label) {
+                hold()
+                true
+            }
+        }
 }
