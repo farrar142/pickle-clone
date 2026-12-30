@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { and, asc, eq, isNull, sql } from 'drizzle-orm';
 import type { Redis } from 'ioredis';
 import { appendEvent, cards, messages, type Db, type DbExecutor } from '@pickle/db';
-import { PERMISSION_CARD_REF, TAKEOVER_CARD_REF, TASK_CARD_REF, VAULT_CARD_REF, localizeDeep, type PatchOp } from '@pickle/protocol';
+import { PERMISSION_CARD_REF, TAKEOVER_CARD_REF, TASK_CARD_REF, VAULT_CARD_REF, localizeDeep, localizeOp, type Locale, type PatchOp } from '@pickle/protocol';
 import { publishEnvelope, type Envelope } from './bus.js';
 import { userLocale } from './locale.js';
 import { toWireMessage } from './messages.js';
@@ -86,12 +86,13 @@ export async function insertCard(
   ),
 ): Promise<{ card: CreatedCard; envs: Envelope[] }> {
   const cardId = randomUUID();
-  const state = localizeDeep(await userLocale(tx, o.userId), o.state);
+  // 저장하는 상태는 한국어 원문이다. 서버가 견주고 옮겨 담는 것은 원문이고, 나가는 것만 카드의 언어로 옮긴다.
+  const locale = await userLocale(tx, o.userId);
   const [row] = await tx.insert(messages).values({ userId: o.userId, role: 'pickle', kind: 'card', body: { cardId, bundleRef: o.bundleRef } }).returning();
   const m = await appendEvent(tx, o.userId, 'message.created', (seq) => ({ message: toWireMessage({ ...row!, seq }) }));
   await tx.update(messages).set({ seq: m.seq }).where(eq(messages.id, row!.id));
-  const c = await appendEvent(tx, o.userId, 'card.created', { cardId, messageId: row!.id, bundleRef: o.bundleRef, state });
-  await tx.insert(cards).values({ id: cardId, userId: o.userId, taskId: o.taskId ?? null, peerErrandId: o.peerErrandId ?? null, actionId: o.actionId ?? null, briefingRunId: o.briefingRunId ?? null, messageId: row!.id, bundleRef: o.bundleRef, state, eventSeq: c.seq, requestId: o.requestId ?? null });
+  const c = await appendEvent(tx, o.userId, 'card.created', { cardId, messageId: row!.id, bundleRef: o.bundleRef, state: localizeDeep(locale, o.state, true) });
+  await tx.insert(cards).values({ id: cardId, userId: o.userId, taskId: o.taskId ?? null, peerErrandId: o.peerErrandId ?? null, actionId: o.actionId ?? null, briefingRunId: o.briefingRunId ?? null, messageId: row!.id, bundleRef: o.bundleRef, state: o.state, locale, eventSeq: c.seq, requestId: o.requestId ?? null });
   const env = (ev: typeof m): Envelope => ({ id: ev.seq, type: ev.type, ts: ev.createdAt.toISOString(), payload: ev.payload });
   return { card: { cardId, messageId: row!.id, eventSeq: c.seq }, envs: [env(m), env(c)] };
 }
@@ -132,10 +133,8 @@ export async function patchCardTx(tx: DbExecutor, o: { userId: string; cardId: s
   return tx.transaction(async (t) => {
     const [c] = await t.select().from(cards).where(eq(cards.id, o.cardId)).for('update').limit(1);
     if (!c) throw new Error(`카드가 없다: ${o.cardId}`);
-    const locale = await userLocale(t, o.userId);
-    const ops = o.ops.map((op) => ('value' in op ? { ...op, value: localizeDeep(locale, op.value) } : op));
-    const state = applyOps(c.state, ops);
-    const ev = await appendEvent(t, o.userId, 'card.patch', { cardId: o.cardId, ops });
+    const state = applyOps(c.state, o.ops);
+    const ev = await appendEvent(t, o.userId, 'card.patch', { cardId: o.cardId, ops: o.ops.map((op) => localizeOp(c.locale as Locale, op)) });
     await t.update(cards).set({ state, eventSeq: ev.seq }).where(eq(cards.id, o.cardId));
     return { seq: ev.seq, env: { id: ev.seq, type: ev.type, ts: ev.createdAt.toISOString(), payload: ev.payload } as Envelope };
   });
@@ -154,14 +153,19 @@ export interface CardSnapshot {
   eventSeq: number;
 }
 
+/** 앱에 주는 카드: 저장한 원문을 카드를 만들 때의 언어로 옮긴다. */
+function shownCard<T extends { state: unknown; locale: string }>({ locale, ...card }: T): Omit<T, 'locale'> {
+  return { ...card, state: localizeDeep(locale as Locale, card.state, true) };
+}
+
 /** 요청한 사용자의 카드만 돌려준다(남의 카드는 없는 것). */
 export async function getCardSnapshot(db: Db, userId: string, cardId: string): Promise<(CardSnapshot & { taskId: string | null }) | null> {
   const [r] = await db
-    .select({ cardId: cards.id, taskId: cards.taskId, bundleRef: cards.bundleRef, state: cards.state, eventSeq: cards.eventSeq })
+    .select({ cardId: cards.id, taskId: cards.taskId, bundleRef: cards.bundleRef, state: cards.state, locale: cards.locale, eventSeq: cards.eventSeq })
     .from(cards)
     .where(and(eq(cards.id, cardId), eq(cards.userId, userId)))
     .limit(1);
-  return r ?? null;
+  return r ? shownCard(r) : null;
 }
 
 /** 카드 메시지 목록에 붙일 스냅샷(`cardId` → 스냅샷). */
@@ -176,12 +180,13 @@ export async function getCardSnapshots(db: Db, userId: string, cardIds: string[]
 
 /** 아직 답을 기다리는 카드(허락·입력). 앱이 불러온 대화 범위 밖의 것도 알 수 있게 오래된 것부터 모두 준다. */
 export async function getOpenCards(db: Db, userId: string): Promise<CardSnapshot[]> {
-  return db
-    .select({ cardId: cards.id, bundleRef: cards.bundleRef, state: cards.state, eventSeq: cards.eventSeq })
+  const rows = await db
+    .select({ cardId: cards.id, bundleRef: cards.bundleRef, state: cards.state, locale: cards.locale, eventSeq: cards.eventSeq })
     .from(cards)
     .innerJoin(messages, eq(messages.id, cards.messageId))
     .where(and(eq(cards.userId, userId), sql`${cards.state}->>'status' = 'open'`))
     .orderBy(asc(messages.seq));
+  return rows.map(shownCard);
 }
 
 const unescape = (s: string): string => s.replace(/~1/g, '/').replace(/~0/g, '~');

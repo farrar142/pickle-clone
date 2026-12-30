@@ -3,7 +3,7 @@ import { and, eq, isNull, sql } from 'drizzle-orm';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { pendingActions, phoneBlocks, phoneCalls, phoneQuestions, type DbExecutor } from '@pickle/db';
 import { answerPhoneQuestion, closeSamePhoneCards, insertPhoneCallCard, insertPhoneRedial, phoneAnsweringKey, phoneScriptKey, publishEnvelope, publishEvent, type Envelope } from '@pickle/events';
-import { asksForSecret, checkPhoneNumber, isSecretFact, maskCardNumbers, PHONE_AGREE_ANSWER, PHONE_SCRIPTS, PHONE_UNAVAILABLE_TEXT, phoneBlockedText, REAL_PHONE_LIMITS, type PhoneScript, type PhoneTerms } from '@pickle/protocol';
+import { asksForSecret, asPhoneAnswer, checkPhoneNumber, isSecretFact, maskCardNumbers, PHONE_AGREE_ANSWER, PHONE_SCRIPTS, PHONE_UNAVAILABLE_TEXT, phoneBlockedText, REAL_PHONE_LIMITS, type PhoneScript, type PhoneTerms } from '@pickle/protocol';
 import { logErrorKind } from '@pickle/agent';
 import type { AppContext } from '../app.js';
 import { requireAuth } from '../auth.js';
@@ -97,7 +97,7 @@ export function registerPhoneTalkRoutes(app: FastifyInstance, ctx: AppContext): 
     const questionId = body.questionId;
     const raw = typeof body.text === 'string' ? body.text.trim() : '';
     if (typeof questionId !== 'string' || !UUID.test(questionId) || !raw || raw.length > ANSWER_MAX) throw invalid();
-    const text = maskCardNumbers(raw);
+    const text = maskCardNumbers(asPhoneAnswer(raw));
     const at = new Date(now());
     await refuseContent(userId, id, questionId, text, at);
 

@@ -238,6 +238,9 @@ export interface PhoneResult {
 /** `GET /v1/phone-calls` 의 항목. */
 /** 질문 카드의 이 답은 상대의 제안을 병합한 값을 조건으로 한다(음성 에이전트와 같은 글). */
 export const PHONE_AGREE_ANSWER = '그렇게 해요';
+/** 영어·일본어 화면의 단추 글. 앱의 단추는 원문을 보내지만, 단추 글을 그대로 적어 보낸 답도 같은 동의다. */
+const AGREE_WORDS = [PHONE_AGREE_ANSWER, 'Yes, do that', 'Let’s do that', "Let's do that", 'そうしてください'];
+export const asPhoneAnswer = (text: string): string => (AGREE_WORDS.includes(text.trim().replace(/[.!。]$/, '')) ? PHONE_AGREE_ANSWER : text);
 
 export interface WirePhoneCall {
   id: string;

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { answerBubbleText, answerView, openCardView } from '../src/index.js';
+import { answerBubbleText, answerView, localize, openCardView, paysFor } from '../src/index.js';
 
 const order = { title: '「가람마트」 주문', options: [{ id: 'o1', label: '주문하기' }, { id: 'o2', label: '주문하지 않기', declines: true }] };
 const button = (optionId: string, card = order) => answerView({ ...card, optionId, answerText: card.options.find((o) => o.id === optionId)!.label, answeredBy: 'button', declined: card.options.find((o) => o.id === optionId)!.declines });
@@ -44,6 +44,23 @@ describe('열린 허락 카드의 상태', () => {
       { id: 'o1', label: '주문하기', myAnswer: '내 답: 주문하기', unconfirmedText: '주문됐는지 아직 몰라요. 다시 주문하지 말고 가게의 주문 내역을 확인해 주세요.' },
       { id: 'o2', label: '주문하지 않기', myAnswer: '내 답: 주문하지 않기' },
     ]);
+  });
+});
+
+describe('영어·일본어로 적은 카드', () => {
+  it('내는 일의 낱말은 언어와 무관하게 알아본다', () => {
+    expect(['Place order', 'Book a table', 'Pay $12', '注文する', '予約を確定'].map((t) => paysFor([t]))).toEqual([true, true, true, true, true]);
+    expect(['Add to cart to order later', 'カートに入れて注文', 'Open the page', 'Send a message'].map((t) => paysFor([t]))).toEqual([false, false, false, false]);
+  });
+
+  it('확인 못 했을 때의 글을 싣고, 그 글은 보는 언어로 옮겨진다', () => {
+    const card = { title: 'Order from Garam Mart', rows: [], options: [{ id: 'o1', label: 'Place order' }, { id: 'o2', label: 'Don’t order', declines: true }] };
+    const [yes, no] = openCardView(card).options;
+    expect(yes!.unconfirmedText).toBe('주문됐는지 아직 몰라요. 다시 주문하지 말고 가게의 주문 내역을 확인해 주세요.');
+    expect(no!.unconfirmedText).toBeUndefined();
+    expect(localize('en', yes!.unconfirmedText!)).not.toMatch(/[가-힣]/);
+    expect(localize('ja', yes!.unconfirmedText!)).not.toMatch(/[가-힣]/);
+    expect(openCardView({ ...card, title: 'Cancel order', options: [{ id: 'o1', label: 'Cancel it' }] }).options[0]!.unconfirmedText).toBeUndefined();
   });
 });
 

@@ -143,7 +143,7 @@ abstract class DataPush implements PushSender {
       const data = await dataFor();
       if (!data || data.ended) return data;
       const [u] = await this.db.select({ on: users.notifyAll, locale: users.locale }).from(users).where(eq(users.id, userId)).limit(1);
-      return u?.on ? localizeDeep(u.locale, data) : null;
+      return u?.on ? localizeDeep(u.locale, data, true) : null;
     }, opts);
   }
 

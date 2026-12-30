@@ -3,7 +3,7 @@ import { and, desc, eq, isNull, sql } from 'drizzle-orm';
 import { pendingActions, phoneCalls, phoneQuestions } from '@pickle/db';
 import { logErrorKind, phoneAnswerVerdict, phoneContentAllowed, type ModelRouter, type PhoneAnswerVerdict } from '@pickle/agent';
 import { answerPhoneQuestion, phoneAnsweringKey, publishEnvelope, publishEvent } from '@pickle/events';
-import { maskCardNumbers, PHONE_AGREE_ANSWER, PHONE_UNAVAILABLE_TEXT, phoneBlockedText } from '@pickle/protocol';
+import { asPhoneAnswer, maskCardNumbers, PHONE_AGREE_ANSWER, PHONE_UNAVAILABLE_TEXT, phoneBlockedText } from '@pickle/protocol';
 import type { ChatDeps } from './chat.js';
 
 const ANSWER_MAX = 500;
@@ -41,14 +41,14 @@ export async function answerWaitingPhone({ db, redis }: ChatDeps, o: { userId: s
   await redis.set(phoneAnsweringKey(phone.id), questionId, 'EX', ANSWERING_TTL_SECONDS);
   try {
     let verdict: PhoneAnswerVerdict = 'agree';
-    if (said !== PHONE_AGREE_ANSWER) {
+    if (asPhoneAnswer(said) !== PHONE_AGREE_ANSWER) {
       verdict = await phoneAnswerVerdict(o.router, { question, proposed, said }).catch((e: unknown) => {
         logErrorKind('phone_answer_unjudged', { userId: o.userId }, e);
         return 'unclear' as const;
       });
     }
     if (verdict === 'unrelated') return null;
-    const text = verdict === 'agree' && proposed ? PHONE_AGREE_ANSWER : said;
+    const text = verdict === 'agree' && proposed ? PHONE_AGREE_ANSWER : asPhoneAnswer(said);
     if (verdict === 'unclear' && text !== PHONE_AGREE_ANSWER) return reply(`지금 통화에서 이걸 묻고 있어요. 어떻게 답할까요?\n${question}`, '답을 다시 물음');
 
     // 「그렇게 해요」는 서버가 보인 값에 대한 동의다. 나머지 답은 단추의 답처럼 내용을 검사한다.

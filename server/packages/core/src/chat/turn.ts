@@ -56,7 +56,7 @@ import {
   type HistoryItem,
   type ModelRouter,
 } from '@pickle/agent';
-import { PERMISSION_CARD_REF, TAKEOVER_CARD_REF, TASK_CARD_REF, VAULT_CARD_REF, isPeerCardRef, PHONE_NIGHT_CARD_TEXT, quotableText, saidText } from '@pickle/protocol';
+import { isText, PERMISSION_CARD_REF, TAKEOVER_CARD_REF, TASK_CARD_REF, VAULT_CARD_REF, isPeerCardRef, PHONE_NIGHT_CARD_TEXT, quotableText, saidText } from '@pickle/protocol';
 import type { VaultCardState } from '@pickle/vault';
 import { clearPending, createTaskCard, hasOpenPhoneCard, markPending, patchCard, postMessage, publishStatus, STATUS_TTL_SECONDS, waitNonePending, type PeerDeps, type PermissionCardState, type TaskCardState } from '@pickle/events';
 import type { ChatDeps } from './chat.js';
@@ -548,9 +548,10 @@ function withState(text: string, body: Record<string, unknown>, gone: Map<string
 
 /** 서버가 낸 카드 알림이면 이력에 실을 기록 줄. 카드 자체는 이력에 없어, 글만 남으면 그 글이 부탁의 답으로 보인다. */
 function cardNoticeRecord(text: string): string | null {
-  if ([REAL_CARD_TEXT, REAL_CALL_CARD_TEXT, SAME_CARD_TEXT, PHONE_NIGHT_CARD_TEXT].includes(text)) return cardRecordText('전화');
-  if ([PRACTICE_CARD_TEXT, PRACTICE_CALL_CARD_TEXT].includes(text)) return cardRecordText('연습 전화');
-  return text === CALL_SCREEN_CARD_TEXT ? cardRecordText('화면') : null;
+  const is = (korean: string) => isText(text, korean);
+  if ([REAL_CARD_TEXT, REAL_CALL_CARD_TEXT, SAME_CARD_TEXT, PHONE_NIGHT_CARD_TEXT].some(is)) return cardRecordText('전화');
+  if ([PRACTICE_CARD_TEXT, PRACTICE_CALL_CARD_TEXT].some(is)) return cardRecordText('연습 전화');
+  return is(CALL_SCREEN_CARD_TEXT) ? cardRecordText('화면') : null;
 }
 
 /**

@@ -1120,4 +1120,9 @@ export const CATALOG: ReadonlyArray<readonly [ko: string, en: string, ja: string
   ['이대로는 신청하지 않았어요', 'Not applied as it was', 'このままでは申請しませんでした'],
   ['{0}됐는지 아직 몰라요. 다시 {0}하지 말고 {1}{0} 내역을 확인해 주세요.', 'I don’t know yet whether the {0} went through. Don’t try again; check {1}{0} history first.', '{0}が完了したかまだ分かりません。もう一度行わず、{1}{0}の履歴を確認してください。'],
   ['{0}로 답했어요', 'Answered: {0}', '「{0}」と回答しました'],
+  ['일부만 끝냈어요', 'Only finished part of it', '一部だけ終わりました'],
+  ['암호가 걸린 zip 은 열지 못해요. 암호를 풀어 다시 보내 주세요', 'I can’t open password-protected zips. Remove the password and send it again', 'パスワード付きの zip は開けません。パスワードを外してもう一度送ってください'],
+  ['연락처에 「{0}」가 {1}명이에요(끝 {2}). 어느 분에게 걸까요?', 'There are {1} people named “{0}” in your contacts (ending {2}). Which one should I call?', '連絡先に「{0}」が{1}人います(末尾 {2})。どなたにかけますか?'],
+  ['연락처에서 말씀하신 이름을 찾지 못했어요. 누구인지 알려 주세요.', 'I couldn’t find that name in your contacts. Who is it?', '連絡先にその名前が見つかりませんでした。どなたか教えてください。'],
+  ['번호 카드를 올리지 않았어요', 'Didn’t show the number card', '番号カードは出しませんでした'],
 ];

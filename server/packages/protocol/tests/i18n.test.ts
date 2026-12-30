@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { findBundle } from '../src/bundles.js';
-import { localeOf, localize, localizeBundle, localizeDeep } from '../src/i18n.js';
+import { localeOf, localize, localizeBundle, localizeDeep, localizeOp } from '../src/i18n.js';
 
 /** 서버가 만드는 글의 언어(명세 16 §10). */
 describe('서버가 만드는 글의 언어', () => {
@@ -35,8 +35,23 @@ describe('서버가 만드는 글의 언어', () => {
     expect(localize('en', '통화 종료\n응답 없음')).toBe('Call ended\nNo answer');
   });
 
-  it('객체 안의 글을 옮기되 키와 숫자는 그대로다', () => {
-    expect(localizeDeep('en', { 라벨: '응답 없음', list: ['거절됨', 3, null] })).toEqual({ 라벨: 'No answer', list: ['Declined', 3, null] });
+  it('보이는 자리의 글만 옮기고 사용자가 확인하는 값은 그대로다', () => {
+    expect(localizeDeep('en', { statusText: '응답 없음', rows: [{ label: '시각', value: '확정' }], label: '주소', name: '실패' })).toEqual({ statusText: 'No answer', rows: [{ label: 'Time', value: '확정' }], label: '주소', name: '실패' });
+    // 저장해 둔 카드의 제목은 사용자·모델이 지었을 수 있어 짧으면 그대로다.
+    expect(localizeDeep('en', { title: '주소' }, true)).toEqual({ title: '주소' });
+    expect(localizeOp('en', { op: 'replace', path: '/rows/0/value', value: '확정' }).value).toBe('확정');
+    expect(localizeOp('en', { op: 'replace', path: '/statusText', value: '응답 없음' }).value).toBe('No answer');
+  });
+
+  it('긴 글은 곧 끝난다', () => {
+    const long = ['가나다라 '.repeat(2000), 'abcd '.repeat(2000), '「가」에서 '.repeat(1500), '님일로확인 '.repeat(1500)];
+    for (const text of long) {
+      const at = performance.now();
+      localize('en', text);
+      const ms = performance.now() - at;
+      console.log(text.length, text.slice(0, 4), ms.toFixed(1));
+      expect(ms).toBeLessThan(500);
+    }
   });
 
   it('카드 번들의 글을 옮기고 식은 남긴다', () => {

@@ -1,5 +1,5 @@
 {
-  "id": "12f471da-a544-40f6-829c-d7ad8b65dd89",
+  "id": "6ccbc9cb-cb20-4697-b123-a03c987c898d",
   "prevId": "a35c09c1-4b00-4488-a2d7-b4b0590aba06",
   "version": "7",
   "dialect": "postgresql",
@@ -1446,6 +1446,13 @@
           "type": "jsonb",
           "primaryKey": false,
           "notNull": true
+        },
+        "locale": {
+          "name": "locale",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'ko'"
         },
         "event_seq": {
           "name": "event_seq",

@@ -214,6 +214,13 @@ describe('실제 전화 API', () => {
     expect(await others(me.id, phoneId)).toEqual([expect.objectContaining({ status: 'awaiting_approval', terms: { time: '16:00' }, number: '0223456789', disclose: [], queuedAt: null })]);
   });
 
+  it('영어 단추 글로 답해도 같은 동의다', async () => {
+    const me = await user(DAY);
+    const { phoneId, questionId } = await question(me.id, DAY - 60_000);
+    expect((await me.call('POST', `/v1/phone-calls/${phoneId}/answer`, { questionId, text: 'Yes, do that' })).statusCode).toBe(204);
+    expect(await others(me.id, phoneId)).toEqual([expect.objectContaining({ status: 'awaiting_approval', terms: { time: '16:00' } })]);
+  });
+
   it('늦은 답이 내용 검사에 걸리면 카드를 만들지 않고 질문을 남긴다', async () => {
     const me = await user(DAY);
     const { phoneId, questionId } = await question(me.id, DAY - 60_000);

@@ -186,7 +186,7 @@ export interface AppContext {
   pcHub: PcHub | null;
 }
 
-const LOCALIZED_ROUTES = /^\/v1\/(explore|automations|schedules|connections|phone-calls|phone-inbound)\b/;
+const LOCALIZED_ROUTES = /^\/v1\/(explore|automations|schedules|connections|phone-calls|phone-inbound|tasks)\b/;
 
 export function buildApp(deps: AppDeps): FastifyInstance {
   // 프록시(NPMplus)가 붙인 X-Forwarded-For 만 믿는다. 오른쪽부터 믿는 주소를 건너뛰어 처음 나오는 믿지 않는 주소가 클라이언트라서,
@@ -255,8 +255,8 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   });
   void app.register(websocket, { options: { maxPayload: 64 * 1024 } });
   app.get('/healthz', async (req) => ((req.query as { deep?: string }).deep ? { status: 'ok', llm: checkLlmConfig() } : { status: 'ok' }));
-  // 읽을 때 서버가 글을 만드는 길(명세 16 §10). 말풍선·카드는 만들 때 옮겨 저장하므로 여기 넣지 않는다.
-  app.addHook('preSerialization', async (req, _reply, payload) => (LOCALIZED_ROUTES.test(req.routeOptions.url ?? '') ? localizeDeep(localeOf(req.headers['accept-language']), payload) : payload));
+  // 읽을 때 서버가 글을 만드는 길(명세 16 §10). 말풍선은 만들 때 옮겨 저장하고 카드는 읽는 곳(`getCardSnapshot`)에서 옮기므로 여기 넣지 않는다.
+  app.addHook('preSerialization', async (req, _reply, payload) => (LOCALIZED_ROUTES.test(req.routeOptions.url ?? '') ? localizeDeep(localeOf(req.headers['accept-language']), payload, !req.routeOptions.url!.startsWith('/v1/explore')) : payload));
   registerInviteRoutes(app, ctx);
   registerLoginRoutes(app, ctx);
   registerAppTicketRoutes(app, ctx);

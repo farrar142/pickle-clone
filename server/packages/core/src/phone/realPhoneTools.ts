@@ -51,6 +51,7 @@ import {
   PHONE_PAST_DATE_TEXT,
   phoneToday,
   phoneShareDefault,
+  isText,
 } from '@pickle/protocol';
 import { loadPhonebook, manyInPhonebookText, namesakes, notInPhonebookText, phonebookSource, pickPhonebookNumber, searchPhonebook, type PickedNumber, whichNamesakeText, whichNumberText } from '../base/phonebook.js';
 import { ITEMS_MAX } from './realRules.js';
@@ -411,7 +412,7 @@ async function bookingName(deps: FeatureDeps, userId: string, label: string, ter
     .limit(50);
   for (const r of terms.name ? rows : []) {
     if (r.role === 'user' && tight(quotableText(r.body)).includes(tight(terms.name!))) return terms;
-    if (r.role === 'pickle' && NEW_CARD_TEXTS.includes((r.body as { text?: string }).text ?? '')) break;
+    if (r.role === 'pickle' && NEW_CARD_TEXTS.some((t) => isText((r.body as { text?: string }).text ?? '', t))) break;
   }
   const open = await deps.db
     .select({ terms: phoneCalls.terms })
