@@ -204,24 +204,34 @@ describe('계정 삭제 job', () => {
   });
 
   it('권한은 접근을 끊기 전에 철회하고 끝내 실패해도 토큰을 지운다', async () => {
+    const connected = async () => {
+      const userId = await newSettingUser(e);
+      await e.t.db.insert(vaultKeys).values({ userId, keyId: 'k', signPk: 's', logPk: 'l' });
+      await e.t.db.insert(connections).values({ userId, provider: 'google', accountEmail: 'a@example.com', accountKey: 'a', keyRecord: {} });
+      return userId;
+    };
+    const tokens = (userId: string) => e.t.db.select().from(connections).where(eq(connections.userId, userId));
+    // 금고를 읽는 가짜에는 짧은 시간 한도를 주지 않는다. 한도가 먼저 끝나면 접근을 끊은 뒤에 읽는다.
+    const failed = await connected();
     const seen: Array<Date | null> = [];
-    const userId = await newSettingUser(e);
-    let hang = false;
     const { deps } = setup({
-      revokeTimeoutMs: 5,
       revoke: async () => {
-        seen.push((await e.t.db.select().from(vaultKeys).where(eq(vaultKeys.userId, userId)))[0]!.accessUntil);
-        if (hang) await new Promise(() => {});
+        seen.push((await e.t.db.select().from(vaultKeys).where(eq(vaultKeys.userId, failed)))[0]!.accessUntil);
         throw new Error('down');
       },
     });
-    await e.t.db.insert(vaultKeys).values({ userId, keyId: 'k', signPk: 's', logPk: 'l' });
-    await e.t.db.insert(connections).values({ userId, provider: 'google', accountEmail: 'a@example.com', accountKey: 'a', keyRecord: {} });
-    await request(deps, userId);
-    hang = true;
-    expect(await runDeletion(deps, userId)).toBe('done');
+    await request(deps, failed);
+    expect(await runDeletion(deps, failed)).toBe('done');
     expect(seen).toEqual([null, null, null]);
-    expect(await e.t.db.select().from(connections).where(eq(connections.userId, userId))).toEqual([]);
+    expect(await tokens(failed)).toEqual([]);
+
+    const silent = await connected();
+    const revoke = vi.fn(() => new Promise<void>(() => {}));
+    const late = setup({ revokeTimeoutMs: 5, revoke }).deps;
+    await request(late, silent);
+    expect(await runDeletion(late, silent)).toBe('done');
+    expect(revoke).toHaveBeenCalledTimes(3);
+    expect(await tokens(silent)).toEqual([]);
   });
 
   it('객체를 못 지우면 행을 남기고 간격을 늘려 다시 하고, 하루가 지나면 알린다', async () => {
