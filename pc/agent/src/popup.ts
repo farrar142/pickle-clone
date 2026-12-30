@@ -5,7 +5,7 @@ import type { Bridge, PopupStatus } from './bridge.js';
 
 export function bindPopup(
   bridge: Pick<Bridge, 'setStatus' | 'onCommand'>,
-  runtime: Pick<PcRuntime, 'cap' | 'fixed' | 'cancelAll'>,
+  runtime: Pick<PcRuntime, 'cap' | 'fixed' | 'cancelAll' | 'stopAll'>,
   o: {
     status: () => Omit<PopupStatus, 'level'>;
     /** 낮춘 PC 고정 상한을 저장한다. */
@@ -22,7 +22,7 @@ export function bindPopup(
   bridge.onCommand((c) => {
     if (c.command === 'stop') {
       o.stopScreen?.();
-      runtime.cancelAll();
+      runtime.stopAll();
     }
     else if (c.command === 'disconnect') {
       runtime.cancelAll();
