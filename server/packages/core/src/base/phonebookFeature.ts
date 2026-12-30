@@ -3,7 +3,7 @@
 import { and, eq, sql } from 'drizzle-orm';
 import { pendingActions, phonebookEntries } from '@pickle/db';
 import { insertCard, publishEnvelope, sealPhonebookText, type PhonebookPerson } from '@pickle/events';
-import { asksToCall, material, phonebookToolSet, SET_PHONEBOOK_ALIAS, SHOW_PHONE_NUMBER, type AgentCall } from '@pickle/agent';
+import { asksNumber, asksToCall, material, phonebookToolSet, SET_PHONEBOOK_ALIAS, SHOW_PHONE_NUMBER, type AgentCall } from '@pickle/agent';
 import { maskPhoneNumbers, PHONE_NUMBERS_CARD_REF, type PhoneNumbersCardState } from '@pickle/protocol';
 import type { ChatToolResult, FeatureDeps, WorkerFeature } from './feature.js';
 import { isEntryId, isKorean, loadPhonebook, mentionedIn, NUMBER_LABELS, phonebookByIds, phonebookSource, searchPhonebook } from './phonebook.js';
@@ -51,6 +51,9 @@ function callInstead(named: readonly PhonebookPerson[]): string {
   const next = named.length === 1 ? 'phone_call 에 이 식별자를 넣는다.' : '누구인지 먼저 묻고, 정해지면 phone_call 을 부른다.';
   return `${next} phone_call 이 없으면 「여기서는 전화를 걸 수 없어요」라고 말한다.\n${material(named.slice(0, MAX_FOUND).map(line).join('\n'))}`;
 }
+
+const numberGuide = (asked: readonly PhonebookPerson[]) =>
+  `이번 말은 연락처에 있는 사람(id=${asked.slice(0, MAX_FOUND).map((p) => p.id).join(', ')})의 번호를 묻는다. show_phone_number 를 바로 부른다. 웹에서 찾거나 작업을 만들지 않는다.`;
 
 /** 전화를 부탁한 말인가. 「연락처에서 찾아서 전화해 줘」도 부탁이다. */
 const calling = (said: string) => asksToCall(said.replace(/찾아(?:서|보고)?|검색해(?:서)?/g, ''));
@@ -118,9 +121,13 @@ export function phonebookFeature(secret: string): WorkerFeature {
         const r = call.name === SET_PHONEBOOK_ALIAS ? await setAlias(deps, secret, ctx.userId, ctx.userText, call.input) : await find(deps, secret, ctx.userId, call.input);
         return { call, ok: r.ok, text: r.text };
       };
+      const said = ctx.said ?? ctx.userText;
+      // 연락처에 있는 사람의 번호를 물으면 식별자를 먼저 준다: 찾는 호출 없이 카드로 답한다.
+      const asked = asksNumber(said) ? mentionedIn(await loadPhonebook(deps.db, secret, ctx.userId), said) : [];
       return {
         tools: phonebookToolSet({ alias: true }),
-        guides: [PHONEBOOK_GUIDE],
+        guides: [PHONEBOOK_GUIDE, ...(asked.length > 0 ? [numberGuide(asked)] : [])],
+        ...(asked.length > 0 ? { numberAsked: true } : {}),
         run: async (calls) => {
           const out: ChatToolResult[] = [];
           for (const call of calls) out.push(await one(call));

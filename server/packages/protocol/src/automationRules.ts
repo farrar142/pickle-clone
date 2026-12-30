@@ -54,10 +54,19 @@ function daysText(days: readonly number[]): string {
   return sorted.join() === '6,0' ? '주말' : sorted.map((d) => '일월화수목금토'[d]).join('·');
 }
 
+/** 영어는 앞이나 끝의 날 말(「Today: …」「… tomorrow at 3 PM」), 일본어는 앞의 것만 뺀다. 「today’s」와 사람 이름(明日香)은 둔다. */
+const EN_DAY = "(?:today|tonight|tomorrow)(?!['’\\w])(?: at \\d{1,2}(?::\\d{2})?(?: ?[ap]\\.?m\\.?)?)?";
+const EN_DAY_FIRST = new RegExp(`^${EN_DAY}\\s*[:,–—-]?\\s+`, 'i');
+const EN_DAY_LAST = new RegExp(`\\s+${EN_DAY}(?=[.!]?$)`, 'i');
+const JA_DAY_FIRST = /^(?:今日|本日|明日|明後日|きょう|あした)(?:の|に|は|、|(?=午|朝|夜|\d))(?:(?:午前|午後|朝|昼|夜)の?)?(?:\d{1,2}時(?:\d{1,2}分|半)?)?(?:に|は|の|、)?/;
+
 /** 때를 뺀 할 일. 다 빠지면 받은 글 그대로다. */
 export function withoutWhen(instruction: string): string {
-  const what = instruction.replace(DATE_IN_TEXT, ' ').replace(WHEN_IN_TEXT, ' ').replace(/\s+/g, ' ').trim();
-  return what || instruction;
+  const ko = instruction.replace(DATE_IN_TEXT, ' ').replace(WHEN_IN_TEXT, ' ').replace(/\s+/g, ' ').trim();
+  const what = ko.replace(EN_DAY_FIRST, '').replace(EN_DAY_LAST, '').replace(JA_DAY_FIRST, '');
+  if (!what) return instruction;
+  // 앞의 날 말을 떼면 남은 영어 문장의 첫 글자가 소문자가 된다.
+  return EN_DAY_FIRST.test(ko) ? `${what.charAt(0).toUpperCase()}${what.slice(1)}` : what;
 }
 
 const SPOKEN_TITLE_MAX = 20;
@@ -74,10 +83,10 @@ export function spokenTitle(title: unknown, asked: string, trigger?: AutomationT
   if (typeof title !== 'string' || /[\r\n「」[\]<>·]|https?:|www\.|\.[a-z]{2,}/i.test(title)) return undefined;
   const name = withoutWhen(title.replace(/\s+/g, ' ').trim());
   if ([...name].length < 2 || [...name].length > SPOKEN_TITLE_MAX) return undefined;
-  const said = instruction.replace(/\s+/g, '');
+  const said = instruction.replace(/\s+/g, '').toLowerCase();
   if ((name.match(/\d+/g) ?? []).some((n) => !said.includes(n))) return undefined;
   if (NEGATIONS.some((n) => said.includes(n) && !name.includes(n))) return undefined;
-  return name.split(' ').every((w) => PLAIN_WORDS.has(w) || said.includes([...w].slice(0, 2).join(''))) ? name : undefined;
+  return name.split(' ').every((w) => PLAIN_WORDS.has(w) || said.includes([...w].slice(0, 2).join('').toLowerCase())) ? name : undefined;
 }
 
 /**

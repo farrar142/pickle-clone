@@ -74,6 +74,7 @@ import { runningTasks } from '../task/interrupt.js';
 import { optionLabelOf } from '../task/permission.js';
 import { runSettingTools } from '../base/settings.js';
 import { contactRefusals } from '../base/contactGate.js';
+import { onlyOneRequest } from '../base/oneRequest.js';
 import { REAL_CALL_CARD_TEXT, REAL_CARD_TEXT, SAME_CARD_TEXT } from '../phone/realPhoneTools.js';
 import { CALL_CARD_TEXT as PRACTICE_CALL_CARD_TEXT, CARD_TEXT as PRACTICE_CARD_TEXT } from '../phone/phoneFeature.js';
 import { CARD_TEXT as CALL_SCREEN_CARD_TEXT } from '../phone/cardText.js';
@@ -384,6 +385,7 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
             abortSignal: deadline,
             now: opts.now?.() ?? new Date(),
             nowAfterSaid: true,
+            said: languageOf(quotableText(m.body)) ?? languageOf(quotable) ?? u.locale ?? undefined,
             ...(notes.length > 0 ? { nowNote: notes.join('\n') } : {}),
             urgent: true,
           });
@@ -437,7 +439,7 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
           const peerCalls = step.calls.filter((c) => isOwnerPeerToolName(c.name) && c.name in peerTools);
           const peerResults = await runPeerTools({ db, redis, userId, messageId, saidAt: m.createdAt, said: quotable, before: quotableText(before?.body), peer: opts.peer }, peerCalls);
           const wanted = smallTalk || cardOutcome.changing ? [] : step.calls.filter((c) => isComputerToolName(c.name) || (c.name === USE_PC && c.name in baseTools) || c.name === ASK_PERMISSION || (opts.vault && c.name === REQUEST_ACCESS) || (opts.vault && c.name === REQUEST_CARD));
-          const blocked = contactRefusals(wanted, pendingText, feature.has(PHONE_CALL));
+          const blocked = contactRefusals(wanted, pendingText, feature.has(PHONE_CALL), feature.numberAsked && onlyOneRequest(pendingText));
           const calls = blocked.length > 0 ? [] : wanted;
           // 컴퓨터 도구와 함께 부른 것 가운데 작업 안에서 돌 것은 그대로 넘긴다.
           const toTask = calls.length > 0 && opts.computerQueue ? step.calls.filter((c) => feature.runsInTask.includes(c.name)) : [];

@@ -95,8 +95,18 @@ export const notDoneText = (unable?: boolean, declinedText?: string): string => 
 const UNFINISHED_FOREIGN =
   /(?:^|[.!?。！？\n]\s*)(?:(?:sorry,?\s+(?:but\s+)?)?(?:I (?:have not|haven't|could not|couldn't|was not able to|wasn't able to) (?:yet )?(?:finish|complete)|the (?:task|research|comparison|search) (?:is not|isn't|was not|wasn't|has not been) (?:yet )?(?:finished|completed|done))|(?:申し訳[^。\n]{0,20}、)?(?:まだ)?(?:調査|作業|比較|検索|依頼)(?:は|を|が)?(?:まだ)?(?:終わって(?:いません|おりません)|完了して(?:いません|おりません)|完了できませんでした|終えられませんでした))/i;
 
+/** 첫 문장이 찾던 것을 찾지 못했다고만 하는가. 뒤에 다른 결과를 잇는 문장(but·ですが·지만)은 아니다. */
+const NOT_FOUND = [
+  /^(?:(?:sorry|unfortunately),?\s+(?:but\s+)?)?I (?:could not|couldn['’]t|was not able to|wasn['’]t able to|was unable to) (?:find|get|confirm|compare|retrieve) (?:(?!\bbut\b|\bmail\b|\breply\b)[^.!?\n])*?\b(?:prices?|information|results?|products?|page|listings?)\b(?:(?!\bbut\b|\bmail\b|\breply\b)[^.!?\n])*(?:[.!?\n]|$)/i,
+  /^(?:(?:申し訳|残念ながら)[^。、\n]{0,20}、)?(?:(?!ですが|が、|メール|返信)[^。\n])*?(?:価格|値段|情報|商品|結果)(?:(?!ですが|が、|メール|返信)[^。\n])*?(?:見つかりませんでした|確認できませんでした|取得できませんでした)(?!が)/,
+  /^(?:(?:죄송\S*|아쉽게도)\s+)?(?:(?!지만|는데|메일|답장)[^.!?\n])*?(?:가격|값|정보|상품|결과)(?:(?!지만|는데|메일|답장)[^.!?\n])*?(?:찾지|확인하지|가져오지) 못했(?!지만|는데)/,
+];
+/** 금액을 말한 답은 다른 곳에서라도 찾은 것이다. */
+const AMOUNT = /\d[\d,.]*\s*(?:원|円|달러)|[$¥€£₩]\s*\d/;
+
 export const saysUnfinished = (answer: string): boolean =>
   UNFINISHED_FOREIGN.test(answer) ||
+  (NOT_FOUND.some((p) => p.test(answer.trim())) && !AMOUNT.test(answer)) ||
   /(?:^|[.!?\n]\s*)(?:죄송\S*\s+)?(?:(?:(?:요청|부탁|맡기)하?신\s*)?(?:조사|작업|정리|비교|검색|일)(?:는|은|를|을|이|가)?\s*(?:아직\s*)?(?:다\s*)?|아직\s*(?:다\s*)?)(?:끝나지|끝내지|마치지|마무리(?:하지|되지)|완료(?:하지|되지))(?:는|도)?\s*(?:않|못)/.test(answer);
 
 export const TASK_STATUS_TEXT: Readonly<Record<string, string>> = {

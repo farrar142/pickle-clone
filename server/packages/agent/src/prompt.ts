@@ -13,7 +13,7 @@ import { HUMAN_STEP_GUIDE, VAULT_GUIDES, VAULT_TURN_GUIDES, vaultSecretLine, typ
 /** 사용자가 방금 쓴 말이 한국어가 아닐 때 덧붙이는 줄. 안내와 이력이 한국어라 말 한 줄로는 따라오지 않는다. */
 export const saidLine = (said: 'en' | 'ja'): string => {
   const name = said === 'en' ? '영어' : '일본어';
-  return `- 사용자가 방금 쓴 말은 ${name}입니다. 답·작업 제목·문서·가격 비교·사진과 파일의 설명처럼 사용자가 읽는 글은 모두 ${name}로 씁니다. 다른 사람에게 보내는 말은 이 줄과 관계없이 받는 사람에게 맞는 말로 씁니다. 전화의 purpose·items·disclose 는 통화에서 한국어로 말하므로 한국어로 쓰고, 카드에 보일 용건은 purposeShown 에 ${name}로 적습니다.`;
+  return `- 사용자가 방금 쓴 말은 ${name}입니다. 답·작업 제목·알림 글·문서·가격 비교·사진과 파일의 설명처럼 사용자가 읽는 글은 모두 ${name}로 씁니다. 다른 사람에게 보내는 말은 이 줄과 관계없이 받는 사람에게 맞는 말로 씁니다. 전화의 purpose·items·disclose 는 통화에서 한국어로 말하므로 한국어로 쓰고, 카드에 보일 용건은 purposeShown 에 ${name}로 적습니다.`;
 };
 
 /** 작은 모델은 한국어 안내 속 한 줄을 놓치므로 그 언어로도 적는다. 안내의 맨 끝에 둔다. */

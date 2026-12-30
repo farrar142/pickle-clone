@@ -81,7 +81,7 @@ describe.skipIf(!exe)('채팅 답·예외·수준 변경 e2e', () => {
   const main = new MockLanguageModelV4({
     doGenerate: async (o) => {
       const prompt = withoutNow(o.prompt as Array<{ role: string; content: unknown }>);
-      const p: Prompt = { system: String(prompt[0]!.content), roles: prompt.slice(1).map((m) => m.role), json: JSON.stringify(prompt), tools: (o.tools ?? []).map((t) => t.name) };
+      const p: Prompt = { system: String(prompt[0]!.content), roles: prompt.slice(1).map((m) => m.role), json: JSON.stringify(prompt), tools: (o.tools ?? []).map((t) => t.name), rawLast: JSON.stringify(o.prompt.at(-1)) };
       if (!p.tools.includes('set_permission_rule')) return work(p) as never;
       const said = JSON.stringify(prompt.filter((m) => m.role === 'user').at(-1)!.content);
       if (p.roles.at(-1) === 'tool') return textReply(setting?.name === 'set_permission_rule' ? '기억할게요' : '') as never;

@@ -69,11 +69,12 @@ export async function think(d: Desk, s: State): Promise<Step> {
   // 묻지 못하고 이어 가는데 아직 컴퓨터가 없으면 이제 연다.
   if (!d.computerGone && !d.lazy && !d.pcMode) d.session ??= await d.openSession();
   if (d.runId && d.now().getTime() - s.startedAt.getTime() > RUN_LIMIT_MS) throw new TimeLimitError('예약한 작업의 시간 한도를 넘었다');
-  const ask = { system: d.system, messages: s.messages, tools: toolsNow(d) };
+  const lang = languageOf(said);
+  const ask = { system: d.system, messages: s.messages, tools: toolsNow(d), ...(lang && lang !== 'ko' ? { said: lang } : {}) };
   let step = await d.askModel(ask);
-  // 도구를 부른 뒤의 맨 끝 「[지금]」 줄에 답했으면, 그 줄을 사용자의 말 뒤로 옮겨 한 번 다시 묻는다. 또 그러면 답이 없는 것이다.
+  // 「[지금]」 줄에만 답했으면 한 번 다시 묻는다. 또 그러면 답이 없는 것이다.
   const echoed = () => step.calls.length === 0 && onlyNowSentence(step.text, said);
-  if (echoed()) step = await d.askModel({ ...ask, nowAfterSaid: true });
+  if (echoed()) step = await d.askModel(ask);
   if (echoed()) step = { ...step, text: '', responseMessages: [] };
   s.messages.push(...step.responseMessages);
   s.truncated = step.truncated;

@@ -54,6 +54,8 @@ export async function openDesk(deps: TaskDeps, taskId: string, resumeRequestId: 
   const pcMode = task.pcTask;
   const push = deps.push ?? noopPush;
 
+  /** 모델에 싣는 시각. 마지막 말 뒤에 두므로 호출마다 바꾸면 그 뒤의 프롬프트 캐시가 깨진다. */
+  let shownNow: Date | undefined;
   const d = {
     deps, db, redis, now, task, card, taskId, userId, handoff, peer, outside: !!origin?.outside, router, provider, screen, stallMs, judgeWaitMs, push, runId, pcMode, request, resume, resumeRequestId, busy,
     maxSteps: deps.maxSteps ?? DEFAULT_MAX_STEPS,
@@ -116,7 +118,7 @@ export async function openDesk(deps: TaskDeps, taskId: string, resumeRequestId: 
       try {
         // 첨부를 연 결과가 실린 호출은 다른 공급자로 넘기지 않는다.
         const used = openedAttachment(input.messages) ? (deps.router.use?.(provider, userId, { noOverflow: true }) ?? router) : router;
-        return await withStall(modelStallMs, 'model', (signal) => runAgentStep({ router: used, ...input, messages: recentScreens(input.messages), abortSignal: signal, now: now() }));
+        return await withStall(modelStallMs, 'model', (signal) => runAgentStep({ router: used, ...input, messages: recentScreens(input.messages), abortSignal: signal, now: (shownNow ??= now()), nowAfterSaid: true }));
       } finally {
         clearInterval(beat);
       }

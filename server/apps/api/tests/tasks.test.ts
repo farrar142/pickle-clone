@@ -20,6 +20,7 @@ describe('작업 API', () => {
     const s = await newSession(h);
     const call = (method: 'GET' | 'POST', url: string) => h.app.inject({ method, url, headers: bearer(s) });
     return {
+      session: s,
       id: s.user.id,
       call,
       detail: async (taskId: string) => (await call('GET', `/v1/tasks/${taskId}`)).json() as TaskDetail,
@@ -111,6 +112,15 @@ describe('작업 API', () => {
       expect(await me.detail(t.id)).toMatchObject({ status: 'failed', reason });
     }
     expect((await me.history()).items.map((i) => i.status)).toEqual(['failed', 'failed']);
+  });
+
+  it('영어 화면이면 「한 일」의 결과와 대화 목록의 통화 용건도 그 언어다', async () => {
+    const me = await user();
+    await h.t.db.insert(phoneCalls).values({ userId: me.id, label: '카페', purpose: '영업 시작 시간을 묻기', terms: { shown: 'Ask what time the cafe opens.' }, status: 'no_answer', calledAt: new Date(Date.UTC(2026, 0, 1)) });
+    const headers = { ...bearer(me.session), 'accept-language': 'en' };
+    const [history, conversations] = await Promise.all(['/v1/history', '/v1/conversations'].map(async (url) => (await h.app.inject({ method: 'GET', url, headers })).json()));
+    expect(history.items[0].resultLabel).toBe('No answer');
+    expect(conversations.items[0].title).toBe('Ask what time the cafe opens.');
   });
 
   it('「한 일」은 작업과 전화를 새것부터 30개씩 준다. 카드에서 멈춘 전화는 없다', async () => {

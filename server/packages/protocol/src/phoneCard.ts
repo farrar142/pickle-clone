@@ -68,14 +68,22 @@ export interface PhoneCardSource {
   leaveNumber?: boolean;
 }
 
+/** 카드의 날짜는 요일까지 적는다. 다른 언어 화면은 이 꼴에서 옮긴다. */
+function cardWhen(date?: string, time?: string): string {
+  const text = phoneWhen(date, time);
+  if (!date) return text;
+  const day = phoneWhen(date);
+  return `${day} (${'일월화수목금토'[new Date(`${date}T00:00:00Z`).getUTCDay()]})${text.slice(day.length)}`;
+}
+
 /** 날짜가 여럿이면 앞의 것이 먼저다. */
 const inOrder = ([first, ...rest]: string[]) => (rest.length > 0 ? `${first} 먼저, 안 되면 ${rest.join(' 또는 ')}` : first);
 
 function termsText(t: PhoneTerms): string {
   const range = (from: string, to: string) => `${from}~${to}`;
-  const days = (t.dates?.length ? t.dates : t.date ? [t.date] : []).map((d) => phoneWhen(d));
+  const days = (t.dates?.length ? t.dates : t.date ? [t.date] : []).map((d) => cardWhen(d));
   const when = t.slots?.length
-    ? inOrder(t.slots.map((s) => `${phoneWhen(s.date)} ${phoneTimeTerm(s, range)}`))
+    ? inOrder(t.slots.map((s) => `${cardWhen(s.date)} ${phoneTimeTerm(s, range)}`))
     : [inOrder(days), phoneTimeTerm(t, range)].filter(Boolean).join(days.length > 1 ? ' · ' : ' ');
   return [when, t.items, t.people ? `${t.people}명` : '', t.name ? `${t.name} 이름으로` : ''].filter(Boolean).join(' · ');
 }
@@ -95,7 +103,7 @@ export function realPhoneRows(v: PhoneCardSource): PhoneRow[] {
   const rows: PhoneRow[] = [{ label: '용건', value: v.kind ? `${KIND_LABELS[v.kind]} · ${purpose}` : purpose, ...(v.kind ? { ours: true } : {}) }];
   if (spokenApart(v)) rows.push({ label: SPOKEN_LABEL, value: v.purpose });
   if ((v.kind === 'change' || v.kind === 'cancel') && v.existing) {
-    const current = [phoneWhen(v.existing.date, v.existing.time), v.existing.name && `${v.existing.name} 이름`].filter(Boolean).join(' · ');
+    const current = [cardWhen(v.existing.date, v.existing.time), v.existing.name && `${v.existing.name} 이름`].filter(Boolean).join(' · ');
     if (current) rows.push({ label: v.kind === 'cancel' ? '취소할 예약' : '지금 예약', value: current, ours: true });
   }
   rows.push({ label: '확정해도 되는 것', value: v.kind === 'cancel' ? KIND_LABELS.cancel : termsText(v.terms) || (v.kind === 'tell' ? '전하기만 해요' : '묻기만 해요'), ours: true });

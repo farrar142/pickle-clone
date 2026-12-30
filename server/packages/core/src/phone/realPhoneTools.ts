@@ -3,8 +3,10 @@ import type { ModelMessage } from 'ai';
 import { and, desc, eq, gte, inArray, isNull, sql } from 'drizzle-orm';
 import { contacts, messages, phoneCalls, tasks, users } from '@pickle/db';
 import {
+  foreignAnswer,
   logErrorKind,
   PHONE_CALL,
+  phoneCardKorean,
   phoneContentAllowed,
   phoneSourceAllowed,
   pickRouter,
@@ -447,6 +449,28 @@ export function realPhoneTools(opts: CallFeatureOptions) {
     }
   }
 
+  /**
+   * 통화는 `purpose` 로 말한다. 모델이 다른 언어로 채웠으면 카드를 올리기 전에 한국어로 옮긴다. 옮길 것이 없으면 받은 값 그대로, 옮기지 못하면 null.
+   * 한국어로 말한 사용자의 품목·알려 줄 것에 있는 외국어(상품명)는 두고 본다.
+   */
+  async function koreanWords<T extends PhoneRequestValues>(deps: FeatureDeps, userId: string, v: T, userKorean: boolean): Promise<T | null> {
+    const items = v.terms.items ?? '';
+    const foreignPurpose = foreignAnswer(v.purpose);
+    if (!foreignPurpose && (userKorean || ![items, ...v.disclose].some(foreignAnswer))) return v;
+    try {
+      const ko = await phoneCardKorean(pickRouter(deps.router, userId).router, { purpose: v.purpose, items, disclose: v.disclose });
+      const purpose = line(ko.purpose, LIMITS.purpose);
+      const translated = items ? itemsLine(ko.items) : '';
+      if (!purpose || foreignAnswer(purpose) || (items && (!translated || [...translated].length > LIMITS.items))) return null;
+      // 사용자의 말로 보일 용건이 없으면 모델이 처음 쓴 것을 보인다.
+      const shown = v.terms.shown ?? (foreignPurpose && !userKorean ? v.purpose : undefined);
+      return { ...v, purpose, disclose: ko.disclose.map((d) => line(d, LIMITS.discloseItem)).filter(Boolean), terms: { ...v.terms, ...(translated ? { items: translated } : {}), ...(shown ? { shown } : {}) } };
+    } catch (e) {
+      logErrorKind('phone_card_untranslated', { userId }, e);
+      return null;
+    }
+  }
+
   /** 번호가 정해진 전화의 검사와 카드. 돌려주는 글은 채팅에 남길 말. */
   async function card(deps: FeatureDeps, userId: string, v: PhoneRequestValues, found: FoundNumber, fromCallId: string | null, replace = false, taskId?: string): Promise<{ made: boolean; text: string }> {
     const now = deps.now();
@@ -569,9 +593,18 @@ export function realPhoneTools(opts: CallFeatureOptions) {
       console.warn('[worker] phone_call 입력 거절', checked.bad);
       return { call, ok: false, text: rejectionText(checked.bad), fallback: '전화를 준비하지 못했어요. 누구에게 어떤 용건인지 다시 말해 주세요.' };
     }
-    const { number, previous, ...values } = checked.call;
+    const { number, previous, ...asked } = checked.call;
+    const userKorean = languageOf(ctx.said ?? ctx.userText) === 'ko';
+    const values = await koreanWords(deps, ctx.userId, asked, userKorean);
+    if (!values) return { call, ok: false, text: 'purpose·terms.items·disclose 는 통화에서 말하므로 한국어로 써서 다시 부른다. 사용자의 말로 쓴 용건은 purposeShown 에 넣는다.', fallback: '전화를 준비하지 못했어요. 누구에게 어떤 용건인지 다시 말해 주세요.' };
+    if (values !== asked) {
+      // 옮긴 말도 상대에게 보낼 말의 검사를 그대로 거친다.
+      const unsayableKorean = unsayableText({ purpose: values.purpose, terms: values.terms, disclose: values.disclose });
+      if (unsayableKorean) return say(unsayableKorean);
+      if ([values.terms.items ?? '', ...values.disclose].some((t) => isSecretFact(t))) return { call, ok: false, text: rejectionText({ field: 'disclose', why: 'secret' }), fallback: '전화를 준비하지 못했어요. 누구에게 어떤 용건인지 다시 말해 주세요.' };
+    }
     // 카드에 따로 보일 것은 다른 언어로 말한 사용자의 용건뿐이다.
-    if (values.terms.shown && (values.terms.shown === values.purpose || languageOf(ctx.said ?? ctx.userText) === 'ko')) delete values.terms.shown;
+    if (values.terms.shown && (values.terms.shown === values.purpose || userKorean)) delete values.terms.shown;
     // 적어 준 번호가 연락처보다 앞선다.
     const input = call.input as { phonebookId?: unknown; numberIndex?: unknown };
     let picked: PickedNumber | null = null;

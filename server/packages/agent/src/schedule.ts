@@ -25,7 +25,7 @@ const quotes = {
   items: { type: 'string' },
   description: '할 일. 최근 사용자 말에서 그대로 옮긴 조각 1~3개(조각마다 4자 이상, 합쳐 200자 이하). 새로 쓰지 않는다',
 };
-const title = { type: 'string', description: '목록에 보일 짧은 이름(20자 이내, 사용자의 낱말로: 「회의 자료 챙기기」). 때·간격과 말에 없는 조건은 넣지 않는다' };
+const title = { type: 'string', description: '목록에 보일 짧은 이름(20자 이내, 사용자의 낱말로: 「회의 자료 챙기기」). 때·간격과 말에 없는 조건, 날짜·시각·「오늘」「내일」은 넣지 않는다. 사용자의 말과 같은 언어로 쓴다' };
 const quote = { type: 'string', description: '사용자의 가장 최근 말에서 그대로 옮긴 부분' };
 const id = { type: 'string', description: '시스템 프롬프트의 「[예약 id]」' };
 
@@ -38,7 +38,7 @@ export function scheduleToolSet(o: { existing: boolean }): ToolSet {
     }),
     [REMIND_LATER]: tool({
       description: '정한 때에 글 한 줄을 말풍선으로 알려 준다. 그때 할 일이 없는 알림에만 쓴다.',
-      inputSchema: obj({ text: { type: 'string', description: '알려 줄 글(200자 이내). 울리는 때에 읽는 글이라 「오늘」「내일」은 울리는 날을 기준으로 쓴다: 내일 울릴 알림의 「오늘 치과」가 맞고, 「내일」로 고칠지 묻지 않는다' }, rule: { ...rule, description: '14일 안의 once, 또는 daily' }, quote }, ['text', 'rule', 'quote']),
+      inputSchema: obj({ text: { type: 'string', description: '알려 줄 글(200자 이내, 사용자의 말과 같은 언어). 울리는 때에 읽는 글이라 「오늘」「내일」은 울리는 날을 기준으로 쓴다: 내일 울릴 알림의 「오늘 치과」가 맞고, 「내일」로 고칠지 묻지 않는다' }, rule: { ...rule, description: '14일 안의 once, 또는 daily' }, quote }, ['text', 'rule', 'quote']),
     }),
     ...(o.existing
       ? {
