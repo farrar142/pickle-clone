@@ -1,7 +1,7 @@
 <resources>
-    <string name="history_title">やったこと</string>
+    <string name="history_title">実行した内容</string>
     <string name="history_empty">まだ何もしていません</string>
-    <string name="history_failed">やったことを読み込めませんでした。</string>
+    <string name="history_failed">実行した内容を読み込めませんでした。</string>
     <string name="task_queued">待機中</string>
     <string name="task_running">作業中</string>
     <string name="task_waiting">自分の確認が必要</string>

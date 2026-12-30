@@ -1,5 +1,6 @@
 package app.pickleclone.ui
 
+import java.text.Collator
 import java.util.Locale
 import android.os.Build
 import android.os.SystemClock
@@ -11,7 +12,12 @@ internal actual fun deviceRegion(): String? = Locale.getDefault().country.takeIf
 
 internal actual fun regionCodes(): List<String> = Locale.getISOCountries().toList()
 
-internal actual fun regionName(code: String): String = Locale("", code).getDisplayCountry(Locale.KOREAN).ifEmpty { code }
+internal actual fun regionName(code: String): String = Locale("", code).getDisplayCountry(Locale.forLanguageTag(uiLanguage)).ifEmpty { code }
+
+internal actual fun nameOrder(): Comparator<String> {
+    val collator = Collator.getInstance(Locale.forLanguageTag(uiLanguage))
+    return Comparator { a, b -> collator.compare(a, b) }
+}
 
 internal actual fun elapsedMillis(): Long = SystemClock.elapsedRealtime()
 

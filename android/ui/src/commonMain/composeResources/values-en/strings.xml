@@ -560,7 +560,10 @@
     <string name="schedules_soon">Soon</string>
     <string name="schedules_in_minutes">In %1$d min</string>
     <string name="schedules_in_hours">In %1$d h</string>
-    <string name="schedules_in_days">In %1$d days</string>
+    <plurals name="schedules_in_days">
+        <item quantity="one">In %1$d day</item>
+        <item quantity="other">In %1$d days</item>
+    </plurals>
     <string name="schedules_pause">Pause</string>
     <string name="schedules_resume">Resume</string>
     <string name="schedules_edit">Edit</string>
@@ -617,6 +620,8 @@
         <item>Sat</item>
     </string-array>
     <string name="voice_title">Voice</string>
+    <string name="voice_sunhi">SunHi</string>
+    <string name="voice_injoon">InJoon</string>
     <string name="voice_save_failed">Could not save. Please tap again.</string>
     <string name="peer_arrow">→</string>
     <string name="account_login">Sign in</string>
@@ -643,7 +648,7 @@
     <string name="my_connected_apps">Connected apps and services</string>
     <string name="my_privacy">Privacy notice</string>
     <string name="my_payment">Linked payment methods</string>
-    <string name="my_secrets">Additional secrets</string>
+    <string name="my_secrets">Other saved secrets</string>
     <string name="my_visibility">Information sharing scope</string>
     <string name="my_permission">Permissions</string>
     <string name="my_account">Account protection</string>
@@ -799,7 +804,7 @@
     <string name="permission_irreversible">Ask only for hard-to-undo actions</string>
     <string name="permission_needed">Ask only when needed</string>
     <string name="permission_load_error">Could not load settings</string>
-    <string name="permission_talk_example">From now on just send emails to OO</string>
+    <string name="permission_talk_example">From now on just send emails to [name]</string>
     <string name="call_connecting">Connecting</string>
     <string name="call_reconnecting">Reconnecting</string>
     <string name="call_collapse">Collapse</string>
@@ -983,7 +988,7 @@
     <string name="permission_applied">Applied</string>
     <string name="permission_in_use">In use</string>
     <string name="permission_apply_error">Could not apply. The level stays “%1$s”.</string>
-    <string name="permission_talk_note">Even after applying, you can fine-tune by telling %1$s. (e.g. “From now on just send emails to OO”)</string>
+    <string name="permission_talk_note">Even after applying, you can fine-tune by telling %1$s. (e.g. “From now on just send emails to [name]”)</string>
     <string name="permission_talk">Tell %1$s</string>
     <string name="permission_talk_title">Adjust by talking</string>
     <string name="takeover_open">Do it myself</string>

@@ -17,6 +17,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -219,7 +221,9 @@ fun BottomTabs(tabs: List<BottomTab>, selected: Int, onSelect: (Int) -> Unit, mo
                 Icon(painterResource(if (on) tab.icon.filled else tab.icon.outlined), null, Modifier.size(sizes.icon), tint = color)
                 val density = LocalDensity.current
                 CompositionLocalProvider(LocalDensity provides Density(density.density, minOf(density.fontScale, sizes.tabLabelMaxFontScale / PickleTheme.display.text.factor))) {
-                    Text(tab.label, color = color, style = if (on) PickleTheme.type.tabSelected else MaterialTheme.typography.labelSmall)
+                    val style = if (on) PickleTheme.type.tabSelected else MaterialTheme.typography.labelSmall
+                    // 칸보다 긴 이름(「マイPickle」)은 줄을 바꾸지 않고 글씨를 줄인다.
+                    BasicText(tab.label, style = style.copy(color = color), maxLines = 1, softWrap = false, autoSize = TextAutoSize.StepBased(maxFontSize = style.fontSize))
                 }
             }
         }

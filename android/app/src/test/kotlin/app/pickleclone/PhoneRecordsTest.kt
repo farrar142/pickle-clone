@@ -324,7 +324,7 @@ class PhoneRecordsTest {
             { error("쓰지 않는다") },
             noForeground,
             MutableSharedFlow(),
-            "연습 전화",
+            { "연습 전화" },
         )
         rule.setContent {
             PickleTheme {

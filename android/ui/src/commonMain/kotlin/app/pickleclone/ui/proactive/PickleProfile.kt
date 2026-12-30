@@ -38,6 +38,7 @@ import app.pickleclone.designsystem.PickleDisc
 import app.pickleclone.designsystem.PickleTheme
 import app.pickleclone.ui.SubPage
 import app.pickleclone.ui.call.VoiceList
+import app.pickleclone.ui.call.voiceName
 import app.pickleclone.ui.call.VoiceRow
 import app.pickleclone.ui.call.rememberVoiceChoice
 import app.pickleclone.ui.resources.Res
@@ -84,7 +85,7 @@ fun PickleProfile(pickleName: String, onBack: () -> Unit, onSpeak: (String) -> U
                     PickleDisc(PickleTheme.sizes.pickleLg, Modifier.align(Alignment.CenterHorizontally).padding(vertical = PickleTheme.spacing.lg))
                     if (values != null) ListRow(stringResource(Res.string.pickle_profile_name), detail = pickleName, onClick = { renaming = true }, trailing = { Chevron() })
                     if (style != null) ListRow(stringResource(Res.string.speech_title), detail = stringResource(if (style == "casual") Res.string.speech_casual else Res.string.speech_polite), onClick = { speech = true }, trailing = { Chevron() })
-                    if (voice.offered) VoiceRow(voice.label) { voices = true }
+                    if (voice.offered) VoiceRow(voice.current?.let { voiceName(it) }.orEmpty()) { voices = true }
                     if (featureOn) ListRow(stringResource(Res.string.schedules_title), onClick = { schedules = true }, trailing = { Chevron() })
                 }
             }
