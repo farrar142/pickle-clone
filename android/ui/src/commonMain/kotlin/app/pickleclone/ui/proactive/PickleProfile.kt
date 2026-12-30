@@ -1,5 +1,6 @@
 package app.pickleclone.ui.proactive
 
+import androidx.compose.foundation.layout.offset
 import org.jetbrains.compose.resources.painterResource
 import app.pickleclone.ui.resources.look_change
 import app.pickleclone.ui.look.LookEditor
@@ -105,7 +106,7 @@ fun PickleProfile(pickleName: String, onBack: () -> Unit, onSpeak: (String) -> U
                 Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
                     Box(Modifier.align(Alignment.CenterHorizontally).padding(vertical = PickleTheme.spacing.lg).then(if (canEdit) Modifier.clickable { look = true } else Modifier)) {
                         PickleDisc(PickleTheme.sizes.pickleLg)
-                        if (canEdit) Icon(painterResource(PickleIcons.Writing), contentDescription = stringResource(Res.string.look_change), Modifier.align(Alignment.BottomEnd).size(PickleTheme.sizes.icon), tint = MaterialTheme.colorScheme.primary)
+                        if (canEdit) Icon(painterResource(PickleIcons.Writing), contentDescription = stringResource(Res.string.look_change), Modifier.align(Alignment.BottomEnd).offset(x = PickleTheme.sizes.icon).size(PickleTheme.sizes.icon), tint = MaterialTheme.colorScheme.primary)
                     }
                     if (canEdit) ListRow(stringResource(Res.string.look_change), onClick = { look = true }, trailing = { Chevron() })
                     if (values != null) ListRow(stringResource(Res.string.pickle_profile_name), detail = pickleName, onClick = { renaming = true }, trailing = { Chevron() })

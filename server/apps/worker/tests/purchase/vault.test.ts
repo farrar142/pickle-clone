@@ -110,7 +110,7 @@ describe('로그인 방법 고르기', () => {
     const pushedChoice = await asked;
 
     const [request] = await requestsOf(taskId);
-    expect(request).toMatchObject({ kind: 'permission', choice: true, title: 'shop.example 로그인 방법', rows: [{ label: '사이트', value: 'shop.example' }, { label: '다른 방법', value: '애플' }], options: [{ id: 'o1', label: '아이디' }, { id: 'o2', label: '구글' }, { id: 'o3', label: '그만두기', declines: true }] });
+    expect(request).toMatchObject({ kind: 'permission', choice: true, title: 'shop.example 로그인 방법', rows: [{ label: '사이트', value: 'shop.example' }], options: [{ id: 'o1', label: '아이디' }, { id: 'o2', label: '구글' }, { id: 'o3', label: '애플' }, { id: 'o4', label: '그만두기', declines: true }] });
     expect((await cardsOf(taskId)).task.currentLabel).toBe('선택을 기다리는 중');
     expect((await promptState(e.t.db, userId)).waiting).toMatchObject([{ choice: true }]);
     expect(permissionDataOf(pushedChoice)).toMatchObject({ input: '1', choice: '1' });

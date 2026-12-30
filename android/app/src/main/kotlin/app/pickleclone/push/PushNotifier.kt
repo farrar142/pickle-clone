@@ -29,6 +29,7 @@ import app.pickleclone.ui.Notifier
 import app.pickleclone.R
 import app.pickleclone.inAppLanguage
 import app.pickleclone.protocol.CardSnapshot
+import app.pickleclone.ui.isChoice
 
 /** 작업 끝·허락 요청 알림. 앱이 전경이면 띄우지 않는다(연습 전화는 받는 화면이 보일 때만). */
 class PushNotifier(
@@ -58,7 +59,7 @@ class PushNotifier(
         if (if (notice?.id == PHONE_ID) notice.tag in AppForeground.seenPhones || phoneOnScreen(notice.tag) else isForeground()) return false
         if (notice != null) return post(notice.tag, notice.id, noticeOf(notice))
         if (peer != null) return post(peer.errandId, PEER_ID, peerTalk(peer))
-        if (done == null) return post(permission!!.requestId, PERMISSION_ID, permissionRequest(permission))
+        if (done == null) return askFor(permission!!)
         val posted = post(done.taskId, TASK_DONE_ID, taskDone(done))
         if (posted) progress.replacedByDone(done.taskId)
         return posted
@@ -161,10 +162,18 @@ class PushNotifier(
                 takeover -> context.getString(R.string.push_takeover)
                 else -> state.text("title").orEmpty()
             }
-            val push = PermissionPush(requestId, taskId = "", cardId, title, input = form != null || takeover)
-            post(requestId, PERMISSION_ID, permissionRequest(push))
+            val push = PermissionPush(requestId, taskId = "", cardId, title, input = form != null || takeover, choice = card.state.isChoice())
+            askFor(push)
         }
     }
+
+    /** 그 작업의 진행 알림이 떠 있으면 그것이 요청 알림이 되고, 없으면 요청 알림을 띄운다. */
+    private fun askFor(push: PermissionPush): Boolean {
+        ensureChannels()
+        return progress.asRequest(push.requestId, push.taskId, phraseOf(push), push.title) || post(push.requestId, PERMISSION_ID, permissionRequest(push))
+    }
+
+    override fun clearTaskProgress() = progress.cancelAll()
 
     /** 입력 카드의 알림 본문. 서버가 푸시에 싣는 제목(`inputTitle`)과 같은 말이다. */
     private fun inputTitle(form: String, state: JsonObject): String = when (form) {
@@ -252,9 +261,15 @@ class PushNotifier(
             .build()
     }
 
+    private fun phraseOf(push: PermissionPush): Int = when {
+        push.choice -> R.string.task_progress_choice
+        push.input -> R.string.push_input
+        else -> R.string.push_permission
+    }
+
     private fun permissionRequest(push: PermissionPush): Notification =
         builder(PERMISSION_CHANNEL_ID, push.requestId, openCardIntent(context, push.cardId))
-            .setContentTitle(context.getString(if (push.input) R.string.push_input else R.string.push_permission))
+            .setContentTitle(context.getString(phraseOf(push)))
             .setContentText(push.title)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             // 나갈 때마다 같은 요청을 덮어써도 다시 울리지 않는다.

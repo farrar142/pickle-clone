@@ -5,7 +5,7 @@ import type { Redis } from 'ioredis';
 import { cards, peerErrands, peerProposals, permissionRequests, tasks, type Db, type DbExecutor } from '@pickle/db';
 import { TASK_CARD_REF, type PeerRow } from '@pickle/protocol';
 import { publishEnvelope, type Envelope } from '../bus.js';
-import { insertCard, patchCardTx, type TaskCardState } from '../cards.js';
+import { CANCELLED_TEXT, insertCard, patchCardTx, type TaskCardState } from '../cards.js';
 import { postMessageTx } from '../messages.js';
 import { announcePermissionAnswer, applyPermissionAnswerTx } from '../permissionAnswer.js';
 import { isConnected } from './errands.js';
@@ -84,6 +84,7 @@ async function stopTx(tx: DbExecutor, userId: string, taskId: string, now: Date)
       cardId: card.id,
       ops: [
         { op: 'add', path: '/declined', value: true },
+        { op: 'add', path: '/declinedText', value: CANCELLED_TEXT },
         { op: 'replace', path: '/status', value: 'succeeded' },
         { op: 'replace', path: '/finishedAt', value: now.toISOString() },
       ],

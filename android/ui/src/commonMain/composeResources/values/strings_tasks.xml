@@ -15,6 +15,7 @@
     <string name="task_from_automation">자동화 「%1$s」</string>
     <string name="task_from_peer">%1$s 님의 부탁</string>
     <string name="task_result">결과로 가기</string>
+    <string name="task_in_chat">대화에서 보기</string>
     <string name="task_gone">찾을 수 없어요</string>
     <string name="task_load_failed">작업 내역을 불러오지 못했어요.</string>
     <string name="task_more">더 보기</string>

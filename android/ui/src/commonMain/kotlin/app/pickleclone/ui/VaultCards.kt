@@ -248,7 +248,7 @@ fun SecretFormCard(node: ResolvedNode, vault: Vault) {
         actions.saved -> doneText(form, once, cardSite)
         actions.dismissed -> refused
         else -> null
-    }
+    }?.let { storedText(it) }
     val done = status == "done" || (status == "open" && actions.saved)
 
     val drafts = LocalCardDrafts.current ?: remember { CardDrafts() }

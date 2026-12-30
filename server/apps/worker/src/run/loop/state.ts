@@ -100,6 +100,8 @@ export const FIELDS = {
   limitRefused: flag('limitRefused', false, { whenSet: true, early: true, moved: true }),
   /** 도구 호출 한도를 세기 시작한 곳. 사용자가 바꾸라고 답할 때마다 새로 센다(#306). */
   stepBase: flag('stepBase', 0, { moved: true }),
+  /** 모델을 부른 횟수. `stepBase` 와 함께 새로 센다. */
+  modelCalls: flag('modelCalls', 0, { whenSet: true, moved: true }),
   /** 허락 요청 한도를 세기 시작한 곳(#312). */
   askBase: flag('askBase', 0, { moved: true }),
   /** 사용자가 마지막으로 바꿔 말한 때. */
@@ -123,6 +125,8 @@ export const FIELDS = {
 
   /** 아직 실행하지 않은 도구 호출. */
   pending: job<AgentCall[]>(() => []),
+  /** 바로 앞 차례의 호출과, 그것이 그대로 이어진 횟수. */
+  repeated: job(() => ({ turn: '', times: 0 })),
   /** 모델 출력이 상한에 걸려 `pending` 의 마지막 입력이 잘려 있다. */
   truncated: job(() => false),
   /** 내려놓을 때까지 나온 같은 응답의 결과. */
@@ -132,6 +136,8 @@ export const FIELDS = {
   declined: job(() => false),
   /** 모델이 「막혀서 하지 못했다」고 알렸다. */
   gaveUp: job(() => false),
+  /** 연결이 끊겨 승인·대기 중이던 도구를 부르지 못했다. */
+  cutOff: job(() => false),
   /** 다시 물어도 마지막 답에 결과가 없었다. */
   noResult: job(() => false),
   /** 일하는 중에 사용자가 바꿔 말했다. */

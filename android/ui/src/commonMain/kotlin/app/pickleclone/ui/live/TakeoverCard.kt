@@ -83,7 +83,7 @@ fun TakeoverCard(node: ResolvedNode, now: String, actions: TakeoverCardActions) 
             text("reason")?.let { Text(stringResource(Res.string.takeover_reason, it), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         }
         if (!open) {
-            text("doneText")?.let { ResultLine(if (status == "done") ResultKind.Answered else ResultKind.Declined, it) }
+            text("doneText")?.let { ResultLine(if (status == "done") ResultKind.Answered else ResultKind.Declined, app.pickleclone.ui.storedText(it)) }
             return@StatusCard
         }
         val holdUntil = text("holdUntil")

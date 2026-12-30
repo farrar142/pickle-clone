@@ -193,7 +193,7 @@ describe('허락 요청', () => {
     expect(computer.runs.map((r) => r.tool)).toEqual(['browser_open']);
   });
 
-  it('거절해서 하지 않았다고 모델이 알리면 카드·이력·작업 끝 알림이 「그만뒀어요」다(상태는 succeeded)', async () => {
+  it('거절해서 하지 않았다고 모델이 알리면 카드·이력·작업 끝 알림이 「취소됨」이다(상태는 succeeded)', async () => {
     handler = (p) =>
       p.json.includes('「그만뒀어요」로 남긴다') ? textReply('주문하지 않았어요') : p.json.includes('「그만두기」 버튼을 눌렀다') ? toolReply([{ id: 'd1', name: 'end_declined', input: {} }]) : toolReply([ask('p1')]);
     const done: string[] = [];
@@ -210,7 +210,7 @@ describe('허락 요청', () => {
     expect(steps.map((s) => s.tool)).toEqual(['ask_permission']);
     const history = await historyOf({ db: e.t.db }, await e.t.db.select().from(messages).where(eq(messages.userId, userId)).orderBy(messages.seq));
     expect(history.map((h) => h.text).join('\n')).toContain('— 그만뒀어요(하지 않음)');
-    expect(done).toEqual(['그만뒀어요 · 주문하지 않았어요']);
+    expect(done).toEqual(['취소됨 · 주문하지 않았어요']);
   });
 
   it('페이지를 누른 뒤라도 되묻고 끝냈다고 알리면 「완료」가 아니고 마칠 때 제목을 다시 짓지 않는다(허락 없이 되물어도 같다)', async () => {

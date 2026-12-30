@@ -59,6 +59,7 @@ import app.pickleclone.ui.resources.task_cancelling
 import app.pickleclone.ui.resources.task_done
 import app.pickleclone.ui.resources.task_failed
 import app.pickleclone.ui.resources.task_finished_at
+import app.pickleclone.ui.resources.task_in_chat
 import app.pickleclone.ui.resources.task_from_automation
 import app.pickleclone.ui.resources.task_from_peer
 import app.pickleclone.ui.resources.task_from_schedule
@@ -202,7 +203,7 @@ internal fun TaskDetailScreen(
                 }
             }
             task.files.forEach { file -> ListRow(file.name, onClick = { onOpenFile(file.id, file.name) }) }
-            task.resultCardId?.let { result -> PickleButton(stringResource(Res.string.task_result), { onResult(result) }, side.fillMaxWidth(), ButtonKind.Text) }
+            task.resultCardId?.let { result -> PickleButton(stringResource(if (task.status == "cancelled") Res.string.task_in_chat else Res.string.task_result), { onResult(result) }, side.fillMaxWidth(), ButtonKind.Text) }
         }
     }
     if (asking) {

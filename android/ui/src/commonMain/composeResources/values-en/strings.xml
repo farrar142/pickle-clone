@@ -24,6 +24,7 @@
     <string name="vault_protect_login_sent">Saved sites and usernames are sent to the AI model.</string>
     <string name="vault_protect_login_fill">It’s filled only on the saved site and its subdomains.</string>
     <string name="vault_protect_card_sent">The last four digits, expiry, cardholder name and confirmed checkout sites are sent to the AI model.</string>
+    <string name="vault_protect_admin_short">The server admin can see it</string>
     <string name="vault_protect_admin">With the current setup, the server administrator can see the values you enter.</string>
     <string name="vault_setup_card">Your card is\nencrypted before saving</string>
     <string name="vault_setup_secret">Your secrets are\nencrypted before saving</string>
@@ -182,6 +183,7 @@
     <string name="empty_contacts">Coming soon</string>
     <string name="not_yet_ios">Not available on iPhone yet</string>
     <string name="my_never">Things never to say</string>
+    <string name="card_band_choice">Please choose</string>
     <string name="card_band_permission">Permission needed</string>
     <string name="card_band_confirm">Please check</string>
     <string name="vault_apps_empty">No saved logins</string>

@@ -75,14 +75,14 @@ class TaskProgressTest {
     private fun Notification.titleAndText() = text(Notification.EXTRA_TITLE) to text(Notification.EXTRA_TEXT)
 
     @Test
-    fun `상태마다 제목과 본문과 색과 아이콘이 다르다`() {
+    fun `상태마다 제목과 본문과 색이 다르고 아이콘은 앱의 다른 알림과 같다`() {
         val notifier = notifier()
         val expected = listOf(
             Triple("running", "맛집 조사" to "검색하는 중", 0 to R.drawable.ic_notification),
-            Triple("input", "입력이 필요해요" to "맛집 조사", 0xFF1A73E8.toInt() to R.drawable.ic_progress_input),
-            Triple("approval", "허락이 필요해요" to "맛집 조사", 0xFF1A73E8.toInt() to R.drawable.ic_progress_approval),
-            Triple("failed", "하지 못했어요" to "맛집 조사", 0xFFE8710A.toInt() to R.drawable.ic_progress_failed),
-            Triple("done", "작업을 마쳤어요" to "맛집 조사", 0 to R.drawable.ic_progress_done),
+            Triple("input", "입력이 필요해요" to "맛집 조사", 0xFF1A73E8.toInt() to R.drawable.ic_notification),
+            Triple("approval", "허락이 필요해요" to "맛집 조사", 0xFF1A73E8.toInt() to R.drawable.ic_notification),
+            Triple("failed", "하지 못했어요" to "맛집 조사", 0xFFE8710A.toInt() to R.drawable.ic_notification),
+            Triple("done", "작업을 마쳤어요" to "맛집 조사", 0 to R.drawable.ic_notification),
         )
         expected.forEachIndexed { i, (state, words, look) ->
             assertTrue(notifier.handle(push(i + 1, state, state)))
@@ -101,6 +101,41 @@ class TaskProgressTest {
         val intent = shadowOf(posted.contentIntent).savedIntent
         assertEquals(PushNotifier.ACTION_OPEN_CARD, intent.action)
         assertEquals("c1", intent.getStringExtra(PushNotifier.EXTRA_CARD_ID))
+    }
+
+    private fun requestShown(requestId: String = "r1") = shadowOf(manager).getNotification(requestId, PushNotifier.PERMISSION_ID)
+
+    private val request = mapOf("type" to "permission_request", "requestId" to "r1", "taskId" to "t1", "cardId" to "c2", "title" to "가게 로그인", "input" to "1")
+
+    @Test
+    fun `입력을 기다리는 일 하나에는 알림도 하나다`() {
+        val notifier = PushNotifier(context, isForeground = { false }, progress = progress())
+        // 요청이 먼저 와도 진행 알림이 요청으로 바뀐다.
+        notifier.handle(push(1))
+        assertTrue(notifier.handle(request))
+        assertNull(requestShown())
+        assertEquals(PushNotifier.PERMISSION_CHANNEL_ID, shown()!!.channelId)
+        assertEquals("입력이 필요해요" to "가게 로그인", shown()!!.titleAndText())
+        assertEquals(0, shown()!!.flags and Notification.FLAG_ONLY_ALERT_ONCE)
+        // 뒤따라 온 진행 알림은 다시 울리지 않는다.
+        notifier.handle(push(2, "input", "t1", "requestId" to "r1"))
+        assertTrue(shown()!!.flags and Notification.FLAG_ONLY_ALERT_ONCE != 0)
+        // 진행 알림이 없던 일은 요청 알림이 뜨고, 진행 알림이 뜨면 그것이 대신한다.
+        notifier.handle(request + ("requestId" to "r2") + ("taskId" to "t2"))
+        assertNotNull(requestShown("r2"))
+        notifier.handle(push(1, "input", "t2", "requestId" to "r2"))
+        assertNull(requestShown("r2"))
+        assertNotNull(shown("t2"))
+    }
+
+    @Test
+    fun `작업 진행을 끄면 떠 있던 것을 지우고 요청 알림이 뜬다`() {
+        val notifier = PushNotifier(context, isForeground = { false }, progress = progress())
+        notifier.handle(push(1))
+        notifier.clearTaskProgress()
+        assertNull(shown())
+        assertTrue(notifier.handle(request))
+        assertNotNull(requestShown())
     }
 
     @Test

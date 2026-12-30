@@ -47,7 +47,7 @@ const pickleTexts = (got: Envelope[]) =>
   got.filter((g) => g.type === 'message.created').map((g) => (g.payload as { message: { role: string; kind: string; body: { text?: string } } }).message).filter((m) => m.role === 'pickle' && m.kind === 'text').map((m) => m.body.text);
 
 const seedTask = (userId: string, calls?: Parameters<typeof seed>[2]) => seed(e, userId, calls);
-const run = (taskId: string, over: { stallMs?: number; maxSteps?: number } = {}) => runTask({ db: e.t.db, redis: e.redis, router: scripted.router, computer, ...over }, taskId);
+const run = (taskId: string, over: { stallMs?: number; maxSteps?: number; maxModelCalls?: number } = {}) => runTask({ db: e.t.db, redis: e.redis, router: scripted.router, computer, ...over }, taskId);
 const taskRow = async (id: string) => (await e.t.db.select().from(tasks).where(eq(tasks.id, id)))[0]!;
 const cardState = async (taskId: string) => (await e.t.db.select().from(cards).where(eq(cards.taskId, taskId)))[0]!;
 
@@ -320,6 +320,38 @@ describe('실패·멈춤', () => {
     expect(await taskRow(taskId)).toMatchObject({ status: 'failed', errorCode: 'step_limit' });
     // 바꾸는 말 앞의 2번 + 그 뒤의 3번.
     expect(await e.t.db.select().from(taskSteps).where(eq(taskSteps.taskId, taskId))).toHaveLength(5);
+  });
+
+  it('하지 않는다고만 거듭 알리면 두 번째에서 정한 말로 끝낸다', async () => {
+    const userId = await readyUser();
+    const { taskId } = await seedTask(userId);
+    let n = 0;
+    handler = () => toolReply([{ id: `d${++n}`, name: 'end_declined', input: {} }]);
+    await run(taskId);
+    expect(n).toBeLessThanOrEqual(2);
+    expect((await cardState(taskId)).state).toMatchObject({ status: 'succeeded', declined: true });
+    const [said] = await e.t.db.select().from(messages).where(eq(messages.clientId, `task-final:${taskId}`));
+    expect((said!.body as { text: string }).text).toBe('하지 못했어요');
+  });
+
+  it('단계로 세지 않는 같은 호출이 이어지면 일찍 멈춘다', async () => {
+    const userId = await readyUser();
+    const { taskId } = await seedTask(userId);
+    let n = 0;
+    handler = () => toolReply([{ id: `r${++n}`, name: 'report_progress', input: { done: 1 } }]);
+    await run(taskId);
+    expect(await taskRow(taskId)).toMatchObject({ status: 'failed', errorCode: 'step_limit' });
+    expect(n).toBeLessThan(10);
+  });
+
+  it('입력을 바꿔 가며 불러도 모델 호출 상한에서 멈춘다', async () => {
+    const userId = await readyUser();
+    const { taskId } = await seedTask(userId);
+    let n = 0;
+    handler = () => toolReply([{ id: `m${++n}`, name: 'report_progress', input: { done: n } }]);
+    await run(taskId, { maxModelCalls: 4 });
+    expect(await taskRow(taskId)).toMatchObject({ status: 'failed', errorCode: 'step_limit' });
+    expect(n).toBeLessThanOrEqual(5);
   });
 
   it('이미 닫힌 작업은 다시 돌리지 않는다(상태 조건)', async () => {

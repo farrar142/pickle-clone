@@ -6,7 +6,7 @@ import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import type { Redis } from 'ioredis';
 import { cards, messages, permissionRequests, taskSteps, tasks, type Db, type DbExecutor } from '@pickle/db';
 import { publishEnvelope, type Envelope } from './bus.js';
-import { patchCardTx } from './cards.js';
+import { CANCELLED_TEXT, patchCardTx } from './cards.js';
 import { postMessageTx } from './messages.js';
 import { announcePermissionAnswer, applyPermissionAnswerTx, declinesOption } from './permissionAnswer.js';
 import { pcEndedText, pcStopOf } from './pc.js';
@@ -45,7 +45,7 @@ export async function closeStoppedTx(tx: DbExecutor, o: { userId: string; taskId
       cardId: card.id,
       ops: [
         { op: 'add', path: '/declined', value: true },
-        ...(declinedText ? [{ op: 'add' as const, path: '/declinedText', value: declinedText }] : []),
+        { op: 'add' as const, path: '/declinedText', value: declinedText ?? CANCELLED_TEXT },
         { op: 'replace', path: '/status', value: 'succeeded' },
         { op: 'replace', path: '/finishedAt', value: o.at.toISOString() },
       ],

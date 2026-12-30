@@ -111,7 +111,7 @@ async function syncTask(d: ProgressDeps, taskId: string, now: number): Promise<v
     return;
   }
   const [wait] = task?.status === 'awaiting_permission'
-    ? await db.select({ kind: permissionRequests.kind, choice: permissionRequests.choice, pc: permissionRequests.pc }).from(permissionRequests).where(and(eq(permissionRequests.taskId, taskId), eq(permissionRequests.status, 'open'))).orderBy(desc(permissionRequests.createdAt)).limit(1)
+    ? await db.select({ id: permissionRequests.id, kind: permissionRequests.kind, choice: permissionRequests.choice, pc: permissionRequests.pc }).from(permissionRequests).where(and(eq(permissionRequests.taskId, taskId), eq(permissionRequests.status, 'open'))).orderBy(desc(permissionRequests.createdAt)).limit(1)
     : [];
   const view = card?.state as TaskCardState | undefined;
   const state = progressStateOf(task, view, wait);
@@ -139,6 +139,7 @@ async function syncTask(d: ProgressDeps, taskId: string, now: number): Promise<v
     cardId,
     seq: String(seq),
     state,
+    ...(wait && (state === 'input' || state === 'approval') ? { requestId: wait.id } : {}),
     title: state === 'removed' ? '' : (task?.title ?? view?.title ?? '작업'),
     // 상한에 닿으면 본문이 더 바뀌지 않으므로 낡은 단계 대신 「작업 중」을 남긴다.
     body: mark?.state === state && count >= PROGRESS_BODY_MAX ? '작업 중' : label,

@@ -63,6 +63,7 @@ import app.pickleclone.ui.proactive.ProactiveCard
 import app.pickleclone.ui.proactive.proactiveCardFor
 import app.pickleclone.ui.resources.Res
 import app.pickleclone.ui.resources.attach_deleted
+import app.pickleclone.ui.resources.card_band_choice
 import app.pickleclone.ui.resources.card_band_permission
 import app.pickleclone.ui.resources.peer_check
 import app.pickleclone.ui.resources.peer_detail
@@ -361,7 +362,8 @@ private fun PermissionCard(
     fun text(key: String) = (option?.get(key) as? JsonPrimitive)?.takeIf { it.isString }?.content
     val shown = if (pending && json != null) JsonObject(json + ("status" to JsonPrimitive(PENDING))) else raw
     val value = remember(shown) { shown.toValue() }
-    BundleCardFrame(value.cardStatus(), Res.string.card_band_permission, modifier, quiet = json != null && waitsForPc(json)) { frame ->
+    val band = if (json?.isChoice() == true) Res.string.card_band_choice else Res.string.card_band_permission
+    BundleCardFrame(value.cardStatus(), band, modifier, quiet = json != null && waitsForPc(json)) { frame ->
         if (open && !pending && !unconfirmed && requestId != null && waitsForPc(json!!)) {
             val stop = BundleAction.AnswerPermission(requestId, "stop")
             PcWaitingCard(json, !blocked(stop)) { onAction(stop) }
@@ -385,6 +387,9 @@ private fun PermissionCard(
         }
     }
 }
+
+/** 로그인 방법을 고르는 카드는 허락이 아니다. */
+fun JsonElement.isChoice(): Boolean = ((this as? JsonObject)?.get("choice") as? JsonPrimitive)?.content == "true"
 
 private const val PERMISSION_CARD = "permission-card"
 private const val PEER_CARD = "peer-card"

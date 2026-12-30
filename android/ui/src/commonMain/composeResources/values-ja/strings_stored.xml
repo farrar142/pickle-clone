@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="stored_input_waiting">入力待ち</string>
+    <string name="stored_choice_waiting">選択を待っています</string>
+    <string name="stored_approval_waiting">許可を待っています</string>
+    <string name="stored_answered">回答を受け取りました</string>
+    <string name="stored_preparing">準備中</string>
+    <string name="stored_cancelled">キャンセル済み</string>
+    <string name="stored_saved">金庫に保存しました</string>
+    <string name="stored_card_saved">カードを保存しました</string>
+    <string name="stored_turned_on">オンにしました</string>
+    <string name="stored_pay_here">支払ってここに入力することにしました</string>
+    <string name="stored_enter_here">ここに入力することにしました</string>
+    <string name="stored_sent">送りました</string>
+    <string name="stored_handed">預けました</string>
+    <string name="stored_forgot_password">パスワードが分からないと回答しました</string>
+    <string name="stored_forgot_id">IDがわからないとのことです</string>
+    <string name="stored_behind">前の作業が終わると始めます</string>
+</resources>

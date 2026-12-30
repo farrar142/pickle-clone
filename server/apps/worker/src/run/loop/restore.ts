@@ -117,6 +117,7 @@ async function fromToolCard(d: Desk, s: State): Promise<void> {
   const approved = request.answeredBy !== 'expired' && request.optionId !== null && !declinesOption(request.options, request.optionId);
   const refusedText = request.answeredBy === 'expired' ? (request.answerText === DISCONNECTED_TEXT ? TOOL_DISCONNECTED_TEXT : TOOL_EXPIRED_TEXT) : request.answeredBy === 'chat' && !request.optionId ? PC_CHANGED_TEXT : PC_REFUSED_TEXT;
   s.pcResume = { callId: held.call.id, seq: held.seq, ...(approved ? { approved: { ...mcpPinOf(request)!, requestId: request.id } } : { refused: refusedText + instruction }) };
+  s.cutOff = refusedText === TOOL_DISCONNECTED_TEXT && !approved;
   s.pending = [held.call, ...held.rest];
   s.carried = saved.results ?? [];
 }

@@ -11,7 +11,7 @@ import { closeOrphanTakeovers } from '../../src/run/recovery.js';
 import { DEFAULT_PERMISSION_LIMITS, isResumable, openWait, type PermissionLimits } from '@pickle/core/task/permission.js';
 import { purchaseApproval } from '@pickle/core/purchase/purchase.js';
 import { openTakeover, TAKEOVER_QUEUED_LABEL, TAKEOVER_WAITING_LABEL, type LiveDeps } from '../../src/task/takeover.js';
-import { computerUserLock, startWorkers } from '../../src/workers.js';
+import { computerUserLock, startWorkers, BEHIND_QUEUED_LABEL } from '../../src/workers.js';
 import { noopPush, type PermissionPush } from '@pickle/core/notify/push.js';
 import { deferred, FakeComputer, scriptedRouter, SEARCH, seedTask, textReply, toolReply, type Prompt } from '../computerHelpers.js';
 import { collectEvents, createEnv, newSettingUser, type Env } from '../helpers.js';
@@ -328,6 +328,22 @@ describe('넘기기 거절과 자리', () => {
       expect(request).toMatchObject({ status: 'open', containerReleasedAt: null });
       await answer(request!.id, 'done');
       await eventually(async () => (await taskRow(second.taskId)).status === 'succeeded');
+    } finally {
+      await workers.close();
+    }
+  });
+
+  it('같은 사용자의 앞 일이 컴퓨터를 쥔 동안 새 일의 카드는 앞 일을 기다린다고 적는다', async () => {
+    handler = () => textReply('끝');
+    const workers = startWorkers({ db: e.t.db, redis: e.redis, prefix: e.prefix, router: scripted.router, computer, busyRetryMs: 20 });
+    try {
+      const userId = await newSettingUser(e);
+      const { taskId } = await seedTask(e, userId);
+      await computerUserLock(e.redis, e.prefix).run(userId, async () => {
+        await e.queues.computerQueue.enqueue(taskId, userId);
+        await eventually(async () => (await cardOf(taskId)).currentLabel === BEHIND_QUEUED_LABEL);
+      });
+      await eventually(async () => (await taskRow(taskId)).status === 'succeeded');
     } finally {
       await workers.close();
     }
