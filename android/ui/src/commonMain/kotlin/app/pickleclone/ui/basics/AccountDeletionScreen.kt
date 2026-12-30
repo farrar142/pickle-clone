@@ -19,6 +19,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import app.pickleclone.ui.LocalSignInReturn
+import app.pickleclone.ui.MY_DELETE_PAGE
 import app.pickleclone.DeleteOutcome
 import app.pickleclone.designsystem.ButtonKind
 import app.pickleclone.designsystem.ErrorBox
@@ -75,6 +77,7 @@ fun AccountDeletionScreen() {
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
     var outcome by remember { mutableStateOf<DeleteOutcome?>(null) }
+    val returns = LocalSignInReturn.current
     var typed by rememberSaveable { mutableStateOf("") }
     var confirming by rememberSaveable { mutableStateOf(false) }
     val delete: (String?) -> Unit = { name ->
@@ -109,7 +112,10 @@ fun AccountDeletionScreen() {
             when (outcome) {
                 DeleteOutcome.Reauth -> {
                     ErrorBox(stringResource(Res.string.deletion_reauth))
-                    PickleButton(stringResource(Res.string.account_sign_in_again), deletion.signInAgain, Modifier.fillMaxWidth(), ButtonKind.Outline)
+                    PickleButton(stringResource(Res.string.account_sign_in_again), {
+                        returns?.keep(MY_DELETE_PAGE)
+                        deletion.signInAgain()
+                    }, Modifier.fillMaxWidth(), ButtonKind.Outline)
                 }
                 DeleteOutcome.NameMismatch -> ErrorBox(stringResource(Res.string.deletion_name_mismatch))
                 DeleteOutcome.Failed -> ErrorBox(stringResource(Res.string.deletion_failed))

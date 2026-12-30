@@ -74,6 +74,7 @@ fun AccountLoginPage(ui: AccountLoginUi) {
     val login = ui.login
     val state by login.state.collectAsState()
     val scope = rememberCoroutineScope()
+    val returns = LocalSignInReturn.current
     val status = state.status ?: return
     val step = state.step
     BackHandler(enabled = step != AccountStep.Menu) { login.open(AccountStep.Menu) }
@@ -105,7 +106,10 @@ fun AccountLoginPage(ui: AccountLoginUi) {
             val busy = state.busy
             val error: @Composable () -> Unit = {
                 state.error?.let { ErrorBox(it.message ?: stringResource(Res.string.error_network)) }
-                if (state.reauth) PickleButton(stringResource(Res.string.account_sign_in_again), ui.signInAgain, Modifier.fillMaxWidth(), ButtonKind.Outline)
+                if (state.reauth) PickleButton(stringResource(Res.string.account_sign_in_again), {
+                    returns?.keep(MY_LOGIN_PAGE)
+                    ui.signInAgain()
+                }, Modifier.fillMaxWidth(), ButtonKind.Outline)
                 if (busy) Progress()
             }
             val confirm: @Composable (StringResource, Boolean, () -> Unit) -> Unit = { label, ready, onClick ->

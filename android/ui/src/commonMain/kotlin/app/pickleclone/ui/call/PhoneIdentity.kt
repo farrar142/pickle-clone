@@ -37,6 +37,14 @@ import app.pickleclone.designsystem.PickleButton
 import app.pickleclone.designsystem.PickleConfirmDialog
 import app.pickleclone.designsystem.PickleField
 import app.pickleclone.designsystem.PickleTheme
+import app.pickleclone.designsystem.ResultKind
+import app.pickleclone.designsystem.ResultLine
+import app.pickleclone.ui.LocalSignInReturn
+import app.pickleclone.ui.MY_PHONE_PAGE
+import app.pickleclone.ui.resources.phone_identity_edit_number
+import app.pickleclone.ui.resources.phone_identity_notice_off
+import app.pickleclone.ui.resources.phone_identity_sent_to
+import app.pickleclone.ui.resources.phone_identity_verified
 import app.pickleclone.designsystem.Progress
 import app.pickleclone.designsystem.SwitchRow
 import app.pickleclone.designsystem.Text
@@ -116,6 +124,10 @@ internal fun VerifyHint() {
             is ApiResult.NetworkError -> Unit
         }
     }
+    if (verify.verified) {
+        ResultLine(ResultKind.Succeeded, stringResource(Res.string.phone_identity_verified), Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal, vertical = PickleTheme.spacing.md))
+        return
+    }
     if (!unverified) return
     Column(
         Modifier.fillMaxWidth().padding(horizontal = PickleTheme.spacing.screenHorizontal, vertical = PickleTheme.spacing.md),
@@ -126,8 +138,8 @@ internal fun VerifyHint() {
     }
 }
 
-/** 전화 카드의 「번호 인증하기」. [closed] 는 화면을 닫은 횟수라, 바뀌면 번호를 다시 읽는다. */
-internal class PhoneVerify(val closed: Int, val open: () -> Unit)
+/** 전화 카드의 「번호 인증하기」. [closed] 는 화면을 닫은 횟수라, 바뀌면 번호를 다시 읽는다. [verified] 는 방금 인증하고 닫았다. */
+internal class PhoneVerify(val closed: Int, val verified: Boolean, val open: () -> Unit)
 
 internal val LocalPhoneVerify = compositionLocalOf<PhoneVerify?> { null }
 
@@ -136,16 +148,23 @@ internal val LocalPhoneVerify = compositionLocalOf<PhoneVerify?> { null }
 fun PhoneVerifyHost(dismiss: Int = 0, content: @Composable () -> Unit) {
     var open by rememberSaveable { mutableStateOf(false) }
     var closed by remember { mutableIntStateOf(0) }
+    var verified by remember { mutableStateOf(false) }
     val close: () -> Unit = {
         open = false
         closed++
     }
     LaunchedEffect(dismiss) { if (dismiss > 0) open = false }
-    CompositionLocalProvider(LocalPhoneVerify provides PhoneVerify(closed) { open = true }, content = content)
+    CompositionLocalProvider(LocalPhoneVerify provides PhoneVerify(closed, verified) {
+        verified = false
+        open = true
+    }, content = content)
     val server = LocalProactive.current.server
     if (open && server != null) {
         BackHandler { close() }
-        FullScreen { SubPage(stringResource(Res.string.phone_identity_title), close) { PhoneIdentityPage(server, onVerified = close) } }
+        FullScreen { SubPage(stringResource(Res.string.phone_identity_title), close) { PhoneIdentityPage(server, onVerified = {
+            verified = true
+            close()
+        }) } }
     }
 }
 
@@ -192,8 +211,15 @@ internal fun PhoneIdentityPage(server: ProactiveServer, onVerified: () -> Unit =
     }
 
     val scope = rememberCoroutineScope()
-    var changing by rememberSaveable { mutableStateOf(false) }
-    var number by rememberSaveable { mutableStateOf("") }
+    val returns = LocalSignInReturn.current
+    // 다시 로그인하기 전에 적어 둔 번호.
+    var number by rememberSaveable { mutableStateOf(returns?.takeNumber().orEmpty()) }
+    var changing by rememberSaveable { mutableStateOf(number.isNotEmpty() && phone.number != null) }
+    var done by rememberSaveable { mutableStateOf(false) }
+    // 코드 화면에서 「번호 고치기」를 눌렀다. 보낸 것과 같으면 다시 보내지 않는다.
+    var editing by rememberSaveable { mutableStateOf(false) }
+    var sentNumber by rememberSaveable { mutableStateOf("") }
+    var sentDiscoverable by rememberSaveable { mutableStateOf(true) }
     var discoverable by rememberSaveable { mutableStateOf(phone.discoverable) }
     var codeId by rememberSaveable { mutableStateOf<String?>(null) }
     var code by rememberSaveable { mutableStateOf("") }
@@ -236,9 +262,17 @@ internal fun PhoneIdentityPage(server: ProactiveServer, onVerified: () -> Unit =
         }
     }
     fun send() {
+        if (editing && codeId != null && number == sentNumber && discoverable == sentDiscoverable && left(expiresAt) > 0) {
+            editing = false
+            refused = null
+            return
+        }
         sends++
         call({ server.api.requestPhoneCode(it, number, discoverable) }) { sent ->
             codeId = sent.codeId
+            sentNumber = number
+            sentDiscoverable = discoverable
+            editing = false
             code = ""
             val at = elapsedMillis()
             expiresAt = at + sent.expiresIn * 1000L
@@ -251,11 +285,15 @@ internal fun PhoneIdentityPage(server: ProactiveServer, onVerified: () -> Unit =
     @Composable
     fun note(text: String) = Text(text, inset, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
+    val notice = stringResource(if (discoverable) Res.string.phone_identity_notice else Res.string.phone_identity_notice_off)
+
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical = PickleTheme.spacing.lg), verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.md)) {
-        val pending = codeId
+        val pending = codeId.takeIf { !editing }
         val saved = phone.number
         when {
             pending != null -> {
+                note(stringResource(Res.string.phone_identity_sent_to, shownNumber(sentNumber)))
+                PickleButton(stringResource(Res.string.phone_identity_edit_number), { editing = true; refused = null }, inset, ButtonKind.Text, enabled = !busy)
                 if (phone.delivery == "log") note(stringResource(Res.string.phone_identity_log_server))
                 PickleField(
                     code,
@@ -279,6 +317,7 @@ internal fun PhoneIdentityPage(server: ProactiveServer, onVerified: () -> Unit =
                             codeId = null
                             changing = false
                             number = ""
+                            done = true
                             onVerified()
                         }
                     },
@@ -302,14 +341,13 @@ internal fun PhoneIdentityPage(server: ProactiveServer, onVerified: () -> Unit =
                     inset,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
                 )
-                note(stringResource(Res.string.phone_identity_notice))
                 // 번호를 바꿀 때는 지금 값이 그대로라 스위치가 없다.
-                if (saved == null) SwitchRow(stringResource(Res.string.phone_identity_discoverable), discoverable, { discoverable = it })
+                if (saved == null) SwitchRow(stringResource(Res.string.phone_identity_discoverable), discoverable, { discoverable = it }, detail = notice) else note(notice)
                 PickleButton(stringResource(Res.string.phone_identity_send), { send() }, inset, enabled = !busy && number.isNotBlank())
             }
             else -> {
                 Text(shownNumber(saved), inset, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
-                note(stringResource(Res.string.phone_identity_notice))
+                if (done) ResultLine(ResultKind.Succeeded, stringResource(Res.string.phone_identity_verified), inset)
                 SwitchRow(
                     stringResource(Res.string.phone_identity_discoverable),
                     discoverable,
@@ -317,9 +355,10 @@ internal fun PhoneIdentityPage(server: ProactiveServer, onVerified: () -> Unit =
                         discoverable = on
                         call({ server.api.setPhoneDiscoverable(it, on) }, onRefused = { discoverable = !on }) { loaded = it }
                     },
+                    detail = notice,
                     enabled = !busy,
                 )
-                PickleButton(stringResource(Res.string.phone_identity_change), { changing = true; refused = null }, inset, ButtonKind.Outline, enabled = !busy)
+                PickleButton(stringResource(Res.string.phone_identity_change), { changing = true; done = false; refused = null }, inset, ButtonKind.Outline, enabled = !busy)
                 PickleButton(stringResource(Res.string.phone_identity_remove), { removing = true }, inset, ButtonKind.TextDanger, enabled = !busy)
             }
         }
@@ -328,7 +367,12 @@ internal fun PhoneIdentityPage(server: ProactiveServer, onVerified: () -> Unit =
             val wait = left(retryAt)
             if (wait > 0) note(stringResource(Res.string.phone_identity_wait, wait.toInt()))
             val login = LocalAccountLogin.current
-            if (r.reauth && login != null) PickleButton(stringResource(Res.string.account_sign_in_again), login.signInAgain, inset, ButtonKind.Outline)
+            if (r.reauth && login != null) {
+                PickleButton(stringResource(Res.string.account_sign_in_again), {
+                    returns?.keep(MY_PHONE_PAGE, if (changing) number else "")
+                    login.signInAgain()
+                }, inset, ButtonKind.Outline)
+            }
         }
     }
     if (removing) {

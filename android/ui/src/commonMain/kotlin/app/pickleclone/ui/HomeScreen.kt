@@ -131,6 +131,14 @@ fun ChatHomeScreen(
     var tab by rememberSaveable { mutableStateOf(MainTab.Chat) }
     // 입력창 초안은 탭을 오가도 남는다.
     var draft by rememberSaveable { mutableStateOf("") }
+    // 화면 카드로 다른 탭을 열었으면 그 카드. 거기서 뒤로 가면 카드가 있는 채팅이다(명세 16 §3).
+    var chatCard by rememberSaveable { mutableStateOf<String?>(null) }
+    var resultFocus by rememberSaveable { mutableStateOf<String?>(null) }
+    val backToChat = {
+        resultFocus = chatCard?.takeIf { it.isNotEmpty() }
+        chatCard = null
+        tab = MainTab.Chat
+    }
     // 저장할 것이 남은 화면이 있으면 탭을 옮기기 전에 묻는다.
     val leaveGuard = remember { LeaveGuard() }
     val example = stringResource(Res.string.permission_talk_example)
@@ -143,16 +151,17 @@ fun ChatHomeScreen(
     androidx.compose.runtime.LaunchedEffect(pendingContact) {
         if (pendingContact != null) {
             if (tab != MainTab.Contacts) leaveGuard.tryLeave { tab = MainTab.Contacts }
+            chatCard = null
             archiveActions.onCloseViewer()
         }
     }
     // 시작 탭이 아니면 뒤로 가기는 채팅 탭으로(앱을 닫지 않는다).
-    BackHandler(enabled = tab != MainTab.Chat && viewer == null) { leaveGuard.tryLeave { tab = MainTab.Chat } }
+    BackHandler(enabled = tab != MainTab.Chat && viewer == null) { leaveGuard.tryLeave { if (chatCard != null) backToChat() else tab = MainTab.Chat } }
     // md 시트가 열려 있으면 뒤로 가기는 시트만 닫는다.
     BackHandler(enabled = viewer != null) { archiveActions.onCloseViewer() }
     // 아래 탭을 바꾸면 통화가 끝난다(명세 07 §12). 통화는 채팅 탭에서만 건다.
     val call = LocalCall.current
-    androidx.compose.runtime.LaunchedEffect(tab) { if (tab != MainTab.Chat) call?.calls?.end() }
+    androidx.compose.runtime.LaunchedEffect(tab) { if (tab != MainTab.Chat) call?.calls?.end() else chatCard = null }
     val callsEnabled = rememberCallsEnabled(state.connection == ConnectionState.Online)
     val ready = LocalProactive.current.ready
     var profile by rememberSaveable { mutableStateOf(false) }
@@ -165,7 +174,6 @@ fun ChatHomeScreen(
     var taskId by rememberSaveable { mutableStateOf<String?>(null) }
     var taskCardId by rememberSaveable { mutableStateOf<String?>(null) }
     var taskTitle by rememberSaveable { mutableStateOf("") }
-    var resultFocus by rememberSaveable { mutableStateOf<String?>(null) }
     val taskOpen = taskId != null || taskCardId != null
     val closeTask = {
         taskId = null
@@ -240,7 +248,7 @@ fun ChatHomeScreen(
         if (phoneServed) add(AppScreen.Phone)
         if (phonebook != null) add(AppScreen.Phonebook)
     }
-    val openScreen: (AppScreen, String?) -> Unit = { screen, contactId ->
+    val openScreen: (AppScreen, String?, String?) -> Unit = { screen, contactId, cardId ->
         when (screen) {
             AppScreen.Conversations -> conversations = true
             AppScreen.Archive -> tab = MainTab.Archive
@@ -286,6 +294,17 @@ fun ChatHomeScreen(
             // 아직 만들지 않은 화면은 [screens] 에 없어 단추가 없다.
             else -> Unit
         }
+        if (tab != MainTab.Chat) chatCard = cardId.orEmpty()
+    }
+    // 다시 로그인했으면 하던 화면으로 돌아간다.
+    val returns = LocalSignInReturn.current
+    androidx.compose.runtime.SideEffect { returns?.openedFrom = chatCard }
+    androidx.compose.runtime.LaunchedEffect(returns) {
+        returns?.takePlace()?.let {
+            chatCard = it.chatCard
+            myStart = it.page
+            tab = MainTab.My
+        }
     }
     var sawSetup by remember { mutableStateOf(false) }
     var leaving by remember { mutableStateOf(false) }
@@ -329,7 +348,7 @@ fun ChatHomeScreen(
                         tab = MainTab.Chat
                         window.onClose()
                     }
-                    CompositionLocalProvider(LocalLeaveGuard provides leaveGuard, LocalAskPickle provides ask) { ContactsTab(tab.label, contactsStart, contactsStartId, onStarted = { contactsStart = null }) }
+                    CompositionLocalProvider(LocalLeaveGuard provides leaveGuard, LocalAskPickle provides ask) { ContactsTab(tab.label, contactsStart, contactsStartId, onStarted = { contactsStart = null }, onExit = backToChat.takeIf { chatCard != null }) }
                 }
                 MainTab.My -> MyTab(onSignOut, loadDevices, notifications, pickleName ?: appName(), permission, vault = cards.vault, onTalk = {
                     if (draft.isBlank()) draft = example
@@ -337,10 +356,15 @@ fun ChatHomeScreen(
                 }, startPage = myStart, onPage = {
                     myPage = it
                     myStart = null
-                })
+                }, onExit = backToChat.takeIf { chatCard != null })
             }
         }
-        if (!keyboardOpen) TabBar(tab) { next -> leaveGuard.tryLeave { tab = next } }
+        if (!keyboardOpen) TabBar(tab) { next ->
+            leaveGuard.tryLeave {
+                chatCard = null
+                tab = next
+            }
+        }
     } } }
     // 검색은 탭 막대까지 덮는다. 대화·전화 기록은 그 위에 열려 뒤로 가면 검색이 남는다.
     val word = search

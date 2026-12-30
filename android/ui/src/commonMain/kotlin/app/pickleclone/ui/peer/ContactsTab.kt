@@ -5,6 +5,9 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.runtime.rememberCoroutineScope
 import app.pickleclone.designsystem.ButtonKind
 import app.pickleclone.designsystem.ErrorBox
+import app.pickleclone.designsystem.ResultKind
+import app.pickleclone.designsystem.ResultLine
+import app.pickleclone.ui.resources.contact_unlinked
 import app.pickleclone.designsystem.PickleButton
 import app.pickleclone.protocol.ApiResult
 import app.pickleclone.protocol.PhonebookAsk
@@ -94,13 +97,23 @@ fun ContactsTab(
     /** [start] 가 연락처 상세일 때의 그 연락처. */
     startContact: String? = null,
     onStarted: () -> Unit = {},
+    /** 화면 카드에서 왔으면 처음 연 화면의 뒤로 가기가 이것이다. */
+    onExit: (() -> Unit)? = null,
 ) {
     val ui = LocalContacts.current ?: return EmptyState(title, if (NotYet.Contacts in LocalNotYet.current) Res.string.not_yet_ios else Res.string.empty_contacts)
     val screens = LocalPeerTalkScreens.current
     val guard = LocalLeaveGuard.current
     var stack by rememberSaveable { mutableStateOf(ArrayList<String>()) }
-    val push = { page: String -> stack = ArrayList(stack + page) }
+    // 끊은 뒤 목록에서 알린다.
+    var unlinked by rememberSaveable { mutableStateOf(false) }
+    var entry by rememberSaveable { mutableStateOf<String?>(null) }
+    val push = { page: String ->
+        unlinked = false
+        stack = ArrayList(stack + page)
+    }
     val pop = { stack = ArrayList(stack.dropLast(1)) }
+    val back = { if (onExit != null && stack.size == 1 && stack[0] == entry) onExit() else pop() }
+    LaunchedEffect(stack.isEmpty()) { if (stack.isEmpty() && start == null) entry = null }
     val pending by ui.pendingContact.collectAsState()
     LaunchedEffect(pending) {
         pending?.let {
@@ -120,14 +133,16 @@ fun ContactsTab(
             AppScreen.Contact -> startContact?.let { arrayListOf(DETAIL + it) } ?: arrayListOf()
             else -> arrayListOf()
         }
+        entry = stack.lastOrNull()
         onStarted()
     }
     val page = stack.lastOrNull()
-    BackHandler(enabled = page != null) { guard.tryLeave(pop) }
+    BackHandler(enabled = page != null) { guard.tryLeave(back) }
     when {
         page == null -> ContactList(
             ui,
             title,
+            unlinked,
             onAdd = { push(ADD) },
             onInbox = screens.inbox?.let { { push(INBOX) } },
             onContact = { push(DETAIL + it) },
@@ -135,9 +150,9 @@ fun ContactsTab(
             onNumber = { push(NUMBER + it) },
             onGroup = { push(if (it == null) GROUP_NEW else GROUP + it) },
         )
-        page == GROUP_NEW -> PeerPage(stringResource(Res.string.group_create), pop) { GroupPage(ui, null, pop) }
-        page.startsWith(GROUP) -> PeerPage(stringResource(Res.string.group_edit), pop) { GroupPage(ui, page.removePrefix(GROUP), pop) }
-        page == ADD -> PeerPage(stringResource(Res.string.contact_add), pop) {
+        page == GROUP_NEW -> PeerPage(stringResource(Res.string.group_create), back) { GroupPage(ui, null, pop) }
+        page.startsWith(GROUP) -> PeerPage(stringResource(Res.string.group_edit), back) { GroupPage(ui, page.removePrefix(GROUP), pop) }
+        page == ADD -> PeerPage(stringResource(Res.string.contact_add), back) {
             val served = numbers?.value != null
             AddContact(
                 ui,
@@ -146,11 +161,11 @@ fun ContactsTab(
                 onNumber = if (served) ({ push(NUMBER_NEW) }) else null,
             ) { push(CONFIRM + it) }
         }
-        page == PHONEBOOK -> PeerPage(stringResource(Res.string.phonebook_title), pop) { if (phonebook != null && numbers != null) PhonebookPage(phonebook, numbers) }
-        page == NUMBER_NEW -> PeerPage(stringResource(Res.string.phonebook_add), pop) {
+        page == PHONEBOOK -> PeerPage(stringResource(Res.string.phonebook_title), back) { if (phonebook != null && numbers != null) PhonebookPage(phonebook, numbers) }
+        page == NUMBER_NEW -> PeerPage(stringResource(Res.string.phonebook_add), back) {
             if (phonebook != null) PhonebookForm(phonebook, null) { numbers?.reload?.invoke(); stack = ArrayList() }
         }
-        page.startsWith(NUMBER) -> PeerPage(stringResource(Res.string.phonebook_numbers), pop) {
+        page.startsWith(NUMBER) -> PeerPage(stringResource(Res.string.phonebook_numbers), back) {
             if (phonebook != null) PhonebookPerson(
                 phonebook,
                 page.removePrefix(NUMBER),
@@ -158,23 +173,27 @@ fun ContactsTab(
                 onDeleted = { numbers?.reload?.invoke(); pop() },
             )
         }
-        page.startsWith(NUMBER_EDIT) -> PeerPage(stringResource(Res.string.phonebook_edit), pop) {
+        page.startsWith(NUMBER_EDIT) -> PeerPage(stringResource(Res.string.phonebook_edit), back) {
             val entry = editing?.takeIf { it.id == page.removePrefix(NUMBER_EDIT) }
             if (phonebook != null && entry != null) PhonebookForm(phonebook, entry) { numbers?.reload?.invoke(); pop() }
         }
-        page == INVITE -> PeerPage(stringResource(Res.string.invite_link_title), pop) { InviteLinksPage(ui) }
-        page.startsWith(CONFIRM) -> PeerPage(stringResource(Res.string.contact_confirm), pop) {
+        page == INVITE -> PeerPage(stringResource(Res.string.invite_link_title), back) { InviteLinksPage(ui) }
+        page.startsWith(CONFIRM) -> PeerPage(stringResource(Res.string.contact_confirm), back) {
             ConfirmContact(ui, page.removePrefix(CONFIRM)) { stack = ArrayList() }
         }
         page.startsWith(DETAIL) -> ContactDetail(
             ui,
             page.removePrefix(DETAIL),
             onErrand = screens.errand?.let { { id: String -> guard.tryLeave { push(ERRAND + id) } } },
-            onBack = { guard.tryLeave(pop) },
+            onBack = { guard.tryLeave(back) },
             onRemoved = pop,
+            onUnlinked = {
+                unlinked = true
+                pop()
+            },
         )
-        page == INBOX -> screens.inbox?.invoke(pop)
-        page.startsWith(ERRAND) -> screens.errand?.invoke(page.removePrefix(ERRAND), pop)
+        page == INBOX -> screens.inbox?.invoke(back)
+        page.startsWith(ERRAND) -> screens.errand?.invoke(page.removePrefix(ERRAND), back)
     }
 }
 
@@ -182,6 +201,7 @@ fun ContactsTab(
 private fun ContactList(
     ui: ContactsUi,
     title: StringResource,
+    unlinkedNow: Boolean,
     onAdd: () -> Unit,
     onInbox: (() -> Unit)?,
     onContact: (String) -> Unit,
@@ -212,6 +232,9 @@ private fun ContactList(
             val people = if (linked.isEmpty()) list.contacts else list.contacts.sortedBy { it.shownName }
             LazyColumn(Modifier.fillMaxSize()) {
                 item { VerifyHint() }
+                if (unlinkedNow) item {
+                    ResultLine(ResultKind.Succeeded, stringResource(Res.string.contact_unlinked), Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal, vertical = PickleTheme.spacing.md))
+                }
                 items(list.asks, key = { "ask:${it.id}" }) { ask -> AskRow(ui, ask, loader.reload) }
                 if (onInbox != null) item {
                     ListRow(

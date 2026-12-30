@@ -1137,12 +1137,12 @@
     <string name="phone_identity_verify">Verify</string>
     <string name="phone_identity_resend">Send a new code</string>
     <string name="phone_identity_resend_in">Send a new code (%1$s)</string>
-    <string name="phone_identity_log_server">This server doesn’t send text messages. Ask the server owner for your code</string>
+    <string name="phone_identity_log_server">This server doesn’t send text messages. Ask the server administrator for your code</string>
     <string name="phone_identity_change">Change number</string>
     <string name="phone_identity_remove">Remove</string>
     <string name="phone_identity_remove_title">Remove your phone number?</string>
     <string name="phone_identity_remove_message">Contacts already added stay.</string>
-    <string name="phone_identity_reauth">Please sign in again.</string>
+    <string name="phone_identity_reauth">Please sign in again to change or remove your number.</string>
     <string name="phone_identity_rate_limited">You can’t get another code right now. Please try again later.</string>
     <string name="phone_identity_wait">Try again in %1$d seconds.</string>
     <string name="phone_identity_code_wrong">That code doesn’t match.</string>
@@ -1161,6 +1161,13 @@
     <string name="contact_unlink">Not this person</string>
     <string name="contact_unlink_title">Not this person?</string>
     <string name="contact_unlink_message">Only the Pickle contact is removed; the number from your address book stays. It won’t be linked again.</string>
-    <string name="contact_delete_phonebook">The numbers from your address book are deleted too.</string>
+    <string name="contact_delete_phonebook">The numbers from your address book are deleted too. To add them again, use “Add by phone number”. Reloading won’t bring them back.</string>
     <string name="phonebook_disconnect_message_linked">This deletes the people and nicknames loaded from this device and the Pickle contacts added automatically, and closes call confirmation cards that are waiting. Pickle contacts you changed or talked with, past conversations and call records stay. This can’t be undone.</string>
+    <string name="phone_identity_notice_off">No new connections are made. Existing contacts stay</string>
+    <string name="phone_identity_sent_to">Code sent to %1$s</string>
+    <string name="phone_identity_edit_number">Edit number</string>
+    <string name="phone_identity_verified">Your number is verified</string>
+    <string name="contact_unlinked">Disconnected</string>
+    <string name="contact_peer_name">Name they use</string>
+    <string name="phonebook_use_linked">My contact list, call requests, finding people who use Pickle</string>
 </resources>

@@ -1136,12 +1136,12 @@
     <string name="phone_identity_verify">인증</string>
     <string name="phone_identity_resend">코드 다시 받기</string>
     <string name="phone_identity_resend_in">코드 다시 받기 (%1$s)</string>
-    <string name="phone_identity_log_server">문자를 보내지 않는 서버예요. 서버 주인에게 코드를 받아 주세요</string>
+    <string name="phone_identity_log_server">문자를 보내지 않는 서버예요. 서버 관리자에게 코드를 받아 주세요</string>
     <string name="phone_identity_change">전화번호 변경</string>
     <string name="phone_identity_remove">지우기</string>
     <string name="phone_identity_remove_title">전화번호를 지울까요?</string>
     <string name="phone_identity_remove_message">이미 생긴 연락처는 남아요.</string>
-    <string name="phone_identity_reauth">다시 로그인해 주세요.</string>
+    <string name="phone_identity_reauth">번호를 바꾸거나 지우려면 다시 로그인해 주세요.</string>
     <string name="phone_identity_rate_limited">지금은 코드를 더 보낼 수 없어요. 나중에 다시 해 주세요.</string>
     <string name="phone_identity_wait">%1$d초 뒤에 다시 해 주세요.</string>
     <string name="phone_identity_code_wrong">코드가 맞지 않아요.</string>
@@ -1160,6 +1160,13 @@
     <string name="contact_unlink">이 사람이 아니에요</string>
     <string name="contact_unlink_title">이 사람이 아닌가요?</string>
     <string name="contact_unlink_message">피클 연락처만 지우고 주소록의 번호는 남겨요. 다시 잇지 않아요.</string>
-    <string name="contact_delete_phonebook">주소록에서 불러온 번호도 함께 지워요.</string>
+    <string name="contact_delete_phonebook">주소록에서 불러온 번호도 함께 지워요. 다시 넣으려면 「전화번호로 추가」를 쓰세요. 다시 불러오기로는 돌아오지 않아요.</string>
     <string name="phonebook_disconnect_message_linked">이 기기에서 불러온 사람과 별명, 자동으로 추가한 피클 연락처를 지우고, 걸기를 기다리는 확인 카드를 닫아요. 설정을 바꿨거나 대화한 피클 연락처, 지난 대화와 통화 기록은 남아요. 되돌릴 수 없어요.</string>
+    <string name="phone_identity_notice_off">새로 이어지지 않아요. 이미 생긴 연락처는 남아요</string>
+    <string name="phone_identity_sent_to">코드를 보낸 번호 %1$s</string>
+    <string name="phone_identity_edit_number">번호 고치기</string>
+    <string name="phone_identity_verified">번호를 인증했어요</string>
+    <string name="contact_unlinked">연결을 끊었어요</string>
+    <string name="contact_peer_name">상대가 쓰는 이름</string>
+    <string name="phonebook_use_linked">내 연락처 목록, 전화 부탁, 피클 쓰는 사람 찾기</string>
 </resources>

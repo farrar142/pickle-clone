@@ -34,6 +34,9 @@ import app.pickleclone.protocol.approvePhoneCall
 import app.pickleclone.protocol.myPhoneNumber
 import app.pickleclone.protocol.verifiedPhone
 import app.pickleclone.ui.resources.phone_identity_verify_first
+import app.pickleclone.ui.resources.phone_identity_verified
+import app.pickleclone.designsystem.ResultKind
+import app.pickleclone.designsystem.ResultLine
 import app.pickleclone.ui.resources.phone_identity_verify_number
 import androidx.compose.foundation.layout.fillMaxWidth
 import app.pickleclone.ui.BundleCardFrame
@@ -159,7 +162,10 @@ internal fun PhoneCallCard(card: ProactiveCard) {
                 Column(Modifier.padding(bottom = PickleTheme.spacing.md), verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.md)) {
                     if (number) {
                         val saved = myNumber
-                        if (saved != null) Text(saved, style = MaterialTheme.typography.bodyLarge, softWrap = false, maxLines = 1)
+                        if (saved != null) {
+                            Text(saved, style = MaterialTheme.typography.bodyLarge, softWrap = false, maxLines = 1)
+                            if (mustVerify && verify?.verified == true) ResultLine(ResultKind.Succeeded, stringResource(Res.string.phone_identity_verified))
+                        }
                         else if (mustVerify && verify != null) {
                             PickleButton(stringResource(Res.string.phone_identity_verify_number), verify.open, Modifier.fillMaxWidth(), ButtonKind.Outline)
                             Text(stringResource(Res.string.phone_identity_verify_first), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
