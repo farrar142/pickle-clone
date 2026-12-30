@@ -1,7 +1,7 @@
 // 통화가 주인의 답을 기다리는 동안 온 채팅(명세 14 §8.4). 질문 카드의 답과 같은 길로 전한다.
 import { and, desc, eq, isNull, sql } from 'drizzle-orm';
 import { pendingActions, phoneCalls, phoneQuestions } from '@pickle/db';
-import { foreignAnswer, logErrorKind, phoneAnswerKorean, phoneAnswerVerdict, phoneContentAllowed, type ModelRouter, type PhoneAnswerVerdict } from '@pickle/agent';
+import { foreignAnswer, isPlainAgreement, logErrorKind, phoneAnswerKorean, phoneAnswerVerdict, phoneContentAllowed, type ModelRouter, type PhoneAnswerVerdict } from '@pickle/agent';
 import { answerPhoneQuestion, phoneAnsweringKey, publishEnvelope, publishEvent } from '@pickle/events';
 import { asPhoneAnswer, maskCardNumbers, PHONE_AGREE_ANSWER, PHONE_UNAVAILABLE_TEXT, phoneBlockedText } from '@pickle/protocol';
 import type { ChatDeps } from './chat.js';
@@ -48,6 +48,7 @@ export async function answerWaitingPhone({ db, redis }: ChatDeps, o: { userId: s
       });
     }
     if (verdict === 'unrelated') return null;
+    if (verdict === 'agree' && proposed && !isPlainAgreement(said)) verdict = 'unclear';
     let text = verdict === 'agree' && proposed ? PHONE_AGREE_ANSWER : asPhoneAnswer(said);
     if (verdict === 'unclear' && text !== PHONE_AGREE_ANSWER) return reply(`지금 통화에서 이걸 묻고 있어요. 어떻게 답할까요?\n${question}`, '답을 다시 물음');
 

@@ -477,6 +477,7 @@ describe('통화 중 물음에 채팅으로 답하기', () => {
     ['응 그걸로', 'agree', '그렇게 해요'],
     ['5시는 되는지 물어봐', 'answer', '5시는 되는지 물어봐'],
     ['음 글쎄', 'unclear', null],
+    ['아빠한테 언제 오는지 물어봐', 'agree', null],
   ])('「%s」(판정 %s)', async (words, verdict, sent) => {
     const { userId, state } = await waiting();
     answered = verdict;

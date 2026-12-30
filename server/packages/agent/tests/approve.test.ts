@@ -83,3 +83,25 @@ describe('카드가 여럿일 때', () => {
     expect(canApprove('둘 다 주문해 줘', PAY, open, false)).toBe(true);
   });
 });
+
+describe('허락을 기다릴 때 온 말', () => {
+  const tell = (title: string, yes: string, no: string): OpenPermission => ({ requestId: 'r1', title, options: [{ id: 'o1', label: yes }, { id: 'o2', label: no, declines: true }] });
+  table(
+    '한국어 카드',
+    tell('유나에게 전할까요?', '보내 주세요', '보내지 않기'),
+    ['응', '네', '보내 주세요', '좋아 보내줘'],
+    ['네, 그리고 아빠한테도 안부 전해', '아빠한테 언제 오는지 물어봐', '응 佐藤にも聞いて', '네 позвони 해 줘'],
+  );
+  table(
+    '영어 카드',
+    tell('Tell Yuna?', 'Send it', 'Don’t send'),
+    ['yes', 'Yes, send it', 'ok', 'sure, go ahead', 'send it', 'Yes please.', 'OK, do it'],
+    ['Ask Dad when he gets home', 'yes, and ask Dad too', 'ok, tell Dad as well', 'no', 'thanks', 'send it to Dad', 'yes?'],
+  );
+  table(
+    '일본어 카드',
+    tell('佐藤さんに伝えますか？', '送ってください', '送らないで'),
+    ['はい', 'うん', '送ってください', 'はい、送ってください。', 'お願いします', 'ええ、そうしてください', 'それでお願いします', 'OK、送って'],
+    ['お父さんにいつ帰るか聞いて', '部長に資料を渡したと伝えて', 'はい、お父さんにも聞いて', 'いいえ', 'いいです', '送らないで', 'ありがとう', 'はい？', '네 お父さん', 'Ask Dad'],
+  );
+});
