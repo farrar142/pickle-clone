@@ -416,7 +416,7 @@
     <string name="peer_block_title">%1$sさんのPickleをブロックしますか？</string>
     <string name="peer_block_message">メッセージを受け付けなくなり、待っていた分は消えます。「ブロックした人」で解除しても、連絡先への再追加が必要です。</string>
     <string name="peer_of">%1$sさんのPickle</string>
-    <string name="peer_mine">自分のPickle</string>
+    <string name="peer_mine">マイPickle</string>
     <string name="peer_state_held">まだ返事がありません</string>
     <string name="peer_state_active">話し中</string>
     <string name="peer_state_waiting">自分の確認が必要です</string>
@@ -437,7 +437,7 @@
     <string name="peer_reject">やめておきます</string>
     <string name="peer_reject_appointment">この時間は無理です</string>
     <string name="peer_reject_title">この時間は無理だと伝えますか？</string>
-    <string name="peer_reject_message">自分のPickleが断りを受けて、別の時刻を提案するか話を終えます。</string>
+    <string name="peer_reject_message">マイPickleが断りを受けて、別の時刻を提案するか話を終えます。</string>
     <string name="peer_reject_action_title">このお願いはしないと伝えますか？</string>
     <string name="peer_reject_action_message">%1$sさんに「しないことになりました」が届き、話が終わります。元に戻せません。</string>
     <string name="peer_reject_send">断りを送る</string>
@@ -560,7 +560,9 @@
     <string name="schedules_soon">まもなく</string>
     <string name="schedules_in_minutes">%1$d分後</string>
     <string name="schedules_in_hours">%1$d時間後</string>
-    <string name="schedules_in_days">%1$d日後</string>
+    <plurals name="schedules_in_days">
+        <item quantity="other">%1$d日後</item>
+    </plurals>
     <string name="schedules_pause">一時停止</string>
     <string name="schedules_resume">再開</string>
     <string name="schedules_edit">編集</string>
@@ -617,6 +619,8 @@
         <item>土</item>
     </string-array>
     <string name="voice_title">声</string>
+    <string name="voice_sunhi">ソンヒ</string>
+    <string name="voice_injoon">インジュン</string>
     <string name="voice_save_failed">保存できませんでした。もう一度押してください。</string>
     <string name="peer_arrow">→</string>
     <string name="account_login">ログイン</string>
@@ -684,7 +688,7 @@
     <string name="invite_title">招待コードを\n入力してください</string>
     <string name="invite_hint">招待コード</string>
     <string name="invite_confirm">確認</string>
-    <string name="invite_have_account">登録済みです</string>
+    <string name="invite_have_account">アカウントをお持ちの方はこちら</string>
     <string name="login_title">ログイン</string>
     <string name="account_email_login">メールでログイン</string>
     <string name="account_add_email">メールログインを追加</string>
@@ -799,7 +803,7 @@
     <string name="permission_irreversible">元に戻しにくいことだけ許可を求める</string>
     <string name="permission_needed">必要なときだけ許可を求める</string>
     <string name="permission_load_error">設定を読み込めませんでした</string>
-    <string name="permission_talk_example">今後OO宛てのメールはそのまま送って</string>
+    <string name="permission_talk_example">今後○○さん宛てのメールはそのまま送って</string>
     <string name="call_connecting">接続中</string>
     <string name="call_reconnecting">再接続中</string>
     <string name="call_collapse">折りたたむ</string>
@@ -936,7 +940,7 @@
     <string name="chat_older_failed">過去の会話を読み込めませんでした</string>
     <string name="chat_older_start">会話の始まり</string>
     <string name="chat_card_waiting">回答するカード</string>
-    <string name="chat_ask_needed">自分の許可が必要です</string>
+    <string name="chat_ask_needed">あなたの許可が必要です</string>
     <string name="chat_takeover_needed">直接操作してください</string>
     <string name="chat_typing">入力中</string>
     <string name="chat_pending">送信中</string>
@@ -983,7 +987,7 @@
     <string name="permission_applied">適用しました</string>
     <string name="permission_in_use">使用中</string>
     <string name="permission_apply_error">適用できませんでした。「%1$s」のままです。</string>
-    <string name="permission_talk_note">適用した後も、%1$sに話して細かく調整できます。（例: 「今後OO宛てのメールはそのまま送って」）</string>
+    <string name="permission_talk_note">適用した後も、%1$sに話して細かく調整できます。（例: 「今後○○さん宛てのメールはそのまま送って」）</string>
     <string name="permission_talk">%1$sに話す</string>
     <string name="permission_talk_title">言葉で調整する</string>
     <string name="takeover_open">自分で操作</string>

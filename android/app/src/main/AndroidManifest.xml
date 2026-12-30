@@ -59,7 +59,7 @@
             android:name=".MainActivity"
             android:exported="true"
             android:launchMode="singleTask"
-            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|uiMode|fontScale|density"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|uiMode|fontScale|density|locale|layoutDirection"
             android:windowSoftInputMode="adjustResize">
             <!-- 로그인이 끝나면 서버가 이 주소로 보낸다. assetlinks.json 지문이 맞으면 브라우저 없이 앱이 바로 열린다. -->
             <intent-filter android:autoVerify="true">

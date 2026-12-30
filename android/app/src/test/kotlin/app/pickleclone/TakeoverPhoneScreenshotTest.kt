@@ -242,7 +242,7 @@ class TakeoverPhoneScreenshotTest {
             },
             noForeground,
             events,
-            "연습 전화",
+            { "연습 전화" },
         )
         var questions by mutableStateOf(emptyList<PhoneQuestion>())
         start()

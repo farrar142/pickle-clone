@@ -126,7 +126,7 @@ class PhoneCallTest {
             }
         },
         events,
-        "연습 전화",
+        { "연습 전화" },
         onCancelled = { cancelled += it },
     )
 

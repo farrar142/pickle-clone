@@ -19,3 +19,6 @@ internal expect fun osName(): String
 
 /** 양옆 [edge] 픽셀까지 시스템의 뒤로 밀기를 받지 않는다. */
 internal expect fun Modifier.excludeSideGestures(edge: Float): Modifier
+
+/** 화면 언어의 이름 순서. */
+internal expect fun nameOrder(): Comparator<String>

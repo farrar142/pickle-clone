@@ -141,6 +141,7 @@ import app.pickleclone.ui.resources.schedules_weekdays
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringArrayResource
+import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
 import org.jetbrains.compose.resources.StringResource
 
@@ -535,7 +536,7 @@ internal fun untilText(nextAt: String?): String? {
         Remaining.Soon -> stringResource(Res.string.schedules_soon)
         is Remaining.Minutes -> stringResource(Res.string.schedules_in_minutes, left.n)
         is Remaining.Hours -> stringResource(Res.string.schedules_in_hours, left.n)
-        is Remaining.Days -> stringResource(Res.string.schedules_in_days, left.n)
+        is Remaining.Days -> pluralStringResource(Res.plurals.schedules_in_days, left.n.toInt(), left.n)
     }
 }
 

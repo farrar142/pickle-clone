@@ -63,10 +63,11 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch { controller.open(intent?.data?.toString(), restored = savedInstanceState != null) }
     }
 
-    /** 밝기·글씨·화면 크기가 바뀌어도 다시 만들지 않는다: 넣던 비밀 값은 메모리에만 있어 같이 사라진다. */
+    /** 밝기·글씨·화면 크기·휴대폰 언어가 바뀌어도 다시 만들지 않는다: 넣던 비밀 값은 메모리에만 있어 같이 사라진다. */
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         repaintSystemBars()
+        (application as PickleApp).display.refreshLanguage()
     }
 
     override fun onStart() {

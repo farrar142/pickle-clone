@@ -21,12 +21,15 @@ import app.pickleclone.designsystem.ListRow
 import app.pickleclone.designsystem.PickleTheme
 import app.pickleclone.designsystem.Text
 import app.pickleclone.protocol.ApiResult
+import app.pickleclone.protocol.CallVoice
 import app.pickleclone.protocol.PickleVoices
 import app.pickleclone.protocol.pickleVoices
 import app.pickleclone.protocol.setPickleVoice
 import app.pickleclone.ui.proactive.LocalProactive
 import app.pickleclone.ui.resources.Res
 import app.pickleclone.ui.resources.voice_save_failed
+import app.pickleclone.ui.resources.voice_injoon
+import app.pickleclone.ui.resources.voice_sunhi
 import app.pickleclone.ui.resources.voice_title
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
@@ -34,7 +37,7 @@ import org.jetbrains.compose.resources.stringResource
 /** 피클의 통화 목소리. [voices] 가 둘 미만이면 고르는 줄이 없다. */
 internal class VoiceChoice(val voices: PickleVoices, val failed: Boolean, val select: (String) -> Unit) {
     val offered get() = voices.voices.size > 1
-    val label get() = voices.voices.firstOrNull { it.id == voices.voice }?.label.orEmpty()
+    val current get() = voices.voices.firstOrNull { it.id == voices.voice }
 }
 
 /** [ready] 가 아니면 서버를 부르지 않는다. 서버에 닿지 못해도 줄이 없다. */
@@ -66,6 +69,14 @@ internal fun rememberVoiceChoice(ready: Boolean): VoiceChoice {
     }
 }
 
+/** 서버의 목소리 이름은 한글뿐이라 아는 목소리는 화면 언어로 쓴다. */
+@Composable
+internal fun voiceName(voice: CallVoice): String = when (voice.id) {
+    "ko-KR-SunHiNeural" -> stringResource(Res.string.voice_sunhi)
+    "ko-KR-InJoonNeural" -> stringResource(Res.string.voice_injoon)
+    else -> voice.label
+}
+
 /** 피클 프로필의 「목소리」 줄. */
 @Composable
 internal fun VoiceRow(label: String, onClick: () -> Unit) {
@@ -85,7 +96,7 @@ internal fun VoiceList(choice: VoiceChoice) {
         for (voice in choice.voices.voices) {
             val selected = voice.id == choice.voices.voice
             ListRow(
-                voice.label,
+                voiceName(voice),
                 modifier = Modifier.selectable(selected = selected, role = Role.RadioButton) { choice.select(voice.id) },
                 trailing = { RadioButton(selected = selected, onClick = null) },
             )

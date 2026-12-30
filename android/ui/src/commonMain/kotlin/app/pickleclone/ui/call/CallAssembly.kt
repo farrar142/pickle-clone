@@ -33,7 +33,7 @@ fun callEntry(
     newTransport: (openMic: Boolean) -> CallTransport,
     foreground: CallForeground,
     /** 받는 전화가 마이크를 쓸 때 [foreground] 에 넘기는 이름. */
-    foregroundName: String,
+    foregroundName: () -> String,
     now: () -> Long,
     onCancelled: (String) -> Unit = {},
 ): CallEntry {

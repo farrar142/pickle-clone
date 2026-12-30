@@ -117,8 +117,16 @@ fun LoginScreen(error: UiError?, busy: Boolean, onProvider: (String) -> Unit, on
     IntroScreen(
         dock = {
             // 서버의 답이 없으면(옛 서버·읽는 중) 지금의 두 버튼.
-            val shown = buttons ?: listOf(LoginButton("google", stringResource(Res.string.login_google)), LoginButton("kakao", stringResource(Res.string.login_kakao)))
-            shown.forEach { b -> PickleButton(b.label, { onProvider(b.id) }, Modifier.fillMaxWidth(), ButtonKind.Outline, !busy) }
+            val shown = buttons ?: listOf(LoginButton("google", ""), LoginButton("kakao", ""))
+            // 서버가 준 이름은 한 언어뿐이라 아는 제공자는 화면 언어의 이름을 쓴다.
+            shown.forEach { b ->
+                val label = when (b.id) {
+                    "google" -> stringResource(Res.string.login_google)
+                    "kakao" -> stringResource(Res.string.login_kakao)
+                    else -> b.label
+                }
+                PickleButton(label, { onProvider(b.id) }, Modifier.fillMaxWidth(), ButtonKind.Outline, !busy)
+            }
             PickleButton(stringResource(Res.string.login_back), onBack, Modifier.fillMaxWidth(), ButtonKind.Text)
         },
     ) {

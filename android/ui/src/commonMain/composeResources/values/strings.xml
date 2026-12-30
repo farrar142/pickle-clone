@@ -560,7 +560,9 @@
     <string name="schedules_soon">곧</string>
     <string name="schedules_in_minutes">%1$d분 뒤</string>
     <string name="schedules_in_hours">%1$d시간 뒤</string>
-    <string name="schedules_in_days">%1$d일 뒤</string>
+    <plurals name="schedules_in_days">
+        <item quantity="other">%1$d일 뒤</item>
+    </plurals>
     <string name="schedules_pause">일시정지</string>
     <string name="schedules_resume">다시 시작</string>
     <string name="schedules_edit">수정</string>
@@ -617,6 +619,8 @@
         <item>토</item>
     </string-array>
     <string name="voice_title">목소리</string>
+    <string name="voice_sunhi">선히</string>
+    <string name="voice_injoon">인준</string>
     <string name="voice_save_failed">저장하지 못했어요. 다시 눌러 주세요.</string>
     <string name="peer_arrow">→</string>
     <string name="account_login">로그인</string>

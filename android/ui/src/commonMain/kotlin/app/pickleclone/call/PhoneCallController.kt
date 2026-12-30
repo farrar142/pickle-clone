@@ -65,7 +65,7 @@ class PhoneCallController(
     private val newTransport: () -> CallTransport,
     private val foreground: CallForeground,
     events: Flow<ServerEvent.Proactive>,
-    private val foregroundName: String,
+    private val foregroundName: () -> String,
     /** 그 전화가 취소된 것을 알았다. 취소에는 결과 푸시가 없어 걸려 온 알림을 거두는 곳이 여기뿐이다. */
     private val onCancelled: (String) -> Unit = {},
 ) {
@@ -222,7 +222,7 @@ class PhoneCallController(
         val muted = ui.talking && !ui.muted
         if (!inForeground) {
             inForeground = true
-            foreground.start(foregroundName)
+            foreground.start(foregroundName())
         }
         _state.value = ui.copy(talking = true, muted = muted, error = null)
         scope.launch { t.setMuted(muted) }

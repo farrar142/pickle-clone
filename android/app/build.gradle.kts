@@ -35,6 +35,22 @@ val appName = (providers.gradleProperty("pickle.appName").orNull ?: providers.en
 // resValue 는 안드로이드 문자열 규칙(따옴표·역슬래시·첫 글자 @ ?)을 대신 지켜 주지 않는다.
 fun stringResource(value: String): String =
     value.replace("\\", "\\\\").replace("'", "\\'").replace("\"", "\\\"").let { if (it.startsWith("@") || it.startsWith("?")) "\\$it" else it }
+// 한국어 밖의 휴대폰에 보일 앱 이름. resValue 는 언어별 값을 만들지 못해 빌드 때 파일로 만든다.
+fun translatedNameResDir(flavor: String, name: String): File =
+    layout.buildDirectory.dir("generated/${flavor}NameRes").get().asFile.also { dir ->
+        for (language in listOf("en", "ja")) {
+            File(dir, "values-$language").apply { mkdirs() }.resolve("app_name.xml").writeText(
+                """<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools" tools:ignore="ExtraTranslation">
+    <string name="app_name">$name</string>
+</resources>
+""",
+            )
+        }
+    }
+val stagingNameResDir = translatedNameResDir("staging", "Pickle Clone Staging")
+// 포크가 넣은 이름은 모든 언어에 그대로 쓴다.
+val prodNameResDir = if (appName == null) translatedNameResDir("prod", "Pickle Clone") else null
 // 스테이징 주소는 저장소에 두지 않는다: 환경 변수 PICKLE_STAGING_URL(CI 는 Secret STAGING_SERVER_URL) 또는 -Ppickle.stagingUrl.
 val stagingServerUrl = (providers.gradleProperty("pickle.stagingUrl").orNull ?: providers.environmentVariable("PICKLE_STAGING_URL").orNull ?: "http://staging.example.test:55400").trimEnd('/')
 val stagingUri = URI(stagingServerUrl)
@@ -123,6 +139,10 @@ android {
         // debug 빌드의 번들 미리보기가 읽는 공용 fixtures
         getByName("staging") {
             res.srcDir(stagingResDir)
+            res.srcDir(stagingNameResDir)
+        }
+        getByName("prod") {
+            prodNameResDir?.let { res.srcDir(it) }
         }
         getByName("debug") {
             assets.directories.add("../../schema/fixtures")
