@@ -5,6 +5,7 @@ import android.content.SharedPreferences
 import app.pickleclone.protocol.MessageAttachment
 import app.pickleclone.protocol.OutboxEntry
 import app.pickleclone.protocol.OutboxStore
+import app.pickleclone.protocol.ReplyQuote
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -23,7 +24,7 @@ class SharedPrefsOutboxStore(
         val sealed = prefs.getString(KEY, null) ?: return emptyList()
         return try {
             val arr = JSONArray(box.open(sealed) ?: return clearAndEmpty())
-            List(arr.length()) { i -> arr.getJSONObject(i).let { OutboxEntry(it.getString("clientId"), it.getString("text"), it.optString("requestId").ifEmpty { null }, readAttachments(it)) } }
+            List(arr.length()) { i -> arr.getJSONObject(i).let { OutboxEntry(it.getString("clientId"), it.getString("text"), it.optString("requestId").ifEmpty { null }, readAttachments(it), readReply(it)) } }
         } catch (_: Exception) {
             clearAndEmpty()
         }
@@ -34,8 +35,12 @@ class SharedPrefsOutboxStore(
             prefs.edit().remove(KEY).apply()
             return
         }
-        val arr = JSONArray().apply { entries.forEach { put(JSONObject().put("clientId", it.clientId).put("text", it.text).putOpt("requestId", it.requestId).putOpt("attachments", writeAttachments(it.attachments))) } }
+        val arr = JSONArray().apply { entries.forEach { put(JSONObject().put("clientId", it.clientId).put("text", it.text).putOpt("requestId", it.requestId).putOpt("attachments", writeAttachments(it.attachments)).putOpt("replyTo", it.replyTo?.let { r -> JSONObject().put("messageId", r.messageId).put("text", r.text).putOpt("seq", r.seq) })) } }
         prefs.edit().putString(KEY, box.seal(arr.toString())).apply()
+    }
+
+    private fun readReply(entry: JSONObject): ReplyQuote? = entry.optJSONObject("replyTo")?.let {
+        ReplyQuote(it.getString("messageId"), if (it.has("seq")) it.getLong("seq") else null, it.getString("text"))
     }
 
     private fun readAttachments(entry: JSONObject): List<MessageAttachment> {

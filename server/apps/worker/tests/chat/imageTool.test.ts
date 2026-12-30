@@ -1,0 +1,49 @@
+/** 그림 만들기(명세 18 §4): 제공자가 없으면 도구가 없고, 스텁이면 시험용 표시가 붙는다. */
+import { asc, eq } from 'drizzle-orm';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { artifacts, messages } from '@pickle/db';
+import { loadChatTools, loadTaskTools, type Features } from '@pickle/core/base/feature.js';
+import { imageFeatureOf, NO_IMAGE_GUIDE } from '@pickle/core/media/imageTools.js';
+import { STUB_IMAGE_MARK } from '@pickle/core/media/providers/imageStub.js';
+import { MemoryStore } from '@pickle/storage';
+import { seedTask } from '../computerHelpers.js';
+import { createEnv, newSettingUser, type Env } from '../helpers.js';
+
+let e: Env;
+beforeAll(async () => {
+  e = await createEnv();
+});
+afterAll(async () => {
+  await e.close();
+});
+
+const store = new MemoryStore();
+const features = (env: NodeJS.ProcessEnv): Features => ({ list: [imageFeatureOf(env)], deps: { db: e.t.db, redis: e.redis, store } as never });
+const chat = { userId: 'u', messageId: 'm', userText: '그림 그려 줘' };
+
+describe('그림 만들기', () => {
+  it('제공자가 없으면 도구가 없고 못 만든다고 알린다', async () => {
+    const f = features({ LAUNCHER_URL: 'http://launcher.test' });
+    const talk = await loadChatTools(f, chat);
+    expect(Object.keys(talk.tools)).toEqual([]);
+    expect(talk.guides).toEqual([NO_IMAGE_GUIDE]);
+    expect((await loadTaskTools(f, { userId: 'u', taskId: 't' })).has('make_image')).toBe(false);
+  });
+
+  it('스텁이면 대화는 작업에 넘기고, 작업은 그림과 시험용 표시를 낸다', async () => {
+    const userId = await newSettingUser(e);
+    const f = features({ IMAGE_PROVIDER: 'stub', LAUNCHER_URL: 'http://launcher.test' });
+    expect((await loadChatTools(f, { ...chat, userId })).startsTask).toEqual(['make_image']);
+    const { taskId } = await seedTask(e, userId);
+    const task = await loadTaskTools(f, { userId, taskId });
+    const made = await task.run({ id: 'c1', name: 'make_image', input: { prompt: '파란 바다' } });
+    expect(made).toMatchObject({ ok: true, label: '그림을 만들었어요' });
+    expect(made.text).toContain(STUB_IMAGE_MARK);
+
+    const [file] = await e.t.db.select().from(artifacts).where(eq(artifacts.taskId, taskId));
+    expect(file).toMatchObject({ name: '그림.png', mime: 'image/png' });
+    expect([...(await store.get(file!.objectKey))!.slice(0, 4)]).toEqual([0x89, 0x50, 0x4e, 0x47]);
+    const posted = await e.t.db.select({ kind: messages.kind, body: messages.body }).from(messages).where(eq(messages.userId, userId)).orderBy(asc(messages.seq));
+    expect(posted.slice(-2)).toMatchObject([{ kind: 'file' }, { kind: 'text', body: { text: STUB_IMAGE_MARK } }]);
+  });
+});

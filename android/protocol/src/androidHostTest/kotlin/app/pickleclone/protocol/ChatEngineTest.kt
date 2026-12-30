@@ -81,6 +81,14 @@ class ChatEngineTest {
     @Volatile private var windowPage: (name: String, seq: Long) -> MockResponse = { _, _ -> MockResponse().setResponseCode(404) }
     private var ids = 0
     private val outboxStore = InMemoryOutboxStore()
+    private val cached = kotlinx.coroutines.flow.MutableStateFlow<ChatSnapshot?>(null)
+    private val cache = object : ChatCache {
+        override fun load() = cached.value
+
+        override fun save(snapshot: ChatSnapshot?) {
+            cached.value = snapshot
+        }
+    }
     @Volatile private var hold = false
     private val answerTimeouts = kotlinx.coroutines.channels.Channel<Unit>(kotlinx.coroutines.channels.Channel.UNLIMITED)
     private val confirmTimeouts = kotlinx.coroutines.channels.Channel<Unit>(kotlinx.coroutines.channels.Channel.UNLIMITED)
@@ -107,7 +115,7 @@ class ChatEngineTest {
         store = InMemorySessionStore().also { it.save(StoredSession("a1", "r1", "u1")) }
         transport = FakeTransport()
         val api = PickleApi(server.url("/").toString().trimEnd('/'))
-        engine = ChatEngine(api, SessionManager(api, store), transport, scope, outboxStore, newClientId = { "cid-${++ids}" }, backoff = { if (hold) gate.receive() }, answerTimeout = { answerTimeouts.receive() }, confirmTimeout = { confirmTimeouts.receive() })
+        engine = ChatEngine(api, SessionManager(api, store), transport, scope, outboxStore, newClientId = { "cid-${++ids}" }, cache = cache, backoff = { if (hold) gate.receive() }, answerTimeout = { answerTimeouts.receive() }, confirmTimeout = { confirmTimeouts.receive() })
     }
 
     @After
@@ -381,6 +389,35 @@ class ChatEngineTest {
         c.say("""{"type":"message.ack","ts":"t","payload":{"clientId":"cid-old","messageId":"u9"}}""")
         until { it.items.single().messageId == "u9" }
         assertEquals(emptyList<OutboxEntry>(), outboxStore.load()) // ack 뒤에는 보관함에서 빠진다
+    }
+
+    @Test
+    fun 답장은_고른_말의_id_를_실어_보내고_되돌리면_그_뒤가_화면과_기기에서_사라진다() = wait {
+        fun message(id: String, seq: Long, role: String, text: String) =
+            """{"id":"$id","seq":$seq,"role":"$role","kind":"text","body":{"text":"$text"},"createdAt":"t"}"""
+        history = """{"messages":[${message("m1", 1, "user", "첫 말")},${message("m2", 2, "pickle", "둘째")},${message("m3", 3, "user", "셋째")}],"lastEventId":3}"""
+        engine.start()
+        val c = transport.next()
+        c.hello(3)
+        until { it.items.size == 3 }
+
+        engine.reply(engine.state.value.items[1])
+        until { it.replying?.messageId == "m2" }
+        engine.send("그거 말인데")
+        val sent = until { it.items.size == 4 }
+        assertNull(sent.replying)
+        assertEquals("둘째", sent.items.last().replyTo?.text)
+        assertEquals("m2", outboxStore.load().single().replyTo?.messageId)
+        assertTrue(c.sent.last().contains(""""replyTo":"m2""""))
+
+        // 고른 말이 지워지는 구간이면 고르기도 풀린다. 아직 안 닿은 내 말은 남는다.
+        engine.reply(engine.state.value.items[2])
+        c.say("""{"id":4,"type":"messages.rewound","ts":"t","payload":{"fromSeq":2}}""")
+        val rewound = until { s -> s.items.none { it.seq == 3L } }
+        assertEquals(listOf("첫 말", "그거 말인데"), rewound.items.map { it.text })
+        assertNull(rewound.replying)
+        // 기기 보관은 화면 상태를 바꾼 뒤에 쓴다.
+        cached.first { saved -> saved?.messages?.map { it.id } == listOf("m1") }
     }
 
     @Test

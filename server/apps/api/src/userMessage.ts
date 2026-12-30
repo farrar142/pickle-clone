@@ -1,5 +1,6 @@
 import type { DictatedSpan } from '@pickle/protocol';
 import { and, eq, inArray } from 'drizzle-orm';
+import { historyMarks, NO_MARKS } from '@pickle/core/base/marks.js';
 import { appendEvent, artifacts, messages, notRewound, users } from '@pickle/db';
 import { markPending, postMessage, postMessageTx, publishEnvelope, toWireArtifact, type Envelope } from '@pickle/events';
 import type { AppContext } from './app.js';
@@ -23,13 +24,16 @@ export async function sendUserMessage(ctx: AppContext, userId: string, body: { t
   if (count === 1) await redis.expire(key, 120);
   if (count > ctx.config.chatRatePerMinute) return { ok: false, code: 'rate_limited' };
   // 남의 말과 되돌린 말에는 답장하지 못한다. 이미 저장한 말의 재전송은 받는다.
+  let marks = NO_MARKS;
   if (replyTo !== undefined) {
-    const [quoted] = await db.select({ id: messages.id }).from(messages).where(and(notRewound, eq(messages.id, replyTo), eq(messages.userId, userId))).limit(1);
+    const [quoted] = await db.select().from(messages).where(and(notRewound, eq(messages.id, replyTo), eq(messages.userId, userId))).limit(1);
     // rewound-ok: 멱등 키 찾기: 되돌린 말도 같은 말이다
     const [sent] = quoted ? [] : await db.select({ id: messages.id }).from(messages).where(and(eq(messages.userId, userId), eq(messages.clientId, clientId))).limit(1);
     if (!quoted && !sent) return { ok: false, code: 'reply_missing' };
+    // 고른 말이 바깥 글이면 그 표시를 잇는다(명세 18 §5).
+    if (quoted) marks = await historyMarks(db, [quoted]);
   }
-  const reply = replyTo === undefined ? {} : { replyTo };
+  const reply = { ...(replyTo === undefined ? {} : { replyTo }), ...(marks.tainted ? { tainted: true, outsideAt: marks.outsideAt } : {}) };
   const posted = attachments.length > 0 ? await postWithAttachments(ctx, userId, body.text, clientId, attachments, reply) : await postMessage(db, redis, { userId, role: 'user', kind: 'text', body, clientId, ...reply });
   if (!posted) return { ok: false, code: 'attachment_missing' };
   // 새 말의 판정이 끝날 때까지 버튼 답을 잡아 둔다(둘째 조각 명세 §6). 표시는 worker 가 치운다.
@@ -43,7 +47,7 @@ class Missing extends Error {}
  * 말 하나에 올린 첨부를 붙인다(명세 15 §3.3). 첨부는 한 번만 붙고, 남의 것·지운 것·다른 말에 붙은 것이 하나라도 있으면
  * 말을 남기지 않고 `null`. 같은 `clientId` 의 재전송은 앞의 말이다.
  */
-async function postWithAttachments(ctx: AppContext, userId: string, text: string, clientId: string, ids: string[], reply: { replyTo?: string }) {
+async function postWithAttachments(ctx: AppContext, userId: string, text: string, clientId: string, ids: string[], reply: { replyTo?: string; tainted?: boolean; outsideAt?: number | null }) {
   const { db, redis } = ctx;
   try {
     const done = await db.transaction(async (tx) => {
