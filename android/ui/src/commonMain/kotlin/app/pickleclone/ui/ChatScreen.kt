@@ -114,7 +114,8 @@ fun ChatTab(
     // 연결이 새로 붙을 때마다 서버의 한도를 다시 본다.
     LaunchedEffect(attachments, state.helloCount) { attachments?.tray?.refreshPolicy() }
     LaunchedEffect(asked) { if (asked != null && composing && draft.isBlank()) focus.clearFocus() }
-    BoxWithConstraints(Modifier.fillMaxSize()) {
+    val dictation = rememberDictationInput(draft, onDraft)
+    BoxWithConstraints(Modifier.fillMaxSize().then(dictation?.dismissOnPress ?: Modifier)) {
     // 가로 화면에 키보드가 뜨면 남는 높이가 적어, 머리글을 접어 입력 칸에 내준다.
     val low = maxHeight < PickleTheme.sizes.lowChat
         Column(Modifier.fillMaxSize()) {
@@ -152,7 +153,6 @@ fun ChatTab(
             } else {
                 null
             }
-            val dictation = rememberDictationInput(draft, onDraft)
             dictation?.notice?.invoke()
             if (dictation?.active == true) {
                 dictation.bar()

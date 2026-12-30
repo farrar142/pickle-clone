@@ -16,7 +16,7 @@
     <string name="group_save_failed">저장하지 못했어요</string>
     <string name="conversations_title">추가 대화</string>
     <string name="conversations_archived">넣어둔 대화</string>
-    <string name="conversations_empty">대화가 없어요</string>
+    <string name="conversations_empty">피클이 다른 피클과 대화하거나 밖에 전화하면 여기에 생겨요</string>
     <string name="conversations_archived_empty">넣어둔 대화가 없어요</string>
     <string name="conversations_failed">불러오지 못했어요</string>
     <string name="conversations_more">더 보기</string>
@@ -30,4 +30,6 @@
     <string name="conversation_delete_message">내 화면에서만 지워져요. 상대에게는 남아요.</string>
     <string name="conversation_delete_active">그만둔 뒤 지울 수 있어요</string>
     <string name="conversation_change_failed">바꾸지 못했어요</string>
+    <string name="ask_call">전화 부탁</string>
+    <string name="ask_call_message">%1$s님한테 전화해 줘</string>
 </resources>

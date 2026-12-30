@@ -28,6 +28,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -95,6 +99,8 @@ internal class DictationInput(
     val bar: @Composable () -> Unit,
     /** 입력칸 위의 알림. */
     val notice: @Composable () -> Unit,
+    /** 채팅 화면에 둔다. 알림이 있을 때 무엇이든 누르면 지운다. */
+    val dismissOnPress: Modifier,
 )
 
 @Composable
@@ -165,6 +171,23 @@ internal fun rememberDictationInput(draft: String, onDraft: (String) -> Unit): D
         }
     }
 
+    val noticeShown by rememberUpdatedState(state.notice != null || denied != null)
+    val dismissOnPress = Modifier.pointerInput(dictation) {
+        awaitEachGesture {
+            // 누르기 전부터 있던 알림만 지운다. 지우는 것은 누른 곳이 처리한 뒤다.
+            awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+            val stale = noticeShown
+            // 누른 곳이 up 을 써도 알 수 있게 모든 손가락이 떨어질 때까지 본다.
+            do {
+                val event = awaitPointerEvent(PointerEventPass.Final)
+            } while (event.changes.any { it.pressed })
+            if (stale) {
+                dictation.dismissNotice()
+                denied = null
+            }
+        }
+    }
+
     return DictationInput(
         active = state.active,
         field = shown,
@@ -182,6 +205,7 @@ internal fun rememberDictationInput(draft: String, onDraft: (String) -> Unit): D
         },
         bar = { ListeningBar(state, onStop = dictation::stop, onCancel = dictation::cancel) },
         notice = { Notice(state.notice, denied, onSettings = access::openSettings) },
+        dismissOnPress = dismissOnPress,
     )
 }
 
