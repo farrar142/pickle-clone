@@ -106,14 +106,15 @@ describe('능동형 핵심 흐름', { timeout: 30_000 }, () => {
   });
 
   it('일정 카드 승인', async () => {
-    await say('일정에 치과 넣어 줘');
+    // 가짜 구글의 「치과」 일정과 제목이 달라야 한다: 19시(한국)대에는 시각까지 같아 겹친 일정이 된다.
+    await say('일정에 미용실 넣어 줘');
     expect(await cardOf<CalendarAddCardState>('calendar-add-card@2')).toBeDefined();
     const [action] = await e.t.db.select().from(pendingActions).where(and(eq(pendingActions.userId, userId), eq(pendingActions.kind, 'calendar_add')));
     // api 의 승인이 하는 일.
     await e.t.db.update(pendingActions).set({ state: 'approved', version: action!.version + 1, payload: { ...(action!.payload as object), approvedAt: new Date().toISOString() } }).where(eq(pendingActions.id, action!.id));
     await addEventFeature.connectJobs!.calendar_add!(deps, { kind: 'calendar_add', userId, actionId: action!.id });
     const { events } = (await (await fetch(`${google.url}/__dev/events`)).json()) as { events: Array<{ summary: string; account: string }> };
-    expect(events.filter((v) => v.account === `${userId}@example.com`)).toMatchObject([{ summary: '치과' }]);
+    expect(events.filter((v) => v.account === `${userId}@example.com`)).toMatchObject([{ summary: '미용실' }]);
   });
 
   it('예약 당겨 실행', async () => {
