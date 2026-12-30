@@ -24,6 +24,7 @@ import app.pickleclone.ui.resources.display_bubble_default
 import app.pickleclone.ui.resources.display_bubble_lavender
 import app.pickleclone.ui.resources.display_bubble_pink
 import app.pickleclone.ui.resources.display_bubble_teal
+import app.pickleclone.ui.resources.display_language_system
 import app.pickleclone.ui.resources.display_photo
 import app.pickleclone.ui.resources.display_photo_hidden
 import app.pickleclone.ui.resources.display_photo_large
@@ -61,7 +62,7 @@ fun DisplayPage(display: Display) {
             for (value in AppLanguage.entries) {
                 // 언어 이름은 그 언어로 적어 번역하지 않는다.
                 val name = when (value) {
-                    AppLanguage.System -> stringResource(Res.string.display_theme_system)
+                    AppLanguage.System -> stringResource(Res.string.display_language_system)
                     AppLanguage.Korean -> "한국어"
                     AppLanguage.English -> "English"
                     AppLanguage.Japanese -> "日本語"

@@ -56,7 +56,7 @@ import java.io.File
 @OptIn(ExperimentalTestApi::class)
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], qualifiers = "w412dp-h915dp-xhdpi")
+@Config(sdk = [35], qualifiers = "+w412dp-h915dp-xhdpi")
 class ProactiveScreenshotTest {
     @get:Rule
     val rule = createAndroidComposeRule<ComponentActivity>()

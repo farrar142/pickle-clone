@@ -62,7 +62,7 @@ private const val LATER = 1_798_171_200_000L
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], qualifiers = "w360dp-h800dp-xhdpi")
+@Config(sdk = [35], qualifiers = "+w360dp-h800dp-xhdpi")
 class PcScreenCardTest {
     @get:Rule
     val rule = createAndroidComposeRule<ComponentActivity>()
@@ -185,7 +185,7 @@ class PcScreenCardTest {
     }
 
     @Test
-    @Config(qualifiers = "w320dp-h640dp-night-xhdpi", fontScale = 2f)
+    @Config(qualifiers = "+w320dp-h640dp-night-xhdpi", fontScale = 2f)
     fun 허락_카드는_어두운_큰_글씨_좁은_화면에서도_다_읽힌다() {
         walkGrant("-large-dark")
         button("허락").assertIsDisplayed()
@@ -242,7 +242,7 @@ class PcScreenCardTest {
     }
 
     @Test
-    @Config(qualifiers = "w320dp-h640dp-night-xhdpi", fontScale = 2f)
+    @Config(qualifiers = "+w320dp-h640dp-night-xhdpi", fontScale = 2f)
     fun 보내기_전_카드는_어두운_큰_글씨_좁은_화면에서도_다_읽힌다() {
         walkAct("-large-dark")
         button("하지 않기").assertIsDisplayed()
@@ -285,7 +285,7 @@ class PcScreenCardTest {
     }
 
     @Test
-    @Config(qualifiers = "w320dp-h640dp-xhdpi", fontScale = 2f)
+    @Config(qualifiers = "+w320dp-h640dp-xhdpi", fontScale = 2f)
     fun 잠김_카드의_틀() {
         val chosen = mutableListOf<String>()
         rule.setContent { PickleTheme { PcLockedCard(true, { chosen += "resume" }, { chosen += "stop" }) } }

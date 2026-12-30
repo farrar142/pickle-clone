@@ -27,7 +27,7 @@ import org.robolectric.annotation.GraphicsMode
 /** 좁은 폭에서 머리 제목·탭·파일 이름: 보통 글씨는 그대로, 큰 글씨는 다 읽힌다. */
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], qualifiers = "w320dp-h640dp")
+@Config(sdk = [35], qualifiers = "+w320dp-h640dp")
 class LargeTextTest {
     @get:Rule
     val rule = createComposeRule()

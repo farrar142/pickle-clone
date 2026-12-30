@@ -48,7 +48,7 @@ import java.io.File
 @OptIn(ExperimentalTestApi::class)
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], qualifiers = "w360dp-h800dp-xhdpi")
+@Config(sdk = [35], qualifiers = "+w360dp-h800dp-xhdpi")
 class VaultScreenshotTest {
     @get:Rule
     val rule = createAndroidComposeRule<ComponentActivity>()
@@ -199,7 +199,7 @@ class VaultScreenshotTest {
 
     /** 어두운 화면·글씨 200%·폭 320dp 의 상세. 넘치면 겹치지 않고 밀린다. */
     @Test
-    @Config(qualifiers = "w320dp-h640dp-night-xhdpi", fontScale = 2f)
+    @Config(qualifiers = "+w320dp-h640dp-night-xhdpi", fontScale = 2f)
     fun 접근_기록_상세_큰_글씨() {
         secret()
         val memo = "「가짜 주문」 작업에서 shop.example를 거쳐 pay.example에 저장한 값을 넣음"

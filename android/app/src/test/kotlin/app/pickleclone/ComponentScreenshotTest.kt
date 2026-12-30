@@ -35,7 +35,7 @@ import app.pickleclone.designsystem.PickleIcons
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], qualifiers = "w360dp-h640dp-xhdpi")
+@Config(sdk = [35], qualifiers = "+w360dp-h640dp-xhdpi")
 class ComponentScreenshotTest {
     @get:Rule
     val rule = createAndroidComposeRule<ComponentActivity>()

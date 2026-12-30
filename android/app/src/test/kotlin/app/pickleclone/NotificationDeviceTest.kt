@@ -29,7 +29,7 @@ import org.robolectric.annotation.Config
 
 /** 기기 설정에서 끈 알림은 앱 안의 값과 상관없이 꺼짐으로 보인다. */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], qualifiers = "w360dp-h800dp-xhdpi")
+@Config(sdk = [35], qualifiers = "+w360dp-h800dp-xhdpi")
 class NotificationDeviceTest {
     @get:Rule
     val rule = createAndroidComposeRule<ComponentActivity>()

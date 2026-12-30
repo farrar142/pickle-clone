@@ -67,7 +67,7 @@ import java.io.File
 /** 실제 전화의 확인 카드·기록·「내 전화번호」(명세 14 §6.4·§17·§18.2). 그림은 폴더를 줄 때만 남긴다. */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], application = Application::class, qualifiers = "w360dp-h800dp-xhdpi")
+@Config(sdk = [35], application = Application::class, qualifiers = "+w360dp-h800dp-xhdpi")
 class PhoneRealTest {
     @get:Rule
     val rule = createAndroidComposeRule<ComponentActivity>()

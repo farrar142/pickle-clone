@@ -68,7 +68,7 @@ private const val CODE = "FAKEPAXRCXDE2345"
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], qualifiers = "w360dp-h800dp-xhdpi")
+@Config(sdk = [35], qualifiers = "+w360dp-h800dp-xhdpi")
 class PcScreenTest {
     @get:Rule
     val rule = createAndroidComposeRule<ComponentActivity>()
@@ -225,7 +225,7 @@ class PcScreenTest {
     }
 
     @Test
-    @Config(qualifiers = "w320dp-h640dp-night-xhdpi", fontScale = 2f)
+    @Config(qualifiers = "+w320dp-h640dp-night-xhdpi", fontScale = 2f)
     fun 어두운_큰_글씨_좁은_화면() = walk("-large-dark")
 
     @Test
@@ -379,7 +379,7 @@ class PcScreenTest {
     fun 다루는_프로그램을_보고_PC_가_서명해_답하면_껐다고_한다() = walkApps("")
 
     @Test
-    @Config(qualifiers = "w320dp-h640dp-night-xhdpi", fontScale = 2f)
+    @Config(qualifiers = "+w320dp-h640dp-night-xhdpi", fontScale = 2f)
     fun 다루는_프로그램은_어두운_큰_글씨_좁은_화면에서도_다_읽힌다() = walkApps("-large-dark")
 
     @Test

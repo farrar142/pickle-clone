@@ -68,13 +68,13 @@ class LanguageTest {
         assertEquals("ja", Locale.getDefault().language)
 
         applyLanguage(AppLanguage.System)
-        assertEquals("작업 완료", context.inLanguage(AppLanguage.System).getString(R.string.push_done))
+        assertEquals("작업 끝", context.inLanguage(AppLanguage.System).getString(R.string.push_done))
         assertEquals("ko", uiLanguage)
     }
 
     /** 영어는 한국어보다 길다. 좁은 화면·큰 글씨에서도 마지막 선택지까지 밀어서 누른다. */
     @Test
-    @Config(sdk = [35], qualifiers = "en-rUS-w320dp-h480dp-xhdpi", fontScale = 2f)
+    @Config(sdk = [35], qualifiers = "+en-rUS-w320dp-h480dp-xhdpi", fontScale = 2f)
     fun `긴 영어 문구는 좁은 화면에서도 끝까지 누를 수 있다`() {
         val display = Display(MemoryStore(), languageSelectable = true)
         rule.setContent { DisplayTheme(display) { DisplayPage(display) } }

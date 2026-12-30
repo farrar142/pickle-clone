@@ -20,7 +20,7 @@ import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], qualifiers = "w360dp-h740dp-xhdpi")
+@Config(sdk = [35], qualifiers = "+w360dp-h740dp-xhdpi")
 class TabBarTest {
     @get:Rule
     val rule = createComposeRule()

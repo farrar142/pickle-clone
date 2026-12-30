@@ -20,4 +20,5 @@
     <string name="display_photo_normal">Normal</string>
     <string name="display_photo_large">Large</string>
     <string name="display_photo_xlarge">Extra large</string>
+    <string name="display_language_system">Phone setting</string>
 </resources>
