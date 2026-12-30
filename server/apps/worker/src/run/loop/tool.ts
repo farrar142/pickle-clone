@@ -1,11 +1,12 @@
 /** 도구: 한 응답의 호출을 차례로 실행한다. */
 import { eq } from 'drizzle-orm';
 import { stepLabel } from '@pickle/computer';
-import { tasks, taskSteps } from '@pickle/db';
-import { END_DECLINED, END_DECLINED_RESULT, END_UNABLE_RESULT, isComputerToolName, isPcOnlyToolName, logFailure, OPEN_ATTACHMENT, parseVaultFillInput, REQUEST_TAKEOVER, saysUnable, toolResultMessage, TRUNCATED_CALL_TEXT, USE_PC, VAULT_FILL, type AgentCall } from '@pickle/agent';
-import { createPermissionCardTx, publishStatus, type PermissionCardState } from '@pickle/events';
+import { cards, tasks, taskSteps } from '@pickle/db';
+import { END_DECLINED, END_DECLINED_RESULT, END_UNABLE_RESULT, isComputerToolName, isPcOnlyToolName, logFailure, OPEN_ATTACHMENT, parseVaultFillInput, REPORT_PROGRESS, REQUEST_TAKEOVER, saysUnable, toolResultMessage, TRUNCATED_CALL_TEXT, USE_PC, VAULT_FILL, type AgentCall } from '@pickle/agent';
+import { createPermissionCardTx, publishStatus, type PermissionCardState, type TaskCardState } from '@pickle/events';
 import { openCardView } from '@pickle/protocol';
 import { isScreenTool, maskScreenInput } from '@pickle/pc-protocol';
+import { reportProgress } from '@pickle/core/task/plan.js';
 import { ACTION_TOOLS, pendingInterrupt, sealTask } from '@pickle/core/task/interrupt.js';
 import { isPcModeTool, offerPcResume, PC_BUSY_OFFER_MS, redactPcInput, runPcTool, type PcRan, type PcWait } from '../../pc/pc.js';
 import { spendApproval, spendOnPress } from '@pickle/core/purchase/purchase.js';
@@ -75,6 +76,10 @@ export async function tools(d: Desk, s: State): Promise<Step> {
       s.declined = true;
       s.gaveUp = saysUnable(call.input);
       results.push({ call, ok: true, text: s.gaveUp ? END_UNABLE_RESULT : END_DECLINED_RESULT });
+      continue;
+    }
+    if (call.name === REPORT_PROGRESS && !cut) {
+      results.push(await progress(d, s, call));
       continue;
     }
     if (call.name === USE_PC && d.pcAllowed && !d.pcMode && !cut && d.deps.pcQueue) return moveToPc(d, s, index, results);
@@ -199,6 +204,16 @@ async function runCall(d: Desk, s: State, call: AgentCall, cut: boolean): Promis
     { op: 'replace', path: '/currentLabel', value: outcome.label },
   ]);
   return { result: { call, ok: outcome.ok, text: outcome.text, ...(outcome.image ? { image: outcome.image } : {}), ...('files' in outcome ? { files: outcome.files } : {}) } };
+}
+
+/** 알림의 구간을 작업 카드에 적는다. 카드에 줄은 남기지 않지만 단계 상한에는 센다. */
+async function progress(d: Desk, s: State, call: AgentCall): Promise<ToolResults[number]> {
+  s.seq += 1;
+  const [card] = await d.db.select({ state: cards.state }).from(cards).where(eq(cards.id, d.card.id));
+  const got = reportProgress((card?.state as TaskCardState | undefined)?.plan, call.input);
+  if (got.ok) await d.patch([{ op: 'add', path: '/plan', value: got.plan }]);
+  else logToolFailed(d.taskId, call.name, 'tool_error');
+  return { call, ok: got.ok, text: got.text };
 }
 
 async function fill(d: Desk, s: State, call: AgentCall): Promise<VaultFillOutcome> {

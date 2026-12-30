@@ -558,8 +558,11 @@ class Vault(
 
     suspend fun deleteItem(id: String): VaultError? = call { api.deleteItem(it, id) }.also { if (it == null) _revision.value += 1 }
 
-    /** ✕(`closed`)와 「비밀번호를 모르겠어요」(`forgot`). */
-    suspend fun dismiss(requestId: String, reason: String = "closed"): VaultError? = answer { api.dismiss(it, requestId, reason) }
+    /** 닫기(`closed`)와 「모르겠어요」(`forgot`). [what] 은 모르는 것이 아이디일 때 `username`. */
+    suspend fun dismiss(requestId: String, reason: String = "closed", what: String? = null): VaultError? = answer { api.dismiss(it, requestId, reason, what) }
+
+    /** 서버가 「아이디를 모르겠어요」를 받는가. 못 물으면 아니다. */
+    suspend fun canForgetUsername(): Boolean = (sessions.authorized { api.features(it) } as? ApiResult.Ok)?.value?.vaultForgotId == true
 
     private suspend fun save(requestId: String?, item: SaveItemRequest): VaultError? {
         val error = if (requestId == null) call { api.createItem(it, item) } else answer { api.complete(it, requestId, item) }
