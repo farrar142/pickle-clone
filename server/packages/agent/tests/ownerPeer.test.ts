@@ -39,6 +39,11 @@ describe('도구와 프롬프트', () => {
     expect(grouped).toContain('「민수」 · 그룹 「동아리」, 「밴드」');
     expect(grouped).toContain('한 명씩');
     expect(text).not.toContain('한 명씩');
+    // 번호 연락처가 있으면 목록에 없는 이름은 찾아본 뒤에 없다고 한다. 피클 연락처가 하나도 없어도 같다.
+    expect(text).not.toContain('find_phonebook');
+    for (const contacts of [[], [{ id: 'x-1111', alias: '민수' }]]) {
+      expect(peerLines({ contacts, errands: [], awaitingMe: [], phonebook: true }).join('\n')).toContain('find_phonebook 으로 먼저 찾고');
+    }
   });
 
   it('약속은 시각·장소를, 취소한 것은 장소 없이 낸다', () => {

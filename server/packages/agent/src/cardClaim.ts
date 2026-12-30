@@ -87,6 +87,7 @@ export const claimsChange = (reply: string, said: string): boolean => {
 };
 export const CHANGE_MISSED_TEXT = '바꾸지 못했어요. 무엇을 어떻게 바꿀지 다시 말해 주세요.';
 export const CHANGE_MISSED_NOTE = '이번 차례에는 무엇을 바꾼 도구가 없다. 바꾸라는 말이면 도구를 부른다. 바꿀 수 없으면 바꾸지 못했다고 말한다.';
+export const RECORD_COPIED_NOTE = '「[기록]」 줄은 시스템이 남긴 것이라 답으로 내지 않는다. 옮겨 적지 말고 사용자에게 할 말을 적는다.';
 
 /** 앞선 알림 말풍선을 모델 이력에 실을 때의 줄. 알림 글을 그대로 실으면 모델이 도구 없이 옮겨 쓴다. */
 export const cardRecordText = (kind: '전화' | '연습 전화' | '화면'): string => `[기록] 도구를 불러 ${kind} 카드가 떴다(알림은 서버가 냈다). 새 부탁은 도구를 다시 불러야 카드가 뜬다.`;
