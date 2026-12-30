@@ -7,7 +7,7 @@
     "node": ">=22"
   },
   "scripts": {
-    "lint": "eslint . && node --test scripts/ci/imports_test.mjs && node scripts/ci/imports.mjs",
+    "lint": "eslint . && node --test scripts/ci/imports_test.mjs scripts/ci/rewound_test.mjs && node scripts/ci/imports.mjs && node scripts/ci/rewound.mjs",
     "typecheck": "pnpm build && pnpm -r --no-sort typecheck",
     "test": "pnpm -r test",
     "build": "pnpm -r build",

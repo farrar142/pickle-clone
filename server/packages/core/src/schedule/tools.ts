@@ -1,6 +1,6 @@
 import { and, asc, desc, eq, isNull, lte, ne, notLike, or } from 'drizzle-orm';
 import { CREATE_SCHEDULE, DELETE_SCHEDULE, PAUSE_SCHEDULE, REMIND_LATER, SCHEDULE_GUIDE, scheduleToolSet, type AgentCall } from '@pickle/agent';
-import { messages, schedules, users } from '@pickle/db';
+import { messages, schedules, users, notRewound } from '@pickle/db';
 import { createSchedule, INSTRUCTION_MAX, postMessage, removeSchedule, ScheduleError, SCHEDULE_LIMITS, updateSchedule, type NewSchedule, type ScheduleErrorCode, type ScheduleRow } from '@pickle/events';
 import { briefingLeadMs, DEFAULT_TIME_ZONE, firstNextAt, parseScheduleRule, quotableText, spokenTitle, wallTime, withoutWhen, type ScheduleRule } from '@pickle/protocol';
 import type { ChatToolContext, ChatToolResult, FeatureDeps, WorkerFeature } from '../base/feature.js';
@@ -71,12 +71,12 @@ const ERRORS: Record<ScheduleErrorCode, string> = {
 };
 
 export async function saidRecently(deps: FeatureDeps, ctx: ChatToolContext): Promise<string[]> {
-  const [mine] = await deps.db.select({ seq: messages.seq }).from(messages).where(and(eq(messages.id, ctx.messageId), eq(messages.userId, ctx.userId)));
+  const [mine] = await deps.db.select({ seq: messages.seq }).from(messages).where(and(notRewound, eq(messages.id, ctx.messageId), eq(messages.userId, ctx.userId)));
   if (!mine) return [];
   const rows = await deps.db
     .select({ body: messages.body })
     .from(messages)
-    .where(and(eq(messages.userId, ctx.userId), eq(messages.role, 'user'), eq(messages.kind, 'text'), lte(messages.seq, mine.seq!), or(isNull(messages.clientId), and(notLike(messages.clientId, 'choice:%'), notLike(messages.clientId, 'perm:%'), notLike(messages.clientId, 'call:%')))))
+    .where(and(notRewound, eq(messages.userId, ctx.userId), eq(messages.role, 'user'), eq(messages.kind, 'text'), lte(messages.seq, mine.seq!), or(isNull(messages.clientId), and(notLike(messages.clientId, 'choice:%'), notLike(messages.clientId, 'perm:%'), notLike(messages.clientId, 'call:%')))))
     .orderBy(desc(messages.seq))
     .limit(RECENT_SAID);
   return rows.reverse().map((r) => quotableText(r.body)).filter(Boolean);
@@ -103,7 +103,7 @@ const titleOf = (input: { instruction: string }, named: unknown): string => spok
 
 /** 지금 답하는 말 뒤에 나간 「예약했어요」가 있으면 이 차례에 만든 것이다. */
 async function madeForThisMessage(deps: FeatureDeps, ctx: ChatToolContext, scheduleId: string): Promise<boolean> {
-  const rows = await deps.db.select({ id: messages.id, seq: messages.seq }).from(messages).where(and(eq(messages.userId, ctx.userId), or(eq(messages.id, ctx.messageId), eq(messages.clientId, `schedule:${scheduleId}`))));
+  const rows = await deps.db.select({ id: messages.id, seq: messages.seq }).from(messages).where(and(notRewound, eq(messages.userId, ctx.userId), or(eq(messages.id, ctx.messageId), eq(messages.clientId, `schedule:${scheduleId}`))));
   const mine = rows.find((r) => r.id === ctx.messageId);
   return !!mine && rows.some((r) => r.id !== ctx.messageId && r.seq! > mine.seq!);
 }

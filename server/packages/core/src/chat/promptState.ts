@@ -1,5 +1,5 @@
 import { and, asc, count, desc, eq, gt, inArray, isNotNull, isNull, like, max, ne, or, sql } from 'drizzle-orm';
-import { cards, messages, permissionRequests, permissionRules, pickles, taskSteps, tasks, type Db } from '@pickle/db';
+import { cards, messages, permissionRequests, permissionRules, pickles, taskSteps, tasks, type Db, notRewound } from '@pickle/db';
 import type { TaskCardState } from '@pickle/events';
 import type { OpenPermission } from '@pickle/agent';
 import type { VaultRequestData } from '@pickle/vault';
@@ -34,7 +34,7 @@ export async function openPermissions(db: Db, userId: string): Promise<WaitingPe
     .from(permissionRequests)
     .innerJoin(tasks, eq(tasks.id, permissionRequests.taskId))
     .leftJoin(cards, eq(cards.requestId, permissionRequests.id))
-    .leftJoin(messages, eq(messages.id, cards.messageId))
+    .leftJoin(messages, and(eq(messages.id, cards.messageId), notRewound))
     .where(and(eq(permissionRequests.userId, userId), eq(permissionRequests.status, 'open'), eq(tasks.status, 'awaiting_permission'), isNull(tasks.peerErrandId)))
     .orderBy(asc(permissionRequests.createdAt));
   return rows.map(({ kind, vault, ...r }) => ({ ...r, ...(kind === 'vault' || kind === 'pc' ? { input: true } : {}), ...(kind === 'takeover' ? { input: true, takeover: true } : {}), ...((vault as VaultRequestData | null)?.form === 'login' ? { login: true } : {}), task: r.task ?? '작업', options: r.options as OpenPermission['options'], rows: r.rows as OpenPermission['rows'] }));
@@ -74,7 +74,7 @@ async function permissionRecords(db: Db, userId: string, excludeTaskId?: string)
   const finals = await db
     .select({ clientId: messages.clientId, body: messages.body })
     .from(messages)
-    .where(and(eq(messages.userId, userId), inArray(messages.clientId, taskIds.map((id) => `task-final:${id}`))));
+    .where(and(notRewound, eq(messages.userId, userId), inArray(messages.clientId, taskIds.map((id) => `task-final:${id}`))));
   const lines = rows.reverse().map(({ request, task, status, card }) =>
     permissionOutcomeText({
       title: request.title,
@@ -121,7 +121,7 @@ export async function doneWork(db: Db, userId: string): Promise<{ lines: string[
   const finals = await db
     .select({ clientId: messages.clientId, body: messages.body })
     .from(messages)
-    .where(and(eq(messages.userId, userId), inArray(messages.clientId, ids.map((id) => `task-final:${id}`))));
+    .where(and(notRewound, eq(messages.userId, userId), inArray(messages.clientId, ids.map((id) => `task-final:${id}`))));
   const lines = rows.reverse().map((r) =>
     // 부탁 작업은 상태만 남긴다(명세 05 §8).
     r.peerErrandId ? peerRecordText(r.title ?? '부탁', r.status, r.card as TaskCardState | null) : doneLineText({
@@ -170,12 +170,12 @@ async function repliedSince(db: Db, userId: string, requestIds: string[]): Promi
   const bubbles = await db
     .select({ requestId: cards.requestId, seq: messages.seq })
     .from(cards)
-    .innerJoin(messages, eq(messages.id, cards.messageId))
+    .innerJoin(messages, and(eq(messages.id, cards.messageId), notRewound))
     .where(inArray(cards.requestId, requestIds));
   const [last] = await db
     .select({ seq: max(messages.seq) })
     .from(messages)
-    .where(and(eq(messages.userId, userId), eq(messages.role, 'pickle'), eq(messages.kind, 'text'), or(like(messages.clientId, 'turn:%'), like(messages.clientId, 'call:%:reply'))));
+    .where(and(notRewound, eq(messages.userId, userId), eq(messages.role, 'pickle'), eq(messages.kind, 'text'), or(like(messages.clientId, 'turn:%'), like(messages.clientId, 'call:%:reply'))));
   return new Set(bubbles.filter((b) => (last?.seq ?? 0) > (b.seq ?? Infinity)).map((b) => b.requestId!));
 }
 

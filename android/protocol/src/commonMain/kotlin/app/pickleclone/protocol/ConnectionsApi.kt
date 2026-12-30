@@ -26,6 +26,8 @@ data class Connection(
     val status: String,
     val sync: ConnectionSync? = null,
     val granted: Granted? = null,
+    /** `never`·`by_level`(명세 18 §8). */
+    val peerShare: String? = null,
 )
 
 /** 연결 기능이 꺼져 있으면 둘 다 빈 목록이다. */

@@ -17,7 +17,7 @@ import {
   type Reply,
   type RunningTask,
 } from '@pickle/agent';
-import { cards, messages, permissionRequests, tasks, type Db } from '@pickle/db';
+import { cards, messages, permissionRequests, tasks, type Db, notRewound } from '@pickle/db';
 import { announcePermissionAnswer, applyPermissionAnswerTx, postMessage, publishStatus } from '@pickle/events';
 import type { Redis } from 'ioredis';
 import type { WaitingPermission } from './promptState.js';
@@ -74,7 +74,7 @@ async function replyOf(db: Db, t: CardTurn): Promise<Reply | null> {
     ? await db
         .select({ id: cards.taskId, seq: messages.seq })
         .from(cards)
-        .innerJoin(messages, eq(messages.id, cards.messageId))
+        .innerJoin(messages, and(eq(messages.id, cards.messageId), notRewound))
         .where(and(inArray(cards.taskId, t.running.map((r) => r.taskId)), isNull(cards.requestId)))
     : [];
   const before = [...t.open.map((r) => ({ id: r.requestId, seq: r.seq })), ...started].filter((c) => c.seq != null && c.seq < t.said!.seq);
@@ -121,7 +121,7 @@ export async function changeInstruction(db: Db, userId: string, requestId: strin
   const [m] = await db
     .select({ body: messages.body })
     .from(messages)
-    .where(and(eq(messages.userId, userId), sql`${messages.body}->'answered'->>'requestId' = ${requestId}`))
+    .where(and(notRewound, eq(messages.userId, userId), sql`${messages.body}->'answered'->>'requestId' = ${requestId}`))
     .orderBy(asc(messages.seq))
     .limit(1);
   return (m?.body as { answered?: { instruction?: string } } | undefined)?.answered?.instruction ?? null;

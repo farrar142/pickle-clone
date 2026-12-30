@@ -16,6 +16,7 @@ const TABLES = [
   'upload_reservations', 'phonebook_entries', 'phonebook_syncs', 'phonebook_deleted', 'calendar_devices', 'device_requests',
   'contact_groups', 'contact_group_members', 'reports', 'account_deletions',
   'verified_phones', 'phone_codes', 'sms_sends', 'phonebook_numbers', 'phonebook_links', 'phonebook_unlinked', 'phonebook_probes',
+  'memory_sources', 'mcp_connections', 'mcp_flows', 'mcp_clients',
 ];
 
 describe('마이그레이션', () => {
@@ -62,6 +63,31 @@ describe('0045 상태에서 올리기', () => {
       await runMigrations(t.db);
       const { rows } = await t.pool.query(`SELECT name, country FROM users ORDER BY name`);
       expect(rows.map((r) => [r.name, r.country])).toEqual([['fr', null], ['jp', 'JP'], ['kr', 'KR'], ['new', null], ['us', 'US']]);
+    } finally {
+      await rm(old, { recursive: true, force: true });
+      await t.drop();
+    }
+  });
+});
+
+describe('0052 상태에서 올리기', () => {
+  it('옛 말·연결·기억이 있는 DB 에 0053 이 걸리고 연결은 말하지 않음이다', async () => {
+    const t = await createTestDb({ migrate: false });
+    const old = await mkdtemp(join(tmpdir(), 'drizzle-0052-'));
+    try {
+      await cp(migrationsFolder, old, { recursive: true });
+      const journal = join(old, 'meta', '_journal.json');
+      const j = JSON.parse(await readFile(journal, 'utf8')) as { entries: Array<{ idx: number }> };
+      await writeFile(journal, JSON.stringify({ ...j, entries: j.entries.filter((e) => e.idx <= 52) }));
+      await migrate(t.db, { migrationsFolder: old });
+      await t.pool.query(`
+        WITH u AS (INSERT INTO users DEFAULT VALUES RETURNING id),
+          m AS (INSERT INTO messages (user_id, role, kind, body) SELECT id, 'user', 'text', '{"text":"옛 말"}' FROM u),
+          c AS (INSERT INTO connections (user_id, provider, account_email, account_key) SELECT id, 'google', 'a@example.com', 'k' FROM u)
+        INSERT INTO memories (user_id, kind, text, text_hash, source) SELECT id, 'fact', '옛 기억', 'h', 'mail' FROM u`);
+      await runMigrations(t.db);
+      const { rows } = await t.pool.query(`SELECT m.rewound_at, m.reply_to, c.peer_share, f.category FROM messages m, connections c, memories f`);
+      expect(rows).toEqual([{ rewound_at: null, reply_to: null, peer_share: 'never', category: null }]);
     } finally {
       await rm(old, { recursive: true, force: true });
       await t.drop();

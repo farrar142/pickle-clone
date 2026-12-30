@@ -66,6 +66,11 @@ services:
       MINIO_ENDPOINT: minio:9000
       # 첨부를 받기 전 객체 저장소 볼륨의 남은 디스크를 잰다(명세 15 §3.2).
       ATTACHMENT_DISK_PATH: /minio-data
+      # 값이 있는지만 본다(`GET /v1/features` 의 documents).
+      EXTRACTOR_URL: http://extractor:8096
+      LAUNCHER_URL: http://launcher:8090
+      MCP_SERVERS_FILE: /etc/pickle/mcp-servers.json
+      MCP_ALLOW_HOSTS: ""
       VAULT_LOG_NAME: *vault_log_name
       # 회선 값이 없으면 연습 전화다(명세 14 §15). 개발용 길은 .env 에 무엇을 적어도 운영에서 켜지지 않는다.
       PHONE_LINE: ${PHONE_LINE:-practice}
@@ -75,6 +80,7 @@ services:
       DEV_VOICE_ALLOW: ""
     volumes:
       - miniodata:/minio-data:ro
+      - ${MCP_SERVERS_FILE:-./deploy/mcp-servers.none.json}:/etc/pickle/mcp-servers.json:ro
     depends_on:
       db:
         condition: service_healthy
@@ -110,12 +116,16 @@ services:
       PAGE_FETCHER_URL: http://fetcher:8095
       # 첨부 PDF·문서·zip·사진을 여는 곳(명세 15 §3.6). worker 는 파일을 직접 열지 않는다.
       EXTRACTOR_URL: http://extractor:8096
+      MCP_SERVERS_FILE: /etc/pickle/mcp-servers.json
+      MCP_ALLOW_HOSTS: ""
       # 회선 값이 없으면 연습 전화다(명세 14 §15). 개발용 길은 .env 에 무엇을 적어도 운영에서 켜지지 않는다.
       PHONE_LINE: ${PHONE_LINE:-practice}
       PHONE_FAKE_ALLOW: ""
       PHONE_STUB_ALLOW: ""
       PHONE_STUB_TOKEN: ""
       DEV_VOICE_ALLOW: ""
+    volumes:
+      - ${MCP_SERVERS_FILE:-./deploy/mcp-servers.none.json}:/etc/pickle/mcp-servers.json:ro
     depends_on:
       db:
         condition: service_healthy

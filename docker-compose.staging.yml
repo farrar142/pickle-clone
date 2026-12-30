@@ -69,6 +69,8 @@ services:
   api:
     environment:
       <<: [*fake_model, *fake_connections, *fake_phone, *staging_deletion]
+      # 시험용 가짜 MCP 호스트를 주소 검사에서 뺀다. 운영에는 없다.
+      MCP_ALLOW_HOSTS: ${MCP_ALLOW_HOSTS-}
       # 예약을 지금으로 당기는 시험용 경로(`/__dev/schedules/{id}/due`). 운영에는 없다.
       DEV_CLOCK_ALLOW: ${DEV_CLOCK_ALLOW:-1}
       # 연습 전화의 개발용 받는 화면(`/__dev/phone`, 토큰이 있어야 열린다)과 마이크 없는 시험 경로. 운영에는 없다.
@@ -113,6 +115,8 @@ services:
   worker:
     environment:
       <<: [*fake_model, *fake_connections, *fake_phone, *staging_deletion]
+      # 시험용 가짜 MCP 호스트를 주소 검사에서 뺀다. 운영에는 없다.
+      MCP_ALLOW_HOSTS: ${MCP_ALLOW_HOSTS-}
       AUTOMATIONS_ENABLED: ${AUTOMATIONS_ENABLED:-}
       # 당긴 예약·자동화를 30초 정리까지 기다리지 않는다(scripts/staging/check.mjs). 운영에는 없다.
       DEV_CLOCK_ALLOW: ${DEV_CLOCK_ALLOW:-1}

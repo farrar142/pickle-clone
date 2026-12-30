@@ -1,7 +1,7 @@
 import type { ModelMessage, ToolSet } from 'ai';
 import { fallbackOf, type RoundResult } from '../base/retried.js';
 import { and, desc, eq, gt, inArray, isNotNull, isNull, like, notLike, or, lte, max, sql } from 'drizzle-orm';
-import { automations, cards, messages, permissionRequests, schedules, tasks, users, type Db } from '@pickle/db';
+import { automations, cards, messages, permissionRequests, schedules, tasks, users, type Db, notRewound } from '@pickle/db';
 import {
   ASK_PERMISSION,
   PHONE_CALL,
@@ -199,7 +199,7 @@ export function createTurnRunner(router: ModelRouter, opts: TurnOptions = {}) {
 
 /** 말 [m] 뒤에 피클의 말·카드가 저장됐다: 앞 차례를 처리하는 사이에 온 말이다. */
 async function cameDuringTurn(db: Db, m: MessageRow): Promise<boolean> {
-  const [after] = await db.select({ id: messages.id }).from(messages).where(and(eq(messages.userId, m.userId), eq(messages.role, 'pickle'), gt(messages.seq, m.seq!))).limit(1);
+  const [after] = await db.select({ id: messages.id }).from(messages).where(and(notRewound, eq(messages.userId, m.userId), eq(messages.role, 'pickle'), gt(messages.seq, m.seq!))).limit(1);
   return !!after;
 }
 
@@ -208,7 +208,7 @@ async function latestSaid(db: Db, userId: string): Promise<MessageRow | undefine
   const [latest] = await db
     .select()
     .from(messages)
-    .where(and(eq(messages.userId, userId), eq(messages.role, 'user'), or(isNull(messages.clientId), and(notLike(messages.clientId, 'choice:%'), notLike(messages.clientId, 'perm:%'), notLike(messages.clientId, 'call:%')))))
+    .where(and(notRewound, eq(messages.userId, userId), eq(messages.role, 'user'), or(isNull(messages.clientId), and(notLike(messages.clientId, 'choice:%'), notLike(messages.clientId, 'perm:%'), notLike(messages.clientId, 'call:%')))))
     .orderBy(desc(messages.seq))
     .limit(1);
   return latest;
@@ -217,6 +217,7 @@ async function latestSaid(db: Db, userId: string): Promise<MessageRow | undefine
 /** 답했거나, 허락의 답으로 처리했거나, 작업으로 넘긴 말이다. */
 async function handled(db: Db, m: MessageRow): Promise<boolean> {
   if ((m.body as { answered?: unknown }).answered) return true;
+  // rewound-ok: 이미 답했는지 본다
   const [done] = await db.select({ id: messages.id }).from(messages).where(and(eq(messages.userId, m.userId), eq(messages.clientId, `turn:${m.id}`))).limit(1);
   if (done) return true;
   const [handed] = await db.select({ id: tasks.id }).from(tasks).where(and(eq(tasks.userId, m.userId), eq(tasks.messageId, m.id))).limit(1);
@@ -228,7 +229,7 @@ async function handled(db: Db, m: MessageRow): Promise<boolean> {
  * 앞 묶음부터 돈다. 버튼·통화의 말이나 건너뛸 말이면 null.
  */
 async function dueTurns(db: Db, router: ModelRouter, userId: string, messageId: string, deadlineMs?: number): Promise<string[] | null> {
-  const [m] = await db.select().from(messages).where(and(eq(messages.id, messageId), eq(messages.userId, userId))).limit(1);
+  const [m] = await db.select().from(messages).where(and(notRewound, eq(messages.id, messageId), eq(messages.userId, userId))).limit(1);
   if (!m || m.role !== 'user' || m.seq == null || /^(choice|perm|call):/.test(m.clientId ?? '') || (await handled(db, m))) return null;
   const [u] = await db.select({ step: users.onboardingStep }).from(users).where(eq(users.id, userId)).limit(1);
   if (!u || !CHAT_STEPS.has(u.step)) return null;
@@ -259,7 +260,7 @@ async function groupAsks(db: Db, router: ModelRouter, pending: MessageRow[], dea
 function createTurn(shared: ModelRouter, opts: TurnOptions) {
   return async (deps: ChatDeps, userId: string, messageId: string, due: boolean): Promise<void> => {
     const { db, redis } = deps;
-    const [m] = await db.select().from(messages).where(and(eq(messages.id, messageId), eq(messages.userId, userId))).limit(1);
+    const [m] = await db.select().from(messages).where(and(notRewound, eq(messages.id, messageId), eq(messages.userId, userId))).limit(1);
     if (!m || m.role !== 'user' || m.seq == null) return;
     const replyId = `turn:${messageId}`;
     if (await handled(db, m)) return;
@@ -508,7 +509,8 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
             ...unlisted.map((call) => ({ call, ok: true, answersAll: true, text: '목록을 묻지 않아 내지 않았다.' })),
           ];
           // 연락처의 이름·별명은 바깥 글이다(명세 15 §4).
-          if (featureResults.some((r) => r.call.name === FIND_PHONEBOOK)) {
+          // MCP 결과도 바깥 글이다(명세 18 §9).
+          if (featureResults.some((r) => r.call.name === FIND_PHONEBOOK || r.call.name.startsWith('mcp__'))) {
             marks = joinMarks(marks, await readNow(db));
             Object.assign(toolMarks, marks);
             keepProvider();
@@ -646,7 +648,7 @@ export function modelTextOf(body: unknown): string {
  * 통화의 말(`call:`)은 이력에만 남고 답 안 한 말이 아니다. 통화 차례의 답할 말은 지금 말 하나다(명세 07 §6).
  */
 export async function answeringView(db: Db, m: MessageRow, limit = HISTORY_LIMIT): Promise<{ rows: MessageRow[]; pending: MessageRow[] }> {
-  const all = (await db.select().from(messages).where(eq(messages.userId, m.userId)).orderBy(desc(messages.seq)).limit(limit)).reverse();
+  const all = (await db.select().from(messages).where(and(eq(messages.userId, m.userId), notRewound)).orderBy(desc(messages.seq)).limit(limit)).reverse();
   const replies = new Set(all.flatMap((r) => /^(?:turn|lead|confirm|autonomy):([^:]+)/.exec(r.clientId ?? '')?.[1] ?? []));
   const earlier = isCallBubble(m) ? [] : all.filter((r) => r.role === 'user' && r.seq! < m.seq! && !r.clientId?.startsWith('perm:') && !isCallBubble(r));
   const handed = earlier.length > 0 ? await db.select({ id: tasks.messageId }).from(tasks).where(inArray(tasks.messageId, earlier.map((r) => r.id))) : [];
@@ -755,10 +757,10 @@ export async function historyOf(deps: Pick<ChatDeps, 'db'>, rows: Array<typeof m
 
 /** 이 말보다 먼저 떠 있던 허락 카드 가운데, 말을 보낸 뒤에 버튼으로 답한 것. 그 말은 반영되지 않았다. */
 async function buttonAnswersAfter(deps: ChatDeps, userId: string, seq: number): Promise<Array<{ title: string; rows: Array<{ label: string; value: string }>; answer: string }>> {
-  const bubbles = await deps.db.select({ body: messages.body }).from(messages).where(and(eq(messages.userId, userId), like(messages.clientId, 'perm:%'), gt(messages.seq, seq)));
+  const bubbles = await deps.db.select({ body: messages.body }).from(messages).where(and(notRewound, eq(messages.userId, userId), like(messages.clientId, 'perm:%'), gt(messages.seq, seq)));
   const ids = bubbles.map((b) => (b.body as { permission?: { requestId?: string } }).permission?.requestId).filter((id): id is string => !!id);
   // PC 명령 카드의 답은 말풍선이 없어 답한 때로 본다.
-  const said = deps.db.select({ at: messages.createdAt }).from(messages).where(and(eq(messages.userId, userId), eq(messages.seq, seq)));
+  const said = deps.db.select({ at: messages.createdAt }).from(messages).where(and(notRewound, eq(messages.userId, userId), eq(messages.seq, seq)));
   const pcCommand = and(eq(permissionRequests.kind, 'pc'), sql`${permissionRequests.pc}->>'type' = 'approve'`, eq(permissionRequests.answeredBy, 'button'), gt(permissionRequests.answeredAt, sql`(${said})`));
   const rows = await deps.db
     .select({ title: permissionRequests.title, rows: permissionRequests.rows, answer: permissionRequests.answerText })
@@ -790,7 +792,7 @@ async function toldToTasks(deps: ChatDeps, userId: string): Promise<Map<string, 
   const said = await deps.db
     .select({ body: messages.body })
     .from(messages)
-    .where(and(eq(messages.userId, userId), eq(messages.role, 'user'), sql`(${messages.body}->'answered') ?| array['requestId', 'taskId']`))
+    .where(and(notRewound, eq(messages.userId, userId), eq(messages.role, 'user'), sql`(${messages.body}->'answered') ?| array['requestId', 'taskId']`))
     .orderBy(desc(messages.seq))
     .limit(HISTORY_LIMIT);
   const bodies = said.map((m) => m.body as { answered: { requestId?: string; taskId?: string } });
@@ -810,7 +812,7 @@ async function toldToTasks(deps: ChatDeps, userId: string): Promise<Map<string, 
 async function markAlso(db: Db, messageId: string, ids: string[]): Promise<void> {
   const others = ids.filter((id) => id !== messageId);
   if (others.length === 0) return;
-  const [latest] = await db.select({ body: messages.body }).from(messages).where(eq(messages.id, messageId));
+  const [latest] = await db.select({ body: messages.body }).from(messages).where(and(eq(messages.id, messageId), notRewound));
   const answered = (latest?.body as { answered?: unknown } | undefined)?.answered;
   if (answered) await db.update(messages).set({ body: sql`${messages.body} || ${JSON.stringify({ answered })}::jsonb` }).where(inArray(messages.id, others));
 }
@@ -847,14 +849,14 @@ async function saidSinceOtherWork(db: Db, o: HandOffInput): Promise<string[] | n
   const [card] = await db
     .select({ seq: max(messages.seq) })
     .from(cards)
-    .innerJoin(messages, eq(messages.id, cards.messageId))
+    .innerJoin(messages, and(eq(messages.id, cards.messageId), notRewound))
     .innerJoin(tasks, eq(tasks.id, cards.taskId))
     .where(and(eq(tasks.userId, o.userId), or(and(isNull(cards.requestId), or(eq(tasks.status, 'succeeded'), isNotNull(tasks.interrupt))), o.apartFrom.length > 0 ? inArray(cards.requestId, o.apartFrom) : undefined)));
   if (card?.seq == null) return null;
   const rows = await db
     .select({ body: messages.body })
     .from(messages)
-    .where(and(eq(messages.userId, o.userId), eq(messages.role, 'user'), eq(messages.kind, 'text'), gt(messages.seq, card.seq), lte(messages.seq, o.messageSeq), or(isNull(messages.clientId), and(notLike(messages.clientId, 'choice:%'), notLike(messages.clientId, 'perm:%')))))
+    .where(and(notRewound, eq(messages.userId, o.userId), eq(messages.role, 'user'), eq(messages.kind, 'text'), gt(messages.seq, card.seq), lte(messages.seq, o.messageSeq), or(isNull(messages.clientId), and(notLike(messages.clientId, 'choice:%'), notLike(messages.clientId, 'perm:%')))))
     .orderBy(messages.seq);
   // 다른 일에 전한 말(허락의 답·그만두거나 바꾸라는 말)은 새 일의 말이 아니다.
   return rows.map((r) => r.body as { answered?: unknown }).filter((b) => !b.answered).map(saidText).filter(Boolean);

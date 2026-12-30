@@ -1,7 +1,7 @@
 // add_event 도구, 메일에서 뽑은 일정, 확인 카드, 승인한 일정 넣기(connect.calendar_add)(명세 06 §4, #474).
 // 일정은 사용자가 카드의 단추를 눌러야만 들어간다. 메일에서 온 값은 제목·시각·장소뿐이다.
 import { and, desc, eq, inArray, isNull, lt, lte, notLike, or } from 'drizzle-orm';
-import { cards, connections, messages, pendingActions, tasks } from '@pickle/db';
+import { cards, connections, messages, pendingActions, tasks, notRewound } from '@pickle/db';
 import { ADD_EVENT, addEventToolSet, CHANGE_EVENT, DELETE_EVENT, editEventToolSet, jsonReply, nowLine, runReader, type AgentCall } from '@pickle/agent';
 import { hasCalendarDevice, patchCardTx, postMessage, publishEnvelope, requestDevice, type Envelope } from '@pickle/events';
 import { CALENDAR_WRITE, DEFAULT_TIME_ZONE, instantOf, quotableText, type CalendarWriteParams, type PatchOp, type PendingActionState } from '@pickle/protocol';
@@ -212,7 +212,7 @@ async function readMailEvent(deps: FeatureDeps, o: { userId: string; asked: stri
 export async function saidRecently(deps: FeatureDeps, userId: string, upTo?: string): Promise<string[]> {
   let seq: number | undefined;
   if (upTo) {
-    const [mine] = await deps.db.select({ seq: messages.seq }).from(messages).where(and(eq(messages.id, upTo), eq(messages.userId, userId)));
+    const [mine] = await deps.db.select({ seq: messages.seq }).from(messages).where(and(notRewound, eq(messages.id, upTo), eq(messages.userId, userId)));
     if (!mine) return [];
     seq = mine.seq!;
   }
@@ -221,7 +221,7 @@ export async function saidRecently(deps: FeatureDeps, userId: string, upTo?: str
     .from(messages)
     .where(
       and(
-        eq(messages.userId, userId),
+        notRewound, eq(messages.userId, userId),
         eq(messages.role, 'user'),
         eq(messages.kind, 'text'),
         seq === undefined ? undefined : lte(messages.seq, seq),
@@ -242,7 +242,7 @@ export async function saidForTask(deps: FeatureDeps, userId: string, taskId: str
     return typeof handed === 'string' ? [handed] : [];
   }
   if (!task.messageId) return [];
-  const [origin] = await deps.db.select({ body: messages.body }).from(messages).where(eq(messages.id, task.messageId)).limit(1);
+  const [origin] = await deps.db.select({ body: messages.body }).from(messages).where(and(eq(messages.id, task.messageId), notRewound)).limit(1);
   // 둘러보기 「제안」에서 시작한 작업은 사용자가 지은 말이 아니다.
   return quotableText(origin?.body) ? saidRecently(deps, userId) : [];
 }

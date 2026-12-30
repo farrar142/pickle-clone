@@ -101,6 +101,7 @@ export async function postPhoneResult(deps: Pick<FeatureDeps, 'db' | 'redis' | '
 export async function unreportedPhones(db: DbExecutor, now: Date): Promise<PhoneJob[]> {
   const posted = db
     .select({ one: sql`1` })
+    // rewound-ok: 이미 알렸는지 본다
     .from(messages)
     .where(and(eq(messages.userId, phoneCalls.userId), eq(messages.clientId, sql`'phone-result:' || ${phoneCalls.id}`)));
   return db

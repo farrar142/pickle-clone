@@ -60,6 +60,7 @@ export async function runWatchJob(
       }
       if ((await usedToday(deps, userId)) >= WATCH_RUNS_PER_DAY) return void (await done());
       // 다시 켠 뒤의 첫 확인은 첫 말풍선을 되풀이하지 않으므로, 컴퓨터로 넘어간 것을 따로 알려야 한다.
+      // rewound-ok: 이미 냈는지 찾는다
       const [said] = await deps.db.select({ id: messages.id }).from(messages).where(and(eq(messages.userId, userId), eq(messages.clientId, firstSaidId(automationId))));
       const ctx: ComputerContext = { computer: o.computer, ...(o.loginStates ? { loginStates: o.loginStates } : {}), userBusy: o.userBusy, ...(o.limitMs ? { limitMs: o.limitMs } : {}) };
       try {

@@ -1,6 +1,6 @@
 import { and, eq, inArray, isNotNull, isNull, not, or, sql } from 'drizzle-orm';
 import type { FastifyInstance, FastifyReply } from 'fastify';
-import { artifacts, messages } from '@pickle/db';
+import { artifacts, messages, notRewound } from '@pickle/db';
 import { toWireArtifact } from '@pickle/events';
 import type { AppContext } from '../app.js';
 import { requireAuth } from '../auth.js';
@@ -81,7 +81,7 @@ export function registerArtifactRoutes(app: FastifyInstance, ctx: AppContext): v
     const found = await db
       .select({ id: messages.id, seq: messages.seq, card })
       .from(messages)
-      .where(and(eq(messages.userId, userId), or(said.length > 0 ? inArray(messages.id, said) : undefined, inArray(card, rows.map((r) => r.id)))));
+      .where(and(notRewound, eq(messages.userId, userId), or(said.length > 0 ? inArray(messages.id, said) : undefined, inArray(card, rows.map((r) => r.id)))));
     const bySaid = new Map(found.map((m) => [m.id, m.seq]));
     const byCard = new Map(found.flatMap((m) => (m.card ? [[m.card, m.seq] as const] : [])));
     return new Map(rows.flatMap((r) => {
