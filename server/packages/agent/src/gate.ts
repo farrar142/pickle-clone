@@ -12,7 +12,7 @@ interface Target {
   items: string[];
 }
 
-const PUNCT = /[^0-9A-Za-z가-힣ㄱ-ㅎ]+/;
+const PUNCT = /[^\p{L}\p{M}\p{N}]+/u;
 const PARTICLE = /(은|는|이|가|을|를|도|만|로|으로|랑|하고|에|의|요)$/;
 
 const tokens = (s: string): string[] => s.split(PUNCT).filter(Boolean).map((t) => t.toLowerCase());
@@ -38,6 +38,18 @@ const ALL_FOREIGN = /\b(?:all(?! right\b)|everything|both)\b|全部|すべて|�
 const STOP_FOREIGN = /\b(?:cancel|stop|never ?mind|forget (?:it|that)|don['’]t (?:need|bother)|no need|drop it|quit|skip|later)\b|キャンセル|取り?消|やめ|止め|中止|いらない|要らない|不要|もういい|あとで|後で/i;
 const PLAIN_FOREIGN = /^(?:(?:yes|yeah|yep|sure|ok(?:ay)?|right|correct|please|thanks?(?: you)?|great|good|fine|cool|got it|sounds good|go ahead|do it|はい|うん|ええ|そう(?:です)?|そうして(?:ください)?|お願い(?:します|いたします)?|いいよ|いいです|大丈夫(?:です)?|了解(?:です)?|わかりました|ありがとう(?:ございます)?|どうも)[\s,.!、。！]*)+$/i;
 const foreign = (text: string): boolean => /[A-Za-z\u3041-\u30ff\u4e00-\u9fff]/.test(text) && !/[가-힣ㄱ-ㅎ]/.test(text);
+/** 한글이 없는 승인의 말. */
+const AGREE_FOREIGN = [
+  String.raw`(?:yes|yeah|yep|yup|sure|ok(?:ay)?|right|correct|sounds good|that works|go ahead(?: and (?:send|do|order|book|call)(?: (?:it|that))?)?|do (?:it|that)|(?:send|order|book|buy|call) (?:it|that|them)|send (?:the|that) message|place the order|proceed|confirm(?:ed)?|approved?)(?![a-z])`,
+  'はい|うん|ええ|お願い(?:します|いたします|ね)?|いいよ|いいですよ|いいですね|そうして(?:ください|下さい|ね)?|そうしましょう|どうぞ|オッケー|オーケー|(?:送って|送信して|進めて|注文して|予約して|やって)(?:ください|下さい|ね|よ)?',
+].join('|');
+/** 승인하는 말에 붙는 말. */
+const AROUND_FOREIGN = String.raw`(?:please|thanks?(?: you)?|great|good|fine|cool|got it|now|for me|that(?:['’]s| is) (?:fine|good|great))(?![a-z])|ありがとう(?:ございます)?|どうも|それで|それを|それ|じゃあ|では|すぐ|大丈夫(?:です)?|いいです|了解(?:です)?|わかりました`;
+const GAP = String.raw`[\s,.!、。！〜~…-]*`;
+const ONLY_FOREIGN = new RegExp(`^(?:(?:${AGREE_FOREIGN}|${AROUND_FOREIGN})${GAP})+$`, 'i');
+const SOME_AGREE = new RegExp(`(?<![a-z])(?:${AGREE_FOREIGN})`, 'i');
+const agreesForeign = (text: string): boolean => ONLY_FOREIGN.test(text.trim()) && SOME_AGREE.test(text);
+const asks = (text: string): boolean => /[?？]/.test(text);
 const saysAll = (text: string): boolean => ALL.test(text) || ALL_FOREIGN.test(text);
 const saysStop = (text: string): boolean => STOP.test(text) || STOP_FOREIGN.test(text);
 /** 무엇을 가리키는지 없는 「응」「고마워」뿐인 말. */
@@ -175,12 +187,22 @@ const plain = (t: string): boolean => YES.test(t) || DO.test(t) || FILLER.test(t
 
 /** 글 전체가 승인으로만 읽힌다. 모르는 낱말이 하나라도 있으면 아니다. */
 function approves(text: string, v: Vocab, labels: string[]): boolean {
-  if (text.includes('?')) return false;
+  if (asks(text)) return false;
   const squash = (s: string) => tokens(s).join('');
-  if (labels.some((l) => squash(l) === squash(text))) return true;
+  const said = squash(text);
+  if (said && labels.some((l) => squash(l) === said)) return true;
+  if (foreign(text)) return agreesForeign(text);
   const clauses = covered(text, v);
   // 수량만 말한 마디도 실행의 말은 따로 있어야 한다.
   return clauses !== null && clauses.some((ts) => ts.some((t) => YES.test(t) || DO.test(t)));
+}
+
+/** 물은 제안을 그대로 받아들이기만 하는 말. */
+export function isPlainAgreement(text: string): boolean {
+  if (asks(text)) return false;
+  if (foreign(text)) return agreesForeign(text);
+  const ts = tokens(text);
+  return ts.length > 0 && ts.every(plain);
 }
 
 /** 앞으로의 규칙을 정하는 말이 섞였다. 그런 말은 `set_*` 도 살펴야 해서 모델 없이 처리하지 않는다. */
