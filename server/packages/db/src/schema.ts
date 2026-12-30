@@ -44,6 +44,8 @@ export const users = pgTable('users', {
   notifyTaskDone: boolean('notify_task_done').notNull().default(true),
   /** 알림 설정 「피클 대화」. */
   notifyPeer: boolean('notify_peer').notNull().default(true),
+  // 「작업 진행」 알림(명세 20 §3).
+  notifyProgress: boolean('notify_progress').notNull().default(true),
   /** 말하는 쪽에 들어가는 것(사실·연락처·말하지 않는 것)이 바뀌면 오른다. 만든 말은 이 값이 같을 때만 보낸다(명세 05 §5). */
   shareVersion: integer('share_version').notNull().default(0),
   /** 앱이 `X-Time-Zone` 으로 알려 주는 시간대(명세 06 §11). */
@@ -134,6 +136,8 @@ export const devices = pgTable(
     model: text('model'),
     appVersion: text('app_version'),
     fcmToken: text('fcm_token'),
+    // 앱의 「작업 진행」 채널이 켜져 있다고 알린 기기.
+    taskProgress: boolean('task_progress').notNull().default(false),
     lastSeenAt: ts('last_seen_at'),
   },
   (t) => [index('devices_user_idx').on(t.userId)],
@@ -346,6 +350,8 @@ export const permissionRequests = pgTable(
     holdUntil: ts('hold_until').notNull(),
     // 컨테이너를 내린 시각. 비어 있으면 컨테이너를 쥔 job 이 있거나 아직 안 내렸다.
     containerReleasedAt: ts('container_released_at'),
+    // 고르기 카드(명세 20 §2): 허락 카드 모양이지만 고른 것은 어떤 허락도 아니다.
+    choice: boolean('choice').notNull().default(false),
     // 'vault' 는 입력 대기(셋째 조각 명세 §8). `vault` 의 꼴은 `@pickle/vault` 의 `VaultRequestData`.
     kind: text('kind').notNull().default('permission'),
     vault: jsonb('vault'),

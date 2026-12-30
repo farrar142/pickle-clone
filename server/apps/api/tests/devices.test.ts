@@ -19,6 +19,11 @@ describe('POST /v1/devices/push-token', () => {
     expect(await tokenOf(s.deviceId)).toBe('tok-1');
     expect((await post(s, { fcmToken: 'tok-2' })).statusCode).toBe(204);
     expect(await tokenOf(s.deviceId)).toBe('tok-2');
+    // 진행 알림은 그것을 그리는 앱만 켠다.
+    const progressOf = async () => (await h.t.db.select().from(devices).where(eq(devices.id, s.deviceId)))[0]!.taskProgress;
+    expect(await progressOf()).toBe(false);
+    await post(s, { fcmToken: 'tok-2', taskProgress: true });
+    expect(await progressOf()).toBe(true);
   });
 
   it('로그인 안 했거나 토큰이 비면 거부', async () => {

@@ -215,7 +215,7 @@ export const hasRuleTalk = (text: string): boolean => RULE.test(text);
 export function canApprove(text: string, card: OpenPermission, open: OpenPermission[], repliedAfter: boolean): boolean {
   const all = ALL.test(text);
   const others = open.filter((r) => r.requestId !== card.requestId);
-  if (!approves(text, vocabOf(all ? open : [card]), approvingLabels(card))) return false;
+  if (!approves(text, vocabOf(all ? open.filter((r) => !r.choice || r.requestId === card.requestId) : [card]), approvingLabels(card))) return false;
   const allOrder = all && tokens(text).some((t) => DO.test(t));
   const points = mentions(text, cardTarget(card));
   // 피클이 다른 말을 한 뒤의 「응」「맞아」는 그 말에 대한 답일 수 있다.

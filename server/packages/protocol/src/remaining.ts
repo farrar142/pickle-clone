@@ -15,6 +15,10 @@ export interface FeaturesResponse {
   mediaReading: boolean;
   /** 모습 바꾸기(명세 19 §2). */
   pickleLook: boolean;
+  /** 작업 진행 알림(명세 20 §3). */
+  taskProgress: boolean;
+  /** 로그인 카드의 「아이디를 모르겠어요」. */
+  vaultForgotId: boolean;
   /** 내 MCP 서버 직접 추가(명세 19 §4). */
   mcpUserServers: boolean;
 }

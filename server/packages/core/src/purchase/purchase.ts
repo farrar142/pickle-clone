@@ -36,7 +36,7 @@ function approvalOf(r: typeof permissionRequests.$inferSelect): PurchaseApproval
     const v = r.vault as VaultRequestData;
     return v.form === 'card_site' && v.result === 'confirmed' && v.purchase ? { id: r.id, title: v.purchase.title, lines: v.purchase.lines } : null;
   }
-  if (r.kind !== 'permission') return null;
+  if (r.kind !== 'permission' || r.choice) return null;
   const option = (r.options as Array<{ id: string; label: string; declines?: boolean }>).find((o) => o.id === r.optionId);
   if (!option || option.declines || !paysFor([r.title, option.label])) return null;
   const rows = (r.rows as Array<{ label: string; value: string }>).filter((row) => row.label !== PREVIOUS_LABEL);
@@ -54,7 +54,7 @@ const answeredOf = (db: Db, taskId: string) =>
 export async function purchaseApproval(db: Db, taskId: string, after?: Date | null): Promise<PurchaseApproval | null> {
   for (const r of await answeredOf(db, taskId)) {
     // 연결한 앱의 도구 카드는 결제와 상관없다.
-    if (mcpPinOf(r)) continue;
+    if (mcpPinOf(r) || r.choice) continue;
     // 화면을 넘겨받았으면 그 앞의 승인은 없다: 사용자가 이미 눌렀을 수 있다. 넘겨받지 않은 넘기기는 답이 아니다.
     if (r.kind === 'takeover') {
       if (r.takeover?.openedAt) return null;

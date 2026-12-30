@@ -8,6 +8,8 @@ export const REQUEST_CARD = 'request_card';
 export const REQUEST_SECRET = 'request_secret';
 export const REQUEST_CODE = 'request_code';
 export const VAULT_FILL = 'vault_fill';
+/** 로그인 방법을 고르게 하는 카드. 모양은 허락 카드지만 고른 것은 어떤 허락도 아니다(명세 20 §2). */
+export const CHOOSE_LOGIN_METHOD = 'choose_login_method';
 
 /** 입력 카드를 띄우고 답을 기다리는 도구. 허락 요청처럼 혼자 부른다. */
 export const isVaultRequestName = (name: string): boolean => [REQUEST_LOGIN, REQUEST_ACCESS, REQUEST_CARD, REQUEST_SECRET, REQUEST_CODE].includes(name);
@@ -51,6 +53,13 @@ export function vaultToolSet(): ToolSet {
     }),
     [REQUEST_ACCESS]: requestAccessDefinition(),
     [REQUEST_CARD]: requestCardDefinition(),
+    [CHOOSE_LOGIN_METHOD]: tool({
+      description: '지금 열린 로그인 화면에 로그인 방법이 여럿이고, 저장한 로그인이 없고, 사용자가 어떤 방법으로 할지 말하지 않았을 때 방법을 고르는 카드를 띄우고 답을 기다린다. 버튼은 적은 방법과 「그만두기」다. 사용자가 이미 방법을 말했으면(「구글로 로그인해 줘」) 부르지 않는다. methods 에는 로그인하는 방법(계정·인증 수단)만 적는다. 「아이디 찾기」「비밀번호 찾기」「회원가입」은 방법이 아니다. 방법이 하나뿐이면 부르지 않는다. 방법이 셋 이상이면 아이디·비밀번호(이메일) 로그인이 있을 때 그것을 하나로 넣고, 버튼에 못 담은 방법 이름은 others 에 적어 카드에 보이고 채팅으로 고를 수 있게 한다. 카드가 묻는 말은 되풀이하지 않는다. 고른 것은 로그인 방법일 뿐 결제·전송 같은 어떤 동작의 허락도 아니다. 다른 도구와 함께 부르지 않는다.',
+      inputSchema: obj(
+        { methods: { type: 'array', description: '화면에 있는 방법 가운데 1~2개의 버튼 이름(24자 이내, 서로 다르게). 「그만두기」는 적지 않는다', items: { type: 'string' } }, others: { type: 'array', description: '버튼에 못 담은 화면의 다른 방법 이름', items: { type: 'string' } } },
+        ['methods'],
+      ),
+    }),
     [REQUEST_SECRET]: tool({
       description: '지금 화면의 사이트에 넣을 비밀 값(결제 비밀번호 등)이 저장되어 있지 않을 때 비밀 정보 카드를 띄우고 기다린다. 사이트는 지금 화면으로 정해진다. 다른 도구와 함께 부르지 않는다.',
       inputSchema: obj(
@@ -164,6 +173,7 @@ const COMMON_GUIDES: readonly string[] = [
   '카드를 저장하지 않고 이번에만 쓰는 길은 없다(카드에는 「저장」뿐이다). 그렇게 해 달라고 하면 먼저 그런 길이 없다고 말하고, 저장해 쓴 뒤 「연결된 결제 수단」에서 지울 수 있다고 알린다. request_card 는 사용자가 그래도 하겠다고 할 때 부른다.',
   '카드를 처음 넣는 곳에서 뜨는 카드는 화면 제목 그대로 「처음 넣는 곳이에요」 카드라고 부른다.',
   '앱 화면을 안내할 때는 여기 적힌 이름만 쓰고 없는 메뉴를 지어내지 않는다. 「나의 피클」의 「연결된 앱 및 서비스」에서 사이트를 열면 「2단계 인증 키(선택)」 넣기와 「연결 끊기」, 「연결된 결제 수단」에 「카드 추가」·「카드 삭제」, 「추가 비밀 정보」에 「비밀 정보 추가」·「비밀 정보 삭제」가 있다. 카드·연결 접근은 채팅으로 끌 수 없고, 이 세 화면의 「접근 기록」에 들어가 「카드·연결 접근 끄기」로 끈다.',
+  '작업 진행 알림은 채팅으로 끌 수 없다. 꺼 달라고 하면 앱 「알림」 화면의 「작업 진행」 스위치를 끄라고 알린다.',
 ];
 /** 화면을 넘길 수 없을 때의 문장. 넘길 수 있으면 `TAKEOVER_GUIDES` 가 대신한다(04 §5). */
 export const HUMAN_STEP_GUIDE = '캡차·본인 인증 앱 승인처럼 사람만 할 수 있는 단계에서는 멈추고 무엇이 막혔는지 말한다.';
@@ -179,6 +189,8 @@ export const VAULT_GUIDES: readonly string[] = [
   '저장한 로그인이 있으면 그 사이트의 로그인 화면에서 vault_fill 로 넣고, 없거나 틀렸으면 request_login 을 부른다. request_access 는 접근이 꺼져 있다는 도구 결과를 받았거나 사용자가 켜 달라고 했을 때만 부른다.',
   '결제할 카드가 없으면 request_card, 저장되지 않은 비밀 값은 request_secret, 화면이 인증번호를 물으면 request_code 를 부른다. 2단계 인증 키가 있는 로그인의 인증번호는 묻지 않고 vault_fill 의 totp 로 넣는다.',
   '사용자가 채팅에 비밀번호를 적어 보냈으면 그 값은 쓰지 않고 로그인 카드를 띄운다.',
+  '로그인 방법이 여럿이고(아이디 로그인과 다른 계정 로그인 등) 저장한 로그인이 없고 사용자가 방법을 말하지 않았을 때만 choose_login_method 로 고르게 한다. 방법을 이미 말했으면 묻지 않고 그 방법으로 간다. 고른 것은 허락이 아니라서, 허락이 필요한 동작 앞에서는 따로 ask_permission 을 부른다.',
+  '사용자가 아이디를 모른다·생각 안 난다고 하면, 다른 로그인 방법이 있으면 choose_login_method 로 고르게 하고, 없으면 사이트의 「아이디 찾기」로 확인하는 길을 알려 준다. 사람만 할 수 있는 본인 인증이면 request_takeover 로 넘긴다. 전화번호나 인증번호를 채팅으로 받지 않는다.',
   '로그인이나 본인 확인에 막혀 맡은 일을 하지 못하고 끝내면 end_declined 를 부른 뒤 끝맺는다.',
   ...COMMON_GUIDES,
   '카드를 넣으며 결제할 때는 ask_permission 을 먼저 부르지 않고, 첫 vault_fill 에 purchase 로 사려는 것과 금액을 담는다. 구매 허락이 아직 없다는 답이 오면 ask_permission 을 부른다.',

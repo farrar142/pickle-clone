@@ -82,6 +82,16 @@ describe('permission.answer', () => {
     expect(patched(again, w.cardId)).toHaveLength(1);
   });
 
+  it('로그인 방법 고르기의 답은 허락 표시 없는 말풍선이다', async () => {
+    const w = await waiting();
+    await h.t.db.update(permissionRequests).set({ choice: true }).where(eq(permissionRequests.id, w.requestId));
+    const c = await connect(w.s);
+    c.send('permission.answer', { requestId: w.requestId, optionId: 'o1' });
+    await c.until(() => patched(c, w.cardId).length > 0);
+    const [bubble] = await bubbles(w.s.user.id);
+    expect(bubble!.body).toEqual({ text: '주문하기' });
+  });
+
   it('거절 선택지를 누르면 카드에 declined 를 남긴다', async () => {
     const w = await waiting();
     const c = await connect(w.s);

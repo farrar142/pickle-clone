@@ -11,3 +11,23 @@ export type NoticePushData =
   | { type: 'phone'; phoneCallId: string; title: string; body?: string; ringing?: '1' }
   // 실제 전화를 거는 중·통화 중(명세 14 §17). 앱은 진행 중 알림 하나를 두고 `ended` 면 지운다.
   | { type: 'phone_live'; phoneCallId: string; title: string; body?: string; cardId?: string; ended?: '1' };
+
+export type TaskProgressState = 'running' | 'input' | 'approval' | 'done' | 'failed' | 'removed';
+
+/** 작업 진행 알림(명세 20 §3). 값은 모두 글이다. */
+export type TaskProgressPushData = {
+  type: 'task_progress';
+  /** 지금 로그인한 계정과 다르면 앱이 버린다. */
+  userId: string;
+  taskId: string;
+  /** 작업 카드. */
+  cardId: string;
+  /** 앱이 받은 것보다 작거나 같으면 버린다. */
+  seq: string;
+  state: TaskProgressState;
+  title: string;
+  body: string;
+  ended?: '1';
+  /** done·failed 만. ISO 시각이 아니라 epoch ms. */
+  dismissAt?: string;
+};
