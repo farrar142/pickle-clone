@@ -91,6 +91,8 @@ Pretendard Variable 1.3.9 (`res/font/pretendard_variable.ttf`, 라이선스 `ass
 
 글씨 크기 설정(`TextSize`: 0.85·1·1.15배)은 글꼴 단계의 크기·줄 높이에 곱한다. 배율로 화면을 바꾸는 곳은 `effectiveFontScale()` 을 읽는다.
 
+아이폰은 시스템 글자 크기를 `FollowSystemTextSize` 로 따라간다. 창·시트·메뉴·툴팁 안은 배율이 새로 들어오므로 내용을 `SystemTextSize` 로 감싼다(`PickleDialog`·`PickleSheet`·`PickleMenu` 는 감싸 둔다).
+
 ## 간격 (`PickleTheme.spacing`, 4dp 격자)
 
 | 토큰 | dp |

@@ -25,6 +25,7 @@ import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import app.pickleclone.designsystem.PickleTheme
+import app.pickleclone.designsystem.SystemTextSize
 import app.pickleclone.protocol.ChatItem
 import app.pickleclone.protocol.ReplyQuote
 import app.pickleclone.ui.resources.Res
@@ -77,31 +78,33 @@ internal fun BubbleMenu(item: ChatItem, bubble: @Composable () -> Unit) {
         }
         if (open && actions != null) {
             DropdownMenu(expanded = true, onDismissRequest = { open = false }) {
-                DropdownMenuItem(
-                    text = { Text(stringResource(Res.string.bubble_reply)) },
-                    onClick = {
-                        open = false
-                        actions.onReply(item)
-                    },
-                )
-                val id = item.messageId
-                if (mine && id != null && !item.pending) {
+                SystemTextSize {
                     DropdownMenuItem(
-                        text = { Text(stringResource(Res.string.bubble_rewind)) },
+                        text = { Text(stringResource(Res.string.bubble_reply)) },
                         onClick = {
                             open = false
-                            actions.onRewind(id)
+                            actions.onReply(item)
                         },
                     )
-                }
-                if (!mine && !item.external && reports != null) {
-                    DropdownMenuItem(
-                        text = { Text(stringResource(Res.string.report_bad_answer)) },
-                        onClick = {
-                            open = false
-                            reports.asking = item.text.orEmpty()
-                        },
-                    )
+                    val id = item.messageId
+                    if (mine && id != null && !item.pending) {
+                        DropdownMenuItem(
+                            text = { Text(stringResource(Res.string.bubble_rewind)) },
+                            onClick = {
+                                open = false
+                                actions.onRewind(id)
+                            },
+                        )
+                    }
+                    if (!mine && !item.external && reports != null) {
+                        DropdownMenuItem(
+                            text = { Text(stringResource(Res.string.report_bad_answer)) },
+                            onClick = {
+                                open = false
+                                reports.asking = item.text.orEmpty()
+                            },
+                        )
+                    }
                 }
             }
         }

@@ -12,6 +12,7 @@ import androidx.compose.ui.window.ComposeUIViewController
 import app.pickleclone.call.CallEngine
 import app.pickleclone.call.CallForeground
 import app.pickleclone.call.iosCallTransport
+import app.pickleclone.designsystem.FollowSystemTextSize
 import app.pickleclone.protocol.ApiResult
 import app.pickleclone.protocol.ChatEngine
 import app.pickleclone.protocol.ContactsApi
@@ -199,14 +200,16 @@ class IosApp(
         // 키보드는 화면의 `imePadding` 이 피한다. 여기서 화면을 또 밀면 두 번 올라간다.
         configure = { onFocusBehavior = OnFocusBehavior.DoNothing },
     ) {
-        DisplayTheme(display) {
-            LaunchedEffect(display.theme) { keyWindow().apply(display.theme) }
-            CompositionLocalProvider(LocalNotYet provides NOT_YET, LocalPairScanner provides scanner) {
-                // 아이폰 키보드에는 닫는 키가 없다. 누를 것이 없는 곳을 누르면 닫는다.
-                val focus = LocalFocusManager.current
-                Box(Modifier.pointerInput(focus) { detectTapGestures { focus.clearFocus() } }) {
-                    TransferPasteHost {
-                        PickleRoot(controller, Notifier.None, vault = vault, contacts = contacts, calls = calls, pcs = pcs, lock = lock)
+        FollowSystemTextSize {
+            DisplayTheme(display) {
+                LaunchedEffect(display.theme) { keyWindow().apply(display.theme) }
+                CompositionLocalProvider(LocalNotYet provides NOT_YET, LocalPairScanner provides scanner) {
+                    // 아이폰 키보드에는 닫는 키가 없다. 누를 것이 없는 곳을 누르면 닫는다.
+                    val focus = LocalFocusManager.current
+                    Box(Modifier.pointerInput(focus) { detectTapGestures { focus.clearFocus() } }) {
+                        TransferPasteHost {
+                            PickleRoot(controller, Notifier.None, vault = vault, contacts = contacts, calls = calls, pcs = pcs, lock = lock)
+                        }
                     }
                 }
             }

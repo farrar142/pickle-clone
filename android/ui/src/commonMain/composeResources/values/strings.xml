@@ -366,8 +366,6 @@
     <string name="connect_halted">멈춤</string>
     <string name="connect_delete_memories_warning">이 계정에서 알게 된 기억을 지워요. 되돌릴 수 없어요.</string>
     <string name="connect_problem_title">연결하지 못했어요</string>
-    <string name="connect_summary_after_label">끊은 뒤:</string>
-    <string name="connect_summary_after">기억은 남아요.</string>
     <string name="connect_summary_briefing_label">브리핑:</string>
     <string name="connect_summary_briefing">연결한 뒤 채팅에서 받을지 물어요.</string>
     <string name="connect_summary_not_label">하지 않는 일:</string>

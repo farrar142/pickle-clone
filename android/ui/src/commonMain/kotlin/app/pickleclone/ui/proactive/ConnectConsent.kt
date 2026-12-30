@@ -54,8 +54,6 @@ import app.pickleclone.ui.resources.connect_read_calendar
 import app.pickleclone.ui.resources.connect_read_inbox
 import app.pickleclone.ui.resources.connect_read_sent
 import app.pickleclone.ui.resources.connect_read_title
-import app.pickleclone.ui.resources.connect_summary_after
-import app.pickleclone.ui.resources.connect_summary_after_label
 import app.pickleclone.ui.resources.connect_summary_briefing
 import app.pickleclone.ui.resources.connect_summary_briefing_label
 import app.pickleclone.ui.resources.connect_summary_not
@@ -175,7 +173,7 @@ internal fun Dock(content: @Composable ColumnScope.() -> Unit) {
     )
 }
 
-/** 안내의 맨 앞에 두는 세 줄. */
+/** 안내의 맨 앞에 두는 두 줄. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun ConsentSummary(notDoes: StringResource) {
@@ -183,7 +181,6 @@ internal fun ConsentSummary(notDoes: StringResource) {
     HorizontalDivider(side, color = MaterialTheme.colorScheme.outlineVariant)
     Column(side.padding(vertical = PickleTheme.spacing.md), Arrangement.spacedBy(PickleTheme.spacing.xs)) {
         for ((label, line) in listOf(
-            Res.string.connect_summary_after_label to Res.string.connect_summary_after,
             Res.string.connect_summary_briefing_label to Res.string.connect_summary_briefing,
             Res.string.connect_summary_not_label to notDoes,
         )) {
