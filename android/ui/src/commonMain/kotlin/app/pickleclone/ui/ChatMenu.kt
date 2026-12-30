@@ -11,6 +11,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import app.pickleclone.designsystem.PickleIcons
+import app.pickleclone.designsystem.SystemTextSize
 import app.pickleclone.designsystem.Text
 import app.pickleclone.ui.resources.Res
 import app.pickleclone.ui.resources.chat_menu
@@ -27,13 +28,15 @@ internal fun ChatMenu(onConversations: (() -> Unit)?, onSearch: (() -> Unit)?) {
     Box {
         IconButton({ open = true }) { Icon(painterResource(PickleIcons.Menu), contentDescription = stringResource(Res.string.chat_menu)) }
         DropdownMenu(open, { open = false }) {
-            val row = listOf(Res.string.conversations_title to onConversations, Res.string.search_title to onSearch)
-            for ((label, action) in row) {
-                if (action == null) continue
-                DropdownMenuItem(text = { Text(stringResource(label)) }, onClick = {
-                    open = false
-                    action()
-                })
+            SystemTextSize {
+                val row = listOf(Res.string.conversations_title to onConversations, Res.string.search_title to onSearch)
+                for ((label, action) in row) {
+                    if (action == null) continue
+                    DropdownMenuItem(text = { Text(stringResource(label)) }, onClick = {
+                        open = false
+                        action()
+                    })
+                }
             }
         }
     }

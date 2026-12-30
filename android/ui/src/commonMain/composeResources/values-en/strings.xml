@@ -366,8 +366,6 @@
     <string name="connect_halted">Halted</string>
     <string name="connect_delete_memories_warning">Deletes the memories learned from this account. This cannot be undone.</string>
     <string name="connect_problem_title">Could not connect</string>
-    <string name="connect_summary_after_label">After disconnecting:</string>
-    <string name="connect_summary_after">Memories remain.</string>
     <string name="connect_summary_briefing_label">Briefing:</string>
     <string name="connect_summary_briefing">After connecting, chat asks whether you want it.</string>
     <string name="connect_summary_not_label">Doesn’t:</string>

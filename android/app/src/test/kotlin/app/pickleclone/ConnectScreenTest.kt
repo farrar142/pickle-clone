@@ -9,6 +9,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
@@ -77,6 +78,7 @@ class ConnectScreenTest {
         flow.open(ConnectRequest())
         show { ConnectOverlay(vault) }
         rule.onNodeWithText("읽는 범위").assertExists()
+        rule.onAllNodesWithText("기억은 남아요", substring = true).assertCountEquals(1)
         assertEquals(0, server.count("/v1/connections/google/start"))
         rule.onNodeWithText("동의하고 연결").performClick()
         rule.waitUntil(5_000) { flow.request.value == null }

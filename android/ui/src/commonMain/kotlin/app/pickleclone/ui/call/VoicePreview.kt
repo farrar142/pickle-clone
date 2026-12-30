@@ -19,6 +19,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.text.intl.Locale
 import app.pickleclone.designsystem.PickleIcons
+import app.pickleclone.designsystem.SystemTextSize
 import app.pickleclone.designsystem.Text
 import app.pickleclone.protocol.ApiResult
 import app.pickleclone.protocol.CallVoice
@@ -109,7 +110,7 @@ internal fun VoicePlayButton(voice: CallVoice, preview: VoicePreview) {
     if (voice.id.startsWith("ko-") && Locale.current.language != "ko") {
         TooltipBox(
             positionProvider = TooltipDefaults.rememberPlainTooltipPositionProvider(),
-            tooltip = { PlainTooltip { Text(stringResource(Res.string.voice_preview_korean)) } },
+            tooltip = { PlainTooltip { SystemTextSize { Text(stringResource(Res.string.voice_preview_korean)) } } },
             state = rememberTooltipState(),
             content = button,
         )
