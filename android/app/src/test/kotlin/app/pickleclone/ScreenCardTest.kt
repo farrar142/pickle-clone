@@ -46,4 +46,14 @@ class ScreenCardTest {
         rule.onNodeWithText("알림 열기").performClick()
         rule.onNodeWithText("작업 끝").assertExists()
     }
+
+    @Test
+    fun 보관함_카드를_누르면_보관함_탭이_열린다() {
+        val state = ChatState(items = listOf(card("a", 1)), loaded = true, cards = mapOf("a" to snap("archive", "보관함에서 볼 수 있어요.", "보관함 열기")))
+        rule.setContent {
+            PickleTheme { ChatHomeScreen("삐뺘", state, {}, { _, _ -> }, {}, cards = CardsUi(mapOf("screen-card@1" to bundle), holdMillis = 0)) }
+        }
+        rule.onNodeWithText("보관함 열기").performClick()
+        rule.onNodeWithText("아티팩트").assertExists()
+    }
 }
