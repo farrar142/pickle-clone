@@ -96,7 +96,10 @@ export function parseRememberInput(input: unknown): { ok: true; text: string; ca
   return text ? { ok: true, text, category } : { ok: false, error: `${REMEMBER_FACT} 입력이 제한을 벗어났다: text. 고쳐서 다시 부른다.` };
 }
 
-const PARTICLES = '(?:한테|에게|께|님|씨|랑|이한테|이랑|さん|くん|ちゃん|さま|様|氏|君|先生|に|へ|と)';
+/** 일본어 호칭. 조사 없이 이것만 붙어도 받는 사람 자리로 본다(한국어의 「님」·「씨」와 같다). */
+export const JA_HONORIFICS = '(?:さん|くん|ちゃん|さま|様|氏|君|先生)';
+/** 받는 사람 자리를 가르는, 이름 뒤의 조사·존칭. */
+export const PARTICLES = `(?:한테|에게|께|님|씨|랑|이한테|이랑|${JA_HONORIFICS}|に|へ|と)`;
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /** 별명이 받는 사람 자리에 있는가: 별명 바로 뒤가 조사·존칭이거나, 말 전체가 별명이다. 다른 이름의 뒷부분은 아니다. */
@@ -120,6 +123,8 @@ export const idSuffix = (id: string): string => id.slice(-4);
 
 export interface PromptPeer {
   contacts: Array<{ id: string; alias: string; groups?: string[] }>;
+  /** 목록에 싣지 않은 연락처가 더 있다(명세 17 §7). */
+  more?: boolean;
   /** 내가 연 진행 중 용건. */
   errands: Array<{ id: string; alias: string; quote: string; state: string }>;
   /** 내가 카드에서 답해야 하는 용건의 상대. */
@@ -147,6 +152,7 @@ export function peerLines(p: PromptPeer): string[] {
       ...p.contacts.map(
         (c) => `- [id ${c.id}] 「${c.alias}」${dup.has(c.alias) ? ` (뒤 4자 ${idSuffix(c.id)})` : ''}${c.groups?.length ? ` · 그룹 ${c.groups.map((g) => `「${g}」`).join(', ')}` : ''}`,
       ),
+      ...(p.more ? [`- 연락처는 최근 용건 순 ${p.contacts.length}명만 적었다. 목록에 없는 사람은 find_phonebook 으로 찾아 contactId 를 받는다.`] : []),
       ...(p.contacts.some((c) => c.groups?.length)
         ? ['- 그룹 사람들에게 물어보라는 부탁은 그 사람들을 보이고 한 명씩 부탁할지 묻습니다. 한 번에 여럿에게 보내지 않습니다. 그룹을 만들거나 사람을 넣는 일은 직접 하지 못하니 연락처 화면을 안내합니다.']
         : []),

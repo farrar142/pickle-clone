@@ -3,7 +3,7 @@
 import { eq, sql } from 'drizzle-orm';
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import { peerErrands } from '@pickle/db';
-import { peerNameOf, publishEvent } from '@pickle/events';
+import { peerLabels, peerNameOf, publishEvent } from '@pickle/events';
 import { CONVERSATION_TITLE_MAX, CONVERSATIONS_PAGE, type ConversationDto, type ConversationsResponse } from '@pickle/protocol';
 import type { AppContext } from '../app.js';
 import { requireAuth } from '../auth.js';
@@ -62,10 +62,11 @@ export function registerConversationRoutes(app: FastifyInstance, ctx: AppContext
     // 연락처에 없는 상대의 이름.
     const names = new Map<string, string>();
     for (const r of page) if (r.other && !r.name && !names.has(r.other)) names.set(r.other, await peerNameOf(db, userId, r.other));
+    const labels = await peerLabels(db, userId);
     const items = page.map((r): ConversationDto => ({
       kind: r.kind,
       id: r.id,
-      name: r.name ?? (r.other ? names.get(r.other)! : ''),
+      name: (r.other && labels.get(r.other)) || (r.name ?? (r.other ? names.get(r.other)! : '')),
       title: r.title ?? '',
       at: new Date(r.at).toISOString(),
       archived: r.archived,

@@ -2,6 +2,7 @@
 import { and, eq } from 'drizzle-orm';
 import { contacts, pickles, users, type DbExecutor, type peerProposals } from '@pickle/db';
 import { DELETED_USER_NAME, formatStartsAt, parsePeerAlias, type PeerRow } from '@pickle/protocol';
+import { contactNames, identityKey } from '../contactNames.js';
 
 /** 「시각」·「장소」·「메모」 줄은 서버가 저장한 값으로 만든다(명세 05 §5). 부탁은 그 줄 그대로다. */
 export function proposalRows(p: Pick<typeof peerProposals.$inferSelect, 'kind' | 'startsAt' | 'place' | 'memo' | 'rows'>): PeerRow[] {
@@ -13,10 +14,10 @@ export function proposalRows(p: Pick<typeof peerProposals.$inferSelect, 'kind' |
   ];
 }
 
-/** `viewerId` 가 부르는 상대의 이름: 연락처 별명, 없으면 상대 피클 이름, 그것도 못 쓰면 「연락처」+ID 끝 4자. */
+/** `viewerId` 가 부르는 상대의 이름: 연락처 이름(`contactNames`), 없으면 상대 피클 이름, 그것도 못 쓰면 「연락처」+ID 끝 4자. */
 export async function peerNameOf(db: DbExecutor, viewerId: string, otherId: string): Promise<string> {
-  const [c] = await db.select({ alias: contacts.alias }).from(contacts).where(and(eq(contacts.userId, viewerId), eq(contacts.peerUserId, otherId)));
-  if (c) return c.alias;
+  const [c] = await db.select({ id: contacts.id, alias: contacts.alias }).from(contacts).where(and(eq(contacts.userId, viewerId), eq(contacts.peerUserId, otherId)));
+  if (c) return identityKey() ? (await contactNames(db, viewerId)).get(c.id)!.label : c.alias;
   const [u] = await db.select({ deletedAt: users.deletedAt }).from(users).where(eq(users.id, otherId));
   if (u?.deletedAt) return DELETED_USER_NAME;
   const [p] = await db.select({ name: pickles.name, contactId: pickles.contactId }).from(pickles).where(eq(pickles.userId, otherId));

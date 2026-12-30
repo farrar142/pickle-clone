@@ -1,15 +1,15 @@
 // 주 대화와 넘긴 작업이 아는 약속(명세 05 §6). 상대와의 용건에서 받는 값은 확정한 시각·장소뿐이다.
 import { and, asc, eq, gte, inArray, or } from 'drizzle-orm';
 import { idSuffix, type PromptAppointment } from '@pickle/agent';
-import { contacts, peerErrands, peerProposals, type Db } from '@pickle/db';
+import { contactNames } from '@pickle/events';
+import { peerErrands, peerProposals, type Db } from '@pickle/db';
 
 const LIMIT = 5;
 const PAST_MS = 24 * 60 * 60_000;
 
 /** 상대마다 내가 부르는 이름. 같은 별명이 둘이면 연락처 ID 끝 4자를 붙인다. 지운 상대는 「연락처」+4자. */
 export async function peerNames(db: Db, userId: string): Promise<(peerUserId: string) => string> {
-  const rows = await db.select({ id: contacts.id, peer: contacts.peerUserId, alias: contacts.alias }).from(contacts).where(eq(contacts.userId, userId));
-  const byPeer = new Map(rows.map((r) => [r.peer, rows.some((o) => o.id !== r.id && o.alias === r.alias) ? `${r.alias} ${idSuffix(r.id)}` : r.alias]));
+  const byPeer = new Map([...(await contactNames(db, userId)).values()].map((c) => [c.peerUserId, c.label]));
   return (peer) => byPeer.get(peer) ?? `연락처 ${idSuffix(peer)}`;
 }
 

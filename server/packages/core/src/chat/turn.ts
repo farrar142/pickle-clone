@@ -60,7 +60,7 @@ import {
 } from '@pickle/agent';
 import { isText, languageOf, PERMISSION_CARD_REF, TAKEOVER_CARD_REF, TASK_CARD_REF, VAULT_CARD_REF, isPeerCardRef, PHONE_NIGHT_CARD_TEXT, PHONE_NUMBERS_CARD_REF, quotableText, saidText } from '@pickle/protocol';
 import type { VaultCardState } from '@pickle/vault';
-import { clearPending, createTaskCard, hasOpenPhoneCard, markPending, patchCard, postMessage, publishStatus, STATUS_TTL_SECONDS, waitNonePending, type PeerDeps, type PermissionCardState, type TaskCardState } from '@pickle/events';
+import { clearPending, createTaskCard, hasOpenPhoneCard, identityKey, markPending, patchCard, postMessage, publishStatus, STATUS_TTL_SECONDS, waitNonePending, type PeerDeps, type PermissionCardState, type TaskCardState } from '@pickle/events';
 import type { ChatDeps } from './chat.js';
 import { attachmentSession, seesOf, withAttachments, withoutAttachmentFiles, type AttachmentDeps } from './attachmentContent.js';
 import { readNow } from '../base/marks.js';
@@ -364,6 +364,9 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
         /** 그만둔 것이 있다: 함께 시킨 새 일의 제목은 앞의 부탁까지 본다. */
         let cancelled = false;
         let released = false;
+        /** 이번 차례에 `find_phonebook` 에 준 이름. 말 전하기의 받는 사람 검사가 본다(명세 17 §7). */
+        const sought: string[] = [];
+        const bookKey = identityKey();
         // `set_*`·카드 도구는 그 자리에서 실행한다. 차례를 끝내는 것은 도구 없는 답·카드 처리·컴퓨터 도구·호출 상한이다.
         for (let n = 1; ; n += 1) {
           const lateAnswers = await buttonAnswersAfter(deps, userId, m.seq);
@@ -436,8 +439,12 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
             ...(await runSettingTools({ db, redis, userId, messageId, userText: quotable, places, marks }, settingCalls)),
             ...(await runScreenTools({ db, redis, userId, said: pendingText }, step.calls.filter((c) => c.name === OPEN_SCREEN))),
           ];
+          for (const c of step.calls.filter((c) => c.name === FIND_PHONEBOOK && feature.has(c.name))) {
+            const name = (c.input as { name?: unknown } | null)?.name;
+            if (typeof name === 'string') sought.push(name);
+          }
           const peerCalls = step.calls.filter((c) => isOwnerPeerToolName(c.name) && c.name in peerTools);
-          const peerResults = await runPeerTools({ db, redis, userId, messageId, saidAt: m.createdAt, said: quotable, before: quotableText(before?.body), peer: opts.peer }, peerCalls);
+          const peerResults = await runPeerTools({ db, redis, userId, messageId, saidAt: m.createdAt, said: quotable, before: quotableText(before?.body), peer: opts.peer, ...(bookKey ? { book: { secret: bookKey, sought } } : {}) }, peerCalls);
           const wanted = smallTalk || cardOutcome.changing ? [] : step.calls.filter((c) => isComputerToolName(c.name) || (c.name === USE_PC && c.name in baseTools) || c.name === ASK_PERMISSION || (opts.vault && c.name === REQUEST_ACCESS) || (opts.vault && c.name === REQUEST_CARD));
           const blocked = contactRefusals(wanted, pendingText, feature.has(PHONE_CALL), feature.numberAsked && onlyOneRequest(pendingText));
           const calls = blocked.length > 0 ? [] : wanted;

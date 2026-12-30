@@ -4,6 +4,7 @@ import { alias } from 'drizzle-orm/pg-core';
 import { blocks, contactGroupMembers, contacts, invites, peerErrands, phonebookEntries, phonebookLinks, phonebookNumbers, phonebookProbes, phonebookSyncs, phonebookUnlinked, pickles, users, verifiedPhones, type DbExecutor } from '@pickle/db';
 import { ownMobileNumber, type LinkedPhonebookDto, type PhonebookAskDto } from '@pickle/protocol';
 import { publishEvent } from './bus.js';
+import { contactNames } from './contactNames.js';
 import { lockPeerPair, onConnected, onDisconnected, runPeer } from './peer/errands.js';
 import type { PeerDeps, PeerWork } from './peer/ports.js';
 import { isGone } from './accountDeletion.js';
@@ -256,7 +257,7 @@ export async function dropOrphanContacts(deps: PhonebookMatchDeps, userId?: stri
   }
 }
 
-/** 이어진 연락처의 주소록 이름과 합친 번호(§7). 연락처 id 로 준다. */
+/** 이어진 연락처에 보일 이름(`contactNames`)과 합친 번호(§7). 연락처 id 로 준다. */
 export async function linkedPhonebook(db: DbExecutor, secret: string, userId: string): Promise<Map<string, { fromPhonebook?: boolean; phonebook: LinkedPhonebookDto }>> {
   const rows = await db
     .select({ contactId: contacts.id, fromPhonebook: contacts.fromPhonebook, entry: phonebookEntries })
@@ -265,10 +266,11 @@ export async function linkedPhonebook(db: DbExecutor, secret: string, userId: st
     .innerJoin(contacts, and(eq(contacts.userId, phonebookEntries.userId), eq(contacts.peerUserId, phonebookLinks.peerUserId)))
     .where(and(eq(phonebookEntries.userId, userId), eq(phonebookLinks.state, 'linked')))
     .orderBy(asc(phonebookEntries.createdAt), asc(phonebookEntries.id));
+  const names = await contactNames(db, userId, secret);
   const out = new Map<string, { fromPhonebook?: boolean; phonebook: LinkedPhonebookDto }>();
   for (const r of rows) {
     const person = openPhonebookPerson(secret, r.entry);
-    const had = out.get(r.contactId) ?? { ...(r.fromPhonebook ? { fromPhonebook: true } : {}), phonebook: { name: person.name, numbers: [], entryIds: [] } };
+    const had = out.get(r.contactId) ?? { ...(r.fromPhonebook ? { fromPhonebook: true } : {}), phonebook: { name: names.get(r.contactId)!.display, numbers: [], entryIds: [] } };
     out.set(r.contactId, had);
     had.phonebook.entryIds.push(person.id);
     for (const n of person.numbers.items) {

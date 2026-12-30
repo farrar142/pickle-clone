@@ -1,13 +1,15 @@
 // 번호 연락처 찾기와 전화(명세 15 §6.3). 모델·음성은 가짜, 시계는 주입한다.
 import { and, asc, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cards, messages, pendingActions, phoneCalls, phonebookEntries, tasks, users } from '@pickle/db';
-import { openPhonebookText, postMessage, sealPhonebookText, type PhonebookNumber } from '@pickle/events';
+import { cards, contacts, messages, peerErrands, pendingActions, phoneCalls, phonebookEntries, phonebookLinks, tasks, users } from '@pickle/db';
+import { openPhonebookText, postMessage, sealPhonebookText, type PeerDeps, type PhonebookNumber } from '@pickle/events';
 import { loadCallSettings } from '@pickle/protocol';
 import { StubVoiceGateway } from '@pickle/voice/testing';
 import { loadTaskTools, type FeatureDeps, type Features } from '@pickle/core/base/feature.js';
 import { mentionedIn, searchPhonebook } from '@pickle/core/base/phonebook.js';
+import { pickRecipient, type Person } from '@pickle/core/base/recipients.js';
 import { NUMBERS_CARD_TEXT, phonebookFeature } from '@pickle/core/base/phonebookFeature.js';
+import { runScreenTools } from '@pickle/core/chat/screen.js';
 import { createTurnRunner } from '@pickle/core/chat/turn.js';
 import { phoneFeature } from '@pickle/core/phone/phoneFeature.js';
 import { REAL_CARD_TEXT, RETYPE_NUMBER_TEXT } from '@pickle/core/phone/realPhoneTools.js';
@@ -100,6 +102,39 @@ it('호칭과 조사를 떼고 부분 일치로 찾는다. 「김씨」는 첫 �
   expect(ids('하이한테')).toEqual(['4']);
   expect(said('서준이한테 전화해 줘')).toEqual(['0', '1']);
   expect(said('영이한테 전화해 줘')).toEqual(['2']);
+});
+
+const PEOPLE: Person[] = ['John', 'John Smith', 'Mary', '田中', '佐藤', 'Ann Lee', 'Ann Lee', 'Mom'].map((name, i) => ({ contactId: `c${i}`, called: [name], label: name }));
+/** 말에 부른 이름만으로(`find_phonebook` 없이) 통과하는 사람들. */
+const direct = (said: string) => PEOPLE.filter((p) => pickRecipient(PEOPLE, { contactId: p.contactId!, said: [said], sought: [] }).ok).map((p) => p.contactId);
+
+it.each([
+  ["Tell John I'm late", ['c0']],
+  ["Tell John Smith I'm late", ['c1']],
+  ["Can you ask Mom's Pickle if she had dinner?", ['c7']],
+  ['Please let Mary know', ['c2']],
+  ['Tell John that Mary is late', ['c0']],
+  ['Ask Bob about Mary', []],
+  ["Tell John's mom I'm late", []],
+  ['Tell John Brown I am late', []],
+  ["Tell Ann Lee I'm late", []],
+  ["I saw Mary. What's for dinner?", []],
+  ['田中さんに遅れると伝えて', ['c3']],
+  ['佐藤のピクルに聞いて', ['c4']],
+  ['佐藤さんに田中さんが遅れると伝えて', ['c4']],
+  ['鈴木に田中さんが来ると伝えて', []],
+  ['田中さんの家の近くの店を教えて', []],
+])('영어·일본어의 받는 사람 자리: %s', (said, expected) => expect(direct(said)).toEqual(expected));
+
+it.each([
+  ["Tell Manager Kim I'm late", 'Kim', true],
+  ['Please send this to Kim', 'Kim', true],
+  ['Tell Bob that Kim is late', 'Kim', false],
+  ['Tell Bob Kim is late', 'Kim', false],
+  ['鈴木にキムが遅れると伝えて', 'キム', false],
+])('find_phonebook 뒤에도 말의 내용에만 나온 이름으로는 보내지 않는다: %s', (said, name, ok) => {
+  const people: Person[] = [{ contactId: 'k', called: [name], label: name }];
+  expect(pickRecipient(people, { contactId: 'k', said: [said], sought: [name] }).ok).toBe(ok);
 });
 
 describe('채팅', () => {
@@ -410,4 +445,128 @@ it('바깥 신호가 시작한 작업에는 도구를 주지 않는다', async (
   const names = async (outside: boolean) => Object.keys((await loadTaskTools(features, { userId, taskId: crypto.randomUUID(), outside })).tools);
   expect(await names(false)).toEqual(['find_phonebook', 'show_phone_number']);
   expect(await names(true)).toEqual([]);
+});
+
+describe('번호 인증을 켠 서버: 말 전하기의 받는 사람(명세 17 §7·§10)', () => {
+  let peer: PeerDeps;
+  beforeAll(() => {
+    vi.stubEnv('SMS_PROVIDER', 'stub');
+    vi.stubEnv('PHONEBOOK_KEY', KEY);
+    peer = { db: e.t.db, redis: e.redis, now: () => clock, transport: { deliver: async () => {} }, tasks: { create: async () => {}, cancel: async () => {} } };
+  });
+  afterAll(() => void vi.unstubAllEnvs());
+
+  /** 주소록에서 온 피클 연락처. */
+  async function friend(userId: string, name: string, alias?: string): Promise<string> {
+    const other = await newUser();
+    const entryId = await entry(userId, name, [MOBILE]);
+    if (alias) await e.t.db.update(phonebookEntries).set({ alias: sealPhonebookText({ secret: KEY, userId, field: 'alias', text: alias }) }).where(eq(phonebookEntries.id, entryId));
+    await e.t.db.insert(phonebookLinks).values({ entryId, peerUserId: other, numberHash: other, state: 'linked' });
+    const [row] = await e.t.db.insert(contacts).values({ userId, peerUserId: other, alias: '공개 이름', fromPhonebook: true }).returning({ id: contacts.id });
+    return row!.id;
+  }
+  async function tell(userId: string, words: string, ...script: Array<ReturnType<typeof toolReply>>) {
+    steps = script;
+    scripted.seen.length = 0;
+    const { message } = await postMessage(e.t.db, e.redis, { userId, role: 'user', kind: 'text', body: { text: words }, clientId: crypto.randomUUID() });
+    await e.t.db.update(messages).set({ createdAt: clock }).where(eq(messages.id, message.id));
+    await createTurnRunner(scripted.router, { features, peer, computerQueue: { enqueue: async () => undefined } })({ db: e.t.db, redis: e.redis }, userId, message.id);
+  }
+  const find = (name: string) => call('find_phonebook', { name });
+  const talk = (contactId: string, quote: string) => call('talk_to_contact', { contactId, quote });
+  /** 용건이 간 연락처들. */
+  const sent = async (userId: string) => {
+    const rows = await e.t.db
+      .select({ id: contacts.id })
+      .from(peerErrands)
+      .innerJoin(contacts, and(eq(contacts.userId, peerErrands.requesterId), eq(contacts.peerUserId, peerErrands.responderId)))
+      .where(eq(peerErrands.requesterId, userId));
+    return rows.map((r) => r.id);
+  };
+
+  it('「민수한테 전해」: 여럿이면 보내지 않고 묻고, 성까지 부르면 보낸다', async () => {
+    const userId = await newUser();
+    const park = await friend(userId, '박민수');
+    await friend(userId, '최민수');
+    await tell(userId, '민수한테 늦는다고 전해', find('민수'), talk(park, '늦는다고'), textReply('어느 민수님인가요?'));
+    expect(await sent(userId)).toEqual([]);
+    expect(prompts()).toContain(`contactId=${park}`);
+    expect(prompts()).toContain('여럿이라 보내지 않았다');
+    await tell(userId, '박민수한테 도착했다고 전해', talk(park, '도착했다고'), textReply('네'));
+    expect(await sent(userId)).toEqual([park]);
+  });
+
+  it('「엄마 피클한테」: 주소록 별명으로 부르면 피클 연락처에게 간다', async () => {
+    const userId = await newUser();
+    const mom = await friend(userId, '김영희', '엄마');
+    await entry(userId, '엄마', [WORK]);
+    await tell(userId, '엄마 피클한테 저녁 먹었냐고 물어봐', talk(mom, '저녁 먹었냐고'), textReply('네'));
+    expect(await sent(userId)).toEqual([mom]);
+    expect(scripted.seen[0]!.system).toContain('「김영희」');
+  });
+
+  it('「김 팀장님한테」: 맞는 사람이 하나면 보내고 여럿이면 묻는다', async () => {
+    const userId = await newUser();
+    const boss = await friend(userId, '김영희 팀장');
+    await tell(userId, '김 팀장님한테 자료 보냈다고 전해', find('김 팀장님'), talk(boss, '자료 보냈다고'), textReply('네'));
+    expect(await sent(userId)).toEqual([boss]);
+    await friend(userId, '김철수');
+    await tell(userId, '김 팀장님한테 회의 미뤘다고 전해', find('김 팀장님'), talk(boss, '회의 미뤘다고'), textReply('어느 분인가요?'));
+    expect(await sent(userId)).toEqual([boss]);
+  });
+
+  it('영어·일본어 부탁도 부른 이름이 한 사람이면 보낸다', async () => {
+    const userId = await newUser();
+    const john = await friend(userId, 'John Smith');
+    const tanaka = await friend(userId, '田中太郎');
+    await tell(userId, "Tell John I'm late", find('John'), talk(tanaka, "I'm late"), textReply('?'));
+    expect(await sent(userId)).toEqual([]);
+    await tell(userId, "Tell John I'm late", find('John'), talk(john, "I'm late"), textReply('ok'));
+    // 연락처 이름을 그대로 부르면 찾지 않고 바로 통과한다.
+    await tell(userId, '田中太郎さんに遅れると伝えて', talk(tanaka, '遅れる'), textReply('はい'));
+    expect((await sent(userId)).sort()).toEqual([john, tanaka].sort());
+  });
+
+  it('이름 속 번호는 모델에 안 가고, 피클 사용자로 보이지 않는 사람은 contactId 가 없다. 문자 보내기는 거절하라고 알린다', async () => {
+    const userId = await newUser();
+    await friend(userId, '거래처 010-9876-5432');
+    const plain = await entry(userId, '수진 02 345 6789', [MOBILE]);
+    await tell(userId, '수진 피클한테 물어봐', find('수진'), textReply('전화할까요?'));
+    expect(prompts()).toContain(`id=${plain}`);
+    expect(prompts()).not.toContain(`contactId=`);
+    expect(prompts()).toContain('「거래처」');
+    expect(prompts()).not.toMatch(/9876|6789/);
+    expect(scripted.seen[0]!.system).toContain('사용자 대신 문자 보내기');
+    expect(scripted.seen[0]!.tools.filter((t) => /sms|send_message/.test(t))).toEqual([]);
+  });
+
+  it('프롬프트의 연락처는 50명까지이고, 나머지는 찾아서 부르라고 적는다', async () => {
+    const userId = await newUser();
+    const others = await Promise.all(Array.from({ length: 51 }, () => newSettingUser(e)));
+    await e.t.db.insert(contacts).values(others.map((peerUserId, i) => ({ userId, peerUserId, alias: `친구${i}` })));
+    await tell(userId, '안녕', textReply('네'));
+    expect(scripted.seen[0]!.system.match(/「친구\d+」/g)).toHaveLength(50);
+    expect(scripted.seen[0]!.system).toContain('최근 용건 순 50명만');
+  });
+
+  // 명세 §10 에서 화면 카드로 답하는 예문(한·영·일). 모델이 고른 화면을 서버가 거절하지 않아야 한다.
+  it.each([
+    ['contact_add', '010… 이 번호 피클 써?', 'Does this number, 010…, use Pickle?', 'この番号010…はピクルを使ってる？'],
+    ['contacts', '피클 쓰는 사람 누구야?', 'Who uses Pickle?', 'ピクルを使ってるのは誰？'],
+    ['phonebook', '걔 피클 깔았다는데 왜 표시가 안 떠?', "They say they installed Pickle. Why isn't the badge showing?", 'ピクルを入れたと言うのに、なぜマークが出ないの？'],
+    ['phone', '내 번호 바꿔 줘', 'Change my number', '私の番号を変えて'],
+    ['phone', '엄마 번호로 인증 코드 보내 줘', "Send a verification code to my mom's number", '母の番号に認証コードを送って'],
+    ['phone', '번호로 나 못 찾게 해', "Don't let people find me by my number", '番号で私を検索できないようにして'],
+    ['contact', '피클 표시 뜬 이 사람 내가 아는 민수 아닌데', "This person with the Pickle badge isn't the Minsu I know", 'ピクルのマークが出たこの人、私の知ってるミンスじゃない'],
+    ['contact_add', '지웠던 지연이 번호로 다시 추가해 줘', 'Add Jiyeon, whom I deleted, back by number', '削除したジヨンを番号でもう一度追加して'],
+    ['phonebook', '주소록 다시 불러와', 'Reload my contacts', '連絡先を読み込み直して'],
+    ['sharing', '주소록에서 온 사람들 다 친한 사이로', 'Set everyone from my phone contacts as close friends', '連絡先から来た人は全員「親しい」にして'],
+  ])('§10 %s 화면: %s', async (target, ...said) => {
+    const userId = await newUser();
+    const contactId = target === 'contact' ? await friend(userId, '민수') : undefined;
+    for (const words of said) {
+      const [result] = await runScreenTools({ db: e.t.db, redis: e.redis, userId, said: words }, [{ id: 's', name: 'open_screen', input: { target, ...(contactId ? { contactId } : {}) } }]);
+      expect(result).toMatchObject({ ok: true });
+    }
+  });
 });
