@@ -17,6 +17,8 @@ export interface VaultRequestData {
   once: boolean;
   /** 답하기 전에는 `null`. */
   result: VaultRequestResult | null;
+  /** `forgot` 가운데 아이디를 모른다고 한 것(명세 20 §2). 없으면 비밀번호다. */
+  what?: 'username';
   /** 답 없이 닫은 인증번호 카드의 까닭. `yield`: 같은 사용자의 다른 일에 비켰다. `timeout`: 답이 없었다. */
   closedBy?: 'yield' | 'timeout';
   /** `saved` 면 저장한 항목, `ready` 면 맡긴 값의 id. `card_site` 는 처음부터 카드 항목. */
@@ -31,6 +33,10 @@ export interface VaultRequestData {
 export type VaultAskReason = 'wrong_password' | 'wrong_code';
 
 export interface VaultCardState {
+  /** 로그인·인증번호: 맨 위 문서의 호스트가 `site` 와 다를 때만(명세 20 §2). */
+  topHost?: string;
+  /** 로그인 페이지의 파비콘을 다시 그린 64×64 PNG(base64). 없으면 앱이 글자 원을 그린다. */
+  icon?: string;
   requestId: string;
   /** 이 카드를 띄운 작업의 카드. 앱은 끝난 카드 위의 작업 카드를 한 줄로 줄인다. */
   taskCardId?: string;

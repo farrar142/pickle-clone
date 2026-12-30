@@ -19,6 +19,7 @@ import { LauncherComputer, launcherWorkspace } from './computer/launcherComputer
 import { createSpeaker } from '@pickle/core/peer/speaker.js';
 import { sweepLoginStates } from './computer/loginState.js';
 import { createPush } from '@pickle/core/notify/push.js';
+import { PROGRESS_TICK_MS, reconcileTaskProgress } from '@pickle/core/notify/progress.js';
 import { requeueTurns } from '@pickle/core/chat/chat.js';
 import { closeOrphanCodeWaits, closeOrphanTakeovers, closeStaleTasks, recoverInterruptedTasks, requeueQueuedTasks, requeueResumes, sweepOrphanComputers } from './run/recovery.js';
 import { loadWorkerConfig } from '@pickle/core/base/config.js';
@@ -127,6 +128,7 @@ const workers = startWorkers({
 });
 
 // 용건의 만료·24시간 알림·빠진 차례(명세 05 §5).
+const progressSender = setInterval(() => void reconcileTaskProgress({ db: handle.db, redis, push }).catch((e) => console.error('[worker] 진행 알림 실패', e)), PROGRESS_TICK_MS);
 const peerSweeper = setInterval(() => void workers.sweepPeer().catch((e) => console.error('[worker] 용건 정리 실패', e)), 60_000);
 peerSweeper.unref();
 
@@ -234,6 +236,7 @@ for (const sig of ['SIGTERM', 'SIGINT'] as const) {
     stopping = true;
     if (sweeper) clearInterval(sweeper);
     clearInterval(staleCloser);
+    clearInterval(progressSender);
     clearInterval(peerSweeper);
     clearInterval(requeuer);
     clearInterval(deletionSweeper);

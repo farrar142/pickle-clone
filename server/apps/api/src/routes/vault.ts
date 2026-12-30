@@ -492,12 +492,14 @@ export function registerVaultRoutes(app: FastifyInstance, ctx: AppContext): void
   route('POST', '/v1/vault/requests/:id/dismiss', limits.saves, async ({ userId, body, params }) => {
     const request = await myRequest(userId, params.id!);
     const data = request.vault as VaultRequestData;
-    const reason = isObject(body) && onlyKeys(body, ['reason']) ? body.reason : undefined;
+    const reason = isObject(body) && onlyKeys(body, ['reason', 'what']) ? body.reason : undefined;
+    const what = isObject(body) ? body.what : undefined;
+    if (what !== undefined && !(what === 'username' && reason === 'forgot')) throw badRequest();
     if (reason !== 'closed' && !(reason === 'forgot' && data.form === 'login')) throw badRequest();
     // 이미 닫힌 카드의 닫기는 아무것도 하지 않는다. 앱은 `closed` 로 누른 것이 반영되지 않았음을 안다.
     const out = await answer(userId, request.id, async () => null, () =>
       reason === 'forgot'
-        ? { result: 'forgot', status: 'closed', doneText: null, answerText: '비밀번호를 모름' }
+        ? { result: 'forgot', status: 'closed', doneText: null, ...(what ? { what: 'username' as const, answerText: '아이디를 모름' } : { answerText: '비밀번호를 모름' }) }
         : { result: 'dismissed', status: 'closed', doneText: null, answerText: '닫음' },
     );
     // 같은 닫기의 재전송은 반영된 것이다.

@@ -11,7 +11,7 @@ export const RETITLE_TIMEOUT_MS = 10_000;
  * 마지막 허락 카드에 버튼·선택지로 답한 작업(카드에서 만든 제목이 맞다), 제목 모델이 실패하거나 같은 제목을 낸 작업은 빈 배열.
  */
 export async function retitleOps(deps: { db: Db; router: ModelRouter; redact?: (text: string) => Promise<string> }, task: { id: string; title: string | null }, done?: string): Promise<PatchOp[]> {
-  const asked = await deps.db.select().from(permissionRequests).where(and(eq(permissionRequests.taskId, task.id), eq(permissionRequests.kind, 'permission'))).orderBy(asc(permissionRequests.createdAt));
+  const asked = await deps.db.select().from(permissionRequests).where(and(eq(permissionRequests.taskId, task.id), eq(permissionRequests.kind, 'permission'), eq(permissionRequests.choice, false))).orderBy(asc(permissionRequests.createdAt));
   const freeChat = (r: (typeof asked)[number]) => r.answeredBy === 'chat' && !r.optionId;
   if (!task.title || !asked.length || !freeChat(asked.at(-1)!)) return [];
   // 그만두라는 말은 내용을 바꾼 것이 아니다: 제목 모델에 주면 「주문 취소」가 됐다(#298).
@@ -43,6 +43,6 @@ async function setTitle(deps: { db: Db }, task: { id: string; title: string | nu
  * 바꾸면 닫힌 「1개」 카드 위가 「3개」가 돼 다른 일이 섞인 것처럼 읽혔다. 지금 기다리는 것은 새 카드의 제목이 말한다.
  */
 export async function hasClosedCard(db: Db, taskId: string): Promise<boolean> {
-  const rows = await db.select({ id: permissionRequests.id }).from(permissionRequests).where(and(eq(permissionRequests.taskId, taskId), eq(permissionRequests.kind, 'permission'), eq(permissionRequests.status, 'answered'))).limit(1);
+  const rows = await db.select({ id: permissionRequests.id }).from(permissionRequests).where(and(eq(permissionRequests.taskId, taskId), eq(permissionRequests.kind, 'permission'), eq(permissionRequests.choice, false), eq(permissionRequests.status, 'answered'))).limit(1);
   return rows.length > 0;
 }
