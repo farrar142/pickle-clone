@@ -14,7 +14,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.unit.dp
+import app.pickleclone.designsystem.PickleTheme
 import app.pickleclone.ui.resources.Res
 import app.pickleclone.ui.resources.task_steps_done
 import kotlinx.serialization.json.JsonArray
@@ -42,13 +42,13 @@ internal fun StepDots(segments: List<Int>, done: Int) {
     val said = stringResource(Res.string.task_steps_done, done, segments.size)
     Row(
         Modifier.fillMaxWidth().clearAndSetSemantics { contentDescription = said },
-        horizontalArrangement = Arrangement.spacedBy(2.dp),
+        horizontalArrangement = Arrangement.spacedBy(PickleTheme.spacing.xxs),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         segments.forEachIndexed { i, length ->
             val color = if (i < done) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
-            Box(Modifier.weight(length.toFloat()).height(4.dp).background(color, CircleShape))
-            Box(Modifier.size(8.dp).background(color, CircleShape))
+            Box(Modifier.weight(length.toFloat()).height(PickleTheme.spacing.xs).background(color, CircleShape))
+            Box(Modifier.size(PickleTheme.spacing.sm).background(color, CircleShape))
         }
     }
 }
