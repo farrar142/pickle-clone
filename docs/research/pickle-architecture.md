@@ -208,3 +208,12 @@ flowchart TB
 11. Google Play, 피클 앱 페이지·데이터 안전 — https://play.google.com/store/apps/details?id=com.pickle.client
 12. APK 정적 분석: `com.pickle.client` 1.1.29(508535) `base.apk`·`split_config.arm64_v8a.apk`(매니페스트, dex 패키지, 에셋 `environment/document.json`, `operator-signing`, `html-artifact`, `dfp.html`)
 13. crt.sh 인증서 투명성 로그 — `%.pickle.com`, `%.picklemem.com`
+
+## 모습과 홈 화면 위젯
+
+안드로이드 앱과 공식 도움말에서 확인한 원본 동작이다.
+
+- 홈 화면 위젯은 2×2 와 2×1 이고 「대화」·「통화」 버튼이 있다. 누르면 각각 채팅과 통화가 열린다.
+- 위젯에 두는 것은 이름·모습·그림뿐이다. 단색 모습이면 옅은 배경을 쓴다.
+- 「모습 변경하기」에는 단색과 자음(맞춤 설정: 모양·재질 탭)이 있다. 미국·일본은 자음 대신 글자 없는 모양이다.
+- 아이폰 위젯의 모양은 확인하지 못했다.
