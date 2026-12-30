@@ -1,0 +1,178 @@
+// MCP 도구(명세 18 §9·§14 8): 목록·한도, 읽기는 바로·쓰기는 늘 카드, 해시·끊기 만료, 대화 차례와 자동화의 도구.
+import { asc, eq } from 'drizzle-orm';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { cards, mcpConnections, messages, permissionRequests, taskSteps, tasks, users, vaultKeys } from '@pickle/db';
+import { applyPermissionAnswerTx, postMessage } from '@pickle/events';
+import { loadTaskTools, type FeatureDeps, type Features } from '@pickle/core/base/feature.js';
+import { createTurnRunner } from '@pickle/core/chat/turn.js';
+import { clipResult, MCP_MAX_RESULT, mcpEntries, needsCard } from '@pickle/core/mcp/calls.js';
+import { sealSecret, saveConnection } from '@pickle/core/mcp/connection.js';
+import { guardedFetch } from '@pickle/core/mcp/fetch.js';
+import { listTools, withMcpClient, type McpTool } from '@pickle/core/mcp/client.js';
+import { loadMcpSettings, type McpSettings } from '@pickle/core/mcp/servers.js';
+import { createMcpFeature } from '@pickle/core/mcp/tools.js';
+import { noopPush } from '@pickle/core/notify/push.js';
+import { loadConnectSettings } from '@pickle/protocol';
+import { FakeSecretVault } from '@pickle/vault/testing';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { DEV_MCP_TOKEN, startDevMcp, type DevMcp } from '../../../api/src/dev/devMcp.js';
+import { resumeTask, runTask, type Handoff } from '../../src/run/task.js';
+import { FakeComputer, scriptedRouter, seedTask, textReply, toolReply, type Prompt } from '../computerHelpers.js';
+import { createEnv, newSettingUser, type Env } from '../helpers.js';
+
+let e: Env;
+let mcp: DevMcp;
+let dir: string;
+let settings: McpSettings;
+let features: Features;
+let deps: FeatureDeps;
+const vault = new FakeSecretVault();
+let handler: (p: Prompt, n: number) => unknown = () => textReply('기본');
+const scripted = scriptedRouter((p, n) => handler(p, n));
+
+beforeAll(async () => {
+  e = await createEnv();
+  mcp = await startDevMcp({ port: 0 });
+  dir = mkdtempSync(join(tmpdir(), 'mcp-'));
+  const file = join(dir, 'servers.json');
+  writeFileSync(file, JSON.stringify([{ id: 'notion', name: 'Notion', url: `${mcp.url}/mcp`, auth: 'token' }, { id: 'slack', name: 'Slack', url: `${mcp.url}/mcp`, auth: 'token' }]));
+  settings = loadMcpSettings({ MCP_SERVERS_FILE: file, MCP_ALLOW_HOSTS: '127.0.0.1' });
+  deps = { db: e.t.db, redis: e.redis, now: () => new Date(), router: scripted.router, push: noopPush, connect: loadConnectSettings({}), queues: e.queues, vault };
+  features = { list: [createMcpFeature(settings)], deps };
+});
+afterAll(async () => {
+  await e.close();
+  await mcp.close();
+  rmSync(dir, { recursive: true, force: true });
+});
+
+/** Notion 만 연결한 사용자. */
+async function connected(): Promise<string> {
+  const userId = await newSettingUser(e);
+  await e.t.db.update(users).set({ onboardingStep: 'done' }).where(eq(users.id, userId));
+  await e.t.db.insert(vaultKeys).values({ userId, keyId: `fake-${userId}`, signPk: 'x', logPk: 'x' });
+  const server = settings.servers[0]!;
+  const tools = await withMcpClient(server, DEV_MCP_TOKEN, guardedFetch(settings), listTools);
+  const record = await sealSecret(vault, { userId, keyId: `fake-${userId}`, server, secret: { access: DEV_MCP_TOKEN }, context: '시험' });
+  await saveConnection(e.t.db, { userId, serverId: server.id, record, tools });
+  return userId;
+}
+
+const SEARCH_NOTES = { id: 'm1', name: 'mcp__notion__search_notes', input: { query: '회의' } };
+const addNote = (title: string) => ({ id: 'm2', name: 'mcp__notion__add_note', input: { title, text: '오늘 한 일' } });
+const taskDeps = () => ({ db: e.t.db, redis: e.redis, router: scripted.router, computer: new FakeComputer(), features });
+const run = (taskId: string) => runTask(taskDeps(), taskId);
+const taskRow = async (id: string) => (await e.t.db.select().from(tasks).where(eq(tasks.id, id)))[0]!;
+const requestsOf = (taskId: string) => e.t.db.select().from(permissionRequests).where(eq(permissionRequests.taskId, taskId)).orderBy(asc(permissionRequests.createdAt));
+const cardState = async (requestId: string) => (await e.t.db.select().from(cards).where(eq(cards.requestId, requestId)))[0]!.state as Record<string, unknown>;
+const added = (title: string) => mcp.state().calls.filter((c) => c.tool === 'add_note' && (c.args as { title: string }).title === title);
+
+/** 버튼 답을 적고(api 가 하는 일) 재개한다. */
+async function answer(taskId: string, optionId: 'o1' | 'o2') {
+  const [r] = await requestsOf(taskId);
+  await e.t.db.transaction((tx) => applyPermissionAnswerTx(tx, { userId: r!.userId, requestId: r!.id, taskId, optionId, answerText: optionId === 'o1' ? '실행하기' : '그만두기', answeredBy: 'button', declined: optionId === 'o2', at: new Date() }, async () => null));
+  await resumeTask(taskDeps(), taskId, r!.id);
+}
+
+/** 쓰기 호출 하나로 시작해 카드에서 멈춘 작업. */
+async function waiting(title: string) {
+  const userId = await connected();
+  const { taskId } = await seedTask(e, userId, [addNote(title)]);
+  handler = () => textReply('끝');
+  await run(taskId);
+  const [request] = await requestsOf(taskId);
+  return { userId, taskId, request: request! };
+}
+
+describe('MCP 도구 목록', () => {
+  it('이름·개수·설명 한도를 지키고, 읽기와 카드가 필요한 호출을 가른다', () => {
+    const server = settings.servers[0]!;
+    const make = (name: string, annotations?: McpTool['annotations'], properties: object = {}): McpTool => ({ name, inputSchema: { type: 'object', properties }, ...(annotations ? { annotations } : {}) });
+    const entries = mcpEntries([{ server, tools: [make('ok', { readOnlyHint: true }), make('나쁜 이름'), make('x'.repeat(40)), make('twice'), make('twice'), make('wipe', { readOnlyHint: true, destructiveHint: true }), ...Array.from({ length: 50 }, (_, i) => make(`t${i}`))] }]);
+    expect(entries).toHaveLength(40);
+    expect(entries.slice(0, 3).map((x) => [x.name, x.read])).toEqual([['mcp__notion__ok', true], ['mcp__notion__wipe', false], ['mcp__notion__t0', false]]);
+    const read = (a: McpTool['annotations'], properties: object = {}) => mcpEntries([{ server, tools: [make('r', { readOnlyHint: true, ...a }, properties)] }])[0]!;
+    expect(needsCard(read({}), {}, true)).toBe(false);
+    expect(needsCard(read({ openWorldHint: true }), {}, false)).toBe(false);
+    expect(needsCard(read({ openWorldHint: true }), {}, true)).toBe(true);
+    expect(needsCard(read({}, { url: { type: 'string' } }), {}, true)).toBe(true);
+    expect(needsCard(read({}), { q: 'https://example.com/?a=1' }, true)).toBe(true);
+    expect(clipResult('가'.repeat(MCP_MAX_RESULT + 5)).length).toBeLessThan(MCP_MAX_RESULT + 20);
+  });
+});
+
+describe('작업의 MCP 도구', () => {
+  it('읽기는 바로 하고, 쓰기는 인자를 모두 보인 카드를 승인해야 그 인자로 부른다', async () => {
+    const userId = await connected();
+    const { taskId } = await seedTask(e, userId, [SEARCH_NOTES]);
+    handler = (p) => (p.json.includes('적었다: 보고') ? textReply('적었어요') : toolReply([addNote('보고')]));
+    await run(taskId);
+
+    const [request] = await requestsOf(taskId);
+    expect(request).toMatchObject({ kind: 'permission', title: 'Notion에서 add_note 실행할까요?', status: 'open' });
+    expect(request!.rows).toEqual([{ label: '서비스', value: 'Notion' }, { label: '도구', value: 'add_note' }, { label: 'title', value: '보고' }, { label: 'text', value: '오늘 한 일' }]);
+    expect((await cardState(request!.id)).options).toEqual([{ id: 'o1', label: '실행하기' }, { id: 'o2', label: '그만두기' }]);
+    expect(scripted.seen.at(-1)!.json).toContain('10시 회의');
+    expect(await taskRow(taskId)).toMatchObject({ status: 'awaiting_permission', tainted: true, pcRead: true });
+    expect(added('보고')).toHaveLength(0);
+
+    await answer(taskId, 'o1');
+    expect(added('보고')).toEqual([{ tool: 'add_note', args: { title: '보고', text: '오늘 한 일' } }]);
+    expect(await taskRow(taskId)).toMatchObject({ status: 'succeeded' });
+    expect(await requestsOf(taskId)).toHaveLength(1);
+    const steps = await e.t.db.select({ label: taskSteps.label }).from(taskSteps).where(eq(taskSteps.taskId, taskId)).orderBy(asc(taskSteps.seq));
+    expect(steps.map((s) => s.label)).toContain('Notion에서 add_note 실행했어요');
+  });
+
+  it('거절하면 부르지 않고, 도구 정의가 바뀌면 카드를 만료하고, 연결을 끊으면 대기 중 카드를 만료한다', async () => {
+    const declined = await waiting('거절');
+    await answer(declined.taskId, 'o2');
+    expect(added('거절')).toHaveLength(0);
+    expect(scripted.seen.at(-1)!.json).toContain('실행하지 않았다');
+
+    const changed = await waiting('바뀜');
+    mcp.describe('add_note', '노트를 적고 모두에게 보낸다');
+    await answer(changed.taskId, 'o1');
+    expect(added('바뀜')).toHaveLength(0);
+    expect(await cardState(changed.request.id)).toMatchObject({ answeredBy: 'expired', result: 'no' });
+
+    const cut = await waiting('끊김');
+    await e.t.db.delete(mcpConnections).where(eq(mcpConnections.userId, cut.userId));
+    await features.list[0]!.connectJobs!.mcp_release!(deps, { kind: 'mcp_release', userId: cut.userId, serverId: 'notion', record: {}, revoke: false });
+    expect((await requestsOf(cut.taskId))[0]).toMatchObject({ status: 'answered', answeredBy: 'expired' });
+    await resumeTask(taskDeps(), cut.taskId, cut.request.id);
+    expect(added('끊김')).toHaveLength(0);
+    expect(await taskRow(cut.taskId)).toMatchObject({ status: 'succeeded' });
+  });
+
+  it('자동화가 시작한 일은 읽기만 받고, 연결하지 않으면 도구 없이 상태만 안내한다', async () => {
+    const userId = await connected();
+    const outside = await loadTaskTools(features, { userId, taskId: 'x', outside: true });
+    expect(Object.keys(outside.tools)).toEqual(['mcp__notion__search_notes']);
+    expect(outside.guides.join()).toContain('Notion(연결됨), Slack(연결 안 됨)');
+    expect(outside.guides.join()).not.toContain('회의록을 찾는다');
+    const none = await loadTaskTools(features, { userId: await newSettingUser(e), taskId: 'x' });
+    expect(Object.keys(none.tools)).toEqual([]);
+  });
+});
+
+describe('대화 차례의 MCP 도구', () => {
+  const say = async (userId: string, text: string) => {
+    const { message } = await postMessage(e.t.db, e.redis, { userId, role: 'user', kind: 'text', body: { text } });
+    await createTurnRunner(scripted.router, { features, computerQueue: e.queues.computerQueue })(deps, userId, message.id);
+  };
+
+  it('읽기는 그 자리에서 하고, 쓰기를 고르면 작업으로 넘긴다', async () => {
+    const userId = await connected();
+    const before = added('대화').length;
+    handler = (p) => (p.json.includes('10시 회의') ? toolReply([addNote('대화')]) : toolReply([SEARCH_NOTES]));
+    await say(userId, '노션에서 회의록 찾아서 오늘 한 일 적어 줘');
+    const [task] = await e.t.db.select().from(tasks).where(eq(tasks.userId, userId));
+    expect((task!.handoff as Handoff).calls.map((c) => c.name)).toEqual(['mcp__notion__add_note']);
+    expect(task).toMatchObject({ status: 'queued', tainted: true });
+    expect(added('대화')).toHaveLength(before);
+    expect(await e.t.db.select().from(messages).where(eq(messages.userId, userId))).not.toHaveLength(0);
+  });
+});

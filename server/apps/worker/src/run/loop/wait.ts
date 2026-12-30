@@ -5,13 +5,15 @@
 import { eq } from 'drizzle-orm';
 import { BrowserToolError } from '@pickle/computer';
 import { permissionRequests, pickles, type Db } from '@pickle/db';
-import { cardContacts, ASK_PERMISSION, COMPUTER_CLOSED_TEXT, INPUT_ALONE_TEXT, logFailure, parsePermissionInput, parseRequestCodeInput, parseRequestSecretInput, parseTakeoverInput, PERMISSION_ALONE_TEXT, permissionResultText, strictAutonomy, TAKEOVER_ALONE_TEXT, TAKEOVER_CHANGED_TEXT, TAKEOVER_DISMISSED_TEXT, TAKEOVER_DONE_CLOSING_TEXT, TAKEOVER_DONE_TEXT, TAKEOVER_REFUSED_TEXT, TAKEOVER_TIMEOUT_TEXT, toolResultMessage, TRUNCATED_CALL_TEXT, type AgentCall } from '@pickle/agent';
-import { closeTakeover, declinesOption, publishStatus } from '@pickle/events';
+import { cardContacts, ASK_PERMISSION, COMPUTER_CLOSED_TEXT, INPUT_ALONE_TEXT, logFailure, permissionTaskLimitText, permissionWaitingLimitText, parsePermissionInput, parseRequestCodeInput, parseRequestSecretInput, parseTakeoverInput, PERMISSION_ALONE_TEXT, permissionResultText, strictAutonomy, TAKEOVER_ALONE_TEXT, TAKEOVER_CHANGED_TEXT, TAKEOVER_DISMISSED_TEXT, TAKEOVER_DONE_CLOSING_TEXT, TAKEOVER_DONE_TEXT, TAKEOVER_REFUSED_TEXT, TAKEOVER_TIMEOUT_TEXT, toolResultMessage, TRUNCATED_CALL_TEXT, type AgentCall } from '@pickle/agent';
+import { closeTakeover, createPermissionCardTx, declinesOption, publishStatus } from '@pickle/events';
+import type { ToolConfirm } from '@pickle/core/base/feature.js';
+import { mcpPinOf } from '@pickle/core/mcp/cards.js';
 import type { VaultRequestData } from '@pickle/vault';
 import { changeInstruction } from '@pickle/core/chat/chatAnswer.js';
 import { pendingInterrupt } from '@pickle/core/task/interrupt.js';
 import { logToolFailed } from './base.js';
-import { answeredCardOf, askPermission, awaitAnswer, DEFAULT_PERMISSION_LIMITS, optionLabelOf, requestCount, type Opened, type WaitInput } from '@pickle/core/task/permission.js';
+import { answeredCardOf, askPermission, awaitAnswer, DEFAULT_PERMISSION_LIMITS, openWait, optionLabelOf, requestCount, tooManyWaiting, WAITING_LABEL, type Opened, type WaitInput } from '@pickle/core/task/permission.js';
 import { alreadyApprovedText, covered, missingCardText, namesSavedCard, paysFor, payLabels, previousPayment, PREVIOUS_LABEL, purchaseApproval } from '@pickle/core/purchase/purchase.js';
 import { askInput, expireCode, inputFormOf, inputResultText, inputTitle, toolOfForm, wrongPassword, codeFilled, accessState, ACCESS_ON_TEXT, ACCESS_UNKNOWN_TEXT, UNATTENDED_TEXT, type InputRequest } from '@pickle/core/purchase/vaultInput.js';
 import { cardTitleOps } from '../../base/retitle.js';
@@ -44,6 +46,8 @@ function heardInput(s: State, result: VaultRequestData['result']): void {
 
 /** `mustAsk`·`limitRefused` 를 거두는 답인가. */
 function approves(r: typeof permissionRequests.$inferSelect): boolean {
+  // 연결한 앱의 도구 카드는 그 호출 하나의 허락이다.
+  if (mcpPinOf(r)) return false;
   if (r.kind === 'vault') {
     const v = r.vault as VaultRequestData;
     return v.result === 'confirmed' && v.purchase !== undefined;
@@ -391,4 +395,40 @@ async function handedOver(d: Desk, s: State, live: LiveDeps, o: { asked: OpenedT
     return answered(false, TAKEOVER_DISMISSED_TEXT);
   }
   return answered(result === 'done', result === 'done' ? TAKEOVER_DONE_TEXT : TAKEOVER_CHANGED_TEXT);
+}
+
+/** 연결한 앱의 도구 카드(명세 18 §9). 호출을 내려놓고 job 을 끝낸다: 답이 오면 재개 job 이 고정한 인자로 다시 부른다. */
+export function toolCardPause(d: Desk, s: State, held: { call: AgentCall; seq: number; rest: AgentCall[] }, card: ToolConfirm, others: ToolResults, then: () => Step | Promise<Step>): Pause {
+  const { redis, userId, taskId } = d;
+  const stored = [{ id: 'o1', label: '실행하기', mcp: card.pin }, { id: 'o2', label: '그만두기', declines: true }];
+  const prepared: Prepared = {
+    async open(tx, base) {
+      const limits = limitsOf(d);
+      if ((await requestCount(tx, taskId, 'permission')) - s.askBase >= limits.maxAsksPerTask) return { error: permissionTaskLimitText(limits.maxAsksPerTask), reason: 'task_limit', limit: true };
+      if (await tooManyWaiting(tx, userId, limits.maxWaiting)) return { error: permissionWaitingLimitText(limits.maxWaiting), reason: 'waiting_limit', limit: true };
+      const { emoji, title, rows } = card;
+      return openWait({ db: tx, redis }, limits, { ...base, noContainer: true }, {
+        request: { emoji, title, rows, options: stored },
+        createCard: (t, requestId) =>
+          createPermissionCardTx(t, { userId, taskId, requestId, state: { requestId, emoji, title, rows, options: stored.map(({ id, label }) => ({ id, label })), status: 'open', answerText: null, answeredBy: null } }),
+        step: { tool: ASK_PERMISSION, label: `허락을 여쭤봤어요: ${title}`, input: { tool: held.call.name, args: held.call.input } },
+        waitingLabel: WAITING_LABEL,
+      });
+    },
+    opened: async () => {},
+    title: card.title,
+    input: false,
+  };
+  // 카드 줄은 따로 센다: 내려놓은 호출은 제 순번으로 다시 한다.
+  s.seq += 1;
+  const pause = cardPause(d, s, held.call, prepared, others, then);
+  return {
+    ...pause,
+    pc: held,
+    refused: async (error, limit) => {
+      s.limitRefused ||= limit;
+      s.messages.push(toolResultMessage([...others, ...[held.call, ...held.rest].map((call) => ({ call, ok: false, text: error }))]));
+      return then();
+    },
+  };
 }

@@ -6,6 +6,7 @@ import { and, desc, eq, gt, isNull, max, sql } from 'drizzle-orm';
 import { permissionRequests, taskSteps, vaultItems, type Db } from '@pickle/db';
 import type { VaultRequestData } from '@pickle/vault';
 import { payLabels, paysFor } from '@pickle/protocol';
+import { mcpPinOf } from '../mcp/cards.js';
 import type { PreviousPayment } from '@pickle/agent';
 
 export interface PurchaseApproval {
@@ -52,6 +53,8 @@ const answeredOf = (db: Db, taskId: string) =>
 /** 이 작업에서 마지막으로 답한 허락·구매 확인이 승인이면 그 내용. 그 뒤의 거절이나 바꾸는 말([after])이 있으면 없다. */
 export async function purchaseApproval(db: Db, taskId: string, after?: Date | null): Promise<PurchaseApproval | null> {
   for (const r of await answeredOf(db, taskId)) {
+    // 연결한 앱의 도구 카드는 결제와 상관없다.
+    if (mcpPinOf(r)) continue;
     // 화면을 넘겨받았으면 그 앞의 승인은 없다: 사용자가 이미 눌렀을 수 있다. 넘겨받지 않은 넘기기는 답이 아니다.
     if (r.kind === 'takeover') {
       if (r.takeover?.openedAt) return null;
