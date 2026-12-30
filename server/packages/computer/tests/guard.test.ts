@@ -1,12 +1,25 @@
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import type { BrowserContext, Page } from 'playwright-core';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { BrowserSession } from '../src/browser.js';
 import { findChromium, launchChromium, type RunningChromium } from './chromium.js';
 import { html, redirect, startFakeWeb, type Route } from './fakeWeb.js';
 
 const exe = findChromium();
+
+/** 감시가 DNS 에 물은 이름. 가짜 사이트 이름을 바깥 DNS 에 물으면 그 답이 늦을 때 시험 한도를 넘긴다(#1207). */
+const asked = vi.hoisted((): string[] => []);
+vi.mock('node:dns/promises', async (original) => {
+  const real = await original<typeof import('node:dns/promises')>();
+  return {
+    ...real,
+    lookup: (host: string, o: { all: true }) => {
+      asked.push(host);
+      return real.lookup(host, o);
+    },
+  };
+});
 
 /** 세 종류의 worker 가 함께 쓰는 script: 받은 주소로 WebSocket 을 열어 본다. */
 const WS_WORKER = `
@@ -60,8 +73,8 @@ describe.skipIf(!exe)('요청 감시와 로그인 상태 — 실제 Chromium', (
     api = `127.0.0.1:${(computerApi.address() as AddressInfo).port}`;
     web = await startFakeWeb(route);
     chrome = await launchChromium(exe!, web.args);
-    // 시험의 CDP 주소도 127.0.0.1 이라, 감시는 페이지의 요청에만 걸린다.
-    session = await BrowserSession.connect(chrome.cdpUrl, { guard: {}, actionTimeoutMs: 3000 });
+    // 시험의 CDP 주소도 127.0.0.1 이라, 감시는 페이지의 요청에만 걸린다. 가짜 사이트는 판정 없이 지나간다.
+    session = await BrowserSession.connect(chrome.cdpUrl, { guard: { allow: (url) => new URL(url).hostname.endsWith('.example') }, actionTimeoutMs: 3000 });
   });
   afterAll(async () => {
     await session?.close();
@@ -171,6 +184,7 @@ describe.skipIf(!exe)('요청 감시와 로그인 상태 — 실제 Chromium', (
     await session.click(link);
     await page().waitForURL('https://other.example/cookie');
     expect(seen).toEqual(['https://door.example/?to=https://other.example/cookie', 'https://other.example/cookie']);
+    expect(asked.filter((host) => host.endsWith('.example'))).toEqual([]);
     session.vault.onBeforeNavigate(async () => {});
   });
 
