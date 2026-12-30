@@ -136,6 +136,7 @@ describe('가장 짧은 흐름', () => {
     const [view] = await servers(s);
     expect(view).toMatchObject({ id: serverId, user: true, auth: 'none', status: 'connected', host: new URL(open.url).host, skippedTools: 0 });
     expect(view!.readTools).toMatchObject([{ name: 'search_notes', title: '회의록 찾기', description: '회의록을 찾는다', allowed: false }]);
+    expect(view!.askTools).toMatchObject([{ name: 'add_note' }]);
 
     const read = { id: 'r', name: `mcp__${serverId}__search_notes`, input: { query: '회의' } };
     expect((await tools(s, '회의록 찾아 줘')).handsOff!(read)).toBe(true);
@@ -176,6 +177,16 @@ describe('가장 짧은 흐름', () => {
     expect(open.state().calls.length).toBe(calls);
     expect((await tools(s, '회의 찾아 줘')).handsOff!(read)).toBe(true);
     open.describe('search_notes', '회의록을 찾는다');
+
+    // 정상인 주소를 다시 말하면 「다시 연결」 카드다. 끊긴 것은 그냥 연결 카드다.
+    const again = await card(s, `${open.url}/mcp`);
+    expect(await cardOf(again)).toMatchObject({ connected: true, statusText: '이미 연결돼 있어요', status: 'open' });
+    await h.t.db.delete(pendingActions).where(eq(pendingActions.id, again));
+    await h.t.db.update(mcpConnections).set({ status: 'reconnect' }).where(eq(mcpConnections.userId, s.user.id));
+    const lost = await cardOf(await card(s, `${open.url}/mcp`));
+    expect(lost).toMatchObject({ statusText: null });
+    expect(lost.connected).toBeUndefined();
+    await h.t.db.update(mcpConnections).set({ status: 'connected' }).where(eq(mcpConnections.userId, s.user.id));
 
     // 빈 배열은 끄기.
     expect((await call(s, 'PUT', `/v1/mcp/user-servers/${serverId}/allowed`, { tools: [] })).statusCode).toBe(204);

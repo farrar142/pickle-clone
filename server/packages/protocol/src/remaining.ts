@@ -40,6 +40,8 @@ export interface McpServerView {
   user?: boolean;
   host?: string;
   readTools?: McpReadTool[];
+  /** 읽기라고 알리지 않아 매번 묻는 도구. */
+  askTools?: Array<{ name: string; title: string; description: string }>;
   /** 한도에 걸려 뺀 도구의 수. */
   skippedTools?: number;
 }

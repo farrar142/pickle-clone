@@ -35,6 +35,7 @@ import app.pickleclone.ui.resources.Res
 import app.pickleclone.ui.resources.cancel
 import app.pickleclone.ui.resources.connect_dismiss_failed
 import app.pickleclone.ui.resources.mcp_connect
+import app.pickleclone.ui.resources.mcp_reconnect
 import app.pickleclone.ui.resources.mcp_user_skipped
 import app.pickleclone.vault.Vault
 import kotlinx.coroutines.launch
@@ -58,7 +59,7 @@ internal fun McpAddCard(card: ProactiveCard, vault: Vault) {
     BundleCardFrame(status) {
         Column(Modifier.fillMaxWidth().padding(PickleTheme.spacing.cardPadding), Arrangement.spacedBy(PickleTheme.spacing.cardGap)) {
             Text(name, style = MaterialTheme.typography.titleMedium)
-            Text(text("host").orEmpty(), style = MaterialTheme.typography.bodyMedium)
+            text("host")?.takeIf { it != name }?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
             Text(text("url").orEmpty(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             text("statusText")?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             if (status == "open") {
@@ -67,7 +68,7 @@ internal fun McpAddCard(card: ProactiveCard, vault: Vault) {
                     McpUserSteps(
                         vault,
                         name,
-                        Res.string.mcp_connect,
+                        if ((fields["connected"] as? Value.Bool)?.v == true) Res.string.mcp_reconnect else Res.string.mcp_connect,
                         start = { access, challenge, token -> server.api.addUserMcp(access, actionId, challenge, token) },
                         onConnected = {},
                         armed = card.armed,

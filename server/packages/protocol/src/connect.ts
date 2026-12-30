@@ -128,6 +128,8 @@ export interface McpAddCardState {
   url: string;
   host: string;
   serverId: string | null;
+  /** 이미 연결돼 정상인 주소다. 화면의 단추는 「다시 연결」이다. */
+  connected?: boolean;
   status: PendingActionState;
   statusText: string | null;
 }

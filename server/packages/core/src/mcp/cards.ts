@@ -5,7 +5,7 @@ import { announcePermissionAnswer, applyPermissionAnswerTx, patchCard } from '@p
 import type { FeatureDeps, ToolConfirm } from '../base/feature.js';
 
 /** 끊은 연결의 카드에 남는 말. */
-const DISCONNECTED_TEXT = '연결을 끊었어요';
+export const DISCONNECTED_TEXT = '연결을 끊었어요';
 const CHANGED_TEXT = '도구가 바뀌어 만료했어요';
 
 /** MCP 허락 카드면 고정한 값. 표시는 첫 선택지에 둔다(요청 행에만 남고 카드에는 싣지 않는다). */
