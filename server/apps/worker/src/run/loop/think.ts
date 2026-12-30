@@ -1,6 +1,6 @@
 /** 생각: 그 사이 온 사용자의 말을 받고 모델을 한 번 부른다. */
 import { eq } from 'drizzle-orm';
-import { neverItems, pickles, tasks, users } from '@pickle/db';
+import { messages, neverItems, pickles, tasks, users } from '@pickle/db';
 import { ATTACHMENT_GUIDE, buildSystemPrompt, computerToolSet, declineToolSet, hitsNever, pcToolSet, permissionToolSet, screenToolSet, takeoverToolSet, onlyNowSentence, usePcToolSet, vaultToolSet, withoutInternalMarks } from '@pickle/agent';
 import { lastSaid, waitNonePending } from '@pickle/events';
 import { sealTask, takeInterrupt } from '@pickle/core/task/interrupt.js';
@@ -17,6 +17,13 @@ import { StoppedError, TimeLimitError } from './base.js';
 import type { Desk } from './desk.js';
 import { route, type Step } from './route.js';
 import type { State } from './state.js';
+
+/** 작업을 맡긴 말. 그 뒤에 온 다른 말은 이 작업의 답 언어를 바꾸지 않는다. 말에서 온 작업이 아니면 null. */
+async function askedWith({ db, task }: Desk): Promise<string | null> {
+  if (!task.messageId) return null;
+  const [m] = await db.select({ body: messages.body }).from(messages).where(eq(messages.id, task.messageId));
+  return (m?.body as { text?: string } | undefined)?.text || null;
+}
 
 /** 모델을 부를 때마다 다시 만든다: 작업 중에 바뀐 자율 수준이 다음 호출부터 반영된다(둘째 조각 명세 §6). */
 async function systemNow(d: Desk, said: string): Promise<string> {
@@ -45,7 +52,7 @@ const toolsNow = (d: Desk) =>
 export async function think(d: Desk, s: State): Promise<Step> {
   const { db, redis, userId, taskId } = d;
   const note = await takeInterrupt(db, taskId);
-  const said = d.peer ? '' : await lastSaid(db, userId);
+  const said = d.peer ? '' : ((await askedWith(d)) ?? (await lastSaid(db, userId)));
   d.system = await systemNow(d, said);
   if (note?.kind === 'cancel') throw new StoppedError();
   if (note) {

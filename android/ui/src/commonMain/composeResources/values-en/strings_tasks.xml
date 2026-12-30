@@ -1,5 +1,5 @@
 <resources>
-    <string name="history_title">What was done</string>
+    <string name="history_title">Activity</string>
     <string name="history_empty">Nothing done yet</string>
     <string name="history_failed">Could not load the history.</string>
     <string name="task_queued">Waiting</string>

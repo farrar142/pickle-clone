@@ -375,6 +375,19 @@ describe('실패·멈춤', () => {
     }
   });
 
+  it('작업의 답 언어는 뒤에 온 말이 아니라 맡긴 말을 따른다', async () => {
+    const userId = await readyUser();
+    const { taskId } = await seedTask(userId);
+    const say = async (text: string) => (await postMessage(e.t.db, e.redis, { userId, role: 'user', kind: 'text', body: { text }, clientId: text })).message;
+    const asked = await say('Compare desk lamps under 30,000 won');
+    await e.t.db.update(tasks).set({ messageId: asked.id }).where(eq(tasks.id, taskId));
+    await say('고마워');
+    let english = false;
+    handler = (p) => ((english ||= p.json.includes('Reply in English only')), textReply('Done'));
+    await run(taskId);
+    expect(english).toBe(true);
+  });
+
   it('페이지를 읽어 답까지 낸 뒤 마지막 도구만 실패하면 「실패」가 아니라 일부만이다', async () => {
     const userId = await readyUser();
     const { taskId } = await seedTask(userId);

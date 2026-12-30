@@ -39,7 +39,9 @@ import app.pickleclone.ui.LocalAccountProfile
 import app.pickleclone.ui.LocalFeedbackEmail
 import app.pickleclone.ui.feedbackUri
 import app.pickleclone.ui.peer.LocalContacts
+import app.pickleclone.ui.nameOrder
 import app.pickleclone.ui.regionCodes
+import app.pickleclone.ui.uiLanguage
 import app.pickleclone.ui.regionName
 import app.pickleclone.ui.resources.Res
 import app.pickleclone.ui.resources.account_birth_date
@@ -214,10 +216,10 @@ private fun BirthEditor(initial: String?, busy: Boolean, onSave: (String) -> Uni
 @Composable
 private fun CountryEditor(current: String?, busy: Boolean, onSave: (String) -> Unit) {
     var query by rememberSaveable { mutableStateOf("") }
-    val all = remember { regionCodes().map { it to regionName(it) }.sortedBy { it.second } }
+    val all = remember(uiLanguage) { regionCodes().map { it to regionName(it) }.sortedWith(compareBy(nameOrder()) { it.second }) }
     PickleField(query, { query = it }, stringResource(Res.string.account_country_search))
     LazyColumn(Modifier.fillMaxSize()) {
-        items(all.filter { (code, name) -> name.contains(query.trim()) || code.equals(query.trim(), ignoreCase = true) }, key = { it.first }) { (code, name) ->
+        items(all.filter { (code, name) -> name.contains(query.trim(), ignoreCase = true) || code.equals(query.trim(), ignoreCase = true) }, key = { it.first }) { (code, name) ->
             ListRow(name, onClick = { if (!busy && code != current) onSave(code) }, trailing = { RadioButton(selected = code == current, onClick = null) })
         }
     }

@@ -3,6 +3,8 @@ package app.pickleclone.ui
 import androidx.compose.ui.Modifier
 import platform.Foundation.ISOCountryCodes
 import platform.Foundation.NSLocale
+import platform.Foundation.NSString
+import platform.Foundation.localizedStandardCompare
 import platform.Foundation.countryCode
 import platform.Foundation.currentLocale
 import platform.Foundation.localizedStringForCountryCode
@@ -20,4 +22,7 @@ internal actual fun deviceRegion(): String? = NSLocale.currentLocale.countryCode
 
 internal actual fun regionCodes(): List<String> = NSLocale.ISOCountryCodes.filterIsInstance<String>()
 
-internal actual fun regionName(code: String): String = NSLocale(localeIdentifier = "ko_KR").localizedStringForCountryCode(code) ?: code
+internal actual fun regionName(code: String): String = NSLocale(localeIdentifier = uiLanguage).localizedStringForCountryCode(code) ?: code
+
+@Suppress("CAST_NEVER_SUCCEEDS")
+internal actual fun nameOrder(): Comparator<String> = Comparator { a, b -> (a as NSString).localizedStandardCompare(b).toInt() }
