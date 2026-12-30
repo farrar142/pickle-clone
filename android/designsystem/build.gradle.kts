@@ -30,6 +30,7 @@ kotlin {
             api(libs.compose.foundation)
             api(libs.compose.material3)
             api(libs.compose.resources)
+            api(project(":protocol"))
         }
         iosMain.dependencies {
             // 아이폰의 가장자리 쓸기. ui 1.11.1 이 쓰는 navigationevent 와 같은 판이다.

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_title">홈 화면 위젯</string>
+    <string name="widget_add">홈 화면에 추가</string>
+    <string name="widget_manual">이 휴대폰에서는 앱에서 바로 추가할 수 없어요. 홈 화면을 길게 눌러 위젯에서 추가해 주세요.</string>
+</resources>

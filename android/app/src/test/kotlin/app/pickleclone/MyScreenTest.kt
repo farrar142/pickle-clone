@@ -54,7 +54,7 @@ class MyScreenTest {
         "계정 보호", "알림 설정", "화면 및 디자인", "개인 정보 보호 안내",
     )
     private val working = listOf("권한 설정", "계정 보호", "알림 설정", "화면 및 디자인", "개인 정보 보호 안내")
-    private val upcoming = "일일 사용량 한도 · 한도 초기화 티켓 · 홈 화면 위젯 · 고객 지원"
+    private val upcoming = "일일 사용량 한도 · 한도 초기화 티켓 · 고객 지원"
 
     private var signedOut = 0
     private val sent = mutableListOf<String>()

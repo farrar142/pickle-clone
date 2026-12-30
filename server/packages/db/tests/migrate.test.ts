@@ -16,7 +16,7 @@ const TABLES = [
   'upload_reservations', 'phonebook_entries', 'phonebook_syncs', 'phonebook_deleted', 'calendar_devices', 'device_requests',
   'contact_groups', 'contact_group_members', 'reports', 'account_deletions',
   'verified_phones', 'phone_codes', 'sms_sends', 'phonebook_numbers', 'phonebook_links', 'phonebook_unlinked', 'phonebook_probes',
-  'memory_sources', 'mcp_connections', 'mcp_flows', 'mcp_clients',
+  'memory_sources', 'mcp_connections', 'mcp_flows', 'mcp_clients', 'mcp_user_servers', 'mcp_device_flows',
 ];
 
 describe('마이그레이션', () => {
@@ -88,6 +88,30 @@ describe('0052 상태에서 올리기', () => {
       await runMigrations(t.db);
       const { rows } = await t.pool.query(`SELECT m.rewound_at, m.reply_to, c.peer_share, f.category FROM messages m, connections c, memories f`);
       expect(rows).toEqual([{ rewound_at: null, reply_to: null, peer_share: 'never', category: null }]);
+    } finally {
+      await rm(old, { recursive: true, force: true });
+      await t.drop();
+    }
+  });
+});
+
+describe('0054 상태에서 올리기', () => {
+  it('옛 피클·대기 카드가 있는 DB 에 0055 가 걸리고 모습은 비어 있다', async () => {
+    const t = await createTestDb({ migrate: false });
+    const old = await mkdtemp(join(tmpdir(), 'drizzle-0054-'));
+    try {
+      await cp(migrationsFolder, old, { recursive: true });
+      const journal = join(old, 'meta', '_journal.json');
+      const j = JSON.parse(await readFile(journal, 'utf8')) as { entries: Array<{ idx: number }> };
+      await writeFile(journal, JSON.stringify({ ...j, entries: j.entries.filter((e) => e.idx <= 54) }));
+      await migrate(t.db, { migrationsFolder: old });
+      await t.pool.query(`
+        WITH u AS (INSERT INTO users DEFAULT VALUES RETURNING id),
+          p AS (INSERT INTO pickles (user_id, name) SELECT id, '옛 피클' FROM u)
+        INSERT INTO pending_actions (user_id, kind, payload) SELECT id, 'connect', '{}' FROM u`);
+      await runMigrations(t.db);
+      expect((await t.pool.query(`SELECT name, look FROM pickles`)).rows).toEqual([{ name: '옛 피클', look: null }]);
+      await t.pool.query(`INSERT INTO pending_actions (user_id, kind, payload) SELECT user_id, 'mcp_add', '{}' FROM pickles`);
     } finally {
       await rm(old, { recursive: true, force: true });
       await t.drop();

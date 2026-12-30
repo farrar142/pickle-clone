@@ -1,5 +1,15 @@
 package app.pickleclone
 
+import app.pickleclone.designsystem.pickleLookPng
+import app.pickleclone.protocol.PickleLook
+import app.pickleclone.protocol.WireJson
+import app.pickleclone.ui.widget.WidgetOpen
+import app.pickleclone.ui.widget.WidgetPin
+import app.pickleclone.ui.widget.WidgetRequests
+import app.pickleclone.ui.widget.WidgetSnapshot
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.serialization.builtins.nullable
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
@@ -94,6 +104,10 @@ class AppController(
     private val now: () -> Long = { Clock.System.now().toEpochMilliseconds() },
     /** 세팅 화면을 남은 만큼만 더 보일 때 쓴다(시험은 바꿔 끼운다). */
     private val pause: suspend (Long) -> Unit = { kotlinx.coroutines.delay(it) },
+    /** 위젯이 읽는 사본을 쓰는 곳. 위젯이 없는 빌드는 null. */
+    private val widget: WidgetSnapshot? = null,
+    val widgetPin: WidgetPin? = null,
+    private val renderLook: (PickleLook) -> ByteArray = { pickleLookPng(it) },
 ) {
     val appVersion: String get() = install.appVersion
 
@@ -101,6 +115,24 @@ class AppController(
     private var settingSince: Long? = null
 
     private var pickleName: String? = null
+
+    private val _look = MutableStateFlow(store.pickleLookCache()?.let { runCatching { WireJson.decodeFromString(PickleLook.serializer(), it) }.getOrNull() })
+
+    /** 내 피클의 모습. 마지막에 안 값을 기기에 두어 켜자마자 그 모습이다. */
+    val look: StateFlow<PickleLook?> = _look
+
+    val widgetRequests = WidgetRequests()
+
+    private fun applyLook(look: PickleLook?) {
+        store.setPickleLookCache(look?.let { WireJson.encodeToString(PickleLook.serializer(), it) })
+        _look.value = look
+    }
+
+    /** 위젯에서 눌렀다. 로그인·온보딩 중이면 버린다. */
+    fun openFromWidget(open: WidgetOpen) {
+        val current = _screen.value
+        if (current is Screen.Chat || current == Screen.Loading || current == Screen.Offline) widgetRequests.put(open)
+    }
 
     /** 이 서버가 계정 삭제를 켰다(가입 중 화면의 「계정 지우기」). */
     var canDeleteAccount = false
@@ -183,6 +215,29 @@ class AppController(
             chat.deletedArtifacts.collect {
                 archive.onDeleted(it)
                 attachmentLibrary.forget(it)
+            }
+        }
+        sessions.addOnCleared {
+            _look.value = null
+            widgetRequests.clear()
+            widget?.clear()
+        }
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            chat.proactive.collect { ev ->
+                if (ev.type != "pickle.look") return@collect
+                val value = ev.payload["look"] ?: return@collect
+                runCatching { WireJson.decodeFromJsonElement(PickleLook.serializer().nullable, value) }.onSuccess(::applyLook)
+            }
+        }
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            _screen.collect { if (it !is Screen.Chat && it != Screen.Loading && it != Screen.Offline) widgetRequests.clear() }
+        }
+        widget?.let { snapshot ->
+            scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                combine(_screen, _look) { screen, look -> (screen as? Screen.Chat)?.let { it.pickleName.orEmpty() to look } }
+                    .distinctUntilChanged()
+                    // 지운 뒤에 남은 화면으로 다시 쓰지 않는다.
+                    .collect { it?.takeIf { sessions.current() != null }?.let { (name, look) -> snapshot.write(name, look, look?.let(renderLook)) } }
             }
         }
         // 구독이 먼저 걸려야 첫 `hello` 를 놓치지 않는다.
@@ -606,6 +661,7 @@ class AppController(
     }
 
     private suspend fun routeMe(me: MeResponse) {
+        me.pickle?.let { applyLook(it.look) }
         pickleName = me.pickle?.name ?: pickleName
         canDeleteAccount = me.accountDeletion
         // 이벤트를 놓쳐 단계가 setting 에 머물러도 readyAt 이 있으면 끝난 것이다.

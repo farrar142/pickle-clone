@@ -47,6 +47,9 @@ interface SessionStore {
     /** 한 번이라도 채팅까지 들어온 계정의 피클 이름(이름이 없어도 빈 글). null 이면 아직 온보딩 중이다. 오프라인 첫 실행의 갈림길이다(S20). */
     fun readyPickleName(): String? = null
 
+    fun pickleLookCache(): String? = null
+    fun setPickleLookCache(json: String?) {}
+
     fun setReadyPickleName(name: String?) {}
 
     /** 마지막으로 받은 보관함 첫 쪽(JSON). 오프라인으로 앱을 열어도 지난 목록을 보이려고 둔다(S20). */
@@ -105,6 +108,7 @@ class InMemorySessionStore(private val deviceId: String = "00000000-0000-4000-80
         ready = null
         archive = null
         chat = null
+        look = null
     }
 
     private var chat: String? = null
@@ -120,6 +124,14 @@ class InMemorySessionStore(private val deviceId: String = "00000000-0000-4000-80
 
     override fun setChatCache(json: String?) {
         chat = json
+    }
+
+    private var look: String? = null
+
+    override fun pickleLookCache() = look
+
+    override fun setPickleLookCache(json: String?) {
+        look = json
     }
 
     private var ready: String? = null
@@ -170,6 +182,7 @@ class InMemorySessionStore(private val deviceId: String = "00000000-0000-4000-80
         bundles = null
         trust.clear()
         ready = null
+        look = null
         before = false
     }
 
@@ -206,9 +219,19 @@ class SessionManager(
     /** 이 기기의 계정이 지워졌다. 다시 로그인하면 내려간다. */
     val accountDeleted: StateFlow<Boolean> = _accountDeleted
 
+    private val cleared = mutableListOf<() -> Unit>()
+
+    /** 저장한 것을 지우는 모든 길(로그아웃·계정 삭제·갱신 거절)에서 부른다. 세션 밖에 둔 복사본을 지운다. */
+    fun addOnCleared(callback: () -> Unit) {
+        cleared += callback
+    }
+
+    private fun notifyCleared() = cleared.forEach { runCatching { it() } }
+
     fun markDeleted(userId: String) {
         runCatching { wipeDevice(userId) }
         runCatching { store.wipe() }
+        notifyCleared()
         _accountDeleted.value = true
     }
 
@@ -236,12 +259,18 @@ class SessionManager(
                 } else {
                     // 서버는 앞의 갱신 토큰을 이미 버렸다. 남겨 두지 않고 다시 로그인하게 한다.
                     runCatching { store.clear() }
+                    notifyCleared()
                     RefreshOutcome.SignedOut
                 }
             }
             is ApiResult.Failure ->
                 if (r.status == 401) {
-                    if (r.error?.code == ACCOUNT_DELETED) markDeleted(cur.userId) else store.clear()
+                    if (r.error?.code == ACCOUNT_DELETED) {
+                        markDeleted(cur.userId)
+                    } else {
+                        store.clear()
+                        notifyCleared()
+                    }
                     RefreshOutcome.SignedOut
                 } else {
                     RefreshOutcome.Unavailable
@@ -266,5 +295,6 @@ class SessionManager(
     suspend fun signOut() {
         authorized { api.logout(it) }
         store.clear()
+        notifyCleared()
     }
 }

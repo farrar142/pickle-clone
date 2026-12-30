@@ -70,6 +70,6 @@ describe('되돌린 줄', () => {
 describe('서버에 있는 것', () => {
   it('제공자를 켜지 않으면 모두 없다', async () => {
     const me = await newSession(h);
-    expect(await get(me, '/v1/features')).toEqual({ documents: false, imageGeneration: false, mediaReading: false });
+    expect(await get(me, '/v1/features')).toEqual({ documents: false, imageGeneration: false, mediaReading: false, pickleLook: false, mcpUserServers: false });
   });
 });

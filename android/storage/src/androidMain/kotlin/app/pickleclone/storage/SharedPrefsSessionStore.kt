@@ -45,7 +45,7 @@ class SharedPrefsSessionStore(
 
     override fun clear() {
         if (prefs.contains(ACCESS)) prefs.edit().putBoolean(SIGNED_IN, true).apply()
-        prefs.edit().remove(ACCESS).remove(REFRESH).remove(USER).remove(READY).remove(ARCHIVE).remove(CHAT).apply()
+        prefs.edit().remove(ACCESS).remove(REFRESH).remove(USER).remove(READY).remove(ARCHIVE).remove(CHAT).remove(LOOK).apply()
     }
 
     override fun wipe() {
@@ -90,6 +90,12 @@ class SharedPrefsSessionStore(
         prefs.edit().apply { if (name == null) remove(READY) else write(READY, name) }.apply()
     }
 
+    override fun pickleLookCache(): String? = read(LOOK)
+
+    override fun setPickleLookCache(json: String?) {
+        prefs.edit().apply { if (json == null) remove(LOOK) else write(LOOK, json) }.apply()
+    }
+
     override fun archiveCache(): String? = read(ARCHIVE)
 
     override fun setArchiveCache(json: String?) {
@@ -121,6 +127,7 @@ class SharedPrefsSessionStore(
         private const val CONNECT_VERIFIER = "connect_verifier"
         private const val DEVICE = "device"
         private const val READY = "ready_pickle"
+        private const val LOOK = "pickle_look"
         private const val ARCHIVE = "archive_cache"
         private const val CHAT = "chat_cache"
         private const val BUNDLES = "bundle_cache"

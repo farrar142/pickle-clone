@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_title">Home screen widget</string>
+    <string name="widget_add">Add to home screen</string>
+    <string name="widget_manual">This phone can’t add it from the app. Press and hold the home screen and add it from Widgets.</string>
+</resources>
