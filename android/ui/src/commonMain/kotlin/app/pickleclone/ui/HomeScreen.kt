@@ -133,6 +133,15 @@ fun ChatHomeScreen(
     find: ChatSearch? = null,
     window: ChatWindowActions = ChatWindowActions(),
 ) {
+    // 카드에 넣던 값. 탭을 오가도 남고, 로그아웃으로 이 화면이 내려가면 없어진다. 저장 상태에는 넣지 않는다.
+    val cardDrafts = remember { CardDrafts() }
+    androidx.compose.runtime.LaunchedEffect(state.cards) {
+        state.cards.values.forEach { snapshot ->
+            val card = snapshot.state as? kotlinx.serialization.json.JsonObject ?: return@forEach
+            val status = (card["status"] as? kotlinx.serialization.json.JsonPrimitive)?.content
+            if (status != null && status != "open") (card["requestId"] as? kotlinx.serialization.json.JsonPrimitive)?.content?.let(cardDrafts::drop)
+        }
+    }
     var tab by rememberSaveable { mutableStateOf(MainTab.Chat) }
     // 입력창 초안은 탭을 오가도 남는다.
     var draft by rememberSaveable { mutableStateOf("") }
@@ -354,7 +363,7 @@ fun ChatHomeScreen(
         }
     }
     val keyboardOpen = WindowInsets.ime.getBottom(LocalDensity.current) > 0
-    PhoneVerifyHost(dismiss = chatRequests) { CompositionLocalProvider(LocalTaskNav provides taskNav, LocalChatRequests provides chatRequests) { Column(
+    PhoneVerifyHost(dismiss = chatRequests) { CompositionLocalProvider(LocalTaskNav provides taskNav, LocalChatRequests provides chatRequests, LocalCardDrafts provides cardDrafts) { Column(
         Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)

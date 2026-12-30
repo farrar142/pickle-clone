@@ -1,8 +1,10 @@
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { cards, tasks, users } from '@pickle/db';
-import { PROGRESS_AFTER_MS, PROGRESS_BODY_GAP_MS, progressStateOf, reconcileTaskProgress } from '@pickle/core/notify/progress.js';
+import { PROGRESS_AFTER_MS, PROGRESS_BODY_GAP_MS, progressBarOf, progressStateOf, reconcileTaskProgress } from '@pickle/core/notify/progress.js';
 import { noopPush } from '@pickle/core/notify/push.js';
+import { activeTasks } from '@pickle/core/chat/turn.js';
+import { reportProgress } from '@pickle/core/task/plan.js';
 import type { TaskProgressPushData } from '@pickle/protocol';
 import { seedTask, SEARCH } from '../computerHelpers.js';
 import { createEnv, newSettingUser, type Env } from '../helpers.js';
@@ -32,6 +34,31 @@ describe('맞추기', () => {
     e = await createEnv();
   });
   afterAll(() => e.close());
+
+  it('구간: 2~5 밖은 받지 않고, 채운 것은 줄지 않으며, 남은 길이만 다시 나눈다', () => {
+    const at = (prev: Parameters<typeof reportProgress>[0], input: unknown) => {
+      const got = reportProgress(prev, input);
+      return got.ok ? got.plan : null;
+    };
+    expect(at(undefined, { done: 1 })).toBeNull();
+    expect(at(undefined, { plan: ['a'] })).toBeNull();
+    expect(at(undefined, { plan: ['a', 'b', 'c', 'd', 'e', 'f'] })).toBeNull();
+    const first = at(undefined, { plan: ['a', 'b', 'c'] })!;
+    expect(first).toEqual({ segments: [33, 33, 34], done: 0 });
+    const one = at(first, { done: 1 })!;
+    expect(at(one, { done: 0 })).toEqual({ segments: [33, 33, 34], done: 1 });
+    expect(at(one, { plan: ['b', 'c', 'd', 'e'] })).toEqual({ segments: [33, 16, 16, 16, 19], done: 1 });
+    expect(at(one, { plan: ['b', 'c', 'd', 'e', 'f'] })).toBeNull();
+    // 끝난 것을 먼저 채우고 남은 단계를 다시 나눈다.
+    expect(at(first, { done: 2, plan: ['c'] })).toEqual({ segments: [33, 33, 34], done: 2 });
+    const full = at(first, { done: 9 })!;
+    expect(full.done).toBe(3);
+    expect(at(full, { plan: ['x'] })).toBeNull();
+    // 다 찬 뒤에도 도는 일은 끝없는 막대, 끝까지 채우는 것은 done 뿐이다.
+    expect(progressBarOf('running', full)).toEqual({});
+    expect(progressBarOf('done', one)).toEqual({ segments: '33,33,34', done: '3' });
+    expect(progressBarOf('failed', one)).toEqual({ segments: '33,33,34', done: '1' });
+  });
 
   it('15초가 지난 일만 띄우고, 본문은 간격을 두며, 끝을 한 번 보낸다. 띄운 적 없는 끝과 끈 사용자는 보내지 않는다', async () => {
     const userId = await newSettingUser(e);
@@ -66,11 +93,17 @@ describe('맞추기', () => {
     expect(mine()).toHaveLength(1);
     await tick(PROGRESS_AFTER_MS + PROGRESS_BODY_GAP_MS);
     expect(mine()).toMatchObject([{}, { state: 'running', body: '검색 중' }]);
+    // 구간이 바뀐 것은 간격을 기다리지 않는다. 채팅 답에도 같은 값이 실린다.
+    const [card] = (await e.t.db.select().from(cards).where(eq(cards.taskId, taskId))).filter((c) => !c.requestId);
+    await e.t.db.update(cards).set({ state: { ...(card!.state as object), plan: { segments: [50, 50], done: 1 } } }).where(eq(cards.id, card!.id));
+    await tick(PROGRESS_AFTER_MS + PROGRESS_BODY_GAP_MS + 1);
+    expect(mine()[2]).toMatchObject({ state: 'running', segments: '50,50', done: '1' });
+    expect((await activeTasks({ db: e.t.db } as never, userId)).map((t) => t.step)).toContain('검색 중 · 2단계 중 1단계 끝');
     await e.t.db.update(tasks).set({ status: 'succeeded' }).where(eq(tasks.id, taskId));
     await tick(PROGRESS_AFTER_MS + PROGRESS_BODY_GAP_MS + 1);
     await tick(PROGRESS_AFTER_MS + PROGRESS_BODY_GAP_MS + 2);
-    expect(mine()).toHaveLength(3);
-    expect(mine()[2]).toMatchObject({ state: 'done', ended: '1' });
-    expect(Number(mine()[2]!.seq)).toBeGreaterThan(Number(mine()[1]!.seq));
+    expect(mine()).toHaveLength(4);
+    expect(mine()[3]).toMatchObject({ state: 'done', ended: '1', done: '2' });
+    expect(Number(mine()[3]!.seq)).toBeGreaterThan(Number(mine()[2]!.seq));
   });
 });

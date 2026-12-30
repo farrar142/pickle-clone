@@ -1,7 +1,7 @@
 /** 생각: 그 사이 온 사용자의 말을 받고 모델을 한 번 부른다. */
 import { eq, and } from 'drizzle-orm';
 import { messages, neverItems, pickles, tasks, users, notRewound } from '@pickle/db';
-import { ATTACHMENT_GUIDE, buildSystemPrompt, computerToolSet, declineToolSet, hitsNever, pcToolSet, permissionToolSet, screenToolSet, takeoverToolSet, noResultAnswer, onlyNowSentence, usePcToolSet, vaultToolSet, withoutInternalMarks } from '@pickle/agent';
+import { ATTACHMENT_GUIDE, buildSystemPrompt, computerToolSet, declineToolSet, progressToolSet, hitsNever, pcToolSet, permissionToolSet, screenToolSet, takeoverToolSet, noResultAnswer, onlyNowSentence, usePcToolSet, vaultToolSet, withoutInternalMarks } from '@pickle/agent';
 import { lastSaid, waitNonePending } from '@pickle/events';
 import { sealTask, takeInterrupt } from '@pickle/core/task/interrupt.js';
 import { promptState } from '@pickle/core/chat/promptState.js';
@@ -46,8 +46,8 @@ async function systemNow(d: Desk, said: string): Promise<string> {
 
 const toolsNow = (d: Desk) =>
   d.pcMode
-    ? { ...pcToolSet(d.pcTabs), ...(d.screen ? screenToolSet(d.screen.images) : {}), ...usePcToolSet(), ...takeoverToolSet(), ...permissionToolSet(), ...declineToolSet(), ...d.feature.tools, ...d.attachments?.tools }
-    : { ...computerToolSet(), ...permissionToolSet(), ...declineToolSet(), ...(d.vault ? vaultToolSet() : {}), ...(d.deps.live ? takeoverToolSet() : {}), ...(d.pcAllowed ? usePcToolSet() : {}), ...d.feature.tools, ...d.attachments?.tools };
+    ? { ...pcToolSet(d.pcTabs), ...(d.screen ? screenToolSet(d.screen.images) : {}), ...usePcToolSet(), ...takeoverToolSet(), ...permissionToolSet(), ...declineToolSet(), ...progressToolSet(), ...d.feature.tools, ...d.attachments?.tools }
+    : { ...computerToolSet(), ...permissionToolSet(), ...declineToolSet(), ...progressToolSet(), ...(d.vault ? vaultToolSet() : {}), ...(d.deps.live ? takeoverToolSet() : {}), ...(d.pcAllowed ? usePcToolSet() : {}), ...d.feature.tools, ...d.attachments?.tools };
 
 export async function think(d: Desk, s: State): Promise<Step> {
   const { db, redis, userId, taskId } = d;

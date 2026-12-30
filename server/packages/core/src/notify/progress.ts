@@ -28,6 +28,8 @@ interface Mark {
   cardId: string;
   state: TaskProgressState;
   body: string;
+  /** 보낸 `segments/done`. 없으면 ''. */
+  bar?: string;
   at: number;
   count: number;
   ended: boolean;
@@ -57,6 +59,14 @@ export function progressStateOf(task: ProgressTask | undefined, card: Pick<TaskC
   // PC 는 명령 확인만 허락이고 PC 고르기는 입력, 그 밖(켜지기·손 떼기를 기다림)은 도는 중이다.
   if (wait.kind === 'pc') return wait.pc?.type === 'approve' ? 'approval' : wait.pc?.type === 'pick' ? 'input' : 'running';
   return wait.kind === 'permission' && !wait.choice ? 'approval' : 'input';
+}
+
+/** 푸시에 싣는 구간. 다 찬 뒤에도 도는 일은 끝없는 막대라 싣지 않고, 끝까지 채우는 것은 `done` 상태뿐이다. */
+export function progressBarOf(state: TaskProgressState, plan: TaskCardState['plan']): { segments?: string; done?: string } {
+  if (!plan || state === 'removed') return {};
+  const all = plan.segments.length;
+  if (plan.done >= all && state !== 'done' && state !== 'failed') return {};
+  return { segments: plan.segments.join(','), done: String(state === 'done' ? all : plan.done) };
 }
 
 export interface ProgressDeps {
@@ -109,8 +119,11 @@ async function syncTask(d: ProgressDeps, taskId: string, now: number): Promise<v
   // 띄운 적 없는 일은 끝도 알리지 않는다.
   if (!mark && ended) return;
   const label = state === 'removed' ? '' : task?.status === 'queued' || task?.status === 'provisioning' ? '준비하는 중' : (view?.currentLabel ?? '');
-  const bodyOnly = mark !== null && mark.state === state && mark.body !== label;
-  if (mark && mark.state === state && !bodyOnly) {
+  const shape = progressBarOf(state, view?.plan);
+  const bar = shape.segments ? `${shape.segments}/${shape.done}` : '';
+  const same = mark !== null && mark.state === state && (mark.bar ?? '') === bar;
+  const bodyOnly = same && mark.body !== label;
+  if (same && !bodyOnly) {
     await redis.expire(markKey(taskId), MARK_SECONDS);
     return;
   }
@@ -128,14 +141,15 @@ async function syncTask(d: ProgressDeps, taskId: string, now: number): Promise<v
     state,
     title: state === 'removed' ? '' : (task?.title ?? view?.title ?? '작업'),
     // 상한에 닿으면 본문이 더 바뀌지 않으므로 낡은 단계 대신 「작업 중」을 남긴다.
-    body: bodyOnly && count === PROGRESS_BODY_MAX ? '작업 중' : label,
+    body: mark?.state === state && count >= PROGRESS_BODY_MAX ? '작업 중' : label,
+    ...shape,
     ...(ended ? { ended: '1' as const } : {}),
     ...(state === 'done' || state === 'failed' ? { dismissAt: String(now + DISMISS_AFTER_MS) } : {}),
   };
   const wakes = !mark || (mark.state !== state && (state === 'input' || state === 'approval'));
   const sent = (await d.push.progress?.(data, { priority: wakes ? 'HIGH' : 'NORMAL', ttlMs: ended ? END_TTL_MS : UPDATE_TTL_MS })) ?? false;
   if (!mark && !sent) return;
-  const next: Mark = { userId, cardId, state, body: label, at: now, count, ended };
+  const next: Mark = { userId, cardId, state, body: label, bar, at: now, count, ended };
   await redis.set(markKey(taskId), JSON.stringify(next), 'EX', MARK_SECONDS);
   if (ended) await redis.srem(INDEX, taskId);
   else await redis.sadd(INDEX, taskId);
