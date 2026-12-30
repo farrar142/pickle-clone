@@ -10,6 +10,7 @@ import { isEntryId, isKorean, loadPhonebook, mentionedIn, NUMBER_LABELS, phonebo
 
 const MAX_FOUND = 20;
 const MAX_ALIAS = 20;
+const HANGUL = /\p{Script=Hangul}/u;
 export const NUMBERS_CARD_TEXT = '번호는 채팅의 카드에 올렸어요.';
 const NOT_NAMED_TEXT = '연락처에서 말씀하신 이름을 찾지 못했어요. 누구인지 알려 주세요.';
 
@@ -67,11 +68,11 @@ async function show(deps: FeatureDeps, secret: string, userId: string, input: un
     const named = mentionedIn(await loadPhonebook(deps.db, secret, userId), said);
     const no = (text: string, fallback?: string): Result => ({ ok: false, label: '번호 카드를 올리지 않았어요', text, ...(fallback ? { fallback } : {}) });
     if (calling(said)) return no(callInstead(named), named.length === 0 ? NOT_NAMED_TEXT : undefined);
-    // 한국어가 아니면 누구를 불렀는지 가리지 못한다(「Minsu」「田中さん」).
-    if (isKorean(said)) {
-      const mentioned = new Set(named.map((p) => p.id));
-      ids = ids.filter((id) => mentioned.has(id as string));
-    }
+    const mentioned = new Set(named.map((p) => p.id));
+    // 한국어 말이 아니면 다르게 적어 부른 사람(「Minsu」「田中さん」)은 가리지 못한다. 다만 말에 한글 이름을 적었으면(「Call 가람식당」) 한글 이름의 사람은 적은 사람만이다.
+    const korean = isKorean(said);
+    const hangulSaid = HANGUL.test(said);
+    ids = owned.filter((p) => mentioned.has(p.id) || (!korean && !(hangulSaid && HANGUL.test(p.name)))).map((p) => p.id);
     if (ids.length === 0) {
       return no('말한 이름의 사람이 아니다. 말한 이름이 연락처에 없으면 「연락처에 {이름} 님이 없어요」라고 말하고, 이름을 말하지 않았으면 누구인지 묻는다.', NOT_NAMED_TEXT);
     }

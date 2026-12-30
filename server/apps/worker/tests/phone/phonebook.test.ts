@@ -26,9 +26,13 @@ let e: Env;
 let deps: FeatureDeps;
 let features: Features;
 const clock = new Date('2026-12-20T12:00:00+09:00');
-let steps: Array<ReturnType<typeof toolReply>> = [];
+/** 함수는 그 모델 호출이 온 때에 돈다(답을 만드는 사이의 일). */
+let steps: Array<ReturnType<typeof toolReply> | (() => Promise<ReturnType<typeof toolReply>>)> = [];
 const scripted = scriptedRouter(
-  () => steps.shift() ?? textReply('알겠어요'),
+  () => {
+    const step = steps.shift() ?? textReply('알겠어요');
+    return typeof step === 'function' ? step() : step;
+  },
   () => JSON.stringify({ ok: true }),
 );
 
@@ -265,6 +269,57 @@ it('+82 로 적힌 유선 번호도 웹보다 연락처에서 먼저 찾는다',
   } finally {
     vi.unstubAllEnvs();
   }
+});
+
+// 앞 차례가 카드를 올리는 사이에 온 말은 그 차례의 답·카드보다 앞에 저장된다. 그 말에는 그 말의 답이 있어야 한다.
+it.each([
+  ['번호 카드', 'late-first'],
+  ['전화 카드', 'last-first'],
+  ['맡긴 작업', 'late-first'],
+] as const)('%s 뒤: 처리 중에 온 말은 뒤의 말에 묻히지 않고 한 번만 답한다', async (ending, order) => {
+  const userId = await newUser();
+  const shop = await entry(userId, '가람식당', [WORK]);
+  const friend = await entry(userId, '김영희', [MOBILE]);
+  const run = createTurnRunner(scripted.router, { features, computerQueue: { enqueue: async () => undefined } });
+  const deps = { db: e.t.db, redis: e.redis };
+  const post = async (text: string) => (await postMessage(e.t.db, e.redis, { userId, role: 'user', kind: 'text', body: { text }, clientId: crypto.randomUUID() })).message.id;
+  const first = {
+    '번호 카드': call('show_phone_number', { ids: [shop] }),
+    '전화 카드': call('phone_call', { kind: 'ask', contact: '가람식당', purpose: '영업하는지 묻기', phonebookId: shop }),
+    '맡긴 작업': call('browser_open', { url: 'https://search.naver.com/search.naver?query=a' }),
+  }[ending];
+  const asked = ending === '전화 카드' ? '가람식당에 전화해서 영업하는지 물어봐 줘' : ending === '맡긴 작업' ? '내일 서울 날씨 찾아 줘' : '가람식당 번호 알려 줘';
+
+  const a = await post(asked);
+  let b = '';
+  steps = [async () => ((b = await post('연락처에서 김영희 번호 알려 줘')), first), call('show_phone_number', { ids: [friend] }), textReply('별말씀을요.')];
+  await run(deps, userId, a);
+  const c = await post('고마워');
+  for (const id of order === 'late-first' ? [b, c, b] : [c, b, c]) await run(deps, userId, id);
+
+  const shown = (await e.t.db.select({ state: cards.state }).from(cards).where(eq(cards.userId, userId))).flatMap((r) => (r.state as { entryIds?: string[] }).entryIds ?? []);
+  expect(shown.filter((id) => id === friend)).toEqual([friend]);
+  expect((await pickleRows(userId)).filter((m) => m.clientId === `turn:${c}`)).toHaveLength(1);
+  expect(scripted.seen).toHaveLength(3);
+});
+
+it('앞에서 올린 번호 카드는 다음 말에서 다시 올리지 않는다', async () => {
+  const userId = await newUser();
+  const friend = await entry(userId, '박서준', [MOBILE]);
+  const shop = await entry(userId, '가람식당', [WORK]);
+  await say(userId, "What is 박서준's phone number?", call('show_phone_number', { ids: [friend] }));
+  // 모델이 앞 부탁을 다시 불러도 이번 말에 없는 사람의 카드는 올리지 않는다.
+  await say(userId, 'Call 가람식당 and ask if they are open', toolReply([
+    { id: 'n1', name: 'show_phone_number', input: { ids: [friend] } },
+    { id: 'p1', name: 'phone_call', input: { kind: 'ask', contact: '가람식당', purpose: '영업하는지 묻기', phonebookId: shop } },
+  ]));
+  const made = await e.t.db.select({ ref: cards.bundleRef }).from(cards).where(eq(cards.userId, userId));
+  expect(made.filter((c) => c.ref === 'phone-numbers-card@1')).toHaveLength(1);
+  expect(await phones(userId)).toHaveLength(1);
+  // 앞의 번호 부탁은 이력에서 끝난 일이다: 이번 말과 한 덩이가 되지 않는다.
+  const sent = JSON.parse(scripted.seen.at(-1)!.json) as Array<{ role: string; content: unknown }>;
+  expect(JSON.stringify(sent.at(-1))).not.toContain('phone number');
+  expect(JSON.stringify(sent.at(-2))).toContain('[기록] 도구를 불러 번호 카드를 올렸다');
 });
 
 it('바깥 신호가 시작한 작업에는 도구를 주지 않는다', async () => {
