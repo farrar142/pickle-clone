@@ -16,7 +16,22 @@ import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeDown
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onRoot
 import app.pickleclone.designsystem.PickleTheme
+import app.pickleclone.interpreter.parseBundle
+import app.pickleclone.protocol.CardSnapshot
+import app.pickleclone.protocol.ChatItem
+import app.pickleclone.ui.AccountProfileUi
+import app.pickleclone.ui.AccountSave
+import app.pickleclone.ui.CardsUi
+import app.pickleclone.ui.LocalAccountProfile
+import java.io.File
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
 import app.pickleclone.protocol.ChatState
 import app.pickleclone.protocol.Contact
 import app.pickleclone.protocol.LinkedPhonebook
@@ -40,6 +55,7 @@ import app.pickleclone.ui.proactive.ProactiveUi
 import kotlinx.coroutines.flow.MutableSharedFlow
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -117,6 +133,7 @@ class PhoneContactsScreenTest {
         scrollTap("주소록 연결하기")
         await("동의하고 연결")
         absent("번호를 인증하면")
+        rule.onNodeWithText("내 연락처 목록, 전화 부탁").assertExists()
     }
 
     @Test
@@ -141,10 +158,14 @@ class PhoneContactsScreenTest {
         await("01000000000")
         scrollTap("삭제")
         await("주소록에서 불러온 번호도 함께 지워요.")
+        await("다시 넣으려면 「전화번호로 추가」를 쓰세요. 다시 불러오기로는 돌아오지 않아요.")
         tap("취소")
+        rule.onNodeWithContentDescription("상대가 쓰는 이름").assertExists()
+        rule.onNodeWithContentDescription("별명").assertDoesNotExist()
         scrollTap("이 사람이 아니에요")
         await("다시 잇지 않아요")
         tap("확인")
+        await("연결을 끊었어요")
         await("철수")
         assertEquals(listOf("unlink c1"), contacts.calls)
     }
@@ -172,6 +193,7 @@ class PhoneContactsScreenTest {
         tap("연락처 추가")
         scrollTap("주소록 연결하기")
         await("번호를 인증하면 피클 쓰는 사람을 찾아요")
+        rule.onNodeWithText("내 연락처 목록, 전화 부탁, 피클 쓰는 사람 찾기").assertExists()
         scrollTap("인증하기")
         await("인증 코드 받기")
     }
@@ -220,6 +242,71 @@ class PhoneContactsScreenTest {
         await("01000000000")
         shot("contact-detail-large")
         rule.onNodeWithText("Not this person").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    @Config(qualifiers = "+en-w320dp-h640dp", fontScale = 2f)
+    fun `영어 큰 글씨에서 번호 목록이 있는 연락처 화면이 잘리지 않는다`() = numberList("Contacts", "Phone numbers")
+
+    @Test
+    @Config(qualifiers = "+ja-rJP-w320dp-h640dp", fontScale = 2f)
+    fun `일본어 큰 글씨에서 번호 목록이 있는 연락처 화면이 잘리지 않는다`() = numberList("連絡先", "電話番号")
+
+    private fun numberList(tab: String, section: String) {
+        verified("01000000000")
+        contacts.list = listOf(Contact("c2", "철수", "close"))
+        show { ChatHomeScreen("콩이", ChatState(), {}, { _, _ -> }, {}) }
+        tap(tab)
+        await("철수")
+        for (text in listOf(section, "01000000000")) {
+            rule.onNode(hasScrollToNodeAction()).performScrollToNode(hasText(text, substring = true))
+            val node = rule.onNodeWithText(text, substring = true, useUnmergedTree = true).assertIsDisplayed()
+            val root = rule.onRoot().getUnclippedBoundsInRoot()
+            assertTrue(text, node.getUnclippedBoundsInRoot().right <= root.right)
+        }
+    }
+
+    /** 사람처럼 끌어 내려 위쪽 카드를 찾는다. 코드로 옮기면 맨 아래 붙기가 풀리지 않는다. */
+    private fun showCard(target: String) {
+        repeat(20) {
+            rule.waitForIdle()
+            if (runCatching { rule.onNodeWithText("$target 열기").assertIsDisplayed() }.isSuccess) return
+            rule.onNode(hasScrollToNodeAction()).performTouchInput { swipeDown(startY = centerY, endY = bottom) }
+        }
+    }
+
+    /** 화면 카드가 여는 곳(명세 16 §3)에서 뒤로 가면 그 카드가 있는 채팅이다. */
+    @Test
+    fun `채팅의 화면 카드로 연 화면에서 뒤로 가면 그 카드로 돌아온다`() {
+        verified("01000000000")
+        val targets = listOf("contact", "contacts", "contact_add", "invite", "sharing", "account", "notifications", "phone", "phonebook", "archive")
+        val bundle = parseBundle(File(System.getProperty("pickle.fixtures")!!, "bundles/screen-card.bundle.json").readText())!!
+        val items = targets.mapIndexed { i, t ->
+            ChatItem("m:$t", t, null, "pickle", "card", Json.parseToJsonElement("""{"cardId":"$t","bundleRef":"screen-card@1"}""").jsonObject, i + 1L)
+        }
+        val cards = targets.associateWith { CardSnapshot(Json.parseToJsonElement("""{"target":"$it","text":"$it 카드","buttonLabel":"$it 열기","contactId":"c2"}"""), 1) }
+        show {
+            CompositionLocalProvider(LocalAccountProfile provides AccountProfileUi({ null }, { AccountSave.Saved })) {
+                ChatHomeScreen("콩이", ChatState(items = items, loaded = true, cards = cards), {}, { _, _ -> }, {}, cards = CardsUi(mapOf("screen-card@1" to bundle), holdMillis = 0))
+            }
+        }
+        awaitVerified()
+        for (target in targets) {
+            rule.waitUntil(5_000) { rule.waitForIdle(); rule.onAllNodes(hasScrollToNodeAction()).fetchSemanticsNodes().isNotEmpty() }
+            showCard(target)
+            tap("$target 열기")
+            rule.waitUntil(5_000) { rule.waitForIdle(); rule.onAllNodes(hasText("$target 열기")).fetchSemanticsNodes().isEmpty() }
+            rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
+            rule.waitForIdle()
+            rule.onNodeWithText("$target 열기").assertIsDisplayed()
+        }
+        // 화면의 뒤로 단추도 같다.
+        showCard("phone")
+        tap("phone 열기")
+        await("전화번호 변경")
+        rule.onNodeWithContentDescription("뒤로").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText("phone 열기").assertIsDisplayed()
     }
 
     private companion object {

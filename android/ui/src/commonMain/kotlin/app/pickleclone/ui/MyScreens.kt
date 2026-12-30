@@ -183,6 +183,8 @@ internal val MY_REPORT_PAGE = MyPage.Report.name
 internal val MY_SHARING_PAGE = MyPage.Sharing.name
 internal val MY_PHONE_PAGE = MyPage.Phone.name
 internal val MY_PHONEBOOK_PAGE = MyPage.Phonebook.name
+internal val MY_DELETE_PAGE = MyPage.DeleteAccount.name
+internal val MY_LOGIN_PAGE = MyPage.Login.name
 
 internal fun feedbackUri(email: String): String = "mailto:$email"
 
@@ -264,8 +266,11 @@ fun MyTab(
     /** 처음에 열 화면의 이름. [onPage] 가 지금 보는 화면의 이름을 알린다. */
     startPage: String? = null,
     onPage: (String?) -> Unit = {},
+    /** 화면 카드에서 왔으면 처음 연 화면의 뒤로 가기가 이것이다. */
+    onExit: (() -> Unit)? = null,
 ) {
     var page by rememberSaveable { mutableStateOf(MyPage.entries.firstOrNull { it.name == startPage }) }
+    val entry: String? = rememberSaveable { startPage.takeIf { onExit != null }.orEmpty() }
     LaunchedEffect(page) { onPage(page?.name) }
     var editing by rememberSaveable { mutableStateOf<String?>(null) }
     val contacts = LocalContacts.current
@@ -286,6 +291,8 @@ fun MyTab(
             editing = open.removePrefix(PC_LEVEL)
         } else if (open != null) {
             editing = null
+        } else if (onExit != null && page?.name == entry) {
+            onExit()
         } else {
             page = page?.parent
         }
@@ -392,7 +399,11 @@ fun MyTab(
                 MyPage.DeleteAccount -> AccountDeletionScreen()
                 MyPage.MyNumber -> if (server != null) MyNumberPage(server)
                 MyPage.Phone -> if (server != null) PhoneIdentityPage(server)
-                MyPage.Login -> if (account != null) AccountLoginPage(account)
+                MyPage.Login -> if (account != null) {
+                    // 다시 로그인해 곧바로 돌아온 때에는 아직 읽지 않았다.
+                    LaunchedEffect(account) { account.login.refresh() }
+                    AccountLoginPage(account)
+                }
                 MyPage.Devices -> DeviceList(loadDevices, onSignOut)
                 MyPage.Privacy -> {
                     MyRow(stringResource(Res.string.my_terms)) { page = MyPage.Terms }

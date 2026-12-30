@@ -85,6 +85,7 @@ import app.pickleclone.ui.resources.phonebook_store_label
 import app.pickleclone.ui.resources.phonebook_this_device
 import app.pickleclone.ui.resources.phonebook_use
 import app.pickleclone.ui.resources.phonebook_use_label
+import app.pickleclone.ui.resources.phonebook_use_linked
 import app.pickleclone.ui.resources.phonebook_work
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.StringResource
@@ -157,7 +158,7 @@ internal fun PhonebookPage(ui: PhonebookUi, book: Loader<Phonebook>) {
             if (!connected) {
                 ListRow(stringResource(Res.string.phonebook_read_label), detail = stringResource(Res.string.phonebook_read))
                 ListRow(stringResource(Res.string.phonebook_store_label), detail = stringResource(Res.string.phonebook_store))
-                ListRow(stringResource(Res.string.phonebook_use_label), detail = stringResource(Res.string.phonebook_use))
+                ListRow(stringResource(Res.string.phonebook_use_label), detail = stringResource(if (identity) Res.string.phonebook_use_linked else Res.string.phonebook_use))
                 ListRow(stringResource(Res.string.phonebook_off_label), detail = stringResource(Res.string.phonebook_off))
                 Text(stringResource(Res.string.phonebook_notice), side, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 PickleButton(

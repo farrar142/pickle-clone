@@ -99,7 +99,7 @@ data class CardsUi(
     val holdMillis: Long = CARD_HOLD_MS,
     /** 화면 카드가 지금 열 수 있는 곳. */
     val screens: Set<AppScreen> = emptySet(),
-    val onOpenScreen: (AppScreen, contactId: String?) -> Unit = { _, _ -> },
+    val onOpenScreen: (AppScreen, contactId: String?, cardId: String?) -> Unit = { _, _, _ -> },
     /** 작업 카드를 눌러 진행 내역을 연다. null 이면 누를 수 없다. */
     val onOpenTask: ((cardId: String, title: String) -> Unit)? = null,
     /** `search` 화면 카드. 값은 채워 둘 낱말. */
@@ -204,7 +204,7 @@ internal fun CardRow(item: ChatItem, state: ChatState, ui: CardsUi) {
             }
             is BundleAction.OpenPeer -> ui.peer.onOpen(action.errandId)
             is BundleAction.OpenScreen -> AppScreen.of(action.target)?.let {
-                if (it == AppScreen.Search) ui.onOpenSearch(action.query.orEmpty()) else ui.onOpenScreen(it, action.contactId)
+                if (it == AppScreen.Search) ui.onOpenSearch(action.query.orEmpty()) else ui.onOpenScreen(it, action.contactId, item.cardId)
             }
             // 여섯째 조각의 단추는 그 카드의 파일(`ui/proactive`)이 받는다.
             is BundleAction.OpenConnect, is BundleAction.ApproveAction, is BundleAction.DismissAction, is BundleAction.OpenUrl -> Unit

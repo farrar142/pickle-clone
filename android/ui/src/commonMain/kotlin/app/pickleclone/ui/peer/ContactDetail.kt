@@ -75,6 +75,7 @@ import app.pickleclone.ui.resources.contact_keeps_appointment
 import app.pickleclone.ui.resources.contact_level
 import app.pickleclone.ui.resources.contact_no_errands
 import app.pickleclone.ui.resources.contact_note
+import app.pickleclone.ui.resources.contact_peer_name
 import app.pickleclone.ui.resources.contact_unsaved_title
 import app.pickleclone.ui.resources.contacts_failed
 import app.pickleclone.ui.resources.errand_active
@@ -114,7 +115,7 @@ class AskPickle(val pickleName: String, val send: (String) -> Unit)
 val LocalAskPickle = staticCompositionLocalOf<AskPickle?> { null }
 
 @Composable
-internal fun ContactDetail(ui: ContactsUi, id: String, onErrand: ((String) -> Unit)?, onBack: () -> Unit, onRemoved: () -> Unit) {
+internal fun ContactDetail(ui: ContactsUi, id: String, onErrand: ((String) -> Unit)?, onBack: () -> Unit, onRemoved: () -> Unit, onUnlinked: () -> Unit = onRemoved) {
     val loader = rememberLoad(id) { ui.service.contacts() }
     val contact = loader.value?.contacts?.firstOrNull { it.id == id }
     PeerPage(contact?.shownName.orEmpty(), onBack) {
@@ -123,14 +124,14 @@ internal fun ContactDetail(ui: ContactsUi, id: String, onErrand: ((String) -> Un
                 EmptyView(stringResource(Res.string.contact_gone))
             } else {
                 val others = loader.value?.contacts.orEmpty().filter { it.id != id }.map { it.alias }
-                Detail(ui, contact, others, loader.reload, onErrand, onRemoved)
+                Detail(ui, contact, others, loader.reload, onErrand, onRemoved, onUnlinked)
             }
         }
     }
 }
 
 @Composable
-private fun Detail(ui: ContactsUi, contact: Contact, others: List<String>, reload: () -> Unit, onErrand: ((String) -> Unit)?, onRemoved: () -> Unit) {
+private fun Detail(ui: ContactsUi, contact: Contact, others: List<String>, reload: () -> Unit, onErrand: ((String) -> Unit)?, onRemoved: () -> Unit, onUnlinked: () -> Unit) {
     val scope = rememberCoroutineScope()
     var alias by rememberSaveable(contact.id) { mutableStateOf(contact.alias) }
     var note by rememberSaveable(contact.id) { mutableStateOf(contact.note) }
@@ -213,7 +214,8 @@ private fun Detail(ui: ContactsUi, contact: Contact, others: List<String>, reloa
             linked.numbers.forEach { ListRow(it.number, detail = stringResource(numberLabel(it))) }
         }
         Field(
-            stringResource(Res.string.contact_alias),
+            // 주소록 이름이 제목이면 이 칸은 상대의 이름이다(명세 17 §5).
+            stringResource(if (contact.phonebook != null && contact.fromPhonebook) Res.string.contact_peer_name else Res.string.contact_alias),
             alias,
             {
                 alias = it.take(ALIAS_MAX)
@@ -276,7 +278,7 @@ private fun Detail(ui: ContactsUi, contact: Contact, others: List<String>, reloa
             onDismiss = { unlinking = false },
             onConfirm = {
                 unlinking = false
-                run({ ui.service.unlink(contact.id) }, onRemoved)
+                run({ ui.service.unlink(contact.id) }, onUnlinked)
             },
         )
     }

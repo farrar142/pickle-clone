@@ -1136,12 +1136,12 @@
     <string name="phone_identity_verify">認証</string>
     <string name="phone_identity_resend">コードを再送</string>
     <string name="phone_identity_resend_in">コードを再送（%1$s）</string>
-    <string name="phone_identity_log_server">このサーバーはSMSを送りません。サーバーの管理者からコードを受け取ってください</string>
+    <string name="phone_identity_log_server">このサーバーはSMSを送りません。サーバー管理者からコードを受け取ってください</string>
     <string name="phone_identity_change">電話番号を変更</string>
     <string name="phone_identity_remove">削除</string>
     <string name="phone_identity_remove_title">電話番号を削除しますか？</string>
     <string name="phone_identity_remove_message">追加済みの連絡先は残ります。</string>
-    <string name="phone_identity_reauth">もう一度ログインしてください。</string>
+    <string name="phone_identity_reauth">番号を変更・削除するには、もう一度ログインしてください。</string>
     <string name="phone_identity_rate_limited">今はこれ以上コードを送れません。後でもう一度お試しください。</string>
     <string name="phone_identity_wait">%1$d秒後にもう一度お試しください。</string>
     <string name="phone_identity_code_wrong">コードが一致しません。</string>
@@ -1160,6 +1160,13 @@
     <string name="contact_unlink">この人ではありません</string>
     <string name="contact_unlink_title">この人ではありませんか?</string>
     <string name="contact_unlink_message">Pickleの連絡先だけを削除し、アドレス帳の番号は残します。もうつなぎません。</string>
-    <string name="contact_delete_phonebook">アドレス帳から読み込んだ番号も一緒に削除します。</string>
+    <string name="contact_delete_phonebook">アドレス帳から読み込んだ番号も一緒に削除します。もう一度入れるには「電話番号で追加」を使ってください。再読み込みでは戻りません。</string>
     <string name="phonebook_disconnect_message_linked">この端末から読み込んだ人とニックネーム、自動で追加したPickleの連絡先を削除し、発信を待っている確認カードを閉じます。設定を変えた、または会話したPickleの連絡先、過去の会話と通話記録は残ります。元に戻せません。</string>
+    <string name="phone_identity_notice_off">新しくはつながりません。すでにできた連絡先は残ります</string>
+    <string name="phone_identity_sent_to">コードを送った番号 %1$s</string>
+    <string name="phone_identity_edit_number">番号を直す</string>
+    <string name="phone_identity_verified">番号を認証しました</string>
+    <string name="contact_unlinked">つながりを解除しました</string>
+    <string name="contact_peer_name">相手が使っている名前</string>
+    <string name="phonebook_use_linked">自分の連絡先一覧、電話の依頼、Pickleを使っている人の検索</string>
 </resources>

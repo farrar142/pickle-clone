@@ -13,6 +13,18 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.onRoot
+import app.pickleclone.protocol.ChatState
+import app.pickleclone.ui.AccountLoginUi
+import app.pickleclone.ui.ChatHomeScreen
+import app.pickleclone.ui.LocalAccountLogin
+import app.pickleclone.ui.LocalSignInReturn
+import app.pickleclone.ui.SignInReturn
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.test.assertIsDisplayed
@@ -50,6 +62,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -94,6 +107,8 @@ class PhoneIdentityScreenTest {
     }
 
     private fun body(method: String, path: String) = server.requests.last { it.method == method && it.path == path }.body.clone().readUtf8()
+
+    private fun absent(text: String) = rule.onNodeWithText(text, substring = true).assertDoesNotExist()
 
     private fun click(text: String) = rule.onNodeWithText(text).performScrollTo().performClick()
 
@@ -152,17 +167,27 @@ class PhoneIdentityScreenTest {
         shot("phone-identity-empty")
         type("01000000000")
         rule.onNode(isToggleable()).performScrollTo().performClick()
+        absent("내가 피클 사용자로 보여요")
+        await("새로 이어지지 않아요. 이미 생긴 연락처는 남아요")
         click("인증 코드 받기")
-        await("문자를 보내지 않는 서버예요. 서버 주인에게 코드를 받아 주세요")
+        await("문자를 보내지 않는 서버예요. 서버 관리자에게 코드를 받아 주세요")
         assertEquals("""{"number":"01000000000","discoverable":false}""", body("POST", "$VERIFIED/codes"))
         rule.onNodeWithText("남은 시간", substring = true).assertExists()
         rule.onNodeWithText("코드 다시 받기", substring = true).assertIsNotEnabled()
+        rule.onNodeWithText("010-0000-0000", substring = true).assertExists()
+        click("번호 고치기")
+        rule.onNode(hasSetTextAction()).assertTextContains("01000000000")
+        click("인증 코드 받기")
+        await("남은 시간")
         type("123456")
         shot("phone-identity-code")
         click("인증")
+        await("번호를 인증했어요")
         await("010-0000-0000")
         assertEquals("""{"codeId":"c1","code":"123456"}""", body("POST", "$VERIFIED/verify"))
         rule.onNode(isToggleable()).assertIsOff()
+        rule.onNodeWithText("새로 이어지지 않아요", substring = true).assertExists()
+        absent("내가 피클 사용자로 보여요")
         rule.onNodeWithText("전화번호 변경").assertExists()
         shot("phone-identity-verified")
         click("지우기")
@@ -184,7 +209,7 @@ class PhoneIdentityScreenTest {
         rule.onNodeWithText("초 뒤에 다시 해 주세요", substring = true).assertExists()
         refuse("codes", 403, "reauth_required")
         click("인증 코드 받기")
-        await("다시 로그인해 주세요.")
+        await("번호를 바꾸거나 지우려면 다시 로그인해 주세요.")
         codes()
         click("인증 코드 받기")
         await("남은 시간")
@@ -234,11 +259,56 @@ class PhoneIdentityScreenTest {
         type("123456")
         click("인증")
         // 인증하면 화면이 닫히고 카드가 번호를 다시 읽는다.
+        await("번호를 인증했어요")
         await("010-0000-0000")
         rule.onNodeWithText("남은 시간", substring = true).assertDoesNotExist()
         rule.onNodeWithText("걸기").performScrollTo().assertIsDisplayed().performClick()
         awaitRequest("POST", "/v1/actions/a1/approve")
         assertEquals("""{"version":0,"cardVersion":3,"shareNumber":true,"when":"now"}""", body("POST", "/v1/actions/a1/approve"))
+    }
+
+    @Test
+    fun `다시 로그인하면 같은 계정만 적어 둔 번호로 돌아온다`() {
+        var user = "u1"
+        val returns = SignInReturn { user }
+        var signedIn by mutableStateOf(true)
+        server.on("GET", VERIFIED, verified(true))
+        server.on("POST", "$VERIFIED/codes", """{"error":{"code":"reauth_required"}}""", 403)
+        val login = AccountLoginUi(harness.controller.accountLogin) { signedIn = false }
+        show {
+            CompositionLocalProvider(LocalSignInReturn provides returns, LocalAccountLogin provides login) {
+                if (signedIn) ChatHomeScreen("콩이", ChatState(), {}, { _, _ -> }, {}) else androidx.compose.material3.Text("로그인 화면")
+            }
+        }
+        fun signInAgain(number: String) {
+            click("전화번호 변경")
+            type(number)
+            click("인증 코드 받기")
+            await("번호를 바꾸거나 지우려면 다시 로그인해 주세요.")
+            click("다시 로그인")
+            await("로그인 화면")
+        }
+        rule.onNodeWithText("나의 피클").performClick()
+        await("계정 보호")
+        click("계정 보호")
+        await("전화번호")
+        click("전화번호")
+        await("전화번호 변경")
+        signInAgain("01000000001")
+        signedIn = true
+        await("인증 코드 받기")
+        rule.onNode(hasSetTextAction()).assertTextContains("01000000001")
+
+        // 다른 계정으로 로그인하면 이어 가지 않는다.
+        click("인증 코드 받기")
+        await("번호를 바꾸거나 지우려면 다시 로그인해 주세요.")
+        click("다시 로그인")
+        await("로그인 화면")
+        user = "u2"
+        signedIn = true
+        rule.waitForIdle()
+        absent("01000000001")
+        rule.onNodeWithText("전화번호 변경").assertDoesNotExist()
     }
 
     @Test
@@ -262,7 +332,32 @@ class PhoneIdentityScreenTest {
         click("Get code")
         await("Time left")
         shot("phone-identity-large-dark-code")
+        fits("010-0000-0000")
+        fits("Edit number")
         rule.onNodeWithText("Send a new code", substring = true).performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    @Config(sdk = [35], qualifiers = "+ja-rJP-w320dp-h640dp-xhdpi", fontScale = 2f)
+    fun `일본어 큰 글씨에서도 코드 화면이 잘리지 않는다`() {
+        none()
+        codes()
+        myTab("Phone")
+        await("認証コードを受け取る")
+        type("01000000000")
+        click("認証コードを受け取る")
+        await("残り時間")
+        fits("010-0000-0000")
+        fits("番号を直す")
+        fits("コードを再送")
+    }
+
+    /** 스크롤해 보이고 옆으로 화면을 넘지 않는다. */
+    private fun fits(text: String) {
+        val node = rule.onNodeWithText(text, substring = true).performScrollTo().assertIsDisplayed()
+        val bounds = node.getUnclippedBoundsInRoot()
+        val root = rule.onRoot().getUnclippedBoundsInRoot()
+        assertTrue(text, bounds.left >= root.left && bounds.right <= root.right)
     }
 
     private companion object {

@@ -20,6 +20,7 @@ import app.pickleclone.protocol.ACCOUNT_DELETING
 import app.pickleclone.protocol.AccountDeletionPreview
 import app.pickleclone.protocol.accountDeletion
 import app.pickleclone.protocol.deleteAccount
+import app.pickleclone.ui.SignInReturn
 import app.pickleclone.ui.AccountSave
 import app.pickleclone.ui.AccountValues
 import app.pickleclone.ui.deviceRegion
@@ -217,6 +218,7 @@ class AppController(
         _focusCard.value = null
         _pendingContact.value = null
         accountLogin.clear()
+        signInReturn.clear()
         proactive.connect.clear()
         pickleName = null
     }
@@ -302,6 +304,8 @@ class AppController(
     private fun device() = Device(install.deviceId, install.model, install.appVersion)
 
     /** 「나의 피클」 → 「로그인」. */
+    val signInReturn = SignInReturn { sessions.current()?.userId }
+
     val accountLogin by lazy { AccountLogin(api, sessions, store, serverBaseUrl, ::device) }
 
     private fun emailError(r: ApiResult<*>) = EmailError((r as? ApiResult.Failure)?.let { it.error?.message.orEmpty() })
