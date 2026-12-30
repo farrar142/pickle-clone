@@ -24,4 +24,5 @@
     <string name="task_cancel_yes">キャンセル</string>
     <string name="task_cancel_no">続ける</string>
     <string name="task_cancel_failed">キャンセルできませんでした。もう一度お試しください。</string>
+    <string name="task_cancel_late">すでに終わっていたためキャンセルできませんでした。</string>
 </resources>

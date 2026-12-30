@@ -3,7 +3,7 @@ import { bare, BrowserSession, BrowserToolError, PageStalledError, REFUSED_STATU
 import { writeTaskFile, type ComputerFs } from './fs.js';
 import { normalizeTaskPath, PathRejected } from './paths.js';
 import { receiptsIn } from './receipt.js';
-import { isComputerTool, stepLabel, type ComputerToolName } from './label.js';
+import { buttonName, isComputerTool, stepLabel, type ComputerToolName } from './label.js';
 
 /** 큰 원문(스크린샷·접근성 트리)을 두는 곳. 반환한 참조가 `task_steps.output_ref` 가 된다. */
 export interface OutputStore {
@@ -55,6 +55,9 @@ export class ComputerTools {
 
   /** 마지막 누르기·입력 전 화면에 있던 번호. 페이지를 새로 열면 비운다(주문 내역의 옛 번호를 지금 일의 것으로 읽지 않게). */
   private receiptsBefore: Set<string> | null = null;
+
+  /** 이 작업에서 입력한 글. 버튼 이름에 섞이면 단계에 적지 않는다. */
+  private readonly typed = new Set<string>();
 
   constructor(private readonly o: ComputerToolsOptions) {}
 
@@ -135,10 +138,11 @@ export class ComputerTools {
         await this.beforeAction();
         const r = await browser.click(i.ref);
         seePage(r.url);
-        return this.withReceipt({ ok: true, label: stepLabel(tool, i), text: `눌렀다. 지금 페이지: ${r.title || '(제목 없음)'} — ${r.url}` });
+        return this.withReceipt({ ok: true, label: stepLabel(tool, i, { button: buttonName(r.pressed, this.typed) }), text: `눌렀다. 지금 페이지: ${r.title || '(제목 없음)'} — ${r.url}` });
       }
       case 'browser_type': {
         await this.beforeAction();
+        if (typeof i.text === 'string') this.typed.add(i.text);
         const r = await browser.type(i.ref, i.text, i.submit);
         seePage(r.url);
         return this.withReceipt({ ok: true, label: stepLabel(tool, i), text: `입력했다${i.submit ? '(제출)' : ''}. 지금 페이지: ${r.title || '(제목 없음)'} — ${r.url}` });

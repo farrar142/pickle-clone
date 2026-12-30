@@ -96,6 +96,7 @@ describe.skipIf(!exe)('컴퓨터 도구 — 실제 Chromium 에 CDP 로 붙어 �
     expect(typed.ok).toBe(true);
     const clicked = await tools.execute('browser_click', { ref: button }, { seq: 4 });
     expect(clicked.ok).toBe(true);
+    expect(clicked.label).toContain('」 버튼을 눌렀어요');
     expect(clicked.text).toContain('검색 결과');
     expect(site.hits).toContain(`/search?q=${encodeURIComponent('피클')}`);
 

@@ -1,5 +1,10 @@
 package app.pickleclone
 
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.junit4.createComposeRule
+import app.pickleclone.designsystem.PickleTheme
+import app.pickleclone.ui.widget.WidgetScreen
+import app.pickleclone.ui.widget.WidgetPin
 import android.app.Activity
 import android.appwidget.AppWidgetManager
 import android.content.Intent
@@ -17,6 +22,7 @@ import app.pickleclone.widget.SmallWidget
 import app.pickleclone.widget.WidgetEntryActivity
 import kotlinx.coroutines.runBlocking
 import org.junit.After
+import org.junit.Rule
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
@@ -35,6 +41,9 @@ class WidgetTest {
     private val app get() = ApplicationProvider.getApplicationContext<SignedInApp>()
     private val snapshot by lazy { AndroidWidgetSnapshot(app) }
     private val widgets get() = shadowOf(AppWidgetManager.getInstance(app))
+
+    @get:Rule
+    val rule = createComposeRule()
 
     @After
     fun shutdown() = app.fake.shutdown()
@@ -167,5 +176,26 @@ class WidgetTest {
         widgets.setRequestPinAppWidgetSupported(true)
         assertEquals(true, pin.supported)
         pin.request()
+    }
+
+    @Test
+    fun 계정이_지워지면_안내를_닫기_전에_위젯이_비워진다() = runBlocking {
+        val id = large()
+        snapshot.write("민지", null, null)
+
+        app.sessions.markDeleted("u1")
+
+        assertEquals("피클", text(id, R.id.widget_name))
+    }
+
+    @Test
+    fun 앱에서_고정할_수_없으면_추가_버튼_없이_방법만_보인다() {
+        val pin = object : WidgetPin {
+            override val supported = false
+            override fun request() = Unit
+        }
+        rule.setContent { PickleTheme { WidgetScreen("콩이", pin) } }
+        rule.onNodeWithText("홈 화면을 길게 눌러", substring = true).assertExists()
+        rule.onNodeWithText("홈 화면에 추가").assertDoesNotExist()
     }
 }

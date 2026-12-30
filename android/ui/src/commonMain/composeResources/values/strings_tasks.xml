@@ -24,4 +24,5 @@
     <string name="task_cancel_yes">취소</string>
     <string name="task_cancel_no">계속 진행</string>
     <string name="task_cancel_failed">취소하지 못했어요. 다시 시도해 주세요.</string>
+    <string name="task_cancel_late">이미 끝나서 취소하지 못했어요.</string>
 </resources>

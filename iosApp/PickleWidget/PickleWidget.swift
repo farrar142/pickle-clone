@@ -115,6 +115,12 @@ struct PickleWidgetView: View {
                 .accessibilityLabel(Text(callDescription))
         }
         .buttonStyle(.bordered)
+        .tint(accent)
+    }
+
+    /** `designsystem/Color.kt` 의 `primary`(밝게·어둡게). */
+    private var accent: Color {
+        scheme == .dark ? Color(red: 0x8F / 255.0, green: 0xD5 / 255.0, blue: 0xA9 / 255.0) : Color(red: 0x1E / 255.0, green: 0x6B / 255.0, blue: 0x45 / 255.0)
     }
 
     private func label(_ key: LocalizedStringKey) -> some View {
