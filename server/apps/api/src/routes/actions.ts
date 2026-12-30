@@ -4,7 +4,7 @@
 import { isPhoneNight, isPracticePhone, nextPhoneMorning, PHONE_APPROVE_LABELS, realPhoneRefusalText, type PhoneApproveRequest } from '@pickle/protocol';
 import { and, eq, ne } from 'drizzle-orm';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import { calls, cards, pendingActions, phoneCalls, userPhone, type DbExecutor } from '@pickle/db';
+import { calls, cards, pendingActions, phoneCalls, sessions, userPhone, type DbExecutor } from '@pickle/db';
 import { answerOffer, checkRealPhone, closePhoneAction, expireEarlierPhoneQuestions, patchCardTx, phoneLimitReached, PHONE_LIMIT_TEXT, publishEnvelope, publishEvent, type PhoneCallPayload } from '@pickle/events';
 import type { PatchOp, PendingActionState } from '@pickle/protocol';
 import type { AppContext } from '../app.js';
@@ -17,7 +17,7 @@ const STATUS_TEXT = { approved: '넣는 중이에요', dismissed: '닫았어요'
 const PHONE_NOT_CALLED_TEXT = '걸지 않았어요';
 
 /** 일정 카드를 닫은 것은 넣지 않기를 고른 것이다. */
-const NOT_ADDED_TEXT = '일정에 넣지 않았어요';
+const NOT_DONE_TEXT = { calendar_add: '일정에 넣지 않았어요', calendar_change: '바꾸지 않았어요', calendar_delete: '지우지 않았어요' };
 
 /** 실제 전화 카드의 승인 본문. 빠지거나 틀리면 걸지 않는다 — 카드를 모르는 지난 앱이 누른 것일 수 있다. */
 function realApproval(body: unknown): Omit<PhoneApproveRequest, 'version'> {
@@ -148,9 +148,16 @@ export function registerActionRoutes(app: FastifyInstance, ctx: AppContext): voi
       const [a] = await tx.select().from(pendingActions).where(and(eq(pendingActions.id, id), eq(pendingActions.userId, userId))).for('update');
       if (!a) throw notFound();
       // 연결 카드는 승인이 없다(단추가 연결 흐름을 연다). 「나중에」만 받는다.
-      if (approve && a.kind !== 'calendar_add') throw notFound();
+      const calendar = a.kind === 'calendar_add' || a.kind === 'calendar_change' || a.kind === 'calendar_delete';
+      if (approve && !calendar) throw notFound();
+      // 휴대폰 캘린더에 쓰는 카드는 그 휴대폰에서만 누른다. 거두는 것은 어디서나 한다.
+      const target = (a.payload as { device?: { deviceId?: string } }).device?.deviceId;
+      if (approve && target) {
+        const [session] = await tx.select({ deviceId: sessions.deviceId }).from(sessions).where(eq(sessions.id, req.auth!.sessionId)).limit(1);
+        if (session?.deviceId !== target) throw new ApiError(409, 'other_device', '이 일정이 있는 휴대폰에서 눌러 주세요.');
+      }
       // 넣지 못한 일정은 다시 넣거나 넣지 않기를 고른다.
-      const from: PendingActionState[] = approve || a.kind === 'calendar_add' ? ['open', 'failed'] : ['open'];
+      const from: PendingActionState[] = approve || calendar ? ['open', 'failed'] : ['open'];
       if (a.version !== version || !from.includes(a.state)) throw closed();
       const now = ctx.now();
       // 정리가 아직 닫지 않은 만료 카드는 여기서 닫는다.
@@ -163,7 +170,7 @@ export function registerActionRoutes(app: FastifyInstance, ctx: AppContext): voi
       const [card] = await tx.select({ id: cards.id }).from(cards).where(eq(cards.actionId, a.id)).limit(1);
       const ops: PatchOp[] = [
         { op: 'replace', path: '/status', value: state },
-        { op: 'replace', path: '/statusText', value: state === 'dismissed' && a.kind === 'calendar_add' ? NOT_ADDED_TEXT : STATUS_TEXT[state] },
+        { op: 'replace', path: '/statusText', value: state === 'dismissed' && calendar ? NOT_DONE_TEXT[a.kind as keyof typeof NOT_DONE_TEXT] : STATUS_TEXT[state] },
         { op: 'replace', path: '/version', value: next },
       ];
       const env = card ? (await patchCardTx(tx, { userId, cardId: card.id, ops })).env : null;

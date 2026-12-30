@@ -5,3 +5,4 @@
 "NSContactsUsageDescription" = "When you connect contacts, their names and phone numbers are read and stored on the Pickle server.";
 "NSMicrophoneUsageDescription" = "The microphone is used when you call Pickle or dictate.";
 "NSSpeechRecognitionUsageDescription" = "Used to turn what you say into text.";
+"NSCalendarsFullAccessUsageDescription" = "When you connect the phone calendar, events are read, and the ones you confirm are created or changed. Event contents pass through the server and the model provider.";

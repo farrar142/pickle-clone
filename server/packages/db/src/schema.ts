@@ -786,7 +786,7 @@ export const pendingActions = pgTable(
   {
     id: id(),
     userId: userRef('user_id'),
-    kind: text('kind').$type<'connect' | 'calendar_add' | 'phone_call' | 'automation_offer'>().notNull(),
+    kind: text('kind').$type<'connect' | 'calendar_add' | 'calendar_change' | 'calendar_delete' | 'phone_call' | 'automation_offer'>().notNull(),
     payload: jsonb('payload').notNull(),
     state: text('state').$type<'open' | 'approved' | 'done' | 'failed' | 'dismissed' | 'expired'>().notNull().default('open'),
     version: integer('version').notNull().default(0),

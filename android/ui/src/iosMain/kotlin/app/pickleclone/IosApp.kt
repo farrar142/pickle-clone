@@ -45,6 +45,7 @@ import app.pickleclone.ui.peer.ContactsUi
 import app.pickleclone.ui.peer.IosPhonebook
 import app.pickleclone.ui.peer.IosQrScanner
 import app.pickleclone.ui.peer.PhonebookUi
+import app.pickleclone.ui.proactive.IosPhoneCalendar
 import app.pickleclone.ui.uiLanguage
 import app.pickleclone.vault.IosMasterKeyStore
 import app.pickleclone.vault.IosPendingKeyStore
@@ -119,6 +120,7 @@ class IosApp(
         install = InstallInfo(store.deviceId(), model, appVersion),
         serverBaseUrl = baseUrl,
         scope = scope,
+        phoneCalendar = IosPhoneCalendar(),
         chat = ChatEngine(
             api,
             sessions,

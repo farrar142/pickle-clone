@@ -16,6 +16,7 @@ import app.pickleclone.ui.BundleCardFrame
 import app.pickleclone.ui.cardStatus
 import app.pickleclone.ui.resources.Res
 import app.pickleclone.ui.resources.calendar_add_failed
+import app.pickleclone.ui.resources.calendar_other_device
 import app.pickleclone.ui.resources.connect_dismiss_failed
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
@@ -39,7 +40,13 @@ internal fun CalendarAddCard(card: ProactiveCard) {
             // 갱신에 실패해도 보낸다. 접근이 꺼져 있으면 서버가 카드에 까닭을 적는다.
             if (approve) ui.keepAccess()
             val result = server.sessions.authorized { server.api.answerAction(it, actionId, approve, version) }
-            if (result !is ApiResult.Ok) failed = if (approve) Res.string.calendar_add_failed else Res.string.connect_dismiss_failed
+            if (result !is ApiResult.Ok) {
+                failed = when {
+                    result is ApiResult.Failure && result.error?.code == "other_device" -> Res.string.calendar_other_device
+                    approve -> Res.string.calendar_add_failed
+                    else -> Res.string.connect_dismiss_failed
+                }
+            }
             busy = false
         }
     }

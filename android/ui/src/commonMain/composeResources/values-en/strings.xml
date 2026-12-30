@@ -1116,4 +1116,10 @@
     <string name="camera_flash_on">Flash on</string>
     <string name="camera_close">Close</string>
     <string name="camera_failed">Could not open the camera</string>
+    <string name="calendar_other_device">Tap this on the phone that has the event</string>
+    <string name="phone_calendar_title">Phone calendar</string>
+    <string name="phone_calendar_notice">Event contents pass through the server and the model provider. Changes are made only when you tap the card.</string>
+    <string name="phone_calendar_connect">Connect this phone</string>
+    <string name="phone_calendar_disconnect_title">Disconnect the phone calendar?</string>
+    <string name="phone_calendar_disconnect_message">Events on the phone remain. Cards waiting for confirmation are closed and can’t be restored.</string>
 </resources>

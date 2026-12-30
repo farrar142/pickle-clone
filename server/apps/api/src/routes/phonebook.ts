@@ -19,6 +19,7 @@ import {
 } from '@pickle/events';
 import type { AppContext } from '../app.js';
 import { requireAuth } from '../auth.js';
+import { closeConnectCards } from '../connectCards.js';
 import { ApiError, sendError } from '../http.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -275,6 +276,7 @@ export function registerPhonebookRoutes(app: FastifyInstance, ctx: AppContext): 
       }
       await tx.delete(phonebookSyncs).where(and(eq(phonebookSyncs.userId, userId), eq(phonebookSyncs.deviceId, deviceId), ne(phonebookSyncs.id, sync.id)));
       await tx.update(phonebookSyncs).set({ endedAt: new Date(now()) }).where(eq(phonebookSyncs.id, sync.id));
+      envs.push(...(await closeConnectCards(tx, userId, 'phonebook')));
       const [n] = await tx.select({ n: count() }).from(phonebookEntries).where(mine);
       // `total` 이 10,000 을 넘었거나 조각에서 잘렸다.
       return { envs, result: { count: n!.n, capped: sync.total > MAX_ENTRIES } };

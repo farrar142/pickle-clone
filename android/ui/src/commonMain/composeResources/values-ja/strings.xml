@@ -1116,4 +1116,10 @@
     <string name="camera_flash_on">フラッシュオン</string>
     <string name="camera_close">閉じる</string>
     <string name="camera_failed">カメラを開けません</string>
+    <string name="calendar_other_device">この予定がある端末で押してください</string>
+    <string name="phone_calendar_title">端末のカレンダー</string>
+    <string name="phone_calendar_notice">予定の内容はサーバーとモデル提供者を経由します。変更はカードを押したものだけ行います。</string>
+    <string name="phone_calendar_connect">この端末を連携</string>
+    <string name="phone_calendar_disconnect_title">端末のカレンダーの連携を解除しますか？</string>
+    <string name="phone_calendar_disconnect_message">端末の予定は残ります。確認待ちのカードは閉じられ、元に戻せません。</string>
 </resources>

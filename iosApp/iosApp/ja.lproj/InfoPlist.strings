@@ -5,3 +5,4 @@
 "NSContactsUsageDescription" = "連絡先を連携すると、連絡先の名前と電話番号を読み取ってPickleサーバーに保存します。";
 "NSMicrophoneUsageDescription" = "Pickleとの通話や音声入力でマイクを使います。";
 "NSSpeechRecognitionUsageDescription" = "話した内容を文字にするために使います。";
+"NSCalendarsFullAccessUsageDescription" = "端末のカレンダーを連携すると予定を読み取り、確認したものを作成・変更します。予定の内容はサーバーとモデル提供者を経由します。";

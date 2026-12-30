@@ -1116,4 +1116,10 @@
     <string name="camera_flash_on">플래시 켬</string>
     <string name="camera_close">닫기</string>
     <string name="camera_failed">카메라를 열 수 없어요</string>
+    <string name="calendar_other_device">이 일정이 있는 휴대폰에서 눌러 주세요</string>
+    <string name="phone_calendar_title">휴대폰 캘린더</string>
+    <string name="phone_calendar_notice">일정의 내용은 서버와 모델 제공자를 지나요. 바꾸는 것은 카드를 누른 것만 해요.</string>
+    <string name="phone_calendar_connect">이 휴대폰 연결</string>
+    <string name="phone_calendar_disconnect_title">휴대폰 캘린더를 끊을까요?</string>
+    <string name="phone_calendar_disconnect_message">휴대폰의 일정은 남아요. 확인을 기다리던 카드는 닫히고 되돌릴 수 없어요.</string>
 </resources>
