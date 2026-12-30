@@ -49,6 +49,9 @@ kotlin {
                 kotlin.srcDir("src/iosRelease/kotlin")
             }
         }
+        iosTest.dependencies {
+            implementation(kotlin("test"))
+        }
         iosMain.dependencies {
             api(project(":interpreter"))
             implementation(project(":storage"))

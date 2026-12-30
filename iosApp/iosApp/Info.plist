@@ -36,6 +36,8 @@
 	<string>고른 사진·영상을 사진 앱에 저장해요.</string>
 	<key>NSFaceIDUsageDescription</key>
 	<string>앱 잠금을 풀 때와 결제 수단·비밀 정보를 열 때 본인인지 확인해요.</string>
+	<key>PickleAppGroup</key>
+	<string>group.$(PRODUCT_BUNDLE_IDENTIFIER)</string>
 	<key>PickleServerURL</key>
 	<string>$(PICKLE_SERVER_URL)</string>
 	<key>PickleAppScheme</key>

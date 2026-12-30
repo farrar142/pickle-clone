@@ -49,6 +49,10 @@ import app.pickleclone.ui.peer.IosQrScanner
 import app.pickleclone.ui.peer.PhonebookUi
 import app.pickleclone.ui.proactive.IosPhoneCalendar
 import app.pickleclone.ui.useLanguage
+import app.pickleclone.ui.widget.IosWidgetPin
+import app.pickleclone.ui.widget.IosWidgetSnapshot
+import app.pickleclone.ui.widget.WidgetOpen
+import app.pickleclone.ui.widget.WidgetReloader
 import app.pickleclone.vault.IosMasterKeyStore
 import app.pickleclone.vault.IosPendingKeyStore
 import app.pickleclone.vault.Vault
@@ -63,6 +67,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.launch
+import platform.Foundation.NSFileManager
 import platform.Foundation.NSLocale
 import platform.Foundation.NSNotificationCenter
 import platform.Foundation.NSOperationQueue
@@ -82,6 +87,7 @@ private val NOT_YET = setOf(NotYet.Notifications, NotYet.Takeover)
  *
  * [phoneKey] 는 Secure Enclave 가 없는 개발 빌드의 대체 키다. 없으면 Secure Enclave 를 쓴다.
  * [newCallEngine] 은 Swift 의 LiveKit 구현이다. 통화마다 새로 만든다.
+ * [widgetGroup] 은 위젯 확장과 함께 쓰는 App Group id, [widgetReloader] 는 Swift 의 WidgetKit 새로 그리기다.
  */
 class IosApp(
     serverUrl: String,
@@ -92,6 +98,8 @@ class IosApp(
     phoneKey: PhoneKey?,
     newCallEngine: () -> CallEngine,
     allowRemoteHttp: Boolean,
+    widgetGroup: String,
+    widgetReloader: WidgetReloader,
 ) {
     init {
         // 아이폰은 설정 앱의 앱 언어를 따른다(명세 16 §10).
@@ -130,6 +138,11 @@ class IosApp(
         serverBaseUrl = baseUrl,
         scope = scope,
         phoneCalendar = IosPhoneCalendar(),
+        widget = IosWidgetSnapshot(
+            NSFileManager.defaultManager.containerURLForSecurityApplicationGroupIdentifier(widgetGroup)?.path?.let { "$it/widget" },
+            widgetReloader,
+        ),
+        widgetPin = IosWidgetPin,
         chat = ChatEngine(
             api,
             sessions,
@@ -223,6 +236,11 @@ class IosApp(
     /** 개발용 앱 스킴 링크로 열렸을 때. */
     fun openUrl(url: String) {
         lock.afterUnlock { scope.launch { controller.onLink(url) } }
+    }
+
+    /** 위젯에서 눌렀다. 앱 잠금이 켜져 있으면 푼 뒤에 화면이 쓴다. */
+    fun openFromWidget(call: Boolean) {
+        controller.openFromWidget(if (call) WidgetOpen.Call else WidgetOpen.Chat)
     }
 
     private fun keepVault() {

@@ -1,0 +1,8 @@
+"widget.pickle" = "ピクル";
+"widget.chat" = "チャット";
+"widget.call" = "通話";
+"widget.chat.with.batchim" = "%@とチャット";
+"widget.chat.with" = "%@とチャット";
+"widget.call.to" = "%@に電話";
+"widget.name" = "ピクル";
+"widget.description" = "ピクルとチャットや通話ができます。";
