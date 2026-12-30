@@ -1195,4 +1195,8 @@ export const CATALOG: ReadonlyArray<readonly [ko: string, en: string, ja: string
   ['🔎 웹 조사', '🔎 Web research', '🔎 ウェブ調査'],
   ['🌐 링크 페이지 정리', '🌐 Linked page summary', '🌐 リンク先の整理'],
   ['한 일을 답으로 정리하지 못했어요. 다시 맡겨 주세요.', 'I couldn’t put what I did into an answer. Please ask me again.', '行ったことを回答にまとめられませんでした。もう一度お願いします。'],
+  ['끝나지 않은 일이 있어요', 'There’s something unfinished', '終わっていないことがあります'],
+  ['「{0}」부터 지울까요?', 'Delete from “{0}”?', '「{0}」から削除しますか？'],
+  ['이 말부터 지우기', 'Delete from this message', 'このメッセージから削除'],
+  ['확인 창에서 지울 수 있어요.', 'You can delete it in the confirmation dialog.', '確認画面で削除できます。'],
 ];

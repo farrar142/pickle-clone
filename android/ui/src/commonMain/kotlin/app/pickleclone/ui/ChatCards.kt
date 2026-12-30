@@ -192,6 +192,7 @@ internal fun CardRow(item: ChatItem, state: ChatState, ui: CardsUi) {
         val canOpen = AppScreen.of(value.field("target")) in ui.screens
         value = Value.Obj((value as? Value.Obj)?.fields.orEmpty() + ("canOpen" to Value.Bool(canOpen)))
     }
+    val bubbleActions = LocalBubbleActions.current
     val send: (BundleAction) -> Unit = { action ->
         when (action) {
             is BundleAction.OpenArtifact -> ui.onOpenArtifact(action.artifactId, null)
@@ -204,7 +205,11 @@ internal fun CardRow(item: ChatItem, state: ChatState, ui: CardsUi) {
             }
             is BundleAction.OpenPeer -> ui.peer.onOpen(action.errandId)
             is BundleAction.OpenScreen -> AppScreen.of(action.target)?.let {
-                if (it == AppScreen.Search) ui.onOpenSearch(action.query.orEmpty()) else ui.onOpenScreen(it, action.contactId, item.cardId)
+                when (it) {
+                    AppScreen.Search -> ui.onOpenSearch(action.query.orEmpty())
+                    AppScreen.Rewind -> action.query?.let { id -> bubbleActions?.onRewind?.invoke(id) }
+                    else -> ui.onOpenScreen(it, action.contactId, item.cardId)
+                }
             }
             // 여섯째 조각의 단추는 그 카드의 파일(`ui/proactive`)이 받는다.
             is BundleAction.OpenConnect, is BundleAction.ApproveAction, is BundleAction.DismissAction, is BundleAction.OpenUrl -> Unit

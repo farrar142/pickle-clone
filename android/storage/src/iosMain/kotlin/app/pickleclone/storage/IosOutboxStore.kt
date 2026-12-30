@@ -3,6 +3,7 @@ package app.pickleclone.storage
 import app.pickleclone.protocol.MessageAttachment
 import app.pickleclone.protocol.OutboxEntry
 import app.pickleclone.protocol.OutboxStore
+import app.pickleclone.protocol.ReplyQuote
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonNull
@@ -31,6 +32,7 @@ class IosOutboxStore(
                     entry.getValue("text").jsonPrimitive.content,
                     entry["requestId"]?.takeIf { it != JsonNull }?.jsonPrimitive?.content,
                     entry["attachments"]?.let { Json.decodeFromJsonElement(ATTACHMENTS, it) }.orEmpty(),
+                    entry["replyTo"]?.let { Json.decodeFromJsonElement(ReplyQuote.serializer(), it) },
                 )
             }
         } catch (_: IllegalArgumentException) {
@@ -49,6 +51,7 @@ class IosOutboxStore(
                     put("text", entry.text)
                     entry.requestId?.let { put("requestId", it) }
                     if (entry.attachments.isNotEmpty()) put("attachments", Json.encodeToJsonElement(ATTACHMENTS, entry.attachments))
+                    entry.replyTo?.let { put("replyTo", Json.encodeToJsonElement(ReplyQuote.serializer(), it)) }
                 }
             }
         }

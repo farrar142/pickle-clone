@@ -4,6 +4,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -209,7 +210,7 @@ private fun PhotoTile(file: MessageAttachment, ui: AttachmentUi?, onView: () -> 
             .size(PickleTheme.sizes.avatarLg + PickleTheme.sizes.touchTarget)
             .clip(PickleTheme.shapes.card)
             .background(PickleTheme.colors.surfaceRaised)
-            .clickable(role = Role.Button, onClick = onView)
+            .combinedClickable(role = Role.Button, onLongClick = LocalBubbleHold.current, onClick = onView)
             .semantics { contentDescription = file.name },
         contentAlignment = Alignment.Center,
     ) {
@@ -226,7 +227,7 @@ private fun FileCell(file: MessageAttachment, onOpen: () -> Unit) {
             .widthIn(max = PickleTheme.sizes.bubbleMaxWidth)
             .background(PickleTheme.colors.surfaceRaised, PickleTheme.shapes.card)
             .border(PickleTheme.sizes.divider, MaterialTheme.colorScheme.outlineVariant, PickleTheme.shapes.card)
-            .clickable(enabled = !file.deleted, role = Role.Button, onClick = onOpen)
+            .combinedClickable(enabled = !file.deleted, role = Role.Button, onLongClick = LocalBubbleHold.current, onClick = onOpen)
             .heightIn(min = PickleTheme.sizes.touchTarget)
             .padding(PickleTheme.spacing.cardPadding),
         horizontalArrangement = Arrangement.spacedBy(PickleTheme.spacing.md),

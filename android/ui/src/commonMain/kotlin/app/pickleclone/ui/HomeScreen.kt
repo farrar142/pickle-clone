@@ -248,10 +248,12 @@ fun ChatHomeScreen(
         if (phoneServed) add(AppScreen.Phone)
         if (phonebook != null) add(AppScreen.Phonebook)
         if (cards.vault != null && ready.connections) add(AppScreen.Connections)
+        add(AppScreen.Rewind)
     }
     val openScreen: (AppScreen, String?, String?) -> Unit = { screen, contactId, cardId ->
         when (screen) {
             AppScreen.Conversations -> conversations = true
+            AppScreen.Rewind -> Unit // 확인 창은 카드가 말의 id 로 바로 연다.
             AppScreen.Archive -> tab = MainTab.Archive
             AppScreen.Report -> {
                 myStart = MY_REPORT_PAGE
@@ -517,7 +519,10 @@ fun HomeScreen(pickleName: String?, chat: app.pickleclone.protocol.ChatEngine, a
     androidx.compose.runtime.LaunchedEffect(chat, archiveActions) { chat.deletedArtifacts.collect { archiveActions.onForgetExports() } }
     val windowActions = remember(chat) { ChatWindowActions(chat::openWindow, chat::loadWindowOlder, chat::loadWindowNewer, chat::closeWindow) }
     val dictation = LocalDictation.current
-    CompositionLocalProvider(LocalTransferSignals provides transferSignals, LocalAttachments provides attachments) {
+    var rewinding by rememberSaveable { mutableStateOf<String?>(null) }
+    val bubbleActions = BubbleActions(state.replying, chat::reply, chat::cancelReply, { rewinding = it }, windowActions.onOpen)
+    rewinding?.let { id -> RewindDialog(id, chat::rewind) { rewinding = null } }
+    CompositionLocalProvider(LocalTransferSignals provides transferSignals, LocalAttachments provides attachments, LocalBubbleActions provides bubbleActions) {
         ChatHomeScreen(pickleName, state, onSend = askingNotificationOnFirstSend { chat.send(it, attachments.tray.take(), dictation?.marks?.spansForSending(it).orEmpty()) }, onChoose = chat::choose, onSignOut = onSignOut, onRetry = chat::retry, archive = list, viewer = viewer, archiveActions = archiveActions, cards = rememberCardsUi(state, bundles).copy(onAnswerPermission = chat::answerPermission, vault = vault, takeover = takeoverActions, peer = peer), chatRequests = chatRequests, loadDevices = loadDevices, focusCardId = focusCardId, onCardFocused = onCardFocused, notifications = notifications, permission = permission, onLoadOlder = chat::loadOlder, find = chat.takeIf { searchServed }, window = windowActions)
     }
 }
