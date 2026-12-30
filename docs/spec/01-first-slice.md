@@ -401,7 +401,7 @@ Vercel AI SDK 의 도구 루프를 BullMQ 작업자가 돌린다. 작업자 하�
 | `browser_screenshot` | — | 스크린샷(모델에 이미지로 돌려줌) |
 | `file_write` | `path`, `content`, `append`(선택) | 컨테이너 `/workspace` 에 파일을 쓴다(결과 md). `append: true` 면 같은 작업에서 앞서 쓴 내용 뒤에 이어 쓴다(긴 문서를 한 응답 출력 상한 안에서 나눠 쓰는 길). 컨테이너 `/fs` API 로 쓴다. 결정 목록의 도구 5종에 더한 것 |
 
-`file_write` 의 `path` 는 `/workspace/tasks/{taskId}/` 아래로 정규화해 검증한다(상위 경로·절대 경로·심볼릭 링크 탈출 거부). 파일명은 허용 문자(한글·영문·숫자·`-_.`)만 남기고 거른다.
+`file_write` 의 `path` 는 `/workspace/tasks/{taskId}/` 아래로 정규화해 검증한다(상위 경로·절대 경로·심볼릭 링크 탈출 거부). 파일명은 허용 문자(한글·영문·일본어 가나와 한자·숫자·`-_.`)만 남기고 거른다.
 
 ### 결과 파일
 

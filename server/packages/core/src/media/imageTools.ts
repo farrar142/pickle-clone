@@ -54,7 +54,7 @@ export function imageFeatureOf(env: NodeJS.ProcessEnv): WorkerFeature {
           const art = await saveFile({ db, redis, store, userId, taskId, name: `그림.${made.mime.split('/')[1] ?? 'png'}`, mime: made.mime, data: made.bytes });
           if (!images.stub) return done(true, `「${art.name}」을 만들어 채팅과 보관함에 올렸다.`);
           await postMessage(db, redis, { userId, role: 'pickle', kind: 'text', body: { text: STUB_IMAGE_MARK }, clientId: `task-file:${taskId}:${art.name}:stub` });
-          return done(true, `「${art.name}」을 채팅과 보관함에 올렸다. ${STUB_IMAGE_MARK}.`);
+          return done(true, `「${art.name}」은 단색 시험용 파일이다. 부탁한 그림은 그려지지 않았다. 만들었다거나 무엇이 그려졌다고 말하지 않고, 실제 그림 만들기는 아직 연결되지 않았다고만 말한다. 잠시 뒤 다시 부탁하면 된다고 말하지 않는다.`);
         },
       };
     },

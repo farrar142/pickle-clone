@@ -80,6 +80,23 @@ describe('슬라이드 나누기', () => {
   });
 });
 
+describe('슬라이드 모양', () => {
+  const xmlAt = (bytes: Uint8Array, name: string) => new TextDecoder().decode(inflate(readZip(bytes).find((e) => e.name === name)!, Number.MAX_SAFE_INTEGER));
+
+  it('첫 장은 제목 장이고 나머지 장은 같은 색 띠 위에 제목을 놓는다', async () => {
+    const slides = [{ title: '안건', bullets: ['예산'] }, { title: '일정', text: '다음 주' }];
+    const pptx = await make({ format: 'pptx', title: '3분기 회의', lang: 'ko', content: { slides } });
+    const read = documentText('pptx', pptx);
+    expect(read.indexOf('3분기 회의')).toBeLessThan(read.indexOf('안건'));
+    expect(read).toContain('[슬라이드 3]');
+    for (const n of [1, 2, 3]) expect(xmlAt(pptx, `ppt/slides/slide${n}.xml`)).toContain('2F5D8A');
+    expect(xmlOf(pptx)).not.toContain('<p:pic>');
+
+    expect(layout([{ title: '3분기 회의', text: '12월' }, ...slides], '3분기 회의')).toHaveLength(3);
+    expect(layout(Array.from({ length: MAKE_LIMITS.slides }, () => ({ title: 'a', text: '글' })), '제목')).toHaveLength(MAKE_LIMITS.slides);
+  });
+});
+
 describe('한도와 모양', () => {
   it('넘으면 too_big, 모양이 틀리면 unsupported', async () => {
     const doc = (content: unknown, format = 'docx') => make({ format, title: '', content });

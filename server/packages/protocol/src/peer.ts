@@ -1,6 +1,7 @@
 import type { LinkedPhonebookDto, PhonebookAskDto } from './phoneIdentity.js';
 import type { PeerResultKind } from './peerBundles.js';
 // 피클끼리 대화(명세 05)의 공용 타입과 값 검사. 서버의 모든 덩어리가 이것만 본다.
+import { ALIAS_CHARS } from './names.js';
 
 /** 연락처 단계. 뒤로 갈수록 가깝다. */
 export const CONTACT_LEVELS = ['stranger', 'acquaintance', 'close', 'all'] as const;
@@ -42,8 +43,8 @@ export function parsePlace(input: string): string | null {
   return s.length >= 1 && s.length <= PLACE_MAX && PLAIN.test(s) ? s : null;
 }
 
-/** 별명은 일본어 글자(가나·한자)도 받는다. 앱의 `ContactDetail` 과 같은 글자 집합이다. */
-const ALIAS = /^[가-힣A-Za-z0-9 ·(),&'\u3005\u3040-\u30FF\u3400-\u4DBF\u4E00-\u9FFF\uFF66-\uFF9F-]+$/u;
+/** 별명은 일본어 글자(가나·한자)도 받는다. */
+const ALIAS = new RegExp(`^[${ALIAS_CHARS}]+$`, 'u');
 
 /** 상대가 정한 이름을 별명으로 쓸 수 있는지(2~20자, 장소의 글자와 일본어 글자). 안 되면 null. */
 export function parsePeerAlias(input: string): string | null {

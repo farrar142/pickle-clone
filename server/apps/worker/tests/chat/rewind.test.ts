@@ -1,4 +1,5 @@
 // 명세 18 §5: 되돌리기 도구·「[기록]」 줄·되돌린 말의 차례, 답장 인용의 모델 입력. 모델은 목 모델.
+import { readFileSync } from 'node:fs';
 import { asc, eq, inArray } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { cards, messages, pendingActions, users } from '@pickle/db';
@@ -6,7 +7,7 @@ import { insertCard, postMessage } from '@pickle/events';
 import { loadConnectSettings } from '@pickle/protocol';
 import type { Features } from '@pickle/core/base/feature.js';
 import { handleChatJob } from '@pickle/core/chat/chat.js';
-import { rewindFeature } from '@pickle/core/chat/rewindTools.js';
+import { REWIND_DESCRIPTION as rewindFeatureDescription, rewindFeature } from '@pickle/core/chat/rewindTools.js';
 import { createTurnRunner } from '@pickle/core/chat/turn.js';
 import { scriptedRouter, textReply, toolReply } from '../computerHelpers.js';
 import { createEnv, newSettingUser, type Env } from '../helpers.js';
@@ -116,5 +117,48 @@ describe('rewind_conversation', () => {
     await post(userId, 'user', '점심 값 얼마야');
     for (const quote of ['점심', '저녁']) await say(userId, `${quote} 얘기부터 대화 지워 줘`, {}, call(quote), '어느 말부터 지울까요?');
     expect(await screenCards(userId)).toEqual([]);
+  });
+
+  it('그대로 맞는 말이 없으면 낱말이 겹치는 내 말 하나를 고르고, 지금 부탁한 말은 뺀다', async () => {
+    const userId = await newUser();
+    const lunch = await post(userId, 'user', '내일 점심 뭐 먹을지 세 가지만 추천해 줘');
+    await post(userId, 'pickle', '국수, 비빔밥, 김밥', { clientId: `turn:${lunch.id}` });
+    await say(userId, '아까 점심 얘기부터 지워 줘', {}, call('아까 점심 얘기'), '');
+    expect((await screenCards(userId)).map((c) => (c.state as { query: string }).query)).toEqual([lunch.id]);
+  });
+
+  it.each(['마지막 부탁', '방금 말'])('「%s」은 바로 앞의 내 말이다', async (quote) => {
+    const userId = await newUser();
+    await post(userId, 'user', '점심 뭐 먹지');
+    const last = await post(userId, 'user', '서울 날씨 알려 줘');
+    await say(userId, `${quote}부터 지워 줘`, {}, call(quote), '');
+    expect((await screenCards(userId)).map((c) => (c.state as { query: string }).query)).toEqual([last.id]);
+  });
+
+  it('여럿이면 후보의 앞부분을 도구 결과로 돌려준다', async () => {
+    const userId = await newUser();
+    await post(userId, 'user', '점심 뭐 먹지');
+    await post(userId, 'user', '점심 값 얼마야');
+    await say(userId, '아까 점심 얘기부터 지워 줘', {}, call('점심 얘기'), '어느 말부터 지울까요?');
+    expect(scripted.seen[1]!.json).toContain('1) 「점심 값 얼마야」 2) 「점심 뭐 먹지」');
+    expect(await screenCards(userId)).toEqual([]);
+  });
+
+  it('겹치는 낱말이 없으면 바로 앞의 내 말을 후보로 돌려주고, 그 글로 다시 부르면 카드를 올린다', async () => {
+    const userId = await newUser();
+    const lunch = await post(userId, 'user', '昼ごはんのおすすめを教えて');
+    await post(userId, 'user', '明日の天気は？');
+    await say(userId, 'ランチの話から消して', {}, call('ランチの話'), call('昼ごはんのおすすめを教えて'), '');
+    expect(scripted.seen[1]!.json).toContain('1) 「明日の天気は？」 2) 「昼ごはんのおすすめを教えて」');
+    expect((await screenCards(userId)).map((c) => (c.state as { query: string }).query)).toEqual([lunch.id]);
+  });
+});
+
+describe('되돌리기 확인 문구', () => {
+  it('도구 설명이 앱의 확인 문구를 그대로 옮긴다', () => {
+    const xml = readFileSync(new URL('../../../../../android/ui/src/commonMain/composeResources/values/strings_rewind.xml', import.meta.url), 'utf8');
+    const shown = /name="rewind_message">([^<]*)</.exec(xml)![1]!;
+    expect(shown).toBe('이 말부터 뒤의 대화가 사라지고, 되살릴 수 없어요. 피클이 기억한 내용은 남으니 「기억」에서 따로 지워 주세요. 작업·보낸 것·예약은 취소되지 않아요.');
+    expect(rewindFeatureDescription).toContain(shown);
   });
 });

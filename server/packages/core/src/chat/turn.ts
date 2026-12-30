@@ -102,7 +102,7 @@ import { ACTIVE_STATUSES, transitionTask } from '../task/taskState.js';
 import type { Handoff } from '../task/handoff.js';
 import { INPUT_WAITING_LABEL, vaultSecrets } from '../purchase/vaultInput.js';
 import { historyMarks, joinMarks, markColumns, NO_MARKS, type Marks } from '../base/marks.js';
-import { taskFailedText, taskRecordText, permissionRecordText, vaultRecordText, TARGETS_KEPT_TEXT, TASK_STATUS_TEXT } from '../base/texts.js';
+import { kstStamp, taskFailedText, taskRecordText, permissionRecordText, vaultRecordText, TARGETS_KEPT_TEXT, TASK_STATUS_TEXT } from '../base/texts.js';
 import { saidWithAttachments } from './attachments.js';
 
 /** 이력에 기록 줄로 남기는 카드 묶음(판은 따지지 않는다). */
@@ -764,7 +764,9 @@ export async function historyOf(deps: Pick<ChatDeps, 'db'>, surviving: Array<typ
     }
     if (peerBubbles.has(r.id) || ofPeerTask(r.clientId) || peerRequestIds.has((body.permission as { requestId?: string } | undefined)?.requestId ?? '')) continue;
     if (r.kind === 'text' && typeof body.text === 'string') {
-      if (!body[SYSTEM_BODY_FLAG]) out.push({ role: r.role as 'user' | 'pickle', text: r.role === 'user' ? `${quoted.get(r.id) ?? ''}${saidWithAttachments(body)}` : (cardNoticeRecord(body.text) ?? withState(modelTextOf(body), body, gone)) });
+      // 때가 되어 보낸 알림은 글만 남으면 부탁의 되풀이로 읽혀, 보냈다는 사실과 시각을 싣는다.
+      if (r.role === 'pickle' && r.clientId?.startsWith('schedule-run:')) out.push({ role: 'pickle', text: `[기록] ${kstStamp(r.createdAt)}에 예약 알림을 채팅에 보냈다: 「${modelTextOf(body)}」` });
+      else if (!body[SYSTEM_BODY_FLAG]) out.push({ role: r.role as 'user' | 'pickle', text: r.role === 'user' ? `${quoted.get(r.id) ?? ''}${saidWithAttachments(body)}` : (cardNoticeRecord(body.text) ?? withState(modelTextOf(body), body, gone)) });
       else if (r.clientId?.startsWith('turn:')) out.push({ role: 'pickle', text: '[기록] 이 말에는 오류로 답하지 못했다.' });
       else if (r.clientId?.startsWith('task-failed:')) out.push({ role: 'pickle', text: `[기록] 작업이 끝나지 못했다: ${body.text}` });
     } else if (r.kind === 'choice' && typeof body.text === 'string' && Array.isArray(body.options)) {
