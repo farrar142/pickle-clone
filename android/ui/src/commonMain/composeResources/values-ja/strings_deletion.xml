@@ -1,4 +1,5 @@
 <resources>
+    <string name="deletion_row">アカウントを削除する</string>
     <string name="deletion_title">アカウント削除</string>
     <string name="deletion_erased_title">削除されるもの</string>
     <string name="deletion_erased">· 会話、カード、作業、記憶、許可ルール\n· 添付、結果ファイル、画面写真\n· 予約、自動化\n· 作業用コンピューターのファイルとログイン\n· 保存したパスワードとカード、連携したサービス\n· 連絡先、グループ、通話記録、自分の番号\n· ログイン情報、名前、生年月日、Pickle</string>

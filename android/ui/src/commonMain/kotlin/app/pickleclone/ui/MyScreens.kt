@@ -81,6 +81,7 @@ import app.pickleclone.ui.resources.devices_current
 import app.pickleclone.ui.resources.devices_error
 import app.pickleclone.ui.resources.devices_in_use
 import app.pickleclone.ui.resources.devices_last_seen
+import app.pickleclone.ui.resources.deletion_row
 import app.pickleclone.ui.resources.deletion_title
 import app.pickleclone.ui.resources.devices_sign_out
 import app.pickleclone.ui.resources.devices_sign_out_confirm
@@ -396,9 +397,12 @@ fun MyTab(
                                 )
                             }
                         }
+                        var leaving by rememberSaveable { mutableStateOf(false) }
+                        MyRow(stringResource(Res.string.sign_out)) { leaving = true }
+                        if (leaving) SignOutConfirm(onDismiss = { leaving = false }, onSignOut)
                         val deletion = LocalAccountDeletion.current
                         if (deletion != null && produceState(false, deletion) { value = deletion.enabled() }.value) {
-                            MyRow(stringResource(Res.string.deletion_title)) { page = MyPage.DeleteAccount }
+                            MyRow(stringResource(Res.string.deletion_row)) { page = MyPage.DeleteAccount }
                         }
                     }
                 }
@@ -433,6 +437,19 @@ fun MyTab(
             }
         }
     }
+}
+
+@Composable
+private fun SignOutConfirm(onDismiss: () -> Unit, onSignOut: () -> Unit) {
+    PickleConfirmDialog(
+        title = stringResource(Res.string.devices_sign_out_confirm),
+        message = stringResource(Res.string.devices_sign_out_message),
+        confirm = stringResource(Res.string.sign_out),
+        onConfirm = { onDismiss(); onSignOut() },
+        onDismiss = onDismiss,
+        dismiss = stringResource(Res.string.cancel),
+        danger = true,
+    )
 }
 
 /** 저장한 번호를 보이고 바꾸거나 지운다. */
@@ -578,15 +595,7 @@ private fun DeviceList(loadDevices: suspend () -> List<LoggedInDevice>?, onSignO
         }
     }
     if (confirming) {
-        PickleConfirmDialog(
-            title = stringResource(Res.string.devices_sign_out_confirm),
-            message = stringResource(Res.string.devices_sign_out_message),
-            confirm = stringResource(Res.string.sign_out),
-            onConfirm = { confirming = false; onSignOut() },
-            onDismiss = { confirming = false },
-            dismiss = stringResource(Res.string.cancel),
-            danger = true,
-        )
+        SignOutConfirm(onDismiss = { confirming = false }, onSignOut)
     }
 }
 

@@ -4,7 +4,9 @@ import app.pickleclone.interpreter.LocalFileKind
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
 import app.pickleclone.ui.resources.deletion_irreversible
+import app.pickleclone.ui.resources.account_sign_in_again
 import app.pickleclone.ui.resources.deletion_failed
+import app.pickleclone.ui.resources.deletion_reauth
 import app.pickleclone.ui.resources.deletion_confirm_title
 import app.pickleclone.ui.resources.deletion_confirm
 import app.pickleclone.ui.resources.Res
@@ -164,23 +166,24 @@ private fun AppController.signInActions() = SignInActions(
 private fun ProfileStep(controller: AppController, s: Screen.Profile) {
     var confirming by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
+    var reauth by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
-    ProfileScreen(s.error, s.busy, s.minAge, onDeleteAccount = if (controller.canDeleteAccount) ({ failed = false; confirming = true }) else null) { name, birth -> controller.launch { saveProfile(name, birth) } }
+    ProfileScreen(s.error, s.busy, s.minAge, onDeleteAccount = if (controller.canDeleteAccount) ({ failed = false; reauth = false; confirming = true }) else null) { name, birth -> controller.launch { saveProfile(name, birth) } }
     if (confirming) {
         PickleConfirmDialog(
             title = stringResource(Res.string.deletion_confirm_title),
-            confirm = stringResource(Res.string.deletion_confirm),
+            confirm = stringResource(if (reauth) Res.string.account_sign_in_again else Res.string.deletion_confirm),
             onConfirm = {
-                scope.launch {
+                if (reauth) controller.launch { signOut(Screen.Login(inviteToken = null)) } else scope.launch {
                     when (controller.deleteAccount(null)) {
                         DeleteOutcome.Accepted -> confirming = false
-                        DeleteOutcome.Reauth -> controller.signOut(Screen.Login(inviteToken = null))
+                        DeleteOutcome.Reauth -> reauth = true
                         else -> failed = true
                     }
                 }
             },
             onDismiss = { confirming = false },
-            message = stringResource(if (failed) Res.string.deletion_failed else Res.string.deletion_irreversible),
+            message = stringResource(if (reauth) Res.string.deletion_reauth else if (failed) Res.string.deletion_failed else Res.string.deletion_irreversible),
             danger = true,
         )
     }
