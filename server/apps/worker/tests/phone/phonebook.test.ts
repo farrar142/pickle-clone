@@ -6,7 +6,7 @@ import { openPhonebookText, postMessage, sealPhonebookText, type PhonebookNumber
 import { loadCallSettings } from '@pickle/protocol';
 import { StubVoiceGateway } from '@pickle/voice/testing';
 import { loadTaskTools, type FeatureDeps, type Features } from '@pickle/core/base/feature.js';
-import { searchPhonebook } from '@pickle/core/base/phonebook.js';
+import { mentionedIn, searchPhonebook } from '@pickle/core/base/phonebook.js';
 import { NUMBERS_CARD_TEXT, phonebookFeature } from '@pickle/core/base/phonebookFeature.js';
 import { createTurnRunner } from '@pickle/core/chat/turn.js';
 import { phoneFeature } from '@pickle/core/phone/phoneFeature.js';
@@ -81,6 +81,18 @@ it('호칭과 조사를 떼고 부분 일치로 찾는다. 「김씨」는 첫 �
   expect(find('김씨')).toEqual(['김민수']);
   expect(find('엄마')).toEqual(['이서연']);
   expect(find('철수')).toEqual([]);
+  expect(find('민수さん')).toEqual(['김민수']);
+  expect(searchPhonebook([{ id: 'j', name: 'John Smith', numbers: { region: null, items: [] }, alias: null, deviceId: null }], "Mr. Smith's")).toHaveLength(1);
+
+  // 받침 뒤의 「이」는 떼고 찾는다. 「이」까지가 이름인 사람이 있으면 그쪽이 먼저다.
+  const young = ['박서준', '박서준', '김영이', '박영수', '하이'].map((name, i) => ({ id: String(i), name, numbers: { region: null, items: [] }, alias: null, deviceId: null }));
+  const ids = (q: string) => searchPhonebook(young, q).map((p) => p.id);
+  const said = (q: string) => mentionedIn(young, q).map((p) => p.id);
+  for (const q of ['서준이한테', '서준이에게', '서준이']) expect(ids(q)).toEqual(['0', '1']);
+  expect(ids('영이한테')).toEqual(['2']);
+  expect(ids('하이한테')).toEqual(['4']);
+  expect(said('서준이한테 전화해 줘')).toEqual(['0', '1']);
+  expect(said('영이한테 전화해 줘')).toEqual(['2']);
 });
 
 describe('채팅', () => {
@@ -196,6 +208,17 @@ it('번호 카드는 이번에 말한 이름만 받고, 전화를 부탁한 말�
   expect(await phones(userId)).toEqual([]);
   expect(await lastText(userId)).toBe('연락처에 「정민수」가 2명이에요(끝 2222, 4444). 어느 분에게 걸까요?');
 
+  // 부탁을 돌려보낼 때도 규칙 문장은 주지 않는다.
+  expect(prompts()).not.toContain('번호 카드를 올리지 않는다');
+
+  // 「서준이」도 같은 이름이면 바로 되묻는다.
+  const seojun = await entry(userId, '박서준', namesake('010-5555-6666'));
+  await entry(userId, '박서준', namesake('010-7777-8888'));
+  await say(userId, '서준이한테 전화해서 내일 영업하는지 물어봐 줘', call('find_phonebook', { name: '서준이한테' }), call('phone_call', { kind: 'ask', contact: '서준', purpose: '영업하는지 묻기', phonebookId: seojun }), textReply(''));
+  expect(prompts()).toContain('말한 이름은 아래 2명이다');
+  expect(await lastText(userId)).toBe('연락처에 「박서준」가 2명이에요(끝 6666, 8888). 어느 분에게 걸까요?');
+  expect(await phones(userId)).toEqual([]);
+
   // 끝 네 자리로 고르면 건다.
   await say(userId, '끝 2222 정민수한테 전화해 줘', call('phone_call', { kind: 'ask', contact: '정민수', purpose: '영업하는지 묻기', phonebookId: first }));
   expect((await phones(userId)).map((p) => p.phonebookEntryId)).toEqual([first]);
@@ -203,6 +226,28 @@ it('번호 카드는 이번에 말한 이름만 받고, 전화를 부탁한 말�
   // 별명으로 말하면 그 사람만 남는다.
   await say(userId, '엄마 번호 알려 줘', call('show_phone_number', { ids: [minsu, winter] }));
   expect((await shown()).filter((ids) => ids?.includes(winter))).toEqual([[winter]]);
+});
+
+it('영어·일본어 부탁도 번호 카드와 전화 카드가 올라간다', async () => {
+  const userId = await newUser();
+  const minsu = await entry(userId, '김민수', [MOBILE]);
+  const tanaka = await entry(userId, '田中太郎', [WORK]);
+  const smith = await entry(userId, 'John Smith', [{ number: '010-1111-2222', label: 'mobile' }]);
+  const office = await entry(userId, 'John Smith', [{ number: '02-333-4444', label: 'work' }]);
+  const shown = async () => (await e.t.db.select({ state: cards.state }).from(cards).where(eq(cards.userId, userId))).flatMap((c) => (c.state as { entryIds?: string[] }).entryIds ?? []);
+
+  // 번호 알려 줘: 저장한 글자와 다르게 불러도 카드를 올린다.
+  await say(userId, "What's Minsu's number?", call('show_phone_number', { ids: [minsu] }));
+  await say(userId, '田中さんの番号を教えて', call('show_phone_number', { ids: [tanaka] }));
+  expect((await shown()).sort()).toEqual([minsu, tanaka].sort());
+
+  // 전화해서 물어봐 줘: 번호 종류를 말했으면 같은 이름을 되묻지 않는다.
+  const ask = (contact: string, id: string) => call('phone_call', { kind: 'ask', contact, purpose: '영업하는지 묻기', phonebookId: id });
+  await say(userId, "Call John Smith's office and ask if they are open", ask('John Smith', office));
+  await say(userId, '田中太郎に電話して営業しているか聞いて', ask('田中太郎', tanaka));
+  expect((await phones(userId)).map((p) => p.phonebookEntryId).sort()).toEqual([office, tanaka].sort());
+  await say(userId, 'Call John Smith and ask if they are open', ask('John Smith', smith), textReply(''));
+  expect(await phones(userId)).toHaveLength(2);
 });
 
 it('+82 로 적힌 유선 번호도 웹보다 연락처에서 먼저 찾는다', async () => {

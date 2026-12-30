@@ -28,12 +28,30 @@ const PARTICLE = /(?:한테서|에게서|한테|에게|께서|께|이랑|랑|하
 const HONORIFIC = /(?:선생님|선생|과장님|과장|부장님|부장|차장님|차장|대리님|대리|팀장님|팀장|실장님|실장|사장님|사장|대[표]님|대[표]|이사님|이사|원장님|원장|교수님|교수|기사님|기사|사원|주임님|주임|님|씨|쌤|양|군)$/;
 
 const tight = (s: string) => s.replace(/\s/g, '').toLowerCase();
+/** 영어·일본어로 부를 때 붙는 호칭. */
+const FOREIGN_TITLE = /^\s*(?:mr|mrs|ms|dr)\.?\s+|['’]s\s*$|(?:さん|さま|様|くん|ちゃん)\s*$/gi;
+
+/** 한국어로 한 말인가. 말을 한국어 낱말로 판정하는 곳은 아니면 막지 않고 모델의 판단에 맡긴다. 영어 문장에 한글 이름만 있거나 가나가 있으면 아니다. */
+export function isKorean(said: string): boolean {
+  if (/[\p{Script=Hiragana}\p{Script=Katakana}]/u.test(said)) return false;
+  const hangul = said.match(/\p{Script=Hangul}+/gu)?.length ?? 0;
+  return hangul > 0 && hangul >= (said.match(/\p{Script=Latin}+/gu)?.length ?? 0);
+}
+
+/** 받침 있는 이름에 붙여 부르는 「이」를 뗀다(「서준이」 → 「서준」). 남는 것이 한 글자면 두고, 「이」까지가 이름일 수 있어 그대로 찾아 없을 때만 쓴다. */
+function withoutNameI(s: string): string {
+  const chars = [...s];
+  if (chars.length < 3 || chars.at(-1) !== '이') return s;
+  const code = chars.at(-2)!.codePointAt(0)! - 0xac00;
+  return code >= 0 && code <= 11171 && code % 28 !== 0 ? chars.slice(0, -1).join('') : s;
+}
 
 /** 호칭과 조사를 뗀 이름으로 찾는다. 앞의 모양부터 보고 처음 맞은 것을 쓴다. 한 글자(「김씨」)는 첫 글자다. */
 export function searchPhonebook(people: readonly PhonebookPerson[], query: string): PhonebookPerson[] {
-  const raw = tight(query);
+  const raw = tight(query.replace(FOREIGN_TITLE, ''));
   const bare = raw.replace(PARTICLE, '');
-  const candidates = [raw, bare, raw.replace(HONORIFIC, ''), bare.replace(HONORIFIC, '')];
+  const said = [raw, bare, raw.replace(HONORIFIC, ''), bare.replace(HONORIFIC, '')];
+  const candidates = [...said, ...said.map(withoutNameI)];
   for (const c of new Set(candidates.filter(Boolean))) {
     const match = (name: string) => ([...c].length === 1 ? tight(name).startsWith(c) : tight(name).includes(c));
     const found = people.filter((p) => match(p.name) || (p.alias !== null && match(p.alias)));
@@ -58,6 +76,9 @@ export function mentionedIn(people: readonly PhonebookPerson[], said: string): P
       if (bare !== form && [...bare].length === 1 && !/[양군]$/.test(form)) surnames.add(bare);
     }
   }
+  for (const c of [...parts]) {
+    if (!people.some((p) => tight(p.name).includes(c) || (p.alias !== null && tight(p.alias).includes(c)))) parts.add(withoutNameI(c));
+  }
   const all = tight(said);
   const named = (name: string) => {
     const n = tight(name);
@@ -67,7 +88,11 @@ export function mentionedIn(people: readonly PhonebookPerson[], said: string): P
 }
 
 const last4 = (number: string) => number.replace(/\D/g, '').slice(-4);
-const LABEL_WORDS: Record<PhonebookNumber['label'], RegExp> = { mobile: /휴대\s*(?:전화|폰)|핸드폰/, work: /회사|직장/, home: /집/ };
+const LABEL_WORDS: Record<PhonebookNumber['label'], RegExp> = {
+  mobile: /휴대\s*(?:전화|폰)|핸드폰|\b(?:mobile|cell(?:\s*phone)?)\b|携帯|ケータイ|スマホ/i,
+  work: /회사|직장|\b(?:work|office)\b|会社|職場|勤務先/i,
+  home: /집|\bhome\b|自宅/i,
+};
 
 /**
  * [picked] 를 이름으로 불렀는데 같은 이름이 둘 이상이고, 끝 네 자리나 그 사람에게만 있는 번호 종류로도 가리지 않았으면 그 같은 이름들.
