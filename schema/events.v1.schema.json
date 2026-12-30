@@ -17,6 +17,12 @@
         "role": { "enum": ["user", "pickle"] },
         "kind": { "enum": ["text", "card", "file", "choice"] },
         "body": { "type": "object" },
+        "replyTo": {
+          "type": "object",
+          "required": ["messageId", "text"],
+          "additionalProperties": false,
+          "properties": { "messageId": { "$ref": "#/$defs/uuid" }, "seq": { "type": "integer", "minimum": 1 }, "text": { "type": "string" }, "deleted": { "type": "boolean" } }
+        },
         "createdAt": { "$ref": "#/$defs/time" }
       }
     },
@@ -228,6 +234,13 @@
         {
           "required": ["id"],
           "properties": {
+            "type": { "const": "messages.rewound" },
+            "payload": { "type": "object", "required": ["fromSeq"], "additionalProperties": false, "properties": { "fromSeq": { "type": "integer", "minimum": 1 } } }
+          }
+        },
+        {
+          "required": ["id"],
+          "properties": {
             "type": { "const": "contacts.changed" },
             "payload": { "type": "object", "additionalProperties": false }
           }
@@ -317,6 +330,7 @@
               "properties": {
                 "clientId": { "type": "string", "minLength": 1 },
                 "text": { "type": "string" },
+                "replyTo": { "$ref": "#/$defs/uuid" },
                 "attachments": { "type": "array", "items": { "$ref": "#/$defs/uuid" }, "uniqueItems": true },
                 "dictated": {
                   "type": "array",

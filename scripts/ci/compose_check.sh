@@ -7,7 +7,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
-# 1) .env.example 키 == 첫 조각 명세 §11 + 둘째 조각 명세 §13·넷째 조각 명세 §11·여섯째 조각 명세 §14·일곱째 조각 명세 §16·여덟째 조각 명세 §17·아홉째 조각 명세 §5·§7·열째 조각 명세 §12·열한째 조각 명세 §16·열넷째 조각 명세 §15·열다섯째 조각 명세 §3.2·§6·열여섯째 조각 명세 §10 ·열일곱째 조각 명세 §9 + 작업 엔진 설계의 키 목록
+# 1) .env.example 키 == 첫 조각 명세 §11 + 둘째 조각 명세 §13·넷째 조각 명세 §11·여섯째 조각 명세 §14·일곱째 조각 명세 §16·여덟째 조각 명세 §17·아홉째 조각 명세 §5·§7·열째 조각 명세 §12·열한째 조각 명세 §16·열넷째 조각 명세 §15·열다섯째 조각 명세 §3.2·§6·열여섯째 조각 명세 §10 ·열일곱째 조각 명세 §9·열여덟째 조각 명세 §4·§9 + 작업 엔진 설계의 키 목록
 keys_in() { # keys_in <명세> <제목 정규식> <몇 번째 ``` 에서 멈추나>
   awk -v head="$2" -v end="$3" '$0 ~ head {f=1} f&&/^```$/{n++; if(n==end) exit} f&&/^[A-Z][A-Z0-9_]*=/{sub(/=.*/,""); print}' "$1"
 }
@@ -37,7 +37,10 @@ sixteenth_keys="$(grep -oE '\b(FEEDBACK|ACCOUNT_DELETION)_[A-Z_]+' docs/spec/16-
 [ -n "$sixteenth_keys" ] || { echo "명세에서 키 목록을 못 읽었다" >&2; exit 1; }
 seventeenth_keys="$(grep -oE '\bSMS_[A-Z_]+' docs/spec/17-phone-identity.md | sort -u)"
 [ -n "$seventeenth_keys" ] || { echo "명세에서 키 목록을 못 읽었다" >&2; exit 1; }
-spec_keys="$(printf '%s\n' "$first_keys" "$second_keys" "$fourth_keys" "$sixth_keys" "$seventh_keys" "$eighth_keys" "$ninth_keys" "$tenth_keys" "$eleventh_keys" "$thirteenth_keys" "$fourteenth_keys" "$fifteenth_keys" "$sixteenth_keys" "$seventeenth_keys" | sort -u)"
+# 열여덟째 조각의 그림·읽기 제공자와 MCP 키.
+eighteenth_keys="$(grep -oE '\b(IMAGE_(PROVIDER|API_KEY)|MEDIA_READER_(PROVIDER|API_KEY)|MCP_(SERVERS_FILE|ALLOW_HOSTS))' docs/spec/18-remaining.md | sort -u)"
+[ -n "$eighteenth_keys" ] || { echo "명세에서 키 목록을 못 읽었다" >&2; exit 1; }
+spec_keys="$(printf '%s\n' "$first_keys" "$second_keys" "$fourth_keys" "$sixth_keys" "$seventh_keys" "$eighth_keys" "$ninth_keys" "$tenth_keys" "$eleventh_keys" "$thirteenth_keys" "$fourteenth_keys" "$fifteenth_keys" "$sixteenth_keys" "$seventeenth_keys" "$eighteenth_keys" | sort -u)"
 env_keys="$(sed -n 's/^\([A-Z][A-Z0-9_]*\)=.*/\1/p' .env.example | sort)"
 [ -n "$spec_keys" ] || { echo "명세에서 키 목록을 못 읽었다" >&2; exit 1; }
 if [ "$spec_keys" != "$env_keys" ]; then
@@ -67,6 +70,8 @@ fi
 ! grep -q 'IOS_DEV_APP_SCHEME' docker-compose.prod.yml docker-compose.live.yml docker-compose.voice.yml || { echo "✗ 운영 compose 에 IOS_DEV_APP_SCHEME 이 있다" >&2; exit 1; }
 
 # 2) compose config(더미 값으로 보간). .env 는 임시 폴더에 만든다.
+# 파일 경로 키는 더미로 채우면 이름 붙은 볼륨이 된다.
+export MCP_SERVERS_FILE=/dev/null
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 sed -E 's/^([A-Z][A-Z0-9_]*)=$/\1=dummy/' .env.example | grep -E '^[A-Z]' >"$tmp/.env"

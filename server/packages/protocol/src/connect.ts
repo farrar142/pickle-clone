@@ -1,3 +1,4 @@
+import type { PeerShare } from './remaining.js';
 import type { AppPlatform } from './auth.js';
 // 메일·일정 연결의 설정·API·카드 상태(명세 06).
 
@@ -89,6 +90,7 @@ export interface WireConnection {
   granted: { mail: boolean; calendar: boolean };
   /** 첫 읽기 진행. 없으면 null. */
   sync: { status: string; done: number; total: number } | null;
+  peerShare?: PeerShare;
 }
 
 /** `GET /v1/connections`. 연결 기능이 꺼져 있으면 둘 다 빈 배열이다. */

@@ -3,7 +3,7 @@ import type { ModelMessage } from 'ai';
 import { contactRefusals } from '@pickle/core/base/contactGate.js';
 import { historyMarks, joinMarks, NO_MARKS, readNow, type Marks } from '@pickle/core/base/marks.js';
 import { phonebookFeature } from '@pickle/core/base/phonebookFeature.js';
-import { eq } from 'drizzle-orm';
+import { eq, and } from 'drizzle-orm';
 import type { Redis } from 'ioredis';
 import {
   OPEN_SCREEN,
@@ -34,7 +34,7 @@ import {
   NO_OPEN_CARD_NOTE,
 } from '@pickle/agent';
 import { hasOpenPhoneCard } from '@pickle/events';
-import { messages, users, type Db } from '@pickle/db';
+import { messages, users, type Db, notRewound } from '@pickle/db';
 import { languageOf, loadCallSettings, loadConnectSettings, maskCardNumbers } from '@pickle/protocol';
 import { DEFAULT_PREFIX, type Queues } from '@pickle/queues';
 import { confirmedAppointments } from '@pickle/core/base/appointments.js';
@@ -270,7 +270,7 @@ export function createCallTurn(deps: CallTurnDeps): CallTurn {
       const blocked = contactRefusals(wanted, text, Object.hasOwn(tools, PHONE_CALL_TOOL));
       const toTask = blocked.length > 0 ? [] : wanted;
       if (toTask.length > 0) {
-        const [m] = await db.select({ seq: messages.seq }).from(messages).where(eq(messages.id, messageId)).limit(1);
+        const [m] = await db.select({ seq: messages.seq }).from(messages).where(and(eq(messages.id, messageId), notRewound)).limit(1);
         await handOff({ db, redis }, deps.queues.computerQueue, router, {
           userId,
           messageId,

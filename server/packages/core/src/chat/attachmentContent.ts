@@ -3,7 +3,7 @@
 import { and, desc, eq, inArray, isNotNull, isNull } from 'drizzle-orm';
 import type { ModelMessage, ToolSet } from 'ai';
 import { attachmentToolSet, FIND_ATTACHMENTS, isAttachmentToolName, material, OPEN_ATTACHMENT, parseFindAttachments, parseOpenAttachment, type AgentCall, type ModelRouter, type OpenAttachmentInput } from '@pickle/agent';
-import { artifacts, messages, type Db } from '@pickle/db';
+import { artifacts, messages, type Db, notRewound } from '@pickle/db';
 import { saidText } from '@pickle/protocol';
 import type { ObjectStore } from '@pickle/storage';
 import { FileFaultError, type ExtractFile, type FileExtractor, type FileFault, type FileProbe } from '../base/fileExtractor.js';
@@ -291,12 +291,12 @@ async function find(db: Db, userId: string, input: unknown): Promise<string> {
   const rows = await db
     .select({ id: artifacts.id, name: artifacts.name, mime: artifacts.mime, at: artifacts.createdAt, messageId: artifacts.messageId, body: messages.body })
     .from(artifacts)
-    .innerJoin(messages, eq(messages.id, artifacts.messageId))
+    .innerJoin(messages, and(eq(messages.id, artifacts.messageId), notRewound))
     .where(and(eq(artifacts.userId, userId), isNotNull(artifacts.clientId), isNull(artifacts.deletedAt)))
     .orderBy(desc(artifacts.createdAt))
     .limit(SEARCHED);
   const replyIds = rows.map((r) => `turn:${r.messageId}`);
-  const replies = replyIds.length > 0 ? await db.select({ clientId: messages.clientId, body: messages.body }).from(messages).where(and(eq(messages.userId, userId), inArray(messages.clientId, replyIds))) : [];
+  const replies = replyIds.length > 0 ? await db.select({ clientId: messages.clientId, body: messages.body }).from(messages).where(and(notRewound, eq(messages.userId, userId), inArray(messages.clientId, replyIds))) : [];
   const answered = new Map(replies.map((r) => [r.clientId!.slice('turn:'.length), saidText(r.body)]));
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
   const kindOf = (mime: string) => (mime.startsWith('image/') ? 'image' : mime.startsWith('video/') ? 'video' : 'file');

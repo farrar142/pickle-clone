@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { and, asc, eq, isNull, sql } from 'drizzle-orm';
 import type { Redis } from 'ioredis';
-import { appendEvent, cards, messages, type Db, type DbExecutor } from '@pickle/db';
+import { appendEvent, cards, messages, type Db, type DbExecutor, notRewound } from '@pickle/db';
 import { PERMISSION_CARD_REF, TAKEOVER_CARD_REF, TASK_CARD_REF, VAULT_CARD_REF, localizeDeep, localizeOp, type Locale, type PatchOp } from '@pickle/protocol';
 import { publishEnvelope, type Envelope } from './bus.js';
 import { userLocale } from './locale.js';
@@ -183,7 +183,7 @@ export async function getOpenCards(db: Db, userId: string): Promise<CardSnapshot
   const rows = await db
     .select({ cardId: cards.id, bundleRef: cards.bundleRef, state: cards.state, locale: cards.locale, eventSeq: cards.eventSeq })
     .from(cards)
-    .innerJoin(messages, eq(messages.id, cards.messageId))
+    .innerJoin(messages, and(eq(messages.id, cards.messageId), notRewound))
     .where(and(eq(cards.userId, userId), sql`${cards.state}->>'status' = 'open'`))
     .orderBy(asc(messages.seq));
   return rows.map(shownCard);

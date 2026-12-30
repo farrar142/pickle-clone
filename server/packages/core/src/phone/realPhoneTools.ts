@@ -1,7 +1,7 @@
 // 실제 전화의 채팅 도구와 번호 찾기 작업(명세 14 §6.1~§6.4).
 import type { ModelMessage } from 'ai';
 import { and, desc, eq, gte, inArray, isNull, sql } from 'drizzle-orm';
-import { contacts, messages, phoneCalls, tasks, users } from '@pickle/db';
+import { contacts, messages, phoneCalls, tasks, users, notRewound } from '@pickle/db';
 import {
   foreignAnswer,
   logErrorKind,
@@ -414,7 +414,7 @@ async function bookingName(deps: FeatureDeps, userId: string, label: string, ter
   const rows = await deps.db
     .select({ role: messages.role, body: messages.body })
     .from(messages)
-    .where(and(eq(messages.userId, userId), eq(messages.kind, 'text')))
+    .where(and(notRewound, eq(messages.userId, userId), eq(messages.kind, 'text')))
     .orderBy(desc(messages.seq))
     .limit(50);
   for (const r of terms.name ? rows : []) {
@@ -530,7 +530,7 @@ export function realPhoneTools(opts: CallFeatureOptions) {
     const rows = await deps.db
       .select({ body: messages.body, clientId: messages.clientId })
       .from(messages)
-      .where(and(eq(messages.userId, userId), eq(messages.role, 'user'), eq(messages.kind, 'text'), gte(messages.createdAt, new Date(deps.now().getTime() - RECENT_MS))))
+      .where(and(notRewound, eq(messages.userId, userId), eq(messages.role, 'user'), eq(messages.kind, 'text'), gte(messages.createdAt, new Date(deps.now().getTime() - RECENT_MS))))
       .orderBy(desc(messages.seq))
       .limit(200);
     return rows.some((r) => !/^(call|perm|choice):/.test(r.clientId ?? '') && phoneNumbersIn(quotableText(r.body)).includes(number));

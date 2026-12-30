@@ -29,6 +29,8 @@ export interface NewMessage {
   tainted?: boolean;
   /** 실린 바깥 글을 읽은 때(ms, 명세 08 §10). 없으면 지금. */
   outsideAt?: number | SQL<number> | null;
+  /** 답장한 말(명세 18 §5). 같은 사용자의 말인지는 부르는 쪽이 본다. */
+  replyTo?: string;
 }
 
 export interface PostedMessage {
@@ -51,10 +53,11 @@ export async function postMessageTx(tx: DbExecutor, m: NewMessage): Promise<Stag
     const body = m.role === 'user' ? m.body : localizeDeep(await userLocale(t, m.userId), m.body);
     const [row] = await t
       .insert(messages)
-      .values({ userId: m.userId, clientId: m.clientId ?? null, role: m.role, kind: m.kind, body, tainted: m.tainted ?? false, outsideAt: m.tainted || (m.body as { external?: unknown }).external ? (m.outsideAt ?? nextOutsideSql) : null })
+      .values({ userId: m.userId, clientId: m.clientId ?? null, role: m.role, kind: m.kind, body, replyTo: m.replyTo ?? null, tainted: m.tainted ?? false, outsideAt: m.tainted || (m.body as { external?: unknown }).external ? (m.outsideAt ?? nextOutsideSql) : null })
       .onConflictDoNothing({ target: [messages.userId, messages.clientId] })
       .returning();
     if (!row) {
+      // rewound-ok: 멱등 키 찾기: 되돌린 말도 같은 말이다
       const [existing] = await t.select().from(messages).where(and(eq(messages.userId, m.userId), eq(messages.clientId, m.clientId!))).limit(1);
       return { message: toWireMessage(existing!), created: false, env: null };
     }

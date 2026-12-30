@@ -73,7 +73,7 @@ const groups = [
 const dir = mkdtempSync(join(tmpdir(), 'model-env-'));
 process.on('exit', () => rmSync(dir, { recursive: true, force: true }));
 // 값은 모두 가짜다. 뽑은 이름마다 표지를 넣어, `environment` 로 한쪽만 덮으면 드러나게 한다.
-const dotenv = new Map([...read('.env.example').matchAll(/^([A-Z][A-Z0-9_]*)=(.*)$/gm)].map((m) => [m[1], m[2] || (/^(LIVEKIT_(BIND|UDP|TCP|NODE)_|PHONE_SIP_RTP_)/.test(m[1]) ? '' : 'dummy')]));
+const dotenv = new Map([...read('.env.example').matchAll(/^([A-Z][A-Z0-9_]*)=(.*)$/gm)].map((m) => [m[1], m[2] || (/^(LIVEKIT_(BIND|UDP|TCP|NODE)_|PHONE_SIP_RTP_|MCP_SERVERS_FILE$)/.test(m[1]) ? '' : 'dummy')]));
 for (const name of [...names, ...connectNames]) dotenv.set(name, `marker-${name}`);
 /** 스테이징은 연결 값을 `.env` 에 두지 않고 compose 의 기본값(가짜 구글·IMAP)으로 돈다. 표지를 두면 기본값을 빠뜨린 서비스가 가려진다. */
 const writeDotenv = (omitted) => writeFileSync(join(dir, '.env'), [...dotenv].filter(([k]) => !omitted.includes(k)).map(([k, v]) => `${k}=${v}\n`).join(''));

@@ -1,6 +1,6 @@
 import { and, asc, desc, eq, gt, inArray, isNotNull, lt, lte, type SQL } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
-import { artifacts, messages, users } from '@pickle/db';
+import { artifacts, messages, users, notRewound } from '@pickle/db';
 import { getCardSnapshot, getCardSnapshots, getOpenCards, toWireMessage } from '@pickle/events';
 import { AROUND_EACH, bundleEtag, findBundle, localeOf, localizeBundle, type MessageWindowResponse } from '@pickle/protocol';
 import type { AppContext } from '../app.js';
@@ -57,7 +57,7 @@ export function registerMessageRoutes(app: FastifyInstance, ctx: AppContext): vo
     // 순서를 바꾸면 목록에도 재생에도 없는 메시지가 생긴다.
     const [u] = await db.select({ last: users.lastEventSeq }).from(users).where(eq(users.id, userId)).limit(1);
     const read = (range: SQL | undefined, order: SQL, n: number) =>
-      db.select().from(messages).where(and(eq(messages.userId, userId), range)).orderBy(order).limit(n);
+      db.select().from(messages).where(and(notRewound, eq(messages.userId, userId), range)).orderBy(order).limit(n);
     const tail = () => ({ lastEventId: u?.last ?? 0, serverTime: new Date(now()).toISOString() });
     const size = Math.min(limit, MAX_LIMIT);
 

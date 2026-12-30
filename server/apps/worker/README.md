@@ -29,4 +29,6 @@
 flowchart TD
   root --> account --> watch --> run --> chat --> phone --> peer --> automation
   automation --> schedule --> connect --> pc --> computer --> purchase --> task --> base --> notify
+  task --> media --> base
+  task --> mcp --> base
 ```
