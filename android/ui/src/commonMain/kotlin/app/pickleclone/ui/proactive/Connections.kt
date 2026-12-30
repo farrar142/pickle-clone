@@ -113,7 +113,7 @@ private fun consentPage(provider: String, connectionId: String? = null, account:
  * 서버의 연결 기능이 꺼져 있으면 아무것도 그리지 않는다.
  */
 @Composable
-fun ConnectSection(vault: Vault, naverReady: Boolean = NAVER_CONNECT_READY, onOpen: (String?) -> Unit) {
+fun ConnectSection(vault: Vault, naverReady: Boolean = NAVER_CONNECT_READY, otherConnected: Boolean = false, onOpen: (String?) -> Unit) {
     val server = LocalProactive.current.server ?: return
     var attempt by remember { mutableIntStateOf(0) }
     var data by remember { mutableStateOf<Connections?>(null) }
@@ -153,7 +153,7 @@ fun ConnectSection(vault: Vault, naverReady: Boolean = NAVER_CONNECT_READY, onOp
                 )
             }
         }
-        if (shown.connections.isEmpty()) Text(stringResource(Res.string.connections_empty), side, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (shown.connections.isEmpty() && !otherConnected) Text(stringResource(Res.string.connections_empty), side, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         for (connection in shown.connections) {
             ConnectionRow(server, connection, naverReady, onReconnect = { onOpen(consentPage(connection.provider, connection.id, connection.accountEmail)) }) { attempt++ }
         }

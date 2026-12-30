@@ -9,4 +9,5 @@
     <string name="voice_preview_play">Play %1$s</string>
     <string name="voice_preview_failed">Couldn’t play the sample</string>
     <string name="voice_preview_korean">This is a Korean voice, so the sample is in Korean</string>
+    <string name="voice_preview_stop">Stop %1$s preview</string>
 </resources>

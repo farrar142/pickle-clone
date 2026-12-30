@@ -7,4 +7,5 @@
     <string name="rewind_failed">削除できませんでした</string>
     <string name="reply_deleted">削除されたメッセージ</string>
     <string name="reply_cancel">返信をキャンセル</string>
+    <string name="rewind_unfinished_message">作業が終わるか止まった後で、もう一度消せます</string>
 </resources>

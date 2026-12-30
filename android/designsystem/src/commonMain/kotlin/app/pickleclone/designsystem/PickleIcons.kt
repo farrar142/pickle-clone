@@ -1,5 +1,6 @@
 package app.pickleclone.designsystem
 
+import app.pickleclone.designsystem.resources.ic_stop
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.ReadOnlyComposable
@@ -73,6 +74,7 @@ object PickleIcons {
     val CallEnd = Res.drawable.ic_call_end
     val MicOff = Res.drawable.ic_mic_off
     val Speaker = Res.drawable.ic_speaker
+    val Stop = Res.drawable.ic_stop
 }
 
 /** 작업 단계. 서버 이벤트의 status 값과 같은 이름. */

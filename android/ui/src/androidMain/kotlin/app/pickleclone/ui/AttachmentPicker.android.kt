@@ -236,16 +236,16 @@ private fun thumbnailOf(bitmap: Bitmap): ByteArray? {
 actual fun rememberAttachmentOpener(library: AttachmentLibrary): (MessageAttachment) -> Unit {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val noApp = rememberNoAppDialog()
     return remember(library, context) {
         { file ->
             scope.launch {
                 val target = withContext(Dispatchers.IO) { shareFile(context, file.name) }
                 val result = library.download(file.artifactId, target.absolutePath)
-                val opened = result is ApiResult.Ok && runCatching {
-                    val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", target)
-                    context.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri, file.mime).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK))
-                }.isSuccess
-                if (!opened) {
+                val received = Received(target, file.name, file.mime)
+                val opened = if (result is ApiResult.Ok) runCatching { received.open(context) }.getOrNull() else null
+                if (opened == false) noApp(received)
+                if (opened == null) {
                     val gone = (result as? ApiResult.Failure)?.status == 410
                     Toast.makeText(context, getString(if (gone) Res.string.attach_deleted_notice else Res.string.attach_open_failed), Toast.LENGTH_SHORT).show()
                 }

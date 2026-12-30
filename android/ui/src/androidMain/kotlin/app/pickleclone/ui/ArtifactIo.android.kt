@@ -84,6 +84,7 @@ actual fun rememberArchiveActions(archive: ArchiveEngine): ArchiveActions {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val openLink = rememberOpenLink()
+    val noApp = rememberNoAppDialog()
     var saving by remember { mutableStateOf<Artifact?>(null) }
     var awaitingPermission by remember { mutableStateOf<Artifact?>(null) }
     val toast: suspend (StringResource) -> Unit = { Toast.makeText(context, getString(it), Toast.LENGTH_SHORT).show() }
@@ -144,11 +145,9 @@ actual fun rememberArchiveActions(archive: ArchiveEngine): ArchiveActions {
             onOpenOutside = { a ->
                 scope.launch {
                     val file = withContext(Dispatchers.IO) { shareFile(context, a.name) }
-                    val uri = exported(a, file)
-                    val opened = uri != null && runCatching {
-                        context.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri, a.mime).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK))
-                    }.isSuccess
-                    if (!opened) toast(Res.string.artifact_failed)
+                    val received = Received(file, a.name, a.mime)
+                    val opened = exported(a, file)?.let { runCatching { received.open(context) }.getOrNull() }
+                    if (opened == null) toast(Res.string.artifact_failed) else if (!opened) noApp(received)
                 }
             },
             onCopy = { a ->

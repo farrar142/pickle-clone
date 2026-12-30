@@ -104,11 +104,11 @@ fun KeySetupScreen(vault: Vault, onSignInAgain: () -> Unit) {
         if (vault.takeReceiveResume()) receiving = true else if (replacing) create() else read()
     }
     if (receiving) {
-        KeyReceiveScreen(vault, onClose = vault::closeSetup, onSignInAgain = onSignInAgain)
+        KeyReceiveScreen(vault, onClose = vault::dismissSetup, onSignInAgain = onSignInAgain)
         return
     }
     // 만드는 중에 나가면 결과를 모른 채 끊긴다.
-    BackHandler { if (state != SetupState.Creating) vault.closeSetup() }
+    BackHandler { if (state != SetupState.Creating) vault.dismissSetup() }
     SecureScreen()
 
     KeySetupContent(
@@ -117,7 +117,7 @@ fun KeySetupScreen(vault: Vault, onSignInAgain: () -> Unit) {
         onCreate = { scope.launch { create() } },
         onRead = { scope.launch { read() } },
         onReplace = { confirming = true },
-        onClose = vault::closeSetup,
+        onClose = vault::dismissSetup,
         onReceive = { receiving = true },
     )
 

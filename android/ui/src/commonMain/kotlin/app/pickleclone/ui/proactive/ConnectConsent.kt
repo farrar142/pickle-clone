@@ -92,13 +92,13 @@ internal fun ConnectConsent(vault: Vault, request: ConnectRequest, onStarted: ()
     var error by remember { mutableStateOf<StringResource?>(null) }
 
     fun failed(e: VaultError) {
-        if (e == VaultError.NoKey) vault.openSetup() else error = if (e == VaultError.Network) Res.string.connect_failed_network else Res.string.connect_failed
+        if (e == VaultError.NoKey) vault.openSetup(forConnect = true) else error = if (e == VaultError.Network) Res.string.connect_failed_network else Res.string.connect_failed
     }
 
     suspend fun start() {
         when (val status = vault.status()) {
             is VaultResult.Failed -> return failed(status.error)
-            is VaultResult.Ok -> if (status.value.key != KeyState.Ready) return vault.openSetup()
+            is VaultResult.Ok -> if (status.value.key != KeyState.Ready) return vault.openSetup(forConnect = true)
         }
         vault.keepAccess()?.let { return failed(it) }
         when (val r = server.connect.start(request)) {
@@ -108,7 +108,7 @@ internal fun ConnectConsent(vault: Vault, request: ConnectRequest, onStarted: ()
             }
             is ConnectStart.Failed -> when (r.code) {
                 "access_off" -> accessOff = true
-                "key_required" -> vault.openSetup()
+                "key_required" -> vault.openSetup(forConnect = true)
                 null -> error = Res.string.connect_failed_network
                 else -> error = Res.string.connect_failed
             }

@@ -84,6 +84,7 @@ fun ConnectedApps(vault: Vault, editing: String?, onEdit: (String?) -> Unit) {
         val status = vault.status()
         if (status is VaultResult.Ok && status.value.key != KeyState.Ready) vault.openSetup()
     }
+    var mcpConnected by remember { mutableStateOf(false) }
     SecureScreen()
     val ready = LocalProactive.current.ready
     if (ready.connections && editing?.startsWith(CONNECT_PAGE) == true) return ConnectPage(vault, editing, onEdit)
@@ -100,8 +101,8 @@ fun ConnectedApps(vault: Vault, editing: String?, onEdit: (String?) -> Unit) {
                 } else {
                     // 빈 상태 글도 목록 안에 둔다: 목록에 덮인 요소는 화면 읽기의 트리에서 빠진다.
                     LazyColumn(Modifier.fillMaxSize()) {
-                        if (ready.connections) item { ConnectSection(vault, onOpen = onEdit) }
-                        item { McpSection(vault) }
+                        if (ready.connections) item { ConnectSection(vault, otherConnected = mcpConnected, onOpen = onEdit) }
+                        item { McpSection(vault) { mcpConnected = it } }
                         if (ready.connections) item { PhoneCalendarSection() }
                         item { SectionTitle(stringResource(Res.string.vault_apps_logins)) }
                         if (s.value.isEmpty()) item {

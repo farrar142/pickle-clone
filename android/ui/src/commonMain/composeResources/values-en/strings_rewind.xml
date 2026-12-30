@@ -7,4 +7,5 @@
     <string name="rewind_failed">Couldn’t delete</string>
     <string name="reply_deleted">Deleted message</string>
     <string name="reply_cancel">Cancel reply</string>
+    <string name="rewind_unfinished_message">You can delete again after the task finishes or stops</string>
 </resources>

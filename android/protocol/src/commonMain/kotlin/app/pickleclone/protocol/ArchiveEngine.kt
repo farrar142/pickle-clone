@@ -48,6 +48,9 @@ sealed interface ViewerState {
     /** `html` 은 서버가 정화한 문서. `artifact` 는 저장·공유에 쓰는 메타. */
     data class Ready(override val artifactId: String, val artifact: Artifact, val html: String) : ViewerState
 
+    /** 글이 아닌 파일이라 시트가 펴 보이지 않는다. 화면이 보관함과 같게 연다. */
+    data class Outside(override val artifactId: String, val artifact: Artifact) : ViewerState
+
     /** `name` 은 실패했어도 머리에 보일 파일 이름(목록 메타나 카드가 알려 준 것). `offline` 은 네트워크가 안 닿아서다. */
     data class Failed(override val artifactId: String, val notFound: Boolean, val name: String? = null, val offline: Boolean = false) : ViewerState
 }
@@ -106,7 +109,7 @@ class ArchiveEngine(
         }
     }
 
-    /** md 보기 시트를 연다. 목록에 없는 id(채팅 파일 카드)면 메타를 따로 받는다. */
+    /** 파일을 연다. 글은 md 보기 시트, 나머지는 [ViewerState.Outside]. 목록에 없는 id(채팅 파일 카드)면 메타를 따로 받는다. */
     fun open(artifactId: String, nameHint: String? = null) {
         val known = _state.value.items.firstOrNull { it.id == artifactId }
         _viewer.value = ViewerState.Loading(artifactId, known)
@@ -116,6 +119,7 @@ class ArchiveEngine(
                 is ApiResult.Failure -> return@launch fail(artifactId, r.status == 404, nameHint)
                 is ApiResult.NetworkError -> return@launch fail(artifactId, false, nameHint, offline = true)
             }
+            if (!meta.mime.startsWith("text/")) return@launch setIfCurrent(artifactId, ViewerState.Outside(artifactId, meta))
             when (val r = sessions.authorized { api.artifactRender(it, artifactId) }) {
                 is ApiResult.Ok -> setIfCurrent(artifactId, ViewerState.Ready(artifactId, meta, r.value))
                 is ApiResult.Failure -> fail(artifactId, r.status == 404, meta.name)

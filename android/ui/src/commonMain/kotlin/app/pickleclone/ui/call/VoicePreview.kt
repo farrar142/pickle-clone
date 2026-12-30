@@ -1,5 +1,6 @@
 package app.pickleclone.ui.call
 
+import app.pickleclone.ui.resources.voice_preview_stop
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -44,7 +45,8 @@ val LocalSamplePlayer = compositionLocalOf<SamplePlayer?> { null }
 internal expect fun rememberDeviceSamplePlayer(): SamplePlayer
 
 /** 목소리 견본 듣기(명세 18 §7). 하나씩만 틀고, 통화 중에는 틀지 않는다. */
-internal class VoicePreview(val enabled: Boolean, val failed: Boolean, val play: (String) -> Unit)
+/** [playing] 은 지금 틀고 있는 목소리. 그 목소리를 다시 누르면 멈춘다. */
+internal class VoicePreview(val enabled: Boolean, val failed: Boolean, val playing: String?, val play: (String) -> Unit)
 
 @Composable
 internal fun rememberVoicePreview(): VoicePreview {
@@ -54,16 +56,28 @@ internal fun rememberVoicePreview(): VoicePreview {
     val inCall = LocalCall.current?.calls?.state?.collectAsState()?.value != null
     val lang = Locale.current.language.take(2).lowercase().takeIf { it == "en" || it == "ja" } ?: "ko"
     var playing by remember { mutableStateOf<Job?>(null) }
+    var current by remember { mutableStateOf<String?>(null) }
     var failed by remember { mutableStateOf(false) }
-    LaunchedEffect(inCall) { if (inCall) playing?.cancel() }
-    return VoicePreview(!inCall && server != null, failed) { voice ->
+    LaunchedEffect(inCall) {
+        if (inCall) {
+            playing?.cancel()
+            current = null
+        }
+    }
+    return VoicePreview(!inCall && server != null, failed, current) { voice ->
         if (server == null || inCall) return@VoicePreview
         playing?.cancel()
         failed = false
+        if (current == voice) {
+            current = null
+            return@VoicePreview
+        }
+        current = voice
         playing = scope.launch {
             val got = server.sessions.authorized { server.api.voicePreview(it, voice, lang) }
             if (got !is ApiResult.Ok) {
                 failed = true
+                current = null
                 return@launch
             }
             try {
@@ -73,6 +87,8 @@ internal fun rememberVoicePreview(): VoicePreview {
             } catch (e: Exception) {
                 failed = true
             }
+            // 다른 목소리로 바꾸면 이 일은 취소돼 여기에 오지 않는다.
+            current = null
         }
     }
 }
@@ -83,7 +99,11 @@ internal fun rememberVoicePreview(): VoicePreview {
 internal fun VoicePlayButton(voice: CallVoice, preview: VoicePreview) {
     val button = @Composable {
         IconButton({ preview.play(voice.id) }, enabled = preview.enabled) {
-            Icon(painterResource(PickleIcons.Speaker), contentDescription = stringResource(Res.string.voice_preview_play, voiceName(voice)))
+            val playing = preview.playing == voice.id
+            Icon(
+                painterResource(if (playing) PickleIcons.Stop else PickleIcons.Speaker),
+                contentDescription = stringResource(if (playing) Res.string.voice_preview_stop else Res.string.voice_preview_play, voiceName(voice)),
+            )
         }
     }
     if (voice.id.startsWith("ko-") && Locale.current.language != "ko") {

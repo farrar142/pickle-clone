@@ -56,7 +56,7 @@ import org.jetbrains.compose.resources.stringResource
 
 /** 「연결된 앱」의 MCP 서버 줄(명세 18 §9). 서버 목록이 비었으면 아무것도 그리지 않는다. */
 @Composable
-fun McpSection(vault: Vault) {
+fun McpSection(vault: Vault, onConnected: (Boolean) -> Unit = {}) {
     val server = LocalProactive.current.server ?: return
     val revision by server.connect.mcpRevision.collectAsState()
     val returnFailed by server.connect.mcpFailed.collectAsState()
@@ -67,6 +67,7 @@ fun McpSection(vault: Vault) {
         if (r is ApiResult.Ok) servers = r.value.servers
     }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { attempt++ }
+    LaunchedEffect(servers) { onConnected(servers.any { it.status != "none" }) }
     if (servers.isEmpty()) return
 
     val openLink = rememberOpenLink()
@@ -91,7 +92,7 @@ fun McpSection(vault: Vault) {
     fun refused(code: String?) {
         when (code) {
             "access_off" -> accessOff = true
-            "key_required" -> vault.openSetup()
+            "key_required" -> vault.openSetup(forConnect = true)
             "mcp_token_rejected" -> error = Res.string.mcp_token_rejected
             else -> error = Res.string.mcp_failed
         }
@@ -101,11 +102,11 @@ fun McpSection(vault: Vault) {
     suspend fun ready(): Boolean {
         val status = vault.status()
         if (status is VaultResult.Ok && status.value.key != KeyState.Ready) {
-            vault.openSetup()
+            vault.openSetup(forConnect = true)
             return false
         }
         val failure = (status as? VaultResult.Failed)?.error ?: vault.keepAccess() ?: return true
-        if (failure == VaultError.NoKey) vault.openSetup() else error = Res.string.mcp_failed
+        if (failure == VaultError.NoKey) vault.openSetup(forConnect = true) else error = Res.string.mcp_failed
         return false
     }
 

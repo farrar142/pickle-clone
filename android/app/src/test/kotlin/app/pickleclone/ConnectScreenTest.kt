@@ -247,4 +247,22 @@ class ConnectScreenTest {
         rule.onNodeWithText("네이버 메일").assertHeightIsAtLeast(48.dp).performClick()
         assertEquals("connect:naver:", opened)
     }
+
+    @Test
+    fun MCP_만_연결돼_있으면_빈_상태_글이_없다() {
+        server.on("GET", "/v1/connections", """{"available":["google"],"connections":[]}""")
+        show { ConnectSection(vault, otherConnected = true) {} }
+        awaitText("연결 추가")
+        rule.onNodeWithText("연결한 서비스가 없어요").assertDoesNotExist()
+    }
+
+    @Test
+    fun 연결하려다_키_만들기를_닫으면_까닭을_알린다() {
+        flow.open(ConnectRequest())
+        show { ConnectOverlay(vault) }
+        rule.onNodeWithText("동의하고 연결").performClick()
+        rule.waitUntil(5_000) { vault.setupOpen.value }
+        vault.dismissSetup()
+        awaitText("암호화 키를 만들어야 연결할 수 있어요")
+    }
 }

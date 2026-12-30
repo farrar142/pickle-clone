@@ -1170,4 +1170,6 @@
     <string name="contact_unlinked">Disconnected</string>
     <string name="contact_peer_name">Name they use</string>
     <string name="phonebook_use_linked">My contact list, call requests, finding people who use Pickle</string>
+    <string name="open_no_app">No app can open this file</string>
+    <string name="connect_key_required">Create an encryption key to connect</string>
 </resources>

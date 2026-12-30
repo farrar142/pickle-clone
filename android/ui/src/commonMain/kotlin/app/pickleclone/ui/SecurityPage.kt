@@ -1,5 +1,6 @@
 package app.pickleclone.ui
 
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -38,6 +39,11 @@ internal fun SecurityPage(lock: AppLock) {
     val secure = unlock.secureCheck()
     var wanted by remember { mutableStateOf<Boolean?>(null) }
     var noDeviceLock by remember { mutableStateOf(false) }
+    // 휴대폰 설정에서 잠금을 만들고 돌아오면 안내를 거둔다.
+    LifecycleResumeEffect(Unit) {
+        if (noDeviceLock && secure()) noDeviceLock = false
+        onPauseOrDispose {}
+    }
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
         SwitchRow(
             stringResource(Res.string.security_app_lock),

@@ -1,5 +1,11 @@
 package app.pickleclone.ui.proactive
 
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import app.pickleclone.vault.KeyState
+import app.pickleclone.vault.VaultResult
+import app.pickleclone.ui.resources.connect_key_required
 import app.pickleclone.ui.call.PhoneVerifyHost
 import app.pickleclone.ui.NotYet
 import app.pickleclone.ui.resources.not_yet_ios
@@ -47,6 +53,7 @@ private const val PHONEBOOK_PROVIDER = "phonebook"
 /** 채팅 카드에서 연 「연결 전 안내」와, App Link·연결 결과의 실패 알림(#470). */
 @Composable
 fun ConnectOverlay(vault: Vault?) {
+    if (vault != null) KeyRefusedNotice(vault)
     val server = LocalProactive.current.server ?: return
     val flow = server.connect
     LaunchedEffect(server) {
@@ -110,4 +117,16 @@ internal fun problemText(problem: ConnectProblem): StringResource = when (proble
     ConnectProblem.WrongAccount -> Res.string.connect_failed_wrong_account
     ConnectProblem.AccessOff -> Res.string.connect_access_off
     ConnectProblem.NaverLogin -> Res.string.connect_failed_naver_login
+}
+
+/** 키를 만들지 않아 연결하지 못했다. 그 사이에 키를 받았으면 알리지 않는다. */
+@Composable
+private fun KeyRefusedNotice(vault: Vault) {
+    if (!vault.connectRefused.collectAsState().value) return
+    var missing by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        val status = vault.status()
+        if (status is VaultResult.Ok && status.value.key == KeyState.Ready) vault.connectRefusedShown() else missing = true
+    }
+    if (missing) PickleConfirmDialog(stringResource(Res.string.connect_key_required), confirm = null, onConfirm = {}, onDismiss = vault::connectRefusedShown)
 }

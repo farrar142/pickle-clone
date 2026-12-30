@@ -3,7 +3,7 @@
     <string name="security_title">Security</string>
     <string name="security_app_lock">App lock</string>
     <string name="security_hide_screen">Hide screen</string>
-    <string name="security_hide_screen_scope">Only the app switcher is hidden. Screenshots and screen recording can’t be blocked.</string>
+    <string name="security_hide_screen_scope">Hide screen and app lock only hide the app switcher. Screenshots and screen recording can’t be blocked.</string>
     <string name="security_no_device_lock">Set up a screen lock on your phone first</string>
     <string name="security_app_lock_prompt">Change app lock</string>
     <string name="lock_title">Locked</string>

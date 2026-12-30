@@ -26,6 +26,11 @@ actual fun CaptureBlock() {
     }
 }
 
+@Composable
+internal actual fun SwitcherGuard(on: Boolean) {
+    if (on) CaptureBlock()
+}
+
 /** 가려야 하는 화면이 하나라도 있는 동안, 앱이 비활성일 때 모든 창을 덮는다. 메인 스레드에서만 부른다. */
 private object SwitcherCover {
     private var holders = 0

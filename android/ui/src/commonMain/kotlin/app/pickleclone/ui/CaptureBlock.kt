@@ -6,5 +6,9 @@ import androidx.compose.runtime.Composable
 @Composable
 expect fun CaptureBlock()
 
+/** [on] 인 동안 앱 전환 화면에 내용이 보이지 않게 한다. 앱 잠금이 쓴다(명세 18 §6). */
+@Composable
+internal expect fun SwitcherGuard(on: Boolean)
+
 /** [CaptureBlock] 이 캡처까지 막는가. 아니면 앱 전환 화면만 가린다. */
 internal expect val canBlockCapture: Boolean

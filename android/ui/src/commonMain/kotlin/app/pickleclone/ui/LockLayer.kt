@@ -16,6 +16,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -42,8 +43,10 @@ fun LockLayer(
     content: @Composable () -> Unit,
 ) {
     if (lock?.hideScreen == true) CaptureBlock()
+    if (lock != null) SwitcherGuard(lock.enabled)
     Box(propagateMinConstraints = true) {
-        content()
+        // 잠긴 동안 화면 읽기가 아래 내용을 읽지 않는다. 자리는 그대로라 화면 상태는 남는다.
+        Box(if (lock?.locked == true) Modifier.clearAndSetSemantics {} else Modifier, propagateMinConstraints = true) { content() }
         if (lock?.locked == true) LockCover(lock, onLeaveApp, aboveShown, above)
     }
 }

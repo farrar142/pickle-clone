@@ -1169,4 +1169,6 @@
     <string name="contact_unlinked">つながりを解除しました</string>
     <string name="contact_peer_name">相手が使っている名前</string>
     <string name="phonebook_use_linked">自分の連絡先一覧、電話の依頼、Pickleを使っている人の検索</string>
+    <string name="open_no_app">このファイルを開けるアプリがありません</string>
+    <string name="connect_key_required">接続するには暗号化キーの作成が必要です</string>
 </resources>
