@@ -349,7 +349,7 @@ async function seenBy(c, contactId, alias) {
 }
 
 async function peers() {
-  const [a, b, c, d, e] = await Promise.all(['peer-a', 'peer-b', 'peer-c', 'peer-d', 'peer-e'].map(client));
+  const [a, b, c, d, e] = await Promise.all(['peer-a', 'peer-b', 'peer-c', 'peer-d', 'peer-e'].map((name) => client(name)));
   await befriend(a, b, '서연');
   await befriend(b, a, '지은');
   await befriend(c, b, '서연');
