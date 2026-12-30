@@ -7,6 +7,7 @@ import { permissionRequests, taskSteps, vaultItems, type Db } from '@pickle/db';
 import type { VaultRequestData } from '@pickle/vault';
 import { payLabels, paysFor } from '@pickle/protocol';
 import { mcpPinOf } from '../mcp/cards.js';
+import { endsPayment, nameOf } from './payName.js';
 import type { PreviousPayment } from '@pickle/agent';
 
 export interface PurchaseApproval {
@@ -86,8 +87,14 @@ export const PAID_ONCE_TEXT =
 
 /** 누르면 결제가 나갈 수 있는 것의 이름. */
 const PAY_BUTTON = /결제|주문|구매|예약|신청|pay|buy|order|checkout/i;
+/** 이름에 결제·주문 낱말이 있어도 보거나 다음 화면으로 가기만 한다. */
+const passesOnly = (line: string): boolean => {
+  const name = nameOf(line);
+  return !!name && !endsPayment(name) && PAY_BUTTON.test(name);
+};
+
 /** 고르기만 하고 보내지 않는 것. */
-const PICKS = /^-?\s*(?:radio|checkbox|switch|tab|combobox|option|textbox)\b/;
+export const PICKS = /^-?\s*(?:radio|checkbox|switch|tab|combobox|option|textbox)\b/;
 
 /** 모델이 마지막으로 본 접근성 트리에서 [ref] 인 줄. 못 찾으면 null. */
 export function lineOfRef(seen: unknown, ref: string): string | null {
@@ -116,7 +123,7 @@ export const LIMIT_STOPPED_TEXT = '허락을 여쭐 수 있는 한도를 넘어 
 export const ASK_FIRST_TEXT = '누르지 않았다. 사용자가 내용을 바꿨으니 바뀐 내용으로 ask_permission 을 불러 허락을 받은 뒤에 누른다.';
 
 /** 앞에서 승인을 쓴 뒤로 이 작업에서 카드를 넣었다(넣으려 했다). */
-async function cardFilled(db: Db, taskId: string): Promise<boolean> {
+export async function cardFilled(db: Db, taskId: string): Promise<boolean> {
   const [spent] = await db.select({ at: max(permissionRequests.spentAt) }).from(permissionRequests).where(eq(permissionRequests.taskId, taskId));
   const [step] = await db
     .select({ id: taskSteps.seq })
@@ -143,7 +150,8 @@ export async function spendOnPress(db: Db, o: { taskId: string; tool: string; in
   if (!click && !(o.tool === 'browser_type' && input.submit)) return;
   const line = click && typeof input.ref === 'string' ? lineOfRef(o.seen, input.ref) : null;
   if (line && PICKS.test(line)) return;
-  const pays = click && pressesPayButton(input, o.seen);
+  // 보거나 다음 화면으로 가기만 하는 이름은 승인을 쓰지 않는다.
+  const pays = click && pressesPayButton(input, o.seen) && !(line && passesOnly(line));
   if (pays || (await cardFilled(db, o.taskId))) await spendApproval(db, o.taskId, o.at);
 }
 
