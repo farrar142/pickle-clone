@@ -38,6 +38,14 @@ describe('피클 모습', () => {
     expect((await b.call('POST', '/v1/contacts/lookup', { contactId: a.contactId })).json().look).toBeUndefined();
   });
 
+  it('삭제한 사용자의 모습은 연락처에 없다', async () => {
+    const [a, b] = [await person('가나'), await person('다라')];
+    await b.call('POST', '/v1/contacts', { contactId: a.contactId });
+    await a.call('PUT', '/v1/pickle/look', { look: { kind: 'plain', color: 'red' } });
+    await h.t.db.update(users).set({ deletedAt: new Date() }).where(eq(users.id, a.id));
+    expect((await b.call('GET', '/v1/contacts')).json().contacts.map((c: { look?: unknown }) => c.look)).toEqual([undefined]);
+  });
+
   it('목록 밖 값·모르는 키는 400, 가입 전은 409', async () => {
     const a = await person('가나');
     for (const body of [{ look: { kind: 'plain', color: 'black' } }, { look: { kind: 'plain', color: 'blue', shape: 'star' } }, { look: null, extra: 1 }, {}]) {

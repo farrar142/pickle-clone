@@ -1,5 +1,14 @@
 package app.pickleclone.ui.proactive
 
+import org.jetbrains.compose.resources.painterResource
+import app.pickleclone.ui.resources.look_change
+import app.pickleclone.ui.look.LookEditor
+import app.pickleclone.ui.look.LocalLookEditor
+import app.pickleclone.designsystem.PickleIcons
+import androidx.compose.material3.Icon
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.material3.RadioButton
 import androidx.compose.ui.semantics.Role
@@ -59,11 +68,15 @@ fun PickleProfile(pickleName: String, onBack: () -> Unit, onSpeak: (String) -> U
     val style = values?.takeIf { it.country == "KR" || it.country == "JP" }?.speechStyle
     val featureOn = serverFeatureOn()
     val voice = rememberVoiceChoice(voiceReady)
+    var look by rememberSaveable { mutableStateOf(false) }
+    val editor = LocalLookEditor.current
+    val canEdit = produceState(false, editor) { value = editor?.enabled() == true }.value
     val back = {
         when {
             schedules -> schedules = false
             voices -> voices = false
             renaming -> renaming = false
+            look -> look = false
             speech -> speech = false
             else -> onBack()
         }
@@ -77,12 +90,18 @@ fun PickleProfile(pickleName: String, onBack: () -> Unit, onSpeak: (String) -> U
             SubPage(stringResource(Res.string.voice_title), back) { VoiceList(voice) }
         } else if (renaming) {
             SubPage(stringResource(Res.string.pickle_profile_name), back) { AccountEditor(AccountField.PickleName.name) { renaming = false } }
+        } else if (look && editor != null) {
+            LookEditor(editor, values?.country, back)
         } else if (speech) {
             SubPage(stringResource(Res.string.speech_title), back) { SpeechStyles(style, onSpeak) }
         } else {
             SubPage(pickleName, back) {
                 Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-                    PickleDisc(PickleTheme.sizes.pickleLg, Modifier.align(Alignment.CenterHorizontally).padding(vertical = PickleTheme.spacing.lg))
+                    Box(Modifier.align(Alignment.CenterHorizontally).padding(vertical = PickleTheme.spacing.lg).then(if (canEdit) Modifier.clickable { look = true } else Modifier)) {
+                        PickleDisc(PickleTheme.sizes.pickleLg)
+                        if (canEdit) Icon(painterResource(PickleIcons.Writing), contentDescription = stringResource(Res.string.look_change), Modifier.align(Alignment.BottomEnd).size(PickleTheme.sizes.icon), tint = MaterialTheme.colorScheme.primary)
+                    }
+                    if (canEdit) ListRow(stringResource(Res.string.look_change), onClick = { look = true }, trailing = { Chevron() })
                     if (values != null) ListRow(stringResource(Res.string.pickle_profile_name), detail = pickleName, onClick = { renaming = true }, trailing = { Chevron() })
                     if (style != null) ListRow(stringResource(Res.string.speech_title), detail = stringResource(if (style == "casual") Res.string.speech_casual else Res.string.speech_polite), onClick = { speech = true }, trailing = { Chevron() })
                     if (voice.offered) VoiceRow(voice.current?.let { voiceName(it) }.orEmpty()) { voices = true }

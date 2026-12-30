@@ -3,6 +3,8 @@ package app.pickleclone
 import app.pickleclone.designsystem.pickleLookPng
 import app.pickleclone.protocol.PickleLook
 import app.pickleclone.protocol.WireJson
+import app.pickleclone.protocol.features
+import app.pickleclone.protocol.setPickleLook
 import app.pickleclone.ui.widget.WidgetOpen
 import app.pickleclone.ui.widget.WidgetPin
 import app.pickleclone.ui.widget.WidgetRequests
@@ -126,6 +128,15 @@ class AppController(
     private fun applyLook(look: PickleLook?) {
         store.setPickleLookCache(look?.let { WireJson.encodeToString(PickleLook.serializer(), it) })
         _look.value = look
+    }
+
+    /** 서버에 모습 편집이 있는가. */
+    suspend fun lookEnabled(): Boolean = (sessions.authorized { api.features(it) } as? ApiResult.Ok)?.value?.pickleLook == true
+
+    suspend fun saveLook(look: PickleLook?): Boolean {
+        val saved = sessions.authorized { api.setPickleLook(it, look) } is ApiResult.Ok
+        if (saved) applyLook(look)
+        return saved
     }
 
     /** 위젯에서 눌렀다. 로그인·온보딩 중이면 버린다. */

@@ -25,6 +25,8 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
 import app.pickleclone.designsystem.LocalPickleLook
 import app.pickleclone.ui.widget.LocalWidgetPin
+import app.pickleclone.ui.look.LocalLookEditor
+import app.pickleclone.ui.look.LookEditorUi
 import app.pickleclone.ui.widget.LocalWidgetRequests
 import app.pickleclone.call.CallPhase
 import app.pickleclone.call.PhoneCallController
@@ -71,7 +73,7 @@ fun PickleRoot(controller: AppController, notifier: Notifier, vault: Vault? = nu
             above = { if (screen is Screen.Chat && phone != null) CompositionLocalProvider(LocalNotifier provides notifier) { IncomingPhone(controller, phone) } },
         ) {
             SideEffect { lock?.onLeaveLocked = controller.widgetRequests::clear }
-            CompositionLocalProvider(LocalPickleLook provides controller.look.collectAsState().value, LocalWidgetRequests provides controller.widgetRequests, LocalWidgetPin provides controller.widgetPin, LocalAppLock provides lock, LocalFileKind provides { mime, name -> fileKind(mime, name) }) { Screens(controller, notifier, vault, contacts, onLeaveApp, calls, pcs) }
+            CompositionLocalProvider(LocalLookEditor provides remember(controller) { LookEditorUi(controller::lookEnabled, controller::saveLook) }, LocalPickleLook provides controller.look.collectAsState().value, LocalWidgetRequests provides controller.widgetRequests, LocalWidgetPin provides controller.widgetPin, LocalAppLock provides lock, LocalFileKind provides { mime, name -> fileKind(mime, name) }) { Screens(controller, notifier, vault, contacts, onLeaveApp, calls, pcs) }
         }
     }
 
