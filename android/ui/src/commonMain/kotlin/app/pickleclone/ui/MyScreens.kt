@@ -188,6 +188,7 @@ internal val MY_PHONE_PAGE = MyPage.Phone.name
 internal val MY_PHONEBOOK_PAGE = MyPage.Phonebook.name
 internal val MY_DELETE_PAGE = MyPage.DeleteAccount.name
 internal val MY_LOGIN_PAGE = MyPage.Login.name
+internal val MY_CONNECTIONS_PAGE = MyPage.ConnectedApps.name
 
 internal fun feedbackUri(email: String): String = "mailto:$email"
 

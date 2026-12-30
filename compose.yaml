@@ -82,6 +82,9 @@ services:
       MINIO_ENDPOINT: minio:9000
       LAUNCHER_URL: http://launcher:8090
       EXTRACTOR_URL: http://extractor:8096
+      MCP_SERVERS_FILE: /etc/pickle/mcp-servers.json
+    volumes:
+      - ${MCP_SERVERS_FILE:-/dev/null}:/etc/pickle/mcp-servers.json:ro
     depends_on:
       db: { condition: service_healthy }
       redis: { condition: service_started }

@@ -1,6 +1,6 @@
 // 「다시 연결 필요」로 가는 길(명세 06 §5). 구글·네이버가 같이 쓴다.
 import { and, desc, eq, inArray, sql } from 'drizzle-orm';
-import { connections, messages, pendingActions, syncJobs } from '@pickle/db';
+import { connections, messages, pendingActions, syncJobs, notRewound } from '@pickle/db';
 import { insertCard, postMessage, publishEnvelope, type Envelope, type NewAutomation } from '@pickle/events';
 import { CONNECT_CARD_REF, type ConnectCardState, type ConnectProvider, type ConnectTarget } from '@pickle/protocol';
 import type { FeatureDeps } from '../base/feature.js';
@@ -60,7 +60,7 @@ export async function offerConnectCard(
       await tx.update(pendingActions).set({ payload }).where(eq(pendingActions.id, open.id));
     }
     // 이번 말보다 먼저 만든 카드면 어디에 있는지 말한다. 같은 차례에 만든 카드는 바로 보인다.
-    const [said] = await tx.select({ at: messages.createdAt }).from(messages).where(eq(messages.id, o.messageId));
+    const [said] = await tx.select({ at: messages.createdAt }).from(messages).where(and(eq(messages.id, o.messageId), notRewound));
     return { envs: [], above: !!said && open.createdAt < said.at };
   });
   for (const env of envs) await publishEnvelope(deps.redis, o.userId, env);

@@ -8,11 +8,15 @@ import { disposeRtc, voiceCall } from './call.mjs';
 import { createClient, needsInvite } from './client.mjs';
 import { connections } from './connect.mjs';
 import { deletionCheck } from './deletion.mjs';
+import { documentsCheck } from './documents.mjs';
 import { emailCheck } from './mail.mjs';
+import { mcpCheck } from './mcp.mjs';
 import { pcCheck } from './pc.mjs';
+import { peerShareCheck } from './peerShare.mjs';
 import { phoneCheck } from './phone.mjs';
 import { lastLine, onlyOf, usersFor } from './plan.mjs';
 import { proactive } from './proactive.mjs';
+import { rewindCheck } from './rewind.mjs';
 import { takeover } from './takeover.mjs';
 import { transferCheck } from './transfer.mjs';
 
@@ -473,6 +477,10 @@ await Promise.all(
         item('15. 보관함 키 옮기기: 만들기·선점·올리기·내려받기 한 번', () => transferCheck({ api: API, sub: `${PREFIX}-transfer`, invites, fresh: firstRun, signal })),
         item('17. 첨부: 올리기·답·보관함·지우기', async () => attachCheck({ client: await client('attach') })),
         item('18. 계정 삭제: 거절·세션 끊김·끝남·다시 가입·상대의 기록', deletion),
+        item('19. 문서 네 형식: 만들기·받아서 다시 읽기', () => documentsCheck({ client, api: API, signal, prefix: PREFIX, run })),
+        item('20. 대화 되돌리기: 남는 것·거절', () => rewindCheck({ client, api: API, signal, prefix: PREFIX, run })),
+        item('21. MCP: 연결·읽기·쓰기 카드·끊기', () => mcpCheck({ client, api: API, signal, prefix: PREFIX, run })),
+        item('22. 공개 범위: 「말하지 않음」인 상대 대화에 기억이 없음', () => peerShareCheck({ client, api: API, signal, prefix: PREFIX, run })),
         ...(MAIL ? [item('16. 이메일 가입·로그인: 메일함의 확인 코드', () => emailCheck({ api: API, mail: MAIL, email: `${PREFIX}-mail@example.test`, invites, signal }))] : []),
         voice(),
       ],

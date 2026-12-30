@@ -45,6 +45,12 @@
 | [OpenSSL](https://www.openssl.org) 3.5 `libcrypto`(정적 링크, 빌드 때 공식 소스를 받는다) | Apache 2.0 | The OpenSSL Project Authors |
 | Kotlin·kotlinx | Apache 2.0 | JetBrains 외 |
 
+### 서버 이미지의 npm 패키지
+
+| 것 | 라이선스 | 저작권 |
+|---|---|---|
+| `@modelcontextprotocol/sdk` | MIT | Copyright (c) 2024 Anthropic, PBC |
+
 ### 컨테이너 이미지
 
 따로 받는 이미지(PostgreSQL, Redis, MinIO, Caddy, LiveKit, coturn)는 각 프로젝트의 라이선스를 따른다. 이 저장소가 굽는 두 이미지의 바탕은 [onkernel/kernel-images](https://github.com/onkernel/kernel-images)(Apache 2.0, 안에 neko·Chromium·리눅스 패키지가 각자의 라이선스로 들어 있다)와 [pickle-com/credential-enclave](https://github.com/pickle-com/credential-enclave)(Apache 2.0)다.

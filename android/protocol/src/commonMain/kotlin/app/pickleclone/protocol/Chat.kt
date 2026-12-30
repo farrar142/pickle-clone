@@ -21,6 +21,8 @@ data class WireMessage(
     val kind: String,
     val body: JsonObject = JsonObject(emptyMap()),
     val createdAt: String = "",
+    /** 답장한 말(명세 18 §5). */
+    val replyTo: ReplyQuote? = null,
 ) {
     /** `kind: text` 의 글. */
     val text: String? get() = body["text"]?.jsonPrimitive?.contentOrNull
@@ -69,6 +71,9 @@ sealed class ServerEvent(val id: Long?) {
     class ArtifactCreated(id: Long?, val artifact: JsonObject) : ServerEvent(id)
 
     class AutonomyChanged(id: Long?, val autonomy: String) : ServerEvent(id)
+
+    /** [fromSeq] 부터 뒤의 말풍선이 안 보인다(명세 18 §5). */
+    class MessagesRewound(id: Long?, val fromSeq: Long) : ServerEvent(id)
 
     /** 보관함 항목이 지워졌다(명세 15 §9.2). */
     class ArtifactDeleted(id: Long?, val artifactId: String) : ServerEvent(id)
@@ -127,6 +132,7 @@ fun parseServerEvent(text: String): ServerEvent? = try {
             p["params"] as? JsonObject ?: JsonObject(emptyMap()),
         )
         "autonomy.changed" -> ServerEvent.AutonomyChanged(id, p["autonomy"]!!.jsonPrimitive.content)
+        "messages.rewound" -> ServerEvent.MessagesRewound(id, p["fromSeq"]!!.jsonPrimitive.long)
         "contacts.changed" -> ServerEvent.ContactsChanged(id)
         "transfer.changed" -> ServerEvent.TransferChanged(TransferChange(p["requestId"]!!.jsonPrimitive.content, p["state"]!!.jsonPrimitive.content))
         "pc.status" -> ServerEvent.PcStatus(id)
@@ -147,10 +153,11 @@ data class DictatedSpan(val start: Int, val end: Int)
 /** 앱 → 서버. */
 object ClientMessages {
     /** `attachments` 가 있으면 `text` 는 빈 글이어도 된다. `dictated` 는 받아쓴 구간이다. */
-    fun send(clientId: String, text: String, attachments: List<String> = emptyList(), dictated: List<DictatedSpan> = emptyList()): String {
+    fun send(clientId: String, text: String, attachments: List<String> = emptyList(), dictated: List<DictatedSpan> = emptyList(), replyTo: String? = null): String {
         val files = if (attachments.isEmpty()) "" else ""","attachments":${JsonArray(attachments.map(::JsonPrimitive))}"""
         val spans = if (dictated.isEmpty()) "" else dictated.joinToString(",", ""","dictated":[""", "]") { """{"start":${it.start},"end":${it.end}}""" }
-        return """{"type":"message.send","payload":{"clientId":${JsonPrimitive(clientId)},"text":${JsonPrimitive(text)}$files$spans}}"""
+        val reply = if (replyTo == null) "" else ""","replyTo":${JsonPrimitive(replyTo)}"""
+        return """{"type":"message.send","payload":{"clientId":${JsonPrimitive(clientId)},"text":${JsonPrimitive(text)}$files$spans$reply}}"""
     }
 
     fun answer(requestId: String, optionId: String): String =

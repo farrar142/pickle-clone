@@ -23,6 +23,7 @@ export const SCREEN_LABELS: Record<ScreenTarget, { name: string; text: string; b
   archive: { name: '보관함(주고받은 파일·사진·동영상, 피클이 만든 문서)', text: '보관함에서 볼 수 있어요. 파일은 아티팩트, 사진·동영상은 미디어 탭이에요.', button: '보관함 열기' },
   phone: { name: '전화번호(인증, 바꾸기, 번호로 나를 찾게 하기)', text: '전화번호 화면에서 할 수 있어요.', button: '전화번호 열기' },
   phonebook: { name: '주소록 연결(다시 불러오기, 끊기)', text: '주소록 화면에서 할 수 있어요.', button: '주소록 열기' },
+  connections: { name: '연결된 앱(메일·일정·MCP 연결, 공개 범위)', text: '연결된 앱에서 바꿀 수 있어요.', button: '연결된 앱 열기' },
   security: { name: '보안(이 앱의 잠금, 화면 가리기)', text: '아직 바뀌지 않았어요. 보안 화면에서 켜고 끌 수 있어요.', button: '보안 열기' },
 };
 
@@ -31,7 +32,7 @@ const IDENTITY_SCREENS: readonly ScreenTarget[] = ['phone', 'phonebook'];
 
 /** 공개 범위를 바꿔 달라는 말은 상대에 따라 가른다(명세 16 §3). */
 const SHARING_GUIDE =
-  '공개 범위를 바꿔 달라는 말: 연락처의 피클 사용자는 contact, 연락처에 없는 사람은 contact_add, 여러 명이나 모두는 sharing. 피클을 쓰지 않는 번호 연락처는 단계가 없다고 말로 알린다. 「~한테는 …말하지 마」는 contact 를 열고, 저장하지 않았으니 당부에 적어야 계속 지켜진다고 말한다.';
+  '공개 범위를 바꿔 달라는 말: 연락처의 피클 사용자는 contact, 연락처에 없는 사람은 contact_add, 여러 명이나 모두는 sharing. 피클을 쓰지 않는 번호 연락처는 단계가 없다고 말로 알린다. 「~한테는 …말하지 마」는 contact 를 열고, 저장하지 않았으니 당부에 적어야 계속 지켜진다고 말한다. 앱(메일·일정·MCP)에서 안 것을 두고 「말하지 마」라고 하면 connections 를 열고, 연결마다 기본이 「말하지 않음」이라고 알린다.';
 
 /** 앱 잠금·화면 가리기(명세 18 §6). 기기 설정이라 피클은 바꾸지 못한다. */
 const SECURITY_GUIDE =

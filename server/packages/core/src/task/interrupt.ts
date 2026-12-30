@@ -5,7 +5,7 @@
 import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { saidText } from '@pickle/protocol';
 import { logFailure, type RunningTask } from '@pickle/agent';
-import { cards, messages, permissionRequests, tasks, type Db } from '@pickle/db';
+import { cards, messages, permissionRequests, tasks, type Db, notRewound } from '@pickle/db';
 import { interruptTask as interrupt, type InterruptDeps, type InterruptInput, type InterruptKind, type TaskCardState } from '@pickle/events';
 
 export { ACTION_TOOLS, actionsDone, everApproved, type InterruptInput, type InterruptKind, type ResumeQueue, type Stopped } from '@pickle/events';
@@ -21,7 +21,7 @@ export async function runningTasks(db: Db, userId: string): Promise<RunningTask[
     .select({ taskId: tasks.id, title: tasks.title, peerErrandId: tasks.peerErrandId, state: cards.state, body: messages.body })
     .from(tasks)
     .leftJoin(cards, and(eq(cards.taskId, tasks.id), isNull(cards.requestId)))
-    .leftJoin(messages, eq(messages.id, tasks.messageId))
+    .leftJoin(messages, and(eq(messages.id, tasks.messageId), notRewound))
     .where(
       and(
         eq(tasks.userId, userId),

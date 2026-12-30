@@ -1,6 +1,6 @@
 import type { DictatedSpan } from '@pickle/protocol';
 import { and, eq, inArray } from 'drizzle-orm';
-import { appendEvent, artifacts, users } from '@pickle/db';
+import { appendEvent, artifacts, messages, notRewound, users } from '@pickle/db';
 import { markPending, postMessage, postMessageTx, publishEnvelope, toWireArtifact, type Envelope } from '@pickle/events';
 import type { AppContext } from './app.js';
 
@@ -8,12 +8,12 @@ import type { AppContext } from './app.js';
 const CHAT_STEPS = new Set(['autonomy', 'done']);
 
 export type SentMessage =
-  | { ok: false; code: 'onboarding_required' | 'rate_limited' | 'attachment_missing' }
+  | { ok: false; code: 'onboarding_required' | 'rate_limited' | 'attachment_missing' | 'reply_missing' }
   /** `enqueue` 는 받았다고 답한 뒤 부른다. 이미 있던 말이면 대화 차례를 다시 만들지 않는다. */
   | { ok: true; messageId: string; enqueue: () => Promise<void> };
 
 /** 사용자의 말 하나를 저장한다: `message.send` 와 둘러보기 「시작하기」가 함께 쓴다. */
-export async function sendUserMessage(ctx: AppContext, userId: string, body: { text: string; fromExplore?: true; dictated?: DictatedSpan[] }, clientId: string, attachments: string[] = []): Promise<SentMessage> {
+export async function sendUserMessage(ctx: AppContext, userId: string, body: { text: string; fromExplore?: true; dictated?: DictatedSpan[] }, clientId: string, attachments: string[] = [], replyTo?: string): Promise<SentMessage> {
   const { db, redis, now } = ctx;
   const [u] = await db.select({ step: users.onboardingStep }).from(users).where(eq(users.id, userId)).limit(1);
   if (!u || !CHAT_STEPS.has(u.step)) return { ok: false, code: 'onboarding_required' };
@@ -22,7 +22,15 @@ export async function sendUserMessage(ctx: AppContext, userId: string, body: { t
   const count = await redis.incr(key);
   if (count === 1) await redis.expire(key, 120);
   if (count > ctx.config.chatRatePerMinute) return { ok: false, code: 'rate_limited' };
-  const posted = attachments.length > 0 ? await postWithAttachments(ctx, userId, body.text, clientId, attachments) : await postMessage(db, redis, { userId, role: 'user', kind: 'text', body, clientId });
+  // 남의 말과 되돌린 말에는 답장하지 못한다. 이미 저장한 말의 재전송은 받는다.
+  if (replyTo !== undefined) {
+    const [quoted] = await db.select({ id: messages.id }).from(messages).where(and(notRewound, eq(messages.id, replyTo), eq(messages.userId, userId))).limit(1);
+    // rewound-ok: 멱등 키 찾기: 되돌린 말도 같은 말이다
+    const [sent] = quoted ? [] : await db.select({ id: messages.id }).from(messages).where(and(eq(messages.userId, userId), eq(messages.clientId, clientId))).limit(1);
+    if (!quoted && !sent) return { ok: false, code: 'reply_missing' };
+  }
+  const reply = replyTo === undefined ? {} : { replyTo };
+  const posted = attachments.length > 0 ? await postWithAttachments(ctx, userId, body.text, clientId, attachments, reply) : await postMessage(db, redis, { userId, role: 'user', kind: 'text', body, clientId, ...reply });
   if (!posted) return { ok: false, code: 'attachment_missing' };
   // 새 말의 판정이 끝날 때까지 버튼 답을 잡아 둔다(둘째 조각 명세 §6). 표시는 worker 가 치운다.
   if (posted.created) await markPending(redis, 'judging', userId, posted.message.id, ctx.config.judgeHoldMs);
@@ -35,7 +43,7 @@ class Missing extends Error {}
  * 말 하나에 올린 첨부를 붙인다(명세 15 §3.3). 첨부는 한 번만 붙고, 남의 것·지운 것·다른 말에 붙은 것이 하나라도 있으면
  * 말을 남기지 않고 `null`. 같은 `clientId` 의 재전송은 앞의 말이다.
  */
-async function postWithAttachments(ctx: AppContext, userId: string, text: string, clientId: string, ids: string[]) {
+async function postWithAttachments(ctx: AppContext, userId: string, text: string, clientId: string, ids: string[], reply: { replyTo?: string }) {
   const { db, redis } = ctx;
   try {
     const done = await db.transaction(async (tx) => {
@@ -44,7 +52,7 @@ async function postWithAttachments(ctx: AppContext, userId: string, text: string
       const byId = new Map(rows.map((r) => [r.id, r]));
       const attached = ids.flatMap((id) => byId.get(id) ?? []);
       // 파일 이름은 바깥 글이다(명세 15 §4).
-      const posted = await postMessageTx(tx, { userId, role: 'user', kind: 'text', clientId, tainted: true, body: { text, attachments: attached.map((r) => ({ artifactId: r.id, name: r.name, mime: r.mime, size: r.size })) } });
+      const posted = await postMessageTx(tx, { userId, role: 'user', kind: 'text', clientId, tainted: true, ...reply, body: { text, attachments: attached.map((r) => ({ artifactId: r.id, name: r.name, mime: r.mime, size: r.size })) } });
       if (!posted.created) return { posted, envs: [] as Envelope[] };
       if (attached.length !== ids.length || attached.some((r) => r.clientId === null || r.messageId !== null || r.deletedAt !== null)) throw new Missing();
       await tx.update(artifacts).set({ messageId: posted.message.id, tainted: true }).where(inArray(artifacts.id, ids));

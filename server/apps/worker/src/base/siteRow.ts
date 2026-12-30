@@ -1,6 +1,6 @@
 import { and, desc, eq, inArray, isNull } from 'drizzle-orm';
 import { naverSearchQuery, siteName } from '@pickle/computer';
-import { messages, taskSteps, tasks, type Db } from '@pickle/db';
+import { messages, taskSteps, tasks, type Db, notRewound } from '@pickle/db';
 import type { PermissionInput } from '@pickle/agent';
 import { isSpoken } from '@pickle/protocol';
 import { openedAddresses } from '@pickle/core/base/address.js';
@@ -44,7 +44,7 @@ export async function withSiteRow(db: Db, o: { userId: string; messageId: string
   let label = '사이트';
   let site = shopOf(o.pageUrl);
   if (!site && o.messageId) {
-    const [m] = await db.select({ body: messages.body }).from(messages).where(eq(messages.id, o.messageId)).limit(1);
+    const [m] = await db.select({ body: messages.body }).from(messages).where(and(eq(messages.id, o.messageId), notRewound)).limit(1);
     // 통화에서 받아 적은 말에서는 가게를 뽑지 않는다(명세 07 §7).
     site = HOST_IN_TEXT.exec(isSpoken(m?.body) ? '' : ((m?.body as { text?: string } | undefined)?.text ?? ''))?.[1]?.replace(/^www\./, '') ?? null;
   }

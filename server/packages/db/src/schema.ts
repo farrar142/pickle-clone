@@ -190,6 +190,10 @@ export const messages = pgTable(
     tainted: boolean('tainted').notNull().default(false),
     /** 실린 바깥 글 가운데 가장 새것을 읽은 때(ms). 폰이 어디까지 풀었는지 센다(명세 08 §10). */
     outsideAt: bigint('outside_at', { mode: 'number' }),
+    /** 답장이 고른 말(명세 18 §5). 같은 사용자의 말이다. */
+    replyTo: uuid('reply_to').references((): AnyPgColumn => messages.id, { onDelete: 'set null' }),
+    /** 되돌린 때(명세 18 §5). 있으면 대화에 보이지 않는다: 읽는 곳은 모두 `notRewound` 를 둔다. */
+    rewoundAt: ts('rewound_at'),
     createdAt: createdAt(),
   },
   (t) => [
@@ -197,6 +201,7 @@ export const messages = pgTable(
     check('messages_role_check', sql`${t.role} IN ('user', 'pickle')`),
     index('messages_user_created_idx').on(t.userId, t.createdAt),
     index('messages_user_seq_idx').on(t.userId, t.seq),
+    index('messages_reply_to_idx').on(t.replyTo).where(sql`${t.replyTo} IS NOT NULL`),
   ],
 );
 
@@ -419,6 +424,8 @@ export const artifacts = pgTable(
     extractedBytes: bigint('extracted_bytes', { mode: 'number' }).notNull().default(0),
     /** 문제 신고에 붙인 스크린샷·녹화(명세 16 §10). 말에 붙지 않아도 지우지 않는다. */
     reportId: uuid('report_id').references(() => reports.id, { onDelete: 'set null' }),
+    /** 피클이 만든 문서의 `content`(명세 18 §3). */
+    document: jsonb('document'),
     createdAt: createdAt(),
   },
   (t) => [
@@ -742,12 +749,15 @@ export const connections = pgTable(
     nextSyncAt: ts('next_sync_at'),
     /** 자동화의 메일·일정 확인 임대(명세 11 §5). 커서는 연결의 것이라 연결마다 하나다. */
     watchLeaseUntil: ts('watch_lease_until'),
+    /** 이 앱에서 안 것을 상대에게 말하는가(명세 18 §8). */
+    peerShare: text('peer_share').$type<'never' | 'by_level'>().notNull().default('never'),
     createdAt: createdAt(),
   },
   (t) => [
     index('connections_user_idx').on(t.userId),
     check('connections_provider_check', sql`${t.provider} IN ('google', 'naver')`),
     check('connections_status_check', sql`${t.status} IN ('connected', 'reconnect', 'disconnecting')`),
+    check('connections_peer_share_check', sql`${t.peerShare} IN ('never', 'by_level')`),
   ],
 );
 
@@ -786,9 +796,62 @@ export const memories = pgTable(
     outsideAt: bigint('outside_at', { mode: 'number' }).default(sql`next_outside()`),
     /** 지우면 `text` 를 비운다. */
     deletedAt: ts('deleted_at'),
+    /** `facts` 와 같은 분류(명세 18 §8). 비면 분류를 매기기 전의 줄이다. */
+    category: text('category'),
   },
   (t) => [index('memories_user_idx').on(t.userId)],
 );
+
+/** 한 기억을 본 연결 전부(명세 18 §8). */
+export const memorySources = pgTable(
+  'memory_sources',
+  {
+    memoryId: uuid('memory_id').notNull().references(() => memories.id, { onDelete: 'cascade' }),
+    connectionId: uuid('connection_id').notNull().references(() => connections.id, { onDelete: 'cascade' }),
+  },
+  (t) => [primaryKey({ columns: [t.memoryId, t.connectionId] }), index('memory_sources_connection_idx').on(t.connectionId)],
+);
+
+/** 사용자 한 명과 MCP 서버 목록의 서버 하나(명세 18 §9). */
+export const mcpConnections = pgTable(
+  'mcp_connections',
+  {
+    id: id(),
+    userId: userRef('user_id'),
+    serverId: text('server_id').notNull(),
+    keyRecord: jsonb('key_record'),
+    bind: text('bind'),
+    status: text('status').$type<'connected' | 'reconnect'>().notNull().default('connected'),
+    tools: jsonb('tools'),
+    createdAt: createdAt(),
+  },
+  (t) => [unique('mcp_connections_user_server_key').on(t.userId, t.serverId), check('mcp_connections_status_check', sql`${t.status} IN ('connected', 'reconnect')`)],
+);
+
+/** OAuth 로 연결하는 중(명세 18 §9). 연결은 시작한 세션이 `ticket` 을 가져와야 생긴다. */
+export const mcpFlows = pgTable(
+  'mcp_flows',
+  {
+    state: text('state').primaryKey(),
+    userId: userRef('user_id'),
+    sessionId: uuid('session_id').notNull().references(() => sessions.id, { onDelete: 'cascade' }),
+    serverId: text('server_id').notNull(),
+    issuer: text('issuer'),
+    codeVerifier: text('code_verifier').notNull(),
+    appChallenge: text('app_challenge').notNull(),
+    code: text('code'),
+    ticket: text('ticket').unique(),
+    expiresAt: ts('expires_at').notNull(),
+  },
+  (t) => [index('mcp_flows_user_idx').on(t.userId)],
+);
+
+/** 서버별 동적 등록 값(명세 18 §9). */
+export const mcpClients = pgTable('mcp_clients', {
+  serverId: text('server_id').primaryKey(),
+  registration: jsonb('registration').notNull(),
+  createdAt: createdAt(),
+});
 
 export const pendingActions = pgTable(
   'pending_actions',

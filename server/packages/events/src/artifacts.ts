@@ -18,6 +18,10 @@ export interface NewArtifact {
   size: number;
   /** 객체 저장소에 이미 올린 키. */
   objectKey: string;
+  /** 만든 문서의 `content`(명세 18 §3). */
+  document?: unknown;
+  /** 작업의 표시와 상관없이 바깥 글이다. */
+  tainted?: boolean;
 }
 
 /** 보관함 행과 `artifact.created` 이벤트를 한 트랜잭션에 쓴다. 발행은 커밋 뒤. */
@@ -25,7 +29,7 @@ export async function recordArtifact(db: Db, redis: Redis, a: NewArtifact): Prom
   const { wire, env } = await db.transaction(async (tx) => {
     // 파일은 그 작업이 읽은 것의 표시를 이어받는다(명세 08 §10).
     const [task] = await tx.select({ tainted: tasks.tainted, pcRead: tasks.pcRead }).from(tasks).where(eq(tasks.id, a.taskId));
-    const [row] = await tx.insert(artifacts).values({ ...a, ...task }).returning();
+    const [row] = await tx.insert(artifacts).values({ ...a, ...task, tainted: a.tainted || (task?.tainted ?? false) }).returning();
     const wire = toWireArtifact(row!);
     const ev = await appendEvent(tx, a.userId, 'artifact.created', { artifact: wire });
     return { wire, env: { id: ev.seq, type: ev.type, ts: ev.createdAt.toISOString(), payload: ev.payload } as Envelope };

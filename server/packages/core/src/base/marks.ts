@@ -2,7 +2,7 @@
 // 오염(`Marks`)은 다음 일로 넘긴다. 「PC 파일 읽음」(`tasks.pc_read`)은 읽은 그 일에만 남기고 넘기지 않는다.
 import { and, desc, eq, inArray, sql, type SQL } from 'drizzle-orm';
 import type { AnyPgColumn } from 'drizzle-orm/pg-core';
-import { cards, messages, nextOutside, nextOutsideSql, tasks, type Db, type DbExecutor } from '@pickle/db';
+import { cards, messages, nextOutside, nextOutsideSql, tasks, type Db, type DbExecutor, notRewound } from '@pickle/db';
 
 export interface Marks {
   tainted: boolean;
@@ -33,7 +33,7 @@ export const markUpdate = (column: AnyPgColumn, m: Marks): { tainted?: true; out
 };
 
 /** 서버 컴퓨터·연결의 도구 가운데 바깥에서 온 글을 읽는 것(서버 컴퓨터에는 파일을 다시 읽는 도구가 없다). PC 도구의 표시는 PC 가 알려 준다. */
-export const readsOutside = (tool: string): boolean => tool.startsWith('browser_') || tool === 'look_up' || tool === 'open_attachment' || tool === 'find_attachments' || tool === 'find_phonebook';
+export const readsOutside = (tool: string): boolean => tool.startsWith('browser_') || tool === 'look_up' || tool === 'open_attachment' || tool === 'find_attachments' || tool === 'find_phonebook' || tool.startsWith('mcp__');
 
 /** `pcRead` 는 이 일이 PC 를 읽었다는 답을 받은 곳만 켠다. */
 export async function markTask(db: DbExecutor, taskId: string, { pcRead, ...marks }: Marks & { pcRead?: boolean }): Promise<void> {
@@ -75,5 +75,5 @@ export async function historyMarks(db: Db, rows: readonly Row[]): Promise<Marks>
 
 /** 대화의 최근 말풍선 `limit` 개의 표시. */
 export async function recentMarks(db: Db, userId: string, limit: number): Promise<Marks> {
-  return historyMarks(db, await db.select().from(messages).where(eq(messages.userId, userId)).orderBy(desc(messages.seq)).limit(limit));
+  return historyMarks(db, await db.select().from(messages).where(and(eq(messages.userId, userId), notRewound)).orderBy(desc(messages.seq)).limit(limit));
 }

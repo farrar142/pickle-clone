@@ -248,6 +248,7 @@ fun ChatHomeScreen(
         if (reports != null) add(AppScreen.Report)
         if (phoneServed) add(AppScreen.Phone)
         if (phonebook != null) add(AppScreen.Phonebook)
+        if (cards.vault != null && ready.connections) add(AppScreen.Connections)
         if (securityServed) add(AppScreen.Security)
     }
     val openScreen: (AppScreen, String?, String?) -> Unit = { screen, contactId, cardId ->
@@ -294,6 +295,10 @@ fun ChatHomeScreen(
             }
             AppScreen.Phonebook -> {
                 myStart = MY_PHONEBOOK_PAGE
+                tab = MainTab.My
+            }
+            AppScreen.Connections -> {
+                myStart = MY_CONNECTIONS_PAGE
                 tab = MainTab.My
             }
             AppScreen.Feedback -> feedbackEmail?.let { runCatching { uris.openUri(feedbackUri(it)) } }
