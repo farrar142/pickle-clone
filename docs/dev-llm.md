@@ -68,7 +68,7 @@ DEV_LLM_ALLOW=1
 
 | 말 | 결과 |
 |---|---|
-| `문서 시험 docx 만들어 줘`(`xlsx`·`pptx`·`pdf`) | `make_document` 로 그 형식의 문서를 만든다(풀이기·작업 컴퓨터가 있는 서버) |
+| `문서 시험 docx 만들어 줘`(docx 자리에 xlsx·pptx·pdf) | `make_document` 로 그 형식의 문서를 만든다(풀이기·작업 컴퓨터가 있는 서버) |
 
 ## 자동화
 
