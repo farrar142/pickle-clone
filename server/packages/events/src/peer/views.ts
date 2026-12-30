@@ -23,6 +23,12 @@ export async function peerNameOf(db: DbExecutor, viewerId: string, otherId: stri
   return (p?.name ? parsePeerAlias(p.name) : null) ?? `연락처${p?.contactId?.slice(-4) ?? otherId.slice(-4)}`;
 }
 
+/** 상대가 정한 이름에서 허용하는 글자만 남긴 별명(명세 05 §7). 2자가 안 되면 「연락처」+ID 끝 4자. */
+export function peerAlias(name: string | null, id: string): string {
+  const kept = (name ?? '').replace(/[^가-힣A-Za-z0-9 ·(),&'-]/gu, '').trim().slice(0, 20);
+  return parsePeerAlias(kept) ?? `연락처${id.slice(-4)}`;
+}
+
 type Proposal = typeof peerProposals.$inferSelect;
 
 /**

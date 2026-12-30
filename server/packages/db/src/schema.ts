@@ -536,6 +536,8 @@ export const contacts = pgTable(
     muted: boolean('muted').notNull().default(false),
     /** 주소록의 번호로 자동 추가했다(명세 17 §5). `alias` 는 상대의 공개 이름이고 읽을 때 주소록 이름을 쓴다. */
     fromPhonebook: boolean('from_phonebook').notNull().default(false),
+    /** 사용자가 단계·당부·별명·알림을 바꿨다. 주소록을 끊어도 남긴다(§6). */
+    touched: boolean('touched').notNull().default(false),
     createdAt: createdAt(),
   },
   (t) => [

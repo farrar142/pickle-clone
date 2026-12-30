@@ -187,6 +187,9 @@ export function registerVerifiedPhoneRoutes(app: FastifyInstance, ctx: AppContex
       return null;
     });
     if (error) throw fail(error);
+    // 내 주소록 전체와, 내 번호를 가진 주소록을 맞춘다.
+    await ctx.phonebookQueue.add('match', { owner: userId });
+    await ctx.phonebookQueue.add('match', { peer: userId });
     return saved(userId);
   }));
 
@@ -196,6 +199,7 @@ export function registerVerifiedPhoneRoutes(app: FastifyInstance, ctx: AppContex
     if (typeof discoverable !== 'boolean') throw new ApiError(400, 'invalid_request', '요청이 올바르지 않아요.');
     const done = await ctx.db.update(verifiedPhones).set({ discoverable }).where(eq(verifiedPhones.userId, userId)).returning({ userId: verifiedPhones.userId });
     if (!done.length) throw new ApiError(404, 'not_found', '찾을 수 없어요.');
+    if (discoverable) await ctx.phonebookQueue.add('match', { peer: userId });
     return saved(userId);
   }));
 

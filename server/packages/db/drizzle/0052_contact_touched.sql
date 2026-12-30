@@ -1,0 +1,1 @@
+ALTER TABLE "contacts" ADD COLUMN "touched" boolean DEFAULT false NOT NULL;

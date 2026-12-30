@@ -3,7 +3,7 @@ import { randomInt } from 'node:crypto';
 import { and, asc, count, desc, eq, inArray, isNull, ne, notExists, or, sql } from 'drizzle-orm';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { blocks, contactGroupMembers, contactGroups, contacts, invites, neverItems, peerErrands, peerMessages, pickles, users, type DbExecutor } from '@pickle/db';
-import { bumpShareVersion, isGone, lockPeerPair, onConnected, onDisconnected, publishEvent, runPeer, type ContactFinder } from '@pickle/events';
+import { answerPhonebookAsk, bumpShareVersion, forgetUnlinked, linkedPhonebook, lockPhonebook, phonebookAsks, publishEnvelope, unlinkPeer, isGone, lockPeerPair, onConnected, onDisconnected, peerAlias, publishEvent, runPeer, type ContactFinder } from '@pickle/events';
 import { DELETED_USER_NAME,
   CONTACT_LEVELS,
   GROUPS_MAX,
@@ -21,6 +21,7 @@ import { requireAuth } from '../auth.js';
 import { ApiError, sendError } from '../http.js';
 import { RateLimiter } from '../rateLimit.js';
 import { noAppLink, openAppPage } from './appTicket.js';
+import { forgetPerson } from './phonebook.js';
 
 /** 헷갈리는 0·1·I·O 를 뺀 32글자. */
 const ID_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -38,11 +39,7 @@ export function parseContactId(input: unknown): string | null {
   return /^[A-Za-z0-9_]{3,20}$/.test(s) ? s.toLowerCase() : null;
 }
 
-/** 상대가 정한 이름에서 허용하는 글자만 남긴 별명(명세 §7). 2자가 안 되면 「연락처」+ID 끝 4자. */
-export function peerAlias(name: string | null, id: string): string {
-  const kept = (name ?? '').replace(/[^가-힣A-Za-z0-9 ·(),&'-]/gu, '').trim().slice(0, 20);
-  return parsePeerAlias(kept) ?? `연락처${id.slice(-4)}`;
-}
+export { peerAlias };
 
 /** 조회·추가가 함께 쓰는 한도(사용자·IP 마다). */
 const LOOKUP_MAX = 20;
@@ -88,6 +85,8 @@ export function registerContactRoutes(app: FastifyInstance, ctx: AppContext): vo
   const { db, redis, config } = ctx;
   const auth = requireAuth(ctx);
   const finder = dbContactFinder(db);
+  /** 번호 인증을 켠 서버(명세 17). */
+  const identity = config.sms && config.phonebookKey ? { secret: config.phonebookKey } : null;
   const limiter = new RateLimiter(LOOKUP_MAX, LOOKUP_WINDOW_MS, ctx.now);
 
   type Handler = (req: FastifyRequest, reply: FastifyReply, userId: string) => Promise<unknown>;
@@ -194,8 +193,42 @@ export function registerContactRoutes(app: FastifyInstance, ctx: AppContext): vo
 
   route('GET', '/v1/contacts', async (_req, _reply, userId): Promise<ContactsResponse> => {
     const rows = await db.select(contactCols).from(contacts).where(eq(contacts.userId, userId)).orderBy(asc(contacts.alias), asc(contacts.id));
-    return { contacts: rows, inboxCount: (await inbox(userId)).length };
+    const inboxCount = (await inbox(userId)).length;
+    if (!identity) return { contacts: rows, inboxCount };
+    const linked = await linkedPhonebook(db, identity.secret, userId);
+    const asks = await phonebookAsks(db, identity.secret, userId);
+    return { contacts: rows.map((r) => ({ ...r, ...linked.get(r.id) })), inboxCount, ...(asks.length ? { asks } : {}) };
   });
+
+  if (identity) {
+    // 「이 사람이 아니에요」: 연락처만 지우고 주소록 항목은 남긴다. 다시 잇지 않는다(명세 17 §6).
+    route('POST', '/v1/contacts/:id/unlink', async (req, reply, userId) => {
+      const id = uuid((req.params as { id: string }).id);
+      const mine = and(eq(contacts.id, id), eq(contacts.userId, userId));
+      const [found] = await db.select({ peerId: contacts.peerUserId }).from(contacts).where(mine);
+      if (!found) throw notFound();
+      await runPeer(ctx.peer, async (w) => {
+        await lockPhonebook(w.tx, userId);
+        await lockPeerPair(w.tx, userId, found.peerId);
+        const [gone] = await w.tx.delete(contacts).where(mine).returning({ fromPhonebook: contacts.fromPhonebook });
+        if (!gone) throw notFound();
+        const links = await unlinkPeer(w.tx, userId, found.peerId);
+        // 주소록과 이어지지 않은 연락처에는 없는 동작이다. 던지면 지운 것도 되돌아간다.
+        if (!gone.fromPhonebook && !links.length) throw notFound();
+        await onDisconnected(w, userId, found.peerId, { blocked: false });
+        w.after(() => changed(userId));
+      });
+      return reply.status(204).send();
+    });
+
+    route('POST', '/v1/phonebook/links/:id', async (req, reply, userId) => {
+      const id = uuid((req.params as { id: string }).id);
+      const { accept } = body(req);
+      if (typeof accept !== 'boolean') throw invalid();
+      if (!(await answerPhonebookAsk({ ...ctx.peer, secret: identity.secret }, userId, id, accept))) throw notFound();
+      return reply.status(204).send();
+    });
+  }
 
   route('POST', '/v1/contacts', async (req, reply, userId) => {
     // 추가 확인 화면은 공개 범위와 그룹을 함께 정한다(명세 16 §9). 새로 추가할 때만 쓴다.
@@ -218,6 +251,8 @@ export function registerContactRoutes(app: FastifyInstance, ctx: AppContext): vo
     const { contact, added } = await runPeer(ctx.peer, async (w) => {
       await lockPeerPair(w.tx, userId, peerId);
       if (await isGone(w.tx, peerId)) throw notFound();
+      // 직접 추가하면 그 상대를 지웠던 기억도 지운다(명세 17 §6).
+      if (identity) await forgetUnlinked(w.tx, userId, [peerId]);
       // 다시 추가하는 것은 차단을 푸는 것이다.
       await w.tx.delete(blocks).where(and(eq(blocks.userId, userId), eq(blocks.peerUserId, peerId)));
       // 요청에 단계가 없고 초대 링크로 이어진 둘이면 내 기본 공개 범위로 넣는다(명세 16 §8).
@@ -249,6 +284,8 @@ export function registerContactRoutes(app: FastifyInstance, ctx: AppContext): vo
       const [existing] = await w.tx.select(contactCols).from(contacts).where(and(eq(contacts.userId, userId), eq(contacts.peerUserId, peerId)));
       return { contact: existing! as ContactDto, added: false };
     });
+    // 주소록에 있던 사람이면 번호를 붙인다.
+    if (config.sms) await ctx.phonebookQueue.add('match', { owner: userId });
     return reply.status(added ? 201 : 200).send(contact);
   });
 
@@ -260,7 +297,7 @@ export function registerContactRoutes(app: FastifyInstance, ctx: AppContext): vo
     const moved = await db.transaction(async (tx) => {
       const rows = await tx
         .update(contacts)
-        .set({ level: level as ContactLevel })
+        .set({ level: level as ContactLevel, touched: true })
         .where(and(inArray(contacts.id, wanted), eq(contacts.userId, userId)))
         .returning(contactCols);
       if (rows.length !== wanted.length) throw notFound();
@@ -293,6 +330,7 @@ export function registerContactRoutes(app: FastifyInstance, ctx: AppContext): vo
       set.muted = muted;
     }
     if (!Object.keys(set).length) throw invalid();
+    set.touched = true;
     const contact = await db.transaction(async (tx) => {
       const [row] = await tx.update(contacts).set(set).where(and(eq(contacts.id, id), eq(contacts.userId, userId))).returning(contactCols);
       if (!row) throw notFound();
@@ -310,9 +348,16 @@ export function registerContactRoutes(app: FastifyInstance, ctx: AppContext): vo
     const [found] = await db.select({ peerId: contacts.peerUserId }).from(contacts).where(mine);
     if (!found) throw notFound();
     await runPeer(ctx.peer, async (w) => {
+      if (identity) await lockPhonebook(w.tx, userId);
       await lockPeerPair(w.tx, userId, found.peerId);
       const [gone] = await w.tx.delete(contacts).where(mine).returning({ id: contacts.id });
       if (!gone) throw notFound();
+      if (identity) {
+        const envs = await forgetPerson(w.tx, { secret: identity.secret, userId, peerId: found.peerId, now: new Date(ctx.now()) });
+        w.after(async () => {
+          for (const env of envs) await publishEnvelope(redis, userId, env);
+        });
+      }
       await onDisconnected(w, userId, found.peerId, { blocked: false });
       w.after(() => changed(userId));
     });

@@ -135,6 +135,7 @@ export interface AppDeps {
   /** `voice`·`phone` 큐 생산자. 없으면 버린다. */
   voiceQueue?: VoiceQueue;
   phoneQueue?: Pick<Queues['phone'], 'add'>;
+  phonebookQueue?: Pick<Queues['phonebook'], 'add'>;
   /** `notice` 큐 생산자. 없으면 버린다. */
   noticeQueue?: Pick<Queues['notice'], 'add'>;
   noticeMailQueue?: Pick<Queues['noticeMail'], 'add'>;
@@ -187,6 +188,7 @@ export interface AppContext {
   dictation: DictationDeps | null;
   voiceQueue: VoiceQueue;
   phoneQueue: Pick<Queues['phone'], 'add'>;
+  phonebookQueue: Pick<Queues['phonebook'], 'add'>;
   noticeQueue: Pick<Queues['notice'], 'add'>;
   noticeMailQueue: Pick<Queues['noticeMail'], 'add'>;
   /** `PC_USER_IDS` 가 비면 null. */
@@ -228,6 +230,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     dictation: deps.dictation ?? null,
     voiceQueue: deps.voiceQueue ?? { add: async () => undefined as never },
     phoneQueue: deps.phoneQueue ?? { add: async () => undefined as never },
+    phonebookQueue: deps.phonebookQueue ?? { add: async () => undefined as never },
     noticeQueue: deps.noticeQueue ?? { add: async () => undefined as never },
     noticeMailQueue: deps.noticeMailQueue ?? { add: async () => undefined as never },
   } as AppContext;
