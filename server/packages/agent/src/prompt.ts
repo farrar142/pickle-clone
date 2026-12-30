@@ -19,7 +19,7 @@ export const saidLine = (said: 'en' | 'ja'): string => {
 /** 작은 모델은 한국어 안내 속 한 줄을 놓치므로 그 언어로도 적는다. 안내의 맨 끝에 둔다. */
 const SAID_IN_ITS_OWN_WORDS = {
   en: 'IMPORTANT: The user’s latest message is in English. Reply in English only, even though these instructions are in Korean.',
-  ja: '重要: ユーザーの直前のメッセージは日本語です。この指示が韓国語でも、日本語だけで返答してください。',
+  ja: '重要: ユーザーの直前のメッセージは日本語です。この指示が韓国語でも、日本語だけで返答してください。アプリの名前は「ピクル」で、「ピクルス」ではありません。',
 } as const;
 
 /** 서버가 카드에 붙이는 단추. 안내에는 한국어로 적혀 있다. */

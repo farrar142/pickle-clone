@@ -111,6 +111,24 @@ describe('talk_to_contact', () => {
     expect((await bubbles(a)).at(-1)).toBe('민수님께 물어볼게요.');
   });
 
+  it('전하기만 하는 부탁은 작업으로 넘기지 않고 talk_to_contact 를 쓰게 한다. 말이 없으면 「전할게요」라고 한다', async () => {
+    const { a, contactId } = await pair();
+    let enqueued = 0;
+    const computerQueue = { enqueue: async () => void (enqueued += 1) };
+    handler = (p) =>
+      p.json.includes('t1')
+        ? p.json.includes('p1')
+          ? textReply('')
+          : toolReply([{ id: 'p1', name: 'talk_to_contact', input: { contactId, quote: '10분 늦는다고' } }])
+        : toolReply([{ id: 't1', name: 'ask_permission', input: { title: '민수에게 메시지 보내기', action: '메시지 보내기' } }]);
+    await say(a, '민수한테 10분 늦는다고 전해 줘', { peer: deps, computerQueue, now: () => NOW });
+    expect(scripted.seen[1]!.json).toContain('talk_to_contact');
+    expect(await errandsOf(a)).toHaveLength(1);
+    expect(enqueued).toBe(0);
+    expect(await e.t.db.select().from(tasks).where(eq(tasks.userId, a))).toEqual([]);
+    expect((await bubbles(a)).at(-1)).toBe('민수님 피클에게 전할게요.');
+  });
+
   it('바로 앞 말의 인용·별명도 받고, 모델이 말이 없으면 서버가 말한다', async () => {
     const { a, contactId } = await pair();
     handler = () => textReply('뭐라고 물을까요?');

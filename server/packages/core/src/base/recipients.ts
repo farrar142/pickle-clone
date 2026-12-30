@@ -112,7 +112,7 @@ export const NOT_CALLED_TEXT =
   '사용자가 부른 이름이 이 사람이 맞는지 확인되지 않아 보내지 않았다. find_phonebook 에 사용자가 부른 말을 그대로 넣어 찾고, 한 사람이면 그 contactId 로 다시 부른다. 아니면 누구에게 전할지 되묻는다.';
 
 export function whichPersonText(many: readonly Person[]): string {
-  const list = many.map((p) => `「${p.label}」${p.contactId ? `(뒤 4자 ${p.contactId.slice(-4)})` : '(피클 연락처 아님)'}`).join(', ');
+  const list = many.map((p) => `「${p.label}」${p.contactId ? '' : '(피클 연락처 아님)'}`).join(', ');
   return `부른 이름에 맞는 사람이 여럿이라 보내지 않았다. 고르지 말고 누구인지 사용자에게 묻는다: ${list}`;
 }
 

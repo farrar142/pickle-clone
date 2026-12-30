@@ -492,6 +492,8 @@ describe('번호 인증을 켠 서버: 말 전하기의 받는 사람(명세 17 
     expect(await sent(userId)).toEqual([]);
     expect(prompts()).toContain(`contactId=${park}`);
     expect(prompts()).toContain('여럿이라 보내지 않았다');
+    // 이름이 다른 사람들에게는 id 조각을 붙이지 않는다.
+    expect(prompts()).not.toContain('(뒤 4자 ');
     await tell(userId, '박민수한테 도착했다고 전해', talk(park, '도착했다고'), textReply('네'));
     expect(await sent(userId)).toEqual([park]);
   });

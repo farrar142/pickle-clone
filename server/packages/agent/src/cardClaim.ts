@@ -19,6 +19,19 @@ const CLAIM_FOREIGN = /\bI(?:'ve|’ve| have)? (?:just )?(?:put up|posted|create
 
 export const claimsCard = (text: string): boolean => CLAIM.test(text) || CLAIM_FOREIGN.test(text);
 
+/** 「단추를 올렸다」는 말. 화면을 여는 도구(`open_screen`)가 만드는 것이 단추다. */
+const BUTTON = new RegExp(
+  [
+    `(?:단추|버튼)(?:를|을|은|는|이|도)?\\s*(?:(?:새로|다시|하나)\\s*)?(?:(?:올렸|띄웠|만들었|붙였)${DONE}|(?:올려|띄워|만들어|붙여)\\s?(?:뒀|두었|놨|놓았|드렸)${DONE})`,
+    `\\bI(?:'ve|’ve| have)? (?:just )?(?:put up|added|created|posted|made) (?:a |an |the )?(?:[\\w-]+ )?button\\b`,
+    `ボタンを(?:表示し|出し|追加し|作り|作成し)(?:ました|ておきました)`,
+  ].join('|'),
+  'i',
+);
+export const claimsButton = (text: string): boolean => BUTTON.test(text);
+export const BUTTON_MISSED_TEXT = '단추를 올리지 못했어요. 부탁을 다시 말해 주세요.';
+export const BUTTON_MISSED_NOTE = '이번 차례에는 단추를 올린 도구가 없다. 화면을 여는 부탁이면 open_screen 을 부른다. 앞에 올린 단추를 가리키는 말이면 새로 올렸다고 하지 않는다.';
+
 /** 「걸기」를 눌러 달라는 말. 열린 전화 카드가 없으면 누를 것이 없다. */
 export const asksPress = (text: string): boolean =>
   /걸기[」"']?\s*(?:버튼)?\s*(?:을|를)?\s*(?:눌러\s?(?:주|줘)|눌러 ?보)|\b(?:tap|press|click) (?:the )?[“"']?Call\b|「(?:かける|発信)」(?:ボタン)?を(?:押して|タップして)/i.test(text);

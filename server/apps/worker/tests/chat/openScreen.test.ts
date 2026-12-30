@@ -1,7 +1,7 @@
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { MockLanguageModelV4 } from 'ai/test';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { cards, contacts, devices, users } from '@pickle/db';
+import { cards, contacts, devices, messages, users } from '@pickle/db';
 import type { ModelRouter } from '@pickle/agent';
 import { postMessage } from '@pickle/events';
 import { createTurnRunner } from '@pickle/core/chat/turn.js';
@@ -95,5 +95,24 @@ describe('open_screen', () => {
     expect(android.rows).toEqual([]);
     expect(android.prompts).toContain('휴대폰 설정에서 바꾼다');
     expect((await cardsAfter('iPhone')).rows).toMatchObject([{ state: { target: 'display' } }]);
+  });
+
+  it('도구 없이 단추를 올렸다고 하면 한 번 다시 시키고, 그래도면 못 올렸다고 한다', async () => {
+    const run = async (second: ReturnType<typeof toolReply>) => {
+      const userId = await newSettingUser(e);
+      await e.t.db.update(users).set({ onboardingStep: 'done' }).where(eq(users.id, userId));
+      let step = 0;
+      const llm = new MockLanguageModelV4({ doGenerate: async () => ((step += 1) === 2 ? second : textReply('단추를 올렸어요.')) });
+      const { message } = await postMessage(e.t.db, e.redis, { userId, role: 'user', kind: 'text', body: { text: '주소록 다시 불러와 줘' } });
+      await createTurnRunner({ model: () => llm })({ db: e.t.db, redis: e.redis }, userId, message.id);
+      const texts = (await e.t.db.select().from(messages).where(and(eq(messages.userId, userId), eq(messages.role, 'pickle'), eq(messages.kind, 'text')))).map((m) => (m.body as { text: string }).text);
+      return { texts, rows: await e.t.db.select().from(cards).where(eq(cards.userId, userId)) };
+    };
+    const made = await run(toolReply([{ id: 's1', name: 'open_screen', input: { target: 'archive' } }]));
+    expect(made.rows).toHaveLength(1);
+    expect(made.texts).toContain('단추를 올렸어요.');
+    const missed = await run(textReply('단추를 올렸어요.'));
+    expect(missed.rows).toEqual([]);
+    expect(missed.texts).toEqual(['단추를 올리지 못했어요. 부탁을 다시 말해 주세요.']);
   });
 });

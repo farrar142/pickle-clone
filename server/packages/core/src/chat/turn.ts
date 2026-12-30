@@ -24,6 +24,10 @@ import {
   pickRouter,
   runAgentStep,
   withoutInternalMarks,
+  BUTTON_MISSED_NOTE,
+  BUTTON_MISSED_TEXT,
+  claimsButton,
+  TALK_TO_CONTACT,
   CARD_MISSED_NOTE,
   CARD_MISSED_TEXT,
   CHANGE_MISSED_NOTE,
@@ -66,7 +70,7 @@ import { attachmentSession, seesOf, withAttachments, withoutAttachmentFiles, typ
 import { readNow } from '../base/marks.js';
 import { confirmedAppointments } from '../base/appointments.js';
 import { peerRecords } from '../peer/history.js';
-import { peerState, runPeerTools } from '../peer/turn.js';
+import { peerState, relayRefusals, runPeerTools } from '../peer/turn.js';
 import { approveAtOnce, runCardCalls, type CardTurn } from './chatAnswer.js';
 import { peerRecordText, peerStatusText, peerTasksOf } from '../peer/task.js';
 import { doneWork, promptState } from './promptState.js';
@@ -354,6 +358,11 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
         const cardMade = () => moved || spokenFor.some((r) => r.ok && r.noticed);
         /** 낼 말이 없는 카드를 가리킨다: 올렸다고 하거나, 열린 카드가 없는데 「걸기」를 누르라고 한다. */
         const untrueCard = async (text: string) => claimsCard(text) || (asksPress(text) && !(await hasOpenPhoneCard(db, userId)));
+        /** 도구 없이 단추를 올렸다고 해 한 번 다시 시켰다. */
+        let askedButton = false;
+        let claimedButton = false;
+        let buttonMade = false;
+        const untrueButton = (text: string) => !buttonMade && !invite && !cardMade() && claimsButton(text);
         /** 이번 차례에 무엇을 바꾸거나 만든 도구가 있다. */
         let changed = false;
         /** 도구 없이 바꿨다고 해 한 번 다시 시켰다. */
@@ -379,7 +388,7 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
           const feature = await loadChatTools(opts.features, { userId, messageId, userText: quotable, said: pendingText, marks: toolMarks });
           marks = joinMarks(marks, feature.marks);
           Object.assign(toolMarks, marks);
-          const notes = [...(feature.running ? [`켜 둔 것: ${feature.running.join(', ') || '없음'}`] : []), ...(askedCard ? [(await hasOpenPhoneCard(db, userId)) ? CARD_MISSED_NOTE : NO_OPEN_CARD_NOTE] : []), ...(askedChange ? [CHANGE_MISSED_NOTE] : [])];
+          const notes = [...(feature.running ? [`켜 둔 것: ${feature.running.join(', ') || '없음'}`] : []), ...(askedCard ? [(await hasOpenPhoneCard(db, userId)) ? CARD_MISSED_NOTE : NO_OPEN_CARD_NOTE] : []), ...(askedButton ? [BUTTON_MISSED_NOTE] : []), ...(askedChange ? [CHANGE_MISSED_NOTE] : [])];
           const step = await runAgentStep({
             router,
             system: buildSystemPrompt({ said: languageOf(quotableText(m.body)) ?? languageOf(quotable) ?? u.locale, locale: u.locale, ...(opts.peer ? { peer } : {}), appointments, userName: u.name ?? '사용자', pickleName: state.pickleName, speechStyle: state.speechStyle, activeTasks: active, computer: opts.computerQueue !== undefined, autonomy: state.autonomy, rules: state.rules, records: state.records, addresses: state.addresses, done: await doneWork(db, userId), settingTools: true, ...(opts.accountDeletion ? { accountDeletion: true } : {}), waiting: state.waiting, running, lateAnswers, connected: feature.connected, guides: [...feature.guides, ...(attachments ? [ATTACHMENT_GUIDE] : [])], ...(opts.vault ? { vault: { secrets: await vaultSecrets(db, userId), turn: opts.computerQueue !== undefined } } : {}) }),
@@ -408,6 +417,15 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
               continue;
             }
             claimed = true;
+          }
+          if (step.calls.length === 0 && untrueButton(step.text)) {
+            if (!askedButton) {
+              askedButton = true;
+              console.warn(JSON.stringify({ level: 'warn', event: 'turn_button_claim_retry', messageId, retries: 1 }));
+              n -= 1;
+              continue;
+            }
+            claimedButton = true;
           }
           if (step.calls.length === 0 && untrueChange(step.text)) {
             if (!askedChange) {
@@ -439,14 +457,17 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
             ...(await runSettingTools({ db, redis, userId, messageId, userText: quotable, places, marks }, settingCalls)),
             ...(await runScreenTools({ db, redis, userId, said: pendingText }, step.calls.filter((c) => c.name === OPEN_SCREEN))),
           ];
+          buttonMade ||= settingResults.some((r) => r.ok && r.call.name === OPEN_SCREEN);
           for (const c of step.calls.filter((c) => c.name === FIND_PHONEBOOK && feature.has(c.name))) {
             const name = (c.input as { name?: unknown } | null)?.name;
             if (typeof name === 'string') sought.push(name);
           }
           const peerCalls = step.calls.filter((c) => isOwnerPeerToolName(c.name) && c.name in peerTools);
-          const peerResults = await runPeerTools({ db, redis, userId, messageId, saidAt: m.createdAt, said: quotable, before: quotableText(before?.body), peer: opts.peer, ...(bookKey ? { book: { secret: bookKey, sought } } : {}) }, peerCalls);
+          const peerContext = { db, redis, userId, messageId, saidAt: m.createdAt, said: quotable, before: quotableText(before?.body), peer: opts.peer, ...(bookKey ? { book: { secret: bookKey, sought } } : {}) };
+          const peerResults = await runPeerTools(peerContext, peerCalls);
           const wanted = smallTalk || cardOutcome.changing ? [] : step.calls.filter((c) => isComputerToolName(c.name) || (c.name === USE_PC && c.name in baseTools) || c.name === ASK_PERMISSION || (opts.vault && c.name === REQUEST_ACCESS) || (opts.vault && c.name === REQUEST_CARD));
-          const blocked = contactRefusals(wanted, pendingText, feature.has(PHONE_CALL), feature.numberAsked && onlyOneRequest(pendingText));
+          const contactBlocked = contactRefusals(wanted, pendingText, feature.has(PHONE_CALL), feature.numberAsked && onlyOneRequest(pendingText));
+          const blocked = contactBlocked.length === 0 && TALK_TO_CONTACT in peerTools ? await relayRefusals(peerContext, wanted, state.rules.length > 0) : contactBlocked;
           const calls = blocked.length > 0 ? [] : wanted;
           // 컴퓨터 도구와 함께 부른 것 가운데 작업 안에서 돌 것은 그대로 넘긴다.
           const toTask = calls.length > 0 && opts.computerQueue ? step.calls.filter((c) => feature.runsInTask.includes(c.name)) : [];
@@ -534,6 +555,7 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
         }
         text = said || (fallbackOf(spokenFor) ?? '');
         if (!cardMade() && (claimed || (await untrueCard(text)))) text = CARD_MISSED_TEXT;
+        else if (claimedButton || untrueButton(text)) text = BUTTON_MISSED_TEXT;
         else if (claimedChange || untrueChange(text)) text = CHANGE_MISSED_TEXT;
         if (!text && moved) return;
         if (!text && smallTalk && !settingsRun) text = '별말씀을요.';
