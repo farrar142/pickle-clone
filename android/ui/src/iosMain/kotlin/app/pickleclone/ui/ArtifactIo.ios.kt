@@ -137,6 +137,14 @@ actual fun rememberArchiveActions(archive: ArchiveEngine): ArchiveActions {
                     showNotice(getString(if (ok) Res.string.artifact_copied else Res.string.artifact_copy_failed))
                 }
             },
+            onFetch = { a ->
+                val dir = NSTemporaryDirectory() + "shared/played"
+                val files = NSFileManager.defaultManager
+                files.removeItemAtPath(dir, null)
+                files.createDirectoryAtPath(dir, true, null, null)
+                val path = "$dir/${a.id}.${a.name.substringAfterLast('.', "mp4")}"
+                path.takeIf { archive.downloadTo(a.id, it) }
+            },
             onForgetExports = ::removeSharedFiles,
             onShare = { a ->
                 scope.launch {

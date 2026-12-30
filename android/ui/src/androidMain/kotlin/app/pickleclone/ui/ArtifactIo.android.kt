@@ -165,6 +165,14 @@ actual fun rememberArchiveActions(archive: ArchiveEngine): ArchiveActions {
                     toast(if (ok) Res.string.artifact_copied else Res.string.artifact_copy_failed)
                 }
             },
+            onFetch = { a ->
+                // 공유용 파일과 다른 자리: 트는 동안 다음 공유가 지우지 않는다.
+                val file = withContext(Dispatchers.IO) {
+                    val dir = File(context.cacheDir, "shared/played").apply { deleteRecursively(); mkdirs() }
+                    File(dir, File(a.name).name.takeUnless { it.isBlank() || it == "." || it == ".." } ?: "video.mp4")
+                }
+                file.absolutePath.takeIf { archive.downloadTo(a.id, it) }
+            },
             onForgetExports = { File(context.cacheDir, "shared").deleteRecursively() },
             onShare = { a ->
                 scope.launch {

@@ -6,6 +6,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.runtime.getValue
@@ -171,6 +172,24 @@ class ArchiveScreenTest {
         state = state.copy(items = emptyList())
         rule.onNodeWithContentDescription("복사").assertDoesNotExist()
         rule.onNodeWithText("아직 생성한 미디어가 없어요").assertExists()
+    }
+
+    @Test
+    fun 보관함의_동영상은_안에서_틀고_종류는_말로_적는다() {
+        val clip = Artifact("v1", null, "clip.mp4", "video/mp4", 2048, "2026-12-03T03:00:00Z")
+        val word = Artifact("w1", null, "견적서.docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document", 4096, "2026-12-01T03:00:00Z")
+        val fetched = mutableListOf<String>()
+        val actions = ArchiveActions(onFetch = { fetched += it.id; "/tmp/clip.mp4" })
+        rule.setContent { PickleTheme { ChatHomeScreen("삐뺘", ChatState(), {}, { _, _ -> }, {}, archive = ArchiveState(items = listOf(word, clip), loaded = true), archiveActions = actions) } }
+        rule.onNodeWithText("보관함").performClick()
+        rule.onNodeWithText("Word 문서 · 4.0 KB · ", substring = true).assertExists()
+        rule.onNodeWithText("미디어").performClick()
+        rule.onNodeWithText("▶", useUnmergedTree = true).assertExists()
+        rule.onNodeWithContentDescription("clip.mp4").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithTag("video").assertExists()
+        rule.onNodeWithText("동영상 · 2.0 KB · ", substring = true).assertExists()
+        assertEquals(listOf("v1"), fetched)
     }
 
     @Test
