@@ -203,7 +203,9 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
   ]);
   const never = neverRows.map((r) => r.text);
   const ownerName = owner?.name || '사용자';
-  const myNumber = phone.shareNumber && deps.realPhone ? await readMyPhoneNumber(db, { userId, secret: deps.realPhone.numberHashKey }) : null;
+  const saved = phone.shareNumber && deps.realPhone ? await readMyPhoneNumber(db, { userId, secret: deps.realPhone.numberHashKey }) : null;
+  // 승인 때 본 번호가 아니면 말하지 않는다.
+  const myNumber = saved && (!phone.sharedNumberHash || phoneNumberHash(saved, deps.realPhone!.numberHashKey) === phone.sharedNumberHash) ? saved : null;
   const withheldNumber = !phone.shareNumber && deps.realPhone ? await readMyPhoneNumber(db, { userId, secret: deps.realPhone.numberHashKey }) : null;
   const reservedMinutes = usage?.reserved ?? REAL_PHONE_LIMITS.maxMinutes;
   const todayDate = koreaDate(deps.now());

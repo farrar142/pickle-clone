@@ -313,6 +313,12 @@ export const PHONE_CALL_CARD_V3_BUNDLE: Bundle = {
             "text": "내 번호를 알려 줘도 돼요"
           },
           {
+            "type": "Text",
+            "text": "지금은 밤이에요",
+            "style": "caption",
+            "visible": "state.when == 'morning'"
+          },
+          {
             "type": "Button",
             "text": "{{ state.approveLabel }}",
             "onTap": {
@@ -323,6 +329,19 @@ export const PHONE_CALL_CARD_V3_BUNDLE: Bundle = {
               "when": "{{ state.when }}"
             },
             "style": "primary"
+          },
+          {
+            "type": "NightCallButton",
+            "text": "지금 걸기",
+            "visible": "state.when == 'morning'",
+            "onTap": {
+              "action": "approveAction",
+              "actionId": "{{ state.actionId }}",
+              "version": "{{ state.version }}",
+              "cardVersion": 3,
+              "when": "nightNow"
+            },
+            "style": "secondary"
           },
           {
             "type": "Button",

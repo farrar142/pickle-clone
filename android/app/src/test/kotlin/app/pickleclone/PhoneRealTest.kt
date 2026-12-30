@@ -18,7 +18,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -94,7 +98,7 @@ class PhoneRealTest {
         }
     }
 
-    private fun card() = show {
+    private fun card(state: Value = this.state) = show {
         androidx.compose.foundation.layout.Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp)) {
             proactiveCardFor("phone-call-card")!!(ProactiveCard(bundle, state, "2026-03-02T05:00:00.000Z") { true })
         }
@@ -169,7 +173,96 @@ class PhoneRealTest {
         rule.onNodeWithText("번호를 저장하면 걸 수 있어요").assertDoesNotExist()
         rule.onNodeWithText("걸기").performScrollTo().performClick()
         awaitRequest("POST", "/v1/actions/a1/approve")
-        assertEquals("""{"version":0,"cardVersion":3,"shareNumber":true,"when":"now"}""", body("POST", "/v1/actions/a1/approve"))
+        assertEquals("""{"version":0,"cardVersion":3,"shareNumber":true,"when":"now","myNumber":"010-1234-5678"}""", body("POST", "/v1/actions/a1/approve"))
+    }
+
+    /** 저장한 번호가 있는 카드에서 「내 번호를 알려 줘도 돼요」를 켠다. */
+    private fun sharing(number: String = "010-1234-5678") {
+        server.on("GET", "/v1/me/phone", """{"number":"$number"}""")
+        server.on("POST", "/v1/actions/a1/approve", "{}")
+        card()
+        rule.onNodeWithText("내 번호를 알려 줘도 돼요").performScrollTo().performClick()
+        await(number)
+    }
+
+    @Test
+    fun 저장한_번호를_카드에서_고치면_새_번호가_보이고_그_번호로_건다() {
+        server.on("PUT", "/v1/me/phone", """{"number":"010-9999-8888"}""")
+        sharing()
+        shot("phone-real-card-saved")
+        rule.onNodeWithText("수정").performScrollTo().performClick()
+        // 지금 번호가 채워진 입력칸이 열리고, 고치는 동안에는 걸지 않는다.
+        rule.onNode(hasSetTextAction()).assertTextContains("010-1234-5678")
+        rule.onNodeWithText("걸기").assertIsNotEnabled()
+        rule.onNode(hasSetTextAction()).performScrollTo().performTextReplacement("01099998888")
+        shot("phone-real-card-number-edit")
+        rule.onNodeWithText("저장").performScrollTo().performClick()
+        await("010-9999-8888")
+        rule.onNode(hasSetTextAction()).assertDoesNotExist()
+        rule.onNodeWithText("걸기").performScrollTo().performClick()
+        awaitRequest("POST", "/v1/actions/a1/approve")
+        assertEquals("""{"version":0,"cardVersion":3,"shareNumber":true,"when":"now","myNumber":"010-9999-8888"}""", body("POST", "/v1/actions/a1/approve"))
+    }
+
+    @Test
+    fun 번호_수정을_취소하면_저장한_번호가_그대로다() {
+        sharing()
+        rule.onNodeWithText("수정").performScrollTo().performClick()
+        rule.onNode(hasSetTextAction()).performScrollTo().performTextReplacement("01099998888")
+        rule.onNodeWithText("취소").performScrollTo().performClick()
+        rule.onNode(hasSetTextAction()).assertDoesNotExist()
+        rule.onNodeWithText("010-1234-5678").assertExists()
+        rule.onNodeWithText("걸기").assertIsEnabled()
+        assertEquals(0, server.requests.count { it.method == "PUT" })
+    }
+
+    @Test
+    fun 다른_곳에서_번호가_바뀌었으면_까닭을_보이고_새_번호를_읽는다() {
+        sharing()
+        server.on("GET", "/v1/me/phone", """{"number":"010-9999-8888"}""")
+        server.on("POST", "/v1/actions/a1/approve", """{"error":{"code":"phone_number_changed","message":"내 전화번호가 바뀌었어요. 다시 확인해 주세요."}}""", 409)
+        rule.onNodeWithText("걸기").performScrollTo().performClick()
+        await("010-9999-8888")
+        rule.onNodeWithText("내 전화번호가 바뀌었어요. 다시 확인해 주세요.").assertExists()
+        rule.onNodeWithText("걸지 못했어요.").assertDoesNotExist()
+    }
+
+    private val night = Value.Obj((state as Value.Obj).fields + mapOf("when" to Value.Str("morning"), "approveLabel" to Value.Str("아침 8시에 걸기")))
+
+    private fun nightCard() {
+        server.on("POST", "/v1/actions/a1/approve", "{}")
+        card(night)
+        rule.onNodeWithText("지금은 밤이에요").assertExists()
+        rule.onNodeWithText("아침 8시에 걸기").assertExists()
+        rule.onNodeWithText("안 걸기").assertExists()
+    }
+
+    private fun nightPress(label: String, wanted: String) {
+        rule.onNodeWithText(label).performScrollTo().assertIsDisplayed().performClick()
+        awaitRequest("POST", "/v1/actions/a1/approve")
+        assertEquals("""{"version":0,"cardVersion":3,"shareNumber":false,"when":"$wanted"}""", body("POST", "/v1/actions/a1/approve"))
+    }
+
+    @Test
+    fun 밤_카드의_지금_걸기는_바로_걸겠다고_보낸다() {
+        nightCard()
+        shot("phone-real-card-night")
+        nightPress("지금 걸기", "nightNow")
+    }
+
+    @Test
+    @Config(qualifiers = "+w320dp-h640dp-xhdpi", fontScale = 2f)
+    fun 큰_글씨의_밤_카드에서도_세_버튼을_누를_수_있다() {
+        nightCard()
+        rule.onNodeWithText("지금 걸기").performScrollTo()
+        shot("phone-real-card-night-large")
+        nightPress("아침 8시에 걸기", "morning")
+    }
+
+    @Test
+    fun 새_버튼을_모르는_앱의_밤_카드에는_아침과_안_걸기만_있다() {
+        val old = texts(resolveBundle(bundle, night, "2026-03-02T05:00:00.000Z", KNOWN_TYPES - "NightCallButton")!!)
+        assertEquals(listOf("아침 8시에 걸기", "안 걸기"), old.filter { it.first == "Button" || it.first == "NightCallButton" }.map { it.second })
     }
 
     @Test

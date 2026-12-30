@@ -1153,6 +1153,10 @@ export const phoneCalls = pgTable(
     /** 내 번호를 남겨 달라는 부탁이 있었다. 말하는 것은 `share_number` 가 켜졌을 때만이다. */
     leaveNumber: boolean('leave_number').notNull().default(false),
     scheduledAt: ts('scheduled_at'),
+    /** 밤 카드에서 사용자가 「지금 걸기」를 눌렀다. 이 줄의 전화는 밤에도 건다. */
+    nightOk: boolean('night_ok').notNull().default(false),
+    /** 승인할 때 알려 주기로 한 내 번호의 해시. 걸 때 저장한 번호가 다르면 그 번호는 말하지 않는다. */
+    sharedNumberHash: text('shared_number_hash'),
     /** INVITE 직전에 한 번만 쓴다(CAS). 하루·번호별 통수는 이것을 센다. */
     dialedAt: ts('dialed_at'),
     connectedSeconds: integer('connected_seconds'),
