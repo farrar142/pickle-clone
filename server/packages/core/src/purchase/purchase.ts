@@ -7,7 +7,7 @@ import { permissionRequests, taskSteps, vaultItems, type Db } from '@pickle/db';
 import type { VaultRequestData } from '@pickle/vault';
 import { payLabels, paysFor } from '@pickle/protocol';
 import { mcpPinOf } from '../mcp/cards.js';
-import { endsPayment, nameOf } from './payName.js';
+import { endsPayment, nameOf, unquoteLine } from './payName.js';
 import type { PreviousPayment } from '@pickle/agent';
 
 export interface PurchaseApproval {
@@ -89,7 +89,7 @@ export const PAID_ONCE_TEXT =
 const PAY_BUTTON = /결제|주문|구매|예약|신청|pay|buy|order|checkout/i;
 /** 이름에 결제·주문 낱말이 있어도 보거나 다음 화면으로 가기만 한다. */
 const passesOnly = (line: string): boolean => {
-  const name = nameOf(line);
+  const name = nameOf(unquoteLine(line));
   return !!name && !endsPayment(name) && PAY_BUTTON.test(name);
 };
 
@@ -151,7 +151,7 @@ export async function spendOnPress(db: Db, o: { taskId: string; tool: string; in
   const line = click && typeof input.ref === 'string' ? lineOfRef(o.seen, input.ref) : null;
   if (line && PICKS.test(line)) return;
   // 보거나 다음 화면으로 가기만 하는 이름은 승인을 쓰지 않는다.
-  const pays = click && pressesPayButton(input, o.seen) && !(line && passesOnly(line));
+  const pays = click && ((!!line && endsPayment(nameOf(unquoteLine(line)))) || (pressesPayButton(input, o.seen) && !(line && passesOnly(line))));
   if (pays || (await cardFilled(db, o.taskId))) await spendApproval(db, o.taskId, o.at);
 }
 

@@ -17,7 +17,7 @@ export async function guard(d: Desk, s: State, call: AgentCall, isAction: boolea
   if (s.mustAsk && call.name === 'browser_click' && pressesPayButton(call.input, s.messages)) return { text: ASK_FIRST_TEXT, overLimit: false };
   const press = d.peer ? peerPress(call.name, call.input, s.messages) : 'free';
   if (press !== 'free' && !(await allowPeerPress(d.db, { taskId: d.taskId, press, host: await currentHost(d, s), askedHosts: s.askedHosts, after: s.changedAt, at: d.now() }))) return { text: PEER_BLOCKED_TEXT, overLimit: false };
-  // 부탁 작업은 위의 더 엄한 관문이 본다.
-  if (!d.peer && (call.name === 'browser_click' || call.name === 'browser_type') && (await payBlocked(d.db, { userId: d.userId, taskId: d.taskId, fromCall: d.task.fromCallId !== null, tool: call.name, input: call.input, seen: s.messages, url: s.pageUrl ?? '', after: s.changedAt }))) return { text: PAY_APPROVAL_TEXT, overLimit: false };
+  // 부탁 작업은 위의 더 엄한 관문이 본다. 내 PC 를 기다렸다 잇는 호출은 처음에 지났다.
+  if (!d.peer && s.pcResume?.callId !== call.id && (call.name === 'browser_click' || call.name === 'browser_type') && (await payBlocked(d.db, { userId: d.userId, taskId: d.taskId, fromCall: d.task.fromCallId !== null, tool: call.name, input: call.input, seen: s.messages, url: s.pageUrl ?? '', after: s.changedAt }))) return { text: PAY_APPROVAL_TEXT, overLimit: false };
   return null;
 }
