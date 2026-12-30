@@ -112,7 +112,7 @@ class ArchiveScreenTest {
     private val sheet = Artifact("x1", null, "견적.pdf", "application/pdf", 4096, "2026-12-01T03:00:00Z", messageSeq = 5)
 
     @Test
-    fun 파일은_아티팩트에_사진은_미디어에_날짜별로_놓인다() {
+    fun 파일은_문서에_사진은_미디어에_날짜별로_놓인다() {
         show(ArchiveState(items = listOf(a1, photo, sheet), loaded = true))
         rule.onNodeWithText("데이트_코스.md").assertExists()
         rule.onNodeWithText("12월 3일").assertExists()
@@ -145,7 +145,7 @@ class ArchiveScreenTest {
         assertEquals(listOf("x1"), copied)
         menu("채팅에서 보기")
         assertEquals(listOf(5L), jumped)
-        rule.onNodeWithText("아티팩트").assertDoesNotExist()
+        rule.onNodeWithText("문서").assertDoesNotExist()
     }
 
     @Test

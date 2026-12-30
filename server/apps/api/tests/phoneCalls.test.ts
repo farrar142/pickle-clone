@@ -1,8 +1,8 @@
 // 연습 전화 API 와 허락 카드(명세 07 §8·§13).
 import { eq, ne } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { calls, cards, pendingActions, phoneCalls, phoneLines, phoneQuestions } from '@pickle/db';
-import { activateCall, insertCard, insertPhoneQuestionCard, insertRealPhoneCallCard } from '@pickle/events';
+import { calls, cards, messages, pendingActions, phoneCalls, phoneLines, phoneQuestions } from '@pickle/db';
+import { activateCall, insertCard, insertPhoneQuestionCard, insertRealPhoneCallCard, postMessage } from '@pickle/events';
 import { loadCallSettings, PHONE_CALL_CARD_REF, type PhoneCallStatus } from '@pickle/protocol';
 import { LoopbackTransport, StubVoiceGateway } from '@pickle/voice/testing';
 import { bearer, createHarness, newSession, type Harness } from './helpers.js';
@@ -145,6 +145,23 @@ describe('연습 전화 API', () => {
     await me.call('POST', `/v1/actions/${full.actionId}/approve`, { version: 0 });
     expect(await card(full.actionId)).toMatchObject({ status: 'failed', statusText: '오늘 걸 수 있는 횟수를 다 썼어요' });
     expect((await row(full.phoneId)).status).toBe('cancelled');
+  });
+
+  it('안 걸기로 닫으면 「걸기를 누르면」 말풍선도 닫힌 글이 된다. 뒤에 올린 카드의 말풍선은 그대로다', async () => {
+    const me = await user();
+    const bubble = async () => {
+      const posted = await postMessage(h.t.db, h.redis, { userId: me.id, role: 'pickle', kind: 'text', body: { text: '연습 전화 카드를 올렸어요. 「연습 전화 걸기」를 누르면 걸게요' } });
+      return posted.message.id;
+    };
+    const text = async (id: string) => ((await h.t.db.select().from(messages).where(eq(messages.id, id)))[0]!.body as { text: string }).text;
+    const first = await withCard(me.id);
+    const firstBubble = await bubble();
+    const second = await withCard(me.id);
+    const secondBubble = await bubble();
+    expect((await me.call('POST', `/v1/actions/${first.actionId}/dismiss`, { version: 0 })).statusCode).toBe(204);
+    expect(await text(firstBubble)).toBe('전화 카드를 닫았어요. 전화는 걸지 않았어요');
+    expect(await text(secondBubble)).toContain('누르면 걸게요');
+    expect((await card(second.actionId)).status).toBe('open');
   });
 
   it('목록은 건 시각 순이고, 걸기 전이면 만든 시각이다', async () => {

@@ -94,6 +94,18 @@
         {
           "required": ["id"],
           "properties": {
+            "type": { "const": "message.updated" },
+            "payload": {
+              "type": "object",
+              "required": ["message"],
+              "additionalProperties": false,
+              "properties": { "message": { "$ref": "#/$defs/message" } }
+            }
+          }
+        },
+        {
+          "required": ["id"],
+          "properties": {
             "type": { "const": "message.ack" },
             "payload": {
               "type": "object",

@@ -4,7 +4,7 @@ import type { PickleLook } from './look.js';
 import { validateEventSchema } from './schemas.js';
 
 export const SERVER_EVENT_TYPES = [
-  'hello', 'message.created', 'message.ack', 'status.changed', 'pickle.ready', 'card.created', 'card.patch', 'artifact.created', 'artifact.deleted', 'device.request', 'autonomy.changed', 'contacts.changed', 'peer.changed', 'connection.updated', 'connection.failed', 'schedule.updated', 'memory.updated', 'call.changed', 'phone.changed', 'phone.line', 'pc.status', 'push', 'transfer.changed', 'messages.rewound', 'pickle.look', 'mcp.changed',
+  'hello', 'message.created', 'message.updated', 'message.ack', 'status.changed', 'pickle.ready', 'card.created', 'card.patch', 'artifact.created', 'artifact.deleted', 'device.request', 'autonomy.changed', 'contacts.changed', 'peer.changed', 'connection.updated', 'connection.failed', 'schedule.updated', 'memory.updated', 'call.changed', 'phone.changed', 'phone.line', 'pc.status', 'push', 'transfer.changed', 'messages.rewound', 'pickle.look', 'mcp.changed',
 ] as const;
 export const CLIENT_EVENT_TYPES = ['message.send', 'choice.select', 'permission.answer'] as const;
 
@@ -51,6 +51,8 @@ interface Envelope<T extends string, P> {
 export type ServerEvent =
   | Envelope<'hello', { lastEventId: number; serverTime: string; status: string | null }>
   | Envelope<'message.created', { message: WireMessage }>
+  /** 이미 낸 말풍선의 글이 바뀌었다(예약 말풍선). 앱은 가진 말풍선만 바꾼다. */
+  | Envelope<'message.updated', { message: WireMessage }>
   | Envelope<'message.ack', { clientId: string; messageId: string }>
   | Envelope<'status.changed', { text: string | null }>
   | Envelope<'pickle.ready', Record<string, never>>

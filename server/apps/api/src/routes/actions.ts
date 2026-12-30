@@ -1,13 +1,13 @@
 // 확인 카드의 승인·닫기 `/v1/actions/{id}/approve|dismiss`(명세 06 §11, #474).
 // 일정 넣기는 worker 의 `connect` 작업이 한다(api 는 비밀 보관에서 값을 열 수 없다).
 // 전화 카드의 승인은 전화를 줄 세우거나 아침으로 예약한다(명세 07 §8, 명세 14 §6.4).
-import { isPhoneNight, isPracticePhone, nextPhoneMorning, PHONE_APPROVE_LABELS, realPhoneRefusalText, type PhoneApproveRequest } from '@pickle/protocol';
+import { isPhoneNight, isPracticePhone, nextPhoneMorning, normalizePhoneNumber, PHONE_APPROVE_LABELS, realPhoneRefusalText, type PhoneApproveRequest } from '@pickle/protocol';
 import { and, eq, ne } from 'drizzle-orm';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import { calls, cards, pendingActions, phoneCalls, sessions, userPhone, type DbExecutor, mcpDeviceFlows, mcpFlows } from '@pickle/db';
+import { calls, cards, pendingActions, phoneCalls, sessions, type DbExecutor, mcpDeviceFlows, mcpFlows } from '@pickle/db';
 import type { McpAddPayload } from '@pickle/core/mcp/addCard.js';
 import { dropUnconnected } from '@pickle/core/mcp/userServers.js';
-import { answerOffer, checkRealPhone, closePhoneAction, expireEarlierPhoneQuestions, patchCardTx, phoneLimitReached, PHONE_LIMIT_TEXT, publishEnvelope, publishEvent, type PhoneCallPayload } from '@pickle/events';
+import { answerOffer, checkRealPhone, closePhoneAction, expireEarlierPhoneQuestions, patchCardTx, phoneLimitReached, phoneNumberHash, PHONE_LIMIT_TEXT, publishEnvelope, publishEvent, readMyPhoneNumber, type PhoneCallPayload } from '@pickle/events';
 import type { PatchOp, PendingActionState } from '@pickle/protocol';
 import type { AppContext } from '../app.js';
 import { requireAuth } from '../auth.js';
@@ -24,8 +24,8 @@ const NOT_DONE_TEXT = { calendar_add: '일정에 넣지 않았어요', calendar_
 /** 실제 전화 카드의 승인 본문. 빠지거나 틀리면 걸지 않는다 — 카드를 모르는 지난 앱이 누른 것일 수 있다. */
 function realApproval(body: unknown): Omit<PhoneApproveRequest, 'version'> {
   const b = (body ?? {}) as Partial<Record<keyof PhoneApproveRequest, unknown>>;
-  if (b.cardVersion !== 3 || typeof b.shareNumber !== 'boolean' || (b.when !== 'now' && b.when !== 'morning')) throw new ApiError(400, 'invalid_request', '요청이 올바르지 않아요.');
-  return { cardVersion: 3, shareNumber: b.shareNumber, when: b.when };
+  if (b.cardVersion !== 3 || typeof b.shareNumber !== 'boolean' || (b.when !== 'now' && b.when !== 'morning' && b.when !== 'nightNow') || (b.myNumber !== undefined && typeof b.myNumber !== 'string')) throw new ApiError(400, 'invalid_request', '요청이 올바르지 않아요.');
+  return { cardVersion: 3, shareNumber: b.shareNumber, when: b.when, myNumber: b.myNumber };
 }
 
 const notFound = () => new ApiError(404, 'not_found', '찾을 수 없어요.');
@@ -76,6 +76,7 @@ export function registerActionRoutes(app: FastifyInstance, ctx: AppContext): voi
       // 통화를 끝내며 취소한 전화의 카드가 아직 열려 있을 수 있다.
       if (phone?.status !== 'awaiting_approval') return close('dismissed', STATUS_TEXT.dismissed);
       let real: Omit<PhoneApproveRequest, 'version'> | null = null;
+      let sharedNumberHash: string | null = null;
       if (phone.practice) {
         if (!isPracticePhone(ctx.calls.phoneLine)) throw notFound();
         if (await phoneLimitReached(tx, userId, now)) return close('failed', PHONE_LIMIT_TEXT);
@@ -83,21 +84,25 @@ export function registerActionRoutes(app: FastifyInstance, ctx: AppContext): voi
         const { phoneLine, phoneSip: sip, phonePlan: plan } = ctx.calls;
         if (phoneLine !== 'sip' || !sip) throw notFound();
         real = realApproval(req.body);
-        const when = isPhoneNight(now) ? 'morning' : 'now';
-        if (real.when !== when) return { ...(await redraw(tx, userId, a, when)), phoneCallId };
+        const night = isPhoneNight(now);
+        // 낮 카드의 「걸기」는 밤에, 「아침 8시에 걸기」는 낮에 뜻이 달라진다. 「지금 걸기」는 언제 눌러도 지금이다.
+        if (real.when === (night ? 'now' : 'morning')) return { ...(await redraw(tx, userId, a, night ? 'morning' : 'now')), phoneCallId };
         // 아침 예약은 거는 시각의 하루 통수·과금 기간으로 본다. `busy` 는 줄에서 기다리면 풀린다.
-        const at = when === 'morning' ? nextPhoneMorning(now) : now;
+        const at = real.when === 'morning' ? nextPhoneMorning(now) : now;
         const check = await checkRealPhone(tx, { userId, number: phone.number ?? '', source: phone.numberSource ?? 'web', now: at, terms: phone.terms, existing: phone.existing }, { sip, plan });
         if (!check.ok && check.reason !== 'busy' && check.reason !== 'night') {
           const refused = realPhoneRefusalText(check, plan.perDay);
           return { envs: await warn(tx, userId, a.id, refused), phoneCallId, version, cancelled: null, state: 'open' as const, set: null, stale: false, refused };
         }
         if (real.shareNumber) {
-          const [mine] = await tx.select({ userId: userPhone.userId }).from(userPhone).where(eq(userPhone.userId, userId)).limit(1);
+          const mine = await readMyPhoneNumber(tx, { userId, secret: sip.numberHashKey });
           if (!mine) throw new ApiError(409, 'no_phone_number', '내 전화번호를 먼저 저장해 주세요.');
+          // 다른 기기에서 바꿨으면 카드에 보인 번호가 아니다.
+          if (real.myNumber !== undefined && normalizePhoneNumber(real.myNumber) !== mine) throw new ApiError(409, 'phone_number_changed', '내 전화번호가 바뀌었어요. 다시 확인해 주세요.');
+          sharedNumberHash = phoneNumberHash(mine, sip.numberHashKey);
         }
       }
-      const shared = real ? { shareNumber: real.shareNumber } : {};
+      const shared = real ? { shareNumber: real.shareNumber, sharedNumberHash } : {};
       // 새로 거는 전화가 앞 전화의 남은 물음을 대신한다.
       const earlier = real && phone.number ? await expireEarlierPhoneQuestions(tx, { userId, number: phone.number }) : [];
       const approved = async (statusText: string, set: 'queued' | 'scheduled') => {
@@ -108,7 +113,8 @@ export function registerActionRoutes(app: FastifyInstance, ctx: AppContext): voi
         await tx.update(phoneCalls).set({ ...shared, status: 'scheduled', scheduledAt: nextPhoneMorning(now), queuedAt: now }).where(eq(phoneCalls.id, phoneCallId));
         return approved('아침 8시에 걸게요', 'scheduled');
       }
-      await tx.update(phoneCalls).set({ ...shared, status: 'queued', queuedAt: now }).where(eq(phoneCalls.id, phoneCallId));
+      const nightOk = real?.when === 'nightNow' && isPhoneNight(now);
+      await tx.update(phoneCalls).set({ ...shared, nightOk, status: 'queued', queuedAt: now }).where(eq(phoneCalls.id, phoneCallId));
       const [talking] = await tx.select({ id: calls.id }).from(calls).where(and(eq(calls.userId, userId), eq(calls.kind, 'user'), ne(calls.status, 'ended'))).limit(1);
       return approved(talking ? '통화를 마친 뒤에 걸게요' : '걸게요', 'queued');
     });

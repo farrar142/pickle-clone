@@ -361,6 +361,25 @@ class AppLockActivityTest {
     }
 
     @Test
+    fun 앱_잠금을_켜_두면_앞에서_물러난_동안_화면을_덮는다() {
+        val screen = Robolectric.buildActivity(MainActivity::class.java).setup()
+        rule.waitForIdle()
+        fun covered(want: Boolean) {
+            rule.waitForIdle()
+            assertEquals(want, ShadowDialog.getShownDialogs().any { it.isShowing })
+        }
+        screen.pause()
+        covered(false)
+        screen.resume()
+        app.lock.chooseEnabled(true)
+        covered(false)
+        screen.pause()
+        covered(true)
+        screen.resume()
+        covered(false)
+    }
+
+    @Test
     fun 안드로이드_13_아래는_앱_잠금이_FLAG_SECURE_를_켜고_화면_가리기의_것은_지우지_않는다() {
         val sdk = Build.VERSION.SDK_INT
         ReflectionHelpers.setStaticField(Build.VERSION::class.java, "SDK_INT", 32)

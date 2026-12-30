@@ -1,3 +1,4 @@
+import { argumentRows, cardHead } from '@pickle/core/mcp/cardRows.js';
 // MCP 도구(명세 18 §9·§14 8): 목록·한도, 읽기는 바로·쓰기는 늘 카드, 해시·끊기 만료, 대화 차례와 자동화의 도구.
 import { asc, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -112,6 +113,14 @@ describe('허락 카드에 쓰는 도구 이름', () => {
   });
 });
 
+describe('허락 카드의 줄', () => {
+  const tool: McpTool = { name: 'put_item', description: '항목을 저장한다', inputSchema: { type: 'object', properties: { dueOn: { type: 'string', description: '마감일' } } } };
+  it('식별자 대신 사용자의 말과 서버의 설명을 쓰고, 값은 모두 보인다', () => {
+    expect(cardHead('Notion', tool)).toEqual({ title: 'Notion에서 이 작업을 할까요?', rows: [{ label: '하는 일', value: '항목을 저장한다' }] });
+    expect(argumentRows(tool, { text: '가', body: '나', dueOn: '내일', extra_flag: true })).toEqual([{ label: '내용', value: '가' }, { label: '내용 2', value: '나' }, { label: '마감일', value: '내일' }, { label: 'extra flag', value: 'true' }]);
+  });
+});
+
 describe('작업의 MCP 도구', () => {
   it('읽기는 바로 하고, 쓰기는 인자를 모두 보인 카드를 승인해야 그 인자로 부른다', async () => {
     const userId = await connected();
@@ -120,8 +129,8 @@ describe('작업의 MCP 도구', () => {
     await run(taskId);
 
     const [request] = await requestsOf(taskId);
-    expect(request).toMatchObject({ kind: 'permission', title: 'Notion에서 노트 새로 적기 실행할까요?', status: 'open' });
-    expect(request!.rows).toEqual([{ label: '서비스', value: 'Notion' }, { label: '도구', value: 'add_note' }, { label: 'title', value: '보고' }, { label: 'text', value: '오늘 한 일' }]);
+    expect(request).toMatchObject({ kind: 'permission', title: 'Notion에서 「노트 새로 적기」 작업을 할까요?', status: 'open' });
+    expect(request!.rows).toEqual([{ label: '서비스', value: 'Notion' }, { label: '제목', value: '보고' }, { label: '내용', value: '오늘 한 일' }]);
     expect((await cardState(request!.id)).options).toEqual([{ id: 'o1', label: '실행하기' }, { id: 'o2', label: '그만두기' }]);
     expect(scripted.seen.at(-1)!.json).toContain('10시 회의');
     expect(await taskRow(taskId)).toMatchObject({ status: 'awaiting_permission', tainted: true, pcRead: true });

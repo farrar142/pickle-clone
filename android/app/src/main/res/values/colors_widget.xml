@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="widget_surface">#FFFBF9F4</color>
+    <color name="widget_text">#FF1A1C19</color>
+    <color name="widget_button">#FF1E6B45</color>
+    <color name="widget_on_button">#FFFFFFFF</color>
+    <color name="widget_tint_green">#FFDCEBE2</color>
+    <color name="widget_tint_blue">#FFDEE9F8</color>
+    <color name="widget_tint_purple">#FFEAE2F5</color>
+    <color name="widget_tint_pink">#FFF7E0EA</color>
+    <color name="widget_tint_red">#FFF7E1DF</color>
+    <color name="widget_tint_orange">#FFF5E6D6</color>
+    <color name="widget_tint_yellow">#FFF2EAD3</color>
+    <color name="widget_tint_gray">#FFE7E8E7</color>
+</resources>

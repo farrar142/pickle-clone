@@ -34,7 +34,7 @@ export function registerOnboardingRoutes(app: FastifyInstance, ctx: AppContext):
     const [p] = await db.select().from(pickles).where(eq(pickles.userId, userId)).limit(1);
     return {
       user: { id: u!.id, name: u!.name, birthDate: u!.birthDate, country: u!.country, birthLocked: birthLocked(u!.birthDate, u!.country, now(), u!.timezone) },
-      pickle: p ? { name: p.name, autonomy: p.autonomy, speechStyle: p.speechStyle, readyAt: p.readyAt } : null,
+      pickle: p ? { name: p.name, autonomy: p.autonomy, speechStyle: p.speechStyle, readyAt: p.readyAt, look: p.look } : null,
       onboardingStep: u!.onboardingStep,
       settings: { notifyAll: u!.notifyAll, notifyTaskDone: u!.notifyTaskDone, notifyPeer: u!.notifyPeer },
       feedbackEmail: ctx.config.feedbackEmail ?? null,

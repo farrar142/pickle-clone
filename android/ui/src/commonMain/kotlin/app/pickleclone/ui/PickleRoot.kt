@@ -4,7 +4,9 @@ import app.pickleclone.interpreter.LocalFileKind
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
 import app.pickleclone.ui.resources.deletion_irreversible
+import app.pickleclone.ui.resources.account_sign_in_again
 import app.pickleclone.ui.resources.deletion_failed
+import app.pickleclone.ui.resources.deletion_reauth
 import app.pickleclone.ui.resources.deletion_confirm_title
 import app.pickleclone.ui.resources.deletion_confirm
 import app.pickleclone.ui.resources.Res
@@ -25,6 +27,8 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
 import app.pickleclone.designsystem.LocalPickleLook
 import app.pickleclone.ui.widget.LocalWidgetPin
+import app.pickleclone.ui.look.LocalLookEditor
+import app.pickleclone.ui.look.LookEditorUi
 import app.pickleclone.ui.widget.LocalWidgetRequests
 import app.pickleclone.call.CallPhase
 import app.pickleclone.call.PhoneCallController
@@ -71,7 +75,7 @@ fun PickleRoot(controller: AppController, notifier: Notifier, vault: Vault? = nu
             above = { if (screen is Screen.Chat && phone != null) CompositionLocalProvider(LocalNotifier provides notifier) { IncomingPhone(controller, phone) } },
         ) {
             SideEffect { lock?.onLeaveLocked = controller.widgetRequests::clear }
-            CompositionLocalProvider(LocalPickleLook provides controller.look.collectAsState().value, LocalWidgetRequests provides controller.widgetRequests, LocalWidgetPin provides controller.widgetPin, LocalAppLock provides lock, LocalFileKind provides { mime, name -> fileKind(mime, name) }) { Screens(controller, notifier, vault, contacts, onLeaveApp, calls, pcs) }
+            CompositionLocalProvider(LocalLookEditor provides remember(controller) { LookEditorUi(controller::lookEnabled, controller::saveLook) }, LocalPickleLook provides controller.look.collectAsState().value, LocalWidgetRequests provides controller.widgetRequests, LocalWidgetPin provides controller.widgetPin, LocalAppLock provides lock, LocalFileKind provides { mime, name -> fileKind(mime, name) }) { Screens(controller, notifier, vault, contacts, onLeaveApp, calls, pcs) }
         }
     }
 
@@ -168,23 +172,24 @@ private fun AppController.signInActions() = SignInActions(
 private fun ProfileStep(controller: AppController, s: Screen.Profile) {
     var confirming by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
+    var reauth by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
-    ProfileScreen(s.error, s.busy, s.minAge, onDeleteAccount = if (controller.canDeleteAccount) ({ failed = false; confirming = true }) else null) { name, birth -> controller.launch { saveProfile(name, birth) } }
+    ProfileScreen(s.error, s.busy, s.minAge, onDeleteAccount = if (controller.canDeleteAccount) ({ failed = false; reauth = false; confirming = true }) else null) { name, birth -> controller.launch { saveProfile(name, birth) } }
     if (confirming) {
         PickleConfirmDialog(
             title = stringResource(Res.string.deletion_confirm_title),
-            confirm = stringResource(Res.string.deletion_confirm),
+            confirm = stringResource(if (reauth) Res.string.account_sign_in_again else Res.string.deletion_confirm),
             onConfirm = {
-                scope.launch {
+                if (reauth) controller.launch { signOut(Screen.Login(inviteToken = null)) } else scope.launch {
                     when (controller.deleteAccount(null)) {
                         DeleteOutcome.Accepted -> confirming = false
-                        DeleteOutcome.Reauth -> controller.signOut(Screen.Login(inviteToken = null))
+                        DeleteOutcome.Reauth -> reauth = true
                         else -> failed = true
                     }
                 }
             },
             onDismiss = { confirming = false },
-            message = stringResource(if (failed) Res.string.deletion_failed else Res.string.deletion_irreversible),
+            message = stringResource(if (reauth) Res.string.deletion_reauth else if (failed) Res.string.deletion_failed else Res.string.deletion_irreversible),
             danger = true,
         )
     }

@@ -173,7 +173,7 @@ describe('정한 때의 전화', () => {
     const userId = await newUser();
     const when = { every: 'once', date: '2026-12-20', time: '23:00' };
     await say(userId, '010-2222-3333 민수한테 밤 11시에 전화해서 늦는다고 해', { kind: 'tell', contact: '민수', purpose: '늦는다고 전하기', number: '01022223333', when });
-    expect(await lastText(userId)).toContain('「걸기」를 눌러야 걸어요. 밤 시각이라 그때는 「아침 8시에 걸기」로 올라가요');
+    expect(await lastText(userId)).toContain('「걸기」를 눌러야 걸어요. 밤 시각이라 그때는 「아침 8시에 걸기」와 「지금 걸기」 중에 골라요');
     await say(userId, '밤 11시에 바른치과에 전화해서 진료하는지 물어봐', { kind: 'ask', contact: '바른치과', purpose: '진료하는지 묻기', when });
     await say(userId, '매주 바른치과에 예약 전화해', { ...book, when: { every: 'weekly', weekday: 1, time: '10:00' } });
     expect(await lastText(userId)).toContain('되풀이');

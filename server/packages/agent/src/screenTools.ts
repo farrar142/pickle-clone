@@ -11,7 +11,7 @@ export const SCREEN_LABELS: Record<ScreenTarget, { name: string; text: string; b
   contact_add: { name: '연락처 추가', text: '연락처를 추가하는 화면이에요.', button: '연락처 추가' },
   sharing: { name: '공개 범위 설정', text: '공개 범위 화면에서 바꿀 수 있어요.', button: '공개 범위 열기' },
   account: { name: '계정(이름, 피클 ID, 생년월일, 사용 국가, 삭제)', text: '계정 화면에서 바꿀 수 있어요.', button: '계정 열기' },
-  pickle: { name: '피클 프로필(이름, 말투)', text: '피클 프로필에서 바꿀 수 있어요.', button: '프로필 열기' },
+  pickle: { name: '피클 프로필(이름, 말투, 모습)', text: '피클 프로필에서 바꿀 수 있어요.', button: '프로필 열기' },
   invite: { name: '초대 링크', text: '초대 링크를 만드는 화면이에요.', button: '초대 링크 열기' },
   history: { name: '한 일', text: '한 일에서 볼 수 있어요.', button: '한 일 열기' },
   conversations: { name: '추가 대화와 넣어둔 대화', text: '추가 대화에서 볼 수 있어요.', button: '추가 대화 열기' },

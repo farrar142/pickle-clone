@@ -16,7 +16,7 @@
     <string name="group_save_failed">Could not save</string>
     <string name="conversations_title">More conversations</string>
     <string name="conversations_archived">Stored conversations</string>
-    <string name="conversations_empty">No conversations</string>
+    <string name="conversations_empty">Conversations appear here when Pickle talks with another Pickle or makes a call</string>
     <string name="conversations_archived_empty">No stored conversations</string>
     <string name="conversations_failed">Could not load</string>
     <string name="conversations_more">Show more</string>
@@ -30,4 +30,6 @@
     <string name="conversation_delete_message">Removed only from your screen. The other side keeps it.</string>
     <string name="conversation_delete_active">You can delete it after ending it</string>
     <string name="conversation_change_failed">Could not change</string>
+    <string name="ask_call">Ask to call</string>
+    <string name="ask_call_message">Please call %1$s</string>
 </resources>

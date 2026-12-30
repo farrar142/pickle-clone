@@ -204,7 +204,7 @@ internal fun ConfirmContact(ui: ContactsUi, contactId: String, onAdded: () -> Un
                 verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.md),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                InitialAvatar(person.ownerName)
+                InitialAvatar(person.ownerName, look = person.look)
                 Named(Res.string.contact_pickle, person.pickleName, MaterialTheme.typography.titleLarge)
                 Named(Res.string.contact_person, person.ownerName, MaterialTheme.typography.bodyLarge)
                 // 같은 별명이 이미 있으면 ID 끝 4자로 가른다(명세 §7).

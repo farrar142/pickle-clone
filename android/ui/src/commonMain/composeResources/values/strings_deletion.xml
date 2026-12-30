@@ -1,4 +1,5 @@
 <resources>
+    <string name="deletion_row">계정 삭제하기</string>
     <string name="deletion_title">계정 삭제</string>
     <string name="deletion_erased_title">지워지는 것</string>
     <string name="deletion_erased">· 대화, 카드, 작업, 기억, 허락 규칙\n· 첨부, 결과 파일, 화면 사진\n· 예약, 자동화\n· 작업 컴퓨터의 파일과 로그인\n· 저장한 비밀번호와 카드, 연결한 서비스\n· 연락처, 그룹, 전화 기록, 내 번호\n· 로그인 정보, 이름, 생년월일, 피클</string>

@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="look_change">見た目を変更</string>
+    <string name="look_save">保存</string>
+    <string name="look_save_failed">保存できませんでした</string>
+    <string name="look_default">基本</string>
+    <string name="look_plain">単色</string>
+    <string name="look_consonant">子音</string>
+    <string name="look_figure">形</string>
+    <string name="look_tab_color">色</string>
+    <string name="look_tab_shape">形</string>
+    <string name="look_tab_material">素材</string>
+    <string name="look_shape_named">%1$sの形</string>
+    <string name="look_material_named">%1$sの素材</string>
+    <string name="look_color_green">緑</string>
+    <string name="look_color_blue">青</string>
+    <string name="look_color_purple">紫</string>
+    <string name="look_color_pink">ピンク</string>
+    <string name="look_color_red">赤</string>
+    <string name="look_color_orange">オレンジ</string>
+    <string name="look_color_yellow">黄</string>
+    <string name="look_color_gray">グレー</string>
+    <string name="look_figure_round">まる</string>
+    <string name="look_figure_drop">しずく</string>
+    <string name="look_figure_bean">豆</string>
+    <string name="look_figure_cloud">雲</string>
+    <string name="look_figure_star">星</string>
+    <string name="look_figure_heart">ハート</string>
+    <string name="look_figure_square">四角</string>
+    <string name="look_figure_flower">花</string>
+    <string name="look_material_matte">無地</string>
+    <string name="look_material_jelly">ゼリー</string>
+    <string name="look_material_knit">ニット</string>
+    <string name="look_material_dots">ドット</string>
+</resources>

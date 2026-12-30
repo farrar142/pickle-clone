@@ -39,6 +39,9 @@ import {
   isSecretFact,
   maskPhoneNumbers,
   PHONE_NIGHT_CARD_TEXT,
+  REAL_CALL_CARD_TEXT,
+  REAL_CARD_TEXT,
+  SAME_CARD_TEXT,
   PHONE_UNAVAILABLE_TEXT,
   phoneBlockedText,
   PHONE_PERIODS,
@@ -68,9 +71,7 @@ import { transitionTask } from '../task/taskState.js';
 import { taskFailedText } from '../base/texts.js';
 import type { CallFeatureOptions } from './feature.js';
 
-export const REAL_CARD_TEXT = '전화 카드를 올렸어요. 「걸기」를 누르면 걸게요';
-export const REAL_CALL_CARD_TEXT = '전화 카드를 올렸어요. 「걸기」를 누르면 통화를 마친 뒤에 걸게요';
-export const SAME_CARD_TEXT = '이미 올린 카드가 있어요. 「걸기」를 눌러 주세요';
+export { REAL_CALL_CARD_TEXT, REAL_CARD_TEXT, SAME_CARD_TEXT };
 export const LOOKING_TEXT = '번호를 찾아볼게요. 찾으면 카드를 올릴게요.';
 export const NOT_FOUND_TEXT = '번호를 찾지 못했어요. 번호를 적어 주시면 걸게요.';
 export const NO_COMPUTER_TEXT = '지금은 번호를 찾을 수 없어요. 번호를 적어 주시면 걸게요.';
@@ -91,7 +92,7 @@ export const REAL_GUIDE = [
   '예약·변경은 날짜와 시간이 있어야 한다. 사용자가 말한 때는 후보·범위까지 빠짐없이 terms 에 담는다. 말한 품목·수량·시술(「김밥 20줄 포장」「커트만」)은 terms.items 에 적는다. 날짜마다 되는 시각이 다르면 terms.slots 에 날짜마다 적고, 말하지 않은 날짜·시각의 짝은 만들지 않는다. 「제일 빠른 때」처럼 날짜를 정할 수 없으면 날짜를 짐작해 넣지 말고 묻는다.',
   '생년월일·주민등록번호·비밀번호·인증번호·카드 번호는 전화에서 말할 수 없다. 전해 달라고 하면 phone_call 을 부르기 전에 그 까닭을 말하고, 그것 없이 걸 수 있으면 그렇게 할지 묻는다.',
   '내 번호는 disclose 에 넣지 않는다. 사용자가 자기 번호를 남겨 달라고 했으면 leaveNumber 를 true 로 한다. 예약·변경·취소 카드의 「내 번호를 알려 줘도 돼요」는 켜진 채 올라간다. 사용자가 번호를 알려 주지 말라고 했으면 shareNumber 를 false 로 한다. 카드에서 꺼져 있는데 남겨 달라고 했으면 켜 달라고 말한다.',
-  '밤에는 카드가 아침에 걸지 묻는다. 따로 묻지 않는다.',
+  '밤에는 사용자가 카드에서 「아침 8시에 걸기」와 「지금 걸기」 중에 고른다. 따로 묻지 않고, 대신 고르지 않는다.',
   '「내일 9시에 전화해 줘」처럼 나중에 걸라는 말은 when 에 거는 때를 담아 부른다. 때가 되면 카드가 올라간다. 예약할 날짜·시간은 terms 다. 시각이 없으면 묻는다. 「평일마다」처럼 when 에 없는 주기는 할 수 없다고 말한다.',
   '결과를 보고 다른 곳에 이어 걸기는 할 수 없다. 그렇게 말하고 첫 곳의 카드만 올린다. 걸기로 한 전화의 취소와 끊기는 전화 기록 화면에서 한다고 안내하고 새 카드를 만들지 않는다.',
   '확정되지 않은 결과를 예약됐다고 말하지 않는다. 문자는 보낼 수 없다.',

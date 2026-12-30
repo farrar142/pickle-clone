@@ -432,7 +432,7 @@ async function account(block, index) {
       const realLine = made.payload.bundleRef === 'phone-call-card@3';
       const { state } = await c.call('GET', `/v1/cards/${cardId}`);
       let from = c.frames.length;
-      await c.call('POST', `/v1/actions/${state.actionId}/approve`, { version: state.version, ...(realLine ? { cardVersion: 3, shareNumber: false, when: 'now' } : {}) });
+      await c.call('POST', `/v1/actions/${state.actionId}/approve`, { version: state.version, ...(realLine ? { cardVersion: 3, shareNumber: false, when: state.when === 'morning' ? 'nightNow' : 'now' } : {}) });
       id = (await changed(from, 'queued')).phoneCallId;
       // 실제 전화선은 상대(스테이징은 가짜 상대)가 받는다. 대본은 연습 전화에만 있다.
       if (!realLine) {

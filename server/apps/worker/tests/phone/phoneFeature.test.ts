@@ -102,6 +102,9 @@ describe('정한 때의 전화', () => {
     await say(userId, { ...ask, when: { every: 'daily', time: '15:00' } });
     expect(await phones(userId)).toEqual([]);
     expect(await texts(userId)).toEqual(['예약했어요: 치과에 전화 · 매일 15:00 · 다음 12월 23일 (수) 15:00. 때가 되면 전화 카드를 올릴게요. 「연습 전화 걸기」를 눌러야 걸어요']);
+    // 예약이 바뀌면 이 말풍선이 지금 상태를 따라가게 표시를 남긴다.
+    const bubble = (await e.t.db.select().from(messages).where(eq(messages.userId, userId))).find((m) => m.role === 'pickle');
+    expect(bubble!.body).toMatchObject({ scheduleId: expect.any(String), shown: expect.any(String) });
 
     await due('2026-12-23T06:00:10Z');
     expect((await phones(userId)).map((p) => p.status)).toEqual(['awaiting_approval']);

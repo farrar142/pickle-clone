@@ -12,6 +12,9 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.launch
 import app.pickleclone.call.CallService
+import app.pickleclone.widget.AndroidWidgetPin
+import app.pickleclone.widget.AndroidWidgetSnapshot
+import app.pickleclone.widget.updateWidgets
 import app.pickleclone.call.LiveKitCallTransport
 import app.pickleclone.live.Takeovers
 import app.pickleclone.protocol.ApiResult
@@ -78,7 +81,11 @@ open class PickleApp : Application() {
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         display.refreshLanguage()
+        // 글자 크기·휴대폰 언어에 따라 위젯의 이름 줄과 설명이 달라진다.
+        updateWidgets(this)
     }
+
+    private val widgetSnapshot by lazy { AndroidWidgetSnapshot(this) }
 
     private fun useChosenLanguage(language: AppLanguage): String {
         val before = uiLanguage
@@ -99,6 +106,8 @@ open class PickleApp : Application() {
     private fun leaveDevice() {
         pendingKeys.pending = null
         outbox.save(emptyList())
+        // 푸시로만 깨어난 프로세스에는 컨트롤러가 없다.
+        widgetSnapshot.clear()
         NotificationManagerCompat.from(this).cancelAll()
         // 세션이 끝나는 것이면 이 기기의 푸시 토큰도 버린다. 서버에 로그아웃이 닿지 않아도 옛 토큰으로는 오지 않는다.
         if (store.load() != null) app.pickleclone.push.Fcm.deleteToken(this)
@@ -174,6 +183,8 @@ open class PickleApp : Application() {
             takeovers = Takeovers(api, sessions, scope, ServerConfig.LIVE_URL, android.os.SystemClock::elapsedRealtime),
             pushToken = { app.pickleclone.push.Fcm.token(this) },
             chat = chat,
+            widget = widgetSnapshot,
+            widgetPin = AndroidWidgetPin(this),
         )
     }
 

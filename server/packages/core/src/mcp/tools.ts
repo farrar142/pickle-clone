@@ -7,6 +7,7 @@ import type { VaultRecord } from '@pickle/vault';
 import type { ChatToolContext, ChatToolResult, FeatureDeps, ToolConfirm, WorkerFeature } from '../base/feature.js';
 import { markTask, readNow, taskMarks } from '../base/marks.js';
 import { offerMcpCard } from './addCard.js';
+import { argumentRows, cardHead } from './cardRows.js';
 import { callMcp, hashOf, mcpEntries, MCP_MAX_DESCRIPTION, needsCard, toolTitle, type McpEntry } from './calls.js';
 import { expireCard, expireDisconnected } from './cards.js';
 import type { McpTool } from './client.js';
@@ -193,13 +194,13 @@ const directGuides = (entries: readonly McpEntry[]): string[] =>
 const toolSet = (entries: readonly McpEntry[]): ToolSet =>
   Object.fromEntries(entries.map((e) => [e.name, tool({ description: (e.tool.description ?? '').slice(0, MCP_MAX_DESCRIPTION), inputSchema: jsonSchema(e.tool.inputSchema) })]));
 
-/** 카드는 서비스, 도구, 인자 전체를 보인다. */
+/** 카드는 서비스, 하는 일, 인자 전체를 보인다. */
 function mcpCard({ server, tool }: McpEntry, args: unknown): ToolConfirm {
-  const rows = Object.entries((args ?? {}) as Record<string, unknown>).map(([label, value]) => ({ label, value: typeof value === 'string' ? value : JSON.stringify(value) }));
+  const head = cardHead(server.name, tool);
   return {
     emoji: '🔌',
-    title: `${server.name}에서 ${toolTitle(tool)} 실행할까요?`,
-    rows: [{ label: '서비스', value: server.name }, { label: '도구', value: tool.name }, ...rows],
+    title: head.title,
+    rows: [{ label: '서비스', value: server.name }, ...head.rows, ...argumentRows(tool, args)],
     pin: { serverId: server.id, tool: tool.name, hash: hashOf(server, tool) },
   };
 }

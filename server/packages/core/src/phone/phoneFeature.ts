@@ -21,7 +21,7 @@ import {
   publishEnvelope,
   publishEvent,
 } from '@pickle/events';
-import { CALL_LIMITS, isPracticePhone, isSecretFact, passedDates, REAL_PHONE_LIMITS, voiceFull, type PhoneTerms } from '@pickle/protocol';
+import { CALL_LIMITS, isPracticePhone, isSecretFact, passedDates, PRACTICE_CALL_CARD_TEXT as CALL_CARD_TEXT, PRACTICE_CARD_TEXT as CARD_TEXT, REAL_PHONE_LIMITS, voiceFull, type PhoneTerms } from '@pickle/protocol';
 import type { PhoneJob } from '@pickle/queues';
 import { HttpVoiceGateway, type VoiceGateway } from '@pickle/voice';
 import type { ChatToolContext, ChatToolResult, FeatureDeps } from '../base/feature.js';
@@ -36,8 +36,7 @@ import type { StoredCall } from '../schedule/storedCall.js';
 import { notInPhonebookText, phonebookSource, pickPhonebookNumber, whichNumberText, type PickedNumber } from '../base/phonebook.js';
 
 export const DIALING_TEXT = '연습 전화를 걸게요. 직접 받아 주세요';
-export const CARD_TEXT = '연습 전화 카드를 올렸어요. 「연습 전화 걸기」를 누르면 걸게요';
-export const CALL_CARD_TEXT = '연습 전화 카드를 띄웠어요. 누르면 통화를 마친 뒤에 걸게요';
+export { CALL_CARD_TEXT, CARD_TEXT };
 export { PHONE_APPROVE_LABEL as APPROVE_LABEL, PHONE_CARD_BODY as CARD_BODY, phoneCardRows as cardRows };
 const EXPIRED_TEXT = '시간이 지나 닫았어요';
 const CANCELLED_TEXT = '닫았어요';

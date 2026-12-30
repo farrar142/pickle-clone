@@ -1,7 +1,7 @@
 // 정한 때의 전화(명세 07 §8, 14 §6.5): 부탁에는 예약만 만들고, 때가 되면 확인 카드를 올린다. 거는 길은 카드의 버튼뿐이다.
 import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { scheduleRuns, schedules, users } from '@pickle/db';
-import { createSchedule, INSTRUCTION_MAX, postMessage, ScheduleError } from '@pickle/events';
+import { createSchedule, INSTRUCTION_MAX, postMessage, ScheduleError, shownOf } from '@pickle/events';
 import { DEFAULT_TIME_ZONE, isPhoneNight, parseScheduleRule, type ScheduleRule } from '@pickle/protocol';
 import type { ChatToolContext, FeatureDeps } from '../base/feature.js';
 import { deliverableRun, finishRun, heartbeatRun, notifySchedule, startRun } from '../schedule/runs.js';
@@ -34,8 +34,8 @@ export async function scheduleCall(
 ): Promise<string> {
   const title = `${o.label}에 전화`;
   const said = `${title} — ${o.purpose}`.slice(0, INSTRUCTION_MAX);
-  const say = async (text: string, clientId = `turn:${ctx.messageId}`, scheduleId?: string): Promise<string> => {
-    if (o.post) await postMessage(deps.db, deps.redis, { userId: ctx.userId, role: 'pickle', kind: 'text', body: { text, ...(scheduleId ? { scheduleId } : {}) }, clientId });
+  const say = async (text: string, clientId = `turn:${ctx.messageId}`, scheduleId?: string, shown?: string): Promise<string> => {
+    if (o.post) await postMessage(deps.db, deps.redis, { userId: ctx.userId, role: 'pickle', kind: 'text', body: { text, ...(scheduleId ? { scheduleId, ...(shown ? { shown } : {}) } : {}) }, clientId });
     return text;
   };
   const [same] = await deps.db
@@ -61,9 +61,9 @@ export async function scheduleCall(
       deps.now(),
     );
     const [user] = await deps.db.select({ timezone: users.timezone }).from(users).where(eq(users.id, ctx.userId)).limit(1);
-    const night = !o.call.practice && isPhoneNight(schedule.nextAt!) ? '. 밤 시각이라 그때는 「아침 8시에 걸기」로 올라가요' : '';
+    const night = !o.call.practice && isPhoneNight(schedule.nextAt!) ? '. 밤 시각이라 그때는 「아침 8시에 걸기」와 「지금 걸기」 중에 골라요' : '';
     const text = `예약했어요: ${title} · ${ruleText(o.rule)} · 다음 ${whenText(schedule.nextAt!, user?.timezone ?? DEFAULT_TIME_ZONE)}. 때가 되면 전화 카드를 올릴게요. 「${o.button}」를 눌러야 걸어요${night}`;
-    return say(text, `schedule:${schedule.id}`, schedule.id);
+    return say(text, `schedule:${schedule.id}`, schedule.id, shownOf(schedule));
   } catch (e) {
     if (e instanceof ScheduleError && (e.code === 'past' || e.code === 'limit')) return say(e.code === 'past' ? PAST_TEXT : FULL_TEXT);
     throw e;

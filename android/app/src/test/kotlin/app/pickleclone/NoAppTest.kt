@@ -24,6 +24,7 @@ import app.pickleclone.ui.rememberAttachmentOpener
 import app.pickleclone.protocol.ChatState
 import app.pickleclone.ui.ChatHomeScreen
 import org.junit.After
+import org.junit.Assert.assertNull
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -60,6 +61,18 @@ class NoAppTest {
         rule.waitUntilExactlyOneExists(hasText("이 파일을 열 수 있는 앱이 없어요"), 5_000)
         rule.onNodeWithText("파일에 저장").assertExists()
         rule.onNodeWithText("공유").assertExists()
+    }
+
+    @Test
+    fun 형식을_모르는_파일은_다른_앱에_넘기지_않고_알린다() {
+        server.on("GET", "/v1/artifacts/a3/download", "data")
+        val api = PickleApi(server.baseUrl)
+        val library = AttachmentLibrary(api, SessionManager(api, InMemorySessionStore().apply { save(StoredSession("a", "r", "u1")) }))
+        lateinit var open: (MessageAttachment) -> Unit
+        rule.setContent { PickleTheme { open = rememberAttachmentOpener(library) } }
+        rule.runOnIdle { open(MessageAttachment("a3", "data.unknownkind", "application/octet-stream", 4)) }
+        rule.waitUntilExactlyOneExists(hasText("이 파일을 열 수 있는 앱이 없어요"), 5_000)
+        assertNull(shadowOf(ApplicationProvider.getApplicationContext<Application>()).nextStartedActivity)
     }
 
     @Test

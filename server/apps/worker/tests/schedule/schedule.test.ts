@@ -62,7 +62,7 @@ describe('예약 엔진', () => {
     await remind(run!.id, userId);
     await remind(run!.id, userId);
     expect(await texts(userId)).toEqual(['약 먹기']);
-    expect(pushes).toEqual([{ userId, type: 'schedule', scheduleId: s.id, title: '예약한 알림이 있어요' }]);
+    expect(pushes).toEqual([{ userId, type: 'schedule', scheduleId: s.id, title: '약 먹기' }]);
     expect((await runs(s.id))[0]).toMatchObject({ status: 'succeeded' });
   });
 

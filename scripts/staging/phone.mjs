@@ -46,7 +46,7 @@ async function realCall({ client: c, run }) {
   try {
     const approved = c.frames.length;
     const startedAt = Date.now();
-    await within('api', c.call('POST', `/v1/actions/${card.state.actionId}/approve`, { version: card.state.version, cardVersion: 3, shareNumber: false, when: 'now' }), '「걸기」');
+    await within('api', c.call('POST', `/v1/actions/${card.state.actionId}/approve`, { version: card.state.version, cardVersion: 3, shareNumber: false, when: card.state.when === 'morning' ? 'nightNow' : 'now' }), '「걸기」');
     const queued = await within('api', c.next(approved, (f) => f.type === 'phone.changed' && f.payload.status === 'queued' && f.payload, '줄 서기'), '줄 서기');
     phoneCallId = queued.phoneCallId;
     const result = await within(

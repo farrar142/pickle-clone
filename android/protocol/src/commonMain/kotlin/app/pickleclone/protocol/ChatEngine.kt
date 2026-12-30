@@ -814,6 +814,7 @@ class ChatEngine(
                 _events.tryEmit(ChatEvent.Connected)
             }
             is ServerEvent.MessageCreated -> { upsert(ev.message); saveCache() }
+            is ServerEvent.MessageUpdated -> { replace(ev.message); saveCache() }
             is ServerEvent.MessageAck -> onAck(ev)
             is ServerEvent.Error -> onRejected(ev)
             is ServerEvent.PermissionReceived -> onReceived(ev.requestId)
@@ -934,6 +935,11 @@ class ChatEngine(
             }
             s.copy(items = items)
         }
+    }
+
+    /** 불러온 말풍선만 바꾼다: 앞쪽의 옛 말이 새 말처럼 끝에 붙지 않게. */
+    private fun replace(m: WireMessage) {
+        update { s -> s.copy(items = s.items.map { if (it.messageId == m.id) m.toItem() else it }, window = s.window?.let { w -> w.copy(items = w.items.map { if (it.messageId == m.id) m.toItem() else it }) }) }
     }
 
     private fun upsert(m: WireMessage) {

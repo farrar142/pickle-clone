@@ -1,4 +1,5 @@
 <resources>
+    <string name="deletion_row">Delete my account</string>
     <string name="deletion_title">Delete account</string>
     <string name="deletion_erased_title">What is erased</string>
     <string name="deletion_erased">· Conversations, cards, tasks, memories, permission rules\n· Attachments, result files, screen captures\n· Schedules, automations\n· Files and logins on the work computer\n· Saved passwords and cards, connected services\n· Contacts, groups, call records, my number\n· Sign-in information, name, date of birth, Pickle</string>
