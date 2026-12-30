@@ -1,0 +1,8 @@
+"widget.pickle" = "피클";
+"widget.chat" = "대화";
+"widget.call" = "통화";
+"widget.chat.with.batchim" = "%@과 대화";
+"widget.chat.with" = "%@와 대화";
+"widget.call.to" = "%@에게 전화";
+"widget.name" = "피클";
+"widget.description" = "피클과 대화하거나 통화해요.";

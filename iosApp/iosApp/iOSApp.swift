@@ -1,19 +1,29 @@
 import PickleShared
 import SwiftUI
 import UIKit
+import WidgetKit
 
 @main
 struct iOSApp: App {
-    private let pickle = IosApp(
-        serverUrl: setting("PickleServerURL"),
-        appScheme: setting("PickleAppScheme"),
-        allowLocalHttp: isDebug,
-        appVersion: setting("CFBundleShortVersionString"),
-        model: UIDevice.current.model,
-        phoneKey: developmentPhoneKey(),
-        newCallEngine: { LiveKitCallEngine() },
-        allowRemoteHttp: isDeviceTest
-    )
+    private let pickle: IosApp
+
+    init() {
+        let pickle = IosApp(
+            serverUrl: setting("PickleServerURL"),
+            appScheme: setting("PickleAppScheme"),
+            allowLocalHttp: isDebug,
+            appVersion: setting("CFBundleShortVersionString"),
+            model: UIDevice.current.model,
+            phoneKey: developmentPhoneKey(),
+            newCallEngine: { LiveKitCallEngine() },
+            allowRemoteHttp: isDeviceTest,
+            widgetGroup: setting("PickleAppGroup"),
+            widgetReloader: TimelineReloader()
+        )
+        self.pickle = pickle
+        // 위젯 버튼의 인텐트는 앱 프로세스에서 돈다.
+        WidgetRequests.handler = { pickle.openFromWidget(call: $0 == .call) }
+    }
 
     var body: some Scene {
         WindowGroup {
@@ -21,6 +31,8 @@ struct iOSApp: App {
             Root(pickle: pickle)
                 .ignoresSafeArea()
                 .onOpenURL { pickle.openUrl(url: $0.absoluteString) }
+                // 위젯의 몸통을 누르면 채팅이다.
+                .onContinueUserActivity(pickleWidgetKind) { _ in pickle.openFromWidget(call: false) }
         }
     }
 }
@@ -33,6 +45,12 @@ struct Root: UIViewControllerRepresentable {
     }
 
     func updateUIViewController(_ uiViewController: UIViewController, context: Context) {}
+}
+
+private final class TimelineReloader: NSObject, WidgetReloader {
+    func reload() {
+        WidgetCenter.shared.reloadAllTimelines()
+    }
 }
 
 private func setting(_ key: String) -> String {

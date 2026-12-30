@@ -1,0 +1,8 @@
+"widget.pickle" = "Pickle";
+"widget.chat" = "Chat";
+"widget.call" = "Call";
+"widget.chat.with.batchim" = "Chat with %@";
+"widget.chat.with" = "Chat with %@";
+"widget.call.to" = "Call %@";
+"widget.name" = "Pickle";
+"widget.description" = "Chat with or call your Pickle.";
