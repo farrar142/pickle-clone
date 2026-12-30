@@ -69,6 +69,13 @@ export async function createClient({ api, sub, invites, signal: first, onDrop, s
     return JSON.parse(text);
   }
 
+  /** 파일 본문을 받는다. */
+  async function download(path) {
+    const res = await fetch(`${api}${path}`, { signal, headers: { ...spoken(), authorization: `Bearer ${token}` } });
+    if (!res.ok) throw new Error(`GET ${path}: ${res.status}`);
+    return new Uint8Array(await res.arrayBuffer());
+  }
+
   const session = given ?? (await openSession({ api, sub, signal, invites, fresh, headers: spoken(), received }));
   token = session.accessToken;
   const userId = session.user.id;
@@ -277,7 +284,7 @@ export async function createClient({ api, sub, invites, signal: first, onDrop, s
     signal.addEventListener('abort', wake);
   };
 
-  return { sub, session, extend, speak, call, upload, frames, next, say, answer, card, taskOf, own, created, until, finished, vault, received, close: () => {
+  return { sub, session, extend, speak, call, upload, download, frames, next, say, answer, card, taskOf, own, created, until, finished, vault, received, close: () => {
     closing = true;
     ws.close();
   } };

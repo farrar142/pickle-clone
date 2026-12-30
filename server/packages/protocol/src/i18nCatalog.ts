@@ -1207,4 +1207,8 @@ export const CATALOG: ReadonlyArray<readonly [ko: string, en: string, ja: string
   ['🔎 웹 조사', '🔎 Web research', '🔎 ウェブ調査'],
   ['🌐 링크 페이지 정리', '🌐 Linked page summary', '🌐 リンク先の整理'],
   ['한 일을 답으로 정리하지 못했어요. 다시 맡겨 주세요.', 'I couldn’t put what I did into an answer. Please ask me again.', '行ったことを回答にまとめられませんでした。もう一度お願いします。'],
+  ['문서를 만들었어요', 'Made the document', '文書を作成しました'],
+  ['문서를 만들지 못했어요', 'Couldn’t make the document', '文書を作成できませんでした'],
+  ['문서를 읽었어요', 'Read the document', '文書を読みました'],
+  ['문서를 읽지 못했어요', 'Couldn’t read the document', '文書を読めませんでした'],
 ];

@@ -70,6 +70,8 @@ interface ToolsBase {
   tools: ToolSet;
   /** 컴퓨터 도구와 함께 부르면 대화 차례에서 돌리지 않고 작업에 넘기는 도구. */
   runsInTask?: string[];
+  /** 대화 차례에서 부르면 컴퓨터 도구처럼 작업에 넘기는 도구. */
+  startsTask?: string[];
   /** 제 시간 한도를 가진 도구: 작업의 도구 한도로 끊지 않는다. */
   ownsTime?: string[];
   /** 시스템 프롬프트에 더할 줄. */
@@ -148,6 +150,7 @@ interface Loaded<T extends ToolsBase> {
   parts: T[];
   has(name: string): boolean;
   runsInTask: string[];
+  startsTask: string[];
   ownsTime: string[];
   numberAsked: boolean;
 }
@@ -162,6 +165,7 @@ function merge<T extends ToolsBase>(loaded: Array<T | null | undefined>): Loaded
     connected: Object.assign({}, ...parts.map((p) => p.connected)),
     marks: parts.map((p) => p.marks ?? NO_MARKS).reduce(joinMarks, NO_MARKS),
     runsInTask: parts.flatMap((p) => p.runsInTask ?? []),
+    startsTask: parts.flatMap((p) => p.startsTask ?? []),
     ownsTime: parts.flatMap((p) => p.ownsTime ?? []),
     numberAsked: parts.some((p) => p.numberAsked),
     parts,
