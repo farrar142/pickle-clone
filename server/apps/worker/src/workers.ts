@@ -116,6 +116,9 @@ export const SLOT_WAIT_MS = 15 * 60_000;
 /** 읽기 오류로 미룬 job 을 다시 하는 간격의 상한. */
 const READ_RETRY_MAX_MS = 60_000;
 
+/** 같은 사용자의 컴퓨터 일은 하나씩 돈다: 뒤의 일 카드에 적는 까닭. */
+export const BEHIND_QUEUED_LABEL = '앞 일이 끝나면 시작해요';
+
 /** 컴퓨터 작업 하나가 쥐는 사용자 잠금. 정리도 같은 잠금으로 쥔 job 이 없는지 본다. */
 export const computerUserLock = (redis: Redis, prefix: string = DEFAULT_PREFIX): UserLock => new UserLock(redis, { prefix, name: 'computer-lock', ttlMs: 60_000, queue: false });
 
@@ -291,6 +294,7 @@ export function startWorkers(o: WorkersOptions): Workers {
           o.onComputerJob?.(job.data, 'start');
           try {
             busyCount.delete(job.data.taskId);
+            await tellWaiting(job.data, null, BEHIND_QUEUED_LABEL);
             if (stalled) await reclaimStalledTask(taskDeps, taskId);
             slotBusy = (await withModelPurpose('task', () => (job.data.kind === 'resume' ? resumeTask(taskDeps, taskId, requestId!, slot) : runTask(taskDeps, taskId, slot)))) === 'busy';
             readRetries.delete(job.data.taskId);
@@ -311,7 +315,7 @@ export function startWorkers(o: WorkersOptions): Workers {
         // 예약 job 은 남의 대기를 내리지 않고 뒤로 물러난다.
         if (!yielded && !scheduled) await o.redis.publish(preemptChannel(job.data.userId), taskId).catch((pe) => console.error('[worker] 비켜 달라는 신호 실패', { taskId }, pe));
         if (job.data.kind !== 'resume') {
-          await (async () => ((await behindTakeover(job.data)) ? tellWaiting(job.data, TAKEOVER_QUEUED_LABEL) : tellWaiting(job.data, null, TAKEOVER_QUEUED_LABEL)))().catch((te) => console.error('[worker] 대기 안내 실패', { taskId }, te));
+          await (async () => tellWaiting(job.data, (await behindTakeover(job.data)) ? TAKEOVER_QUEUED_LABEL : BEHIND_QUEUED_LABEL))().catch((te) => console.error('[worker] 대기 안내 실패', { taskId }, te));
         }
         await postpone();
       } finally {

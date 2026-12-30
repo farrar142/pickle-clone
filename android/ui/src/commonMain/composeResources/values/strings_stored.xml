@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="stored_input_waiting">입력을 기다리는 중</string>
+    <string name="stored_choice_waiting">선택을 기다리는 중</string>
+    <string name="stored_approval_waiting">허락을 기다리는 중</string>
+    <string name="stored_answered">답을 받았어요</string>
+    <string name="stored_preparing">준비하는 중</string>
+    <string name="stored_cancelled">취소됨</string>
+    <string name="stored_saved">금고에 저장했어요</string>
+    <string name="stored_card_saved">카드를 저장했어요</string>
+    <string name="stored_turned_on">켰어요</string>
+    <string name="stored_pay_here">결제하고 이곳에 넣기로 했어요</string>
+    <string name="stored_enter_here">이곳에 넣기로 했어요</string>
+    <string name="stored_sent">보냈어요</string>
+    <string name="stored_handed">맡겼어요</string>
+    <string name="stored_forgot_password">비밀번호를 모른다고 했어요</string>
+    <string name="stored_forgot_id">아이디를 모른다고 했어요</string>
+    <string name="stored_behind">앞 일이 끝나면 시작해요</string>
+</resources>

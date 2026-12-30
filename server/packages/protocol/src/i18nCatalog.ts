@@ -1066,6 +1066,7 @@ export const CATALOG: ReadonlyArray<readonly [ko: string, en: string, ja: string
   ['완료 · {0}', 'Done · {0}', '完了 · {0}'],
   ['실패 · {0}', 'Failed · {0}', '失敗 · {0}'],
   ['취소됨', 'Cancelled', 'キャンセル済み'],
+  ['앞 일이 끝나면 시작해요', 'Starts after the earlier task finishes', '前の作業が終わると始めます'],
   ['취소됨 · {0}', 'Cancelled · {0}', 'キャンセル済み · {0}'],
   ['그만뒀어요 · {0}', 'Stopped · {0}', 'やめました · {0}'],
   ['하지 못했어요 · {0}', 'Couldn’t do it · {0}', 'できませんでした · {0}'],

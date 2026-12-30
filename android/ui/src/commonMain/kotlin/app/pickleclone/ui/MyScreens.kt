@@ -301,6 +301,9 @@ fun MyTab(
     val identity = rememberPhoneIdentity(server)
     // 번호 연락처를 켠 서버만 「주소록」을 둔다.
     var phonebookServed by rememberSaveable { mutableStateOf(false) }
+    // 줄의 유무를 첫 화면 안에서 읽으면 돌아올 때 잠깐 줄어 보던 자리가 어긋난다.
+    val phones = rememberPhoneList()
+    val historyServed = rememberHistoryServed()
     val back = {
         val open = editing
         if (page == MyPage.Pcs && open?.startsWith(PC_LEVEL) == true) {
@@ -359,8 +362,6 @@ fun MyTab(
                 }
             }
             // 통화가 켜진 사용자에게만 「전화 기록」을 둔다.
-            val phones = rememberPhoneList()
-            val historyServed = rememberHistoryServed()
             val reportsServed = LocalReports.current != null
             val lock = LocalAppLock.current
             val served = peerPages + listOfNotNull(MyPage.History.takeIf { historyServed }, MyPage.Pcs.takeIf { pcsServed }, MyPage.MyNumber.takeIf { numberServed && identity == false }, MyPage.PhoneRecords.takeIf { phones != null }, MyPage.Phonebook.takeIf { phonebookServed }, MyPage.Report.takeIf { reportsServed }, MyPage.Security.takeIf { lock != null })
