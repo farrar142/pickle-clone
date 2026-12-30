@@ -39,6 +39,7 @@ class PushNotifier(
     private val phoneOnScreen: (String) -> Boolean = { id -> AppForeground.resumed && (base.applicationContext as? PickleApp)?.calls?.phone?.onScreen(id) == true },
     /** 앱 잠금이 켜져 있으면 알림에 내용을 싣지 않는다. */
     private val hideContent: () -> Boolean = { (base.applicationContext as? PickleApp)?.lock?.enabled == true },
+    private val progress: TaskProgressNotifier = TaskProgressNotifier(base, hideContent = hideContent),
     private val isForeground: () -> Boolean = { AppForeground.isForeground },
 ) : Notifier {
     /** 앱에서 고른 언어로 글을 읽는다. */
@@ -47,6 +48,7 @@ class PushNotifier(
     /** 데이터 메시지를 받았다. 알림을 띄웠으면 true. */
     fun handle(data: Map<String, String>): Boolean {
         if (data["type"] == "phone_live") return phoneLive(data)
+        if (data["type"] == "task_progress") return TaskProgressPush.from(data)?.let(progress::handle) == true
         val done = TaskDonePush.from(data)
         val permission = PermissionPush.from(data)
         val peer = PeerPush.from(data)
@@ -56,8 +58,15 @@ class PushNotifier(
         if (if (notice?.id == PHONE_ID) notice.tag in AppForeground.seenPhones || phoneOnScreen(notice.tag) else isForeground()) return false
         if (notice != null) return post(notice.tag, notice.id, noticeOf(notice))
         if (peer != null) return post(peer.errandId, PEER_ID, peerTalk(peer))
-        return if (done != null) post(done.taskId, TASK_DONE_ID, taskDone(done)) else post(permission!!.requestId, PERMISSION_ID, permissionRequest(permission))
+        if (done == null) return post(permission!!.requestId, PERMISSION_ID, permissionRequest(permission))
+        val posted = post(done.taskId, TASK_DONE_ID, taskDone(done))
+        if (posted) progress.replacedByDone(done.taskId)
+        return posted
     }
+
+    override val showsTaskProgress: Boolean get() = true
+
+    fun cancelFinishedProgress(cards: Map<String, CardSnapshot>) = progress.cancelFinished(cards)
 
     /**
      * 실제 전화를 거는 중·통화 중의 진행 중 알림. 소리 없이 떠 있고 누르면 그 카드로 간다. `ended` 면 지운다.
@@ -126,9 +135,11 @@ class PushNotifier(
     }
 
     override fun unblock(kind: NotificationKind): (() -> Unit)? {
+        if (kind == NotificationKind.TaskProgress) TaskProgressNotifier.channelOn(base)
         val channel = when (kind) {
             NotificationKind.TaskDone -> TASK_DONE_CHANNEL_ID
             NotificationKind.Peer -> PEER_CHANNEL_ID
+            NotificationKind.TaskProgress -> TaskProgressNotifier.CHANNEL_ID
         }
         val settings = deviceBlock(context, channel) ?: return null
         return { context.startActivity(settings) }

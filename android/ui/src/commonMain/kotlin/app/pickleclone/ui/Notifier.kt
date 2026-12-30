@@ -3,10 +3,13 @@ package app.pickleclone.ui
 import androidx.compose.runtime.staticCompositionLocalOf
 
 /** 기기 설정에서 막힐 수 있는 알림 종류. */
-enum class NotificationKind { TaskDone, Peer }
+enum class NotificationKind { TaskDone, Peer, TaskProgress }
 
 /** 화면이 알림을 거두고 기기의 알림 설정을 여는 곳. */
 interface Notifier {
+    /** 이 기기가 작업 진행 알림을 띄운다(안드로이드). 아니면 그 설정 줄을 두지 않는다. */
+    val showsTaskProgress: Boolean get() = false
+
     /** 채팅에서 본 카드의 알림을 거둔다. */
     fun cancelSeen(cardIds: Set<String>)
 

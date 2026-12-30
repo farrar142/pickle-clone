@@ -101,6 +101,8 @@ class AppController(
     val takeovers: Takeovers = Takeovers(api, sessions, scope, liveUrl = ""),
     /** 이 기기의 FCM 토큰. FCM 이 꺼진 빌드(google-services.json 없음)는 null. */
     private val pushToken: suspend () -> String? = { null },
+    /** 「작업 진행」 알림 채널이 켜져 있는가. 토큰과 함께 서버에 알린다. */
+    private val taskProgress: () -> Boolean = { false },
     /** 휴대폰 캘린더. 서버가 시키는 읽기·쓰기를 한다. */
     val phoneCalendar: PhoneCalendarPlatform? = null,
     private val now: () -> Long = { Clock.System.now().toEpochMilliseconds() },
@@ -202,11 +204,11 @@ class AppController(
         _focusCard.value = null
     }
 
-    /** 토큰을 서버에 등록한다(로그인 상태일 때만). 토큰이 갱신됐으면 `token` 으로 부른다. 실패해도 앱은 계속 돈다. */
+    /** 토큰과 진행 알림 채널 상태를 서버에 등록한다(로그인 상태일 때만). 토큰이 갱신됐으면 `token` 으로 부른다. 실패해도 앱은 계속 돈다. */
     suspend fun syncPushToken(token: String? = null) {
         if (sessions.current() == null) return
         val t = token ?: pushToken() ?: return
-        sessions.authorized { api.registerPushToken(it, t) }
+        sessions.authorized { api.registerPushToken(it, t, taskProgress()) }
     }
 
     /** 이 프로세스에서 앱 버전을 서버에 알렸는가. 덮어 깔면 프로세스가 새로 뜬다. */
@@ -532,6 +534,11 @@ class AppController(
     suspend fun notifyAll(): Boolean? = (sessions.authorized { api.me(it) } as? ApiResult.Ok)?.value?.settings?.notifyAll
 
     suspend fun setNotifyAll(on: Boolean): Boolean = sessions.authorized { api.saveNotificationSettings(it, all = on) } is ApiResult.Ok
+
+    /** 「작업 진행」 알림이 켜져 있는가. 못 받았거나 서버에 없으면 null. */
+    suspend fun notifyProgress(): Boolean? = (sessions.authorized { api.me(it) } as? ApiResult.Ok)?.value?.settings?.notifyProgress
+
+    suspend fun setNotifyProgress(on: Boolean): Boolean = sessions.authorized { api.saveNotificationSettings(it, progress = on) } is ApiResult.Ok
 
     /** 문제 신고의 스크린샷·녹화를 올리는 상자. */
     fun reportFiles(): AttachmentUi = AttachmentUi(AttachmentTray(api, sessions, scope, attachmentLibrary, limit = REPORT_FILES_MAX), attachmentLibrary)
