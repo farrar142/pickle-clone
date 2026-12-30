@@ -249,7 +249,13 @@ export function createQueues(redis: Redis, opts: QueueOptions = {}): Queues {
     defaultJobOptions: { attempts: 1, removeOnComplete: true, removeOnFail: KEPT_FAILED },
   });
   const producer = (queue: Queue<ComputerJob>) => ({
-    enqueue: async (taskId: string, userId: string) => void (await queue.add('task', { taskId, userId }, { jobId: `task-${taskId}` })),
+    enqueue: async (taskId: string, userId: string) => {
+      const jobId = `task-${taskId}`;
+      // 예전에 실패로 남은 job 도 같은 jobId 를 막는다.
+      const old = await queue.getJob(jobId);
+      if (old && (await old.isFailed())) await old.remove();
+      await queue.add('task', { taskId, userId }, { jobId, removeOnFail: true });
+    },
     // 실패한 job 이 남으면 같은 jobId 의 다시 넣기가 무시되므로 남기지 않는다.
     enqueueResume: async (taskId: string, userId: string, requestId: string) => void (await queue.add('resume', { taskId, userId, kind: 'resume', requestId }, { jobId: `resume-${requestId}`, removeOnFail: true })),
     // 우선순위를 주면 다른 job 뒤에 선다.
