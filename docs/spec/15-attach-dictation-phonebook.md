@@ -519,6 +519,7 @@ sequenceDiagram
 | `DELETE /v1/phonebook?deviceId=` | 기기 끊기 |
 | `POST /v1/phonebook/entries`, `PATCH`·`DELETE /v1/phonebook/entries/{id}` | 추가, 고치기, 지우기 |
 | `PUT`·`DELETE /v1/devices/{id}/calendar` | 기기의 휴대폰 캘린더 켜기·끄기 |
+| `GET /v1/calendar-devices` | 캘린더를 켠 기기와 이 기기 |
 | `POST /v1/device-requests/{id}` | 기기 요청의 결과 |
 
 - 서버 이벤트에 기기 요청과 보관함 항목 지워짐을 더한다.
