@@ -11,6 +11,7 @@ import { deletionCheck } from './deletion.mjs';
 import { emailCheck } from './mail.mjs';
 import { pcCheck } from './pc.mjs';
 import { phoneCheck } from './phone.mjs';
+import { lastLine, onlyOf, usersFor } from './plan.mjs';
 import { proactive } from './proactive.mjs';
 import { takeover } from './takeover.mjs';
 import { transferCheck } from './transfer.mjs';
@@ -31,6 +32,10 @@ if (FPS && !LIVE) url('STAGING_LIVE_URL');
 const MAIL = env.STAGING_MAIL_URL ? url('STAGING_MAIL_URL') : null;
 const invites = (env.STAGING_INVITES ?? '').split(',').map((s) => s.trim()).filter(Boolean);
 const PREFIX = env.STAGING_USER_PREFIX || 'check';
+const ONLY = onlyOf(env.STAGING_ONLY);
+const wants = (n) => !ONLY || ONLY.has(n);
+/** 돌린 항목 번호. */
+const ran = new Set();
 const HOLD_SECONDS = Number(env.STAGING_HOLD_SECONDS || 30);
 // 전체 한도에서 마지막 항목(비밀 값 뒤지기)의 몫을 남긴다. 앞 항목이 한도에 걸려도 뒤지기는 돈다.
 const DEADLINE_SECONDS = Number(env.STAGING_DEADLINE_SECONDS || 300);
@@ -52,13 +57,16 @@ const check = (ok, message) => {
   if (!ok) throw new Error(message);
 };
 
-async function client(name) {
+/** 첫 사용자가 새 사용자면 처음 실행이다. 로그인 전에 정해진다. */
+let firstRun = false;
+
+async function client(name, fresh = firstRun) {
   // 스테이징은 병합마다 다시 뜬다. 그때 남은 항목의 실패는 읽을 것이 없다.
   const onDrop = () => {
     console.log('안 됨: 스테이징이 다시 떴다(api 가 연결을 끊었다). 배포한 커밋을 보고 다시 돌린다');
     process.exit(1);
   };
-  const c = await createClient({ api: API, sub: `${PREFIX}-${name}`, invites, signal, onDrop });
+  const c = await createClient({ api: API, sub: `${PREFIX}-${name}`, invites, fresh, signal, onDrop });
   clients.push(c);
   return c;
 }
@@ -363,7 +371,7 @@ const talk = async (c, alias) => {
   return errandId;
 };
 async function deletion() {
-  await deletionCheck({ api: API, sub: `${PREFIX}-del-${run}`, peer: await client(`del-peer-${run}`), signal, befriend, talk });
+  await deletionCheck({ api: API, sub: `${PREFIX}-del-${run}`, peer: await client(`del-peer-${run}`, true), signal, befriend, talk });
 }
 
 /** 채팅(사건·말풍선), 작업 기록(카드), 접근 기록에서 비밀 값을 뒤진다. */
@@ -397,6 +405,9 @@ async function leaks() {
 const mask = (s) => [...secrets.values()].reduce((out, v) => out.replaceAll(v, '***'), s);
 let failed = false;
 async function item(name, work) {
+  const number = Number.parseInt(name, 10);
+  if (!wants(number)) return;
+  ran.add(number);
   const started = Date.now();
   const spent = () => `${((Date.now() - started) / 1000).toFixed(1)}초`;
   try {
@@ -409,12 +420,14 @@ async function item(name, work) {
 }
 
 // 초대 코드가 모자라면 항목을 돌리기 전에 몇 개가 필요한지 말하고 멈춘다.
-const users = FPS ? ['takeover', 'takeover-busy'] : ['order', 'own-way', 'late', 'pay', 'pay-2', 'pay-other', 'pay-other-2', 'totp', 'sms', 'peer-a', 'peer-b', 'peer-c', 'peer-d', 'peer-e', 'connect', 'pro-a', 'pro-b', 'pro-c', 'pc', 'call', 'auto', 'auto-mail', 'auto-web', 'auto-computer', 'transfer', 'attach', ...(LIVE ? ['takeover'] : [])];
+const users = usersFor({ wants, live: LIVE, fps: FPS });
 const isNew = (name) => needsInvite({ api: API, sub: `${PREFIX}-${name}`, signal });
 // 로그인 시작은 IP 당 10분에 60번이다. 첫 사용자가 이미 있으면 처음이 아니라 나머지를 묻지 않는다.
-if (invites.length < users.length && (await isNew(users[0]))) {
+firstRun = users.length > 0 && (await isNew(users[0]));
+const extra = !FPS && wants(18) ? 1 : 0; // 계정 삭제 항목의 남는 계정
+if (firstRun && invites.length < users.length + extra) {
   const fresh = await Promise.all(users.map(isNew));
-  const need = fresh.filter(Boolean).length + (FPS ? 0 : 1); // 하나는 계정 삭제 항목의 새 계정
+  const need = fresh.filter(Boolean).length + extra;
   if (need > invites.length) {
     console.log(`안 됨: 초대 코드가 ${need}개 필요한데 ${invites.length}개다(STAGING_INVITES)`);
     process.exit(1);
@@ -457,19 +470,20 @@ await Promise.all(
         item('10. 연결·예약: 일부 동의·다시 연결·끊기·브리핑·메일 속 지시', () => proactive({ client, api: API, signal, prefix: PREFIX, run })),
         item('13. 내 PC: 명령 카드·거절·꺼짐 기다림', () => pcCheck({ client, api: API })),
         item('14. 자동화: 주기·메일·일정·웹·조용한 시간·묶기·내 PC', () => automations({ client, api: API, shop: SHOP, signal, prefix: PREFIX, password: DEV_SHOP_PASSWORD, run })),
-        item('15. 보관함 키 옮기기: 만들기·선점·올리기·내려받기 한 번', () => transferCheck({ api: API, sub: `${PREFIX}-transfer`, invites, signal })),
+        item('15. 보관함 키 옮기기: 만들기·선점·올리기·내려받기 한 번', () => transferCheck({ api: API, sub: `${PREFIX}-transfer`, invites, fresh: firstRun, signal })),
         item('17. 첨부: 올리기·답·보관함·지우기', async () => attachCheck({ client: await client('attach') })),
         item('18. 계정 삭제: 거절·세션 끊김·끝남·다시 가입·상대의 기록', deletion),
         ...(MAIL ? [item('16. 이메일 가입·로그인: 메일함의 확인 코드', () => emailCheck({ api: API, mail: MAIL, email: `${PREFIX}-mail@example.test`, invites, signal }))] : []),
         voice(),
       ],
 );
-if (!LIVE) console.log('건너뜀 7. 직접 조작 (STAGING_LIVE_URL 없음)');
-if (!MAIL && !FPS) console.log('건너뜀 16. 이메일 가입·로그인 (STAGING_MAIL_URL 없음)');
+if (!LIVE && wants(7)) console.log('건너뜀 7. 직접 조작 (STAGING_LIVE_URL 없음)');
+if (!MAIL && !FPS && wants(16)) console.log('건너뜀 16. 이메일 가입·로그인 (STAGING_MAIL_URL 없음)');
 signal = AbortSignal.timeout(LEAKS_SECONDS * 1000);
 for (const c of clients) c.extend(signal);
 await item('6. 비밀 값이 채팅·작업 기록·접근 기록에 없다', leaks);
 await Promise.allSettled(clients.map((c) => c.vault.off()));
 for (const c of clients) c.close();
-console.log(`${failed ? '안 됨' : '됨'}: 모두 ${((Date.now() - started) / 1000).toFixed(1)}초`);
-process.exit(failed ? 1 : 0);
+const end = lastLine({ only: ONLY, value: env.STAGING_ONLY, ran, failed, seconds: ((Date.now() - started) / 1000).toFixed(1) });
+console.log(end.line);
+process.exit(end.failed ? 1 : 0);

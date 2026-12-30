@@ -16,14 +16,16 @@ const check = (ok, message) => {
  * @param {{ api: string, sub: string, peer: object, signal: AbortSignal,
  *   befriend: (owner: object, peer: object, alias: string) => Promise<string>,
  *   talk: (from: object, alias: string) => Promise<string> }} o
+ * `connect` 는 지울 계정의 기기를 만든다(시험이 바꿔 넣는다).
  * `peer` 는 남는 계정, `sub` 는 지울 계정(이번 실행에만 쓰는 이름). `talk` 는 끝난 용건의 id 를 낸다.
  */
-export async function deletionCheck({ api, sub, peer, signal, befriend, talk }) {
+export async function deletionCheck({ api, sub, peer, signal, befriend, talk, connect = createClient }) {
   const opened = [];
   /** 지울 계정의 이메일로 가입한다. 초대는 남는 계정의 링크라 초대 코드가 더 들지 않는다. */
   const join = async (onDrop) => {
     const { code } = await peer.call('POST', '/v1/invite-links');
-    const c = await createClient({ api, sub, invites: [code], signal, onDrop });
+    // 지울 계정은 늘 처음 보는 사용자다(가입할 때도, 지운 뒤에도).
+    const c = await connect({ api, sub, invites: [code], fresh: true, signal, onDrop });
     opened.push(c);
     return c;
   };

@@ -3,7 +3,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { cardSiteBindBytes, itemBindBytes, keyProofBytes } from '../../server/packages/vault/dist/bind.js';
 import { b64u, commandEnvelope, deviceKeys, listRequest, openLogBody, openSigned, sealRecord, secretPlaintext, signed, unb64u } from '../../server/packages/vault/dist/testing/index.js';
 
-import { signIn } from './signIn.mjs';
+import { openSession, signIn } from './signIn.mjs';
 
 const DONE = new Set(['succeeded', 'failed']);
 
@@ -27,11 +27,12 @@ export async function needsInvite(o) {
 }
 
 /**
- * @param {{ api: string, sub: string, invites: string[], signal: AbortSignal, onDrop?: () => void, session?: object, keep?: boolean }} o
+ * @param {{ api: string, sub: string, invites: string[], signal: AbortSignal, onDrop?: () => void, session?: object, keep?: boolean, fresh?: boolean }} o
+ * `fresh` 는 처음 실행(`openSession`).
  * `session`(로그인 응답)을 주면 가짜 IdP 로 로그인하지 않고 그것을 쓴다.
  * `signal` 이 끊기면 기다리던 것이 모두 던진다(전체 시간 한도). `onDrop` 은 api 가 연결을 끊었을 때.
  */
-export async function createClient({ api, sub, invites, signal: first, onDrop, session: given, keep = false, language: firstLanguage = null }) {
+export async function createClient({ api, sub, invites, signal: first, onDrop, session: given, keep = false, fresh = false, language: firstLanguage = null }) {
   let signal = first;
   let language = firstLanguage;
   /** 앱이 화면 언어를 보내는 것처럼 보내는 헤더. 언어를 정하지 않으면 보내지 않는다. */
@@ -68,22 +69,7 @@ export async function createClient({ api, sub, invites, signal: first, onDrop, s
     return JSON.parse(text);
   }
 
-  async function idpSession() {
-    const ticket = (inviteToken) => signIn({ api, sub, signal, inviteToken, headers: spoken() });
-    let login = await ticket();
-    if (login.error === 'invite_required') {
-      let inviteToken = null;
-      while (!inviteToken) {
-        const code = invites.shift();
-        if (!code) throw new Error(`새 사용자 ${sub} 에 쓸 초대 코드가 없다(STAGING_INVITES)`);
-        inviteToken = await call('POST', '/v1/invites/check', { code }).then((r) => r.inviteToken, (e) => (/invite_(used|invalid)/.test(e.message) ? null : Promise.reject(e)));
-      }
-      login = await ticket(inviteToken);
-    }
-    if (!login.ticket) throw new Error(`로그인 실패: ${login.error}`);
-    return call('POST', '/v1/auth/ticket/redeem', { ticket: login.ticket, appVerifier: login.verifier, device: { id: randomUUID(), model: 'staging-check', appVersion: '0' } });
-  }
-  const session = given ?? (await idpSession());
+  const session = given ?? (await openSession({ api, sub, signal, invites, fresh, headers: spoken(), received }));
   token = session.accessToken;
   const userId = session.user.id;
 
@@ -185,6 +171,7 @@ export async function createClient({ api, sub, invites, signal: first, onDrop, s
   // ── 온보딩 ──
 
   let me = await call('GET', '/v1/me');
+  // `session` 을 받은 게 아니면 약관은 `openSession` 이 냈다.
   if (me.onboardingStep === 'terms') await call('POST', '/v1/onboarding/terms', { termsVersion: '2026-12-21' });
   if (['terms', 'profile'].includes(me.onboardingStep)) await call('POST', '/v1/onboarding/profile', { name: '점검', birthDate: '1990-01-01' });
   if (['terms', 'profile', 'pickle_name'].includes(me.onboardingStep)) await call('POST', '/v1/onboarding/pickle-name', { name: '피클' });
