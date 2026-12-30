@@ -37,6 +37,20 @@ describe('풀이기 서버', () => {
     expect(await answer('12345')).toEqual([422, { code: 'too_big' }]);
   });
 
+  it('만들기는 자리가 남아도 동시에 1건만 돌린다', async () => {
+    let release!: () => void;
+    let entered!: () => void;
+    const blocked = new Promise<void>((r) => (release = r));
+    const running = new Promise<void>((r) => (entered = r));
+    const { post } = await serve(async (r) => (r.op === 'make' && (entered(), await blocked), { ok: { json: {} } }), { ...SERVER_LIMITS, queued: 0 });
+    const first = post('/v1/make');
+    await running;
+    expect((await post('/v1/make')).status).toBe(503);
+    expect((await post('/v1/probe')).status).toBe(200);
+    release();
+    expect((await first).status).toBe(200);
+  });
+
   it('동시에 여는 수와 줄을 넘으면 바로 거절한다', async () => {
     let release!: () => void;
     let entered!: () => void;

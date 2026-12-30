@@ -19,6 +19,7 @@ import {
   type PhoneTerms,
 } from '@pickle/protocol';
 import { PracticeLine, userIdentity, type DialRequest, type DialResult, type PhoneLine, type RoomSession, type SpeechToText, type SttSession, type TextToSpeech } from '@pickle/voice';
+import { peerMemories } from '@pickle/core/peer/memories.js';
 import { createOutboundGuard } from '@pickle/core/peer/speaker.js';
 import { Conversation, PHRASES, type Clock, type TurnRequest } from './conversation.js';
 import { runRealCall } from './realCall.js';
@@ -120,7 +121,7 @@ export async function runPhoneSession(deps: PhoneSessionDeps, call: { userId: st
     purpose: phone.purpose,
     terms: termsText,
     disclose,
-    facts: known.filter((f) => levelAtLeast(level, f.minLevel as ContactLevel) && !hitsNever(f.text, never)).map((f) => f.text),
+    facts: [...known, ...(await peerMemories(db, userId, deps.now()))].filter((f) => levelAtLeast(level, f.minLevel as ContactLevel) && !hitsNever(f.text, never)).map((f) => f.text),
     note: (contact?.note ?? '').split('\n').filter((line) => !hitsNever(line, never)).join('\n').trim(),
   };
   /** 검사에 「주인이 한 것」으로 주는 글. 상대의 말은 넣지 않는다. */

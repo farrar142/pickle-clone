@@ -10,6 +10,13 @@
     "start": "node dist/main.js"
   },
   "dependencies": {
-    "cfb": "1.2.2"
+    "cfb": "1.2.2",
+    "docx": "9.22.0",
+    "exceljs": "4.4.0",
+    "pdfkit": "0.21.0",
+    "pptxgenjs": "4.0.1"
+  },
+  "devDependencies": {
+    "@types/pdfkit": "0.17.7"
   }
 }
