@@ -9,6 +9,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertHeightIsAtLeast
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -120,7 +121,9 @@ class ConnectScreenTest {
         rule.onNodeWithText("연결").performClick()
         rule.onNodeWithContentDescription("액세스 토큰").performTextInput("secret-token")
         rule.onAllNodesWithText("연결")[1].performClick()
-        rule.waitUntil(5_000) { server.count("/v1/mcp/tool/connect") == 1 }
+        // 토큰 칸이 닫히면 요청이 끝나 끊기 버튼이 다시 눌린다.
+        rule.waitUntilDoesNotExist(hasContentDescription("액세스 토큰"), 5_000)
+        assertEquals(1, server.count("/v1/mcp/tool/connect"))
         rule.onNodeWithText("끊기").performClick()
         rule.onNodeWithText("Notion 연결을 끊을까요?").assertExists()
         assertEquals(0, server.count("/v1/mcp/notion"))
