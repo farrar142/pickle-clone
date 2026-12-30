@@ -56,7 +56,7 @@ import {
   type HistoryItem,
   type ModelRouter,
 } from '@pickle/agent';
-import { isText, PERMISSION_CARD_REF, TAKEOVER_CARD_REF, TASK_CARD_REF, VAULT_CARD_REF, isPeerCardRef, PHONE_NIGHT_CARD_TEXT, quotableText, saidText } from '@pickle/protocol';
+import { isText, PERMISSION_CARD_REF, TAKEOVER_CARD_REF, TASK_CARD_REF, VAULT_CARD_REF, isPeerCardRef, PHONE_NIGHT_CARD_TEXT, PHONE_NUMBERS_CARD_REF, quotableText, saidText } from '@pickle/protocol';
 import type { VaultCardState } from '@pickle/vault';
 import { clearPending, createTaskCard, hasOpenPhoneCard, markPending, patchCard, postMessage, publishStatus, STATUS_TTL_SECONDS, waitNonePending, type PeerDeps, type PermissionCardState, type TaskCardState } from '@pickle/events';
 import type { ChatDeps } from './chat.js';
@@ -90,6 +90,9 @@ import { saidWithAttachments } from './attachments.js';
 /** 이력에 기록 줄로 남기는 카드 묶음(판은 따지지 않는다). */
 const RECORDED_CARDS = new Set([TASK_CARD_REF, PERMISSION_CARD_REF, VAULT_CARD_REF, TAKEOVER_CARD_REF].map((ref) => ref.split('@')[0]!));
 
+/** 번호 카드로 끝난 차례는 답 말풍선이 없다. 이 줄이 없으면 앞의 번호 부탁이 다음 말과 한 덩이가 된다. */
+const NUMBERS_CARD_RECORD = '[기록] 도구를 불러 번호 카드를 올렸다. 앞의 번호 부탁은 끝났다.';
+
 /** 모델 입력에 넣는 최근 말풍선 수. */
 export const HISTORY_LIMIT = 30;
 /** 작업에 넘기는 이력. 작업에는 마친 일의 목록이 없어, 앞에서 답한 것은 이력에 있어야 쓴다. */
@@ -117,7 +120,8 @@ const CHAT_STEPS = new Set(['autonomy', 'done']);
  *
  * 이력은 말풍선 하나 기준이 아니라 지금까지의 전체(최근 HISTORY_LIMIT 개)다. 앞 차례의 답도 보여야 모델이
  * 이미 답한 말에 거듭 답하지 않는다. 더 나중 사용자 말이 이미 있으면 이 차례는 건너뛴다 — 그 말의 차례가
- * 밀린 말을 한꺼번에 보고 한 번만 답한다.
+ * 밀린 말을 한꺼번에 보고 한 번만 답한다. 앞 차례를 처리하는 사이에 온 말(`cameDuringTurn`)은 건너뛰지 않고 따로 답한다:
+ * 뒤의 말에 합치면 모델이 뒤의 말에만 답하고, 도구의 검사도 뒤의 말만 본다.
  * 모델 호출이 안 되면(자격 없음·오류) 그 이유를 말풍선으로 알린다(`body.system` — 이력에는 넣지 않는다).
  */
 export interface TurnOptions {
@@ -156,7 +160,7 @@ function withoutResults(messages: ModelMessage[], ids: string[]): ModelMessage[]
 }
 export function createTurnRunner(router: ModelRouter, opts: TurnOptions = {}) {
   const run = createTurn(router, opts);
-  return async (deps: ChatDeps, userId: string, messageId: string): Promise<void> => {
+  const one = async (deps: ChatDeps, userId: string, messageId: string): Promise<void> => {
     try {
       await run(deps, userId, messageId);
     } finally {
@@ -164,6 +168,26 @@ export function createTurnRunner(router: ModelRouter, opts: TurnOptions = {}) {
       await clearPending(deps.redis, 'judging', userId, messageId);
     }
   };
+  return async (deps: ChatDeps, userId: string, messageId: string): Promise<void> => {
+    // 잠금을 기다리던 앞 말의 job 보다 뒤 말의 job 이 먼저 돌 수 있다: 보낸 순서대로 답한다.
+    for (const id of await heldBefore(deps.db, userId, messageId)) await one(deps, userId, id);
+    await one(deps, userId, messageId);
+  };
+}
+
+/** 말 [m] 뒤에 피클의 말·카드가 저장됐다: 앞 차례를 처리하는 사이에 온 말이다. */
+async function cameDuringTurn(db: Db, m: MessageRow): Promise<boolean> {
+  const [after] = await db.select({ id: messages.id }).from(messages).where(and(eq(messages.userId, m.userId), eq(messages.role, 'pickle'), gt(messages.seq, m.seq!))).limit(1);
+  return !!after;
+}
+
+/** [messageId] 보다 먼저 답해야 하는 말: 앞 차례를 처리하는 사이에 왔고 아직 답하지 않은 것. */
+async function heldBefore(db: Db, userId: string, messageId: string): Promise<string[]> {
+  const [m] = await db.select().from(messages).where(and(eq(messages.id, messageId), eq(messages.userId, userId))).limit(1);
+  if (!m || m.role !== 'user' || m.seq == null) return [];
+  const held: string[] = [];
+  for (const r of (await answeringView(db, m)).pending) if (r.id !== m.id && (await cameDuringTurn(db, r))) held.push(r.id);
+  return held;
 }
 
 function createTurn(shared: ModelRouter, opts: TurnOptions) {
@@ -180,14 +204,14 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
 
     const [u] = await db.select().from(users).where(eq(users.id, userId)).limit(1);
     if (!u || !CHAT_STEPS.has(u.onboardingStep)) return; // 온보딩 전에는 모델을 부르지 않는다
-    // 더 나중 사용자 말(선택·허락 버튼·통화 말풍선 제외)이 있으면 그 차례가 대신 답한다.
+    // 더 나중 사용자 말(선택·허락 버튼·통화 말풍선 제외)이 있으면 그 차례가 대신 답한다. 앞 차례를 처리하는 사이에 온 말은 빼고.
     const [latest] = await db
       .select({ id: messages.id })
       .from(messages)
       .where(and(eq(messages.userId, userId), eq(messages.role, 'user'), or(isNull(messages.clientId), and(notLike(messages.clientId, 'choice:%'), notLike(messages.clientId, 'perm:%'), notLike(messages.clientId, 'call:%')))))
       .orderBy(desc(messages.seq))
       .limit(1);
-    if (latest && latest.id !== messageId) return;
+    if (latest && latest.id !== messageId && !(await cameDuringTurn(db, m))) return;
 
     const picked = pickRouter(shared, userId);
     const { provider } = picked;
@@ -591,6 +615,10 @@ export async function historyOf(deps: Pick<ChatDeps, 'db'>, rows: Array<typeof m
       out.push({ role: 'pickle', text: `${body.text}\n${opts.join('\n')}` });
     } else if (r.kind === 'card') {
       const card = cardById.get(String(body.cardId));
+      if (card?.bundleRef === PHONE_NUMBERS_CARD_REF) {
+        out.push({ role: 'pickle', text: NUMBERS_CARD_RECORD });
+        continue;
+      }
       // 피클끼리 대화 카드는 상대의 말이 들어 있어 상태 한 줄만 싣는다(명세 05 §7). 모르는 묶음의 카드는 버린다.
       if (card && isPeerCardRef(card.bundleRef)) {
         const line = records.get(card.peerErrandId ?? '');
