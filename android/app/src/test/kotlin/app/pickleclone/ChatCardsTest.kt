@@ -1,5 +1,14 @@
 package app.pickleclone
 
+import org.robolectric.annotation.GraphicsMode
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
+import app.pickleclone.designsystem.PickleHeader
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.Modifier
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.Box
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -161,5 +170,19 @@ class ChatCardsTest {
         val open = CardSnapshot(Json.parseToJsonElement("""{"status":"open"}"""), 1)
         show(listOf(input, permission), mapOf("v1" to open, "p1" to open))
         rule.onNodeWithText("내 허락이 필요해요").assertExists()
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun 머리글의_이름과_상태는_길어도_한_줄이다() {
+        var long by mutableStateOf(false)
+        val name = { if (long) "아주 긴 이름을 가진 나의 피클 ".repeat(3) else "콩이" }
+        val status = { if (long) "あなたの許可が必要です".repeat(3) else "許可" }
+        rule.setContent { PickleTheme { Box(Modifier.width(200.dp)) { PickleHeader(name(), status = status(), ask = true) } } }
+        fun heights() = listOf(name(), status()).map { rule.onNodeWithText(it).fetchSemanticsNode().size.height }
+        val oneLine = heights()
+        long = true
+        rule.waitForIdle()
+        assertEquals(oneLine, heights())
     }
 }

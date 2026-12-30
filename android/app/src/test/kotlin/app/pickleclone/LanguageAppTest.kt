@@ -1,8 +1,10 @@
 package app.pickleclone
 
+import android.os.LocaleList
 import android.os.Looper
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -13,6 +15,7 @@ import app.pickleclone.protocol.SessionStore
 import app.pickleclone.protocol.StoredSession
 import app.pickleclone.ui.SharedPrefsDisplayStore
 import app.pickleclone.ui.monthDay
+import java.util.Locale
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
@@ -20,6 +23,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
+import org.robolectric.android.controller.ActivityController
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
@@ -89,6 +93,61 @@ class LanguageAppTest {
         rule.onNodeWithText("Phone setting").performScrollTo().assertIsSelected()
         assertSame(screen, activity.get())
         await { app.languages("/v1/ws").last() == "en" }
+    }
+
+    /** 휴대폰은 Activity 를 띄울 때 프로세스 기본 언어를 앱 설정으로 되돌린다. Robolectric 은 하지 않아 여기서 되돌린다. */
+    private fun systemResetsLocale() = LocaleList.setDefault(app.resources.configuration.locales)
+
+    private fun launch(): ActivityController<MainActivity> {
+        systemResetsLocale()
+        return Robolectric.buildActivity(MainActivity::class.java).setup()
+    }
+
+    private fun assertDisplayPage(words: Words, case: String) {
+        for (text in listOf(words.title, words.textSize, words.myTab)) {
+            assertEquals("$case: $text", 1, rule.onAllNodesWithText(text).fetchSemanticsNodes().size)
+        }
+    }
+
+    private fun openDisplayPage(words: Words) {
+        rule.onNodeWithText(words.myTab).performClick()
+        rule.onNodeWithText(words.title).performScrollTo().performClick()
+    }
+
+    private data class Words(val myTab: String, val title: String, val textSize: String)
+
+    @Test
+    fun `휴대폰 언어와 고른 언어의 모든 조합이 고른 직후와 다시 켠 뒤에 맞다`() {
+        val words = mapOf(
+            "ko" to Words("나의 피클", "화면 및 디자인", "글씨 크기"),
+            "en" to Words("My Pickle", "Display and design", "Text size"),
+            "ja" to Words("マイPickle", "画面とデザイン", "文字サイズ"),
+        )
+        for ((phone, qualifiers) in listOf("ko" to "+ko-rKR", "en" to "+en-rUS", "ja" to "+ja-rJP")) {
+            RuntimeEnvironment.setQualifiers(qualifiers)
+            app.onConfigurationChanged(app.resources.configuration)
+            for (choice in listOf("Korean" to "한국어", "English" to "English", "Japanese" to "日本語", "System" to null)) {
+                val before = words.getValue(app.display.shownLanguage!!)
+                val expected = words.getValue(mapOf("Korean" to "ko", "English" to "en", "Japanese" to "ja")[choice.first] ?: phone)
+                val case = "휴대폰 $phone, 고른 언어 ${choice.first}"
+                var activity = launch()
+                openDisplayPage(before)
+                click(choice.second ?: mapOf("ko" to "휴대폰 설정", "en" to "Phone setting", "ja" to "端末の設定").getValue(app.display.shownLanguage!!))
+                assertDisplayPage(expected, "$case, 고른 직후")
+
+                // 다른 화면에 갔다 돌아온다.
+                activity.pause()
+                systemResetsLocale()
+                activity.resume()
+                assertEquals("$case, 돌아온 뒤", expected, words.getValue(Locale.getDefault().language))
+
+                activity.pause().stop().destroy()
+                activity = launch()
+                openDisplayPage(expected)
+                assertDisplayPage(expected, "$case, 다시 켠 뒤")
+                activity.pause().stop().destroy()
+            }
+        }
     }
 
     /** 푸시·시간대 알림으로만 깨어난 프로세스에는 화면이 없다. */

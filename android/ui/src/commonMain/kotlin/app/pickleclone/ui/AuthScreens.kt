@@ -110,6 +110,14 @@ fun InviteScreen(error: UiError?, busy: Boolean, onSubmit: (String) -> Unit, onH
     }
 }
 
+/** 서버가 준 이름은 한 언어뿐이라 아는 제공자는 화면 언어의 이름을 쓴다. */
+@Composable
+internal fun providerLabel(button: LoginButton): String = when (button.id) {
+    "google" -> stringResource(Res.string.login_google)
+    "kakao" -> stringResource(Res.string.login_kakao)
+    else -> button.label
+}
+
 @Composable
 fun LoginScreen(error: UiError?, busy: Boolean, onProvider: (String) -> Unit, onBack: () -> Unit, buttons: List<LoginButton>? = null) {
     // 시스템 뒤로 가기도 화면의 「초대 코드 다시 입력」와 같다.
@@ -118,15 +126,7 @@ fun LoginScreen(error: UiError?, busy: Boolean, onProvider: (String) -> Unit, on
         dock = {
             // 서버의 답이 없으면(옛 서버·읽는 중) 지금의 두 버튼.
             val shown = buttons ?: listOf(LoginButton("google", ""), LoginButton("kakao", ""))
-            // 서버가 준 이름은 한 언어뿐이라 아는 제공자는 화면 언어의 이름을 쓴다.
-            shown.forEach { b ->
-                val label = when (b.id) {
-                    "google" -> stringResource(Res.string.login_google)
-                    "kakao" -> stringResource(Res.string.login_kakao)
-                    else -> b.label
-                }
-                PickleButton(label, { onProvider(b.id) }, Modifier.fillMaxWidth(), ButtonKind.Outline, !busy)
-            }
+            shown.forEach { b -> PickleButton(providerLabel(b), { onProvider(b.id) }, Modifier.fillMaxWidth(), ButtonKind.Outline, !busy) }
             PickleButton(stringResource(Res.string.login_back), onBack, Modifier.fillMaxWidth(), ButtonKind.Text)
         },
     ) {
