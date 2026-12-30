@@ -62,7 +62,7 @@ data class MeUser(
 )
 
 @Serializable
-data class MePickle(val name: String? = null, val autonomy: String? = null, val readyAt: String? = null, val speechStyle: String? = null)
+data class MePickle(val name: String? = null, val autonomy: String? = null, val readyAt: String? = null, val speechStyle: String? = null, val look: PickleLook? = null)
 
 @Serializable
 /** `notifyAll` 이 null 이면 전체 끄기와 문제 신고가 없는 옛 서버다. */

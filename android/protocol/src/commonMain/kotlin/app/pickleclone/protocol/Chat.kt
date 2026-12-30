@@ -140,7 +140,7 @@ fun parseServerEvent(text: String): ServerEvent? = try {
         "transfer.changed" -> ServerEvent.TransferChanged(TransferChange(p["requestId"]!!.jsonPrimitive.content, p["state"]!!.jsonPrimitive.content))
         "pc.status" -> ServerEvent.PcStatus(id)
         "peer.changed" -> ServerEvent.PeerChanged(id, p["errandId"]!!.jsonPrimitive.content)
-        "connection.updated", "connection.failed", "schedule.updated", "memory.updated", "call.changed", "phone.changed", "phone.line" -> ServerEvent.Proactive(id, type, p)
+        "connection.updated", "connection.failed", "schedule.updated", "memory.updated", "call.changed", "phone.changed", "phone.line", "pickle.look", "mcp.changed" -> ServerEvent.Proactive(id, type, p)
         else -> ServerEvent.Unknown(id, type)
     }
 } catch (_: Exception) {

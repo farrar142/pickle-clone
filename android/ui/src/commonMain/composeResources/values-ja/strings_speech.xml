@@ -6,4 +6,5 @@
     <string name="speech_casual_example">明日3時に予定あるよ。教えようか？</string>
     <string name="speech_polite_say">敬語で話して</string>
     <string name="speech_casual_say">気軽に話して</string>
+    <string name="speech_apply">適用する</string>
 </resources>

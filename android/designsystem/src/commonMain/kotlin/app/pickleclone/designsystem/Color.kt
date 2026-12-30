@@ -87,6 +87,20 @@ internal val DarkColors: ColorScheme = darkColorScheme(
 )
 
 /** QR 은 테마와 무관하게 흰 바탕에 검은 점이어야 읽힌다. */
+/** 피클 모습의 색(명세 19 §2). 테마와 무관하고 두 테마의 바탕 모두에 3:1 이상이다. */
+val LookPalette: Map<String, Color> = mapOf(
+    "green" to Color(0xFF1F7047),
+    "blue" to Color(0xFF2F6FC4),
+    "purple" to Color(0xFF7E57C2),
+    "pink" to Color(0xFFC2477E),
+    "red" to Color(0xFFC94A3F),
+    "orange" to Color(0xFFB8651A),
+    "yellow" to Color(0xFF96741A),
+    "gray" to Color(0xFF6E7370),
+)
+internal val LookLight = Color(0xFFFFFFFF)
+internal val LookDark = Color(0xFF14201A)
+
 val QrDark = Color(0xFF000000)
 val QrLight = Color(0xFFFFFFFF)
 

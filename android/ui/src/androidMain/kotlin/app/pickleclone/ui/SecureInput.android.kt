@@ -9,7 +9,15 @@ import android.view.Window
 import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
@@ -38,6 +46,15 @@ actual fun CaptureBlock() = Secured(blockAutofill = false)
 
 @Composable
 internal actual fun SwitcherGuard(on: Boolean) {
+    // 앱에서 바로 연 앱 전환 화면은 찍어 둔 그림이 아니라 살아 있는 창을 보인다. 물러난 동안 덮는다.
+    var away by remember { mutableStateOf(false) }
+    LifecycleResumeEffect(Unit) {
+        away = false
+        onPauseOrDispose { away = true }
+    }
+    if (on && away) {
+        TopCover { Surface(Modifier.fillMaxSize().testTag("switcher-cover"), color = MaterialTheme.colorScheme.background) {} }
+    }
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
         // 캡처는 그대로 두고 앱 전환 화면의 그림만 끈다. Activity 마다의 값이라 다시 만들면 다시 넣는다.
         val view = LocalView.current

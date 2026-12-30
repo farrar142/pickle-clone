@@ -3,6 +3,8 @@ package app.pickleclone.ui.peer
 import app.pickleclone.ui.call.VerifyHint
 import app.pickleclone.ui.call.rememberPhoneIdentity
 import app.pickleclone.ui.proactive.LocalProactive
+import app.pickleclone.ui.resources.ask_call
+import app.pickleclone.ui.resources.ask_call_message
 import app.pickleclone.ui.resources.phonebook_disconnect_message_linked
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -277,6 +279,10 @@ internal fun PhonebookPerson(ui: PhonebookUi, id: String, onEdit: (PhonebookEntr
             SectionTitle(entry.name)
             entry.alias?.let { Text(stringResource(Res.string.phonebook_alias, it), side) }
             entry.numbers.forEach { ListRow(it.number, detail = stringResource(numberLabel(it))) }
+            LocalAskPickle.current?.let { ask ->
+                val message = stringResource(Res.string.ask_call_message, entry.name)
+                PickleButton(stringResource(Res.string.ask_call), { ask.send(message) }, side.fillMaxWidth(), ButtonKind.Outline)
+            }
             if (entry.manual) {
                 PickleButton(stringResource(Res.string.phonebook_edit), { onEdit(entry) }, side, ButtonKind.Outline)
             } else {

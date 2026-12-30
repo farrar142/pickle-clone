@@ -478,7 +478,7 @@
     <string name="contact_delete_title">%1$s님을 삭제할까요?</string>
     <string name="contact_block_title">%1$s님을 차단할까요?</string>
     <string name="invite_link_new">방금 만든 링크</string>
-    <string name="invite_link_none">살아 있는 초대 링크가 없어요</string>
+    <string name="invite_link_none">쓸 수 있는 초대 링크가 없어요</string>
     <string name="errand_agreed_at">%1$s · %2$s</string>
     <string name="level_stranger_detail">내 이름과 피클 이름</string>
     <string name="level_acquaintance_detail">이름, 일반·취미</string>
@@ -724,7 +724,7 @@
     <string name="pickle_name_title">피클의 이름을\n지어 주세요</string>
     <string name="pickle_name_hint">피클 이름</string>
     <string name="setting_in_progress">%1$s%2$s 세팅하는 중이에요</string>
-    <string name="archive_artifacts">아티팩트</string>
+    <string name="archive_artifacts">문서</string>
     <string name="archive_media">미디어</string>
     <string name="archive_empty_artifacts">아직 생성한 문서가 없어요</string>
     <string name="archive_empty_media">아직 생성한 미디어가 없어요</string>

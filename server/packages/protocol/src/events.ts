@@ -1,9 +1,10 @@
 import type { ReplyQuote } from './remaining.js';
 import type { CallEndReason, CallStatus, PhoneCallStatus } from './calls.js';
+import type { PickleLook } from './look.js';
 import { validateEventSchema } from './schemas.js';
 
 export const SERVER_EVENT_TYPES = [
-  'hello', 'message.created', 'message.updated', 'message.ack', 'status.changed', 'pickle.ready', 'card.created', 'card.patch', 'artifact.created', 'artifact.deleted', 'device.request', 'autonomy.changed', 'contacts.changed', 'peer.changed', 'connection.updated', 'connection.failed', 'schedule.updated', 'memory.updated', 'call.changed', 'phone.changed', 'phone.line', 'pc.status', 'push', 'transfer.changed', 'messages.rewound',
+  'hello', 'message.created', 'message.updated', 'message.ack', 'status.changed', 'pickle.ready', 'card.created', 'card.patch', 'artifact.created', 'artifact.deleted', 'device.request', 'autonomy.changed', 'contacts.changed', 'peer.changed', 'connection.updated', 'connection.failed', 'schedule.updated', 'memory.updated', 'call.changed', 'phone.changed', 'phone.line', 'pc.status', 'push', 'transfer.changed', 'messages.rewound', 'pickle.look', 'mcp.changed',
 ] as const;
 export const CLIENT_EVENT_TYPES = ['message.send', 'choice.select', 'permission.answer'] as const;
 
@@ -63,6 +64,10 @@ export type ServerEvent =
   | Envelope<'autonomy.changed', { autonomy: AutonomyLevel }>
   /** `fromSeq` 부터 뒤의 기본 채팅 말풍선이 안 보인다(명세 18 §5). */
   | Envelope<'messages.rewound', { fromSeq: number }>
+  /** 내 피클의 모습이 바뀌었다(명세 19 §2). */
+  | Envelope<'pickle.look', { look: PickleLook }>
+  /** 내 MCP 연결이 바뀌었다. 앱은 다시 조회한다(명세 19 §4). */
+  | Envelope<'mcp.changed', Record<string, never>>
   // 앱은 받으면 다시 조회한다(명세 05 §11).
   | Envelope<'contacts.changed', Record<string, never>>
   | Envelope<'peer.changed', { errandId: string }>

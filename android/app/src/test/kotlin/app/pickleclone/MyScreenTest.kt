@@ -29,6 +29,7 @@ import app.pickleclone.ui.NotificationSetting
 import app.pickleclone.ui.PermissionUi
 import kotlinx.coroutines.flow.MutableSharedFlow
 import org.robolectric.annotation.GraphicsMode
+import androidx.compose.ui.test.onLast
 import org.junit.Assert.assertTrue
 import org.junit.Assert.assertEquals
 import androidx.compose.ui.test.performTextReplacement
@@ -54,7 +55,7 @@ class MyScreenTest {
         "계정 보호", "알림 설정", "화면 및 디자인", "개인 정보 보호 안내",
     )
     private val working = listOf("권한 설정", "계정 보호", "알림 설정", "화면 및 디자인", "개인 정보 보호 안내")
-    private val upcoming = "일일 사용량 한도 · 한도 초기화 티켓 · 홈 화면 위젯 · 고객 지원"
+    private val upcoming = "일일 사용량 한도 · 한도 초기화 티켓 · 고객 지원"
 
     private var signedOut = 0
     private val sent = mutableListOf<String>()
@@ -135,6 +136,16 @@ class MyScreenTest {
         openDevices { listOf(LoggedInDevice("d1", "sdk_gphone64_arm64 긴 기기 이름", current = true)) }
         val size = rule.onNodeWithText("이 기기").fetchSemanticsNode().size
         assertTrue("$size", size.width > size.height)
+    }
+
+    @Test
+    fun 내_계정_맨_아래에서도_확인한_뒤_로그아웃한다() {
+        open()
+        rule.onNodeWithText("계정 보호").performScrollTo().performClick()
+        rule.onNodeWithText("로그아웃").performScrollTo().performClick()
+        assertEquals(0, signedOut)
+        rule.onAllNodesWithText("로그아웃").onLast().performClick()
+        assertEquals(1, signedOut)
     }
 
     @Test

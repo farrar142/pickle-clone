@@ -1,6 +1,7 @@
 package app.pickleclone
 
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.performTextInput
@@ -56,6 +57,7 @@ class SearchDatesTest {
     fun 찾은_줄은_표시_기호를_빼고_지은_피클_이름을_쓴다() {
         rule.setContent { PickleTheme { ChatHomeScreen("삐뺘", ChatState(), {}, { _, _ -> }, {}, find = search) } }
         rule.onNodeWithContentDescription("검색").performClick()
+        rule.onNode(hasSetTextAction() and hasText("찾을 말")).assertIsFocused()
         rule.onNode(hasSetTextAction() and hasText("찾을 말")).performTextInput("영수증")
         rule.onNodeWithContentDescription("찾기").performClick()
         rule.waitForIdle()

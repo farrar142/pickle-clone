@@ -253,6 +253,20 @@
         {
           "required": ["id"],
           "properties": {
+            "type": { "const": "pickle.look" },
+            "payload": { "type": "object", "required": ["look"], "additionalProperties": false, "properties": { "look": { "type": ["object", "null"] } } }
+          }
+        },
+        {
+          "required": ["id"],
+          "properties": {
+            "type": { "const": "mcp.changed" },
+            "payload": { "type": "object", "additionalProperties": false }
+          }
+        },
+        {
+          "required": ["id"],
+          "properties": {
             "type": { "const": "contacts.changed" },
             "payload": { "type": "object", "additionalProperties": false }
           }

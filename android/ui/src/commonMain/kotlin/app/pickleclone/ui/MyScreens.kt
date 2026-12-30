@@ -81,6 +81,7 @@ import app.pickleclone.ui.resources.devices_current
 import app.pickleclone.ui.resources.devices_error
 import app.pickleclone.ui.resources.devices_in_use
 import app.pickleclone.ui.resources.devices_last_seen
+import app.pickleclone.ui.resources.deletion_row
 import app.pickleclone.ui.resources.deletion_title
 import app.pickleclone.ui.resources.devices_sign_out
 import app.pickleclone.ui.resources.devices_sign_out_confirm
@@ -111,7 +112,9 @@ import app.pickleclone.ui.resources.my_support
 import app.pickleclone.ui.resources.my_terms
 import app.pickleclone.ui.resources.my_usage_limit
 import app.pickleclone.ui.resources.my_visibility
-import app.pickleclone.ui.resources.my_widget
+import app.pickleclone.ui.resources.widget_title
+import app.pickleclone.ui.widget.LocalWidgetPin
+import app.pickleclone.ui.widget.WidgetScreen
 import app.pickleclone.ui.resources.phone_delete
 import app.pickleclone.ui.resources.phone_my_number
 import app.pickleclone.ui.resources.phone_my_number_failed
@@ -172,6 +175,7 @@ private enum class MyPage(val title: StringResource, val parent: MyPage? = null)
     Phone(Res.string.phone_identity_title, Account),
     PhoneRecords(Res.string.phone_records_title),
     History(Res.string.history_title),
+    Widget(Res.string.widget_title),
     // 아직 만들지 않은 화면. [HIDDEN_UNTIL_READY] 에 두어 줄이 없다.
     Sharing(Res.string.my_visibility),
     Report(Res.string.report_title),
@@ -245,6 +249,7 @@ private val MY_SECTIONS: List<Pair<StringResource, List<Pair<StringResource, MyP
         Res.string.phone_records_title to MyPage.PhoneRecords,
         Res.string.my_notifications to MyPage.Notifications,
         Res.string.my_display to MyPage.Display,
+        Res.string.widget_title to MyPage.Widget,
         Res.string.my_privacy to MyPage.Privacy,
     ),
 )
@@ -253,7 +258,6 @@ private val MY_SECTIONS: List<Pair<StringResource, List<Pair<StringResource, MyP
 private val MY_UPCOMING = listOf(
     Res.string.my_usage_limit,
     Res.string.my_limit_reset,
-    Res.string.my_widget,
     Res.string.my_support,
 )
 
@@ -396,9 +400,12 @@ fun MyTab(
                                 )
                             }
                         }
+                        var leaving by rememberSaveable { mutableStateOf(false) }
+                        MyRow(stringResource(Res.string.sign_out)) { leaving = true }
+                        if (leaving) SignOutConfirm(onDismiss = { leaving = false }, onSignOut)
                         val deletion = LocalAccountDeletion.current
                         if (deletion != null && produceState(false, deletion) { value = deletion.enabled() }.value) {
-                            MyRow(stringResource(Res.string.deletion_title)) { page = MyPage.DeleteAccount }
+                            MyRow(stringResource(Res.string.deletion_row)) { page = MyPage.DeleteAccount }
                         }
                     }
                 }
@@ -419,6 +426,7 @@ fun MyTab(
                 MyPage.PrivacyPolicy -> Document(Res.string.privacy_body)
                 MyPage.Notifications -> NotificationPage(notifications)
                 MyPage.Display -> LocalDisplay.current?.let { DisplayPage(it) }
+                MyPage.Widget -> LocalWidgetPin.current?.let { WidgetScreen(pickleName, it) }
                 MyPage.Security -> LocalAppLock.current?.let { SecurityPage(it) }
                 MyPage.Permission -> PermissionScreen(pickleName, permission, onTalk)
                 MyPage.ConnectedApps -> if (vault != null) ConnectedApps(vault, editing) { editing = it }
@@ -433,6 +441,19 @@ fun MyTab(
             }
         }
     }
+}
+
+@Composable
+private fun SignOutConfirm(onDismiss: () -> Unit, onSignOut: () -> Unit) {
+    PickleConfirmDialog(
+        title = stringResource(Res.string.devices_sign_out_confirm),
+        message = stringResource(Res.string.devices_sign_out_message),
+        confirm = stringResource(Res.string.sign_out),
+        onConfirm = { onDismiss(); onSignOut() },
+        onDismiss = onDismiss,
+        dismiss = stringResource(Res.string.cancel),
+        danger = true,
+    )
 }
 
 /** 저장한 번호를 보이고 바꾸거나 지운다. */
@@ -472,12 +493,13 @@ private fun MyNumberPage(server: ProactiveServer) {
 @Composable
 private fun MyList(hasVault: Boolean, peerPages: Set<MyPage>, onOpen: (MyPage) -> Unit) {
     val notYet = LocalNotYet.current
+    val widgets = LocalWidgetPin.current != null
     Column(Modifier.fillMaxSize()) {
         TabTitle(Res.string.tab_my)
         Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())) {
             for ((section, all) in MY_SECTIONS) {
                 val rows = all.filterNot { (_, row) ->
-                    needs(row) in notYet || (row in HIDDEN_UNTIL_READY && row !in peerPages)
+                    needs(row) in notYet || (row in HIDDEN_UNTIL_READY && row !in peerPages) || (row == MyPage.Widget && !widgets)
                 }
                 if (rows.isEmpty()) continue
                 SectionTitle(stringResource(section))
@@ -578,15 +600,7 @@ private fun DeviceList(loadDevices: suspend () -> List<LoggedInDevice>?, onSignO
         }
     }
     if (confirming) {
-        PickleConfirmDialog(
-            title = stringResource(Res.string.devices_sign_out_confirm),
-            message = stringResource(Res.string.devices_sign_out_message),
-            confirm = stringResource(Res.string.sign_out),
-            onConfirm = { confirming = false; onSignOut() },
-            onDismiss = { confirming = false },
-            dismiss = stringResource(Res.string.cancel),
-            danger = true,
-        )
+        SignOutConfirm(onDismiss = { confirming = false }, onSignOut)
     }
 }
 
