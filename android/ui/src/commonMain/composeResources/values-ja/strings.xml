@@ -914,6 +914,7 @@
     <string name="pc_card_closed">すでに閉じたリクエストです</string>
     <string name="pc_explain">Pickleの説明</string>
     <string name="pc_stop">停止</string>
+    <string name="task_steps_done">%2$dステップ中%1$dステップ完了</string>
     <string name="pc_stop_failed">停止できませんでした</string>
     <string name="pc_reason_screen_app">初めて扱うプログラム</string>
     <string name="pc_reason_send">送信</string>

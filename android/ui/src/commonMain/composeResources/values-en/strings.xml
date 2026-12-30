@@ -915,6 +915,7 @@
     <string name="pc_card_closed">This request is already closed</string>
     <string name="pc_explain">Pickle’s explanation</string>
     <string name="pc_stop">Stop</string>
+    <string name="task_steps_done">%1$d of %2$d steps done</string>
     <string name="pc_stop_failed">Could not stop</string>
     <string name="pc_reason_screen_app">Program used for the first time</string>
     <string name="pc_reason_send">Send</string>

@@ -32,16 +32,22 @@ data class TaskProgressPush(
     val title: String,
     val body: String,
     val dismissAt: Long?,
+    /** 단계마다의 구간 길이(명세 20 §4). 비었으면 구간 없는 막대다. */
+    val segments: List<Int> = emptyList(),
+    /** 채운 구간 수. */
+    val done: Int = 0,
 ) {
     val ended: Boolean get() = state in ENDED
 
     companion object {
+        private const val MAX_SEGMENTS = 5
         private val ENDED = setOf("done", "failed", "removed")
         private val STATES = ENDED + setOf("running", "input", "approval")
 
         fun from(data: Map<String, String>): TaskProgressPush? {
             if (data["type"] != "task_progress") return null
             fun value(key: String) = data[key]?.takeIf { it.isNotBlank() }
+            val segments = data["segments"]?.split(',')?.map { it.toIntOrNull() ?: 0 }?.takeIf { list -> list.size <= MAX_SEGMENTS && list.all { it > 0 } }.orEmpty()
             return TaskProgressPush(
                 userId = value("userId") ?: return null,
                 taskId = value("taskId") ?: return null,
@@ -51,6 +57,8 @@ data class TaskProgressPush(
                 title = data["title"].orEmpty(),
                 body = data["body"].orEmpty(),
                 dismissAt = data["dismissAt"]?.toLongOrNull(),
+                segments = segments,
+                done = data["done"]?.toIntOrNull()?.coerceIn(0, segments.size) ?: 0,
             )
         }
     }
@@ -157,7 +165,7 @@ class TaskProgressNotifier(
         val notification = builder(push.state)
             .setContentTitle(title)
             .setContentText(text)
-            .setStyle(progressBar(push.state))
+            .setStyle(progressBar(push))
             .setContentIntent(open)
             .setDeleteIntent(dismiss)
             // 도는 동안 누르면 남고(지우면 다음 갱신이 다시 띄운다), 끝난 것은 누르면 지운다.
@@ -196,14 +204,26 @@ class TaskProgressNotifier(
         return builder
     }
 
-    /** 진행 막대. 끝나지 않은 동안은 끝없는 막대, `done` 만 끝까지 채운다. 구간·점(명세 20 §4)은 여기에 더한다. */
-    private fun progressBar(state: String): NotificationCompat.ProgressStyle {
+    /**
+     * 진행 막대. 단계가 있으면 구간과 구간 끝의 점을 두고 끝난 구간까지만 채운다(Android 16 아래는 점 없는 막대).
+     * 없으면 끝나지 않은 동안은 끝없는 막대, `done` 만 끝까지 채운다.
+     */
+    private fun progressBar(push: TaskProgressPush): NotificationCompat.ProgressStyle {
         val style = NotificationCompat.ProgressStyle()
-        return when (state) {
-            "done" -> style.setProgress(FULL)
-            "failed" -> style.setProgress(0)
-            else -> style.setProgressIndeterminate(true)
+        if (push.segments.isEmpty()) {
+            return when (push.state) {
+                "done" -> style.setProgress(FULL)
+                "failed" -> style.setProgress(0)
+                else -> style.setProgressIndeterminate(true)
+            }
         }
+        var end = 0
+        for (length in push.segments) {
+            end += length
+            style.addProgressSegment(NotificationCompat.ProgressStyle.Segment(length))
+            style.addProgressPoint(NotificationCompat.ProgressStyle.Point(end))
+        }
+        return style.setProgress(if (push.state == "done") end else push.segments.take(push.done).sum())
     }
 
     private fun cancel(taskId: String) = NotificationManagerCompat.from(base).cancel(taskId, ID)

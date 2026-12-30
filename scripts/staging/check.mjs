@@ -43,9 +43,11 @@ const wants = (n) => !ONLY || ONLY.has(n);
 /** 돌린 항목 번호. */
 const ran = new Set();
 const HOLD_SECONDS = Number(env.STAGING_HOLD_SECONDS || 30);
-// 전체 한도에서 마지막 항목(비밀 값 뒤지기)의 몫을 남긴다. 앞 항목이 한도에 걸려도 뒤지기는 돈다.
+// 한도는 묶음마다 따로 둔다: 14 를 포함한 앞 묶음, 14 뒤에 도는 묶음, 마지막 항목(비밀 값 뒤지기). 한 묶음이 걸려도 다음 묶음은 돈다.
 const DEADLINE_SECONDS = Number(env.STAGING_DEADLINE_SECONDS || 300);
 const LEAKS_SECONDS = Math.min(25, DEADLINE_SECONDS / 2);
+// 19·20·21 은 따로 돌리면 25~42초다. 함께 돌아 작업 칸을 나누는 몫으로 두 배를 둔다.
+const AFTER_AUTOMATIONS_SECONDS = 90;
 let signal = AbortSignal.timeout((DEADLINE_SECONDS - LEAKS_SECONDS) * 1000);
 const run = Date.now().toString(36);
 
@@ -66,13 +68,13 @@ const check = (ok, message) => {
 /** 첫 사용자가 새 사용자면 처음 실행이다. 로그인 전에 정해진다. */
 let firstRun = false;
 
-async function client(name, fresh = firstRun) {
+async function client(name, fresh = firstRun, limit = signal) {
   // 스테이징은 병합마다 다시 뜬다. 그때 남은 항목의 실패는 읽을 것이 없다.
   const onDrop = () => {
     console.log('안 됨: 스테이징이 다시 떴다(api 가 연결을 끊었다). 배포한 커밋을 보고 다시 돌린다');
     process.exit(1);
   };
-  const c = await createClient({ api: API, sub: `${PREFIX}-${name}`, invites, fresh, signal, onDrop });
+  const c = await createClient({ api: API, sub: `${PREFIX}-${name}`, invites, fresh, signal: limit, onDrop });
   clients.push(c);
   return c;
 }
@@ -410,7 +412,7 @@ async function leaks() {
 /** 찍는 글에 비밀 값이 섞이지 않게 가린다. */
 const mask = (s) => [...secrets.values()].reduce((out, v) => out.replaceAll(v, '***'), s);
 let failed = false;
-async function item(name, work) {
+async function item(name, work, limit = signal) {
   const number = Number.parseInt(name, 10);
   if (!wants(number)) return;
   ran.add(number);
@@ -421,7 +423,7 @@ async function item(name, work) {
     console.log(out?.skip ? `건너뜀 ${name} (${out.skip})` : `됨    ${name} (${spent()})${out?.note ? ` — ${out.note}` : ''}`);
   } catch (e) {
     failed = true;
-    console.log(`안 됨 ${name} (${spent()}) — ${mask(signal.aborted ? `시간 한도: ${e.message}` : e.message)}`);
+    console.log(`안 됨 ${name} (${spent()}) — ${mask(limit.aborted ? `시간 한도: ${e.message}` : e.message)}`);
   }
 }
 
@@ -437,13 +439,18 @@ if (firstRun && invites.length < users.length + extra) {
   process.exit(1);
 }
 
-/** 긴 가짜 작업의 진행 알림이 소켓에 `running` 다음 `done` 으로 온다. */
+/** 단계를 알리는 가짜 작업의 진행 알림이 소켓에 `running` 다음 `done` 으로 오고, 끝난 구간이 늘어난다. */
 async function progress(c) {
-  const from = c.say('가게 정보 조사해 줘 [오래]');
-  const task = await c.created(from, 'task-card', () => true, '긴 작업');
-  const pushed = (state) => c.next(from, (f) => f.type === 'push' && f.payload.data.type === 'task_progress' && f.payload.data.cardId === task.cardId && f.payload.data.state === state, `진행 알림 ${state}`);
+  const from = c.say('가게 정보 조사해 줘 [단계]');
+  const task = await c.created(from, 'task-card', () => true, '단계 작업');
+  const ours = (f) => f.type === 'push' && f.payload.data.type === 'task_progress' && f.payload.data.cardId === task.cardId;
+  const pushed = (state) => c.next(from, (f) => ours(f) && f.payload.data.state === state && f.payload.data, `진행 알림 ${state}`);
   await pushed('running');
-  await pushed('done');
+  const end = await pushed('done');
+  const bars = c.frames.slice(from).filter(ours).map((f) => f.payload.data).filter((d) => d.segments);
+  const done = bars.map((d) => Number(d.done));
+  check(end.segments?.split(',').length === 3 && end.done === '3', `끝 알림의 구간: ${end.segments ?? '없음'} · ${end.done ?? '없음'}`);
+  check(new Set(done).size > 1 && done.every((n, i) => i === 0 || n >= done[i - 1]), `끝난 구간이 늘지 않았다: ${done.join(',')}`);
 }
 
 /** 25 는 17 의 사용자를 이어 쓴다 — 로그인 시작을 늘리지 않는다. */
@@ -451,7 +458,7 @@ async function attachThenProgress() {
   let c = null;
   const shared = async () => (c ??= await client('attach'));
   await item('17. 첨부: 올리기·답·보관함·지우기', async () => attachCheck({ client: await shared() }));
-  await item('25. 작업 진행 알림: running → done', async () => progress(await shared()));
+  await item('25. 작업 진행 알림: running → done·단계 구간', async () => progress(await shared()));
 }
 
 /** 11·12 는 한 사용자로 차례로 돈다 — 동시에 여는 통화의 기본 상한이 1이고 초대 코드도 늘지 않는다. */
@@ -477,12 +484,14 @@ async function loginsThenLive() {
 /** 14 는 작업 컴퓨터를 쓰는 일이 많아, 늦게 더해진 19·20·21 의 작업과 칸을 다투면 시간 한도에 걸린다 — 14 가 끝난 뒤에 돈다. */
 async function automationsThenTasks() {
   await item('14. 자동화: 주기·메일·일정·웹·조용한 시간·묶기·내 PC', () => automations({ client, api: API, shop: SHOP, signal, prefix: PREFIX, password: DEV_SHOP_PASSWORD, run }));
+  const after = AbortSignal.timeout(AFTER_AUTOMATIONS_SECONDS * 1000);
+  const o = { client: (name, fresh) => client(name, fresh, after), api: API, signal: after, prefix: PREFIX, run };
   await Promise.all([
-    item('19. 문서 네 형식: 만들기·받아서 다시 읽기', () => documentsCheck({ client, api: API, signal, prefix: PREFIX, run })),
-    item('20. 대화 되돌리기: 남는 것·거절', () => rewindCheck({ client, api: API, signal, prefix: PREFIX, run })),
-    item('21. MCP: 연결·읽기·쓰기 카드·끊기', () => mcpCheck({ client, api: API, signal, prefix: PREFIX, run })),
-    item('23. 피클 모습: 저장·다른 기기·연락처·말로 바꾸기', () => lookCheck({ client, api: API, signal, prefix: PREFIX, run })),
-    item('24. MCP 직접 추가: 카드·기기 승인·읽기 허락·끊기', () => mcpUserCheck({ client, api: API, signal, prefix: PREFIX, run })),
+    item('19. 문서 네 형식: 만들기·받아서 다시 읽기', () => documentsCheck(o), after),
+    item('20. 대화 되돌리기: 남는 것·거절', () => rewindCheck(o), after),
+    item('21. MCP: 연결·읽기·쓰기 카드·끊기', () => mcpCheck(o), after),
+    item('23. 피클 모습: 저장·다른 기기·연락처·말로 바꾸기', () => lookCheck(o), after),
+    item('24. MCP 직접 추가: 카드·기기 승인·읽기 허락·끊기', () => mcpUserCheck(o), after),
   ]);
 }
 // fps 를 잴 때는 다른 항목의 작업 컴퓨터가 섞이지 않게 직접 조작만 돈다.

@@ -914,6 +914,7 @@
     <string name="pc_card_closed">이미 닫힌 요청이에요</string>
     <string name="pc_explain">피클의 설명</string>
     <string name="pc_stop">멈추기</string>
+    <string name="task_steps_done">%2$d단계 중 %1$d단계 끝</string>
     <string name="pc_stop_failed">멈추지 못했어요</string>
     <string name="pc_reason_screen_app">처음 다루는 프로그램</string>
     <string name="pc_reason_send">보내기</string>
