@@ -14,6 +14,8 @@ data class CardSnapshot(val state: JsonElement, val eventSeq: Long, val appliedO
 class CardTracker {
     private val cards = HashMap<String, CardSnapshot>()
 
+    fun clear() = cards.clear()
+
     fun snapshot(cardId: String): CardSnapshot? = cards[cardId]
 
     /** 지금 가진 모든 카드(화면이 읽는다). */

@@ -1,6 +1,6 @@
 import { and, eq, isNull, ne } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
-import { authIdentities, passwordCredentials, sessions, type Db, type DbExecutor } from '@pickle/db';
+import { authIdentities, passwordCredentials, sessions, type Db, type DbExecutor, vaultKeys } from '@pickle/db';
 import { localeOf, type PasswordStatusResponse } from '@pickle/protocol';
 import type { AppContext } from '../app.js';
 import { requireAuth } from '../auth.js';
@@ -107,12 +107,14 @@ export function registerAccountRoutes(app: FastifyInstance, ctx: AppContext, par
       await setPasswordHash(tx, userId, passwordHash, at);
       const sessionIds = await cutSignIns(tx, userId, at);
       const pcIds = await cutGrants(tx, userId, at);
+      // 옮긴 보관함 키는 거둘 수 없어, 옮긴 적이 있으면 앱이 알린다.
+      const [key] = await tx.select({ takenAt: vaultKeys.takenAt }).from(vaultKeys).where(eq(vaultKeys.userId, userId)).limit(1);
       const held = await holdForResetTx(tx, userId, at);
       // 앞의 복구 코드는 누가 가졌는지 알 수 없다: 모두 버리고 새로 준다.
       const recoveryCodes = await newRecoveryCodes(tx, userId);
       const trustToken = await trustDevice(tx, userId, device.id, at);
       const session = await issueSession({ ...ctx, db: tx as unknown as Db }, userId, device, 'password');
-      return { sessionIds, pcIds, held, body: { ...session, trustToken, recoveryCodes } };
+      return { sessionIds, pcIds, held, body: { ...session, trustToken, recoveryCodes, keyTaken: !!key?.takenAt } };
     });
     await announceSignInCut(db, ctx.redis, userId, done.sessionIds);
     await announceAccountCut(ctx, userId, done.pcIds);

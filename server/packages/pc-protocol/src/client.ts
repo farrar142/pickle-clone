@@ -112,7 +112,11 @@ export function connectPc(registration: Registration, runtime: PcRuntime, versio
   });
   socket.addEventListener('error', () => {});
   let unsubscribe: (() => void) | undefined;
-  socket.addEventListener('close', () => unsubscribe?.());
+  let unhalt: (() => void) | undefined;
+  socket.addEventListener('close', () => {
+    unsubscribe?.();
+    unhalt?.();
+  });
 
   const send = (frame: AgentFrame) => {
     if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(frame));
@@ -129,9 +133,13 @@ export function connectPc(registration: Registration, runtime: PcRuntime, versio
     if (frame.type === 'challenge') send({ type: 'auth', pcId, version, signature: signByPc(privateKey, connectMessage(pcId, frame.nonce)) });
     else if (frame.type === 'ready') {
       if (frame.cap) runtime.acceptCap(frame.cap);
-      if (frame.screen && screen) {
-        void screen.available().then((available) => send({ type: 'screen_capability', available }), () => {});
-        unsubscribe ??= screen.subscribe?.((type, taskId) => send({ type, taskId }));
+      if (frame.screen) {
+        // PC 에서 멈춘 일은 서버도 멈춘다. 화면 도구가 아닌 일도 같은 알림을 쓴다.
+        unhalt ??= runtime.onHalted((taskId) => send({ type: 'screen_stopped', taskId }));
+        if (screen) {
+          void screen.available().then((available) => send({ type: 'screen_capability', available }), () => {});
+          unsubscribe ??= screen.subscribe?.((type, taskId) => send({ type, taskId }));
+        }
       }
       onReady();
     } else if (frame.type === 'cap') runtime.acceptCap(frame.cap);

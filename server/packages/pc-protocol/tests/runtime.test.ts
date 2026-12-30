@@ -373,6 +373,28 @@ describe('일 끝내기와 멈추기', () => {
     expect(await runtime.handle(call({ taskId: 't2' }))).toMatchObject({ status: 'done' });
     expect(runs).toBe(1);
   });
+
+  it('「지금 멈추기」는 도는 요청의 일을 멈추고 알린다', async () => {
+    let started = (): void => {};
+    const running = new Promise<void>((r) => (started = r));
+    const { runtime } = runtimeWith(async (_call, { signal }) => {
+      started();
+      await new Promise<void>((r) => signal.addEventListener('abort', () => r()));
+      return { ok: false, output: { text: '' } };
+    });
+    const told: string[] = [];
+    runtime.onHalted((taskId) => void told.push(taskId));
+    const first = runtime.handle(call());
+    await running;
+    runtime.stopAll();
+    expect(await first).toMatchObject({ status: 'rejected', code: 'stopped' });
+    expect(await runtime.handle(call({ seq: 2 }))).toMatchObject({ status: 'rejected', code: 'stopped' });
+    expect(told).toEqual(['t1']);
+    // 접속이 없던 사이에 멈춘 일도 나중에 듣는다.
+    const late: string[] = [];
+    runtime.onHalted((taskId) => void late.push(taskId));
+    expect(late).toEqual(['t1']);
+  });
 });
 
 describe('리뷰용 가짜 실행', () => {

@@ -307,7 +307,7 @@ describe.skipIf(!chrome || !process.env.PC_E2E)('문서 요청을 보내기 전�
 
   it('확장 팝업에 상태가 보이고, 상한은 낮추기만 되고, 멈추기·끊기가 PC 에 닿는다', async () => {
     const done: string[] = [];
-    const runtime = { cap: { level: 'ask_when_needed', issuedAt: Date.now() } as Parameters<typeof bindPopup>[1]['cap'], fixed: null as PcLevel | null, cancelAll: () => done.push('stop') };
+    const runtime = { cap: { level: 'ask_when_needed', issuedAt: Date.now() } as Parameters<typeof bindPopup>[1]['cap'], fixed: null as PcLevel | null, cancelAll: () => done.push('stop'), stopAll: () => done.push('stop') };
     bindPopup(pickle.bridge, runtime, {
       status: () => ({ pcName: '시험 PC', displayName: '시험 사람', online: true, running: true }),
       saveFixed: (level) => done.push(level),

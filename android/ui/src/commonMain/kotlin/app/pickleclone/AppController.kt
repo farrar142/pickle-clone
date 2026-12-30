@@ -261,10 +261,7 @@ class AppController(
                         if (_screen.value is Screen.Setting || _screen.value == Screen.Offline) enterSignedIn()
                     }
                     ChatEvent.SignedOut -> if (!sessions.accountDeleted.value) {
-                        chat.stop()
-                        archive.clear()
-                        attachments.clear()
-                        attachmentLibrary.clear()
+                        leaveSession()
                         _screen.value = if (sessions.current() == null) Screen.Invite() else Screen.Login(null, UiError.LoginFailed)
                     }
                 }
@@ -276,15 +273,20 @@ class AppController(
     private fun leaveDeleted() {
         deletingUser = null
         _screen.value = Screen.Invite(deleted = true)
+        leaveSession()
+        signInReturn.clear()
+    }
+
+    /** 세션이 끝날 때 화면 쪽 메모리에 남은 것을 비운다. 로그아웃·세션 만료·계정 삭제가 모두 지난다. */
+    private fun leaveSession() {
         chat.stop()
         takeovers.close()
         archive.clear()
         attachments.clear()
         attachmentLibrary.clear()
         _focusCard.value = null
-        _pendingContact.value = null
+        setPendingContact(null)
         accountLogin.clear()
-        signInReturn.clear()
         proactive.connect.clear()
         pickleName = null
     }
@@ -431,7 +433,7 @@ class AppController(
         val session = body?.session()
         _screen.value = if (session != null) {
             body.trustToken?.let { store.setTrustToken(serverBaseUrl, it) }
-            cur.copy(step = EmailStep.Recovery(body.recoveryCodes, session), busy = false, error = null)
+            cur.copy(step = EmailStep.Recovery(body.recoveryCodes, session, body.keyTaken), busy = false, error = null)
         } else {
             cur.copy(busy = false, error = emailError(r))
         }
@@ -554,18 +556,9 @@ class AppController(
 
     /** 로그아웃: 서버 세션을 폐기하고(실패해도) 저장소를 비운 뒤 `next` 화면으로. */
     suspend fun signOut(next: Screen = Screen.Invite()) {
-        chat.stop()
-        takeovers.close()
-        archive.clear()
-        attachments.clear()
-        attachmentLibrary.clear()
-        _focusCard.value = null
-        setPendingContact(null)
+        leaveSession()
         sessions.signOut()
-        accountLogin.clear()
         store.setPendingVerifier(null)
-        proactive.connect.clear()
-        pickleName = null
         _screen.value = if (sessions.accountDeleted.value) Screen.Invite(deleted = true) else next
     }
 
