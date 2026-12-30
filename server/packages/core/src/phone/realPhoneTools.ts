@@ -58,7 +58,8 @@ import {
   languageOf,
 } from '@pickle/protocol';
 import { loadPhonebook, manyInPhonebookText, namesakes, notInPhonebookText, phonebookSource, pickPhonebookNumber, searchPhonebook, type PickedNumber, whichNamesakeText, whichNumberText } from '../base/phonebook.js';
-import { ITEMS_MAX } from './realRules.js';
+import { ITEMS_MAX, spokenWhen } from './realRules.js';
+import { dateConflict } from './saidDates.js';
 import { scheduleCall, WHEN_ERROR, whenOf } from './scheduledCall.js';
 import type { StoredCall } from '../schedule/storedCall.js';
 import type { ChatToolContext, ChatToolResult, ChatTools, FeatureDeps, TaskTools } from '../base/feature.js';
@@ -73,6 +74,7 @@ export const SAME_CARD_TEXT = '이미 올린 카드가 있어요. 「걸기」�
 export const LOOKING_TEXT = '번호를 찾아볼게요. 찾으면 카드를 올릴게요.';
 export const NOT_FOUND_TEXT = '번호를 찾지 못했어요. 번호를 적어 주시면 걸게요.';
 export const NO_COMPUTER_TEXT = '지금은 번호를 찾을 수 없어요. 번호를 적어 주시면 걸게요.';
+export const DATE_MISMATCH_TEXT = '말한 날과 카드의 날짜가 달라요. 몇 월 며칠인지 알려 주세요.';
 export const ASK_NUMBER_TEXT = '번호를 채팅에 글로 적어 주시면 걸게요.';
 export const NOT_IN_PHONEBOOK_TEXT = '연락처에서 찾지 못했어요. 번호를 적어 주시면 걸게요.';
 export const WHICH_NUMBER_TEXT = '어느 번호로 걸까요?';
@@ -644,6 +646,18 @@ export function realPhoneTools(opts: CallFeatureOptions) {
     }
     if (passedDates(values.terms, values.existing, deps.now()) !== 'none') {
       return { call, ok: false, text: `terms·existing 의 날짜가 지났다. 오늘은 ${phoneToday(deps.now())} 다. 사용자가 말한 때의 가장 가까운 앞날로 다시 부르고, 알 수 없으면 묻는다.`, fallback: PHONE_PAST_DATE_TEXT };
+    }
+    // 말한 요일·날짜와 다른 날짜의 카드는 올리지 않는다. 변경은 지금 예약과 새 날짜 가운데 하나가 맞으면 된다.
+    const asking = [...(values.terms.date ? [values.terms.date] : []), ...(values.terms.dates ?? []), ...(values.terms.slots ?? []).map((s) => s.date)];
+    const changing = values.kind === 'change';
+    const meant = dateConflict(
+      [ctx.said ?? ctx.userText, values.purpose, asked.purpose, values.terms.shown ?? ''],
+      changing || asking.length === 0 ? [...asking, ...(values.existing?.date ? [values.existing.date] : [])] : asking,
+      phoneToday(deps.now()),
+      changing,
+    );
+    if (meant) {
+      return { call, ok: false, text: `카드의 날짜가 말한 요일·날짜와 다르다. 오늘은 ${spokenWhen(phoneToday(deps.now()))} 이고, 말한 때에 맞는 날짜는 ${meant.map((d) => `${d}(${spokenWhen(d)})`).join(', ') || '알 수 없다'} 다. terms·purpose 를 고쳐 다시 부르고, 알 수 없으면 묻는다.`, fallback: DATE_MISMATCH_TEXT };
     }
     if (when) {
       const dates = [...(values.terms.date ? [values.terms.date] : []), ...(values.terms.dates ?? []), ...(values.terms.slots ?? []).map((s) => s.date), ...(values.existing?.date ? [values.existing.date] : [])];

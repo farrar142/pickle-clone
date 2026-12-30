@@ -87,6 +87,10 @@ export const isAside = (text: string): boolean => ASIDE.test(text);
 const QUESTION = /[?？]|(?:까요|나요|가요|죠|지요|래요|주세요|시겠어요)[.!…\s]*$/;
 export const asksQuestion = (text: string): boolean => QUESTION.test(text);
 
+/** 상대의 물음에 답하지 않고 넘기는 문장. */
+const DEFERS = /답(변)?(을)? ?(하|드리)기 ?(가 )?(어렵|어려|곤란)|잘 ?모르겠|모르겠(어요|습니다)/;
+export const defersAnswer = (sentence: string): boolean => DEFERS.test(sentence);
+
 /** 내용 없이 받거나 인사만 하는 문장. 물음의 답이 되지 않는다. */
 const COURTESY = /^(?:(?:네|예|아|그렇군요|그러시군요|그럼|아쉽지만|알겠습니다|알겠어요|감사합니다|감사해요|고맙습니다|죄송합니다|안녕히 계세요|수고하세요|수고하셨습니다|좋은 하루 (?:보내세요|되세요))[,.!…~\s]*)+$/;
 export const isCourtesy = (sentence: string): boolean => COURTESY.test(sentence);
