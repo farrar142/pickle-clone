@@ -85,8 +85,7 @@ class TaskProgressTest {
             Triple("done", "작업을 마쳤어요" to "맛집 조사", 0 to R.drawable.ic_progress_done),
         )
         expected.forEachIndexed { i, (state, words, look) ->
-            // 구간 값(티켓 4)은 와도 무시한다.
-            assertTrue(notifier.handle(push(i + 1, state, state, "segments" to "33,33,34", "done" to "1")))
+            assertTrue(notifier.handle(push(i + 1, state, state)))
             val posted = shown(state)!!
             assertEquals(state, words, posted.titleAndText())
             assertEquals(state, look.first, posted.color)
@@ -210,6 +209,24 @@ class TaskProgressTest {
         assertNotNull(shown())
         notifier.cancelFinishedProgress(cards("succeeded"))
         assertNull(shown())
+    }
+
+    @Test
+    fun `단계가 있으면 끝난 구간까지만 채우고 done 만 끝까지 채운다`() {
+        val notifier = notifier()
+        val plan = arrayOf("segments" to "33,33,34", "done" to "1")
+        var seq = 0
+        for ((state, filled) in listOf("running" to 33, "approval" to 33, "failed" to 33, "done" to 100)) {
+            notifier.handle(push(++seq, state, state, *plan))
+            val extras = shown(state)!!.extras
+            assertEquals(state, filled, extras.getInt(Notification.EXTRA_PROGRESS))
+            assertEquals(state, 100, extras.getInt(Notification.EXTRA_PROGRESS_MAX))
+            assertFalse(state, extras.getBoolean(Notification.EXTRA_PROGRESS_INDETERMINATE))
+        }
+        // 다 찬 뒤에도 도는 일에는 구간이 오지 않는다.
+        notifier.handle(push(++seq, "running", "running"))
+        assertTrue(shown("running")!!.extras.getBoolean(Notification.EXTRA_PROGRESS_INDETERMINATE))
+        assertEquals(emptyList<Int>(), TaskProgressPush.from(push(1, more = arrayOf("segments" to "50,x")))!!.segments)
     }
 
     @Test
