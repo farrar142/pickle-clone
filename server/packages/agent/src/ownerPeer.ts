@@ -120,6 +120,8 @@ export const idSuffix = (id: string): string => id.slice(-4);
 
 export interface PromptPeer {
   contacts: Array<{ id: string; alias: string; groups?: string[] }>;
+  /** 목록에 싣지 않은 연락처가 더 있다(명세 17 §7). */
+  more?: boolean;
   /** 내가 연 진행 중 용건. */
   errands: Array<{ id: string; alias: string; quote: string; state: string }>;
   /** 내가 카드에서 답해야 하는 용건의 상대. */
@@ -147,6 +149,7 @@ export function peerLines(p: PromptPeer): string[] {
       ...p.contacts.map(
         (c) => `- [id ${c.id}] 「${c.alias}」${dup.has(c.alias) ? ` (뒤 4자 ${idSuffix(c.id)})` : ''}${c.groups?.length ? ` · 그룹 ${c.groups.map((g) => `「${g}」`).join(', ')}` : ''}`,
       ),
+      ...(p.more ? [`- 연락처는 최근 용건 순 ${p.contacts.length}명만 적었다. 목록에 없는 사람은 find_phonebook 으로 찾아 contactId 를 받는다.`] : []),
       ...(p.contacts.some((c) => c.groups?.length)
         ? ['- 그룹 사람들에게 물어보라는 부탁은 그 사람들을 보이고 한 명씩 부탁할지 묻습니다. 한 번에 여럿에게 보내지 않습니다. 그룹을 만들거나 사람을 넣는 일은 직접 하지 못하니 연락처 화면을 안내합니다.']
         : []),

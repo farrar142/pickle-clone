@@ -205,6 +205,22 @@ describe('주소록 맞추기', () => {
     expect(rows[0]!.phonebook!.numbers).toHaveLength(2);
   });
 
+  it('앱에 주는 이름은 같으면 뒤 4자를 붙이고, 직접 추가했거나 별명을 고친 연락처는 별명이다', async () => {
+    const [a, b, c] = [fake(), fake(), fake()];
+    const [one, two, added] = [await person('하나', { number: a }), await person('두리', { number: b }), await person('세나', { number: c })];
+    const me = await person('나', { number: fake() });
+    await h.t.db.insert(contacts).values({ userId: me.id, peerUserId: added.id, alias: '단짝' });
+    await me.save('민수', a);
+    await me.save('민수', b);
+    await me.save('회사 세나', c);
+    const shown = async () => Object.fromEntries((await me.listed()).map((r) => [r.id, r.phonebook!.name]));
+    const id = async (peerId: string) => (await me.contactOf(peerId))!.id;
+    const [first, second, manual] = [await id(one.id), await id(two.id), await id(added.id)];
+    expect(await shown()).toEqual({ [first]: `민수 ${first.slice(-4)}`, [second]: `민수 ${second.slice(-4)}`, [manual]: '단짝' });
+    await me.call('PATCH', `/v1/contacts/${first}`, { alias: '고친 이름' });
+    expect(await shown()).toEqual({ [first]: '고친 이름', [second]: '민수', [manual]: '단짝' });
+  });
+
   it('연락처를 지우면 주소록 항목도 지우고, 다시 불러와도 안 돌아온다. ID 로 다시 추가하면 잊는다', async () => {
     const number = fake();
     const peer = await person('지운', { number });

@@ -28,6 +28,7 @@ export * from './phoneInbound.js';
 export * from './realPhone.js';
 export * from './phonebook.js';
 export * from './phonebookMatch.js';
+export * from './contactNames.js';
 export * from './taskState.js';
 export * from './stoppedText.js';
 export * from './interrupt.js';

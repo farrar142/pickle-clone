@@ -1,5 +1,5 @@
 // 대화 차례의 피클끼리 대화(명세 05 §4·§6): 프롬프트에 넣는 연락처·용건, 그리고 `talk_to_contact`·`cancel_errand`·`remember_fact`.
-import { and, asc, eq, gte, inArray, isNull, ne, sql, type AnyColumn } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, inArray, isNull, ne, or, sql, type AnyColumn } from 'drizzle-orm';
 import type { Redis } from 'ioredis';
 import {
   ALLOW_THIS_TIME,
@@ -18,14 +18,37 @@ import {
   type PromptPeer,
 } from '@pickle/agent';
 import { contactGroupMembers, contactGroups, contacts, facts, neverItems, peerErrands, peerProposals, peerQuestions, tasks, users, type Db } from '@pickle/db';
-import { bumpShareVersion, cancelErrand, openErrand, postMessageTx, publishEnvelope, type OpenRefusal, type PeerDeps } from '@pickle/events';
+import { bumpShareVersion, cancelErrand, contactNames, identityKey, openErrand, postMessageTx, publishEnvelope, type OpenRefusal, type PeerDeps } from '@pickle/events';
 import { categoryMinLevel, FACT_TEXT_MAX, isSecretFact } from '@pickle/protocol';
 import { peerNames } from '../base/appointments.js';
+import { loadPeople, NOT_CALLED_TEXT, pickRecipient, whichPersonText } from '../base/recipients.js';
 import { NOTICE_SENT_TEXT, QUOTE_MISMATCH_TEXT, type SettingResult } from '../base/settings.js';
+
+const PROMPT_CONTACTS_MAX = 50;
 
 /** 대화 차례가 보는 연락처·용건. 연락처가 없으면 도구도 절도 없다. */
 export async function peerState(db: Db, userId: string): Promise<PromptPeer> {
-  const list = await db.select({ id: contacts.id, alias: contacts.alias }).from(contacts).where(eq(contacts.userId, userId)).orderBy(asc(contacts.createdAt), asc(contacts.id));
+  let list = await db.select({ id: contacts.id, alias: contacts.alias, peer: contacts.peerUserId }).from(contacts).where(eq(contacts.userId, userId)).orderBy(asc(contacts.createdAt), asc(contacts.id));
+  let more = false;
+  if (identityKey()) {
+    const names = await contactNames(db, userId);
+    list = list.map((c) => ({ ...c, alias: names.get(c.id)?.name ?? c.alias }));
+    if (list.length > PROMPT_CONTACTS_MAX) {
+      // 최근에 용건을 주고받은 사람부터. 용건이 없으면 나중에 추가한 사람부터다.
+      const used = await db
+        .select({ requester: peerErrands.requesterId, responder: peerErrands.responderId })
+        .from(peerErrands)
+        .where(or(eq(peerErrands.requesterId, userId), eq(peerErrands.responderId, userId)))
+        .orderBy(desc(peerErrands.createdAt));
+      const rank = new Map<string, number>();
+      for (const u of used) {
+        const other = u.requester === userId ? u.responder : u.requester;
+        if (!rank.has(other)) rank.set(other, rank.size);
+      }
+      list = list.reverse().sort((a, b) => (rank.get(a.peer) ?? rank.size) - (rank.get(b.peer) ?? rank.size)).slice(0, PROMPT_CONTACTS_MAX);
+      more = true;
+    }
+  }
   const grouped = await db
     .select({ contactId: contactGroupMembers.contactId, name: contactGroups.name })
     .from(contactGroupMembers)
@@ -58,7 +81,8 @@ export async function peerState(db: Db, userId: string): Promise<PromptPeer> {
   });
   const awaitingMe = [...questions, ...open].map((r) => name(r.requesterId === userId ? r.responderId : r.requesterId));
   return {
-    contacts: list.map((c) => ({ ...c, groups: groupsOf(c.id) })),
+    contacts: list.map((c) => ({ id: c.id, alias: c.alias, groups: groupsOf(c.id) })),
+    ...(more ? { more } : {}),
     // 연결 여부가 드러나지 않게 `held` 와 `active` 는 같은 말이다.
     errands: mine.map((e) => ({ id: e.id, alias: name(e.responderId), quote: e.quote, state: '답을 기다리는 중' })),
     awaitingMe: [...new Set(awaitingMe)],
@@ -78,6 +102,8 @@ export interface PeerToolContext {
   before: string;
   /** 용건 서비스. 없으면 용건 도구를 주지 않는다. */
   peer?: PeerDeps;
+  /** 번호 인증을 켠 서버만: 주소록 키와 이번 차례에 `find_phonebook` 에 준 이름들(명세 17 §7). */
+  book?: { secret: string; sought: readonly string[] };
 }
 
 export interface PeerResult extends SettingResult {
@@ -133,10 +159,19 @@ async function talk(c: PeerToolContext, call: AgentCall): Promise<PeerResult> {
   const [contact] = UUID.test(input.contactId) ? await c.db.select().from(contacts).where(and(eq(contacts.id, input.contactId), eq(contacts.userId, c.userId))) : [];
   if (!contact || !c.peer) return fail(REFUSALS.not_contact);
   const said = [c.said, c.before];
-  if (!said.some((s) => s.includes(input.quote)) || !said.some((s) => namesRecipient(s, contact.alias))) return fail(NO_RECIPIENT_TEXT);
-  const twins = await c.db.select({ id: contacts.id }).from(contacts).where(and(eq(contacts.userId, c.userId), eq(contacts.alias, contact.alias)));
-  if (twins.length > 1 && !said.some((s) => s.includes(idSuffix(contact.id)))) return fail(`「${contact.alias}」이 둘이라 보내지 않았다. 사용자에게 뒤 4자(${twins.map((t) => idSuffix(t.id)).join(', ')}) 중 어느 쪽인지 되묻는다.`);
-  const ok = { call, ok: true, text: JSON.stringify({ ok: true, to: contact.alias, note: '말을 전하기 시작했다. 답은 카드로 오며 아직 알 수 없다.' }), fallback: `${contact.alias}님 피클에게 물어볼게요.` };
+  if (!said.some((s) => s.includes(input.quote))) return fail(NO_RECIPIENT_TEXT);
+  let name = contact.alias;
+  if (c.book) {
+    const people = await loadPeople(c.db, c.book.secret, c.userId);
+    const picked = pickRecipient(people, { contactId: contact.id, said, sought: c.book.sought });
+    if (!picked.ok) return fail(picked.many ? whichPersonText(picked.many) : NOT_CALLED_TEXT);
+    name = people.find((p) => p.contactId === contact.id)!.label;
+  } else {
+    if (!said.some((s) => namesRecipient(s, contact.alias))) return fail(NO_RECIPIENT_TEXT);
+    const twins = await c.db.select({ id: contacts.id }).from(contacts).where(and(eq(contacts.userId, c.userId), eq(contacts.alias, contact.alias)));
+    if (twins.length > 1 && !said.some((s) => s.includes(idSuffix(contact.id)))) return fail(`「${contact.alias}」이 둘이라 보내지 않았다. 사용자에게 뒤 4자(${twins.map((t) => idSuffix(t.id)).join(', ')}) 중 어느 쪽인지 되묻는다.`);
+  }
+  const ok = { call, ok: true, text: JSON.stringify({ ok: true, to: name, note: '말을 전하기 시작했다. 답은 카드로 오며 아직 알 수 없다.' }), fallback: `${name}님 피클에게 물어볼게요.` };
   const [same] = await c.db
     .select({ id: peerErrands.id })
     .from(peerErrands)
@@ -145,7 +180,7 @@ async function talk(c: PeerToolContext, call: AgentCall): Promise<PeerResult> {
   const opened = await openErrand(c.peer, { requesterId: c.userId, responderId: contact.peerUserId, quote: input.quote });
   if (opened.ok) return ok;
   if (opened.reason === 'not_contact') return fail(REFUSALS.not_contact);
-  return refused(c, call, contact, opened.reason);
+  return refused(c, call, { id: contact.id, alias: name }, opened.reason);
 }
 
 /** 한도로 열지 못한 것은 서버가 알린다: 모델이 무엇이라 답하든 주인이 까닭을 안다(명세 05 §5). */

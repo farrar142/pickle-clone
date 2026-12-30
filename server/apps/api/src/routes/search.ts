@@ -2,7 +2,7 @@
 import { eq, sql, type SQL } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { users } from '@pickle/db';
-import { peerNameOf } from '@pickle/events';
+import { peerLabels, peerNameOf } from '@pickle/events';
 import { SEARCH_PAGE, SEARCH_QUERY_MAX, SEARCH_WORD_MIN, type SearchDayResponse, type SearchDaysResponse, type SearchHit, type SearchResponse } from '@pickle/protocol';
 import type { AppContext } from '../app.js';
 import { requireAuth } from '../auth.js';
@@ -103,12 +103,13 @@ export function registerSearchRoutes(app: FastifyInstance, ctx: AppContext): voi
     // 연락처에서 지운 상대의 이름.
     const names = new Map<string, string>();
     for (const r of rows) if (r.other && !r.name && !names.has(r.other)) names.set(r.other, await peerNameOf(db, userId, r.other));
+    const labels = await peerLabels(db, userId);
     return rows.map((r): SearchHit => {
       const base = { at: new Date(r.at).toISOString(), snippet: snippetOf(r.text ?? '', words) };
       const num = r.num === null ? null : Number(r.num);
       if (r.source === 'chat') return { kind: 'chat', ...base, seq: num!, from: r.sender === 'user' ? 'me' : 'pickle' };
       if (r.source === 'peer' || r.source === 'errand') {
-        return { kind: 'peer', ...base, errandId: r.ref, n: num, contactId: r.contact, contactName: r.name ?? names.get(r.other!)!, from: r.sender as 'me' | 'peer' };
+        return { kind: 'peer', ...base, errandId: r.ref, n: num, contactId: r.contact, contactName: (r.other && labels.get(r.other)) || (r.name ?? names.get(r.other!)!), from: r.sender as 'me' | 'peer' };
       }
       return {
         kind: 'phone', ...base, phoneCallId: r.ref, line: num, name: r.name ?? '', from: r.sender as 'pickle' | 'other' | null,

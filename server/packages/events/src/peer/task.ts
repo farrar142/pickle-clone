@@ -1,7 +1,8 @@
 // 부탁 작업(명세 05 §8): 승인한 부탁을 주인의 컴퓨터 작업으로 만들고, 그만두고, 요청자에게 고정 문구만 알린다.
+import { peerNameOf } from './views.js';
 import { and, eq, inArray, isNull, ne, or } from 'drizzle-orm';
 import type { Redis } from 'ioredis';
-import { cards, contacts, peerErrands, peerProposals, permissionRequests, tasks, type Db, type DbExecutor } from '@pickle/db';
+import { cards, peerErrands, peerProposals, permissionRequests, tasks, type Db, type DbExecutor } from '@pickle/db';
 import { TASK_CARD_REF, type PeerRow } from '@pickle/protocol';
 import { publishEnvelope, type Envelope } from '../bus.js';
 import { insertCard, patchCardTx, type TaskCardState } from '../cards.js';
@@ -33,9 +34,9 @@ async function create(queue: PeerTaskQueue, w: PeerWork, proposalId: string): Pr
   if (!found) throw new Error(`부탁 확인이 없다: ${proposalId}`);
   const userId = found.responderId;
   // 승인은 서로 연결돼 있을 때만 받으므로 연락처 줄은 있다.
-  const [contact] = await w.tx.select({ alias: contacts.alias }).from(contacts).where(and(eq(contacts.userId, userId), eq(contacts.peerUserId, found.requesterId)));
-  const title = peerTaskTitle(contact!.alias);
-  const start = await postMessageTx(w.tx, { userId, role: 'pickle', kind: 'text', body: { text: peerTaskStartText(contact!.alias) }, clientId: `peer-start:${proposalId}` });
+  const name = await peerNameOf(w.tx, userId, found.requesterId);
+  const title = peerTaskTitle(name);
+  const start = await postMessageTx(w.tx, { userId, role: 'pickle', kind: 'text', body: { text: peerTaskStartText(name) }, clientId: `peer-start:${proposalId}` });
   const [task] = await w.tx
     .insert(tasks)
     .values({

@@ -332,6 +332,8 @@ export function registerContactRoutes(app: FastifyInstance, ctx: AppContext): vo
     if (!Object.keys(set).length) throw invalid();
     set.touched = true;
     const contact = await db.transaction(async (tx) => {
+      // 별명을 고치면 그때부터 주소록 이름이 아니라 그 별명으로 부른다(명세 17 §7).
+      if (set.alias !== undefined) await tx.update(contacts).set({ fromPhonebook: false }).where(and(eq(contacts.id, id), eq(contacts.userId, userId), ne(contacts.alias, set.alias)));
       const [row] = await tx.update(contacts).set(set).where(and(eq(contacts.id, id), eq(contacts.userId, userId))).returning(contactCols);
       if (!row) throw notFound();
       // 알림 끄기는 말하는 쪽에 들어가지 않는다.
