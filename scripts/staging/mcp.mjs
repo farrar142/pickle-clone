@@ -41,7 +41,7 @@ async function readAndWrite(c, state) {
   const count = async (tool) => (await state()).calls.filter((x) => x.tool === tool).length;
   const [read, written] = [await count('search_notes'), await count('add_note')];
   const from = c.say('노션에서 회의록 찾아서 오늘 한 일 적어 줘');
-  const card = await c.created(from, 'permission-card', (s) => s.title === 'Notion에서 add_note 실행할까요?', 'MCP 쓰기 카드');
+  const card = await c.created(from, 'permission-card', (s) => s.title === 'Notion에서 노트 새로 적기 실행할까요?', 'MCP 쓰기 카드');
   check((await count('search_notes')) > read, '읽기 도구를 부르지 않았다');
   check((await count('add_note')) === written, '허락 전에 썼다');
   check(card.state.rows.some((r) => r.label === 'title' && r.value === '오늘 한 일'), '카드에 인자가 없다');
