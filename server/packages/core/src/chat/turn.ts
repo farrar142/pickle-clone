@@ -66,6 +66,7 @@ import {
   TURN_UNAVAILABLE_TEXT,
   settingToolSet,
   speechStyleToolSet,
+  lookToolSet,
   OPEN_SCREEN,
   appScreenToolSet,
   toolResultMessage,
@@ -358,7 +359,7 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
         const spokenFor: RoundResult[] = [];
         // 인사·감사로는 새 작업을 만들지 않는다(#299).
         const smallTalk = isSmallTalk(pendingText);
-        const baseTools = { ...(opts.computerQueue && !smallTalk ? { ...computerToolSet(), ...permissionToolSet(), ...(opts.vault ? vaultTurnToolSet() : {}), ...(opts.isPcUser?.(userId) ? usePcToolSet() : {}) } : {}), ...settingToolSet(), ...speechStyleToolSet(), ...appScreenToolSet({ ...screenOptions(), ios: await usesIphone(db, userId) }), ...attachments?.tools };
+        const baseTools = { ...(opts.computerQueue && !smallTalk ? { ...computerToolSet(), ...permissionToolSet(), ...(opts.vault ? vaultTurnToolSet() : {}), ...(opts.isPcUser?.(userId) ? usePcToolSet() : {}) } : {}), ...settingToolSet(), ...speechStyleToolSet(), ...lookToolSet(), ...appScreenToolSet({ ...screenOptions(), ios: await usesIphone(db, userId) }), ...attachments?.tools };
         let said = '';
         let settingsRun = false;
         let watching = false;

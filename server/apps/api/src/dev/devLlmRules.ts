@@ -344,10 +344,25 @@ const STYLES: Array<[RegExp, string]> = [
   [/^(이제(부터)?\s*)?((나한테\s*)?(존댓말|존대)(로)?\s*(해|말해))/, 'polite'],
 ];
 
-/** 자율 수준·예외·말투를 바꾸는 말. */
+/** 피클의 색을 바꾸는 말. */
+const LOOK_COLOR_WORDS: Array<[RegExp, string]> = [
+  [/파란|파랑/, 'blue'],
+  [/초록/, 'green'],
+  [/보라/, 'purple'],
+  [/분홍|핑크/, 'pink'],
+  [/빨간|빨강/, 'red'],
+  [/노란|노랑/, 'yellow'],
+];
+
+/** 자율 수준·예외·말투·모습을 바꾸는 말. */
 function settingCalls(s: string, system: string): Block[] {
   const style = STYLES.find(([re]) => re.test(s))?.[1];
   if (style) return [use('set_speech_style', { style, quote: s })];
+  if (/^(피클\s*)?(원래|기본)\s*모습(으로)?/.test(s)) return [use('set_pickle_look', { kind: 'default', quote: s })];
+  if (/^(피클\s*)?모습/.test(s) && /바꿔/.test(s)) {
+    const color = LOOK_COLOR_WORDS.find(([re]) => re.test(s))?.[1];
+    if (color) return [use('set_pickle_look', { ...(/동그라미/.test(s) ? { kind: 'plain' } : {}), color, quote: s })];
+  }
   const level = LEVELS.find(([re]) => re.test(s))?.[1];
   if (level) return [use('set_autonomy_level', { level, quote: s, other_request: false })];
   const remove = /(\d+)\s*번\s*예외.*(지워|빼|삭제)/.exec(s);

@@ -2,7 +2,8 @@ import { eq } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { pickles, users } from '@pickle/db';
 import { changeAutonomyTx, publishEnvelope } from '@pickle/events';
-import { isAutonomyLevel, selectableVoices, type PickleVoices } from '@pickle/protocol';
+import { saveLook } from '@pickle/core/base/look.js';
+import { isAutonomyLevel, parsePickleLook, selectableVoices, type PickleVoices } from '@pickle/protocol';
 import type { AppContext } from '../app.js';
 import { requireAuth } from '../auth.js';
 import { ApiError, sendError } from '../http.js';
@@ -20,6 +21,17 @@ export function registerPickleRoutes(app: FastifyInstance, ctx: AppContext): voi
     const env = await changeAutonomyTx(db, userId, level);
     if (env) await publishEnvelope(redis, userId, env);
     return { autonomy: level };
+  });
+
+  /** 피클의 모습(명세 19 §2). */
+  app.put('/v1/pickle/look', { preHandler: requireAuth(ctx) }, async (req, reply) => {
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const look = Object.keys(body).join() === 'look' ? parsePickleLook(body.look) : undefined;
+    if (look === undefined) return sendError(reply, new ApiError(400, 'invalid_request', '모습 값을 확인해 주세요.'));
+    const userId = req.auth!.userId;
+    const [u] = await db.select({ step: users.onboardingStep }).from(users).where(eq(users.id, userId)).limit(1);
+    if ((u?.step !== 'autonomy' && u?.step !== 'done') || !(await saveLook(db, redis, userId, look))) return sendError(reply, new ApiError(409, 'onboarding_required', '가입을 먼저 마쳐 주세요.'));
+    return { look };
   });
 
   /** 통화 목소리(명세 07 §10). */
