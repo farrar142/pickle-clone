@@ -1,8 +1,12 @@
-# start.sh 의 스텁: 연습용 모델(profile stub)의 가짜 가게, 가짜 Google(stub-google), 가짜 네이버 메일(stub-naver). 운영(deploy/deploy.sh)은 이 파일을 쓰지 않는다.
+# start.sh 의 스텁: 연습용 모델(profile stub)의 가짜 가게, 가짜 Google(stub-google), 가짜 네이버 메일(stub-naver), 가짜 MCP(stub-mcp). 운영(deploy/deploy.sh)은 이 파일을 쓰지 않는다.
 # 작업 컴퓨터는 STUB_SHOP_IP(도커 기본 망의 이 서버 주소)로 가게에 닿고, 송신 차단에서 그 주소 하나만 연다.
 # 가게의 이름 셋은 등록 도메인이 서로 달라야 해서(docs/staging.md) 주소를 그대로 돌려주는 공개 DNS 셋을 쓴다. 값은 start.sh 가 정한다.
-x-shop-hosts: &shop_hosts
+# 가짜 MCP 서버의 승인 화면을 여는 브라우저는 DEV_MCP_PUBLIC_URL 에 닿아야 한다(기본은 이 서버 안).
+x-stub-env: &stub_env
   VAULT_ALLOW_HTTP_HOSTS: shop.${STUB_SHOP_DASH:-}.nip.io,pay.${STUB_SHOP_DASH:-}.sslip.io,other.${STUB_SHOP_DASH:-}.traefik.me
+  # 가짜 MCP 를 쓰지 않으면 prod 겹침과 같은 값이다(.env 의 MCP_SERVERS_FILE 을 마운트한 자리).
+  MCP_SERVERS_FILE: ${STUB_MCP_SERVERS_FILE:-/etc/pickle/mcp-servers.json}
+  MCP_ALLOW_HOSTS: ${STUB_MCP_ALLOW_HOSTS:-}
 
 services:
   devshop:
@@ -27,11 +31,25 @@ services:
       DEV_LLM_SHOP_URL: http://shop.${STUB_SHOP_DASH:-}.nip.io:8091
       DEV_LLM_OTHER_SHOP_URL: http://other.${STUB_SHOP_DASH:-}.traefik.me:8091
 
+  dev-mcp:
+    profiles: [stub-mcp]
+    image: ${APP_IMAGE:?APP_IMAGE 가 없다}
+    command: ["node", "/app/server/apps/api/dist/devMcpMain.js"]
+    environment:
+      DEV_MCP_ALLOW: "1"
+      DEV_MCP_HOST: 0.0.0.0
+      DEV_MCP_URL: http://dev-mcp:8095
+      DEV_MCP_PUBLIC_URL: ${DEV_MCP_PUBLIC_URL:-http://127.0.0.1:55409}
+    ports:
+      - "${DEV_MCP_BIND_IP:-127.0.0.1}:${DEV_MCP_BIND_PORT:-55409}:8095"
+    mem_limit: 128m
+    restart: unless-stopped
+
   api:
-    environment: *shop_hosts
+    environment: *stub_env
 
   worker:
-    environment: *shop_hosts
+    environment: *stub_env
 
   egress-guard:
     environment:

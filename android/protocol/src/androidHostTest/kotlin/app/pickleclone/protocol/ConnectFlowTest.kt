@@ -86,6 +86,24 @@ class ConnectFlowTest {
     }
 
     @Test
+    fun `MCP 연결은 같은 복귀 주소의 mcp 표로 끝내고 실패는 따로 알린다`() = runBlocking {
+        answer("""{"url":"https://mcp.example.test/authorize"}""")
+        assertEquals(ConnectStart.Open("https://mcp.example.test/authorize"), flow.startMcp("notion"))
+        assertEquals("""POST /v1/mcp/notion/connect {"appChallenge":"${AppVerifier.challenge("fixed-verifier")}"}""", sent())
+        answer("", 204)
+        assertTrue(flow.onLink("$url/app/connect?t=mcp.ticket-1"))
+        assertEquals("""POST /v1/mcp/complete {"ticket":"mcp.ticket-1","appVerifier":"fixed-verifier"}""", sent())
+        assertEquals(1, flow.mcpRevision.value)
+        assertFalse(flow.mcpFailed.value)
+
+        answer("""{"url":"https://mcp.example.test/authorize"}""")
+        flow.startMcp("notion")
+        assertTrue(flow.onLink("$url/app/connect?error=mcp_access_denied"))
+        assertTrue(flow.mcpFailed.value)
+        assertNull(flow.problem.value)
+    }
+
+    @Test
     fun `목록과 바꾸는 호출`() = runBlocking {
         answer("""{"available":["google"],"connections":[{"id":"c1","provider":"google","accountEmail":"a@example.test","mailOn":true,"calendarOn":false,"status":"connected","sync":{"status":"reading","done":1,"total":5}}]}""")
         answer("{}")

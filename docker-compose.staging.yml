@@ -70,7 +70,8 @@ services:
     environment:
       <<: [*fake_model, *fake_connections, *fake_phone, *staging_deletion]
       # 시험용 가짜 MCP 호스트를 주소 검사에서 뺀다. 운영에는 없다.
-      MCP_ALLOW_HOSTS: ${MCP_ALLOW_HOSTS-}
+      MCP_ALLOW_HOSTS: ${MCP_ALLOW_HOSTS-dev-mcp}
+      MCP_SERVERS_FILE: ${STAGING_MCP_SERVERS_FILE:-/app/server/apps/api/dev-mcp/servers.json}
       # 예약을 지금으로 당기는 시험용 경로(`/__dev/schedules/{id}/due`). 운영에는 없다.
       DEV_CLOCK_ALLOW: ${DEV_CLOCK_ALLOW:-1}
       # 연습 전화의 개발용 받는 화면(`/__dev/phone`, 토큰이 있어야 열린다)과 마이크 없는 시험 경로. 운영에는 없다.
@@ -107,6 +108,8 @@ services:
         condition: service_started
       dev-google:
         condition: service_started
+      dev-mcp:
+        condition: service_started
       mailpit:
         condition: service_started
       deletion-ledger:
@@ -116,7 +119,8 @@ services:
     environment:
       <<: [*fake_model, *fake_connections, *fake_phone, *staging_deletion]
       # 시험용 가짜 MCP 호스트를 주소 검사에서 뺀다. 운영에는 없다.
-      MCP_ALLOW_HOSTS: ${MCP_ALLOW_HOSTS-}
+      MCP_ALLOW_HOSTS: ${MCP_ALLOW_HOSTS-dev-mcp}
+      MCP_SERVERS_FILE: ${STAGING_MCP_SERVERS_FILE:-/app/server/apps/api/dev-mcp/servers.json}
       AUTOMATIONS_ENABLED: ${AUTOMATIONS_ENABLED:-}
       # 당긴 예약·자동화를 30초 정리까지 기다리지 않는다(scripts/staging/check.mjs). 운영에는 없다.
       DEV_CLOCK_ALLOW: ${DEV_CLOCK_ALLOW:-1}
@@ -138,6 +142,8 @@ services:
       coturn:
         condition: service_started
       dev-google:
+        condition: service_started
+      dev-mcp:
         condition: service_started
       dev-imap:
         condition: service_started
@@ -209,6 +215,21 @@ services:
       DEV_GOOGLE_PORT: "8094"
     ports:
       - "${LIVE_BIND_IP:?}:${DEV_GOOGLE_BIND_PORT:-55404}:8094"
+    restart: unless-stopped
+
+  # 가짜 MCP·OAuth(명세 18 §9). 운영 compose 에는 없다. 상태는 `/__state`.
+  dev-mcp:
+    image: ${APP_IMAGE:?APP_IMAGE 가 없다}
+    command: ["node", "/app/server/apps/api/dist/devMcpMain.js"]
+    environment:
+      DEV_MCP_ALLOW: "1"
+      DEV_MCP_HOST: 0.0.0.0
+      DEV_MCP_PORT: "8095"
+      DEV_MCP_URL: http://dev-mcp:8095
+      # 승인 화면은 폰이 연다.
+      DEV_MCP_PUBLIC_URL: ${DEV_MCP_PUBLIC_URL:-http://${LIVE_BIND_IP:-127.0.0.1}:${DEV_MCP_BIND_PORT:-55409}}
+    ports:
+      - "${LIVE_BIND_IP:?}:${DEV_MCP_BIND_PORT:-55409}:8095"
     restart: unless-stopped
 
   # 가짜 IMAP(명세 06 §15). 운영 compose 에는 없다. 상태는 컨테이너 안에서 `http://dev-imap:8144/__hits`.

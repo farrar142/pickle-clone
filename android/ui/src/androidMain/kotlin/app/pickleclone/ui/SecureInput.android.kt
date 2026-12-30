@@ -27,6 +27,8 @@ tailrec fun Context.activity(): Activity? = when (this) {
     else -> null
 }
 
+internal actual val canBlockCapture: Boolean = true
+
 @Composable
 actual fun SecureScreen() = Secured(blockAutofill = true)
 
@@ -45,6 +47,7 @@ private fun Secured(blockAutofill: Boolean) {
             window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         }
         onDispose {
+            if (blockAutofill) view.importantForAutofill = autofill
             if (window != null) {
                 val left = (secured[window] ?: 1) - 1
                 if (left > 0) {
@@ -52,7 +55,6 @@ private fun Secured(blockAutofill: Boolean) {
                 } else {
                     secured.remove(window)
                     window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
-                    view.importantForAutofill = autofill
                 }
             }
         }

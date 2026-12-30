@@ -153,6 +153,8 @@ model=
 google=
 [ -z "$(get .env GOOGLE_CLIENT_ID)" ] || google=real
 naver=real
+mcp=
+[ -z "$(get .env MCP_SERVERS_FILE)" ] || mcp=real
 sms="$(get .env SMS_PROVIDER)"
 
 if [ -n "$auto" ]; then
@@ -183,6 +185,12 @@ if [ -n "$auto" ]; then
     stub NAVER_IMAP_HOST dev-imap
     stub NAVER_IMAP_PORT 8143
     stub DEV_IMAP_ALLOW 1
+  fi
+  if [ -z "$mcp" ]; then
+    mcp=stub
+    profiles="$profiles,stub-mcp"
+    stub STUB_MCP_SERVERS_FILE /app/server/apps/api/dev-mcp/servers.json
+    stub STUB_MCP_ALLOW_HOSTS dev-mcp
   fi
   # 읽는 것이 모두 가짜 데이터면 어느 모델이 읽어도 된다.
   [ "$google$naver" != stubstub ] || [ -n "$(get .env PERSONAL_DATA_PROVIDERS)" ] || stub PERSONAL_DATA_PROVIDERS bridge,local,anthropic
@@ -283,6 +291,7 @@ if [ -n "$auto" ]; then
   gone mail mailpit
   gone stub-google dev-google
   gone stub-naver dev-imap
+  gone stub-mcp dev-mcp
 fi
 
 # 자동 배포(deploy/fork-deploy.sh)의 로그에는 초대 코드와 주소를 남기지 않는다.
@@ -300,6 +309,7 @@ row 모델 "$(state "$model")" "ANTHROPIC_API_KEY (또는 .env.claude-bridge 의
 row Google "$(state "$google")" "GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET"
 row 네이버 "$(state "$naver")" "NAVER_IMAP_HOST=imap.naver.com"
 row 문자 "$(state "$sms")" "SMS_PROVIDER (실제 문자 업체는 아직 없다)"
+row MCP "$(state "$mcp")" MCP_SERVERS_FILE
 case "$line" in
   sip) row 전화 실제 PHONE_LINE ;;
   *) row 전화 "연습 전화" "PHONE_LINE=sip 과 PHONE_SIP_* (docs/operations.md 「실제 전화」)" ;;

@@ -35,6 +35,7 @@ import app.pickleclone.ui.PcUi
 import app.pickleclone.storage.KeystorePhoneKey
 import app.pickleclone.storage.SharedPrefsPcStore
 import app.pickleclone.ui.AppLanguage
+import app.pickleclone.ui.AppLock
 import app.pickleclone.ui.Display
 import app.pickleclone.ui.uiLanguage
 import app.pickleclone.ui.SharedPrefsDisplayStore
@@ -59,6 +60,9 @@ open class PickleApp : Application() {
 
     /** 화면 설정. 활동을 다시 만들어도 같은 것을 쓴다. */
     val display by lazy { Display(SharedPrefsDisplayStore(this), applyLanguage = ::useChosenLanguage) }
+
+    /** 앱 잠금과 화면 가리기. 프로세스에 하나다: 새로 시작하면 잠겨 있다. */
+    val lock by lazy { AppLock(SharedPrefsDisplayStore(this, "pickle_lock"), android.os.SystemClock::elapsedRealtime) }
 
     // 화면·푸시·서비스 어느 쪽으로 깨어나든 첫 요청보다 먼저 언어를 적용한다.
     override fun onCreate() {
@@ -91,6 +95,7 @@ open class PickleApp : Application() {
             pendingKeys.pending = null
             pcStore.clear()
             outbox.save(emptyList())
+            lock.clear()
         }
     }
 

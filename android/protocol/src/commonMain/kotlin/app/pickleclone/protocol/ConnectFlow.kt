@@ -57,6 +57,14 @@ class ConnectFlow(
     /** 입력 화면이 열려 있는 동안의 확인. 화면을 떠났으면 null 이고 실패는 [problem] 으로 알린다. */
     val naver: StateFlow<NaverAttempt?> = _naver
 
+    private val _mcpRevision = MutableStateFlow(0)
+
+    /** MCP 연결(명세 18 §9)이 바뀔 때마다 오른다. */
+    val mcpRevision: StateFlow<Int> = _mcpRevision
+
+    private val _mcpFailed = MutableStateFlow(false)
+    val mcpFailed: StateFlow<Boolean> = _mcpFailed
+
     /** 결과 이벤트를 기다리는 공급자. 동의 화면을 닫고 만 흐름의 실패는 알리지 않는다. */
     @Volatile private var awaiting: String? = null
 
@@ -82,6 +90,7 @@ class ConnectFlow(
         leaveNaver()
         awaiting = null
         account = null
+        _mcpFailed.value = false
         store.setConnectVerifier(null)
     }
 
@@ -97,6 +106,29 @@ class ConnectFlow(
         }
     }
 
+    /** OAuth 로 잇는 MCP 서버의 승인 주소를 받아 온다. */
+    suspend fun startMcp(serverId: String): ConnectStart {
+        _mcpFailed.value = false
+        val verifier = newVerifier()
+        store.setConnectVerifier(verifier)
+        return when (val r = sessions.authorized { api.connectMcp(it, serverId, appChallenge = AppVerifier.challenge(verifier)) }) {
+            is ApiResult.Ok -> r.value.url?.let(ConnectStart::Open) ?: ConnectStart.Failed("")
+            is ApiResult.Failure -> ConnectStart.Failed(r.error?.code.orEmpty())
+            is ApiResult.NetworkError -> ConnectStart.Failed(null)
+        }
+    }
+
+    private suspend fun completeMcp(ticket: String, verifier: String) {
+        when (sessions.authorized { api.completeMcp(it, ticket, verifier) }) {
+            is ApiResult.Ok -> _mcpRevision.value++
+            is ApiResult.Failure -> _mcpFailed.value = true
+            is ApiResult.NetworkError -> {
+                store.setConnectVerifier(verifier)
+                _mcpFailed.value = true
+            }
+        }
+    }
+
     /** 연결 복귀 주소(`/app/connect`)면 처리하고 true. */
     suspend fun onLink(url: String?): Boolean {
         val query = connectQuery(url) ?: return false
@@ -107,6 +139,15 @@ class ConnectFlow(
         close()
         val error = query["error"]
         val ticket = query["t"]
+        // MCP 의 표와 오류는 `mcp` 앞머리로 온다.
+        if (error?.startsWith("mcp_") == true) {
+            _mcpFailed.value = true
+            return true
+        }
+        if (error == null && ticket?.startsWith("mcp.") == true) {
+            completeMcp(ticket, verifier)
+            return true
+        }
         if (error != null || ticket.isNullOrEmpty()) {
             _problem.value = when (error) {
                 "access_denied" -> ConnectProblem.Denied

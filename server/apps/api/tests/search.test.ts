@@ -185,10 +185,6 @@ describe('말풍선 10만 개', () => {
       FROM generate_series(1, 100000) i`);
     await h.t.db.execute(sql`ANALYZE messages`);
   });
-  afterAll(async () => {
-    await h.t.db.delete(messages).where(eq(messages.role, 'user'));
-  });
-
   // 「1초 안」은 걸린 시간이 조건이라 벽시계로 본다. 없는 낱말이 끝까지 훑는 가장 긴 경우다.
   it('검색 한 번이 1초 안이다', async () => {
     const started = performance.now();
