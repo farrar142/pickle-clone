@@ -1172,6 +1172,8 @@ export const CATALOG: ReadonlyArray<readonly [ko: string, en: string, ja: string
   ['주소록 열기', 'Open phonebook', 'アドレス帳を開く'],
   ['연결된 앱에서 바꿀 수 있어요.', 'You can change it in Connected apps.', '連携アプリで変更できます。'],
   ['연결된 앱 열기', 'Open connected apps', '連携アプリを開く'],
+  ['아직 바뀌지 않았어요. 보안 화면에서 켜고 끌 수 있어요.', 'Nothing has changed yet. You can turn it on or off on the security screen.', 'まだ変わっていません。セキュリティ画面でオン・オフできます。'],
+  ['보안 열기', 'Open security', 'セキュリティを開く'],
   ['“{0}” 검색을 했어요', 'Searched for “{0}”', '「{0}」を検索しました'],
   ['“{0}” 검색을 하지 못했어요', 'Couldn’t search for “{0}”', '「{0}」を検索できませんでした'],
   ['{0} 페이지를 읽었어요', 'Read a page on {0}', '{0}のページを読みました'],
@@ -1202,4 +1204,8 @@ export const CATALOG: ReadonlyArray<readonly [ko: string, en: string, ja: string
   ['실제 그림이 아니에요(그림 만들기 연결 전 시험용)', 'This isn’t a real picture (a test placeholder until picture making is connected)', '本物の画像ではありません（画像作成の接続前のテスト用）'],
   ['시험용 결과. 파일 내용을 읽지 않았습니다', 'Test result. The file’s contents weren’t read.', 'テスト用の結果です。ファイルの内容は読んでいません。'],
   ['들려주지 못했어요', 'Couldn’t play the sample', '再生できませんでした'],
+  ['문서를 만들었어요', 'Made the document', '文書を作成しました'],
+  ['문서를 만들지 못했어요', 'Couldn’t make the document', '文書を作成できませんでした'],
+  ['문서를 읽었어요', 'Read the document', '文書を読みました'],
+  ['문서를 읽지 못했어요', 'Couldn’t read the document', '文書を読めませんでした'],
 ];

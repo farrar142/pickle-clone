@@ -2,7 +2,7 @@
 import { createHash, generateKeyPairSync, randomBytes, sign } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { connectFlows, connections, pendingActions, syncJobs, vaultKeys } from '@pickle/db';
+import { connectFlows, connections, pendingActions, syncJobs, users, vaultKeys } from '@pickle/db';
 import { loadConnectSettings } from '@pickle/protocol';
 import { itemBindBytes } from '@pickle/vault';
 import { fakeRecord, FakeLoginStateStore, FakeSecretVault, FakeUseLogReader } from '@pickle/vault/testing';
@@ -166,5 +166,26 @@ describe('네이버', () => {
     const [flow] = await h.t.db.select().from(connectFlows).where(eq(connectFlows.userId, s.user.id));
     expect(JSON.parse(flow!.code!)).toEqual({ email: 'me@naver.com', record, bind });
     expect(jobs).toEqual([{ kind: 'complete', userId: s.user.id, flowState: flow!.state }]);
+  });
+});
+
+describe('연결의 공개 범위', () => {
+  it('기본은 「말하지 않음」이고, 좁히거나 끊으면 share_version 이 오른다', async () => {
+    const s = await newUser();
+    const [c] = await h.t.db.insert(connections).values({ userId: s.user.id, provider: 'google', accountEmail: 'a@example.test', accountKey: `share-${s.user.id}` }).returning({ id: connections.id });
+    const patch = (payload: object) => h.app.inject({ method: 'PATCH', url: `/v1/connections/${c!.id}`, headers: bearer(s), payload });
+    const version = async () => (await h.t.db.select({ v: users.shareVersion }).from(users).where(eq(users.id, s.user.id)))[0]!.v;
+    const listed = await h.app.inject({ method: 'GET', url: '/v1/connections', headers: bearer(s) });
+    expect(listed.json<{ connections: Array<{ peerShare: string }> }>().connections[0]!.peerShare).toBe('never');
+    const before = await version();
+
+    for (const bad of [{ peerShare: 'all' }, { peerShare: true }, { mailOn: 'by_level' }]) expect((await patch(bad)).statusCode).toBe(400);
+    expect((await patch({ peerShare: 'by_level' })).json()).toMatchObject({ peerShare: 'by_level' });
+    expect(await version()).toBe(before);
+    expect((await patch({ peerShare: 'never' })).json()).toMatchObject({ peerShare: 'never' });
+    expect(await version()).toBe(before + 1);
+
+    expect((await h.app.inject({ method: 'DELETE', url: `/v1/connections/${c!.id}`, headers: bearer(s) })).statusCode).toBe(202);
+    expect(await version()).toBe(before + 2);
   });
 });

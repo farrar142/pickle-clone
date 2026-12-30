@@ -1,10 +1,10 @@
-// `FileExtractor` 의 여섯 일. 남기는 것 없이 결과만 돌려준다.
+// `FileExtractor` 의 여섯 일과 문서 만들기. 남기는 것 없이 결과만 돌려준다.
 import { capped, documentText, kindOf, type Kind } from './documents.js';
 import { ExtractFailure } from './error.js';
 import { pdfPageCount, pdfPages, pdfText, toJpeg } from './tools.js';
 import { inflate, listZip, readZip } from './zip.js';
 
-export const OPS = ['probe', 'text', 'list', 'entry', 'pages', 'image'] as const;
+export const OPS = ['probe', 'text', 'list', 'entry', 'pages', 'image', 'make'] as const;
 export type Op = (typeof OPS)[number];
 
 export interface OpRequest {
@@ -63,5 +63,8 @@ export async function runOp(r: OpRequest): Promise<OpResult> {
       return { bytes: await pdfPages(r.bytes, positive(r.from), positive(r.to)) };
     case 'image':
       return { bytes: await toJpeg(r.bytes) };
+    case 'make':
+      // 만들기 라이브러리는 만들 때만 읽는다.
+      return { bytes: await (await import('./make/index.js')).makeDocument(r.bytes) };
   }
 }

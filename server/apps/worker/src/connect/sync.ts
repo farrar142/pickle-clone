@@ -45,7 +45,8 @@ export const SYNC_SYSTEM = [
   '자료에서 사용자를 오래 돕는 데 쓸모 있는 것을 해당하는 만큼 모두 뽑고, 자료에 없는 것은 지어내지 않는다. kind 는 person(자주 주고받는 사람의 이름과 관계)·interest(관심사)·routine(반복되는 일과)·upcoming(다가오는 일, date 필수)·work(일·학교)·place(자주 가는 곳).',
   '남기지 않는다: 건강·돈·신념·성생활, 비밀번호·인증번호·카드·계좌·주민등록번호, 메일 주소·전화번호·웹 주소, 남의 사적인 사정, 광고, 원문을 그대로 옮긴 글.',
   'text 는 60자 이하의 한국어 한 줄이다.',
-  '답은 JSON 하나뿐이다: {"memories":[{"kind":"…","text":"…"}]}. upcoming 에는 "date":"YYYY-MM-DD" 를, [이미 아는 것]과 같은 내용에만 "same":번호 를 더한다. 뽑을 것이 없으면 {"memories":[]}',
+  'category 는 general·hobby·schedule·place·health·money·relationship·belief·other 가운데 하나다. 다른 사람이 들어도 되는 정도를 정하므로, 사람 이름·관계가 들면 relationship, 건강·돈·신념이 조금이라도 비치면 그것, 애매하면 other 를 고른다.',
+  '답은 JSON 하나뿐이다: {"memories":[{"kind":"…","text":"…","category":"…"}]}. upcoming 에는 "date":"YYYY-MM-DD" 를, [이미 아는 것]과 같은 내용에만 "same":번호 를 더한다. 뽑을 것이 없으면 {"memories":[]}',
 ].join('\n');
 
 interface Plan {

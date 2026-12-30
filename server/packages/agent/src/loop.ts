@@ -134,7 +134,7 @@ export function toolResultMessage(calls: Array<{ call: AgentCall; ok: boolean; t
 
 /** 출력 상한에 걸려 실행하지 않은 도구 호출에 모델이 받는 말. */
 export const TRUNCATED_CALL_TEXT =
-  '출력 길이 한도에 걸려 이 도구 입력이 잘렸다. 실행하지 않았다. 한 번의 응답에는 file_write 를 하나만 부르고, 한 번에 4,000자 안쪽으로 쓴다. 문서가 길면 처음 부분을 쓰고 같은 path 에 append: true 로 이어 쓴다.';
+  '출력 길이 한도에 걸려 이 도구 입력이 잘렸다. 실행하지 않았다. 한 번의 응답에는 file_write 를 하나만 부르고, 한 번에 4,000자 안쪽으로 쓴다. 문서가 길면 처음 부분을 쓰고 같은 path 에 append: true 로 이어 쓴다. make_document 로 만들던 문서면 앞부분만 담아 만든 뒤 append_document 로 이어 붙인다.';
 
 /** 제목 재료에는 도구 이름(`browser_open`)이 아니라 사람 말로 한 일을 준다 — 모델이 이름을 제목에 옮긴다(리뷰 F4′). */
 const TOOL_DESCRIPTION: Readonly<Record<string, string>> = {
@@ -145,6 +145,9 @@ const TOOL_DESCRIPTION: Readonly<Record<string, string>> = {
   browser_screenshot: '웹 페이지 화면 보기',
   file_write: '문서 파일 쓰기',
   make_image: '그림 만들기',
+  make_document: '문서 만들기',
+  append_document: '문서 이어 쓰기',
+  read_document: '문서 읽기',
   ask_permission: '허락 받고 하기',
   request_login: '로그인 정보 여쭙기',
   request_access: '접근 켜기 여쭙기',

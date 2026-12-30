@@ -1,7 +1,7 @@
 // 연결 마무리(connect.complete)·끊기(connect.disconnect)·request_connection 도구·정리(명세 06 §4·§5).
 import { randomInt } from 'node:crypto';
 import { and, eq, inArray, isNotNull, isNull, lt, ne, or, sql } from 'drizzle-orm';
-import { automations, connectFlows, connections, memories, pendingActions, cards, schedules, syncJobs, vaultKeys, phonebookEntries, phonebookSyncs } from '@pickle/db';
+import { automations, connectFlows, connections, memories, memorySources, pendingActions, cards, schedules, syncJobs, vaultKeys, phonebookEntries, phonebookSyncs } from '@pickle/db';
 import { connectionToolSet, readerProviders, type AgentCall } from '@pickle/agent';
 import { hasCalendarDevice, missingConnection, patchCardTx, postMessage, publishEnvelope, triggerOf, type Envelope } from '@pickle/events';
 import { GOOGLE_CALENDAR_SCOPE, GOOGLE_MAIL_SCOPE, NAVER_FLOW, readScopes, unreadScopes, type ConnectionFailedReason, type ConnectProvider, type ConnectTarget, type NaverFlowPayload, type PatchOp } from '@pickle/protocol';
@@ -280,6 +280,11 @@ async function disconnect(deps: FeatureDeps, job: Job<'disconnect'>): Promise<vo
       const last = same.every((c) => c.id === row.id);
       const orphaned = last ? and(isNull(memories.connectionId), inArray(memories.source, MEMORY_SOURCES[row.provider as ConnectProvider])) : undefined;
       await tx.delete(memories).where(and(eq(memories.userId, job.userId), or(eq(memories.connectionId, row.id), orphaned)));
+    }
+    // 「말하지 않음」 연결에서도 본 기억은, 그 연결이 사라져도 말할 수 있게 되지 않는다(명세 18 §8).
+    if (row.peerShare === 'never') {
+      const seen = tx.select({ id: memorySources.memoryId }).from(memorySources).where(eq(memorySources.connectionId, row.id));
+      await tx.update(memories).set({ category: null }).where(and(eq(memories.userId, job.userId), inArray(memories.id, seen)));
     }
     await tx.delete(connections).where(where);
   });

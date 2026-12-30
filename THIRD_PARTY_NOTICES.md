@@ -59,6 +59,8 @@
 
 풀이기 이미지(`server/Dockerfile` 의 `extractor` 단계)에는 Debian 꾸러미 [poppler](https://poppler.freedesktop.org)(GPL-2.0 또는 GPL-3.0, poppler-data 는 파일마다 다르다), [ImageMagick](https://imagemagick.org/script/license.php)(ImageMagick License), [libheif](https://github.com/strukturag/libheif)(LGPL-3.0)와 그 의존 꾸러미가 들어 있다. 라이선스 전문은 이미지의 `/usr/share/doc/<꾸러미>/copyright` 에 있다. 별도 프로그램으로 실행만 하고 이 저장소 코드에 링크하지 않는다.
 
+문서 만들기가 쓰는 npm 꾸러미는 [docx](https://github.com/dolanmiu/docx) 9.22.0(Copyright (c) 2016 Dolan Miu), [PptxGenJS](https://github.com/gitbrent/PptxGenJS) 4.0.1(Copyright (c) 2015-present Brent Ely), [ExcelJS](https://github.com/exceljs/exceljs) 4.4.0(Copyright (c) 2014-2019 Guyon Roche), [PDFKit](https://github.com/foliojs/pdfkit) 0.21.0(Copyright (c) 2014 Devon Govett)이고 모두 MIT 다. 글꼴 [Noto Sans CJK](https://github.com/notofonts/noto-cjk)(Debian `fonts-noto-cjk`, SIL OFL 1.1, Copyright 2014-2021 Adobe)는 풀이기 이미지에 들어 있고, 만든 PDF 에는 쓴 글자만 담긴다.
+
 ### 음성 관문 컨테이너(`voice-gateway/Dockerfile`)
 
 이미지는 올려 두지 않고 쓰는 사람이 짓는다. 지을 때 받아 이미지에 담는 모델:

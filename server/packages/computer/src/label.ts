@@ -73,6 +73,11 @@ export function stepLabel(tool: string, input: unknown, ctx: LabelContext = {}):
       if (i.append === true) return name ? `${name} 파일에 이어 썼어요` : '파일에 이어 썼어요';
       return name ? `${name} 파일을 썼어요` : '파일을 썼어요';
     }
+    case 'make_document':
+    case 'append_document':
+      return ctx.failed ? '문서를 만들지 못했어요' : '문서를 만들었어요';
+    case 'read_document':
+      return ctx.failed ? '문서를 읽지 못했어요' : '문서를 읽었어요';
     case 'browser_click':
       return ctx.failed ? '페이지의 버튼을 누르지 못했어요' : '페이지의 버튼을 눌렀어요';
     case 'browser_type':

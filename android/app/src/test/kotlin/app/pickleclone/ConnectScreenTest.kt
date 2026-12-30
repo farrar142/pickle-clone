@@ -8,6 +8,7 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
@@ -144,6 +145,20 @@ class ConnectScreenTest {
         rule.onNodeWithText("이 계정에서 알게 된 기억을 지워요. 되돌릴 수 없어요.").assertDoesNotExist()
         rule.onNodeWithText("기억도 지우기").performClick()
         rule.onNodeWithText("이 계정에서 알게 된 기억을 지워요. 되돌릴 수 없어요.").assertExists()
+    }
+
+    @Test
+    fun 연결마다_상대에게_말할지를_고른다() {
+        server.on("GET", "/v1/connections", """{"available":["google"],"connections":[{"id":"c1","provider":"google","accountEmail":"a@example.test","mailOn":true,"calendarOn":true,"status":"connected","peerShare":"never"}]}""")
+        server.on("PATCH", "/v1/connections/c1", "{}")
+        show { ConnectSection(vault) {} }
+        awaitText("말하지 않음")
+        rule.onNodeWithText("말하지 않음").assertIsSelected()
+        rule.onNodeWithText("상대에게 말하기 ⓘ").performClick()
+        awaitText("일정·메일 원문은 전하지 않고, 거기서 기억한 것만")
+        rule.onNodeWithText("공개 범위에 따라").performClick()
+        rule.waitUntil(5_000) { server.count("/v1/connections/c1") == 1 }
+        assertTrue(server.requests.last { it.path == "/v1/connections/c1" }.body.clone().readUtf8().contains("\"peerShare\":\"by_level\""))
     }
 
     @Test

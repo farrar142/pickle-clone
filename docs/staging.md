@@ -199,7 +199,7 @@ STAGING_MAIL_URL=http://<STAGING_HOST>:55408 STAGING_INVITES=<초대 코드>,<�
 | `STAGING_MAIL_URL` | 메일함 주소. 없으면 이메일 가입·로그인 항목을 건너뛴다. 처음 가입할 때 초대 코드 하나가 더 든다 |
 | `STAGING_FPS` | `1` 이면 직접 조작만 돌며 30초씩 받은 fps 를 혼자일 때·다른 작업 컴퓨터가 돌 때 잰다(사용자 하나 더) |
 | `STAGING_LIVE_TCP` | `1` 이면 TCP 중계만 남기고 본다 |
-| `STAGING_INVITES` | 쉼표 목록. 아직 가입하지 않은 테스트 사용자 수만큼: 처음 돌릴 때 28개(`STAGING_LIVE_URL` 이 없으면 27개, `STAGING_FPS=1` 이면 2개). 다음부터는 같은 사용자를 다시 써서 계정 삭제 항목의 1개만 든다(`STAGING_FPS=1` 은 0개). 모자라면 필요한 수를 말하고 멈춘다 |
+| `STAGING_INVITES` | 쉼표 목록. 아직 가입하지 않은 테스트 사용자 수만큼: 처음 돌릴 때 30개(`STAGING_LIVE_URL` 이 없으면 29개, `STAGING_FPS=1` 이면 2개). 다음부터는 같은 사용자를 다시 써서 계정 삭제 항목의 1개만 든다(`STAGING_FPS=1` 은 0개). 모자라면 필요한 수를 말하고 멈춘다 |
 | `STAGING_USER_PREFIX` | 테스트 사용자 이름의 앞머리(기본 `check`). 같은 앞머리로 동시에 두 번 돌리지 않는다 |
 | `STAGING_ONLY` | 돌릴 항목 번호의 쉼표 목록(예: `7,18`). 적은 번호만 돈다(비밀 값 검색도 `6` 을 적어야 돈다). 하나도 맞지 않으면 실패다. 마지막 줄에 `전체를 돌리지 않았다` 가 찍힌다 |
 | `STAGING_HOLD_SECONDS` | worker 의 `PERMISSION_HOLD_SECONDS`(기본 30) |

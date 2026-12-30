@@ -18,6 +18,12 @@ import androidx.compose.ui.platform.LocalContext
 /** Android 10부터 `BiometricPrompt`, 그 아래는 기기 잠금 확인 화면. 둘 다 기기 비밀번호를 받는다. */
 object SystemDeviceUnlock : DeviceUnlock {
     @Composable
+    override fun secureCheck(): () -> Boolean {
+        val context = LocalContext.current
+        return { context.getSystemService(KeyguardManager::class.java).isDeviceSecure }
+    }
+
+    @Composable
     override fun Prompt(title: String, onResult: (Boolean) -> Unit) {
         val context = LocalContext.current
         val result by rememberUpdatedState(onResult)

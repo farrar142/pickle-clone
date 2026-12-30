@@ -2,7 +2,7 @@
 import { createHash } from 'node:crypto';
 import { and, desc, eq, inArray } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { cards, connectFlows, connections, events, facts, memories, messages, pendingActions, schedules, syncJobs, vaultKeys } from '@pickle/db';
+import { cards, connectFlows, connections, events, facts, memories, memorySources, messages, pendingActions, schedules, syncJobs, vaultKeys } from '@pickle/db';
 import { createAutomation, listAutomations, postMessage, updateAutomation } from '@pickle/events';
 import { GOOGLE_CALENDAR_SCOPE, loadConnectSettings, type AutomationTrigger } from '@pickle/protocol';
 import { FakeSecretVault } from '@pickle/vault/testing';
@@ -175,6 +175,15 @@ describe('끊기', () => {
     expect((await e.t.db.select().from(pendingActions).where(eq(pendingActions.id, action!.id)))[0]).toMatchObject({ state: 'expired', payload: {} });
     expect((await e.t.db.select().from(schedules).where(eq(schedules.userId, c.userId)))[0]).toMatchObject({ state: 'ended', instruction: '' });
     expect(await e.t.db.select().from(memories).where(eq(memories.userId, c.userId))).toHaveLength(1);
+  });
+
+  it('「말하지 않음」 연결을 끊어도 거기서도 본 기억은 말할 수 있게 되지 않는다', async () => {
+    const c = await closing('m@example.com', false);
+    const [open] = await e.t.db.insert(connections).values({ userId: c.userId, provider: 'naver', accountEmail: 'n@example.test', accountKey: `open-${c.userId}`, peerShare: 'by_level' }).returning({ id: connections.id });
+    const [both] = await e.t.db.insert(memories).values({ userId: c.userId, kind: 'interest', source: 'naver', text: '두 곳', textHash: 'both', category: 'general', connectionId: open!.id }).returning({ id: memories.id });
+    await e.t.db.insert(memorySources).values([{ memoryId: both!.id, connectionId: c.id }, { memoryId: both!.id, connectionId: open!.id }]);
+    await run(c, false);
+    expect((await e.t.db.select().from(memories).where(eq(memories.id, both!.id)))[0]!.category).toBeNull();
   });
 
   it('회수에 실패해도 지우고 직접 확인하라고 안내한다. memories=delete 면 기억도 지운다', async () => {
