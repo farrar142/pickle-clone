@@ -23,14 +23,46 @@ export const claimsCard = (text: string): boolean => CLAIM.test(text) || CLAIM_F
 const BUTTON = new RegExp(
   [
     `(?:단추|버튼)(?:를|을|은|는|이|도)?\\s*(?:(?:새로|다시|하나)\\s*)?(?:(?:올렸|띄웠|만들었|붙였)${DONE}|(?:올려|띄워|만들어|붙여)\\s?(?:뒀|두었|놨|놓았|드렸)${DONE})`,
-    `\\bI(?:'ve|’ve| have)? (?:just )?(?:put up|added|created|posted|made) (?:a |an |the )?(?:[\\w-]+ )?button\\b`,
+    // 이름은 따옴표로 감싼 것까지 본다(「a "Open phone" button」).
+    `\\bI(?:'ve|’ve| have)? (?:just )?(?:put(?: up)?|added|created|posted|made) (?:a |an |the )?(?:[“"‘'][^”"’\\n]{1,30}[”"’'] |(?:[\\w-]+ ){0,2})button\\b`,
     `ボタンを(?:表示し|出し|追加し|作り|作成し)(?:ました|ておきました)`,
   ].join('|'),
   'i',
 );
 export const claimsButton = (text: string): boolean => BUTTON.test(text);
 export const BUTTON_MISSED_TEXT = '단추를 올리지 못했어요. 부탁을 다시 말해 주세요.';
-export const BUTTON_MISSED_NOTE = '이번 차례에는 단추를 올린 도구가 없다. 화면을 여는 부탁이면 open_screen 을 부른다. 앞에 올린 단추를 가리키는 말이면 새로 올렸다고 하지 않는다.';
+/** 다시 시키는 호출에는 `open_screen` 만 준다. 다리(`claude -p`)와 올라마는 도구를 강제로 고르게 할 수 없다. */
+export const BUTTON_MISSED_NOTE = '이번 차례에는 단추를 올린 도구가 없다. 화면을 여는 부탁이면 글로 답하거나 되묻지 말고 지금 open_screen 을 부른다. 앞에서 같은 부탁에 답했어도 다시 부른다. 화면 부탁이 아니면 단추 얘기 없이 답한다.';
+
+const sentences = (text: string): string[] => text.split(/(?<=[.!?。！？\n])/);
+
+/** 앱 화면이나 카드 안의 버튼을 설명하는 문장. 채팅에 올리는 단추가 아니다. */
+const ELSEWHERE = /카드|カード|\bcard\b|설정에서|設定で|화면(?:에서|의|에 있는|\s*(?:맨\s*)?(?:아래|밑|위|오른|왼))|画面(?:で|の|にある|下|上)|\b(?:on|in) (?:the |that |your )?(?:[\w'’-]+ ){0,4}(?:screen|page|settings|tab)\b/i;
+/** 채팅의 단추를 가리키는 말: 「아래 단추」이거나 「… 열기」 단추. */
+const POINTS = new RegExp(
+  [
+    `(?:(?:아래|밑)(?:의|에 (?:있는|뜬))?\\s*(?:[「"“'][^」"”'\\n]{0,20}[」"”']\\s*)?|[「"“'][^」"”'\\n]{0,20}열기[」"”']\\s*)(?:단추|버튼)`,
+    `\\b(?:tap|press|click|use|hit|select)\\b[^\\n]{0,20}?(?:[“"‘']Open [^”"’'\\n]{1,30}[”"’'] button|\\bOpen (?:[\\w-]+ ){1,3}button)`,
+    `\\bbutton (?:below|in (?:the|this) chat)\\b`,
+    `(?:(?:下|下記|以下)の(?:「[^」\\n]{0,20}」)?|「[^」\\n]{0,20}を開く」)ボタン`,
+  ].join('|'),
+  'i',
+);
+/** 채팅의 단추를 누르라는 말. 이번에도 앞에도 올린 단추가 없으면 누를 것이 없다. */
+export const pointsAtButton = (text: string): boolean => sentences(text).some((s) => POINTS.test(s) && !ELSEWHERE.test(s));
+
+/** 화면을 열지 되묻는 말. 되묻지 않고 바로 올려야 한다. */
+const OFFERS_SCREEN = /(?:화면|단추|버튼)[^.?!\n]{0,12}?(?:(?:열어|올려|띄워)\s?(?:드릴까|줄까)|(?:열|올릴|띄울)까요)|(?:画面|ボタン)[^。？?\n]{0,12}?(?:開きましょうか|開きますか|出しましょうか|出しますか|表示しましょうか|表示しますか)|\b(?:would you like me to|do you want me to|should I|shall I) [^.?!\n]{0,30}?(?:(?:open|add|show|put up)\b[^.?!\n]{0,40}?\b(?:screen|button))/i;
+export const offersScreen = (text: string): boolean => OFFERS_SCREEN.test(text);
+
+/** 전할지 되묻는 말. 무슨 말을 전할지 묻는 것은 아니다. */
+const OFFERS_RELAY = /(?:전해|전달해)\s?(?:드릴까|줄까)|(?:전할|전달할)까요|お?伝え(?:しますか|しましょうか|ましょうか|ますか)|\b(?:would you like me to|do you want me to|should I|shall I) (?:tell|send|pass|let)\b/i;
+const ASKS_WHAT = /뭐라|무엇|어떻게|何と|何を|どう|\bwhat\b/i;
+export const offersRelay = (text: string): boolean => sentences(text).some((s) => OFFERS_RELAY.test(s) && !ASKS_WHAT.test(s));
+export const RELAY_ASKED_NOTE = '받는 사람이 하나로 정해지고 전할 말이 있으면 되묻지 말고 지금 talk_to_contact 를 부른다(허락은 필요 없다). 여럿이 맞거나 전할 말이 없으면 그것만 묻는다.';
+
+/** 앞서 올린 화면 단추의 이력 줄. 없으면 모델은 도구 없이 올렸다고 한 앞 답을 베낀다. */
+export const screenRecordText = (button: string): string => `[기록] 도구를 불러 「${button}」 단추를 올렸다. 다시 부탁하면 open_screen 을 다시 불러야 단추가 뜬다.`;
 
 /** 「걸기」를 눌러 달라는 말. 열린 전화 카드가 없으면 누를 것이 없다. */
 export const asksPress = (text: string): boolean =>

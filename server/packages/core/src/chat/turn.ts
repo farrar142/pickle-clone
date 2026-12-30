@@ -27,6 +27,12 @@ import {
   BUTTON_MISSED_NOTE,
   BUTTON_MISSED_TEXT,
   claimsButton,
+  offersRelay,
+  offersScreen,
+  pointsAtButton,
+  RELAY_ASKED_NOTE,
+  relaysOnly,
+  screenRecordText,
   TALK_TO_CONTACT,
   CARD_MISSED_NOTE,
   CARD_MISSED_TEXT,
@@ -62,7 +68,7 @@ import {
   type HistoryItem,
   type ModelRouter,
 } from '@pickle/agent';
-import { isText, languageOf, PERMISSION_CARD_REF, TAKEOVER_CARD_REF, TASK_CARD_REF, VAULT_CARD_REF, isPeerCardRef, PHONE_NIGHT_CARD_TEXT, PHONE_NUMBERS_CARD_REF, quotableText, saidText } from '@pickle/protocol';
+import { isText, languageOf, PERMISSION_CARD_REF, TAKEOVER_CARD_REF, TASK_CARD_REF, VAULT_CARD_REF, isPeerCardRef, PHONE_NIGHT_CARD_TEXT, PHONE_NUMBERS_CARD_REF, SCREEN_CARD_REF, quotableText, saidText, type ScreenCardState } from '@pickle/protocol';
 import type { VaultCardState } from '@pickle/vault';
 import { clearPending, createTaskCard, hasOpenPhoneCard, identityKey, markPending, patchCard, postMessage, publishStatus, STATUS_TTL_SECONDS, waitNonePending, type PeerDeps, type PermissionCardState, type TaskCardState } from '@pickle/events';
 import type { ChatDeps } from './chat.js';
@@ -358,11 +364,17 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
         const cardMade = () => moved || spokenFor.some((r) => r.ok && r.noticed);
         /** 낼 말이 없는 카드를 가리킨다: 올렸다고 하거나, 열린 카드가 없는데 「걸기」를 누르라고 한다. */
         const untrueCard = async (text: string) => claimsCard(text) || (asksPress(text) && !(await hasOpenPhoneCard(db, userId)));
-        /** 도구 없이 단추를 올렸다고 해 한 번 다시 시켰다. */
+        /** 도구 없이 단추를 말하거나 화면을 열지 되물어 한 번 다시 시켰다. */
         let askedButton = false;
+        /** 다음 호출은 `open_screen` 만 준다. */
+        let screenOnly = false;
         let claimedButton = false;
         let buttonMade = false;
-        const untrueButton = (text: string) => !buttonMade && !invite && !cardMade() && claimsButton(text);
+        /** 앞에 올려 둔 단추가 있다: 누르라는 말이 가리킬 것이 있다. */
+        const hadButton = state.open.length > 0 || view.rows.some((r) => r.kind === 'choice') || (await hasScreenCard(db, view.rows)) || (await hasOpenPhoneCard(db, userId));
+        const untrueButton = (text: string) => !buttonMade && !invite && !cardMade() && (claimsButton(text) || (!hadButton && pointsAtButton(text)));
+        /** 전해 달라는 말에 전할지 되물어 한 번 다시 시켰다. */
+        let askedRelay = false;
         /** 이번 차례에 무엇을 바꾸거나 만든 도구가 있다. */
         let changed = false;
         /** 도구 없이 바꿨다고 해 한 번 다시 시켰다. */
@@ -388,12 +400,12 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
           const feature = await loadChatTools(opts.features, { userId, messageId, userText: quotable, said: pendingText, marks: toolMarks });
           marks = joinMarks(marks, feature.marks);
           Object.assign(toolMarks, marks);
-          const notes = [...(feature.running ? [`켜 둔 것: ${feature.running.join(', ') || '없음'}`] : []), ...(askedCard ? [(await hasOpenPhoneCard(db, userId)) ? CARD_MISSED_NOTE : NO_OPEN_CARD_NOTE] : []), ...(askedButton ? [BUTTON_MISSED_NOTE] : []), ...(askedChange ? [CHANGE_MISSED_NOTE] : [])];
+          const notes = [...(feature.running ? [`켜 둔 것: ${feature.running.join(', ') || '없음'}`] : []), ...(askedCard ? [(await hasOpenPhoneCard(db, userId)) ? CARD_MISSED_NOTE : NO_OPEN_CARD_NOTE] : []), ...(screenOnly ? [BUTTON_MISSED_NOTE] : []), ...(askedRelay ? [RELAY_ASKED_NOTE] : []), ...(askedChange ? [CHANGE_MISSED_NOTE] : [])];
           const step = await runAgentStep({
             router,
             system: buildSystemPrompt({ said: languageOf(quotableText(m.body)) ?? languageOf(quotable) ?? u.locale, locale: u.locale, ...(opts.peer ? { peer } : {}), appointments, userName: u.name ?? '사용자', pickleName: state.pickleName, speechStyle: state.speechStyle, activeTasks: active, computer: opts.computerQueue !== undefined, autonomy: state.autonomy, rules: state.rules, records: state.records, addresses: state.addresses, done: await doneWork(db, userId), settingTools: true, ...(opts.accountDeletion ? { accountDeletion: true } : {}), waiting: state.waiting, running, lateAnswers, connected: feature.connected, guides: [...feature.guides, ...(attachments ? [ATTACHMENT_GUIDE] : [])], ...(opts.vault ? { vault: { secrets: await vaultSecrets(db, userId), turn: opts.computerQueue !== undefined } } : {}) }),
             messages: withAttachments(modelMessages, historyLength - 1, attached.parts),
-            tools: { ...baseTools, ...peerTools, ...(ahead ? without(feature.tools, LOOK_UP) : feature.tools), ...(movable ? cardToolSet() : {}) },
+            tools: screenOnly ? { [OPEN_SCREEN]: baseTools[OPEN_SCREEN]! } : { ...baseTools, ...peerTools, ...(ahead ? without(feature.tools, LOOK_UP) : feature.tools), ...(movable ? cardToolSet() : {}) },
             abortSignal: deadline,
             now: opts.now?.() ?? new Date(),
             nowAfterSaid: true,
@@ -401,6 +413,7 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
             ...(notes.length > 0 ? { nowNote: notes.join('\n') } : {}),
             urgent: true,
           });
+          screenOnly = false;
           // 아무것도 하기 전의 빈 답은 같은 호출을 한 번만 다시 한다.
           if (!askedAgain && n === 1 && step.calls.length === 0 && !step.text) {
             askedAgain = true;
@@ -418,14 +431,22 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
             }
             claimed = true;
           }
-          if (step.calls.length === 0 && untrueButton(step.text)) {
+          if (step.calls.length === 0 && (untrueButton(step.text) || (!askedButton && !buttonMade && !cardMade() && offersScreen(step.text)))) {
             if (!askedButton) {
               askedButton = true;
+              screenOnly = true;
               console.warn(JSON.stringify({ level: 'warn', event: 'turn_button_claim_retry', messageId, retries: 1 }));
               n -= 1;
               continue;
             }
             claimedButton = true;
+          }
+          // 받는 사람은 `talk_to_contact` 가 가린다. 두 번째에도 물으면 그 물음을 낸다.
+          if (!askedRelay && step.calls.length === 0 && TALK_TO_CONTACT in peerTools && state.rules.length === 0 && spokenFor.length === 0 && relaysOnly(quotable) && offersRelay(step.text)) {
+            askedRelay = true;
+            console.warn(JSON.stringify({ level: 'warn', event: 'turn_relay_offer_retry', messageId, retries: 1 }));
+            n -= 1;
+            continue;
           }
           if (step.calls.length === 0 && untrueChange(step.text)) {
             if (!askedChange) {
@@ -588,6 +609,13 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
 
 type MessageRow = typeof messages.$inferSelect;
 
+async function hasScreenCard(db: Db, rows: MessageRow[]): Promise<boolean> {
+  const ids = rows.filter((r) => r.kind === 'card').map((r) => (r.body as { cardId?: unknown }).cardId).filter((id): id is string => typeof id === 'string');
+  if (ids.length === 0) return false;
+  const [found] = await db.select({ id: cards.id }).from(cards).where(and(inArray(cards.id, ids), eq(cards.bundleRef, SCREEN_CARD_REF))).limit(1);
+  return !!found;
+}
+
 const createsMailWatch = (c: AgentCall): boolean => c.name === CREATE_AUTOMATION && (c.input as { trigger?: { type?: unknown } } | null)?.trigger?.type === 'mail';
 
 const without = (tools: ToolSet, name: string): ToolSet => Object.fromEntries(Object.entries(tools).filter(([k]) => k !== name));
@@ -690,6 +718,10 @@ export async function historyOf(deps: Pick<ChatDeps, 'db'>, rows: Array<typeof m
       out.push({ role: 'pickle', text: `${body.text}\n${opts.join('\n')}` });
     } else if (r.kind === 'card') {
       const card = cardById.get(String(body.cardId));
+      if (card?.bundleRef === SCREEN_CARD_REF) {
+        out.push({ role: 'pickle', text: screenRecordText((card.state as ScreenCardState).buttonLabel) });
+        continue;
+      }
       if (card?.bundleRef === PHONE_NUMBERS_CARD_REF) {
         out.push({ role: 'pickle', text: NUMBERS_CARD_RECORD });
         continue;

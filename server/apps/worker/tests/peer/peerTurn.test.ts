@@ -129,6 +129,14 @@ describe('talk_to_contact', () => {
     expect((await bubbles(a)).at(-1)).toBe('민수님 피클에게 전할게요.');
   });
 
+  it('전해 달라는 말에 「전해 드릴까요?」로 되물으면 한 번 다시 시켜 바로 전한다', async () => {
+    const { a, contactId } = await pair();
+    handler = (p, n) => (p.roles.includes('tool') ? textReply('') : n === 1 ? textReply('민수님께 전해 드릴까요?') : toolReply([{ id: 'p1', name: 'talk_to_contact', input: { contactId, quote: '10분 늦는다고' } }]));
+    await say(a, '민수한테 10분 늦는다고 전해 줘');
+    expect(await errandsOf(a)).toHaveLength(1);
+    expect((await bubbles(a)).at(-1)).toBe('민수님 피클에게 전할게요.');
+  });
+
   it('바로 앞 말의 인용·별명도 받고, 모델이 말이 없으면 서버가 말한다', async () => {
     const { a, contactId } = await pair();
     handler = () => textReply('뭐라고 물을까요?');
