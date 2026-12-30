@@ -507,7 +507,7 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
           const peerCalls = step.calls.filter((c) => isOwnerPeerToolName(c.name) && c.name in peerTools);
           const peerContext = { db, redis, userId, messageId, saidAt: m.createdAt, said: quotable, before: quotableText(before?.body), peer: opts.peer, ...(bookKey ? { book: { secret: bookKey, sought } } : {}) };
           const peerResults = await runPeerTools(peerContext, peerCalls);
-          const wanted = smallTalk || cardOutcome.changing ? [] : step.calls.filter((c) => isComputerToolName(c.name) || (c.name === USE_PC && c.name in baseTools) || c.name === ASK_PERMISSION || (opts.vault && c.name === REQUEST_ACCESS) || (opts.vault && c.name === REQUEST_CARD));
+          const wanted = smallTalk || cardOutcome.changing ? [] : step.calls.filter((c) => isComputerToolName(c.name) || (c.name === USE_PC && c.name in baseTools) || c.name === ASK_PERMISSION || (opts.vault && c.name === REQUEST_ACCESS) || (opts.vault && c.name === REQUEST_CARD) || feature.startsTask.includes(c.name));
           const contactBlocked = contactRefusals(wanted, pendingText, feature.has(PHONE_CALL), feature.numberAsked && onlyOneRequest(pendingText));
           const blocked = contactBlocked.length === 0 && TALK_TO_CONTACT in peerTools ? await relayRefusals(peerContext, wanted, state.rules.length > 0) : contactBlocked;
           const calls = blocked.length > 0 ? [] : wanted;
@@ -516,7 +516,7 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
           // 메일 자동화를 만드는 말은 지금 있는 것을 찾아 달라는 말이 아니면 찾지 않는다.
           watching ||= step.calls.some(createsMailWatch);
           const unasked = watching && !asksLookNow(quotable) ? step.calls.filter((c) => c.name === LOOK_UP) : [];
-          const made = await feature.run(step.calls.filter((c) => feature.has(c.name) && c.name !== SHOW_SCHEDULED && !toTask.includes(c) && !unasked.includes(c)));
+          const made = await feature.run(step.calls.filter((c) => feature.has(c.name) && c.name !== SHOW_SCHEDULED && !toTask.includes(c) && !calls.includes(c) && !unasked.includes(c)));
           // 만들고 고친 답이 나갔거나 지켜보기의 답이 나갈 차례다: 묻지 않은 목록은 내지 않는다.
           const answersWatch = ahead || leftOutWatch(step.calls, quotable);
           const unlisted = answersWatch ? step.calls.filter((c) => c.name === SHOW_SCHEDULED && !asksList(quotable)) : unaskedList(step.calls, quotable, [...spokenFor, ...made]);
