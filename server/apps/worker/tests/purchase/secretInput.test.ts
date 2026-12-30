@@ -457,6 +457,7 @@ describe('한 구매에 허락은 한 번', () => {
   it.each([
     ['카드를 넣고 누른 뒤', [{ ...PAY, id: 'v1' }, click('b1', 'e3')], undefined, 1],
     ['카드를 넣지 않고 결제 단추를 누른 뒤', [click('b1', 'e9')], undefined, 0],
+    ['무엇인지 모르는 것을 누른 뒤', [click('b1', 'e77')], undefined, 0],
     ['주문 번호가 새로 뜬 뒤', [click('b1', 'e3')], '주문 번호 P-1', 0],
   ])('%s의 두 번째 구매는 허락을 다시 받고, 다시 떠도 앞 승인은 살아나지 않는다', async (_, first, receipt, filled) => {
     const second = [{ ...payAsk('p2'), input: { ...(payAsk('p2').input as object), previous: 'another' } }, { ...PAY, id: 'v2' }];

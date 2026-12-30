@@ -11,6 +11,7 @@ import { automationAnswer } from './devLlmAutomation.js';
 import { scheduleAnswer } from './devLlmSchedule.js';
 import { featureReply } from './devLlmFeatures.js';
 import { guardPass, isGuard, isSpeaker, ownerPeerCalls, speak } from './devLlmPeer.js';
+import { isPayCheck, payCheck } from './devLlmPay.js';
 import { textOf } from './devLlmText.js';
 
 export interface LlmRequest {
@@ -820,6 +821,7 @@ export function reply(r: LlmRequest, c: RuleContext): Block[] {
   const system = systemText(r);
   const content = textOf(r.messages.at(-1)?.content);
   if (isGuard(system)) return guardPass();
+  if (isPayCheck(system)) return payCheck(content);
   if (isSpeaker(system)) return speak(r, system, events(r).flatMap((e) => (e.kind === 'said' ? [e.text] : [])));
   if (system.startsWith('아래 대화와 할 일을 보고')) {
     const said = /이번 말: (.*)/.exec(content)?.[1] ?? '';

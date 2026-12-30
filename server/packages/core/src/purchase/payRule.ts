@@ -1,6 +1,9 @@
 /** 사용자의 말로 저장한 「묻지 말고 사라」는 예외. 분명한 긍정문일 때만, 말한 가게·물건·금액 안에서만 인정한다. 애매하면 카드를 한 번 더 띄운다. */
 import { moneyIn, type Money } from './money.js';
 
+/** `scoped`: 가게·물건을 말한 규칙이라 그 안인지는 모델이 본다. */
+export type RuleSays = 'no' | 'yes' | 'scoped';
+
 /** 묻지 말라는 말. */
 const NO_ASK = /(?:그냥|알아서)|(?:묻지|물어\s?보지|여쭤\s?보지)\s*(?:말고|않고)|확인\s*(?:없이|하지\s*(?:말고|않고))|허락\s*(?:없이|받지\s*(?:말고|않고))|without (?:asking|checking|confirming|confirmation)|(?:don['’]?t|do not|no need to) (?:ask|check|confirm)(?: me)?|聞かずに|聞かないで|確認(?:せずに?|なしで|しないで)|許可なしで?/gi;
 const BUYING = /결제|주문|구매|예약|신청|송금|이체|충전|후원|구독|납부|입금|사\s?(?:줘|도|라)|시켜|시키|\b(?:pay|order|buy|purchase|book|reserve|checkout|subscribe|transfer|send|donate|top ?up)\b|注文|購入|予約|支払|決済|送金|チャージ|寄付|頼んで/i;
@@ -21,25 +24,18 @@ const subjects = (rest: string): string[] =>
     .map((w) => (w.length > 2 ? w.replace(PARTICLE, '') : w))
     .filter((w) => w && !FILLER.test(w));
 
-/** 지금 누르는 곳: 화면의 글(주소·제목 포함)과 결제할 금액. */
-export interface PayScope {
-  text: string;
-  amounts: Money[];
-}
-
-export function allowsPaying(rule: string, scope?: PayScope): boolean {
-  if (!BUYING.test(rule)) return false;
+export function allowsPaying(rule: string, amounts?: Money[]): RuleSays {
+  if (!BUYING.test(rule)) return 'no';
   const limit = LIMIT.exec(rule);
-  const rest = (limit ? rule.replace(limit[0], ' ') : rule).replace(NO_ASK, ' ');
-  if (rest === (limit ? rule.replace(limit[0], ' ') : rule) || HOLDS_BACK.test(rest)) return false;
+  const stripped = limit ? rule.replace(limit[0], ' ') : rule;
+  const rest = stripped.replace(NO_ASK, ' ');
+  if (rest === stripped || HOLDS_BACK.test(rest)) return 'no';
   // 읽어 내지 못한 금액 말이 남으면 범위를 모른다.
-  if (/\d/.test(rest) && moneyIn(rest).length > 0) return false;
-  if (!scope) return true;
-  if (limit) {
+  if (/\d/.test(rest) && moneyIn(rest).length > 0) return 'no';
+  if (limit && amounts) {
     const max = limit[1] ? Number(limit[1].replaceAll(',', '')) * (limit[2] ? 10_000 : 1) : limit[3] ? Number(limit[3].replaceAll(',', '')) * (limit[4] ? 10_000 : 1) : Number(limit[5]!.replaceAll(',', ''));
     const currency = limit[1] ? 'KRW' : limit[3] ? 'JPY' : 'USD';
-    if (scope.amounts.length === 0 || scope.amounts.some((a) => a.currency !== currency || a.value > max)) return false;
+    if (amounts.length === 0 || amounts.some((a) => a.currency !== currency || a.value > max)) return 'no';
   }
-  const page = scope.text.toLowerCase();
-  return subjects(rest).every((w) => page.includes(w.toLowerCase()));
+  return subjects(rest).length > 0 ? 'scoped' : 'yes';
 }

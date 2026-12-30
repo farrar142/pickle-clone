@@ -10,7 +10,7 @@ import { reportProgress } from '@pickle/core/task/plan.js';
 import { ACTION_TOOLS, pendingInterrupt, sealTask } from '@pickle/core/task/interrupt.js';
 import { isPcModeTool, offerPcResume, PC_BUSY_OFFER_MS, redactPcInput, runPcTool, type PcRan, type PcWait } from '../../pc/pc.js';
 import { spendApproval } from '@pickle/core/purchase/purchase.js';
-import { judgePress, spendIfDone, type Held } from '@pickle/core/purchase/payGate.js';
+import { judgePress, noteMoved, type Judged } from '@pickle/core/purchase/payGate.js';
 import type { PressGate } from '@pickle/computer';
 import { hostOfUrl } from '@pickle/core/peer/task.js';
 import type { ToolConfirm } from '@pickle/core/base/feature.js';
@@ -28,7 +28,7 @@ import { transitionTask } from '@pickle/core/task/taskState.js';
 import type { Handoff } from '../task.js';
 import { logToolFailed, withStall } from './base.js';
 import type { Desk } from './desk.js';
-import { guard } from './guard.js';
+import { guard, payJudge } from './guard.js';
 import { checkStepLimit, type Step } from './route.js';
 import { snapshot, type State, type ToolResults } from './state.js';
 import { cardPause, inputWait, toolCardPause } from './wait.js';
@@ -122,7 +122,8 @@ async function runCall(d: Desk, s: State, call: AgentCall, cut: boolean): Promis
   const { db, redis, taskId, userId, pcMode, runId, task, stallMs, vault, feature } = d;
   const resumed = s.pcResume?.callId === call.id ? s.pcResume : null;
   const isAction = ACTION_TOOLS.includes(call.name) || (pcMode && PC_ACTION_TOOLS.includes(call.name));
-  const blocked = cut ? null : await guard(d, s, call, isAction);
+  const pay: { judged?: Judged } = {};
+  const blocked = cut ? null : await guard(d, s, call, isAction, pay);
   /** 잘렸거나 막아서 실행하지 않는다. */
   const skip = cut || blocked !== null;
   if (blocked?.overLimit) s.blockedActions += 1;
@@ -134,13 +135,11 @@ async function runCall(d: Desk, s: State, call: AgentCall, cut: boolean): Promis
     if (card) return { card, seq };
   }
   if (call.name === 'file_write') s.fileWriteTried = true;
-  /** 누르기 직전에 막았다. */
-  let held: Held | null = blocked?.press ?? null;
   const gate: PressGate | undefined = d.peer
     ? undefined
     : async (press) => {
-        held = await judgePress(db, { userId, taskId, fromCall: task.fromCallId !== null, press, after: s.changedAt, at: d.now() });
-        return held?.text ?? null;
+        pay.judged = await judgePress(db, { userId, taskId, fromCall: task.fromCallId !== null, press, after: s.changedAt, at: d.now(), judge: payJudge(d, s) });
+        return pay.judged.held?.text ?? pay.judged.undo ?? null;
       };
 
   let ranPc: PcRan | null = null;
@@ -176,18 +175,21 @@ async function runCall(d: Desk, s: State, call: AgentCall, cut: boolean): Promis
     d.attempting = false;
     return { confirm: outcome.confirm };
   }
+  /** 누르기 직전에 막았다. */
+  const held = blocked?.press ?? pay.judged?.held ?? null;
   const notRun = skip || held !== null;
   if (!notRun && isAction) {
     s.everTouched = true;
     if (s.permitted) s.touchedAfterAnswer = true;
   }
   // 같은 누름이 두 번 막히면 막힌 동작으로 센다.
-  const heldKey = (held as Held | null)?.key;
+  const heldKey = held?.key;
   if (heldKey !== undefined) {
     if (s.blockedPresses.has(heldKey)) s.blockedActions += 1;
     s.blockedPresses.add(heldKey);
   }
-  if (!notRun && !d.peer && outcome.ok && isComputerToolName(call.name)) await spendIfDone(db, taskId, outcome.text, d.now());
+  if (!notRun && ['browser_click', 'browser_type', 'browser_open'].includes(call.name)) s.payVerdicts.clear();
+  if (!notRun && call.name === 'browser_open') await noteMoved(db, taskId);
   // 명세 08 §10. 실패한 결과에도 읽은 글이 실린다.
   if (!notRun && !resumed?.refused && !ranPc && readsOutside(call.name)) await markTask(db, taskId, await readNow(db));
   if (!outcome.ok) logToolFailed(taskId, call.name, cut ? 'truncated' : blocked || held ? 'blocked' : resumed?.refused ? 'refused' : !isComputerToolName(call.name) && call.name !== VAULT_FILL && !feature.has(call.name) && !d.attachments?.has(call.name) && !ranPc ? 'unknown_tool' : 'tool_error');
@@ -209,7 +211,7 @@ async function runCall(d: Desk, s: State, call: AgentCall, cut: boolean): Promis
     s.refusedIdle = true;
   }
   await db.update(tasks).set({ heartbeatAt: d.now() }).where(eq(tasks.id, taskId));
-  await db.insert(taskSteps).values({ taskId, seq, tool: call.name, label: outcome.label, input: pcMode ? redactPcInput(maskScreenInput(call.name, loggedInput(input) as Record<string, unknown>)) : loggedInput(input), outputRef: outcome.outputRef ?? null, startedAt: startedStep, endedAt: d.now() });
+  await db.insert(taskSteps).values({ taskId, seq, tool: call.name, label: outcome.label, input: { ...(pcMode ? redactPcInput(maskScreenInput(call.name, loggedInput(input) as Record<string, unknown>)) : (loggedInput(input) as Record<string, unknown>)), ...(pay.judged?.check ? { payCheck: pay.judged.check } : {}) }, outputRef: outcome.outputRef ?? null, startedAt: startedStep, endedAt: d.now() });
   d.attempting = false;
   const found = (outcome.receipts ?? []).filter((r) => !d.receipts.includes(r));
   d.receipts.push(...found);

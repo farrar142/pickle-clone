@@ -15,8 +15,8 @@ export interface PurchaseApproval {
   id: string;
   title: string;
   lines: string[];
-  /** 묶인 사이트와 이 승인으로 누른 버튼. */
-  press?: { site: string | null; names: string[] } | null;
+  /** 묶인 사이트와 이 승인으로 누른 것. */
+  press?: (typeof permissionRequests.$inferSelect)['press'];
 }
 
 /** 묻는 금액이 모두 승인한 글에 있고, 가장 큰 금액(합계)이 같다. 금액이 없으면 같다고 보지 않는다. */
@@ -75,7 +75,7 @@ export async function purchaseApproval(db: Db, taskId: string, after?: Date | nu
 }
 
 /** 이 승인으로 결제 버튼을 누른 적이 있다. */
-const pressed = (r: typeof permissionRequests.$inferSelect): boolean => !!r.spentAt || (r.press?.names.length ?? 0) > 0;
+const pressed = (r: typeof permissionRequests.$inferSelect): boolean => !!r.spentAt || (r.press?.presses.length ?? 0) > 0;
 
 /** 마지막으로 답한 결제 카드가 거절이다. */
 export async function declinedPurchase(db: Db, taskId: string, after?: Date | null): Promise<boolean> {

@@ -83,7 +83,8 @@ describe.skipIf(!exe)('컴퓨터 도구 — 실제 Chromium 에 CDP 로 붙어 �
     const sent = await tools.execute('browser_type', { ref: ref(/textbox "수량"/), text: '1', submit: true }, { seq: 156, gate });
     expect(clicked).toMatchObject({ ok: false, text: expect.stringContaining('막음') });
     expect(sent.ok).toBe(false);
-    expect(seen.map((p) => [p.names.join('|'), p.pick])).toEqual([['감싼 것|결제하기', false], ['구매하기', false], ['', true], ['송금하기', false]]);
+    expect(seen.map((p) => [p.names.join('|'), p.pick, p.role])).toEqual([['감싼 것|결제하기', false, 'button'], ['구매하기', false, 'button'], ['', true, 'radio'], ['송금하기', false, 'enter']]);
+    expect(seen[0]!.around).toContain('결제');
     expect(seen[0]).toMatchObject({ cardField: true, headings: ['주문서'], url: `${site.origin}/press` });
     expect(seen[0]!.text).toContain('총 결제금액 12,000원');
     expect(site.hits.filter((h) => h.startsWith('/press'))).toEqual(['/press']);
@@ -191,6 +192,41 @@ describe.skipIf(!exe)('컴퓨터 도구 — 실제 Chromium 에 CDP 로 붙어 �
 
     await tools.execute('browser_open', { url: `${site.origin}/about` }, { seq: 203 });
     expect((await tools.execute('browser_read', {}, { seq: 204 })).ok).toBe(true);
+  });
+
+  it('Enter 는 글을 넣은 화면을 보고 판정하고, 누름이 나가지 않았으면 되돌리라고 알린다', async () => {
+    const short = await BrowserSession.connect(chrome.cdpUrl, { actionTimeoutMs: 500 });
+    try {
+      const shortTools = new ComputerTools({ taskId: 'task-2', browser: short, fs, outputs });
+      await shortTools.execute('browser_open', { url: `${site.origin}/press` }, { seq: 162 });
+      const read = await shortTools.execute('browser_read', {}, { seq: 163 });
+      const ref = (line: RegExp) => new RegExp(`${line.source}[^\\n]*\\[ref=(\\w+)\\]`).exec(read.text)![1];
+      const seen: Press[] = [];
+      let undone = 0;
+      const gate = async (p: Press) => (seen.push(p), async () => void (undone += 1));
+      const clicked = await shortTools.execute('browser_click', { ref: ref(/button "비활성 결제"/) }, { seq: 164, gate });
+      expect(clicked.ok).toBe(false);
+      expect(undone).toBe(1);
+
+      const hold = async (p: Press) => (seen.push(p), '막음');
+      await shortTools.execute('browser_type', { ref: ref(/textbox "메모"/), text: '12,000원', submit: true }, { seq: 165, gate: hold });
+      expect(seen.at(-1)).toMatchObject({ names: expect.arrayContaining(['밖의 결제']), pick: false });
+      const typed = await shortTools.execute('browser_type', { ref: ref(/textbox "메모"/), text: '한 줄\n' }, { seq: 166, gate: hold });
+      expect(typed).toMatchObject({ ok: false, text: expect.stringContaining('막음') });
+      expect(site.hits.filter((h) => h.startsWith('/press?'))).toEqual([]);
+
+      // 내 탭에서 누르지 않을 것이 분명한 양식은 판정에 올리지 않는다.
+      const tab = (await (await fetch(new URL(`/json/new?${site.origin}/press`, chrome.cdpUrl), { method: 'PUT' })).json()) as { id: string };
+      await short.lend(async () => tab.id);
+      const mine = await shortTools.execute('browser_read', {}, { seq: 167 });
+      const before = seen.length;
+      const refused = await shortTools.execute('browser_click', { ref: new RegExp(`button "새 창 결제"[^\\n]*\\[ref=(\\w+)\\]`).exec(mine.text)![1] }, { seq: 168, gate: hold });
+      expect(refused).toMatchObject({ ok: false, text: expect.stringContaining('새 창으로 보내는 양식') });
+      expect(seen).toHaveLength(before);
+      await fetch(new URL(`/json/close/${tab.id}`, chrome.cdpUrl));
+    } finally {
+      await short.close();
+    }
   });
 });
 

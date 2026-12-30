@@ -4,14 +4,14 @@ import { permissionRequests, permissionRules, pickles } from '@pickle/db';
 import { permissionChannel } from '@pickle/events';
 import { PAY_APPROVAL_TEXT } from '@pickle/core/purchase/payGate.js';
 import { runTask } from '../../src/run/task.js';
-import { FakeComputer, scriptedRouter, SEARCH, seedTask, textReply, toolReply, type Prompt } from '../computerHelpers.js';
+import { FakeComputer, fakePayVerdict, scriptedRouter, SEARCH, seedTask, textReply, toolReply, type Prompt } from '../computerHelpers.js';
 import { createEnv, newSettingUser, type Env } from '../helpers.js';
 
 let e: Env;
 const computer = new FakeComputer();
 computer.outcome = (tool) => ({ ok: true, label: `${tool} 했어요`, text: '- heading "컵" [ref=e0]\n- button "결제하기" [ref=e1]' });
 let handler: (p: Prompt) => unknown = () => textReply('기본');
-const scripted = scriptedRouter((p) => handler(p), '🛒 컵 주문');
+const scripted = scriptedRouter((p) => handler(p), '🛒 컵 주문', (i) => ({ ...fakePayVerdict(i), rule: i.rules.length }));
 
 beforeAll(async () => {
   e = await createEnv();

@@ -8,7 +8,7 @@ import { findChromium } from '../../../../packages/computer/tests/chromium.js';
 import { listRules } from '@pickle/core/base/settings.js';
 import { runTask } from '../../src/run/task.js';
 import { createTurnRunner } from '@pickle/core/chat/turn.js';
-import { textReply, toolReply, type Prompt } from '../computerHelpers.js';
+import { fakePayVerdict, payReply, textReply, toolReply, type Prompt } from '../computerHelpers.js';
 import { collectEvents, createEnv, newSettingUser, withoutNow, type Env } from '../helpers.js';
 import { firstRef, lastRef, openShop } from '../shopHelpers.js';
 
@@ -104,7 +104,7 @@ describe.skipIf(!exe)('채팅 답·예외·수준 변경 e2e', () => {
     },
   });
   /** 가벼운 모델: 작업 제목. */
-  const light = new MockLanguageModelV4({ doGenerate: async (o) => textReply((o.tools ?? []).length > 0 ? '' : '쿠키 주문') });
+  const light = new MockLanguageModelV4({ doGenerate: async (o) => payReply(o, (i) => ({ ...fakePayVerdict(i), rule: i.rules.length })) ?? textReply((o.tools ?? []).length > 0 ? '' : '쿠키 주문') });
   const router: ModelRouter = { model: (role) => (role === 'main' ? main : light) };
 
   async function newChat() {

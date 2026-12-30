@@ -34,5 +34,10 @@ export function payable(lines: string[]): Money[] {
 }
 
 /** 화면 글의 결제 금액 줄. */
-const PAY_LINE = /(?:총\s*결제(?:\s*(?:예정\s*)?금액)?|결제(?:\s*(?:할|예정|하실))?\s*금액|최종\s*결제(?:\s*금액)?|order total|total due|お支払い?(?:金額|合計))\s*[:：]?\s*\S{0,4}\s?\d[\d,.]*(?:\s?(?:원|円|달러|[A-Z]{3}))?/gi;
-export const pageAmounts = (text: string): Money[] => (text.match(PAY_LINE) ?? []).flatMap(moneyIn);
+const PAY_LINE = /(?:총\s*결제(?:\s*(?:예정\s*)?금액)?|결제(?:\s*(?:할|예정|하실))?\s*금액|최종\s*결제(?:\s*금액)?|(?:보낼|송금|이체|충전)\s*금액|order total|total due|お支払い?(?:金額|合計))\s*[:：]?\s*\S{0,4}\s?\d[\d,.]*(?:\s?(?:원|円|달러|[A-Z]{3}))?/gi;
+const SUM_LINE = /(?:합계|\btotal|合計)\s*[:：]?\s*\S{0,4}\s?\d[\d,.]*(?:\s?(?:원|円|달러|[A-Z]{3}))?/gi;
+/** 화면의 결제 금액. 결제 금액 줄이 없으면 합계 줄. */
+export const pageAmounts = (text: string): Money[] => {
+  const paid = text.match(PAY_LINE) ?? [];
+  return (paid.length > 0 ? paid : (text.match(SUM_LINE) ?? [])).flatMap(moneyIn);
+};

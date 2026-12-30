@@ -115,32 +115,39 @@ function pressedLine(target: ElementHandle | Locator): Promise<string> {
     .catch(() => '');
 }
 
-/** 누르는 요소(`submit` 이면 Enter 가 누르게 되는 양식의 보내기 버튼)의 이름. */
-function pressTarget(target: ElementHandle | Locator, submit: boolean): Promise<{ names: string[]; pick: boolean }> {
+/** 누르는 요소(`submit` 이면 Enter 가 누르게 되는 양식의 보내기 버튼)의 이름·역할·둘레 글. 못 읽으면 이름이 없는 것이다. */
+function pressTarget(target: ElementHandle | Locator, submit: boolean): Promise<Pick<Press, 'names' | 'pick' | 'role' | 'around'>> {
+  const unread = { names: [] as string[], pick: false, role: '', around: '' };
   return (target as Locator)
     .evaluate(
       (node, submitting) => {
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         const n = node as any;
-        const PICK = 'input[type=radio], input[type=checkbox], select, [role=radio], [role=checkbox], [role=switch], [role=tab], [role=option], [role=combobox]';
+        const PICK = 'input:not([type=button]):not([type=submit]):not([type=image]):not([type=reset]), textarea, select, [contenteditable=true], [role=textbox], [role=radio], [role=checkbox], [role=switch], [role=tab], [role=option], [role=combobox]';
         const PRESS = `button, a[href], input[type=button], input[type=submit], input[type=image], [role=button], [role=link], [role=menuitem], ${PICK}`;
-        const e = submitting ? n.form?.querySelector('button:not([type]), button[type=submit], input[type=submit], input[type=image]') : (n.closest(PRESS) ?? n);
-        if (!e) return { names: [], pick: false };
-        if (!submitting && (e.matches(PICK) || e.closest('label')?.control?.matches('input[type=radio], input[type=checkbox]'))) return { names: [], pick: true };
+        // `form=` 로 양식 밖에 둔 버튼도 그 양식의 보내기 버튼이다.
+        const sender = () => [...n.ownerDocument.querySelectorAll('button, input[type=submit], input[type=image]')].find((b: { form: unknown; type: string }) => b.form === n.form && (b.type === 'submit' || b.type === 'image'));
+        const e = submitting ? (n.form ? sender() : null) : (n.closest(PRESS) ?? n);
+        let box = e ?? n;
+        for (let i = 0; i < 3 && box.parentElement && String(box.parentElement.innerText ?? '').length <= 300; i++) box = box.parentElement;
+        const around = String(box.innerText ?? '').replace(/\s+/g, ' ').trim().slice(0, 300);
+        if (!e) return { names: [], pick: false, role: submitting ? 'enter' : '', around };
+        const role: string = submitting ? 'enter' : (e.getAttribute('role') ?? (e.tagName === 'INPUT' ? e.type : e.tagName.toLowerCase()));
+        if (!submitting && (e.matches(PICK) || e.closest('label')?.control?.matches('input[type=radio], input[type=checkbox]'))) return { names: [], pick: true, role, around };
         const labelled: string = (e.getAttribute('aria-labelledby') ?? '').split(/\s+/).map((id: string) => e.ownerDocument.getElementById(id)?.textContent ?? '').join(' ');
         const pictures: string = [...e.querySelectorAll('img[alt], [aria-label]')].map((c) => c.getAttribute('alt') || c.getAttribute('aria-label')).join(' ');
         const own: string = e.tagName === 'INPUT' ? e.value || e.getAttribute('alt') || '' : e.innerText || '';
         const all = [e.getAttribute('aria-label') ?? '', labelled, own, pictures, e.getAttribute('title') ?? ''].map((x) => String(x).replace(/\s+/g, ' ').trim());
-        return { names: [...new Set(all.filter(Boolean))], pick: false };
+        return { names: [...new Set(all.filter(Boolean))], pick: false, role, around };
       },
       submit,
       { timeout: 500 },
     )
-    .catch(() => ({ names: [], pick: false }));
+    .catch(() => unread);
 }
 
 /** 그때의 화면: 카드 번호 칸(프레임 안 포함)·제목·글. */
-async function pressPage(page: Page): Promise<Pick<Press, 'url' | 'cardField' | 'headings' | 'text'>> {
+async function pressPage(page: Page): Promise<Pick<Press, 'url' | 'title' | 'cardField' | 'headings' | 'text'>> {
   const frames = await Promise.all(
     page.frames().map((f) =>
       f
@@ -161,7 +168,7 @@ async function pressPage(page: Page): Promise<Pick<Press, 'url' | 'cardField' | 
         .catch(() => ({ cardField: false, headings: [] as string[], text: '' })),
     ),
   );
-  return { url: page.url(), cardField: frames.some((f) => f.cardField), headings: frames.flatMap((f) => f.headings), text: frames.map((f) => f.text).join('\n') };
+  return { url: page.url(), title: await page.title().catch(() => ''), cardField: frames.some((f) => f.cardField), headings: frames.flatMap((f) => f.headings), text: frames.map((f) => f.text).join('\n') };
 }
 
 /**
@@ -690,19 +697,24 @@ export class BrowserSession {
     const href = page === this.mine ? await windowTarget(target) : null;
     // 누르지 않을 것이 분명한 것부터 거른 뒤에 판정한다.
     if (href === '') await this.openInstead(href);
-    await this.pass(gate, page, target, false);
+    const undo = await this.pass(gate, page, target, false);
     if (href !== null) return { ...(await this.openInstead(href)), pressed };
     this.markActed(ref);
-    await this.unlessClosed(page, () => target.click());
+    await this.unlessClosed(page, () => target.click()).catch(async (e: unknown) => {
+      // 누르기 기록이 없으면 누름은 나가지 않았다(가림·비활성 등).
+      if (!String((e as Error).message).includes('performing click action')) await undo?.();
+      throw e;
+    });
     await this.settle();
     return { ...(await this.info()), pressed };
   }
 
   /** 요소를 찾은 뒤, 누르기 직전의 판정. */
-  private async pass(gate: PressGate | undefined, page: Page, target: ElementHandle | Locator, submit: boolean): Promise<void> {
-    if (!gate) return;
+  private async pass(gate: PressGate | undefined, page: Page, target: ElementHandle | Locator, submit: boolean): Promise<(() => Promise<void>) | undefined> {
+    if (!gate) return undefined;
     const held = await gate({ ...(await pressTarget(target, submit)), ...(await pressPage(page)) });
-    if (held !== null) throw new BrowserToolError(held);
+    if (typeof held === 'string') throw new BrowserToolError(held);
+    return held ?? undefined;
   }
 
   async type(ref: unknown, text: unknown, submit?: unknown, gate?: PressGate): Promise<PageInfo> {
@@ -711,11 +723,13 @@ export class BrowserSession {
     const page = this.current;
     const el = await resolveRef(page, ref);
     await this.vault.assertTypable(el);
-    if (submit || text.includes('\n')) await this.pass(gate, page, el, true);
     this.markActed(ref);
     let href: string | null = null;
     await this.unlessClosed(page, async () => {
+      // `\n` 은 Enter 다. 글을 넣은 화면을 보고, 보내기 직전에 판정한다.
+      const enter = !!submit || text.includes('\n');
       await el.fill(text);
+      if (enter) await this.pass(gate, page, el, true);
       if (!submit) return;
       // 새 창으로 보내는 양식은 내 탭에서 누르지 않는다.
       if (page === this.mine) href = await windowTarget(el, true);

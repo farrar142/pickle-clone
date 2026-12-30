@@ -11,6 +11,7 @@ import { pcToolSet } from '@pickle/agent';
 import { answerPermission } from '../../../api/src/permission.js';
 import { offerPcResume, pcTabsSupport, wakePcWaits, type PcDeps } from '../../src/pc/pc.js';
 import { resumeTask, runTask } from '../../src/run/task.js';
+import { PAY_APPROVAL_TEXT } from '@pickle/core/purchase/payGate.js';
 import { FakeComputer, scriptedRouter, seedTask, textReply, toolReply, type Prompt } from '../computerHelpers.js';
 import { createEnv, newSettingUser, type Env } from '../helpers.js';
 
@@ -464,6 +465,21 @@ describe('PC 브라우저의 결제 버튼', () => {
     await e.redis.del(pcOnlineKey(pcId));
     await resumeTask(deps(), taskId, resumes[0]!);
     expect(ran).toEqual(['browser_open', 'browser_click']);
+  });
+
+  it.each([
+    ['누르기', { id: 'c1', name: 'browser_click', input: { ref: 'e1' } }],
+    ['줄바꿈 입력', { id: 'c1', name: 'browser_type', input: { ref: 'e2', text: '1\n' } }],
+  ])('%s: 허락이 없으면 PC 에 보내지 않는다', async (_, call) => {
+    const ran: string[] = [];
+    const page = '- heading "결제" [ref=e9]\n- button "결제하기" [ref=e1]\n- textbox "수량" [ref=e2]';
+    const fake = new FakePc({ judge, execute: async (c) => (ran.push(c.tool), { ok: true, output: { text: page, pageUrl: 'https://shop.example/checkout' } }) });
+    const { userId, taskId } = await start(USE, async (u, p) => void (await add(u, p, { pc: fake })));
+    await e.t.db.update(pickles).set({ autonomy: 'ask_always' }).where(eq(pickles.userId, userId));
+    script([USE, { id: 'o1', name: 'browser_open', input: { url: 'https://shop.example/checkout' } }, call]);
+    await runTask(deps(), taskId);
+    expect(ran).toEqual(['browser_open']);
+    expect(scripted.seen.at(-1)!.json).toContain(PAY_APPROVAL_TEXT);
   });
 });
 
