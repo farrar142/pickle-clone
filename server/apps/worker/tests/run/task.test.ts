@@ -495,6 +495,31 @@ describe('완료 번호와 하지 못한 일(#269)', () => {
   });
 });
 
+describe('끝내지 못한 일', () => {
+  const answered = async (text: string, calls: Parameters<typeof seed>[2] = []) => {
+    const userId = await readyUser();
+    const { taskId } = await seedTask(userId, calls);
+    handler = () => textReply(text);
+    await run(taskId);
+    return { userId, row: await taskRow(taskId), card: (await cardState(taskId)).state };
+  };
+
+  it('답이 끝내지 못했다고 하면 문서가 없으면 「하지 못했어요」, 있으면 「일부만 끝냈어요」', async () => {
+    const none = await answered('조사가 아직 끝나지 않았어요. 조금 더 걸려요.');
+    expect(none.card).toMatchObject({ status: 'succeeded', declined: true, unable: true });
+    expect(none.row).toMatchObject({ status: 'succeeded', errorCode: 'unable' });
+
+    const some = await answered('두 곳은 적었지만 비교는 아직 끝내지 못했어요.\n작업은 다 마치지 못했어요.', [{ id: 'w1', name: 'file_write', input: { path: '요약.md', content: '두 곳' } }]);
+    expect(some.card).toMatchObject({ status: 'succeeded', declined: true, declinedText: '일부만 끝냈어요' });
+    expect(some.card).not.toHaveProperty('unable');
+    expect(some.row.errorCode).toBe('partial');
+    expect((await doneWork(e.t.db, some.userId)).lines.join('\n')).toContain('일부만 끝냈어요');
+
+    // 남의 일이 안 끝났다는 말은 끝낸 일이다.
+    expect((await answered('배송은 아직 끝나지 않았어요. 내일 도착한대요.')).row.errorCode).toBeNull();
+  });
+});
+
 describe('자율 수준', () => {
   it('작업 중에 바뀌면 다음 모델 호출의 시스템 프롬프트부터 반영된다', async () => {
     const userId = await readyUser();

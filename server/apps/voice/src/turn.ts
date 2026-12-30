@@ -40,7 +40,7 @@ import { DEFAULT_PREFIX, type Queues } from '@pickle/queues';
 import { confirmedAppointments } from '@pickle/core/base/appointments.js';
 import { launcherUrlOf } from '@pickle/core/base/config.js';
 import { loadChatTools, type ChatToolResult, type Features } from '@pickle/core/base/feature.js';
-import { runScreenTools, screenOptions } from '@pickle/core/chat/screen.js';
+import { runScreenTools, screenOptions, usesIphone } from '@pickle/core/chat/screen.js';
 import { doneWork, promptState } from '@pickle/core/chat/promptState.js';
 import { createPush } from '@pickle/core/notify/push.js';
 import { activeTasks, answeringView, handOff, historyOf } from '@pickle/core/chat/turn.js';
@@ -192,13 +192,13 @@ export function createCallTurn(deps: CallTurnDeps): CallTurn {
     const appointments = await confirmedAppointments(db, userId, deps.now());
     /** 도구가 실행할 때 보는 표시. 프롬프트를 다 실은 뒤의 값으로 채운다. */
     const marks: Marks = { ...NO_MARKS };
-    const feature = await loadChatTools(features, { userId, messageId: NO_MESSAGE, userText: '', marks });
+    const feature = await loadChatTools(features, { userId, messageId: NO_MESSAGE, userText: '', said: text, marks });
     Object.assign(marks, [shown, state.marks, feature.marks].reduce(joinMarks));
     const tools = allowedInCall({
       ...(computer && !isSmallTalk(text) ? { ...computerToolSet(), ...permissionToolSet(), ...(vault ? vaultTurnToolSet() : {}) } : {}),
       ...feature.tools,
       ...callControlToolSet(),
-      ...appScreenToolSet(screenOptions()),
+      ...appScreenToolSet({ ...screenOptions(), ios: await usesIphone(db, userId) }),
     });
     const system = buildSystemPrompt({
       call: true,
@@ -286,7 +286,7 @@ export function createCallTurn(deps: CallTurnDeps): CallTurn {
       }
       const theirs = calls.filter((c) => feature.has(c.name));
       // 말은 `quote` 의 근거가 아니라서 `userText` 는 빈 글이다(명세 07 §7).
-      const results: ChatToolResult[] = [...(theirs.length > 0 ? await (await loadChatTools(features, { userId, messageId, userText: '', marks })).run(theirs) : []), ...(await runScreenTools({ db, redis, userId }, calls.filter((c) => c.name === OPEN_SCREEN))), ...blocked];
+      const results: ChatToolResult[] = [...(theirs.length > 0 ? await (await loadChatTools(features, { userId, messageId, userText: '', said: text, marks })).run(theirs) : []), ...(await runScreenTools({ db, redis, userId, said: text }, calls.filter((c) => c.name === OPEN_SCREEN))), ...blocked];
       changed ||= toTask.length > 0 || results.some((r) => r.ok && r.call.name !== OPEN_SCREEN && r.call.name !== LOOK_UP && r.call.name !== SHOW_SCHEDULED && r.call.name !== FIND_PHONEBOOK && r.call.name !== SHOW_PHONE_NUMBER);
       // 연락처에서 찾은 것은 모델이 읽고 이어서 말하거나 건다. 그 뒤의 일에는 바깥 글의 표시를 단다.
       if (results.some((r) => r.call.name === FIND_PHONEBOOK)) Object.assign(marks, joinMarks(marks, await readNow(db)));

@@ -1,7 +1,7 @@
 import { eq } from 'drizzle-orm';
 import { MockLanguageModelV4 } from 'ai/test';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { cards, contacts, users } from '@pickle/db';
+import { cards, contacts, devices, users } from '@pickle/db';
 import type { ModelRouter } from '@pickle/agent';
 import { postMessage } from '@pickle/events';
 import { createTurnRunner } from '@pickle/core/chat/turn.js';
@@ -76,5 +76,24 @@ describe('open_screen', () => {
     const [card] = await e.t.db.select().from(cards).where(eq(cards.userId, userId));
     expect(card).toMatchObject({ bundleRef: 'screen-card@1', state: { target: 'archive', buttonLabel: '보관함 열기' } });
     expect(JSON.stringify(model.doGenerateCalls[0]!.tools)).toContain('보낸 파일');
+  });
+
+  it('어둡게 해 달라는 말은 아이폰만 display 카드이고, 안드로이드는 휴대폰 설정을 말하게 한다', async () => {
+    const cardsAfter = async (model: string) => {
+      const userId = await newSettingUser(e);
+      await e.t.db.update(users).set({ onboardingStep: 'done' }).where(eq(users.id, userId));
+      await e.t.db.insert(devices).values({ userId, model });
+      let step = 0;
+      const llm = new MockLanguageModelV4({
+        doGenerate: async () => ((step += 1) === 1 ? toolReply([{ id: 's1', name: 'open_screen', input: { target: 'display' } }]) : textReply('알겠어요.')),
+      });
+      const { message } = await postMessage(e.t.db, e.redis, { userId, role: 'user', kind: 'text', body: { text: '화면 어둡게 해 줘' } });
+      await createTurnRunner({ model: () => llm })({ db: e.t.db, redis: e.redis }, userId, message.id);
+      return { rows: await e.t.db.select().from(cards).where(eq(cards.userId, userId)), prompts: JSON.stringify(llm.doGenerateCalls.map((c) => c.prompt)) };
+    };
+    const android = await cardsAfter('SM-S921N');
+    expect(android.rows).toEqual([]);
+    expect(android.prompts).toContain('휴대폰 설정에서 바꾼다');
+    expect((await cardsAfter('iPhone')).rows).toMatchObject([{ state: { target: 'display' } }]);
   });
 });

@@ -3,10 +3,12 @@ import { PageStalledError } from '@pickle/computer';
 import type { ModelMessage } from 'ai';
 import { declineToolSet, END_DECLINED, END_DECLINED_RESULT, logFailure, SYSTEM_BODY_FLAG, toolResultMessage, withoutInternalMarks } from '@pickle/agent';
 import { postMessage, pcEndedText, pcStopOf } from '@pickle/events';
+import { and, eq } from 'drizzle-orm';
+import { pendingActions } from '@pickle/db';
 import { saveResultFiles } from '@pickle/core/task/artifacts.js';
 import { actionsDone } from '@pickle/core/task/interrupt.js';
 import { taskMarks } from '@pickle/core/base/marks.js';
-import { DECLINED_TEXT, INTERRUPTED_CALL_TEXT, START_STALLED_TEXT, STOP_NOTICE, stoppedText, taskFailedText, UNABLE_TEXT, withReceipts } from '@pickle/core/base/texts.js';
+import { DECLINED_TEXT, INTERRUPTED_CALL_TEXT, PARTIAL_TEXT, saysUnfinished, START_STALLED_TEXT, STOP_NOTICE, stoppedText, taskFailedText, UNABLE_TEXT, withReceipts } from '@pickle/core/base/texts.js';
 import { LIMIT_STOPPED_TEXT } from '@pickle/core/purchase/purchase.js';
 import { inputRefused, loginBlocked } from '@pickle/core/purchase/vaultInput.js';
 import { oneLine } from '@pickle/core/notify/push.js';
@@ -87,15 +89,22 @@ export async function finish(d: Desk, s: State): Promise<void> {
   if (s.computerDenied && !s.fileWritten) s.declined = true;
   // 막혀서 못 했다고 알렸으면 허락을 받은 뒤라도 「하지 못했어요」다. 주문 번호가 있으면 한 일이다(#337).
   if (s.gaveUp && d.receipts.length > 0) s.declined = false;
+  // 번호 찾기가 전화 카드를 올리지 못했거나 답이 끝내지 못했다고 하면 「완료」가 아니다. 막혀 그만둔 작업에 문서가 남았으면 일부만 한 것이다.
+  const noNumber = !!d.handoff?.phone && !(await phoneCardMade(d));
+  const unfinished = noNumber || saysUnfinished(answer);
+  const partial = s.fileWritten && (unfinished || (s.gaveUp && s.declined));
+  if (unfinished && d.receipts.length === 0) s.declined = true;
+  if (partial) s.declined = true;
   const { declined } = s;
   const blocked = s.gaveUp && d.receipts.length === 0 && !s.refusedIdle && !(vault && (await inputRefused(db, taskId)));
   // 사용자가 거절하거나 말을 바꾼 적이 없는데 하지 않고 끝났으면 「그만뒀어요」가 아니다(#269).
-  const unable = limited || (s.computerDenied && declined) || blocked || (s.takeoverMissed && declined) || (declined && !s.permitted && !s.changed && !s.refusedIdle && !(vault && (await inputRefused(db, taskId))));
+  const unable = !partial && (limited || (unfinished && declined) || (s.computerDenied && declined) || blocked || (s.takeoverMissed && declined) || (declined && !s.permitted && !s.changed && !s.refusedIdle && !(vault && (await inputRefused(db, taskId)))));
   const finishedAt = d.now();
   // 하지 않고 끝난 일의 제목은 마지막 부탁 그대로 둔다.
   const retitled = declined ? [] : await d.retitle(answer);
-  await transitionTask(db, taskId, 'succeeded', { finishedAt });
-  const declinedText = declined && !unable ? await pcEndedText(db, taskId, false) : undefined;
+  // 상태는 `succeeded` 그대로고, 못 했거나 일부만 한 것은 `error_code` 로 「한 일」과 진행 내역이 가른다.
+  await transitionTask(db, taskId, 'succeeded', { finishedAt, ...(partial ? { errorCode: 'partial' } : unable ? { errorCode: 'unable' } : {}) });
+  const declinedText = partial ? PARTIAL_TEXT : declined && !unable ? await pcEndedText(db, taskId, false) : undefined;
   await d.patch([
     ...(await d.finalTitle(retitled)),
     // 작업 상태는 `succeeded` 그대로다(옛 앱도 읽는다). 거절로 끝난 것은 카드 상태의 `declined` 로 가른다.
@@ -106,6 +115,11 @@ export async function finish(d: Desk, s: State): Promise<void> {
     { op: 'replace', path: '/finishedAt', value: finishedAt.toISOString() },
   ]);
   await d.notify(true, oneLine(declined ? `${unable ? UNABLE_TEXT : (declinedText ?? DECLINED_TEXT)} · ${answer}` : answer), declined);
+}
+
+async function phoneCardMade(d: Desk): Promise<boolean> {
+  const [made] = await d.db.select({ id: pendingActions.id }).from(pendingActions).where(and(eq(pendingActions.taskId, d.taskId), eq(pendingActions.kind, 'phone_call'))).limit(1);
+  return !!made;
 }
 
 /** 던져진 오류로 닫는다. 그만두라는 말과 칸이 찬 것은 부르는 쪽이 먼저 거른다. */

@@ -52,7 +52,7 @@ import {
   phoneToday,
   phoneShareDefault,
 } from '@pickle/protocol';
-import { loadPhonebook, manyInPhonebookText, notInPhonebookText, phonebookSource, pickPhonebookNumber, searchPhonebook, whichNumberText, type PickedNumber } from '../base/phonebook.js';
+import { loadPhonebook, manyInPhonebookText, namesakes, notInPhonebookText, phonebookSource, pickPhonebookNumber, searchPhonebook, type PickedNumber, whichNamesakeText, whichNumberText } from '../base/phonebook.js';
 import { ITEMS_MAX } from './realRules.js';
 import { scheduleCall, WHEN_ERROR, whenOf } from './scheduledCall.js';
 import type { StoredCall } from '../schedule/storedCall.js';
@@ -574,6 +574,9 @@ export function realPhoneTools(opts: CallFeatureOptions) {
       const got = await pickPhonebookNumber(deps.db, phonebookKey, ctx.userId, input.phonebookId, input.numberIndex);
       if ('missing' in got) return { call, ok: false, text: notInPhonebookText, fallback: NOT_IN_PHONEBOOK_TEXT };
       if ('which' in got) return { call, ok: false, text: whichNumberText(got.which), fallback: WHICH_NUMBER_TEXT };
+      // 같은 이름이 둘인데 가리는 말이 없으면 모델이 고른 쪽에 걸지 않는다.
+      const same = namesakes(await loadPhonebook(deps.db, phonebookKey, ctx.userId), got.person, ctx.said ?? ctx.userText);
+      if (same.length > 0) return { call, ok: false, text: manyInPhonebookText, fallback: whichNamesakeText(same) };
       picked = got;
       values.label = contactName(got.person.name) || values.label;
     }

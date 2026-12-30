@@ -104,6 +104,15 @@ describe('작업 API', () => {
     expect(await me.detail(open.id)).toMatchObject({ keepsCall: true, resultCardId: card.id });
   });
 
+  it('하지 못했거나 일부만 끝난 작업은 완료로 보이지 않는다', async () => {
+    const me = await user();
+    for (const [errorCode, reason] of [['unable', '하지 못했어요'], ['partial', '일부만 끝냈어요']] as const) {
+      const t = await made(me.id, 'succeeded', { errorCode, finishedAt: new Date() });
+      expect(await me.detail(t.id)).toMatchObject({ status: 'failed', reason });
+    }
+    expect((await me.history()).items.map((i) => i.status)).toEqual(['failed', 'failed']);
+  });
+
   it('「한 일」은 작업과 전화를 새것부터 30개씩 준다. 카드에서 멈춘 전화는 없다', async () => {
     const me = await user();
     const at = (n: number) => new Date(Date.UTC(2026, 0, 1, 0, n));

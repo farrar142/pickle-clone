@@ -18,9 +18,10 @@ const notFound = () => new ApiError(404, 'not_found', '찾을 수 없어요.');
 
 type Task = typeof tasks.$inferSelect;
 
-function viewStatus(t: Pick<Task, 'status' | 'cancelRequestedAt' | 'cancelledAt'>): TaskViewStatus {
+function viewStatus(t: Pick<Task, 'status' | 'errorCode' | 'cancelRequestedAt' | 'cancelledAt'>): TaskViewStatus {
   if (t.cancelledAt) return 'cancelled';
-  if (t.status === 'succeeded') return 'done';
+  // 끝났지만 까닭이 적힌 것은 하지 못했거나 일부만 한 것이다.
+  if (t.status === 'succeeded') return t.errorCode ? 'failed' : 'done';
   if (t.status === 'failed') return 'failed';
   if (t.cancelRequestedAt) return 'cancelling';
   if (t.status === 'running') return 'running';
@@ -119,7 +120,7 @@ export function registerTaskRoutes(app: FastifyInstance, ctx: AppContext): void 
       steps: steps.map((s) => ({ label: s.label, at: s.at?.toISOString() ?? null })),
       resultCardId: card?.id ?? null,
       files,
-      reason: typeof reason === 'string' ? reason : null,
+      reason: typeof reason === 'string' ? reason : task.status === 'succeeded' && task.errorCode ? (task.errorCode === 'partial' ? '일부만 끝냈어요' : '하지 못했어요') : null,
       keepsCall: ACTIVE_STATUSES.some((s) => s === task.status) && (await keepsCall(task.id)),
     };
   });

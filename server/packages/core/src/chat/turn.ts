@@ -78,7 +78,7 @@ import { CARD_TEXT as CALL_SCREEN_CARD_TEXT } from '../phone/cardText.js';
 import { answerWaitingPhone } from './phoneChatAnswer.js';
 import { alreadyWatching, AHEAD_TEXT, answerAhead, leftOutWatch } from '../automation/ahead.js';
 import { loadChatTools, type ChatToolResult, type Features } from '../base/feature.js';
-import { runScreenTools, screenOptions } from './screen.js';
+import { runScreenTools, screenOptions, usesIphone } from './screen.js';
 import { asksList, unaskedList } from './scheduledList.js';
 import { ACTIVE_STATUSES, transitionTask } from '../task/taskState.js';
 import type { Handoff } from '../task/handoff.js';
@@ -269,7 +269,7 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
         const spokenFor: RoundResult[] = [];
         // 인사·감사로는 새 작업을 만들지 않는다(#299).
         const smallTalk = isSmallTalk(pendingText);
-        const baseTools = { ...(opts.computerQueue && !smallTalk ? { ...computerToolSet(), ...permissionToolSet(), ...(opts.vault ? vaultTurnToolSet() : {}), ...(opts.isPcUser?.(userId) ? usePcToolSet() : {}) } : {}), ...settingToolSet(), ...speechStyleToolSet(), ...appScreenToolSet(screenOptions()), ...attachments?.tools };
+        const baseTools = { ...(opts.computerQueue && !smallTalk ? { ...computerToolSet(), ...permissionToolSet(), ...(opts.vault ? vaultTurnToolSet() : {}), ...(opts.isPcUser?.(userId) ? usePcToolSet() : {}) } : {}), ...settingToolSet(), ...speechStyleToolSet(), ...appScreenToolSet({ ...screenOptions(), ios: await usesIphone(db, userId) }), ...attachments?.tools };
         let said = '';
         let settingsRun = false;
         let watching = false;
@@ -302,7 +302,7 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
           // 연락처가 없는 사람에게는 보이지 않는다.
           const known = peer.contacts.length > 0;
           const peerTools = ownerPeerToolSet({ talk: known && !!opts.peer, cancel: peer.errands.length > 0 && !!opts.peer, remember: known, invite: !!opts.peer, allow: peer.errands.length > 0 || reachable.length > 0 });
-          const feature = await loadChatTools(opts.features, { userId, messageId, userText: quotable, marks: toolMarks });
+          const feature = await loadChatTools(opts.features, { userId, messageId, userText: quotable, said: pendingText, marks: toolMarks });
           marks = joinMarks(marks, feature.marks);
           Object.assign(toolMarks, marks);
           const notes = [...(feature.running ? [`켜 둔 것: ${feature.running.join(', ') || '없음'}`] : []), ...(askedCard ? [(await hasOpenPhoneCard(db, userId)) ? CARD_MISSED_NOTE : NO_OPEN_CARD_NOTE] : []), ...(askedChange ? [CHANGE_MISSED_NOTE] : [])];
@@ -362,7 +362,7 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
           const places = appointments.flatMap((a) => a.place ?? []);
           const settingResults = [
             ...(await runSettingTools({ db, redis, userId, messageId, userText: quotable, places, marks }, settingCalls)),
-            ...(await runScreenTools({ db, redis, userId }, step.calls.filter((c) => c.name === OPEN_SCREEN))),
+            ...(await runScreenTools({ db, redis, userId, said: pendingText }, step.calls.filter((c) => c.name === OPEN_SCREEN))),
           ];
           const peerCalls = step.calls.filter((c) => isOwnerPeerToolName(c.name) && c.name in peerTools);
           const peerResults = await runPeerTools({ db, redis, userId, messageId, saidAt: m.createdAt, said: quotable, before: quotableText(before?.body), peer: opts.peer }, peerCalls);

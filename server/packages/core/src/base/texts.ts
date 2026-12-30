@@ -87,7 +87,13 @@ export const withReceipts = (text: string, receipts: readonly string[]): string 
   return missing.length > 0 ? `${text}\n\n${missing.join('\n')}` : text;
 };
 
-export const notDoneText = (unable?: boolean): string => `${unable ? UNABLE_TEXT : DECLINED_TEXT}(하지 않음)`;
+/** 문서는 남겼지만 부탁한 것을 다 하지 못하고 끝난 작업. */
+export const PARTIAL_TEXT = '일부만 끝냈어요';
+export const notDoneText = (unable?: boolean, declinedText?: string): string => (declinedText === PARTIAL_TEXT ? PARTIAL_TEXT : `${unable ? UNABLE_TEXT : DECLINED_TEXT}(하지 않음)`);
+
+/** 마지막 답이 맡은 일을 끝내지 못했다고 말하는가. 문장 앞의 「조사가」「아직」만 본다(「배송은 아직 끝나지 않았어요」는 아니다). */
+export const saysUnfinished = (answer: string): boolean =>
+  /(?:^|[.!?\n]\s*)(?:죄송\S*\s+)?(?:(?:(?:요청|부탁|맡기)하?신\s*)?(?:조사|작업|정리|비교|검색|일)(?:는|은|를|을|이|가)?\s*(?:아직\s*)?(?:다\s*)?|아직\s*(?:다\s*)?)(?:끝나지|끝내지|마치지|마무리(?:하지|되지)|완료(?:하지|되지))(?:는|도)?\s*(?:않|못)/.test(answer);
 
 export const TASK_STATUS_TEXT: Readonly<Record<string, string>> = {
   queued: '준비 중',
@@ -113,8 +119,8 @@ const kstStamp = (at: Date): string => {
  * 카드에 보인 단계(「jumin.mois.go.kr 페이지를 읽었어요」 등)를 함께 적는다. 제목·상태만 넣으면 모델은 다음 차례에서
  * 어떤 페이지를 열었는지 모르고 「도구 기록이 없다」며 자기 결과를 부인했다(#124).
  */
-export function taskRecordText(st: Pick<TaskCardState, 'title' | 'status' | 'steps' | 'declined' | 'unable' | 'receipts'> & { finishedAt?: string | null }): string {
-  const status = st.status === 'succeeded' && st.declined ? notDoneText(st.unable) : (TASK_STATUS_TEXT[st.status] ?? st.status);
+export function taskRecordText(st: Pick<TaskCardState, 'title' | 'status' | 'steps' | 'declined' | 'unable' | 'declinedText' | 'receipts'> & { finishedAt?: string | null }): string {
+  const status = st.status === 'succeeded' && st.declined ? notDoneText(st.unable, st.declinedText) : (TASK_STATUS_TEXT[st.status] ?? st.status);
   // 이 줄은 카드가 뜬 자리에 있지만 상태는 지금 값이다. 끝난 시각이 없으면 그 뒤의 「진행 중」이라는 말이 틀려 보인다(#212).
   const head = `[기록] 작업 「${st.title}」 — ${status}${st.finishedAt ? ` (${kstStamp(new Date(st.finishedAt))}에 끝남)` : ''}${st.receipts?.length ? ` · ${st.receipts.join(', ')}` : ''}`;
   const labels = [...new Set((st.steps ?? []).map((s) => s.label).filter((l) => l.length > 0))];
@@ -172,12 +178,13 @@ export function permissionOutcomeText(o: {
   task: string;
   status: string;
   declined: boolean;
+  declinedText?: string;
   /** 답을 받은 뒤의 작업 단계 줄. */
   steps: string[];
   result?: string;
 }): string {
   const rows = o.rows.map((r) => `${r.label} ${r.value}`).join(', ');
-  const status = o.status === 'succeeded' && o.declined ? `${DECLINED_TEXT}(하지 않음)` : (TASK_STATUS_TEXT[o.status] ?? o.status);
+  const status = o.status === 'succeeded' && o.declined ? notDoneText(false, o.declinedText) : (TASK_STATUS_TEXT[o.status] ?? o.status);
   const asked = askedLevelText(o.autonomy);
   return [
     `「${o.title}」${rows ? `(${rows})` : ''} — ${answerPhrase(o)}${o.answeredAt ? ` (${kstStamp(o.answeredAt)}에 답함)` : ''}`,
@@ -198,6 +205,7 @@ export function doneLineText(o: {
   status: string;
   declined: boolean;
   unable?: boolean;
+  declinedText?: string;
   receipts?: string[];
   finishedAt?: Date | null;
   /** 구매 허락을 쓴(결제·주문을 보낸) 때. */
@@ -205,7 +213,7 @@ export function doneLineText(o: {
   permissions: Array<{ title: string; autonomy?: string | null; status: string; answer: string; answeredBy: string | null; answeredAt?: Date | null; optionLabel?: string }>;
   result?: string;
 }): string {
-  const status = o.status === 'succeeded' && o.declined ? notDoneText(o.unable) : (TASK_STATUS_TEXT[o.status] ?? o.status);
+  const status = o.status === 'succeeded' && o.declined ? notDoneText(o.unable, o.declinedText) : (TASK_STATUS_TEXT[o.status] ?? o.status);
   return [
     `${kstStamp(o.at)}에 부탁 「${o.task}」 ${status}`,
     ...o.permissions.map((p) => `허락 「${p.title}」 ${p.status === 'answered' ? `${answerPhrase(p)}${p.answeredAt ? ` (${kstStamp(p.answeredAt)}에 답함)` : ''}` : '답을 기다리는 중'}${askedLevelText(p.autonomy) ? ` (${askedLevelText(p.autonomy)})` : ''}`),
