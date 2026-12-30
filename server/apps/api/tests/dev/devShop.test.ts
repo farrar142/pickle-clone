@@ -216,6 +216,11 @@ describe.skipIf(!exe)('가짜 가게 — 실제 Chromium 에서', () => {
       browsers.push(browser);
       pages.push(browser.contexts()[0]!.pages()[0]!);
     }
+    // 브라우저의 첫 이동은 몇 초까지 걸린다(렌더러·글꼴 준비). 시험 시간 한도가 아니라 준비에서 치른다.
+    for (const page of pages) {
+      await page.goto(`${shop.url}/`);
+      await page.getByRole('button', { name: '장바구니 담기' }).first().waitFor();
+    }
   });
   afterAll(async () => {
     for (const b of browsers) await b.close().catch(() => {});

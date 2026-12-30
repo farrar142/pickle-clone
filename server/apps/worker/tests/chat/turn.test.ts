@@ -81,6 +81,20 @@ describe('대화 차례', () => {
     expect(JSON.stringify(p.at(-1))).toContain('안녕 피클');
   });
 
+  it('처리 중에 온 말을 차례로 답할 때, 답의 언어는 그 차례의 말을 따른다', async () => {
+    const userId = await newChatUser();
+    const first = await userSays(userId, 'What can you do?', 'c1');
+    const second = await userSays(userId, '그리고 뭐가 더 돼?', 'c2');
+    // 앞 말을 처리하는 사이에 뒤 말이 왔다.
+    await postMessage(e.t.db, e.redis, { userId, role: 'pickle', kind: 'text', body: { text: '자기소개' }, clientId: 'intro' });
+    nextReply = () => '네';
+    const from = prompts.length;
+    await createTurnRunner(router)({ db: e.t.db, redis: e.redis }, userId, second.id);
+    const said = prompts.slice(from).map((p) => [String(p.at(-1)!.role), String(p[0]!.content).includes('Reply in English only')]);
+    expect(said).toEqual([['user', true], ['user', false]]);
+    expect(JSON.stringify(prompts[from]!.at(-1))).toContain(first.body.text as string);
+  });
+
   it('같은 말에 대한 차례가 다시 돌아도 답은 한 번', async () => {
     const userId = await newChatUser();
     nextReply = () => '한 번만';

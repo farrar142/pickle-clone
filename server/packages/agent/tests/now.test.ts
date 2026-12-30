@@ -1,5 +1,5 @@
 import { MockLanguageModelV4 } from 'ai/test';
-import { internalMarkGate, withoutInternalMarks } from '../src/internalMarks.js';
+import { internalMarkGate, onlyNowSentence, withoutInternalMarks } from '../src/internalMarks.js';
 import { scheduleToolSet } from '../src/schedule.js';
 import { claimsCard, claimsChange } from '../src/cardClaim.js';
 import { describe, expect, it } from 'vitest';
@@ -100,5 +100,13 @@ describe('바꿨다는 말', () => {
       ['문구 바꿔 줘', '「알림을 껐어요」라고 적으면 돼요.'],
       ['일 좀 시켜 줘', '일을 시켰어요.'],
     ]) expect(claimsChange(reply!, said!), reply).toBe(false);
+  });
+});
+
+describe('onlyNowSentence', () => {
+  it('묻지 않았는데 현재 시각만 말한 영어·일본어 답을 안다', () => {
+    expect(onlyNowSentence('現在の時刻は15:20です。', '3万ウォン以下のライトの価格を比較して')).toBe(true);
+    expect(onlyNowSentence('It’s currently 3:20 PM.'.replace('’', "'"), 'Compare desk lamps')).toBe(true);
+    expect(onlyNowSentence('現在の時刻は15:20です。', '今何時ですか')).toBe(false);
   });
 });

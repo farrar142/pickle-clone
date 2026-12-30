@@ -1,12 +1,12 @@
 import { createHash, randomBytes } from 'node:crypto';
 
 /** 가짜 IdP 로 로그인한다. 처음 보는 사용자만 초대 코드를 쓴다. */
-export async function signIn({ api, sub, signal, inviteToken }) {
+export async function signIn({ api, sub, signal, inviteToken, headers }) {
   const verifier = randomBytes(32).toString('base64url');
   const challenge = createHash('sha256').update(verifier).digest('base64url');
   let url = new URL(`${api}/auth/start?provider=google&app_challenge=${challenge}${inviteToken ? `&invite_token=${encodeURIComponent(inviteToken)}` : ''}`);
   for (let hop = 0; hop < 6; hop++) {
-    const res = await fetch(url, { redirect: 'manual', signal });
+    const res = await fetch(url, { redirect: 'manual', signal, headers });
     const location = res.headers.get('location');
     if (!location) throw new Error(`로그인: ${url.pathname} 가 ${res.status} 로 답했다`);
     url = new URL(location, url);

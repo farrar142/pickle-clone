@@ -2,8 +2,8 @@
 // job 하나가 묶음 하나다. 남은 id·다시 시도 때는 `sync_jobs.pending_ids` 에 둔다. 로그에는 id·수·오류 종류만 남긴다.
 import { and, desc, eq, gt, inArray, isNotNull, isNull, lte, ne, or } from 'drizzle-orm';
 import { connections, memories, syncJobs, users } from '@pickle/db';
-import { jsonReply, material, nowLine, ReaderError, runReader } from '@pickle/agent';
-import { postMessage } from '@pickle/events';
+import { inLocale, jsonReply, material, nowLine, ReaderError, runReader } from '@pickle/agent';
+import { postMessage, userLocale } from '@pickle/events';
 import { DEFAULT_TIME_ZONE, instantOf, readScopes, unreadScopes, wallTime, shownWhole, type ReadScopes } from '@pickle/protocol';
 import type { FeatureDeps, WorkerFeature } from '@pickle/core/base/feature.js';
 import { emit } from '@pickle/core/connect/events.js';
@@ -182,7 +182,7 @@ async function extract(deps: FeatureDeps, userId: string, heading: '메일' | '�
     router: deps.router,
     userId,
     allowed: deps.connect.personalDataProviders,
-    system: `${SYNC_SYSTEM}\n\n${nowLine(deps.now())}${timeZone === DEFAULT_TIME_ZONE ? '' : `\n자료의 시각은 ${timeZone} 기준이다.`}`,
+    system: `${inLocale(SYNC_SYSTEM, await userLocale(deps.db, userId))}\n\n${nowLine(deps.now())}${timeZone === DEFAULT_TIME_ZONE ? '' : `\n자료의 시각은 ${timeZone} 기준이다.`}`,
     prompt: [...(known.length > 0 ? [`[이미 아는 것]\n${known.map((k, n) => `${n + 1}. ${material(k.text)}`).join('\n')}`] : []), `[${heading}]\n${items.join('\n')}`].join('\n\n'),
     priority: 'back',
   });

@@ -16,7 +16,11 @@ const SLOT = /\{(\d+)\}/g;
 /** 틀의 한글이 이보다 적으면 빈칸에 한국어가 남는 맞춤은 버린다(사용자가 쓴 글에 잘못 맞지 않게). */
 const SHORT = 5;
 /** 서버가 틀의 빈칸에 넣는 짧은 낱말. 그 밖의 짧은 값은 이름일 수 있어 옮기지 않는다. */
-const SLOT_WORDS = new Set(['주문', '구매', '결제', '예약', '신청', '가게의 ']);
+const SLOT_WORDS = new Set(['주문', '구매', '결제', '예약', '신청', '가게의 ', '한 번']);
+const DAY = '\\d{1,2}월 \\d{1,2}일(?: \\([일월화수목금토]\\))?';
+const TIME = '(?:오전|오후) \\d{1,2}시(?: \\d{1,2}분)?';
+/** 서버가 만든 날짜·시각 꼴. 짧아도 빈칸·마디에서 옮긴다. */
+const WHEN = new RegExp(`^(?:${DAY}(?: \\d{2}:\\d{2}| ${TIME})?|${TIME})$`);
 const hangulCount = (text: string): number => [...text].filter((c) => HANGUL.test(c)).length;
 
 const WEEKDAYS = '일월화수목금토';
@@ -66,7 +70,7 @@ function one(locale: 'en' | 'ja', text: string): string | null {
     if (!p.parts.every((part) => text.includes(part))) continue;
     const m = p.regex.exec(text);
     if (!m) continue;
-    const day = (slot: number, v: string) => (p.weekdays.includes(slot) && v.length === 1 && WEEKDAYS.includes(v) ? WEEKDAY_NAMES[locale][WEEKDAYS.indexOf(v)] : undefined);
+    const day = (slot: number, v: string) => (p.weekdays.includes(slot) && v.length === 1 && WEEKDAYS.includes(v) ? WEEKDAY_NAMES[locale][WEEKDAYS.indexOf(v)] : WHEN.test(v) ? (one(locale, v) ?? undefined) : undefined);
     const args = new Map(p.slots.map((slot, i) => [slot, day(slot, m[i + 1]!) ?? (hangulCount(m[i + 1]!) < SHORT && !SLOT_WORDS.has(m[i + 1]!) ? m[i + 1]! : (exact.get(m[i + 1]!)?.[locale] ?? m[i + 1]!))]));
     if (p.short && [...args.values()].some((v, i) => HANGUL.test(m[i + 1]!) && day(p.slots[i]!, m[i + 1]!) === undefined)) continue;
     return fill(p[locale], args);
@@ -74,24 +78,50 @@ function one(locale: 'en' | 'ja', text: string): string | null {
   return null;
 }
 
+const ENGLISH_WORD = /(?<![A-Za-z])(?:the|a|an|at|to|for|of|is|are|please|can|you|me|my|i|it|what|how|and|with|under|on|in)(?![A-Za-z])/i;
+
+/** 사용자가 한 말이 어느 말인가. 글자가 없으면(숫자·이모지·주소뿐) null. 옮긴 말(「」·따옴표 안)과 주소는 보지 않는다. */
+export function languageOf(said: string): Locale | null {
+  const own = said.replace(/「[^」]*」|"[^"]*"|https?:\/\/\S+/g, ' ');
+  const text = /\p{L}/u.test(own) ? own : said;
+  const hangul = hangulCount(text);
+  const kana = [...text.matchAll(/[\u3041-\u30ff]/g)].length;
+  if (kana > hangul) return 'ja';
+  const latin = /[A-Za-z]/.test(text);
+  // 영어 문장에 한글 이름만 섞인 말은 영어다.
+  if (hangul > 0) return latin && ENGLISH_WORD.test(text) ? 'en' : 'ko';
+  if (/\p{Script=Han}/u.test(text)) return 'ja';
+  return latin ? 'en' : null;
+}
+
+/** 「 · 」로 이은 줄의 한 마디. 「~」로 이은 날짜·시각은 양쪽을 옮긴다. */
+function segment(locale: 'en' | 'ja', text: string): string {
+  const range = text.split('~');
+  if (range.length === 2 && range.every((v) => WHEN.test(v))) return range.map((v) => one(locale, v) ?? v).join('~');
+  return one(locale, text) ?? text;
+}
+
+/** 맞는 틀이 없는 줄은 서버가 마디를 이어 만든 것일 수 있다(「가게 이름 · 결과」). */
+const line = (locale: 'en' | 'ja', text: string): string => one(locale, text) ?? text.split(' · ').map((part) => segment(locale, part)).join(' · ');
+
 /** 표에 없는 글(사용자·모델이 쓴 글)은 그대로 둔다. */
 export function localize(locale: Locale, text: string): string {
   // 표의 원문은 모두 한글이 있다.
   if (locale === 'ko' || !HANGUL.test(text)) return text;
-  const whole = one(locale, text);
-  if (whole !== null) return whole;
-  return text.includes('\n') ? text.split('\n').map((line) => one(locale, line) ?? line).join('\n') : text;
+  return one(locale, text) ?? text.split('\n').map((each) => line(locale, each)).join('\n');
 }
 
 /** 서버가 만든 글인지 본다. 말풍선은 옮겨 저장하므로 저장한 글을 한국어 상수와 바로 견주지 않는다. */
 export const isText = (stored: string, korean: string): boolean => stored === korean || stored === localize('en', korean) || stored === localize('ja', korean);
 
 /** 화면에 보이는 서버 글의 자리. 여기에 없는 자리(`value`·`name`·`number`·`question` 등)는 사용자가 확인하는 값이라 옮기지 않는다. */
-const SHOWN = new Set(['statusText', 'outcome', 'declinedText', 'currentLabel', 'resultText', 'resultLabel', 'resultNote', 'approveLabel', 'rejectLabel', 'buttonLabel', 'doneText', 'note', 'warning', 'scopeText', 'reason', 'message', 'text', 'title', 'body', 'description', 'redialBlocked']);
+const SHOWN = new Set(['statusText', 'outcome', 'declinedText', 'currentLabel', 'resultText', 'resultLabel', 'resultNote', 'approveLabel', 'rejectLabel', 'buttonLabel', 'doneText', 'note', 'warning', 'scopeText', 'reason', 'message', 'text', 'title', 'body', 'description', 'redialBlocked', 'shareHint', 'summary']);
 /** `label` 은 이 목록의 항목일 때만 옮긴다. 다른 자리의 `label` 은 연락처 이름일 수 있다. */
 const LABELLED = new Set(['rows', 'options', 'steps', 'sections', 'receipts']);
 /** 사용자·모델이 지었을 수도 있는 자리. 짧은 글은 표의 낱말과 우연히 같을 수 있어 옮기지 않는다. */
 const AUTHORED = new Set(['title', 'body']);
+/** 서버가 붙이는 짧은 제목. [AUTHORED] 자리에서도 옮긴다. */
+const SERVER_TITLES = new Set(['전화 걸기', '전화 대행', '연습 전화']);
 
 /**
  * 객체·배열에서 [SHOWN] 자리의 글만 옮긴다. 글 하나를 주면 그 글을 옮긴다.
@@ -102,11 +132,13 @@ export function localizeDeep<T>(locale: Locale, value: T, keepShort = false): T 
   const walk = (v: unknown, key: string | null, list: string | null): unknown => {
     if (typeof v === 'string') {
       const shown = key === null || SHOWN.has(key) || (key === 'label' && list !== null);
-      return !shown || (keepShort && key !== null && AUTHORED.has(key) && hangulCount(v) < SHORT) ? v : localize(locale, v);
+      return !shown || (keepShort && key !== null && AUTHORED.has(key) && hangulCount(v) < SHORT && !SERVER_TITLES.has(v)) ? v : localize(locale, v);
     }
     if (Array.isArray(v)) return v.map((item) => walk(item, key, key !== null && LABELLED.has(key) ? key : list));
     if (v && typeof v === 'object' && Object.getPrototypeOf(v) === Object.prototype) {
-      return Object.fromEntries(Object.entries(v).map(([k, item]) => [k, walk(item, k, list)]));
+      // 서버가 「 · 」로 이어 만든 줄의 값(`ours`)은 마디마다 옮긴다.
+      const ours = list === 'rows' && (v as { ours?: unknown }).ours === true;
+      return Object.fromEntries(Object.entries(v).map(([k, item]) => [k, ours && k === 'value' ? String(item).split(' · ').map((part) => localize(locale, part)).join(' · ') : walk(item, k, list)]));
     }
     return v;
   };

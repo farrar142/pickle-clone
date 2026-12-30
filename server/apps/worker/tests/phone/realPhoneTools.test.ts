@@ -105,6 +105,23 @@ describe('인자', () => {
   });
 });
 
+describe('카드의 용건', () => {
+  it('다른 언어로 보이는 용건 아래에 통화에서 할 말을 함께 보이고, 한국어로 말했거나 같은 글이면 버린다', async () => {
+    const rows = async (words: string, purposeShown: string) => {
+      const userId = await newUser();
+      await say(userId, words, { ...book, number: '023456789', purposeShown });
+      return (await cardStates(userId))[0]!.rows.slice(0, 2).map((r) => [r.label, r.value]);
+    };
+    // 두 글의 뜻이 달라도 사용자가 볼 수 있다.
+    expect(await rows('Book 02-345-6789 for me', 'Ask about parking')).toEqual([['용건', '예약 · Ask about parking'], ['통화에서 할 말', '진료 예약']]);
+    for (const [words, shown] of [['02-345-6789 에 진료 예약해 줘', 'Ask about parking'], ['Book 02-345-6789 for me', '진료 예약']] as const) {
+      const got = await rows(words, shown);
+      expect(got[0]).toEqual(['용건', '예약 · 진료 예약']);
+      expect(got[1]![0]).not.toBe('통화에서 할 말');
+    }
+  });
+});
+
 describe('정한 때의 전화', () => {
   it('때가 되면 같은 확인 카드를 올리고(밤이면 아침에 걸기), 번호를 모르면 그때 찾는다', async () => {
     const userId = await newUser();
@@ -138,7 +155,7 @@ describe('번호를 남겨 달라는 부탁', () => {
     };
     const on = await card({ leaveNumber: true });
     expect(on.state.shareDefault).toBe(true);
-    expect(on.state.rows.at(-1)).toEqual({ label: '알려 줄 것', value: expect.stringContaining('내 번호') });
+    expect(on.state.rows.at(-1)).toEqual({ label: '알려 줄 것', value: expect.stringContaining('내 번호'), ours: true });
     expect((await card({}, false)).state.shareDefault).toBe(false);
     expect((await card({ shareNumber: false })).state.shareDefault).toBe(false);
     expect((await card({ kind: 'ask' })).state.shareDefault).toBe(false);

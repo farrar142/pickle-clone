@@ -375,6 +375,33 @@ describe('실패·멈춤', () => {
     }
   });
 
+  it('작업의 답 언어는 뒤에 온 말이 아니라 맡긴 말을 따른다', async () => {
+    const userId = await readyUser();
+    const { taskId } = await seedTask(userId);
+    const say = async (text: string) => (await postMessage(e.t.db, e.redis, { userId, role: 'user', kind: 'text', body: { text }, clientId: text })).message;
+    const asked = await say('Compare desk lamps under 30,000 won');
+    await e.t.db.update(tasks).set({ messageId: asked.id }).where(eq(tasks.id, taskId));
+    await say('고마워');
+    let english = false;
+    handler = (p) => ((english ||= p.json.includes('Reply in English only')), textReply('Done'));
+    await run(taskId);
+    expect(english).toBe(true);
+  });
+
+  it('페이지를 읽어 답까지 낸 뒤 마지막 도구만 실패하면 「실패」가 아니라 일부만이다', async () => {
+    const userId = await readyUser();
+    const { taskId } = await seedTask(userId);
+    computer.outcome = (tool) => (tool === 'browser_open' ? { ok: false, label: '페이지를 열지 못했어요', text: 'ERR_NAME_NOT_RESOLVED' } : { ok: true, label: `${tool} 했어요`, text: '가격 비교 — http://shop.invalid\n스탠드 2만 원' });
+    try {
+      handler = (p) => (p.json.includes('"o1"') ? textReply('2만 원짜리가 가장 쌌어요') : p.json.includes('"r1"') ? toolReply([{ id: 'o1', name: 'browser_open', input: { url: 'http://x.invalid' } }]) : toolReply([{ id: 'r1', name: 'browser_read', input: {} }]));
+      await run(taskId);
+      expect((await taskRow(taskId)).status).not.toBe('failed');
+      expect((await cardState(taskId)).state).not.toMatchObject({ status: 'failed' });
+    } finally {
+      computer.outcome = (tool, input) => ({ ok: true, label: `${tool} 했어요`, text: `결과 ${JSON.stringify(input)}` });
+    }
+  });
+
   it('문서를 쓴 뒤 마지막 도구가 실패하고 말로만 끝나면 완료가 아니다(S17)', async () => {
     const userId = await readyUser();
     const { taskId } = await seedTask(userId);

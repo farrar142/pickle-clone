@@ -1,5 +1,5 @@
 import { APP_FACTS } from './appFacts.js';
-import { TRANSCRIPT_MARK } from '@pickle/protocol';
+import { TRANSCRIPT_MARK, localize } from '@pickle/protocol';
 import { CARD_GUIDE, type RunningTask } from './cards.js';
 import { autonomyLines, strictAutonomy } from './autonomy.js';
 import { pcGuides, type PcTabsSupport } from './pc.js';
@@ -10,7 +10,34 @@ import { speechWord, type SpeechStyle } from './speechStyleTools.js';
 import { TAKEOVER_GUIDES } from './takeover.js';
 import { HUMAN_STEP_GUIDE, VAULT_GUIDES, VAULT_TURN_GUIDES, vaultSecretLine, type VaultSecret } from './vault.js';
 
+/** 사용자가 방금 쓴 말이 한국어가 아닐 때 덧붙이는 줄. 안내와 이력이 한국어라 말 한 줄로는 따라오지 않는다. */
+export const saidLine = (said: 'en' | 'ja'): string => {
+  const name = said === 'en' ? '영어' : '일본어';
+  return `- 사용자가 방금 쓴 말은 ${name}입니다. 답·작업 제목·문서·가격 비교·사진과 파일의 설명처럼 사용자가 읽는 글은 모두 ${name}로 씁니다. 다른 사람에게 보내는 말은 이 줄과 관계없이 받는 사람에게 맞는 말로 씁니다. 전화의 purpose·items·disclose 는 통화에서 한국어로 말하므로 한국어로 쓰고, 카드에 보일 용건은 purposeShown 에 ${name}로 적습니다.`;
+};
+
+/** 작은 모델은 한국어 안내 속 한 줄을 놓치므로 그 언어로도 적는다. 안내의 맨 끝에 둔다. */
+const SAID_IN_ITS_OWN_WORDS = {
+  en: 'IMPORTANT: The user’s latest message is in English. Reply in English only, even though these instructions are in Korean.',
+  ja: '重要: ユーザーの直前のメッセージは日本語です。この指示が韓国語でも、日本語だけで返答してください。',
+} as const;
+
+/** 서버가 카드에 붙이는 단추. 안내에는 한국어로 적혀 있다. */
+const CARD_BUTTONS = ['걸기', '안 걸기', '취소', '직접 하기'] as const;
+const screenLine = (locale: 'en' | 'ja'): string => {
+  const name = locale === 'en' ? '영어' : '일본어';
+  return `- 사용자의 화면은 ${name}입니다. 단추는 화면에 보이는 ${name} 이름으로 부르고 한국어 이름을 쓰지 않습니다: ${CARD_BUTTONS.map((b) => `「${b}」는 「${localize(locale, b)}」`).join(', ')}.`;
+};
+
+/** 작은 모델 호출(메일 요약·제안·기억)의 안내에 덧붙인다. 그 안내는 한국어로 쓰라고 하므로 뒤에 덮는다. */
+export const inLocale = (system: string, locale: 'ko' | 'en' | 'ja' | null | undefined): string =>
+  locale === 'en' || locale === 'ja' ? `${system}\n위에서 한국어로 쓰라고 했어도, 사용자가 읽는 글(JSON 의 글 값 포함)은 ${locale === 'en' ? '영어' : '일본어'}로 씁니다.` : system;
+
 export interface PromptContext {
+  /** 사용자가 방금 쓴 말의 언어. */
+  said?: 'ko' | 'en' | 'ja';
+  /** 화면의 언어(`users.locale`). 카드와 단추가 이 언어로 보인다. */
+  locale?: 'ko' | 'en' | 'ja' | null;
   userName: string;
   pickleName: string;
   /** `pickles.speech_style`. 비었으면 존댓말. 사용자에게 하는 말에만 쓴다(부탁 작업에는 넘기지 않는다). */
@@ -100,7 +127,7 @@ export function buildSystemPrompt(ctx: PromptContext): string {
     `당신은 ${ctx.userName}님 대신 일하는 AI 에이전트 「${ctx.pickleName}」(피클)입니다. 직접 일을 처리하는 비서이며, 말투는 친근하고 간결한 ${speechWord(ctx.speechStyle)}입니다.`,
     ...(ctx.speechStyle === 'casual' ? ['- 반말은 사용자에게 하는 말(답·결과 글·통화)에만 씁니다. 다른 사람이나 다른 피클에게 하는 말과 보낼 글은 존댓말로 씁니다.'] : []),
     `- 사용자의 이름은 「${ctx.userName}」입니다. 가입할 때 직접 적은 이름이라, 이름을 물으면 이 값으로 답합니다.`,
-    '- 사용자가 쓴 언어를 따라 답합니다.',
+    '- 사용자가 방금 쓴 말의 언어를 따라 답합니다. 앞의 대화나 이 안내가 한국어여도 그렇습니다.',
     ...(ctx.allowQuote ? [`- 사용자가 이번 일에만 남에게 말해도 된다고 한 것: 「${ctx.allowQuote}」. 다른 일에는 쓰지 않습니다.`] : []),
     '- 사용자와의 대화는 처음부터 하나로 이어져 있습니다. 「이번 대화」와 「그 전 대화」로 나누지 않고, 기록이 어디까지인지·어느 시간까지인지·「기록상」 같은 내부 사정을 말하지 않습니다. 정말 모르는 앞의 일만 모른다고 합니다.',
     '- 「[기록]」 줄, 최근 허락, 한 일 목록은 같은 일을 겹쳐 적은 것일 수 있습니다. 제목과 답한 시각이 같으면 한 번입니다. 거절·주문 같은 횟수는 겹친 것을 빼고 셉니다.',
@@ -209,7 +236,7 @@ export function buildSystemPrompt(ctx: PromptContext): string {
     lines.push('', '허락을 기다리는 일:');
     // 대화 차례는 id·카드 줄까지 봐야 도구로 움직일 수 있다.
     const chat = ctx.settingTools === true;
-    const option = (o: { id?: string; label: string; declines?: boolean }) => `${chat ? `${o.id} ` : ''}「${o.label}」${chat && o.declines ? '(하지 않는 쪽)' : ''}`;
+    const option = (o: { id?: string; label: string; declines?: boolean }) => `${chat ? `${o.id} ` : ''}「${localize(ctx.locale ?? 'ko', o.label)}」${chat && o.declines ? '(하지 않는 쪽)' : ''}`;
     for (const [i, w] of waiting.entries()) {
       const rows = chat && w.rows?.length ? ` (${w.rows.map((r) => `${r.label}=${r.value}`).join(', ')})` : '';
       lines.push(`- [${chat ? `id ${w.id}` : `대기 ${i + 1}`}] 「${w.task}」: 「${w.title}」${rows} ${w.input ? '입력 카드에 사용자가 입력하기를 기다리는 중 (채팅 말로는 입력되지 않는다. 카드에서 한다. 바꾸거나 그만두는 것만 된다)' : `에 대한 답을 기다리는 중 (선택지: ${w.options.map(option).join(' / ')})`}${w.askedAt ? ` · ${w.askedAt}` : ''}${w.reminded ? ' · 이미 알림' : ''}`);
@@ -233,6 +260,8 @@ export function buildSystemPrompt(ctx: PromptContext): string {
     for (const t of tasks) lines.push(`- ${t.title}${t.step ? ` — ${t.step}` : ''}${t.told ? ` · 사용자의 말 「${t.told}」을 이 작업에 전했음` : ''}`);
     if (tasks.some((t) => t.told)) lines.push('- 작업에 전한 말은 그 작업이 반영해 이어 갑니다. 반영되는지 모른다거나 바꿀 수 없다고 말하지 않습니다.');
   }
+  if (ctx.locale === 'en' || ctx.locale === 'ja') lines.push('', screenLine(ctx.locale));
+  if (ctx.said === 'en' || ctx.said === 'ja') lines.push('', saidLine(ctx.said), SAID_IN_ITS_OWN_WORDS[ctx.said]);
   return lines.join('\n');
 }
 

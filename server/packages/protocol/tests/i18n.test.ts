@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { findBundle } from '../src/bundles.js';
-import { localeOf, localize, localizeBundle, localizeDeep, localizeOp } from '../src/i18n.js';
+import { languageOf, localeOf, localize, localizeBundle, localizeDeep, localizeOp } from '../src/i18n.js';
 
 /** 서버가 만드는 글의 언어(명세 16 §10). */
 describe('서버가 만드는 글의 언어', () => {
@@ -59,5 +59,18 @@ describe('서버가 만드는 글의 언어', () => {
     expect(text).toContain('Done · {{ fmtAgo(state.finishedAt, now) }}');
     expect(text).toContain("state.status == 'running'");
     expect(text).not.toMatch(/[가-힣]/);
+  });
+});
+
+describe('영어·일본어에서 남던 글', () => {
+  it('마디를 이어 만든 줄, 날짜·시각 빈칸, 서버가 붙인 짧은 제목을 옮긴다', () => {
+    expect(localize('en', 'Bright Dental · 예약했다고 답했어요\n12월 26일 오후 3시 · Alex 이름으로')).toBe('Bright Dental · They said it’s booked\n12/26 3 p.m. · Under the name Alex');
+    expect(localize('en', '12월 26일 오전 9시~오전 11시')).not.toBe('12월 26일 오전 9시~오전 11시');
+    expect(localizeDeep('en', { title: '전화 대행' }, true).title).not.toBe('전화 대행');
+    expect(localizeDeep('en', { title: '맛집 조사' }, true).title).toBe('맛집 조사');
+  });
+
+  it('방금 쓴 말의 언어를 안다', () => {
+    expect(['What can you do?', '3万ウォン以下のライトを比較して', '「안녕하세요」 means what?', '서준이에게 전화해 줘', '02-123-4567'].map(languageOf)).toEqual(['en', 'ja', 'en', 'ko', null]);
   });
 });

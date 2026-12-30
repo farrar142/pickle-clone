@@ -1,14 +1,14 @@
 import { and, eq } from 'drizzle-orm';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { authCodes, authIdentities, consumeInvite, invites, passwordCredentials, trustedDevices, usableInvite, users, type Db, type DbExecutor } from '@pickle/db';
-import type { DeviceCodeRequired } from '@pickle/protocol';
+import { localeOf, type DeviceCodeRequired } from '@pickle/protocol';
 import type { AppContext } from '../app.js';
 import { ApiError, sendError } from '../http.js';
 import { type Mail } from '../mail/sender.js';
 import type { MailMeta } from '../mail/service.js';
 import { issueSession } from '../routes/session.js';
 import { verifyInviteToken } from '../tokens.js';
-import { AuthCodes, codeMail, equalText, existsMail, newDeviceMail, newRecoveryCodes, sha256, trustDevice, useRecoveryCode, type CodeFlow, type CodePurpose } from './codes.js';
+import { AuthCodes, codeMail, equalText, existsMail, mailIn, newDeviceMail, newRecoveryCodes, sha256, trustDevice, useRecoveryCode, type CodeFlow, type CodePurpose } from './codes.js';
 import { registerAccountRoutes } from './accountRoutes.js';
 import { lockUser } from './cut.js';
 import { clientKey, AuthLimits, DAY, MINUTE, tooMany } from './limits.js';
@@ -51,7 +51,7 @@ export function registerPasswordRoutes(app: FastifyInstance, ctx: AppContext): v
     const existing = await account(email);
     // 있는 주소에도 같은 흐름을 만든다. 코드는 보내지 않으므로 어떤 입력도 맞지 않는다.
     const { flowId, code } = await codes.create(db, { purpose: 'signup', email, deviceId: device.id, inviteId, send: !existing, replace: true });
-    later(existing ? existsMail(email) : codeMail(email, code), { purpose: 'signup', flowId });
+    later(mailIn(localeOf(req.headers['accept-language']), existing ? existsMail(email) : codeMail(email, code)), { purpose: 'signup', flowId });
     return { flowId };
   });
 
@@ -84,7 +84,7 @@ export function registerPasswordRoutes(app: FastifyInstance, ctx: AppContext): v
       return await db.transaction(async (tx) => {
         const [taken] = await tx.delete(authCodes).where(eq(authCodes.flowId, flowId)).returning({ flowId: authCodes.flowId });
         if (!taken) throw expired();
-        const [user] = await tx.insert(users).values({ onboardingStep: 'terms' }).returning({ id: users.id });
+        const [user] = await tx.insert(users).values({ onboardingStep: 'terms', locale: localeOf(req.headers['accept-language']) }).returning({ id: users.id });
         const userId = user!.id;
         await tx.insert(authIdentities).values({ userId, provider: PASSWORD_PROVIDER, subject: flow.email, email: flow.email });
         await tx.insert(passwordCredentials).values({ userId, passwordHash });
@@ -138,7 +138,7 @@ export function registerPasswordRoutes(app: FastifyInstance, ctx: AppContext): v
     const wait = mail.healthy ? await limits.sendWait(email, clientKey(req.ip)) : null;
     const send = mail.healthy && wait === null && (await mail.reserve('device'));
     const { flowId, code } = await unchanged((tx) => codes.create(tx, { purpose: 'device', email, deviceId: device.id, userId, send, replace: send }));
-    if (send) later(codeMail(email, code), { purpose: 'device', flowId, userId });
+    if (send) later(mailIn(localeOf(req.headers['accept-language']), codeMail(email, code)), { purpose: 'device', flowId, userId });
     return { status: 'device_code_required', flowId, mail: send, ...(wait === null ? {} : { retryAfterSeconds: wait }) } satisfies DeviceCodeRequired;
   });
 
@@ -162,7 +162,7 @@ export function registerPasswordRoutes(app: FastifyInstance, ctx: AppContext): v
       const trustToken = await trustDevice(tx, userId, device.id, at);
       return { ...(await issueSession({ ...ctx, db: tx as unknown as Db }, userId, device, 'password')), trustToken };
     });
-    if (await mail.reserve('notice')) later(newDeviceMail(flow.email), { purpose: 'notice', userId });
+    if (await mail.reserve('notice')) later(mailIn(localeOf(req.headers['accept-language']), newDeviceMail(flow.email)), { purpose: 'notice', userId });
     return done;
   });
 

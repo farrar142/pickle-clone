@@ -117,13 +117,13 @@ export class FakeComputer implements ComputerProvider {
 export const SEARCH = { id: 'c1', name: 'browser_open', input: { url: 'https://search.naver.com/search.naver?query=%EC%84%9C%EC%9A%B8' } };
 
 /** 작업과 카드를 직접 만든다(작업 실행만 따로 볼 때). */
-export async function seedTask(e: Env, userId: string, calls: Array<{ id: string; name: string; input: unknown }> = [SEARCH]): Promise<{ taskId: string; cardId: string }> {
+export async function seedTask(e: Env, userId: string, calls: Array<{ id: string; name: string; input: unknown }> = [SEARCH], title = '맛집 조사'): Promise<{ taskId: string; cardId: string }> {
   const handoff: Handoff = {
     messages: [{ role: 'user', content: '서울 맛집 찾아줘' }, { role: 'assistant', content: calls.map((c) => ({ type: 'tool-call' as const, toolCallId: c.id, toolName: c.name, input: c.input })) }],
     calls,
   };
-  const [t] = await e.t.db.insert(tasks).values({ userId, title: '맛집 조사', status: 'queued', handoff }).returning({ id: tasks.id });
-  const state: TaskCardState = { title: '맛집 조사', status: 'queued', currentLabel: null, startedAt: null, finishedAt: null, steps: [] };
+  const [t] = await e.t.db.insert(tasks).values({ userId, title, status: 'queued', handoff }).returning({ id: tasks.id });
+  const state: TaskCardState = { title, status: 'queued', currentLabel: null, startedAt: null, finishedAt: null, steps: [] };
   const c = await createTaskCard(e.t.db, e.redis, { userId, taskId: t!.id, state });
   return { taskId: t!.id, cardId: c.cardId };
 }
