@@ -28,7 +28,7 @@ const rooms = optional(() => {
 const mail = optional(() => new SmtpMailSender(loadMailConfig(process.env)));
 let code: number;
 try {
-  code = await runAccount(process.argv.slice(2), { db: handle.db, redis, now: Date.now, print: (line) => console.log(line), rooms, mail });
+  code = await runAccount(process.argv.slice(2), { db: handle.db, redis, now: Date.now, print: (line) => console.log(line), rooms, mail, phonebookKey: process.env.PHONEBOOK_KEY?.trim() || null });
 } finally {
   await redis.quit();
   await handle.close();

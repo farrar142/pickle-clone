@@ -25,5 +25,6 @@ describe('open_screen 의 화면', () => {
   it('번호 인증이 꺼진 서버는 전화번호·주소록 화면을 주지 않는다', () => {
     expect(openableScreens({ feedback: true })).not.toEqual(expect.arrayContaining(['phone']));
     expect(openableScreens({ feedback: true })).not.toContain('phonebook');
+    expect(openableScreens({ feedback: true, identity: true })).toContain('phone');
   });
 });

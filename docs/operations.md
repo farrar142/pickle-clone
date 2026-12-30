@@ -166,6 +166,45 @@ Testing 인 동안 사용자가 「액세스 차단됨」을 보면 그 구글 �
 
 `.env`: `PHONEBOOK_KEY=$(openssl rand -hex 32)`. 비우면 번호 연락처를 끈다. 바꾸면 저장한 연락처를 읽지 못하므로 DB 와 함께 백업한다.
 
+## 번호 인증
+
+`SMS_PROVIDER` 와 `PHONEBOOK_KEY` 가 둘 다 있으면 켠다. 비우면 끈다.
+
+### 스텁
+
+업체 없이 `SMS_PROVIDER=stub` 으로 켠다. 문자를 보내지 않고 api 로그에 번호 끝 네 자리와 코드를 남긴다.
+
+```bash
+docker compose -p pickle-clone logs api | grep sms_stub
+```
+
+### 문자 업체
+
+업체 어댑터는 아직 없다. 어댑터(`server/packages/events/src/sms.ts` 의 `SmsSender`)를 더한 뒤 순서는 아래와 같다.
+
+1. 업체에 가입한다.
+2. 발신번호를 등록한다.
+3. `bash deploy/check-sms.sh` 가 보여 주는 서버 IP 를 업체에 등록한다.
+4. 잔액을 채운다.
+5. `.env` 에 `SMS_PROVIDER`, `SMS_API_KEY`, `SMS_API_SECRET`, `SMS_SENDER`, `SMS_SENDER_EXPIRES` 를 넣고 다시 배포한다.
+6. `bash deploy/check-sms.sh .env --send <내 번호>` 로 한 통을 보내 본다.
+
+### 상한과 계정 명령
+
+| 항목 | 값 |
+|---|---|
+| `SMS_DAILY_CAP` · `SMS_MONTHLY_CAP` | 서버 전체의 하루·30일 발송 상한. 비우면 100·1000 |
+| `account release-phone <번호>` | 그 번호를 인증한 계정에서 푼다 |
+| `account reset-sms <id 또는 이메일>` | 그 계정과 그 계정이 요청한 번호의 발송 수를 비운다 |
+
+### 점검
+
+`deploy/check-sms.sh` 는 최근 24시간에 잔액 부족·업체 거절·서버 상한이 있었거나 발신번호 만료가 30일 안이면 종료 코드 1 이다. cron 예:
+
+```
+0 9 * * * cd <배포 폴더> && bash deploy/check-sms.sh .env || <알림 명령>
+```
+
 ## 자동화
 
 | 키 | 값 |
@@ -401,6 +440,25 @@ DB, 기록 버킷(`pickle-log-0000`, `<8자리>-pickle-log-0000`), KMS 키를 �
 
 1. DB·객체 백업 보관 기간을 35일 이내로 줄이고, 그보다 오래된 백업을 지운다.
 2. 서버 로그 보관 기간이 30일 이내인지 확인한다.
+   - Postgres 는 기본값에서 오류의 `DETAIL`(겹친 키 값 등)과 `STATEMENT` 를 로그에 남긴다. 둘을 끈다. DB 재시작은 없고 열려 있는 연결에도 적용된다.
+
+     ```sh
+     docker compose -f docker-compose.prod.yml exec db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" \
+       -c "ALTER SYSTEM SET log_error_verbosity = terse" \
+       -c "ALTER SYSTEM SET log_min_error_statement = panic" \
+       -c "SELECT pg_reload_conf()"'
+     docker compose -f docker-compose.prod.yml exec db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" \
+       -c "SHOW log_error_verbosity" -c "SHOW log_min_error_statement"'
+     ```
+
+     두 번째 명령에 `terse` 와 `panic` 이 나오면 된 것이다. `ERROR` 줄 자체에는 잘못 들어온 입력값이 남을 수 있어 보관 기간은 그대로 지킨다.
+   - 컨테이너 로그를 크기로만 돌리면 양이 적은 서비스는 30일 넘게 남는다. 컨테이너마다 첫 로그의 날짜가 30일 안인지 본다.
+
+     ```sh
+     for c in $(docker compose -p pickle-clone ps -aq); do
+       echo "$(docker inspect -f '{{.Name}}' "$c") $(docker logs -t "$c" 2>&1 | head -n 1 | cut -c1-10)"
+     done
+     ```
 3. 삭제 장부 버킷을 Object Lock 으로 만들고 90일 보존·91일 만료를 건다.
 
    ```sh

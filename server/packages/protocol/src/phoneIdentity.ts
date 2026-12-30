@@ -1,7 +1,10 @@
 // 번호 인증과 번호로 알아보기(명세 17)의 API 타입.
 
+/** `SMS_PROVIDER` 에 쓸 수 있는 값. `stub` 은 문자를 보내지 않고 api 로그에 남긴다. */
+export const SMS_PROVIDERS = ['stub'] as const;
+
 /** `SMS_PROVIDER` 와 `PHONEBOOK_KEY` 가 둘 다 있는 서버에서만 켠다. 꺼진 서버는 아래 API 가 404 다. */
-export const phoneIdentityOn = (env: Record<string, string | undefined>): boolean => !!env.SMS_PROVIDER?.trim() && !!env.PHONEBOOK_KEY?.trim();
+export const phoneIdentityOn = (env: Record<string, string | undefined>): boolean => (SMS_PROVIDERS as readonly string[]).includes(env.SMS_PROVIDER?.trim() ?? '') && !!env.PHONEBOOK_KEY?.trim();
 
 /** `GET /v1/me/verified-phone`, `verify`·`PATCH` 의 답. `number` 는 `01012345678` 꼴이고 인증 전에는 null 이다. */
 export interface VerifiedPhoneResponse {

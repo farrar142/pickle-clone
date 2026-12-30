@@ -1,6 +1,6 @@
 import { eq } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
-import { users } from '@pickle/db';
+import { users, verifiedPhones } from '@pickle/db';
 import { deleteMyPhoneNumber, readMyPhoneNumber, saveMyPhoneNumber } from '@pickle/events';
 import { formatPhoneNumber, ownMobileNumber } from '@pickle/protocol';
 import type { AppContext } from '../app.js';
@@ -21,6 +21,12 @@ export function registerSettingsRoutes(app: FastifyInstance, ctx: AppContext): v
         const secret = ctx.calls.phoneLine === 'sip' ? ctx.calls.phoneSip?.numberHashKey : undefined;
         if (!secret) return sendError(reply, new ApiError(404, 'not_found', '찾을 수 없어요.'));
         const userId = req.auth!.userId;
+        // 번호 인증을 켠 서버(명세 17)는 인증으로만 번호를 바꾼다.
+        if (ctx.config.sms && method !== 'GET') {
+          if (method === 'PUT') return sendError(reply, new ApiError(409, 'verification_required', '앱을 업데이트해 번호를 인증해 주세요.'));
+          const [verified] = await db.select({ userId: verifiedPhones.userId }).from(verifiedPhones).where(eq(verifiedPhones.userId, userId));
+          if (verified) return sendError(reply, new ApiError(409, 'verification_required', '앱을 업데이트해 바꿔 주세요.'));
+        }
         if (method === 'DELETE') {
           await deleteMyPhoneNumber(db, userId);
           return reply.status(204).send();
