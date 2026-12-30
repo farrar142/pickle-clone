@@ -15,7 +15,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.window.Dialog
+import app.pickleclone.designsystem.PickleDialog
 import androidx.compose.ui.window.DialogProperties
 import app.pickleclone.AppController
 import app.pickleclone.designsystem.PickleConfirmDialog
@@ -86,7 +86,7 @@ fun ReportOverlay() {
         )
     }
     reports.asking?.let { text ->
-        Dialog(onDismissRequest = { reports.asking = null }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        PickleDialog(onDismissRequest = { reports.asking = null }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
             Surface(Modifier.fillMaxSize()) {
                 SubPage(stringResource(Res.string.report_title), { reports.asking = null }) { ReportScreen(text) }
             }
