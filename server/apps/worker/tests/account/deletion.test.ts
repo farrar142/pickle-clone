@@ -159,6 +159,7 @@ const ALLOWED = {
     'auth_flows', // 짧게 산다
     'checkpoint_blobs', 'checkpoint_migrations', 'checkpoint_writes', 'checkpoints', // tasks 트리거와 삭제 job
     'invites',
+    'mcp_clients', // 서버별 동적 등록 값. 사용자의 것이 아니다
     'pc_pairings', // approval->>'userId' 로 지운다
     'phone_blocks', 'phone_usage', // 명세상 남긴다
     'sms_sends', // 30일 뒤 worker 가 지운다

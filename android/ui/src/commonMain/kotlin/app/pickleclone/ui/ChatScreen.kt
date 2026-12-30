@@ -3,7 +3,6 @@ package app.pickleclone.ui
 import app.pickleclone.designsystem.ButtonKind
 import app.pickleclone.designsystem.PickleButton
 import app.pickleclone.ui.resources.invite_action
-import app.pickleclone.ui.resources.conversations_title
 import app.pickleclone.ui.resources.search_title
 import androidx.compose.material3.IconButton
 import androidx.compose.runtime.getValue
@@ -138,6 +137,7 @@ fun ChatTab(
                     modifier = Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal),
                 )
             }
+            ReplyBar()
             if (attachments != null && tray != null) AttachmentTrayRow(tray, attachments)
             val onCall: (() -> Unit)? = if (startCall != null) {
                 {
@@ -183,9 +183,7 @@ private fun ChatHeader(pickleName: String?, state: ChatState, onProfile: (() -> 
     val line = if (ask) asked else state.status ?: if (offline) stringResource(Res.string.chat_offline) else null
     PickleHeader(pickleName ?: appName(), status = line, ask = ask, onClick = onProfile) {
         if (onInvite != null) PickleButton(stringResource(Res.string.invite_action), onInvite, kind = ButtonKind.Text)
-        if (onConversations != null) {
-            IconButton(onConversations) { Icon(painterResource(PickleIcons.Menu), contentDescription = stringResource(Res.string.conversations_title)) }
-        }
+        ChatMenu(onConversations, onSearch)
         if (onSearch != null) {
             IconButton(onSearch) { Icon(painterResource(PickleIcons.Search), contentDescription = stringResource(Res.string.search_title)) }
         }
@@ -207,29 +205,31 @@ internal fun MessageRow(item: ChatItem, state: ChatState, cards: CardsUi, onChoo
     val files = item.attachments
     // 글도 첨부도 없는 말풍선(모르는 종류의 이벤트)은 빈 말풍선 대신 그리지 않는다.
     if (item.text.isNullOrBlank() && files.isEmpty()) return
-    Column(Modifier.fillMaxWidth(), horizontalAlignment = if (mine) Alignment.End else Alignment.Start) {
-        val bg = if (mine) PickleTheme.colors.bubbleMine else PickleTheme.colors.bubbleAgent
-        val fg = if (mine) PickleTheme.colors.onBubbleMine else PickleTheme.colors.onBubbleAgent
-        val bubble = Modifier
-            .widthIn(max = bubbleWidth())
-            .background(bg, if (mine) PickleTheme.shapes.bubbleMine else PickleTheme.shapes.bubbleAgent)
-            .padding(horizontal = PickleTheme.spacing.lg, vertical = PickleTheme.spacing.md)
-            .reportAnswer(item.text.orEmpty(), own = mine || item.external)
-        if (files.isNotEmpty()) AttachmentBubble(files)
-        if (!item.text.isNullOrBlank()) {
-            if (mine || item.external) Text(item.text.orEmpty(), modifier = bubble, style = MaterialTheme.typography.bodyMedium, color = fg)
-            else MarkdownText(item.text.orEmpty(), color = fg, modifier = bubble)
-        }
-        extras(item)
-        if (item.pending) Text(stringResource(Res.string.chat_pending), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        if (item.attachmentsMissing) Text(stringResource(Res.string.attach_missing), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.error)
-        else if (item.failed) {
-            Text(
-                stringResource(Res.string.chat_failed),
-                modifier = Modifier.heightIn(min = PickleTheme.sizes.touchTarget).clickable(role = Role.Button) { item.clientId?.let(onRetry) },
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.error,
-            )
+    BubbleMenu(item) {
+        Column(Modifier.fillMaxWidth(), horizontalAlignment = if (mine) Alignment.End else Alignment.Start) {
+            val bg = if (mine) PickleTheme.colors.bubbleMine else PickleTheme.colors.bubbleAgent
+            val fg = if (mine) PickleTheme.colors.onBubbleMine else PickleTheme.colors.onBubbleAgent
+            val bubble = Modifier
+                .widthIn(max = bubbleWidth())
+                .background(bg, if (mine) PickleTheme.shapes.bubbleMine else PickleTheme.shapes.bubbleAgent)
+                .padding(horizontal = PickleTheme.spacing.lg, vertical = PickleTheme.spacing.md)
+                .reportAnswer(item.text.orEmpty(), own = mine || item.external)
+            if (files.isNotEmpty()) AttachmentBubble(files)
+            if (!item.text.isNullOrBlank()) {
+                if (mine || item.external) Text(item.text.orEmpty(), modifier = bubble, style = MaterialTheme.typography.bodyMedium, color = fg)
+                else MarkdownText(item.text.orEmpty(), color = fg, modifier = bubble)
+            }
+            extras(item)
+            if (item.pending) Text(stringResource(Res.string.chat_pending), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (item.attachmentsMissing) Text(stringResource(Res.string.attach_missing), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.error)
+            else if (item.failed) {
+                Text(
+                    stringResource(Res.string.chat_failed),
+                    modifier = Modifier.heightIn(min = PickleTheme.sizes.touchTarget).clickable(role = Role.Button) { item.clientId?.let(onRetry) },
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
         }
     }
 }

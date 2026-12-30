@@ -1,8 +1,9 @@
+import type { ReplyQuote } from './remaining.js';
 import type { CallEndReason, CallStatus, PhoneCallStatus } from './calls.js';
 import { validateEventSchema } from './schemas.js';
 
 export const SERVER_EVENT_TYPES = [
-  'hello', 'message.created', 'message.ack', 'status.changed', 'pickle.ready', 'card.created', 'card.patch', 'artifact.created', 'artifact.deleted', 'device.request', 'autonomy.changed', 'contacts.changed', 'peer.changed', 'connection.updated', 'connection.failed', 'schedule.updated', 'memory.updated', 'call.changed', 'phone.changed', 'phone.line', 'pc.status', 'push', 'transfer.changed',
+  'hello', 'message.created', 'message.ack', 'status.changed', 'pickle.ready', 'card.created', 'card.patch', 'artifact.created', 'artifact.deleted', 'device.request', 'autonomy.changed', 'contacts.changed', 'peer.changed', 'connection.updated', 'connection.failed', 'schedule.updated', 'memory.updated', 'call.changed', 'phone.changed', 'phone.line', 'pc.status', 'push', 'transfer.changed', 'messages.rewound',
 ] as const;
 export const CLIENT_EVENT_TYPES = ['message.send', 'choice.select', 'permission.answer'] as const;
 
@@ -17,6 +18,8 @@ export interface WireMessage {
   kind: 'text' | 'card' | 'file' | 'choice';
   body: Record<string, unknown>;
   createdAt: string;
+  /** 답장한 말(명세 18 §5). */
+  replyTo?: ReplyQuote;
 }
 
 export interface WireArtifact {
@@ -56,6 +59,8 @@ export type ServerEvent =
   | Envelope<'artifact.deleted', { artifactId: string }>
   | Envelope<'device.request', { requestId: string; deviceId: string; kind: string; params: Record<string, unknown> }>
   | Envelope<'autonomy.changed', { autonomy: AutonomyLevel }>
+  /** `fromSeq` 부터 뒤의 기본 채팅 말풍선이 안 보인다(명세 18 §5). */
+  | Envelope<'messages.rewound', { fromSeq: number }>
   // 앱은 받으면 다시 조회한다(명세 05 §11).
   | Envelope<'contacts.changed', Record<string, never>>
   | Envelope<'peer.changed', { errandId: string }>
@@ -79,7 +84,7 @@ export type ClientEvent =
   | {
       type: 'message.send';
       /** `attachments` 가 있으면 `text` 는 빈 글이어도 된다. `dictated` 는 받아쓴 구간(UTF-16 위치, `end` 는 다음 자리). */
-      payload: { clientId: string; text: string; attachments?: string[]; dictated?: Array<{ start: number; end: number }> };
+      payload: { clientId: string; text: string; attachments?: string[]; dictated?: Array<{ start: number; end: number }>; replyTo?: string };
     }
   | { type: 'choice.select'; payload: { messageId: string; choiceId: string } }
   | { type: 'permission.answer'; payload: { requestId: string; optionId: string } };

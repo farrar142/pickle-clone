@@ -158,8 +158,8 @@ class PickleApi(
         }
     }
 
-    internal suspend fun getBytes(path: String, accessToken: String): ApiResult<ByteArray> = http.apiRequest({
-        url(endpoint(path))
+    internal suspend fun getBytes(path: String, accessToken: String, query: Map<String, String> = emptyMap()): ApiResult<ByteArray> = http.apiRequest({
+        url(endpoint(path, query = query))
         bearer(accessToken)
     }) { res ->
         if (res.status.isSuccess()) {

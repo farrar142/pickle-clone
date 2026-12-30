@@ -1,6 +1,6 @@
 /** 생각: 그 사이 온 사용자의 말을 받고 모델을 한 번 부른다. */
-import { eq } from 'drizzle-orm';
-import { messages, neverItems, pickles, tasks, users } from '@pickle/db';
+import { eq, and } from 'drizzle-orm';
+import { messages, neverItems, pickles, tasks, users, notRewound } from '@pickle/db';
 import { ATTACHMENT_GUIDE, buildSystemPrompt, computerToolSet, declineToolSet, hitsNever, pcToolSet, permissionToolSet, screenToolSet, takeoverToolSet, noResultAnswer, onlyNowSentence, usePcToolSet, vaultToolSet, withoutInternalMarks } from '@pickle/agent';
 import { lastSaid, waitNonePending } from '@pickle/events';
 import { sealTask, takeInterrupt } from '@pickle/core/task/interrupt.js';
@@ -21,7 +21,7 @@ import type { State } from './state.js';
 /** 작업을 맡긴 말. 그 뒤에 온 다른 말은 이 작업의 답 언어를 바꾸지 않는다. 말에서 온 작업이 아니면 null. */
 async function askedWith({ db, task }: Desk): Promise<string | null> {
   if (!task.messageId) return null;
-  const [m] = await db.select({ body: messages.body }).from(messages).where(eq(messages.id, task.messageId));
+  const [m] = await db.select({ body: messages.body }).from(messages).where(and(eq(messages.id, task.messageId), notRewound));
   return (m?.body as { text?: string } | undefined)?.text || null;
 }
 

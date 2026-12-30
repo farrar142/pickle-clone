@@ -73,6 +73,7 @@ async function flushBundles(deps: FeatureDeps): Promise<void> {
         .orderBy(asc(automationEvents.createdAt), asc(automationEvents.id));
       if (rows.length === 0) return null;
       const day = localDay(rows[0]!.at, user.timezone);
+      // rewound-ok: 이미 보냈는지 찾는다
       const [sent] = await tx.select({ id: messages.id }).from(messages).where(and(eq(messages.userId, userId), like(messages.clientId, `automation-bundle:${day}:%`))).limit(1);
       const lines = rows.slice(0, BUNDLE_LINES).map((r) => r.summary ?? `「${r.title}」`);
       const external = rows.some((r) => (r.trigger as AutomationTrigger).type !== 'cycle');
