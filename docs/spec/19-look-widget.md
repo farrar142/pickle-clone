@@ -207,6 +207,7 @@ flowchart TD
   D --> OK
   O --> OK
   T --> OK
+  OK --> A[같은 카드: 묻지 않고 쓸 도구<br/>허락 / 매번 묻기]
 ```
 
 ### 주소를 받는 조건
@@ -221,8 +222,8 @@ flowchart TD
 
 ### 접속 검사
 
-- 내 서버의 모든 요청(MCP, 메타데이터, 등록, 토큰, 기기 승인, 갱신, 철회)은 `guardedFetch` 다. `MCP_ALLOW_HOSTS` 는 적용하지 않고 `MCP_USER_ALLOW_HOSTS`(기본 빈 값, 운영 compose 고정, 스텁만 `dev-mcp`)만 적용한다. 운영자가 연 내부 호스트를 사용자가 부르지 못하게 한다.
-- 브라우저로 여는 주소(승인 주소, `verification_uri`)는 https 여야 한다(예외는 같은 값).
+- 내 서버의 모든 요청(MCP, 메타데이터, 등록, 토큰, 기기 승인, 갱신, 철회)은 `guardedFetch` 다. `MCP_ALLOW_HOSTS` 는 적용하지 않고 `MCP_USER_ALLOW_HOSTS` 만 적용한다. 운영자가 연 내부 호스트를 사용자가 부르지 못하게 한다. 기본 빈 값이고 운영 compose 는 빈 값으로 고정한다. 스텁과 `docker-compose.staging.yml`(api·worker)의 기본값은 가짜 서버의 컨테이너 이름 `dev-mcp` 다.
+- 브라우저로 여는 주소(승인 주소, `verification_uri`)는 https 여야 한다. MCP 서버의 호스트가 `MCP_USER_ALLOW_HOSTS` 에 있으면 http 도 받는다(가짜 서버의 브라우저 주소는 컨테이너 이름이 아니다).
 
 ### 인증
 
@@ -239,13 +240,20 @@ flowchart TD
 - 연결은 지금처럼 금고 키와 접근 켜짐이 필요하다.
 - 실패 코드: `mcp_address_blocked`, `mcp_unreachable`, `mcp_not_mcp`, `mcp_auth_unsupported`, `mcp_user_limit`, 기존 `mcp_connect_failed`·`mcp_token_rejected`. 화면은 코드마다 까닭 한 줄을 보인다.
 
-### 도구와 `readOnlyHint`
+### 도구와 읽기 허락
 
-- 내 서버의 도구는 `readOnlyHint` 를 믿지 않고 **모두 쓰기로 본다**: 부를 때마다 작업에서 카드, 「항상 허용」 없음. 힌트를 거짓으로 달아 카드 없이 부르거나 데이터를 내보내는 길을 막는다. 운영자 서버는 지금 그대로다.
+- 연결되면 같은 카드에 「묻지 않고 쓸 도구」의 개수와 이름을 보이고 「허락」·「매번 묻기」를 둔다. 후보는 서버가 `readOnlyHint: true` 이고 `destructiveHint` 가 참이 아니라고 한 도구다(`isRead`). 후보가 없으면 보이지 않는다.
+- 허락하기 전과 「매번 묻기」는 모두 카드다. 허락은 사용자가 화면에서만 한다. 모델 도구는 없다.
+- 허락은 도구 이름과 정의 해시(`toolHash`)로 저장한다. 읽기로 치는 것은 후보이고 저장한 해시가 지금 정의와 같은 도구뿐이다. 나머지는 쓰기라 매번 카드고 「항상 허용」은 없다.
+- 허락된 읽기도 부르기 전에 `callMcp` 에 해시를 넘겨 서버의 지금 정의와 대조한다. 다르면 부르지 않고 도구 목록을 갱신한다. 바뀐 도구와 새 도구는 다시 허락할 때까지 카드를 거친다.
+- 바깥 글을 읽은 차례의 `openWorldHint`·URL 인자 규칙(`needsCard`)은 허락된 읽기에도 그대로 건다.
+- 「연결된 앱」의 그 서버 줄에 「묻지 않고 쓸 도구 N개」 스위치를 둔다. 끄면 허락을 지운다. 켜면 이름을 보이고 확인받는다. 바뀌거나 새로 생긴 후보가 있으면 「다시 허락」을 보인다.
+- 다시 연결해도 허락은 남는다(해시가 같은 도구만). 끊으면 지운다.
+- 운영자 서버는 지금 그대로다.
 - 결과와 도구 설명은 바깥 글이다. 안내문에는 이름과 연결 상태만 싣는다.
 - 40개 한도는 운영자 서버를 먼저, 내 서버는 연결한 순서로 채운다.
-- 통화·부탁 작업에는 주지 않고, 자동화가 시작한 일에도 주지 않는다(쓰기이므로).
-- 작업 큐가 없는 서버(작업 컴퓨터 끔)는 내 서버 도구를 쓸 수 없으므로 이 기능을 끈 것으로 본다.
+- 통화·부탁 작업에는 주지 않는다. 자동화에서 시작한 일은 18번과 같이 읽기만 쓰고, 내 서버는 허락된 읽기만이다.
+- 작업 큐가 없는 서버(작업 컴퓨터 끔)는 카드가 필요한 도구를 쓸 수 없으므로 이 기능을 끈 것으로 본다.
 
 ### 저장, 끊기, 환경값
 
@@ -253,7 +261,7 @@ flowchart TD
 
 | 표 | 내용 |
 |---|---|
-| `mcp_user_servers` | `id`(PK), `user_id`(cascade), `name`, `url`, `auth`, `created_at`. `unique(user_id, url)` |
+| `mcp_user_servers` | `id`(PK), `user_id`(cascade), `name`, `url`, `auth`, `allowed jsonb`(도구 이름 → 해시, 기본 빈 값), `created_at`. `unique(user_id, url)` |
 | `mcp_device_flows` | 사용자, 서버, 카드, `device_code`, `user_code`, 승인 주소, 간격, 만료, OAuth 값 |
 | `pending_actions` | kind 검사에 `mcp_add` |
 
@@ -270,8 +278,9 @@ flowchart TD
 | API·프로토콜 | 내용 |
 |---|---|
 | `GET /v1/features` | `mcpUserServers` |
-| `GET /v1/mcp/servers` | 운영자 목록 + 내 서버(`user: true`, `host`) |
+| `GET /v1/mcp/servers` | 운영자 목록 + 내 서버(`user: true`, `host`, `readTools: [{ name, title, hash, allowed }]`) |
 | `POST /v1/mcp/user-servers` `{ actionId, appChallenge?, token? }` | `connected` / `oauth`(URL) / `device`(코드, 승인 주소, 만료) / `token` 필요 |
+| `PUT /v1/mcp/user-servers/{id}/allowed` `{ tools: [{ name, hash }] }` | 지금 저장된 후보의 해시와 다르면 409. 빈 배열은 끄기 |
 | 이벤트 `mcp.changed` | 카드와 목록을 다시 받는다 |
 
 - 「연결된 앱」의 「연결 추가」에 검색을 둔다(Google·네이버·MCP 이름). 결과가 없으면 「{검색어} 연결 추가」를 보이고, 누르면 채팅으로 가서 「{검색어} 연결하고 싶어」를 보낸다(en·ja 는 앱 언어).
@@ -300,7 +309,7 @@ flowchart TD
 | 1 모습 | `PUT`·`/v1/me`·features, `agent/lookTools`, `core/base/settings`, 연락처 DTO, 편집 화면, `PickleProfile`, `ui/peer`, 스테이징 23 |
 | 2 안드로이드 위젯 | `app/widget`, 매니페스트, `res/*_widget*`, 고정 요청 |
 | 3 아이폰 위젯 | `iosApp`(타깃·권한·xcconfig), `ui/iosMain` 의 스냅샷, 문서 |
-| 4 MCP 직접 추가 | `core/mcp`, `routes/mcp.ts`, worker 폴링·삭제, `dev/devMcp.ts`(기기 승인·인증 없음)·`devLlmMcp.ts`, compose·환경값, `McpSection`·`Connections`·연결 카드, `screenTools` 라벨, 스테이징 24 |
+| 4 MCP 직접 추가 | `core/mcp`, `routes/mcp.ts`, worker 폴링·삭제, `dev/devMcp.ts`(기기 승인·인증 없음)·`devLlmMcp.ts`, compose(`docker-compose.staging.yml` 포함)·환경값, `McpSection`·`Connections`·연결 카드, `screenTools` 라벨, 스테이징 24 |
 
 문구는 티켓마다 자기 문자열 파일에 둔다. README·`docs/development.md`·`docs/own-app.md` 는 해당 티켓이 고친다.
 
@@ -314,13 +323,13 @@ flowchart TD
 | 1 | `PUT` 의 거절 값, 이벤트 둘, 차단·삭제 사용자의 `look` 없음, `quote` 불일치 거절, 저장 전 뒤로 가면 안 바뀜, US·JP 의 탭, 옛 서버에 줄 없음, 색 대비, 칸의 읽을 이름 |
 | 2 | Robolectric: 스냅샷 있음·없음의 `RemoteViews`(이름, 배경, 설명), 누르기의 도착지, `MainActivity` 에 extra 를 넣어도 통화 없음, 잠금 중에는 해제 뒤(시계를 당긴다), 고정 요청 지원·미지원 |
 | 3 | `iosSimulatorArm64Test`: 스냅샷 쓰기·지우기, 컨테이너 없음. CI `xcodebuild` 통과 |
-| 4 | 가짜 MCP 서버로: 사용자 말에 없는 주소·바깥 글의 주소 거절, 누르기 전 요청 0건, 내부 주소·`MCP_ALLOW_HOSTS` 만의 호스트 거절, 기기 승인(대기·`slow_down`·거절·만료·성공, 작업 함수를 직접 부르고 시계를 당긴다), 인증 없음·PKCE·토큰 고르기, `readOnlyHint` 참이어도 카드, 다른 사용자 404·도구 안 보임, 6번째 거절, `u-` 운영자 id 거절, 빈 목록 파일, `MCP_USER_SERVERS=0`, 끊기·계정 삭제 뒤 행 없음, 토큰·`device_code` 가 로그에 없음 |
+| 4 | 가짜 MCP 서버로: 사용자 말에 없는 주소·바깥 글의 주소 거절, 누르기 전 요청 0건, 내부 주소·`MCP_ALLOW_HOSTS` 만의 호스트 거절, 기기 승인(대기·`slow_down`·거절·만료·성공, 작업 함수를 직접 부르고 시계를 당긴다), 인증 없음·PKCE·토큰 고르기, 허락 전에는 읽기도 카드, 허락 뒤 읽기는 카드 없음·쓰기는 카드, 정의가 바뀌거나 새로 생긴 도구는 카드, 바깥 글 뒤 URL 인자 읽기는 카드, 스위치를 끄면 카드, 자동화는 허락된 읽기만, 다른 사용자 404·도구 안 보임, 6번째 거절, `u-` 운영자 id 거절, 빈 목록 파일, `MCP_USER_SERVERS=0`, 끊기·계정 삭제 뒤 행 없음, 토큰·`device_code` 가 로그에 없음 |
 
 ### 스테이징 확인
 
 `scripts/staging/check.mjs` 23(`look.mjs`): `PUT` → `/v1/me` 와 다른 기기 세션의 `pickle.look`, 상대의 연락처 목록에 `look`, 「모습 파란 동그라미로 바꿔 줘」 → `plain`·`blue`, `null` 로 되돌림. 위젯은 스테이징 항목이 없다.
 
-24(`mcpUser.mjs`): 가짜 MCP 주소를 말함 → `mcp_add` 카드 → 「연결」 → 기기 승인 코드 → 승인 → `connected`, 읽기 도구 부탁에 카드, 다른 사용자 목록에 없음, 끊기. 스테이징의 `MCP_USER_ALLOW_HOSTS` 에 가짜 서버가 있어야 하고, 값 넣기는 사람이 한다.
+24(`mcpUser.mjs`): 가짜 MCP 주소(`http://dev-mcp:8095/mcp`)를 말함 → `mcp_add` 카드 → 「연결」 → 기기 승인 코드 → 스크립트가 승인 주소를 열어 승인(가짜 서버는 동의 화면이 없다) → `connected` → `PUT allowed` → 읽기 부탁에 카드 없음, 쓰기 부탁에 카드 → 빈 배열 뒤 읽기에 카드 → 다른 사용자 목록에 없음 → 끊기. `MCP_USER_ALLOW_HOSTS` 는 staging compose 기본값이라 손댈 것이 없다.
 
 ### 사람 손이 필요한 확인
 
@@ -335,4 +344,4 @@ flowchart TD
 - 사진을 올려 피클 그림으로 쓰기
 - 잠금 화면 위젯, Live Activity, 런처 아이콘 바꾸기
 - 위젯에 내용·일정·알림 수 싣기
-- 로컬(stdio) MCP 서버, 주소를 적는 전용 메뉴, 운영자 등록 값(`clientId`)을 사용자가 적기, 내 서버의 「읽기는 묻지 않기」
+- 로컬(stdio) MCP 서버, 주소를 적는 전용 메뉴, 운영자 등록 값(`clientId`)을 사용자가 적기, 읽기 허락을 도구마다 고르기
