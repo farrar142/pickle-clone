@@ -85,6 +85,7 @@ const kinds: Array<[string, Call]> = [
   ['실제 전화의 거절 판정', (router) => agent.classifyPhoneRefusal(router, ['다시 전화하지 마세요'])],
   ['상대가 끊은 통화의 판정', (router) => agent.classifyPhoneEnding(router, { kind: 'book', purpose: '예약', lines: [{ n: 1, speaker: 'other', text: '그날은 어려워요' }] }, AbortSignal.timeout(5_000))],
   ['실제 전화의 연락 부탁 판정', (router) => agent.classifyPhoneContact(router, { lines: [{ n: 1, speaker: 'other', text: '연락처 하나만요' }] })],
+  ['실제 전화의 같은 물음 판정', (router) => agent.classifyPhoneSameQuestion(router, { answered: ['주차되나요?'], question: '차 댈 수 있나요?' })],
   ['나가는 말 검사', (router) => agent.checkOutbound(router, { text: '안녕하세요', never: [], note: '', owner: [] })],
 ];
 
@@ -124,7 +125,7 @@ describe('모델 다리의 요청 해석기', () => {
       'packages/agent/src/peer.ts': 1,
       'packages/agent/src/phone.ts': 5,
       'packages/agent/src/reader.ts': 1,
-      'packages/agent/src/realPhoneTalk.ts': 4,
+      'packages/agent/src/realPhoneTalk.ts': 5,
       'packages/agent/src/turn.ts': 1,
     });
   });
