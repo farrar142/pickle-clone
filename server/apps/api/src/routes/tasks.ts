@@ -3,9 +3,10 @@ import { and, asc, desc, eq, inArray, isNotNull, isNull, ne, or, sql, type SQL }
 import type { AnyPgColumn } from 'drizzle-orm/pg-core';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { artifacts, automations, cards, contacts, messages, pendingActions, peerErrands, phoneCalls, schedules, scheduleRuns, tasks, taskSteps, notRewound } from '@pickle/db';
-import { ACTIVE_STATUSES, interruptTask, peerNameOf } from '@pickle/events';
+import { ACTIVE_STATUSES, interruptTask, peerNameOf, taskOutcome, type TaskCardState } from '@pickle/events';
 import { phoneResultLabel, type HistoryItem, type HistoryPage, type TaskDetail, type TaskViewStatus } from '@pickle/protocol';
 import type { AppContext } from '../app.js';
+import { unpaidPurchase } from '@pickle/core/purchase/purchase.js';
 import { requireAuth } from '../auth.js';
 import { ApiError, sendError } from '../http.js';
 
@@ -13,19 +14,16 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export const HISTORY_PAGE = 30;
 const UNTITLED = '작업';
 const CANCEL_TEXT = '그만두기';
+const NOT_PAID_LABEL = '결제하지 않았어요';
 
 const notFound = () => new ApiError(404, 'not_found', '찾을 수 없어요.');
 
 type Task = typeof tasks.$inferSelect;
 
-function viewStatus(t: Pick<Task, 'status' | 'errorCode' | 'cancelRequestedAt' | 'cancelledAt'>): TaskViewStatus {
-  if (t.cancelledAt) return 'cancelled';
-  // 끝났지만 까닭이 적힌 것은 하지 못했거나 일부만 한 것이다.
-  if (t.status === 'succeeded') return t.errorCode ? 'failed' : 'done';
-  if (t.status === 'failed') return 'failed';
-  if (t.cancelRequestedAt) return 'cancelling';
-  if (t.status === 'running') return 'running';
-  return t.status === 'awaiting_permission' ? 'waiting' : 'queued';
+/** 「한 일」의 상태. 그만두라는 답으로 끝난 일은 취소와 같게 보인다(옛 앱이 아는 값이다). */
+function viewStatus(t: Task, card: { declined?: boolean } | null | undefined): TaskViewStatus {
+  const outcome = taskOutcome(t, card);
+  return outcome === 'declined' ? 'cancelled' : outcome;
 }
 
 /** 쪽을 넘기는 자리: 때(ms)와 id. */
@@ -92,6 +90,16 @@ export function registerTaskRoutes(app: FastifyInstance, ctx: AppContext): void 
     return rows.length > 0;
   }
 
+  /** 그만두라는 답으로 끝난 작업들. */
+  async function declinedOf(taskIds: string[]): Promise<Set<string>> {
+    if (taskIds.length === 0) return new Set();
+    const rows = await db
+      .select({ taskId: cards.taskId })
+      .from(cards)
+      .where(and(inArray(cards.taskId, taskIds), isNull(cards.requestId), sql`${cards.state}->>'declined' = 'true'`));
+    return new Set(rows.map((r) => r.taskId!));
+  }
+
   route('GET', '/v1/tasks/:id', async (_req, _reply, userId, id): Promise<TaskDetail> => {
     const task = await own(userId, id);
     // 단계의 입력값과 화면은 싣지 않는다.
@@ -108,7 +116,9 @@ export function registerTaskRoutes(app: FastifyInstance, ctx: AppContext): void 
       // 사용자가 올린 첨부(`message_id`)는 만든 파일이 아니다.
       .where(and(eq(artifacts.userId, userId), eq(artifacts.taskId, task.id), isNull(artifacts.messageId), isNull(artifacts.deletedAt)))
       .orderBy(asc(artifacts.createdAt));
-    const status = viewStatus(task);
+    const status = viewStatus(task, { declined: (await declinedOf([task.id])).has(task.id) });
+    // 결제를 그만둔 일은 결제하지 않았다는 줄을 남긴다. 결제가 나갔을 수 있으면 적지 않는다.
+    const unpaid = status === 'cancelled' && (await unpaidPurchase(db, task.id));
     const reason = (failed?.body as { text?: unknown } | undefined)?.text;
     return {
       id: task.id,
@@ -117,7 +127,7 @@ export function registerTaskRoutes(app: FastifyInstance, ctx: AppContext): void 
       createdAt: task.queuedAt.toISOString(),
       finishedAt: task.finishedAt?.toISOString() ?? null,
       origin: await originOf(task),
-      steps: steps.map((s) => ({ label: s.label, at: s.at?.toISOString() ?? null })),
+      steps: [...steps.map((s) => ({ label: s.label, at: s.at?.toISOString() ?? null })), ...(unpaid ? [{ label: NOT_PAID_LABEL, at: task.finishedAt?.toISOString() ?? null }] : [])],
       resultCardId: card?.id ?? null,
       files,
       reason: typeof reason === 'string' ? reason : task.status === 'succeeded' && task.errorCode ? (task.errorCode === 'partial' ? '일부만 끝냈어요' : '하지 못했어요') : null,
@@ -131,7 +141,7 @@ export function registerTaskRoutes(app: FastifyInstance, ctx: AppContext): void 
     if (task.cancelRequestedAt) return reply.status(204).send();
     const deps = { db, redis, computerQueue, log: (event: string, c: Record<string, unknown>, e: unknown) => app.log.error({ ...c, err: e }, event) };
     const reached = await interruptTask(deps, { userId, taskId: id, kind: 'cancel', text: CANCEL_TEXT });
-    if (!reached && !(await own(userId, id)).cancelRequestedAt) throw new ApiError(409, 'task_ending', '이미 끝나는 중이라 취소하지 못했어요.');
+    if (!reached && !(await own(userId, id)).cancelRequestedAt) throw new ApiError(409, 'task_ending', '이미 끝나서 취소하지 못했어요.');
     return reply.status(204).send();
   });
 
@@ -146,6 +156,7 @@ export function registerTaskRoutes(app: FastifyInstance, ctx: AppContext): void 
       .where(and(eq(tasks.userId, userId), older(taskAt, tasks.id)))
       .orderBy(desc(taskAt), desc(tasks.id))
       .limit(HISTORY_PAGE + 1);
+    const declined = await declinedOf(made.map((t) => t.id));
     const phoneAt = sql<Date>`date_trunc('milliseconds', coalesce(${phoneCalls.calledAt}, ${phoneCalls.createdAt}))`;
     const called = !phones ? [] : await db
       .select()
@@ -155,7 +166,7 @@ export function registerTaskRoutes(app: FastifyInstance, ctx: AppContext): void 
       .orderBy(desc(phoneAt), desc(phoneCalls.id))
       .limit(HISTORY_PAGE + 1);
     const all: HistoryItem[] = [
-      ...made.map((t): HistoryItem => ({ kind: 'task', id: t.id, title: t.title ?? UNTITLED, status: viewStatus(t), at: t.queuedAt.toISOString() })),
+      ...made.map((t): HistoryItem => ({ kind: 'task', id: t.id, title: t.title ?? UNTITLED, status: viewStatus(t, { declined: declined.has(t.id) }), at: t.queuedAt.toISOString() })),
       ...called.map((p): HistoryItem => ({ kind: 'phone', id: p.id, title: p.title ?? p.label, status: p.status, resultLabel: phoneResultLabel({ kind: p.kind, status: p.status, result: p.result, answered: !!p.answeredAt }), at: (p.calledAt ?? p.createdAt).toISOString() })),
     ].sort((a, b) => b.at.localeCompare(a.at) || b.id.localeCompare(a.id));
     const items = all.slice(0, HISTORY_PAGE);

@@ -63,7 +63,7 @@ describe('작업 API', () => {
     const sealed = await made(me.id, 'running', { interrupt: { kind: 'sealed' } });
     for (const t of [done, sealed]) {
       const res = await me.call('POST', `/v1/tasks/${t.id}/cancel`);
-      expect([res.statusCode, res.json().error.message]).toEqual([409, '이미 끝나는 중이라 취소하지 못했어요.']);
+      expect([res.statusCode, res.json().error.message]).toEqual([409, '이미 끝나서 취소하지 못했어요.']);
     }
     const stopped = await made(me.id, 'running', { interrupt: { kind: 'cancel', texts: [] } });
     await transitionTask(h.t.db, stopped.id, 'succeeded', { finishedAt: new Date() });
@@ -71,6 +71,24 @@ describe('작업 API', () => {
     const queued = await made(me.id, 'queued');
     await h.t.db.transaction((tx) => cutGrants(tx, me.id, new Date()));
     expect((await me.detail(queued.id)).status).toBe('cancelling');
+  });
+
+  it('그만두라는 답으로 끝난 일은 「한 일」에서 취소로 보이고, 결제를 그만뒀으면 결제하지 않았다는 줄이 남는다', async () => {
+    const me = await user();
+    const declinedTask = async (vaultForm: string | null, over: Partial<typeof permissionRequests.$inferInsert> = {}) => {
+      const t = await made(me.id, 'succeeded', { finishedAt: new Date() });
+      await h.t.db.insert(cards).values({ userId: me.id, taskId: t.id, bundleRef: TASK_CARD_REF, state: { declined: true } });
+      if (vaultForm) await h.t.db.insert(permissionRequests).values({ userId: me.id, taskId: t.id, callId: 'c', emoji: '🔐', title: '확인', rows: [], options: [], status: 'answered', kind: 'vault', vault: { form: vaultForm, site: 'pay.example', label: null, once: false, result: 'dismissed' }, holdUntil: new Date(), ...over });
+      return t;
+    };
+    const card = await declinedTask('card_site');
+    const login = await declinedTask('login');
+    const pressed = await declinedTask('card_site', { spentAt: new Date() });
+    const lines = async (id: string) => (await me.detail(id)).steps.map((s) => s.label);
+    for (const t of [card, login, pressed]) expect((await me.detail(t.id)).status).toBe('cancelled');
+    expect(await lines(card.id)).toEqual(['결제하지 않았어요']);
+    expect([await lines(login.id), await lines(pressed.id)]).toEqual([[], []]);
+    expect((await me.history()).items.map((i) => i.status)).toEqual(['cancelled', 'cancelled', 'cancelled']);
   });
 
   it('남의 작업은 상세·취소·한 일 어디에도 없다', async () => {
