@@ -377,7 +377,12 @@ export async function automations({ client: signIn, api, shop, signal, prefix, p
   const outside = async () => connected(await client('auto-mail'), { api, signal, account: `${prefix}-auto@example.com`, run });
   const watching = async () => web(await client('auto-web'), { shop, signal, run });
   const computer = async () => signedIn(await client('auto-computer'), { shop, signal, password, run });
-  const results = await Promise.allSettled([own(), outside(), watching(), computer()]);
+  // 갈래는 함께 돌아 항목의 시간은 가장 느린 갈래의 것이다. 어느 갈래인지 남긴다.
+  const started = Date.now();
+  const spent = [];
+  const timed = (name, work) => work().finally(() => spent.push(`${name} ${((Date.now() - started) / 1000).toFixed(0)}초`));
+  const results = await Promise.allSettled([timed('주기', own), timed('메일·일정', outside), timed('웹', watching), timed('로그인 웹', computer)]);
   const failed = results.filter((r) => r.status === 'rejected');
-  check(failed.length === 0, failed.map((r) => r.reason.message).join(' / '));
+  check(failed.length === 0, `${failed.map((r) => r.reason.message).join(' / ')} (${spent.join(' · ')})`);
+  return { note: spent.join(' · ') };
 }
