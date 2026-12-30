@@ -123,6 +123,7 @@ export class PcRuntime {
   private readonly screens = new Map<string, JournalEntry>();
   /** PC 앞의 사용자가 멈춘 일. */
   private readonly halted = new Set<string>();
+  private readonly haltListeners = new Set<(taskId: string) => void>();
   private readonly running = new Map<string, { fingerprint: string; callId: string; abort: AbortController; result: Promise<PcResult> }>();
 
   constructor(private readonly options: PcRuntimeOptions) {
@@ -189,9 +190,23 @@ export class PcRuntime {
   /** 도구 사이에 멈췄다: 그 일의 남은 요청도 하지 않는다. */
   halt(taskId: string): void {
     this.halted.add(taskId);
+    for (const listener of this.haltListeners) listener(taskId);
   }
 
-  /** 확장 팝업의 「지금 멈추기」. */
+  /** 멈춘 일을 듣는다. 듣기 시작하면 이미 멈춘 것부터 알린다. */
+  onHalted(listener: (taskId: string) => void): () => void {
+    for (const taskId of this.halted) listener(taskId);
+    this.haltListeners.add(listener);
+    return () => void this.haltListeners.delete(listener);
+  }
+
+  /** 확장 팝업의 「지금 멈추기」: 도는 요청을 끊고 그 일도 멈춘다. */
+  stopAll(): void {
+    for (const key of this.running.keys()) this.halt(key.slice(0, key.lastIndexOf(':')));
+    this.cancelAll();
+  }
+
+  /** 도는 요청만 끊는다(등록을 놓을 때). */
   cancelAll(): void {
     for (const r of this.running.values()) r.abort.abort();
   }

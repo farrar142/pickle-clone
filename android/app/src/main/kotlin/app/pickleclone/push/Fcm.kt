@@ -19,10 +19,16 @@ object Fcm {
             FirebaseMessaging.getInstance().getToken().addOnCompleteListener { cont.resume(if (it.isSuccessful) it.result else null) }
         }
     }
+
+    fun deleteToken(context: Context) {
+        if (enabled(context)) FirebaseMessaging.getInstance().deleteToken()
+    }
 }
 
 class PickleMessagingService : FirebaseMessagingService() {
     override fun onMessageReceived(message: RemoteMessage) {
+        // 로그인하지 않은 기기에 온 푸시는 버린다.
+        if ((application as PickleApp).sessions.current() == null) return
         PushNotifier(this).handle(message.data)
     }
 

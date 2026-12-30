@@ -703,6 +703,7 @@
     <string name="email_code">확인 코드</string>
     <string name="email_codes_title">복구 코드를 저장해 주세요</string>
     <string name="email_codes_warning">지금 한 번만 보여요. 메일을 못 받을 때 써요.</string>
+    <string name="email_key_taken">다른 기기에 보낸 보관함 키는 거둘 수 없어요. 잘못 보냈으면 새 키를 만들고, 저장했던 비밀번호를 사이트에서 바꿔 주세요.</string>
     <string name="email_saved">저장했어요</string>
     <string name="email_new_password">새 비밀번호</string>
     <string name="login_ways_failed">서버에서 로그인 방법을 읽지 못했어요</string>

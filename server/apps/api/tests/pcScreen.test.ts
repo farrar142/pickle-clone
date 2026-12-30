@@ -155,6 +155,13 @@ describe('화면 조작 API', () => {
     const [running] = await h.t.db.insert(tasks).values({ userId: u.userId, title: '답장', status: 'running', pcTask: true, pcId: u.pcId }).returning({ id: tasks.id });
     signals[0]!('screen_stopped', running!.id);
     await expect.poll(async () => (await h.t.db.select().from(tasks).where(eq(tasks.id, running!.id)))[0]!.interrupt).toMatchObject({ kind: 'cancel' });
+
+    // 도구 사이에 PC 에서 멈춘 일은 허락 카드가 열려 있어도 끝난다.
+    const asking = await waiting('locked');
+    await h.t.db.update(permissionRequests).set({ pc: { type: 'approve', request: {} } as never }).where(eq(permissionRequests.id, asking.requestId));
+    u.pc.runtime!.halt(asking.taskId);
+    await expect.poll(async () => (await answered(asking.requestId)).status).toBe('answered');
+    await expect.poll(async () => (await h.t.db.select().from(tasks).where(eq(tasks.id, asking.taskId)))[0]!.status).toBe('succeeded');
     await u.pc.disconnect();
   });
 });
