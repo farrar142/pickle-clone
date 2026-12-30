@@ -1,0 +1,22 @@
+{
+  "description": "로그인 카드가 이름과 색을 붙이는 서비스. host 는 저장 사이트 규칙(소문자, 앞의 www. 제거)으로 다듬은 로그인 호스트와 완전히 같을 때만 쓴다. 사용자가 글을 올릴 수 있는 호스트는 넣지 않는다. color 는 흰 글자와 4.5:1 이상.",
+  "services": [
+    { "host": "accounts.google.com", "name": "Google", "color": "#1A5FC4" },
+    { "host": "appleid.apple.com", "name": "Apple", "color": "#333333" },
+    { "host": "idmsa.apple.com", "name": "Apple", "color": "#333333" },
+    { "host": "login.microsoftonline.com", "name": "Microsoft", "color": "#0B5CAD" },
+    { "host": "login.live.com", "name": "Microsoft", "color": "#0B5CAD" },
+    { "host": "nid.naver.com", "name": "NAVER", "color": "#00702E" },
+    { "host": "accounts.kakao.com", "name": "Kakao", "color": "#6B4E00" },
+    { "host": "access.line.me", "name": "LINE", "color": "#046A38" },
+    { "host": "login.yahoo.com", "name": "Yahoo", "color": "#5F01D1" },
+    { "host": "login.yahoo.co.jp", "name": "Yahoo! JAPAN", "color": "#B00020" },
+    { "host": "id.atlassian.com", "name": "Atlassian", "color": "#0747A6" },
+    { "host": "signin.aws.amazon.com", "name": "AWS", "color": "#8A4B00" },
+    { "host": "accounts.spotify.com", "name": "Spotify", "color": "#0F6E33" },
+    { "host": "login.coupang.com", "name": "Coupang", "color": "#9B1C1C" },
+    { "host": "auth.openai.com", "name": "OpenAI", "color": "#0D5C4A" },
+    { "host": "accounts.nintendo.com", "name": "Nintendo", "color": "#B3000F" },
+    { "host": "login.salesforce.com", "name": "Salesforce", "color": "#005A8C" }
+  ]
+}

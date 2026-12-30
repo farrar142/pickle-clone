@@ -41,8 +41,8 @@ import app.pickleclone.ui.resources.vault_new_key_done
 import app.pickleclone.ui.resources.vault_new_key_warning
 import app.pickleclone.ui.resources.vault_not_applied
 import app.pickleclone.ui.resources.vault_protect
-import app.pickleclone.ui.resources.vault_protect_card
-import app.pickleclone.ui.resources.vault_protect_secret
+import app.pickleclone.ui.resources.vault_setup_card
+import app.pickleclone.ui.resources.vault_setup_secret
 import app.pickleclone.ui.resources.vault_receive
 import app.pickleclone.vault.KeyState
 import app.pickleclone.vault.SetupSubject
@@ -181,8 +181,8 @@ fun KeySetupContent(
                 Headline(
                     when (subject) {
                         SetupSubject.LOGIN -> Res.string.vault_protect
-                        SetupSubject.CARD -> Res.string.vault_protect_card
-                        SetupSubject.SECRET -> Res.string.vault_protect_secret
+                        SetupSubject.CARD -> Res.string.vault_setup_card
+                        SetupSubject.SECRET -> Res.string.vault_setup_secret
                     },
                 )
             } else {
