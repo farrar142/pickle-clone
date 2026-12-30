@@ -20,6 +20,8 @@ export * from './reader.js';
 export * from './settings.js';
 export * from './now.js';
 export * from './internalMarks.js';
+export * from './toolTalk.js';
+export * from './memoryClaim.js';
 export * from './modelCall.js';
 export * from './vault.js';
 export * from './takeover.js';

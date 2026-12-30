@@ -2,8 +2,10 @@ import { and, eq, inArray, type SQL } from 'drizzle-orm';
 import type { Redis } from 'ioredis';
 import { nextOutsideSql, appendEvent, messages, type Db, type DbExecutor } from '@pickle/db';
 import { localizeDeep, type ReplyQuote, type WireMessage } from '@pickle/protocol';
-import { publishEnvelope, type Envelope } from './bus.js';
+import { publishEnvelope, toWireMessage, type Envelope } from './envelope.js';
 import { userLocale } from './locale.js';
+
+export { toWireMessage };
 
 type MessageRow = typeof messages.$inferSelect;
 
@@ -31,18 +33,6 @@ export async function replyQuotes(db: DbExecutor, userId: string, rows: Readonly
       return [[r.id, quote] as const];
     }),
   );
-}
-
-export function toWireMessage(row: MessageRow, replyTo?: ReplyQuote): WireMessage {
-  return {
-    ...(replyTo ? { replyTo } : {}),
-    id: row.id,
-    ...(row.seq != null ? { seq: row.seq } : {}),
-    role: row.role as WireMessage['role'],
-    kind: row.kind as WireMessage['kind'],
-    body: row.body as Record<string, unknown>,
-    createdAt: row.createdAt.toISOString(),
-  };
 }
 
 export interface NewMessage {

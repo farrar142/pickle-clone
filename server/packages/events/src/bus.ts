@@ -1,9 +1,11 @@
 import { Redis } from 'ioredis';
 import { appendEvent, type DbExecutor } from '@pickle/db';
 import type { ServerEventType } from '@pickle/protocol';
+import { eventChannel, type Envelope } from './envelope.js';
+import { refreshScheduleBubbles } from './scheduleBubble.js';
 
-/** 사용자 하나의 이벤트 채널. api 는 연결마다 이 채널을 구독한다. */
-export const eventChannel = (userId: string): string => `pickle:events:${userId}`;
+export { eventChannel, publishEnvelope, type Envelope } from './envelope.js';
+
 /** 허락 답이 확정됐음을 기다리는 job 에 알리는 채널. */
 export const permissionChannel = (taskId: string): string => `pickle:permission:${taskId}`;
 /** 같은 사용자의 다른 job 이 컴퓨터를 기다린다. 메시지는 보내는 job 의 작업 id 다. */
@@ -16,14 +18,6 @@ const statusKey = (userId: string): string => `pickle:status:${userId}`;
 /** 상태 줄이 어떤 이유로 안 지워져도 이 시간 뒤엔 사라진다. */
 /** worker 가 차례 도중 갱신한다. 죽으면 이 시간 뒤에 사라진다. */
 export const STATUS_TTL_SECONDS = 60;
-
-/** Redis 로 나가는 봉투. `id` 가 없으면 일시적인 이벤트(재생 대상 아님). */
-export interface Envelope {
-  id?: number;
-  type: string;
-  ts: string;
-  payload: unknown;
-}
 
 export function createRedis(url: string): Redis {
   return new Redis(url, { maxRetriesPerRequest: null });
@@ -45,12 +39,9 @@ export async function publishEvent(db: DbExecutor, redis: Redis, userId: string,
   const ev = await appendEvent(db, userId, type, payload);
   const env: Envelope = { id: ev.seq, type: ev.type, ts: ev.createdAt.toISOString(), payload: ev.payload };
   await redis.publish(eventChannel(userId), JSON.stringify(env));
+  // 예약이 바뀐 곳은 모두 이 알림을 낸다. 채팅의 예약 말풍선도 여기서 따라간다.
+  if (type === 'schedule.updated') await refreshScheduleBubbles(db, redis, userId, (payload as { scheduleId: string }).scheduleId);
   return env;
-}
-
-/** 이미 쓴 이벤트를 발행한다(트랜잭션 커밋 뒤에 부른다). */
-export async function publishEnvelope(redis: Redis, userId: string, env: Envelope): Promise<void> {
-  await redis.publish(eventChannel(userId), JSON.stringify(env));
 }
 
 /** `status.changed`: 번호 없이, DB 에 남기지 않고 보낸다. 현재 값은 `hello` 용으로 Redis 에 둔다. */

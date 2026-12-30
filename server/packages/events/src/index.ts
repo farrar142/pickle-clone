@@ -13,6 +13,7 @@ export * from './liveCut.js';
 export * from './peer/index.js';
 export * from './scheduleLimits.js';
 export * from './schedules.js';
+export { ruleText, shownOf, whenText } from './scheduleBubble.js';
 export * from './resetHold.js';
 export * from './automations.js';
 export * from './calls.js';

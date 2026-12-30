@@ -259,13 +259,16 @@ export async function sweepSchedules(deps: FeatureDeps): Promise<void> {
   await closeDroppedRuns(deps);
 }
 
+/** 알림 제목은 무엇을 알리는지다(앱 잠금이 켜져 있으면 앱이 가린다). 바깥 글의 영향을 받은 것은 알림에 넣지 않는다. */
+const reminderPushTitle = (s: { title: string; tainted: boolean }): string => (s.tainted ? '' : [...s.title.replace(/\s+/g, ' ').trim()].slice(0, 60).join('')) || REMINDER_TITLE;
+
 /** 모델 없는 알림: 적어 둔 글을 말풍선으로 보낸다. */
 async function runReminder(deps: FeatureDeps, runId: string): Promise<void> {
   const found = await startRun(deps, runId);
   if (!found) return;
   const { schedule } = found;
   try {
-    await notifySchedule(deps, { userId: schedule.userId, scheduleId: schedule.id, clientId: `schedule-run:${runId}`, text: schedule.instruction || schedule.title, pushTitle: REMINDER_TITLE, marks: schedule });
+    await notifySchedule(deps, { userId: schedule.userId, scheduleId: schedule.id, clientId: `schedule-run:${runId}`, text: schedule.instruction || schedule.title, pushTitle: reminderPushTitle(schedule), marks: schedule });
   } catch (e) {
     await finishRun(deps, runId, 'failed');
     throw e;

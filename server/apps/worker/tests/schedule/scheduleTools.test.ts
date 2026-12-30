@@ -1,7 +1,7 @@
 import { and, asc, eq, isNull } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { messages, schedules, users } from '@pickle/db';
-import { postMessage, removeSchedule } from '@pickle/events';
+import { postMessage, removeSchedule, updateSchedule } from '@pickle/events';
 import { loadConnectSettings } from '@pickle/protocol';
 import type { Features } from '@pickle/core/base/feature.js';
 import { instructionOf, scheduleToolsFeature } from '@pickle/core/schedule/tools.js';
@@ -66,7 +66,7 @@ describe('대화의 예약 도구', () => {
     await say(userId, { text: `매일 9시에 ${NEWS}` }, 'create_schedule', { quotes: [NEWS], rule: daily });
     const [s] = await mine(userId);
     expect(s).toMatchObject({ kind: 'task', madeBy: 'user', instruction: NEWS, title: NEWS });
-    expect(await bubbles(userId)).toEqual([{ text: `예약했어요: ${NEWS} · 매일 09:00 · 다음 12월 23일 (수) 09:00`, scheduleId: s!.id }]);
+    expect(await bubbles(userId)).toEqual([{ text: `예약했어요: ${NEWS} · 매일 09:00 · 다음 12월 23일 (수) 09:00`, scheduleId: s!.id, shown: expect.any(String) }]);
 
     // 같은 말을 다시 해도 하나다.
     await say(userId, { text: `매일 9시에 ${NEWS}` }, 'create_schedule', { quotes: [NEWS], rule: daily });
@@ -126,6 +126,30 @@ describe('대화의 예약 도구', () => {
     expect(await mine(userId)).toEqual([]);
   });
 
+  it('알려 달라는 말 하나로 remind_later 를 부르면 예약 안내로 답이 끝난다', async () => {
+    const userId = await newUser();
+    const before = scripted.seen.length;
+    await say(userId, { text: '1분 뒤에 물 마시라고 알려 줘' }, 'remind_later', { text: '물 마시기', quote: '물 마시라고 알려 줘', rule: { every: 'once', date: '2026-12-23', time: '08:01' } });
+    expect(scripted.seen.length - before).toBe(1);
+    expect(await bubbles(userId)).toHaveLength(1);
+  });
+
+  it('채팅의 예약 말풍선은 고치고 멈추고 지운 상태를 보이고, 시각을 고치면 옛 시각을 남기지 않는다', async () => {
+    const userId = await newUser();
+    await say(userId, { text: '매일 아침 8시에 서울 날씨 알려 줘' }, 'create_schedule', { quotes: ['매일 아침 8시에 서울 날씨 알려 줘'], rule: { every: 'daily', time: '08:00' } });
+    const [s] = await e.t.db.select().from(schedules).where(eq(schedules.userId, userId));
+    const bubble = async () => (await bubbles(userId))[0]!.text;
+    const mine = { userId, id: s!.id };
+    const changed = await updateSchedule(e.t.db, e.redis, { ...mine, rule: { every: 'daily', time: '07:30' } }, now);
+    expect(changed.instruction).not.toContain('8시');
+    expect(await bubble()).toContain('매일 07:30 · 다음');
+    expect(await bubble()).not.toContain('8시');
+    await updateSchedule(e.t.db, e.redis, { ...mine, state: 'paused' }, now);
+    expect(await bubble()).toMatch(/^예약을 멈췄어요: .* · 매일 07:30$/);
+    await removeSchedule(e.t.db, e.redis, mine, now);
+    expect(await bubble()).toMatch(/^지운 예약이에요: /);
+  });
+
   const made = (id: string, what: string, time = '09:00') => ({ id, name: 'create_schedule', input: { quotes: [what], rule: { every: 'daily', time } } });
   const run = async (text: string, first: Calls, ...rest: Calls[]) => {
     const userId = await newUser();
@@ -174,7 +198,7 @@ describe('대화의 예약 도구', () => {
     expect(await run(words, [once])).toEqual(['예약했어요: 회의 자료 챙기라고 알려줘']);
   });
 
-  it('지운 예약은 모델에게 「없음」과 지워짐 표시로 보이고, 보이는 말풍선은 그대로다', async () => {
+  it('지운 예약은 모델에게 「없음」과 지워짐 표시로 보이고, 말풍선도 지운 것을 보인다', async () => {
     const userId = await newUser();
     await say(userId, { text: `매일 9시에 ${NEWS}` }, 'create_schedule', { quotes: [NEWS], rule: daily, title: '상영 시간표' });
     const [s] = await mine(userId);
@@ -184,8 +208,8 @@ describe('대화의 예약 도구', () => {
     await say(userId, { text: `매일 9시에 ${NEWS}` }, 'create_schedule', { quotes: [NEWS], rule: daily });
     const seen = scripted.seen[0]!;
     expect(seen.system).toContain('지금 있는 예약: 없음');
-    expect(seen.json).toContain('[기록] (여기서 말한 것은 지금 지워졌다) 예약했어요: 상영 시간표');
-    expect((await bubbles(userId))[0]!.text).toMatch(/^예약했어요: 상영 시간표/);
+    expect(seen.json).toContain('[기록] (여기서 말한 것은 지금 지워졌다) 지운 예약이에요: 상영 시간표');
+    expect((await bubbles(userId))[0]!.text).toBe('지운 예약이에요: 상영 시간표');
     expect(await mine(userId)).toHaveLength(1);
   });
 });

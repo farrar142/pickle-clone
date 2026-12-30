@@ -39,6 +39,9 @@ import {
   isSecretFact,
   maskPhoneNumbers,
   PHONE_NIGHT_CARD_TEXT,
+  REAL_CALL_CARD_TEXT,
+  REAL_CARD_TEXT,
+  SAME_CARD_TEXT,
   PHONE_UNAVAILABLE_TEXT,
   phoneBlockedText,
   PHONE_PERIODS,
@@ -68,9 +71,7 @@ import { transitionTask } from '../task/taskState.js';
 import { taskFailedText } from '../base/texts.js';
 import type { CallFeatureOptions } from './feature.js';
 
-export const REAL_CARD_TEXT = '전화 카드를 올렸어요. 「걸기」를 누르면 걸게요';
-export const REAL_CALL_CARD_TEXT = '전화 카드를 올렸어요. 「걸기」를 누르면 통화를 마친 뒤에 걸게요';
-export const SAME_CARD_TEXT = '이미 올린 카드가 있어요. 「걸기」를 눌러 주세요';
+export { REAL_CALL_CARD_TEXT, REAL_CARD_TEXT, SAME_CARD_TEXT };
 export const LOOKING_TEXT = '번호를 찾아볼게요. 찾으면 카드를 올릴게요.';
 export const NOT_FOUND_TEXT = '번호를 찾지 못했어요. 번호를 적어 주시면 걸게요.';
 export const NO_COMPUTER_TEXT = '지금은 번호를 찾을 수 없어요. 번호를 적어 주시면 걸게요.';

@@ -1,8 +1,8 @@
 import { and, asc, desc, eq, isNull, lte, ne, notLike, or } from 'drizzle-orm';
 import { CREATE_SCHEDULE, DELETE_SCHEDULE, PAUSE_SCHEDULE, REMIND_LATER, SCHEDULE_GUIDE, scheduleToolSet, type AgentCall } from '@pickle/agent';
 import { messages, schedules, users, notRewound } from '@pickle/db';
-import { createSchedule, INSTRUCTION_MAX, postMessage, removeSchedule, ScheduleError, SCHEDULE_LIMITS, updateSchedule, type NewSchedule, type ScheduleErrorCode, type ScheduleRow } from '@pickle/events';
-import { briefingLeadMs, DEFAULT_TIME_ZONE, firstNextAt, parseScheduleRule, quotableText, spokenTitle, wallTime, withoutWhen, type ScheduleRule } from '@pickle/protocol';
+import { createSchedule, INSTRUCTION_MAX, postMessage, removeSchedule, ruleText, ScheduleError, shownOf, whenText, SCHEDULE_LIMITS, updateSchedule, type NewSchedule, type ScheduleErrorCode, type ScheduleRow } from '@pickle/events';
+import { briefingLeadMs, DEFAULT_TIME_ZONE, firstNextAt, parseScheduleRule, quotableText, spokenTitle, withoutWhen, type ScheduleRule } from '@pickle/protocol';
 import type { ChatToolContext, ChatToolResult, FeatureDeps, WorkerFeature } from '../base/feature.js';
 import { saidQuotes, type Subject } from '../base/retried.js';
 import { joinMarks, markUpdate, NO_MARKS } from '../base/marks.js';
@@ -17,27 +17,10 @@ import { NOTICE_SENT_TEXT, QUOTE_MISMATCH_TEXT } from '../base/settings.js';
 const RECENT_SAID = 5;
 const QUOTE_MIN = 4;
 const LISTED = 20;
-const WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토'];
+/** 알려 달라는 말. 이 말 하나면 예약 안내가 답이다. */
+const ASKS_NOTIFY = /(?:알려|깨워|말해)\s?(?:줘|줄래|주세요)|\b(?:remind|wake) me\b|教えて|知らせて|起こして|リマインド/i;
 
-const two = (n: number) => String(n).padStart(2, '0');
-
-export function ruleText(rule: ScheduleRule): string {
-  switch (rule.every) {
-    case 'once':
-      return '한 번';
-    case 'daily':
-      return `매일 ${rule.time}`;
-    case 'weekly':
-      return `매주 ${WEEKDAYS[rule.weekday]}요일 ${rule.time}`;
-    case 'monthly':
-      return `매월 ${rule.day}일 ${rule.time}`;
-  }
-}
-
-export function whenText(at: Date, timeZone: string): string {
-  const w = wallTime(at, timeZone);
-  return `${w.getUTCMonth() + 1}월 ${w.getUTCDate()}일 (${WEEKDAYS[w.getUTCDay()]}) ${two(w.getUTCHours())}:${two(w.getUTCMinutes())}`;
-}
+export { ruleText, whenText };
 
 /** 다음에 사용자에게 닿는 때. 브리핑의 `next_at` 은 준비를 시작하는 때다. */
 const arrivesAt = (s: ScheduleRow): Date | null => (s.nextAt && s.kind === 'briefing' ? new Date(s.nextAt.getTime() + briefingLeadMs(s.userId)) : s.nextAt);
@@ -122,11 +105,11 @@ async function make(deps: FeatureDeps, ctx: ChatToolContext, call: AgentCall, in
     userId: ctx.userId,
     role: 'pickle',
     kind: 'text',
-    body: { text: `예약했어요: ${schedule.title} · ${ruleText(rule)} · 다음 ${whenText(schedule.nextAt!, timeZone)}`, scheduleId: schedule.id },
+    body: { text: `예약했어요: ${schedule.title} · ${ruleText(rule)} · 다음 ${whenText(schedule.nextAt!, timeZone)}`, scheduleId: schedule.id, shown: shownOf(schedule) },
     clientId: `schedule:${schedule.id}`,
   });
-  // 시킨 것이 이것 하나면 다시 부르지 않는다: 이어 부른 답은 방금 만든 것을 「이미 있다」고 읽었다. `remind_later` 는 말에 대한 답이 따로 있다.
-  const answersAll = call.name === CREATE_SCHEDULE && onlyOneRequest(ctx.userText);
+  // 시킨 것이 이것 하나면 다시 부르지 않는다: 이어 부른 답은 방금 만든 것을 「이미 있다」고 읽었다. 알려 달라는 말이 아닌데 부른 `remind_later` 는 말에 대한 답이 따로 있다.
+  const answersAll = onlyOneRequest(ctx.userText) && (call.name === CREATE_SCHEDULE || ASKS_NOTIFY.test(ctx.userText));
   return { call, ok: true, noticed: true, answersAll, text: `${JSON.stringify({ ok: true, id: schedule.id })}\n${NOTICE_SENT_TEXT}` };
 }
 

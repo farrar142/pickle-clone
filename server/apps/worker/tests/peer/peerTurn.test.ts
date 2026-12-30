@@ -180,14 +180,16 @@ describe('talk_to_contact', () => {
     expect(scripted.seen.at(-1)!.json).toContain('둘이라');
   });
 
-  it('용건 서비스가 없거나 연락처가 없으면 도구를 주지 않는다', async () => {
+  it('용건 서비스가 없거나 연락처가 없으면 용건 도구를 주지 않는다', async () => {
     const { a } = await pair();
     handler = () => textReply('네');
     await say(a, '민수한테 안부 전해줘', {});
     expect(scripted.seen.at(-1)!.tools).not.toContain('talk_to_contact');
     expect(scripted.seen.at(-1)!.system).not.toContain('연락처(');
     await say(await newUser(), '민수한테 안부 전해줘');
-    expect(scripted.seen.at(-1)!.tools.filter((t) => ['talk_to_contact', 'cancel_errand', 'remember_fact'].includes(t))).toEqual([]);
+    expect(scripted.seen.at(-1)!.tools.filter((t) => ['talk_to_contact', 'cancel_errand'].includes(t))).toEqual([]);
+    // 기억 저장은 연락처가 없어도 준다.
+    expect(scripted.seen.at(-1)!.tools).toContain('remember_fact');
   });
 });
 

@@ -52,6 +52,14 @@ export type RealPhoneRefusal =
 export const PHONE_NIGHT_CARD_TEXT = '지금은 밤이에요. 카드에서 「아침 8시에 걸기」를 누르면 그때 걸고, 「지금 걸기」를 누르면 바로 걸게요';
 /** 승인한 뒤 걸기 전에 「내 전화번호」가 바뀌어 새 카드로 다시 물을 때. */
 export const PHONE_NUMBER_CHANGED_CARD_TEXT = '내 전화번호가 바뀌어서 걸지 않았어요. 카드에서 번호를 확인하고 다시 눌러 주세요';
+export const REAL_CARD_TEXT = '전화 카드를 올렸어요. 「걸기」를 누르면 걸게요';
+export const REAL_CALL_CARD_TEXT = '전화 카드를 올렸어요. 「걸기」를 누르면 통화를 마친 뒤에 걸게요';
+export const SAME_CARD_TEXT = '이미 올린 카드가 있어요. 「걸기」를 눌러 주세요';
+export const PRACTICE_CARD_TEXT = '연습 전화 카드를 올렸어요. 「연습 전화 걸기」를 누르면 걸게요';
+export const PRACTICE_CALL_CARD_TEXT = '연습 전화 카드를 띄웠어요. 누르면 통화를 마친 뒤에 걸게요';
+/** 카드를 누르라고 말한 글. 카드가 걸지 않고 닫히면 [PHONE_CARD_CLOSED_TEXT] 로 바뀐다. */
+export const PHONE_PRESS_TEXTS: readonly string[] = [REAL_CARD_TEXT, REAL_CALL_CARD_TEXT, SAME_CARD_TEXT, PHONE_NIGHT_CARD_TEXT, PHONE_NUMBER_CHANGED_CARD_TEXT, PRACTICE_CARD_TEXT, PRACTICE_CALL_CARD_TEXT];
+export const PHONE_CARD_CLOSED_TEXT = '전화 카드를 닫았어요. 전화는 걸지 않았어요';
 export const PHONE_NOT_CONNECTED_TEXT = '전화가 연결되지 않았어요. 잠시 뒤 다시 부탁해 주세요.';
 export const PHONE_UNAVAILABLE_TEXT = '지금은 전화를 걸 수 없어요.';
 

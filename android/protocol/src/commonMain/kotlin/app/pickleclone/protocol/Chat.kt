@@ -48,6 +48,8 @@ sealed class ServerEvent(val id: Long?) {
     class Hello(val lastEventId: Long, val status: String?, val serverTime: String? = null) : ServerEvent(null)
 
     class MessageCreated(id: Long?, val message: WireMessage) : ServerEvent(id)
+    /** 이미 낸 말풍선의 글이 바뀌었다. */
+    class MessageUpdated(id: Long?, val message: WireMessage) : ServerEvent(id)
 
     class MessageAck(val clientId: String, val messageId: String) : ServerEvent(null)
 
@@ -108,6 +110,7 @@ fun parseServerEvent(text: String): ServerEvent? = try {
     when (type) {
         "hello" -> ServerEvent.Hello(p["lastEventId"]!!.jsonPrimitive.long, p["status"].asStringOrNull(), p["serverTime"].asStringOrNull())
         "message.created" -> ServerEvent.MessageCreated(id, WireJson.decodeFromJsonElement(WireMessage.serializer(), p["message"]!!))
+        "message.updated" -> ServerEvent.MessageUpdated(id, WireJson.decodeFromJsonElement(WireMessage.serializer(), p["message"]!!))
         "message.ack" -> ServerEvent.MessageAck(p["clientId"]!!.jsonPrimitive.content, p["messageId"]!!.jsonPrimitive.content)
         "error" -> ServerEvent.Error(p["code"]?.jsonPrimitive?.content.orEmpty(), p["clientId"].asStringOrNull(), p["requestId"].asStringOrNull())
         "permission.received" -> ServerEvent.PermissionReceived(p["requestId"]!!.jsonPrimitive.content)
