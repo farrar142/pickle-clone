@@ -126,12 +126,12 @@ class VaultScreenTest {
         makeKey()
         showCard("login")
         rule.onNodeWithText("shop.example 로그인").assertExists()
-        awaitText("금고에 저장")
+        awaitText("로그인")
         rule.onNodeWithText("저장한 비밀번호가 맞지 않아요").assertDoesNotExist()
         assertEquals(true, secured())
-        type("이메일 또는 아이디", "fake-user@example.test")
+        type("아이디, 이메일 또는 전화번호", "fake-user@example.test")
         type("비밀번호", "fake-password-000")
-        rule.onNodeWithText("금고에 저장").performScrollTo().performClick()
+        rule.onNodeWithText("로그인").performScrollTo().performClick()
         awaitText("금고에 저장했어요")
         rule.onNodeWithContentDescription("비밀번호").assertDoesNotExist()
         assertEquals(1, server.count("/v1/vault/requests/req-1/complete"))
@@ -141,6 +141,8 @@ class VaultScreenTest {
     fun 비밀번호를_모르면_forgot_으로_닫는다() {
         makeKey()
         showCard("login")
+        awaitText("로그인 정보를 모르겠어요")
+        rule.onNodeWithText("로그인 정보를 모르겠어요").performScrollTo().performClick()
         awaitText("비밀번호를 모르겠어요")
         rule.onNodeWithText("비밀번호를 모르겠어요").performScrollTo().performClick()
         rule.waitUntil(5_000) { server.count("/v1/vault/requests/req-1/dismiss") == 1 }
@@ -152,8 +154,8 @@ class VaultScreenTest {
         makeKey()
         showCard("login")
         // 양식이 뜨면 카드가 길어지고 목록이 끝으로 옮겨져 「닫기」가 화면 밖으로 나간다. 뜬 뒤에 끌어와 누른다.
-        awaitText("금고에 저장")
-        rule.onNodeWithContentDescription("닫기").performScrollTo().performClick()
+        awaitText("로그인")
+        rule.onNodeWithText("로그인하지 않을게요").performScrollTo().performClick()
         rule.waitUntil(5_000) { server.count("/v1/vault/requests/req-1/dismiss") == 1 }
         assertEquals("closed", node.sent("POST", "/v1/vault/requests/req-1/dismiss").single().getValue("reason").jsonPrimitive.content)
     }
@@ -192,7 +194,7 @@ class VaultScreenTest {
         showCard("login")
         awaitText("암호화 키 만들기")
         rule.onNodeWithText("넣는 값을 암호화하려면 이 휴대폰에 키가 있어야 해요").assertExists()
-        rule.onNodeWithText("금고에 저장").assertDoesNotExist()
+        rule.onNodeWithText("로그인").assertDoesNotExist()
         rule.onNodeWithText("암호화 키 만들기").performScrollTo().performClick()
         assertEquals(true, vault.setupOpen.value)
     }
@@ -208,13 +210,13 @@ class VaultScreenTest {
         makeKey()
         val restoration = StateRestorationTester(rule)
         restoration.setContent { Chat("login") }
-        awaitText("금고에 저장")
+        awaitText("로그인")
         type("비밀번호", "fake-password-000")
         restoration.emulateSavedInstanceStateRestore()
-        awaitText("금고에 저장")
-        type("이메일 또는 아이디", "fake-user")
+        awaitText("로그인")
+        type("아이디, 이메일 또는 전화번호", "fake-user")
         // 비밀번호 칸이 비었으므로 저장 단추는 꺼져 있다.
-        rule.onNodeWithText("금고에 저장").performScrollTo().performClick()
+        rule.onNodeWithText("로그인").performScrollTo().performClick()
         assertEquals(0, server.count("/v1/vault/requests/req-1/complete"))
     }
 
@@ -513,10 +515,10 @@ class VaultScreenTest {
         makeKey()
         node.answered = "closed"
         showCard("login")
-        awaitText("금고에 저장")
-        type("이메일 또는 아이디", "fake-user@example.test")
+        awaitText("로그인")
+        type("아이디, 이메일 또는 전화번호", "fake-user@example.test")
         type("비밀번호", "fake-password-000")
-        click("금고에 저장")
+        click("로그인")
         awaitText("먼저 닫힌 카드라 누른 것은 반영하지 않았어요")
         rule.onNodeWithText("금고에 저장했어요").assertDoesNotExist()
         rule.onNodeWithContentDescription("비밀번호").assertDoesNotExist()
@@ -887,7 +889,7 @@ class VaultScreenTest {
         node.keyStore.keys.clear()
         showCard("login")
         assertKeyNotice()
-        rule.onNodeWithText("금고에 저장").assertDoesNotExist()
+        rule.onNodeWithText("로그인").assertDoesNotExist()
     }
 
     @Test

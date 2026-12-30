@@ -62,8 +62,8 @@ class VaultScreenshotTest {
     fun down() = server.shutdown()
 
     @Composable
-    private fun Home(form: String, extra: String = "") {
-        val state = """{"requestId":"req-1","form":"$form","site":"shop.example","label":"통관 번호","once":false,"status":"open","doneText":""$extra}"""
+    private fun Home(form: String, extra: String = "", site: String = "shop.example") {
+        val state = """{"requestId":"req-1","form":"$form","site":"$site","label":"통관 번호","once":false,"status":"open","doneText":""$extra}"""
         val unlock = object : DeviceUnlock {
             @Composable
             override fun Prompt(title: String, onResult: (Boolean) -> Unit) {
@@ -110,15 +110,36 @@ class VaultScreenshotTest {
         File(dir, "$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
 
-    private fun card(name: String, form: String, wait: String, extra: String = "") {
+    private fun card(name: String, form: String, wait: String, extra: String = "", site: String = "shop.example") {
         runBlocking { assertNull(vault.createKey()) }
-        rule.setContent { Home(form, extra) }
+        rule.setContent { Home(form, extra, site) }
         await(wait)
         save(name)
     }
 
     @Test
-    fun 로그인_카드() = card("vault-login", "login", "금고에 저장", ""","reason":"wrong_password"""")
+    fun 로그인_카드() = card("vault-login", "login", "로그인", ""","reason":"wrong_password"""")
+
+    /** 어두운 화면·글씨 200%·폭 320dp. 호스트는 자르지 않는다. */
+    @Test
+    @Config(qualifiers = "+w320dp-h1600dp-night-xhdpi", fontScale = 2f)
+    fun 로그인_카드_큰_글씨_어두운_화면() = card("vault-login-large-dark", "login", "로그인", site = "accounts.google.com")
+
+    @Test
+    @Config(qualifiers = "+ja")
+    fun 로그인_카드_일본어() = card("vault-login-ja", "login", "ログイン", site = "accounts.google.com")
+
+    @Test
+    @Config(qualifiers = "+en")
+    fun 로그인_카드_영어() = card("vault-login-en", "login", "Sign in", ""","topHost":"shop.example"""", site = "accounts.google.com")
+
+    @Test
+    fun 보호_방법_시트() {
+        card("vault-login-service", "login", "로그인", site = "accounts.google.com")
+        open("여기에 넣은 비밀번호는 암호화해 저장하고 AI 모델에 보내지 않아요")
+        await("보호 방법")
+        saveDialog("vault-protect")
+    }
 
     @Test
     fun 처음_넣는_곳_카드() = card(

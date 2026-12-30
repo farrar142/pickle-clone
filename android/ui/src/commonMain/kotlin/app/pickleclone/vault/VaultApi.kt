@@ -1,5 +1,6 @@
 package app.pickleclone.vault
 
+import app.pickleclone.protocol.Features
 import app.pickleclone.protocol.apiRequest
 import app.pickleclone.protocol.bearer
 import app.pickleclone.protocol.jsonBody
@@ -127,7 +128,7 @@ private data class LogRecord(val name: String, val body: String? = null)
 private data class RecordsAnswer(val records: List<LogRecord>)
 
 @Serializable
-private data class DismissBody(val reason: String)
+private data class DismissBody(val reason: String, val what: String? = null)
 
 /** 서버가 답을 붙드는 한도(60초)보다 길다. */
 private const val HELD_ANSWER_MILLIS = 75_000L
@@ -137,6 +138,8 @@ class VaultApi(baseUrl: String, private val http: HttpClient = pickleHttpClient(
     private val base = Url(baseUrl)
 
     suspend fun overview(token: String): ApiResult<VaultOverview> = get(token, "v1/vault", serializer())
+
+    suspend fun features(token: String): ApiResult<Features> = get(token, "v1/features", serializer())
 
     suspend fun keyChallenge(token: String): ApiResult<String> =
         post(token, "v1/vault/key/challenge", "{}", serializer<Challenge>()).map { it.challenge }
@@ -198,8 +201,8 @@ class VaultApi(baseUrl: String, private val http: HttpClient = pickleHttpClient(
     suspend fun completeCardSite(token: String, requestId: String, bind: String): ApiResult<Boolean> =
         completeWith(token, requestId, encode(CardSiteBody(bind)))
 
-    suspend fun dismiss(token: String, requestId: String, reason: String): ApiResult<Boolean> =
-        answerCard(token, url("v1/vault/requests", requestId, "dismiss"), encode(DismissBody(reason)))
+    suspend fun dismiss(token: String, requestId: String, reason: String, what: String? = null): ApiResult<Boolean> =
+        answerCard(token, url("v1/vault/requests", requestId, "dismiss"), encode(DismissBody(reason, what)))
 
     private suspend fun completeWith(token: String, requestId: String, body: String): ApiResult<Boolean> =
         answerCard(token, url("v1/vault/requests", requestId, "complete"), body)

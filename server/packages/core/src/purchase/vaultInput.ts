@@ -48,6 +48,8 @@ export interface InputRequest {
   channel?: VaultCardState['channel'];
   /** 입력 틀이 든 맨 위 문서의 호스트. `site` 와 다를 때만 카드에 싣는다. */
   topHost?: string;
+  /** 목록 서비스의 파비콘(`VaultCardState.icon`). */
+  icon?: string;
 }
 
 export function inputTitle(a: Pick<InputRequest, 'form' | 'site' | 'label'>): string {
@@ -81,14 +83,14 @@ export async function askInput(deps: { db: Db; redis: Redis }, limits: Permissio
   if ((await requestCount(deps.db, a.taskId, 'vault')) >= VAULT_LIMITS.inputRequestsPerTask) return { error: inputTaskLimitText(VAULT_LIMITS.inputRequestsPerTask), reason: 'task_limit' };
   if (await tooManyWaiting(deps.db, a.userId, limits.maxWaiting)) return { error: inputWaitingLimitText(limits.maxWaiting), reason: 'waiting_limit' };
 
-  const { form, site, label = null, once = false, itemId, recordId, chain, cardLast4, purchase, reason, username, channel, topHost } = a.request;
+  const { form, site, label = null, once = false, itemId, recordId, chain, cardLast4, purchase, reason, username, channel, topHost, icon } = a.request;
   const title = inputTitle({ form, site, label });
   const cardSite = form === 'card_site' ? { recordId, chain, purchase: purchase ?? null } : {};
   const vault: VaultRequestData = { form, site, label, once, result: null, ...(itemId ? { itemId } : {}), ...cardSite };
   return openWait(deps, limits, a, {
     request: { kind: 'vault', vault, emoji: '🔐', title, rows: [], options: [STOP_OPTION] },
     createCard: async (tx, requestId) => {
-      const state: VaultCardState = { requestId, taskCardId: a.taskCardId, form, site, label, once, status: 'open', doneText: null, ...(cardLast4 ? { cardLast4 } : {}), ...(reason ? { reason } : {}), ...(username ? { username } : {}), ...(channel ? { channel } : {}), ...(topHost && topHost !== site ? { topHost } : {}), ...cardSite };
+      const state: VaultCardState = { requestId, taskCardId: a.taskCardId, form, site, label, once, status: 'open', doneText: null, ...(cardLast4 ? { cardLast4 } : {}), ...(reason ? { reason } : {}), ...(username ? { username } : {}), ...(channel ? { channel } : {}), ...(topHost && topHost !== site ? { topHost } : {}), ...(icon ? { icon } : {}), ...cardSite };
       // 로그인 카드만 뜨면 왜 뜬 것인지 읽히지 않는다: 그 앞에 한 줄을 둔다. 다시 묻는 카드에는 붙이지 않는다.
       const said = form === 'login' && reason !== 'wrong_password'
         ? await postMessageTx(tx, { userId: a.userId, role: 'pickle', kind: 'text', body: { text: `${site} 로그인 정보를 넣어 주세요.`, [SYSTEM_BODY_FLAG]: true }, clientId: `vault-ask:${a.taskId}:${site}` })

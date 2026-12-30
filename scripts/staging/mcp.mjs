@@ -1,6 +1,7 @@
 // MCP: 연결·읽기·쓰기 카드·끊기(명세 18 §14, 항목 21). 가짜 MCP·OAuth 서버(dev-mcp) 앞에서만 돈다.
 import { createHash, randomBytes } from 'node:crypto';
-import { DEV_MCP_TOKEN } from '../../server/apps/api/dist/dev/devMcp.js';
+import { DEV_MCP_TOKEN, DEV_MCP_TOOLS } from '../../server/apps/api/dist/dev/devMcp.js';
+import { argumentRows, cardHead } from '../../server/packages/core/dist/mcp/cardRows.js';
 
 /** 이 항목이 초대 코드로 가입하는 사용자 이름. `client(이름)` 으로 쓴다. */
 export const users = ['mcp'];
@@ -37,14 +38,18 @@ async function authorize(c, { api, signal }, id) {
 }
 
 /** 읽기는 바로 하고, 쓰기는 허락 카드를 승인한 뒤에만 부른다. */
-async function readAndWrite(c, state) {
+async function readAndWrite(c, state, serverName) {
   const count = async (tool) => (await state()).calls.filter((x) => x.tool === tool).length;
   const [read, written] = [await count('search_notes'), await count('add_note')];
   const from = c.say('노션에서 회의록 찾아서 오늘 한 일 적어 줘');
-  const card = await c.created(from, 'permission-card', (s) => s.title === 'Notion에서 노트 새로 적기 실행할까요?', 'MCP 쓰기 카드');
+  // 카드의 글은 서버가 만드는 함수로 만든다. 따로 적으면 문구가 바뀔 때 시간 한도까지 멈춘다.
+  const addNote = DEV_MCP_TOOLS.find((t) => t.name === 'add_note');
+  const { title } = cardHead(serverName, addNote);
+  const [row] = argumentRows(addNote, { title: '오늘 한 일' });
+  const card = await c.created(from, 'permission-card', (s) => s.title === title, 'MCP 쓰기 카드');
   check((await count('search_notes')) > read, '읽기 도구를 부르지 않았다');
   check((await count('add_note')) === written, '허락 전에 썼다');
-  check(card.state.rows.some((r) => r.label === 'title' && r.value === '오늘 한 일'), '카드에 인자가 없다');
+  check(card.state.rows.some((r) => r.label === row.label && r.value === row.value), '카드에 인자가 없다');
   const seen = c.frames.length;
   c.answer(card.state.requestId, card.state.options[0].id);
   await c.next(seen, (f) => f.type === 'card.patch' && f.payload.ops.some((o) => o.path === '/status' && o.value === 'succeeded'), 'MCP 쓰기 작업의 끝');
@@ -66,7 +71,7 @@ export async function mcpCheck({ client, api, signal }) {
   const origin = await authorize(c, { api, signal }, 'notion');
   check((await statusOf(c, 'notion')) === 'connected', '연결이 되지 않았다');
   const state = async () => (await fetch(`${origin}/__state`, { signal })).json();
-  await readAndWrite(c, state);
+  await readAndWrite(c, state, listed.find((s) => s.id === 'notion').name);
   const revoked = async () => (await state()).revoked;
   const before = await revoked();
   await c.call('DELETE', '/v1/mcp/notion');

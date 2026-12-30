@@ -15,6 +15,10 @@ import app.pickleclone.designsystem.resources.ic_speaker
 import app.pickleclone.designsystem.resources.ic_chevron_right
 import app.pickleclone.designsystem.resources.ic_close
 import app.pickleclone.designsystem.resources.ic_delete
+import app.pickleclone.designsystem.resources.ic_credit_card
+import app.pickleclone.designsystem.resources.ic_lock
+import app.pickleclone.designsystem.resources.ic_visibility
+import app.pickleclone.designsystem.resources.ic_visibility_off
 import app.pickleclone.designsystem.resources.ic_copy
 import app.pickleclone.designsystem.resources.ic_download
 import app.pickleclone.designsystem.resources.ic_edit_note
@@ -68,6 +72,10 @@ object PickleIcons {
     val Delete = Res.drawable.ic_delete
     val Search = Res.drawable.ic_search
     val Web = Res.drawable.ic_language
+    val CreditCard = Res.drawable.ic_credit_card
+    val Lock = Res.drawable.ic_lock
+    val Visibility = Res.drawable.ic_visibility
+    val VisibilityOff = Res.drawable.ic_visibility_off
     val Writing = Res.drawable.ic_edit_note
     val File = Res.drawable.ic_file
     val FileImage = Res.drawable.ic_file_image

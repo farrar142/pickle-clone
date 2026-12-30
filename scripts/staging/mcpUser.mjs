@@ -1,5 +1,6 @@
 // MCP 직접 추가: 말한 주소 → 카드 → 기기 승인 → 읽기 허락 → 끊기(명세 19 §4, 항목 24). 가짜 MCP 서버(dev-mcp) 앞에서만 돈다.
 import { createHash, randomBytes } from 'node:crypto';
+import { DEV_MCP_TOOLS } from '../../server/apps/api/dist/dev/devMcp.js';
 
 /** 이 항목이 초대 코드로 가입하는 사용자 이름. 둘째는 남의 목록을 본다. */
 export const users = ['mcp-user', 'mcp-user-other'];
@@ -7,6 +8,8 @@ export const users = ['mcp-user', 'mcp-user-other'];
 /** 서버(api·worker)가 부르는 가짜 MCP 주소. */
 const ADDRESS = 'http://dev-mcp:8095/mcp';
 const REPLY = '서버에서 확인했어요';
+/** 카드 제목에 실리는 도구의 제목. */
+const titleOf = (name) => DEV_MCP_TOOLS.find((t) => t.name === name).title;
 
 const check = (ok, message) => {
   if (!ok) throw new Error(message);
@@ -60,15 +63,15 @@ export async function mcpUserCheck({ client, signal }) {
   check((await read(c)) === null, '허락한 읽기에 카드가 떴다');
 
   const writing = c.say('더한 서버에서 회의록 적어 줘');
-  const write = await c.created(writing, 'permission-card', (s) => s.title.includes('노트 새로 적기'), 'MCP 쓰기 카드');
-  // 이 말의 답까지 받고 넘어간다. 다음 읽기의 답과 섞이지 않는다.
-  await c.next(writing, replied, '쓰기를 시킨 말의 답');
+  const write = await c.created(writing, 'permission-card', (s) => s.title.includes(titleOf('add_note')), 'MCP 쓰기 카드');
   c.answer(write.state.requestId, write.state.options[0].id);
   await c.until(write.cardId, (s) => s.status === 'succeeded', 'MCP 쓰기의 끝');
+  // 답은 일이 끝나야 온다. 받고 넘어가야 다음 읽기의 답과 섞이지 않는다.
+  await c.next(writing, replied, '쓰기를 시킨 말의 답');
 
   await allow([]);
   const asked = await read(c);
-  check(asked?.state.title.includes('회의록 찾기'), '허락을 끈 읽기에 카드가 없다');
+  check(asked?.state.title.includes(titleOf('search_notes')), '허락을 끈 읽기에 카드가 없다');
 
   await c.call('DELETE', `/v1/mcp/${server.id}`);
   check((await mine(c)).length === 0, '끊기지 않았다');

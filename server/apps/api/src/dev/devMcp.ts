@@ -42,7 +42,8 @@ export interface DevMcp {
   close(): Promise<void>;
 }
 
-const TOOLS = [
+/** 스테이징 확인이 카드의 글을 만들 때도 쓴다. */
+export const DEV_MCP_TOOLS = [
   { name: 'search_notes', title: '회의록 찾기', description: '회의록을 찾는다', inputSchema: { type: 'object', properties: { query: { type: 'string' } } }, annotations: { readOnlyHint: true } },
   { name: 'add_note', title: '노트 새로 적기', description: '노트를 새로 적는다', inputSchema: { type: 'object', properties: { title: { type: 'string' }, text: { type: 'string' } }, required: ['title', 'text'] }, annotations: { readOnlyHint: false, destructiveHint: false } },
 ];
@@ -78,7 +79,7 @@ export async function startDevMcp(options: DevMcpOptions): Promise<DevMcp> {
   let revoked = 0;
   let refreshed = 0;
   let url = '';
-  const tools = TOOLS.map((t) => ({ ...t }));
+  const tools = DEV_MCP_TOOLS.map((t) => ({ ...t }));
 
   const issue = () => {
     const made = { access_token: token(), refresh_token: token(), token_type: 'Bearer', expires_in: options.expiresIn ?? 3600 };

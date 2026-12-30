@@ -65,6 +65,12 @@ class CardScreenshotTest {
         "phone-open" to scene(phone("open", null)),
         "phone-ended" to scene(phone("done", "걸게요"), phone("dismissed", "걸지 않았어요")),
         "permission-open" to scene(permission("r1")),
+        "permission-choice" to scene(
+            "permission-card" to
+                """{"requestId":"r1","emoji":"🔑","title":"login.example.com 로그인 방법","status":"open",
+                "rows":[{"label":"사이트","value":"login.example.com"},{"label":"다른 방법","value":"이메일 링크, 전화번호 인증, 패스키, 회사 계정(외부 OIDC)"}],
+                "options":[{"id":"o1","label":"구글로 계속하기"},{"id":"o2","label":"아이디·비밀번호"},{"id":"o3","label":"그만두기"}]}""",
+        ),
         "permission-answered" to scene(
             permission("r1", ""","status":"answered","resultText":"주문하기로 답했어요","result":"answered""""),
             permission("r2", ""","status":"answered","resultText":"주문하지 않았어요","result":"no","resultNote":"내 답: 하나만 주문해 주세요""""),
