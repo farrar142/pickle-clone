@@ -214,6 +214,7 @@ fun ChatHomeScreen(
     val accountProfile = LocalAccountProfile.current != null
     val reports = LocalReports.current
     val screens = buildSet {
+        add(AppScreen.Archive)
         if (LocalContacts.current != null) addAll(listOf(AppScreen.Contacts, AppScreen.ContactAdd, AppScreen.Invite, AppScreen.Contact, AppScreen.Sharing))
         if (NotYet.Notifications !in LocalNotYet.current) add(AppScreen.Notifications)
         if (display != null) add(AppScreen.Display)
@@ -227,6 +228,7 @@ fun ChatHomeScreen(
     val openScreen: (AppScreen, String?) -> Unit = { screen, contactId ->
         when (screen) {
             AppScreen.Conversations -> conversations = true
+            AppScreen.Archive -> tab = MainTab.Archive
             AppScreen.Report -> {
                 myStart = MY_REPORT_PAGE
                 tab = MainTab.My

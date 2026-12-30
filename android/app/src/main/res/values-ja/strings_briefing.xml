@@ -1,0 +1,4 @@
+<resources>
+    <string name="briefing_channel">朝のブリーフィング</string>
+    <string name="briefing_ready">朝のブリーフィングができました</string>
+</resources>

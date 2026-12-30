@@ -26,7 +26,7 @@ import org.robolectric.annotation.Config
 
 /** 계정 삭제 확인 화면(명세 16 §7). */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], qualifiers = "w412dp-h915dp-xhdpi")
+@Config(sdk = [35], qualifiers = "+w412dp-h915dp-xhdpi")
 class AccountDeletionScreenTest {
     @get:Rule
     val rule = createAndroidComposeRule<ComponentActivity>()

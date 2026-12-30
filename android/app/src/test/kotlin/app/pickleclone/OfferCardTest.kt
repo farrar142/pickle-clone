@@ -66,9 +66,9 @@ class OfferCardTest {
         rule.onNodeWithText("매일 8시에 받기").performClick()
         sent(1)
         rule.onNodeWithText("시각 바꾸기").performClick()
-        rule.onNodeWithContentDescription("7 hours").performClick()
-        rule.onNodeWithContentDescription("Select minutes", substring = true).performClick()
-        rule.onNodeWithContentDescription("30 minutes").performClick()
+        rule.onNodeWithContentDescription("7시간").performClick()
+        rule.onNodeWithContentDescription("분 선택", substring = true).performClick()
+        rule.onNodeWithContentDescription("30분").performClick()
         rule.onNodeWithText("이 시각에 받기").performScrollTo().performClick()
         sent(2)
         val bodies = server.requests.filter { it.path == "/v1/actions/a1/approve" }.map { it.body.clone().readUtf8() }

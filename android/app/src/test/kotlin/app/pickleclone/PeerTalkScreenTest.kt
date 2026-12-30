@@ -280,7 +280,7 @@ class PeerTalkScreenTest {
 
     // 채팅은 보이는 것만 그리므로 네 장이 다 들어가는 높이로 본다.
     @Test
-    @org.robolectric.annotation.Config(qualifiers = "w412dp-h1600dp")
+    @org.robolectric.annotation.Config(qualifiers = "+w412dp-h1600dp")
     fun 같은_사람에게_부탁_둘이_거절되면_결과는_뒤의_카드만_말한다() {
         showTwoDeclined(talk)
         rule.onAllNodesWithText("하지 않기로 했어요").assertCountEquals(2)

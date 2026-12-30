@@ -1,0 +1,9 @@
+<resources>
+    <string name="speech_title">話し方</string>
+    <string name="speech_polite">敬語</string>
+    <string name="speech_casual">タメ口</string>
+    <string name="speech_polite_example">明日3時に予定があります。お知らせしましょうか？</string>
+    <string name="speech_casual_example">明日3時に予定あるよ。教えようか？</string>
+    <string name="speech_polite_say">敬語で話して</string>
+    <string name="speech_casual_say">気軽に話して</string>
+</resources>

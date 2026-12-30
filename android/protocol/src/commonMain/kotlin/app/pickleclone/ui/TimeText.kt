@@ -13,14 +13,31 @@ import kotlin.time.Instant
 fun localOf(iso: String, zone: TimeZone = TimeZone.currentSystemDefault()): LocalDateTime? =
     runCatching { Instant.parse(iso).toLocalDateTime(zone) }.getOrNull()
 
-/** 「12월 3일」 */
-fun LocalDate.monthDay(): String = "${month.number}월 ${day}일"
+/** 화면 언어(`ko`·`en`·`ja`). 앱이 시작할 때와 언어를 바꿀 때 정한다. */
+var uiLanguage: String = "ko"
+    set(value) {
+        field = value.take(2).takeIf { it == "en" || it == "ja" } ?: "ko"
+    }
+
+private val ENGLISH_MONTHS = listOf("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+
+/** 「12월 3일」·「Dec 3」·「12月3日」 */
+fun LocalDate.monthDay(): String = when (uiLanguage) {
+    "en" -> "${ENGLISH_MONTHS[month.ordinal]} $day"
+    "ja" -> "${month.number}月${day}日"
+    else -> "${month.number}월 ${day}일"
+}
 
 /** 「12월 3일 09:00」 */
-fun LocalDateTime.monthDayTime(): String = "${date.monthDay()} ${hour.twoDigits()}:${minute.twoDigits()}"
+fun LocalDateTime.monthDayTime(): String = "${date.monthDay()}${if (uiLanguage == "en") "," else ""} ${hour.twoDigits()}:${minute.twoDigits()}"
 
 /** 올해면 해를 빼고 보인다. */
-fun LocalDate.monthDayWithYear(thisYear: Int = thisYear()): String = if (year == thisYear) monthDay() else "${year}년 ${monthDay()}"
+fun LocalDate.monthDayWithYear(thisYear: Int = thisYear()): String = when {
+    year == thisYear -> monthDay()
+    uiLanguage == "en" -> "${monthDay()}, $year"
+    uiLanguage == "ja" -> "${year}年${monthDay()}"
+    else -> "${year}년 ${monthDay()}"
+}
 
 fun thisYear(): Int = Clock.System.todayIn(TimeZone.currentSystemDefault()).year
 

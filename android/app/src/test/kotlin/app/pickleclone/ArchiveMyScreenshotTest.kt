@@ -35,7 +35,7 @@ import org.robolectric.annotation.GraphicsMode
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], qualifiers = "w412dp-h915dp-xhdpi")
+@Config(sdk = [35], qualifiers = "+w412dp-h915dp-xhdpi")
 class ArchiveMyScreenshotTest {
     @get:Rule
     val rule = createAndroidComposeRule<ComponentActivity>()
@@ -126,7 +126,7 @@ class ArchiveMyScreenshotTest {
     }
 
     @Test
-    @Config(qualifiers = "w320dp-h480dp-xhdpi", fontScale = 2f)
+    @Config(qualifiers = "+w320dp-h480dp-xhdpi", fontScale = 2f)
     fun 좁고_글씨가_큰_나의_피클() {
         show()
         rule.onNodeWithText("나의 피클").performClick()

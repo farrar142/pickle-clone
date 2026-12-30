@@ -1,7 +1,7 @@
 // 번호 연락처 찾기와 전화(명세 15 §6.3). 모델·음성은 가짜, 시계는 주입한다.
 import { and, asc, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { cards, messages, pendingActions, phoneCalls, phonebookEntries, users } from '@pickle/db';
+import { cards, messages, pendingActions, phoneCalls, phonebookEntries, tasks, users } from '@pickle/db';
 import { openPhonebookText, postMessage, sealPhonebookText, type PhonebookNumber } from '@pickle/events';
 import { loadCallSettings } from '@pickle/protocol';
 import { StubVoiceGateway } from '@pickle/voice/testing';
@@ -140,6 +140,41 @@ describe('채팅', () => {
     expect(await phones(userId)).toHaveLength(1);
     expect(NUMBERS_CARD_TEXT).not.toMatch(SECRET);
   });
+});
+
+it('번호도 phonebookId 도 없는 전화는 연락처에서 먼저 찾고, 없거나 다른 지점일 때만 웹에서 찾는다', async () => {
+  const userId = await newUser();
+  const id = await entry(userId, '가람식당', [WORK]);
+  const ask = (contact: string, more: object = {}) => call('phone_call', { kind: 'ask', contact, purpose: '영업하는지 묻기', ...more });
+  const looked = async () => (await e.t.db.select({ title: tasks.title }).from(tasks).where(eq(tasks.userId, userId))).map((t) => t.title).sort();
+
+  await say(userId, '가람식당에 전화해서 영업하는지 물어봐 줘', ask('가람식당'));
+  expect(await lastText(userId)).toBe(REAL_CARD_TEXT);
+  expect((await phones(userId))[0]).toMatchObject({ number: '023456789', numberSource: 'phonebook', phonebookEntryId: id });
+  expect(await looked()).toEqual([]);
+
+  // 다른 지점·지역은 연락처로 바꾸지 않고, 연락처에 없는 곳은 웹에서 찾는다.
+  await say(userId, '가람식당 강남점에 전화해 줘', ask('가람식당 강남점'));
+  await say(userId, '나루미용실에 전화해 줘', ask('나루미용실'));
+  expect(await looked()).toEqual(['가람식당 강남점 번호 찾기', '나루미용실 번호 찾기']);
+
+  // 번호가 여럿이면 종류와 끝 네 자리로 묻는다. 고른 순번은 phonebookId 없이 와도 쓴다.
+  const two = await entry(userId, '다온의원', [MOBILE, WORK]);
+  await say(userId, '다온의원에 전화해 줘', ask('다온의원'));
+  expect(prompts()).toContain(`phonebookId=${two}`);
+  expect(prompts()).toContain('1 휴대전화 끝 5432, 2 회사 끝 6789');
+  expect(await phones(userId)).toHaveLength(1);
+  await say(userId, '회사 번호로 해 줘', ask('다온의원', { numberIndex: 2 }));
+  expect((await phones(userId)).map((p) => p.phonebookEntryId).sort()).toEqual([id, two].sort());
+
+  // 여럿이 맞으면 고르지 않고, 웹에서도 찾지 않는다.
+  await entry(userId, '마루분식 본점', [MOBILE]);
+  await entry(userId, '마루분식 역전점', [WORK]);
+  await say(userId, '마루분식에 전화해 줘', ask('마루분식'));
+  expect(prompts()).toContain('find_phonebook 으로 찾아');
+  expect(await phones(userId)).toHaveLength(2);
+  expect(await looked()).toHaveLength(2);
+  expect(prompts()).not.toMatch(SECRET);
 });
 
 it('바깥 신호가 시작한 작업에는 도구를 주지 않는다', async () => {

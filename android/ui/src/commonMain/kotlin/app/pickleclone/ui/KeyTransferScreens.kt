@@ -237,8 +237,7 @@ fun SendConfirm(state: SendState.Confirm, device: TransferDevice, onCancel: () -
 
 /** 서버의 시각을 이 기기의 시간대로. 읽지 못하면 받은 그대로. */
 internal fun localTime(iso: String): String = runCatching {
-    val t = Instant.parse(iso).toLocalDateTime(TimeZone.currentSystemDefault())
-    "${t.month.ordinal + 1}월 ${t.day}일 ${t.hour.toString().padStart(2, '0')}:${t.minute.toString().padStart(2, '0')}"
+    Instant.parse(iso).toLocalDateTime(TimeZone.currentSystemDefault()).monthDayTime()
 }.getOrDefault(iso)
 
 private typealias BlockedContent = @Composable (ProximityException.Reason) -> Unit

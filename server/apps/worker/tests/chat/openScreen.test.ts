@@ -62,4 +62,19 @@ describe('open_screen', () => {
     const [kept] = await e.t.db.select({ level: contacts.level }).from(contacts).where(eq(contacts.id, mine!.id));
     expect(kept!.level).toBe('stranger');
   });
+
+  it('보낸 파일·사진이 어디 있냐는 말에는 보관함을 여는 카드를 올린다', async () => {
+    const userId = await newSettingUser(e);
+    await e.t.db.update(users).set({ onboardingStep: 'done' }).where(eq(users.id, userId));
+    let step = 0;
+    const model = new MockLanguageModelV4({
+      doGenerate: async () => ((step += 1) === 1 ? toolReply([{ id: 's1', name: 'open_screen', input: { target: 'archive' } }]) : textReply('보관함에 있어요.')),
+    });
+    const router: ModelRouter = { model: () => model };
+    const { message } = await postMessage(e.t.db, e.redis, { userId, role: 'user', kind: 'text', body: { text: '내가 보낸 파일들은 어디서 봐?' } });
+    await createTurnRunner(router)({ db: e.t.db, redis: e.redis }, userId, message.id);
+    const [card] = await e.t.db.select().from(cards).where(eq(cards.userId, userId));
+    expect(card).toMatchObject({ bundleRef: 'screen-card@1', state: { target: 'archive', buttonLabel: '보관함 열기' } });
+    expect(JSON.stringify(model.doGenerateCalls[0]!.tools)).toContain('보낸 파일');
+  });
 });

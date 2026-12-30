@@ -1,0 +1,7 @@
+<resources>
+    <string name="ds_back">戻る</string>
+    <string name="ds_close">閉じる</string>
+    <string name="ds_retry">再試行</string>
+    <string name="ds_on">オン</string>
+    <string name="ds_off">オフ</string>
+</resources>

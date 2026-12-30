@@ -1,0 +1,8 @@
+<resources>
+    <string name="sharing_group">%1$s %2$d人</string>
+    <string name="sharing_move">移動</string>
+    <string name="sharing_move_title">移動先の段階</string>
+    <string name="sharing_wider">%1$d人により多くを伝えます</string>
+    <string name="sharing_defaults">基本の公開範囲</string>
+    <string name="sharing_default_invite">招待でつながった人</string>
+</resources>

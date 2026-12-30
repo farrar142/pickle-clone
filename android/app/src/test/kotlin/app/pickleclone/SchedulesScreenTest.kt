@@ -132,9 +132,9 @@ class SchedulesScreenTest {
         rule.onNodeWithText("상영 시간표 찾기").performClick()
         rule.onNodeWithText("수정").performClick()
         rule.onNodeWithText("09:00").performClick()
-        rule.onNodeWithContentDescription("10 hours").performClick()
-        rule.onNodeWithContentDescription("Select minutes", substring = true).performClick()
-        rule.onNodeWithContentDescription("30 minutes").performClick()
+        rule.onNodeWithContentDescription("10시간").performClick()
+        rule.onNodeWithContentDescription("분 선택", substring = true).performClick()
+        rule.onNodeWithContentDescription("30분").performClick()
         rule.onNodeWithText("확인").performScrollTo().performClick()
         rule.onNodeWithText("저장").performClick()
         rule.waitUntil(5_000) { requests("PATCH").isNotEmpty() }
