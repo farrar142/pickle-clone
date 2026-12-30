@@ -1,0 +1,221 @@
+# 열아홉째 조각: 피클 모습, 홈 화면 위젯
+
+상태는 초안이다. 「(우리 값)」은 원본에 없거나 확인하지 못해 여기서 정한 것이다.
+
+## 1. 정한 것
+
+- 만든다: 모습 바꾸기(단색, 자음·모양), 홈 화면 위젯(안드로이드·아이폰).
+- 만들지 않는다: 3D 생명체·크리터·3D 월드.
+- 구조는 원본을 따르고 그림·색은 우리 디자인이다. 원본 그림은 쓰지 않는다.
+- 고르지 않은 사용자의 화면과 그림은 지금 그대로다. 저장된 값이 없는 것(`null`)이 기본 모습이다.
+- 문구는 ko·en·ja 를 모두 넣는다.
+
+### 지금 코드
+
+| 있는 것 | 없는 것 |
+|---|---|
+| `PickleDisc`(`designsystem/States.kt`) 하나가 `drawable/pickle.xml` 을 그린다 | 모습 값, 편집 화면 |
+| 채팅 머리의 피클을 누르면 `PickleProfile`(이름·말투·목소리·예약) | 「모습 변경하기」 |
+| 말투는 말로 바로 바꾼다(`set_speech_style`), 이름은 `open_screen(pickle)` 카드 | 모습 도구 |
+| 연락처의 피클 사용자는 이름 첫 글자 원(`InitialAvatar`) | 상대 피클의 모습 |
+| 「나의 피클」의 「준비 중」 문단에 「홈 화면 위젯」(`MY_UPCOMING`) | 위젯 |
+| `iosApp` 타깃 하나, 권한 파일은 Release 의 Associated Domains 뿐 | 앱 확장, App Group |
+
+## 2. 모습
+
+### 값
+
+```ts
+type PickleLook =
+  | { kind: 'plain'; color: LookColor }                                          // 단색, 얼굴 없는 동그라미
+  | { kind: 'shape'; shape: LookShape; color: LookColor; material: LookMaterial } // 자음·모양
+  | null;                                                                        // 기본(지금의 피클)
+```
+
+| 값 | 목록 (우리 값) |
+|---|---|
+| `LookColor` | `green`(지금 초록), `blue`, `purple`, `pink`, `red`, `orange`, `yellow`, `gray` |
+| `LookShape` 자음 | ㄱㄴㄷㄹㅁㅂㅅㅇㅈㅊㅋㅌㅍㅎ 14개 |
+| `LookShape` 모양 | 동글, 물방울, 콩, 구름, 별, 하트, 네모, 꽃 |
+| `LookMaterial` | `matte`(민무늬, 기본), `jelly`(젤리), `knit`(뜨개질), `dots`(점박이) |
+
+- 편집 화면의 「모양」 탭은 사용 국가가 US·JP 면 모양, 그 밖에는 자음을 보인다. 서버는 둘 다 받고, 국가를 바꿔도 저장한 모습은 그대로다.
+- 이름을 바꿔도 모습은 그대로다.
+- 그림은 전부 코드(Compose `Canvas` 의 path·그라데이션·무늬)로 그린다. 그림 파일을 더하지 않는다.
+
+### 편집 화면
+
+- `PickleProfile` 의 그림에 펜 표시를 붙인다. 그림이나 「모습 변경하기」 줄을 누르면 연다.
+- 위에 미리보기. 고를 것: 「기본」 / 「단색」(색) / 「자음」 또는 「모양」(탭 「색」·「모양」·「재질」).
+- 오른쪽 위 「저장」. 저장하지 않고 뒤로 가면 버린다. 저장에 실패하면 「저장하지 못했어요」를 보이고 고른 것을 둔다.
+- `features.pickleLook` 이 없는 서버에서는 펜 표시와 줄이 없다.
+
+### 말로 바꾸기
+
+- 말투처럼 바로 바꾼다. 도구 `set_pickle_look({ look, quote })`, 채팅 차례에만 준다(`agent/lookTools.ts`, 실행은 `core/base/settings.ts`).
+- 「모습 파란 동그라미로 바꿔 줘」 → `plain`·`blue`. 말하지 않은 색·재질은 지금 값을 두고, 없으면 `green`·`matte`.
+- `quote` 가 사용자의 말에 없으면 거절한다. 무엇으로 바꿀지 없는 말(「모습 바꾸고 싶어」)은 `open_screen(pickle)`. 통화에서도 그 카드다.
+- 목록에 없는 것(3D, 동물, 사진)은 못 한다고 말하고 바꾸지 않는다.
+- `SCREEN_LABELS.pickle.name` 에 「모습」을 더한다. 말로 하는 흐름의 시험용으로 `dev/devLlmRules.ts` 에 규칙을 더한다.
+
+### 보이는 자리
+
+| 자리 | 코드 | 누구의 모습 |
+|---|---|---|
+| 채팅 머리 | `designsystem/Structure.kt` `PickleHeader` | 내 것 |
+| 프로필 | `ui/proactive/PickleProfile.kt` | 내 것 |
+| 통화, 통화 중 전화 화면 | `ui/call/CallScreen.kt`, `PhoneScreen.kt` | 내 것 |
+| 빈 화면 | `designsystem/States.kt`(`pickle = true`) | 내 것 |
+| 키 설정·옮기기 | `ui/KeySetupScreen.kt`, `KeyTransferScreens.kt` | 내 것 |
+| 로그인·온보딩 | `ui/AuthScreens.kt`, `OnboardingScreens.kt` | 기본(로그인 전, 고르기 전) |
+| 연락처 목록·상세 | `ui/peer/ContactsTab.kt`, `ContactDetail.kt` | 상대 것 |
+| 연락처 추가 확인 | `ui/peer/AddContact.kt` | 상대 것 |
+| 위젯 | §3 | 내 것 |
+
+- 내 것은 `LocalPickleLook` 하나를 `PickleDisc` 가 읽는다. 호출하는 자리는 고치지 않는다.
+- 상대가 고르지 않았으면 지금의 첫 글자 원이다. 골랐으면 그 모습을 `InitialAvatar` 자리에 같은 크기로 그린다. 「화면 및 디자인」의 사진 크기·숨김은 그대로 따른다.
+- 바꾸지 않는 것: 런처 아이콘, 알림 아이콘, 웹 페이지(`/add/`, `/join/`).
+
+### 저장과 동기화
+
+마이그레이션 `0054` 하나: `pickles.look jsonb`(NULL 허용). 옛 줄은 NULL 이다.
+
+| API·프로토콜 | 내용 |
+|---|---|
+| `GET /v1/me` | `pickle.look` |
+| `PUT /v1/pickle/look` `{ look }` | 목록 밖 값·모르는 키는 400, 가입 전은 409 |
+| `GET /v1/features` | `pickleLook: true` |
+| 이벤트 `pickle.look` `{ look }` | 내 모든 기기 |
+| 이벤트 `contacts.changed`(있는 것) | 나를 연락처에 둔 사람에게. 다시 받아 새 모습을 보인다 |
+| `ContactDto`, `ContactLookupResponse` | `look`. 지금 이름이 보이는 사람에게만 간다. 차단·삭제 사용자는 `null` |
+
+- 화면과 말 두 길 모두 같은 저장 함수(저장 + 이벤트 둘)를 쓴다.
+- 앱은 마지막 모습을 `readyPickleName` 처럼 기기에 둔다. 콜드 스타트에 기본 모습이 번쩍이지 않는다.
+- 옛 앱은 `look` 과 `pickle.look` 을 무시하고 기본 모습을 보인다.
+
+### 접근성
+
+- 그리드의 칸은 라디오 버튼이고 읽을 이름이 있다: 「파랑」, 「ㄱ 모양」, 「별 모양」, 「젤리 재질」. 고른 칸은 색만이 아니라 테두리·체크로도 보인다.
+- 미리보기와 `PickleDisc` 는 장식(`contentDescription = null`)이다.
+- 색은 `designsystem/Color.kt` 에 라이트·다크 값으로 둔다. 몸·바탕의 대비 3:1 이상을 시험으로 지킨다.
+
+## 3. 홈 화면 위젯
+
+### 모양과 동작
+
+| | 안드로이드 | 아이폰 (우리 값) |
+|---|---|---|
+| 작은 것 | 2×1: 그림, 이름, 「대화」·「통화」 | `systemSmall`: 그림, 이름, 「대화」·「통화」 |
+| 큰 것 | 2×2: 큰 그림, 이름, 「대화」·「통화」 | `systemMedium`(2×1 자리) |
+
+- 몸통과 「대화」는 채팅, 「통화」는 통화다.
+- 배경은 `plain` 이면 그 색의 옅은 색, 나머지는 기본 표면색이다. 다크 모드 값을 따로 둔다.
+- 이름이 없으면 「피클」.
+- 대화 내용·일정·알림 수는 싣지 않는다.
+- 「통화」는 지금 채팅의 통화 버튼과 같다: 채팅 탭에서 마이크 권한을 확인하고 바로 건다. 통화를 못 쓰는 서버면 채팅만 연다. 이미 통화 중이면 그 통화를 보인다.
+- 앱 잠금이 켜져 있으면 `AppLock.afterUnlock` 뒤에 연다. 콜드 스타트면 채팅이 뜰 때까지 요청을 들고 있다가 한 번만 쓴다. 로그인 전이면 버리고 로그인 화면이다.
+- 버튼의 설명: 「{이름}과 대화」, 「{이름}에게 전화」. 그림은 장식이다.
+- 위젯의 고정 문구는 휴대폰 언어를 따른다 (우리 값).
+
+### 스냅샷
+
+```mermaid
+flowchart LR
+  S[서버] -- "GET /v1/me, pickle.look" --> A[앱]
+  A -- "이름·모습·PNG" --> F[(스냅샷)]
+  F --> W[위젯]
+  W -- "대화 / 통화" --> L{앱 잠금}
+  L --> C[채팅·통화]
+```
+
+- 내용은 이름, 모습, 앱이 그려 둔 PNG 하나뿐이다. 토큰·서버 주소·계정 ID 는 넣지 않는다. 위젯은 서버에 묻지 않는다.
+- 이름·모습이 바뀌면 다시 쓰고 위젯을 새로 그리게 한다. 다른 휴대폰에서 바꾼 것은 앱이 이벤트를 받을 때 반영된다.
+- 로그아웃·계정 삭제·계정 바꾸기·세션 만료 때 지우고 위젯은 기본 모습과 「피클」이 된다. `signOut` 을 거치지 않는 `sessions.wipe` 길도 지운다.
+- 인터페이스는 `ui/commonMain` 의 `WidgetSnapshot { write(name, look, png); clear() }` 다. 테스트는 가짜를 넣는다.
+
+### 「홈 화면에 추가」
+
+- `MY_UPCOMING` 에서 위젯을 빼고 「나의 피클」에 「홈 화면 위젯」 줄을 둔다. 화면에는 미리보기와 「홈 화면에 추가」.
+- 안드로이드: `isRequestPinAppWidgetSupported` 면 2×2 를 `requestPinAppWidget`. 아니면 「이 휴대폰에서는 앱에서 바로 추가할 수 없어요. 홈 화면을 길게 눌러 위젯에서 추가해 주세요.」
+- 아이폰: 앱에서 추가하는 API 가 없어 늘 같은 문구를 보인다.
+
+### 안드로이드
+
+- `app` 모듈의 `widget/`. `AppWidgetProvider` 둘과 `RemoteViews`. 의존성을 더하지 않는다(Glance 안 씀).
+- 스냅샷은 `filesDir/widget/`. PNG 는 `RemoteViews.setImageViewBitmap` 으로 넣는다(가로·세로 512px 이하).
+- 옅은 배경은 색마다의 drawable(`values`·`values-night`)이다. 모서리를 지키려고 `setBackgroundColor` 는 쓰지 않는다.
+- 누르기는 `FLAG_IMMUTABLE` `PendingIntent` → `exported="false"` 인 `WidgetEntryActivity` → 요청을 프로세스 메모리에 두고 `MainActivity` 를 연다. `MainActivity` 는 exported 라 extra 로 받으면 다른 앱이 통화를 걸 수 있다.
+- 2×1 은 `targetCellHeight=1`, 2×2 는 `targetCellHeight=2`(API 31 미만은 `minWidth`·`minHeight`).
+
+### 아이폰
+
+- WidgetKit 확장 타깃 `PickleWidget`(`iosApp/PickleWidget/`). `PickleShared` 를 링크하지 않고 Swift 로 스냅샷만 읽는다.
+- 버튼은 `Button(intent:)` + `openAppWhenRun`(배포 대상 17.4). 인텐트는 앱·확장 두 타깃에 넣고 `isDiscoverable = false`. URL 스킴은 쓰지 않는다(Release 는 비어 있다).
+- 쓰기는 `ui/iosMain`, `WidgetCenter.reloadAllTimelines()` 는 `iOSApp.swift` 가 `newCallEngine` 처럼 넘긴다.
+- 확장의 번들 id 는 `$(PICKLE_BUNDLE_ID)$(PICKLE_BUNDLE_SUFFIX).widget`, 버전은 앱과 같다.
+
+#### 앱과 확장의 데이터
+
+| 방법 | 판단 |
+|---|---|
+| App Group 컨테이너 | **고른다.** 원본과 같은 동작(이름·모습 따라감) |
+| App Group 없이: 고정 그림과 버튼만 | 이름·모습이 안 보인다. App Group 이 없을 때의 동작으로만 쓴다 |
+| App Group 없이: 위젯 설정에서 모습 고르기 | 서버·앱과 값이 어긋난다. 안 쓴다 |
+| Keychain 공유 | 권한 파일이 똑같이 필요하고 파일을 두기에 맞지 않는다. 안 쓴다 |
+
+- App Group id 는 `group.$(PICKLE_BUNDLE_ID)$(PICKLE_BUNDLE_SUFFIX)`. 권한 파일에 `com.apple.security.application-groups` 를 둔다: 앱 Debug·Release(`AssociatedDomains.entitlements` 에도), 확장.
+- 컨테이너를 못 열면 앱은 쓰기를 건너뛰고 위젯은 기본 그림과 「피클」을 보인다. 버튼은 동작한다.
+
+| 빌드 | 서명 | 확인 |
+|---|---|---|
+| CI 시뮬레이터(`pr-check` `ios`) | 팀 없음 | 같은 `xcodebuild` 가 확장까지 빌드한다. 단계를 더하지 않는다 |
+| `Production.xcconfig`(유료 팀) | 자동 서명 | `docs/own-app.md` 에 App ID 둘과 App Group 을 적는다 |
+| `DeviceTest.xcconfig`(무료 계정 가능) | 자동 서명 | **확인 안 됨**: 무료 계정의 App Group 지원. 티켓 3이 실기기에서 확인한다 |
+
+- 확장이 서명되지 않는 환경을 위해 빌드 값 `PICKLE_WIDGET`(기본 `YES`)을 둔다. `NO` 면 확장을 서명하지 않고(`CODE_SIGNING_ALLOWED=NO`) 앱에 넣지 않으며(`EXCLUDED_SOURCE_FILE_NAMES=PickleWidget.appex`) App Group 권한을 뺀다. 앱 본체는 빌드·설치된다.
+- 티켓 3은 `PICKLE_WIDGET=NO` 빌드의 `.app` 에 `PlugIns` 가 없는지 확인한다. 위 설정으로 안 되면 확장을 뺀 scheme 을 하나 더 둔다.
+- `docs/development.md` 와 `DeviceTest.xcconfig` 주석에 값과 무료 계정의 App ID 개수 제한(확장도 하나)을 적는다.
+
+## 4. 나눌 단위와 시험
+
+### 티켓
+
+`0` 을 먼저 병합한다. 그 뒤 1(한 명)과 2·3(한 명)을 함께 돌린다.
+
+| 티켓 | 맡는 곳 |
+|---|---|
+| 0 뼈대 | 마이그레이션 `0054`, 프로토콜 타입·이벤트, 앱 API 클라이언트와 가짜, `LocalPickleLook`, 모습 그리기(`designsystem/PickleLook.kt`), `WidgetSnapshot` 과 쓰기·지우기 호출, 채팅·통화 열기 요청, 「나의 피클」 위젯 화면 |
+| 1 모습 | `PUT`·`/v1/me`·features, `agent/lookTools`, `core/base/settings`, 연락처 DTO, 편집 화면, `PickleProfile`, `ui/peer`, 스테이징 23 |
+| 2 안드로이드 위젯 | `app/widget`, 매니페스트, `res/*_widget*`, 고정 요청 |
+| 3 아이폰 위젯 | `iosApp`(타깃·권한·xcconfig), `ui/iosMain` 의 스냅샷, 문서 |
+
+문구는 티켓마다 자기 문자열 파일에 둔다. README·`docs/development.md`·`docs/own-app.md` 는 해당 티켓이 고친다.
+
+### 시험
+
+고치기 전에 실패하는 시험을 먼저 넣고 `test-speed-budget` 을 따른다. 고정 대기를 넣지 않고 CI 잡을 늘리지 않는다.
+
+| 티켓 | 시험 |
+|---|---|
+| 0 | 옛 데이터에 마이그레이션, 모르는 이벤트를 옛 해석이 무시, `look = null` 이면 기존 화면 그림 시험이 그대로, 로그아웃·삭제·만료 뒤 `clear()` |
+| 1 | `PUT` 의 거절 값, 이벤트 둘, 차단·삭제 사용자의 `look` 없음, `quote` 불일치 거절, 저장 전 뒤로 가면 안 바뀜, US·JP 의 탭, 옛 서버에 줄 없음, 색 대비, 칸의 읽을 이름 |
+| 2 | Robolectric: 스냅샷 있음·없음의 `RemoteViews`(이름, 배경, 설명), 누르기의 도착지, `MainActivity` 에 extra 를 넣어도 통화 없음, 잠금 중에는 해제 뒤(시계를 당긴다), 고정 요청 지원·미지원 |
+| 3 | `iosSimulatorArm64Test`: 스냅샷 쓰기·지우기, 컨테이너 없음. CI `xcodebuild` 통과 |
+
+### 스테이징 확인
+
+`scripts/staging/check.mjs` 23(`look.mjs`): `PUT` → `/v1/me` 와 다른 기기 세션의 `pickle.look`, 상대의 연락처 목록에 `look`, 「모습 파란 동그라미로 바꿔 줘」 → `plain`·`blue`, `null` 로 되돌림. 위젯은 스테이징 항목이 없다.
+
+### 사람 손이 필요한 확인
+
+| 확인 | 티켓 |
+|---|---|
+| 안드로이드 런처에서 2×1·2×2, 「홈 화면에 추가」, 다크 모드 | 2 |
+| 아이폰 실기기의 App Group(무료·유료 서명), 위젯 버튼의 콜드 스타트 | 3 |
+
+## 5. 범위 밖
+
+- 3D 생명체·크리터·3D 월드
+- 사진을 올려 피클 그림으로 쓰기
+- 잠금 화면 위젯, Live Activity, 런처 아이콘 바꾸기
+- 위젯에 내용·일정·알림 수 싣기
