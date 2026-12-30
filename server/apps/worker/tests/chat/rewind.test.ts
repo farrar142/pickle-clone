@@ -1,4 +1,5 @@
 // 명세 18 §5: 되돌리기 도구·「[기록]」 줄·되돌린 말의 차례, 답장 인용의 모델 입력. 모델은 목 모델.
+import { readFileSync } from 'node:fs';
 import { asc, eq, inArray } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { cards, messages, pendingActions, users } from '@pickle/db';
@@ -6,7 +7,7 @@ import { insertCard, postMessage } from '@pickle/events';
 import { loadConnectSettings } from '@pickle/protocol';
 import type { Features } from '@pickle/core/base/feature.js';
 import { handleChatJob } from '@pickle/core/chat/chat.js';
-import { rewindFeature } from '@pickle/core/chat/rewindTools.js';
+import { REWIND_DESCRIPTION as rewindFeatureDescription, rewindFeature } from '@pickle/core/chat/rewindTools.js';
 import { createTurnRunner } from '@pickle/core/chat/turn.js';
 import { scriptedRouter, textReply, toolReply } from '../computerHelpers.js';
 import { createEnv, newSettingUser, type Env } from '../helpers.js';
@@ -150,5 +151,14 @@ describe('rewind_conversation', () => {
     await say(userId, 'ランチの話から消して', {}, call('ランチの話'), call('昼ごはんのおすすめを教えて'), '');
     expect(scripted.seen[1]!.json).toContain('1) 「明日の天気は？」 2) 「昼ごはんのおすすめを教えて」');
     expect((await screenCards(userId)).map((c) => (c.state as { query: string }).query)).toEqual([lunch.id]);
+  });
+});
+
+describe('되돌리기 확인 문구', () => {
+  it('도구 설명이 앱의 확인 문구를 그대로 옮긴다', () => {
+    const xml = readFileSync(new URL('../../../../../android/ui/src/commonMain/composeResources/values/strings_rewind.xml', import.meta.url), 'utf8');
+    const shown = /name="rewind_message">([^<]*)</.exec(xml)![1]!;
+    expect(shown).toContain('대화에서만 사라져요. 피클이 기억한 내용은 남아 있으니, 지우려면 「기억」에서 지워 주세요.');
+    expect(rewindFeatureDescription).toContain(shown);
   });
 });

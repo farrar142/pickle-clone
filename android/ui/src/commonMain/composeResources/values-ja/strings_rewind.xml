@@ -2,7 +2,7 @@
     <string name="bubble_reply">返信</string>
     <string name="bubble_rewind">ここから削除</string>
     <string name="rewind_title">このメッセージから削除しますか？</string>
-    <string name="rewind_message">このメッセージ以降の会話は表示されなくなります。記憶と記録は残り、記憶は別に削除する必要があります。作業・送信したもの・予約は取り消されません。元に戻せません。</string>
+    <string name="rewind_message">このメッセージ以降は会話からのみ消えます。ピクルが覚えた内容は残るので、消すには「記憶」で削除してください。作業・送信したもの・予約は取り消されず、消した会話は元に戻せません。</string>
     <string name="rewind_unfinished">終わっていないことがあります</string>
     <string name="rewind_failed">削除できませんでした</string>
     <string name="reply_deleted">削除されたメッセージ</string>

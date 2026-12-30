@@ -45,7 +45,13 @@ const stable = (v: unknown): string =>
 
 /** 카드에 고정하는 도구 정의의 해시. */
 export const toolHash = (tool: McpTool): string =>
-  createHash('sha256').update(stable([tool.name, tool.description ?? '', tool.inputSchema, tool.annotations ?? {}])).digest('hex');
+  createHash('sha256').update(stable([tool.name, tool.description ?? '', tool.inputSchema, tool.annotations ?? {}, ...(tool.title ? [tool.title] : [])])).digest('hex');
+
+/** 사람에게 보이는 도구 이름: `title`, `annotations.title`, 이름을 띄어 쓴 것 순서다. 서버의 글이라 한 줄 60자로 자른다. */
+export const toolTitle = (tool: McpTool): string => {
+  const line = (text: string | undefined) => [...(text ?? '').replace(/\s+/g, ' ').trim()].slice(0, 60).join('');
+  return line(tool.title) || line(tool.annotations?.title) || line(tool.name.replace(/[_-]+/g, ' ')) || tool.name;
+};
 
 const URL_KEY = /ur[il]|link|href|endpoint|webhook/i;
 const hasUrlInput = (schema: unknown): boolean => {

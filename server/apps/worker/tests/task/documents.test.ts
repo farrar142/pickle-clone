@@ -76,6 +76,17 @@ describe('문서 도구', () => {
     expect((await rows(userId)).map((r) => r.name)).toEqual(['引っ越しの準備リスト.docx', '문서.docx']);
   });
 
+  it('밑줄로 이은 제목은 문서 안에서 띄어 쓰고 파일 이름은 그대로다', async () => {
+    const userId = await newSettingUser(e);
+    for (const title of ['3분기_회의_안건', 'my_var 정리']) {
+      const tools = await loadTaskTools(features, { userId, taskId: await newTask(userId) });
+      await tools.run({ ...MAKE, input: { ...MAKE.input, title } });
+    }
+    const made = await rows(userId);
+    expect(made.map((r) => r.name)).toEqual(['3분기_회의_안건.docx', 'my_var_정리.docx']);
+    expect(await Promise.all(made.map(async (r) => (await stored(r.objectKey)).title))).toEqual(['3분기 회의 안건', 'my_var 정리']);
+  });
+
   it('고친 파일은 원래 문서를 읽은 뒤에만 번호를 붙여 새로 만든다', async () => {
     const userId = await newSettingUser(e);
     const first = await loadTaskTools(features, { userId, taskId: await newTask(userId) });

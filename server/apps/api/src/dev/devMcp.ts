@@ -35,8 +35,8 @@ export interface DevMcp {
 }
 
 const TOOLS = [
-  { name: 'search_notes', description: '회의록을 찾는다', inputSchema: { type: 'object', properties: { query: { type: 'string' } } }, annotations: { readOnlyHint: true } },
-  { name: 'add_note', description: '노트를 새로 적는다', inputSchema: { type: 'object', properties: { title: { type: 'string' }, text: { type: 'string' } }, required: ['title', 'text'] }, annotations: { readOnlyHint: false, destructiveHint: false } },
+  { name: 'search_notes', title: '회의록 찾기', description: '회의록을 찾는다', inputSchema: { type: 'object', properties: { query: { type: 'string' } } }, annotations: { readOnlyHint: true } },
+  { name: 'add_note', title: '노트 새로 적기', description: '노트를 새로 적는다', inputSchema: { type: 'object', properties: { title: { type: 'string' }, text: { type: 'string' } }, required: ['title', 'text'] }, annotations: { readOnlyHint: false, destructiveHint: false } },
 ];
 
 const token = () => randomBytes(24).toString('base64url');

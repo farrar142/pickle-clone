@@ -49,7 +49,7 @@ const ID: JSONSchema7 = { type: 'string', description: '문서 id' };
 const TOOLS: ToolSet = {
   [MAKE_DOCUMENT]: tool({
     description: '워드(docx)·엑셀(xlsx)·PPT(pptx)·PDF 파일을 만들어 보관함에 남긴다. 글과 표만 담는다.',
-    inputSchema: jsonSchema({ type: 'object', properties: { format: { type: 'string', enum: Object.keys(MIME) }, title: { type: 'string', description: '문서 제목. 파일 이름이 된다.' }, content: CONTENT, baseId: { type: 'string', description: '고치는 원래 문서의 id. 먼저 read_document 로 읽어야 한다.' } }, required: ['format', 'title', 'content'] }),
+    inputSchema: jsonSchema({ type: 'object', properties: { format: { type: 'string', enum: Object.keys(MIME) }, title: { type: 'string', description: '사용자가 읽을 문서 제목(밑줄 없이 띄어 쓴다). 파일 이름도 여기서 만든다.' }, content: CONTENT, baseId: { type: 'string', description: '고치는 원래 문서의 id. 먼저 read_document 로 읽어야 한다.' } }, required: ['format', 'title', 'content'] }),
   }),
   [APPEND_DOCUMENT]: tool({
     description: '이 작업에서 만든 문서 뒤에 내용을 이어 붙인다. 긴 문서를 나눠 만들 때 쓴다.',
@@ -88,6 +88,12 @@ const FAILURE = {
   too_big: '문서가 한도(글 10만 자, 슬라이드 30장, 시트 10개, 셀 5만 개)를 넘었다. 분량을 줄여 다시 만든다.',
   unsupported: '내용의 꼴이 형식에 맞지 않는다. docx·pdf 는 blocks, pptx 는 slides, xlsx 는 sheets 를 채워 다시 부른다.',
   failed: '만들지 못했다. 파일은 남지 않았다. 문서를 만들지 못했다고 말한다.',
+};
+
+/** 문서 안에 보이는 제목: 파일 이름처럼 쓴 것은 확장자를 떼고, 띄어쓰기 없이 밑줄로 이었으면 띄어 쓴다. */
+const readable = (title: string, format: string): string => {
+  const bare = title.replace(new RegExp(`\\.${format}$`, 'i'), '');
+  return /\s/.test(bare) ? bare : bare.replace(/_+/g, ' ').trim() || title;
 };
 
 const marker = (id: string) => `[문서 ${id}]`;
@@ -171,7 +177,7 @@ function documentTasks(url: string, send: typeof fetch, deps: FeatureDeps, ctx: 
       stem = base.name.replace(/\.[^.]+$/, '').replace(/-\d+$/, '');
       taken = (await db.select({ name: artifacts.name }).from(artifacts).where(eq(artifacts.userId, userId))).map((a) => a.name);
     }
-    const document: Doc = { format, title: title || stem, lang: await userLocale(db, userId), content };
+    const document: Doc = { format, title: readable(title || stem, format), lang: await userLocale(db, userId), content };
     // 작업을 다시 돌려도 같은 파일이 두 번 남지 않는다.
     const done = (await artifactsOfTask(db, taskId)).find((a) => a.document && canonical(a.document) === canonical(document));
     if (done) return made(`${marker(done.id)} ${done.name} 은 이미 만들어 보관함에 있다.`);

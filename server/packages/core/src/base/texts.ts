@@ -135,7 +135,7 @@ export const TASK_STATUS_TEXT: Readonly<Record<string, string>> = {
 export const RECORD_STEP_LIMIT = 12;
 
 /** 「12/22 14:05」(한국 시간). 한국은 서머타임이 없어 UTC+9 고정이다. */
-const kstStamp = (at: Date): string => {
+export const kstStamp = (at: Date): string => {
   const k = new Date(at.getTime() + 9 * 60 * 60_000).toISOString();
   return `${Number(k.slice(5, 7))}/${Number(k.slice(8, 10))} ${k.slice(11, 16)}`;
 };

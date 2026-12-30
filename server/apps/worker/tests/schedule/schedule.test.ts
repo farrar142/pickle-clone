@@ -5,6 +5,7 @@ import { createSchedule, removeSchedule, setTimeZone, updateSchedule, type NewSc
 import { briefingLeadMs, loadConnectSettings, type NoticePushData } from '@pickle/protocol';
 import type { FeatureDeps } from '@pickle/core/base/feature.js';
 import { fairOrder, scheduleEngineFeature, sweepSchedules } from '../../src/schedule/engine.js';
+import { historyOf } from '@pickle/core/chat/turn.js';
 import { deliverableRun, finishRun, startRun } from '@pickle/core/schedule/runs.js';
 import { createEnv, newSettingUser, type Env } from '../helpers.js';
 
@@ -63,6 +64,17 @@ describe('예약 엔진', () => {
     expect(await texts(userId)).toEqual(['약 먹기']);
     expect(pushes).toEqual([{ userId, type: 'schedule', scheduleId: s.id, title: '예약한 알림이 있어요' }]);
     expect((await runs(s.id))[0]).toMatchObject({ status: 'succeeded' });
+  });
+
+  it('보낸 예약 알림은 모델 이력에 보낸 시각이 있는 기록 줄로 실린다', async () => {
+    const userId = await newSettingUser(e);
+    const s = await reminder(userId);
+    clock = at('2026-12-23T00:00:10Z');
+    await sweepSchedules(deps);
+    await remind((await runs(s.id))[0]!.id, userId);
+    const sent = await e.t.db.select().from(messages).where(eq(messages.userId, userId));
+    const [line] = await historyOf({ db: e.t.db }, sent);
+    expect(line!.text).toMatch(/^\[기록\] \d+\/\d+ \d\d:\d\d에 예약 알림을 채팅에 보냈다: 「약 먹기」$/);
   });
 
   it('남은 「줄섬」은 1분 뒤 다시 넣고, 멎은 「도는 중」은 5분 뒤 실패다', async () => {
