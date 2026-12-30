@@ -118,8 +118,8 @@ export class SipLine implements PhoneLine {
   private failure(e: unknown): Failed {
     if (e instanceof SipCallError && e.sipStatusCode) return this.deps.carrier.outcome(e.sipStatusCode);
     if (!(e instanceof TwirpError)) return NETWORK;
-    // 울림 시한은 SIP 응답 없이 온다.
-    if (e.status === 408) return { kind: 'no_answer' };
+    // SIP 상태 없는 408 은 여러 가지다. 울림 시한만 「안 받음」이고, 응답을 놓친 트랜잭션 실패 같은 것은 회선 문제다.
+    if (e.status === 408 && e.message.includes('sip request timed out')) return { kind: 'no_answer' };
     // 인증을 거듭 거절당하면 SIP 상태 없이 글로만 온다.
     if (/last response 40[137]\b/.test(e.message)) return this.deps.carrier.outcome(407);
     return NETWORK;
