@@ -1,0 +1,94 @@
+package app.pickleclone.ui
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import app.pickleclone.ui.resources.Res
+import app.pickleclone.ui.resources.lock_prompt
+import app.pickleclone.ui.resources.lock_title
+import app.pickleclone.ui.resources.lock_unlock
+import kotlinx.coroutines.delay
+import org.jetbrains.compose.resources.stringResource
+
+/** 덮개 뒤에 새 창이 뜬 것을 본 뒤 덮개를 다시 올리기까지. */
+private const val RAISE_MS = 300L
+
+/**
+ * 화면 가리기와 앱 잠금(명세 18 §6). [content] 는 그대로 두고 위를 덮어, 화면 상태와 고르기 창의 결과가 남는다.
+ * [above] 는 덮개 위에 떠야 하는 것(걸려 온 통화)이고, 있는 동안 [aboveShown] 이 참이다.
+ */
+@Composable
+fun LockLayer(
+    lock: AppLock?,
+    onLeaveApp: () -> Unit,
+    aboveShown: Boolean = false,
+    above: @Composable () -> Unit = {},
+    content: @Composable () -> Unit,
+) {
+    if (lock?.hideScreen == true) CaptureBlock()
+    Box(propagateMinConstraints = true) {
+        content()
+        if (lock?.locked == true) LockCover(lock, onLeaveApp, aboveShown, above)
+    }
+}
+
+@Composable
+private fun LockCover(lock: AppLock, onLeaveApp: () -> Unit, aboveShown: Boolean, above: @Composable () -> Unit) {
+    // 덮개 창이 뜨기 전 첫 화면에도 내용이 보이지 않게 본 창도 덮는다.
+    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {}
+    val focus = LocalFocusManager.current
+    LaunchedEffect(Unit) { focus.clearFocus() }
+    var asking by remember { mutableStateOf(true) }
+    // 앞에 오기 전에는 묻지 않는다. 한 번 묻기 시작하면 인증 화면이 앱을 가려도 그대로 둔다.
+    var resumed by remember { mutableStateOf(false) }
+    LifecycleResumeEffect(Unit) {
+        resumed = true
+        onPauseOrDispose {}
+    }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    var layer by remember { mutableIntStateOf(0) }
+    val title = stringResource(Res.string.lock_prompt)
+    val covered by rememberUpdatedState(aboveShown)
+    key(layer) {
+        TopCover {
+            // 잠긴 뒤에 뜬 대화상자는 덮개보다 위다. 초점을 빼앗기면 덮개를 다시 올린다.
+            val focused = LocalWindowInfo.current.isWindowFocused
+            var had by remember { mutableStateOf(false) }
+            LaunchedEffect(focused) {
+                if (focused) {
+                    had = true
+                } else if (had && !asking && !covered && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                    delay(RAISE_MS)
+                    layer++
+                }
+            }
+            BackHandler(onBack = onLeaveApp)
+            Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                CenteredState(stringResource(Res.string.lock_title), action = stringResource(Res.string.lock_unlock), onAction = { asking = true })
+            }
+            if (asking && resumed && !aboveShown) {
+                LocalDeviceUnlock.current.Prompt(title) {
+                    asking = false
+                    if (it) lock.unlock()
+                }
+            }
+            above()
+        }
+    }
+}

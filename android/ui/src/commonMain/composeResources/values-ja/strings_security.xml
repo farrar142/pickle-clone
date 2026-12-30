@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="security_title">セキュリティ</string>
+    <string name="security_app_lock">アプリロック</string>
+    <string name="security_hide_screen">画面を隠す</string>
+    <string name="security_hide_screen_scope">アプリ切り替え画面だけを隠します。スクリーンショットや画面収録は防げません。</string>
+    <string name="security_no_device_lock">先にスマートフォンの画面ロックを設定してください</string>
+    <string name="security_app_lock_prompt">アプリロックを変更</string>
+    <string name="lock_title">ロックされています</string>
+    <string name="lock_unlock">ロックを解除</string>
+    <string name="lock_prompt">Pickleのロックを解除</string>
+</resources>
