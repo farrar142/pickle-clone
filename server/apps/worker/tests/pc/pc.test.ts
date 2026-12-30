@@ -437,6 +437,36 @@ describe('PC 의 피클 탭', () => {
   });
 });
 
+describe('PC 브라우저의 결제 버튼', () => {
+  it('허락한 결제는 PC 를 기다렸다 이어도 다시 판정하지 않고 누른다', async () => {
+    const ran: string[] = [];
+    const fake = new FakePc({ judge, execute: async (call) => (ran.push(call.tool), { ok: true, output: { text: '- button "결제하기" [ref=e1]', pageUrl: 'https://shop.example/cart' } }) });
+    const calls = [USE, { id: 'o1', name: 'browser_open', input: { url: 'https://shop.example/cart' } }, { id: 'c1', name: 'browser_click', input: { ref: 'e1' } }];
+    let pcId = '';
+    const { userId, taskId } = await start(USE, async (u, p) => ({ pcId } = await add(u, p, { pc: fake })));
+    await e.t.db.update(pickles).set({ autonomy: 'ask_always' }).where(eq(pickles.userId, userId));
+    const at = new Date();
+    await e.t.db.insert(permissionRequests).values({ userId, taskId, callId: 'pay', emoji: '🛒', title: '결제할까요?', rows: [], options: [{ id: 'o1', label: '결제하기' }], status: 'answered', optionId: 'o1', answeredBy: 'button', answeredAt: at, holdUntil: at });
+    script(calls);
+    const next = handler;
+    handler = (p, n) => {
+      // 누르기 직전에 PC 가 꺼진다.
+      if (p.json.includes('"o1"') && !p.json.includes('"c1"')) directory.setOnline(pcId, false);
+      return next(p, n);
+    };
+    await runTask(deps(), taskId);
+    expect(await lastRequest(taskId)).toMatchObject({ pc: { type: 'offline' } });
+
+    const resumes: string[] = [];
+    directory.setOnline(pcId, true);
+    await e.redis.set(pcOnlineKey(pcId), '1');
+    await wakePcWaits({ db: e.t.db, redis: e.redis, queue: { enqueueResume: async (_t: string, _u: string, requestId: string) => void resumes.push(requestId) } }, userId);
+    await e.redis.del(pcOnlineKey(pcId));
+    await resumeTask(deps(), taskId, resumes[0]!);
+    expect(ran).toEqual(['browser_open', 'browser_click']);
+  });
+});
+
 describe('오염과 「PC 파일 읽음」(명세 08 §10)', () => {
   const OPEN = { id: 'b1', name: 'browser_open', input: { url: 'https://example.com' } };
   const marks = async (taskId: string) => {

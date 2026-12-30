@@ -1,4 +1,5 @@
 import { LauncherError, TIMED_OUT, within, BrowserSession, ComputerTools, KernelFs, waitForComputer, stillThere, whileMine, type ComputerEndpoint, type Launcher, type OutputStore, type GuardOptions, type PageProbe, type TakeoverScreen, type ToolOutcome, type VaultComputer } from '@pickle/computer';
+import type { PressGate } from '@pickle/computer';
 import { VAULT_ENV } from '@pickle/vault';
 import { ComputerStuckError, type ComputerProvider, type ComputerSession } from './computer.js';
 import type { WorkspaceProvisioner } from './workspace.js';
@@ -10,7 +11,7 @@ export interface ComputerBackend {
 }
 
 export interface Connection {
-  execute(tool: string, input: unknown, ctx: { seq: number }): Promise<ToolOutcome>;
+  execute(tool: string, input: unknown, ctx: { seq: number; gate?: PressGate }): Promise<ToolOutcome>;
   close(): Promise<void>;
   waitingAt?(): string;
   vault?: VaultComputer;

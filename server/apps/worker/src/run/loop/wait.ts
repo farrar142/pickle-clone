@@ -14,12 +14,12 @@ import { changeInstruction } from '@pickle/core/chat/chatAnswer.js';
 import { pendingInterrupt } from '@pickle/core/task/interrupt.js';
 import { logToolFailed } from './base.js';
 import { answeredCardOf, askChoice, askPermission, awaitAnswer, DEFAULT_PERMISSION_LIMITS, openWait, optionLabelOf, requestCount, tooManyWaiting, WAITING_LABEL, type Opened, type WaitInput } from '@pickle/core/task/permission.js';
-import { alreadyApprovedText, covered, missingCardText, namesSavedCard, paysFor, payLabels, previousPayment, PREVIOUS_LABEL, purchaseApproval } from '@pickle/core/purchase/purchase.js';
+import { alreadyApprovedText, covered, missingCardText, namesSavedCard, paysFor, payLabels, previousPayment, PREVIOUS_LABEL, purchaseApproval, sameSite } from '@pickle/core/purchase/purchase.js';
 import { isLoginService } from '@pickle/core/purchase/loginServices.js';
 import { askInput, expireCode, inputFormOf, inputResultText, inputTitle, toolOfForm, wrongPassword, codeFilled, accessState, ACCESS_ON_TEXT, ACCESS_UNKNOWN_TEXT, UNATTENDED_TEXT, type InputRequest } from '@pickle/core/purchase/vaultInput.js';
 import { cardTitleOps } from '../../base/retitle.js';
 import { redactDeep } from '../../base/redact.js';
-import { withSiteRow } from '../../base/siteRow.js';
+import { shopOf, withSiteRow } from '../../base/siteRow.js';
 import { INTERRUPTED_CALL_TEXT } from '@pickle/core/base/texts.js';
 import { transitionTask } from '@pickle/core/task/taskState.js';
 import { awaitTakeover, CLOSING_MS, endTakeover, forgetLive, openTakeover, type LiveDeps, type OpenedTakeover, type TakeoverTarget } from '../../task/takeover.js';
@@ -181,7 +181,7 @@ async function prepareWait(d: Desk, s: State, call: AgentCall): Promise<{ error:
     return { error: ACCESS_FIRST_TEXT, reason: 'access_first' };
   }
   const approval = peer ? null : await purchaseApproval(db, taskId, s.changedAt);
-  if (approval && !s.reminded.has(approval.id) && paysFor(payLabels(parsed.value)) && covered(approval, asked)) {
+  if (approval && !s.reminded.has(approval.id) && paysFor(payLabels(parsed.value)) && covered(approval, asked) && sameSite(approval.press?.site, shopOf(s.pageUrl))) {
     s.reminded.add(approval.id);
     return { error: alreadyApprovedText(approval), reason: 'already_approved' };
   }
@@ -197,7 +197,11 @@ async function prepareWait(d: Desk, s: State, call: AgentCall): Promise<{ error:
     open: async (conn, base) => {
       // 통화에서 시작한 작업은 카드에도 실제로 쓴 수준을 남긴다.
       const [p] = task.fromCallId ? await db.select({ autonomy: pickles.autonomy }).from(pickles).where(eq(pickles.userId, userId)) : [];
-      return askPermission({ db: conn, redis }, limitsOf(d), { ...base, input, asksBefore: s.askBase, ...(peer ? { autonomy: 'ask_always' } : task.fromCallId ? { autonomy: strictAutonomy(p?.autonomy) } : {}) });
+      const card = await askPermission({ db: conn, redis }, limitsOf(d), { ...base, input, asksBefore: s.askBase, ...(peer ? { autonomy: 'ask_always' } : task.fromCallId ? { autonomy: strictAutonomy(p?.autonomy) } : {}) });
+      // 결제 승인은 카드를 띄운 때의 사이트에 묶인다.
+      const site = shopOf(s.pageUrl);
+      if (!('error' in card) && !peer && site && paysFor(payLabels(value))) await conn.update(permissionRequests).set({ press: { site, names: [] } }).where(eq(permissionRequests.id, card.requestId));
+      return card;
     },
     opened: async () => {
       if (peer || runId) return;

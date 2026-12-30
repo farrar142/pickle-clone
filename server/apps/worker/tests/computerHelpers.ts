@@ -1,5 +1,7 @@
 import { MockLanguageModelV4 } from 'ai/test';
-import { LauncherError, type ToolOutcome } from '@pickle/computer';
+import { LauncherError, type Press, type ToolOutcome } from '@pickle/computer';
+import { elementLine, nameOf } from '@pickle/core/purchase/payName.js';
+import { PICKS } from '@pickle/core/purchase/purchase.js';
 import type { ModelRouter } from '@pickle/agent';
 import { eq } from 'drizzle-orm';
 import { tasks, type Db } from '@pickle/db';
@@ -80,6 +82,16 @@ export class FakeComputer implements ComputerProvider {
   /** 열림·닫힘이 일어날 때마다 불린다(시험이 사건으로 기다리게). */
   onChange: () => void = () => {};
   outcome: (tool: string, input: unknown) => ToolOutcome = (tool, input) => ({ ok: true, label: `${tool} 했어요`, text: `결과 ${JSON.stringify(input)}` });
+  /** 누르는 순간에 읽는 요소와 화면. 기본은 `outcome` 의 글에서 [ref] 줄을 찾는다. */
+  press: (tool: string, input: unknown) => Press = (tool, input) => {
+    const own = this.outcome(tool, input);
+    const ref = (input as { ref?: string }).ref ?? '';
+    const text = own.text.includes('[ref=') ? own.text : this.outcome('browser_read', {}).text;
+    const line = tool === 'browser_click' ? elementLine([text], ref) : null;
+    return { names: line && nameOf(line) ? [nameOf(line)] : [], pick: !!line && PICKS.test(line), url: own.pageUrl ?? '', cardField: false, headings: [], text };
+  };
+  /** 다음 누름은 요소를 못 찾는다(누르지 않은 것이 분명한 실패). */
+  missNext = false;
 
   async cleanup(o: { taskId: string }): Promise<void> {
     this.cleaned.push(o.taskId);
@@ -96,7 +108,14 @@ export class FakeComputer implements ComputerProvider {
     this.maxRunning = Math.max(this.maxRunning, this.running);
     this.onChange();
     return {
-      run: async (tool, input) => {
+      run: async (tool, input, ctx) => {
+        const sends = tool === 'browser_click' || (tool === 'browser_type' && !!(input as { submit?: boolean }).submit);
+        if (sends && this.missNext) {
+          this.missNext = false;
+          return { ok: false, label: '누르지 못했어요', text: 'ref 를 찾지 못했다' };
+        }
+        const held = sends && ctx.gate ? await ctx.gate(this.press(tool, input)) : null;
+        if (held !== null) return { ok: false, label: '누르지 못했어요', text: held };
         this.runs.push({ taskId: o.taskId, tool, input });
         if (this.failNext) {
           const error = this.failNext;

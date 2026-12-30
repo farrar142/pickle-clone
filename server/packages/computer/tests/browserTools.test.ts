@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { BrowserSession } from '../src/browser.js';
 import { ComputerTools, type OutputStore } from '../src/tools.js';
 import type { ComputerFs } from '../src/fs.js';
+import type { Press } from '../src/press.js';
 import { findChromium, launchChromium, type RunningChromium } from './chromium.js';
 import { startSite } from './site.js';
 
@@ -68,6 +69,24 @@ describe.skipIf(!exe)('컴퓨터 도구 — 실제 Chromium 에 CDP 로 붙어 �
     expect(again.text).not.toContain('창이 닫혀');
     // 새 창이 늦게 붙으면 다음 시험이 연 화면 대신 이 창을 읽는다.
     await expect.poll(async () => (await session.info()).url).toBe(`${site.origin}/login`);
+  });
+
+  it('누르기 직전의 판정은 실제 요소의 이름과 그때의 화면을 받고, 막으면 누르지 않는다', async () => {
+    await tools.execute('browser_open', { url: `${site.origin}/press` }, { seq: 151 });
+    const read = await tools.execute('browser_read', {}, { seq: 152 });
+    const ref = (line: RegExp) => new RegExp(`${line.source}[^\\n]*\\[ref=(\\w+)\\]`).exec(read.text)![1];
+    const seen: Press[] = [];
+    const gate = async (p: Press) => (seen.push(p), '막음');
+    const clicked = await tools.execute('browser_click', { ref: ref(/button "감싼 것"/) }, { seq: 153, gate });
+    await tools.execute('browser_click', { ref: ref(/img "구매하기"/) }, { seq: 154, gate });
+    await tools.execute('browser_click', { ref: ref(/radio "카드 결제"/) }, { seq: 155, gate });
+    const sent = await tools.execute('browser_type', { ref: ref(/textbox "수량"/), text: '1', submit: true }, { seq: 156, gate });
+    expect(clicked).toMatchObject({ ok: false, text: expect.stringContaining('막음') });
+    expect(sent.ok).toBe(false);
+    expect(seen.map((p) => [p.names.join('|'), p.pick])).toEqual([['감싼 것|결제하기', false], ['구매하기', false], ['', true], ['송금하기', false]]);
+    expect(seen[0]).toMatchObject({ cardField: true, headings: ['주문서'], url: `${site.origin}/press` });
+    expect(seen[0]!.text).toContain('총 결제금액 12,000원');
+    expect(site.hits.filter((h) => h.startsWith('/press'))).toEqual(['/press']);
   });
 
   it('저장하는 읽기 결과의 첫 줄에 제목과 쿼리·조각 없는 주소를 가려서 남기고, 모델에게 주는 글은 그대로다', async () => {

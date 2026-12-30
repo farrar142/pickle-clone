@@ -1,12 +1,23 @@
 // 허락 카드의 글(#609). 서버가 아는 사실만 적는다: 답은 주문 완료가 아니다.
 
-/** 내는 일의 낱말과 그 일의 이름. 모델은 사용자의 말로 카드를 쓰므로 세 언어를 본다. */
-const PAY_WORDS: ReadonlyArray<readonly [RegExp, string]> = [
-  [/결제|\b(?:pay|payment|checkout)\b|\bcheck[ -]out\b(?=\s*(?:$|now\b|(?:(?:your|the|my)\s+)?(?:shopping\s+)?(?:cart|basket|order)\b))|支払|決済/i, '결제'],
+/**
+ * 돈이 나가는 말과 그 일의 이름. 버튼을 누를 때의 판정과 허락 카드가 결제 승인인지의 판정이 이 표를 같이 쓴다.
+ * 모델은 사용자의 말로 카드를 쓰므로 세 언어를 본다.
+ */
+export const MONEY_WORDS: ReadonlyArray<readonly [RegExp, string]> = [
+  [/결제|\b(?:pay|payment|checkout)\b|\bcheck[ -]out\b(?=\s*(?:$|now\b|(?:(?:your|the|my)\s+)?(?:shopping\s+)?(?:cart|basket|order)\b))|支払|決済|課金|確定/i, '결제'],
   [/주문|\border\b|注文/i, '주문'],
-  [/구매|\b(?:purchase|buy)\b|購入/i, '구매'],
+  [/구매|사기$|\b(?:purchase|buy)\b|購入/i, '구매'],
   [/예약|\b(?:book|booking|reserve|reservation)\b|予約/i, '예약'],
-  [/신청|\b(?:apply|subscribe|subscription)\b|申し?込/i, '신청'],
+  [/신청|\bapply\b|申し?込/i, '신청'],
+  [/구독|\b(?:subscribe|subscription)\b|定期購読/i, '구독'],
+  [/(?:멤버[십쉽]|유료|프리미엄|정기)[^,.]{0,8}가입|有料(?:会員)?登録/i, '가입'],
+  [/송금|돈\s?보내|\bsend\s+(?:money\b|(?=[$₩€£¥]|\d))|\bwire\b|送金/i, '송금'],
+  [/이체|\btransfer\b|振り?込/i, '이체'],
+  [/충전(?!기|\s*(?:케이블|단자|선))|\btop[ -]?up\b|\badd funds\b|チャージ/i, '충전'],
+  [/후원|기부|\bdonat(?:e|ion)\b|寄付/i, '후원'],
+  [/납부|(?:금|료|비|값)\s?내기|納付/i, '납부'],
+  [/입금|\bdeposit\b|入金/i, '입금'],
 ];
 /** 장바구니에 담기만 하는 말. 담고 나서 사거나(「담아 주문」·add … and pay·入れて注文) 담긴 것을 사는 글은 아니다. */
 const ADDS_TO_CART = [
@@ -24,7 +35,7 @@ const DECLINE_LABEL = /지 (않기|말기)$/;
 const FOREIGN_DECLINE = /^(?:don[’']?t|do not|no\b|not now)|しない$|やめる$/i;
 /** 처음 나오는 낱말의 일 이름. */
 const payWord = (text: string): string | null =>
-  ADDS_TO_CART.some((p) => p.test(text)) ? null : (PAY_WORDS.flatMap(([words, name]) => { const at = words.exec(text)?.index; return at === undefined ? [] : [{ at, name }]; }).sort((a, b) => a.at - b.at)[0]?.name ?? null);
+  ADDS_TO_CART.some((p) => p.test(text)) ? null : (MONEY_WORDS.flatMap(([words, name]) => { const at = words.exec(text)?.index; return at === undefined ? [] : [{ at, name }]; }).sort((a, b) => a.at - b.at)[0]?.name ?? null);
 
 export const paysFor = (texts: string[]): boolean => texts.some((t) => payWord(t) !== null);
 

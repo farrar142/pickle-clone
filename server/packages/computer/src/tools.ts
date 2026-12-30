@@ -1,4 +1,5 @@
 import { PENDING_FRAMES_NOTE } from './notes.js';
+import type { PressGate } from './press.js';
 import { bare, BrowserSession, BrowserToolError, PageStalledError, REFUSED_STATUS } from './browser.js';
 import { writeTaskFile, type ComputerFs } from './fs.js';
 import { normalizeTaskPath, PathRejected } from './paths.js';
@@ -14,6 +15,8 @@ export interface ToolContext {
   taskId: string;
   /** 단계 번호(`task_steps.seq`). 원문 보관 키에 쓴다. */
   seq: number;
+  /** 누르기·보내기 직전의 판정. */
+  gate?: PressGate;
 }
 
 export interface ToolOutcome {
@@ -77,7 +80,7 @@ export class ComputerTools {
     return { ...outcome, receipts: fresh, text: `[완료 화면] ${fresh[0]} — 끝맺는 답에 그대로 적는다.\n${outcome.text}` };
   }
 
-  async execute(tool: string, input: unknown, ctx: Pick<ToolContext, 'seq'>): Promise<ToolOutcome> {
+  async execute(tool: string, input: unknown, ctx: Pick<ToolContext, 'seq' | 'gate'>): Promise<ToolOutcome> {
     if (!isComputerTool(tool)) return { ok: false, label: stepLabel(tool, input), text: `알 수 없는 도구: ${tool}` };
     const i = (input && typeof input === 'object' ? input : {}) as Record<string, unknown>;
     let pageUrl: string | null = null;
@@ -107,7 +110,7 @@ export class ComputerTools {
     return this.o.browser.vault.redact(text);
   }
 
-  private async run(tool: ComputerToolName, i: Record<string, unknown>, ctx: Pick<ToolContext, 'seq'>, seePage: (u: string) => void): Promise<ToolOutcome> {
+  private async run(tool: ComputerToolName, i: Record<string, unknown>, ctx: Pick<ToolContext, 'seq' | 'gate'>, seePage: (u: string) => void): Promise<ToolOutcome> {
     const { browser, fs, outputs, taskId } = this.o;
     switch (tool) {
       case 'browser_open': {
@@ -136,14 +139,14 @@ export class ComputerTools {
       }
       case 'browser_click': {
         await this.beforeAction();
-        const r = await browser.click(i.ref);
+        const r = await browser.click(i.ref, ctx.gate);
         seePage(r.url);
         return this.withReceipt({ ok: true, label: stepLabel(tool, i, { button: buttonName(r.pressed, this.typed) }), text: `눌렀다. 지금 페이지: ${r.title || '(제목 없음)'} — ${r.url}` });
       }
       case 'browser_type': {
         await this.beforeAction();
         if (typeof i.text === 'string') this.typed.add(i.text);
-        const r = await browser.type(i.ref, i.text, i.submit);
+        const r = await browser.type(i.ref, i.text, i.submit, ctx.gate);
         seePage(r.url);
         return this.withReceipt({ ok: true, label: stepLabel(tool, i), text: `입력했다${i.submit ? '(제출)' : ''}. 지금 페이지: ${r.title || '(제목 없음)'} — ${r.url}` });
       }

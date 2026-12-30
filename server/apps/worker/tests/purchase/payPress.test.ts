@@ -9,7 +9,7 @@ import { createEnv, newSettingUser, type Env } from '../helpers.js';
 
 let e: Env;
 const computer = new FakeComputer();
-computer.outcome = (tool) => ({ ok: true, label: `${tool} 했어요`, text: '- button "결제하기" [ref=e1]' });
+computer.outcome = (tool) => ({ ok: true, label: `${tool} 했어요`, text: '- heading "컵" [ref=e0]\n- button "결제하기" [ref=e1]' });
 let handler: (p: Prompt) => unknown = () => textReply('기본');
 const scripted = scriptedRouter((p) => handler(p), '🛒 컵 주문');
 

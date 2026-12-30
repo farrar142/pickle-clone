@@ -1,15 +1,39 @@
 /**
  * 결제 버튼은 허락한 뒤에만 누른다. 「매번」·「되돌리기 힘든 일만」 수준에서 결제·주문·예약을 끝낼 수 있는 누름과 Enter 보내기는
- * 이 작업에 아직 쓰지 않은 구매 승인이 있어야 실행한다.
+ * 누르는 순간의 실제 요소로 판정해, 이 작업의 구매 승인이 그 사이트·금액에 맞을 때만 실행한다. 승인 하나는 한 결제의 흐름에 쓴다.
  */
-import { and, eq, isNull } from 'drizzle-orm';
-import { permissionRules, pickles, type Db } from '@pickle/db';
+import { and, eq, isNull, sql } from 'drizzle-orm';
+import { permissionRequests, permissionRules, pickles, type Db } from '@pickle/db';
 import { strictAutonomy } from '@pickle/agent';
-import { elementLine, endsPayment, nameOf } from './payName.js';
-import { cardFilled, covered, PICKS, purchaseApproval } from './purchase.js';
+import { siteName, type Press } from '@pickle/computer';
+import { moneyIn, pageAmounts, payable, sameMoney } from './money.js';
+import { elementLine, nameKey, nameKind, nameOf, paysLast } from './payName.js';
+import { allowsPaying } from './payRule.js';
+import { cardFilled, declinedPurchase, PICKS, purchaseApproval, sameSite, spendApproval } from './purchase.js';
+
+export { allowsPaying };
 
 /** 이름만으로는 무엇을 누르는지 모르는 것. */
 const GENERIC = /^(?:확인|완료|다음|계속|진행|동의|동의하고 계속|전송|보내기|제출|ok|okay|confirm|submit|continue|next|done|yes|send|checkout|check out|確認|完了|次へ|続ける|送信|同意|はい)(?:\s*(?:하기|する))?$/i;
+/** 이보다 긴 글은 버튼 이름이 아니라 감싼 영역의 글이다. */
+const NAME_MAX = 80;
+
+/** `name`: 결제를 끝낼 수 있는 누름. `unknown`: 무엇을 누르는지 모르는 누름·보내기. `free`: 그 밖. */
+export function pressKind(press: Press): { kind: 'free' | 'unknown' } | { kind: 'name'; name: string } {
+  if (press.pick) return { kind: 'free' };
+  const short = press.names.filter((n) => n.length <= NAME_MAX);
+  const paying = short.find((n) => !GENERIC.test(n) && nameKind(n) === 'pay');
+  if (paying) return { kind: 'name', name: paying };
+  if (short.length === 0 || short.some((n) => GENERIC.test(n) || nameKind(n) === 'unsure')) return { kind: 'unknown' };
+  return { kind: 'free' };
+}
+
+/** 카드 번호 칸이나 결제 금액이 있거나, 주소·제목이 결제 화면이다. */
+export function looksLikePayment(press: Press): boolean {
+  if (press.cardField || /\/(?:checkout|payment|pay)(?:[/?#.]|$)/i.test(press.url)) return true;
+  if (press.headings.some((h) => /결제|checkout|payment|お支払|決済/i.test(h) && !/완료|내역|수단|안내|complete|history|method|完了|履歴|方法|案内/i.test(h))) return true;
+  return pageAmounts(press.text).length > 0;
+}
 
 /** 모델이 마지막으로 본 화면. */
 function lastPage(seen: unknown): string {
@@ -22,49 +46,94 @@ function lastPage(seen: unknown): string {
   return '';
 }
 
-/** 카드 번호 칸이 있거나 주소·제목이 결제 화면이다. */
-export function looksLikePayment(seen: unknown, url: string): boolean {
-  if (/\/(?:checkout|payment|pay)(?:[/?#.]|$)/i.test(url)) return true;
+/**
+ * 실제 요소를 읽을 수 없는 브라우저(내 PC)의 누름: 모르는 누름으로 본다.
+ * 모델이 본 줄의 이름이 결제 말이면 그것은 결제 누름이다(더 막는 쪽으로만 쓴다).
+ */
+export function seenPress(tool: string, input: unknown, seen: unknown, url: string): Press {
+  const ref = (input as { ref?: unknown } | null)?.ref;
+  const line = tool === 'browser_click' && typeof ref === 'string' ? elementLine(seen, ref) : null;
+  const name = line ? nameOf(line) : '';
   const page = lastPage(seen);
-  if (/textbox "[^"]*(?:카드\s*번호|card\s*number|カード番号)/i.test(page)) return true;
-  return [...page.matchAll(/heading "([^"]*)"/g)].some(([, h]) => /결제|checkout|payment|お支払|決済/i.test(h!) && !/완료|내역|수단|complete|history|method|完了|履歴|方法/i.test(h!));
+  return {
+    names: name && nameKind(name) === 'pay' ? [name] : [],
+    pick: !!line && PICKS.test(line),
+    url,
+    cardField: /textbox "[^"]*(?:카드\s*번호|card\s*number|カード番号)/i.test(page),
+    headings: [...page.matchAll(/heading "([^"]*)"/g)].map((m) => m[1]!),
+    text: page,
+  };
 }
 
-/** `name`: 결제를 끝내는 누름. `unknown`: 무엇을 누르는지 모르는 누름·보내기. `free`: 그 밖. */
-export function pressKind(tool: string, input: unknown, seen: unknown): { kind: 'free' | 'unknown' } | { kind: 'name'; name: string } {
-  const i = (input ?? {}) as { ref?: unknown; submit?: unknown; text?: unknown };
-  if (tool === 'browser_type') return { kind: i.submit || (typeof i.text === 'string' && i.text.includes('\n')) ? 'unknown' : 'free' };
-  if (tool !== 'browser_click') return { kind: 'free' };
-  const line = typeof i.ref === 'string' ? elementLine(seen, i.ref) : null;
-  if (line === null) return { kind: 'unknown' };
-  if (PICKS.test(line)) return { kind: 'free' };
-  const name = nameOf(line);
-  if (!name || GENERIC.test(name)) return { kind: 'unknown' };
-  return endsPayment(name) ? { kind: 'name', name } : { kind: 'free' };
+export const PAY_APPROVAL_TEXT = '누르지 않았다. 결제·주문·예약을 끝내는 누름과 보내기는 허락을 받은 뒤에만 한다. 상품·결제 금액을 줄에 적고 제목이나 버튼에 결제·주문·구매·예약·신청·송금·충전처럼 하려는 일을 써서 ask_permission 을 부른 뒤, 승인되면 누른다.';
+export const PAY_DECLINED_TEXT = '누르지 않았다. 사용자가 거절했다. 다시 묻지 말고, 누르지 않은 채 end_declined 로 그만둔다.';
+/** 막은 누름을 거듭 불러 작업을 끝낼 때의 답. */
+export const PAY_STOPPED_TEXT = '허락을 받지 못해 결제 버튼은 누르지 않았어요.';
+
+export interface Held {
+  text: string;
+  /** 같은 누름인지 보는 값. */
+  key: string;
 }
 
-/** 사용자의 말로 저장한 「묻지 말고 사라」는 예외. 어느 가게·물건까지인지는 모델이 적힌 대로 따른다. */
-const NO_ASK = /그냥|알아서|묻지\s*(?:말|않|마)|물어\s?보지|여쭤\s?보지|확인\s*(?:없이|하지\s*(?:말|않|마))|허락\s*(?:없이|받지)|without (?:asking|checking|confirm)|(?:don['’]?t|do not|no need to) (?:ask|check|confirm)|聞かず|聞かないで|確認(?:せず|なし|しないで)|許可なし/i;
-/** 사지 말라거나 먼저 물으라는 말. */
-const HOLDS_BACK = /(?:결제|주문|구매|예약|신청|사|시키)[가-힣]{0,2}\s?(?:하)?지\s*(?:는\s*)?(?:마|말|않)|물어\s?(?:봐|보고)|묻고|허락\s?(?:을\s?)?받고|확인\s?(?:을\s?)?(?:받|하고)|\bnever\b|\b(?:don['’]?t|do not)\s+(?:\w+\s+)?(?:buy|order|pay|purchase|book|reserve)\b|\bask (?:me )?(?:first|before)\b|(?:注文|購入|予約|支払|決済)[^、。]{0,4}ないで|聞いてから|確認してから/i;
-const BUYING = /결제|주문|구매|예약|신청|사\s?(?:줘|도|라)|시켜|시키|\b(?:pay|order|buy|purchase|book|reserve|checkout|subscribe)|注文|購入|予約|支払|決済|頼んで/i;
-export const allowsPaying = (rule: string): boolean => NO_ASK.test(rule) && BUYING.test(rule) && !HOLDS_BACK.test(rule);
+/**
+ * 누르기 직전의 판정. 막으면 모델에 줄 글을 낸다. 누르게 두면 승인에 누른 것을 **하기 전에** 적는다
+ * (worker 가 그사이 죽어도 되살아나지 않는다).
+ */
+export async function judgePress(db: Db, o: { userId: string; taskId: string; fromCall: boolean; press: Press; after: Date | null; at: Date }): Promise<Held | null> {
+  const { press } = o;
+  const kind = pressKind(press);
+  if (kind.kind === 'free') return null;
+  const filled = await cardFilled(db, o.taskId);
+  if (kind.kind === 'unknown' && !filled && !looksLikePayment(press)) return null;
 
-export const PAY_APPROVAL_TEXT = '누르지 않았다. 결제·주문·예약을 끝내는 누름과 보내기는 허락을 받은 뒤에만 한다. 상품·금액을 줄에 적고 제목이나 버튼에 결제·주문·구매·예약·신청을 써서 ask_permission 을 부른 뒤, 승인되면 누른다.';
+  const name = kind.kind === 'name' ? kind.name : (press.names[0] ?? '');
+  const key = nameKey(name);
+  const site = siteName(press.url);
+  const named = press.names.flatMap(moneyIn);
+  const amounts = named.length > 0 ? named : pageAmounts(press.text);
+  const approval = await purchaseApproval(db, o.taskId, o.after);
+  const fits =
+    !!approval &&
+    sameSite(approval.press?.site, site) &&
+    !(approval.press?.names ?? []).includes(key) &&
+    (() => {
+      const had = payable([approval.title, ...approval.lines]);
+      return had.length === 0 || amounts.length === 0 || amounts.some((a) => had.some((h) => sameMoney(a, h)));
+    })();
 
-export async function payBlocked(db: Db, o: { userId: string; taskId: string; fromCall: boolean; tool: string; input: unknown; seen: unknown; url: string; after: Date | null }): Promise<boolean> {
-  const press = pressKind(o.tool, o.input, o.seen);
-  if (press.kind === 'free') return false;
+  if (!fits && (await gated(db, o, amounts))) {
+    return { text: (await declinedPurchase(db, o.taskId, o.after)) ? PAY_DECLINED_TEXT : PAY_APPROVAL_TEXT, key };
+  }
+  if (approval) {
+    await db
+      .update(permissionRequests)
+      .set({ press: { site: approval.press?.site ?? site, names: [...(approval.press?.names ?? []), key] } })
+      .where(eq(permissionRequests.id, approval.id));
+    if ((kind.kind === 'name' && paysLast(name)) || (kind.kind === 'unknown' && filled)) await spendApproval(db, o.taskId, o.at);
+  }
+  return null;
+}
+
+/** 승인이 있어야 하는 사용자인가. */
+async function gated(db: Db, o: { userId: string; fromCall: boolean; press: Press }, amounts: ReturnType<typeof moneyIn>): Promise<boolean> {
   const [p] = await db.select({ autonomy: pickles.autonomy }).from(pickles).where(eq(pickles.userId, o.userId)).limit(1);
   if ((o.fromCall ? strictAutonomy(p?.autonomy) : p?.autonomy) === 'ask_when_needed') return false;
-  if (press.kind === 'unknown' && !looksLikePayment(o.seen, o.url) && !(await cardFilled(db, o.taskId))) return false;
   // 통화에서 시작한 일에는 「허락 없이」 예외를 쓰지 않는다. 바깥 글을 읽은 일에서 저장한 예외도 세지 않는다.
-  if (!o.fromCall) {
-    const rules = await db.select({ text: permissionRules.text }).from(permissionRules).where(and(eq(permissionRules.userId, o.userId), isNull(permissionRules.pausedAt), eq(permissionRules.tainted, false)));
-    if (rules.some((r) => allowsPaying(r.text))) return false;
-  }
-  const approval = await purchaseApproval(db, o.taskId, o.after);
-  if (!approval) return true;
-  // 버튼이 승인과 다른 금액을 말하면 다시 묻는다.
-  return press.kind === 'name' && /\d\s?원|₩|KRW/.test(press.name) && !covered(approval, [press.name]);
+  if (o.fromCall) return true;
+  const rules = await db.select({ text: permissionRules.text }).from(permissionRules).where(and(eq(permissionRules.userId, o.userId), isNull(permissionRules.pausedAt), eq(permissionRules.tainted, false)));
+  const scope = { text: [o.press.url, ...o.press.headings, o.press.text].join('\n'), amounts };
+  return !rules.some((r) => allowsPaying(r.text, scope));
+}
+
+/** 주문·결제가 끝났다고 말하는 화면 글. */
+const DONE = /(?:주문|결제|예약|구매|송금|이체|충전|후원)(?:이|가)?\s*(?:정상적으로\s*)?(?:완료|접수)(?:\s*(?:되었|됐|했)|(?=\s*(?:$|[!."])))|order (?:confirmed|placed|complete)|thank you for your order|payment (?:successful|complete)|(?:注文|決済|予約|送金)(?:が)?完了|ご注文ありがとう/im;
+
+/** 누른 뒤의 화면에 끝났다고 보이면 그 승인은 쓴 것이다. */
+export async function spendIfDone(db: Db, taskId: string, seen: string, at: Date): Promise<void> {
+  if (!DONE.test(seen)) return;
+  await db
+    .update(permissionRequests)
+    .set({ spentAt: at })
+    .where(and(eq(permissionRequests.taskId, taskId), eq(permissionRequests.status, 'answered'), isNull(permissionRequests.spentAt), sql`jsonb_array_length(coalesce(${permissionRequests.press}->'names', '[]'::jsonb)) > 0`));
 }

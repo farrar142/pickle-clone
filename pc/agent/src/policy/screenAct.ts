@@ -13,7 +13,7 @@ export type ScreenAct =
 
 const WORDS: ReadonlyArray<[AskReason, RegExp]> = [
   ['send', /보내기|전송|게시|올리기|\b(send|post|publish|upload|submit|share)\b/i],
-  ['pay', /결제|구매|주문|송금|이체|\b(pay|payment|buy|purchase|order|checkout|transfer)\b/i],
+  ['pay', /결제|구매|주문|예약|신청|송금|이체|충전|후원|구독|납부|입금|支払|決済|注文|購入|予約|申し?込|送金|振込|寄付|\b(pay|payment|buy|purchase|order|checkout|book|reserve|subscribe|transfer|donate|deposit|top ?up)\b/i],
   ['delete', /삭제|지우기|제거|비우기|탈퇴|\b(delete|remove|erase|empty|discard|unsubscribe)\b/i],
 ];
 /** 이름만으로는 무엇을 확인하는지 모르는 단추. */

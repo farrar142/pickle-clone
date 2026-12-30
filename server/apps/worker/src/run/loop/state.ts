@@ -140,6 +140,8 @@ export const FIELDS = {
   freeAnswer: job(() => false),
   /** 한도로 막혔는데도 모델이 움직이려 한 횟수. */
   blockedActions: job(() => 0),
+  /** 막은 결제 누름. 같은 것이 다시 막히면 `blockedActions` 로 센다. */
+  blockedPresses: job(() => new Set<string>()),
   /** 오늘 예약 작업의 컴퓨터 횟수를 다 써서 열지 않았다. */
   computerDenied: job(() => false),
   /** 직접 조작을 기다리다 시간이 넘어 하지 못했다. */

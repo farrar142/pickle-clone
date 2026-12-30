@@ -1,0 +1,14 @@
+/** 누르는 순간의 실제 요소와 그때의 페이지. */
+export interface Press {
+  /** 누르는 것의 접근성 이름과 보이는 글. 읽지 못했거나 이름이 없으면 빈 목록. */
+  names: string[];
+  /** 고르기만 하는 것(라디오·체크·탭 등). */
+  pick: boolean;
+  url: string;
+  cardField: boolean;
+  headings: string[];
+  text: string;
+}
+
+/** 누르기 직전에 부른다. 글을 돌려주면 누르지 않고 그 글을 도구 결과로 낸다. */
+export type PressGate = (press: Press) => Promise<string | null>;

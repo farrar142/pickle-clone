@@ -9,7 +9,9 @@ import { isScreenTool, maskScreenInput } from '@pickle/pc-protocol';
 import { reportProgress } from '@pickle/core/task/plan.js';
 import { ACTION_TOOLS, pendingInterrupt, sealTask } from '@pickle/core/task/interrupt.js';
 import { isPcModeTool, offerPcResume, PC_BUSY_OFFER_MS, redactPcInput, runPcTool, type PcRan, type PcWait } from '../../pc/pc.js';
-import { spendApproval, spendOnPress } from '@pickle/core/purchase/purchase.js';
+import { spendApproval } from '@pickle/core/purchase/purchase.js';
+import { judgePress, spendIfDone, type Held } from '@pickle/core/purchase/payGate.js';
+import type { PressGate } from '@pickle/computer';
 import { hostOfUrl } from '@pickle/core/peer/task.js';
 import type { ToolConfirm } from '@pickle/core/base/feature.js';
 import { markTask, readNow, readsOutside } from '@pickle/core/base/marks.js';
@@ -132,11 +134,14 @@ async function runCall(d: Desk, s: State, call: AgentCall, cut: boolean): Promis
     if (card) return { card, seq };
   }
   if (call.name === 'file_write') s.fileWriteTried = true;
-  if (!skip && isAction) {
-    s.everTouched = true;
-    if (s.permitted) s.touchedAfterAnswer = true;
-  }
-  if (!d.peer && !skip && isAction) await spendOnPress(db, { taskId, tool: call.name, input: call.input, seen: s.messages, at: d.now() });
+  /** 누르기 직전에 막았다. */
+  let held: Held | null = blocked?.press ?? null;
+  const gate: PressGate | undefined = d.peer
+    ? undefined
+    : async (press) => {
+        held = await judgePress(db, { userId, taskId, fromCall: task.fromCallId !== null, press, after: s.changedAt, at: d.now() });
+        return held?.text ?? null;
+      };
 
   let ranPc: PcRan | null = null;
   if (pcMode && !skip && !resumed?.refused && !resumed?.handedBack && (call.name === USE_PC || call.name === REQUEST_TAKEOVER || isPcModeTool(call.name))) {
@@ -154,7 +159,7 @@ async function runCall(d: Desk, s: State, call: AgentCall, cut: boolean): Promis
     if (ranPc && 'outcome' in ranPc) return ranPc.outcome;
     if (cut) return failed(TRUNCATED_CALL_TEXT);
     if (blocked) return failed(blocked.text);
-    if (isComputerToolName(call.name) && !pcMode) return d.runTool(call, seq, isAction);
+    if (isComputerToolName(call.name) && !pcMode) return d.runTool(call, seq, isAction, gate);
     if (call.name === VAULT_FILL && vault) return withStall(stallMs, 'vault_fill', () => ((d.attempting = true), fill(d, s, call)));
     if (runId && call.name === 'look_up' && (await lookUpCount(db, taskId)) >= LOOK_UPS_PER_RUN) return failed(LOOK_UP_LIMIT_TEXT);
     if (d.attachments?.has(call.name)) {
@@ -169,9 +174,21 @@ async function runCall(d: Desk, s: State, call: AgentCall, cut: boolean): Promis
     d.attempting = false;
     return { confirm: outcome.confirm };
   }
+  const notRun = skip || held !== null;
+  if (!notRun && isAction) {
+    s.everTouched = true;
+    if (s.permitted) s.touchedAfterAnswer = true;
+  }
+  // 같은 누름이 두 번 막히면 막힌 동작으로 센다.
+  const heldKey = (held as Held | null)?.key;
+  if (heldKey !== undefined) {
+    if (s.blockedPresses.has(heldKey)) s.blockedActions += 1;
+    s.blockedPresses.add(heldKey);
+  }
+  if (!notRun && !d.peer && outcome.ok && isComputerToolName(call.name)) await spendIfDone(db, taskId, outcome.text, d.now());
   // 명세 08 §10. 실패한 결과에도 읽은 글이 실린다.
-  if (!skip && !resumed?.refused && !ranPc && readsOutside(call.name)) await markTask(db, taskId, await readNow(db));
-  if (!outcome.ok) logToolFailed(taskId, call.name, cut ? 'truncated' : blocked ? 'blocked' : resumed?.refused ? 'refused' : !isComputerToolName(call.name) && call.name !== VAULT_FILL && !feature.has(call.name) && !d.attachments?.has(call.name) && !ranPc ? 'unknown_tool' : 'tool_error');
+  if (!notRun && !resumed?.refused && !ranPc && readsOutside(call.name)) await markTask(db, taskId, await readNow(db));
+  if (!outcome.ok) logToolFailed(taskId, call.name, cut ? 'truncated' : blocked || held ? 'blocked' : resumed?.refused ? 'refused' : !isComputerToolName(call.name) && call.name !== VAULT_FILL && !feature.has(call.name) && !d.attachments?.has(call.name) && !ranPc ? 'unknown_tool' : 'tool_error');
   if (cut) logFailure('tool_call_truncated', { taskId, seq, tool: call.name }, new Error('출력 상한에 걸린 도구 호출'));
   const input = await redactDeep(call.input, d.redact);
   if (!isScreenTool(call.name)) s.files.record({ ...call, input }, outcome);
@@ -181,9 +198,9 @@ async function runCall(d: Desk, s: State, call: AgentCall, cut: boolean): Promis
   if (s.permitted && outcome.ok && isAction) s.acted = true;
   if (outcome.ok && (isAction || call.name === 'file_write')) s.refusedIdle = false;
   // 잘려서 버렸거나 새 허락 전이라 막은 호출은 도구가 실패한 것이 아니다.
-  if ((isComputerToolName(call.name) || call.name === VAULT_FILL) && !skip && !d.computerGone && !s.computerDenied) s.lastToolOk = outcome.ok;
+  if ((isComputerToolName(call.name) || call.name === VAULT_FILL) && !notRun && !d.computerGone && !s.computerDenied) s.lastToolOk = outcome.ok;
   if (ranPc && 'skipped' in ranPc) s.computerDenied = true;
-  if (pcMode && isPcOnlyToolName(call.name) && !skip) s.lastToolOk = outcome.ok;
+  if (pcMode && isPcOnlyToolName(call.name) && !notRun) s.lastToolOk = outcome.ok;
   // 거절은 도구의 실패가 아니다.
   if (resumed?.refused) {
     s.lastToolOk = true;

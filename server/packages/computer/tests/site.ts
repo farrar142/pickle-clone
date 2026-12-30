@@ -12,6 +12,12 @@ export async function startSite(): Promise<{ origin: string; hits: string[]; sto
     res.setHeader('content-type', 'text/html; charset=utf-8');
     if (u.pathname === '/shop') {
       res.end(page('가게', `<h1>가게</h1><button onclick="window.open('/login')">로그인 창</button>`));
+    } else if (u.pathname === '/press') {
+      res.end(page('결제 화면', `<h2>주문서</h2><p>총 결제금액 12,000원</p><input autocomplete="cc-number">
+        <div role="button" aria-label="감싼 것"><span>결제하기</span></div>
+        <button><img alt="구매하기" src="data:,"></button>
+        <form action="/press"><input name="q" aria-label="수량"><button>송금하기</button></form>
+        <label><input type="radio" name="pay">카드 결제</label>`));
     } else if (u.pathname === '/refused') {
       res.statusCode = 403;
       res.end(page('접근 거부', '<p>접근할 수 없습니다</p>'));

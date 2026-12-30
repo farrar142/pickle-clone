@@ -1,4 +1,5 @@
 import { chromium, errors, type Browser, type BrowserContext, type ElementHandle, type Frame, type Locator, type Page, type Request } from 'playwright-core';
+import type { Press, PressGate } from './press.js';
 import { BrowserToolError, PageStalledError } from './errors.js';
 import { ComputerGoneError } from './launcher.js';
 import { localTargets, startGuard, withoutUrls, type Guard, type GuardOptions, type GuardStats } from './guard.js';
@@ -112,6 +113,55 @@ function pressedLine(target: ElementHandle | Locator): Promise<string> {
       return `- button ${JSON.stringify(name)}`;
     }, undefined, { timeout: 500 })
     .catch(() => '');
+}
+
+/** 누르는 요소(`submit` 이면 Enter 가 누르게 되는 양식의 보내기 버튼)의 이름. */
+function pressTarget(target: ElementHandle | Locator, submit: boolean): Promise<{ names: string[]; pick: boolean }> {
+  return (target as Locator)
+    .evaluate(
+      (node, submitting) => {
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const n = node as any;
+        const PICK = 'input[type=radio], input[type=checkbox], select, [role=radio], [role=checkbox], [role=switch], [role=tab], [role=option], [role=combobox]';
+        const PRESS = `button, a[href], input[type=button], input[type=submit], input[type=image], [role=button], [role=link], [role=menuitem], ${PICK}`;
+        const e = submitting ? n.form?.querySelector('button:not([type]), button[type=submit], input[type=submit], input[type=image]') : (n.closest(PRESS) ?? n);
+        if (!e) return { names: [], pick: false };
+        if (!submitting && (e.matches(PICK) || e.closest('label')?.control?.matches('input[type=radio], input[type=checkbox]'))) return { names: [], pick: true };
+        const labelled: string = (e.getAttribute('aria-labelledby') ?? '').split(/\s+/).map((id: string) => e.ownerDocument.getElementById(id)?.textContent ?? '').join(' ');
+        const pictures: string = [...e.querySelectorAll('img[alt], [aria-label]')].map((c) => c.getAttribute('alt') || c.getAttribute('aria-label')).join(' ');
+        const own: string = e.tagName === 'INPUT' ? e.value || e.getAttribute('alt') || '' : e.innerText || '';
+        const all = [e.getAttribute('aria-label') ?? '', labelled, own, pictures, e.getAttribute('title') ?? ''].map((x) => String(x).replace(/\s+/g, ' ').trim());
+        return { names: [...new Set(all.filter(Boolean))], pick: false };
+      },
+      submit,
+      { timeout: 500 },
+    )
+    .catch(() => ({ names: [], pick: false }));
+}
+
+/** 그때의 화면: 카드 번호 칸(프레임 안 포함)·제목·글. */
+async function pressPage(page: Page): Promise<Pick<Press, 'url' | 'cardField' | 'headings' | 'text'>> {
+  const frames = await Promise.all(
+    page.frames().map((f) =>
+      f
+        .locator('body')
+        .evaluate(
+          (node) => {
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any
+            const body = node as any;
+            const cardField = [...body.querySelectorAll('input')].some((i) =>
+              /^cc-(?:number|csc)|card[ _-]?(?:num|no\b)|카드\s*번호|カード番号/i.test([i.getAttribute('autocomplete'), i.name, i.getAttribute('aria-label'), i.placeholder, ...[...(i.labels ?? [])].map((l) => l.textContent)].join(' | ')) && i.getClientRects().length > 0,
+            );
+            const headings: string[] = [...body.querySelectorAll('h1, h2, h3, [role=heading]')].map((h) => h.innerText ?? '');
+            return { cardField, headings, text: String(body.innerText ?? '') };
+          },
+          undefined,
+          { timeout: 500 },
+        )
+        .catch(() => ({ cardField: false, headings: [] as string[], text: '' })),
+    ),
+  );
+  return { url: page.url(), cardField: frames.some((f) => f.cardField), headings: frames.flatMap((f) => f.headings), text: frames.map((f) => f.text).join('\n') };
 }
 
 /**
@@ -631,28 +681,37 @@ export class BrowserSession {
   }
 
   /** `pressed` 는 누른 버튼·링크를 접근성 줄 꼴로 적은 것이다(버튼·링크가 아니거나 읽지 못하면 빈 글). */
-  async click(ref: unknown): Promise<PageInfo & { pressed: string }> {
+  async click(ref: unknown, gate?: PressGate): Promise<PageInfo & { pressed: string }> {
     this.assertFreshRefs();
     const page = this.current;
     const target = await locateRef(page, ref);
     // 누르면 사라질 수 있어 먼저 읽는다.
     const pressed = await pressedLine(target);
-    if (page === this.mine) {
-      const href = await windowTarget(target);
-      if (href !== null) return { ...(await this.openInstead(href)), pressed };
-    }
+    const href = page === this.mine ? await windowTarget(target) : null;
+    // 누르지 않을 것이 분명한 것부터 거른 뒤에 판정한다.
+    if (href === '') await this.openInstead(href);
+    await this.pass(gate, page, target, false);
+    if (href !== null) return { ...(await this.openInstead(href)), pressed };
     this.markActed(ref);
     await this.unlessClosed(page, () => target.click());
     await this.settle();
     return { ...(await this.info()), pressed };
   }
 
-  async type(ref: unknown, text: unknown, submit?: unknown): Promise<PageInfo> {
+  /** 요소를 찾은 뒤, 누르기 직전의 판정. */
+  private async pass(gate: PressGate | undefined, page: Page, target: ElementHandle | Locator, submit: boolean): Promise<void> {
+    if (!gate) return;
+    const held = await gate({ ...(await pressTarget(target, submit)), ...(await pressPage(page)) });
+    if (held !== null) throw new BrowserToolError(held);
+  }
+
+  async type(ref: unknown, text: unknown, submit?: unknown, gate?: PressGate): Promise<PageInfo> {
     if (typeof text !== 'string') throw new BrowserToolError('text 는 문자열이어야 한다');
     this.assertFreshRefs();
     const page = this.current;
     const el = await resolveRef(page, ref);
     await this.vault.assertTypable(el);
+    if (submit || text.includes('\n')) await this.pass(gate, page, el, true);
     this.markActed(ref);
     let href: string | null = null;
     await this.unlessClosed(page, async () => {
