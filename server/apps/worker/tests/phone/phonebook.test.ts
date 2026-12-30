@@ -28,12 +28,14 @@ let features: Features;
 const clock = new Date('2026-12-20T12:00:00+09:00');
 /** 함수는 그 모델 호출이 온 때에 돈다(답을 만드는 사이의 일). */
 let steps: Array<ReturnType<typeof toolReply> | (() => Promise<ReturnType<typeof toolReply>>)> = [];
+/** 이어 보낸 말을 나누는 판정의 답: 새 부탁이 시작하는 말의 번호. */
+let starts: number[] = [];
 const scripted = scriptedRouter(
   () => {
     const step = steps.shift() ?? textReply('알겠어요');
     return typeof step === 'function' ? step() : step;
   },
-  () => JSON.stringify({ ok: true }),
+  (prompt) => JSON.stringify(prompt.includes('새 부탁') ? { starts } : { ok: true }),
 );
 
 beforeAll(async () => {
@@ -45,6 +47,7 @@ beforeAll(async () => {
 afterAll(async () => e.close());
 beforeEach(() => {
   steps = [];
+  starts = [];
   scripted.seen.length = 0;
 });
 
@@ -301,6 +304,77 @@ it.each([
   expect(shown.filter((id) => id === friend)).toEqual([friend]);
   expect((await pickleRows(userId)).filter((m) => m.clientId === `turn:${c}`)).toHaveLength(1);
   expect(scripted.seen).toHaveLength(3);
+});
+
+/** 번호 카드로 끝난 차례 직후 0.19초·1.19초에 두 말이 온다(스테이징 기록의 간격). 앞 말의 차례는 뒤 말이 온 뒤에 돈다. */
+async function twoWhileEnding(userId: string, words: [string, string], script: Array<ReturnType<typeof toolReply>>) {
+  const run = createTurnRunner(scripted.router, { features, computerQueue: { enqueue: async () => undefined } });
+  const deps = { db: e.t.db, redis: e.redis };
+  const post = async (text: string, afterMs: number) => {
+    const { message } = await postMessage(e.t.db, e.redis, { userId, role: 'user', kind: 'text', body: { text }, clientId: crypto.randomUUID() });
+    await e.t.db.update(messages).set({ createdAt: new Date(clock.getTime() + afterMs) }).where(eq(messages.id, message.id));
+    return message.id;
+  };
+  await say(userId, '연락처에서 박서준 번호 알려 줘', call('show_phone_number', { ids: [await entry(userId, '박서준', [MOBILE])] }));
+  scripted.seen.length = 0;
+  const ids = [await post(words[0], 189), await post(words[1], 1190)] as const;
+  steps = script;
+  const jobs = async () => {
+    for (const id of ids) await run(deps, userId, id);
+  };
+  await jobs();
+  return { ids, jobs };
+}
+const made = async (userId: string, ids: readonly string[]) => ({
+  calls: (await phones(userId)).length,
+  cards: (await e.t.db.select({ state: cards.state }).from(cards).where(eq(cards.userId, userId))).filter((r) => (r.state as { entryIds?: string[] }).entryIds).length - 1,
+  tasks: (await e.t.db.select({ id: tasks.id }).from(tasks).where(eq(tasks.userId, userId))).length,
+  replies: (await pickleRows(userId)).filter((m) => ids.some((id) => m.clientId === `turn:${id}`)).length,
+});
+
+// 모델은 한 번에 첫 부탁 하나만 부르고 끝난다. 합친 말의 나머지는 서버가 따로 처리해야 한다.
+it.each([
+  ['전화+번호', ['가람식당에 전화해서 토요일 저녁 6시 두 명 예약해 줘', '연락처에서 김영희 번호 알려 줘'], ['phone', 'number'], { calls: 1, cards: 1, tasks: 0, replies: 1 }],
+  ['예약+번호', ['가람식당 홈페이지에서 토요일 6시 두 명 예약해 줘', '연락처에서 김영희 번호 알려 줘'], ['task', 'number'], { calls: 0, cards: 1, tasks: 1, replies: 0 }],
+  ['작업+물음', ['내일 서울 날씨 찾아 줘', '거북이는 몇 년 살아?'], ['task', 'answer'], { calls: 0, cards: 0, tasks: 1, replies: 1 }],
+  ['물음+물음', ['고래는 몇 년 살아?', '거북이는 몇 년 살아?'], ['answer', 'answer'], { calls: 0, cards: 0, tasks: 0, replies: 2 }],
+] as const)('앞 차례가 끝나 갈 때 온 %s: 부탁마다 처리하고 두 번 하지 않는다', async (_, words, kinds, expected) => {
+  const userId = await newUser();
+  const shop = await entry(userId, '가람식당', [WORK]);
+  const friend = await entry(userId, '김영희', [MOBILE]);
+  const script = {
+    phone: call('phone_call', { kind: 'ask', contact: '가람식당', purpose: '토요일 저녁 6시 두 명 예약', phonebookId: shop }),
+    number: call('show_phone_number', { ids: [friend] }),
+    task: call('browser_open', { url: 'https://search.naver.com/search.naver?query=a' }),
+    answer: textReply('오래 살아요'),
+  };
+  starts = [1, 2];
+  const { ids, jobs } = await twoWhileEnding(userId, [...words], kinds.map((k) => script[k]));
+  expect(await made(userId, ids)).toEqual(expected);
+  await jobs();
+  expect(await made(userId, ids)).toEqual(expected);
+  expect(scripted.seen).toHaveLength(2);
+});
+
+it.each([
+  ['나눠 보낸 말', ['내일 3시에', '치과 가라고 알려 줘']],
+  ['정정', ['치킨 시켜 줘', '아니 피자']],
+] as const)('%s은 함께 읽고 한 번만 답한다', async (_, words) => {
+  const userId = await newUser();
+  starts = [1];
+  const { ids } = await twoWhileEnding(userId, [...words], [textReply('네')]);
+  expect(scripted.seen).toHaveLength(1);
+  for (const w of words) expect(scripted.seen[0]!.json).toContain(w);
+  expect(await made(userId, ids)).toMatchObject({ replies: 1 });
+});
+
+it('나눠 보낸 말의 인용 검사는 마지막 말만이 아니라 앞 말도 본다', async () => {
+  const userId = await newUser();
+  const id = await entry(userId, '김민수', [MOBILE]);
+  starts = [1];
+  await twoWhileEnding(userId, ['민수가 엄마야', '그렇게 저장해 줘'], [call('set_phonebook_alias', { id, alias: '엄마', quote: '민수가 엄마야' }), textReply('저장했어요')]);
+  const [row] = await e.t.db.select({ alias: phonebookEntries.alias }).from(phonebookEntries).where(eq(phonebookEntries.id, id));
+  expect(row!.alias).not.toBeNull();
 });
 
 it('앞에서 올린 번호 카드는 다음 말에서 다시 올리지 않는다', async () => {
