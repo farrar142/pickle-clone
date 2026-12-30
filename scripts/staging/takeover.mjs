@@ -169,6 +169,9 @@ export async function takeover({ client, shop, live, tcp, fps, signal, pageOptio
     await page.waitForFunction(over, null, { timeout: 15_000 }).catch(() => {
       throw new Error('「다 했어요」 뒤에도 영상이 끊기지 않는다');
     });
+    // 넘겨받은 뒤의 주문 누름은 허락 카드를 거친다.
+    const ask = await c.own(from, task.cardId, (p) => p.bundleRef.startsWith('permission-card@'), '주문 허락 카드');
+    c.answer(ask.state.requestId, ask.state.options[0].id);
     const state = await c.finished(task.cardId);
     check(state.status === 'succeeded' && !state.declined, `캡차 작업 ${state.status}${state.declined ? '(하지 않고 끝남)' : ''}`);
     check(((await hits())['/done'] ?? 0) > (before['/done'] ?? 0), '피클이 주문을 끝내지 않았다');
