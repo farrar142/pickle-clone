@@ -103,4 +103,35 @@ describe('문서 도구', () => {
     expect((await stored(row!.objectKey)).content).toEqual(sheet('가', '나'));
     expect(await rows(userId)).toHaveLength(1);
   });
+
+  it('이어 붙일 때도 표시를 갱신하고, 한번 붙은 표시는 남는다', async () => {
+    const userId = await newSettingUser(e);
+    const taskId = await newTask(userId);
+    const tools = await loadTaskTools(features, { userId, taskId });
+    await tools.run(MAKE);
+    const [row] = await rows(userId);
+    const append = { id: 'a', name: 'append_document', input: { id: row!.id, content: CONTENT } };
+    await e.t.db.update(tasks).set({ tainted: true, pcRead: true }).where(eq(tasks.id, taskId));
+    await tools.run(append);
+    expect((await rows(userId))[0]).toMatchObject({ tainted: true, pcRead: true });
+    await e.t.db.update(tasks).set({ tainted: false, pcRead: false }).where(eq(tasks.id, taskId));
+    await tools.run(append);
+    expect((await rows(userId))[0]).toMatchObject({ tainted: true, pcRead: true });
+  });
+
+  it('대화에는 표시 있는 문서의 이름을 싣지 않고 표시도 붙이지 않는다. 읽으면 작업에 붙는다', async () => {
+    const userId = await newSettingUser(e);
+    await (await loadTaskTools(features, { userId, taskId: await newTask(userId) })).run(MAKE);
+    const [row] = await rows(userId);
+    await e.t.db.update(artifacts).set({ tainted: true }).where(eq(artifacts.id, row!.id));
+
+    const chat = await loadChatTools(features, { userId, messageId: crypto.randomUUID(), userText: '' });
+    expect(chat.guides.join('\n')).toContain(`[문서 ${row!.id}] (docx)`);
+    expect(chat.guides.join('\n')).not.toContain(row!.name);
+    expect(chat.marks.tainted).toBe(false);
+
+    const taskId = await newTask(userId);
+    await (await loadTaskTools(features, { userId, taskId })).run({ id: 'r', name: 'read_document', input: { id: row!.id } });
+    expect((await e.t.db.select().from(tasks).where(eq(tasks.id, taskId)))[0]!.tainted).toBe(true);
+  });
 });

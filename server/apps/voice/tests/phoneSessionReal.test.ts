@@ -1597,6 +1597,31 @@ describe('양쪽이 조용할 때', () => {
     await c.clock.advance(8000);
     await running;
     expect((await pickleSaid(c)).slice(-5)).toEqual([reply, HELLO_CHECK_TEXT, reply, HELLO_CHECK_TEXT, REAL_BYE_TEXT]);
+    expect(await c.read()).toMatchObject({ status: 'completed', outcome: 'not_done' });
+  });
+
+  it('마치는 인사를 하는 동안 상대가 끊어도 확정 못 함이다', async () => {
+    const reply = '네, 아기 의자가 필요해요.';
+    const c = await setup({ model: (last) => textReply(last.includes('의자요') ? reply : OPENING) });
+    const hold = holdPlay(c);
+    const { running } = await c.greeted();
+    await c.say('네');
+    await c.waitLine(OPENING);
+    let waiting = c.clock.waitFor(10_000);
+    await c.say('의자요');
+    await waiting;
+    for (const ms of [10_000, 8000]) {
+      waiting = c.clock.waitFor(8000);
+      await c.clock.advance(ms);
+      await waiting;
+    }
+    hold.arm(1);
+    await c.clock.advance(8000);
+    await hold.held;
+    c.leave();
+    hold.release();
+    await running;
+    expect(await c.read()).toMatchObject({ status: 'completed', outcome: 'not_done' });
   });
 
   it('상대가 기다리게 한 때에는 재촉하지 않는다', async () => {

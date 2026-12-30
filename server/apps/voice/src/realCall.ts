@@ -1598,9 +1598,8 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
     u = await next(REAL_TIMING.askedMs);
     if (u) return u;
     cause = 'idle';
-    if (asked) return finish({ outcome: confirmation.pending ? 'done' : 'not_done', agreed: 'unclear' }, false);
-    await speak(REAL_BYE_TEXT, 'solid');
-    return end({ kind: 'cut' });
+    // 결과는 인사보다 먼저 정한다: 인사 뒤에 끊긴 통화는 도중에 끊긴 것이 아니다.
+    return finish({ outcome: confirmation.pending ? 'done' : 'not_done', agreed: 'unclear' }, false);
   }
 
   async function talk(): Promise<never> {
