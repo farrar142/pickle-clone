@@ -1,3 +1,4 @@
+import type { LinkedPhonebookDto, PhonebookAskDto } from './phoneIdentity.js';
 import type { PeerResultKind } from './peerBundles.js';
 // 피클끼리 대화(명세 05)의 공용 타입과 값 검사. 서버의 모든 덩어리가 이것만 본다.
 
@@ -110,6 +111,10 @@ export interface ContactDto {
   level: ContactLevel;
   note: string;
   muted: boolean;
+  /** 주소록의 번호로 자동 추가했다(명세 17). */
+  fromPhonebook?: boolean;
+  /** 이어진 주소록 항목. 있으면 화면의 이름은 `phonebook.name` 이다. */
+  phonebook?: LinkedPhonebookDto | null;
 }
 
 /** 새로 생기는 연락처의 기본 공개 범위(명세 16 §8). */
@@ -122,6 +127,8 @@ export interface ContactsResponse {
   contacts: ContactDto[];
   /** 「추가 대화」의 수. */
   inboxCount: number;
+  /** 확인받는 연결(명세 17 §5). */
+  asks?: PhonebookAskDto[];
 }
 
 export interface BlockDto {

@@ -21,20 +21,26 @@ export const SCREEN_LABELS: Record<ScreenTarget, { name: string; text: string; b
   feedback: { name: '의견 보내기', text: '메일로 의견을 보낼 수 있어요.', button: '의견 보내기' },
   search: { name: '검색', text: '검색에서 찾을 수 있어요.', button: '검색 열기' },
   archive: { name: '보관함(주고받은 파일·사진·동영상, 피클이 만든 문서)', text: '보관함에서 볼 수 있어요. 파일은 아티팩트, 사진·동영상은 미디어 탭이에요.', button: '보관함 열기' },
+  phone: { name: '전화번호(인증, 바꾸기, 번호로 나를 찾게 하기)', text: '전화번호 화면에서 할 수 있어요.', button: '전화번호 열기' },
+  phonebook: { name: '주소록 연결(다시 불러오기, 끊기)', text: '주소록 화면에서 할 수 있어요.', button: '주소록 열기' },
 };
+
+/** 번호 인증을 켠 서버에만 있는 화면(명세 17). */
+const IDENTITY_SCREENS: readonly ScreenTarget[] = ['phone', 'phonebook'];
 
 /** 공개 범위를 바꿔 달라는 말은 상대에 따라 가른다(명세 16 §3). */
 const SHARING_GUIDE =
   '공개 범위를 바꿔 달라는 말: 연락처의 피클 사용자는 contact, 연락처에 없는 사람은 contact_add, 여러 명이나 모두는 sharing. 피클을 쓰지 않는 번호 연락처는 단계가 없다고 말로 알린다. 「~한테는 …말하지 마」는 contact 를 열고, 저장하지 않았으니 당부에 적어야 계속 지켜진다고 말한다.';
 
-/** 모델에 줄 화면. 의견 받는 주소가 없으면 `feedback` 을 뺀다. */
-export const openableScreens = (o: { feedback: boolean }): ScreenTarget[] => BUILT_SCREEN_TARGETS.filter((t) => o.feedback || t !== 'feedback');
+/** 모델에 줄 화면. 의견 받는 주소가 없으면 `feedback` 을, 번호 인증이 꺼져 있으면 그 화면들을 뺀다. */
+export const openableScreens = (o: { feedback: boolean; identity?: boolean }): ScreenTarget[] =>
+  BUILT_SCREEN_TARGETS.filter((t) => (o.feedback || t !== 'feedback') && (o.identity || !IDENTITY_SCREENS.includes(t)));
 
 /**
  * 앱의 한 화면을 여는 카드를 올리는 도구(명세 16 §3). 값을 바꾸지 않는다.
  * 대화 차례와 음성 통화에만 준다. 실행은 부르는 쪽이 한다.
  */
-export function appScreenToolSet(o: { feedback: boolean; ios?: boolean }): ToolSet {
+export function appScreenToolSet(o: { feedback: boolean; identity?: boolean; ios?: boolean }): ToolSet {
   const targets = openableScreens(o);
   const query = targets.some((t) => t === 'contact_add' || t === 'search');
   return {

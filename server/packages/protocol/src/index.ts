@@ -34,6 +34,7 @@ export * from './pageFetch.js';
 export * from './phoneLimits.js';
 export * from './screens.js';
 export * from './phonebookCard.js';
+export * from './phoneIdentity.js';
 export * from './basics.js';
 export * from './search.js';
 export * from './dictation.js';
