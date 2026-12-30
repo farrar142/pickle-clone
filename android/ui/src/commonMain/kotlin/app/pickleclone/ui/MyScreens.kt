@@ -240,7 +240,6 @@ private val MY_SECTIONS: List<Pair<StringResource, List<Pair<StringResource, MyP
 private val MY_UPCOMING = listOf(
     Res.string.my_usage_limit,
     Res.string.my_limit_reset,
-    Res.string.my_visibility,
     Res.string.my_widget,
     Res.string.my_support,
 )
@@ -633,7 +632,7 @@ private fun NotificationSwitch(label: StringResource, kind: NotificationKind, in
     }
     SwitchRow(
         stringResource(label),
-        checked = on,
+        checked = on && allowed,
         onCheckedChange = { next ->
             val before = on
             on = next

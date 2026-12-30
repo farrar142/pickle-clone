@@ -141,3 +141,18 @@ internal fun firstFrame(path: String): UIImage? {
     val image = generator.copyCGImageAtTime(CMTimeMake(0, 1), actualTime = null, error = null) ?: return null
     return UIImage.imageWithCGImage(image)
 }
+
+/** 다시 인코딩하지 않고 새 MP4 에 옮겨 담는다. 위치 정보는 버린다. 못 하면 false. */
+internal suspend fun copyVideo(from: String, out: String): Boolean = suspendCancellableCoroutine { waiting ->
+    val asset = AVURLAsset(uRL = NSURL.fileURLWithPath(from), options = null)
+    val session = AVAssetExportSession.exportSessionWithAsset(asset, AVAssetExportPresetPassthrough)
+    if (session == null) {
+        waiting.resume(false)
+    } else {
+        session.outputURL = NSURL.fileURLWithPath(out)
+        session.outputFileType = AVFileTypeMPEG4
+        session.metadata = emptyList<Any?>()
+        session.metadataItemFilter = AVMetadataItemFilter.metadataItemFilterForSharing()
+        session.exportAsynchronouslyWithCompletionHandler { waiting.resume(session.status == AVAssetExportSessionStatusCompleted) }
+    }
+}

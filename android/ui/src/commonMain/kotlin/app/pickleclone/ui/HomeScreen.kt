@@ -329,6 +329,7 @@ fun ChatHomeScreen(
             BackHandler { search = null }
             SearchScreen(
                 find,
+                pickleName ?: appName(),
                 word,
                 onBack = { search = null },
                 onChat = { seq ->

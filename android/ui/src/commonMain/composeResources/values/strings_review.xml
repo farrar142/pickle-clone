@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="kind_photo">사진</string>
+    <string name="kind_video">동영상</string>
+    <string name="kind_audio">소리</string>
+    <string name="kind_pdf">PDF 문서</string>
+    <string name="kind_word">Word 문서</string>
+    <string name="kind_sheet">표 문서</string>
+    <string name="kind_slides">발표 문서</string>
+    <string name="kind_hwp">한글 문서</string>
+    <string name="kind_zip">압축 파일</string>
+    <string name="kind_text">글 문서</string>
+    <string name="kind_file">파일</string>
+    <string name="phonebook_more">%1$s 외 %2$d</string>
+</resources>

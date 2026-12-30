@@ -55,6 +55,8 @@ import app.pickleclone.ui.resources.account_save
 import app.pickleclone.ui.resources.account_save_failed
 import app.pickleclone.ui.resources.account_unset
 import app.pickleclone.ui.resources.error_birth_invalid
+import app.pickleclone.ui.resources.error_birth_future
+import app.pickleclone.ui.BirthIssue
 import app.pickleclone.ui.resources.error_offensive
 import app.pickleclone.ui.resources.error_underage
 import app.pickleclone.ui.resources.pickle_profile_name
@@ -203,7 +205,9 @@ private fun BirthEditor(initial: String?, busy: Boolean, onSave: (String) -> Uni
         BirthPartField(month, Res.string.profile_birth_month, BirthDateInput.PART_LENGTH, Modifier.weight(1f)) { month = it }
         BirthPartField(day, Res.string.profile_birth_day, BirthDateInput.PART_LENGTH, Modifier.weight(1f)) { day = it }
     }
-    if (BirthDateInput.issue(year, month, day, today) != null) ErrorBox(stringResource(Res.string.error_birth_invalid))
+    BirthDateInput.issue(year, month, day, today)?.let {
+        ErrorBox(stringResource(if (it == BirthIssue.Future) Res.string.error_birth_future else Res.string.error_birth_invalid))
+    }
     SaveButton(!busy && iso != null && iso != initial) { iso?.let(onSave) }
 }
 

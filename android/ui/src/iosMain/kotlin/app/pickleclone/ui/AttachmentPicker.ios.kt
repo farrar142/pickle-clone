@@ -216,9 +216,11 @@ private fun videoSource(name: String, copy: suspend (path: String) -> Boolean): 
                 if (!shrinkVideo(from, out, policy)) {
                     null
                 } else {
+                    val result = smallerVideo(sizeOf(from), out, ::sizeOf) { "$out.copy.mp4".takeIf { copyVideo(from, it) } }
+                    if (result != out) NSFileManager.defaultManager.removeItemAtPath(out, null)
                     done = true
-                    val preview = withContext(Dispatchers.IO) { firstFrame(out)?.let { thumbnailOf(it) } }
-                    PickedFile(out, name.substringBeforeLast('.').ifBlank { "video" } + ".mp4", "video/mp4", sizeOf(out), preview)
+                    val preview = withContext(Dispatchers.IO) { firstFrame(result)?.let { thumbnailOf(it) } }
+                    PickedFile(result, name.substringBeforeLast('.').ifBlank { "video" } + ".mp4", "video/mp4", sizeOf(result), preview)
                 }
             } finally {
                 NSFileManager.defaultManager.removeItemAtPath(from, null)

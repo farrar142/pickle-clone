@@ -59,11 +59,11 @@ export const hostOfUrl = (url: string): string => {
 };
 
 /** 주 대화·프롬프트에 남는 부탁 작업의 상태 글. */
-export const peerStatusText = (status: string, card: Pick<TaskCardState, 'declined' | 'unable'> | null): string =>
-  status === 'succeeded' && card?.declined ? notDoneText(card.unable) : (TASK_STATUS_TEXT[status] ?? status);
+export const peerStatusText = (status: string, card: Pick<TaskCardState, 'declined' | 'unable' | 'declinedText'> | null): string =>
+  status === 'succeeded' && card?.declined ? notDoneText(card.unable, card.declinedText) : (TASK_STATUS_TEXT[status] ?? status);
 
 /** 주 대화에 남는 유일한 한 줄. 제목은 서버가 지은 「{별명}님 부탁」이다. */
-export const peerRecordText = (title: string, status: string, card: Pick<TaskCardState, 'declined' | 'unable'> | null): string => `[기록] ${title}: ${peerStatusText(status, card)}`;
+export const peerRecordText = (title: string, status: string, card: Pick<TaskCardState, 'declined' | 'unable' | 'declinedText'> | null): string => `[기록] ${title}: ${peerStatusText(status, card)}`;
 
 /** 이 사용자의 부탁 작업들(주 대화에서 그 글을 걸러 내는 곳이 쓴다). */
 export async function peerTasksOf(db: Db, userId: string): Promise<Array<{ id: string; title: string | null; messageId: string | null }>> {

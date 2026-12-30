@@ -42,6 +42,51 @@ export function searchPhonebook(people: readonly PhonebookPerson[], query: strin
   return [];
 }
 
+/**
+ * [said](이번에 사용자가 한 말)가 이름이나 별명을 부른 사람. 말의 낱말(과 붙인 두 낱말)에서 조사·호칭을 뗀 것이 이름에 들어 있어야 한다.
+ * 한 글자는 「김씨」「박 과장님」처럼 호칭을 뗀 성만 본다.
+ */
+export function mentionedIn(people: readonly PhonebookPerson[], said: string): PhonebookPerson[] {
+  const words = said.split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+  const parts = new Set<string>();
+  const surnames = new Set<string>();
+  for (const word of [...words, ...words.slice(1).map((w, i) => words[i]! + w)]) {
+    const raw = tight(word);
+    for (const form of [raw, raw.replace(PARTICLE, '')]) {
+      const bare = form.replace(HONORIFIC, '');
+      for (const c of [form, bare]) if ([...c].length > 1) parts.add(c);
+      if (bare !== form && [...bare].length === 1 && !/[양군]$/.test(form)) surnames.add(bare);
+    }
+  }
+  const all = tight(said);
+  const named = (name: string) => {
+    const n = tight(name);
+    return ([...n].length > 1 && all.includes(n)) || [...parts].some((c) => n.includes(c)) || [...surnames].some((c) => n.startsWith(c));
+  };
+  return people.filter((p) => named(p.name) || (p.alias !== null && named(p.alias)));
+}
+
+const last4 = (number: string) => number.replace(/\D/g, '').slice(-4);
+const LABEL_WORDS: Record<PhonebookNumber['label'], RegExp> = { mobile: /휴대\s*(?:전화|폰)|핸드폰/, work: /회사|직장/, home: /집/ };
+
+/**
+ * [picked] 를 이름으로 불렀는데 같은 이름이 둘 이상이고, 끝 네 자리나 그 사람에게만 있는 번호 종류로도 가리지 않았으면 그 같은 이름들.
+ */
+export function namesakes(people: readonly PhonebookPerson[], picked: PhonebookPerson, said: string): PhonebookPerson[] {
+  const same = people.filter((p) => tight(p.name) === tight(picked.name));
+  if (same.length < 2 || !mentionedIn(same, said).length) return [];
+  const chosen = same.find((p) => p.id === picked.id) ?? picked;
+  const others = same.filter((p) => p !== chosen).flatMap((p) => p.numbers.items);
+  const told = chosen.numbers.items.some(
+    (n) => (said.includes(last4(n.number)) && !others.some((o) => last4(o.number) === last4(n.number))) || (LABEL_WORDS[n.label].test(said) && !others.some((o) => o.label === n.label)),
+  );
+  return told ? [] : same;
+}
+
+/** 같은 이름 가운데 누구인지 사용자에게 물을 말. */
+export const whichNamesakeText = (same: readonly PhonebookPerson[]): string =>
+  `연락처에 「${same[0]!.name}」가 ${same.length}명이에요(끝 ${same.map((p) => last4(p.numbers.items[0]?.number ?? '')).join(', ')}). 어느 분에게 걸까요?`;
+
 export interface PickedNumber {
   person: PhonebookPerson;
   number: string;

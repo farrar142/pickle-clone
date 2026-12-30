@@ -29,7 +29,7 @@ const UNSUPPORTED_TEXT = say('이 형식은 읽지 못해요. 보관함에는 �
 const NESTED_ZIP_TEXT = 'zip 안의 zip 은 열지 않는다. 이름만 알린다.';
 const faultText = (code: FileFault, mime: string): string => {
   if (code === 'unsupported') return UNSUPPORTED_TEXT;
-  if (code === 'encrypted') return say(mime === 'application/zip' ? '암호를 풀어 다시 보내 주세요' : '암호가 걸려 있어 열 수 없어요');
+  if (code === 'encrypted') return mime === 'application/zip' ? `${say('암호가 걸린 zip 은 열지 못해요. 암호를 풀어 다시 보내 주세요')} 암호를 받아도 열 수 없으니 암호를 묻거나 다시 확인하라고 하지 않는다.` : say('암호가 걸려 있어 열 수 없어요');
   if (code === 'too_big') return say(mime.startsWith('image/') ? '너무 커서 열지 않았어요' : '압축을 풀면 너무 커서 열지 않았어요');
   return say('파일이 손상돼 열 수 없어요');
 };

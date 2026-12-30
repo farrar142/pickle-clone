@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="kind_photo">Photo</string>
+    <string name="kind_video">Video</string>
+    <string name="kind_audio">Audio</string>
+    <string name="kind_pdf">PDF document</string>
+    <string name="kind_word">Word document</string>
+    <string name="kind_sheet">Spreadsheet</string>
+    <string name="kind_slides">Presentation</string>
+    <string name="kind_hwp">HWP document</string>
+    <string name="kind_zip">Archive</string>
+    <string name="kind_text">Text document</string>
+    <string name="kind_file">File</string>
+    <string name="phonebook_more">%1$s +%2$d</string>
+</resources>

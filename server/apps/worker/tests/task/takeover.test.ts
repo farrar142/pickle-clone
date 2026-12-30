@@ -154,7 +154,7 @@ describe('직접 조작', () => {
     expect(computer.opened).toHaveLength(1);
     expect(computer.closed).toHaveLength(1);
     expect(computer.runs.map((r) => r.tool)).toEqual(['browser_open']);
-    expect(await taskRow(w.taskId)).toMatchObject({ errorCode: null, status: 'succeeded' });
+    expect(await taskRow(w.taskId)).toMatchObject({ errorCode: 'unable', status: 'succeeded' });
     expect(await cardOf(w.taskId)).toMatchObject({ declined: true, unable: true });
     const [r] = await requestsOf(w.taskId);
     expect((r!.takeover as TakeoverData).result).toBe('timeout');

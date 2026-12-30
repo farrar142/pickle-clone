@@ -1,6 +1,6 @@
 // 번호 연락처 찾기와 전화(명세 15 §6.3). 모델·음성은 가짜, 시계는 주입한다.
 import { and, asc, eq } from 'drizzle-orm';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cards, messages, pendingActions, phoneCalls, phonebookEntries, tasks, users } from '@pickle/db';
 import { openPhonebookText, postMessage, sealPhonebookText, type PhonebookNumber } from '@pickle/events';
 import { loadCallSettings } from '@pickle/protocol';
@@ -175,6 +175,51 @@ it('번호도 phonebookId 도 없는 전화는 연락처에서 먼저 찾고, �
   expect(await phones(userId)).toHaveLength(2);
   expect(await looked()).toHaveLength(2);
   expect(prompts()).not.toMatch(SECRET);
+});
+
+it('번호 카드는 이번에 말한 이름만 받고, 전화를 부탁한 말은 카드로 끝나지 않으며 같은 이름은 되묻는다', async () => {
+  const userId = await newUser();
+  const namesake = (number: string): PhonebookNumber[] => [{ number, label: 'mobile' }];
+  const minsu = await entry(userId, '김민수', [MOBILE]);
+  const winter = await entry(userId, '한겨울', [WORK]);
+  const first = await entry(userId, '정민수', namesake('010-1111-2222'));
+  await entry(userId, '정민수', namesake('010-3333-4444'));
+  await e.t.db.update(phonebookEntries).set({ alias: sealPhonebookText({ secret: KEY, userId, field: 'alias', text: '엄마' }) }).where(eq(phonebookEntries.id, winter));
+  const shown = async () => (await e.t.db.select({ state: cards.state }).from(cards).where(eq(cards.userId, userId))).map((c) => (c.state as { entryIds: string[] }).entryIds);
+
+  await say(userId, '최구름 번호 뭐야', call('show_phone_number', { ids: [minsu, winter] }));
+  expect(await shown()).toEqual([]);
+  expect(prompts()).toContain('연락처에 {이름} 님이 없어요');
+
+  await say(userId, '정민수한테 전화해서 내일 영업하는지 물어봐 줘', call('show_phone_number', { ids: [minsu, winter] }), call('phone_call', { kind: 'ask', contact: '정민수', purpose: '영업하는지 묻기', phonebookId: first }), textReply(''));
+  expect(await shown()).toEqual([]);
+  expect(await phones(userId)).toEqual([]);
+  expect(await lastText(userId)).toBe('연락처에 「정민수」가 2명이에요(끝 2222, 4444). 어느 분에게 걸까요?');
+
+  // 끝 네 자리로 고르면 건다.
+  await say(userId, '끝 2222 정민수한테 전화해 줘', call('phone_call', { kind: 'ask', contact: '정민수', purpose: '영업하는지 묻기', phonebookId: first }));
+  expect((await phones(userId)).map((p) => p.phonebookEntryId)).toEqual([first]);
+
+  // 별명으로 말하면 그 사람만 남는다.
+  await say(userId, '엄마 번호 알려 줘', call('show_phone_number', { ids: [minsu, winter] }));
+  expect((await shown()).filter((ids) => ids?.includes(winter))).toEqual([[winter]]);
+});
+
+it('+82 로 적힌 유선 번호도 웹보다 연락처에서 먼저 찾는다', async () => {
+  vi.stubEnv('PHONE_CARRIER', 'fake');
+  vi.stubEnv('PHONE_FAKE_ALLOW', '1');
+  try {
+    const userId = await newUser();
+    await entry(userId, '오바다', [{ number: '+82 2-0000-0011', label: 'work' }]);
+    await entry(userId, '나루터', [{ number: '+82 2-345-6789', label: 'work' }]);
+    for (const contact of ['오바다', '나루터']) {
+      await say(userId, `${contact}한테 전화해서 예약되는지 물어봐 줘`, call('phone_call', { kind: 'ask', contact, purpose: '예약되는지 묻기' }));
+    }
+    expect((await phones(userId)).map((p) => p.number).sort()).toEqual(['0200000011', '023456789']);
+    expect(await e.t.db.select().from(tasks).where(eq(tasks.userId, userId))).toEqual([]);
+  } finally {
+    vi.unstubAllEnvs();
+  }
 });
 
 it('바깥 신호가 시작한 작업에는 도구를 주지 않는다', async () => {
