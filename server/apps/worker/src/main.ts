@@ -4,6 +4,7 @@ import { createPeerTasks, createRedis, WsPcDirectory, NO_PEER_TASKS, type PeerDe
 import { createQueues } from '@pickle/queues';
 import { DEFAULT_PREFIX } from '@pickle/queues';
 import { loadCallSettings, loadConnectSettings } from '@pickle/protocol';
+import { LiveKitRooms } from '@pickle/voice';
 import { HttpLauncher, KernelFs, NekoLiveStream, stillThere, whileMine } from '@pickle/computer';
 import { MinioStore, minioConfigFromEnv } from '@pickle/storage';
 import { dbLoginStateRows, NodeLoginStateStore, secretVaultFromEnv } from '@pickle/vault';
@@ -31,6 +32,7 @@ import { discardOneTime } from './purchase/vaultFill.js';
 import { computerUserLock, startWorkers } from './workers.js';
 import { withinAccess } from './purchase/vaultAccess.js';
 import { RevokeLocked, sweepDeletions, type DeletionDeps } from './account/deletion.js';
+import { deletionSettings, openLedger } from './account/settings.js';
 import { ConnectionClosed, openRefreshToken, revokeToken } from '@pickle/core/connect/google.js';
 
 const llmBase = checkLlmBaseUrl();
@@ -58,6 +60,12 @@ const store = minio ? new MinioStore(minio) : undefined;
 if (!store) console.warn('[worker] MINIO_ENDPOINT 가 없다 — 결과 md 를 보관하지 않는다');
 /** 없으면 첨부는 사진만 연다(명세 15 §3.6). */
 const extractor = process.env.EXTRACTOR_URL?.trim() ? httpFileExtractor(process.env.EXTRACTOR_URL.trim()) : undefined;
+const ledger = openLedger();
+const deletionSetup = deletionSettings(process.env, config.launcherUrl);
+if (deletionSetup.enabled) {
+  if (deletionSetup.missing.length > 0) throw new Error(`계정 삭제를 켰는데 환경 변수가 없다: ${deletionSetup.missing.join(', ')}`);
+  await ledger!.assertObjectLock();
+}
 // launcher 가 있으면 작업마다 컴퓨터를 띄운다. 없으면 컴퓨터 도구를 모델에 보이지 않고 대화만 한다.
 const launcher = config.launcherUrl ? new HttpLauncher({ baseUrl: config.launcherUrl, timeoutMs: 120_000 }) : undefined;
 if (!launcher) console.warn('[worker] 작업 컴퓨터가 꺼져 있다(COMPUTER_ENABLED=0 이거나 LAUNCHER_URL 이 없다) — 컴퓨터 작업 없이 대화만 한다');
@@ -163,7 +171,8 @@ const revoke = vault && connect.google
       if (!(await revokeToken(connect.google!, token))) throw new Error('revoke');
     }
   : undefined;
-const deletion: DeletionDeps = { db: handle.db, redis, now: () => new Date(), prefix: DEFAULT_PREFIX, peer, ...(store ? { store } : {}), ...(launcher ? { launcher } : {}), ...(loginStates ? { loginStates } : {}), ...(revoke ? { revoke } : {}) };
+const noLedger: DeletionDeps['ledger'] = { get: async () => null, put: async () => Promise.reject(new Error('ledger_missing')) };
+const deletion: DeletionDeps = { db: handle.db, redis, now: () => new Date(), prefix: DEFAULT_PREFIX, peer, ledger: ledger ?? noLedger, ...(calls.livekit ? { rooms: new LiveKitRooms(calls.livekit) } : {}), ...(store ? { store } : {}), ...(launcher ? { launcher } : {}), ...(loginStates ? { loginStates } : {}), ...(revoke ? { revoke } : {}) };
 let deleting = false;
 const deletionSweeper = setInterval(() => {
   if (deleting) return;

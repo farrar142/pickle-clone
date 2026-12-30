@@ -8,6 +8,7 @@ export * from './pending.js';
 export * from './autonomy.js';
 export * from './vaultAnswer.js';
 export * from './takeover.js';
+export * from './liveCut.js';
 export * from './peer/index.js';
 export * from './scheduleLimits.js';
 export * from './schedules.js';
