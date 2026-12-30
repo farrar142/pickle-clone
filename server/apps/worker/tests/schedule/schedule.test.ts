@@ -1,8 +1,8 @@
 import { and, asc, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { cards, connections, messages, scheduleRuns, schedules, users } from '@pickle/db';
-import { createSchedule, removeSchedule, setTimeZone, updateSchedule, type NewSchedule, pullSchedule } from '@pickle/events';
-import { briefingLeadMs, loadConnectSettings, type NoticePushData } from '@pickle/protocol';
+import { automationEvents, automations, cards, connections, messages, scheduleRuns, schedules, users } from '@pickle/db';
+import { createAutomation, createSchedule, removeSchedule, setTimeZone, updateSchedule, type NewSchedule, pullSchedule } from '@pickle/events';
+import { briefingLeadMs, loadConnectSettings, type AutomationTrigger, type NoticePushData } from '@pickle/protocol';
 import type { FeatureDeps } from '@pickle/core/base/feature.js';
 import { fairOrder, scheduleEngineFeature, sweepSchedules } from '../../src/schedule/engine.js';
 import { historyOf } from '@pickle/core/chat/turn.js';
@@ -268,6 +268,26 @@ describe('예약 엔진', () => {
     await sweepSchedules(deps);
     expect(await runs(s.id)).toHaveLength(1);
     expect((await row(s.id)).nextAt).toEqual(at('2026-12-24T17:00:00Z'));
+  });
+
+  it('시간대가 바뀌면 주기 자동화의 다음 때도 다시 잡고, 돈 날짜에는 다시 돌지 않는다', async () => {
+    const userId = await newSettingUser(e);
+    const make = (trigger: AutomationTrigger) => createAutomation(e.t.db, e.redis, { userId, instruction: '확인해', trigger, action: 'task', options: { repeat: 'every', ringAtNight: false } }, clock);
+    const next = async (id: string) => (await e.t.db.select().from(automations).where(eq(automations.id, id)))[0]!.nextCheckAt;
+    clock = at('2026-12-22T21:00:00Z');
+    const morning = await make({ type: 'cycle', every: 'weekdays', time: '09:00' });
+    const often = await make({ type: 'cycle', every: 'hours', hours: 3, exceptDays: [] });
+    const everyThree = await next(often.id);
+    await setTimeZone(e.t.db, e.redis, userId, 'Asia/Bangkok', clock);
+    expect(await next(morning.id)).toEqual(at('2026-12-23T02:00:00Z'));
+    expect(await next(often.id)).toEqual(everyThree);
+
+    // 방콕 09:00 회차를 돈 뒤 서쪽으로 가면 같은 날짜의 09:00 이 다시 온다.
+    clock = at('2026-12-23T02:00:00Z');
+    await e.t.db.insert(automationEvents).values({ automationId: morning.id, dedupeKey: `cycle:${clock.toISOString()}`, summary: '확인해', status: 'delivered', createdAt: clock });
+    await e.t.db.update(automations).set({ nextCheckAt: at('2026-12-24T02:00:00Z') }).where(eq(automations.id, morning.id));
+    await setTimeZone(e.t.db, e.redis, userId, 'America/New_York', clock);
+    expect(await next(morning.id)).toEqual(at('2026-12-24T14:00:00Z'));
   });
 
   it('멈추면 줄에 선 실행을, 지우면 도는 실행까지 취소한다', async () => {

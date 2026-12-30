@@ -1,20 +1,22 @@
 // 예약을 만들고 고치고 지우는 곳(명세 06 §5). api(`/v1/schedules`)와 worker(대화의 예약 도구·브리핑·답장 확인)가 함께 쓴다.
-import { and, count, eq, exists, gt, gte, inArray, isNull, ne, not, or, sql, type SQL } from 'drizzle-orm';
+import { and, count, desc, eq, exists, like, gt, gte, inArray, isNull, ne, not, or, sql, type SQL } from 'drizzle-orm';
 import type { Redis } from 'ioredis';
-import { nextOutsideSql, cards, scheduleRuns, schedules, users, type Db, type DbExecutor } from '@pickle/db';
+import { nextOutsideSql, automationEvents, automations, cards, scheduleRuns, schedules, users, type Db, type DbExecutor } from '@pickle/db';
 import {
   briefingLeadMs,
   firstNextAt,
   instantOf,
+  nextCycleAt,
   parseScheduleRule,
   wallTime,
+  type CycleTrigger,
   type ScheduleKind,
   type ScheduleRule,
   type ScheduleState,
   type WireSchedule,
   type WireScheduleRun,
 } from '@pickle/protocol';
-import { assertOnRoom } from './automations.js';
+import { assertOnRoom, triggerOf } from './automations.js';
 import { publishEvent } from './bus.js';
 import { lockScheduleOwner, ScheduleError, SCHEDULE_LIMITS, UNFINISHED_RUNS, INSTRUCTION_MAX, type ScheduleRunStatus } from './scheduleLimits.js';
 
@@ -306,9 +308,35 @@ export async function removeSchedule(db: Db, redis: Redis, o: { userId: string; 
   await publishEvent(db, redis, o.userId, 'schedule.updated', { scheduleId: o.id });
 }
 
+/** 켜진 주기 자동화의 다음 때를 다시 잡는다. 예약처럼 돈 날짜·시각은 새 시간대에서 다시 돌지 않는다. */
+async function moveCycles(tx: DbExecutor, o: { userId: string; from: string; to: string; now: Date }): Promise<string[]> {
+  const rows = await tx
+    .select()
+    .from(automations)
+    .where(and(eq(automations.userId, o.userId), eq(automations.state, 'on'), isNull(automations.deletedAt), gt(automations.nextCheckAt, o.now), sql`${automations.trigger}->>'type' = 'cycle'`))
+    .for('update');
+  const dateIn = (at: Date, timeZone: string) => wallTime(at, timeZone).toISOString().slice(0, 10);
+  const ids: string[] = [];
+  for (const row of rows) {
+    const trigger = triggerOf(row) as CycleTrigger;
+    const at = row.nextCheckAt!.getTime();
+    // 몇 시간마다 도는 것은 간격은 그대로이고 뺀 요일만 새 시간대로 본다.
+    let next = trigger.every === 'hours' ? nextCycleAt(trigger, o.to, new Date(at - 1), new Date(at - trigger.hours * 3_600_000)) : nextCycleAt(trigger, o.to, o.now);
+    if (trigger.every === 'weekdays') {
+      const [last] = await tx.select({ key: automationEvents.dedupeKey }).from(automationEvents).where(and(eq(automationEvents.automationId, row.id), like(automationEvents.dedupeKey, 'cycle:%'))).orderBy(desc(automationEvents.createdAt)).limit(1);
+      if (last && dateIn(new Date(last.key.slice('cycle:'.length)), o.from) === dateIn(next, o.to)) next = nextCycleAt(trigger, o.to, next);
+    }
+    if (next.getTime() === at) continue;
+    await tx.update(automations).set({ nextCheckAt: next }).where(eq(automations.id, row.id));
+    ids.push(row.id);
+  }
+  return ids;
+}
+
 /** 앱이 보낸 시간대를 적고, 바뀌었으면 켜진 예약의 다음 때를 다시 잡는다. 이미 때가 된 것은 그대로 둔다. */
 export async function setTimeZone(db: Db, redis: Redis, userId: string, timeZone: string, now: Date): Promise<boolean> {
   const moved = await db.transaction(async (tx) => {
+    const [before] = await tx.select({ timezone: users.timezone }).from(users).where(eq(users.id, userId)).for('update');
     const [changed] = await tx.update(users).set({ timezone: timeZone }).where(and(eq(users.id, userId), ne(users.timezone, timeZone))).returning({ id: users.id });
     if (!changed) return null;
     const rows = await tx
@@ -331,7 +359,7 @@ export async function setTimeZone(db: Db, redis: Redis, userId: string, timeZone
       await tx.update(schedules).set({ nextAt }).where(eq(schedules.id, row.id));
       ids.push(row.id);
     }
-    return ids;
+    return [...ids, ...(await moveCycles(tx, { userId, from: before!.timezone, to: timeZone, now }))];
   });
   for (const scheduleId of moved ?? []) await publishEvent(db, redis, userId, 'schedule.updated', { scheduleId });
   return moved !== null;
