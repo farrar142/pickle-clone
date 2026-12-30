@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_chat">チャット</string>
+    <string name="widget_call">通話</string>
+    <string name="widget_chat_desc">%1$sとチャット</string>
+    <string name="widget_chat_desc_vowel">%1$sとチャット</string>
+    <string name="widget_call_desc">%1$sに電話</string>
+    <string name="widget_default_name">Pickle</string>
+    <string name="widget_small_description">チャットと通話（小）</string>
+    <string name="widget_large_description">チャットと通話（大）</string>
+</resources>
