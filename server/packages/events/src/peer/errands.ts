@@ -14,6 +14,7 @@ import {
 } from '@pickle/protocol';
 import { publishEnvelope, type Envelope } from '../bus.js';
 import type { PeerChange, PeerDeps, PeerWork, SpeakerAction, TurnToken } from './ports.js';
+import { isGone } from '../accountDeletion.js';
 import { allowedActions, ASKING_OWNER_TEXT, closeAfterReply, kstDayStart, openRefusal, PEER_LIMITS, type OpenRefusal } from './rules.js';
 
 type Errand = typeof peerErrands.$inferSelect;
@@ -109,6 +110,8 @@ export async function openErrand(deps: PeerDeps, o: { requesterId: string; respo
     await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${'peer-open:' + o.requesterId}))`);
     // 상대가 나를 추가·삭제하는 것과 겹쳐도 커밋된 연결을 읽는다.
     await lockPeerPair(tx, o.requesterId, o.responderId);
+    // 지우는 중이거나 탈퇴한 사람과는 새 용건을 열지 않는다(명세 16 §7).
+    if ((await isGone(tx, o.requesterId)) || (await isGone(tx, o.responderId))) return { ok: false, reason: 'not_contact' };
     const [contact] = await tx.select({ id: contacts.id }).from(contacts).where(and(eq(contacts.userId, o.requesterId), eq(contacts.peerUserId, o.responderId)));
     if (!contact) return { ok: false, reason: 'not_contact' };
 

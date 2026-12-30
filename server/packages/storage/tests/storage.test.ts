@@ -28,6 +28,12 @@ describe('MemoryStore', () => {
     expect(new TextDecoder().decode((await s.get('k'))!)).toBe('hi');
     expect(await s.get('nope')).toBeNull();
   });
+  it('접두사 아래를 모두 지우고 남의 것은 둔다', async () => {
+    const s = new MemoryStore();
+    for (const k of ['users/a/uploads/1', 'users/a/tasks/t/x.md', 'users/ab/uploads/1']) await s.put(k, new Uint8Array(1), 'text/plain');
+    await s.deletePrefix('users/a/');
+    expect([...s.objects.keys()]).toEqual(['users/ab/uploads/1']);
+  });
 });
 
 describe('설정', () => {
@@ -54,5 +60,7 @@ describe.skipIf(!process.env.TEST_MINIO_ENDPOINT)('MinioStore (실제 MinIO)', (
     await s.put('users/u/tasks/t/a.md', body, 'text/markdown; charset=utf-8');
     expect(new TextDecoder().decode((await s.get('users/u/tasks/t/a.md'))!)).toBe('# 제목\n본문');
     expect(await s.get('users/u/tasks/t/none.md')).toBeNull();
+    await s.deletePrefix('users/u/');
+    expect(await s.get('users/u/tasks/t/a.md')).toBeNull();
   });
 });

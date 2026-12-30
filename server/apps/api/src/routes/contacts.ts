@@ -4,7 +4,7 @@ import { and, asc, count, desc, eq, inArray, isNull, ne, notExists, or, sql } fr
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { blocks, contactGroupMembers, contactGroups, contacts, invites, neverItems, peerErrands, peerMessages, pickles, users, type DbExecutor } from '@pickle/db';
 import { bumpShareVersion, lockPeerPair, onConnected, onDisconnected, publishEvent, runPeer, type ContactFinder } from '@pickle/events';
-import {
+import { DELETED_USER_NAME,
   CONTACT_LEVELS,
   GROUPS_MAX,
   parsePeerAlias,
@@ -131,10 +131,11 @@ export function registerContactRoutes(app: FastifyInstance, ctx: AppContext): vo
   /** 상대의 이름과, 별명을 지을 때 쓸 ID. */
   async function peerName(tx: DbExecutor, userId: string): Promise<string> {
     const [row] = await tx
-      .select({ name: users.name, contactId: pickles.contactId })
+      .select({ name: users.name, contactId: pickles.contactId, deletedAt: users.deletedAt })
       .from(users)
       .leftJoin(pickles, eq(pickles.userId, users.id))
       .where(eq(users.id, userId));
+    if (row?.deletedAt) return DELETED_USER_NAME;
     return peerAlias(row?.name ?? null, row?.contactId ?? userId.toUpperCase());
   }
 

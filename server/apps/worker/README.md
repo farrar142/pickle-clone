@@ -5,6 +5,7 @@
 | 폴더 | 담는 것 |
 | --- | --- |
 | `src` 바로 아래(root) | 시작 파일 |
+| `account` | 계정 삭제 |
 | `watch` | 웹 지켜보기 |
 | `run` | 작업 실행(루프·그래프·자리·복구) |
 | `chat` | 대화 차례 |
@@ -26,6 +27,6 @@
 
 ```mermaid
 flowchart TD
-  root --> watch --> run --> chat --> phone --> peer --> automation
+  root --> account --> watch --> run --> chat --> phone --> peer --> automation
   automation --> schedule --> connect --> pc --> computer --> purchase --> task --> base --> notify
 ```

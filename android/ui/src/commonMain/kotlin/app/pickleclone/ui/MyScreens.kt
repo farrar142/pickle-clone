@@ -5,6 +5,7 @@ import app.pickleclone.ui.basics.rememberHistoryServed
 import app.pickleclone.ui.basics.SharingScreen
 import app.pickleclone.ui.basics.ReportScreen
 import androidx.compose.ui.platform.LocalUriHandler
+import app.pickleclone.ui.basics.AccountDeletionScreen
 import app.pickleclone.ui.basics.AccountEditor
 import app.pickleclone.ui.basics.AccountRows
 import app.pickleclone.ui.basics.accountFieldTitle
@@ -35,6 +36,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -78,6 +80,7 @@ import app.pickleclone.ui.resources.devices_current
 import app.pickleclone.ui.resources.devices_error
 import app.pickleclone.ui.resources.devices_in_use
 import app.pickleclone.ui.resources.devices_last_seen
+import app.pickleclone.ui.resources.deletion_title
 import app.pickleclone.ui.resources.devices_sign_out
 import app.pickleclone.ui.resources.devices_sign_out_confirm
 import app.pickleclone.ui.resources.devices_sign_out_message
@@ -148,6 +151,7 @@ private enum class MyPage(val title: StringResource, val parent: MyPage? = null)
     Notifications(Res.string.my_notifications),
     Display(Res.string.my_display),
     Devices(Res.string.my_devices, Account),
+    DeleteAccount(Res.string.deletion_title, Account),
     Phonebook(Res.string.phonebook_title),
     Login(Res.string.account_login, Account),
     Terms(Res.string.my_terms, Privacy),
@@ -370,7 +374,12 @@ fun MyTab(
                             )
                         }
                     }
+                    val deletion = LocalAccountDeletion.current
+                    if (deletion != null && produceState(false, deletion) { value = deletion.enabled() }.value) {
+                        MyRow(stringResource(Res.string.deletion_title)) { page = MyPage.DeleteAccount }
+                    }
                 }
+                MyPage.DeleteAccount -> AccountDeletionScreen()
                 MyPage.MyNumber -> if (server != null) MyNumberPage(server)
                 MyPage.Login -> if (account != null) AccountLoginPage(account)
                 MyPage.Devices -> DeviceList(loadDevices, onSignOut)

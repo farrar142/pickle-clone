@@ -15,6 +15,11 @@ import app.pickleclone.live.Takeovers
 import app.pickleclone.protocol.ReportRequest
 import app.pickleclone.protocol.AccountPatch
 import app.pickleclone.protocol.saveAccount
+import app.pickleclone.protocol.ACCOUNT_DELETED
+import app.pickleclone.protocol.ACCOUNT_DELETING
+import app.pickleclone.protocol.AccountDeletionPreview
+import app.pickleclone.protocol.accountDeletion
+import app.pickleclone.protocol.deleteAccount
 import app.pickleclone.ui.AccountSave
 import app.pickleclone.ui.AccountValues
 import app.pickleclone.ui.deviceRegion
@@ -92,6 +97,13 @@ class AppController(
 
     private var pickleName: String? = null
 
+    /** 이 서버가 계정 삭제를 켰다(가입 중 화면의 「계정 지우기」). */
+    var canDeleteAccount = false
+        private set
+
+    /** 삭제를 보냈는데 응답을 못 받은 사용자. */
+    private var deletingUser: String? = null
+
     /** 피클끼리 대화 화면·카드가 쓰는 서버. */
     val peerTalk: PeerTalk = ServerPeerTalk(api, sessions, chat)
 
@@ -158,6 +170,7 @@ class AppController(
     }
 
     init {
+        scope.launch(start = CoroutineStart.UNDISPATCHED) { sessions.accountDeleted.collect { if (it) leaveDeleted() } }
         scope.launch(start = CoroutineStart.UNDISPATCHED) { chat.artifacts.collect { archive.onCreated(it) } }
         // 휴대폰이 할 수 있는 일은 아직 없어 실패로 답한다(일은 C2 가 넣는다).
         val deviceRequests = DeviceRequests(api, sessions, store, scope)
@@ -177,7 +190,7 @@ class AppController(
                         if (ev == ChatEvent.Connected) scope.launch { reportAppVersion() }
                         if (_screen.value is Screen.Setting || _screen.value == Screen.Offline) enterSignedIn()
                     }
-                    ChatEvent.SignedOut -> {
+                    ChatEvent.SignedOut -> if (!sessions.accountDeleted.value) {
                         chat.stop()
                         archive.clear()
                         attachments.clear()
@@ -187,6 +200,52 @@ class AppController(
                 }
             }
         }
+    }
+
+    /** 계정이 지워졌다. 저장한 것은 [SessionManager.markDeleted] 가 지웠고 여기서는 화면과 메모리를 비운다. */
+    private fun leaveDeleted() {
+        deletingUser = null
+        _screen.value = Screen.Invite(deleted = true)
+        chat.stop()
+        takeovers.close()
+        archive.clear()
+        attachments.clear()
+        attachmentLibrary.clear()
+        _focusCard.value = null
+        _pendingContact.value = null
+        accountLogin.clear()
+        proactive.connect.clear()
+        pickleName = null
+    }
+
+    /** 서버가 계정 삭제를 켰는가. 못 받았으면 false. */
+    suspend fun accountDeletionEnabled(): Boolean = (sessions.authorized { api.me(it) } as? ApiResult.Ok)?.value?.accountDeletion == true
+
+    /** 지우기 전에 보일 것. 못 받으면 null — 인터넷이 없으면 삭제를 시작하지 않는다. */
+    suspend fun deletionPreview(): AccountDeletionPreview? = (sessions.authorized { api.accountDeletion(it) } as? ApiResult.Ok)?.value
+
+    /** 응답을 못 받으면 같은 요청을 다시 보낸다. 401 `account_deleted` 는 접수된 것이다. */
+    suspend fun deleteAccount(pickleName: String?): DeleteOutcome {
+        val userId = sessions.current()?.userId ?: return DeleteOutcome.Failed
+        repeat(DELETE_TRIES) { attempt ->
+            if (attempt > 0) pause(DELETE_RETRY_MS)
+            when (val r = sessions.authorized { api.deleteAccount(it, pickleName) }) {
+                is ApiResult.Ok -> return accepted(userId)
+                is ApiResult.Failure -> return when (r.error?.code) {
+                    ACCOUNT_DELETED -> accepted(userId)
+                    "reauth_required" -> DeleteOutcome.Reauth
+                    "pickle_name_mismatch" -> DeleteOutcome.NameMismatch
+                    else -> DeleteOutcome.Failed
+                }
+                is ApiResult.NetworkError -> deletingUser = userId
+            }
+        }
+        return DeleteOutcome.Failed
+    }
+
+    private fun accepted(userId: String): DeleteOutcome {
+        if (!sessions.accountDeleted.value) sessions.markDeleted(userId)
+        return DeleteOutcome.Accepted
     }
 
     /**
@@ -434,7 +493,7 @@ class AppController(
         store.setPendingVerifier(null)
         proactive.connect.clear()
         pickleName = null
-        _screen.value = next
+        _screen.value = if (sessions.accountDeleted.value) Screen.Invite(deleted = true) else next
     }
 
     fun backToInvite() {
@@ -498,7 +557,8 @@ class AppController(
             }
             is ApiResult.Failure -> {
                 store.setPendingVerifier(null)
-                failLogin(UiError.LoginExpired)
+                val deleting = deletingUser
+                if (res.error?.code == ACCOUNT_DELETING && deleting != null) sessions.markDeleted(deleting) else failLogin(UiError.LoginExpired)
             }
             is ApiResult.NetworkError -> failLogin(UiError.Network, keepVerifier = true)
         }
@@ -513,6 +573,7 @@ class AppController(
             }
             is ApiResult.Failure -> {
                 // 세션이 더는 안 된다(갱신 토큰이 거부돼 저장소가 비었다).
+                if (sessions.accountDeleted.value) return
                 if (sessions.current() == null) _screen.value = Screen.Invite() else _screen.value = Screen.Login(null, UiError.LoginFailed)
             }
             is ApiResult.NetworkError -> {
@@ -539,6 +600,7 @@ class AppController(
 
     private suspend fun routeMe(me: MeResponse) {
         pickleName = me.pickle?.name ?: pickleName
+        canDeleteAccount = me.accountDeletion
         // 이벤트를 놓쳐 단계가 setting 에 머물러도 readyAt 이 있으면 끝난 것이다.
         val step = if (me.onboardingStep == OnboardingStep.SETTING && me.pickle?.readyAt != null) OnboardingStep.AUTONOMY else me.onboardingStep
         route(step)
@@ -658,3 +720,6 @@ class AppController(
 
 /** 세팅 화면을 보이는 최소 시간. */
 const val SETTING_MIN_MS = 1_500L
+
+private const val DELETE_TRIES = 3
+private const val DELETE_RETRY_MS = 2_000L

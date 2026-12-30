@@ -1,5 +1,7 @@
 package app.pickleclone.protocol
 
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
@@ -12,6 +14,9 @@ interface SessionStore {
     fun save(session: StoredSession)
 
     fun clear()
+
+    /** 계정이 지워졌다(명세 16 §7): 기기 id 말고는 저장한 것을 모두 지운다. */
+    fun wipe() = clear()
 
     /** 이 설치에서 한 번이라도 로그인했다가 비웠는가. 그러면 앱을 열 때 초대 코드가 아니라 로그인 화면이다. */
     fun signedInBefore(): Boolean = false
@@ -154,6 +159,20 @@ class InMemorySessionStore(private val deviceId: String = "00000000-0000-4000-80
         invite = code
     }
 
+    override fun wipe() {
+        clear()
+        pending = null
+        connect = null
+        invite = null
+        contact = null
+        archive = null
+        chat = null
+        bundles = null
+        trust.clear()
+        ready = null
+        before = false
+    }
+
     override fun deviceId() = deviceId
 }
 
@@ -167,17 +186,39 @@ sealed interface RefreshOutcome {
     data object Unavailable : RefreshOutcome
 }
 
+const val ACCOUNT_DELETED = "account_deleted"
+const val ACCOUNT_DELETING = "account_deleting"
+
 /**
  * 세션 보관과 토큰 갱신. 갱신은 단일 비행(single-flight)이다: 여러 호출이 동시에 만료를 만나도
  * 서버에는 한 번만 가고, 나머지는 그 결과를 쓴다(서버가 갱신 토큰을 회전하므로 같은 토큰을 두 번 쓰면 안 된다).
  */
-class SessionManager(private val api: PickleApi, private val store: SessionStore) {
+class SessionManager(
+    private val api: PickleApi,
+    private val store: SessionStore,
+    /** 그 사용자의 계정이 지워졌을 때 저장소 밖의 기기 데이터(보관함 키·PC·못 보낸 말)를 지운다. */
+    private val wipeDevice: (userId: String) -> Unit = {},
+) {
     private val mutex = Mutex()
+
+    private val _accountDeleted = MutableStateFlow(false)
+
+    /** 이 기기의 계정이 지워졌다. 다시 로그인하면 내려간다. */
+    val accountDeleted: StateFlow<Boolean> = _accountDeleted
+
+    fun markDeleted(userId: String) {
+        runCatching { wipeDevice(userId) }
+        runCatching { store.wipe() }
+        _accountDeleted.value = true
+    }
 
     fun current(): StoredSession? = store.load()
 
     /** 세션을 저장하지 못하면 `false` — 로그인하지 못한 것으로 다룬다. */
-    fun signIn(response: RedeemResponse): Boolean = save(StoredSession(response.accessToken, response.refreshToken, response.user.id))
+    fun signIn(response: RedeemResponse): Boolean {
+        _accountDeleted.value = false
+        return save(StoredSession(response.accessToken, response.refreshToken, response.user.id))
+    }
 
     private fun save(session: StoredSession): Boolean = runCatching { store.save(session) }.isSuccess
 
@@ -200,7 +241,7 @@ class SessionManager(private val api: PickleApi, private val store: SessionStore
             }
             is ApiResult.Failure ->
                 if (r.status == 401) {
-                    store.clear()
+                    if (r.error?.code == ACCOUNT_DELETED) markDeleted(cur.userId) else store.clear()
                     RefreshOutcome.SignedOut
                 } else {
                     RefreshOutcome.Unavailable

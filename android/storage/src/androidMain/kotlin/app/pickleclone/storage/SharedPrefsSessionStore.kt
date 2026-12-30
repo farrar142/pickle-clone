@@ -48,6 +48,12 @@ class SharedPrefsSessionStore(
         prefs.edit().remove(ACCESS).remove(REFRESH).remove(USER).remove(READY).remove(ARCHIVE).remove(CHAT).apply()
     }
 
+    override fun wipe() {
+        val device = deviceId()
+        prefs.edit().clear().apply()
+        prefs.edit().write(DEVICE, device).apply()
+    }
+
     override fun trustToken(server: String): String? = read(TRUST + server)
 
     override fun setTrustToken(server: String, token: String) {

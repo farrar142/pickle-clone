@@ -1,5 +1,6 @@
 package app.pickleclone.protocol
 
+import io.ktor.http.HttpMethod
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 
@@ -26,3 +27,22 @@ data class AccountSaved(
 
 suspend fun PickleApi.saveAccount(accessToken: String, patch: AccountPatch): ApiResult<AccountSaved> =
     patch("v1/me", WireJson.encodeToString(patch), accessToken) { WireJson.decodeFromString<AccountSaved>(it) }
+
+/** 지우기 전에 보이는 것(명세 16 §7). [pickleName] 이 null 이면 가입 중이라 확인 창만 띄운다. */
+@Serializable
+data class AccountDeletionPreview(
+    val pickleName: String? = null,
+    val tasks: Int = 0,
+    val schedules: Int = 0,
+    val calls: Int = 0,
+    val connections: List<String> = emptyList(),
+)
+
+@Serializable
+private data class DeleteAccountRequest(val pickleName: String? = null)
+
+suspend fun PickleApi.accountDeletion(accessToken: String): ApiResult<AccountDeletionPreview> =
+    get("v1/me/deletion", accessToken) { WireJson.decodeFromString<AccountDeletionPreview>(it) }
+
+suspend fun PickleApi.deleteAccount(accessToken: String, pickleName: String?): ApiResult<Unit> =
+    call(HttpMethod.Delete, endpoint("v1/me"), accessToken, WireJson.encodeToString(DeleteAccountRequest(pickleName))) { }

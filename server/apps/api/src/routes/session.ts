@@ -1,3 +1,5 @@
+import { wasDeletedSession } from '@pickle/events';
+import { ACCOUNT_DELETED, ACCOUNT_DELETING } from '@pickle/protocol';
 import { randomUUID } from 'node:crypto';
 import { and, eq, gt, isNull } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
@@ -37,6 +39,9 @@ export async function issueSession(ctx: AppContext, userId: string, device: Devi
   const { id: deviceId, model, appVersion } = device;
   const at = new Date(now());
   const result = await db.transaction(async (tx) => {
+    // 삭제 접수가 잠근 사용자 행을 기다렸다가 본다.
+    const [owner] = await tx.select({ deletingAt: users.deletingAt }).from(users).where(eq(users.id, userId)).for('share');
+    if (owner?.deletingAt) throw new ApiError(409, ACCOUNT_DELETING, '계정을 지우는 중이에요.');
     const [existing] = await tx.select().from(devices).where(eq(devices.id, deviceId)).limit(1);
     if (!existing) {
       await tx.insert(devices).values({ id: deviceId, userId, model, appVersion, lastSeenAt: at });
@@ -103,7 +108,11 @@ export function registerSessionRoutes(app: FastifyInstance, ctx: AppContext): vo
       if (!used) return null;
       // 티켓은 외부 OIDC 콜백만 만든다.
       return issueSession({ ...ctx, db: tx as unknown as Db }, used.userId, { id: deviceId, model: str(b.device?.model, 100), appVersion: str(b.device?.appVersion, 50) }, 'oidc');
+    }).catch((e: unknown) => {
+      if (e instanceof ApiError) return e;
+      throw e;
     });
+    if (session instanceof ApiError) return sendError(reply, session);
     return session ?? sendError(reply, invalidTicket());
   });
 
@@ -118,7 +127,7 @@ export function registerSessionRoutes(app: FastifyInstance, ctx: AppContext): vo
 
     // 1) 현재 토큰이면 회전한다. 같은 토큰으로 동시에 와도 조건부 UPDATE 라 한 쪽만 이긴다.
     const [cur] = await db.select().from(sessions).where(alive).limit(1);
-    if (!cur) return bad();
+    if (!cur) return (await wasDeletedSession(db, sid)) ? sendError(reply, new ApiError(401, ACCOUNT_DELETED, '지운 계정이에요.')) : bad();
     // 끈 방식의 세션은 갱신하지 않는다(갱신할 때마다 만료가 늘어난다). 방식을 적기 전의 세션은 그대로 둔다.
     if (cur.method && !config.loginMethods.includes(cur.method)) return bad();
     if (cur.refreshHash === hash) {

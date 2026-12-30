@@ -106,6 +106,8 @@ export interface AppDeps {
   computerQueue?: ComputerQueue;
   /** 보관함 객체 저장소(MinIO). 없으면 보관함 본문 API 는 503. */
   store?: ObjectStore;
+  /** 삭제 장부를 덧쓰는 버킷. 계정 삭제를 켜면 있어야 한다. */
+  deletionLedger?: ObjectStore;
   /** 없으면(`VAULT_GATE_URL` 없는 배포) `/v1/vault/*` 는 404. */
   vault?: VaultAdapters;
   /** 키를 바꾸기 전의 「새로 로그인했는가」. */
@@ -161,6 +163,7 @@ export interface AppContext {
   chatQueue: ChatQueue;
   computerQueue: ComputerQueue;
   store: ObjectStore | null;
+  deletionLedger: ObjectStore | null;
   vault: VaultAdapters | null;
   reauth: ReauthVerifier;
   relay: MediaRelay | null;
@@ -197,6 +200,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     idps: new Map(deps.config.oidc.map((p) => [p.name, createIdpClient(p)])),
     setupQueue: deps.setupQueue ?? { enqueue: async () => {} },
     store: deps.store ?? null,
+    deletionLedger: deps.deletionLedger ?? null,
     vault: deps.vault ?? null,
     reauth: deps.reauth ?? sessionReauth(deps.redis),
     relay: deps.relay ?? (deps.config.live ? new CoturnRelay(deps.config.live.turnUrls, deps.config.live.turnSecret) : null),
