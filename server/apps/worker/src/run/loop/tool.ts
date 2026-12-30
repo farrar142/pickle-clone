@@ -22,8 +22,8 @@ import { LOOK_UPS_PER_RUN, LOOK_UP_LIMIT_TEXT, lookUpCount } from '@pickle/core/
 import { redactDeep } from '../../base/redact.js';
 import { shopOf } from '../../base/siteRow.js';
 import { vaultFill, type VaultFillOutcome } from '../../purchase/vaultFill.js';
-import { UNATTENDED_TEXT, type InputRequest } from '@pickle/core/purchase/vaultInput.js';
-import { INTERRUPTED_CALL_TEXT } from '@pickle/core/base/texts.js';
+import { inputRefused, UNATTENDED_TEXT, type InputRequest } from '@pickle/core/purchase/vaultInput.js';
+import { DECLINED_TEXT, INTERRUPTED_CALL_TEXT, UNABLE_TEXT } from '@pickle/core/base/texts.js';
 import { transitionTask } from '@pickle/core/task/taskState.js';
 import type { Handoff } from '../task.js';
 import { logToolFailed, withStall } from './base.js';
@@ -60,6 +60,8 @@ export async function tools(d: Desk, s: State): Promise<Step> {
   // 출력 상한에 걸리면 잘린 것은 마지막 호출뿐이다(모델 출력은 순서대로 나온다). 앞의 온전한 호출까지 버리면
   // 나눠 쓴 문서를 한 응답에 몰아 쓴 경우 매번 전부 버려져 같은 시도를 되풀이하다 단계 상한에 닿는다.
   const cutIndex = s.truncated ? s.pending.length - 1 : -1;
+  // 거절로 끝낸다고 알리고도 다시 그것만 알리면 더 묻지 않고 끝낸다.
+  const declinedAgain = s.declined && !s.truncated && s.pending.every((c) => c.name === END_DECLINED);
   for (const [index, call] of s.pending.entries()) {
     const cut = index === cutIndex;
     // 그만두거나 바꾸라는 말이 왔으면 남은 호출은 실행하지 않는다.
@@ -93,6 +95,11 @@ export async function tools(d: Desk, s: State): Promise<Step> {
   }
   if (!confirm) s.messages.push(toolResultMessage(results));
   else return d.suspend(cardPause(d, s, confirm.call, inputWait(d, confirm.request), results, () => afterBatch(d, s)));
+  if (declinedAgain && (await sealTask(d.db, d.taskId))) {
+    const byUser = !s.gaveUp && (s.permitted || s.changed || s.refusedIdle || (d.vault !== undefined && (await inputRefused(d.db, d.taskId))));
+    s.answer = byUser ? DECLINED_TEXT : UNABLE_TEXT;
+    return 'finish';
+  }
   return afterBatch(d, s);
 }
 
@@ -166,7 +173,7 @@ async function runCall(d: Desk, s: State, call: AgentCall, cut: boolean): Promis
       return { ok: got.ok, label: call.name === OPEN_ATTACHMENT ? '첨부를 봤어요' : '첨부를 찾았어요', text: got.text, ...(got.files ? { files: got.files } : {}) };
     }
     // 승인한 뒤 실행하기 전에 끊었으면 도구가 목록에 없다.
-    if (resumed?.approved && !feature.has(call.name)) return { ok: false, label: '실행하지 않았어요', text: '연결이 끊겼거나 그 도구가 없어져 하지 않았다. 했다고 말하지 말고, 하지 못했다고 말한다.' };
+    if (resumed?.approved && !feature.has(call.name)) return (s.cutOff = true), { ok: false, label: '실행하지 않았어요', text: '연결이 끊겼거나 그 도구가 없어져 하지 않았다. 했다고 말하지 말고, 하지 못했다고 말한다.' };
     if (!feature.has(call.name)) return { ok: false, label: stepLabel(call.name, call.input), text: `알 수 없는 도구: ${call.name}` };
     return feature.ownsTime.includes(call.name) ? feature.run(call, s.messages, resumed?.approved) : withStall(stallMs, call.name, () => feature.run(call, s.messages));
   };
@@ -200,7 +207,7 @@ async function runCall(d: Desk, s: State, call: AgentCall, cut: boolean): Promis
   if (outcome.pageUrl) s.lastHost = hostOfUrl(outcome.pageUrl);
   if (call.name === 'file_write' && outcome.ok) s.fileWritten = true;
   if (s.permitted && outcome.ok && isAction) s.acted = true;
-  if (outcome.ok && (isAction || call.name === 'file_write')) s.refusedIdle = false;
+  if (outcome.ok && (isAction || call.name === 'file_write')) s.refusedIdle = s.cutOff = false;
   // 잘려서 버렸거나 새 허락 전이라 막은 호출은 도구가 실패한 것이 아니다.
   if ((isComputerToolName(call.name) || call.name === VAULT_FILL) && !notRun && !d.computerGone && !s.computerDenied) s.lastToolOk = outcome.ok;
   if (ranPc && 'skipped' in ranPc) s.computerDenied = true;

@@ -5,7 +5,7 @@ import type { Redis } from 'ioredis';
 import { cards, permissionRequests, type Db, type DbExecutor, type TakeoverData, type TakeoverResult } from '@pickle/db';
 import { LIVE_KILL_CHANNEL, type LiveDeadline } from '@pickle/protocol';
 import { permissionChannel, publishEnvelope, type Envelope } from './bus.js';
-import { createTakeoverCardTx, patchCardTx, type CreatedCard, type TakeoverCardState, ANSWERED_LABEL } from './cards.js';
+import { createTakeoverCardTx, patchCardTx, type CreatedCard, type TakeoverCardState, ANSWERED_LABEL, CANCELLED_TEXT } from './cards.js';
 
 const seconds = (s: number): SQL => sql`make_interval(secs => ${s}::double precision)`;
 const capAt = sql`(${permissionRequests.takeover}->>'capAt')::timestamptz`;
@@ -153,9 +153,9 @@ export async function readTakeover(db: DbExecutor, requestId: string): Promise<T
 const CLOSED_CARD: Record<TakeoverResult, { status: TakeoverCardState['status']; doneText: string }> = {
   // 누른 사실만 적는다. 풀렸는지는 이어지는 작업이 확인해 작업 카드에 말한다.
   done: { status: 'done', doneText: '「다 했어요」를 눌렀어요' },
-  dismissed: { status: 'closed', doneText: '그만뒀어요' },
+  dismissed: { status: 'closed', doneText: CANCELLED_TEXT },
   timeout: { status: 'expired', doneText: '시간이 지나 닫았어요' },
-  cancelled: { status: 'closed', doneText: '취소했어요' },
+  cancelled: { status: 'closed', doneText: CANCELLED_TEXT },
   lost: { status: 'closed', doneText: '화면이 닫혔어요' },
 };
 /** `capAt` 에 닿아 닫았다. */

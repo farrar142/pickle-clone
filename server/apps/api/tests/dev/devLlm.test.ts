@@ -354,6 +354,14 @@ describe('가짜 모델 서버 — 로그인 방법과 단계(명세 20)', () =>
     expect(picked('사용자가 「그만두기」 버튼을 눌렀다.')).toMatchObject([{ name: 'end_declined', input: {} }, { type: 'text' }]);
   });
 
+  it('그만둔다고 알린 뒤의 차례는 글로만 끝낸다', () => {
+    const after = (answer: string) => reply(task(CHOOSE, ...opened, ['choose_login_method', answer], ['end_declined', '알렸다']), ctx);
+    for (const answer of ['사용자가 「그만두기」 버튼을 눌렀다.', '사용자가 「구글」 버튼을 눌렀다.']) expect(after(answer)).toMatchObject([{ type: 'text' }]);
+    const stopped = task(CHOOSE, ...opened, ['end_declined', '알렸다']);
+    stopped.messages.splice(1, 0, { role: 'user', content: '[그만둠] 사용자가 그만두라고 했다.' });
+    expect(reply(stopped, ctx)).toMatchObject([{ type: 'text' }]);
+  });
+
   it('`[단계]` 는 세 단계를 선언하고 하나씩 끝낸다', () => {
     const calls: Array<[string, string]> = [['browser_open', '열었다']];
     const made: unknown[] = [];

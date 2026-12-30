@@ -87,6 +87,8 @@ fun EmailLoginScreen(
     val typing = WindowInsets.ime.getBottom(LocalDensity.current) > 0
     IntroScreen(
         dock = {
+            // 키보드가 떠 있으면 본문 끝의 오류는 가려지므로 버튼 위에 둔다.
+            if (typing && error != null) ErrorBox(error)
             PickleButton(stringResource(Res.string.email_login), { submit() }, Modifier.fillMaxWidth(), enabled = ready)
             if (!typing) {
                 if (onSignup != null) PickleButton(stringResource(Res.string.email_signup), onSignup, Modifier.fillMaxWidth(), ButtonKind.Outline, !busy)
@@ -99,7 +101,7 @@ fun EmailLoginScreen(
         AddressField(email, { email = it }, ImeAction.Next)
         SecretField(password, { password = it }, stringResource(Res.string.email_password), ContentType.Password, onDone = { submit() })
         PickleButton(stringResource(Res.string.email_forgot), onForgot, Modifier, ButtonKind.Text, !busy)
-        if (error != null) ErrorBox(error)
+        if (!typing && error != null) ErrorBox(error)
         if (busy) Progress()
     }
 }

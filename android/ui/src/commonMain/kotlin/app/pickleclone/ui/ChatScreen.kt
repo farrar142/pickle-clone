@@ -62,6 +62,7 @@ import app.pickleclone.ui.dictation.rememberDictationInput
 import app.pickleclone.ui.resources.Res
 import app.pickleclone.ui.resources.attach_missing
 import app.pickleclone.ui.resources.call_start
+import app.pickleclone.ui.resources.card_band_choice
 import app.pickleclone.ui.resources.chat_ask_needed
 import app.pickleclone.ui.resources.chat_failed
 import app.pickleclone.ui.resources.chat_input_hint
@@ -187,6 +188,7 @@ private fun ChatHeader(pickleName: String?, state: ChatState, onProfile: (() -> 
     val asked = when {
         takeover -> stringResource(Res.string.chat_takeover_needed)
         input -> stringResource(Res.string.vault_input_needed)
+        waiting.all { item -> state.cards[item.cardId]?.state?.isChoice() == true } -> stringResource(Res.string.card_band_choice)
         else -> stringResource(Res.string.chat_ask_needed)
     }
     val line = if (ask) asked else state.status ?: if (offline) stringResource(Res.string.chat_offline) else null

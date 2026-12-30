@@ -1,6 +1,7 @@
 package app.pickleclone.push
 
 import android.Manifest
+import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -36,6 +37,8 @@ data class TaskProgressPush(
     val segments: List<Int> = emptyList(),
     /** 채운 구간 수. */
     val done: Int = 0,
+    /** `input`·`approval` 이 기다리는 요청. */
+    val requestId: String? = null,
 ) {
     val ended: Boolean get() = state in ENDED
 
@@ -59,6 +62,7 @@ data class TaskProgressPush(
                 dismissAt = data["dismissAt"]?.toLongOrNull(),
                 segments = segments,
                 done = data["done"]?.toIntOrNull()?.coerceIn(0, segments.size) ?: 0,
+                requestId = value("requestId"),
             )
         }
     }
@@ -112,6 +116,7 @@ class TaskProgressNotifier(
     private val now: () -> Long = System::currentTimeMillis,
     private val sdk: Int = Build.VERSION.SDK_INT,
     private val canPromote: () -> Boolean = { NotificationManagerCompat.from(base).canPostPromotedNotifications() },
+    private val isForeground: () -> Boolean = { AppForeground.isForeground },
 ) {
     private val context get() = base.inAppLanguage()
     private val marks = ProgressMarks(base)
@@ -129,6 +134,8 @@ class TaskProgressNotifier(
         }
         // 지웠거나 끝난 작업은 다시 띄우지 않는다.
         if (mark?.closed == true) return false
+        // 「작업 진행」이 꺼져 있으면 요청 알림만 뜬다.
+        if (!channelOn(base)) return false
         post(push, minOf(left, TIMEOUT_MS))
     }
 
@@ -161,8 +168,14 @@ class TaskProgressNotifier(
             Intent(context, TaskProgressDismissReceiver::class.java).putExtra(EXTRA_TASK_ID, push.taskId),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
-        val public = builder(push.state).setContentTitle(phrase).build()
-        val notification = builder(push.state)
+        // 기다리는 일 하나에는 알림도 하나다: 입력·허락을 기다리면 이 알림이 요청 알림이 되고 한 번 소리를 낸다.
+        val asking = push.state == "input" || push.state == "approval"
+        val alerted = asking && (alreadyAsking(push.taskId, push.requestId) || requestShown(push.requestId))
+        val loud = asking && requestChannelOn() && (alerted || !isForeground())
+        val channel = if (loud) PushNotifier.PERMISSION_CHANNEL_ID else CHANNEL_ID
+        if (loud) push.requestId?.let { NotificationManagerCompat.from(base).cancel(it, PushNotifier.PERMISSION_ID) }
+        val public = builder(push.state, channel).setContentTitle(phrase).build()
+        val notification = builder(push.state, channel)
             .setContentTitle(title)
             .setContentText(text)
             .setStyle(progressBar(push))
@@ -172,8 +185,8 @@ class TaskProgressNotifier(
             .setAutoCancel(push.ended)
             .setOngoing(live)
             .setRequestPromotedOngoing(live)
-            .setOnlyAlertOnce(true)
-            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setOnlyAlertOnce(alerted || !loud)
+            .setPriority(if (loud) NotificationCompat.PRIORITY_HIGH else NotificationCompat.PRIORITY_LOW)
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setPublicVersion(public)
             .setTimeoutAfter(timeoutMs)
@@ -181,6 +194,7 @@ class TaskProgressNotifier(
                 Bundle().apply {
                     putString(PushNotifier.EXTRA_CARD_ID, push.cardId)
                     putBoolean(EXTRA_ENDED, push.ended)
+                    push.requestId?.let { putString(EXTRA_REQUEST_ID, it) }
                 },
             )
             .build()
@@ -188,21 +202,54 @@ class TaskProgressNotifier(
         return true
     }
 
-    private fun builder(state: String): NotificationCompat.Builder {
-        val icon = when (state) {
-            "input" -> R.drawable.ic_progress_input
-            "approval" -> R.drawable.ic_progress_approval
-            "failed" -> R.drawable.ic_progress_failed
-            "done" -> R.drawable.ic_progress_done
-            else -> R.drawable.ic_notification
-        }
-        val builder = NotificationCompat.Builder(context, CHANNEL_ID).setSmallIcon(icon)
+    private fun builder(state: String, channel: String): NotificationCompat.Builder {
+        val builder = NotificationCompat.Builder(context, channel).setSmallIcon(R.drawable.ic_notification)
         when (state) {
             "input", "approval" -> builder.setColor(COLOR_YOUR_TURN)
             "failed" -> builder.setColor(COLOR_FAILED)
         }
         return builder
     }
+
+    private fun shown(id: Int) = base.getSystemService(NotificationManager::class.java).activeNotifications.filter { it.id == id }
+
+    private fun alreadyAsking(taskId: String, requestId: String?): Boolean = shown(ID).any {
+        it.tag == taskId && it.notification.channelId == PushNotifier.PERMISSION_CHANNEL_ID &&
+            (requestId == null || it.notification.extras.getString(EXTRA_REQUEST_ID).let { old -> old == null || old == requestId })
+    }
+
+    private fun requestShown(requestId: String?): Boolean = shown(PushNotifier.PERMISSION_ID).any { it.tag == requestId }
+
+    private fun requestChannelOn(): Boolean =
+        base.getSystemService(NotificationManager::class.java).getNotificationChannel(PushNotifier.PERMISSION_CHANNEL_ID)?.importance != NotificationManager.IMPORTANCE_NONE
+
+    /**
+     * 요청 알림을 띄울 자리에 그 작업의 진행 알림이 있으면 그것을 요청으로 바꾼다. 바꿨거나 이미 요청이면 true —
+     * false 면 부른 쪽이 요청 알림을 띄운다. [taskId] 를 모르면 요청 id 로 찾는다.
+     */
+    fun asRequest(requestId: String, taskId: String, phrase: Int, title: String): Boolean = synchronized(LOCK) {
+        if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return false
+        if (!channelOn(base) || !requestChannelOn()) return false
+        val current = shown(ID).firstOrNull {
+            !it.notification.extras.getBoolean(EXTRA_ENDED) && (it.tag == taskId || it.notification.extras.getString(EXTRA_REQUEST_ID) == requestId)
+        } ?: return false
+        val tag = current.tag ?: return false
+        if (alreadyAsking(tag, requestId)) return true
+        // 채널은 부른 쪽이 만든다.
+        val notification = Notification.Builder.recoverBuilder(context, current.notification)
+            .setChannelId(PushNotifier.PERMISSION_CHANNEL_ID)
+            .setContentTitle(context.getString(phrase))
+            .setContentText(title.takeUnless { hideContent() })
+            .setColor(COLOR_YOUR_TURN)
+            .setOnlyAlertOnce(false)
+            .addExtras(Bundle().apply { putString(EXTRA_REQUEST_ID, requestId) })
+            .build()
+        NotificationManagerCompat.from(context).notify(tag, ID, notification)
+        return true
+    }
+
+    /** 「작업 진행」을 껐다: 떠 있는 것을 바로 지운다. */
+    fun cancelAll() = synchronized(LOCK) { shown(ID).forEach { cancel(it.tag ?: return@forEach) } }
 
     /**
      * 진행 막대. 단계가 있으면 구간과 구간 끝의 점을 두고 끝난 구간까지만 채운다(Android 16 아래는 점 없는 막대).
@@ -248,6 +295,7 @@ class TaskProgressNotifier(
         const val ID = 14
         const val EXTRA_TASK_ID = "taskId"
         private const val EXTRA_ENDED = "taskEnded"
+        private const val EXTRA_REQUEST_ID = "taskRequestId"
         private const val TIMEOUT_MS = 8 * 60 * 60 * 1_000L
         private const val DISMISS_MS = 10 * 60 * 1_000L
         private const val FULL = 100
@@ -260,7 +308,12 @@ class TaskProgressNotifier(
         private val LOCK = Any()
 
         private fun ensureChannel(context: Context) {
-            context.getSystemService(NotificationManager::class.java).createNotificationChannel(
+            val manager = context.getSystemService(NotificationManager::class.java)
+            // 입력·허락을 기다리는 진행 알림은 요청 알림의 채널로 간다.
+            manager.createNotificationChannel(
+                NotificationChannel(PushNotifier.PERMISSION_CHANNEL_ID, context.inAppLanguage().getString(R.string.push_permission_channel), NotificationManager.IMPORTANCE_HIGH),
+            )
+            manager.createNotificationChannel(
                 NotificationChannel(CHANNEL_ID, context.inAppLanguage().getString(R.string.task_progress_channel), NotificationManager.IMPORTANCE_LOW),
             )
         }
@@ -286,7 +339,7 @@ class TaskProgressNotifier(
             marks[taskId] = ProgressMarks.Mark(marks[taskId]?.seq ?: 0, closed = true)
         }
 
-        private fun cancelShown(context: Context, which: (android.app.Notification) -> Boolean) {
+        private fun cancelShown(context: Context, which: (Notification) -> Boolean) {
             val manager = context.getSystemService(NotificationManager::class.java)
             for (shown in manager.activeNotifications) {
                 if (shown.id == ID && which(shown.notification)) manager.cancel(shown.tag, shown.id)

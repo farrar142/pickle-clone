@@ -15,6 +15,7 @@
     <string name="task_from_automation">自動化「%1$s」</string>
     <string name="task_from_peer">%1$s さんの依頼</string>
     <string name="task_result">結果へ</string>
+    <string name="task_in_chat">チャットで見る</string>
     <string name="task_gone">見つかりません</string>
     <string name="task_load_failed">作業の履歴を読み込めませんでした。</string>
     <string name="task_more">もっと見る</string>

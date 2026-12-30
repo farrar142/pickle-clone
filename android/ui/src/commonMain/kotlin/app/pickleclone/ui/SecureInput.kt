@@ -1,5 +1,7 @@
 package app.pickleclone.ui
 
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -63,6 +65,8 @@ fun SecureField(
     revealable: Boolean = false,
 ) {
     var revealed by remember { mutableStateOf(false) }
+    // 앱을 뒤로 보내면 다시 가린다.
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { revealed = false }
     var field by remember { mutableStateOf(TextFieldValue(value)) }
     val shown = if (field.text == value) field else TextFieldValue(value, TextRange(value.length))
     NoKeyboardLearning {

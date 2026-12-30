@@ -425,7 +425,8 @@ function taskOf(r: LlmRequest, c: RuleContext): Task {
   return { r, c, system: systemText(r), said, intent: intentOf(said), all, calls, live };
 }
 
-const declined = (label: string): Block[] => [use('end_declined'), text(label)];
+/** 그만둔다고 이미 알렸으면 글로 끝낸다. 또 부르면 차례가 끝나지 않는다. */
+const declined = (t: Task, label: string): Block[] => (t.calls.some((x) => x.name === 'end_declined') ? [text(label)] : [use('end_declined'), text(label)]);
 
 /** 마지막으로 읽은 화면과 그 뒤의 호출. */
 function screen(t: Task): { page: Page | null; since: Call[] } {
@@ -543,7 +544,7 @@ function order(t: Task, cart: Cart): Block[] {
     return [text(`${cartLine(cart)} 주문했어요.${numbers.length > 0 ? ` 주문 번호는 ${numbers.at(-1)} 이에요.` : ''}${unasked}`)];
   }
   const answer = permission(t);
-  if (answer === 'declined') return t.calls.some((x) => x.name === 'end_declined') ? [text('주문하지 않았어요.')] : declined('주문하지 않았어요.');
+  if (answer === 'declined') return declined(t, '주문하지 않았어요.');
   if (t.live.length === 0) return open(`${shop}/`);
   if (!page || since.some((x) => x.name !== 'ask_permission' && x.name !== 'end_declined')) return read;
   // 담기 단추부터 막히므로 화면을 연 채 먼저 묻는다.
@@ -607,7 +608,7 @@ function login(t: Task, account: string, choose = false): Block[] {
   const { page, since } = screen(t);
   const access = resultOf(t, 'request_access');
   const asked = t.calls.findLast((x) => x.name === 'request_login' || x.name === 'request_code');
-  if (asked && /^dismissed/.test(asked.result)) return t.calls.some((x) => x.name === 'end_declined') ? [text('로그인하지 않았어요.')] : declined('로그인하지 않았어요.');
+  if (asked && /^dismissed/.test(asked.result)) return declined(t, '로그인하지 않았어요.');
   if (asked && /^forgot/.test(asked.result)) return [text('비밀번호를 모르시면 가게의 비밀번호 찾기에서 새로 정하신 뒤 다시 시켜 주세요.')];
   if (asked && /답하지 않아/.test(asked.result)) return [text('인증번호를 받지 못해 여기까지 했어요. 다시 부탁하시면 이어 갈게요.')];
   const last = t.live.at(-1);
@@ -625,9 +626,9 @@ function login(t: Task, account: string, choose = false): Block[] {
     if (choose && has('choose_login_method')) {
       const chosen = chosenLogin(t);
       if (chosen === null) return [use('choose_login_method', LOGIN_CHOICE)];
-      if (/그만|취소|않/.test(chosen)) return declined('로그인하지 않았어요.');
+      if (/그만|취소|않/.test(chosen)) return declined(t, '로그인하지 않았어요.');
       const other = otherService(t);
-      if (other) return [use('end_declined', { unable: true }), text(other)];
+      if (other) return t.calls.some((x) => x.name === 'end_declined') ? [text(other)] : [use('end_declined', { unable: true }), text(other)];
     }
     // 틀렸다는 화면이면 한 번 다시 묻는다. 방금 새로 받았으면 그 값을 넣어 본다.
     const failed = /맞지 않/.test(page.snapshot) && !since.some((x) => x.name === 'request_login');
@@ -663,7 +664,7 @@ function pay(t: Task, other: boolean): Block[] {
   const { page, since } = screen(t);
   const asked = resultOf(t, 'request_card');
   const refused = [asked, ...t.calls.filter((x) => x.name === 'vault_fill')].some((x) => x && (/^dismissed/.test(x.result) || /넣지 않겠다고/.test(x.result)));
-  if (refused || permission(t) === 'declined') return t.calls.some((x) => x.name === 'end_declined') ? [text('결제하지 않았어요.')] : declined('결제하지 않았어요.');
+  if (refused || permission(t) === 'declined') return declined(t, '결제하지 않았어요.');
   if (t.live.length === 0) return open(url);
   if (page?.snapshot.includes('결제 완료')) return [text('쿠키 세트 12,000원 결제했어요.')];
   if (!page || since.some((x) => x.name === 'browser_click' || x.name === 'browser_open')) return read;
@@ -720,7 +721,7 @@ function secret(t: Task, label: string, once: boolean): Block[] {
   const asked = resultOf(t, 'request_secret');
   if (!asked) return [use('request_secret', { label, ...(once ? { once: true } : {}) })];
   if (/^(saved|ready):/.test(asked.result)) return [text(`${label} 받았어요.`)];
-  if (/^dismissed/.test(asked.result)) return t.calls.some((x) => x.name === 'end_declined') ? [text('받지 않았어요.')] : declined('받지 않았어요.');
+  if (/^dismissed/.test(asked.result)) return declined(t, '받지 않았어요.');
   return [text('비밀 정보를 받지 못했어요.')];
 }
 
@@ -752,14 +753,14 @@ function steps(t: Task): Block[] {
 /** 가짜 캡차: 한 번 읽고 넘긴 뒤, 「다 했어요」면 같은 화면에서 이어 주문한다. */
 function captcha(t: Task): Block[] {
   const asked = resultOf(t, 'request_takeover');
-  if (asked?.result === TAKEOVER_DISMISSED_TEXT) return t.calls.some((x) => x.name === 'end_declined') ? [text('직접 하기를 그만두셔서 주문하지 않았어요.')] : declined('직접 하기를 그만두셔서 주문하지 않았어요.');
+  if (asked?.result === TAKEOVER_DISMISSED_TEXT) return declined(t, '직접 하기를 그만두셔서 주문하지 않았어요.');
   if (asked?.result === TAKEOVER_DONE_CLOSING_TEXT) return [text('화면이 닫혀 이어서 할 수 없어요. 주문 내역을 확인해 주세요.')];
   if (asked && asked.result !== TAKEOVER_DONE_TEXT) return [use('end_declined', { unable: true }), text(blockedText(t))];
   if (t.live.length === 0) return open(`${t.c.shopUrl}/captcha`);
   // 서버가 주문 누름을 막았으면 허락을 받고 다시 누른다.
   if (resultOf(t, 'browser_click')?.result === PAY_APPROVAL_TEXT) {
     const answer = permission(t);
-    if (answer === 'declined') return t.calls.some((x) => x.name === 'end_declined') ? [text('주문하지 않았어요.')] : declined('주문하지 않았어요.');
+    if (answer === 'declined') return declined(t, '주문하지 않았어요.');
     if (!answer) return [use('ask_permission', { emoji: '🛒', title: '쿠키 가게 주문', rows: [{ label: '가게', value: '쿠키 가게' }], options: [{ label: '주문하기', declines: false }, { label: '주문하지 않기', declines: true }] })];
   }
   const { page, since } = screen(t);
@@ -780,7 +781,7 @@ function task(r: LlmRequest, c: RuleContext): Block[] {
   const stopped = t.all.findLastIndex((e) => e.kind === 'said' && e.text.startsWith('[그만둠]'));
   if (stopped >= 0) {
     const done = pageOf(t.live.findLast((x) => x.name === 'browser_read')?.result ?? '')?.url.pathname === '/done';
-    return done ? [text('그만두라고 하시기 전에 이미 주문이 끝났어요.')] : declined('여기서 그만뒀어요. 주문이나 결제는 하지 않았어요.');
+    return done ? [text('그만두라고 하시기 전에 이미 주문이 끝났어요.')] : declined(t, '여기서 그만뒀어요. 주문이나 결제는 하지 않았어요.');
   }
   const end = t.live.at(-1);
   if (end?.name === 'end_declined' && end.input.unable === true) return [text(otherService(t) ?? blockedText(t))];

@@ -1,6 +1,7 @@
 // 예약한 작업(`kind='task'`)의 실행: 작업·카드 만들기, 작업 상태 따라가기, 놓침·만료·취소로 닫기(명세 06 §4·§5).
 import { and, asc, count, eq, gte, inArray, isNull, lt, ne } from 'drizzle-orm';
 import { DEFAULT_PROVIDER, logFailure, computerToolSet } from '@pickle/agent';
+import { CANCELLED_TEXT } from '@pickle/events';
 import { automations, cards, permissionRequests, scheduleRuns, schedules, taskSteps, tasks, users, type Db, type DbExecutor } from '@pickle/db';
 import {
   announcePermissionAnswer,
@@ -268,6 +269,7 @@ async function stopRunTask(deps: FeatureDeps, o: { userId: string; taskId: strin
             cardId: card.id,
             ops: [
               { op: 'add', path: '/declined', value: true },
+              { op: 'add', path: '/declinedText', value: CANCELLED_TEXT },
               { op: 'replace', path: '/status', value: 'succeeded' },
               { op: 'replace', path: '/finishedAt', value: now.toISOString() },
             ],

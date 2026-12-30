@@ -89,7 +89,7 @@ describe('그래프 모양', () => {
     const graph = buildGraph({} as Desk, freshState(), {}, new TaskSaver(storedSaver(e.t.db)));
     const nodes = ['enter', 'think', 'tool', 'ask', 'takeover', 'pause', 'finish', 'end_job'];
     expect(Object.keys(graph.nodes)).toEqual(['__start__', ...nodes]);
-    expect(CHANNELS).toEqual(['messages', 'seq', 'files', 'fileWriteTried', 'fileWritten', 'lastToolOk', 'acted', 'touchedAfterAnswer', 'everTouched', 'permitted', 'refusedIdle', 'mustAsk', 'limitRefused', 'stepBase', 'askBase', 'changedAt', 'askedHosts', 'results', 'pc', 'vaultMark']);
+    expect(CHANNELS).toEqual(['messages', 'seq', 'files', 'fileWriteTried', 'fileWritten', 'lastToolOk', 'acted', 'touchedAfterAnswer', 'everTouched', 'permitted', 'refusedIdle', 'mustAsk', 'limitRefused', 'stepBase', 'modelCalls', 'askBase', 'changedAt', 'askedHosts', 'results', 'pc', 'vaultMark']);
     expect(Object.keys(graph.channels).sort()).toEqual([...CHANNELS, '__start__', '__pregel_tasks', ...nodes.map((n) => `branch:to:${n}`)].sort());
     const next = ['think', 'tool', 'ask', 'takeover', 'pause', 'finish', 'end_job', '__end__'];
     const edges = (await graph.getGraphAsync()).edges.map((edge) => `${edge.source}>${edge.target}`).sort();

@@ -44,7 +44,7 @@ export interface ResumeState {
   results?: Parameters<typeof toolResultMessage>[0];
   /** PC 를 기다리며 내려놓은 호출과 같은 응답의 남은 호출. 답이 오면 이것부터 다시 한다. */
   pc?: { call: AgentCall; seq: number; rest: AgentCall[] };
-  state: { seq: number; resultFiles: ResultFile[]; flags: { fileWriteTried: boolean; fileWritten: boolean; lastToolOk: boolean; acted?: boolean; touched?: boolean; everTouched?: boolean; permitted?: boolean; refusedIdle?: boolean; askedHosts?: Record<string, string>; changedAt?: string; mustAsk?: boolean; limitRefused?: boolean; stepBase?: number; askBase?: number }; stepCount: number; vaultMark?: VaultMark; /** 내 PC 작업이 작업 상태를 모두 갖고 남겼다. */ onPc?: boolean };
+  state: { seq: number; resultFiles: ResultFile[]; flags: { fileWriteTried: boolean; fileWritten: boolean; lastToolOk: boolean; acted?: boolean; touched?: boolean; everTouched?: boolean; permitted?: boolean; refusedIdle?: boolean; askedHosts?: Record<string, string>; changedAt?: string; mustAsk?: boolean; limitRefused?: boolean; stepBase?: number; modelCalls?: number; askBase?: number }; stepCount: number; vaultMark?: VaultMark; /** 내 PC 작업이 작업 상태를 모두 갖고 남겼다. */ onPc?: boolean };
 }
 
 /** 대기 하나를 여는 데 드는 것(허락·입력 공통). */
@@ -193,17 +193,19 @@ export const MAX_CHOICES_PER_TASK = 2;
 const CHOICE_LIMIT_TEXT = '이 작업에서 로그인 방법은 더 묻지 않는다. 화면에 있는 방법으로 진행하거나 사용자에게 말로 알린다.';
 
 /** 로그인 방법을 고르게 한다. 고른 답은 어떤 동작의 허락도 아니다. */
-export async function askChoice(deps: { db: Db; redis: Redis }, limits: PermissionLimits, a: WaitInput & { host: string; methods: string[]; others?: string }): Promise<Opened> {
+export async function askChoice(deps: { db: Db; redis: Redis }, limits: PermissionLimits, a: WaitInput & { host: string; methods: string[]; others?: string[] }): Promise<Opened> {
   const [asked] = await deps.db.select({ n: count() }).from(permissionRequests).where(and(eq(permissionRequests.taskId, a.taskId), eq(permissionRequests.choice, true)));
   if (asked!.n >= MAX_CHOICES_PER_TASK) return { error: CHOICE_LIMIT_TEXT, reason: 'task_limit' };
   if (await tooManyWaiting(deps.db, a.userId, limits.maxWaiting)) return { error: permissionWaitingLimitText(limits.maxWaiting), reason: 'waiting_limit', limit: true };
   const emoji = '🔑';
   const title = `${a.host} 로그인 방법`;
-  const rows = [{ label: '사이트', value: a.host }, ...(a.others ? [{ label: '다른 방법', value: a.others }] : [])];
-  const options = [...a.methods.map((label, i) => ({ id: `o${i + 1}`, label })), { id: `o${a.methods.length + 1}`, label: '그만두기', declines: true }];
+  const rows = [{ label: '사이트', value: a.host }];
+  // 화면의 다른 방법도 눌러 고른다: 고른 이름이 답으로 간다.
+  const names = [...new Set([...a.methods, ...(a.others ?? [])])];
+  const options = [...names.map((label, i) => ({ id: `o${i + 1}`, label })), { id: `o${names.length + 1}`, label: '그만두기', declines: true }];
   return openWait(deps, limits, a, {
     request: { emoji, title, rows, options, choice: true },
-    createCard: (tx, requestId) => createPermissionCardTx(tx, { userId: a.userId, taskId: a.taskId, requestId, state: { requestId, emoji, title, ...openCardView({ title, rows, options }), status: 'open', answerText: null, answeredBy: null } }),
+    createCard: (tx, requestId) => createPermissionCardTx(tx, { userId: a.userId, taskId: a.taskId, requestId, state: { requestId, emoji, title, ...openCardView({ title, rows, options }), choice: true, status: 'open', answerText: null, answeredBy: null } }),
     step: { tool: 'choose_login_method', label: '로그인 방법을 여쭤봤어요', input: { methods: a.methods } },
     waitingLabel: CHOICE_WAITING_LABEL,
   });

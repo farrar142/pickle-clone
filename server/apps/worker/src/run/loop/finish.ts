@@ -1,4 +1,5 @@
 /** 끝내기: 답을 마무리해 닫거나, 그만두라는 말로 닫거나, 실패로 닫는다. */
+import { CANCELLED_TEXT } from '@pickle/events';
 import { PAY_STOPPED_TEXT } from '@pickle/core/purchase/payGate.js';
 import { PageStalledError } from '@pickle/computer';
 import type { ModelMessage } from 'ai';
@@ -9,7 +10,7 @@ import { pendingActions } from '@pickle/db';
 import { saveResultFiles } from '@pickle/core/task/artifacts.js';
 import { actionsDone } from '@pickle/core/task/interrupt.js';
 import { taskMarks } from '@pickle/core/base/marks.js';
-import { DECLINED_TEXT, INTERRUPTED_CALL_TEXT, PARTIAL_TEXT, saysUnfinished, START_STALLED_TEXT, STOP_NOTICE, stoppedText, taskFailedText, UNABLE_TEXT, withReceipts } from '@pickle/core/base/texts.js';
+import { INTERRUPTED_CALL_TEXT, PARTIAL_TEXT, saysUnfinished, START_STALLED_TEXT, STOP_NOTICE, stoppedText, taskFailedText, UNABLE_TEXT, withReceipts } from '@pickle/core/base/texts.js';
 import { LIMIT_STOPPED_TEXT } from '@pickle/core/purchase/purchase.js';
 import { inputRefused, loginBlocked } from '@pickle/core/purchase/vaultInput.js';
 import { oneLine } from '@pickle/core/notify/push.js';
@@ -47,7 +48,7 @@ export async function finishStopped(d: Desk, s: State, report: boolean): Promise
   if (deps.store) await saveResultFiles({ db, redis, store: deps.store, userId, taskId, files: s.files.list() }).catch((e) => logFailure('task_files_not_kept', { taskId }, e));
   const finishedAt = d.now();
   if (!(await transitionTask(db, taskId, 'succeeded', { finishedAt }))) return;
-  const declinedText = declined ? await pcEndedText(db, taskId, true, actions.length > 0) : undefined;
+  const declinedText = declined ? ((await pcEndedText(db, taskId, true, actions.length > 0)) ?? CANCELLED_TEXT) : undefined;
   await d.patch([
     ...(await d.finalTitle([])),
     ...(declined ? [{ op: 'add' as const, path: '/declined', value: true }] : []),
@@ -86,6 +87,9 @@ export async function finish(d: Desk, s: State): Promise<void> {
   if (s.refusedIdle && !s.fileWritten && d.receipts.length === 0) s.declined = true;
   // 직접 해 주셔야 하는 단계를 넘기지 못한 채 끝난 일은 「못 함」이다.
   if (s.takeoverMissed && d.receipts.length === 0) s.declined = true;
+  // 연결이 끊겨 하지 못한 채 끝난 일은 사용자가 그만둔 것이 아니다.
+  const cut = s.cutOff && !s.fileWritten && d.receipts.length === 0;
+  if (cut) s.declined = true;
   // 한도 때문에 아무것도 움직이지 못한 일도 완료가 아니다(#327).
   const limited = s.limitRefused && !s.acted && !s.fileWritten;
   if (limited) s.declined = true;
@@ -102,13 +106,13 @@ export async function finish(d: Desk, s: State): Promise<void> {
   const { declined } = s;
   const blocked = s.gaveUp && d.receipts.length === 0 && !s.refusedIdle && !(vault && (await inputRefused(db, taskId)));
   // 사용자가 거절하거나 말을 바꾼 적이 없는데 하지 않고 끝났으면 「그만뒀어요」가 아니다(#269).
-  const unable = !partial && (limited || (unfinished && declined) || (s.computerDenied && declined) || blocked || (s.takeoverMissed && declined) || (declined && !s.permitted && !s.changed && !s.refusedIdle && !(vault && (await inputRefused(db, taskId)))));
+  const unable = !partial && (cut || limited || (unfinished && declined) || (s.computerDenied && declined) || blocked || (s.takeoverMissed && declined) || (declined && !s.permitted && !s.changed && !s.refusedIdle && !(vault && (await inputRefused(db, taskId)))));
   const finishedAt = d.now();
   // 하지 않고 끝난 일의 제목은 마지막 부탁 그대로 둔다.
   const retitled = declined ? [] : await d.retitle(answer);
   // 상태는 `succeeded` 그대로고, 못 했거나 일부만 한 것은 `error_code` 로 「한 일」과 진행 내역이 가른다.
   await transitionTask(db, taskId, 'succeeded', { finishedAt, ...(partial ? { errorCode: 'partial' } : unable ? { errorCode: 'unable' } : {}) });
-  const declinedText = partial ? PARTIAL_TEXT : declined && !unable ? await pcEndedText(db, taskId, false) : undefined;
+  const declinedText = partial ? PARTIAL_TEXT : declined && !unable ? ((await pcEndedText(db, taskId, false)) ?? CANCELLED_TEXT) : undefined;
   await d.patch([
     ...(await d.finalTitle(retitled)),
     // 작업 상태는 `succeeded` 그대로다(옛 앱도 읽는다). 거절로 끝난 것은 카드 상태의 `declined` 로 가른다.
@@ -118,7 +122,7 @@ export async function finish(d: Desk, s: State): Promise<void> {
     { op: 'replace', path: '/status', value: 'succeeded' },
     { op: 'replace', path: '/finishedAt', value: finishedAt.toISOString() },
   ]);
-  await d.notify(true, oneLine(declined ? `${unable ? UNABLE_TEXT : (declinedText ?? DECLINED_TEXT)} · ${answer}` : answer), declined);
+  await d.notify(true, oneLine(declined ? `${unable ? UNABLE_TEXT : declinedText} · ${answer}` : answer), declined);
 }
 
 /** `browser_read` 가 한 번이라도 페이지를 읽었는가. 읽은 결과의 첫 줄은 `제목 — 주소` 다. */

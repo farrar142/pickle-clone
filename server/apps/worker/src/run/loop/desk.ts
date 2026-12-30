@@ -17,7 +17,7 @@ import { attachmentSession, openedAttachment, seesOf } from '@pickle/core/chat/a
 import { followRun, computerRunsOfDay, automationHeading, runHeading, runOrigin, COMPUTER_LIMIT_TEXT, COMPUTER_RUNS_PER_DAY } from '@pickle/core/schedule/taskRun.js';
 import type { ResumeState } from '@pickle/core/task/permission.js';
 import type { BusyWait, Handoff, TaskDeps } from '../task.js';
-import { ComputerOpenError, DEFAULT_LOGIN_STATE_SAVE_MS, DEFAULT_MAX_STEPS, DEFAULT_STALL_MS, DEFAULT_START_STALL_MS, JUDGE_WAIT_MS, StalledError, StartStalledError, withStall } from './base.js';
+import { ComputerOpenError, DEFAULT_LOGIN_STATE_SAVE_MS, DEFAULT_MAX_MODEL_CALLS, DEFAULT_MAX_STEPS, DEFAULT_STALL_MS, DEFAULT_START_STALL_MS, JUDGE_WAIT_MS, StalledError, StartStalledError, withStall } from './base.js';
 import type { Pause } from './pause.js';
 import type { Step } from './route.js';
 import type { State } from './state.js';
@@ -59,6 +59,7 @@ export async function openDesk(deps: TaskDeps, taskId: string, resumeRequestId: 
   const d = {
     deps, db, redis, now, task, card, taskId, userId, handoff, peer, outside: !!origin?.outside, router, provider, screen, stallMs, judgeWaitMs, push, runId, pcMode, request, resume, resumeRequestId, busy,
     maxSteps: deps.maxSteps ?? DEFAULT_MAX_STEPS,
+    maxModelCalls: deps.maxModelCalls ?? DEFAULT_MAX_MODEL_CALLS,
     heading: runId ? `${(origin ? automationHeading : runHeading)(task.title ?? '작업')}\n` : '',
     fromAutomation: origin ? { automationId: origin.automationId } : {},
     // 바깥 신호(메일·일정·웹)가 시작시킨 일은 내 PC 로 옮기지 않는다(명세 11).

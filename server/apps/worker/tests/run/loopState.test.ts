@@ -25,6 +25,7 @@ const SAMPLES: { [K in SavedKey]: State[K] } = {
   mustAsk: true,
   limitRefused: true,
   stepBase: 2,
+  modelCalls: 4,
   askBase: 1,
   changedAt: new Date('2026-01-02T03:04:05.000Z'),
   askedHosts: { p1: 'shop.test' },
@@ -35,7 +36,7 @@ describe('작업 루프 상태 선언', () => {
     const unsaved = Object.entries(FIELDS).flatMap(([key, field]) => ('keep' in field ? [] : [key]));
     // 새 값을 `job` 으로 선언했다면, 대기를 건너 살아야 하는지 따져 본 뒤 여기에 더한다.
     expect(unsaved.sort()).toEqual(
-      ['pending', 'truncated', 'carried', 'pcResume', 'declined', 'gaveUp', 'noResult', 'changed', 'freeAnswer', 'blockedActions', 'blockedPresses', 'payVerdicts', 'computerDenied', 'takeoverMissed', 'answer', 'startedAt', 'pageUrl', 'lastHost', 'reminded'].sort(),
+      ['pending', 'truncated', 'carried', 'pcResume', 'declined', 'gaveUp', 'noResult', 'changed', 'freeAnswer', 'blockedActions', 'blockedPresses', 'payVerdicts', 'computerDenied', 'takeoverMissed', 'answer', 'startedAt', 'pageUrl', 'lastHost', 'reminded', 'repeated', 'cutOff'].sort(),
     );
   });
 

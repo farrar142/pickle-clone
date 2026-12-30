@@ -169,7 +169,7 @@ fun PickleHeader(name: String, modifier: Modifier = Modifier, status: String? = 
                     if (ask) {
                         AskBadge(status)
                     } else {
-                        Text(status, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(status, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelMedium, maxLines = statusLines(), overflow = TextOverflow.Ellipsis)
                     }
                 }
             }
@@ -179,11 +179,15 @@ fun PickleHeader(name: String, modifier: Modifier = Modifier, status: String? = 
     }
 }
 
+/** 큰 글씨에서는 상태가 잘리지 않게 두 줄까지 둔다. */
+@Composable
+private fun statusLines(): Int = if (LocalDensity.current.fontScale > 1.15f) 2 else 1
+
 /** 「내 확인이 필요해요」 같은 머스터드 배지. 내가 답해야 할 때만 쓴다. */
 @Composable
 fun AskBadge(text: String, modifier: Modifier = Modifier) {
     Box(modifier.backgroundShape(PickleTheme.colors.askBand, PickleTheme.shapes.badge).padding(horizontal = PickleTheme.spacing.sm, vertical = PickleTheme.spacing.xxs)) {
-        Text(text, color = PickleTheme.colors.onAskBand, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(text, color = PickleTheme.colors.onAskBand, style = MaterialTheme.typography.labelMedium, maxLines = statusLines(), overflow = TextOverflow.Ellipsis)
     }
 }
 

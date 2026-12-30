@@ -29,6 +29,7 @@ internal fun AllNotificationsSwitch(on: Boolean, save: suspend (Boolean) -> Bool
     var failed by remember { mutableStateOf(false) }
     var asking by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    val notifier = LocalNotifier.current
     fun set(next: Boolean) {
         onChange(next)
         saving = true
@@ -37,6 +38,8 @@ internal fun AllNotificationsSwitch(on: Boolean, save: suspend (Boolean) -> Bool
             if (!save(next)) {
                 onChange(!next)
                 failed = true
+            } else if (!next) {
+                notifier.clearTaskProgress()
             }
             saving = false
         }

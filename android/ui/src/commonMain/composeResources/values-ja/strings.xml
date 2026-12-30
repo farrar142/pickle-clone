@@ -24,6 +24,7 @@
     <string name="vault_protect_login_sent">保存したサイトとIDはAIモデルに送ります。</string>
     <string name="vault_protect_login_fill">保存したサイトとそのサブドメインにだけ入力します。</string>
     <string name="vault_protect_card_sent">下4桁、有効期限、名義、確認した支払い先サイトはAIモデルに送ります。</string>
+    <string name="vault_protect_admin_short">サーバー管理者は見られます</string>
     <string name="vault_protect_admin">現在の方式では、サーバー管理者が入力した値を見られます。</string>
     <string name="vault_setup_card">カード情報は\n暗号化して保存します</string>
     <string name="vault_setup_secret">秘密情報は\n暗号化して保存します</string>
@@ -182,6 +183,7 @@
     <string name="empty_contacts">準備中です</string>
     <string name="not_yet_ios">iPhoneではまだ使えません</string>
     <string name="my_never">話さないこと</string>
+    <string name="card_band_choice">選んでください</string>
     <string name="card_band_permission">許可が必要です</string>
     <string name="card_band_confirm">確認してください</string>
     <string name="vault_apps_empty">保存したログインはありません</string>

@@ -41,6 +41,7 @@ import app.pickleclone.ui.resources.vault_forgot
 import app.pickleclone.ui.resources.vault_forgot_id
 import app.pickleclone.ui.resources.vault_no_info
 import app.pickleclone.ui.resources.vault_protect_admin
+import app.pickleclone.ui.resources.vault_protect_admin_short
 import app.pickleclone.ui.resources.vault_protect_encrypted
 import app.pickleclone.ui.resources.vault_protect_title
 import app.pickleclone.ui.resources.vault_skip_login
@@ -135,7 +136,11 @@ internal fun Protection(line: StringResource, vararg details: StringResource) {
     ) {
         val tint = MaterialTheme.colorScheme.onSurfaceVariant
         Icon(painterResource(PickleIcons.Lock), null, Modifier.size(PickleTheme.sizes.iconMd), tint = tint)
-        Text(stringResource(line), Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = tint)
+        Column(Modifier.weight(1f)) {
+            Text(stringResource(line), style = MaterialTheme.typography.bodySmall, color = tint)
+            // 믿음에 영향을 주는 조건은 펼치지 않아도 보인다.
+            Text(stringResource(Res.string.vault_protect_admin_short), style = MaterialTheme.typography.bodySmall, color = tint)
+        }
         Icon(painterResource(PickleIcons.ChevronRight), null, Modifier.size(PickleTheme.sizes.iconMd), tint = tint)
     }
     if (shown) {

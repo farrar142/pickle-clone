@@ -80,18 +80,20 @@ private fun taskState(state: JsonElement): CardState {
 @Composable
 internal fun TaskStatusCard(task: TaskCardText, state: JsonElement, decisionOpen: Boolean, answeredBelow: Boolean = false, vaultBelow: Boolean = false, onStop: (suspend () -> Boolean)? = null) {
     val card = taskState(state)
+    val current = state.string("currentLabel").orEmpty()
+    val status = if (current.isEmpty()) task.status else task.status.replace(current, storedText(current))
     // PC 에서 도는 작업에는 「멈추기」가 있어야 해서 줄이지 않는다.
     val stop = onStop.takeIf { card == CardState.Running }
     val said = stop == null && (answeredBelow && card != CardState.Failed) || (vaultBelow && state.string("status") != "failed")
-    if (said && task.status.isNotEmpty()) {
-        Text(task.status, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    if (said && status.isNotEmpty()) {
+        Text(status, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         return
     }
     if (decisionOpen && card == CardState.Waiting) {
-        Text("${task.title} · ${task.status}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text("${task.title} · $status", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         return
     }
-    StatusCard(card, band = task.status.ifEmpty { null }) {
+    StatusCard(card, band = status.ifEmpty { null }) {
         Text(task.title, style = MaterialTheme.typography.titleMedium)
         for (caption in task.captions) {
             Text(caption, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="stored_input_waiting">Waiting for input</string>
+    <string name="stored_choice_waiting">Waiting for your choice</string>
+    <string name="stored_approval_waiting">Waiting for permission</string>
+    <string name="stored_answered">Got your answer</string>
+    <string name="stored_preparing">Getting ready</string>
+    <string name="stored_cancelled">Cancelled</string>
+    <string name="stored_saved">Saved to the vault</string>
+    <string name="stored_card_saved">Card saved</string>
+    <string name="stored_turned_on">Turned on</string>
+    <string name="stored_pay_here">Decided to pay and enter it here</string>
+    <string name="stored_enter_here">Decided to enter it here</string>
+    <string name="stored_sent">Sent</string>
+    <string name="stored_handed">Handed over</string>
+    <string name="stored_forgot_password">You said you don’t know the password</string>
+    <string name="stored_forgot_id">You said you don’t know your username</string>
+    <string name="stored_behind">Starts after the earlier task finishes</string>
+</resources>

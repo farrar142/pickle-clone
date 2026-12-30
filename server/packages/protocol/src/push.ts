@@ -25,6 +25,8 @@ export type TaskProgressPushData = {
   /** 앱이 받은 것보다 작거나 같으면 버린다. */
   seq: string;
   state: TaskProgressState;
+  /** `input`·`approval` 이 기다리는 요청. */
+  requestId?: string;
   title: string;
   body: string;
   /** 구간 길이(「33,33,34」). 없으면 끝없는 막대다. */

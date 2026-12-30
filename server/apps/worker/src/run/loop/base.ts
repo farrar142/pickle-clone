@@ -6,6 +6,10 @@ import { TAKEOVER_LOST_ERROR } from '@pickle/db';
 export const DEFAULT_STALL_MS = 5 * 60_000;
 export const DEFAULT_START_STALL_MS = 60_000;
 export const DEFAULT_MAX_STEPS = 40;
+/** 작업 하나의 모델 호출 상한. 단계로 세지 않는 도구만 부르는 차례도 센다. 화면 작업의 단계 상한(80)보다 넉넉하다. */
+export const DEFAULT_MAX_MODEL_CALLS = 150;
+/** 진전 없이 같은 호출이 이어지는 것을 이만큼까지만 둔다. */
+export const REPEATED_TURNS_MAX = 5;
 /** 로그인 상태 저장은 컴퓨터 자리를 쥔 채 하므로 작업 단계보다 훨씬 짧게 기다린다. */
 export const DEFAULT_LOGIN_STATE_SAVE_MS = 5_000;
 /** 새 말의 판정을 기다리는 상한. 표시 자체의 수명이 더 짧다. */

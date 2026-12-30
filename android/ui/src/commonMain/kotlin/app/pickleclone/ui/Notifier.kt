@@ -10,6 +10,9 @@ interface Notifier {
     /** 이 기기가 작업 진행 알림을 띄운다(안드로이드). 아니면 그 설정 줄을 두지 않는다. */
     val showsTaskProgress: Boolean get() = false
 
+    /** 「작업 진행」을 껐다: 떠 있는 진행 알림을 지운다. */
+    fun clearTaskProgress() {}
+
     /** 채팅에서 본 카드의 알림을 거둔다. */
     fun cancelSeen(cardIds: Set<String>)
 

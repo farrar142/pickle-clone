@@ -440,7 +440,8 @@ private fun StickToBottom(
                 stick = !held
             }
             if (now.count == 0) return@collect
-            if (stick) {
+            // 넣고 있는 카드가 화면보다 크면 바닥으로 당기지 않는다: 당기면 누른 칸이 머리글 뒤로 간다. 칸은 포커스가 보이게 둔다.
+            if (stick && !overflows(listState, typingIn?.takeIf { it in inputs })) {
                 // 한 번에 못 닿으면(아래 항목이 아직 어림 높이로 재어졌던 경우) 다음 프레임에 실제 높이로 다시 맞춘다(S15).
                 for (pass in 0 until MAX_STICK_PASSES) {
                     scroll.byApp { scrollToEnd(listState, listState.layoutInfo.totalItemsCount - 1) }
@@ -470,6 +471,15 @@ private fun StickToBottom(
             positioned()
         }
     }
+}
+
+/** [key] 카드의 처음부터 목록 끝까지가 화면에 다 담기지 않는다. */
+private fun overflows(listState: LazyListState, key: String?): Boolean {
+    if (key == null) return false
+    val info = listState.layoutInfo
+    val card = info.visibleItemsInfo.firstOrNull { it.key == key } ?: return false
+    val below = info.visibleItemsInfo.filter { it.index >= card.index }.sumOf { it.size }
+    return below > info.viewportEndOffset - info.viewportStartOffset - info.afterContentPadding
 }
 
 /** 바닥에서 끌어 키보드를 내렸다. 마지막 말이 아직 보이면 다시 바닥에 붙어 가리지 않게 한다. */
