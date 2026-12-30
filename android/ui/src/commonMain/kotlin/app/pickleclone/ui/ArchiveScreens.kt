@@ -393,7 +393,7 @@ private fun SheetButton(icon: DrawableResource, label: String, onClick: () -> Un
 }
 
 @Composable
-fun ArchiveTab(archive: ArchiveState, actions: ArchiveActions, onShowInChat: (Long) -> Unit = {}) {
+fun ArchiveTab(archive: ArchiveState, actions: ArchiveActions, onAsk: (String) -> Unit = {}, onShowInChat: (Long) -> Unit = {}) {
     var sub by rememberSaveable { mutableStateOf(0) }
     LaunchedEffect(Unit) { actions.onRefresh() }
     Column(Modifier.fillMaxSize()) {
@@ -401,7 +401,7 @@ fun ArchiveTab(archive: ArchiveState, actions: ArchiveActions, onShowInChat: (Lo
         TopTabs(listOf(stringResource(Res.string.archive_artifacts), stringResource(Res.string.archive_media)), sub, { sub = it })
         Box(Modifier.weight(1f)) {
             ArchiveList(archive, actions, media = sub == 1, onShowInChat)
-            ArchiveAddMenu(Modifier.align(Alignment.BottomEnd))
+            ArchiveAddMenu(onAsk, Modifier.align(Alignment.BottomEnd))
         }
     }
 }

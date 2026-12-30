@@ -5,7 +5,7 @@ import { StubTextToSpeech } from '@pickle/voice/testing';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PhraseCache } from '../src/agent.js';
 import { PHRASES } from '../src/conversation.js';
-import { EdgeTextToSpeech, escapeSsml } from '../src/edge.js';
+import { EdgeTextToSpeech, escapeSsml } from '@pickle/voice/edge';
 import { FallbackTextToSpeech, FIRST_SOUND_MS, selectTextToSpeech, STALL_MS, VoiceUnavailableError, withVoice } from '../src/tts.js';
 
 const edge = loadCallSettings({});

@@ -5,6 +5,8 @@ import type { Redis } from 'ioredis';
 import type { Db } from '@pickle/db';
 import { type SmsSender, Subscriber, subscriberConnection, type PeerDeps, type StagingModels } from '@pickle/events';
 import { loadCallSettings, loadConnectSettings, type CallSettings, type ConnectSettings, type MediaRelay, localeOf, localizeDeep } from '@pickle/protocol';
+import type { TextToSpeech } from '@pickle/voice';
+import { EdgeTextToSpeech } from '@pickle/voice/edge';
 import type { NoticeMailJob, Queues } from '@pickle/queues';
 import type { ObjectStore } from '@pickle/storage';
 import type { LoginStateStore, UseLogReader, SecretVault } from '@pickle/vault';
@@ -131,6 +133,8 @@ export interface AppDeps {
   automationQueue?: Pick<Queues['automations'], 'add'>;
   /** 통화 설정(명세 07). 기본은 env. */
   calls?: CallSettings;
+  /** 목소리 미리 듣기의 합성. 기본은 Edge TTS. */
+  previewTts?: TextToSpeech;
   /** 방·게이트웨이. 없으면 통화를 만들 수 없다. */
   rooms?: RoomService;
   voiceGateway?: VoiceGateway;
@@ -187,6 +191,7 @@ export interface AppContext {
   calls: CallSettings;
   phoneContent: PhoneContentCheck;
   phoneKorean: PhoneTranslate;
+  previewTts: TextToSpeech;
   rooms: RoomService | null;
   voiceGateway: VoiceGateway | null;
   dictation: DictationDeps | null;
@@ -229,6 +234,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     calls: deps.calls ?? loadCallSettings(process.env),
     phoneContent: deps.phoneContent ?? (async () => Promise.reject(new Error('전화 내용 분류가 없다'))),
     phoneKorean: deps.phoneKorean ?? (async () => Promise.reject(new Error('전화 답을 옮길 수 없다'))),
+    previewTts: deps.previewTts ?? new EdgeTextToSpeech(),
     rooms: deps.rooms ?? null,
     voiceGateway: deps.voiceGateway ?? null,
     dictation: deps.dictation ?? null,

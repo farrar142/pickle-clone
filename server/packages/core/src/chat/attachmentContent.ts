@@ -7,6 +7,8 @@ import { artifacts, messages, type Db, notRewound } from '@pickle/db';
 import { saidText } from '@pickle/protocol';
 import type { ObjectStore } from '@pickle/storage';
 import { FileFaultError, type ExtractFile, type FileExtractor, type FileFault, type FileProbe } from '../base/fileExtractor.js';
+import { mediaReader, type MediaReader } from '../media/index.js';
+import { STUB_READ_MARK } from '../media/providers/readerStub.js';
 import { maskKeepingValues } from '../connect/mask.js';
 
 /** 한 차례의 총량. `open_attachment` 결과도 센다. */
@@ -34,6 +36,10 @@ const faultText = (code: FileFault, mime: string): string => {
   return say('파일이 손상돼 열 수 없어요');
 };
 const NOT_YET_TEXT = '이 형식의 내용은 아직 열 수 없다.';
+/** 읽기 제공자에 넘기는 파일 크기(명세 18 §4). 길이 한도는 제공자가 본다. */
+const MEDIA_BYTES = 100 * 1024 * 1024;
+const NO_READER_TEXT = say('지금 서버에서는 동영상·음성 내용을 읽을 수 없어요');
+const NOT_READ_TEXT = say('지금은 읽을 수 없어요');
 const DELETED_TEXT = '지운 파일이다. 「지운 파일이에요」라고 답한다.';
 export const NOT_FOUND_TEXT = '못 찾았다. 「이름으로는 못 찾았어요. 보관함의 미디어에서 볼 수 있어요」라고 답한다.';
 
@@ -41,6 +47,8 @@ export interface AttachmentDeps {
   db: Db;
   store: Pick<ObjectStore, 'get' | 'put' | 'delete'>;
   extractor?: FileExtractor;
+  /** 동영상·음성 읽기. 안 주면 환경값의 제공자. */
+  reader?: MediaReader | null;
 }
 
 /** 모델이 보는 것(명세 15 §3.5). */
@@ -127,6 +135,9 @@ const mimeOfName = (name: string): string => EXTENSION_MIMES[name.slice(name.las
  */
 export async function attachmentSession(deps: AttachmentDeps, userId: string, sees: Sees) {
   const { db, store, extractor } = deps;
+  const reader = deps.reader === undefined ? mediaReader() : deps.reader;
+  /** 이번에 시험용 읽기 제공자를 거친 파일이 있다. */
+  let stubRead = false;
   const mine = and(eq(artifacts.userId, userId), isNotNull(artifacts.clientId), isNotNull(artifacts.messageId));
   if ((await db.select({ id: artifacts.id }).from(artifacts).where(mine).limit(1)).length === 0) return null;
   const budget = { ...ATTACHMENT_TURN_LIMITS };
@@ -157,10 +168,33 @@ export async function attachmentSession(deps: AttachmentDeps, userId: string, se
     return { parts: [{ type: 'text', text: `${material(part)}${to < all.length ? `\n${again(to)}` : ''}` }], content: true };
   };
 
+  /** 동영상·음성은 풀이기가 아니라 읽기 제공자가 읽는다. */
+  const listen = async (file: () => Promise<ExtractFile>, size: number, mime: string): Promise<Opened> => {
+    if (!reader) return note(NO_READER_TEXT);
+    if (size > MEDIA_BYTES) return note(say('너무 커서 열지 않았어요'));
+    const { bytes } = await file();
+    let text: string;
+    try {
+      ({ text } = await reader.read({ stream: (async function* () { yield bytes; })(), mime }));
+    } catch (e) {
+      console.warn(JSON.stringify({ level: 'warn', event: 'media_not_read', error: e instanceof Error ? e.name : typeof e }));
+      return note(NOT_READ_TEXT);
+    }
+    if (reader.stub) {
+      stubRead = true;
+      return note(`${text}. 내용을 요약하거나 옮기거나 짐작하지 않는다.`);
+    }
+    if (budget.chars < 1) return note('이번에는 글 총량이 넘어 싣지 않았다. open_attachment 로 따로 본다.');
+    const part = maskKeepingValues(text).slice(0, Math.min(CHARS_PER_FILE, budget.chars));
+    if (!part.trim()) return note('들리는 말이나 읽을 글이 없다.');
+    budget.chars -= part.length;
+    return { parts: [{ type: 'text', text: material(part) }], content: true };
+  };
+
   /** 파일 하나. 사진은 풀이기 없이도 싣고, 나머지는 풀이기가 있어야 연다. */
   const render = async (extractor: FileExtractor | undefined, file: () => Promise<ExtractFile>, meta: { name: string; mime: string; size: number }, i: OpenAttachmentInput): Promise<Opened> => {
     if (meta.mime.startsWith('image/')) return image(extractor, file, meta.size, meta.mime);
-    if (meta.mime.startsWith('video/')) return note('동영상은 내용을 볼 수 없다.');
+    if (meta.mime.startsWith('video/') || meta.mime.startsWith('audio/')) return listen(file, meta.size, meta.mime);
     if (!extractor) return note(NOT_YET_TEXT);
     const f = await file();
     const inner = f.id.includes('/');
@@ -251,6 +285,8 @@ export async function attachmentSession(deps: AttachmentDeps, userId: string, se
   return {
     tools: attachmentToolSet() as ToolSet,
     has: isAttachmentToolName,
+    /** 답에 서버가 붙일 「시험용」 표시. 없으면 null. */
+    stubMark: (): string | null => (stubRead ? STUB_READ_MARK : null),
 
     /** 아직 답하지 않은 말 전부의 첨부. 보낸 차례, 고른 차례대로 싣는다. */
     async load(pending: ReadonlyArray<{ body: unknown }>): Promise<Opened> {

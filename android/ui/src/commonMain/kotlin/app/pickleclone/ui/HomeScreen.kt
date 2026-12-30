@@ -349,7 +349,10 @@ fun ChatHomeScreen(
                         ChatTab(pickleName, state, draft, { draft = it }, onSend, onChoose, onRetry, cards.copy(onOpenArtifact = archiveActions.onOpen, screens = screens, onOpenScreen = openScreen, onOpenSearch = { search = it }, onOpenTask = openTaskCard), resultFocus ?: focusCardId, { if (resultFocus != null) resultFocus = null else onCardFocused() }, onLoadOlder, onProfile = if (ready.schedules) ({ profile = true }) else null, startCall = startCall.takeIf { callsEnabled }, banner = { CollapsedCallCard() }, bubbleExtras = { ChatBubbleExtras(it) }, onSearch = find?.let { { search = "" } }, window = window, onInvite = contactsUi?.let { { inviting = true } }, onConversations = talks?.let { { conversations = true } })
                     }
                 }
-                MainTab.Archive -> ArchiveTab(archive, archiveActions) { seq ->
+                MainTab.Archive -> ArchiveTab(archive, archiveActions, onAsk = {
+                    tab = MainTab.Chat
+                    onSend(it)
+                }) { seq ->
                     tab = MainTab.Chat
                     window.onOpen(seq)
                 }

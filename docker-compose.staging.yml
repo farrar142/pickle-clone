@@ -72,6 +72,9 @@ services:
       # 시험용 가짜 MCP 호스트를 주소 검사에서 뺀다. 운영에는 없다.
       MCP_ALLOW_HOSTS: ${MCP_ALLOW_HOSTS-dev-mcp}
       MCP_SERVERS_FILE: ${STAGING_MCP_SERVERS_FILE:-/app/server/apps/api/dev-mcp/servers.json}
+      # 그림 만들기와 동영상·음성 읽기는 시험용 제공자로 켠다. 운영의 기본은 없음이다.
+      IMAGE_PROVIDER: ${IMAGE_PROVIDER:-stub}
+      MEDIA_READER_PROVIDER: ${MEDIA_READER_PROVIDER:-stub}
       # 예약을 지금으로 당기는 시험용 경로(`/__dev/schedules/{id}/due`). 운영에는 없다.
       DEV_CLOCK_ALLOW: ${DEV_CLOCK_ALLOW:-1}
       # 연습 전화의 개발용 받는 화면(`/__dev/phone`, 토큰이 있어야 열린다)과 마이크 없는 시험 경로. 운영에는 없다.
@@ -121,6 +124,9 @@ services:
       # 시험용 가짜 MCP 호스트를 주소 검사에서 뺀다. 운영에는 없다.
       MCP_ALLOW_HOSTS: ${MCP_ALLOW_HOSTS-dev-mcp}
       MCP_SERVERS_FILE: ${STAGING_MCP_SERVERS_FILE:-/app/server/apps/api/dev-mcp/servers.json}
+      # 그림 만들기와 동영상·음성 읽기는 시험용 제공자로 켠다. 운영의 기본은 없음이다.
+      IMAGE_PROVIDER: ${IMAGE_PROVIDER:-stub}
+      MEDIA_READER_PROVIDER: ${MEDIA_READER_PROVIDER:-stub}
       AUTOMATIONS_ENABLED: ${AUTOMATIONS_ENABLED:-}
       # 당긴 예약·자동화를 30초 정리까지 기다리지 않는다(scripts/staging/check.mjs). 운영에는 없다.
       DEV_CLOCK_ALLOW: ${DEV_CLOCK_ALLOW:-1}

@@ -4,6 +4,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -14,6 +15,8 @@ import app.pickleclone.protocol.ProactiveServer
 import app.pickleclone.protocol.ServerEvent
 import app.pickleclone.protocol.SessionManager
 import app.pickleclone.protocol.StoredSession
+import app.pickleclone.ui.call.LocalSamplePlayer
+import app.pickleclone.ui.call.SamplePlayer
 import app.pickleclone.ui.proactive.LocalProactive
 import app.pickleclone.ui.proactive.PickleProfile
 import app.pickleclone.ui.proactive.ProactiveUi
@@ -32,6 +35,12 @@ class PickleVoiceTest {
     val rule = createComposeRule()
 
     private val fake = FakeServer()
+    private val played = java.util.concurrent.CopyOnWriteArrayList<String>()
+    private val player = object : SamplePlayer {
+        override suspend fun play(wav: ByteArray) {
+            played += wav.decodeToString()
+        }
+    }
 
     @After
     fun down() = fake.shutdown()
@@ -43,7 +52,7 @@ class PickleVoiceTest {
         val server = ProactiveServer(api, sessions, MutableSharedFlow<ServerEvent.Proactive>())
         rule.setContent {
             PickleTheme {
-                CompositionLocalProvider(LocalProactive provides ProactiveUi(server = server)) { PickleProfile("삐뺘", {}, {}, voiceReady = true) }
+                CompositionLocalProvider(LocalProactive provides ProactiveUi(server = server), LocalSamplePlayer provides player) { PickleProfile("삐뺘", {}, {}, voiceReady = true) }
             }
         }
     }
@@ -61,6 +70,20 @@ class PickleVoiceTest {
         rule.waitUntil(5_000) { fake.requests.any { it.method == "PUT" } }
         assertEquals("""{"voice":"b"}""", fake.requests.single { it.method == "PUT" }.body.readUtf8())
         rule.onNodeWithText("인준").assertIsSelected()
+    }
+
+    @Test
+    fun 재생을_누르면_견본을_틀고_받지_못하면_알린다() {
+        fake.on("GET", "/v1/pickle/voice/a/preview?lang=ko", "RIFF")
+        fake.on("GET", "/v1/pickle/voice/b/preview?lang=ko", """{"error":{"code":"preview_failed"}}""", status = 502)
+        show("""{"voices":[{"id":"a","label":"선히"},{"id":"b","label":"인준"}],"voice":"a"}""")
+        await("목소리")
+        rule.onNodeWithText("목소리").performClick()
+        rule.onNodeWithContentDescription("선히 들어 보기").performClick()
+        rule.waitUntil(5_000) { played.toList() == listOf("RIFF") }
+        rule.onNodeWithContentDescription("인준 들어 보기").performClick()
+        await("들려주지 못했어요")
+        rule.onNodeWithText("선히").assertIsSelected()
     }
 
     @Test

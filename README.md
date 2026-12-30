@@ -247,6 +247,8 @@ FEEDBACK_EMAIL=<의견 받을 메일 주소>
 | Google 메일·일정 | 가짜 Google(`127.0.0.1:18494`) | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` |
 | 네이버 메일 | 가짜 메일 서버 | `NAVER_IMAP_HOST=imap.naver.com` |
 | 문자 | `stub` | `SMS_PROVIDER`(실제 문자 업체는 아직 없다) |
+| 그림 만들기 | `stub`(단색 시험용 그림) | `IMAGE_PROVIDER`(실제 업체는 아직 없다) |
+| 동영상·음성 읽기 | `stub`(파일 내용을 읽지 않는 시험용 결과) | `MEDIA_READER_PROVIDER`(실제 업체는 아직 없다) |
 
 `MAIL_*` 가 일부만 있으면 `start.sh` 가 무엇을 넣어야 하는지 알려 주고 멈춘다. 실행이 끝나면 기능마다 스텁인지 실제인지 보여 준다. `FEEDBACK_EMAIL` 은 앱의 「의견 보내기」가 여는 메일의 받는 사람이다. 비우면 메뉴가 없고, 바꿔도 앱은 다시 빌드하지 않는다.
 

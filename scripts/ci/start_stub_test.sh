@@ -60,6 +60,8 @@ has .env.stub GOOGLE_AUTH_URL=http://127.0.0.1:18494/o/oauth2/v2/auth
 has .env.stub NAVER_IMAP_HOST=dev-imap
 has .env.stub DEV_IMAP_ALLOW=1
 has .env.stub SMS_PROVIDER=stub
+has .env.stub IMAGE_PROVIDER=stub
+has .env.stub MEDIA_READER_PROVIDER=stub
 has .env.stub STUB_MCP_SERVERS_FILE=/app/server/apps/api/dev-mcp/servers.json
 has .env.stub STUB_MCP_ALLOW_HOSTS=dev-mcp
 has .env.stub PUBLIC_BASE_URL=http://localhost:18420
@@ -67,13 +69,15 @@ for p in mail stub stub-google stub-naver stub-mcp egress; do profile "$p"; done
 no_profile https
 grep -q 'shop=198.51.100.17 live=http://localhost:18421 livekit=ws://localhost:7880 ::' "$dir/log" || fail "localhost 주소나 가짜 가게 주소가 compose 에 가지 않았다"
 # 스텁 값과 localhost 주소는 .env 에 남기지 않는다(값을 넣으면 바로 실제가 되게).
-for k in MAIL_PRESET ANTHROPIC GOOGLE_CLIENT NAVER_IMAP SMS_PROVIDER PUBLIC_BASE_URL LIVE_PUBLIC_URL LIVEKIT_PUBLIC_URL LIVE_TURN_URLS; do lacks .env "^$k"; done
+for k in MAIL_PRESET ANTHROPIC GOOGLE_CLIENT NAVER_IMAP SMS_PROVIDER IMAGE_PROVIDER MEDIA_READER_PROVIDER PUBLIC_BASE_URL LIVE_PUBLIC_URL LIVEKIT_PUBLIC_URL LIVE_TURN_URLS; do lacks .env "^$k"; done
 row 주소 localhost
 row 메일 스텁
 row 모델 스텁
 row Google 스텁
 row 네이버 스텁
 row 문자 스텁
+row 그림 스텁
+row 읽기 스텁
 row MCP 스텁
 row 전화 "연습 전화"
 grep -q 'http://localhost:18420' "$dir/out" || fail "서버 주소가 localhost 가 아니다"
@@ -97,14 +101,16 @@ profile stub-mcp
 lacks out real-model-secret
 
 case_name=add-rest
-printf '%s\n' "${mail[@]}" PICKLE_DOMAIN=pickle.test GOOGLE_CLIENT_ID=real-google GOOGLE_CLIENT_SECRET=google-secret-value NAVER_IMAP_HOST=imap.naver.com MCP_SERVERS_FILE=/srv/mcp.json >>"$dir/.env"
+printf '%s\n' "${mail[@]}" PICKLE_DOMAIN=pickle.test GOOGLE_CLIENT_ID=real-google GOOGLE_CLIENT_SECRET=google-secret-value NAVER_IMAP_HOST=imap.naver.com MCP_SERVERS_FILE=/srv/mcp.json IMAGE_PROVIDER=none >>"$dir/.env"
 ok
-for k in MAIL_ GOOGLE_ NAVER_ DEV_IMAP STUB_MCP PUBLIC_BASE_URL; do lacks .env.stub "^$k"; done
+for k in MAIL_ GOOGLE_ NAVER_ DEV_IMAP STUB_STUB_MCP IMAGE_ PUBLIC_BASE_URL; do lacks .env.stub "^$k"; done
 has .env PUBLIC_BASE_URL=https://api.pickle.test
 has .env LIVE_PUBLIC_URL=https://live.pickle.test
 profile https
 for p in mail stub-google stub-naver stub-mcp; do no_profile "$p"; done
 for k in 메일 모델 Google 네이버 MCP; do row "$k" 실제; done
+row 그림 끔
+row 읽기 스텁
 row 주소 실제
 lacks out mail-secret-value
 lacks out google-secret-value
@@ -149,7 +155,7 @@ echo stale >"$dir/.env.stub"
 ok
 has .env PICKLE_STUB=off
 [ ! -e "$dir/.env.stub" ] || fail "스텁 값 파일이 남았다"
-for k in NAVER_IMAP DEV_IMAP ANTHROPIC GOOGLE_CLIENT SMS_PROVIDER; do lacks .env "^$k"; done
+for k in NAVER_IMAP DEV_IMAP ANTHROPIC GOOGLE_CLIENT SMS_PROVIDER IMAGE_PROVIDER MEDIA_READER_PROVIDER; do lacks .env "^$k"; done
 for p in mail stub stub-google stub-naver stub-mcp; do no_profile "$p"; done
 lacks log 'docker-compose.stub.yml'
 lacks log ' rm -sf'
@@ -158,6 +164,8 @@ row 모델 끔
 row Google 끔
 row 문자 끔
 row MCP 끔
+row 그림 끔
+row 읽기 끔
 ok
 has .env PICKLE_STUB=off
 

@@ -7,6 +7,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import app.pickleclone.designsystem.PickleTheme
 import app.pickleclone.protocol.ApiResult
+import app.pickleclone.protocol.ChatSearch
 import app.pickleclone.protocol.ChatState
 import app.pickleclone.protocol.Contact
 import app.pickleclone.protocol.ContactGroup
@@ -47,10 +48,16 @@ class ContactTalksScreenTest {
     private val service = FakeTalks(FakeContacts(listOf(Contact("c1", "민수", "close"), Contact("c2", "지영", "close"))))
     private val sent = mutableListOf<String>()
 
+    private val search = object : ChatSearch {
+        override suspend fun search(query: String, cursor: String?) = ApiResult.Failure(500, null)
+        override suspend fun searchDays(month: String) = ApiResult.Failure(500, null)
+        override suspend fun searchDay(date: String) = ApiResult.Failure(500, null)
+    }
+
     private fun show() {
         val ui = ContactsUi(service, "https://pickle.example.test")
         rule.setContent {
-            PickleTheme { CompositionLocalProvider(LocalContacts provides ui) { ChatHomeScreen("삐뺘", ChatState(), { sent += it }, { _, _ -> }, {}) } }
+            PickleTheme { CompositionLocalProvider(LocalContacts provides ui) { ChatHomeScreen("삐뺘", ChatState(), { sent += it }, { _, _ -> }, {}, find = search) } }
         }
     }
 
@@ -72,7 +79,9 @@ class ContactTalksScreenTest {
     @Test
     fun 추가_대화를_열면_비었다고_하고_뒤로_가면_채팅이다() {
         show()
-        rule.onNodeWithContentDescription("추가 대화").performClick()
+        rule.onNodeWithContentDescription("메뉴").performClick()
+        rule.onNodeWithText("검색").assertExists()
+        tap("추가 대화")
         rule.onNodeWithText("대화가 없어요").assertExists()
     }
 
@@ -80,7 +89,8 @@ class ContactTalksScreenTest {
     fun 추가_대화를_읽지_못하면_그렇게_말한다() {
         service.talks = ApiResult.Failure(500, null)
         show()
-        rule.onNodeWithContentDescription("추가 대화").performClick()
+        rule.onNodeWithContentDescription("메뉴").performClick()
+        tap("추가 대화")
         rule.onNodeWithText("불러오지 못했어요").assertExists()
     }
 }

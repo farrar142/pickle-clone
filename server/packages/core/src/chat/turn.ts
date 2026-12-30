@@ -73,7 +73,7 @@ import {
   type HistoryItem,
   type ModelRouter,
 } from '@pickle/agent';
-import { isText, languageOf, PERMISSION_CARD_REF, TAKEOVER_CARD_REF, TASK_CARD_REF, VAULT_CARD_REF, isPeerCardRef, PHONE_NIGHT_CARD_TEXT, PHONE_NUMBERS_CARD_REF, SCREEN_CARD_REF, quotableText, saidText, type ScreenCardState } from '@pickle/protocol';
+import { isText, languageOf, localize, PERMISSION_CARD_REF, TAKEOVER_CARD_REF, TASK_CARD_REF, VAULT_CARD_REF, isPeerCardRef, PHONE_NIGHT_CARD_TEXT, PHONE_NUMBERS_CARD_REF, SCREEN_CARD_REF, quotableText, saidText, type ScreenCardState } from '@pickle/protocol';
 import type { VaultCardState } from '@pickle/vault';
 import { clearPending, createTaskCard, hasOpenPhoneCard, identityKey, markPending, patchCard, postMessage, publishStatus, quoteText, STATUS_TTL_SECONDS, waitNonePending, type PeerDeps, type PermissionCardState, type TaskCardState } from '@pickle/events';
 import type { ChatDeps } from './chat.js';
@@ -292,6 +292,8 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
     let text: string;
     let system = false;
     let invite = false;
+    /** 시험용 읽기 제공자를 거쳤으면 답에 붙일 표시(명세 18 §4). */
+    let stubMark: string | null = null;
     let current: string | null = THINKING;
     await publishStatus(redis, userId, current);
     // 차례가 길어져도 상태가 TTL 로 사라지지 않게 갱신한다. worker 가 죽으면 TTL 뒤에 저절로 지워진다.
@@ -618,6 +620,7 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
           await db.update(messages).set({ body: sql`${messages.body} || ${JSON.stringify({ answered: { settings: true } })}::jsonb` }).where(eq(messages.id, messageId));
           return;
         }
+        stubMark = attachments?.stubMark() ?? null;
         if (!text) throw new Error('모델이 빈 답을 돌려줬다');
         current = TYPING;
         await publishStatus(redis, userId, current);
@@ -631,6 +634,7 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
         if (kept) text = `${text} ${TARGETS_KEPT_TEXT}`;
         if (!(e instanceof LlmNotConfiguredError)) logFailure(unavailable ? 'turn_unavailable' : 'turn_failed', { userId, messageId, elapsedMs: Date.now() - startedAt, deadlineHit: deadline.aborted }, e);
       }
+      if (stubMark && !system) text = `${text}\n\n${localize(u.locale, stubMark)}`;
       await post(system ? { text, [SYSTEM_BODY_FLAG]: true } : { text, ...(invite ? { invite: true } : {}) });
     } finally {
       clearInterval(keepAlive);
