@@ -1,5 +1,13 @@
 package app.pickleclone.ui.proactive
 
+import androidx.compose.runtime.key
+import app.pickleclone.designsystem.PickleField
+import app.pickleclone.protocol.McpServer
+import app.pickleclone.protocol.features
+import app.pickleclone.protocol.mcpServers
+import app.pickleclone.ui.resources.mcp_user_add
+import app.pickleclone.ui.resources.mcp_user_say
+import app.pickleclone.ui.resources.mcp_user_search
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -127,7 +135,15 @@ fun ConnectSection(vault: Vault, naverReady: Boolean = NAVER_CONNECT_READY, othe
         (server.sessions.authorized { server.api.connections(it) } as? ApiResult.Ok)?.let { data = it.value }
         accessOff = data?.connections?.isNotEmpty() == true && vault.accessOff()
     }
-    val shown = data?.takeIf { it.available.isNotEmpty() || it.connections.isNotEmpty() } ?: return
+    var userServers by remember { mutableStateOf(false) }
+    var mcp by remember { mutableStateOf<List<McpServer>>(emptyList()) }
+    LaunchedEffect(server) {
+        (server.sessions.authorized { server.api.features(it) } as? ApiResult.Ok)?.let { userServers = it.value.mcpUserServers }
+    }
+    LaunchedEffect(userServers, attempt) {
+        if (userServers) (server.sessions.authorized { server.api.mcpServers(it) } as? ApiResult.Ok)?.let { mcp = it.value.servers }
+    }
+    val shown = data?.takeIf { it.available.isNotEmpty() || it.connections.isNotEmpty() || userServers } ?: return
 
     val scope = rememberCoroutineScope()
     var turningOn by remember { mutableStateOf(false) }
@@ -159,21 +175,36 @@ fun ConnectSection(vault: Vault, naverReady: Boolean = NAVER_CONNECT_READY, othe
             ConnectionRow(server, connection, naverReady, onReconnect = { onOpen(consentPage(connection.provider, connection.id, connection.accountEmail)) }) { attempt++ }
         }
         val addable = shown.available.filter { it == ConnectRequest.GOOGLE || (naverReady && it == ConnectRequest.NAVER) }
-        if (addable.isNotEmpty()) AddConnection(addable, shown.connections) { onOpen(consentPage(it)) }
+        if (addable.isNotEmpty() || userServers) AddConnection(vault, addable, shown.connections, mcp.takeIf { userServers }, { attempt++ }) { onOpen(consentPage(it)) }
     }
 }
 
-/** 고를 서비스가 하나면 바로 열고, 둘이면 먼저 고른다. */
+/**
+ * 고를 서비스가 하나면 바로 열고, 둘이면 먼저 고른다. 서버를 직접 추가할 수 있으면([mcp] 가 null 이 아니면) 늘 시트를 열어
+ * 이름으로 찾고, 없으면 채팅에 연결하고 싶다고 말한다(명세 19 §4).
+ */
 @Composable
-private fun AddConnection(providers: List<String>, connected: List<Connection>, onPick: (String) -> Unit) {
+private fun AddConnection(vault: Vault, providers: List<String>, connected: List<Connection>, mcp: List<McpServer>?, onMcpChanged: () -> Unit, onPick: (String) -> Unit) {
     var choosing by remember { mutableStateOf(false) }
+    var query by remember { mutableStateOf("") }
+    val say = LocalSayInChat.current
     Box(Modifier.fillMaxWidth()) {
-        AddButton(stringResource(Res.string.connect_add), { providers.singleOrNull()?.let(onPick) ?: run { choosing = true } })
+        AddButton(stringResource(Res.string.connect_add), {
+            query = ""
+            providers.singleOrNull()?.takeIf { mcp == null }?.let(onPick) ?: run { choosing = true }
+        })
     }
     if (choosing) {
         PickleSheet(stringResource(Res.string.connect_add), { choosing = false }) {
+            val wanted = query.trim()
+            if (mcp != null) {
+                PickleField(query, { query = it }, stringResource(Res.string.mcp_user_search), Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal))
+            }
+            var found = false
             for (provider in providers) {
                 val name = stringResource(if (provider == ConnectRequest.NAVER) Res.string.connect_row_naver else providerName(provider))
+                if (!name.contains(wanted, ignoreCase = true)) continue
+                found = true
                 val mine = connected.filter { it.provider == provider }
                 val status = when {
                     mine.isEmpty() -> null
@@ -192,6 +223,18 @@ private fun AddConnection(providers: List<String>, connected: List<Connection>, 
                     // 큰 글씨에서도 이름이 좁아지지 않게 상태는 아래 줄에 둔다.
                     below = status?.let { { Note(stringResource(it)) } },
                 )
+            }
+            for (target in mcp.orEmpty()) {
+                if (!target.name.contains(wanted, ignoreCase = true)) continue
+                found = true
+                key(target.id) { McpServerRow(vault, target, onMcpChanged) }
+            }
+            if (!found && wanted.isNotEmpty() && mcp != null && say != null) {
+                val words = stringResource(Res.string.mcp_user_say, wanted)
+                ListRow(stringResource(Res.string.mcp_user_add, wanted), onClick = {
+                    choosing = false
+                    say(words)
+                })
             }
         }
     }

@@ -1,0 +1,36 @@
+{
+  "schema": 1,
+  "name": "mcp-add-card",
+  "version": 1,
+  "root": {
+    "type": "Card",
+    "children": [
+      {
+        "type": "Text",
+        "text": "{{ state.name }}",
+        "style": "title"
+      },
+      {
+        "type": "Text",
+        "text": "{{ state.host }}"
+      },
+      {
+        "type": "Text",
+        "text": "{{ state.url }}",
+        "style": "caption"
+      },
+      {
+        "type": "Text",
+        "text": "{{ state.statusText }}",
+        "style": "caption",
+        "visible": "state.statusText != null"
+      },
+      {
+        "type": "Text",
+        "text": "앱을 업데이트해 주세요",
+        "style": "caption",
+        "visible": "state.status == 'open'"
+      }
+    ]
+  }
+}

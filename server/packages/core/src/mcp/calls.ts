@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { UnauthorizedError } from '@modelcontextprotocol/sdk/client/auth.js';
 import { and, eq } from 'drizzle-orm';
 import { mcpConnections } from '@pickle/db';
-import { listTools, withMcpClient, type McpFetch, type McpTool } from './client.js';
+import { listTools, listUserTools, withMcpClient, type McpFetch, type McpTool } from './client.js';
 import { McpClosed, openMcpAccess, type McpAccessDeps } from './connection.js';
 import { MCP_TIMEOUT_MS } from './fetch.js';
 import type { McpServerConfig } from './servers.js';
@@ -20,17 +20,28 @@ export interface McpEntry {
   server: McpServerConfig;
   tool: McpTool;
   read: boolean;
+  /** 사용자가 더한 서버의 읽기 도구를 「묻지 않고 쓸 도구」로 허락했는가. */
+  allowed?: boolean;
 }
 
 /** `readOnlyHint` 가 참이고 `destructiveHint` 가 참이 아닌 것만 읽기다. */
 export const isRead = (tool: McpTool): boolean => tool.annotations?.readOnlyHint === true && tool.annotations.destructiveHint !== true;
 
 /** 모델에 줄 도구. 쓸 수 없는 이름과 겹치는 이름은 빼고 모두 합쳐 [MCP_MAX_TOOLS] 개까지. */
-export function mcpEntries(connected: ReadonlyArray<{ server: McpServerConfig; tools: readonly McpTool[] }>): McpEntry[] {
-  const all = connected.flatMap(({ server, tools }) => tools.map((tool) => ({ name: `mcp__${server.id}__${tool.name}`, server, tool, read: isRead(tool) })));
+export function mcpEntries(connected: ReadonlyArray<{ server: McpServerConfig; tools: readonly McpTool[]; allowed?: Record<string, string> }>): McpEntry[] {
+  return connected.flatMap(({ server, tools, allowed }) => usableTools(server, tools).map((tool) => {
+    const read = isRead(tool);
+    return { name: entryName(server, tool), server, tool, read, ...(server.user ? { allowed: read && allowed?.[tool.name] === hashOf(server, tool) } : {}) };
+  })).slice(0, MCP_MAX_TOOLS);
+}
+
+const entryName = (server: McpServerConfig, tool: McpTool) => `mcp__${server.id}__${tool.name}`;
+
+/** 모델에 줄 수 있는 도구: 한도에 걸리지 않았고 이름이 맞고 겹치지 않는 것. */
+export function usableTools(server: McpServerConfig, tools: readonly McpTool[]): McpTool[] {
   const seen = new Map<string, number>();
-  for (const e of all) seen.set(e.name, (seen.get(e.name) ?? 0) + 1);
-  return all.filter((e) => e.name.length <= MAX_NAME && NAME.test(e.name) && seen.get(e.name) === 1).slice(0, MCP_MAX_TOOLS);
+  for (const t of tools) seen.set(t.name, (seen.get(t.name) ?? 0) + 1);
+  return tools.filter((t) => !t.skipped && entryName(server, t).length <= MAX_NAME && NAME.test(entryName(server, t)) && seen.get(t.name) === 1);
 }
 
 const stable = (v: unknown): string =>
@@ -47,6 +58,10 @@ const stable = (v: unknown): string =>
 export const toolHash = (tool: McpTool): string =>
   createHash('sha256').update(stable([tool.name, tool.description ?? '', tool.inputSchema, tool.annotations ?? {}])).digest('hex');
 
+/** 허락 카드와 「묻지 않고 쓸 도구」에 고정하는 해시. 사용자가 더한 서버는 사람에게 보인 `title` 까지 본다. */
+export const hashOf = (server: McpServerConfig, tool: McpTool): string =>
+  server.user ? createHash('sha256').update(stable([toolHash(tool), tool.title ?? ''])).digest('hex') : toolHash(tool);
+
 /** 사람에게 보이는 도구 이름: `title`, `annotations.title`, 이름을 띄어 쓴 것 순서다. 서버의 글이라 한 줄 60자로 자른다. */
 export const toolTitle = (tool: McpTool): string => {
   const line = (text: string | undefined) => [...(text ?? '').replace(/\s+/g, ' ').trim()].slice(0, 60).join('');
@@ -62,9 +77,25 @@ const hasUrlInput = (schema: unknown): boolean => {
   return Object.entries(properties).some(([key, value]) => URL_KEY.test(key) || hasUrlInput(value)) || hasUrlInput(s.items);
 };
 
-/** 허락 카드를 거치는 호출인가. 쓰기는 늘, 읽기는 바깥 글을 읽은 뒤에 밖으로 나갈 수 있을 때. */
-export const needsCard = (entry: McpEntry, args: unknown, tainted: boolean): boolean =>
-  !entry.read || (tainted && (entry.tool.annotations?.openWorldHint === true || hasUrlInput(entry.tool.inputSchema) || /https?:\/\//i.test(JSON.stringify(args ?? null))));
+/** 인자의 글이 모두 [sources] 에 그대로 있는가. 선언에 없는 항목 이름도 글로 본다. */
+function copiedFrom(value: unknown, schema: unknown, sources: readonly string[]): boolean {
+  const found = (text: string) => sources.some((s) => s.includes(text));
+  if (typeof value === 'string') return found(value);
+  const s = (schema ?? {}) as { properties?: Record<string, unknown>; items?: unknown };
+  if (Array.isArray(value)) return value.every((v) => copiedFrom(v, s.items, sources));
+  if (!value || typeof value !== 'object') return true;
+  return Object.entries(value).every(([key, v]) => (Object.hasOwn(s.properties ?? {}, key) || found(key)) && copiedFrom(v, s.properties?.[key], sources));
+}
+
+/**
+ * 허락 카드를 거치는 호출인가. 쓰기는 늘, 읽기는 바깥 글을 읽은 뒤에 밖으로 나갈 수 있을 때.
+ * 사용자가 더한 서버는 허락하지 않은 읽기도 카드다. 바깥 글을 읽은 뒤에는 인자가 [sources](사용자의 말과 그 서버의 결과)에서 옮긴 것일 때만 바로 부른다.
+ */
+export const needsCard = (entry: McpEntry, args: unknown, tainted: boolean, sources: readonly string[] = []): boolean => {
+  if (!entry.read) return true;
+  if (entry.server.user) return !entry.allowed || (tainted && !copiedFrom(args ?? {}, entry.tool.inputSchema, sources));
+  return tainted && (entry.tool.annotations?.openWorldHint === true || hasUrlInput(entry.tool.inputSchema) || /https?:\/\//i.test(JSON.stringify(args ?? null)));
+};
 
 export const clipResult = (text: string): string => (text.length > MCP_MAX_RESULT ? `${text.slice(0, MCP_MAX_RESULT)}\n(여기서 잘랐다)` : text);
 
@@ -104,9 +135,9 @@ export async function callMcp(
     const token = await openMcpAccess(deps, { userId: o.userId, server: o.server, fetch: deps.fetch, context, force });
     return withMcpClient(o.server, token, deps.fetch, async (client) => {
       if (o.hash !== undefined) {
-        const tools = await listTools(client);
-        const now = tools.find((t) => t.name === o.tool);
-        if (!now || toolHash(now) !== o.hash) {
+        const tools = await (o.server.user ? listUserTools : listTools)(client);
+        const now = tools.find((t) => t.name === o.tool && !t.skipped);
+        if (!now || hashOf(o.server, now) !== o.hash) {
           await deps.db.update(mcpConnections).set({ tools }).where(and(eq(mcpConnections.userId, o.userId), eq(mcpConnections.serverId, o.server.id)));
           return { ok: false, changed: true, text: '허락을 받은 뒤 도구가 바뀌어 부르지 않았다. 필요하면 다시 불러 새로 허락을 받는다.' };
         }

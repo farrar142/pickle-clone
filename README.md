@@ -384,7 +384,7 @@ CLAUDE_CODE_OAUTH_TOKEN=<값>
 
 ### MCP 서버 연결
 
-운영자가 JSON 파일에 적은 원격 MCP 서버(Streamable HTTP)만 사용자가 연결한다. 로컬(stdio) 서버와 사용자가 직접 적는 주소는 받지 않는다.
+원격 MCP 서버(Streamable HTTP)를 연결한다. 운영자는 JSON 파일에 서비스를 적고, 사용자는 채팅에서 서버 주소를 말해 직접 더한다(5개까지, `MCP_USER_SERVERS=0` 이면 끈다). 로컬(stdio) 서버는 받지 않는다.
 
 ```json
 [

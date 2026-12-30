@@ -118,6 +118,14 @@ class ConnectFlow(
         }
     }
 
+    /** 직접 추가한 서버의 연결. 로그인 화면을 다녀올 수 있어 새 확인 값을 두고 그 챌린지를 [call] 에 준다. */
+    suspend fun startUserMcp(call: suspend (accessToken: String, appChallenge: String) -> ApiResult<McpUserConnect>): ApiResult<McpUserConnect> {
+        _mcpFailed.value = false
+        val verifier = newVerifier()
+        store.setConnectVerifier(verifier)
+        return sessions.authorized { call(it, AppVerifier.challenge(verifier)) }
+    }
+
     private suspend fun completeMcp(ticket: String, verifier: String) {
         when (sessions.authorized { api.completeMcp(it, ticket, verifier) }) {
             is ApiResult.Ok -> _mcpRevision.value++

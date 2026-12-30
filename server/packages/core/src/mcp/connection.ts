@@ -3,7 +3,7 @@ import { randomInt } from 'node:crypto';
 import { isIP } from 'node:net';
 import { InvalidGrantError } from '@modelcontextprotocol/sdk/server/auth/errors.js';
 import { and, eq } from 'drizzle-orm';
-import { mcpConnections, vaultKeys, type Db } from '@pickle/db';
+import { mcpConnections, vaultKeys, type Db, type DbExecutor } from '@pickle/db';
 import { VaultError, type SecretVault, type VaultRecord } from '@pickle/vault';
 import type { McpFetch, McpTool } from './client.js';
 import { refreshSecret, revokeSecret, type McpSecret } from './oauth.js';
@@ -35,7 +35,7 @@ export async function sealSecret(vault: SecretVault, o: { userId: string; keyId:
 }
 
 /** 저장하고, 덮인 옛 기록이 있으면 돌려준다(worker 가 버린다). */
-export async function saveConnection(db: Db, o: { userId: string; serverId: string; record: VaultRecord; tools: McpTool[] }): Promise<VaultRecord | null> {
+export async function saveConnection(db: DbExecutor, o: { userId: string; serverId: string; record: VaultRecord; tools: McpTool[] }): Promise<VaultRecord | null> {
   return db.transaction(async (tx) => {
     const where = and(eq(mcpConnections.userId, o.userId), eq(mcpConnections.serverId, o.serverId));
     const [before] = await tx.select({ keyRecord: mcpConnections.keyRecord }).from(mcpConnections).where(where).for('update');

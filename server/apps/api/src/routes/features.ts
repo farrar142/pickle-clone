@@ -1,5 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import { imageGenerator, mediaReader } from '@pickle/core/media/index.js';
+import { loadMcpSettings } from '@pickle/core/mcp/servers.js';
 import { launcherUrlOf } from '@pickle/core/base/config.js';
 import type { FeaturesResponse } from '@pickle/protocol';
 import type { AppContext } from '../app.js';
@@ -12,8 +13,7 @@ export function registerFeatureRoutes(app: FastifyInstance, ctx: AppContext, env
     imageGeneration: imageGenerator(env) !== null,
     mediaReading: mediaReader(env) !== null,
     pickleLook: true,
-    // 명세 19 의 티켓 4 가 켠다.
-    mcpUserServers: false,
+    mcpUserServers: ctx.connect.enabled && !!ctx.vault && loadMcpSettings(env).user.enabled,
   };
   app.get('/v1/features', { preHandler: requireAuth(ctx) }, async () => features);
 }

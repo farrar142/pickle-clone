@@ -6,7 +6,7 @@
 import { randomUUID } from 'node:crypto';
 import { and, eq, gte, inArray, isNotNull, isNull, lt, or, sql } from 'drizzle-orm';
 import type { Redis } from 'ioredis';
-import { accountDeletions, connections, contacts, invites, mcpConnections, mcpFlows, pcPairings, pcs, peerErrands, peerMessages, peerProposals, phoneCalls, sessions, tasks, users, vaultKeys, type Db, type DbExecutor } from '@pickle/db';
+import { accountDeletions, connections, contacts, invites, mcpConnections, mcpDeviceFlows, mcpFlows, mcpUserServers, pcPairings, pcs, peerErrands, peerMessages, peerProposals, phoneCalls, sessions, tasks, users, vaultKeys, type Db, type DbExecutor } from '@pickle/db';
 import { cancelErrand, closeSessionCalls, cutLive, LEDGER_PREFIX, ledgerKey, PC_REQUEST_CHANNEL, postMessage, publishSessionCut, putLedger, runPeer, transferKey, type CallDeps, type LedgerEntry, type PcRequest, type PeerDeps } from '@pickle/events';
 import type { Launcher } from '@pickle/computer';
 import { LockBusy, UserLock } from '@pickle/core/base/userLock.js';
@@ -108,6 +108,8 @@ async function revokeConnections(deps: DeletionDeps, userId: string): Promise<vo
     if (row.provider !== 'google' || !row.keyRecord || !deps.revoke) continue;
     await tryRevoke(deps, () => deps.revoke!(row));
   }
+  // 승인을 기다리는 흐름을 먼저 지워 그 뒤에 토큰이 저장되지 않게 한다.
+  await deps.db.delete(mcpDeviceFlows).where(eq(mcpDeviceFlows.userId, userId));
   const mcp = await deps.db.select().from(mcpConnections).where(eq(mcpConnections.userId, userId));
   for (const row of mcp) {
     if (!row.keyRecord || !deps.revokeMcp) continue;
@@ -120,8 +122,10 @@ async function closeAccess(deps: DeletionDeps, userId: string): Promise<void> {
   await revokeLoginState(deps.redis, userId);
   await deps.loginStates?.delete({ userId });
   await deps.db.delete(connections).where(eq(connections.userId, userId));
+  await deps.db.delete(mcpDeviceFlows).where(eq(mcpDeviceFlows.userId, userId));
   await deps.db.delete(mcpFlows).where(eq(mcpFlows.userId, userId));
   await deps.db.delete(mcpConnections).where(eq(mcpConnections.userId, userId));
+  await deps.db.delete(mcpUserServers).where(eq(mcpUserServers.userId, userId));
 }
 
 /** 기다리는 동안 다시 들어온 것도 매번 닫는다. 도는 job 이 없는 작업은 바로 닫는다. */

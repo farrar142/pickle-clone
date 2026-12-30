@@ -51,6 +51,8 @@ export interface ChatToolContext {
   said?: string;
   /** 모델에 실린 이력의 표시(명세 08 §10). */
   marks?: Marks;
+  /** 통화의 차례다. */
+  call?: true;
 }
 
 export interface ChatToolResult extends SettingResult {

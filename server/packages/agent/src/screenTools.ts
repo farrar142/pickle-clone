@@ -23,7 +23,7 @@ export const SCREEN_LABELS: Record<ScreenTarget, { name: string; text: string; b
   archive: { name: '보관함(주고받은 파일·사진·동영상, 피클이 만든 문서)', text: '보관함에서 볼 수 있어요. 파일은 아티팩트, 사진·동영상은 미디어 탭이에요.', button: '보관함 열기' },
   phone: { name: '전화번호(인증, 바꾸기, 번호로 나를 찾게 하기)', text: '전화번호 화면에서 할 수 있어요.', button: '전화번호 열기' },
   phonebook: { name: '주소록 연결(다시 불러오기, 끊기)', text: '주소록 화면에서 할 수 있어요.', button: '주소록 열기' },
-  connections: { name: '연결된 앱(메일·일정·MCP 연결, 공개 범위)', text: '연결된 앱에서 바꿀 수 있어요.', button: '연결된 앱 열기' },
+  connections: { name: '연결된 앱(메일·일정 연결, MCP 서버 연결·끊기, 공개 범위)', text: '연결된 앱에서 바꿀 수 있어요.', button: '연결된 앱 열기' },
   security: { name: '보안(이 앱의 잠금, 화면 가리기)', text: '아직 바뀌지 않았어요. 보안 화면에서 켜고 끌 수 있어요.', button: '보안 열기' },
   // 되돌리기 확인 카드(명세 18 §5). `open_screen` 으로는 열지 않는다(`BUILT_SCREEN_TARGETS` 에 없다).
   rewind: { name: '대화 되돌리기', text: '확인 창에서 지울 수 있어요.', button: '이 말부터 지우기' },

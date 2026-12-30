@@ -5,13 +5,26 @@ import type { Block } from './devLlmRules.js';
 const ASKED = /노션에서 회의록.*적어/;
 const SEARCH = 'mcp__notion__search_notes';
 const ADD = 'mcp__notion__add_note';
+/** 사용자가 더한 서버(명세 19 §4): 주소를 말하면 추가 카드, 「더한 서버에서 회의록 찾아/적어」면 그 서버의 도구. */
+const SPOKEN = /(https?:\/\/[A-Za-z0-9.:-]+\/[A-Za-z0-9._/-]*mcp|[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+\/[A-Za-z0-9._/-]*mcp)/;
+const USER_ASKED = /더한 서버에서 회의록.*(찾아|적어)/;
+const USER_TOOL = /^mcp__u-[a-z0-9]+__(search_notes|add_note)$/;
 
 export const mcpRules: FeatureRule = (r, said, _system, tools): Block[] | null => {
+  const address = SPOKEN.exec(said)?.[1];
+  if (address && /연결|붙여/.test(said) && tools.has('add_mcp_server')) return [{ type: 'tool_use', name: 'add_mcp_server', input: { url: address } }];
+  const asked = USER_ASKED.exec(said)?.[1];
+  if (asked) {
+    const suffix = asked === '적어' ? '__add_note' : '__search_notes';
+    const name = [...tools].find((t) => USER_TOOL.test(t) && t.endsWith(suffix));
+    if (name) return [{ type: 'tool_use', name, input: asked === '적어' ? { title: '오늘 한 일', text: '10시 회의에서 출시 날짜를 정했다.' } : { query: '회의' } }];
+  }
   if (ASKED.test(said) && tools.has(SEARCH)) return [{ type: 'tool_use', name: SEARCH, input: { query: '회의록' } }];
   const last = r.messages.at(-1)?.content;
   if (!Array.isArray(last)) return null;
   const done = new Set(last.filter((b) => b.type === 'tool_result').map((b) => b.tool_use_id));
   const answered = r.messages.flatMap((m) => (Array.isArray(m.content) ? m.content : [])).filter((b) => b.type === 'tool_use' && done.has(b.id)).map((b) => b.name);
+  if (answered.some((name) => USER_TOOL.test(String(name)))) return [{ type: 'text', text: '서버에서 확인했어요.' }];
   if (answered.includes(ADD)) return [{ type: 'text', text: '노션에 적었어요.' }];
   if (answered.includes(SEARCH) && tools.has(ADD)) return [{ type: 'tool_use', name: ADD, input: { title: '오늘 한 일', text: '10시 회의에서 출시 날짜를 정했다.' } }];
   return null;

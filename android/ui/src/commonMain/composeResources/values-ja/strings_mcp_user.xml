@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="mcp_user_address_blocked">このアドレスには接続できません</string>
+    <string name="mcp_user_unreachable">サーバーに接続できません</string>
+    <string name="mcp_user_not_mcp">MCPサーバーではありません</string>
+    <string name="mcp_user_auth_unsupported">対応していないログイン方式です</string>
+    <string name="mcp_user_limit">追加できるサーバーは5件までです</string>
+    <string name="mcp_user_tools_changed">ツールが変わりました。もう一度確認してください</string>
+    <string name="mcp_user_auth_host">%1$sが%2$sでのログインを求めています</string>
+    <string name="mcp_user_code">ログインコード</string>
+    <string name="mcp_user_open_login">ログインを開く</string>
+    <string name="mcp_user_tools">確認なしで使うツール %1$d件</string>
+    <string name="mcp_user_tools_note">読み取りというのはサーバーの説明で、依頼の内容はサーバーに渡ります</string>
+    <string name="mcp_user_allow">許可</string>
+    <string name="mcp_user_ask">毎回確認</string>
+    <string name="mcp_user_allow_again">もう一度許可</string>
+    <string name="mcp_user_skipped">使えないため除いたツール %1$d件</string>
+    <string name="mcp_user_search">サービスを検索</string>
+    <string name="mcp_user_add">%1$sを追加</string>
+    <string name="mcp_user_say">%1$sを連携したい</string>
+</resources>

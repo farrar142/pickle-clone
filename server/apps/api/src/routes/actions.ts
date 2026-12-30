@@ -4,7 +4,9 @@
 import { isPhoneNight, isPracticePhone, nextPhoneMorning, normalizePhoneNumber, PHONE_APPROVE_LABELS, realPhoneRefusalText, type PhoneApproveRequest } from '@pickle/protocol';
 import { and, eq, ne } from 'drizzle-orm';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import { calls, cards, pendingActions, phoneCalls, sessions, type DbExecutor } from '@pickle/db';
+import { calls, cards, pendingActions, phoneCalls, sessions, type DbExecutor, mcpDeviceFlows, mcpFlows } from '@pickle/db';
+import type { McpAddPayload } from '@pickle/core/mcp/addCard.js';
+import { dropUnconnected } from '@pickle/core/mcp/userServers.js';
 import { answerOffer, checkRealPhone, closePhoneAction, expireEarlierPhoneQuestions, patchCardTx, phoneLimitReached, phoneNumberHash, PHONE_LIMIT_TEXT, publishEnvelope, publishEvent, readMyPhoneNumber, type PhoneCallPayload } from '@pickle/events';
 import type { PatchOp, PendingActionState } from '@pickle/protocol';
 import type { AppContext } from '../app.js';
@@ -180,6 +182,13 @@ export function registerActionRoutes(app: FastifyInstance, ctx: AppContext): voi
         { op: 'replace', path: '/version', value: next },
       ];
       const env = card ? (await patchCardTx(tx, { userId, cardId: card.id, ops })).env : null;
+      // 취소한 MCP 추가는 승인을 기다리던 흐름과 연결하지 못한 서버 행을 함께 지운다.
+      const added = a.kind === 'mcp_add' ? (a.payload as McpAddPayload).serverId : undefined;
+      if (added) {
+        await tx.delete(mcpDeviceFlows).where(and(eq(mcpDeviceFlows.userId, userId), eq(mcpDeviceFlows.serverId, added)));
+        await tx.delete(mcpFlows).where(and(eq(mcpFlows.userId, userId), eq(mcpFlows.serverId, added)));
+        await dropUnconnected(tx, userId, added);
+      }
       return { state, version: next, env };
     });
     if (done.env) await publishEnvelope(redis, userId, done.env);

@@ -83,6 +83,8 @@ services:
       LAUNCHER_URL: http://launcher:8090
       EXTRACTOR_URL: http://extractor:8096
       MCP_SERVERS_FILE: /etc/pickle/mcp-servers.json
+      # `0` 이면 사용자가 MCP 서버를 더하고 쓰는 기능을 끈다(명세 19 §4).
+      MCP_USER_SERVERS: ${MCP_USER_SERVERS:-1}
     volumes:
       - ${MCP_SERVERS_FILE:-/dev/null}:/etc/pickle/mcp-servers.json:ro
     depends_on:
