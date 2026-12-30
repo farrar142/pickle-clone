@@ -478,7 +478,7 @@
     <string name="contact_delete_title">%1$sさんを削除しますか？</string>
     <string name="contact_block_title">%1$sさんをブロックしますか？</string>
     <string name="invite_link_new">作ったばかりのリンク</string>
-    <string name="invite_link_none">有効な招待リンクはありません</string>
+    <string name="invite_link_none">使える招待リンクはありません</string>
     <string name="errand_agreed_at">%1$s · %2$s</string>
     <string name="level_stranger_detail">自分の名前とPickleの名前</string>
     <string name="level_acquaintance_detail">名前、一般・趣味</string>
@@ -724,7 +724,7 @@
     <string name="pickle_name_title">Pickleの名前を\nつけてください</string>
     <string name="pickle_name_hint">Pickleの名前</string>
     <string name="setting_in_progress">%1$sをセッティング中です</string>
-    <string name="archive_artifacts">アーティファクト</string>
+    <string name="archive_artifacts">文書</string>
     <string name="archive_media">メディア</string>
     <string name="archive_empty_artifacts">作成した文書はまだありません</string>
     <string name="archive_empty_media">作成したメディアはまだありません</string>

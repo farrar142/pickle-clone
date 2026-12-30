@@ -258,7 +258,7 @@ class ChatScreenTest {
         show(ChatState(connection = ConnectionState.Online, loaded = true))
         listOf("채팅", "둘러보기", "연락처", "보관함", "나의 피클").forEach { rule.onNodeWithText(it).assertExists() }
         rule.onNodeWithText("보관함").performClick()
-        rule.onNodeWithText("아티팩트").assertExists()
+        rule.onNodeWithText("문서").assertExists()
         rule.onNodeWithText("아직 생성한 문서가 없어요").assertExists()
         rule.onNodeWithText("미디어").performClick()
         rule.onNodeWithText("아직 생성한 미디어가 없어요").assertExists()

@@ -27,6 +27,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.text.input.ImeAction
 import app.pickleclone.designsystem.ButtonKind
 import app.pickleclone.designsystem.EmptyView
@@ -126,13 +128,17 @@ internal fun SearchScreen(
         }
     }
 
+    // 열자마자 입력할 수 있게 한다. 찾은 낱말이 있으면 결과를 가리지 않는다.
+    val input = remember { FocusRequester() }
+    LaunchedEffect(Unit) { if (word.isBlank()) input.requestFocus() }
+
     Column(Modifier.fillMaxSize()) {
         ScreenHeader(stringResource(Res.string.search_title), onBack = onBack, line = true)
         Row(Modifier.fillMaxWidth().padding(horizontal = PickleTheme.spacing.screenHorizontal, vertical = PickleTheme.spacing.sm), verticalAlignment = Alignment.CenterVertically) {
             OutlinedTextField(
                 query,
                 { query = it.take(100) },
-                Modifier.weight(1f),
+                Modifier.weight(1f).focusRequester(input),
                 singleLine = true,
                 placeholder = { Text(stringResource(Res.string.search_hint)) },
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),

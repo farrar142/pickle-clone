@@ -54,6 +54,6 @@ class ScreenCardTest {
             PickleTheme { ChatHomeScreen("삐뺘", state, {}, { _, _ -> }, {}, cards = CardsUi(mapOf("screen-card@1" to bundle), holdMillis = 0)) }
         }
         rule.onNodeWithText("보관함 열기").performClick()
-        rule.onNodeWithText("아티팩트").assertExists()
+        rule.onNodeWithText("문서").assertExists()
     }
 }
