@@ -188,6 +188,14 @@ describe('번호 연락처 연결 카드', () => {
     expect(await actions(some.userId)).toEqual([]);
     await say(some.userId, 'request_connection', { service: 'phonebook' }, '휴대폰 주소록도 연결해 줘');
     expect((await actions(some.userId)).map((a) => a.payload)).toEqual([{ provider: 'phonebook' }]);
+
+    // 영어·일본어 부탁은 말로 거절하지 않는다.
+    for (const words of ['Connect my phone contacts', 'Sync my address book so I can call 김영희', '連絡先を連携して']) {
+      const other = await phoneUser();
+      await e.t.db.insert(phonebookEntries).values({ userId: other.userId, name: 'sealed', numbers: 'sealed' });
+      await say(other.userId, 'request_connection', { service: 'phonebook' }, words);
+      expect((await actions(other.userId)).map((a) => a.payload), words).toEqual([{ provider: 'phonebook' }]);
+    }
   });
 });
 

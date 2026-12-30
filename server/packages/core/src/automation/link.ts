@@ -8,6 +8,7 @@ import { GOOGLE_CALENDAR_SCOPE, GOOGLE_MAIL_SCOPE, NAVER_FLOW, readScopes, unrea
 import { VaultError, type VaultRecord } from '@pickle/vault';
 import type { ConnectJob } from '@pickle/queues';
 import { pauseAutomation } from './engine.js';
+import { isKorean } from '../base/phonebook.js';
 import { dropStalePending, makePending, takePending } from './made.js';
 import type { FeatureDeps, WorkerFeature } from '../base/feature.js';
 import { emit } from '../connect/events.js';
@@ -53,9 +54,9 @@ export const CARD: Record<ConnectTarget, { title: string; body: string; buttonLa
   google: { title: '구글 연결이 필요해요', body: '연결하면 메일을 읽고, 승인한 일정을 캘린더에 넣을 수 있어요.', buttonLabel: '구글 연결' },
   naver: { title: '네이버 메일 연결이 필요해요', body: '연결하면 메일을 읽을 수 있어요.', buttonLabel: '네이버 메일 연결' },
 };
-/** 저장된 사람이 있을 때 연결 카드를 띄워 주는 말. 「전화 연결해 줘」는 아니다. */
+/** 저장된 사람이 있을 때 연결 카드를 띄워 주는 말. 「전화 연결해 줘」는 아니다. 한국어가 아닌 말은 모델의 판단에 맡긴다. */
 const ASKS_PHONEBOOK = /(?:연락처|주소록|전화번호부)[^.!?\n]{0,12}?(?:연결|연동|동기화)|(?:연결|연동|동기화)[^.!?\n]{0,8}(?:연락처|주소록)|(?:연락처|주소록|전화번호부)\s*(?:를|을|도)?\s*(?:좀\s*)?(?:가져[오와]|불러\s*[오와])/;
-const asksPhonebook = (said: string): boolean => ASKS_PHONEBOOK.test(said.replace(/전화\s*(?:로\s*)?연결/g, ''));
+const asksPhonebook = (said: string): boolean => !isKorean(said) || ASKS_PHONEBOOK.test(said.replace(/전화\s*(?:로\s*)?연결/g, ''));
 const REVOKE_GUIDE_TEXT = '연결은 끊었어요. 구글에 남은 권한은 구글 계정의 「타사 앱 및 서비스」에서 직접 지워 주세요.';
 
 class Rejected extends Error {
