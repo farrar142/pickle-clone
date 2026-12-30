@@ -16,12 +16,12 @@ import androidx.media3.effect.Presentation
 import androidx.media3.muxer.Muxer
 import androidx.media3.transformer.Composition
 import androidx.media3.transformer.DefaultEncoderFactory
-import androidx.media3.transformer.DefaultMuxer
 import androidx.media3.transformer.EditedMediaItem
 import androidx.media3.transformer.EditedMediaItemSequence
 import androidx.media3.transformer.Effects
 import androidx.media3.transformer.ExportException
 import androidx.media3.transformer.ExportResult
+import androidx.media3.transformer.FrameworkMuxer
 import androidx.media3.transformer.Transformer
 import androidx.media3.transformer.VideoEncoderSettings
 import app.pickleclone.protocol.VideoPolicy
@@ -50,9 +50,12 @@ private fun infoOf(context: Context, uri: Uri): VideoInfo? = runCatching {
     }
 }.getOrNull()
 
-/** 원본의 위치 정보가 따라오지 않게 컨테이너 메타데이터를 버린다. */
-private object BareMuxer : Muxer.Factory by DefaultMuxer.Factory() {
-    private val base = DefaultMuxer.Factory()
+/**
+ * 원본의 위치 정보가 따라오지 않게 컨테이너 메타데이터를 버린다.
+ * media3 기본 muxer 는 `moov` 자리를 400KB 쯤 미리 잡아 짧은 영상이 원본보다 커지므로 플랫폼 muxer 를 쓴다.
+ */
+private object BareMuxer : Muxer.Factory by FrameworkMuxer.Factory() {
+    private val base = FrameworkMuxer.Factory()
 
     override fun create(path: String): Muxer {
         val muxer = base.create(path)
@@ -109,7 +112,8 @@ private suspend fun transform(context: Context, uri: Uri, out: File, effects: Li
                 .build()
             val item = EditedMediaItem.Builder(MediaItem.fromUri(uri)).setEffects(Effects(emptyList(), effects)).build()
             val composition = Composition.Builder(EditedMediaItemSequence.Builder(item).build())
-                .setHdrMode(Composition.HDR_MODE_TONE_MAP_HDR_TO_SDR_USING_OPEN_GL)
+                // HDR 을 바꾸라고 하면 옮겨 담지 않고 다시 인코딩한다.
+                .apply { if (bitrate != null) setHdrMode(Composition.HDR_MODE_TONE_MAP_HDR_TO_SDR_USING_OPEN_GL) }
                 .build()
             waiting.invokeOnCancellation { Handler(Looper.getMainLooper()).post { transformer.cancel() } }
             runCatching { transformer.start(composition, out.path) }.onFailure { waiting.resume(false) }
