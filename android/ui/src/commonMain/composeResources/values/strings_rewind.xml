@@ -1,0 +1,10 @@
+<resources>
+    <string name="bubble_reply">답장</string>
+    <string name="bubble_rewind">이 말부터 지우기</string>
+    <string name="rewind_title">이 말부터 지울까요?</string>
+    <string name="rewind_message">이 말부터 뒤의 대화가 안 보여요. 기억과 기록은 남고 기억은 따로 지워야 해요. 작업·보낸 것·예약은 취소되지 않아요. 되살릴 수 없어요.</string>
+    <string name="rewind_unfinished">끝나지 않은 일이 있어요</string>
+    <string name="rewind_failed">지우지 못했어요</string>
+    <string name="reply_deleted">지운 메시지</string>
+    <string name="reply_cancel">답장 취소</string>
+</resources>

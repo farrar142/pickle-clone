@@ -1208,4 +1208,8 @@ export const CATALOG: ReadonlyArray<readonly [ko: string, en: string, ja: string
   ['문서를 만들지 못했어요', 'Couldn’t make the document', '文書を作成できませんでした'],
   ['문서를 읽었어요', 'Read the document', '文書を読みました'],
   ['문서를 읽지 못했어요', 'Couldn’t read the document', '文書を読めませんでした'],
+  ['끝나지 않은 일이 있어요', 'There’s something unfinished', '終わっていないことがあります'],
+  ['「{0}」부터 지울까요?', 'Delete from “{0}”?', '「{0}」から削除しますか？'],
+  ['이 말부터 지우기', 'Delete from this message', 'このメッセージから削除'],
+  ['확인 창에서 지울 수 있어요.', 'You can delete it in the confirmation dialog.', '確認画面で削除できます。'],
 ];

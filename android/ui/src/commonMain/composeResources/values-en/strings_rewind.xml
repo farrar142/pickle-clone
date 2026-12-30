@@ -1,0 +1,10 @@
+<resources>
+    <string name="bubble_reply">Reply</string>
+    <string name="bubble_rewind">Delete from here</string>
+    <string name="rewind_title">Delete from this message?</string>
+    <string name="rewind_message">The conversation from this message on will be hidden. Memories and records stay, and memories must be deleted separately. Tasks, sent items, and schedules are not canceled. This cannot be undone.</string>
+    <string name="rewind_unfinished">Something is still unfinished</string>
+    <string name="rewind_failed">Couldn’t delete</string>
+    <string name="reply_deleted">Deleted message</string>
+    <string name="reply_cancel">Cancel reply</string>
+</resources>

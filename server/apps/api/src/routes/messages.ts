@@ -1,7 +1,7 @@
 import { and, asc, desc, eq, gt, inArray, isNotNull, lt, lte, type SQL } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { artifacts, messages, users, notRewound } from '@pickle/db';
-import { getCardSnapshot, getCardSnapshots, getOpenCards, toWireMessage } from '@pickle/events';
+import { getCardSnapshot, getCardSnapshots, getOpenCards, replyQuotes, toWireMessage } from '@pickle/events';
 import { AROUND_EACH, bundleEtag, findBundle, localeOf, localizeBundle, type MessageWindowResponse } from '@pickle/protocol';
 import type { AppContext } from '../app.js';
 import { requireAuth } from '../auth.js';
@@ -30,8 +30,9 @@ export function registerMessageRoutes(app: FastifyInstance, ctx: AppContext): vo
     const cardId = (m: (typeof rows)[number]) => String((m.body as { cardId?: unknown }).cardId);
     const snaps = await getCardSnapshots(db, userId, rows.filter((m) => m.kind === 'card').map(cardId));
     const gone = await deletedAttachments(userId, rows);
+    const quotes = await replyQuotes(db, userId, rows);
     const wire = rows.map((m) => {
-      const w = toWireMessage(m);
+      const w = toWireMessage(m, quotes.get(m.id));
       const snap = m.kind === 'card' ? snaps.get(cardId(m)) : undefined;
       if (snap) return { ...w, body: { ...w.body, state: snap.state, eventSeq: snap.eventSeq } };
       const file = made(m);

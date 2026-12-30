@@ -36,6 +36,8 @@ data class ChatItem(
     val attachmentsMissing: Boolean = false,
     /** 서버가 적은 시각(ISO 8601). 보내는 중인 말은 비어 있다. */
     val createdAt: String = "",
+    /** 답장이 가리키는 말. */
+    val replyTo: ReplyQuote? = null,
 ) {
     val text: String? get() = (body["text"] as? JsonPrimitive)?.content
     val attachments: List<MessageAttachment> get() = if (role == "user") attachmentsOf(body) else emptyList()
@@ -85,6 +87,8 @@ data class ChatState(
     val older: OlderHistory = OlderHistory.Unknown,
     /** 검색에서 간 옛 구간. 없으면 최신 목록을 본다. */
     val window: ChatWindow? = null,
+    /** 답장하려고 고른 말. 다음에 보내는 말에 붙는다. */
+    val replying: ReplyQuote? = null,
 )
 
 /** 옛 구간(명세 16 §4). 최신 목록([ChatState.items])과 따로 두고, 최신 목록은 뒤에서 계속 받는다. */
@@ -214,6 +218,14 @@ class ChatEngine(
 
         data class Retry(val clientId: String) : Msg
 
+        /** 답장할 말을 고르거나(null 이면) 푼다. */
+        data class Reply(val quote: ReplyQuote?) : Msg
+
+        /** 되돌린 뒤 다시 받은 목록. */
+        data class Refilled(val resp: MessagesResponse) : Msg
+
+        data object Refill : Msg
+
         data class Choose(val messageId: String, val choiceId: String) : Msg
 
         data class Answer(val requestId: String, val optionId: String) : Msg
@@ -305,6 +317,24 @@ class ChatEngine(
     /** 서버가 받지 않은 말을 다시 보낸다. */
     fun retry(clientId: String) {
         inbox.trySend(Msg.Retry(clientId))
+    }
+
+    /** [item] 에 답장한다. 서버에 닿은 말만 된다. */
+    fun reply(item: ChatItem) {
+        val id = item.messageId ?: return
+        val text = item.text ?: item.attachments.joinToString(", ") { it.name }
+        inbox.trySend(Msg.Reply(ReplyQuote(id, item.seq, text.take(QUOTE_LENGTH))))
+    }
+
+    fun cancelReply() {
+        inbox.trySend(Msg.Reply(null))
+    }
+
+    /** 내 말부터 뒤를 지운다(명세 18 §5). 화면은 `messages.rewound` 가 오면 바뀐다. */
+    suspend fun rewind(messageId: String): ApiResult<Unit> {
+        val result = sessions.authorized { api.rewind(it, messageId) }
+        if (result is ApiResult.Failure && result.status == 404) inbox.trySend(Msg.Refill) // 이미 지워진 말이 화면에 남았다.
+        return result
     }
 
     /** 선택 카드의 항목을 고른다. */
@@ -402,17 +432,20 @@ class ChatEngine(
                 is Msg.Reconnect -> if (m.gen == gen) connect()
                 is Msg.Send -> {
                     closeWindowNow() // 옛 구간에서 보낸 말은 최신 구간으로 간 뒤 보낸다.
-                    val entry = OutboxEntry(newClientId(), m.text, attachments = m.attachments)
+                    val entry = OutboxEntry(newClientId(), m.text, attachments = m.attachments, replyTo = _state.value.replying)
                     outbox[entry.clientId] = entry
                     if (m.dictated.isNotEmpty()) dictation[entry.clientId] = m.dictated
                     persistOutbox()
                     if (hello) conn?.send(entry.frame())
-                    update { it.copy(items = it.items + entry.toItem()) }
+                    update { it.copy(items = it.items + entry.toItem(), replying = null) }
                 }
+                is Msg.Reply -> update { it.copy(replying = m.quote) }
+                is Msg.Refill -> refill()
+                is Msg.Refilled -> applyRefill(m.resp)
                 is Msg.Retry -> {
                     val item = _state.value.items.firstOrNull { it.clientId == m.clientId && it.failed && !it.attachmentsMissing }
                     if (item != null) {
-                        val entry = OutboxEntry(m.clientId, item.text.orEmpty(), attachments = item.attachments)
+                        val entry = OutboxEntry(m.clientId, item.text.orEmpty(), attachments = item.attachments, replyTo = item.replyTo)
                         outbox[m.clientId] = entry
                         persistOutbox()
                         update { s -> s.copy(items = s.items.map { if (it.clientId == m.clientId) it.copy(failed = false, pending = true) else it }) }
@@ -501,9 +534,9 @@ class ChatEngine(
         update { s -> s.copy(items = s.items + saved.map { it.toItem() }) }
     }
 
-    private fun OutboxEntry.frame() = ClientMessages.send(clientId, text, attachments.map { it.artifactId }, dictation[clientId].orEmpty())
+    private fun OutboxEntry.frame() = ClientMessages.send(clientId, text, attachments.map { it.artifactId }, dictation[clientId].orEmpty(), replyTo?.messageId)
 
-    private fun OutboxEntry.toItem() = ChatItem("c:$clientId", null, clientId, "user", "text", userBody(text, attachments), null, pending = true)
+    private fun OutboxEntry.toItem() = ChatItem("c:$clientId", null, clientId, "user", "text", userBody(text, attachments), null, pending = true, replyTo = replyTo)
 
     /** 기기에 둔 지난 대화를 먼저 그린다(서버 목록이 오면 바뀐다). 연결 번호는 받은 목록으로만 정한다. */
     private fun showCached() {
@@ -666,7 +699,7 @@ class ChatEngine(
         val msgs = st.items.filter { it.messageId != null && !it.pending && !it.failed }.takeLast(CACHE_LIMIT).map { it ->
             val snap = it.cardId?.let { id -> cards.snapshot(id) }
             val body = if (snap == null) it.body else JsonObject(it.body + ("state" to snap.state) + ("eventSeq" to JsonPrimitive(snap.eventSeq)))
-            WireMessage(it.messageId!!, it.seq, it.role, it.kind, body, it.createdAt)
+            WireMessage(it.messageId!!, it.seq, it.role, it.kind, body, it.createdAt, replyTo = it.replyTo)
         }
         cache.save(ChatSnapshot(msgs))
     }
@@ -772,7 +805,7 @@ class ChatEngine(
             is ServerEvent.ArtifactDeleted -> onArtifactDeleted(ev.artifactId)
             // 기기 요청은 만들 때 받는다(명세 15).
             is ServerEvent.DeviceRequest -> _deviceRequests.tryEmit(ev)
-            is ServerEvent.MessagesRewound -> Unit
+            is ServerEvent.MessagesRewound -> onRewound(ev.fromSeq)
             is ServerEvent.Unknown -> Unit
         }
     }
@@ -810,7 +843,43 @@ class ChatEngine(
         if (outbox.remove(id) == null) return
         persistOutbox()
         val missing = ev.code == "attachment_missing"
-        update { s -> s.copy(items = s.items.map { if (it.clientId == id && it.messageId == null) it.copy(pending = false, failed = true, attachmentsMissing = missing) else it }) }
+        // 답장한 말이 없어졌으면 다시 보낼 때는 답장 없이 보낸다.
+        val gone = ev.code == "reply_missing"
+        update { s -> s.copy(items = s.items.map { if (it.clientId == id && it.messageId == null) it.copy(pending = false, failed = true, attachmentsMissing = missing, replyTo = if (gone) null else it.replyTo) else it }) }
+    }
+
+    /** [fromSeq] 부터의 말풍선을 화면과 기기에서 지운다. 아직 서버에 안 닿은 내 말은 남는다. */
+    private fun onRewound(fromSeq: Long) {
+        fun gone(seq: Long?) = seq != null && seq >= fromSeq
+        if (_state.value.window?.items?.all { gone(it.seq) } == true) closeWindowNow()
+        if (_state.value.older == OlderHistory.Loading) epoch++ // 지우기 전에 물은 앞 대화는 버린다.
+        update { s ->
+            s.copy(
+                items = s.items.filterNot { gone(it.seq) },
+                window = s.window?.let { w -> w.copy(items = w.items.filterNot { gone(it.seq) }, hasNewer = w.hasNewer && w.items.none { gone(it.seq) }) },
+                replying = s.replying?.takeUnless { gone(it.seq) },
+                older = if (s.older == OlderHistory.Loading) OlderHistory.More else s.older,
+            )
+        }
+        saveCache()
+        // 불러온 말이 다 지워졌으면 그 앞의 대화를 받는다.
+        if (_state.value.items.none { it.seq != null }) refill()
+    }
+
+    private fun refill() {
+        scope.launch {
+            val r = sessions.authorized { api.messages(it) }
+            if (r is ApiResult.Ok) inbox.trySend(Msg.Refilled(r.value))
+        }
+    }
+
+    /** 받은 목록으로 바꾸되, 받는 사이 온 더 새 말과 보내는 중인 말은 남긴다. 이벤트 번호는 건드리지 않는다. */
+    private fun applyRefill(resp: MessagesResponse) {
+        for (m in resp.messages) loadCardFromBody(m)
+        val items = resp.messages.map { it.toItem() }
+        val last = items.mapNotNull { it.seq }.maxOrNull() ?: 0
+        update { s -> s.copy(items = items + s.items.filter { it.seq == null || it.seq > last }, cards = cards.all(), older = olderAfter(resp)) }
+        saveCache()
     }
 
     private fun onArtifactDeleted(id: String) {
@@ -875,7 +944,7 @@ class ChatEngine(
         update { it.copy(clockOffsetMs = ms - deviceNowMs()) }
     }
 
-    private fun WireMessage.toItem() = ChatItem("m:$id", id, null, role, kind, body, seq, createdAt = createdAt)
+    private fun WireMessage.toItem() = ChatItem("m:$id", id, null, role, kind, body, seq, createdAt = createdAt, replyTo = replyTo)
 
     private fun ChatItem.withSelected(choiceId: String) = copy(body = JsonObject(body + ("selected" to JsonPrimitive(choiceId))))
 
@@ -886,6 +955,7 @@ class ChatEngine(
 
 private const val PAGE_SIZE = 50
 private const val CACHE_LIMIT = 50
+private const val QUOTE_LENGTH = 200
 
 /** 기기에 두는 대화 목록(확정된 말풍선만. 카드는 `state`·`eventSeq` 를 몸에 실어 서버 응답과 같은 모양). */
 @kotlinx.serialization.Serializable
