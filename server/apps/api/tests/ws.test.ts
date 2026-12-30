@@ -159,8 +159,13 @@ describe('message.send', () => {
   });
 
   it('말투 화면이 보내는 말을 앱의 문자열과 똑같이 안다', () => {
-    for (const dir of ['values', 'values-en', 'values-ja']) {
-      const xml = readFileSync(new URL(`../../../../android/ui/src/commonMain/composeResources/${dir}/strings_speech.xml`, import.meta.url), 'utf8');
+    // 경로를 그대로 적는다: CI 가 시험에서 이 경로를 찾아 이 파일이 바뀌면 서버 검사를 돌린다.
+    for (const path of [
+      '../../../../android/ui/src/commonMain/composeResources/values/strings_speech.xml',
+      '../../../../android/ui/src/commonMain/composeResources/values-en/strings_speech.xml',
+      '../../../../android/ui/src/commonMain/composeResources/values-ja/strings_speech.xml',
+    ]) {
+      const xml = readFileSync(new URL(path, import.meta.url), 'utf8');
       for (const style of ['polite', 'casual']) expect(screenStyleOf(new RegExp(`name="speech_${style}_say">([^<]*)<`).exec(xml)![1]!)).toBe(style);
     }
   });
