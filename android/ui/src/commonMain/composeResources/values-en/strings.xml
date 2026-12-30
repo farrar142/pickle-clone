@@ -704,6 +704,7 @@
     <string name="email_code">Verification code</string>
     <string name="email_codes_title">Save your recovery codes</string>
     <string name="email_codes_warning">Shown only once. Use them when you can’t receive mail.</string>
+    <string name="email_key_taken">A vault key sent to another device can’t be taken back. If sent by mistake, create a new key and change the saved passwords on the sites.</string>
     <string name="email_saved">I saved them</string>
     <string name="email_new_password">New password</string>
     <string name="login_ways_failed">Could not read the sign-in methods from the server</string>

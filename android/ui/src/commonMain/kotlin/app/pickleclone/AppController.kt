@@ -367,7 +367,7 @@ class AppController(
         val session = body?.session()
         _screen.value = if (session != null) {
             body.trustToken?.let { store.setTrustToken(serverBaseUrl, it) }
-            cur.copy(step = EmailStep.Recovery(body.recoveryCodes, session), busy = false, error = null)
+            cur.copy(step = EmailStep.Recovery(body.recoveryCodes, session, body.keyTaken), busy = false, error = null)
         } else {
             cur.copy(busy = false, error = emailError(r))
         }
