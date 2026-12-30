@@ -27,6 +27,6 @@ describe('영어·일본어의 인사·맡김·지금 찾기·전화', () => {
   it.each(['Did the invoice arrive?', 'Find the mail from the bank', 'Any new mail from Kim?', '請求書は届いた？', '銀行のメールを探して'])('「%s」는 지금 찾는 말이다', (text) => expect(asksLookNow(text)).toBe(true));
   it.each(['From now on, tell me when the bank writes', '今後、銀行からメールが来たら知らせて'])('「%s」는 지켜보기만이다', (text) => expect(asksLookNow(text)).toBe(false));
 
-  it.each(['Call the dentist and book 3pm', 'Can you phone Mina?', 'Please give the shop a call', 'Book a table by phone', '歯医者に電話して', 'お店に電話で予約して'])('「%s」는 전화 부탁이다', (text) => expect(asksToCall(text)).toBe(true));
+  it.each(['Call the dentist and book 3pm', 'Can you phone Mina?', 'Please give the shop a call', 'Book a table by phone', '歯医者に電話して', 'お店に電話で予約して', '歯医者に電話して空きを教えて', 'お店に電話してやっているか知らせて', 'Call the dentist and remind me later'])('「%s」는 전화 부탁이다', (text) => expect(asksToCall(text)).toBe(true));
   it.each(["Don't call, just send the link", "Find the dentist's phone number", 'Remind me to call mom', 'Call it done', 'Search for a shop and call them', '電話番号を教えて', '電話はしないで', '電話するように教えて'])('「%s」는 아니다', (text) => expect(asksToCall(text)).toBe(false));
 });

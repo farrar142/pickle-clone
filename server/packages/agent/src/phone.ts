@@ -19,7 +19,7 @@ const CALLING = [
 const FIND_FIRST = /찾|검색|조사|추천|알아보고/;
 
 /** 영어·일본어의 같은 말. */
-const NOT_CALLING_FOREIGN = /\b(?:don['’]t|do not|without|instead of|no need to)\b[^.?!\n]{0,12}\b(?:call|phone|ring)|\bremind me\b|電話(?:は|を)?(?:しないで|せず|なしで|ではなく|じゃなく)|(?:リマインド|思い出させ|知らせて|教えて)/i;
+const NOT_CALLING_FOREIGN = /\b(?:don['’]t|do not|without|instead of|no need to)\b[^.?!\n]{0,12}\b(?:call|phone|ring)|\bremind me\b[^.?!\n]{0,30}\b(?:call|phone|ring)\b|電話(?:は|を)?(?:しないで|せず|なしで|ではなく|じゃなく)|リマインド|思い出させ|電話(?:する)?(?:ように|こと)(?:を)?\s*(?:知らせて|教えて)|番号[をも]?\s*(?:知らせて|教えて)/i;
 const CALLING_FOREIGN = [
   /(?:^|[.!?]\s*|\b(?:please|can you|could you|would you|will you|i need you to|i want you to)\s+)(?:call|phone|ring)\s+(?!(?:it|this|that)\b|(?:a\s+|an\s+)?(?:taxi|cab)\b)\S/i,
   /\b(?:make|place)\s+(?:a\s+)?(?:phone\s+)?call\b/i,
