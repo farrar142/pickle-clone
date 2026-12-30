@@ -149,6 +149,20 @@ class PhonebookScreenTest {
     }
 
     @Test
+    fun 번호_연락처_상세에서_전화를_부탁한다() {
+        val sent = mutableListOf<String>()
+        val ui = ContactsUi(FakeContacts(), "https://pickle.example.test", phonebook = PhonebookUi(book, FakePhone(PhonebookAccess.None)))
+        rule.setContent {
+            PickleTheme { CompositionLocalProvider(LocalContacts provides ui) { ChatHomeScreen("삐뺘", ChatState(), { sent += it }, { _, _ -> }, {}) } }
+        }
+        tap("연락처")
+        tap("엄마")
+        tap("전화 부탁")
+        rule.waitForIdle()
+        assertEquals(listOf("엄마님한테 전화해 줘"), sent)
+    }
+
+    @Test
     fun 거절하면_설정_안내만_하고_올리지_않는다() {
         openAdd(PhonebookAccess.None)
         scrollTap("주소록 연결하기")

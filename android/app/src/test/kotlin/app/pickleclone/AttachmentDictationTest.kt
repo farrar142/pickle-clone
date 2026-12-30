@@ -9,6 +9,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.onRoot
 import androidx.test.core.app.ApplicationProvider
 import app.pickleclone.designsystem.PickleTheme
 import app.pickleclone.protocol.ApiResult
@@ -64,10 +65,12 @@ class AttachmentDictationTest {
         override suspend fun transcribe(lang: String, pcm: ByteArray): ApiResult<String> = ApiResult.Ok("내일 치과")
     }
 
+    private var recorded = 6_400
+
     private val recorder = object : PcmRecorder {
         override fun start(onLevel: (Float) -> Unit) = true
 
-        override fun stop() = ByteArray(6_400)
+        override fun stop() = ByteArray(recorded)
 
         override fun cancel() = Unit
     }
@@ -120,5 +123,24 @@ class AttachmentDictationTest {
         rule.onNodeWithText("내일 치과").assertIsDisplayed()
         rule.onNodeWithContentDescription(attached).assertIsDisplayed()
         rule.onNodeWithContentDescription("보내기").assertIsNotEnabled()
+    }
+
+    @Test
+    fun 받아쓰기_실패_글은_다른_동작을_하면_사라진다() {
+        recorded = 0
+        rule.setContent {
+            PickleTheme {
+                CompositionLocalProvider(LocalDictation provides DictationUi(dictationServer, recorder)) {
+                    ChatHomeScreen("삐뺘", ChatState(), {}, { _, _ -> }, {})
+                }
+            }
+        }
+        rule.onNodeWithContentDescription("받아쓰기").performClick()
+        rule.onNodeWithText("확인").performClick()
+        rule.onNodeWithText("중지").performClick()
+        rule.onNodeWithText("말소리를 알아듣지 못했어요").assertIsDisplayed()
+
+        rule.onRoot().performClick()
+        rule.onNodeWithText("말소리를 알아듣지 못했어요").assertDoesNotExist()
     }
 }

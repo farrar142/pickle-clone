@@ -82,7 +82,7 @@ class ContactTalksScreenTest {
         rule.onNodeWithContentDescription("메뉴").performClick()
         rule.onNodeWithText("검색").assertExists()
         tap("추가 대화")
-        rule.onNodeWithText("대화가 없어요").assertExists()
+        rule.onNodeWithText("피클이 다른 피클과 대화하거나 밖에 전화하면 여기에 생겨요").assertExists()
     }
 
     @Test
