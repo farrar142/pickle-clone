@@ -308,7 +308,8 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
         const pendingText = view.pending.map((r) => (r.body as { text?: string }).text ?? '').filter(Boolean).join('\n');
         const saidIds = view.pending.map((r) => r.id);
         /** `quote` 검사가 보는 말: 둘러보기 「제안」에서 온 것은 뺀다. */
-        const quotable = view.pending.map((r) => quotableText(r.body)).filter(Boolean).join('\n');
+        // 제안에서 온 말의 차례는 앞의 말도 근거로 옮기지 않는다(카드·작업을 가리키는 때는 빼고).
+        const quotable = hasTargets || quotableText(m.body) ? view.pending.map((r) => quotableText(r.body)).filter(Boolean).join('\n') : '';
         const lastSaid = view.rows.findLast((r) => r.role === 'pickle' && (r.kind === 'text' || r.kind === 'choice'));
         const cardTurn = (): CardTurn => ({
           userId,
