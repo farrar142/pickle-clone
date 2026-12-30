@@ -40,6 +40,7 @@ let taskSteps: Array<ReturnType<typeof toolReply>> = [];
 let answered = 'unclear';
 /** 영어·일본어 답을 옮긴 한국어와, 광고·괴롭힘 분류가 받은 글. */
 let korean = '';
+let cardKorean: object = {};
 const classified: string[] = [];
 /** 도구를 부르지 않고 말만 하는 답. 앞에서부터 쓴다. */
 let talk: string[] = [];
@@ -47,6 +48,7 @@ const scripted = scriptedRouter(
   (p) => (p.tools.includes('propose_phone_call') ? (taskSteps.shift() ?? textReply('끝')) : talk.length > 0 ? textReply(talk.shift()!) : p.roles.at(-1) === 'tool' ? textReply('알겠어요') : toolReply(next)),
   (prompt) => {
     if (judged instanceof Error) throw judged;
+    if (prompt.includes('translateCard')) return JSON.stringify(cardKorean);
     if (prompt.includes('translate')) return JSON.stringify({ korean });
     if (prompt.includes('answer\\":')) classified.push(prompt);
     return JSON.stringify(prompt.includes('verdict') ? { verdict: answered } : { ok: judged });
@@ -124,6 +126,25 @@ describe('카드의 용건', () => {
       expect(got[0]).toEqual(['용건', '예약 · 진료 예약']);
       expect(got[1]![0]).not.toBe('통화에서 할 말');
     }
+  });
+});
+
+describe('영어로 채운 용건', () => {
+  it('카드를 올리기 전에 한국어로 옮기고, 영어 용건은 카드에 보인다. 옮긴 말도 검사한다', async () => {
+    const input = { ...book, number: '023456789', purpose: 'Table reservation', terms: { ...book.terms, items: 'window seat' }, disclose: ['peanut allergy'] };
+    const userId = await newUser();
+    cardKorean = { purpose: '저녁 자리 예약', items: '창가 자리', disclose: ['땅콩 알레르기'] };
+    await say(userId, 'Book a table at 02-345-6789', input);
+    expect((await phones(userId))[0]).toMatchObject({ purpose: '저녁 자리 예약', disclose: ['땅콩 알레르기'], terms: { items: '창가 자리', shown: 'Table reservation' } });
+    const other = await newUser();
+    cardKorean = { purpose: '저녁 자리 예약', items: '창가 자리', disclose: ['비밀번호 1234'] };
+    await say(other, 'Book a table at 02-345-6789', input);
+    expect(await phones(other)).toEqual([]);
+    expect(await lastText(other)).toContain('비밀번호는');
+    const third = await newUser();
+    cardKorean = { purpose: 'Table reservation', items: '창가 자리', disclose: [] };
+    await say(third, 'Book a table at 02-345-6789', input);
+    expect(await phones(third)).toEqual([]);
   });
 });
 

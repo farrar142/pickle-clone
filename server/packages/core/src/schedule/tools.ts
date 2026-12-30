@@ -98,9 +98,8 @@ function guideLines(rows: ScheduleRow[], timeZone: string, now: Date): string[] 
   return [SCHEDULE_GUIDE, ...(zone ? [zone] : []), ...list];
 }
 
-/** 목록과 말풍선의 이름. 모델이 지은 것을 못 쓰면, 사용자의 말에서는 바로 뒤에 다시 적는 때를 뺀다. */
-const titleOf = (input: { madeBy: string; instruction: string }, named: unknown): string =>
-  spokenTitle(named, input.instruction) ?? (input.madeBy === 'user' ? withoutWhen(input.instruction) : input.instruction);
+/** 목록과 말풍선의 이름. 날짜·때를 넣지 않는다(만든 날의 「오늘」은 다음 날 틀린다). 모델이 지은 것을 못 쓰면 할 일의 말에서 뺀다. */
+const titleOf = (input: { instruction: string }, named: unknown): string => spokenTitle(named, input.instruction) ?? withoutWhen(input.instruction);
 
 /** 지금 답하는 말 뒤에 나간 「예약했어요」가 있으면 이 차례에 만든 것이다. */
 async function madeForThisMessage(deps: FeatureDeps, ctx: ChatToolContext, scheduleId: string): Promise<boolean> {

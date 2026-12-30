@@ -71,6 +71,8 @@ interface ToolsBase {
   /** 「[지금]」 줄에 적는, 지금 켜 둔 것의 이름과 상태. 비었으면 「없음」. */
   running?: string[];
   connected?: Connected;
+  /** 이번 말이 연락처에 있는 사람의 번호를 묻는다: 웹에서 찾는 작업을 만들지 않는다. */
+  numberAsked?: boolean;
 }
 
 export interface ChatTools extends ToolsBase {
@@ -125,6 +127,7 @@ interface Loaded<T extends ToolsBase> {
   has(name: string): boolean;
   runsInTask: string[];
   ownsTime: string[];
+  numberAsked: boolean;
 }
 
 function merge<T extends ToolsBase>(loaded: Array<T | null | undefined>): Loaded<T> {
@@ -138,6 +141,7 @@ function merge<T extends ToolsBase>(loaded: Array<T | null | undefined>): Loaded
     marks: parts.map((p) => p.marks ?? NO_MARKS).reduce(joinMarks, NO_MARKS),
     runsInTask: parts.flatMap((p) => p.runsInTask ?? []),
     ownsTime: parts.flatMap((p) => p.ownsTime ?? []),
+    numberAsked: parts.some((p) => p.numberAsked),
     parts,
     has: (name) => Object.hasOwn(tools, name),
   };

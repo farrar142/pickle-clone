@@ -66,7 +66,7 @@ async function say(userId: string, words: string, ...script: Array<ReturnType<ty
   steps = script;
   const { message } = await postMessage(e.t.db, e.redis, { userId, role: 'user', kind: 'text', body: { text: words }, clientId: crypto.randomUUID() });
   await e.t.db.update(messages).set({ createdAt: clock }).where(eq(messages.id, message.id));
-  await createTurnRunner(scripted.router, { features })({ db: e.t.db, redis: e.redis }, userId, message.id);
+  await createTurnRunner(scripted.router, { features, computerQueue: { enqueue: async () => undefined } })({ db: e.t.db, redis: e.redis }, userId, message.id);
 }
 const prompts = () => scripted.seen.map((p) => p.json).join('\n');
 const pickleRows = (userId: string) => e.t.db.select().from(messages).where(and(eq(messages.userId, userId), eq(messages.role, 'pickle'))).orderBy(asc(messages.seq));
@@ -394,6 +394,15 @@ it('앞에서 올린 번호 카드는 다음 말에서 다시 올리지 않는�
   const sent = JSON.parse(scripted.seen.at(-1)!.json) as Array<{ role: string; content: unknown }>;
   expect(JSON.stringify(sent.at(-1))).not.toContain('phone number');
   expect(JSON.stringify(sent.at(-2))).toContain('[기록] 도구를 불러 번호 카드를 올렸다');
+});
+
+it('연락처에 있는 사람의 번호를 물으면 웹 작업을 만들지 않고 카드를 올린다', async () => {
+  const userId = await newUser();
+  const shop = await entry(userId, '가람식당', [WORK]);
+  await say(userId, "What is 가람식당's phone number?", call('browser_open', { url: 'https://search.naver.com/search.naver?query=a' }), call('show_phone_number', { ids: [shop] }));
+  expect(await e.t.db.select().from(tasks).where(eq(tasks.userId, userId))).toEqual([]);
+  expect((await e.t.db.select({ ref: cards.bundleRef }).from(cards).where(eq(cards.userId, userId))).map((c) => c.ref)).toEqual(['phone-numbers-card@1']);
+  expect(scripted.seen[0]!.system).toContain(shop);
 });
 
 it('바깥 신호가 시작한 작업에는 도구를 주지 않는다', async () => {

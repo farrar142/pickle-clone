@@ -56,6 +56,31 @@ describe('내부 표시', () => {
     expect(stream('안녕', '[공지] 쉬어요.')).toBe('[공지] 쉬어요.');
   });
 
+  it('날짜를 받았다는 첫 문장은 뗀다. 날짜뿐이거나 날짜로 다른 말을 하는 답은 둔다', () => {
+    for (const [text, want] of [
+      ['Thanks for the date. It’s Wednesday, December 30, 2026, in Korea. The lamp costs $20.', 'The lamp costs $20.'],
+      ['Thanks, I have today’s date. Here are the prices.', 'Here are the prices.'],
+      ['今日は12月30日（水）ですね。\n\n価格をまとめました。', '価格をまとめました。'],
+      ['今日は12月30日で、ソウルは晴れです。', '今日は12月30日で、ソウルは晴れです。'],
+      ['Thanks for the date.', 'Thanks for the date.'],
+    ]) expect(withoutInternalMarks(text!, '램프 값 비교해 줘', false)).toBe(want);
+  });
+
+  it('영어·일본어로 한 말에는 그 말 바로 뒤의 줄에 답의 언어를 그 언어로 적는다', async () => {
+    const seen: string[] = [];
+    const model = new MockLanguageModelV4({
+      doGenerate: async (o) => {
+        seen.push(JSON.stringify(o.prompt.at(-1)));
+        return { content: [{ type: 'text', text: '네' }], finishReason: { unified: 'stop', raw: 'stop' }, usage: { inputTokens: { total: 1, noCache: 1 }, outputTokens: { total: 1, text: 1 } }, warnings: [] } as never;
+      },
+    });
+    const router: ModelRouter = { model: () => model };
+    for (const said of ['ja', 'en', 'ko'] as const) await runAgentStep({ router, system: 's', messages: [{ role: 'user', content: '何ができますか?' }], tools: {}, now: new Date(), nowAfterSaid: true, said });
+    expect(seen[0]).toContain('日本語');
+    expect(seen[1]).toContain('in English');
+    expect(seen[2]).not.toMatch(/日本語|in English/);
+  });
+
   it('알림 글은 울리는 때를 기준으로 쓴다고 도구가 알려 준다', () => {
     expect(JSON.stringify(scheduleToolSet({ existing: false }).remind_later!.inputSchema)).toContain('울리는 날을 기준으로');
   });

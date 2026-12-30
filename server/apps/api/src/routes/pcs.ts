@@ -1,4 +1,4 @@
-import { PC_NOT_DONE_TEXT, PC_STOPPED_TEXT } from '@pickle/protocol';
+import { localeOf, localize, PC_NOT_DONE_TEXT, PC_STOPPED_TEXT, type Locale } from '@pickle/protocol';
 import { and, desc, eq, gt, isNull, lt, ne, sql } from 'drizzle-orm';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { pcCommands, pcPairings, pcs, permissionRequests, sessions, tasks, users } from '@pickle/db';
@@ -53,10 +53,10 @@ function pcName(raw: unknown): string {
 
 /** 등록 API(명세 08 §5·§14). `PC_USER_IDS` 가 비면 모두 404. */
 /** 멈춤·결과 모름은 `end` 로 말한다: 모르는 앱은 `failed` 로 보인다(성공으로 보이면 안 된다). */
-const commandOutcome = (outcome: string): Pick<PcCommandListResponse['items'][number], 'outcome' | 'end' | 'statusText'> => {
+const commandOutcome = (outcome: string, locale: Locale): Pick<PcCommandListResponse['items'][number], 'outcome' | 'end' | 'statusText'> => {
   if (outcome === 'unknown') return { outcome: 'failed', end: outcome };
-  if (outcome === 'stopped') return { outcome: 'failed', end: outcome, statusText: PC_STOPPED_TEXT };
-  return { outcome: outcome as PcCommandListResponse['items'][number]['outcome'], ...(outcome === 'rejected' ? { statusText: PC_NOT_DONE_TEXT } : {}) };
+  if (outcome === 'stopped') return { outcome: 'failed', end: outcome, statusText: localize(locale, PC_STOPPED_TEXT) };
+  return { outcome: outcome as PcCommandListResponse['items'][number]['outcome'], ...(outcome === 'rejected' ? { statusText: localize(locale, PC_NOT_DONE_TEXT) } : {}) };
 };
 
 export function registerPcRoutes(app: FastifyInstance, ctx: AppContext): void {
@@ -213,7 +213,7 @@ export function registerPcRoutes(app: FastifyInstance, ctx: AppContext): void {
     run(reply, async (): Promise<PcCommandListResponse> => {
       const row = await own(req.auth!.userId, (req.params as { id: string }).id);
       const items = await db.select().from(pcCommands).where(eq(pcCommands.pcId, row.id)).orderBy(desc(pcCommands.createdAt), desc(pcCommands.seq)).limit(COMMAND_LIMIT);
-      return { items: items.map((c) => ({ taskId: c.taskId, seq: c.seq, tool: c.tool, detail: c.program ?? c.detail, ...commandOutcome(c.outcome), exitCode: c.exitCode, createdAt: c.createdAt.toISOString() })) };
+      return { items: items.map((c) => ({ taskId: c.taskId, seq: c.seq, tool: c.tool, detail: c.program ?? c.detail, ...commandOutcome(c.outcome, localeOf(req.headers['accept-language'])), exitCode: c.exitCode, createdAt: c.createdAt.toISOString() })) };
     }),
   );
 

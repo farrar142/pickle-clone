@@ -49,7 +49,7 @@ export function registerConversationRoutes(app: FastifyInstance, ctx: AppContext
       LEFT JOIN contacts c ON c.user_id = ${me} AND c.peer_user_id = CASE WHEN e.requester_id = ${me} THEN e.responder_id ELSE e.requester_id END
       WHERE (e.requester_id = ${me} OR (e.responder_id = ${me} AND NOT e.no_redeliver)) AND ${mine('e.requester_deleted_at', 'e.responder_deleted_at')} IS NULL`;
     // 전화 기록 목록과 같은 것.
-    const outgoing = sql`SELECT 'phone', p.id, date_trunc('milliseconds', coalesce(p.called_at, p.created_at)), p.label, coalesce(p.title, p.purpose),
+    const outgoing = sql`SELECT 'phone', p.id, date_trunc('milliseconds', coalesce(p.called_at, p.created_at)), p.label, coalesce(p.title, p.terms->>'shown', p.purpose),
         p.archived_at IS NOT NULL, p.status IN ('calling', 'dialing', 'active', 'waiting_owner'), false, NULL::uuid
       FROM phone_calls p WHERE p.user_id = ${me} AND p.deleted_at IS NULL AND p.status <> 'awaiting_approval' AND (p.status <> 'cancelled' OR p.called_at IS NOT NULL)`;
     const incoming = sql`SELECT 'phone', i.id, date_trunc('milliseconds', i.started_at), p.label, '', false, false, true, NULL::uuid

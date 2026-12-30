@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { findBundle } from '../src/bundles.js';
 import { languageOf, localeOf, localize, localizeBundle, localizeDeep, localizeOp } from '../src/i18n.js';
+import { realPhoneRows } from '../src/phoneCard.js';
 
 /** 서버가 만드는 글의 언어(명세 16 §10). */
 describe('서버가 만드는 글의 언어', () => {
@@ -72,5 +73,17 @@ describe('영어·일본어에서 남던 글', () => {
 
   it('방금 쓴 말의 언어를 안다', () => {
     expect(['What can you do?', '3万ウォン以下のライトを比較して', '「안녕하세요」 means what?', '서준이에게 전화해 줘', '02-123-4567'].map(languageOf)).toEqual(['en', 'ja', 'en', 'ko', null]);
+  });
+});
+
+describe('전화 확인 카드의 다른 언어', () => {
+  const rows = (locale: 'en' | 'ja') => {
+    const card = { rows: realPhoneRows({ kind: 'book', purpose: '저녁 예약', terms: { date: '2027-01-02', time: '18:00', people: 2, name: '김피클', shown: 'table booking' }, existing: null, disclose: [] }) };
+    return Object.fromEntries(localizeDeep(locale, card).rows.map((r) => [r.label, r.value]));
+  };
+
+  it('용건의 이름과 첫 글자, 한글 예약자 이름, 요일을 붙인 날짜가 그 언어다', () => {
+    expect(rows('en')).toMatchObject({ Purpose: 'Booking · table booking', 'OK to confirm': 'Sat, Jan 2, 6:00 PM · 2 people · Under the name 김피클' });
+    expect(Object.values(rows('ja'))).toContain('1月2日（土） 午後6時 · 2名 · 김피클の名前で');
   });
 });
