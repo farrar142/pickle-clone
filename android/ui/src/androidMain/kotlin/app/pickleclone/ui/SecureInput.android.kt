@@ -3,6 +3,7 @@ package app.pickleclone.ui
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
+import android.os.Build
 import android.view.View
 import android.view.Window
 import android.view.WindowManager
@@ -34,6 +35,20 @@ actual fun SecureScreen() = Secured(blockAutofill = true)
 
 @Composable
 actual fun CaptureBlock() = Secured(blockAutofill = false)
+
+@Composable
+internal actual fun SwitcherGuard(on: Boolean) {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        // 캡처는 그대로 두고 앱 전환 화면의 그림만 끈다. Activity 마다의 값이라 다시 만들면 다시 넣는다.
+        val view = LocalView.current
+        DisposableEffect(view, on) {
+            view.context.activity()?.setRecentsScreenshotEnabled(!on)
+            onDispose {}
+        }
+    } else if (on) {
+        CaptureBlock()
+    }
+}
 
 @Composable
 private fun Secured(blockAutofill: Boolean) {

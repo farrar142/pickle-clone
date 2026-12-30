@@ -3,7 +3,7 @@
     <string name="security_title">보안</string>
     <string name="security_app_lock">앱 잠금</string>
     <string name="security_hide_screen">화면 가리기</string>
-    <string name="security_hide_screen_scope">앱 전환 화면만 가려요. 스크린샷·화면 녹화는 막지 못해요.</string>
+    <string name="security_hide_screen_scope">화면 가리기와 앱 잠금은 앱 전환 화면만 가려요. 스크린샷·화면 녹화는 막지 못해요.</string>
     <string name="security_no_device_lock">휴대폰에 잠금을 먼저 설정해 주세요</string>
     <string name="security_app_lock_prompt">앱 잠금 바꾸기</string>
     <string name="lock_title">잠겨 있어요</string>

@@ -42,6 +42,7 @@ fun LockLayer(
     content: @Composable () -> Unit,
 ) {
     if (lock?.hideScreen == true) CaptureBlock()
+    if (lock != null) SwitcherGuard(lock.enabled)
     Box(propagateMinConstraints = true) {
         content()
         if (lock?.locked == true) LockCover(lock, onLeaveApp, aboveShown, above)

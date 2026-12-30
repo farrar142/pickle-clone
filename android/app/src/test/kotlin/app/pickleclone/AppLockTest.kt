@@ -3,6 +3,7 @@ package app.pickleclone
 import android.app.Activity
 import android.app.KeyguardManager
 import android.content.Intent
+import android.os.Build
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -23,11 +24,11 @@ import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
 import app.pickleclone.designsystem.PickleConfirmDialog
 import app.pickleclone.designsystem.PickleTheme
-import app.pickleclone.push.PushNotifier
 import app.pickleclone.interpreter.parseBundle
 import app.pickleclone.protocol.CardSnapshot
 import app.pickleclone.protocol.ChatItem
 import app.pickleclone.protocol.ChatState
+import app.pickleclone.push.PushNotifier
 import app.pickleclone.ui.AppLock
 import app.pickleclone.ui.CardsUi
 import app.pickleclone.ui.ChatHomeScreen
@@ -52,8 +53,13 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.Implementation
+import org.robolectric.annotation.Implements
+import org.robolectric.shadow.api.Shadow
+import org.robolectric.shadows.ShadowActivity
 import org.robolectric.shadows.ShadowDialog
 import org.robolectric.shadows.ShadowSystemClock
+import org.robolectric.util.ReflectionHelpers
 
 private class MemoryStore(vararg entries: Pair<String, String>) : DisplayStore {
     private val values = mutableMapOf(*entries)
@@ -323,6 +329,45 @@ class AppLockActivityTest {
     }
 
     @Test
+    @Config(sdk = [35], shadows = [RecentsShadow::class])
+    fun 앱_잠금을_켜_두면_앱_전환_화면에_찍히지_않는다() {
+        app.lock.chooseEnabled(true)
+        val screen = Robolectric.buildActivity(MainActivity::class.java).setup()
+        fun recents() = Shadow.extract<RecentsShadow>(screen.get()).recentsScreenshot
+        rule.waitForIdle()
+        assertEquals(false, recents())
+        assertFalse("캡처는 막지 않는다", screen.get().secureFlag())
+        screen.recreate()
+        rule.waitForIdle()
+        assertEquals(false, recents())
+        app.lock.chooseEnabled(false)
+        rule.waitForIdle()
+        assertEquals(true, recents())
+    }
+
+    @Test
+    fun 안드로이드_13_아래는_앱_잠금이_FLAG_SECURE_를_켜고_화면_가리기의_것은_지우지_않는다() {
+        val sdk = Build.VERSION.SDK_INT
+        ReflectionHelpers.setStaticField(Build.VERSION::class.java, "SDK_INT", 32)
+        try {
+            val screen = Robolectric.buildActivity(MainActivity::class.java).setup()
+            fun secured(change: () -> Unit): Boolean {
+                change()
+                rule.waitForIdle()
+                return screen.get().secureFlag()
+            }
+            assertTrue(secured { app.lock.chooseEnabled(true) })
+            assertTrue(secured { app.lock.chooseHideScreen(true) })
+            assertTrue(secured { app.lock.chooseEnabled(false) })
+            assertTrue(secured { app.lock.chooseEnabled(true) })
+            assertTrue(secured { app.lock.chooseHideScreen(false) })
+            assertFalse(secured { app.lock.chooseEnabled(false) })
+        } finally {
+            ReflectionHelpers.setStaticField(Build.VERSION::class.java, "SDK_INT", sdk)
+        }
+    }
+
+    @Test
     fun 뒤로_갔다_1분_뒤_오면_잠기고_알림은_해제_뒤에_연다() {
         secure()
         val screen = Robolectric.buildActivity(MainActivity::class.java).setup()
@@ -341,6 +386,17 @@ class AppLockActivityTest {
         assertEquals(before, app.controller.chatRequests.value)
         app.lock.unlock()
         assertEquals(before + 1, app.controller.chatRequests.value)
+    }
+}
+
+/** 앱 전환 화면 설정은 읽을 길이 없어 호출을 받아 둔다. */
+@Implements(Activity::class)
+class RecentsShadow : ShadowActivity() {
+    var recentsScreenshot: Boolean? = null
+
+    @Implementation(minSdk = 33)
+    fun setRecentsScreenshotEnabled(enabled: Boolean) {
+        recentsScreenshot = enabled
     }
 }
 
