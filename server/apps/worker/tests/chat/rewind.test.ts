@@ -142,4 +142,13 @@ describe('rewind_conversation', () => {
     expect(scripted.seen[1]!.json).toContain('1) 「점심 값 얼마야」 2) 「점심 뭐 먹지」');
     expect(await screenCards(userId)).toEqual([]);
   });
+
+  it('겹치는 낱말이 없으면 바로 앞의 내 말을 후보로 돌려주고, 그 글로 다시 부르면 카드를 올린다', async () => {
+    const userId = await newUser();
+    const lunch = await post(userId, 'user', '昼ごはんのおすすめを教えて');
+    await post(userId, 'user', '明日の天気は？');
+    await say(userId, 'ランチの話から消して', {}, call('ランチの話'), call('昼ごはんのおすすめを教えて'), '');
+    expect(scripted.seen[1]!.json).toContain('1) 「明日の天気は？」 2) 「昼ごはんのおすすめを教えて」');
+    expect((await screenCards(userId)).map((c) => (c.state as { query: string }).query)).toEqual([lunch.id]);
+  });
 });

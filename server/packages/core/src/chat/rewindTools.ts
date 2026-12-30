@@ -84,11 +84,14 @@ export const rewindFeature: WorkerFeature = {
     };
     const run = async (call: AgentCall): Promise<ChatToolResult> => {
       const quote = String((call.input as { quote?: unknown } | null)?.quote ?? '').trim();
-      const found = pointedAt(await earlier(), quote);
-      if (found.length === 0) return { call, ok: false, text: '그 말을 찾지 못했다. 카드를 올리지 않았다. 어느 말부터 지울지 묻는다.' };
-      if (found.length > 1) {
-        const list = found.slice(0, CANDIDATES).map((m, i) => `${i + 1}) 「${clip(m.text)}」`).join(' ');
-        return { call, ok: false, text: `맞는 말이 여럿이다. 카드를 올리지 않았다. 후보(최근 것부터): ${list}. 부탁에 맞는 것이 분명하면 그 말의 글을 quote 에 그대로 넣어(끝의 … 는 빼고) 다시 부르고, 아니면 어느 말인지 짧게 묻는다.` };
+      const said = await earlier();
+      const found = pointedAt(said, quote);
+      if (found.length !== 1) {
+        // 낱말이 겹치지 않아도 뜻이 같을 수 있다(띄어쓰기 없는 말, 「밥」과 「점심」): 바로 앞의 말을 보여 모델이 고르게 한다.
+        const list = (found.length > 1 ? found : said).slice(0, CANDIDATES).map((m, i) => `${i + 1}) 「${clip(m.text)}」`).join(' ');
+        const head = found.length > 1 ? '맞는 말이 여럿이다' : '그 말을 찾지 못했다';
+        const next = list ? ` 후보(최근 것부터): ${list}. 부탁에 맞는 것이 분명하면 그 말의 글을 quote 에 그대로 넣어(끝의 … 는 빼고) 다시 부르고, 아니면 어느 말인지 짧게 묻는다.` : ' 어느 말부터 지울지 묻는다.';
+        return { call, ok: false, text: `${head}. 카드를 올리지 않았다.${next}` };
       }
       const state: ScreenCardState = { target: 'rewind', text: `「${clip(found[0]!.text)}」부터 지울까요?`, buttonLabel: '이 말부터 지우기', query: found[0]!.id };
       const { envs } = await db.transaction((tx) => insertCard(tx, { userId: ctx.userId, bundleRef: SCREEN_CARD_REF, state }));
