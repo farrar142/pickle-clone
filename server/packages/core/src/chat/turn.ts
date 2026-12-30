@@ -27,6 +27,9 @@ import {
   BUTTON_MISSED_NOTE,
   BUTTON_MISSED_TEXT,
   claimsButton,
+  claimsMissingContact,
+  CONTACT_MISSED_NOTE,
+  CONTACT_MISSED_TEXT,
   offersRelay,
   offersScreen,
   pointsAtButton,
@@ -34,6 +37,7 @@ import {
   relaysOnly,
   screenRecordText,
   TALK_TO_CONTACT,
+  OFFER_INVITE,
   CARD_MISSED_NOTE,
   CARD_MISSED_TEXT,
   CHANGE_MISSED_NOTE,
@@ -390,6 +394,13 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
         let released = false;
         /** 이번 차례에 `find_phonebook` 에 준 이름. 말 전하기의 받는 사람 검사가 본다(명세 17 §7). */
         const sought: string[] = [];
+        /** 이번 차례에 `find_phonebook` 을 불렀다. */
+        let looked = false;
+        /** 찾아보지 않고 연락처에 없다고 해 한 번 다시 시켰다. */
+        let askedContact = false;
+        /** 다음 호출은 `find_phonebook` 만 준다. */
+        let lookOnly = false;
+        let claimedContact = false;
         const bookKey = identityKey();
         // `set_*`·카드 도구는 그 자리에서 실행한다. 차례를 끝내는 것은 도구 없는 답·카드 처리·컴퓨터 도구·호출 상한이다.
         for (let n = 1; ; n += 1) {
@@ -403,12 +414,12 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
           const feature = await loadChatTools(opts.features, { userId, messageId, userText: quotable, said: pendingText, marks: toolMarks });
           marks = joinMarks(marks, feature.marks);
           Object.assign(toolMarks, marks);
-          const notes = [...(feature.running ? [`켜 둔 것: ${feature.running.join(', ') || '없음'}`] : []), ...(askedCard ? [(await hasOpenPhoneCard(db, userId)) ? CARD_MISSED_NOTE : NO_OPEN_CARD_NOTE] : []), ...(screenOnly ? [BUTTON_MISSED_NOTE] : []), ...(askedRelay ? [RELAY_ASKED_NOTE] : []), ...(askedChange ? [CHANGE_MISSED_NOTE] : []), ...(copiedRecord ? [RECORD_COPIED_NOTE] : [])];
+          const notes = [...(feature.running ? [`켜 둔 것: ${feature.running.join(', ') || '없음'}`] : []), ...(askedCard ? [(await hasOpenPhoneCard(db, userId)) ? CARD_MISSED_NOTE : NO_OPEN_CARD_NOTE] : []), ...(screenOnly ? [BUTTON_MISSED_NOTE] : []), ...(lookOnly ? [CONTACT_MISSED_NOTE] : []), ...(askedRelay ? [RELAY_ASKED_NOTE] : []), ...(askedChange ? [CHANGE_MISSED_NOTE] : []), ...(copiedRecord ? [RECORD_COPIED_NOTE] : [])];
           const step = await runAgentStep({
             router,
             system: buildSystemPrompt({ said: languageOf(quotableText(m.body)) ?? languageOf(quotable) ?? u.locale, locale: u.locale, ...(opts.peer ? { peer: { ...peer, phonebook: feature.has(FIND_PHONEBOOK) } } : {}), appointments, userName: u.name ?? '사용자', pickleName: state.pickleName, speechStyle: state.speechStyle, activeTasks: active, computer: opts.computerQueue !== undefined, autonomy: state.autonomy, rules: state.rules, records: state.records, addresses: state.addresses, done: await doneWork(db, userId), settingTools: true, ...(opts.accountDeletion ? { accountDeletion: true } : {}), waiting: state.waiting, running, lateAnswers, connected: feature.connected, guides: [...feature.guides, ...(attachments ? [ATTACHMENT_GUIDE] : [])], ...(opts.vault ? { vault: { secrets: await vaultSecrets(db, userId), turn: opts.computerQueue !== undefined } } : {}) }),
             messages: withAttachments(modelMessages, historyLength - 1, attached.parts),
-            tools: screenOnly ? { [OPEN_SCREEN]: baseTools[OPEN_SCREEN]! } : { ...baseTools, ...peerTools, ...(ahead ? without(feature.tools, LOOK_UP) : feature.tools), ...(movable ? cardToolSet() : {}) },
+            tools: screenOnly ? { [OPEN_SCREEN]: baseTools[OPEN_SCREEN]! } : lookOnly ? { [FIND_PHONEBOOK]: feature.tools[FIND_PHONEBOOK]! } : { ...baseTools, ...peerTools, ...(ahead ? without(feature.tools, LOOK_UP) : feature.tools), ...(movable ? cardToolSet() : {}) },
             abortSignal: deadline,
             now: opts.now?.() ?? new Date(),
             nowAfterSaid: true,
@@ -417,6 +428,19 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
             urgent: true,
           });
           screenOnly = false;
+          lookOnly = false;
+          looked ||= step.calls.some((c) => c.name === FIND_PHONEBOOK);
+          // 찾아보지 않고 연락처에 없다고 하면 한 번 다시 시킨다. 초대 단추만 함께 부른 답도 같다.
+          if (!looked && feature.has(FIND_PHONEBOOK) && step.calls.every((c) => c.name === OFFER_INVITE) && claimsMissingContact(step.text)) {
+            if (!askedContact) {
+              askedContact = true;
+              lookOnly = true;
+              console.warn(JSON.stringify({ level: 'warn', event: 'turn_contact_claim_retry', messageId, retries: 1 }));
+              n -= 1;
+              continue;
+            }
+            claimedContact = true;
+          }
           // 도구 없이 카드를 올렸다고 하면 한 번 다시 시킨다. 그래도면 못 올렸다고 알린다.
           if (step.calls.length === 0 && !cardMade() && (await untrueCard(step.text))) {
             if (!askedCard) {
@@ -583,6 +607,7 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
         if (!cardMade() && (claimed || (await untrueCard(text)))) text = CARD_MISSED_TEXT;
         else if (claimedButton || untrueButton(text)) text = BUTTON_MISSED_TEXT;
         else if (claimedChange || untrueChange(text)) text = CHANGE_MISSED_TEXT;
+        else if (claimedContact) text = CONTACT_MISSED_TEXT;
         if (!text && moved) return;
         if (!text && smallTalk && !settingsRun) text = '별말씀을요.';
         // `set_*` 를 실행한 차례는 빈 답이 정상이다(말풍선 없음).
