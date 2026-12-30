@@ -227,6 +227,7 @@ fun ChatHomeScreen(
     val display = LocalDisplay.current
     val accountProfile = LocalAccountProfile.current != null
     val reports = LocalReports.current
+    val securityServed = LocalAppLock.current != null
     val phoneServed = rememberPhoneIdentity(LocalProactive.current.server, state.helloCount) == true
     // 연결해 둔 휴대폰은 앱을 열 때 달라진 주소록을 올린다(명세 17 §6).
     val phonebook = contactsUi?.phonebook?.takeIf { phoneServed }
@@ -248,6 +249,7 @@ fun ChatHomeScreen(
         if (phoneServed) add(AppScreen.Phone)
         if (phonebook != null) add(AppScreen.Phonebook)
         if (cards.vault != null && ready.connections) add(AppScreen.Connections)
+        if (securityServed) add(AppScreen.Security)
         add(AppScreen.Rewind)
     }
     val openScreen: (AppScreen, String?, String?) -> Unit = { screen, contactId, cardId ->
@@ -283,6 +285,10 @@ fun ChatHomeScreen(
             }
             AppScreen.Display -> {
                 myStart = MY_DISPLAY_PAGE
+                tab = MainTab.My
+            }
+            AppScreen.Security -> {
+                myStart = MY_SECURITY_PAGE
                 tab = MainTab.My
             }
             AppScreen.Phone -> {

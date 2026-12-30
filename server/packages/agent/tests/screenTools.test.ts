@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { asSchema } from 'ai';
-import { appScreenToolSet, OPEN_SCREEN, openableScreens } from '../src/screenTools.js';
+import { appScreenToolSet, OPEN_SCREEN, openableScreens, SCREEN_LABELS } from '../src/screenTools.js';
+import { localize } from '@pickle/protocol';
 
 const targets = (feedback: boolean): unknown => (asSchema(appScreenToolSet({ feedback })[OPEN_SCREEN]!.inputSchema).jsonSchema as { properties: { target: { enum: unknown } } }).properties.target.enum;
 
@@ -26,5 +27,15 @@ describe('open_screen 의 화면', () => {
     expect(openableScreens({ feedback: true })).not.toEqual(expect.arrayContaining(['phone']));
     expect(openableScreens({ feedback: true })).not.toContain('phonebook');
     expect(openableScreens({ feedback: true, identity: true })).toEqual(expect.arrayContaining(['phone', 'phonebook']));
+  });
+
+  it('앱 잠금·화면 가리기는 security 화면을 주고 아직 바뀌지 않았다고 말하게 한다', () => {
+    expect(targets(true)).toContain('security');
+    expect(SCREEN_LABELS.security.text).toContain('아직 바뀌지 않았');
+    expect(appScreenToolSet({ feedback: true })[OPEN_SCREEN]!.description).toContain('문서·파일 암호');
+    for (const locale of ['en', 'ja'] as const) {
+      expect(localize(locale, SCREEN_LABELS.security.text)).not.toBe(SCREEN_LABELS.security.text);
+      expect(localize(locale, SCREEN_LABELS.security.button)).not.toBe(SCREEN_LABELS.security.button);
+    }
   });
 });

@@ -59,8 +59,8 @@ for rule in "${rules[@]}"; do
   # docs/ 는 설계 문서라 역할 이야기가 정당하게 들어간다 — 토큰·IP·호스트 꼴은 본다(스테이징 tailnet 주소가 docs 로 샌 적 있다).
   ex=("${exclude[@]}")
   case "$kind" in role|path) ex+=(':!docs/') ;; esac
-  # 컴퓨터 네트워크 서브넷 풀 기본값(.env.example)과, 사설 대역 계산·차단 확인이 일인 launcher·fetcher 앱·PC 의 집 안 주소 판정만 주소 표기를 허용한다.
-  [ "$kind" != ip ] || ex+=(':!.env.example' ':!server/apps/launcher/' ':!server/apps/fetcher/' ':!deploy/check_automations_test.sh' ':!pc/agent/src/homeAddress.ts' ':!pc/agent/tests/home*.test.ts' ':!pc/agent/tests/popupHold.test.ts' ":!$diagrams")
+  # 컴퓨터 네트워크 서브넷 풀 기본값(.env.example)과, 사설 대역 계산·차단 확인이 일인 launcher·fetcher 앱·core 의 publicAddress·PC 의 집 안 주소 판정만 주소 표기를 허용한다.
+  [ "$kind" != ip ] || ex+=(':!.env.example' ':!server/apps/launcher/' ':!server/apps/fetcher/' ':!server/packages/core/src/base/publicAddress.ts' ':!deploy/check_automations_test.sh' ':!pc/agent/src/homeAddress.ts' ':!pc/agent/tests/home*.test.ts' ':!pc/agent/tests/popupHold.test.ts' ":!$diagrams")
   found="$(search -P -e "$pattern" -- . "${ex[@]}")" || cannot "$kind"
   hits="$(printf '%s' "$found" | cut -d: -f1,2)"
   if [ "$kind" = ip ]; then

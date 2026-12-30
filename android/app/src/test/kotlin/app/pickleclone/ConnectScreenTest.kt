@@ -9,9 +9,11 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertHeightIsAtLeast
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -29,6 +31,7 @@ import app.pickleclone.ui.LocalNotYet
 import app.pickleclone.ui.NotYet
 import app.pickleclone.ui.proactive.ConnectOverlay
 import app.pickleclone.ui.proactive.ConnectSection
+import app.pickleclone.ui.proactive.McpSection
 import app.pickleclone.ui.proactive.LocalProactive
 import app.pickleclone.ui.proactive.ProactiveUi
 import org.junit.After
@@ -105,6 +108,25 @@ class ConnectScreenTest {
         rule.waitForIdle()
         rule.onNodeWithText("연결한 서비스가 없어요").assertDoesNotExist()
         rule.onNodeWithText("연결 추가").assertDoesNotExist()
+    }
+
+    @Test
+    fun MCP_서버_줄은_상태를_보이고_토큰은_가린_칸으로_받고_끊기는_확인한다() {
+        runBlocking { assertNull(vault.createKey()) }
+        server.on("GET", "/v1/mcp/servers", """{"servers":[{"id":"notion","name":"Notion","auth":"oauth","status":"connected"},{"id":"tool","name":"Tool","auth":"token","status":"none"}]}""")
+        server.on("POST", "/v1/mcp/tool/connect", "{}")
+        show { McpSection(vault) }
+        awaitText("Notion")
+        rule.onNodeWithText("연결됨").assertExists()
+        rule.onNodeWithText("연결").performClick()
+        rule.onNodeWithContentDescription("액세스 토큰").performTextInput("secret-token")
+        rule.onAllNodesWithText("연결")[1].performClick()
+        // 토큰 칸이 닫히면 요청이 끝나 끊기 버튼이 다시 눌린다.
+        rule.waitUntilDoesNotExist(hasContentDescription("액세스 토큰"), 5_000)
+        assertEquals(1, server.count("/v1/mcp/tool/connect"))
+        rule.onNodeWithText("끊기").performClick()
+        rule.onNodeWithText("Notion 연결을 끊을까요?").assertExists()
+        assertEquals(0, server.count("/v1/mcp/notion"))
     }
 
     @Test

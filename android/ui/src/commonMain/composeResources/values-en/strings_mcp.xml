@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="mcp_title">Other services</string>
+    <string name="mcp_connect">Connect</string>
+    <string name="mcp_reconnect">Reconnect</string>
+    <string name="mcp_disconnect">Disconnect</string>
+    <string name="mcp_connected">Connected</string>
+    <string name="mcp_needs_reconnect">Please reconnect</string>
+    <string name="mcp_failed">Couldn’t connect</string>
+    <string name="mcp_token_rejected">Please check the token</string>
+    <string name="mcp_disconnect_failed">Couldn’t disconnect. Please try again</string>
+    <string name="mcp_token">Access token</string>
+    <string name="mcp_disconnect_confirm">Disconnect %1$s?</string>
+</resources>

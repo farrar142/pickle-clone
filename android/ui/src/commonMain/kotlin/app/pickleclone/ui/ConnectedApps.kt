@@ -101,7 +101,7 @@ fun ConnectedApps(vault: Vault, editing: String?, onEdit: (String?) -> Unit) {
                     // 빈 상태 글도 목록 안에 둔다: 목록에 덮인 요소는 화면 읽기의 트리에서 빠진다.
                     LazyColumn(Modifier.fillMaxSize()) {
                         if (ready.connections) item { ConnectSection(vault, onOpen = onEdit) }
-                        item { McpSection() }
+                        item { McpSection(vault) }
                         if (ready.connections) item { PhoneCalendarSection() }
                         item { SectionTitle(stringResource(Res.string.vault_apps_logins)) }
                         if (s.value.isEmpty()) item {

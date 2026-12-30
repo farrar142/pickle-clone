@@ -12,6 +12,10 @@ interface DeviceUnlock {
     /** 화면에 들어올 때 한 번 묻는다. 잠금이 없는 기기는 곧바로 true. */
     @Composable
     fun Prompt(title: String, onResult: (Boolean) -> Unit)
+
+    /** 지금 기기 잠금이 걸려 있는지 묻는 함수를 준다. */
+    @Composable
+    fun secureCheck(): () -> Boolean = { true }
 }
 
 /** [LocalDeviceUnlock] 을 갈아 끼우지 않았을 때의 잠금. */

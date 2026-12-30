@@ -10,6 +10,7 @@ import app.pickleclone.ui.basics.AccountEditor
 import app.pickleclone.ui.basics.AccountRows
 import app.pickleclone.ui.basics.accountFieldTitle
 import app.pickleclone.ui.resources.history_title
+import app.pickleclone.ui.resources.security_title
 import app.pickleclone.ui.resources.report_title
 import app.pickleclone.ui.resources.my_feedback
 import app.pickleclone.ui.call.PhoneRecordsPage
@@ -153,6 +154,7 @@ private enum class MyPage(val title: StringResource, val parent: MyPage? = null)
     Account(Res.string.my_account),
     Notifications(Res.string.my_notifications),
     Display(Res.string.my_display),
+    Security(Res.string.security_title),
     Devices(Res.string.my_devices, Account),
     DeleteAccount(Res.string.deletion_title, Account),
     Phonebook(Res.string.phonebook_title),
@@ -179,6 +181,7 @@ internal val MY_HISTORY_PAGE = MyPage.History.name
 internal val MY_ACCOUNT_PAGE = MyPage.Account.name
 internal val MY_NOTIFICATIONS_PAGE = MyPage.Notifications.name
 internal val MY_DISPLAY_PAGE = MyPage.Display.name
+internal val MY_SECURITY_PAGE = MyPage.Security.name
 internal val MY_REPORT_PAGE = MyPage.Report.name
 internal val MY_SHARING_PAGE = MyPage.Sharing.name
 internal val MY_PHONE_PAGE = MyPage.Phone.name
@@ -196,7 +199,7 @@ private val VAULT_PAGES = setOf(MyPage.ConnectedApps, MyPage.Payments, MyPage.Se
 private val PEER_PAGES = setOf(MyPage.Never, MyPage.Facts, MyPage.Blocked)
 
 /** 서버가 아직 주지 않으면 줄 자체를 숨기는 것(기능이 없던 때의 목록에 없던 줄). */
-private val HIDDEN_UNTIL_READY = setOf(MyPage.Never, MyPage.Facts, MyPage.Pcs, MyPage.MyNumber, MyPage.PhoneRecords, MyPage.History, MyPage.Sharing, MyPage.Report, MyPage.Phonebook)
+private val HIDDEN_UNTIL_READY = setOf(MyPage.Never, MyPage.Facts, MyPage.Pcs, MyPage.MyNumber, MyPage.PhoneRecords, MyPage.History, MyPage.Sharing, MyPage.Report, MyPage.Phonebook, MyPage.Security)
 
 /** 그 기능이 [LocalNotYet] 에 있으면 줄째 감춘다. 알림은 원격 푸시가 없어 받지 못한다. */
 private fun needs(page: MyPage): NotYet? = when (page) {
@@ -234,6 +237,7 @@ private val MY_SECTIONS: List<Pair<StringResource, List<Pair<StringResource, MyP
         Res.string.my_never to MyPage.Never,
         Res.string.my_blocked to MyPage.Blocked,
         Res.string.my_visibility to MyPage.Sharing,
+        Res.string.security_title to MyPage.Security,
     ),
     Res.string.my_section_account to listOf(
         Res.string.my_account to MyPage.Account,
@@ -347,7 +351,8 @@ fun MyTab(
             val phones = rememberPhoneList()
             val historyServed = rememberHistoryServed()
             val reportsServed = LocalReports.current != null
-            val served = peerPages + listOfNotNull(MyPage.History.takeIf { historyServed }, MyPage.Pcs.takeIf { pcsServed }, MyPage.MyNumber.takeIf { numberServed && identity == false }, MyPage.PhoneRecords.takeIf { phones != null }, MyPage.Phonebook.takeIf { phonebookServed }, MyPage.Report.takeIf { reportsServed })
+            val lock = LocalAppLock.current
+            val served = peerPages + listOfNotNull(MyPage.History.takeIf { historyServed }, MyPage.Pcs.takeIf { pcsServed }, MyPage.MyNumber.takeIf { numberServed && identity == false }, MyPage.PhoneRecords.takeIf { phones != null }, MyPage.Phonebook.takeIf { phonebookServed }, MyPage.Report.takeIf { reportsServed }, MyPage.Security.takeIf { lock != null })
             MyList(vaultOn, served) { page = it }
         }
         MyPage.PhoneRecords -> PhoneRecordsPage { back() }
@@ -414,6 +419,7 @@ fun MyTab(
                 MyPage.PrivacyPolicy -> Document(Res.string.privacy_body)
                 MyPage.Notifications -> NotificationPage(notifications)
                 MyPage.Display -> LocalDisplay.current?.let { DisplayPage(it) }
+                MyPage.Security -> LocalAppLock.current?.let { SecurityPage(it) }
                 MyPage.Permission -> PermissionScreen(pickleName, permission, onTalk)
                 MyPage.ConnectedApps -> if (vault != null) ConnectedApps(vault, editing) { editing = it }
                 MyPage.Payments -> if (vault != null) DeviceLocked(stringResource(p.title), onDenied = { back() }) { PaymentMethods(vault, editing) { editing = it } }
