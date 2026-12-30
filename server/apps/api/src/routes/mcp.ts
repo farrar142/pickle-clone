@@ -352,6 +352,7 @@ export function registerMcpRoutes(app: FastifyInstance, ctx: AppContext): void {
         user: true,
         host: new URL(s.url).host,
         readTools: usable.filter(isRead).map((t) => ({ name: t.name, title: toolTitle(t), description: t.description ?? '', hash: hashOf(server, t), allowed: s.allowed[t.name] === hashOf(server, t) })),
+        askTools: usable.filter((t) => !isRead(t)).map((t) => ({ name: t.name, title: toolTitle(t), description: t.description ?? '' })),
         skippedTools: tools.length - usable.length,
       }];
     });

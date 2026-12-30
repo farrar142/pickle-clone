@@ -3,7 +3,7 @@ import { asc, eq } from 'drizzle-orm';
 import { cards, permissionRequests, tasks, taskSteps } from '@pickle/db';
 import { PC_TAKEOVER_DISMISSED_TEXT, PC_TAKEOVER_DONE_TEXT, PC_TAKEOVER_TIMEOUT_TEXT, toolResultMessage } from '@pickle/agent';
 import { cancelRequested, declinesOption, patchCard } from '@pickle/events';
-import { mcpPinOf } from '@pickle/core/mcp/cards.js';
+import { DISCONNECTED_TEXT, mcpPinOf } from '@pickle/core/mcp/cards.js';
 import { asOfHandoff, resumeNotice } from '../../base/history.js';
 import { recordPcCommand, redactPcRequest, screenProgram } from '../../pc/pc.js';
 import { PcOfflineError, StoppedError } from './base.js';
@@ -15,7 +15,8 @@ import { afterAnswer, applyAnswer } from './wait.js';
 /** 사용자가 거절해 PC 에서 실행하지 않았다. */
 const PC_REFUSED_TEXT = '사용자가 거절해 실행하지 않았다. 같은 일을 다른 방법으로 시도하지 않는다.';
 const PC_CHANGED_TEXT = '사용자가 바꿔 말해 실행하지 않았다.';
-const TOOL_EXPIRED_TEXT = '연결이 끊기거나 카드가 만료돼 실행하지 않았다.';
+const TOOL_EXPIRED_TEXT = '카드가 만료돼 실행하지 않았다. 했다고 말하지 않는다.';
+const TOOL_DISCONNECTED_TEXT = '연결이 끊겨서 하지 않았다. 했다고 말하지 말고, 끊겨서 하지 않았다고 말한다.';
 const pcPausedText = ({ type, typed }: { type: 'busy' | 'locked'; typed?: number }): string =>
   `${type === 'locked' ? 'PC 가 잠겨서' : '사용자가 PC 를 만져서'} 멈췄다.${typed === undefined ? '' : ` ${typed}자까지 적었다.`} 화면을 다시 읽은 뒤 남은 일만 이어 간다.`;
 
@@ -114,7 +115,7 @@ async function fromToolCard(d: Desk, s: State): Promise<void> {
   s.seq = Math.max(s.seq, steps.at(-1)?.seq ?? 0);
   const instruction = await afterAnswer(d, s, request.id);
   const approved = request.answeredBy !== 'expired' && request.optionId !== null && !declinesOption(request.options, request.optionId);
-  const refusedText = request.answeredBy === 'expired' ? TOOL_EXPIRED_TEXT : request.answeredBy === 'chat' && !request.optionId ? PC_CHANGED_TEXT : PC_REFUSED_TEXT;
+  const refusedText = request.answeredBy === 'expired' ? (request.answerText === DISCONNECTED_TEXT ? TOOL_DISCONNECTED_TEXT : TOOL_EXPIRED_TEXT) : request.answeredBy === 'chat' && !request.optionId ? PC_CHANGED_TEXT : PC_REFUSED_TEXT;
   s.pcResume = { callId: held.call.id, seq: held.seq, ...(approved ? { approved: { ...mcpPinOf(request)!, requestId: request.id } } : { refused: refusedText + instruction }) };
   s.pending = [held.call, ...held.rest];
   s.carried = saved.results ?? [];

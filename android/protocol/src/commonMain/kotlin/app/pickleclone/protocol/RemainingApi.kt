@@ -17,6 +17,10 @@ data class Features(val documents: Boolean = false, val imageGeneration: Boolean
 @Serializable
 data class McpReadTool(val name: String, val title: String, val hash: String, val allowed: Boolean = false, val description: String = "")
 
+/** 읽기라고 알리지 않아 매번 묻는 도구. */
+@Serializable
+data class McpToolInfo(val name: String, val title: String, val description: String = "")
+
 @Serializable
 data class McpAllowedTool(val name: String, val hash: String)
 
@@ -29,7 +33,7 @@ data class McpUserConnect(val kind: String, val serverId: String? = null, val ur
 
 /** [status] 는 `none`·`connected`·`reconnect`, [auth] 는 `oauth`·`token`·`device`·`none`. */
 @Serializable
-data class McpServer(val id: String, val name: String, val auth: String, val status: String, val user: Boolean = false, val host: String? = null, val description: String? = null, val readTools: List<McpReadTool> = emptyList(), val skippedTools: Int = 0)
+data class McpServer(val id: String, val name: String, val auth: String, val status: String, val user: Boolean = false, val host: String? = null, val description: String? = null, val readTools: List<McpReadTool> = emptyList(), val skippedTools: Int = 0, val askTools: List<McpToolInfo> = emptyList())
 
 @Serializable
 data class McpServers(val servers: List<McpServer> = emptyList())

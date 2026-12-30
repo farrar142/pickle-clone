@@ -10,12 +10,16 @@
     <string name="mcp_user_code">ログインコード</string>
     <string name="mcp_user_open_login">ログインを開く</string>
     <string name="mcp_user_tools">確認なしで使うツール %1$d件</string>
-    <string name="mcp_user_tools_note">読み取りというのはサーバーの説明で、依頼の内容はサーバーに渡ります</string>
+    <string name="mcp_user_tools_note">「読み取り専用」はこのサーバーの説明で、確認されたものではありません。検索する内容はこのサーバーに送られます。</string>
     <string name="mcp_user_allow">許可</string>
     <string name="mcp_user_ask">毎回確認</string>
     <string name="mcp_user_allow_again">もう一度許可</string>
     <string name="mcp_user_skipped">使えないため除いたツール %1$d件</string>
-    <string name="mcp_user_search">サービスを検索</string>
+    <string name="mcp_user_search">サービス名かMCPサーバーのアドレス</string>
     <string name="mcp_user_add">%1$sを追加</string>
     <string name="mcp_user_say">%1$sを連携したい</string>
+    <string name="mcp_user_add_address">このアドレスのMCPサーバーを連携</string>
+    <string name="mcp_user_tool_read">読み取り（サーバーの説明）</string>
+    <string name="mcp_user_tool_list">ツールを表示（%1$d件）</string>
+    <string name="mcp_user_tool_list_close">ツールを閉じる</string>
 </resources>

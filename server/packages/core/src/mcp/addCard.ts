@@ -16,13 +16,13 @@ export interface McpAddPayload {
 const ofUser = (userId: string) => and(eq(pendingActions.userId, userId), eq(pendingActions.kind, 'mcp_add'), eq(pendingActions.state, 'open'));
 
 /** 카드를 만든다. 같은 주소의 열린 카드가 있으면 만들지 않고 false. */
-export async function offerMcpCard(deps: Pick<FeatureDeps, 'db' | 'redis'>, o: { userId: string; url: string; name: string; host: string }): Promise<boolean> {
+export async function offerMcpCard(deps: Pick<FeatureDeps, 'db' | 'redis'>, o: { userId: string; url: string; name: string; host: string; connected?: boolean }): Promise<boolean> {
   const envs = await deps.db.transaction(async (tx) => {
     const [open] = await tx.select({ id: pendingActions.id }).from(pendingActions).where(and(ofUser(o.userId), sql`${pendingActions.payload}->>'url' = ${o.url}`)).limit(1);
     if (open) return null;
     const payload: McpAddPayload = { url: o.url, name: o.name, host: o.host };
     const [action] = await tx.insert(pendingActions).values({ userId: o.userId, kind: 'mcp_add', payload }).returning();
-    const state: McpAddCardState = { actionId: action!.id, version: 0, name: o.name, url: o.url, host: o.host, serverId: null, status: 'open', statusText: null };
+    const state: McpAddCardState = { actionId: action!.id, version: 0, name: o.name, url: o.url, host: o.host, serverId: null, status: 'open', statusText: o.connected ? '이미 연결돼 있어요' : null, ...(o.connected ? { connected: true } : {}) };
     return (await insertCard(tx, { userId: o.userId, actionId: action!.id, bundleRef: MCP_ADD_CARD_REF, state })).envs;
   });
   for (const env of envs ?? []) await publishEnvelope(deps.redis, o.userId, env);

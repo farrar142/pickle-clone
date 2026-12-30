@@ -610,6 +610,7 @@ export const CATALOG: ReadonlyArray<readonly [ko: string, en: string, ja: string
   ['{0} 구글 계정을 연결했어요.{1}{2}', '{0} Connected your Google account.{1}{2}', '{0}Googleアカウントを連携しました。{1}{2}'],
   ['구글 연결 끊기', 'Disconnect Google', 'Googleの連携を解除'],
   ['연결을 끊었어요', 'Disconnected', '連携を解除しました'],
+  ['이미 연결돼 있어요', 'Already connected', 'すでに連携しています'],
   ['로그인: {0}', 'Sign in: {0}', 'ログイン: {0}'],
   ['결제·금융', 'Payments & finance', '決済・金融'],
   ['{0} 메일은 보낸이와 제목으로 가려요', '{0} mail is filtered by sender and subject', '{0}のメールは差出人と件名で判別します'],

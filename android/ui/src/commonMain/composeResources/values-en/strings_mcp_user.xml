@@ -10,12 +10,16 @@
     <string name="mcp_user_code">Sign-in code</string>
     <string name="mcp_user_open_login">Open sign-in</string>
     <string name="mcp_user_tools">Tools to use without asking: %1$d</string>
-    <string name="mcp_user_tools_note">The server only says these read, and it receives what you ask</string>
+    <string name="mcp_user_tools_note">“Read-only” is only what this server says and hasn’t been checked. What you search for is sent to this server.</string>
     <string name="mcp_user_allow">Allow</string>
     <string name="mcp_user_ask">Ask every time</string>
     <string name="mcp_user_allow_again">Allow again</string>
     <string name="mcp_user_skipped">Unusable tools left out: %1$d</string>
-    <string name="mcp_user_search">Find a service</string>
+    <string name="mcp_user_search">Service name or MCP server address</string>
     <string name="mcp_user_add">Add %1$s</string>
     <string name="mcp_user_say">I want to connect %1$s</string>
+    <string name="mcp_user_add_address">Connect the MCP server at this address</string>
+    <string name="mcp_user_tool_read">Read (per the server)</string>
+    <string name="mcp_user_tool_list">Show tools (%1$d)</string>
+    <string name="mcp_user_tool_list_close">Hide tools</string>
 </resources>

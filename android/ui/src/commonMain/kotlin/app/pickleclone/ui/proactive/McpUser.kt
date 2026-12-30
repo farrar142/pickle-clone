@@ -47,6 +47,7 @@ import app.pickleclone.vault.KeyState
 import app.pickleclone.vault.Vault
 import app.pickleclone.vault.VaultError
 import app.pickleclone.vault.VaultResult
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
@@ -80,15 +81,22 @@ internal class McpAttempt(private val vault: Vault) {
     }
 
     /** 암호화 키를 확인하고 접근을 갱신한다(명세 06 의 연결과 같다). */
-    suspend fun ready(): Boolean {
+    suspend fun ready(mayAsk: Boolean = true): Boolean {
         val status = vault.status()
-        if (status is VaultResult.Ok && status.value.key != KeyState.Ready) {
-            vault.openSetup(forConnect = true)
+        val failure = if (status is VaultResult.Ok && status.value.key != KeyState.Ready) {
+            VaultError.NoKey
+        } else {
+            (status as? VaultResult.Failed)?.error ?: vault.keepAccess() ?: return true
+        }
+        if (failure != VaultError.NoKey) {
+            error = Res.string.mcp_failed
             return false
         }
-        val failure = (status as? VaultResult.Failed)?.error ?: vault.keepAccess() ?: return true
-        if (failure == VaultError.NoKey) vault.openSetup(forConnect = true) else error = Res.string.mcp_failed
-        return false
+        if (!mayAsk) return false
+        // 키를 만들고 돌아오면 누르던 연결을 이어 간다. 만들지 않고 닫았으면 그만둔다.
+        vault.openSetup(forConnect = true)
+        vault.setupOpen.first { !it }
+        return ready(mayAsk = false)
     }
 
     suspend fun turnOn() {
@@ -174,17 +182,29 @@ internal fun McpUserSteps(
     }
 }
 
+/** 도구 한 줄. [kind] 가 있으면 읽기인지 매번 묻는지 보인다. */
+internal class McpToolLine(val title: String, val description: String, val kind: StringResource? = null)
+
+/** 허락 카드와 「연결된 앱」이 함께 쓰는 도구 목록. */
+@Composable
+internal fun McpToolList(lines: List<McpToolLine>) {
+    Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(PickleTheme.spacing.sm)) {
+        for (line in lines) {
+            Column {
+                Text(line.title, style = MaterialTheme.typography.bodyMedium)
+                line.kind?.let { Text(stringResource(it), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                if (line.description.isNotEmpty()) Text(line.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    }
+}
+
 /** 「묻지 않고 쓸 도구」: 개수·이름·설명 전체를 보이고 허락을 받는다. */
 @Composable
 internal fun McpAllow(tools: List<McpReadTool>, busy: Boolean, onAllow: () -> Unit, onAsk: () -> Unit) {
     Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(PickleTheme.spacing.sm)) {
         Text(stringResource(Res.string.mcp_user_tools, tools.size), style = MaterialTheme.typography.titleSmall)
-        for (tool in tools) {
-            Column {
-                Text(tool.title, style = MaterialTheme.typography.bodyMedium)
-                if (tool.description.isNotEmpty()) Text(tool.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        }
+        McpToolList(tools.map { McpToolLine(it.title, it.description) })
         Text(stringResource(Res.string.mcp_user_tools_note), style = MaterialTheme.typography.bodySmall)
         PickleButton(stringResource(Res.string.mcp_user_allow), onAllow, Modifier.fillMaxWidth(), enabled = !busy)
         PickleButton(stringResource(Res.string.mcp_user_ask), onAsk, Modifier.fillMaxWidth(), ButtonKind.Text, !busy)

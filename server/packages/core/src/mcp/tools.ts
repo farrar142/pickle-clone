@@ -1,7 +1,7 @@
 import { jsonSchema, tool, type ToolSet } from 'ai';
 import { lt, eq, sql, and } from 'drizzle-orm';
 import type { AgentCall } from '@pickle/agent';
-import { mcpConnections, mcpDeviceFlows, mcpFlows, mcpUserServers } from '@pickle/db';
+import { mcpConnections, mcpDeviceFlows, mcpFlows, mcpUserServers, vaultKeys } from '@pickle/db';
 import type { ConnectJob } from '@pickle/queues';
 import type { VaultRecord } from '@pickle/vault';
 import type { ChatToolContext, ChatToolResult, FeatureDeps, ToolConfirm, WorkerFeature } from '../base/feature.js';
@@ -26,8 +26,8 @@ const addTool = tool({
 
 const REFUSALS: Record<AddressRefusal, string> = {
   invalid: '주소의 모양이 아니다. 카드를 띄우지 않았다. MCP 주소를 적어 달라고 말한다.',
-  scheme: 'https 주소만 연결할 수 있다. 카드를 띄우지 않았다.',
-  userinfo: '아이디·비밀번호나 # 이 붙은 주소는 받지 않는다. 카드를 띄우지 않았다.',
+  scheme: 'https 주소만 연결할 수 있다. 카드를 띄우지 않았다. http 주소는 보내는 내용이 보호되지 않아 받지 않는다고 말하고 https 주소를 알려 달라고 한다.',
+  userinfo: '아이디·비밀번호나 # 이 붙은 주소는 받지 않는다. 카드를 띄우지 않았다. 그 부분을 뺀 주소를 적어 달라고 말한다.',
   secret: '주소에 토큰·키를 담을 수 없다. 카드를 띄우지 않았다. 토큰 없는 주소를 적어 달라고 하고, 토큰은 연결할 때 뜨는 입력 칸에 넣는다고 말한다.',
   not_said: '이번에 사용자가 말한 주소가 아니다. 카드를 띄우지 않았다. MCP 주소를 직접 적어 달라고 말한다.',
 };
@@ -52,7 +52,9 @@ export function createMcpFeature(settings: McpSettings): WorkerFeature {
     const same = rows.find((r) => r.url === found.url.href);
     const taken = [...settings.servers.map((s) => s.name), ...BUILT_IN];
     const picked = same?.name ?? userServerName(ctx.userText, typeof name === 'string' ? name : undefined, found.url.host, taken);
-    const made = await offerMcpCard(deps, { userId: ctx.userId, url: found.url.href, name: picked, host: found.url.host });
+    const connected = !!same && (await isHealthy(deps, ctx.userId, same.id));
+    const made = await offerMcpCard(deps, { userId: ctx.userId, url: found.url.href, name: picked, host: found.url.host, connected });
+    if (connected && made) return { ok: true, endsTurn: true, text: '이미 연결돼 있는 주소다. 새로 연결하지 않았다. 이미 연결돼 있다고 말하고, 다시 연결하려면 카드의 「다시 연결」을 눌러 달라고 말한다.' };
     return { ok: true, endsTurn: made, text: made ? '연결 카드를 띄웠다. 아직 연결하지 않았다. 「연결」을 눌러 달라고 말한다.' : '같은 주소의 연결 카드가 이미 있다. 위 카드에서 「연결」을 눌러 달라고 말한다.' };
   }
 
@@ -151,6 +153,13 @@ export function createMcpFeature(settings: McpSettings): WorkerFeature {
       };
     },
   };
+}
+
+/** 연결이 살아 있다: 끊기거나 만료되지 않았고, 지금 암호화 키로 토큰을 열 수 있다. */
+async function isHealthy(deps: FeatureDeps, userId: string, serverId: string): Promise<boolean> {
+  const [row] = await deps.db.select().from(mcpConnections).where(and(eq(mcpConnections.userId, userId), eq(mcpConnections.serverId, serverId)));
+  const [key] = await deps.db.select({ keyId: vaultKeys.keyId }).from(vaultKeys).where(eq(vaultKeys.userId, userId)).limit(1);
+  return row?.status === 'connected' && (row.keyRecord as VaultRecord | null)?.key_id === key?.keyId;
 }
 
 /** 연결한 서버의 도구와 프롬프트에 실을 줄. 설명은 도구 정의에만 싣고 안내문에는 서버 이름과 상태만 싣는다. */

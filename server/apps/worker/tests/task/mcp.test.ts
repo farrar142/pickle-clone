@@ -166,6 +166,7 @@ describe('작업의 MCP 도구', () => {
     expect((await requestsOf(cut.taskId))[0]).toMatchObject({ status: 'answered', answeredBy: 'expired' });
     await resumeTask(taskDeps(), cut.taskId, cut.request.id);
     expect(added('끊김')).toHaveLength(0);
+    expect(scripted.seen.at(-1)!.json).toContain('연결이 끊겨서 하지 않았다');
     expect(await taskRow(cut.taskId)).toMatchObject({ status: 'succeeded' });
   });
 

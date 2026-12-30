@@ -93,8 +93,55 @@ class McpUserScreenTest {
         await("연결 추가")
         rule.waitUntil(5_000) { server.count("/v1/mcp/servers") >= 1 }
         rule.onNodeWithText("연결 추가").performClick()
-        rule.onNodeWithContentDescription("서비스 찾기").performTextInput("Linear")
+        rule.onNodeWithContentDescription("서비스 이름이나 MCP 서버 주소").performTextInput("Linear")
         rule.onNodeWithText("Linear 연결 추가").performScrollTo().performClick()
         assertEquals("Linear 연결하고 싶어", said)
+    }
+
+    @Test
+    fun 키를_만들고_돌아오면_누르던_연결을_이어_한다() {
+        server.on("POST", "/v1/mcp/user-servers", """{"kind":"token","serverId":"u-abcd1234"}""")
+        val bundle = parseBundle(java.io.File(System.getProperty("pickle.fixtures"), "bundles/mcp-add-card.bundle.json").readText())!!
+        val state = buildJsonObject {
+            put("actionId", "a1"); put("version", 0); put("name", "wiki.example.test"); put("url", "https://wiki.example.test/mcp"); put("host", "wiki.example.test")
+            put("serverId", null as String?); put("status", "open"); put("statusText", "이미 연결돼 있어요"); put("connected", true)
+        }.toValue()
+        rule.setContent {
+            PickleTheme {
+                CompositionLocalProvider(LocalProactive provides ProactiveUi(server = proactive)) {
+                    proactiveCardFor("mcp-add-card")!!(ProactiveCard(bundle, state, "2026-01-01T00:00:00.000Z", vault) { true })
+                }
+            }
+        }
+        // 이름과 호스트가 같으면 한 번만 보인다.
+        rule.onNodeWithText("wiki.example.test").assertExists()
+        rule.onNodeWithText("다시 연결").performClick()
+        rule.waitUntil(5_000) { vault.setupOpen.value }
+        assertEquals(0, server.count("/v1/mcp/user-servers"))
+        runBlocking { assertNull(vault.createKey()) }
+        vault.closeSetup()
+        rule.waitUntil(5_000) { server.count("/v1/mcp/user-servers") >= 1 }
+        assertEquals(1, server.count("/v1/mcp/user-servers"))
+    }
+
+    @Test
+    fun 주소를_치면_주소의_서버를_연결하자고_채팅에_말한다() {
+        server.on("GET", "/v1/connections", """{"available":["google"],"connections":[]}""")
+        server.on("GET", "/v1/features", """{"mcpUserServers":true}""")
+        server.on("GET", "/v1/mcp/servers", """{"servers":[]}""")
+        var said: String? = null
+        rule.setContent {
+            PickleTheme {
+                CompositionLocalProvider(LocalProactive provides ProactiveUi(server = proactive), LocalSayInChat provides { said = it }) {
+                    ConnectSection(vault) {}
+                }
+            }
+        }
+        await("연결 추가")
+        rule.waitUntil(5_000) { server.count("/v1/mcp/servers") >= 1 }
+        rule.onNodeWithText("연결 추가").performClick()
+        rule.onNodeWithContentDescription("서비스 이름이나 MCP 서버 주소").performTextInput("mcp.example.com/mcp")
+        rule.onNodeWithText("이 주소의 MCP 서버 연결").performScrollTo().performClick()
+        assertEquals("mcp.example.com/mcp 연결하고 싶어", said)
     }
 }
