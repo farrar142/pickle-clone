@@ -115,4 +115,40 @@ describe('open_screen', () => {
     expect(missed.rows).toEqual([]);
     expect(missed.texts).toEqual(['단추를 올리지 못했어요. 부탁을 다시 말해 주세요.']);
   });
+
+  it('앞에도 이번에도 없는 단추를 누르라고 하면 open_screen 만 주고 다시 시킨다. 올린 단추는 이력에 남아 다시 가리킬 수 있다', async () => {
+    const userId = await newSettingUser(e);
+    await e.t.db.update(users).set({ onboardingStep: 'done' }).where(eq(users.id, userId));
+    let step = 0;
+    const llm = new MockLanguageModelV4({
+      doGenerate: async () => {
+        step += 1;
+        if (step === 2) return toolReply([{ id: 's1', name: 'open_screen', input: { target: 'archive' } }]);
+        return textReply('아래 단추로 보관함을 열어 주세요.');
+      },
+    });
+    const say = async (text: string) => {
+      const { message } = await postMessage(e.t.db, e.redis, { userId, role: 'user', kind: 'text', body: { text } });
+      await createTurnRunner({ model: () => llm })({ db: e.t.db, redis: e.redis }, userId, message.id);
+    };
+    await say('보낸 사진 보고 싶어');
+    expect(llm.doGenerateCalls[1]!.tools!.map((t) => t.name)).toEqual(['open_screen']);
+    expect(llm.doGenerateCalls[2]!.tools!.length).toBeGreaterThan(1);
+    expect(await e.t.db.select().from(cards).where(eq(cards.userId, userId))).toHaveLength(1);
+    await say('어디 있다고?');
+    expect(step).toBe(4);
+    expect(JSON.stringify(llm.doGenerateCalls[3]!.prompt)).toContain('도구를 불러 「보관함 열기」 단추를 올렸다');
+  });
+
+  it('화면을 열까 되묻기만 하면 한 번 다시 시킨다', async () => {
+    const userId = await newSettingUser(e);
+    await e.t.db.update(users).set({ onboardingStep: 'done' }).where(eq(users.id, userId));
+    let step = 0;
+    const llm = new MockLanguageModelV4({
+      doGenerate: async () => ((step += 1) === 2 ? toolReply([{ id: 's1', name: 'open_screen', input: { target: 'archive' } }]) : textReply(step === 1 ? '보관함 화면을 열어 드릴까요?' : '여기서 볼 수 있어요.')),
+    });
+    const { message } = await postMessage(e.t.db, e.redis, { userId, role: 'user', kind: 'text', body: { text: '보관함 보여 줘' } });
+    await createTurnRunner({ model: () => llm })({ db: e.t.db, redis: e.redis }, userId, message.id);
+    expect(await e.t.db.select().from(cards).where(eq(cards.userId, userId))).toHaveLength(1);
+  });
 });

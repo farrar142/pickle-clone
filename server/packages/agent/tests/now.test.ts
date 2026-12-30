@@ -1,7 +1,7 @@
 import { MockLanguageModelV4 } from 'ai/test';
 import { internalMarkGate, noResultAnswer, onlyNowSentence, withoutInternalMarks } from '../src/internalMarks.js';
 import { scheduleToolSet } from '../src/schedule.js';
-import { claimsButton, claimsCard, claimsChange } from '../src/cardClaim.js';
+import { claimsButton, claimsCard, claimsChange, offersRelay, offersScreen, pointsAtButton } from '../src/cardClaim.js';
 import { describe, expect, it } from 'vitest';
 import { buildSystemPrompt, NOW_GUIDE, nowLine, runAgentStep, type ModelRouter } from '../src/index.js';
 
@@ -114,6 +114,60 @@ describe('단추를 올렸다는 말', () => {
   it('지난 일로 말한 것만 잡는다', () => {
     for (const text of ['단추를 올렸어요.', '「주소록」 버튼을 띄워 드렸어요', 'I’ve added a button for you.', 'ボタンを表示しました。']) expect(claimsButton(text), text).toBe(true);
     for (const text of ['단추를 눌러 주세요', '단추를 올릴게요', '앞에 올린 단추예요', 'Tap the button above', 'ボタンを押してください']) expect(claimsButton(text), text).toBe(false);
+  });
+});
+
+describe('채팅의 단추 말', () => {
+  const only = (fn: (text: string) => boolean, yes: string[], no: string[]) => {
+    for (const text of yes) expect(fn(text), text).toBe(true);
+    for (const text of no) expect(fn(text), text).toBe(false);
+  };
+
+  it('따옴표로 감싼 이름의 단추를 올렸다는 말', () => {
+    only(
+      claimsButton,
+      ['I\'ve put a "Open phone" button in the chat for you. Tap it to go to the phone verification screen', 'I can\'t turn off "find by phone number" from the chat, so I\'ve put a "Open phone" button in the chat for you.', 'I put an “Open contacts” button in the chat.'],
+      ['I made the change to the save button.', 'I put your note next to the other button.'],
+    );
+  });
+
+  it('채팅의 단추를 누르라는 말', () => {
+    only(
+      pointsAtButton,
+      [
+        'Tap the "Open contacts" button if you want to see the full list.',
+        'Use the button below to add them.',
+        '아래 단추로 연락처 추가 화면을 열어 주세요',
+        '「전화번호 열기」 버튼을 눌러 주세요.',
+        '下のボタンから電話番号の画面を開いてください。',
+        '「アドレス帳を開く」ボタンを押してください。',
+      ],
+      [
+        '카드의 「걸기」 버튼을 눌러 주세요.',
+        '아래 카드의 버튼을 눌러 주세요.',
+        '설정 화면 아래 버튼을 누르면 돼요.',
+        '전화번호 화면에서 「인증하기」 버튼을 누르세요.',
+        '오른쪽 위의 「초대」 단추로 초대 링크를 만들 수 있어요.',
+        '단추를 올릴 수 없어요.',
+        'On the phone screen, tap the button below your number.',
+        'Press the Call button on the card.',
+        'Tap “Verify” on that screen.',
+        '画面の下のボタンを押してください。',
+        'カードの下のボタンを押してください。',
+      ],
+    );
+  });
+
+  it('화면을 열까 되묻는 말', () => {
+    only(
+      offersScreen,
+      ['이미 이 말씀에 답해 드렸어요. 화면을 다시 열어 드릴까요?', '電話番号の画面を開きましょうか？', 'Would you like me to open the phone screen again?'],
+      ['화면을 열어 두었어요.', '파일을 열어 드릴까요?', 'どの連絡先の画面ですか？', 'Should I open the file?'],
+    );
+  });
+
+  it('전할까 되묻는 말', () => {
+    only(offersRelay, ['金部長にお伝えしますか？', '민수님께 전해 드릴까요?', 'Should I tell Minsu?'], ['뭐라고 전해 드릴까요?', '何とお伝えしますか？', 'What should I tell them?', '전할게요.']);
   });
 });
 
