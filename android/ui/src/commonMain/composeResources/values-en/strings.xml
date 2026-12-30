@@ -1151,4 +1151,16 @@
     <string name="phone_identity_sms_unavailable">We can’t send text messages right now. Please try again in a moment.</string>
     <string name="phone_identity_verify_number">Verify number</string>
     <string name="phone_identity_verify_first">Verify your number to call</string>
+    <string name="contacts_find_by_number">Verify your number to find people who use Pickle</string>
+    <string name="contacts_verify">Verify</string>
+    <string name="contact_pickle_badge">Pickle</string>
+    <string name="phonebook_ask_other">There’s another account for %1$s’s number. Link it?</string>
+    <string name="phonebook_ask_again">Add %1$s back to your Pickle contacts?</string>
+    <string name="phonebook_link">Link</string>
+    <string name="phonebook_no">No</string>
+    <string name="contact_unlink">Not this person</string>
+    <string name="contact_unlink_title">Not this person?</string>
+    <string name="contact_unlink_message">Only the Pickle contact is removed; the number from your address book stays. It won’t be linked again.</string>
+    <string name="contact_delete_phonebook">The numbers from your address book are deleted too.</string>
+    <string name="phonebook_disconnect_message_linked">This deletes the people and nicknames loaded from this device and the Pickle contacts added automatically, and closes call confirmation cards that are waiting. Pickle contacts you changed or talked with, past conversations and call records stay. This can’t be undone.</string>
 </resources>

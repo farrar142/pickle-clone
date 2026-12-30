@@ -124,7 +124,7 @@ private fun GroupForm(talks: ContactTalks, group: ContactGroup?, contacts: List<
         PickleField(name, { name = it.take(GROUP_NAME_MAX) }, stringResource(Res.string.group_name), side)
         SectionTitle(stringResource(Res.string.group_members))
         for (c in contacts) {
-            CheckRow(c.alias, c.id in members) { on -> members = ArrayList(if (on) members + c.id else members - c.id) }
+            CheckRow(c.shownName, c.id in members) { on -> members = ArrayList(if (on) members + c.id else members - c.id) }
         }
         error?.let { ErrorBox(it, side) }
         PickleButton(

@@ -1,5 +1,9 @@
 package app.pickleclone.ui.peer
 
+import app.pickleclone.ui.call.VerifyHint
+import app.pickleclone.ui.call.rememberPhoneIdentity
+import app.pickleclone.ui.proactive.LocalProactive
+import app.pickleclone.ui.resources.phonebook_disconnect_message_linked
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -146,7 +150,10 @@ internal fun PhonebookPage(ui: PhonebookUi, book: Loader<Phonebook>) {
         val ask = ui.platform.rememberAsk(answered)
         val start = { if (ui.platform.access() == PhonebookAccess.None) ask() else answered() }
         val connected = value.thisDevice != null
+        // 번호 인증을 켠 서버는 끊을 때 자동으로 추가한 연락처도 지운다(명세 17 §6).
+        val identity = rememberPhoneIdentity(LocalProactive.current.server) == true
         Body {
+            VerifyHint()
             if (!connected) {
                 ListRow(stringResource(Res.string.phonebook_read_label), detail = stringResource(Res.string.phonebook_read))
                 ListRow(stringResource(Res.string.phonebook_store_label), detail = stringResource(Res.string.phonebook_store))
@@ -186,7 +193,7 @@ internal fun PhonebookPage(ui: PhonebookUi, book: Loader<Phonebook>) {
         removing?.let { device ->
             PickleConfirmDialog(
                 title = stringResource(Res.string.phonebook_disconnect_title),
-                message = stringResource(Res.string.phonebook_disconnect_message),
+                message = stringResource(if (identity) Res.string.phonebook_disconnect_message_linked else Res.string.phonebook_disconnect_message),
                 confirm = stringResource(Res.string.phonebook_disconnect),
                 dismiss = stringResource(Res.string.cancel),
                 danger = true,
@@ -215,7 +222,7 @@ internal fun PhonebookRow(entry: PhonebookEntry, onClick: () -> Unit) {
     ListRow(entry.alias ?: entry.name, detail = if (first != null && more > 0) stringResource(Res.string.phonebook_more, first, more) else first, onClick = onClick)
 }
 
-private fun label(number: PhonebookNumber): StringResource = when (number.label) {
+internal fun numberLabel(number: PhonebookNumber): StringResource = when (number.label) {
     "work" -> Res.string.phonebook_work
     "home" -> Res.string.phonebook_home
     else -> Res.string.phonebook_mobile
@@ -268,7 +275,7 @@ internal fun PhonebookPerson(ui: PhonebookUi, id: String, onEdit: (PhonebookEntr
         Body {
             SectionTitle(entry.name)
             entry.alias?.let { Text(stringResource(Res.string.phonebook_alias, it), side) }
-            entry.numbers.forEach { ListRow(it.number, detail = stringResource(label(it))) }
+            entry.numbers.forEach { ListRow(it.number, detail = stringResource(numberLabel(it))) }
             if (entry.manual) {
                 PickleButton(stringResource(Res.string.phonebook_edit), { onEdit(entry) }, side, ButtonKind.Outline)
             } else {

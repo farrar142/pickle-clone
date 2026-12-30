@@ -182,6 +182,7 @@ internal val MY_DISPLAY_PAGE = MyPage.Display.name
 internal val MY_REPORT_PAGE = MyPage.Report.name
 internal val MY_SHARING_PAGE = MyPage.Sharing.name
 internal val MY_PHONE_PAGE = MyPage.Phone.name
+internal val MY_PHONEBOOK_PAGE = MyPage.Phonebook.name
 
 internal fun feedbackUri(email: String): String = "mailto:$email"
 

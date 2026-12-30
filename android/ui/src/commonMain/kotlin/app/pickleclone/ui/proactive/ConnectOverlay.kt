@@ -1,5 +1,6 @@
 package app.pickleclone.ui.proactive
 
+import app.pickleclone.ui.call.PhoneVerifyHost
 import app.pickleclone.ui.NotYet
 import app.pickleclone.ui.resources.not_yet_ios
 import app.pickleclone.ui.LocalNotYet
@@ -72,7 +73,8 @@ fun ConnectOverlay(vault: Vault?) {
                     PhoneCalendarPage(onConnected = flow::close)
                 } else {
                     ScreenHeader(stringResource(Res.string.phonebook_title), onBack = flow::close)
-                    LocalContacts.current?.phonebook?.let { PhonebookPage(it, rememberPhonebook(it)) }
+                    // 「인증하기」가 이 화면 위에 열린다.
+                    PhoneVerifyHost { LocalContacts.current?.phonebook?.let { PhonebookPage(it, rememberPhonebook(it)) } }
                 }
             }
         }

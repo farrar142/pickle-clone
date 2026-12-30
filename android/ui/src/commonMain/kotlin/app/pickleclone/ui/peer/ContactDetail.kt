@@ -1,5 +1,11 @@
 package app.pickleclone.ui.peer
 
+import app.pickleclone.ui.resources.confirm
+import app.pickleclone.ui.resources.contact_delete_phonebook
+import app.pickleclone.ui.resources.contact_unlink
+import app.pickleclone.ui.resources.contact_unlink_message
+import app.pickleclone.ui.resources.contact_unlink_title
+import app.pickleclone.ui.resources.phonebook_numbers
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -111,7 +117,7 @@ val LocalAskPickle = staticCompositionLocalOf<AskPickle?> { null }
 internal fun ContactDetail(ui: ContactsUi, id: String, onErrand: ((String) -> Unit)?, onBack: () -> Unit, onRemoved: () -> Unit) {
     val loader = rememberLoad(id) { ui.service.contacts() }
     val contact = loader.value?.contacts?.firstOrNull { it.id == id }
-    PeerPage(contact?.alias.orEmpty(), onBack) {
+    PeerPage(contact?.shownName.orEmpty(), onBack) {
         LoadContent(loader, Res.string.contacts_failed) {
             if (contact == null) {
                 EmptyView(stringResource(Res.string.contact_gone))
@@ -130,6 +136,7 @@ private fun Detail(ui: ContactsUi, contact: Contact, others: List<String>, reloa
     var note by rememberSaveable(contact.id) { mutableStateOf(contact.note) }
     var removing by rememberSaveable { mutableStateOf<Removal?>(null) }
     var failed by remember { mutableStateOf(false) }
+    var unlinking by rememberSaveable { mutableStateOf(false) }
     val errands = rememberLoad<List<ErrandSummary>>(contact.id) { ui.service.errands(contact.id) }
     // 확정한 용건의 약속: 시각을 보이고, 삭제·차단 전에 취소할 것을 알린다.
     var appointments by remember { mutableStateOf(emptyMap<String, ErrandProposal>()) }
@@ -198,8 +205,12 @@ private fun Detail(ui: ContactsUi, contact: Contact, others: List<String>, reloa
     Column(Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(vertical = PickleTheme.spacing.md)) {
         if (failed) ErrorBox(stringResource(Res.string.error_save_failed), side)
         LocalAskPickle.current?.let { ask ->
-            val message = stringResource(Res.string.ask_contact_message, contact.alias)
+            val message = stringResource(Res.string.ask_contact_message, contact.shownName)
             PickleButton(stringResource(Res.string.ask_contact, ask.pickleName), { guard.tryLeave { ask.send(message) } }, side.fillMaxWidth(), ButtonKind.Outline)
+        }
+        contact.phonebook?.let { linked ->
+            SectionTitle(stringResource(Res.string.phonebook_numbers))
+            linked.numbers.forEach { ListRow(it.number, detail = stringResource(numberLabel(it))) }
         }
         Field(
             stringResource(Res.string.contact_alias),
@@ -232,6 +243,9 @@ private fun Detail(ui: ContactsUi, contact: Contact, others: List<String>, reloa
             }
             for (e in list) ErrandRow(e, appointments[e.id], onErrand?.let { open -> { open(e.id) } })
         }
+        if (contact.phonebook != null) {
+            PickleButton(stringResource(Res.string.contact_unlink), { unlinking = true }, side.fillMaxWidth(), ButtonKind.Text)
+        }
         Row(Modifier.fillMaxWidth().padding(PickleTheme.spacing.sm)) {
             for (kind in Removal.entries) {
                 PickleButton(stringResource(kind.label), { removing = kind }, Modifier.weight(1f), ButtonKind.TextDanger)
@@ -252,13 +266,29 @@ private fun Detail(ui: ContactsUi, contact: Contact, others: List<String>, reloa
             },
         )
     }
+    if (unlinking) {
+        PickleConfirmDialog(
+            title = stringResource(Res.string.contact_unlink_title),
+            message = stringResource(Res.string.contact_unlink_message),
+            confirm = stringResource(Res.string.confirm),
+            dismiss = stringResource(Res.string.cancel),
+            danger = true,
+            onDismiss = { unlinking = false },
+            onConfirm = {
+                unlinking = false
+                run({ ui.service.unlink(contact.id) }, onRemoved)
+            },
+        )
+    }
     removing?.let { kind ->
         val kept = errands.value.orEmpty().firstOrNull { appointments[it.id]?.cancellable == true }
-        val warning = stringResource(kind.warning, contact.alias)
+        val warning = stringResource(kind.warning, contact.shownName)
+        // 합친 줄을 지우면 주소록의 번호도 함께 지워진다(명세 17 §6).
+        val numbers = if (kind == Removal.Delete && contact.phonebook != null) stringResource(Res.string.contact_delete_phonebook) else null
         val keeps = kept?.let { stringResource(Res.string.contact_keeps_appointment, it.firstLine) }
         PickleConfirmDialog(
-            title = stringResource(kind.title, contact.alias),
-            message = listOfNotNull(warning, keeps).joinToString("\n\n"),
+            title = stringResource(kind.title, contact.shownName),
+            message = listOfNotNull(warning, numbers, keeps).joinToString("\n\n"),
             confirm = stringResource(kind.label),
             dismiss = stringResource(Res.string.cancel),
             danger = true,

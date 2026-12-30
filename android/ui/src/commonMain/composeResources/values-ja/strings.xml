@@ -1150,4 +1150,16 @@
     <string name="phone_identity_sms_unavailable">今はSMSを送れません。しばらくしてからもう一度お試しください。</string>
     <string name="phone_identity_verify_number">番号を認証する</string>
     <string name="phone_identity_verify_first">番号を認証するとかけられます</string>
+    <string name="contacts_find_by_number">番号を認証すると、Pickleを使っている人が見つかります</string>
+    <string name="contacts_verify">認証する</string>
+    <string name="contact_pickle_badge">Pickle</string>
+    <string name="phonebook_ask_other">%1$sさんの番号に別のアカウントがあります。つなぎますか?</string>
+    <string name="phonebook_ask_again">%1$sさんをPickleの連絡先にもう一度追加しますか?</string>
+    <string name="phonebook_link">つなぐ</string>
+    <string name="phonebook_no">いいえ</string>
+    <string name="contact_unlink">この人ではありません</string>
+    <string name="contact_unlink_title">この人ではありませんか?</string>
+    <string name="contact_unlink_message">Pickleの連絡先だけを削除し、アドレス帳の番号は残します。もうつなぎません。</string>
+    <string name="contact_delete_phonebook">アドレス帳から読み込んだ番号も一緒に削除します。</string>
+    <string name="phonebook_disconnect_message_linked">この端末から読み込んだ人とニックネーム、自動で追加したPickleの連絡先を削除し、発信を待っている確認カードを閉じます。設定を変えた、または会話したPickleの連絡先、過去の会話と通話記録は残ります。元に戻せません。</string>
 </resources>

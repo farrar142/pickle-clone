@@ -1,5 +1,21 @@
 package app.pickleclone.ui.peer
 
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.runtime.rememberCoroutineScope
+import app.pickleclone.designsystem.ButtonKind
+import app.pickleclone.designsystem.ErrorBox
+import app.pickleclone.designsystem.PickleButton
+import app.pickleclone.protocol.ApiResult
+import app.pickleclone.protocol.PhonebookAsk
+import app.pickleclone.ui.call.VerifyHint
+import kotlinx.coroutines.launch
+import app.pickleclone.ui.resources.contact_pickle_badge
+import app.pickleclone.ui.resources.error_save_failed
+import app.pickleclone.ui.resources.phonebook_ask_other
+import app.pickleclone.ui.resources.phonebook_ask_again
+import app.pickleclone.ui.resources.phonebook_link
+import app.pickleclone.ui.resources.phonebook_no
 import app.pickleclone.ui.AppScreen
 import app.pickleclone.ui.NotYet
 import app.pickleclone.ui.resources.not_yet_ios
@@ -190,7 +206,13 @@ private fun ContactList(
         if (groups != null) GroupBar(groups, group?.id, onSelect = { selected = it }, onEdit = { onGroup(it) }, onCreate = { onGroup(null) })
         LoadContent(loader, Res.string.contacts_failed) { list ->
             val add: @Composable () -> Unit = { AddButton(stringResource(Res.string.contacts_add), onAdd) }
+            // 주소록과 이어진 사람은 연락처 한 줄로만 보인다(명세 17 §7).
+            val linked = list.contacts.flatMap { it.phonebook?.entryIds.orEmpty() }.toSet()
+            val unlinked = numbers.filterNot { it.id in linked }
+            val people = if (linked.isEmpty()) list.contacts else list.contacts.sortedBy { it.shownName }
             LazyColumn(Modifier.fillMaxSize()) {
+                item { VerifyHint() }
+                items(list.asks, key = { "ask:${it.id}" }) { ask -> AskRow(ui, ask, loader.reload) }
                 if (onInbox != null) item {
                     ListRow(
                         stringResource(Res.string.peer_inbox),
@@ -202,7 +224,7 @@ private fun ContactList(
                         },
                     )
                 }
-                if (list.contacts.isEmpty() && numbers.isEmpty()) item {
+                if (list.contacts.isEmpty() && unlinked.isEmpty() && list.asks.isEmpty()) item {
                     Text(
                         stringResource(Res.string.contacts_empty),
                         Modifier.fillMaxWidth().padding(
@@ -214,20 +236,51 @@ private fun ContactList(
                         style = MaterialTheme.typography.bodyMedium,
                     )
                 }
-                val shown = if (group == null) list.contacts else list.contacts.filter { it.id in group.contactIds }
+                val shown = if (group == null) people else people.filter { it.id in group.contactIds }
                 items(shown, key = { it.id }) { c ->
                     ListRow(
-                        c.alias,
+                        c.shownName,
                         detail = stringResource(levelLabel(c.level)),
                         onClick = { onContact(c.id) },
-                        leading = { InitialAvatar(c.alias) },
-                        trailing = { Chevron() },
+                        leading = { InitialAvatar(c.shownName) },
+                        trailing = {
+                            if (c.phonebook != null) Text(stringResource(Res.string.contact_pickle_badge), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                            Chevron()
+                        },
                     )
                 }
                 item { add() }
-                if (numbers.isNotEmpty()) item { SectionTitle(stringResource(Res.string.phonebook_numbers)) }
-                items(numbers, key = { "number:${it.id}" }) { entry -> PhonebookRow(entry) { onNumber(entry.id) } }
+                if (unlinked.isNotEmpty()) item { SectionTitle(stringResource(Res.string.phonebook_numbers)) }
+                items(unlinked, key = { "number:${it.id}" }) { entry -> PhonebookRow(entry) { onNumber(entry.id) } }
             }
         }
+    }
+}
+
+/** 자동으로 잇지 않은 사람은 연락처 줄에서 묻는다(명세 17 §5). */
+@Composable
+private fun AskRow(ui: ContactsUi, ask: PhonebookAsk, reload: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    var busy by remember { mutableStateOf(false) }
+    var failed by remember { mutableStateOf(false) }
+    fun answer(accept: Boolean) {
+        busy = true
+        failed = false
+        scope.launch {
+            if (ui.service.answerAsk(ask.id, accept) is ApiResult.Ok) reload() else failed = true
+            busy = false
+        }
+    }
+    Column(
+        Modifier.fillMaxWidth().padding(horizontal = PickleTheme.spacing.screenHorizontal, vertical = PickleTheme.spacing.md),
+        verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.md),
+    ) {
+        val question = if (ask.kind == "other_account") Res.string.phonebook_ask_other else Res.string.phonebook_ask_again
+        Text(stringResource(question, ask.name), style = MaterialTheme.typography.bodyLarge)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(PickleTheme.spacing.md)) {
+            PickleButton(stringResource(Res.string.phonebook_link), { answer(true) }, kind = ButtonKind.Outline, enabled = !busy)
+            PickleButton(stringResource(Res.string.phonebook_no), { answer(false) }, kind = ButtonKind.Text, enabled = !busy)
+        }
+        if (failed) ErrorBox(stringResource(Res.string.error_save_failed))
     }
 }
