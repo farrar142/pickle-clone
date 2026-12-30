@@ -37,9 +37,9 @@ class PushNotifier(
     private val notices: List<(Context, Map<String, String>) -> Notice?> = listOf(::briefingNotice, ::scheduleNotice, ::connectionNotice, ::phoneNotice),
     /** 그 전화의 받는 화면·통화 화면이 지금 눈앞에 있다. */
     private val phoneOnScreen: (String) -> Boolean = { id -> AppForeground.resumed && (base.applicationContext as? PickleApp)?.calls?.phone?.onScreen(id) == true },
-    private val isForeground: () -> Boolean = { AppForeground.isForeground },
     /** 앱 잠금이 켜져 있으면 알림에 내용을 싣지 않는다. */
     private val hideContent: () -> Boolean = { (base.applicationContext as? PickleApp)?.lock?.enabled == true },
+    private val isForeground: () -> Boolean = { AppForeground.isForeground },
 ) : Notifier {
     /** 앱에서 고른 언어로 글을 읽는다. */
     private val context get() = base.inAppLanguage()
