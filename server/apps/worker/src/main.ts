@@ -37,6 +37,7 @@ import { deletionSettings, openLedger } from './account/settings.js';
 import { ConnectionClosed, openRefreshToken, revokeToken } from '@pickle/core/connect/google.js';
 import { McpClosed, releaseRecord } from '@pickle/core/mcp/connection.js';
 import { guardedFetch } from '@pickle/core/mcp/fetch.js';
+import { findUserServer, isUserServerId, userServerConfig } from '@pickle/core/mcp/userServers.js';
 import { mcpSettings } from '@pickle/core/mcp/tools.js';
 import type { VaultRecord } from '@pickle/vault';
 
@@ -184,10 +185,12 @@ const revoke = vault && connect.google
     }
   : undefined;
 const mcpFetch = guardedFetch(mcpSettings);
+const mcpUserFetch = guardedFetch(mcpSettings.user);
 const revokeMcp = vault
   ? async (row: Parameters<NonNullable<DeletionDeps['revokeMcp']>>[0]) => {
-      const server = mcpSettings.servers.find((s) => s.id === row.serverId);
-      await releaseRecord(vault, { userId: row.userId, record: row.keyRecord as VaultRecord, server, fetch: mcpFetch, revoke: true, context: '계정 삭제' }).catch((e: unknown) => {
+      const added = isUserServerId(row.serverId) ? await findUserServer(handle.db, row.userId, row.serverId) : null;
+      const server = added ? userServerConfig(added) : mcpSettings.servers.find((s) => s.id === row.serverId);
+      await releaseRecord(vault, { userId: row.userId, record: row.keyRecord as VaultRecord, server, fetch: added ? mcpUserFetch : mcpFetch, revoke: true, context: '계정 삭제' }).catch((e: unknown) => {
         throw e instanceof McpClosed && e.reason === 'locked' ? new RevokeLocked() : e;
       });
     }

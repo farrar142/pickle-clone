@@ -162,6 +162,16 @@ Testing 인 동안 사용자가 「액세스 차단됨」을 보면 그 구글 �
 | `PERSONAL_DATA_PROVIDERS` | 읽는 모델이 될 수 있는 공급자. 비우면 `local` |
 | `DEV_CLOCK_ALLOW` | `1` 이면 api 에 테스트용 시각 당기기를 연다. 스테이징은 기본 `1`, 운영에는 넣지 않는다 |
 
+## MCP 서버 직접 추가
+
+| 변수 | 값 |
+|---|---|
+| `MCP_USER_SERVERS` | 비우면 켠다. `0` 이면 추가·연결·도구를 끈다(더한 서버는 목록에 남고 끊을 수 있다) |
+| `MCP_USER_ALLOW_HOSTS` | 시험용. 운영 compose 는 빈 값으로 고정한다 |
+
+- 금고와 `CONNECTIONS_ENABLED` 가 켜져 있어야 한다. `MCP_SERVERS_FILE` 은 비어 있어도 된다.
+- 사용자가 더한 서버는 `https` 공개 주소만 받는다.
+
 ## 번호 연락처
 
 `.env`: `PHONEBOOK_KEY=$(openssl rand -hex 32)`. 비우면 번호 연락처를 끈다. 바꾸면 저장한 연락처를 읽지 못하므로 DB 와 함께 백업한다.

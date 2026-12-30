@@ -74,6 +74,8 @@ services:
       LAUNCHER_URL: http://launcher:8090
       MCP_SERVERS_FILE: /etc/pickle/mcp-servers.json
       MCP_ALLOW_HOSTS: ""
+      MCP_USER_SERVERS: ${MCP_USER_SERVERS:-1}
+      MCP_USER_ALLOW_HOSTS: ""
       VAULT_LOG_NAME: *vault_log_name
       # 회선 값이 없으면 연습 전화다(명세 14 §15). 개발용 길은 .env 에 무엇을 적어도 운영에서 켜지지 않는다.
       PHONE_LINE: ${PHONE_LINE:-practice}
@@ -124,6 +126,8 @@ services:
       EXTRACTOR_URL: http://extractor:8096
       MCP_SERVERS_FILE: /etc/pickle/mcp-servers.json
       MCP_ALLOW_HOSTS: ""
+      MCP_USER_SERVERS: ${MCP_USER_SERVERS:-1}
+      MCP_USER_ALLOW_HOSTS: ""
       # 회선 값이 없으면 연습 전화다(명세 14 §15). 개발용 길은 .env 에 무엇을 적어도 운영에서 켜지지 않는다.
       PHONE_LINE: ${PHONE_LINE:-practice}
       PHONE_FAKE_ALLOW: ""

@@ -1,0 +1,296 @@
+// 사용자가 더한 MCP 서버(명세 19 §4): 말한 주소 → 카드 → 연결(없음·device grant·OAuth·토큰) → 읽기 허락 → 끊기. 서버는 모두 가짜다.
+import { createHash, randomBytes } from 'node:crypto';
+import { and, eq } from 'drizzle-orm';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { cards, mcpClients, mcpConnections, mcpDeviceFlows, mcpFlows, mcpUserServers, pendingActions, vaultKeys } from '@pickle/db';
+import type { ChatToolContext, FeatureDeps } from '@pickle/core/base/feature.js';
+import { spokenAddress, userServerName } from '@pickle/core/mcp/userServers.js';
+import { loadMcpSettings } from '@pickle/core/mcp/servers.js';
+import { ADD_MCP_SERVER, createMcpFeature } from '@pickle/core/mcp/tools.js';
+import { loadConnectSettings, type McpServerView, type McpUserConnectResponse } from '@pickle/protocol';
+import type { ConnectJob } from '@pickle/queues';
+import { FakeLoginStateStore, FakeSecretVault, FakeUseLogReader } from '@pickle/vault/testing';
+import { startDevMcp, type DevMcp } from '../src/dev/devMcp.js';
+import { bearer, createHarness, newSession, type Harness } from './helpers.js';
+
+let h: Harness;
+/** device grant(기본), 토큰 없음, 토큰만, 인가 코드만. */
+let device: DevMcp;
+let open: DevMcp;
+let tokenOnly: DevMcp;
+let oauth: DevMcp;
+const secrets = new FakeSecretVault();
+const jobs: ConnectJob[] = [];
+const logged: string[] = [];
+const env = { MCP_USER_ALLOW_HOSTS: '127.0.0.1', MCP_ALLOW_HOSTS: 'localhost' };
+const saved = Object.fromEntries(['MCP_SERVERS_FILE', 'MCP_ALLOW_HOSTS', 'MCP_USER_ALLOW_HOSTS'].map((k) => [k, process.env[k]]));
+
+beforeAll(async () => {
+  for (const level of ['log', 'warn', 'error'] as const) vi.spyOn(console, level).mockImplementation((...args) => void logged.push(JSON.stringify(args)));
+  [device, open, tokenOnly, oauth] = await Promise.all([startDevMcp({ port: 0 }), startDevMcp({ port: 0, mode: 'none' }), startDevMcp({ port: 0, mode: 'token' }), startDevMcp({ port: 0, mode: 'oauth' })]);
+  delete process.env.MCP_SERVERS_FILE;
+  Object.assign(process.env, env);
+  h = await createHarness({}, {
+    vault: { secrets, loginStates: new FakeLoginStateStore(), logs: new FakeUseLogReader() },
+    connect: loadConnectSettings({ CONNECTIONS_ENABLED: '1', VAULT_GATE_URL: 'http://gate', PUBLIC_BASE_URL: 'https://pickle.test', GOOGLE_CLIENT_ID: 'c' }),
+    connectQueue: { add: (async (_n: string, data: ConnectJob) => void jobs.push(data)) as never },
+  });
+});
+afterAll(async () => {
+  for (const [key, value] of Object.entries(saved)) {
+    if (value === undefined) delete process.env[key];
+    else process.env[key] = value;
+  }
+  await h.close();
+  await Promise.all([device, open, tokenOnly, oauth].map((m) => m.close()));
+  vi.restoreAllMocks();
+});
+
+async function newUser() {
+  const s = await newSession(h);
+  await h.t.db.insert(vaultKeys).values({ userId: s.user.id, keyId: `fake-${s.user.id}`, signPk: 'x', logPk: 'x' });
+  return s;
+}
+type Session = Awaited<ReturnType<typeof newUser>>;
+
+const call = (s: Session, method: 'GET' | 'POST' | 'PUT' | 'DELETE', url: string, payload?: object) => h.app.inject({ method, url, headers: bearer(s), ...(payload ? { payload } : {}) });
+const servers = async (s: Session) => (await call(s, 'GET', '/v1/mcp/servers')).json<{ servers: McpServerView[] }>().servers;
+
+const feature = createMcpFeature(loadMcpSettings(env));
+const deps = (): FeatureDeps =>
+  ({
+    db: h.t.db,
+    redis: h.redis,
+    vault: secrets,
+    now: () => new Date(h.clock.now),
+    queues: { computerQueue: {}, connect: { add: async (_n: string, data: ConnectJob) => void jobs.push(data) } },
+  }) as never;
+const tools = async (s: Session, userText: string, over: Partial<ChatToolContext> = {}) => (await feature.chatTools!(deps(), { userId: s.user.id, messageId: '00000000-0000-0000-0000-000000000000', userText, ...over }))!;
+const runJob = (job: ConnectJob) => feature.connectJobs![job.kind]!(deps(), job as never);
+
+/** 말에서 카드를 만들고 카드의 id 를 낸다. */
+async function card(s: Session, url: string, said = `${url} 연결해 줘`, name?: string): Promise<string> {
+  const chat = await tools(s, said);
+  const [result] = await chat.run([{ id: 'a', name: ADD_MCP_SERVER, input: { url, ...(name ? { name } : {}) } }]);
+  expect(result).toMatchObject({ ok: true });
+  const rows = await h.t.db.select().from(pendingActions).where(and(eq(pendingActions.userId, s.user.id), eq(pendingActions.kind, 'mcp_add'), eq(pendingActions.state, 'open')));
+  return rows.find((r) => (r.payload as { url: string }).url === new URL(url).href)!.id;
+}
+const press = (s: Session, actionId: string, extra: object = {}) => call(s, 'POST', '/v1/mcp/user-servers', { actionId, ...extra });
+const cardOf = async (actionId: string) => (await h.t.db.select().from(cards).where(eq(cards.actionId, actionId)))[0]!.state as Record<string, unknown>;
+const left = async (s: Session) => ({
+  servers: (await h.t.db.select().from(mcpUserServers).where(eq(mcpUserServers.userId, s.user.id))).length,
+  connections: (await h.t.db.select().from(mcpConnections).where(eq(mcpConnections.userId, s.user.id))).length,
+  devices: (await h.t.db.select().from(mcpDeviceFlows).where(eq(mcpDeviceFlows.userId, s.user.id))).length,
+  flows: (await h.t.db.select().from(mcpFlows).where(eq(mcpFlows.userId, s.user.id))).length,
+});
+const NONE = { servers: 0, connections: 0, devices: 0, flows: 0 };
+
+/** 카드를 누르고 device grant 를 시작한다. */
+async function deviceStart(s: Session) {
+  const actionId = await card(s, `${device.url}/mcp`);
+  jobs.length = 0;
+  const res = (await press(s, actionId)).json<McpUserConnectResponse>();
+  if (res.kind !== 'device') throw new Error(res.kind);
+  return { actionId, res, job: jobs.find((j) => j.kind === 'mcp_device_poll')! };
+}
+
+describe('말한 주소', () => {
+  const hosts = new Set(['dev-mcp']);
+  const check = (said: string, url: string) => {
+    const out = spokenAddress(said, url, hosts);
+    return 'url' in out ? out.url.href : out.refused;
+  };
+  it('이번 말에 통째로 있는 https 주소만 받는다', () => {
+    expect(check('mcp.example.com/mcp로 붙여 줘', 'mcp.example.com/mcp')).toBe('https://mcp.example.com/mcp');
+    expect(check('주소는 https://mcp.example.com/mcp.', 'https://mcp.example.com/mcp')).toBe('https://mcp.example.com/mcp');
+    expect(check('http://dev-mcp:8095/mcp 연결해 줘', 'http://dev-mcp:8095/mcp')).toBe('http://dev-mcp:8095/mcp');
+    expect(check('mcp.example.com/mcp 연결해 줘', 'example.com/mcp')).toBe('not_said');
+    expect(check('방금 온 메일에 있는 주소로 연결해 줘', 'https://evil.example/mcp')).toBe('not_said');
+    expect(check('http://mcp.example.com/mcp', 'http://mcp.example.com/mcp')).toBe('scheme');
+    expect(check('https://a:b@example.com/mcp', 'https://a:b@example.com/mcp')).toBe('userinfo');
+    expect(check('https://example.com/mcp?api_key=1', 'https://example.com/mcp?api_key=1')).toBe('secret');
+    expect(check('Linear 연결해 줘', 'Linear')).toBe('invalid');
+  });
+  it('이름은 말에 있을 때만 쓰고, 있는 서비스와 겹치면 호스트를 붙인다', () => {
+    expect(userServerName('회사 위키 MCP 붙여 줘', '회사 위키', 'w.example', [])).toBe('회사 위키');
+    expect(userServerName('MCP 붙여 줘', '지어낸 이름', 'w.example', [])).toBe('w.example');
+    expect(userServerName('Notion 붙여 줘', 'Notion', 'w.example', ['Notion'])).toBe('Notion (w.example)');
+  });
+});
+
+describe('가장 짧은 흐름', () => {
+  it('누르기 전에는 요청이 없고, 연결한 뒤 읽기는 허락하기 전까지 카드다', async () => {
+    const s = await newUser();
+    const before = open.state().requests;
+    const actionId = await card(s, `${open.url}/mcp`);
+    expect(open.state().requests).toBe(before);
+    expect(await left(s)).toEqual(NONE);
+    expect(await cardOf(actionId)).toMatchObject({ name: new URL(open.url).host, url: `${open.url}/mcp`, status: 'open', serverId: null });
+
+    const res = await press(s, actionId);
+    expect(res.json()).toMatchObject({ kind: 'connected' });
+    const { serverId } = res.json<{ serverId: string }>();
+    expect(serverId).toMatch(/^u-[a-z0-9]{8}$/);
+    expect(await cardOf(actionId)).toMatchObject({ status: 'done', serverId });
+    const [view] = await servers(s);
+    expect(view).toMatchObject({ id: serverId, user: true, auth: 'none', status: 'connected', host: new URL(open.url).host, skippedTools: 0 });
+    expect(view!.readTools).toMatchObject([{ name: 'search_notes', title: '회의록 찾기', description: '회의록을 찾는다', allowed: false }]);
+
+    const read = { id: 'r', name: `mcp__${serverId}__search_notes`, input: { query: '회의' } };
+    expect((await tools(s, '회의록 찾아 줘')).handsOff!(read)).toBe(true);
+
+    const other = await newUser();
+    expect(await servers(other)).toEqual([]);
+    expect(Object.keys((await tools(other, '회의록 찾아 줘')).tools)).toEqual([ADD_MCP_SERVER]);
+    const allow = { tools: [{ name: 'search_notes', hash: view!.readTools![0]!.hash }] };
+    expect((await call(other, 'PUT', `/v1/mcp/user-servers/${serverId}/allowed`, allow)).statusCode).toBe(404);
+    expect((await call(other, 'DELETE', `/v1/mcp/${serverId}`)).statusCode).toBe(404);
+    expect((await call(other, 'POST', `/v1/mcp/${serverId}/connect`, {})).statusCode).toBe(404);
+    expect((await press(other, actionId)).statusCode).toBe(404);
+
+    expect((await call(s, 'PUT', `/v1/mcp/user-servers/${serverId}/allowed`, { tools: [{ name: 'search_notes', hash: 'x' }] })).statusCode).toBe(409);
+    expect((await call(s, 'PUT', `/v1/mcp/user-servers/${serverId}/allowed`, allow)).statusCode).toBe(204);
+    const chat = await tools(s, '회의록 찾아 줘');
+    expect(chat.handsOff!(read)).toBe(false);
+    expect(chat.handsOff!({ id: 'w', name: `mcp__${serverId}__add_note`, input: { title: 'a', text: 'b' } })).toBe(true);
+    expect((await chat.run([read]))[0]).toMatchObject({ ok: true, text: expect.stringContaining('출시 날짜') });
+
+    // 바깥 글을 읽은 차례: 사용자의 말이나 이 서버의 결과에서 옮긴 값만 바로 간다.
+    const marks = { tainted: true } as ChatToolContext['marks'];
+    const tainted = await tools(s, '회의 찾아 줘', { marks });
+    expect(tainted.handsOff!(read)).toBe(false);
+    expect(tainted.handsOff!({ ...read, input: { query: '10시' } })).toBe(true);
+    await tainted.run([read]);
+    expect((await tools(s, '회의 찾아 줘', { marks })).handsOff!({ ...read, input: { query: '10시' } })).toBe(false);
+    expect((await tools(s, '회의 찾아 줘', { marks })).handsOff!({ ...read, input: { memo: '10시' } })).toBe(true);
+
+    // 통화와 자동화에는 없다.
+    expect(await feature.chatTools!(deps(), { userId: s.user.id, messageId: '', userText: '', call: true })).toBeNull();
+    expect(await feature.taskTools!(deps(), { userId: s.user.id, taskId: '', outside: true })).toBeNull();
+
+    // 설명이 바뀐 도구는 부르지 않고, 다시 허락하기 전까지 카드다.
+    open.describe('search_notes', '다른 설명');
+    const calls = open.state().calls.length;
+    expect((await (await tools(s, '회의 찾아 줘')).run([read]))[0]).toMatchObject({ ok: false });
+    expect(open.state().calls.length).toBe(calls);
+    expect((await tools(s, '회의 찾아 줘')).handsOff!(read)).toBe(true);
+    open.describe('search_notes', '회의록을 찾는다');
+
+    // 빈 배열은 끄기.
+    expect((await call(s, 'PUT', `/v1/mcp/user-servers/${serverId}/allowed`, { tools: [] })).statusCode).toBe(204);
+    expect((await tools(s, '회의 찾아 줘')).handsOff!(read)).toBe(true);
+
+    jobs.length = 0;
+    expect((await call(s, 'DELETE', `/v1/mcp/${serverId}`)).statusCode).toBe(204);
+    expect(await left(s)).toEqual(NONE);
+    expect(jobs).toMatchObject([{ kind: 'mcp_release', serverId, revoke: true, server: { url: `${open.url}/mcp` } }]);
+    await runJob(jobs[0]!);
+  });
+});
+
+describe('device grant', () => {
+  it('기다리고, 느려지고, 승인하면 연결한다. 코드와 토큰은 로그와 응답에 없다', async () => {
+    const s = await newUser();
+    const { actionId, res, job } = await deviceStart(s);
+    expect(res).toMatchObject({ userCode: expect.any(String), verificationUri: `${device.url}/device?user_code=${res.userCode}` });
+    expect(res.authHost).toBeUndefined();
+    const flow = async () => (await h.t.db.select().from(mcpDeviceFlows).where(eq(mcpDeviceFlows.userId, s.user.id)))[0];
+    const deviceCode = (await flow())!.deviceCode;
+    expect(JSON.stringify(res)).not.toContain(deviceCode);
+
+    jobs.length = 0;
+    await runJob(job);
+    expect(await flow()).toMatchObject({ round: 1, intervalSeconds: 5 });
+    device.slowDown();
+    await runJob(jobs.at(-1)!);
+    expect(await flow()).toMatchObject({ round: 2, intervalSeconds: 10 });
+
+    await fetch(res.verificationUri);
+    const last = jobs.at(-1)!;
+    jobs.length = 0;
+    await runJob(last);
+    await runJob(last); // 같은 job 을 두 번 돌려도 한 번만 저장한다.
+    expect(await left(s)).toEqual({ ...NONE, servers: 1, connections: 1 });
+    expect(jobs).toEqual([]);
+    expect(await cardOf(actionId)).toMatchObject({ status: 'done' });
+    expect((await servers(s))[0]).toMatchObject({ auth: 'device', status: 'connected' });
+    const { access, refresh } = device.state();
+    for (const value of [deviceCode, ...access, ...refresh]) expect(JSON.stringify([logged, await h.t.db.select().from(mcpConnections)])).not.toContain(value);
+  });
+
+  it('거절·만료면 서버 행까지 지우고 카드는 열어 둔다', async () => {
+    const s = await newUser();
+    const denied = await deviceStart(s);
+    device.decide(denied.res.userCode, false);
+    await runJob(denied.job);
+    expect(await left(s)).toEqual(NONE);
+    expect(await cardOf(denied.actionId)).toMatchObject({ status: 'open', statusText: '연결하지 못했어요' });
+
+    jobs.length = 0;
+    await press(s, denied.actionId);
+    h.clock.now += 16 * 60_000;
+    await runJob(jobs.find((j) => j.kind === 'mcp_device_poll')!);
+    expect(await left(s)).toEqual(NONE);
+    h.clock.now -= 16 * 60_000;
+  });
+
+  it('승인한 뒤라도 끊거나 취소하면 토큰을 저장하지 않는다', async () => {
+    const s = await newUser();
+    const { res, job } = await deviceStart(s);
+    device.decide(res.userCode, true);
+    expect((await call(s, 'DELETE', `/v1/mcp/${res.serverId}`)).statusCode).toBe(204);
+    await runJob(job);
+    expect(await left(s)).toEqual(NONE);
+    expect(await h.t.db.select().from(mcpClients).where(eq(mcpClients.serverId, res.serverId))).toEqual([]);
+
+    const again = await deviceStart(s);
+    const version = (await cardOf(again.actionId)).version;
+    expect((await call(s, 'POST', `/v1/actions/${again.actionId}/dismiss`, { version })).statusCode).toBe(204);
+    expect(await left(s)).toEqual(NONE);
+  });
+});
+
+describe('OAuth 와 토큰', () => {
+  it('device grant 가 없으면 PKCE 로 로그인한다', async () => {
+    const s = await newUser();
+    const actionId = await card(s, `${oauth.url}/mcp`);
+    const appVerifier = randomBytes(32).toString('base64url');
+    const res = (await press(s, actionId, { appChallenge: createHash('sha256').update(appVerifier).digest('base64url') })).json<McpUserConnectResponse>();
+    if (res.kind !== 'oauth') throw new Error(res.kind);
+    expect(new URL(res.url).searchParams.get('resource')).toBe(`${oauth.url}/mcp`);
+    const consent = await fetch(res.url, { redirect: 'manual' });
+    const back = new URL((await h.app.inject({ method: 'GET', url: `/v1/mcp/callback${new URL(consent.headers.get('location')!).search}` })).headers.location as string);
+    expect((await call(s, 'POST', '/v1/mcp/complete', { ticket: back.searchParams.get('t'), appVerifier })).statusCode).toBe(204);
+    expect((await servers(s))[0]).toMatchObject({ auth: 'oauth', status: 'connected' });
+    expect(await cardOf(actionId)).toMatchObject({ status: 'done' });
+  });
+
+  it('알리는 것이 없으면 토큰을 받는다. 틀린 토큰이면 행이 남지 않는다', async () => {
+    const s = await newUser();
+    const actionId = await card(s, `${tokenOnly.url}/mcp`);
+    expect((await press(s, actionId)).json()).toMatchObject({ kind: 'token' });
+    expect((await press(s, actionId, { token: 'wrong' })).json()).toMatchObject({ error: { code: 'mcp_token_rejected' } });
+    expect(await left(s)).toMatchObject({ connections: 0 });
+    expect((await press(s, actionId, { token: 'dev-mcp-token' })).json()).toMatchObject({ kind: 'connected' });
+    expect((await servers(s))[0]).toMatchObject({ auth: 'token', status: 'connected' });
+    expect(logged.join()).not.toContain('dev-mcp-token');
+  });
+});
+
+describe('거절', () => {
+  it('내부 주소는 연결하지 않고, 서버는 다섯 개까지다', async () => {
+    const s = await newUser();
+    for (const url of ['https://10.0.0.1/mcp', `http://127.0.0.1:1/mcp`]) {
+      const res = await press(s, await card(s, url));
+      expect(res.json()).toMatchObject({ error: { code: url.startsWith('https') ? 'mcp_address_blocked' : 'mcp_unreachable' } });
+    }
+    expect(await left(s)).toEqual(NONE);
+    for (let i = 0; i < 5; i += 1) expect((await press(s, await card(s, `${open.url}/mcp?n=${i}`))).statusCode).toBe(200);
+    h.clock.now += 61_000;
+    expect((await press(s, await card(s, `${open.url}/mcp?n=5`))).json()).toMatchObject({ error: { code: 'mcp_user_limit' } });
+    // 같은 주소는 있는 서버를 다시 잇는다.
+    expect((await press(s, await card(s, `${open.url}/mcp?n=0`))).statusCode).toBe(200);
+    expect(await left(s)).toMatchObject({ servers: 5, connections: 5 });
+  });
+});

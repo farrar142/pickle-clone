@@ -13,6 +13,8 @@ export interface DevMcpOptions {
   /** 브라우저(폰)가 여는 주소. 없으면 [url]. */
   publicUrl?: string;
   expiresIn?: number;
+  /** 인증 방식. 없으면 device grant 와 인가 코드를 모두 알린다. `oauth` 는 인가 코드만, `token` 은 알리는 것 없이 토큰만, `none` 은 토큰 없이 받는다. */
+  mode?: 'oauth' | 'token' | 'none';
 }
 
 export interface DevMcpState {
@@ -22,6 +24,8 @@ export interface DevMcpState {
   revoked: number;
   refreshed: number;
   calls: Array<{ tool: string; args: unknown }>;
+  /** 받은 HTTP 요청의 수. */
+  requests: number;
 }
 
 export interface DevMcp {
@@ -31,6 +35,10 @@ export interface DevMcp {
   forget(): void;
   /** 도구의 설명을 바꾼다(정의가 달라진 서버의 시험). */
   describe(name: string, description: string): void;
+  /** 기다리는 device grant 를 승인하거나 거절한다. */
+  decide(userCode: string, allow: boolean): void;
+  /** 다음 token 물음에 `slow_down` 을 한 번 낸다. */
+  slowDown(): void;
   close(): Promise<void>;
 }
 
@@ -61,6 +69,12 @@ export async function startDevMcp(options: DevMcpOptions): Promise<DevMcp> {
   const refresh = new Set<string>();
   const notes = [{ title: '회의록', text: '10시 회의: 출시 날짜를 정했다.' }];
   const calls: DevMcpState['calls'] = [];
+  const devices = new Map<string, { userCode: string; clientId: string; allow?: boolean }>();
+  let requests = 0;
+  let slow = false;
+  const decide = (userCode: string, allow: boolean) => {
+    for (const d of devices.values()) if (d.userCode === userCode) d.allow = allow;
+  };
   let revoked = 0;
   let refreshed = 0;
   let url = '';
@@ -92,6 +106,8 @@ export async function startDevMcp(options: DevMcpOptions): Promise<DevMcp> {
   const handle = async (req: IncomingMessage, res: ServerResponse) => {
     const at = new URL(req.url ?? '/', 'http://dev-mcp');
     const route = `${req.method} ${at.pathname}`;
+    if (at.pathname !== '/__state') requests += 1;
+    if ((options.mode === 'token' || options.mode === 'none') && at.pathname.startsWith('/.well-known/')) return json(res, 404, { error: 'not_found' });
     if (route === 'GET /.well-known/oauth-protected-resource/mcp') return json(res, 200, { resource: `${url}/mcp`, authorization_servers: [url] });
     if (route === 'GET /.well-known/oauth-authorization-server') {
       return json(res, 200, {
@@ -100,6 +116,7 @@ export async function startDevMcp(options: DevMcpOptions): Promise<DevMcp> {
         token_endpoint: `${url}/token`,
         registration_endpoint: `${url}/register`,
         revocation_endpoint: `${url}/revoke`,
+        ...(options.mode === 'oauth' ? {} : { device_authorization_endpoint: `${url}/device_authorization` }),
         response_types_supported: ['code'],
         code_challenge_methods_supported: ['S256'],
         token_endpoint_auth_methods_supported: ['none'],
@@ -127,8 +144,32 @@ export async function startDevMcp(options: DevMcpOptions): Promise<DevMcp> {
       back.searchParams.set('iss', url);
       return res.writeHead(302, { location: back.toString() }).end();
     }
+    if (route === 'POST /device_authorization') {
+      const form = new URLSearchParams(await read(req));
+      const deviceCode = token();
+      const userCode = randomBytes(4).toString('hex').toUpperCase();
+      devices.set(deviceCode, { userCode, clientId: form.get('client_id') ?? '' });
+      const page = `${options.publicUrl || url}/device`;
+      return json(res, 200, { device_code: deviceCode, user_code: userCode, verification_uri: page, verification_uri_complete: `${page}?user_code=${userCode}`, expires_in: 600, interval: 5 });
+    }
+    if (route === 'GET /device') {
+      decide(at.searchParams.get('user_code') ?? '', true);
+      return res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8' }).end('승인했다');
+    }
     if (route === 'POST /token') {
       const form = new URLSearchParams(await read(req));
+      if (form.get('grant_type') === 'urn:ietf:params:oauth:grant-type:device_code') {
+        const code = form.get('device_code') ?? '';
+        const device = devices.get(code);
+        if (!device || device.clientId !== form.get('client_id')) return json(res, 400, { error: 'invalid_grant' });
+        if (slow) {
+          slow = false;
+          return json(res, 400, { error: 'slow_down' });
+        }
+        if (device.allow === undefined) return json(res, 400, { error: 'authorization_pending' });
+        devices.delete(code);
+        return device.allow ? json(res, 200, issue()) : json(res, 400, { error: 'access_denied' });
+      }
       if (form.get('grant_type') === 'refresh_token') {
         if (!refresh.delete(form.get('refresh_token') ?? '')) return json(res, 400, { error: 'invalid_grant' });
         refreshed += 1;
@@ -145,10 +186,10 @@ export async function startDevMcp(options: DevMcpOptions): Promise<DevMcp> {
       if (refresh.delete(value) || access.delete(value)) revoked += 1;
       return json(res, 200, {});
     }
-    if (route === 'GET /__state') return json(res, 200, { access: access.size, refresh: refresh.size, revoked, refreshed, calls });
+    if (route === 'GET /__state') return json(res, 200, { access: access.size, refresh: refresh.size, revoked, refreshed, calls, requests });
     if (at.pathname === '/mcp') {
       const bearer = /^Bearer (.+)$/.exec(req.headers.authorization ?? '')?.[1] ?? '';
-      if (bearer !== DEV_MCP_TOKEN && !access.has(bearer)) return json(res, 401, { error: 'invalid_token' });
+      if (options.mode !== 'none' && bearer !== DEV_MCP_TOKEN && !access.has(bearer)) return json(res, 401, { error: 'invalid_token' });
       if (req.method !== 'POST') return res.writeHead(405).end();
       const message = JSON.parse(await read(req)) as { id?: string | number; method: string; params?: Record<string, unknown> };
       if (message.id === undefined) return res.writeHead(202).end();
@@ -167,7 +208,9 @@ export async function startDevMcp(options: DevMcpOptions): Promise<DevMcp> {
   url = options.url || `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   return {
     url,
-    state: () => ({ access: [...access], refresh: [...refresh], revoked, refreshed, calls: [...calls] }),
+    state: () => ({ access: [...access], refresh: [...refresh], revoked, refreshed, calls: [...calls], requests }),
+    decide,
+    slowDown: () => void (slow = true),
     forget: () => {
       access.clear();
       refresh.clear();

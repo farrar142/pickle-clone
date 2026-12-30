@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="mcp_user_address_blocked">연결할 수 없는 주소예요</string>
+    <string name="mcp_user_unreachable">서버에 닿지 않아요</string>
+    <string name="mcp_user_not_mcp">MCP 서버가 아니에요</string>
+    <string name="mcp_user_auth_unsupported">지원하지 않는 로그인 방식이에요</string>
+    <string name="mcp_user_limit">서버는 5개까지 더할 수 있어요</string>
+    <string name="mcp_user_tools_changed">도구가 바뀌었어요. 다시 확인해 주세요</string>
+    <string name="mcp_user_auth_host">%1$s가 %2$s 로그인을 요청해요</string>
+    <string name="mcp_user_code">로그인 코드</string>
+    <string name="mcp_user_open_login">로그인 열기</string>
+    <string name="mcp_user_tools">묻지 않고 쓸 도구 %1$d개</string>
+    <string name="mcp_user_tools_note">이 서버는 읽기라고 말할 뿐이고 요청 내용을 받아요</string>
+    <string name="mcp_user_allow">허락</string>
+    <string name="mcp_user_ask">매번 묻기</string>
+    <string name="mcp_user_allow_again">다시 허락</string>
+    <string name="mcp_user_skipped">쓸 수 없어 뺀 도구 %1$d개</string>
+    <string name="mcp_user_search">서비스 찾기</string>
+    <string name="mcp_user_add">%1$s 연결 추가</string>
+    <string name="mcp_user_say">%1$s 연결하고 싶어</string>
+</resources>

@@ -7,6 +7,7 @@ x-stub-env: &stub_env
   # 가짜 MCP 를 쓰지 않으면 prod 겹침과 같은 값이다(.env 의 MCP_SERVERS_FILE 을 마운트한 자리).
   MCP_SERVERS_FILE: ${STUB_MCP_SERVERS_FILE:-/etc/pickle/mcp-servers.json}
   MCP_ALLOW_HOSTS: ${STUB_MCP_ALLOW_HOSTS:-}
+  MCP_USER_ALLOW_HOSTS: ${STUB_MCP_USER_ALLOW_HOSTS-dev-mcp}
 
 services:
   devshop:

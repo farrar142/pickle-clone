@@ -46,7 +46,7 @@ export async function discover(server: McpServerConfig, fetch: McpFetch): Promis
 
 /** 운영자가 등록한 값이 있으면 그것, 없으면 동적 등록한 값(서버마다 한 번). */
 export async function clientFor(
-  o: { db: Db; settings: McpSettings; server: McpServerConfig; metadata: AuthorizationServerMetadata; redirectUri: string; fetch: McpFetch },
+  o: { db: Db; settings: McpSettings; server: McpServerConfig; metadata: AuthorizationServerMetadata; redirectUri: string; fetch: McpFetch; grantTypes?: string[] },
 ): Promise<McpClientInfo> {
   const { server, settings } = o;
   if (server.clientIdEnv) {
@@ -62,7 +62,7 @@ export async function clientFor(
   }
   const made = await registerClient(o.metadata.issuer, {
     metadata: o.metadata,
-    clientMetadata: { client_name: 'pickle', redirect_uris: [o.redirectUri], grant_types: ['authorization_code', 'refresh_token'], response_types: ['code'], token_endpoint_auth_method: 'none' },
+    clientMetadata: { client_name: 'pickle', redirect_uris: [o.redirectUri], grant_types: o.grantTypes ?? ['authorization_code', 'refresh_token'], response_types: ['code'], token_endpoint_auth_method: 'none' },
     fetchFn: o.fetch,
   });
   const client = { client_id: made.client_id, ...(made.client_secret ? { client_secret: made.client_secret } : {}) };

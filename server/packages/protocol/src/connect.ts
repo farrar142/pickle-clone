@@ -99,7 +99,7 @@ export interface ConnectionsResponse {
   connections: WireConnection[];
 }
 
-export type PendingActionKind = 'connect' | 'calendar_add' | 'calendar_change' | 'calendar_delete' | 'phone_call' | 'automation_offer';
+export type PendingActionKind = 'connect' | 'calendar_add' | 'calendar_change' | 'calendar_delete' | 'phone_call' | 'automation_offer' | 'mcp_add';
 export type PendingActionState = 'open' | 'approved' | 'done' | 'failed' | 'dismissed' | 'expired';
 
 /** 연결 카드가 여는 곳: 서버의 연결이거나 그 휴대폰의 캘린더. */
@@ -115,6 +115,19 @@ export interface ConnectCardState {
   /** 연결하면 무엇을 읽는지 한 줄. */
   scopeText?: string | null;
   buttonLabel: string;
+  status: PendingActionState;
+  statusText: string | null;
+}
+
+/** `mcp-add-card@1` 의 상태(명세 19 §4). 연결은 `serverId` 가 있다. */
+export interface McpAddCardState {
+  actionId: string;
+  version: number;
+  name: string;
+  /** 쿼리까지 그대로 보인다. */
+  url: string;
+  host: string;
+  serverId: string | null;
   status: PendingActionState;
   statusText: string | null;
 }

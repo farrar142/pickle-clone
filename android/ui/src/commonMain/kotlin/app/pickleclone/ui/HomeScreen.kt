@@ -83,6 +83,7 @@ import app.pickleclone.ui.peer.PeerCardActions
 import app.pickleclone.ui.proactive.BubbleExtras
 import app.pickleclone.ui.proactive.ExploreTab
 import app.pickleclone.ui.proactive.LocalProactive
+import app.pickleclone.ui.proactive.LocalSayInChat
 import app.pickleclone.ui.proactive.PickleProfile
 import app.pickleclone.ui.resources.Res
 import app.pickleclone.ui.resources.empty_explore
@@ -395,13 +396,23 @@ fun ChatHomeScreen(
                     }
                     CompositionLocalProvider(LocalLeaveGuard provides leaveGuard, LocalAskPickle provides ask) { ContactsTab(tab.label, contactsStart, contactsStartId, onStarted = { contactsStart = null }, onExit = backToChat.takeIf { chatCard != null }) }
                 }
-                MainTab.My -> MyTab(onSignOut, loadDevices, notifications, pickleName ?: appName(), permission, vault = cards.vault, onTalk = {
-                    if (draft.isBlank()) draft = example
-                    tab = MainTab.Chat
-                }, startPage = myStart, onPage = {
-                    myPage = it
-                    myStart = null
-                }, onExit = backToChat.takeIf { chatCard != null })
+                // 「연결 추가」에서 찾지 못한 서비스는 채팅에서 말한다.
+                MainTab.My -> {
+                    val say: (String) -> Unit = { message ->
+                        tab = MainTab.Chat
+                        window.onClose()
+                        onSend(message)
+                    }
+                    CompositionLocalProvider(LocalSayInChat provides say) {
+                        MyTab(onSignOut, loadDevices, notifications, pickleName ?: appName(), permission, vault = cards.vault, onTalk = {
+                            if (draft.isBlank()) draft = example
+                            tab = MainTab.Chat
+                        }, startPage = myStart, onPage = {
+                            myPage = it
+                            myStart = null
+                        }, onExit = backToChat.takeIf { chatCard != null })
+                    }
+                }
             }
         }
         if (!keyboardOpen) TabBar(tab) { next ->
