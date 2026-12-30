@@ -16,7 +16,7 @@ private fun languageOverride(tag: String): Configuration =
 
 /**
  * 고른 언어를 프로세스의 기본 언어(Compose 문구), 날짜 글자, 요청의 `Accept-Language` 에 적용하고 그 언어를 돌려준다.
- * 「휴대폰 설정」은 휴대폰의 앱별 언어까지 반영된 앱 리소스를 따른다. 시스템이 설정을 바꾸면 기본 언어를 되돌리므로 다시 부른다.
+ * 「휴대폰 설정」은 휴대폰의 앱별 언어까지 반영된 앱 리소스를 따른다. 시스템이 Activity 를 띄우거나 설정을 바꾸면 기본 언어를 되돌리므로 다시 부른다.
  */
 fun Context.applyLanguage(language: AppLanguage): String {
     val system = applicationContext.resources.configuration.locales[0]

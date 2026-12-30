@@ -78,6 +78,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        // 휴대폰은 Activity 를 띄울 때 프로세스 기본 언어(Compose 문구가 읽는다)를 앱 설정으로 되돌린다. 화면을 그리기 전에 다시 넣는다.
+        (application as PickleApp).display.refreshLanguage()
         AppForeground.resumed = true
         restoreLiveNotices()
     }

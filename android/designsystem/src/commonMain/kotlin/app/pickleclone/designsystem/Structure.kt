@@ -164,7 +164,7 @@ fun PickleHeader(name: String, modifier: Modifier = Modifier, status: String? = 
             val photo = PickleTheme.display.photo
             if (photo != PhotoSize.Hidden) PickleDisc(PickleTheme.sizes.avatarSm * photo.scale, Modifier.testTag(PROFILE_PHOTO_TAG))
             FlowRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(PickleTheme.spacing.sm), itemVerticalAlignment = Alignment.CenterVertically) {
-                Text(name, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.titleMedium)
+                Text(name, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (status != null) {
                     if (ask) {
                         AskBadge(status)
@@ -183,7 +183,7 @@ fun PickleHeader(name: String, modifier: Modifier = Modifier, status: String? = 
 @Composable
 fun AskBadge(text: String, modifier: Modifier = Modifier) {
     Box(modifier.backgroundShape(PickleTheme.colors.askBand, PickleTheme.shapes.badge).padding(horizontal = PickleTheme.spacing.sm, vertical = PickleTheme.spacing.xxs)) {
-        Text(text, color = PickleTheme.colors.onAskBand, style = MaterialTheme.typography.labelMedium)
+        Text(text, color = PickleTheme.colors.onAskBand, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 

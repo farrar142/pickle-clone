@@ -97,4 +97,17 @@ class AuthScreensTest {
         rule.waitUntilExactlyOneExists(androidx.compose.ui.test.hasText("로그인이 취소됐어요."), 5000)
         rule.onNodeWithText("Google로 계속하기").assertExists()
     }
+
+    @Test
+    @org.robolectric.annotation.Config(qualifiers = "+en-rUS")
+    fun 비밀번호_로그인의_아는_제공자_단추는_화면_언어다() {
+        fake.on(
+            "GET", "/v1/auth/methods",
+            """{"methods":[{"type":"oidc","buttons":[{"id":"google","label":"Google로 계속하기"},{"id":"kakao","label":"카카오로 계속하기"}]},{"type":"password","signup":true}]}""",
+        )
+        rule.onNodeWithText("I already have an account").performClick()
+        rule.waitUntilExactlyOneExists(androidx.compose.ui.test.hasText("Sign up with email"), 5000)
+        rule.onNodeWithText("Continue with Google").assertExists()
+        rule.onNodeWithText("Continue with Kakao").assertExists()
+    }
 }
