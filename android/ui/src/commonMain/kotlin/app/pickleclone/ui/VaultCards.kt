@@ -80,6 +80,16 @@ import app.pickleclone.ui.resources.vault_expired
 import app.pickleclone.ui.resources.vault_fill_at
 import app.pickleclone.ui.resources.vault_fill_here
 import app.pickleclone.ui.resources.vault_forgot
+import app.pickleclone.ui.resources.vault_login
+import app.pickleclone.ui.resources.vault_protect_card
+import app.pickleclone.ui.resources.vault_protect_card_sent
+import app.pickleclone.ui.resources.vault_protect_code
+import app.pickleclone.ui.resources.vault_protect_login
+import app.pickleclone.ui.resources.vault_protect_login_fill
+import app.pickleclone.ui.resources.vault_protect_login_sent
+import app.pickleclone.ui.resources.vault_protect_secret
+import app.pickleclone.ui.resources.vault_protect_secret_once
+import app.pickleclone.ui.resources.vault_via
 import app.pickleclone.ui.resources.vault_hand_over
 import app.pickleclone.ui.resources.vault_hand_over_note
 import app.pickleclone.ui.resources.vault_handed
@@ -145,7 +155,7 @@ private fun ResolvedNode.cardSite(): CardSite? {
 }
 
 /** 한 카드의 진행: 한 번에 하나만 하고, 끝나면 닫힌 모양이 된다. */
-private class CardActions(private val vault: Vault, private val scope: CoroutineScope, private val subject: SetupSubject, private val armed: () -> Boolean) {
+internal class CardActions(private val vault: Vault, private val scope: CoroutineScope, private val subject: SetupSubject, private val armed: () -> Boolean) {
     var busy by mutableStateOf(false)
         private set
     var error by mutableStateOf<VaultError?>(null)
@@ -164,7 +174,7 @@ private class CardActions(private val vault: Vault, private val scope: Coroutine
         onDone()
     }
 
-    fun dismiss(requestId: String, reason: String = "closed") = run({ vault.dismiss(requestId, reason) }, answers = true) { dismissed = true }
+    fun dismiss(requestId: String, reason: String = "closed", what: String? = null) = run({ vault.dismiss(requestId, reason, what) }, answers = true) { dismissed = true }
 
     /** 「접근 켜기」: 카드는 열린 채로 두고 하던 것을 다시 할 수 있게 한다. */
     fun turnOn() = run(vault::turnOn) {}
@@ -214,14 +224,17 @@ fun SecretFormCard(node: ResolvedNode, vault: Vault) {
     val armed = LocalCardArmed.current
     val actions = remember(requestId) { CardActions(vault, scope, subject, armed) }
     val ready = !actions.busy && armed()
+    val topHost = node.text("topHost")?.takeIf { it != site }
+    val service = loginService(site, topHost)
+    val name = service?.name ?: site
     val title = when (form) {
         "access" -> stringResource(if (status == "open" && !actions.saved) Res.string.vault_access_off else Res.string.vault_access_title)
-        "code" -> stringResource(Res.string.vault_code_title, site)
+        "code" -> stringResource(Res.string.vault_code_title, name)
         "card" -> stringResource(Res.string.vault_payment_title)
         "secret" -> node.text("label").orEmpty()
         // 답했거나 닫힌 카드는 묻는 말을 남기지 않는다.
         "card_site" -> stringResource(if (status == "open" && !actions.saved && !actions.dismissed) Res.string.vault_card_site_title else Res.string.vault_card_site_ended_title)
-        else -> stringResource(Res.string.vault_login_title, site)
+        else -> stringResource(Res.string.vault_login_title, name)
     }
     val open = status == "open" && !actions.saved && !actions.dismissed && actions.error != VaultError.NotApplied
     val refused = if (form == "card_site") stringResource(Res.string.vault_refused) else null
@@ -238,21 +251,47 @@ fun SecretFormCard(node: ResolvedNode, vault: Vault) {
     }
     val done = status == "done" || (status == "open" && actions.saved)
 
+    val drafts = LocalCardDrafts.current ?: remember { CardDrafts() }
+    val used = node.text("username").takeIf { node.text("reason") == "wrong_password" }
+    val draft = remember(drafts, requestId) { drafts.of(requestId, used.orEmpty()) }
+    LaunchedEffect(open) { if (!open) drafts.drop(requestId) }
+    val login = form == "login"
+    val collapsed = login && draft.collapsed
+
     val close: @Composable () -> Unit = {
         IconButton(onClick = { actions.dismiss(requestId) }, enabled = ready) {
             Icon(painterResource(PickleIcons.Close), contentDescription = stringResource(Res.string.close), modifier = Modifier.size(PickleTheme.sizes.iconMd))
         }
     }
-    CardFrame(open, close) {
-        Text(title, modifier = Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium)
-        if (form == "secret" && site.isNotEmpty()) Muted(site)
+    CardFrame(open, close.takeIf { !login }) {
+        val icon: (@Composable () -> Unit)? = if (!open) null else when (form) {
+            "login", "code" -> ({ ServiceIcon(service, node.text("icon")) })
+            "card" -> ({ GlyphIcon(PickleIcons.CreditCard) })
+            "secret" -> ({ GlyphIcon(PickleIcons.Lock) })
+            else -> null
+        }
+        // 목록의 서비스면 제목 아래에 전체 호스트, 아니면 제목이 호스트다. 호스트는 자르지 않는다.
+        val address = when {
+            form == "secret" -> site.takeIf { it.isNotEmpty() }
+            !open || (!login && form != "code") -> null
+            topHost != null -> stringResource(Res.string.vault_via, topHost, site)
+            service != null -> site
+            else -> null
+        }
+        CardHeader(title, address, icon, collapsed.takeIf { login && open }) { draft.collapsed = it }
         // 닫힌 뒤에도 무엇을 어디에 넣으려던 것인지는 남는다.
         if (cardSite != null) CardSiteRows(cardSite)
         // 넣기로 한 것은 답이지 결제가 끝났다는 뜻이 아니다.
         val doneKind = if (form == "card_site") ResultKind.Answered else ResultKind.Succeeded
         ended?.let { ResultLine(if (done) doneKind else ResultKind.Declined, it) }
         if (open) {
-            KeyGate(vault, subject) {
+            var forgetsUsername by remember(requestId) { mutableStateOf(false) }
+            if (login) LaunchedEffect(requestId) { forgetsUsername = vault.canForgetUsername() }
+            // 로그인 카드의 닫는 길은 키 상태와 무관하게 늘 있다.
+            val menu: @Composable () -> Unit = { if (login) ForgotMenu(draft, actions, requestId, forgetsUsername) }
+            val skip: @Composable () -> Unit = { if (login) SkipLogin(actions, requestId) }
+            // 접으면 펼침과 닫기만, 키를 못 쓰면 그 안내 아래에 둘이 남는다.
+            KeyGate(vault, subject, visible = !collapsed, otherwise = { menu(); skip() }) {
                 if (actions.error == VaultError.AccessOff) {
                     Text(stringResource(Res.string.vault_access_off), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                     PickleButton(stringResource(Res.string.vault_access_on), actions::turnOn, Modifier.fillMaxWidth(), enabled = ready)
@@ -268,16 +307,27 @@ fun SecretFormCard(node: ResolvedNode, vault: Vault) {
                         PickleButton(stringResource(Res.string.vault_access_on), { actions.save({ vault.approveAccess(requestId) }) }, Modifier.fillMaxWidth(), enabled = ready)
                         Muted(stringResource(Res.string.vault_admin_can_see))
                     }
-                    "code" -> CodeForm(vault, actions, requestId, site, node.text("reason"), node.text("channel"))
-                    "card" -> CardForm(vault, actions, requestId)
-                    "secret" -> SecretValueForm(vault, actions, requestId, node.text("label").orEmpty(), site, once)
+                    "code" -> CodeForm(vault, actions, draft, requestId, site, node.text("reason"), node.text("channel"))
+                    "card" -> CardForm(vault, actions, draft, requestId)
+                    "secret" -> SecretValueForm(vault, actions, draft, requestId, node.text("label").orEmpty(), site, once)
                     "card_site" -> cardSite?.let { CardSiteButtons(vault, actions, requestId, it) }
-                    else -> LoginForm(vault, actions, requestId, site, node.text("reason"), node.text("username"))
+                    else -> {
+                        LoginForm(vault, actions, draft, requestId, site, node.text("reason"), menu)
+                        skip()
+                    }
                 }
             }
         }
         if (actions.sending) Muted(stringResource(Res.string.permission_answer_waiting))
         actions.error?.takeIf { it != VaultError.NoKey && it != VaultError.AccessOff }?.let { VaultErrorText(it, if (form == "access") Res.string.vault_access_failed else Res.string.vault_save_failed) }
+        if (open && !collapsed) {
+            when (form) {
+                "login" -> Protection(Res.string.vault_protect_login, Res.string.vault_protect_login_sent, Res.string.vault_protect_login_fill)
+                "code" -> Protection(Res.string.vault_protect_code)
+                "card" -> Protection(Res.string.vault_protect_card, Res.string.vault_protect_card_sent)
+                "secret" -> Protection(if (once) Res.string.vault_protect_secret_once else Res.string.vault_protect_secret)
+            }
+        }
     }
 }
 
@@ -304,30 +354,22 @@ private fun Submit(label: StringResource, enabled: Boolean, onClick: () -> Unit)
 }
 
 @Composable
-private fun LoginForm(vault: Vault, actions: CardActions, requestId: String, site: String, reason: String?, used: String?) {
+private fun LoginForm(vault: Vault, actions: CardActions, draft: CardDraft, requestId: String, site: String, reason: String?, menu: @Composable () -> Unit) {
     val wrong = reason == "wrong_password"
-    var username by remember(requestId) { mutableStateOf(used.takeIf { wrong }.orEmpty()) }
-    var password by remember(requestId) { mutableStateOf("") }
-    SecureField(username, { username = it }, stringResource(Res.string.vault_username), keyboardType = KeyboardType.Email, enabled = !actions.busy)
+    SecureField(draft.username, { draft.username = it }, stringResource(Res.string.vault_username), keyboardType = KeyboardType.Email, enabled = !actions.busy)
     SecureField(
-        password, { password = it }, stringResource(Res.string.vault_password), secret = true, enabled = !actions.busy,
+        draft.secret, { draft.secret = it }, stringResource(Res.string.vault_password), secret = true, enabled = !actions.busy,
         error = if (wrong) stringResource(Res.string.vault_wrong_password) else null,
+        revealable = true,
     )
-    Submit(Res.string.vault_save, !actions.busy && username.isNotBlank() && password.isNotEmpty()) {
-        actions.save({ vault.saveLogin(requestId, site, username, password) }) {
-            username = ""
-            password = ""
-        }
+    menu()
+    Submit(Res.string.vault_login, !actions.busy && draft.username.isNotBlank() && draft.secret.isNotEmpty()) {
+        actions.save({ vault.saveLogin(requestId, site, draft.username, draft.secret) }, draft::clear)
     }
-    PickleButton(
-        stringResource(Res.string.vault_forgot), { actions.dismiss(requestId, "forgot") }, Modifier.fillMaxWidth(), ButtonKind.Text,
-        enabled = !actions.busy && LocalCardArmed.current(),
-    )
 }
 
 @Composable
-private fun CodeForm(vault: Vault, actions: CardActions, requestId: String, site: String, reason: String?, channel: String?) {
-    var code by remember(requestId) { mutableStateOf("") }
+private fun CodeForm(vault: Vault, actions: CardActions, draft: CardDraft, requestId: String, site: String, reason: String?, channel: String?) {
     when (channel) {
         "sms" -> Res.string.vault_code_by_sms
         "email" -> Res.string.vault_code_by_email
@@ -335,22 +377,21 @@ private fun CodeForm(vault: Vault, actions: CardActions, requestId: String, site
         else -> null
     }?.let { Muted(stringResource(it)) }
     SecureField(
-        code, { code = it }, stringResource(Res.string.vault_code), enabled = !actions.busy,
+        draft.secret, { draft.secret = it }, stringResource(Res.string.vault_code), enabled = !actions.busy,
         error = if (reason == "wrong_code") stringResource(Res.string.vault_wrong_code) else null,
     )
-    Submit(Res.string.confirm, !actions.busy && code.isNotBlank()) {
-        actions.save({ vault.handOver(requestId, site, code.trim()) }) { code = "" }
+    Submit(Res.string.confirm, !actions.busy && draft.secret.isNotBlank()) {
+        actions.save({ vault.handOver(requestId, site, draft.secret.trim()) }, draft::clear)
     }
 }
 
 @Composable
-private fun CardForm(vault: Vault, actions: CardActions, requestId: String) {
-    var entering by remember(requestId) { mutableStateOf(false) }
-    if (!entering) {
-        Submit(Res.string.vault_card_enter, true) { entering = true }
+private fun CardForm(vault: Vault, actions: CardActions, draft: CardDraft, requestId: String) {
+    val card = draft.card
+    if (card == null) {
+        Submit(Res.string.vault_card_enter, true) { draft.card = CardFieldsState() }
         return
     }
-    val card = remember(requestId) { CardFieldsState() }
     CardFields(card, vault, !actions.busy)
     Submit(Res.string.vault_save, !actions.busy) {
         card.checked = true
@@ -359,16 +400,14 @@ private fun CardForm(vault: Vault, actions: CardActions, requestId: String) {
 }
 
 @Composable
-private fun SecretValueForm(vault: Vault, actions: CardActions, requestId: String, label: String, site: String, once: Boolean) {
-    var value by remember(requestId) { mutableStateOf("") }
-    var allowPlain by remember(requestId) { mutableStateOf(false) }
-    SecureField(value, { value = it }, stringResource(Res.string.vault_value), secret = true, enabled = !actions.busy)
-    if (!once) AllowPlainRow(allowPlain, !actions.busy) { allowPlain = it }
+private fun SecretValueForm(vault: Vault, actions: CardActions, draft: CardDraft, requestId: String, label: String, site: String, once: Boolean) {
+    SecureField(draft.secret, { draft.secret = it }, stringResource(Res.string.vault_value), secret = true, enabled = !actions.busy)
+    if (!once) AllowPlainRow(draft.allowPlain, !actions.busy) { draft.allowPlain = it }
     if (once) Muted(stringResource(Res.string.vault_hand_over_note))
-    Submit(if (once) Res.string.vault_hand_over else Res.string.vault_update, !actions.busy && value.isNotEmpty()) {
+    Submit(if (once) Res.string.vault_hand_over else Res.string.vault_update, !actions.busy && draft.secret.isNotEmpty()) {
         actions.save({
-            if (once) vault.handOver(requestId, site, value) else vault.saveSecret(requestId, label, value, listOf(storedSite(site)), allowPlain)
-        }) { value = "" }
+            if (once) vault.handOver(requestId, site, draft.secret) else vault.saveSecret(requestId, label, draft.secret, listOf(storedSite(site)), draft.allowPlain)
+        }, draft::clear)
     }
 }
 
@@ -452,9 +491,19 @@ fun vaultMessage(error: VaultError, fallback: StringResource): StringResource = 
     else -> fallback
 }
 
-/** 키가 있고 서버와 같을 때만 [content] 를 그린다. 아니면 키 설정 화면으로 가는 단추. */
+/**
+ * 키가 있고 서버와 같을 때만 [content] 를 그린다. 아니면 키 설정 화면으로 가는 단추. [otherwise] 는 [content] 를
+ * 못 그릴 때에도 남는 것이다. [visible] 이 아니어도 읽은 상태는 지킨다(접었다 펼 때 금고를 다시 읽지 않는다).
+ */
 @Composable
-fun KeyGate(vault: Vault, subject: SetupSubject = SetupSubject.LOGIN, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+fun KeyGate(
+    vault: Vault,
+    subject: SetupSubject = SetupSubject.LOGIN,
+    modifier: Modifier = Modifier,
+    visible: Boolean = true,
+    otherwise: @Composable () -> Unit = {},
+    content: @Composable () -> Unit,
+) {
     val revision by vault.revision.collectAsState()
     var attempt by remember { mutableIntStateOf(0) }
     var state by remember { mutableStateOf<VaultResult<KeyState>?>(null) }
@@ -463,6 +512,10 @@ fun KeyGate(vault: Vault, subject: SetupSubject = SetupSubject.LOGIN, modifier: 
             is VaultResult.Ok -> VaultResult.Ok(r.value.key)
             is VaultResult.Failed -> r
         }
+    }
+    if (!visible) {
+        otherwise()
+        return
     }
     when (val s = state) {
         null -> Box(modifier.fillMaxWidth(), Alignment.Center) { Progress(small = true) }
@@ -476,6 +529,7 @@ fun KeyGate(vault: Vault, subject: SetupSubject = SetupSubject.LOGIN, modifier: 
             KeyState.Mismatch -> KeyNotice(Res.string.vault_key_mismatch, Res.string.vault_new_key, modifier) { vault.openSetup(subject) }
         }
     }
+    if ((state as? VaultResult.Ok)?.value != KeyState.Ready) otherwise()
 }
 
 @Composable
