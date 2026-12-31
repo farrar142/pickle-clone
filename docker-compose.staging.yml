@@ -14,10 +14,9 @@ x-fake-model: &fake_model
   GEMINI_API_KEY: ""
   LOCAL_MODEL_URL: ""
   # 리뷰용 「진짜 모델」(docs/staging.md): `.env` 의 `STAGING_BRIDGE_TOKEN` 이 있을 때만 다리를 가리킨다. 비면 모두 가짜 모델이다.
-  # 다리는 계정이 스스로 켠 선택만 따른다(정해 둔 계정 목록은 쓰지 않는다).
+  # 다리는 계정이 스스로 켠 선택만 따른다.
   MODEL_BRIDGE_URL: ${STAGING_BRIDGE_TOKEN:+http://claude-bridge:8093}
   MODEL_BRIDGE_TOKEN: ${STAGING_BRIDGE_TOKEN:-}
-  MODEL_BRIDGE_USER_IDS: ""
   STAGING_REAL_MODEL_DAILY_CALLS: ${STAGING_REAL_MODEL_DAILY_CALLS:-1500}
   CLAUDE_CODE_OAUTH_TOKEN: ""
 
@@ -94,9 +93,6 @@ services:
       MAIL_FROM: ${STAGING_MAIL_FROM:-pickle@localhost}
       MAIL_USER: ""
       MAIL_PASSWORD: ""
-      # 내 PC: 스테이징은 모든 시험 사용자에게 켠다(운영 기본값은 비어 있다).
-      PC_USER_IDS: ${PC_USER_IDS-*}
-      PC_SCREEN_USER_IDS: ${PC_SCREEN_USER_IDS-}
       LIVEKIT_API_KEY: ${LIVEKIT_API_KEY:-pickle-staging}
       LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET:-pickle-staging-not-a-secret-0000}
       LIVE_PUBLIC_URL: ${LIVE_PUBLIC_URL:?}
@@ -139,8 +135,6 @@ services:
       PHONE_STUB_ALLOW: ${PHONE_STUB_ALLOW:-1}
       PHONE_STUB_TOKEN: ${PHONE_STUB_TOKEN:-}
       DEV_VOICE_ALLOW: ${DEV_VOICE_ALLOW:-1}
-      PC_USER_IDS: ${PC_USER_IDS-*}
-      PC_SCREEN_USER_IDS: ${PC_SCREEN_USER_IDS-}
       LIVE_PUBLIC_URL: ${LIVE_PUBLIC_URL:?}
       TAKEOVER_HOLD_SECONDS: ${TAKEOVER_HOLD_SECONDS:-180}
       TAKEOVER_DRIVE_SECONDS: ${TAKEOVER_DRIVE_SECONDS:-180}

@@ -170,8 +170,8 @@ export interface TurnOptions {
   deadlineMs?: number;
   /** 모델에 알리는 지금 시각. 시험에서 당긴다. */
   now?: () => Date;
-  /** 있고 참이면 `use_pc` 를 보인다(`PC_USER_IDS`). */
-  isPcUser?: (userId: string) => boolean;
+  /** 참이면 `use_pc` 를 보인다(내 PC 를 켠 배포). */
+  pc?: boolean;
   /** 비밀 보관이 연결돼 있다: 비밀 목록을 프롬프트에 넣고 접근 도구를 보인다. */
   vault?: boolean;
   /** 계정 삭제를 켠 서버다(명세 16 §7). */
@@ -326,7 +326,7 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
     let marks: Marks = NO_MARKS;
     /** 도구가 실행할 때 보는 표시. 프롬프트를 다 실은 뒤의 값으로 채운다. */
     const toolMarks: Marks = { ...NO_MARKS };
-    const originsOnly = opts.isPcUser?.(userId) ?? false;
+    const originsOnly = opts.pc ?? false;
     try {
       try {
         // 도는 작업을 먼저 읽는다: 두 조회 사이에 카드가 뜬 작업이 어느 쪽에도 없는 일이 없게.
@@ -371,7 +371,7 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
         const spokenFor: RoundResult[] = [];
         // 인사·감사로는 새 작업을 만들지 않는다(#299).
         const smallTalk = isSmallTalk(pendingText);
-        const baseTools = { ...(opts.computerQueue && !smallTalk ? { ...computerToolSet(), ...permissionToolSet(), ...(opts.vault ? vaultTurnToolSet() : {}), ...(opts.isPcUser?.(userId) ? usePcToolSet() : {}) } : {}), ...settingToolSet(), ...speechStyleToolSet(), ...lookToolSet(), ...appScreenToolSet({ ...screenOptions(), ios: await usesIphone(db, userId) }), ...attachments?.tools };
+        const baseTools = { ...(opts.computerQueue && !smallTalk ? { ...computerToolSet(), ...permissionToolSet(), ...(opts.vault ? vaultTurnToolSet() : {}), ...(opts.pc ? usePcToolSet() : {}) } : {}), ...settingToolSet(), ...speechStyleToolSet(), ...lookToolSet(), ...appScreenToolSet({ ...screenOptions(), ios: await usesIphone(db, userId) }), ...attachments?.tools };
         let said = '';
         let settingsRun = false;
         let watching = false;

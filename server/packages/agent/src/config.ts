@@ -62,6 +62,9 @@ export function loadLlmConfig(env: NodeJS.ProcessEnv = process.env): LlmConfig {
   };
 }
 
+/** 유료 Anthropic API 를 쓰는 배포인가. 연습용 가짜 모델(`DEV_LLM_ALLOW=1`)은 아니다. */
+export const hasPaidAnthropic = (env: NodeJS.ProcessEnv): boolean => env.DEV_LLM_ALLOW !== '1' && loadLlmConfig(env).auth.kind !== 'none';
+
 export type LlmBaseUrlCheck = { ok: true; line: string | null } | { ok: false; reason: string };
 
 /**

@@ -21,7 +21,7 @@ async function sent(call: Call, thinking: Array<string | null> = []): Promise<st
     }
     return Response.json({ type: 'error', error: { type: 'invalid_request_error', message: '여기까지' } }, { status: 400 });
   }) as typeof globalThis.fetch;
-  const env = { ANTHROPIC_API_KEY: 'unused', MODEL_BRIDGE_URL: 'http://bridge.test', MODEL_BRIDGE_TOKEN: 'fake-bridge-token', MODEL_BRIDGE_USER_IDS: 'u' };
+  const env = { ANTHROPIC_API_KEY: 'unused', MODEL_BRIDGE_URL: 'http://bridge.test', MODEL_BRIDGE_TOKEN: 'fake-bridge-token' };
   const router = agent.createModelRouter(agent.loadLlmConfig(env), { providers: agent.loadModelProviders(env, { fetch }).providers, log: () => {} });
   await call(agent.pickRouter(router, 'u').router, router).catch(() => {});
   return results;

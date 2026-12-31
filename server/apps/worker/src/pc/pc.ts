@@ -19,10 +19,6 @@ export const PC_BUSY_OFFER_MS = 30_000;
 
 export interface PcDeps {
   directory: PcDirectory;
-  /** `PC_USER_IDS`. `*` 는 모두. 비면 아무에게도 도구가 보이지 않는다. */
-  userIds: readonly string[];
-  /** `PC_SCREEN_USER_IDS`(명세 10 §12). `userIds` 안에서만 뜻이 있다. 비면 화면 도구가 없다. */
-  screenUserIds?: readonly string[];
   /** 꺼진 PC 를 기다리는 시간(기본 24시간). */
   offlineWaitSeconds?: number;
   /** 도는 동안 「멈추기」를 다시 보는 간격(기본 1초). */
@@ -30,10 +26,6 @@ export interface PcDeps {
   /** 「손을 떼기를 기다림」에 「지금 이어서」를 더하기까지의 시간(기본 30초). */
   busyOfferMs?: number;
 }
-
-const listed = (ids: readonly string[], userId: string): boolean => ids.includes('*') || ids.includes(userId);
-export const isPcUser = (pc: PcDeps | undefined, userId: string): boolean => !!pc && listed(pc.userIds, userId);
-export const isPcScreenUser = (pc: PcDeps | undefined, userId: string): boolean => isPcUser(pc, userId) && listed(pc!.screenUserIds ?? [], userId);
 
 /** 화면 카드가 말하는 프로그램 이름. */
 export const screenProgram = (card: object | undefined): string | undefined => {

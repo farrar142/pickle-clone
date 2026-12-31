@@ -10,16 +10,16 @@ import { bearer, createHarness, newSession, type Harness, type Session } from '.
 
 const call = (over: Partial<PcCall> = {}): PcCall => ({ id: randomUUID(), taskId: randomUUID(), seq: 1, tool: 'pc_list', input: { path: '피클' }, level: 'ask_when_needed', tainted: false, ...over });
 
-describe('PC_USER_IDS 가 빈 api', () => {
+describe('PC_ENABLED=0 인 api', () => {
   let h: Harness;
   beforeAll(async () => {
-    h = await createHarness();
+    h = await createHarness({ pcEnabled: false });
   });
   afterAll(() => h.close());
 
   it('PC 경로는 모두 404 다', async () => {
     const s = await newSession(h);
-    for (const [method, url] of [['GET', '/v1/pcs'], ['POST', '/v1/pc/pair'], ['POST', '/v1/pcs/pair/lookup'], ['GET', `/v1/pc/ws?pc=${randomUUID()}`]] as const) {
+    for (const [method, url] of [['GET', '/v1/pcs'], ['POST', '/v1/pc/pair'], ['POST', '/v1/pcs/pair/lookup'], ['GET', `/v1/pcs/${randomUUID()}/apps`], ['GET', '/v1/pc/previews/p1'], ['GET', `/v1/pc/ws?pc=${randomUUID()}`]] as const) {
       expect((await h.app.inject({ method, url, headers: bearer(s), ...(method === 'POST' ? { payload: {} } : {}) })).statusCode, url).toBe(404);
     }
   });
@@ -29,10 +29,9 @@ describe('PC 등록과 접속', () => {
   let h: Harness;
   let base: string;
   let directory: WsPcDirectory;
-  const allowed: string[] = ['nobody'];
 
   beforeAll(async () => {
-    h = await createHarness({ pcUserIds: allowed }, { pcTimings: { graceMs: 1500, heartbeatMs: 5000 } });
+    h = await createHarness({}, { pcTimings: { graceMs: 1500, heartbeatMs: 5000 } });
     base = await h.app.listen({ port: 0, host: '127.0.0.1' });
     directory = new WsPcDirectory(h.t.db, h.redis);
   });
@@ -43,7 +42,6 @@ describe('PC 등록과 접속', () => {
 
   async function user() {
     const s = await newSession(h);
-    allowed.push(s.user.id);
     return { s, userId: s.user.id, phone: new FakePhone('시험 사용자', () => h.clock.now) };
   }
 

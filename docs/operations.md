@@ -6,7 +6,7 @@ PR 은 `bash scripts/ci/merge.sh <PR 번호>` 로 병합한다. PR 검사 뒤에
 
 운영에서 켜야 하는 기능을 만드는 PR 은 확인 스크립트 `deploy/check-<기능>.sh` 를 함께 낸다(1분 안에 끝나고, 비밀값을 출력하지 않고, 실패하면 0 이 아닌 코드로 끝난다).
 
-내 PC: 배포 기계에서 `bash deploy/check-pc.sh`.
+내 PC: 배포 기계에서 `bash deploy/check-pc.sh`. 서버 전체에서 끄려면 `.env` 에 `PC_ENABLED=0`.
 
 ## 배포 흐름
 
@@ -46,20 +46,18 @@ PR 은 `bash scripts/ci/merge.sh <PR 번호>` 로 병합한다. PR 검사 뒤에
 
 ## 모델 브리지(임시)
 
-정해 둔 계정의 모델 호출만 `claude -p`(구독)로 처리하는 `claude-bridge`([요청이 오가는 순서](model-bridge.md)).
+모든 계정의 모델 호출을 `claude -p`(구독)로 처리하는 `claude-bridge`([요청이 오가는 순서](model-bridge.md)). 구독 주인만 쓰는 서버에서 켠다. 여러 사람이 쓰는 서버는 API 키나 로컬 모델을 쓴다.
 
 | 키 | 두는 곳 | 값 |
 |---|---|---|
 | `COMPOSE_PROFILES` | `.env` | `claude-bridge` |
 | `MODEL_BRIDGE_URL` | `.env` | `http://claude-bridge:8093` |
 | `MODEL_BRIDGE_TOKEN` | `.env` | 16자 이상의 임의 값(worker·브리지가 함께 쓴다) |
-| `MODEL_BRIDGE_USER_IDS` | `.env` | 구독 주인의 사용자 id(쉼표) |
 | `CLAUDE_CODE_OAUTH_TOKEN` | `.env.claude-bridge` | `claude setup-token` 의 값 |
 
 - 배포는 `COMPOSE_PROFILES` 에 켠 때만 이 커밋의 `<sha>-bridge` 를 받는다. 배포 기계에서 빌드하지 않는다.
 - Claude Code 버전은 `server/apps/claude-bridge/Dockerfile` 의 `CLAUDE_CODE_VERSION` 이다.
-- 끄기: `MODEL_BRIDGE_USER_IDS` 를 비우고 다시 배포한다.
-- 구독 토큰으로는 그 구독 주인의 요청만 처리할 수 있다. 다른 사람의 id 를 넣지 않는다.
+- 끄기: `MODEL_BRIDGE_URL` 을 비우고 다시 배포한다.
 - 브리지가 실패하면 그 요청은 실패한다. 다른 공급자로 넘어가지 않는다.
 
 ## 컴퓨터 이미지

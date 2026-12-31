@@ -38,7 +38,7 @@ beforeEach(() => {
 const toFake = ((input: RequestInfo | URL, init?: RequestInit) => fetch(String(input).replace(/^https:\/\/[^/]+/, origin), init)) as typeof globalThis.fetch;
 const logs: string[] = [];
 const router = () => {
-  const { providers } = loadModelProviders({ GEMINI_API_KEY: KEY, GEMINI_USER_IDS: 'u1' }, { fetch: toFake });
+  const { providers } = loadModelProviders({ GEMINI_API_KEY: KEY }, { fetch: toFake });
   return pickRouter(createModelRouter(loadLlmConfig({}), { providers, log: (l) => logs.push(l) }), 'u1').router;
 };
 const ok = (parts: unknown[]) => ({ status: 200, body: { candidates: [{ content: { role: 'model', parts }, finishReason: 'STOP' }], usageMetadata: { promptTokenCount: 1, candidatesTokenCount: 1, totalTokenCount: 2 } } });
@@ -59,10 +59,11 @@ const quota = (quotaId: string, retryDelay: string) => ({
 const step = (messages: ModelMessage[]) => runAgentStep({ router: router(), system: 's', messages, tools: computerToolSet() });
 
 describe('Gemini 어댑터', () => {
-  it('키나 목록이 비면 꺼지고, 기동 줄에는 켜짐·꺼짐만 남는다', () => {
-    expect(loadModelProviders({ GEMINI_API_KEY: KEY }).providers).toEqual([]);
-    expect(loadModelProviders({ GEMINI_USER_IDS: '*' }).line).toBe('모델 공급자: bridge=꺼짐 gemini=꺼짐 local=꺼짐');
-    expect(loadModelProviders({ GEMINI_API_KEY: KEY, GEMINI_USER_IDS: '*' }).line).toBe('모델 공급자: bridge=꺼짐 gemini=켜짐 local=꺼짐');
+  it('키가 비면 꺼지고, 있으면 모든 계정을 맡는다. 기동 줄에는 켜짐·꺼짐만 남는다', () => {
+    expect(loadModelProviders({ GEMINI_USER_IDS: 'u1' }).line).toBe('모델 공급자: bridge=꺼짐 gemini=꺼짐 local=꺼짐');
+    const { providers, line } = loadModelProviders({ GEMINI_API_KEY: KEY, GEMINI_USER_IDS: 'u1' });
+    expect(line).toBe('모델 공급자: bridge=꺼짐 gemini=켜짐 local=꺼짐');
+    expect(['u1', 'u2'].map((u) => providers[0]!.serves(u))).toEqual([true, true]);
   });
 
   it('동시 도구 호출, 저장 뒤에도 이어지는 thought signature, 스크린샷 결과', async () => {

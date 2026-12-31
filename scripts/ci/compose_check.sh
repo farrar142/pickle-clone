@@ -21,7 +21,7 @@ seventh_keys="$(awk '/^## 16[.] /{f=1;next} f&&/^## /{exit} f&&/^\| `/' docs/spe
 eighth_keys="$(awk '/^## 17[.] /{f=1;next} f&&/^## /{exit} f&&/^\| `/' docs/spec/08-my-pc.md | sed -n 's/^| `\([A-Z][A-Z0-9_]*\)` |.*/\1/p')"
 # 아홉째 조각의 로그인·메일 키. `MAIL_DAILY_CAP` 은 §5 에 있어 문서 전체에서 모은다.
 ninth_keys="$(grep -oE '\b(MAIL_[A-Z_]+|PASSWORD_SIGNUP_INVITE|LOGIN_METHODS|OIDC_PROVIDERS)' docs/spec/09-login.md | sort -u)"
-tenth_keys="$(grep -oE '\bPC_SCREEN_[A-Z_]+' docs/spec/10-computer-use.md | sort -u)"
+tenth_keys="$(grep -oE '\bPC_ENABLED\b' docs/spec/10-computer-use.md | sort -u)"
 [ -n "$first_keys" ] && [ -n "$tenth_keys" ] && [ -n "$second_keys" ] && [ -n "$fourth_keys" ] && [ -n "$sixth_keys" ] && [ -n "$seventh_keys" ] && [ -n "$eighth_keys" ] && [ -n "$ninth_keys" ] || { echo "명세에서 키 목록을 못 읽었다" >&2; exit 1; }
 eleventh_keys="$(grep -oE '\bAUTOMATIONS_[A-Z_]+' docs/spec/11-automations.md | sort -u)"
 [ -n "$eleventh_keys" ] || { echo "명세에서 키 목록을 못 읽었다" >&2; exit 1; }
@@ -327,7 +327,6 @@ for (const n of ["api", "worker", "voice"]) {
   if (off[n].environment.MODEL_BRIDGE_URL || off[n].environment.MODEL_BRIDGE_TOKEN) fail(`내부 토큰이 없는 스테이징 ${n} 가 다리를 가리킨다`);
   const e = on[n].environment;
   if (e.MODEL_BRIDGE_URL !== "http://claude-bridge:8093" || e.MODEL_BRIDGE_TOKEN !== "fake-staging-bridge-token") fail(`스테이징 ${n} 의 다리 설정이 다르다`);
-  if (e.MODEL_BRIDGE_USER_IDS !== "") fail(`스테이징 ${n} 에 정해 둔 계정 목록이 들어간다`);
   if (e.CLAUDE_CODE_OAUTH_TOKEN) fail(`스테이징 ${n} 가 구독 토큰을 받는다`);
 }
 const bridge = on["claude-bridge"].environment;

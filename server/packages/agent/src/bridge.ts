@@ -10,17 +10,16 @@ const LIMITS: NonNullable<ModelProvider['limits']> = {
 };
 
 /**
- * 정해 둔 계정의 호출만 `claude-bridge`(구독)로 보낸다(임시). 셋이 다 있어야 켜진다.
- * 구독으로는 그 주인의 요청만 처리할 수 있어 `*`(모두)를 읽지 않고, 적힌 id 만 맡는다.
+ * 서버의 모든 호출을 `claude-bridge`(구독)로 보낸다(임시). 주소와 토큰이 있으면 켜진다.
+ * 구독 주인만 쓰는 서버에서 켠다(docs/model-bridge.md).
  */
 export const bridgeProvider: ProviderFactory = (env, deps) => {
   const url = (env.MODEL_BRIDGE_URL ?? '').trim().replace(/\/+$/, '');
   const token = (env.MODEL_BRIDGE_TOKEN ?? '').trim();
-  const userIds = new Set((env.MODEL_BRIDGE_USER_IDS ?? '').split(',').map((s) => s.trim()).filter((s) => s && s !== '*'));
-  if (!url || !token || userIds.size === 0) return null;
+  if (!url || !token) return null;
   const anthropic = createAnthropic({ baseURL: `${url}/v1`, apiKey: token, fetch: recordingFetch(deps.fetch ?? globalThis.fetch) });
   const models = { main: (env.MODEL_MAIN ?? '').trim() || DEFAULT_MODEL_MAIN, light: (env.MODEL_LIGHT ?? '').trim() || DEFAULT_MODEL_LIGHT };
-  return { name: 'bridge', onlyServed: true, images: true, documents: true, serves: (userId) => userIds.has(userId), model: (role) => anthropic(models[role]), limits: LIMITS };
+  return { name: 'bridge', onlyServed: true, images: true, documents: true, serves: () => true, model: (role) => anthropic(models[role]), limits: LIMITS };
 };
 
 export interface StagingModelChoices {
@@ -33,7 +32,7 @@ export interface StagingModelChoices {
 const STAGING_MODELS = { haiku: DEFAULT_MODEL_LIGHT, sonnet: DEFAULT_MODEL_MAIN } as const;
 
 /**
- * 스테이징의 리뷰용: 진짜 모델을 켠 계정만 다리로 보낸다. 이름이 `bridge` 라서 대화·작업·읽는 호출이 운영의 구독 주인과 같은 길이다.
+ * 스테이징의 리뷰용: 진짜 모델을 켠 계정만 다리로 보낸다. 이름이 `bridge` 라서 대화·작업·읽는 호출이 운영의 다리와 같은 길이다.
  * 다리 설정이 비어도 켠 계정은 계속 맡는다 — 가짜 모델로 넘어가지 않고 실패한다.
  */
 export function stagingBridgeProvider(env: NodeJS.ProcessEnv, choices: StagingModelChoices, deps: { fetch?: typeof globalThis.fetch } = {}): ModelProvider {

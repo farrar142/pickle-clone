@@ -32,7 +32,7 @@ const USE = { id: 'u1', name: 'use_pc', input: {} };
 const LIST = { id: 'l1', name: 'pc_list', input: { path: '.' } };
 const RUN = { id: 'r1', name: 'pc_run', input: { command: 'dir', explain: '목록 보기' } };
 
-const pc: PcDeps = { directory, userIds: ['*'], stopPollMs: 5 };
+const pc: PcDeps = { directory, stopPollMs: 5 };
 const deps = () => ({ db: e.t.db, redis: e.redis, router: scripted.router, computer, pc });
 
 /** 모델이 `calls` 를 한 번에 하나씩 부르고, 다 부르면 끝낸다. */
@@ -129,6 +129,18 @@ describe('PC 에서 하는 일', () => {
     script([USE, read('b.txt')]);
     await runTask(deps(), next);
     expect((await taskRow(next)).status).toBe('succeeded');
+  });
+
+  it('어느 계정이든 같은 PC 도구를 받는다', async () => {
+    const toolsOf = async () => {
+      const { taskId } = await start(USE, (userId, phone) => add(userId, phone));
+      script([USE]);
+      await runTask(deps(), taskId);
+      return scripted.seen.at(-1)!.tools.filter((t) => /^(pc|screen)_/.test(t));
+    };
+    const first = await toolsOf();
+    expect(first).toEqual(expect.arrayContaining(['pc_list', 'pc_run', 'screen_windows']));
+    expect(await toolsOf()).toEqual(first);
   });
 
   it('바깥 글은 한 번 묻고, 다음 일은 새로 읽은 것이 있을 때만 다시 묻는다', async () => {
