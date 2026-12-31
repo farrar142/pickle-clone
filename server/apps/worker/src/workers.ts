@@ -6,7 +6,7 @@ import { cards, peerErrands, permissionRequests, tasks, type Db } from '@pickle/
 import type { ObjectStore } from '@pickle/storage';
 import type { LoginStateStore, SecretVault } from '@pickle/vault';
 import type { ResumeQueue } from '@pickle/core/task/interrupt.js';
-import { isGone, matchPhonebook, NO_PEER_TASKS, PC_ONLINE_CHANNEL, subscriberConnection, patchCard, preemptChannel, type PeerDeps, type PcOnline, type Speaker, type TaskCardState } from '@pickle/events';
+import { isGone, matchPhonebook, NO_PEER_TASKS, PC_ONLINE_CHANNEL, subscriberConnection, patchCard, preemptChannel, usageStanding, type PeerDeps, type PcOnline, type Speaker, type TaskCardState } from '@pickle/events';
 import { errorKind, LlmNotConfiguredError, withModelPurpose, withoutUsage, type ModelRouter } from '@pickle/agent';
 import { createPeerQueues, DEFAULT_PREFIX, QUEUE_CHAT, QUEUE_COMPUTER, QUEUE_PC, QUEUE_PEER, QUEUE_NOTICE, QUEUE_PEER_NOTIFY, QUEUE_SETUP, QUEUE_CONNECT, QUEUE_READ, QUEUE_PHONE, QUEUE_PHONEBOOK, QUEUE_SCHEDULE, QUEUE_SYNC, QUEUE_AUTOMATIONS, type AutomationJob, type ConnectJob, type ReadJob, type PhoneJob, type PhonebookMatchJob, type ScheduleJob, type SyncJob, type ChatJob, type ComputerJob, type PeerJob, type NoticeJob, type PeerNotifyJob, type SetupJob } from '@pickle/queues';
 import { runPhoneJob } from '@pickle/core/phone/feature.js';
@@ -382,6 +382,8 @@ export function startWorkers(o: WorkersOptions): Workers {
         counted(async (job: Job<PeerJob>, token?: string) => {
           const [e] = await o.db.select({ turn: peerErrands.turnUserId, requester: peerErrands.requesterId }).from(peerErrands).where(eq(peerErrands.id, job.data.errandId));
           if (!e || (await isGone(o.db, e.turn))) return;
+          // 소진이면 내 쪽 말하기가 멈춘다. 용건은 기존 만료를 따른다(명세 21 §3).
+          if (e.turn === e.requester && (await usageStanding(o.db, e.turn, now())) !== 'ok') return;
           try {
             const talk = () => withModelPurpose('peer', () => runPeerTurn(peerDeps, speaker, job.data.errandId, e.turn));
             // 내가 시작한 용건의 내 쪽 말하기만 깎는다. 남이 시작한 용건에 답하는 것은 아니다.

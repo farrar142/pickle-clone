@@ -1,3 +1,4 @@
+import { withUsageCharge } from '@pickle/agent';
 /**
  * 넘기기 e2e(넷째 조각 명세 04): 대화 차례·작업(worker) + dev-llm + 가짜 캡차 + Chromium + api + live 를 실제로 잇는다.
  * 컨테이너의 neko 만 가짜다: live 가 보낸 조작 말을 같은 Chromium 의 마우스·키보드로 옮긴다. 영상은 보지 않는다.
@@ -122,13 +123,13 @@ describe.skipIf(!exe)('직접 조작 e2e', { timeout: 30_000 }, () => {
     const turn = createTurnRunner(router, { computerQueue: { enqueue: async (taskId) => void queued.push(taskId) } });
     const deps = { db: h.t.db, redis: h.redis };
     const { message } = await postMessage(h.t.db, h.redis, { userId, role: 'user', kind: 'text', body: { text: '가짜 캡차 열어' } });
-    await turn(deps, userId, message.id);
+    await withUsageCharge(async () => {}, () => turn(deps, userId, message.id));
     const taskId = queued[0]!;
     const host = new FakeComputerHost();
-    const done = runTask(
+    const done = withUsageCharge(async () => {}, () => runTask(
       { ...deps, router, computer: shop.computer, live: { host, stream, holdSeconds, driveSeconds: 600, maxPerTask: 3 }, permission: { maxHolding: 100, slots: 101 } },
       taskId,
-    );
+    ));
     const said = async () => (await h.t.db.select().from(messages).where(eq(messages.userId, userId))).filter((m) => m.role === 'pickle' && m.kind === 'text').map((m) => (m.body as { text: string }).text).join('\n');
     await Promise.race([
       events.until(() => events.got.some((g) => g.type === 'card.created' && (g.payload as { bundleRef: string }).bundleRef === 'takeover-card@1')),

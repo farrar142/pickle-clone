@@ -1,3 +1,4 @@
+import { chargeUsage, usageSettings } from '@pickle/events';
 /** 통화 차례: 잠금·허용 도구·확정 뒤 실행(명세 07 §6). */
 import { eq } from 'drizzle-orm';
 import { simulateReadableStream } from 'ai';
@@ -11,7 +12,7 @@ import { UserLock } from '@pickle/core/base/userLock.js';
 import { loadCallSettings } from '@pickle/protocol';
 import { CALL_CARD_TEXT, phoneFeature } from '@pickle/core/phone/phoneFeature.js';
 import { CALL_ALLOWED_TOOLS } from '../src/tools.js';
-import { BUSY_TEXT, BYE_TEXT, createCallTurn, GIVE_UP_TEXT, REFUSED_TEXT, STARTED_TEXT, STOPPED_TEXT, type CallTurnDeps, type CallTurnInput } from '../src/turn.js';
+import { BUSY_TEXT, BYE_TEXT, createCallTurn, GIVE_UP_TEXT, REFUSED_TEXT, STARTED_TEXT, STOPPED_TEXT, USAGE_BYE_TEXT, type CallTurnDeps, type CallTurnInput } from '../src/turn.js';
 import { deferred, FakeComputer, scriptedRouter, SEARCH, seedTask, textReply, toolReply } from '../../worker/tests/computerHelpers.js';
 import { createEnv, newSettingUser, type Env } from '../../worker/tests/helpers.js';
 
@@ -35,7 +36,7 @@ function streaming(handler: (s: Seen) => unknown) {
       const prompt = o.prompt as Array<{ content: unknown }>;
       const s: Seen = { system: String(prompt[0]!.content), json: JSON.stringify(prompt), tools: (o.tools ?? []).map((t) => t.name) };
       seen.push(s);
-      const r = handler(s) as { content: Array<Record<string, unknown>>; finishReason: unknown; usage: unknown };
+      const r = (await handler(s)) as { content: Array<Record<string, unknown>>; finishReason: unknown; usage: unknown };
       const parts = r.content.flatMap((c) => (c.type === 'text' ? [{ type: 'text-start', id: '0' }, { type: 'text-delta', id: '0', delta: c.text }, { type: 'text-end', id: '0' }] : [c]));
       return { stream: simulateReadableStream({ chunks: [...parts, { type: 'finish', finishReason: r.finishReason, usage: r.usage }] as never[], initialDelayInMs: null, chunkDelayInMs: null }) };
     },
@@ -232,5 +233,23 @@ describe('통화에서 시작한 작업', () => {
     expect(scripted.seen[0]!.system).not.toContain('(ask_when_needed)');
     const [row] = await e.t.db.select().from(permissionRequests).where(eq(permissionRequests.taskId, taskId));
     expect(row!.autonomy).toBe('ask_irreversible');
+  });
+});
+
+describe('사용량 소진', () => {
+  const limit = async (userId: string) => chargeUsage(e.t.db, e.redis, userId, usageSettings().dailyUnits);
+
+  it('지금 답은 마치고 말한 뒤 끊는다. 이미 다 썼으면 모델을 부르지 않는다', async () => {
+    const u = await caller();
+    // 답하는 사이에 다 쓴다.
+    const m = streaming(async () => {
+      await limit(u.userId);
+      return textReply('네, 말씀하세요.');
+    });
+    let hung = 0;
+    const over = { hangUp: () => (hung += 1) };
+    expect(await collect(turnWith(m.router)(input(u, '여보세요', u.bubble('여보세요'), over)))).toBe(`네, 말씀하세요.\n${USAGE_BYE_TEXT}`);
+    expect(await collect(turnWith(m.router)(input(u, '또', u.bubble('또'), over)))).toBe(USAGE_BYE_TEXT);
+    expect([hung, m.seen.length]).toEqual([2, 1]);
   });
 });
