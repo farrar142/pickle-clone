@@ -1,4 +1,4 @@
-import { and, asc, count, eq, desc, exists, gt, isNull, lt, sql } from 'drizzle-orm';
+import { and, asc, count, eq, desc, exists, gt, inArray, isNull, lt, sql } from 'drizzle-orm';
 import type { ModelMessage } from 'ai';
 import type { Redis } from 'ioredis';
 import { logFailure, permissionTaskLimitText, permissionWaitingLimitText, type PermissionInput, type toolResultMessage, type AnsweredCard, type AgentCall } from '@pickle/agent';
@@ -97,6 +97,28 @@ export async function requestCount(db: Db, taskId: string, kind: 'permission' | 
 }
 
 /**
+ * [taskIds] 가운데 사용자가 직접 조작을 마친 화면을 아직 갖고 있는 작업. 그 뒤에 컨테이너를 내린 대기가 있으면 화면은 이미 없다.
+ * 이 화면은 사람이 다시 손대야 만들어지므로 자리를 낼 때 마지막에 낸다(02-autonomy §8 「칸」).
+ */
+export async function drivenTasks(db: DbExecutor, taskIds: string[]): Promise<Set<string>> {
+  const driven = new Set<string>();
+  if (taskIds.length === 0) return driven;
+  const rows = await db
+    .select({ taskId: permissionRequests.taskId, kind: permissionRequests.kind, done: sql<boolean>`coalesce(${permissionRequests.takeover}->>'result', '') = 'done'`, released: permissionRequests.containerReleasedAt })
+    .from(permissionRequests)
+    .where(inArray(permissionRequests.taskId, taskIds))
+    .orderBy(asc(permissionRequests.createdAt));
+  for (const r of rows) {
+    if (r.done) driven.add(r.taskId);
+    else if (r.kind !== 'takeover' && r.released) driven.delete(r.taskId);
+  }
+  return driven;
+}
+
+/** 자리를 낼 순서: 직접 조작이 없었던 대기가 앞, 같으면 오래된 것이 앞. */
+export const spareFirst = <T extends { taskId: string }>(rows: T[], driven: ReadonlySet<string>): T[] => [...rows].sort((a, b) => Number(driven.has(a.taskId)) - Number(driven.has(b.taskId)));
+
+/**
  * 대기를 연다: 요청 행·카드·`running → awaiting_permission`·이어갈 이력·단계 줄·작업 카드 패치를 한 트랜잭션에 쓴다.
  * 그만두거나 바꾸라는 말이 와 있으면 아무것도 쓰지 않는다.
  */
@@ -113,13 +135,20 @@ export async function openWait(deps: { db: Db; redis: Redis }, limits: Permissio
       .where(and(eq(permissionRequests.status, 'open'), isNull(permissionRequests.containerReleasedAt), gt(permissionRequests.holdUntil, a.now)))
       .orderBy(asc(permissionRequests.createdAt));
     const codeSlot = spec.codeSlot === true;
-    let held = !a.noContainer && holding.filter((h) => h.code === codeSlot).length < (codeSlot ? limits.maxCodeHolding : limits.maxHolding);
+    const driven = await drivenTasks(tx, [...holding.map((h) => h.taskId), a.taskId]);
+    // 직접 조작을 마친 화면의 대기는 직접 조작이 없었던 대기의 자리를 받는다.
+    const keep = !codeSlot && driven.has(a.taskId);
+    const same = holding.filter((h) => h.code === codeSlot).length;
+    let held = !a.noContainer && (keep || same < (codeSlot ? limits.maxCodeHolding : limits.maxHolding));
     // 종류를 합친 상한: 넘치면 인증번호 대기만 허락 대기를 비키게 하고 들어간다(허락은 나중에 처음부터 이어 갈 수 있다).
     const over = holding.length - (limits.slots - 1) + 1;
     // 직접 조작은 비키지 않고 길게 간다. 그동안의 인증번호 대기는 비킬 것이 모자라면 새 일 몫의 칸까지 쥔다(넷째 조각 명세 §6).
-    const yieldable = codeSlot ? holding.filter((h) => !h.code && h.kind !== 'takeover') : [];
+    const plain = holding.filter((h) => !h.code && h.kind !== 'takeover');
+    const yieldable = codeSlot ? spareFirst(plain, driven) : keep ? plain.filter((h) => !driven.has(h.taskId)) : [];
+    // 비켜야 들어갈 수 있는 수: 종류를 합친 상한과, 지키는 대기면 허락 대기의 상한.
+    const need = Math.max(over, keep ? same - limits.maxHolding + 1 : 0);
     const spare = codeSlot && holding.some((h) => h.kind === 'takeover') ? 1 : 0;
-    if (over > yieldable.length + spare) held = false;
+    if (need > yieldable.length + spare) held = false;
     if (spec.codeSlot && !held) {
       const reason = a.noContainer ? 'no_computer' : holding.filter((h) => h.code).length >= limits.maxCodeHolding ? 'code_slot_taken' : 'slots_full';
       return { refused: CODE_BUSY_TEXT, reason };
@@ -156,7 +185,7 @@ export async function openWait(deps: { db: Db; redis: Redis }, limits: Permissio
     });
     // 여기까지 와야 비키게 한다(말이 와서 열지 않는 대기 때문에 남의 것을 내리지 않게). 답이 온 것은 건드리지 않는다.
     const yielded: Array<{ requestId: string; taskId: string }> = [];
-    for (const h of held && over > 0 ? yieldable.slice(0, over) : []) {
+    for (const h of held && need > 0 ? yieldable.slice(0, need) : []) {
       if (await releaseContainer(tx, h.requestId, a.now)) yielded.push(h);
     }
     return { requestId, cardId: card.cardId, held, envs: [...envs, patched.env], yielded };

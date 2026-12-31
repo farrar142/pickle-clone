@@ -1,5 +1,5 @@
 /** 이 job 이 시작할 자리: 대화 차례가 넘긴 것이거나, 대기에 남긴 `tasks.resume` 이거나. */
-import { asc, eq } from 'drizzle-orm';
+import { and, asc, eq, sql } from 'drizzle-orm';
 import { cards, permissionRequests, tasks, taskSteps } from '@pickle/db';
 import { PC_TAKEOVER_DISMISSED_TEXT, PC_TAKEOVER_DONE_TEXT, PC_TAKEOVER_TIMEOUT_TEXT, toolResultMessage } from '@pickle/agent';
 import { cancelRequested, declinesOption, patchCard } from '@pickle/events';
@@ -131,10 +131,15 @@ async function fromAnswer(d: Desk, s: State): Promise<void> {
   s.seq = Math.max(s.seq, steps.at(-1)?.seq ?? 0);
   s.everTouched ||= s.touchedAfterAnswer;
   const result = await applyAnswer(d, s, request, { resumed: true });
+  const [drove] = await d.db
+    .select({ id: permissionRequests.id })
+    .from(permissionRequests)
+    .where(and(eq(permissionRequests.taskId, d.taskId), eq(permissionRequests.kind, 'takeover'), sql`${permissionRequests.takeover}->>'result' = 'done'`))
+    .limit(1);
   s.messages = [
     ...saved.messages,
     toolResultMessage([...(saved.results ?? []), { call: { id: request.callId, name: result.name, input: {} }, ok: true, text: result.text }]),
-    { role: 'user', content: resumeNotice(steps.filter((step) => !isAsk(d, step.tool) && step.tool !== 'vault_confirm'), { input: request.kind === 'vault' }) },
+    { role: 'user', content: resumeNotice(steps.filter((step) => !isAsk(d, step.tool) && step.tool !== 'vault_confirm'), { input: request.kind === 'vault', drove: drove !== undefined }) },
   ];
 }
 
