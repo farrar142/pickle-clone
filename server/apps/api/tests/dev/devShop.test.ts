@@ -209,18 +209,21 @@ describe.skipIf(!exe)('가짜 가게 — 실제 Chromium 에서', () => {
   beforeAll(async () => {
     // localhost 로 연 가게가 127.0.0.1 의 결제 대행 프레임을 연다 — 서로 다른 사이트다.
     shop = await startDevShop({ port: 0, payHost: '127.0.0.1' });
-    for (let i = 0; i < 2; i++) {
-      const chrome = await launchChromium(exe!);
-      chromes.push(chrome);
-      const browser = await chromium.connectOverCDP(chrome.cdpUrl);
-      browsers.push(browser);
-      pages.push(browser.contexts()[0]!.pages()[0]!);
-    }
-    // 브라우저의 첫 이동은 몇 초까지 걸린다(렌더러·글꼴 준비). 시험 시간 한도가 아니라 준비에서 치른다.
-    for (const page of pages) {
-      await page.goto(`${shop.url}/`);
-      await page.getByRole('button', { name: '장바구니 담기' }).first().waitFor();
-    }
+    // 두 브라우저는 함께 띄운다 — 차례로 띄우면 붐비는 러너에서 준비만으로 걸이 한도를 넘는다.
+    const ready = await Promise.all(
+      [0, 1].map(async () => {
+        const chrome = await launchChromium(exe!);
+        chromes.push(chrome);
+        const browser = await chromium.connectOverCDP(chrome.cdpUrl);
+        browsers.push(browser);
+        const page = browser.contexts()[0]!.pages()[0]!;
+        // 브라우저의 첫 이동은 몇 초까지 걸린다(렌더러·글꼴 준비). 시험 시간 한도가 아니라 준비에서 치른다.
+        await page.goto(`${shop.url}/`);
+        await page.getByRole('button', { name: '장바구니 담기' }).first().waitFor();
+        return page;
+      }),
+    );
+    pages.push(...ready);
   });
   afterAll(async () => {
     for (const b of browsers) await b.close().catch(() => {});
