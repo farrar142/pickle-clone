@@ -720,6 +720,7 @@ IMAGE_API_KEY=<내 키>
 | [18](docs/spec/18-remaining.md) | 문서 만들기, 답장, 앱 잠금, MCP, 어댑터 |
 | [19](docs/spec/19-look-widget.md) | 피클 모습, 홈 화면 위젯, MCP 서버 직접 추가 |
 | [20](docs/spec/20-login-card-progress.md) | 로그인 카드, 작업 진행 알림 |
+| [21](docs/spec/21-match-original.md) | 사용량 한도, 피클끼리 답 전하기, 친구 요청, 메일 보내기, 아침 브리핑, 비밀 정보 |
 
 수정하고 테스트하려면 [개발 문서](docs/development.md).
 
