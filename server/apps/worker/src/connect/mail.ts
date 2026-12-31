@@ -59,10 +59,14 @@ export interface CalendarEvent {
   end: Date;
   allDay: boolean;
   place: string | null;
+  /** 구글만. 참석자의 주소와 내 응답. 남이 쓸 수 있는 값이라 모델에는 주지 않는다. */
+  attendees?: Array<{ email: string; self: boolean; response: string | null }>;
+  /** 구글만. 반복 일정의 한 회차면 그 원본 id. */
+  seriesId?: string | null;
 }
 
 export interface CalendarSource {
-  /** 기본 캘린더의 [from, to) 에 걸친 일정을 시작 순서로. 설명·참석자는 읽지 않는다. */
+  /** 기본 캘린더의 [from, to) 에 걸친 일정을 시작 순서로. 설명은 읽지 않는다. */
   list(query: { from: Date; to: Date; text?: string; limit: number; timeZone: string }): Promise<CalendarEvent[]>;
 }
 

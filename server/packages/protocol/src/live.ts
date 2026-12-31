@@ -143,6 +143,7 @@ export interface PickleLivePage {
   setMode(mode: LivePointerMode): void;
   /** 왼쪽 누르기. 트랙패드 모드는 좌표를 버리고 커서 자리를 누른다. */
   tap(x: number, y: number): void;
+  rightTap(x: number, y: number): void;
   /** 단추를 누른 채 이동(길게 누르고 끌기). */
   dragStart(x: number, y: number): void;
   dragMove(x: number, y: number): void;
@@ -159,7 +160,7 @@ export interface PickleLivePage {
 }
 
 export const PICKLE_LIVE_FUNCTIONS = [
-  'setMode', 'tap', 'dragStart', 'dragMove', 'dragEnd', 'scroll', 'moveCursor', 'zoom', 'pan', 'center', 'keyboard', 'paste',
+  'setMode', 'tap', 'rightTap', 'dragStart', 'dragMove', 'dragEnd', 'scroll', 'moveCursor', 'zoom', 'pan', 'center', 'keyboard', 'paste',
 ] as const satisfies readonly (keyof PickleLivePage)[];
 
 export type LiveScreenState = 'ready' | 'stalled' | 'closed' | 'replaced';

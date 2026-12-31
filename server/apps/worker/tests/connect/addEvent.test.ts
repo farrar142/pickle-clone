@@ -7,6 +7,7 @@ import { postMessage } from '@pickle/events';
 import { loadConnectSettings, type CalendarAddCardState } from '@pickle/protocol';
 import { FakeSecretVault } from '@pickle/vault/testing';
 import { startDevGoogle } from '../../../api/src/dev/devGoogle/index.js';
+import { findEvent, saveEvent } from '../../../api/src/dev/devGoogle/read.js';
 import { addEventFeature, DISCONNECTED_TEXT, DONE_TEXT, EXPIRED_TEXT, LOCKED_TEXT, parseEvent, RETRY_APPROVED_MS, RETRY_LABEL, whenText } from '../../src/connect/addEvent.js';
 import { linkFeature } from '@pickle/core/automation/link.js';
 import { lookUpFeature } from '../../src/chat/lookUp.js';
@@ -42,7 +43,8 @@ afterAll(async () => {
   await e.close();
 });
 
-async function connected(): Promise<string> {
+/** [mode] 'ask' 는 카드 흐름을 보는 시험의 값이다. 처음 값은 초대 응답을 뺀 모두 「허용」. */
+async function connected(mode: 'ask' | 'allow' = 'ask'): Promise<string> {
   const userId = await newSettingUser(e);
   await e.t.db.update(users).set({ onboardingStep: 'done' }).where(eq(users.id, userId));
   await e.t.db.insert(vaultKeys).values({ userId, keyId: `fake-${userId}`, signPk: 'x', logPk: 'x' });
@@ -57,6 +59,7 @@ async function connected(): Promise<string> {
   const state = `flow-${Math.random()}`;
   await e.t.db.insert(connectFlows).values({ state, userId, sessionId: crypto.randomUUID(), codeVerifier: verifier, appChallenge: 'a', code, expiresAt: new Date(clock.getTime() + 600_000) });
   await linkFeature.connectJobs!.complete!(deps, { kind: 'complete', userId, flowState: state });
+  if (mode === 'ask') await e.t.db.update(connections).set({ actions: { eventAdd: 'ask', eventChange: 'ask', eventDelete: 'ask' } }).where(eq(connections.userId, userId));
   return userId;
 }
 
@@ -68,7 +71,7 @@ async function say(userId: string, input: unknown = dentist, text = '일정에 �
   await turn(userId, await ask(userId, text));
 }
 const actions = (userId: string) => e.t.db.select().from(pendingActions).where(eq(pendingActions.userId, userId));
-const card = async (userId: string) => (await e.t.db.select().from(cards).where(eq(cards.userId, userId))).find((c) => c.bundleRef === 'calendar-add-card@2')!.state as CalendarAddCardState;
+const card = async (userId: string) => (await e.t.db.select().from(cards).where(eq(cards.userId, userId))).find((c) => c.bundleRef === 'calendar-add-card@3')!.state as CalendarAddCardState;
 const added = async (userId: string) =>
   ((await (await fetch(`${google.url}/__dev/events`)).json()) as { events: Array<Record<string, unknown>> }).events.filter((v) => v.account === `${userId}@example.com`);
 const bubbles = async (userId: string) => (await e.t.db.select({ body: messages.body }).from(messages).where(eq(messages.userId, userId)).orderBy(asc(messages.seq))).map((m) => (m.body as { text?: string }).text);
@@ -240,5 +243,95 @@ describe('메일에서 뽑은 일정', () => {
     await fromMail(userId, '{}');
     expect(await actions(userId)).toEqual([]);
     expect((await bubbles(userId)).at(-1)).toBe('메일에서 일정으로 넣을 내용을 찾지 못했어요.');
+  });
+});
+
+describe('카드 없이(명세 21 §7)', () => {
+  const at = (hhmm: string) => ({ dateTime: `2026-12-28T${hhmm}:00+09:00` });
+  const put = (userId: string, id: string, extra: object = {}) => saveEvent(`${userId}@example.com`, { id, summary: '스케일링', start: at('15:00'), end: at('16:00'), ...extra });
+  const found = (userId: string, id: string) => findEvent(`${userId}@example.com`, id)!;
+  const cardsOf = async (userId: string) => (await e.t.db.select().from(cards).where(eq(cards.userId, userId))).map((c) => c.state as CalendarAddCardState);
+  async function call(userId: string, name: string, input: unknown, text: string) {
+    next = [{ id: crypto.randomUUID(), name, input }];
+    await turn(userId, await ask(userId, text));
+  }
+  /** 「되돌리기」나 승인 단추를 누른다. */
+  async function press(userId: string) {
+    await run(userId, await approve(userId));
+  }
+
+  it('넣고 「되돌리기」로 지운다', async () => {
+    const userId = await connected('allow');
+    await say(userId);
+    const [a] = await actions(userId);
+    expect([a!.kind, a!.state]).toEqual(['calendar_delete', 'open']);
+    expect(await cardsOf(userId)).toMatchObject([{ undo: true, approveLabel: '되돌리기' }]);
+    const [event] = await added(userId);
+    await press(userId);
+    expect(found(userId, event!.id as string).status).toBe('cancelled');
+    expect((await cardsOf(userId))[0]).toMatchObject({ status: 'done', statusText: '되돌렸어요' });
+  });
+
+  it('하나뿐이고 말에 적힌 것은 바로 고치고 지운다. 되돌리면 앞 값이 된다', async () => {
+    const userId = await connected('allow');
+    put(userId, 'scale1');
+    await call(userId, 'change_event', { quote: '스케일링 5시로', query: '스케일링', start: '2026-12-28T17:00' }, '스케일링 5시로 옮겨 줘');
+    expect(Date.parse(found(userId, 'scale1').start!.dateTime!)).toBe(Date.parse('2026-12-28T17:00:00+09:00'));
+    await press(userId);
+    expect(Date.parse(found(userId, 'scale1').start!.dateTime!)).toBe(Date.parse('2026-12-28T15:00:00+09:00'));
+
+    const other = await connected('allow');
+    put(other, 'scale2');
+    await call(other, 'delete_event', { quote: '스케일링 지워', query: '스케일링' }, '스케일링 지워 줘');
+    expect(found(other, 'scale2').status).toBe('cancelled');
+    await press(other);
+    expect(found(other, 'scale2').status).toBe('confirmed');
+  });
+
+  it('여럿이거나, 말에 없는 것으로 찾았거나, 참석자가 있으면 카드만 올린다', async () => {
+    const userId = await connected('allow');
+    put(userId, 'scale3');
+    await call(userId, 'delete_event', { quote: '그거 지워', query: '스케일링' }, '그거 지워 줘');
+    expect((await actions(userId)).map((a) => [a.kind, a.state])).toEqual([['calendar_delete', 'open']]);
+    expect(found(userId, 'scale3').status).toBe('confirmed');
+
+    const invited = await connected('allow');
+    put(invited, 'scale4', { attendees: [{ email: 'kim@example.com' }] });
+    await call(invited, 'delete_event', { quote: '스케일링 지워', query: '스케일링' }, '스케일링 지워 줘');
+    expect((await actions(invited))[0]).toMatchObject({ state: 'open', payload: { google: { op: 'remove', notify: true } } });
+    expect(found(invited, 'scale4').status).toBe('confirmed');
+  });
+
+  it('반복 일정은 이번만·전체 두 카드를 올린다', async () => {
+    const userId = await connected('allow');
+    put(userId, 'series1', { recurrence: ['RRULE:FREQ=WEEKLY'] });
+    put(userId, 'series1_a', { recurringEventId: 'series1' });
+    await call(userId, 'delete_event', { quote: '스케일링 지워', query: '스케일링' }, '스케일링 지워 줘');
+    const rows = await actions(userId);
+    expect(rows.map((a) => (a.payload as { google: { eventId: string } }).google.eventId).sort()).toEqual(['series1', 'series1_a']);
+  });
+
+  it('초대 응답은 처음에는 묻는다. 누르면 내 답만 바꾼다', async () => {
+    const userId = await connected('allow');
+    put(userId, 'invite1', { attendees: [{ email: 'kim@example.com', responseStatus: 'accepted' }, { email: `${userId}@example.com`, self: true, responseStatus: 'needsAction' }] });
+    await call(userId, 'respond_invite', { quote: '스케일링 초대 수락', query: '스케일링', response: 'accept' }, '스케일링 초대 수락해 줘');
+    expect(found(userId, 'invite1').attendees!.map((a) => a.responseStatus)).toEqual(['accepted', 'needsAction']);
+    await press(userId);
+    expect(found(userId, 'invite1').attendees!.map((a) => a.responseStatus)).toEqual(['accepted', 'accepted']);
+  });
+});
+
+describe('단추로만 되는 일정 카드', () => {
+  it('말로는 승인되지 않고, 그만두라는 말에는 닫는다', async () => {
+    const userId = await connected();
+    await say(userId);
+    const [a] = await actions(userId);
+    next = [{ id: crypto.randomUUID(), name: 'approve_card', input: { card: a!.id, quote: '응 넣어' } }];
+    await turn(userId, await ask(userId, '응 넣어'));
+    expect((await actions(userId))[0]!.state).toBe('open');
+    next = [{ id: crypto.randomUUID(), name: 'cancel_work', input: { ids: [a!.id], quote: '넣지 마' } }];
+    await turn(userId, await ask(userId, '넣지 마'));
+    expect((await actions(userId))[0]!.state).toBe('dismissed');
+    expect(await card(userId)).toMatchObject({ status: 'dismissed', statusText: '일정에 넣지 않았어요' });
   });
 });

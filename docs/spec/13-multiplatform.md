@@ -38,7 +38,7 @@ graph TD
 | ui | 화면·`AppController` | 안드로이드 API 를 직접 쓰는 화면, live 주소 해석(OkHttp) | live 주소 해석(Foundation) |
 | app / iosApp | | 매니페스트·서비스·푸시 | 생명 주기·Swift 구현 |
 
-`iosApp` 은 저장소 루트의 Xcode 프로젝트다. `PickleShared` 프레임워크는 `ui` 가 만들고 `interpreter` 를 함께 내보낸다. 아이폰의 글자 속성은 시스템 ICU 로 읽는다. 안드로이드의 `PickleApp` 에 해당하는 조립은 `ui` 의 `iosMain`(`IosApp`)에 있고, Swift 셸은 빌드 설정의 `PICKLE_SERVER_URL`·`PICKLE_APP_SCHEME` 을 넘긴다. 바깥 http 주소는 실제 기기 시험 구성(`iosApp/DeviceTest.xcconfig`)만 연다. 루트 화면은 안드로이드와 같은 `PickleRoot` 이고 대화·카드·승인·통화·보관함·산출물 파일·연락처·PC 까지 된다. 통화는 앱이 떠 있을 때만 받고, 통화 중에 뒤로 가거나 화면이 꺼지면 오디오 배경 모드가 잇는다. 알림과 직접 조작은 아직 조립하지 않는다. 앱은 `LocalNotYet` 에 그 기능을 넣어 그리로 들어가는 길을 감추거나 「아이폰에서는 아직 쓸 수 없어요」로 답한다. 원격 푸시가 없어 알림 권한은 묻지 않는다.
+`iosApp` 은 저장소 루트의 Xcode 프로젝트다. `PickleShared` 프레임워크는 `ui` 가 만들고 `interpreter` 를 함께 내보낸다. 아이폰의 글자 속성은 시스템 ICU 로 읽는다. 안드로이드의 `PickleApp` 에 해당하는 조립은 `ui` 의 `iosMain`(`IosApp`)에 있고, Swift 셸은 빌드 설정의 `PICKLE_SERVER_URL`·`PICKLE_LIVE_URL`·`PICKLE_APP_SCHEME` 을 넘긴다. 바깥 http 주소는 실제 기기 시험 구성(`iosApp/DeviceTest.xcconfig`)만 연다. 루트 화면은 안드로이드와 같은 `PickleRoot` 이고 대화·카드·승인·통화·보관함·산출물 파일·연락처·PC·직접 조작까지 된다. 통화는 앱이 떠 있을 때만 받고, 통화 중에 뒤로 가거나 화면이 꺼지면 오디오 배경 모드가 잇는다. 직접 조작은 `PICKLE_LIVE_URL` 의 페이지를 `WKWebView` 로 열고 WebRTC 는 안드로이드처럼 그 페이지가 돌린다. 알림은 아직 조립하지 않는다. 앱은 `LocalNotYet` 에 그 기능을 넣어 그리로 들어가는 길을 감추거나 「아이폰에서는 아직 쓸 수 없어요」로 답한다. 원격 푸시가 없어 알림 권한은 묻지 않는다.
 
 `app` 은 안드로이드 앱 모듈로 남는다. applicationId, 서명, 컴포넌트 클래스가 여기 있다. `MainActivity` 와 컴포넌트 클래스는 `app` 에서 옮기지 않는다.
 
@@ -378,8 +378,6 @@ Ktor 로 바꾸면서 두 엔진에서 같아야 하는 것. 안드로이드의 
 | 10′ | 선행: 10. **실제 아이폰 필요**(무료 계정으로 할 수 있다). 블루투스 확인의 아이폰 쪽 | 안드로이드 → 아이폰, 아이폰 → 안드로이드, 아이폰 → 아이폰. 상대가 안드로이드면 실제 안드로이드 기기, 아이폰끼리면 아이폰 두 대가 필요하다. 끝나기 전에는 아이폰의 키 옮기기를 확인한 것으로 적지 않는다 | 이 문서 | |
 | 마지막 | [계정이 생기면](#계정이-생기면) | 실기기, 스테이징 | README, 셀프호스팅 절, keys, diagrams | |
 
-직접 조작(PC·브라우저 화면)은 첫 버전 뒤에 한다.
-
 ### 버전 올리기
 
 CMP 1.13.0 은 androidx Compose 1.13.0 을 끌어와 compileSdk 37.1 이상을 요구하고, Material3 1.5.0 에서는 값 방식 `Slider` 의 `thumb`·`track` 을 다시 써야 한다. CMP 1.11.1·material3 1.9.0 은 androidx Compose 1.11.2·Material3 1.4.0 을 써서 compileSdk 36 과 지금 `Slider` 로 컴파일된다.
@@ -417,9 +415,9 @@ androidx Compose 1.11 의 테스트 동작이 두 가지 바뀐다([조사](../r
 
 | 첫 버전 | 계정이 생기면 | 나중 |
 |---|---|---|
-| 로그인(이메일, 외부 OIDC 는 개발용 콜백), 온보딩 | 외부 OIDC 의 Universal Link 콜백 | 직접 조작 |
-| 대화, 카드, 승인 | 원격 푸시 | 위젯, 시리·단축어 |
-| 보관함, 사용 기록, 생체 잠금, 키 옮기기 | iCloud Keychain | 결제 |
+| 로그인(이메일, 외부 OIDC 는 개발용 콜백), 온보딩 | 외부 OIDC 의 Universal Link 콜백 | 위젯, 시리·단축어 |
+| 대화, 카드, 승인, 직접 조작 | 원격 푸시 | 결제 |
+| 보관함, 사용 기록, 생체 잠금, 키 옮기기 | iCloud Keychain | |
 | 마이, 아카이브, 먼저 말하기, 연락처, PC | 초대·연결의 Universal Links | |
 | 통화·연습 전화(앱이 떠 있을 때) | 앱이 꺼졌을 때의 전화 수신 | |
 

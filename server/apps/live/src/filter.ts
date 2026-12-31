@@ -41,6 +41,7 @@ export function parsePageMessage(raw: string): PageMessage | null {
     case 'ping':
     case 'down':
     case 'up':
+    case 'menu':
       return { t: m.t };
     case 'move':
       return int(m.x, 0, MAX_COORDINATE) && int(m.y, 0, MAX_COORDINATE) ? { t: 'move', x: m.x, y: m.y } : null;
@@ -89,6 +90,8 @@ export class InputGate {
     } else if (m.t === 'keydown') {
       if (!this.keys.has(m.keysym) && this.keys.size >= MAX_HELD_KEYS) return no;
       this.keys.add(m.keysym);
+    } else if (m.t === 'menu') {
+      if (this.button) return no;
     } else if (m.dx === 0 && m.dy === 0) {
       return no;
     }

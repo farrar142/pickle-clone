@@ -180,6 +180,15 @@ describe('연결의 공개 범위', () => {
     const before = await version();
 
     for (const bad of [{ peerShare: 'all' }, { peerShare: true }, { mailOn: 'by_level' }]) expect((await patch(bad)).statusCode).toBe(400);
+
+    // 동작별 설정(명세 21 §7): 처음 값은 초대 응답만 묻고, 보낸 칸만 바뀐다. 휴대폰 캘린더는 따로 둔다.
+    const defaults = { eventAdd: 'allow', eventChange: 'allow', eventDelete: 'allow', inviteReply: 'ask' };
+    for (const bad of [{ actions: {} }, { actions: { eventAdd: 'never' } }, { actions: { mailSend: 'allow' } }]) expect((await patch(bad)).statusCode).toBe(400);
+    await patch({ actions: { eventAdd: 'ask' } });
+    expect((await patch({ actions: { inviteReply: 'allow' } })).json()).toMatchObject({ actions: { ...defaults, eventAdd: 'ask', inviteReply: 'allow' } });
+    const phone = await h.app.inject({ method: 'PATCH', url: '/v1/connections/phone', headers: bearer(s), payload: { actions: { eventDelete: 'ask' } } });
+    expect(phone.json()).toEqual({ phoneActions: { ...defaults, eventDelete: 'ask' } });
+    expect((await h.app.inject({ method: 'GET', url: '/v1/connections', headers: bearer(s) })).json()).toMatchObject({ phoneActions: { eventDelete: 'ask' } });
     expect((await patch({ peerShare: 'by_level' })).json()).toMatchObject({ peerShare: 'by_level' });
     expect(await version()).toBe(before);
     expect((await patch({ peerShare: 'never' })).json()).toMatchObject({ peerShare: 'never' });

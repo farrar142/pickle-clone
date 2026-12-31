@@ -91,6 +91,7 @@ export interface WireConnection {
   /** 첫 읽기 진행. 없으면 null. */
   sync: { status: string; done: number; total: number } | null;
   peerShare?: PeerShare;
+  actions?: ActionModes;
 }
 
 /** 그 사용자의 메일·일정 원문을 읽는 모델. 「연결 전 안내」가 이 값으로 어디로 보내는지 말한다. */
@@ -101,9 +102,25 @@ export interface ConnectionsResponse {
   available: ConnectProvider[];
   connections: WireConnection[];
   reader?: ReaderModel;
+  /** 휴대폰 캘린더의 동작별 설정. */
+  phoneActions?: ActionModes;
 }
 
 export type PendingActionKind = 'connect' | 'calendar_add' | 'calendar_change' | 'calendar_delete' | 'phone_call' | 'automation_offer' | 'mcp_add';
+/** 연결(과 휴대폰 캘린더)의 동작별 「허용」「먼저 묻기」(명세 21 §7). 저장에 없는 열쇠는 처음 값이다. */
+export const ACTION_DEFAULTS = { eventAdd: 'allow', eventChange: 'allow', eventDelete: 'allow', inviteReply: 'ask' } as const satisfies Record<string, ActionMode>;
+export type ActionMode = 'allow' | 'ask';
+export type ActionKey = keyof typeof ACTION_DEFAULTS;
+export type ActionModes = Record<ActionKey, ActionMode>;
+export const actionModes = (saved: unknown): ActionModes =>
+  Object.fromEntries(Object.entries(ACTION_DEFAULTS).map(([k, d]) => [k, (saved as Partial<ActionModes> | null)?.[k as ActionKey] ?? d])) as ActionModes;
+/** PATCH 의 `actions`: 아는 열쇠와 값만. 아니면 null. */
+export function parseActionModes(v: unknown): Partial<ActionModes> | null {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return null;
+  const entries = Object.entries(v);
+  return entries.length > 0 && entries.every(([k, m]) => k in ACTION_DEFAULTS && (m === 'allow' || m === 'ask')) ? (v as Partial<ActionModes>) : null;
+}
+
 export type PendingActionState = 'open' | 'approved' | 'done' | 'failed' | 'dismissed' | 'expired';
 
 /** 연결 카드가 여는 곳: 서버의 연결이거나 그 휴대폰의 캘린더. */
@@ -151,6 +168,8 @@ export interface CalendarAddCardState {
   approveLabel: string;
   status: PendingActionState;
   statusText: string | null;
+  /** 카드 없이 한 일의 「되돌리기」 카드다. 「넣지 않기」 단추를 두지 않는다. */
+  undo?: boolean;
 }
 
 /** `offer-card@1` 의 상태. 끝난 카드에는 `requestId`(= `actionId`)가 더해진다. */

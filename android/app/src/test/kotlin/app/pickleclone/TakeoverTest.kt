@@ -1,8 +1,5 @@
 package app.pickleclone
 
-import app.pickleclone.ui.LocalNotYet
-import app.pickleclone.ui.NotYet
-import androidx.compose.runtime.CompositionLocalProvider
 import android.text.InputType
 import android.view.inputmethod.EditorInfo
 import android.webkit.WebView
@@ -97,15 +94,6 @@ class TakeoverTest {
         """{"requestId":"$requestId","host":"shop.example","reason":"캡차가 나왔어요","status":"open","holdUntil":${holdUntil?.let { "\"$it\"" }},"doneText":null}"""
 
     @Test
-    fun 아직_없는_앱은_여는_단추_대신_까닭을_보이고_그만두기는_남긴다() {
-        val node = resolveBundle(parseBundle(bundleFile("takeover-card.bundle.json"))!!, Json.parseToJsonElement(open(null)).toValue(), "2026-12-23T04:00:00Z")!!
-        rule.setContent { PickleTheme { CompositionLocalProvider(LocalNotYet provides NotYet.entries.toSet()) { TakeoverCard(node, "2026-12-23T04:00:00Z", TakeoverCardActions()) } } }
-        rule.onNodeWithText("아이폰에서는 아직 쓸 수 없어요").assertExists()
-        rule.onNodeWithText("직접 하기", substring = true).assertDoesNotExist()
-        rule.onNodeWithText("그만두기", substring = true).assertExists()
-    }
-
-    @Test
     fun 화면을_열기_전_카드는_다_했어요_없이_남은_시간과_경고를_보인다() {
         val calls = mutableListOf<String>()
         card(
@@ -114,19 +102,24 @@ class TakeoverTest {
         )
         rule.onNodeWithText("shop.example").assertExists()
         rule.onNodeWithText("피클: 캡차가 나왔어요").assertExists()
-        rule.onNodeWithText("남은 시간").assertExists()
+        rule.onNodeWithText("조작 없으면 닫힘").assertExists()
         rule.onNodeWithText("9:30").assertExists()
         rule.onNodeWithText("다 했어요").assertDoesNotExist()
         rule.onNodeWithText("비밀번호나 카드 번호를 달라는 화면이면 사이트 주소를 먼저 확인하세요").assertExists()
-        rule.onNodeWithText("직접 하기").performClick()
+        rule.onNodeWithText("브라우저 열기").performClick()
         rule.onNodeWithText("그만두기").performClick()
+        // 확인을 받기 전에는 보내지 않는다.
+        assertEquals(listOf("open shop.example"), calls)
+        rule.onNodeWithText("계속하기").performClick()
+        rule.onNodeWithText("그만두기").performClick()
+        rule.onAllNodesWithText("그만두기")[1].performClick()
         assertEquals(listOf("open shop.example", "done=false"), calls)
     }
 
     @Test
     fun 넘겨받은_카드는_다_했어요를_보이고_live_주소가_없으면_이어서_하기가_꺼진다() {
         card(open(null), TakeoverCardActions(canOpen = takeovers("").canOpen))
-        rule.onNodeWithText("직접 하기").assertDoesNotExist()
+        rule.onNodeWithText("브라우저 열기").assertDoesNotExist()
         rule.onNodeWithText("이어서 하기").assertIsNotEnabled()
         rule.onNodeWithText("다 했어요").assertIsEnabled()
     }
@@ -134,14 +127,14 @@ class TakeoverTest {
     @Test
     fun 화면을_열어_본_넘겨받은_카드는_남은_시간도_보인다() {
         card(open(null), TakeoverCardActions(canOpen = true, countdowns = mapOf(requestId to LiveCountdown(endsAtMs = 571_000, capped = false)), clock = { 1_000 }))
-        rule.onNodeWithText("남은 시간").assertExists()
+        rule.onNodeWithText("조작 없으면 닫힘").assertExists()
         rule.onNodeWithText("9:30").assertExists()
     }
 
     /** 「다 했어요」·남은 시간·그만두기 메뉴가 없다. */
     private fun assertNoAnswer() {
         rule.onNodeWithText("다 했어요").assertDoesNotExist()
-        rule.onNodeWithText("남은 시간", substring = true).assertDoesNotExist()
+        rule.onNodeWithText("조작 없으면", substring = true).assertDoesNotExist()
         rule.onNodeWithContentDescription("더보기").assertDoesNotExist()
     }
 
@@ -163,7 +156,54 @@ class TakeoverTest {
     fun 끝난_카드는_끝말만_남는다() {
         card("""{"requestId":"$requestId","host":"shop.example","reason":"캡차","status":"expired","holdUntil":null,"doneText":"시간이 지나 닫았어요"}""", TakeoverCardActions(canOpen = true))
         rule.onNodeWithText("시간이 지나 닫았어요").assertExists()
-        rule.onNodeWithText("직접 하기").assertDoesNotExist()
+        rule.onNodeWithText("브라우저 열기").assertDoesNotExist()
+    }
+
+    @Test
+    fun 시간이_지나_닫힌_카드는_다시_열어_달라고_할_수_있다() {
+        var asked = 0
+        card(
+            """{"requestId":"$requestId","host":"shop.example","reason":"캡차","status":"expired","holdUntil":null,"doneText":"시간이 지나 닫았어요"}""",
+            TakeoverCardActions(canOpen = true, pickleName = "콩이", onReopen = { asked++ }),
+        )
+        rule.onNodeWithText("콩이의 브라우저").assertExists()
+        rule.onNodeWithText("다시 열어 달라고 하기").performClick()
+        assertEquals(1, asked)
+    }
+
+    @Test
+    fun 영상이_끊기면_끊긴_초를_보이고_조작_방법을_열_수_있다() {
+        fake.on("POST", "/v1/requests/$requestId/live-view/prepare", "{}", status = 202)
+        fake.on("GET", "/v1/requests/$requestId/live-view", """{"status":"ready","error":null,"url":"https://live.example.test/s/#t"}""")
+        var time = 0L
+        val t = takeovers()
+        rule.setContent { PickleTheme { TakeoverHost(t, now = { time }) } }
+        rule.runOnIdle { t.show(requestId, "shop.example") }
+        rule.waitUntil(5_000) { t.open.value?.engine?.state?.value?.page != null }
+        val engine = t.open.value!!.engine
+        rule.runOnIdle { engine.pageState(1, "ready") }
+        rule.onNodeWithText("사용법").performClick()
+        rule.onNodeWithText("오른쪽 클릭").assertExists()
+        rule.onNodeWithText("확대한 화면 옮기기").assertExists()
+        // 엔진의 시계는 0 에 멈춰 있고 화면의 시계만 12초 뒤다.
+        time = 12_000
+        rule.runOnIdle { engine.pageState(1, "stalled") }
+        rule.onNodeWithText("영상이 끊겼어요 · 12초", substring = true).assertExists()
+    }
+
+    @Test
+    @Config(qualifiers = "+w800dp-h360dp-land")
+    fun 가로_화면은_머리와_단추를_한_줄에_둔다() {
+        fake.on("POST", "/v1/requests/$requestId/live-view/prepare", "{}", status = 202)
+        fake.on("GET", "/v1/requests/$requestId/live-view", """{"status":"ready","error":null,"url":"https://live.example.test/s/#t"}""")
+        val t = takeovers()
+        rule.setContent { PickleTheme { TakeoverHost(t, now = { 0 }) } }
+        rule.runOnIdle { t.show(requestId, "shop.example") }
+        rule.waitUntil(5_000) { t.open.value?.engine?.state?.value?.page != null }
+        rule.runOnIdle { t.open.value!!.engine.pageState(1, "ready") }
+        val done = rule.onNodeWithText("다 했어요").fetchSemanticsNode().boundsInRoot
+        val bar = rule.onNodeWithText("사용법").fetchSemanticsNode().boundsInRoot
+        assertTrue("$bar $done", bar.top < done.bottom && done.top < bar.bottom)
     }
 
     @Test
@@ -261,7 +301,7 @@ class TakeoverTest {
         fake.on("GET", "/v1/requests/$requestId/live-view", """{"status":"not_pending","error":null,"url":null}""")
         rule.runOnIdle { engine.pageState(1, "closed") }
         // 엔진 상태는 화면보다 먼저 바뀐다. 화면에 뜬 것을 기다린다.
-        rule.waitUntil(5_000) { rule.onAllNodesWithText("끝난 요청이에요").fetchSemanticsNodes().isNotEmpty() }
+        rule.waitUntil(5_000) { rule.onAllNodesWithText("끝난 요청이에요", substring = true).fetchSemanticsNodes().isNotEmpty() }
         assertEquals(LivePhase.NotPending, engine.state.value.phase)
         rule.onNodeWithTag(LIVE_SURFACE_TAG).assertDoesNotExist()
         assertNoAnswer()
@@ -322,7 +362,7 @@ class TakeoverTest {
         val t = takeovers()
         rule.setContent { PickleTheme { TakeoverHost(t, now = { 0 }) } }
         rule.runOnIdle { t.show(requestId, "shop.example") }
-        rule.waitUntil(5_000) { rule.onAllNodesWithText("끝난 요청이에요").fetchSemanticsNodes().isNotEmpty() }
+        rule.waitUntil(5_000) { rule.onAllNodesWithText("끝난 요청이에요", substring = true).fetchSemanticsNodes().isNotEmpty() }
         assertNoAnswer()
         rule.onNodeWithText("닫기").performClick()
         rule.runOnIdle { assertNull(t.open.value) }
