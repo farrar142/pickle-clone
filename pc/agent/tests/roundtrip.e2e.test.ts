@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { PcCall, PcResult, PcToolName } from '@pickle/pc-protocol';
 import { FakePhone } from '@pickle/pc-protocol/testing';
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, onTestFailed, vi } from 'vitest';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { findChrome, launchChrome, type RunningChrome } from './chrome.js';
 
@@ -153,11 +153,21 @@ describe.skipIf(process.platform !== 'win32' || !process.env.PC_E2E)('설치한 
 
   it('집 안 주소를 열 때 묻고, 승인하면 열어 읽는다', async () => {
     const taskId = randomUUID();
+    // 시간을 넘기면 어디서 멈췄는지 남긴다. agent 의 마지막 줄은 `afterAll` 이 낸다.
+    let step = '열기: 물음을 기다림';
+    onTestFailed(async () => {
+      process.stdout.write(`멈춘 단계: ${step}\n`);
+      const targets = await browser.cdp<{ targetInfos: Array<{ type: string; url: string }> }>('Target.getTargets').catch((e: unknown) => String(e));
+      process.stdout.write(`크롬: ${JSON.stringify(targets)}\n`);
+    });
     const open = server.call('browser_open', { url: `${server.origin}/` }, taskId, 1);
     const asked = await server.send(open);
+    step = '열기: 승인 뒤 결과를 기다림';
     expect(asked).toMatchObject({ status: 'ask', ask: { reasons: ['local_address'], folder: `${server.origin}/` } });
     expect(done(await server.approve(open, asked))).toContain('시험 가게');
+    step = '읽기';
     expect(done(await server.send(server.call('browser_read', {}, taskId, 2)))).toContain('시험 가게의 첫 화면');
+    step = '다른 일의 열기';
     // 다른 일은 다시 묻는다. 거절하면 보내지 않으므로 아무것도 열리지 않는다.
     expect(await server.send(server.call('browser_open', { url: `${server.origin}/` }))).toMatchObject({ status: 'ask' });
   }, 60_000);
