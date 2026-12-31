@@ -174,3 +174,21 @@ describe('분류하지 못한 명령·옮기기의 기록(실제 폴더)', () =>
     expect(spawned).toBe(0);
   });
 });
+
+it('비밀 값은 명령의 환경 변수로만 넣고, 출력을 자르기 전에 가린다', async () => {
+  let env: NodeJS.ProcessEnv | undefined;
+  let script = '';
+  const execute = createRunExecutor({
+    places,
+    lookup,
+    systemRoot: 'C:\\Windows',
+    parse: async () => pipeline(command('deploy')),
+    state: new AgentState(mkdtempSync(join(tmpdir(), 'pickle-run-'))),
+    downloaded: async () => false,
+    run: async (text, o) => ((script = text), (env = o.env), { code: 0, stdout: Buffer.alloc(0), output: Buffer.from('x'.repeat(9_995) + 'fake-secret' + 'y'.repeat(30_000)), truncated: false, timedOut: false }),
+  });
+  const result = await execute({ taskId: 't', seq: 1, tool: 'pc_run', input: { command: 'deploy' }, env: { DEPLOY_TOKEN: 'fake-secret' } } as unknown as PcCall, { signal: new AbortController().signal, tainted: false, approved: 'ok', mask: (t) => t.replaceAll('fake-secret', '[가림]') });
+  expect(env?.DEPLOY_TOKEN).toBe('fake-secret');
+  expect(script).toBe('deploy');
+  expect(result.output.text).not.toContain('fake-');
+});

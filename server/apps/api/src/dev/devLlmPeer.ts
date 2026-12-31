@@ -14,6 +14,14 @@ export const guardPass = (): Block[] => [text(JSON.stringify({ blocked: 'none' }
 
 export const isSpeaker = (system: string): boolean => system.startsWith('당신은 「') && system.includes('대신해 상대 「');
 
+/** 용건 말을 읽는 모델(도구 없음). */
+export const isPeerReader = (system: string): boolean => /너는 사용자의 피클이다\.[^\n]*상대/.test(system);
+/** 상대 쪽이 마지막으로 한 말을 그대로 옮긴다. */
+export function readPeerStub(content: string): Block[] {
+  const heard = [...content.matchAll(/쪽 피클: (.*)$/gm)].at(-1)?.[1];
+  return [text(heard ?? '답을 찾지 못했어요.')];
+}
+
 /** 문맥의 「알려 줘도 되는 주인의 정보」 줄. */
 function factsIn(system: string): string[] {
   const section = /^## 알려 줘도 되는 주인의 정보\n((?:- .*(?:\n|$))*)/m.exec(system)?.[1] ?? '';
@@ -73,6 +81,10 @@ export function ownerPeerCalls(said: string, system: string, tools: Set<string |
     const found = contactLines(system).find(([, , alias]) => said.includes(alias!));
     if (found) return [use('open_screen', { target: 'contact', contactId: found[1] })];
     if (!/말하지/.test(said)) return [use('open_screen', { target: 'sharing' })];
+  }
+  if (tools.has('read_errand') && /뭐래|뭐라/.test(said)) {
+    const errand = [...system.matchAll(/^- \[id ([^\]]+)\] 「([^」]*)」 · /gm)].find(([, , alias]) => said.includes(alias!));
+    if (errand) return [use('read_errand', { errandId: errand[1], quote: said })];
   }
   if (!tools.has('talk_to_contact') || !/물어/.test(said)) return null;
   const found = contactLines(system).find(([, , alias]) => namesRecipient(said, alias!));

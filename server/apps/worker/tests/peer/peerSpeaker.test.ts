@@ -1,7 +1,7 @@
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { connections, contacts, facts, memories, memorySources, messages, neverItems, peerErrands, peerMessages, peerQuestions, pickles, users } from '@pickle/db';
-import { addBuiltinNever, answerQuestion, beginTurn, commitTurn, openErrand, type PeerDeps } from '@pickle/events';
+import { addBuiltinNever, answerQuestion, beginTurn, bumpShareVersion, commitTurn, openErrand, type PeerDeps } from '@pickle/events';
 import { BLOCKED_QUESTION, createSpeaker, WITHHELD_NOTICE } from '@pickle/core/peer/speaker.js';
 import { scriptedRouter, textReply, toolReply, type Prompt } from '../computerHelpers.js';
 import { createEnv, type Env } from '../helpers.js';
@@ -52,6 +52,40 @@ async function turn(id: string, s: ReturnType<typeof speaker>) {
 }
 
 describe('말하는 쪽', () => {
+  it('공개 범위에 든 연결만 읽게 하고, 만드는 동안 규칙이 바뀌면 보내려던 말을 멈춘다', async () => {
+    const { b, id } = await errand();
+    await turn(id, speaker(() => reply('저녁 돼?')));
+    await e.t.db.update(contacts).set({ level: 'close' }).where(eq(contacts.userId, b));
+    const [c] = await e.t.db
+      .insert(connections)
+      .values({ userId: b, provider: 'google', accountEmail: 'a@example.test', accountKey: crypto.randomUUID(), status: 'connected', peerShare: 'by_level', mailOn: true, calendarOn: true })
+      .returning({ id: connections.id });
+    const asked: unknown[] = [];
+    const scripted = scriptedRouter((_p, n) => (n === 1 ? toolReply([{ id: 'r', name: 'read_connected', input: { kind: 'calendar' } }]) : reply('그날은 비어 있어요')), blockedBy('갈게'));
+    const speaking = createSpeaker({
+      db: e.t.db,
+      redis: e.redis,
+      router: scripted.router,
+      log: () => {},
+      connected: {
+        providers: ['anthropic'],
+        read: async (userId, args) => {
+          asked.push([userId, args.kind]);
+          // 읽는 사이에 주인이 공개 범위를 바꿨다.
+          await e.t.db.transaction((tx) => bumpShareVersion(tx, b));
+          return ['12월 26일 저녁 일정 없음'];
+        },
+      },
+    });
+    const t = (await beginTurn(deps, id))!;
+    const action = await speaking.speak(t, now);
+    expect(asked).toEqual([[b, 'calendar']]);
+    expect(scripted.seen[0]!.tools).toContain('read_connected');
+    expect(scripted.seen[1]!.json).toContain('12월 26일 저녁 일정 없음');
+    expect(await commitTurn(deps, t, action)).toMatchObject({ result: 'stale' });
+    await e.t.db.delete(connections).where(eq(connections.id, c!.id));
+  });
+
   it('이어 부탁한 용건은 요청자 쪽만 앞 용건에서 나눈 말을 읽는다', async () => {
     const { a, b, id } = await errand();
     await turn(id, speaker(() => reply('토요일 7시 어때?')));
