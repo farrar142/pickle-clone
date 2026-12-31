@@ -7,6 +7,7 @@ import {
   type PeerDeps, type Speaker, type SpeakerAction, type TurnToken,
 } from '@pickle/events';
 import type { PeerJob } from '@pickle/queues';
+import { postPeerBubble } from '@pickle/core/peer/outside.js';
 import { kstDay, sendPeerPush, type PeerNotifyDeps } from './cards.js';
 
 /** 상대가 건 용건으로 내 모델을 부르는 차례의 하루 한도(명세 05 §9). */
@@ -27,6 +28,14 @@ async function countTurn(db: Db, turn: TurnToken, now: Date): Promise<boolean> {
   return true;
 }
 
+export const peerFullText = (name: string): string => `${name}님 피클이 오늘은 더 받을 수 없어요. 내일 다시 전할게요.`;
+
+/** 상대 피클이 오늘 더 받을 수 없으면 보낸 사람에게 알린다. 하루에 용건마다 한 번이다. */
+async function tellSenderFull(deps: PeerDeps, turn: TurnToken, now: Date): Promise<void> {
+  const name = await peerNameOf(deps.db, turn.peerId, turn.userId);
+  await postPeerBubble(deps, { userId: turn.peerId, errandId: turn.errandId, clientId: `peer-full:${turn.errandId}:${kstDay(now)}`, text: peerFullText(name), external: false });
+}
+
 /** `userId` 차례의 말 하나를 만들어 쓴다. 차례가 지났으면 아무것도 하지 않는다. */
 export async function runPeerTurn(deps: PeerDeps, speaker: Speaker, errandId: string, userId: string): Promise<void> {
   const begun = await beginTurn(deps, errandId);
@@ -36,6 +45,7 @@ export async function runPeerTurn(deps: PeerDeps, speaker: Speaker, errandId: st
   const now = deps.now();
   if (turn.side === 'responder' && !(await countTurn(deps.db, turn, now))) {
     await deferTurn(deps, errandId, new Date(kstDayStart(now).getTime() + DAY));
+    await tellSenderFull(deps, turn, now);
     return;
   }
   let action: SpeakerAction;

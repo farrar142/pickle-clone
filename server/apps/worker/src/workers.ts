@@ -28,6 +28,7 @@ import { ReadDeferred } from './run/loop/base.js';
 import { wakePcWaits, sweepPcCommands, type PcDeps } from './pc/pc.js';
 import { runPeerTurn, sweepPeer } from './peer/engine.js';
 import { syncPeerCards, type PeerNotifyDeps } from './peer/cards.js';
+import { reportErrand } from './peer/report.js';
 import { runConnectJob, runAutomationJob, runScheduleJob, sweepFeatures, type Features } from '@pickle/core/base/feature.js';
 import { noopWorkspace, type WorkspaceProvisioner } from './computer/workspace.js';
 import { computerUserLock, taskRunLock, userRunSlots } from './run/userLocks.js';
@@ -380,6 +381,11 @@ export function startWorkers(o: WorkersOptions): Workers {
     ? new Worker<PeerJob>(
         QUEUE_PEER,
         counted(async (job: Job<PeerJob>, token?: string) => {
+          if (job.data.report) {
+            const reader = o.features ? { router: o.features.deps.router, personalDataProviders: o.features.deps.connect.personalDataProviders } : {};
+            await withModelPurpose('read', () => reportErrand({ db: o.db, redis: o.redis, now, ...reader }, job.data.errandId));
+            return;
+          }
           const [e] = await o.db.select({ turn: peerErrands.turnUserId, requester: peerErrands.requesterId }).from(peerErrands).where(eq(peerErrands.id, job.data.errandId));
           if (!e || (await isGone(o.db, e.turn))) return;
           // 소진이면 내 쪽 말하기가 멈춘다. 용건은 기존 만료를 따른다(명세 21 §3).
@@ -398,7 +404,11 @@ export function startWorkers(o: WorkersOptions): Workers {
       )
     : null;
   // 카드는 차례대로 맞춘다.
-  const peerNotify = new Worker<PeerNotifyJob>(QUEUE_PEER_NOTIFY, counted(async (job: Job<PeerNotifyJob>) => syncPeerCards(notifyDeps, job.data)), {
+  const peerNotify = new Worker<PeerNotifyJob>(QUEUE_PEER_NOTIFY, counted(async (job: Job<PeerNotifyJob>) => {
+    await syncPeerCards(notifyDeps, job.data);
+    // 끝난 용건의 답은 읽는 모델이 만든다: 카드를 맞추는 줄을 막지 않게 `peer` 큐에서 한다.
+    if (job.data.kind === 'closed') await peerQueues.peer.add('report', { errandId: job.data.errandId, report: true }, { jobId: `peer-report-${job.data.errandId}` });
+  }), {
     connection: o.redis.duplicate(),
     prefix,
     concurrency: 1,

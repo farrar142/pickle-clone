@@ -740,7 +740,7 @@ export function modelTextOf(body: unknown): string {
   // 실제 전화의 기록 줄에는 `previous` 로 가리킬 식별자를 싣는다(명세 14 §6.1).
   if (b.fromCall) return b.record?.startsWith(REAL_PHONE_RECORD) ? `${b.record} · 전화 id ${String(b.fromCall)}` : (b.record ?? PHONE_RECORD);
   // `modelText` 는 화면 글에서 바깥 글(페이지 이름)을 뺀 것이다(명세 11 §9).
-  return b.external ? EXTERNAL_RECORD : (b.modelText ?? b.text ?? '');
+  return b.external ? (b.record ?? EXTERNAL_RECORD) : (b.modelText ?? b.text ?? '');
 }
 
 /**
@@ -919,6 +919,8 @@ async function quotedLines(db: Db, userId: string, rows: MessageRow[], answering
     replies.map((r) => {
       const q = byId.get(r.replyTo!);
       if (!q || q.rewoundAt) return [r.id, '(답장한 말: 지운 메시지)\n'] as const;
+      // 바깥 글을 옮긴 말풍선에 답장해도 본문은 싣지 않는다(명세 21 §4).
+      if ((q.body as { external?: unknown }).external) return [r.id, '(답장한 말: 바깥 글에 답장함)\n'] as const;
       // 통화 상대의 말에서 나온 값은 고정 한 줄만 싣는다(명세 07 §8).
       const text = [...((q.body as { fromCall?: unknown }).fromCall ? modelTextOf(q.body) : quoteText(q.body))];
       const max = answering.has(r.id) ? QUOTE_NOW_MAX : QUOTE_PAST_MAX;
