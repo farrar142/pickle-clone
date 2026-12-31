@@ -33,6 +33,7 @@ git init -q "$repo"
   echo 'brotlicffi-1.2.1.0-cp314-cp314t-win32.whl'
   echo 'url https://app.example.com /home/<사용자>/x'
   echo 'ALLOWED_HOSTS=example.test'
+  echo 'url http://host.docker.internal:11434'
 } >"$repo/ok.txt"
 git -C "$repo" add ok.txt
 expect '허용 꼴은 통과' 0 env ROOT="$repo" bash "$script"
@@ -42,6 +43,7 @@ bad=(
   "10.1.2.3"
   "192.168.0.4"
   "db.corp.int""ernal"
+  "myhost.docker.int""ernal"
   "box.ts""."net
   "gh""p_""abcdefghijklmnopqrstuvwxyz0123"
   "-----BEGIN OPENSSH PRIV""ATE KEY-----"

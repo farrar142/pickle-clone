@@ -54,7 +54,7 @@ API 키 없이 공식 `claude -p` 로 답하게 한다. `server/apps/claude-brid
 |---|---|
 | mac(Docker Desktop 과 같은 컴퓨터) | `http://host.docker.internal:11434` |
 | Windows(Docker Desktop 과 같은 컴퓨터) | `http://host.docker.internal:11434` |
-| Linux(서버와 같은 컴퓨터) | `http://172.17.0.1:11434`(도커 기본 망의 서버 주소). Ollama 를 `OLLAMA_HOST=0.0.0.0` 으로 띄우고 11434 는 밖에 열지 않는다 |
+| Linux(서버와 같은 컴퓨터) | `http://<도커 기본 망 주소>:11434`. 주소는 `docker network inspect bridge --format '{{(index .IPAM.Config 0).Gateway}}'` 로 본다. Ollama 를 `OLLAMA_HOST=0.0.0.0` 으로 띄우고 11434 는 밖에 열지 않는다 |
 | 다른 컴퓨터 | `http://<그 컴퓨터의 주소>:11434` |
 
 ```
