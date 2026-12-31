@@ -246,10 +246,33 @@ local_media() {
   stub LIVE_TURN_URLS "$LIVE_TURN_URLS"
 }
 
+# users <SQL 뒷부분>: 이 서버 DB 의 사용자 id.
+users() { compose exec -T db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -tAc "select id from users '"${1:-}"'"' </dev/null; }
+
+# 사용자 작업 볼륨(pickle-ws-<id>)과 작업 컴퓨터는 launcher 가 compose 밖에 만든다. 넘긴 사용자의 것만 지운다.
+remove_workspaces() {
+  local id volume box nets net
+  for id in "$@"; do
+    volume="pickle-ws-$id"
+    for box in $(docker ps -aq --filter "volume=$volume"); do
+      nets="$(docker inspect --format '{{range $name, $_ := .NetworkSettings.Networks}}{{$name}} {{end}}' "$box")"
+      docker rm -f "$box" >/dev/null
+      for net in $nets; do [[ "$net" != pickle-net-* ]] || docker network rm "$net" >/dev/null 2>&1 || true; done
+    done
+    [ -z "$(docker volume ls -q --filter "name=^$volume\$")" ] || docker volume rm "$volume"
+  done
+}
+
 if [ "${1:-}" = compose ]; then
   shift
   local_media
+  ids=
+  if [ "${1:-}" = down ] && [[ " $* " == *" -v "* || " $* " == *" --volumes "* ]]; then
+    # DB 를 지우기 전에 누구의 볼륨인지 읽는다.
+    compose up -d --wait db >/dev/null && ids="$(users)" || echo "사용자 작업 볼륨(pickle-ws-*)은 DB 를 읽지 못해 남긴다." >&2
+  fi
   compose "$@"
+  remove_workspaces $ids
   exit
 fi
 [ "$#" = 0 ] || die "쓰는 법: ./start.sh [compose <인자…>]"
@@ -281,8 +304,7 @@ compose run --rm -T api migrate </dev/null
 # 송신 차단이 걸리지 않으면 작업 컴퓨터를 만드는 서비스를 띄우지 않는다.
 compose up -d --wait egress-guard
 
-users() { compose exec -T db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -tAc "select id from users order by created_at limit 1"' </dev/null; }
-owner="$(users)"
+owner="$(users "order by created_at limit 1")"
 compose up -d --wait
 
 # 전에 스텁이던 기능이 실제가 되면 그 가짜 서비스를 내린다.
@@ -306,7 +328,16 @@ echo
 echo "  기능        상태 · 실제로 바꾸는 값"
 if [ -n "$domain" ]; then row 주소 실제 PICKLE_DOMAIN; else row 주소 localhost PICKLE_DOMAIN; fi
 row 메일 "$(state "$([ -n "$mail_stub" ] && echo stub || echo real)")" "MAIL_PRESET, MAIL_USER, MAIL_PASSWORD"
-row 모델 "$(state "$model")" "ANTHROPIC_API_KEY (또는 .env.claude-bridge 의 CLAUDE_CODE_OAUTH_TOKEN, LOCAL_MODEL_URL, GEMINI_API_KEY)"
+# 서버가 고르는 순서(.env.example): 모델 브리지, Gemini, Anthropic API, 로컬 모델, 연습용 모델.
+named() { local value; value="$(get .env "$1")"; printf '%s' "${value:-$2}"; }
+if [ "$model" = stub ]; then using="연습용 모델"
+elif [ -n "$bridge$(get .env MODEL_BRIDGE_URL)" ]; then using="Claude 구독(모델 브리지)"
+elif [ -n "$(get .env GEMINI_API_KEY)" ]; then using="$(named GEMINI_MODEL_MAIN gemini-3.5-flash-lite)"
+elif [ -n "$(get .env ANTHROPIC_API_KEY)$(get .env AI_FEDERATION_RULE_ID)" ]; then using="Anthropic API"
+elif [ -n "$(get .env LOCAL_MODEL_URL)" ]; then using="로컬 $(named LOCAL_MODEL_MAIN qwen3.5:9b-32k)"
+else using=
+fi
+row 모델 "$(state "$model")" "${using:+$using · }ANTHROPIC_API_KEY (또는 .env.claude-bridge 의 CLAUDE_CODE_OAUTH_TOKEN, LOCAL_MODEL_URL, GEMINI_API_KEY)"
 row Google "$(state "$google")" "GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET"
 row 네이버 "$(state "$naver")" "NAVER_IMAP_HOST=imap.naver.com"
 row 문자 "$(state "$sms")" "SMS_PROVIDER (실제 문자 업체는 아직 없다)"

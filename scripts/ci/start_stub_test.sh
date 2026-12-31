@@ -12,13 +12,19 @@ cat >"$tmp/bin/docker" <<'FAKE'
 #!/usr/bin/env bash
 case "$1" in
   info) echo "${FAKE_DOCKER_OS:-Ubuntu}" ;;
-  network) echo 198.51.100.17 ;;
+  network) if [ "$2" = rm ]; then echo "docker $*" >>"$FAKE_LOG"; else echo 198.51.100.17; fi ;;
   run) echo "192.0.2.1 via 203.0.113.1 dev eth0 src 203.0.113.5 uid 0" ;;
   build) ;;
+  ps) case "$*" in *pickle-ws-user-1) echo box1 ;; esac ;;
+  inspect) echo "pickle-net-task-1 " ;;
+  rm) echo "docker $*" >>"$FAKE_LOG" ;;
+  volume)
+    if [ "$2" = ls ]; then case "$*" in *pickle-ws-user-1*) echo pickle-ws-user-1 ;; esac; else echo "docker $*" >>"$FAKE_LOG"; fi
+    ;;
   compose)
     [ "$2" != version ] || exit 0
     echo "profiles=${COMPOSE_PROFILES:-} shop=${STUB_SHOP_IP:-} live=${LIVE_PUBLIC_URL:-} livekit=${LIVEKIT_PUBLIC_URL:-} mcp=${STUB_MCP_SERVERS_FILE:-},${STUB_MCP_ALLOW_HOSTS:-} :: $*" >>"$FAKE_LOG"
-    case "$*" in *" api invite") echo FAKE-INVITE ;; esac
+    case "$*" in *" api invite") echo FAKE-INVITE ;; *"select id from users "*) printf '%s\n' ${FAKE_USERS:-} ;; esac
     ;;
 esac
 FAKE
@@ -79,6 +85,7 @@ row 그림 스텁
 row 읽기 스텁
 row MCP 스텁
 row 전화 "연습 전화"
+grep -q '모델 *스텁  연습용 모델 · ' "$dir/out" || fail "쓰는 모델 이름이 없다"
 grep -q 'http://localhost:18420' "$dir/out" || fail "서버 주소가 localhost 가 아니다"
 grep -q 'FAKE-INVITE' "$dir/out" || fail "초대 코드가 없다"
 
@@ -94,6 +101,7 @@ no_profile stub
 grep -q 'shop= ' "$dir/log" || fail "모델이 실제인데 가짜 가게의 방화벽 예외가 남았다"
 grep -q 'rm -sf stub-llm devshop' "$dir/log" || fail "남은 스텁 모델 컨테이너를 내리지 않는다"
 row 모델 실제
+grep -q '실제  Anthropic API · ' "$dir/out" || fail "쓰는 모델 이름이 없다"
 row 메일 스텁
 row MCP 스텁
 profile stub-mcp
@@ -142,6 +150,8 @@ ok
 lacks .env.stub ANTHROPIC
 lacks .env.stub USER_IDS
 row 모델 실제
+grep -q '로컬 qwen3.5:9b-32k · ' "$dir/out" || fail "로컬 모델 이름이 없다"
+lacks out 203.0.113.9
 fresh gemini GEMINI_API_KEY=gemini-secret-value
 ok
 lacks .env.stub ANTHROPIC
@@ -184,5 +194,17 @@ die MAIL_USER
 fresh desktop
 FAKE_DOCKER_OS="Docker Desktop" ok
 grep -q 'shop=198.51.100.17 ' "$dir/log" || fail "Docker Desktop 에서 가짜 가게 주소가 없다"
+
+# 데이터까지 지우기는 이 서버 DB 의 사용자 작업 볼륨(과 그것을 쓰는 작업 컴퓨터)도 지운다.
+fresh down
+ok
+: >"$dir/log"
+FAKE_USERS="user-1 user-2" run compose down -v || fail "down -v 가 실패했다"
+for line in 'docker rm -f box1' 'docker network rm pickle-net-task-1' 'docker volume rm pickle-ws-user-1'; do has log "$line"; done
+lacks log 'pickle-ws-user-2'
+: >"$dir/log"
+FAKE_USERS=user-1 run compose down || fail "down 이 실패했다"
+lacks log 'docker volume rm'
+lacks log 'select id'
 
 echo "✓ start.sh 스텁 확인 통과"
