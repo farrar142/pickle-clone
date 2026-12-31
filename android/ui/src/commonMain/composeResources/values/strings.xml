@@ -331,7 +331,12 @@
     <string name="connect_memory_after">연결을 끊어도 기억은 남아요.</string>
     <string name="connect_memory_delete">지우는 곳: 나의 피클 → 피클이 아는 것. 연결을 끊을 때 함께 지울 수도 있어요.</string>
     <string name="connect_model_title">메일·일정을 보는 모델</string>
-    <string name="connect_model">도구가 없는 읽는 모델만 원문을 봐요. 서비스 운영자의 컴퓨터에서 도는 모델이고, 운영자 계정은 Anthropic 의 Claude(학습에 쓰지 않음)를 써요.</string>
+    <string name="connect_model">도구가 없는 읽는 모델만 원문을 봐요. 어떤 모델인지는 서비스 운영자가 정해요.</string>
+    <string name="connect_model_stub">도구가 없는 읽는 모델만 원문을 봐요. 지금은 연습용 모델이라 원문이 서비스 서버 밖으로 나가지 않아요.</string>
+    <string name="connect_model_local">도구가 없는 읽는 모델만 원문을 봐요. 서비스 운영자가 정한 로컬 모델이 읽어요.</string>
+    <string name="connect_model_gemini">도구가 없는 읽는 모델만 원문을 봐요. 원문은 Google 의 Gemini API 로 보내요.</string>
+    <string name="connect_model_anthropic">도구가 없는 읽는 모델만 원문을 봐요. 원문은 Anthropic 의 Claude API 로 보내요.</string>
+    <string name="connect_model_bridge">도구가 없는 읽는 모델만 원문을 봐요. 원문은 서비스 운영자의 Claude 구독으로 Anthropic 에 보내요.</string>
     <string name="connect_model_title_naver">메일을 보는 모델</string>
     <string name="connect_does_title">하는 일</string>
     <string name="connect_does">메일·일정 읽기, 승인한 일정 추가</string>

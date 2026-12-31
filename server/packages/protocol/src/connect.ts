@@ -93,10 +93,14 @@ export interface WireConnection {
   peerShare?: PeerShare;
 }
 
+/** 그 사용자의 메일·일정 원문을 읽는 모델. 「연결 전 안내」가 이 값으로 어디로 보내는지 말한다. */
+export type ReaderModel = 'stub' | 'local' | 'gemini' | 'anthropic' | 'bridge';
+
 /** `GET /v1/connections`. 연결 기능이 꺼져 있으면 둘 다 빈 배열이다. */
 export interface ConnectionsResponse {
   available: ConnectProvider[];
   connections: WireConnection[];
+  reader?: ReaderModel;
 }
 
 export type PendingActionKind = 'connect' | 'calendar_add' | 'calendar_change' | 'calendar_delete' | 'phone_call' | 'automation_offer' | 'mcp_add';

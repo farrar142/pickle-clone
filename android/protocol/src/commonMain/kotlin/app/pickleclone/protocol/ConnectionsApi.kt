@@ -30,9 +30,9 @@ data class Connection(
     val peerShare: String? = null,
 )
 
-/** 연결 기능이 꺼져 있으면 둘 다 빈 목록이다. */
+/** 연결 기능이 꺼져 있으면 둘 다 빈 목록이다. [reader] 는 원문을 읽는 모델(`stub`·`local`·`gemini`·`anthropic`·`bridge`)이고, 알리지 않는 서버에서는 null. */
 @Serializable
-data class Connections(val available: List<String> = emptyList(), val connections: List<Connection> = emptyList())
+data class Connections(val available: List<String> = emptyList(), val connections: List<Connection> = emptyList(), val reader: String? = null)
 
 @Serializable
 private data class StartAnswer(val url: String)

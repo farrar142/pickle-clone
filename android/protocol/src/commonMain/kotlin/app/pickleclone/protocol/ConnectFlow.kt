@@ -94,6 +94,9 @@ class ConnectFlow(
         store.setConnectVerifier(null)
     }
 
+    /** 이 서버에서 원문을 읽는 모델. 모르면 null. */
+    suspend fun reader(): String? = (sessions.authorized { api.connections(it) } as? ApiResult.Ok)?.value?.reader
+
     /** 「동의하고 연결」. 동의 주소를 받아 온다. */
     suspend fun start(request: ConnectRequest): ConnectStart {
         account = request.account

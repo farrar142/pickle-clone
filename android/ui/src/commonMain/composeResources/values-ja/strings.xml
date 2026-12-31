@@ -331,7 +331,12 @@
     <string name="connect_memory_after">連携を解除しても記憶は残ります。</string>
     <string name="connect_memory_delete">削除する場所: マイPickle → Pickleが知っていること。連携解除のときに一緒に消すこともできます。</string>
     <string name="connect_model_title">メール・予定を読むモデル</string>
-    <string name="connect_model">ツールを持たない読み取り専用モデルだけが原文を見ます。サービス運営者のコンピューターで動くモデルで、運営者のアカウントはAnthropicのClaude（学習には使いません）を利用します。</string>
+    <string name="connect_model">ツールを持たない読み取り専用モデルだけが原文を見ます。どのモデルかはサービス運営者が決めます。</string>
+    <string name="connect_model_stub">ツールを持たない読み取り専用モデルだけが原文を見ます。今は練習用モデルなので、原文はサービスのサーバーの外に出ません。</string>
+    <string name="connect_model_local">ツールを持たない読み取り専用モデルだけが原文を見ます。サービス運営者が指定したローカルモデルが読みます。</string>
+    <string name="connect_model_gemini">ツールを持たない読み取り専用モデルだけが原文を見ます。原文は Google の Gemini API に送ります。</string>
+    <string name="connect_model_anthropic">ツールを持たない読み取り専用モデルだけが原文を見ます。原文は Anthropic の Claude API に送ります。</string>
+    <string name="connect_model_bridge">ツールを持たない読み取り専用モデルだけが原文を見ます。原文はサービス運営者の Claude サブスクリプションで Anthropic に送ります。</string>
     <string name="connect_model_title_naver">メールを読むモデル</string>
     <string name="connect_does_title">すること</string>
     <string name="connect_does">メール・予定の読み取り、承認した予定の追加</string>

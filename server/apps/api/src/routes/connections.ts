@@ -119,7 +119,7 @@ export function registerConnectionRoutes(app: FastifyInstance, ctx: AppContext):
   route('GET', '/v1/connections', async (_req, _reply, userId): Promise<ConnectionsResponse> => {
     if (!ctx.connect.enabled) return { available: [], connections: [] };
     const rows = await db.select().from(connections).where(eq(connections.userId, userId)).orderBy(asc(connections.createdAt), asc(connections.id));
-    return { available: ctx.canRead(userId) ? availableProviders(ctx.connect) : [], connections: await Promise.all(rows.map(wire)) };
+    return { available: ctx.canRead(userId) ? availableProviders(ctx.connect) : [], connections: await Promise.all(rows.map(wire)), reader: ctx.readerModel(userId) };
   });
 
   route('POST', '/v1/connections/google/start', async (req, _reply, userId, sessionId): Promise<GoogleStartResponse> => {
