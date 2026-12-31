@@ -339,7 +339,7 @@ private fun Value(text: String) {
 }
 
 /** 쓰이는 곳의 목록과 아직 더하지 않고 적어 둔 사이트. */
-internal class SitesState(initial: List<String>, restricted: Boolean = true, val fixed: String? = null) {
+internal class SitesState(initial: List<String>, restricted: Boolean = true, val keepLast: Boolean = false) {
     var added by mutableStateOf(initial)
     var input by mutableStateOf("")
 
@@ -371,7 +371,7 @@ internal fun SiteEditor(state: SitesState, enabled: Boolean, error: StringResour
     if (!state.restricted) return
     SectionTitle(stringResource(Res.string.vault_sites))
     for (site in state.added) {
-        if (site == state.fixed) ListRow(site)
+        if (state.keepLast && state.added.size == 1) ListRow(site)
         else ListRow(site, trailing = { PickleButton(stringResource(Res.string.vault_site_remove), { state.added -= site }, kind = ButtonKind.TextDanger, enabled = enabled) })
     }
     Padded {
