@@ -22,7 +22,7 @@ import type { TaskCardState } from '@pickle/events';
 import { ComputerOpenError, EngineMismatchError, EngineUnsupportedError, ReadDeferred, SeatFullError, StoppedError } from './loop/base.js';
 import { engineFor, GRAPH_ENGINE } from './graph/engine.js';
 import { graphRun } from './graph/run.js';
-import { openDesk, type Desk } from './loop/desk.js';
+import { openDesk } from './loop/desk.js';
 import { fail, finishStopped } from './loop/finish.js';
 import { restoreEarly } from './loop/restore.js';
 import { freshState } from './loop/state.js';

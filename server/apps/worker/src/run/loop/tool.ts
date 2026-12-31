@@ -118,7 +118,9 @@ async function handBack(d: Desk, s: State, index: number, results: ToolResults, 
   const { db, taskId } = d;
   const state = snapshot(s, { peer: d.peer, others: [], vaultMark: d.vaultMark() }).state;
   // 처음 넘겨받은 것의 결과·잘림 표시는 이미 이력과 상태에 들어 있다.
-  const { doneResults: _done, truncated: _cut, ...kept } = d.handoff ?? {};
+  const kept: Partial<Handoff> = { ...d.handoff };
+  delete kept.doneResults;
+  delete kept.truncated;
   const done = results.map(({ call, ok, text }) => ({ call, ok, text }));
   const moved: Handoff = { ...kept, provider: d.provider, messages: shrinkHistory(s.messages), calls: s.pending.slice(index), ...(s.truncated ? { truncated: true } : {}), ...(done.length > 0 ? { doneResults: done } : {}), moved: state };
   await db.transaction(async (tx) => {

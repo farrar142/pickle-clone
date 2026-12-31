@@ -312,8 +312,11 @@ export function startWorkers(o: WorkersOptions): Workers {
         if (noSlot) {
           // 도중에 내려놓은 작업은 `queued` 다: 재개 job 도 처음 시작하는 job 으로 바꾼다.
           const [t] = await o.db.select({ status: tasks.status }).from(tasks).where(eq(tasks.id, taskId));
-          const { kind, requestId: answered, ...rest } = job.data;
-          const base: SlotWaiting = t?.status === 'queued' ? rest : job.data;
+          const base: SlotWaiting = { ...job.data };
+          if (t?.status === 'queued') {
+            delete base.kind;
+            delete base.requestId;
+          }
           const mark = noSlot === 'full' ? { seatWaitSince: base.seatWaitSince ?? Date.now() } : { slotBusySince: base.slotBusySince ?? Date.now() };
           await job.updateData({ ...base, ...mark });
           if (base.kind !== 'resume') await tellWaiting(base, (await behindTakeover(base)) ? TAKEOVER_QUEUED_LABEL : SLOT_QUEUED_LABEL).catch((te) => console.error('[worker] 대기 안내 실패', { taskId }, te));
