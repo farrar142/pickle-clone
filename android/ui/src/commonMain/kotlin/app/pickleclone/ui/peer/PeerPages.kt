@@ -121,7 +121,7 @@ fun NeverPage(ui: ContactsUi) {
                     }
                     items(removed, key = { "removed:${it.id}" }) { item ->
                         ListRow(item.text, detail = stringResource(Res.string.never_removed), trailing = {
-                            PickleButton(stringResource(Res.string.never_undo), { change({ ui.service.addNever(item.text) }) { removed = removed - item } }, kind = ButtonKind.Text)
+                            PickleButton(stringResource(Res.string.never_undo), { change({ if (item.builtin) ui.service.restoreNever() else ui.service.addNever(item.text) }) { removed = removed - item } }, kind = ButtonKind.Text)
                         })
                     }
                 }

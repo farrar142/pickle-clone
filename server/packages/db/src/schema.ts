@@ -751,8 +751,9 @@ export const facts = pgTable(
 
 export const neverItems = pgTable(
   'never_items',
-  { id: id(), userId: userRef('user_id'), text: text('text').notNull(), createdAt: createdAt() },
-  (t) => [index('never_items_user_idx').on(t.userId)],
+  /** `builtin` 은 기본 줄(명세 21 §5). 사람마다 하나이고 지우면 다시 넣지 않는다. */
+  { id: id(), userId: userRef('user_id'), text: text('text').notNull(), builtin: boolean('builtin').notNull().default(false), createdAt: createdAt() },
+  (t) => [index('never_items_user_idx').on(t.userId), uniqueIndex('never_items_builtin_idx').on(t.userId).where(sql`${t.builtin}`)],
 );
 
 // --- 연결·예약·브리핑·둘러보기(명세 06 §11) ---

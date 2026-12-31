@@ -21,7 +21,7 @@ import {
   type AgentStep,
   hitsNever,
 } from '@pickle/agent';
-import { type DbExecutor, neverItems, phoneBlocks, phoneCalls, phoneLines, phoneQuestions, phoneUsage, pickles, users } from '@pickle/db';
+import { type DbExecutor, phoneBlocks, phoneCalls, phoneLines, phoneQuestions, phoneUsage, pickles, users } from '@pickle/db';
 import { type Envelope,
   activateCall,
   blockPhoneNumber,
@@ -39,6 +39,7 @@ import { type Envelope,
   publishEvent,
   readMyPhoneNumber,
   settlePhoneUsage,
+  neverTexts,
 } from '@pickle/events';
 import { SHARE_NUMBER_LABEL, NUMBER_ASKED_TEXT, isBookingKind,
   asksForSecret,
@@ -194,14 +195,13 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
   const disclose = phone.disclose as string[];
   let terms = phone.terms as PhoneTerms;
 
-  const [[owner], [pickle], neverRows, spoken, [usage]] = await Promise.all([
+  const [[owner], [pickle], never, spoken, [usage]] = await Promise.all([
     db.select({ name: users.name, timezone: users.timezone }).from(users).where(eq(users.id, userId)),
     db.select({ name: pickles.name }).from(pickles).where(eq(pickles.userId, userId)),
-    db.select({ text: neverItems.text }).from(neverItems).where(eq(neverItems.userId, userId)).orderBy(asc(neverItems.createdAt)),
+    neverTexts(db, userId),
     db.select({ seq: phoneLines.seq, speaker: phoneLines.speaker, text: phoneLines.text }).from(phoneLines).where(eq(phoneLines.phoneCallId, phoneCallId)).orderBy(asc(phoneLines.seq)),
     db.select({ reserved: phoneUsage.reservedMinutes }).from(phoneUsage).where(eq(phoneUsage.callId, callId)),
   ]);
-  const never = neverRows.map((r) => r.text);
   const ownerName = owner?.name || '사용자';
   const saved = phone.shareNumber && deps.realPhone ? await readMyPhoneNumber(db, { userId, secret: deps.realPhone.numberHashKey }) : null;
   // 승인 때 본 번호가 아니면 말하지 않는다.

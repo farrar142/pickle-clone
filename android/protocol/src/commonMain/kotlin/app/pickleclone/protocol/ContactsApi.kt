@@ -96,7 +96,7 @@ data class ErrandProposals(val proposals: List<ErrandProposal> = emptyList())
 data class Fact(val id: String, val text: String, val category: String, val minLevel: String)
 
 @Serializable
-data class NeverItem(val id: String, val text: String)
+data class NeverItem(val id: String, val text: String, val builtin: Boolean = false)
 
 // 그룹과 추가 대화는 서버의 `packages/protocol/src/groups.ts` 를 따른다(명세 16 §9).
 
@@ -163,6 +163,9 @@ interface ContactsService {
     suspend fun proposals(errandId: String): ApiResult<List<ErrandProposal>>
     suspend fun neverItems(): ApiResult<List<NeverItem>>
     suspend fun addNever(text: String): ApiResult<Unit>
+
+    /** 지운 기본 줄을 되돌린다. */
+    suspend fun restoreNever(): ApiResult<Unit>
     suspend fun deleteNever(id: String): ApiResult<Unit>
     suspend fun facts(): ApiResult<List<Fact>>
     suspend fun updateFact(id: String, text: String, category: String, minLevel: String): ApiResult<Unit>
@@ -240,6 +243,8 @@ class ContactsApi(
     override suspend fun neverItems() = get("v1/peer/never") { list(NeverItem.serializer(), it) }
 
     override suspend fun addNever(text: String) = call("POST", "v1/peer/never", body("text" to text)) { }
+
+    override suspend fun restoreNever() = call("POST", "v1/peer/never", JsonObject(mapOf("builtin" to JsonPrimitive(true)))) { }
 
     override suspend fun deleteNever(id: String) = call("DELETE", "v1/peer/never/$id") { }
 

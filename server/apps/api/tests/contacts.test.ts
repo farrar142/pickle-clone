@@ -2,6 +2,7 @@ import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { contacts, peerErrands, pickles, users } from '@pickle/db';
 import { beginTurn, commitTurn, openErrand, type PeerDeps } from '@pickle/events';
+import { NEVER_DEFAULT } from '@pickle/protocol';
 import { peerAlias } from '../src/routes/contacts.js';
 import { bearer, createHarness, newSession, type Harness } from './helpers.js';
 
@@ -185,8 +186,23 @@ describe('말하지 않는 것', () => {
     expect(await version()).toBe(1);
     for (let i = 1; i < 30; i++) await a.call('POST', '/v1/peer/never', { text: `줄 ${i}` });
     expect((await a.call('POST', '/v1/peer/never', { text: '넘침' })).statusCode).toBe(409);
-    expect((await a.call('GET', '/v1/peer/never')).json().items).toHaveLength(30);
+    // 기본 줄은 상한에 세지 않는다.
+    expect((await a.call('GET', '/v1/peer/never')).json().items).toHaveLength(31);
     expect((await b.call('DELETE', `/v1/peer/never/${first.id}`)).statusCode).toBe(404);
     expect((await a.call('DELETE', `/v1/peer/never/${first.id}`)).statusCode).toBe(204);
+  });
+
+  it('새 사용자에게 기본 줄이 화면 언어로 있고, 지우면 그대로 지워진 채고 되돌릴 수 있다', async () => {
+    const session = await newSession(h);
+    const headers = (language?: string) => ({ ...bearer(session), ...(language ? { 'accept-language': language } : {}) });
+    const list = async (language?: string) => (await h.app.inject({ url: '/v1/peer/never', headers: headers(language) })).json().items;
+    expect(await list()).toEqual([{ id: expect.any(String), text: NEVER_DEFAULT, builtin: true }]);
+    const [line] = await list('en');
+    expect(line.text).toBe('Values that must never be shared, such as card numbers, passwords and verification codes');
+    expect((await list('ja'))[0].text).toBe('カード番号、パスワード、認証コードなど、知られてはいけない情報');
+    expect((await h.app.inject({ method: 'DELETE', url: `/v1/peer/never/${line.id}`, headers: headers() })).statusCode).toBe(204);
+    expect(await list()).toEqual([]);
+    for (let i = 0; i < 2; i++) expect((await h.app.inject({ method: 'POST', url: '/v1/peer/never', headers: headers(), payload: { builtin: true } })).json()).toMatchObject({ builtin: true, text: NEVER_DEFAULT });
+    expect(await list()).toHaveLength(1);
   });
 });

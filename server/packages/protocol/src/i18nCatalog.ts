@@ -53,6 +53,7 @@ export const CATALOG: ReadonlyArray<readonly [ko: string, en: string, ja: string
   ['이미 계정이 있어요', 'You already have an account', 'すでにアカウントがあります'],
   ['이 주소로 가입하려는 요청이 있었어요. 이미 계정이 있으니 앱에서 로그인해 주세요. 비밀번호를 잊었다면 「비밀번호를 잊었어요」를 누르세요.\n\n요청한 적이 없다면 이 메일은 무시해 주세요.', 'There was a request to sign up with this address. You already have an account, so please sign in from the app. If you forgot your password, tap “Forgot password”.\n\nIf you didn’t request this, ignore this email.', 'このアドレスで登録しようとする操作がありました。すでにアカウントがあるのでアプリからログインしてください。パスワードを忘れた場合は「パスワードを忘れた」を押してください。\n\n心当たりがない場合はこのメールを無視してください。'],
   ['{0}\n\n직접 한 것이 아니라면 앱에서 비밀번호를 새로 정해 주세요.', '{0}\n\nIf this wasn’t you, set a new password in the app.', '{0}\n\nご自身の操作でない場合は、アプリでパスワードを設定し直してください。'],
+  ['카드 번호, 비밀번호, 인증번호처럼 알려지면 안 되는 값', 'Values that must never be shared, such as card numbers, passwords and verification codes', 'カード番号、パスワード、認証コードなど、知られてはいけない情報'],
   ['비밀번호가 바뀌었어요', 'Your password was changed', 'パスワードが変更されました'],
   ['피클 비밀번호를 새로 정했어요. 다른 기기는 다시 로그인해야 해요.', 'Your Pickle password was reset. Other devices need to sign in again.', 'Pickleのパスワードを設定し直しました。他の端末は再ログインが必要です。'],
   ['이메일 로그인을 더했어요', 'Email sign-in was added', 'メールログインを追加しました'],
