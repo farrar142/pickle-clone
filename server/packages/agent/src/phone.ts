@@ -1,3 +1,4 @@
+import { PRESS_SECRET, pressSecretTool } from './realPhoneTalk.js';
 import { rule } from './schedule.js';
 import { PHONE_PERIODS } from '@pickle/protocol';
 import { generateText, jsonSchema, Output, tool, type ModelMessage, type ToolSet } from 'ai';
@@ -72,6 +73,12 @@ const phonebookProps = {
   numberIndex: { type: 'integer', description: 'find_phonebook 이 준 번호의 순번. 번호가 하나면 뺀다.' },
 };
 
+const secretsProp = {
+  type: 'array',
+  items: { type: 'string' },
+  description: '통화 중 상대의 자동 안내에 키패드로 누를 저장된 비밀의 [ ] 안 식별자. 「어느 사이트에서나」로 적힌 비밀 정보와 한 번 쓸 값만, 3개까지. 사용자가 그 값을 쓰라고 했을 때만. 값 자체는 어디에도 적지 않는다.',
+};
+
 /** 연습 전화를 거는 도구(명세 07 §8). 대화 차례와 통화 차례만 가진다. */
 export function phoneCallToolSet(o: { phonebook?: boolean } = {}): ToolSet {
   return {
@@ -98,6 +105,7 @@ export function phoneCallToolSet(o: { phonebook?: boolean } = {}): ToolSet {
           },
           when,
           disclose: { type: 'array', items: { type: 'string' }, description: '상대에게 알려 줘도 되는 것. 사용자가 말한 것만, 5개 이내.' },
+          secrets: secretsProp,
           quote: { type: 'string', description: '전화해 달라고 한 사용자의 말에서 그대로 옮긴 한 조각.' },
         },
         ['contact', 'purpose', 'quote'],
@@ -151,6 +159,7 @@ export function realPhoneCallToolSet(o: { phonebook?: boolean } = {}): ToolSet {
           },
           when,
           disclose: { type: 'array', items: { type: 'string' }, description: '상대에게 알려 줘도 되는 것. 사용자가 말한 것만, 5개 이내. 사용자의 전화번호는 넣지 않는다.' },
+          secrets: secretsProp,
           leaveNumber: { type: 'boolean', description: '사용자가 자기 번호를 남겨 달라고 했을 때만 true. 번호를 말하는 것은 카드의 스위치를 켠 때만이다.' },
           shareNumber: { type: 'boolean', description: '사용자가 내 번호를 알려 주지 말라고 했을 때만 false. 그 밖에는 뺀다.' },
           quote: { type: 'string', description: '전화해 달라고 한 사용자의 말에서 그대로 옮긴 한 조각.' },
@@ -320,8 +329,9 @@ export const ASK_OWNER = 'ask_owner';
 export const END_CALL = 'end_call';
 
 /** 대행 전화 모델의 도구는 둘뿐이다(명세 07 §8). */
-export function phoneTalkToolSet(): ToolSet {
+export function phoneTalkToolSet(o: { secrets?: boolean } = {}): ToolSet {
   return {
+    ...(o.secrets ? { [PRESS_SECRET]: pressSecretTool() } : {}),
     [ASK_OWNER]: tool({
       description: '카드에 없는 것을 주인에게 묻는다.',
       inputSchema: obj({ question: { type: 'string', description: '주인에게 보일 질문 한 문장' } }, ['question']),
@@ -358,6 +368,8 @@ export interface PhoneContextInput {
   note: string;
   /** 이 전화의 말. */
   lines: Array<{ speaker: 'pickle' | 'other'; text: string }>;
+  /** 승인한 카드의, 키패드로 누를 수 있는 항목 이름. */
+  keypad?: Array<{ name: string; pressed: boolean }>;
   /** 이번 차례에 서버가 붙이는 말(용건을 말하라, 주인의 답 등). */
   instruction?: string;
 }
@@ -374,7 +386,7 @@ export function buildPhoneContext(i: PhoneContextInput): { system: string; messa
       `- 확정은 「확정해도 되는 조건」 그대로일 때만 합니다. 다른 시각·인원, 선결제·보증금, 카드 번호, 주소·연락처처럼 적혀 있지 않은 것은 확정하지 않고 ${ASK_OWNER} 로 묻습니다. 결제 정보는 말하지 않습니다.`,
       `- 볼일이 끝났거나 더 할 수 없으면 ${END_CALL} 을 부릅니다.`,
     ].join('\n'),
-    [`## 용건\n${i.purpose}`, `## 확정해도 되는 조건\n${i.terms || '없음. 아무것도 확정하지 않습니다. 묻는 전화이니, 상대가 된다고 하면 거절하거나 어렵다고 하지 않고 답을 잘 들었다고 인사하고 끝냅니다. 끝낼 때 상대의 답을 answer 에 넣습니다.'}`, i.disclose.length ? ['## 알려 줘도 되는 것', ...i.disclose.map((d) => `- ${d}`)].join('\n') : ''].filter(Boolean).join('\n\n'),
+    [`## 용건\n${i.purpose}`, `## 확정해도 되는 조건\n${i.terms || '없음. 아무것도 확정하지 않습니다. 묻는 전화이니, 상대가 된다고 하면 거절하거나 어렵다고 하지 않고 답을 잘 들었다고 인사하고 끝냅니다. 끝낼 때 상대의 답을 answer 에 넣습니다.'}`, i.disclose.length ? ['## 알려 줘도 되는 것', ...i.disclose.map((d) => `- ${d}`)].join('\n') : '', i.keypad?.length ? [`## 키패드로 누를 수 있는 값`, `상대가 자동 안내라며 눌러 달라고 하면 ${PRESS_SECRET} 을 부릅니다.`, ...i.keypad.map((k) => `- 「${k.name}」${k.pressed ? ' (이미 눌렀습니다)' : ''}`)].join('\n') : ''].filter(Boolean).join('\n\n'),
     i.facts.length ? ['## 알려 줘도 되는 주인의 정보', ...i.facts.map((f) => `- ${f}`)].join('\n') : '',
     i.note ? `## 주인의 당부\n상대에게 당부를 옮기거나 당부가 있다고 말하지 않습니다.\n${i.note}` : '',
   ]

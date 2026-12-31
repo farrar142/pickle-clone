@@ -1212,6 +1212,8 @@ export const phoneCalls = pgTable(
     dialedAt: ts('dialed_at'),
     connectedSeconds: integer('connected_seconds'),
     disclose: jsonb('disclose').$type<string[]>().notNull().default([]),
+    /** 키패드로 누를 사이트 없는 항목의 식별자·이름과 누른 때. 값은 담지 않는다. */
+    secrets: jsonb('secrets').$type<Array<{ id: string; label: string; pressedAt?: string }>>().notNull().default([]),
     status: text('status')
       .$type<'awaiting_approval' | 'scheduled' | 'queued' | 'calling' | 'dialing' | 'active' | 'waiting_owner' | 'completed' | 'no_answer' | 'declined' | 'failed' | 'cancelled'>()
       .notNull(),
