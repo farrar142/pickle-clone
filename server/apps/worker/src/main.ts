@@ -17,6 +17,7 @@ import { FEATURES, TOOL_FEATURES } from './features.js';
 import { unavailableComputer } from './computer/computer.js';
 import { LauncherComputer, launcherWorkspace } from './computer/launcherComputer.js';
 import { createSpeaker } from '@pickle/core/peer/speaker.js';
+import { peerLookUp } from './connect/lookUp.js';
 import { sweepLoginStates } from './computer/loginState.js';
 import { createPush } from '@pickle/core/notify/push.js';
 import { PROGRESS_TICK_MS, reconcileTaskProgress } from '@pickle/core/notify/progress.js';
@@ -113,7 +114,12 @@ const workers = startWorkers({
   computerConcurrency: config.computerSlots,
   slotlessConcurrency: config.slotlessTasks,
   router,
-  speaker: createSpeaker({ db: handle.db, redis, router }),
+  speaker: createSpeaker({
+    db: handle.db,
+    redis,
+    router,
+    ...(connect.enabled ? { connected: { providers: connect.personalDataProviders, read: (userId, args) => peerLookUp(features.deps, userId, args) } } : {}),
+  }),
   peerTasks,
   ...(phonebookKey && phoneIdentityOn(process.env) ? { phoneIdentityKey: phonebookKey } : {}),
   ...(store ? { store } : {}),

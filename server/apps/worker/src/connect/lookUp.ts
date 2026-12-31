@@ -1,8 +1,8 @@
 // 켠 연결에서 메일·일정을 찾아 읽는 모델에 줄 줄로 만든다(명세 06 §4).
 import { and, eq } from 'drizzle-orm';
-import { connections } from '@pickle/db';
+import { connections, users } from '@pickle/db';
 import { material } from '@pickle/agent';
-import { instantOf, wallTime } from '@pickle/protocol';
+import { DEFAULT_TIME_ZONE, instantOf, wallTime } from '@pickle/protocol';
 import type { FeatureDeps } from '@pickle/core/base/feature.js';
 import { ConnectionClosed } from '@pickle/core/connect/google.js';
 import type { CalendarEvent, CheckableMail, MailMessage } from './mail.js';
@@ -71,10 +71,11 @@ export const eventLines = (events: CalendarEvent[], timeZone: string): string[] 
  * 켠 연결과 휴대폰 캘린더에서 찾는다. 열 수 있는 곳이 하나도 없으면 그 까닭을 던진다.
  * 답 끝에 서버가 붙일 말은 [notes] 에 더한다.
  */
-export async function searchConnections(deps: FeatureDeps, userId: string, args: LookUpArgs, timeZone: string, seen?: CheckableMail[], notes: string[] = []): Promise<string[]> {
+export async function searchConnections(deps: FeatureDeps, userId: string, args: LookUpArgs, timeZone: string, seen?: CheckableMail[], notes: string[] = [], forPeer = false): Promise<string[]> {
   const on = args.kind === 'mail' ? connections.mailOn : connections.calendarOn;
-  const rows = await deps.db.select({ id: connections.id }).from(connections).where(and(eq(connections.userId, userId), eq(connections.status, 'connected'), eq(on, true)));
-  const phone = args.kind === 'calendar' && (await hasCalendarDevice(deps.db, userId));
+  const rows = await deps.db.select({ id: connections.id }).from(connections).where(and(eq(connections.userId, userId), eq(connections.status, 'connected'), eq(on, true), ...(forPeer ? [eq(connections.peerShare, 'by_level')] : [])));
+  // 휴대폰 일정에는 상대에게 말해도 되는지의 설정이 없다.
+  const phone = !forPeer && args.kind === 'calendar' && (await hasCalendarDevice(deps.db, userId));
   if (rows.length === 0 && !phone) throw new ConnectionClosed('gone');
   const now = deps.now();
   const range = rangeOf(args, timeZone);
@@ -133,4 +134,10 @@ export async function searchConnections(deps: FeatureDeps, userId: string, args:
     return mailLines(shown, timeZone);
   }
   return [...eventLines(nearest(merged, EVENT_LIMIT, now), timeZone), ...(truncated ? ['(일정이 많아 지금에 가까운 것만 봤다)'] : [])];
+}
+
+/** 상대와 말하는 피클의 읽기: 공개 범위에 따르는 연결만 본다(명세 21 §4). */
+export async function peerLookUp(deps: FeatureDeps, userId: string, args: LookUpArgs): Promise<string[]> {
+  const [u] = await deps.db.select({ timezone: users.timezone }).from(users).where(eq(users.id, userId)).limit(1);
+  return searchConnections(deps, userId, args, u?.timezone ?? DEFAULT_TIME_ZONE, undefined, [], true);
 }
