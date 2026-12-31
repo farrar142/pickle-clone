@@ -59,6 +59,8 @@ const failedReason = (code: string): string => {
       return '단계가 너무 많아져서 여기서 멈췄어요. 범위를 좁혀서 다시 부탁해 주세요.';
     case 'time_limit':
       return '예약한 작업이 15분을 넘겨 여기서 멈췄어요.';
+    case 'usage_over':
+      return '오늘 한도를 넘어 멈췄어요';
     case 'computer_unavailable':
       return '지금은 피클의 컴퓨터를 켤 수 없어요. 잠시 뒤에 다시 부탁해 주세요.';
     case 'storage_failed':

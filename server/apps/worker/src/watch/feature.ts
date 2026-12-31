@@ -1,5 +1,6 @@
 // 웹 지켜보기의 worker 모듈. `PAGE_FETCHER_URL` 이 없으면 확인하는 쪽이 없어 지켜보기를 만들지 않는다(명세 11 §16).
 import { DEFAULT_PROVIDER } from '@pickle/agent';
+import { readWindow, usageStanding } from '@pickle/events';
 import { users } from '@pickle/db';
 import { DEFAULT_TIME_ZONE, instantOf, wallTime } from '@pickle/protocol';
 import { eq } from 'drizzle-orm';
@@ -22,6 +23,8 @@ export const takeExtract: WatcherOptions['takeExtract'] = async (deps, automatio
   const { userId } = automation;
   const owner = (deps.router.providerFor?.(userId) ?? DEFAULT_PROVIDER) === 'bridge';
   const now = deps.now();
+  // 하루 사용량이 소진이면 모델이 필요한 판정은 창이 바뀔 때까지 미룬다(명세 21 §3).
+  if ((await usageStanding(deps.db, userId, now)) !== 'ok') return { ok: false, resumeAt: (await readWindow(deps.db, userId, now)).resetAt };
   if (await takeUsage(deps.db, { userId, automationId: null, kind: 'extract', max: owner ? EXTRACTS_PER_DAY.owner : EXTRACTS_PER_DAY.invited, now })) return { ok: true };
   const [user] = await deps.db.select({ timezone: users.timezone }).from(users).where(eq(users.id, userId));
   const timezone = user?.timezone ?? DEFAULT_TIME_ZONE;

@@ -95,6 +95,8 @@ export interface PromptContext {
   call?: boolean;
   /** 통화의 말로 시작한 작업: 한 단계 조심한다(명세 07 §6). */
   fromCall?: boolean;
+  /** 남은 사용량·초기화 시각·티켓 한 줄(명세 21 §3). */
+  usage?: string;
 }
 
 /** 통화 차례에 더하는 줄. */
@@ -267,6 +269,7 @@ export function buildSystemPrompt(ctx: PromptContext): string {
   }
   if (ctx.locale === 'en' || ctx.locale === 'ja') lines.push('', screenLine(ctx.locale));
   if (ctx.said === 'en' || ctx.said === 'ja') lines.push('', saidLine(ctx.said), SAID_IN_ITS_OWN_WORDS[ctx.said]);
+  if (ctx.usage) lines.push(ctx.usage);
   return lines.join('\n');
 }
 

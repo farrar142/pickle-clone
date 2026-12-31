@@ -1,3 +1,4 @@
+import { chargeUsage, usageSettings } from '@pickle/events';
 import { randomUUID } from 'node:crypto';
 import { StubVoiceGateway } from '@pickle/voice/testing';
 import type { SttSession } from '@pickle/voice';
@@ -92,6 +93,13 @@ describe('받아쓰기 방식', () => {
     expect(await session(s)).toEqual({ mode: 'device', maxSeconds: 60 });
 
     down = true;
+    expect(await session(s)).toEqual({ mode: 'device', maxSeconds: 60 });
+
+    // 하루 사용량이 소진이면 게이트웨이가 되어도 기기 방식이다.
+    down = false;
+    gateway.sessions = undefined;
+    const userId = (await h.app.inject({ method: 'GET', url: '/v1/me', headers: bearer(s) })).json().user.id as string;
+    await chargeUsage(h.t.db, h.redis, userId, usageSettings().dailyUnits, new Date(h.clock.now));
     expect(await session(s)).toEqual({ mode: 'device', maxSeconds: 60 });
   });
 

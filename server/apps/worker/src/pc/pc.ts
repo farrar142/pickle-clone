@@ -477,7 +477,8 @@ async function userWrote(ctx: PcContext, command: string): Promise<boolean> {
     .where(and(notRewound, eq(messages.userId, ctx.userId), eq(messages.role, 'user'), or(gte(messages.createdAt, task!.queuedAt), task!.messageId ? eq(messages.id, task!.messageId) : undefined)));
   const said = [
     ...(typeof asked === 'string' ? [asked] : (asked ?? []).flatMap((p) => (p.type === 'text' ? [p.text] : []))),
-    ...rows.map((r) => String((r.body as { text?: unknown }).text ?? '')),
+    // 한도 때문에 답하지 않은 말은 시킨 말이 아니다(명세 21 §3).
+    ...rows.filter((r) => !(r.body as { unanswered?: unknown }).unanswered).map((r) => String((r.body as { text?: unknown }).text ?? '')),
   ];
   return said.some((text) => squeeze(text).includes(squeeze(command)));
 }
