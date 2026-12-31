@@ -72,6 +72,7 @@ import app.pickleclone.protocol.ProactiveServer
 import app.pickleclone.protocol.cancelSync
 import app.pickleclone.protocol.connections
 import app.pickleclone.protocol.disconnect
+import app.pickleclone.protocol.setActionMode
 import app.pickleclone.protocol.switchConnection
 import app.pickleclone.ui.resources.Res
 import app.pickleclone.ui.resources.cancel
@@ -352,6 +353,10 @@ private fun ConnectionRow(server: ProactiveServer, connection: Connection, naver
         // 옛 서버는 공개 범위를 주지 않는다.
         connection.peerShare?.let { share ->
             PeerShareRow(share, !busy, side) { next -> run { server.api.setPeerShare(it, connection.id, next) } }
+        }
+        // 옛 서버는 동작별 설정을 주지 않는다.
+        connection.actions?.takeIf { connection.calendarOn && !reconnect }?.let { modes ->
+            ActionModeRows(modes, CALENDAR_ACTIONS, !busy, side) { action, mode -> run { server.api.setActionMode(it, connection.id, action, mode) } }
         }
         if (failed) ErrorBox(stringResource(Res.string.connect_change_failed), side)
         if (again && !reconnect) PickleButton(stringResource(Res.string.connect_again), onReconnect, side)

@@ -136,7 +136,14 @@ class AndroidPhoneCalendar(private val context: Context) : PhoneCalendarPlatform
         withContext(Dispatchers.IO) {
             val row = content(values, timeZone).apply {
                 put(Events.CALENDAR_ID, calendarId.toLong())
-                put(Events.DTEND, millis(values.end, values.allDay))
+                val rule = values.rrule
+                // 반복 일정은 끝 대신 길이를 준다.
+                if (rule == null) {
+                    put(Events.DTEND, millis(values.end, values.allDay))
+                } else {
+                    put(Events.RRULE, rule)
+                    put(Events.DURATION, duration(values))
+                }
                 values.memo?.let { put(Events.DESCRIPTION, it) }
             }
             checkNotNull(resolver.insert(Events.CONTENT_URI, row)) { "일정을 넣지 못했다" }
@@ -175,6 +182,40 @@ class AndroidPhoneCalendar(private val context: Context) : PhoneCalendarPlatform
                 // 예외 행을 지우면 원래의 한 번이 되살아난다.
                 target.originalId != null -> updateEvent(target.eventId, canceled)
                 else -> check(resolver.delete(ContentUris.withAppendedId(Events.CONTENT_URI, target.eventId), null, null) == 1) { "일정을 지우지 못했다" }
+            }
+        }
+    }
+
+    /** 반복 일정의 원본 행. 예외 행이면 그 원본이다. */
+    private fun master(target: Instance) = target.originalId?.toLong() ?: target.eventId
+
+    override suspend fun updateAll(id: String, values: PhoneEventValues, timeZone: String) {
+        withContext(Dispatchers.IO) {
+            val target = checkNotNull(instance(id))
+            val master = master(target)
+            val current = target.event.values
+            val row = ContentValues()
+            if (values.title != current.title) row.put(Events.TITLE, values.title)
+            if (values.location != current.location) row.put(Events.EVENT_LOCATION, values.location.orEmpty())
+            if (values.start != current.start || values.end != current.end || values.allDay != current.allDay) {
+                val start = query(ContentUris.withAppendedId(Events.CONTENT_URI, master), arrayOf(Events.DTSTART)) { it.getLong(0) }.single()
+                val moved = start + millis(values.start, values.allDay) - millis(current.start, current.allDay)
+                row.put(Events.ALL_DAY, if (values.allDay) 1 else 0)
+                row.put(Events.DTSTART, moved)
+                row.put(Events.DURATION, duration(values))
+                row.put(Events.EVENT_TIMEZONE, if (values.allDay) "UTC" else timeZone)
+            }
+            if (row.size() > 0) updateEvent(master, row)
+        }
+    }
+
+    override suspend fun deleteAll(id: String) {
+        withContext(Dispatchers.IO) {
+            val master = master(checkNotNull(instance(id)))
+            check(resolver.delete(ContentUris.withAppendedId(Events.CONTENT_URI, master), null, null) == 1) { "일정을 지우지 못했다" }
+            // 따로 고친 회차(예외 행)가 남지 않게 한다.
+            for (exception in query(Events.CONTENT_URI, arrayOf(Events._ID), "${Events.ORIGINAL_ID} = $master AND ${Events.DELETED} = 0") { it.getLong(0) }) {
+                resolver.delete(ContentUris.withAppendedId(Events.CONTENT_URI, exception), null, null)
             }
         }
     }

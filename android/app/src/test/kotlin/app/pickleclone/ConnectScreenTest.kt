@@ -1,5 +1,9 @@
 package app.pickleclone
 
+import androidx.compose.ui.Modifier
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.Column
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.Composable
@@ -161,6 +165,18 @@ class ConnectScreenTest {
         rule.onNodeWithText("공개 범위에 따라").performClick()
         rule.waitUntil(5_000) { server.count("/v1/connections/c1") == 1 }
         assertTrue(server.requests.last { it.path == "/v1/connections/c1" }.body.clone().readUtf8().contains("\"peerShare\":\"by_level\""))
+    }
+
+    @Test
+    fun 연결마다_동작별로_허용이나_먼저_묻기를_고른다() {
+        server.on("GET", "/v1/connections", """{"available":["google"],"connections":[{"id":"c1","provider":"google","accountEmail":"a@example.test","mailOn":true,"calendarOn":true,"status":"connected","actions":{"eventAdd":"allow","eventChange":"allow","eventDelete":"allow","inviteReply":"ask"}}]}""")
+        server.on("PATCH", "/v1/connections/c1", "{}")
+        show { Column(Modifier.verticalScroll(rememberScrollState())) { ConnectSection(vault) {} } }
+        awaitText("일정 지우기")
+        rule.onNodeWithContentDescription("초대에 답하기 · 먼저 묻기").assertIsSelected()
+        rule.onNodeWithContentDescription("일정 지우기 · 먼저 묻기").performScrollTo().performClick()
+        rule.waitUntil(5_000) { server.count("/v1/connections/c1") == 1 }
+        assertTrue(server.requests.last { it.path == "/v1/connections/c1" }.body.clone().readUtf8().contains("\"actions\":{\"eventDelete\":\"ask\"}"))
     }
 
     @Test

@@ -50,6 +50,8 @@ data class PhoneEventValues(
     val allDay: Boolean,
     val location: String? = null,
     val memo: String? = null,
+    /** 만들기의 반복 규칙(`FREQ=…`). */
+    val rrule: String? = null,
 )
 
 /** OS 캘린더. `update`·`delete` 는 반복 일정이면 그 한 번만 바꾼다. */
@@ -63,6 +65,10 @@ interface PhoneCalendarStore {
     suspend fun update(id: String, values: PhoneEventValues, timeZone: String)
     suspend fun delete(id: String)
 
+    /** 그 한 번이 [values] 가 되도록 옮긴 만큼, 바뀐 칸만 반복 일정 전체에 적용한다. */
+    suspend fun updateAll(id: String, values: PhoneEventValues, timeZone: String)
+    suspend fun deleteAll(id: String)
+
     /** 이미 쓴 확인 카드의 id. 오래된 것부터. */
     var written: List<String>
 }
@@ -71,7 +77,7 @@ interface PhoneCalendarStore {
 private data class ListParams(val from: String, val to: String, val limit: Int = EVENT_LIMIT)
 
 @Serializable
-private data class ListResult(val events: List<PhoneEvent>, val calendars: List<PhoneCalendar>, val truncated: Boolean)
+private data class ListResult(val events: List<PhoneEvent>, val calendars: List<PhoneCalendar>, val truncated: Boolean, val series: Boolean)
 
 @Serializable
 private data class WriteParams(
@@ -83,6 +89,8 @@ private data class WriteParams(
     val eventId: String? = null,
     val before: PhoneEventValues? = null,
     val values: PhoneEventValues? = null,
+    /** `all` 이면 반복 일정 전체. */
+    val scope: String? = null,
 )
 
 private fun refused(reason: String) = DeviceAnswer(false, JsonObject(mapOf("reason" to JsonPrimitive(reason))))
@@ -102,7 +110,7 @@ fun calendarTasks(store: PhoneCalendarStore, now: () -> Instant = { Clock.System
         val params = WireJson.decodeFromJsonElement<ListParams>(raw)
         val found = store.events(Instant.parse(params.from), Instant.parse(params.to))
         val limit = params.limit.coerceIn(1, EVENT_LIMIT)
-        val result = ListResult(nearest(found, now(), limit), store.calendars(), found.size > limit)
+        val result = ListResult(nearest(found, now(), limit), store.calendars(), found.size > limit, series = true)
         DeviceAnswer(true, WireJson.encodeToJsonElement(result) as JsonObject)
     }
     suspend fun write(params: WriteParams): DeviceAnswer {
@@ -118,9 +126,10 @@ fun calendarTasks(store: PhoneCalendarStore, now: () -> Instant = { Clock.System
             if (!current.writable) return refused("readonly")
             if (current.hasAttendees) return refused("attendees")
             if (current.values != params.before?.copy(memo = null)) return refused("changed")
+            val all = params.scope == "all"
             when (params.op) {
-                "update" -> store.update(current.id, requireNotNull(params.values), params.timeZone)
-                "delete" -> store.delete(current.id)
+                "update" -> requireNotNull(params.values).let { if (all) store.updateAll(current.id, it, params.timeZone) else store.update(current.id, it, params.timeZone) }
+                "delete" -> if (all) store.deleteAll(current.id) else store.delete(current.id)
                 else -> return DeviceAnswer(false)
             }
         }

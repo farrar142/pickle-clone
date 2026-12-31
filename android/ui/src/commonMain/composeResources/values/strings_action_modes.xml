@@ -1,0 +1,8 @@
+<resources>
+    <string name="action_allow">허용</string>
+    <string name="action_ask">먼저 묻기</string>
+    <string name="action_event_add">일정 넣기</string>
+    <string name="action_event_change">일정 고치기</string>
+    <string name="action_event_delete">일정 지우기</string>
+    <string name="action_invite_reply">초대에 답하기</string>
+</resources>
