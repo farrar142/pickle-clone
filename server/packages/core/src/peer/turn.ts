@@ -39,13 +39,15 @@ const ENDED: Record<ClosedReason, string> = { agreed: '확정함', done: '이야
 
 /** 상대가 걸어 진행 중인 것과 지난 7일에 끝난 것. 삭제한 상대의 것은 싣지 않는다. */
 async function pastErrands(db: Db, userId: string, now: Date, name: (otherId: string) => string, known: ReadonlySet<string>): Promise<PromptErrand[]> {
+  if (known.size === 0) return [];
   const endedAt = sql<Date>`coalesce(${peerErrands.closedAt}, ${peerErrands.createdAt})`;
-  const rows = await db
+  const seen = await db
     .select()
     .from(peerErrands)
     .where(
       and(
-        or(eq(peerErrands.requesterId, userId), and(eq(peerErrands.responderId, userId), eq(peerErrands.noRedeliver, false))),
+        // 상한을 걸기 전에 아는 사람의 것만 고른다.
+        or(and(eq(peerErrands.requesterId, userId), inArray(peerErrands.responderId, [...known])), and(eq(peerErrands.responderId, userId), eq(peerErrands.noRedeliver, false), inArray(peerErrands.requesterId, [...known]))),
         or(
           and(eq(peerErrands.responderId, userId), inArray(peerErrands.state, ['active', 'waiting_owner'])),
           and(eq(peerErrands.state, 'closed'), sql`${endedAt} >= ${new Date(now.getTime() - PAST_MS).toISOString()}`),
@@ -54,7 +56,6 @@ async function pastErrands(db: Db, userId: string, now: Date, name: (otherId: st
     )
     .orderBy(desc(endedAt))
     .limit(PAST_ERRANDS_MAX);
-  const seen = rows.filter((e) => known.has(e.requesterId === userId ? e.responderId : e.requesterId));
   if (seen.length === 0) return [];
   // rewound-ok: 말풍선을 낸 적이 있는지 본다
   const bubbles = await db.select({ clientId: messages.clientId }).from(messages).where(and(eq(messages.userId, userId), inArray(messages.clientId, seen.flatMap((e) => [`peer-answer:${e.id}`, `peer-told:${e.id}`]))));
@@ -302,6 +303,8 @@ async function read(c: PeerToolContext, call: AgentCall): Promise<PeerResult> {
   if (!text.heard) return fail('이 용건에는 아직 상대의 답이 없다. 그렇게 알린다.');
   const answer = c.reader ? await withModelPurpose('read', () => readPeer(c.reader!, { userId: c.userId, system: PEER_READER.asked, prompt: [...text.lines, `[사용자의 물음]\n${c.said}`].join('\n\n'), max: PEER_BUBBLE_MAX })) : null;
   if (!answer) return fail('지금은 읽지 못했다. 용건 카드의 「자세히」에서 볼 수 있다고 알린다.');
+  // 읽는 사이에 상대를 삭제·차단했으면 내지 않는다.
+  if (!(await readableErrand(c.db, c.userId, e.id))) return fail('삭제했거나 차단한 상대의 용건이라 읽지 않는다. 그렇게 알린다.');
   await postPeerBubble(c, { userId: c.userId, errandId: e.id, clientId: `peer-read:${c.messageId}:${e.id}`, text: answer, external: true });
   return { call, ok: true, noticed: true, text: '답을 사용자에게 말풍선으로 보냈다. 내용은 너에게 주지 않는다.' };
 }
