@@ -1,6 +1,7 @@
 import { and, eq } from 'drizzle-orm';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { authCodes, authIdentities, consumeInvite, invites, passwordCredentials, trustedDevices, usableInvite, users, type Db, type DbExecutor } from '@pickle/db';
+import { addBuiltinNever } from '@pickle/events';
 import { localeOf, type DeviceCodeRequired } from '@pickle/protocol';
 import type { AppContext } from '../app.js';
 import { ApiError, sendError } from '../http.js';
@@ -86,6 +87,7 @@ export function registerPasswordRoutes(app: FastifyInstance, ctx: AppContext): v
         if (!taken) throw expired();
         const [user] = await tx.insert(users).values({ onboardingStep: 'terms', locale: localeOf(req.headers['accept-language']) }).returning({ id: users.id });
         const userId = user!.id;
+        await addBuiltinNever(tx, userId);
         await tx.insert(authIdentities).values({ userId, provider: PASSWORD_PROVIDER, subject: flow.email, email: flow.email });
         await tx.insert(passwordCredentials).values({ userId, passwordHash });
         if (needsInvite && !(flow.inviteId && (await consumeInvite(tx, flow.inviteId, userId, at)))) throw inviteRequired();

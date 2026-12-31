@@ -435,6 +435,13 @@
       "when": 1798725647262,
       "tag": "0061_usage",
       "breakpoints": true
+    },
+    {
+      "idx": 62,
+      "version": "7",
+      "when": 1798726348760,
+      "tag": "0062_never_builtin",
+      "breakpoints": true
     }
   ]
 }

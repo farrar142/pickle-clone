@@ -16,8 +16,8 @@ import {
   type ModelRouter,
   type PeerContextInput,
 } from '@pickle/agent';
-import { contacts, facts, neverItems, peerErrands, peerMessages, peerProposals, peerQuestions, pickles, users, type Db } from '@pickle/db';
-import { postMessageTx, publishEnvelope, type OutboundGuard, type Speaker, type SpeakerAction, type TurnToken } from '@pickle/events';
+import { contacts, facts, peerErrands, peerMessages, peerProposals, peerQuestions, pickles, users, type Db } from '@pickle/db';
+import { neverTexts, postMessageTx, publishEnvelope, type OutboundGuard, type Speaker, type SpeakerAction, type TurnToken } from '@pickle/events';
 import {
   asksForSecret,
   formatStartsAt,
@@ -121,7 +121,7 @@ async function loadContext(deps: SpeakerDeps, turn: TurnToken, now: Date): Promi
   const [errand] = await db.select({ quote: peerErrands.quote, allowQuote: peerErrands.allowQuote }).from(peerErrands).where(eq(peerErrands.id, errandId));
   if (!contact || !errand) return null;
   const [owner] = await db.select({ name: users.name, pickleName: pickles.name }).from(users).leftJoin(pickles, eq(pickles.userId, users.id)).where(eq(users.id, userId));
-  const never = (await db.select({ text: neverItems.text }).from(neverItems).where(eq(neverItems.userId, userId)).orderBy(asc(neverItems.createdAt))).map((r) => r.text);
+  const never = await neverTexts(db, userId);
   const known = await db.select({ text: facts.text, minLevel: facts.minLevel }).from(facts).where(eq(facts.userId, userId)).orderBy(asc(facts.createdAt));
   const messages = await db.select({ senderId: peerMessages.senderId, text: peerMessages.text }).from(peerMessages).where(eq(peerMessages.errandId, errandId)).orderBy(asc(peerMessages.n));
   const questions = await db
