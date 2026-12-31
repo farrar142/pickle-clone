@@ -55,11 +55,13 @@ const input = new InputController(view, send, {
 window.pickleLive = input;
 
 const measure = (): void => {
-  // `screen` 은 자판에 줄지 않는다.
-  input.resize({ width: window.innerWidth, height: window.innerHeight }, { width: video.videoWidth, height: video.videoHeight }, window.screen.height >= window.screen.width);
+  // `screen` 은 자판에 줄지 않는다. 아이폰은 돌려도 `screen.width`·`height` 가 그대로라 방향은 `screen.orientation` 에서 읽는다.
+  input.resize({ width: window.innerWidth, height: window.innerHeight }, { width: video.videoWidth, height: video.videoHeight }, window.screen.orientation.type.startsWith('portrait'));
 };
 addEventListener('resize', measure);
 video.addEventListener('resize', measure);
+// 방향 값은 `resize` 보다 늦게 바뀔 수 있다.
+screen.orientation.addEventListener('change', measure);
 
 let shown: LiveScreenState | null = null;
 let host: string | null = null;
