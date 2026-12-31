@@ -5,6 +5,8 @@ export interface Press {
   /** 고르거나 적기만 하는 것(라디오·체크·탭·입력칸 등). */
   pick: boolean;
   role: string;
+  /** 스크립트를 달지 않은 링크면 그 주소. */
+  link?: string;
   /** 누르는 것 둘레의 글. */
   around: string;
   title: string;

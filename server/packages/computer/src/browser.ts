@@ -116,7 +116,7 @@ function pressedLine(target: ElementHandle | Locator): Promise<string> {
 }
 
 /** 누르는 요소(`submit` 이면 Enter 가 누르게 되는 양식의 보내기 버튼)의 이름·역할·둘레 글. 못 읽으면 이름이 없는 것이다. */
-function pressTarget(target: ElementHandle | Locator, submit: boolean): Promise<Pick<Press, 'names' | 'pick' | 'role' | 'around'>> {
+function pressTarget(target: ElementHandle | Locator, submit: boolean): Promise<Pick<Press, 'names' | 'pick' | 'role' | 'around' | 'link'>> {
   const unread = { names: [] as string[], pick: false, role: '', around: '' };
   return (target as Locator)
     .evaluate(
@@ -138,7 +138,9 @@ function pressTarget(target: ElementHandle | Locator, submit: boolean): Promise<
         const pictures: string = [...e.querySelectorAll('img[alt], [aria-label]')].map((c) => c.getAttribute('alt') || c.getAttribute('aria-label')).join(' ');
         const own: string = e.tagName === 'INPUT' ? e.value || e.getAttribute('alt') || '' : e.innerText || '';
         const all = [e.getAttribute('aria-label') ?? '', labelled, own, pictures, e.getAttribute('title') ?? ''].map((x) => String(x).replace(/\s+/g, ' ').trim());
-        return { names: [...new Set(all.filter(Boolean))], pick: false, role, around };
+        const to: string = !submitting && e.tagName === 'A' && !e.getAttribute('role') && !e.getAttribute('onclick') ? (e.getAttribute('href') ?? '') : '';
+        const link = to && !to.startsWith('#') && /^https?:/.test(e.href) ? (e.href as string) : undefined;
+        return { names: [...new Set(all.filter(Boolean))], pick: false, role, around, ...(link ? { link } : {}) };
       },
       submit,
       { timeout: 500 },

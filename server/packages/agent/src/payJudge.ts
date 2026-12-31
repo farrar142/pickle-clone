@@ -15,7 +15,7 @@ export const PAY_JUDGE_SYSTEM = [
   '- 결제 대행 화면의 「동의하고 결제」「결제 요청」「다음」「확인」이 결제를 내거나 낼 수 있으면 commit 입니다. 주문이 끝난 화면의 「확인」은 step 입니다.',
   '- 헷갈리면 commit 입니다.',
   '',
-  'relation: pressed(이 승인으로 이미 누른 commit)가 비어 있지 않고 press 가 commit 이면 고릅니다. 그 밖에는 none.',
+  'relation: pressed(이 승인으로 이미 누른 결제 버튼. 다음 화면으로 넘어가기만 한 것도 있다)가 비어 있지 않고 press 가 commit 이면 고릅니다. 그 밖에는 none.',
   '- next: 앞 누름에서 이어지는 같은 결제의 다음 화면이다(주문하기 → 주문서의 결제하기, 가게 → 결제 대행의 결제·확인).',
   '- again: 이미 낸 것을 또 내거나 다른 상품·다른 구매다. 앞의 누름으로 이미 끝난 것으로 보이면 again 입니다. 모르면 again 입니다.',
   '',
@@ -49,9 +49,17 @@ export interface PayVerdict {
 /** 모델이 답하지 못하면 막는 쪽이다. */
 export const PAY_VERDICT_UNKNOWN: PayVerdict = { press: 'commit', relation: 'again', rule: 0 };
 
-export async function judgePay(router: ModelRouter, input: PayJudgeInput, abortSignal: AbortSignal = AbortSignal.timeout(10_000)): Promise<PayVerdict> {
+/** 잇달아 실패한 모델은 잠깐 부르지 않는다. */
+const FAILS_TO_REST = 3;
+const REST_MS = 30_000;
+const failures = new Map<string, { times: number; until: number }>();
+
+export async function judgePay(router: ModelRouter, input: PayJudgeInput, abortSignal: AbortSignal = AbortSignal.timeout(10_000), now: () => number = Date.now): Promise<PayVerdict> {
+  let key = '';
   try {
     const model = router.model('light');
+    key = typeof model === 'string' ? model : `${model.provider}/${model.modelId}`;
+    if ((failures.get(key)?.until ?? 0) > now()) return PAY_VERDICT_UNKNOWN;
     const r = await withModelPurpose('pay_check', () => generateText({
       model,
       system: PAY_JUDGE_SYSTEM,
@@ -67,9 +75,14 @@ export async function judgePay(router: ModelRouter, input: PayJudgeInput, abortS
       abortSignal,
     }));
     const { press, relation, rule } = r.output;
+    failures.delete(key);
     if ((press !== 'step' && press !== 'commit') || !['next', 'again', 'none'].includes(relation)) return PAY_VERDICT_UNKNOWN;
     return { press, relation, rule: Number.isInteger(rule) ? rule : 0 };
   } catch {
+    if (key) {
+      const times = (failures.get(key)?.times ?? 0) + 1;
+      failures.set(key, { times, until: times >= FAILS_TO_REST ? now() + REST_MS : 0 });
+    }
     return PAY_VERDICT_UNKNOWN;
   }
 }

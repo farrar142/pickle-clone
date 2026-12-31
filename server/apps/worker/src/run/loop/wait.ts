@@ -184,7 +184,7 @@ async function prepareWait(d: Desk, s: State, call: AgentCall): Promise<{ error:
     return { error: ACCESS_FIRST_TEXT, reason: 'access_first' };
   }
   const approval = peer ? null : await purchaseApproval(db, taskId, s.changedAt);
-  if (approval && !approval.press?.presses.length && !s.reminded.has(approval.id) && paysFor(payLabels(parsed.value)) && covered(approval, asked) && sameSite(approval.press?.site, shopOf(s.pageUrl))) {
+  if (approval && !approval.press?.presses.some((x) => !x.step) && !s.reminded.has(approval.id) && paysFor(payLabels(parsed.value)) && covered(approval, asked) && sameSite(approval.press?.site, shopOf(s.pageUrl))) {
     s.reminded.add(approval.id);
     return { error: alreadyApprovedText(approval), reason: 'already_approved' };
   }

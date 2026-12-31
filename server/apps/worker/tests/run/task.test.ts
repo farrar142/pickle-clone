@@ -568,6 +568,19 @@ describe('완료 번호와 하지 못한 일(#269)', () => {
     expect((await cardState(taskId)).state).toMatchObject({ plan: { segments: [33, 33, 34], done: 1 }, steps: [] });
     expect(guided).toBe(true);
   });
+
+  it('단계를 나눠 놓고 done 없이 도구를 부르면 한 번만 일러 준다', async () => {
+    const userId = await readyUser();
+    const { taskId } = await seedTask(userId, [{ id: 'p1', name: 'report_progress', input: { plan: ['찾기', '담기'] } }]);
+    const noted: boolean[] = [];
+    handler = (p) => {
+      // 안내는 그 호출에만 붙고 이력에 남지 않는다.
+      noted.push(p.json.includes('끝난 단계가 있으면'));
+      return noted.length > 6 ? textReply('여기까지 했어요.') : toolReply([{ id: `b${noted.length}`, name: 'browser_read', input: {} }]);
+    };
+    await run(taskId);
+    expect(noted).toEqual([false, false, false, false, true, false, false]);
+  });
 });
 
 describe('끝내지 못한 일', () => {

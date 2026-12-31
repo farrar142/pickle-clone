@@ -7,8 +7,8 @@
 export const MONEY_WORDS: ReadonlyArray<readonly [RegExp, string]> = [
   [/결제|\b(?:pay|payment|checkout)\b|\bcheck[ -]out\b(?=\s*(?:$|now\b|(?:(?:your|the|my)\s+)?(?:shopping\s+)?(?:cart|basket|order)\b))|支払|決済|課金|確定/i, '결제'],
   [/주문|\border\b|注文/i, '주문'],
-  [/구매|사기$|\b(?:purchase|buy)\b|購入/i, '구매'],
-  [/예약|\b(?:book|booking|reserve|reservation)\b|予約/i, '예약'],
+  [/구매|구입|사기$|\b(?:purchase|buy)\b|購入/i, '구매'],
+  [/예약|예매|발권|\b(?:book|booking|reserve|reservation)\b|予約/i, '예약'],
   [/신청|\bapply\b|申し?込/i, '신청'],
   [/구독|\b(?:subscribe|subscription)\b|定期購読/i, '구독'],
   [/(?:멤버[십쉽]|유료|프리미엄|정기)[^,.]{0,8}가입|有料(?:会員)?登録/i, '가입'],
