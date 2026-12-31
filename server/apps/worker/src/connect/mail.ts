@@ -1,5 +1,7 @@
 // 메일 읽기 어댑터의 모양(명세 06 §12). 지메일(#473)과 IMAP(#471)이 같은 꼴로 붙는다.
-// 메일 쓰기 메서드는 두지 않는다. 여는 데 실패하면 `ConnectionClosed`(`google.ts`)를 던진다.
+// 바꾸기는 [MailSink] 로만 한다. 여는 데 실패하면 `ConnectionClosed`(`google.ts`)를 던진다.
+
+import type { MailAction } from '@pickle/protocol';
 
 export interface MailSummary {
   /** 어댑터 안에서만 뜻이 있다(지메일 id, IMAP 은 편지함과 UID). */
@@ -25,9 +27,12 @@ export interface MailMessage extends MailSummary {
 
 export interface MailQuery {
   /** `all` 은 받은 것과 보낸 것. 스팸·휴지통은 어느 쪽에도 없다. */
-  box: 'inbox' | 'sent' | 'all';
+  box: 'inbox' | 'sent' | 'all' | 'trash';
   /** 사용자의 검색어. */
   text?: string;
+  /** 보낸이·제목의 낱말. 지메일만. */
+  from?: string;
+  subject?: string;
   since?: Date;
   until?: Date;
   /** 지메일의 프로모션·소셜 분류를 뺀다. 분류가 없는 어댑터는 무시한다. */
@@ -49,6 +54,20 @@ export interface MailSource {
    */
   changes(cursor: string | null, limit: number): Promise<{ ids: string[]; cursor: string }>;
   close(): Promise<void>;
+}
+
+export interface MailChange {
+  /** 실제로 바뀐 id. */
+  changed: string[];
+  /** [changed] 가운데 바꾸기 전에 받은 편지함에 있던 것. */
+  inbox: string[];
+  /** 새 라벨을 만들었다. */
+  created?: true;
+}
+
+export interface MailSink {
+  /** 이미 그 상태인 메일은 건드리지 않는다. `label_delete` 는 새로 만든 라벨을 되돌릴 때만 쓴다. */
+  change(ids: string[], action: MailAction | 'label_delete', label: string | null): Promise<MailChange>;
 }
 
 export interface CalendarEvent {

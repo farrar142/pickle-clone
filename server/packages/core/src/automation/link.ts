@@ -4,7 +4,7 @@ import { and, eq, inArray, isNotNull, isNull, lt, ne, or, sql } from 'drizzle-or
 import { automations, connectFlows, connections, memories, memorySources, pendingActions, cards, schedules, syncJobs, vaultKeys, phonebookEntries, phonebookSyncs } from '@pickle/db';
 import { connectionToolSet, readerProviders, type AgentCall } from '@pickle/agent';
 import { hasCalendarDevice, missingConnection, patchCardTx, postMessage, publishEnvelope, triggerOf, type Envelope } from '@pickle/events';
-import { GOOGLE_CALENDAR_SCOPE, GOOGLE_MAIL_SCOPE, NAVER_FLOW, readScopes, unreadScopes, type ConnectionFailedReason, type ConnectProvider, type ConnectTarget, type NaverFlowPayload, type PatchOp } from '@pickle/protocol';
+import { GOOGLE_CALENDAR_SCOPE, GOOGLE_MAIL_SCOPE, GOOGLE_MAIL_WRITE_SCOPE, NAVER_FLOW, readScopes, unreadScopes, type ConnectionFailedReason, type ConnectProvider, type ConnectTarget, type NaverFlowPayload, type PatchOp } from '@pickle/protocol';
 import { VaultError, type VaultRecord } from '@pickle/vault';
 import type { ConnectJob } from '@pickle/queues';
 import { pauseAutomation } from './engine.js';
@@ -93,6 +93,7 @@ async function closeActions(
         { op: 'replace', path: '/status', value: o.state },
         { op: 'replace', path: '/statusText', value: o.statusText },
         { op: 'replace', path: '/version', value: version },
+        ...(o.wipe && a.kind === 'mail_change' ? ([{ op: 'replace', path: '/items', value: [] }, { op: 'replace', path: '/label', value: null }, { op: 'replace', path: '/account', value: null }] as PatchOp[]) : []),
         ...(o.wipe && a.kind.startsWith('calendar_') ? ([{ op: 'replace', path: '/rows', value: [] }, { op: 'replace', path: '/source', value: null }, { op: 'add', path: '/quote', value: null }] as PatchOp[]) : []),
       ];
       out.push((await patchCardTx(tx, { userId, cardId: card.id, ops })).env);
@@ -129,7 +130,8 @@ async function save(deps: FeatureDeps, flow: { userId: string; connectionId: str
   const account = accountOf(answer.idToken);
   if (!account) throw new Rejected('failed');
   const accountKey = `google:${account.sub}`;
-  const granted = { mail: answer.scopes.includes(GOOGLE_MAIL_SCOPE), calendar: answer.scopes.includes(GOOGLE_CALENDAR_SCOPE) };
+  const mailWrite = answer.scopes.includes(GOOGLE_MAIL_WRITE_SCOPE);
+  const granted = { mail: mailWrite || answer.scopes.includes(GOOGLE_MAIL_SCOPE), mailWrite, calendar: answer.scopes.includes(GOOGLE_CALENDAR_SCOPE) };
   try {
     const [existing] = await deps.db.select().from(connections).where(eq(connections.accountKey, accountKey)).limit(1);
     if (existing && existing.userId !== userId) throw new Rejected('in_use');
@@ -266,7 +268,7 @@ async function disconnect(deps: FeatureDeps, job: Job<'disconnect'>): Promise<vo
     : row.provider === 'google'
       ? sql`(${pendingActions.kind} = 'calendar_add' OR ${pendingActions.payload} ? 'connectionId')`
       : sql`false`;
-  await closeActions(deps, job.userId, and(inArray(pendingActions.kind, ['calendar_add', 'calendar_change', 'calendar_delete']), inArray(pendingActions.state, ['open', 'failed']), cardsOfThis), { state: 'expired', statusText: '연결을 끊어 닫았어요', wipe: true });
+  await closeActions(deps, job.userId, and(inArray(pendingActions.kind, ['calendar_add', 'calendar_change', 'calendar_delete', 'mail_change']), inArray(pendingActions.state, ['open', 'failed']), cardsOfThis), { state: 'expired', statusText: '연결을 끊어 닫았어요', wipe: true });
   await closeActions(deps, job.userId, and(eq(pendingActions.kind, 'connect'), eq(pendingActions.state, 'open'), sql`${pendingActions.payload}->>'connectionId' = ${row.id}`), { state: 'expired', statusText: '연결을 끊었어요' });
   await deps.db.transaction(async (tx) => {
     // 끊는 중 묶음 저장과 겹치지 않게 연결 행을 먼저 잠근다. 같은 제공자의 것을 모두 잠가, 둘을 한꺼번에 끊어도 뒤의 것이 마지막임을 안다.

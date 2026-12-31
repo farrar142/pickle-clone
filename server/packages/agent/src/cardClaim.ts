@@ -86,8 +86,8 @@ export const claimsChange = (reply: string, said: string): boolean => {
   return (ASKED_CHANGE.test(said) && CHANGED.test(own)) || (ASKED_CHANGE_FOREIGN.test(said) && CHANGED_FOREIGN.test(own));
 };
 /** 「보냈·지웠·넣었·보관했·수락했·티켓을 썼어요」(명세 21 §7). */
-const DID = new RegExp(`(?:보냈|지웠|삭제했|넣었|보관했|수락했|거절했|티켓을 (?:썼|사용했))${DONE}|(?:보내|지워|넣어|보관해|수락해|거절해)\\s?(?:뒀|두었|놨|놓았|드렸)${DONE}`);
-const ASKED_DID = /보내|지워|지우|삭제|넣어|넣고|추가|보관|수락|거절|티켓/;
+const DID = new RegExp(`(?:보냈|지웠|삭제했|넣었|옮겼|붙였|보관했|수락했|거절했|티켓을 (?:썼|사용했))${DONE}|(?:보내|지워|넣어|보관해|수락해|거절해)\\s?(?:뒀|두었|놨|놓았|드렸)${DONE}`);
+const ASKED_DID = /보내|지워|지우|삭제|넣어|넣고|추가|옮겨|옮기|휴지통|라벨|보관|수락|거절|티켓/;
 const DID_FOREIGN = /\bI(?:'ve|’ve| have)? (?:now |just )?(?:sent|deleted|removed|added|archived|accepted|declined|used (?:a|the|your) ticket)\b|(?:送り|送信し|削除し|消し|追加し|入れ|アーカイブし|承諾し|辞退し|チケットを使い)(?:ました|ておきました)/i;
 const ASKED_DID_FOREIGN = /\b(?:send|delete|remove|add|put|archive|accept|decline|ticket)\b|送っ|送信|消し|削除|追加|入れ|アーカイブ|承諾|参加|辞退|チケット/i;
 
