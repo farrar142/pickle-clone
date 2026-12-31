@@ -450,15 +450,15 @@ class VaultScreenTest {
     }
 
     @Test
-    fun 같은_서비스의_다른_사이트는_저장한_사이트를_보이고_로그인의_확인을_서명한다() {
+    fun 사이트를_정하지_않은_비밀은_처음_넣는_곳의_확인을_서명한다() {
         makeKey()
-        rule.setContent { Chat("item_site", ",\"savedSite\":\"amazon.com\",\"username\":\"fake-user\",\"recordId\":\"rec-fake-0001\",\"chain\":[\"www.amazon.de\"]") }
+        rule.setContent { Chat("item_site", ",\"recordId\":\"rec-fake-0001\",\"chain\":[\"pay.example\"]") }
         awaitText("이곳에 넣기")
-        for (shown in listOf("이 사이트에도 넣을까요?", "amazon.com", "fake-user", "www.amazon.de")) rule.onNodeWithText(shown).assertExists()
+        for (shown in listOf("처음 넣는 곳이에요", "가짜 상점", "pay.example")) rule.onNodeWithText(shown).assertExists()
         click("이곳에 넣기")
         awaitText("이곳에 넣기로 했어요")
         val bind = node.sent("POST", "/v1/vault/requests/req-1/complete").single().getValue("bind").jsonPrimitive.content
-        val signed = "[\"pickle.vault.v1.item-site\",\"${FakeVault.USER}\",\"rec-fake-0001\",[\"www.amazon.de\"]]"
+        val signed = "[\"pickle.vault.v1.item-site\",\"${FakeVault.USER}\",\"rec-fake-0001\",[\"pay.example\"]]"
         assertEquals(true, verifies(node.signPk!!, signed.toByteArray(), bind))
     }
 

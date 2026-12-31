@@ -1,8 +1,8 @@
 /** 입력 대기(셋째 조각 명세 §8): 입력 카드를 띄우고, 답을 원래 도구의 결과 글로 옮긴다. */
-import { and, asc, desc, eq, inArray } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, inArray, isNull } from 'drizzle-orm';
 import type { Redis } from 'ioredis';
 import { REQUEST_ACCESS, REQUEST_CARD, REQUEST_CODE, REQUEST_LOGIN, REQUEST_SECRET, SYSTEM_BODY_FLAG, VAULT_FILL, type VaultSecret } from '@pickle/agent';
-import { permissionRequests, taskSteps, tasks, vaultCardSites, vaultItems, vaultKeys, type Db } from '@pickle/db';
+import { permissionRequests, taskSteps, tasks, vaultCardSites, vaultItems, vaultKeys, vaultOneTime, type Db } from '@pickle/db';
 import { announcePermissionAnswer, applyVaultAnswerTx, createVaultCardTx, postMessageTx } from '@pickle/events';
 import { sameServiceSites, siteCover, VAULT_LIMITS, VaultError, type SecretVault, type VaultAskReason, type VaultCardState, type VaultForm, type VaultRequestData } from '@pickle/vault';
 import { approvalText, purchaseApproval } from './purchase.js';
@@ -46,7 +46,6 @@ export interface InputRequest {
   chain?: string[];
   cardLast4?: string;
   purchase?: VaultRequestData['purchase'];
-  savedSite?: string;
   reason?: VaultAskReason;
   username?: string;
   channel?: VaultCardState['channel'];
@@ -71,7 +70,7 @@ export function inputTitle(a: Pick<InputRequest, 'form' | 'site' | 'label'>): st
     case 'card_site':
       return '처음 넣는 곳이에요';
     case 'item_site':
-      return '이 사이트에도 넣을까요?';
+      return '처음 넣는 곳이에요';
   }
 }
 
@@ -83,7 +82,7 @@ const stepLabelOf = (a: InputRequest): string =>
     secret: '비밀 정보를 여쭤봤어요',
     code: '인증번호를 여쭤봤어요',
     card_site: `${a.site}에 카드를 넣어도 되는지 여쭤봤어요`,
-    item_site: `${a.site}에 저장한 로그인을 넣어도 되는지 여쭤봤어요`,
+    item_site: `${a.site}에 비밀 정보를 넣어도 되는지 여쭤봤어요`,
   })[a.form];
 
 export async function askInput(deps: { db: Db; redis: Redis }, limits: PermissionLimits, a: WaitInput & { request: InputRequest }): Promise<Opened> {
@@ -93,7 +92,7 @@ export async function askInput(deps: { db: Db; redis: Redis }, limits: Permissio
   const { form, site, label = null, once = false, itemId, recordId, chain, cardLast4, purchase, reason, username, channel, topHost, icon } = a.request;
   const title = inputTitle({ form, site, label });
   const confirm = form === 'card_site' || form === 'item_site';
-  const cardSite = form === 'card_site' ? { recordId, chain, purchase: purchase ?? null } : form === 'item_site' ? { recordId, chain, savedSite: a.request.savedSite } : {};
+  const cardSite = form === 'card_site' ? { recordId, chain, purchase: purchase ?? null } : form === 'item_site' ? { recordId, chain } : {};
   const vault: VaultRequestData = { form, site, label, once, result: null, ...(itemId ? { itemId } : {}), ...cardSite };
   return openWait(deps, limits, a, {
     request: { kind: 'vault', vault, emoji: '🔐', title, rows: [], options: [STOP_OPTION] },
@@ -191,7 +190,13 @@ export async function vaultSecrets(db: Db, userId: string): Promise<VaultSecret[
     .orderBy(asc(vaultItems.createdAt), asc(vaultItems.id));
   const cardIds = rows.filter((r) => r.kind === 'card').map((r) => r.id);
   const places = cardIds.length ? await db.select({ itemId: vaultCardSites.itemId, chain: vaultCardSites.chain }).from(vaultCardSites).where(inArray(vaultCardSites.itemId, cardIds)).orderBy(asc(vaultCardSites.confirmedAt)) : [];
-  return rows.map(({ totp, kind, ...r }) => ({ ...r, kind: kind as VaultSecret['kind'], hasTotp: totp !== null, ...(kind === 'login' && r.site && sameServiceSites(r.site).length > 0 ? { sameService: true } : {}), ...(kind === 'card' ? { places: places.filter((p) => p.itemId === r.id).map((p) => p.chain) } : {}) }));
+  // 작업에 묶이지 않은 맡긴 값은 다음 작업에서도 쓰므로 목록에 싣는다.
+  const held = await db
+    .select({ id: vaultOneTime.id, label: vaultOneTime.label })
+    .from(vaultOneTime)
+    .where(and(eq(vaultOneTime.userId, userId), isNull(vaultOneTime.taskId), gt(vaultOneTime.expiresAt, new Date())))
+    .orderBy(asc(vaultOneTime.expiresAt), asc(vaultOneTime.id));
+  return [...held.map((h): VaultSecret => ({ id: h.id, kind: 'once', label: h.label })), ...rows.map(({ totp, kind, ...r }) => ({ ...r, kind: kind as VaultSecret['kind'], hasTotp: totp !== null, ...(kind === 'login' && r.site && sameServiceSites(r.site).length > 0 ? { sameService: true } : {}), ...(kind === 'card' ? { places: places.filter((p) => p.itemId === r.id).map((p) => p.chain) } : {}) }))];
 }
 
 const purchaseText = (p: NonNullable<VaultRequestData['purchase']>): string => `「${p.title}」${p.lines.length ? ` (${p.lines.join(', ')})` : ''}`;
@@ -210,8 +215,8 @@ export async function inputResultText(db: Db, userId: string, requestId: string,
   if (data.result === 'forgot') return forgot;
   if (data.form === 'card_site' && data.result === 'dismissed') return `dismissed — ${CARD_REJECTED_TEXT}`;
   if (data.form === 'item_site' && data.result === 'dismissed') return `dismissed — ${SITE_REJECTED_TEXT}`;
-  if (data.form === 'item_site' && data.result === 'confirmed') return `확인했다(이 사이트에 저장한 로그인을 넣기로 했다). 값은 아직 넣지 않았다. ${o.resumed ? '로그인 화면을 다시 연 뒤' : '같은 화면에서'} vault_fill 을 다시 부른다.`;
-  if (data.form === 'item_site' && data.result === 'expired') return 'expired — 카드를 띄운 사이에 저장한 로그인이 바뀌어 확인을 남기지 않았다. 다시 vault_fill 을 부르면 새로 묻는다.';
+  if (data.form === 'item_site' && data.result === 'confirmed') return `확인했다(이 사이트에 비밀 값을 넣기로 했다). 값은 아직 넣지 않았다. ${o.resumed ? '그 화면을 다시 연 뒤' : '같은 화면에서'} vault_fill 을 다시 부른다.`;
+  if (data.form === 'item_site' && data.result === 'expired') return 'expired — 카드를 띄운 사이에 저장한 값이 바뀌어 확인을 남기지 않았다. 다시 vault_fill 을 부르면 새로 묻는다.';
   if (r.answeredBy === 'chat') return `dismissed — 사용자가 채팅으로 「${r.answerText}」라고 말해 카드를 닫았다. 저장하거나 켜지 않았다. 그만두라는 말이면 더 하지 않고, 바꾸는 말이면 바꾼 대로 한다.`;
   if (data.result === 'saved' && data.itemId) {
     const [item] = await db.select().from(vaultItems).where(and(eq(vaultItems.id, data.itemId), eq(vaultItems.userId, userId))).limit(1);

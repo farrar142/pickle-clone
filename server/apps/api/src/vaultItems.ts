@@ -79,7 +79,8 @@ export function parseItem(body: unknown, owner: VaultOwner): Item {
   if (kind === 'secret') {
     const { label, sites, allowPlain = false } = body;
     if (!isText(label, 80) || typeof allowPlain !== 'boolean') throw badRequest();
-    if (!Array.isArray(sites) || sites.length === 0 || sites.length > VAULT_LIMITS.secretSites) throw badRequest();
+    // 빈 목록은 「특정 사이트에서만 사용」을 끈 것이다. 앱은 기록을 `"any"` 로 봉한다.
+    if (!Array.isArray(sites) || sites.length > VAULT_LIMITS.secretSites) throw badRequest();
     if (!sites.every((s): s is string => typeof s === 'string' && isStorableSite(s)) || new Set(sites).size !== sites.length) throw badRequest();
     return { kind, label, sites, allowPlain, record, bind: checkBind(body.bind, owner, [record.id], sites, allowPlain) };
   }

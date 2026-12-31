@@ -2,9 +2,9 @@
 // `computer` 큐의 확인 job 안(`inside`)에서만 열고, 밖에서 부르면 `NeedsComputer` 로 그 큐에 넘긴다.
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { LauncherError, registrableDomain, TIMED_OUT, within, type LoginScreen, type PageProbe, type VaultComputer } from '@pickle/computer';
-import { loginBlocks, vaultCardSites, vaultItems, type Db } from '@pickle/db';
+import { loginBlocks, vaultItems, type Db } from '@pickle/db';
 import { siteCover, type LoginStateStore } from '@pickle/vault';
-import { and, eq, inArray, lt } from 'drizzle-orm';
+import { and, eq, lt } from 'drizzle-orm';
 import { NeedsComputer, type AutomationRow } from '@pickle/core/base/automationContract.js';
 import type { ComputerProvider, ComputerSession } from '../computer/computer.js';
 import type { FeatureDeps } from '@pickle/core/base/feature.js';
@@ -30,15 +30,12 @@ export interface ComputerContext {
 const hostOf = (url: string): string => new URL(url).hostname;
 const domainOf = (url: string): string => registrableDomain(hostOf(url));
 
-/** 그 사이트에 저장한 로그인. 없으면 같은 서비스의 다른 사이트에 저장한 것 가운데 이 사이트에 넣기로 확인한 것(서명은 `vault_fill` 이 본다). */
+/** 그 사이트에 저장한 로그인. 없으면 같은 서비스의 다른 나라 사이트에 저장한 것. */
 export const loginsFor = async (db: Db, userId: string, host: string) => {
   const items = await db.select().from(vaultItems).where(and(eq(vaultItems.userId, userId), eq(vaultItems.kind, 'login')));
   const covering = (cover: 'own' | 'peer') => items.filter((i) => i.site && siteCover(i.site, host) === cover);
   const own = covering('own');
-  const peers = covering('peer');
-  if (own.length > 0 || peers.length === 0) return own;
-  const places = await db.select().from(vaultCardSites).where(inArray(vaultCardSites.itemId, peers.map((i) => i.id)));
-  return peers.filter((i) => places.some((p) => p.itemId === i.id && (p.chain as string[]).at(-1) === host));
+  return own.length > 0 ? own : covering('peer');
 };
 
 /**
