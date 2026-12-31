@@ -477,6 +477,13 @@
       "when": 1798730004905,
       "tag": "0067_errand_follow",
       "breakpoints": true
+    },
+    {
+      "idx": 68,
+      "version": "7",
+      "when": 1798730307998,
+      "tag": "0068_usage_ticket_kind",
+      "breakpoints": true
     }
   ]
 }

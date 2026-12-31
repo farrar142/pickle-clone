@@ -150,7 +150,7 @@ stateDiagram-v2
 | 효과 | 지금 창의 `used` 를 0. 전화 통수(실제·연습)는 「오늘 04:00(Asia/Seoul)과 `phone_reset_at` 중 늦은 때」부터 센다. 티켓을 쓴 시각이 `phone_reset_at` 이다. 같은 번호 하루 상한과 월 통화 분은 그대로. 티켓만큼 유료 발신이 늘 수 있다 |
 | 자동 사용 | 「티켓 자동 사용」 스위치. 처음 값 끔. 켜면 사용자가 시작한 일이 소진에 닿을 때 창 행을 잠근 채 상태를 다시 보고 한 장만 쓴다. 예약·자동화 때문에는 쓰지 않는다 |
 
-계정을 지우고 다시 가입하면 창과 티켓을 새로 받는 것은 받아들인다. 원본의 절반 티켓은 사는 것이라 만들지 않는다. 두 기기에서 함께 눌러도 한 장만 쓰도록 요청에 키를 싣는다.
+계정을 지우고 다시 가입하면 창과 티켓을 새로 받는 것은 받아들인다. 원본의 절반 티켓은 사는 것이라 티켓 사기와 함께 #1405 에서 만든다. 여기서 주고 쓰는 것은 전체 티켓이다. 두 기기에서 함께 눌러도 한 장만 쓰도록 요청에 키를 싣는다.
 
 ### 화면과 문구
 
@@ -177,9 +177,9 @@ stateDiagram-v2
 | 이름 | 내용 |
 |---|---|
 | `usage_windows` | `user_id`(유일), `used`(bigint), `reset_at`, `phone_reset_at`, `skip_noticed_at` |
-| `usage_tickets` | `id`, `user_id`, `reason`(`onboarding`·`friends`)와 순번, `used_at`, `use_key` |
+| `usage_tickets` | `id`, `user_id`, `reason`(`onboarding`·`friends`)와 순번, `kind`(`full`·`half`), `used_at`, `use_key` |
 | `users.ticket_auto` | 처음 값 `false` |
-| `GET /v1/usage` | `{ enabled, percent, resetAt, exhausted, tickets, auto }`. `percent` 는 100 에서 멈춘다 |
+| `GET /v1/usage` | `{ enabled, percent, resetAt, exhausted, tickets, auto, friends? }`. `percent` 는 100 에서 멈춘다. `friends` 는 친구 티켓을 아직 못 받았을 때의 서로 추가한 친구 수 |
 | `POST /v1/usage/tickets/use`, `PUT /v1/usage/auto` | 쓰기, 자동 사용 |
 | 이벤트 `usage.changed` | 비율이 1% 바뀌거나 소진·초기화 |
 
@@ -568,7 +568,8 @@ flowchart TD
 | 100% 의 양 | 환경값. 처음 값 1천만 |
 | 도는 작업 중 소진 | 끝까지 가고 150% 에서 멈춘다 |
 | 남이 시작한 용건 | 내 한도를 쓰지 않는다 |
-| 절반 티켓, 구매, 구독 | 만들지 않는다 |
+| 절반 티켓, 구매 | #1405 에서 만든다 |
+| 구독 | 만들지 않는다 |
 | 한 통 상한 | 남은 사용량(최대 2시간) |
 | 친구 구조 | 지금의 상호 추가 위에 요청·수락을 얹는다 |
 | 상대의 답 | 읽는 모델이 전한다. 일하는 모델에는 싣지 않는다 |

@@ -12,7 +12,7 @@ describe('명세 16 뼈대', () => {
   });
 
   it('만든 화면은 명세의 화면 이름 안에 있다', () => {
-    expect(SCREEN_TARGETS).toHaveLength(20);
+    expect(SCREEN_TARGETS).toHaveLength(21);
     for (const target of BUILT_SCREEN_TARGETS) expect(SCREEN_TARGETS).toContain(target);
     expect(BUILT_SCREEN_TARGETS).toEqual(expect.arrayContaining(['display', 'account', 'pickle']));
   });

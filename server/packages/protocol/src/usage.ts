@@ -30,6 +30,22 @@ export interface UsageResponse {
   tickets: number;
   /** 티켓 자동 사용. */
   auto: boolean;
+  /** 친구 티켓을 아직 못 받았을 때의 서로 추가한 친구 수. */
+  friends?: number;
+}
+
+/** 친구가 이 수가 되면 티켓을 준다. */
+export const TICKET_FRIENDS_GOAL = 3;
+export const FRIEND_TICKETS = 3;
+
+export const TICKET_USED_TEXT = '티켓 1장을 사용했어요';
+export const TICKET_AUTO_USED_TEXT = '티켓 1장을 자동으로 사용했어요';
+
+/** `used` 만 티켓이 줄었다. `unused` 는 쓸 것이 없어(사용량·전화 통수 0) 두었다. */
+export type TicketUseResult = 'used' | 'unused' | 'no_ticket' | 'disabled';
+/** `POST /v1/usage/tickets/use`. */
+export interface TicketUseResponse extends UsageResponse {
+  result: TicketUseResult;
 }
 
 const amount = (value: string | undefined, fallback: number): number => {
