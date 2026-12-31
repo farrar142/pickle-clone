@@ -44,7 +44,7 @@ describe('start·callback·complete', () => {
     const { res } = await started(await newUser());
     const url = new URL(res.json<{ url: string }>().url);
     expect(Object.fromEntries(url.searchParams)).toMatchObject({ access_type: 'offline', prompt: 'consent', code_challenge_method: 'S256', redirect_uri: 'https://pickle.test/connect/google/callback' });
-    expect(url.searchParams.get('scope')).toBe('openid email https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/calendar.events.owned');
+    expect(url.searchParams.get('scope')).toBe('openid email https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/calendar.events.owned https://www.googleapis.com/auth/calendar.calendarlist.readonly https://www.googleapis.com/auth/calendar.events.readonly');
   });
 
   it('callback 은 연결을 만들지 않고 표만 내며, 시작한 세션만 한 번 끝낸다', async () => {

@@ -63,10 +63,14 @@ export interface CalendarEvent {
   attendees?: Array<{ email: string; self: boolean; response: string | null }>;
   /** 구글만. 반복 일정의 한 회차면 그 원본 id. */
   seriesId?: string | null;
+  /** 구글만. 남이 만든 일정에 내가 참석자다. 손님 목록이 숨겨져 나만 보여도 초대다. */
+  invitedByOther?: boolean;
+  /** 공유·구독 캘린더의 일정. 읽기만 한다. */
+  readonly?: boolean;
 }
 
 export interface CalendarSource {
-  /** 기본 캘린더의 [from, to) 에 걸친 일정을 시작 순서로. 설명은 읽지 않는다. */
+  /** 기본·공유·구독 캘린더의 [from, to) 에 걸친 일정을 시작 순서로. 설명은 읽지 않는다. */
   list(query: { from: Date; to: Date; text?: string; limit: number; timeZone: string }): Promise<CalendarEvent[]>;
 }
 

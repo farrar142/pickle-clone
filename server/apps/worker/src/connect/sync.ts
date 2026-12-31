@@ -93,7 +93,7 @@ const jobIdOf = (job: Pick<Job, 'id' | 'done' | 'failures'>) => (job.done === 0 
 const enqueue = (deps: FeatureDeps, userId: string, syncJobId: string, jobId: string) => deps.queues.sync.add('sync', { userId, syncJobId }, { jobId });
 
 async function eventsOf(deps: FeatureDeps, userId: string, connectionId: string): Promise<CalendarEvent[]> {
-  const source = await openCalendarSource(deps, { userId, connectionId, context: '일정 읽기' });
+  const source = await openCalendarSource(deps, { userId, connectionId, context: '일정 읽기' }, true);
   const now = deps.now().getTime();
   return source.list({ from: new Date(now - WINDOW), to: new Date(now + WINDOW), limit: EVENT_LIMIT, timeZone: await timeZoneOf(deps, userId) });
 }

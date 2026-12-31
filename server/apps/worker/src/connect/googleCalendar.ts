@@ -12,7 +12,7 @@ export interface GoogleBody {
   end?: GoogleTime;
   recurrence?: string[];
   status?: 'confirmed';
-  attendees?: Array<{ email: string; responseStatus?: string }>;
+  attendees?: GoogleEventFull['attendees'];
 }
 
 export type GoogleChange =

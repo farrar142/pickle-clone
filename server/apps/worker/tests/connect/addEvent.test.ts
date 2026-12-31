@@ -15,6 +15,7 @@ import type { FeatureDeps, Features } from '@pickle/core/base/feature.js';
 import { createTurnRunner } from '@pickle/core/chat/turn.js';
 import { scriptedRouter, textReply, toolReply, type Prompt } from '../computerHelpers.js';
 import { createEnv, newSettingUser, type Env } from '../helpers.js';
+import { agreesOnWhen } from '../../src/connect/evidence.js';
 
 let e: Env;
 let google: Awaited<ReturnType<typeof startDevGoogle>>;
@@ -309,6 +310,37 @@ describe('카드 없이(명세 21 §7)', () => {
     await call(userId, 'delete_event', { quote: '스케일링 지워', query: '스케일링' }, '스케일링 지워 줘');
     const rows = await actions(userId);
     expect(rows.map((a) => (a.payload as { google: { eventId: string } }).google.eventId).sort()).toEqual(['series1', 'series1_a']);
+  });
+
+  it('요일을 옮겨 전체를 고치면 반복 규칙도 옮긴다. 회차가 여럿이어도 카드는 둘이다', async () => {
+    const userId = await connected('allow');
+    put(userId, 'series2', { recurrence: ['RRULE:FREQ=WEEKLY;BYDAY=MO'] });
+    put(userId, 'series2_a', { recurringEventId: 'series2' });
+    put(userId, 'series2_b', { recurringEventId: 'series2', start: { dateTime: '2027-01-04T15:00:00+09:00' }, end: { dateTime: '2027-01-04T16:00:00+09:00' } });
+    await call(userId, 'change_event', { quote: '스케일링 화요일로', query: '스케일링', start: '2026-12-29T15:00' }, '스케일링 화요일로 옮겨 줘');
+    const google = (await actions(userId)).map((a) => (a.payload as { google: { eventId: string; body?: { recurrence?: string[] } } }).google);
+    expect(google.map((g) => g.eventId).sort()).toEqual(['series2', 'series2_a']);
+    expect(google.find((g) => g.eventId === 'series2')!.body!.recurrence).toEqual(['RRULE:FREQ=WEEKLY;BYDAY=TU']);
+  });
+
+  it('공유·구독 캘린더의 일정과 참석자를 숨긴 초대는 카드 없이 바꾸지 않는다', async () => {
+    const userId = await connected('allow');
+    put(userId, 'shared1', { calendar: 'team@example.com' });
+    await call(userId, 'delete_event', { quote: '스케일링 지워', query: '스케일링' }, '스케일링 지워 줘');
+    expect(await actions(userId)).toEqual([]);
+    expect(found(userId, 'shared1').status).toBe('confirmed');
+
+    const invited = await connected('allow');
+    put(invited, 'hidden1', { organizer: { self: false }, attendees: [{ email: `${invited}@example.com`, self: true }] });
+    await call(invited, 'delete_event', { quote: '스케일링 지워', query: '스케일링' }, '스케일링 지워 줘');
+    expect((await actions(invited)).map((a) => a.state)).toEqual(['open']);
+    expect(found(invited, 'hidden1').status).toBe('confirmed');
+  });
+
+  it('「다음 주」「다음 달」도 옛 시작이나 새 시작과 맞아야 한다', () => {
+    const now = new Date('2026-12-28T00:00:00Z');
+    const agrees = (said: string, wall: string) => agreesOnWhen(said, [wall], now, 'Asia/Seoul');
+    expect([agrees('다음 주 스케일링 지워', '2026-12-29T15:00'), agrees('다음 주 스케일링 지워', '2027-01-05T15:00'), agrees('next month', '2026-12-29')]).toEqual([false, true, false]);
   });
 
   it('초대 응답은 처음에는 묻는다. 누르면 내 답만 바꾼다', async () => {
