@@ -4,6 +4,7 @@ import { cards, permissionRequests, tasks, taskSteps } from '@pickle/db';
 import { PC_TAKEOVER_DISMISSED_TEXT, PC_TAKEOVER_DONE_TEXT, PC_TAKEOVER_TIMEOUT_TEXT, toolResultMessage } from '@pickle/agent';
 import { cancelRequested, declinesOption, patchCard } from '@pickle/events';
 import { DISCONNECTED_TEXT, mcpPinOf } from '@pickle/core/mcp/cards.js';
+import { usedComputer } from '@pickle/core/schedule/taskRun.js';
 import { asOfHandoff, resumeNotice } from '../../base/history.js';
 import { recordPcCommand, redactPcRequest, screenProgram } from '../../pc/pc.js';
 import { PcOfflineError, StoppedError } from './base.js';
@@ -139,7 +140,7 @@ async function fromAnswer(d: Desk, s: State): Promise<void> {
   s.messages = [
     ...saved.messages,
     toolResultMessage([...(saved.results ?? []), { call: { id: request.callId, name: result.name, input: {} }, ok: true, text: result.text }]),
-    { role: 'user', content: resumeNotice(steps.filter((step) => !isAsk(d, step.tool) && step.tool !== 'vault_confirm'), { input: request.kind === 'vault', drove: drove !== undefined }) },
+    { role: 'user', content: resumeNotice(steps.filter((step) => !isAsk(d, step.tool) && step.tool !== 'vault_confirm'), { input: request.kind === 'vault', drove: drove !== undefined, computer: request.kind !== 'permission' || drove !== undefined || (await usedComputer(d.db, d.taskId)) }) },
   ];
 }
 
@@ -149,6 +150,7 @@ async function fromHandoff(d: Desk, s: State): Promise<void> {
   s.messages = [...asOfHandoff(handoff.messages), ...(handoff.doneResults?.length ? [toolResultMessage(handoff.doneResults)] : [])];
   s.pending = handoff.calls;
   s.truncated = handoff.truncated === true;
+  Object.assign(s, handoff.marks);
   // 옮긴 상태는 `restoreEarly` 가 되살렸다. 순번은 마지막 단계보다 뒤에서 잇는다.
   if (handoff.moved) s.seq = Math.max(s.seq, (await stepRows(d)).at(-1)?.seq ?? 0);
 }

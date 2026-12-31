@@ -11,6 +11,8 @@ export interface WorkerConfig {
   live: { holdSeconds: number; driveSeconds: number; maxPerTask: number } | null;
   /** 컴퓨터 칸 수. launcher 와 같은 `COMPUTER_MAX_CONCURRENT` 를 읽는다. */
   computerSlots: number;
+  /** 컴퓨터 칸 없이 도는 작업 몫(`TASK_MAX_WITHOUT_COMPUTER`). */
+  slotlessTasks: number;
   /** 내 PC 와 화면 조작. `PC_ENABLED=0` 이면 서버 전체에서 끈다. */
   pcEnabled: boolean;
 }
@@ -44,6 +46,7 @@ export function loadWorkerConfig(env: NodeJS.ProcessEnv = process.env): WorkerCo
         }
       : null,
     computerSlots: positive(env, 'COMPUTER_MAX_CONCURRENT', 2),
+    slotlessTasks: positive(env, 'TASK_MAX_WITHOUT_COMPUTER', 4),
     pcEnabled: pcEnabledOf(env),
     permission: {
       holdSeconds: positive(env, 'PERMISSION_HOLD_SECONDS', 600),

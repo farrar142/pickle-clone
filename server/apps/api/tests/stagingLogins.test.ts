@@ -91,17 +91,22 @@ async function run(prefix: string, invites: string[]) {
 }
 
 describe('staging/check.mjs 의 로그인 시작', () => {
-  it('처음 실행도 되풀이 실행도 45번을 넘지 않고, 있던 사용자에게 낸 코드는 남는다', async () => {
-    const users: string[] = usersFor({ live: true, fps: false });
+  // 전체 실행 한 번이 1초 남짓이라 실행마다 시험을 나눈다(한 시험에 셋이면 부하에서 5초를 넘는다). 아래 둘은 앞 실행의 사용자에 이어 돈다.
+  const users: string[] = usersFor({ live: true, fps: false });
+  it('처음 실행은 45번을 넘지 않는다', async () => {
     // 처음 실행: 사용자 수 + 삭제 항목의 남는 계정 하나.
     const invites = await issueInvites(h.t.db, users.length + 1, 'test');
     expect(await run('first', invites)).toBeLessThanOrEqual(45);
     expect(invites).toEqual([]);
+  });
 
+  it('되풀이 실행은 45번을 넘지 않는다', async () => {
     const one = await issueInvites(h.t.db, 1, 'test');
     expect(await run('first', one)).toBeLessThanOrEqual(45);
     expect(one).toEqual([]);
+  });
 
+  it('첫 사용자만 빼고 있으면 새로 낸 코드 둘로 되고, 있던 사용자에게 낸 코드는 남는다', async () => {
     // 첫 사용자만 빼고 다 있다(STAGING_ONLY 로 먼저 돌린 뒤처럼): 새 사용자 둘의 코드로 된다.
     await h.t.db.delete(authIdentities).where(eq(authIdentities.subject, `first-${users[0]}`));
     const two = await issueInvites(h.t.db, 2, 'test');

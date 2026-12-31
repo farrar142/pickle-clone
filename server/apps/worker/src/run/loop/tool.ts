@@ -87,6 +87,11 @@ export async function tools(d: Desk, s: State): Promise<Step> {
       continue;
     }
     if (call.name === USE_PC && d.pcAllowed && !d.pcMode && !cut && d.deps.pcQueue) return moveToPc(d, s, index, results);
+    // 컴퓨터를 처음 쓰는 호출이다. 칸이 없으면 이 호출부터 줄에서 기다린다.
+    if (isComputerToolName(call.name) && !d.pcMode && !cut) {
+      const waiting = await d.claimComputer();
+      if (waiting) return waitForSlot(d, s, index, results, waiting);
+    }
     const ran = await runCall(d, s, call, cut);
     if ('pcWait' in ran) return waitForPc(d, s, { call, seq: ran.seq, rest: s.pending.slice(index + 1) }, ran.pcWait, results);
     if ('card' in ran) return d.suspend(toolCardPause(d, s, { call, seq: ran.seq, rest: s.pending.slice(index + 1) }, ran.card, results, () => afterBatch(d, s)));
@@ -108,20 +113,41 @@ async function afterBatch(d: Desk, s: State): Promise<Step> {
   return s.blockedActions >= BLOCKED_ACTIONS_MAX && (await sealTask(d.db, d.taskId)) ? 'finish' : 'think';
 }
 
-/** 서버 컴퓨터에서 하던 일을 내 PC 로 옮긴다: 지금까지를 넘겨 적고 `pc-task` 큐에 다시 선다. */
-async function moveToPc(d: Desk, s: State, index: number, results: ToolResults): Promise<Step> {
-  const { db, taskId, userId } = d;
+const ATTACHMENT_DROPPED_TEXT = '(기다리는 동안 첨부 원본은 내려놓았다. 내용을 다시 봐야 하면 첨부를 다시 연다.)';
+
+/** 아직 하지 않은 호출부터 다시 시작할 수 있게 지금까지를 넘겨 적고 작업을 `queued` 로 되돌린다. */
+async function handBack(d: Desk, s: State, index: number, results: ToolResults, to: { pcTask: boolean }): Promise<boolean> {
+  const { db, taskId } = d;
   const state = snapshot(s, { peer: d.peer, others: [], vaultMark: d.vaultMark() }).state;
-  const moved: Handoff = { provider: d.provider, messages: shrinkHistory(s.messages), calls: s.pending.slice(index), ...(results.length > 0 ? { doneResults: results } : {}), ...(d.handoff?.phone ? { phone: d.handoff.phone } : {}), moved: state };
+  // 처음 넘겨받은 것의 결과·잘림 표시는 이미 이력과 상태에 들어 있다.
+  const kept: Partial<Handoff> = { ...d.handoff };
+  delete kept.doneResults;
+  delete kept.truncated;
+  delete kept.marks;
+  // 첨부 원본은 넘겨 적지 않는다: 모델이 필요할 때 다시 열 수 있게 결과 글에 남긴다.
+  const done = results.map(({ call, ok, text, files }) => ({ call, ok, text: files?.length ? `${text}\n${ATTACHMENT_DROPPED_TEXT}` : text }));
+  const { freeAnswer, changed, declined, gaveUp, cutOff, takeoverMissed } = s;
+  const marks = to.pcTask ? {} : { marks: { freeAnswer, changed, declined, gaveUp, cutOff, takeoverMissed } };
+  const moved: Handoff = { ...kept, provider: d.provider, messages: shrinkHistory(s.messages), calls: s.pending.slice(index), ...(s.truncated ? { truncated: true } : {}), ...(done.length > 0 ? { doneResults: done } : {}), moved: state, ...marks };
   await db.transaction(async (tx) => {
-    await tx.update(tasks).set({ pcTask: true, handoff: moved, resume: null }).where(eq(tasks.id, taskId));
+    await tx.update(tasks).set({ ...(to.pcTask ? { pcTask: true } : {}), handoff: moved, resume: null }).where(eq(tasks.id, taskId));
     // 체크포인트에 남은 자리도 옮기기 전의 것이다.
     await dropCheckpoints(tx, taskId);
   });
-  if (await transitionTask(db, taskId, 'queued')) {
-    await d.patch([{ op: 'replace', path: '/status', value: 'queued' }]);
-    await d.deps.pcQueue!.enqueue(taskId, userId);
-  }
+  if (!(await transitionTask(db, taskId, 'queued'))) return false;
+  await d.patch([{ op: 'replace', path: '/status', value: 'queued' }]);
+  return true;
+}
+
+/** 컴퓨터 칸이 없다: job 을 내려놓고 줄에서 기다린다. 그만두기·바꾸는 말은 `queued` 작업의 길로 닿는다. */
+async function waitForSlot(d: Desk, s: State, index: number, results: ToolResults, why: NonNullable<Desk['parked']>): Promise<Step> {
+  if (await handBack(d, s, index, results, { pcTask: false })) d.parked = why;
+  return 'end';
+}
+
+/** 서버 컴퓨터에서 하던 일을 내 PC 로 옮긴다: 지금까지를 넘겨 적고 `pc-task` 큐에 다시 선다. */
+async function moveToPc(d: Desk, s: State, index: number, results: ToolResults): Promise<Step> {
+  if (await handBack(d, s, index, results, { pcTask: true })) await d.deps.pcQueue!.enqueue(d.taskId, d.userId);
   return 'end';
 }
 

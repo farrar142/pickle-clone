@@ -12,6 +12,7 @@ import type { Launcher } from '@pickle/computer';
 import { LockBusy, UserLock } from '@pickle/core/base/userLock.js';
 import type { ObjectStore } from '@pickle/storage';
 import { revokeLoginState, type LoginStateStore } from '@pickle/vault';
+import { COMPUTER_QUEUE_LOCKS } from '../run/userLocks.js';
 
 /** 도는 일을 기다리는 시간. 지나면 강제로 닫는다. */
 export const DRAIN_MS = 10 * 60_000;
@@ -30,7 +31,7 @@ export const PEER_GONE_TEXT = '상대가 탈퇴해서 용건을 닫았어요';
 const RUNNING_TASKS = ['queued', 'provisioning', 'running', 'awaiting_permission'];
 const LIVE_PHONE = ['calling', 'dialing', 'active', 'waiting_owner'] as const;
 /** 그 사용자의 job 이 잡는 잠금들. */
-const JOB_LOCKS = ['chat-lock', 'computer-lock', 'peer-lock', 'pc-lock'];
+const JOB_LOCKS = ['chat-lock', ...COMPUTER_QUEUE_LOCKS, 'peer-lock', 'pc-lock'];
 
 /** 권한을 풀 수 없다(금고 접근이 꺼짐). 다시 해도 같다. */
 export class RevokeLocked extends Error {}
