@@ -1,0 +1,8 @@
+<resources>
+    <string name="action_allow">許可</string>
+    <string name="action_ask">先に確認</string>
+    <string name="action_event_add">予定の追加</string>
+    <string name="action_event_change">予定の変更</string>
+    <string name="action_event_delete">予定の削除</string>
+    <string name="action_invite_reply">招待への返信</string>
+</resources>

@@ -28,11 +28,13 @@ data class Connection(
     val granted: Granted? = null,
     /** `never`·`by_level`(명세 18 §8). */
     val peerShare: String? = null,
+    /** 동작별 `allow`·`ask`(명세 21 §7). 옛 서버에서는 null. */
+    val actions: Map<String, String>? = null,
 )
 
 /** 연결 기능이 꺼져 있으면 둘 다 빈 목록이다. [reader] 는 원문을 읽는 모델(`stub`·`local`·`gemini`·`anthropic`·`bridge`)이고, 알리지 않는 서버에서는 null. */
 @Serializable
-data class Connections(val available: List<String> = emptyList(), val connections: List<Connection> = emptyList(), val reader: String? = null)
+data class Connections(val available: List<String> = emptyList(), val connections: List<Connection> = emptyList(), val reader: String? = null, val phoneActions: Map<String, String>? = null)
 
 @Serializable
 private data class StartAnswer(val url: String)
@@ -74,6 +76,15 @@ suspend fun PickleApi.switchConnection(accessToken: String, id: String, mailOn: 
     }
     return patch("v1/connections/$id", body.toString(), accessToken) { }
 }
+
+private fun actionBody(action: String, mode: String) = buildJsonObject { put("actions", buildJsonObject { put(action, mode) }) }.toString()
+
+suspend fun PickleApi.setActionMode(accessToken: String, id: String, action: String, mode: String): ApiResult<Unit> =
+    patch("v1/connections/$id", actionBody(action, mode), accessToken) { }
+
+/** 휴대폰 캘린더의 동작별 설정. */
+suspend fun PickleApi.setPhoneActionMode(accessToken: String, action: String, mode: String): ApiResult<Unit> =
+    patch("v1/connections/phone", actionBody(action, mode), accessToken) { }
 
 suspend fun PickleApi.disconnect(accessToken: String, id: String, deleteMemories: Boolean): ApiResult<Unit> {
     val query = if (deleteMemories) mapOf("memories" to "delete") else emptyMap()

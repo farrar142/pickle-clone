@@ -2,7 +2,7 @@
 import { randomUUID } from 'node:crypto';
 import { eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { accountDeletions, calls, connections, contacts, invites, mcpConnections, messages, pcs, peerErrands, peerProposals, permissionRequests, tasks, users, vaultKeys } from '@pickle/db';
+import { accountDeletions, calls, connections, contacts, friendRequests, invites, mcpConnections, messages, pcs, peerErrands, peerProposals, permissionRequests, tasks, users, vaultKeys } from '@pickle/db';
 import { NO_PEER_TASKS, openErrand, PC_REQUEST_CHANNEL, peerNameOf, sessionCutChannel, transferKey } from '@pickle/events';
 import { LIVE_KILL_CHANNEL } from '@pickle/protocol';
 import { QUEUE_COMPUTER } from '@pickle/queues';
@@ -103,6 +103,8 @@ async function seedEveryTable(userId: string, otherId: string): Promise<void> {
   }
 
   for (const c of userColumns) if (c.table !== 'users') await insert(c.table, c.name);
+  // 친구 요청은 두 사람에 한 줄이라, 받은 쪽 행은 다른 사람과 만든다.
+  await e.t.db.insert(friendRequests).values({ fromUserId: await newSettingUser(e, '지은'), toUserId: userId });
 
   for (const c of userColumns) {
     const [hit] = await q<{ n: string }>(sql`SELECT count(*) AS n FROM ${sql.identifier(c.table)} WHERE ${sql.identifier(c.name)} = ${userId}`);

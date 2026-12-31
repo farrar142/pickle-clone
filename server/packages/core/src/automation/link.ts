@@ -93,7 +93,7 @@ async function closeActions(
         { op: 'replace', path: '/status', value: o.state },
         { op: 'replace', path: '/statusText', value: o.statusText },
         { op: 'replace', path: '/version', value: version },
-        ...(o.wipe && a.kind === 'calendar_add' ? ([{ op: 'replace', path: '/rows', value: [] }, { op: 'replace', path: '/source', value: null }, { op: 'add', path: '/quote', value: null }] as PatchOp[]) : []),
+        ...(o.wipe && a.kind.startsWith('calendar_') ? ([{ op: 'replace', path: '/rows', value: [] }, { op: 'replace', path: '/source', value: null }, { op: 'add', path: '/quote', value: null }] as PatchOp[]) : []),
       ];
       out.push((await patchCardTx(tx, { userId, cardId: card.id, ops })).env);
     }
@@ -260,8 +260,13 @@ async function disconnect(deps: FeatureDeps, job: Job<'disconnect'>): Promise<vo
   }
   const [other] = await deps.db.select({ id: connections.id }).from(connections).where(and(eq(connections.userId, job.userId), eq(connections.provider, 'google'), ne(connections.id, row.id))).limit(1);
   // 일정 카드는 그 연결의 것. 남은 구글 연결이 없으면 모두.
-  const cardsOfThis = other ? sql`${pendingActions.payload}->>'connectionId' = ${row.id}` : row.provider === 'google' ? sql`true` : sql`false`;
-  await closeActions(deps, job.userId, and(eq(pendingActions.kind, 'calendar_add'), inArray(pendingActions.state, ['open', 'failed']), cardsOfThis), { state: 'expired', statusText: '연결을 끊어 닫았어요', wipe: true });
+  // 마지막 구글 연결이면 연결이 적히지 않은 넣기 카드도 닫는다. 휴대폰에 쓰는 고치기·지우기 카드는 둔다.
+  const cardsOfThis = other
+    ? sql`${pendingActions.payload}->>'connectionId' = ${row.id}`
+    : row.provider === 'google'
+      ? sql`(${pendingActions.kind} = 'calendar_add' OR ${pendingActions.payload} ? 'connectionId')`
+      : sql`false`;
+  await closeActions(deps, job.userId, and(inArray(pendingActions.kind, ['calendar_add', 'calendar_change', 'calendar_delete']), inArray(pendingActions.state, ['open', 'failed']), cardsOfThis), { state: 'expired', statusText: '연결을 끊어 닫았어요', wipe: true });
   await closeActions(deps, job.userId, and(eq(pendingActions.kind, 'connect'), eq(pendingActions.state, 'open'), sql`${pendingActions.payload}->>'connectionId' = ${row.id}`), { state: 'expired', statusText: '연결을 끊었어요' });
   await deps.db.transaction(async (tx) => {
     // 끊는 중 묶음 저장과 겹치지 않게 연결 행을 먼저 잠근다. 같은 제공자의 것을 모두 잠가, 둘을 한꺼번에 끊어도 뒤의 것이 마지막임을 안다.

@@ -23,6 +23,7 @@ import { shopOf, withSiteRow } from '../../base/siteRow.js';
 import { INTERRUPTED_CALL_TEXT } from '@pickle/core/base/texts.js';
 import { transitionTask } from '@pickle/core/task/taskState.js';
 import { awaitTakeover, CLOSING_MS, endTakeover, forgetLive, openTakeover, type LiveDeps, type OpenedTakeover, type TakeoverTarget } from '../../task/takeover.js';
+import { viewOf } from '../../task/liveView.js';
 import type { ComputerSession } from '../../computer/computer.js';
 import type { Pause } from './pause.js';
 import { TakeoverLostError } from './base.js';
@@ -356,9 +357,12 @@ async function takeOver(d: Desk, s: State, live: LiveDeps, call: AgentCall, othe
     refused: async (error) => answered(false, error),
     open: async (io) => {
       const askedAt = now();
+      const view = viewOf(current);
+      await view?.stop();
       const asked = await openTakeover({ db: io.db, redis }, live, limits, { userId, taskId, taskCardId: d.card.id, callId: call.id, reason, target, seq: s.seq, keep: io.keep, now: askedAt });
       if (!asked) {
         logToolFailed(taskId, call.name, 'takeover_not_opened');
+        await view?.start();
         return { refused: TAKEOVER_REFUSED_TEXT };
       }
       return {
@@ -410,6 +414,7 @@ async function handedOver(d: Desk, s: State, live: LiveDeps, o: { asked: OpenedT
   if (result === 'cancelled' && !keeps) return 'end';
   const closing = result === 'done' && capAt.getTime() - now().getTime() < CLOSING_MS;
   if (failed || closing || result === 'timeout') await d.dropComputer();
+  else await viewOf(current)?.start();
   // 기다린 시간은 경과 시간에서 뺀다.
   s.startedAt = new Date(s.startedAt.getTime() + (now().getTime() - askedAt.getTime()));
   if (!(await transitionTask(db, taskId, 'running', { startedAt: s.startedAt }))) return 'end';

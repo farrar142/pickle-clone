@@ -146,7 +146,7 @@ internal fun ChatList(
         lastIsMine = last?.role == "user",
         openInputs = openInputs,
         focusedKey = focusedKey,
-        asked = asked?.let { card -> indexOf { it.key == card.key }?.let { Asked(card.key, it, card.seq, card.bundleRef?.startsWith("phone-call-card@") == true) } },
+        asked = asked?.let { card -> indexOf { it.key == card.key }?.let { Asked(card.key, it, card.seq, listOf("phone-call-card@", "takeover-card@").any { card.bundleRef?.startsWith(it) == true }) } },
         onFocused = { if (jumpCard != null) jumpCard = null else onCardFocused() },
         onPositioned = { positioned = true },
         keyboard = keyboard,

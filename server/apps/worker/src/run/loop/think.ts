@@ -1,8 +1,8 @@
 /** 생각: 그 사이 온 사용자의 말을 받고 모델을 한 번 부른다. */
 import { eq, and } from 'drizzle-orm';
-import { messages, neverItems, pickles, tasks, users, notRewound } from '@pickle/db';
+import { messages, pickles, tasks, users, notRewound } from '@pickle/db';
 import { ASK_PERMISSION, ATTACHMENT_GUIDE, CHOOSE_LOGIN_METHOD, END_DECLINED, isVaultRequestName, REPORT_PROGRESS, buildSystemPrompt, computerToolSet, declineToolSet, progressNudge, progressToolSet, hitsNever, pcToolSet, permissionToolSet, screenToolSet, takeoverToolSet, noResultAnswer, onlyNowSentence, usePcToolSet, vaultToolSet, withoutInternalMarks } from '@pickle/agent';
-import { lastSaid, usageStanding, waitNonePending } from '@pickle/events';
+import { lastSaid, neverTexts, usageStanding, waitNonePending } from '@pickle/events';
 import { sealTask, takeInterrupt } from '@pickle/core/task/interrupt.js';
 import { promptState } from '@pickle/core/chat/promptState.js';
 import { confirmedAppointments } from '@pickle/core/base/appointments.js';
@@ -39,7 +39,7 @@ async function systemNow(d: Desk, said: string): Promise<string> {
   const appointments = await confirmedAppointments(db, userId, d.now(), d.handoff?.appointments ?? []);
   if (pcMode) d.pcTabs = await pcTabsOf(db, deps.pc!, userId, taskId);
   const [own] = await db.select({ allowQuote: tasks.allowQuote }).from(tasks).where(eq(tasks.id, taskId));
-  const never = own?.allowQuote ? (await db.select({ text: neverItems.text }).from(neverItems).where(eq(neverItems.userId, userId))).map((r) => r.text) : [];
+  const never = own?.allowQuote ? await neverTexts(db, userId) : [];
   const allowQuote = own?.allowQuote?.split('\n').filter((line) => !hitsNever(line, never)).join(' ');
   return buildSystemPrompt({ said: languageOf(said) ?? u?.locale ?? 'ko', locale: u?.locale, ...(allowQuote ? { allowQuote } : {}), appointments, userName: u?.name ?? '사용자', pickleName, speechStyle, ...(d.usage ? { usage: d.usage } : {}), computer: true, progress: true, autonomy, rules, records, addresses, waiting, connected: feature.connected, guides: [...feature.guides, ...(d.attachments ? [ATTACHMENT_GUIDE] : [])], ...(task.fromCallId ? { fromCall: true } : {}), ...(pcMode ? { pc: true, pcTabs: d.pcTabs, ...(screen ? { screen } : {}) } : {}), ...(deps.live && !pcMode ? { takeover: true } : {}), ...(vault ? { vault: { secrets: await vaultSecrets(db, userId) } } : {}) });
 }

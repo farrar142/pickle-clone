@@ -12,6 +12,7 @@ import androidx.compose.ui.window.ComposeUIViewController
 import app.pickleclone.call.CallEngine
 import app.pickleclone.call.CallForeground
 import app.pickleclone.call.iosCallTransport
+import app.pickleclone.live.Takeovers
 import app.pickleclone.designsystem.FollowSystemTextSize
 import app.pickleclone.protocol.ApiResult
 import app.pickleclone.protocol.ChatEngine
@@ -85,12 +86,13 @@ import platform.UIKit.UIWindow
 import platform.UIKit.UIWindowScene
 
 /** 아이폰에 아직 없는 것(#992). 채운 것은 여기서 뺀다. */
-private val NOT_YET = setOf(NotYet.Notifications, NotYet.Takeover)
+private val NOT_YET = setOf(NotYet.Notifications)
 
 /**
  * 아이폰의 앱 조립(안드로이드의 `PickleApp`). 앱에 하나만 만든다.
  *
  * [phoneKey] 는 Secure Enclave 가 없는 개발 빌드의 대체 키다. 없으면 Secure Enclave 를 쓴다.
+ * [liveUrl] 은 직접 조작 화면(live)의 주소다. 비어 있으면 화면을 열지 않는다.
  * [newCallEngine] 은 Swift 의 LiveKit 구현이다. 통화마다 새로 만든다.
  * 위젯 확장에 넘기는 길은 빌드 구성이 고른다: [widgetGroup](App Group id) 또는 [widgetKeychainGroup](키체인 공유 그룹) 하나만 값이 있다.
  * 위젯을 뺀 빌드는 둘 다 빈 값이다. [widgetReloader] 는 Swift 의 WidgetKit 새로 그리기다.
@@ -107,6 +109,7 @@ class IosApp(
     widgetGroup: String,
     widgetKeychainGroup: String,
     widgetReloader: WidgetReloader,
+    liveUrl: String,
 ) {
     init {
         // 아이폰은 설정 앱의 앱 언어를 따른다(명세 16 §10).
@@ -114,6 +117,7 @@ class IosApp(
     }
 
     private val baseUrl = serverUrl(serverUrl, allowLocalHttp, allowRemoteHttp)
+    private val live = if (liveUrl.isBlank()) "" else serverUrl(liveUrl, allowLocalHttp, allowRemoteHttp)
     private val storage = AppStorage()
     private val store = IosSessionStore(storage)
     private val display = Display(FileDisplayStore(storage.file("display")), themeSelectable = true)
@@ -146,6 +150,7 @@ class IosApp(
         install = InstallInfo(store.deviceId(), model, appVersion),
         serverBaseUrl = baseUrl,
         scope = scope,
+        takeovers = Takeovers(api, sessions, scope, live, ::elapsedMillis),
         phoneCalendar = IosPhoneCalendar(),
         widget = if (hasWidget) IosWidgetSnapshot(widgetStore(widgetGroup, widgetKeychainGroup), widgetReloader) else null,
         widgetPin = IosWidgetPin.takeIf { hasWidget },

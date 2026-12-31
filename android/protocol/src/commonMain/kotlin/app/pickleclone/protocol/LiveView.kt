@@ -53,6 +53,8 @@ data class LiveViewState(
     val countdown: LiveCountdown? = null,
     /** 페이지가 알린 앞 문서의 호스트. 아직 없으면 null, 알 수 없는 화면이면 빈 문자열. */
     val host: String? = null,
+    /** 붙어 있던 영상이 끊긴 때(앱의 단조 시계). 끊기지 않았으면 null. */
+    val stalledSinceMs: Long? = null,
 )
 
 /**
@@ -114,12 +116,12 @@ class LiveViewEngine(
                 retries = 0
                 reopenNow = true
                 opened = true
-                _state.update { it.copy(phase = LivePhase.Live) }
+                _state.update { it.copy(phase = LivePhase.Live, stalledSinceMs = null) }
             }
             // 페이지는 3초 동안 새 프레임이 없으면 알린다. 처음부터 10초면 다시 연다.
             "stalled" -> {
                 if (_state.value.phase != LivePhase.Live) return
-                _state.update { it.copy(phase = LivePhase.Connecting) }
+                _state.update { it.copy(phase = LivePhase.Connecting, stalledSinceMs = now()) }
                 watch(STALL_REOPEN_MS)
             }
             "closed" -> if (!stale) reopen(keepPicture = true)
@@ -176,7 +178,7 @@ class LiveViewEngine(
         leaving?.cancel()
         leaving = null
         stopJobs()
-        _state.update { it.copy(phase = if (opened) LivePhase.Connecting else LivePhase.Opening, page = null) }
+        _state.update { it.copy(phase = if (opened) LivePhase.Connecting else LivePhase.Opening, page = null, stalledSinceMs = null) }
     }
 
     private fun stopJobs() {
@@ -188,7 +190,7 @@ class LiveViewEngine(
         stopJobs()
         leaving?.cancel()
         leaving = null
-        _state.update { it.copy(phase = phase, page = null, countdown = null) }
+        _state.update { it.copy(phase = phase, page = null, countdown = null, stalledSinceMs = null) }
     }
 
     private fun watch(ms: Long) {
@@ -200,23 +202,32 @@ class LiveViewEngine(
     }
 
     /**
-     * 새 주소로 다시 연다. 더 해 볼 것이 없으면 열지 못한 것이다.
+     * 새 주소로 다시 연다. 한 번도 붙지 못했고 더 해 볼 것이 없으면 열지 못한 것이다. 붙어 있던 화면은 요청이 끝날 때까지 계속 해 본다.
      * [keepPicture]: 페이지가 살아 있고 영상이 나온 적이 있으면 새 주소가 올 때까지 마지막 화면을 둔다.
      */
     private fun reopen(keepPicture: Boolean) {
         if (ended || sleeping) return
         // 떠난 동안에는 열 WebView 가 없다: 횟수를 쓰지 않고 돌아올 때 연다.
         if (leaving != null) return sleep()
-        val wait = if (reopenNow) 0 else nextBackoff() ?: return end(LivePhase.Failed)
+        val wait = if (reopenNow) 0 else retryWait() ?: return end(LivePhase.Failed)
         reopenNow = false
         stopJobs()
         stale = keepPicture && shown == generation
-        _state.update { it.copy(phase = if (opened) LivePhase.Connecting else LivePhase.Opening, page = if (stale) it.page else null) }
+        _state.update {
+            it.copy(
+                phase = if (opened) LivePhase.Connecting else LivePhase.Opening,
+                page = if (stale) it.page else null,
+                stalledSinceMs = it.stalledSinceMs ?: if (opened) now() else null,
+            )
+        }
         connect(wait)
     }
 
     /** 2·4·8초. 다 썼으면 null. */
     private fun nextBackoff(): Long? = BACKOFF_MS.getOrNull(retries)?.also { retries++ }
+
+    /** 다음 시도까지의 간격. 한 번도 붙지 못했고 간격을 다 썼으면 null. */
+    private fun retryWait(): Long? = nextBackoff() ?: if (opened) BACKOFF_MS.last() else null
 
     private fun connect(waitMs: Long) {
         connecting?.cancel()
@@ -242,20 +253,28 @@ class LiveViewEngine(
                         "not_pending" -> return@launch end(LivePhase.NotPending)
                         "browser_gone" -> return@launch end(LivePhase.BrowserGone)
                         "preparing" -> {
-                            if (++polls > MAX_POLLS) return@launch end(LivePhase.Failed)
+                            if (++polls > MAX_POLLS) {
+                                if (!opened) return@launch end(LivePhase.Failed)
+                                polls = 0
+                                prepared = false
+                            }
                             // `live-view` 는 분당 30건이라 곧 2초 간격으로 늦춘다.
                             delay(if (polls == 1) FIRST_POLL_MS else POLL_MS)
                         }
-                        else -> return@launch end(LivePhase.Failed)
+                        else -> {
+                            if (!opened) return@launch end(LivePhase.Failed)
+                            prepared = false
+                            delay(BACKOFF_MS.last())
+                        }
                     }
                     is ApiResult.Failure -> {
                         if (answer.status == 404) return@launch end(LivePhase.NotPending)
-                        delay(nextBackoff() ?: return@launch end(LivePhase.Failed))
+                        delay(retryWait() ?: return@launch end(LivePhase.Failed))
                     }
                     is ApiResult.NetworkError -> {
                         // api 나 live 가 다시 떴을 수 있다: 연결부터 다시 시킨다.
                         prepared = false
-                        delay(nextBackoff() ?: return@launch end(LivePhase.Failed))
+                        delay(retryWait() ?: return@launch end(LivePhase.Failed))
                     }
                 }
             }

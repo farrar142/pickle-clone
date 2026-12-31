@@ -55,7 +55,7 @@ export class View {
    * 높이만 바뀌면(키보드) 배율과 보던 가운데를 둔다.
    */
   resize(screen: Size, video: Size, portrait = screen.height >= screen.width): void {
-    const same = this.scale && screen.width === this.screen.width && video.width === this.video.width && video.height === this.video.height;
+    const same = this.scale && portrait === this.portrait && screen.width === this.screen.width && video.width === this.video.width && video.height === this.video.height;
     const scale = this.scale;
     const middle = same ? this.middle() : null;
     this.screen = screen;

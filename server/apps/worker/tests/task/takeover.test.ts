@@ -214,6 +214,46 @@ describe('직접 조작', () => {
     expect((await requestsOf(w.taskId))[0]!.takeover).toMatchObject({ result: 'cancelled' });
   });
 
+  it('일하는 동안 prepare 에 영상을 켜고, 넘기는 동안은 멈췄다가, 끝나면 컨테이너와 함께 정리한다', async () => {
+    const userId = await newSettingUser(e);
+    const { taskId } = await seedTask(e, userId, [SEARCH]);
+    const read = () => toolReply([{ id: 'b1', name: 'browser_read', input: {} }]);
+    const first = deferred();
+    const second = deferred();
+    computer.gates.set(taskId, first);
+    const turns = [toolReply([takeover()]), read()];
+    handler = () => turns.shift() ?? textReply('끝');
+    const c = await collectEvents(e, userId);
+    const killed = await listen(LIVE_KILL_CHANNEL);
+    const done = runTask(deps(), taskId);
+    await eventually(async () => computer.runs.length === 1);
+    expect(await e.redis.get(liveHostKey(taskId))).toBe('shop.example');
+    expect(await e.redis.exists(liveLeaseKey(taskId))).toBe(1);
+    expect(stream.running).toBe(false);
+    await e.redis.publish(takeoverChannel(taskId), TAKEOVER_PREPARE);
+    await eventually(async () => (await e.redis.get(liveConnKey(taskId)))?.includes('"ready"'));
+    expect(stream.running).toBe(true);
+    expect(host.attached.has(taskId)).toBe(true);
+    // 보기는 화면을 건드리지 않는다.
+    expect(computer.screen.started).toBe(0);
+
+    computer.gates.set(taskId, second);
+    first.resolve();
+    await c.until(() => c.got.some((g) => g.type === 'card.created' && (g.payload as { bundleRef: string }).bundleRef === 'takeover-card@1'));
+    expect(await e.redis.exists(liveLeaseKey(taskId))).toBe(0);
+    expect(killed.got).toContain(taskId);
+    expect(stream.running).toBe(false);
+
+    await answer((await requestsOf(taskId))[0]!.id, 'done');
+    await eventually(async () => computer.runs.length === 2);
+    expect(await e.redis.exists(liveLeaseKey(taskId))).toBe(1);
+    second.resolve();
+    await done;
+    killed.close();
+    expect(await e.redis.exists(liveLeaseKey(taskId), liveHostKey(taskId), liveConnKey(taskId))).toBe(0);
+    expect(host.attached.size).toBe(0);
+  });
+
   it('바꾸는 말은 영상을 끄고 가린 뒤 같은 컨테이너의 루프가 받는다', async () => {
     handler = (p) => (p.json.includes('두 개로 바꿔') ? textReply('바꿨어요') : toolReply([takeover()]));
     const w = await start();

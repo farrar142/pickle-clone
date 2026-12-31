@@ -85,7 +85,7 @@ async function addMail(req: IncomingMessage, res: ServerResponse): Promise<void>
 }
 
 /** 켜진 뒤에 넣거나 바꾼 일정. 그 계정에만 보인다. */
-interface AddedEvent {
+export interface AddedEvent {
   created?: string;
   id: string;
   status: string;
@@ -93,7 +93,10 @@ interface AddedEvent {
   start?: { date?: string; dateTime?: string };
   end?: { date?: string; dateTime?: string };
   recurringEventId?: string;
-  attendees?: Array<{ self: boolean; responseStatus: string }>;
+  recurrence?: string[];
+  location?: string;
+  description?: string;
+  attendees?: Array<{ email?: string; self?: boolean; responseStatus?: string }>;
   updated: string;
   account: string;
   seq: number;
@@ -104,14 +107,30 @@ let eventSeq = 0;
 /** `syncToken` 의 세대. 넘기면 앞 것은 410 이다. */
 let generation = 1;
 
+/** 그 계정의 일정. 켜진 뒤에 바꾼 것이 고정 일정을 덮는다. */
+function eventsOf(account: string) {
+  const mine = [...events.values()].filter((e) => e.account === account);
+  // 시각은 정시에 맞춘다.
+  const hour = Math.floor(Date.now() / HOUR) * HOUR;
+  const fixed = DEV_EVENTS.filter((f) => !events.has(`${account}:${f.id}`)).map((e) => ({ id: e.id, status: 'confirmed', summary: e.summary, ...(e.location ? { location: e.location } : {}), start: { dateTime: new Date(hour + e.inHours * HOUR).toISOString() }, end: { dateTime: new Date(hour + (e.inHours + e.hours) * HOUR).toISOString() }, updated: new Date(0).toISOString(), seq: 0, account }));
+  return [...fixed, ...mine] as AddedEvent[];
+}
+
+export const etagOf = (e: AddedEvent) => `"${e.seq}"`;
+export const findEvent = (account: string, id: string) => eventsOf(account).find((e) => e.id === id);
+export function saveEvent(account: string, e: Partial<AddedEvent> & { id: string }): AddedEvent {
+  const now = new Date().toISOString();
+  const saved = { status: 'confirmed', created: now, ...findEvent(account, e.id), ...e, account, updated: now, seq: ++eventSeq } as AddedEvent;
+  events.set(`${account}:${e.id}`, saved);
+  return saved;
+}
+
 /** `{account, id, …바꿀 칸}` 의 일정 하나를 넣거나 바꾼다. 지우기는 `status: 'cancelled'`. */
 async function putEvent(req: IncomingMessage, res: ServerResponse): Promise<void> {
   let text = '';
   for await (const chunk of req) text += String(chunk);
   const i = JSON.parse(text) as Partial<AddedEvent> & { account: string; id: string };
-  const key = `${i.account}:${i.id}`;
-  const now = new Date().toISOString();
-  events.set(key, { status: 'confirmed', created: now, ...events.get(key), ...i, updated: now, seq: ++eventSeq });
+  saveEvent(i.account, i);
   json(res, 200, { id: i.id });
 }
 
@@ -131,14 +150,13 @@ export const handleRead: DevGoogleHandler = async (req, res, url) => {
   const q = url.searchParams;
 
   if (calendar) {
-    const mine = [...events.values()].filter((e) => e.account === account.email);
-    // 시각은 정시에 맞춘다.
-    const hour = Math.floor(Date.now() / HOUR) * HOUR;
-    const fixed = DEV_EVENTS.map((e) => ({ id: e.id, status: 'confirmed', summary: e.summary, ...(e.location ? { location: e.location } : {}), start: { dateTime: new Date(hour + e.inHours * HOUR).toISOString() }, end: { dateTime: new Date(hour + (e.inHours + e.hours) * HOUR).toISOString() }, updated: new Date(0).toISOString() }));
+    const all = eventsOf(account.email);
+    const mine = all.filter((e) => e.seq > 0);
+    const fixed = all.filter((e) => e.seq === 0);
     const id = calendar[1];
     if (id) {
-      const found = [...mine, ...fixed].find((e) => e.id === id);
-      return json(res, found ? 200 : 404, found ?? { error: 'notFound' }), true;
+      const found = all.find((e) => e.id === id);
+      return json(res, found ? 200 : 404, found ? { ...found, etag: etagOf(found) } : { error: 'notFound' }), true;
     }
     // 기간 없이 부르는 것은 동기다.
     if (!q.has('timeMin')) {
@@ -150,8 +168,9 @@ export const handleRead: DevGoogleHandler = async (req, res, url) => {
     const from = Date.parse(q.get('timeMin') ?? '') || 0;
     const to = Date.parse(q.get('timeMax') ?? '') || Infinity;
     const words = (q.get('q') ?? '').toLowerCase().split(/\s+/).filter(Boolean);
-    const items = [...fixed, ...mine.filter((e) => e.status !== 'cancelled')]
-      .filter((e) => instant(e.end) > from && instant(e.start) < to && words.every((w) => `${e.summary ?? ''} ${'location' in e ? e.location : ''}`.toLowerCase().includes(w)))
+    // 회차가 있는 반복 일정의 원본은 목록에 없다(`singleEvents`).
+    const items = all.filter((e) => e.status !== 'cancelled' && !all.some((x) => x.recurringEventId === e.id))
+      .filter((e) => instant(e.end) > from && instant(e.start) < to && words.every((w) => `${e.summary ?? ''} ${e.location ?? ''}`.toLowerCase().includes(w)))
       .sort((a, b) => instant(a.start) - instant(b.start));
     return json(res, 200, { items: items.slice(0, Number(q.get('maxResults') ?? 250)) }), true;
   }

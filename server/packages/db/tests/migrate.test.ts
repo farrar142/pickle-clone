@@ -12,7 +12,7 @@ const TABLES = [
   'pickles', 'messages', 'tasks', 'task_steps', 'cards', 'artifacts', 'events',
   'permission_rules', 'permission_requests',
   'vault_keys', 'vault_items', 'vault_card_sites', 'vault_one_time', 'vault_login_states',
-  'contacts', 'blocks', 'peer_errands', 'peer_messages', 'peer_questions', 'peer_proposals', 'peer_usage', 'facts', 'never_items', 'connect_flows', 'connections', 'sync_jobs', 'memories', 'pending_actions', 'schedules', 'schedule_runs', 'automations', 'automation_events', 'held_notices', 'automation_usage', 'login_blocks', 'explore_cards', 'calls', 'phone_calls', 'phone_lines', 'phone_questions', 'phone_usage', 'phone_blocks', 'phone_inbound', 'phone_inbound_lines', 'user_phone', 'pcs', 'pc_pairings', 'pc_commands', 'password_credentials', 'auth_codes', 'trusted_devices', 'recovery_codes', 'checkpoint_migrations', 'checkpoints', 'checkpoint_blobs', 'checkpoint_writes',
+  'contacts', 'friend_requests', 'usage_windows', 'usage_tickets', 'blocks', 'peer_errands', 'peer_messages', 'peer_questions', 'peer_proposals', 'peer_usage', 'facts', 'never_items', 'connect_flows', 'connections', 'sync_jobs', 'memories', 'pending_actions', 'schedules', 'schedule_runs', 'automations', 'automation_events', 'held_notices', 'automation_usage', 'login_blocks', 'explore_cards', 'calls', 'phone_calls', 'phone_lines', 'phone_questions', 'phone_usage', 'phone_blocks', 'phone_inbound', 'phone_inbound_lines', 'user_phone', 'pcs', 'pc_pairings', 'pc_commands', 'password_credentials', 'auth_codes', 'trusted_devices', 'recovery_codes', 'checkpoint_migrations', 'checkpoints', 'checkpoint_blobs', 'checkpoint_writes',
   'upload_reservations', 'phonebook_entries', 'phonebook_syncs', 'phonebook_deleted', 'calendar_devices', 'device_requests',
   'contact_groups', 'contact_group_members', 'reports', 'account_deletions',
   'verified_phones', 'phone_codes', 'sms_sends', 'phonebook_numbers', 'phonebook_links', 'phonebook_unlinked', 'phonebook_probes',
@@ -112,6 +112,33 @@ describe('0053 상태에서 올리기', () => {
       await runMigrations(t.db);
       const { rows } = await t.pool.query(`SELECT name, document FROM artifacts ORDER BY name`);
       expect(rows).toEqual([{ name: 'gone', document: null }, { name: 'kept', document: { title: 't' } }]);
+    } finally {
+      await rm(old, { recursive: true, force: true });
+      await t.drop();
+    }
+  });
+});
+
+describe('0061 상태에서 올리기', () => {
+  it('이미 쓰는 사용자에게 「말하지 않는 것」 기본 줄이 한 번만 들어간다', async () => {
+    const t = await createTestDb({ migrate: false });
+    const old = await mkdtemp(join(tmpdir(), 'drizzle-0061-'));
+    try {
+      await cp(migrationsFolder, old, { recursive: true });
+      const journal = join(old, 'meta', '_journal.json');
+      const j = JSON.parse(await readFile(journal, 'utf8')) as { entries: Array<{ idx: number }> };
+      await writeFile(journal, JSON.stringify({ ...j, entries: j.entries.filter((e) => e.idx <= 61) }));
+      await migrate(t.db, { migrationsFolder: old });
+      await t.pool.query(`
+        WITH u AS (INSERT INTO users (name, deleted_at) VALUES ('old', NULL), ('gone', now()) RETURNING id, name)
+        INSERT INTO never_items (user_id, text) SELECT id, '병원' FROM u WHERE name = 'old'`);
+      await runMigrations(t.db);
+      const lines = async () => (await t.pool.query(`SELECT u.name, n.builtin FROM never_items n JOIN users u ON u.id = n.user_id ORDER BY n.builtin`)).rows;
+      const once = [{ name: 'old', builtin: false }, { name: 'old', builtin: true }];
+      expect(await lines()).toEqual(once);
+      const sql = await readFile(join(migrationsFolder, '0062_never_builtin.sql'), 'utf8');
+      await t.pool.query(sql.split('--> statement-breakpoint').find((s) => s.includes('INSERT INTO'))!);
+      expect(await lines()).toEqual(once);
     } finally {
       await rm(old, { recursive: true, force: true });
       await t.drop();

@@ -299,6 +299,13 @@ export const CALENDAR_ADD_CARD_V2_BUNDLE: Bundle = {
   }
 } as Bundle;
 
+/** 명세 21 §7: 카드 없이 한 일의 「되돌리기」 카드에는 「넣지 않기」가 없다. */
+export const CALENDAR_ADD_CARD_V3_BUNDLE: Bundle = JSON.parse(
+  JSON.stringify(CALENDAR_ADD_CARD_V2_BUNDLE)
+    .replace('"version":2', '"version":3')
+    .replace('"text":"넣지 않기"', '"text":"넣지 않기","visible":"state.undo != true"'),
+) as Bundle;
+
 /** #609: 끝난 상태·금액·바깥 글을 구분한다. */
 export const CONNECT_CARD_V2_BUNDLE: Bundle = {
   "schema": 1,
@@ -507,5 +514,5 @@ export const OFFER_CARD_BUNDLE: Bundle = {
 
 export const OFFER_CARD_REF = 'offer-card@1';
 export const CONNECT_CARD_REF = 'connect-card@2';
-export const CALENDAR_ADD_CARD_REF = 'calendar-add-card@2';
+export const CALENDAR_ADD_CARD_REF = 'calendar-add-card@3';
 export const BRIEFING_CARD_REF = 'briefing-card@2';

@@ -25,6 +25,8 @@ const at = (value: string, allDay: boolean, timeZone: string): Date => (allDay ?
 export class DeviceCalendarSource implements CalendarSource {
   /** 마지막으로 답한 기기와 그 캘린더. */
   deviceId: string | null = null;
+  /** 마지막에 읽은 앱이 반복 일정 전체를 다룰 줄 안다. */
+  series = false;
   calendars: DeviceCalendarInfo[] = [];
   truncated = false;
 
@@ -46,6 +48,7 @@ export class DeviceCalendarSource implements CalendarSource {
     if (!parsed) throw new DeviceUnread('failed');
     this.deviceId = got.deviceId;
     this.calendars = parsed.calendars;
+    this.series = parsed.series;
     this.truncated = parsed.truncated;
     const words = wordsOf(text ?? '');
     const found = parsed.events

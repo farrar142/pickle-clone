@@ -16,13 +16,14 @@ data class LiveCall(val name: String, val args: List<Any> = emptyList()) {
     companion object {
         fun setMode(mode: PointerMode) = LiveCall("setMode", listOf(mode.wire))
         fun tap(x: Float, y: Float) = LiveCall("tap", listOf(x, y))
+        fun rightTap(x: Float, y: Float) = LiveCall("rightTap", listOf(x, y))
         fun dragStart(x: Float, y: Float) = LiveCall("dragStart", listOf(x, y))
         fun dragMove(x: Float, y: Float) = LiveCall("dragMove", listOf(x, y))
         fun dragEnd() = LiveCall("dragEnd")
+        fun swipe(x: Float, y: Float, dx: Float, dy: Float) = LiveCall("swipe", listOf(x, y, dx, dy))
         fun scroll(x: Float, y: Float, dx: Float, dy: Float) = LiveCall("scroll", listOf(x, y, dx, dy))
         fun moveCursor(dx: Float, dy: Float) = LiveCall("moveCursor", listOf(dx, dy))
         fun zoom(factor: Float, x: Float, y: Float) = LiveCall("zoom", listOf(factor, x, y))
-        fun pan(dx: Float, dy: Float) = LiveCall("pan", listOf(dx, dy))
         fun center() = LiveCall("center")
         fun keyboard(open: Boolean) = LiveCall("keyboard", listOf(open))
         fun paste(text: String) = LiveCall("paste", listOf(text))
@@ -42,7 +43,7 @@ data class Point(val x: Float, val y: Float)
 /**
  * 손짓을 호출로 바꾼다(넷째 조각 명세 §9의 표). 시간은 재지 않는다: 누른 채 길게 누르기 시간이 지나면 부른 쪽이 [longPress] 를 부른다.
  * 직접 모드의 한 손가락 끌기는 처음 [slop] 을 넘긴 방향이 가로면 누른 채 끌고(슬라이더), 아니면 스크롤하며 손을 뗄 때까지 간다.
- * 두 손가락은 벌리기(확대)와 끌기 중 먼저 [slop] 을 넘긴 쪽으로 손을 뗄 때까지 간다.
+ * 두 손가락은 벌리기(확대)와 쓸기(스크롤) 중 먼저 [slop] 을 넘긴 쪽으로 손을 뗄 때까지 간다. 어느 쪽도 넘기 전에 떼면 오른쪽 누르기다.
  */
 class LiveGestures(private val slop: Float) {
     private enum class Phase { Idle, Pending, Moving, Dragging, Two, Done }
@@ -58,6 +59,8 @@ class LiveGestures(private val slop: Float) {
     private var pinch: Pinch? = null
     /** 가로로 밀어 시작한 끌기. 둘째 손가락이 닿으면 확대하려던 것으로 보고 단추를 뗀다. */
     private var swiped = false
+    /** 움직이기 전에 두 손가락이 닿았다: 그대로 떼면 오른쪽 누르기. */
+    private var twoTap = false
 
     /** 아직 누르기·끌기·길게 누르기 중 무엇인지 모른다. */
     val pending: Boolean get() = phase == Phase.Pending
@@ -69,11 +72,13 @@ class LiveGestures(private val slop: Float) {
             phase == Phase.Idle -> {
                 phase = Phase.Pending
                 swiped = false
+                twoTap = false
                 start = at
                 last = at
             }
             pointers.size == 2 && (phase == Phase.Pending || phase == Phase.Moving || (phase == Phase.Dragging && swiped)) -> {
                 if (phase == Phase.Dragging) out = listOf(LiveCall.dragEnd())
+                twoTap = phase == Phase.Pending
                 phase = Phase.Two
                 pinch = null
                 last = centroid()
@@ -123,6 +128,7 @@ class LiveGestures(private val slop: Float) {
         val out = when {
             phase == Phase.Pending -> listOf(LiveCall.tap(start.x, start.y))
             phase == Phase.Dragging && primary -> listOf(LiveCall.dragEnd())
+            phase == Phase.Two && twoTap && pinch == null -> listOf(LiveCall.rightTap(start.x, start.y))
             else -> emptyList()
         }
         // 남은 손가락은 모두 뗄 때까지 아무것도 하지 않는다.
@@ -165,7 +171,7 @@ class LiveGestures(private val slop: Float) {
         val dy = c.y - last.y
         last = c
         if (dx == 0f && dy == 0f) return emptyList()
-        return listOf(if (mode == PointerMode.Direct) LiveCall.pan(dx, dy) else LiveCall.scroll(c.x, c.y, dx, dy))
+        return listOf(LiveCall.swipe(c.x, c.y, dx, dy))
     }
 
     private fun two() = pointers.values.take(2)

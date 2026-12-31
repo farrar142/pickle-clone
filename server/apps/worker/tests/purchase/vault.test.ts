@@ -7,9 +7,9 @@ import { everApproved } from '@pickle/events';
 import { purchaseApproval } from '@pickle/core/purchase/purchase.js';
 import { requestCount } from '@pickle/core/task/permission.js';
 import { FakeVaultComputer } from '@pickle/computer/testing';
-import { cards, messages, permissionRequests, taskSteps, tasks, users, vaultItems, vaultKeys } from '@pickle/db';
+import { cards, messages, permissionRequests, taskSteps, tasks, users, vaultCardSites, vaultItems, vaultKeys } from '@pickle/db';
 import { permissionChannel, postMessage, type TaskCardState } from '@pickle/events';
-import { itemBindBytes, VAULT_LIMITS } from '@pickle/vault';
+import { cardSiteBindBytes, itemBindBytes, itemSiteBindBytes, VAULT_LIMITS } from '@pickle/vault';
 import { deviceKeys, fakeRecord, FakeSecretVault, signed } from '@pickle/vault/testing';
 import { runCardCalls } from '@pickle/core/chat/chatAnswer.js';
 import { promptState } from '@pickle/core/chat/promptState.js';
@@ -17,7 +17,8 @@ import { noopPush, permissionDataOf, type PermissionPush } from '@pickle/core/no
 import { resumeTask, runTask } from '../../src/run/task.js';
 import { createTurnRunner, historyOf } from '@pickle/core/chat/turn.js';
 import { startWorkers } from '../../src/workers.js';
-import { BAD_SIGNATURE_TEXT, NOT_LISTED_TEXT, OLD_KEY_TEXT } from '../../src/purchase/vaultFill.js';
+import { BAD_SIGNATURE_TEXT, NOT_LISTED_TEXT, OLD_KEY_TEXT, vaultFill } from '../../src/purchase/vaultFill.js';
+import { loginsFor } from '../../src/watch/computerReader.js';
 import { FakeComputer, scriptedRouter, SEARCH, seedTask, textReply, toolReply, type Prompt } from '../computerHelpers.js';
 import { collectEvents, createEnv, newSettingUser, type Env } from '../helpers.js';
 
@@ -429,6 +430,68 @@ describe('vault_fill', () => {
     const said = await e.t.db.select().from(messages).where(eq(messages.userId, userId));
     expect(JSON.stringify(said)).not.toContain(PASSWORD);
     expect(JSON.stringify(await stepsOf(taskId))).not.toContain(PASSWORD);
+  });
+});
+
+describe('같은 서비스의 나라별 사이트(21 §9)', () => {
+  const at = (host: string, topHost = host) => {
+    const screen = new FakeVaultComputer();
+    screen.page = { origin: `https://${host}`, host, topHost, chain: [] };
+    return screen;
+  };
+  const login = async (site = 'amazon.com') => {
+    const { userId, itemId } = await userWithItem();
+    const record = fakeRecord({ id: `fake-record-${randomBytes(4).toString('hex')}`, userId, keyId: keys.keyId });
+    const bind = signed(keys, '', itemBindBytes({ userId, recordIds: [record.id], sites: [site], allowPlain: false })).sig;
+    await e.t.db.update(vaultItems).set({ site, record, bind }).where(eq(vaultItems.id, itemId));
+    vault.put(userId, record.id, 'value', PASSWORD);
+    return { userId, itemId, recordId: record.id };
+  };
+  const fillOn = async (o: { userId: string; itemId: string }, screen: FakeVaultComputer) => {
+    const { taskId } = await seedTask(e, o.userId, [SEARCH]);
+    vault.calls.length = 0;
+    return vaultFill({ db: e.t.db, vault, computer: screen, userId: o.userId, taskId, title: '장보기' }, { item: o.itemId, field: 'password', refs: ['e2'] });
+  };
+  const releases = () => vault.calls.filter((c) => c.method === 'release');
+
+  it('표의 다른 사이트는 확인 카드를 먼저 띄우고, 서명한 뒤에는 저장한 사이트의 origin 으로 연다', async () => {
+    const item = await login();
+    const screen = at('www.amazon.co.jp');
+    expect(await fillOn(item, screen)).toEqual({ confirm: { form: 'item_site', site: 'www.amazon.co.jp', itemId: item.itemId, recordId: item.recordId, chain: ['www.amazon.co.jp'], savedSite: 'amazon.com', username: 'fake-user' } });
+    expect(releases()).toHaveLength(0);
+    expect(screen.filled).toHaveLength(0);
+    // 지켜보기는 확인하기 전의 사이트를 저장한 로그인이 있는 곳으로 보지 않는다.
+    expect(await loginsFor(e.t.db, item.userId, 'www.amazon.co.jp')).toHaveLength(0);
+
+    // 카드 확인의 서명은 로그인의 확인으로 쓰지 못한다.
+    const place = { userId: item.userId, recordId: item.recordId, chain: ['www.amazon.co.jp'] };
+    await e.t.db.insert(vaultCardSites).values({ itemId: item.itemId, chain: place.chain, bind: signed(keys, '', cardSiteBindBytes(place)).sig });
+    expect(await fillOn(item, screen)).toHaveProperty('confirm');
+
+    await e.t.db.update(vaultCardSites).set({ bind: signed(keys, '', itemSiteBindBytes(place)).sig }).where(eq(vaultCardSites.itemId, item.itemId));
+    expect(await fillOn(item, screen)).toMatchObject({ ok: true });
+    expect(releases()).toMatchObject([{ args: { origin: 'https://amazon.com', context: '「장보기」 작업에서 www.amazon.co.jp (amazon.com)에 저장한 값을 넣음' } }]);
+    expect(screen.filled).toHaveLength(1);
+    expect(await loginsFor(e.t.db, item.userId, 'www.amazon.co.jp')).toHaveLength(1);
+  });
+
+  it('저장한 사이트와 하위 주소는 확인 없이 넣는다', async () => {
+    const item = await login();
+    expect(await fillOn(item, at('www.amazon.com'))).toMatchObject({ ok: true });
+    expect(releases()).toMatchObject([{ args: { origin: 'https://www.amazon.com' } }]);
+  });
+
+  it.each([
+    ['amazon.com', 'amazon-login.com'],
+    ['amazon.com', 'amazon.co'],
+    ['amazon.com', 'amazon.de.evil.test'],
+    ['yahoo.com', 'yahoo.co.jp'],
+  ])('표에 없는 비슷한 이름에는 넣지 않는다: %s → %s', async (saved, host) => {
+    const item = await login(saved);
+    const screen = at(host);
+    expect(await fillOn(item, screen)).toMatchObject({ ok: false });
+    expect(releases()).toHaveLength(0);
+    expect(screen.filled).toHaveLength(0);
   });
 });
 

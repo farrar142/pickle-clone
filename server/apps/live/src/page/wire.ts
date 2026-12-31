@@ -6,11 +6,13 @@ export interface IceCandidate {
   sdpMLineIndex?: number | null;
 }
 
-/** 조작. 좌표는 영상의 px, 스크롤은 휠 칸(양수가 아래·오른쪽), 단추는 왼쪽 하나다. */
+/** 조작. 좌표는 영상의 px, 스크롤은 휠 칸(양수가 아래·오른쪽), 누른 채 두는 단추는 왼쪽 하나다. */
 export type InputMessage =
   | { t: 'move'; x: number; y: number }
   | { t: 'down' }
   | { t: 'up' }
+  /** 오른쪽 단추를 한 번 누른다. */
+  | { t: 'menu' }
   | { t: 'scroll'; dx: number; dy: number }
   | { t: 'keydown'; keysym: number }
   | { t: 'keyup'; keysym: number };

@@ -721,6 +721,11 @@ function pay(t: Task, other: boolean): Block[] {
   const typed = since.filter((x) => x.name === 'browser_type').map((x) => x.input.ref);
   if (!typed.includes(exp)) return [use('browser_type', { ref: exp, text: expiry })];
   if (!typed.includes(holder)) return [use('browser_type', { ref: holder, text: name })];
+  // 저장한 우편번호가 있고 화면에 칸이 있으면 적는다.
+  const cardLine = fromCard ? (asked?.result ?? '') : (t.system.slice(saved!.index).split('\n')[0] ?? '');
+  const zip = /우편번호 「([^」]*)」/.exec(cardLine)?.[1];
+  const zipField = refOf(page.snapshot, 'textbox', '우편번호');
+  if (zip && zipField && !typed.includes(zipField)) return [use('browser_type', { ref: zipField, text: zip })];
   return click(page, '결제하기') ?? blocked(t, 'pay-button');
 }
 

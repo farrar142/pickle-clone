@@ -30,6 +30,8 @@ import app.pickleclone.protocol.CalendarDevice
 import app.pickleclone.protocol.CalendarDevices
 import app.pickleclone.protocol.PhoneCalendarStore
 import app.pickleclone.protocol.calendarDevices
+import app.pickleclone.protocol.connections
+import app.pickleclone.protocol.setPhoneActionMode
 import app.pickleclone.protocol.disableCalendar
 import app.pickleclone.protocol.enableCalendar
 import app.pickleclone.ui.resources.Res
@@ -85,6 +87,10 @@ internal fun PhoneCalendarPage(header: Boolean = false, onConnected: () -> Unit 
     LaunchedEffect(attempt) {
         (server.sessions.authorized { server.api.calendarDevices(it) } as? ApiResult.Ok)?.let { data = it.value }
     }
+    var modes by remember { mutableStateOf<Map<String, String>?>(null) }
+    LaunchedEffect(attempt) {
+        (server.sessions.authorized { server.api.connections(it) } as? ApiResult.Ok)?.let { modes = it.value.phoneActions }
+    }
     val shown = data?.takeIf { it.available } ?: return
 
     val scope = rememberCoroutineScope()
@@ -123,6 +129,12 @@ internal fun PhoneCalendarPage(header: Boolean = false, onConnected: () -> Unit 
         for (device in shown.devices) {
             val name = if (device.id == shown.deviceId) stringResource(Res.string.phonebook_this_device) else device.model ?: stringResource(Res.string.phonebook_device)
             ListRow(name, trailing = { PickleButton(stringResource(Res.string.phonebook_disconnect), { removing = device }, kind = ButtonKind.TextDanger, enabled = !busy) })
+        }
+        // 휴대폰 일정에는 초대 응답이 없다.
+        modes?.takeIf { header && shown.connected }?.let {
+            ActionModeRows(it, CALENDAR_ACTIONS.filter { (action, _) -> action != "inviteReply" }, !busy, side) { action, mode ->
+                change({}) { token -> server.api.setPhoneActionMode(token, action, mode) }
+            }
         }
         if (denied || (shown.connected && !allowed)) {
             ErrorBox(stringResource(Res.string.phonebook_denied), side)

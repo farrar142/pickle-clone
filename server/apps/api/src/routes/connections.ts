@@ -2,9 +2,9 @@ import { APP_PLATFORMS, type AppPlatform } from '@pickle/protocol';
 // 메일·일정 연결(명세 06 §4·§11). api 는 토큰·비밀번호를 만지지 않는다: 교환·로그인·저장·회수는 worker 의 `connect` 작업이 한다.
 import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, ne, sql } from 'drizzle-orm';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import { appendEvent, connectFlows, connections, pendingActions, syncJobs, vaultKeys } from '@pickle/db';
+import { appendEvent, connectFlows, connections, pendingActions, syncJobs, users, vaultKeys } from '@pickle/db';
 import { bumpShareVersion, publishEnvelope, type Envelope } from '@pickle/events';
-import { availableProviders, GOOGLE_SCOPES, NAVER_FLOW, NAVER_SITE, naverEmail, PEER_SHARES, unreadScopes, type ConnectionsResponse, type ConnectProvider, type GoogleStartResponse, type NaverFlowPayload, type WireConnection } from '@pickle/protocol';
+import { actionModes, availableProviders, parseActionModes, GOOGLE_SCOPES, NAVER_FLOW, NAVER_SITE, naverEmail, PEER_SHARES, unreadScopes, type ConnectionsResponse, type ConnectProvider, type GoogleStartResponse, type NaverFlowPayload, type WireConnection } from '@pickle/protocol';
 import { itemBindBytes, verifyVaultSignature } from '@pickle/vault';
 import type { AppContext } from '../app.js';
 import { appHref, browserPlatform } from '../appLinks.js';
@@ -77,7 +77,13 @@ export function registerConnectionRoutes(app: FastifyInstance, ctx: AppContext):
       granted: { mail: (row.granted as { mail?: boolean } | null)?.mail === true, calendar: (row.granted as { calendar?: boolean } | null)?.calendar === true },
       sync: sync ? { status: sync.status, done: sync.done, total: sync.total } : null,
       peerShare: row.peerShare,
+      actions: actionModes(row.actions),
     };
+  };
+
+  const phoneModes = async (userId: string) => {
+    const [user] = await db.select({ saved: users.phoneActions }).from(users).where(eq(users.id, userId)).limit(1);
+    return actionModes(user?.saved);
   };
 
   const mine = async (userId: string, id: string) => {
@@ -117,9 +123,10 @@ export function registerConnectionRoutes(app: FastifyInstance, ctx: AppContext):
   };
 
   route('GET', '/v1/connections', async (_req, _reply, userId): Promise<ConnectionsResponse> => {
-    if (!ctx.connect.enabled) return { available: [], connections: [] };
+    const phoneActions = await phoneModes(userId);
+    if (!ctx.connect.enabled) return { available: [], connections: [], phoneActions };
     const rows = await db.select().from(connections).where(eq(connections.userId, userId)).orderBy(asc(connections.createdAt), asc(connections.id));
-    return { available: ctx.canRead(userId) ? availableProviders(ctx.connect) : [], connections: await Promise.all(rows.map(wire)), reader: ctx.readerModel(userId) };
+    return { available: ctx.canRead(userId) ? availableProviders(ctx.connect) : [], connections: await Promise.all(rows.map(wire)), reader: ctx.readerModel(userId), phoneActions };
   });
 
   route('POST', '/v1/connections/google/start', async (req, _reply, userId, sessionId): Promise<GoogleStartResponse> => {
@@ -262,11 +269,22 @@ export function registerConnectionRoutes(app: FastifyInstance, ctx: AppContext):
     return reply.status(202).send({});
   });
 
+  // 휴대폰 캘린더는 연결이 아니라 서버의 연결 기능이 꺼져 있어도 고친다.
+  route('PATCH', '/v1/connections/phone', async (req, _reply, userId) => {
+    const body = req.body;
+    const actions = isObject(body) && onlyKeys(body, ['actions']) ? parseActionModes(body.actions) : null;
+    if (!actions) throw invalid();
+    await db.update(users).set({ phoneActions: sql`${users.phoneActions} || ${JSON.stringify(actions)}::jsonb` }).where(eq(users.id, userId));
+    return { phoneActions: await phoneModes(userId) };
+  });
+
   route('PATCH', '/v1/connections/:id', async (req, _reply, userId): Promise<WireConnection> => {
     if (!ctx.connect.enabled) throw notFound();
     const body = req.body;
-    if (!isObject(body) || !onlyKeys(body, ['mailOn', 'calendarOn', 'peerShare'])) throw invalid();
-    const { peerShare: asked, ...switches } = body;
+    if (!isObject(body) || !onlyKeys(body, ['mailOn', 'calendarOn', 'peerShare', 'actions'])) throw invalid();
+    const { peerShare: asked, actions: changedActions, ...switches } = body;
+    const actions = changedActions === undefined ? null : parseActionModes(changedActions);
+    if (changedActions !== undefined && !actions) throw invalid();
     const peerShare = PEER_SHARES.find((p) => p === asked);
     if ((asked !== undefined && !peerShare) || Object.values(switches).some((v) => typeof v !== 'boolean')) throw invalid();
     const row = await mine(userId, idOf(req));
@@ -282,7 +300,7 @@ export function registerConnectionRoutes(app: FastifyInstance, ctx: AppContext):
     const [next] = await db.transaction(async (tx) => {
       // 좁히면 이미 만들던 상대에게 갈 말을 버린다(명세 18 §8).
       if (peerShare === 'never' && row.peerShare !== 'never') await bumpShareVersion(tx, userId);
-      return tx.update(connections).set({ mailOn, calendarOn, cursors, ...(peerShare ? { peerShare } : {}) }).where(eq(connections.id, row.id)).returning();
+      return tx.update(connections).set({ mailOn, calendarOn, cursors, ...(peerShare ? { peerShare } : {}), ...(actions ? { actions: sql`${connections.actions} || ${JSON.stringify(actions)}::jsonb` } : {}) }).where(eq(connections.id, row.id)).returning();
     });
     const stopped = row.mailOn && !mailOn
       ? await db.update(syncJobs).set({ status: 'cancelled', pendingIds: null }).where(and(eq(syncJobs.connectionId, row.id), inArray(syncJobs.status, ['queued', 'reading', 'stopped']))).returning({ id: syncJobs.id })

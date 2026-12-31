@@ -112,7 +112,7 @@ class Session {
     if (this.closing || !this.signaling) return;
     if (m.t === 'answer') this.signaling.answer(m.sdp);
     else if (m.t === 'candidate') this.signaling.candidate(m.candidate);
-    else if (m.t !== 'auth' && m.t !== 'ping') {
+    else if (m.t !== 'auth' && m.t !== 'ping' && !this.opened.viewOnly) {
       // 어느 화면인지 모르면 보내지 않는다.
       if (!this.host) return;
       const { send, activity } = this.gate.pass(m);

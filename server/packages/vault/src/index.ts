@@ -3,6 +3,7 @@ export * from './errors.js';
 export * from './record.js';
 export * from './vault.js';
 export * from './bind.js';
+export * from './sameService.js';
 export * from './request.js';
 export * from './api.js';
 export * from './enclave.js';

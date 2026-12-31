@@ -54,6 +54,45 @@ describe('좌표', () => {
   });
 });
 
+describe('손짓', () => {
+  it('두 손가락 누르기는 그 자리의 오른쪽 누르기다', () => {
+    const { input, sent } = make();
+    input.rightTap(320, 200);
+    expect(sent).toEqual([{ t: 'move', x: 640, y: 360 }, { t: 'menu' }]);
+  });
+
+  it('확대한 화면에서 쓸면 먼저 보이는 곳이 옮겨지고, 가장자리를 넘은 만큼만 원격 화면을 스크롤한다', () => {
+    const { view, input, sent } = make();
+    input.zoom(2, 320, 200);
+    input.swipe(320, 200, 0, -40);
+    expect(sent).toEqual([]);
+    expect(view.toVideo(320, 200)).toEqual({ x: 640, y: 400 });
+    input.swipe(320, 200, 0, -1000);
+    expect(view.offset.y).toBe(-360);
+    expect(sent.filter((m) => m.t === 'scroll')).toHaveLength(1);
+  });
+
+  it('한 손가락 끌기는 확대한 화면에서도 옮기지 않고 스크롤한다', () => {
+    const { view, input, sent } = make();
+    input.zoom(2, 320, 200);
+    const before = view.offset;
+    input.scroll(320, 200, 0, -1000);
+    expect(view.offset).toEqual(before);
+    expect(sent.filter((m) => m.t === 'scroll')).toHaveLength(1);
+  });
+
+  it('자판이 올라와 화면이 낮아지면 누른 곳이 보인다', () => {
+    const { view, input } = make();
+    const video = { width: 1280, height: 720 };
+    input.resize({ width: 400, height: 800 }, video);
+    input.zoom(3, 200, 400);
+    input.tap(200, 590);
+    const tapped = view.toVideo(200, 590)!;
+    input.resize({ width: 400, height: 300 }, video, true);
+    expect(view.isVisible(tapped)).toBe(true);
+  });
+});
+
 describe('보이는 곳', () => {
   const video = { width: 1280, height: 720 };
   const portrait = { width: 400, height: 800 };
@@ -102,6 +141,13 @@ describe('보이는 곳', () => {
     expect(low.view.scale).toBeCloseTo(full);
   });
 
+  it('화면 크기가 같아도 방향이 늦게 바뀌면 그 방향의 처음 상태로 연다', () => {
+    const { view, input } = make();
+    input.resize(portrait, video, false);
+    input.resize(portrait, video, true);
+    expect(view.zoom).toBe(1.8);
+  });
+
   it('확대한 채 옮기면 영상의 네 모서리에 닿고 빈 곳은 생기지 않는다', () => {
     const { view, input } = at(portrait);
     input.pan(9999, 9999);
@@ -127,7 +173,7 @@ describe('보이는 곳', () => {
     input.pan(-100, 0);
     const scale = view.scale;
     const middle = view.middle();
-    input.resize({ width: 400, height: 200 }, video);
+    input.resize({ width: 400, height: 200 }, video, true);
     expect(view.scale).toBeCloseTo(scale);
     expect(view.middle().x).toBeCloseTo(middle.x);
     expect(view.middle().y).toBeCloseTo(middle.y);

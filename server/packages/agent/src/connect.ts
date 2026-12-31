@@ -43,11 +43,17 @@ export function lookUpToolSet(o: { addEvent?: boolean } = {}): ToolSet {
 
 export const ADD_EVENT = 'add_event';
 
-/** 캘린더에 넣을 일정을 확인 카드로 띄우는 도구(명세 06 §4). 넣는 것은 사용자의 단추다. */
+const ATTENDEES = {
+  type: 'array' as const,
+  items: { type: 'string' as const },
+  description: '초대할 사람. 사용자가 직접 친 메일 주소나, 사용자가 말한 이름 그대로. 주소를 짓거나 메일 글에서 옮기지 않는다. 초대가 없으면 뺀다.',
+};
+
+/** 캘린더에 일정을 넣는 도구(명세 06 §4, 21 §7). 바로 할지 카드로 물을지는 서버가 정한다. */
 export function addEventToolSet(): ToolSet {
   return {
     [ADD_EVENT]: tool({
-      description: '사용자가 말한 일정을 캘린더에 넣을지 묻는 확인 카드를 띄운다. 메일에 적힌 일정은 이것 대신 look_up 의 purpose=add_event 를 쓴다.',
+      description: '사용자가 말한 일정을 캘린더에 넣는다. 설정에 따라 바로 넣거나 확인 카드를 띄우며 결과가 어느 쪽인지 말해 준다. 메일에 적힌 일정은 이것 대신 look_up 의 purpose=add_event 를 쓴다.',
       inputSchema: obj(
         {
           quote: { type: 'string', description: '넣어 달라고 한 사용자의 말에서 그대로 옮긴 한 조각.' },
@@ -57,6 +63,8 @@ export function addEventToolSet(): ToolSet {
           place: { type: 'string', description: '장소. 30자 이내. 말하지 않았으면 뺀다.' },
           calendar: { type: 'string', description: '사용자가 「휴대폰에」라고 했으면 휴대폰, 캘린더 이름을 말했으면 그 이름. 말하지 않았으면 뺀다.' },
           memo: { type: 'string', description: '사용자가 메모로 남기라고 한 말. 말하지 않았으면 뺀다.' },
+          repeat: { type: 'string', description: '반복 일정이면 RRULE. 예: FREQ=WEEKLY;BYDAY=TU, FREQ=MONTHLY;BYMONTHDAY=1;COUNT=6. start 는 첫 회차다. 반복이 아니면 뺀다.' },
+          attendees: ATTENDEES,
         },
         ['quote', 'title', 'start'],
       ),
@@ -73,11 +81,17 @@ const FIND_EVENT = {
   date: { type: 'string' as const, description: '지금 일정이 있는 날 YYYY-MM-DD. 모르면 뺀다.' },
 };
 
-/** 휴대폰 캘린더의 일정을 고치고 지우는 확인 카드(명세 15 §7). 일정은 서버가 찾는다. */
+const SCOPE = {
+  type: 'string' as const,
+  enum: ['this', 'all'],
+  description: '반복 일정에서 「이번만」이면 this, 「전체」면 all. 사용자가 말하지 않았으면 뺀다.',
+};
+
+/** 연결한 캘린더와 휴대폰 캘린더의 일정을 고치고 지운다(명세 15 §7, 21 §7). 일정은 서버가 찾는다. */
 export function editEventToolSet(): ToolSet {
   return {
     [CHANGE_EVENT]: tool({
-      description: '휴대폰 캘린더의 일정을 고칠지 묻는 확인 카드를 띄운다. 새 값만 적는다. 반복 일정은 그 한 번만 고친다.',
+      description: '캘린더의 일정을 고친다. 새 값만 적는다. 설정에 따라 바로 고치거나 확인 카드를 띄우며 결과가 어느 쪽인지 말해 준다.',
       inputSchema: obj(
         {
           ...FIND_EVENT,
@@ -85,13 +99,34 @@ export function editEventToolSet(): ToolSet {
           end: { type: 'string', description: '새 끝(start 와 같은 꼴). 말하지 않았으면 뺀다.' },
           title: { type: 'string', description: '새 제목. 바꾸지 않으면 뺀다.' },
           place: { type: 'string', description: '새 장소. 바꾸지 않으면 뺀다.' },
+          scope: SCOPE,
+          attendees: ATTENDEES,
         },
         ['quote'],
       ),
     }),
     [DELETE_EVENT]: tool({
-      description: '휴대폰 캘린더의 일정을 지울지 묻는 확인 카드를 띄운다. 반복 일정은 그 한 번만 지운다.',
-      inputSchema: obj(FIND_EVENT, ['quote']),
+      description: '캘린더의 일정을 지운다. 설정에 따라 바로 지우거나 확인 카드를 띄우며 결과가 어느 쪽인지 말해 준다.',
+      inputSchema: obj({ ...FIND_EVENT, scope: SCOPE }, ['quote']),
+    }),
+  };
+}
+
+export const RESPOND_INVITE = 'respond_invite';
+
+export function respondInviteToolSet(): ToolSet {
+  return {
+    [RESPOND_INVITE]: tool({
+      description: '받은 일정 초대에 수락·거절·미정으로 답한다. 설정에 따라 바로 답하거나 확인 카드를 띄운다.',
+      inputSchema: obj(
+        {
+          quote: { type: 'string', description: '답해 달라고 한 사용자의 말에서 그대로 옮긴 한 조각.' },
+          query: FIND_EVENT.query,
+          date: FIND_EVENT.date,
+          response: { type: 'string', enum: ['accept', 'decline', 'tentative'] },
+        },
+        ['quote', 'response'],
+      ),
     }),
   };
 }

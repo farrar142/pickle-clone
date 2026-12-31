@@ -1,3 +1,4 @@
+import { addBuiltinNever } from '@pickle/events';
 import { APP_PLATFORMS, localeOf, type AppPlatform, type Locale } from '@pickle/protocol';
 import { and, eq, lt } from 'drizzle-orm';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
@@ -151,6 +152,7 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: AppContext): void 
     try {
       return await db.transaction(async (tx) => {
         const [user] = await tx.insert(users).values({ onboardingStep: 'terms', locale }).returning({ id: users.id });
+        await addBuiltinNever(tx, user!.id);
         await tx.insert(authIdentities).values({ userId: user!.id, provider: provider.subjectKey, subject, email, issuer: provider.issuer });
         if (!(await consumeInvite(tx, inviteId, user!.id, new Date(now())))) throw new SignupRejected();
         return user!.id;

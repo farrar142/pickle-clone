@@ -5,6 +5,7 @@ import { permissionRequests, tasks, vaultCardSites, vaultItems, vaultKeys, vault
 import { announcePermissionAnswer, applyVaultAnswerTx, clearPending, markPending, waitNonePending, type VaultAnswer } from '@pickle/events';
 import {
   cardSiteBindBytes,
+  itemSiteBindBytes,
   keyProofBytes,
   VaultError,
   VAULT_LIMITS,
@@ -89,7 +90,7 @@ const itemView = (r: typeof vaultItems.$inferSelect): VaultItemView => ({
   label: r.label,
   sites: r.sites,
   allowPlain: r.allowPlain,
-  card: r.cardLast4 === null ? null : { last4: r.cardLast4, exp: r.cardExp ?? '', holder: r.cardHolder ?? '' },
+  card: r.cardLast4 === null ? null : { last4: r.cardLast4, exp: r.cardExp ?? '', holder: r.cardHolder ?? '', ...(r.cardZip ? { zip: r.cardZip } : {}) },
   hasTotp: r.totpRecord !== null,
   record: r.record as VaultRecord,
   totpRecord: r.totpRecord as VaultRecord | null,
@@ -429,11 +430,11 @@ export function registerVaultRoutes(app: FastifyInstance, ctx: AppContext): void
 
     const owner = await ownerOf(userId);
 
-    if (data.form === 'card_site') {
+    if (data.form === 'card_site' || data.form === 'item_site') {
       const bind = isObject(body) && onlyKeys(body, ['bind']) ? body.bind : undefined;
       if (typeof bind !== 'string') throw badRequest();
-      // 서명은 요청에 적힌 카드 기록과 체인으로 확인한다. 앱이 보낸 값은 서명뿐이다.
-      const signedBytes = cardSiteBindBytes({ userId, recordId: data.recordId!, chain: data.chain! });
+      // 서명은 요청에 적힌 항목 기록과 체인으로 확인한다. 앱이 보낸 값은 서명뿐이다.
+      const signedBytes = (data.form === 'card_site' ? cardSiteBindBytes : itemSiteBindBytes)({ userId, recordId: data.recordId!, chain: data.chain! });
       if (!verifyVaultSignature(owner.signPk, signedBytes, bind)) throw new ApiError(400, 'bad_bind', '서명이 맞지 않아요.');
       if (replay) return done();
       const out = await answer(
@@ -442,7 +443,7 @@ export function registerVaultRoutes(app: FastifyInstance, ctx: AppContext): void
         async (tx, open) => {
           if (!open) return false;
           const [card] = await tx.select({ record: vaultItems.record }).from(vaultItems).where(and(eq(vaultItems.id, data.itemId!), eq(vaultItems.userId, userId))).for('update').limit(1);
-          // 카드를 띄운 사이에 카드가 바뀌었거나 지워졌다.
+          // 카드를 띄운 사이에 항목이 바뀌었거나 지워졌다.
           if ((card?.record as VaultRecord | undefined)?.id !== data.recordId) return false;
           const content = { bind, confirmedAt: new Date(now()) };
           await tx.insert(vaultCardSites).values({ itemId: data.itemId!, chain: data.chain!, ...content }).onConflictDoUpdate({ target: [vaultCardSites.itemId, vaultCardSites.chain], set: content });
@@ -452,7 +453,7 @@ export function registerVaultRoutes(app: FastifyInstance, ctx: AppContext): void
           kept
             ? { result: 'confirmed', status: 'done', doneText: data.purchase ? '결제하고 이곳에 넣기로 했어요' : '이곳에 넣기로 했어요', answerText: '이곳에 넣기' }
             : // 거절이 아니다: 모델이 다시 부르면 새 카드 기록으로 다시 묻는다.
-              { result: 'expired', status: 'expired', doneText: null, answerText: '카드가 바뀜' },
+              { result: 'expired', status: 'expired', doneText: null, answerText: data.form === 'card_site' ? '카드가 바뀜' : '저장한 로그인이 바뀜' },
       );
       return ended(out.open && out.written);
     }

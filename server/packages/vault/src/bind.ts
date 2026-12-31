@@ -27,6 +27,10 @@ export interface CardSiteBinding {
 export const cardSiteBindBytes = (b: CardSiteBinding): Uint8Array =>
   bytes(JSON.stringify(['pickle.vault.v1.card-site', b.userId, b.recordId, b.chain]));
 
+/** 저장한 로그인을 같은 서비스의 다른 사이트에 넣어도 된다는 확인(21 §9). 카드의 확인과 서로 돌려쓰지 못하게 이름을 가른다. */
+export const itemSiteBindBytes = (b: CardSiteBinding): Uint8Array =>
+  bytes(JSON.stringify(['pickle.vault.v1.item-site', b.userId, b.recordId, b.chain]));
+
 export interface KeyRegistration {
   userId: string;
   challenge: string;
