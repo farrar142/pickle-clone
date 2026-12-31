@@ -95,13 +95,18 @@ describe('비킨 인증번호 카드', () => {
     const b = await seed(userId);
     const gate = hold(b.taskId);
     await e.queues.computerQueue.enqueue(b.taskId, userId);
-    await until(() => at(`start:run:${b.taskId}`) >= 0);
+    // 새 일은 바로 시작해 컴퓨터를 달라고 하고, 앞 일이 비킨 뒤에야 연다.
+    await new Promise<void>((resolve) => {
+      const check = () => computer.opened.includes(b.taskId) && resolve();
+      computer.onChange = check;
+      check();
+    });
     const [head] = await e.t.db.select().from(cards).where(and(eq(cards.taskId, a.taskId), isNull(cards.requestId)));
     expect(head!.state).toMatchObject({ currentLabel: YIELDED_LABEL });
     // 새 일이 컴퓨터를 쥔 동안 재개는 시작하지 않는다.
     gate.resolve();
     const rows = await asked(a.taskId, 2);
-    expect(at(`end:run:${b.taskId}`)).toBeLessThan(at(`start:resume:${a.taskId}`));
+    expect(order.lastIndexOf(`end:run:${b.taskId}`)).toBeLessThan(at(`start:resume:${a.taskId}`));
     expect(rows).toHaveLength(2);
     expect(rows[0]!.vault).toMatchObject({ result: 'expired', closedBy: 'yield' });
     const [card] = await e.t.db.select().from(cards).where(eq(cards.requestId, rows[0]!.id));

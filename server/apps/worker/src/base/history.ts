@@ -61,13 +61,17 @@ export interface DoneStep {
 }
 
 /** 재개 때 도구 결과 뒤에 붙는 사용자 말(명세 §8): 브라우저는 비었고, 지나온 길은 이렇다. */
-export function resumeNotice(steps: DoneStep[], o: { input?: boolean; drove?: boolean } = {}): string {
+export function resumeNotice(steps: DoneStep[], o: { input?: boolean; drove?: boolean; computer?: boolean } = {}): string {
   const url = (s: DoneStep): string | null => {
     const u = s.tool === 'browser_open' ? (s.input as { url?: unknown } | null)?.url : undefined;
     return typeof u === 'string' ? u : null;
   };
   const done = steps.map((s) => (url(s) ? `${s.label} (${url(s)})` : s.label));
   const last = steps.map(url).filter((u) => u !== null).at(-1);
+  const answered = '사용자의 답은 위 도구 결과와 같다.';
+  const same = '같은 허락을 다시 묻지 않는다. 답이 거절이면 그 동작은 하지 않는다.';
+  // 컴퓨터를 쓴 적 없는 작업에는 새로 켜진 컴퓨터도 브라우저도 없다.
+  if (o.computer === false) return ['[재개] 멈췄던 작업을 이어 간다.', `지금까지 한 일: ${done.join(' → ') || '없음'}`, `${answered} 그 답에 맞게 이어 간다. ${same}`].join('\n');
   return [
     '[재개] 컴퓨터가 새로 켜졌다. 브라우저는 빈 상태이고 장바구니·입력 중인 내용 같은 페이지 상태는 사라졌고, 로그인은 다시 해야 할 수 있다. /workspace 의 파일은 그대로 남아 있다.',
     `지금까지 한 일: ${done.join(' → ') || '없음'}`,

@@ -2,7 +2,7 @@ import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Launcher, LauncherListing } from '@pickle/computer';
 import { permissionRequests, tasks } from '@pickle/db';
-import { preemptChannel } from '@pickle/events';
+import { permissionChannel, preemptChannel } from '@pickle/events';
 import { requeueResumes, sweepOrphanComputers } from '../../src/run/recovery.js';
 import { startWorkers, type Workers } from '../../src/workers.js';
 import { LauncherComputer, type ComputerBackend } from '../../src/computer/launcherComputer.js';
@@ -72,6 +72,19 @@ describe('새 일 우선', () => {
     await e.queues.computerQueue.enqueueResume(a.taskId, userId, (await requestOf(a.taskId)).id);
     await a.succeeded(a.cardId);
     expect(log.filter((l) => l === `create:${a.taskId}`)).toHaveLength(2);
+  });
+
+  it('컴퓨터를 쓰지 않는 새 일은 바로 끝나고 보던 화면을 내리지 않는다', async () => {
+    const userId = await newSettingUser(e);
+    const a = await startWaiting(userId);
+    const b = await seedTask(e, userId, []);
+    await e.queues.computerQueue.enqueue(b.taskId, userId);
+    await a.succeeded(b.cardId);
+    expect((await requestOf(a.taskId)).containerReleasedAt).toBeNull();
+    expect(log).not.toContain(`delete:${a.taskId}`);
+    await press(a.taskId);
+    await e.redis.publish(permissionChannel(a.taskId), (await requestOf(a.taskId)).id);
+    await a.succeeded(a.cardId);
   });
 
   it('자기 작업의 신호는 무시한다', async () => {

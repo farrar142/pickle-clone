@@ -13,11 +13,11 @@ import { runPhoneJob } from '@pickle/core/phone/feature.js';
 import { unavailableComputer, type ComputerProvider } from './computer/computer.js';
 import type { PushSender } from '@pickle/core/notify/push.js';
 import { runNoticeJob } from './notify/notice.js';
-import { resumeTask, runTask } from './run/task.js';
+import { resumeTask, runTask, type NoSlot } from './run/task.js';
 import { isResumable, isYielded, type PermissionLimits } from '@pickle/core/task/permission.js';
 import { handleChatJob, type ChatDeps } from '@pickle/core/chat/chat.js';
 import { runSetup, type SetupDeps } from './setup.js';
-import { scheduleSeat, SLOT_QUEUED_LABEL, slotKeeper } from './run/slots.js';
+import { scheduleSeat, SLOT_QUEUED_LABEL, slotKeeper, type SlotWaiting } from './run/slots.js';
 import { followRun, missIfLate, scheduledTaskIds } from '@pickle/core/schedule/taskRun.js';
 import { runWatchJob } from './watch/computerCheck.js';
 import { TAKEOVER_QUEUED_LABEL, type LiveDeps } from './task/takeover.js';
@@ -29,6 +29,7 @@ import { runPeerTurn, sweepPeer } from './peer/engine.js';
 import { syncPeerCards, type PeerNotifyDeps } from './peer/cards.js';
 import { runConnectJob, runAutomationJob, runScheduleJob, sweepFeatures, type Features } from '@pickle/core/base/feature.js';
 import { noopWorkspace, type WorkspaceProvisioner } from './computer/workspace.js';
+import { computerUserLock, taskRunLock, userRunSlots } from './run/userLocks.js';
 
 export interface WorkersOptions {
   db: Db;
@@ -52,6 +53,8 @@ export interface WorkersOptions {
   extractor?: FileExtractor;
   /** 컴퓨터 칸 수(동시에 도는 작업). 명세 §8: 2. 쥔 대기의 상한도 여기서 나온다(`permission.slots` 를 덮는다). */
   computerConcurrency?: number;
+  /** 칸 없이 도는 작업 몫(기본 [SLOTLESS_CONCURRENCY]). 컴퓨터 큐는 칸 수에 이만큼을 더해 함께 돌린다. */
+  slotlessConcurrency?: number;
   /** 작업의 모델 호출·도구 실행 하나가 이 시간 안에 안 끝나면 멈춘 것(ms, 기본 5분). */
   stallMs?: number;
   loginStateSaveMs?: number;
@@ -113,14 +116,13 @@ export interface Workers {
 
 /** 칸을 기다리는 끝. 죽은 작업을 거두는 `STALE_TASK_MS`(10분)와 정리 간격보다 길어야 그 칸이 비는 것을 본다. */
 export const SLOT_WAIT_MS = 15 * 60_000;
+export const SLOTLESS_CONCURRENCY = 4;
+export { computerUserLock };
 /** 읽기 오류로 미룬 job 을 다시 하는 간격의 상한. */
 const READ_RETRY_MAX_MS = 60_000;
 
 /** 같은 사용자의 컴퓨터 일은 하나씩 돈다: 뒤의 일 카드에 적는 까닭. */
 export const BEHIND_QUEUED_LABEL = '앞 일이 끝나면 시작해요';
-
-/** 컴퓨터 작업 하나가 쥐는 사용자 잠금. 정리도 같은 잠금으로 쥔 job 이 없는지 본다. */
-export const computerUserLock = (redis: Redis, prefix: string = DEFAULT_PREFIX): UserLock => new UserLock(redis, { prefix, name: 'computer-lock', ttlMs: 60_000, queue: false });
 
 export function startWorkers(o: WorkersOptions): Workers {
   const prefix = o.prefix ?? DEFAULT_PREFIX;
@@ -171,8 +173,10 @@ export function startWorkers(o: WorkersOptions): Workers {
     { connection: o.redis.duplicate(), prefix, concurrency: o.chatConcurrency ?? 4 },
   );
 
-  // 컴퓨터 칸: 동시 2, 한 사용자는 하나씩(잠금을 못 얻으면 queued 인 채로 잠깐 미룬다). 재시도는 없다.
+  // 컴퓨터 큐: 칸은 동시 2 이고, 칸과 사용자의 컴퓨터는 처음 쓸 때 잡는다. 한 사용자는 `TASKS_PER_USER` 개까지 함께 돈다(못 잡으면 queued 인 채로 잠깐 미룬다). 재시도는 없다.
   const computerLock = computerUserLock(o.redis, prefix);
+  const taskLock = taskRunLock(o.redis, prefix);
+  const takeRunSlot = userRunSlots(o.redis, prefix);
   const router: ModelRouter = o.router ?? {
     model: () => {
       throw new LlmNotConfiguredError('router');
@@ -229,8 +233,6 @@ export function startWorkers(o: WorkersOptions): Workers {
   // 컴퓨터 칸이 다 찼을 때 다시 두드리는 간격(기본 2초).
   const slotRetryMs = Math.min(busyRetryMs * 8, 5_000);
   const slotWaitMs = o.slotWaitMs ?? SLOT_WAIT_MS;
-  /** `slotBusySince`: 칸이 다 차 처음 미룬 때. job 에 남겨 worker 가 다시 떠도 끝이 있다. */
-  type Waiting = ComputerJob & { slotBusySince?: number };
   const readRetries = new Map<string, number>();
   /** 읽지 못해 시작하지 못한 job 을 점점 늦춰 다시 한다. 상태를 옮기지 않았고, 같은 id 로 남아 있어 겹쳐 쌓이지 않는다. */
   const deferRead = async (job: Job<ComputerJob>, token?: string): Promise<never> => {
@@ -239,14 +241,19 @@ export function startWorkers(o: WorkersOptions): Workers {
     await job.moveToDelayed(Date.now() + Math.min(busyRetryMs * 2 ** n, READ_RETRY_MAX_MS), token);
     throw new DelayedError();
   };
-  const computer = new Worker<Waiting>(
+  const computer = new Worker<SlotWaiting>(
     QUEUE_COMPUTER,
-    counted(async (job: Job<Waiting>, token?: string) => {
+    counted(async (job: Job<SlotWaiting>, token?: string) => {
       const { taskId, requestId } = job.data;
       // 지켜보기의 확인: 작업이 아니라 칸 비키기의 셈에 넣지 않고, 기다리지 않는다.
       if (job.data.kind === 'watch') {
         if (!o.features) return;
         const features = o.features;
+        const free = keeper.reserve();
+        if (!free) {
+          await job.moveToDelayed(Date.now() + slotRetryMs, token);
+          throw new DelayedError();
+        }
         return withModelPurpose('automations', () => runWatchJob(features, {
           computer: taskDeps.computer,
           ...(o.loginStates ? { loginStates: o.loginStates } : {}),
@@ -254,7 +261,7 @@ export function startWorkers(o: WorkersOptions): Workers {
           lock: computerLock,
           userBusy: async () => (await queue.getJobs(['waiting', 'delayed'], 0, 49, true)).some((j) => j.data.kind !== 'watch'),
           job: { automationId: taskId, userId: job.data.userId },
-        }));
+        })).finally(free);
       }
       const postpone = async (): Promise<never> => {
         const n = busyCount.get(job.data.taskId) ?? 0;
@@ -262,13 +269,12 @@ export function startWorkers(o: WorkersOptions): Workers {
         await job.moveToDelayed(Date.now() + Math.min(busyRetryMs * 2 ** n, Math.max(busyRetryMs, 5_000)), token);
         throw new DelayedError();
       };
-      let yielded = false;
       // 돌리던 worker 가 죽어 돌아온 job.
       const stalled = job.stalledCounter > 0;
-      const since = job.data.slotBusySince;
+      const { slotBusySince: since, seatWaitSince } = job.data;
       // 예약에서 온 job: 자리 하나를 잡아야 돌고, 칸 대기는 15분이 아니라 「놓침」 기준이다.
       const scheduled = (await scheduledTaskIds(o.db, [taskId])).has(taskId);
-      const slot = { waiting: since !== undefined, giveUp: !scheduled && since !== undefined && Date.now() - since >= slotWaitMs };
+      const flags = { waiting: since !== undefined || seatWaitSince !== undefined, giveUp: !scheduled && since !== undefined && Date.now() - since >= slotWaitMs };
       let release: (() => Promise<void>) | null = null;
       if (scheduled) {
         if (job.data.kind === 'resume') {
@@ -282,49 +288,82 @@ export function startWorkers(o: WorkersOptions): Workers {
           await postpone();
         }
       }
-      const leave = keeper.enter(job.data);
-      let slotBusy = false;
+      const seated = keeper.enter(job.data);
+      const held: { computer: (() => Promise<void>) | null } = { computer: null };
+      // 컴퓨터는 사용자당 하나다: 사용자의 잠금을 먼저 잡고 칸을 잡는다.
+      const take = async (): Promise<'mine' | 'full' | null> => {
+        held.computer ??= await computerLock.tryAcquire(job.data.userId);
+        if (!held.computer) return 'mine';
+        return seated.take() ? null : 'full';
+      };
+      const slot = { ...flags, take };
+      let noSlot: NoSlot | undefined;
       try {
         // 이미 이어 갔거나 끝난 재개는 락을 다투지 않고 끝낸다.
         if (!stalled && job.data.kind === 'resume' && !(await isResumable(o.db, taskId, requestId!))) return;
         // 비킨 작업의 재개는 사용자의 다른 일이 컴퓨터를 놓은 뒤에 잇는다(그 일을 비키게 하지 않는다).
-        yielded = job.data.kind === 'resume' && (await isYielded(o.db, requestId!));
+        const yielded = job.data.kind === 'resume' && (await isYielded(o.db, requestId!));
         if (yielded && (await othersPending(job.data))) await postpone();
-        await computerLock.run(job.data.userId, async () => {
+        let unlockTask: (() => Promise<void>) | null = null;
+        let unlockRun: (() => Promise<void>) | null = null;
+        try {
+          unlockTask = await taskLock.tryAcquire(taskId);
+          unlockRun = unlockTask && (await takeRunSlot(job.data.userId));
+          if (!unlockRun) throw new LockBusy(job.data.userId);
           o.onComputerJob?.(job.data, 'start');
           try {
             busyCount.delete(job.data.taskId);
-            await tellWaiting(job.data, null, BEHIND_QUEUED_LABEL);
+            // 컴퓨터를 기다리는 작업은 적힌 까닭을 그대로 둔다.
+            if (!job.data.mineWaiting) await tellWaiting(job.data, null, BEHIND_QUEUED_LABEL);
             if (stalled) await reclaimStalledTask(taskDeps, taskId);
-            slotBusy = (await withModelPurpose('task', () => (job.data.kind === 'resume' ? resumeTask(taskDeps, taskId, requestId!, slot) : runTask(taskDeps, taskId, slot)))) === 'busy';
+            noSlot = (await withModelPurpose('task', () => (job.data.kind === 'resume' ? resumeTask(taskDeps, taskId, requestId!, slot) : runTask(taskDeps, taskId, slot)))) ?? undefined;
             readRetries.delete(job.data.taskId);
           } finally {
             o.onComputerJob?.(job.data, 'end');
           }
-        });
-        if (slotBusy) {
-          if (since === undefined) await job.updateData({ ...job.data, slotBusySince: Date.now() });
-          if (job.data.kind !== 'resume') await tellWaiting(job.data, SLOT_QUEUED_LABEL).catch((te) => console.error('[worker] 대기 안내 실패', { taskId }, te));
-          await job.moveToDelayed(Date.now() + slotRetryMs, token);
+        } finally {
+          await held.computer?.();
+          await unlockRun?.();
+          await unlockTask?.();
+        }
+        if (noSlot) {
+          // 도중에 내려놓은 작업은 `queued` 다: 재개 job 도 처음 시작하는 job 으로 바꾼다.
+          const [t] = await o.db.select({ status: tasks.status }).from(tasks).where(eq(tasks.id, taskId));
+          const base: SlotWaiting = { ...job.data };
+          if (t?.status === 'queued') {
+            delete base.kind;
+            delete base.requestId;
+          }
+          const mark =
+            noSlot === 'full' ? { seatWaitSince: base.seatWaitSince ?? Date.now() } : noSlot === 'busy' ? { slotBusySince: base.slotBusySince ?? Date.now() } : { mineWaiting: true };
+          // 사용자의 컴퓨터를 기다리는 것은 칸 대기가 아니다: 남의 대기를 비키게 하지 않는다.
+          if (noSlot === 'mine') delete base.seatWaitSince;
+          await job.updateData({ ...base, ...mark });
+          const label = (await behindTakeover(base)) ? TAKEOVER_QUEUED_LABEL : noSlot === 'mine' ? BEHIND_QUEUED_LABEL : SLOT_QUEUED_LABEL;
+          if (base.kind !== 'resume') await tellWaiting(base, label).catch((te) => console.error('[worker] 대기 안내 실패', { taskId }, te));
+          // 사용자의 컴퓨터를 달라고 했다: 쥔 job 이 허락 대기 중이면 비켜 준다. 구독 전에 쏜 신호는 사라지므로 미룰 때마다 다시 알린다.
+          // 예약 job 과 비켰던 작업의 재개는 남의 대기를 내리지 않는다.
+          if (noSlot === 'mine' && !yielded && !scheduled) await o.redis.publish(preemptChannel(job.data.userId), taskId).catch((pe) => console.error('[worker] 비켜 달라는 신호 실패', { taskId }, pe));
+          await job.moveToDelayed(Date.now() + (noSlot === 'mine' ? Math.min(busyRetryMs * 4, slotRetryMs) : slotRetryMs), token);
+          // 칸이 다 차 있으면 쥔 대기가 비켜야 할 수 있다.
+          keeper.check();
           throw new DelayedError();
         }
       } catch (e) {
         if (e instanceof ReadDeferred) await deferRead(job, token);
         if (!(e instanceof LockBusy)) throw e;
-        // 새 일이 먼저다: 락을 쥔 job 이 허락 대기 중이면 비켜 준다. 구독 전에 쏜 신호는 사라지므로 미룰 때마다 다시 알린다.
-        // 예약 job 은 남의 대기를 내리지 않고 뒤로 물러난다.
-        if (!yielded && !scheduled) await o.redis.publish(preemptChannel(job.data.userId), taskId).catch((pe) => console.error('[worker] 비켜 달라는 신호 실패', { taskId }, pe));
+        // 같은 작업을 쥔 job 이 있거나 사용자의 도는 자리가 다 찼다. 컴퓨터를 달라는 것이 아니라 아무도 비키게 하지 않는다.
         if (job.data.kind !== 'resume') {
           await (async () => tellWaiting(job.data, (await behindTakeover(job.data)) ? TAKEOVER_QUEUED_LABEL : BEHIND_QUEUED_LABEL))().catch((te) => console.error('[worker] 대기 안내 실패', { taskId }, te));
         }
         await postpone();
       } finally {
-        leave();
+        seated.leave();
         await release?.();
         if (scheduled && o.features) await followRun(o.features.deps, taskId).catch((e) => console.error('[worker] 예약 실행 맞추기 실패', { taskId }, e));
       }
     }),
-    { connection: o.redis.duplicate(), prefix, concurrency: slots, ...(o.stalledIntervalMs ? { stalledInterval: o.stalledIntervalMs } : {}) },
+    { connection: o.redis.duplicate(), prefix, concurrency: slots + (o.slotlessConcurrency ?? SLOTLESS_CONCURRENCY), ...(o.stalledIntervalMs ? { stalledInterval: o.stalledIntervalMs } : {}) },
   );
 
   // 피클끼리 대화: 동시 2, 한 사용자는 하나씩. 대화의 잠금과 컴퓨터 칸은 쓰지 않는다(명세 05 §9).

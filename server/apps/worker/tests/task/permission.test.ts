@@ -411,7 +411,8 @@ describe('내림과 재개', () => {
     await press(taskId, '주문하기', false);
     await resumeTask(deps(), taskId, request!.id);
     expect(await taskRow(taskId)).toMatchObject({ status: 'succeeded' });
-    expect(computer.opened).toHaveLength(1);
+    // 답을 받고도 컴퓨터를 쓰지 않으면 끝까지 열지 않는다.
+    expect(computer.opened).toHaveLength(0);
   });
 
   it('쥔 대기가 상한이면 내린 채 시작하고, 대기 작업 상한을 넘으면 묻지 못한다', async () => {

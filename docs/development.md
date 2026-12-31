@@ -160,7 +160,7 @@ docker compose --profile computer up -d --build                         # launch
 - `.env` 에 모델 키(`ANTHROPIC_API_KEY` 또는 `AI_*` 페더레이션 값과 `PICKLE_AUTH_ISSUER`)가 있어야 작업이 돈다. 컨테이너 안에서 DB·Redis·MinIO·launcher 주소는 compose 가 `db`·`redis`·`minio`·`launcher` 로 덮어쓴다.
 - launcher 는 8090 을 호스트에 열지 않는다(mock IdP 의 `DEV_IDP_PORT=8090` 과 겹치지 않는다). worker 와는 `launcher` 내부 네트워크로만 이어진다.
 - launcher 는 같은 compose 프로젝트의 `worker` 컨테이너를 작업 네트워크에 연결한다. 프로젝트 이름은 `DEV_PROJECT_NAME`(기본 `pickle-dev`).
-- 동시 실행·메모리·CPU 는 `COMPUTER_MAX_CONCURRENT`·`COMPUTER_MEM_LIMIT`·`COMPUTER_CPUS`.
+- 동시 실행·메모리·CPU 는 `COMPUTER_MAX_CONCURRENT`·`COMPUTER_MEM_LIMIT`·`COMPUTER_CPUS`. 컴퓨터 없이 함께 도는 작업 수는 `TASK_MAX_WITHOUT_COMPUTER`(기본 4).
 - 끝낼 때 `docker compose --profile computer down`. 남은 컴퓨터 컨테이너는 worker 가 1분마다 정리한다.
 
 ## 직접 조작(로컬)

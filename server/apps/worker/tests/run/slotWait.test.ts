@@ -92,6 +92,8 @@ describe('컴퓨터 칸이 다 참', () => {
     const second = await seedTask(e, b);
     const workers = h.start();
     await h.enqueue(first.taskId, a);
+    // 둘을 함께 넣으면 어느 쪽이 칸을 잡을지 정해지지 않는다.
+    await h.until(async () => h.computer.opened.includes(first.taskId));
     await h.enqueue(second.taskId, b);
     await h.untilQueuedLabel(second.taskId, b);
     expect(await row(second.taskId)).toMatchObject({ status: 'queued' });

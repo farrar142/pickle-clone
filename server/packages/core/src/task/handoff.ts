@@ -45,6 +45,8 @@ export interface Handoff {
   appointments?: string[];
   /** 서버 작업이 `use_pc` 로 내 PC 에 옮겨 갈 때까지의 상태. */
   moved?: ResumeState['state'];
+  /** 도중에 줄로 돌아간 작업의 마무리 표시: 이어 간 뒤에도 끝 상태가 같게 한다. 내 PC 로 옮길 때는 싣지 않는다. */
+  marks?: { freeAnswer: boolean; changed: boolean; declined: boolean; gaveUp: boolean; cutOff: boolean; takeoverMissed: boolean };
   /** 번호 찾기 작업(명세 14 §6.2): 카드에 붙일 처음 부탁의 값. */
   phone?: PhoneLookup;
 }
