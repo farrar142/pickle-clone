@@ -24,6 +24,9 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import app.pickleclone.ui.CardsUi
+import app.pickleclone.ui.live.TakeoverCardActions
+import org.junit.Assert.assertEquals
 
 /** 「한 일」과 진행 내역·취소(가짜 서버, 명세 16 §5). */
 @RunWith(RobolectricTestRunner::class)
@@ -98,5 +101,27 @@ class TaskHistoryTest {
         rule.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
         rule.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
         await("이미 끝나서 취소하지 못했어요")
+    }
+
+    @Test
+    fun 컴퓨터가_열린_작업의_내역에서_브라우저를_열어_본다() {
+        server.on("GET", "/v1/history", """{"items":[{"kind":"task","id":"t1","title":"맛집 찾기","status":"running","at":"2026-01-01T03:00:00.000Z"}],"next":null}""")
+        server.on("GET", "/v1/tasks/t1", """{"id":"t1","title":"맛집 찾기","status":"running","createdAt":"2026-01-01T03:00:00.000Z","steps":[],"browserView":true}""")
+        val viewed = mutableListOf<String>()
+        rule.setContent {
+            PickleTheme {
+                CompositionLocalProvider(LocalProactive provides ProactiveUi(server = proactive)) {
+                    ChatHomeScreen("피클", ChatState(), {}, { _, _ -> }, {}, cards = CardsUi(takeover = TakeoverCardActions(canOpen = true, onView = { viewed += it })))
+                }
+            }
+        }
+        rule.onNodeWithText("나의 피클").performClick()
+        await("한 일")
+        rule.onNodeWithText("한 일").performClick()
+        await("맛집 찾기")
+        rule.onNodeWithText("맛집 찾기").performClick()
+        await("브라우저 보기")
+        rule.onNodeWithText("브라우저 보기").performClick()
+        assertEquals(listOf("t1"), viewed)
     }
 }

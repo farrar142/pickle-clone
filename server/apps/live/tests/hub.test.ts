@@ -35,6 +35,18 @@ describe('거르기', () => {
     ]);
   });
 
+  it('보기 전용 세션의 조작은 neko 로 가지 않고 알리지도 않는다', async () => {
+    h = await harness();
+    const page = await h.open('t1', 1, 1, { viewOnly: true });
+    page.send({ t: 'down' });
+    page.send({ t: 'keydown', keysym: 0x61 });
+    // pong 이 오면 앞의 말은 서버가 읽었다.
+    page.ws.ping();
+    await new Promise((resolve) => page.ws.once('pong', resolve));
+    expect(controls(1)).toEqual([]);
+    expect(h.api.activities).toEqual([]);
+  });
+
   it('호스트를 모르거나 http(s) 가 아니면 보내지 않고, 누른 것은 뗀다', async () => {
     h = await harness();
     const page = await h.open('r1', 1, 1);

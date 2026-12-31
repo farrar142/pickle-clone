@@ -21,6 +21,8 @@ data class TaskDetail(
     val reason: String? = null,
     /** 취소해도 이어지는 전화가 있다. */
     val keepsCall: Boolean = false,
+    /** 지금 브라우저 화면을 열어 볼 수 있다. */
+    val browserView: Boolean = false,
 )
 
 /** [kind] 는 `schedule`·`automation`·`peer`. */

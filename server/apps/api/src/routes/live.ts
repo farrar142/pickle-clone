@@ -1,7 +1,7 @@
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { and, eq, gt, isNull, sql } from 'drizzle-orm';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import { permissionRequests, sessions, type TakeoverData } from '@pickle/db';
+import { permissionRequests, sessions, tasks, type TakeoverData } from '@pickle/db';
 import { claimTakeover, closeTakeover, extendTakeover } from '@pickle/events';
 import {
   LIVE_ACTIVITY_PATH,
@@ -11,7 +11,9 @@ import {
   LIVE_TOKEN_TTL_SECONDS,
   TAKEOVER_PREPARE,
   liveConnKey,
+  liveLeaseKey,
   liveTokenKey,
+  liveViewSeqKey,
   liveViewUrl,
   reportEveryMs,
   takeoverChannel,
@@ -39,7 +41,10 @@ const MAX_IDLE_MS = 24 * 3600 * 1000;
 const PROXY_HEADERS = ['x-forwarded-for', 'x-forwarded-host', 'x-real-ip', 'forwarded', 'cf-connecting-ip'];
 
 /** 일회용 토큰의 값. 발급한 로그인 세션이 살아 있어야 교환된다. */
-type IssuedToken = LiveTokenValue & { sessionId: string };
+type IssuedToken = LiveTokenValue & { sessionId: string; viewOnly?: boolean };
+
+/** 일하는 동안 보기의 중계 자격 수명. 컨테이너 최대 나이다. */
+const VIEW_RELAY_SECONDS = 3600;
 
 export function registerLiveRoutes(app: FastifyInstance, ctx: AppContext): void {
   const { db, redis, config, now } = ctx;
@@ -86,6 +91,12 @@ export function registerLiveRoutes(app: FastifyInstance, ctx: AppContext): void 
     return raw ? (JSON.parse(raw) as LiveConnValue) : null;
   };
 
+  const issueToken = async (issued: IssuedToken): Promise<string> => {
+    const token = randomBytes(LIVE_TOKEN_BYTES).toString('base64url');
+    await redis.set(liveTokenKey(sha256Hex(token)), JSON.stringify(issued), 'EX', LIVE_TOKEN_TTL_SECONDS);
+    return liveViewUrl(config.live!.publicUrl, token);
+  };
+
   const userLive = (run: (req: FastifyRequest<{ Params: { id: string } }>, userId: string, reply: FastifyReply) => Promise<unknown>) =>
     (req: FastifyRequest<{ Params: { id: string } }>, reply: FastifyReply) =>
       handle(reply, async () => {
@@ -121,10 +132,45 @@ export function registerLiveRoutes(app: FastifyInstance, ctx: AppContext): void 
       const conn = await connOf(r.id);
       if (!conn || conn.state === 'preparing') return view('preparing');
       if (conn.state === 'error') return view('error', conn.error);
-      const token = randomBytes(LIVE_TOKEN_BYTES).toString('base64url');
-      const issued: IssuedToken = { requestId: r.id, userId, sessionId: req.auth!.sessionId };
-      await redis.set(liveTokenKey(sha256Hex(token)), JSON.stringify(issued), 'EX', LIVE_TOKEN_TTL_SECONDS);
-      return view('ready', null, liveViewUrl(config.live!.publicUrl, token));
+      return view('ready', null, await issueToken({ requestId: r.id, userId, sessionId: req.auth!.sessionId }));
+    }),
+  );
+
+  // 일하는 동안 보기. worker 가 lease 를 잇는 동안(컴퓨터가 열려 있고 넘기는 중이 아님)만 열린다.
+  const myTask = async (userId: string, id: string): Promise<string> => {
+    const [t] = UUID.test(id) ? await db.select({ id: tasks.id }).from(tasks).where(and(eq(tasks.id, id), eq(tasks.userId, userId))).limit(1) : [];
+    if (!t) throw new ApiError(404, 'task_not_found', '작업을 찾을 수 없어요.');
+    return t.id;
+  };
+  const viewable = async (taskId: string): Promise<boolean> => (await redis.exists(liveLeaseKey(taskId))) === 1;
+
+  app.post<{ Params: { id: string } }>(
+    '/v1/tasks/:id/live-view/prepare',
+    { preHandler: auth },
+    userLive(async (req, userId, reply) => {
+      limit(prepares, userId);
+      const taskId = await myTask(userId, req.params.id);
+      if (await viewable(taskId)) {
+        if ((await connOf(taskId))?.state === 'error') await redis.del(liveConnKey(taskId));
+        await redis.publish(takeoverChannel(taskId), TAKEOVER_PREPARE);
+      }
+      return reply.status(202).send({});
+    }),
+  );
+
+  app.get<{ Params: { id: string } }>(
+    '/v1/tasks/:id/live-view',
+    { preHandler: auth },
+    userLive(async (req, userId, reply) => {
+      limit(views, userId);
+      const taskId = await myTask(userId, req.params.id);
+      void reply.header('cache-control', 'no-store');
+      const view = (status: LiveViewStatus, error: string | null = null, url: string | null = null): LiveViewResponse => ({ status, error, url });
+      if (!(await viewable(taskId))) return view('not_pending');
+      const conn = await connOf(taskId);
+      if (!conn || conn.state === 'preparing') return view('preparing');
+      if (conn.state === 'error') return view('error', conn.error);
+      return view('ready', null, await issueToken({ requestId: taskId, userId, sessionId: req.auth!.sessionId, viewOnly: true }));
     }),
   );
 
@@ -162,7 +208,7 @@ export function registerLiveRoutes(app: FastifyInstance, ctx: AppContext): void 
     if (typeof token !== 'string' || token.length === 0 || token.length > 200) throw invalid();
     const raw = await redis.getdel(liveTokenKey(sha256Hex(token)));
     if (!raw) return null;
-    const { requestId, userId, sessionId } = JSON.parse(raw) as IssuedToken;
+    const { requestId, userId, sessionId, viewOnly } = JSON.parse(raw) as IssuedToken;
     const [alive] = await db
       .select({ id: sessions.id })
       .from(sessions)
@@ -171,9 +217,22 @@ export function registerLiveRoutes(app: FastifyInstance, ctx: AppContext): void 
     if (!alive) return null;
     const conn = await connOf(requestId);
     if (conn?.state !== 'ready') return null;
+    const driveSeconds = config.live!.driveSeconds;
+    if (viewOnly) {
+      const seq = await redis.multi().incr(liveViewSeqKey(requestId)).expire(liveViewSeqKey(requestId), VIEW_RELAY_SECONDS).exec();
+      return {
+        requestId,
+        session: Number(seq![0]![1]),
+        connection: conn.connection,
+        ice: await ctx.relay!.issue({ userId, requestId, expiresAt: new Date(now() + VIEW_RELAY_SECONDS * 1000) }),
+        remainingMs: VIEW_RELAY_SECONDS * 1000,
+        capped: true,
+        reportEveryMs: reportEveryMs(driveSeconds),
+        viewOnly: true,
+      };
+    }
     const [row] = await db.select({ takeover: permissionRequests.takeover }).from(permissionRequests).where(eq(permissionRequests.id, requestId));
     if (!row) return null;
-    const driveSeconds = config.live!.driveSeconds;
     const ice = await ctx.relay!.issue({ userId, requestId, expiresAt: new Date((row.takeover as TakeoverData).capAt) });
     const claim = await claimTakeover(db, redis, { userId, requestId, driveSeconds });
     if (!claim) return null;
