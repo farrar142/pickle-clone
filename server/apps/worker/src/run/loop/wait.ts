@@ -22,9 +22,9 @@ import { redactDeep } from '../../base/redact.js';
 import { shopOf, withSiteRow } from '../../base/siteRow.js';
 import { INTERRUPTED_CALL_TEXT } from '@pickle/core/base/texts.js';
 import { transitionTask } from '@pickle/core/task/taskState.js';
-import { awaitTakeover, CLOSING_MS, endTakeover, forgetLive, openTakeover, type LiveDeps, type OpenedTakeover, type TakeoverTarget } from '../../task/takeover.js';
+import { awaitTakeover, CLOSING_MS, endTakeover, forgetLive, holdingRoom, openTakeover, takeoverCap, type LiveDeps, type OpenedTakeover, type TakeoverTarget } from '../../task/takeover.js';
 import { viewOf } from '../../task/liveView.js';
-import { isUserCall } from '../../task/userTakeover.js';
+import { isUserCall, userRoom } from '../../task/userTakeover.js';
 import { liveAskKey } from '@pickle/protocol';
 import type { ComputerSession } from '../../computer/computer.js';
 import type { Pause } from './pause.js';
@@ -367,6 +367,8 @@ async function takeOver(d: Desk, s: State, live: LiveDeps, call: AgentCall, othe
   const current = d.session;
   const target = current?.takeover;
   if (!current || !target || (current.alive && !(await current.alive()))) return no(TAKEOVER_REFUSED_TEXT, 'no_computer');
+  // 못 넘기는 때에는 화면을 건드리지 않는다(카드 칸·영상·화면 사진).
+  if (!takeoverCap(live, target, now()) || !target.screen.frontHost() || !(await holdingRoom(d.db, limits, now()))) return no(TAKEOVER_REFUSED_TEXT, 'takeover_not_opened');
   // 조작 뒤의 화면은 사진으로 보내지 않는다. 표시는 대기에 앞서 이어 갈 이력에 남긴다.
   current.vault?.blockScreenshot();
   const reason = byUser ? '' : await d.redact(parsed.value.reason);
@@ -374,7 +376,12 @@ async function takeOver(d: Desk, s: State, live: LiveDeps, call: AgentCall, othe
     kind: 'takeover',
     callId: call.id,
     others,
-    refused: async (error) => refused(error),
+    refused: async (error) => {
+      const next = refused(error);
+      // 여는 사이에 자리를 뺏긴 것은 기다리면 풀린다: 마무리도 다시 미룬다.
+      if (byUser && (await userRoom(d)) === 'busy') d.askRefused = false;
+      return next;
+    },
     open: async (io) => {
       const askedAt = now();
       const view = viewOf(current);

@@ -110,7 +110,11 @@ export async function think(d: Desk, s: State): Promise<Step> {
   s.truncated = step.truncated;
   if (step.calls.length === 0) {
     // 답을 만드는 사이에 넘겨받겠다고 했으면 그 답은 버리고 넘긴다. 다녀와서 다시 답한다.
-    if (!d.askRefused && (await waitForRoom(d))) {
+    const waitFrom = d.now().getTime();
+    const room = !d.askRefused && (await waitForRoom(d));
+    // 기다린 시간은 경과 시간에서 뺀다(예약 작업의 시간 한도).
+    s.startedAt = new Date(s.startedAt.getTime() + (d.now().getTime() - waitFrom));
+    if (room) {
       // 버리는 답은 이력에서도 뺀다: 못 넘기고 다시 부를 때 답으로 끝난 이력이 남지 않는다.
       s.messages.length = before;
       s.noResult = hadNoResult;

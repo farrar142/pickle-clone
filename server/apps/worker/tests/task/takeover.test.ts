@@ -340,6 +340,14 @@ describe('직접 조작', () => {
     const done = runTask(deps({ permission: { maxHolding: 100, slots: 101, pollMs: 20 } }), taskId);
     await first.promise;
     expect(computer.screen.started).toBe(started);
+    // 모델이 부른 넘기기도 자리가 없으면 화면을 건드리지 않고 거절한다.
+    const third = await seeded();
+    const waiting = handler;
+    let calls = 0;
+    handler = () => (++calls === 1 ? toolReply([takeover()]) : textReply('끝'));
+    await runTask(deps(), third.taskId);
+    expect(computer.screen.started).toBe(started);
+    handler = waiting;
     await answer(theirs.id, 'done');
     await blocker;
     await answer((await openRequest(taskId)).id, 'done');
