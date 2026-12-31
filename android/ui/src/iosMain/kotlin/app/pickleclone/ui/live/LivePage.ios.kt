@@ -55,6 +55,7 @@ internal actual fun rememberLivePage(key: Any, allowed: (String) -> Boolean): Li
  * 토큰이 한 번이라 주소가 바뀔 때마다 새 WKWebView 를 만든다. WebRTC 는 페이지가 돌린다.
  */
 private class IosLivePage(private val allowed: (String) -> Boolean) : LivePage {
+    override val iphone = true
     private var web: WKWebView? = null
     private var delegate: LiveDelegate? = null
     private var generation = 0

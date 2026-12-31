@@ -47,6 +47,7 @@ import app.pickleclone.ui.localOf
 import app.pickleclone.ui.monthDayTime
 import app.pickleclone.ui.proactive.LocalProactive
 import app.pickleclone.ui.resources.Res
+import app.pickleclone.ui.resources.takeover_view
 import app.pickleclone.ui.resources.task_cancel
 import app.pickleclone.ui.resources.task_cancel_confirm
 import app.pickleclone.ui.resources.task_cancel_failed
@@ -104,6 +105,7 @@ internal fun TaskDetailScreen(
     onBack: () -> Unit,
     onResult: (cardId: String) -> Unit,
     onOpenFile: (artifactId: String, name: String) -> Unit,
+    onViewBrowser: ((taskId: String) -> Unit)? = null,
 ) {
     val server = LocalProactive.current.server ?: return
     val scope = rememberCoroutineScope()
@@ -196,6 +198,9 @@ internal fun TaskDetailScreen(
             }
             if (cancelFailed) ErrorBox(refused ?: stringResource(Res.string.task_cancel_failed), side)
             task.reason?.let { ErrorBox(it, side) }
+            if (task.browserView && onViewBrowser != null) {
+                PickleButton(stringResource(Res.string.takeover_view), { onViewBrowser(task.id) }, side.fillMaxWidth(), ButtonKind.Outline)
+            }
             task.steps.forEach { step ->
                 Column(side.fillMaxWidth()) {
                     Text(step.label, style = MaterialTheme.typography.bodyLarge)

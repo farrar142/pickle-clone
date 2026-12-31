@@ -91,16 +91,26 @@ class LiveGesturesTest {
     }
 
     @Test
-    fun 두_손가락_끌기는_직접이면_화면_옮기기_트랙패드면_스크롤() {
-        for ((mode, expected) in listOf(PointerMode.Direct to LiveCall.pan(0f, 30f), PointerMode.Trackpad to LiveCall.scroll(50f, 30f, 0f, 30f))) {
+    fun 두_손가락_쓸기는_두_모드_모두_스크롤() {
+        for (mode in PointerMode.entries) {
             val g = gestures(mode)
             g.down(1, Point(0f, 0f))
             g.down(2, Point(100f, 0f))
-            assertEquals(listOf(expected), g.two(Point(0f, 30f), Point(100f, 30f)))
+            assertEquals(listOf(LiveCall.swipe(50f, 30f, 0f, 30f)), g.two(Point(0f, 30f), Point(100f, 30f)))
             assertEquals(emptyList<LiveCall>(), g.up(2))
             assertEquals(emptyList<LiveCall>(), g.move(0f, 90f))
             assertEquals(emptyList<LiveCall>(), g.up(1))
         }
+    }
+
+    @Test
+    fun 두_손가락_누르기는_가운데_자리의_오른쪽_누르기_한_번() {
+        val g = gestures()
+        g.down(1, Point(10f, 20f))
+        g.down(2, Point(50f, 20f))
+        assertEquals(emptyList<LiveCall>(), g.two(Point(12f, 21f), Point(51f, 20f)))
+        assertEquals(listOf(LiveCall.rightTap(30f, 20f)), g.up(1))
+        assertEquals(emptyList<LiveCall>(), g.up(2))
     }
 
     @Test

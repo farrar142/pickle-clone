@@ -442,7 +442,7 @@ class Vault(
 
     fun isExpired(expiry: String): Boolean = cardExpired(expiry, thisMonth())
 
-    /** 「결제 수단」 카드([requestId])와 「카드 추가」. 번호·CVC 만 암호문에 넣고 끝 네 자리·유효기간·명의자는 서버가 평문으로 갖는다. */
+    /** 「결제 수단」 카드([requestId])와 「카드 추가」. 번호·CVC 만 암호문에 넣고 끝 네 자리·유효기간·명의자·우편번호는 서버가 평문으로 갖는다. */
     suspend fun saveCard(requestId: String?, card: CardInput): VaultError? {
         val number = card.number.filterNot { it == ' ' || it == '-' }
         val expiry = cardExpiry(card.expiry)
@@ -456,7 +456,7 @@ class Vault(
             } finally {
                 plaintext.fill(0)
             }
-            save(requestId, SaveItemRequest(kind = "card", record = record, card = CardPublic(number.takeLast(4), expiry, holder)))
+            save(requestId, SaveItemRequest(kind = "card", record = record, card = CardPublic(number.takeLast(4), expiry, holder, card.zip.trim().ifEmpty { null })))
         }
     }
 
@@ -552,6 +552,15 @@ class Vault(
         if (chain.isEmpty() || !chain.all(VaultValues::isHost)) return VaultError.Failed
         return withReadyKeys { keys, userId, _ ->
             val bind = Bind.cardSite(keys, userId, recordId, chain)
+            answer { api.completeCardSite(it, requestId, bind) }
+        }
+    }
+
+    /** 저장한 로그인을 같은 서비스의 다른 사이트에 「이곳에 넣기」(21 §9). */
+    suspend fun confirmItemSite(requestId: String, recordId: String, chain: List<String>): VaultError? {
+        if (chain.isEmpty() || !chain.all(VaultValues::isHost)) return VaultError.Failed
+        return withReadyKeys { keys, userId, _ ->
+            val bind = Bind.itemSite(keys, userId, recordId, chain)
             answer { api.completeCardSite(it, requestId, bind) }
         }
     }

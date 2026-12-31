@@ -20,6 +20,8 @@ export interface TaskDetail {
   reason: string | null;
   /** 취소해도 남는 것: 이 작업이 올린 전화. */
   keepsCall: boolean;
+  /** 지금 브라우저 화면을 열어 볼 수 있다(`GET /v1/tasks/{id}/live-view`). */
+  browserView: boolean;
 }
 
 export type HistoryItem =

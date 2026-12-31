@@ -36,6 +36,8 @@ import app.pickleclone.ui.resources.vault_card_holder_wrong
 import app.pickleclone.ui.resources.vault_card_number
 import app.pickleclone.ui.resources.vault_card_number_missing
 import app.pickleclone.ui.resources.vault_card_number_wrong
+import app.pickleclone.ui.resources.vault_card_zip_optional
+import app.pickleclone.ui.resources.vault_card_zip_wrong
 import app.pickleclone.vault.CardField
 import app.pickleclone.vault.CardInput
 import app.pickleclone.vault.CardProblem
@@ -49,6 +51,7 @@ internal class CardFieldsState {
     var expiry by mutableStateOf("")
     var cvc by mutableStateOf("")
     var holder by mutableStateOf("")
+    var zip by mutableStateOf("")
 
     /** 「저장」을 한 번 누른 뒤에는 칸의 문제를 보인다. */
     var checked by mutableStateOf(false)
@@ -62,13 +65,14 @@ internal class CardFieldsState {
         return result
     }
 
-    fun input() = CardInput(number, expiry, cvc, holder)
+    fun input() = CardInput(number, expiry, cvc, holder, zip)
 
     fun clear() {
         number = ""
         expiry = ""
         cvc = ""
         holder = ""
+        zip = ""
         checked = false
     }
 }
@@ -84,6 +88,7 @@ internal fun CardFields(state: CardFieldsState, vault: Vault, enabled: Boolean) 
     SecureField(state.expiry, { state.expiry = it }, stringResource(Res.string.vault_card_expiry), keyboardType = KeyboardType.Number, shownAs = CARD_EXPIRY_GROUPS, enabled = enabled, error = error(CardField.EXPIRY))
     SecureField(state.cvc, { state.cvc = it }, stringResource(Res.string.vault_card_cvc), secret = true, keyboardType = KeyboardType.NumberPassword, enabled = enabled, error = error(CardField.CVC))
     SecureField(state.holder, { state.holder = it }, stringResource(Res.string.vault_card_holder), enabled = enabled, error = error(CardField.HOLDER))
+    SecureField(state.zip, { state.zip = it }, stringResource(Res.string.vault_card_zip_optional), enabled = enabled, error = error(CardField.ZIP))
 }
 
 private fun message(field: CardField, problem: CardProblem): StringResource = when (field) {
@@ -95,6 +100,7 @@ private fun message(field: CardField, problem: CardProblem): StringResource = wh
     }
     CardField.CVC -> if (problem == CardProblem.MISSING) Res.string.vault_card_cvc_missing else Res.string.vault_card_cvc_wrong
     CardField.HOLDER -> if (problem == CardProblem.MISSING) Res.string.vault_card_holder_missing else Res.string.vault_card_holder_wrong
+    CardField.ZIP -> Res.string.vault_card_zip_wrong
 }
 
 @Composable

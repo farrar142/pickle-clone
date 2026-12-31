@@ -1,7 +1,7 @@
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { connections, contacts, facts, memories, memorySources, messages, neverItems, peerMessages, peerQuestions, pickles, users } from '@pickle/db';
-import { answerQuestion, beginTurn, commitTurn, openErrand, type PeerDeps } from '@pickle/events';
+import { addBuiltinNever, answerQuestion, beginTurn, commitTurn, openErrand, type PeerDeps } from '@pickle/events';
 import { BLOCKED_QUESTION, createSpeaker, WITHHELD_NOTICE } from '@pickle/core/peer/speaker.js';
 import { scriptedRouter, textReply, toolReply, type Prompt } from '../computerHelpers.js';
 import { createEnv, type Env } from '../helpers.js';
@@ -135,6 +135,16 @@ describe('말하는 쪽', () => {
     expect(await speaker(() => textReply('안녕')).speaker.speak(t, now)).toEqual({ kind: 'failed' });
     expect(await speaker(() => new Error('down')).speaker.speak(t, now)).toEqual({ kind: 'failed' });
     expect(await speaker(() => reply('되세요?'), () => '검사 결과 아님').speaker.speak(t, now)).toEqual({ kind: 'failed' });
+  });
+
+  it('기본 줄은 말하는 사람의 화면 언어로 나가는 검사에 들어간다', async () => {
+    const { a, id } = await errand();
+    await e.t.db.update(users).set({ locale: 'en' }).where(eq(users.id, a));
+    await addBuiltinNever(e.t.db, a);
+    let checked = '';
+    const s = speaker(() => reply('되세요?'), (prompt) => ((checked = prompt), JSON.stringify({ blocked: 'none' })));
+    await turn(id, s);
+    expect(checked).toContain('Values that must never be shared, such as card numbers, passwords and verification codes');
   });
 
   it('목록에 걸린 주인의 답은 넣지 않고 한 번 알린다', async () => {

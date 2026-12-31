@@ -19,8 +19,8 @@ import {
   type AgentCall,
   type PromptPeer,
 } from '@pickle/agent';
-import { contactGroupMembers, contactGroups, contacts, facts, neverItems, peerErrands, peerProposals, peerQuestions, tasks, users, type Db } from '@pickle/db';
-import { bumpShareVersion, cancelErrand, contactNames, identityKey, openErrand, postMessageTx, publishEnvelope, type OpenRefusal, type PeerDeps } from '@pickle/events';
+import { contactGroupMembers, contactGroups, contacts, facts, peerErrands, peerProposals, peerQuestions, tasks, users, type Db } from '@pickle/db';
+import { bumpShareVersion, cancelErrand, contactNames, identityKey, openErrand, neverTexts, postMessageTx, publishEnvelope, type OpenRefusal, type PeerDeps } from '@pickle/events';
 import { categoryMinLevel, FACT_TEXT_MAX, isSecretFact } from '@pickle/protocol';
 import { peerNames } from '../base/appointments.js';
 import { loadPeople, NOT_CALLED_TEXT, pickRecipient, whichPersonText } from '../base/recipients.js';
@@ -125,7 +125,7 @@ async function allow(c: PeerToolContext, call: AgentCall): Promise<PeerResult> {
   const quote = typeof input.quote === 'string' ? input.quote.trim() : '';
   if (!id || !quote) return fail('id 는 시스템 프롬프트의 용건·작업 id, quote 는 사용자의 말에서 옮긴 글이다. 고쳐서 다시 부른다.');
   if (!c.said.includes(quote)) return fail(QUOTE_MISMATCH_TEXT);
-  const never = (await c.db.select({ text: neverItems.text }).from(neverItems).where(eq(neverItems.userId, c.userId))).map((r) => r.text);
+  const never = await neverTexts(c.db, c.userId);
   if (hitsNever(quote, never)) return fail('말하지 않는 것에 있는 내용이라 적지 않았다. 그 부분은 말하지 않고 진행한다고 사용자에게 알린다.');
   const added = (column: AnyColumn) => sql`concat_ws(E'\\n', ${column}, ${quote}::text)`;
   const errands = await c.db

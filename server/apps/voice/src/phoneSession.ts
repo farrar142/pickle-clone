@@ -3,8 +3,8 @@
 import { randomUUID } from 'node:crypto';
 import { and, asc, eq, inArray } from 'drizzle-orm';
 import { ASK_OWNER, buildPhoneContext, END_CALL, hitsNever, logErrorKind, phoneTalkToolSet, pickRouter, streamAgentStep } from '@pickle/agent';
-import { contacts, facts, neverItems, phoneCalls, phoneLines, phoneQuestions, pickles, users } from '@pickle/db';
-import { expirePhoneQuestions, activateCall, closeCall, insertPhoneQuestionCard, phoneScriptKey, publishEnvelope, publishEvent, type OutboundGuard, type Subscriber } from '@pickle/events';
+import { contacts, facts, phoneCalls, phoneLines, phoneQuestions, pickles, users } from '@pickle/db';
+import { expirePhoneQuestions, activateCall, closeCall, insertPhoneQuestionCard, phoneScriptKey, publishEnvelope, publishEvent, neverTexts, type OutboundGuard, type Subscriber } from '@pickle/events';
 import {
   asksForSecret,
   CALL_LIMITS,
@@ -102,15 +102,14 @@ export async function runPhoneSession(deps: PhoneSessionDeps, call: { userId: st
   const terms = phone.terms as PhoneTerms;
   const disclose = phone.disclose as string[];
 
-  const [[owner], [pickle], [contact], neverRows, known, spoken] = await Promise.all([
+  const [[owner], [pickle], [contact], never, known, spoken] = await Promise.all([
     db.select({ name: users.name }).from(users).where(eq(users.id, userId)),
     db.select({ name: pickles.name }).from(pickles).where(eq(pickles.userId, userId)),
     phone.contactId ? db.select({ level: contacts.level, note: contacts.note }).from(contacts).where(and(eq(contacts.id, phone.contactId), eq(contacts.userId, userId))) : Promise.resolve([]),
-    db.select({ text: neverItems.text }).from(neverItems).where(eq(neverItems.userId, userId)).orderBy(asc(neverItems.createdAt)),
+    neverTexts(db, userId),
     db.select({ text: facts.text, minLevel: facts.minLevel }).from(facts).where(eq(facts.userId, userId)).orderBy(asc(facts.createdAt)),
     db.select({ seq: phoneLines.seq, speaker: phoneLines.speaker, text: phoneLines.text }).from(phoneLines).where(eq(phoneLines.phoneCallId, phoneCallId)).orderBy(asc(phoneLines.seq)),
   ]);
-  const never = neverRows.map((r) => r.text);
   const level = (contact?.level ?? 'stranger') as ContactLevel;
   const ownerName = owner?.name || '주인';
   const termsText = [terms.date, terms.time, terms.people && `${terms.people}명`, terms.name && `${terms.name} 이름으로`].filter(Boolean).join(' · ');

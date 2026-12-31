@@ -18,6 +18,9 @@ internal interface LivePage {
 
     fun hideKeyboard()
 
+    /** 붙여넣기 단추의 이름이 갈린다. */
+    val iphone: Boolean get() = false
+
     fun clipboardText(): String
 
     fun release()

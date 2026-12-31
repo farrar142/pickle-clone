@@ -182,6 +182,7 @@ class PushNotifier(
         "card" -> context.getString(R.string.push_input_card)
         "access" -> context.getString(R.string.push_input_access)
         "card_site" -> context.getString(R.string.push_input_card_site)
+        "item_site" -> context.getString(R.string.push_input_item_site)
         else -> state.text("label") ?: context.getString(R.string.push_input_secret)
     }
 
