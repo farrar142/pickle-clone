@@ -169,7 +169,8 @@ export function registerActionRoutes(app: FastifyInstance, ctx: AppContext): voi
       /** 단추로 실행하는 일정·메일 카드. */
       const runs = mail || a.kind === 'calendar_add' || a.kind === 'calendar_change' || a.kind === 'calendar_delete';
       if (approve && !runs) throw notFound();
-      const exclude = mail && approve ? excluded(req.body, a.payload) : undefined;
+      // 보내지 않으면 뺀 줄이 없는 것이다. 실패한 카드를 다시 누를 때 앞의 뺀 줄이 남지 않는다.
+      const exclude = mail && approve ? (excluded(req.body, a.payload) ?? []) : undefined;
       // 휴대폰 캘린더에 쓰는 카드는 그 휴대폰에서만 누른다. 거두는 것은 어디서나 한다.
       const target = (a.payload as { device?: { deviceId?: string } }).device?.deviceId;
       if (approve && target) {
