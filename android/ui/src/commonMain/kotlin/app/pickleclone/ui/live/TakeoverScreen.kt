@@ -103,6 +103,8 @@ import app.pickleclone.ui.resources.takeover_help_hold_value
 import app.pickleclone.ui.resources.takeover_help_trackpad_value
 import app.pickleclone.ui.resources.takeover_paste_iphone
 import app.pickleclone.ui.resources.takeover_stalled
+import app.pickleclone.ui.resources.takeover_take
+import app.pickleclone.ui.resources.takeover_waiting
 import app.pickleclone.ui.resources.takeover_keyboard
 import app.pickleclone.ui.resources.takeover_more
 import app.pickleclone.ui.resources.takeover_not_pending
@@ -150,6 +152,7 @@ fun TakeoverHost(takeovers: Takeovers, now: () -> Long = { elapsedMillis() }) {
             now,
             onBack = takeovers::hide,
             onAnswer = { done -> takeovers.answer(current.requestId, done) },
+            onTake = takeovers::take,
         )
     }
 }
@@ -163,6 +166,7 @@ internal fun TakeoverScreen(
     now: () -> Long,
     onBack: () -> Unit,
     onAnswer: (done: Boolean) -> Unit,
+    onTake: () -> Unit,
 ) {
     SecureScreen()
     ClearFocusOnShow()
@@ -215,7 +219,7 @@ internal fun TakeoverScreen(
             }
             BarButton(Res.string.takeover_help, false, cell) { help = true }
         }
-        Header(open, state, answer, now, onBack, onAnswer) {
+        Header(open, state, answer, now, onBack, onAnswer, onTake) {
             if (wide && live && !open.viewOnly) bar(Modifier.padding(horizontal = PickleTheme.spacing.xs))
         }
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -228,7 +232,16 @@ internal fun TakeoverScreen(
                 }
                 GestureSurface(mode, holder::call)
             }
-            PhaseMessage(state.phase, open.viewOnly, state.stalledSinceMs, now, open.engine::retry, onBack)
+            PhaseMessage(state.phase, open.viewOnly, open.asked, state.stalledSinceMs, now, open.engine::retry, onBack)
+        }
+        // 끝난 화면에서는 가운데 안내가 같은 말을 한다.
+        if (open.asked && state.phase != LivePhase.NotPending && state.phase != LivePhase.BrowserGone) {
+            Text(
+                stringResource(Res.string.takeover_waiting),
+                Modifier.fillMaxWidth().padding(PickleTheme.spacing.sm),
+                style = MaterialTheme.typography.bodyMedium,
+                textAlign = TextAlign.Center,
+            )
         }
         if (live && !wide && !open.viewOnly) {
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -260,7 +273,7 @@ private fun Help(onDismiss: () -> Unit) {
 
 /** 「다 했어요」와 남은 시간은 화면이 열려 있을 때만, 「그만두기」 메뉴는 끝난 화면에 없다. */
 @Composable
-private fun Header(open: OpenTakeover, state: LiveViewState, answer: TakeoverAnswer?, now: () -> Long, onBack: () -> Unit, onAnswer: (Boolean) -> Unit, tools: @Composable () -> Unit) {
+private fun Header(open: OpenTakeover, state: LiveViewState, answer: TakeoverAnswer?, now: () -> Long, onBack: () -> Unit, onAnswer: (Boolean) -> Unit, onTake: () -> Unit, tools: @Composable () -> Unit) {
     val answerable = answer == null || answer.failed
     val live = state.phase == LivePhase.Live
     val over = state.phase == LivePhase.NotPending || state.phase == LivePhase.BrowserGone || state.phase == LivePhase.Replaced
@@ -287,7 +300,10 @@ private fun Header(open: OpenTakeover, state: LiveViewState, answer: TakeoverAns
             }
         }
         tools()
-        if (open.viewOnly) return@Row
+        if (open.viewOnly) {
+            if (!over) PickleButton(stringResource(Res.string.takeover_take), onTake, enabled = !open.asked)
+            return@Row
+        }
         if (live) PickleButton(stringResource(Res.string.takeover_done), { onAnswer(true) }, enabled = answerable)
         if (!over) {
             var menu by remember { mutableStateOf(false) }
@@ -368,13 +384,17 @@ private fun TimeLeft(seconds: Long, capped: Boolean) {
 
 /** 화면이 없는 동안의 상태. 끝난 화면에는 「닫기」, 열지 못했으면 「다시 시도」. */
 @Composable
-private fun PhaseMessage(phase: LivePhase, viewOnly: Boolean, stalledSinceMs: Long?, now: () -> Long, onRetry: () -> Unit, onClose: () -> Unit) {
+private fun PhaseMessage(phase: LivePhase, viewOnly: Boolean, asked: Boolean, stalledSinceMs: Long?, now: () -> Long, onRetry: () -> Unit, onClose: () -> Unit) {
     val message = when (phase) {
         LivePhase.Opening -> Res.string.takeover_opening
         LivePhase.Connecting -> Res.string.takeover_connecting
         LivePhase.Live -> return
-        LivePhase.NotPending -> if (viewOnly) Res.string.takeover_view_none else Res.string.takeover_not_pending
-        LivePhase.BrowserGone -> Res.string.takeover_browser_gone
+        LivePhase.NotPending -> when {
+            asked -> Res.string.takeover_waiting
+            viewOnly -> Res.string.takeover_view_none
+            else -> Res.string.takeover_not_pending
+        }
+        LivePhase.BrowserGone -> if (asked) Res.string.takeover_waiting else Res.string.takeover_browser_gone
         LivePhase.Replaced -> Res.string.takeover_replaced
         LivePhase.Failed -> Res.string.takeover_failed
     }

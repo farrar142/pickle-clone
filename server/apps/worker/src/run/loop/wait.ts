@@ -5,7 +5,7 @@
 import { eq } from 'drizzle-orm';
 import { BrowserToolError } from '@pickle/computer';
 import { permissionRequests, pickles, type Db } from '@pickle/db';
-import { cardContacts, ASK_PERMISSION, CHOOSE_LOGIN_METHOD, COMPUTER_CLOSED_TEXT, INPUT_ALONE_TEXT, logFailure, permissionTaskLimitText, permissionWaitingLimitText, parsePermissionInput, parseRequestCodeInput, parseRequestSecretInput, parseTakeoverInput, PERMISSION_ALONE_TEXT, permissionResultText, strictAutonomy, TAKEOVER_ALONE_TEXT, TAKEOVER_CHANGED_TEXT, TAKEOVER_DISMISSED_TEXT, TAKEOVER_DONE_CLOSING_TEXT, TAKEOVER_DONE_TEXT, TAKEOVER_REFUSED_TEXT, TAKEOVER_TIMEOUT_TEXT, toolResultMessage, TRUNCATED_CALL_TEXT, type AgentCall } from '@pickle/agent';
+import { cardContacts, ASK_PERMISSION, CHOOSE_LOGIN_METHOD, COMPUTER_CLOSED_TEXT, INPUT_ALONE_TEXT, logFailure, permissionTaskLimitText, permissionWaitingLimitText, parsePermissionInput, parseRequestCodeInput, parseRequestSecretInput, parseTakeoverInput, PERMISSION_ALONE_TEXT, permissionResultText, strictAutonomy, TAKEOVER_ALONE_TEXT, TAKEOVER_CHANGED_TEXT, TAKEOVER_DISMISSED_TEXT, TAKEOVER_DONE_CLOSING_TEXT, TAKEOVER_DONE_TEXT, TAKEOVER_REFUSED_TEXT, TAKEOVER_TIMEOUT_TEXT, toolResultMessage, TRUNCATED_CALL_TEXT, USER_TAKEOVER_DISMISSED_TEXT, USER_TAKEOVER_DONE_TEXT, type AgentCall } from '@pickle/agent';
 import { closeTakeover, createPermissionCardTx, declinesOption, publishStatus } from '@pickle/events';
 import type { ToolConfirm } from '@pickle/core/base/feature.js';
 import { mcpPinOf } from '@pickle/core/mcp/cards.js';
@@ -22,8 +22,10 @@ import { redactDeep } from '../../base/redact.js';
 import { shopOf, withSiteRow } from '../../base/siteRow.js';
 import { INTERRUPTED_CALL_TEXT } from '@pickle/core/base/texts.js';
 import { transitionTask } from '@pickle/core/task/taskState.js';
-import { awaitTakeover, CLOSING_MS, endTakeover, forgetLive, openTakeover, type LiveDeps, type OpenedTakeover, type TakeoverTarget } from '../../task/takeover.js';
+import { awaitTakeover, CLOSING_MS, endTakeover, forgetLive, holdingRoom, openTakeover, takeoverCap, type LiveDeps, type OpenedTakeover, type TakeoverTarget } from '../../task/takeover.js';
 import { viewOf } from '../../task/liveView.js';
+import { isUserCall, userRoom } from '../../task/userTakeover.js';
+import { liveAskKey } from '@pickle/protocol';
 import type { ComputerSession } from '../../computer/computer.js';
 import type { Pause } from './pause.js';
 import { TakeoverLostError } from './base.js';
@@ -322,8 +324,13 @@ export async function ask(d: Desk, s: State): Promise<Step> {
 
 /** 넘기기 단계: 직접 조작 호출이 있으면 같은 응답의 다른 호출은 실행하지 않는다. */
 export async function takeover(d: Desk, s: State): Promise<Step> {
-  checkStepLimit(d, s);
   const handOver = handOverOf(d, s.pending)!;
+  if (isUserCall(handOver)) {
+    s.seq += 1;
+    // 그만두거나 바꾸라는 말이 먼저다. 뜻은 남아 다음 자리에서 다시 본다.
+    return (await d.heard()) ? 'think' : takeOver(d, s, d.deps.live!, handOver, []);
+  }
+  checkStepLimit(d, s);
   s.seq += s.pending.length;
   const others: ToolResults = s.pending.filter((c) => c !== handOver).map((call) => ({ call, ok: false, text: TAKEOVER_ALONE_TEXT }));
   for (const o of others) logToolFailed(d.taskId, o.call.name, 'not_alone');
@@ -341,35 +348,53 @@ export async function takeover(d: Desk, s: State): Promise<Step> {
 async function takeOver(d: Desk, s: State, live: LiveDeps, call: AgentCall, others: ToolResults): Promise<Step> {
   const { redis, userId, taskId, task, peer, now } = d;
   const limits = limitsOf(d);
-  const answered = (ok: boolean, text: string): Step => (s.messages.push(toolResultMessage([...others, { call, ok, text }])), 'think');
-  const parsed = parseTakeoverInput(call.input);
+  const byUser = isUserCall(call);
+  // 사용자가 시작한 것에는 도구 호출이 없다.
+  const answered = (ok: boolean, text: string): Step => (s.messages.push(byUser ? { role: 'user', content: text } : toolResultMessage([...others, { call, ok, text }])), 'think');
+  /** 넘기지 못했다. 사용자가 시작한 것은 뜻을 남기고 다음 자리에서 다시 한다. */
+  const refused = (text: string): Step => {
+    if (!byUser) return answered(false, text);
+    d.askRefused = true;
+    return 'think';
+  };
+  const parsed = byUser ? ({ ok: true, value: { reason: '' } } as const) : parseTakeoverInput(call.input);
   const no = (text: string, reason: string) => {
     logToolFailed(taskId, call.name, reason);
-    return answered(false, text);
+    return refused(text);
   };
   if (!parsed.ok) return no(parsed.error, 'bad_input');
   if (d.computerGone) return no(COMPUTER_CLOSED_TEXT, 'computer_closed');
   const current = d.session;
   const target = current?.takeover;
   if (!current || !target || (current.alive && !(await current.alive()))) return no(TAKEOVER_REFUSED_TEXT, 'no_computer');
+  // 못 넘기는 때에는 화면을 건드리지 않는다(카드 칸·영상·화면 사진).
+  if (!takeoverCap(live, target, now()) || !target.screen.frontHost() || !(await holdingRoom(d.db, limits, now()))) return no(TAKEOVER_REFUSED_TEXT, 'takeover_not_opened');
   // 조작 뒤의 화면은 사진으로 보내지 않는다. 표시는 대기에 앞서 이어 갈 이력에 남긴다.
   current.vault?.blockScreenshot();
-  const reason = await d.redact(parsed.value.reason);
+  const reason = byUser ? '' : await d.redact(parsed.value.reason);
   return d.suspend({
     kind: 'takeover',
     callId: call.id,
     others,
-    refused: async (error) => answered(false, error),
+    refused: async (error) => {
+      const next = refused(error);
+      // 여는 사이에 자리를 뺏긴 것은 기다리면 풀린다: 마무리도 다시 미룬다.
+      if (byUser && (await userRoom(d)) === 'busy') d.askRefused = false;
+      return next;
+    },
     open: async (io) => {
       const askedAt = now();
       const view = viewOf(current);
       await view?.stop();
-      const asked = await openTakeover({ db: io.db, redis }, live, limits, { userId, taskId, taskCardId: d.card.id, callId: call.id, reason, target, seq: s.seq, keep: io.keep, now: askedAt });
+      const asked = await openTakeover({ db: io.db, redis }, live, limits, { userId, taskId, taskCardId: d.card.id, callId: call.id, reason, target, byUser, seq: s.seq, keep: io.keep, now: askedAt });
       if (!asked) {
         logToolFailed(taskId, call.name, 'takeover_not_opened');
         await view?.start();
         return { refused: TAKEOVER_REFUSED_TEXT };
       }
+      // 사용자의 뜻은 요청이 열리면 다한 것이다. 모델이 연 것도 같다.
+      await redis.del(liveAskKey(taskId));
+      d.askRefused = false;
       return {
         requestId: asked.requestId,
         hold: async () => {
@@ -377,7 +402,7 @@ async function takeOver(d: Desk, s: State, live: LiveDeps, call: AgentCall, othe
           await publishStatus(redis, userId, null);
           // 기다림을 늦추지 않게 발송은 따로 둔다.
           void d.push.sendPermissionRequest({ ...asked.push, ...(peer ? { title: `${task.title} · ${asked.push.title}` } : {}), ttlMs: live.holdSeconds * 1000 }).catch(() => {});
-          const next = await handedOver(d, s, live, { asked, askedAt, target, current, answered });
+          const next = await handedOver(d, s, live, { asked, askedAt, target, current, byUser, answered });
           return async () => next;
         },
       };
@@ -386,9 +411,9 @@ async function takeOver(d: Desk, s: State, live: LiveDeps, call: AgentCall, othe
 }
 
 /** 넘긴 화면을 기다리고 끝을 처리한다. `end` 면 job 을 끝낸다: 채팅의 그만두라는 말이 작업을 닫았다. */
-async function handedOver(d: Desk, s: State, live: LiveDeps, o: { asked: OpenedTakeover; askedAt: Date; target: TakeoverTarget; current: ComputerSession; answered: (ok: boolean, text: string) => Step }): Promise<Step> {
+async function handedOver(d: Desk, s: State, live: LiveDeps, o: { asked: OpenedTakeover; askedAt: Date; target: TakeoverTarget; current: ComputerSession; byUser: boolean; answered: (ok: boolean, text: string) => Step }): Promise<Step> {
   const { db, redis, userId, taskId, task, deps, now } = d;
-  const { asked, askedAt, target, current, answered } = o;
+  const { asked, askedAt, target, current, byUser, answered } = o;
   const limits = limitsOf(d);
   deps.onHeld?.();
   const { requestId, run, capAt } = asked;
@@ -400,7 +425,10 @@ async function handedOver(d: Desk, s: State, live: LiveDeps, o: { asked: OpenedT
   }
   const result = ended.result;
   /** 컨테이너를 남기는 끝은 영상을 끄고 가린 뒤에 잇는다. */
-  const keeps = result === 'done' || result === 'dismissed' || (result === 'cancelled' && (await pendingInterrupt(db, taskId)) === 'change');
+  // 사용자가 시작해 놓고 아무도 넘겨받지 않았으면 화면은 그대로라 컨테이너를 남긴다.
+  const unclaimed = byUser && result === 'timeout' && !ended.opened;
+  const timedOut = result === 'timeout' && !unclaimed;
+  const keeps = unclaimed || result === 'done' || result === 'dismissed' || (result === 'cancelled' && (await pendingInterrupt(db, taskId)) === 'change');
   const dead = result === 'done' && current.alive && !(await current.alive());
   let failed = false;
   if (keeps) {
@@ -418,7 +446,7 @@ async function handedOver(d: Desk, s: State, live: LiveDeps, o: { asked: OpenedT
   }
   if (result === 'cancelled' && !keeps) return 'end';
   const closing = result === 'done' && capAt.getTime() - now().getTime() < CLOSING_MS;
-  if (failed || closing || result === 'timeout') await d.dropComputer();
+  if (failed || closing || timedOut) await d.dropComputer();
   else await viewOf(current)?.start();
   // 기다린 시간은 경과 시간에서 뺀다.
   s.startedAt = new Date(s.startedAt.getTime() + (now().getTime() - askedAt.getTime()));
@@ -430,7 +458,7 @@ async function handedOver(d: Desk, s: State, live: LiveDeps, o: { asked: OpenedT
   await d.follow();
   await publishStatus(redis, userId, task.title ?? null);
   // 컨테이너가 없으면 시간 넘김처럼 마무리한다.
-  if (result === 'timeout' || failed) {
+  if (timedOut || failed) {
     s.takeoverMissed = true;
     s.lastToolOk = true;
     return answered(false, TAKEOVER_TIMEOUT_TEXT);
@@ -439,6 +467,9 @@ async function handedOver(d: Desk, s: State, live: LiveDeps, o: { asked: OpenedT
     s.lastToolOk = true;
     return answered(true, TAKEOVER_DONE_CLOSING_TEXT);
   }
+  if (byUser && result === 'done') return answered(true, USER_TAKEOVER_DONE_TEXT);
+  // 스스로 시작한 것을 그만둔 것은 일을 거절한 것이 아니다.
+  if (byUser && (result === 'dismissed' || unclaimed)) return answered(true, USER_TAKEOVER_DISMISSED_TEXT);
   if (result === 'dismissed') {
     // 사용자가 그만둔 것이다. 그 뒤 아무것도 하지 않고 끝나면 「그만뒀어요」다.
     s.refusedIdle = true;

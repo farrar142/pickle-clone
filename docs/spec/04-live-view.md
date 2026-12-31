@@ -153,9 +153,9 @@ amd64 12코어, Ubuntu(AppArmor), Docker 29. 컨테이너에는 launcher 의 제
 | 결과 | 언제 | 다음 |
 |---|---|---|
 | `done` | 「다 했어요」 | 같은 화면. 먼저 `browser_read` 로 풀렸는지, 사용자가 무엇을 눌러 버렸는지 본다. 이 화면의 뒤이은 허락 대기는 화면을 지킨다(02 §8 「칸」). 그래도 화면을 내렸으면 재개 때 직접 한 것이 새 화면에 없음을 알리고, 같은 화면이 다시 나오면 다시 넘기게 한다 |
-| `dismissed` | 「그만두기」 | 컨테이너는 남는다. 다른 길을 찾거나 못 한 것을 말한다. 그 작업에서 다시 부르면 거절. 그 뒤 아무것도 하지 않고 끝나면 작업 카드는 「그만뒀어요」 |
+| `dismissed` | 「그만두기」 | 컨테이너는 남는다. 다른 길을 찾거나 못 한 것을 말한다. 다시 넘길 수 있다. 그 뒤 아무것도 하지 않고 끝나면 작업 카드는 「그만뒀어요」 |
 | `timeout` | 시간 넘김 | 컨테이너가 없다. 컴퓨터 도구 없이 지금까지의 결과로 답한다 |
-| 거절 글 | 쥘 자리가 없음, 횟수(작업당 3) 초과, 지금 화면이 `http(s)` 가 아님, 컨테이너가 곧 만료 | 「지금은 넘길 수 없다」를 전하고 마무리한다 |
+| 거절 글 | 쥘 자리가 없음, 지금 화면이 `http(s)` 가 아님, 컨테이너가 곧 만료 | 「지금은 넘길 수 없다」를 전하고 마무리한다 |
 
 시스템 프롬프트의 「캡차·본인 인증 앱 승인처럼 사람만 할 수 있는 단계에서는 멈추고 무엇이 막혔는지 말한다」(지금 `vault.ts` 의 `CLOSING_GUIDES`)를 `prompt.ts` 의 작업용 지침으로 옮기며 바꾼다. 비밀 보관이 꺼져 있어도 들어간다. 대화용 프롬프트는 그대로다.
 
@@ -286,12 +286,14 @@ stateDiagram-v2
 | `POST /v1/requests/{id}/live-view/prepare` | `202`. `takeover:{requestId}` 로 worker 에게 연결·영상 켜기를 시킨다. 여러 번 불러도 같다. 분당 10건 |
 | `GET /v1/requests/{id}/live-view` | `{ status, error, url }`. `status`: `ready`·`preparing`·`not_pending`·`browser_gone`·`error` |
 | `POST /v1/tasks/{id}/live-view/prepare`·`GET /v1/tasks/{id}/live-view` | 일하는 동안 보기. 꼴은 위와 같다 |
+| `POST`·`GET /v1/tasks/{id}/takeover` | 일하는 동안 직접 조작. `{ asked, requestId }`. 분당 60건 |
 | `POST /v1/requests/{id}/takeover/done` · `…/dismiss` | 답 확정. 이미 닫혔으면 `200 { request: "closed" }`. `answered_by='app'` |
 
 - 모두 로그인 필요, 본인 요청만. `live-view` 는 분당 30건.
 - live 의 공개 면: `GET /s/`, 정적 파일, `WS /s/ws`.
 - live → api 내부: `POST /internal/live/sessions { token }`(공유 비밀 `LIVE_INTERNAL_TOKEN`, 공개 도메인에서는 거절) → 넘겨받기 확정 후 `{ requestId, session, neko 접속 정보, ice, remainingMs, capped, reportEveryMs, extension }`.
 - `POST /internal/live/activity { requestId, session, idleMs }`(같은 비밀) → `{ remainingMs, capped }`(§6).
+- `POST /internal/live/left { requestId }`(같은 비밀): 일하는 동안 보던 연결이 끊겼다(`requestId` 자리는 작업 id).
 - 마이그레이션 0010: `permission_requests.kind` 검사에 `takeover`, `takeover` jsonb. `takeover` 는 `kind='takeover'` 일 때만 있다. `tasks.error_code` 에 `takeover_lost`.
 - 허락 버튼·채팅 답·`vault` API 는 `kind='takeover'` 를 받지 않는다.
 - `events.v1` 의 새 말 종류는 없다(`card.created`·`card.patch`). `ui-bundle.v1` 에 노드 `Takeover` 와 번들 `takeover-card@1` 을 더한다.
@@ -302,11 +304,14 @@ stateDiagram-v2
 
 `status` 는 `open` → `done`·`closed`·`expired`. 열림이면 제목은 「{피클 이름}의 브라우저」이고, 넘겨받기 전에는 「브라우저 열기」「그만두기」와 `holdUntil` 까지 남은 시간을, 넘겨받으면 카드를 한 번 고쳐 `holdUntil` 을 비우고 「다 했어요」「이어서 하기」「그만두기」를 보인다(작업 카드의 지금 하는 일도 「직접 조작 중」이 된다)(그 화면을 연 앱은 페이지가 알린 남은 시간을 함께 보인다)(늘릴 때마다 카드를 쓰지 않는다). `expired` 카드에는 「다시 열어 달라고 하기」가 있다(채팅에 그 말을 보낸다). 모르는 앱 판은 `fallback` 「앱을 업데이트해 주세요」. 푸시는 03 의 입력 대기와 같이 `type=permission_request`, `input=1` 이다.
 
-### 일하는 동안 보기
+### 일하는 동안 보기와 직접 조작
 
 - worker 는 컴퓨터가 열려 있는 동안 작업 id 를 요청 id 자리에 두고 lease 와 호스트를 쓴다. 볼 사람의 `prepare` 가 오면 live 를 붙이고 영상을 켠다. 직접 조작을 여는 동안과 컴퓨터를 내릴 때는 lease 를 지우고 `live:kill` 을 낸다.
 - 보기 세션은 `viewOnly` 다. live 는 조작을 모두 버리고, 마감 늘리기도 알리지 않는다. 화면을 넘기지 않으므로 입력값 모으기·카드 칸 비우기는 하지 않는다.
-- 작업 상세의 `browserView` 가 참이면 앱의 진행 내역에 「브라우저 보기」가 있다. 화면에는 「다 했어요」·남은 시간·그만두기·조작 단추가 없다. 확대·화면 옮기기만 된다.
+- 보던 연결이 끊기면 live 가 `POST /internal/live/left` 로 알린다. 15초 안에 다시 붙지 않으면 worker 는 영상을 끄고 live 를 뗀다. `prepare` 뒤 60초 안에 붙는 사람이 없어도 같다.
+- 작업 상세의 `browserView` 가 참이면 앱의 진행 내역에 「브라우저 보기」가 있다. 화면의 「직접 조작」은 `POST /v1/tasks/{id}/takeover` 로 뜻을 남긴다(`live:ask:{taskId}`). 꼴은 `{ asked, requestId }` 이고 `GET` 으로 다시 읽는다.
+- worker 는 도구 호출 사이, 모델을 부르기 전, 답을 마무리하기 전에 뜻을 읽어 `request_takeover` 와 같은 길로 넘긴다. 화면을 만지는 남은 호출은 하지 않는다. 결과는 사용자 말 자리에 실린다. 「그만두기」는 화면을 돌려주는 것이고 일의 거절이 아니다.
+- 허락·입력 카드를 기다리는 동안이나 넘길 수 없는 때(쥘 자리, 화면)에는 뜻이 남아 다음 자리에서 다시 한다. 다른 넘기기나 대기가 자리를 쥔 채 답을 마무리하게 되면 자리가 날 때까지 마무리를 미룬다. 넘길 수 있는지는 화면을 건드리기 전에 본다. 사용자가 시작한 요청을 아무도 넘겨받지 않고 마감이 지나면 컨테이너를 남기고 이어 간다. 열리면 앱이 그 요청의 직접 조작 화면으로 옮겨 가고, 카드와 알림도 간다.
 
 ## 9. 앱
 
@@ -358,7 +363,7 @@ stateDiagram-v2
 | 대상 | 키 |
 |---|---|
 | api | `LIVE_PUBLIC_URL`, `LIVE_INTERNAL_TOKEN`, `LIVE_TURN_URLS`, `LIVE_TURN_SECRET`, `TAKEOVER_HOLD_SECONDS`(600, 넘겨받기까지), `TAKEOVER_DRIVE_SECONDS`(600, 마지막 조작부터) |
-| worker | `LIVE_PUBLIC_URL`, `TAKEOVER_HOLD_SECONDS`, `TAKEOVER_DRIVE_SECONDS`, `TAKEOVER_MAX_PER_TASK`(3) |
+| worker | `LIVE_PUBLIC_URL`, `TAKEOVER_HOLD_SECONDS`, `TAKEOVER_DRIVE_SECONDS` |
 | live | `LIVE_PUBLIC_URL`, `LIVE_INTERNAL_TOKEN`, `LIVE_API_URL`(비우면 `http://api:8080`), `LIVE_REDIS_URL`(비우면 compose 가 만든다), `LIVE_BIND_PORT`(18421), `COMPUTER_NETWORK_SUBNET_POOL`(launcher 와 같은 값) |
 | redis | `LIVE_REDIS_PASSWORD`(live 계정, 읽기·구독만), `LIVE_REDIS_ADMIN_PASSWORD`(기본 계정) |
 | coturn | `LIVE_TURN_IP`, `LIVE_TURN_SECRET`, 3478 의 공개 주소 매핑, relay 주소·포트 범위, 허용 피어 풀 |
@@ -426,7 +431,7 @@ stateDiagram-v2
 | 모든 작업을 headful·kiosk 로(쉴 때 메모리 +120MB 안팎, 이미지 +0.65GB) | 바꾼다 |
 | 화면 크기 | 1280x720 가로. 폰에 맞춘 세로는 사이트가 모바일 화면이 되고 CPU 1 에서 8.5fps 였다 |
 | 넘기기 전 카드 번호·CVC 칸 | 비운다. 비밀번호 칸은 둔다 |
-| 「그만두기」 뒤 다시 넘기기, 작업당 횟수 | 다시 넘기지 않음, 3번 |
+| 「그만두기」 뒤 다시 넘기기, 작업당 횟수 | 제한 없음. 모델의 되풀이는 작업의 모델 호출 상한이 막는다 |
 | 사용자가 조작 중 연 새 창 | 조작 중에는 두고, 끝날 때 앞에 있는 창 하나만 남긴다 |
 | 「다 했어요」 전에 캡차가 풀림 | 스스로 이어 가지 않는다 |
 | 영상 CPU | 넘기는 동안 2 |

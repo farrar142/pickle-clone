@@ -127,7 +127,7 @@ describe.skipIf(!exe)('직접 조작 e2e', { timeout: 30_000 }, () => {
     const taskId = queued[0]!;
     const host = new FakeComputerHost();
     const done = withUsageCharge(async () => {}, () => runTask(
-      { ...deps, router, computer: shop.computer, live: { host, stream, holdSeconds, driveSeconds: 600, maxPerTask: 3 }, permission: { maxHolding: 100, slots: 101 } },
+      { ...deps, router, computer: shop.computer, live: { host, stream, holdSeconds, driveSeconds: 600 }, permission: { maxHolding: 100, slots: 101 } },
       taskId,
     ));
     const said = async () => (await h.t.db.select().from(messages).where(eq(messages.userId, userId))).filter((m) => m.role === 'pickle' && m.kind === 'text').map((m) => (m.body as { text: string }).text).join('\n');

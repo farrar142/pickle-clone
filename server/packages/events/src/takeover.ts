@@ -23,6 +23,7 @@ const openTakeover = (requestId: string, ...more: Array<SQL | undefined>) =>
 
 /** 알림(명세 §7). 제목 「입력이 필요해요」는 `input` 으로 앱이 만든다. 호스트·이유·작업 내용은 싣지 않는다. */
 export const TAKEOVER_PUSH_BODY = '직접 해야 하는 단계가 있어요';
+export const TAKEOVER_USER_PUSH_BODY = '직접 조작할 수 있어요';
 /** 넘겨받은 뒤 작업 카드의 지금 하는 일. */
 export const TAKEOVER_DRIVING_LABEL = '직접 조작 중';
 
@@ -32,7 +33,7 @@ export const TAKEOVER_DRIVING_LABEL = '직접 조작 중';
  */
 export async function createTakeoverTx(
   tx: DbExecutor,
-  o: { userId: string; taskId: string; callId: string; host: string; reason: string; capAt: Date; holdSeconds: number },
+  o: { userId: string; taskId: string; callId: string; host: string; reason: string; capAt: Date; holdSeconds: number; byUser?: boolean },
 ): Promise<{ requestId: string; holdUntil: Date; card: CreatedCard; envs: Envelope[]; push: TakeoverPush }> {
   const takeover: TakeoverData = { host: o.host, reason: o.reason, openedAt: null, capAt: o.capAt.toISOString(), session: 0, result: null };
   const [row] = await tx
@@ -52,7 +53,7 @@ export async function createTakeoverTx(
     .returning({ id: permissionRequests.id, holdUntil: permissionRequests.holdUntil });
   const state: TakeoverCardState = { requestId: row!.id, host: o.host, reason: o.reason, status: 'open', holdUntil: row!.holdUntil.toISOString(), doneText: null };
   const { card, envs } = await createTakeoverCardTx(tx, { userId: o.userId, taskId: o.taskId, requestId: row!.id, state });
-  const push: TakeoverPush = { userId: o.userId, taskId: o.taskId, requestId: row!.id, cardId: card.cardId, title: TAKEOVER_PUSH_BODY, input: true };
+  const push: TakeoverPush = { userId: o.userId, taskId: o.taskId, requestId: row!.id, cardId: card.cardId, title: o.byUser ? TAKEOVER_USER_PUSH_BODY : TAKEOVER_PUSH_BODY, input: true };
   return { requestId: row!.id, holdUntil: row!.holdUntil, card, envs, push };
 }
 

@@ -1,4 +1,5 @@
 /** 생각: 그 사이 온 사용자의 말을 받고 모델을 한 번 부른다. */
+import { setTimeout as sleep } from 'node:timers/promises';
 import { eq, and } from 'drizzle-orm';
 import { messages, pickles, tasks, users, notRewound } from '@pickle/db';
 import { ASK_PERMISSION, ATTACHMENT_GUIDE, CHOOSE_LOGIN_METHOD, END_DECLINED, isVaultRequestName, REPORT_PROGRESS, buildSystemPrompt, computerToolSet, declineToolSet, progressNudge, progressToolSet, hitsNever, pcToolSet, permissionToolSet, screenToolSet, takeoverToolSet, noResultAnswer, onlyNowSentence, usePcToolSet, vaultToolSet, withoutInternalMarks } from '@pickle/agent';
@@ -11,11 +12,12 @@ import { pcTabsOf } from '../../pc/pc.js';
 import { ANSWER_NOW, changeNotice, NO_RESULT_TEXT } from '@pickle/core/base/texts.js';
 import { vaultSecrets } from '@pickle/core/purchase/vaultInput.js';
 import { RUN_LIMIT_MS } from '@pickle/core/schedule/taskRun.js';
-import { requestCount } from '@pickle/core/task/permission.js';
+import { DEFAULT_PERMISSION_LIMITS, requestCount } from '@pickle/core/task/permission.js';
 import { languageOf } from '@pickle/protocol';
 import { REPEATED_TURNS_MAX, StepLimitError, StoppedError, TimeLimitError, UsageOverError } from './base.js';
 import type { Desk } from './desk.js';
 import { route, type Step } from './route.js';
+import { userAsked, userCall, userRoom } from '../../task/userTakeover.js';
 import type { State } from './state.js';
 
 /** 작업을 맡긴 말. 그 뒤에 온 다른 말은 이 작업의 답 언어를 바꾸지 않는다. 말에서 온 작업이 아니면 null. */
@@ -49,6 +51,18 @@ const toolsNow = (d: Desk) =>
     ? { ...pcToolSet(d.pcTabs), ...(d.screen ? screenToolSet(d.screen.images) : {}), ...usePcToolSet(), ...takeoverToolSet(), ...permissionToolSet(), ...declineToolSet(), ...progressToolSet(), ...d.feature.tools, ...d.attachments?.tools }
     : { ...computerToolSet(), ...permissionToolSet(), ...declineToolSet(), ...progressToolSet(), ...(d.vault ? vaultToolSet() : {}), ...(d.deps.live ? takeoverToolSet() : {}), ...(d.pcAllowed ? usePcToolSet() : {}), ...d.feature.tools, ...d.attachments?.tools };
 
+/** 답을 마무리하기 전: 자리가 날 때까지 기다린다. 뜻이 사라지거나 그만두라는 말이 오면 그만 기다린다. */
+async function waitForRoom(d: Desk): Promise<boolean> {
+  const pollMs = d.deps.permission?.pollMs ?? DEFAULT_PERMISSION_LIMITS.pollMs;
+  for (;;) {
+    const room = await userRoom(d);
+    if (room !== 'busy') return room === 'open';
+    if (d.deps.stop?.aborted || (await d.heard())) return false;
+    await d.db.update(tasks).set({ heartbeatAt: d.now() }).where(eq(tasks.id, d.taskId));
+    await sleep(pollMs);
+  }
+}
+
 export async function think(d: Desk, s: State): Promise<Step> {
   const { db, redis, userId, taskId } = d;
   const note = await takeInterrupt(db, taskId);
@@ -68,6 +82,12 @@ export async function think(d: Desk, s: State): Promise<Step> {
     s.changed = true;
   }
   if (d.runId && d.now().getTime() - s.startedAt.getTime() > RUN_LIMIT_MS) throw new TimeLimitError('예약한 작업의 시간 한도를 넘었다');
+  if (!d.askTried && (await userAsked(d))) {
+    // 모델을 부르는 사이에는 한 번만 연다: 못 열면 모델이 잇고 다음에 다시 본다.
+    d.askTried = true;
+    s.pending = [userCall(s.seq)];
+    return 'takeover';
+  }
   const lang = languageOf(said);
   // 서버의 안내는 이번 호출에만 싣는다: 바깥 글이 담긴 도구 결과와 섞지 않고 이력에도 남기지 않는다.
   const nudge = progressNudge(s.messages);
@@ -79,13 +99,30 @@ export async function think(d: Desk, s: State): Promise<Step> {
   // 「[지금]」 줄에 답했거나 다음 할 일만 물었으면 결과를 다시 묻는다. 또 그러면 하지 못한 것이다.
   const empty = () => step.calls.length === 0 && (onlyNowSentence(step.text, said) || noResultAnswer(step.text, said, d.now()));
   if (empty()) step = await d.askModel({ ...ask, messages: [...s.messages, { role: 'user', content: ANSWER_NOW }] });
+  const hadNoResult = s.noResult;
   if (empty()) {
     s.noResult = true;
     step = { ...step, text: NO_RESULT_TEXT, responseMessages: [] };
   }
+  d.askTried = false;
+  const before = s.messages.length;
   s.messages.push(...step.responseMessages);
   s.truncated = step.truncated;
   if (step.calls.length === 0) {
+    // 답을 만드는 사이에 넘겨받겠다고 했으면 그 답은 버리고 넘긴다. 다녀와서 다시 답한다.
+    const waitFrom = d.now().getTime();
+    const room = !d.askRefused && (await waitForRoom(d));
+    // 기다린 시간은 경과 시간에서 뺀다(예약 작업의 시간 한도).
+    s.startedAt = new Date(s.startedAt.getTime() + (d.now().getTime() - waitFrom));
+    if (room) {
+      // 버리는 답은 이력에서도 뺀다: 못 넘기고 다시 부를 때 답으로 끝난 이력이 남지 않는다.
+      s.messages.length = before;
+      s.noResult = hadNoResult;
+      s.truncated = false;
+      s.pending = [userCall(s.seq)];
+      d.askTried = true;
+      return 'takeover';
+    }
     // 답을 만드는 사이에 온 말이 있으면 그 답은 버리고 말을 받아 다시 한다.
     await waitNonePending(redis, 'judging', userId, d.judgeWaitMs);
     if (!(await sealTask(db, taskId))) {
