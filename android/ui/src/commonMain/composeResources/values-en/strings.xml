@@ -844,7 +844,12 @@
     <string name="call_rate_limited">Please call again in a moment</string>
     <string name="call_mic_denied">Allow the microphone to call</string>
     <string name="call_open_settings">Open settings</string>
-    <string name="notifications_peer">Pickle conversations</string>
+    <string name="notifications_peer">%1$s’s chats with other Pickles</string>
+    <string name="notifications_friend_request">New friend requests</string>
+    <string name="notifications_friend_accept">Friend request accepted</string>
+    <string name="friend_request_line">%1$s wants to be friends</string>
+    <string name="friend_accept">Accept</string>
+    <string name="friend_decline">Decline</string>
     <string name="peer_detail">Details</string>
     <string name="phone_title">Practice call · I play %1$s</string>
     <string name="phone_pick_up">Answer</string>

@@ -215,6 +215,14 @@ export interface FactsResponse {
   facts: FactDto[];
 }
 
+/** 받은 친구 요청(명세 21 §6). */
+export interface FriendRequestDto {
+  id: string;
+  name: string;
+  createdAt: string;
+  look?: PickleLook;
+}
+
 export interface NeverItemDto {
   id: string;
   text: string;

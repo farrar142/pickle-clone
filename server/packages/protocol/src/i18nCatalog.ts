@@ -461,6 +461,8 @@ export const CATALOG: ReadonlyArray<readonly [ko: string, en: string, ja: string
   ['확인해 주세요', 'Please check', '確認してください'],
   ['아직 답이 없어요', 'No reply yet', 'まだ返事がありません'],
   ['답을 기다리는 중', 'Waiting for a reply', '返事を待っています'],
+  ['{0} 님이 친구가 되고 싶어 해요', '{0} wants to be friends', '{0}さんが友達になりたがっています'],
+  ['{0} 님이 친구 요청을 수락했어요', '{0} accepted your friend request', '{0}さんが友達リクエストを承認しました'],
   ['{0}님 일로 확인이 필요해요', 'Please check something about {0}', '{0}さんの件で確認が必要です'],
   ['{0}님과의 약속이 취소됐어요', 'The appointment with {0} was cancelled', '{0}さんとの約束がキャンセルされました'],
   ['비밀번호를', 'password', 'パスワードを'],

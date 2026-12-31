@@ -57,6 +57,13 @@ data class Contact(
 @Serializable
 data class PhonebookAsk(val id: String, val name: String, val kind: String)
 
+/** 받은 친구 요청(명세 21 §6). */
+@Serializable
+data class FriendRequest(val id: String, val name: String, val look: PickleLook? = null)
+
+@Serializable
+data class FriendRequests(val items: List<FriendRequest> = emptyList())
+
 @Serializable
 data class Contacts(val contacts: List<Contact>, val inboxCount: Int = 0, val asks: List<PhonebookAsk> = emptyList())
 
@@ -178,6 +185,10 @@ interface ContactsService {
     /** 「이 사람이 아니에요」: 연락처만 지우고 주소록의 번호는 남긴다. */
     suspend fun unlink(id: String): ApiResult<Unit>
     suspend fun answerAsk(id: String, accept: Boolean): ApiResult<Unit>
+
+    /** 옛 서버는 404 다. */
+    suspend fun friendRequests(): ApiResult<List<FriendRequest>>
+    suspend fun answerFriendRequest(id: String, accept: Boolean): ApiResult<Unit>
     suspend fun deleteFact(id: String): ApiResult<Unit>
 }
 
@@ -225,6 +236,11 @@ class ContactsApi(
     override suspend fun unlink(id: String) = call("POST", "v1/contacts/$id/unlink", JsonObject(emptyMap())) { }
 
     override suspend fun answerAsk(id: String, accept: Boolean) = call("POST", "v1/phonebook/links/$id", body("accept" to accept)) { }
+
+    override suspend fun friendRequests() = get("v1/friend-requests") { decode(FriendRequests.serializer(), it).items }
+
+    override suspend fun answerFriendRequest(id: String, accept: Boolean) =
+        call("POST", "v1/friend-requests/$id/${if (accept) "accept" else "decline"}", JsonObject(emptyMap())) { }
 
     override suspend fun block(contact: String) = call("POST", "v1/blocks", body("contact" to contact)) { }
 

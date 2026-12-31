@@ -19,8 +19,8 @@ import {
   type AgentCall,
   type PromptPeer,
 } from '@pickle/agent';
-import { contactGroupMembers, contactGroups, contacts, facts, neverItems, peerErrands, peerProposals, peerQuestions, tasks, users, type Db } from '@pickle/db';
-import { bumpShareVersion, cancelErrand, contactNames, identityKey, openErrand, postMessageTx, publishEnvelope, type OpenRefusal, type PeerDeps } from '@pickle/events';
+import { contactGroupMembers, contactGroups, contacts, facts, neverItems, peerErrands, peerProposals, peerQuestions, pickles, tasks, users, type Db } from '@pickle/db';
+import { bumpShareVersion, cancelErrand, contactNames, identityKey, openErrand, peerAlias, pendingFriendRequests, postMessageTx, publishEnvelope, type OpenRefusal, type PeerDeps } from '@pickle/events';
 import { categoryMinLevel, FACT_TEXT_MAX, isSecretFact } from '@pickle/protocol';
 import { peerNames } from '../base/appointments.js';
 import { loadPeople, NOT_CALLED_TEXT, pickRecipient, whichPersonText } from '../base/recipients.js';
@@ -82,7 +82,12 @@ export async function peerState(db: Db, userId: string): Promise<PromptPeer> {
     return (requester ? p.requesterAnswer : p.responderAnswer) === null;
   });
   const awaitingMe = [...questions, ...open].map((r) => name(r.requesterId === userId ? r.responderId : r.requesterId));
+  const requests = await pendingFriendRequests(db, userId);
+  const askers = requests.length
+    ? await db.select({ id: users.id, name: users.name, contactId: pickles.contactId }).from(users).leftJoin(pickles, eq(pickles.userId, users.id)).where(inArray(users.id, requests.map((r) => r.fromUserId)))
+    : [];
   return {
+    ...(askers.length ? { friendRequests: askers.map((a) => peerAlias(a.name, a.contactId ?? a.id.toUpperCase())) } : {}),
     contacts: list.map((c) => ({ id: c.id, alias: c.alias, groups: groupsOf(c.id) })),
     ...(more ? { more } : {}),
     // 연결 여부가 드러나지 않게 `held` 와 `active` 는 같은 말이다.

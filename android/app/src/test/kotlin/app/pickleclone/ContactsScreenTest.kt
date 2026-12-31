@@ -31,6 +31,7 @@ import app.pickleclone.protocol.Contact
 import app.pickleclone.protocol.ContactLookup
 import app.pickleclone.protocol.Contacts
 import app.pickleclone.protocol.ContactsService
+import app.pickleclone.protocol.FriendRequest
 import app.pickleclone.protocol.CreatedInviteLink
 import app.pickleclone.protocol.InviteLink
 import app.pickleclone.protocol.InviteLinks
@@ -102,6 +103,9 @@ internal class FakeContacts(var list: List<Contact> = emptyList(), val missing: 
     override suspend fun setPhonebookLevel(level: String) = ApiResult.Ok(SharingDefaults(inviteLevel, level)).also { phonebookLevel = level; calls += "phonebook level $level" }
     override suspend fun unlink(id: String) = done("unlink $id").also { list = list.filterNot { it.id == id } }
     override suspend fun answerAsk(id: String, accept: Boolean) = done("ask $id $accept").also { asks = asks.filterNot { it.id == id } }
+    var requests = emptyList<FriendRequest>()
+    override suspend fun friendRequests() = read(requests)
+    override suspend fun answerFriendRequest(id: String, accept: Boolean) = done("friend $id $accept").also { requests = requests.filterNot { it.id == id } }
     override suspend fun setInviteLevel(level: String) = ApiResult.Ok(SharingDefaults(level)).also { inviteLevel = level; calls += "invite level $level" }
 }
 
@@ -176,6 +180,22 @@ class ContactsScreenTest {
         val add = rule.onNodeWithText("연락처 추가").getUnclippedBoundsInRoot()
         val gap = add.top - text.bottom
         assertTrue("안내와 버튼 사이 $gap", gap < 64.dp)
+    }
+
+    @Test
+    fun 받은_친구_요청은_연락처_맨_위에서_수락하거나_거절한다() {
+        val service = FakeContacts(listOf(Contact("c1", "민수", "stranger")))
+        service.requests = listOf(FriendRequest("r1", "지은"), FriendRequest("r2", "하늘"))
+        show(service)
+        tap("연락처")
+        val asked = rule.onNodeWithText("지은 님이 친구가 되고 싶어 해요").getUnclippedBoundsInRoot()
+        assertTrue(asked.top < rule.onNodeWithText("민수").getUnclippedBoundsInRoot().top)
+        rule.onAllNodesWithText("수락")[0].performClick()
+        rule.waitForIdle()
+        tap("거절")
+        rule.waitForIdle()
+        assertEquals(listOf("friend r1 true", "friend r2 false"), service.calls)
+        rule.onNodeWithText("지은 님이 친구가 되고 싶어 해요").assertDoesNotExist()
     }
 
     @Test

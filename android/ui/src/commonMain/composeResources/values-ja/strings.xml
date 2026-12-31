@@ -843,7 +843,12 @@
     <string name="call_rate_limited">しばらくしてからかけ直してください</string>
     <string name="call_mic_denied">通話にはマイクの許可が必要です</string>
     <string name="call_open_settings">設定を開く</string>
-    <string name="notifications_peer">Pickleの会話</string>
+    <string name="notifications_peer">%1$sとほかのピクルの会話</string>
+    <string name="notifications_friend_request">新しい友達リクエスト</string>
+    <string name="notifications_friend_accept">友達リクエストの承認</string>
+    <string name="friend_request_line">%1$sさんが友達になりたがっています</string>
+    <string name="friend_accept">承認</string>
+    <string name="friend_decline">拒否</string>
     <string name="peer_detail">詳しく</string>
     <string name="phone_title">練習電話 · 自分が%1$sの役</string>
     <string name="phone_pick_up">出る</string>
