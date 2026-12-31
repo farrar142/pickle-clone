@@ -59,14 +59,23 @@ const normalize = (text: string): URL | null => {
 
 export type AddressRefusal = 'invalid' | 'scheme' | 'userinfo' | 'secret' | 'not_said';
 
+const addressed = (url: URL, allowHosts: ReadonlySet<string>): boolean =>
+  url.hostname.includes('.') || url.hostname.startsWith('[') || allowHosts.has(url.hostname);
+
+const chunkURLs = (said: string) => (said.match(CHUNKS) ?? []).map(normalize).filter((u): u is URL => u !== null);
+
+/** 말에 주소로 읽히는 것이 있는가. */
+export const hasAddress = (said: string, allowHosts: ReadonlySet<string>): boolean => chunkURLs(said).some((u) => addressed(u, allowHosts));
+
 /** 도구가 낸 주소가 [said](이번 사용자 말)에 통째로 있고 받을 수 있는 모양인가. */
 export function spokenAddress(said: string, asked: string, allowHosts: ReadonlySet<string>): { url: URL } | { refused: AddressRefusal } {
   const url = normalize(asked);
-  if (!url || !(url.hostname.includes('.') || url.hostname.startsWith('[') || allowHosts.has(url.hostname))) return { refused: 'invalid' };
+  if (!url || !addressed(url, allowHosts)) return { refused: 'invalid' };
+  // 말에 없는 주소의 모양(http 등)은 사용자에게 말할 까닭이 아니라 먼저 가른다.
+  if (!chunkURLs(said).some((u) => u.href === url.href)) return { refused: 'not_said' };
   if (url.protocol !== 'https:' && !(url.protocol === 'http:' && allowHosts.has(url.hostname))) return { refused: 'scheme' };
   if (url.username || url.password || url.hash) return { refused: 'userinfo' };
   if ([...url.searchParams.keys()].some((k) => SECRET_KEY.test(k))) return { refused: 'secret' };
-  if (!(said.match(CHUNKS) ?? []).some((chunk) => normalize(chunk)?.href === url.href)) return { refused: 'not_said' };
   return { url };
 }
 

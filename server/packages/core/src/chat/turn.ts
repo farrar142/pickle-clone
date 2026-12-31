@@ -85,7 +85,7 @@ import {
   type HistoryItem,
   type ModelRouter,
 } from '@pickle/agent';
-import { isText, languageOf, localize, PERMISSION_CARD_REF, TAKEOVER_CARD_REF, TASK_CARD_REF, VAULT_CARD_REF, isPeerCardRef, PHONE_NIGHT_CARD_TEXT, PHONE_CARD_CLOSED_TEXT, PHONE_NUMBER_CHANGED_CARD_TEXT, PHONE_NUMBERS_CARD_REF, SCREEN_CARD_REF, quotableText, saidText, type ScreenCardState } from '@pickle/protocol';
+import { isText, languageOf, localize, PERMISSION_CARD_REF, TAKEOVER_CARD_REF, TASK_CARD_REF, VAULT_CARD_REF, isPeerCardRef, PHONE_NIGHT_CARD_TEXT, PHONE_CARD_CLOSED_TEXT, PHONE_NUMBER_CHANGED_CARD_TEXT, PHONE_NUMBERS_CARD_REF, SCREEN_CARD_REF, MCP_ADD_CARD_REF, quotableText, saidText, type McpAddCardState, type ScreenCardState } from '@pickle/protocol';
 import type { VaultCardState } from '@pickle/vault';
 import { clearPending, createTaskCard, hasOpenPhoneCard, identityKey, markPending, patchCard, postMessage, publishStatus, quoteText, STATUS_TTL_SECONDS, waitNonePending, type PeerDeps, type PermissionCardState, type TaskCardState } from '@pickle/events';
 import type { ChatDeps } from './chat.js';
@@ -115,11 +115,11 @@ import type { Handoff } from '../task/handoff.js';
 import { INPUT_WAITING_LABEL, vaultSecrets } from '../purchase/vaultInput.js';
 import { CHOICE_WAITING_LABEL } from '../task/permission.js';
 import { historyMarks, joinMarks, markColumns, NO_MARKS, type Marks } from '../base/marks.js';
-import { kstStamp, taskFailedText, taskRecordText, permissionRecordText, vaultRecordText, TARGETS_KEPT_TEXT, TASK_STATUS_TEXT } from '../base/texts.js';
+import { kstStamp, taskFailedText, taskRecordText, permissionRecordText, vaultRecordText, mcpAddRecordText, TARGETS_KEPT_TEXT, TASK_STATUS_TEXT } from '../base/texts.js';
 import { saidWithAttachments } from './attachments.js';
 
 /** 이력에 기록 줄로 남기는 카드 묶음(판은 따지지 않는다). */
-const RECORDED_CARDS = new Set([TASK_CARD_REF, PERMISSION_CARD_REF, VAULT_CARD_REF, TAKEOVER_CARD_REF].map((ref) => ref.split('@')[0]!));
+const RECORDED_CARDS = new Set([TASK_CARD_REF, PERMISSION_CARD_REF, VAULT_CARD_REF, TAKEOVER_CARD_REF, MCP_ADD_CARD_REF].map((ref) => ref.split('@')[0]!));
 
 /** 번호 카드로 끝난 차례는 답 말풍선이 없다. 이 줄이 없으면 앞의 번호 부탁이 다음 말과 한 덩이가 된다. */
 const NUMBERS_CARD_RECORD = '[기록] 도구를 불러 번호 카드를 올렸다. 앞의 번호 부탁은 끝났다.';
@@ -844,7 +844,8 @@ export async function historyOf(deps: Pick<ChatDeps, 'db'>, surviving: Array<typ
         continue;
       }
       if (card && !RECORDED_CARDS.has(card.bundleRef.split('@')[0]!)) continue;
-      if (card?.bundleRef === VAULT_CARD_REF) out.push({ role: 'pickle', text: vaultRecordText(card.state as VaultCardState) });
+      if (card?.bundleRef === MCP_ADD_CARD_REF) out.push({ role: 'pickle', text: mcpAddRecordText(card.state as McpAddCardState) });
+      else if (card?.bundleRef === VAULT_CARD_REF) out.push({ role: 'pickle', text: vaultRecordText(card.state as VaultCardState) });
       else if (card) out.push({ role: 'pickle', text: card.requestId ? permissionRecordText(card.state as PermissionCardState, optionLabels.get(card.requestId), answeredAt.get(card.requestId)) : taskRecordText(card.state as TaskCardState) });
     } else if (r.kind === 'file' && typeof body.name === 'string') {
       out.push({ role: 'pickle', text: `[기록] 문서 ${body.name} 을 보관함에 남겼다.` });
