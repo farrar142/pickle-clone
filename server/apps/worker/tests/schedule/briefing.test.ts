@@ -197,6 +197,14 @@ describe('처음부터 켜기', () => {
     expect(await offersOf(offered)).toEqual([expect.objectContaining({ status: 'dismissed', requestId: actionId })]);
   });
 
+  it.each(['en', 'ja'] as const)('연결한 사용자의 켜짐 알림에 한국어가 남지 않는다(%s)', async (locale) => {
+    const userId = await connected();
+    await e.t.db.update(users).set({ locale }).where(eq(users.id, userId));
+    await sweep();
+    const [notice] = (await bubbles(userId)).filter((b) => b.scheduleKind === 'briefing');
+    expect(notice!.text).not.toMatch(/[가-힣]/);
+  });
+
   it('거절했거나 끈 사람, 가입을 마치지 않은 사람은 그대로다', async () => {
     const declined = await unconnectedUser();
     // 거절을 `offered` 로 남겨 둔 옛 행.

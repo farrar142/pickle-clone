@@ -4,7 +4,7 @@ import { withoutUsage } from '@pickle/agent';
 import { and, desc, eq, gt, inArray, isNull, lt, lte, ne, or, sql } from 'drizzle-orm';
 import { briefingToolSet, inLocale, material, nowLine, runReader, TURN_ON_BRIEFING, speechWord, type AgentCall } from '@pickle/agent';
 import { cards, connections, memories, pendingActions, peerErrands, peerProposals, peerQuestions, permissionRequests, pickles, scheduleRuns, schedules, users } from '@pickle/db';
-import { BRIEFING_DEFAULT_TIME, BRIEFING_TITLE, closeOpenOffers, createSchedule, insertCard, offerDeclined, ScheduleError, lockScheduleOwner, peerNameOf, postMessage, publishEnvelope, UNFINISHED_RUNS, hasCalendarDevice, userLocale } from '@pickle/events';
+import { BRIEFING_DEFAULT_TIME, BRIEFING_TITLE, closeOpenOffers, createSchedule, insertCard, offerDeclined, ScheduleError, lockScheduleOwner, peerNameOf, publishEnvelope, UNFINISHED_RUNS, hasCalendarDevice, userLocale } from '@pickle/events';
 import { BRIEFING_CARD_REF, DEFAULT_TIME_ZONE, instantOf, nextOccurrence, parseScheduleRule, wallTime, type BriefingCardState, type BriefingInclude } from '@pickle/protocol';
 import { heldBriefingLine, takeHeld } from '@pickle/core/notify/heldNotices.js';
 import { inBriefingWindow } from '@pickle/core/notify/quiet.js';
@@ -363,8 +363,8 @@ async function enabledText(deps: FeatureDeps, userId: string, time: string): Pro
 
 /** 켜고 「브리핑 그만 받기」가 붙는 말풍선을 낸다. 이미 있으면 false. */
 async function turnOn(deps: FeatureDeps, userId: string, madeBy: 'user' | 'pickle', time: string, automatic = false): Promise<boolean> {
-  const { schedule, created } = await createSchedule(deps.db, deps.redis, { userId, kind: 'briefing', madeBy, title: BRIEFING_TITLE, rule: { every: 'daily', time }, automatic }, deps.now());
-  if (created) await postMessage(deps.db, deps.redis, { userId, role: 'pickle', kind: 'text', body: { text: await enabledText(deps, userId, time), scheduleId: schedule.id, scheduleKind: 'briefing' }, clientId: `schedule:${schedule.id}` });
+  const announce = await enabledText(deps, userId, time);
+  const { created } = await createSchedule(deps.db, deps.redis, { userId, kind: 'briefing', madeBy, title: BRIEFING_TITLE, rule: { every: 'daily', time }, automatic, announce }, deps.now());
   return created;
 }
 

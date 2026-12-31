@@ -351,7 +351,7 @@
     <string name="connect_does_title">What it does</string>
     <string name="connect_does">Read, organize and trash mail; read, add and change events</string>
     <string name="connect_does_not">What it doesn’t do: send or permanently delete mail</string>
-    <string name="connect_does_briefing">Your morning briefing will include your mail and events.</string>
+    <string name="connect_does_briefing">The morning briefing can include this.</string>
     <string name="connect_agree">Agree and connect</string>
     <string name="connect_google_blocked">If Google shows “Access blocked”, ask the operator to register this Google account.</string>
     <string name="connect_access_off">Card and connection access is off</string>
@@ -404,7 +404,7 @@
     <string name="connect_delete_memories_warning">Deletes the memories learned from this account. This cannot be undone.</string>
     <string name="connect_problem_title">Could not connect</string>
     <string name="connect_summary_briefing_label">Briefing:</string>
-    <string name="connect_summary_briefing">Included in your morning briefing.</string>
+    <string name="connect_summary_briefing">The morning briefing can include this.</string>
     <string name="connect_summary_not_label">Doesn’t:</string>
     <string name="connect_summary_not">send or permanently delete mail</string>
     <string name="connect_summary_not_naver">send or delete mail, change read status</string>
