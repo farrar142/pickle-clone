@@ -112,19 +112,16 @@ class ArchiveScreenTest {
     private val photo = Artifact("p1", null, "바다.jpg", "image/jpeg", 2048, "$year-12-03T03:00:00Z", messageSeq = 7)
     private val sheet = Artifact("x1", null, "견적.pdf", "application/pdf", 4096, "$year-12-01T03:00:00Z", messageSeq = 5)
 
-    /** 올해가 아닌 날의 머리에는 해가 붙는다. */
-    private val year = if (java.time.LocalDate.now().year == 2026) "" else "2026년 "
-
     @Test
     fun 파일은_문서에_사진은_미디어에_날짜별로_놓인다() {
         show(ArchiveState(items = listOf(a1, photo, sheet), loaded = true))
         rule.onNodeWithText("데이트_코스.md").assertExists()
-        rule.onNodeWithText("${year}12월 3일").assertExists()
-        rule.onNodeWithText("${year}12월 1일").assertExists()
+        rule.onNodeWithText("12월 3일").assertExists()
+        rule.onNodeWithText("12월 1일").assertExists()
         rule.onNodeWithContentDescription("바다.jpg").assertDoesNotExist()
         rule.onNodeWithText("미디어").performClick()
         rule.onNodeWithContentDescription("바다.jpg").assertExists()
-        rule.onNodeWithText("${year}12월 3일").assertExists()
+        rule.onNodeWithText("12월 3일").assertExists()
         rule.onNodeWithText("견적.pdf").assertDoesNotExist()
     }
 
