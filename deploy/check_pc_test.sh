@@ -11,7 +11,7 @@ cat >"$tmp/bin/docker" <<'MOCK'
 echo "$*" >>"$CALLS"
 echo 'fake-secret-in-stderr' >&2
 case "$*" in
-  *' sh -c '*) case "$*" in *" worker "*) echo "${MOCK_WORKER-fake-secret-id}" ;; *) echo fake-secret-id ;; esac; exit 0 ;;
+  *' sh -c '*) case "$*" in *" worker "*) echo "${MOCK_WORKER-fake-secret-value}" ;; *) echo fake-secret-value ;; esac; exit 0 ;;
 esac
 exit "$MOCK_RC"
 MOCK
@@ -31,12 +31,12 @@ run() {
 }
 
 # 값이 다르면 떨어지고 값은 찍지 않는다.
-MOCK_WORKER=fake-secret-other
+MOCK_WORKER=0
 export MOCK_WORKER
 : >"$tmp/calls"
 rc=0
 env PATH="$tmp/bin:$PATH" CALLS="$tmp/calls" MOCK_RC=0 bash "$here/check-pc.sh" >"$tmp/out" 2>&1 || rc=$?
-if [ "$rc" = 0 ] || ! grep -q '✗ PC_SCREEN_USER_IDS' "$tmp/out" || grep -q fake-secret "$tmp/out"; then
+if [ "$rc" = 0 ] || ! grep -q '✗ PC_ENABLED' "$tmp/out" || grep -q fake-secret "$tmp/out"; then
   fail=1
   echo "실패: api·worker 값이 다름 (rc=$rc)"
   sed 's/^/  | /' "$tmp/out"

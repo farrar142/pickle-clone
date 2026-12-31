@@ -141,12 +141,12 @@ lacks out oauth-secret-value
 fresh local-model LOCAL_MODEL_URL=http://203.0.113.9:11434
 ok
 lacks .env.stub ANTHROPIC
-has .env.stub LOCAL_MODEL_USER_IDS=*
+lacks .env.stub USER_IDS
 row 모델 실제
 fresh gemini GEMINI_API_KEY=gemini-secret-value
 ok
 lacks .env.stub ANTHROPIC
-has .env.stub GEMINI_USER_IDS=*
+lacks .env.stub USER_IDS
 
 # 전에 start.sh 로 띄운 서버(DB_PASSWORD 가 이미 있다)는 아무것도 스텁이 되지 않는다. 네이버는 실제 서버 그대로다.
 old=(PICKLE_DOMAIN=pickle.test "${mail[@]}" DB_PASSWORD=kept PUBLIC_BASE_URL=https://api.pickle.test)

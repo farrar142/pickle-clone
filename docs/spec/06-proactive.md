@@ -421,15 +421,15 @@ stateDiagram-v2
 
 ### 어느 모델이 바깥 내용을 보나
 
-| 계정 | 읽는 모델 |
+| 서버의 모델 | 읽는 모델 |
 |---|---|
-| 대표 | 모델 다리(`bridge`, `claude -p`). 대표의 Claude 계정은 학습 사용이 꺼져 있다 |
-| 초대한 사용자 | mac 의 로컬 모델(`local`) |
+| 모델 다리(`bridge`, `claude -p`) | 다리. 구독 계정의 학습 사용을 끄고 쓴다 |
+| 그 밖 | 아래 목록 안의 것 |
 
-- `PERSONAL_DATA_PROVIDERS`(기본 `local`, 운영은 `bridge,local`)에 든 공급자만 읽는 모델이 된다. 사용자의 공급자가 목록에 없으면 `local` 로 보내고, `local` 이 없으면 그 사용자에게 연결을 열지 않는다.
+- `PERSONAL_DATA_PROVIDERS`(기본 `local`, 운영은 `bridge,local`)에 든 공급자만 읽는 모델이 된다. 서버의 공급자가 목록에 없으면 `local` 로 보내고, `local` 이 없으면 연결을 열지 않는다.
 - 다리를 읽는 모델로 부를 때는 도구를 하나도 주지 않는다(`--tools ''`, MCP 설정 없음).
 - 다리가 막히면(한도, 무응답, 오류) 목록 안의 `local` 로만 옮겨 간다. 하루 한도 넘침 같은 지금의 옮겨 가기도 목록 밖으로는 가지 않는다.
-- Gemini 의 무료 사용분은 넣지 않는다. [보낸 내용이 제품 개선에 쓰이고 사람이 볼 수 있다](https://ai.google.dev/gemini-api/terms). 구글 사용자 데이터는 [범용 모델 학습에 쓸 수 없다](https://developers.google.com/workspace/workspace-api-user-data-developer-policy). 코드는 무료 키와 유료 키를 가릴 수 없으므로 `gemini` 는 유료 키임을 확인한 뒤에만 목록에 넣는다(운영 책임).
+- Gemini 의 무료 사용분은 넣지 않는다. [보낸 내용이 제품 개선에 쓰이고 사람이 볼 수 있다](https://ai.google.dev/gemini-api/terms). 구글 사용자 데이터는 [범용 모델 학습에 쓸 수 없다](https://developers.google.com/workspace/workspace-api-user-data-developer-policy). 코드는 무료 키와 유료 키를 가릴 수 없으므로 `gemini` 는 유료 키임을 확인한 뒤에만 `PERSONAL_DATA_PROVIDERS` 에 넣는다(운영 책임).
 
 ## 8. 구글·네이버
 
@@ -699,6 +699,6 @@ flowchart LR
 | 예약 실행의 허락 만료 | 12시간 또는 다음 실행. 직접 맡긴 작업은 그대로 |
 | 사용량 한도 | 만들지 않는다. 실행·호출 상한만 |
 | 많이 맡긴 일 | 사이트 분류와 5명 문턱, 글은 서버 고정. 사람이 적으면 정해 둔 카드 |
-| 메일·일정을 읽는 모델 | 대표 계정은 모델 다리, 초대한 사용자는 mac 로컬 모델(§7) |
+| 메일·일정을 읽는 모델 | 서버가 모델 다리를 쓰면 다리, 아니면 로컬 모델(§7) |
 | 확인 전 기억 | 메일 답과 브리핑에는 바로, 일하는 모델에는 「맞아요」를 누른 것만 |
 | 구글 동의 화면 게시 상태 | In production, 검증 안 함. 경고 화면을 지나야 하고 새 사용자는 평생 100명이다 |

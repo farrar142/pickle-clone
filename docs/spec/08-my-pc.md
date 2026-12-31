@@ -109,7 +109,7 @@ flowchart LR
 | `server/packages/computer/src/{redact,paths}.ts` | 가리기, 작업 폴더 경로 | `redact` 는 그대로 쓴다. `paths` 의 이름 규칙은 공백·괄호를 거절해 윈도우 파일에 못 쓰므로 윈도우 경로 판정은 새 코드(§9) |
 | `server/apps/worker/src/run/task.ts` | 시작할 때 도구 묶음을 만들고 컨테이너를 연다(지연 열기는 예약만), `resume.flags` | PC 작업은 컨테이너를 열지 않고 PC 용 도구 묶음·시스템 프롬프트로 만든다(`vault_*`·`live` 직접 하기 없음, 로그인 상태 저장 없음). 오염 표시와 「PC 기다림」 대기를 더한다 |
 | `server/packages/core/src/chat/turn.ts` | 컴퓨터 도구·`ask_permission` 이 불려야 작업을 만든다 | 채팅 도구에 `use_pc` 를 더한다. 불리면 `handOff` 한다 |
-| `server/apps/worker/src/main.ts` | `LAUNCHER_URL` 이 없으면 작업 큐를 넘기지 않아 작업이 안 생긴다. 큐의 동시 실행 수 = 서버 컴퓨터 칸 | 작업 큐는 launcher 가 있거나 `PC_USER_IDS` 가 있으면 넘긴다. launcher 가 없으면 `browser_*` 는 `use_pc` 뒤에만 보인다. PC 작업은 별도 큐 `pc-task` 에서 돌아 서버 칸을 쓰지 않는다 |
+| `server/apps/worker/src/main.ts` | `LAUNCHER_URL` 이 없으면 작업 큐를 넘기지 않아 작업이 안 생긴다. 큐의 동시 실행 수 = 서버 컴퓨터 칸 | 작업 큐는 launcher 가 있거나 내 PC 를 켰으면 넘긴다. launcher 가 없으면 `browser_*` 는 `use_pc` 뒤에만 보인다. PC 작업은 별도 큐 `pc-task` 에서 돌아 서버 칸을 쓰지 않는다 |
 | `server/packages/core/src/task/permission.ts` | 작업당 물음 5번, 대기 5개 | PC 카드는 따로 센다: 작업당 30번, 한 번에 한 장, 늘 job 을 내려놓고 기다린다 |
 | `server/apps/worker/src/run/slots.ts` | 서버 컴퓨터 자리 | 서버에서 돌던 일이 `use_pc` 를 부르면 지금의 「내려놓고 이어 가기」(`resume`)로 컨테이너·job·자리를 놓고 `pc-task` 큐에 다시 넣는다. 지금의 재개는 답이 온 `permission_requests` 행이 있어야 돌므로, PC 로 옮기기·PC 기다림에서 이어 가는 재개 길을 새로 둔다. 도중에 도구를 바꿔 끼우지 않는다 |
 | `server/apps/api/src/app.ts` | WebSocket `maxPayload` 64KB | 늘리지 않는다. 큰 결과는 HTTP 로 올린다(§13) |
@@ -673,8 +673,8 @@ docker compose -f compose.self.yaml logs setup   # 인증서 지문, 접속 코�
 | 모델 | 설정 | 되는 것 |
 |---|---|---|
 | 자기 API 키 | `ANTHROPIC_API_KEY` | 전부 |
-| 로컬 모델(Ollama) | `LOCAL_MODEL_URL=http://ollama-host:11434`(compose 의 `extra_hosts: ollama-host:host-gateway`), `LOCAL_MODEL_USER_IDS=*`, `LOCAL_MODEL_MAIN`·`LIGHT` 를 받아 둔 모델 이름으로 | 도구 쓰기 품질은 모델에 달렸다(미확인) |
-| 내 Claude 구독 | `--profile claude-bridge`, `CLAUDE_CODE_OAUTH_TOKEN`. 다리의 내부 토큰은 `setup` 이 만들고 접속 코드 계정에만 켠다 | 전부([모델 다리](../model-bridge.md)) |
+| 로컬 모델(Ollama) | `LOCAL_MODEL_URL=http://ollama-host:11434`(compose 의 `extra_hosts: ollama-host:host-gateway`), `LOCAL_MODEL_MAIN`·`LIGHT` 를 받아 둔 모델 이름으로 | 도구 쓰기 품질은 모델에 달렸다(미확인) |
+| 내 Claude 구독 | `--profile claude-bridge`, `CLAUDE_CODE_OAUTH_TOKEN`. 다리의 내부 토큰은 `setup` 이 만든다. 구독 주인만 쓰는 서버에서 켠다. 여러 사람이 쓰는 서버는 API 키나 로컬 모델을 쓴다 | 전부([모델 다리](../model-bridge.md)) |
 | 스텁 | `--profile stub` | [정해 둔 말](../dev-llm.md)만. PC 도구를 부르는 말 몇 개를 더한다 |
 
 | 사양 | 값 |
@@ -688,10 +688,10 @@ docker compose -f compose.self.yaml logs setup   # 인증서 지문, 접속 코�
 
 | 값 | 뜻 |
 |---|---|
-| `PC_USER_IDS` | 쉼표로 나눈 사용자 id, `*` 는 모두. **비면 꺼짐**: PC API 는 404, 앱 메뉴·도구 없음. `compose.self.yaml` 은 `*` |
+| `PC_ENABLED` | 비면 켜짐, `0` 이면 서버 전체에서 꺼짐: PC API 는 404, 앱 메뉴·도구 없음. 화면 조작(10)도 함께. 계정마다 다르게 켜지 않는다 |
 | `PC_MIN_AGENT_VERSION` | 이보다 낮은 PC 프로그램은 받지 않는다 |
 
-`deploy/check-pc.sh`(1분 안, 비밀값을 찍지 않음, 실패하면 0 아닌 코드. 셀프 서버는 `self` 를 붙인다): `PC_USER_IDS` 가 비지 않았는지, `pc-task` 큐를 도는 worker 가 있는지, 마이그레이션이 적용됐는지, 로그인 없는 `GET /v1/pc/ws` 업그레이드가 404 가 아니라 거절(401)로 답하는지(프록시가 WebSocket 을 넘기는지), api 가 PC 요청 채널을 듣는지. 값을 넣고 켜는 것은 대장 몫이다.
+`deploy/check-pc.sh`(1분 안, 비밀값을 찍지 않음, 실패하면 0 아닌 코드. 셀프 서버는 `self` 를 붙인다): `PC_ENABLED` 가 `0` 이 아닌지, `pc-task` 큐를 도는 worker 가 있는지, 마이그레이션이 적용됐는지, 로그인 없는 `GET /v1/pc/ws` 업그레이드가 404 가 아니라 거절(401)로 답하는지(프록시가 WebSocket 을 넘기는지), api 가 PC 요청 채널을 듣는지. 값을 넣고 켜는 것은 대장 몫이다.
 
 ## 18. 시험
 

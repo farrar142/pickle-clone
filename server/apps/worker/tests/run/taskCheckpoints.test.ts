@@ -155,7 +155,7 @@ describe('저장해 둔 체크포인트 잇기', () => {
     const taskId = await graphTask(userId, [use]);
     await e.t.db.update(tasks).set({ pcTask: true }).where(eq(tasks.id, taskId));
     script([use, { id: 'r1', name: 'pc_run', input: { command: 'dir', explain: '목록 보기' } }]);
-    const paused = { pc: { directory, userIds: ['*'], stopPollMs: 5 } };
+    const paused = { pc: { directory, stopPollMs: 5 } };
     await runTask(deps(paused), taskId);
     const request = await requestOf(taskId);
     await loadFixture(e.t.db, taskId, fixtureOf('pc'));

@@ -5,9 +5,9 @@ import { Readable } from 'node:stream';
 import { APICallError, type wrapLanguageModel, type LanguageModelMiddleware } from 'ai';
 import { recordingFetch, type ModelCallLimits } from './modelCall.js';
 import type { ProviderFactory } from './providers.js';
-import { userList } from './userList.js';
 import type { ModelRole } from './router.js';
 import { isNowLine } from './now.js';
+import { hasPaidAnthropic } from './config.js';
 
 /**
  * 우리 기계의 Ollama. 자체 API(`/api/chat`)를 쓴다: OpenAI·Anthropic 호환 주소는 문맥 길이(`num_ctx`)를 정할 수 없고
@@ -355,9 +355,10 @@ function released<T>(stream: ReadableStream<T>, release: () => void, signal: Abo
   });
 }
 
-/** `LOCAL_MODEL_URL` 이 있으면 켜진다. 목록이 비면 아무도 맡지 않고, 다른 공급자의 넘침만 받는다. */
+/** `LOCAL_MODEL_URL` 이 있으면 켜진다. Anthropic API 자격이 있으면 계정을 맡지 않고, 넘침과 개인 정보 읽기만 받는다. */
 export const localProvider: ProviderFactory = (env, deps) => {
   const base = env.LOCAL_MODEL_URL?.trim().replace(/\/+$/, '');
+  const paidAnthropic = hasPaidAnthropic(env);
   if (!base) return null;
   const probe = deps.fetch ?? patientFetch;
   const fetch = recordingFetch(probe);
@@ -388,7 +389,7 @@ export const localProvider: ProviderFactory = (env, deps) => {
   });
   return {
     name: 'local',
-    serves: userList(env.LOCAL_MODEL_USER_IDS) ?? (() => false),
+    serves: () => !paidAnthropic,
     model: (role) => ollamaModel({ base, model: models[role], numCtx, fetch, probe }),
     limits: LIMITS,
     around: queued,

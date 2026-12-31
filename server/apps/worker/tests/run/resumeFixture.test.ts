@@ -18,7 +18,7 @@ let e: Env;
 let handler: (p: Prompt, n: number) => unknown = () => textReply('기본');
 const scripted = scriptedRouter((p, n) => handler(p, n));
 const directory = new FakePcDirectory();
-const pc: PcDeps = { directory, userIds: ['*'], stopPollMs: 5 };
+const pc: PcDeps = { directory, stopPollMs: 5 };
 const deps = () => ({ db: e.t.db, redis: e.redis, router: scripted.router, computer: new FakeComputer(), pc, permission: { maxHolding: 0 } });
 
 beforeAll(async () => {

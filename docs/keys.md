@@ -59,12 +59,15 @@ LOCAL_MODEL_LIGHT=<모델 이름>
 ### Gemini API 키
 
 1. [Google AI Studio](https://aistudio.google.com/apikey) 에서 키를 만든다. 무료 한도와 데이터 사용 조건은 [요금표](https://ai.google.dev/gemini-api/docs/pricing)에서 확인한다.
-2. `.env`(`GEMINI_USER_IDS=*` 는 이 서버의 모든 계정):
+2. `.env`:
 
 ```
 GEMINI_API_KEY=AIza-fake-0000
-GEMINI_USER_IDS=*
 ```
+
+### 여럿을 넣었을 때
+
+서버의 모든 계정이 모델 브리지, Gemini, Anthropic API, 로컬 모델, 스텁 순으로 하나를 쓴다. Gemini 의 하루 한도를 넘으면 로컬 모델로 넘어간다. 모델 브리지가 실패하면 다른 모델로 넘어가지 않는다.
 
 ## 외부 계정
 

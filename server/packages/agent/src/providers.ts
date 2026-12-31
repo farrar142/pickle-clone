@@ -5,7 +5,7 @@ import { localProvider } from './ollama.js';
 import type { ModelCallLimits } from './modelCall.js';
 import type { ModelRole } from './router.js';
 
-/** 지금 길. 목록에 없는 사용자와, 공급자를 적어 두지 않은 작업이 쓴다. */
+/** Anthropic 길. 맡는 공급자가 없을 때와, 공급자를 적어 두지 않은 작업이 쓴다. */
 export const DEFAULT_PROVIDER = 'anthropic';
 
 /** 사용자를 골라 맡는 공급자 하나(어댑터). 기본 공급자(Anthropic)는 `ModelRouter` 가 직접 만든다. */
@@ -49,7 +49,7 @@ export interface ProviderDeps {
   staging?: StagingModelChoices | null;
 }
 
-/** 앞선 것이 먼저다: 한 사용자가 두 목록에 있으면 위의 공급자를 쓴다. */
+/** 앞선 것이 먼저다: 다리, Gemini, Anthropic API(기본 길), 로컬 모델, 연습용 모델. 로컬은 유료 API 가 있으면 스스로 물러난다. */
 const PROVIDERS: Readonly<Record<string, ProviderFactory>> = {
   bridge: (env, deps) => (deps.staging ? stagingBridgeProvider(env, deps.staging, deps) : bridgeProvider(env, deps)),
   gemini: (env, deps) => geminiProvider(env, deps),

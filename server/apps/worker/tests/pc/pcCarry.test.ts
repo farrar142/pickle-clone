@@ -31,7 +31,7 @@ const judge = createJudge({
   addresses: createAddressJudge({ sites: { has: () => false }, resolve: async () => ['203.0.113.10'] }),
 });
 
-const deps = (permission?: object) => ({ db: e.t.db, redis: e.redis, router: scripted.router, computer, pc: { directory, userIds: ['*'], stopPollMs: 5 }, pcQueue: { enqueue: async () => {} }, ...(permission ? { permission } : {}) });
+const deps = (permission?: object) => ({ db: e.t.db, redis: e.redis, router: scripted.router, computer, pc: { directory, stopPollMs: 5 }, pcQueue: { enqueue: async () => {} }, ...(permission ? { permission } : {}) });
 
 /** 이력에 아직 없는 호출을 차례로 낸다. */
 const script = (...calls: Array<{ id: string; name: string; input: unknown }>) => {

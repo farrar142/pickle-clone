@@ -17,12 +17,12 @@ import { vaultTurnToolSet } from './vault.js';
 /** 1x1 흰 PNG. */
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4//8/AAX+Av4N70a4AAAAAElFTkSuQmCC', 'base64');
 
-const provider = localProvider({ ...process.env, LOCAL_MODEL_USER_IDS: '*' }, {});
+const provider = localProvider(process.env, {});
 if (!provider) {
   console.error('LOCAL_MODEL_URL 이 비어 있다');
   process.exit(1);
 }
-const { router } = pickRouter(createModelRouter(loadLlmConfig({}), { providers: [provider], log: (l) => console.log(l) }), 'check');
+const { router } = pickRouter(createModelRouter(loadLlmConfig({}), { providers: [provider], log: (l) => console.log(l) }), 'check', 'local');
 const tools: ToolSet = { ...computerToolSet(), ...permissionToolSet(), ...vaultTurnToolSet(), ...settingToolSet(), ...cardToolSet() };
 const system = '도구를 시험하는 중이다. 시키는 도구를 그대로 부른다.';
 const check = (ok: boolean, what: string) => {

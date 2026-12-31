@@ -367,8 +367,9 @@ class ChatEngineTest {
         until { it.items.size == 1 }
         c.say(created(2, "p0", "pickle", "옛말", 0).replace("message.created", "message.updated"))
         c.say(created(3, "p1", "pickle", "나", 1).replace("message.created", "message.updated"))
-        until { it.lastEventId == 3L }
-        assertEquals(listOf<String?>("나"), texts())
+        // lastEventId 는 말풍선보다 먼저 바뀌므로 내용을 기다린다.
+        until { s -> s.items.map { it.text } == listOf("나") }
+        assertEquals(3L, engine.state.value.lastEventId)
     }
 
     @Test

@@ -28,7 +28,7 @@ afterAll(async () => {
   rmSync(dir, { recursive: true, force: true });
 });
 
-const ENV = { MODEL_BRIDGE_URL: bridgeUrl, MODEL_BRIDGE_TOKEN: TOKEN, MODEL_BRIDGE_USER_IDS: 'listed' };
+const ENV = { MODEL_BRIDGE_URL: bridgeUrl, MODEL_BRIDGE_TOKEN: TOKEN };
 
 function setup(env: Record<string, string> = ENV, cap = 100) {
   const chosen = new Map<string, 'haiku' | 'sonnet'>([['review', 'haiku']]);

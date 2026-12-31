@@ -1,5 +1,5 @@
 // 「내 PC」 확인(#667): 가짜 PC 를 등록하고 채팅 → 명령 카드 → 결과, 거절, 꺼진 PC 기다림을 돈다. check.mjs 의 한 항목이다.
-// 스테이징의 PC_USER_IDS=* 가 있어야 한다. 가짜 PC 는 이 프로세스에서 띄운다.
+// 스테이징의 PC_ENABLED 가 0 이 아니어야 한다. 가짜 PC 는 이 프로세스에서 띄운다.
 import { pairCodeHash } from '../../server/packages/pc-protocol/dist/index.js';
 import { FakePc, FakePhone } from '../../server/packages/pc-protocol/dist/testing.js';
 
@@ -10,7 +10,7 @@ const check = (ok, message) => {
 export async function pcCheck({ client, api }) {
   const c = await client('pc');
   const { items: left } = await c.call('GET', '/v1/pcs').catch(() => {
-    throw new Error('PC 기능이 꺼져 있다(스테이징의 PC_USER_IDS)');
+    throw new Error('PC 기능이 꺼져 있다(스테이징의 PC_ENABLED)');
   });
   // 끊긴 실행이 남긴 PC 가 있으면 고르기 카드가 떠 흐름이 달라진다.
   for (const { id } of left) await c.call('DELETE', `/v1/pcs/${id}`);
