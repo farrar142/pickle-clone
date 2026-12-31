@@ -6,7 +6,7 @@ import { and, asc, eq, gt, isNull, sql } from 'drizzle-orm';
 import type { Redis } from 'ioredis';
 import { logFailure } from '@pickle/agent';
 import type { ComputerEndpoint, ComputerHost, LiveStream, TakeoverRun, TakeoverScreen } from '@pickle/computer';
-import { cards, permissionRequests, taskSteps, tasks, type Db, type TakeoverResult } from '@pickle/db';
+import { cards, permissionRequests, taskSteps, tasks, type Db, type DbExecutor, type TakeoverResult } from '@pickle/db';
 import { closeTakeover, createTakeoverTx, patchCardTx, permissionChannel, publishEnvelope, readTakeover, type TakeoverPush, subscriberConnection } from '@pickle/events';
 import { liveConnKey, liveHostKey, liveLeaseKey, LIVE_LEASE_RENEW_MS, LIVE_LEASE_TTL_SECONDS, takeoverChannel, TAKEOVER_PREPARE, type LiveConnValue } from '@pickle/protocol';
 import { drivenTasks, releaseContainer, spareFirst, type PermissionLimits } from '@pickle/core/task/permission.js';
@@ -61,12 +61,31 @@ export interface OpenInput {
   now: Date;
 }
 
+/** 넘기기가 쥘 자리. 다른 넘기기가 있거나 비킬 대기가 모자라면 `null`, 아니면 비키게 할 대기들. */
+export async function holdingRoom(db: DbExecutor, limits: PermissionLimits, now: Date) {
+  const holding = await db
+    .select({ requestId: permissionRequests.id, taskId: permissionRequests.taskId, kind: permissionRequests.kind, code: sql<boolean>`coalesce(${permissionRequests.vault}->>'form', '') = 'code'` })
+    .from(permissionRequests)
+    .where(and(eq(permissionRequests.status, 'open'), isNull(permissionRequests.containerReleasedAt), gt(permissionRequests.holdUntil, now)))
+    .orderBy(asc(permissionRequests.createdAt));
+  const over = holding.length - (limits.slots - 1) + 1;
+  const yieldable = spareFirst(holding.filter((h) => !h.code && h.kind !== 'takeover'), await drivenTasks(db, holding.map((h) => h.taskId)));
+  if (holding.some((h) => h.kind === 'takeover') || over > yieldable.length) return null;
+  return { yieldable: yieldable.slice(0, Math.max(0, over)) };
+}
+
+/** 컨테이너의 남은 나이 안에 넘기기의 상한. 기다림과 조작 시간이 들어가지 않으면 `null`. */
+export function takeoverCap(live: LiveDeps, target: TakeoverTarget, now: Date): Date | null {
+  const expiresAt = target.endpoint.expiresAt ? Date.parse(target.endpoint.expiresAt) : Number.NaN;
+  const capAt = new Date(expiresAt - CAP_MARGIN_MS);
+  return capAt.getTime() - now.getTime() >= (live.holdSeconds + live.driveSeconds) * 1000 ? capAt : null;
+}
+
 /** 넘길 수 없으면 `null`(모델에는 거절 글 하나). 열면 작업은 `awaiting_permission` 이다. */
 export async function openTakeover(deps: { db: Db; redis: Redis }, live: LiveDeps, limits: PermissionLimits, a: OpenInput): Promise<OpenedTakeover | null> {
   const { db, redis } = deps;
-  const expiresAt = a.target.endpoint.expiresAt ? Date.parse(a.target.endpoint.expiresAt) : Number.NaN;
-  const capAt = new Date(expiresAt - CAP_MARGIN_MS);
-  if (!(capAt.getTime() - a.now.getTime() >= (live.holdSeconds + live.driveSeconds) * 1000)) return null;
+  const capAt = takeoverCap(live, a.target, a.now);
+  if (!capAt) return null;
   const host = a.target.screen.frontHost();
   if (!host) return null;
 
@@ -83,14 +102,8 @@ export async function openTakeover(deps: { db: Db; redis: Redis }, live: LiveDep
     .transaction(async (tx) => {
       // 쥔 대기의 수는 허락 대기와 같은 잠금으로 센다.
       await tx.execute(sql`select pg_advisory_xact_lock(hashtext('pickle:permission-holding'))`);
-      const holding = await tx
-        .select({ requestId: permissionRequests.id, taskId: permissionRequests.taskId, kind: permissionRequests.kind, code: sql<boolean>`coalesce(${permissionRequests.vault}->>'form', '') = 'code'` })
-        .from(permissionRequests)
-        .where(and(eq(permissionRequests.status, 'open'), isNull(permissionRequests.containerReleasedAt), gt(permissionRequests.holdUntil, a.now)))
-        .orderBy(asc(permissionRequests.createdAt));
-      const over = holding.length - (limits.slots - 1) + 1;
-      const yieldable = spareFirst(holding.filter((h) => !h.code && h.kind !== 'takeover'), await drivenTasks(tx, holding.map((h) => h.taskId)));
-      if (holding.some((h) => h.kind === 'takeover') || over > yieldable.length) return null;
+      const room = await holdingRoom(tx, limits, a.now);
+      if (!room) return null;
       await tx.select({ id: cards.id }).from(cards).where(eq(cards.id, a.taskCardId)).for('update');
       // 그만두거나 바꾸라는 말이 와 있으면 카드를 만들지 않는다.
       if (!(await transitionTask(tx, a.taskId, 'awaiting_permission', { unlessInterrupted: true }))) return null;
@@ -109,7 +122,7 @@ export async function openTakeover(deps: { db: Db; redis: Redis }, live: LiveDep
         ],
       });
       const yielded: Array<{ requestId: string; taskId: string }> = [];
-      for (const h of yieldable.slice(0, Math.max(0, over))) {
+      for (const h of room.yieldable) {
         if (await releaseContainer(tx, h.requestId, a.now)) yielded.push(h);
       }
       return { created, envs: [...created.envs, patched.env], yielded };

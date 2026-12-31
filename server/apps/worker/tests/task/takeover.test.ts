@@ -301,6 +301,7 @@ describe('직접 조작', () => {
     const done = runTask(deps(), taskId);
     await answer((await openRequest(taskId)).id, 'dismissed');
     await done;
+    expect(toolResults()).not.toContain('버릴 답');
     expect(toolResults()).toContain(USER_TAKEOVER_DISMISSED_TEXT);
     expect((await cardOf(taskId)).declined).toBeUndefined();
     expect(await requestsOf(taskId)).toHaveLength(1);
@@ -319,6 +320,45 @@ describe('직접 조작', () => {
     expect(await requestsOf(taskId)).toHaveLength(0);
     expect(await e.redis.exists(liveAskKey(taskId))).toBe(1);
     expect(await taskRow(taskId)).toMatchObject({ status: 'succeeded' });
+  });
+
+  it('다른 넘기기가 자리를 쥐었으면 답을 미루고 화면을 건드리지 않은 채 기다렸다가 넘긴다', async () => {
+    const other = await seeded();
+    const first = deferred();
+    let held = 0;
+    handler = () => (++held === 1 ? toolReply([takeover()]) : textReply('끝'));
+    const blocker = runTask(deps(), other.taskId);
+    const theirs = await openRequest(other.taskId);
+    const started = computer.screen.started;
+
+    const { taskId } = await seeded();
+    handler = () => {
+      void ask(taskId).then(() => first.resolve());
+      handler = () => textReply('끝');
+      return textReply('버릴 답');
+    };
+    const done = runTask(deps({ permission: { maxHolding: 100, slots: 101, pollMs: 20 } }), taskId);
+    await first.promise;
+    expect(computer.screen.started).toBe(started);
+    await answer(theirs.id, 'done');
+    await blocker;
+    await answer((await openRequest(taskId)).id, 'done');
+    await done;
+    expect(toolResults()).not.toContain('버릴 답');
+    expect(toolResults()).toContain(USER_TAKEOVER_DONE_TEXT);
+  });
+
+  it('사용자가 시작해 놓고 아무도 넘겨받지 않으면 컨테이너를 남기고 이어 간다', async () => {
+    const { taskId } = await seeded();
+    let turns = 0;
+    handler = () => {
+      if (++turns === 1) void ask(taskId);
+      return textReply('끝');
+    };
+    await runTask(deps({ live: live({ holdSeconds: 1 }) }), taskId);
+    expect(toolResults()).toContain(USER_TAKEOVER_DISMISSED_TEXT);
+    expect(computer.screen.finished).toBeGreaterThan(0);
+    expect((await taskRow(taskId)).errorCode).toBeNull();
   });
 
   it('보는 사람이 없으면 영상을 내리고, 다시 열면 켠다', async () => {

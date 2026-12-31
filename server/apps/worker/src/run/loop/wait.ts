@@ -418,7 +418,10 @@ async function handedOver(d: Desk, s: State, live: LiveDeps, o: { asked: OpenedT
   }
   const result = ended.result;
   /** 컨테이너를 남기는 끝은 영상을 끄고 가린 뒤에 잇는다. */
-  const keeps = result === 'done' || result === 'dismissed' || (result === 'cancelled' && (await pendingInterrupt(db, taskId)) === 'change');
+  // 사용자가 시작해 놓고 아무도 넘겨받지 않았으면 화면은 그대로라 컨테이너를 남긴다.
+  const unclaimed = byUser && result === 'timeout' && !ended.opened;
+  const timedOut = result === 'timeout' && !unclaimed;
+  const keeps = unclaimed || result === 'done' || result === 'dismissed' || (result === 'cancelled' && (await pendingInterrupt(db, taskId)) === 'change');
   const dead = result === 'done' && current.alive && !(await current.alive());
   let failed = false;
   if (keeps) {
@@ -436,7 +439,7 @@ async function handedOver(d: Desk, s: State, live: LiveDeps, o: { asked: OpenedT
   }
   if (result === 'cancelled' && !keeps) return 'end';
   const closing = result === 'done' && capAt.getTime() - now().getTime() < CLOSING_MS;
-  if (failed || closing || result === 'timeout') await d.dropComputer();
+  if (failed || closing || timedOut) await d.dropComputer();
   else await viewOf(current)?.start();
   // 기다린 시간은 경과 시간에서 뺀다.
   s.startedAt = new Date(s.startedAt.getTime() + (now().getTime() - askedAt.getTime()));
@@ -448,7 +451,7 @@ async function handedOver(d: Desk, s: State, live: LiveDeps, o: { asked: OpenedT
   await d.follow();
   await publishStatus(redis, userId, task.title ?? null);
   // 컨테이너가 없으면 시간 넘김처럼 마무리한다.
-  if (result === 'timeout' || failed) {
+  if (timedOut || failed) {
     s.takeoverMissed = true;
     s.lastToolOk = true;
     return answered(false, TAKEOVER_TIMEOUT_TEXT);
@@ -459,7 +462,7 @@ async function handedOver(d: Desk, s: State, live: LiveDeps, o: { asked: OpenedT
   }
   if (byUser && result === 'done') return answered(true, USER_TAKEOVER_DONE_TEXT);
   // 스스로 시작한 것을 그만둔 것은 일을 거절한 것이 아니다.
-  if (byUser && result === 'dismissed') return answered(true, USER_TAKEOVER_DISMISSED_TEXT);
+  if (byUser && (result === 'dismissed' || unclaimed)) return answered(true, USER_TAKEOVER_DISMISSED_TEXT);
   if (result === 'dismissed') {
     // 사용자가 그만둔 것이다. 그 뒤 아무것도 하지 않고 끝나면 「그만뒀어요」다.
     s.refusedIdle = true;

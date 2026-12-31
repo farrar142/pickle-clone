@@ -189,6 +189,29 @@ describe('끊기', () => {
     expect(h.neko.got.all).toEqual([]);
   });
 
+  it('보기를 여는 중에 화면을 닫아도 api 에 알린다', async () => {
+    h = await harness();
+    const open = h.api.openSession.bind(h.api);
+    let release = (): void => {};
+    let asked = (): void => {};
+    const opening = new Promise<void>((resolve) => (asked = resolve));
+    h.api.openSession = async (req) => {
+      const out = await open(req);
+      asked();
+      await new Promise<void>((resolve) => (release = resolve));
+      return out;
+    };
+    h.api.tokens.set('tok', { ...h.session('t1', 1), viewOnly: true });
+    // 서버 쪽 끊김 시점을 시험이 정하려고 소켓 없이 붙인다.
+    const link = h.hub.accept({ send: () => {}, close: () => {} });
+    link.message(JSON.stringify({ t: 'auth', token: 'tok' }));
+    await opening;
+    link.closed();
+    release();
+    while (!h.api.lefts.length) await new Promise<void>((r) => setImmediate(r));
+    expect(h.api.lefts).toEqual(['t1']);
+  });
+
   it('토큰이 끝났거나 lease 가 없으면 neko 에 붙지 않는다', async () => {
     h = await harness();
     const page = await h.connect();

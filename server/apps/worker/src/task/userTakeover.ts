@@ -4,15 +4,28 @@
  */
 import { REQUEST_TAKEOVER, type AgentCall } from '@pickle/agent';
 import { liveAskKey } from '@pickle/protocol';
+import { DEFAULT_PERMISSION_LIMITS } from '@pickle/core/task/permission.js';
 import type { Desk } from '../run/loop/desk.js';
+import { holdingRoom, takeoverCap } from './takeover.js';
 
 const PREFIX = 'user-takeover:';
 
 export const userCall = (seq: number): AgentCall => ({ id: `${PREFIX}${seq}`, name: REQUEST_TAKEOVER, input: {} });
 export const isUserCall = (call: AgentCall): boolean => call.id.startsWith(PREFIX);
 
-/** 사용자가 넘겨받겠다고 했고 지금 컴퓨터 화면이 있다. */
-export async function userAsked(d: Desk): Promise<boolean> {
-  if (!d.deps.live || d.pcMode || !d.session?.takeover) return false;
-  return (await d.redis.exists(liveAskKey(d.taskId))) === 1;
+/**
+ * 사용자가 넘겨받겠다고 했을 때 지금 넘길 수 있는가. 화면을 건드리지 않고 본다.
+ * `busy` 는 다른 넘기기·대기가 자리를 쥔 것이라 기다리면 풀린다. `none` 은 뜻이 없거나 이 화면으로는 못 넘긴다.
+ */
+export async function userRoom(d: Desk): Promise<'open' | 'busy' | 'none'> {
+  const { live } = d.deps;
+  const session = d.session;
+  if (!live || d.pcMode || d.computerGone || !session?.takeover) return 'none';
+  if ((await d.redis.exists(liveAskKey(d.taskId))) !== 1) return 'none';
+  if (session.alive && !(await session.alive())) return 'none';
+  const now = d.now();
+  if (!takeoverCap(live, session.takeover, now) || !session.takeover.screen.frontHost()) return 'none';
+  return (await holdingRoom(d.db, { ...DEFAULT_PERMISSION_LIMITS, ...d.deps.permission }, now)) ? 'open' : 'busy';
 }
+
+export const userAsked = async (d: Desk): Promise<boolean> => (await userRoom(d)) === 'open';
