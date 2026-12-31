@@ -203,7 +203,7 @@ services:
 
   vault-node:
     profiles: [vault]
-    image: ghcr.io/farrar142/pickle-clone-vault-node@sha256:7525cd81ea81986721528bf95f113336397091fcb4a3d21d0e4682bd168e11d0
+    image: ghcr.io/farrar142/pickle-clone-vault-node@sha256:3671ba4b2534be210d63909268f064368e1ddbf0b9ece2bd114c9e5aef7f400e
     environment:
       CREDENTIAL_ENCLAVE_ENV: local
       CREDENTIAL_ENCLAVE_ROLE: call
