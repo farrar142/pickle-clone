@@ -235,7 +235,7 @@ $env:JAVA_HOME = "C:\Program Files\Android\Android Studio\jbr"
 .\gradlew.bat assembleProdDebug "-Ppickle.serverUrl=http://localhost:18420" "-Ppickle.liveUrl=http://localhost:18421"
 $adb = "$env:ANDROID_HOME\platform-tools\adb.exe"
 & $adb install -r app\build\outputs\apk\prod\debug\app-prod-debug.apk
-18420,18421,7880,7881,18494,55409 | ForEach-Object { & $adb reverse "tcp:$_" "tcp:$_" }
+18420,18421,7880,7881,18494,55409,3478 | ForEach-Object { & $adb reverse "tcp:$_" "tcp:$_" }
 ```
 
 ### 도메인으로 운영

@@ -118,7 +118,7 @@ for k in MAIL_ GOOGLE_ NAVER_ DEV_IMAP IMAGE_ PUBLIC_BASE_URL; do lacks .env.stu
 has .env PUBLIC_BASE_URL=https://api.pickle.test
 has .env LIVE_PUBLIC_URL=https://live.pickle.test
 profile https
-for p in mail stub-google stub-naver stub-mcp; do no_profile "$p"; done
+for p in mail stub-google stub-naver stub-mcp turn-local; do no_profile "$p"; done
 for k in 메일 모델 Google 네이버 MCP; do row "$k" 실제; done
 row 그림 끔
 row 읽기 스텁
