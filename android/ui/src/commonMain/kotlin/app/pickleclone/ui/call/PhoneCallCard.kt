@@ -92,7 +92,8 @@ internal fun PhoneCallCard(card: ProactiveCard) {
     // 걸기를 누른 카드는 그 전화의 상태를 보인다. 실제 전화는 진행과 멈추는 단추도 보인다. 전화 id 가 없는 옛 카드는 보이지 않는다.
     val callId = (fields["phoneCallId"] as? Value.Str)?.v
     val progress = if (callId != null && card.state.cardStatus() == "done") rememberCardCall(callId) else null
-    val label = progress?.call?.let { phoneStatusLabel(it) }
+    // 연습 전화는 잡히는 것이 없어 결과(「예약됨」)가 아니라 전화의 상태를 적는다.
+    val label = progress?.call?.let { phoneStatusLabel(if (movesWarning) it else it.copy(resultLabel = null)) }
     val shown = when {
         label != null -> Value.Obj(fields + ("warning" to Value.Null) + ("statusText" to Value.Str(label)))
         !movesWarning -> card.state

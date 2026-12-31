@@ -213,6 +213,8 @@ if [ -n "$auto" ]; then
     stub MEDIA_READER_PROVIDER stub
   fi
 fi
+# 도메인이 없으면 앱이 직접 조작의 중계(coturn)에 localhost 로 닿을 길을 연다. Docker Desktop 은 호스트 망의 포트를 컴퓨터에 내주지 않는다.
+[ -n "$domain" ] || [ -z "$auto" ] || profiles="$profiles,turn-local"
 export COMPOSE_PROFILES="${profiles#,}"
 
 # 도메인이 없으면 이 컴퓨터의 주소를 쓴다. 나중에 도메인을 넣을 수 있게 .env 에는 남기지 않는다.
@@ -252,6 +254,7 @@ local_media() {
   [ -n "$(get .env LIVEKIT_NODE_IP)" ] || export LIVEKIT_NODE_IP="$ip"
   [ -z "$(get .env LIVE_TURN_URLS)" ] || return 0
   export LIVE_TURN_URLS="turn:$ip:3478?transport=udp,turn:$ip:3478?transport=tcp"
+  [[ ",$COMPOSE_PROFILES," != *,turn-local,* ]] || LIVE_TURN_URLS="turn:localhost:3478?transport=tcp,$LIVE_TURN_URLS"
   stub LIVE_TURN_URLS "$LIVE_TURN_URLS"
 }
 
@@ -355,6 +358,7 @@ if [ -n "$auto" ]; then
   gone stub-google dev-google
   gone stub-naver dev-imap
   gone stub-mcp dev-mcp
+  gone turn-local turn-local
 fi
 
 # 자동 배포(deploy/fork-deploy.sh)의 로그에는 초대 코드와 주소를 남기지 않는다.

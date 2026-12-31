@@ -112,4 +112,8 @@ describe('끼워 넣는 말', () => {
     expect(localize('en', '1명')).toBe('1 person');
     expect(localize('ja', '네이버 메일을 연결했어요. 매일 아침 일정을 모아 알려 드릴까요?')).toBe('Naverメールを連携しました。毎朝予定をまとめてお知らせしますか？');
   });
+  it('연습 전화 카드의 제목과 결과 줄의 머리를 옮긴다', () => {
+    expect(localize('en', '연습 전화를 걸까요?')).toBe('Make a practice call?');
+    expect(localize('en', '연습 전화 · 확인 치과')).toBe('Practice call · 확인 치과');
+  });
 });

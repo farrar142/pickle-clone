@@ -11,7 +11,7 @@ port() {
 }
 
 for p in "$(port API_BIND_PORT 18420)" "$(port LIVE_BIND_PORT 18421)" "$(port LIVEKIT_BIND_PORT 7880)" \
-  "$(port LIVEKIT_TCP_PORT 7881)" "$(port STUB_GOOGLE_PORT 18494)" "$(port DEV_MCP_BIND_PORT 55409)"; do
+  "$(port LIVEKIT_TCP_PORT 7881)" "$(port STUB_GOOGLE_PORT 18494)" "$(port DEV_MCP_BIND_PORT 55409)" 3478; do
   adb "$@" reverse "tcp:$p" "tcp:$p" >/dev/null
   echo "이었다: $p"
 done

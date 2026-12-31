@@ -981,6 +981,8 @@ export const CATALOG: ReadonlyArray<readonly [ko: string, en: string, ja: string
   ['부탁한 일을 마쳤어요', 'Finished the requested task', '依頼された作業を終えました'],
   ['부탁한 일을 하지 못했어요', 'Couldn’t do the requested task', '依頼された作業はできませんでした'],
   ['{0}를 걸까요?', 'Call {0}?', '{0}に電話をかけますか？'],
+  ['연습 전화', 'Practice call', '練習電話'],
+  ['연습 전화를 걸까요?', 'Make a practice call?', '練習電話をかけますか？'],
   ['오늘 걸 수 있는 횟수를 다 썼어요', 'You’ve used up today’s calls', '今日かけられる回数を使い切りました'],
   ['실제로 전화가 가지 않아요. 내 앱에서 내가 받아요', 'No real call is made. You answer it in your own app', '実際の電話は発信されません。自分のアプリで自分が出ます'],
   ['연습 전화 걸기', 'Make practice call', '練習電話をかける'],

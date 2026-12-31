@@ -74,7 +74,7 @@ has .env.stub IMAGE_PROVIDER=stub
 has .env.stub MEDIA_READER_PROVIDER=stub
 grep -q ' mcp=/app/server/apps/api/dev-mcp/servers.json,dev-mcp ::' "$dir/log" || fail "가짜 MCP 서버 목록이 compose 에 가지 않았다"
 has .env.stub PUBLIC_BASE_URL=http://localhost:18420
-for p in mail stub stub-google stub-naver stub-mcp egress; do profile "$p"; done
+for p in mail stub stub-google stub-naver stub-mcp egress turn-local; do profile "$p"; done
 no_profile https
 grep -q 'shop=198.51.100.17 live=http://localhost:18421 livekit=ws://localhost:7880 ' "$dir/log" || fail "localhost 주소나 가짜 가게 주소가 compose 에 가지 않았다"
 # 스텁 값과 localhost 주소는 .env 에 남기지 않는다(값을 넣으면 바로 실제가 되게).

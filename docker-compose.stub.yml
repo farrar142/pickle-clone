@@ -46,6 +46,21 @@ services:
     mem_limit: 128m
     restart: unless-stopped
 
+  # 직접 조작의 중계(coturn)를 이 컴퓨터의 127.0.0.1:3478 로 잇는다(폰·에뮬레이터는 adb reverse 로 닿는다).
+  turn-local:
+    profiles: [turn-local]
+    image: ${APP_IMAGE:?APP_IMAGE 가 없다}
+    entrypoint: ["node", "-e", "const net = require('net'); net.createServer((a) => { const b = net.connect(3478, process.env.TURN_HOST); a.pipe(b).pipe(a); a.on('error', () => b.destroy()); b.on('error', () => a.destroy()); }).listen(3478)"]
+    environment:
+      TURN_HOST: ${LIVE_TURN_IP:-127.0.0.1}
+    ports:
+      - "127.0.0.1:3478:3478"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 128m
+    restart: unless-stopped
+
   api:
     environment: *stub_env
 
