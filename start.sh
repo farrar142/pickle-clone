@@ -85,8 +85,21 @@ put .env VAULT_GATE_URL http://vault-gate:8090
 # 값 없이 처음 띄운 서버는 자동화와 계정 삭제도 켠다. .env 에 0 을 적었으면 그대로 둔다. 계정 삭제는 작업 컴퓨터가 있어야 한다.
 if [ -n "$auto" ] && [ -n "$new_server" ]; then
   put .env AUTOMATIONS_ENABLED 1
-  [ "$(get .env COMPUTER_ENABLED)" = 0 ] || put .env ACCOUNT_DELETION_ENABLED 1
+  [ "$(get .env COMPUTER_ENABLED)" = 0 ] || { put .env ACCOUNT_DELETION_ENABLED 1; put .env ACCOUNT_DELETION_DEFAULTED on; }
 fi
+# 여기서 켠 계정 삭제는 작업 컴퓨터를 끄면 함께 끄고(켠 채면 서버가 뜨지 않는다), 다시 켜면 함께 켠다. 직접 켠 값은 바꾸지 않는다.
+rewrite() { sed -i.bak "s/^$1=.*/$1=$2/" .env && rm .env.bak; }
+case "$(get .env COMPUTER_ENABLED)$(get .env ACCOUNT_DELETION_DEFAULTED)$(get .env ACCOUNT_DELETION_ENABLED)" in
+  0on1)
+    rewrite ACCOUNT_DELETION_ENABLED 0
+    rewrite ACCOUNT_DELETION_DEFAULTED off
+    echo "작업 컴퓨터를 꺼서 계정 삭제도 끈다."
+    ;;
+  1off0)
+    rewrite ACCOUNT_DELETION_ENABLED 1
+    rewrite ACCOUNT_DELETION_DEFAULTED on
+    ;;
+esac
 [ "$(get .env ACCOUNT_DELETION_ENABLED)" != 1 ] || put .env ACCOUNT_DELETION_BUCKET pickle-deletions
 
 # 비밀 보관(docs/operations.md 「비밀 보관」). KMS 열쇠는 한 번 만들면 바꾸지 않는다.

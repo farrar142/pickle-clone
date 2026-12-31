@@ -205,6 +205,15 @@ lacks log 'LEDGER='
 fresh own-bucket ACCOUNT_DELETION_BUCKET=my-ledger
 ok
 grep -q 'LEDGER=my-ledger minio' "$dir/log" || fail "직접 넣은 장부 버킷 이름을 따르지 않는다"
+# start.sh 가 켠 계정 삭제는 작업 컴퓨터를 따라 꺼지고 켜진다.
+fresh computer-off
+ok
+sed -i.bak 's/^COMPUTER_ENABLED=1$/COMPUTER_ENABLED=0/' "$dir/.env"
+ok
+has .env ACCOUNT_DELETION_ENABLED=0
+sed -i.bak 's/^COMPUTER_ENABLED=0$/COMPUTER_ENABLED=1/' "$dir/.env"
+ok
+has .env ACCOUNT_DELETION_ENABLED=1
 # 이미 돌던 auto 서버는 켜지 않는다.
 fresh running PICKLE_STUB=auto DB_PASSWORD=kept
 ok
