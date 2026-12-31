@@ -3,7 +3,8 @@ import type { AskReason, Judge, PcLevel, PcTab, Verdict } from './judgment.js';
 import type { PcAsk, PcCall, PcOutput, PcResult, RejectCode } from './messages.js';
 import { appGrantMessage, screenActMessage, type ScreenCard } from './screen.js';
 import { APPROVAL_TTL_MS, approvalMessage, capMessage, effectiveLevel, inputHash, isSignedCap, verifyByPhone, type Cap, type SignedCap } from './signing.js';
-import { checkPcInput, isPcTool, isScreenTool } from './tools.js';
+import { checkPcInput, isPcTool, isScreenTool, secretInputs, SECRET_BLOCKED_TOOLS } from './tools.js';
+import { secretMasker } from './mask.js';
 
 /** 카드에 보이고 서명에 담는 것. */
 interface Held {
@@ -32,7 +33,7 @@ export interface PcExecution {
 }
 
 /** `tainted`·`pcRead` 는 서버가 말한 것과 PC 가 본 것을 합친 값이다. `approvedFor`·`approvedTargets` 는 `approved` 를 받을 때 보인 까닭과 탭. */
-export type Execute = (call: PcCall, context: { signal: AbortSignal; tainted: boolean; pcRead?: boolean; tabRead?: boolean; approved?: string; approvedFor?: AskReason[]; approvedTargets?: PcTab[]; approvedScreen?: ScreenCard }) => Promise<PcExecution>;
+export type Execute = (call: PcCall, context: { signal: AbortSignal; /** 비밀 값을 넣은 일이면 있다. 글을 자르기 전에 건다. */ mask?: (text: string) => string; tainted: boolean; pcRead?: boolean; tabRead?: boolean; approved?: string; approvedFor?: AskReason[]; approvedTargets?: PcTab[]; approvedScreen?: ScreenCard }) => Promise<PcExecution>;
 
 /** 일마다의 표시(§10). 한번 켜지면 꺼지지 않는다. PC 프로그램은 디스크에 둔다. */
 export interface TaskMarks {
@@ -43,6 +44,8 @@ export interface TaskMarks {
   glanced?: boolean;
   /** 이 일의 바깥 글을 폰이 푼 PC. 일이 끝날 때까지 간다. */
   released?: string;
+  /** 이 일의 명령에 비밀 값을 넣었다. 그 뒤의 결과는 가리고, 가릴 값을 잊었으면 PC 를 더 다루지 않는다. */
+  secrets?: boolean;
 }
 
 export interface MarkStore {
@@ -109,6 +112,27 @@ interface Issued {
 const sites = (targets: PcTab[] = []): string => JSON.stringify(targets.map(({ tab, url }) => [tab, URL.canParse(url) ? new URL(url).origin : url]));
 const moved = (asked?: PcTab[], now?: PcTab[]): boolean => sites(asked) !== sites(now);
 
+/** 값이 짧으면 겹칠 수 있는, 꼴이 정해진 칸. */
+const PROTOCOL_KEYS = new Set(['status', 'code', 'mime', 'nonce', 'why', 'kind', 'reasons']);
+
+/** 결과의 모든 글에서 값을 가린다. 그림과 파일은 가릴 수 없어 뺀다. */
+function scrub(result: PcResult, mask: (text: string) => string): PcResult {
+  const walk = (v: unknown): unknown =>
+    typeof v === 'string' ? mask(v) : Array.isArray(v) ? v.map(walk) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, PROTOCOL_KEYS.has(k) ? x : walk(x)])) : v;
+  if (result.status === 'done') {
+    const output = { ...result.output };
+    delete output.image;
+    delete output.file;
+    return { ...result, output: walk(output) as typeof output };
+  }
+  if (result.status === 'ask') {
+    const ask = { ...result.ask };
+    delete ask.previewData;
+    return { ...result, ask: walk(ask) as typeof ask };
+  }
+  return walk(result) as PcResult;
+}
+
 /** PC 프로그램이 요청 하나를 다루는 순서: 중복 → 입력 → 판정 → 폰 서명 → 실행. 판정과 실행은 끼워 넣는다. */
 export class PcRuntime {
   /** 확장 팝업에서 낮춘 PC 고정 상한. */
@@ -123,6 +147,8 @@ export class PcRuntime {
   private readonly screens = new Map<string, JournalEntry>();
   /** PC 앞의 사용자가 멈춘 일. */
   private readonly halted = new Set<string>();
+  /** 일마다 명령에 넣은 비밀 값. 가리기에만 쓰고 메모리에만 둔다. */
+  private readonly secretValues = new Map<string, Set<string>>();
   private readonly haltListeners = new Set<(taskId: string) => void>();
   private readonly running = new Map<string, { fingerprint: string; callId: string; abort: AbortController; result: Promise<PcResult> }>();
 
@@ -147,6 +173,13 @@ export class PcRuntime {
   }
 
   async handle(request: PcCall): Promise<PcResult> {
+    const result = await this.dispatch(request);
+    // 실행 전에 나가는 답(묻기·막기)에도 앞 명령이 띄운 값이 실릴 수 있다.
+    const held = this.secretValues.get(request.taskId);
+    return held ? scrub(result, secretMasker([...held])) : result;
+  }
+
+  private async dispatch(request: PcCall): Promise<PcResult> {
     const seen = this.marks.get(request.taskId);
     const call = { ...request, tainted: request.tainted || seen.tainted, pcRead: !!request.pcRead || seen.pcRead };
     const marked = { tainted: call.tainted, read: false, ...(call.pcRead ? { pcRead: true } : {}) };
@@ -157,6 +190,10 @@ export class PcRuntime {
     const key = `${call.taskId}:${call.seq}`;
     const hash = inputHash(call.input);
     const fingerprint = `${call.tool}:${hash}`;
+    if (seen.secrets || secretInputs(call.input).length > 0) {
+      const refused = this.refuseSecrets(call, !!seen.secrets);
+      if (refused) return { status: 'blocked', code: 'bad_input', reason: refused, ...marked };
+    }
     const mismatch = (): PcResult => ({ status: 'rejected', code: 'seq_mismatch', reason: '같은 순번에 다른 요청이 왔어요.', ...marked });
 
     if (this.halted.has(call.taskId)) return { status: 'rejected', code: 'stopped', reason: '멈췄어요.', ...marked };
@@ -225,6 +262,11 @@ export class PcRuntime {
       return { status: 'blocked', code: 'bad_input', reason: '이 요청을 확인하지 못했어요.', ...marked };
     }
     if (verdict.kind === 'block') return { status: 'blocked', code: verdict.code, reason: verdict.reason, ...marked };
+    const secrets = secretInputs(input);
+    // 비밀 값을 넣는 명령은 판정이 「바로」여도 묻는다.
+    if (secrets.length > 0 && !(verdict.kind === 'ask' && verdict.reasons.includes('secrets'))) {
+      verdict = verdict.kind === 'ask' ? { ...verdict, reasons: ['secrets', ...verdict.reasons] } : { kind: 'ask', reasons: ['secrets'], folder: String(input.cwd ?? '') };
+    }
     let approved: { approved: string; approvedFor: AskReason[]; approvedTargets?: PcTab[]; approvedScreen?: ScreenCard } | undefined;
     if (verdict.kind === 'ask' && !call.approval) return { status: 'ask', ask: this.issue(key, fingerprint, verdict, released ? undefined : call.outside), ...marked };
     if (resumed || verdict.kind === 'ask') {
@@ -246,10 +288,21 @@ export class PcRuntime {
     }
     const stopped: PcResult = { status: 'rejected', code: 'stopped', reason: '멈췄어요.', ...marked };
     if (signal.aborted) return stopped;
+    if (secrets.length > 0) {
+      const env = call.env ?? {};
+      if (!approved || secrets.some((s) => !Object.hasOwn(env, s.env) || !env[s.env]) || Object.keys(env).length !== secrets.length) return { status: 'blocked', code: 'bad_input', reason: '넣을 값이 오지 않았어요.', ...marked };
+      // 실행이 도중에 죽어도 남게 먼저 적는다.
+      this.marks.add(taskId, { ...this.marks.get(taskId), secrets: true });
+      const held = this.secretValues.get(taskId) ?? new Set<string>();
+      for (const value of Object.values(env)) held.add(value);
+      this.secretValues.set(taskId, held);
+    }
+    const held = this.secretValues.get(taskId);
+    const mask = held ? secretMasker([...held]) : undefined;
     this.record(tool, key, { fingerprint });
     let result: PcResult;
     try {
-      const done = await this.options.execute(call, { signal, tainted, pcRead, tabRead, ...approved });
+      const done = await this.options.execute(call, { signal, tainted, pcRead, tabRead, ...approved, ...(mask ? { mask } : {}) });
       const read = done.read ?? !!done.tainted;
       const glanced = !!done.tainted && !read;
       const marks = { tainted: tainted || !!done.tainted, pcRead: pcRead || !!done.pcRead, ...(done.tabRead ? { tabRead: true } : {}), ...(glanced ? { glanced } : {}) };
@@ -264,8 +317,17 @@ export class PcRuntime {
       result = { status: 'done', ok: false, output: { text: (e as Error).message }, ...marked };
     }
     if (signal.aborted) result = stopped;
+    if (mask) result = scrub(result, mask);
     this.record(tool, key, { fingerprint, result });
     return result;
+  }
+
+  private refuseSecrets({ taskId, tool, input, tainted }: PcCall, used: boolean): string | null {
+    // 바깥 글이 시킨 명령일 수 있다. 값을 넣은 뒤에 읽은 글도 다음 명령에 값을 넣지 못하게 한다.
+    if (secretInputs(input).length > 0 && tainted) return '바깥 글을 읽은 일에서는 비밀 값을 넣지 않아요.';
+    if (!used) return null;
+    if (SECRET_BLOCKED_TOOLS.has(tool)) return '비밀 값을 넣은 일에서는 화면을 캡처하거나 파일을 보내지 않아요.';
+    return this.secretValues.has(taskId) ? null : 'PC 프로그램이 다시 켜져 가릴 값을 잊었어요. 이 일에서는 PC 를 더 다루지 않아요.';
   }
 
   private record(tool: string, key: string, entry: JournalEntry): void {
@@ -335,7 +397,7 @@ export class PcRuntime {
       this.issued.delete(nonce);
       return {};
     }
-    const statement = { pcId: this.options.pcId, taskId: call.taskId, seq: call.seq, tool: call.tool, inputHash: hash, folder: issued.folder, nonce, expiresAt: issued.expiresAt, ...(issued.targets ? { targets: issued.targets } : {}) };
+    const statement = { ...(secretInputs(call.input).length > 0 ? { secrets: true } : {}), pcId: this.options.pcId, taskId: call.taskId, seq: call.seq, tool: call.tool, inputHash: hash, folder: issued.folder, nonce, expiresAt: issued.expiresAt, ...(issued.targets ? { targets: issued.targets } : {}) };
     const signed = (outside?: number): boolean => verifyByPhone(this.options.phonePublicKey, approvalMessage({ ...statement, ...(outside === undefined ? {} : { outside }) }), signature);
     const release = issued.release && signed(issued.release.outside) ? issued.release : undefined;
     // 옛 앱은 탭 대상 없이 서명한다.

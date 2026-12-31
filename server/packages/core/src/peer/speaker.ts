@@ -7,8 +7,12 @@ import type { Redis } from 'ioredis';
 import {
   buildPeerContext,
   checkOutbound,
+  DEFAULT_PROVIDER,
   describeFailure,
   hitsNever,
+  material,
+  parseReadConnected,
+  type ConnectedKind,
   peerToolSet,
   pickRouter,
   runAgentStep,
@@ -16,10 +20,12 @@ import {
   type ModelRouter,
   type PeerContextInput,
 } from '@pickle/agent';
-import { contacts, facts, peerErrands, peerMessages, peerProposals, peerQuestions, pickles, users, type Db } from '@pickle/db';
+import { connections, contacts, facts, peerErrands, peerMessages, peerProposals, peerQuestions, pickles, users, type Db } from '@pickle/db';
 import { neverTexts, postMessageTx, publishEnvelope, type OutboundGuard, type Speaker, type SpeakerAction, type TurnToken } from '@pickle/events';
 import {
   asksForSecret,
+  categoryMinLevel,
+  levelAtLeast,
   formatStartsAt,
   maskCardNumbers,
   MEMO_MAX,
@@ -39,6 +45,8 @@ export const WITHHELD_NOTICE = '말하지 않는 목록에 있어 보내지 않�
 
 /** 차례 하나의 모델 호출 수(§9). 검사도 그만큼이다. */
 const ATTEMPTS = 2;
+/** 차례 하나에 연결 앱을 읽는 수. */
+const READS_MAX = 2;
 const TURN_MS = 60_000;
 const MAX_OUTPUT_TOKENS = 4_000;
 
@@ -48,6 +56,12 @@ export interface SpeakerDeps {
   router: ModelRouter;
   /** 없으면 [createOutboundGuard]. */
   guard?: OutboundGuard;
+  /** 공개 범위에 따르는 연결 앱 읽기(명세 21 §4). 없으면 도구를 주지 않는다. */
+  connected?: {
+    /** 개인 정보를 보낼 수 있는 모델 공급자. */
+    providers: readonly string[];
+    read(userId: string, args: { kind: ConnectedKind; query?: string; from?: string; to?: string }): Promise<string[]>;
+  };
   log?: (line: string) => void;
 }
 
@@ -146,7 +160,13 @@ async function loadContext(deps: SpeakerDeps, turn: TurnToken, now: Date): Promi
   const rejections = proposals
     .filter((p) => p.status === 'rejected' && (side === 'requester' ? p.requesterAnswer : p.responderAnswer) === 'reject')
     .map((p) => ({ what: p.startsAt ? `${formatStartsAt(p.startsAt)}${p.place ? ` · ${p.place}` : ''} 약속` : '부탁', text: p.rejectText }));
+  const shared = deps.connected
+    ? await db.select({ mail: connections.mailOn, calendar: connections.calendarOn }).from(connections).where(and(eq(connections.userId, userId), eq(connections.status, 'connected'), eq(connections.peerShare, 'by_level')))
+    : [];
+  // 메일은 가장 좁은 분류, 일정은 일정 분류의 단계를 따른다.
+  const connected = (['mail', 'calendar'] as const).filter((k) => shared.some((c) => c[k]) && levelAtLeast(contact.level, categoryMinLevel(k === 'mail' ? 'other' : 'schedule')));
   return {
+    connected,
     ownerName: owner?.name ?? '주인',
     pickleName: owner?.pickleName ?? '피클',
     alias: contact.alias,
@@ -171,24 +191,36 @@ export function createSpeaker(deps: SpeakerDeps): Speaker {
   async function speak(turn: TurnToken, now: Date): Promise<SpeakerAction> {
     const context = await loadContext(deps, turn, now);
     if (!context) return { kind: 'failed' };
-    const { system, messages } = buildPeerContext(context);
-    const tools = peerToolSet(turn.allowed);
-    const router = pickRouter(deps.router, turn.userId).router;
+    let router = pickRouter(deps.router, turn.userId).router;
+    // 연결 앱의 글은 개인 정보를 보낼 수 있는 공급자에게만 간다.
+    const own = router.providerFor?.(turn.userId) ?? DEFAULT_PROVIDER;
+    const readable = deps.connected?.providers.includes(own) ? (context.connected ?? []) : [];
+    if (readable.length) router = router.use?.(own, turn.userId, { noOverflow: true }) ?? router;
+    const reads: string[] = [];
+    const { system, messages } = buildPeerContext({ ...context, connected: readable });
     const abortSignal = AbortSignal.timeout(router.patience?.turnMs ?? TURN_MS);
     const owner = [context.quote, context.allow, ...context.answers.map((a) => a.answer), ...context.rejections.map((r) => r.text)].filter((s): s is string => !!s);
 
     const retries: string[] = [];
     let blocked = false;
     for (let i = 0; i < ATTEMPTS; i++) {
+      const read = reads.length < READS_MAX ? readable : [];
       const step = await runAgentStep({
         router,
         system,
-        messages: [...messages, ...retries.map((content) => ({ role: 'user' as const, content }))],
-        tools,
+        messages: [...messages, ...[...reads, ...retries].map((content) => ({ role: 'user' as const, content }))],
+        tools: peerToolSet(turn.allowed, read),
         now,
         maxOutputTokens: MAX_OUTPUT_TOKENS,
         abortSignal,
       });
+      const wanted = parseReadConnected(step.calls, read);
+      if (wanted) {
+        reads.push(`[연결한 앱에서 읽은 것]\n${await readConnected(turn.userId, wanted, context.never)}`);
+        // 읽기는 다시 만든 횟수로 세지 않는다.
+        i--;
+        continue;
+      }
       const action = parsePeerCall(step, turn, now);
       blocked = false;
       if (!action) {
@@ -205,6 +237,16 @@ export function createSpeaker(deps: SpeakerDeps): Speaker {
       retries.push(`[다시] 검사에서 막혔습니다(까닭: ${verdict.reason}). 다른 내용으로 다시 만듭니다.`);
     }
     return blocked && turn.allowed.includes('ask_owner') ? { kind: 'ask_owner', question: BLOCKED_QUESTION } : { kind: 'failed' };
+  }
+
+  async function readConnected(userId: string, args: { kind: ConnectedKind; query?: string; from?: string; to?: string }, never: string[]): Promise<string> {
+    try {
+      const lines = (await deps.connected!.read(userId, args)).filter((l) => !hitsNever(l, never));
+      return lines.length ? lines.map(material).join('\n') : '(찾은 것이 없습니다)';
+    } catch (e) {
+      log(JSON.stringify({ level: 'warn', event: 'peer_read_failed', ...describeFailure(e) }));
+      return '(읽지 못했습니다)';
+    }
   }
 
   return {

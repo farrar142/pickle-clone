@@ -59,6 +59,7 @@ import app.pickleclone.ui.resources.pc_field_cwd
 import app.pickleclone.ui.resources.pc_field_folder
 import app.pickleclone.ui.resources.pc_field_path
 import app.pickleclone.ui.resources.pc_field_ref
+import app.pickleclone.ui.resources.pc_field_secrets
 import app.pickleclone.ui.resources.pc_field_submit
 import app.pickleclone.ui.resources.pc_field_text
 import app.pickleclone.ui.resources.pc_field_timeout
@@ -75,6 +76,7 @@ import app.pickleclone.ui.resources.pc_reason_other
 import app.pickleclone.ui.resources.pc_reason_overwrite
 import app.pickleclone.ui.resources.pc_reason_pay
 import app.pickleclone.ui.resources.pc_reason_screen_app
+import app.pickleclone.ui.resources.pc_reason_secrets
 import app.pickleclone.ui.resources.pc_reason_send
 import app.pickleclone.ui.resources.pc_reason_settings
 import app.pickleclone.ui.resources.pc_reason_tainted
@@ -118,6 +120,7 @@ internal fun pcRequest(raw: JsonElement?): PcRequest? {
         // 까닭에 「바깥 글을 읽음」이 보일 때만 푼다.
         outside = long("outside")?.takeIf { "tainted" in reasons },
         targets = o["targets"]?.takeIf { it !is JsonNull }?.let { pcTabs(it) ?: return null },
+        secrets = !(input["secrets"] as? JsonArray).isNullOrEmpty(),
     )
     val explain = (o["explain"] as? JsonPrimitive ?: input["explain"] as? JsonPrimitive)?.takeIf { it.isString }?.content
     return PcRequest(statement, input, reasons, explain?.takeIf { it.isNotBlank() })
@@ -143,7 +146,19 @@ private val TAB_KEYS = setOf("tab", "tabs")
 /** 대상이 없으면 그릴 것이 없어 허락할 수 없는 도구. */
 private val TAB_TOOLS = setOf("browser_use_tab", "browser_close_tabs")
 
-private val FIELD_ORDER = listOf("command", "path", "url", "ref", "text", "content", "submit", "append", "cwd", "timeout")
+private val FIELD_ORDER = listOf("command", "secrets", "path", "url", "ref", "text", "content", "submit", "append", "cwd", "timeout")
+
+/** 비밀은 「이름 → 환경 변수」 줄로 보인다. 꼴이 다르면 null 이라 원문이 보인다. */
+private fun secretLines(value: JsonElement): String? {
+    val rows = (value as? JsonArray)?.takeIf { it.isNotEmpty() } ?: return null
+    return rows.map { row ->
+        val o = row as? JsonObject ?: return null
+        val name = (o["name"] as? JsonPrimitive)?.takeIf { it.isString }?.content ?: return null
+        val env = (o["env"] as? JsonPrimitive)?.takeIf { it.isString }?.content ?: return null
+        if (o.size != 2) return null
+        "${revealText(name).text} → \$env:$env"
+    }.joinToString("\n")
+}
 
 /** 화면에 보일 입력 칸: 서명하는 입력의 모든 키(설명은 갈라 보인다). 모르는 키도 뺄 수 없다. */
 internal fun pcInputFields(input: JsonObject): List<Pair<String, String>> =
@@ -152,11 +167,13 @@ internal fun pcInputFields(input: JsonObject): List<Pair<String, String>> =
         .map { key ->
             val value = input.getValue(key)
             val text = (value as? JsonPrimitive)?.takeIf { it.isString && value !is JsonNull }?.content
+                ?: if (key == "secrets") secretLines(value) else null
             key to (text ?: runCatching { canonicalJson(value) }.getOrDefault(value.toString()))
         }
 
 private fun fieldName(key: String): StringResource? = when (key) {
     "command" -> Res.string.pc_field_command
+    "secrets" -> Res.string.pc_field_secrets
     "path" -> Res.string.pc_field_path
     "url" -> Res.string.pc_field_url
     "ref" -> Res.string.pc_field_ref
@@ -171,6 +188,7 @@ private fun fieldName(key: String): StringResource? = when (key) {
 
 private fun reasonName(reason: String): StringResource = when (reason) {
     "delete" -> Res.string.pc_reason_delete
+    "secrets" -> Res.string.pc_reason_secrets
     "overwrite" -> Res.string.pc_reason_overwrite
     "install" -> Res.string.pc_reason_install
     "settings" -> Res.string.pc_reason_settings

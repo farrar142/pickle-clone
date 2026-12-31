@@ -73,6 +73,7 @@ class PcSigningTest {
         val statement = ApprovalStatement("pc-1", "task-1", 3, "pc_run", "hash", "folder", "nonce", 9)
         assertEquals("pickle.pc.v1.approve\n[\"pc-1\",\"task-1\",3,\"pc_run\",\"hash\",\"folder\",\"nonce\",9]", approvalMessage(statement))
         assertEquals("pickle.pc.v1.approve-release\n[\"pc-1\",\"task-1\",3,\"pc_run\",\"hash\",\"folder\",\"nonce\",9,100]", approvalMessage(statement.copy(outside = 100)))
+        assertEquals("pickle.pc.v1.approve-secrets\n[\"pc-1\",\"task-1\",3,\"pc_run\",\"hash\",\"folder\",\"nonce\",9,null]", approvalMessage(statement.copy(secrets = true)))
     }
 
     @Test

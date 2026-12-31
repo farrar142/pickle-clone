@@ -899,6 +899,7 @@
     <string name="pc_field_submit">Send after typing</string>
     <string name="pc_field_append">Append</string>
     <string name="pc_field_cwd">Run in</string>
+    <string name="pc_field_secrets">Secrets added</string>
     <string name="pc_field_timeout">Time limit (s)</string>
     <string name="pc_field_folder">Working folder</string>
     <string name="pc_reason_delete">Delete</string>
@@ -942,6 +943,7 @@
     <string name="pc_reason_screen_app">Program used for the first time</string>
     <string name="pc_reason_send">Send</string>
     <string name="pc_reason_pay">Payment</string>
+    <string name="pc_reason_secrets">The command can read this value and save it to a file.</string>
     <string name="pc_reason_link">Open link</string>
     <string name="pc_reason_unnamed">Unnamed control</string>
     <string name="pc_card_app_grant">May this program be used on %1$s?</string>
