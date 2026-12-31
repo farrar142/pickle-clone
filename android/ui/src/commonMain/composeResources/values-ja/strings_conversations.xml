@@ -1,7 +1,7 @@
 <resources>
     <string name="invite_action">招待</string>
     <string name="ask_contact">%1$sに頼む</string>
-    <string name="ask_contact_message">%1$sさんのことで頼みたい</string>
+    <string name="ask_contact_message">%1$sさんのことでお願いがあるんだ</string>
     <string name="group_all">すべて</string>
     <string name="group_create">グループを作る</string>
     <string name="group_edit">グループを編集</string>
@@ -32,4 +32,5 @@
     <string name="conversation_change_failed">変更できませんでした</string>
     <string name="ask_call">電話を頼む</string>
     <string name="ask_call_message">%1$sさんに電話して</string>
+    <string name="errand_view">用件を見る</string>
 </resources>
