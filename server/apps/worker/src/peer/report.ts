@@ -2,7 +2,7 @@
 import { and, eq, sql } from 'drizzle-orm';
 import { withoutUsage } from '@pickle/agent';
 import { messages, peerErrands, peerUsage } from '@pickle/db';
-import { isGone, usageStanding, userLocale } from '@pickle/events';
+import { isGone, ensureUsage, userLocale } from '@pickle/events';
 import type { ClosedReason } from '@pickle/protocol';
 import { billUsage } from '@pickle/core/base/usage.js';
 import {
@@ -45,7 +45,7 @@ async function report(deps: PeerReaderDeps, e: Errand, kind: 'answer' | 'told'):
   const prefix = peerPrefix[kind][await userLocale(deps.db, userId)](found.name);
   const read = () => readPeer(deps, { userId, system: PEER_READER[kind], prompt: text.lines.join('\n\n'), max: PEER_BUBBLE_MAX - [...prefix].length });
   // 내가 시작한 용건의 답만 깎는다. 남이 시작한 용건의 말을 읽는 것은 아니다.
-  const summary = kind === 'told' ? await withoutUsage('peer_incoming', read) : (await usageStanding(deps.db, userId, deps.now())) === 'ok' ? await billUsage(deps, userId, read) : null;
+  const summary = kind === 'told' ? await withoutUsage('peer_incoming', read) : (await ensureUsage(deps.db, deps.redis, userId, deps.now())) ? await billUsage(deps, userId, read) : null;
   const fixed = kind === 'answer' ? answerArrivedText : toldArrivedText;
   await postPeerBubble(deps, { userId, errandId: e.id, clientId, text: summary ? `${prefix}${summary}` : fixed(found.name), external: !!summary });
 }

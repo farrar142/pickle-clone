@@ -45,10 +45,10 @@ export function registerDictationRoutes(app: FastifyInstance, ctx: AppContext): 
 
   app.post('/v1/dictation/session', { preHandler: auth }, async (req): Promise<DictationSession> => {
     if (!dictation || limiter.peek(req.auth!.userId) !== null) return device;
-    // 소진이면 서버 인식을 쓰지 않는다(명세 21 §3).
-    if (!(await ensureUsage(ctx.db, ctx.redis, req.auth!.userId, new Date(ctx.now())))) return device;
     const voice = await dictation.gateway.health().catch(() => null);
     if (!voice || voiceFull(voice, 0)) return device;
+    // 소진이면 서버 인식을 쓰지 않는다(명세 21 §3). 서버 인식을 못 쓸 때는 티켓을 쓰지 않는다.
+    if (!(await ensureUsage(ctx.db, ctx.redis, req.auth!.userId, new Date(ctx.now())))) return device;
     // 올리기만 시키고 기다리지 않는다. 못 올려도 글을 받을 때 다시 올린다.
     void dictation.gateway.load({ tts: false }).catch(() => {});
     return { mode: 'server', maxSeconds: DICTATION_LIMITS.maxSeconds, loading: !voice.loaded };

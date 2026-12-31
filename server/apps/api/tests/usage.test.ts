@@ -61,6 +61,9 @@ describe('사용량 API', () => {
     await a.spend();
     const key = one.result === 'used' ? 'phone' : 'tablet';
     expect(await a.use(key)).toMatchObject({ result: 'used', tickets: 1 });
+
+    // 2장을 보고 누른 늦은 기기는 다른 기기가 이미 쓴 뒤라 더 쓰지 않는다.
+    expect((await a.call('POST', '/v1/usage/tickets/use', { key: 'late', have: 2 })).json()).toMatchObject({ result: 'used', tickets: 1 });
   });
 
   it('사용량이 0 이어도 오늘 전화 통수가 있으면 쓰고, 그 뒤의 전화부터 다시 센다', async () => {

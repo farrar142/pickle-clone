@@ -97,7 +97,6 @@ import app.pickleclone.ui.resources.my_devices
 import app.pickleclone.ui.resources.my_display
 import app.pickleclone.ui.resources.my_facts
 import app.pickleclone.ui.resources.my_language
-import app.pickleclone.ui.resources.my_limit_reset
 import app.pickleclone.ui.resources.my_never
 import app.pickleclone.ui.resources.my_notifications
 import app.pickleclone.ui.resources.my_payment
@@ -111,7 +110,6 @@ import app.pickleclone.ui.resources.my_section_guard
 import app.pickleclone.ui.resources.my_section_upcoming
 import app.pickleclone.ui.resources.my_support
 import app.pickleclone.ui.resources.my_terms
-import app.pickleclone.ui.resources.my_usage_limit
 import app.pickleclone.ui.resources.my_visibility
 import app.pickleclone.ui.resources.widget_title
 import app.pickleclone.ui.widget.LocalWidgetPin
@@ -268,8 +266,6 @@ private val MY_SECTIONS: List<Pair<StringResource, List<Pair<StringResource, MyP
 
 /** 아직 기능이 없는 것. 줄로 두지 않고 한 문단으로 적는다. */
 private val MY_UPCOMING = listOf(
-    Res.string.my_usage_limit,
-    Res.string.my_limit_reset,
     Res.string.my_support,
 )
 
@@ -512,6 +508,7 @@ private fun MyList(hasVault: Boolean, peerPages: Set<MyPage>, scroll: ScrollStat
     Column(Modifier.fillMaxSize()) {
         TabTitle(Res.string.tab_my)
         Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(scroll)) {
+            UsageCard()
             for ((section, all) in MY_SECTIONS) {
                 val rows = all.filterNot { (_, row) ->
                     needs(row) in notYet || (row in HIDDEN_UNTIL_READY && row !in peerPages) || (row == MyPage.Widget && !widgets)
@@ -531,14 +528,16 @@ private fun MyList(hasVault: Boolean, peerPages: Set<MyPage>, scroll: ScrollStat
                 if (MyPage.Report in peerPages) MyRow(stringResource(Res.string.report_title)) { onOpen(MyPage.Report) }
                 if (feedbackEmail != null) MyRow(stringResource(Res.string.my_feedback)) { runCatching { uris.openUri(feedbackUri(feedbackEmail)) } }
             }
-            SectionTitle(stringResource(Res.string.my_section_upcoming))
             val upcoming = MY_UPCOMING.filterNot { support && it == Res.string.my_support }.map { stringResource(it) }.joinToString(" · ")
-            Text(
-                upcoming,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal, vertical = PickleTheme.spacing.md),
-            )
+            if (upcoming.isNotEmpty()) {
+                SectionTitle(stringResource(Res.string.my_section_upcoming))
+                Text(
+                    upcoming,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal, vertical = PickleTheme.spacing.md),
+                )
+            }
             Text(
                 LocalAppVersion.current,
                 style = MaterialTheme.typography.labelSmall,

@@ -55,7 +55,7 @@ class MyScreenTest {
         "계정 보호", "알림 설정", "화면 및 디자인", "개인 정보 보호 안내",
     )
     private val working = listOf("권한 설정", "계정 보호", "알림 설정", "화면 및 디자인", "개인 정보 보호 안내")
-    private val upcoming = "일일 사용량 한도 · 한도 초기화 티켓 · 고객 지원"
+    private val upcoming = "고객 지원"
 
     private var signedOut = 0
     private val sent = mutableListOf<String>()
@@ -105,7 +105,7 @@ class MyScreenTest {
     fun 의견_받는_주소가_있으면_고객_지원에_의견_보내기가_있다() {
         open(feedbackEmail = "feedback@example.com")
         rule.onNodeWithText("의견 보내기").performScrollTo().assertHasClickAction()
-        rule.onNodeWithText(upcoming.removeSuffix(" · 고객 지원")).assertExists()
+        rule.onNodeWithText("준비 중").assertDoesNotExist()
     }
 
     private fun openDevices(loadDevices: suspend () -> List<LoggedInDevice>?) {

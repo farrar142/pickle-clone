@@ -18,23 +18,28 @@ import { postMessageTx } from './messages.js';
 import { phoneDayStart } from './phone.js';
 import { mutualFriendCount, publishUsage, standingOf, usageSettings, usageStanding } from './usage.js';
 
-async function grant(tx: DbExecutor, userId: string, reason: 'onboarding' | 'friends', n: number): Promise<void> {
-  await tx
+/** 새로 준 것이 있으면 true. */
+async function grant(tx: DbExecutor, userId: string, reason: 'onboarding' | 'friends', n: number): Promise<boolean> {
+  const made = await tx
     .insert(usageTickets)
     .values(Array.from({ length: n }, (_, seq) => ({ userId, reason, seq })))
-    .onConflictDoNothing();
+    .onConflictDoNothing()
+    .returning({ id: usageTickets.id });
+  return made.length > 0;
 }
 
 /** 온보딩을 마친 트랜잭션에서 부른다. */
-export const grantOnboardingTicket = (tx: DbExecutor, userId: string): Promise<void> => grant(tx, userId, 'onboarding', 1);
+export const grantOnboardingTicket = (tx: DbExecutor, userId: string): Promise<boolean> => grant(tx, userId, 'onboarding', 1);
 
-/** 서로 추가가 맺어진 트랜잭션에서 부른다. 친구가 3명이 된 쪽에 티켓을 준다. */
-export async function grantFriendTickets(tx: DbExecutor, userIds: readonly string[]): Promise<void> {
+/** 서로 추가가 맺어진 트랜잭션에서 부른다. 친구가 3명이 된 쪽에 티켓을 주고, 받은 사람을 돌려준다. */
+export async function grantFriendTickets(tx: DbExecutor, userIds: readonly string[]): Promise<string[]> {
+  const granted: string[] = [];
   for (const userId of [...userIds].sort()) {
     // 같은 사람의 친구가 동시에 늘면 서로의 행을 못 보고 둘 다 2명으로 셀 수 있다.
     await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${`friend-tickets:${userId}`}, 0))`);
-    if ((await mutualFriendCount(tx, userId)) >= TICKET_FRIENDS_GOAL) await grant(tx, userId, 'friends', FRIEND_TICKETS);
+    if ((await mutualFriendCount(tx, userId)) >= TICKET_FRIENDS_GOAL && (await grant(tx, userId, 'friends', FRIEND_TICKETS))) granted.push(userId);
   }
+  return granted;
 }
 
 /** 오늘 센 전화(연습·실제). 티켓을 쓴 뒤의 것만 센다. */
@@ -47,13 +52,13 @@ async function phoneCallsToday(tx: DbExecutor, userId: string, timeZone: string,
 
 /**
  * 티켓 한 장을 쓴다. 창 행을 잠그고 상태를 다시 보므로 함께 눌러도 한 장이다. 같은 `key` 는 한 번만 쓴다.
- * `auto` 는 소진일 때만 쓴다.
+ * `auto` 는 소진일 때만 쓴다. `have` 는 누른 화면이 본 장수다: 그보다 적으면 다른 기기가 이미 쓴 것이라 더 쓰지 않는다.
  */
 export async function useTicket(
   db: Db,
   redis: Redis,
   userId: string,
-  o: { key: string; auto?: boolean; now?: Date },
+  o: { key: string; auto?: boolean; have?: number; now?: Date },
   settings: UsageSettings = usageSettings(),
 ): Promise<TicketUseResult> {
   if (settings.dailyUnits === 0) return 'disabled';
@@ -66,6 +71,10 @@ export async function useTicket(
     const [w] = await tx.select().from(usageWindows).where(eq(usageWindows.userId, userId)).for('update');
     const [same] = await tx.select({ id: usageTickets.id }).from(usageTickets).where(and(eq(usageTickets.userId, userId), eq(usageTickets.useKey, o.key)));
     if (same) return { result: 'used' as const };
+    if (o.have !== undefined) {
+      const [left] = await tx.select({ n: count() }).from(usageTickets).where(and(eq(usageTickets.userId, userId), eq(usageTickets.kind, 'full'), isNull(usageTickets.usedAt)));
+      if (left!.n < o.have) return { result: 'used' as const };
+    }
     const open = w!.resetAt > now;
     const used = open ? w!.used : 0;
     if (o.auto) {

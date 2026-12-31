@@ -116,6 +116,10 @@ fun ChatTab(
     LaunchedEffect(attachments, state.helloCount) { attachments?.tray?.refreshPolicy() }
     LaunchedEffect(asked) { if (asked != null && composing && draft.isBlank()) focus.clearFocus() }
     val dictation = rememberDictationInput(draft, onDraft)
+    val usage = LocalUsage.current
+    // 끊겨 있던 동안의 `usage.changed` 는 다시 읽어 맞춘다.
+    LaunchedEffect(usage, state.helloCount) { usage?.refresh() }
+    val exhausted = usage?.blocked == true
     BoxWithConstraints(Modifier.fillMaxSize().then(dictation?.dismissOnPress ?: Modifier)) {
     // 가로 화면에 키보드가 뜨면 남는 높이가 적어, 머리글을 접어 입력 칸에 내준다.
     val low = maxHeight < PickleTheme.sizes.lowChat
@@ -157,6 +161,7 @@ fun ChatTab(
                 null
             }
             dictation?.notice?.invoke()
+            UsageBlockedLine()
             if (dictation?.active == true) {
                 dictation.bar()
             } else {
@@ -164,8 +169,9 @@ fun ChatTab(
                     draft, onDraft, onCall, blocked = cardNumber, onFocus = { composing = it },
                     attached = tray != null && tray.items.isNotEmpty(),
                     uploaded = tray?.canSend != false,
-                    leading = { if (attachments != null && tray != null) AttachButton(attachments, tray) },
+                    leading = { if (attachments != null && tray != null) AttachButton(attachments, tray, enabled = !exhausted) },
                     dictation = dictation,
+                    off = exhausted,
                     // 낮은 화면(가로 + 키보드)에서는 두 줄까지만 늘고 그 안에서 민다.
                     maxLines = if (low) 2 else COMPOSER_MAX_LINES,
                 ) { onSend(it) }
@@ -305,12 +311,14 @@ private fun InputBar(
     leading: @Composable () -> Unit,
     dictation: DictationInput?,
     maxLines: Int,
+    /** 하루 한도에 닿았다. 쓰던 글은 두고 입력·마이크·첨부·통화를 끈다. */
+    off: Boolean,
     onSend: (String) -> Unit,
 ) {
     val hint = stringResource(Res.string.chat_input_hint)
     // 입력창이 비어 있고 통화가 켜져 있으면 보내기 자리가 통화 버튼이다.
     val call = onCall?.takeIf { text.isBlank() && !attached }
-    val enabled = !blocked && uploaded && (call != null || attached || text.isNotBlank())
+    val enabled = !off && !blocked && uploaded && (call != null || attached || text.isNotBlank())
     val label = stringResource(if (call != null) Res.string.call_start else Res.string.chat_send)
     val scheme = MaterialTheme.colorScheme
     val style = MaterialTheme.typography.bodyMedium.copy(color = scheme.onSurface)
@@ -334,14 +342,14 @@ private fun InputBar(
                 }
                 // 받아쓰기가 있으면 커서 자리를 알아야 한다.
                 if (dictation != null) {
-                    BasicTextField(dictation.field, dictation.onField, field, textStyle = style, cursorBrush = SolidColor(scheme.primary), maxLines = maxLines)
+                    BasicTextField(dictation.field, dictation.onField, field, enabled = !off, textStyle = style, cursorBrush = SolidColor(scheme.primary), maxLines = maxLines)
                 } else {
-                    BasicTextField(text, onText, field, textStyle = style, cursorBrush = SolidColor(scheme.primary), maxLines = maxLines)
+                    BasicTextField(text, onText, field, enabled = !off, textStyle = style, cursorBrush = SolidColor(scheme.primary), maxLines = maxLines)
                 }
             }
         },
         trailing = {
-            dictation?.mic?.invoke()
+            dictation?.mic?.invoke(!off)
             Box(
                 Modifier
                     .size(PickleTheme.sizes.touchTarget)

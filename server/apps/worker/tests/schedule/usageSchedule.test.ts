@@ -2,7 +2,7 @@
 import { asc, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { withoutUsage } from '@pickle/agent';
-import { messages, scheduleRuns, schedules, tasks } from '@pickle/db';
+import { messages, scheduleRuns, schedules, tasks, usageTickets, users } from '@pickle/db';
 import { chargeUsage, createSchedule, usageSettings } from '@pickle/events';
 import { loadConnectSettings } from '@pickle/protocol';
 import type { FeatureDeps } from '@pickle/core/base/feature.js';
@@ -57,5 +57,11 @@ describe('사용량 소진', () => {
     await spend(userId, 0.5);
     expect(await run()).toEqual({ task: { status: 'failed', errorCode: 'usage_over' }, calls: 0 });
     expect((await texts(userId)).at(-1)).toBe('오늘 한도를 넘어 멈췄어요');
+
+    // 「티켓 자동 사용」을 켜면 내가 시작한 작업은 멈출 자리에서 한 장을 쓰고 잇는다.
+    await e.t.db.update(users).set({ ticketAuto: true }).where(eq(users.id, userId));
+    await e.t.db.insert(usageTickets).values({ userId, reason: 'onboarding', seq: 0 });
+    expect((await run()).task).toEqual({ status: 'succeeded', errorCode: null });
+    expect(await texts(userId)).toContain('티켓 1장을 자동으로 사용했어요');
   });
 });
