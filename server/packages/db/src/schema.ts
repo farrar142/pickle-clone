@@ -39,6 +39,8 @@ export const users = pgTable('users', {
   termsVersion: text('terms_version'),
   termsAgreedAt: ts('terms_agreed_at'),
   onboardingStep: text('onboarding_step').notNull().default('invite'),
+  /** 휴대폰 캘린더의 동작별 「허용/먼저 묻기」. 연결 행이 없어 사람에게 둔다. */
+  phoneActions: jsonb('phone_actions').$type<Record<string, 'allow' | 'ask'>>().notNull().default({}),
   // 사용자별 이벤트 순번. appendEvent 가 한 트랜잭션에서 올린다.
   lastEventSeq: bigint('last_event_seq', { mode: 'number' }).notNull().default(0),
   notifyTaskDone: boolean('notify_task_done').notNull().default(true),
@@ -787,6 +789,8 @@ export const connections = pgTable(
     watchLeaseUntil: ts('watch_lease_until'),
     /** 이 앱에서 안 것을 상대에게 말하는가(명세 18 §8). */
     peerShare: text('peer_share').$type<'never' | 'by_level'>().notNull().default('never'),
+    /** 이 연결의 동작별 「허용/먼저 묻기」(명세 21 §7). 없는 열쇠는 기본값이다. */
+    actions: jsonb('actions').$type<Record<string, 'allow' | 'ask'>>().notNull().default({}),
     createdAt: createdAt(),
   },
   (t) => [

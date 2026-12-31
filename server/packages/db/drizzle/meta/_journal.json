@@ -421,6 +421,13 @@
       "when": 1798724967579,
       "tag": "0059_friend_requests",
       "breakpoints": true
+    },
+    {
+      "idx": 60,
+      "version": "7",
+      "when": 1798725037226,
+      "tag": "0060_action_settings",
+      "breakpoints": true
     }
   ]
 }
