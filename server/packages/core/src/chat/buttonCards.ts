@@ -4,7 +4,7 @@ import { cards, pendingActions, type Db } from '@pickle/db';
 import { patchCardTx, publishEnvelope } from '@pickle/events';
 import type { Redis } from 'ioredis';
 
-const CLOSED_TEXT = { calendar_add: '일정에 넣지 않았어요', calendar_change: '바꾸지 않았어요', calendar_delete: '지우지 않았어요' } as const;
+const CLOSED_TEXT = { calendar_add: '일정에 넣지 않았어요', calendar_change: '바꾸지 않았어요', calendar_delete: '지우지 않았어요', mail_change: '메일은 그대로 두었어요' } as const;
 type Kind = keyof typeof CLOSED_TEXT;
 
 export interface ButtonCard {
@@ -13,7 +13,7 @@ export interface ButtonCard {
   rows: Array<{ label: string; value: string }>;
 }
 
-/** 열린 일정 카드. 「되돌리기」 카드는 기다리는 일이 아니라 뺀다. 만료된 것은 정리가 닫는다. */
+/** 열린 일정·메일 카드. 「되돌리기」 카드는 기다리는 일이 아니라 뺀다. 만료된 것은 정리가 닫는다. */
 export async function buttonCards(db: Db, userId: string): Promise<ButtonCard[]> {
   const found = await db
     .select({ id: pendingActions.id, payload: pendingActions.payload, state: cards.state })
@@ -24,6 +24,7 @@ export async function buttonCards(db: Db, userId: string): Promise<ButtonCard[]>
   return found
     .filter((f) => !(f.payload as { undo?: boolean }).undo)
     .map((f) => {
+      // 메일 카드의 보낸이·제목은 남이 쓴 글이라 싣지 않는다.
       const state = f.state as { title?: string; rows?: ButtonCard['rows'] };
       return { id: f.id, title: state.title ?? '', rows: state.rows ?? [] };
     });

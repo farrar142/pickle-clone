@@ -2,10 +2,10 @@
 import { and, eq } from 'drizzle-orm';
 import { connections } from '@pickle/db';
 import type { FeatureDeps } from '@pickle/core/base/feature.js';
-import { gmailSource, googleCalendarSource } from './gmail.js';
+import { gmailSink, gmailSource, googleCalendarSource } from './gmail.js';
 import { ConnectionClosed, openGoogleAccess } from '@pickle/core/connect/google.js';
 import { openNaverMail } from '@pickle/core/connect/imap.js';
-import type { CalendarSource, MailSource } from './mail.js';
+import type { CalendarSource, MailSink, MailSource } from './mail.js';
 import { naverSource } from './naver.js';
 
 export type SourceDeps = Pick<FeatureDeps, 'db' | 'redis' | 'push' | 'connect' | 'vault'>;
@@ -36,6 +36,13 @@ export async function openMailSource(deps: SourceDeps, o: SourceRequest): Promis
     case 'naver':
       return naverSource(await openNaverMail(deps, o));
   }
+}
+
+/** 구글만. 네이버의 바꾸기는 아직 없다. */
+export async function openMailSink(deps: SourceDeps, o: SourceRequest): Promise<MailSink> {
+  if ((await providerOf(deps, o)) !== 'google') throw new ConnectionClosed('error');
+  const { google, token } = await googleToken(deps, o);
+  return gmailSink(google.gmailUrl, token);
 }
 
 /** [own] 이면 기본 캘린더만 읽는다. */

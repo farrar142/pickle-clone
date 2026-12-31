@@ -19,13 +19,22 @@ const STATUS_TEXT = { approved: '넣는 중이에요', dismissed: '닫았어요'
 const PHONE_NOT_CALLED_TEXT = '걸지 않았어요';
 
 /** 일정 카드를 닫은 것은 넣지 않기를 고른 것이다. */
-const NOT_DONE_TEXT = { calendar_add: '일정에 넣지 않았어요', calendar_change: '바꾸지 않았어요', calendar_delete: '지우지 않았어요' };
+const NOT_DONE_TEXT = { calendar_add: '일정에 넣지 않았어요', calendar_change: '바꾸지 않았어요', calendar_delete: '지우지 않았어요', mail_change: '메일은 그대로 두었어요' };
 
 /** 실제 전화 카드의 승인 본문. 빠지거나 틀리면 걸지 않는다 — 카드를 모르는 지난 앱이 누른 것일 수 있다. */
 function realApproval(body: unknown): Omit<PhoneApproveRequest, 'version'> {
   const b = (body ?? {}) as Partial<Record<keyof PhoneApproveRequest, unknown>>;
   if (b.cardVersion !== 3 || typeof b.shareNumber !== 'boolean' || (b.when !== 'now' && b.when !== 'morning' && b.when !== 'nightNow') || (b.myNumber !== undefined && typeof b.myNumber !== 'string')) throw new ApiError(400, 'invalid_request', '요청이 올바르지 않아요.');
   return { cardVersion: 3, shareNumber: b.shareNumber, when: b.when, myNumber: b.myNumber };
+}
+
+/** 메일 목록 카드에서 뺀 줄. 카드에 없는 값이거나 모두 빼면 받지 않는다. */
+function excluded(body: unknown, payload: unknown): string[] | undefined {
+  const got = (body as { exclude?: unknown } | null)?.exclude;
+  if (got === undefined) return undefined;
+  const keys = new Set(((payload as { items?: Array<{ key: string }> }).items ?? []).map((i) => i.key));
+  if (!Array.isArray(got) || !got.every((k) => typeof k === 'string' && keys.has(k)) || (got.length > 0 && new Set(got).size >= keys.size)) throw new ApiError(400, 'invalid_request', '요청이 올바르지 않아요.');
+  return [...new Set(got as string[])];
 }
 
 const notFound = () => new ApiError(404, 'not_found', '찾을 수 없어요.');
@@ -156,8 +165,11 @@ export function registerActionRoutes(app: FastifyInstance, ctx: AppContext): voi
       const [a] = await tx.select().from(pendingActions).where(and(eq(pendingActions.id, id), eq(pendingActions.userId, userId))).for('update');
       if (!a) throw notFound();
       // 연결 카드는 승인이 없다(단추가 연결 흐름을 연다). 「나중에」만 받는다.
-      const calendar = a.kind === 'calendar_add' || a.kind === 'calendar_change' || a.kind === 'calendar_delete';
-      if (approve && !calendar) throw notFound();
+      const mail = a.kind === 'mail_change';
+      /** 단추로 실행하는 일정·메일 카드. */
+      const runs = mail || a.kind === 'calendar_add' || a.kind === 'calendar_change' || a.kind === 'calendar_delete';
+      if (approve && !runs) throw notFound();
+      const exclude = mail && approve ? excluded(req.body, a.payload) : undefined;
       // 휴대폰 캘린더에 쓰는 카드는 그 휴대폰에서만 누른다. 거두는 것은 어디서나 한다.
       const target = (a.payload as { device?: { deviceId?: string } }).device?.deviceId;
       if (approve && target) {
@@ -165,7 +177,7 @@ export function registerActionRoutes(app: FastifyInstance, ctx: AppContext): voi
         if (session?.deviceId !== target) throw new ApiError(409, 'other_device', '이 일정이 있는 휴대폰에서 눌러 주세요.');
       }
       // 넣지 못한 일정은 다시 넣거나 넣지 않기를 고른다.
-      const from: PendingActionState[] = approve || calendar ? ['open', 'failed'] : ['open'];
+      const from: PendingActionState[] = approve || runs ? ['open', 'failed'] : ['open'];
       if (a.version !== version || !from.includes(a.state)) throw closed();
       const now = ctx.now();
       // 정리가 아직 닫지 않은 만료 카드는 여기서 닫는다.
@@ -173,12 +185,12 @@ export function registerActionRoutes(app: FastifyInstance, ctx: AppContext): voi
       const next = a.version + 1;
       await tx
         .update(pendingActions)
-        .set({ state, version: next, ...(state === 'approved' ? { payload: { ...(a.payload as object), approvedAt: new Date(now).toISOString() } } : {}) })
+        .set({ state, version: next, ...(state === 'approved' ? { payload: { ...(a.payload as object), ...(exclude ? { exclude } : {}), approvedAt: new Date(now).toISOString() } } : {}) })
         .where(eq(pendingActions.id, a.id));
       const [card] = await tx.select({ id: cards.id }).from(cards).where(eq(cards.actionId, a.id)).limit(1);
       const ops: PatchOp[] = [
         { op: 'replace', path: '/status', value: state },
-        { op: 'replace', path: '/statusText', value: state === 'dismissed' && calendar ? NOT_DONE_TEXT[a.kind as keyof typeof NOT_DONE_TEXT] : state === 'approved' && (a.payload as { undo?: boolean }).undo ? '되돌리는 중이에요' : STATUS_TEXT[state] },
+        { op: 'replace', path: '/statusText', value: state === 'dismissed' && runs ? NOT_DONE_TEXT[a.kind as keyof typeof NOT_DONE_TEXT] : state === 'approved' && (a.payload as { undo?: boolean }).undo ? '되돌리는 중이에요' : state === 'approved' && mail ? '하는 중이에요' : STATUS_TEXT[state] },
         { op: 'replace', path: '/version', value: next },
       ];
       const env = card ? (await patchCardTx(tx, { userId, cardId: card.id, ops })).env : null;
@@ -189,13 +201,14 @@ export function registerActionRoutes(app: FastifyInstance, ctx: AppContext): voi
         await tx.delete(mcpFlows).where(and(eq(mcpFlows.userId, userId), eq(mcpFlows.serverId, added)));
         await dropUnconnected(tx, userId, added);
       }
-      return { state, version: next, env };
+      return { state, version: next, env, mail };
     });
     if (done.env) await publishEnvelope(redis, userId, done.env);
     if (done.state === 'expired') throw closed();
     // 넣지 못해도 카드는 「승인」으로 남고 worker 의 정리가 다시 넣는다.
     if (done.state === 'approved') {
-      await ctx.connectQueue.add('calendar_add', { kind: 'calendar_add', userId, actionId: id }, { jobId: `calendar-add-${id}-${done.version}` }).catch((e) => req.log.error({ error: (e as Error).name }, '일정 넣기를 줄 세우지 못함'));
+      const [kind, name] = done.mail ? (['mail_change', 'mail-change'] as const) : (['calendar_add', 'calendar-add'] as const);
+      await ctx.connectQueue.add(kind, { kind, userId, actionId: id }, { jobId: `${name}-${id}-${done.version}` }).catch((e) => req.log.error({ error: (e as Error).name, kind }, '승인한 일을 줄 세우지 못함'));
     }
     return reply.status(204).send();
   }

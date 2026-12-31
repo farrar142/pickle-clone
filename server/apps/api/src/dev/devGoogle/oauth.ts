@@ -4,7 +4,9 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { GOOGLE_SHARED_CALENDAR_SCOPES } from '@pickle/protocol';
 import type { DevGoogleHandler } from './index.js';
 
-const MAIL = 'https://www.googleapis.com/auth/gmail.readonly';
+const MAIL = 'https://www.googleapis.com/auth/gmail.modify';
+/** 읽기만 하던 때의 동의. 시험이 `grant=mail_read` 로 만든다. */
+const MAIL_READ = 'https://www.googleapis.com/auth/gmail.readonly';
 const CALENDAR = 'https://www.googleapis.com/auth/calendar.events.owned';
 export const DEV_ACCOUNT = 'me@example.com';
 
@@ -45,7 +47,7 @@ function consentPage(q: URLSearchParams): string {
   return `<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>가짜 Google(시험용)</title></head>
 <body><h1>가짜 Google</h1><p>시험용 · Test only · テスト用</p><form method="get" action="/o/oauth2/approve">${hidden}
 <p><label>계정 <input name="account" type="email" value="${DEV_ACCOUNT}"></label></p>
-<p><label><input type="checkbox" name="grant" value="mail" checked> 메일 읽기</label></p>
+<p><label><input type="checkbox" name="grant" value="mail" checked> 메일 읽기·보내기·정리</label></p>
 <p><label><input type="checkbox" name="grant" value="calendar" checked> 캘린더 일정</label></p>
 <p><button name="decision" value="allow">허용</button> <button name="decision" value="deny">거절</button></p></form></body></html>`;
 }
@@ -79,7 +81,7 @@ export const handleOauth: DevGoogleHandler = async (req, res, url) => {
         codes.set(code, {
           sub: `dev-${createHash('sha256').update(email).digest('hex').slice(0, 16)}`,
           email,
-          scopes: ['openid', 'email', ...(grants.includes('mail') ? [MAIL] : []), ...(grants.includes('calendar') ? [CALENDAR, ...GOOGLE_SHARED_CALENDAR_SCOPES] : [])],
+          scopes: ['openid', 'email', ...(grants.includes('mail') ? [MAIL] : grants.includes('mail_read') ? [MAIL_READ] : []), ...(grants.includes('calendar') ? [CALENDAR, ...GOOGLE_SHARED_CALENDAR_SCOPES] : [])],
           redirectUri,
           challenge: q.get('code_challenge') ?? '',
         });
