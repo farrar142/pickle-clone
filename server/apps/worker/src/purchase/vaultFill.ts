@@ -2,11 +2,11 @@
 import { and, eq, gt, isNull, or, sql } from 'drizzle-orm';
 import type { VaultFillInput } from '@pickle/agent';
 import { BrowserToolError, type ToolOutcome, type VaultComputer } from '@pickle/computer';
-import { permissionRequests, vaultCardSites, vaultItems, vaultKeys, vaultOneTime, type Db } from '@pickle/db';
+import { permissionRequests, tasks, vaultCardSites, vaultItems, vaultKeys, vaultOneTime, type Db } from '@pickle/db';
 import { cardSiteBindBytes, itemBindBytes, itemSiteBindBytes, sameServiceSites, VaultError, verifyVaultSignature, type ReleaseField, type ReleaseSource, type SecretVault, type VaultRecord } from '@pickle/vault';
 import { covered, purchaseApproval } from '@pickle/core/purchase/purchase.js';
 import { accessState, CARD_REJECTED_TEXT, SITE_REJECTED_TEXT, type InputRequest } from '@pickle/core/purchase/vaultInput.js';
-import { CODE_MARK, discardOneTime } from '@pickle/core/purchase/vaultAnywhere.js';
+import { CODE_MARK, discardOneTime, openAnywhere } from '@pickle/core/purchase/vaultAnywhere.js';
 
 export { CODE_MARK, discardOneTime };
 
@@ -101,6 +101,7 @@ async function targetOf(d: VaultFillDeps, input: VaultFillInput, signPk: string 
     const anywhere = held.site === null ? { itemId: held.id, recordId: held.id, label: held.label, confirmed: held.confirmed } : undefined;
     return { source: { oneTime: { keyId: held.keyId, id: held.id } }, field: 'value', sites: held.site === null ? null : [held.site], allowPlain: !!code, noun: code ? NOUN.code : NOUN.value, oneTime: { id: held.id, keyId: held.keyId, code: !!code }, ...(anywhere ? { anywhere } : {}) };
   }
+  if (item.kind === 'info') return '개인 정보는 vault_read 로 읽어 browser_type 으로 적는다.';
   const fits = item.kind === 'login' ? field === 'password' || (field === 'totp' && item.totpRecord !== null) : item.kind === 'card' ? field === 'card_number' || field === 'card_cvc' : field === 'value';
   if (!fits) return WRONG_FIELD_TEXT;
   if (!signPk || item.keyId !== keyId) return OLD_KEY_TEXT;
@@ -128,6 +129,31 @@ async function refusedPlace(d: VaultFillDeps, form: ConfirmForm, chain: string[]
 async function confirmedPlace(d: VaultFillDeps, signPk: string, itemId: string, recordId: string, chain: string[], bytes: typeof cardSiteBindBytes): Promise<boolean> {
   const places = await d.db.select().from(vaultCardSites).where(eq(vaultCardSites.itemId, itemId));
   return places.some((p) => sameChain(p.chain, chain) && verifyVaultSignature(signPk, bytes({ userId: d.userId, recordId, chain }), p.bind));
+}
+
+/** `vault_read`: 저장된 개인 정보를 읽어 모델에게 준다. 읽은 것은 접근 기록에 남는다. */
+export async function vaultRead(d: { db: Db; vault: SecretVault; userId: string; taskId: string; now: Date; retryMs?: number | undefined }, input: unknown): Promise<{ ok: boolean; label: string; text: string }> {
+  const ref = (input as { item?: unknown } | null)?.item;
+  const itemId = typeof ref === 'string' && UUID.test(ref) ? ref : '';
+  const failed = (text: string) => ({ ok: false, label: '개인 정보를 읽지 못했어요', text });
+  const [item] = itemId ? await d.db.select({ label: vaultItems.label }).from(vaultItems).where(and(eq(vaultItems.id, itemId), eq(vaultItems.userId, d.userId), eq(vaultItems.kind, 'info'))).limit(1) : [];
+  if (!item) return failed('저장된 개인 정보 목록에 없는 항목이다.');
+  const name = item.label ?? '개인 정보';
+  const [task] = await d.db.select({ title: tasks.title }).from(tasks).where(eq(tasks.id, d.taskId)).limit(1);
+  const open = () => openAnywhere(d, { userId: d.userId, itemId, kind: 'info', origin: 'shell', context: contextText(task?.title ?? '', `「${[...name].slice(0, 40).join('')}」 읽음`) });
+  let opened = await open();
+  if ('failed' in opened && ['unreachable', 'not_booted', 'closing', 'log_store_unavailable', 'capacity_unavailable'].includes(opened.failed)) {
+    await new Promise((resolve) => setTimeout(resolve, d.retryMs ?? VAULT_RETRY_MS));
+    opened = await open();
+  }
+  if ('failed' in opened) {
+    if (opened.failed === 'key') return failed(OLD_KEY_TEXT);
+    if (opened.failed === 'signature') return failed(BAD_SIGNATURE_TEXT);
+    if (opened.failed === 'gone') return failed('저장된 개인 정보 목록에 없는 항목이다.');
+    const e = new VaultError(opened.failed);
+    return failed(e.retryable ? '보안 서버를 쓸 수 없어 읽지 못했다. 여기서 멈추고 사용자에게 말한다.' : errorText(e));
+  }
+  return { ok: true, label: `「${name}」 읽음`, text: opened.value };
 }
 
 export async function vaultFill(d: VaultFillDeps, input: VaultFillInput): Promise<VaultFillOutcome> {

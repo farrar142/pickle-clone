@@ -31,6 +31,7 @@ import app.pickleclone.ui.DeviceUnlock
 import app.pickleclone.ui.LocalDeviceUnlock
 import app.pickleclone.ui.PermissionUi
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Rule
 import org.junit.Test
@@ -61,13 +62,18 @@ class VaultScreenshotTest {
     @After
     fun down() = server.shutdown()
 
+    private val prompts = mutableListOf<String>()
+
     @Composable
     private fun Home(form: String, extra: String = "", site: String = "shop.example") {
         val state = """{"requestId":"req-1","form":"$form","site":"$site","label":"통관 번호","once":false,"status":"open","doneText":""$extra}"""
         val unlock = object : DeviceUnlock {
             @Composable
             override fun Prompt(title: String, onResult: (Boolean) -> Unit) {
-                LaunchedEffect(Unit) { onResult(true) }
+                LaunchedEffect(Unit) {
+                    prompts += title
+                    onResult(true)
+                }
             }
         }
         CompositionLocalProvider(LocalDeviceUnlock provides unlock) {
@@ -192,6 +198,21 @@ class VaultScreenshotTest {
         open("통관 번호")
         await("비밀 정보 삭제")
         save("vault-secret-detail")
+    }
+
+    @Test
+    fun 개인_정보는_보기마다_기기_잠금을_푼다() {
+        secret()
+        runBlocking { assertNull(vault.saveInfo("집 주소", "가짜시 가짜로 1")) }
+        node.items = "[${item("info", """"label":"집 주소","sites":[]""")}]"
+        page("개인 정보")
+        open("집 주소")
+        await("개인 정보 삭제")
+        save("vault-info-detail")
+        val entered = prompts.size
+        open("보기")
+        await("가짜시 가짜로 1")
+        assertEquals(listOf("보기"), prompts.drop(entered))
     }
 
     @Test

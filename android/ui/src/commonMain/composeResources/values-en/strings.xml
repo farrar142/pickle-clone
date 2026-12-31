@@ -1250,4 +1250,13 @@
     <string name="phonebook_use_linked">My contact list, call requests, finding people who use Pickle</string>
     <string name="open_no_app">No app can open this file</string>
     <string name="connect_key_required">Create an encryption key to connect</string>
+    <string name="my_personal_info">Personal info</string>
+    <string name="vault_info_add">Add personal info</string>
+    <string name="vault_info_delete">Delete personal info</string>
+    <string name="vault_info_delete_confirm">Delete %1$s?</string>
+    <string name="vault_info_empty">No saved personal info</string>
+    <string name="vault_info_label">Name (e.g. Home address, Mobile)</string>
+    <string name="vault_info_label_missing">Enter a name</string>
+    <string name="vault_info_value">Value</string>
+    <string name="vault_log_read_info">Read personal info</string>
 </resources>

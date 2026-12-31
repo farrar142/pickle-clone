@@ -75,6 +75,7 @@ import app.pickleclone.ui.resources.vault_log_item
 import app.pickleclone.ui.resources.vault_log_login
 import app.pickleclone.ui.resources.vault_log_memo
 import app.pickleclone.ui.resources.vault_log_origin
+import app.pickleclone.ui.resources.vault_log_read_info
 import app.pickleclone.ui.resources.vault_log_period_changed
 import app.pickleclone.ui.resources.vault_log_protected
 import app.pickleclone.ui.resources.vault_log_release
@@ -165,7 +166,7 @@ private fun AccessLogBody(vault: Vault) {
                         if (row.size > 1 && row.first().category == AccessCategory.STATE) {
                             TaskStates(row) { opened = listOf(it) }
                         } else {
-                            EntryRow(row) { opened = row }
+                            EntryRow(row, log.items) { opened = row }
                         }
                     }
                 }
@@ -286,11 +287,11 @@ private fun AccessSettings(vault: Vault, log: AccessReport, scope: CoroutineScop
 }
 
 @Composable
-private fun EntryRow(row: List<AccessEntry>, onClick: () -> Unit) {
+private fun EntryRow(row: List<AccessEntry>, items: List<VaultItemView>, onClick: () -> Unit) {
     val entry = row.first()
     val memo = entry.context.takeIf { it.isNotEmpty() }?.let { memoText(it, entry.origin) }
     ListRow(
-        what(row),
+        what(row, items),
         detail = if (entry.verified) memo?.let(::rowDetail) else stringResource(Res.string.vault_log_row_unverified),
         // 설정을 바꾼 줄은 상세에 더 볼 것이 없다.
         onClick = onClick.takeIf { entry.category != AccessCategory.SETTING },
@@ -344,7 +345,8 @@ private fun Detail(row: List<AccessEntry>, items: List<VaultItemView>, onClose: 
     val task = memo?.let(::taskMemo)
     val checked = stringResource(if (entry.verified) Res.string.vault_log_verified else Res.string.vault_log_row_unverified)
     val rows = buildList {
-        if (entry.origin.isNotEmpty()) add((if (entry.category == AccessCategory.STATE) Res.string.vault_log_origin else Res.string.vault_log_filled_origin) to hostOf(entry.origin))
+        // `shell` 은 명령과 개인 정보 읽기라 보일 주소가 없다.
+        if (entry.origin.isNotEmpty() && entry.origin != "shell") add((if (entry.category == AccessCategory.STATE) Res.string.vault_log_origin else Res.string.vault_log_filled_origin) to hostOf(entry.origin))
         task?.via?.let { add(Res.string.vault_came_through to it) }
         filled?.let { add(Res.string.vault_log_values to it) }
         add(Res.string.vault_log_time to local(entry.timeMs).monthDayTime())
@@ -357,7 +359,7 @@ private fun Detail(row: List<AccessEntry>, items: List<VaultItemView>, onClose: 
         add(Res.string.vault_log_check to checked)
     }.map { (label, value) -> stringResource(label) to value }
     // 큰 글씨·좁은 화면에서도 겹치지 않고 밀어서 다 읽는 공통 창이다.
-    PickleConfirmDialog(what(row), confirm = null, onConfirm = {}, onDismiss = onClose) { LabelValues(rows) }
+    PickleConfirmDialog(what(row, items), confirm = null, onConfirm = {}, onDismiss = onClose) { LabelValues(rows) }
 }
 
 @Composable
@@ -367,7 +369,12 @@ private fun Note(text: String) {
 
 /** 줄은 값을 넣은 일을 말한다. 로그인이 됐는지는 기록이 모른다. 여러 건인 줄은 카드 번호와 CVC 를 넣은 결제 한 번이다. */
 @Composable
-private fun what(row: List<AccessEntry>): String = if (row.size > 1) stringResource(Res.string.vault_log_used_card) else what(row.first())
+private fun what(row: List<AccessEntry>, items: List<VaultItemView>): String = when {
+    row.size > 1 -> stringResource(Res.string.vault_log_used_card)
+    // 개인 정보는 넣은 것이 아니라 읽은 것이다.
+    items.any { it.kind == "info" && it.record.id == row.first().recordId } -> stringResource(Res.string.vault_log_read_info)
+    else -> what(row.first())
+}
 
 @Composable
 private fun what(entry: AccessEntry): String = when (entry.category) {

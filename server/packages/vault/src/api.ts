@@ -2,7 +2,7 @@
 import type { CommandEnvelope, SignedMessage, VaultNodeInfo, VaultRecord } from './record.js';
 import type { LogFamily } from './vault.js';
 
-export type VaultItemKind = 'login' | 'card' | 'secret';
+export type VaultItemKind = 'login' | 'card' | 'secret' | 'info';
 
 export interface VaultKeyView {
   keyId: string;

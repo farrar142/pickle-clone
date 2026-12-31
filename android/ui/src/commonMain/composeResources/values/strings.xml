@@ -1248,4 +1248,13 @@
     <string name="phonebook_use_linked">내 연락처 목록, 전화 부탁, 피클 쓰는 사람 찾기</string>
     <string name="open_no_app">이 파일을 열 수 있는 앱이 없어요</string>
     <string name="connect_key_required">암호화 키를 만들어야 연결할 수 있어요</string>
+    <string name="my_personal_info">개인 정보</string>
+    <string name="vault_info_add">개인 정보 추가</string>
+    <string name="vault_info_delete">개인 정보 삭제</string>
+    <string name="vault_info_delete_confirm">%1$s 항목을 삭제할까요?</string>
+    <string name="vault_info_empty">저장한 개인 정보가 없어요</string>
+    <string name="vault_info_label">이름 (예: 집 주소, 휴대전화)</string>
+    <string name="vault_info_label_missing">이름을 적어 주세요</string>
+    <string name="vault_info_value">값</string>
+    <string name="vault_log_read_info">개인 정보를 읽었어요</string>
 </resources>

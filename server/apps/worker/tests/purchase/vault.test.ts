@@ -434,6 +434,46 @@ describe('vault_fill', () => {
   });
 });
 
+describe('vault_read: 개인 정보(21 §16.14)', () => {
+  const addInfo = async (userId: string) => {
+    const record = fakeRecord({ id: `fake-info-${randomBytes(4).toString('hex')}`, userId, keyId: keys.keyId });
+    const bind = signed(keys, '', itemBindBytes({ userId, recordIds: [record.id], sites: [], allowPlain: false })).sig;
+    const [item] = await e.t.db.insert(vaultItems).values({ userId, keyId: keys.keyId, kind: 'info', label: '집 주소', sites: [], record, bind }).returning({ id: vaultItems.id });
+    vault.put(userId, record.id, 'value', '가짜시 가짜로 1');
+    return item!.id;
+  };
+  const tryRead = async (userId: string, item: string) => {
+    handler = (p) => (p.json.includes('"r1"') ? textReply('마쳤어요') : toolReply([{ id: 'r1', name: 'vault_read', input: { item } }]));
+    const { taskId } = await seedTask(e, userId, [SEARCH]);
+    vault.calls.length = 0;
+    await runTask(deps(), taskId);
+    return { first: scripted.seen.at(-2)!.json, prompt: scripted.seen.at(-1)!.json };
+  };
+
+  it('목록에는 이름만 싣고, 부르면 값을 읽어 준다. 남의 것과 접근이 꺼진 것은 읽지 않는다', async () => {
+    const { userId } = await userWithItem();
+    const itemId = await addInfo(userId);
+    const read = await tryRead(userId, itemId);
+    expect(read.first).toContain('개인 정보 「집 주소」');
+    expect(read.first).not.toContain('가짜로 1');
+    expect(read.prompt).toContain('가짜시 가짜로 1');
+
+    const other = await addInfo((await userWithItem()).userId);
+    expect((await tryRead(userId, other)).prompt).not.toContain('가짜로 1');
+
+    vault.off.add(userId);
+    const off = await tryRead(userId, itemId);
+    vault.off.delete(userId);
+    expect(off.prompt).toContain('request_access 를 부른다');
+
+    const pcTask = await seedTask(e, userId, [SEARCH]);
+    await e.t.db.update(tasks).set({ pcTask: true }).where(eq(tasks.id, pcTask.taskId));
+    vault.calls.length = 0;
+    await runTask(deps(), pcTask.taskId);
+    expect(vault.calls.filter((c) => c.method === 'release')).toEqual([]);
+  });
+});
+
 describe('같은 서비스의 나라별 사이트(21 §9)', () => {
   const at = (host: string, topHost = host) => {
     const screen = new FakeVaultComputer();

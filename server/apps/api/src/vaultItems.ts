@@ -39,12 +39,15 @@ interface ItemCommon {
 export type LoginItem = ItemCommon & { kind: 'login'; site: string; username: string; totpRecord: VaultRecord | null; bind: string };
 export type SecretItem = ItemCommon & { kind: 'secret'; label: string; sites: string[]; allowPlain: boolean; bind: string };
 export type CardItem = ItemCommon & { kind: 'card'; card: CardPublic };
-export type Item = LoginItem | SecretItem | CardItem;
+/** 개인 정보(주소·전화): 피클이 일에 필요할 때 읽는다. 사이트를 정하지 않는다. */
+export type InfoItem = ItemCommon & { kind: 'info'; label: string; bind: string };
+export type Item = LoginItem | SecretItem | CardItem | InfoItem;
 
 const KEYS = {
   login: ['kind', 'record', 'totpRecord', 'bind', 'site', 'username', 'allowPlain'],
   secret: ['kind', 'record', 'bind', 'label', 'sites', 'allowPlain'],
   card: ['kind', 'record', 'card'],
+  info: ['kind', 'record', 'bind', 'label'],
 } as const;
 
 const isText = (v: unknown, max: number): v is string => typeof v === 'string' && v.length > 0 && v.length <= max;
@@ -72,10 +75,14 @@ function parseCard(raw: unknown): CardPublic {
 export function parseItem(body: unknown, owner: VaultOwner): Item {
   if (!isObject(body)) throw badRequest();
   const { kind } = body;
-  if (kind !== 'login' && kind !== 'secret' && kind !== 'card') throw badRequest();
+  if (kind !== 'login' && kind !== 'secret' && kind !== 'card' && kind !== 'info') throw badRequest();
   if (!onlyKeys(body, KEYS[kind])) throw badRequest();
   if (kind === 'card') return { kind, record: parseRecord(body.record, owner, 'vault_card'), card: parseCard(body.card) };
   const record = parseRecord(body.record, owner, 'vault_secret');
+  if (kind === 'info') {
+    if (!isText(body.label, 80)) throw badRequest();
+    return { kind, label: body.label, record, bind: checkBind(body.bind, owner, [record.id], [], false) };
+  }
   if (kind === 'secret') {
     const { label, sites, allowPlain = false } = body;
     if (!isText(label, 80) || typeof allowPlain !== 'boolean') throw badRequest();
@@ -99,6 +106,7 @@ const columns = (owner: VaultOwner, item: Item, at: Date) => ({
   updatedAt: at,
   ...(item.kind === 'login' ? { site: item.site, username: item.username, totpRecord: item.totpRecord, bind: item.bind } : {}),
   ...(item.kind === 'secret' ? { label: item.label, sites: item.sites, allowPlain: item.allowPlain, bind: item.bind } : {}),
+  ...(item.kind === 'info' ? { label: item.label, sites: [], bind: item.bind } : {}),
   ...(item.kind === 'card' ? { cardLast4: item.card.last4, cardExp: item.card.exp, cardHolder: item.card.holder, cardZip: item.card.zip ?? null } : {}),
 });
 
