@@ -97,6 +97,13 @@ describe('가짜 모델 서버 — 말 알아듣기', () => {
     expect(task(asked, { role: 'assistant', content: 'PC 의 답: hi' }, { role: 'user', content: '가짜 캡차 열어' })).toMatchObject({ name: 'browser_open' });
   });
 
+  it('등록한 PC 가 없으면 PC 를 추가하라고 답하고 명령을 보내지 않는다', () => {
+    const task = (...messages: LlmRequest['messages']) => reply({ system: '', tools: tools('end_declined', 'use_pc', 'pc_run'), messages }, ctx)[0];
+    const asked = { role: 'user', content: 'PC 에서 `echo hi` 실행해' };
+    const none = [{ role: 'assistant', content: [{ type: 'tool_use', id: 'a', name: 'use_pc', input: {} }] }, { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'a', content: '연결한 PC 가 없다. 앱의 설정에서 PC 를 추가해 달라고 안내한다.' }] }];
+    expect(task(asked, ...(none as never[]))).toMatchObject({ type: 'text', text: '연결한 PC 가 없어요. 「내 PC」에서 「PC 추가」를 먼저 해 주세요.' });
+  });
+
   it('주문 앞에 물을지는 예외가 수준보다 앞선다', () => {
     expect(asksBeforeOrder('(ask_irreversible)')).toBe(true);
     expect(asksBeforeOrder('(ask_when_needed)')).toBe(false);

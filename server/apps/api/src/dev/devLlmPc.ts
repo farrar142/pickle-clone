@@ -25,8 +25,10 @@ export const pcRules: FeatureRule = (r, said, _system, tools) => {
     const result = blocks.find((b) => b.type === 'tool_result' && b.tool_use_id === call.id)?.content;
     return typeof result === 'string' ? result : ((result ?? []) as Array<{ text?: string }>).map((b) => b.text ?? '').join('\n');
   };
+  const chosen = called('use_pc');
+  if (chosen && resultOf(chosen).startsWith('연결한 PC 가 없다')) return [{ type: 'text', text: '연결한 PC 가 없어요. 「내 PC」에서 「PC 추가」를 먼저 해 주세요.' }];
   if (note) {
-    if (!called('use_pc')) return [{ type: 'tool_use', name: 'use_pc', input: {} }];
+    if (!chosen) return [{ type: 'tool_use', name: 'use_pc', input: {} }];
     return writeNote(note, tools, called, resultOf);
   }
   const ran = called('pc_run');
@@ -35,7 +37,7 @@ export const pcRules: FeatureRule = (r, said, _system, tools) => {
     // 거절 결과는 모델에게 하는 말이라 옮기지 않는다.
     return [{ type: 'text', text: text.startsWith('사용자가 거절해') ? '말씀대로 실행하지 않았어요.' : `PC 의 답: ${text}` }];
   }
-  if (!called('use_pc')) return [{ type: 'tool_use', name: 'use_pc', input: {} }];
+  if (!chosen) return [{ type: 'tool_use', name: 'use_pc', input: {} }];
   return tools.has('pc_run') ? [{ type: 'tool_use', name: 'pc_run', input: { command, explain: '부탁한 명령' } }] : null;
 };
 
