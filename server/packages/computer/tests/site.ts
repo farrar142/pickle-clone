@@ -19,6 +19,8 @@ export async function startSite(): Promise<{ origin: string; hits: string[]; sto
         <form action="/press"><input name="q" aria-label="수량"><button>송금하기</button></form>
         <label><input type="radio" name="pay">카드 결제</label>
         <button disabled>비활성 결제</button>
+        <button onclick="const s=Date.now();while(Date.now()-s<700);">느린 결제</button>
+        <a href="/about">소개 보기</a><a href="/about" onclick="return false">담당 링크</a><a href="#top">맨 위</a>
         <form id="outer" action="/press"><input name="a" aria-label="메모"></form><button form="outer">밖의 결제</button>
         <form method="post" target="_blank" action="/press"><button>새 창 결제</button></form>`));
     } else if (u.pathname === '/refused') {

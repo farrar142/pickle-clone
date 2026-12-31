@@ -32,12 +32,13 @@ export const LAUNCH_AFTER_MS = 3_000;
 /** 확장이 붙기를 기다려 중계를 열고, 서버 컴퓨터와 같은 `BrowserSession` 을 붙인다. */
 export async function connectPickleBrowser(
   bridge: Bridge,
-  o: { timeoutMs?: number; launch?: () => void; launchAfterMs?: number; relay?: Omit<RelayOptions, 'userAgent'>; browser?: BrowserOptions } = {},
+  o: { timeoutMs?: number; launch?: () => void; launchAfterMs?: number; relay?: Omit<RelayOptions, 'userAgent'>; browser?: BrowserOptions; log?: (line: string) => void } = {},
 ): Promise<PickleBrowser> {
   const timeoutMs = o.timeoutMs ?? EXTENSION_WAIT_MS;
   const afterMs = o.launch ? (o.launchAfterMs ?? LAUNCH_AFTER_MS) : timeoutMs;
   const { userAgent } = await bridge.connected(afterMs).catch((e: unknown) => {
     if (!o.launch) throw e;
+    o.log?.('확장이 없어 크롬을 띄운다');
     o.launch();
     return bridge.connected(timeoutMs);
   });
@@ -49,7 +50,9 @@ export async function connectPickleBrowser(
   };
   const relay = await startRelay(bridge.link, { ...o.relay, userAgent, onDetached });
   try {
+    o.log?.('중계를 열었다');
     const session = await BrowserSession.connect(relay.url, o.browser);
+    o.log?.('브라우저에 붙었다');
     return {
       session,
       async raise() {

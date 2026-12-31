@@ -42,6 +42,8 @@ export function newBridgeConfig(dir = tmpdir()): BridgeConfig {
 }
 
 export const REQUEST_TIMEOUT_MS = 60_000;
+/** 확장의 답이 이만큼 늦으면 무슨 요청인지 기록에 남긴다. */
+const SLOW_MS = 5_000;
 
 export interface Bridge {
   link: ExtensionLink;
@@ -60,7 +62,7 @@ export interface Bridge {
 }
 
 /** named pipe(윈도우 밖에서는 unix 소켓) 서버. 첫 줄이 토큰이 아니면 끊는다. 한 번에 host 하나만 듣고, 다른 크롬 프로필은 먼저 붙은 쪽이 있으면 받지 않는다. */
-export async function startBridge(config: BridgeConfig): Promise<Bridge> {
+export async function startBridge(config: BridgeConfig, log: (line: string) => void = () => {}): Promise<Bridge> {
   let socket: Socket | null = null;
   /** 지금 듣는 확장의 프로필. 옛 확장은 알리지 않는다. */
   let holder: string | undefined;
@@ -95,11 +97,14 @@ export async function startBridge(config: BridgeConfig): Promise<Bridge> {
     if (!socket) return Promise.reject(new Error('확장이 붙어 있지 않다'));
     const id = ++seq;
     return new Promise((resolve, reject) => {
+      const what = [op, (args as { method?: string } | undefined)?.method].filter(Boolean).join(' ');
+      const slow = setTimeout(() => log(`확장의 답이 늦다: ${what}`), SLOW_MS);
       const timer = setTimeout(() => {
         pending.delete(id);
         reject(new Error(`확장이 답하지 않는다: ${op}`));
       }, REQUEST_TIMEOUT_MS);
-      pending.set(id, { resolve, reject, timer });
+      const done = (): void => clearTimeout(slow);
+      pending.set(id, { resolve: (v) => (done(), resolve(v)), reject: (e) => (done(), reject(e)), timer });
       socket!.write(`${JSON.stringify({ id, op, ...args })}\n`);
     });
   };
@@ -112,6 +117,7 @@ export async function startBridge(config: BridgeConfig): Promise<Bridge> {
     const m = JSON.parse(line) as { id?: number; result?: unknown; error?: string; type?: string; userAgent?: string; version?: string; userTabs?: boolean; command?: string; value?: boolean };
     if (m.type === 'hello') {
       hello = { userAgent: m.userAgent ?? '' };
+      log('확장이 붙었다');
       extensionVersion = m.version;
       userTabs = m.userTabs !== false;
       for (const w of waiting) w(hello);

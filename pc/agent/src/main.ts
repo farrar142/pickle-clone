@@ -72,7 +72,7 @@ async function work(config: Config, places: PolicyPlaces, bridge: Bridge, signal
           enabled: () => bridge.userTabs(),
           outdated: () => (bridge.extensionVersion() ?? version) !== version,
         },
-        connect: (relay) => connectPickleBrowser(bridge, { relay, ...(chrome ? { launch: () => void launchChrome(chrome) } : {}) }),
+        connect: (relay) => connectPickleBrowser(bridge, { relay, log, ...(chrome ? { launch: () => void launchChrome(chrome) } : {}) }),
       });
       return pages.execute;
     },
@@ -123,7 +123,7 @@ async function run(): Promise<void> {
   const pipe = `\\\\.\\pipe\\pickle-agent-${createHash('sha256').update(dir.toLowerCase()).digest('hex').slice(0, 16)}`;
   if (!(await claimSingle(pipe))) return;
   const { config: bridgeConfig } = hostFiles();
-  const bridge = await startBridge(bridgeConfig);
+  const bridge = await startBridge(bridgeConfig, log);
   const connected = join(dir, CONNECTED);
   rmSync(connected, { force: true });
   bridge.onConnection((v) => {

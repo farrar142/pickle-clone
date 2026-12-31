@@ -38,6 +38,16 @@ describe('판정에 올리는 누름', () => {
     expect(looksLikePayment(press({ url: 'https://shop.example/paypal-guide' }))).toBe(false);
   });
 
+  it('결제 낱말이 없는 같은 사이트의 평범한 링크는 올리지 않는다', () => {
+    const link = (over: Partial<Press>) => press({ names: ['상품 안내'], link: 'https://shop.example/guide', text: '12,000원', ...over });
+    expect(isCandidate(link({}), false)).toBe(false);
+    expect(isCandidate(link({ link: 'https://help.shop.example/guide' }), false)).toBe(false);
+    for (const over of [{ link: 'https://other.example/guide' }, { link: 'https://shop.example/checkout' }, { names: ['바로 결제'] }, { names: ['12,000원'] }, { names: [] }, { link: undefined }]) expect(isCandidate(link(over), false)).toBe(true);
+    expect(isCandidate(link({}), true)).toBe(true);
+  });
+
+  it.each(['예매하기', '바로 구입', '발권하기'])('결제 낱말: %s', (name) => expect(isCandidate(press({ names: [name] }), false)).toBe(true));
+
   it('내 PC 는 모델이 본 줄의 이름·역할과 둘레 글을 쓴다', () => {
     const seen = ['- heading "결제" [ref=e9]\n- button "결제하기" [ref=e1]\n- radio "카드" [ref=e2]'];
     expect(seenPress('browser_click', { ref: 'e1' }, seen, '')).toMatchObject({ names: ['결제하기'], role: 'button', pick: false, headings: ['결제'], around: expect.stringContaining('카드') });
@@ -56,6 +66,14 @@ describe('금액', () => {
     expect(pageAmounts('보낼 금액 50,000원')).toEqual(moneyIn('50,000원'));
     expect(covered(approval('금액 12,000원'), ['금액 12,000원'])).toBe(true);
     expect(covered(approval('금액 $12'), ['금액 12원'])).toBe(false);
+  });
+
+  it('합계 줄은 단위 없는 수도 금액으로 읽는다', () => {
+    expect(pageAmounts('합계 13,000')).toEqual([{ currency: '', value: 13_000 }]);
+    expect(pageAmounts('총 결제 금액: 13,000.')).toEqual([{ currency: '', value: 13_000 }]);
+    expect(payable(['결제 카드 1234', '합계 13,000'])).toEqual([{ currency: '', value: 13_000 }]);
+    expect(pageAmounts('합계 2개')).toEqual([]);
+    expect(pageAmounts('Total 3 items')).toEqual([]);
   });
 
   it('아래 도메인은 같은 사이트다', () => {
@@ -140,6 +158,43 @@ describe('누르기 직전의 판정', () => {
     await noteMoved(e.t.db, t.taskId);
     expect(await t.passes({ url: 'https://other.example/' }, next)).toBe(false);
     expect(await t.passes({}, next)).toBe(true);
+  });
+
+  it('결제 낱말 버튼은 중간 단계라고 답해도 금액이 있으면 남기고, 같은 승인의 다음 구매는 지나가지 않는다', async () => {
+    const t = await seeded();
+    const step = (): PayVerdict => ({ press: 'step', relation: 'none', rule: 0 });
+    const shown = { names: ['결제하기'], text: '총 결제 금액 12,000원' };
+    await t.approve();
+    expect(await t.passes(shown, step)).toBe(true);
+    expect((await t.row()).press).toEqual({ site: null, presses: [{ button: '결제하기', host: 'shop.example', step: true }] });
+    expect(await unpaidPurchase(e.t.db, t.taskId)).toBe(false);
+    expect(await previousPayment(e.t.db, t.taskId, ['금액 12,000원'], undefined)).toHaveProperty('error');
+    expect(await t.passes(shown)).toBe(false);
+    expect((await t.row()).spentAt).not.toBeNull();
+  });
+
+  it('남긴 중간 단계는 다른 사이트의 첫 결제를 열지 않고, 나가지 않았으면 되돌린다', async () => {
+    const t = await seeded();
+    const step = (): PayVerdict => ({ press: 'step', relation: 'none', rule: 0 });
+    await t.approve();
+    await e.t.db.update(permissionRequests).set({ press: { site: 'shop.example', presses: [] } }).where(eq(permissionRequests.taskId, t.taskId));
+    const first = await t.judge({ names: ['바로 구매'], text: '12,000원' }, step);
+    expect(await t.passes({ url: 'https://other.example/' }, next)).toBe(false);
+    await first.undo!();
+    expect((await t.row()).press).toEqual({ site: 'shop.example', presses: [] });
+  });
+
+  it('합계 줄이 없으면 버튼의 금액으로, 단위 없는 합계는 그 수로 승인 금액을 넘는지 본다', async () => {
+    const t = await seeded();
+    await t.approve();
+    expect(await t.passes({ names: ['13,000원 결제하기'], text: '쿠키 세트 13,000원' }, next)).toBe(false);
+    expect(await t.passes({ names: ['결제하기'], text: '합계 13,000' }, next)).toBe(false);
+    expect(await t.passes({ names: ['12,000원 결제하기'], text: '합계 12,000' }, next)).toBe(true);
+  });
+
+  it('없는 규칙 번호를 답하면 예외로 치지 않는다', async () => {
+    const t = await seeded({ rule: { text: '쿠키 가게 주문은 그냥 해 줘' } });
+    for (const rule of [2, -1]) expect(await t.passes({}, () => ({ press: 'commit', relation: 'none', rule }))).toBe(false);
   });
 
   it('누름이 나가지 않았으면 기록을 되돌린다', async () => {
