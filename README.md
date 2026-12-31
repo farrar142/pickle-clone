@@ -11,6 +11,7 @@
 화면의 이름·가게·금액은 지어낸 것이다.
 
 - [할 수 있는 일](#할-수-있는-일)
+- [피클과 비교](#피클과-비교)
 - [아키텍처](#아키텍처)
 - [셀프호스팅](#셀프호스팅)
 - [사용 방법](#사용-방법)
@@ -20,7 +21,7 @@
 
 ## 할 수 있는 일
 
-「셀프호스팅」 열은 아래 [순서](#셀프호스팅)로 배포한 서버가 기준이다. 비고에 확인 방법이 따로 없는 「됨」은 그렇게 배포한 서버를 스텁(stub) 모델·mock `claude`·테스트용 인증서로 자동 검사한 것이다(폰 앱 행은 에뮬레이터). 내 주소로 직접 빌드한 앱을 실제 폰에 설치해 테스트하지는 않았다.
+「셀프호스팅」 열은 아래 [순서](#셀프호스팅)로 배포한 서버가 기준이다. 비고에 확인 방법이 따로 없는 「됨」은 그렇게 배포한 서버를 스텁(stub) 모델·mock `claude`·테스트용 인증서로 자동 검사한 것이다(폰 앱 행은 에뮬레이터). 내 주소로 직접 빌드한 앱을 실제 폰에 설치해 테스트하지는 않았다. 스텁 자리에 끼우는 [실제 모듈과 환경값](#4-값-넣기), 원본과의 [기능 비교](#피클과-비교)는 따로 있다.
 
 | 기능 | 셀프호스팅 | 비고 |
 |---|---|---|
@@ -58,15 +59,59 @@
 | 왼쪽 메뉴(추가 대화·검색) | 됨 | 에뮬레이터·시뮬레이터에서 확인했다 |
 | 목소리 미리 듣기 | 됨 | 목소리를 고를 수 있는 서버(`VOICE_TTS_PROVIDER=edge`)에서만 보인다. `start.sh` 의 CPU 음성 기본값에서는 목록이 없다. 안드로이드 에뮬레이터에서 재생을 확인했다. 아이폰의 실제 소리는 확인하지 않았다 |
 | 연결한 앱마다의 공개 범위 | 됨 | Google·네이버 연결마다 「말하지 않음」(기본) 또는 「공개 범위에 따라」. 시뮬레이터에서 가짜 Google 연결로 범위를 바꾸고 유지되는 것을 확인했다 |
+| 피클 모습 바꾸기 | 됨 | 단색·자음·모양. 아이폰 시뮬레이터에서 모습을 바꿔 저장되는 것을, 스테이징 자동 검사에서 다른 기기·연락처에 반영되는 것과 말로 바꾸기를 확인했다. 안드로이드 편집 화면은 확인하지 않았다 |
+| 홈 화면 위젯(안드로이드·아이폰) | 됨 | 아이폰 시뮬레이터에서 이름·모습 표시, 모습을 바꾸면 반영, 로그아웃하면 비워짐을 확인했다. 안드로이드는 앱 테스트와 위젯 그림 테스트만 했고 런처에 올려 보지 않았다. 실제 기기의 홈 화면은 확인하지 않았다 |
 | [MCP 서버 연결](#mcp-서버-연결) | 됨 | 저장소의 가짜 MCP 서버로 연결·읽기·허락 뒤 쓰기·끊기를 확인했다. 실제 외부 서버에는 연결하지 않았다 |
 | 그림 만들기 | 스텁만 | [어댑터](#어댑터-더하기)와 스텁(단색 그림)이 있고 실제 업체는 아직 없다. 작업 컴퓨터를 켠 서버에서 만든다 |
 | 동영상·음성 내용 읽기 | 스텁만 | 실제 업체는 아직 없다. 스텁은 파일을 읽지 않는다. 파일당 100MB 까지 |
 
-아직 없는 것: 아이폰 앱의 알림·직접 조작·홈 화면 위젯, 앱의 「나의 피클」에 「준비 중」으로 적힌 것(사용량 한도, 한도 초기화 티켓. 지원 메뉴가 없는 서버에서는 고객 지원도).
+아직 없는 것: 아이폰 앱의 알림·직접 조작, 앱의 「나의 피클」에 「준비 중」으로 적힌 것(사용량 한도, 한도 초기화 티켓. 지원 메뉴가 없는 서버에서는 고객 지원도).
 
 아이폰 앱은 시뮬레이터에서 대화·통화·보관함·연락처·PC 를 확인했다. 첨부·받아쓰기·주소록·캘린더는 시뮬레이터에서, 보관함 키 옮기기는 실제 블루투스로 확인하지 않았다. 설정은 [아이폰 앱](docs/keys.md#아이폰-앱).
 
 개발·테스트 환경에는 실제 사이트 대신 쓰는 **테스트용 쇼핑몰**과 mock 로그인·스텁 모델이 있다. 실제 결제도 외부 요청도 일어나지 않는다([개발 문서](docs/development.md)).
+
+## 피클과 비교
+
+| 기능 | 피클 | 피클 클론 | 차이 |
+|---|---|---|---|
+| 채팅, 작업 카드, 답장 | 있음 | 같음 | |
+| 첨부 | 20개, 파일당 100MB | 같음 | |
+| 받아쓰기 | 서버 또는 기기 음성 인식 | 다름 | 서버 방식은 말을 마친 뒤 한 번에 받아 적고 60초까지 |
+| 지난 대화 검색 | 낱말·날짜 | 같음 | |
+| 대화 되돌리기 | 있음(동작은 확인 못 함) | 다름 | 화면에서만 지우고 기억·작업은 남는다 |
+| 보관함 | 파일·페이지·사진·동영상 | 같음 | |
+| 문서 만들기 | 워드·엑셀·PPT·PDF, 한글 | 다름 | 한글(hwp) 없음. 새 파일만 만든다 |
+| 그림 만들기 | 있음 | 스텁 | 단색 그림 |
+| 피클과 통화 | 앱 안 음성 통화 | 다름 | 음성 인식은 내 음성 서버가 하고, 한 통 30분까지 |
+| 대신 전화 | 대신 걸기, 전화로 피클에게 걸기 | 다름 | 기본은 연습 전화(회선을 넣으면 실제). 하루 3통, 한 통 5분. 걸어 온 전화는 받지 않는다 |
+| 웹에서 대신 일하기 | 클라우드 브라우저 | 같음 | 내 서버의 격리된 컨테이너에서 |
+| 결제 전 확인 | 있음 | 같음 | |
+| 예약한 작업 | 일회·반복, 아침 브리핑 | 다름 | 아침 브리핑은 메일이나 캘린더를 연결하면 받을지 묻는다 |
+| 브라우저 직접 조작 | 있음 | 다름 | 아이폰 앱에는 없다 |
+| 둘러보기 제안 카드 | 있음 | 같음 | |
+| Google 메일·캘린더 | 읽기, 메일 보내기 | 다름 | 메일 보내기·지우기가 없다. 일정은 읽기와 추가만 |
+| 네이버 메일 | 앱 비밀번호, 설정 맡기기 | 다름 | 설정을 피클에게 맡길 수 없다. 메일은 읽기만 |
+| 휴대폰 주소록·캘린더 | 연결 | 같음 | 주소록은 서버에 `PHONEBOOK_KEY` 가 있어야 한다 |
+| Microsoft·Slack·Notion | 연결 | 다름 | MCP 서버로 붙이는 길만 있고 기본 목록에는 없다 |
+| 비밀번호·카드 보관 | 로그인·카드·비밀 정보, Link by Stripe | 다름 | Link by Stripe, 카드 우편번호, 같은 서비스의 나라별 사이트에 채우기가 없다. 비밀 정보는 사이트를 꼭 정해야 하고 통화·명령에는 못 쓴다 |
+| 피클끼리 대화 | 말 전하기, 상대의 답 알려 주기 | 다름 | 내 피클은 확정한 약속의 시각·장소만 안다. 답은 대화를 열어 읽는다 |
+| 연락처·그룹·차단 | 있음, 연락처에서 바로 부탁하기 | 다름 | 연락처 상세에서 바로 부탁하는 버튼이 없다 |
+| 번호로 피클 사용자 알아보기 | 있음 | 스텁 | 문자를 보내지 않는다 |
+| 정보 공개 범위 | 사람별 네 단계, 연결한 앱별, 말하지 않는 것 | 다름 | 「말하지 않는 것」 목록이 빈 채로 시작한다(원본은 카드 번호·비밀번호 같은 값이 미리 적혀 있다) |
+| 화면 언어 | 한국어·일본어·영어 등(App Store 는 5개) | 다름 | 한국어·영어·일본어 |
+| 피클 모습 | 단색·자음·모양, iOS 는 3D 생명체 | 다름 | 3D 생명체 없음. 그림과 색은 자체 디자인 |
+| 목소리 고르기·미리 듣기 | 있음 | 다름 | `VOICE_TTS_PROVIDER=edge` 서버에서만 |
+| 홈 화면 위젯 | 있음 | 같음 | |
+| 앱 잠금, 화면 가리기 | 있음 | 같음 | |
+| 알림 | 작업, 친구 요청·수락, 피클 대화 | 다름 | 친구 요청·수락 알림, 아이폰 푸시와 잠금 화면 현황이 없다. 안드로이드 푸시는 Firebase 가 필요하다 |
+| 하루 사용량 한도·티켓·구독 | 있음(지역마다 다름) | 안 만듦 | 일부러. 모델 요금은 서버 운영자가 낸다 |
+| 3D 월드·크리터 | iOS | 안 만듦 | 일부러 |
+| 내 윈도우 PC 다루기 | 확인 못 함 | 있음 | 명령·파일·크롬·화면 |
+| 새 메일·일정·웹 페이지로 시작하는 자동화 | 확인 못 함 | 있음 | 주기 실행 말고도 변화가 생기면 시작한다 |
+| 셀프호스팅, 어댑터 교체 | 확인 못 함 | 있음 | 모델·메일·음성 같은 외부 모듈을 [환경값으로 고른다](#4-값-넣기) |
+
+2026-12-31 에 원본의 도움말·안드로이드 앱·공개 자료와 이 저장소의 코드·명세를 비교했다. 원본은 지역과 버전에 따라 다를 수 있다. 「확인 못 함」은 공개 자료에서 찾지 못했다는 뜻이고 원본에 없다는 뜻이 아니다.
 
 ## 아키텍처
 
@@ -139,7 +184,7 @@ sequenceDiagram
 | 폴더 | 역할 | 기술 |
 |---|---|---|
 | `android/` | 앱. 서버가 내려 주는 카드를 해석해 그린다 | Kotlin, Compose Multiplatform |
-| `iosApp/` | 아이폰 앱. 지금은 시뮬레이터에서 로그인·온보딩·대화·카드·승인·통화·보관함·연락처·PC 까지 된다 | Swift, Compose Multiplatform |
+| `iosApp/` | 아이폰 앱. 지금은 시뮬레이터에서 로그인·온보딩·대화·카드·승인·통화·보관함·연락처·PC 까지 되고 홈 화면 위젯이 있다 | Swift, Compose Multiplatform |
 | `server/apps/api` | 로그인, 메시지 받기, 실시간 전송 | TypeScript, Fastify, WebSocket |
 | `server/apps/worker` | 대화 차례, 작업 그래프, 예약·자동화, 모델 호출 | LangGraph, BullMQ, Vercel AI SDK |
 | `server/apps/voice` | 통화의 음성 에이전트(`voice` 컨테이너) | LiveKit |
@@ -306,20 +351,51 @@ ANTHROPIC_API_KEY=<내 키>
 FEEDBACK_EMAIL=<의견 받을 메일 주소>
 ```
 
-| 기능 | 넣을 환경값 | 값이 없으면 | 새 업체를 붙일 때 고치는 파일 |
+| 기능 | 넣을 환경값 | 실제 모듈 | 값이 없으면 |
 |---|---|---|---|
-| 주소 | `PICKLE_DOMAIN` | `http://localhost:18420` | |
-| 메일 | `MAIL_PRESET` 과 그 `MAIL_*`([`.env.example`](.env.example)) | 시험용 메일함 `http://127.0.0.1:8025`. 도메인이 있어도 가입 메일이 실제로 가지 않는다 | 다른 SMTP 는 `MAIL_PRESET=custom`. 프리셋 추가는 `server/apps/api/src/mail/config.ts` |
-| 모델 | [키와 계정](docs/keys.md#모델) | [스텁 모델](#스텁stub-모델) | `server/packages/agent/src/providers.ts` 의 `ModelProvider` |
-| Google 메일·일정 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | 가짜 Google(`127.0.0.1:18494`) | `server/packages/core/src/connect/google.ts` |
-| 네이버 메일 | `NAVER_IMAP_HOST=imap.naver.com` | 가짜 메일 서버 | `server/packages/core/src/connect/imap.ts` |
-| 문자 | `SMS_PROVIDER`(실제 문자 업체는 아직 없다) | `stub`. 코드를 api 로그에 남긴다 | `server/packages/events/src/sms.ts`, `server/packages/protocol/src/phoneIdentity.ts` |
-| [MCP](#mcp-서버-연결) | `MCP_SERVERS_FILE` | 가짜 MCP 서버 둘(승인 화면 `127.0.0.1:55409`) | 코드 없이 서버 목록 파일 |
-| 그림 만들기 | `IMAGE_PROVIDER`, `IMAGE_API_KEY`(실제 업체는 아직 없다) | `stub`(단색 시험용 그림) | [`server/packages/core/src/media/`](#어댑터-더하기) |
-| 동영상·음성 읽기 | `MEDIA_READER_PROVIDER`, `MEDIA_READER_API_KEY`(실제 업체는 아직 없다) | `stub`(파일 내용을 읽지 않는 시험용 결과) | [`server/packages/core/src/media/`](#어댑터-더하기) |
-| 실제 전화 | `PHONE_LINE=sip` 과 `PHONE_SIP_*`([실제 전화](docs/operations.md#실제-전화)) | 연습 전화 | `server/packages/protocol/src/phoneSettings.ts`, `server/packages/voice/src/sip.ts` |
-| 통화의 음성 | `VOICE_API_URL`, `VOICE_TTS_PROVIDER` | 서버 CPU 의 `voice-cpu` 컨테이너 | `server/apps/voice/src/tts.ts`, `server/packages/voice/src/speechGateway.ts` |
-| 푸시 알림 | `FCM_SERVICE_ACCOUNT_JSON` | 앱이 켜져 있는 동안 WebSocket | `server/packages/core/src/notify/push.ts` |
+| 주소 | `PICKLE_DOMAIN` | Caddy, Let's Encrypt | `http://localhost:18420` |
+| 메일 발송 | `MAIL_PRESET`, `MAIL_*`([`.env.example`](.env.example)) | `gmail` · `naver` · `resend` · `sendgrid` · `ses` · `custom`(그 밖의 SMTP) | 시험용 메일함 `http://127.0.0.1:8025`. 도메인이 있어도 가입 메일이 실제로 가지 않는다 |
+| 모델 | 아래 [모델](#모델-고르기) | Claude API · Claude 구독(`claude -p` 브리지) · Gemini · 로컬 모델(Ollama) | [스텁 모델](#스텁stub-모델) |
+| Google 메일·일정 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Gmail API, Google Calendar API | 가짜 Google(`127.0.0.1:18494`) |
+| 네이버 메일 | `NAVER_IMAP_HOST=imap.naver.com` | 네이버 IMAP | 가짜 메일 서버 |
+| 문자 | `SMS_PROVIDER` | 없음(직접 추가) | `stub`. 코드를 api 로그에 남긴다 |
+| [MCP](#mcp-서버-연결) | `MCP_SERVERS_FILE` | 원격 MCP 서버(Streamable HTTP) | 가짜 MCP 서버 둘(승인 화면 `127.0.0.1:55409`) |
+| 그림 만들기 | `IMAGE_PROVIDER`, `IMAGE_API_KEY` | 없음(직접 추가) | `stub`(단색 시험용 그림) |
+| 동영상·음성 읽기 | `MEDIA_READER_PROVIDER`, `MEDIA_READER_API_KEY` | 없음(직접 추가) | `stub`(파일 내용을 읽지 않는 시험용 결과) |
+| 실제 전화 | `PHONE_LINE=sip`, `PHONE_CARRIER`, `PHONE_SIP_*`([실제 전화](docs/operations.md#실제-전화)) | SIP 회선(`PHONE_CARRIER=koreaaitel`) | 연습 전화 |
+| 음성 인식·합성 | `VOICE_API_URL` | 음성 게이트웨이: CPU 컨테이너(Whisper, Supertonic 3) 또는 Apple silicon mac(Whisper, Qwen3-TTS) | 서버 CPU 의 `voice-cpu` 컨테이너 |
+| 통화 합성 음성 | `VOICE_TTS_PROVIDER` | `edge`(Edge TTS, 안 되면 게이트웨이) · `mac`(게이트웨이) | `edge`. `start.sh` 로 CPU 음성을 켜면 `mac` 을 적는다 |
+| 푸시 알림 | `FCM_SERVICE_ACCOUNT_JSON` | Firebase Cloud Messaging | 앱이 켜져 있는 동안 WebSocket |
+
+메일·일정을 읽는 모델은 `PERSONAL_DATA_PROVIDERS` 에 적은 것만이고 비우면 `local` 이다. 로컬 모델 없이 쓰려면 `bridge`·`gemini`·`anthropic` 가운데 쓰는 것을 적는다.
+
+##### 모델 고르기
+
+여러 값을 넣으면 위의 것이 먼저다.
+
+| 순서 | 모듈 | 넣을 환경값 |
+|---|---|---|
+| 1 | Claude 구독(브리지) | `.env.claude-bridge` 의 `CLAUDE_CODE_OAUTH_TOKEN` |
+| 2 | Gemini | `GEMINI_API_KEY` |
+| 3 | Claude API | `ANTHROPIC_API_KEY` |
+| 4 | 로컬 모델(Ollama) | `LOCAL_MODEL_URL`. Claude API 와 함께 넣으면 Gemini 하루 한도 넘침과 메일·일정 읽기만 맡는다 |
+
+키를 만드는 법은 [키와 계정](docs/keys.md#모델).
+
+##### 새 업체 붙이기
+
+| 기능 | 고치는 파일 |
+|---|---|
+| 메일 | 다른 SMTP 는 `MAIL_PRESET=custom`. 프리셋 추가는 `server/apps/api/src/mail/config.ts` |
+| 모델 | `server/packages/agent/src/providers.ts` 의 `ModelProvider` |
+| Google | `server/packages/core/src/connect/google.ts` |
+| 네이버 메일 | `server/packages/core/src/connect/imap.ts` |
+| 문자 | `server/packages/events/src/sms.ts`, `server/packages/protocol/src/phoneIdentity.ts` |
+| MCP | 코드 없이 서버 목록 파일 |
+| 그림, 동영상·음성 읽기 | [`server/packages/core/src/media/`](#어댑터-더하기) |
+| 실제 전화 | `server/packages/protocol/src/phoneSettings.ts`, `server/packages/voice/src/sip.ts` |
+| 통화의 음성 | `server/apps/voice/src/tts.ts`, `server/packages/voice/src/speechGateway.ts` |
+| 푸시 알림 | `server/packages/core/src/notify/push.ts` |
 
 값 하나를 넣으면 그 기능이 모든 계정에서 실제로 바뀐다. 내 PC 는 켜져 있고 `PC_ENABLED=0` 으로 끈다.
 
@@ -591,6 +667,8 @@ IMAGE_API_KEY=<내 키>
 | 문서 만들기(워드·엑셀·PPT·PDF) | 보관함의 + |
 | 채팅으로 대화 지우기 | 「점심 얘기부터 대화 지워 줘」(API 키나 로컬 모델). 확인 카드가 뜬다 |
 | 앱 잠금, 화면 가리기 | 「나의 피클」 → 「보안」 |
+| 피클 모습 바꾸기 | 채팅 위쪽의 피클 → 프로필. 「모습 파란 동그라미로 바꿔 줘」처럼 말해도 된다 |
+| 홈 화면 위젯 | 안드로이드는 「나의 피클」 → 「홈 화면 위젯」, 아이폰은 홈 화면의 위젯 추가 |
 | 목소리 미리 듣기 | 피클 프로필의 목소리 목록에서 재생 버튼 |
 | 앱마다의 공개 범위, MCP 연결 | 「나의 피클」 → 「연결된 앱 및 서비스」 |
 
@@ -640,6 +718,8 @@ IMAGE_API_KEY=<내 키>
 | [16](docs/spec/16-basics.md) | 검색, 작업 내역, 계정, 공개 범위, 연락처, 화면·언어·알림 |
 | [17](docs/spec/17-phone-identity.md) | 번호 인증 |
 | [18](docs/spec/18-remaining.md) | 문서 만들기, 답장, 앱 잠금, MCP, 어댑터 |
+| [19](docs/spec/19-look-widget.md) | 피클 모습, 홈 화면 위젯, MCP 서버 직접 추가 |
+| [20](docs/spec/20-login-card-progress.md) | 로그인 카드, 작업 진행 알림 |
 
 수정하고 테스트하려면 [개발 문서](docs/development.md).
 
