@@ -148,7 +148,7 @@ export async function insertPhoneCallCard(tx: DbExecutor, o: { userId: string; p
     .insert(pendingActions)
     .values({ userId: o.userId, kind: 'phone_call', payload: { phoneCallId: o.phoneCallId, ...(o.phonebook ? { phonebookId: o.phonebook.entryId } : {}) }, expiresAt: new Date(o.now.getTime() + PHONE_CARD_TTL_MS) })
     .returning({ id: pendingActions.id });
-  const state: PhoneCallCardState = { actionId: action!.id, version: 0, title: PHONE_CARD_TITLE, body: o.body ?? PHONE_CARD_BODY, rows: [...phoneCardRows(o.values), ...(o.phonebook ? [{ label: '번호', value: formatPhoneNumber(o.phonebook.number) }, { label: '출처', value: o.phonebook.source }] : [])], approveLabel: PHONE_APPROVE_LABEL, status: 'open', statusText: null };
+  const state: PhoneCallCardState = { actionId: action!.id, version: 0, phoneCallId: o.phoneCallId, title: PHONE_CARD_TITLE, body: o.body ?? PHONE_CARD_BODY, rows: [...phoneCardRows(o.values), ...(o.phonebook ? [{ label: '번호', value: formatPhoneNumber(o.phonebook.number) }, { label: '출처', value: o.phonebook.source }] : [])], approveLabel: PHONE_APPROVE_LABEL, status: 'open', statusText: null };
   return (await insertCard(tx, { userId: o.userId, actionId: action!.id, bundleRef: PHONE_CALL_CARD_REF, state })).envs;
 }
 
