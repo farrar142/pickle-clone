@@ -364,6 +364,13 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
         /** 첨부의 내용이 실린 호출은 다른 공급자로 넘기지 않는다. */
         const keepProvider = () => void (router = shared.use?.(provider, userId, { noOverflow: true }) ?? router);
         if (attached.content) keepProvider();
+        /** 메일·일정을 카드 없이 해도 되는지 보는 값. 제안·통화·받아쓰기의 말은 근거가 아니다. */
+        const latest = {
+          text: quotable ? quotableText(view.pending.at(-1)!.body) : '',
+          dictated: view.pending.some((r) => !!(r.body as { dictated?: unknown[] }).dictated?.length),
+          // 남의 글이 실린 피클의 말에 답한 것도 읽은 것으로 친다.
+          read: attached.content || view.pending.some((r) => !!r.replyTo),
+        };
         marks = joinMarks(await historyMarks(db, await withRewound(db, view.rows)), state.marks);
         /** 이번 말보다 앞의 주인 말(받는 사람 검사가 함께 본다). */
         const before = view.rows.findLast((r) => r.role === 'user' && r.kind === 'text' && !saidIds.includes(r.id) && !r.clientId?.startsWith('perm:') && !r.clientId?.startsWith('choice:') && !isCallBubble(r));
@@ -436,7 +443,7 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
           const peerTools = ownerPeerToolSet({ talk: known && !!opts.peer, cancel: peer.errands.length > 0 && !!opts.peer, remember: true, invite: !!opts.peer, allow: peer.errands.length > 0 || reachable.length > 0 });
           // 도구를 올릴 때부터 이력의 표시를 본다.
           Object.assign(toolMarks, marks);
-          const feature = await loadChatTools(opts.features, { userId, messageId, userText: quotable, said: pendingText, marks: toolMarks, ...(isCallBubble(m) ? { call: true as const } : {}) });
+          const feature = await loadChatTools(opts.features, { userId, messageId, userText: quotable, said: pendingText, marks: toolMarks, latest, ...(isCallBubble(m) ? { call: true as const } : {}) });
           marks = joinMarks(marks, feature.marks);
           Object.assign(toolMarks, marks);
           const notes = [...(feature.running ? [`켜 둔 것: ${feature.running.join(', ') || '없음'}`] : []), ...(askedCard ? [(await hasOpenPhoneCard(db, userId)) ? CARD_MISSED_NOTE : NO_OPEN_CARD_NOTE] : []), ...(screenOnly ? [BUTTON_MISSED_NOTE] : []), ...(lookOnly ? [CONTACT_MISSED_NOTE] : []), ...(askedRelay ? [RELAY_ASKED_NOTE] : []), ...(askedChange ? [CHANGE_MISSED_NOTE] : []), ...(retriedStyle && !styleSet ? [STYLE_MISSED_NOTE] : []), ...(copiedRecord ? [RECORD_COPIED_NOTE] : [])];
@@ -522,6 +529,7 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
           const attachmentResults = [];
           for (const c of step.calls.filter((c) => attachments?.has(c.name))) attachmentResults.push(await attachments!.run(c));
           if (attachmentResults.length > 0) {
+            latest.read = true;
             // 파일 이름·내용은 바깥 글이다(명세 15 §4).
             marks = joinMarks(marks, await readNow(db));
             Object.assign(toolMarks, marks);
@@ -568,6 +576,7 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
           ];
           // 연락처의 이름·별명은 바깥 글이다(명세 15 §4).
           // MCP 결과도 바깥 글이다(명세 18 §9).
+          if (featureResults.some((r) => r.call.name.startsWith('mcp__'))) latest.read = true;
           if (featureResults.some((r) => r.call.name === FIND_PHONEBOOK || r.call.name.startsWith('mcp__'))) {
             marks = joinMarks(marks, await readNow(db));
             Object.assign(toolMarks, marks);
