@@ -88,7 +88,6 @@ internal class FakeContacts(var list: List<Contact> = emptyList(), val missing: 
     var never = listOf<NeverItem>()
     override suspend fun neverItems() = read(never)
     override suspend fun addNever(text: String) = done("never $text").also { never = never + NeverItem("n2", text) }
-    override suspend fun restoreNever() = done("restoreNever").also { never = never + NeverItem("n3", "기본 줄", builtin = true) }
     override suspend fun deleteNever(id: String) = done("deleteNever $id").also { never = never.filterNot { it.id == id } }
     override suspend fun facts() = read(facts)
     override suspend fun updateFact(id: String, text: String, category: String, minLevel: String) = done("fact $id")
@@ -376,17 +375,6 @@ class ContactsScreenTest {
         rule.onNodeWithText("지움").assertDoesNotExist()
         rule.onNodeWithText("주소").assertExists()
         assertEquals(listOf("deleteNever n1", "never 주소"), service.calls)
-    }
-
-    @Test
-    fun 지운_기본_줄은_기본_줄로_되돌린다() {
-        val service = FakeContacts().apply { never = listOf(NeverItem("n1", "비밀 값", builtin = true)) }
-        show(service)
-        tap("나의 피클")
-        rule.onNodeWithText("말하지 않는 것").performScrollTo().performClick()
-        tap("삭제")
-        tap("되돌리기")
-        assertEquals(listOf("deleteNever n1", "restoreNever"), service.calls)
     }
 
     @Test

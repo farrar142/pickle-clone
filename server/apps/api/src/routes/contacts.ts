@@ -3,7 +3,7 @@ import { randomInt } from 'node:crypto';
 import { and, asc, count, desc, eq, inArray, isNull, ne, notExists, or, sql } from 'drizzle-orm';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { blocks, contactGroupMembers, contactGroups, contacts, invites, neverItems, peerErrands, peerMessages, pickles, users, type DbExecutor } from '@pickle/db';
-import { addBuiltinNever, neverList, answerPhonebookAsk, bumpShareVersion, forgetUnlinked, linkedPhonebook, lockPhonebook, phonebookAsks, publishEnvelope, unlinkPeer, isGone, lockPeerPair, onConnected, onDisconnected, peerAlias, publishEvent, runPeer, type ContactFinder } from '@pickle/events';
+import { addBuiltinNever, isBuiltinNever, neverList, answerPhonebookAsk, bumpShareVersion, forgetUnlinked, linkedPhonebook, lockPhonebook, phonebookAsks, publishEnvelope, unlinkPeer, isGone, lockPeerPair, onConnected, onDisconnected, peerAlias, publishEvent, runPeer, type ContactFinder } from '@pickle/events';
 import { DELETED_USER_NAME,
   CONTACT_LEVELS,
   GROUPS_MAX,
@@ -429,24 +429,20 @@ export function registerContactRoutes(app: FastifyInstance, ctx: AppContext): vo
   route('GET', '/v1/peer/never', async (req, _reply, userId) => ({ items: await neverList(db, userId, localeOf(req.headers['accept-language'])) }));
 
   route('POST', '/v1/peer/never', async (req, reply, userId) => {
-    // `builtin` 은 지운 기본 줄을 되돌린다.
-    if (body(req).builtin === true) {
-      const item = await db.transaction(async (tx) => {
-        await bumpShareVersion(tx, userId);
-        await addBuiltinNever(tx, userId);
-        return (await neverList(tx, userId, localeOf(req.headers['accept-language']))).find((i) => i.builtin)!;
-      });
-      return reply.status(201).send(item satisfies NeverItemDto);
-    }
     const raw = body(req).text;
     const text = typeof raw === 'string' ? raw.replace(/\s+/g, ' ').trim() : '';
     if (!text || text.length > NEVER_LENGTH) throw invalid();
     const item = await db.transaction(async (tx) => {
       // 사용자 행 갱신이 먼저라 같은 사람의 추가가 줄 서고, 줄 수를 넘기지 않는다.
       await bumpShareVersion(tx, userId);
+      if (isBuiltinNever(text)) {
+        await addBuiltinNever(tx, userId);
+        const [builtin] = await tx.select({ id: neverItems.id }).from(neverItems).where(and(eq(neverItems.userId, userId), eq(neverItems.builtin, true)));
+        return { id: builtin!.id, text };
+      }
       const [{ n }] = (await tx.select({ n: count() }).from(neverItems).where(and(eq(neverItems.userId, userId), eq(neverItems.builtin, false)))) as [{ n: number }];
       if (n >= NEVER_MAX) throw new ApiError(409, 'never_full', `${NEVER_MAX}줄까지 적을 수 있어요.`);
-      const [row] = await tx.insert(neverItems).values({ userId, text }).returning({ id: neverItems.id, text: neverItems.text, builtin: neverItems.builtin });
+      const [row] = await tx.insert(neverItems).values({ userId, text }).returning({ id: neverItems.id, text: neverItems.text });
       return row!;
     });
     return reply.status(201).send(item satisfies NeverItemDto);

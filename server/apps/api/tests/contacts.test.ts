@@ -196,13 +196,14 @@ describe('말하지 않는 것', () => {
     const session = await newSession(h);
     const headers = (language?: string) => ({ ...bearer(session), ...(language ? { 'accept-language': language } : {}) });
     const list = async (language?: string) => (await h.app.inject({ url: '/v1/peer/never', headers: headers(language) })).json().items;
-    expect(await list()).toEqual([{ id: expect.any(String), text: NEVER_DEFAULT, builtin: true }]);
+    expect(await list()).toEqual([{ id: expect.any(String), text: NEVER_DEFAULT }]);
     const [line] = await list('en');
     expect(line.text).toBe('Values that must never be shared, such as card numbers, passwords and verification codes');
     expect((await list('ja'))[0].text).toBe('カード番号、パスワード、認証コードなど、知られてはいけない情報');
     expect((await h.app.inject({ method: 'DELETE', url: `/v1/peer/never/${line.id}`, headers: headers() })).statusCode).toBe(204);
     expect(await list()).toEqual([]);
-    for (let i = 0; i < 2; i++) expect((await h.app.inject({ method: 'POST', url: '/v1/peer/never', headers: headers(), payload: { builtin: true } })).json()).toMatchObject({ builtin: true, text: NEVER_DEFAULT });
-    expect(await list()).toHaveLength(1);
+    // 「되돌리기」는 보이던 글을 다시 보낸다. 다른 언어의 글이어도 기본 줄 하나로 되살아난다.
+    for (const text of [line.text, NEVER_DEFAULT]) expect((await h.app.inject({ method: 'POST', url: '/v1/peer/never', headers: headers(), payload: { text } })).statusCode).toBe(201);
+    expect(await list('ja')).toEqual([{ id: expect.any(String), text: 'カード番号、パスワード、認証コードなど、知られてはいけない情報' }]);
   });
 });

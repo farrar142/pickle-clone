@@ -221,8 +221,6 @@ export const NEVER_DEFAULT = '카드 번호, 비밀번호, 인증번호처럼 �
 export interface NeverItemDto {
   id: string;
   text: string;
-  /** 기본 줄. 줄 수 상한에 세지 않는다. */
-  builtin: boolean;
 }
 
 /**
