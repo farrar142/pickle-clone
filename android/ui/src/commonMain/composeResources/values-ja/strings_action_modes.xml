@@ -5,4 +5,7 @@
     <string name="action_event_change">予定の変更</string>
     <string name="action_event_delete">予定の削除</string>
     <string name="action_invite_reply">招待への返信</string>
+    <string name="action_mail_organize">メールの整理（アーカイブ・ラベル・既読）</string>
+    <string name="action_mail_trash">メールをゴミ箱へ</string>
+    <string name="mail_change_failed">メールを変更できませんでした。もう一度押してください</string>
 </resources>

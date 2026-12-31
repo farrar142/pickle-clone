@@ -19,6 +19,8 @@ import app.pickleclone.ui.resources.action_event_add
 import app.pickleclone.ui.resources.action_event_change
 import app.pickleclone.ui.resources.action_event_delete
 import app.pickleclone.ui.resources.action_invite_reply
+import app.pickleclone.ui.resources.action_mail_organize
+import app.pickleclone.ui.resources.action_mail_trash
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 
@@ -28,6 +30,11 @@ internal val CALENDAR_ACTIONS = listOf(
     "eventChange" to Res.string.action_event_change,
     "eventDelete" to Res.string.action_event_delete,
     "inviteReply" to Res.string.action_invite_reply,
+)
+
+internal val MAIL_ACTION_MODES = listOf(
+    "mailOrganize" to Res.string.action_mail_organize,
+    "mailTrash" to Res.string.action_mail_trash,
 )
 
 /** 동작마다 「허용」「먼저 묻기」(명세 21 §7). */

@@ -20,7 +20,6 @@ import app.pickleclone.protocol.SearchHit
 import app.pickleclone.protocol.SearchPage
 import app.pickleclone.ui.ChatHomeScreen
 import java.time.LocalDate
-import java.time.ZoneOffset
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -33,7 +32,7 @@ class SearchDatesTest {
     @get:Rule
     val rule = createComposeRule()
 
-    private val today = LocalDate.now(ZoneOffset.UTC)
+    private val today = LocalDate.now()
 
     private val search = object : ChatSearch {
         override suspend fun search(query: String, cursor: String?) = ApiResult.Ok(SearchPage(listOf(SearchHit("chat", "2026-12-30T00:00:00Z", "합계는 **15,500원**이에요", from = "pickle", seq = 1))))

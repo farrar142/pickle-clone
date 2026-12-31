@@ -57,7 +57,7 @@ export const users = pgTable('users', {
   timezone: text('timezone').notNull().default('Asia/Seoul'),
   /** 앱이 `Accept-Language` 로 알려 주는 화면 언어. 서버가 만드는 글을 이 언어로 낸다(명세 16 §10). */
   locale: text('locale').$type<'ko' | 'en' | 'ja'>().notNull().default('ko'),
-  briefingState: text('briefing_state').$type<'offered' | 'created' | 'removed'>(),
+  briefingState: text('briefing_state').$type<'due' | 'offered' | 'created' | 'removed'>(),
   /** 「티켓 자동 사용」(명세 21 §3). */
   ticketAuto: boolean('ticket_auto').notNull().default(false),
   createdAt: createdAt(),

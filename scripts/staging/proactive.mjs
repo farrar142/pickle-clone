@@ -1,6 +1,6 @@
 // 연결과 예약의 확인(명세 06 §15). 가짜 Google·가짜 모델 앞에서만 돈다. 예약 당겨 실행은 worker 의 30초 정리를 기다린다.
 import { briefingHold } from './briefingHold.mjs';
-import { acceptBriefing, disconnect, google, list } from './connect.mjs';
+import { freshBriefing, disconnect, google, list } from './connect.mjs';
 
 const check = (ok, message) => {
   if (!ok) throw new Error(message);
@@ -78,7 +78,7 @@ async function instructionAndReconnect(c, o) {
 /** 모델을 끈 브리핑, 접근을 끈 브리핑, 당긴 뒤 멈춘·지운 예약이 돌지 않는 것. */
 async function briefings(c, o) {
   await fresh(c);
-  await acceptBriefing(c, o);
+  await freshBriefing(c, o);
   const briefing = (await schedulesOf(c)).find((s) => s.kind === 'briefing');
   await c.call('PATCH', `/v1/schedules/${briefing.id}`, { version: briefing.version, ...briefingHold(Date.now()) });
 

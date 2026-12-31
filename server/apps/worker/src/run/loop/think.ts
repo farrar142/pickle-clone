@@ -18,7 +18,7 @@ import { languageOf } from '@pickle/protocol';
 import { REPEATED_TURNS_MAX, StepLimitError, StoppedError, TimeLimitError, UsageOverError } from './base.js';
 import type { Desk } from './desk.js';
 import { route, type Step } from './route.js';
-import { userAsked, userCall, userRoom } from '../../task/userTakeover.js';
+import { userAsked, userCall, userRoom } from './userTakeover.js';
 import type { State } from './state.js';
 
 /** 작업을 맡긴 말. 그 뒤에 온 다른 말은 이 작업의 답 언어를 바꾸지 않는다. 말에서 온 작업이 아니면 null. */
