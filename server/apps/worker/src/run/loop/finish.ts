@@ -1,5 +1,6 @@
 /** 끝내기: 답을 마무리해 닫거나, 그만두라는 말로 닫거나, 실패로 닫는다. */
 import { CANCELLED_TEXT } from '@pickle/events';
+import { PAY_STOPPED_TEXT } from '@pickle/core/purchase/payGate.js';
 import { PageStalledError } from '@pickle/computer';
 import type { ModelMessage } from 'ai';
 import { declineToolSet, END_DECLINED, END_DECLINED_RESULT, logFailure, SYSTEM_BODY_FLAG, toolResultMessage, withoutInternalMarks } from '@pickle/agent';
@@ -62,6 +63,7 @@ export async function finishStopped(d: Desk, s: State, report: boolean): Promise
 export async function finish(d: Desk, s: State): Promise<void> {
   const { db, redis, userId, taskId, deps, vault } = d;
   if (s.limitRefused && s.blockedActions > 0) s.answer = LIMIT_STOPPED_TEXT;
+  else if (s.blockedPresses.size > 0 && s.blockedActions > 0 && !s.answer) s.answer = PAY_STOPPED_TEXT;
   if (!s.answer) throw new Error('모델이 빈 답을 돌려줬다');
   const answer = withReceipts(s.answer, d.receipts);
 

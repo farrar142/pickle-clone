@@ -87,6 +87,7 @@ const kinds: Array<[string, Call]> = [
   ['실제 전화의 연락 부탁 판정', (router) => agent.classifyPhoneContact(router, { lines: [{ n: 1, speaker: 'other', text: '연락처 하나만요' }] })],
   ['실제 전화의 같은 물음 판정', (router) => agent.classifyPhoneSameQuestion(router, { answered: ['주차되나요?'], question: '차 댈 수 있나요?' })],
   ['나가는 말 검사', (router) => agent.checkOutbound(router, { text: '안녕하세요', never: [], note: '', owner: [] })],
+  ['결제 누름 판정', (router) => agent.judgePay(router, { host: 'shop.example', title: '', headings: [], button: '결제하기', role: 'button', amounts: [], around: '', cardField: false, pressed: [], approval: null, rules: [] })],
 ];
 
 describe('모델 다리의 요청 해석기', () => {
@@ -120,6 +121,7 @@ describe('모델 다리의 요청 해석기', () => {
     expect(found).toEqual({
       'packages/agent/src/asks.ts': 1,
       'packages/agent/src/loop.ts': 4,
+      'packages/agent/src/payJudge.ts': 1,
       // 로컬 모델을 손으로 확인하는 명령. 다리로 가지 않는다.
       'packages/agent/src/localCheck.ts': 1,
       'packages/agent/src/peer.ts': 1,

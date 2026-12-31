@@ -1,6 +1,6 @@
 /** 저장하지 않는 것: 이 job 이 읽어 온 행, 컴퓨터 세션, 로그인 상태, 이번 job 동안만 뜻이 있는 표시. job 하나에 하나. */
 import { and, eq, isNull } from 'drizzle-orm';
-import { PageStalledError, stepLabel, type ToolOutcome, type VaultMark } from '@pickle/computer';
+import { PageStalledError, stepLabel, type PressGate, type ToolOutcome, type VaultMark } from '@pickle/computer';
 import { cards, permissionRequests, tasks, taskSteps } from '@pickle/db';
 import { COMPUTER_CLOSED_TEXT, DEFAULT_PROVIDER, logFailure, pickRouter, runAgentStep, type AgentCall, type PcTabsSupport } from '@pickle/agent';
 import { patchCard, waitNonePending, PEER_TASK_DONE_TEXT, PEER_TASK_NOT_DONE_TEXT } from '@pickle/events';
@@ -180,7 +180,7 @@ export async function openDesk(deps: TaskDeps, taskId: string, resumeRequestId: 
     /**
      * 컴퓨터 도구 하나. 첫 단계 앞의 누르기·입력이 아닌 도구는 짧은 한도를 두고, 넘으면 새 컨테이너에서 한 번 더 한다.
      */
-    runTool: async (call: AgentCall, seq: number, isAction: boolean): Promise<ToolOutcome> => {
+    runTool: async (call: AgentCall, seq: number, isAction: boolean, gate?: PressGate): Promise<ToolOutcome> => {
       const failed = (text: string) => ({ ok: false, label: stepLabel(call.name, call.input, { failed: true }), text });
       if (d.computerGone) return failed(COMPUTER_CLOSED_TEXT);
       if (!d.session) {
@@ -194,7 +194,7 @@ export async function openDesk(deps: TaskDeps, taskId: string, resumeRequestId: 
       const current = d.session!;
       const where = (): string => `tool:${call.name}${current.waitingAt ? `:${current.waitingAt()}` : ''}`;
       try {
-        return await withStall(first ? startStallMs : stallMs, where, () => ((d.attempting ||= isAction), current.run(call.name, call.input, { seq })));
+        return await withStall(first ? startStallMs : stallMs, where, () => ((d.attempting ||= isAction), current.run(call.name, call.input, { seq, ...(gate ? { gate } : {}) })));
       } catch (cause) {
         // 값을 가리려고 물은 것이 돌아오지 않았다: 멈춤으로 보고, 어느 호출이었는지 남긴다(#337).
         const e = cause instanceof PageStalledError ? new StalledError(cause.message, `tool:${call.name}:redact:${cause.at}`) : cause;
@@ -205,7 +205,7 @@ export async function openDesk(deps: TaskDeps, taskId: string, resumeRequestId: 
         d.session = null;
         await current.close().catch((ce) => console.error('[worker] 컴퓨터 내리기 실패', { taskId }, ce));
         d.session = await d.openSession();
-        return d.runTool(call, seq, isAction);
+        return d.runTool(call, seq, isAction, gate);
       }
     },
   };

@@ -1,6 +1,8 @@
 import { MockLanguageModelV4 } from 'ai/test';
-import { LauncherError, type ToolOutcome } from '@pickle/computer';
-import type { ModelRouter } from '@pickle/agent';
+import { LauncherError, type Press, type ToolOutcome } from '@pickle/computer';
+import { elementLine, hasMoneyWord, nameOf } from '@pickle/core/purchase/payName.js';
+import { PICKS } from '@pickle/core/purchase/purchase.js';
+import { PAY_JUDGE_SYSTEM, type ModelRouter, type PayJudgeInput, type PayVerdict } from '@pickle/agent';
 import { eq } from 'drizzle-orm';
 import { tasks, type Db } from '@pickle/db';
 import { storedSaver } from '../src/run/graph/saver.js';
@@ -31,7 +33,24 @@ export interface Prompt {
 }
 
 /** 프롬프트를 보고 답을 고르는 목 모델. 부른 프롬프트는 `seen` 에 쌓인다. */
-export function scriptedRouter(handler: (p: Prompt, n: number) => unknown, title: string | ((prompt: string) => string) = '데이트 코스 조사') {
+/** 결제 판정의 가짜 답: 돈이 나가는 말(이나 「확인」)이면 끝내는 누름이고, 이미 누른 것과 같은 이름이면 다시 내는 것이다. */
+export const fakePayVerdict = (i: PayJudgeInput): PayVerdict => ({
+  press: !i.button || i.button === '확인' || hasMoneyWord(i.button) ? 'commit' : 'step',
+  relation: i.pressed.some((p) => p.button === i.button) || !i.button ? 'again' : 'next',
+  rule: 0,
+});
+
+/** 가벼운 모델의 호출이 결제 판정이면 `pay` 로 답하고, 아니면 null. 물은 것은 `judged` 에 남긴다. */
+export function payReply(o: { prompt: unknown }, pay: (i: PayJudgeInput) => PayVerdict = fakePayVerdict, judged: PayJudgeInput[] = []) {
+  const [system, user] = o.prompt as Array<{ content: unknown }>;
+  if (system!.content !== PAY_JUDGE_SYSTEM) return null;
+  judged.push(JSON.parse((user!.content as Array<{ text: string }>)[0]!.text) as PayJudgeInput);
+  return textReply(JSON.stringify(pay(judged.at(-1)!)));
+}
+
+export function scriptedRouter(handler: (p: Prompt, n: number) => unknown, title: string | ((prompt: string) => string) = '데이트 코스 조사', pay: (i: PayJudgeInput) => PayVerdict = fakePayVerdict) {
+  /** 결제 판정에 넣은 것. */
+  const judged: PayJudgeInput[] = [];
   const seen: Prompt[] = [];
   const main = new MockLanguageModelV4({
     doGenerate: async (o) => {
@@ -43,9 +62,9 @@ export function scriptedRouter(handler: (p: Prompt, n: number) => unknown, title
       return r as never;
     },
   });
-  const light = new MockLanguageModelV4({ doGenerate: async (o) => textReply(typeof title === 'string' ? title : title(JSON.stringify(o.prompt))) });
+  const light = new MockLanguageModelV4({ doGenerate: async (o) => payReply(o, pay, judged) ?? textReply(typeof title === 'string' ? title : title(JSON.stringify(o.prompt))) });
   const router: ModelRouter = { model: (role) => (role === 'main' ? main : light) };
-  return { router, seen };
+  return { router, seen, judged };
 }
 
 export interface Deferred<T = void> {
@@ -80,6 +99,18 @@ export class FakeComputer implements ComputerProvider {
   /** 열림·닫힘이 일어날 때마다 불린다(시험이 사건으로 기다리게). */
   onChange: () => void = () => {};
   outcome: (tool: string, input: unknown) => ToolOutcome = (tool, input) => ({ ok: true, label: `${tool} 했어요`, text: `결과 ${JSON.stringify(input)}` });
+  /** 누르는 순간에 읽는 요소와 화면. 기본은 `outcome` 의 글에서 [ref] 줄을 찾는다. */
+  press: (tool: string, input: unknown) => Press = (tool, input) => {
+    const own = this.outcome(tool, input);
+    const ref = (input as { ref?: string }).ref ?? '';
+    const text = own.text.includes('[ref=') ? own.text : this.outcome('browser_read', {}).text;
+    const line = tool === 'browser_click' ? elementLine([text], ref) : null;
+    // 요소 줄을 그리지 않는 시험의 누름은 결제와 무관한 버튼이다.
+    const names = line && nameOf(line) ? [nameOf(line)] : text.includes('[ref=') ? [] : ['다음'];
+    return { names, pick: !!line && PICKS.test(line), role: 'button', around: '', title: '', url: own.pageUrl ?? '', cardField: false, headings: [], text };
+  };
+  /** 다음 누름은 요소를 못 찾는다(누르지 않은 것이 분명한 실패). */
+  missNext = false;
 
   async cleanup(o: { taskId: string }): Promise<void> {
     this.cleaned.push(o.taskId);
@@ -96,7 +127,15 @@ export class FakeComputer implements ComputerProvider {
     this.maxRunning = Math.max(this.maxRunning, this.running);
     this.onChange();
     return {
-      run: async (tool, input) => {
+      run: async (tool, input, ctx) => {
+        // ref 가 없는 누름은 진짜 브라우저에서 누를 것을 찾기 전에 끝난다.
+        const sends = (tool === 'browser_click' && !!(input as { ref?: string }).ref) || (tool === 'browser_type' && !!(input as { submit?: boolean }).submit);
+        if (sends && this.missNext) {
+          this.missNext = false;
+          return { ok: false, label: '누르지 못했어요', text: 'ref 를 찾지 못했다' };
+        }
+        const held = sends && ctx.gate ? await ctx.gate(this.press(tool, input)) : null;
+        if (typeof held === 'string') return { ok: false, label: '누르지 못했어요', text: held };
         this.runs.push({ taskId: o.taskId, tool, input });
         if (this.failNext) {
           const error = this.failNext;

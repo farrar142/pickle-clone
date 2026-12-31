@@ -17,3 +17,4 @@ export * from './guard.js';
 export * from './errors.js';
 export * from './within.js';
 export * from './computerBoot.js';
+export type { Press, PressGate } from './press.js';

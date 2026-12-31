@@ -2,6 +2,7 @@
  * 넘기기 e2e(넷째 조각 명세 04): 대화 차례·작업(worker) + dev-llm + 가짜 캡차 + Chromium + api + live 를 실제로 잇는다.
  * 컨테이너의 neko 만 가짜다: live 가 보낸 조작 말을 같은 Chromium 의 마우스·키보드로 옮긴다. 영상은 보지 않는다.
  */
+import { answerPermission } from '../../../api/src/permission.js';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { eq } from 'drizzle-orm';
@@ -149,6 +150,14 @@ describe.skipIf(!exe)('직접 조작 e2e', { timeout: 30_000 }, () => {
       said,
       task,
       taskCard,
+      /** 넘겨받은 뒤의 주문 누름은 허락 카드를 거친다. */
+      async approveOrder(): Promise<void> {
+        await events.until(() => events.got.some((g) => g.type === 'card.created' && (g.payload as { bundleRef: string }).bundleRef.startsWith('permission-card@')));
+        const ask = (await h.t.db.select().from(permissionRequests).where(eq(permissionRequests.taskId, taskId))).find((r) => r.id !== request!.id)!;
+        const [card] = await h.t.db.select().from(cards).where(eq(cards.requestId, ask.id));
+        const optionId = (card!.state as { options: Array<{ id: string }> }).options[0]!.id;
+        expect(await answerPermission({ db: h.t.db, redis: h.redis, now: Date.now }, { userId, requestId: ask.id, optionId })).toBe('ok');
+      },
       /** 작업이 쓰는 Chromium 에 붙어 캡차 화면을 조작 대상으로 삼는다. */
       async screen(): Promise<Page> {
         const browser = await chromium.connectOverCDP(shop.cdpUrl);
@@ -217,8 +226,11 @@ describe.skipIf(!exe)('직접 조작 e2e', { timeout: 30_000 }, () => {
     await screen.getByRole('button', { name: '주문하기' }).waitFor();
 
     expect((await call('POST', '/takeover/done')).json()).toEqual({ request: 'answered' });
-    await w.done;
     await client.done;
+    // 허락하기 전에는 주문이 들어가지 않는다.
+    expect((await w.shop.hits())['/done']).toBe(0);
+    await w.approveOrder();
+    await w.done;
     expect(await w.shop.hits()).toMatchObject({ '/captcha/ok': 1, '/done': 1 });
     expect(await w.said()).toContain('주문 번호');
     expect(await w.task()).toMatchObject({ status: 'succeeded' });

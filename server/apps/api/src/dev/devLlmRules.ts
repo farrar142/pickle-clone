@@ -5,11 +5,13 @@
 
 import { TAKEOVER_DISMISSED_TEXT, TAKEOVER_DONE_CLOSING_TEXT, TAKEOVER_DONE_TEXT, TAKEOVER_TIMEOUT_TEXT } from '@pickle/agent';
 import { PENDING_FRAMES_NOTE } from '@pickle/computer/notes';
+import { PAY_APPROVAL_TEXT } from '@pickle/core/purchase/payGate.js';
 import { DEV_ORDER_ITEM_LABEL } from './devShopFixtures.js';
 import { automationAnswer } from './devLlmAutomation.js';
 import { scheduleAnswer } from './devLlmSchedule.js';
 import { featureReply } from './devLlmFeatures.js';
 import { guardPass, isGuard, isSpeaker, ownerPeerCalls, speak } from './devLlmPeer.js';
+import { isPayCheck, payCheck } from './devLlmPay.js';
 import { textOf } from './devLlmText.js';
 
 export interface LlmRequest {
@@ -755,6 +757,12 @@ function captcha(t: Task): Block[] {
   if (asked?.result === TAKEOVER_DONE_CLOSING_TEXT) return [text('화면이 닫혀 이어서 할 수 없어요. 주문 내역을 확인해 주세요.')];
   if (asked && asked.result !== TAKEOVER_DONE_TEXT) return [use('end_declined', { unable: true }), text(blockedText(t))];
   if (t.live.length === 0) return open(`${t.c.shopUrl}/captcha`);
+  // 서버가 주문 누름을 막았으면 허락을 받고 다시 누른다.
+  if (resultOf(t, 'browser_click')?.result === PAY_APPROVAL_TEXT) {
+    const answer = permission(t);
+    if (answer === 'declined') return declined(t, '주문하지 않았어요.');
+    if (!answer) return [use('ask_permission', { emoji: '🛒', title: '쿠키 가게 주문', rows: [{ label: '가게', value: '쿠키 가게' }], options: [{ label: '주문하기', declines: false }, { label: '주문하지 않기', declines: true }] })];
+  }
   const { page, since } = screen(t);
   if (!page || since.some((x) => x.name === 'browser_click' || x.name === 'request_takeover')) return read;
   if (page.url.pathname === '/done') {
@@ -814,6 +822,7 @@ export function reply(r: LlmRequest, c: RuleContext): Block[] {
   const system = systemText(r);
   const content = textOf(r.messages.at(-1)?.content);
   if (isGuard(system)) return guardPass();
+  if (isPayCheck(system)) return payCheck(content);
   if (isSpeaker(system)) return speak(r, system, events(r).flatMap((e) => (e.kind === 'said' ? [e.text] : [])));
   if (system.startsWith('아래 대화와 할 일을 보고')) {
     const said = /이번 말: (.*)/.exec(content)?.[1] ?? '';

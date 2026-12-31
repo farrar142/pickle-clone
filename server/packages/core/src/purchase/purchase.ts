@@ -7,23 +7,28 @@ import { cards, permissionRequests, taskSteps, vaultItems, type Db } from '@pick
 import type { VaultRequestData } from '@pickle/vault';
 import { payLabels, paysFor } from '@pickle/protocol';
 import { mcpPinOf } from '../mcp/cards.js';
+import { moneyIn, sameMoney } from './money.js';
+import { hasMoneyWord } from './payName.js';
 import type { PreviousPayment } from '@pickle/agent';
 
 export interface PurchaseApproval {
   id: string;
   title: string;
   lines: string[];
+  /** 묶인 사이트와 이 승인으로 누른 것. */
+  press?: (typeof permissionRequests.$inferSelect)['press'];
 }
-
-const AMOUNT = /(?:₩\s?(\d[\d,]*))|(?:(\d[\d,]*)\s?(?:원|KRW))/g;
-const amountsOf = (texts: string[]): number[] => texts.flatMap((t) => [...t.matchAll(AMOUNT)].map((m) => Number((m[1] ?? m[2]!).replaceAll(',', ''))));
 
 /** 묻는 금액이 모두 승인한 글에 있고, 가장 큰 금액(합계)이 같다. 금액이 없으면 같다고 보지 않는다. */
 export function covered(approval: PurchaseApproval, asked: string[]): boolean {
-  const had = amountsOf([approval.title, ...approval.lines]);
-  const want = amountsOf(asked);
-  return want.length > 0 && want.every((n) => had.includes(n)) && Math.max(...want) === Math.max(...had);
+  const had = [approval.title, ...approval.lines].flatMap(moneyIn);
+  const want = asked.flatMap(moneyIn);
+  const top = (all: typeof want) => Math.max(...all.map((m) => m.value));
+  return want.length > 0 && want.every((w) => had.some((h) => sameMoney(w, h))) && top(want) === top(had);
 }
+
+/** 한쪽을 모르면 같다고 본다. 아래 도메인(pay.shop.example)은 같은 사이트다. */
+export const sameSite = (a: string | null | undefined, b: string | null | undefined): boolean => !a || !b || a === b || a.endsWith(`.${b}`) || b.endsWith(`.${a}`);
 
 export { paysFor, payLabels };
 
@@ -34,13 +39,13 @@ export const PREVIOUS_LABEL = '앞의 결제';
 function approvalOf(r: typeof permissionRequests.$inferSelect): PurchaseApproval | null {
   if (r.kind === 'vault') {
     const v = r.vault as VaultRequestData;
-    return v.form === 'card_site' && v.result === 'confirmed' && v.purchase ? { id: r.id, title: v.purchase.title, lines: v.purchase.lines } : null;
+    return v.form === 'card_site' && v.result === 'confirmed' && v.purchase ? { id: r.id, title: v.purchase.title, lines: v.purchase.lines, press: r.press } : null;
   }
   if (r.kind !== 'permission' || r.choice) return null;
   const option = (r.options as Array<{ id: string; label: string; declines?: boolean }>).find((o) => o.id === r.optionId);
   if (!option || option.declines || !paysFor([r.title, option.label])) return null;
   const rows = (r.rows as Array<{ label: string; value: string }>).filter((row) => row.label !== PREVIOUS_LABEL);
-  return { id: r.id, title: r.title, lines: rows.map((row) => `${row.label} ${row.value}`) };
+  return { id: r.id, title: r.title, lines: rows.map((row) => `${row.label} ${row.value}`), press: r.press };
 }
 
 const answeredOf = (db: Db, taskId: string) =>
@@ -69,12 +74,23 @@ export async function purchaseApproval(db: Db, taskId: string, after?: Date | nu
   return null;
 }
 
+/** 이 승인으로 결제 버튼을 누른 적이 있다. */
+const pressed = (r: typeof permissionRequests.$inferSelect): boolean => !!r.spentAt || (r.press?.presses.length ?? 0) > 0;
+
+/** 마지막으로 답한 결제 카드가 거절이다. */
+export async function declinedPurchase(db: Db, taskId: string, after?: Date | null): Promise<boolean> {
+  const last = (await answeredOf(db, taskId)).find((r) => r.kind === 'permission' && !r.choice && !mcpPinOf(r));
+  if (!last || (after && (!last.answeredAt || last.answeredAt <= after))) return false;
+  const options = last.options as Array<{ id: string; label: string; declines?: boolean }>;
+  return !!options.find((o) => o.id === last.optionId)?.declines && paysFor([last.title, ...options.map((o) => o.label)]);
+}
+
 /**
  * 결제 단추를 이미 누른 뒤의 다시 묻기(셋째 조각 명세 §5). 결제가 됐는지는 worker 가 모르므로, 무엇인지 적지 않은
  * 같은 금액의 물음은 카드를 띄우지 않고, 띄우는 카드에는 앞의 결제를 적는다.
  */
 export async function previousPayment(db: Db, taskId: string, asked: string[], previous: PreviousPayment | undefined): Promise<{ error: string } | { row: { label: string; value: string } } | null> {
-  const paid = (await answeredOf(db, taskId)).flatMap((r) => (r.spentAt ? (approvalOf(r) ?? []) : []));
+  const paid = (await answeredOf(db, taskId)).flatMap((r) => (pressed(r) ? (approvalOf(r) ?? []) : []));
   const same = paid.some((a) => covered(a, asked));
   if (same && !previous) return { error: PAID_ONCE_TEXT };
   if (previous?.result === 'failed' && paid.length > 0) return { row: { label: PREVIOUS_LABEL, value: `앞의 결제가 실패했어요: ${previous.reason}` } };
@@ -84,10 +100,8 @@ export async function previousPayment(db: Db, taskId: string, asked: string[], p
 export const PAID_ONCE_TEXT =
   '카드를 띄우지 않았다. 이 작업에서 같은 금액의 결제 단추를 이미 한 번 눌렀다. 화면이나 주문 내역에서 결과를 먼저 본다. 결제가 됐는지 모르면 다시 부르지 말고, 다시 결제하지 않은 채 모른다고 알린다. 화면에 실패가 보였으면 previous 를 failed 로, failure 에 화면의 까닭을 적어 다시 부른다. 다른 것을 한 번 더 사는 것이거나 앞의 누름이 다음 화면으로 넘어가기만 했으면 previous 를 another 로 적는다.';
 
-/** 누르면 결제가 나갈 수 있는 것의 이름. */
-const PAY_BUTTON = /결제|주문|구매|예약|신청|pay|buy|order|checkout/i;
 /** 고르기만 하고 보내지 않는 것. */
-const PICKS = /^-?\s*(?:radio|checkbox|switch|tab|combobox|option|textbox)\b/;
+export const PICKS = /^-?\s*(?:radio|checkbox|switch|tab|combobox|option|textbox)\b/;
 
 /** 모델이 마지막으로 본 접근성 트리에서 [ref] 인 줄. 못 찾으면 null. */
 export function lineOfRef(seen: unknown, ref: string): string | null {
@@ -104,7 +118,7 @@ export function lineOfRef(seen: unknown, ref: string): string | null {
 export function pressesPayButton(input: unknown, seen: unknown): boolean {
   const ref = (input as { ref?: unknown } | null)?.ref;
   const line = typeof ref === 'string' ? lineOfRef(seen, ref) : null;
-  return line === null || (!PICKS.test(line) && PAY_BUTTON.test(line));
+  return line === null || (!PICKS.test(line) && hasMoneyWord(line));
 }
 
 /** 사용자가 바꿔 말한 뒤 새로 허락받지 않고 결제 단추를 누르려 할 때 모델에 주는 글. */
@@ -116,7 +130,7 @@ export const LIMIT_STOPPED_TEXT = '허락을 여쭐 수 있는 한도를 넘어 
 export const ASK_FIRST_TEXT = '누르지 않았다. 사용자가 내용을 바꿨으니 바뀐 내용으로 ask_permission 을 불러 허락을 받은 뒤에 누른다.';
 
 /** 앞에서 승인을 쓴 뒤로 이 작업에서 카드를 넣었다(넣으려 했다). */
-async function cardFilled(db: Db, taskId: string): Promise<boolean> {
+export async function cardFilled(db: Db, taskId: string): Promise<boolean> {
   const [spent] = await db.select({ at: max(permissionRequests.spentAt) }).from(permissionRequests).where(eq(permissionRequests.taskId, taskId));
   const [step] = await db
     .select({ id: taskSteps.seq })
@@ -133,24 +147,10 @@ export async function spendApproval(db: Db, taskId: string, at: Date): Promise<v
     .where(and(eq(permissionRequests.taskId, taskId), eq(permissionRequests.status, 'answered'), isNull(permissionRequests.spentAt)));
 }
 
-/**
- * 결제가 나갔을 수 있는 동작이면 **하기 전에** 승인을 쓴 것으로 적는다(worker 가 그사이 죽어도 되살아나지 않는다).
- * 카드를 넣은 뒤의 누름·보내기, 또는 결제 단추 이름의 누름. 무엇을 누르는지 모르면 결제 단추로 본다.
- */
-export async function spendOnPress(db: Db, o: { taskId: string; tool: string; input: unknown; seen: unknown; at: Date }): Promise<void> {
-  const input = (o.input ?? {}) as { ref?: unknown; submit?: unknown };
-  const click = o.tool === 'browser_click';
-  if (!click && !(o.tool === 'browser_type' && input.submit)) return;
-  const line = click && typeof input.ref === 'string' ? lineOfRef(o.seen, input.ref) : null;
-  if (line && PICKS.test(line)) return;
-  const pays = click && pressesPayButton(input, o.seen);
-  if (pays || (await cardFilled(db, o.taskId))) await spendApproval(db, o.taskId, o.at);
-}
-
 /** 결제를 묻거나 카드를 쓰려 한 일인데 결제가 나가지 않은 것이 분명하다. 눌렀거나 사용자가 직접 화면을 만졌으면 거짓이다. */
 export async function unpaidPurchase(db: Db, taskId: string): Promise<boolean> {
   const rows = await db.select().from(permissionRequests).where(eq(permissionRequests.taskId, taskId));
-  if (rows.some((r) => r.spentAt || r.takeover?.openedAt)) return false;
+  if (rows.some((r) => pressed(r) || r.takeover?.openedAt)) return false;
   const [receipt] = await db
     .select({ id: cards.id })
     .from(cards)

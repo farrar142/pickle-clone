@@ -1,3 +1,4 @@
+import type { PayVerdict } from '@pickle/agent';
 /**
  * 작업 루프의 상태는 여기 한곳에서 선언한다. 상태를 더할 때는 `saved`(대기에 남는다)나 `job`(이번 job 에서만 산다) 가운데
  * 하나를 골라야 하고, `saved` 는 내 PC 로 옮길 때 가져갈지(`moved`)도 정한다. 저장(`snapshot`)과 복원(`restore`)은 둘 다 이 선언을 돈다.
@@ -146,6 +147,10 @@ export const FIELDS = {
   freeAnswer: job(() => false),
   /** 한도로 막혔는데도 모델이 움직이려 한 횟수. */
   blockedActions: job(() => 0),
+  /** 막은 결제 누름. 같은 것이 다시 막히면 `blockedActions` 로 센다. */
+  blockedPresses: job(() => new Set<string>()),
+  /** 모델이 판정한 누름. 누름이 일어나면 비운다. */
+  payVerdicts: job(() => new Map<string, PayVerdict>()),
   /** 오늘 예약 작업의 컴퓨터 횟수를 다 써서 열지 않았다. */
   computerDenied: job(() => false),
   /** 직접 조작을 기다리다 시간이 넘어 하지 못했다. */
