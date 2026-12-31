@@ -222,10 +222,9 @@ fi
 # 운영(deploy/deploy.sh)과 같은 파일을 겹친다.
 files=(-f docker-compose.prod.yml -f docker-compose.live.yml)
 [ -z "$calls" ] || files+=(-f docker-compose.voice.yml)
-# 스텁 겹침의 가짜 가게는 연습용 모델(profile stub)일 때만 뜬다. 작업 컴퓨터가 닿는 주소는 도커 기본 망의 이 서버 주소다.
-# Docker Desktop 은 그 주소에 포트를 열지 못하므로 가게를 쓰지 못한다.
+# 스텁 겹침의 가짜 가게는 연습용 모델(profile stub)일 때만 뜬다. 가게는 도커 기본 망의 이 서버 주소에서 듣는다.
 shop_ip=
-if [[ ",$COMPOSE_PROFILES," == *,stub,* ]] && [ "$(docker info --format '{{.OperatingSystem}}' 2>/dev/null || true)" != "Docker Desktop" ]; then
+if [[ ",$COMPOSE_PROFILES," == *,stub,* ]]; then
   shop_ip="$(get .env STUB_SHOP_IP)"
   [ -n "$shop_ip" ] || shop_ip="$(docker network inspect bridge --format '{{(index .IPAM.Config 0).Gateway}}')"
   [ -n "$shop_ip" ] || die "가짜 가게의 주소를 알아내지 못했다. .env 에 STUB_SHOP_IP=<도커 기본 망의 이 서버 주소> 를 적는다."

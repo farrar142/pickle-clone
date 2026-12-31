@@ -181,9 +181,9 @@ die MAIL_PRESET
 fresh half-preset MAIL_PRESET=gmail
 die MAIL_USER
 
-# Docker Desktop 은 도커 기본 망 주소에 포트를 열지 못한다.
+# Docker Desktop 도 같은 주소에 가게를 띄운다.
 fresh desktop
 FAKE_DOCKER_OS="Docker Desktop" ok
-grep -q 'shop= ' "$dir/log" || fail "Docker Desktop 에서 가짜 가게를 도커 망 주소에 열려고 한다"
+grep -q 'shop=198.51.100.17 ' "$dir/log" || fail "Docker Desktop 에서 가짜 가게 주소가 없다"
 
 echo "✓ start.sh 스텁 확인 통과"

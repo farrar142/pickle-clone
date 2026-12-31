@@ -7,6 +7,7 @@
 # 작업 풀이 기본값(10.240.0.0/16)이 아니면 COMPUTER_NETWORK_SUBNET_POOL 도 준다.
 # `fetcher`(열한째 조각 §9)의 두 망도 같은 차단을 제 체인 둘로 건다. 대역이 기본값(10.241.0.0/22, 운영·스테이징의 compose 서브넷)이 아니면 FETCHER_SUBNET_POOL 을 준다.
 # 작업 컴퓨터가 닿아야 하는 사설 주소(스테이징의 가짜 가게 등)는 LIVE_FW_ALLOW(쉼표, 주소·CIDR)에 준다.
+# 이 호스트에서 직접 듣는 것에 작업 컴퓨터가 닿아야 하면 LIVE_FW_HOST_ALLOW(쉼표, 주소:TCP 포트)에 준다. start.sh 의 스텁(가짜 가게)만 쓴다.
 # 건드리는 것은 제 체인들과 거기로 가는 줄뿐이다. 작업 풀·fetcher 대역에서 온 것과 relay 포트에서 나가는 것만 본다.
 # 재부팅하면 사라진다 — 부팅 때 apply 를 부른다(docs/operations.md).
 set -euo pipefail
@@ -14,6 +15,10 @@ set -euo pipefail
 pool="${COMPUTER_NETWORK_SUBNET_POOL:-10.240.0.0/16}"
 fetch_pool="${FETCHER_SUBNET_POOL:-10.241.0.0/22}"
 LIVE_FW_ALLOW="${LIVE_FW_ALLOW:-}"
+LIVE_FW_HOST_ALLOW="${LIVE_FW_HOST_ALLOW:-}"
+for d in ${LIVE_FW_HOST_ALLOW//,/ }; do
+  [[ "$d" =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}:[0-9]{1,5}$ ]] || { echo "LIVE_FW_HOST_ALLOW 는 주소:포트 꼴이어야 한다" >&2; exit 2; }
+done
 # docker-compose.live.yml 의 min-port·max-port 와 같다. 임시 포트 범위(32768-60999) 밖이라 다른 서비스가 쓰지 않는다.
 relay=61000:61099
 video=8081
@@ -62,6 +67,7 @@ rules() {
     PICKLE-IN)
       echo "-m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT"
       [ "$mode" = egress ] || echo "-p udp --sport $video -d $turn_ip --dport $relay -j ACCEPT"
+      for d in ${LIVE_FW_HOST_ALLOW//,/ }; do echo "-p tcp -d ${d%:*} --dport ${d##*:} -j ACCEPT"; done
       echo "-j DROP"
       ;;
     PICKLE-OUT)

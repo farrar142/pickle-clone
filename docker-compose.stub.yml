@@ -1,5 +1,6 @@
 # start.sh 의 스텁: 연습용 모델(profile stub)의 가짜 가게, 가짜 Google(stub-google), 가짜 네이버 메일(stub-naver), 가짜 MCP(stub-mcp). 운영(deploy/deploy.sh)은 이 파일을 쓰지 않는다.
-# 작업 컴퓨터는 STUB_SHOP_IP(도커 기본 망의 이 서버 주소)로 가게에 닿고, 송신 차단에서 그 주소 하나만 연다.
+# 가게는 호스트 망(Docker Desktop 이면 그 안의 리눅스 VM)에서 STUB_SHOP_IP(도커 기본 망의 이 서버 주소) 하나에서만 듣고,
+# 송신 차단은 작업 컴퓨터에 그 주소의 TCP 8091 하나만 연다. 포트를 게시하지 않는다(Docker Desktop 은 그 주소에 게시하지 못한다).
 # 가게의 이름 셋은 등록 도메인이 서로 달라야 해서(docs/staging.md) 주소를 그대로 돌려주는 공개 DNS 셋을 쓴다. 값은 start.sh 가 정한다.
 # 가짜 MCP 서버의 승인 화면을 여는 브라우저는 DEV_MCP_PUBLIC_URL 에 닿아야 한다(기본은 이 서버 안).
 x-stub-env: &stub_env
@@ -16,12 +17,11 @@ services:
     command: ["node", "/app/server/apps/api/dist/devShopMain.js"]
     environment:
       DEV_SHOP_ALLOW: "1"
-      DEV_SHOP_HOST: 0.0.0.0
+      DEV_SHOP_HOST: ${STUB_SHOP_IP:-127.0.0.1}
       DEV_SHOP_SITE_HOST: shop.${STUB_SHOP_DASH:-}.nip.io
       DEV_SHOP_PAY_HOST: pay.${STUB_SHOP_DASH:-}.sslip.io
       DEV_SHOP_OTHER_HOST: other.${STUB_SHOP_DASH:-}.traefik.me
-    ports:
-      - "${STUB_SHOP_IP:-127.0.0.1}:8091:8091"
+    network_mode: host
     mem_limit: 128m
     restart: unless-stopped
 
@@ -54,7 +54,7 @@ services:
 
   egress-guard:
     environment:
-      LIVE_FW_ALLOW: ${STUB_SHOP_IP:-}
+      LIVE_FW_HOST_ALLOW: ${STUB_SHOP_IP:+${STUB_SHOP_IP}:8091}
 
   dev-google:
     profiles: [stub-google]

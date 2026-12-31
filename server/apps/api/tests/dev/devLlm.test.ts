@@ -118,6 +118,25 @@ describe('가짜 모델 서버 — 말 알아듣기', () => {
     expect(reply(r, ctx)).toMatchObject([{ name: 'ask_permission', input: { title: '머그컵 1개 주문' } }]);
   });
 
+  it('페이지를 두 번 열지 못하면 그렇다고 말하고 끝낸다(단계 한도까지 되풀이하지 않는다)', () => {
+    const use = (id: string, name: string, result: string, failed = false) => [
+      { role: 'assistant', content: [{ type: 'tool_use', id, name, input: {} }] },
+      { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content: result, ...(failed && { is_error: true }) }] },
+    ];
+    const messages = [{ role: 'user', content: '차 1개 주문해 줘' }, ...use('a', 'browser_open', '열지 못했다', true), ...use('b', 'browser_read', 'x — chrome-error://chromewebdata/'), ...use('c', 'browser_open', '열지 못했다', true)];
+    const blocks = reply({ system: '', tools: tools('end_declined', 'browser_open'), messages }, ctx);
+    expect(blocks).toEqual([{ type: 'tool_use', name: 'end_declined', input: { unable: true } }, { type: 'text', text: '페이지를 열지 못해 여기서 멈췄어요.' }]);
+  });
+
+  it('인사에는 화면 언어로 인사하고, 그 밖의 말은 받침에 맞춰 되풀이한다', () => {
+    const answer = (words: string, system = '') => reply({ system, tools: [], messages: [{ role: 'user', content: words }] }, ctx)[0];
+    expect(answer('안녕')).toMatchObject({ text: '안녕하세요. 무엇을 도와드릴까요?' });
+    expect(answer('hello', 'Reply in English')).toMatchObject({ text: 'Hello. How can I help?' });
+    expect(answer('날씨', '')).toMatchObject({ text: '「날씨」라고 하셨네요.' });
+    expect(answer('점심', '')).toMatchObject({ text: '「점심」이라고 하셨네요.' });
+    expect(answer('lunch', 'Reply in English')).toMatchObject({ text: 'You said “lunch”.' });
+  });
+
   const cardLine = (id: string, title: string) => `- [id ${id}] 「${title} 해 줘」: 「${title}」 (가게=쿠키 가게) 에 대한 답을 기다리는 중 (선택지: o1 「주문하기」 / o2 「주문하지 않기」(하지 않는 쪽))`;
   const mug = cardLine('r1', '머그컵 1개 주문');
   const tea = cardLine('r2', '차 1개 주문');
@@ -393,7 +412,7 @@ describe('가짜 모델 서버 — HTTP', () => {
   it('같은 입력에 같은 답을 내고, 흘려 보낼 수도 있다', async () => {
     const once = await (await post(said('안녕'))).text();
     expect(await (await post(said('안녕'))).text()).toBe(once);
-    expect(JSON.parse(once)).toMatchObject({ content: [{ type: 'text', text: '「안녕」라고 하셨네요.' }], stop_reason: 'end_turn' });
+    expect(JSON.parse(once)).toMatchObject({ content: [{ type: 'text', text: '안녕하세요. 무엇을 도와드릴까요?' }], stop_reason: 'end_turn' });
     const streamed = await (await post({ ...said('안녕 [느리게]'), stream: true })).text();
     expect(streamed).toMatch(/message_start[\s\S]*text_delta[\s\S]*message_stop/);
   });
