@@ -1,7 +1,7 @@
 <resources>
     <string name="invite_action">Invite</string>
     <string name="ask_contact">Ask %1$s</string>
-    <string name="ask_contact_message">I want to ask something about %1$s</string>
+    <string name="ask_contact_message">I have a favor to ask about %1$s.</string>
     <string name="group_all">All</string>
     <string name="group_create">New group</string>
     <string name="group_edit">Edit group</string>
@@ -32,4 +32,5 @@
     <string name="conversation_change_failed">Could not change</string>
     <string name="ask_call">Ask to call</string>
     <string name="ask_call_message">Please call %1$s</string>
+    <string name="errand_view">View conversation</string>
 </resources>

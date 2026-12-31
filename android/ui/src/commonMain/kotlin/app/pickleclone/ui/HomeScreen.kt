@@ -97,6 +97,9 @@ import app.pickleclone.ui.resources.tab_my
 import app.pickleclone.vault.Vault
 import org.jetbrains.compose.resources.stringResource
 import org.jetbrains.compose.resources.StringResource
+import app.pickleclone.ui.resources.errand_view
+import app.pickleclone.designsystem.PickleButton
+import app.pickleclone.designsystem.ButtonKind
 
 private enum class MainTab(val icon: PickleIcons.Tab, val label: StringResource) {
     Chat(PickleIcons.Tab.Chat, Res.string.tab_chat),
@@ -396,7 +399,7 @@ fun ChatHomeScreen(
                         }
                     }
                     CompositionLocalProvider(LocalOpenConnections provides { myStart = CONNECTIONS_PAGE; tab = MainTab.My }) {
-                        ChatTab(pickleName, state, draft, { draft = it }, onSend, onChoose, onRetry, cards.copy(onOpenArtifact = archiveActions.onOpen, screens = screens, onOpenScreen = openScreen, onOpenSearch = { search = it }, onOpenTask = openTaskCard), resultFocus ?: focusCardId, { if (resultFocus != null) resultFocus = null else onCardFocused() }, onLoadOlder, onProfile = if (ready.schedules) ({ profile = true }) else null, startCall = startCall.takeIf { callsEnabled }, banner = { CollapsedCallCard() }, bubbleExtras = { ChatBubbleExtras(it) }, onSearch = find?.let { { search = "" } }, window = window, onInvite = contactsUi?.let { { inviting = true } }, onConversations = talks?.let { { conversations = true } })
+                        ChatTab(pickleName, state, draft, { draft = it }, onSend, onChoose, onRetry, cards.copy(onOpenArtifact = archiveActions.onOpen, screens = screens, onOpenScreen = openScreen, onOpenSearch = { search = it }, onOpenTask = openTaskCard), resultFocus ?: focusCardId, { if (resultFocus != null) resultFocus = null else onCardFocused() }, onLoadOlder, onProfile = if (ready.schedules) ({ profile = true }) else null, startCall = startCall.takeIf { callsEnabled }, banner = { CollapsedCallCard() }, bubbleExtras = { ChatBubbleExtras(it, cards.peer.onOpen) }, onSearch = find?.let { { search = "" } }, window = window, onInvite = contactsUi?.let { { inviting = true } }, onConversations = talks?.let { { conversations = true } })
                     }
                 }
                 MainTab.Archive -> ArchiveTab(archive, archiveActions, onAsk = {
@@ -557,11 +560,12 @@ private fun TabBar(selected: MainTab, onSelect: (MainTab) -> Unit) {
 }
 
 @Composable
-private fun ChatBubbleExtras(item: ChatItem) {
+private fun ChatBubbleExtras(item: ChatItem, onOpenErrand: (String) -> Unit) {
     val contacts = LocalContacts.current
     if (item.offersInvite && contacts != null) {
         InviteLinkButton(contacts, Modifier.widthIn(max = PickleTheme.sizes.bubbleMaxWidth), asLink = true)
     }
+    item.errandId?.let { id -> PickleButton(stringResource(Res.string.errand_view), { onOpenErrand(id) }, kind = ButtonKind.Text) }
     BubbleExtras(item)
 }
 
