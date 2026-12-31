@@ -9,7 +9,6 @@ let e: Env;
 let workers: Workers;
 const computer = new FakeComputer();
 const started: Array<{ taskId: string; userId: string }> = [];
-const ended: string[] = [];
 const activeByUser = new Map<string, number>();
 let maxPerUser = 0;
 let waiters: Array<() => void> = [];
@@ -41,7 +40,6 @@ beforeAll(async () => {
         maxPerUser = Math.max(maxPerUser, n);
       } else {
         activeByUser.set(job.userId, (activeByUser.get(job.userId) ?? 1) - 1);
-        ended.push(job.taskId);
       }
       wake();
     },
@@ -66,18 +64,21 @@ describe('컴퓨터 칸', () => {
     for (const t of all) computer.gates.set(t.taskId, deferred());
     for (const [t, u] of [[a1, a], [a2, a], [b1, b], [c1, c]] as const) await e.queues.computerQueue.enqueue(t.taskId, u);
 
-    await until(() => started.length >= 2 && computer.opened.length >= 2);
-    // 먼저 돈 둘은 a1 과 b1: a2 는 a 의 작업이 끝나길, c1 은 칸이 나길 기다린다.
-    expect(started.map((s) => s.taskId).sort()).toEqual([a1.taskId, b1.taskId].sort());
+    // b1·c1 의 job 은 함께 시작해 남은 칸 하나를 다툰다: 잡지 못한 쪽은 컴퓨터를 열지 못한다.
+    await until(() => computer.opened.length >= 2 && [b1, c1].every((t) => started.some((s) => s.taskId === t.taskId)));
+    const loser = computer.opened.includes(b1.taskId) ? c1 : b1;
+    // 칸을 잡은 둘은 a1 과 b1·c1 중 하나: a2 는 a 의 작업이 끝나길, 나머지는 칸이 나길 기다린다.
+    expect(computer.opened).toHaveLength(2);
+    expect(computer.opened).toContain(a1.taskId);
     expect(await status(a2.taskId)).toBe('queued');
-    expect(await status(c1.taskId)).toBe('queued');
+    expect(await status(loser.taskId)).toBe('queued');
     expect(computer.maxRunning).toBe(2);
 
     // 하나씩 풀어 준다. 풀 때마다 칸이 나서 다음 작업이 들어온다.
     for (const t of [a1, b1, c1, a2]) {
       computer.gates.get(t.taskId)!.resolve();
     }
-    await until(() => ended.length >= 4 && computer.closed.length >= 4);
+    await until(() => computer.closed.length >= 4 && [...activeByUser.values()].every((n) => n === 0));
     expect(computer.maxRunning).toBeLessThanOrEqual(2);
     expect(maxPerUser).toBe(1);
     for (const t of all) expect(await status(t.taskId)).toBe('succeeded');

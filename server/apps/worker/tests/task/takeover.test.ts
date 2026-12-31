@@ -350,9 +350,9 @@ describe('넘기기 거절과 자리', () => {
     const drove = await droveBy(await running());
     await wait(drove, false);
     const job = (userId: string, taskId: string) => ({ kind: 'task' as const, userId, taskId });
-    const queued = [job(await newSettingUser(e), randomUUID())];
+    const queued = [{ ...job(await newSettingUser(e), randomUUID()), seatWaitSince: Date.now() }];
     const keeper = slotKeeper({ db: e.t.db, redis: e.redis, queue: { getJobs: async () => queued.map((data) => ({ data })) } as never, slots: 1 });
-    keeper.enter(job(drove.userId, drove.taskId) as never);
+    keeper.enter(job(drove.userId, drove.taskId) as never).take();
     await keeper.settled();
     expect(await releasedOf(drove.taskId)).toBe(false);
     queued[0]!.userId = drove.userId;
