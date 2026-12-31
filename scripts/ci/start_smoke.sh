@@ -147,7 +147,7 @@ if [ "${START_BRIDGE:-}" != 1 ]; then
   compose run --rm --no-deps egress-guard remove </dev/null
   ! bash deploy/check-automations.sh || { echo "송신 차단이 없는데 fetcher 확인이 통과했다" >&2; exit 1; }
   compose up -d --wait egress-guard
-  app start_vault.mjs http://api:8080 "$session"
+  app start_vault.mjs http://api:8080 "$session" "$shop"
   app start_features.mjs http://api:8080 "$session"
   app start_computer.mjs report http://api:8080 "$session"
   app start_briefing.mjs http://api:8080 "$session"
