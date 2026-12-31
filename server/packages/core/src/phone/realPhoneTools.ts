@@ -23,7 +23,7 @@ import {
   createTaskCard,
   insertRealPhoneCallCard,
   lockPhoneAction,
-  patchCard,
+  closeTask,
   phoneMinutes,
   phoneNumberHash,
   postMessage,
@@ -67,7 +67,6 @@ import { scheduleCall, WHEN_ERROR, whenOf } from './scheduledCall.js';
 import type { StoredCall } from '../schedule/storedCall.js';
 import type { ChatToolContext, ChatToolResult, ChatTools, FeatureDeps, TaskTools } from '../base/feature.js';
 import type { Handoff, PhoneLookup, PhoneRequestValues } from '../task/handoff.js';
-import { transitionTask } from '../task/taskState.js';
 import { taskFailedText } from '../base/texts.js';
 import type { CallFeatureOptions } from './feature.js';
 
@@ -568,14 +567,13 @@ export function realPhoneTools(opts: CallFeatureOptions) {
     });
     if (!task) return LOOKING_TEXT;
     const state: TaskCardState = { title, status: 'queued', currentLabel: null, startedAt: null, finishedAt: null, steps: [] };
-    const made = await createTaskCard(deps.db, deps.redis, { userId: ctx.userId, taskId: task.id, state });
+    await createTaskCard(deps.db, deps.redis, { userId: ctx.userId, taskId: task.id, state });
     try {
       await deps.queues.computerQueue.enqueue(task.id, ctx.userId);
     } catch (e) {
       logErrorKind('phone_lookup_not_queued', { taskId: task.id }, e);
       const finishedAt = deps.now();
-      if (await transitionTask(deps.db, task.id, 'failed', { errorCode: 'queue_error', finishedAt })) {
-        await patchCard(deps.db, deps.redis, { userId: ctx.userId, cardId: made.cardId, ops: [{ op: 'replace', path: '/status', value: 'failed' }, { op: 'replace', path: '/finishedAt', value: finishedAt.toISOString() }] });
+      if (await closeTask(deps.db, deps.redis, 'failed', { userId: ctx.userId, taskId: task.id, errorCode: 'queue_error', finishedAt, ops: [{ op: 'replace', path: '/status', value: 'failed' }, { op: 'replace', path: '/finishedAt', value: finishedAt.toISOString() }] })) {
         await postMessage(deps.db, deps.redis, { userId: ctx.userId, role: 'pickle', kind: 'text', body: { text: taskFailedText('queue_error'), [SYSTEM_BODY_FLAG]: true }, clientId: `task-failed:${task.id}` });
       }
     }

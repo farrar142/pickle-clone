@@ -3,7 +3,8 @@ import { and, eq, isNull } from 'drizzle-orm';
 import { LauncherError, PageStalledError, stepLabel, type PressGate, type ToolOutcome, type VaultMark } from '@pickle/computer';
 import { cards, permissionRequests, tasks, taskSteps } from '@pickle/db';
 import { COMPUTER_CLOSED_TEXT, DEFAULT_PROVIDER, logFailure, pickRouter, runAgentStep, type AgentCall, type PcTabsSupport } from '@pickle/agent';
-import { patchCard, waitNonePending, PEER_TASK_DONE_TEXT, PEER_TASK_NOT_DONE_TEXT } from '@pickle/events';
+import { closeTask, patchCard, waitNonePending, PEER_TASK_DONE_TEXT, PEER_TASK_NOT_DONE_TEXT } from '@pickle/events';
+import type { TransitionExtra } from '@pickle/core/task/taskState.js';
 import { ComputerStuckError, type ComputerSession } from '../../computer/computer.js';
 import { keepLoginState, type ComputerLoginState } from '../../computer/loginState.js';
 import { resumeAfterLogin } from '@pickle/core/automation/login.js';
@@ -95,6 +96,8 @@ export async function openDesk(deps: TaskDeps, taskId: string, resumeRequestId: 
     suspend: (() => Promise.reject(new Error('대기를 받을 그래프가 없다'))) as (p: Pause) => Promise<Step>,
 
     patch: (ops: Parameters<typeof patchCard>[2]['ops']) => patchCard(db, redis, { userId, cardId: card.id, ops }),
+    /** 끝 상태와 카드를 함께 쓴다. 이미 끝난 작업이면 false. */
+    close: (to: 'succeeded' | 'failed', extra: TransitionExtra, ops: Parameters<typeof patchCard>[2]['ops']) => closeTask(db, redis, to, { userId, taskId, ...extra, ops }),
     // 부탁 작업의 알림은 고정 문구다: 답·화면의 글을 싣지 않는다.
     notify: (ok: boolean, summary: string, notDone = false) => push.sendTaskDone({ userId, taskId, cardId: card.id, title: task.title ?? '작업', ok, summary: peer ? (ok && !notDone ? PEER_TASK_DONE_TEXT : PEER_TASK_NOT_DONE_TEXT) : summary }).catch(() => {}),
     follow: async (): Promise<void> => {
