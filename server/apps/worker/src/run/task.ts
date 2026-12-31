@@ -73,7 +73,7 @@ export interface TaskDeps {
   resumeQueue?: ResumeQueue;
   /** 브라우저 직접 조작. 없으면 도구를 모델에 보이지 않는다. */
   live?: LiveDeps;
-  /** 내 PC 작업. 없거나 `PC_USER_IDS` 에 없으면 `use_pc` 를 주지 않는다. */
+  /** 내 PC 작업. 없으면(`PC_ENABLED=0`) `use_pc` 를 주지 않는다. */
   pc?: PcDeps;
   /** 서버 작업을 `pc-task` 큐로 옮긴다. */
   pcQueue?: { enqueue(taskId: string, userId: string): Promise<void> };

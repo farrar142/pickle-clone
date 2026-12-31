@@ -24,7 +24,6 @@ import { requeueTurns } from '@pickle/core/chat/chat.js';
 import { closeOrphanCodeWaits, closeOrphanTakeovers, closeStaleTasks, recoverInterruptedTasks, requeueQueuedTasks, requeueResumes, sweepOrphanComputers } from './run/recovery.js';
 import { loadWorkerConfig } from '@pickle/core/base/config.js';
 import { silenceTracing } from './run/graph/run.js';
-import { isPcUser } from './pc/pc.js';
 import { phonebookFeature } from '@pickle/core/base/phonebookFeature.js';
 import { callFeatures } from '@pickle/core/phone/features.js';
 import { recoverSetups } from './setup.js';
@@ -90,8 +89,8 @@ const peerTasks = launcher ? createPeerTasks({ computerQueue: queues.computerQue
 // 주 대화의 용건 도구(talk_to_contact·cancel_errand)가 새 용건을 `peer` 줄에 넣는다.
 const peer: PeerDeps = { db: handle.db, redis, now: () => new Date(), transport: queues.peerTransport, tasks: peerTasks, changed: queues.peerChanged };
 const push = createPush(handle.db, process.env, redis);
-const pcDirectory = config.pcUserIds.length > 0 ? new WsPcDirectory(handle.db, redis) : undefined;
-const pc = pcDirectory ? { directory: pcDirectory, userIds: config.pcUserIds, screenUserIds: config.pcScreenUserIds } : undefined;
+const pcDirectory = config.pcEnabled ? new WsPcDirectory(handle.db, redis) : undefined;
+const pc = pcDirectory ? { directory: pcDirectory } : undefined;
 // 여섯째 조각(연결·예약)과 일곱째 조각(통화)은 각각 설정이 켜진 배포에만 올린다.
 const connect = loadConnectSettings(process.env);
 const calls = loadCallSettings(process.env);
@@ -124,7 +123,7 @@ const workers = startWorkers({
   ...(pc ? { pc, pcQueue: queues.pcQueue } : {}),
   computer: launcher ? new LauncherComputer({ launcher, ...(store ? { outputsFor: (u) => storeOutputs(store, u) } : {}) }) : unavailableComputer,
   ...(launcher ? { workspace: launcherWorkspace(launcher) } : {}),
-  runTurn: createTurnRunner(router, { peer, vault: !!vault, ...(process.env.ACCOUNT_DELETION_ENABLED === '1' ? { accountDeletion: true } : {}), ...(store ? { files: { store, ...(extractor ? { extractor } : {}) } } : {}), features, ...(launcher ? { computerQueue: queues.computerQueue } : {}), ...(pc ? { isPcUser: (userId: string) => isPcUser(pc, userId) } : {}) }),
+  runTurn: createTurnRunner(router, { peer, vault: !!vault, ...(process.env.ACCOUNT_DELETION_ENABLED === '1' ? { accountDeletion: true } : {}), ...(store ? { files: { store, ...(extractor ? { extractor } : {}) } } : {}), features, ...(launcher ? { computerQueue: queues.computerQueue } : {}), ...(pc ? { pc: true } : {}) }),
 });
 
 // 용건의 만료·24시간 알림·빠진 차례(명세 05 §5).

@@ -2,7 +2,6 @@ import { createGoogleGenerativeAI } from '@ai-sdk/google';
 import { APICallError, wrapLanguageModel, type LanguageModelMiddleware } from 'ai';
 import { recordingFetch } from './modelCall.js';
 import type { ProviderFactory } from './providers.js';
-import { userList } from './userList.js';
 
 /**
  * 무료 등급이 있는 안정판 가운데 작업 하나(호출 10~30번)를 하루 한도가 버티는 것. 한도는 모델별이라 두 역할을 나눠 쓴다.
@@ -107,12 +106,11 @@ function redactingFetch(base: typeof globalThis.fetch, secret: string): typeof g
   }) as typeof globalThis.fetch;
 }
 
-/** `GEMINI_API_KEY` 와 `GEMINI_USER_IDS` 가 모두 있어야 켜진다. */
+/** `GEMINI_API_KEY` 가 있으면 켜지고 서버의 모든 계정을 맡는다. */
 export const geminiProvider: ProviderFactory = (env, deps) => {
   const apiKey = env.GEMINI_API_KEY?.trim();
-  const serves = userList(env.GEMINI_USER_IDS);
-  if (!apiKey || !serves) return null;
+  if (!apiKey) return null;
   const google = createGoogleGenerativeAI({ apiKey, fetch: recordingFetch(redactingFetch(deps.fetch ?? globalThis.fetch, apiKey)) });
   const models = { main: env.GEMINI_MODEL_MAIN?.trim() || DEFAULT_GEMINI_MODEL_MAIN, light: env.GEMINI_MODEL_LIGHT?.trim() || DEFAULT_GEMINI_MODEL_LIGHT };
-  return { name: 'gemini', serves, exhaustedUntil, model: (role) => wrapLanguageModel({ model: google(models[role]), middleware: middleware(role) }) };
+  return { name: 'gemini', serves: () => true, exhaustedUntil, model: (role) => wrapLanguageModel({ model: google(models[role]), middleware: middleware(role) }) };
 };

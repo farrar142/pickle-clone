@@ -1,9 +1,9 @@
 import { generateText } from 'ai';
 import { describe, expect, it } from 'vitest';
-import { createModelRouter, LlmNotConfiguredError, loadLlmConfig, loadModelProviders, pickRouter } from '../src/index.js';
+import { createModelRouter, loadLlmConfig, loadModelProviders, pickRouter } from '../src/index.js';
 import { sseText } from './sse.js';
 
-const BRIDGE = { MODEL_BRIDGE_URL: 'http://claude-bridge:8093/', MODEL_BRIDGE_TOKEN: 'bridge-token', MODEL_BRIDGE_USER_IDS: ' u1 , u2 ' };
+const BRIDGE = { MODEL_BRIDGE_URL: 'http://claude-bridge:8093/', MODEL_BRIDGE_TOKEN: 'bridge-token' };
 
 function setup(env: Record<string, string> = BRIDGE, respond = () => sseText('안녕'), config: Record<string, string> = { ANTHROPIC_API_KEY: 'sk-test' }) {
   const seen: Array<{ url: string; key: string | null }> = [];
@@ -17,37 +17,25 @@ function setup(env: Record<string, string> = BRIDGE, respond = () => sseText('�
 }
 
 describe('claude-bridge 공급자', () => {
-  it('목록의 사용자만 다리로, 다리 토큰을 달고 간다', async () => {
-    const { seen, ask } = setup();
+  it('주소와 토큰이 있으면 모든 계정이 다리 토큰을 달고 다리로 간다. 옛 계정 목록은 보지 않는다', async () => {
+    const { seen, ask } = setup({ ...BRIDGE, MODEL_BRIDGE_USER_IDS: 'u1', GEMINI_API_KEY: 'g', LOCAL_MODEL_URL: 'http://ollama:11434' });
+    await ask('u1');
     await ask('u2');
-    await ask('u3');
     await ask('');
-    expect(seen).toEqual([
-      { url: 'http://claude-bridge:8093/v1/messages', key: 'bridge-token' },
-      { url: 'https://api.anthropic.com/v1/messages', key: 'sk-test' },
-      { url: 'https://api.anthropic.com/v1/messages', key: 'sk-test' },
-    ]);
+    expect(seen).toEqual(Array(3).fill({ url: 'http://claude-bridge:8093/v1/messages', key: 'bridge-token' }));
   });
 
-  it('셋 중 하나라도 비거나 목록이 비면 꺼지고, `*` 는 모두가 아니다', async () => {
-    for (const off of [{ MODEL_BRIDGE_URL: '' }, { MODEL_BRIDGE_TOKEN: '' }, { MODEL_BRIDGE_USER_IDS: ' , ' }, { MODEL_BRIDGE_USER_IDS: '*' }]) {
+  it('주소나 토큰이 비면 꺼진다', () => {
+    for (const off of [{ MODEL_BRIDGE_URL: '' }, { MODEL_BRIDGE_TOKEN: '' }]) {
       expect(loadModelProviders({ ...BRIDGE, ...off }).providers).toEqual([]);
     }
-    const { seen, ask } = setup({ ...BRIDGE, MODEL_BRIDGE_USER_IDS: '*,u1' });
-    await ask('u3');
-    expect(seen[0]!.url).toContain('api.anthropic.com');
-  });
-
-  it('다리를 쓰던 작업이라도 목록에서 빠진 사용자는 보내지 않는다', async () => {
-    const { seen, ask } = setup();
-    await expect(ask('u3', 'bridge')).rejects.toThrow(LlmNotConfiguredError);
-    expect(seen).toEqual([]);
   });
 
   it('다리가 실패해도 다른 곳으로 새지 않고, 직접 자격이 없어도 다리는 쓴다', async () => {
     const limited = () => new Response('{"type":"error","error":{"type":"rate_limit_error","message":"x"}}', { status: 429, headers: { 'content-type': 'application/json' } });
     const { seen, ask } = setup(BRIDGE, limited, {});
     await expect(ask('u1')).rejects.toThrow();
+    await expect(ask('u2')).rejects.toThrow();
     expect(new Set(seen.map((s) => s.url))).toEqual(new Set(['http://claude-bridge:8093/v1/messages']));
   });
 });

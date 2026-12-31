@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { eq, sql } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import type { Redis } from 'ioredis';
 import type { WebSocket } from 'ws';
 import { pcs, type Db } from '@pickle/db';
@@ -57,7 +57,7 @@ export class PcHub {
   private closed = false;
   readonly ready: Promise<unknown>;
 
-  constructor(private readonly db: Db, private readonly redis: Redis, private readonly now: () => number, timings: Partial<PcTimings> = {}, private readonly screenUser: (userId: string) => boolean = () => false) {
+  constructor(private readonly db: Db, private readonly redis: Redis, private readonly now: () => number, timings: Partial<PcTimings> = {}) {
     this.timings = { ...TIMINGS, ...timings };
     this.sub = subscriberConnection(redis);
     this.sub.on('message', (_channel: string, raw: string) => this.onRequest(JSON.parse(raw) as PcRequest));
@@ -81,7 +81,7 @@ export class PcHub {
     const [row] = await this.db.update(pcs).set({ lastSeenAt: new Date(this.now()), version: pc.version, screen: false }).where(eq(pcs.id, pc.id)).returning({ pendingRevokes: pcs.pendingRevokes });
     // 그 사이에 더 새 연결이 왔거나 끊겼으면 아무것도 하지 않는다.
     if (this.connections.get(pc.id) !== connection) return;
-    this.sendFrame(socket, { type: 'ready', cap: pc.cap, ...(this.screenUser(pc.userId) ? { screen: true } : {}) });
+    this.sendFrame(socket, { type: 'ready', cap: pc.cap, screen: true });
     for (const [appId, nonce] of Object.entries(row?.pendingRevokes ?? {})) this.sendFrame(socket, { type: 'app_revoke', id: randomBytes(12).toString('base64url'), appId, nonce });
     for (const id of this.cancelled.get(pc.id) ?? []) this.sendFrame(socket, { type: 'cancel', id });
     this.cancelled.delete(pc.id);
@@ -151,7 +151,7 @@ export class PcHub {
   }
 
   async screenCapability(pcId: string, userId: string, available: boolean): Promise<void> {
-    if (this.screenUser(userId)) await this.db.update(pcs).set({ screen: available }).where(eq(pcs.id, pcId));
+    await this.db.update(pcs).set({ screen: available }).where(and(eq(pcs.id, pcId), eq(pcs.userId, userId)));
   }
 
   /** 다루는 프로그램. 붙어 있지 않거나 답이 없으면 null. */

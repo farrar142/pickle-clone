@@ -50,7 +50,7 @@ beforeEach(() => {
   arrived = () => {};
 });
 
-const env = (more: NodeJS.ProcessEnv = {}) => ({ LOCAL_MODEL_URL: origin, LOCAL_MODEL_USER_IDS: 'u1', ...more });
+const env = (more: NodeJS.ProcessEnv = {}) => ({ LOCAL_MODEL_URL: origin, ...more });
 const routerFor = (e: NodeJS.ProcessEnv, deps: Parameters<typeof createModelRouter>[1] = {}, user = 'u1'): ModelRouter =>
   pickRouter(createModelRouter(loadLlmConfig({}), { providers: loadModelProviders(e).providers, log: () => {}, ...deps }), user).router;
 const input = (router: ModelRouter, text: string, more: Partial<Parameters<typeof runAgentStep>[0]> = {}) => ({ router, system: 's', messages: [{ role: 'user' as const, content: text }], tools: computerToolSet(), ...more });
@@ -67,11 +67,17 @@ const requests = (n: number) =>
   });
 
 describe('로컬 모델 어댑터', () => {
-  it('주소가 비면 꺼지고, 목록이 비면 아무도 맡지 않는다', () => {
-    expect(loadModelProviders({ LOCAL_MODEL_USER_IDS: '*' }).line).toBe('모델 공급자: bridge=꺼짐 gemini=꺼짐 local=꺼짐');
-    const { providers, line: started } = loadModelProviders({ LOCAL_MODEL_URL: origin });
-    expect(started).toBe('모델 공급자: bridge=꺼짐 gemini=꺼짐 local=켜짐');
-    expect(providers[0]!.serves('u1')).toBe(false);
+  it('주소가 비면 꺼지고, 있으면 유료 API 가 없는 서버의 모든 계정을 맡는다', () => {
+    expect(loadModelProviders({}).line).toBe('모델 공급자: bridge=꺼짐 gemini=꺼짐 local=꺼짐');
+    const served = (more: NodeJS.ProcessEnv) => {
+      const { providers, line: started } = loadModelProviders(env(more));
+      expect(started).toBe('모델 공급자: bridge=꺼짐 gemini=꺼짐 local=켜짐');
+      return ['u1', 'u2'].map((u) => providers[0]!.serves(u));
+    };
+    expect(served({ LOCAL_MODEL_USER_IDS: 'u1' })).toEqual([true, true]);
+    expect(served({ ANTHROPIC_API_KEY: 'sk-test' })).toEqual([false, false]);
+    // 연습용 모델이 켜진 서버에서는 로컬이 앞선다.
+    expect(served({ ANTHROPIC_API_KEY: 'sk-test', DEV_LLM_ALLOW: '1' })).toEqual([true, true]);
   });
 
   it('도구 호출·결과·화면 사진을 되돌리고, 자르지 않게 보낸다', async () => {
@@ -176,7 +182,7 @@ describe('로컬 모델 어댑터', () => {
     }) as typeof globalThis.fetch;
     /** 태평양 시간 2026-12-23 23:00. */
     let time = Date.parse('2026-12-24T07:00:00Z');
-    const e = { ...env(), GEMINI_API_KEY: 'k', GEMINI_USER_IDS: 'u2' };
+    const e = { ...env(), GEMINI_API_KEY: 'k' };
     const router = pickRouter(createModelRouter(loadLlmConfig({}), { providers: loadModelProviders(e, { fetch: fake }).providers, log: () => {}, now: () => time }), 'u2').router;
     replies = [say('local'), say('local')];
     expect((await ask(router, '분당')).text).toBe('gemini');

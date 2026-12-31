@@ -112,8 +112,8 @@ if [ "$part" = media ]; then
   exit
 fi
 
-# 다시 돌려도 만든 값은 그대로다. 다리는 이때 가입한 계정을 주인으로 받는다.
-env_files() { cat .env.minio .env.vault-* .env.claude-bridge; grep -v '^MODEL_BRIDGE_USER_IDS=' .env; }
+# 다시 돌려도 만든 값은 그대로다.
+env_files() { cat .env.minio .env.vault-* .env.claude-bridge .env; }
 before="$(env_files | sha256sum)"
 ./start.sh
 [ "$before" = "$(env_files | sha256sum)" ] || { echo "다시 돌렸더니 환경 파일의 값이 바뀌었다" >&2; exit 1; }

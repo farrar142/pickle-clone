@@ -29,8 +29,8 @@ afterAll(async () => {
   await e.close();
 });
 
-const pc: PcDeps = { directory, userIds: ['*'], screenUserIds: ['*'], stopPollMs: 5 };
-const deps = (over: Partial<PcDeps> = {}) => ({ db: e.t.db, redis: e.redis, router: scripted.router, computer, pc: { ...pc, ...over } });
+const pc: PcDeps = { directory, stopPollMs: 5 };
+const deps = () => ({ db: e.t.db, redis: e.redis, router: scripted.router, computer, pc });
 
 const USE = { id: 'u1', name: 'use_pc', input: {} };
 const WINDOWS = { id: 's1', name: 'screen_windows', input: {} };
@@ -139,16 +139,6 @@ describe('화면 도구', () => {
     await resumeTask(deps(), taskId, await answer(userId, taskId, 'deny'));
     expect(await taskRow(taskId)).toMatchObject({ status: 'succeeded' });
     expect(await e.t.db.select().from(permissionRequests).where(eq(permissionRequests.taskId, taskId))).toHaveLength(1);
-  });
-
-  it('켜지 않은 사용자에게는 화면 도구도 지침도 없다', async () => {
-    const { taskId } = await start();
-    script([USE, WINDOWS]);
-    await runTask(deps({ screenUserIds: [] }), taskId);
-    const last = scripted.seen.at(-1)!;
-    expect(last.tools.filter((t) => t.startsWith('screen_'))).toEqual([]);
-    expect(last.system).toContain('키보드·마우스 입력은 하지 못합니다');
-    expect(last.json).toContain('알 수 없는 도구: screen_windows');
   });
 
   it.each(['예약 실행', '통화'])('%s에서 시작한 일에는 화면 도구가 없다', async (from) => {

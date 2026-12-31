@@ -9,7 +9,6 @@ import {
 } from '@pickle/pc-protocol';
 import type { AppContext } from '../app.js';
 import { requireAuth } from '../auth.js';
-import { isPcScreenUser, isPcUser } from '../config.js';
 import { ApiError, sendError } from '../http.js';
 import { approvePcCommand } from '../permission.js';
 import { RateLimiter } from '../rateLimit.js';
@@ -51,7 +50,7 @@ function pcName(raw: unknown): string {
   return name;
 }
 
-/** 등록 API(명세 08 §5·§14). `PC_USER_IDS` 가 비면 모두 404. */
+/** 등록 API(명세 08 §5·§14). `PC_ENABLED=0` 이면 모두 404. */
 /** 멈춤·결과 모름은 `end` 로 말한다: 모르는 앱은 `failed` 로 보인다(성공으로 보이면 안 된다). */
 const commandOutcome = (outcome: string, locale: Locale): Pick<PcCommandListResponse['items'][number], 'outcome' | 'end' | 'statusText'> => {
   if (outcome === 'unknown') return { outcome: 'failed', end: outcome };
@@ -68,13 +67,7 @@ export function registerPcRoutes(app: FastifyInstance, ctx: AppContext): void {
 
   const enabled = async (_req: FastifyRequest, reply: FastifyReply) => (ctx.pcHub ? undefined : sendError(reply, notFound()));
   const auth = requireAuth(ctx);
-  const mine = [
-    enabled,
-    auth,
-    async (req: FastifyRequest, reply: FastifyReply) => (isPcUser(config, req.auth!.userId) ? undefined : sendError(reply, notFound())),
-  ];
-  // 화면 조작을 켜지 않은 사용자에게는 없는 경로다.
-  const screen = [...mine, async (req: FastifyRequest, reply: FastifyReply) => (isPcScreenUser(config, req.auth!.userId) ? undefined : sendError(reply, notFound()))];
+  const mine = [enabled, auth];
   const limit = (limiter: RateLimiter, key: string) => {
     const wait = limiter.hit(key);
     if (wait !== null) throw tooMany(wait);
@@ -230,7 +223,7 @@ export function registerPcRoutes(app: FastifyInstance, ctx: AppContext): void {
     }),
   );
 
-  app.get('/v1/pcs/:id/apps', { preHandler: screen }, (req, reply) =>
+  app.get('/v1/pcs/:id/apps', { preHandler: mine }, (req, reply) =>
     run(reply, async (): Promise<PcAppListResponse> => {
       const { userId } = req.auth!;
       const row = await own(userId, (req.params as { id: string }).id);
@@ -239,7 +232,7 @@ export function registerPcRoutes(app: FastifyInstance, ctx: AppContext): void {
     }),
   );
 
-  app.delete('/v1/pcs/:id/apps/:appId', { preHandler: screen }, (req, reply) =>
+  app.delete('/v1/pcs/:id/apps/:appId', { preHandler: mine }, (req, reply) =>
     run(reply, async (): Promise<PcAppRevokeResponse> => {
       const { userId } = req.auth!;
       const { id, appId } = req.params as { id: string; appId: string };
@@ -252,7 +245,7 @@ export function registerPcRoutes(app: FastifyInstance, ctx: AppContext): void {
   );
 
   // 보내기 전 카드의 창 그림. 열린 카드의 것만 준다.
-  app.get('/v1/pc/previews/:id', { preHandler: screen }, async (req, reply) => {
+  app.get('/v1/pc/previews/:id', { preHandler: mine }, async (req, reply) => {
     const { userId } = req.auth!;
     const { id } = req.params as { id: string };
     const [open] = await db

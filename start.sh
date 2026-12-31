@@ -75,7 +75,6 @@ put .env PHONEBOOK_KEY "$(random)"
 put .env LOGIN_METHODS password
 # 작업 컴퓨터(브라우저 일·결과 문서). .env 에 COMPUTER_ENABLED=0 이면 컴퓨터를 띄우지 않고 이미지도 받지 않는다.
 put .env COMPUTER_ENABLED 1
-put .env PC_USER_IDS '*'
 # Firebase 가 없으면 앱이 켜져 있는 동안 WebSocket 으로 알림을 보낸다.
 [ -n "$(get .env FCM_SERVICE_ACCOUNT_JSON)" ] || put .env PUSH_OVER_SOCKET 1
 put .env CONNECTIONS_ENABLED 1
@@ -147,7 +146,8 @@ google_port="$(port STUB_GOOGLE_PORT 18494)"
 # 모델: 열쇠·구독 토큰·로컬 모델 가운데 하나라도 있으면 실제다.
 model=
 [ -z "$(get .env ANTHROPIC_API_KEY)$(get .env AI_FEDERATION_RULE_ID)$(get .env GEMINI_API_KEY)$(get .env LOCAL_MODEL_URL)$(get .env MODEL_BRIDGE_URL)$bridge" ] || model=real
-[ "$(get .env ANTHROPIC_API_KEY)" != fake-dev-llm-key ] || model=stub
+# 연습용 모델 줄이 있어도 구독·Gemini·로컬 모델을 넣었으면 그것이 답한다.
+[ "$(get .env ANTHROPIC_API_KEY)" != fake-dev-llm-key ] || [ -n "$(get .env GEMINI_API_KEY)$(get .env LOCAL_MODEL_URL)$(get .env MODEL_BRIDGE_URL)$bridge" ] || model=stub
 [ -z "$auto" ] || [ -n "$model" ] || { model=stub; profiles="$profiles,stub"; stub ANTHROPIC_BASE_URL http://stub-llm:8092/v1; stub ANTHROPIC_API_KEY fake-dev-llm-key; stub DEV_LLM_ALLOW 1; }
 
 google=
@@ -160,11 +160,6 @@ image_provider="$(get .env IMAGE_PROVIDER)"
 reader_provider="$(get .env MEDIA_READER_PROVIDER)"
 
 if [ -n "$auto" ]; then
-  # Gemini·로컬 모델만 넣었으면 모든 계정이 그 모델을 쓴다.
-  if [ -z "$(get .env ANTHROPIC_API_KEY)" ]; then
-    [ -z "$(get .env GEMINI_API_KEY)" ] || [ -n "$(get .env GEMINI_USER_IDS)" ] || stub GEMINI_USER_IDS '*'
-    [ -z "$(get .env LOCAL_MODEL_URL)" ] || [ -n "$(get .env LOCAL_MODEL_USER_IDS)" ] || stub LOCAL_MODEL_USER_IDS '*'
-  fi
   if [ -n "$mail_stub" ]; then
     profiles="$profiles,mail"
     stub MAIL_PRESET mailpit
@@ -289,9 +284,6 @@ compose up -d --wait egress-guard
 
 users() { compose exec -T db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -tAc "select id from users order by created_at limit 1"' </dev/null; }
 owner="$(users)"
-# 구독은 주인의 요청만 처리한다: 먼저 가입한 계정을 주인으로 적는다.
-[ -z "$bridge" ] || [ -z "$owner" ] || put .env MODEL_BRIDGE_USER_IDS "$owner"
-
 compose up -d --wait
 
 # 전에 스텁이던 기능이 실제가 되면 그 가짜 서비스를 내린다.
@@ -337,5 +329,4 @@ fi
 if [ -z "$owner" ]; then
   echo "  초대 코드   $(compose run --rm -T --no-deps api invite </dev/null | tail -1)"
   echo "  앱에서 이 코드로 가입한다."
-  [ -z "$bridge" ] || echo "  가입한 뒤 ./start.sh 를 한 번 더 돌리면 그 계정이 내 구독 모델을 쓴다."
 fi

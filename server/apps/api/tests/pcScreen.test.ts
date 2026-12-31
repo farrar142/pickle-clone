@@ -17,11 +17,9 @@ describe('화면 조작 API', () => {
   let h: Harness;
   let base: string;
   let directory: WsPcDirectory;
-  const allowed: string[] = ['nobody'];
-  const screenUsers: string[] = [];
 
   beforeAll(async () => {
-    h = await createHarness({ pcUserIds: allowed, pcScreenUserIds: screenUsers });
+    h = await createHarness({});
     base = await h.app.listen({ port: 0, host: '127.0.0.1' });
     directory = new WsPcDirectory(h.t.db, h.redis);
   });
@@ -33,11 +31,9 @@ describe('화면 조작 API', () => {
   const inject = (s: Session, method: 'GET' | 'POST' | 'DELETE', url: string, payload?: object) =>
     h.app.inject({ method, url, headers: bearer(s), ...(payload ? { payload } : {}) });
 
-  async function setup(options: FakePcOptions = {}, screen = true) {
+  async function setup(options: FakePcOptions = {}) {
     const s = await newSession(h);
     const userId = s.user.id;
-    allowed.push(userId);
-    if (screen) screenUsers.push(userId);
     const phone = new FakePhone('시험 사용자', () => h.clock.now);
     let apps: PcAppView[] = [{ appId: 'a'.repeat(43), name: '채팅', publisher: 'CN=Example', location: 'C:\\Apps\\chat.exe' }];
     const pc = new FakePc({ now: () => h.clock.now, screen: { available: async () => true, apps: () => apps, revoke: (id) => (apps = apps.filter((a) => a.appId !== id)) }, ...options });
@@ -49,15 +45,6 @@ describe('화면 조작 API', () => {
   }
 
   const row = async (pcId: string) => (await h.t.db.select().from(pcs).where(eq(pcs.id, pcId)))[0]!;
-
-  it('켜지 않은 사용자에게는 경로가 없고 화면 능력도 받지 않는다', async () => {
-    const { s, pc, pcId } = await setup({}, false);
-    await pc.connect();
-    expect((await inject(s, 'GET', `/v1/pcs/${pcId}/apps`)).statusCode).toBe(404);
-    expect((await inject(s, 'GET', '/v1/pc/previews/p1')).statusCode).toBe(404);
-    expect((await row(pcId)).screen).toBe(false);
-    await pc.disconnect();
-  });
 
   it('다루는 프로그램을 보고 끈다. 꺼진 PC 는 다음에 붙을 때 끈다', async () => {
     h.clock.now += 61_000;

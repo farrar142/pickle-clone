@@ -4,7 +4,6 @@ import type { FastifyInstance } from 'fastify';
 import { pcs } from '@pickle/db';
 import { CLOSE, connectMessage, isOlderVersion, isSignedCap, verifyByPc, WS_PATH, type AgentFrame, type ServerFrame } from '@pickle/pc-protocol';
 import type { AppContext } from '../app.js';
-import { isPcUser } from '../config.js';
 import { screenSignal } from '../permission.js';
 import { ApiError, sendError } from '../http.js';
 
@@ -45,7 +44,7 @@ export function registerPcSocket(app: FastifyInstance, ctx: AppContext): void {
           send({ type: 'revoked' });
           return socket.close(CLOSE.revoked, 'revoked');
         }
-        if (!isPcUser(config, pc.userId) || !isSignedCap(pc.cap)) return socket.close(CLOSE.unauthorized, 'unauthorized');
+        if (!isSignedCap(pc.cap)) return socket.close(CLOSE.unauthorized, 'unauthorized');
         const version = String(frame.version).slice(0, 40);
         if (isOlderVersion(version, config.pcMinAgentVersion)) return socket.close(CLOSE.upgradeRequired, 'upgrade required');
         if (socket.readyState !== socket.OPEN) return;

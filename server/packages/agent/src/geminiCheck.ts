@@ -17,7 +17,7 @@ import { vaultTurnToolSet } from './vault.js';
 /** 1x1 흰 PNG. */
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4//8/AAX+Av4N70a4AAAAAElFTkSuQmCC', 'base64');
 
-const provider = geminiProvider({ ...process.env, GEMINI_USER_IDS: '*' }, {});
+const provider = geminiProvider(process.env, {});
 if (!provider) {
   console.error('GEMINI_API_KEY 가 비어 있다');
   process.exit(1);

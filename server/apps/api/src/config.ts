@@ -4,6 +4,7 @@ import { loadSmsConfig, type SmsConfig } from '@pickle/events';
 import { PLACEHOLDER_BASE_URL } from './placeholderUrl.js';
 import { LOGIN_METHODS, parseFeedbackEmail, TAKEOVER_DEFAULTS, type LoginMethod } from '@pickle/protocol';
 import { loadOidcProviders, type OidcProvider } from './oidcConfig.js';
+import { pcEnabledOf } from '@pickle/core/base/config.js';
 
 export interface Config {
   publicBaseUrl: string;
@@ -48,10 +49,8 @@ export interface Config {
   loginMethods: LoginMethod[];
   /** 자체 로그인(명세 09 §5). `password` 를 끄면 `null`. */
   password: { inviteRequired: boolean; mail: MailConfig } | null;
-  /** 내 PC(명세 08 §17)를 쓰는 사용자 id. `*` 는 모두, 비면 꺼짐(PC API 는 404). */
-  pcUserIds: string[];
-  /** 화면 조작(명세 10)을 켠 사용자. `pcUserIds` 안에서만. 비면 도구도 메뉴도 없다. */
-  pcScreenUserIds?: string[];
+  /** 내 PC(명세 08 §17)와 화면 조작(명세 10). `PC_ENABLED=0` 이면 false(PC API 는 404). */
+  pcEnabled: boolean;
   /** 이보다 낮은 PC 프로그램은 받지 않는다. 비면 다 받는다. */
   pcMinAgentVersion: string;
   /** 앱의 「의견 보내기」가 메일을 보낼 주소(명세 16 §10). 비면 그 줄이 없다. */
@@ -153,11 +152,6 @@ export function loadFeedbackEmail(env: NodeJS.ProcessEnv): string | null {
   return email;
 }
 
-export const isPcUser = (config: Config, userId: string): boolean => config.pcUserIds.includes('*') || config.pcUserIds.includes(userId);
-
-export const isPcScreenUser = (config: Config, userId: string): boolean =>
-  isPcUser(config, userId) && !!(config.pcScreenUserIds?.includes('*') || config.pcScreenUserIds?.includes(userId));
-
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const extra = list(env.ASSETLINKS_EXTRA_SHA256).map(fingerprint);
   const loginMethods = loadLoginMethods(env);
@@ -192,8 +186,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     appDownloadUrl: env.APP_DOWNLOAD_URL || 'https://github.com/farrar142/pickle-clone/releases/latest',
     redisUrl: required(env, 'REDIS_URL'),
     live: loadLive(env),
-    pcUserIds: list(env.PC_USER_IDS),
-    pcScreenUserIds: list(env.PC_SCREEN_USER_IDS),
+    pcEnabled: pcEnabledOf(env),
     pcMinAgentVersion: env.PC_MIN_AGENT_VERSION?.trim() ?? '',
     feedbackEmail: loadFeedbackEmail(env),
     accountDeletion: env.ACCOUNT_DELETION_ENABLED === '1',

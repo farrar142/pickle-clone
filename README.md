@@ -33,7 +33,7 @@
 | 폰 앱으로 쓰기 | 됨 | 내 주소로 빌드한 앱을 에뮬레이터에서 확인했다. 운영 서버에 접속하는 릴리스 앱은 실제 안드로이드 폰에 설치해 쓰고 있다. 내 주소로 직접 빌드한 앱을 실제 폰에 설치하는 것은 확인하지 않았다 |
 | 어디까지 알아서 할지 정하기 | 됨 | |
 | 내 PC 등록과 명령 실행 | 됨 | 운영 서버와 윈도우 11 PC 에서 설치 파일로 설치하고 등록해 명령 실행, 평소 쓰는 크롬의 열린 탭 목록을 확인했다. 화면 잠금, 듀얼 모니터, 절전 후 재연결은 실제 PC 에서 확인하지 않았다([내 PC](docs/pc-install.md)) |
-| 화면을 보고 PC 프로그램 다루기 | 됨 | 운영 서버와 윈도우 11 PC 에서 메모장에 글 적기와, 승인한 뒤 카카오톡 「나와의 채팅」으로 보내기를 확인했다. 다른 프로그램, 듀얼 모니터, 화면 잠금은 확인하지 않았다. `PC_SCREEN_USER_IDS` 로 켠다 |
+| 화면을 보고 PC 프로그램 다루기 | 됨 | 운영 서버와 윈도우 11 PC 에서 메모장에 글 적기와, 승인한 뒤 카카오톡 「나와의 채팅」으로 보내기를 확인했다. 다른 프로그램, 듀얼 모니터, 화면 잠금은 확인하지 않았다. 내 PC 와 함께 켜져 있다(`PC_ENABLED=0` 으로 끈다) |
 | 예약한 작업 | 됨 | 예약 시각을 당겨 확인했다 |
 | 자동화: 「2시간마다」 같은 주기 | 됨 | `.env` 에 `AUTOMATIONS_ENABLED=1`. 자동 검사에서 자동화를 만들고 시각을 당겨 알림 말풍선을 확인했다 |
 | 자동화: 새 메일·일정·웹 페이지 | 됨 | `AUTOMATIONS_ENABLED=1`. mock 메일·일정·페이지를 쓰는 서버 테스트로 확인했다 |
@@ -265,6 +265,8 @@ FEEDBACK_EMAIL=<의견 받을 메일 주소>
 | 통화의 음성 | `VOICE_API_URL`, `VOICE_TTS_PROVIDER` | 서버 CPU 의 `voice-cpu` 컨테이너 | `server/apps/voice/src/tts.ts`, `server/packages/voice/src/speechGateway.ts` |
 | 푸시 알림 | `FCM_SERVICE_ACCOUNT_JSON` | 앱이 켜져 있는 동안 WebSocket | `server/packages/core/src/notify/push.ts` |
 
+값 하나를 넣으면 그 기능이 모든 계정에서 실제로 바뀐다. 내 PC 는 켜져 있고 `PC_ENABLED=0` 으로 끈다.
+
 `MAIL_*` 가 일부만 있으면 `start.sh` 가 무엇을 넣어야 하는지 알려 주고 멈춘다. 실행이 끝나면 기능마다 스텁인지 실제인지 보여 준다. `FEEDBACK_EMAIL` 은 앱의 「의견 보내기」가 여는 메일의 받는 사람이다. 비우면 메뉴가 없고, 바꿔도 앱은 다시 빌드하지 않는다.
 
 `start.sh` 가 `.env` 에 적는 `PICKLE_STUB` 이 `auto` 면 위처럼 채우고, `off` 면 스텁 없이 도메인과 메일 계정을 요구한다. 이 값이 생기기 전에 띄운 서버는 `off` 다.
@@ -274,7 +276,6 @@ FEEDBACK_EMAIL=<의견 받을 메일 주소>
 | 기능 | `.env` 에 적는 것 | 더 필요한 것 |
 |---|---|---|
 | 자동화 | `AUTOMATIONS_ENABLED=1` | 새 메일·일정은 [계정 연결](docs/keys.md#외부-계정) |
-| 화면을 보고 PC 프로그램 다루기 | `PC_SCREEN_USER_IDS=*`(또는 사용자 id 를 쉼표로) | 윈도우 PC 프로그램, 그림을 보는 모델 |
 | 외부 OIDC 로그인 | `LOGIN_METHODS=oidc,password`, `OIDC_PROVIDERS` 와 `OIDC_<이름>_*` | [OIDC 공급자 설정](docs/keys.md#외부-로그인oidc) |
 | 번호 인증(`PICKLE_STUB=off` 일 때) | `SMS_PROVIDER=stub` | [번호 인증](docs/operations.md#번호-인증) |
 
@@ -374,7 +375,7 @@ ASSETLINKS_EXTRA_SHA256=<내 키로 서명할 때만: 그 키의 SHA256 지문>
 
 ### 내 Claude 구독으로
 
-`claude setup-token` 의 값을 `.env.claude-bridge` 에 넣고 `./start.sh` 를 실행한다. 가입한 뒤 한 번 더 실행하면 먼저 가입한 계정이 구독 모델을 쓴다. 내 구독은 나만 쓴다([쓰기 전에](docs/model-bridge.md#쓰기-전에)).
+`claude setup-token` 의 값을 `.env.claude-bridge` 에 넣고 `./start.sh` 를 실행한다. 모든 계정이 구독 모델을 쓴다. 구독 주인만 쓰는 서버에서 켠다([쓰기 전에](docs/model-bridge.md#쓰기-전에)).
 
 ```
 CLAUDE_CODE_OAUTH_TOKEN=<값>

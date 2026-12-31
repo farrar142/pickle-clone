@@ -11,10 +11,8 @@ export interface WorkerConfig {
   live: { holdSeconds: number; driveSeconds: number; maxPerTask: number } | null;
   /** 컴퓨터 칸 수. launcher 와 같은 `COMPUTER_MAX_CONCURRENT` 를 읽는다. */
   computerSlots: number;
-  /** 내 PC 를 쓸 수 있는 사용자 id(`PC_USER_IDS`, `*` 는 모두). 비면 PC 도구가 없다. */
-  pcUserIds: string[];
-  /** 화면 조작을 켠 사용자(`PC_SCREEN_USER_IDS`, `pcUserIds` 안에서). 비면 화면 도구가 없다. */
-  pcScreenUserIds: string[];
+  /** 내 PC 와 화면 조작. `PC_ENABLED=0` 이면 서버 전체에서 끈다. */
+  pcEnabled: boolean;
 }
 
 function required(env: NodeJS.ProcessEnv, key: string): string {
@@ -32,6 +30,8 @@ function positive(env: NodeJS.ProcessEnv, key: string, fallback: number): number
 /** 작업 컴퓨터의 launcher 주소. `COMPUTER_ENABLED=0` 이면 주소가 있어도 없는 것으로 본다(compose 는 늘 주소를 준다). */
 export const launcherUrlOf = (env: NodeJS.ProcessEnv): string | null => (env.COMPUTER_ENABLED?.trim() === '0' ? null : env.LAUNCHER_URL?.trim() || null);
 
+export const pcEnabledOf = (env: NodeJS.ProcessEnv): boolean => env.PC_ENABLED?.trim() !== '0';
+
 export function loadWorkerConfig(env: NodeJS.ProcessEnv = process.env): WorkerConfig {
   const c = Number(env.CHAT_CONCURRENCY ?? 4);
   if (!Number.isInteger(c) || c < 1) throw new Error(`CHAT_CONCURRENCY 는 양의 정수여야 한다: ${env.CHAT_CONCURRENCY}`);
@@ -44,8 +44,7 @@ export function loadWorkerConfig(env: NodeJS.ProcessEnv = process.env): WorkerCo
         }
       : null,
     computerSlots: positive(env, 'COMPUTER_MAX_CONCURRENT', 2),
-    pcUserIds: (env.PC_USER_IDS ?? '').split(',').map((s) => s.trim()).filter(Boolean),
-    pcScreenUserIds: (env.PC_SCREEN_USER_IDS ?? '').split(',').map((s) => s.trim()).filter(Boolean),
+    pcEnabled: pcEnabledOf(env),
     permission: {
       holdSeconds: positive(env, 'PERMISSION_HOLD_SECONDS', 600),
       maxWaiting: positive(env, 'PERMISSION_MAX_WAITING', 5),

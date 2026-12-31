@@ -5,7 +5,6 @@ import { cards, permissionRequests, tasks, taskSteps } from '@pickle/db';
 import { COMPUTER_CLOSED_TEXT, DEFAULT_PROVIDER, logFailure, pickRouter, runAgentStep, type AgentCall, type PcTabsSupport } from '@pickle/agent';
 import { patchCard, waitNonePending, PEER_TASK_DONE_TEXT, PEER_TASK_NOT_DONE_TEXT } from '@pickle/events';
 import { ComputerStuckError, type ComputerSession } from '../../computer/computer.js';
-import { isPcScreenUser, isPcUser } from '../../pc/pc.js';
 import { keepLoginState, type ComputerLoginState } from '../../computer/loginState.js';
 import { resumeAfterLogin } from '@pickle/core/automation/login.js';
 import { pendingInterrupt } from '@pickle/core/task/interrupt.js';
@@ -42,7 +41,7 @@ export async function openDesk(deps: TaskDeps, taskId: string, resumeRequestId: 
   /** 화면 도구를 주는가와 모델이 그림을 보는가. 작업의 공급자로 정해 끝까지 같다(명세 10 §10). */
   // 사람이 앱에서 시작한 일에만 준다: 예약 실행·통화에서 시작한 일은 뺀다(명세 10 §16).
   const fromSomeoneElse = task.scheduleRunId !== null || task.fromCallId !== null;
-  const screen = isPcScreenUser(deps.pc, userId) && !fromSomeoneElse ? { images: router.seesImages?.(provider) ?? deps.router.seesImages?.(provider) ?? true } : undefined;
+  const screen = deps.pc && !fromSomeoneElse ? { images: router.seesImages?.(provider) ?? deps.router.seesImages?.(provider) ?? true } : undefined;
   const stallMs = deps.stallMs ?? DEFAULT_STALL_MS;
   const startStallMs = Math.min(deps.startStallMs ?? DEFAULT_START_STALL_MS, stallMs);
   const modelStallMs = deps.stallMs ?? router.patience?.stallMs ?? DEFAULT_STALL_MS;
@@ -63,7 +62,7 @@ export async function openDesk(deps: TaskDeps, taskId: string, resumeRequestId: 
     heading: runId ? `${(origin ? automationHeading : runHeading)(task.title ?? '작업')}\n` : '',
     fromAutomation: origin ? { automationId: origin.automationId } : {},
     // 바깥 신호(메일·일정·웹)가 시작시킨 일은 내 PC 로 옮기지 않는다(명세 11).
-    pcAllowed: !peer && !origin?.outside && isPcUser(deps.pc, userId),
+    pcAllowed: !peer && !origin?.outside && !!deps.pc,
     // 부탁 작업에는 비밀 보관이 없다: 로그인·카드 입력은 주인이 직접 조작으로 한다. PC 작업에도 없다.
     vault: peer || pcMode ? undefined : deps.vault,
     /** 인증번호 카드에 답이 없었다: 이어 가는 길에서 비밀번호를 거듭 넣지 않는다. */
