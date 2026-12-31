@@ -2,3 +2,5 @@
 // DEVELOPMENT_TEAM, PICKLE_BUNDLE_ID, PICKLE_SERVER_HOST 는 빌드 인자로 받는다(docs/own-app.md).
 PICKLE_ENTITLEMENTS = iosApp/AssociatedDomains.entitlements
 PICKLE_SERVER_URL = https:/$()/$(PICKLE_SERVER_HOST)
+// 직접 조작 화면. `./start.sh` 는 `live.<PICKLE_DOMAIN>` 에 띄운다. 다르면 빌드 인자 PICKLE_LIVE_URL 로 넘긴다.
+PICKLE_LIVE_URL = https:/$()/live.$(PICKLE_SERVER_HOST)
