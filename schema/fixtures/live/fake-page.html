@@ -10,7 +10,7 @@
   window.pickleLiveCalls = [];
   const log = document.querySelector('pre');
   window.pickleLive = Object.fromEntries(
-    ['setMode', 'tap', 'dragStart', 'dragMove', 'dragEnd', 'scroll', 'moveCursor', 'zoom', 'pan', 'center', 'keyboard', 'paste'].map((name) => [
+    ['setMode', 'tap', 'rightTap', 'dragStart', 'dragMove', 'dragEnd', 'scroll', 'swipe', 'moveCursor', 'zoom', 'pan', 'center', 'keyboard', 'paste'].map((name) => [
       name,
       (...args) => {
         window.pickleLiveCalls.push([name, ...args]);
