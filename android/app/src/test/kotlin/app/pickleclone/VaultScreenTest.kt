@@ -141,7 +141,8 @@ class VaultScreenTest {
     fun 비밀번호를_모르면_forgot_으로_닫는다() {
         makeKey()
         showCard("login")
-        awaitText("로그인 정보를 모르겠어요")
+        // 양식이 뜨기 전에 누르면 카드가 길어지며 단추가 옮겨 간다. 뜬 뒤에 누른다.
+        awaitText("로그인")
         rule.onNodeWithText("로그인 정보를 모르겠어요").performScrollTo().performClick()
         awaitText("비밀번호를 모르겠어요")
         rule.onNodeWithText("비밀번호를 모르겠어요").performScrollTo().performClick()
