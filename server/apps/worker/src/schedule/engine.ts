@@ -1,8 +1,8 @@
 // 예약 엔진·알림(schedule.reminder)·정리(#477). 때 계산은 `@pickle/protocol` 의 `scheduleRule`, 만들고 고치는 것은 `@pickle/events` 의 `schedules` 다.
 import { and, asc, count, desc, eq, exists, inArray, isNotNull, isNull, lt, lte, ne, notExists, notInArray, sql } from 'drizzle-orm';
 import { cards, connections, scheduleRuns, schedules, users } from '@pickle/db';
-import { cancelRunsTx, leadOf, lockScheduleOwner, publishEvent, runsOfDay, sweepUsage, SCHEDULE_LIMITS, UNFINISHED_RUNS, type ScheduleRow, type ScheduleRunRow, type ScheduleRunStatus } from '@pickle/events';
-import { firstNextAt, isMissed, planDue, wallTime, type ScheduleKind } from '@pickle/protocol';
+import { cancelRunsTx, leadOf, lockScheduleOwner, claimSkipNotice, publishEvent, runsOfDay, sweepUsage, usageStanding, SCHEDULE_LIMITS, UNFINISHED_RUNS, type ScheduleRow, type ScheduleRunRow, type ScheduleRunStatus } from '@pickle/events';
+import { firstNextAt, isMissed, planDue, usageSkippedText, wallTime, type ScheduleKind } from '@pickle/protocol';
 import type { FeatureDeps, WorkerFeature } from '@pickle/core/base/feature.js';
 import { callsLater } from '@pickle/core/base/contactGate.js';
 import { storedCallOf, unusableCallText } from '@pickle/core/schedule/storedCall.js';
@@ -55,11 +55,14 @@ interface Claimed {
   tell: string | null;
   /** 정한 때의 전화. 카드는 전화 기능의 정리가 올린다(`voice/scheduledCall.ts`). */
   phone: boolean;
+  /** 사용량 소진 때문에 건너뛰었다. */
+  limited: boolean;
 }
 
 /** 때가 된 예약 하나를 잡아 실행 행을 넣고 `next_at` 을 옮긴다. 다른 정리가 잡았거나 같은 회차가 있으면 null. */
 async function claim(deps: FeatureDeps, id: string, userId: string): Promise<Claimed | null> {
   const now = deps.now();
+  const exhausted = (await usageStanding(deps.db, userId, now)) !== 'ok';
   const claimed = await deps.db.transaction(async (tx) => {
     const user = await lockScheduleOwner(tx, userId);
     const [s] = await tx
@@ -78,6 +81,7 @@ async function claim(deps: FeatureDeps, id: string, userId: string): Promise<Cla
     let status: ScheduleRunStatus = 'queued';
     let tell: string | null = null;
     let busy = false;
+    let limited = false;
     if (isMissed(s.kind, rule, plan.at, now)) status = 'missed';
     else {
       const unfinished = await tx.select({ id: scheduleRuns.id, status: scheduleRuns.status }).from(scheduleRuns).where(and(eq(scheduleRuns.scheduleId, s.id), inArray(scheduleRuns.status, UNFINISHED_RUNS)));
@@ -91,6 +95,11 @@ async function claim(deps: FeatureDeps, id: string, userId: string): Promise<Cla
         if (!c) status = 'skipped';
       }
       if (status === 'queued' && (await runsOfDay(tx, s.userId, plan.slot)) >= DAILY_RUN_MAX) status = 'skipped';
+      // 예약한 작업만 건너뛴다. 알림·브리핑·전화 예약은 그대로 돈다(명세 21 §3).
+      if (status === 'queued' && exhausted && s.kind === 'task' && storedCallOf(s) === null) {
+        status = 'skipped';
+        limited = true;
+      }
     }
 
     // 버린 회차(멈췄다 켬·시간대 바뀜)가 같은 자리를 잡고 있으면 새로 만든다.
@@ -111,6 +120,7 @@ async function claim(deps: FeatureDeps, id: string, userId: string): Promise<Cla
         scheduleId: s.id,
         slot: plan.slot,
         status,
+        limited,
         deliverAt: s.kind === 'briefing' ? plan.at : null,
         heartbeatAt: now,
         finishedAt: status === 'queued' ? null : now,
@@ -138,16 +148,19 @@ async function claim(deps: FeatureDeps, id: string, userId: string): Promise<Cla
     const taskId = s.kind === 'task' && status === 'queued' && !call && !phone ? await createRunTaskTx(tx, deps, { userId: s.userId, runId: run.id, title: s.title, instruction: s.instruction, marks: s }) : null;
 
     if (call) tell = unusableCallText(s.title);
-    else if (status !== 'queued' && rule.every === 'once') tell = missedText(s.title);
+    else if (status !== 'queued' && !limited && rule.every === 'once') tell = missedText(s.title);
     else if (busy) {
       // 잇따른 건너뜀이 딱 세 번이 된 때 한 번만 알린다.
-      const last = await tx.select({ status: scheduleRuns.status }).from(scheduleRuns).where(eq(scheduleRuns.scheduleId, s.id)).orderBy(desc(scheduleRuns.slot)).limit(SKIPS_TO_TELL + 1);
-      if (last.length >= SKIPS_TO_TELL && last.slice(0, SKIPS_TO_TELL).every((r) => r.status === 'skipped') && last[SKIPS_TO_TELL]?.status !== 'skipped') {
+      const last = await tx.select({ status: scheduleRuns.status, limited: scheduleRuns.limited }).from(scheduleRuns).where(eq(scheduleRuns.scheduleId, s.id)).orderBy(desc(scheduleRuns.slot)).limit(SKIPS_TO_TELL + 1);
+      const skips = last.map((r) => r.status === 'skipped' && !r.limited);
+      if (skips.length >= SKIPS_TO_TELL && skips.slice(0, SKIPS_TO_TELL).every(Boolean) && !skips[SKIPS_TO_TELL]) {
         tell = `앞 실행이 끝나지 않아 ${SKIPS_TO_TELL}번 건너뛰었어요: 「${s.title}」`;
       }
     }
-    return { schedule: s, run, tell, taskId, phone };
+    return { schedule: s, run, tell, taskId, phone, limited };
   });
+  // 건너뜀 알림은 창마다 한 번이다.
+  if (claimed?.limited && (await claimSkipNotice(deps.db, userId, now))) claimed.tell = usageSkippedText(claimed.schedule.title);
   if (claimed) await publishEvent(deps.db, deps.redis, userId, 'schedule.updated', { scheduleId: id });
   return claimed;
 }

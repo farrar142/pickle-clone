@@ -1,3 +1,4 @@
+import { withUsageCharge } from '@pickle/agent';
 /**
  * 피클끼리 대화 e2e(명세 05 §15): 두 사용자, api 의 실제 라우트 + worker 의 대화 차례·말하는 쪽 + 실제 모델 라우터 + dev-llm.
  * 큐는 시험이 그 자리에서 비운다. 두 길만 잇는다.
@@ -45,7 +46,7 @@ async function drain() {
   while (due.length) {
     const id = due.shift()!;
     const [e] = await h.t.db.select({ turn: peerErrands.turnUserId }).from(peerErrands).where(eq(peerErrands.id, id));
-    await runPeerTurn(deps, speaker, id, e!.turn);
+    await withUsageCharge(async () => {}, () => runPeerTurn(deps, speaker, id, e!.turn));
   }
   for (const c of changes.splice(0)) await syncPeerCards({ db: h.t.db, redis: h.redis, now: deps.now }, c);
 }
@@ -73,7 +74,7 @@ async function add(s: Session, peer: Session, alias: string) {
 /** 주 대화의 말 하나. 연 용건의 id 를 돌려준다. */
 async function say(s: Session, text: string) {
   const { message } = await postMessage(h.t.db, h.redis, { userId: s.user.id, role: 'user', kind: 'text', body: { text } });
-  await turn({ db: h.t.db, redis: h.redis }, s.user.id, message.id);
+  await withUsageCharge(async () => {}, () => turn({ db: h.t.db, redis: h.redis }, s.user.id, message.id));
   const [e] = await h.t.db.select({ id: peerErrands.id }).from(peerErrands).where(eq(peerErrands.requesterId, s.user.id));
   expect(e, JSON.stringify((await h.t.db.select().from(messages).where(eq(messages.userId, s.user.id)).orderBy(asc(messages.seq))).map((m) => m.body))).toBeDefined();
   await drain();

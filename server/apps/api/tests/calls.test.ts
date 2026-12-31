@@ -1,3 +1,4 @@
+import { chargeUsage, usageSettings } from '@pickle/events';
 import { and, eq, ne } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { calls, events, phoneCalls } from '@pickle/db';
@@ -69,6 +70,14 @@ describe('통화 API', () => {
     expect(await row(h, callId)).toMatchObject({ status: 'ended', endReason: 'user' });
     const sent = await h.t.db.select().from(events).where(and(eq(events.userId, me.id), eq(events.type, 'call.changed')));
     expect(sent.map((e) => (e.payload as { status: string }).status)).toEqual(['starting', 'ended']);
+  });
+
+  it('하루 사용량이 소진이면 걸지 않는다', async () => {
+    const me = await user(h);
+    await chargeUsage(h.t.db, h.redis, me.id, usageSettings().dailyUnits, new Date(h.clock.now));
+    expect((await me.call('GET', '/v1/calls/availability')).json()).toEqual({ enabled: true, blocked: 'usage_exhausted' });
+    const refused = await me.call('POST', '/v1/calls');
+    expect([refused.statusCode, refused.json().error.code]).toEqual([429, 'usage_exhausted']);
   });
 
   it('연결됐던 통화는 말이 없어도 채팅에 한 줄이 남고, 연결되지 못한 통화는 남기지 않는다', async () => {

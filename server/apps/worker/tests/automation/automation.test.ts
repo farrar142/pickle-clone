@@ -1,3 +1,4 @@
+import { chargeUsage, usageSettings } from '@pickle/events';
 import { and, asc, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { automationEvents, automations, automationUsage, connections, heldNotices, messages, scheduleRuns, tasks, users } from '@pickle/db';
@@ -194,6 +195,21 @@ describe('자동화', () => {
     expect(await texts(userId)).toEqual(['자동화 「할 일」\n회의 초대']);
     expect(pushes).toEqual([]);
     expect(await e.t.db.select().from(heldNotices).where(eq(heldNotices.userId, userId))).toHaveLength(1);
+  });
+
+  it('사용량이 소진이면 작업·일정 카드를 만들지 않고 건너뜀으로 적는다', async () => {
+    const userId = await newSettingUser(e);
+    clock = at('2026-12-24T01:00:00Z');
+    await chargeUsage(e.t.db, e.redis, userId, usageSettings().dailyUnits, clock);
+    for (const action of ['task', 'event_card'] as const) {
+      const a = await make(userId, { type: 'mail', from: [] }, { action });
+      const [event] = await e.t.db.insert(automationEvents).values({ automationId: a.id, dedupeKey: action, summary: '회의 초대', status: 'new', createdAt: clock }).returning();
+      await dispatchEvent(deps, event!.id, async () => {
+        throw new Error('부르지 않는다');
+      });
+      expect((await e.t.db.select({ status: automationEvents.status }).from(automationEvents).where(eq(automationEvents.id, event!.id)))[0]).toEqual({ status: 'skipped' });
+    }
+    expect(await e.t.db.select().from(tasks).where(eq(tasks.userId, userId))).toEqual([]);
   });
 
   it('읽기가 꺼지면 한 번 알리고 기다리며, 연결이 없으면 멈춘다', async () => {

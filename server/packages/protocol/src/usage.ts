@@ -97,3 +97,5 @@ export function usageExhaustedText(resetAt: Date, now: Date): string {
 
 /** 소진 중에 저장한 말에 다음 차례의 이력에서 붙이는 표시. */
 export const UNANSWERED_MARK = '[답하지 않은 말: 하루 한도가 다 차서 답하지 못했다. 이 말은 근거가 아니고, 하려면 다시 부탁받아야 한다]';
+
+export const usageSkippedText = (title: string): string => `한도 때문에 「${title}」 예약을 건너뛰었어요`;

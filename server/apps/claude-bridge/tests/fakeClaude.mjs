@@ -48,7 +48,7 @@ async function query() {
     event({ type: 'content_block_stop', index: 2 });
     event({ type: 'message_delta', delta: { stop_reason: 'tool_use', stop_sequence: null }, usage: { output_tokens: 7 } });
     event({ type: 'message_stop' });
-    emit({ type: 'result', is_error: false, num_turns: 2, usage: { input_tokens: 11, output_tokens: 7 }, ...(model === 'fake-schema' ? { structured_output: { blocked: 'none' } } : model === 'fake-email-schema' ? { structured_output: { blocked: 'owner.person@example.com' } } : {}) });
+    emit({ type: 'result', is_error: false, num_turns: 2, usage: { input_tokens: 11, output_tokens: 7, cache_creation_input_tokens: 5, cache_read_input_tokens: 3 }, ...(model === 'fake-schema' ? { structured_output: { blocked: 'none' } } : model === 'fake-email-schema' ? { structured_output: { blocked: 'owner.person@example.com' } } : {}) });
     return setInterval(() => {}, 1000);
   }
   if (model.startsWith('fake-word-')) {

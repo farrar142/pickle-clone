@@ -91,7 +91,8 @@ function chosen({ key, values }: Choice, answer: string): string {
 
 /** 스키마 출력의 답을 글 하나짜리 응답의 이벤트로 만든다. */
 const schemaAnswer = (message: Json, text: string, usage: Json): Json[] => [
-  { type: 'message_start', message: { ...message, usage: { ...message.usage, input_tokens: usage.input_tokens } } },
+  // 입력의 세 칸과 출력은 같은 근원(`result` 의 누적값)에서 채운다. 사용량 한도가 이 값으로 센다(명세 21 §3).
+  { type: 'message_start', message: { ...message, usage: { ...message.usage, input_tokens: usage.input_tokens, cache_creation_input_tokens: usage.cache_creation_input_tokens ?? 0, cache_read_input_tokens: usage.cache_read_input_tokens ?? 0 } } },
   { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } },
   { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text } },
   { type: 'content_block_stop', index: 0 },

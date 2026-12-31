@@ -33,9 +33,9 @@ import {
   SHOW_PHONE_NUMBER,
   NO_OPEN_CARD_NOTE,
 } from '@pickle/agent';
-import { hasOpenPhoneCard } from '@pickle/events';
+import { hasOpenPhoneCard, usagePromptLine, usageStanding } from '@pickle/events';
 import { messages, users, type Db, notRewound } from '@pickle/db';
-import { languageOf, loadCallSettings, loadConnectSettings, maskCardNumbers } from '@pickle/protocol';
+import { languageOf, localize, loadCallSettings, loadConnectSettings, maskCardNumbers } from '@pickle/protocol';
 import { DEFAULT_PREFIX, type Queues } from '@pickle/queues';
 import { confirmedAppointments } from '@pickle/core/base/appointments.js';
 import { launcherUrlOf } from '@pickle/core/base/config.js';
@@ -96,6 +96,8 @@ export const STARTED_TEXT = '네, 바로 시작할게요. 화면에서 볼 수 �
 export const STOPPED_TEXT = '네, 그만둘게요.';
 export const NOTHING_TO_STOP_TEXT = '이번 통화에서 맡긴 일은 없어요.';
 export const BYE_TEXT = '네, 끊을게요.';
+/** 하루 사용량이 다하면 지금 답을 마치고 이 말 뒤에 끊는다(명세 21 §3). */
+export const USAGE_BYE_TEXT = '오늘 사용량을 다 써서 끊을게요';
 export const REFUSED_TEXT = '그건 채팅에 적거나 카드를 눌러 주세요.';
 
 export const LOCK_TIMING = { retryMs: 500, noticeMs: 2_000, giveUpMs: 20_000 } as const;
@@ -209,6 +211,7 @@ export function createCallTurn(deps: CallTurnDeps): CallTurn {
       pickleName: state.pickleName,
       speechStyle: state.speechStyle,
       computer,
+      usage: await usagePromptLine(db, userId),
       autonomy: state.autonomy,
       rules: state.rules,
       records: state.records,
@@ -311,13 +314,26 @@ export function createCallTurn(deps: CallTurnDeps): CallTurn {
     correct();
   }
 
+  async function endIfExhausted(input: CallTurnInput, say: (chunk: string) => void, spoke: boolean): Promise<boolean> {
+    if ((await usageStanding(deps.db, input.userId, deps.now())) === 'ok') return false;
+    const [u] = await deps.db.select({ locale: users.locale }).from(users).where(eq(users.id, input.userId));
+    say(`${spoke ? '\n' : ''}${localize(u?.locale ?? 'ko', USAGE_BYE_TEXT)}`);
+    input.hangUp?.();
+    return true;
+  }
+
   async function locked(input: CallTurnInput, say: (chunk: string) => void): Promise<void> {
     const startedAt = deps.now().getTime();
     let told = false;
     while (!input.signal.aborted) {
       try {
         // 앱 안 통화의 차례는 사용량에서 깎는다(전화 대행의 모델은 통수로 센다).
-        return await billUsage(deps, input.userId, () => lock.run(input.userId, () => answer(input, say)));
+        // 앞에서 이미 다 썼으면 모델을 부르지 않는다.
+        if (await endIfExhausted(input, say, false)) return;
+        let spoke = false;
+        await billUsage(deps, input.userId, () => lock.run(input.userId, () => answer(input, (chunk) => ((spoke = true), say(chunk)))));
+        if (!input.signal.aborted) await endIfExhausted(input, say, spoke);
+        return;
       } catch (e) {
         if (!(e instanceof LockBusy)) throw e;
       }

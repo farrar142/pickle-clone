@@ -3,7 +3,7 @@ import { createHash, generateKeyPairSync, sign } from 'node:crypto';
 import { and, asc, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { automationEvents, automations, automationUsage, connectFlows, connections, events, messages, pendingActions, tasks, vaultKeys } from '@pickle/db';
-import { updateAutomation } from '@pickle/events';
+import { chargeUsage, updateAutomation, usageSettings } from '@pickle/events';
 import { loadConnectSettings, NAVER_FLOW, type MailTrigger } from '@pickle/protocol';
 import { itemBindBytes } from '@pickle/vault';
 import { FakeSecretVault, fakeRecord } from '@pickle/vault/testing';
@@ -215,6 +215,21 @@ describe('지메일', () => {
     // 신호에는 본문이 없고 사용자 말은 확인이 바꾸지 않는다.
     expect(JSON.stringify(got.automations)).not.toContain('바깥본문표지');
     expect(a.instruction).toBe('메일 오면 알려 줘');
+  });
+
+  it('하루 사용량이 소진이면 뜻 조건은 모델 없이 건너뜀으로 적고 위치는 나간다', async () => {
+    const userId = await googleUser();
+    const a = await automation(userId, { about: '회의를 잡자는 메일' });
+    await check(userId, [a]);
+    await chargeUsage(e.t.db, e.redis, userId, usageSettings().dailyUnits, clock);
+    await send(userId, '김 <kim@example.com>', '회의 어때요');
+    const before = scripted.seen.length;
+    const position0 = await position(userId);
+    expect(summaries(await check(userId, [a]))).toEqual([]);
+    expect(scripted.seen.length).toBe(before);
+    expect(await position(userId)).not.toEqual(position0);
+    const rows = await e.t.db.select().from(automationEvents).where(eq(automationEvents.automationId, a.id));
+    expect(rows.map((r) => r.status)).toEqual(['skipped']);
   });
 
   it('한도를 다 쓰면 버리고 하루 한 번만 알리며 위치는 나간다', async () => {
