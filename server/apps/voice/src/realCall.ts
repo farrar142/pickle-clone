@@ -887,9 +887,19 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
 
   const suspicious = (u: Utterance) => hasAnnounceMarker(u.text) || u.voicedMs > REAL_TIMING.longSpeechMs;
 
-  async function press(calls: Calls, keys: { run: string; all: string }): Promise<void> {
+  /** 모델이 낸 순서대로 누른다. [secrets] 는 모델이 자동 안내라고 정했는가: 짐작으로는 맡긴 값을 누르지 않는다. */
+  async function press(calls: Calls, keys: { run: string; all: string }, secrets: boolean): Promise<void> {
     let sent = '';
-    for (const c of calls.filter((c) => c.name === SEND_DTMF)) {
+    const flush = () => {
+      if (sent) save('pickle', `(${sent}번 누름)`);
+      sent = '';
+    };
+    for (const c of calls) {
+      if (c.name === PRESS_SECRET && secrets) {
+        flush();
+        await pressSecret(String((c.input as { name?: unknown }).name ?? ''));
+      }
+      if (c.name !== SEND_DTMF) continue;
       const digit = String((c.input as { digit?: unknown }).digit ?? '');
       if (!canPress({ digit, ...keys, withheld: withheldNumber })) continue;
       keys.run += digit;
@@ -897,8 +907,7 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
       await line!.sendDtmf?.(digit);
       sent += digit;
     }
-    if (sent) save('pickle', `(${sent}번 누름)`);
-    for (const c of calls.filter((c) => c.name === PRESS_SECRET)) await pressSecret(String((c.input as { name?: unknown }).name ?? ''));
+    flush();
   }
 
   /** 자동 안내에만 부른다. 기록에는 이름만 남는다. */
@@ -961,7 +970,7 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
         const menu = heard.text.replace(/[^\p{L}\p{N}]/gu, '');
         menus.set(menu, (menus.get(menu) ?? 0) + 1);
         if (menus.get(menu)! >= ARS_MENU_MAX) return await finish({ outcome: 'ars_failed', agreed: 'unclear' }, false);
-        await press(calls, pressed);
+        await press(calls, pressed, named === 'ars' || inputOf(calls, LINE_KIND).kind === 'ars');
         const more = await next(null, () => expired);
         if (!more) return await finish({ outcome: 'ars_failed', agreed: 'unclear' }, false);
         pressed.run = '';

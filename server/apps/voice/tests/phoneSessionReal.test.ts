@@ -1342,6 +1342,32 @@ describe('키패드로 누르는 맡긴 값', () => {
     expect((await c.said()).join()).toContain('[가림]');
   });
 
+  it('모델이 자동 안내라고 정하지 않았으면 누르지 않고, 함께 낸 번호는 낸 순서대로 누른다', async () => {
+    const secrets = new FakeSecretVault();
+    let checks = 0;
+    let asked!: () => void;
+    const first = new Promise<void>((resolve) => (asked = resolve));
+    const model = (last: string) => {
+      if (!isCheck(last) && !last.includes('자동 안내입니다')) return textReply('네.');
+      const keys = [{ id: 'p', name: 'press_secret', input: { name: '공동현관' } }, { id: 'd', name: 'send_dtmf', input: { digit: '#' } }];
+      if (++checks === 1) asked();
+      return toolReply(checks === 1 ? [keys[0]!] : [{ id: 'k', name: 'line_kind', input: { kind: 'ars' } }, ...keys]);
+    };
+    const c = await setup({ secrets, model, row: { secrets: [{ id: 'held-door', label: '공동현관' }] } });
+    await e.t.db.insert(vaultKeys).values({ userId: c.userId, keyId: 'key-2', signPk: 'pk', logPk: 'pk' });
+    await e.t.db.insert(vaultOneTime).values({ id: 'held-door', userId: c.userId, keyId: 'key-2', label: '공동현관', expiresAt: new Date(NOW.getTime() + 3_600_000) });
+    secrets.put(c.userId, 'held-door', 'value', '4812');
+    const { running } = await c.answer();
+    await c.say('녹음됩니다. 비밀번호를 눌러주세요');
+    await first;
+    expect(c.line.digits).toEqual([]);
+    await c.say('비밀번호를 눌러주세요');
+    await c.waitLine('(#번 누름)');
+    expect(c.line.digits.join('')).toBe('4812#');
+    await c.leave();
+    await running;
+  });
+
   it('특정 사이트에서만 쓰는 비밀은 열지 않는다', async () => {
     const secrets = new FakeSecretVault();
     const c = await setup({ secrets, model: () => press(), row: { secrets: [{ id: '00000000-0000-4000-8000-000000000001', label: '공동현관' }] } });

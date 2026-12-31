@@ -1008,6 +1008,7 @@ export const CATALOG: ReadonlyArray<readonly [ko: string, en: string, ja: string
   ['용건', 'Purpose', '用件'],
   ['확정해도 되는 조건', 'OK to confirm if', '確定してよい条件'],
   ['알려 줄 것', 'Information to share', '伝えること'],
+  ['그 값은 전화에서 누를 수 없어요. 「특정 사이트에서만 사용」을 끈 비밀 정보만 누를 수 있어요.', 'That value can’t be entered during a call. Only secrets with “Use only on specific sites” turned off can be entered.', 'その値は電話で入力できません。「特定のサイトでのみ使用」をオフにした秘密情報だけ入力できます。'],
   ['키패드로 누를 값', 'Values to enter on the keypad', 'キーパッドで入力する値'],
   ['주의', 'Note', '注意'],
   ['전화 상대가 이 값을 받아요', 'The person or system you call receives this value', '電話の相手がこの値を受け取ります'],

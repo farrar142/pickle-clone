@@ -361,6 +361,7 @@ export async function insertPhoneRedial(
       existing: phone.existing,
       terms: o.proposed ?? base.terms,
       disclose: carried ? [...disclose, added].slice(-DISCLOSE_MAX) : disclose,
+      secrets: base.secrets.map(({ id, label }) => ({ id, label })),
       shareNumber: phone.shareNumber,
       leaveNumber: phone.leaveNumber,
       number: phone.number,
