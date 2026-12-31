@@ -2,7 +2,7 @@
 // 상대와 잇는 것은 `PhoneLine` 이 한다: 연습은 앱 참가자, 실제는 SIP 참가자.
 import { randomUUID } from 'node:crypto';
 import { and, asc, eq, inArray } from 'drizzle-orm';
-import { ASK_OWNER, buildPhoneContext, END_CALL, hitsNever, logErrorKind, phoneTalkToolSet, pickRouter, streamAgentStep } from '@pickle/agent';
+import { ASK_OWNER, buildPhoneContext, END_CALL, hitsNever, logErrorKind, phoneTalkToolSet, PRESS_SECRET, pickRouter, streamAgentStep } from '@pickle/agent';
 import { contacts, facts, phoneCalls, phoneLines, phoneQuestions, pickles, users } from '@pickle/db';
 import { expirePhoneQuestions, activateCall, closeCall, insertPhoneQuestionCard, phoneScriptKey, publishEnvelope, publishEvent, neverTexts, type OutboundGuard, type Subscriber } from '@pickle/events';
 import {
@@ -28,6 +28,7 @@ import { phoneScriptLines } from './phoneScripts.js';
 import { BLOCKED_TEXT, cleanQuestion, SentenceBuffer } from './text.js';
 import { transcriber } from './transcriber.js';
 import type { CallTurnDeps } from './turn.js';
+import type { SecretVault } from '@pickle/vault';
 import type { SpeechDetector } from './vad.js';
 
 export interface PhoneSessionDeps extends CallTurnDeps {
@@ -42,6 +43,8 @@ export interface PhoneSessionDeps extends CallTurnDeps {
   sipLine?(room: RoomSession): PhoneLine;
   /** 실제 전화의 플랜 한도와 번호 해시 키. 회선 설정이 없는 서버에는 없다. */
   realPhone?: { plan: PhonePlanSettings; numberHashKey: string };
+  /** 키패드로 누를 맡긴 값을 여는 곳. 금고를 안 쓰는 서버에는 없다. */
+  secrets?: SecretVault;
 }
 
 /** 울리는 동안 행 상태를 다시 보는 간격. 끊기 이벤트를 놓쳐도 참가자를 지운다. */
@@ -101,6 +104,7 @@ export async function runPhoneSession(deps: PhoneSessionDeps, call: { userId: st
   const phoneCallId = phone.id;
   const terms = phone.terms as PhoneTerms;
   const disclose = phone.disclose as string[];
+  const keypad = phone.secrets;
 
   const [[owner], [pickle], [contact], never, known, spoken] = await Promise.all([
     db.select({ name: users.name }).from(users).where(eq(users.id, userId)),
@@ -185,7 +189,7 @@ export async function runPhoneSession(deps: PhoneSessionDeps, call: { userId: st
   /** 모델의 한 차례. 검사를 지난 문장을 순서대로 낸다. */
   async function* modelTurn(input: { signal: AbortSignal; other?: string; instruction?: string; hangUp: () => void }): AsyncIterable<string> {
     const lines = input.other === undefined ? [...transcript] : [...transcript, { speaker: 'other' as const, text: input.other }];
-    const { system, messages } = buildPhoneContext({ ...context, lines, ...(input.instruction ? { instruction: input.instruction } : {}) });
+    const { system, messages } = buildPhoneContext({ ...context, ...(keypad.length > 0 ? { keypad: keypad.map((k) => ({ name: k.label, pressed: !!k.pressedAt })) } : {}), lines, ...(input.instruction ? { instruction: input.instruction } : {}) });
     ending = null;
     const { provider } = pickRouter(deps.router, userId);
     const router = deps.router.use?.(provider, userId, { noOverflow: true }) ?? deps.router;
@@ -193,7 +197,7 @@ export async function runPhoneSession(deps: PhoneSessionDeps, call: { userId: st
     const sentences = new SentenceBuffer();
     const add = (list: string[]) => list.forEach((s) => checked.push(check(s)));
     const step = streamAgentStep(
-      { router, system, messages, tools: phoneTalkToolSet(), abortSignal: AbortSignal.any([input.signal, AbortSignal.timeout(MODEL_DEADLINE_MS)]), now: deps.now(), urgent: true, quiet: true },
+      { router, system, messages, tools: phoneTalkToolSet({ secrets: keypad.length > 0 }), abortSignal: AbortSignal.any([input.signal, AbortSignal.timeout(MODEL_DEADLINE_MS)]), now: deps.now(), urgent: true, quiet: true },
       (delta) => add(sentences.push(delta)),
     ).finally(() => {
       add(sentences.flush());
@@ -210,6 +214,15 @@ export async function runPhoneSession(deps: PhoneSessionDeps, call: { userId: st
     }
     const { calls: toolCalls } = await step;
     if (input.signal.aborted || over) return;
+    for (const c of toolCalls.filter((c) => c.name === PRESS_SECRET)) {
+      const name = String((c.input as { name?: unknown }).name ?? '');
+      const secret = keypad.find((s) => !s.pressedAt && (s.label === name || s.id === name));
+      if (!secret) continue;
+      secret.pressedAt = deps.now().toISOString();
+      await db.update(phoneCalls).set({ secrets: keypad }).where(eq(phoneCalls.id, phoneCallId));
+      // 연습 전화의 상대는 사용자 자신이고 번호가 없다. 값을 열지 않는다.
+      await record('pickle', `(「${secret.label}」 값은 연습 전화라서 누르지 않음)`);
+    }
     const ask = toolCalls.find((c) => c.name === ASK_OWNER);
     if (ask) {
       const question = cleanQuestion(String((ask.input as { question?: unknown }).question ?? ''));

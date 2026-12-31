@@ -8,6 +8,14 @@ import { obj } from './tools.js';
 export const LINE_KIND = 'line_kind';
 export const CONFIRM_BACK = 'confirm_back';
 export const SEND_DTMF = 'send_dtmf';
+/** 맡긴 값을 키패드로 누른다(명세 21 §9). 모델은 이름만 알고 값은 voice 가 연다. */
+export const PRESS_SECRET = 'press_secret';
+
+export const pressSecretTool = (): ToolSet[string] =>
+  tool({
+    description: '자동 안내가 맡긴 값(비밀번호·번호)을 누르라고 할 때 그 값을 키패드로 누른다. 값은 보이지 않으며 항목마다 통화에 한 번만 눌린다.',
+    inputSchema: obj({ name: { type: 'string', description: '「키패드로 누를 수 있는 값」의 이름' } }, ['name']),
+  });
 /** 상대에게 소리로 나가는 말은 이 도구의 글뿐이다. 도구 밖의 글은 틀지 않는다. */
 export const SAY = 'say';
 
@@ -20,8 +28,9 @@ const VALUES = {
   items: { type: 'string', description: '품목·수량·시술 한 줄. 카드의 조건에 있으면 그 글 그대로' },
 } as const;
 
-export function realPhoneToolSet(): ToolSet {
+export function realPhoneToolSet(o: { secrets?: boolean } = {}): ToolSet {
   return {
+    ...(o.secrets ? { [PRESS_SECRET]: pressSecretTool() } : {}),
     [SAY]: tool({
       description: '상대에게 소리로 할 말. 여기에 적은 글만 상대에게 들린다. 상대에게 직접 하는 말만 적고, 판단·이유·메모는 적지 않는다.',
       inputSchema: obj({ text: { type: 'string', description: '한두 문장의 존댓말' } }, ['text']),
@@ -92,6 +101,8 @@ export interface RealPhoneContextInput {
   today: string;
   lines: Array<{ speaker: 'pickle' | 'other'; text: string }>;
   instruction?: string;
+  /** 승인한 카드의, 키패드로 누를 수 있는 항목 이름. */
+  keypad?: Array<{ name: string; pressed: boolean }>;
   /** 이 통화에서 주인이 답한 물음. */
   answered?: Array<{ question: string; told: string }>;
 }
@@ -128,6 +139,7 @@ export function buildRealPhoneContext(i: RealPhoneContextInput): { system: strin
       i.existing ? `## 지금 예약\n${i.existing}` : '',
       `## 확정해도 되는 조건\n${i.terms || '없음. 아무것도 확정하지 않습니다.'}`,
       i.answered?.length ? ['## 주인이 이 통화에서 답한 것', '같은 것은 ask_owner 로 다시 묻지 않고 이 답으로 말합니다.', ...i.answered.map((a) => `- 물음: ${a.question.replace(/\n/g, ' ')} / 답: ${a.told}`)].join('\n') : '',
+      i.keypad?.length ? ['## 키패드로 누를 수 있는 값', '자동 안내가 이 값을 누르라고 하면 press_secret 을 부릅니다(본인 확인 요구여도 끊지 않습니다). 사람에게는 누르지도 말하지도 않습니다.', ...i.keypad.map((k) => `- 「${k.name}」${k.pressed ? ' (이미 눌렀습니다)' : ''}`)].join('\n') : '',
       i.disclose.length ? ['## 알려 줘도 되는 것', ...i.disclose.map((d) => `- ${d}`)].join('\n') : '',
       i.myNumber ? `## 알려 줘도 되는 주인의 번호\n${i.myNumber}` : '',
     ]

@@ -64,6 +64,7 @@ import { loadPhonebook, manyInPhonebookText, namesakes, notInPhonebookText, phon
 import { ITEMS_MAX, spokenWhen } from './realRules.js';
 import { dateConflict } from './saidDates.js';
 import { scheduleCall, WHEN_ERROR, whenOf } from './scheduledCall.js';
+import { phoneSecrets, SECRETS_ERROR, SECRETS_FALLBACK } from './phoneSecrets.js';
 import type { StoredCall } from '../schedule/storedCall.js';
 import type { ChatToolContext, ChatToolResult, ChatTools, FeatureDeps, TaskTools } from '../base/feature.js';
 import type { Handoff, PhoneLookup, PhoneRequestValues } from '../task/handoff.js';
@@ -493,8 +494,8 @@ export function realPhoneTools(opts: CallFeatureOptions) {
         .select()
         .from(phoneCalls)
         .where(and(eq(phoneCalls.userId, userId), eq(phoneCalls.practice, false), eq(phoneCalls.status, 'awaiting_approval'), eq(phoneCalls.number, number), eq(phoneCalls.numberSource, found.source), isNull(phoneCalls.deletedAt)));
-      const key = (x: { kind: unknown; label: string; purpose: string; terms: unknown; existing: unknown; disclose: unknown; leaveNumber?: boolean }) =>
-        JSON.stringify([x.kind, x.label, x.purpose, x.terms, x.existing ?? null, x.disclose, !!x.leaveNumber], (_k, val: unknown) => (val && typeof val === 'object' && !Array.isArray(val) ? Object.fromEntries(Object.entries(val).sort()) : val));
+      const key = (x: { kind: unknown; label: string; purpose: string; terms: unknown; existing: unknown; disclose: unknown; leaveNumber?: boolean; secrets?: Array<{ id: string }> }) =>
+        JSON.stringify([x.kind, x.label, x.purpose, x.terms, x.existing ?? null, x.disclose, !!x.leaveNumber, (x.secrets ?? []).map((s) => s.id)], (_k, val: unknown) => (val && typeof val === 'object' && !Array.isArray(val) ? Object.fromEntries(Object.entries(val).sort()) : val));
       // 알려 주지 말라는 말은 켠 카드를 새 카드로 바꾼다.
       const declined = phoneShareDefault(v.kind) && !v.shareNumber;
       if (!replace && open.some((o) => key(o) === key(v) && !(declined && o.shareNumber))) return null;
@@ -511,7 +512,7 @@ export function realPhoneTools(opts: CallFeatureOptions) {
         .insert(phoneCalls)
         .values({
           userId, practice: false, contactId: contact?.id ?? null, fromCallId, status: 'awaiting_approval', createdAt: now,
-          kind: v.kind, label: v.label, purpose: v.purpose, terms: v.terms, existing: v.existing, disclose: v.disclose, leaveNumber: v.leaveNumber, shareNumber: v.shareNumber,
+          kind: v.kind, label: v.label, purpose: v.purpose, terms: v.terms, existing: v.existing, disclose: v.disclose, leaveNumber: v.leaveNumber, shareNumber: v.shareNumber, secrets: v.secrets ?? [],
           number, numberSource: found.source, numberHash: phoneNumberHash(number, sip!.numberHashKey), sourceUrl: found.sourceUrl, sourceTitle: found.sourceTitle, phonebookEntryId: found.phonebookEntryId ?? null,
         })
         .returning({ id: phoneCalls.id });
@@ -595,7 +596,10 @@ export function realPhoneTools(opts: CallFeatureOptions) {
       console.warn('[worker] phone_call 입력 거절', checked.bad);
       return { call, ok: false, text: rejectionText(checked.bad), fallback: '전화를 준비하지 못했어요. 누구에게 어떤 용건인지 다시 말해 주세요.' };
     }
-    const { number, previous, ...asked } = checked.call;
+    const { number, previous, ...rest } = checked.call;
+    const picks = await phoneSecrets(deps.db, ctx.userId, deps.now(), call.input);
+    if ('error' in picks) return { call, ok: false, text: SECRETS_ERROR, fallback: SECRETS_FALLBACK };
+    const asked: PhoneRequestValues = { ...rest, ...(picks.secrets.length > 0 ? { secrets: picks.secrets } : {}) };
     const spokenIn = languageOf(ctx.said ?? ctx.userText);
     const userKorean = spokenIn === 'ko';
     const values = await koreanWords(deps, ctx.userId, asked, userKorean);

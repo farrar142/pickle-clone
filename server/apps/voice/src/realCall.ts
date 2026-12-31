@@ -17,6 +17,7 @@ import {
   realPhoneToolSet,
   SAY,
   SEND_DTMF,
+  PRESS_SECRET,
   streamAgentStep,
   type AgentStep,
   hitsNever,
@@ -54,6 +55,8 @@ import { SHARE_NUMBER_LABEL, NUMBER_ASKED_TEXT, isBookingKind,
 } from '@pickle/protocol';
 import { SipLine, type DialResult, type PhoneLine, type RoomSession, type SttSession } from '@pickle/voice';
 import { createOutboundGuard } from '@pickle/core/peer/speaker.js';
+import { openAnywhere } from '@pickle/core/purchase/vaultAnywhere.js';
+import { maskPressed } from './maskPressed.js';
 import { Ear, type Utterance } from './realEar.js';
 import { callbackWords, asksForNumber,
   ARS_MENU_MAX,
@@ -138,7 +141,7 @@ const ANSWER_GRACE_MS = 10_000;
 
 const OPENING = '[차례] 용건과 첫 물음을 한두 문장으로 말합니다.';
 const ANSWER_AND_OPEN = '[차례] 상대의 말에 답하면서 용건을 말합니다.';
-const LINE_CHECK = '[차례] 지금 들린 말이 무엇인지 line_kind 를 부릅니다. ars 면 같은 차례에 눌러야 할 번호를 send_dtmf 로 누르고, 넘길 수 없으면 end_call 을 부릅니다. 판단이 서지 않으면 line_kind 를 부르지 않습니다. 말은 하지 않습니다.';
+const LINE_CHECK = '[차례] 지금 들린 말이 무엇인지 line_kind 를 부릅니다. ars 면 같은 차례에 눌러야 할 번호를 send_dtmf 로(맡긴 값을 누르라는 말이면 press_secret 으로) 누르고, 넘길 수 없으면 end_call 을 부릅니다. 판단이 서지 않으면 line_kind 를 부르지 않습니다. 말은 하지 않습니다.';
 const PRESS_NOW = '[차례] 자동 안내입니다. 말하지 않고 용건에 맞는 번호를 지금 send_dtmf 로 누릅니다. 맞는 번호가 없으면 직원 연결 번호를 누르고, 넘길 수 없으면 end_call(ars_failed) 을 부릅니다.';
 const SAY_ONLY = '방금 낸 글은 상대에게 들려줄 수 없습니다. 상대에게 직접 하는 말만 say 에 적고, 판단은 적지 않습니다.';
 const OUT_OF_TERMS = '[차례] 그 값은 확정해도 되는 조건 밖입니다. 확정하지 말고 ask_owner 를 부르거나 조건 안의 값을 상대에게 다시 말합니다.';
@@ -193,6 +196,9 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
   const kind = phone.kind ?? 'ask';
   const existing = phone.existing;
   const disclose = phone.disclose as string[];
+  const keypad = phone.secrets;
+  /** 이 통화에서 누른 값. 받아 적은 글에서 가리려고 메모리에만 둔다. */
+  const pressedValues: string[] = [];
   let terms = phone.terms as PhoneTerms;
 
   const [[owner], [pickle], never, spoken, [usage]] = await Promise.all([
@@ -225,7 +231,7 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
   let writes: Promise<unknown> = Promise.resolve();
   /** [before] 는 우리 말을 끊은 상대 말이다. 모델이 읽는 차례에서는 그 앞에 둔다. */
   const record = (speaker: 'pickle' | 'other', raw: string, before?: string): void => {
-    const text = maskCardNumbers(raw).trim();
+    const text = maskPressed(maskCardNumbers(raw), pressedValues).trim();
     if (!text) return;
     const last = transcript.at(-1);
     if (before && last?.speaker === 'other' && last.text === before) transcript.splice(-1, 0, { speaker, text });
@@ -272,7 +278,11 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
   const ear = new Ear({
     detect: deps.detector(),
     now: () => clock.now(),
-    transcribe: (pcm) => (transcribe ??= transcriber(deps.stt.open('ko').then((s) => (session = s)), clock))(pcm),
+    // 되읽은 값은 모델·기록·질문 카드에 가기 전에 가린다.
+    transcribe: async (pcm) => {
+      const heard = await (transcribe ??= transcriber(deps.stt.open('ko').then((s) => (session = s)), clock))(pcm);
+      return heard === null ? null : maskPressed(heard, pressedValues);
+    },
     tick,
     playing: () => playing,
     heard: (u) => record('other', u.text),
@@ -512,6 +522,7 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
 
   const context = (lines: typeof transcript, instruction?: string) =>
     buildRealPhoneContext({
+      ...(keypad.length > 0 ? { keypad: keypad.map((k) => ({ name: k.label, pressed: !!k.pressedAt })) } : {}),
       pickleName: pickle?.name ?? '피클',
       ownerName,
       ...(isBookingKind(kind) && reservationName() ? { reservationName: reservationName()! } : {}),
@@ -779,7 +790,7 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
       if (current) current.askedAt ??= askedAt;
       const step = await agentStep(
         context(lines, instruction),
-        realPhoneToolSet(),
+        realPhoneToolSet({ secrets: keypad.length > 0 }),
         out
           ? (sentence) => {
               if (current) current.sentenceAt ??= clock.now();
@@ -887,6 +898,29 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
       sent += digit;
     }
     if (sent) save('pickle', `(${sent}번 누름)`);
+    for (const c of calls.filter((c) => c.name === PRESS_SECRET)) await pressSecret(String((c.input as { name?: unknown }).name ?? ''));
+  }
+
+  /** 자동 안내에만 부른다. 기록에는 이름만 남는다. */
+  async function pressSecret(name: string): Promise<void> {
+    const secret = keypad.find((s) => !s.pressedAt && (s.label === name || s.id === name));
+    if (!secret) return;
+    // 항목마다 통화에 한 번: 열기 전에 표시한다.
+    secret.pressedAt = deps.now().toISOString();
+    await db.update(phoneCalls).set({ secrets: keypad }).where(eq(phoneCalls.id, phoneCallId));
+    const number = `tel:+82${phone!.number!.replace(/^0/, '')}`;
+    const opened = deps.secrets
+      ? await openAnywhere({ db, vault: deps.secrets, now: deps.now() }, { userId, itemId: secret.id, origin: number, context: `「${phone!.label}」 전화의 키패드로 저장한 값을 누름`.slice(0, 256) })
+      : { failed: 'unavailable' };
+    if ('failed' in opened) {
+      console.warn('[voice] 키패드로 누를 값을 열지 못함', { phoneCallId, code: opened.failed });
+      return save('pickle', `(「${secret.label}」 값을 누르지 못함)`);
+    }
+    if (!/^[0-9*#]{1,64}$/.test(opened.value)) return save('pickle', `(「${secret.label}」 값은 키패드로 누를 수 없음)`);
+    pressedValues.push(opened.value);
+    for (const digit of opened.value) await line!.sendDtmf?.(digit);
+    await opened.used();
+    save('pickle', `(「${secret.label}」 값을 누름)`);
   }
   const pressed = { run: '', all: '' };
 
@@ -909,10 +943,10 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
         const menuLike = hasMenuMarker(heard.text);
         const named = inputOf(calls, LINE_KIND).kind;
         // 종류만 정하고 누르지 않았거나, 번호를 누르라는 말에 도구를 안 불렀으면 누르기를 한 번 더 시킨다.
-        if ((named === 'ars' || (!named && menuLike)) && !callOf(calls, SEND_DTMF) && !callOf(calls, END_CALL)) {
+        if ((named === 'ars' || (!named && menuLike)) && !callOf(calls, SEND_DTMF) && !callOf(calls, PRESS_SECRET) && !callOf(calls, END_CALL)) {
           calls = [...calls, ...(await model({ instruction: PRESS_NOW, voice: false })).calls];
         }
-        const lineKind = named ?? (menuLike && callOf(calls, SEND_DTMF) ? 'ars' : inputOf(calls, LINE_KIND).kind);
+        const lineKind = named ?? (menuLike && (callOf(calls, SEND_DTMF) || callOf(calls, PRESS_SECRET)) ? 'ars' : inputOf(calls, LINE_KIND).kind);
         machine = lineKind === 'ars' || lineKind === 'voicemail' ? 'said' : lineKind !== 'human' && hasMenuMarker(heard.text) ? 'marked' : false;
         if (callOf(calls, END_CALL)) return await finish(inputOf(calls, END_CALL), false);
         if (lineKind === 'voicemail') return await finish({ outcome: 'voicemail', agreed: 'unclear' }, false);
