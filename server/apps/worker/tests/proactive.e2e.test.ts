@@ -109,8 +109,10 @@ describe('능동형 핵심 흐름', { timeout: 30_000 }, () => {
 
   it('일정 카드 승인', async () => {
     // 가짜 구글의 「치과」는 지금(정시)+20시간이라, 19시(KST)대에는 내일 15시와 겹쳐 「같은 일정」이 된다. 다른 제목을 쓴다.
+    // 처음 값은 카드 없이 넣으므로 「먼저 묻기」로 둔다.
+    await e.t.db.update(connections).set({ actions: { eventAdd: 'ask' } }).where(eq(connections.userId, userId));
     await say('일정에 안과 넣어 줘');
-    expect(await cardOf<CalendarAddCardState>('calendar-add-card@2')).toBeDefined();
+    expect(await cardOf<CalendarAddCardState>('calendar-add-card@3')).toBeDefined();
     const [action] = await e.t.db.select().from(pendingActions).where(and(eq(pendingActions.userId, userId), eq(pendingActions.kind, 'calendar_add')));
     // api 의 승인이 하는 일.
     await e.t.db.update(pendingActions).set({ state: 'approved', version: action!.version + 1, payload: { ...(action!.payload as object), approvedAt: new Date().toISOString() } }).where(eq(pendingActions.id, action!.id));
