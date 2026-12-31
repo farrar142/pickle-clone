@@ -1,7 +1,7 @@
 import { MockLanguageModelV4 } from 'ai/test';
 import { internalMarkGate, noResultAnswer, onlyNowSentence, withoutInternalMarks } from '../src/internalMarks.js';
 import { scheduleToolSet } from '../src/schedule.js';
-import { claimsButton, claimsCard, claimsChange, claimsMissingContact, offersRelay, offersScreen, pointsAtButton } from '../src/cardClaim.js';
+import { claimsButton, claimsCard, claimsChange, claimsDid, claimsMissingContact, offersRelay, offersScreen, pointsAtButton } from '../src/cardClaim.js';
 import { describe, expect, it } from 'vitest';
 import { buildSystemPrompt, NOW_GUIDE, nowLine, runAgentStep, type ModelRouter } from '../src/index.js';
 
@@ -224,6 +224,13 @@ describe('일본어 답의 피클 이름', () => {
     expect(withoutInternalMarks('田中さんのピクルスに聞いてみます。', '田中さんに聞いて', false)).toBe('田中さんのピクルに聞いてみます。');
     expect(withoutInternalMarks('ピクルスの連絡先を使います。', '聞いて', false)).toBe('ピクルの連絡先を使います。');
     expect(withoutInternalMarks('きゅうりのピクルスのレシピです。', 'レシピを教えて', false)).toBe('きゅうりのピクルスのレシピです。');
+  });
+});
+
+describe('했다는 말(명세 21 §7)', () => {
+  it('시킨 일을 도구 없이 했다고 한 답만 잡는다', () => {
+    for (const [said, reply] of [['치과 지워 줘', '지웠어요.'], ['그 메일 보관해 줘', '보관했습니다'], ['초대 수락해', '수락해 뒀어요'], ['Delete the dentist event', 'I’ve deleted it.'], ['歯医者の予定を削除して', '削除しました。']]) expect(claimsDid(reply!, said!), reply).toBe(true);
+    for (const [said, reply] of [['아까 메일 왔어?', '아까 제가 보냈어요.'], ['치과 지워 줘', '어느 일정을 지울까요?'], ['문구 알려 줘', '「지웠어요」라고 하면 돼요.']]) expect(claimsDid(reply!, said!), reply).toBe(false);
   });
 });
 

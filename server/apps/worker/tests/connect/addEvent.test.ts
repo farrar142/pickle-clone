@@ -320,3 +320,18 @@ describe('카드 없이(명세 21 §7)', () => {
     expect(found(userId, 'invite1').attendees!.map((a) => a.responseStatus)).toEqual(['accepted', 'accepted']);
   });
 });
+
+describe('단추로만 되는 일정 카드', () => {
+  it('말로는 승인되지 않고, 그만두라는 말에는 닫는다', async () => {
+    const userId = await connected();
+    await say(userId);
+    const [a] = await actions(userId);
+    next = [{ id: crypto.randomUUID(), name: 'approve_card', input: { card: a!.id, quote: '응 넣어' } }];
+    await turn(userId, await ask(userId, '응 넣어'));
+    expect((await actions(userId))[0]!.state).toBe('open');
+    next = [{ id: crypto.randomUUID(), name: 'cancel_work', input: { ids: [a!.id], quote: '넣지 마' } }];
+    await turn(userId, await ask(userId, '넣지 마'));
+    expect((await actions(userId))[0]!.state).toBe('dismissed');
+    expect(await card(userId)).toMatchObject({ status: 'dismissed', statusText: '일정에 넣지 않았어요' });
+  });
+});

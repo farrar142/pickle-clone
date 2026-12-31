@@ -1277,6 +1277,7 @@ export const CATALOG: ReadonlyArray<readonly [ko: string, en: string, ja: string
   ['도구가 바뀌었어요. 다시 확인해 주세요.', 'The tools changed. Please check again.', 'ツールが変わりました。もう一度確認してください。'],
   ['연결하지 못했어요', 'Couldn’t connect', '連携できませんでした'],
   // 일정 고치기·지우기·초대 응답(명세 21 §7).
+  ['하지 못했어요. 무엇을 할지 다시 말해 주세요.', 'That was not done. Please tell me again what to do.', '実行できませんでした。何をするかもう一度言ってください。'],
   ['되돌렸어요', 'Undone', '元に戻しました'],
   ['되돌리지 못했어요', 'Could not undo', '元に戻せませんでした'],
   ['되돌리기', 'Undo', '元に戻す'],
