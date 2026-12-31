@@ -7,7 +7,7 @@ import {
   announcePermissionAnswer,
   applyPermissionAnswerTx,
   createTaskCard,
-  patchCard,
+  lockTaskCardTx,
   patchCardTx,
   postMessageTx,
   publishEnvelope,
@@ -174,24 +174,29 @@ export async function missIfLate(deps: FeatureDeps, taskId: string): Promise<boo
   const [r] = await taskRunsWhere(deps.db, eq(tasks.id, taskId), eq(tasks.status, 'queued'));
   if (!r || !lateToStart(r, deps.now())) return false;
   const now = deps.now();
-  const closed = await deps.db
-    .update(tasks)
-    .set({ status: 'failed', errorCode: 'missed', finishedAt: now, handoff: null, resume: null, interrupt: null })
-    .where(and(eq(tasks.id, taskId), eq(tasks.status, 'queued'), isNull(tasks.startedAt)))
-    .returning({ id: tasks.id });
-  if (closed.length === 0) return false;
-  const [card] = await deps.db.select({ id: cards.id }).from(cards).where(and(eq(cards.taskId, taskId), isNull(cards.requestId)));
-  if (card) {
-    await patchCard(deps.db, deps.redis, {
+  const out = await deps.db.transaction(async (tx) => {
+    // 작업과 카드를 함께 고친다. 잠금은 카드 → 작업 순서다.
+    const cardId = await lockTaskCardTx(tx, taskId);
+    const closed = await tx
+      .update(tasks)
+      .set({ status: 'failed', errorCode: 'missed', finishedAt: now, handoff: null, resume: null, interrupt: null })
+      .where(and(eq(tasks.id, taskId), eq(tasks.status, 'queued'), isNull(tasks.startedAt)))
+      .returning({ id: tasks.id });
+    if (closed.length === 0) return null;
+    if (!cardId) return {};
+    const { env } = await patchCardTx(tx, {
       userId: r.owner.userId,
-      cardId: card.id,
+      cardId,
       ops: [
         { op: 'replace', path: '/currentLabel', value: null },
         { op: 'replace', path: '/status', value: 'failed' },
         { op: 'replace', path: '/finishedAt', value: now.toISOString() },
       ],
     });
-  }
+    return { env };
+  });
+  if (!out) return false;
+  if (out.env) await publishEnvelope(deps.redis, r.owner.userId, out.env);
   if (!(await finishRun(deps, r.run.id, 'missed'))) return true;
   if (r.owner.schedule && parseScheduleRule(r.owner.schedule.rule)!.every === 'once') {
     await notifySchedule(deps, { userId: r.owner.userId, scheduleId: r.owner.id, clientId: `schedule-missed:${r.run.id}`, text: `제때 하지 못했어요: 「${r.owner.title}」`, marks: r.owner.marks });

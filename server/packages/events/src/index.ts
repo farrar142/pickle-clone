@@ -31,6 +31,7 @@ export * from './phonebook.js';
 export * from './phonebookMatch.js';
 export * from './contactNames.js';
 export * from './taskState.js';
+export * from './closeTask.js';
 export * from './taskOutcome.js';
 export * from './stoppedText.js';
 export * from './interrupt.js';

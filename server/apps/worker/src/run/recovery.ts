@@ -3,7 +3,7 @@ import type { Redis } from 'ioredis';
 import type { Launcher } from '@pickle/computer';
 import { cards, permissionRequests, tasks, TAKEOVER_LOST_ERROR, type Db, automations } from '@pickle/db';
 import { logFailure, SYSTEM_BODY_FLAG } from '@pickle/agent';
-import { closeTakeover, patchCard, postMessage, reportPeerTask } from '@pickle/events';
+import { closeTakeover, closeTask, postMessage, reportPeerTask } from '@pickle/events';
 import { ACTIVE_STATUSES, transitionTask } from '@pickle/core/task/taskState.js';
 import { DEFAULT_STALL_MS } from './task.js';
 import { taskFailedText } from '@pickle/core/base/texts.js';
@@ -42,10 +42,12 @@ export async function closeStaleTasks(deps: { db: Db; redis: Redis; now?: () => 
     .from(tasks)
     .where(and(inArray(tasks.status, ['provisioning', 'running']), lt(sql`coalesce(${tasks.heartbeatAt}, ${tasks.startedAt}, ${tasks.queuedAt})`, cutoff)));
   for (const t of stuck) {
-    const finishedAt = now();
-    if (!(await transitionTask(db, t.id, 'failed', { errorCode: 'interrupted', finishedAt }))) continue;
-    interrupted.push(t.id);
-    await announceFailed(db, redis, { userId: t.userId, taskId: t.id, code: 'interrupted', finishedAt });
+    // 한 작업을 못 닫아도 나머지는 닫는다. 못 닫은 것은 다음 바퀴가 다시 한다.
+    try {
+      if (await closeFailed(db, redis, { userId: t.userId, taskId: t.id, code: 'interrupted', finishedAt: now() })) interrupted.push(t.id);
+    } catch (e) {
+      logFailure('stale_task_not_closed', { taskId: t.id }, e);
+    }
   }
   return interrupted;
 }
@@ -93,24 +95,19 @@ export async function reclaimStalledTask(deps: { db: Db; redis: Redis; computer:
     await transitionTask(deps.db, taskId, t.resume || (await hasCheckpoint(deps.db, taskId)) ? 'awaiting_permission' : 'queued');
     return;
   }
-  const finishedAt = deps.now?.() ?? new Date();
-  if (!(await transitionTask(deps.db, taskId, 'failed', { errorCode: 'interrupted', finishedAt }))) return;
-  await announceFailed(deps.db, deps.redis, { userId: t.userId, taskId, code: 'interrupted', finishedAt });
+  await closeFailed(deps.db, deps.redis, { userId: t.userId, taskId, code: 'interrupted', finishedAt: deps.now?.() ?? new Date() });
 }
 
-/** `failed` 로 닫은 작업의 카드를 패치하고 안내 말풍선을 남긴다. */
-async function announceFailed(db: Db, redis: Redis, o: { userId: string; taskId: string; code: string; finishedAt: Date }): Promise<void> {
+/** 작업을 `failed` 로 닫으며 카드를 함께 고치고 안내 말풍선을 남긴다. 이미 끝난 작업이면 false. */
+async function closeFailed(db: Db, redis: Redis, o: { userId: string; taskId: string; code: string; finishedAt: Date }): Promise<boolean> {
   const { userId, taskId } = o;
+  const ops = [{ op: 'replace' as const, path: '/status', value: 'failed' }, { op: 'replace' as const, path: '/finishedAt', value: o.finishedAt.toISOString() }];
+  if (!(await closeTask(db, redis, 'failed', { userId, taskId, errorCode: o.code, finishedAt: o.finishedAt, ops }))) return false;
   await reportPeerTask({ db, redis }, taskId).catch((e) => logFailure('peer_task_not_reported', { taskId }, e));
-  const [card] = await db.select({ id: cards.id }).from(cards).where(and(eq(cards.taskId, taskId), isNull(cards.requestId))).limit(1);
-  if (card) {
-    await patchCard(db, redis, { userId, cardId: card.id, ops: [{ op: 'replace', path: '/status', value: 'failed' }, { op: 'replace', path: '/finishedAt', value: o.finishedAt.toISOString() }] }).catch((e) =>
-      console.error('[worker] 중단 카드 패치 실패', { taskId }, e),
-    );
-  }
   await postMessage(db, redis, { userId, role: 'pickle', kind: 'text', body: { text: taskFailedText(o.code), [SYSTEM_BODY_FLAG]: true }, clientId: `task-failed:${taskId}` }).catch((e) =>
     console.error('[worker] 중단 안내 실패', { taskId }, e),
   );
+  return true;
 }
 
 /** 쥔 job 이 내리고도 남을 만큼 `hold_until` 뒤에 주는 여유. */
@@ -173,10 +170,7 @@ export async function closeOrphanTakeovers(deps: { db: Db; redis: Redis; lock: U
         await closeTakeover(db, redis, { requestId: r.requestId, result: 'lost' });
         await deps.launcher.delete(r.taskId).catch((e) => console.error('[worker] 컴퓨터 지우기 실패', { taskId: r.taskId }, e));
         await forgetLive(redis, r.requestId);
-        const finishedAt = deps.now?.() ?? new Date();
-        if (!(await transitionTask(db, r.taskId, 'failed', { errorCode: TAKEOVER_LOST_ERROR, finishedAt }))) return;
-        closed.push(r.taskId);
-        await announceFailed(db, redis, { userId: r.userId, taskId: r.taskId, code: TAKEOVER_LOST_ERROR, finishedAt });
+        if (await closeFailed(db, redis, { userId: r.userId, taskId: r.taskId, code: TAKEOVER_LOST_ERROR, finishedAt: deps.now?.() ?? new Date() })) closed.push(r.taskId);
       });
     } catch (e) {
       if (!(e instanceof LockBusy)) console.error('[worker] 직접 조작 정리 실패', { taskId: r.taskId }, (e as Error).name);

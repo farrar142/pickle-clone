@@ -4,7 +4,7 @@ import { PAY_STOPPED_TEXT } from '@pickle/core/purchase/payGate.js';
 import { PageStalledError } from '@pickle/computer';
 import type { ModelMessage } from 'ai';
 import { declineToolSet, END_DECLINED, END_DECLINED_RESULT, logFailure, SYSTEM_BODY_FLAG, toolResultMessage, withoutInternalMarks } from '@pickle/agent';
-import { postMessage, pcEndedText, pcStopOf } from '@pickle/events';
+import { closeTaskTx, lockTaskCardTx, postMessage, publishEnvelope, pcEndedText, pcStopOf } from '@pickle/events';
 import { and, eq } from 'drizzle-orm';
 import { pendingActions } from '@pickle/db';
 import { saveResultFiles } from '@pickle/core/task/artifacts.js';
@@ -47,16 +47,15 @@ export async function finishStopped(d: Desk, s: State, report: boolean): Promise
   await postMessage(db, redis, { userId, role: 'pickle', kind: 'text', body: { text: d.heading + text, taskCardId: d.card.id, ...d.fromAutomation }, clientId: `task-final:${taskId}`, ...(await taskMarks(db, taskId)) });
   if (deps.store) await saveResultFiles({ db, redis, store: deps.store, userId, taskId, files: s.files.list() }).catch((e) => logFailure('task_files_not_kept', { taskId }, e));
   const finishedAt = d.now();
-  if (!(await transitionTask(db, taskId, 'succeeded', { finishedAt }))) return;
   const declinedText = declined ? ((await pcEndedText(db, taskId, true, actions.length > 0)) ?? CANCELLED_TEXT) : undefined;
-  await d.patch([
+  const closed = await d.close('succeeded', { finishedAt }, [
     ...(await d.finalTitle([])),
     ...(declined ? [{ op: 'add' as const, path: '/declined', value: true }] : []),
     ...(declinedText ? [{ op: 'add' as const, path: '/declinedText', value: declinedText }] : []),
     { op: 'replace', path: '/status', value: 'succeeded' },
     { op: 'replace', path: '/finishedAt', value: finishedAt.toISOString() },
   ]);
-  if (!declined) await d.notify(true, oneLine(text));
+  if (closed && !declined) await d.notify(true, oneLine(text));
 }
 
 /** 모델의 마지막 답으로 닫는다. */
@@ -111,9 +110,8 @@ export async function finish(d: Desk, s: State): Promise<void> {
   // 하지 않고 끝난 일의 제목은 마지막 부탁 그대로 둔다.
   const retitled = declined ? [] : await d.retitle(answer);
   // 상태는 `succeeded` 그대로고, 못 했거나 일부만 한 것은 `error_code` 로 「한 일」과 진행 내역이 가른다.
-  await transitionTask(db, taskId, 'succeeded', { finishedAt, ...(partial ? { errorCode: 'partial' } : unable ? { errorCode: 'unable' } : {}) });
   const declinedText = partial ? PARTIAL_TEXT : declined && !unable ? ((await pcEndedText(db, taskId, false)) ?? CANCELLED_TEXT) : undefined;
-  await d.patch([
+  const closed = await d.close('succeeded', { finishedAt, ...(partial ? { errorCode: 'partial' } : unable ? { errorCode: 'unable' } : {}) }, [
     ...(await d.finalTitle(retitled)),
     // 작업 상태는 `succeeded` 그대로다(옛 앱도 읽는다). 거절로 끝난 것은 카드 상태의 `declined` 로 가른다.
     ...(declined ? [{ op: 'add' as const, path: '/declined', value: true }] : []),
@@ -122,7 +120,7 @@ export async function finish(d: Desk, s: State): Promise<void> {
     { op: 'replace', path: '/status', value: 'succeeded' },
     { op: 'replace', path: '/finishedAt', value: finishedAt.toISOString() },
   ]);
-  await d.notify(true, oneLine(declined ? `${unable ? UNABLE_TEXT : declinedText} · ${answer}` : answer), declined);
+  if (closed) await d.notify(true, oneLine(declined ? `${unable ? UNABLE_TEXT : declinedText} · ${answer}` : answer), declined);
 }
 
 /** `browser_read` 가 한 번이라도 페이지를 읽었는가. 읽은 결과의 첫 줄은 `제목 — 주소` 다. */
@@ -142,23 +140,34 @@ export async function fail(d: Desk, s: State, e: unknown): Promise<void> {
   const finishedAt = d.now();
   // 새 컨테이너로도 첫 단계를 못 했으면 「하지 못했어요」로 닫는다. 아무것도 나가지 않았다.
   if (e instanceof StartStalledError) {
-    await transitionTask(db, taskId, 'running', { startedAt: finishedAt });
-    if (!(await transitionTask(db, taskId, 'succeeded', { errorCode: code, finishedAt }))) return;
-    await d.patch([
-      { op: 'add', path: '/declined', value: true },
-      { op: 'add', path: '/unable', value: true },
-      { op: 'replace', path: '/status', value: 'succeeded' },
-      { op: 'replace', path: '/finishedAt', value: finishedAt.toISOString() },
-    ]).catch((pe) => console.error('[worker] 실패 카드 패치 실패', { taskId }, pe));
+    const { closed, env } = await db.transaction(async (tx) => {
+      // 시작 시각을 남기려 `running` 을 거친다. 잠금은 카드 → 작업 순서다.
+      await lockTaskCardTx(tx, taskId);
+      await transitionTask(tx, taskId, 'running', { startedAt: finishedAt });
+      return closeTaskTx(tx, 'succeeded', {
+        userId,
+        taskId,
+        errorCode: code,
+        finishedAt,
+        ops: [
+          { op: 'add', path: '/declined', value: true },
+          { op: 'add', path: '/unable', value: true },
+          { op: 'replace', path: '/status', value: 'succeeded' },
+          { op: 'replace', path: '/finishedAt', value: finishedAt.toISOString() },
+        ],
+      });
+    });
+    if (!closed) return;
+    if (env) await publishEnvelope(redis, userId, env);
     await postMessage(db, redis, { userId, role: 'pickle', kind: 'text', body: { text: START_STALLED_TEXT, [SYSTEM_BODY_FLAG]: true, taskCardId: d.card.id }, clientId: `task-failed:${taskId}` }).catch((pe) => console.error('[worker] 실패 안내 실패', { taskId }, pe));
     await d.notify(true, `${UNABLE_TEXT} · ${START_STALLED_TEXT}`, true);
     return;
   }
-  if (await transitionTask(db, taskId, 'failed', { errorCode: code, finishedAt })) {
-    await d.patch([
-      { op: 'replace', path: '/status', value: 'failed' },
-      { op: 'replace', path: '/finishedAt', value: finishedAt.toISOString() },
-    ]).catch((pe) => console.error('[worker] 실패 카드 패치 실패', { taskId }, pe));
+  const closed = await d.close('failed', { errorCode: code, finishedAt }, [
+    { op: 'replace', path: '/status', value: 'failed' },
+    { op: 'replace', path: '/finishedAt', value: finishedAt.toISOString() },
+  ]);
+  if (closed) {
     // 이미 쓴 md 는 실패해도 보관함·파일 카드로 남긴다(보관이 실패해 닫힌 경우는 다시 하지 않는다).
     const kept = deps.store && code !== 'storage_failed' ? s.files.size : 0;
     // 피클이 이미 답으로 사정을 말했으면(결과 없음·파일 못 씀) 고정 문구는 겹쳐 붙이지 않는다. 카드의 「실패」로 충분하고,

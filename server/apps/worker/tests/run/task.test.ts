@@ -6,10 +6,11 @@ import { cards, messages, pickles, taskSteps, tasks, users } from '@pickle/db';
 import { postMessage, type Envelope, type TaskCardState } from '@pickle/events';
 import { doneWork } from '@pickle/core/chat/promptState.js';
 import { runTask } from '../../src/run/task.js';
+import { closeStaleTasks, STALE_TASK_MS } from '../../src/run/recovery.js';
 import { START_STALLED_TEXT } from '@pickle/core/base/texts.js';
 import { createTurnRunner } from '@pickle/core/chat/turn.js';
 import { startWorkers, type Workers } from '../../src/workers.js';
-import { deferred, FakeComputer, scriptedRouter, SEARCH, seedTask as seed, textReply, toolReply, truncatedToolReply, type Prompt } from '../computerHelpers.js';
+import { breakCardClose, deferred, FakeComputer, scriptedRouter, SEARCH, seedTask as seed, textReply, toolReply, truncatedToolReply, type Prompt } from '../computerHelpers.js';
 import { collectEvents, createEnv, newSettingUser, type Env } from '../helpers.js';
 
 let e: Env;
@@ -177,6 +178,20 @@ describe('작업 중 새 말', () => {
 });
 
 describe('실패·멈춤', () => {
+  it('끝낼 때 카드를 못 쓰면 작업도 끝나지 않고, 끊긴 작업 정리가 둘을 함께 닫는다', async () => {
+    const userId = await readyUser();
+    handler = () => textReply('찾았어요.');
+    const { taskId } = await seedTask(userId);
+    const restore = await breakCardClose(e, taskId);
+    await expect(run(taskId)).rejects.toThrow();
+    expect(await taskRow(taskId)).toMatchObject({ status: 'running', finishedAt: null });
+    expect((await cardState(taskId)).state).toMatchObject({ status: 'running' });
+    await restore();
+    expect(await closeStaleTasks({ db: e.t.db, redis: e.redis, now: () => new Date(Date.now() + STALE_TASK_MS + 5_000) })).toContain(taskId);
+    expect(await taskRow(taskId)).toMatchObject({ status: 'failed', errorCode: 'interrupted' });
+    expect((await cardState(taskId)).state).toMatchObject({ status: 'failed' });
+  });
+
   it('단계를 한 뒤 도구 실행이 멈추면(5분 → 시험에서는 당겨서) 다시 하지 않고 stalled 로 닫는다', async () => {
     const userId = await readyUser();
     const { taskId, cardId } = await seedTask(userId, [SEARCH, { ...SEARCH, id: 'c2' }]);

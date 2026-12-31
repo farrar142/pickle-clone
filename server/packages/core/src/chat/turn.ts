@@ -87,7 +87,7 @@ import {
 } from '@pickle/agent';
 import { isText, languageOf, localize, PERMISSION_CARD_REF, TAKEOVER_CARD_REF, TASK_CARD_REF, VAULT_CARD_REF, isPeerCardRef, PHONE_NIGHT_CARD_TEXT, PHONE_CARD_CLOSED_TEXT, PHONE_NUMBER_CHANGED_CARD_TEXT, PHONE_NUMBERS_CARD_REF, SCREEN_CARD_REF, MCP_ADD_CARD_REF, quotableText, saidText, type McpAddCardState, type ScreenCardState } from '@pickle/protocol';
 import type { VaultCardState } from '@pickle/vault';
-import { clearPending, createTaskCard, hasOpenPhoneCard, identityKey, markPending, patchCard, postMessage, publishStatus, quoteText, STATUS_TTL_SECONDS, waitNonePending, type PeerDeps, type PermissionCardState, type TaskCardState } from '@pickle/events';
+import { clearPending, createTaskCard, hasOpenPhoneCard, identityKey, markPending, closeTask, postMessage, publishStatus, quoteText, STATUS_TTL_SECONDS, waitNonePending, type PeerDeps, type PermissionCardState, type TaskCardState } from '@pickle/events';
 import type { ChatDeps } from './chat.js';
 import { attachmentSession, seesOf, withAttachments, withoutAttachmentFiles, type AttachmentDeps } from './attachmentContent.js';
 import { readNow } from '../base/marks.js';
@@ -110,7 +110,7 @@ import { alreadyWatching, AHEAD_TEXT, answerAhead, leftOutWatch } from '../autom
 import { loadChatTools, type ChatToolResult, type Features } from '../base/feature.js';
 import { runScreenTools, screenOptions, usesIphone } from './screen.js';
 import { asksList, unaskedList } from './scheduledList.js';
-import { ACTIVE_STATUSES, transitionTask } from '../task/taskState.js';
+import { ACTIVE_STATUSES } from '../task/taskState.js';
 import type { Handoff } from '../task/handoff.js';
 import { INPUT_WAITING_LABEL, vaultSecrets } from '../purchase/vaultInput.js';
 import { CHOICE_WAITING_LABEL } from '../task/permission.js';
@@ -1021,14 +1021,13 @@ export async function handOff(deps: ChatDeps, queue: NonNullable<TurnOptions['co
   if (o.leadIn && !/않았|안 했|못 했/.test(o.leadIn)) await postMessage(db, redis, { userId: o.userId, role: 'pickle', kind: 'text', body: { text: o.leadIn }, clientId: `lead:${o.messageId}`, ...o.marks });
   const [task] = await db.insert(tasks).values({ userId: o.userId, messageId: o.messageId, title, status: 'queued', handoff: o.handoff, fromCallId: o.fromCallId, pcTask: o.handoff.calls.some((c) => c.name === USE_PC), ...(o.marks ? markColumns(o.marks) : {}) }).returning({ id: tasks.id });
   const state: TaskCardState = { title, status: 'queued', currentLabel: null, startedAt: null, finishedAt: null, steps: [] };
-  const card = await createTaskCard(db, redis, { userId: o.userId, taskId: task!.id, state });
+  await createTaskCard(db, redis, { userId: o.userId, taskId: task!.id, state });
   try {
     await queue.enqueue(task!.id, o.userId);
   } catch (e) {
     console.error('[worker] 컴퓨터 큐에 넣지 못했다', { taskId: task!.id }, e);
     const finishedAt = new Date();
-    if (await transitionTask(db, task!.id, 'failed', { errorCode: 'queue_error', finishedAt })) {
-      await patchCard(db, redis, { userId: o.userId, cardId: card.cardId, ops: [{ op: 'replace', path: '/status', value: 'failed' }, { op: 'replace', path: '/finishedAt', value: finishedAt.toISOString() }] });
+    if (await closeTask(db, redis, 'failed', { userId: o.userId, taskId: task!.id, errorCode: 'queue_error', finishedAt, ops: [{ op: 'replace', path: '/status', value: 'failed' }, { op: 'replace', path: '/finishedAt', value: finishedAt.toISOString() }] })) {
       await postMessage(db, redis, { userId: o.userId, role: 'pickle', kind: 'text', body: { text: taskFailedText('queue_error'), [SYSTEM_BODY_FLAG]: true }, clientId: `task-failed:${task!.id}` });
     }
   }

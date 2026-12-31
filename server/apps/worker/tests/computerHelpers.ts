@@ -3,7 +3,7 @@ import { LauncherError, type Press, type ToolOutcome } from '@pickle/computer';
 import { elementLine, hasMoneyWord, nameOf } from '@pickle/core/purchase/payName.js';
 import { PICKS } from '@pickle/core/purchase/purchase.js';
 import { PAY_JUDGE_SYSTEM, type ModelRouter, type PayJudgeInput, type PayVerdict } from '@pickle/agent';
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { tasks, type Db } from '@pickle/db';
 import { storedSaver } from '../src/run/graph/saver.js';
 import { fromChannels } from '../src/run/loop/state.js';
@@ -167,6 +167,14 @@ export async function seedTask(e: Env, userId: string, calls: Array<{ id: string
   const state: TaskCardState = { title, status: 'queued', currentLabel: null, startedAt: null, finishedAt: null, steps: [] };
   const c = await createTaskCard(e.t.db, e.redis, { userId, taskId: t!.id, state });
   return { taskId: t!.id, cardId: c.cardId };
+}
+
+/** [taskId] 의 작업 카드를 끝 상태로 쓰는 것만 DB 가 거절하게 한다(전이 뒤 카드 앞에서 멈춘 것). 돌려주는 함수가 되돌린다. */
+export async function breakCardClose(e: Env, taskId: string): Promise<() => Promise<void>> {
+  const name = `break_card_${taskId.replaceAll('-', '')}`;
+  await e.t.db.execute(sql.raw(`create function ${name}() returns trigger language plpgsql as $$ begin raise exception 'card write broken'; end $$`));
+  await e.t.db.execute(sql.raw(`create trigger ${name} before update on cards for each row when (new.task_id = '${taskId}' and new.state->>'status' in ('succeeded', 'failed')) execute function ${name}()`));
+  return async () => void (await e.t.db.execute(sql.raw(`drop function ${name}() cascade`)));
 }
 
 /** 멈춘 작업에 남은 것: loop 는 `tasks.resume`, graph 는 체크포인트를 같은 꼴로 읽는다. */

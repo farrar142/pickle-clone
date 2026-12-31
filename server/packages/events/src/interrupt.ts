@@ -7,6 +7,7 @@ import type { Redis } from 'ioredis';
 import { cards, messages, permissionRequests, taskSteps, tasks, type Db, type DbExecutor } from '@pickle/db';
 import { publishEnvelope, type Envelope } from './bus.js';
 import { CANCELLED_TEXT, patchCardTx } from './cards.js';
+import { lockTaskCardTx } from './closeTask.js';
 import { postMessageTx } from './messages.js';
 import { announcePermissionAnswer, applyPermissionAnswerTx, declinesOption } from './permissionAnswer.js';
 import { pcEndedText, pcStopOf } from './pc.js';
@@ -122,7 +123,8 @@ async function deliverInterrupt(deps: InterruptDeps, o: InterruptInput): Promise
   // 카드가 그사이 뜨거나 닫히면 한 번 더 본다.
   for (let attempt = 0; attempt < 3; attempt += 1) {
     const noted = await db.transaction(async (tx) => {
-      // 작업 행만 잠근다: 그사이 카드가 뜨거나(running → awaiting_permission) 큐에서 시작하지 못한다.
+      // 카드 → 작업 순서로 잠근다(작업을 닫는 쪽과 같은 순서). 작업 행 잠금: 그사이 카드가 뜨거나(running → awaiting_permission) 큐에서 시작하지 못한다.
+      await lockTaskCardTx(tx, o.taskId);
       const [task] = await tx.select().from(tasks).where(and(eq(tasks.id, o.taskId), eq(tasks.userId, o.userId))).for('no key update').limit(1);
       if (!task || task.status === 'succeeded' || task.status === 'failed' || task.interrupt?.kind === 'sealed') return { done: false as const };
       // 취소를 요청한 작업은 말을 바꿔도 이어 가지 않는다.

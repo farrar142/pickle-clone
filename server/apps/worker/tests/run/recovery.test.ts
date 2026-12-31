@@ -5,7 +5,7 @@ import { cards, messages, permissionRequests, tasks } from '@pickle/db';
 import { createTaskCard } from '@pickle/events';
 import { transitionTask } from '@pickle/core/task/taskState.js';
 import { closeStaleTasks, recoverInterruptedTasks, STALE_TASK_MS, sweepOrphanComputers } from '../../src/run/recovery.js';
-import { seedTask } from '../computerHelpers.js';
+import { breakCardClose, seedTask } from '../computerHelpers.js';
 import { collectEvents, createEnv, newSettingUser, type Env } from '../helpers.js';
 
 let e: Env;
@@ -90,6 +90,22 @@ describe('worker 시작 때 정리', () => {
     const second = await recoverInterruptedTasks({ db: e.t.db, redis: e.redis, now: later, launcher: l });
     expect(second.interrupted).toEqual([]);
     expect((await e.t.db.select().from(messages).where(eq(messages.userId, userId))).filter((m) => m.role === 'pickle' && m.kind === 'text')).toHaveLength(1);
+  });
+
+  it('작업 전이와 카드 수정 사이에서 실패하면 둘 다 바뀌지 않고, 다음 정리가 다시 마무리한다', async () => {
+    const userId = await newSettingUser(e);
+    const t = await seedTask(e, userId);
+    await e.t.db.update(tasks).set({ status: 'running' }).where(eq(tasks.id, t.taskId));
+    const restore = await breakCardClose(e, t.taskId);
+
+    expect(await closeStaleTasks({ db: e.t.db, redis: e.redis, now: later })).toEqual([]);
+    expect((await e.t.db.select().from(tasks).where(eq(tasks.id, t.taskId)))[0]).toMatchObject({ status: 'running', errorCode: null });
+    expect((await e.t.db.select().from(cards).where(eq(cards.taskId, t.taskId)))[0]!.state).toMatchObject({ status: 'queued' });
+
+    await restore();
+    expect(await closeStaleTasks({ db: e.t.db, redis: e.redis, now: later })).toEqual([t.taskId]);
+    expect((await e.t.db.select().from(tasks).where(eq(tasks.id, t.taskId)))[0]).toMatchObject({ status: 'failed', errorCode: 'interrupted' });
+    expect((await e.t.db.select().from(cards).where(eq(cards.taskId, t.taskId)))[0]!.state).toMatchObject({ status: 'failed' });
   });
 
   it('launcher 가 안 닿아도 작업은 닫고, launcher 가 없는 배포도 된다', async () => {
