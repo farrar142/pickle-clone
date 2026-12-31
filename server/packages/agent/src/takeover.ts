@@ -40,9 +40,13 @@ const CHECK_HISTORY = '넘긴 동안 주문·결제·전송이 이미 됐을 수
 export const TAKEOVER_DONE_TEXT = `사용자가 「다 했어요」를 눌렀다. 같은 화면이 이어진다. 먼저 browser_read 로 풀렸는지와 사용자가 누른 것을 확인한다. ${CHECK_HISTORY}`;
 /** 컨테이너의 남은 수명이 짧아 같은 화면에서 이어 가지 않는 「다 했어요」. */
 export const TAKEOVER_DONE_CLOSING_TEXT = `사용자가 「다 했어요」를 눌렀다. 이 화면은 곧 닫혀 이어서 할 수 없다. ${NO_COMPUTER} ${CHECK_HISTORY} 사용자에게 내역을 확인하라고 알린다.`;
-export const TAKEOVER_DISMISSED_TEXT = `사용자가 「그만두기」를 눌렀다. 화면은 그대로다. 다른 방법으로 하거나 하지 못했다고 말한다. 이 작업에서는 화면을 다시 넘길 수 없다. ${CHECK_HISTORY}`;
+export const TAKEOVER_DISMISSED_TEXT = `사용자가 「그만두기」를 눌렀다. 화면은 그대로다. 다른 방법으로 하거나 하지 못했다고 말한다. ${CHECK_HISTORY}`;
 export const TAKEOVER_TIMEOUT_TEXT = `시간 안에 직접 하지 않았다. ${NO_COMPUTER}`;
 export const TAKEOVER_CHANGED_TEXT = `사용자가 화면을 조작하는 동안 말을 바꿨다. 조작은 끝났고 화면은 그대로다. 바꾼 말을 따른다. ${CHECK_HISTORY}`;
+/** 일하는 동안 사용자가 스스로 시작한 직접 조작의 결과. 도구 호출이 없어 사용자 말 자리에 싣는다. */
+export const USER_TAKEOVER_DONE_TEXT = `[알림] 사용자가 일하는 도중에 직접 화면을 조작하고 「다 했어요」를 눌렀다. 같은 화면이 이어진다. 먼저 browser_read 로 지금 화면과 사용자가 한 것을 확인하고 하던 일을 이어 간다. ${CHECK_HISTORY}`;
+export const USER_TAKEOVER_DISMISSED_TEXT = `[알림] 사용자가 직접 조작을 시작했다가 그만뒀다. 먼저 browser_read 로 지금 화면을 확인하고 하던 일을 이어 간다. ${CHECK_HISTORY}`;
+export const USER_TAKEOVER_SKIPPED_TEXT = '사용자가 직접 조작을 시작해 실행하지 않았다. 조작이 끝난 뒤 화면을 확인하고 다시 한다.';
 export const TAKEOVER_REFUSED_TEXT = '지금은 화면을 넘길 수 없다. 사용자에게 지금은 넘길 수 없다고 전하고 지금까지의 결과로 마무리한다.';
 export const TAKEOVER_ALONE_TEXT = '넘기는 중이라 하지 않았다.';
 /** 내 PC 에서 직접 하기(명세 08 §11)의 결과. */

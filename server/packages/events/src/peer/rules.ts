@@ -20,8 +20,6 @@ export const PEER_LIMITS = {
   newAccountMs: 7 * DAY,
   /** 주인의 답을 기다리는 시간. */
   ownerWaitMs: 72 * HOUR,
-  /** 연결을 기다리는 시간(용건을 연 때부터). */
-  heldMs: 7 * DAY,
   /** 말하는 쪽이 실패한 뒤 다시 하기까지, 그리고 포기하는 횟수. */
   retryMs: 5 * 60 * 1000,
   failures: 3,

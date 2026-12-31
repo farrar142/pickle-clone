@@ -1,5 +1,5 @@
 {
-  "id": "986a5c15-1cdc-449e-8a85-1f92912c4b4d",
+  "id": "cd3bae2e-8d9a-4036-8825-6e3a7e04c5db",
   "prevId": "c92c5d41-20b8-449a-8fbf-2cb0372baa51",
   "version": "7",
   "dialect": "postgresql",
@@ -4608,6 +4608,18 @@
           "type": "text",
           "primaryKey": false,
           "notNull": false
+        },
+        "closed_at": {
+          "name": "closed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "follows_errand_id": {
+          "name": "follows_errand_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {
@@ -4707,6 +4719,19 @@
             "id"
           ],
           "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "peer_errands_follows_errand_id_peer_errands_id_fk": {
+          "name": "peer_errands_follows_errand_id_peer_errands_id_fk",
+          "tableFrom": "peer_errands",
+          "tableTo": "peer_errands",
+          "columnsFrom": [
+            "follows_errand_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
           "onUpdate": "no action"
         }
       },
@@ -8937,13 +8962,6 @@
           "primaryKey": false,
           "notNull": true
         },
-        "kind": {
-          "name": "kind",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'full'"
-        },
         "seq": {
           "name": "seq",
           "type": "integer",
@@ -9022,10 +9040,6 @@
         "usage_tickets_reason_check": {
           "name": "usage_tickets_reason_check",
           "value": "\"usage_tickets\".\"reason\" IN ('onboarding', 'friends')"
-        },
-        "usage_tickets_kind_check": {
-          "name": "usage_tickets_kind_check",
-          "value": "\"usage_tickets\".\"kind\" IN ('full', 'half')"
         }
       },
       "isRLSEnabled": false

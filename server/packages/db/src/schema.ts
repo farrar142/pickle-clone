@@ -640,6 +640,10 @@ export const peerErrands = pgTable(
     responderDeletedAt: ts('responder_deleted_at'),
     /** 요청자가 「이번 일에만」 말해도 된다고 한 말. */
     allowQuote: text('allow_quote'),
+    /** 끝난 때. 이 칸이 생기기 전에 끝난 용건은 비어 있다. */
+    closedAt: ts('closed_at'),
+    /** 이어 부탁한 용건의 앞 용건(명세 21 §4). */
+    followsErrandId: uuid('follows_errand_id').references((): AnyPgColumn => peerErrands.id, { onDelete: 'set null' }),
   },
   (t) => [
     check('peer_errands_state_check', sql`${t.state} IN ('held', 'active', 'waiting_owner', 'closed')`),

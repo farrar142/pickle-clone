@@ -2,7 +2,7 @@
 import { eq } from 'drizzle-orm';
 import { stepLabel } from '@pickle/computer';
 import { cards, tasks, taskSteps } from '@pickle/db';
-import { END_DECLINED, END_DECLINED_RESULT, END_UNABLE_RESULT, isComputerToolName, isPcOnlyToolName, logFailure, OPEN_ATTACHMENT, parseVaultFillInput, REPORT_PROGRESS, REQUEST_TAKEOVER, saysUnable, toolResultMessage, TRUNCATED_CALL_TEXT, USE_PC, VAULT_FILL, type AgentCall } from '@pickle/agent';
+import { END_DECLINED, END_DECLINED_RESULT, END_UNABLE_RESULT, isComputerToolName, isPcOnlyToolName, logFailure, OPEN_ATTACHMENT, parseVaultFillInput, REPORT_PROGRESS, REQUEST_TAKEOVER, saysUnable, toolResultMessage, TRUNCATED_CALL_TEXT, USE_PC, USER_TAKEOVER_SKIPPED_TEXT, VAULT_FILL, type AgentCall } from '@pickle/agent';
 import { createPermissionCardTx, publishStatus, type PermissionCardState, type TaskCardState } from '@pickle/events';
 import { openCardView } from '@pickle/protocol';
 import { isScreenTool, maskScreenInput } from '@pickle/pc-protocol';
@@ -31,6 +31,7 @@ import type { Desk } from './desk.js';
 import { guard, payJudge } from './guard.js';
 import { checkStepLimit, type Step } from './route.js';
 import { snapshot, type State, type ToolResults } from './state.js';
+import { userAsked } from '../../task/userTakeover.js';
 import { cardPause, inputWait, toolCardPause } from './wait.js';
 
 /** 확인 카드 때문에 같은 응답에서 실행하지 않은 호출에 주는 글. */
@@ -73,6 +74,12 @@ export async function tools(d: Desk, s: State): Promise<Step> {
     if (confirm) {
       logToolFailed(d.taskId, call.name, 'after_confirm');
       results.push({ call, ok: false, text: AFTER_CONFIRM_TEXT });
+      continue;
+    }
+    // 사용자가 넘겨받겠다고 했다: 화면을 만지는 남은 호출은 하지 않는다.
+    if ((isComputerToolName(call.name) || call.name === VAULT_FILL) && !d.askRefused && (await userAsked(d))) {
+      logToolFailed(d.taskId, call.name, 'user_takeover');
+      results.push({ call, ok: false, text: USER_TAKEOVER_SKIPPED_TEXT });
       continue;
     }
     // 작업 단계가 아니다: 카드에 줄을 남기지 않는다.

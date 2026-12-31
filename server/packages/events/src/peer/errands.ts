@@ -96,7 +96,7 @@ async function voidOpen(tx: DbExecutor, errandId: string, status: 'void' | 'expi
 
 async function close(w: PeerWork, e: Errand, reason: ClosedReason): Promise<void> {
   await voidOpen(w.tx, e.id, reason === 'expired' ? 'expired' : 'void');
-  await update(w.tx, e.id, { state: 'closed', closedReason: reason, waitUntil: null, retryAt: null });
+  await update(w.tx, e.id, { state: 'closed', closedReason: reason, closedAt: w.now, waitUntil: null, retryAt: null });
   w.changed({ errandId: e.id, userIds: audience(e), kind: 'closed' });
 }
 
@@ -394,10 +394,8 @@ export async function onDisconnected(w: PeerWork, by: string, other: string, o: 
 /** 기다림이 끝난 용건을 닫는다(worker 의 1분 정리). */
 export async function expireDue(deps: PeerDeps): Promise<number> {
   const now = deps.now();
-  const due = or(
-    and(eq(peerErrands.state, 'waiting_owner'), lte(peerErrands.waitUntil, now)),
-    and(eq(peerErrands.state, 'held'), lte(peerErrands.createdAt, new Date(now.getTime() - PEER_LIMITS.heldMs))),
-  );
+  // 상대가 나를 추가하기를 기다리는 용건(`held`)은 끝내지 않는다(명세 21 §4).
+  const due = and(eq(peerErrands.state, 'waiting_owner'), lte(peerErrands.waitUntil, now));
   const rows = await deps.db.select({ id: peerErrands.id }).from(peerErrands).where(due);
   let closed = 0;
   for (const { id } of rows) {
