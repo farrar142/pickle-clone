@@ -275,6 +275,12 @@
 				CURRENT_PROJECT_VERSION = 1;
 				MARKETING_VERSION = 0.1.0;
 				PICKLE_BUNDLE_ID = app.pickleclone.ios;
+				PICKLE_WIDGET_SHARE = appgroup;
+				PICKLE_APP_GROUP = "$(PICKLE_APP_GROUP_$(PICKLE_WIDGET_SHARE))";
+				PICKLE_APP_GROUP_appgroup = "group.$(PICKLE_BUNDLE_ID)$(PICKLE_BUNDLE_SUFFIX)";
+				PICKLE_KEYCHAIN_GROUP = "$(PICKLE_KEYCHAIN_GROUP_$(PICKLE_WIDGET_SHARE))";
+				PICKLE_KEYCHAIN_GROUP_keychain = "$(AppIdentifierPrefix)$(PICKLE_BUNDLE_ID)$(PICKLE_BUNDLE_SUFFIX).shared";
+				PICKLE_WIDGET_ENTITLEMENTS = iosApp/AppGroup.entitlements;
 				ONLY_ACTIVE_ARCH = YES;
 				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
 			};
@@ -291,6 +297,12 @@
 				CURRENT_PROJECT_VERSION = 1;
 				MARKETING_VERSION = 0.1.0;
 				PICKLE_BUNDLE_ID = app.pickleclone.ios;
+				PICKLE_WIDGET_SHARE = appgroup;
+				PICKLE_APP_GROUP = "$(PICKLE_APP_GROUP_$(PICKLE_WIDGET_SHARE))";
+				PICKLE_APP_GROUP_appgroup = "group.$(PICKLE_BUNDLE_ID)$(PICKLE_BUNDLE_SUFFIX)";
+				PICKLE_KEYCHAIN_GROUP = "$(PICKLE_KEYCHAIN_GROUP_$(PICKLE_WIDGET_SHARE))";
+				PICKLE_KEYCHAIN_GROUP_keychain = "$(AppIdentifierPrefix)$(PICKLE_BUNDLE_ID)$(PICKLE_BUNDLE_SUFFIX).shared";
+				PICKLE_WIDGET_ENTITLEMENTS = iosApp/AppGroup.entitlements;
 			};
 			name = Release;
 		};
@@ -300,7 +312,6 @@
 				FRAMEWORK_SEARCH_PATHS = "$(SRCROOT)/../android/ui/build/xcode-frameworks/$(CONFIGURATION)/$(SDK_NAME)";
 				CODE_SIGN_ENTITLEMENTS = "$(PICKLE_ENTITLEMENTS)";
 				PICKLE_ENTITLEMENTS = iosApp/AppGroup.entitlements;
-				PICKLE_APP_GROUP = "group.$(PRODUCT_BUNDLE_IDENTIFIER)";
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				INFOPLIST_FILE = iosApp/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
@@ -330,7 +341,6 @@
 				PICKLE_SERVER_URL = "https://pickle.example.com";
 				OTHER_LDFLAGS = "$(inherited) -framework PickleShared -licucore";
 				CODE_SIGN_ENTITLEMENTS = "$(PICKLE_ENTITLEMENTS)";
-				PICKLE_APP_GROUP = "group.$(PRODUCT_BUNDLE_IDENTIFIER)";
 				PICKLE_ENTITLEMENTS = iosApp/AppGroup.entitlements;
 				PRODUCT_BUNDLE_IDENTIFIER = "$(PICKLE_BUNDLE_ID)";
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -342,7 +352,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				APPLICATION_EXTENSION_API_ONLY = YES;
-				CODE_SIGN_ENTITLEMENTS = iosApp/AppGroup.entitlements;
+				CODE_SIGN_ENTITLEMENTS = "$(PICKLE_WIDGET_ENTITLEMENTS)";
 				INFOPLIST_FILE = PickleWidget/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks";
 				PRODUCT_BUNDLE_IDENTIFIER = "$(PICKLE_BUNDLE_ID)$(PICKLE_BUNDLE_SUFFIX).widget";
@@ -357,7 +367,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				APPLICATION_EXTENSION_API_ONLY = YES;
-				CODE_SIGN_ENTITLEMENTS = iosApp/AppGroup.entitlements;
+				CODE_SIGN_ENTITLEMENTS = "$(PICKLE_WIDGET_ENTITLEMENTS)";
 				INFOPLIST_FILE = PickleWidget/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks";
 				PRODUCT_BUNDLE_IDENTIFIER = "$(PICKLE_BUNDLE_ID).widget";

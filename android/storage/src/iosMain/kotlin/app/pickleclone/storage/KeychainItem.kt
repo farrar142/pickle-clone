@@ -18,9 +18,9 @@ interface KeychainItem {
 
 /**
  * 첫 잠금 해제 뒤에 읽을 수 있고(백그라운드에서도 읽는다), 이 기기에만 둔다. iCloud Keychain 으로 동기화하지 않고
- * 백업·기기 이전으로 다른 기기에 옮겨지지 않는다.
+ * 백업·기기 이전으로 다른 기기에 옮겨지지 않는다. [accessGroup] 은 확장과 함께 보는 항목에만 넣고, 없으면 앱의 기본 그룹이다.
  */
-class GenericPassword(private val service: String, private val account: String) : KeychainItem {
+class GenericPassword(private val service: String, private val account: String, private val accessGroup: String? = null) : KeychainItem {
     override fun read(): ByteArray? = memScoped {
         val result = alloc<CFTypeRefVar>()
         val status = withQuery(kSecReturnData to kCFBooleanTrue, kSecMatchLimit to kSecMatchLimitOne) {
@@ -54,17 +54,20 @@ class GenericPassword(private val service: String, private val account: String) 
     private fun <R> withQuery(vararg extra: Pair<CFStringRef?, CFTypeRef?>, block: (CFDictionaryRef?) -> R): R {
         val serviceRef = CFBridgingRetain(service)
         val accountRef = CFBridgingRetain(account)
+        val groupRef = accessGroup?.let { CFBridgingRetain(it) }
         val query = CFDictionaryCreateMutable(null, 0, kCFTypeDictionaryKeyCallBacks.ptr, kCFTypeDictionaryValueCallBacks.ptr)
         try {
             CFDictionaryAddValue(query, kSecClass, kSecClassGenericPassword)
             CFDictionaryAddValue(query, kSecAttrService, serviceRef)
             CFDictionaryAddValue(query, kSecAttrAccount, accountRef)
+            groupRef?.let { CFDictionaryAddValue(query, kSecAttrAccessGroup, it) }
             extra.forEach { (key, value) -> CFDictionaryAddValue(query, key, value) }
             return block(query)
         } finally {
             CFRelease(query)
             CFRelease(serviceRef)
             CFRelease(accountRef)
+            groupRef?.let { CFRelease(it) }
         }
     }
 }

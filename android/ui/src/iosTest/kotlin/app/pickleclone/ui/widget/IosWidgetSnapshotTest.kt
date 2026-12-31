@@ -1,6 +1,7 @@
 package app.pickleclone.ui.widget
 
 import app.pickleclone.protocol.PickleLook
+import app.pickleclone.storage.KeychainItem
 import platform.Foundation.NSFileManager
 import platform.Foundation.NSString
 import platform.Foundation.NSTemporaryDirectory
@@ -17,7 +18,7 @@ import kotlin.test.assertTrue
 class IosWidgetSnapshotTest {
     private val folder = NSTemporaryDirectory() + NSUUID().UUIDString
     private var reloads = 0
-    private val snapshot = IosWidgetSnapshot(folder, { reloads++ })
+    private val snapshot = IosWidgetSnapshot(FolderWidgetStore(folder), { reloads++ })
 
     private fun exists(name: String) = NSFileManager.defaultManager.fileExistsAtPath("$folder/$name")
 
@@ -55,5 +56,22 @@ class IosWidgetSnapshotTest {
         none.write("콩이", null, null)
         none.clear()
         assertEquals(0, reloads)
+    }
+
+    @Test
+    fun 키체인_항목_하나에_담고_지우면_남는_것이_없다() {
+        var saved: ByteArray? = null
+        val item = object : KeychainItem {
+            override fun read() = saved
+            override fun write(value: ByteArray) { saved = value }
+            override fun delete() { saved = null }
+        }
+        val shared = IosWidgetSnapshot(KeychainWidgetStore(item, "설치1"), { reloads++ })
+
+        shared.write("콩이", PickleLook("plain", "blue"), byteArrayOf(1, 2, 3))
+        assertEquals("""{"name":"콩이","plain":"blue","look":"AQID","install":"설치1"}""", saved?.decodeToString())
+        shared.clear()
+        assertEquals(null, saved)
+        assertEquals(2, reloads)
     }
 }

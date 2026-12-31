@@ -3,11 +3,14 @@
 package app.pickleclone.ui.widget
 
 import app.pickleclone.protocol.PickleLook
+import app.pickleclone.storage.KeychainItem
 import kotlinx.cinterop.BetaInteropApi
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.addressOf
 import kotlinx.cinterop.convert
 import kotlinx.cinterop.usePinned
+import kotlin.io.encoding.Base64
+import kotlin.io.encoding.ExperimentalEncodingApi
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import platform.Foundation.NSData
@@ -20,30 +23,25 @@ fun interface WidgetReloader {
     fun reload()
 }
 
-/**
- * App Group 폴더에 두는 사본. 확장(`iosApp/PickleWidget`)이 `widget.json` 과 `look.png` 를 읽는다.
- * [directory] 가 null 이면(App Group 을 열지 못한 빌드) 아무것도 쓰지 않는다. [reload] 는 위젯을 다시 그리게 한다(Swift 의 WidgetKit).
- */
-class IosWidgetSnapshot(private val directory: String?, private val reload: WidgetReloader) : WidgetSnapshot {
-    override fun write(name: String, look: PickleLook?, png: ByteArray?) {
-        val folder = directory ?: return
-        NSFileManager.defaultManager.createDirectoryAtPath(folder, withIntermediateDirectories = true, attributes = null, error = null)
-        val image = "$folder/$IMAGE"
+/** 확장(`iosApp/PickleWidget`)에 사본을 넘기는 길. 쓰고 비우지 못해도 던지지 않는다. */
+interface WidgetStore {
+    fun save(values: Map<String, String>, png: ByteArray?)
+
+    fun clear()
+}
+
+/** App Group 폴더의 `widget.json` 과 `look.png`. */
+class FolderWidgetStore(private val directory: String) : WidgetStore {
+    override fun save(values: Map<String, String>, png: ByteArray?) {
+        NSFileManager.defaultManager.createDirectoryAtPath(directory, withIntermediateDirectories = true, attributes = null, error = null)
+        val image = "$directory/$IMAGE"
         if (png == null) remove(image) else png.toData().writeToFile(image, atomically = true)
-        // 옅은 배경은 단색 모습만 쓴다.
-        val fields = buildMap {
-            put("name", JsonPrimitive(name))
-            look?.takeIf { it.kind == "plain" }?.let { put("plain", JsonPrimitive(it.color)) }
-        }
-        JsonObject(fields).toString().encodeToByteArray().toData().writeToFile("$folder/$VALUES", atomically = true)
-        reload.reload()
+        encode(values).toData().writeToFile("$directory/$VALUES", atomically = true)
     }
 
     override fun clear() {
-        val folder = directory ?: return
-        remove("$folder/$VALUES")
-        remove("$folder/$IMAGE")
-        reload.reload()
+        remove("$directory/$VALUES")
+        remove("$directory/$IMAGE")
     }
 
     private fun remove(path: String) {
@@ -56,6 +54,45 @@ class IosWidgetSnapshot(private val directory: String?, private val reload: Widg
     private companion object {
         const val VALUES = "widget.json"
         const val IMAGE = "look.png"
+    }
+}
+
+/**
+ * 키체인 공유 그룹의 항목 하나. 그림은 `look` 에 base64 로 담는다.
+ * 키체인은 앱을 지워도 남으므로 [install](앱 번들이 든 폴더 이름)을 함께 적고, 확장은 자기 것과 다르면 쓰지 않는다.
+ */
+class KeychainWidgetStore(private val item: KeychainItem, private val install: String) : WidgetStore {
+    @OptIn(ExperimentalEncodingApi::class)
+    override fun save(values: Map<String, String>, png: ByteArray?) {
+        val look = png?.let { mapOf("look" to Base64.encode(it)) }.orEmpty()
+        runCatching { item.write(encode(values + look + ("install" to install))) }
+    }
+
+    override fun clear() {
+        runCatching { item.delete() }
+    }
+}
+
+private fun encode(values: Map<String, String>): ByteArray =
+    JsonObject(values.mapValues { JsonPrimitive(it.value) }).toString().encodeToByteArray()
+
+/** [store] 가 null 이면(App Group 을 열지 못한 빌드) 아무것도 쓰지 않는다. [reload] 는 위젯을 다시 그리게 한다(Swift 의 WidgetKit). */
+class IosWidgetSnapshot(private val store: WidgetStore?, private val reload: WidgetReloader) : WidgetSnapshot {
+    override fun write(name: String, look: PickleLook?, png: ByteArray?) {
+        val store = store ?: return
+        // 옅은 배경은 단색 모습만 쓴다.
+        val values = buildMap {
+            put("name", name)
+            look?.takeIf { it.kind == "plain" }?.let { put("plain", it.color) }
+        }
+        store.save(values, png)
+        reload.reload()
+    }
+
+    override fun clear() {
+        val store = store ?: return
+        store.clear()
+        reload.reload()
     }
 }
 

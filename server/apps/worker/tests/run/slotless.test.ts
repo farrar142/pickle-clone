@@ -40,7 +40,8 @@ afterAll(async () => {
 });
 
 const row = async (taskId: string) => (await e.t.db.select().from(tasks).where(eq(tasks.id, taskId)))[0]!;
-const labelOf = async (taskId: string) => ((await e.t.db.select().from(cards).where(and(eq(cards.taskId, taskId), isNull(cards.requestId))))[0]!.state as { currentLabel: string | null }).currentLabel;
+const stateOf = async (taskId: string) => (await e.t.db.select().from(cards).where(and(eq(cards.taskId, taskId), isNull(cards.requestId))))[0]!.state as { status: string; currentLabel: string | null };
+const labelOf = async (taskId: string) => (await stateOf(taskId)).currentLabel;
 const madeBy = (userId: string) => e.t.db.select().from(artifacts).where(eq(artifacts.userId, userId));
 
 /** 칸이 하나뿐인 worker 와, 그 칸을 쥐고 놓지 않는 작업. 기다림은 컴퓨터·job·카드 사건으로 한다. */
@@ -84,7 +85,8 @@ async function full(name: string, options: Partial<WorkersOptions> = {}) {
     await enqueue(t.taskId, user);
     return { ...t, userId: user };
   };
-  const status = (taskId: string, is: string) => until(async () => (await row(taskId)).status === is);
+  // 작업 행이 먼저 끝나고 카드는 그 뒤에 쓰인다. 끝은 카드까지 본다.
+  const status = (taskId: string, is: string) => until(async () => (await row(taskId)).status === is && (is !== 'succeeded' || (await stateOf(taskId)).status === is));
   const waitsForSlot = (taskId: string) => until(async () => (await labelOf(taskId)) === SLOT_QUEUED_LABEL && (await row(taskId)).status === 'queued');
   const release = async () => {
     gate.resolve();

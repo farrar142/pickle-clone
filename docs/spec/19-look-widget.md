@@ -169,8 +169,9 @@ flowchart LR
 | App Group 컨테이너 | **고른다.** 원본과 같은 동작(이름·모습 따라감) |
 | App Group 없이: 고정 그림과 버튼만 | 이름·모습이 안 보인다. App Group 이 없을 때의 동작으로만 쓴다 |
 | App Group 없이: 위젯 설정에서 모습 고르기 | 서버·앱과 값이 어긋난다. 안 쓴다 |
-| Keychain 공유 | 권한 파일이 똑같이 필요하고 파일을 두기에 맞지 않는다. 안 쓴다 |
+| Keychain 공유 | App Group 을 등록할 수 없는 기기 시험 구성에서만 쓴다. 프로파일의 `<팀>.*` 로 서명되어 등록이 필요 없다. 항목 하나에 이름·모습·그림과 설치 표시를 담는다 |
 
+- 넘기는 길은 빌드 설정 `PICKLE_WIDGET_SHARE`(`appgroup`·`keychain`)가 고르고 앱과 확장이 같은 값을 본다. 로그아웃·계정 삭제·계정 바뀜의 비우기는 두 길이 같다. Keychain 항목은 `AfterFirstUnlockThisDeviceOnly` 이고, 앱을 지워도 남으므로 확장은 설치 표시가 자기 설치와 같을 때만 쓴다.
 - App Group id 는 `group.$(앱 PRODUCT_BUNDLE_IDENTIFIER)` 꼴이다. 권한 파일에 `com.apple.security.application-groups` 를 둔다: 앱 Debug·Release(`AssociatedDomains.entitlements` 에도), 확장.
 - 컨테이너를 못 열면 앱은 쓰기를 건너뛰고 위젯은 기본 그림과 「피클」을 보인다. 버튼은 동작한다.
 
@@ -178,7 +179,7 @@ flowchart LR
 |---|---|---|
 | CI 시뮬레이터(`pr-check` `ios`) | 팀 없음 | 같은 `xcodebuild` 가 확장까지 빌드한다. 단계를 더하지 않는다 |
 | `Production.xcconfig`(유료 팀) | 자동 서명 | `docs/own-app.md` 에 App ID 둘과 App Group 을 적는다 |
-| `DeviceTest.xcconfig`(무료 계정 가능) | 자동 서명 | 무료 계정도 App Group 을 지원한다(Apple 의 지원 기능 표). 티켓 3 이 실기기 서명을 확인하고, 안 되면 그때 정한다 |
+| `DeviceTest.xcconfig`(무료 계정 가능) | 자동 서명 | 키체인 공유. App ID `.widget` 하나가 든다 |
 
 - `docs/development.md` 와 `DeviceTest.xcconfig` 주석에 무료 계정의 App ID 개수 제한(확장도 하나)을 적는다.
 

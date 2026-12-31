@@ -1,4 +1,5 @@
 import AppIntents
+import Security
 import SwiftUI
 import UIKit
 import WidgetKit
@@ -21,7 +22,7 @@ struct PickleHomeWidget: Widget {
     }
 }
 
-/** 앱이 App Group 에 쓴 사본. 없거나 열지 못하면 「피클」과 기본 그림이다. */
+/** 앱이 쓴 사본. 없거나 읽지 못하면 「피클」과 기본 그림이다. */
 struct PickleEntry: TimelineEntry {
     var date = Date()
     var name = String(localized: "widget.pickle")
@@ -29,17 +30,52 @@ struct PickleEntry: TimelineEntry {
     var image: UIImage?
 
     static func read() -> PickleEntry {
+        if let group = setting("PickleKeychainGroup") { return fromKeychain(group) }
         var entry = PickleEntry()
-        guard let group = Bundle.main.object(forInfoDictionaryKey: "PickleAppGroup") as? String,
+        guard let group = setting("PickleAppGroup"),
               let folder = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group)?.appendingPathComponent("widget")
         else { return entry }
         if let data = try? Data(contentsOf: folder.appendingPathComponent("widget.json")),
            let values = try? JSONDecoder().decode([String: String].self, from: data) {
-            if let name = values["name"], !name.isEmpty { entry.name = name }
-            entry.plain = values["plain"]
+            entry.apply(values)
         }
         entry.image = UIImage(contentsOfFile: folder.appendingPathComponent("look.png").path)
         return entry
+    }
+
+    private static func fromKeychain(_ group: String) -> PickleEntry {
+        var entry = PickleEntry()
+        let query: [CFString: Any] = [
+            kSecClass: kSecClassGenericPassword,
+            kSecAttrService: "app.pickleclone.widget",
+            kSecAttrAccount: "snapshot",
+            kSecAttrAccessGroup: group,
+            kSecReturnData: true,
+            kSecMatchLimit: kSecMatchLimitOne,
+        ]
+        var result: CFTypeRef?
+        guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess, let data = result as? Data,
+              let values = try? JSONDecoder().decode([String: String].self, from: data),
+              values["install"] == installStamp
+        else { return entry }
+        entry.apply(values)
+        entry.image = values["look"].flatMap { Data(base64Encoded: $0) }.flatMap(UIImage.init(data:))
+        return entry
+    }
+
+    /** 앱 번들이 든 폴더 이름. 지웠다 다시 깔면 바뀌어, 키체인에 남은 전 설치의 사본을 쓰지 않는다. */
+    private static var installStamp: String {
+        // <폴더>/iosApp.app/PlugIns/PickleWidget.appex
+        Bundle.main.bundleURL.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().lastPathComponent
+    }
+
+    private static func setting(_ key: String) -> String? {
+        (Bundle.main.object(forInfoDictionaryKey: key) as? String).flatMap { $0.isEmpty ? nil : $0 }
+    }
+
+    private mutating func apply(_ values: [String: String]) {
+        if let value = values["name"], !value.isEmpty { name = value }
+        plain = values["plain"]
     }
 }
 

@@ -18,6 +18,7 @@ struct iOSApp: App {
             newCallEngine: { LiveKitCallEngine() },
             allowRemoteHttp: isDeviceTest,
             widgetGroup: setting("PickleAppGroup"),
+            widgetKeychainGroup: setting("PickleKeychainGroup"),
             widgetReloader: TimelineReloader()
         )
         self.pickle = pickle

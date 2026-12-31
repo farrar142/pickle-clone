@@ -26,6 +26,7 @@ import app.pickleclone.protocol.SessionManager
 import app.pickleclone.protocol.StoreChatCache
 import app.pickleclone.protocol.WebSocketChatTransport
 import app.pickleclone.storage.AppStorage
+import app.pickleclone.storage.GenericPassword
 import app.pickleclone.storage.IosOutboxStore
 import app.pickleclone.storage.IosPcStore
 import app.pickleclone.storage.IosSessionStore
@@ -49,10 +50,13 @@ import app.pickleclone.ui.peer.IosQrScanner
 import app.pickleclone.ui.peer.PhonebookUi
 import app.pickleclone.ui.proactive.IosPhoneCalendar
 import app.pickleclone.ui.useLanguage
+import app.pickleclone.ui.widget.FolderWidgetStore
 import app.pickleclone.ui.widget.IosWidgetPin
 import app.pickleclone.ui.widget.IosWidgetSnapshot
+import app.pickleclone.ui.widget.KeychainWidgetStore
 import app.pickleclone.ui.widget.WidgetOpen
 import app.pickleclone.ui.widget.WidgetReloader
+import app.pickleclone.ui.widget.WidgetStore
 import app.pickleclone.vault.IosMasterKeyStore
 import app.pickleclone.vault.IosPendingKeyStore
 import app.pickleclone.vault.Vault
@@ -67,6 +71,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.launch
+import platform.Foundation.NSBundle
 import platform.Foundation.NSFileManager
 import platform.Foundation.NSLocale
 import platform.Foundation.NSNotificationCenter
@@ -87,7 +92,8 @@ private val NOT_YET = setOf(NotYet.Notifications, NotYet.Takeover)
  *
  * [phoneKey] 는 Secure Enclave 가 없는 개발 빌드의 대체 키다. 없으면 Secure Enclave 를 쓴다.
  * [newCallEngine] 은 Swift 의 LiveKit 구현이다. 통화마다 새로 만든다.
- * [widgetGroup] 은 위젯 확장과 함께 쓰는 App Group id(위젯을 뺀 빌드는 빈 값), [widgetReloader] 는 Swift 의 WidgetKit 새로 그리기다.
+ * 위젯 확장에 넘기는 길은 빌드 구성이 고른다: [widgetGroup](App Group id) 또는 [widgetKeychainGroup](키체인 공유 그룹) 하나만 값이 있다.
+ * 위젯을 뺀 빌드는 둘 다 빈 값이다. [widgetReloader] 는 Swift 의 WidgetKit 새로 그리기다.
  */
 class IosApp(
     serverUrl: String,
@@ -99,6 +105,7 @@ class IosApp(
     newCallEngine: () -> CallEngine,
     allowRemoteHttp: Boolean,
     widgetGroup: String,
+    widgetKeychainGroup: String,
     widgetReloader: WidgetReloader,
 ) {
     init {
@@ -130,6 +137,8 @@ class IosApp(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val browser = LoginBrowser(baseUrl, ::keyWindow, appScheme.ifEmpty { null })
 
+    private val hasWidget = widgetGroup.isNotEmpty() || widgetKeychainGroup.isNotEmpty()
+
     private val controller = AppController(
         api = api,
         sessions = sessions,
@@ -138,13 +147,8 @@ class IosApp(
         serverBaseUrl = baseUrl,
         scope = scope,
         phoneCalendar = IosPhoneCalendar(),
-        widget = widgetGroup.takeIf { it.isNotEmpty() }?.let { group ->
-            IosWidgetSnapshot(
-                NSFileManager.defaultManager.containerURLForSecurityApplicationGroupIdentifier(group)?.path?.let { "$it/widget" },
-                widgetReloader,
-            )
-        },
-        widgetPin = IosWidgetPin.takeIf { widgetGroup.isNotEmpty() },
+        widget = if (hasWidget) IosWidgetSnapshot(widgetStore(widgetGroup, widgetKeychainGroup), widgetReloader) else null,
+        widgetPin = IosWidgetPin.takeIf { hasWidget },
         chat = ChatEngine(
             api,
             sessions,
@@ -259,6 +263,15 @@ class IosApp(
                 // 창을 열지 못했다. 로그인 화면이 그대로라 다시 누를 수 있다.
             }
         }
+    }
+
+    private fun widgetStore(appGroup: String, keychainGroup: String): WidgetStore? {
+        if (keychainGroup.isNotEmpty()) {
+            // 확장의 `installStamp` 와 같은 값이다.
+            val install = NSBundle.mainBundle.bundlePath.split('/').dropLast(1).last()
+            return KeychainWidgetStore(GenericPassword("app.pickleclone.widget", "snapshot", keychainGroup), install)
+        }
+        return NSFileManager.defaultManager.containerURLForSecurityApplicationGroupIdentifier(appGroup)?.path?.let { FolderWidgetStore("$it/widget") }
     }
 
     private fun keyWindow(): UIWindow = UIApplication.sharedApplication.connectedScenes
