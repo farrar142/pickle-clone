@@ -470,6 +470,13 @@
       "when": 1798729497427,
       "tag": "0066_mail_change",
       "breakpoints": true
+    },
+    {
+      "idx": 67,
+      "version": "7",
+      "when": 1798729804798,
+      "tag": "0067_usage_ticket_kind",
+      "breakpoints": true
     }
   ]
 }

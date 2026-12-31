@@ -90,7 +90,7 @@ import {
 } from '@pickle/agent';
 import { isText, languageOf, localize, PERMISSION_CARD_REF, TAKEOVER_CARD_REF, TASK_CARD_REF, VAULT_CARD_REF, isPeerCardRef, PHONE_NIGHT_CARD_TEXT, PHONE_CARD_CLOSED_TEXT, PHONE_NUMBER_CHANGED_CARD_TEXT, PHONE_NUMBERS_CARD_REF, SCREEN_CARD_REF, MCP_ADD_CARD_REF, quotableText, saidText, type McpAddCardState, type ScreenCardState, UNANSWERED_MARK, usageExhaustedText } from '@pickle/protocol';
 import type { VaultCardState } from '@pickle/vault';
-import { clearPending, createTaskCard, hasOpenPhoneCard, identityKey, markPending, closeTask, postMessage, publishStatus, quoteText, readUsage, STATUS_TTL_SECONDS, usagePromptLine, usageStanding, waitNonePending, type PeerDeps, type PermissionCardState, type TaskCardState } from '@pickle/events';
+import { clearPending, createTaskCard, hasOpenPhoneCard, identityKey, markPending, closeTask, postMessage, ensureUsage, publishStatus, quoteText, readUsage, STATUS_TTL_SECONDS, usagePromptLine, usageStanding, waitNonePending, type PeerDeps, type PermissionCardState, type TaskCardState } from '@pickle/events';
 import type { ChatDeps } from './chat.js';
 import { attachmentSession, seesOf, withAttachments, withoutAttachmentFiles, type AttachmentDeps } from './attachmentContent.js';
 import { readNow } from '../base/marks.js';
@@ -295,7 +295,7 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
       if (latest && latest.id !== messageId && !(await cameDuringTurn(db, m))) return;
     }
     const now = opts.now?.() ?? new Date();
-    if (!/^(choice|perm|call):/.test(m.clientId ?? '') && (await usageStanding(db, userId, now)) !== 'ok') return refuseExhausted(deps, m, now);
+    if (!/^(choice|perm|call):/.test(m.clientId ?? '') && !(await ensureUsage(db, redis, userId, now))) return refuseExhausted(deps, m, now);
 
     const picked = pickRouter(shared, userId);
     const { provider } = picked;
