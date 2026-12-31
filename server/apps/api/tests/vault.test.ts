@@ -3,7 +3,7 @@ import { eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { cards, permissionRequests, tasks, vaultCardSites, vaultItems, vaultKeys, vaultOneTime } from '@pickle/db';
 import { applyPermissionAnswerTx, createTaskCard, createVaultCardTx } from '@pickle/events';
-import { cardSiteBindBytes, itemBindBytes, keyProofBytes, type VaultForm, type VaultRequestData } from '@pickle/vault';
+import { cardSiteBindBytes, itemBindBytes, itemSiteBindBytes, keyProofBytes, type VaultForm, type VaultRequestData } from '@pickle/vault';
 import { deviceKeys, fakeRecord, FakeLoginStateStore, FakeSecretVault, FakeUseLogReader, signed, type DeviceKeys } from '@pickle/vault/testing';
 import { bearer, createHarness, newSession, type Harness, type Session } from './helpers.js';
 import { TestWs } from './wsClient.js';
@@ -319,6 +319,33 @@ async function confirming(owner: Owner, card: { itemId: string; recordId: string
 }
 
 describe('카드·비밀 정보 항목', () => {
+  it('다른 사이트에 넣는 확인은 로그인의 서명으로만 남는다. 카드 확인의 서명은 받지 않는다', async () => {
+    const owner = await userWithKey();
+    // 항목의 종류는 서명에 영향이 없다: 확인은 기록 id 와 호스트에 묶인다.
+    const item = await savedCard(owner);
+    const hosts = ['www.amazon.de'];
+    const w = await waiting(owner.s.user.id, 'item_site', hosts[0]!, { itemId: item.itemId, recordId: item.recordId, chain: hosts, savedSite: 'amazon.com' });
+    expect((await complete(owner.s, w.requestId, { bind: cardSiteBind(owner, item.recordId, hosts) })).json().error.code).toBe('bad_bind');
+    const bind = sign(owner.d, itemSiteBindBytes({ userId: owner.s.user.id, recordId: item.recordId, chain: hosts }));
+    expect((await complete(owner.s, w.requestId, { bind })).json()).toEqual({ saved: true, request: 'answered' });
+    expect(await sitesOf(item.itemId)).toMatchObject([{ chain: hosts, bind }]);
+  });
+
+  it('카드 우편번호는 선택 칸이다: 없으면 싣지 않고, 틀린 꼴은 거절한다', async () => {
+    const owner = await userWithKey();
+    const body = cardBody(owner);
+    const card = { ...body.card, zip: '100-0001' };
+    const { id } = (await call(owner.s, 'POST', '/v1/vault/items', { ...body, card })).json() as { id: string };
+    const listed = async () => (await call(owner.s, 'GET', '/v1/vault')).json().items[0].card;
+    expect(await listed()).toEqual(card);
+    for (const zip of ['우편', 'a'.repeat(17), ' 123', 12345]) {
+      expect((await call(owner.s, 'PUT', `/v1/vault/items/${id}`, { ...body, card: { ...body.card, zip } })).statusCode).toBe(400);
+    }
+    // 우편번호 없이 다시 저장한 카드(지난 앱)는 빈 값이다.
+    expect((await call(owner.s, 'PUT', `/v1/vault/items/${id}`, body)).statusCode).toBe(200);
+    expect(await listed()).toEqual(body.card);
+  });
+
   it('저장·바꾸기·삭제. 같은 기록의 재전송은 한 항목이고, 기록을 바꾸면 확인한 곳이 지워진다', async () => {
     const owner = await userWithKey();
     const card = await savedCard(owner);

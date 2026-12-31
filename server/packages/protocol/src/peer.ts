@@ -223,6 +223,9 @@ export interface FriendRequestDto {
   look?: PickleLook;
 }
 
+/** 「말하지 않는 것」의 기본 줄(명세 21 §5). `never_items.builtin` 인 줄은 저장한 글 대신 이 글을 화면 언어로 옮겨 낸다. */
+export const NEVER_DEFAULT = '카드 번호, 비밀번호, 인증번호처럼 알려지면 안 되는 값';
+
 export interface NeverItemDto {
   id: string;
   text: string;

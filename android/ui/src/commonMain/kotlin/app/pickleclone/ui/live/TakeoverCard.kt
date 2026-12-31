@@ -70,6 +70,8 @@ data class TakeoverCardActions(
     val pickleName: String = "",
     /** 시간이 지나 닫힌 화면을 다시 열어 달라고 말한다. */
     val onReopen: (() -> Unit)? = null,
+    /** 일하는 동안 진행 내역에서 화면을 열어 본다. */
+    val onView: (taskId: String) -> Unit = {},
 )
 
 /**

@@ -22,8 +22,8 @@
     <string name="vault_protect_title">보호 방법</string>
     <string name="vault_protect_encrypted">값은 이 휴대폰에서 암호화해 보내요.</string>
     <string name="vault_protect_login_sent">저장한 사이트와 아이디는 AI 모델에 보내요.</string>
-    <string name="vault_protect_login_fill">저장한 사이트와 그 하위 주소에만 넣어요.</string>
-    <string name="vault_protect_card_sent">끝 네 자리, 유효기간, 명의자, 카드를 넣는 곳으로 확인한 사이트는 AI 모델에 보내요.</string>
+    <string name="vault_protect_login_fill">저장한 사이트와 그 하위 주소, 확인한 같은 서비스의 나라별 사이트에만 넣어요.</string>
+    <string name="vault_protect_card_sent">끝 네 자리, 유효기간, 명의자, 우편번호, 카드를 넣는 곳으로 확인한 사이트는 AI 모델에 보내요.</string>
     <string name="vault_protect_admin_short">서버 관리자는 볼 수 있어요</string>
     <string name="vault_protect_admin">지금 방식에서는 서버 관리자가 넣은 값을 볼 수 있어요.</string>
     <string name="vault_setup_card">카드 정보를\n암호화해서 저장해요</string>
@@ -86,6 +86,15 @@
     <string name="vault_card_cvc_wrong">숫자 3~4자리를 넣어 주세요</string>
     <string name="vault_card_holder_missing">카드 명의자를 넣어 주세요</string>
     <string name="vault_card_holder_wrong">100자까지 넣을 수 있어요</string>
+    <string name="vault_card_zip">우편번호</string>
+    <string name="vault_card_zip_optional">우편번호(선택)</string>
+    <string name="vault_card_zip_wrong">글자·숫자·공백·- 로 16자까지 넣을 수 있어요</string>
+    <string name="vault_item_site_title">이 사이트에도 넣을까요?</string>
+    <string name="vault_item_site_ended_title">로그인 넣는 곳 확인</string>
+    <string name="vault_saved_site">저장한 사이트</string>
+    <string name="vault_saved_username">아이디</string>
+    <string name="vault_remember_login">다음부터 다른 화면을 거치지 않고 위 주소에 올 때는 이 로그인을 묻지 않고 넣어요.</string>
+    <string name="vault_remember_login_through">다음부터 같은 화면을 거쳐 위 주소에 올 때는 이 로그인을 묻지 않고 넣어요.</string>
     <string name="vault_card_saved">카드를 저장했어요</string>
     <string name="vault_card_exists">이미 저장한 카드예요</string>
     <string name="vault_expired">시간이 지나 닫혔어요</string>
@@ -1031,6 +1040,8 @@
     <string name="takeover_continue">이어서 하기</string>
     <string name="takeover_time_label">조작 없으면 닫힘</string>
     <string name="takeover_capped_label">최대</string>
+    <string name="takeover_view">브라우저 보기</string>
+    <string name="takeover_view_none">지금은 볼 수 있는 화면이 없어요</string>
     <string name="takeover_close">닫기</string>
     <string name="takeover_warning">비밀번호나 카드 번호를 달라는 화면이면 사이트 주소를 먼저 확인하세요</string>
     <string name="takeover_time_left">조작 없으면 %1$s 뒤 닫힘</string>

@@ -114,6 +114,7 @@ import app.pickleclone.ui.resources.takeover_time_capped
 import app.pickleclone.ui.resources.takeover_time_left
 import app.pickleclone.ui.resources.takeover_trackpad
 import app.pickleclone.ui.resources.takeover_unknown_host
+import app.pickleclone.ui.resources.takeover_view_none
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -215,7 +216,7 @@ internal fun TakeoverScreen(
             BarButton(Res.string.takeover_help, false, cell) { help = true }
         }
         Header(open, state, answer, now, onBack, onAnswer) {
-            if (wide && live) bar(Modifier.padding(horizontal = PickleTheme.spacing.xs))
+            if (wide && live && !open.viewOnly) bar(Modifier.padding(horizontal = PickleTheme.spacing.xs))
         }
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         if (answer?.failed == true) SendFailed(answer.done, Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal)) { onAnswer(answer.done) }
@@ -227,9 +228,9 @@ internal fun TakeoverScreen(
                 }
                 GestureSurface(mode, holder::call)
             }
-            PhaseMessage(state.phase, state.stalledSinceMs, now, open.engine::retry, onBack)
+            PhaseMessage(state.phase, open.viewOnly, state.stalledSinceMs, now, open.engine::retry, onBack)
         }
-        if (live && !wide) {
+        if (live && !wide && !open.viewOnly) {
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             Row(Modifier.fillMaxWidth()) { bar(Modifier.weight(1f)) }
         }
@@ -272,7 +273,7 @@ private fun Header(open: OpenTakeover, state: LiveViewState, answer: TakeoverAns
         }
         Column(Modifier.weight(1f).padding(end = PickleTheme.spacing.sm)) {
             HostName((state.host ?: open.cardHost).ifEmpty { stringResource(Res.string.takeover_unknown_host) })
-            state.countdown?.takeIf { live }?.let { countdown ->
+            state.countdown?.takeIf { live && !open.viewOnly }?.let { countdown ->
                 var tick by remember { mutableLongStateOf(now()) }
                 LaunchedEffect(countdown) {
                     while (true) {
@@ -286,6 +287,7 @@ private fun Header(open: OpenTakeover, state: LiveViewState, answer: TakeoverAns
             }
         }
         tools()
+        if (open.viewOnly) return@Row
         if (live) PickleButton(stringResource(Res.string.takeover_done), { onAnswer(true) }, enabled = answerable)
         if (!over) {
             var menu by remember { mutableStateOf(false) }
@@ -366,12 +368,12 @@ private fun TimeLeft(seconds: Long, capped: Boolean) {
 
 /** 화면이 없는 동안의 상태. 끝난 화면에는 「닫기」, 열지 못했으면 「다시 시도」. */
 @Composable
-private fun PhaseMessage(phase: LivePhase, stalledSinceMs: Long?, now: () -> Long, onRetry: () -> Unit, onClose: () -> Unit) {
+private fun PhaseMessage(phase: LivePhase, viewOnly: Boolean, stalledSinceMs: Long?, now: () -> Long, onRetry: () -> Unit, onClose: () -> Unit) {
     val message = when (phase) {
         LivePhase.Opening -> Res.string.takeover_opening
         LivePhase.Connecting -> Res.string.takeover_connecting
         LivePhase.Live -> return
-        LivePhase.NotPending -> Res.string.takeover_not_pending
+        LivePhase.NotPending -> if (viewOnly) Res.string.takeover_view_none else Res.string.takeover_not_pending
         LivePhase.BrowserGone -> Res.string.takeover_browser_gone
         LivePhase.Replaced -> Res.string.takeover_replaced
         LivePhase.Failed -> Res.string.takeover_failed

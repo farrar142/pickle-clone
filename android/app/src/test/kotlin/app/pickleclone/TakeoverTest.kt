@@ -153,6 +153,28 @@ class TakeoverTest {
     }
 
     @Test
+    fun 일하는_동안_보는_화면에는_답과_단추가_없고_닫히면_볼_화면이_없다고_한다() {
+        fake.on("POST", "/v1/tasks/t1/live-view/prepare", "{}", status = 202)
+        fake.on("GET", "/v1/tasks/t1/live-view", """{"status":"ready","error":null,"url":"https://live.example.test/s/#t"}""")
+        val t = takeovers()
+        rule.setContent { PickleTheme { TakeoverHost(t, now = { 0 }) } }
+        rule.runOnIdle { t.view("t1") }
+        rule.waitUntil(5_000) { t.open.value?.engine?.state?.value?.page != null }
+        val engine = t.open.value!!.engine
+        rule.runOnIdle {
+            engine.pageState(1, "ready")
+            engine.deadline(1, 3600, true)
+        }
+        assertNoAnswer()
+        rule.onNodeWithText("최대", substring = true).assertDoesNotExist()
+        rule.onNodeWithText("사용법").assertDoesNotExist()
+        // 작업이 화면을 닫으면 페이지가 닫힘을 알리고, 다시 물은 서버는 볼 것이 없다고 한다.
+        fake.on("GET", "/v1/tasks/t1/live-view", """{"status":"not_pending","error":null,"url":null}""")
+        rule.runOnIdle { engine.pageState(1, "closed") }
+        rule.waitUntil(5_000) { rule.onAllNodesWithText("지금은 볼 수 있는 화면이 없어요").fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    @Test
     fun 끝난_카드는_끝말만_남는다() {
         card("""{"requestId":"$requestId","host":"shop.example","reason":"캡차","status":"expired","holdUntil":null,"doneText":"시간이 지나 닫았어요"}""", TakeoverCardActions(canOpen = true))
         rule.onNodeWithText("시간이 지나 닫았어요").assertExists()

@@ -119,6 +119,33 @@ describe('0053 상태에서 올리기', () => {
   });
 });
 
+describe('0061 상태에서 올리기', () => {
+  it('이미 쓰는 사용자에게 「말하지 않는 것」 기본 줄이 한 번만 들어간다', async () => {
+    const t = await createTestDb({ migrate: false });
+    const old = await mkdtemp(join(tmpdir(), 'drizzle-0061-'));
+    try {
+      await cp(migrationsFolder, old, { recursive: true });
+      const journal = join(old, 'meta', '_journal.json');
+      const j = JSON.parse(await readFile(journal, 'utf8')) as { entries: Array<{ idx: number }> };
+      await writeFile(journal, JSON.stringify({ ...j, entries: j.entries.filter((e) => e.idx <= 61) }));
+      await migrate(t.db, { migrationsFolder: old });
+      await t.pool.query(`
+        WITH u AS (INSERT INTO users (name, deleted_at) VALUES ('old', NULL), ('gone', now()) RETURNING id, name)
+        INSERT INTO never_items (user_id, text) SELECT id, '병원' FROM u WHERE name = 'old'`);
+      await runMigrations(t.db);
+      const lines = async () => (await t.pool.query(`SELECT u.name, n.builtin FROM never_items n JOIN users u ON u.id = n.user_id ORDER BY n.builtin`)).rows;
+      const once = [{ name: 'old', builtin: false }, { name: 'old', builtin: true }];
+      expect(await lines()).toEqual(once);
+      const sql = await readFile(join(migrationsFolder, '0062_never_builtin.sql'), 'utf8');
+      await t.pool.query(sql.split('--> statement-breakpoint').find((s) => s.includes('INSERT INTO'))!);
+      expect(await lines()).toEqual(once);
+    } finally {
+      await rm(old, { recursive: true, force: true });
+      await t.drop();
+    }
+  });
+});
+
 describe('0009 상태에서 올리기', () => {
   it('허락 요청이 있는 DB 에 0010 이 걸린다', async () => {
     const t = await createTestDb({ migrate: false });

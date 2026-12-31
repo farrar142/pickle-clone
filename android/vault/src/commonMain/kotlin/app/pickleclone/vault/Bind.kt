@@ -16,6 +16,10 @@ object Bind {
     fun cardSite(keys: AccountKeys, userId: String, recordId: String, chain: List<String>): String =
         sign(keys, cardSiteBytes(userId, recordId, chain))
 
+    /** 저장한 로그인을 같은 서비스의 다른 사이트에 넣는 확인(21 §9). */
+    fun itemSite(keys: AccountKeys, userId: String, recordId: String, chain: List<String>): String =
+        sign(keys, placeBytes("pickle.vault.v1.item-site", userId, recordId, chain))
+
     /** `POST /v1/vault/key` 의 `proof`. */
     fun keyProof(keys: AccountKeys, userId: String, challenge: String): String =
         sign(keys, keyProofBytes(userId, challenge, keys.signPk, keys.logPk))
@@ -28,8 +32,11 @@ object Bind {
             add(JsonPrimitive(allowPlain))
         })
 
-    internal fun cardSiteBytes(userId: String, recordId: String, chain: List<String>): ByteArray = jsonBytes(
-        JsonArray(listOf(JsonPrimitive("pickle.vault.v1.card-site"), JsonPrimitive(userId), JsonPrimitive(recordId), JsonArray(chain.map(::JsonPrimitive)))),
+    internal fun cardSiteBytes(userId: String, recordId: String, chain: List<String>): ByteArray =
+        placeBytes("pickle.vault.v1.card-site", userId, recordId, chain)
+
+    internal fun placeBytes(domain: String, userId: String, recordId: String, chain: List<String>): ByteArray = jsonBytes(
+        JsonArray(listOf(JsonPrimitive(domain), JsonPrimitive(userId), JsonPrimitive(recordId), JsonArray(chain.map(::JsonPrimitive)))),
     )
 
     internal fun keyProofBytes(userId: String, challenge: String, signPk: String, logPk: String): ByteArray =

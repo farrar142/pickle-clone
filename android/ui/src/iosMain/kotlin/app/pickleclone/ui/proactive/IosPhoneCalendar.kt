@@ -6,6 +6,7 @@ import androidx.compose.runtime.Composable
 import app.pickleclone.protocol.PhoneCalendar
 import app.pickleclone.protocol.PhoneEvent
 import app.pickleclone.protocol.PhoneEventValues
+import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 import kotlinx.cinterop.BetaInteropApi
 import kotlinx.cinterop.CPointer
@@ -22,6 +23,7 @@ import kotlinx.datetime.DatePeriod
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.atStartOfDayIn
+import kotlinx.datetime.daysUntil
 import kotlinx.datetime.minus
 import kotlinx.datetime.plus
 import kotlinx.datetime.toLocalDateTime
@@ -29,9 +31,14 @@ import platform.EventKit.EKCalendar
 import platform.EventKit.EKEntityType
 import platform.EventKit.EKEvent
 import platform.EventKit.EKEventStore
+import platform.EventKit.EKRecurrenceDayOfWeek
+import platform.EventKit.EKRecurrenceEnd
+import platform.EventKit.EKRecurrenceFrequency
+import platform.EventKit.EKRecurrenceRule
 import platform.EventKit.EKSpan
 import platform.Foundation.NSDate
 import platform.Foundation.NSError
+import platform.Foundation.NSNumber
 import platform.Foundation.NSURL
 import platform.Foundation.NSUserDefaults
 import platform.Foundation.dateWithTimeIntervalSince1970
@@ -54,6 +61,41 @@ private fun Instant.date() = NSDate.dateWithTimeIntervalSince1970(epochSeconds.t
 private fun NSDate.day() = instant().toLocalDateTime(TimeZone.currentSystemDefault()).date
 
 private fun LocalDate.midnight() = atStartOfDayIn(TimeZone.currentSystemDefault()).date()
+
+/** 서버가 확인해 보낸 RRULE(`FREQ`·`INTERVAL`·`COUNT`·`UNTIL`·`BYDAY`·`BYMONTHDAY`). */
+private fun recurrence(rule: String): EKRecurrenceRule {
+    val parts = rule.split(';').associate { it.substringBefore('=') to it.substringAfter('=') }
+    val frequency = when (parts["FREQ"]) {
+        "DAILY" -> EKRecurrenceFrequency.EKRecurrenceFrequencyDaily
+        "WEEKLY" -> EKRecurrenceFrequency.EKRecurrenceFrequencyWeekly
+        "MONTHLY" -> EKRecurrenceFrequency.EKRecurrenceFrequencyMonthly
+        else -> EKRecurrenceFrequency.EKRecurrenceFrequencyYearly
+    }
+    // `EKWeekday` 는 일요일이 1이다.
+    val week = listOf("SU", "MO", "TU", "WE", "TH", "FR", "SA")
+    val days = parts["BYDAY"]?.split(',')?.map {
+        EKRecurrenceDayOfWeek.dayOfWeek((week.indexOf(it.takeLast(2)) + 1).toLong(), it.dropLast(2).toLongOrNull() ?: 0L)
+    }
+    val until = parts["UNTIL"]?.let {
+        val day = LocalDate(it.take(4).toInt(), it.substring(4, 6).toInt(), it.substring(6, 8).toInt())
+        // 날짜만 있으면 그날까지다.
+        val last = if (it.length == 8) day.plus(DatePeriod(days = 1)).atStartOfDayIn(TimeZone.currentSystemDefault()) - 1.seconds
+        else Instant.parse("${day}T${it.substring(9, 11)}:${it.substring(11, 13)}:${it.substring(13, 15)}Z")
+        EKRecurrenceEnd.recurrenceEndWithEndDate(last.date())
+    }
+    val end = until ?: parts["COUNT"]?.let { EKRecurrenceEnd.recurrenceEndWithOccurrenceCount(it.toULong()) }
+    return EKRecurrenceRule(
+        recurrenceWithFrequency = frequency,
+        interval = parts["INTERVAL"]?.toLong() ?: 1L,
+        daysOfTheWeek = days,
+        daysOfTheMonth = parts["BYMONTHDAY"]?.let { listOf(NSNumber(int = it.toInt())) },
+        monthsOfTheYear = null,
+        weeksOfTheYear = null,
+        daysOfTheYear = null,
+        setPositions = null,
+        end = end,
+    )
+}
 
 /** EventKit. 일정의 id 는 `식별자|시작` 이라 반복 일정의 한 번을 가리킨다. `NSCalendarsFullAccessUsageDescription` 이 있는 앱에서 쓴다. */
 class IosPhoneCalendar : PhoneCalendarPlatform {
@@ -133,7 +175,9 @@ class IosPhoneCalendar : PhoneCalendarPlatform {
             event.calendar = all().first { it.calendarIdentifier == calendarId }
             fill(event, values)
             event.notes = values.memo
-            commit { store.saveEvent(event, EKSpan.EKSpanThisEvent, true, it) }
+            values.rrule?.let { event.addRecurrenceRule(recurrence(it)) }
+            val span = if (values.rrule == null) EKSpan.EKSpanThisEvent else EKSpan.EKSpanFutureEvents
+            commit { store.saveEvent(event, span, true, it) }
         }
     }
 
@@ -149,6 +193,42 @@ class IosPhoneCalendar : PhoneCalendarPlatform {
         withContext(Dispatchers.IO) {
             val event = checkNotNull(event(id))
             commit { store.removeEvent(event, EKSpan.EKSpanThisEvent, true, it) }
+        }
+    }
+
+    /** 반복 일정의 첫 회차. 여기부터 뒤를 바꾸면 전체가 바뀐다. */
+    private fun first(target: EKEvent) = target.eventIdentifier?.let { store.eventWithIdentifier(it) } ?: target
+
+    override suspend fun updateAll(id: String, values: PhoneEventValues, timeZone: String) {
+        withContext(Dispatchers.IO) {
+            val target = checkNotNull(event(id))
+            val current = read(target).values
+            val event = first(target)
+            if (values.title != current.title) event.title = values.title
+            if (values.location != current.location) event.location = values.location
+            if (values.start != current.start || values.end != current.end || values.allDay != current.allDay) {
+                val begin = read(event).start
+                event.allDay = values.allDay
+                if (values.allDay) {
+                    val from = LocalDate.parse(values.start)
+                    val moved = LocalDate.parse(begin.take(10)).plus(DatePeriod(days = LocalDate.parse(current.start.take(10)).daysUntil(from)))
+                    event.startDate = moved.midnight()
+                    event.endDate = moved.plus(DatePeriod(days = from.daysUntil(LocalDate.parse(values.end)) - 1)).midnight()
+                } else {
+                    val from = Instant.parse(values.start)
+                    val moved = Instant.parse(begin) + (from - Instant.parse(current.start))
+                    event.startDate = moved.date()
+                    event.endDate = (moved + (Instant.parse(values.end) - from)).date()
+                }
+            }
+            commit { store.saveEvent(event, EKSpan.EKSpanFutureEvents, true, it) }
+        }
+    }
+
+    override suspend fun deleteAll(id: String) {
+        withContext(Dispatchers.IO) {
+            val event = first(checkNotNull(event(id)))
+            commit { store.removeEvent(event, EKSpan.EKSpanFutureEvents, true, it) }
         }
     }
 

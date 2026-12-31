@@ -343,7 +343,8 @@ class ChatScreenTest {
 
     private val CARD_BUNDLES = listOf("permission-card", "vault-card").associate { name ->
         "$name@1" to parseBundle(File(System.getProperty("pickle.fixtures")!!, "bundles/$name.bundle.json").readText())!!
-    } + ("phone-call-card@3" to parseBundle(File(System.getProperty("pickle.fixtures")!!, "bundles/phone-call-card-3.bundle.json").readText())!!)
+    } + ("phone-call-card@3" to parseBundle(File(System.getProperty("pickle.fixtures")!!, "bundles/phone-call-card-3.bundle.json").readText())!!) +
+        ("takeover-card@1" to parseBundle(File(System.getProperty("pickle.fixtures")!!, "bundles/takeover-card.bundle.json").readText())!!)
 
     private fun status(value: String) = app.pickleclone.protocol.CardSnapshot(JsonObject(mapOf("status" to JsonPrimitive(value))), 1)
 
@@ -451,6 +452,24 @@ class ChatScreenTest {
         state = state.copy(items = state.items + card("c1", "phone-call-card@3", seq = 2) + text("after", "pickle", "카드를 올렸어요"), cards = mapOf("c1" to call))
         rule.onNodeWithText("걸기").assertIsDisplayed()
         rule.onNodeWithText("안 걸기").assertIsDisplayed()
+    }
+
+    @Test
+    fun 큰_새_직접_조작_카드는_단추가_보이게_맞춘다() {
+        var state by mutableStateOf(ChatState(items = (1..10).map { text("t$it", "pickle", "말 $it") }, connection = ConnectionState.Online, loaded = true))
+        showSmall({ state }, fontScale = 1.6f)
+        rule.onNodeWithText("말 10").assertIsDisplayed()
+        val takeover = app.pickleclone.protocol.CardSnapshot(
+            JsonObject(
+                mapOf(
+                    "requestId" to JsonPrimitive("r1"), "status" to JsonPrimitive("open"), "host" to JsonPrimitive("shop.example"),
+                    "reason" to JsonPrimitive("캡차가 나왔어요. ".repeat(6)), "holdUntil" to JsonPrimitive("2099-01-01T00:00:00Z"),
+                ),
+            ),
+            1,
+        )
+        state = state.copy(items = state.items + card("k1", "takeover-card@1", seq = 2) + text("after", "pickle", "카드를 올렸어요"), cards = mapOf("k1" to takeover))
+        rule.onNodeWithText("그만두기").assertIsDisplayed()
     }
 
     @Test

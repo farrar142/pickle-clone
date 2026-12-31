@@ -4,7 +4,7 @@ import type { AnyPgColumn } from 'drizzle-orm/pg-core';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { artifacts, automations, cards, contacts, messages, pendingActions, peerErrands, phoneCalls, schedules, scheduleRuns, tasks, taskSteps, notRewound } from '@pickle/db';
 import { ACTIVE_STATUSES, interruptTask, peerNameOf, taskOutcome } from '@pickle/events';
-import { phoneResultLabel, type HistoryItem, type HistoryPage, type TaskDetail, type TaskViewStatus } from '@pickle/protocol';
+import { liveLeaseKey, phoneResultLabel, type HistoryItem, type HistoryPage, type TaskDetail, type TaskViewStatus } from '@pickle/protocol';
 import type { AppContext } from '../app.js';
 import { unpaidPurchase } from '@pickle/core/purchase/purchase.js';
 import { requireAuth } from '../auth.js';
@@ -133,6 +133,7 @@ export function registerTaskRoutes(app: FastifyInstance, ctx: AppContext): void 
       files,
       reason: typeof reason === 'string' ? reason : task.status === 'succeeded' && task.errorCode ? (task.errorCode === 'partial' ? '일부만 끝냈어요' : '하지 못했어요') : null,
       keepsCall: ACTIVE_STATUSES.some((s) => s === task.status) && (await keepsCall(task.id)),
+      browserView: !!ctx.config.live && (await ctx.redis.exists(liveLeaseKey(task.id))) === 1,
     };
   });
 

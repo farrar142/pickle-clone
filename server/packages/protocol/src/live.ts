@@ -33,6 +33,8 @@ export const liveHostKey = (requestId: string): string => `live:host:${requestId
 export const LIVE_UNKNOWN_HOST = '';
 /** 채널(api·worker → live). 메시지는 requestId. */
 export const LIVE_KILL_CHANNEL = 'live:kill';
+/** 키(api). 일하는 동안 보기의 세션 번호. 보기는 작업 id 를 요청 id 자리에 쓴다. */
+export const liveViewSeqKey = (taskId: string): string => `live:view:seq:${taskId}`;
 
 export const LIVE_TOKEN_BYTES = 32;
 export const LIVE_TOKEN_TTL_SECONDS = 60;
@@ -111,6 +113,8 @@ export interface LiveSessionResponse extends LiveDeadline {
   session: number;
   connection: LiveConnection;
   ice: IceServer[];
+  /** 일하는 동안 보기. live 가 조작을 모두 버린다. */
+  viewOnly?: boolean;
   /** 조작을 묶어 알리는 창. */
   reportEveryMs: number;
   /** 조작이 늘리는 시간과 `capAt` 까지 남은 시간. live 가 알리기 전에 표시를 먼저 늘리는 데 쓴다. */
@@ -148,6 +152,8 @@ export interface PickleLivePage {
   dragStart(x: number, y: number): void;
   dragMove(x: number, y: number): void;
   dragEnd(): void;
+  /** 두 손가락 쓸기. 확대했으면 보이는 곳을 먼저 옮기고 남은 거리만 스크롤한다. */
+  swipe(x: number, y: number, dx: number, dy: number): void;
   scroll(x: number, y: number, dx: number, dy: number): void;
   /** 트랙패드 모드의 커서 이동. */
   moveCursor(dx: number, dy: number): void;
@@ -160,7 +166,7 @@ export interface PickleLivePage {
 }
 
 export const PICKLE_LIVE_FUNCTIONS = [
-  'setMode', 'tap', 'rightTap', 'dragStart', 'dragMove', 'dragEnd', 'scroll', 'moveCursor', 'zoom', 'pan', 'center', 'keyboard', 'paste',
+  'setMode', 'tap', 'rightTap', 'dragStart', 'dragMove', 'dragEnd', 'scroll', 'swipe', 'moveCursor', 'zoom', 'pan', 'center', 'keyboard', 'paste',
 ] as const satisfies readonly (keyof PickleLivePage)[];
 
 export type LiveScreenState = 'ready' | 'stalled' | 'closed' | 'replaced';

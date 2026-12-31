@@ -285,6 +285,7 @@ stateDiagram-v2
 |---|---|
 | `POST /v1/requests/{id}/live-view/prepare` | `202`. `takeover:{requestId}` 로 worker 에게 연결·영상 켜기를 시킨다. 여러 번 불러도 같다. 분당 10건 |
 | `GET /v1/requests/{id}/live-view` | `{ status, error, url }`. `status`: `ready`·`preparing`·`not_pending`·`browser_gone`·`error` |
+| `POST /v1/tasks/{id}/live-view/prepare`·`GET /v1/tasks/{id}/live-view` | 일하는 동안 보기. 꼴은 위와 같다 |
 | `POST /v1/requests/{id}/takeover/done` · `…/dismiss` | 답 확정. 이미 닫혔으면 `200 { request: "closed" }`. `answered_by='app'` |
 
 - 모두 로그인 필요, 본인 요청만. `live-view` 는 분당 30건.
@@ -300,6 +301,12 @@ stateDiagram-v2
 ```
 
 `status` 는 `open` → `done`·`closed`·`expired`. 열림이면 제목은 「{피클 이름}의 브라우저」이고, 넘겨받기 전에는 「브라우저 열기」「그만두기」와 `holdUntil` 까지 남은 시간을, 넘겨받으면 카드를 한 번 고쳐 `holdUntil` 을 비우고 「다 했어요」「이어서 하기」「그만두기」를 보인다(작업 카드의 지금 하는 일도 「직접 조작 중」이 된다)(그 화면을 연 앱은 페이지가 알린 남은 시간을 함께 보인다)(늘릴 때마다 카드를 쓰지 않는다). `expired` 카드에는 「다시 열어 달라고 하기」가 있다(채팅에 그 말을 보낸다). 모르는 앱 판은 `fallback` 「앱을 업데이트해 주세요」. 푸시는 03 의 입력 대기와 같이 `type=permission_request`, `input=1` 이다.
+
+### 일하는 동안 보기
+
+- worker 는 컴퓨터가 열려 있는 동안 작업 id 를 요청 id 자리에 두고 lease 와 호스트를 쓴다. 볼 사람의 `prepare` 가 오면 live 를 붙이고 영상을 켠다. 직접 조작을 여는 동안과 컴퓨터를 내릴 때는 lease 를 지우고 `live:kill` 을 낸다.
+- 보기 세션은 `viewOnly` 다. live 는 조작을 모두 버리고, 마감 늘리기도 알리지 않는다. 화면을 넘기지 않으므로 입력값 모으기·카드 칸 비우기는 하지 않는다.
+- 작업 상세의 `browserView` 가 참이면 앱의 진행 내역에 「브라우저 보기」가 있다. 화면에는 「다 했어요」·남은 시간·그만두기·조작 단추가 없다. 확대·화면 옮기기만 된다.
 
 ## 9. 앱
 

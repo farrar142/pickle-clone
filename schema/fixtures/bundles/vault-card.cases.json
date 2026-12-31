@@ -31,7 +31,8 @@
         "username": null,
         "channel": null,
         "icon": null,
-        "topHost": null
+        "topHost": null,
+        "savedSite": null
       }
     },
     {
@@ -63,7 +64,8 @@
         "username": null,
         "channel": null,
         "icon": null,
-        "topHost": null
+        "topHost": null,
+        "savedSite": null
       }
     },
     {
@@ -95,7 +97,8 @@
         "username": null,
         "channel": null,
         "icon": null,
-        "topHost": null
+        "topHost": null,
+        "savedSite": null
       }
     },
     {
@@ -127,7 +130,8 @@
         "username": null,
         "channel": null,
         "icon": null,
-        "topHost": null
+        "topHost": null,
+        "savedSite": null
       }
     },
     {
@@ -159,7 +163,8 @@
         "username": null,
         "channel": null,
         "icon": null,
-        "topHost": null
+        "topHost": null,
+        "savedSite": null
       }
     },
     {
@@ -191,7 +196,8 @@
         "username": null,
         "channel": null,
         "icon": null,
-        "topHost": null
+        "topHost": null,
+        "savedSite": null
       }
     },
     {
@@ -245,7 +251,8 @@
         "username": null,
         "channel": null,
         "icon": null,
-        "topHost": null
+        "topHost": null,
+        "savedSite": null
       }
     },
     {
@@ -277,7 +284,8 @@
         "username": null,
         "channel": null,
         "icon": null,
-        "topHost": null
+        "topHost": null,
+        "savedSite": null
       }
     },
     {
@@ -309,7 +317,8 @@
         "username": null,
         "channel": null,
         "icon": null,
-        "topHost": null
+        "topHost": null,
+        "savedSite": null
       }
     },
     {
@@ -341,7 +350,8 @@
         "username": null,
         "channel": null,
         "icon": null,
-        "topHost": null
+        "topHost": null,
+        "savedSite": null
       }
     }
   ]

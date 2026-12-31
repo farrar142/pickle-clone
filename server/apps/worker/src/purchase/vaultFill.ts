@@ -3,9 +3,9 @@ import { and, eq, gt, inArray, notInArray, sql } from 'drizzle-orm';
 import type { VaultFillInput } from '@pickle/agent';
 import { BrowserToolError, type ToolOutcome, type VaultComputer } from '@pickle/computer';
 import { permissionRequests, tasks, vaultCardSites, vaultItems, vaultKeys, vaultOneTime, type Db } from '@pickle/db';
-import { cardSiteBindBytes, itemBindBytes, VaultError, verifyVaultSignature, type ReleaseField, type ReleaseSource, type SecretVault, type VaultRecord } from '@pickle/vault';
+import { cardSiteBindBytes, itemBindBytes, itemSiteBindBytes, sameServiceSites, siteCover, VaultError, verifyVaultSignature, type ReleaseField, type ReleaseSource, type SecretVault, type VaultRecord } from '@pickle/vault';
 import { covered, purchaseApproval } from '@pickle/core/purchase/purchase.js';
-import { accessState, CARD_REJECTED_TEXT, type InputRequest } from '@pickle/core/purchase/vaultInput.js';
+import { accessState, CARD_REJECTED_TEXT, SITE_REJECTED_TEXT, type InputRequest } from '@pickle/core/purchase/vaultInput.js';
 
 /** 「2초 뒤 한 번 더」. 시험에서 당긴다. */
 export const VAULT_RETRY_MS = 2_000;
@@ -76,6 +76,8 @@ interface Target {
   allowPlain: boolean;
   noun: string;
   card?: { itemId: string; recordId: string; last4: string };
+  /** 저장한 로그인. 같은 서비스의 다른 사이트에 넣을 때 확인과 `release` 의 `origin` 에 쓴다. */
+  login?: { itemId: string; recordId: string; site: string; username: string };
   oneTime?: { id: string; keyId: string; code: boolean };
 }
 
@@ -106,10 +108,25 @@ async function targetOf(d: VaultFillDeps, input: VaultFillInput, signPk: string 
   const sites = item.kind === 'login' ? (item.site ? [item.site] : []) : (item.sites ?? []);
   const bound = itemBindBytes({ userId: d.userId, recordIds: [record.id, ...(totp ? [totp.id] : [])], sites, allowPlain: item.allowPlain });
   if (!item.bind || !verifyVaultSignature(signPk, bound, item.bind)) return BAD_SIGNATURE_TEXT;
-  return { source: { record: field === 'totp' ? totp! : record }, field: release, sites, allowPlain: item.allowPlain, noun: NOUN[field] };
+  const login = item.kind === 'login' && item.site ? { itemId: item.id, recordId: record.id, site: item.site, username: item.username ?? '' } : undefined;
+  return { source: { record: field === 'totp' ? totp! : record }, field: release, sites: login ? [login.site, ...sameServiceSites(login.site)] : sites, allowPlain: item.allowPlain, noun: NOUN[field], ...(login ? { login } : {}) };
 }
 
 const sameChain = (a: unknown, b: string[]): boolean => JSON.stringify(a) === JSON.stringify(b);
+
+type ConfirmForm = 'card_site' | 'item_site';
+
+/** 이 작업에서 거절한 곳은 어느 항목으로도 다시 묻지 않는다. */
+async function refusedPlace(d: VaultFillDeps, form: ConfirmForm, chain: string[]): Promise<boolean> {
+  const asked = await d.db.select({ vault: permissionRequests.vault }).from(permissionRequests).where(and(eq(permissionRequests.taskId, d.taskId), eq(permissionRequests.kind, 'vault')));
+  return asked.some((r) => { const v = r.vault as { form: string; result: string | null; chain?: string[] }; return v.form === form && v.result === 'dismissed' && sameChain(v.chain, chain); });
+}
+
+/** 사용자가 이 항목을 이곳에 넣기로 서명한 적이 있는가. */
+async function confirmedPlace(d: VaultFillDeps, signPk: string, itemId: string, recordId: string, chain: string[], bytes: typeof cardSiteBindBytes): Promise<boolean> {
+  const places = await d.db.select().from(vaultCardSites).where(eq(vaultCardSites.itemId, itemId));
+  return places.some((p) => sameChain(p.chain, chain) && verifyVaultSignature(signPk, bytes({ userId: d.userId, recordId, chain }), p.bind));
+}
 
 export async function vaultFill(d: VaultFillDeps, input: VaultFillInput): Promise<VaultFillOutcome> {
   const failed = (noun: string, text: string): ToolOutcome => ({ ok: false, label: `${noun} 넣지 못했어요`, text });
@@ -123,11 +140,8 @@ export async function vaultFill(d: VaultFillDeps, input: VaultFillInput): Promis
       if (target.card) {
         const { itemId, recordId, last4 } = target.card;
         const chain = held.cardChain!;
-        // 이 작업에서 거절한 곳은 어느 카드로도 다시 묻지 않는다.
-        const asked = await d.db.select({ vault: permissionRequests.vault }).from(permissionRequests).where(and(eq(permissionRequests.taskId, d.taskId), eq(permissionRequests.kind, 'vault')));
-        if (asked.some((r) => { const v = r.vault as { form: string; result: string | null; chain?: string[] }; return v.form === 'card_site' && v.result === 'dismissed' && sameChain(v.chain, chain); })) return failed(target.noun, CARD_REJECTED_TEXT);
-        const places = await d.db.select().from(vaultCardSites).where(eq(vaultCardSites.itemId, itemId));
-        const confirmed = places.some((p) => sameChain(p.chain, chain) && verifyVaultSignature(keys!.signPk, cardSiteBindBytes({ userId: d.userId, recordId, chain }), p.bind));
+        if (await refusedPlace(d, 'card_site', chain)) return failed(target.noun, CARD_REJECTED_TEXT);
+        const confirmed = await confirmedPlace(d, keys!.signPk, itemId, recordId, chain, cardSiteBindBytes);
         // 이미 받은 허락 안의 구매면 다시 묻지 않는다.
         const approval = input.purchase ? await purchaseApproval(d.db, d.taskId, d.changedAt) : null;
         const approved = approval !== null && covered(approval, [input.purchase!.title, ...input.purchase!.lines]);
@@ -139,8 +153,23 @@ export async function vaultFill(d: VaultFillDeps, input: VaultFillInput): Promis
         }
         if (input.purchase && !approved) return { ok: true, label: '구매 허락은 따로 여쭤야 해요', text: NEEDS_PERMISSION_TEXT };
       }
-      const context = d.context ? await d.computer.redact(d.context) : contextText(await d.computer.redact(d.title), `${filledAt(held.site)}에 저장한 값을 넣음`, target.oneTime?.code ? CODE_MARK : '');
-      const release = () => d.vault.release({ userId: d.userId, source: target.source, field: target.field, origin: held.site.origin, context });
+      // 같은 서비스의 다른 사이트: 처음 한 번 확인을 받고, 노드에는 저장한 사이트를 말한다(21 §9).
+      const peer = target.login && siteCover(target.login.site, held.site.host) === 'peer' ? target.login : null;
+      if (peer) {
+        const { itemId, recordId, site: savedSite, username } = peer;
+        const { host, topHost } = held.site;
+        const chain = topHost && topHost !== host ? [topHost, host] : [host];
+        if (await refusedPlace(d, 'item_site', chain)) return failed(target.noun, SITE_REJECTED_TEXT);
+        if (!(await confirmedPlace(d, keys!.signPk, itemId, recordId, chain, itemSiteBindBytes))) {
+          if ((await accessState(d.db, d.vault, d.userId, new Date())) === 'off') return failed(target.noun, ACCESS_OFF_TEXT);
+          return { confirm: { form: 'item_site', site: host, itemId, recordId, chain, savedSite, username } };
+        }
+      }
+      // 같은 서비스의 다른 사이트는 저장한 사이트를 괄호로 덧붙인다. 띄어 적어야 앱이 노드에 말한 주소를 거쳐 온 곳으로 읽지 않는다.
+      const did = `${filledAt(held.site)}${peer ? ` (${peer.site})` : ''}에 저장한 값을 넣음`;
+      const context = d.context ? await d.computer.redact(d.context) : contextText(await d.computer.redact(d.title), did, target.oneTime?.code ? CODE_MARK : '');
+      const origin = peer ? `https://${peer.site}` : held.site.origin;
+      const release = () => d.vault.release({ userId: d.userId, source: target.source, field: target.field, origin, context });
       const { value } = await release().catch(async (e) => {
         if (!(e instanceof VaultError) || !e.retryable) throw e;
         await new Promise((resolve) => setTimeout(resolve, d.retryMs ?? VAULT_RETRY_MS));

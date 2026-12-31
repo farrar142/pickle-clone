@@ -22,6 +22,7 @@ import { ComputerOpenError, DEFAULT_LOGIN_STATE_SAVE_MS, DEFAULT_MAX_MODEL_CALLS
 import type { Pause } from './pause.js';
 import type { Step } from './route.js';
 import type { State } from './state.js';
+import { watchSession } from '../../task/liveView.js';
 
 export type Desk = NonNullable<Awaited<ReturnType<typeof openDesk>>>;
 
@@ -165,6 +166,7 @@ export async function openDesk(deps: TaskDeps, taskId: string, resumeRequestId: 
           const keeping = { store: deps.loginStates, vault: opened.vault, db, redis, userId, title: task.title ?? '작업', now, onRestore, onSaved };
           d.loginState = await withStall(startStallMs, 'login_state_watch', () => keepLoginState(keeping)).catch((le) => (logFailure('login_state_unavailable', { taskId }, le), null));
         }
+        if (deps.live) await watchSession(redis, deps.live, taskId, opened);
         return opened;
       } catch (e) {
         // 여는 도중 멈췄으면 여는 쪽이 자기 흔적을 못 지우니 여기서 뒷정리를 부탁한다.
