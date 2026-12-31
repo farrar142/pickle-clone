@@ -1249,6 +1249,13 @@
     <string name="phonebook_use_linked">내 연락처 목록, 전화 부탁, 피클 쓰는 사람 찾기</string>
     <string name="open_no_app">이 파일을 열 수 있는 앱이 없어요</string>
     <string name="connect_key_required">암호화 키를 만들어야 연결할 수 있어요</string>
+    <string name="bubble_share">공유</string>
+    <string name="bubble_share_files">파일 공유</string>
+    <string name="bubble_share_screen">화면 캡처 공유</string>
+    <string name="incoming_call_ask">%1$s에게 전화할까요?</string>
+    <string name="incoming_call_confirm">전화</string>
+    <string name="incoming_call_cancel">취소</string>
+    <string name="account_share_profile_link">프로필 링크 공유</string>
     <string name="usage_title">일일 사용량 한도</string>
     <string name="usage_reset_daily">매일 새벽 4시 초기화</string>
     <string name="usage_exhausted">오늘 한도를 다 썼어요. %1$s 뒤에 다시 쓸 수 있어요.</string>

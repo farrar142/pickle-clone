@@ -1,5 +1,9 @@
 package app.pickleclone.ui.basics
 
+import app.pickleclone.designsystem.ButtonKind
+import app.pickleclone.ui.resources.account_share_profile_link
+import app.pickleclone.ui.peer.rememberShareOut
+import app.pickleclone.protocol.ContactLink
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -109,7 +113,10 @@ internal fun AccountRows(onEdit: (String) -> Unit) {
         trailing = if (editable) ({ Chevron() }) else null,
     )
     row(AccountField.Name, values.name)
-    if (id != null) row(AccountField.PickleId, id)
+    if (id != null) {
+        row(AccountField.PickleId, id)
+        ProfileLinkShare(id)
+    }
     row(AccountField.BirthDate, values.birthDate, editable = !values.birthLocked)
     row(AccountField.Country, values.country?.let(::regionName), editable = !values.birthLocked)
     if (values.birthLocked) {
@@ -223,4 +230,11 @@ private fun CountryEditor(current: String?, busy: Boolean, onSave: (String) -> U
             ListRow(name, onClick = { if (!busy && code != current) onSave(code) }, trailing = { RadioButton(selected = code == current, onClick = null) })
         }
     }
+}
+
+@Composable
+private fun ProfileLinkShare(id: String) {
+    val base = LocalContacts.current?.serverBaseUrl ?: return
+    val out = rememberShareOut()
+    PickleButton(stringResource(Res.string.account_share_profile_link), { out.share(ContactLink.of(base, id)) }, kind = ButtonKind.Text)
 }

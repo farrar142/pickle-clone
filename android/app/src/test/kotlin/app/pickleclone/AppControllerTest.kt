@@ -1,5 +1,6 @@
 package app.pickleclone
 
+import app.pickleclone.ui.Incoming
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -92,6 +93,16 @@ class AppControllerTest {
         assertTrue(url.contains("provider=google"))
         assertTrue(url.contains("app_challenge=${AppVerifier.challenge("fixed-verifier")}"))
         assertTrue(url.contains("invite_token=tok-1"))
+    }
+
+    @Test
+    fun 로그인해_있지_않으면_밖에서_온_것을_버린다() = runBlocking {
+        c.onLink("pickle://draft?text=hi")
+        assertEquals(Incoming.Draft::class, c.incoming.value!!::class)
+        c.consumed(c.incoming.value!!)
+        c.onLink("${fake.baseUrl}/app/ticket")
+        c.onLink("pickle://call")
+        assertNull(c.incoming.value)
     }
 
     @Test

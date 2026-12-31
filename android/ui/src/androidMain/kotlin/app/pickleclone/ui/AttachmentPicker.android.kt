@@ -90,6 +90,13 @@ actual fun rememberAttachmentPicker(onPicked: (List<PickSource>) -> Unit): Attac
     }
 }
 
+/**
+ * 다른 앱이 공유한 것. `content://` 만 읽는다: 우리 파일 주소나 `file://` 을 넘겨 앱의 것을 첨부하게 만들 수 없다.
+ */
+fun sharedSources(context: Context, uris: List<Uri>): List<PickSource> = uris
+    .filter { it.scheme == "content" && it.authority?.substringAfter('@')?.startsWith(context.packageName) == false }
+    .map { sourceOf(context.applicationContext, it) }
+
 private fun sourceOf(context: Context, uri: Uri): PickSource {
     val resolver = context.contentResolver
     val name = runCatching {

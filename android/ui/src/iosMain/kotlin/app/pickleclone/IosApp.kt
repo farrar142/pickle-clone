@@ -1,5 +1,7 @@
 package app.pickleclone
 
+import app.pickleclone.ui.dropShared
+import app.pickleclone.ui.takeShared
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.CompositionLocalProvider
@@ -117,6 +119,11 @@ class IosApp(
     widgetReloader: WidgetReloader,
     liveUrl: String,
 ) {
+    /** 공유 확장(`PickleShare`)이 담아 두는 곳. App Group 이 없는 구성에는 없다. */
+    private val shareInbox: String? = widgetGroup.takeIf { it.isNotEmpty() }
+        ?.let { NSFileManager.defaultManager.containerURLForSecurityApplicationGroupIdentifier(it)?.path }
+        ?.let { "$it/share-inbox" }
+
     init {
         // 아이폰은 설정 앱의 앱 언어를 따른다(명세 16 §10).
         useLanguage(NSLocale.preferredLanguages.firstOrNull() as? String ?: "ko")
@@ -246,6 +253,10 @@ class IosApp(
         NSNotificationCenter.defaultCenter.addObserverForName(UIApplicationWillEnterForegroundNotification, null, NSOperationQueue.mainQueue) { lock.comeBack() }
         // 금고: 채팅에 들어온 때와 다시 앞으로 올 때마다 접근을 이어 간다(명세 03 §4).
         scope.launch { controller.screen.map { it is Screen.Chat }.distinctUntilChanged().collect { if (it) keepVault() } }
+        // 로그아웃한 사이에 담긴 것은 다음 계정에 넘기지 않는다.
+        scope.launch {
+            controller.screen.collect { if (it !is Screen.Chat && it != Screen.Loading && it != Screen.Offline) dropShared(shareInbox) }
+        }
         scope.launch { controller.open(null, restored = false) }
     }
 
@@ -286,6 +297,7 @@ class IosApp(
 
     private fun keepVault() {
         controller.launch { vault.onForeground() }
+        takeShared(shareInbox)?.let { lock.afterUnlock { controller.receive(it) } }
         // 앱이 죽어 멈춘 소리는 앱을 열면 위젯에서도 지운다.
         sounds?.sync()
     }

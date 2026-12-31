@@ -26,9 +26,11 @@ internal fun topViewController(): UIViewController? {
 }
 
 /** 공유 창. 아이패드에서는 화면에 붙여 띄운다. */
-internal fun presentShare(item: Any) {
+internal fun presentShare(item: Any) = presentShareAll(listOf(item))
+
+internal fun presentShareAll(items: List<Any>) {
     val host = topViewController() ?: return
-    val sheet = UIActivityViewController(activityItems = listOf(item), applicationActivities = null)
+    val sheet = UIActivityViewController(activityItems = items, applicationActivities = null)
     sheet.popoverPresentationController?.sourceView = host.view
     host.presentViewController(sheet, animated = true, completion = null)
 }
