@@ -1,7 +1,7 @@
 import { and, eq, inArray } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { cards, contacts, events, peerErrands, peerMessages, peerProposals, peerUsage, pickles, users } from '@pickle/db';
-import { PEER_LIMITS, answerProposal, cancelAppointment, cancelErrand, getCardSnapshot, onDisconnected, postMessage, openErrand, runPeer, type PeerChange, type PeerDeps, type Speaker, type SpeakerAction } from '@pickle/events';
+import { PEER_LIMITS, chargeUsage, usageSettings, answerProposal, cancelAppointment, cancelErrand, getCardSnapshot, onDisconnected, postMessage, openErrand, runPeer, type PeerChange, type PeerDeps, type Speaker, type SpeakerAction } from '@pickle/events';
 import { PEER_CARD_REF, PEER_RESULT_CARD_REF, type PeerCardState, type PeerResultCardState } from '@pickle/protocol';
 import { PEER_TURNS_PER_PEER, runPeerTurn, sweepPeer } from '../../src/peer/engine.js';
 import { ASK_ALERTS_PER_DAY, kstDay, sendPeerPush, syncPeerCards, type PeerNotifyDeps } from '../../src/peer/cards.js';
@@ -273,6 +273,20 @@ describe('대화 차례', () => {
 });
 
 describe('peer 큐', () => {
+  it('내 사용량이 소진이면 내 쪽 말하기가 돌지 않고 용건은 남는다', async () => {
+    const { a, b } = await pair();
+    await chargeUsage(env.t.db, env.redis, a, usageSettings().dailyUnits);
+    let spoken = 0;
+    const workers = startWorkers({ db: env.t.db, redis: env.redis, prefix: env.prefix, speaker: { speak: async () => (spoken++, reply('돼?')) } });
+    const skipped = new Promise<void>((r) => workers.peer!.on('completed', () => r()));
+    const r = await openErrand(workers.peerDeps, { requesterId: a, responderId: b, quote: '물어봐' });
+    if (!r.ok) throw new Error(r.reason);
+    await skipped;
+    expect(spoken).toBe(0);
+    expect(await errand(r.errandId)).toMatchObject({ state: 'active', turnUserId: a });
+    await workers.close();
+  });
+
   it('넣은 차례를 가짜 말하는 쪽으로 돌리고 카드를 맞춘다', async () => {
     const { a, b } = await pair();
     let spoke!: () => void;
