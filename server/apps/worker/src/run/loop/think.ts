@@ -1,7 +1,7 @@
 /** 생각: 그 사이 온 사용자의 말을 받고 모델을 한 번 부른다. */
 import { eq, and } from 'drizzle-orm';
 import { messages, neverItems, pickles, tasks, users, notRewound } from '@pickle/db';
-import { ASK_PERMISSION, ATTACHMENT_GUIDE, CHOOSE_LOGIN_METHOD, END_DECLINED, isVaultRequestName, REPORT_PROGRESS, buildSystemPrompt, computerToolSet, declineToolSet, progressToolSet, hitsNever, pcToolSet, permissionToolSet, screenToolSet, takeoverToolSet, noResultAnswer, onlyNowSentence, usePcToolSet, vaultToolSet, withoutInternalMarks } from '@pickle/agent';
+import { ASK_PERMISSION, ATTACHMENT_GUIDE, CHOOSE_LOGIN_METHOD, END_DECLINED, isVaultRequestName, REPORT_PROGRESS, buildSystemPrompt, computerToolSet, declineToolSet, progressNudge, progressToolSet, hitsNever, pcToolSet, permissionToolSet, screenToolSet, takeoverToolSet, noResultAnswer, onlyNowSentence, usePcToolSet, vaultToolSet, withoutInternalMarks } from '@pickle/agent';
 import { lastSaid, waitNonePending } from '@pickle/events';
 import { sealTask, takeInterrupt } from '@pickle/core/task/interrupt.js';
 import { promptState } from '@pickle/core/chat/promptState.js';
@@ -71,7 +71,9 @@ export async function think(d: Desk, s: State): Promise<Step> {
   if (!d.computerGone && !d.lazy && !d.pcMode) d.session ??= await d.openSession();
   if (d.runId && d.now().getTime() - s.startedAt.getTime() > RUN_LIMIT_MS) throw new TimeLimitError('예약한 작업의 시간 한도를 넘었다');
   const lang = languageOf(said);
-  const ask = { system: d.system, messages: s.messages, tools: toolsNow(d), ...(lang && lang !== 'ko' ? { said: lang } : {}) };
+  // 서버의 안내는 이번 호출에만 싣는다: 바깥 글이 담긴 도구 결과와 섞지 않고 이력에도 남기지 않는다.
+  const nudge = progressNudge(s.messages);
+  const ask = { system: d.system, messages: nudge ? [...s.messages, { role: 'user' as const, content: nudge }] : s.messages, tools: toolsNow(d), ...(lang && lang !== 'ko' ? { said: lang } : {}) };
   if (s.modelCalls >= d.maxModelCalls) throw new StepLimitError(`모델 호출이 ${d.maxModelCalls}번을 넘는다`);
   s.modelCalls += 1;
   let step = await d.askModel(ask);

@@ -1,6 +1,7 @@
 import type { LanguageModelMiddleware } from 'ai';
 import { isNowLine } from './now.js';
 import { STATIC_PROMPT_END } from './prompt.js';
+import { PROGRESS_NUDGE } from './progress.js';
 
 /**
  * Claude API 의 프롬프트 캐시 표시(https://platform.claude.com/docs/en/build-with-claude/prompt-caching).
@@ -23,13 +24,14 @@ function systemBlocks(m: Extract<Message, { role: 'system' }>): Message[] {
   return [marked({ ...m, content: m.content.slice(0, cut) }), marked({ ...m, content: m.content.slice(cut) })];
 }
 
-const isNow = (m: Message): boolean => m.role === 'user' && m.content[0]?.type === 'text' && isNowLine(m.content[0].text);
+/** 「[지금]」 줄과 단계 안내는 호출 하나에만 붙는다. */
+const passing = (m: Message): boolean => m.role === 'user' && m.content[0]?.type === 'text' && (isNowLine(m.content[0].text) || m.content[0].text === PROGRESS_NUDGE);
 
 function transform(params: Params): Params {
   const prompt = params.prompt.flatMap((m) => (m.role === 'system' ? systemBlocks(m) : [m]));
   if (!params.tools?.length) return { ...params, prompt };
-  // 도구를 쓰는 호출은 같은 대화로 다시 부른다. 「[지금]」 줄은 다음 호출에 없거나 달라지므로 그 줄에는 표시하지 않는다.
-  const last = prompt.findLastIndex((m) => m.role !== 'system' && !isNow(m));
+  // 도구를 쓰는 호출은 같은 대화로 다시 부른다. 호출 하나에만 붙는 줄은 다음 호출에 없거나 달라지므로 표시하지 않는다.
+  const last = prompt.findLastIndex((m) => m.role !== 'system' && !passing(m));
   return {
     ...params,
     prompt: prompt.map((m, i) => (i === last ? marked(m) : m)),

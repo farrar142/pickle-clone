@@ -207,8 +207,17 @@ describe.skipIf(!exe)('컴퓨터 도구 — 실제 Chromium 에 CDP 로 붙어 �
       const clicked = await shortTools.execute('browser_click', { ref: ref(/button "비활성 결제"/) }, { seq: 164, gate });
       expect(clicked.ok).toBe(false);
       expect(undone).toBe(1);
+      // 누름이 나간 뒤의 실패는 되돌리지 않는다.
+      const slow = await shortTools.execute('browser_click', { ref: ref(/button "느린 결제"/) }, { seq: 169, gate });
+      expect(slow.ok).toBe(false);
+      expect(undone).toBe(1);
 
       const hold = async (p: Press) => (seen.push(p), '막음');
+      // 스크립트를 달지 않은 링크만 주소를 싣는다.
+      for (const [name, link] of [['소개 보기', `${site.origin}/about`], ['담당 링크', undefined], ['맨 위', undefined]] as const) {
+        await shortTools.execute('browser_click', { ref: ref(new RegExp(`link "${name}"`)) }, { seq: 170, gate: hold });
+        expect(seen.at(-1)!.link).toBe(link);
+      }
       await shortTools.execute('browser_type', { ref: ref(/textbox "메모"/), text: '12,000원', submit: true }, { seq: 165, gate: hold });
       expect(seen.at(-1)).toMatchObject({ names: expect.arrayContaining(['밖의 결제']), pick: false });
       const typed = await shortTools.execute('browser_type', { ref: ref(/textbox "메모"/), text: '한 줄\n' }, { seq: 166, gate: hold });

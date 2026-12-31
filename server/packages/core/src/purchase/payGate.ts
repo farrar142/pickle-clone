@@ -6,7 +6,7 @@ import { and, eq, isNull, sql } from 'drizzle-orm';
 import { permissionRequests, permissionRules, pickles, type Db } from '@pickle/db';
 import { strictAutonomy, type PayJudgeInput, type PayVerdict } from '@pickle/agent';
 import { siteName, type Press } from '@pickle/computer';
-import { moneyIn, pageAmounts, payable, type Money } from './money.js';
+import { amountsIn, moneyIn, pageAmounts, payable, sameCurrency, type Money } from './money.js';
 import { elementLine, hasMoneyWord, nameOf } from './payName.js';
 import { allowsPaying } from './payRule.js';
 import { cardFilled, declinedPurchase, PICKS, purchaseApproval, sameSite, spendApproval, type PurchaseApproval } from './purchase.js';
@@ -19,13 +19,23 @@ export function looksLikePayment(press: Press): boolean {
     press.cardField ||
     /\/(?:checkout|payment|pay|order)(?:[/?#.]|$)/i.test(press.url) ||
     press.headings.some((h) => /결제|주문서|송금|checkout|payment|お支払|決済/i.test(h)) ||
-    moneyIn(press.text).length > 0
+    moneyIn(press.text).length > 0 ||
+    pageAmounts(press.text).length > 0
   );
+}
+
+const PAY_PATH = /pay|checkout|confirm|submit|complete|buy|purchase|order/i;
+
+/** 결제 낱말도 금액도 없는, 같은 사이트의 평범한 링크. */
+function plainLink(press: Press): boolean {
+  if (!press.link || press.names.length === 0 || press.names.some((n) => hasMoneyWord(n) || moneyIn(n).length > 0)) return false;
+  const [from, to] = [siteName(press.url), siteName(press.link)];
+  return !!from && !!to && sameSite(from, to) && !PAY_PATH.test(new URL(press.link).pathname);
 }
 
 /** 모델에 물을 누름. 좁히지 않고 넓게 잡는다. `filled`: 앞의 승인 뒤로 카드를 넣었다. */
 export const isCandidate = (press: Press, filled: boolean): boolean =>
-  !press.pick && (filled || press.names.length === 0 || press.names.some((n) => hasMoneyWord(n) || moneyIn(n).length > 0) || looksLikePayment(press));
+  !press.pick && (filled || (!plainLink(press) && (press.names.length === 0 || press.names.some((n) => hasMoneyWord(n) || moneyIn(n).length > 0) || looksLikePayment(press))));
 
 /** 모델이 마지막으로 본 화면. */
 function lastPage(seen: unknown): string {
@@ -84,12 +94,15 @@ export interface Judged {
  */
 function withinApproved(approval: PurchaseApproval, press: Press): boolean {
   const had = payable([approval.title, ...approval.lines]);
-  return had.length === 0 || amountsOf(press).every((a) => had.some((h) => h.currency === a.currency && a.value <= h.value));
+  return had.length === 0 || amountsOf(press).every((a) => had.some((h) => sameCurrency(h, a) && a.value <= h.value));
 }
 
 function amountsOf(press: Press): Money[] {
   const page = pageAmounts(press.text);
-  return page.length > 0 ? page : press.names.filter((n) => !/할인|적립|割引|\boff\b|discount|save/i.test(n)).flatMap(moneyIn);
+  if (page.some((a) => a.currency)) return page;
+  const named = press.names.filter((n) => !/할인|적립|割引|\boff\b|discount|save/i.test(n)).flatMap(moneyIn);
+  // 화면의 합계에 단위가 없으면 버튼의 금액도 함께 본다.
+  return [...named, ...page.filter((a) => !named.some((n) => n.value === a.value))];
 }
 
 /**
@@ -128,15 +141,24 @@ export async function judgePress(
     headings: press.headings.slice(0, 8).map((h) => h.slice(0, 80)),
     button,
     role: press.role,
-    amounts: press.text.split('\n').filter((l) => moneyIn(l).length > 0).slice(0, 12).map((l) => l.trim().slice(0, 120)),
+    amounts: press.text.split('\n').filter((l) => amountsIn(l).length > 0).slice(0, 12).map((l) => l.trim().slice(0, 120)),
     around: press.around,
     cardField: press.cardField,
-    pressed,
+    pressed: pressed.map((x) => ({ button: x.button, host: x.host })),
     approval: approval ? { title: approval.title, lines: approval.lines } : null,
     rules: scoped,
   });
   const check = { ms: Date.now() - started, press: verdict.press, relation: verdict.relation };
-  if (verdict.press === 'step') return { held: null, check };
+  const write = (value: NonNullable<PurchaseApproval['press']> | null) => db.update(permissionRequests).set({ press: value }).where(eq(permissionRequests.id, approval!.id));
+  const before = approval?.press ?? null;
+  const undo = async () => void (await write(before));
+  if (verdict.press === 'step') {
+    // 결제 낱말 버튼을 금액이 있는 화면에서 눌렀으면 승인에 남긴다. 다음 결제 누름은 이것에 이어지는지 본다.
+    const priced = press.names.some(hasMoneyWord) && press.text.split('\n').some((l) => amountsIn(l).length > 0);
+    if (!approval || !priced) return { held: null, check };
+    await write({ ...before, site: before?.site ?? null, presses: [...pressed, { button, host, step: true }] });
+    return { held: null, check, undo };
+  }
   if (verdict.rule >= 1 && verdict.rule <= scoped.length) gated = false;
 
   const block = async (): Promise<Judged> => ({ held: { text: (await declinedPurchase(db, o.taskId, o.after)) ? PAY_DECLINED_TEXT : PAY_APPROVAL_TEXT, key: `${host}|${button}` }, check });
@@ -146,15 +168,13 @@ export async function judgePress(
     await spendApproval(db, o.taskId, o.at);
     return gated ? block() : { held: null, check };
   }
-  const last = pressed.at(-1);
+  const last = pressed.findLast((x) => !x.step);
   // 처음 누름은 승인의 사이트에서만, 이어지는 누름은 앞 누름에서 이어진 이동이면 다른 사이트여도 된다.
   const there = sameSite(approval.press?.site, host) || (!!last && (sameSite(last.host, host) || !approval.press?.moved));
   if (gated && !(there && withinApproved(approval, press))) return block();
 
-  const before = approval.press ?? null;
-  const write = (value: typeof before) => db.update(permissionRequests).set({ press: value }).where(eq(permissionRequests.id, approval.id));
   await write({ site: before?.site ?? (host || null), presses: [...pressed, { button, host }] });
-  return { held: null, check, undo: async () => void (await write(before)) };
+  return { held: null, check, undo };
 }
 
 /** 누른 뒤에 모델이 주소를 따로 열었다: 그다음 누름은 앞 누름에서 이어진 이동이 아니다. */
