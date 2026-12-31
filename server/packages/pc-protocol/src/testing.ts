@@ -7,6 +7,7 @@ import type { PcDirectory, PcReply, PcSummary } from './directory.js';
 import type { Judge, PcLevel } from './judgment.js';
 import type { PcApproval, PcAsk, PcCall } from './messages.js';
 import { PcRuntime, type Execute } from './runtime.js';
+import { secretInputs } from './tools.js';
 import { approvalMessage, capMessage, inputHash, pairCodeHash, pairMac, pairPcMacMessage, pairPhoneMacMessage, publicKeyText, sameMac, signByPhone, type SignedCap } from './signing.js';
 
 export const FAKE_FOLDER = 'C:\\Users\\fake\\피클';
@@ -41,7 +42,8 @@ export const reviewExecute: Execute = async (call, context) => {
 
 /** 앱 쪽: 폰 열쇠로 등록을 승인하고 명령과 상한에 서명한다. */
 export class FakePhone {
-  private readonly privateKey: KeyObject;
+  /** 옛 앱처럼 서명하는 시험이 쓴다. */
+  readonly privateKey: KeyObject;
   readonly publicKey: string;
   private serial = 0;
 
@@ -73,7 +75,7 @@ export class FakePhone {
       const message = screen.kind === 'app-grant' ? appGrantMessage({ ...base, card: screen }) : screenActMessage({ ...base, card: screen, taskId, seq, tool, inputHash: inputHash(input), reasons });
       return { nonce, signature: signByPhone(this.privateKey, message) };
     }
-    return { nonce, signature: signByPhone(this.privateKey, approvalMessage({ pcId, taskId, seq, tool, inputHash: inputHash(input), folder, nonce, expiresAt, ...(outside === undefined ? {} : { outside }), ...(targets ? { targets } : {}) })) };
+    return { nonce, signature: signByPhone(this.privateKey, approvalMessage({ pcId, taskId, seq, tool, ...(secretInputs(input).length > 0 ? { secrets: true } : {}), inputHash: inputHash(input), folder, nonce, expiresAt, ...(outside === undefined ? {} : { outside }), ...(targets ? { targets } : {}) })) };
   }
 }
 

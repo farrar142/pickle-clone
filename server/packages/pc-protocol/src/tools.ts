@@ -37,11 +37,30 @@ export const PC_LIMITS = {
   /** 목록·카드에 싣는 제목과 주소(출처와 경로)의 글자 수. */
   tabTitle: 80,
   tabUrl: 200,
+  /** `pc_run` 에 넣는 비밀 값의 수와 항목 이름. */
+  secrets: 5,
+  secretName: 80,
 } as const;
 
+/** `pc_run` 에 넣는 비밀 하나: 금고 항목의 이름과 그 값을 담을 환경 변수. 값은 입력에 없다. */
+export type PcSecretInput = { name: string; env: string };
+
+/** 명령이 도는 방식을 바꾸는 환경 변수에는 넣지 않는다. */
+const RESERVED_ENV = /^(PICKLE_|PC_|NODE_|DOTNET_|COR_|PS)|^(PATH|PATHEXT|COMSPEC|SYSTEMROOT|SYSTEMDRIVE|WINDIR|TEMP|TMP|HOME|HOMEDRIVE|HOMEPATH|USERPROFILE|APPDATA|LOCALAPPDATA|PROGRAMDATA|PROGRAMFILES|HTTP_PROXY|HTTPS_PROXY|ALL_PROXY|NO_PROXY)$/;
+export const isSecretEnvName = (name: string): boolean => /^[A-Z][A-Z0-9_]{0,63}$/.test(name) && !RESERVED_ENV.test(name);
+
+/** `pc_run` 이 비밀 값을 넣는가. */
+export const secretInputs = (input: unknown): PcSecretInput[] => {
+  const secrets = (input as { secrets?: unknown } | null)?.secrets;
+  return Array.isArray(secrets) ? (secrets as PcSecretInput[]) : [];
+};
+
+/** 비밀 값을 넣은 일에는 주지 않는 도구: 값이 그림이나 파일째 밖으로 나간다. */
+export const SECRET_BLOCKED_TOOLS: ReadonlySet<string> = new Set(['pc_send_file', 'screen_capture', 'browser_screenshot']);
+
 interface Field {
-  /** `tabs` 는 `PcTabInput` 의 목록이다. `min`·`max` 는 개수. */
-  type: 'string' | 'integer' | 'boolean' | 'tabs';
+  /** `tabs` 는 `PcTabInput` 의, `secrets` 는 `PcSecretInput` 의 목록이다. `min`·`max` 는 개수. */
+  type: 'string' | 'integer' | 'boolean' | 'tabs' | 'secrets';
   required?: boolean;
   /** 글은 글자 수, 수는 값의 상한. */
   max?: number;
@@ -74,6 +93,7 @@ export const PC_TOOL_FIELDS: Record<PcToolName, Record<string, Field>> = {
     explain: { type: 'string', required: true, max: PC_LIMITS.explainChars },
     cwd: { type: 'string', min: 1, max: 4096 },
     timeout: { type: 'integer', min: 1, max: PC_LIMITS.maxTimeoutSeconds },
+    secrets: { type: 'secrets', min: 1, max: PC_LIMITS.secrets },
   },
   browser_open: { url: { type: 'string', required: true, min: 1, max: 8192 } },
   browser_click: { ref: { type: 'string', required: true, max: 64 } },
@@ -100,7 +120,7 @@ export const PC_TOOL_FIELDS: Record<PcToolName, Record<string, Field>> = {
 /** 닫을 탭 하나. PC 는 `tab` 만 믿고, 카드에는 자기가 본 제목·주소를 싣는다. */
 export type PcTabInput = { tab: number; title?: string; url?: string };
 
-export type PcInput = Record<string, string | number | boolean | PcTabInput[]>;
+export type PcInput = Record<string, string | number | boolean | PcTabInput[] | PcSecretInput[]>;
 
 /** 모델이 옮겨 적은 제목·주소. 목록이 준 것보다 넉넉히 받는다. */
 const TAB_TEXT: Record<string, number> = { title: 400, url: 800 };
@@ -123,6 +143,22 @@ function checkTabs(v: unknown, f: Field): string | null {
   return null;
 }
 
+function checkSecrets(v: unknown, f: Field): string | null {
+  if (!Array.isArray(v)) return 'secrets 는 목록이어야 한다';
+  if (v.length < (f.min ?? 0) || v.length > (f.max ?? Infinity)) return `secrets 는 ${f.min}개에서 ${f.max}개까지다`;
+  const seen = new Set<string>();
+  for (const item of v as unknown[]) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) return 'secrets 의 항목은 객체여야 한다';
+    const { name, env, ...rest } = item as Record<string, unknown>;
+    if (Object.keys(rest).length > 0) return `secrets 의 모르는 칸: ${Object.keys(rest)[0]}`;
+    if (typeof name !== 'string' || !name.isWellFormed() || !name || name.length > PC_LIMITS.secretName) return 'secrets 의 name 이 틀렸다';
+    if (typeof env !== 'string' || !isSecretEnvName(env)) return 'secrets 의 env 는 대문자·숫자·밑줄로 적고 시스템이 쓰는 이름은 쓰지 않는다';
+    if (seen.has(env)) return `secrets 에 같은 env 가 두 번 있다: ${env}`;
+    seen.add(env);
+  }
+  return null;
+}
+
 /** 잘못된 입력은 실행하지 않고 까닭을 돌려준다. 맞으면 null. */
 export function checkPcInput(tool: PcToolName, input: unknown): string | null {
   if (!input || typeof input !== 'object' || Array.isArray(input)) return '입력이 객체가 아니다';
@@ -135,8 +171,8 @@ export function checkPcInput(tool: PcToolName, input: unknown): string | null {
       if (f.required) return `빠진 칸: ${key}`;
       continue;
     }
-    if (f.type === 'tabs') {
-      const wrong = checkTabs(v, f);
+    if (f.type === 'tabs' || f.type === 'secrets') {
+      const wrong = f.type === 'tabs' ? checkTabs(v, f) : checkSecrets(v, f);
       if (wrong) return wrong;
     } else if (f.type === 'integer') {
       if (!Number.isSafeInteger(v)) return `${key} 는 정수여야 한다`;

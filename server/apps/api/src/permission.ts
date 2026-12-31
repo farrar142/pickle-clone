@@ -1,7 +1,7 @@
 import { and, eq, isNull } from 'drizzle-orm';
 import type { Redis } from 'ioredis';
 import { cards, pcs, permissionRequests, tasks, type Db } from '@pickle/db';
-import { appGrantMessage, approvalMessage, inputHash, screenActMessage, verifyByPhone, type AskReason, type PcToolName, type ScreenCard } from '@pickle/pc-protocol';
+import { appGrantMessage, approvalMessage, inputHash, screenActMessage, secretInputs, verifyByPhone, type AskReason, type PcInput, type PcToolName, type ScreenCard } from '@pickle/pc-protocol';
 import type { ComputerQueue } from './app.js';
 import type { PcHub } from './pcHub.js';
 import { ACTIVE_STATUSES, cancelRequested, announcePermissionAnswer, applyPermissionAnswerTx, declinesOption, interruptTask, patchCardTx, postMessageTx, publishEnvelope, type Envelope } from '@pickle/events';
@@ -69,7 +69,7 @@ export async function approvePcCommand(deps: { db: Db; redis: Redis; now: () => 
     if (task?.status !== 'awaiting_permission' || expiresAt <= deps.now()) return { result: 'permission_closed' };
     const [pc] = await tx.select({ key: pcs.phonePublicKey }).from(pcs).where(and(eq(pcs.id, pcId), eq(pcs.userId, userId), isNull(pcs.revokedAt)));
     // PC 가 다시 확인한다. 여기서는 틀린 서명으로 카드가 닫히지 않게 한다.
-    const statement = { pcId, taskId, seq, tool: tool as PcToolName, inputHash: inputHash(input), folder, nonce, expiresAt, ...(targets ? { targets } : {}) };
+    const statement = { pcId, taskId, seq, tool: tool as PcToolName, inputHash: inputHash(input), folder, nonce, expiresAt, ...(targets ? { targets } : {}), ...(secretInputs(input as PcInput).length > 0 ? { secrets: true } : {}) };
     const signs = (message: string): boolean => !!pc && verifyByPhone(pc.key, message, signature);
     const card = data.request.screen as ScreenCard | undefined;
     if (card) {

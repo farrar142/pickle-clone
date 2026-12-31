@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { APPROVAL_TTL_MS, type Judge, type PcCall } from '../src/index.js';
-import { PcRuntime, type Execute, type Journal, type JournalEntry, type Release } from '../src/runtime.js';
+import { PcRuntime, type Execute, type Journal, type JournalEntry, type MarkStore, type Release, type TaskMarks } from '../src/runtime.js';
 import { FakePcDirectory, FakePhone, fakeJudge, reviewExecute } from '../src/testing.js';
 
 const PC = randomUUID();
@@ -410,5 +410,60 @@ describe('리뷰용 가짜 실행', () => {
     stop.abort();
     expect(await slow).toMatchObject({ ok: true });
     expect(await run('echo a')).toMatchObject({ ok: true, output: { text: '가짜 PC 에서 실행: echo a' } });
+  });
+});
+
+describe('명령에 넣는 비밀 값', () => {
+  const VALUE = 'fake-token/+ 9';
+  const input = { command: 'deploy', explain: '올려요', secrets: [{ name: '배포 토큰', env: 'DEPLOY_TOKEN' }] };
+  const run = (over: Partial<PcCall> = {}) => call({ tool: 'pc_run', input, ...over });
+  const echoed = () => [VALUE, Buffer.from(VALUE).toString('base64'), Buffer.from(`user:${VALUE}`).toString('base64'), encodeURIComponent(VALUE), Buffer.from(VALUE).toString('hex')];
+
+  function make(marks?: MarkStore) {
+    const phone = new FakePhone();
+    const got: unknown[] = [];
+    const execute: Execute = async (c) => {
+      got.push(c.env);
+      return { ok: true, output: { text: echoed().join(' '), image: { mime: 'image/png', data: 'AAAA' }, file: { name: 'a', mime: 'text/plain', data: 'AAAA' } } };
+    };
+    const runtime = new PcRuntime({ pcId: PC, userId: USER, phonePublicKey: phone.publicKey, judge: () => ({ kind: 'run' }), execute, ...(marks ? { marks } : {}) });
+    const approve = async (c: PcCall) => {
+      const r = await runtime.handle(c);
+      if (r.status !== 'ask') throw new Error(r.status);
+      expect(r.ask.reasons).toContain('secrets');
+      return phone.approve(PC, c, r.ask);
+    };
+    return { phone, runtime, approve, got };
+  }
+
+  it('판정이 「바로」여도 묻고, 값은 승인과 함께 받아 실행에만 주며, 결과에서 가린다', async () => {
+    const { runtime, approve, got } = make();
+    const c = run();
+    const approval = await approve(c);
+    expect(got).toEqual([]);
+    const done = await runtime.handle({ ...c, approval, env: { DEPLOY_TOKEN: VALUE } });
+    expect(got).toEqual([{ DEPLOY_TOKEN: VALUE }]);
+    expect(done).toMatchObject({ status: 'done', ok: true });
+    const text = JSON.stringify(done);
+    for (const form of echoed()) expect(text).not.toContain(form);
+    expect(text).not.toContain('AAAA');
+    // 뒤의 다른 도구의 결과에도 같은 가림이 걸리고, 파일 보내기는 하지 않는다.
+    const read = await runtime.handle(call({ seq: 2, tool: 'pc_read', input: { path: '피클\\out.txt' } }));
+    expect(JSON.stringify(read)).not.toContain(VALUE);
+    expect(await runtime.handle(call({ seq: 3, tool: 'pc_send_file', input: { path: '피클\\out.txt' } }))).toMatchObject({ status: 'blocked' });
+  });
+
+  it('바깥 글을 읽은 일, 값이 없는 승인, 값을 잊은 뒤에는 실행하지 않는다', async () => {
+    const saved = new Map<string, TaskMarks>();
+    const marks: MarkStore = { get: (id) => saved.get(id) ?? { tainted: false, pcRead: false }, add: (id, m) => void saved.set(id, { ...saved.get(id), ...m }) };
+    const { runtime, approve, got } = make(marks);
+    expect(await runtime.handle(run({ taskId: 'outside', tainted: true }))).toMatchObject({ status: 'blocked' });
+    const bare = run();
+    expect(await runtime.handle({ ...bare, approval: await approve(bare) })).toMatchObject({ status: 'blocked' });
+    const c = run({ seq: 2 });
+    await runtime.handle({ ...c, approval: await approve(c), env: { DEPLOY_TOKEN: VALUE } });
+    expect(got).toHaveLength(1);
+    const restarted = make(marks).runtime;
+    expect(await restarted.handle(call({ seq: 3, tool: 'pc_read', input: { path: '피클\\out.txt' } }))).toMatchObject({ status: 'blocked' });
   });
 });

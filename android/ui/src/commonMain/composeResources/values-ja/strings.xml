@@ -898,6 +898,7 @@
     <string name="pc_field_submit">入力後に送信</string>
     <string name="pc_field_append">末尾に追加</string>
     <string name="pc_field_cwd">実行場所</string>
+    <string name="pc_field_secrets">渡す秘密情報</string>
     <string name="pc_field_timeout">制限時間（秒）</string>
     <string name="pc_field_folder">作業フォルダー</string>
     <string name="pc_reason_delete">削除</string>
@@ -941,6 +942,7 @@
     <string name="pc_reason_screen_app">初めて扱うプログラム</string>
     <string name="pc_reason_send">送信</string>
     <string name="pc_reason_pay">支払い</string>
+    <string name="pc_reason_secrets">このコマンドは値を読み取り、ファイルに残せます</string>
     <string name="pc_reason_link">リンクを開く</string>
     <string name="pc_reason_unnamed">名前のわからない場所</string>
     <string name="pc_card_app_grant">%1$sでこのプログラムを扱ってもいいですか？</string>

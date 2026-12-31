@@ -143,6 +143,8 @@ data class ApprovalStatement(
     val outside: Long? = null,
     /** 내 탭 카드에 보이는 대상. 서명에 담는다(명세 08 §8). */
     val targets: List<PcTab>? = null,
+    /** 비밀 값을 넣는 명령. 경고를 보인 화면의 서명만 PC 가 받는다. */
+    val secrets: Boolean = false,
 )
 
 /** 카드의 탭 하나: PC 가 본 제목과 주소(출처와 경로). */
@@ -151,7 +153,9 @@ data class PcTab(val tab: Long, val title: String, val url: String)
 private fun tabsJson(tabs: List<PcTab>) = JsonArray(tabs.map { JsonArray(listOf(JsonPrimitive(it.tab), JsonPrimitive(it.title), JsonPrimitive(it.url))) })
 
 fun approvalMessage(s: ApprovalStatement): String =
-    if (s.targets != null) {
+    if (s.secrets) {
+        message("approve-secrets", s.pcId, s.taskId, s.seq, s.tool, s.inputHash, s.folder, s.nonce, s.expiresAt, s.outside)
+    } else if (s.targets != null) {
         message("approve-tabs", s.pcId, s.taskId, s.seq, s.tool, s.inputHash, s.folder, s.nonce, s.expiresAt, tabsJson(s.targets), s.outside)
     } else if (s.outside == null) {
         message("approve", s.pcId, s.taskId, s.seq, s.tool, s.inputHash, s.folder, s.nonce, s.expiresAt)

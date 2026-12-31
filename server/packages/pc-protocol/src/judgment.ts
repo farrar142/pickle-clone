@@ -38,6 +38,8 @@ export const ASK_REASONS = [
   'pay',
   /** 링크를 누른다. */
   'link',
+  /** 명령에 비밀 값을 넣는다(명세 21 §9). 늘 묻는다. */
+  'secrets',
   /** 글을 적은 프로그램에서 이름을 모르는 자리를 누른다. */
   'unnamed',
 ] as const;
