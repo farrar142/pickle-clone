@@ -7,5 +7,18 @@
     <string name="widget_call_desc">Call %1$s</string>
     <string name="widget_default_name">Pickle</string>
     <string name="widget_small_description">Chat and call (small)</string>
-    <string name="widget_large_description">Chat and call (large)</string>
+    <string name="widget_large_description">Chat, call, music and timer</string>
+    <string name="widget_music">Music</string>
+    <string name="widget_music_on">Music ♪</string>
+    <string name="widget_sound">Sounds</string>
+    <string name="widget_sound_rain">Rain</string>
+    <string name="widget_sound_waves">Waves</string>
+    <string name="widget_volume">Volume %1$d</string>
+    <string name="widget_volume_down">Volume down</string>
+    <string name="widget_volume_up">Volume up</string>
+    <string name="widget_timer">Timer</string>
+    <string name="widget_timer_minutes">%1$d min</string>
+    <string name="widget_sounds_channel">Music and timer</string>
+    <string name="widget_sounds_playing">Playing sounds</string>
+    <string name="widget_sounds_stop">Stop</string>
 </resources>

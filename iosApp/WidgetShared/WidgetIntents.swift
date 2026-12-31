@@ -9,6 +9,27 @@ enum WidgetRequests {
     enum Open { case chat, call }
 
     @MainActor static var handler: ((Open) -> Void)?
+    @MainActor static var sound: ((String) -> Void)?
+}
+
+/** 배경음악·소리·음량·타이머. 앱을 띄우지 않고 앱 프로세스에서 튼다. 값은 `SoundAction.key` 다. */
+struct PickleSoundIntent: AudioPlaybackIntent {
+    static let title: LocalizedStringResource = "widget.sounds"
+    static let isDiscoverable = false
+
+    @Parameter(title: "widget.sounds") var action: String
+
+    init() {}
+
+    init(_ action: String) {
+        self.action = action
+    }
+
+    @MainActor
+    func perform() async throws -> some IntentResult {
+        WidgetRequests.sound?(action)
+        return .result()
+    }
 }
 
 struct OpenPickleChatIntent: AppIntent {

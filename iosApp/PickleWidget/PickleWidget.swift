@@ -28,9 +28,14 @@ struct PickleEntry: TimelineEntry {
     var name = String(localized: "widget.pickle")
     var plain: String?
     var image: UIImage?
+    var sounds: [String: String] = [:]
 
     static func read() -> PickleEntry {
-        if let group = setting("PickleKeychainGroup") { return fromKeychain(group) }
+        if let group = setting("PickleKeychainGroup") {
+            var entry = fromKeychain(group)
+            if let values = keychain(group, "sounds"), values["install"] == installStamp { entry.sounds = values }
+            return entry
+        }
         var entry = PickleEntry()
         guard let group = setting("PickleAppGroup"),
               let folder = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group)?.appendingPathComponent("widget")
@@ -40,27 +45,34 @@ struct PickleEntry: TimelineEntry {
             entry.apply(values)
         }
         entry.image = UIImage(contentsOfFile: folder.appendingPathComponent("look.png").path)
+        if let data = try? Data(contentsOf: folder.appendingPathComponent("sounds.json")),
+           let values = try? JSONDecoder().decode([String: String].self, from: data) {
+            entry.sounds = values
+        }
         return entry
     }
 
     private static func fromKeychain(_ group: String) -> PickleEntry {
         var entry = PickleEntry()
+        guard let values = keychain(group, "snapshot"), values["install"] == installStamp
+        else { return entry }
+        entry.apply(values)
+        entry.image = values["look"].flatMap { Data(base64Encoded: $0) }.flatMap(UIImage.init(data:))
+        return entry
+    }
+
+    private static func keychain(_ group: String, _ account: String) -> [String: String]? {
         let query: [CFString: Any] = [
             kSecClass: kSecClassGenericPassword,
             kSecAttrService: "app.pickleclone.widget",
-            kSecAttrAccount: "snapshot",
+            kSecAttrAccount: account,
             kSecAttrAccessGroup: group,
             kSecReturnData: true,
             kSecMatchLimit: kSecMatchLimitOne,
         ]
         var result: CFTypeRef?
-        guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess, let data = result as? Data,
-              let values = try? JSONDecoder().decode([String: String].self, from: data),
-              values["install"] == installStamp
-        else { return entry }
-        entry.apply(values)
-        entry.image = values["look"].flatMap { Data(base64Encoded: $0) }.flatMap(UIImage.init(data:))
-        return entry
+        guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess, let data = result as? Data else { return nil }
+        return try? JSONDecoder().decode([String: String].self, from: data)
     }
 
     /** 앱 번들이 든 폴더 이름. 지웠다 다시 깔면 바뀌어, 키체인에 남은 전 설치의 사본을 쓰지 않는다. */
@@ -101,11 +113,12 @@ struct PickleWidgetView: View {
         Group {
             if family == .systemMedium {
                 HStack(spacing: 12) {
-                    picture
-                    VStack(spacing: 8) {
+                    VStack(spacing: 6) {
+                        picture
                         name
                         buttons
                     }
+                    sounds
                 }
             } else {
                 // 글자를 키워 자리가 모자라면 이름을 먼저 숨긴다.
@@ -151,6 +164,38 @@ struct PickleWidgetView: View {
                 .accessibilityLabel(Text(callDescription))
         }
         .buttonStyle(.bordered)
+        .tint(accent)
+    }
+
+    private var sounds: some View {
+        let music = entry.sounds["music"] == "1"
+        let ambient = entry.sounds["ambient"] ?? ""
+        let volume = entry.sounds["volume"] ?? "3"
+        let minutes = Int(entry.sounds["timer"] ?? "") ?? 0
+        let end = Date(timeIntervalSince1970: (Double(entry.sounds["timerEndsAt"] ?? "") ?? 0) / 1000)
+        let counting = minutes > 0 && end > Date()
+        let sound: LocalizedStringKey = ambient == "rain" ? "widget.sound.rain" : ambient == "waves" ? "widget.sound.waves" : "widget.sound"
+        return VStack(spacing: 8) {
+            if counting {
+                Text(end, style: .timer).font(.footnote).monospacedDigit().multilineTextAlignment(.center)
+            }
+            HStack(spacing: 6) {
+                Button(intent: PickleSoundIntent("music")) { label(music ? "widget.music.on" : "widget.music") }
+                Button(intent: PickleSoundIntent("sound")) { label(sound) }
+            }
+            Button(intent: PickleSoundIntent("timer")) {
+                label(counting ? "widget.timer.minutes \(minutes)" : "widget.timer")
+            }
+            HStack(spacing: 6) {
+                Button(intent: PickleSoundIntent("volume_down")) { label("−") }
+                    .accessibilityLabel(Text("widget.volume.down"))
+                Text("widget.volume \(volume)").font(.footnote).lineLimit(1).minimumScaleFactor(0.7)
+                Button(intent: PickleSoundIntent("volume_up")) { label("+") }
+                    .accessibilityLabel(Text("widget.volume.up"))
+            }
+        }
+        .buttonStyle(.bordered)
+        .controlSize(.mini)
         .tint(accent)
     }
 

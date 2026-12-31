@@ -7,5 +7,18 @@
     <string name="widget_call_desc">%1$sに電話</string>
     <string name="widget_default_name">Pickle</string>
     <string name="widget_small_description">チャットと通話（小）</string>
-    <string name="widget_large_description">チャットと通話（大）</string>
+    <string name="widget_large_description">会話・通話・音楽・タイマー</string>
+    <string name="widget_music">音楽</string>
+    <string name="widget_music_on">音楽 ♪</string>
+    <string name="widget_sound">サウンド</string>
+    <string name="widget_sound_rain">雨</string>
+    <string name="widget_sound_waves">波</string>
+    <string name="widget_volume">音量 %1$d</string>
+    <string name="widget_volume_down">音量を下げる</string>
+    <string name="widget_volume_up">音量を上げる</string>
+    <string name="widget_timer">タイマー</string>
+    <string name="widget_timer_minutes">%1$d分</string>
+    <string name="widget_sounds_channel">音楽とタイマー</string>
+    <string name="widget_sounds_playing">サウンド再生中</string>
+    <string name="widget_sounds_stop">停止</string>
 </resources>

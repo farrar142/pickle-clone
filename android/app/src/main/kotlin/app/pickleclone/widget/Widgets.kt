@@ -9,11 +9,15 @@ import android.content.Intent
 import android.content.res.Configuration
 import android.content.res.Resources
 import android.graphics.BitmapFactory
+import android.os.SystemClock
 import android.view.View
 import android.widget.RemoteViews
 import app.pickleclone.R
 import app.pickleclone.protocol.PickleLook
 import app.pickleclone.protocol.WireJson
+import app.pickleclone.ui.widget.SoundAction
+import app.pickleclone.ui.widget.SoundState
+import app.pickleclone.ui.widget.SoundTrack
 import app.pickleclone.ui.widget.WidgetOpen
 import app.pickleclone.ui.widget.WidgetPin
 import app.pickleclone.ui.widget.WidgetSnapshot
@@ -96,11 +100,38 @@ private fun widgetViews(context: Context, layout: Int, hidesName: Boolean): Remo
         setOnClickPendingIntent(R.id.widget_root, openIntent(context, WidgetOpen.Chat))
         setOnClickPendingIntent(R.id.widget_chat, openIntent(context, WidgetOpen.Chat))
         setOnClickPendingIntent(R.id.widget_call, openIntent(context, WidgetOpen.Call))
+        if (layout == R.layout.widget_large) soundViews(context, phone, SoundPrefs(context).load())
     }
 }
 
+private fun RemoteViews.soundViews(context: Context, phone: Context, state: SoundState) {
+    val ambient = when (state.ambient) {
+        SoundTrack.Rain -> R.string.widget_sound_rain
+        SoundTrack.Waves -> R.string.widget_sound_waves
+        else -> R.string.widget_sound
+    }
+    setTextViewText(R.id.widget_music, phone.getString(if (state.music) R.string.widget_music_on else R.string.widget_music))
+    setTextViewText(R.id.widget_sound, phone.getString(ambient))
+    setTextViewText(R.id.widget_volume, phone.getString(R.string.widget_volume, state.volume))
+    val left = state.timerEndsAt - System.currentTimeMillis()
+    val counting = state.timerMinutes > 0 && left > 0
+    setViewVisibility(R.id.widget_countdown, if (counting) View.VISIBLE else View.GONE)
+    setChronometerCountDown(R.id.widget_countdown, true)
+    setChronometer(R.id.widget_countdown, SystemClock.elapsedRealtime() + left, null, counting)
+    setTextViewText(R.id.widget_timer, if (counting) phone.getString(R.string.widget_timer_minutes, state.timerMinutes) else phone.getString(R.string.widget_timer))
+    setContentDescription(R.id.widget_volume_down, phone.getString(R.string.widget_volume_down))
+    setContentDescription(R.id.widget_volume_up, phone.getString(R.string.widget_volume_up))
+    for ((id, action) in listOf(
+        R.id.widget_music to SoundAction.Music,
+        R.id.widget_sound to SoundAction.Ambient,
+        R.id.widget_volume_down to SoundAction.VolumeDown,
+        R.id.widget_volume_up to SoundAction.VolumeUp,
+        R.id.widget_timer to SoundAction.Timer,
+    )) setOnClickPendingIntent(id, SoundService.intent(context, action))
+}
+
 /** 위젯의 문구는 앱에서 고른 언어가 아니라 휴대폰 언어를 따른다. 버튼 글자는 런처가 그렇게 읽는다. */
-private fun phoneLanguage(context: Context): Context =
+internal fun phoneLanguage(context: Context): Context =
     context.createConfigurationContext(Configuration(context.resources.configuration).apply { setLocales(Resources.getSystem().configuration.locales) })
 
 /** 받침 없는 한글로 끝나면 「와」를 쓴다. */

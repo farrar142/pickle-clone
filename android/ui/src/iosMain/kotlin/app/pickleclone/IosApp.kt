@@ -56,6 +56,12 @@ import app.pickleclone.ui.widget.IosWidgetPin
 import app.pickleclone.ui.widget.IosWidgetSnapshot
 import app.pickleclone.ui.widget.KeychainWidgetStore
 import app.pickleclone.ui.widget.WidgetOpen
+import platform.Foundation.timeIntervalSince1970
+import platform.Foundation.NSDate
+import app.pickleclone.ui.widget.SoundState
+import app.pickleclone.ui.widget.SoundController
+import app.pickleclone.ui.widget.SoundAction
+import app.pickleclone.ui.widget.IosSoundOutput
 import app.pickleclone.ui.widget.WidgetReloader
 import app.pickleclone.ui.widget.WidgetStore
 import app.pickleclone.vault.IosMasterKeyStore
@@ -142,6 +148,25 @@ class IosApp(
     private val browser = LoginBrowser(baseUrl, ::keyWindow, appScheme.ifEmpty { null })
 
     private val hasWidget = widgetGroup.isNotEmpty() || widgetKeychainGroup.isNotEmpty()
+    private val widgets: WidgetStore? by lazy { if (hasWidget) widgetStore(widgetGroup, widgetKeychainGroup) else null }
+
+    /** 위젯의 배경음악·타이머. 위젯이 없는 빌드에는 없다. */
+    private val sounds: SoundController? by lazy {
+        widgets?.let { store ->
+            val output = IosSoundOutput()
+            SoundController(
+                output,
+                now = { (NSDate().timeIntervalSince1970 * 1000).toLong() },
+                load = { SoundState.fromValues(store.loadSounds()) },
+                save = { store.saveSounds(it.toValues()); widgetReloader.reload() },
+            ).also { output.onInterrupted = it::stop }
+        }
+    }
+
+    init {
+        // 새로 뜬 프로세스는 틀고 있는 것이 없다.
+        sounds?.reset()
+    }
 
     private val controller = AppController(
         api = api,
@@ -152,7 +177,7 @@ class IosApp(
         scope = scope,
         takeovers = Takeovers(api, sessions, scope, live, ::elapsedMillis),
         phoneCalendar = IosPhoneCalendar(),
-        widget = if (hasWidget) IosWidgetSnapshot(widgetStore(widgetGroup, widgetKeychainGroup), widgetReloader) else null,
+        widget = if (hasWidget) IosWidgetSnapshot(widgets, widgetReloader) else null,
         widgetPin = IosWidgetPin.takeIf { hasWidget },
         chat = ChatEngine(
             api,
@@ -201,7 +226,11 @@ class IosApp(
         api,
         sessions,
         controller,
-        { openMic -> iosCallTransport(newCallEngine(), openMic) },
+        // 통화와 겹치지 않게 틀던 것을 끈다.
+        { openMic ->
+            sounds?.takeIf { it.state.active }?.stop()
+            iosCallTransport(newCallEngine(), openMic)
+        },
         object : CallForeground {
             override fun start(pickleName: String) = Unit
 
@@ -254,6 +283,11 @@ class IosApp(
         controller.openFromWidget(if (call) WidgetOpen.Call else WidgetOpen.Chat)
     }
 
+    /** 위젯의 소리 버튼([SoundAction.key]). */
+    fun soundAction(key: String) {
+        SoundAction.of(key)?.let { sounds?.handle(it) }
+    }
+
     private fun keepVault() {
         controller.launch { vault.onForeground() }
     }
@@ -274,7 +308,8 @@ class IosApp(
         if (keychainGroup.isNotEmpty()) {
             // 확장의 `installStamp` 와 같은 값이다.
             val install = NSBundle.mainBundle.bundlePath.split('/').dropLast(1).last()
-            return KeychainWidgetStore(GenericPassword("app.pickleclone.widget", "snapshot", keychainGroup), install)
+            fun item(account: String) = GenericPassword("app.pickleclone.widget", account, keychainGroup)
+            return KeychainWidgetStore(item("snapshot"), item("sounds"), install)
         }
         return NSFileManager.defaultManager.containerURLForSecurityApplicationGroupIdentifier(appGroup)?.path?.let { FolderWidgetStore("$it/widget") }
     }

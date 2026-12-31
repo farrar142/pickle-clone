@@ -6,3 +6,14 @@
 "widget.call.to" = "Call %@";
 "widget.name" = "Pickle";
 "widget.description" = "Chat with or call your Pickle.";
+"widget.sounds" = "Music and timer";
+"widget.music" = "Music";
+"widget.music.on" = "Music ♪";
+"widget.sound" = "Sounds";
+"widget.sound.rain" = "Rain";
+"widget.sound.waves" = "Waves";
+"widget.timer" = "Timer";
+"widget.timer.minutes %lld" = "%lld min";
+"widget.volume %@" = "Volume %@";
+"widget.volume.down" = "Volume down";
+"widget.volume.up" = "Volume up";

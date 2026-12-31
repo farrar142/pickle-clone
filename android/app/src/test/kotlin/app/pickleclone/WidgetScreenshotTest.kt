@@ -31,7 +31,7 @@ class WidgetScreenshotTest {
     fun shutdown() = app.fake.shutdown()
 
     @Test
-    fun 위젯_2x1과_2x2() {
+    fun 위젯_2x1과_4x2() {
         val dir = System.getProperty("pickle.screenshotDir").orEmpty()
         if (dir.isEmpty()) return
         val widgets = shadowOf(AppWidgetManager.getInstance(app))
@@ -45,13 +45,13 @@ class WidgetScreenshotTest {
                 if (look == null) AndroidWidgetSnapshot(app).clear() else AndroidWidgetSnapshot(app).write("민지", look, pickleLookPng(look))
                 val name = "widget-$case-${if (mode == "night") "dark" else "light"}"
                 shoot(small(), 160, 88, File(dir, "$name-2x1.png"))
-                shoot(large(), 160, 176, File(dir, "$name-2x2.png"))
+                shoot(large(), 320, 160, File(dir, "$name-4x2.png"))
             }
         }
         RuntimeEnvironment.setFontScale(2f)
         app.onConfigurationChanged(app.resources.configuration)
         shoot(small(), 160, 88, File(dir, "widget-fontscale2-2x1.png"))
-        shoot(large(), 160, 176, File(dir, "widget-fontscale2-2x2.png"))
+        shoot(large(), 320, 160, File(dir, "widget-fontscale2-4x2.png"))
     }
 
     private fun shoot(view: View, width: Int, height: Int, file: File) {
