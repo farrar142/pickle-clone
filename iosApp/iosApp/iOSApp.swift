@@ -25,6 +25,7 @@ struct iOSApp: App {
         self.pickle = pickle
         // 위젯 버튼의 인텐트는 앱 프로세스에서 돈다.
         WidgetRequests.handler = { pickle.openFromWidget(call: $0 == .call) }
+        WidgetRequests.sound = { pickle.soundAction(key: $0) }
     }
 
     var body: some Scene {

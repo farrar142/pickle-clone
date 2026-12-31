@@ -3,7 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { cards, messages, pcCommands, pcs, permissionRequests, tasks } from '@pickle/db';
 import { createPermissionCardTx, createTaskCard, WsPcDirectory, PC_REQUEST_CHANNEL } from '@pickle/events';
-import { INLINE_RESULT_LIMIT, MAX_PCS, pairCodeHash, type PcCall, type PcListResponse, type PairLookupResponse } from '@pickle/pc-protocol';
+import { approvalMessage, inputHash, INLINE_RESULT_LIMIT, MAX_PCS, pairCodeHash, signByPhone, type PcCall, type PcListResponse, type PairLookupResponse } from '@pickle/pc-protocol';
 import { FakePc, FakePhone } from '@pickle/pc-protocol/testing';
 import { answerPermission } from '../src/permission.js';
 import { bearer, createHarness, newSession, type Harness, type Session } from './helpers.js';
@@ -65,10 +65,10 @@ describe('PC 등록과 접속', () => {
   const send = (userId: string, pcId: string, c: PcCall) => directory.send(userId, pcId, c, { timeoutMs: 4000 });
 
   /** worker 가 만드는 모양의 명령 승인 대기. */
-  async function waitingApproval(u: Awaited<ReturnType<typeof user>>, pcId: string, outside?: number) {
+  async function waitingApproval(u: Awaited<ReturnType<typeof user>>, pcId: string, outside?: number, input: PcCall['input'] = { command: 'dir' }) {
     const [task] = await h.t.db.insert(tasks).values({ userId: u.userId, title: '파일 정리', status: 'awaiting_permission', pcTask: true, pcId }).returning({ id: tasks.id });
     await createTaskCard(h.t.db, h.redis, { userId: u.userId, taskId: task!.id, state: { title: '파일 정리', status: 'awaiting_permission', currentLabel: null, startedAt: null, finishedAt: null, steps: [] } });
-    const call = { taskId: task!.id, seq: 1, tool: 'pc_run' as const, input: { command: 'dir' } };
+    const call = { taskId: task!.id, seq: 1, tool: 'pc_run' as const, input };
     const ask = { nonce: 'fake-nonce', expiresAt: h.clock.now + 60_000, folder: 'C:\\Users\\fake\\피클', reasons: [], ...(outside === undefined ? {} : { outside }) };
     const options = [{ id: 'deny', label: '거절', declines: true }];
     const [req] = await h.t.db
@@ -114,6 +114,21 @@ describe('PC 등록과 접속', () => {
     const [card] = await h.t.db.select().from(cards).where(eq(cards.requestId, w.requestId));
     expect(card!.state).toMatchObject({ status: 'answered', declined: true });
     expect(await bubblesOf(w.requestId)).toEqual([]);
+  });
+
+  it('비밀 값을 넣는 명령은 그것을 담은 서명만 받는다', async () => {
+    h.clock.now += 61_000;
+    const u = await user();
+    const { pcId } = await register(u);
+    const input = { command: 'deploy', secrets: [{ name: '배포 토큰', env: 'DEPLOY_TOKEN' }] };
+    for (const [secrets, status] of [[false, 403], [true, 204]] as const) {
+      const w = await waitingApproval(u, pcId, undefined, input);
+      // 옛 앱은 같은 입력에 「비밀 값」 표시 없이 서명한다.
+      const { nonce, expiresAt, folder } = w.ask;
+      const old = signByPhone(u.phone.privateKey, approvalMessage({ pcId, taskId: w.taskId, seq: 1, tool: 'pc_run', inputHash: inputHash(input), folder, nonce, expiresAt }));
+      const signature = secrets ? u.phone.approve(pcId, { taskId: w.taskId, seq: 1, tool: 'pc_run', input }, w.ask).signature : old;
+      expect((await inject(u.s, 'POST', `/v1/pc/approvals/${w.requestId}`, { nonce: w.nonce, signature })).statusCode).toBe(status);
+    }
   });
 
   it('바깥 글을 푸는 서명과 옛 앱의 서명을 모두 받고, 번호를 바꾼 서명은 받지 않는다', async () => {

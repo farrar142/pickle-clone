@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { and, asc, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { cards, messages, pcCommands, pcs, permissionRequests, permissionRules, pickles, tasks, type PcWaitData } from '@pickle/db';
+import { cards, events, messages, pcCommands, pcs, permissionRequests, permissionRules, pickles, tasks, taskSteps, vaultKeys, vaultOneTime, type PcWaitData } from '@pickle/db';
+import { FakeSecretVault } from '@pickle/vault/testing';
 import { applyPermissionAnswerTx, createPermissionCardTx, pcOnlineKey, type TaskCardState } from '@pickle/events';
 import { createAddressJudge, createJudge } from '@pickle/pc-agent';
 import { FakePc, FakePcDirectory, FakePhone, fakeExecute } from '@pickle/pc-protocol/testing';
@@ -602,5 +603,54 @@ describe('PC 카드의 단추', () => {
     await offerPcResume({ db: e.t.db, redis: e.redis }, r.id);
     expect((await lastRequest(taskId)).options).toMatchObject([{ id: 'resume', label: '지금 이어서' }, { id: 'stop' }]);
     expect(await cardOf(r.id)).toMatchObject({ options: [{ id: 'resume', label: '지금 이어서' }, { id: 'stop' }] });
+  });
+});
+
+describe('명령에 넣는 비밀 값', () => {
+  const VALUE = 'fake-deploy-token-77';
+  const SECRET_RUN = { id: 's1', name: 'pc_run', input: { command: 'deploy', explain: '올려요', secrets: [{ name: '배포 토큰', env: 'DEPLOY_TOKEN' }] } };
+
+  async function prepare(options: { version?: string; tainted?: boolean } = {}) {
+    const secrets = new FakeSecretVault();
+    const userId = await newUser();
+    const phone = new FakePhone();
+    const got: unknown[] = [];
+    await add(userId, phone, { level: 'ask_when_needed', pc: new FakePc({ judge, version: options.version ?? '0.3.0', execute: async (c) => (got.push(c.env), { ok: true, output: { text: `토큰 ${c.env?.DEPLOY_TOKEN}` } }) }) });
+    const held = randomUUID();
+    await e.t.db.insert(vaultKeys).values({ userId, keyId: 'key-pc', signPk: 'pk', logPk: 'pk' });
+    await e.t.db.insert(vaultOneTime).values({ id: held, userId, keyId: 'key-pc', label: '배포 토큰', expiresAt: new Date(Date.now() + 3_600_000) });
+    secrets.put(userId, held, 'value', VALUE);
+    const { taskId } = await seedTask(e, userId, [USE]);
+    await e.t.db.update(tasks).set({ pcTask: true, ...(options.tainted ? { tainted: true, outsideAt: 1 } : {}) }).where(eq(tasks.id, taskId));
+    script([USE, SECRET_RUN]);
+    const run = { ...deps(), vault: secrets };
+    return { userId, phone, taskId, secrets, got, held, run };
+  }
+
+  it('이름만 카드와 기록에 남고, 허락한 뒤 열어 PC 에 바로 보내며, 결과는 가려져 온다', async () => {
+    const { userId, phone, taskId, secrets, got, held, run } = await prepare();
+    await runTask(run, taskId);
+    const asked = await lastRequest(taskId);
+    expect(asked.pc).toMatchObject({ type: 'approve', request: { tool: 'pc_run', input: { secrets: [{ name: '배포 토큰', env: 'DEPLOY_TOKEN' }] }, reasons: expect.arrayContaining(['secrets']) } });
+    expect(secrets.calls).toEqual([]);
+    const requestId = await approve(userId, phone, taskId);
+    await resumeTask(run, taskId, requestId);
+    expect(got).toEqual([{ DEPLOY_TOKEN: VALUE }]);
+    expect(secrets.calls.find((c) => c.method === 'release')!.args).toMatchObject({ origin: 'shell' });
+    expect((await commands(taskId)).map((c) => c.detail)).toEqual(['deploy (비밀 값: 배포 토큰)']);
+    expect(await e.t.db.select().from(vaultOneTime).where(eq(vaultOneTime.id, held))).toEqual([]);
+    const kept = JSON.stringify(await Promise.all([cards, messages, permissionRequests, pcCommands, taskSteps, tasks, events].map((t) => e.t.db.select().from(t))));
+    expect(kept).not.toContain(VALUE);
+  });
+
+  it.each([
+    ['바깥 글을 읽은 작업', { tainted: true }],
+    ['낮은 PC 프로그램', { version: '0.2.2' }],
+  ])('%s에서는 카드도 없이 거절한다', async (_name, options) => {
+    const { taskId, secrets, got, run } = await prepare(options);
+    await runTask(run, taskId);
+    expect(got).toEqual([]);
+    expect(secrets.calls).toEqual([]);
+    expect(await e.t.db.select().from(permissionRequests).where(eq(permissionRequests.taskId, taskId))).toEqual([]);
   });
 });

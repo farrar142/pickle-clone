@@ -11,6 +11,7 @@ import { joinMarks, markTask } from '@pickle/core/base/marks.js';
 import { pcTabsOf } from '../../pc/pc.js';
 import { ANSWER_NOW, changeNotice, NO_RESULT_TEXT } from '@pickle/core/base/texts.js';
 import { vaultSecrets } from '@pickle/core/purchase/vaultInput.js';
+import { anywhereItems } from '@pickle/core/purchase/vaultAnywhere.js';
 import { RUN_LIMIT_MS } from '@pickle/core/schedule/taskRun.js';
 import { DEFAULT_PERMISSION_LIMITS, requestCount } from '@pickle/core/task/permission.js';
 import { languageOf } from '@pickle/protocol';
@@ -43,7 +44,8 @@ async function systemNow(d: Desk, said: string): Promise<string> {
   const [own] = await db.select({ allowQuote: tasks.allowQuote }).from(tasks).where(eq(tasks.id, taskId));
   const never = own?.allowQuote ? await neverTexts(db, userId) : [];
   const allowQuote = own?.allowQuote?.split('\n').filter((line) => !hitsNever(line, never)).join(' ');
-  return buildSystemPrompt({ said: languageOf(said) ?? u?.locale ?? 'ko', locale: u?.locale, ...(allowQuote ? { allowQuote } : {}), appointments, userName: u?.name ?? '사용자', pickleName, speechStyle, ...(d.usage ? { usage: d.usage } : {}), computer: true, progress: true, autonomy, rules, records, addresses, waiting, connected: feature.connected, guides: [...feature.guides, ...(d.attachments ? [ATTACHMENT_GUIDE] : [])], ...(task.fromCallId ? { fromCall: true } : {}), ...(pcMode ? { pc: true, pcTabs: d.pcTabs, ...(screen ? { screen } : {}) } : {}), ...(deps.live && !pcMode ? { takeover: true } : {}), ...(vault ? { vault: { secrets: await vaultSecrets(db, userId) } } : {}) });
+  return buildSystemPrompt({ said: languageOf(said) ?? u?.locale ?? 'ko', locale: u?.locale, ...(allowQuote ? { allowQuote } : {}), appointments, userName: u?.name ?? '사용자', pickleName, speechStyle, ...(d.usage ? { usage: d.usage } : {}), computer: true, progress: true, autonomy, rules, records, addresses, waiting, connected: feature.connected, guides: [...feature.guides, ...(d.attachments ? [ATTACHMENT_GUIDE] : [])], ...(task.fromCallId ? { fromCall: true } : {}), ...(pcMode ? { pc: true, pcTabs: d.pcTabs, ...(screen ? { screen } : {}), ...(deps.vault ? { pcSecrets: (await anywhereItems(db, userId, d.now())).map((i) => i.label) } : {}) } : {}), ...(deps.live && !pcMode ? { takeover: true } : {}), // 바깥 신호가 시작시킨 일에는 개인 정보를 싣지 않는다.
+    ...(vault ? { vault: { secrets: (await vaultSecrets(db, userId)).filter((s) => !(d.outside && s.kind === 'info')) } } : {}) });
 }
 
 const toolsNow = (d: Desk) =>

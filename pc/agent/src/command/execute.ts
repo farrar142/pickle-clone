@@ -22,7 +22,7 @@ export interface RunExecutorDeps extends CommandDeps {
 export function createRunExecutor(deps: RunExecutorDeps): Execute {
   const run = deps.run ?? runCommand;
 
-  return async (call, { signal, tainted, approved }) => {
+  return async (call, { signal, tainted, approved, mask }) => {
     const command = String(call.input.command);
     const cwd = call.input.cwd === undefined ? undefined : String(call.input.cwd);
     const found = await analyzeCommand(command, cwd, deps);
@@ -64,6 +64,8 @@ export function createRunExecutor(deps: RunExecutorDeps): Execute {
       signal,
       locked: direct,
       modules: MODULES,
+      // 비밀 값은 이 명령의 환경 변수로만 넣는다.
+      ...(call.env ? { env: { ...process.env, ...call.env } } : {}),
     }).catch((e: unknown) => {
       watch?.cancel();
       throw e;
@@ -73,16 +75,20 @@ export function createRunExecutor(deps: RunExecutorDeps): Execute {
 
     return {
       ok: ran.code === 0,
-      output: { text: report(ran, timeout), ...(ran.truncated ? { truncated: true } : {}) },
+      output: { text: report(ran, timeout, mask), ...(ran.truncated ? { truncated: true } : {}) },
       tainted: outside,
       pcRead: found.showsFiles,
     };
   };
 }
 
-function report(ran: Ran, timeout: number): string {
+const CUT_MARGIN = 64 * 1024;
+
+function report(ran: Ran, timeout: number, mask?: (text: string) => string): string {
   // 가린 뒤에 자른다: 자른 자리에 걸친 비밀이 남지 않는다.
-  let text = maskOutput(decodeOutput(ran.output).replaceAll('\r\n', '\n').trimEnd());
+  // 1MB 에서 잘린 자리의 값 조각은 가릴 수 없어 끝을 더 버린다.
+  const output = ran.truncated && mask ? ran.output.subarray(0, -CUT_MARGIN) : ran.output;
+  let text = maskOutput((mask ?? ((t: string) => t))(decodeOutput(output).replaceAll('\r\n', '\n').trimEnd()));
   if (text.length > OUTPUT_CHARS) {
     const half = OUTPUT_CHARS / 2;
     text = `${text.slice(0, half).toWellFormed()}\n…(가운데 ${text.length - OUTPUT_CHARS}자를 줄였어요)…\n${text.slice(-half).toWellFormed()}`;

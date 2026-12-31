@@ -897,6 +897,7 @@
     <string name="pc_field_submit">Send after typing</string>
     <string name="pc_field_append">Append</string>
     <string name="pc_field_cwd">Run in</string>
+    <string name="pc_field_secrets">Secrets added</string>
     <string name="pc_field_timeout">Time limit (s)</string>
     <string name="pc_field_folder">Working folder</string>
     <string name="pc_reason_delete">Delete</string>
@@ -940,6 +941,7 @@
     <string name="pc_reason_screen_app">Program used for the first time</string>
     <string name="pc_reason_send">Send</string>
     <string name="pc_reason_pay">Payment</string>
+    <string name="pc_reason_secrets">The command can read this value and save it to a file.</string>
     <string name="pc_reason_link">Open link</string>
     <string name="pc_reason_unnamed">Unnamed control</string>
     <string name="pc_card_app_grant">May this program be used on %1$s?</string>
@@ -1259,4 +1261,13 @@
     <string name="contacts_ticket_progress">Friends %1$d/%2$d</string>
     <string name="contacts_ticket_reward">Get 3 tickets at 3 friends</string>
     <string name="usage_use_failed">Couldn’t use a ticket</string>
+    <string name="my_personal_info">Personal info</string>
+    <string name="vault_info_add">Add personal info</string>
+    <string name="vault_info_delete">Delete personal info</string>
+    <string name="vault_info_delete_confirm">Delete %1$s?</string>
+    <string name="vault_info_empty">No saved personal info</string>
+    <string name="vault_info_label">Name (e.g. Home address, Mobile)</string>
+    <string name="vault_info_label_missing">Enter a name</string>
+    <string name="vault_info_value">Value</string>
+    <string name="vault_log_read_info">Read personal info</string>
 </resources>

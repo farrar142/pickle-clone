@@ -1,6 +1,6 @@
 // §8 판정 표. 표를 가르는 함수는 순수하고, 파일 시스템 사실·명령·주소는 밖에서 끼워 넣는다.
 import { win32 } from 'node:path';
-import { isScreenTool, PC_LIMITS, type AskReason, type Judge, type JudgeQuery, type PcToolName, type Verdict } from '@pickle/pc-protocol';
+import { isScreenTool, PC_LIMITS, secretInputs, type AskReason, type Judge, type JudgeQuery, type PcToolName, type Verdict } from '@pickle/pc-protocol';
 import { isHome } from './addresses.js';
 import { isExecutablePath, makesHwp, protectedPath, type PolicyPlaces } from './rules.js';
 import { tabTarget, type TabApprovals, type TabFacts, type UserTabs } from './tabs.js';
@@ -188,7 +188,7 @@ export function createJudge({ places, lookup, commands, addresses, tabs, screen 
       if (found.kind === 'block') return found;
       // shell 은 읽기처럼 보여도 「필요할 때만」·오염 전에만 바로 돈다.
       const floor: AskReason[] = unreleased(query) ? ['tainted'] : query.level !== 'ask_when_needed' ? ['level'] : [];
-      return ask([...floor, ...found.reasons], found.folder);
+      return ask([...(secretInputs(input).length > 0 ? ['secrets' as const] : []), ...floor, ...found.reasons], found.folder);
     }
     if (!addresses) return unavailable();
     if (tabs) {

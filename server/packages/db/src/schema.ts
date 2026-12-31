@@ -500,7 +500,7 @@ export const vaultItems = pgTable(
     updatedAt: ts('updated_at').notNull().defaultNow(),
   },
   (t) => [
-    check('vault_items_kind_check', sql`${t.kind} IN ('login', 'card', 'secret')`),
+    check('vault_items_kind_check', sql`${t.kind} IN ('login', 'card', 'secret', 'info')`),
     uniqueIndex('vault_items_login_key').on(t.userId, t.site, t.username).where(sql`${t.kind} = 'login'`),
     index('vault_items_user_idx').on(t.userId),
   ],

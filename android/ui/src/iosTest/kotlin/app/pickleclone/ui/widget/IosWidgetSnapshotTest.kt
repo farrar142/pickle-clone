@@ -66,7 +66,7 @@ class IosWidgetSnapshotTest {
             override fun write(value: ByteArray) { saved = value }
             override fun delete() { saved = null }
         }
-        val shared = IosWidgetSnapshot(KeychainWidgetStore(item, "설치1"), { reloads++ })
+        val shared = IosWidgetSnapshot(KeychainWidgetStore(item, item, "설치1"), { reloads++ })
 
         shared.write("콩이", PickleLook("plain", "blue"), byteArrayOf(1, 2, 3))
         assertEquals("""{"name":"콩이","plain":"blue","look":"AQID","install":"설치1"}""", saved?.decodeToString())

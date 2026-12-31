@@ -7,5 +7,18 @@
     <string name="widget_call_desc">%1$s에게 전화</string>
     <string name="widget_default_name">피클</string>
     <string name="widget_small_description">대화·통화 (작게)</string>
-    <string name="widget_large_description">대화·통화 (크게)</string>
+    <string name="widget_large_description">대화·통화·음악·타이머</string>
+    <string name="widget_music">음악</string>
+    <string name="widget_music_on">음악 ♪</string>
+    <string name="widget_sound">소리</string>
+    <string name="widget_sound_rain">빗소리</string>
+    <string name="widget_sound_waves">파도</string>
+    <string name="widget_volume">음량 %1$d</string>
+    <string name="widget_volume_down">음량 줄이기</string>
+    <string name="widget_volume_up">음량 키우기</string>
+    <string name="widget_timer">타이머</string>
+    <string name="widget_timer_minutes">%1$d분</string>
+    <string name="widget_sounds_channel">배경음악·타이머</string>
+    <string name="widget_sounds_playing">소리 재생 중</string>
+    <string name="widget_sounds_stop">끄기</string>
 </resources>

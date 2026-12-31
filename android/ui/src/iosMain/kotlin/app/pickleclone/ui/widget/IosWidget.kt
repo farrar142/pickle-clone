@@ -9,6 +9,10 @@ import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.addressOf
 import kotlinx.cinterop.convert
 import kotlinx.cinterop.usePinned
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import platform.posix.memcpy
 import kotlin.io.encoding.Base64
 import kotlin.io.encoding.ExperimentalEncodingApi
 import kotlinx.serialization.json.JsonObject
@@ -28,6 +32,11 @@ interface WidgetStore {
     fun save(values: Map<String, String>, png: ByteArray?)
 
     fun clear()
+
+    /** 소리 상태는 사본과 따로 둔다. 로그아웃해도 남는다. */
+    fun saveSounds(values: Map<String, String>)
+
+    fun loadSounds(): Map<String, String>
 }
 
 /** App Group 폴더의 `widget.json` 과 `look.png`. */
@@ -44,6 +53,14 @@ class FolderWidgetStore(private val directory: String) : WidgetStore {
         remove("$directory/$IMAGE")
     }
 
+    override fun saveSounds(values: Map<String, String>) {
+        NSFileManager.defaultManager.createDirectoryAtPath(directory, withIntermediateDirectories = true, attributes = null, error = null)
+        encode(values).toData().writeToFile("$directory/$SOUNDS", atomically = true)
+    }
+
+    override fun loadSounds(): Map<String, String> =
+        NSData.create(contentsOfFile = "$directory/$SOUNDS")?.let { decode(it.toBytes()) }.orEmpty()
+
     private fun remove(path: String) {
         NSFileManager.defaultManager.removeItemAtPath(path, error = null)
     }
@@ -51,9 +68,13 @@ class FolderWidgetStore(private val directory: String) : WidgetStore {
     private fun ByteArray.toData(): NSData =
         if (isEmpty()) NSData() else usePinned { NSData.create(bytes = it.addressOf(0), length = size.convert()) }
 
+    private fun NSData.toBytes(): ByteArray =
+        ByteArray(length.toInt()).also { out -> if (out.isNotEmpty()) out.usePinned { memcpy(it.addressOf(0), bytes, length) } }
+
     private companion object {
         const val VALUES = "widget.json"
         const val IMAGE = "look.png"
+        const val SOUNDS = "sounds.json"
     }
 }
 
@@ -61,7 +82,14 @@ class FolderWidgetStore(private val directory: String) : WidgetStore {
  * 키체인 공유 그룹의 항목 하나. 그림은 `look` 에 base64 로 담는다.
  * 키체인은 앱을 지워도 남으므로 [install](앱 번들이 든 폴더 이름)을 함께 적고, 확장은 자기 것과 다르면 쓰지 않는다.
  */
-class KeychainWidgetStore(private val item: KeychainItem, private val install: String) : WidgetStore {
+class KeychainWidgetStore(private val item: KeychainItem, private val sounds: KeychainItem, private val install: String) : WidgetStore {
+    override fun saveSounds(values: Map<String, String>) {
+        runCatching { sounds.write(encode(values + ("install" to install))) }
+    }
+
+    override fun loadSounds(): Map<String, String> =
+        runCatching { sounds.read()?.let(::decode) }.getOrNull()?.takeIf { it["install"] == install }.orEmpty()
+
     @OptIn(ExperimentalEncodingApi::class)
     override fun save(values: Map<String, String>, png: ByteArray?) {
         val look = png?.let { mapOf("look" to Base64.encode(it)) }.orEmpty()
@@ -75,6 +103,9 @@ class KeychainWidgetStore(private val item: KeychainItem, private val install: S
 
 private fun encode(values: Map<String, String>): ByteArray =
     JsonObject(values.mapValues { JsonPrimitive(it.value) }).toString().encodeToByteArray()
+
+private fun decode(bytes: ByteArray): Map<String, String> =
+    runCatching { Json.parseToJsonElement(bytes.decodeToString()).jsonObject.mapValues { it.value.jsonPrimitive.content } }.getOrDefault(emptyMap())
 
 /** [store] 가 null 이면(App Group 을 열지 못한 빌드) 아무것도 쓰지 않는다. [reload] 는 위젯을 다시 그리게 한다(Swift 의 WidgetKit). */
 class IosWidgetSnapshot(private val store: WidgetStore?, private val reload: WidgetReloader) : WidgetSnapshot {

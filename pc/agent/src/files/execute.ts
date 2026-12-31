@@ -97,13 +97,13 @@ export function createFileExecutor(deps: FileExecutorDeps): Execute {
     return done(maskOutput([head, ...rows].join('\n')), { pcRead: true, truncated: cut });
   }
 
-  async function read(input: PcCall['input']): Promise<PcExecution> {
+  async function read(input: PcCall['input'], { mask: hide = (t) => t }: Context): Promise<PcExecution> {
     const t = await existing(input.path, 'file');
     const content = await readWhole(t);
     const text = decodeText(content);
     if (text === null) throw new Failed('글 파일이 아니에요.');
     // 가린 뒤에 자른다: 자른 자리에 걸친 비밀이 남지 않는다.
-    const masked = maskOutput(text);
+    const masked = maskOutput(hide(text));
     const offset = Number(input.offset ?? 0);
     const end = offset + FILE_LIMITS.readChars;
     const part = masked.slice(offset, end).toWellFormed();
@@ -111,7 +111,7 @@ export function createFileExecutor(deps: FileExecutorDeps): Execute {
     return done(cut ? `${part}\n…(전체 ${masked.length}자. 이어서 읽으려면 offset=${end})` : part, { pcRead: true, tainted: await fromOutside(t.facts.real, content), truncated: cut });
   }
 
-  async function search(input: PcCall['input'], { signal }: Context): Promise<PcExecution> {
+  async function search(input: PcCall['input'], { signal, mask: hide = (t) => t }: Context): Promise<PcExecution> {
     const { facts } = await existing(input.path, 'dir');
     const byName = input.name ? nameMatcher(String(input.name)) : null;
     const needle = input.text ? String(input.text).toLowerCase() : null;
@@ -139,7 +139,7 @@ export function createFileExecutor(deps: FileExecutorDeps): Execute {
           const found = await grep(path, needle);
           if (!found) continue;
           tainted ||= await fromOutside(path, found.content);
-          hits.push(`${shown}:${found.line}: ${maskOutput(found.text).slice(0, 200)}`);
+          hits.push(`${shown}:${found.line}: ${maskOutput(hide(found.text)).slice(0, 200)}`);
         }
         if (hits.length >= FILE_LIMITS.searchHits) {
           stopped = `${FILE_LIMITS.searchHits}건까지만 보여요.`;
@@ -253,7 +253,7 @@ export function createFileExecutor(deps: FileExecutorDeps): Execute {
 
   const tools: Partial<Record<PcToolName, (call: PcCall, context: Context) => Promise<PcExecution>>> = {
     pc_list: (c) => list(c.input),
-    pc_read: (c) => read(c.input),
+    pc_read: (c, context) => read(c.input, context),
     pc_search: (c, context) => search(c.input, context),
     pc_info: (c) => info(c.input),
     pc_write: (c, context) => write(c.input, context),

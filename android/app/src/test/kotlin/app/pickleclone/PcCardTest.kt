@@ -192,6 +192,16 @@ class PcCardTest {
     }
 
     @Test
+    fun 비밀을_넣는_명령은_이름과_경고를_보이고_다른_글로_서명한다() {
+        card("""{"command":"deploy","secrets":[{"name":"배포 토큰","env":"DEPLOY_TOKEN"}]}""", reasons = "\"secrets\"")
+        rule.onNodeWithText("명령이 이 값을 볼 수 있고 파일에 남길 수 있어요").assertExists()
+        rule.onNodeWithText("배포 토큰 → ${'$'}env:DEPLOY_TOKEN", substring = true, useUnmergedTree = true).assertExists()
+        approveButton().performScrollTo().performClick()
+        rule.waitUntil(5_000) { server.approved.size == 1 }
+        assertTrue(server.approved.single().startsWith("pickle.pc.v1.approve-secrets\n"))
+    }
+
+    @Test
     fun 방향을_바꾸는_글자와_모르는_칸을_보이고_서명한다() {
         card("""{"command":"type a\u202Etxt.exe","extra":{"b":1}}""")
         rule.onNodeWithText("type a[U+202E]txt.exe", useUnmergedTree = true).assertExists()
