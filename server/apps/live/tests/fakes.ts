@@ -155,6 +155,7 @@ export async function harness(o: Partial<HubOptions> = {}) {
     api,
     store,
     logs,
+    hub,
     port,
     session,
     connect,

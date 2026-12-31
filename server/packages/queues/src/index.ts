@@ -57,6 +57,8 @@ export interface ComputerJob {
 /** 용건 하나의 차례. 누구 차례인지는 DB 를 본다. */
 export interface PeerJob {
   errandId: string;
+  /** 끝난 용건의 답을 채팅으로 옮기는 일. */
+  report?: true;
 }
 
 export interface PeerNotifyJob {

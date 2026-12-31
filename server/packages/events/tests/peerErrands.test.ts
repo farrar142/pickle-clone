@@ -196,7 +196,7 @@ describe('연결', () => {
     expect(await cancelAppointment(deps, b, p.id)).toEqual({ result: 'conflict' });
   });
 
-  it('기다림이 끝나면 만료한다', async () => {
+  it('주인의 답을 기다리던 용건은 만료하고, 연결을 기다리는 용건은 만료하지 않는다', async () => {
     const { a, b } = await pair(false);
     const held = await open(a, b);
     const asked = await open(a, b);
@@ -206,9 +206,9 @@ describe('연결', () => {
     await expireDue(deps);
     expect((await errand(asked)).closedReason).toBe('expired');
     expect((await errand(held)).state).toBe('held');
-    now = new Date(now.getTime() + 4 * 24 * 60 * 60 * 1000);
+    now = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000);
     await expireDue(deps);
-    expect((await errand(held)).closedReason).toBe('expired');
+    expect((await errand(held)).state).toBe('held');
   });
 });
 

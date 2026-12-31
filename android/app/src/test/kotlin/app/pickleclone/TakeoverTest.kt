@@ -76,11 +76,11 @@ class TakeoverTest {
         fake.shutdown()
     }
 
-    private fun takeovers(liveUrl: String = "https://live.example.test"): Takeovers {
+    private fun takeovers(liveUrl: String = "https://live.example.test", pollMs: Long = 3_000): Takeovers {
         val api = PickleApi(fake.baseUrl)
         val sessions = SessionManager(api, InMemorySessionStore())
         sessions.signIn(RedeemResponse("access", "refresh", 3600, UserSummary("u1", "u@example.test", "u")))
-        return Takeovers(api, sessions, scope, liveUrl, now = { 0 })
+        return Takeovers(api, sessions, scope, liveUrl, now = { 0 }, pollMs = pollMs)
     }
 
     private fun bundleFile(name: String) = File(System.getProperty("pickle.fixtures")!!, "bundles/$name").readText()
@@ -172,6 +172,25 @@ class TakeoverTest {
         fake.on("GET", "/v1/tasks/t1/live-view", """{"status":"not_pending","error":null,"url":null}""")
         rule.runOnIdle { engine.pageState(1, "closed") }
         rule.waitUntil(5_000) { rule.onAllNodesWithText("지금은 볼 수 있는 화면이 없어요").fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    @Test
+    fun 보던_화면에서_직접_조작을_누르면_기다렸다가_열린_요청_화면으로_바꾼다() {
+        fake.on("POST", "/v1/tasks/t1/live-view/prepare", "{}", status = 202)
+        fake.on("GET", "/v1/tasks/t1/live-view", """{"status":"ready","error":null,"url":"https://live.example.test/s/#t"}""")
+        fake.on("POST", "/v1/tasks/t1/takeover", """{"asked":true,"requestId":null}""")
+        fake.on("GET", "/v1/tasks/t1/takeover", """{"asked":true,"requestId":null}""")
+        fake.on("POST", "/v1/requests/$requestId/live-view/prepare", "{}", status = 202)
+        fake.on("GET", "/v1/requests/$requestId/live-view", """{"status":"ready","error":null,"url":"https://live.example.test/s/#r"}""")
+        val t = takeovers(pollMs = 10)
+        rule.setContent { PickleTheme { TakeoverHost(t, now = { 0 }) } }
+        rule.runOnIdle { t.view("t1") }
+        rule.onNodeWithText("직접 조작").performClick()
+        rule.waitUntil(5_000) { rule.onAllNodesWithText("피클이 멈추면 바로 넘겨받아요").fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithText("직접 조작").assertIsNotEnabled()
+        fake.on("GET", "/v1/tasks/t1/takeover", """{"asked":true,"requestId":"$requestId"}""")
+        rule.waitUntil(5_000) { t.open.value?.requestId == requestId }
+        assert(t.open.value!!.viewOnly.not())
     }
 
     @Test

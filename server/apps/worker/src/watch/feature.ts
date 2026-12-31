@@ -1,7 +1,7 @@
 // 웹 지켜보기의 worker 모듈. `PAGE_FETCHER_URL` 이 없으면 확인하는 쪽이 없어 지켜보기를 만들지 않는다(명세 11 §16).
 import { DEFAULT_PROVIDER } from '@pickle/agent';
-import { readWindow, usageStanding } from '@pickle/events';
-import { users } from '@pickle/db';
+import { publishEvent, readWindow, usageStanding } from '@pickle/events';
+import { automationEvents, users } from '@pickle/db';
 import { DEFAULT_TIME_ZONE, instantOf, wallTime } from '@pickle/protocol';
 import { eq } from 'drizzle-orm';
 import { launcherUrlOf } from '@pickle/core/base/config.js';
@@ -23,8 +23,18 @@ export const takeExtract: WatcherOptions['takeExtract'] = async (deps, automatio
   const { userId } = automation;
   const owner = (deps.router.providerFor?.(userId) ?? DEFAULT_PROVIDER) === 'bridge';
   const now = deps.now();
-  // 하루 사용량이 소진이면 모델이 필요한 판정은 창이 바뀔 때까지 미룬다(명세 21 §3).
-  if ((await usageStanding(deps.db, userId, now)) !== 'ok') return { ok: false, resumeAt: (await readWindow(deps.db, userId, now)).resetAt };
+  // 하루 사용량이 소진이면 모델이 필요한 판정은 건너뜀으로 적는다(명세 21 §3). 비교 기준은 그대로라 초기화 뒤의 첫 확인이 그 사이의 변화를 알린다.
+  if ((await usageStanding(deps.db, userId, now)) !== 'ok') {
+    const { resetAt } = await readWindow(deps.db, userId, now);
+    // 창마다 한 줄. 티켓으로 일찍 풀려도 이어 보도록 다시 볼 때는 한 시간을 넘기지 않는다.
+    const [skipped] = await deps.db
+      .insert(automationEvents)
+      .values({ automationId: automation.id, dedupeKey: `limit:${resetAt.toISOString()}`, summary: automation.instruction, status: 'skipped', createdAt: now })
+      .onConflictDoNothing()
+      .returning({ id: automationEvents.id });
+    if (skipped) await publishEvent(deps.db, deps.redis, userId, 'schedule.updated', { scheduleId: automation.id });
+    return { ok: false, resumeAt: new Date(Math.min(resetAt.getTime(), now.getTime() + 60 * 60_000)) };
+  }
   if (await takeUsage(deps.db, { userId, automationId: null, kind: 'extract', max: owner ? EXTRACTS_PER_DAY.owner : EXTRACTS_PER_DAY.invited, now })) return { ok: true };
   const [user] = await deps.db.select({ timezone: users.timezone }).from(users).where(eq(users.id, userId));
   const timezone = user?.timezone ?? DEFAULT_TIME_ZONE;

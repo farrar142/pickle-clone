@@ -5,11 +5,16 @@ import { permissionRequests, sessions, tasks, type TakeoverData } from '@pickle/
 import { claimTakeover, closeTakeover, extendTakeover } from '@pickle/events';
 import {
   LIVE_ACTIVITY_PATH,
+  LIVE_ASK_TTL_SECONDS,
   LIVE_GONE_STATUS,
+  LIVE_LEFT_PATH,
   LIVE_SESSIONS_PATH,
   LIVE_TOKEN_BYTES,
   LIVE_TOKEN_TTL_SECONDS,
+  TAKEOVER_IDLE,
   TAKEOVER_PREPARE,
+  TAKEOVER_VIEWING,
+  liveAskKey,
   liveConnKey,
   liveLeaseKey,
   liveTokenKey,
@@ -25,6 +30,7 @@ import {
   type LiveViewResponse,
   type LiveViewStatus,
   type TakeoverAnswerResponse,
+  type TaskTakeoverResponse,
 } from '@pickle/protocol';
 import type { AppContext } from '../app.js';
 import { requireAuth } from '../auth.js';
@@ -35,6 +41,7 @@ import { sha256Hex } from '../session.js';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export const LIVE_PREPARE_PER_MINUTE = 10;
 export const LIVE_VIEW_PER_MINUTE = 30;
+export const TASK_TAKEOVER_PER_MINUTE = 60;
 /** 조작이 있은 지 이보다 오래됐다는 말은 받지 않는다. */
 const MAX_IDLE_MS = 24 * 3600 * 1000;
 /** 프록시를 지난 요청에 붙는 헤더. live 는 compose 네트워크에서 api 를 바로 부른다. */
@@ -51,6 +58,7 @@ export function registerLiveRoutes(app: FastifyInstance, ctx: AppContext): void 
   const auth = requireAuth(ctx);
   const prepares = new RateLimiter(LIVE_PREPARE_PER_MINUTE, 60_000, now);
   const views = new RateLimiter(LIVE_VIEW_PER_MINUTE, 60_000, now);
+  const takes = new RateLimiter(TASK_TAKEOVER_PER_MINUTE, 60_000, now);
 
   const notFound = () => new ApiError(404, 'request_not_found', '요청을 찾을 수 없어요.');
 
@@ -174,6 +182,34 @@ export function registerLiveRoutes(app: FastifyInstance, ctx: AppContext): void 
     }),
   );
 
+  // 일하는 동안 직접 조작. 뜻만 남기고 worker 가 안전한 자리에서 넘긴다(명세 04 §8).
+  const ACTIVE = ['queued', 'running', 'awaiting_permission'];
+  const takeoverOf = async (taskId: string): Promise<TaskTakeoverResponse> => {
+    const [task] = await db.select({ status: tasks.status }).from(tasks).where(eq(tasks.id, taskId));
+    if (!task || !ACTIVE.includes(task.status)) return { asked: false, requestId: null };
+    const [open] = await db
+      .select({ id: permissionRequests.id })
+      .from(permissionRequests)
+      .where(and(eq(permissionRequests.taskId, taskId), eq(permissionRequests.kind, 'takeover'), eq(permissionRequests.status, 'open')))
+      .limit(1);
+    return { asked: (await redis.exists(liveAskKey(taskId))) === 1, requestId: open?.id ?? null };
+  };
+  const taskTakeover = (ask: boolean) =>
+    userLive(async (req, userId, reply) => {
+      limit(takes, userId);
+      const taskId = await myTask(userId, req.params.id);
+      void reply.header('cache-control', 'no-store');
+      const before = await takeoverOf(taskId);
+      // 컴퓨터가 열려 있을 때만 뜻을 받는다.
+      if (ask && !before.requestId && (await viewable(taskId))) {
+        await redis.set(liveAskKey(taskId), '1', 'EX', LIVE_ASK_TTL_SECONDS);
+        return takeoverOf(taskId);
+      }
+      return before;
+    });
+  app.post<{ Params: { id: string } }>('/v1/tasks/:id/takeover', { preHandler: auth }, taskTakeover(true));
+  app.get<{ Params: { id: string } }>('/v1/tasks/:id/takeover', { preHandler: auth }, taskTakeover(false));
+
   // 「다 했어요」·「그만두기」. live 설정이 없어도 열려 있는 카드는 닫을 수 있다.
   for (const [path, result] of [['done', 'done'], ['dismiss', 'dismissed']] as const) {
     app.post<{ Params: { id: string } }>(`/v1/requests/:id/takeover/${path}`, { preHandler: auth }, (req, reply) =>
@@ -187,7 +223,7 @@ export function registerLiveRoutes(app: FastifyInstance, ctx: AppContext): void 
   }
 
   // ── live → api 내부 API ──
-  const internal = (path: string, run: (body: Record<string, unknown>) => Promise<LiveSessionResponse | LiveDeadline | null>) =>
+  const internal = (path: string, run: (body: Record<string, unknown>) => Promise<LiveSessionResponse | LiveDeadline | Record<string, never> | null>) =>
     app.post(path, (req, reply) =>
       handle(reply, async () => {
         // 공개 도메인(프록시)으로 온 요청에는 있는지도 알리지 않는다.
@@ -219,6 +255,7 @@ export function registerLiveRoutes(app: FastifyInstance, ctx: AppContext): void 
     if (conn?.state !== 'ready') return null;
     const driveSeconds = config.live!.driveSeconds;
     if (viewOnly) {
+      await redis.publish(takeoverChannel(requestId), TAKEOVER_VIEWING);
       const seq = await redis.multi().incr(liveViewSeqKey(requestId)).expire(liveViewSeqKey(requestId), VIEW_RELAY_SECONDS).exec();
       return {
         requestId,
@@ -246,6 +283,13 @@ export function registerLiveRoutes(app: FastifyInstance, ctx: AppContext): void 
       reportEveryMs: reportEveryMs(driveSeconds),
       extension: { driveMs: driveSeconds * 1000, capInMs: claim.capInMs },
     };
+  });
+
+  internal(LIVE_LEFT_PATH, async (body) => {
+    const { requestId } = body;
+    if (typeof requestId !== 'string' || !UUID.test(requestId)) throw invalid();
+    await redis.publish(takeoverChannel(requestId), TAKEOVER_IDLE);
+    return {};
   });
 
   internal(LIVE_ACTIVITY_PATH, async (body) => {
