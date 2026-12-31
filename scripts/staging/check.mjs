@@ -165,9 +165,9 @@ async function late() {
   const from = c.frames.length;
   c.answer(order.ask.requestId, yes(order));
   await matches(c, order);
-  // 붙들고 있었으면 곧장 running 이다. 다시 줄을 섰다면 컴퓨터가 내려가 있었다.
-  const resumed = c.frames.slice(from).some((f) => f.payload?.cardId === order.taskId && f.payload.ops?.some((o) => o.path === '/status' && (o.value === 'queued' || o.value === 'provisioning')));
-  check(resumed, '작업 컴퓨터가 내려가지 않은 채 답했다');
+  // 붙들고 있던 화면이면 곧장 주문 단추를 누른다. 가게를 다시 열었다면 컴퓨터가 내려가 있었다. 칸이 비어 있으면 줄을 서지 않는다.
+  const reopened = c.frames.slice(from).some((f) => f.payload?.cardId === order.taskId && f.payload.ops?.some((o) => o.path === '/steps/-' && o.value.tool === 'browser_open'));
+  check(reopened, '작업 컴퓨터가 내려가지 않은 채 답했다');
 }
 
 /** 결제 하나: 뜨는 카드에 차례로 답하고 작업이 끝날 때까지. */
