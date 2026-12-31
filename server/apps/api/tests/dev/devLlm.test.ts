@@ -516,6 +516,12 @@ describe('가짜 모델 서버 — 일정 넣기', () => {
     expect(ask('일정에 치과 넣어 줘', 'request_connection')).toMatchObject({ name: 'request_connection', input: { service: 'calendar' } });
     expect(ask('그 예약 메일 일정에 넣어 줘', 'look_up', 'add_event')).toMatchObject({ name: 'look_up', input: { kind: 'mail', purpose: 'add_event' } });
   });
+
+  it('일정 지우기·옮기기·초대 응답을 고른다', () => {
+    expect(ask('치과 일정 지워 줘', 'delete_event')).toMatchObject({ name: 'delete_event', input: { query: '치과' } });
+    expect(ask('치과 일정 내일 오후 4시로 옮겨 줘', 'change_event')).toMatchObject({ name: 'change_event', input: { query: '치과', start: '2027-01-01T16:00' } });
+    expect(ask('치과 초대 거절해 줘', 'respond_invite')).toMatchObject({ name: 'respond_invite', input: { query: '치과', response: 'decline' } });
+  });
 });
 
 describe('가짜 모델 서버 — 자동화', () => {
