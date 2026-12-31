@@ -6,6 +6,7 @@ import androidx.compose.runtime.Composable
 import app.pickleclone.protocol.PhoneCalendar
 import app.pickleclone.protocol.PhoneEvent
 import app.pickleclone.protocol.PhoneEventValues
+import app.pickleclone.protocol.movedDays
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 import kotlinx.cinterop.BetaInteropApi
@@ -96,6 +97,25 @@ private fun recurrence(rule: String): EKRecurrenceRule {
         end = end,
     )
 }
+
+/** 반복 전체를 [days] 일 옮길 때 규칙의 요일·날짜도 함께 옮긴다. */
+private fun EKRecurrenceRule.shifted(days: Int) = EKRecurrenceRule(
+    recurrenceWithFrequency = frequency,
+    interval = interval,
+    daysOfTheWeek = daysOfTheWeek?.map {
+        val day = it as EKRecurrenceDayOfWeek
+        EKRecurrenceDayOfWeek.dayOfWeek((day.dayOfTheWeek - 1 + days).mod(7L) + 1, day.weekNumber)
+    },
+    daysOfTheMonth = daysOfTheMonth?.map {
+        val date = (it as NSNumber).intValue
+        NSNumber(int = if (date + days in 1..31) date + days else date)
+    },
+    monthsOfTheYear = monthsOfTheYear,
+    weeksOfTheYear = weeksOfTheYear,
+    daysOfTheYear = daysOfTheYear,
+    setPositions = setPositions,
+    end = recurrenceEnd,
+)
 
 /** EventKit. 일정의 id 는 `식별자|시작` 이라 반복 일정의 한 번을 가리킨다. `NSCalendarsFullAccessUsageDescription` 이 있는 앱에서 쓴다. */
 class IosPhoneCalendar : PhoneCalendarPlatform {
@@ -208,6 +228,13 @@ class IosPhoneCalendar : PhoneCalendarPlatform {
             if (values.location != current.location) event.location = values.location
             if (values.start != current.start || values.end != current.end || values.allDay != current.allDay) {
                 val begin = read(event).start
+                val days = movedDays(current, values, timeZone)
+                if (days != 0) {
+                    event.recurrenceRules?.map { it as EKRecurrenceRule }?.forEach {
+                        event.removeRecurrenceRule(it)
+                        event.addRecurrenceRule(it.shifted(days))
+                    }
+                }
                 event.allDay = values.allDay
                 if (values.allDay) {
                     val from = LocalDate.parse(values.start)

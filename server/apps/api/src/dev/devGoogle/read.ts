@@ -1,5 +1,6 @@
 // 가짜 Gmail·Calendar 읽기(명세 06 §15). 메일·일정은 지금 시각에 맞춰 만든 가짜다.
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import { GOOGLE_SHARED_CALENDAR_SCOPES } from '@pickle/protocol';
 import type { DevGoogleHandler } from './index.js';
 import { DEV_ACCOUNT, devGoogleAccount } from './oauth.js';
 
@@ -97,6 +98,8 @@ export interface AddedEvent {
   location?: string;
   description?: string;
   attendees?: Array<{ email?: string; self?: boolean; responseStatus?: string }>;
+  /** 있으면 기본 캘린더가 아니라 이 공유 캘린더의 일정이다. */
+  calendar?: string;
   updated: string;
   account: string;
   seq: number;
@@ -136,6 +139,18 @@ async function putEvent(req: IncomingMessage, res: ServerResponse): Promise<void
 
 const instant = (v?: { date?: string; dateTime?: string }) => Date.parse(v?.dateTime ?? v?.date ?? '');
 
+/** `timeMin`~`timeMax`·`q` 에 맞는 일정을 시작 순서로. */
+function within(all: AddedEvent[], q: URLSearchParams): AddedEvent[] {
+  const from = Date.parse(q.get('timeMin') ?? '') || 0;
+  const to = Date.parse(q.get('timeMax') ?? '') || Infinity;
+  const words = (q.get('q') ?? '').toLowerCase().split(/\s+/).filter(Boolean);
+  // 회차가 있는 반복 일정의 원본은 목록에 없다(`singleEvents`).
+  const items = all.filter((e) => e.status !== 'cancelled' && !all.some((x) => x.recurringEventId === e.id))
+    .filter((e) => instant(e.end) > from && instant(e.start) < to && words.every((w) => `${e.summary ?? ''} ${e.location ?? ''}`.toLowerCase().includes(w)))
+    .sort((a, b) => instant(a.start) - instant(b.start));
+  return items.slice(0, Number(q.get('maxResults') ?? 250));
+}
+
 export const handleRead: DevGoogleHandler = async (req, res, url) => {
   if (req.method === 'POST' && url.pathname === '/__dev/mail') return addMail(req, res).then(() => true);
   if (req.method === 'POST' && url.pathname === '/__dev/calendar') return putEvent(req, res).then(() => true);
@@ -143,6 +158,19 @@ export const handleRead: DevGoogleHandler = async (req, res, url) => {
   if (req.method !== 'GET') return false;
   const gmail = /^\/gmail\/v1\/users\/me\/(profile|history|messages|threads)(?:\/([^/]+))?$/.exec(url.pathname);
   const calendar = /^\/calendar\/v3\/calendars\/primary\/events(?:\/([^/]+))?$/.exec(url.pathname);
+  const shared = /^\/calendar\/v3\/calendars\/(?!primary\/)([^/]+)\/events$/.exec(url.pathname);
+  const list = url.pathname === '/calendar/v3/users/me/calendarList';
+  if (list || shared) {
+    const account = devGoogleAccount(req);
+    if (!account) return json(res, 401, { error: 'unauthorized' }), true;
+    if (!GOOGLE_SHARED_CALENDAR_SCOPES.every((s) => account.scopes.includes(s))) return json(res, 403, { error: 'insufficient_scope' }), true;
+    const theirs = eventsOf(account.email).filter((e) => e.calendar && e.status !== 'cancelled');
+    if (list) {
+      const ids = [...new Set(theirs.map((e) => e.calendar!))];
+      return json(res, 200, { items: [{ id: account.email, primary: true, selected: true, accessRole: 'owner' }, ...ids.map((id) => ({ id, selected: true, accessRole: 'reader' }))] }), true;
+    }
+    return json(res, 200, { items: within(theirs.filter((e) => e.calendar === decodeURIComponent(shared![1]!)), url.searchParams) }), true;
+  }
   if (!gmail && !calendar) return false;
   const account = devGoogleAccount(req);
   if (!account) return json(res, 401, { error: 'unauthorized' }), true;
@@ -150,7 +178,7 @@ export const handleRead: DevGoogleHandler = async (req, res, url) => {
   const q = url.searchParams;
 
   if (calendar) {
-    const all = eventsOf(account.email);
+    const all = eventsOf(account.email).filter((e) => !e.calendar);
     const mine = all.filter((e) => e.seq > 0);
     const fixed = all.filter((e) => e.seq === 0);
     const id = calendar[1];
@@ -165,14 +193,7 @@ export const handleRead: DevGoogleHandler = async (req, res, url) => {
       const items = token ? mine.filter((e) => e.seq > Number(token[2])) : [...fixed, ...mine.filter((e) => e.status !== 'cancelled')];
       return json(res, 200, { items, nextSyncToken: `g${generation}-${eventSeq}` }), true;
     }
-    const from = Date.parse(q.get('timeMin') ?? '') || 0;
-    const to = Date.parse(q.get('timeMax') ?? '') || Infinity;
-    const words = (q.get('q') ?? '').toLowerCase().split(/\s+/).filter(Boolean);
-    // 회차가 있는 반복 일정의 원본은 목록에 없다(`singleEvents`).
-    const items = all.filter((e) => e.status !== 'cancelled' && !all.some((x) => x.recurringEventId === e.id))
-      .filter((e) => instant(e.end) > from && instant(e.start) < to && words.every((w) => `${e.summary ?? ''} ${e.location ?? ''}`.toLowerCase().includes(w)))
-      .sort((a, b) => instant(a.start) - instant(b.start));
-    return json(res, 200, { items: items.slice(0, Number(q.get('maxResults') ?? 250)) }), true;
+    return json(res, 200, { items: within(all, q) }), true;
   }
 
   const [, kind, id] = gmail!;

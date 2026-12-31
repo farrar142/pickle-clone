@@ -236,6 +236,25 @@ describe.runIf(nodeUrl)('EnclaveNodeVault 와 진짜 노드', { timeout: 30_000 
     await expect(worker.release({ ...at, source })).rejects.toMatchObject({ code: 'one_time_absent' });
   });
 
+  it('사이트를 정하지 않은 값("any")은 store·deposit 뒤 어느 origin 에서나 나온다', async () => {
+    const stored = await ok<{ record: VaultRecord }>('store', { user_id: userId, key_id: keys.keyId, kind: 'vault_secret', name: 'SECRET_FAKE0003', sites: 'any', value, context: '' });
+    const id = b64u(randomBytes(16));
+    expect(await send({ type: 'deposit', one_time: { id, name: 'ONCE_FAKE0002', sites: 'any', value } })).toMatchObject({ ok: true });
+    for (const source of [{ record: stored.record }, { oneTime: { keyId: keys.keyId, id } }]) {
+      expect((await adapter('worker').release({ ...at, source, origin: 'https://pay.other.example' })).value).toBe(value);
+    }
+  });
+
+  it('로그인 비밀번호만 같은 서비스의 나라별 사이트에도 나온다(묶음 표는 노드 안에 있다)', async () => {
+    const worker = adapter('worker');
+    const saved = async (name: string) => (await worker.store({ ...login(), name, sites: ['amazon.com'] })).record;
+    const release = async (record: VaultRecord, host: string) => worker.release({ ...at, source: { record }, origin: `https://${host}` });
+    const password = await saved('LOGIN_FAKE0001');
+    expect((await release(password, 'www.amazon.co.jp')).value).toBe(value);
+    for (const host of ['amazon-login.com', 'amazon.de.evil.example', 'airbnb.com']) await expect(release(password, host)).rejects.toMatchObject({ code: 'not_allowed' });
+    await expect(release(await saved('SECRET_FAKE0004'), 'www.amazon.co.jp')).rejects.toMatchObject({ code: 'not_allowed' });
+  });
+
   it('listLog 의 이름을 읽기 계정의 UseLogReader 로 읽는다', async () => {
     const { request } = listRequest(keys, 'e');
     const { statement } = await adapter('api').listLog(request);

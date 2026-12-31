@@ -12,6 +12,9 @@ internal class CardDraft(username: String) {
     /** 비밀번호·인증번호·비밀 값. */
     var secret by mutableStateOf("")
     var allowPlain by mutableStateOf(false)
+
+    /** 비밀 카드의 「특정 사이트에서만 사용」과 사이트 목록. */
+    var sites: SitesState? = null
     var collapsed by mutableStateOf(false)
     var menu by mutableStateOf(false)
     var card by mutableStateOf<CardFieldsState?>(null)
@@ -20,6 +23,7 @@ internal class CardDraft(username: String) {
         username = ""
         secret = ""
         card?.clear()
+        sites = null
     }
 }
 

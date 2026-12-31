@@ -1,4 +1,5 @@
 export * from './bus.js';
+export * from './friendRequests.js';
 export * from './locale.js';
 export * from './messages.js';
 export * from './never.js';

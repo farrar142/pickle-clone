@@ -1,6 +1,6 @@
 name: vault-node
 
-# 업스트림 고정 커밋의 vault-node 이미지를 올리고, 저장소에 고정한 다이제스트로 MinIO 왕복과 운영 compose 의 vault-gate 를 확인한다.
+# 업스트림 고정 커밋에 이 저장소의 변경(deploy/vault-node/prepare.sh)을 넣은 vault-node 이미지를 올리고, 저장소에 고정한 다이제스트로 MinIO 왕복과 운영 compose 의 vault-gate 를 확인한다.
 on:
   push:
     paths:
@@ -29,6 +29,7 @@ jobs:
       packages: read
     outputs:
       commit: ${{ steps.found.outputs.commit }}
+      tag: ${{ steps.found.outputs.tag }}
       found: ${{ steps.found.outputs.found }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
@@ -42,8 +43,10 @@ jobs:
       - id: found
         run: |
           commit=$(cat deploy/vault-node/upstream-commit)
-          if docker buildx imagetools inspect "$IMAGE:$commit" >/dev/null 2>&1; then found=true; else found=false; fi
+          tag=$(deploy/vault-node/tag.sh)
+          if docker buildx imagetools inspect "$IMAGE:$tag" >/dev/null 2>&1; then found=true; else found=false; fi
           echo "commit=$commit" >>"$GITHUB_OUTPUT"
+          echo "tag=$tag" >>"$GITHUB_OUTPUT"
           echo "found=$found" | tee -a "$GITHUB_OUTPUT"
 
   build:
@@ -62,9 +65,14 @@ jobs:
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
+          persist-credentials: false
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
           repository: pickle-com/credential-enclave
           ref: ${{ needs.plan.outputs.commit }}
+          path: upstream
           persist-credentials: false
+      - run: deploy/vault-node/prepare.sh upstream
       - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
       - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
         with:
@@ -74,8 +82,8 @@ jobs:
       - id: build
         uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
         with:
-          context: .
-          file: build/local.Dockerfile
+          context: upstream
+          file: upstream/build/local.Dockerfile
           platforms: linux/${{ matrix.arch }}
           build-args: CREDENTIAL_ENCLAVE_RELEASE=${{ needs.plan.outputs.commit }}
           labels: org.opencontainers.image.source=https://github.com/${{ github.repository }}
@@ -111,13 +119,13 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
       - env:
-          COMMIT: ${{ needs.plan.outputs.commit }}
+          TAG: ${{ needs.plan.outputs.tag }}
         run: |
           algo=sha256
           sources=()
           for file in digests/*; do sources+=("$IMAGE@${algo}:${file#digests/}"); done
           [ "${#sources[@]}" -eq 2 ]
-          docker buildx imagetools create -t "$IMAGE:$COMMIT" "${sources[@]}"
+          docker buildx imagetools create -t "$IMAGE:$TAG" "${sources[@]}"
 
   round-trip:
     needs: [plan, image]
@@ -143,9 +151,9 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
       - name: 고정한 다이제스트가 올린 이미지와 같다
         env:
-          COMMIT: ${{ needs.plan.outputs.commit }}
+          TAG: ${{ needs.plan.outputs.tag }}
         run: |
-          built=$(docker buildx imagetools inspect "$IMAGE:$COMMIT" --format '{{.Manifest.Digest}}')
+          built=$(docker buildx imagetools inspect "$IMAGE:$TAG" --format '{{.Manifest.Digest}}')
           echo "$IMAGE@$built"
           [ "$(cat deploy/vault-node/image)" = "$IMAGE@$built" ]
       - run: pnpm install --frozen-lockfile

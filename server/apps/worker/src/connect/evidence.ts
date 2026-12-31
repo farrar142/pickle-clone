@@ -51,6 +51,17 @@ function dateMentions(said: string, today: number): Array<(day: number) => boole
   take(/(다음\s*주|담주|이번\s*주)?\s*([일월화수목금토])요일/g, (m) => weekday('일월화수목금토'.indexOf(m[2]!), !m[1] ? null : m[1].startsWith('이번') ? 'this' : 'next'));
   take(/(来週|今週)?の?([日月火水木金土])曜日?/g, (m) => weekday('日月火水木金土'.indexOf(m[2]!), !m[1] ? null : m[1] === '今週' ? 'this' : 'next'));
   take(new RegExp(`\\b(?:(next|this)\\s+)?(${EN_DAYS.join('|')})\\b`, 'g'), (m) => weekday(EN_DAYS.indexOf(m[2]!), (m[1] as 'next' | 'this' | undefined) ?? null));
+  // 요일 없이 말한 주·달.
+  const monday = today - ((new Date(today).getUTCDay() + 6) % 7) * DAY;
+  const weekFrom = (start: number) => (day: number) => day >= start && day < start + 7 * DAY;
+  const monthFrom = (ahead: number) => (day: number) => {
+    const [a, b] = [new Date(today), new Date(day)];
+    return (b.getUTCFullYear() - a.getUTCFullYear()) * 12 + b.getUTCMonth() - a.getUTCMonth() === ahead;
+  };
+  take(/다음\s*주|담주|next week|来週/g, () => weekFrom(monday + 7 * DAY));
+  take(/이번\s*주|this week|今週/g, () => weekFrom(monday));
+  take(/다음\s*달|next month|来月/g, () => monthFrom(1));
+  take(/이번\s*달|this month|今月/g, () => monthFrom(0));
   take(/(\d{1,2})\s*일(?![정기간주])/g, (m) => (day) => new Date(day).getUTCDate() === Number(m[1]));
   return out;
 }

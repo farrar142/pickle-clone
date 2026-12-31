@@ -19,6 +19,8 @@ import androidx.compose.runtime.Composable
 import app.pickleclone.protocol.PhoneCalendar
 import app.pickleclone.protocol.PhoneEvent
 import app.pickleclone.protocol.PhoneEventValues
+import app.pickleclone.protocol.movedDays
+import app.pickleclone.protocol.shiftRule
 import kotlin.time.Instant
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -198,7 +200,9 @@ class AndroidPhoneCalendar(private val context: Context) : PhoneCalendarPlatform
             if (values.title != current.title) row.put(Events.TITLE, values.title)
             if (values.location != current.location) row.put(Events.EVENT_LOCATION, values.location.orEmpty())
             if (values.start != current.start || values.end != current.end || values.allDay != current.allDay) {
-                val start = query(ContentUris.withAppendedId(Events.CONTENT_URI, master), arrayOf(Events.DTSTART)) { it.getLong(0) }.single()
+                val (start, rule) = query(ContentUris.withAppendedId(Events.CONTENT_URI, master), arrayOf(Events.DTSTART, Events.RRULE)) { it.getLong(0) to it.getString(1) }.single()
+                val days = movedDays(current, values, timeZone)
+                if (days != 0 && !rule.isNullOrEmpty()) row.put(Events.RRULE, shiftRule(rule, days))
                 val moved = start + millis(values.start, values.allDay) - millis(current.start, current.allDay)
                 row.put(Events.ALL_DAY, if (values.allDay) 1 else 0)
                 row.put(Events.DTSTART, moved)

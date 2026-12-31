@@ -90,7 +90,7 @@ type PickleLook =
 | `GET /v1/features` | `pickleLook: true` |
 | 이벤트 `pickle.look` `{ look }` | 내 모든 기기 |
 | 이벤트 `contacts.changed`(있는 것) | 나를 연락처에 둔 사람에게. 다시 받아 새 모습을 보인다 |
-| `ContactDto`, `ContactLookupResponse` | `look`. 지금 이름이 보이는 사람에게만 간다. 차단·삭제 사용자는 `null` |
+| `ContactDto`, `ContactLookupResponse` | `look`. 지금 이름이 보이는 사람에게만 간다. 내가 차단한 사용자와 삭제 사용자는 `null`(상대가 나를 차단한 것은 드러내지 않는다, 명세 21 §6) |
 
 - 화면과 말 두 길 모두 같은 저장 함수(저장 + 이벤트 둘)를 쓴다.
 - 앱은 마지막 모습을 `readyPickleName` 처럼 기기에 둔다. 콜드 스타트에 기본 모습이 번쩍이지 않는다.

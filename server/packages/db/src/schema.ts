@@ -524,10 +524,13 @@ export const vaultOneTime = pgTable(
   {
     id: text('id').primaryKey(),
     userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
-    taskId: uuid('task_id').notNull().references(() => tasks.id, { onDelete: 'cascade' }),
+    /** 사이트 없이 맡긴 값은 작업에도 묶지 않는다(둘 다 `null`). */
+    taskId: uuid('task_id').references(() => tasks.id, { onDelete: 'cascade' }),
     keyId: text('key_id').notNull(),
     label: text('label').notNull(),
-    site: text('site').notNull(),
+    site: text('site'),
+    /** 사이트 없는 값을 넣어도 된다고 사용자가 서명한 곳. */
+    confirmed: jsonb('confirmed').$type<Array<{ chain: string[]; bind: string }>>().notNull().default([]),
     expiresAt: ts('expires_at').notNull(),
   },
   (t) => [index('vault_one_time_task_idx').on(t.taskId), index('vault_one_time_user_idx').on(t.userId)],
@@ -938,7 +941,7 @@ export const pendingActions = pgTable(
   {
     id: id(),
     userId: userRef('user_id'),
-    kind: text('kind').$type<'connect' | 'calendar_add' | 'calendar_change' | 'calendar_delete' | 'phone_call' | 'automation_offer' | 'mcp_add'>().notNull(),
+    kind: text('kind').$type<'connect' | 'calendar_add' | 'calendar_change' | 'calendar_delete' | 'mail_change' | 'phone_call' | 'automation_offer' | 'mcp_add'>().notNull(),
     payload: jsonb('payload').notNull(),
     state: text('state').$type<'open' | 'approved' | 'done' | 'failed' | 'dismissed' | 'expired'>().notNull().default('open'),
     version: integer('version').notNull().default(0),
@@ -948,7 +951,7 @@ export const pendingActions = pgTable(
   },
   (t) => [
     index('pending_actions_user_idx').on(t.userId, t.state),
-    check('pending_actions_kind_check', sql`${t.kind} IN ('connect', 'calendar_add', 'calendar_change', 'calendar_delete', 'phone_call', 'automation_offer', 'mcp_add')`),
+    check('pending_actions_kind_check', sql`${t.kind} IN ('connect', 'calendar_add', 'calendar_change', 'calendar_delete', 'mail_change', 'phone_call', 'automation_offer', 'mcp_add')`),
     check('pending_actions_state_check', sql`${t.state} IN ('open', 'approved', 'done', 'failed', 'dismissed', 'expired')`),
   ],
 );

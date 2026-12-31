@@ -28,8 +28,6 @@ export interface VaultRequestData {
   chain?: string[];
   /** `card_site` 만. */
   purchase?: Purchase | null;
-  /** `item_site` 만: 로그인을 저장한 사이트. */
-  savedSite?: string;
 }
 
 /** 다시 묻는 까닭. 정해진 값뿐이고 앱이 문구를 정한다. */
@@ -58,6 +56,4 @@ export interface VaultCardState {
   recordId?: string;
   chain?: string[];
   purchase?: Purchase | null;
-  /** `item_site` 만. */
-  savedSite?: string;
 }

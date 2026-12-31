@@ -16,6 +16,7 @@ import {
   keywordTitle,
   REQUEST_ACCESS,
   REQUEST_CARD,
+  REQUEST_SECRET,
   vaultTurnToolSet,
   isComputerToolName,
   LlmNotConfiguredError,
@@ -556,7 +557,7 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
           const peerCalls = step.calls.filter((c) => isOwnerPeerToolName(c.name) && c.name in peerTools);
           const peerContext = { db, redis, userId, messageId, saidAt: m.createdAt, said: quotable, before: quotableText(before?.body), peer: opts.peer, ...(bookKey ? { book: { secret: bookKey, sought } } : {}) };
           const peerResults = await runPeerTools(peerContext, peerCalls);
-          const wanted = smallTalk || cardOutcome.changing ? [] : step.calls.filter((c) => isComputerToolName(c.name) || (c.name === USE_PC && c.name in baseTools) || c.name === ASK_PERMISSION || (opts.vault && c.name === REQUEST_ACCESS) || (opts.vault && c.name === REQUEST_CARD) || feature.startsTask.includes(c.name) || feature.handsOff(c));
+          const wanted = smallTalk || cardOutcome.changing ? [] : step.calls.filter((c) => isComputerToolName(c.name) || (c.name === USE_PC && c.name in baseTools) || c.name === ASK_PERMISSION || (opts.vault && c.name === REQUEST_ACCESS) || (opts.vault && c.name === REQUEST_CARD) || (opts.vault && c.name === REQUEST_SECRET) || feature.startsTask.includes(c.name) || feature.handsOff(c));
           const contactBlocked = contactRefusals(wanted, pendingText, feature.has(PHONE_CALL), feature.numberAsked && onlyOneRequest(pendingText));
           const blocked = contactBlocked.length === 0 && TALK_TO_CONTACT in peerTools ? await relayRefusals(peerContext, wanted, state.rules.length > 0) : contactBlocked;
           const calls = blocked.length > 0 ? [] : wanted;

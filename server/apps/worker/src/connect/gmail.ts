@@ -173,46 +173,86 @@ export function gmailSource(baseUrl: string, accessToken: string): MailSource {
   };
 }
 
+/** 한 번에 읽는 공유·구독 캘린더의 수. */
+const SHARED_CALENDARS_MAX = 10;
+
 interface GoogleEvent {
   id: string;
   status?: string;
   recurringEventId?: string;
   attendees?: Array<{ email?: string; self?: boolean; responseStatus?: string }>;
+  organizer?: { self?: boolean };
   summary?: string;
   location?: string;
   start?: { date?: string; dateTime?: string };
   end?: { date?: string; dateTime?: string };
 }
 
-export function googleCalendarSource(baseUrl: string, accessToken: string): CalendarSource {
-  const api = `${baseUrl.replace(/\/+$/, '')}/calendars/primary/events`;
+export function googleCalendarSource(baseUrl: string, accessToken: string, o: { own?: boolean } = {}): CalendarSource {
+  const base = baseUrl.replace(/\/+$/, '');
+
+  /** 사용자가 켜 둔 공유·구독 캘린더. 권한 없이 동의한 연결은 없다. */
+  const others = async (): Promise<string[]> => {
+    try {
+      const got = await get<{ items?: Array<{ id: string; primary?: boolean; selected?: boolean; hidden?: boolean; accessRole?: string }> }>(
+        withQuery(`${base}/users/me/calendarList`, [['fields', 'items(id,primary,selected,hidden,accessRole)'], ['maxResults', '250']]),
+        accessToken,
+      );
+      // 바쁨만 보이는 캘린더에는 제목이 없다.
+      return (got.items ?? []).filter((c) => !c.primary && c.selected && !c.hidden && c.accessRole !== 'freeBusyReader').map((c) => c.id).slice(0, SHARED_CALENDARS_MAX);
+    } catch (e) {
+      if (e instanceof GoogleApiError && (e.status === 403 || e.status === 404)) return [];
+      throw e;
+    }
+  };
+
   return {
     async list({ from, to, text, limit, timeZone }) {
       const at = (v: { date?: string; dateTime?: string }) => (v.dateTime ? new Date(v.dateTime) : instantOf(new Date(`${v.date}T00:00:00Z`), timeZone));
-      const out: CalendarEvent[] = [];
-      let page: string | undefined;
-      do {
-        const got = await get<{ items?: GoogleEvent[]; nextPageToken?: string }>(
-          withQuery(api, [
-            ['timeMin', from.toISOString()],
-            ['timeMax', to.toISOString()],
-            ['singleEvents', 'true'],
-            ['orderBy', 'startTime'],
-            ['maxResults', String(Math.min(limit - out.length, 250))],
-            // 설명은 받지 않는다. 참석자는 카드 없이 고쳐도 되는지와 초대 응답에만 쓴다.
-            ['fields', 'nextPageToken,items(id,status,summary,location,start,end,recurringEventId,attendees(email,self,responseStatus))'],
-            ...(text ? [['q', text] as [string, string]] : []),
-            ...(page ? [['pageToken', page] as [string, string]] : []),
-          ]),
-          accessToken,
-        );
-        for (const e of got.items ?? []) {
-          if (e.status === 'cancelled' || !e.start || !e.end) continue;
-          out.push({ id: e.id, title: e.summary ?? '(제목 없음)', start: at(e.start), end: at(e.end), allDay: !!e.start.date, place: e.location ?? null, ...(e.attendees?.length ? { attendees: e.attendees.map((a) => ({ email: a.email ?? '', self: !!a.self, response: a.responseStatus ?? null })) } : {}), ...(e.recurringEventId ? { seriesId: e.recurringEventId } : {}) });
+      const read = async (calendarId: string | null): Promise<CalendarEvent[]> => {
+        const out: CalendarEvent[] = [];
+        let page: string | undefined;
+        do {
+          const got = await get<{ items?: GoogleEvent[]; nextPageToken?: string }>(
+            withQuery(`${base}/calendars/${calendarId === null ? 'primary' : encodeURIComponent(calendarId)}/events`, [
+              ['timeMin', from.toISOString()],
+              ['timeMax', to.toISOString()],
+              ['singleEvents', 'true'],
+              ['orderBy', 'startTime'],
+              ['maxResults', String(Math.min(limit - out.length, 250))],
+              // 설명은 받지 않는다. 참석자는 카드 없이 고쳐도 되는지와 초대 응답에만 쓴다.
+              ['fields', 'nextPageToken,items(id,status,summary,location,start,end,recurringEventId,organizer(self),attendees(email,self,responseStatus))'],
+              ...(text ? [['q', text] as [string, string]] : []),
+              ...(page ? [['pageToken', page] as [string, string]] : []),
+            ]),
+            accessToken,
+          );
+          for (const e of got.items ?? []) {
+            if (e.status === 'cancelled' || !e.start || !e.end) continue;
+            const event: CalendarEvent = { id: e.id, title: e.summary ?? '(제목 없음)', start: at(e.start), end: at(e.end), allDay: !!e.start.date, place: e.location ?? null, ...(e.recurringEventId ? { seriesId: e.recurringEventId } : {}) };
+            // 남의 캘린더의 참석자는 내 초대가 아니다.
+            if (calendarId !== null) event.readonly = true;
+            else if (e.attendees?.length) {
+              event.attendees = e.attendees.map((a) => ({ email: a.email ?? '', self: !!a.self, response: a.responseStatus ?? null }));
+              if (!e.organizer?.self && event.attendees.some((a) => a.self)) event.invitedByOther = true;
+            }
+            out.push(event);
+          }
+          page = got.nextPageToken;
+        } while (page && out.length < limit);
+        return out;
+      };
+      const out = await read(null);
+      for (const id of o.own ? [] : await others()) {
+        try {
+          // 초대받은 일정은 두 캘린더에 같은 id 로 있다. 내 것을 남긴다.
+          out.push(...(await read(id)).filter((ev) => !out.some((x) => x.id === ev.id)));
+        } catch (e) {
+          // 사이에 구독이 끊긴 캘린더는 건너뛴다.
+          if (!(e instanceof GoogleApiError) || (e.status !== 403 && e.status !== 404)) throw e;
         }
-        page = got.nextPageToken;
-      } while (page && out.length < limit);
-      return out.slice(0, limit);
+      }
+      return out.sort((a, b) => a.start.getTime() - b.start.getTime()).slice(0, limit);
     },
   };
 }

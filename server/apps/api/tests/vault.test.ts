@@ -324,7 +324,7 @@ describe('카드·비밀 정보 항목', () => {
     // 항목의 종류는 서명에 영향이 없다: 확인은 기록 id 와 호스트에 묶인다.
     const item = await savedCard(owner);
     const hosts = ['www.amazon.de'];
-    const w = await waiting(owner.s.user.id, 'item_site', hosts[0]!, { itemId: item.itemId, recordId: item.recordId, chain: hosts, savedSite: 'amazon.com' });
+    const w = await waiting(owner.s.user.id, 'item_site', hosts[0]!, { itemId: item.itemId, recordId: item.recordId, chain: hosts });
     expect((await complete(owner.s, w.requestId, { bind: cardSiteBind(owner, item.recordId, hosts) })).json().error.code).toBe('bad_bind');
     const bind = sign(owner.d, itemSiteBindBytes({ userId: owner.s.user.id, recordId: item.recordId, chain: hosts }));
     expect((await complete(owner.s, w.requestId, { bind })).json()).toEqual({ saved: true, request: 'answered' });
@@ -381,7 +381,8 @@ describe('카드·비밀 정보 항목', () => {
     expect(await save({ ...card, card: { ...card.card, last4: 'fake-number' } })).toBe('invalid_request');
     const secret = secretBody(owner);
     expect(await save({ ...secret, value: 'fake-secret-not-real' })).toBe('invalid_request');
-    expect(await save({ ...secret, sites: [] })).toBe('invalid_request');
+    // 빈 목록은 스위치를 끈 것이다: 그 목록에 한 서명이 있어야 한다.
+    expect(await save({ ...secret, sites: [] })).toBe('bad_bind');
     expect(await save({ ...secret, bind: undefined })).toBe('bad_bind');
     expect(await save({ ...secret, allowPlain: true })).toBe('bad_bind');
   });
@@ -424,6 +425,24 @@ describe('카드·비밀 정보·맡기기 카드의 답', () => {
     expect((await complete(owner.s, x.requestId, secretBody(owner, ['other.example']))).json().error.code).toBe('invalid_request');
     expect((await complete(owner.s, x.requestId, secretBody(owner))).json()).toMatchObject({ request: 'answered' });
     expect(await stateOf(x.cardId)).toMatchObject({ status: 'done', doneText: '금고에 저장했어요' });
+  });
+
+  it('사이트 없이 맡긴 비밀 값은 작업에 묶지 않고, 그 값을 넣을 곳의 확인을 그 행에 남긴다. 인증번호는 사이트가 있어야 한다', async () => {
+    const owner = await userWithKey();
+    const userId = owner.s.user.id;
+    const code = await waiting(userId, 'code');
+    expect((await complete(owner.s, code.requestId, { oneTimeId: `ONCE_${randomUUID()}` })).json().error.code).toBe('invalid_request');
+    const once = await waiting(userId, 'secret', null, { label: '가짜 한 번 값', once: true });
+    const oneTimeId = `ONCE_${randomUUID()}`;
+    expect((await complete(owner.s, once.requestId, { oneTimeId })).json()).toEqual({ saved: true, request: 'answered' });
+    const held = () => h.t.db.select().from(vaultOneTime).where(eq(vaultOneTime.userId, userId));
+    expect(await held()).toEqual([expect.objectContaining({ id: oneTimeId, taskId: null, site: null, confirmed: [] })]);
+
+    const hosts = ['pay.example'];
+    const w = await waiting(userId, 'item_site', hosts[0]!, { itemId: oneTimeId, recordId: oneTimeId, chain: hosts });
+    const bind = sign(owner.d, itemSiteBindBytes({ userId, recordId: oneTimeId, chain: hosts }));
+    expect((await complete(owner.s, w.requestId, { bind })).json()).toEqual({ saved: true, request: 'answered' });
+    expect((await held())[0]!.confirmed).toEqual([{ chain: hosts, bind }]);
   });
 
   it('맡기기·인증번호는 표시만 남기고 8개까지다. 닫힌 카드는 아무것도 남기지 않는다', async () => {

@@ -83,7 +83,7 @@ async function alreadyThere(deps: FeatureDeps, userId: string, event: ProposedEv
   if (!connectionId) return false;
   try {
     const source = await openCalendarSource(deps, { userId, connectionId, context: '일정 넣기' });
-    return (await source.list(range)).some((ev) => sameEvent(ev, wanted));
+    return (await source.list(range)).some((ev) => !ev.readonly && sameEvent(ev, wanted));
   } catch (e) {
     console.warn('[worker] 겹친 일정 확인 실패', { error: (e as Error).name });
     return false;
@@ -173,7 +173,7 @@ async function propose(deps: FeatureDeps, o: Proposal): Promise<{ result: Propos
         ...(enabled || device ? [{ label: '캘린더', value: calendarName }] : []),
         { label: '제목', value: event.title },
         { label: '시각', value: whenText(event, deps.now().getUTCFullYear()) },
-        ...(event.repeat ? [{ label: '반복', value: repeatText(event.repeat) }] : []),
+        ...(event.repeat ? [{ label: '반복', value: repeatText(event.repeat), ours: true }] : []),
         ...(event.place ? [{ label: '장소', value: event.place }] : []),
         ...(event.memo ? [{ label: '메모', value: event.memo }] : []),
         ...(invite.length ? [{ label: '초대', value: invite.join(', ') }] : []),
