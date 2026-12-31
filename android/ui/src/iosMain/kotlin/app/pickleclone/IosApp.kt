@@ -159,14 +159,10 @@ class IosApp(
                 now = { (NSDate().timeIntervalSince1970 * 1000).toLong() },
                 load = { SoundState.fromValues(store.loadSounds()) },
                 save = { store.saveSounds(it.toValues()); widgetReloader.reload() },
-            ).also { output.onInterrupted = it::stop }
+            ).also { output.onInterrupted = it::silence }
         }
     }
 
-    init {
-        // 새로 뜬 프로세스는 틀고 있는 것이 없다.
-        sounds?.reset()
-    }
 
     private val controller = AppController(
         api = api,
@@ -290,6 +286,8 @@ class IosApp(
 
     private fun keepVault() {
         controller.launch { vault.onForeground() }
+        // 앱이 죽어 멈춘 소리는 앱을 열면 위젯에서도 지운다.
+        sounds?.sync()
     }
 
     private fun signInWithBrowser(url: String) {

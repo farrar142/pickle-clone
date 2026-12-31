@@ -9,6 +9,7 @@ import android.content.Intent
 import android.content.res.Configuration
 import android.content.res.Resources
 import android.graphics.BitmapFactory
+import android.os.Bundle
 import android.os.SystemClock
 import android.view.View
 import android.widget.RemoteViews
@@ -26,6 +27,9 @@ import org.json.JSONObject
 
 /** 2×1 의 이름은 이 글자 크기를 넘으면 숨긴다. 두 버튼 자리를 지킨다. */
 private const val NAME_MAX_FONT_SCALE = 1.15f
+
+/** 이 폭부터 큰 위젯이 소리 버튼을 보인다(4칸). */
+private const val WIDE_MIN_DP = 250
 
 private fun folder(context: Context) = File(context.filesDir, "widget")
 
@@ -70,10 +74,23 @@ fun updateWidgets(context: Context) {
 
 abstract class PickleWidget(private val layout: Int, private val hidesName: Boolean) : AppWidgetProvider() {
     override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
-        appWidgetManager.updateAppWidget(appWidgetIds, widgetViews(context, layout, hidesName))
+        // 좁게 놓은 큰 위젯에는 소리 버튼이 들어가지 않는다.
+        for (id in appWidgetIds) {
+            val wide = !hidesName && appWidgetManager.getAppWidgetOptions(id).getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH) >= WIDE_MIN_DP
+            appWidgetManager.updateAppWidget(id, widgetViews(context, if (wide) R.layout.widget_wide else layout, hidesName))
+        }
+    }
+
+    override fun onAppWidgetOptionsChanged(context: Context, appWidgetManager: AppWidgetManager, appWidgetId: Int, newOptions: Bundle) {
+        onUpdate(context, appWidgetManager, intArrayOf(appWidgetId))
     }
 
     override fun onReceive(context: Context, intent: Intent) {
+        // 켠 뒤·업데이트 뒤에 오는 갱신: 서비스가 없는데 틀고 있다고 적혀 있으면 지운다.
+        if (intent.action == AppWidgetManager.ACTION_APPWIDGET_UPDATE && !SoundService.running) {
+            val prefs = SoundPrefs(context)
+            prefs.load().takeIf { it.active }?.let { prefs.save(it.stopped()) }
+        }
         if (intent.action == Intent.ACTION_LOCALE_CHANGED) updateWidgets(context) else super.onReceive(context, intent)
     }
 }
@@ -100,7 +117,7 @@ private fun widgetViews(context: Context, layout: Int, hidesName: Boolean): Remo
         setOnClickPendingIntent(R.id.widget_root, openIntent(context, WidgetOpen.Chat))
         setOnClickPendingIntent(R.id.widget_chat, openIntent(context, WidgetOpen.Chat))
         setOnClickPendingIntent(R.id.widget_call, openIntent(context, WidgetOpen.Call))
-        if (layout == R.layout.widget_large) soundViews(context, phone, SoundPrefs(context).load())
+        if (layout == R.layout.widget_wide) soundViews(context, phone, SoundPrefs(context).load())
     }
 }
 

@@ -2,6 +2,7 @@ package app.pickleclone
 
 import android.appwidget.AppWidgetManager
 import android.content.Intent
+import android.os.Bundle
 import android.view.View
 import android.widget.TextView
 import androidx.test.core.app.ApplicationProvider
@@ -14,6 +15,7 @@ import app.pickleclone.ui.widget.synthesize
 import app.pickleclone.widget.LargeWidget
 import app.pickleclone.widget.SoundPrefs
 import app.pickleclone.widget.SoundService
+import app.pickleclone.widget.updateWidgets
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -42,6 +44,7 @@ class WidgetSoundTest {
         override fun play(track: SoundTrack, volume: Float) { playing[track] = volume }
         override fun stop(track: SoundTrack) { playing.remove(track) }
         override fun chime(volume: Float) { chimes++ }
+        override fun release() = Unit
         override fun after(millis: Long?, block: () -> Unit) {
             left = millis
             due = block.takeIf { millis != null }
@@ -71,6 +74,18 @@ class WidgetSoundTest {
         repeat(9) { controller.handle(SoundAction.VolumeDown) }
         assertEquals(0.2f, output.playing[SoundTrack.Waves])
 
+        // 다른 소리가 끼어들면 소리만 끄고 타이머는 둔다.
+        controller.silence()
+        assertEquals(setOf(SoundTrack.Silence), output.playing.keys)
+        assertEquals(15, state.timerMinutes)
+
+        // 프로세스가 새로 떠도 위젯에 보이던 것에 적용한다.
+        state = SoundState(music = true, timerMinutes = 30, timerEndsAt = 5_000, volume = 1)
+        val fresh = SoundController(output, { 1_000L }, { state }, { state = it }, { ended++ })
+        fresh.handle(SoundAction.Music)
+        assertEquals(false, state.music)
+        assertEquals(30, state.timerMinutes)
+
         output.elapse()
         assertTrue(output.playing.isEmpty())
         assertEquals(1, output.chimes)
@@ -83,6 +98,8 @@ class WidgetSoundTest {
     fun `기본 위젯의 버튼이 서비스를 부르고, 상태가 위젯에 보인다`() {
         val widgets = shadowOf(AppWidgetManager.getInstance(app))
         val id = widgets.createWidget(LargeWidget::class.java, R.layout.widget_large)
+        AppWidgetManager.getInstance(app).updateAppWidgetOptions(id, Bundle().apply { putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 300) })
+        updateWidgets(app)
         fun view(child: Int): View = widgets.getViewFor(id).findViewById(child)
         fun text(child: Int) = (view(child) as TextView).text.toString()
         assertEquals("음악", text(R.id.widget_music))

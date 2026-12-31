@@ -69,13 +69,16 @@ interface SoundOutput {
     /** 타이머가 끝났다. 한 번 울린다. */
     fun chime(volume: Float)
 
+    /** 틀 것이 없다. 다른 앱이 이어 틀 수 있게 오디오를 놓는다. */
+    fun release()
+
     /** [millis] 뒤에 [block] 을 부른다. 새로 부르면 앞의 것은 버리고, null 이면 버리기만 한다. */
     fun after(millis: Long?, block: () -> Unit)
 }
 
 /**
  * 누른 것을 상태로 바꾸고 [output] 을 거기에 맞춘다. [save] 는 위젯이 읽는 곳에 적고 다시 그리게 한다.
- * 프로세스가 새로 뜨면 아무것도 틀고 있지 않으므로 [reset] 부터 부른다.
+ * 누른 것은 위젯에 보이던 상태에 적용한다. 그사이 프로세스가 새로 떴어도 남은 것을 이어 튼다.
  */
 class SoundController(
     private val output: SoundOutput,
@@ -86,25 +89,42 @@ class SoundController(
 ) {
     val state: SoundState get() = load()
 
-    fun reset() {
+    /** 이 프로세스가 튼 적이 없는데 틀고 있다고 적혀 있으면 지운다. */
+    fun sync() {
         val state = load()
-        if (state.active) save(state.stopped())
+        if (!applied && state.active) save(state.stopped())
     }
 
     fun handle(action: SoundAction) {
-        val next = load().after(action, now())
+        val now = now()
+        val shown = load().let { if (it.timerMinutes > 0 && it.timerEndsAt <= now) it.copy(timerMinutes = 0, timerEndsAt = 0) else it }
+        val next = shown.after(action, now)
         save(next)
         apply(next)
     }
 
     fun stop() = handle(SoundAction.Stop)
 
+    /** 전화처럼 다른 소리가 끼어들었다. 타이머는 둔다. */
+    fun silence() {
+        val state = load()
+        if (!state.music && state.ambient == null) return
+        val next = state.copy(music = false, ambient = null)
+        save(next)
+        apply(next)
+    }
+
+    private var applied = false
+
     private fun apply(state: SoundState) {
+        applied = true
         val volume = state.volume.toFloat() / SOUND_VOLUME_MAX
         val playing = listOfNotNull(SoundTrack.Music.takeIf { state.music }, state.ambient)
         // 타이머만 켜 두면 소리 없는 것을 틀어 둔다. 그래야 화면이 꺼져도 끝날 때 울린다.
         val wanted = if (playing.isEmpty() && state.timerMinutes > 0) listOf(SoundTrack.Silence) else playing
-        SoundTrack.entries.forEach { if (it in wanted) output.play(it, volume) else output.stop(it) }
+        SoundTrack.entries.forEach { if (it !in wanted) output.stop(it) }
+        wanted.forEach { output.play(it, volume) }
+        if (wanted.isEmpty()) output.release()
         val left = if (state.timerMinutes > 0) (state.timerEndsAt - now()).coerceAtLeast(0) else null
         output.after(left) {
             val done = load().stopped()

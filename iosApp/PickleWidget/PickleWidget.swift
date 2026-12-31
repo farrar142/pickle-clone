@@ -30,6 +30,11 @@ struct PickleEntry: TimelineEntry {
     var image: UIImage?
     var sounds: [String: String] = [:]
 
+    var timerEnd: Date? {
+        guard (Int(sounds["timer"] ?? "") ?? 0) > 0, let millis = Double(sounds["timerEndsAt"] ?? "") else { return nil }
+        return Date(timeIntervalSince1970: millis / 1000)
+    }
+
     static func read() -> PickleEntry {
         if let group = setting("PickleKeychainGroup") {
             var entry = fromKeychain(group)
@@ -100,7 +105,15 @@ struct PickleProvider: TimelineProvider {
     }
 
     func getTimeline(in context: Context, completion: @escaping (Timeline<PickleEntry>) -> Void) {
-        completion(Timeline(entries: [.read()], policy: .never))
+        var entries = [PickleEntry.read()]
+        // 타이머가 끝나는 때에 앱이 죽어 있어도 남은 시간을 거둔다.
+        if let end = entries[0].timerEnd, end > Date() {
+            var done = entries[0]
+            done.date = end
+            done.sounds["timer"] = "0"
+            entries.append(done)
+        }
+        completion(Timeline(entries: entries, policy: .never))
     }
 }
 
@@ -172,8 +185,8 @@ struct PickleWidgetView: View {
         let ambient = entry.sounds["ambient"] ?? ""
         let volume = entry.sounds["volume"] ?? "3"
         let minutes = Int(entry.sounds["timer"] ?? "") ?? 0
-        let end = Date(timeIntervalSince1970: (Double(entry.sounds["timerEndsAt"] ?? "") ?? 0) / 1000)
-        let counting = minutes > 0 && end > Date()
+        let end = entry.timerEnd ?? .distantPast
+        let counting = end > entry.date
         let sound: LocalizedStringKey = ambient == "rain" ? "widget.sound.rain" : ambient == "waves" ? "widget.sound.waves" : "widget.sound"
         return VStack(spacing: 8) {
             if counting {

@@ -14,6 +14,7 @@ import platform.AVFAudio.AVAudioSessionCategoryPlayback
 import platform.AVFAudio.AVAudioSessionInterruptionNotification
 import platform.AVFAudio.AVAudioSessionInterruptionTypeBegan
 import platform.AVFAudio.AVAudioSessionInterruptionTypeKey
+import platform.AVFAudio.AVAudioSessionSetActiveOptionNotifyOthersOnDeactivation
 import platform.AVFAudio.setActive
 import platform.Foundation.NSData
 import platform.Foundation.NSNotificationCenter
@@ -42,6 +43,7 @@ class IosSoundOutput : SoundOutput {
     override fun play(track: SoundTrack, volume: Float) {
         val player = players[track] ?: run {
             // 소리 없이 기다리는 동안은 다른 앱의 음악을 끊지 않는다.
+            if (track == SoundTrack.Silence) release()
             activate(mix = track == SoundTrack.Silence)
             val new = AVAudioPlayer(data = made.getOrPut(track) { synthesize(track).toData() }, error = null)
             new.numberOfLoops = -1
@@ -57,11 +59,18 @@ class IosSoundOutput : SoundOutput {
     }
 
     override fun chime(volume: Float) {
-        activate(mix = false)
+        // 끝에 울리는 종이 다른 앱의 음악을 끊지 않는다.
+        activate(mix = true)
+        NSTimer.scheduledTimerWithTimeInterval(2.5, repeats = false) { _ -> if (players.isEmpty()) release() }
         chime = AVAudioPlayer(data = synthesizeChime().toData(), error = null).also {
             it.volume = volume
             it.play()
         }
+    }
+
+    override fun release() {
+        // 끊겼던 다른 앱이 이어 튼다.
+        AVAudioSession.sharedInstance().setActive(false, AVAudioSessionSetActiveOptionNotifyOthersOnDeactivation, null)
     }
 
     override fun after(millis: Long?, block: () -> Unit) {

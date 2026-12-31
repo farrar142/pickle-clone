@@ -51,7 +51,7 @@ class SoundService : Service() {
         // 통화나 다른 앱의 소리가 가져가면 그만둔다.
         AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
             .setAudioAttributes(attributes)
-            .setOnAudioFocusChangeListener { if (it == AudioManager.AUDIOFOCUS_LOSS || it == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) finish() }
+            .setOnAudioFocusChangeListener { if (it == AudioManager.AUDIOFOCUS_LOSS || it == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) interrupted() }
             .build()
     }
     private val audio get() = getSystemService(AudioManager::class.java)
@@ -59,7 +59,8 @@ class SoundService : Service() {
 
     private val output = object : SoundOutput {
         override fun play(track: SoundTrack, volume: Float) {
-            if (track != SoundTrack.Silence && !focused) focused = audio.requestAudioFocus(focus) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+            if (track == SoundTrack.Silence) release()
+            else if (!focused) focused = audio.requestAudioFocus(focus) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
             val player = players.getOrPut(track) {
                 player(file(track.name) { synthesize(track) }).apply {
                     isLooping = true
@@ -71,6 +72,11 @@ class SoundService : Service() {
 
         override fun stop(track: SoundTrack) {
             players.remove(track)?.release()
+        }
+
+        override fun release() {
+            if (focused) audio.abandonAudioFocusRequest(focus)
+            focused = false
         }
 
         override fun chime(volume: Float) {
@@ -97,8 +103,7 @@ class SoundService : Service() {
 
     override fun onCreate() {
         super.onCreate()
-        // 새로 떴으면 틀고 있는 것이 없다.
-        controller.reset()
+        running = true
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -116,19 +121,21 @@ class SoundService : Service() {
         players.values.forEach(MediaPlayer::release)
         players.clear()
         chime?.release()
-        if (focused) audio.abandonAudioFocusRequest(focus)
-        controller.reset()
+        output.release()
+        running = false
+        // 시스템이 내렸으면 틀던 것이 없어졌다.
+        SoundPrefs(this).let { prefs -> prefs.load().takeIf { it.active }?.let { prefs.save(it.stopped()) } }
         super.onDestroy()
     }
 
-    private fun finish() {
-        controller.stop()
-        quit()
+    private fun interrupted() {
+        focused = false
+        controller.silence()
+        if (!SoundPrefs(this).load().active) quit()
     }
 
     private fun quit() {
-        if (focused) audio.abandonAudioFocusRequest(focus)
-        focused = false
+        output.release()
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
@@ -158,6 +165,10 @@ class SoundService : Service() {
     }
 
     companion object {
+        /** 이 프로세스에 서비스가 떠 있다. */
+        var running = false
+            private set
+
         private const val CHANNEL_ID = "sounds"
         private const val NOTIFICATION_ID = 7002
         private const val CHIME_MS = 2_500L
