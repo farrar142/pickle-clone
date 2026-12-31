@@ -422,8 +422,8 @@ private fun CardForm(vault: Vault, actions: CardActions, draft: CardDraft, reque
 @Composable
 private fun SecretValueForm(vault: Vault, actions: CardActions, draft: CardDraft, requestId: String, label: String, site: String, once: Boolean) {
     SecureField(draft.secret, { draft.secret = it }, stringResource(Res.string.vault_value), secret = true, enabled = !actions.busy)
-    // 화면의 사이트는 목록에서 뺄 수 없다. 화면이 없던 카드는 사이트를 여기서 적는다.
-    val sites = draft.sites ?: site.ifEmpty { null }?.let(::storedSite).let { SitesState(listOfNotNull(it), fixed = it) }.also { draft.sites = it }
+    // 화면이 있는 카드는 그 사이트에서 시작한다. 마지막 하나는 뺄 수 없다. 화면이 없던 카드는 여기서 적는다.
+    val sites = draft.sites ?: SitesState(listOfNotNull(site.ifEmpty { null }?.let(::storedSite)), keepLast = true).also { draft.sites = it }
     if (!once) {
         SiteEditor(sites, !actions.busy, sites.problem.takeIf { sites.input.isNotBlank() })
         AllowPlainRow(draft.allowPlain, !actions.busy) { draft.allowPlain = it }

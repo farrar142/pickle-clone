@@ -33,7 +33,7 @@ import {
   SHOW_PHONE_NUMBER,
   NO_OPEN_CARD_NOTE,
 } from '@pickle/agent';
-import { hasOpenPhoneCard, usagePromptLine, usageStanding } from '@pickle/events';
+import { hasOpenPhoneCard, usagePromptLine, ensureUsage } from '@pickle/events';
 import { messages, users, type Db, notRewound } from '@pickle/db';
 import { languageOf, localize, loadCallSettings, loadConnectSettings, maskCardNumbers } from '@pickle/protocol';
 import { DEFAULT_PREFIX, type Queues } from '@pickle/queues';
@@ -315,7 +315,7 @@ export function createCallTurn(deps: CallTurnDeps): CallTurn {
   }
 
   async function endIfExhausted(input: CallTurnInput, say: (chunk: string) => void, spoke: boolean): Promise<boolean> {
-    if ((await usageStanding(deps.db, input.userId, deps.now())) === 'ok') return false;
+    if (await ensureUsage(deps.db, deps.redis, input.userId, deps.now())) return false;
     const [u] = await deps.db.select({ locale: users.locale }).from(users).where(eq(users.id, input.userId));
     say(`${spoke ? '\n' : ''}${localize(u?.locale ?? 'ko', USAGE_BYE_TEXT)}`);
     input.hangUp?.();

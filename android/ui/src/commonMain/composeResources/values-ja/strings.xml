@@ -349,8 +349,8 @@
     <string name="connect_model_bridge">ツールを持たない読み取り専用モデルだけが原文を見ます。原文はサービス運営者の Claude サブスクリプションで Anthropic に送ります。</string>
     <string name="connect_model_title_naver">メールを読むモデル</string>
     <string name="connect_does_title">すること</string>
-    <string name="connect_does">メール・予定の読み取り、承認した予定の追加</string>
-    <string name="connect_does_not">しないこと: メールの送信・削除、予定の変更・削除</string>
+    <string name="connect_does">メールの読み取り・整理・ゴミ箱、予定の読み取り・追加・変更</string>
+    <string name="connect_does_not">しないこと: メールの送信・完全削除</string>
     <string name="connect_does_briefing">毎朝のブリーフィングにメールと予定もまとめます。</string>
     <string name="connect_agree">同意して連携</string>
     <string name="connect_google_blocked">Googleに「アクセスをブロック」と表示されたら、このGoogleアカウントの登録を運営者に依頼してください。</string>
@@ -406,7 +406,7 @@
     <string name="connect_summary_briefing_label">ブリーフィング:</string>
     <string name="connect_summary_briefing">毎朝のブリーフィングに一緒にまとめます。</string>
     <string name="connect_summary_not_label">しないこと:</string>
-    <string name="connect_summary_not">メールの送信・削除、予定の変更・削除</string>
+    <string name="connect_summary_not">メールの送信・完全削除</string>
     <string name="connect_summary_not_naver">メールの送信・削除、既読状態の変更</string>
     <string name="connect_naver_warning_top">アプリケーションパスワードはメール全体にアクセスできますが、Pickleは読むだけです</string>
     <string name="connect_naver_locked">確認中は変更できません</string>

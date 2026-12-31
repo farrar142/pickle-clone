@@ -1,3 +1,4 @@
+import { MAIL_ACTIONS } from '@pickle/protocol';
 import { tool, type ToolSet } from 'ai';
 import { obj } from './tools.js';
 
@@ -36,6 +37,54 @@ export function lookUpToolSet(o: { addEvent?: boolean } = {}): ToolSet {
           ...(o.addEvent ? { purpose: { type: 'string' as const, enum: ['add_event'], description: '메일에 적힌 일정을 캘린더에 넣어 달라는 말이면 add_event. 그 밖에는 뺀다.' } } : {}),
         },
         ['kind'],
+      ),
+    }),
+  };
+}
+
+export const CHANGE_MAIL = 'change_mail';
+
+/** 메일 보관·라벨·휴지통(명세 21 §7). 대상은 서버가 찾고, 바로 할지 카드로 물을지도 서버가 정한다. */
+export function changeMailToolSet(): ToolSet {
+  return {
+    [CHANGE_MAIL]: tool({
+      description: '메일을 보관·받은 편지함으로·읽음·별표·중요 표시·라벨·휴지통으로 바꾼다. 어느 메일인지는 서버가 찾는다. 설정에 따라 바로 하거나 확인 카드를 띄우며 결과가 어느 쪽인지 말해 준다. 메일 보내기는 이 도구가 아니다.',
+      inputSchema: obj(
+        {
+          action: { type: 'string', enum: [...MAIL_ACTIONS], description: 'archive 보관, unarchive 받은 편지함으로, label_add·label_remove 라벨 붙이기·떼기, label_create 라벨 만들기, read·unread, star·unstar 별표, important·unimportant, trash 휴지통으로, untrash 휴지통에서 꺼내기.' },
+          label: { type: 'string', description: '라벨 이름. 라벨 동작에만.' },
+          from: { type: 'string', description: '보낸이의 이름이나 주소. 사용자의 말에 있는 낱말만.' },
+          subject: { type: 'string', description: '제목의 낱말. 사용자의 말에 있는 낱말만.' },
+          after: { type: 'string', description: '이 날부터 온 것 YYYY-MM-DD. 사용자가 날짜를 말했을 때만.' },
+          before: { type: 'string', description: '이 날까지 온 것 YYYY-MM-DD. 사용자가 날짜를 말했을 때만.' },
+          account: { type: 'string', description: '사용자가 계정을 말했으면 그 주소나 낱말.' },
+          quote: { type: 'string', description: '해 달라고 한 사용자의 말에서 그대로 옮긴 한 조각.' },
+        },
+        ['action', 'quote'],
+      ),
+    }),
+  };
+}
+
+export const MAIL_FILE = 'mail_file';
+
+/** 메일에 붙은 파일 읽기·가져오기(명세 21 §7). 파일의 글은 읽는 모델만 본다. */
+export function mailFileToolSet(): ToolSet {
+  return {
+    [MAIL_FILE]: tool({
+      description: '메일에 붙은 파일을 읽어 물음에 답하거나(read), 채팅과 보관함으로 가져온다(save). 어느 메일인지는 서버가 찾고, 맞는 것이 여럿이면 가장 새 메일을 쓴다. 내용과 답은 너에게 주지 않고 사용자에게 바로 보낸다.',
+      inputSchema: obj(
+        {
+          action: { type: 'string', enum: ['read', 'save'], description: 'read 는 읽어서 답하기, save 는 파일 가져오기.' },
+          from: { type: 'string', description: '보낸이의 이름이나 주소.' },
+          subject: { type: 'string', description: '제목의 낱말.' },
+          after: { type: 'string', description: '이 날부터 온 것 YYYY-MM-DD.' },
+          before: { type: 'string', description: '이 날까지 온 것 YYYY-MM-DD.' },
+          name: { type: 'string', description: '파일 이름의 낱말.' },
+          account: { type: 'string', description: '사용자가 계정을 말했으면 그 주소나 낱말.' },
+          question: { type: 'string', description: 'read 일 때 파일에 대해 알고 싶은 것.' },
+        },
+        ['action'],
       ),
     }),
   };

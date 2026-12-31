@@ -74,7 +74,7 @@ export function registerConnectionRoutes(app: FastifyInstance, ctx: AppContext):
       mailOn: row.mailOn,
       calendarOn: row.calendarOn,
       status: row.status,
-      granted: { mail: (row.granted as { mail?: boolean } | null)?.mail === true, calendar: (row.granted as { calendar?: boolean } | null)?.calendar === true },
+      granted: { mail: (row.granted as { mail?: boolean } | null)?.mail === true, mailWrite: (row.granted as { mailWrite?: boolean } | null)?.mailWrite === true, calendar: (row.granted as { calendar?: boolean } | null)?.calendar === true },
       sync: sync ? { status: sync.status, done: sync.done, total: sync.total } : null,
       peerShare: row.peerShare,
       actions: actionModes(row.actions),

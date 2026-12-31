@@ -25,6 +25,7 @@ export const SCREEN_LABELS: Record<ScreenTarget, { name: string; text: string; b
   phonebook: { name: '주소록 연결(다시 불러오기, 끊기)', text: '주소록 화면에서 할 수 있어요.', button: '주소록 열기' },
   connections: { name: '연결된 앱(메일·일정 연결, MCP 서버 연결·끊기, 공개 범위)', text: '연결된 앱에서 바꿀 수 있어요.', button: '연결된 앱 열기' },
   security: { name: '보안(이 앱의 잠금, 화면 가리기)', text: '아직 바뀌지 않았어요. 보안 화면에서 켜고 끌 수 있어요.', button: '보안 열기' },
+  usage: { name: '일일 사용량 한도(남은 양, 초기화 시각, 티켓 사용·자동 사용)', text: '사용량 카드에서 할 수 있어요.', button: '사용량 열기' },
   // 되돌리기 확인 카드(명세 18 §5). `open_screen` 으로는 열지 않는다(`BUILT_SCREEN_TARGETS` 에 없다).
   rewind: { name: '대화 되돌리기', text: '확인 창에서 지울 수 있어요.', button: '이 말부터 지우기' },
 };

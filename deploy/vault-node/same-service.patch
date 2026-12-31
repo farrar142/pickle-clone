@@ -11,8 +11,22 @@ index ab8b589..1578232 100644
                      return Err(ApiError::with_message(
                          ProtocolError::NotAllowed,
                          "the value is not bound to this origin",
+diff --git a/protocol/src/lib.rs b/protocol/src/lib.rs
+index 5011cba..882d1d6 100644
+--- a/protocol/src/lib.rs
++++ b/protocol/src/lib.rs
+@@ -211,7 +211,8 @@ pub mod limits {
+     /// Longest one-time value, in bytes.
+     pub const ONE_TIME_VALUE_BYTES: usize = 1_024;
+     /// Most one-time values one `user_id` leaves with one node.
+-    pub const ONE_TIME_PER_ACCOUNT: usize = 8;
++    // Modified by pickle-clone: raised from 8.
++    pub const ONE_TIME_PER_ACCOUNT: usize = 100;
+     /// How long a one-time value stays from its first use on a node, in milliseconds
+     /// (`ONE_TIME_USE_MS`).
+     pub const ONE_TIME_USE_MS: u64 = 3_600_000;
 diff --git a/protocol/src/vault.rs b/protocol/src/vault.rs
-index fcf35b1..8b5846f 100644
+index fcf35b1..3bc09f1 100644
 --- a/protocol/src/vault.rs
 +++ b/protocol/src/vault.rs
 @@ -256,6 +256,35 @@ pub struct NamedSecret {

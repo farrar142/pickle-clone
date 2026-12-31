@@ -12,7 +12,10 @@ export function toWireArtifact(r: Pick<ArtifactRow, 'id' | 'taskId' | 'name' | '
 
 export interface NewArtifact {
   userId: string;
-  taskId: string;
+  /** 작업 밖에서 가져온 파일은 null. */
+  taskId: string | null;
+  /** 채팅 첨부처럼 다시 열 수 있는 파일의 멱등 키. */
+  clientId?: string;
   name: string;
   mime: string;
   size: number;
@@ -25,8 +28,8 @@ export interface NewArtifact {
 }
 
 /** 파일은 그 작업이 읽은 것의 표시를 이어받는다(명세 08 §10). 이미 붙은 표시는 지우지 않는다. */
-export async function inheritedMarks(db: DbExecutor, taskId: string, own: { tainted?: boolean; pcRead?: boolean } = {}) {
-  const [task] = await db.select({ tainted: tasks.tainted, pcRead: tasks.pcRead }).from(tasks).where(eq(tasks.id, taskId));
+export async function inheritedMarks(db: DbExecutor, taskId: string | null, own: { tainted?: boolean; pcRead?: boolean } = {}) {
+  const [task] = taskId ? await db.select({ tainted: tasks.tainted, pcRead: tasks.pcRead }).from(tasks).where(eq(tasks.id, taskId)) : [];
   return { tainted: !!own.tainted || !!task?.tainted, pcRead: !!own.pcRead || !!task?.pcRead };
 }
 

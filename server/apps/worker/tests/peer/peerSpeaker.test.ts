@@ -1,6 +1,6 @@
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { connections, contacts, facts, memories, memorySources, messages, neverItems, peerMessages, peerQuestions, pickles, users } from '@pickle/db';
+import { connections, contacts, facts, memories, memorySources, messages, neverItems, peerErrands, peerMessages, peerQuestions, pickles, users } from '@pickle/db';
 import { addBuiltinNever, answerQuestion, beginTurn, commitTurn, openErrand, type PeerDeps } from '@pickle/events';
 import { BLOCKED_QUESTION, createSpeaker, WITHHELD_NOTICE } from '@pickle/core/peer/speaker.js';
 import { scriptedRouter, textReply, toolReply, type Prompt } from '../computerHelpers.js';
@@ -52,6 +52,19 @@ async function turn(id: string, s: ReturnType<typeof speaker>) {
 }
 
 describe('말하는 쪽', () => {
+  it('이어 부탁한 용건은 요청자 쪽만 앞 용건에서 나눈 말을 읽는다', async () => {
+    const { a, b, id } = await errand();
+    await turn(id, speaker(() => reply('토요일 7시 어때?')));
+    await e.t.db.update(peerErrands).set({ state: 'closed', closedReason: 'done' }).where(eq(peerErrands.id, id));
+    const r = await openErrand(deps, { requesterId: a, responderId: b, quote: '그때로 하자고 해', followsErrandId: id });
+    if (!r.ok) throw new Error(r.reason);
+    const s = speaker(() => reply('네'));
+    await turn(r.errandId, s);
+    expect(s.seen[0]!.json).toContain('[내 말] 토요일 7시 어때?');
+    await turn(r.errandId, s);
+    expect(s.seen[1]!.json).not.toContain('토요일 7시 어때?');
+  });
+
   it('역할과 차례에 따라 도구와 문맥이 다르다', async () => {
     const { b, id } = await errand();
     await e.t.db.insert(facts).values({ userId: b, text: '커피를 좋아해', category: 'hobby', minLevel: 'acquaintance' });

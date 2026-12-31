@@ -4,7 +4,7 @@ import { and, eq, inArray, isNull, ne } from 'drizzle-orm';
 import type { Redis } from 'ioredis';
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import { calls, phoneCalls, phoneUsage, type DbExecutor } from '@pickle/db';
-import { closeCall, forgetBlockEvidence, lockCallSlots, openCalls, publishEvent, settleDeadPhoneUsage, staleCall, usageStanding } from '@pickle/events';
+import { closeCall, forgetBlockEvidence, lockCallSlots, openCalls, publishEvent, settleDeadPhoneUsage, staleCall, ensureUsage, readUsage } from '@pickle/events';
 import type { CallAvailability, CallError, CallJoinResponse } from '@pickle/protocol';
 import { userIdentity, VoiceGatewayStatusError, type VoiceGateway, type VoiceHealth } from '@pickle/voice';
 import type { AppContext } from '../app.js';
@@ -128,7 +128,9 @@ export function registerCallRoutes(app: FastifyInstance, ctx: AppContext): void 
   app.get('/v1/calls/availability', { preHandler: auth }, async (req): Promise<CallAvailability> => {
     if (!on) return { enabled: false, blocked: null };
     const voice = await gatewayUp(on.gateway);
-    let blocked: CallError | null = (await usageStanding(db, req.auth!.userId, new Date(now()))) === 'ok' ? null : 'usage_exhausted';
+    // 자동 사용으로 이어질 통화는 막지 않는다.
+    const usage = await readUsage(db, req.auth!.userId, new Date(now()));
+    let blocked: CallError | null = usage.exhausted && !(usage.auto && usage.tickets > 0) ? 'usage_exhausted' : null;
     blocked ??= await slotBlock(db, req.auth!.userId, ctx.calls.maxConcurrent, voice);
     blocked ??= voice ? null : 'voice_unavailable';
     return { enabled: true, blocked };
@@ -143,7 +145,7 @@ export function registerCallRoutes(app: FastifyInstance, ctx: AppContext): void 
     if (tries === 1) await redis.expire(key, 120);
     if (tries > ctx.config.chatRatePerMinute) return callError(reply, 'rate_limited');
 
-    if ((await usageStanding(db, userId, new Date(now()))) !== 'ok') return callError(reply, 'usage_exhausted');
+    if (!(await ensureUsage(db, redis, userId, new Date(now())))) return callError(reply, 'usage_exhausted');
 
     await sweep();
     const voice = await gatewayUp(on.gateway);

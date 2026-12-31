@@ -118,12 +118,16 @@ async function loadContext(deps: SpeakerDeps, turn: TurnToken, now: Date): Promi
   const { db } = deps;
   const { errandId, userId, peerId, side } = turn;
   const [contact] = await db.select().from(contacts).where(and(eq(contacts.userId, userId), eq(contacts.peerUserId, peerId)));
-  const [errand] = await db.select({ quote: peerErrands.quote, allowQuote: peerErrands.allowQuote }).from(peerErrands).where(eq(peerErrands.id, errandId));
+  const [errand] = await db.select({ quote: peerErrands.quote, allowQuote: peerErrands.allowQuote, follows: peerErrands.followsErrandId }).from(peerErrands).where(eq(peerErrands.id, errandId));
   if (!contact || !errand) return null;
   const [owner] = await db.select({ name: users.name, pickleName: pickles.name }).from(users).leftJoin(pickles, eq(pickles.userId, users.id)).where(eq(users.id, userId));
   const never = await neverTexts(db, userId);
   const known = await db.select({ text: facts.text, minLevel: facts.minLevel }).from(facts).where(eq(facts.userId, userId)).orderBy(asc(facts.createdAt));
   const messages = await db.select({ senderId: peerMessages.senderId, text: peerMessages.text }).from(peerMessages).where(eq(peerMessages.errandId, errandId)).orderBy(asc(peerMessages.n));
+  const earlier =
+    side === 'requester' && errand.follows
+      ? await db.select({ senderId: peerMessages.senderId, text: peerMessages.text }).from(peerMessages).where(eq(peerMessages.errandId, errand.follows)).orderBy(asc(peerMessages.n))
+      : [];
   const questions = await db
     .select()
     .from(peerQuestions)
@@ -152,6 +156,7 @@ async function loadContext(deps: SpeakerDeps, turn: TurnToken, now: Date): Promi
     facts: [...known, ...(await peerMemories(db, userId, now))],
     quote: side === 'requester' ? errand.quote : null,
     allow: side === 'requester' ? errand.allowQuote : null,
+    earlier: earlier.map((m) => ({ mine: m.senderId === userId, text: m.text })),
     messages: messages.map((m) => ({ mine: m.senderId === userId, text: m.text })),
     answers,
     rejections,

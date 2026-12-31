@@ -50,7 +50,8 @@ const LOG_NAME = /^(?!\.{1,2}$)[A-Za-z0-9_~.-]{1,900}$/;
 const CHALLENGE_TTL_SECONDS = 300;
 /** 노드가 맡긴 값을 지우는 가장 늦은 시각. */
 const ONE_TIME_TTL_MS = 24 * 3600_000;
-const ONE_TIME_PER_ACCOUNT = 8;
+/** 남용을 막는 상한. 금고 노드의 것(`deploy/vault-node` 의 패치)과 같다. */
+const ONE_TIME_PER_ACCOUNT = 100;
 
 const NODE_STATUS: Partial<Record<VaultErrorCode, number>> = {
   not_allowed: 403,
@@ -498,7 +499,6 @@ export function registerVaultRoutes(app: FastifyInstance, ctx: AppContext): void
     // 카드에 보인 호스트가 아닌 곳에 쓰일 값으로 답할 수 없다.
     const site = data.site === null ? null : storedSiteOf(data.site);
     if (item.kind === 'login' && (site === null || item.site !== site)) throw badRequest();
-    if (item.kind === 'secret' && site !== null && item.sites.length > 0 && !item.sites.includes(site)) throw badRequest();
     if (replay) return done(data.itemId);
     const out = await answer(
       userId,

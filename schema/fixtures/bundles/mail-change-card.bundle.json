@@ -1,0 +1,6 @@
+{
+  "schema": 1,
+  "name": "mail-change-card",
+  "version": 1,
+  "root": { "type": "Card", "children": [{ "type": "MailChange", "fallback": { "type": "Text", "text": "앱을 업데이트해 주세요" } }] }
+}

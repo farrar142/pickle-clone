@@ -640,6 +640,10 @@ export const peerErrands = pgTable(
     responderDeletedAt: ts('responder_deleted_at'),
     /** 요청자가 「이번 일에만」 말해도 된다고 한 말. */
     allowQuote: text('allow_quote'),
+    /** 끝난 때. 이 칸이 생기기 전에 끝난 용건은 비어 있다. */
+    closedAt: ts('closed_at'),
+    /** 이어 부탁한 용건의 앞 용건(명세 21 §4). */
+    followsErrandId: uuid('follows_errand_id').references((): AnyPgColumn => peerErrands.id, { onDelete: 'set null' }),
   },
   (t) => [
     check('peer_errands_state_check', sql`${t.state} IN ('held', 'active', 'waiting_owner', 'closed')`),
@@ -1702,11 +1706,13 @@ export const usageTickets = pgTable(
     id: id(),
     userId: userRef('user_id').notNull(),
     reason: text('reason').$type<'onboarding' | 'friends'>().notNull(),
+    /** `half` 는 사는 티켓(#1405)의 자리다. 지급·사용은 `full` 만 한다. */
+    kind: text('kind').$type<'full' | 'half'>().notNull().default('full'),
     seq: integer('seq').notNull().default(0),
     usedAt: ts('used_at'),
     /** 쓴 요청의 키. 같은 요청이 두 장을 쓰지 않게 한다. */
     useKey: text('use_key'),
     createdAt: createdAt(),
   },
-  (t) => [uniqueIndex('usage_tickets_grant_idx').on(t.userId, t.reason, t.seq), check('usage_tickets_reason_check', sql`${t.reason} IN ('onboarding', 'friends')`)],
+  (t) => [uniqueIndex('usage_tickets_grant_idx').on(t.userId, t.reason, t.seq), check('usage_tickets_reason_check', sql`${t.reason} IN ('onboarding', 'friends')`), check('usage_tickets_kind_check', sql`${t.kind} IN ('full', 'half')`)],
 );

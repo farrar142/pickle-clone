@@ -1,6 +1,6 @@
 // 지메일·구글 캘린더 읽기 어댑터(명세 06 §12). 조회만 한다. 응답 본문과 검색어는 로그에 남기지 않는다.
-import { instantOf } from '@pickle/protocol';
-import type { CalendarEvent, CalendarSource, MailMessage, MailQuery, MailSource, MailSummary } from './mail.js';
+import { instantOf, type MailAction } from '@pickle/protocol';
+import type { CalendarEvent, CalendarSource, MailMessage, MailQuery, MailSink, MailSource, MailSummary } from './mail.js';
 
 const TIMEOUT_MS = 20_000;
 const SNIPPET = 200;
@@ -45,7 +45,7 @@ export interface Part {
   mimeType?: string;
   filename?: string;
   headers?: Array<{ name: string; value: string }>;
-  body?: { data?: string };
+  body?: { data?: string; size?: number; attachmentId?: string };
   parts?: Part[];
 }
 export interface GmailMessage {
@@ -91,14 +91,19 @@ const summaryOf = (m: GmailMessage): MailSummary => ({
 
 const seconds = (d: Date) => String(Math.floor(d.getTime() / 1000));
 
+/** 검색 연산자는 사용자의 낱말에서 벗겨 낸다. */
+const plain = (words: string): string => words.replace(/[:"(){}]/g, ' ').replace(/(^|\s)-+/g, '$1').trim();
+
 function searchOf(q: MailQuery): string {
   return [
-    q.box === 'inbox' ? 'in:inbox' : q.box === 'sent' ? 'in:sent' : '',
+    q.box === 'inbox' ? 'in:inbox' : q.box === 'sent' ? 'in:sent' : q.box === 'trash' ? 'in:trash' : '',
+    q.from ? `from:(${plain(q.from)})` : '',
+    q.subject ? `subject:(${plain(q.subject)})` : '',
     q.since ? `after:${seconds(q.since)}` : '',
     q.until ? `before:${seconds(q.until)}` : '',
+    q.attachment ? 'has:attachment' : '',
     q.excludeBulk ? '-category:promotions -category:social' : '',
-    // 검색 연산자는 사용자의 낱말에서 벗겨 낸다.
-    q.text?.replace(/[:"(){}]/g, ' ').replace(/(^|\s)-+/g, '$1').trim() ?? '',
+    q.text ? plain(q.text) : '',
   ].filter(Boolean).join(' ');
 }
 
@@ -147,6 +152,24 @@ export function gmailSource(baseUrl: string, accessToken: string): MailSource {
       const m = await one(id, 'full');
       return m ? { ...summaryOf(m), body: bodyOf(m.payload) } : null;
     },
+    async attachments(id) {
+      const m = await one(id, 'full');
+      const found: Part[] = [];
+      const walk = (p: Part) => {
+        if (p.filename && (p.body?.attachmentId || p.body?.data)) found.push(p);
+        p.parts?.forEach(walk);
+      };
+      if (m?.payload) walk(m.payload);
+      return found.map((p) => ({
+        name: p.filename!,
+        mime: p.mimeType ?? 'application/octet-stream',
+        size: p.body!.size ?? Buffer.from(p.body!.data ?? '', 'base64url').byteLength,
+        load: async () => {
+          const data = p.body!.data ?? (await get<{ data: string }>(new URL(`${api}/messages/${encodeURIComponent(id)}/attachments/${encodeURIComponent(p.body!.attachmentId!)}`), accessToken)).data;
+          return Buffer.from(data, 'base64url');
+        },
+      }));
+    },
     async changes(cursor, limit) {
       if (cursor === null) return { ids: [], cursor: await position() };
       const ids: string[] = [];
@@ -170,6 +193,97 @@ export function gmailSource(baseUrl: string, accessToken: string): MailSource {
       }
     },
     close: async () => {},
+  };
+}
+
+const LABEL_OPS: Partial<Record<MailAction, [add: string[], remove: string[]]>> = {
+  archive: [[], ['INBOX']],
+  unarchive: [['INBOX'], []],
+  read: [[], ['UNREAD']],
+  unread: [['UNREAD'], []],
+  star: [['STARRED'], []],
+  unstar: [[], ['STARRED']],
+  important: [['IMPORTANT'], []],
+  unimportant: [[], ['IMPORTANT']],
+};
+
+export function gmailSink(baseUrl: string, accessToken: string): MailSink {
+  const api = `${baseUrl.replace(/\/+$/, '')}/gmail/v1/users/me`;
+  const send = async (method: 'POST' | 'DELETE', path: string, body?: object): Promise<Response> => {
+    let res: Response;
+    try {
+      res = await fetch(`${api}/${path}`, {
+        method,
+        headers: { authorization: `Bearer ${accessToken}`, ...(body ? { 'content-type': 'application/json' } : {}) },
+        ...(body ? { body: JSON.stringify(body) } : {}),
+        redirect: 'error',
+        signal: AbortSignal.timeout(TIMEOUT_MS),
+      });
+    } catch {
+      apiFailed('gmail', 0);
+      throw new GoogleApiError(0);
+    }
+    if (!res.ok) {
+      apiFailed('gmail', res.status);
+      throw new GoogleApiError(res.status);
+    }
+    return res;
+  };
+  const labelId = async (name: string): Promise<string | null> => {
+    const got = await get<{ labels?: Array<{ id: string; name: string; type?: string }> }>(new URL(`${api}/labels`), accessToken);
+    return got.labels?.find((l) => l.type !== 'system' && l.name.toLowerCase() === name.toLowerCase())?.id ?? null;
+  };
+  const create = async (name: string): Promise<string> => ((await (await send('POST', 'labels', { name })).json()) as { id: string }).id;
+  /** 지금 붙은 라벨. 지워진 메일은 뺀다. */
+  const labelsOf = async (ids: string[]): Promise<Array<{ id: string; labels: string[] }>> => {
+    const out: Array<{ id: string; labels: string[] }> = [];
+    for (let n = 0; n < ids.length; n += PARALLEL) {
+      const got = await Promise.all(
+        ids.slice(n, n + PARALLEL).map(async (id) => {
+          try {
+            const m = await get<GmailMessage>(withQuery(`${api}/messages/${encodeURIComponent(id)}`, [['format', 'minimal']]), accessToken);
+            return { id, labels: m.labelIds ?? [] };
+          } catch (e) {
+            if (e instanceof GoogleApiError && e.status === 404) return null;
+            throw e;
+          }
+        }),
+      );
+      out.push(...got.flatMap((m) => (m ? [m] : [])));
+    }
+    return out;
+  };
+
+  return {
+    async change(ids, action, label) {
+      if (action === 'label_create' || action === 'label_delete') {
+        const found = await labelId(label!);
+        if (action === 'label_create') {
+          if (found) return { changed: [], inbox: [] };
+          await create(label!);
+          return { changed: [], inbox: [], created: true };
+        }
+        if (found) await send('DELETE', `labels/${encodeURIComponent(found)}`);
+        return { changed: [], inbox: [] };
+      }
+      const have = await labelsOf(ids);
+      const done = (changed: typeof have) => ({ changed: changed.map((m) => m.id), inbox: changed.filter((m) => m.labels.includes('INBOX')).map((m) => m.id) });
+      if (action === 'trash' || action === 'untrash') {
+        const todo = have.filter((m) => m.labels.includes('TRASH') === (action === 'untrash'));
+        for (const m of todo) await send('POST', `messages/${encodeURIComponent(m.id)}/${action}`);
+        return done(todo);
+      }
+      let [add, remove] = LABEL_OPS[action] ?? [[], []];
+      if (action === 'label_add' || action === 'label_remove') {
+        const found = await labelId(label!);
+        if (action === 'label_add') add = [found ?? (await create(label!))];
+        else if (found) remove = [found];
+        else return { changed: [], inbox: [] };
+      }
+      const todo = have.filter((m) => add.some((l) => !m.labels.includes(l)) || remove.some((l) => m.labels.includes(l)));
+      if (todo.length) await send('POST', 'messages/batchModify', { ids: todo.map((m) => m.id), addLabelIds: add, removeLabelIds: remove });
+      return done(todo);
+    },
   };
 }
 
