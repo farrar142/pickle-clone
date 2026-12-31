@@ -16,6 +16,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -53,7 +54,6 @@ import app.pickleclone.ui.resources.connect_memory_delete
 import app.pickleclone.ui.resources.connect_memory_kept
 import app.pickleclone.ui.resources.connect_memory_not_kept
 import app.pickleclone.ui.resources.connect_memory_title
-import app.pickleclone.ui.resources.connect_model
 import app.pickleclone.ui.resources.connect_model_title_naver
 import app.pickleclone.ui.resources.connect_naver_address
 import app.pickleclone.ui.resources.connect_naver_checking
@@ -95,10 +95,10 @@ internal fun naverAddress(input: String): String? {
     return full.takeIf { it.matches(Regex("[a-z0-9._-]+@naver\\.com")) }
 }
 
-private val SECTIONS = listOf(
+private fun sections(reader: String?) = listOf(
     Res.string.connect_read_title to listOf(Res.string.connect_read_inbox_naver, Res.string.connect_read_sent, Res.string.connect_read_asked_naver),
     Res.string.connect_memory_title to listOf(Res.string.connect_memory_kept, Res.string.connect_memory_not_kept, Res.string.connect_memory_after, Res.string.connect_memory_delete),
-    Res.string.connect_model_title_naver to listOf(Res.string.connect_model),
+    Res.string.connect_model_title_naver to listOf(readerLine(reader)),
     Res.string.connect_does_title to listOf(Res.string.connect_does_naver, Res.string.connect_does_briefing, Res.string.connect_does_not_naver),
 )
 
@@ -128,6 +128,7 @@ internal fun NaverConnect(vault: Vault, request: ConnectRequest, onConnected: ()
     var busy by remember { mutableStateOf(false) }
     var accessOff by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<StringResource?>(null) }
+    val reader by produceState<String?>(null) { value = server.connect.reader() }
     val attempt by server.connect.naver.collectAsState()
     val waiting = attempt == NaverAttempt.Waiting
     val scroll = rememberScrollState()
@@ -205,7 +206,7 @@ internal fun NaverConnect(vault: Vault, request: ConnectRequest, onConnected: ()
         Column(Modifier.weight(1f).verticalScroll(scroll).padding(bottom = PickleTheme.spacing.lg)) {
             ErrorBox(stringResource(Res.string.connect_naver_warning_top), side.padding(vertical = PickleTheme.spacing.sm))
             ConsentSummary(Res.string.connect_summary_not_naver)
-            ConsentSections(SECTIONS)
+            ConsentSections(sections(reader))
             SectionTitle(stringResource(Res.string.connect_naver_steps_title))
             for ((line, link) in STEPS) {
                 ConsentLine(stringResource(line))

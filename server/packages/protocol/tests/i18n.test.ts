@@ -104,3 +104,16 @@ describe('전화 확인 카드의 다른 언어', () => {
     expect(Object.values(rows('ja'))).toContain('1月2日（土） 午後6時 · 2名 · 김피클の名前で');
   });
 });
+
+describe('끼워 넣는 말', () => {
+  it('서버가 빈칸에 넣는 짧은 낱말도 옮긴다', () => {
+    expect(localize('en', '메일을 읽었어요. 알게 된 것 2개는 「피클이 아는 것」에서 확인해 주세요.')).toBe('Read mail. Check what I learned (2) under “What Pickle knows”.');
+    expect(localize('en', '구글을 연결했어요. 매일 아침 메일을 모아 알려 드릴까요?')).toBe('Google is connected. Should I send you a mail summary every morning?');
+    expect(localize('en', '1명')).toBe('1 person');
+    expect(localize('ja', '네이버 메일을 연결했어요. 매일 아침 일정을 모아 알려 드릴까요?')).toBe('Naverメールを連携しました。毎朝予定をまとめてお知らせしますか？');
+  });
+  it('연습 전화 카드의 제목과 결과 줄의 머리를 옮긴다', () => {
+    expect(localize('en', '연습 전화를 걸까요?')).toBe('Make a practice call?');
+    expect(localize('en', '연습 전화 · 확인 치과')).toBe('Practice call · 확인 치과');
+  });
+});

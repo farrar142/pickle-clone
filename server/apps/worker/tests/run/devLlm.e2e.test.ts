@@ -235,6 +235,6 @@ describe.skipIf(!exe)('가짜 모델 서버로 도는 주문 흐름', { timeout:
     const said = await s.said();
     expect(said).toHaveLength(3);
     expect(said.slice(0, 2)).toEqual([TURN_UNAVAILABLE_TEXT, TURN_FAILED_TEXT]);
-    expect(said[2]).toBe('「안녕」라고 하셨네요.');
+    expect(said[2]).toBe('안녕하세요. 무엇을 도와드릴까요?');
   });
 });

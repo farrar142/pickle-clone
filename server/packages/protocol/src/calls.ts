@@ -290,6 +290,8 @@ export interface PhoneCallDetail {
 export interface PhoneCallCardState {
   actionId: string;
   version: number;
+  /** 이 카드로 거는 전화. 앱이 건 뒤의 상태를 보인다. 전에 만든 카드에는 없다. */
+  phoneCallId?: string;
   title: string;
   body: string;
   rows: Array<{ label: string; value: string }>;

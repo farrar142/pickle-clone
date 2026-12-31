@@ -394,18 +394,23 @@ const host = Object.entries(all).filter(([, v]) => v.network_mode === "host").ma
 if (host.join() !== "coturn,egress-guard") fail("호스트 망은 coturn 과 egress-guard 뿐이어야 한다: " + host);
 if (Object.keys(all.proxy.networks).sort().join() !== "default,live-edge") fail("프록시는 default 와 live-edge 에만 붙는다");
 ' "$(started)" "$(started --profile https --profile egress --profile stub)"
-# 7) 가짜 가게 겹침(docker-compose.stub.yml)은 start.sh 만 쓴다. 가게의 포트와 송신 차단의 예외는 받은 주소 하나다.
-stubbed="$(STUB_SHOP_IP=192.0.2.1 STUB_SHOP_DASH=192-0-2-1 started -f docker-compose.stub.yml --profile https --profile egress --profile stub)"
+# 7) 가짜 가게 겹침(docker-compose.stub.yml)은 start.sh 만 쓴다. 가게는 받은 주소에서만 듣고, 송신 차단의 예외는 그 주소의 TCP 8091 하나다.
+stubbed="$(STUB_MCP_SERVERS_FILE=/app/server/apps/api/dev-mcp/servers.json STUB_MCP_ALLOW_HOSTS=dev-mcp STUB_SHOP_IP=192.0.2.1 STUB_SHOP_DASH=192-0-2-1 started -f docker-compose.stub.yml --profile https --profile egress --profile stub --profile turn-local)"
 node -e '
 const fail = (m) => { console.error("✗ " + m); process.exit(1); };
 const s = JSON.parse(process.argv[1]).services;
-const ports = (s.devshop?.ports ?? []).map((p) => `${p.host_ip}:${p.published}`);
-if (ports.join() !== "192.0.2.1:8091") fail("가짜 가게는 받은 주소에만 연다: " + ports);
+for (const n of ["api", "worker"]) if (s[n].environment.MCP_SERVERS_FILE !== "/app/server/apps/api/dev-mcp/servers.json") fail(n + " 가 가짜 MCP 서버 목록을 읽지 않는다");
+const shop = s.devshop;
+if (shop?.network_mode !== "host" || shop.environment.DEV_SHOP_HOST !== "192.0.2.1" || (shop.ports ?? []).length) fail("가짜 가게는 받은 주소에서만 듣고 포트를 게시하지 않는다");
 if (s["egress-guard"].environment.FETCHER_SUBNET_POOL !== "10.241.0.0/22") fail("송신 차단이 fetcher 대역을 받지 않는다");
-if (s["egress-guard"].environment.LIVE_FW_ALLOW !== "192.0.2.1") fail("송신 차단의 예외는 가게 주소 하나다");
+if (s["egress-guard"].environment.LIVE_FW_HOST_ALLOW !== "192.0.2.1:8091") fail("송신 차단의 예외는 가게의 주소와 포트 하나다");
+if (s["egress-guard"].environment.LIVE_FW_ALLOW) fail("스텁이 게시 포트의 예외를 연다");
+const turn = s["turn-local"]?.ports ?? [];
+if (turn.length !== 1 || turn[0].host_ip !== "127.0.0.1" || turn[0].target !== 3478) fail("직접 조작의 중계는 127.0.0.1:3478 로만 잇는다");
 ' "$stubbed"
+[ -z "$(STUB_SHOP_IP= STUB_SHOP_DASH= started -f docker-compose.stub.yml --profile egress | node -e 'process.stdout.write(JSON.parse(require("node:fs").readFileSync(0,"utf8")).services["egress-guard"].environment.LIVE_FW_HOST_ALLOW||"")')" ] || { echo "✗ 가게가 없는데 송신 차단이 열린다" >&2; exit 1; }
 ! grep -q 'docker-compose.stub.yml' deploy/deploy.sh || { echo "✗ 운영 배포가 가짜 가게를 겹친다" >&2; exit 1; }
-! grep -q 'LIVE_FW_ALLOW' docker-compose.prod.yml docker-compose.live.yml docker-compose.voice.yml || { echo "✗ 운영 compose 가 송신 차단을 연다" >&2; exit 1; }
+! grep -qE 'LIVE_FW(_HOST)?_ALLOW' docker-compose.prod.yml docker-compose.live.yml docker-compose.voice.yml || { echo "✗ 운영 compose 가 송신 차단을 연다" >&2; exit 1; }
 ! grep -q 'MODEL_BRIDGE_URL.*CLAUDE_CODE_OAUTH_TOKEN' docker-compose*.yml || { echo "✗ 구독 토큰이 있다는 것만으로 다리 주소가 채워진다" >&2; exit 1; }
 # 막은 길(api 의 /internal, LiveKit 의 /twirp)이 프록시 설정에 있다.
 grep -q 'handle /internal/\*' deploy/proxy/Caddyfile && grep -q 'handle /twirp/\*' deploy/proxy/Caddyfile || { echo "✗ 프록시가 안쪽 길을 막지 않는다" >&2; exit 1; }

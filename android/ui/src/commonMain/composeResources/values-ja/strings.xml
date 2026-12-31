@@ -331,7 +331,12 @@
     <string name="connect_memory_after">連携を解除しても記憶は残ります。</string>
     <string name="connect_memory_delete">削除する場所: マイPickle → Pickleが知っていること。連携解除のときに一緒に消すこともできます。</string>
     <string name="connect_model_title">メール・予定を読むモデル</string>
-    <string name="connect_model">ツールを持たない読み取り専用モデルだけが原文を見ます。サービス運営者のコンピューターで動くモデルで、運営者のアカウントはAnthropicのClaude（学習には使いません）を利用します。</string>
+    <string name="connect_model">ツールを持たない読み取り専用モデルだけが原文を見ます。どのモデルかはサービス運営者が決めます。</string>
+    <string name="connect_model_stub">ツールを持たない読み取り専用モデルだけが原文を見ます。今は練習用モデルなので、原文はサービスのサーバーの外に出ません。</string>
+    <string name="connect_model_local">ツールを持たない読み取り専用モデルだけが原文を見ます。サービス運営者が指定したローカルモデルが読みます。</string>
+    <string name="connect_model_gemini">ツールを持たない読み取り専用モデルだけが原文を見ます。原文は Google の Gemini API に送ります。</string>
+    <string name="connect_model_anthropic">ツールを持たない読み取り専用モデルだけが原文を見ます。原文は Anthropic の Claude API に送ります。</string>
+    <string name="connect_model_bridge">ツールを持たない読み取り専用モデルだけが原文を見ます。原文はサービス運営者の Claude サブスクリプションで Anthropic に送ります。</string>
     <string name="connect_model_title_naver">メールを読むモデル</string>
     <string name="connect_does_title">すること</string>
     <string name="connect_does">メール・予定の読み取り、承認した予定の追加</string>
@@ -1111,7 +1116,9 @@
     <string name="phonebook_limited">許可した連絡先だけを読み込みます</string>
     <string name="phonebook_this_device">この端末</string>
     <string name="phonebook_device">別の端末</string>
-    <string name="phonebook_device_count">%1$d人</string>
+    <plurals name="phonebook_device_count">
+        <item quantity="other">%1$d人</item>
+    </plurals>
     <string name="phonebook_disconnect">解除</string>
     <string name="phonebook_disconnect_title">電話帳を解除しますか？</string>
     <string name="phonebook_disconnect_message">この端末から読み込んだ人と別名を削除し、発信待ちの確認カードを閉じます。過去の通話記録と、Pickleが回答・記憶・文書に書き写した内容は残ります。元に戻せません。</string>

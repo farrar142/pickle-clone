@@ -89,13 +89,14 @@ internal fun PhoneCallCard(card: ProactiveCard) {
     // 실제 전화 카드는 막힌 까닭을 번들의 자리(버튼에서 먼 위) 대신 「걸기」 바로 위에 그린다.
     val movesWarning = card.bundle.version == REAL_CARD_VERSION
     val warning = if (movesWarning && open) refused ?: (fields["warning"] as? Value.Str)?.v else null
-    // 걸기를 누른 실제 전화 카드는 그 전화의 진행과 멈추는 단추를 보인다. 전화 id 가 없는 옛 카드는 보이지 않는다.
+    // 걸기를 누른 카드는 그 전화의 상태를 보인다. 실제 전화는 진행과 멈추는 단추도 보인다. 전화 id 가 없는 옛 카드는 보이지 않는다.
     val callId = (fields["phoneCallId"] as? Value.Str)?.v
-    val progress = if (movesWarning && callId != null && card.state.cardStatus() == "done") rememberCardCall(callId) else null
-    val label = progress?.call?.let { phoneStatusLabel(it) }
+    val progress = if (callId != null && card.state.cardStatus() == "done") rememberCardCall(callId) else null
+    // 연습 전화는 잡히는 것이 없어 결과(「예약됨」)가 아니라 전화의 상태를 적는다.
+    val label = progress?.call?.let { phoneStatusLabel(if (movesWarning) it else it.copy(resultLabel = null)) }
     val shown = when {
-        !movesWarning -> card.state
         label != null -> Value.Obj(fields + ("warning" to Value.Null) + ("statusText" to Value.Str(label)))
+        !movesWarning -> card.state
         else -> Value.Obj(fields + ("warning" to Value.Null))
     }
     // 꺼 두면 상대가 연락할 길이 없는 전화(예약·변경·취소)에만 온다.
@@ -203,7 +204,7 @@ internal fun PhoneCallCard(card: ProactiveCard) {
             },
         )
         failed?.let { Text(stringResource(it), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
-        progress?.call?.let { call ->
+        progress?.call?.takeIf { movesWarning }?.let { call ->
             val live = isLivePhone(call.status)
             // 통화 중에는 방금 오간 말 몇 줄을 보인다. 전부는 기록에 있다.
             if (live) progress.lines.takeLast(CARD_LINES).forEach { line ->

@@ -4,7 +4,7 @@ import Fastify, { type FastifyInstance } from 'fastify';
 import type { Redis } from 'ioredis';
 import type { Db } from '@pickle/db';
 import { type SmsSender, Subscriber, subscriberConnection, type PeerDeps, type StagingModels } from '@pickle/events';
-import { loadCallSettings, loadConnectSettings, type CallSettings, type ConnectSettings, type MediaRelay, localeOf, localizeDeep } from '@pickle/protocol';
+import { loadCallSettings, loadConnectSettings, type CallSettings, type ReaderModel, type ConnectSettings, type MediaRelay, localeOf, localizeDeep } from '@pickle/protocol';
 import type { TextToSpeech } from '@pickle/voice';
 import { EdgeTextToSpeech } from '@pickle/voice/edge';
 import type { NoticeMailJob, Queues } from '@pickle/queues';
@@ -127,6 +127,7 @@ export interface AppDeps {
   connect?: ConnectSettings;
   /** 이 사용자의 메일·일정을 볼 읽는 모델이 있다(없으면 연결을 열지 않는다, 명세 06 §7). 기본은 있다. */
   canRead?: (userId: string) => boolean;
+  readerModel?: (userId: string) => ReaderModel | undefined;
   /** `connect`·`schedule` 큐 생산자. 없으면 버린다. */
   connectQueue?: Pick<Queues['connect'], 'add'>;
   scheduleQueue?: Pick<Queues['schedule'], 'add'>;
@@ -185,6 +186,7 @@ export interface AppContext {
   peer: PeerDeps;
   connect: ConnectSettings;
   canRead: (userId: string) => boolean;
+  readerModel: (userId: string) => ReaderModel | undefined;
   connectQueue: Pick<Queues['connect'], 'add'>;
   scheduleQueue: Pick<Queues['schedule'], 'add'>;
   automationQueue: Pick<Queues['automations'], 'add'>;
@@ -228,6 +230,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     chatQueue: deps.chatQueue ?? { enqueueTurn: async () => {}, enqueueChoiceConfirm: async () => {} },
     connect: deps.connect ?? loadConnectSettings(process.env),
     canRead: deps.canRead ?? (() => true),
+    readerModel: deps.readerModel ?? (() => undefined),
     connectQueue: deps.connectQueue ?? { add: async () => undefined as never },
     scheduleQueue: deps.scheduleQueue ?? { add: async () => undefined as never },
     automationQueue: deps.automationQueue ?? { add: async () => undefined as never },

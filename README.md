@@ -35,7 +35,7 @@
 | 내 PC 등록과 명령 실행 | 됨 | 운영 서버와 윈도우 11 PC 에서 설치 파일로 설치하고 등록해 명령 실행, 평소 쓰는 크롬의 열린 탭 목록을 확인했다. 화면 잠금, 듀얼 모니터, 절전 후 재연결은 실제 PC 에서 확인하지 않았다([내 PC](docs/pc-install.md)) |
 | 화면을 보고 PC 프로그램 다루기 | 됨 | 운영 서버와 윈도우 11 PC 에서 메모장에 글 적기와, 승인한 뒤 카카오톡 「나와의 채팅」으로 보내기를 확인했다. 다른 프로그램, 듀얼 모니터, 화면 잠금은 확인하지 않았다. 내 PC 와 함께 켜져 있다(`PC_ENABLED=0` 으로 끈다) |
 | 예약한 작업 | 됨 | 예약 시각을 당겨 확인했다 |
-| 자동화: 「2시간마다」 같은 주기 | 됨 | `.env` 에 `AUTOMATIONS_ENABLED=1`. 자동 검사에서 자동화를 만들고 시각을 당겨 알림 말풍선을 확인했다 |
+| 자동화: 「2시간마다」 같은 주기 | 됨 | `AUTOMATIONS_ENABLED=1`(값 없이 처음 띄우면 켜져 있다). 자동 검사에서 자동화를 만들고 시각을 당겨 알림 말풍선을 확인했다 |
 | 자동화: 새 메일·일정·웹 페이지 | 됨 | `AUTOMATIONS_ENABLED=1`. mock 메일·일정·페이지를 쓰는 서버 테스트로 확인했다 |
 | 실제 메일 서비스·웹 사이트에서 도는 자동화 | 확인 안 함 | 실제 메일 계정이나 외부 사이트에 연결해 테스트하지 않았다 |
 | 아침 브리핑(메일 요약) | 됨 | 연결하면 채팅에서 받을지 묻고, 받으면 켜진다. mock Google 을 연결하고 시각을 당겨 확인했다. 코드에 메일 보내기는 없다 |
@@ -49,7 +49,7 @@
 | 휴대폰 주소록·캘린더 | 됨 | 주소록은 `PHONEBOOK_KEY` 가 있어야 켜진다. 에뮬레이터에서 주소록 연결·번호 찾기·끊기를 확인했다. 캘린더는 서버·앱 테스트로만 확인했다 |
 | 지난 대화 검색 | 됨 | 에뮬레이터에서 확인했다 |
 | 작업 진행 내역·한 일·취소 | 됨 | 에뮬레이터에서 확인했다 |
-| 계정 삭제 | 됨 | `ACCOUNT_DELETION_ENABLED=1`. 켜기 전에 [계정 삭제](docs/operations.md#계정-삭제). 스테이징에서 새로 만든 계정 하나를 지워 확인했다 |
+| 계정 삭제 | 됨 | `ACCOUNT_DELETION_ENABLED=1`(값 없이 처음 띄우면 켜져 있다). 켜기 전에 [계정 삭제](docs/operations.md#계정-삭제). 스테이징에서 새로 만든 계정 하나를 지워 확인했다 |
 | 화면 언어(한국어·영어·일본어) | 됨 | 에뮬레이터에서 영어·일본어 주요 화면을 확인했다. 번역을 원어민이 검수하지는 않았다 |
 | 번호로 피클 사용자 알아보기 | 됨 | `SMS_PROVIDER` 와 `PHONEBOOK_KEY` 를 정한 서버만. stub 문자로 에뮬레이터에서 인증·변경·찾기를 확인했다. 실제 문자 발송은 확인하지 않았다([번호 인증](docs/spec/17-phone-identity.md)) |
 | 문서 만들기(docx·xlsx·pptx·pdf) | 됨 | 작업 컴퓨터를 켠 서버에서 글과 표를 담은 새 파일을 만든다. 첨부한 파일을 고치거나 그림·차트·수식을 넣지는 않는다. 안드로이드 에뮬레이터·아이폰 시뮬레이터에서 실제 모델로 네 형식을 만들고 내용을 열어 확인했다 |
@@ -176,8 +176,7 @@ sequenceDiagram
 
 ```mermaid
 flowchart LR
-  a[포크] --> b[도메인·DNS] --> c[.env] --> d["./start.sh"] --> e[내 앱 빌드]
-  e --> f[고치기] --> d
+  s["./start.sh"] --> a["앱 빌드<br>(localhost)"] --> d[도메인·DNS] --> c[.env] --> r["서버에서 ./start.sh"] --> e["앱 빌드<br>(도메인)"]
 ```
 
 ```mermaid
@@ -190,31 +189,88 @@ flowchart LR
 
 서버 구성은 운영과 같은 파일(`docker-compose.prod.yml` 과 `live`·`voice`)이고, 다른 것은 환경 파일의 값뿐이다.
 
-### 준비물
+### 도메인 없이 이 컴퓨터에서
 
-Docker(Compose 2.24 이상), Git, `openssl`. 값 없이 `./start.sh` 만 실행하면 모두 스텁으로 `localhost` 에 뜬다. 아래는 그 기능을 실제로 쓸 때 필요하다.
+값을 하나도 넣지 않으면 모든 기능이 [스텁](#스텁stub-모델)으로 `localhost` 에 뜬다.
+
+| 준비물 | |
+|---|---|
+| 서버 | Docker Desktop(mac·Windows) 또는 Docker Engine(Linux), Compose 2.24 이상, Git, `openssl`, 디스크 여유 약 25GB(Docker Desktop 은 Settings → Resources 의 가상 디스크), Docker 메모리 8GB(4GB 면 `.env` 에 `CALLS_ENABLED=0`) |
+| 앱 | JDK 17 이상, Android SDK(플랫폼 36), Android 에뮬레이터 또는 USB 디버깅을 켠 폰 |
+
+1. 서버를 띄운다. 처음에는 오래 걸리고, 끝나면 **초대 코드**를 보여 준다.
+
+```sh
+git clone https://github.com/farrar142/pickle-clone.git   # 고쳐서 배포할 거면 내 포크
+cd pickle-clone
+./start.sh
+```
+
+2. 에뮬레이터를 켜거나 폰을 USB 로 꽂고, 저장소 폴더에서 앱을 빌드해 설치한다. 주소는 `127.0.0.1` 이 아니라 `localhost` 로 적는다.
+
+```sh
+export ANDROID_HOME="$HOME/Library/Android/sdk"   # Linux 는 $HOME/Android/Sdk
+export PATH="$PATH:$ANDROID_HOME/platform-tools"
+(cd android && ./gradlew assembleProdDebug -Ppickle.serverUrl=http://localhost:18420 -Ppickle.liveUrl=http://localhost:18421)
+adb install -r android/app/build/outputs/apk/prod/debug/app-prod-debug.apk
+./scripts/adb-reverse.sh
+```
+
+3. 앱에서 초대 코드와 아무 메일 주소로 가입한다. 확인 코드는 이 컴퓨터의 `http://127.0.0.1:8025` 에 온다.
+
+`adb-reverse.sh` 는 앱이 쓰는 포트(api, 직접 조작, 통화, 가짜 Google·MCP 승인 화면)를 잇는다. 에뮬레이터나 폰을 다시 켜거나 케이블을 다시 꽂으면 또 실행한다. 기기가 둘 이상이면 `-s <기기>` 를 붙인다. APK 는 ARM 용이다. GitHub Releases 의 릴리스 APK 는 빌드할 때 정한 `https` 주소에만 붙으므로 `localhost` 서버에는 쓸 수 없다.
+
+#### Windows
+
+서버는 WSL2(Ubuntu)에서, 앱은 Windows 의 PowerShell 에서 빌드한다. Docker Desktop 은 WSL2 백엔드를 쓰고 Settings → Resources → WSL integration 에서 그 배포판을 켠다.
+
+1. WSL2 터미널에서 위 1번을 실행한다. 저장소는 `/mnt/c` 가 아니라 WSL 의 홈에 받는다.
+2. Android Studio 를 설치하고 PowerShell 에서 저장소를 한 번 더 받아 빌드한다.
+
+```powershell
+git clone https://github.com/farrar142/pickle-clone.git
+cd pickle-clone\android
+$env:ANDROID_HOME = "$env:LOCALAPPDATA\Android\Sdk"
+$env:JAVA_HOME = "C:\Program Files\Android\Android Studio\jbr"
+.\gradlew.bat assembleProdDebug "-Ppickle.serverUrl=http://localhost:18420" "-Ppickle.liveUrl=http://localhost:18421"
+$adb = "$env:ANDROID_HOME\platform-tools\adb.exe"
+& $adb install -r app\build\outputs\apk\prod\debug\app-prod-debug.apk
+18420,18421,7880,7881,18494,55409,3478 | ForEach-Object { & $adb reverse "tcp:$_" "tcp:$_" }
+```
+
+### 도메인으로 운영
+
+| 어디서 | 하는 일 |
+|---|---|
+| 서버(리눅스) | Docker 준비, 포트, `.env`, `./start.sh` (아래 1·3~6) |
+| 도메인 업체의 화면 | DNS (2) |
+| 내 컴퓨터 | 앱 빌드와 설치 (7) |
+
+아래는 값을 넣어 그 기능을 실제로 쓸 때 필요하다.
+
+#### 준비물
 
 | 항목 | 내용 |
 |---|---|
-| 도메인 | DNS 레코드를 직접 넣을 수 있는 것. 없으면 이 컴퓨터에서만 쓴다(아래 2·3번은 건너뛴다) |
+| 도메인 | DNS 레코드를 직접 넣을 수 있는 것 |
 | 모델 | [키와 계정](docs/keys.md#모델)의 API 키·구독 토큰·로컬 모델 가운데 하나 |
 | 메일 발송 계정(SMTP) | 가입 확인 메일을 보낸다. Gmail·네이버의 앱 비밀번호나 Resend·SendGrid·SES([만드는 법](docs/keys.md#메일-보내기smtp)) |
-| 서버 | 도메인을 쓰면 공인 IP 가 있는 리눅스 한 대 |
-| 디스크·메모리 | 디스크는 이미지와 빌드 캐시로 약 15GB. 메모리는 4GB 이상(통화까지 쓰면 8GB). 작업 컴퓨터는 일 하나에 메모리 최대 1.5GB 를 더 쓴다. `.env` 에 `COMPUTER_ENABLED=0` 을 적으면 끈다(브라우저 작업·결과 문서·내 PC 에 일 시키기를 못 한다) |
+| 서버 | 공인 IP 가 있는 리눅스 한 대. [Docker Engine 과 Compose 플러그인](https://docs.docker.com/engine/install/), Git, `openssl`. `sudo usermod -aG docker $USER` 뒤 다시 로그인해 `sudo` 없이 `docker` 가 돌게 한다 |
+| 디스크·메모리 | 디스크는 이미지와 빌드 캐시 약 15GB 에, 첨부를 받으려면 남아 있어야 하는 10GB(`ATTACHMENT_DISK_FLOOR_BYTES`)를 더해 약 25GB. 메모리는 4GB 이상(통화까지 쓰면 8GB). 작업 컴퓨터는 일 하나에 메모리 최대 1.5GB 를 더 쓴다. `.env` 에 `COMPUTER_ENABLED=0` 을 적으면 끈다(브라우저 작업·결과 문서·내 PC 에 일 시키기를 못 한다) |
 | 앱 빌드 | JDK 17 이상, Android SDK |
 
 집 컴퓨터는 공유기에서 포트 열기가 되는 경우에만 서버로 쓸 수 있다. 통신사가 공인 IP 를 주지 않으면 안 되고, 집 IP 가 바뀌면 DNS 레코드를 다시 고치기 전까지 끊긴다.
 
-### 1. 포크하고 받기
+#### 1. 포크하고 받기
 
-GitHub 에서 이 저장소를 「Fork」 한 뒤 서버에서:
+GitHub 에서 이 저장소를 「Fork」 한 뒤 서버에서(이 컴퓨터에서 쓰던 데이터는 옮겨 가지 않는다):
 
 ```sh
 git clone https://github.com/<내 계정>/pickle-clone.git
 cd pickle-clone
 ```
 
-### 2. 도메인 사고 DNS 넣기
+#### 2. 도메인 사고 DNS 넣기
 
 | 이름 | 종류 | 값 | 쓰는 곳 |
 |---|---|---|---|
@@ -222,7 +278,7 @@ cd pickle-clone
 | `live.<도메인>` | A | 서버의 공인 IP | 직접 조작 |
 | `livekit.<도메인>` | A | 서버의 공인 IP | 통화 |
 
-### 3. 포트 열기
+#### 3. 포트 열기
 
 서버의 방화벽과, 있으면 업체의 보안 목록이나 공유기에서 연다.
 
@@ -234,7 +290,7 @@ cd pickle-clone
 
 릴레이 포트(61000-61099/udp)와 7880 은 열지 않는다.
 
-### 4. 값 넣기
+#### 4. 값 넣기
 
 저장소 폴더의 `.env` 에 실제로 쓸 것만 적고 `./start.sh` 를 다시 실행한다. 비밀값(DB 비밀번호, 세션 키, 보관소 키 등)은 `start.sh` 가 만든다.
 
@@ -267,11 +323,22 @@ FEEDBACK_EMAIL=<의견 받을 메일 주소>
 
 값 하나를 넣으면 그 기능이 모든 계정에서 실제로 바뀐다. 내 PC 는 켜져 있고 `PC_ENABLED=0` 으로 끈다.
 
+##### 넣지 않은 기능
+
+`PICKLE_STUB` 은 첫 `./start.sh` 전에 `.env` 에 적는다.
+
+| `PICKLE_STUB` | 값이 없는 기능 |
+|---|---|
+| `off`(남이 가입하는 서버) | 끈다. 도메인과 메일 계정이 없으면 뜨지 않는다 |
+| `auto`(기본, 혼자 시험) | 스텁. 가입 메일은 서버의 `127.0.0.1:8025` 에만 온다(`ssh -L 8025:127.0.0.1:8025 <서버>`). Google·MCP 의 가짜 승인 화면은 서버 안에만 열려 폰에서는 연결되지 않는다. 모델 답에는 「(시험용)」이 붙는다 |
+
+`auto` 로 띄운 뒤 `off` 로 바꿀 때는 `./start.sh compose down` 을 먼저 하고 값을 고친다.
+
 `MAIL_*` 가 일부만 있으면 `start.sh` 가 무엇을 넣어야 하는지 알려 주고 멈춘다. 실행이 끝나면 기능마다 스텁인지 실제인지 보여 준다. `FEEDBACK_EMAIL` 은 앱의 「의견 보내기」가 여는 메일의 받는 사람이다. 비우면 메뉴가 없고, 바꿔도 앱은 다시 빌드하지 않는다.
 
-`start.sh` 가 `.env` 에 적는 `PICKLE_STUB` 이 `auto` 면 위처럼 채우고, `off` 면 스텁 없이 도메인과 메일 계정을 요구한다. 이 값이 생기기 전에 띄운 서버는 `off` 다.
+`PICKLE_STUB` 이 생기기 전에 띄운 서버는 `off` 다.
 
-아래 기능은 `start.sh` 가 켜지 않는다. 쓰려면 `.env` 에 더한다.
+아래 기능은 `start.sh` 가 켜지 않는다(자동화는 값 없이 처음 띄운 서버만 켜져 있고, `0` 을 적으면 끈다). 쓰려면 `.env` 에 더한다.
 
 | 기능 | `.env` 에 적는 것 | 더 필요한 것 |
 |---|---|---|
@@ -279,7 +346,7 @@ FEEDBACK_EMAIL=<의견 받을 메일 주소>
 | 외부 OIDC 로그인 | `LOGIN_METHODS=oidc,password`, `OIDC_PROVIDERS` 와 `OIDC_<이름>_*` | [OIDC 공급자 설정](docs/keys.md#외부-로그인oidc) |
 | 번호 인증(`PICKLE_STUB=off` 일 때) | `SMS_PROVIDER=stub` | [번호 인증](docs/operations.md#번호-인증) |
 
-### 5. 실행
+#### 5. 실행
 
 ```sh
 ./start.sh
@@ -289,7 +356,7 @@ FEEDBACK_EMAIL=<의견 받을 메일 주소>
 
 처음에는 이미지를 빌드하느라 오래 걸린다. 끝나면 서버 주소와 **초대 코드**를 보여 준다. 초대 코드를 아는 사람은 가입할 수 있고, 모델 요금은 서버 운영자에게 나온다.
 
-### 6. 확인
+#### 6. 확인
 
 ```sh
 curl https://api.<도메인>/healthz                       # {"status":"ok"}
@@ -297,9 +364,9 @@ curl https://api.<도메인>/healthz                       # {"status":"ok"}
 ./start.sh compose run --rm worker keys-check            # 모델 값이 맞는지(값은 출력하지 않는다)
 ```
 
-### 7. 내 앱 빌드
+#### 7. 내 앱 빌드
 
-`android/` 에서 내 주소와 내 설치 ID 를 넣어 빌드한다([Android 앱](docs/development.md#android-앱)). 빌드한 앱에서 초대 코드와 메일 주소로 가입한다. 내 주소로 직접 빌드한 앱은 에뮬레이터로 확인했고, 실제 폰에 설치해 테스트하지는 않았다.
+내 컴퓨터(JDK 17 이상, Android SDK)의 `android/` 에서 내 주소와 내 설치 ID 를 넣어 빌드해 `adb install -r` 한다([Android 앱](docs/development.md#android-앱)). `localhost` 로 빌드한 앱을 쓰고 있었으면 같은 명령의 주소만 바꿔 다시 빌드해 덮어 설치하고, 새 서버에 다시 가입한다(`adb reverse` 는 필요 없다). 빌드한 앱에서 초대 코드와 메일 주소로 가입한다. 내 주소로 직접 빌드한 앱은 에뮬레이터로 확인했고, 실제 폰에 설치해 테스트하지는 않았다.
 
 ```sh
 cd android
@@ -343,7 +410,7 @@ ASSETLINKS_EXTRA_SHA256=<내 키로 서명할 때만: 그 키의 SHA256 지문>
 | 인증한 전화번호 풀기 | `./start.sh compose run --rm api account release-phone <번호>` |
 | 문자 코드 발송 수 비우기 | `./start.sh compose run --rm api account reset-sms <id 또는 이메일>` |
 | 끄기 | `./start.sh compose down` |
-| 데이터까지 지우기(되돌릴 수 없다) | `./start.sh compose down -v` |
+| 데이터까지 지우기(되돌릴 수 없다). 계정의 작업 컴퓨터 파일도 지운다 | `./start.sh compose down -v` |
 
 #### 포크의 main 에 push 하면 자동 배포
 
@@ -351,7 +418,7 @@ ASSETLINKS_EXTRA_SHA256=<내 키로 서명할 때만: 그 키의 SHA256 지문>
 
 | 순서 | 할 일 |
 |---|---|
-| 1 | 위 1~6번으로 서버에 포크를 clone 해 한 번 배포한다 |
+| 1 | 위 「도메인으로 운영」 1~6번으로 서버에 포크를 clone 해 한 번 배포한다 |
 | 2 | 배포에만 쓸 ssh 키를 만든다: `ssh-keygen -t ed25519 -N '' -f deploy_key`. `deploy_key.pub` 을 서버 계정의 `~/.ssh/authorized_keys` 에 더한다 |
 | 3 | 포크의 Settings → Secrets and variables → Actions 에 아래 값을 넣는다 |
 | 4 | 포크의 Actions 탭에서 워크플로를 켠다 |
@@ -371,7 +438,7 @@ ASSETLINKS_EXTRA_SHA256=<내 키로 서명할 때만: 그 키의 SHA256 지문>
 
 ### 스텁(stub) 모델
 
-모델 값(API 키, 구독 토큰, 로컬 모델)이 없으면 쓴다. [정해 둔 말](docs/dev-llm.md)만 알아듣고 답 앞에 「(시험용)」이 붙는다. 로그인·주문·결제를 해 볼 [테스트용 쇼핑몰](docs/dev-llm.md#셀프호스팅)이 함께 실행된다(Docker Desktop 에서는 쇼핑몰을 열지 못한다).
+모델 값(API 키, 구독 토큰, 로컬 모델)이 없으면 쓴다. [정해 둔 말](docs/dev-llm.md)만 알아듣고 답 앞에 「(시험용)」이 붙는다. 로그인·주문·결제를 해 볼 [테스트용 쇼핑몰](docs/dev-llm.md#셀프호스팅)이 함께 실행된다.
 
 ### 내 Claude 구독으로
 
@@ -381,9 +448,9 @@ ASSETLINKS_EXTRA_SHA256=<내 키로 서명할 때만: 그 키의 SHA256 지문>
 CLAUDE_CODE_OAUTH_TOKEN=<값>
 ```
 
-도메인을 사기 전에는 [개발 문서](docs/development.md)의 `localhost` 방식으로 확인한다.
-
 ### MCP 서버 연결
+
+스텁으로 띄웠으면 「나의 피클」 → 「연결된 앱 및 서비스」에 시험용 서버 둘이 있다. 「Notion (시험용)」은 연결을 누르면 나오는 가짜 승인 화면에서 허용하고, 「토큰 시험」에는 `dev-mcp-token` 을 붙여 넣는다.
 
 원격 MCP 서버(Streamable HTTP)를 연결한다. 운영자는 JSON 파일에 서비스를 적고, 사용자는 채팅에서 서버 주소를 말해 직접 더한다(5개까지, `MCP_USER_SERVERS=0` 이면 끈다). 로컬(stdio) 서버는 받지 않는다.
 
@@ -462,6 +529,7 @@ IMAGE_API_KEY=<내 키>
 | 해 볼 것 | 적는 말 | 필요한 것 |
 |---|---|---|
 | 인사 | `안녕` | |
+| 그림 만들기 | `고양이 그림 만들어 줘`(스텁은 단색 그림) | 작업 컴퓨터 |
 | 허락 수준 바꾸기 | `매번 허락받아` | |
 | 조사해서 문서로 | `주말에 갈 만한 실내 전시 3곳 조사해서 문서로 정리해 줘` | API 키나 로컬 모델 |
 

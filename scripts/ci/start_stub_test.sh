@@ -12,13 +12,19 @@ cat >"$tmp/bin/docker" <<'FAKE'
 #!/usr/bin/env bash
 case "$1" in
   info) echo "${FAKE_DOCKER_OS:-Ubuntu}" ;;
-  network) echo 198.51.100.17 ;;
+  network) if [ "$2" = rm ]; then echo "docker $*" >>"$FAKE_LOG"; else echo 198.51.100.17; fi ;;
   run) echo "192.0.2.1 via 203.0.113.1 dev eth0 src 203.0.113.5 uid 0" ;;
   build) ;;
+  ps) case "$*" in *pickle-ws-user-1) echo box1 ;; esac ;;
+  inspect) echo "pickle-net-task-1 " ;;
+  rm) echo "docker $*" >>"$FAKE_LOG" ;;
+  volume)
+    if [ "$2" = ls ]; then case "$*" in *pickle-ws-user-1*) echo pickle-ws-user-1 ;; esac; else echo "docker $*" >>"$FAKE_LOG"; fi
+    ;;
   compose)
     [ "$2" != version ] || exit 0
-    echo "profiles=${COMPOSE_PROFILES:-} shop=${STUB_SHOP_IP:-} live=${LIVE_PUBLIC_URL:-} livekit=${LIVEKIT_PUBLIC_URL:-} :: $*" >>"$FAKE_LOG"
-    case "$*" in *" api invite") echo FAKE-INVITE ;; esac
+    echo "profiles=${COMPOSE_PROFILES:-} shop=${STUB_SHOP_IP:-} live=${LIVE_PUBLIC_URL:-} livekit=${LIVEKIT_PUBLIC_URL:-} mcp=${STUB_MCP_SERVERS_FILE:-},${STUB_MCP_ALLOW_HOSTS:-} :: $*" >>"$FAKE_LOG"
+    case "$*" in *" api invite") echo FAKE-INVITE ;; *" up -d --wait") [ -z "${FAKE_UP_FAILS:-}" ] || exit 1 ;; *" logs "*) echo "api  | Error: ACCOUNT_DELETION_BUCKET 이 있어야 한다 redis://u:hunter2@redis" ;; *"select id from users "*) printf '%s\n' ${FAKE_USERS:-} ;; esac
     ;;
 esac
 FAKE
@@ -50,6 +56,10 @@ mail=(MAIL_PRESET=gmail MAIL_USER=a@example.com MAIL_PASSWORD=mail-secret-value)
 fresh empty
 ok
 has .env PICKLE_STUB=auto
+has .env AUTOMATIONS_ENABLED=1
+has .env ACCOUNT_DELETION_ENABLED=1
+has .env ACCOUNT_DELETION_BUCKET=pickle-deletions
+grep -q 'LEDGER=pickle-deletions minio' "$dir/log" || fail "삭제 장부 버킷을 만들지 않는다"
 has .env.stub MAIL_PRESET=mailpit
 has .env.stub MAIL_SANDBOX_ALLOW=1
 has .env.stub ANTHROPIC_BASE_URL=http://stub-llm:8092/v1
@@ -62,12 +72,11 @@ has .env.stub DEV_IMAP_ALLOW=1
 has .env.stub SMS_PROVIDER=stub
 has .env.stub IMAGE_PROVIDER=stub
 has .env.stub MEDIA_READER_PROVIDER=stub
-has .env.stub STUB_MCP_SERVERS_FILE=/app/server/apps/api/dev-mcp/servers.json
-has .env.stub STUB_MCP_ALLOW_HOSTS=dev-mcp
+grep -q ' mcp=/app/server/apps/api/dev-mcp/servers.json,dev-mcp ::' "$dir/log" || fail "가짜 MCP 서버 목록이 compose 에 가지 않았다"
 has .env.stub PUBLIC_BASE_URL=http://localhost:18420
-for p in mail stub stub-google stub-naver stub-mcp egress; do profile "$p"; done
+for p in mail stub stub-google stub-naver stub-mcp egress turn-local; do profile "$p"; done
 no_profile https
-grep -q 'shop=198.51.100.17 live=http://localhost:18421 livekit=ws://localhost:7880 ::' "$dir/log" || fail "localhost 주소나 가짜 가게 주소가 compose 에 가지 않았다"
+grep -q 'shop=198.51.100.17 live=http://localhost:18421 livekit=ws://localhost:7880 ' "$dir/log" || fail "localhost 주소나 가짜 가게 주소가 compose 에 가지 않았다"
 # 스텁 값과 localhost 주소는 .env 에 남기지 않는다(값을 넣으면 바로 실제가 되게).
 for k in MAIL_PRESET ANTHROPIC GOOGLE_CLIENT NAVER_IMAP SMS_PROVIDER IMAGE_PROVIDER MEDIA_READER_PROVIDER PUBLIC_BASE_URL LIVE_PUBLIC_URL LIVEKIT_PUBLIC_URL LIVE_TURN_URLS; do lacks .env "^$k"; done
 row 주소 localhost
@@ -80,6 +89,7 @@ row 그림 스텁
 row 읽기 스텁
 row MCP 스텁
 row 전화 "연습 전화"
+grep -q '모델 *스텁  연습용 모델 · ' "$dir/out" || fail "쓰는 모델 이름이 없다"
 grep -q 'http://localhost:18420' "$dir/out" || fail "서버 주소가 localhost 가 아니다"
 grep -q 'FAKE-INVITE' "$dir/out" || fail "초대 코드가 없다"
 
@@ -95,6 +105,7 @@ no_profile stub
 grep -q 'shop= ' "$dir/log" || fail "모델이 실제인데 가짜 가게의 방화벽 예외가 남았다"
 grep -q 'rm -sf stub-llm devshop' "$dir/log" || fail "남은 스텁 모델 컨테이너를 내리지 않는다"
 row 모델 실제
+grep -q '실제  Anthropic API · ' "$dir/out" || fail "쓰는 모델 이름이 없다"
 row 메일 스텁
 row MCP 스텁
 profile stub-mcp
@@ -103,11 +114,11 @@ lacks out real-model-secret
 case_name=add-rest
 printf '%s\n' "${mail[@]}" PICKLE_DOMAIN=pickle.test GOOGLE_CLIENT_ID=real-google GOOGLE_CLIENT_SECRET=google-secret-value NAVER_IMAP_HOST=imap.naver.com MCP_SERVERS_FILE=/srv/mcp.json IMAGE_PROVIDER=none >>"$dir/.env"
 ok
-for k in MAIL_ GOOGLE_ NAVER_ DEV_IMAP STUB_STUB_MCP IMAGE_ PUBLIC_BASE_URL; do lacks .env.stub "^$k"; done
+for k in MAIL_ GOOGLE_ NAVER_ DEV_IMAP IMAGE_ PUBLIC_BASE_URL; do lacks .env.stub "^$k"; done
 has .env PUBLIC_BASE_URL=https://api.pickle.test
 has .env LIVE_PUBLIC_URL=https://live.pickle.test
 profile https
-for p in mail stub-google stub-naver stub-mcp; do no_profile "$p"; done
+for p in mail stub-google stub-naver stub-mcp turn-local; do no_profile "$p"; done
 for k in 메일 모델 Google 네이버 MCP; do row "$k" 실제; done
 row 그림 끔
 row 읽기 스텁
@@ -143,6 +154,8 @@ ok
 lacks .env.stub ANTHROPIC
 lacks .env.stub USER_IDS
 row 모델 실제
+grep -q '로컬 qwen3.5:9b-32k · ' "$dir/out" || fail "로컬 모델 이름이 없다"
+lacks out 203.0.113.9
 fresh gemini GEMINI_API_KEY=gemini-secret-value
 ok
 lacks .env.stub ANTHROPIC
@@ -154,6 +167,9 @@ fresh deployed "${old[@]}"
 echo stale >"$dir/.env.stub"
 ok
 has .env PICKLE_STUB=off
+lacks .env '^AUTOMATIONS_ENABLED'
+lacks .env '^ACCOUNT_DELETION'
+lacks log 'LEDGER='
 [ ! -e "$dir/.env.stub" ] || fail "스텁 값 파일이 남았다"
 for k in NAVER_IMAP DEV_IMAP ANTHROPIC GOOGLE_CLIENT SMS_PROVIDER IMAGE_PROVIDER MEDIA_READER_PROVIDER; do lacks .env "^$k"; done
 for p in mail stub stub-google stub-naver stub-mcp; do no_profile "$p"; done
@@ -181,9 +197,51 @@ die MAIL_PRESET
 fresh half-preset MAIL_PRESET=gmail
 die MAIL_USER
 
-# Docker Desktop 은 도커 기본 망 주소에 포트를 열지 못한다.
+# 직접 끈 값과 직접 넣은 버킷 이름은 그대로 따른다.
+fresh opted-out ACCOUNT_DELETION_ENABLED=0 AUTOMATIONS_ENABLED=0
+ok
+[ "$(grep -c '^ACCOUNT_DELETION_ENABLED=' "$dir/.env")$(grep -c '^AUTOMATIONS_ENABLED=' "$dir/.env")" = 11 ] || fail "끈 값을 다시 적었다"
+lacks log 'LEDGER='
+fresh own-bucket ACCOUNT_DELETION_BUCKET=my-ledger
+ok
+grep -q 'LEDGER=my-ledger minio' "$dir/log" || fail "직접 넣은 장부 버킷 이름을 따르지 않는다"
+# start.sh 가 켠 계정 삭제는 작업 컴퓨터를 따라 꺼지고 켜진다.
+fresh computer-off
+ok
+sed -i.bak 's/^COMPUTER_ENABLED=1$/COMPUTER_ENABLED=0/' "$dir/.env"
+ok
+has .env ACCOUNT_DELETION_ENABLED=0
+sed -i.bak 's/^COMPUTER_ENABLED=0$/COMPUTER_ENABLED=1/' "$dir/.env"
+ok
+has .env ACCOUNT_DELETION_ENABLED=1
+# 이미 돌던 auto 서버는 켜지 않는다.
+fresh running PICKLE_STUB=auto DB_PASSWORD=kept
+ok
+lacks .env '^ACCOUNT_DELETION'
+lacks .env '^AUTOMATIONS'
+
+# 뜨지 못하면 api·worker 의 오류 줄을 비밀값 없이 보인다.
+fresh broken
+: >"$dir/log"
+FAKE_UP_FAILS=1 run && fail "뜨지 못했는데 성공했다"
+grep -q 'ACCOUNT_DELETION_BUCKET 이 있어야 한다' "$dir/out" || fail "오류 줄이 없다"
+lacks out 'hunter2'
+
+# Docker Desktop 도 같은 주소에 가게를 띄운다.
 fresh desktop
 FAKE_DOCKER_OS="Docker Desktop" ok
-grep -q 'shop= ' "$dir/log" || fail "Docker Desktop 에서 가짜 가게를 도커 망 주소에 열려고 한다"
+grep -q 'shop=198.51.100.17 ' "$dir/log" || fail "Docker Desktop 에서 가짜 가게 주소가 없다"
+
+# 데이터까지 지우기는 이 서버 DB 의 사용자 작업 볼륨(과 그것을 쓰는 작업 컴퓨터)도 지운다.
+fresh down
+ok
+: >"$dir/log"
+FAKE_USERS="user-1 user-2" run compose down -v || fail "down -v 가 실패했다"
+for line in 'docker rm -f box1' 'docker network rm pickle-net-task-1' 'docker volume rm pickle-ws-user-1'; do has log "$line"; done
+lacks log 'pickle-ws-user-2'
+: >"$dir/log"
+FAKE_USERS=user-1 run compose down || fail "down 이 실패했다"
+lacks log 'docker volume rm'
+lacks log 'select id'
 
 echo "✓ start.sh 스텁 확인 통과"

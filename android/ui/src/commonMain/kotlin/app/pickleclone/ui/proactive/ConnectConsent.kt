@@ -15,6 +15,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -47,6 +48,11 @@ import app.pickleclone.ui.resources.connect_memory_kept
 import app.pickleclone.ui.resources.connect_memory_not_kept
 import app.pickleclone.ui.resources.connect_memory_title
 import app.pickleclone.ui.resources.connect_model
+import app.pickleclone.ui.resources.connect_model_anthropic
+import app.pickleclone.ui.resources.connect_model_bridge
+import app.pickleclone.ui.resources.connect_model_gemini
+import app.pickleclone.ui.resources.connect_model_local
+import app.pickleclone.ui.resources.connect_model_stub
 import app.pickleclone.ui.resources.connect_model_title
 import app.pickleclone.ui.resources.connect_naver
 import app.pickleclone.ui.resources.connect_read_asked
@@ -69,10 +75,20 @@ import org.jetbrains.compose.resources.StringResource
 
 internal fun providerName(provider: String): StringResource = if (provider == ConnectRequest.GOOGLE) Res.string.connect_google else Res.string.connect_naver
 
-private val SECTIONS = listOf(
+/** 원문이 가는 곳은 서버가 고른 모델마다 다르다. */
+internal fun readerLine(reader: String?): StringResource = when (reader) {
+    "stub" -> Res.string.connect_model_stub
+    "local" -> Res.string.connect_model_local
+    "gemini" -> Res.string.connect_model_gemini
+    "anthropic" -> Res.string.connect_model_anthropic
+    "bridge" -> Res.string.connect_model_bridge
+    else -> Res.string.connect_model
+}
+
+private fun sections(reader: String?) = listOf(
     Res.string.connect_read_title to listOf(Res.string.connect_read_inbox, Res.string.connect_read_sent, Res.string.connect_read_calendar, Res.string.connect_read_asked),
     Res.string.connect_memory_title to listOf(Res.string.connect_memory_kept, Res.string.connect_memory_not_kept, Res.string.connect_memory_after, Res.string.connect_memory_delete),
-    Res.string.connect_model_title to listOf(Res.string.connect_model),
+    Res.string.connect_model_title to listOf(readerLine(reader)),
     Res.string.connect_does_title to listOf(Res.string.connect_does, Res.string.connect_does_briefing, Res.string.connect_does_not),
 )
 
@@ -88,6 +104,7 @@ internal fun ConnectConsent(vault: Vault, request: ConnectRequest, onStarted: ()
     var busy by remember { mutableStateOf(false) }
     var accessOff by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<StringResource?>(null) }
+    val reader by produceState<String?>(null) { value = server.connect.reader() }
 
     fun failed(e: VaultError) {
         if (e == VaultError.NoKey) vault.openSetup(forConnect = true) else error = if (e == VaultError.Network) Res.string.connect_failed_network else Res.string.connect_failed
@@ -129,7 +146,7 @@ internal fun ConnectConsent(vault: Vault, request: ConnectRequest, onStarted: ()
         Column(Modifier.weight(1f).verticalScroll(scroll).padding(bottom = PickleTheme.spacing.lg)) {
             val isGoogle = request.provider == ConnectRequest.GOOGLE
             ConsentSummary(if (isGoogle) Res.string.connect_summary_not else Res.string.connect_summary_not_naver)
-            ConsentSections(SECTIONS)
+            ConsentSections(sections(reader))
             if (isGoogle) {
                 Text(
                     stringResource(Res.string.connect_google_blocked),

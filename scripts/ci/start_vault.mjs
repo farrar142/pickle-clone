@@ -1,9 +1,9 @@
 // start_smoke.sh — 비밀번호 보관과 가짜 가게: 로그인 저장 → 작업 컴퓨터가 채우기 → 주문 허락 → 결제 → 접근 기록. api 컨테이너 안에서 돈다.
-//   node scripts/ci/start_vault.mjs <api 주소> <로그인 응답 JSON>
+//   node scripts/ci/start_vault.mjs <api 주소> <로그인 응답 JSON> <가짜 가게 주소>
 import { DEV_ORDER_ITEM_LABEL, DEV_SHOP_CARD, DEV_SHOP_PASSWORD } from '../../server/apps/api/dist/dev/devShopFixtures.js';
 import { createClient } from '../staging/client.mjs';
 
-const [api, session] = process.argv.slice(2);
+const [api, session, shop] = process.argv.slice(2);
 // 전체 한도. 그 안에서는 사건을 기다린다.
 const c = await createClient({ api, sub: 'ci', session: JSON.parse(session), signal: AbortSignal.timeout(240_000) });
 const check = (ok, why) => {
@@ -21,8 +21,8 @@ check(state.status === 'succeeded', `작업 ${state.status}`);
 await c.next(from, (f) => f.type === 'message.created' && JSON.stringify(f.payload).includes('로그인했어요'), '로그인했어요');
 console.log('보관: 채우기');
 
-// 가짜 가게가 센 수. 가게는 compose 안에서 devshop 이다.
-const hits = async (path) => (await (await fetch('http://devshop:8091/__hits')).json())[path] ?? 0;
+// 가짜 가게가 센 수. 가게는 호스트 망에서 듣는다.
+const hits = async (path) => (await (await fetch(`${shop}/__hits`)).json())[path] ?? 0;
 
 // 주문: 허락 카드 → 허락 → 주문 완료.
 const ordering = c.say('머그컵 2개 주문해 줘');

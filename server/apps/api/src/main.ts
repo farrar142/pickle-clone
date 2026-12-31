@@ -1,4 +1,4 @@
-import { checkLlmConfig, createModelRouter, loadLlmConfig, loadModelProviders, phoneAnswerKorean, phoneContentAllowed, pickRouter, providerRouting, readerProviders } from '@pickle/agent';
+import { checkLlmConfig, createModelRouter, loadLlmConfig, loadModelProviders, phoneAnswerKorean, phoneContentAllowed, pickRouter, providerRouting, readerModel, readerProviders } from '@pickle/agent';
 import { createDb, databaseUrlFromEnv, isPcTask } from '@pickle/db';
 import { createPeerTasks, createRedis, openStagingModels } from '@pickle/events';
 import { loadCallSettings, loadConnectSettings } from '@pickle/protocol';
@@ -38,6 +38,7 @@ const models = loadModelProviders(process.env, { staging: stagingModels });
 const routing = providerRouting(models.providers);
 const router = createModelRouter(loadLlmConfig(), { providers: models.providers });
 const canRead = (userId: string) => readerProviders(routing, userId, connect.personalDataProviders).length > 0;
+const modelOfReader = (userId: string) => readerModel(routing, userId, connect.personalDataProviders, process.env);
 const calls = loadCallSettings(process.env);
 if (calls.phoneInvalid.length > 0) console.warn(`[phone] 회선 값이 빠졌거나 틀려 전화를 끕니다: ${calls.phoneInvalid.join(', ')}`);
 // 통화가 꺼져 있으면 방·게이트웨이를 넘기지 않는다(`livekit`·`gateway` 는 켜졌을 때만 있다).
@@ -48,7 +49,7 @@ const gatewayToken = process.env.VOICE_API_TOKEN?.trim() ?? '';
 const dictation = gatewayUrl && gatewayToken
   ? { gateway: new HttpVoiceGateway({ url: gatewayUrl, token: gatewayToken }), stt: (session: string) => new GatewayStt({ url: gatewayUrl, token: gatewayToken, session }) }
   : null;
-const app = buildApp({ ...(dictation ? { dictation } : {}), stagingModels, calls, phoneContent: (userId, content) => phoneContentAllowed(pickRouter(router, userId).router, content), phoneKorean: (userId, asked) => phoneAnswerKorean(pickRouter(router, userId).router, asked), ...voice, connect, canRead,  db: handle.db, config, redis, ...(store ? { store } : {}), ...(deletionLedger ? { deletionLedger } : {}), ...(vault ? { vault } : {}), setupQueue: queues.setupQueue, chatQueue: queues.chatQueue, computerQueue: queues.computerQueue, connectQueue: queues.connect, scheduleQueue: queues.schedule, automationQueue: queues.automations, voiceQueue: queues.voice, phoneQueue: queues.phone, phonebookQueue: queues.phonebook, noticeQueue: queues.notice, noticeMailQueue: queues.noticeMail, noticeMails: (run) => startNoticeMailWorker(redis, run), peer: { transport: queues.peerTransport, tasks: createPeerTasks({ computerQueue: queues.computerQueue }), changed: queues.peerChanged } });
+const app = buildApp({ ...(dictation ? { dictation } : {}), stagingModels, calls, phoneContent: (userId, content) => phoneContentAllowed(pickRouter(router, userId).router, content), phoneKorean: (userId, asked) => phoneAnswerKorean(pickRouter(router, userId).router, asked), ...voice, connect, canRead, readerModel: modelOfReader, db: handle.db, config, redis, ...(store ? { store } : {}), ...(deletionLedger ? { deletionLedger } : {}), ...(vault ? { vault } : {}), setupQueue: queues.setupQueue, chatQueue: queues.chatQueue, computerQueue: queues.computerQueue, connectQueue: queues.connect, scheduleQueue: queues.schedule, automationQueue: queues.automations, voiceQueue: queues.voice, phoneQueue: queues.phone, phonebookQueue: queues.phonebook, noticeQueue: queues.notice, noticeMailQueue: queues.noticeMail, noticeMails: (run) => startNoticeMailWorker(redis, run), peer: { transport: queues.peerTransport, tasks: createPeerTasks({ computerQueue: queues.computerQueue }), changed: queues.peerChanged } });
 await assertSubjectKeys(handle.db, config);
 // 켠 서버는 삭제 장부 버킷이 잠겨 있어야 뜬다.
 if (config.accountDeletion) await deletionLedger!.assertObjectLock();

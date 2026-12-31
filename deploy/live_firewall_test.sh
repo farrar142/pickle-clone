@@ -69,6 +69,11 @@ ok '두 번 되돌려도 된다' fw remove
 ok '사설 예외와 함께 걸기' env LIVE_FW_ALLOW=198.51.100.9,10.1.2.0/24 bash "$here/live-firewall.sh" apply
 ok '예외는 거절보다 앞' [ "$(grep -E '^-A PICKLE-FWD .*(ctorigdst|-d 10\.0\.0\.0/8)' "$RULES" | awk '{print $NF}' | tr '\n' ' ')" = 'RETURN RETURN DROP ' ]
 ok '중계 주소 없이는 걸지 않는다' not env -u LIVE_TURN_IP bash "$here/live-firewall.sh" apply
+ok '호스트 예외와 함께 걸기' env LIVE_FW_HOST_ALLOW=198.51.100.9:8091 bash "$here/live-firewall.sh" apply
+ok '그 주소의 TCP 포트 하나만 받는다' grep -qxF -- '-A PICKLE-IN -p tcp -d 198.51.100.9 --dport 8091 -j ACCEPT' "$RULES"
+ok '호스트 예외는 거절보다 앞' [ "$(grep -E '^-A PICKLE-IN .*(--dport 8091|-j DROP$)' "$RULES" | awk '{print $NF}' | tr '\n' ' ')" = 'ACCEPT DROP ' ]
+ok '게시 포트의 예외는 열지 않는다' not grep -q ctorigdst "$RULES"
+ok '포트 없는 호스트 예외는 거절' not env LIVE_FW_HOST_ALLOW=198.51.100.9 bash "$here/live-firewall.sh" apply
 # 송신 차단만(직접 조작 없는 서버): 중계 주소 없이 걸리고 호스트로는 아무것도 열지 않는다.
 echo "$others" >"$RULES"
 eg() { env -u LIVE_TURN_IP PICKLE_FW_MODE=egress bash "$here/live-firewall.sh" "$@" >"$tmp/out" 2>&1; }

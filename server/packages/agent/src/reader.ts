@@ -2,6 +2,7 @@
  * 읽는 모델(명세 06 §6·§7): 바깥 내용(메일·일정)을 보는 호출. 도구를 하나도 주지 않고,
  * `PERSONAL_DATA_PROVIDERS` 안에서만 고른다. 실패 기록에는 요청도 답도 남기지 않는다.
  */
+import type { ReaderModel } from '@pickle/protocol';
 import { generateText } from 'ai';
 import type { CallPriority } from './ollama.js';
 import { DEFAULT_PROVIDER } from './providers.js';
@@ -17,6 +18,13 @@ export function readerProviders(router: Pick<ModelRouter, 'providerFor' | 'has'>
   const names = allowed.includes(own) ? [own] : [];
   if (own !== FALLBACK && allowed.includes(FALLBACK) && (router.has?.(FALLBACK) ?? false)) names.push(FALLBACK);
   return names;
+}
+
+/** 「연결 전 안내」가 말할 읽는 모델: 처음 해 보는 공급자. 기본 공급자가 연습용 가짜 모델이면 `stub`. */
+export function readerModel(router: Pick<ModelRouter, 'providerFor' | 'has'>, userId: string, allowed: readonly string[], env: NodeJS.ProcessEnv): ReaderModel | undefined {
+  const [first] = readerProviders(router, userId, allowed);
+  if (first === DEFAULT_PROVIDER) return env.DEV_LLM_ALLOW === '1' ? 'stub' : 'anthropic';
+  return first === 'bridge' || first === 'gemini' || first === 'local' ? first : undefined;
 }
 
 /** 읽는 모델을 부를 수 없었다. `reason` 은 오류 종류뿐이다. */

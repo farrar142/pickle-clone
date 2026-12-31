@@ -97,6 +97,18 @@ describe('가짜 모델 서버 — 말 알아듣기', () => {
     expect(task(asked, { role: 'assistant', content: 'PC 의 답: hi' }, { role: 'user', content: '가짜 캡차 열어' })).toMatchObject({ name: 'browser_open' });
   });
 
+  it('등록한 PC 가 없으면 PC 를 추가하라고 답하고 명령을 보내지 않는다', () => {
+    const task = (...messages: LlmRequest['messages']) => reply({ system: '', tools: tools('end_declined', 'use_pc', 'pc_run'), messages }, ctx)[0];
+    const asked = { role: 'user', content: 'PC 에서 `echo hi` 실행해' };
+    const none = [{ role: 'assistant', content: [{ type: 'tool_use', id: 'a', name: 'use_pc', input: {} }] }, { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'a', content: '연결한 PC 가 없다. 앱의 설정에서 PC 를 추가해 달라고 안내한다.' }] }];
+    expect(task(asked, ...(none as never[]))).toMatchObject({ type: 'text', text: '연결한 PC 가 없어요. 「내 PC」에서 「PC 추가」를 먼저 해 주세요.' });
+  });
+
+  it('「그림 시험」은 시험용 그림을 만든다', () => {
+    const [block] = reply({ system: '', tools: [...CHAT, ...tools('make_image')], messages: [{ role: 'user', content: '고양이 그림 만들어 줘' }] }, ctx);
+    expect(block).toMatchObject({ type: 'tool_use', name: 'make_image' });
+  });
+
   it('주문 앞에 물을지는 예외가 수준보다 앞선다', () => {
     expect(asksBeforeOrder('(ask_irreversible)')).toBe(true);
     expect(asksBeforeOrder('(ask_when_needed)')).toBe(false);
@@ -116,6 +128,25 @@ describe('가짜 모델 서버 — 말 알아듣기', () => {
       messages: [{ role: 'user', content: '부탁: 머그컵 1개 주문 예약해 달라고' }, ...use('o', 'browser_open', '열었다'), ...use('r', 'browser_read', shop)],
     };
     expect(reply(r, ctx)).toMatchObject([{ name: 'ask_permission', input: { title: '머그컵 1개 주문' } }]);
+  });
+
+  it('페이지를 두 번 열지 못하면 그렇다고 말하고 끝낸다(단계 한도까지 되풀이하지 않는다)', () => {
+    const use = (id: string, name: string, result: string, failed = false) => [
+      { role: 'assistant', content: [{ type: 'tool_use', id, name, input: {} }] },
+      { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content: result, ...(failed && { is_error: true }) }] },
+    ];
+    const messages = [{ role: 'user', content: '차 1개 주문해 줘' }, ...use('a', 'browser_open', '열지 못했다', true), ...use('b', 'browser_read', 'x — chrome-error://chromewebdata/'), ...use('c', 'browser_open', '열지 못했다', true)];
+    const blocks = reply({ system: '', tools: tools('end_declined', 'browser_open'), messages }, ctx);
+    expect(blocks).toEqual([{ type: 'tool_use', name: 'end_declined', input: { unable: true } }, { type: 'text', text: '페이지를 열지 못해 여기서 멈췄어요.' }]);
+  });
+
+  it('인사에는 화면 언어로 인사하고, 그 밖의 말은 받침에 맞춰 되풀이한다', () => {
+    const answer = (words: string, system = '') => reply({ system, tools: [], messages: [{ role: 'user', content: words }] }, ctx)[0];
+    expect(answer('안녕')).toMatchObject({ text: '안녕하세요. 무엇을 도와드릴까요?' });
+    expect(answer('hello', 'Reply in English')).toMatchObject({ text: 'Hello. How can I help?' });
+    expect(answer('날씨', '')).toMatchObject({ text: '「날씨」라고 하셨네요.' });
+    expect(answer('점심', '')).toMatchObject({ text: '「점심」이라고 하셨네요.' });
+    expect(answer('lunch', 'Reply in English')).toMatchObject({ text: 'You said “lunch”.' });
   });
 
   const cardLine = (id: string, title: string) => `- [id ${id}] 「${title} 해 줘」: 「${title}」 (가게=쿠키 가게) 에 대한 답을 기다리는 중 (선택지: o1 「주문하기」 / o2 「주문하지 않기」(하지 않는 쪽))`;
@@ -393,7 +424,7 @@ describe('가짜 모델 서버 — HTTP', () => {
   it('같은 입력에 같은 답을 내고, 흘려 보낼 수도 있다', async () => {
     const once = await (await post(said('안녕'))).text();
     expect(await (await post(said('안녕'))).text()).toBe(once);
-    expect(JSON.parse(once)).toMatchObject({ content: [{ type: 'text', text: '「안녕」라고 하셨네요.' }], stop_reason: 'end_turn' });
+    expect(JSON.parse(once)).toMatchObject({ content: [{ type: 'text', text: '안녕하세요. 무엇을 도와드릴까요?' }], stop_reason: 'end_turn' });
     const streamed = await (await post({ ...said('안녕 [느리게]'), stream: true })).text();
     expect(streamed).toMatch(/message_start[\s\S]*text_delta[\s\S]*message_stop/);
   });

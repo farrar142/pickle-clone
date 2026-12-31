@@ -331,7 +331,12 @@
     <string name="connect_memory_after">Memories remain after you disconnect.</string>
     <string name="connect_memory_delete">To delete: My Pickle → What Pickle knows. You can also delete them when disconnecting.</string>
     <string name="connect_model_title">Model that reads mail and events</string>
-    <string name="connect_model">Only a reading model with no tools sees the originals. It runs on the service operator’s computer, and the operator’s account uses Anthropic’s Claude (not used for training).</string>
+    <string name="connect_model">Only a reading model with no tools sees the originals. The service operator chooses which model it is.</string>
+    <string name="connect_model_stub">Only a reading model with no tools sees the originals. This is a practice model, so the originals do not leave the service’s server.</string>
+    <string name="connect_model_local">Only a reading model with no tools sees the originals. A local model chosen by the service operator reads them.</string>
+    <string name="connect_model_gemini">Only a reading model with no tools sees the originals. They are sent to Google’s Gemini API.</string>
+    <string name="connect_model_anthropic">Only a reading model with no tools sees the originals. They are sent to Anthropic’s Claude API.</string>
+    <string name="connect_model_bridge">Only a reading model with no tools sees the originals. They are sent to Anthropic through the service operator’s Claude subscription.</string>
     <string name="connect_model_title_naver">Model that reads mail</string>
     <string name="connect_does_title">What it does</string>
     <string name="connect_does">Read mail and events, add events you approve</string>
@@ -1112,7 +1117,10 @@
     <string name="phonebook_limited">Only allowed contacts are loaded</string>
     <string name="phonebook_this_device">This device</string>
     <string name="phonebook_device">Other device</string>
-    <string name="phonebook_device_count">%1$d people</string>
+    <plurals name="phonebook_device_count">
+        <item quantity="one">%1$d person</item>
+        <item quantity="other">%1$d people</item>
+    </plurals>
     <string name="phonebook_disconnect">Disconnect</string>
     <string name="phonebook_disconnect_title">Disconnect the phone book?</string>
     <string name="phonebook_disconnect_message">Removes the people and nicknames loaded from this device and closes confirmation cards waiting to call. Past call records and what Pickle copied into answers, memory and documents remain. This cannot be undone.</string>

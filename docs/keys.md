@@ -50,8 +50,15 @@ API 키 없이 공식 `claude -p` 로 답하게 한다. `server/apps/claude-brid
 
 키가 없다. [Ollama](https://ollama.com/download) 를 설치하고 `ollama pull <모델 이름>` 뒤 적는다. 주소는 서버의 컨테이너에서 닿는 것이어야 한다(`localhost` 는 컨테이너 자신이다).
 
+| Ollama 가 있는 곳 | `LOCAL_MODEL_URL` |
+|---|---|
+| mac(Docker Desktop 과 같은 컴퓨터) | `http://host.docker.internal:11434` |
+| Windows(Docker Desktop 과 같은 컴퓨터) | `http://host.docker.internal:11434` |
+| Linux(서버와 같은 컴퓨터) | `http://<도커 기본 망 주소>:11434`. 주소는 `docker network inspect bridge --format '{{(index .IPAM.Config 0).Gateway}}'` 로 본다. Ollama 를 `OLLAMA_HOST=0.0.0.0` 으로 띄우고 11434 는 밖에 열지 않는다 |
+| 다른 컴퓨터 | `http://<그 컴퓨터의 주소>:11434` |
+
 ```
-LOCAL_MODEL_URL=http://<Ollama 가 있는 주소>:11434
+LOCAL_MODEL_URL=<위의 주소>
 LOCAL_MODEL_MAIN=<모델 이름>
 LOCAL_MODEL_LIGHT=<모델 이름>
 ```
@@ -73,7 +80,7 @@ GEMINI_API_KEY=AIza-fake-0000
 
 값이 없으면 `start.sh` 는 Google·네이버를 가짜 서비스로 채운다(`PICKLE_STUB=auto`).
 
-- 가짜 Google 의 동의 화면은 서버 컴퓨터의 `127.0.0.1:18494`(`STUB_GOOGLE_PORT`)에만 열린다. 에뮬레이터·USB 폰에서는 `adb reverse tcp:18420 tcp:18420` 과 `adb reverse tcp:18494 tcp:18494`.
+- 가짜 Google 의 동의 화면은 서버 컴퓨터의 `127.0.0.1:18494`(`STUB_GOOGLE_PORT`)에만 열린다. 에뮬레이터·USB 폰에서는 [`./scripts/adb-reverse.sh`](../README.md#도메인-없이-이-컴퓨터에서) 로 잇는다.
 - 가짜 네이버 메일은 `pickle.dev@naver.com`, 애플리케이션 비밀번호 `devimappassword` 로 연결한다(공개된 시험값).
 
 메뉴 이름은 2026-12-24 에 본 것이고, 이 절의 절차는 **처음부터 끝까지 직접 해 보지 못했다.**

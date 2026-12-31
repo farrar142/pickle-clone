@@ -60,6 +60,7 @@ import app.pickleclone.ui.resources.phonebook_delete_title
 import app.pickleclone.ui.resources.phonebook_denied
 import app.pickleclone.ui.resources.phonebook_device
 import app.pickleclone.ui.resources.phonebook_device_count
+import org.jetbrains.compose.resources.pluralStringResource
 import app.pickleclone.ui.resources.phonebook_disconnect
 import app.pickleclone.ui.resources.phonebook_disconnect_message
 import app.pickleclone.ui.resources.phonebook_disconnect_title
@@ -188,7 +189,7 @@ internal fun PhonebookPage(ui: PhonebookUi, book: Loader<Phonebook>) {
                 val name = if (device.current) stringResource(Res.string.phonebook_this_device) else device.model ?: stringResource(Res.string.phonebook_device)
                 ListRow(
                     name,
-                    detail = stringResource(Res.string.phonebook_device_count, device.count),
+                    detail = pluralStringResource(Res.plurals.phonebook_device_count, device.count.toInt(), device.count),
                     trailing = { PickleButton(stringResource(Res.string.phonebook_disconnect), { removing = device }, kind = ButtonKind.TextDanger) },
                 )
             }

@@ -47,6 +47,7 @@ import app.pickleclone.ui.resources.sharing_group
 import app.pickleclone.ui.resources.sharing_move
 import app.pickleclone.ui.resources.sharing_move_title
 import app.pickleclone.ui.resources.sharing_wider
+import org.jetbrains.compose.resources.pluralStringResource
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
@@ -158,7 +159,7 @@ private fun SharingList(ui: ContactsUi, list: Contacts, reload: () -> Unit) {
     }
     widening?.let { level ->
         PickleConfirmDialog(
-            title = stringResource(Res.string.sharing_wider, widerCount(level)),
+            title = pluralStringResource(Res.plurals.sharing_wider, widerCount(level), widerCount(level)),
             confirm = stringResource(Res.string.confirm),
             onConfirm = { move(level) },
             onDismiss = { widening = null },

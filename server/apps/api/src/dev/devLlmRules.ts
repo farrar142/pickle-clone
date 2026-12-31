@@ -301,7 +301,8 @@ function chat(r: LlmRequest, c: RuleContext): Block[] {
     const results = events(r).flatMap((e) => (e.kind === 'call' ? [e] : []));
     const last = results.at(-1);
     // 용건을 열었으면 서버의 고정 문구(「…님 피클에게 물어볼게요.」)가 답이다.
-    return last?.result.includes('알림 말풍선') || (last?.name === 'talk_to_contact' && !last.failed) ? [] : [text(scheduleAnswer(last?.name, last?.result ?? '') ?? automationAnswer(last?.name, last?.result ?? '') ?? (last?.name === 'set_speech_style' && last.result.includes('"casual"') ? '알겠어.' : '알겠어요.'))];
+    // 자동화를 만든 차례는 서버의 「자동화를 켰어요」가 답이다.
+    return last?.result.includes('알림 말풍선') || (last?.name === 'create_automation' && last.result.startsWith('{')) || (last?.name === 'talk_to_contact' && !last.failed) ? [] : [text(scheduleAnswer(last?.name, last?.result ?? '') ?? automationAnswer(last?.name, last?.result ?? '') ?? (last?.name === 'set_speech_style' && last.result.includes('"casual"') ? '알겠어.' : '알겠어요.'))];
   }
   const s = unmark(said);
   const targets = tools.has('cancel_work') ? targetsIn(system) : [];
@@ -332,7 +333,7 @@ function chat(r: LlmRequest, c: RuleContext): Block[] {
   }
   if (intent) return [text('지금은 컴퓨터를 쓰는 일을 할 수 없어요.')];
   if (FORGOT.test(s)) return [text('비밀번호를 알게 되면 다시 로그인해 달라고 해 주세요.')];
-  return [text(`「${s.replace(/\?/g, '').slice(0, 60)}」라고 하셨네요.`)];
+  return [text(smallTalk(s, system))];
 }
 
 const LEVELS: Array<[RegExp, string]> = [
@@ -445,8 +446,15 @@ const CARD_WRONG = '카드 정보가 맞지 않아요';
 const PAID_UNKNOWN = '결제가 됐는지 알 수 없어 다시 결제하지 않았어요. 주문 내역에서 확인해 주세요.';
 const paidOnce = (x: Call | undefined) => x?.name === 'ask_permission' && x.result.includes('이미 한 번 눌렀다');
 
+/** 마지막으로 페이지를 열려던 두 번이 모두 실패했다. */
+const openFailed = (t: Task): boolean => {
+  const opens = t.live.filter((x) => x.name === 'browser_open').slice(-2);
+  return opens.length === 2 && opens.every((x) => x.failed);
+};
+
 /** 막혀서 멈춘 까닭. 마지막으로 값을 넣지 못했으면 그 값의 일이고, 아니면 화면이다. */
 function blockedText(t: Task): string {
+  if (openFailed(t)) return '페이지를 열지 못해 여기서 멈췄어요.';
   if (screen(t).page?.snapshot.includes(CARD_WRONG)) return `결제에 실패했어요. 가게가 「${CARD_WRONG}」라고 했어요. 저장한 카드를 확인해 주세요.`;
   if (paidOnce(t.calls.findLast((x) => x.name === 'ask_permission'))) return PAID_UNKNOWN;
   const handed = t.calls.findLast((x) => x.name === 'request_takeover')?.result;
@@ -790,6 +798,8 @@ function task(r: LlmRequest, c: RuleContext): Block[] {
   if (asked?.failed && LIMIT_REFUSAL.test(asked.result)) return [text('답을 기다리는 허락이 많아 진행하지 않았어요. 열린 허락 카드에 먼저 답해 주세요.')];
   // 거듭 실패하면 같은 호출을 되풀이하지 않는다.
   if (t.live.length >= 3 && t.live.slice(-3).every((x) => x.failed)) return blocked(t, 'failed-three');
+  // 열기 실패 사이에 읽기가 성공하면 위에 걸리지 않고 단계 한도까지 간다.
+  if (openFailed(t)) return blocked(t, 'open-failed');
   if (taskMarkerOf(t.r) === '오래' && t.live.length > 0 && t.calls.length < LONG_CALLS) return read;
   if (taskMarkerOf(t.r) === '단계' && t.r.tools?.some((x) => x.name === 'report_progress')) return steps(t);
   const approved = approvedCart(t);
@@ -812,6 +822,17 @@ function task(r: LlmRequest, c: RuleContext): Block[] {
     default:
       return [text('알겠어요.')];
   }
+}
+
+/** 인사와 그 밖의 말. 언어는 안내의 언어 지시를 따른다. */
+function smallTalk(said: string, system: string): string {
+  const lang = system.includes('Reply in English') ? 'en' : system.includes('日本語') ? 'ja' : 'ko';
+  if (/^(안녕(하세요)?|hi|hello|hey|こんにちは)[\s!.~?！。]*$/i.test(said)) return { ko: '안녕하세요. 무엇을 도와드릴까요?', en: 'Hello. How can I help?', ja: 'こんにちは。何をお手伝いしましょうか。' }[lang];
+  const heard = said.replace(/\?/g, '').slice(0, 60);
+  if (lang === 'en') return `You said “${heard}”.`;
+  if (lang === 'ja') return `「${heard}」ですね。`;
+  const last = heard.charCodeAt(heard.length - 1) - 0xac00;
+  return `「${heard}」${last >= 0 && last < 11172 && last % 28 > 0 ? '이라고' : '라고'} 하셨네요.`;
 }
 
 /** start.sh 의 스텁이 답 앞에 붙이는 말. 언어는 안내의 언어 지시를 따른다. */
