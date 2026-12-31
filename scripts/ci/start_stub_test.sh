@@ -24,7 +24,7 @@ case "$1" in
   compose)
     [ "$2" != version ] || exit 0
     echo "profiles=${COMPOSE_PROFILES:-} shop=${STUB_SHOP_IP:-} live=${LIVE_PUBLIC_URL:-} livekit=${LIVEKIT_PUBLIC_URL:-} mcp=${STUB_MCP_SERVERS_FILE:-},${STUB_MCP_ALLOW_HOSTS:-} :: $*" >>"$FAKE_LOG"
-    case "$*" in *" api invite") echo FAKE-INVITE ;; *"select id from users "*) printf '%s\n' ${FAKE_USERS:-} ;; esac
+    case "$*" in *" api invite") echo FAKE-INVITE ;; *" up -d --wait") [ -z "${FAKE_UP_FAILS:-}" ] || exit 1 ;; *" logs "*) echo "api  | Error: ACCOUNT_DELETION_BUCKET 이 있어야 한다 redis://u:hunter2@redis" ;; *"select id from users "*) printf '%s\n' ${FAKE_USERS:-} ;; esac
     ;;
 esac
 FAKE
@@ -56,6 +56,10 @@ mail=(MAIL_PRESET=gmail MAIL_USER=a@example.com MAIL_PASSWORD=mail-secret-value)
 fresh empty
 ok
 has .env PICKLE_STUB=auto
+has .env AUTOMATIONS_ENABLED=1
+has .env ACCOUNT_DELETION_ENABLED=1
+has .env ACCOUNT_DELETION_BUCKET=pickle-deletions
+grep -q 'LEDGER=pickle-deletions minio' "$dir/log" || fail "삭제 장부 버킷을 만들지 않는다"
 has .env.stub MAIL_PRESET=mailpit
 has .env.stub MAIL_SANDBOX_ALLOW=1
 has .env.stub ANTHROPIC_BASE_URL=http://stub-llm:8092/v1
@@ -163,6 +167,9 @@ fresh deployed "${old[@]}"
 echo stale >"$dir/.env.stub"
 ok
 has .env PICKLE_STUB=off
+lacks .env '^AUTOMATIONS_ENABLED'
+lacks .env '^ACCOUNT_DELETION'
+lacks log 'LEDGER='
 [ ! -e "$dir/.env.stub" ] || fail "스텁 값 파일이 남았다"
 for k in NAVER_IMAP DEV_IMAP ANTHROPIC GOOGLE_CLIENT SMS_PROVIDER IMAGE_PROVIDER MEDIA_READER_PROVIDER; do lacks .env "^$k"; done
 for p in mail stub stub-google stub-naver stub-mcp; do no_profile "$p"; done
@@ -189,6 +196,27 @@ fresh half-mail MAIL_USER=a@example.com MAIL_PASSWORD=x
 die MAIL_PRESET
 fresh half-preset MAIL_PRESET=gmail
 die MAIL_USER
+
+# 직접 끈 값과 직접 넣은 버킷 이름은 그대로 따른다.
+fresh opted-out ACCOUNT_DELETION_ENABLED=0 AUTOMATIONS_ENABLED=0
+ok
+[ "$(grep -c '^ACCOUNT_DELETION_ENABLED=' "$dir/.env")$(grep -c '^AUTOMATIONS_ENABLED=' "$dir/.env")" = 11 ] || fail "끈 값을 다시 적었다"
+lacks log 'LEDGER='
+fresh own-bucket ACCOUNT_DELETION_BUCKET=my-ledger
+ok
+grep -q 'LEDGER=my-ledger minio' "$dir/log" || fail "직접 넣은 장부 버킷 이름을 따르지 않는다"
+# 이미 돌던 auto 서버는 켜지 않는다.
+fresh running PICKLE_STUB=auto DB_PASSWORD=kept
+ok
+lacks .env '^ACCOUNT_DELETION'
+lacks .env '^AUTOMATIONS'
+
+# 뜨지 못하면 api·worker 의 오류 줄을 비밀값 없이 보인다.
+fresh broken
+: >"$dir/log"
+FAKE_UP_FAILS=1 run && fail "뜨지 못했는데 성공했다"
+grep -q 'ACCOUNT_DELETION_BUCKET 이 있어야 한다' "$dir/out" || fail "오류 줄이 없다"
+lacks out 'hunter2'
 
 # Docker Desktop 도 같은 주소에 가게를 띄운다.
 fresh desktop

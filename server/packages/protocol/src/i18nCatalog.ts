@@ -958,7 +958,7 @@ export const CATALOG: ReadonlyArray<readonly [ko: string, en: string, ja: string
   ['괜찮아요. 받고 싶으면 채팅에서 말해 주세요.', 'No problem. Tell me in the chat if you want it.', '大丈夫です。必要になったらチャットで言ってください。'],
   ['구글을', 'Google', 'Googleを'],
   ['네이버 메일을', 'Naver Mail', 'Naverメールを'],
-  ['{0} 연결했어요. 매일 아침 {1} 모아 알려 드릴까요?', '{0} is connected. Should I send you a summary every morning {1}?', '{0}連携しました。毎朝{1}まとめてお知らせしますか？'],
+  ['{0} 연결했어요. 매일 아침 {1} 모아 알려 드릴까요?', '{0} is connected. Should I send you a {1} summary every morning?', '{0}連携しました。毎朝{1}まとめてお知らせしますか？'],
   ['아침 브리핑이 켜져 있어요', 'Morning briefing is on', '朝のブリーフィングはオンです'],
   ['아침 브리핑이 이미 있어요', 'You already have a morning briefing', '朝のブリーフィングはすでにあります'],
   ['켰어요. 다음 브리핑은 {0}월 {1}일 ({2}) {3}:{4}', 'Turned on. The next briefing is {0}/{1} ({2}) {3}:{4}', 'オンにしました。次のブリーフィングは{0}月{1}日（{2}） {3}:{4}'],

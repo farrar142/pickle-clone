@@ -62,6 +62,9 @@ case "$preset" in
   *) die "MAIL_PRESET 은 gmail·naver·resend·sendgrid·ses·custom 가운데 하나다." ;;
 esac
 
+# 이번에 처음 만드는 서버인지. 이미 돌고 있는 서버의 기능은 켜거나 끄지 않는다.
+new_server=
+[ -n "$(get .env DB_PASSWORD)" ] || new_server=1
 put .env APP_IMAGE pickle-local
 put .env DB_USER pickle
 put .env DB_PASSWORD "$(random 24)"
@@ -79,6 +82,12 @@ put .env COMPUTER_ENABLED 1
 [ -n "$(get .env FCM_SERVICE_ACCOUNT_JSON)" ] || put .env PUSH_OVER_SOCKET 1
 put .env CONNECTIONS_ENABLED 1
 put .env VAULT_GATE_URL http://vault-gate:8090
+# 값 없이 처음 띄운 서버는 자동화와 계정 삭제도 켠다. .env 에 0 을 적었으면 그대로 둔다. 계정 삭제는 작업 컴퓨터가 있어야 한다.
+if [ -n "$auto" ] && [ -n "$new_server" ]; then
+  put .env AUTOMATIONS_ENABLED 1
+  [ "$(get .env COMPUTER_ENABLED)" = 0 ] || put .env ACCOUNT_DELETION_ENABLED 1
+fi
+[ "$(get .env ACCOUNT_DELETION_ENABLED)" != 1 ] || put .env ACCOUNT_DELETION_BUCKET pickle-deletions
 
 # 비밀 보관(docs/operations.md 「비밀 보관」). KMS 열쇠는 한 번 만들면 바꾸지 않는다.
 put .env.minio MINIO_KMS_SECRET_KEY "pickle:$(openssl rand -base64 32)"
@@ -299,13 +308,40 @@ local_media
 echo "== 띄운다"
 # 순서는 deploy/deploy.sh 와 같다.
 compose up -d --wait db redis minio
+# 계정 삭제의 장부 버킷(docs/operations.md 「계정 삭제」). 잠금과 보존이 이미 있으면 손대지 않는다.
+if [ "$(get .env ACCOUNT_DELETION_ENABLED)" = 1 ]; then
+  bucket="$(get .env ACCOUNT_DELETION_BUCKET)"
+  compose exec -T -e "LEDGER=$bucket" minio sh -ec '
+    export MC_CONFIG_DIR=/tmp/mc
+    tries=0
+    until printf "%s\n%s\n" "$MINIO_ROOT_USER" "$MINIO_ROOT_PASSWORD" | mc alias set store http://127.0.0.1:9000 >/dev/null 2>&1 && mc ls store >/dev/null 2>&1; do
+      tries=$((tries + 1))
+      [ "$tries" -lt 60 ] || { echo "MinIO 에 붙지 못했다" >&2; exit 1; }
+      sleep 1
+    done
+    if ! mc retention info --default "store/$LEDGER" 2>/dev/null | grep -q COMPLIANCE; then
+      mc mb --with-lock --ignore-existing "store/$LEDGER" >/dev/null
+      mc retention set --default COMPLIANCE 90d "store/$LEDGER" >/dev/null
+      mc ilm rule add --expire-days 91 --noncurrent-expire-days 1 "store/$LEDGER" >/dev/null
+    fi
+  ' </dev/null
+  # start.sh 가 이름을 정한 서버는 DB 로그에 지운 사람의 값이 남지 않게 하는 설정도 한다.
+  [ "$bucket" != pickle-deletions ] || compose exec -T db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -qc "ALTER SYSTEM SET log_error_verbosity = terse" -c "ALTER SYSTEM SET log_min_error_statement = panic" -c "SELECT pg_reload_conf()" >/dev/null' </dev/null
+fi
 compose --profile setup run --rm -T vault-setup <deploy/vault-node/setup.sh
 compose run --rm -T api migrate </dev/null
 # 송신 차단이 걸리지 않으면 작업 컴퓨터를 만드는 서비스를 띄우지 않는다.
 compose up -d --wait egress-guard
 
 owner="$(users "order by created_at limit 1")"
-compose up -d --wait
+# 뜨지 못하면 api·worker 가 남긴 오류 줄을 보인다. 주소의 비밀번호와 긴 열쇠는 가린다.
+if ! compose up -d --wait; then
+  echo >&2
+  echo "서버가 뜨지 못했다. api·worker 가 남긴 오류:" >&2
+  compose logs --no-color --tail 200 api worker </dev/null 2>&1 | grep -E 'Error: ' |
+    sed -E -e 's#(://)[^/@ ]*@#\1***@#g' -e 's#[A-Za-z0-9+/_=-]{32,}#***#g' | sort -u | head -10 >&2 || true
+  die "값을 .env 에 넣거나 고친 뒤 ./start.sh 를 다시 실행한다. 전체 로그는 ./start.sh compose logs api worker"
+fi
 
 # 전에 스텁이던 기능이 실제가 되면 그 가짜 서비스를 내린다.
 if [ -n "$auto" ]; then
@@ -349,6 +385,16 @@ case "$line" in
   *) row 전화 "연습 전화" "PHONE_LINE=sip 과 PHONE_SIP_* (docs/operations.md 「실제 전화」)" ;;
 esac
 [ -z "$calls" ] || [ "$(get .env VOICE_API_URL)" = http://voice-cpu:11437 ] || row 음성 "직접 지정" VOICE_API_URL
+
+# 첨부는 파일이 놓이는 디스크(Docker Desktop 이면 그 VM)의 여유가 하한보다 적으면 받지 않는다.
+floor="$(get .env ATTACHMENT_DISK_FLOOR_BYTES)"
+floor="${floor:-10737418240}"
+free_kb="$(compose exec -T api df -Pk /minio-data </dev/null 2>/dev/null | awk 'NR==2{print $4}' || true)"
+if [[ "$free_kb" =~ ^[0-9]+$ ]] && [ "$((free_kb * 1024))" -lt "$floor" ]; then
+  echo
+  echo "  첨부를 받지 못한다. 디스크 여유 $((free_kb / 1024 / 1024))GB, 필요 $((floor / 1073741824))GB 이상."
+  echo "  Docker Desktop 은 Settings → Resources 의 디스크 한도를 늘린다. 하한은 .env 의 ATTACHMENT_DISK_FLOOR_BYTES(바이트)로 바꾼다."
+fi
 
 echo
 if [ -n "$domain" ]; then echo "  서버 주소   https://api.$domain"; else echo "  서버 주소   http://localhost:$api_port"; fi
