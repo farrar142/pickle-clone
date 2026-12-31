@@ -95,7 +95,7 @@ async function voidOpen(tx: DbExecutor, errandId: string, status: 'void' | 'expi
 
 async function close(w: PeerWork, e: Errand, reason: ClosedReason): Promise<void> {
   await voidOpen(w.tx, e.id, reason === 'expired' ? 'expired' : 'void');
-  await update(w.tx, e.id, { state: 'closed', closedReason: reason, waitUntil: null, retryAt: null });
+  await update(w.tx, e.id, { state: 'closed', closedReason: reason, closedAt: w.now, waitUntil: null, retryAt: null });
   w.changed({ errandId: e.id, userIds: audience(e), kind: 'closed' });
 }
 
