@@ -319,6 +319,17 @@ async function confirming(owner: Owner, card: { itemId: string; recordId: string
 }
 
 describe('카드·비밀 정보 항목', () => {
+  it('개인 정보는 사이트 없이 저장하고 지운다', async () => {
+    const owner = await userWithKey();
+    const { record, bind } = secretBody(owner, []);
+    const body = { kind: 'info', record, bind, label: '집 주소' };
+    expect((await call(owner.s, 'POST', '/v1/vault/items', { ...body, sites: ['shop.example'] })).json().error.code).toBe('invalid_request');
+    const { id } = (await call(owner.s, 'POST', '/v1/vault/items', body)).json() as { id: string };
+    expect((await call(owner.s, 'GET', '/v1/vault')).json().items).toMatchObject([{ id, kind: 'info', label: '집 주소', sites: [] }]);
+    expect((await call(owner.s, 'DELETE', `/v1/vault/items/${id}`)).statusCode).toBe(200);
+    expect((await call(owner.s, 'GET', '/v1/vault')).json().items).toEqual([]);
+  });
+
   it('다른 사이트에 넣는 확인은 로그인의 서명으로만 남는다. 카드 확인의 서명은 받지 않는다', async () => {
     const owner = await userWithKey();
     // 항목의 종류는 서명에 영향이 없다: 확인은 기록 id 와 호스트에 묶인다.

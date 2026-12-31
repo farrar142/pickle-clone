@@ -7,7 +7,7 @@ import {
   ASK_PERMISSION,
   PHONE_CALL,
   CREATE_AUTOMATION,
-  LOOK_UP, SHOW_SCHEDULED,
+  LOOK_UP, MAIL_FILE, SHOW_SCHEDULED,
   FIND_PHONEBOOK, SHOW_PHONE_NUMBER,
   type AgentCall,
   buildSystemPrompt,
@@ -576,6 +576,8 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
           // 메일 자동화를 만드는 말은 지금 있는 것을 찾아 달라는 말이 아니면 찾지 않는다.
           watching ||= step.calls.some(createsMailWatch);
           const unasked = watching && !asksLookNow(quotable) ? step.calls.filter((c) => c.name === LOOK_UP) : [];
+          // 메일·첨부를 읽은 차례다(명세 21 §7): 함께 부른 도구도 카드 없이 하지 않는다.
+          if (step.calls.some((c) => (c.name === LOOK_UP && !unasked.includes(c)) || c.name === MAIL_FILE)) latest.read = true;
           const made = await feature.run(step.calls.filter((c) => feature.has(c.name) && c.name !== SHOW_SCHEDULED && !toTask.includes(c) && !calls.includes(c) && !unasked.includes(c)));
           // 만들고 고친 답이 나갔거나 지켜보기의 답이 나갈 차례다: 묻지 않은 목록은 내지 않는다.
           const answersWatch = ahead || leftOutWatch(step.calls, quotable);

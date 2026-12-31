@@ -47,13 +47,13 @@ export type OpenFailure = 'gone' | 'key' | 'signature' | VaultError['code'];
  */
 export async function openAnywhere(
   deps: { db: Db; vault: SecretVault; now: Date },
-  o: { userId: string; itemId: string; origin: string; context: string },
+  o: { userId: string; itemId: string; origin: string; context: string; kind?: 'info' },
 ): Promise<{ value: string; used: () => Promise<void> } | { failed: OpenFailure }> {
   const { db, vault } = deps;
   const [keys] = await db.select().from(vaultKeys).where(eq(vaultKeys.userId, o.userId)).limit(1);
   let source: ReleaseSource;
   let used = async () => {};
-  const [held] = await db
+  const [held] = o.kind ? [] : await db
     .select()
     .from(vaultOneTime)
     .where(and(eq(vaultOneTime.id, o.itemId), eq(vaultOneTime.userId, o.userId), isNull(vaultOneTime.taskId), isNull(vaultOneTime.site), gt(vaultOneTime.expiresAt, deps.now)))
@@ -64,7 +64,7 @@ export async function openAnywhere(
     used = () => discardOneTime(db, vault, { ids: [held.id] });
   } else {
     // 식별자 꼴이 아니면 비밀 정보 표를 묻지 않는다.
-    const [item] = /^[0-9a-f-]{36}$/i.test(o.itemId) ? await db.select().from(vaultItems).where(and(eq(vaultItems.id, o.itemId), eq(vaultItems.userId, o.userId), eq(vaultItems.kind, 'secret'))).limit(1) : [];
+    const [item] = /^[0-9a-f-]{36}$/i.test(o.itemId) ? await db.select().from(vaultItems).where(and(eq(vaultItems.id, o.itemId), eq(vaultItems.userId, o.userId), eq(vaultItems.kind, o.kind ?? 'secret'))).limit(1) : [];
     if (!item || item.sites?.length) return { failed: 'gone' };
     if (!keys || item.keyId !== keys.keyId) return { failed: 'key' };
     const record = item.record as VaultRecord;
