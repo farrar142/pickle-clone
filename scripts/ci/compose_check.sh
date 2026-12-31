@@ -395,10 +395,11 @@ if (host.join() !== "coturn,egress-guard") fail("호스트 망은 coturn 과 egr
 if (Object.keys(all.proxy.networks).sort().join() !== "default,live-edge") fail("프록시는 default 와 live-edge 에만 붙는다");
 ' "$(started)" "$(started --profile https --profile egress --profile stub)"
 # 7) 가짜 가게 겹침(docker-compose.stub.yml)은 start.sh 만 쓴다. 가게는 받은 주소에서만 듣고, 송신 차단의 예외는 그 주소의 TCP 8091 하나다.
-stubbed="$(STUB_SHOP_IP=192.0.2.1 STUB_SHOP_DASH=192-0-2-1 started -f docker-compose.stub.yml --profile https --profile egress --profile stub)"
+stubbed="$(STUB_MCP_SERVERS_FILE=/app/server/apps/api/dev-mcp/servers.json STUB_MCP_ALLOW_HOSTS=dev-mcp STUB_SHOP_IP=192.0.2.1 STUB_SHOP_DASH=192-0-2-1 started -f docker-compose.stub.yml --profile https --profile egress --profile stub)"
 node -e '
 const fail = (m) => { console.error("✗ " + m); process.exit(1); };
 const s = JSON.parse(process.argv[1]).services;
+for (const n of ["api", "worker"]) if (s[n].environment.MCP_SERVERS_FILE !== "/app/server/apps/api/dev-mcp/servers.json") fail(n + " 가 가짜 MCP 서버 목록을 읽지 않는다");
 const shop = s.devshop;
 if (shop?.network_mode !== "host" || shop.environment.DEV_SHOP_HOST !== "192.0.2.1" || (shop.ports ?? []).length) fail("가짜 가게는 받은 주소에서만 듣고 포트를 게시하지 않는다");
 if (s["egress-guard"].environment.FETCHER_SUBNET_POOL !== "10.241.0.0/22") fail("송신 차단이 fetcher 대역을 받지 않는다");

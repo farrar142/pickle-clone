@@ -186,8 +186,8 @@ if [ -n "$auto" ]; then
   if [ -z "$mcp" ]; then
     mcp=stub
     profiles="$profiles,stub-mcp"
-    stub STUB_MCP_SERVERS_FILE /app/server/apps/api/dev-mcp/servers.json
-    stub STUB_MCP_ALLOW_HOSTS dev-mcp
+    # 겹침 파일의 environment 가 읽는 값이라 .env.stub(컨테이너 env)이 아니라 compose 의 환경에 둔다.
+    export STUB_MCP_SERVERS_FILE=/app/server/apps/api/dev-mcp/servers.json STUB_MCP_ALLOW_HOSTS=dev-mcp
   fi
   # 읽는 것이 모두 가짜 데이터면 어느 모델이 읽어도 된다.
   [ "$google$naver" != stubstub ] || [ -n "$(get .env PERSONAL_DATA_PROVIDERS)" ] || stub PERSONAL_DATA_PROVIDERS bridge,local,anthropic

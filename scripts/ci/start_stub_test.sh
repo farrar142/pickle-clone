@@ -17,7 +17,7 @@ case "$1" in
   build) ;;
   compose)
     [ "$2" != version ] || exit 0
-    echo "profiles=${COMPOSE_PROFILES:-} shop=${STUB_SHOP_IP:-} live=${LIVE_PUBLIC_URL:-} livekit=${LIVEKIT_PUBLIC_URL:-} :: $*" >>"$FAKE_LOG"
+    echo "profiles=${COMPOSE_PROFILES:-} shop=${STUB_SHOP_IP:-} live=${LIVE_PUBLIC_URL:-} livekit=${LIVEKIT_PUBLIC_URL:-} mcp=${STUB_MCP_SERVERS_FILE:-},${STUB_MCP_ALLOW_HOSTS:-} :: $*" >>"$FAKE_LOG"
     case "$*" in *" api invite") echo FAKE-INVITE ;; esac
     ;;
 esac
@@ -62,12 +62,11 @@ has .env.stub DEV_IMAP_ALLOW=1
 has .env.stub SMS_PROVIDER=stub
 has .env.stub IMAGE_PROVIDER=stub
 has .env.stub MEDIA_READER_PROVIDER=stub
-has .env.stub STUB_MCP_SERVERS_FILE=/app/server/apps/api/dev-mcp/servers.json
-has .env.stub STUB_MCP_ALLOW_HOSTS=dev-mcp
+grep -q ' mcp=/app/server/apps/api/dev-mcp/servers.json,dev-mcp ::' "$dir/log" || fail "가짜 MCP 서버 목록이 compose 에 가지 않았다"
 has .env.stub PUBLIC_BASE_URL=http://localhost:18420
 for p in mail stub stub-google stub-naver stub-mcp egress; do profile "$p"; done
 no_profile https
-grep -q 'shop=198.51.100.17 live=http://localhost:18421 livekit=ws://localhost:7880 ::' "$dir/log" || fail "localhost 주소나 가짜 가게 주소가 compose 에 가지 않았다"
+grep -q 'shop=198.51.100.17 live=http://localhost:18421 livekit=ws://localhost:7880 ' "$dir/log" || fail "localhost 주소나 가짜 가게 주소가 compose 에 가지 않았다"
 # 스텁 값과 localhost 주소는 .env 에 남기지 않는다(값을 넣으면 바로 실제가 되게).
 for k in MAIL_PRESET ANTHROPIC GOOGLE_CLIENT NAVER_IMAP SMS_PROVIDER IMAGE_PROVIDER MEDIA_READER_PROVIDER PUBLIC_BASE_URL LIVE_PUBLIC_URL LIVEKIT_PUBLIC_URL LIVE_TURN_URLS; do lacks .env "^$k"; done
 row 주소 localhost
@@ -103,7 +102,7 @@ lacks out real-model-secret
 case_name=add-rest
 printf '%s\n' "${mail[@]}" PICKLE_DOMAIN=pickle.test GOOGLE_CLIENT_ID=real-google GOOGLE_CLIENT_SECRET=google-secret-value NAVER_IMAP_HOST=imap.naver.com MCP_SERVERS_FILE=/srv/mcp.json IMAGE_PROVIDER=none >>"$dir/.env"
 ok
-for k in MAIL_ GOOGLE_ NAVER_ DEV_IMAP STUB_STUB_MCP IMAGE_ PUBLIC_BASE_URL; do lacks .env.stub "^$k"; done
+for k in MAIL_ GOOGLE_ NAVER_ DEV_IMAP IMAGE_ PUBLIC_BASE_URL; do lacks .env.stub "^$k"; done
 has .env PUBLIC_BASE_URL=https://api.pickle.test
 has .env LIVE_PUBLIC_URL=https://live.pickle.test
 profile https
