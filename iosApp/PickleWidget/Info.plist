@@ -25,7 +25,9 @@
 	<key>CFBundleVersion</key>
 	<string>$(CURRENT_PROJECT_VERSION)</string>
 	<key>PickleAppGroup</key>
-	<string>group.$(PICKLE_BUNDLE_ID)$(PICKLE_BUNDLE_SUFFIX)</string>
+	<string>$(PICKLE_APP_GROUP)</string>
+	<key>PickleKeychainGroup</key>
+	<string>$(PICKLE_KEYCHAIN_GROUP)</string>
 	<key>NSExtension</key>
 	<dict>
 		<key>NSExtensionPointIdentifier</key>
