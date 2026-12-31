@@ -165,6 +165,15 @@ class PushNotifyTest {
     }
 
     @Test
+    fun 친구_알림은_누르면_연락처로_간다() {
+        val title = "민수 님이 친구가 되고 싶어 해요"
+        assertTrue(PushNotifier(context, isForeground = { false }).handle(mapOf("type" to "friend_request", "title" to title)))
+        val shown = nm.allNotifications.single()
+        assertEquals(PushNotifier.FRIEND_CHANNEL_ID, shown.channelId)
+        assertEquals(PushNotifier.ACTION_OPEN_CONTACTS, shadowOf(shown.contentIntent).savedIntent.action)
+    }
+
+    @Test
     fun 권한이_없거나_모르는_메시지는_조용히_건너뛴다() {
         assertEquals(false, PushNotifier(context).handle(mapOf("type" to "other")))
         assertEquals(false, PushNotifier(context).handle(DONE - "cardId"))

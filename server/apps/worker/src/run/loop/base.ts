@@ -45,7 +45,7 @@ export async function withStall<T>(ms: number, at: string | (() => string), fn: 
 }
 
 export const errorCodeOf = (e: unknown): string =>
-  e instanceof StalledError || e instanceof PageStalledError ? 'stalled' : e instanceof ModelTimeoutError ? 'model_timeout' : e instanceof LlmNotConfiguredError ? 'model_unavailable' : e instanceof StorageError ? 'storage_failed' : e instanceof StepLimitError ? 'step_limit' : e instanceof TimeLimitError ? 'time_limit' : e instanceof FileNotSavedError ? 'file_not_saved' : e instanceof NoResultError ? 'no_result' : e instanceof TakeoverLostError ? TAKEOVER_LOST_ERROR : e instanceof PcOfflineError ? 'pc_offline' : e instanceof EngineUnsupportedError ? 'engine_unsupported' : e instanceof EngineMismatchError ? 'engine_mismatch' : 'error';
+  e instanceof StalledError || e instanceof PageStalledError ? 'stalled' : e instanceof ModelTimeoutError ? 'model_timeout' : e instanceof LlmNotConfiguredError ? 'model_unavailable' : e instanceof StorageError ? 'storage_failed' : e instanceof StepLimitError ? 'step_limit' : e instanceof TimeLimitError ? 'time_limit' : e instanceof UsageOverError ? 'usage_over' : e instanceof FileNotSavedError ? 'file_not_saved' : e instanceof NoResultError ? 'no_result' : e instanceof TakeoverLostError ? TAKEOVER_LOST_ERROR : e instanceof PcOfflineError ? 'pc_offline' : e instanceof EngineUnsupportedError ? 'engine_unsupported' : e instanceof EngineMismatchError ? 'engine_mismatch' : 'error';
 
 /** 작업에 적힌 엔진을 이 worker 가 돌리지 못한다. */
 export class EngineUnsupportedError extends Error {}
@@ -56,6 +56,8 @@ export class ReadDeferred extends Error {}
 export class StepLimitError extends Error {}
 /** 예약한 작업이 대기를 뺀 시간 한도를 넘겼다. */
 export class TimeLimitError extends Error {}
+/** 하루 사용량이 150% 에 닿았다(명세 21 §3). */
+export class UsageOverError extends Error {}
 /** 직접 조작을 기다리던 화면을 잃었고 이어 갈 수 없다(SIGTERM·컨테이너 죽음). */
 export class TakeoverLostError extends Error {}
 /** 꺼진 PC 를 하루 동안 기다렸다. */

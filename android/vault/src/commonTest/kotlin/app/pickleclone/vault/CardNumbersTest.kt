@@ -24,4 +24,12 @@ class CardNumbersTest {
         assertTrue(cardExpired("11/2030", today))
         assertEquals(CardProblem.EXPIRED, cardProblems(CardInput("4111111111111111", "11/30", "000", "FAKE"), today)[CardField.EXPIRY])
     }
+
+    @Test
+    fun 우편번호는_비워도_되고_글자_숫자_공백_붙임표만_받는다() {
+        val today = YearMonth(2030, 1)
+        fun zip(value: String) = cardProblems(CardInput("4111111111111111", "12/30", "000", "FAKE", value), today)[CardField.ZIP]
+        for (ok in listOf("", " ", "06236", "100-0001", "SW1A 1AA")) assertEquals(null, zip(ok))
+        for (bad in listOf("〒100", "1".repeat(17), "-123")) assertEquals(CardProblem.WRONG, zip(bad))
+    }
 }

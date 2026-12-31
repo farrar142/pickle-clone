@@ -442,7 +442,7 @@ class Vault(
 
     fun isExpired(expiry: String): Boolean = cardExpired(expiry, thisMonth())
 
-    /** 「결제 수단」 카드([requestId])와 「카드 추가」. 번호·CVC 만 암호문에 넣고 끝 네 자리·유효기간·명의자는 서버가 평문으로 갖는다. */
+    /** 「결제 수단」 카드([requestId])와 「카드 추가」. 번호·CVC 만 암호문에 넣고 끝 네 자리·유효기간·명의자·우편번호는 서버가 평문으로 갖는다. */
     suspend fun saveCard(requestId: String?, card: CardInput): VaultError? {
         val number = card.number.filterNot { it == ' ' || it == '-' }
         val expiry = cardExpiry(card.expiry)
@@ -456,7 +456,7 @@ class Vault(
             } finally {
                 plaintext.fill(0)
             }
-            save(requestId, SaveItemRequest(kind = "card", record = record, card = CardPublic(number.takeLast(4), expiry, holder)))
+            save(requestId, SaveItemRequest(kind = "card", record = record, card = CardPublic(number.takeLast(4), expiry, holder, card.zip.trim().ifEmpty { null })))
         }
     }
 
@@ -473,7 +473,7 @@ class Vault(
             }.getOrDefault(false)
         }
 
-    /** 비밀 정보 카드의 「저장」([requestId])과 「비밀 정보 추가」. */
+    /** 비밀 정보 카드의 「저장」([requestId])과 「비밀 정보 추가」. [sites] 가 비면 「특정 사이트에서만 사용」을 끈 것이다. */
     suspend fun saveSecret(requestId: String?, label: String, value: String, sites: List<String>, allowPlain: Boolean): VaultError? {
         val name = label.trim()
         if (name.isEmpty() || name.length > 80 || !VaultValues.isStoredValue(value) || !validSites(sites)) return VaultError.Invalid
@@ -515,11 +515,11 @@ class Vault(
 
     /**
      * 인증번호의 「확인」과 「맡기기」(명세 §5): 접근을 늘린 뒤 노드 메모리에 맡기고(`deposit`) id 만 api 에 답한다.
-     * 접근이 꺼져 있으면 아무것도 맡기지 않고 [VaultError.AccessOff].
+     * 접근이 꺼져 있으면 아무것도 맡기지 않고 [VaultError.AccessOff]. [site] 가 `null` 이면 사이트를 정하지 않는다.
      */
-    suspend fun handOver(requestId: String, site: String, value: String): VaultError? {
-        val stored = storedSite(site)
-        if (!VaultValues.isOneTimeValue(value) || !VaultValues.isHost(stored)) return VaultError.Invalid
+    suspend fun handOver(requestId: String, site: String?, value: String): VaultError? {
+        val stored = site?.let(::storedSite)
+        if (!VaultValues.isOneTimeValue(value) || stored != null && !VaultValues.isHost(stored)) return VaultError.Invalid
         return withReadyKeys { keys, userId, overview ->
             val id = B64u.encode(randomBytes(16))
             val deposited = commands.withLock {
@@ -537,7 +537,7 @@ class Vault(
                         is VaultResult.Ok -> if (!r.value.ok) return@withLock VaultError.AccessOff
                     }
                 }
-                val deposit = Command.Deposit(id, randomName("ONCE_"), Sites.Places(listOf(stored)), value)
+                val deposit = Command.Deposit(id, randomName("ONCE_"), stored?.let { Sites.Places(listOf(it)) } ?: Sites.Everywhere, value)
                 when (val r = send(keys, userId, node, deposit)) {
                     is VaultResult.Failed -> r.error
                     is VaultResult.Ok -> if (r.value.ok) null else VaultError.Failed
@@ -552,6 +552,15 @@ class Vault(
         if (chain.isEmpty() || !chain.all(VaultValues::isHost)) return VaultError.Failed
         return withReadyKeys { keys, userId, _ ->
             val bind = Bind.cardSite(keys, userId, recordId, chain)
+            answer { api.completeCardSite(it, requestId, bind) }
+        }
+    }
+
+    /** 사이트를 정하지 않은 비밀 값을 처음 넣는 곳의 「이곳에 넣기」(21 §9). */
+    suspend fun confirmItemSite(requestId: String, recordId: String, chain: List<String>): VaultError? {
+        if (chain.isEmpty() || !chain.all(VaultValues::isHost)) return VaultError.Failed
+        return withReadyKeys { keys, userId, _ ->
+            val bind = Bind.itemSite(keys, userId, recordId, chain)
             answer { api.completeCardSite(it, requestId, bind) }
         }
     }
@@ -571,10 +580,10 @@ class Vault(
     }
 
     private fun validSites(sites: List<String>) =
-        sites.size in 1..8 && sites.distinct().size == sites.size && sites.all { VaultValues.isHost(it) }
+        sites.size <= 8 && sites.distinct().size == sites.size && sites.all { VaultValues.isHost(it) }
 
     private fun secretItem(keys: AccountKeys, userId: String, label: String, name: String, value: String, sites: List<String>, allowPlain: Boolean): SaveItemRequest {
-        val plaintext = VaultValues.secretPlaintext(value, name, Sites.Places(sites))
+        val plaintext = VaultValues.secretPlaintext(value, name, if (sites.isEmpty()) Sites.Everywhere else Sites.Places(sites))
         val record = try {
             Records.seal(keys, userId, RecordKind.VAULT_SECRET, plaintext)
         } finally {

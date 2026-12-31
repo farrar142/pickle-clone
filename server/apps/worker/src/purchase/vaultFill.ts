@@ -1,11 +1,11 @@
 /** `vault_fill`(셋째 조각 명세 §5·§7): 항목의 키·서명·사이트·칸, 카드는 넣는 곳의 확인까지 본 뒤에만 `release` 하고 칸에 넣는다. */
-import { and, eq, gt, inArray, notInArray, sql } from 'drizzle-orm';
+import { and, eq, gt, inArray, isNull, lte, notInArray, or, sql } from 'drizzle-orm';
 import type { VaultFillInput } from '@pickle/agent';
 import { BrowserToolError, type ToolOutcome, type VaultComputer } from '@pickle/computer';
 import { permissionRequests, tasks, vaultCardSites, vaultItems, vaultKeys, vaultOneTime, type Db } from '@pickle/db';
-import { cardSiteBindBytes, itemBindBytes, VaultError, verifyVaultSignature, type ReleaseField, type ReleaseSource, type SecretVault, type VaultRecord } from '@pickle/vault';
+import { cardSiteBindBytes, itemBindBytes, itemSiteBindBytes, sameServiceSites, VaultError, verifyVaultSignature, type ReleaseField, type ReleaseSource, type SecretVault, type VaultRecord } from '@pickle/vault';
 import { covered, purchaseApproval } from '@pickle/core/purchase/purchase.js';
-import { accessState, CARD_REJECTED_TEXT, type InputRequest } from '@pickle/core/purchase/vaultInput.js';
+import { accessState, CARD_REJECTED_TEXT, SITE_REJECTED_TEXT, type InputRequest } from '@pickle/core/purchase/vaultInput.js';
 
 /** 「2초 뒤 한 번 더」. 시험에서 당긴다. */
 export const VAULT_RETRY_MS = 2_000;
@@ -71,11 +71,13 @@ export type VaultFillOutcome = ToolOutcome | { confirm: InputRequest };
 interface Target {
   source: ReleaseSource;
   field: ReleaseField;
-  /** 카드는 `null`. */
+  /** 카드와 사이트를 정하지 않은 값은 `null`. */
   sites: string[] | null;
   allowPlain: boolean;
   noun: string;
   card?: { itemId: string; recordId: string; last4: string };
+  /** 사이트를 정하지 않은 값: 넣는 곳마다 처음 한 번 확인을 받는다. 맡긴 값의 `recordId` 는 그 id 다. */
+  anywhere?: { itemId: string; recordId: string; label: string; confirmed: Array<{ chain: string[]; bind: string }> | null };
   oneTime?: { id: string; keyId: string; code: boolean };
 }
 
@@ -85,7 +87,7 @@ async function targetOf(d: VaultFillDeps, input: VaultFillInput, signPk: string 
   const release: ReleaseField = field === 'password' ? 'value' : field;
   const [item] = UUID.test(input.item) ? await d.db.select().from(vaultItems).where(and(eq(vaultItems.id, input.item), eq(vaultItems.userId, d.userId))).limit(1) : [];
   if (!item) {
-    const [held] = await d.db.select().from(vaultOneTime).where(and(eq(vaultOneTime.id, input.item), eq(vaultOneTime.userId, d.userId), eq(vaultOneTime.taskId, d.taskId), gt(vaultOneTime.expiresAt, new Date()))).limit(1);
+    const [held] = await d.db.select().from(vaultOneTime).where(and(eq(vaultOneTime.id, input.item), eq(vaultOneTime.userId, d.userId), or(isNull(vaultOneTime.taskId), eq(vaultOneTime.taskId, d.taskId)), gt(vaultOneTime.expiresAt, new Date()))).limit(1);
     if (!held) return NOT_LISTED_TEXT;
     if (field !== 'value') return WRONG_FIELD_TEXT;
     if (held.keyId !== keyId) return OLD_KEY_TEXT;
@@ -95,7 +97,8 @@ async function targetOf(d: VaultFillDeps, input: VaultFillInput, signPk: string 
       .from(permissionRequests)
       .where(and(eq(permissionRequests.taskId, d.taskId), sql`${permissionRequests.vault}->>'form' = 'code'`, sql`${permissionRequests.vault}->>'itemId' = ${held.id}`))
       .limit(1);
-    return { source: { oneTime: { keyId: held.keyId, id: held.id } }, field: 'value', sites: [held.site], allowPlain: !!code, noun: code ? NOUN.code : NOUN.value, oneTime: { id: held.id, keyId: held.keyId, code: !!code } };
+    const anywhere = held.site === null ? { itemId: held.id, recordId: held.id, label: held.label, confirmed: held.confirmed } : undefined;
+    return { source: { oneTime: { keyId: held.keyId, id: held.id } }, field: 'value', sites: held.site === null ? null : [held.site], allowPlain: !!code, noun: code ? NOUN.code : NOUN.value, oneTime: { id: held.id, keyId: held.keyId, code: !!code }, ...(anywhere ? { anywhere } : {}) };
   }
   const fits = item.kind === 'login' ? field === 'password' || (field === 'totp' && item.totpRecord !== null) : item.kind === 'card' ? field === 'card_number' || field === 'card_cvc' : field === 'value';
   if (!fits) return WRONG_FIELD_TEXT;
@@ -106,10 +109,25 @@ async function targetOf(d: VaultFillDeps, input: VaultFillInput, signPk: string 
   const sites = item.kind === 'login' ? (item.site ? [item.site] : []) : (item.sites ?? []);
   const bound = itemBindBytes({ userId: d.userId, recordIds: [record.id, ...(totp ? [totp.id] : [])], sites, allowPlain: item.allowPlain });
   if (!item.bind || !verifyVaultSignature(signPk, bound, item.bind)) return BAD_SIGNATURE_TEXT;
-  return { source: { record: field === 'totp' ? totp! : record }, field: release, sites, allowPlain: item.allowPlain, noun: NOUN[field] };
+  const anywhere = item.kind === 'secret' && sites.length === 0 ? { itemId: item.id, recordId: record.id, label: item.label ?? '비밀 정보', confirmed: null } : undefined;
+  return { source: { record: field === 'totp' ? totp! : record }, field: release, sites: anywhere ? null : item.kind === 'login' && item.site ? [item.site, ...sameServiceSites(item.site)] : sites, allowPlain: item.allowPlain, noun: NOUN[field], ...(anywhere ? { anywhere } : {}) };
 }
 
 const sameChain = (a: unknown, b: string[]): boolean => JSON.stringify(a) === JSON.stringify(b);
+
+type ConfirmForm = 'card_site' | 'item_site';
+
+/** 이 작업에서 거절한 곳은 어느 항목으로도 다시 묻지 않는다. */
+async function refusedPlace(d: VaultFillDeps, form: ConfirmForm, chain: string[]): Promise<boolean> {
+  const asked = await d.db.select({ vault: permissionRequests.vault }).from(permissionRequests).where(and(eq(permissionRequests.taskId, d.taskId), eq(permissionRequests.kind, 'vault')));
+  return asked.some((r) => { const v = r.vault as { form: string; result: string | null; chain?: string[] }; return v.form === form && v.result === 'dismissed' && sameChain(v.chain, chain); });
+}
+
+/** 사용자가 이 항목을 이곳에 넣기로 서명한 적이 있는가. */
+async function confirmedPlace(d: VaultFillDeps, signPk: string, itemId: string, recordId: string, chain: string[], bytes: typeof cardSiteBindBytes): Promise<boolean> {
+  const places = await d.db.select().from(vaultCardSites).where(eq(vaultCardSites.itemId, itemId));
+  return places.some((p) => sameChain(p.chain, chain) && verifyVaultSignature(signPk, bytes({ userId: d.userId, recordId, chain }), p.bind));
+}
 
 export async function vaultFill(d: VaultFillDeps, input: VaultFillInput): Promise<VaultFillOutcome> {
   const failed = (noun: string, text: string): ToolOutcome => ({ ok: false, label: `${noun} 넣지 못했어요`, text });
@@ -123,11 +141,8 @@ export async function vaultFill(d: VaultFillDeps, input: VaultFillInput): Promis
       if (target.card) {
         const { itemId, recordId, last4 } = target.card;
         const chain = held.cardChain!;
-        // 이 작업에서 거절한 곳은 어느 카드로도 다시 묻지 않는다.
-        const asked = await d.db.select({ vault: permissionRequests.vault }).from(permissionRequests).where(and(eq(permissionRequests.taskId, d.taskId), eq(permissionRequests.kind, 'vault')));
-        if (asked.some((r) => { const v = r.vault as { form: string; result: string | null; chain?: string[] }; return v.form === 'card_site' && v.result === 'dismissed' && sameChain(v.chain, chain); })) return failed(target.noun, CARD_REJECTED_TEXT);
-        const places = await d.db.select().from(vaultCardSites).where(eq(vaultCardSites.itemId, itemId));
-        const confirmed = places.some((p) => sameChain(p.chain, chain) && verifyVaultSignature(keys!.signPk, cardSiteBindBytes({ userId: d.userId, recordId, chain }), p.bind));
+        if (await refusedPlace(d, 'card_site', chain)) return failed(target.noun, CARD_REJECTED_TEXT);
+        const confirmed = await confirmedPlace(d, keys!.signPk, itemId, recordId, chain, cardSiteBindBytes);
         // 이미 받은 허락 안의 구매면 다시 묻지 않는다.
         const approval = input.purchase ? await purchaseApproval(d.db, d.taskId, d.changedAt) : null;
         const approved = approval !== null && covered(approval, [input.purchase!.title, ...input.purchase!.lines]);
@@ -139,7 +154,21 @@ export async function vaultFill(d: VaultFillDeps, input: VaultFillInput): Promis
         }
         if (input.purchase && !approved) return { ok: true, label: '구매 허락은 따로 여쭤야 해요', text: NEEDS_PERMISSION_TEXT };
       }
-      const context = d.context ? await d.computer.redact(d.context) : contextText(await d.computer.redact(d.title), `${filledAt(held.site)}에 저장한 값을 넣음`, target.oneTime?.code ? CODE_MARK : '');
+      if (target.anywhere) {
+        const { itemId, recordId, label, confirmed } = target.anywhere;
+        const { host, topHost } = held.site;
+        const chain = topHost && topHost !== host ? [topHost, host] : [host];
+        if (await refusedPlace(d, 'item_site', chain)) return failed(target.noun, SITE_REJECTED_TEXT);
+        const signed = confirmed
+          ? confirmed.some((p) => sameChain(p.chain, chain) && verifyVaultSignature(keys!.signPk, itemSiteBindBytes({ userId: d.userId, recordId, chain }), p.bind))
+          : await confirmedPlace(d, keys!.signPk, itemId, recordId, chain, itemSiteBindBytes);
+        if (!signed) {
+          if ((await accessState(d.db, d.vault, d.userId, new Date())) === 'off') return failed(target.noun, ACCESS_OFF_TEXT);
+          return { confirm: { form: 'item_site', site: host, itemId, recordId, chain, label } };
+        }
+      }
+      const did = `${filledAt(held.site)}에 저장한 값을 넣음`;
+      const context = d.context ? await d.computer.redact(d.context) : contextText(await d.computer.redact(d.title), did, target.oneTime?.code ? CODE_MARK : '');
       const release = () => d.vault.release({ userId: d.userId, source: target.source, field: target.field, origin: held.site.origin, context });
       const { value } = await release().catch(async (e) => {
         if (!(e instanceof VaultError) || !e.retryable) throw e;
@@ -163,7 +192,7 @@ export async function vaultFill(d: VaultFillDeps, input: VaultFillInput): Promis
 const OPEN_STATUSES = ['queued', 'provisioning', 'running', 'awaiting_permission'];
 
 /**
- * 맡긴 값·인증번호를 지운다(명세 §7): 채운 직후(`ids`), 작업 끝(`taskId`), 남은 것 거두기(둘 다 없음, 끝난 작업의 것).
+ * 맡긴 값·인증번호를 지운다(명세 §7): 채운 직후(`ids`), 작업 끝(`taskId`), 남은 것 거두기(둘 다 없음, 끝난 작업의 것과 하루가 지난 것).
  * 지우지 못한 것은 행을 남겨 다음에 다시 한다. 그래도 남으면 노드가 시간이 지나 지운다.
  */
 export async function discardOneTime(db: Db, vault: SecretVault, o: { ids?: string[]; taskId?: string } = {}): Promise<void> {
@@ -172,8 +201,10 @@ export async function discardOneTime(db: Db, vault: SecretVault, o: { ids?: stri
     : await db
         .select({ id: vaultOneTime.id, userId: vaultOneTime.userId, keyId: vaultOneTime.keyId })
         .from(vaultOneTime)
-        .innerJoin(tasks, eq(tasks.id, vaultOneTime.taskId))
-        .where(and(notInArray(tasks.status, OPEN_STATUSES as Array<typeof tasks.$inferSelect.status>), o.taskId ? eq(tasks.id, o.taskId) : undefined));
+        .leftJoin(tasks, eq(tasks.id, vaultOneTime.taskId))
+        .where(o.taskId
+          ? and(eq(tasks.id, o.taskId), notInArray(tasks.status, OPEN_STATUSES as Array<typeof tasks.$inferSelect.status>))
+          : or(notInArray(tasks.status, OPEN_STATUSES as Array<typeof tasks.$inferSelect.status>), lte(vaultOneTime.expiresAt, new Date())));
   for (const r of rows) {
     try {
       const [code] = await db.select({ id: permissionRequests.id }).from(permissionRequests).where(and(eq(permissionRequests.userId, r.userId), sql`${permissionRequests.vault}->>'form' = 'code'`, sql`${permissionRequests.vault}->>'itemId' = ${r.id}`)).limit(1);

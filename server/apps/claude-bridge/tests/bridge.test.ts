@@ -195,7 +195,7 @@ describe('claude-bridge', () => {
         expect(out[2].delta).toEqual({ type: 'text_delta', text: '{"blocked":"none"}' });
         expect(out[4].delta.stop_reason).toBe('end_turn');
       } else {
-        expect(await res.json()).toMatchObject({ content: [{ type: 'text', text: '{"blocked":"none"}' }], stop_reason: 'end_turn', usage: { input_tokens: 11, output_tokens: 7 } });
+        expect(await res.json()).toMatchObject({ content: [{ type: 'text', text: '{"blocked":"none"}' }], stop_reason: 'end_turn', usage: { input_tokens: 11, output_tokens: 7, cache_creation_input_tokens: 5, cache_read_input_tokens: 3 } });
       }
     }
   });

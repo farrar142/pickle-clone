@@ -1,6 +1,7 @@
 // 가짜 동의 화면·토큰·회수(명세 06 §15). 상태는 프로세스 메모리에만 있다.
 import { createHash, randomBytes } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import { GOOGLE_SHARED_CALENDAR_SCOPES } from '@pickle/protocol';
 import type { DevGoogleHandler } from './index.js';
 
 const MAIL = 'https://www.googleapis.com/auth/gmail.readonly';
@@ -78,7 +79,7 @@ export const handleOauth: DevGoogleHandler = async (req, res, url) => {
         codes.set(code, {
           sub: `dev-${createHash('sha256').update(email).digest('hex').slice(0, 16)}`,
           email,
-          scopes: ['openid', 'email', ...(grants.includes('mail') ? [MAIL] : []), ...(grants.includes('calendar') ? [CALENDAR] : [])],
+          scopes: ['openid', 'email', ...(grants.includes('mail') ? [MAIL] : []), ...(grants.includes('calendar') ? [CALENDAR, ...GOOGLE_SHARED_CALENDAR_SCOPES] : [])],
           redirectUri,
           challenge: q.get('code_challenge') ?? '',
         });

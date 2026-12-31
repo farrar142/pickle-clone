@@ -492,6 +492,7 @@ export const vaultItems = pgTable(
     cardLast4: text('card_last4'),
     cardExp: text('card_exp'),
     cardHolder: text('card_holder'),
+    cardZip: text('card_zip'),
     record: jsonb('record').notNull(),
     totpRecord: jsonb('totp_record'),
     bind: text('bind'),
@@ -505,7 +506,7 @@ export const vaultItems = pgTable(
   ],
 );
 
-/** 사용자가 확인한 카드 넣는 곳. */
+/** 사용자가 확인한 넣는 곳: 카드, 그리고 같은 서비스의 다른 사이트에 쓰는 로그인. */
 export const vaultCardSites = pgTable(
   'vault_card_sites',
   {
@@ -523,10 +524,13 @@ export const vaultOneTime = pgTable(
   {
     id: text('id').primaryKey(),
     userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
-    taskId: uuid('task_id').notNull().references(() => tasks.id, { onDelete: 'cascade' }),
+    /** 사이트 없이 맡긴 값은 작업에도 묶지 않는다(둘 다 `null`). */
+    taskId: uuid('task_id').references(() => tasks.id, { onDelete: 'cascade' }),
     keyId: text('key_id').notNull(),
     label: text('label').notNull(),
-    site: text('site').notNull(),
+    site: text('site'),
+    /** 사이트 없는 값을 넣어도 된다고 사용자가 서명한 곳. */
+    confirmed: jsonb('confirmed').$type<Array<{ chain: string[]; bind: string }>>().notNull().default([]),
     expiresAt: ts('expires_at').notNull(),
   },
   (t) => [index('vault_one_time_task_idx').on(t.taskId), index('vault_one_time_user_idx').on(t.userId)],
@@ -999,6 +1003,8 @@ export const scheduleRuns = pgTable(
     status: text('status').$type<'queued' | 'running' | 'delivering' | 'waiting' | 'succeeded' | 'failed' | 'skipped' | 'missed' | 'cancelled' | 'expired'>().notNull().default('queued'),
     taskId: uuid('task_id').references((): AnyPgColumn => tasks.id, { onDelete: 'set null' }),
     summary: text('summary'),
+    /** 하루 사용량 소진 때문에 건너뛴 실행(`skipped`). */
+    limited: boolean('limited').notNull().default(false),
     deliverAt: ts('deliver_at'),
     heartbeatAt: ts('heartbeat_at'),
     startedAt: ts('started_at'),

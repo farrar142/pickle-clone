@@ -130,6 +130,8 @@ import app.pickleclone.protocol.myPhoneNumber
 import app.pickleclone.protocol.deleteMyPhoneNumber
 import app.pickleclone.ui.resources.notifications_device_off
 import app.pickleclone.ui.resources.notifications_error
+import app.pickleclone.ui.resources.notifications_friend_accept
+import app.pickleclone.ui.resources.notifications_friend_request
 import app.pickleclone.ui.resources.notifications_peer
 import app.pickleclone.ui.resources.notifications_progress
 import app.pickleclone.ui.resources.notifications_save_error
@@ -228,6 +230,11 @@ class NotificationSetting(
     /** 「작업 진행」. null 이면 그 줄을 두지 않는다. */
     val loadProgress: suspend () -> Boolean? = { null },
     val saveProgress: suspend (Boolean) -> Boolean = { true },
+    /** 「새 친구 요청」「친구 요청 수락됨」. null 이면 그 줄을 두지 않는다. */
+    val loadFriendRequest: suspend () -> Boolean? = { null },
+    val saveFriendRequest: suspend (Boolean) -> Boolean = { true },
+    val loadFriendAccept: suspend () -> Boolean? = { null },
+    val saveFriendAccept: suspend (Boolean) -> Boolean = { true },
 )
 
 /** 구역과 줄 순서는 명세 02 「나의 피클 탭」. */
@@ -432,7 +439,7 @@ fun MyTab(
                 }
                 MyPage.Terms -> Document(Res.string.terms_body)
                 MyPage.PrivacyPolicy -> Document(Res.string.privacy_body)
-                MyPage.Notifications -> NotificationPage(notifications)
+                MyPage.Notifications -> NotificationPage(notifications, pickleName)
                 MyPage.Display -> LocalDisplay.current?.let { DisplayPage(it) }
                 MyPage.Widget -> LocalWidgetPin.current?.let { WidgetScreen(pickleName, it) }
                 MyPage.Security -> LocalAppLock.current?.let { SecurityPage(it) }
@@ -638,18 +645,18 @@ private fun DeviceRow(d: LoggedInDevice) {
 private sealed interface SettingState {
     data object Loading : SettingState
     data object Failed : SettingState
-    data class Loaded(val on: Boolean, val peer: Boolean?, val all: Boolean?, val progress: Boolean?) : SettingState
+    data class Loaded(val on: Boolean, val peer: Boolean?, val all: Boolean?, val progress: Boolean?, val friendRequest: Boolean?, val friendAccept: Boolean?) : SettingState
 }
 
 /** 「작업 끝」·「작업 진행」·「피클 대화」 켜기·끄기. */
 @Composable
-private fun NotificationPage(setting: NotificationSetting) {
+private fun NotificationPage(setting: NotificationSetting, pickleName: String) {
     var attempt by remember { mutableIntStateOf(0) }
     var state by remember { mutableStateOf<SettingState>(SettingState.Loading) }
     val showsProgress = LocalNotifier.current.showsTaskProgress
     LaunchedEffect(attempt) {
         state = SettingState.Loading
-        state = setting.load()?.let { SettingState.Loaded(it, setting.loadPeer(), setting.loadAll(), if (showsProgress) setting.loadProgress() else null) } ?: SettingState.Failed
+        state = setting.load()?.let { SettingState.Loaded(it, setting.loadPeer(), setting.loadAll(), if (showsProgress) setting.loadProgress() else null, setting.loadFriendRequest(), setting.loadFriendAccept()) } ?: SettingState.Failed
     }
     Box(Modifier.fillMaxSize()) {
         when (val s = state) {
@@ -660,7 +667,9 @@ private fun NotificationPage(setting: NotificationSetting) {
                 if (s.all != null) AllNotificationsSwitch(all, setting.saveAll) { all = it }
                 NotificationSwitch(Res.string.notifications_task_done, NotificationKind.TaskDone, s.on, setting.save, all)
                 s.progress?.let { NotificationSwitch(Res.string.notifications_progress, NotificationKind.TaskProgress, it, setting.saveProgress, all) }
-                s.peer?.let { NotificationSwitch(Res.string.notifications_peer, NotificationKind.Peer, it, setting.savePeer, all) }
+                s.peer?.let { NotificationSwitch(Res.string.notifications_peer, NotificationKind.Peer, it, setting.savePeer, all, pickleName) }
+                s.friendRequest?.let { NotificationSwitch(Res.string.notifications_friend_request, NotificationKind.Friend, it, setting.saveFriendRequest, all) }
+                s.friendAccept?.let { NotificationSwitch(Res.string.notifications_friend_accept, NotificationKind.Friend, it, setting.saveFriendAccept, all) }
             }
         }
     }
@@ -668,7 +677,8 @@ private fun NotificationPage(setting: NotificationSetting) {
 
 /** 누르면 바로 저장하고, 실패하면 이전 값으로 돌린다. 기기에서 막힌 알림은 누르면 그것을 푸는 설정을 연다. */
 @Composable
-private fun NotificationSwitch(label: StringResource, kind: NotificationKind, initial: Boolean, save: suspend (Boolean) -> Boolean, allowed: Boolean) {
+private fun NotificationSwitch(label: StringResource, kind: NotificationKind, initial: Boolean, save: suspend (Boolean) -> Boolean, allowed: Boolean, labelArg: String? = null) {
+    val text = if (labelArg == null) stringResource(label) else stringResource(label, labelArg)
     val notifier = LocalNotifier.current
     var block by remember { mutableStateOf(notifier.unblock(kind)) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { block = notifier.unblock(kind) }
@@ -678,7 +688,7 @@ private fun NotificationSwitch(label: StringResource, kind: NotificationKind, in
     val scope = rememberCoroutineScope()
     block?.let { settings ->
         ListRow(
-            stringResource(label),
+            text,
             detail = stringResource(Res.string.notifications_device_off),
             onClick = settings,
             trailing = { Chevron() },
@@ -686,7 +696,7 @@ private fun NotificationSwitch(label: StringResource, kind: NotificationKind, in
         return
     }
     SwitchRow(
-        stringResource(label),
+        text,
         checked = on && allowed,
         onCheckedChange = { next ->
             val before = on

@@ -1,8 +1,9 @@
 // 새 메일로 시작하는 자동화의 확인(명세 11 §7). 코드가 거르고, 뜻 조건만 도구 없는 읽는 모델이 가려낸다.
 // 메일 글은 읽는 모델에만 간다: 신호에는 가린 보낸이·제목만 싣고, 작업에는 아무것도 넘기지 않는다.
+import { usageStanding } from '@pickle/events';
 import { eq } from 'drizzle-orm';
 import { jsonReply, logFailure, material, ReaderError, runReader } from '@pickle/agent';
-import { users } from '@pickle/db';
+import { automationEvents, users } from '@pickle/db';
 import { DEFAULT_TIME_ZONE, wallTime, type MailTrigger } from '@pickle/protocol';
 import { proposeFromNewMail } from '../connect/addEvent.js';
 import { ConnectionClosed } from '@pickle/core/connect/google.js';
@@ -206,7 +207,9 @@ export const mailWatcher: ConnectionWatcher = {
 
     const next: MailState = { position: read.position, readAt: now.toISOString() };
     let judged: Candidate[] = [];
-    if (meaning.length > 0) {
+    // 소진이면 뜻 조건은 보지 않고 건너뜀으로만 적은 뒤 위치를 넘긴다(명세 21 §3).
+    const exhausted = meaning.length > 0 && (await usageStanding(deps.db, connection.userId, now)) !== 'ok';
+    if (meaning.length > 0 && !exhausted) {
       try {
         const got = await judge(deps, connection.userId, meaning, !!state.modelFailedAt);
         judged = got.matched;
@@ -237,6 +240,10 @@ export const mailWatcher: ConnectionWatcher = {
       // 고친 자동화의 신호는 버려지므로 위치를 두고 다시 읽는다. 적힌 신호와 카드는 다시 나가지 않는다.
       commit: async (tx) => {
         if ((await droppedSince(tx, automations)).some((d) => d.on && d.before.baselineAt)) return;
+        for (const c of exhausted ? meaning : []) {
+          const { dedupeKey, summary } = signalOf(deps, connection, c);
+          await tx.insert(automationEvents).values({ automationId: c.automation.id, dedupeKey, summary, status: 'skipped', createdAt: now }).onConflictDoNothing();
+        }
         await save(next)(tx);
       },
     };

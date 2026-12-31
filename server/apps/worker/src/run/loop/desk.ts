@@ -3,7 +3,7 @@ import { and, eq, isNull } from 'drizzle-orm';
 import { LauncherError, PageStalledError, stepLabel, type PressGate, type ToolOutcome, type VaultMark } from '@pickle/computer';
 import { cards, permissionRequests, tasks, taskSteps } from '@pickle/db';
 import { COMPUTER_CLOSED_TEXT, DEFAULT_PROVIDER, logFailure, pickRouter, runAgentStep, type AgentCall, type PcTabsSupport } from '@pickle/agent';
-import { closeTask, patchCard, waitNonePending, PEER_TASK_DONE_TEXT, PEER_TASK_NOT_DONE_TEXT } from '@pickle/events';
+import { closeTask, patchCard, usagePromptLine, waitNonePending, PEER_TASK_DONE_TEXT, PEER_TASK_NOT_DONE_TEXT } from '@pickle/events';
 import type { TransitionExtra } from '@pickle/core/task/taskState.js';
 import { ComputerStuckError, type ComputerSession } from '../../computer/computer.js';
 import { keepLoginState, type ComputerLoginState } from '../../computer/loginState.js';
@@ -91,6 +91,8 @@ export async function openDesk(deps: TaskDeps, taskId: string, resumeRequestId: 
     /** 칸이 없어 작업을 줄로 되돌렸다: `full` 은 이 worker, `busy` 는 launcher. */
     parked: null as NoSlot | null,
     system: '',
+    /** 프롬프트의 사용량 줄. job 에 한 번만 읽는다(호출마다 바꾸면 프롬프트 캐시가 깨진다). */
+    usage: peer ? undefined : await usagePromptLine(db, userId, now()),
     /** 이 PC 가 내 탭을 다룰 수 있는가. 작업 중에 PC 를 고를 수 있어 프롬프트를 만들 때마다 다시 본다. */
     pcTabs: 'none' as PcTabsSupport,
     feature: null as unknown as Awaited<ReturnType<typeof loadTaskTools>>,

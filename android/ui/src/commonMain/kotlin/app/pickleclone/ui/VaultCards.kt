@@ -1,6 +1,5 @@
 package app.pickleclone.ui
 
-import org.jetbrains.compose.resources.StringResource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -29,7 +28,6 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
-import app.pickleclone.designsystem.effectiveFontScale
 import app.pickleclone.designsystem.ButtonKind
 import app.pickleclone.designsystem.CardState
 import app.pickleclone.designsystem.PickleButton
@@ -41,6 +39,7 @@ import app.pickleclone.designsystem.ResultKind
 import app.pickleclone.designsystem.ResultLine
 import app.pickleclone.designsystem.StatusCard
 import app.pickleclone.designsystem.Text
+import app.pickleclone.designsystem.effectiveFontScale
 import app.pickleclone.interpreter.ResolvedNode
 import app.pickleclone.interpreter.Value
 import app.pickleclone.ui.resources.Res
@@ -80,7 +79,25 @@ import app.pickleclone.ui.resources.vault_expired
 import app.pickleclone.ui.resources.vault_fill_at
 import app.pickleclone.ui.resources.vault_fill_here
 import app.pickleclone.ui.resources.vault_forgot
+import app.pickleclone.ui.resources.vault_hand_over
+import app.pickleclone.ui.resources.vault_hand_over_note
+import app.pickleclone.ui.resources.vault_hand_over_note_anywhere
+import app.pickleclone.ui.resources.vault_handed
+import app.pickleclone.ui.resources.vault_input_needed
+import app.pickleclone.ui.resources.vault_item_site_ended_title
+import app.pickleclone.ui.resources.vault_item_site_title
+import app.pickleclone.ui.resources.vault_key_mismatch
+import app.pickleclone.ui.resources.vault_key_needed
+import app.pickleclone.ui.resources.vault_load_failed
 import app.pickleclone.ui.resources.vault_login
+import app.pickleclone.ui.resources.vault_login_title
+import app.pickleclone.ui.resources.vault_model_said
+import app.pickleclone.ui.resources.vault_new_key
+import app.pickleclone.ui.resources.vault_not_applied
+import app.pickleclone.ui.resources.vault_only_sites
+import app.pickleclone.ui.resources.vault_password
+import app.pickleclone.ui.resources.vault_pay_and_fill
+import app.pickleclone.ui.resources.vault_payment_title
 import app.pickleclone.ui.resources.vault_protect_card
 import app.pickleclone.ui.resources.vault_protect_card_sent
 import app.pickleclone.ui.resources.vault_protect_code
@@ -89,31 +106,22 @@ import app.pickleclone.ui.resources.vault_protect_login_fill
 import app.pickleclone.ui.resources.vault_protect_login_sent
 import app.pickleclone.ui.resources.vault_protect_secret
 import app.pickleclone.ui.resources.vault_protect_secret_once
-import app.pickleclone.ui.resources.vault_via
-import app.pickleclone.ui.resources.vault_hand_over
-import app.pickleclone.ui.resources.vault_hand_over_note
-import app.pickleclone.ui.resources.vault_handed
-import app.pickleclone.ui.resources.vault_input_needed
-import app.pickleclone.ui.resources.vault_key_mismatch
-import app.pickleclone.ui.resources.vault_key_needed
-import app.pickleclone.ui.resources.vault_load_failed
-import app.pickleclone.ui.resources.vault_login_title
-import app.pickleclone.ui.resources.vault_model_said
-import app.pickleclone.ui.resources.vault_new_key
-import app.pickleclone.ui.resources.vault_not_applied
-import app.pickleclone.ui.resources.vault_password
-import app.pickleclone.ui.resources.vault_pay_and_fill
-import app.pickleclone.ui.resources.vault_payment_title
 import app.pickleclone.ui.resources.vault_refused
 import app.pickleclone.ui.resources.vault_remember
+import app.pickleclone.ui.resources.vault_remember_secret
+import app.pickleclone.ui.resources.vault_remember_secret_through
 import app.pickleclone.ui.resources.vault_remember_through
 import app.pickleclone.ui.resources.vault_save
 import app.pickleclone.ui.resources.vault_save_failed
 import app.pickleclone.ui.resources.vault_saved
+import app.pickleclone.ui.resources.vault_secret_row
+import app.pickleclone.ui.resources.vault_site
+import app.pickleclone.ui.resources.vault_site_wrong
 import app.pickleclone.ui.resources.vault_update
 import app.pickleclone.ui.resources.vault_update_app
 import app.pickleclone.ui.resources.vault_username
 import app.pickleclone.ui.resources.vault_value
+import app.pickleclone.ui.resources.vault_via
 import app.pickleclone.ui.resources.vault_wrong_code
 import app.pickleclone.ui.resources.vault_wrong_password
 import app.pickleclone.vault.KeyState
@@ -124,6 +132,7 @@ import app.pickleclone.vault.VaultResult
 import app.pickleclone.vault.storedSite
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
+import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
 
@@ -132,7 +141,10 @@ const val SECRET_FORM = "SecretForm"
 private fun ResolvedNode.text(key: String): String? = (props[key] as? Value.Str)?.v?.takeIf { it.isNotEmpty() }
 
 /** 이 앱 판이 그릴 줄 아는 양식. */
-private val FORMS = setOf("login", "access", "code", "card", "secret", "card_site")
+private val FORMS = setOf("login", "access", "code", "card", "secret", "card_site", "item_site")
+
+/** `vault_fill` 이 띄우는 「넣는 곳」 확인. */
+private val CONFIRM_FORMS = setOf("card_site", "item_site")
 
 private const val PURCHASE_TITLE_MAX = 40
 private const val PURCHASE_LINE_MAX = 60
@@ -140,10 +152,16 @@ private const val PURCHASE_LINES = 5
 private const val STACKED_FONT_SCALE = 1.3f
 
 /** 「넣는 곳」 확인에 필요한 것. 호스트는 서버가 지금 화면에서 정한 그대로다. */
-private class CardSite(val cardLast4: String, val recordId: String, val chain: List<String>, val purchaseTitle: String?, val purchaseLines: List<String>)
+private class CardSite(val item: PlaceItem, val recordId: String, val chain: List<String>, val purchaseTitle: String?, val purchaseLines: List<String>)
+
+/** 넣으려는 것: 카드, 또는 사이트를 정하지 않은 비밀 값. */
+private sealed interface PlaceItem {
+    class Card(val last4: String) : PlaceItem
+    class Secret(val label: String) : PlaceItem
+}
 
 private fun ResolvedNode.cardSite(): CardSite? {
-    val last4 = text("cardLast4") ?: return null
+    val item = if (text("form") == "item_site") PlaceItem.Secret(text("label") ?: return null) else PlaceItem.Card(text("cardLast4") ?: return null)
     val recordId = text("recordId") ?: return null
     val chain = (props["chain"] as? Value.Arr)?.items?.map { (it as? Value.Str)?.v ?: return null }?.takeIf { it.isNotEmpty() } ?: return null
     val purchase = (props["purchase"] as? Value.Obj)?.fields
@@ -151,7 +169,7 @@ private fun ResolvedNode.cardSite(): CardSite? {
     val lines = (purchase?.get("lines") as? Value.Arr)?.items.orEmpty()
         .mapNotNull { (it as? Value.Str)?.v?.take(PURCHASE_LINE_MAX) }
         .take(PURCHASE_LINES)
-    return CardSite(last4, recordId, chain, title, lines)
+    return CardSite(item, recordId, chain, title, lines)
 }
 
 /** 한 카드의 진행: 한 번에 하나만 하고, 끝나면 닫힌 모양이 된다. */
@@ -207,8 +225,9 @@ internal class CardActions(private val vault: Vault, private val scope: Coroutin
 fun SecretFormCard(node: ResolvedNode, vault: Vault) {
     val form = node.text("form")
     val requestId = node.text("requestId")
-    val cardSite = if (form == "card_site") node.cardSite() else null
-    if (form !in FORMS || requestId == null || (form == "card_site" && cardSite == null)) {
+    val confirm = form in CONFIRM_FORMS
+    val cardSite = if (confirm) node.cardSite() else null
+    if (form !in FORMS || requestId == null || (confirm && cardSite == null)) {
         CardFrame(false) { Text(stringResource(Res.string.vault_update_app), style = MaterialTheme.typography.bodyMedium) }
         return
     }
@@ -234,10 +253,11 @@ fun SecretFormCard(node: ResolvedNode, vault: Vault) {
         "secret" -> node.text("label").orEmpty()
         // 답했거나 닫힌 카드는 묻는 말을 남기지 않는다.
         "card_site" -> stringResource(if (status == "open" && !actions.saved && !actions.dismissed) Res.string.vault_card_site_title else Res.string.vault_card_site_ended_title)
+        "item_site" -> stringResource(if (status == "open" && !actions.saved && !actions.dismissed) Res.string.vault_item_site_title else Res.string.vault_item_site_ended_title)
         else -> stringResource(Res.string.vault_login_title, name)
     }
     val open = status == "open" && !actions.saved && !actions.dismissed && actions.error != VaultError.NotApplied
-    val refused = if (form == "card_site") stringResource(Res.string.vault_refused) else null
+    val refused = if (confirm) stringResource(Res.string.vault_refused) else null
 
     // 서버가 닫은 카드는 서버의 말을 따른다. 내가 방금 한 것은 상태가 오기 전까지만 앱이 적는다.
     val ended = when {
@@ -282,7 +302,7 @@ fun SecretFormCard(node: ResolvedNode, vault: Vault) {
         // 닫힌 뒤에도 무엇을 어디에 넣으려던 것인지는 남는다.
         if (cardSite != null) CardSiteRows(cardSite)
         // 넣기로 한 것은 답이지 결제가 끝났다는 뜻이 아니다.
-        val doneKind = if (form == "card_site") ResultKind.Answered else ResultKind.Succeeded
+        val doneKind = if (confirm) ResultKind.Answered else ResultKind.Succeeded
         ended?.let { ResultLine(if (done) doneKind else ResultKind.Declined, it) }
         if (open) {
             var forgetsUsername by remember(requestId) { mutableStateOf(false) }
@@ -310,7 +330,7 @@ fun SecretFormCard(node: ResolvedNode, vault: Vault) {
                     "code" -> CodeForm(vault, actions, draft, requestId, site, node.text("reason"), node.text("channel"))
                     "card" -> CardForm(vault, actions, draft, requestId)
                     "secret" -> SecretValueForm(vault, actions, draft, requestId, node.text("label").orEmpty(), site, once)
-                    "card_site" -> cardSite?.let { CardSiteButtons(vault, actions, requestId, it) }
+                    "card_site", "item_site" -> cardSite?.let { CardSiteButtons(vault, actions, requestId, it) }
                     else -> {
                         LoginForm(vault, actions, draft, requestId, site, node.text("reason"), menu)
                         skip()
@@ -336,7 +356,7 @@ private fun doneText(form: String?, once: Boolean, cardSite: CardSite?): String 
     when (form) {
         "access" -> Res.string.vault_access_done
         "code" -> Res.string.vault_code_sent
-        "card_site" -> if (cardSite?.purchaseTitle != null || cardSite?.purchaseLines?.isNotEmpty() == true) Res.string.vault_confirmed_purchase else Res.string.vault_confirmed
+        "card_site", "item_site" -> if (cardSite?.purchaseTitle != null || cardSite?.purchaseLines?.isNotEmpty() == true) Res.string.vault_confirmed_purchase else Res.string.vault_confirmed
         "card" -> Res.string.vault_card_saved
         "secret" -> if (once) Res.string.vault_handed else Res.string.vault_saved
         else -> Res.string.vault_saved
@@ -402,11 +422,21 @@ private fun CardForm(vault: Vault, actions: CardActions, draft: CardDraft, reque
 @Composable
 private fun SecretValueForm(vault: Vault, actions: CardActions, draft: CardDraft, requestId: String, label: String, site: String, once: Boolean) {
     SecureField(draft.secret, { draft.secret = it }, stringResource(Res.string.vault_value), secret = true, enabled = !actions.busy)
-    if (!once) AllowPlainRow(draft.allowPlain, !actions.busy) { draft.allowPlain = it }
-    if (once) Muted(stringResource(Res.string.vault_hand_over_note))
-    Submit(if (once) Res.string.vault_hand_over else Res.string.vault_update, !actions.busy && draft.secret.isNotEmpty()) {
+    // 화면의 사이트는 목록에서 뺄 수 없다. 화면이 없던 카드는 사이트를 여기서 적는다.
+    val sites = draft.sites ?: site.ifEmpty { null }?.let(::storedSite).let { SitesState(listOfNotNull(it), fixed = it) }.also { draft.sites = it }
+    if (!once) {
+        SiteEditor(sites, !actions.busy, sites.problem.takeIf { sites.input.isNotBlank() })
+        AllowPlainRow(draft.allowPlain, !actions.busy) { draft.allowPlain = it }
+    }
+    if (once) Muted(stringResource(if (site.isEmpty()) Res.string.vault_hand_over_note_anywhere else Res.string.vault_hand_over_note))
+    val placed = once || sites.problem == null
+    Submit(if (once) Res.string.vault_hand_over else Res.string.vault_update, !actions.busy && draft.secret.isNotEmpty() && placed) {
         actions.save({
-            if (once) vault.handOver(requestId, site, draft.secret) else vault.saveSecret(requestId, label, draft.secret, listOf(storedSite(site)), draft.allowPlain)
+            if (once) {
+                vault.handOver(requestId, site.ifEmpty { null }, draft.secret)
+            } else {
+                vault.saveSecret(requestId, label, draft.secret, sites.all, draft.allowPlain)
+            }
         }, draft::clear)
     }
 }
@@ -414,7 +444,12 @@ private fun SecretValueForm(vault: Vault, actions: CardActions, draft: CardDraft
 /** 「피클이 적은 내용」은 주소 줄보다 위의 떨어진 칸, 「넣는 곳」과 「거쳐 온 화면」은 단추 바로 위다. */
 @Composable
 private fun CardSiteRows(site: CardSite) {
-    LabelValues(listOf(stringResource(Res.string.vault_card_row) to stringResource(Res.string.vault_card_tail, site.cardLast4)))
+    LabelValues(
+        when (val item = site.item) {
+            is PlaceItem.Card -> listOf(stringResource(Res.string.vault_card_row) to stringResource(Res.string.vault_card_tail, item.last4))
+            is PlaceItem.Secret -> listOf(stringResource(Res.string.vault_secret_row) to item.label)
+        },
+    )
     if (site.purchaseTitle != null || site.purchaseLines.isNotEmpty()) {
         QuoteBlock(stringResource(Res.string.vault_model_said)) {
             site.purchaseTitle?.let { Text(it, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis) }
@@ -465,11 +500,24 @@ internal fun LabelValues(rows: List<Pair<String, String>>) {
 
 @Composable
 private fun CardSiteButtons(vault: Vault, actions: CardActions, requestId: String, site: CardSite) {
-    // 같은 곳은 (카드, 거쳐 온 화면 전체)다(명세 §5). 다른 가게를 거쳐 오면 같은 주소여도 다시 묻는다.
+    // 같은 곳은 (항목, 거쳐 온 화면 전체)다(명세 §5). 다른 가게를 거쳐 오면 같은 주소여도 다시 묻는다.
+    val secret = site.item is PlaceItem.Secret
+    val through = site.chain.size > 1
     Muted(stringResource(Res.string.vault_check_address))
-    Text(stringResource(if (site.chain.size > 1) Res.string.vault_remember_through else Res.string.vault_remember), style = MaterialTheme.typography.titleSmall)
+    Text(
+        stringResource(
+            when {
+                secret -> if (through) Res.string.vault_remember_secret_through else Res.string.vault_remember_secret
+                through -> Res.string.vault_remember_through
+                else -> Res.string.vault_remember
+            },
+        ),
+        style = MaterialTheme.typography.titleSmall,
+    )
     Submit(if (site.purchaseTitle != null) Res.string.vault_pay_and_fill else Res.string.vault_fill_here, !actions.busy) {
-        actions.save({ vault.confirmCardSite(requestId, site.recordId, site.chain) })
+        actions.save({
+            if (secret) vault.confirmItemSite(requestId, site.recordId, site.chain) else vault.confirmCardSite(requestId, site.recordId, site.chain)
+        })
     }
     PickleButton(
         stringResource(Res.string.vault_do_not_fill), { actions.dismiss(requestId) }, Modifier.fillMaxWidth(), ButtonKind.Outline,

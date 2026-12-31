@@ -42,6 +42,8 @@ private class FakePhoneCalendar(private val answer: Boolean) : PhoneCalendarPlat
     override suspend fun create(calendarId: String, values: PhoneEventValues, timeZone: String) = Unit
     override suspend fun update(id: String, values: PhoneEventValues, timeZone: String) = Unit
     override suspend fun delete(id: String) = Unit
+    override suspend fun updateAll(id: String, values: PhoneEventValues, timeZone: String) = Unit
+    override suspend fun deleteAll(id: String) = Unit
 
     @Composable
     override fun rememberAsk(onAnswer: () -> Unit): () -> Unit = {

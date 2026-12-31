@@ -186,6 +186,11 @@ class AppController(
     /** 링크로 받은 피클 ID. 채팅에 들어와 있으면 연락처 탭이 「추가 확인」을 띄우고 [contactLinkShown] 으로 비운다. */
     val pendingContact: StateFlow<String?> = _pendingContact
 
+    /** 친구 알림을 눌렀다: 연락처 목록을 연다. 빈 ID 는 「추가 확인」 없이 목록이다. 기다리는 추가 링크는 덮지 않는다. */
+    fun showContacts() {
+        if (_pendingContact.value == null) _pendingContact.value = ""
+    }
+
     fun contactLinkShown() {
         setPendingContact(null)
     }
@@ -555,6 +560,16 @@ class AppController(
     suspend fun notifyPeer(): Boolean? = (sessions.authorized { api.me(it) } as? ApiResult.Ok)?.value?.settings?.notifyPeer
 
     suspend fun setNotifyPeer(on: Boolean): Boolean = sessions.authorized { api.saveNotificationSettings(it, peer = on) } is ApiResult.Ok
+
+    /** 「새 친구 요청」 알림. 옛 서버면 null. */
+    suspend fun notifyFriendRequest(): Boolean? = (sessions.authorized { api.me(it) } as? ApiResult.Ok)?.value?.settings?.notifyFriendRequest
+
+    suspend fun setNotifyFriendRequest(on: Boolean): Boolean = sessions.authorized { api.saveNotificationSettings(it, friendRequest = on) } is ApiResult.Ok
+
+    /** 「친구 요청 수락됨」 알림. 옛 서버면 null. */
+    suspend fun notifyFriendAccept(): Boolean? = (sessions.authorized { api.me(it) } as? ApiResult.Ok)?.value?.settings?.notifyFriendAccept
+
+    suspend fun setNotifyFriendAccept(on: Boolean): Boolean = sessions.authorized { api.saveNotificationSettings(it, friendAccept = on) } is ApiResult.Ok
 
     /** 권한 설정의 지금 값. 못 받으면 null. 비었으면 서버가 쓰는 기본(`ask_always`). */
     suspend fun autonomy(): String? = (sessions.authorized { api.me(it) } as? ApiResult.Ok)?.value?.pickle?.let { it.autonomy ?: "ask_always" }

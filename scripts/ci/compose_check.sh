@@ -43,7 +43,10 @@ eighteenth_keys="$(grep -oE '\b(IMAGE_(PROVIDER|API_KEY)|MEDIA_READER_(PROVIDER|
 # 열아홉째 조각의 사용자 MCP 키.
 nineteenth_keys="$(grep -oE '\bMCP_USER_(SERVERS|ALLOW_HOSTS)' docs/spec/19-look-widget.md | sort -u)"
 [ -n "$nineteenth_keys" ] || { echo "명세에서 키 목록을 못 읽었다" >&2; exit 1; }
-spec_keys="$(printf '%s\n' "$first_keys" "$second_keys" "$fourth_keys" "$sixth_keys" "$seventh_keys" "$eighth_keys" "$ninth_keys" "$tenth_keys" "$eleventh_keys" "$thirteenth_keys" "$fourteenth_keys" "$fifteenth_keys" "$sixteenth_keys" "$seventeenth_keys" "$eighteenth_keys" "$nineteenth_keys" | sort -u)"
+# 명세 21 §3 의 사용량 한도 키.
+usage_keys="$(grep -oE '\bUSAGE_[A-Z_]+' docs/spec/21-match-original.md | sort -u)"
+[ -n "$usage_keys" ] || { echo "명세에서 키 목록을 못 읽었다" >&2; exit 1; }
+spec_keys="$(printf '%s\n' "$first_keys" "$second_keys" "$fourth_keys" "$sixth_keys" "$seventh_keys" "$eighth_keys" "$ninth_keys" "$tenth_keys" "$eleventh_keys" "$thirteenth_keys" "$fourteenth_keys" "$fifteenth_keys" "$sixteenth_keys" "$seventeenth_keys" "$eighteenth_keys" "$nineteenth_keys" "$usage_keys" | sort -u)"
 env_keys="$(sed -n 's/^\([A-Z][A-Z0-9_]*\)=.*/\1/p' .env.example | sort)"
 [ -n "$spec_keys" ] || { echo "명세에서 키 목록을 못 읽었다" >&2; exit 1; }
 if [ "$spec_keys" != "$env_keys" ]; then

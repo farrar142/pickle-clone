@@ -1,0 +1,8 @@
+<resources>
+    <string name="action_allow">Allow</string>
+    <string name="action_ask">Ask first</string>
+    <string name="action_event_add">Add events</string>
+    <string name="action_event_change">Edit events</string>
+    <string name="action_event_delete">Delete events</string>
+    <string name="action_invite_reply">Reply to invites</string>
+</resources>

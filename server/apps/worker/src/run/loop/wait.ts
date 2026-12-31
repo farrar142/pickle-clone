@@ -150,11 +150,14 @@ async function prepareWait(d: Desk, s: State, call: AgentCall): Promise<{ error:
     }
     if (form === 'access' || form === 'card') return inputWait(d, { form, site: null });
     let secret: { label: string; once: boolean } | undefined;
+    let anywhere = false;
     if (form === 'secret') {
       const parsed = parseRequestSecretInput(call.input);
       if (!parsed.ok) return { error: parsed.error, reason: 'bad_input' };
       secret = { label: await d.redact(parsed.value.label), once: parsed.value.once };
+      ({ anywhere } = parsed.value);
     }
+    if (anywhere) return inputWait(d, { form, site: null, ...secret });
     if (!d.session?.vault) return { error: '지금은 비밀 보관을 쓸 수 없다. 입력을 요구하는 화면에서 멈추고 사용자에게 알린다.', reason: 'no_vault' };
     try {
       const { host: site, topHost } = await d.session.vault.currentSite();
@@ -168,6 +171,8 @@ async function prepareWait(d: Desk, s: State, call: AgentCall): Promise<{ error:
       const icon = signIn && isLoginService(site, topHost) ? await d.session.vault.favicon(site) : null;
       return inputWait(d, { form, site, ...secret, ...again, ...(signIn ? { topHost } : {}), ...(icon ? { icon } : {}) });
     } catch (e) {
+      // 비밀 값은 열어 둔 화면이 없어도 받는다. 인증번호·로그인은 그 화면의 것이다.
+      if (e instanceof BrowserToolError && form === 'secret') return inputWait(d, { form, site: null, ...secret });
       if (e instanceof BrowserToolError) return { error: e.message, reason: 'screen_unusable' };
       throw e;
     }

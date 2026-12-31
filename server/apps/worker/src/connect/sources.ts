@@ -38,8 +38,9 @@ export async function openMailSource(deps: SourceDeps, o: SourceRequest): Promis
   }
 }
 
-export async function openCalendarSource(deps: SourceDeps, o: SourceRequest): Promise<CalendarSource> {
+/** [own] 이면 기본 캘린더만 읽는다. */
+export async function openCalendarSource(deps: SourceDeps, o: SourceRequest, own = false): Promise<CalendarSource> {
   if ((await providerOf(deps, o)) !== 'google') throw new ConnectionClosed('error');
   const { google, token } = await googleToken(deps, o);
-  return googleCalendarSource(google.calendarUrl, token);
+  return googleCalendarSource(google.calendarUrl, token, { own });
 }

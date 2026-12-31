@@ -3,7 +3,7 @@ package app.pickleclone.ui
 import androidx.compose.runtime.staticCompositionLocalOf
 
 /** 기기 설정에서 막힐 수 있는 알림 종류. */
-enum class NotificationKind { TaskDone, Peer, TaskProgress }
+enum class NotificationKind { TaskDone, Peer, TaskProgress, Friend }
 
 /** 화면이 알림을 거두고 기기의 알림 설정을 여는 곳. */
 interface Notifier {

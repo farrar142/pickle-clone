@@ -2,7 +2,7 @@
 import { eq, and } from 'drizzle-orm';
 import { messages, pickles, tasks, users, notRewound } from '@pickle/db';
 import { ASK_PERMISSION, ATTACHMENT_GUIDE, CHOOSE_LOGIN_METHOD, END_DECLINED, isVaultRequestName, REPORT_PROGRESS, buildSystemPrompt, computerToolSet, declineToolSet, progressNudge, progressToolSet, hitsNever, pcToolSet, permissionToolSet, screenToolSet, takeoverToolSet, noResultAnswer, onlyNowSentence, usePcToolSet, vaultToolSet, withoutInternalMarks } from '@pickle/agent';
-import { lastSaid, neverTexts, waitNonePending } from '@pickle/events';
+import { lastSaid, neverTexts, usageStanding, waitNonePending } from '@pickle/events';
 import { sealTask, takeInterrupt } from '@pickle/core/task/interrupt.js';
 import { promptState } from '@pickle/core/chat/promptState.js';
 import { confirmedAppointments } from '@pickle/core/base/appointments.js';
@@ -13,7 +13,7 @@ import { vaultSecrets } from '@pickle/core/purchase/vaultInput.js';
 import { RUN_LIMIT_MS } from '@pickle/core/schedule/taskRun.js';
 import { requestCount } from '@pickle/core/task/permission.js';
 import { languageOf } from '@pickle/protocol';
-import { REPEATED_TURNS_MAX, StepLimitError, StoppedError, TimeLimitError } from './base.js';
+import { REPEATED_TURNS_MAX, StepLimitError, StoppedError, TimeLimitError, UsageOverError } from './base.js';
 import type { Desk } from './desk.js';
 import { route, type Step } from './route.js';
 import { userAsked, userCall } from '../../task/userTakeover.js';
@@ -42,7 +42,7 @@ async function systemNow(d: Desk, said: string): Promise<string> {
   const [own] = await db.select({ allowQuote: tasks.allowQuote }).from(tasks).where(eq(tasks.id, taskId));
   const never = own?.allowQuote ? await neverTexts(db, userId) : [];
   const allowQuote = own?.allowQuote?.split('\n').filter((line) => !hitsNever(line, never)).join(' ');
-  return buildSystemPrompt({ said: languageOf(said) ?? u?.locale ?? 'ko', locale: u?.locale, ...(allowQuote ? { allowQuote } : {}), appointments, userName: u?.name ?? '사용자', pickleName, speechStyle, computer: true, progress: true, autonomy, rules, records, addresses, waiting, connected: feature.connected, guides: [...feature.guides, ...(d.attachments ? [ATTACHMENT_GUIDE] : [])], ...(task.fromCallId ? { fromCall: true } : {}), ...(pcMode ? { pc: true, pcTabs: d.pcTabs, ...(screen ? { screen } : {}) } : {}), ...(deps.live && !pcMode ? { takeover: true } : {}), ...(vault ? { vault: { secrets: await vaultSecrets(db, userId) } } : {}) });
+  return buildSystemPrompt({ said: languageOf(said) ?? u?.locale ?? 'ko', locale: u?.locale, ...(allowQuote ? { allowQuote } : {}), appointments, userName: u?.name ?? '사용자', pickleName, speechStyle, ...(d.usage ? { usage: d.usage } : {}), computer: true, progress: true, autonomy, rules, records, addresses, waiting, connected: feature.connected, guides: [...feature.guides, ...(d.attachments ? [ATTACHMENT_GUIDE] : [])], ...(task.fromCallId ? { fromCall: true } : {}), ...(pcMode ? { pc: true, pcTabs: d.pcTabs, ...(screen ? { screen } : {}) } : {}), ...(deps.live && !pcMode ? { takeover: true } : {}), ...(vault ? { vault: { secrets: await vaultSecrets(db, userId) } } : {}) });
 }
 
 const toolsNow = (d: Desk) =>
@@ -80,6 +80,7 @@ export async function think(d: Desk, s: State): Promise<Step> {
   const nudge = progressNudge(s.messages);
   const ask = { system: d.system, messages: nudge ? [...s.messages, { role: 'user' as const, content: nudge }] : s.messages, tools: toolsNow(d), ...(lang && lang !== 'ko' ? { said: lang } : {}) };
   if (s.modelCalls >= d.maxModelCalls) throw new StepLimitError(`모델 호출이 ${d.maxModelCalls}번을 넘는다`);
+  if ((await usageStanding(db, userId, d.now())) === 'over') throw new UsageOverError('하루 사용량이 150% 에 닿았다');
   s.modelCalls += 1;
   let step = await d.askModel(ask);
   // 「[지금]」 줄에 답했거나 다음 할 일만 물었으면 결과를 다시 묻는다. 또 그러면 하지 못한 것이다.

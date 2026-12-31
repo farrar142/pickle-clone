@@ -97,8 +97,8 @@ describe('휴대폰 캘린더 고치기·지우기', () => {
       { label: '캘린더', value: '내 캘린더' },
       { label: '제목', value: '치과' },
       { label: '시각', value: '12월 24일 (목) 15:00 ~ 16:00 → 12월 24일 (목) 16:00 ~ 17:00' },
-      { label: '반복', value: '이번 한 번만' },
-      { label: '주의', value: '되돌릴 수 없어요' },
+      { label: '반복', value: '이번 한 번만', ours: true },
+      { label: '주의', value: '되돌릴 수 없어요', ours: true },
     ]);
     await press(userId);
     expect(writes).toEqual([

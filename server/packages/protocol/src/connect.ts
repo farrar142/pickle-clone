@@ -19,7 +19,9 @@ export interface GoogleSettings {
 
 export const GOOGLE_MAIL_SCOPE = 'https://www.googleapis.com/auth/gmail.readonly';
 export const GOOGLE_CALENDAR_SCOPE = 'https://www.googleapis.com/auth/calendar.events.owned';
-export const GOOGLE_SCOPES = ['openid', 'email', GOOGLE_MAIL_SCOPE, GOOGLE_CALENDAR_SCOPE] as const;
+/** 공유·구독 캘린더의 일정 읽기(명세 21 §7). 없이 동의한 연결은 기본 캘린더만 읽는다. */
+export const GOOGLE_SHARED_CALENDAR_SCOPES = ['https://www.googleapis.com/auth/calendar.calendarlist.readonly', 'https://www.googleapis.com/auth/calendar.events.readonly'] as const;
+export const GOOGLE_SCOPES = ['openid', 'email', GOOGLE_MAIL_SCOPE, GOOGLE_CALENDAR_SCOPE, ...GOOGLE_SHARED_CALENDAR_SCOPES] as const;
 
 const NAVER_IMAP_DEFAULT_HOST = 'imap.naver.com';
 /** 네이버 연결 정보 기록의 `sites`. 앱이 `bind` 를 서명할 때도 이 값이다. */

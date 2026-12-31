@@ -1,3 +1,4 @@
+import { withUsageCharge } from '@pickle/agent';
 /**
  * 가짜 모델 서버(dev-llm) e2e: worker 의 대화 차례·작업 + 실제 모델 라우터 + dev-llm + 가짜 가게 + Chromium.
  * `docs/dev-llm.md` 의 핵심 말만 잇고, 나머지 말 알아듣기는 api 의 순수 시험이 본다.
@@ -76,9 +77,9 @@ describe.skipIf(!exe)('가짜 모델 서버로 도는 주문 흐름', { timeout:
     const deps = { db: e.t.db, redis: e.redis };
     const say = async (text: string) => {
       const { message } = await postMessage(e.t.db, e.redis, { userId, role: 'user', kind: 'text', body: { text } });
-      await turn(deps, userId, message.id);
+      await withUsageCharge(async () => {}, () => turn(deps, userId, message.id));
     };
-    const run = (taskId: string) => runTask({ ...deps, router, computer: shop.computer }, taskId);
+    const run = (taskId: string) => withUsageCharge(async () => {}, () => runTask({ ...deps, router, computer: shop.computer }, taskId));
     const cards = () => events.got.filter((g) => g.type === 'card.created' && (g.payload as { bundleRef: string }).bundleRef === 'permission-card@2').length;
     /** `count` 번째 허락 카드가 뜰 때까지. 카드 없이 작업이 끝나면 드러낸다. */
     const card = async (done: Promise<void>, count = 1) => {
@@ -94,7 +95,7 @@ describe.skipIf(!exe)('가짜 모델 서버로 도는 주문 흐름', { timeout:
     const said = async () => (await e.t.db.select().from(messages).where(eq(messages.userId, userId)).orderBy(asc(messages.seq))).filter((m) => m.role === 'pickle' && m.kind === 'text').map((m) => (m.body as { text: string }).text);
     const press = (requestId: string, optionId: string) => answerPermission({ ...deps, now: Date.now }, { userId, requestId, optionId });
     const steps = async (taskId: string) => (await e.t.db.select().from(taskSteps).where(eq(taskSteps.taskId, taskId)).orderBy(taskSteps.seq)).map((s) => s.tool);
-    const resume = (taskId: string, requestId: string) => resumeTask({ ...deps, router, computer: shop.computer }, taskId, requestId);
+    const resume = (taskId: string, requestId: string) => withUsageCharge(async () => {}, () => resumeTask({ ...deps, router, computer: shop.computer }, taskId, requestId));
     return { userId, queued, say, run, resume, card, said, press, steps };
   }
 

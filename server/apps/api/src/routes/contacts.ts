@@ -3,7 +3,7 @@ import { randomInt } from 'node:crypto';
 import { and, asc, count, desc, eq, inArray, isNull, ne, notExists, or, sql } from 'drizzle-orm';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { blocks, contactGroupMembers, contactGroups, contacts, invites, neverItems, peerErrands, peerMessages, pickles, users, type DbExecutor } from '@pickle/db';
-import { addBuiltinNever, isBuiltinNever, neverList, answerPhonebookAsk, bumpShareVersion, forgetUnlinked, linkedPhonebook, lockPhonebook, phonebookAsks, publishEnvelope, unlinkPeer, isGone, lockPeerPair, onConnected, onDisconnected, peerAlias, publishEvent, runPeer, type ContactFinder } from '@pickle/events';
+import { addBuiltinNever, isBuiltinNever, neverList, answerPhonebookAsk, bumpShareVersion, forgetUnlinked, linkedPhonebook, lockPhonebook, phonebookAsks, publishEnvelope, unlinkPeer, isGone, lockPeerPair, onConnected, onDisconnected, peerAlias, publishEvent, runPeer, type ContactFinder, declineFriendRequest, noteDirectAdd, pendingFriendRequests, type FriendNotice, type PeerWork } from '@pickle/events';
 import { DELETED_USER_NAME,
   CONTACT_LEVELS,
   GROUPS_MAX,
@@ -13,6 +13,7 @@ import { DELETED_USER_NAME,
   type PickleLook,
   type ContactLevel,
   type ContactsResponse,
+  type FriendRequestDto,
   type InboxItemDto,
   type NeverItemDto,
   localeOf,
@@ -109,7 +110,7 @@ export function registerContactRoutes(app: FastifyInstance, ctx: AppContext): vo
 
   const changed = (userId: string) => publishEvent(db, redis, userId, 'contacts.changed', {});
 
-  /** 상대들의 피클 모습. 어느 쪽이든 차단했거나 삭제한 사용자는 빠진다. */
+  /** 상대들의 피클 모습. 내가 차단했거나 삭제한 사용자는 빠진다. 상대가 나를 차단한 것은 드러내지 않는다(명세 21 §6). */
   async function looksFor(userId: string, peerIds: string[]): Promise<Map<string, PickleLook>> {
     if (!peerIds.length) return new Map();
     const rows = await db
@@ -120,7 +121,7 @@ export function registerContactRoutes(app: FastifyInstance, ctx: AppContext): vo
         and(
           inArray(pickles.userId, peerIds),
           isNull(users.deletedAt),
-          notExists(db.select({ x: sql`1` }).from(blocks).where(or(and(eq(blocks.userId, userId), eq(blocks.peerUserId, pickles.userId)), and(eq(blocks.userId, pickles.userId), eq(blocks.peerUserId, userId))))),
+          notExists(db.select({ x: sql`1` }).from(blocks).where(and(eq(blocks.userId, userId), eq(blocks.peerUserId, pickles.userId)))),
         ),
       );
     return new Map(rows.map((r) => [r.userId, r.look as PickleLook]));
@@ -252,6 +253,94 @@ export function registerContactRoutes(app: FastifyInstance, ctx: AppContext): vo
     });
   }
 
+  /** 직접 추가(ID·QR·초대 링크·요청 수락) 하나. 연락처 쌍 잠금을 잡은 트랜잭션에서 부른다. */
+  async function addDirect(
+    w: PeerWork,
+    o: { userId: string; peerId: string; alias: string; level?: ContactLevel; groups: string[] },
+  ): Promise<{ contact: ContactDto; added: boolean; notice: FriendNotice | null }> {
+    const { userId, peerId, alias, groups } = o;
+    if (await isGone(w.tx, peerId)) throw notFound();
+    // 직접 추가하면 그 상대를 지웠던 기억도 지운다(명세 17 §6).
+    if (identity) await forgetUnlinked(w.tx, userId, [peerId]);
+    // 다시 추가하는 것은 차단을 푸는 것이다.
+    await w.tx.delete(blocks).where(and(eq(blocks.userId, userId), eq(blocks.peerUserId, peerId)));
+    // 요청에 단계가 없고 초대 링크로 이어진 둘이면 내 기본 공개 범위로 넣는다(명세 16 §8).
+    const [linked] = o.level
+      ? []
+      : await w.tx
+          .select({ level: users.inviteLevel })
+          .from(users)
+          .innerJoin(invites, or(and(eq(invites.inviterUserId, userId), eq(invites.usedBy, peerId)), and(eq(invites.inviterUserId, peerId), eq(invites.usedBy, userId))))
+          .where(eq(users.id, userId))
+          .limit(1);
+    const initial = o.level ?? linked?.level;
+    const [inserted] = await w.tx
+      .insert(contacts)
+      .values({ userId, peerUserId: peerId, alias, ...(initial ? { level: initial } : {}) })
+      .onConflictDoNothing()
+      .returning(contactCols);
+    // `onConnected` 가 요청을 닫기 전에 본다.
+    const notice = await noteDirectAdd(w.tx, { userId, peerId, inserted: !!inserted, now: w.now });
+    if (!inserted) {
+      const [existing] = await w.tx.select(contactCols).from(contacts).where(and(eq(contacts.userId, userId), eq(contacts.peerUserId, peerId)));
+      return { contact: existing! as ContactDto, added: false, notice };
+    }
+    if (groups.length) {
+      const mine = await w.tx.select({ id: contactGroups.id }).from(contactGroups).where(and(eq(contactGroups.userId, userId), inArray(contactGroups.id, groups))).for('share');
+      if (mine.length !== groups.length) throw notFound();
+      await w.tx.insert(contactGroupMembers).values(groups.map((groupId) => ({ groupId, contactId: inserted.id })));
+    }
+    await onConnected(w, userId, peerId);
+    w.after(() => changed(userId));
+    return { contact: inserted as ContactDto, added: true, notice };
+  }
+
+  /**
+   * 커밋 뒤에 부른다. 받는 사람의 연락처 화면을 새로 고치고 알림을 맡긴다. 기다리지 않는다:
+   * 응답 시간이나 실패로 알림이 갔는지(차단당했는지)가 드러나지 않는다.
+   */
+  function announce(req: FastifyRequest, notice: FriendNotice | null): void {
+    if (!notice) return;
+    Promise.all([changed(notice.userId), ctx.noticeQueue.add('friend', { kind: 'friend', ...notice })]).catch((e) =>
+      req.log.error({ error: (e as Error).name }, '친구 알림을 맡기지 못함'),
+    );
+  }
+
+  route('GET', '/v1/friend-requests', async (_req, _reply, userId) => {
+    const pending = await pendingFriendRequests(db, userId);
+    const looks = await looksFor(userId, pending.map((r) => r.fromUserId));
+    const items: FriendRequestDto[] = await Promise.all(
+      pending.map(async (r) => ({ id: r.id, name: await peerName(db, r.fromUserId), createdAt: r.createdAt.toISOString(), ...(looks.get(r.fromUserId) ? { look: looks.get(r.fromUserId)! } : {}) })),
+    );
+    return { items };
+  });
+
+  route('POST', '/v1/friend-requests/:id/accept', async (req, _reply, userId) => {
+    const id = uuid((req.params as { id: string }).id);
+    const [found] = await pendingFriendRequests(db, userId, { id });
+    if (!found) throw notFound();
+    const peerId = found.fromUserId;
+    const { contact, notice } = await runPeer(ctx.peer, async (w) => {
+      await lockPeerPair(w.tx, userId, peerId);
+      // 그 사이에 거두었거나 거절·차단했을 수 있다.
+      if (!(await pendingFriendRequests(w.tx, userId, { id })).length) throw notFound();
+      return addDirect(w, { userId, peerId, alias: await peerName(w.tx, peerId), groups: [] });
+    });
+    announce(req, notice);
+    if (config.sms) await ctx.phonebookQueue.add('match', { owner: userId });
+    return contact;
+  });
+
+  // 요청한 쪽에는 아무것도 달라지지 않는다.
+  route('POST', '/v1/friend-requests/:id/decline', async (req, reply, userId) => {
+    const id = uuid((req.params as { id: string }).id);
+    const [found] = await pendingFriendRequests(db, userId, { id });
+    if (!found) throw notFound();
+    await declineFriendRequest(db, userId, found.fromUserId);
+    await changed(userId);
+    return reply.status(204).send();
+  });
+
   route('POST', '/v1/contacts', async (req, reply, userId) => {
     // 추가 확인 화면은 공개 범위와 그룹을 함께 정한다(명세 16 §9). 새로 추가할 때만 쓴다.
     const { errandId, level, groupIds } = body(req);
@@ -270,42 +359,11 @@ export function registerContactRoutes(app: FastifyInstance, ctx: AppContext): vo
       peerId = found.userId;
       alias = peerAlias(found.ownerName, found.contactId);
     }
-    const { contact, added } = await runPeer(ctx.peer, async (w) => {
+    const { contact, added, notice } = await runPeer(ctx.peer, async (w) => {
       await lockPeerPair(w.tx, userId, peerId);
-      if (await isGone(w.tx, peerId)) throw notFound();
-      // 직접 추가하면 그 상대를 지웠던 기억도 지운다(명세 17 §6).
-      if (identity) await forgetUnlinked(w.tx, userId, [peerId]);
-      // 다시 추가하는 것은 차단을 푸는 것이다.
-      await w.tx.delete(blocks).where(and(eq(blocks.userId, userId), eq(blocks.peerUserId, peerId)));
-      // 요청에 단계가 없고 초대 링크로 이어진 둘이면 내 기본 공개 범위로 넣는다(명세 16 §8).
-      const [linked] =
-        level !== undefined
-          ? []
-          : await w.tx
-              .select({ level: users.inviteLevel })
-              .from(users)
-              .innerJoin(invites, or(and(eq(invites.inviterUserId, userId), eq(invites.usedBy, peerId)), and(eq(invites.inviterUserId, peerId), eq(invites.usedBy, userId))))
-              .where(eq(users.id, userId))
-              .limit(1);
-      const initial = (level as ContactLevel | undefined) ?? linked?.level;
-      const [inserted] = await w.tx
-        .insert(contacts)
-        .values({ userId, peerUserId: peerId, alias, ...(initial ? { level: initial } : {}) })
-        .onConflictDoNothing()
-        .returning(contactCols);
-      if (inserted) {
-        if (groups.length) {
-          const mine = await w.tx.select({ id: contactGroups.id }).from(contactGroups).where(and(eq(contactGroups.userId, userId), inArray(contactGroups.id, groups))).for('share');
-          if (mine.length !== groups.length) throw notFound();
-          await w.tx.insert(contactGroupMembers).values(groups.map((groupId) => ({ groupId, contactId: inserted.id })));
-        }
-        await onConnected(w, userId, peerId);
-        w.after(() => changed(userId));
-        return { contact: inserted as ContactDto, added: true };
-      }
-      const [existing] = await w.tx.select(contactCols).from(contacts).where(and(eq(contacts.userId, userId), eq(contacts.peerUserId, peerId)));
-      return { contact: existing! as ContactDto, added: false };
+      return addDirect(w, { userId, peerId, alias, level: level as ContactLevel | undefined, groups });
     });
+    announce(req, notice);
     // 주소록에 있던 사람이면 번호를 붙인다.
     if (config.sms) await ctx.phonebookQueue.add('match', { owner: userId });
     return reply.status(added ? 201 : 200).send(contact);
@@ -409,6 +467,7 @@ export function registerContactRoutes(app: FastifyInstance, ctx: AppContext): vo
       await lockPeerPair(w.tx, userId, peerId);
       await w.tx.delete(contacts).where(and(eq(contacts.userId, userId), eq(contacts.peerUserId, peerId)));
       await w.tx.insert(blocks).values({ userId, peerUserId: peerId }).onConflictDoNothing();
+      await declineFriendRequest(w.tx, userId, peerId);
       await onDisconnected(w, userId, peerId, { blocked: true });
       w.after(() => changed(userId));
       const [b] = await w.tx.select({ id: blocks.id }).from(blocks).where(and(eq(blocks.userId, userId), eq(blocks.peerUserId, peerId)));

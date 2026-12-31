@@ -22,6 +22,7 @@
     <string name="push_input_secret">비밀 정보</string>
     <string name="push_input_access">접근이 꺼져 있어요</string>
     <string name="push_input_card_site">처음 넣는 곳이에요</string>
+    <string name="push_input_item_site">처음 넣는 곳이에요</string>
 
     <string name="vault_unlock_again">잠금 해제</string>
     <string name="push_hidden">앱에서 확인해 주세요</string>

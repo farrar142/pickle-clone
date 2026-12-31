@@ -450,6 +450,19 @@ class VaultScreenTest {
     }
 
     @Test
+    fun 사이트를_정하지_않은_비밀은_처음_넣는_곳의_확인을_서명한다() {
+        makeKey()
+        rule.setContent { Chat("item_site", ",\"recordId\":\"rec-fake-0001\",\"chain\":[\"pay.example\"]") }
+        awaitText("이곳에 넣기")
+        for (shown in listOf("처음 넣는 곳이에요", "가짜 상점", "pay.example")) rule.onNodeWithText(shown).assertExists()
+        click("이곳에 넣기")
+        awaitText("이곳에 넣기로 했어요")
+        val bind = node.sent("POST", "/v1/vault/requests/req-1/complete").single().getValue("bind").jsonPrimitive.content
+        val signed = "[\"pickle.vault.v1.item-site\",\"${FakeVault.USER}\",\"rec-fake-0001\",[\"pay.example\"]]"
+        assertEquals(true, verifies(node.signPk!!, signed.toByteArray(), bind))
+    }
+
+    @Test
     fun 시간이_지나_닫힌_카드는_까닭을_말한다() {
         makeKey()
         rule.setContent { Chat("code", ""","status":"expired"""") }

@@ -27,6 +27,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
+import app.pickleclone.designsystem.SwitchRow
 import app.pickleclone.designsystem.AddButton
 import app.pickleclone.designsystem.BottomDock
 import app.pickleclone.designsystem.ButtonKind
@@ -49,6 +50,7 @@ import app.pickleclone.ui.resources.vault_card_delete_confirm
 import app.pickleclone.ui.resources.vault_card_expired_on
 import app.pickleclone.ui.resources.vault_card_expiry
 import app.pickleclone.ui.resources.vault_card_holder
+import app.pickleclone.ui.resources.vault_card_zip
 import app.pickleclone.ui.resources.vault_card_tail
 import app.pickleclone.ui.resources.vault_irreversible
 import app.pickleclone.ui.resources.vault_load_failed
@@ -68,6 +70,7 @@ import app.pickleclone.ui.resources.vault_site_add
 import app.pickleclone.ui.resources.vault_site_remove
 import app.pickleclone.ui.resources.vault_site_remove_note
 import app.pickleclone.ui.resources.vault_site_wrong
+import app.pickleclone.ui.resources.vault_only_sites
 import app.pickleclone.ui.resources.vault_sites
 import app.pickleclone.ui.resources.vault_sites_missing
 import app.pickleclone.ui.resources.vault_update
@@ -314,7 +317,7 @@ private fun CardDetail(vault: Vault, item: VaultItemView, onDone: () -> Unit) {
     Form {
         Padded { Text(name, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface) }
         item.card?.let {
-            val rows = listOf(stringResource(Res.string.vault_card_expiry) to expiryText(vault, it.exp), stringResource(Res.string.vault_card_holder) to it.holder)
+            val rows = listOf(stringResource(Res.string.vault_card_expiry) to expiryText(vault, it.exp), stringResource(Res.string.vault_card_holder) to it.holder) + listOfNotNull(it.zip?.let { zip -> stringResource(Res.string.vault_card_zip) to zip })
             Padded {
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 LabelValues(rows)
@@ -336,16 +339,20 @@ private fun Value(text: String) {
 }
 
 /** 쓰이는 곳의 목록과 아직 더하지 않고 적어 둔 사이트. */
-private class SitesState(initial: List<String>) {
+internal class SitesState(initial: List<String>, restricted: Boolean = true, val fixed: String? = null) {
     var added by mutableStateOf(initial)
     var input by mutableStateOf("")
 
-    /** 저장할 사이트: 적어 둔 것이 바르면 함께 넣는다. */
-    val all: List<String> get() = siteOf(input)?.let { (added + it).distinct() } ?: added
+    /** 「특정 사이트에서만 사용」. */
+    var restricted by mutableStateOf(restricted)
+
+    /** 저장할 사이트: 적어 둔 것이 바르면 함께 넣는다. 스위치를 끄면 비운다. */
+    val all: List<String> get() = if (!restricted) emptyList() else siteOf(input)?.let { (added + it).distinct() } ?: added
 
     /** 저장할 수 없는 까닭. */
     val problem: StringResource?
         get() = when {
+            !restricted -> null
             input.isNotBlank() && siteOf(input) == null -> Res.string.vault_site_wrong
             all.isEmpty() -> Res.string.vault_sites_missing
             else -> null
@@ -357,12 +364,15 @@ private class SitesState(initial: List<String>) {
     }
 }
 
-/** 쓰이는 곳의 목록과 「사이트 추가」·「목록에서 빼기」. */
+/** 「특정 사이트에서만 사용」과, 켠 동안의 사이트 목록. */
 @Composable
-private fun SiteEditor(state: SitesState, enabled: Boolean, error: StringResource?) {
+internal fun SiteEditor(state: SitesState, enabled: Boolean, error: StringResource?) {
+    SwitchRow(stringResource(Res.string.vault_only_sites), checked = state.restricted, onCheckedChange = { state.restricted = it }, enabled = enabled)
+    if (!state.restricted) return
     SectionTitle(stringResource(Res.string.vault_sites))
     for (site in state.added) {
-        ListRow(site, trailing = { PickleButton(stringResource(Res.string.vault_site_remove), { state.added -= site }, kind = ButtonKind.TextDanger, enabled = enabled) })
+        if (site == state.fixed) ListRow(site)
+        else ListRow(site, trailing = { PickleButton(stringResource(Res.string.vault_site_remove), { state.added -= site }, kind = ButtonKind.TextDanger, enabled = enabled) })
     }
     Padded {
         if (state.added.isNotEmpty()) Text(stringResource(Res.string.vault_site_remove_note), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -427,7 +437,7 @@ private fun AddSecret(vault: Vault, onDone: () -> Unit) {
 
 @Composable
 private fun SecretDetail(vault: Vault, item: VaultItemView, onDone: () -> Unit) {
-    val sites = remember(item.id) { SitesState(item.sites.orEmpty()) }
+    val sites = remember(item.id) { SitesState(item.sites.orEmpty(), restricted = !item.sites.isNullOrEmpty()) }
     var checked by remember(item.id) { mutableStateOf(false) }
     var allowPlain by remember(item.id) { mutableStateOf(item.allowPlain) }
     var revealed by remember(item.id) { mutableStateOf<String?>(null) }
@@ -472,7 +482,7 @@ private fun SecretDetail(vault: Vault, item: VaultItemView, onDone: () -> Unit) 
                     }
                 },
                 Modifier.fillMaxWidth(),
-                enabled = !actions.busy && (sites.added != item.sites || sites.input.isNotBlank() || allowPlain != item.allowPlain),
+                enabled = !actions.busy && (sites.all != item.sites.orEmpty() || sites.restricted && sites.input.isNotBlank() || sites.restricted == item.sites.isNullOrEmpty() || allowPlain != item.allowPlain),
             )
             DeleteButton(Res.string.vault_secret_delete, stringResource(Res.string.vault_secret_delete_confirm, label), !actions.busy) {
                 actions.run { vault.deleteItem(item.id) }

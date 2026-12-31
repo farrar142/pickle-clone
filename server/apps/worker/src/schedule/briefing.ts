@@ -1,7 +1,7 @@
 // 아침 브리핑(schedule.briefing·briefing_deliver)(#483, 명세 06 §4). 준비 job 은 읽는 모델의 메일 요약만 만들고,
 // 모델 없는 부분은 보내는 때에 만든다. 메일·일정 글은 job 데이터·알림·로그에 남기지 않는다.
 import { withoutUsage } from '@pickle/agent';
-import { and, desc, eq, gt, inArray, isNull, lt, lte, ne, or } from 'drizzle-orm';
+import { and, desc, eq, gt, inArray, isNull, lt, lte, ne, or, sql } from 'drizzle-orm';
 import { briefingToolSet, inLocale, material, nowLine, runReader, TURN_ON_BRIEFING, speechWord, type AgentCall } from '@pickle/agent';
 import { cards, connections, memories, pendingActions, peerErrands, peerProposals, peerQuestions, permissionRequests, pickles, scheduleRuns, schedules, users } from '@pickle/db';
 import { BRIEFING_DEFAULT_TIME, BRIEFING_TITLE, briefingOffer, closeSettledOffers, createSchedule, insertCard, makeOffers, lockScheduleOwner, peerNameOf, postMessage, publishEnvelope, UNFINISHED_RUNS, hasCalendarDevice, userLocale } from '@pickle/events';
@@ -221,7 +221,7 @@ export async function decisionLines(deps: FeatureDeps, userId: string): Promise<
   const actions = await deps.db
     .select({ payload: pendingActions.payload })
     .from(pendingActions)
-    .where(and(eq(pendingActions.userId, userId), eq(pendingActions.kind, 'calendar_add'), inArray(pendingActions.state, ['open', 'failed']), or(isNull(pendingActions.expiresAt), gt(pendingActions.expiresAt, now))))
+    .where(and(eq(pendingActions.userId, userId), eq(pendingActions.kind, 'calendar_add'), inArray(pendingActions.state, ['open', 'failed']), sql`${pendingActions.payload}->>'undo' is distinct from 'true'`, or(isNull(pendingActions.expiresAt), gt(pendingActions.expiresAt, now))))
     .orderBy(pendingActions.createdAt);
   out.push(
     ...actions.map((a) => {

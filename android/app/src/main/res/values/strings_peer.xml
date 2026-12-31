@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="push_peer_channel">피클 대화</string>
+    <string name="friend_channel">친구</string>
 
 
 
