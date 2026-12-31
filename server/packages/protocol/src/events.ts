@@ -1,10 +1,11 @@
 import type { ReplyQuote } from './remaining.js';
 import type { CallEndReason, CallStatus, PhoneCallStatus } from './calls.js';
 import type { PickleLook } from './look.js';
+import type { UsageResponse } from './usage.js';
 import { validateEventSchema } from './schemas.js';
 
 export const SERVER_EVENT_TYPES = [
-  'hello', 'message.created', 'message.updated', 'message.ack', 'status.changed', 'pickle.ready', 'card.created', 'card.patch', 'artifact.created', 'artifact.deleted', 'device.request', 'autonomy.changed', 'contacts.changed', 'peer.changed', 'connection.updated', 'connection.failed', 'schedule.updated', 'memory.updated', 'call.changed', 'phone.changed', 'phone.line', 'pc.status', 'push', 'transfer.changed', 'messages.rewound', 'pickle.look', 'mcp.changed',
+  'hello', 'message.created', 'message.updated', 'message.ack', 'status.changed', 'pickle.ready', 'card.created', 'card.patch', 'artifact.created', 'artifact.deleted', 'device.request', 'autonomy.changed', 'contacts.changed', 'peer.changed', 'connection.updated', 'connection.failed', 'schedule.updated', 'memory.updated', 'call.changed', 'phone.changed', 'phone.line', 'pc.status', 'push', 'transfer.changed', 'messages.rewound', 'pickle.look', 'mcp.changed', 'usage.changed',
 ] as const;
 export const CLIENT_EVENT_TYPES = ['message.send', 'choice.select', 'permission.answer'] as const;
 
@@ -68,6 +69,8 @@ export type ServerEvent =
   | Envelope<'pickle.look', { look: PickleLook }>
   /** 내 MCP 연결이 바뀌었다. 앱은 다시 조회한다(명세 19 §4). */
   | Envelope<'mcp.changed', Record<string, never>>
+  /** 사용량 비율이 1% 바뀌었거나 소진·초기화(명세 21 §3). */
+  | Envelope<'usage.changed', UsageResponse>
   // 앱은 받으면 다시 조회한다(명세 05 §11).
   | Envelope<'contacts.changed', Record<string, never>>
   | Envelope<'peer.changed', { errandId: string }>

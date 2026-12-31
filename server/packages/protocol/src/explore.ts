@@ -49,8 +49,9 @@ export function localDay(ms: number, timeZone: string): string {
  * 새 `quote` 검사가 사용자 말풍선을 DB 에서 읽으면 이것을 거친다.
  */
 export function quotableText(body: unknown): string {
-  const b = body as { text?: unknown; fromExplore?: unknown; fromCall?: unknown } | null | undefined;
-  return b && !b.fromExplore && !b.fromCall && !isSpoken(b) && typeof b.text === 'string' ? b.text : '';
+  const b = body as { text?: unknown; fromExplore?: unknown; fromCall?: unknown; unanswered?: unknown } | null | undefined;
+  // 한도 때문에 답하지 않은 말은 근거가 아니다(명세 21 §3).
+  return b && !b.unanswered && !b.fromExplore && !b.fromCall && !isSpoken(b) && typeof b.text === 'string' ? b.text : '';
 }
 
 export const TRANSCRIPT_MARK = '[통화에서 받아 적은 말]';

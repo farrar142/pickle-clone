@@ -39,6 +39,8 @@ export const users = pgTable('users', {
   termsVersion: text('terms_version'),
   termsAgreedAt: ts('terms_agreed_at'),
   onboardingStep: text('onboarding_step').notNull().default('invite'),
+  /** 휴대폰 캘린더의 동작별 「허용/먼저 묻기」. 연결 행이 없어 사람에게 둔다. */
+  phoneActions: jsonb('phone_actions').$type<Record<string, 'allow' | 'ask'>>().notNull().default({}),
   // 사용자별 이벤트 순번. appendEvent 가 한 트랜잭션에서 올린다.
   lastEventSeq: bigint('last_event_seq', { mode: 'number' }).notNull().default(0),
   notifyTaskDone: boolean('notify_task_done').notNull().default(true),
@@ -56,6 +58,8 @@ export const users = pgTable('users', {
   /** 앱이 `Accept-Language` 로 알려 주는 화면 언어. 서버가 만드는 글을 이 언어로 낸다(명세 16 §10). */
   locale: text('locale').$type<'ko' | 'en' | 'ja'>().notNull().default('ko'),
   briefingState: text('briefing_state').$type<'offered' | 'created' | 'removed'>(),
+  /** 「티켓 자동 사용」(명세 21 §3). */
+  ticketAuto: boolean('ticket_auto').notNull().default(false),
   createdAt: createdAt(),
   /** 앱이 채팅을 마지막으로 띄운 때(명세 11 §11). */
   chatSeenAt: ts('chat_seen_at'),
@@ -787,6 +791,8 @@ export const connections = pgTable(
     watchLeaseUntil: ts('watch_lease_until'),
     /** 이 앱에서 안 것을 상대에게 말하는가(명세 18 §8). */
     peerShare: text('peer_share').$type<'never' | 'by_level'>().notNull().default('never'),
+    /** 이 연결의 동작별 「허용/먼저 묻기」(명세 21 §7). 없는 열쇠는 기본값이다. */
+    actions: jsonb('actions').$type<Record<string, 'allow' | 'ask'>>().notNull().default({}),
     createdAt: createdAt(),
   },
   (t) => [
@@ -1670,4 +1676,30 @@ export const phonebookProbes = pgTable(
   'phonebook_probes',
   { userId: userRef('user_id'), hash: text('hash').notNull(), at: ts('at').notNull().defaultNow() },
   (t) => [primaryKey({ columns: [t.userId, t.hash] }), index('phonebook_probes_at_idx').on(t.userId, t.at)],
+);
+
+/** 사용자의 하루 사용량 창(명세 21 §3). `resetAt` 이 지난 행은 다음에 셀 때 새 창이 된다. */
+export const usageWindows = pgTable('usage_windows', {
+  userId: userRef('user_id').primaryKey(),
+  used: bigint('used', { mode: 'number' }).notNull().default(0),
+  resetAt: ts('reset_at').notNull(),
+  /** 티켓으로 전화 통수를 되돌린 때. */
+  phoneResetAt: ts('phone_reset_at'),
+  /** 「한도 때문에 예약을 건너뜀」을 이 창에서 알린 때. */
+  skipNoticedAt: ts('skip_noticed_at'),
+});
+
+export const usageTickets = pgTable(
+  'usage_tickets',
+  {
+    id: id(),
+    userId: userRef('user_id').notNull(),
+    reason: text('reason').$type<'onboarding' | 'friends'>().notNull(),
+    seq: integer('seq').notNull().default(0),
+    usedAt: ts('used_at'),
+    /** 쓴 요청의 키. 같은 요청이 두 장을 쓰지 않게 한다. */
+    useKey: text('use_key'),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex('usage_tickets_grant_idx').on(t.userId, t.reason, t.seq), check('usage_tickets_reason_check', sql`${t.reason} IN ('onboarding', 'friends')`)],
 );

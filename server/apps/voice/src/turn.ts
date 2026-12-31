@@ -39,6 +39,7 @@ import { languageOf, loadCallSettings, loadConnectSettings, maskCardNumbers } fr
 import { DEFAULT_PREFIX, type Queues } from '@pickle/queues';
 import { confirmedAppointments } from '@pickle/core/base/appointments.js';
 import { launcherUrlOf } from '@pickle/core/base/config.js';
+import { billUsage } from '@pickle/core/base/usage.js';
 import { loadChatTools, type ChatToolResult, type Features } from '@pickle/core/base/feature.js';
 import { runScreenTools, screenOptions, usesIphone } from '@pickle/core/chat/screen.js';
 import { doneWork, promptState } from '@pickle/core/chat/promptState.js';
@@ -315,7 +316,8 @@ export function createCallTurn(deps: CallTurnDeps): CallTurn {
     let told = false;
     while (!input.signal.aborted) {
       try {
-        return await lock.run(input.userId, () => answer(input, say));
+        // 앱 안 통화의 차례는 사용량에서 깎는다(전화 대행의 모델은 통수로 센다).
+        return await billUsage(deps, input.userId, () => lock.run(input.userId, () => answer(input, say)));
       } catch (e) {
         if (!(e instanceof LockBusy)) throw e;
       }
