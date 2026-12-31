@@ -15,6 +15,7 @@ import {
 import { publishEnvelope, type Envelope } from '../bus.js';
 import type { PeerChange, PeerDeps, PeerWork, SpeakerAction, TurnToken } from './ports.js';
 import { isGone } from '../accountDeletion.js';
+import { settleFriendRequest } from '../friendRequests.js';
 import { allowedActions, ASKING_OWNER_TEXT, closeAfterReply, kstDayStart, openRefusal, PEER_LIMITS, type OpenRefusal } from './rules.js';
 
 type Errand = typeof peerErrands.$inferSelect;
@@ -353,6 +354,7 @@ const between = (a: string, b: string) =>
 /** 연락처를 더한 트랜잭션 안에서 부른다. 서로 연결됐으면 기다리던 용건을 잇는다. */
 export async function onConnected(w: PeerWork, a: string, b: string): Promise<void> {
   if (!(await isConnected(w.tx, a, b))) return;
+  await settleFriendRequest(w.tx, a, b);
   const held = await w.tx.select().from(peerErrands).where(and(between(a, b), eq(peerErrands.state, 'held'), eq(peerErrands.noRedeliver, false))).orderBy(asc(peerErrands.id)).for('update');
   for (const e of held) {
     await update(w.tx, e.id, { state: 'active' });

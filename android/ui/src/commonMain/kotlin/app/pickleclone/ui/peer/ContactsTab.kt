@@ -47,6 +47,7 @@ import app.pickleclone.designsystem.AddButton
 import app.pickleclone.designsystem.Chevron
 import app.pickleclone.designsystem.InitialAvatar
 import app.pickleclone.designsystem.ListRow
+import app.pickleclone.designsystem.LoadFailed
 import app.pickleclone.designsystem.PickleIcons
 import app.pickleclone.designsystem.PickleTheme
 import app.pickleclone.designsystem.SectionTitle
@@ -60,6 +61,10 @@ import app.pickleclone.ui.resources.Res
 import app.pickleclone.ui.resources.contact_add
 import app.pickleclone.ui.resources.contact_confirm
 import app.pickleclone.ui.resources.contacts_add
+import app.pickleclone.protocol.FriendRequest
+import app.pickleclone.ui.resources.friend_accept
+import app.pickleclone.ui.resources.friend_decline
+import app.pickleclone.ui.resources.friend_request_line
 import app.pickleclone.ui.resources.contacts_empty
 import app.pickleclone.ui.resources.contacts_failed
 import app.pickleclone.ui.resources.group_create
@@ -117,7 +122,7 @@ fun ContactsTab(
     val pending by ui.pendingContact.collectAsState()
     LaunchedEffect(pending) {
         pending?.let {
-            guard.tryLeave { stack = arrayListOf(CONFIRM + it) }
+            guard.tryLeave { stack = if (it.isEmpty()) arrayListOf() else arrayListOf(CONFIRM + it) }
             ui.onContactLinkShown()
         }
     }
@@ -217,6 +222,9 @@ private fun ContactList(
     val requests = LocalPeerTalkScreens.current.requests?.let { load -> rememberLoad(Unit) { load() }.value }.orEmpty()
     val calls = rememberPhoneList()?.calls.orEmpty().filter { !it.archived }.map { it.id }
     val unseen = SeenRecords.unseen(seenStore, requests + calls)
+    // 옛 서버(404)면 친구 요청 줄이 없다.
+    val friends = rememberLoad(Unit) { ui.service.friendRequests() }
+    val asking = friends.value.orEmpty()
     // 옛 서버(404)면 줄이 없다.
     val groups = rememberGroups(ui)?.value
     var selected by rememberSaveable { mutableStateOf<String?>(null) }
@@ -231,6 +239,14 @@ private fun ContactList(
             val unlinked = numbers.filterNot { it.id in linked }
             val people = if (linked.isEmpty()) list.contacts else list.contacts.sortedBy { it.shownName }
             LazyColumn(Modifier.fillMaxSize()) {
+                // 404(옛 서버)가 아닌 실패는 다시 읽게 한다.
+                if (friends.state is Load.Failed) item { LoadFailed(stringResource(Res.string.contacts_failed), friends.reload) }
+                items(asking, key = { "friend:${it.id}" }) { r ->
+                    FriendRequestRow(ui, r) {
+                        friends.reload()
+                        loader.reload()
+                    }
+                }
                 item { VerifyHint() }
                 if (unlinkedNow) item {
                     ResultLine(ResultKind.Succeeded, stringResource(Res.string.contact_unlinked), Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal, vertical = PickleTheme.spacing.md))
@@ -247,7 +263,7 @@ private fun ContactList(
                         },
                     )
                 }
-                if (list.contacts.isEmpty() && unlinked.isEmpty() && list.asks.isEmpty()) item {
+                if (list.contacts.isEmpty() && unlinked.isEmpty() && list.asks.isEmpty() && asking.isEmpty()) item {
                     Text(
                         stringResource(Res.string.contacts_empty),
                         Modifier.fillMaxWidth().padding(
@@ -277,6 +293,34 @@ private fun ContactList(
                 items(unlinked, key = { "number:${it.id}" }) { entry -> PhonebookRow(entry) { onNumber(entry.id) } }
             }
         }
+    }
+}
+
+/** 받은 친구 요청(명세 21 §6). 그새 없어진 요청(404)은 다시 읽어 지운다. */
+@Composable
+private fun FriendRequestRow(ui: ContactsUi, request: FriendRequest, reload: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    var busy by remember { mutableStateOf(false) }
+    var failed by remember { mutableStateOf(false) }
+    fun answer(accept: Boolean) {
+        busy = true
+        failed = false
+        scope.launch {
+            val result = ui.service.answerFriendRequest(request.id, accept)
+            if (result is ApiResult.Ok || (result is ApiResult.Failure && result.status == 404)) reload() else failed = true
+            busy = false
+        }
+    }
+    Column(
+        Modifier.fillMaxWidth().padding(horizontal = PickleTheme.spacing.screenHorizontal, vertical = PickleTheme.spacing.md),
+        verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.md),
+    ) {
+        Text(stringResource(Res.string.friend_request_line, request.name), style = MaterialTheme.typography.bodyLarge)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(PickleTheme.spacing.md)) {
+            PickleButton(stringResource(Res.string.friend_accept), { answer(true) }, kind = ButtonKind.Outline, enabled = !busy)
+            PickleButton(stringResource(Res.string.friend_decline), { answer(false) }, kind = ButtonKind.Text, enabled = !busy)
+        }
+        if (failed) ErrorBox(stringResource(Res.string.error_save_failed))
     }
 }
 

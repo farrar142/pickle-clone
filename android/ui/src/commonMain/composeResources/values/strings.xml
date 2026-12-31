@@ -853,7 +853,12 @@
     <string name="call_rate_limited">잠시 뒤에 다시 걸어 주세요</string>
     <string name="call_mic_denied">마이크를 허용해야 통화할 수 있어요</string>
     <string name="call_open_settings">설정 열기</string>
-    <string name="notifications_peer">피클 대화</string>
+    <string name="notifications_peer">%1$s하고 다른 피클의 대화</string>
+    <string name="notifications_friend_request">새 친구 요청</string>
+    <string name="notifications_friend_accept">친구 요청 수락됨</string>
+    <string name="friend_request_line">%1$s 님이 친구가 되고 싶어 해요</string>
+    <string name="friend_accept">수락</string>
+    <string name="friend_decline">거절</string>
     <string name="peer_detail">자세히</string>
     <string name="phone_title">연습 전화 · 내가 %1$s 역할</string>
     <string name="phone_pick_up">받기</string>

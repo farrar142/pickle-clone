@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, expect, it } from 'vitest';
-import { vaultKeys } from '@pickle/db';
+import { contacts, friendRequests, users, vaultKeys } from '@pickle/db';
 import { transferKey, transferTakenKey } from '@pickle/events';
 import { startNoticeMailWorker } from '@pickle/queues';
 import { runNoticeJob } from '../../src/notify/notice.js';
@@ -73,4 +73,30 @@ it('api 의 알림 메일 큐를 처리한다', async () => {
   await e.queues.noticeMail.add('mail', { userId, requestId: 'r' });
   expect(await handled).toEqual({ userId, requestId: 'r' });
   await consumer.close();
+});
+
+it('친구 알림은 스위치를 보고, 아직 기다리는 요청과 남아 있는 연락처만 알린다', async () => {
+  const [me, peer] = [await newSettingUser(e), await newSettingUser(e)];
+  await e.t.db.update(users).set({ name: '민수' }).where(eq(users.id, peer));
+  const sentTo: unknown[] = [];
+  const run = (what: 'request' | 'accept') =>
+    runNoticeJob(
+      { db: e.t.db, redis: e.redis, push: { ...push(), sendNotice: async (_to: string, data: unknown) => void sentTo.push(data) } },
+      { kind: 'friend', what, userId: me, peerId: peer },
+    );
+  await run('request');
+  await run('accept');
+  expect(sentTo).toEqual([]);
+  await e.t.db.insert(friendRequests).values({ fromUserId: peer, toUserId: me });
+  await e.t.db.insert(contacts).values({ userId: peer, peerUserId: me, alias: '지은' });
+  await run('request');
+  await e.t.db.insert(contacts).values({ userId: me, peerUserId: peer, alias: '단짝' });
+  await run('accept');
+  expect(sentTo).toEqual([
+    { type: 'friend_request', title: '민수 님이 친구가 되고 싶어 해요' },
+    { type: 'friend_accept', title: '단짝 님이 친구 요청을 수락했어요' },
+  ]);
+  await e.t.db.update(users).set({ notifyFriendAccept: false }).where(eq(users.id, me));
+  await run('accept');
+  expect(sentTo).toHaveLength(2);
 });

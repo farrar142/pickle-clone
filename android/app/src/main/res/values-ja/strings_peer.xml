@@ -1,3 +1,4 @@
 <resources>
     <string name="push_peer_channel">Pickleの会話</string>
+    <string name="friend_channel">友達</string>
 </resources>

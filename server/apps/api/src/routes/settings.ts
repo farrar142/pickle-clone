@@ -45,16 +45,17 @@ export function registerSettingsRoutes(app: FastifyInstance, ctx: AppContext): v
   }
 
   app.put('/v1/settings/notifications', { preHandler: auth }, async (req, reply) => {
-    const { all, taskDone, peer, progress } = (req.body ?? {}) as { all?: unknown; taskDone?: unknown; peer?: unknown; progress?: unknown };
+    const { all, taskDone, peer, progress, friendRequest, friendAccept } = (req.body ?? {}) as { [k in 'all' | 'taskDone' | 'peer' | 'progress' | 'friendRequest' | 'friendAccept']?: unknown };
     const valid = (v: unknown): v is boolean | undefined => v === undefined || typeof v === 'boolean';
-    if (![all, taskDone, peer, progress].every(valid) || [all, taskDone, peer, progress].every((v) => v === undefined)) {
+    const values = [all, taskDone, peer, progress, friendRequest, friendAccept];
+    if (!values.every(valid) || values.every((v) => v === undefined)) {
       return sendError(reply, new ApiError(400, 'invalid_request', '요청이 올바르지 않아요.'));
     }
     const [u] = await db
       .update(users)
-      .set({ notifyAll: all as boolean | undefined, notifyTaskDone: taskDone as boolean | undefined, notifyPeer: peer as boolean | undefined, notifyProgress: progress as boolean | undefined })
+      .set({ notifyAll: all as boolean | undefined, notifyTaskDone: taskDone as boolean | undefined, notifyPeer: peer as boolean | undefined, notifyProgress: progress as boolean | undefined, notifyFriendRequest: friendRequest as boolean | undefined, notifyFriendAccept: friendAccept as boolean | undefined })
       .where(eq(users.id, req.auth!.userId))
-      .returning({ all: users.notifyAll, taskDone: users.notifyTaskDone, peer: users.notifyPeer, progress: users.notifyProgress });
+      .returning({ all: users.notifyAll, taskDone: users.notifyTaskDone, peer: users.notifyPeer, progress: users.notifyProgress, friendRequest: users.notifyFriendRequest, friendAccept: users.notifyFriendAccept });
     return u;
   });
 }

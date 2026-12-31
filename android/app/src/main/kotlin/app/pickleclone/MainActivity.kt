@@ -140,6 +140,7 @@ class MainActivity : ComponentActivity() {
         when (intent?.action) {
             PushNotifier.ACTION_OPEN_CHAT -> lock.afterUnlock { controller.showChat() }
             PushNotifier.ACTION_OPEN_CARD -> lock.afterUnlock { controller.showChat(intent.getStringExtra(PushNotifier.EXTRA_CARD_ID)) }
+            PushNotifier.ACTION_OPEN_CONTACTS -> lock.afterUnlock { controller.showContacts() }
             PushNotifier.ACTION_OPEN_PHONE -> {
                 lock.afterUnlock { controller.showChat() }
                 // 걸려 온 통화는 덮개 위에 바로 뜬다.

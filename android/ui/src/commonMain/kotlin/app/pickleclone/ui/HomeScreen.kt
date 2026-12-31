@@ -254,6 +254,16 @@ fun ChatHomeScreen(
             inviting = false
         }
     }
+    // 연락처로 가는 알림·링크는 위를 덮은 화면을 닫는다.
+    androidx.compose.runtime.LaunchedEffect(pendingContact) {
+        if (pendingContact != null) {
+            profile = false
+            search = null
+            closeTask()
+            conversations = false
+            inviting = false
+        }
+    }
     val uris = LocalUriHandler.current
     val display = LocalDisplay.current
     val accountProfile = LocalAccountProfile.current != null

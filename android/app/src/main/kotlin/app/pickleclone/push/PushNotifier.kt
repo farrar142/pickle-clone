@@ -35,7 +35,7 @@ import app.pickleclone.ui.isChoice
 class PushNotifier(
     private val base: Context,
     /** 종류별 파일이 만드는 알림(`type=briefing`·`schedule`·`connection`·`phone`). */
-    private val notices: List<(Context, Map<String, String>) -> Notice?> = listOf(::briefingNotice, ::scheduleNotice, ::connectionNotice, ::phoneNotice),
+    private val notices: List<(Context, Map<String, String>) -> Notice?> = listOf(::briefingNotice, ::scheduleNotice, ::connectionNotice, ::phoneNotice, ::friendNotice),
     /** 그 전화의 받는 화면·통화 화면이 지금 눈앞에 있다. */
     private val phoneOnScreen: (String) -> Boolean = { id -> AppForeground.resumed && (base.applicationContext as? PickleApp)?.calls?.phone?.onScreen(id) == true },
     /** 앱 잠금이 켜져 있으면 알림에 내용을 싣지 않는다. */
@@ -141,6 +141,7 @@ class PushNotifier(
             NotificationKind.TaskDone -> TASK_DONE_CHANNEL_ID
             NotificationKind.Peer -> PEER_CHANNEL_ID
             NotificationKind.TaskProgress -> TaskProgressNotifier.CHANNEL_ID
+            NotificationKind.Friend -> FRIEND_CHANNEL_ID
         }
         val settings = deviceBlock(context, channel) ?: return null
         return { context.startActivity(settings) }
@@ -306,6 +307,11 @@ class PushNotifier(
         const val ACTION_OPEN_CHAT = BuildConfig.BASE_APPLICATION_ID + ".OPEN_CHAT"
         const val ACTION_OPEN_CARD = BuildConfig.BASE_APPLICATION_ID + ".OPEN_CARD"
         const val EXTRA_CARD_ID = "cardId"
+        const val ACTION_OPEN_CONTACTS = BuildConfig.BASE_APPLICATION_ID + ".OPEN_CONTACTS"
+        const val FRIEND_CHANNEL_ID = "friend"
+
+        /** 친구 요청·수락 알림을 누르면 연락처로 간다. */
+        fun openContactsIntent(context: Context): Intent = openChatIntent(context, "").setAction(ACTION_OPEN_CONTACTS)
 
         /** 알림을 누르면 앱을 열어 채팅으로 간다. */
         fun openChatIntent(context: Context, cardId: String): Intent =

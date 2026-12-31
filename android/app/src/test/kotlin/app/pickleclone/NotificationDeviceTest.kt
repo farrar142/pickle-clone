@@ -70,7 +70,7 @@ class NotificationDeviceTest {
         open()
         assertEquals(1, offRows())
         rule.onNode(isToggleable()).assertIsOn()
-        rule.onNodeWithText("피클 대화").performClick()
+        rule.onNodeWithText("삐뺘하고 다른 피클의 대화").performClick()
         val intent = shadowOf(rule.activity).nextStartedActivity
         assertEquals(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS, intent.action)
         assertEquals(PushNotifier.PEER_CHANNEL_ID, intent.getStringExtra(Settings.EXTRA_CHANNEL_ID))

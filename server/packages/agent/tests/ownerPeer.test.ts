@@ -46,6 +46,13 @@ describe('도구와 프롬프트', () => {
     }
   });
 
+  it('받은 친구 요청은 연락처 화면에서 답하라고 싣는다. 연락처가 없어도 같다', () => {
+    const text = peerLines({ contacts: [], errands: [], awaitingMe: [], friendRequests: ['지은'] }).join('\n');
+    expect(text).toContain('받은 친구 요청');
+    expect(text).toContain('「지은」');
+    expect(text).toContain('연락처 화면');
+  });
+
   it('약속은 시각·장소를, 취소한 것은 장소 없이 낸다', () => {
     const at = new Date('2026-12-26T10:00:00Z');
     const lines = appointmentLines([
