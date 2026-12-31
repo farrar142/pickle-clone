@@ -8,23 +8,29 @@ import type { LiveSignaling, SignalingEvents, SignalingSession } from './signali
 
 const TIMEOUT_MS = 5000;
 const LEFT_BUTTON = 1;
+const RIGHT_BUTTON = 3;
 
 const address = ({ host, port }: LiveConnection): string => `${host.includes(':') ? `[${host}]` : host}:${port}`;
 
-function nekoMessage(m: InputMessage): [string, object] {
+function nekoMessages(m: InputMessage): Array<[string, object]> {
   switch (m.t) {
     case 'move':
-      return ['control/move', { x: m.x, y: m.y }];
+      return [['control/move', { x: m.x, y: m.y }]];
     case 'down':
-      return ['control/buttondown', { code: LEFT_BUTTON }];
+      return [['control/buttondown', { code: LEFT_BUTTON }]];
     case 'up':
-      return ['control/buttonup', { code: LEFT_BUTTON }];
+      return [['control/buttonup', { code: LEFT_BUTTON }]];
+    case 'menu':
+      return [
+        ['control/buttondown', { code: RIGHT_BUTTON }],
+        ['control/buttonup', { code: RIGHT_BUTTON }],
+      ];
     case 'scroll':
-      return ['control/scroll', { delta_x: m.dx, delta_y: m.dy, control_key: false }];
+      return [['control/scroll', { delta_x: m.dx, delta_y: m.dy, control_key: false }]];
     case 'keydown':
-      return ['control/keydown', { keysym: m.keysym }];
+      return [['control/keydown', { keysym: m.keysym }]];
     case 'keyup':
-      return ['control/keyup', { keysym: m.keysym }];
+      return [['control/keyup', { keysym: m.keysym }]];
   }
 }
 
@@ -86,7 +92,7 @@ export const nekoSignaling: LiveSignaling = {
     return {
       answer: (sdp) => emit('signal/answer', { sdp: stripDataChannel(sdp) }),
       candidate: (c: IceCandidate) => emit('signal/candidate', { candidate: c.candidate, sdpMid: c.sdpMid, sdpMLineIndex: c.sdpMLineIndex }),
-      input: (m) => emit(...nekoMessage(m)),
+      input: (m) => nekoMessages(m).forEach((n) => emit(...n)),
       async close() {
         if (closing) return;
         closing = true;
