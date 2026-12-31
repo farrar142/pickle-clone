@@ -49,17 +49,22 @@ const input = new InputController(view, send, {
   // 이미 초점이 있어도 다시 준다: 앱에 다녀온 뒤에는 초점이 남아 있어도 자판과 이어지지 않는다.
   keyboard: (open) => {
     textarea.blur();
-    if (open) textarea.focus();
+    if (!open) return;
+    // 닫기 전의 글에 새 조합이 이어지지 않게 비우고 연다.
+    clearText();
+    textarea.focus();
   },
 });
 window.pickleLive = input;
 
 const measure = (): void => {
-  // `screen` 은 자판에 줄지 않는다.
-  input.resize({ width: window.innerWidth, height: window.innerHeight }, { width: video.videoWidth, height: video.videoHeight }, window.screen.height >= window.screen.width);
+  // `screen` 은 자판에 줄지 않는다. 아이폰은 돌려도 `screen.width`·`height` 가 그대로라 방향은 `screen.orientation` 에서 읽는다.
+  input.resize({ width: window.innerWidth, height: window.innerHeight }, { width: video.videoWidth, height: video.videoHeight }, window.screen.orientation.type.startsWith('portrait'));
 };
 addEventListener('resize', measure);
 video.addEventListener('resize', measure);
+// 방향 값은 `resize` 보다 늦게 바뀔 수 있다.
+screen.orientation.addEventListener('change', measure);
 
 let shown: LiveScreenState | null = null;
 let host: string | null = null;
@@ -152,6 +157,12 @@ textarea.addEventListener('beforeinput', (e) => {
   if (textarea.value === '' && e.inputType === 'deleteContentBackward') input.key(KEY.backspace);
 });
 textarea.addEventListener('keydown', (e) => {
+  // 아이폰 자판은 빈 textarea 의 지우기에 `beforeinput` 을 내지 않는다. 막으면 `beforeinput` 이 뒤따르지 않아 두 번 지워지지 않는다.
+  if (e.key === 'Backspace' && textarea.value === '' && !e.isComposing) {
+    e.preventDefault();
+    input.key(KEY.backspace);
+    return;
+  }
   const k = NAMED_KEYS[e.key];
   if (k === undefined || e.isComposing) return;
   e.preventDefault();

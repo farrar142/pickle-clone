@@ -102,6 +102,13 @@ describe('보이는 곳', () => {
     expect(low.view.scale).toBeCloseTo(full);
   });
 
+  it('화면 크기가 같아도 방향이 늦게 바뀌면 그 방향의 처음 상태로 연다', () => {
+    const { view, input } = make();
+    input.resize(portrait, video, false);
+    input.resize(portrait, video, true);
+    expect(view.zoom).toBe(1.8);
+  });
+
   it('확대한 채 옮기면 영상의 네 모서리에 닿고 빈 곳은 생기지 않는다', () => {
     const { view, input } = at(portrait);
     input.pan(9999, 9999);
@@ -127,7 +134,7 @@ describe('보이는 곳', () => {
     input.pan(-100, 0);
     const scale = view.scale;
     const middle = view.middle();
-    input.resize({ width: 400, height: 200 }, video);
+    input.resize({ width: 400, height: 200 }, video, true);
     expect(view.scale).toBeCloseTo(scale);
     expect(view.middle().x).toBeCloseTo(middle.x);
     expect(view.middle().y).toBeCloseTo(middle.y);
