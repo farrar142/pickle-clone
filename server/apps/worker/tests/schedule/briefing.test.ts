@@ -82,8 +82,6 @@ const cardRows = (userId: string) => e.t.db.select().from(cards).where(eq(cards.
 const cardsOf = async (userId: string) => (await cardRows(userId)).filter((c) => c.bundleRef.startsWith('briefing-card@')).map((c) => c.state as BriefingCardState);
 const offersOf = async (userId: string) => (await cardRows(userId)).filter((c) => c.bundleRef === 'offer-card@1').map((c) => c.state as OfferCardState & { requestId?: string });
 const answer = (userId: string, actionId: string, choice: OfferChoice) => answerOffer(e.t.db, e.redis, { userId, actionId, choice, now: clock });
-/** worker 의 정리가 브리핑을 켠 상태. */
-const accept = (_userId: string) => sweep();
 /** 보낼 때가 30분 뒤인 줄 선 실행. */
 async function queuedRun(userId: string) {
   const [s] = await briefings(userId);
@@ -98,7 +96,7 @@ const section = (c: BriefingCardState, title: RegExp) => c.sections.find((s) => 
 describe('사용량 소진', () => {
   it('아침 브리핑은 소진이어도 보낸다', async () => {
     const userId = await connected();
-    await accept(userId);
+    await sweep();
     const { run } = await queuedRun(userId);
     await chargeUsage(e.t.db, e.redis, userId, usageSettings().dailyUnits, clock);
     await prepare(run.id, userId);
@@ -117,7 +115,7 @@ describe('스테이징 확인의 당긴 브리핑', () => {
     const before = clock;
     clock = new Date(instantOf(day, 'Asia/Seoul').getTime() - (when === '낮' ? 0 : briefingLeadMs(userId) - 60_000));
     try {
-      await accept(userId);
+      await sweep();
       // 확인 스크립트가 다른 예약을 만드는 동안에도 worker 의 정리는 돈다.
       const patch = async () => {
         const [s] = await briefings(userId);
@@ -261,7 +259,7 @@ describe('처음부터 켜기', () => {
 describe('켜기', () => {
   it('끄거나 지우면 되살리지 않고, 채팅에서 부탁하면 켠다', async () => {
     const userId = await connected();
-    await accept(userId);
+    await sweep();
     const [s] = await briefings(userId);
     await removeSchedule(e.t.db, e.redis, { userId, id: s!.id }, clock);
     await sweep();
@@ -291,7 +289,7 @@ describe('켜기', () => {
 describe('준비와 보내기', () => {
   it('밤사이 메일·오늘 일정·결정할 일을 담고, 민감한 메일은 빼며, 카드 하나와 고정 문구 알림을 보낸다', async () => {
     const userId = await connected();
-    await accept(userId);
+    await sweep();
     const [task] = await e.t.db.insert(tasks).values({ userId, title: 't', goal: 'g' } as never).returning();
     await e.t.db.insert(permissionRequests).values({ userId, taskId: task!.id, kind: 'permission', title: '장보기 결제', status: 'open', callId: 'c', emoji: 'x', rows: [], options: [], holdUntil: clock } as never);
     await e.t.db.insert(pendingActions).values({ userId, kind: 'calendar_add', payload: { event: { title: '워크숍', start: '2026-12-30', end: '2026-12-30', place: null } } });
@@ -323,7 +321,7 @@ describe('준비와 보내기', () => {
 
   it('모델이 꺼져도 보낼 때에 가고, 지연 job 이 없으면 정리가 보낸다', async () => {
     const userId = await connected();
-    await accept(userId);
+    await sweep();
     const { run } = await queuedRun(userId);
     model = () => {
       throw new Error('down');
@@ -343,7 +341,7 @@ describe('준비와 보내기', () => {
 
   it('연결을 못 열면 결정할 일만 보낸다. 요약도 버린다', async () => {
     const userId = await connected();
-    await accept(userId);
+    await sweep();
     const { run } = await queuedRun(userId);
     model = () => textReply('요약 한 줄');
     await prepare(run.id, userId);
@@ -356,7 +354,7 @@ describe('준비와 보내기', () => {
 
   it('08:00~08:10 에 가는 브리핑은 밤사이 모은 것의 수를 끝에 붙이고 모음을 비운다', async () => {
     const userId = await connected();
-    await accept(userId);
+    await sweep();
     const { run } = await queuedRun(userId);
     await prepare(run.id, userId);
     const [u] = await e.t.db.select({ timezone: users.timezone }).from(users).where(eq(users.id, userId));
@@ -371,7 +369,7 @@ describe('준비와 보내기', () => {
 
   it('멈춘 브리핑은 보내지 않는다', async () => {
     const userId = await connected();
-    await accept(userId);
+    await sweep();
     const { run, schedule } = await queuedRun(userId);
     await e.t.db.update(scheduleRuns).set({ status: 'running' }).where(eq(scheduleRuns.id, run.id));
     await updateSchedule(e.t.db, e.redis, { userId, id: schedule.id, state: 'paused' }, clock);
@@ -382,7 +380,7 @@ describe('준비와 보내기', () => {
 
   it('오늘 아직 받지 않고 멈추면, 보낼 때가 지나도 오지 않는다', async () => {
     const userId = await connected();
-    await accept(userId);
+    await sweep();
     const { run, schedule } = await queuedRun(userId);
     await updateSchedule(e.t.db, e.redis, { userId, id: schedule.id, state: 'paused' }, clock);
     clock = new Date(run.deliverAt!.getTime() + 60_000);
@@ -396,8 +394,7 @@ describe('준비와 보내기', () => {
 it('브리핑이 켜진 사람의 따라잡기는 준비 때로 옮기고, 끈 사람은 새벽 그대로다', async () => {
   const on = await connected();
   const off = await connected();
-  await accept(on);
-  await accept(off);
+  await sweep();
   const dawn = new Date(clock.getTime() + 2 * HOUR);
   await e.t.db.update(connections).set({ nextSyncAt: dawn });
   await sweep();
@@ -412,7 +409,7 @@ it('브리핑이 켜진 사람의 따라잡기는 준비 때로 옮기고, 끈 �
 
 it('매주 브리핑은 담을 것을 지키고, 준비가 하루 넘게 남으면 따라잡기는 새벽 그대로다', async () => {
   const userId = await connected();
-  await accept(userId);
+  await sweep();
   const [s] = await briefings(userId);
   const today = wallTime(clock, dawnZone()).getUTCDay();
   const weekly = (rule: object) => updateSchedule(e.t.db, e.redis, { userId, id: s!.id, rule: { every: 'weekly', weekday: (today + 3) % 7, time: '08:00', ...rule } as never }, clock);
