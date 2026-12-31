@@ -5,6 +5,10 @@ import kotlin.time.Clock
 import kotlin.time.Instant
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.daysUntil
+import kotlinx.datetime.toLocalDateTime
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -53,6 +57,24 @@ data class PhoneEventValues(
     /** 만들기의 반복 규칙(`FREQ=…`). */
     val rrule: String? = null,
 )
+
+private val WEEK = listOf("SU", "MO", "TU", "WE", "TH", "FR", "SA")
+
+/** [from] 의 시작에서 [to] 의 시작까지 [timeZone] 의 달력으로 며칠인가. */
+fun movedDays(from: PhoneEventValues, to: PhoneEventValues, timeZone: String): Int {
+    fun day(v: PhoneEventValues) = if (v.allDay) LocalDate.parse(v.start.take(10)) else Instant.parse(v.start).toLocalDateTime(TimeZone.of(timeZone)).date
+    return day(from).daysUntil(day(to))
+}
+
+/** 반복 전체를 [days] 일 옮길 때 RRULE 의 요일·날짜도 함께 옮긴다. */
+fun shiftRule(rule: String, days: Int): String = rule.split(';').joinToString(";") { part ->
+    val value = part.substringAfter('=')
+    when (part.substringBefore('=')) {
+        "BYDAY" -> "BYDAY=" + value.split(',').joinToString(",") { it.dropLast(2) + WEEK[(WEEK.indexOf(it.takeLast(2)) + days).mod(7)] }
+        "BYMONTHDAY" -> value.toIntOrNull()?.plus(days)?.takeIf { it in 1..31 }?.let { "BYMONTHDAY=$it" } ?: part
+        else -> part
+    }
+}
 
 /** OS 캘린더. `update`·`delete` 는 반복 일정이면 그 한 번만 바꾼다. */
 interface PhoneCalendarStore {

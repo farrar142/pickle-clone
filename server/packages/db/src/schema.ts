@@ -1003,6 +1003,8 @@ export const scheduleRuns = pgTable(
     status: text('status').$type<'queued' | 'running' | 'delivering' | 'waiting' | 'succeeded' | 'failed' | 'skipped' | 'missed' | 'cancelled' | 'expired'>().notNull().default('queued'),
     taskId: uuid('task_id').references((): AnyPgColumn => tasks.id, { onDelete: 'set null' }),
     summary: text('summary'),
+    /** 하루 사용량 소진 때문에 건너뛴 실행(`skipped`). */
+    limited: boolean('limited').notNull().default(false),
     deliverAt: ts('deliver_at'),
     heartbeatAt: ts('heartbeat_at'),
     startedAt: ts('started_at'),

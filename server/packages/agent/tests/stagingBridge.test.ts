@@ -7,7 +7,7 @@ import { generateText } from 'ai';
 import { afterAll, describe, expect, it } from 'vitest';
 import { startToolServer } from '../../../apps/claude-bridge/src/mcp.js';
 import { createBridge } from '../../../apps/claude-bridge/src/server.js';
-import { createModelRouter, LlmNotConfiguredError, loadLlmConfig, loadModelProviders, pickRouter, readerProviders } from '../src/index.js';
+import { createModelRouter, LlmNotConfiguredError, loadLlmConfig, loadModelProviders, pickRouter, readerProviders, withUsageCharge } from '../src/index.js';
 import { sseText } from './sse.js';
 
 const TOKEN = 'bridge-token-for-tests';
@@ -77,5 +77,13 @@ describe('스테이징의 진짜 모델 다리', () => {
     chosen.delete('review');
     await expect(ask('review', 'main', 'bridge')).rejects.toThrow(LlmNotConfiguredError);
     expect(sent).toEqual([new URL(bridgeUrl).host]);
+  });
+
+  it('`claude -p` 다리를 거친 호출도 같은 에너지 단위로 깎인다', async () => {
+    const { ask } = setup();
+    const got: number[] = [];
+    await withUsageCharge(async (n) => void got.push(n), () => ask('review'));
+    // 가짜 `claude`: 입력 11, 출력 7, haiku 가중치 1.
+    expect(got).toEqual([(11 + 5 * 7) * 1]);
   });
 });

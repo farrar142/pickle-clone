@@ -78,7 +78,13 @@ async function addedByPickle(deps: FeatureDeps, userId: string, ids: string[]): 
     .select({ id: plain })
     .from(pendingActions)
     .where(and(eq(pendingActions.userId, userId), eq(pendingActions.kind, 'calendar_add'), inArray(plain, hex)));
-  return new Set(rows.map((r) => r.id));
+  // 카드 없이 넣은 일정의 id 는 「되돌리기」가 지울 대상에 적혀 있다.
+  const written = sql<string>`${pendingActions.payload}#>>'{google,eventId}'`;
+  const direct = await deps.db
+    .select({ id: written })
+    .from(pendingActions)
+    .where(and(eq(pendingActions.userId, userId), sql`${pendingActions.payload}->>'undo' = 'true'`, inArray(written, hex)));
+  return new Set([...rows, ...direct].map((r) => r.id));
 }
 
 /**

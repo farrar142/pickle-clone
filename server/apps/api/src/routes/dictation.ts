@@ -1,5 +1,6 @@
 // 받아쓰기 `/v1/dictation`(명세 15 §5). 소리와 글은 파일에도 DB 에도 로그에도 남기지 않는다.
 import { randomUUID } from 'node:crypto';
+import { usageStanding } from '@pickle/events';
 import { DICTATION_LIMITS, voiceFull, type DictationSession } from '@pickle/protocol';
 import type { SpeechToText, VoiceGateway } from '@pickle/voice';
 import type { FastifyInstance } from 'fastify';
@@ -44,6 +45,8 @@ export function registerDictationRoutes(app: FastifyInstance, ctx: AppContext): 
 
   app.post('/v1/dictation/session', { preHandler: auth }, async (req): Promise<DictationSession> => {
     if (!dictation || limiter.peek(req.auth!.userId) !== null) return device;
+    // 소진이면 서버 인식을 쓰지 않는다(명세 21 §3).
+    if ((await usageStanding(ctx.db, req.auth!.userId, new Date(ctx.now()))) !== 'ok') return device;
     const voice = await dictation.gateway.health().catch(() => null);
     if (!voice || voiceFull(voice, 0)) return device;
     // 올리기만 시키고 기다리지 않는다. 못 올려도 글을 받을 때 다시 올린다.
