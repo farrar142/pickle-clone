@@ -327,7 +327,7 @@ private fun TaskStates(row: List<AccessEntry>, onOpen: (AccessEntry) -> Unit) {
         )
         if (expanded) {
             Column(Modifier.padding(start = PickleTheme.spacing.lg)) {
-                for (entry in row) EntryRow(listOf(entry)) { onOpen(entry) }
+                for (entry in row) EntryRow(listOf(entry), emptyList()) { onOpen(entry) }
             }
         }
     }
