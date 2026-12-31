@@ -67,6 +67,10 @@ import app.pickleclone.ui.resources.friend_decline
 import app.pickleclone.ui.resources.friend_request_line
 import app.pickleclone.ui.resources.contacts_empty
 import app.pickleclone.ui.resources.contacts_failed
+import app.pickleclone.ui.resources.contacts_ticket_progress
+import app.pickleclone.ui.resources.contacts_ticket_reward
+import app.pickleclone.ui.LocalUsage
+import app.pickleclone.protocol.UsageState
 import app.pickleclone.ui.resources.group_create
 import app.pickleclone.ui.resources.group_edit
 import app.pickleclone.ui.resources.empty_contacts
@@ -228,6 +232,9 @@ private fun ContactList(
     // 옛 서버(404)면 줄이 없다.
     val groups = rememberGroups(ui)?.value
     var selected by rememberSaveable { mutableStateOf<String?>(null) }
+    val usage = LocalUsage.current
+    LaunchedEffect(usage, loader.state) { usage?.refresh() }
+    val friendCount = usage?.state?.takeIf { it.enabled }?.friends
     val group = groups?.firstOrNull { it.id == selected }
     Column(Modifier.fillMaxSize()) {
         TabTitle(title)
@@ -248,6 +255,10 @@ private fun ContactList(
                     }
                 }
                 item { VerifyHint() }
+                // 친구 3명 티켓(명세 21 §15)의 진행. 받은 뒤에는 없다.
+                if (friendCount != null) item {
+                    ListRow(stringResource(Res.string.contacts_ticket_progress, friendCount, UsageState.FRIENDS_GOAL), detail = stringResource(Res.string.contacts_ticket_reward))
+                }
                 if (unlinkedNow) item {
                     ResultLine(ResultKind.Succeeded, stringResource(Res.string.contact_unlinked), Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal, vertical = PickleTheme.spacing.md))
                 }
