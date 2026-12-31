@@ -106,7 +106,7 @@ const speakable = (e: Errand): boolean => e.state === 'active' || (e.state === '
 
 export type OpenResult = { ok: true; errandId: string } | { ok: false; reason: OpenRefusal | 'not_contact' };
 
-export async function openErrand(deps: PeerDeps, o: { requesterId: string; responderId: string; quote: string }): Promise<OpenResult> {
+export async function openErrand(deps: PeerDeps, o: { requesterId: string; responderId: string; quote: string; followsErrandId?: string }): Promise<OpenResult> {
   return runPeer(deps, async (w): Promise<OpenResult> => {
     const { tx, now } = w;
     // 한도를 세는 동안 같은 사람의 다른 새 용건은 기다린다.
@@ -135,7 +135,7 @@ export async function openErrand(deps: PeerDeps, o: { requesterId: string; respo
     const [blocked] = await tx.select({ id: blocks.id }).from(blocks).where(and(eq(blocks.userId, o.responderId), eq(blocks.peerUserId, o.requesterId)));
     const [e] = await tx
       .insert(peerErrands)
-      .values({ requesterId: o.requesterId, responderId: o.responderId, quote: o.quote, state: connected ? 'active' : 'held', turnUserId: o.requesterId, noRedeliver: !!blocked, createdAt: now })
+      .values({ requesterId: o.requesterId, responderId: o.responderId, quote: o.quote, state: connected ? 'active' : 'held', turnUserId: o.requesterId, noRedeliver: !!blocked, createdAt: now, followsErrandId: o.followsErrandId ?? null })
       .returning();
     await enqueue(w, e!.id);
     w.changed({ errandId: e!.id, userIds: [o.requesterId], kind: 'opened' });

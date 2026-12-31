@@ -71,6 +71,7 @@ import {
   isSettingToolName,
   isOwnerPeerToolName,
   ownerPeerToolSet,
+  READ_ERRAND,
   asksLookNow,
   isSmallTalk,
   splitAsks,
@@ -444,11 +445,13 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
         for (let n = 1; ; n += 1) {
           const lateAnswers = await buttonAnswersAfter(deps, userId, m.seq);
           const movable = (hasTargets && (state.open.length > 0 || running.length > 0)) || state.buttons.length > 0;
-          const peer = await peerState(db, userId);
+          const peer = await peerState(db, userId, opts.now?.() ?? new Date());
           const appointments = await confirmedAppointments(db, userId, opts.now?.() ?? new Date());
           // 연락처가 없는 사람에게는 보이지 않는다.
           const known = peer.contacts.length > 0;
-          const peerTools = ownerPeerToolSet({ talk: known && !!opts.peer, cancel: peer.errands.length > 0 && !!opts.peer, remember: true, invite: !!opts.peer, allow: peer.errands.length > 0 || reachable.length > 0 });
+          // 통화에서는 상대의 말을 읽지 않는다(명세 21 §4).
+          const canRead = !!opts.features && !isCallBubble(m) && (peer.errands.length > 0 || !!peer.past);
+          const peerTools = ownerPeerToolSet({ talk: known && !!opts.peer, cancel: peer.errands.length > 0 && !!opts.peer, remember: true, invite: !!opts.peer, allow: peer.errands.length > 0 || reachable.length > 0, read: canRead });
           // 도구를 올릴 때부터 이력의 표시를 본다.
           Object.assign(toolMarks, marks);
           const feature = await loadChatTools(opts.features, { userId, messageId, userText: quotable, said: pendingText, marks: toolMarks, latest, ...(isCallBubble(m) ? { call: true as const } : {}) });
@@ -457,7 +460,7 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
           const notes = [...(feature.running ? [`켜 둔 것: ${feature.running.join(', ') || '없음'}`] : []), ...(askedCard ? [(await hasOpenPhoneCard(db, userId)) ? CARD_MISSED_NOTE : NO_OPEN_CARD_NOTE] : []), ...(screenOnly ? [BUTTON_MISSED_NOTE] : []), ...(lookOnly ? [CONTACT_MISSED_NOTE] : []), ...(askedRelay ? [RELAY_ASKED_NOTE] : []), ...(askedChange ? [CHANGE_MISSED_NOTE] : []), ...(retriedStyle && !styleSet ? [STYLE_MISSED_NOTE] : []), ...(copiedRecord ? [RECORD_COPIED_NOTE] : [])];
           const step = await runAgentStep({
             router,
-            system: buildSystemPrompt({ said: languageOf(quotableText(m.body)) ?? languageOf(quotable) ?? u.locale, locale: u.locale, ...(opts.peer ? { peer: { ...peer, phonebook: feature.has(FIND_PHONEBOOK) } } : {}), appointments, usage: await usagePromptLine(db, userId, opts.now?.() ?? new Date()), userName: u.name ?? '사용자', pickleName: state.pickleName, speechStyle: state.speechStyle, activeTasks: active, computer: opts.computerQueue !== undefined, autonomy: state.autonomy, rules: state.rules, records: state.records, addresses: state.addresses, done: await doneWork(db, userId), settingTools: true, ...(opts.accountDeletion ? { accountDeletion: true } : {}), waiting: state.waiting, buttonCards: state.buttons, running, lateAnswers, connected: feature.connected, guides: [...feature.guides, ...(attachments ? [ATTACHMENT_GUIDE] : [])], ...(opts.vault ? { vault: { secrets: await vaultSecrets(db, userId), turn: opts.computerQueue !== undefined } } : {}) }),
+            system: buildSystemPrompt({ said: languageOf(quotableText(m.body)) ?? languageOf(quotable) ?? u.locale, locale: u.locale, ...(opts.peer ? { peer: { ...peer, phonebook: feature.has(FIND_PHONEBOOK), canRead } } : {}), appointments, usage: await usagePromptLine(db, userId, opts.now?.() ?? new Date()), userName: u.name ?? '사용자', pickleName: state.pickleName, speechStyle: state.speechStyle, activeTasks: active, computer: opts.computerQueue !== undefined, autonomy: state.autonomy, rules: state.rules, records: state.records, addresses: state.addresses, done: await doneWork(db, userId), settingTools: true, ...(opts.accountDeletion ? { accountDeletion: true } : {}), waiting: state.waiting, buttonCards: state.buttons, running, lateAnswers, connected: feature.connected, guides: [...feature.guides, ...(attachments ? [ATTACHMENT_GUIDE] : [])], ...(opts.vault ? { vault: { secrets: await vaultSecrets(db, userId), turn: opts.computerQueue !== undefined } } : {}) }),
             messages: withAttachments(modelMessages, historyLength - 1, attached.parts),
             tools: screenOnly ? { [OPEN_SCREEN]: baseTools[OPEN_SCREEN]! } : lookOnly ? { [FIND_PHONEBOOK]: feature.tools[FIND_PHONEBOOK]! } : { ...baseTools, ...peerTools, ...(ahead ? without(feature.tools, LOOK_UP) : feature.tools), ...(movable ? cardToolSet() : {}) },
             abortSignal: deadline,
@@ -555,8 +558,15 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
             if (typeof name === 'string') sought.push(name);
           }
           const peerCalls = step.calls.filter((c) => isOwnerPeerToolName(c.name) && c.name in peerTools);
-          const peerContext = { db, redis, userId, messageId, saidAt: m.createdAt, said: quotable, before: quotableText(before?.body), peer: opts.peer, ...(bookKey ? { book: { secret: bookKey, sought } } : {}) };
+          const peerContext = { db, redis, userId, messageId, saidAt: m.createdAt, said: quotable, before: quotableText(before?.body), peer: opts.peer, ...(bookKey ? { book: { secret: bookKey, sought } } : {}), ...(canRead ? { reader: { db, redis, now: opts.features!.deps.now, router: opts.features!.deps.router, personalDataProviders: opts.features!.deps.connect.personalDataProviders } } : {}) };
           const peerResults = await runPeerTools(peerContext, peerCalls);
+          // 상대 피클의 말을 읽었다: 바깥 글이다(명세 21 §4).
+          if (peerResults.some((r) => r.ok && r.call.name === READ_ERRAND)) {
+            latest.read = true;
+            marks = joinMarks(marks, await readNow(db));
+            Object.assign(toolMarks, marks);
+            keepProvider();
+          }
           const wanted = smallTalk || cardOutcome.changing ? [] : step.calls.filter((c) => isComputerToolName(c.name) || (c.name === USE_PC && c.name in baseTools) || c.name === ASK_PERMISSION || (opts.vault && c.name === REQUEST_ACCESS) || (opts.vault && c.name === REQUEST_CARD) || (opts.vault && c.name === REQUEST_SECRET) || feature.startsTask.includes(c.name) || feature.handsOff(c));
           const contactBlocked = contactRefusals(wanted, pendingText, feature.has(PHONE_CALL), feature.numberAsked && onlyOneRequest(pendingText));
           const blocked = contactBlocked.length === 0 && TALK_TO_CONTACT in peerTools ? await relayRefusals(peerContext, wanted, state.rules.length > 0) : contactBlocked;

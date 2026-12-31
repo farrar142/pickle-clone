@@ -245,6 +245,7 @@ export async function reaskRealPhone(
         userId: old.userId, practice: false, contactId: old.contactId, label: old.label, purpose: old.purpose, terms: old.terms, disclose: old.disclose,
         kind: old.kind, existing: old.existing, number: old.number, numberSource: old.numberSource, numberHash: old.numberHash, sourceUrl: old.sourceUrl, sourceTitle: old.sourceTitle,
         leaveNumber: old.leaveNumber, shareNumber: old.shareNumber,
+        secrets: old.secrets.map(({ id, label }) => ({ id, label })),
         status: 'awaiting_approval', createdAt: o.now,
       })
       .returning({ id: phoneCalls.id });

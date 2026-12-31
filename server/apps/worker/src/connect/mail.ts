@@ -35,6 +35,8 @@ export interface MailQuery {
   subject?: string;
   since?: Date;
   until?: Date;
+  /** 첨부가 있는 것만. 지메일만. */
+  attachment?: boolean;
   /** 지메일의 프로모션·소셜 분류를 뺀다. 분류가 없는 어댑터는 무시한다. */
   excludeBulk?: boolean;
   /** 이 대화(`threadKey`)에 속하거나 답한 것. */
@@ -42,7 +44,16 @@ export interface MailQuery {
   limit: number;
 }
 
+export interface MailAttachment {
+  name: string;
+  mime: string;
+  size: number;
+  load(): Promise<Uint8Array>;
+}
+
 export interface MailSource {
+  /** 메일에 붙은 파일. 지메일만. */
+  attachments?(id: string): Promise<MailAttachment[]>;
   /** 새것부터 id. */
   list(query: MailQuery): Promise<string[]>;
   /** 없어진 id 는 뺀다. 순서는 `ids` 를 따른다. */

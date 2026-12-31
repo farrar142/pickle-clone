@@ -5,4 +5,7 @@
     <string name="action_event_change">일정 고치기</string>
     <string name="action_event_delete">일정 지우기</string>
     <string name="action_invite_reply">초대에 답하기</string>
+    <string name="action_mail_organize">메일 정리(보관·라벨·읽음)</string>
+    <string name="action_mail_trash">메일 휴지통</string>
+    <string name="mail_change_failed">메일을 바꾸지 못했어요. 다시 눌러 주세요</string>
 </resources>

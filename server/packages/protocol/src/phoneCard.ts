@@ -67,6 +67,7 @@ export interface PhoneCardSource {
   terms: PhoneTerms;
   existing: { date?: string; time?: string; name?: string } | null;
   disclose: string[];
+  secrets?: ReadonlyArray<Pick<PhoneSecret, 'label'>>;
   /** 내 번호를 남겨 달라는 부탁. */
   leaveNumber?: boolean;
 }
@@ -100,6 +101,22 @@ export const phonePurpose = (v: { purpose: string; terms: PhoneTerms }): string 
   spokenApart(v) ? `${v.terms.shown}\n${SPOKEN_LABEL}: ${v.purpose}` : v.terms.shown || v.purpose;
 
 /** 용건 · 지금 예약(취소할 예약) · 확정해도 되는 것 · 알려 줄 것. */
+/** 통화에서 키패드로 누를, 사이트 없이 맡긴 항목(명세 21 §9). 값은 담지 않는다. */
+export interface PhoneSecret {
+  id: string;
+  label: string;
+  /** 이 통화에서 눌렀다(항목마다 한 번). */
+  pressedAt?: string;
+}
+
+export function phoneSecretRows(secrets: ReadonlyArray<Pick<PhoneSecret, 'label'>> | null | undefined): PhoneRow[] {
+  if (!secrets?.length) return [];
+  return [
+    { label: '키패드로 누를 값', value: secrets.map((s) => s.label).join(' · ') },
+    { label: '주의', value: '전화 상대가 이 값을 받아요', ours: true },
+  ];
+}
+
 export function realPhoneRows(v: PhoneCardSource): PhoneRow[] {
   // 카드에는 사용자의 말로 쓴 용건을 보인다. 통화는 `purpose`(한국어)로 하므로 그것도 함께 보인다.
   const purpose = v.terms.shown || v.purpose;
@@ -112,6 +129,7 @@ export function realPhoneRows(v: PhoneCardSource): PhoneRow[] {
   rows.push({ label: '확정해도 되는 것', value: v.kind === 'cancel' ? KIND_LABELS.cancel : termsText(v.terms) || (v.kind === 'tell' ? '전하기만 해요' : '묻기만 해요'), ours: true });
   const number = v.leaveNumber ? '내 번호(「내 번호를 알려 줘도 돼요」를 켜면 남겨요)' : '';
   rows.push({ label: '알려 줄 것', value: [...v.disclose, number].filter(Boolean).join(' · ') || '없음', ours: true });
+  rows.push(...phoneSecretRows(v.secrets));
   return rows;
 }
 

@@ -271,7 +271,7 @@ services:
   # 접근(UK)을 메모리에만 두어 다시 만들면 사라진다. 앱 이미지처럼 배포마다 바뀌는 값을 넣지 말고 depends_on 도 걸지 않는다.
   # 이미지는 deploy/vault-node/image 와 같아야 한다(scripts/ci/compose_check.sh).
   vault-node:
-    image: ghcr.io/farrar142/pickle-clone-vault-node@sha256:3671ba4b2534be210d63909268f064368e1ddbf0b9ece2bd114c9e5aef7f400e
+    image: ghcr.io/farrar142/pickle-clone-vault-node@sha256:4ca2c0f589d588e59424193427d265bcf6ac38a2572ad62cc63da8c57717c64d
     env_file: .env.vault-node
     environment:
       CREDENTIAL_ENCLAVE_ENV: local

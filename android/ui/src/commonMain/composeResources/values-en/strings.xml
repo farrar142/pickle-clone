@@ -349,9 +349,9 @@
     <string name="connect_model_bridge">Only a reading model with no tools sees the originals. They are sent to Anthropic through the service operator’s Claude subscription.</string>
     <string name="connect_model_title_naver">Model that reads mail</string>
     <string name="connect_does_title">What it does</string>
-    <string name="connect_does">Read mail and events, add events you approve</string>
-    <string name="connect_does_not">What it doesn’t do: send or delete mail, change or delete events</string>
-    <string name="connect_does_briefing">After connecting, chat asks whether you want a briefing every morning.</string>
+    <string name="connect_does">Read, organize and trash mail; read, add and change events</string>
+    <string name="connect_does_not">What it doesn’t do: send or permanently delete mail</string>
+    <string name="connect_does_briefing">The morning briefing can include this.</string>
     <string name="connect_agree">Agree and connect</string>
     <string name="connect_google_blocked">If Google shows “Access blocked”, ask the operator to register this Google account.</string>
     <string name="connect_access_off">Card and connection access is off</string>
@@ -404,9 +404,9 @@
     <string name="connect_delete_memories_warning">Deletes the memories learned from this account. This cannot be undone.</string>
     <string name="connect_problem_title">Could not connect</string>
     <string name="connect_summary_briefing_label">Briefing:</string>
-    <string name="connect_summary_briefing">After connecting, chat asks whether you want it.</string>
+    <string name="connect_summary_briefing">The morning briefing can include this.</string>
     <string name="connect_summary_not_label">Doesn’t:</string>
-    <string name="connect_summary_not">send or delete mail, change or delete events</string>
+    <string name="connect_summary_not">send or permanently delete mail</string>
     <string name="connect_summary_not_naver">send or delete mail, change read status</string>
     <string name="connect_naver_warning_top">An application password can access all your mail; Pickle only reads</string>
     <string name="connect_naver_locked">Can’t edit while checking</string>

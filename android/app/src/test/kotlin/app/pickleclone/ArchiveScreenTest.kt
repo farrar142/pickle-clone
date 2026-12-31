@@ -40,8 +40,9 @@ class ArchiveScreenTest {
     @get:Rule
     val rule = createComposeRule()
 
-    private val a1 = Artifact("a1", "t1", "데이트_코스.md", "text/markdown", 1536, "2026-12-03T00:00:00Z")
-    private val a2 = Artifact("a2", "t2", "맛집.md", "text/markdown", 512, "2026-12-02T00:00:00Z")
+    private val year = java.time.LocalDate.now().year // 지난해 날짜의 머리글에는 연도가 붙는다
+    private val a1 = Artifact("a1", "t1", "데이트_코스.md", "text/markdown", 1536, "$year-12-03T00:00:00Z")
+    private val a2 = Artifact("a2", "t2", "맛집.md", "text/markdown", 512, "$year-12-02T00:00:00Z")
 
     private class Calls {
         val opened = mutableListOf<String>()
@@ -108,8 +109,8 @@ class ArchiveScreenTest {
         assertTrue(calls.opened.isEmpty()) // 메뉴를 눌러도 시트는 열리지 않는다
     }
 
-    private val photo = Artifact("p1", null, "바다.jpg", "image/jpeg", 2048, "2026-12-03T03:00:00Z", messageSeq = 7)
-    private val sheet = Artifact("x1", null, "견적.pdf", "application/pdf", 4096, "2026-12-01T03:00:00Z", messageSeq = 5)
+    private val photo = Artifact("p1", null, "바다.jpg", "image/jpeg", 2048, "$year-12-03T03:00:00Z", messageSeq = 7)
+    private val sheet = Artifact("x1", null, "견적.pdf", "application/pdf", 4096, "$year-12-01T03:00:00Z", messageSeq = 5)
 
     /** 올해가 아닌 날의 머리에는 해가 붙는다. */
     private val year = if (java.time.LocalDate.now().year == 2026) "" else "2026년 "

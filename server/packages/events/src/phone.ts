@@ -30,6 +30,8 @@ import {
   asksForSecret,
   isSecretFact,
   maskNumberLike,
+  phoneSecretRows,
+  type PhoneSecret,
 } from '@pickle/protocol';
 import type { Envelope } from './bus.js';
 import { insertCard, patchCardTx } from './cards.js';
@@ -130,6 +132,7 @@ export interface PhoneCardValues {
   purpose: string;
   terms: PhoneTerms;
   disclose: string[];
+  secrets?: ReadonlyArray<Pick<PhoneSecret, 'label'>>;
 }
 
 export function phoneCardRows(v: PhoneCardValues): PhoneCallCardState['rows'] {
@@ -140,6 +143,7 @@ export function phoneCardRows(v: PhoneCardValues): PhoneCallCardState['rows'] {
     { label: '용건', value: v.purpose },
     { label: '확정해도 되는 조건', value: terms || '없음' },
     { label: '알려 줄 것', value: v.disclose.join(' · ') || '없음' },
+    ...phoneSecretRows(v.secrets),
   ];
 }
 
@@ -182,7 +186,7 @@ export async function insertRealPhoneCallCard(tx: DbExecutor, o: { userId: strin
     number: formatPhoneNumber(call.number),
     sourceTitle: web ? (call.sourceTitle ?? call.sourceUrl) : call.numberSource === 'phonebook' ? call.sourceTitle : null,
     sourceUrl: web ? call.sourceUrl : null,
-    rows: realPhoneRows({ kind: call.kind, purpose: call.purpose, terms: call.terms, existing: call.existing, disclose: call.disclose, leaveNumber: call.leaveNumber }),
+    rows: realPhoneRows({ kind: call.kind, purpose: call.purpose, terms: call.terms, existing: call.existing, disclose: call.disclose, leaveNumber: call.leaveNumber, secrets: call.secrets }),
     warning: [refused ? '전에 걸려 온 전화에서 다시 걸지 말라고 했어요.' : null, o.warning].filter(Boolean).join(' ') || null,
     when,
     approveLabel: PHONE_APPROVE_LABELS[when],
@@ -358,6 +362,7 @@ export async function insertPhoneRedial(
       existing: phone.existing,
       terms: o.proposed ?? base.terms,
       disclose: carried ? [...disclose, added].slice(-DISCLOSE_MAX) : disclose,
+      secrets: base.secrets.map(({ id, label }) => ({ id, label })),
       shareNumber: phone.shareNumber,
       leaveNumber: phone.leaveNumber,
       number: phone.number,

@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { and, asc, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { cards, connectFlows, connections, messages, pendingActions, permissionRequests, scheduleRuns, schedules, tasks, users, vaultKeys, heldNotices } from '@pickle/db';
-import { answerOffer, briefingOfferText, chargeUsage, pullSchedule, removeSchedule, updateSchedule, usageSettings, type OfferChoice } from '@pickle/events';
+import { answerOffer, changeAutonomyTx, chargeUsage, createSchedule, insertCard, pullSchedule, removeSchedule, updateSchedule, usageSettings, type OfferChoice } from '@pickle/events';
 import { briefingLeadMs, instantOf, loadConnectSettings, wallTime, type BriefingCardState, type NoticePushData, type OfferCardState } from '@pickle/protocol';
 import { FakeSecretVault } from '@pickle/vault/testing';
 // @ts-expect-error 타입 없는 스크립트
@@ -13,7 +13,7 @@ import { heldBriefingLine } from '@pickle/core/notify/heldNotices.js';
 import { quietEnd } from '@pickle/core/notify/quiet.js';
 import { linkFeature } from '@pickle/core/automation/link.js';
 import type { FeatureDeps } from '@pickle/core/base/feature.js';
-import { briefingFeature, BRIEFING_SYSTEM, deliverBriefing, LOCKED_NOTE, READY_PUSH_TITLE } from '../../src/schedule/briefing.js';
+import { briefingFeature, BRIEFING_SYSTEM, CONNECT_NOTE, deliverBriefing, EMPTY_NOTE, LOCKED_NOTE, READY_PUSH_TITLE } from '../../src/schedule/briefing.js';
 import { sweepSchedules } from '../../src/schedule/engine.js';
 import { scriptedRouter, textReply } from '../computerHelpers.js';
 import { createEnv, newSettingUser, type Env } from '../helpers.js';
@@ -82,12 +82,6 @@ const cardRows = (userId: string) => e.t.db.select().from(cards).where(eq(cards.
 const cardsOf = async (userId: string) => (await cardRows(userId)).filter((c) => c.bundleRef.startsWith('briefing-card@')).map((c) => c.state as BriefingCardState);
 const offersOf = async (userId: string) => (await cardRows(userId)).filter((c) => c.bundleRef === 'offer-card@1').map((c) => c.state as OfferCardState & { requestId?: string });
 const answer = (userId: string, actionId: string, choice: OfferChoice) => answerOffer(e.t.db, e.redis, { userId, actionId, choice, now: clock });
-/** 연결 뒤의 제안을 받아 켠 상태. */
-async function accept(userId: string): Promise<void> {
-  await sweep();
-  const [offer] = await offersOf(userId);
-  await answer(userId, offer!.actionId, { kind: 'accept' });
-}
 /** 보낼 때가 30분 뒤인 줄 선 실행. */
 async function queuedRun(userId: string) {
   const [s] = await briefings(userId);
@@ -102,7 +96,7 @@ const section = (c: BriefingCardState, title: RegExp) => c.sections.find((s) => 
 describe('사용량 소진', () => {
   it('아침 브리핑은 소진이어도 보낸다', async () => {
     const userId = await connected();
-    await accept(userId);
+    await sweep();
     const { run } = await queuedRun(userId);
     await chargeUsage(e.t.db, e.redis, userId, usageSettings().dailyUnits, clock);
     await prepare(run.id, userId);
@@ -121,7 +115,7 @@ describe('스테이징 확인의 당긴 브리핑', () => {
     const before = clock;
     clock = new Date(instantOf(day, 'Asia/Seoul').getTime() - (when === '낮' ? 0 : briefingLeadMs(userId) - 60_000));
     try {
-      await accept(userId);
+      await sweep();
       // 확인 스크립트가 다른 예약을 만드는 동안에도 worker 의 정리는 돈다.
       const patch = async () => {
         const [s] = await briefings(userId);
@@ -142,57 +136,138 @@ describe('스테이징 확인의 당긴 브리핑', () => {
   });
 });
 
-describe('제안', () => {
-  it('첫 연결 뒤에는 카드만 띄우고, 두 번 받아도 예약은 하나다. 카드는 다시 뜨지 않는다', async () => {
-    const userId = await connected();
-    await Promise.all([sweep(), sweep()]);
-    await sweep();
-    const [offer, ...more] = await offersOf(userId);
-    expect(more).toEqual([]);
-    expect(offer).toMatchObject({ status: 'open', text: '구글을 연결했어요. 매일 아침 메일과 일정을 모아 알려 드릴까요?' });
-    // 열린 카드에 `requestId` 가 있으면 앱이 허락 알림을 띄운다.
-    expect(offer!.requestId).toBeUndefined();
-    expect(await briefings(userId)).toEqual([]);
+/** 제안 카드를 띄우던 때의 행을 만든다. */
+async function oldOffer(userId: string): Promise<string> {
+  await e.t.db.update(users).set({ briefingState: 'offered' }).where(eq(users.id, userId));
+  const [action] = await e.t.db.insert(pendingActions).values({ userId, kind: 'automation_offer', payload: { offer: 'briefing' } }).returning();
+  const state: OfferCardState = { actionId: action!.id, version: 0, text: '매일 아침 모아 알려 드릴까요?', status: 'open', statusText: null };
+  await insertCard(e.t.db, { userId, bundleRef: 'offer-card@1', state, actionId: action!.id });
+  return action!.id;
+}
+const stateOf = async (userId: string) => (await e.t.db.select({ s: users.briefingState }).from(users).where(eq(users.id, userId)))[0]!.s;
+/** 가입 직후처럼 연결이 없는 사용자. */
+async function unconnectedUser(state: 'due' | null = null): Promise<string> {
+  const userId = await newSettingUser(e);
+  await e.t.db.update(users).set({ onboardingStep: 'done', briefingState: state, timezone: 'Asia/Seoul' }).where(eq(users.id, userId));
+  return userId;
+}
+const seoul = (at: Date) => wallTime(at, 'Asia/Seoul').toISOString().slice(0, 16);
+/** 브리핑의 `next_at` 은 준비를 시작하는 때다. */
+const sendsAt = async (userId: string) => {
+  const [s] = await briefings(userId);
+  return new Date(s!.nextAt!.getTime() + briefingLeadMs(userId));
+};
 
-    const results = await Promise.all([answer(userId, offer!.actionId, { kind: 'accept' }), answer(userId, offer!.actionId, { kind: 'accept' })]);
-    expect(results.sort()).toEqual(['closed', 'ok']);
-    expect(await briefings(userId)).toEqual([expect.objectContaining({ madeBy: 'user', rule: { every: 'daily', time: '08:00' }, state: 'on' })]);
-    expect(await offersOf(userId)).toEqual([expect.objectContaining({ status: 'done', requestId: offer!.actionId, statusText: expect.stringMatching(/^켰어요\. 다음 브리핑은 .* 08:00$/) })]);
-  });
-
-  it('괜찮아요면 켜지도 다시 권하지도 않고, 시각 바꾸기를 모르는 앱에는 채팅에서 묻는다', async () => {
-    const declined = await connected();
-    const later = await connected();
-    await sweep();
-    await answer(declined, (await offersOf(declined))[0]!.actionId, { kind: 'decline' });
-    await answer(later, (await offersOf(later))[0]!.actionId, { kind: 'later' });
-    await sweep();
-    for (const userId of [declined, later]) {
-      expect(await briefings(userId)).toEqual([]);
-      expect(await offersOf(userId)).toEqual([expect.objectContaining({ status: 'dismissed' })]);
+describe('처음부터 켜기', () => {
+  it('가입을 마친 새 사용자는 연결이 없어도 다음 날 08:00 부터이고, 채팅에 알리지 않는다', async () => {
+    const userId = await unconnectedUser();
+    await e.t.db.update(users).set({ onboardingStep: 'autonomy' }).where(eq(users.id, userId));
+    await e.t.db.transaction((tx) => changeAutonomyTx(tx, userId, 'ask_when_needed'));
+    expect(await stateOf(userId)).toBe('due');
+    const before = clock;
+    clock = new Date('2026-12-30T07:00:00+09:00');
+    try {
+      await sweep();
+    } finally {
+      clock = before;
     }
-    expect((await bubbles(later)).at(-1)!.text).toContain('몇 시에 받을까요?');
+    expect(await briefings(userId)).toEqual([expect.objectContaining({ rule: { every: 'daily', time: '08:00' }, state: 'on' })]);
+    expect(seoul(await sendsAt(userId))).toBe('2026-12-31T08:00');
+    expect(await bubbles(userId)).toEqual([]);
   });
 
-  it('답하기 전에 채팅에서 켜면 카드를 닫는다', async () => {
+  it('있던 사용자는 처음 오는 08:00 부터이고 한 번 알린다. 두 번, 함께 돌아도 하나다', async () => {
+    const empty = await unconnectedUser();
+    const offered = await unconnectedUser();
+    const actionId = await oldOffer(offered);
+    const before = clock;
+    clock = new Date('2026-12-30T07:00:00+09:00');
+    try {
+      await Promise.all([sweep(), sweep()]);
+      await sweep();
+    } finally {
+      clock = before;
+    }
+    for (const userId of [empty, offered]) {
+      expect((await briefings(userId)).length).toBe(1);
+      expect(seoul(await sendsAt(userId))).toBe('2026-12-30T08:00');
+      expect((await bubbles(userId)).filter((b) => b.text?.startsWith('아침 브리핑을 켰어요'))).toEqual([expect.objectContaining({ scheduleKind: 'briefing' })]);
+      expect(await stateOf(userId)).toBe('created');
+    }
+    expect(await offersOf(offered)).toEqual([expect.objectContaining({ status: 'dismissed', requestId: actionId })]);
+  });
+
+  it.each(['en', 'ja'] as const)('연결한 사용자의 켜짐 알림에 한국어가 남지 않는다(%s)', async (locale) => {
     const userId = await connected();
+    await e.t.db.update(users).set({ locale }).where(eq(users.id, userId));
     await sweep();
+    const [notice] = (await bubbles(userId)).filter((b) => b.scheduleKind === 'briefing');
+    expect(notice!.text).not.toMatch(/[가-힣]/);
+  });
+
+  it('거절했거나 끈 사람, 가입을 마치지 않은 사람은 그대로다', async () => {
+    const declined = await unconnectedUser();
+    // 거절을 `offered` 로 남겨 둔 옛 행.
+    await answer(declined, await oldOffer(declined), { kind: 'decline' });
+    expect(await stateOf(declined)).toBe('removed');
+    await e.t.db.update(users).set({ briefingState: 'offered' }).where(eq(users.id, declined));
+    const removed = await unconnectedUser();
+    await e.t.db.update(users).set({ briefingState: 'removed' }).where(eq(users.id, removed));
+    const created = await unconnectedUser();
+    await e.t.db.update(users).set({ briefingState: 'created' }).where(eq(users.id, created));
+    const joining = await newSettingUser(e);
+    await sweep();
+    for (const userId of [declined, removed, created, joining]) {
+      expect(await briefings(userId)).toEqual([]);
+      expect((await bubbles(userId)).filter((b) => b.text?.startsWith('아침 브리핑'))).toEqual([]);
+    }
+    expect(await stateOf(declined)).toBe('removed');
+    expect(await stateOf(joining)).toBeNull();
+  });
+
+  it('연결이 없어도 결정할 일과 오늘의 예약한 작업을 담고, 담을 것이 없어도 보낸다. 한도를 다 써도 온다', async () => {
+    const full = await unconnectedUser();
+    const none = await unconnectedUser();
+    const before = clock;
+    clock = new Date('2026-12-30T07:00:00+09:00');
+    try {
+      await sweep();
+      await createSchedule(e.t.db, e.redis, { userId: full, kind: 'task', madeBy: 'user', title: '장보기', instruction: '장보기', rule: { every: 'daily', time: '09:00' } }, clock);
+      await chargeUsage(e.t.db, e.redis, full, usageSettings().dailyUnits, clock);
+      clock = new Date('2026-12-30T07:59:00+09:00');
+      await sweepSchedules(deps);
+      scripted.seen.length = 0;
+      for (const userId of [full, none]) {
+        const [s] = await briefings(userId);
+        const [run] = await e.t.db.select().from(scheduleRuns).where(eq(scheduleRuns.scheduleId, s!.id));
+        expect(run!.status).toBe('queued');
+        await prepare(run!.id, userId);
+        clock = run!.deliverAt!;
+        await deliverBriefing(deps, run!.id);
+      }
+      expect(scripted.seen).toEqual([]);
+    } finally {
+      clock = before;
+    }
+    expect(await cardsOf(full)).toEqual([expect.objectContaining({ sections: [{ title: '오늘의 예약한 작업', lines: ['09:00 장보기'] }], note: CONNECT_NOTE })]);
+    expect(await cardsOf(none)).toEqual([expect.objectContaining({ sections: [], note: `${EMPTY_NOTE}\n${CONNECT_NOTE}` })]);
+  });
+
+  it('채팅에서 켜면 남은 제안 카드를 닫는다', async () => {
+    const userId = await connected();
+    await oldOffer(userId);
     const chat = (await briefingFeature.chatTools!(deps, { userId, userText: '아침 브리핑 켜 줘' } as never))!;
     await chat.run([{ id: '1', name: 'turn_on_briefing', input: { quote: '브리핑 켜 줘' } }]);
     await sweep();
     expect(await offersOf(userId)).toEqual([expect.objectContaining({ status: 'dismissed', statusText: '아침 브리핑이 켜져 있어요' })]);
     expect(await briefings(userId)).toHaveLength(1);
   });
-
-  it('네이버만 연결했으면 일정 이야기를 하지 않는다', () => {
-    expect(briefingOfferText([{ provider: 'naver', mailOn: true, calendarOn: true }])).toBe('네이버 메일을 연결했어요. 매일 아침 메일을 모아 알려 드릴까요?');
-  });
 });
 
 describe('켜기', () => {
   it('끄거나 지우면 되살리지 않고, 채팅에서 부탁하면 켠다', async () => {
     const userId = await connected();
-    await accept(userId);
+    await sweep();
     const [s] = await briefings(userId);
     await removeSchedule(e.t.db, e.redis, { userId, id: s!.id }, clock);
     await sweep();
@@ -222,11 +297,13 @@ describe('켜기', () => {
 describe('준비와 보내기', () => {
   it('밤사이 메일·오늘 일정·결정할 일을 담고, 민감한 메일은 빼며, 카드 하나와 고정 문구 알림을 보낸다', async () => {
     const userId = await connected();
-    await accept(userId);
+    await sweep();
     const [task] = await e.t.db.insert(tasks).values({ userId, title: 't', goal: 'g' } as never).returning();
     await e.t.db.insert(permissionRequests).values({ userId, taskId: task!.id, kind: 'permission', title: '장보기 결제', status: 'open', callId: 'c', emoji: 'x', rows: [], options: [], holdUntil: clock } as never);
     await e.t.db.insert(pendingActions).values({ userId, kind: 'calendar_add', payload: { event: { title: '워크숍', start: '2026-12-30', end: '2026-12-30', place: null } } });
     const { run } = await queuedRun(userId);
+    // 연결한 사람의 브리핑에는 예약한 작업이 없다.
+    await createSchedule(e.t.db, e.redis, { userId, kind: 'task', madeBy: 'user', title: '장보기', instruction: '장보기', rule: { every: 'daily', time: '23:59' } }, clock);
     pushes.length = 0;
     scripted.seen.length = 0;
     await prepare(run.id, userId);
@@ -254,7 +331,7 @@ describe('준비와 보내기', () => {
 
   it('모델이 꺼져도 보낼 때에 가고, 지연 job 이 없으면 정리가 보낸다', async () => {
     const userId = await connected();
-    await accept(userId);
+    await sweep();
     const { run } = await queuedRun(userId);
     model = () => {
       throw new Error('down');
@@ -274,7 +351,7 @@ describe('준비와 보내기', () => {
 
   it('연결을 못 열면 결정할 일만 보낸다. 요약도 버린다', async () => {
     const userId = await connected();
-    await accept(userId);
+    await sweep();
     const { run } = await queuedRun(userId);
     model = () => textReply('요약 한 줄');
     await prepare(run.id, userId);
@@ -287,7 +364,7 @@ describe('준비와 보내기', () => {
 
   it('08:00~08:10 에 가는 브리핑은 밤사이 모은 것의 수를 끝에 붙이고 모음을 비운다', async () => {
     const userId = await connected();
-    await accept(userId);
+    await sweep();
     const { run } = await queuedRun(userId);
     await prepare(run.id, userId);
     const [u] = await e.t.db.select({ timezone: users.timezone }).from(users).where(eq(users.id, userId));
@@ -302,7 +379,7 @@ describe('준비와 보내기', () => {
 
   it('멈춘 브리핑은 보내지 않는다', async () => {
     const userId = await connected();
-    await accept(userId);
+    await sweep();
     const { run, schedule } = await queuedRun(userId);
     await e.t.db.update(scheduleRuns).set({ status: 'running' }).where(eq(scheduleRuns.id, run.id));
     await updateSchedule(e.t.db, e.redis, { userId, id: schedule.id, state: 'paused' }, clock);
@@ -313,7 +390,7 @@ describe('준비와 보내기', () => {
 
   it('오늘 아직 받지 않고 멈추면, 보낼 때가 지나도 오지 않는다', async () => {
     const userId = await connected();
-    await accept(userId);
+    await sweep();
     const { run, schedule } = await queuedRun(userId);
     await updateSchedule(e.t.db, e.redis, { userId, id: schedule.id, state: 'paused' }, clock);
     clock = new Date(run.deliverAt!.getTime() + 60_000);
@@ -327,8 +404,7 @@ describe('준비와 보내기', () => {
 it('브리핑이 켜진 사람의 따라잡기는 준비 때로 옮기고, 끈 사람은 새벽 그대로다', async () => {
   const on = await connected();
   const off = await connected();
-  await accept(on);
-  await accept(off);
+  await sweep();
   const dawn = new Date(clock.getTime() + 2 * HOUR);
   await e.t.db.update(connections).set({ nextSyncAt: dawn });
   await sweep();
@@ -343,7 +419,7 @@ it('브리핑이 켜진 사람의 따라잡기는 준비 때로 옮기고, 끈 �
 
 it('매주 브리핑은 담을 것을 지키고, 준비가 하루 넘게 남으면 따라잡기는 새벽 그대로다', async () => {
   const userId = await connected();
-  await accept(userId);
+  await sweep();
   const [s] = await briefings(userId);
   const today = wallTime(clock, dawnZone()).getUTCDay();
   const weekly = (rule: object) => updateSchedule(e.t.db, e.redis, { userId, id: s!.id, rule: { every: 'weekly', weekday: (today + 3) % 7, time: '08:00', ...rule } as never }, clock);

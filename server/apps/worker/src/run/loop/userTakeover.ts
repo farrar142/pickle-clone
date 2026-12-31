@@ -5,8 +5,8 @@
 import { REQUEST_TAKEOVER, type AgentCall } from '@pickle/agent';
 import { liveAskKey } from '@pickle/protocol';
 import { DEFAULT_PERMISSION_LIMITS } from '@pickle/core/task/permission.js';
-import type { Desk } from '../run/loop/desk.js';
-import { holdingRoom, takeoverCap } from './takeover.js';
+import type { Desk } from './desk.js';
+import { holdingRoom, takeoverCap } from '../../task/takeover.js';
 
 const PREFIX = 'user-takeover:';
 

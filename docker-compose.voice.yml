@@ -31,6 +31,8 @@ services:
       - .env
       - path: .env.stub
         required: false
+      - path: .env.vault-worker
+        required: false
     environment:
       DB_HOST: db
       DB_PORT: "5432"

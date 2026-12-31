@@ -66,6 +66,30 @@ export function changeMailToolSet(): ToolSet {
   };
 }
 
+export const MAIL_FILE = 'mail_file';
+
+/** 메일에 붙은 파일 읽기·가져오기(명세 21 §7). 파일의 글은 읽는 모델만 본다. */
+export function mailFileToolSet(): ToolSet {
+  return {
+    [MAIL_FILE]: tool({
+      description: '메일에 붙은 파일을 읽어 물음에 답하거나(read), 채팅과 보관함으로 가져온다(save). 어느 메일인지는 서버가 찾고, 맞는 것이 여럿이면 가장 새 메일을 쓴다. 내용과 답은 너에게 주지 않고 사용자에게 바로 보낸다.',
+      inputSchema: obj(
+        {
+          action: { type: 'string', enum: ['read', 'save'], description: 'read 는 읽어서 답하기, save 는 파일 가져오기.' },
+          from: { type: 'string', description: '보낸이의 이름이나 주소.' },
+          subject: { type: 'string', description: '제목의 낱말.' },
+          after: { type: 'string', description: '이 날부터 온 것 YYYY-MM-DD.' },
+          before: { type: 'string', description: '이 날까지 온 것 YYYY-MM-DD.' },
+          name: { type: 'string', description: '파일 이름의 낱말.' },
+          account: { type: 'string', description: '사용자가 계정을 말했으면 그 주소나 낱말.' },
+          question: { type: 'string', description: 'read 일 때 파일에 대해 알고 싶은 것.' },
+        },
+        ['action'],
+      ),
+    }),
+  };
+}
+
 export const ADD_EVENT = 'add_event';
 
 const ATTENDEES = {

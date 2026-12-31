@@ -2,7 +2,7 @@
 // worker 의 다음 정리를 기다린다. api 컨테이너 안에서 돈다.
 //   node scripts/ci/start_briefing.mjs <api 주소> <로그인 응답 JSON>
 import { createClient } from '../staging/client.mjs';
-import { acceptBriefing, disconnect } from '../staging/connect.mjs';
+import { freshBriefing, disconnect } from '../staging/connect.mjs';
 
 const [api, session] = process.argv.slice(2);
 // 전체 한도. 그 안에서는 사건을 기다린다.
@@ -15,8 +15,8 @@ const schedules = async () => (await c.call('GET', '/v1/schedules')).schedules;
 
 await c.vault.open();
 for (const s of await schedules()) await c.call('DELETE', `/v1/schedules/${s.id}`);
-await acceptBriefing(c, { api, signal, account: 'ci@example.com' });
-console.log('가짜 Google: 연결하고 브리핑 제안 받기');
+await freshBriefing(c, { api, signal, account: 'ci@example.com' });
+console.log('가짜 Google: 연결하고 브리핑 켜짐');
 const { id } = (await schedules()).find((s) => s.kind === 'briefing');
 const from = c.frames.length;
 await c.call('POST', `/__dev/schedules/${id}/due`);

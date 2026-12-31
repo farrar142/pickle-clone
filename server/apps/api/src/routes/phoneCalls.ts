@@ -290,6 +290,7 @@ export function registerPhoneCallRoutes(app: FastifyInstance, ctx: AppContext): 
           purpose: from.purpose,
           terms: from.terms,
           disclose: from.disclose,
+          secrets: from.secrets.map(({ id, label }) => ({ id, label })),
           leaveNumber: from.leaveNumber,
           shareNumber: from.shareNumber,
           kind: from.kind,
