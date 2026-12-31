@@ -19,7 +19,9 @@ const split = (length: number, n: number): number[] => {
 /** `report_progress` 의 입력을 반영한다. 다시 선언할 때의 `plan` 은 아직 안 끝난 단계다. */
 export function reportProgress(prev: TaskPlan | undefined, input: unknown): PlanResult {
   const { plan, done } = (input ?? {}) as { plan?: unknown; done?: unknown };
-  const names = Array.isArray(plan) ? plan.filter((s) => typeof s === 'string' && s.trim() !== '') : undefined;
+  // 모델은 done 만 알리면서 빈 plan 을 함께 보내기도 한다. 빈 것은 없는 것이다.
+  const listed = Array.isArray(plan) ? plan.filter((s) => typeof s === 'string' && s.trim() !== '') : [];
+  const names = listed.length > 0 ? listed : undefined;
   const count = typeof done === 'number' && Number.isInteger(done) && done > 0 ? done : 0;
   if (!prev && !names) return { ok: false, text: '선언한 단계가 없다. plan 으로 먼저 선언한다.' };
   const fill = (p: TaskPlan): TaskPlan => ({ segments: p.segments, done: Math.max(p.done, Math.min(count, p.segments.length)) });
@@ -29,7 +31,7 @@ export function reportProgress(prev: TaskPlan | undefined, input: unknown): Plan
     const filled = next?.segments.slice(0, next.done) ?? [];
     const total = filled.length + names.length;
     const left = LENGTH - filled.reduce((a, b) => a + b, 0);
-    if (names.length === 0 || total < MIN_STEPS || total > MAX_STEPS || left === 0) {
+    if (total < MIN_STEPS || total > MAX_STEPS || left === 0) {
       return { ok: false, text: `단계는 끝난 것을 합쳐 ${MIN_STEPS}~${MAX_STEPS}개다. 모두 끝난 뒤에는 다시 선언하지 않는다.` };
     }
     next = { segments: [...filled, ...split(left, names.length)], done: filled.length };

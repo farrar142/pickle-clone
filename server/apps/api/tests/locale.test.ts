@@ -1,7 +1,7 @@
-import { postMessage } from '@pickle/events';
+import { createTaskCard, postMessage } from '@pickle/events';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { users } from '@pickle/db';
+import { tasks, users } from '@pickle/db';
 import { bearer, createHarness, newSession, type Harness } from './helpers.js';
 
 /** 서버가 만드는 글의 언어(명세 16 §10). */
@@ -29,6 +29,15 @@ describe('Accept-Language', () => {
     const after = await texts('ja');
     expect(after.filter((t) => t === '통화 종료' || t === 'Call ended')).toEqual(['통화 종료', 'Call ended', 'Call ended']);
     expect((await h.t.db.select({ locale: users.locale }).from(users).where(eq(users.id, u!.id)))[0]!.locale).toBe('ja');
+  });
+
+  it('카드는 지금 화면의 언어로 낸다', async () => {
+    const s = await newSession(h);
+    const [task] = await h.t.db.insert(tasks).values({ userId: s.user.id, title: '로그인' }).returning({ id: tasks.id });
+    const state = { title: 'shop.test 로그인 방법', rows: [{ label: '사이트', value: 'shop.test' }], myAnswer: '내 답: 하나만 해 줘' };
+    const { cardId } = await createTaskCard(h.t.db, h.redis, { userId: s.user.id, taskId: task!.id, state: state as never });
+    const res = await h.app.inject({ method: 'GET', url: `/v1/cards/${cardId}`, headers: { ...bearer(s), 'accept-language': 'en' } });
+    expect(res.json()).toMatchObject({ state: { title: 'How to sign in to shop.test', rows: [{ label: 'Site', value: 'shop.test' }], myAnswer: 'My answer: 하나만 해 줘' } });
   });
 
   it('오류와 카드 번들을 요청의 언어로 낸다', async () => {

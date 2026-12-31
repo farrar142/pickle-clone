@@ -8,6 +8,7 @@ import { appointmentLines, peerLines, type PromptAppointment, type PromptPeer } 
 import { SETTING_GUIDE } from './settings.js';
 import { speechWord, type SpeechStyle } from './speechStyleTools.js';
 import { TAKEOVER_GUIDES } from './takeover.js';
+import { PROGRESS_GUIDE } from './progress.js';
 import { HUMAN_STEP_GUIDE, VAULT_GUIDES, VAULT_TURN_GUIDES, vaultSecretLine, type VaultSecret } from './vault.js';
 
 /** 사용자가 방금 쓴 말이 한국어가 아닐 때 덧붙이는 줄. 안내와 이력이 한국어라 말 한 줄로는 따라오지 않는다. */
@@ -52,6 +53,8 @@ export interface PromptContext {
   peerRequest?: string;
   /** 「이번 일에만」 남에게 말해도 된다고 한 사용자의 말(작업 하나). */
   allowQuote?: string | null;
+  /** 진행 단계를 알리는 도구를 준 작업(명세 20 §4). */
+  progress?: boolean;
   /** 작업 중 화면을 사용자에게 넘길 수 있다(`request_takeover` 를 주는 호출). */
   takeover?: boolean;
   /** 내 PC 로 옮긴 작업(`pcGuides`). */
@@ -188,6 +191,7 @@ export function buildSystemPrompt(ctx: PromptContext): string {
   const takeover = ctx.takeover === true && ctx.computer === true && !ctx.settingTools;
   if (takeover) lines.push('', ...TAKEOVER_GUIDES.map((g) => `- ${g}`));
   if (ctx.pc) lines.push('', ...pcGuides(ctx.pcTabs, ctx.screen));
+  if (ctx.progress) lines.push('', PROGRESS_GUIDE);
   if (ctx.vault) {
     const guides = ctx.vault.turn ? VAULT_TURN_GUIDES : VAULT_GUIDES;
     lines.push('', ...guides.filter((g) => !(takeover && g === HUMAN_STEP_GUIDE)).map((g) => `- ${g}`));

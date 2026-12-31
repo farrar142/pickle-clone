@@ -3,7 +3,7 @@ import { isAutonomyLevel } from '@pickle/protocol';
 import type { PermissionCardState, TaskCardState } from '@pickle/events';
 import { stoppedText, type PcStop } from '@pickle/events';
 import type { VaultCardState, VaultForm } from '@pickle/vault';
-import type { WireMessage } from '@pickle/protocol';
+import type { WireMessage, McpAddCardState } from '@pickle/protocol';
 
 /** 자기소개 말풍선(명세 §2, 관찰 캡처 04에서 첫 조각에 있는 기능만 남김). */
 export const introTexts = (userName: string): string[] => [
@@ -180,6 +180,10 @@ const INPUT_STATUS: Record<VaultCardState['status'], string> = { open: '입력�
 /** 대화 이력에 넣는 입력 카드 한 줄(셋째 조각 명세 §8). 값·아이디는 싣지 않는다. */
 export const vaultRecordText = (st: Pick<VaultCardState, 'form' | 'site' | 'status'>): string =>
   `[입력 카드] ${INPUT_NAMES[st.form]}${st.site ? ` ${st.site}` : ''} — ${st.form === 'access' && st.status === 'done' ? '켰음' : INPUT_STATUS[st.status]}`;
+
+/** 대화 이력에 넣는 MCP 연결 카드 한 줄(명세 19 §4). 주소는 싣지 않는다. */
+export const mcpAddRecordText = (st: Pick<McpAddCardState, 'name' | 'status' | 'connected'>): string =>
+  `[기록] MCP 서버 「${st.name}」 연결 카드 — ${st.status === 'done' || st.connected ? '연결함' : st.status === 'open' ? '「연결」을 기다리는 중' : '닫힘'}`;
 
 /** 결과 답을 문맥에 옮길 때의 길이. */
 const RESULT_LIMIT = 200;

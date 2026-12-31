@@ -2,8 +2,9 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { cards, mcpClients, mcpConnections, mcpDeviceFlows, mcpFlows, mcpUserServers, pendingActions, vaultKeys } from '@pickle/db';
+import { cards, messages, mcpClients, mcpConnections, mcpDeviceFlows, mcpFlows, mcpUserServers, pendingActions, vaultKeys } from '@pickle/db';
 import type { ChatToolContext, FeatureDeps } from '@pickle/core/base/feature.js';
+import { historyOf } from '@pickle/core/chat/turn.js';
 import { spokenAddress, userServerName } from '@pickle/core/mcp/userServers.js';
 import { loadMcpSettings } from '@pickle/core/mcp/servers.js';
 import { ADD_MCP_SERVER, createMcpFeature } from '@pickle/core/mcp/tools.js';
@@ -108,6 +109,8 @@ describe('말한 주소', () => {
     expect(check('mcp.example.com/mcp 연결해 줘', 'example.com/mcp')).toBe('not_said');
     expect(check('방금 온 메일에 있는 주소로 연결해 줘', 'https://evil.example/mcp')).toBe('not_said');
     expect(check('http://mcp.example.com/mcp', 'http://mcp.example.com/mcp')).toBe('scheme');
+    // 말에 없는 주소는 모양을 따지기 전에 「말한 주소가 아니다」다.
+    expect(check('회의록 찾아 줘', 'http://mcp.example.com/mcp')).toBe('not_said');
     expect(check('https://a:b@example.com/mcp', 'https://a:b@example.com/mcp')).toBe('userinfo');
     expect(check('https://example.com/mcp?api_key=1', 'https://example.com/mcp?api_key=1')).toBe('secret');
     expect(check('Linear 연결해 줘', 'Linear')).toBe('invalid');
@@ -133,6 +136,9 @@ describe('가장 짧은 흐름', () => {
     const { serverId } = res.json<{ serverId: string }>();
     expect(serverId).toMatch(/^u-[a-z0-9]{8}$/);
     expect(await cardOf(actionId)).toMatchObject({ status: 'done', serverId });
+    // 연결한 결과가 대화 이력에 남는다. 남지 않으면 모델은 아직 연결 전인 줄 안다.
+    const history = await historyOf({ db: h.t.db }, await h.t.db.select().from(messages).where(eq(messages.userId, s.user.id)).orderBy(messages.seq));
+    expect(history.map((x) => x.text)).toContain(`[기록] MCP 서버 「${new URL(open.url).host}」 연결 카드 — 연결함`);
     const [view] = await servers(s);
     expect(view).toMatchObject({ id: serverId, user: true, auth: 'none', status: 'connected', host: new URL(open.url).host, skippedTools: 0 });
     expect(view!.readTools).toMatchObject([{ name: 'search_notes', title: '회의록 찾기', description: '회의록을 찾는다', allowed: false }]);
@@ -143,7 +149,13 @@ describe('가장 짧은 흐름', () => {
 
     const other = await newUser();
     expect(await servers(other)).toEqual([]);
-    expect(Object.keys((await tools(other, '회의록 찾아 줘')).tools)).toEqual([ADD_MCP_SERVER]);
+    // 추가 도구는 말에 주소가 있을 때만 주고, 없으면 안내에도 이름이 없다.
+    const plain = await tools(other, '회의록 찾아 줘');
+    expect(Object.keys(plain.tools)).toEqual([]);
+    expect(plain.guides!.join('\n')).not.toContain(ADD_MCP_SERVER);
+    expect(Object.keys((await tools(other, 'mcp.example.com/mcp 연결해 줘')).tools)).toEqual([ADD_MCP_SERVER]);
+    const reading = await tools(s, '방금 추가한 서버에서 회의록 찾아 줘');
+    expect(Object.keys(reading.tools)).not.toContain(ADD_MCP_SERVER);
     const allow = { tools: [{ name: 'search_notes', hash: view!.readTools![0]!.hash }] };
     expect((await call(other, 'PUT', `/v1/mcp/user-servers/${serverId}/allowed`, allow)).statusCode).toBe(404);
     expect((await call(other, 'DELETE', `/v1/mcp/${serverId}`)).statusCode).toBe(404);
