@@ -183,7 +183,7 @@ private fun photoSource(provider: NSItemProvider): PickSource {
 }
 
 @OptIn(ExperimentalForeignApi::class)
-private fun fileSource(url: NSURL): PickSource {
+internal fun fileSource(url: NSURL): PickSource {
     val name = url.lastPathComponent ?: "file"
     val mime = UTType.typeWithFilenameExtension(name.substringAfterLast('.', ""))?.preferredMIMEType ?: OCTET
     if (mime.startsWith("video/")) {

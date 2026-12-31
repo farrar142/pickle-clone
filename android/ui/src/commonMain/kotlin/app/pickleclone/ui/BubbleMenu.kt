@@ -1,5 +1,9 @@
 package app.pickleclone.ui
 
+import app.pickleclone.ui.resources.bubble_share_screen
+import app.pickleclone.ui.resources.bubble_share_files
+import app.pickleclone.ui.resources.bubble_share
+import org.jetbrains.compose.resources.StringResource
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
@@ -57,6 +61,7 @@ internal fun BubbleMenu(item: ChatItem, bubble: @Composable () -> Unit) {
     val actions = LocalBubbleActions.current
     val reports = LocalReports.current
     var open by remember(item.key) { mutableStateOf(false) }
+    val share = rememberBubbleShare(LocalAttachments.current?.library)
     val mine = item.role == "user"
     val quote = item.replyTo
     Box {
@@ -87,6 +92,19 @@ internal fun BubbleMenu(item: ChatItem, bubble: @Composable () -> Unit) {
                         },
                     )
                     val id = item.messageId
+                    val files = item.attachments.filter { !it.deleted }
+                    fun entry(label: StringResource, action: () -> Unit): @Composable () -> Unit = {
+                        DropdownMenuItem(
+                            text = { Text(stringResource(label)) },
+                            onClick = {
+                                open = false
+                                action()
+                            },
+                        )
+                    }
+                    if (!item.text.isNullOrBlank()) entry(Res.string.bubble_share) { share.text(item.text.orEmpty()) }()
+                    if (files.isNotEmpty()) entry(Res.string.bubble_share_files) { share.files(files) }()
+                    entry(Res.string.bubble_share_screen) { share.screen() }()
                     if (mine && id != null && !item.pending) {
                         DropdownMenuItem(
                             text = { Text(stringResource(Res.string.bubble_rewind)) },

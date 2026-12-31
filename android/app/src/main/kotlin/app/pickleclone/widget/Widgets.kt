@@ -1,5 +1,7 @@
 package app.pickleclone.widget
 
+import android.os.Build
+import android.app.LocaleManager
 import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
@@ -148,8 +150,15 @@ private fun RemoteViews.soundViews(context: Context, phone: Context, state: Soun
 }
 
 /** 위젯의 문구는 앱에서 고른 언어가 아니라 휴대폰 언어를 따른다. 버튼 글자는 런처가 그렇게 읽는다. */
-internal fun phoneLanguage(context: Context): Context =
-    context.createConfigurationContext(Configuration(context.resources.configuration).apply { setLocales(Resources.getSystem().configuration.locales) })
+internal fun phoneLanguage(context: Context): Context {
+    // 앱 언어를 고르면 이 프로세스의 `Resources.getSystem()` 도 그 언어가 된다. 13 부터는 휴대폰 언어를 따로 묻는다.
+    val locales = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        context.getSystemService(LocaleManager::class.java).systemLocales
+    } else {
+        Resources.getSystem().configuration.locales
+    }
+    return context.createConfigurationContext(Configuration(context.resources.configuration).apply { setLocales(locales) })
+}
 
 /** 받침 없는 한글로 끝나면 「와」를 쓴다. */
 private fun endsWithVowel(name: String): Boolean = name.last().let { it in '가'..'힣' && (it - '가') % 28 == 0 }

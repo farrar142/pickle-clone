@@ -1248,4 +1248,11 @@
     <string name="phonebook_use_linked">自分の連絡先一覧、電話の依頼、Pickleを使っている人の検索</string>
     <string name="open_no_app">このファイルを開けるアプリがありません</string>
     <string name="connect_key_required">接続するには暗号化キーの作成が必要です</string>
+    <string name="bubble_share">共有</string>
+    <string name="bubble_share_files">ファイルを共有</string>
+    <string name="bubble_share_screen">画面キャプチャを共有</string>
+    <string name="incoming_call_ask">%1$sに電話しますか？</string>
+    <string name="incoming_call_confirm">電話</string>
+    <string name="incoming_call_cancel">キャンセル</string>
+    <string name="account_share_profile_link">プロフィールリンクを共有</string>
 </resources>

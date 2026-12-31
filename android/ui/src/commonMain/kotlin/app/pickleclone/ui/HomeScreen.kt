@@ -1,5 +1,12 @@
 package app.pickleclone.ui
 
+import app.pickleclone.call.CallPhase
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.AlertDialog
+import app.pickleclone.ui.resources.incoming_call_cancel
+import app.pickleclone.ui.resources.incoming_call_confirm
+import app.pickleclone.ui.resources.incoming_call_ask
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
@@ -248,6 +255,39 @@ fun ChatHomeScreen(
     val talks = contactsUi?.talks?.takeIf { talksServed }
     var conversations by rememberSaveable { mutableStateOf(false) }
     var inviting by rememberSaveable { mutableStateOf(false) }
+    val incomingUi = LocalIncoming.current
+    val incoming = incomingUi?.pending?.collectAsState()?.value
+    val attachments = LocalAttachments.current
+    var askCall by rememberSaveable { mutableStateOf(false) }
+    androidx.compose.runtime.LaunchedEffect(incoming) {
+        val got = incoming ?: return@LaunchedEffect
+        // 링크 하나로 하던 통화가 끊기지 않게, 통화 중에는 탭을 옮기지 않는다.
+        val inCall = call?.calls?.state?.value.let { it != null && it.phase != CallPhase.Ended }
+        if (!(inCall && got == Incoming.Account)) {
+            chatCard = null
+            archiveActions.onCloseViewer()
+            profile = false
+            search = null
+            conversations = false
+            inviting = false
+            closeTask()
+            window.onClose()
+            leaveGuard.tryLeave {
+                if (got == Incoming.Account) {
+                    myStart = MY_ACCOUNT_PAGE
+                    tab = MainTab.My
+                } else {
+                    tab = MainTab.Chat
+                }
+                if (got == Incoming.Call && !inCall) askCall = true
+                if (got is Incoming.Draft) {
+                    draft = listOf(draft, got.text).filter { it.isNotBlank() }.joinToString("\n")
+                    if (got.files.isNotEmpty()) attachments?.tray?.addShared(got.files)
+                }
+            }
+        }
+        incomingUi.consumed(got)
+    }
     androidx.compose.runtime.LaunchedEffect(chatRequests) {
         if (chatRequests > 0) {
             conversations = false
@@ -394,6 +434,23 @@ fun ChatHomeScreen(
                             val answer = if (entry == null) null else entry.availability() ?: return@repeatOnLifecycle
                             if (widgetRequests?.take(widgetRequest) == WidgetOpen.Call && answer?.enabled == true) startCall?.invoke(pickleName ?: ownName)
                         }
+                    }
+                    // 통화가 꺼진 서버면 채팅만 둔다. 나중에 켜졌을 때 묻지 않는다.
+                    androidx.compose.runtime.LaunchedEffect(askCall, state.connection) {
+                        if (askCall && call != null && call.availability()?.enabled == false) askCall = false
+                    }
+                    if (askCall && startCall != null && callsEnabled) {
+                        AlertDialog(
+                            onDismissRequest = { askCall = false },
+                            title = { Text(stringResource(Res.string.incoming_call_ask, pickleName ?: ownName)) },
+                            confirmButton = {
+                                TextButton(onClick = {
+                                    askCall = false
+                                    startCall(pickleName ?: ownName)
+                                }) { Text(stringResource(Res.string.incoming_call_confirm)) }
+                            },
+                            dismissButton = { TextButton(onClick = { askCall = false }) { Text(stringResource(Res.string.incoming_call_cancel)) } },
+                        )
                     }
                     CompositionLocalProvider(LocalOpenConnections provides { myStart = CONNECTIONS_PAGE; tab = MainTab.My }) {
                         ChatTab(pickleName, state, draft, { draft = it }, onSend, onChoose, onRetry, cards.copy(onOpenArtifact = archiveActions.onOpen, screens = screens, onOpenScreen = openScreen, onOpenSearch = { search = it }, onOpenTask = openTaskCard), resultFocus ?: focusCardId, { if (resultFocus != null) resultFocus = null else onCardFocused() }, onLoadOlder, onProfile = if (ready.schedules) ({ profile = true }) else null, startCall = startCall.takeIf { callsEnabled }, banner = { CollapsedCallCard() }, bubbleExtras = { ChatBubbleExtras(it) }, onSearch = find?.let { { search = "" } }, window = window, onInvite = contactsUi?.let { { inviting = true } }, onConversations = talks?.let { { conversations = true } })

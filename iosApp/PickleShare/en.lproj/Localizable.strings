@@ -1,0 +1,4 @@
+"share.saving" = "Saving…";
+"share.saved" = "Saved. Open Pickle to find it in the message box.";
+"share.failed" = "Couldn't save this. Attach it from inside Pickle instead.";
+"share.done" = "Done";
