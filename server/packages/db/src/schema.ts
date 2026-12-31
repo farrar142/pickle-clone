@@ -39,11 +39,16 @@ export const users = pgTable('users', {
   termsVersion: text('terms_version'),
   termsAgreedAt: ts('terms_agreed_at'),
   onboardingStep: text('onboarding_step').notNull().default('invite'),
+  /** 휴대폰 캘린더의 동작별 「허용/먼저 묻기」. 연결 행이 없어 사람에게 둔다. */
+  phoneActions: jsonb('phone_actions').$type<Record<string, 'allow' | 'ask'>>().notNull().default({}),
   // 사용자별 이벤트 순번. appendEvent 가 한 트랜잭션에서 올린다.
   lastEventSeq: bigint('last_event_seq', { mode: 'number' }).notNull().default(0),
   notifyTaskDone: boolean('notify_task_done').notNull().default(true),
-  /** 알림 설정 「피클 대화」. */
+  /** 알림 설정 「(피클)하고 다른 피클의 대화」. */
   notifyPeer: boolean('notify_peer').notNull().default(true),
+  /** 「새 친구 요청」·「친구 요청 수락됨」(명세 21 §6). */
+  notifyFriendRequest: boolean('notify_friend_request').notNull().default(true),
+  notifyFriendAccept: boolean('notify_friend_accept').notNull().default(true),
   // 「작업 진행」 알림(명세 20 §3).
   notifyProgress: boolean('notify_progress').notNull().default(true),
   /** 말하는 쪽에 들어가는 것(사실·연락처·말하지 않는 것)이 바뀌면 오른다. 만든 말은 이 값이 같을 때만 보낸다(명세 05 §5). */
@@ -567,6 +572,29 @@ export const contacts = pgTable(
   ],
 );
 
+/**
+ * 친구 요청(명세 21 §6). 순서 없는 두 사람마다 한 줄이고 연락처 쌍 잠금 안에서만 만들고 수락한다.
+ * `pending` 이어도 요청한 쪽이 상대를 지웠거나 받는 쪽이 이미 추가·차단했으면 보이지 않는다.
+ */
+export const friendRequests = pgTable(
+  'friend_requests',
+  {
+    id: id(),
+    fromUserId: userRef('from_user_id'),
+    toUserId: userRef('to_user_id'),
+    state: text('state').$type<'pending' | 'accepted' | 'declined'>().notNull().default('pending'),
+    /** 마지막으로 「새 친구 요청」을 알린 때. */
+    notifiedAt: ts('notified_at'),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    uniqueIndex('friend_requests_pair_key').on(sql`least(${t.fromUserId}, ${t.toUserId})`, sql`greatest(${t.fromUserId}, ${t.toUserId})`),
+    index('friend_requests_to_idx').on(t.toUserId, t.state),
+    check('friend_requests_state_check', sql`${t.state} IN ('pending', 'accepted', 'declined')`),
+    check('friend_requests_self_check', sql`${t.fromUserId} <> ${t.toUserId}`),
+  ],
+);
+
 export const blocks = pgTable(
   'blocks',
   { id: id(), userId: userRef('user_id'), peerUserId: userRef('peer_user_id'), createdAt: createdAt() },
@@ -763,6 +791,8 @@ export const connections = pgTable(
     watchLeaseUntil: ts('watch_lease_until'),
     /** 이 앱에서 안 것을 상대에게 말하는가(명세 18 §8). */
     peerShare: text('peer_share').$type<'never' | 'by_level'>().notNull().default('never'),
+    /** 이 연결의 동작별 「허용/먼저 묻기」(명세 21 §7). 없는 열쇠는 기본값이다. */
+    actions: jsonb('actions').$type<Record<string, 'allow' | 'ask'>>().notNull().default({}),
     createdAt: createdAt(),
   },
   (t) => [
