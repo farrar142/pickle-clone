@@ -8,21 +8,11 @@
         <activity
             android:name=".debug.BundlePreviewActivity"
             android:exported="true"
-            android:label="피클 번들 미리보기">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
-        </activity>
+            android:label="피클 번들 미리보기" />
         <!-- debug 빌드 전용: 디자인 시스템 미리보기(docs/design/system.md) -->
         <activity
             android:name=".debug.DesignPreviewActivity"
             android:exported="true"
-            android:label="디자인 미리보기">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
-        </activity>
+            android:label="디자인 미리보기" />
     </application>
 </manifest>

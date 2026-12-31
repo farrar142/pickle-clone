@@ -29,9 +29,9 @@ class UpgradeCompatTest {
     @Test
     fun 런처_이름은_설치_ID_에서_만든_옛_이름이다() {
         val name = "${BuildConfig.BASE_APPLICATION_ID}.MainActivity"
-        // debug 빌드에는 미리보기 화면의 런처 항목도 있어, 앱의 것이 목록에 있는지 본다.
         val launchers = context.packageManager.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setPackage(context.packageName), 0)
-        val launcher = launchers.map { it.activityInfo }.single { it.name == name }
+        val launcher = launchers.single().activityInfo
+        assertEquals(name, launcher.name)
         assertEquals(MainActivity::class.java.name, launcher.targetActivity)
     }
 

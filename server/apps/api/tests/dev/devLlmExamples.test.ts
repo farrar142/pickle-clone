@@ -77,18 +77,23 @@ describe('가짜 모델 서버 — 문서의 예시 말', () => {
     const usage = doc('README.md').split('\n## 사용 방법\n')[1]!.split('\n## ')[0]!;
     const written = usage
       .split('\n')
-      .flatMap((line) => (line.startsWith('|') ? phrases(cells(line)[1] ?? '') : line.startsWith('쳐 볼 말') ? phrases(line) : []));
+      // 「듣는 모델」이 「실제」인 말은 연습용 모델의 몫이 아니다.
+      .flatMap((line) => (line.startsWith('|') ? (cells(line)[2] === '실제' ? [] : phrases(cells(line)[1] ?? '')) : line.startsWith('쳐 볼 말') ? phrases(line) : []));
     const expected: Record<string, string> = {
       안녕: 'text',
       '매번 허락받아': 'set_autonomy_level',
       '고양이 그림 만들어 줘': 'make_image',
-      '주말에 갈 만한 실내 전시 3곳 조사해서 문서로 정리해 줘': 'browser_open',
+      '머그컵 2개 주문해 줘': 'browser_open',
+      '로그인해 줘': 'browser_open',
+      '인증 앱 계정으로 로그인해 줘': 'browser_open',
+      '문자 계정으로 로그인해 줘': 'browser_open',
+      '가짜 캡차 열어': 'browser_open',
+      '문서 시험 docx 만들어 줘': 'make_document',
       '앞으로 주문 전에는 꼭 물어봐': 'set_permission_rule',
       'PC 에서 `Get-Date` 실행해': 'use_pc',
       '메모장에 회의 메모 적어 줘': 'use_pc',
       '면접 내용의 메일이 오면 바로 알려 줘': 'create_automation',
       'https://shop.example.com/p 값이 50,000원 아래로 내려가면 알려 줘': 'create_automation',
-      '이 쇼핑몰에 로그인해 줘': 'browser_open',
       '매일 아침 9시에 오늘 날씨 알려 줘': 'create_schedule',
       '민트한테 토요일 저녁에 시간 되는지 물어봐': 'talk_to_contact',
       '확인 치과에 내일 저녁 7시 진료 되는지 연습 전화해 줘': 'phone_call',
