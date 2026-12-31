@@ -61,7 +61,7 @@ graph TD
 | FileShare (저장·공유) | SAF·FileProvider | 공유 시트 | |
 | QrScanner | ML Kit | AVFoundation | |
 | ProximityLink ([가까이 있는지 확인](#가까이-있는지-확인)) | `BluetoothLeAdvertiser`·`BluetoothGattServer`, `BluetoothLeScanner`·`BluetoothGatt` | Core Bluetooth | 광고에는 서비스 UUID 하나만. 페어링을 요구하지 않는다. 앱이 앞에 있을 때만 |
-| Notifier·PushToken | FCM | APNs (FCM 경유, 계정이 생기면) | [푸시](#푸시) |
+| Notifier·PushToken | FCM | APNs (FCM 경유, 계정이 생기면) | [푸시](#푸시) → [21](21-match-original.md) §10: 코드를 먼저 만든다. |
 | SystemBars·TimeZoneWatcher | Window 속성, 브로드캐스트·JobService | UIKit, 앱이 앞으로 올 때 | |
 
 QR 만들기는 안드로이드가 zxing, 아이폰이 CoreImage 다.
