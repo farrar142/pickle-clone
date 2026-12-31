@@ -558,12 +558,15 @@ describe('완료 번호와 하지 못한 일(#269)', () => {
   it('`report_progress` 는 카드에 구간을 적고 단계 줄은 남기지 않으며, 2~5 밖은 받지 않는다(명세 20 §4)', async () => {
     const userId = await readyUser();
     const { taskId } = await seedTask(userId, [{ id: 'p1', name: 'report_progress', input: { plan: ['찾기', '담기', '주문'] } }]);
+    let guided = false;
     handler = (p) => {
+      guided ||= p.json.includes('진행 단계(report_progress)');
       if (p.json.includes('"p3"')) return textReply('여기까지 했어요.');
-      return toolReply([{ id: 'p2', name: 'report_progress', input: { done: 1 } }, { id: 'p3', name: 'report_progress', input: { plan: ['a', 'b', 'c', 'd', 'e'] } }]);
+      return toolReply([{ id: 'p2', name: 'report_progress', input: { done: 1, plan: [] } }, { id: 'p3', name: 'report_progress', input: { plan: ['a', 'b', 'c', 'd', 'e'] } }]);
     };
     await run(taskId);
     expect((await cardState(taskId)).state).toMatchObject({ plan: { segments: [33, 33, 34], done: 1 }, steps: [] });
+    expect(guided).toBe(true);
   });
 });
 
