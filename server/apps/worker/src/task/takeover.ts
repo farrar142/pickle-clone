@@ -9,7 +9,7 @@ import type { ComputerEndpoint, ComputerHost, LiveStream, TakeoverRun, TakeoverS
 import { cards, permissionRequests, taskSteps, tasks, type Db, type TakeoverData, type TakeoverResult } from '@pickle/db';
 import { closeTakeover, createTakeoverTx, patchCardTx, permissionChannel, publishEnvelope, readTakeover, type TakeoverPush, subscriberConnection } from '@pickle/events';
 import { liveConnKey, liveHostKey, liveLeaseKey, LIVE_LEASE_RENEW_MS, LIVE_LEASE_TTL_SECONDS, takeoverChannel, TAKEOVER_PREPARE, type LiveConnValue } from '@pickle/protocol';
-import { releaseContainer, type PermissionLimits } from '@pickle/core/task/permission.js';
+import { drivenTasks, releaseContainer, spareFirst, type PermissionLimits } from '@pickle/core/task/permission.js';
 import { transitionTask } from '@pickle/core/task/taskState.js';
 
 /** 직접 조작을 쓰는 배포의 설정. 없으면 도구를 모델에 보이지 않는다. */
@@ -94,7 +94,7 @@ export async function openTakeover(deps: { db: Db; redis: Redis }, live: LiveDep
         .where(and(eq(permissionRequests.status, 'open'), isNull(permissionRequests.containerReleasedAt), gt(permissionRequests.holdUntil, a.now)))
         .orderBy(asc(permissionRequests.createdAt));
       const over = holding.length - (limits.slots - 1) + 1;
-      const yieldable = holding.filter((h) => !h.code && h.kind !== 'takeover');
+      const yieldable = spareFirst(holding.filter((h) => !h.code && h.kind !== 'takeover'), await drivenTasks(tx, holding.map((h) => h.taskId)));
       if (holding.some((h) => h.kind === 'takeover') || over > yieldable.length) return null;
       await tx.select({ id: cards.id }).from(cards).where(eq(cards.id, a.taskCardId)).for('update');
       // 그만두거나 바꾸라는 말이 와 있으면 카드를 만들지 않는다.

@@ -1,6 +1,6 @@
 /**
  * 컴퓨터 칸 지키기(02-autonomy §8 「칸」). 컨테이너를 쥔 대기는 job 이 끝나지 않아 칸을 차지한다.
- * 칸이 다 찼는데 줄에 선 일이 있으면 쥔 허락·입력 대기 하나를 비키게 한다. 인증번호 대기는 화면을 잃으면 번호를 못 쓰니, 직접 조작은 이어 갈 수 없으니 비키지 않는다.
+ * 칸이 다 찼는데 줄에 선 일이 있으면 쥔 허락·입력 대기 하나를 비키게 한다. 직접 조작을 마친 화면은 같은 사용자의 일에만 비킨다. 인증번호 대기는 화면을 잃으면 번호를 못 쓰니, 직접 조작은 이어 갈 수 없으니 비키지 않는다.
  */
 import { randomUUID } from 'node:crypto';
 import { and, asc, eq, gt, isNull, ne, sql } from 'drizzle-orm';
@@ -9,7 +9,7 @@ import type { Queue } from 'bullmq';
 import { permissionRequests, type Db } from '@pickle/db';
 import { permissionChannel } from '@pickle/events';
 import type { ComputerJob } from '@pickle/queues';
-import { isResumable, isYielded, releaseContainer } from '@pickle/core/task/permission.js';
+import { drivenTasks, isResumable, isYielded, releaseContainer } from '@pickle/core/task/permission.js';
 import { scheduledTaskIds } from '@pickle/core/schedule/taskRun.js';
 
 const RELEASE = `if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) else return 0 end`;
@@ -88,6 +88,8 @@ export function slotKeeper(o: {
     const held = open.filter((h) => running.some((j) => j.taskId === h.taskId));
     const stay = async (): Promise<void> => o.onFull?.(waiting.map((j) => j.data));
     if (held.length === 0) return stay();
+    // 직접 조작을 마친 화면은 다른 사용자의 줄 선 일에 내주지 않는다: 그 일은 쥘 시간이 끝날 때까지 줄에서 기다린다.
+    const driven = await drivenTasks(o.db, held.map((h) => h.taskId));
     for (const { data } of waiting) {
       // 할 일이 없는 재개 job 때문에는 비키지 않는다.
       if (data.kind === 'resume' && !(await isResumable(o.db, data.taskId, data.requestId!))) continue;
@@ -95,7 +97,7 @@ export function slotKeeper(o: {
       // 비킨 작업의 재개는 같은 사용자의 일을 비키게 하지 않는다.
       const yielded = data.kind === 'resume' && (await isYielded(o.db, data.requestId!));
       const mine = yielded ? undefined : held.find((h) => h.userId === data.userId && h.taskId !== data.taskId);
-      const victim = mine ?? (running.some((j) => j.userId === data.userId) ? undefined : held[0]);
+      const victim = mine ?? (running.some((j) => j.userId === data.userId) ? undefined : held.find((h) => !driven.has(h.taskId)));
       if (!victim) continue;
       // 그 사이에 답이 왔으면 아무것도 내리지 않는다(그 job 은 일을 이어 간다).
       if (!(await releaseContainer(o.db, victim.requestId, now))) continue;

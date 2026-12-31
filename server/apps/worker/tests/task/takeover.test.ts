@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { and, eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { FakeComputerHost, FakeLiveStream, FakeTakeoverScreen } from '@pickle/computer/testing';
@@ -5,13 +6,14 @@ import { TAKEOVER_ALONE_TEXT, TAKEOVER_CHANGED_TEXT, TAKEOVER_DISMISSED_TEXT, TA
 import { cards, messages, permissionRequests, tasks, type TakeoverData } from '@pickle/db';
 import { claimTakeover, closeTakeover, createTakeoverTx, permissionChannel, type TaskCardState } from '@pickle/events';
 import { LIVE_KILL_CHANNEL, liveConnKey, liveHostKey, liveLeaseKey, takeoverChannel, TAKEOVER_PREPARE } from '@pickle/protocol';
-import { runTask, type TaskDeps } from '../../src/run/task.js';
+import { resumeTask, runTask, type TaskDeps } from '../../src/run/task.js';
 import { interruptTask } from '@pickle/core/task/interrupt.js';
 import { closeOrphanTakeovers } from '../../src/run/recovery.js';
 import { DEFAULT_PERMISSION_LIMITS, isResumable, openWait, type PermissionLimits } from '@pickle/core/task/permission.js';
 import { purchaseApproval } from '@pickle/core/purchase/purchase.js';
 import { openTakeover, TAKEOVER_QUEUED_LABEL, TAKEOVER_WAITING_LABEL, type LiveDeps } from '../../src/task/takeover.js';
 import { computerUserLock, startWorkers, BEHIND_QUEUED_LABEL } from '../../src/workers.js';
+import { slotKeeper } from '../../src/run/slots.js';
 import { noopPush, type PermissionPush } from '@pickle/core/notify/push.js';
 import { deferred, FakeComputer, scriptedRouter, SEARCH, seedTask, textReply, toolReply, type Prompt } from '../computerHelpers.js';
 import { collectEvents, createEnv, newSettingUser, type Env } from '../helpers.js';
@@ -237,6 +239,21 @@ describe('직접 조작', () => {
     expect((texts[0]!.body as { text: string }).text).toBe('직접 하기를 기다리던 화면이 닫혔어요. 다시 부탁해 주세요');
   });
 
+  it('넘겨받은 화면을 잃고 재개하면, 직접 한 것이 새 화면에 없으니 다시 넘기라고 알린다', async () => {
+    const ask = { id: 'p1', name: 'ask_permission', input: { emoji: '🛒', title: '귤을 주문할까요?', rows: [{ label: '상품', value: '귤 1상자' }], options: [{ label: '주문하기' }, { label: '그만두기' }] } };
+    handler = (p) => (p.json.includes('[재개]') ? textReply('끝') : p.json.includes(TAKEOVER_DONE_TEXT) ? toolReply([ask]) : toolReply([takeover()]));
+    // 쥘 자리가 없어 허락 대기가 화면을 내린다.
+    const w = await start({ permission: { maxHolding: 0, slots: 101 } });
+    await answer(w.requestId, 'done');
+    await w.done;
+    const request = (await requestsOf(w.taskId)).at(-1)!;
+    expect(request.containerReleasedAt).not.toBeNull();
+    await e.t.db.update(permissionRequests).set({ status: 'answered', optionId: 'o1', answerText: '주문하기', answeredBy: 'button', answeredAt: new Date() }).where(eq(permissionRequests.id, request.id));
+    await resumeTask(deps(), w.taskId, request.id);
+    expect(toolResults()).toContain('직접 조작해 둔 것은 새 화면에 없다');
+    expect(toolResults()).toContain('request_takeover');
+  });
+
   it('넘겨받으면 그 앞의 구매 승인은 없고, 넘겨받지 않은 넘기기는 승인을 바꾸지 않는다', async () => {
     handler = (p) => (p.json.includes(TAKEOVER_DONE_TEXT) ? textReply('끝') : toolReply([takeover()]));
     const w = await start();
@@ -291,6 +308,57 @@ describe('넘기기 거절과 자리', () => {
     await e.t.db.update(permissionRequests).set({ containerReleasedAt: new Date() });
     expect(await wait(await running(), true)).toMatchObject({ held: true });
     expect(await open(await running())).toBeNull();
+  });
+
+  /** 「다 했어요」까지 누른 직접 조작을 남긴다. */
+  const droveBy = async (t: Awaited<ReturnType<typeof running>>) => {
+    const { requestId } = await e.t.db.transaction((tx) => createTakeoverTx(tx, { userId: t.userId, taskId: t.taskId, callId: 'c', host: 'shop.example', reason: '확인', capAt: new Date(Date.now() + 3_600_000), holdSeconds: 600 }));
+    await answer(requestId, 'done');
+    return t;
+  };
+  const releasedOf = async (taskId: string) => (await requestsOf(taskId)).at(-1)!.containerReleasedAt !== null;
+
+  it('직접 조작을 마친 화면의 허락 대기는 직접 조작이 없었던 대기의 자리를 받아 쥐고, 뒤에 온 대기에는 내주지 않는다', async () => {
+    const plain = await running();
+    expect(await wait(plain, false)).toMatchObject({ held: true });
+    const drove = await droveBy(await running());
+    expect(await wait(drove, false)).toMatchObject({ held: true });
+    expect(await releasedOf(plain.taskId)).toBe(true);
+    expect(await wait(await running(), false)).toMatchObject({ held: false });
+    expect(await releasedOf(drove.taskId)).toBe(false);
+  });
+
+  it('인증번호 대기와 다른 넘기기는 직접 조작이 없었던 대기부터 비키게 한다', async () => {
+    const roomy = limits({ slots: 3, maxHolding: 2 });
+    const openWith = async (t: Awaited<ReturnType<typeof running>>, codeSlot: boolean) =>
+      openWait({ db: e.t.db, redis: e.redis }, roomy, { userId: t.userId, taskId: t.taskId, taskCardId: t.cardId, callId: 'w', seq: 1, keep: async () => {}, now: new Date() }, {
+        request: { emoji: '🛒', title: '허락', rows: [], options: [], ...(codeSlot ? { kind: 'vault' as const, vault: { form: 'code' } as never } : {}) },
+        createCard: async () => ({ card: { cardId: t.cardId }, envs: [] }),
+        step: { tool: 'ask_permission', label: '여쭤봤어요', input: {} },
+        waitingLabel: '대기',
+        codeSlot,
+      });
+    const drove = await droveBy(await running());
+    await openWith(drove, false);
+    const plain = await running();
+    expect(await openWith(plain, false)).toMatchObject({ held: true });
+    expect(await openWith(await running(), true)).toMatchObject({ held: true });
+    expect([await releasedOf(plain.taskId), await releasedOf(drove.taskId)]).toEqual([true, false]);
+  });
+
+  it('칸이 차도 직접 조작을 마친 대기는 다른 사용자의 줄 선 일에 비키지 않고, 같은 사용자의 일에는 비킨다', async () => {
+    const drove = await droveBy(await running());
+    await wait(drove, false);
+    const job = (userId: string, taskId: string) => ({ kind: 'task' as const, userId, taskId });
+    const queued = [job(await newSettingUser(e), randomUUID())];
+    const keeper = slotKeeper({ db: e.t.db, redis: e.redis, queue: { getJobs: async () => queued.map((data) => ({ data })) } as never, slots: 1 });
+    keeper.enter(job(drove.userId, drove.taskId) as never);
+    await keeper.settled();
+    expect(await releasedOf(drove.taskId)).toBe(false);
+    queued[0]!.userId = drove.userId;
+    keeper.check();
+    await keeper.settled();
+    expect(await releasedOf(drove.taskId)).toBe(true);
   });
 
   it('기다리던 worker 가 죽은 넘기기는 잠금을 얻어 닫고 컨테이너를 지운다', async () => {
