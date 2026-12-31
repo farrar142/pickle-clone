@@ -5,7 +5,7 @@ import { hasCalendarDevice, postMessage } from '@pickle/events';
 import { instantOf, wallTime, type CalendarWriteValues } from '@pickle/protocol';
 import type { FeatureDeps } from '@pickle/core/base/feature.js';
 import { attendeeList, resolveAttendees, variants } from './attendees.js';
-import { googleTimes, NOT_QUOTED_TEXT, oneLine, PLACE_MAX, quoted, READONLY_TEXT, TITLE_MAX, timeZoneOf, wall, whenText, writeValues, type Made, type ProposedEvent } from './calendarCard.js';
+import { googleTimes, NOT_QUOTED_TEXT, oneLine, PLACE_MAX, quoted, READONLY_TEXT, shiftRule, TITLE_MAX, timeZoneOf, wall, whenText, writeValues, type Made, type ProposedEvent } from './calendarCard.js';
 import { modeOf, openWriter, saidNow, seeded, settle, type LatestSaid, type Plan, type Settled } from './calendarRun.js';
 import { DEVICE_FAILED_TEXT, DEVICE_NO_ANSWER_TEXT, DeviceCalendarSource, DeviceUnread, matches, sameEvent, wordsOf, type PhoneEvent } from './deviceCalendar.js';
 import { agreesOnWhen, searchInQuote } from './evidence.js';
@@ -130,7 +130,7 @@ async function search(deps: FeatureDeps, userId: string, s: Search, timeZone: st
   if (withPhone && (await hasCalendarDevice(deps.db, userId))) {
     const source = new DeviceCalendarSource(deps, userId);
     try {
-      const events = await source.list({ ...range, text: s.query, limit: PICK_MAX + 1, timeZone });
+      const events = await source.list({ ...range, text: s.query, limit: 50, timeZone });
       out.deviceId = source.deviceId;
       out.series = source.series;
       // 휴대폰에 동기화된 구글 일정은 구글의 것을 남긴다.
@@ -162,12 +162,25 @@ function rowsOf(deps: FeatureDeps, d: Draft, recurring: boolean): Plan['rows'] {
     line('시각', whenText(old, year), whenText(next, year)),
     ...(old.place || next.place ? [line('장소', old.place ?? '없음', next.place ?? '없음')] : []),
     ...(d.invite.length ? [{ label: '초대', value: d.invite.join(', ') }] : []),
-    ...(recurring ? [{ label: '반복', value: d.scope === 'all' ? '전체' : '이번 한 번만' }] : []),
+    ...(recurring ? [{ label: '반복', value: d.scope === 'all' ? '전체' : '이번 한 번만', ours: true }] : []),
   ];
 }
 
 const recurringOf = (t: Target) => !!t.phone?.raw.recurring || !!t.ev.seriesId;
-const invitedOf = (t: Target) => !!t.phone?.raw.hasAttendees || !!t.ev.attendees?.some((a) => !a.self);
+const invitedOf = (t: Target) => !!t.phone?.raw.hasAttendees || !!t.ev.invitedByOther || !!t.ev.attendees?.some((a) => !a.self);
+
+/** 휴대폰 회차의 id 는 `일정:시작`(안드로이드)·`일정|시작`(아이폰)이다. */
+const seriesKey = (t: Target) => (recurringOf(t) ? `${t.connectionId ?? ''}/${t.ev.seriesId ?? t.phone!.raw.id.replace(/[:|][^:|]*$/, '')}` : null);
+
+/** 같은 반복 일정의 회차들은 하나로 묶는다. 남기는 것은 다음 회차, 없으면 마지막 회차다. */
+function oneOfSeries(targets: Target[], now: Date): Target[] {
+  return targets.filter((t) => {
+    const key = seriesKey(t);
+    if (key === null) return true;
+    const same = targets.filter((x) => seriesKey(x) === key);
+    return t === (same.find((x) => x.ev.start >= now) ?? same.at(-1));
+  });
+}
 
 /** 원본 일정의 벽시계 시작·끝. */
 function seriesTimes(master: GoogleEventFull, timeZone: string): { start: string; end: string } {
@@ -178,7 +191,7 @@ function seriesTimes(master: GoogleEventFull, timeZone: string): { start: string
 }
 
 /** 바뀐 칸만 담은 고치기와 그 앞 값. 전체면 [base] 가 원본 일정의 값이고 옮긴 만큼 함께 옮긴다. */
-function patchOf(d: Draft, base: { start: string; end: string }, timeZone: string): { body: GoogleBody; back: GoogleBody } {
+function patchOf(d: Draft, base: { start: string; end: string }, timeZone: string, current: GoogleEventFull | null): { body: GoogleBody; back: GoogleBody } {
   const { old, next, target } = d;
   const body: GoogleBody = {};
   const back: GoogleBody = {};
@@ -192,13 +205,19 @@ function patchOf(d: Draft, base: { start: string; end: string }, timeZone: strin
       const cut = start.length;
       start = new Date(moved).toISOString().slice(0, cut);
       end = new Date(moved + length).toISOString().slice(0, cut);
+      const days = Math.round((wall(next.start.slice(0, 10))! - wall(old.start.slice(0, 10))!) / DAY);
+      if (days !== 0 && current?.recurrence) {
+        body.recurrence = current.recurrence.map((r) => shiftRule(r, days));
+        back.recurrence = current.recurrence;
+      }
     }
     Object.assign(body, googleTimes(start, end, timeZone));
     Object.assign(back, googleTimes(base.start, base.end, timeZone));
   }
   if (d.invite.length) {
-    const before = (target.ev.attendees ?? []).map((a) => ({ email: a.email, ...(a.response ? { responseStatus: a.response } : {}) }));
-    body.attendees = [...before, ...d.invite.filter((e) => !before.some((a) => a.email.toLowerCase() === e)).map((email) => ({ email }))];
+    // 참석자 목록은 통째로 바뀌므로 읽은 칸을 그대로 보낸다.
+    const before = current?.attendees ?? [];
+    body.attendees = [...before, ...d.invite.filter((e) => !before.some((a) => a.email?.toLowerCase() === e)).map((email) => ({ email }))];
     back.attendees = before;
   }
   return { body, back };
@@ -209,8 +228,10 @@ async function googleChange(deps: FeatureDeps, userId: string, op: 'update' | 'd
   const eventId = d.scope === 'all' && ev.seriesId ? ev.seriesId : ev.id;
   const notify = invitedOf(d.target) || d.invite.length > 0;
   if (op === 'delete') return { op: 'remove', eventId, notify };
-  const base = d.scope === 'all' ? seriesTimes(await (await openWriter(deps, userId, connectionId!, '반복 일정 읽기')).get(eventId), timeZone) : d.old;
-  return { op: 'patch', eventId, notify, ...patchOf(d, base, timeZone) };
+  // 반복 전체는 원본 일정의 값이, 초대는 지금의 참석자가 있어야 한다.
+  const current = d.scope === 'all' || d.invite.length ? await (await openWriter(deps, userId, connectionId!, '일정 읽기')).get(eventId) : null;
+  const base = d.scope === 'all' ? seriesTimes(current!, timeZone) : d.old;
+  return { op: 'patch', eventId, notify, ...patchOf(d, base, timeZone, current) };
 }
 
 function phoneTarget(op: 'update' | 'delete', d: Draft, deviceId: string, timeZone: string): NonNullable<Plan['payload']['device']> {
@@ -253,11 +274,12 @@ export async function editOne(deps: FeatureDeps, op: EditOp, o: EditRequest): Pr
     targets = invites;
   } else {
     if (targets.length === 0) return say(found.unread ?? NOT_FOUND_TEXT);
-    targets = targets.filter((t) => !t.phone || t.phone.raw.writable);
+    targets = targets.filter((t) => !t.ev.readonly && (!t.phone || t.phone.raw.writable));
     if (targets.length === 0) return say(READONLY_TEXT);
     targets = targets.filter((t) => !t.phone?.raw.hasAttendees);
     if (targets.length === 0) return say(ATTENDEES_TEXT);
   }
+  targets = oneOfSeries(targets, deps.now());
   if (targets.length > PICK_MAX) return { ok: false, text: '맞는 일정이 너무 많다. 어느 날의 일정인지 사용자에게 묻는다.' };
 
   const wanted = op === 'update' ? attendeeList(o.input) : [];
@@ -287,7 +309,7 @@ export async function editOne(deps: FeatureDeps, op: EditOp, o: EditRequest): Pr
 
   const quote = saidNow(o.latest, o.input);
   const sure = (d: Draft) =>
-    !!quote && !found.unread && searchInQuote(quote, s, deps.now(), timeZone) && agreesOnWhen(quote, [d.old.start, d.next.start], deps.now(), timeZone);
+    !!quote && !found.unread && searchInQuote(quote, s, deps.now(), timeZone) && agreesOnWhen(o.latest!.text, [d.old.start, d.next.start], deps.now(), timeZone);
   const plans: Plan[] = [];
   for (const d of drafts) {
     const { connectionId } = d.target;
@@ -310,7 +332,7 @@ export async function editOne(deps: FeatureDeps, op: EditOp, o: EditRequest): Pr
                 : !sure(d)
                   ? '단추로 확인'
                   : null;
-    const rows = [...rowsOf(deps, d, recurring), ...((d.target.phone && block !== null) || (recurring && d.scope === 'all') ? [{ label: '주의', value: UNDOABLE_TEXT }] : [])];
+    const rows = [...rowsOf(deps, d, recurring), ...((d.target.phone && block !== null) || (recurring && d.scope === 'all') ? [{ label: '주의', value: UNDOABLE_TEXT, ours: true }] : [])];
     if (op === 'respond') {
       const [title, approveLabel, done] = RESPONSE_TEXT[response!];
       plans.push({

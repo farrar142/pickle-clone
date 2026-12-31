@@ -100,9 +100,19 @@ export function repeatText(rule: string): string {
   const part = Object.fromEntries(rule.split(';').map((p) => p.split('=') as [string, string]));
   const every = Number(part.INTERVAL ?? 1);
   const unit = ({ DAILY: ['매일', '일'], WEEKLY: ['매주', '주'], MONTHLY: ['매월', '개월'], YEARLY: ['매년', '년'] } as const)[part.FREQ as 'DAILY'];
-  const days = part.BYDAY?.split(',').map((d) => `${d.length > 2 ? (d.startsWith('-') ? '마지막 ' : `${d[0]}번째 `) : ''}${({ MO: '월', TU: '화', WE: '수', TH: '목', FR: '금', SA: '토', SU: '일' } as Record<string, string>)[d.slice(-2)]}`).join('·');
+  const days = part.BYDAY?.split(',').map((d) => `${d.length > 2 ? (d.startsWith('-') ? '마지막 ' : `${d[0]}번째 `) : ''}${({ MO: '월', TU: '화', WE: '수', TH: '목', FR: '금', SA: '토', SU: '일' } as Record<string, string>)[d.slice(-2)]}요일`) ?? [];
   const until = part.UNTIL ? `${Number(part.UNTIL.slice(4, 6))}월 ${Number(part.UNTIL.slice(6, 8))}일까지` : part.COUNT ? `${part.COUNT}번` : '';
-  return [every === 1 ? unit[0] : `${every}${unit[1]}마다`, days ? `${days}요일` : '', until].filter(Boolean).join(' ');
+  // 마디를 「 · 」로 이어야 마디마다 옮긴다.
+  return [every === 1 ? unit[0] : `${every}${unit[1]}마다`, ...days, until].filter(Boolean).join(' · ');
+}
+
+const WEEK = ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'];
+
+/** 반복 전체를 [days] 일 옮길 때 규칙의 요일·날짜도 함께 옮긴다. */
+export function shiftRule(rule: string, days: number): string {
+  return rule
+    .replace(/(BYDAY=)([^;]+)/, (_, key: string, list: string) => key + list.replace(/SU|MO|TU|WE|TH|FR|SA/g, (d) => WEEK[(((WEEK.indexOf(d) + days) % 7) + 7) % 7]!))
+    .replace(/(BYMONTHDAY=)(\d+)/, (all, key: string, day: string) => (Number(day) + days >= 1 && Number(day) + days <= 31 ? key + (Number(day) + days) : all));
 }
 
 /** 구글 일정의 시작·끝 칸. 종일의 끝은 마지막 날의 다음 날이다. */

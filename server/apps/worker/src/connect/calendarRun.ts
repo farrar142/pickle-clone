@@ -102,7 +102,8 @@ export const seeded = (seed: string) => createHash('sha256').update(seed).digest
 export interface Plan {
   kind: CalendarKind;
   payload: CalendarAddPayload;
-  rows: Array<{ label: string; value: string }>;
+  /** `ours` 는 서버가 지은 값이라 화면 언어로 옮긴다. */
+  rows: Array<{ label: string; value: string; ours?: boolean }>;
   /** 카드의 물음과 단추. */
   title: string;
   approveLabel: string;

@@ -73,6 +73,16 @@ class CalendarTasksTest {
     }
 
     @Test
+    fun `전체를 옮긴 날수만큼 반복 요일과 날짜를 옮긴다`() {
+        val monday = PhoneEventValues("회의", "2026-12-27T23:00:00Z", "2026-12-28T00:00:00Z", allDay = false)
+        val tuesday = monday.copy(start = "2026-12-28T23:00:00Z", end = "2026-12-29T00:00:00Z")
+        assertEquals(1, movedDays(monday, tuesday, "Asia/Seoul"))
+        assertEquals("FREQ=WEEKLY;BYDAY=TU,SU", shiftRule("FREQ=WEEKLY;BYDAY=MO,SA", 1))
+        assertEquals("FREQ=MONTHLY;BYDAY=-1TH", shiftRule("FREQ=MONTHLY;BYDAY=-1FR", -1))
+        assertEquals("FREQ=MONTHLY;BYMONTHDAY=14", shiftRule("FREQ=MONTHLY;BYMONTHDAY=15", -1))
+    }
+
+    @Test
     fun `지금에 가까운 일정을 남기고 잘렸다고 적는다`() = runTest {
         val far = dentist.copy(id = "far", start = "2026-10-05T00:00:00Z", end = "2026-10-05T01:00:00Z")
         val today = dentist.copy(id = "today", start = "2026-12-30", end = "2026-12-31", allDay = true)
