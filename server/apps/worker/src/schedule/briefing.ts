@@ -1,5 +1,6 @@
 // 아침 브리핑(schedule.briefing·briefing_deliver)(#483, 명세 06 §4). 준비 job 은 읽는 모델의 메일 요약만 만들고,
 // 모델 없는 부분은 보내는 때에 만든다. 메일·일정 글은 job 데이터·알림·로그에 남기지 않는다.
+import { withoutUsage } from '@pickle/agent';
 import { and, desc, eq, gt, inArray, isNull, lt, lte, ne, or } from 'drizzle-orm';
 import { briefingToolSet, inLocale, material, nowLine, runReader, TURN_ON_BRIEFING, speechWord, type AgentCall } from '@pickle/agent';
 import { cards, connections, memories, pendingActions, peerErrands, peerProposals, peerQuestions, permissionRequests, pickles, scheduleRuns, schedules, users } from '@pickle/db';
@@ -378,7 +379,8 @@ async function runTurnOn(deps: FeatureDeps, ctx: ChatToolContext, call: AgentCal
 
 export const briefingFeature: WorkerFeature = {
   name: 'schedule-briefing',
-  scheduleJobs: { briefing: (deps, job) => prepare(deps, job.runId), briefing_deliver: (deps, job) => deliverBriefing(deps, job.runId) },
+  // 아침 브리핑은 사용량에서 깎지 않고, 다 쓴 날에도 보낸다(명세 21 §3).
+  scheduleJobs: { briefing: (deps, job) => withoutUsage('briefing', () => prepare(deps, job.runId)), briefing_deliver: (deps, job) => deliverBriefing(deps, job.runId) },
   sweep,
   async chatTools(deps, ctx) {
     const [mine] = await deps.db.select({ state: schedules.state }).from(schedules).where(and(eq(schedules.userId, ctx.userId), eq(schedules.kind, 'briefing'), isNull(schedules.deletedAt)));

@@ -267,6 +267,25 @@
         {
           "required": ["id"],
           "properties": {
+            "type": { "const": "usage.changed" },
+            "payload": {
+              "type": "object",
+              "required": ["enabled", "percent", "resetAt", "exhausted", "tickets", "auto"],
+              "additionalProperties": false,
+              "properties": {
+                "enabled": { "type": "boolean" },
+                "percent": { "type": "integer", "minimum": 0, "maximum": 100 },
+                "resetAt": { "type": "string" },
+                "exhausted": { "type": "boolean" },
+                "tickets": { "type": "integer", "minimum": 0 },
+                "auto": { "type": "boolean" }
+              }
+            }
+          }
+        },
+        {
+          "required": ["id"],
+          "properties": {
             "type": { "const": "contacts.changed" },
             "payload": { "type": "object", "additionalProperties": false }
           }

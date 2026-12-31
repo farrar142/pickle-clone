@@ -3,7 +3,7 @@ import { and, asc, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { calls, cards, messages, neverItems, pendingActions, phoneBlocks, phoneCalls, phoneLines, phoneQuestions, phoneUsage, users } from '@pickle/db';
 import { phoneAnsweringKey, phoneNumberHash, publishEvent, saveMyPhoneNumber } from '@pickle/events';
-import { createModelRouter, loadLlmConfig, type ModelRouter } from '@pickle/agent';
+import { createModelRouter, loadLlmConfig, type ModelRouter, withoutUsage } from '@pickle/agent';
 import { DEV_LLM_API_KEY, startDevLlm } from '../../api/src/dev/devLlm.js';
 import { loadPhoneSettings, realPhoneResultText, type PhoneCallKind, type PhoneResult, type PhoneTerms } from '@pickle/protocol';
 import type { DialRequest, DialResult, PhoneLine, RoomSession } from '@pickle/voice';
@@ -488,7 +488,7 @@ describe('짧은 인사와 그 밖의 말', () => {
   });
 
   // 받아쓰기가 「말씀하세요」를 엉뚱하게 받아 적은 실제 순서. 스테이징과 같은 가짜 모델 서버가 line_kind 를 답한다.
-  it('가짜 모델 서버는 상대의 말 뒤에 붙은 차례 지시를 읽고, 통화를 확정까지 잇는다', async () => {
+  it('가짜 모델 서버는 상대의 말 뒤에 붙은 차례 지시를 읽고, 통화를 확정까지 잇는다', () => withoutUsage('phone_call', async () => {
     const llm = await startDevLlm({ port: 0, shopUrl: 'http://shop.invalid', otherShopUrl: 'http://shop.invalid' });
     const c = await setup({ router: createModelRouter(loadLlmConfig({ ANTHROPIC_API_KEY: DEV_LLM_API_KEY, ANTHROPIC_BASE_URL: llm.url, DEV_LLM_ALLOW: '1' })) });
     const { running } = await c.greeted('네, 가시아 시크가 있습니다.');
@@ -501,7 +501,7 @@ describe('짧은 인사와 그 밖의 말', () => {
     await running;
     expect(await c.read()).toMatchObject({ status: 'completed', result: expect.objectContaining({ agreed: 'yes' }) });
     await llm.close();
-  });
+  }));
 
   it.each(['저희는 그런 전화 안 받는 곳입니다', '지금은 곤란한 상황입니다', '오늘은 쉬는 날이에요'])('「%s」 는 사람인지 정하지 못하면 되묻고, 그래도 말이 없으면 용건 없이 끊는다', async (heard) => {
     const c = await setup({ prepared: true });

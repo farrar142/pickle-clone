@@ -51,6 +51,7 @@ const FIXED: Record<string, Record<string, unknown>> = {
   phone_calls: { status: 'completed', number_source: 'user', kind: 'book' },
   reports: { kind: 'chat' },
   schedules: { kind: 'task', made_by: 'user' },
+  usage_tickets: { reason: 'onboarding' },
   vault_items: { kind: 'login' },
 };
 

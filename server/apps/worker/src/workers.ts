@@ -7,7 +7,7 @@ import type { ObjectStore } from '@pickle/storage';
 import type { LoginStateStore, SecretVault } from '@pickle/vault';
 import type { ResumeQueue } from '@pickle/core/task/interrupt.js';
 import { isGone, matchPhonebook, NO_PEER_TASKS, PC_ONLINE_CHANNEL, subscriberConnection, patchCard, preemptChannel, type PeerDeps, type PcOnline, type Speaker, type TaskCardState } from '@pickle/events';
-import { errorKind, LlmNotConfiguredError, withModelPurpose, type ModelRouter } from '@pickle/agent';
+import { errorKind, LlmNotConfiguredError, withModelPurpose, withoutUsage, type ModelRouter } from '@pickle/agent';
 import { createPeerQueues, DEFAULT_PREFIX, QUEUE_CHAT, QUEUE_COMPUTER, QUEUE_PC, QUEUE_PEER, QUEUE_NOTICE, QUEUE_PEER_NOTIFY, QUEUE_SETUP, QUEUE_CONNECT, QUEUE_READ, QUEUE_PHONE, QUEUE_PHONEBOOK, QUEUE_SCHEDULE, QUEUE_SYNC, QUEUE_AUTOMATIONS, type AutomationJob, type ConnectJob, type ReadJob, type PhoneJob, type PhonebookMatchJob, type ScheduleJob, type SyncJob, type ChatJob, type ComputerJob, type PeerJob, type NoticeJob, type PeerNotifyJob, type SetupJob } from '@pickle/queues';
 import { runPhoneJob } from '@pickle/core/phone/feature.js';
 import { unavailableComputer, type ComputerProvider } from './computer/computer.js';
@@ -16,6 +16,7 @@ import { runNoticeJob } from './notify/notice.js';
 import { resumeTask, runTask, type NoSlot } from './run/task.js';
 import { isResumable, isYielded, type PermissionLimits } from '@pickle/core/task/permission.js';
 import { handleChatJob, type ChatDeps } from '@pickle/core/chat/chat.js';
+import { billUsage } from '@pickle/core/base/usage.js';
 import { runSetup, type SetupDeps } from './setup.js';
 import { scheduleSeat, SLOT_QUEUED_LABEL, slotKeeper, type SlotWaiting } from './run/slots.js';
 import { followRun, missIfLate, scheduledTaskIds } from '@pickle/core/schedule/taskRun.js';
@@ -139,7 +140,8 @@ export function startWorkers(o: WorkersOptions): Workers {
         // 지우는 중이거나 지운 사용자의 job 은 시작하지 않는다(명세 16 §7).
         const userId = (args[0] as { data?: { userId?: string } }).data?.userId;
         if (userId && (await isGone(o.db, userId))) return;
-        await process(...args);
+        // job 의 모델 호출은 그 사용자의 사용량에서 깎는다. 깎지 않는 것은 부르는 자리가 `withoutUsage` 로 적는다(명세 21 §3).
+        await (userId ? billUsage({ db: o.db, redis: o.redis, ...(o.now ? { now: o.now } : {}) }, userId, () => process(...args)) : process(...args));
       } finally {
         active--;
       }
@@ -378,10 +380,12 @@ export function startWorkers(o: WorkersOptions): Workers {
     ? new Worker<PeerJob>(
         QUEUE_PEER,
         counted(async (job: Job<PeerJob>, token?: string) => {
-          const [e] = await o.db.select({ turn: peerErrands.turnUserId }).from(peerErrands).where(eq(peerErrands.id, job.data.errandId));
+          const [e] = await o.db.select({ turn: peerErrands.turnUserId, requester: peerErrands.requesterId }).from(peerErrands).where(eq(peerErrands.id, job.data.errandId));
           if (!e || (await isGone(o.db, e.turn))) return;
           try {
-            await peerLock.run(e.turn, () => withModelPurpose('peer', () => runPeerTurn(peerDeps, speaker, job.data.errandId, e.turn)));
+            const talk = () => withModelPurpose('peer', () => runPeerTurn(peerDeps, speaker, job.data.errandId, e.turn));
+            // 내가 시작한 용건의 내 쪽 말하기만 깎는다. 남이 시작한 용건에 답하는 것은 아니다.
+            await peerLock.run(e.turn, () => (e.turn === e.requester ? billUsage(peerDeps, e.turn, talk) : withoutUsage('peer_incoming', talk)));
           } catch (err) {
             if (!(err instanceof LockBusy)) throw err;
             await job.moveToDelayed(Date.now() + busyRetryMs, token);

@@ -38,3 +38,4 @@ export * from './interrupt.js';
 export * from './attachments.js';
 export * from './accountDeletion.js';
 export * from './deviceRequests.js';
+export * from './usage.js';

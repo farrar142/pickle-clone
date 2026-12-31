@@ -1,7 +1,7 @@
 // 예약 엔진·알림(schedule.reminder)·정리(#477). 때 계산은 `@pickle/protocol` 의 `scheduleRule`, 만들고 고치는 것은 `@pickle/events` 의 `schedules` 다.
 import { and, asc, count, desc, eq, exists, inArray, isNotNull, isNull, lt, lte, ne, notExists, notInArray, sql } from 'drizzle-orm';
 import { cards, connections, scheduleRuns, schedules, users } from '@pickle/db';
-import { cancelRunsTx, leadOf, lockScheduleOwner, publishEvent, runsOfDay, SCHEDULE_LIMITS, UNFINISHED_RUNS, type ScheduleRow, type ScheduleRunRow, type ScheduleRunStatus } from '@pickle/events';
+import { cancelRunsTx, leadOf, lockScheduleOwner, publishEvent, runsOfDay, sweepUsage, SCHEDULE_LIMITS, UNFINISHED_RUNS, type ScheduleRow, type ScheduleRunRow, type ScheduleRunStatus } from '@pickle/events';
 import { firstNextAt, isMissed, planDue, wallTime, type ScheduleKind } from '@pickle/protocol';
 import type { FeatureDeps, WorkerFeature } from '@pickle/core/base/feature.js';
 import { callsLater } from '@pickle/core/base/contactGate.js';
@@ -257,6 +257,7 @@ export async function sweepSchedules(deps: FeatureDeps): Promise<void> {
   await claimDue(deps);
   // 방금 만료시킨 앞 실행의 작업까지 바로 닫아 칸과 잠금을 비운다.
   await closeDroppedRuns(deps);
+  await sweepUsage(deps.db, deps.redis, deps.now());
 }
 
 /** 알림 제목은 무엇을 알리는지다(앱 잠금이 켜져 있으면 앱이 가린다). 바깥 글의 영향을 받은 것은 알림에 넣지 않는다. */

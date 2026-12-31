@@ -12,7 +12,7 @@ import { automationChatTools, saidUrls, triggerFrom } from '@pickle/core/automat
 import type { FeatureDeps } from '@pickle/core/base/feature.js';
 import { sweepSchedules } from '../../src/schedule/engine.js';
 import { finishRun } from '@pickle/core/schedule/runs.js';
-import { createModelRouter, loadLlmConfig, type ModelRouter } from '@pickle/agent';
+import { createModelRouter, loadLlmConfig, type ModelRouter, withUsageCharge } from '@pickle/agent';
 import { DEV_LLM_API_KEY, startDevLlm } from '../../../api/src/dev/devLlm.js';
 import { automationFeature } from '../../src/automation/feature.js';
 import { createTurnRunner } from '@pickle/core/chat/turn.js';
@@ -283,7 +283,8 @@ describe('자동화', () => {
     });
     const say = async (userId: string, text: string) => {
       const { message } = await postMessage(e.t.db, e.redis, { userId, role: 'user', kind: 'text', body: { text } });
-      await createTurnRunner(router, { features: { list: [automationFeature({ enabled: true, watchers: [] })], deps }, now: () => clock })(deps, userId, message.id);
+      const run = createTurnRunner(router, { features: { list: [automationFeature({ enabled: true, watchers: [] })], deps }, now: () => clock });
+      await withUsageCharge(async () => {}, () => run(deps, userId, message.id));
     };
 
     it('하루 20번을 넘는 주기 부탁에는 서버가 어느 한도인지와 할 일을 말한다', async () => {
