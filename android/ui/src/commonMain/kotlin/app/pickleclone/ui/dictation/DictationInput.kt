@@ -96,7 +96,7 @@ internal class DictationInput(
     val active: Boolean,
     val field: TextFieldValue,
     val onField: (TextFieldValue) -> Unit,
-    val mic: @Composable () -> Unit,
+    val mic: @Composable (enabled: Boolean) -> Unit,
     /** 듣는 동안 입력칸 자리에 둔다. */
     val bar: @Composable () -> Unit,
     /** 입력칸 위의 알림. */
@@ -200,9 +200,9 @@ internal fun rememberDictationInput(draft: String, onDraft: (String) -> Unit): D
             denied = null
             onDraft(it.text)
         },
-        mic = {
+        mic = { enabled ->
             if (!unsupported && !inCall) {
-                MicButton { if (NOTICE_SEEN in seen.ids()) askThenListen() else explaining = true }
+                MicButton(enabled) { if (NOTICE_SEEN in seen.ids()) askThenListen() else explaining = true }
             }
         },
         bar = { ListeningBar(state, onStop = dictation::stop, onCancel = dictation::cancel) },
@@ -212,16 +212,16 @@ internal fun rememberDictationInput(draft: String, onDraft: (String) -> Unit): D
 }
 
 @Composable
-private fun MicButton(onClick: () -> Unit) {
+private fun MicButton(enabled: Boolean, onClick: () -> Unit) {
     val label = stringResource(Res.string.dictation_start)
     Box(
         Modifier
             .size(PickleTheme.sizes.touchTarget)
-            .clickable(role = Role.Button, onClick = onClick)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .semantics { contentDescription = label },
         contentAlignment = Alignment.Center,
     ) {
-        Icon(painterResource(PickleIcons.Mic), contentDescription = null, modifier = Modifier.size(PickleTheme.sizes.icon), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        Icon(painterResource(PickleIcons.Mic), contentDescription = null, modifier = Modifier.size(PickleTheme.sizes.icon), tint = if (enabled) MaterialTheme.colorScheme.onSurfaceVariant else PickleTheme.colors.textOff)
     }
 }
 

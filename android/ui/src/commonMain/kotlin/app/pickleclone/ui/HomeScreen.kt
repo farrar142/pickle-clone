@@ -276,8 +276,10 @@ fun ChatHomeScreen(
         val scope = rememberCoroutineScope()
         LifecycleEventEffect(Lifecycle.Event.ON_START) { scope.launch { phonebook.sync.reopen() } }
     }
+    val usageOn = LocalUsage.current?.state?.enabled == true
     val screens = buildSet {
         add(AppScreen.Archive)
+        if (usageOn) add(AppScreen.Usage)
         if (LocalContacts.current != null) addAll(listOf(AppScreen.Contacts, AppScreen.ContactAdd, AppScreen.Invite, AppScreen.Contact, AppScreen.Sharing))
         if (NotYet.Notifications !in LocalNotYet.current) add(AppScreen.Notifications)
         if (display != null) add(AppScreen.Display)
@@ -298,6 +300,11 @@ fun ChatHomeScreen(
             AppScreen.Conversations -> conversations = true
             AppScreen.Rewind -> Unit // 확인 창은 카드가 말의 id 로 바로 연다.
             AppScreen.Archive -> tab = MainTab.Archive
+            // 사용량 카드는 「나의 피클」 첫 화면 맨 위에 있다.
+            AppScreen.Usage -> {
+                myStart = null
+                tab = MainTab.My
+            }
             AppScreen.Report -> {
                 myStart = MY_REPORT_PAGE
                 tab = MainTab.My
@@ -563,6 +570,10 @@ private fun ChatBubbleExtras(item: ChatItem) {
         InviteLinkButton(contacts, Modifier.widthIn(max = PickleTheme.sizes.bubbleMaxWidth), asLink = true)
     }
     BubbleExtras(item)
+    // 오늘의 한도 안내에만 「티켓 사용」을 둔다.
+    val usage = LocalUsage.current
+    val now = usage?.state
+    if (now != null && now.exhausted && now.tickets > 0 && item.usageLimitResetAt == now.resetAt) UseTicketButton(usage)
 }
 
 /** 엔진의 상태를 [ChatHomeScreen] 에 잇는다. */

@@ -64,6 +64,8 @@ import app.pickleclone.ui.resources.explore_load_failed
 import app.pickleclone.ui.resources.explore_none
 import app.pickleclone.ui.resources.explore_popular
 import app.pickleclone.ui.resources.explore_removed
+import app.pickleclone.ui.LocalUsage
+import app.pickleclone.ui.UsageBlockedLine
 import app.pickleclone.ui.resources.explore_start
 import app.pickleclone.ui.resources.explore_start_failed
 import app.pickleclone.ui.resources.explore_starter
@@ -299,7 +301,8 @@ private fun ExploreDetail(card: ExploreCard, starting: Boolean, error: String?, 
         }
         Dock {
             error?.let { ErrorBox(it) }
-            PickleButton(stringResource(Res.string.explore_start), onStart, Modifier.fillMaxWidth(), enabled = !starting)
+            UsageBlockedLine()
+            PickleButton(stringResource(Res.string.explore_start), onStart, Modifier.fillMaxWidth(), enabled = !starting && LocalUsage.current?.blocked != true)
         }
     }
 }

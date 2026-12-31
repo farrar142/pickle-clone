@@ -30,7 +30,7 @@ interface CallForeground {
 enum class CallPhase { Connecting, Active, Reconnecting, Ended }
 
 /** 사용자가 끝내지 않은 통화에 띄우는 까닭. */
-enum class CallNotice { Phone, Silence, MaxLength, Lost, NotJoined, Restart, VoiceUnavailable, ModelStall, Busy, PracticeCall, RateLimited, MicDenied, MicBlocked, Failed, Ended }
+enum class CallNotice { Phone, Silence, MaxLength, Lost, NotJoined, Restart, VoiceUnavailable, ModelStall, Busy, PracticeCall, RateLimited, UsageExhausted, MicDenied, MicBlocked, Failed, Ended }
 
 /** [activeSince] 는 양쪽이 방에 들어온 때. */
 data class CallUi(
@@ -203,6 +203,7 @@ class CallController(
             "call_active" -> CallNotice.PracticeCall
             "voice_unavailable" -> CallNotice.VoiceUnavailable
             "rate_limited" -> CallNotice.RateLimited
+            "usage_exhausted" -> CallNotice.UsageExhausted
             else -> CallNotice.Failed
         }
 

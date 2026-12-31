@@ -82,14 +82,14 @@ internal val LocalChatRequests = compositionLocalOf { 0 }
 
 /** 입력칸 왼쪽의 `+` 메뉴. */
 @Composable
-internal fun AttachButton(ui: AttachmentUi, tray: TrayState) {
+internal fun AttachButton(ui: AttachmentUi, tray: TrayState, enabled: Boolean = true) {
     var menu by remember { mutableStateOf(false) }
     val picker = rememberAttachmentPicker(ui.tray::add)
     val connections = LocalOpenConnections.current
     if (!tray.supported && connections == null) return
     Box {
-        IconButton(onClick = { menu = true }) {
-            Icon(painterResource(PickleIcons.Add), stringResource(Res.string.attach_add), Modifier.size(PickleTheme.sizes.icon), tint = MaterialTheme.colorScheme.onSurface)
+        IconButton(onClick = { menu = true }, enabled = enabled) {
+            Icon(painterResource(PickleIcons.Add), stringResource(Res.string.attach_add), Modifier.size(PickleTheme.sizes.icon), tint = if (enabled) MaterialTheme.colorScheme.onSurface else PickleTheme.colors.textOff)
         }
         PickleMenu(menu, { menu = false }) {
             if (tray.supported) {

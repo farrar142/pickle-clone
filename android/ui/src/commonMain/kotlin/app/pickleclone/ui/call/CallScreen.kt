@@ -64,6 +64,7 @@ import app.pickleclone.ui.resources.call_muted_state
 import app.pickleclone.ui.resources.call_open_settings
 import app.pickleclone.ui.resources.call_practice_active
 import app.pickleclone.ui.resources.call_rate_limited
+import app.pickleclone.ui.resources.call_usage_exhausted
 import app.pickleclone.ui.resources.call_reconnecting
 import app.pickleclone.ui.resources.call_speaker
 import kotlinx.coroutines.delay
@@ -208,6 +209,7 @@ internal fun noticeText(notice: CallNotice): StringResource = when (notice) {
     CallNotice.Busy -> Res.string.call_busy
     CallNotice.PracticeCall -> Res.string.call_practice_active
     CallNotice.RateLimited -> Res.string.call_rate_limited
+    CallNotice.UsageExhausted -> Res.string.call_usage_exhausted
     CallNotice.MicDenied, CallNotice.MicBlocked -> Res.string.call_mic_denied
     CallNotice.Failed -> Res.string.call_failed
     CallNotice.Ended -> Res.string.call_ended

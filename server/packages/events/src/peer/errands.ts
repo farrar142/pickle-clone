@@ -17,6 +17,7 @@ import type { PeerChange, PeerDeps, PeerWork, SpeakerAction, TurnToken } from '.
 import { isGone } from '../accountDeletion.js';
 import { settleFriendRequest } from '../friendRequests.js';
 import { grantFriendTickets } from '../tickets.js';
+import { publishUsage } from '../usage.js';
 import { allowedActions, ASKING_OWNER_TEXT, closeAfterReply, kstDayStart, openRefusal, PEER_LIMITS, type OpenRefusal } from './rules.js';
 
 type Errand = typeof peerErrands.$inferSelect;
@@ -356,7 +357,9 @@ const between = (a: string, b: string) =>
 export async function onConnected(w: PeerWork, a: string, b: string): Promise<void> {
   if (!(await isConnected(w.tx, a, b))) return;
   await settleFriendRequest(w.tx, a, b);
-  await grantFriendTickets(w.tx, [a, b]);
+  const granted = await grantFriendTickets(w.tx, [a, b]);
+  // 자동 사용으로 막혀 있던 앱이 새 티켓을 바로 안다.
+  if (granted.length > 0) w.after(async () => void (await Promise.all(granted.map((id) => publishUsage(w.deps.db, w.deps.redis, id, w.deps.now())))));
   const held = await w.tx.select().from(peerErrands).where(and(between(a, b), eq(peerErrands.state, 'held'), eq(peerErrands.noRedeliver, false))).orderBy(asc(peerErrands.id)).for('update');
   for (const e of held) {
     await update(w.tx, e.id, { state: 'active' });

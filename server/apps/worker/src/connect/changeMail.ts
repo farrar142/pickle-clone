@@ -276,16 +276,21 @@ async function changeOne(deps: FeatureDeps, o: Request): Promise<Made> {
   }
   if (found.length === 0) return { ok: false, text: NOT_FOUND_TEXT, say: true };
 
-  // 읽기만 허락한 연결은 다시 동의를 받는다.
-  const denied = found.find((f) => !canWrite(f.connection));
-  if (denied) {
-    if (!o.messageId) return { ok: false, text: NO_PERMISSION_CARD.title, say: true };
-    await offerConnectCard(deps, { userId: o.userId, messageId: o.messageId, provider: 'google', connectionId: denied.connection.id, card: NO_PERMISSION_CARD });
-    return { ok: true, done: false, why: '권한이 더 필요하다. 다시 동의한 뒤에 다시 부탁해야 한다' };
+  // 읽기만 허락한 연결에는 다시 동의 카드를 올리고, 바꿀 수 있는 연결의 것은 이어서 한다.
+  const denied = found.filter((f) => !canWrite(f.connection));
+  // 권한이 없는 계정에서 맞은 것도 대상 수에 든다: 한 통만 맞았을 때만 카드 없이 한다.
+  const count = found.reduce((n, f) => n + f.items.length, 0);
+  found = found.filter((f) => canWrite(f.connection));
+  if (denied.length > 0) {
+    if (o.messageId) for (const d of denied) await offerConnectCard(deps, { userId: o.userId, messageId: o.messageId, provider: 'google', connectionId: d.connection.id, card: NO_PERMISSION_CARD });
+    if (found.length === 0) {
+      return o.messageId
+        ? { ok: true, done: false, why: '권한이 더 필요하다. 다시 동의한 뒤에 다시 부탁해야 한다' }
+        : { ok: false, text: NO_PERMISSION_CARD.title, say: true };
+    }
   }
 
   const quote = saidNow(o.latest, o.input);
-  const count = found.reduce((n, f) => n + f.items.length, 0);
   // 말에 없는 계정으로 좁혀 한 통이 된 것은 바로 하지 않는다.
   const narrowed = !!wanted && linked > 1 && !quote?.toLowerCase().includes(wanted);
   const setting = actionModes(found[0]!.connection.actions)[action === 'trash' ? 'mailTrash' : 'mailOrganize'];
@@ -312,7 +317,7 @@ async function changeOne(deps: FeatureDeps, o: Request): Promise<Made> {
       account: account(f.connection),
     });
   }
-  return { ok: true, done: false, why: block };
+  return { ok: true, done: false, why: denied.length > 0 ? `${block}. 권한이 없는 계정의 메일은 다시 동의해야 바꾼다` : block };
 }
 
 /** [from] 상태인 카드를 [outcome] 으로 옮긴다. 하지 못한 것은 그 사이에 연결을 끊었으면 값을 지우고 닫는다. */
