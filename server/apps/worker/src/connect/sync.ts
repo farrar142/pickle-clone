@@ -1,5 +1,6 @@
 // 첫 읽기·따라잡기(sync 큐)와 확인한 기억(명세 06 §4·§5·§6·§9). 메일·일정은 도구 없는 읽는 모델만 보고,
 // job 하나가 묶음 하나다. 남은 id·다시 시도 때는 `sync_jobs.pending_ids` 에 둔다. 로그에는 id·수·오류 종류만 남긴다.
+import { withoutUsage } from '@pickle/agent';
 import { and, desc, eq, gt, inArray, isNotNull, isNull, lte, ne, or } from 'drizzle-orm';
 import { connections, memories, syncJobs, users } from '@pickle/db';
 import { inLocale, jsonReply, material, nowLine, ReaderError, runReader } from '@pickle/agent';
@@ -436,7 +437,8 @@ const tools = async (deps: FeatureDeps, userId: string) => {
 
 export const syncFeature: WorkerFeature = {
   name: 'connect-sync',
-  syncJob: runSync,
+  // 연결의 첫 읽기·따라잡기는 사용량에서 깎지 않는다(명세 21 §3).
+  syncJob: (deps, job) => withoutUsage('connect_read', () => runSync(deps, job)),
   sweep,
   async chatTools(deps, ctx) {
     const got = await tools(deps, ctx.userId);

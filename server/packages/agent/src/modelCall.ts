@@ -1,5 +1,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { energyOf, loadUsageSettings } from '@pickle/protocol';
 import type { LanguageModelMiddleware } from 'ai';
+import { currentCharge } from './usage.js';
 
 /**
  * 모델 호출 한 번의 한도·재시도·기록. 응답을 조각(스트림)으로 받아, 정한 시간 동안 아무 조각도 없으면 끊고 같은 호출을 다시 한다.
@@ -253,7 +255,7 @@ const CONTENT_PARTS = new Set(['text-delta', 'reasoning-delta', 'tool-input-star
  * 흘려받는 시도 하나. 첫 내용 조각까지 모은 뒤 흐름을 돌려준다(그 전의 조용함은 던져서 다시 건다).
  * 그 뒤의 조용함·끊김은 흐름의 오류다. `done` 은 흐름이 끝날 때 한 번 부른다.
  */
-async function openStream(model: Model, params: CallOptions, limits: ModelCallLimits, record: AttemptRecord, done: (error: unknown) => void): Promise<Awaited<ReturnType<Model['doStream']>>> {
+async function openStream(model: Model, params: CallOptions, limits: ModelCallLimits, record: AttemptRecord, done: (error: unknown) => Promise<void>): Promise<Awaited<ReturnType<Model['doStream']>>> {
   const startedAt = Date.now();
   const dog = watchdog(params.abortSignal);
   let reader: ReadableStreamDefaultReader<StreamPart> | undefined;
@@ -300,28 +302,28 @@ async function openStream(model: Model, params: CallOptions, limits: ModelCallLi
     throw e;
   }
   let closed = false;
-  const close = (error: unknown) => {
+  const close = async (error: unknown): Promise<void> => {
     if (closed) return;
     closed = true;
     stop();
-    done(error);
+    await done(error);
   };
   const stream = new ReadableStream<StreamPart>({
     async pull(c) {
       try {
         const part = head.shift() ?? (await read());
         if (part) return c.enqueue(part);
-        close(undefined);
+        await close(undefined);
         c.close();
       } catch (e) {
         fail(e);
-        close(e);
+        await close(e);
         c.error(e instanceof Silence ? new ModelTimeoutError(`모델 응답이 끝까지 오지 않았다(${e.reason})`) : e);
       }
     },
     cancel: () => {
       if (!finished) record.failure = 'aborted';
-      close(finished ? undefined : new Error('cancelled'));
+      return close(finished ? undefined : new Error('cancelled'));
     },
   });
   return { ...streamed, stream: stream as typeof streamed.stream };
@@ -375,15 +377,23 @@ export interface ModelCallOptions {
  */
 export function modelCallMiddleware({ role, limits = MODEL_CALL_LIMITS[role], log = console.log }: ModelCallOptions): LanguageModelMiddleware {
   /** 한 호출의 시도들. `once` 는 시도 하나이고, `write` 는 끝에 한 번 부른다. */
-  const retrying = async <T>(modelId: string, once: (record: AttemptRecord, write: (error: unknown) => void) => Promise<T>): Promise<T> => {
+  const retrying = async <T>(modelId: string, once: (record: AttemptRecord, write: (error: unknown) => Promise<void>) => Promise<T>): Promise<T> => {
     const startedAt = Date.now();
     const tries: AttemptRecord[] = [];
     // 흘려받는 호출은 끝이 부른 쪽 밖에서 올 수 있어 시작할 때 읽어 둔다.
     const purpose = purposeContext.getStore() ?? null;
-    const write = (error: unknown) => {
+    const charge = currentCharge(purpose);
+    const write = async (error: unknown): Promise<void> => {
       const last = tries.at(-1)!;
       const outcome = error === undefined ? 'ok' : last.failure === 'aborted' ? 'aborted' : last.failure === 'first_chunk_timeout' || last.failure === 'idle_timeout' || last.failure === 'interrupted' ? 'timeout' : 'error';
       log(JSON.stringify({ level: outcome === 'ok' ? 'info' : 'error', event: 'model_call', role, purpose, model: modelId, ...totalUsage(tries), outcome, attempts: tries.length, elapsedMs: Date.now() - startedAt, firstChunkMs: last.firstChunkMs ?? null, requestId: last.requestId ?? null, tries }));
+      if (!charge) return;
+      // 셈이 실패해도 호출의 결과는 그대로다.
+      try {
+        await charge(energyOf(totalUsage(tries), modelId, role, loadUsageSettings(process.env).weights));
+      } catch (e) {
+        log(JSON.stringify({ level: 'error', event: 'usage_charge_failed', error: e instanceof Error ? e.name : 'unknown' }));
+      }
     };
     for (;;) {
       const record: AttemptRecord = {};
@@ -394,7 +404,7 @@ export function modelCallMiddleware({ role, limits = MODEL_CALL_LIMITS[role], lo
         const midStream = record.firstChunkMs !== undefined && (e as { isRetryable?: unknown } | null)?.isRetryable === true;
         const retry = record.failure !== 'aborted' && (e instanceof Silence || midStream);
         if (retry && tries.length < limits.attempts) continue;
-        write(e);
+        await write(e);
         if (e instanceof Silence) throw new ModelTimeoutError(`모델 응답을 ${tries.length}번 모두 받지 못했다(${e.reason})`);
         throw e;
       }
@@ -405,7 +415,7 @@ export function modelCallMiddleware({ role, limits = MODEL_CALL_LIMITS[role], lo
     wrapGenerate: ({ model, params }) =>
       retrying(model.modelId, async (record, write) => {
         const result = await attempt(model, params, limits, record);
-        write(undefined);
+        await write(undefined);
         return result;
       }),
     wrapStream: ({ model, params }) => retrying(model.modelId, (record, write) => openStream(model, params, limits, record, write)),
