@@ -534,7 +534,7 @@ IMAGE_API_KEY=<내 키>
 | 주문(테스트용 쇼핑몰) | `머그컵 2개 주문해 줘` | 스텁 | 작업 컴퓨터 |
 | 로그인 부탁(테스트용 쇼핑몰) | `로그인해 줘`, `인증 앱 계정으로 로그인해 줘`, `문자 계정으로 로그인해 줘` | 스텁 | 작업 컴퓨터 |
 | 직접 조작 | `가짜 캡차 열어` → 직접 풀고 「다 했어요」 | 스텁 | 작업 컴퓨터 |
-| 문서 만들기 | `문서 시험 docx 만들어 줘`(`xlsx`·`pptx`·`pdf`) | 스텁 | 작업 컴퓨터 |
+| 문서 만들기 | `문서 시험 docx 만들어 줘`(docx 자리에 xlsx·pptx·pdf) | 스텁 | 작업 컴퓨터 |
 | 문서 만들기 | `회의 안건 워드로 만들어 줘` | 실제 | 작업 컴퓨터 |
 | 조사해서 문서로 | `주말에 갈 만한 실내 전시 3곳 조사해서 문서로 정리해 줘` | 실제 | 작업 컴퓨터 |
 
@@ -544,11 +544,11 @@ IMAGE_API_KEY=<내 키>
 
 가짜 값이고 [스텁](#스텁stub-모델)과 함께 뜨는 쇼핑몰에서만 쓴다. 로그인 카드에 넣는다.
 
-| 적는 말 | 아이디 | 비밀번호 | 2단계 인증 번호 |
+| 아이디 | 적는 말 | 비밀번호 | 2단계 인증 번호 |
 |---|---|---|---|
-| `로그인해 줘` | `shopper@example.test` | `fake-password-not-real` | 없음 |
-| `인증 앱 계정으로 로그인해 줘` | `totp@example.test` | `fake-password-not-real` | 인증 앱에 키 `PICKLEFAKETOTPSECRET` 을 등록해 본다 |
-| `문자 계정으로 로그인해 줘` | `sms@example.test` | `fake-password-not-real` | 아래 명령(문자는 보내지 않는다) |
+| `shopper@example.test` | `로그인해 줘` | `fake-password-not-real` | 없음 |
+| `totp@example.test` | `인증 앱 계정으로 로그인해 줘` | `fake-password-not-real` | 인증 앱에 키 `PICKLEFAKETOTPSECRET` 을 등록해 본다 |
+| `sms@example.test` | `문자 계정으로 로그인해 줘` | `fake-password-not-real` | 아래 명령(문자는 보내지 않는다) |
 
 ```sh
 ./start.sh compose exec devshop node -e 'fetch(`http://${process.env.DEV_SHOP_HOST}:8091/__code`).then(r=>r.text()).then(console.log)'
