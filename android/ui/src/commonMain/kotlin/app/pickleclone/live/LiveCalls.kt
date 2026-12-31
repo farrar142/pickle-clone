@@ -20,6 +20,7 @@ data class LiveCall(val name: String, val args: List<Any> = emptyList()) {
         fun dragStart(x: Float, y: Float) = LiveCall("dragStart", listOf(x, y))
         fun dragMove(x: Float, y: Float) = LiveCall("dragMove", listOf(x, y))
         fun dragEnd() = LiveCall("dragEnd")
+        fun swipe(x: Float, y: Float, dx: Float, dy: Float) = LiveCall("swipe", listOf(x, y, dx, dy))
         fun scroll(x: Float, y: Float, dx: Float, dy: Float) = LiveCall("scroll", listOf(x, y, dx, dy))
         fun moveCursor(dx: Float, dy: Float) = LiveCall("moveCursor", listOf(dx, dy))
         fun zoom(factor: Float, x: Float, y: Float) = LiveCall("zoom", listOf(factor, x, y))
@@ -170,7 +171,7 @@ class LiveGestures(private val slop: Float) {
         val dy = c.y - last.y
         last = c
         if (dx == 0f && dy == 0f) return emptyList()
-        return listOf(LiveCall.scroll(c.x, c.y, dx, dy))
+        return listOf(LiveCall.swipe(c.x, c.y, dx, dy))
     }
 
     private fun two() = pointers.values.take(2)

@@ -96,7 +96,7 @@ class LiveGesturesTest {
             val g = gestures(mode)
             g.down(1, Point(0f, 0f))
             g.down(2, Point(100f, 0f))
-            assertEquals(listOf(LiveCall.scroll(50f, 30f, 0f, 30f)), g.two(Point(0f, 30f), Point(100f, 30f)))
+            assertEquals(listOf(LiveCall.swipe(50f, 30f, 0f, 30f)), g.two(Point(0f, 30f), Point(100f, 30f)))
             assertEquals(emptyList<LiveCall>(), g.up(2))
             assertEquals(emptyList<LiveCall>(), g.move(0f, 90f))
             assertEquals(emptyList<LiveCall>(), g.up(1))

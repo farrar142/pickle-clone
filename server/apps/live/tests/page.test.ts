@@ -64,11 +64,20 @@ describe('손짓', () => {
   it('확대한 화면에서 쓸면 먼저 보이는 곳이 옮겨지고, 가장자리를 넘은 만큼만 원격 화면을 스크롤한다', () => {
     const { view, input, sent } = make();
     input.zoom(2, 320, 200);
-    input.scroll(320, 200, 0, -40);
+    input.swipe(320, 200, 0, -40);
     expect(sent).toEqual([]);
     expect(view.toVideo(320, 200)).toEqual({ x: 640, y: 400 });
-    input.scroll(320, 200, 0, -1000);
+    input.swipe(320, 200, 0, -1000);
     expect(view.offset.y).toBe(-360);
+    expect(sent.filter((m) => m.t === 'scroll')).toHaveLength(1);
+  });
+
+  it('한 손가락 끌기는 확대한 화면에서도 옮기지 않고 스크롤한다', () => {
+    const { view, input, sent } = make();
+    input.zoom(2, 320, 200);
+    const before = view.offset;
+    input.scroll(320, 200, 0, -1000);
+    expect(view.offset).toEqual(before);
     expect(sent.filter((m) => m.t === 'scroll')).toHaveLength(1);
   });
 

@@ -139,7 +139,7 @@ export function registerLiveRoutes(app: FastifyInstance, ctx: AppContext): void 
   // 일하는 동안 보기. worker 가 lease 를 잇는 동안(컴퓨터가 열려 있고 넘기는 중이 아님)만 열린다.
   const myTask = async (userId: string, id: string): Promise<string> => {
     const [t] = UUID.test(id) ? await db.select({ id: tasks.id }).from(tasks).where(and(eq(tasks.id, id), eq(tasks.userId, userId))).limit(1) : [];
-    if (!t) throw new ApiError(404, 'task_not_found', '작업을 찾을 수 없어요.');
+    if (!t) throw new ApiError(404, 'not_found', '찾을 수 없어요.');
     return t.id;
   };
   const viewable = async (taskId: string): Promise<boolean> => (await redis.exists(liveLeaseKey(taskId))) === 1;

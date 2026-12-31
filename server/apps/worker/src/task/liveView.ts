@@ -53,10 +53,11 @@ export function viewWatch(redis: Redis, live: LiveDeps, taskId: string, target: 
         if (message === TAKEOVER_PREPARE) preparing ??= prepare().finally(() => (preparing = null));
       });
       next.on('error', (e) => logFailure('live_view_subscribe_failed', { taskId }, e));
+      // 첫 번이 실패해도 lease 는 다음 차례에 다시 쓴다.
+      timer = setInterval(beat, renewMs);
       try {
         await next.subscribe(takeoverChannel(taskId));
         await tick();
-        timer = setInterval(beat, renewMs);
       } catch (e) {
         logFailure('live_view_unavailable', { taskId }, e);
       }

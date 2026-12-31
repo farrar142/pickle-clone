@@ -152,6 +152,8 @@ export interface PickleLivePage {
   dragStart(x: number, y: number): void;
   dragMove(x: number, y: number): void;
   dragEnd(): void;
+  /** 두 손가락 쓸기. 확대했으면 보이는 곳을 먼저 옮기고 남은 거리만 스크롤한다. */
+  swipe(x: number, y: number, dx: number, dy: number): void;
   scroll(x: number, y: number, dx: number, dy: number): void;
   /** 트랙패드 모드의 커서 이동. */
   moveCursor(dx: number, dy: number): void;
@@ -164,7 +166,7 @@ export interface PickleLivePage {
 }
 
 export const PICKLE_LIVE_FUNCTIONS = [
-  'setMode', 'tap', 'rightTap', 'dragStart', 'dragMove', 'dragEnd', 'scroll', 'moveCursor', 'zoom', 'pan', 'center', 'keyboard', 'paste',
+  'setMode', 'tap', 'rightTap', 'dragStart', 'dragMove', 'dragEnd', 'scroll', 'swipe', 'moveCursor', 'zoom', 'pan', 'center', 'keyboard', 'paste',
 ] as const satisfies readonly (keyof PickleLivePage)[];
 
 export type LiveScreenState = 'ready' | 'stalled' | 'closed' | 'replaced';
