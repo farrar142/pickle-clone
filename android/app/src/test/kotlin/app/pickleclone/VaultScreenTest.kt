@@ -546,6 +546,7 @@ class VaultScreenTest {
         awaitText("가짜 간편결제")
         click("연결")
         awaitText("연결됨")
+        rule.onNodeWithText("연결된 결제 수단이 없어요", substring = true).assertDoesNotExist()
         assertEquals("{}", server.requests.single { it.method == "POST" && it.path == "/v1/wallet/connect" }.body.clone().readUtf8())
     }
 

@@ -14,6 +14,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -111,6 +112,7 @@ private const val MAX_SITES = 8
 /** 「연결된 결제 수단」. [editing] 은 연 항목의 id 나 [NEW_ITEM]. */
 @Composable
 fun PaymentMethods(vault: Vault, editing: String?, onEdit: (String?) -> Unit) {
+    var walletConnected by remember { mutableStateOf(false) }
     VaultItemList(
         vault = vault,
         kind = "card",
@@ -123,13 +125,14 @@ fun PaymentMethods(vault: Vault, editing: String?, onEdit: (String?) -> Unit) {
         subtitle = { item -> item.card?.let { expiryText(vault, it.exp) } },
         newItem = { done -> AddCard(vault, done) },
         openItem = { item, done -> CardDetail(vault, item, done) },
-        header = { WalletRow(vault) },
+        header = { WalletRow(vault) { walletConnected = it } },
+        showEmpty = !walletConnected,
     )
 }
 
 /** 외부 간편결제. 서버에 구현이 있을 때만 보인다. 카드 번호는 그 서비스에만 있다. */
 @Composable
-private fun WalletRow(vault: Vault) {
+private fun WalletRow(vault: Vault, onConnected: (Boolean) -> Unit) {
     val scope = rememberCoroutineScope()
     val uris = LocalUriHandler.current
     var attempt by remember { mutableIntStateOf(0) }
@@ -140,6 +143,7 @@ private fun WalletRow(vault: Vault) {
     // 바깥에서 연결을 마치고 돌아오면 다시 읽는다.
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { attempt++ }
     val shown = wallet ?: return
+    SideEffect { onConnected(shown.connected) }
     ListRow(
         shown.name,
         detail = when {
@@ -222,6 +226,7 @@ private fun VaultItemList(
     newItem: @Composable (done: () -> Unit) -> Unit,
     openItem: @Composable (VaultItemView, done: () -> Unit) -> Unit,
     header: @Composable () -> Unit = {},
+    showEmpty: Boolean = true,
 ) {
     val revision by vault.revision.collectAsState()
     var attempt by remember { mutableIntStateOf(0) }
@@ -251,7 +256,7 @@ private fun VaultItemList(
                     item != null -> KeyGate(vault, subject, Modifier.padding(PickleTheme.spacing.screenHorizontal)) { openItem(item, done) }
                     else -> Form {
                         header()
-                        if (s.value.isEmpty()) {
+                        if (s.value.isEmpty() && showEmpty) {
                             Text(
                                 stringResource(empty),
                                 Modifier.fillMaxWidth().padding(vertical = PickleTheme.spacing.xxxl),
