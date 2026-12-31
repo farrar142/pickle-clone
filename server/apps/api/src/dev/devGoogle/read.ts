@@ -66,6 +66,7 @@ function matches(m: DevMail, q: string): boolean {
   return rest.split(/\s+/).filter(Boolean).every((word) => {
     if (word === 'in:inbox') return m.labels.includes('INBOX');
     if (word === 'in:sent') return m.labels.includes('SENT');
+    if (word === 'has:attachment') return !!m.attachments?.length;
     if (word.startsWith('-category:')) return !m.labels.includes(`CATEGORY_${word.slice(10).toUpperCase()}`);
     if (word.startsWith('after:')) return dateOf(m) > Number(word.slice(6)) * 1000;
     if (word.startsWith('before:')) return dateOf(m) < Number(word.slice(7)) * 1000;

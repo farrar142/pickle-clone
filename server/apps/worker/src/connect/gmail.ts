@@ -45,7 +45,7 @@ export interface Part {
   mimeType?: string;
   filename?: string;
   headers?: Array<{ name: string; value: string }>;
-  body?: { data?: string };
+  body?: { data?: string; size?: number; attachmentId?: string };
   parts?: Part[];
 }
 export interface GmailMessage {
@@ -101,6 +101,7 @@ function searchOf(q: MailQuery): string {
     q.subject ? `subject:(${plain(q.subject)})` : '',
     q.since ? `after:${seconds(q.since)}` : '',
     q.until ? `before:${seconds(q.until)}` : '',
+    q.attachment ? 'has:attachment' : '',
     q.excludeBulk ? '-category:promotions -category:social' : '',
     q.text ? plain(q.text) : '',
   ].filter(Boolean).join(' ');
@@ -150,6 +151,24 @@ export function gmailSource(baseUrl: string, accessToken: string): MailSource {
     async message(id): Promise<MailMessage | null> {
       const m = await one(id, 'full');
       return m ? { ...summaryOf(m), body: bodyOf(m.payload) } : null;
+    },
+    async attachments(id) {
+      const m = await one(id, 'full');
+      const found: Part[] = [];
+      const walk = (p: Part) => {
+        if (p.filename && (p.body?.attachmentId || p.body?.data)) found.push(p);
+        p.parts?.forEach(walk);
+      };
+      if (m?.payload) walk(m.payload);
+      return found.map((p) => ({
+        name: p.filename!,
+        mime: p.mimeType ?? 'application/octet-stream',
+        size: p.body!.size ?? Buffer.from(p.body!.data ?? '', 'base64url').byteLength,
+        load: async () => {
+          const data = p.body!.data ?? (await get<{ data: string }>(new URL(`${api}/messages/${encodeURIComponent(id)}/attachments/${encodeURIComponent(p.body!.attachmentId!)}`), accessToken)).data;
+          return Buffer.from(data, 'base64url');
+        },
+      }));
     },
     async changes(cursor, limit) {
       if (cursor === null) return { ids: [], cursor: await position() };

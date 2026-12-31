@@ -1399,4 +1399,9 @@ export const CATALOG: ReadonlyArray<readonly [ko: string, en: string, ja: string
   ['하는 중이에요', 'Working on it', '実行中です'],
   ['메일은 그대로 두었어요', 'Left the email as it was', 'メールはそのままにしました'],
   ['메일을 바꿨다', 'Changed the email', 'メールを変更しました'],
+  ['첨부가 있는 메일을 찾지 못했어요.', 'I couldn’t find an email with an attachment.', '添付ファイルのあるメールが見つかりませんでした。'],
+  ['첨부가 너무 커서 가져오지 못했어요.', 'The attachment is too large to bring in.', '添付ファイルが大きすぎて取り込めませんでした。'],
+  ['이 첨부는 글을 읽지 못해요. 「가져와 줘」라고 하면 파일로 드릴게요.', 'I can’t read text from this attachment. Ask me to bring it in and I’ll give you the file.', 'この添付ファイルの文字は読めません。「持ってきて」と言えばファイルでお渡しします。'],
+  ['첨부를 읽지 못했어요', 'Couldn’t read the attachment', '添付ファイルを読めませんでした'],
+  ['메일 첨부', 'Email attachment', 'メールの添付ファイル'],
 ];
