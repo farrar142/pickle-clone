@@ -1040,6 +1040,8 @@ describe('주인에게 묻는 차례의 말', () => {
   });
 });
 
+const PARKING = ['차는 안 가져가요.', '걸어서 갈게요.'];
+
 /** 검사 2초·모델 3초·합성 1초. 시간은 시험의 시계다. */
 async function slow(o: Parameters<typeof setup>[0] = {}) {
   // `c` 는 아래에서 만든다. 부를 때는 이미 있다.
@@ -1050,7 +1052,8 @@ async function slow(o: Parameters<typeof setup>[0] = {}) {
   tts.synth = (text, voice, signal) =>
     (async function* () {
       await wait(1000);
-      yield* synth(text, voice, signal);
+      // 답의 두 문장만 표를 해 둔다. 그 사이에 끼는 다른 말(「여보세요?」)과 가른다.
+      for await (const frame of synth(text, voice, signal)) yield PARKING.includes(text) ? frame.fill(7) : frame;
     })();
   const c: Awaited<ReturnType<typeof setup>> = await setup({
     ...o,
@@ -1061,7 +1064,7 @@ async function slow(o: Parameters<typeof setup>[0] = {}) {
       await wait(2000);
     },
   });
-  /** 우리 소리가 상대에게 닿은 시각. */
+  /** 주차를 물은 답이 상대에게 닿은 시각. */
   const heardAt: number[] = [];
   const turns: Array<{ ms: number; kind: string }> = [];
   const log = vi.spyOn(console, 'log').mockImplementation((line: unknown) => {
@@ -1078,7 +1081,7 @@ async function slow(o: Parameters<typeof setup>[0] = {}) {
     await c.line.ringing;
     await pump(() => tts.spoken.includes(TIME_UP_TEXT));
     const peer = await c.join();
-    peer.onAudio(() => void heardAt.push(c.clock.now()));
+    peer.onAudio((pcm) => void (pcm[0] === 7 && heardAt.push(c.clock.now())));
     const listening = c.clock.waitFor(1500);
     c.line.answer({ kind: 'answered', participantIdentity: 'sip-peer' });
     await listening;
@@ -1091,7 +1094,7 @@ describe('늦은 검사·모델·합성', () => {
   it('미리 만든 말은 1.5초 안에 나가고, 모델이 드는 답은 문장 사이가 비지 않는다', async () => {
     const s = await slow({
       row: { purpose: '진료 예약' },
-      model: (last) => (isCheck(last) ? human() : last.includes('주차') ? textReply('차는 안 가져가요. 걸어서 갈게요.') : last.includes('됩니다') ? tool('confirm_back', BOOK) : tool('end_call', { outcome: 'done', agreed: 'yes' })),
+      model: (last) => (isCheck(last) ? human() : last.includes('주차') ? textReply(PARKING.join(' ')) : last.includes('됩니다') ? tool('confirm_back', BOOK) : tool('end_call', { outcome: 'done', agreed: 'yes' })),
     });
     const { running } = await s.answered();
     const before = () => s.checked.length;
@@ -1104,11 +1107,10 @@ describe('늦은 검사·모델·합성', () => {
     expect(s.c.seen).toHaveLength(1);
 
     const checkedBefore = before();
-    const mark = s.heardAt.length;
     await s.c.say('주차는 하시나요');
     await s.pump(() => s.said('걸어서 갈게요.'));
     // 답의 두 문장은 나란히 만들어 빈틈없이 튼다.
-    expect(new Set(s.heardAt.slice(mark)).size).toBe(1);
+    expect(new Set(s.heardAt).size).toBe(1);
     expect(before()).toBe(checkedBefore + 2);
 
     await s.c.say('그럼 됩니다');
