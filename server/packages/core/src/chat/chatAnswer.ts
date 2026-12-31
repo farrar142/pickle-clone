@@ -20,6 +20,7 @@ import {
 import { cards, messages, permissionRequests, tasks, type Db, notRewound } from '@pickle/db';
 import { announcePermissionAnswer, applyPermissionAnswerTx, postMessage, publishStatus } from '@pickle/events';
 import type { Redis } from 'ioredis';
+import { dismissButtonCard, type ButtonCard } from './buttonCards.js';
 import type { WaitingPermission } from './promptState.js';
 import { interruptTask, type ResumeQueue, type Stopped } from '../task/interrupt.js';
 import { allStoppedText, cardRefusedText } from '../base/texts.js';
@@ -42,6 +43,8 @@ export interface CardTurn {
   said: { seq: number; text: string } | null;
   open: WaitingPermission[];
   running: RunningTask[];
+  /** 단추로만 되는 카드. 말로는 닫기만 한다. */
+  buttons?: ButtonCard[];
   computerQueue?: ResumeQueue;
 }
 
@@ -168,7 +171,9 @@ async function runCardCall(deps: Deps, t: CardTurn, c: CardCall, reply: Reply | 
     return done(await confirm(deps, t, { card, optionId: 'forgot', kind: 'cancel', ...(c.passwordUnknown ? { passwordUnknown: true } : { usernameUnknown: true }) }));
   }
 
+  const button = (id: string) => (t.buttons ?? []).some((b) => b.id === id);
   if (c.name === APPROVE_CARD) {
+    if (button(c.card)) return invalid('이 카드는 단추로만 된다. 말로 승인되지 않는다. 단추를 눌러 달라고 한다.');
     const card = cardOf(c.card);
     if (!card) return invalid(UNKNOWN_ID);
     if (card.input) return invalid('입력 카드는 채팅 말로 승인되지 않는다. 사용자가 카드에서 입력해야 한다.');
@@ -190,9 +195,13 @@ async function runCardCall(deps: Deps, t: CardTurn, c: CardCall, reply: Reply | 
     return done(await tell(deps, t, [taskOf(c.id)], 'change', said));
   }
 
+  const buttons = c.all ? (t.buttons ?? []).map((b) => b.id) : c.ids.filter(button);
   const all = [...t.open.map((r) => r.requestId), ...t.running.map((r) => r.taskId)];
-  const ids = c.all ? all : c.ids;
-  if (ids.length === 0 || !ids.every(known)) return invalid(UNKNOWN_ID);
+  const ids = c.all ? all : c.ids.filter((id) => !button(id));
+  if (ids.length + buttons.length === 0 || !ids.every(known)) return invalid(UNKNOWN_ID);
+  let dismissed = false;
+  for (const id of buttons) dismissed = (await dismissButtonCard(deps.db, deps.redis, t.userId, id)) || dismissed;
+  if (ids.length === 0) return done(dismissed);
   if (!closable(ids, true)) return { result: 'refused' };
   const only = ids.length === 1 ? cardOf(ids[0]!) : undefined;
   if (only) return cancelCard(only);

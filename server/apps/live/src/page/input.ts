@@ -36,8 +36,10 @@ export class InputController implements PickleLivePage {
 
   /** 화면 크기가 바뀌었다(돌리기·키보드). */
   resize(screen: Size, video: Size, portrait?: boolean): void {
+    // 자판이 올라와 낮아지면 누른 곳(입력하는 칸) 주변을 보이게 옮긴다.
+    const lower = screen.width === this.view.screen.width && screen.height < this.view.screen.height;
     this.view.resize(screen, video, portrait);
-    if (this.mode === 'trackpad' && this.cursor) this.view.follow(this.cursor);
+    if (this.cursor && (lower || this.mode === 'trackpad')) this.view.follow(this.cursor);
     this.ui.viewChanged();
   }
 
@@ -45,6 +47,11 @@ export class InputController implements PickleLivePage {
     if (!this.aim(x, y)) return;
     this.send({ t: 'down' });
     this.send({ t: 'up' });
+  }
+
+  rightTap(x: number, y: number): void {
+    if (this.drag || !this.aim(x, y)) return;
+    this.send({ t: 'menu' });
   }
 
   dragStart(x: number, y: number): void {
@@ -74,7 +81,18 @@ export class InputController implements PickleLivePage {
 
   scroll(x: number, y: number, dx: number, dy: number): void {
     const scale = this.view.scale;
-    if (!scale || !this.aim(x, y)) return;
+    if (!scale) return;
+    // 확대한 화면은 먼저 보이는 곳을 옮기고, 가장자리에서 남은 거리만 원격 화면을 스크롤한다.
+    const before = this.view.offset;
+    this.view.pan(dx, dy);
+    const moved = { x: this.view.offset.x - before.x, y: this.view.offset.y - before.y };
+    if (moved.x || moved.y) {
+      this.keepCursorInView();
+      this.ui.viewChanged();
+      dx -= moved.x;
+      dy -= moved.y;
+    }
+    if ((!dx && !dy) || !this.aim(x, y)) return;
     // dx·dy 는 손가락이 움직인 거리다: 위로 밀면(dy<0) 아래로 스크롤한다.
     this.wheel = { x: this.wheel.x - dx / scale, y: this.wheel.y - dy / scale };
     const steps = { x: Math.trunc(this.wheel.x / SCROLL_STEP), y: Math.trunc(this.wheel.y / SCROLL_STEP) };

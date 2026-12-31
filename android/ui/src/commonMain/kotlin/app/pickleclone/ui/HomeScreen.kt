@@ -18,6 +18,7 @@ import app.pickleclone.ui.peer.LocalAskPickle
 import app.pickleclone.ui.peer.PeerPage
 import app.pickleclone.ui.peer.InviteLinksPage
 import app.pickleclone.ui.peer.talks
+import app.pickleclone.ui.resources.takeover_reopen_message
 import app.pickleclone.ui.resources.invite_link_title
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.ui.input.pointer.pointerInput
@@ -564,7 +565,12 @@ fun HomeScreen(pickleName: String?, chat: app.pickleclone.protocol.ChatEngine, a
     val openTakeover by takeovers.open.collectAsState()
     // 화면에서 뒤로 나와도 카드가 남은 시간을 보인다.
     val countdowns = openTakeover?.let { open -> open.engine.state.collectAsState().value.countdown?.let { mapOf(open.requestId to it) } }.orEmpty()
-    val takeoverActions = TakeoverCardActions(takeovers.canOpen, takeovers::show, takeovers::answer, takeoverAnswers, countdowns)
+    val reopenText = stringResource(Res.string.takeover_reopen_message)
+    val takeoverActions = TakeoverCardActions(
+        takeovers.canOpen, takeovers::show, takeovers::answer, takeoverAnswers, countdowns,
+        pickleName = pickleName ?: appName(),
+        onReopen = { chat.send(reopenText) },
+    )
     val transferSignals = remember(chat) {
         merge(
             chat.transferChanged.map { TransferSignal.Changed(it) },

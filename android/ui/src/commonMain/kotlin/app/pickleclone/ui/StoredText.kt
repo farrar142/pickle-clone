@@ -18,6 +18,10 @@ import app.pickleclone.ui.resources.stored_preparing
 import app.pickleclone.ui.resources.stored_saved
 import app.pickleclone.ui.resources.stored_sent
 import app.pickleclone.ui.resources.stored_turned_on
+import app.pickleclone.ui.resources.stored_takeover_capped
+import app.pickleclone.ui.resources.stored_takeover_done
+import app.pickleclone.ui.resources.stored_takeover_expired
+import app.pickleclone.ui.resources.stored_takeover_lost
 import org.jetbrains.compose.resources.stringResource
 
 /**
@@ -30,6 +34,10 @@ private val STORED = listOf(
     listOf("허락을 기다리는 중", "Waiting for permission", "許可を待っています") to Res.string.stored_approval_waiting,
     listOf("답을 받았어요", "Got your answer", "回答を受け取りました") to Res.string.stored_answered,
     listOf("준비하는 중", "Getting ready", "準備中") to Res.string.stored_preparing,
+    listOf("「다 했어요」를 눌렀어요", "You tapped “I’m done”", "「終わりました」を押しました") to Res.string.stored_takeover_done,
+    listOf("시간이 지나 닫았어요", "Closed because time ran out", "時間切れで閉じました") to Res.string.stored_takeover_expired,
+    listOf("화면이 닫혔어요", "The screen closed", "画面が閉じました") to Res.string.stored_takeover_lost,
+    listOf("컴퓨터를 더 켜 둘 수 없어 닫았어요", "Closed because the computer could not stay on any longer", "コンピューターをこれ以上起動しておけないため閉じました") to Res.string.stored_takeover_capped,
     listOf("취소됨", "Cancelled", "キャンセル済み") to Res.string.stored_cancelled,
     listOf("금고에 저장했어요", "Saved to the vault", "金庫に保存しました") to Res.string.stored_saved,
     listOf("카드를 저장했어요", "Card saved", "カードを保存しました") to Res.string.stored_card_saved,

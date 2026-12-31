@@ -176,6 +176,8 @@ export function gmailSource(baseUrl: string, accessToken: string): MailSource {
 interface GoogleEvent {
   id: string;
   status?: string;
+  recurringEventId?: string;
+  attendees?: Array<{ email?: string; self?: boolean; responseStatus?: string }>;
   summary?: string;
   location?: string;
   start?: { date?: string; dateTime?: string };
@@ -197,8 +199,8 @@ export function googleCalendarSource(baseUrl: string, accessToken: string): Cale
             ['singleEvents', 'true'],
             ['orderBy', 'startTime'],
             ['maxResults', String(Math.min(limit - out.length, 250))],
-            // 설명·참석자는 받지 않는다.
-            ['fields', 'nextPageToken,items(id,status,summary,location,start,end)'],
+            // 설명은 받지 않는다. 참석자는 카드 없이 고쳐도 되는지와 초대 응답에만 쓴다.
+            ['fields', 'nextPageToken,items(id,status,summary,location,start,end,recurringEventId,attendees(email,self,responseStatus))'],
             ...(text ? [['q', text] as [string, string]] : []),
             ...(page ? [['pageToken', page] as [string, string]] : []),
           ]),
@@ -206,7 +208,7 @@ export function googleCalendarSource(baseUrl: string, accessToken: string): Cale
         );
         for (const e of got.items ?? []) {
           if (e.status === 'cancelled' || !e.start || !e.end) continue;
-          out.push({ id: e.id, title: e.summary ?? '(제목 없음)', start: at(e.start), end: at(e.end), allDay: !!e.start.date, place: e.location ?? null });
+          out.push({ id: e.id, title: e.summary ?? '(제목 없음)', start: at(e.start), end: at(e.end), allDay: !!e.start.date, place: e.location ?? null, ...(e.attendees?.length ? { attendees: e.attendees.map((a) => ({ email: a.email ?? '', self: !!a.self, response: a.responseStatus ?? null })) } : {}), ...(e.recurringEventId ? { seriesId: e.recurringEventId } : {}) });
         }
         page = got.nextPageToken;
       } while (page && out.length < limit);

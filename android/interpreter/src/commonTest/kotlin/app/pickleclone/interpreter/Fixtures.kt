@@ -14,6 +14,7 @@ object Fixtures {
         "bundles/briefing-card-2.bundle.json" to BUNDLES_BRIEFING_CARD_2_BUNDLE_JSON,
         "bundles/briefing-card.bundle.json" to BUNDLES_BRIEFING_CARD_BUNDLE_JSON,
         "bundles/calendar-add-card-2.bundle.json" to BUNDLES_CALENDAR_ADD_CARD_2_BUNDLE_JSON,
+        "bundles/calendar-add-card-3.bundle.json" to BUNDLES_CALENDAR_ADD_CARD_3_BUNDLE_JSON,
         "bundles/calendar-add-card.bundle.json" to BUNDLES_CALENDAR_ADD_CARD_BUNDLE_JSON,
         "bundles/connect-card-2.bundle.json" to BUNDLES_CONNECT_CARD_2_BUNDLE_JSON,
         "bundles/connect-card.bundle.json" to BUNDLES_CONNECT_CARD_BUNDLE_JSON,

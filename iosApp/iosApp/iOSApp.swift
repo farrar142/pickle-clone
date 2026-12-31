@@ -19,7 +19,8 @@ struct iOSApp: App {
             allowRemoteHttp: isDeviceTest,
             widgetGroup: setting("PickleAppGroup"),
             widgetKeychainGroup: setting("PickleKeychainGroup"),
-            widgetReloader: TimelineReloader()
+            widgetReloader: TimelineReloader(),
+            liveUrl: setting("PickleLiveURL")
         )
         self.pickle = pickle
         // 위젯 버튼의 인텐트는 앱 프로세스에서 돈다.

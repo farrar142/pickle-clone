@@ -11,7 +11,7 @@ import app.pickleclone.ui.resources.not_yet_ios
 import org.jetbrains.compose.resources.stringResource
 
 /** 아직 조립하지 않은 기능. 그리로 들어가는 길을 감추거나 [NotYetNote] 로 답한다. */
-enum class NotYet { Vault, Notifications, Takeover, Files, Contacts, Pc }
+enum class NotYet { Vault, Notifications, Files, Contacts, Pc }
 
 /** 앱에 아직 없는 기능. 기본은 비어 있다. */
 val LocalNotYet = staticCompositionLocalOf { emptySet<NotYet>() }

@@ -178,7 +178,7 @@ export function registerActionRoutes(app: FastifyInstance, ctx: AppContext): voi
       const [card] = await tx.select({ id: cards.id }).from(cards).where(eq(cards.actionId, a.id)).limit(1);
       const ops: PatchOp[] = [
         { op: 'replace', path: '/status', value: state },
-        { op: 'replace', path: '/statusText', value: state === 'dismissed' && calendar ? NOT_DONE_TEXT[a.kind as keyof typeof NOT_DONE_TEXT] : STATUS_TEXT[state] },
+        { op: 'replace', path: '/statusText', value: state === 'dismissed' && calendar ? NOT_DONE_TEXT[a.kind as keyof typeof NOT_DONE_TEXT] : state === 'approved' && (a.payload as { undo?: boolean }).undo ? '되돌리는 중이에요' : STATUS_TEXT[state] },
         { op: 'replace', path: '/version', value: next },
       ];
       const env = card ? (await patchCardTx(tx, { userId, cardId: card.id, ops })).env : null;
