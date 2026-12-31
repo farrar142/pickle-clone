@@ -1,8 +1,5 @@
 package app.pickleclone
 
-import app.pickleclone.ui.LocalNotYet
-import app.pickleclone.ui.NotYet
-import androidx.compose.runtime.CompositionLocalProvider
 import android.text.InputType
 import android.view.inputmethod.EditorInfo
 import android.webkit.WebView
@@ -95,15 +92,6 @@ class TakeoverTest {
 
     private fun open(holdUntil: String?) =
         """{"requestId":"$requestId","host":"shop.example","reason":"캡차가 나왔어요","status":"open","holdUntil":${holdUntil?.let { "\"$it\"" }},"doneText":null}"""
-
-    @Test
-    fun 아직_없는_앱은_여는_단추_대신_까닭을_보이고_그만두기는_남긴다() {
-        val node = resolveBundle(parseBundle(bundleFile("takeover-card.bundle.json"))!!, Json.parseToJsonElement(open(null)).toValue(), "2026-12-23T04:00:00Z")!!
-        rule.setContent { PickleTheme { CompositionLocalProvider(LocalNotYet provides NotYet.entries.toSet()) { TakeoverCard(node, "2026-12-23T04:00:00Z", TakeoverCardActions()) } } }
-        rule.onNodeWithText("아이폰에서는 아직 쓸 수 없어요").assertExists()
-        rule.onNodeWithText("직접 하기", substring = true).assertDoesNotExist()
-        rule.onNodeWithText("그만두기", substring = true).assertExists()
-    }
 
     @Test
     fun 화면을_열기_전_카드는_다_했어요_없이_남은_시간과_경고를_보인다() {

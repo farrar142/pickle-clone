@@ -42,6 +42,8 @@
 	<string>$(PICKLE_KEYCHAIN_GROUP)</string>
 	<key>PickleServerURL</key>
 	<string>$(PICKLE_SERVER_URL)</string>
+	<key>PickleLiveURL</key>
+	<string>$(PICKLE_LIVE_URL)</string>
 	<key>PickleAppScheme</key>
 	<string>$(PICKLE_APP_SCHEME)</string>
 #if DEBUG
