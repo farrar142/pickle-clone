@@ -351,7 +351,7 @@
     <string name="connect_does_title">What it does</string>
     <string name="connect_does">Read, organize and trash mail; read, add and change events</string>
     <string name="connect_does_not">What it doesn’t do: send or permanently delete mail</string>
-    <string name="connect_does_briefing">After connecting, chat asks whether you want a briefing every morning.</string>
+    <string name="connect_does_briefing">The morning briefing can include this.</string>
     <string name="connect_agree">Agree and connect</string>
     <string name="connect_google_blocked">If Google shows “Access blocked”, ask the operator to register this Google account.</string>
     <string name="connect_access_off">Card and connection access is off</string>
@@ -404,7 +404,7 @@
     <string name="connect_delete_memories_warning">Deletes the memories learned from this account. This cannot be undone.</string>
     <string name="connect_problem_title">Could not connect</string>
     <string name="connect_summary_briefing_label">Briefing:</string>
-    <string name="connect_summary_briefing">After connecting, chat asks whether you want it.</string>
+    <string name="connect_summary_briefing">The morning briefing can include this.</string>
     <string name="connect_summary_not_label">Doesn’t:</string>
     <string name="connect_summary_not">send or permanently delete mail</string>
     <string name="connect_summary_not_naver">send or delete mail, change read status</string>
@@ -899,6 +899,7 @@
     <string name="pc_field_submit">Send after typing</string>
     <string name="pc_field_append">Append</string>
     <string name="pc_field_cwd">Run in</string>
+    <string name="pc_field_secrets">Secrets added</string>
     <string name="pc_field_timeout">Time limit (s)</string>
     <string name="pc_field_folder">Working folder</string>
     <string name="pc_reason_delete">Delete</string>
@@ -942,6 +943,7 @@
     <string name="pc_reason_screen_app">Program used for the first time</string>
     <string name="pc_reason_send">Send</string>
     <string name="pc_reason_pay">Payment</string>
+    <string name="pc_reason_secrets">The command can read this value and save it to a file.</string>
     <string name="pc_reason_link">Open link</string>
     <string name="pc_reason_unnamed">Unnamed control</string>
     <string name="pc_card_app_grant">May this program be used on %1$s?</string>

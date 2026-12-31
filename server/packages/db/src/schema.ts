@@ -57,7 +57,7 @@ export const users = pgTable('users', {
   timezone: text('timezone').notNull().default('Asia/Seoul'),
   /** 앱이 `Accept-Language` 로 알려 주는 화면 언어. 서버가 만드는 글을 이 언어로 낸다(명세 16 §10). */
   locale: text('locale').$type<'ko' | 'en' | 'ja'>().notNull().default('ko'),
-  briefingState: text('briefing_state').$type<'offered' | 'created' | 'removed'>(),
+  briefingState: text('briefing_state').$type<'due' | 'offered' | 'created' | 'removed'>(),
   /** 「티켓 자동 사용」(명세 21 §3). */
   ticketAuto: boolean('ticket_auto').notNull().default(false),
   createdAt: createdAt(),
@@ -1212,6 +1212,8 @@ export const phoneCalls = pgTable(
     dialedAt: ts('dialed_at'),
     connectedSeconds: integer('connected_seconds'),
     disclose: jsonb('disclose').$type<string[]>().notNull().default([]),
+    /** 키패드로 누를 사이트 없는 항목의 식별자·이름과 누른 때. 값은 담지 않는다. */
+    secrets: jsonb('secrets').$type<Array<{ id: string; label: string; pressedAt?: string }>>().notNull().default([]),
     status: text('status')
       .$type<'awaiting_approval' | 'scheduled' | 'queued' | 'calling' | 'dialing' | 'active' | 'waiting_owner' | 'completed' | 'no_answer' | 'declined' | 'failed' | 'cancelled'>()
       .notNull(),

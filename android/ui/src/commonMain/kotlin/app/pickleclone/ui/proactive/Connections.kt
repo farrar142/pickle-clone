@@ -355,8 +355,9 @@ private fun ConnectionRow(server: ProactiveServer, connection: Connection, naver
             PeerShareRow(share, !busy, side) { next -> run { server.api.setPeerShare(it, connection.id, next) } }
         }
         // 옛 서버는 동작별 설정을 주지 않는다.
-        connection.actions?.takeIf { connection.calendarOn && !reconnect }?.let { modes ->
-            ActionModeRows(modes, CALENDAR_ACTIONS, !busy, side) { action, mode -> run { server.api.setActionMode(it, connection.id, action, mode) } }
+        val actions = (if (connection.mailOn && !naver) MAIL_ACTION_MODES else emptyList()) + (if (connection.calendarOn) CALENDAR_ACTIONS else emptyList())
+        connection.actions?.takeIf { actions.isNotEmpty() && !reconnect }?.let { modes ->
+            ActionModeRows(modes, actions, !busy, side) { action, mode -> run { server.api.setActionMode(it, connection.id, action, mode) } }
         }
         if (failed) ErrorBox(stringResource(Res.string.connect_change_failed), side)
         if (again && !reconnect) PickleButton(stringResource(Res.string.connect_again), onReconnect, side)

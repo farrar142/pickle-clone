@@ -5,4 +5,7 @@
     <string name="action_event_change">Edit events</string>
     <string name="action_event_delete">Delete events</string>
     <string name="action_invite_reply">Reply to invites</string>
+    <string name="action_mail_organize">Organize mail (archive, label, read)</string>
+    <string name="action_mail_trash">Trash mail</string>
+    <string name="mail_change_failed">Couldn’t change the mail. Please tap again</string>
 </resources>

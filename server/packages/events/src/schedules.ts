@@ -18,8 +18,9 @@ import {
   type WireScheduleRun,
 } from '@pickle/protocol';
 import { assertOnRoom, triggerOf } from './automations.js';
-import { publishEvent } from './bus.js';
+import { publishEnvelope, publishEvent } from './bus.js';
 import { lockScheduleOwner, ScheduleError, SCHEDULE_LIMITS, UNFINISHED_RUNS, INSTRUCTION_MAX, type ScheduleRunStatus } from './scheduleLimits.js';
+import { postMessageTx } from './messages.js';
 
 export type ScheduleRow = typeof schedules.$inferSelect;
 export type ScheduleRunRow = typeof scheduleRuns.$inferSelect;
@@ -149,6 +150,12 @@ export interface NewSchedule {
   /** 같은 대상(메일 대화, 같은 글)의 키. 피클이 만드는 것은 지웠거나 멈춘 것을 90일 동안 되살리지 않는다. */
   key?: string;
   expiresAt?: Date;
+  /** 사용자가 말하지 않아도 만드는 것. 그 사이에 끄거나 거절한 사람의 브리핑은 만들지 않는다(`revived`). */
+  automatic?: boolean;
+  /** 새로 만들 때 함께 내는 피클의 말풍선. 예약과 같이 저장되거나 같이 안 된다. */
+  announce?: string;
+  /** 첫 때를 이 시각 뒤에서 잡는다. */
+  after?: Date;
   /** 만든 쪽의 표시(명세 08 §10). */
   tainted?: boolean;
   outsideAt?: number | SQL<number> | null;
@@ -166,6 +173,10 @@ export async function createSchedule(db: Db, redis: Redis, input: NewSchedule, n
     const user = await lockScheduleOwner(tx, input.userId);
     if (!user) throw new ScheduleError('not_found');
     if (input.kind === 'briefing') {
+      if (input.automatic) {
+        const [mine] = await tx.select({ state: users.briefingState }).from(users).where(eq(users.id, input.userId));
+        if (mine?.state === 'removed') throw new ScheduleError('revived');
+      }
       await tx.update(users).set({ briefingState: 'created' }).where(eq(users.id, input.userId));
       const [existing] = await tx.select().from(schedules).where(and(eq(schedules.userId, input.userId), eq(schedules.kind, 'briefing'), isNull(schedules.deletedAt)));
       if (existing) return { schedule: existing, created: false };
@@ -173,7 +184,7 @@ export async function createSchedule(db: Db, redis: Redis, input: NewSchedule, n
       await assertRoom(tx, input.userId, input.madeBy);
     }
     if (input.madeBy === 'pickle' && input.kind !== 'briefing') await assertPickleMayMake(tx, input, user.timezone, now);
-    const nextAt = await nextAtFor(tx, { kind: input.kind, userId: input.userId, rule, timeZone: user.timezone, now });
+    const nextAt = await nextAtFor(tx, { kind: input.kind, userId: input.userId, rule, timeZone: user.timezone, now: input.after ?? now });
     if (!nextAt) throw new ScheduleError('past');
     const life = input.madeBy === 'pickle' && input.kind !== 'briefing' ? new Date(now.getTime() + SCHEDULE_LIMITS.pickleLifeDays * DAY) : null;
     const [row] = await tx
@@ -194,8 +205,12 @@ export async function createSchedule(db: Db, redis: Redis, input: NewSchedule, n
         createdAt: now,
       })
       .returning();
-    return { schedule: row!, created: true };
+    const notice = input.announce
+      ? await postMessageTx(tx, { userId: input.userId, role: 'pickle', kind: 'text', body: { text: input.announce, scheduleId: row!.id, scheduleKind: input.kind }, clientId: `schedule:${row!.id}` })
+      : null;
+    return { schedule: row!, created: true, env: notice?.env };
   });
+  if (out.env) await publishEnvelope(redis, input.userId, out.env);
   if (out.created) await publishEvent(db, redis, input.userId, 'schedule.updated', { scheduleId: out.schedule.id });
   return out;
 }

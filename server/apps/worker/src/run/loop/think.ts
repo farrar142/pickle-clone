@@ -11,13 +11,14 @@ import { joinMarks, markTask } from '@pickle/core/base/marks.js';
 import { pcTabsOf } from '../../pc/pc.js';
 import { ANSWER_NOW, changeNotice, NO_RESULT_TEXT } from '@pickle/core/base/texts.js';
 import { vaultSecrets } from '@pickle/core/purchase/vaultInput.js';
+import { anywhereItems } from '@pickle/core/purchase/vaultAnywhere.js';
 import { RUN_LIMIT_MS } from '@pickle/core/schedule/taskRun.js';
 import { DEFAULT_PERMISSION_LIMITS, requestCount } from '@pickle/core/task/permission.js';
 import { languageOf } from '@pickle/protocol';
 import { REPEATED_TURNS_MAX, StepLimitError, StoppedError, TimeLimitError, UsageOverError } from './base.js';
 import type { Desk } from './desk.js';
 import { route, type Step } from './route.js';
-import { userAsked, userCall, userRoom } from '../../task/userTakeover.js';
+import { userAsked, userCall, userRoom } from './userTakeover.js';
 import type { State } from './state.js';
 
 /** 작업을 맡긴 말. 그 뒤에 온 다른 말은 이 작업의 답 언어를 바꾸지 않는다. 말에서 온 작업이 아니면 null. */
@@ -43,7 +44,7 @@ async function systemNow(d: Desk, said: string): Promise<string> {
   const [own] = await db.select({ allowQuote: tasks.allowQuote }).from(tasks).where(eq(tasks.id, taskId));
   const never = own?.allowQuote ? await neverTexts(db, userId) : [];
   const allowQuote = own?.allowQuote?.split('\n').filter((line) => !hitsNever(line, never)).join(' ');
-  return buildSystemPrompt({ said: languageOf(said) ?? u?.locale ?? 'ko', locale: u?.locale, ...(allowQuote ? { allowQuote } : {}), appointments, userName: u?.name ?? '사용자', pickleName, speechStyle, ...(d.usage ? { usage: d.usage } : {}), computer: true, progress: true, autonomy, rules, records, addresses, waiting, connected: feature.connected, guides: [...feature.guides, ...(d.attachments ? [ATTACHMENT_GUIDE] : [])], ...(task.fromCallId ? { fromCall: true } : {}), ...(pcMode ? { pc: true, pcTabs: d.pcTabs, ...(screen ? { screen } : {}) } : {}), ...(deps.live && !pcMode ? { takeover: true } : {}), ...(vault ? { vault: { secrets: await vaultSecrets(db, userId) } } : {}) });
+  return buildSystemPrompt({ said: languageOf(said) ?? u?.locale ?? 'ko', locale: u?.locale, ...(allowQuote ? { allowQuote } : {}), appointments, userName: u?.name ?? '사용자', pickleName, speechStyle, ...(d.usage ? { usage: d.usage } : {}), computer: true, progress: true, autonomy, rules, records, addresses, waiting, connected: feature.connected, guides: [...feature.guides, ...(d.attachments ? [ATTACHMENT_GUIDE] : [])], ...(task.fromCallId ? { fromCall: true } : {}), ...(pcMode ? { pc: true, pcTabs: d.pcTabs, ...(screen ? { screen } : {}), ...(deps.vault ? { pcSecrets: (await anywhereItems(db, userId, d.now())).map((i) => i.label) } : {}) } : {}), ...(deps.live && !pcMode ? { takeover: true } : {}), ...(vault ? { vault: { secrets: await vaultSecrets(db, userId) } } : {}) });
 }
 
 const toolsNow = (d: Desk) =>

@@ -27,6 +27,7 @@ fun proactiveCardFor(bundleName: String): (@Composable (ProactiveCard) -> Unit)?
         if (vault != null) McpAddCard(card, vault) else BundleCardFrame(card.state.cardStatus()) { BundleView(card.bundle, card.state, card.now, onAction = {}, frame = it, types = KNOWN_TYPES) }
     }
     "calendar-add-card" -> { card -> CalendarAddCard(card) }
+    "mail-change-card" -> { card -> MailChangeCard(card) }
     "briefing-card" -> { card -> BriefingCard(card) }
     "offer-card" -> { card -> OfferCard(card) }
     "phone-call-card" -> { card -> PhoneCallCard(card) }

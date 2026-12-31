@@ -1,4 +1,5 @@
 // 음성 에이전트(`voice` 명령, 명세 07 §3). `voice` 큐의 통화마다 방에 들어가 듣고 말한다.
+import { secretVaultFromEnv } from '@pickle/vault';
 import { Worker } from 'bullmq';
 import { createModelRouter, loadLlmConfig, loadModelProviders, withModelPurpose, withoutUsage, errorKind } from '@pickle/agent';
 import { createDb, databaseUrlFromEnv } from '@pickle/db';
@@ -47,8 +48,11 @@ if (!settings.enabled) {
       setTimeout(removeInbound, CLEANUP_RETRY_MS).unref();
     });
   removeInbound();
+  // 주소만 있고 토큰이 없는 배치에서는 키패드 값 없이 뜬다.
+  const secrets = process.env.VAULT_GATE_WORKER_TOKEN ? secretVaultFromEnv('worker') : null;
   const deps: AgentDeps = {
     ...base,
+    ...(secrets ? { secrets } : {}),
     ...(sipLines ? { sipLine: (room) => sipLines.line(room), realPhone: { plan: settings.phonePlan, numberHashKey: settings.phoneSip!.numberHashKey } } : {}),
     clock: {
       now: Date.now,

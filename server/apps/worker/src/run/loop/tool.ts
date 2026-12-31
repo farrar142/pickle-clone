@@ -31,7 +31,7 @@ import type { Desk } from './desk.js';
 import { guard, payJudge } from './guard.js';
 import { checkStepLimit, type Step } from './route.js';
 import { snapshot, type State, type ToolResults } from './state.js';
-import { userAsked } from '../../task/userTakeover.js';
+import { userAsked } from './userTakeover.js';
 import { cardPause, inputWait, toolCardPause } from './wait.js';
 
 /** 확인 카드 때문에 같은 응답에서 실행하지 않은 호출에 주는 글. */
@@ -185,7 +185,7 @@ async function runCall(d: Desk, s: State, call: AgentCall, cut: boolean): Promis
   let ranPc: PcRan | null = null;
   if (pcMode && !skip && !resumed?.refused && !resumed?.handedBack && (call.name === USE_PC || call.name === REQUEST_TAKEOVER || isPcModeTool(call.name))) {
     d.attempting ||= isAction;
-    ranPc = await runPcTool({ db, redis, ...(d.screen ? { screen: d.screen } : {}), pc: d.deps.pc!, store: d.deps.store, userId, taskId, fromCall: task.fromCallId !== null, scheduled: runId !== null, now: d.now, stopRequested: async () => (await pendingInterrupt(db, taskId)) !== null, running: (pc) => d.patch([{ op: 'add', path: '/pc', value: pc ? { name: pc.name } : null }, ...(pc ? [{ op: 'replace' as const, path: '/currentLabel', value: `「${pc.name}」에서 실행하는 중` }] : [])]) }, call, seq, resumed?.approval ? { approval: resumed.approval } : {});
+    ranPc = await runPcTool({ db, redis, ...(d.screen ? { screen: d.screen } : {}), pc: d.deps.pc!, store: d.deps.store, vault: d.deps.vault, userId, taskId, fromCall: task.fromCallId !== null, scheduled: runId !== null, now: d.now, stopRequested: async () => (await pendingInterrupt(db, taskId)) !== null, running: (pc) => d.patch([{ op: 'add', path: '/pc', value: pc ? { name: pc.name } : null }, ...(pc ? [{ op: 'replace' as const, path: '/currentLabel', value: `「${pc.name}」에서 실행하는 중` }] : [])]) }, call, seq, resumed?.approval ? { approval: resumed.approval } : {});
     if ('wait' in ranPc) {
       d.attempting = false;
       return { pcWait: ranPc.wait, seq };

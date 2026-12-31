@@ -90,7 +90,7 @@ async function claim(deps: FeatureDeps, id: string, userId: string): Promise<Cla
       if (waiting.length > 0) await tx.update(scheduleRuns).set({ status: 'expired', finishedAt: now }).where(inArray(scheduleRuns.id, waiting));
       busy = unfinished.length > waiting.length;
       if (busy) status = 'skipped';
-      else if (s.kind === 'briefing' || s.kind === 'check_reply') {
+      else if (s.kind === 'check_reply') {
         const [c] = await tx.select({ id: connections.id }).from(connections).where(and(eq(connections.userId, s.userId), ne(connections.status, 'disconnecting'))).limit(1);
         if (!c) status = 'skipped';
       }

@@ -69,12 +69,11 @@ export async function connections({ client: c, api, signal, account }) {
   if (failed.length) throw new Error(failed.map((r) => r.reason.message).join(' / '));
 }
 
-/** 브리핑을 켠 적 없는 사용자로 되돌려 연결하고, 채팅에 뜬 제안을 받아 켠다. */
-export async function acceptBriefing(c, o) {
-  await c.call('POST', '/__dev/briefing/forget');
+/** 브리핑이 생기기 전의 사용자로 되돌려 연결하고, worker 가 다시 만들어 채팅에 알리는 것을 기다린다. */
+export async function freshBriefing(c, o) {
   const from = c.frames.length;
+  await c.call('POST', '/__dev/briefing/forget');
   const origin = await google(c, o);
-  const offer = await c.next(from, (f) => f.type === 'card.created' && f.payload.bundleRef.startsWith('offer-card@') && f.payload.state, '브리핑 제안');
-  await c.call('POST', `/v1/actions/${offer.actionId}/approve`, { version: offer.version });
+  await c.next(from, (f) => f.type === 'message.created' && f.payload.message.body.scheduleKind === 'briefing' && f.payload, '브리핑 알림');
   return origin;
 }

@@ -24,7 +24,7 @@ import { INTERRUPTED_CALL_TEXT } from '@pickle/core/base/texts.js';
 import { transitionTask } from '@pickle/core/task/taskState.js';
 import { awaitTakeover, CLOSING_MS, endTakeover, forgetLive, holdingRoom, openTakeover, takeoverCap, type LiveDeps, type OpenedTakeover, type TakeoverTarget } from '../../task/takeover.js';
 import { viewOf } from '../../task/liveView.js';
-import { isUserCall, userRoom } from '../../task/userTakeover.js';
+import { isUserCall, userRoom } from './userTakeover.js';
 import { liveAskKey } from '@pickle/protocol';
 import type { ComputerSession } from '../../computer/computer.js';
 import type { Pause } from './pause.js';
