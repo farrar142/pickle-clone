@@ -56,6 +56,8 @@ import {
   STYLE_MISSED_TEXT,
   cardRecordText,
   claimsChange,
+  claimsDid,
+  DID_MISSED_TEXT,
   claimsCard,
   asksPress,
   NO_OPEN_CARD_NOTE,
@@ -355,6 +357,7 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
           said: lastSaid ? { seq: lastSaid.seq!, text: modelTextOf(lastSaid.body) } : null,
           open: state.open,
           running,
+          buttons: state.buttons,
           computerQueue: opts.computerQueue,
         });
         if (hasTargets && view.pending.length === 1 && (await approveAtOnce(deps, cardTurn()))) return;
@@ -414,7 +417,7 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
         /** 도구 없이 바꿨다고 해 한 번 다시 시켰다. */
         let askedChange = false;
         let claimedChange = false;
-        const untrueChange = (text: string) => !changed && !moved && !settingsRun && claimsChange(text, quotable);
+        const untrueChange = (text: string) => !changed && !moved && !settingsRun && (claimsChange(text, quotable) || claimsDid(text, quotable));
         /** 말로 부탁한 말투. 저장된 것과 같으면 할 일이 없다. */
         const askedFor = askedStyle(quotable);
         const wantedStyle = askedFor === state.speechStyle ? null : askedFor;
@@ -439,7 +442,7 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
         // `set_*`·카드 도구는 그 자리에서 실행한다. 차례를 끝내는 것은 도구 없는 답·카드 처리·컴퓨터 도구·호출 상한이다.
         for (let n = 1; ; n += 1) {
           const lateAnswers = await buttonAnswersAfter(deps, userId, m.seq);
-          const movable = hasTargets && (state.open.length > 0 || running.length > 0);
+          const movable = (hasTargets && (state.open.length > 0 || running.length > 0)) || state.buttons.length > 0;
           const peer = await peerState(db, userId);
           const appointments = await confirmedAppointments(db, userId, opts.now?.() ?? new Date());
           // 연락처가 없는 사람에게는 보이지 않는다.
@@ -453,7 +456,7 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
           const notes = [...(feature.running ? [`켜 둔 것: ${feature.running.join(', ') || '없음'}`] : []), ...(askedCard ? [(await hasOpenPhoneCard(db, userId)) ? CARD_MISSED_NOTE : NO_OPEN_CARD_NOTE] : []), ...(screenOnly ? [BUTTON_MISSED_NOTE] : []), ...(lookOnly ? [CONTACT_MISSED_NOTE] : []), ...(askedRelay ? [RELAY_ASKED_NOTE] : []), ...(askedChange ? [CHANGE_MISSED_NOTE] : []), ...(retriedStyle && !styleSet ? [STYLE_MISSED_NOTE] : []), ...(copiedRecord ? [RECORD_COPIED_NOTE] : [])];
           const step = await runAgentStep({
             router,
-            system: buildSystemPrompt({ said: languageOf(quotableText(m.body)) ?? languageOf(quotable) ?? u.locale, locale: u.locale, ...(opts.peer ? { peer: { ...peer, phonebook: feature.has(FIND_PHONEBOOK) } } : {}), appointments, userName: u.name ?? '사용자', pickleName: state.pickleName, speechStyle: state.speechStyle, activeTasks: active, computer: opts.computerQueue !== undefined, autonomy: state.autonomy, rules: state.rules, records: state.records, addresses: state.addresses, done: await doneWork(db, userId), settingTools: true, ...(opts.accountDeletion ? { accountDeletion: true } : {}), waiting: state.waiting, running, lateAnswers, connected: feature.connected, guides: [...feature.guides, ...(attachments ? [ATTACHMENT_GUIDE] : [])], ...(opts.vault ? { vault: { secrets: await vaultSecrets(db, userId), turn: opts.computerQueue !== undefined } } : {}) }),
+            system: buildSystemPrompt({ said: languageOf(quotableText(m.body)) ?? languageOf(quotable) ?? u.locale, locale: u.locale, ...(opts.peer ? { peer: { ...peer, phonebook: feature.has(FIND_PHONEBOOK) } } : {}), appointments, userName: u.name ?? '사용자', pickleName: state.pickleName, speechStyle: state.speechStyle, activeTasks: active, computer: opts.computerQueue !== undefined, autonomy: state.autonomy, rules: state.rules, records: state.records, addresses: state.addresses, done: await doneWork(db, userId), settingTools: true, ...(opts.accountDeletion ? { accountDeletion: true } : {}), waiting: state.waiting, buttonCards: state.buttons, running, lateAnswers, connected: feature.connected, guides: [...feature.guides, ...(attachments ? [ATTACHMENT_GUIDE] : [])], ...(opts.vault ? { vault: { secrets: await vaultSecrets(db, userId), turn: opts.computerQueue !== undefined } } : {}) }),
             messages: withAttachments(modelMessages, historyLength - 1, attached.parts),
             tools: screenOnly ? { [OPEN_SCREEN]: baseTools[OPEN_SCREEN]! } : lookOnly ? { [FIND_PHONEBOOK]: feature.tools[FIND_PHONEBOOK]! } : { ...baseTools, ...peerTools, ...(ahead ? without(feature.tools, LOOK_UP) : feature.tools), ...(movable ? cardToolSet() : {}) },
             abortSignal: deadline,
@@ -656,7 +659,7 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
         if (!cardMade() && (claimed || (await untrueCard(text)))) text = CARD_MISSED_TEXT;
         else if (claimedButton || untrueButton(text)) text = BUTTON_MISSED_TEXT;
         else if (claimedStyle && !styleSet) text = STYLE_MISSED_TEXT;
-        else if (claimedChange || untrueChange(text)) text = CHANGE_MISSED_TEXT;
+        else if (claimedChange || untrueChange(text)) text = claimsDid(text, quotable) && !claimsChange(text, quotable) ? DID_MISSED_TEXT : CHANGE_MISSED_TEXT;
         else if (claimedContact) text = CONTACT_MISSED_TEXT;
         // 부탁한 기억은 모델이 저장하지 않았어도 이 차례에 저장한다. 저장하지 않았으면 저장했다고 답하지 않는다.
         let remembered = spokenFor.some((r) => r.ok && r.call.name === REMEMBER_FACT);

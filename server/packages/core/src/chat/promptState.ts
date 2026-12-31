@@ -7,6 +7,7 @@ import { openedAddresses } from '../base/address.js';
 import { ACTIVE_STATUSES } from '../task/taskState.js';
 import { listRules } from '../base/settings.js';
 import { joinMarks, NO_MARKS, type Marks } from '../base/marks.js';
+import { buttonCards } from './buttonCards.js';
 import { optionLabelOf } from '../task/permission.js';
 import { peerRecordText } from '../peer/task.js';
 import { paysFor } from '../purchase/purchase.js';
@@ -216,5 +217,6 @@ export async function promptState(db: Db, userId: string, taskId?: string, o: { 
     marks: await promptMarks(db, userId, records),
     waiting: waiting.map((w) => ({ id: w.requestId, task: w.task, title: w.title, rows: w.rows, options: w.options, askedAt: w.input ? undefined : askedLevelText(w.autonomy), reminded: reminded.has(w.requestId), ...(w.input ? { input: true } : {}), ...(w.choice ? { choice: true } : {}) })),
     open: waiting,
+    buttons: taskId ? [] : await buttonCards(db, userId),
   };
 }
