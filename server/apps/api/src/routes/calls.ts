@@ -145,11 +145,16 @@ export function registerCallRoutes(app: FastifyInstance, ctx: AppContext): void 
     if (tries === 1) await redis.expire(key, 120);
     if (tries > ctx.config.chatRatePerMinute) return callError(reply, 'rate_limited');
 
-    if (!(await ensureUsage(db, redis, userId, new Date(now())))) return callError(reply, 'usage_exhausted');
-
     await sweep();
     const voice = await gatewayUp(on.gateway);
     if (!voice) return callError(reply, 'voice_unavailable');
+    // 걸 수 없는 통화에 티켓이 자동으로 쓰이지 않게 자리를 먼저 본다.
+    const full = await db.transaction(async (tx) => {
+      await lockCallSlots(tx);
+      return slotBlock(tx, userId, ctx.calls.maxConcurrent, voice);
+    });
+    if (full) return callError(reply, full);
+    if (!(await ensureUsage(db, redis, userId, new Date(now())))) return callError(reply, 'usage_exhausted');
 
     const made = await db.transaction(async (tx) => {
       await lockCallSlots(tx);

@@ -45,6 +45,8 @@ data class ChatItem(
     val attachments: List<MessageAttachment> get() = if (role == "user") attachmentsOf(body) else emptyList()
     /** `kind: card` 의 카드 id·번들 참조(`task-card@1`). */
     val cardId: String? get() = if (kind == "card") (body["cardId"] as? JsonPrimitive)?.content else null
+    /** 한도 안내 말풍선(명세 21 §3)이 가리키는 초기화 때. */
+    val usageLimitResetAt: String? get() = if (role == "pickle") ((body["usageLimit"] as? JsonObject)?.get("resetAt") as? JsonPrimitive)?.content else null
     val bundleRef: String? get() = if (kind == "card") (body["bundleRef"] as? JsonPrimitive)?.content else null
 
     /** 메일·일정 같은 바깥 내용이 든 피클의 말(명세 06 §6). */
@@ -52,6 +54,9 @@ data class ChatItem(
 
     /** 연락처에 없는 사람을 부탁받은 말. 아래에 「초대 링크 만들기」가 붙는다(명세 05 §4). */
     val offersInvite: Boolean get() = role == "pickle" && (body["invite"] as? JsonPrimitive)?.content == "true"
+
+    /** 피클끼리 용건에서 온 말. 아래에 「용건 보기」가 붙는다. */
+    val errandId: String? get() = if (role == "pickle") (body["errandId"] as? JsonPrimitive)?.content else null
 
     val choice: ChoiceCard? get() = if (kind == "choice") WireMessage(messageId ?: key, seq, role, kind, body).choiceCard() else null
 }

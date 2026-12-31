@@ -104,6 +104,9 @@ import app.pickleclone.ui.resources.tab_my
 import app.pickleclone.vault.Vault
 import org.jetbrains.compose.resources.stringResource
 import org.jetbrains.compose.resources.StringResource
+import app.pickleclone.ui.resources.errand_view
+import app.pickleclone.designsystem.PickleButton
+import app.pickleclone.designsystem.ButtonKind
 
 private enum class MainTab(val icon: PickleIcons.Tab, val label: StringResource) {
     Chat(PickleIcons.Tab.Chat, Res.string.tab_chat),
@@ -316,8 +319,10 @@ fun ChatHomeScreen(
         val scope = rememberCoroutineScope()
         LifecycleEventEffect(Lifecycle.Event.ON_START) { scope.launch { phonebook.sync.reopen() } }
     }
+    val usageOn = LocalUsage.current?.state?.enabled == true
     val screens = buildSet {
         add(AppScreen.Archive)
+        if (usageOn) add(AppScreen.Usage)
         if (LocalContacts.current != null) addAll(listOf(AppScreen.Contacts, AppScreen.ContactAdd, AppScreen.Invite, AppScreen.Contact, AppScreen.Sharing))
         if (NotYet.Notifications !in LocalNotYet.current) add(AppScreen.Notifications)
         if (display != null) add(AppScreen.Display)
@@ -338,6 +343,11 @@ fun ChatHomeScreen(
             AppScreen.Conversations -> conversations = true
             AppScreen.Rewind -> Unit // 확인 창은 카드가 말의 id 로 바로 연다.
             AppScreen.Archive -> tab = MainTab.Archive
+            // 사용량 카드는 「나의 피클」 첫 화면 맨 위에 있다.
+            AppScreen.Usage -> {
+                myStart = null
+                tab = MainTab.My
+            }
             AppScreen.Report -> {
                 myStart = MY_REPORT_PAGE
                 tab = MainTab.My
@@ -453,7 +463,7 @@ fun ChatHomeScreen(
                         )
                     }
                     CompositionLocalProvider(LocalOpenConnections provides { myStart = CONNECTIONS_PAGE; tab = MainTab.My }) {
-                        ChatTab(pickleName, state, draft, { draft = it }, onSend, onChoose, onRetry, cards.copy(onOpenArtifact = archiveActions.onOpen, screens = screens, onOpenScreen = openScreen, onOpenSearch = { search = it }, onOpenTask = openTaskCard), resultFocus ?: focusCardId, { if (resultFocus != null) resultFocus = null else onCardFocused() }, onLoadOlder, onProfile = if (ready.schedules) ({ profile = true }) else null, startCall = startCall.takeIf { callsEnabled }, banner = { CollapsedCallCard() }, bubbleExtras = { ChatBubbleExtras(it) }, onSearch = find?.let { { search = "" } }, window = window, onInvite = contactsUi?.let { { inviting = true } }, onConversations = talks?.let { { conversations = true } })
+                        ChatTab(pickleName, state, draft, { draft = it }, onSend, onChoose, onRetry, cards.copy(onOpenArtifact = archiveActions.onOpen, screens = screens, onOpenScreen = openScreen, onOpenSearch = { search = it }, onOpenTask = openTaskCard), resultFocus ?: focusCardId, { if (resultFocus != null) resultFocus = null else onCardFocused() }, onLoadOlder, onProfile = if (ready.schedules) ({ profile = true }) else null, startCall = startCall.takeIf { callsEnabled }, banner = { CollapsedCallCard() }, bubbleExtras = { ChatBubbleExtras(it, cards.peer.onOpen) }, onSearch = find?.let { { search = "" } }, window = window, onInvite = contactsUi?.let { { inviting = true } }, onConversations = talks?.let { { conversations = true } })
                     }
                 }
                 MainTab.Archive -> ArchiveTab(archive, archiveActions, onAsk = {
@@ -614,12 +624,17 @@ private fun TabBar(selected: MainTab, onSelect: (MainTab) -> Unit) {
 }
 
 @Composable
-private fun ChatBubbleExtras(item: ChatItem) {
+private fun ChatBubbleExtras(item: ChatItem, onOpenErrand: (String) -> Unit) {
     val contacts = LocalContacts.current
     if (item.offersInvite && contacts != null) {
         InviteLinkButton(contacts, Modifier.widthIn(max = PickleTheme.sizes.bubbleMaxWidth), asLink = true)
     }
+    item.errandId?.let { id -> PickleButton(stringResource(Res.string.errand_view), { onOpenErrand(id) }, kind = ButtonKind.Text) }
     BubbleExtras(item)
+    // 오늘의 한도 안내에만 「티켓 사용」을 둔다.
+    val usage = LocalUsage.current
+    val now = usage?.state
+    if (now != null && now.exhausted && now.tickets > 0 && item.usageLimitResetAt == now.resetAt) UseTicketButton(usage)
 }
 
 /** 엔진의 상태를 [ChatHomeScreen] 에 잇는다. */

@@ -52,6 +52,13 @@ import app.pickleclone.ui.resources.vault_card_expiry
 import app.pickleclone.ui.resources.vault_card_holder
 import app.pickleclone.ui.resources.vault_card_zip
 import app.pickleclone.ui.resources.vault_card_tail
+import app.pickleclone.ui.resources.vault_info_add
+import app.pickleclone.ui.resources.vault_info_delete
+import app.pickleclone.ui.resources.vault_info_delete_confirm
+import app.pickleclone.ui.resources.vault_info_empty
+import app.pickleclone.ui.resources.vault_info_label
+import app.pickleclone.ui.resources.vault_info_label_missing
+import app.pickleclone.ui.resources.vault_info_value
 import app.pickleclone.ui.resources.vault_irreversible
 import app.pickleclone.ui.resources.vault_load_failed
 import app.pickleclone.ui.resources.vault_log_title
@@ -130,6 +137,24 @@ fun SecretItems(vault: Vault, editing: String?, onEdit: (String?) -> Unit) {
         subtitle = { item -> item.sites?.joinToString(" · ") },
         newItem = { done -> AddSecret(vault, done) },
         openItem = { item, done -> SecretDetail(vault, item, done) },
+    )
+}
+
+/** 「개인 정보」: 주소·전화번호. */
+@Composable
+fun PersonalInfo(vault: Vault, editing: String?, onEdit: (String?) -> Unit) {
+    VaultItemList(
+        vault = vault,
+        kind = "info",
+        subject = SetupSubject.SECRET,
+        editing = editing,
+        onEdit = onEdit,
+        empty = Res.string.vault_info_empty,
+        add = Res.string.vault_info_add,
+        title = { item -> item.label.orEmpty() },
+        subtitle = { null },
+        newItem = { done -> AddInfo(vault, done) },
+        openItem = { item, done -> InfoDetail(vault, item, done) },
     )
 }
 
@@ -440,34 +465,12 @@ private fun SecretDetail(vault: Vault, item: VaultItemView, onDone: () -> Unit) 
     val sites = remember(item.id) { SitesState(item.sites.orEmpty(), restricted = !item.sites.isNullOrEmpty()) }
     var checked by remember(item.id) { mutableStateOf(false) }
     var allowPlain by remember(item.id) { mutableStateOf(item.allowPlain) }
-    var revealed by remember(item.id) { mutableStateOf<String?>(null) }
-    var revealError by remember(item.id) { mutableStateOf<VaultError?>(null) }
     val actions = rememberItemActions(vault, SetupSubject.SECRET, onDone)
-    val scope = rememberCoroutineScope()
     val label = item.label.orEmpty()
 
     Form {
         Padded { Text(label, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface) }
-        val shown = revealed
-        if (shown != null) {
-            ListRow(shown)
-        } else {
-            ListRow(stringResource(Res.string.vault_value_hidden), trailing = {
-                PickleButton(
-                    stringResource(Res.string.vault_reveal),
-                    {
-                        scope.launch {
-                            when (val r = vault.reveal(item)) {
-                                is VaultResult.Ok -> revealed = r.value
-                                is VaultResult.Failed -> revealError = r.error
-                            }
-                        }
-                    },
-                    kind = ButtonKind.Text,
-                )
-            })
-        }
-        revealError?.let { error -> Padded { VaultErrorText(error, Res.string.vault_load_failed) } }
+        RevealRow(vault, item)
         SiteEditor(sites, !actions.busy, sites.problem?.takeIf { checked })
         Padded {
             AllowPlainRow(allowPlain, !actions.busy) { allowPlain = it }
@@ -485,6 +488,91 @@ private fun SecretDetail(vault: Vault, item: VaultItemView, onDone: () -> Unit) 
                 enabled = !actions.busy && (sites.all != item.sites.orEmpty() || sites.restricted && sites.input.isNotBlank() || sites.restricted == item.sites.isNullOrEmpty() || allowPlain != item.allowPlain),
             )
             DeleteButton(Res.string.vault_secret_delete, stringResource(Res.string.vault_secret_delete_confirm, label), !actions.busy) {
+                actions.run { vault.deleteItem(item.id) }
+            }
+        }
+    }
+}
+
+/** 가린 값과 「보기」. 누를 때마다 기기 암호·생체 인증을 거친다. */
+@Composable
+private fun RevealRow(vault: Vault, item: VaultItemView) {
+    var asking by remember(item.id) { mutableStateOf(false) }
+    var revealed by remember(item.id) { mutableStateOf<String?>(null) }
+    var error by remember(item.id) { mutableStateOf<VaultError?>(null) }
+    val scope = rememberCoroutineScope()
+    val shown = revealed
+    if (shown != null) {
+        ListRow(shown)
+    } else {
+        ListRow(stringResource(Res.string.vault_value_hidden), trailing = {
+            PickleButton(stringResource(Res.string.vault_reveal), { asking = true }, kind = ButtonKind.Text)
+        })
+    }
+    if (asking) {
+        LocalDeviceUnlock.current.Prompt(stringResource(Res.string.vault_reveal)) { unlocked ->
+            asking = false
+            if (unlocked) {
+                scope.launch {
+                    when (val r = vault.reveal(item)) {
+                        is VaultResult.Ok -> revealed = r.value
+                        is VaultResult.Failed -> error = r.error
+                    }
+                }
+            }
+        }
+    }
+    error?.let { Padded { VaultErrorText(it, Res.string.vault_load_failed) } }
+}
+
+@Composable
+private fun AddInfo(vault: Vault, onDone: () -> Unit) {
+    var label by remember { mutableStateOf("") }
+    var value by remember { mutableStateOf("") }
+    var checked by remember { mutableStateOf(false) }
+    val actions = rememberItemActions(vault, SetupSubject.SECRET, onDone)
+    val labelProblem = when {
+        label.isBlank() -> Res.string.vault_info_label_missing
+        label.trim().length > LABEL_MAX -> Res.string.vault_secret_label_long
+        else -> null
+    }
+    val valueProblem = when {
+        value.isEmpty() -> Res.string.vault_value_missing
+        !VaultValues.isStoredValue(value) -> Res.string.vault_value_wrong
+        else -> null
+    }
+    Column(Modifier.fillMaxSize()) {
+        Form(Modifier.weight(1f)) {
+            Padded {
+                SecureField(label, { label = it }, stringResource(Res.string.vault_info_label), enabled = !actions.busy, error = labelProblem?.takeIf { checked }?.let { stringResource(it) })
+                SecureField(value, { value = it }, stringResource(Res.string.vault_info_value), enabled = !actions.busy, error = valueProblem?.takeIf { checked }?.let { stringResource(it) })
+                ItemError(actions.error)
+            }
+        }
+        BottomDock {
+            PickleButton(
+                stringResource(Res.string.vault_update),
+                {
+                    checked = true
+                    if (labelProblem == null && valueProblem == null) actions.run { vault.saveInfo(label, value) }
+                },
+                Modifier.fillMaxWidth(),
+                enabled = !actions.busy,
+            )
+        }
+    }
+}
+
+@Composable
+private fun InfoDetail(vault: Vault, item: VaultItemView, onDone: () -> Unit) {
+    val actions = rememberItemActions(vault, SetupSubject.SECRET, onDone)
+    val label = item.label.orEmpty()
+    Form {
+        Padded { Text(label, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface) }
+        RevealRow(vault, item)
+        Padded {
+            ItemError(actions.error)
+            DeleteButton(Res.string.vault_info_delete, stringResource(Res.string.vault_info_delete_confirm, label), !actions.busy) {
                 actions.run { vault.deleteItem(item.id) }
             }
         }

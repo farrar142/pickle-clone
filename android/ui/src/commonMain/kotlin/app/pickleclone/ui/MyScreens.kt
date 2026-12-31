@@ -97,21 +97,21 @@ import app.pickleclone.ui.resources.my_devices
 import app.pickleclone.ui.resources.my_display
 import app.pickleclone.ui.resources.my_facts
 import app.pickleclone.ui.resources.my_language
-import app.pickleclone.ui.resources.my_limit_reset
 import app.pickleclone.ui.resources.my_never
 import app.pickleclone.ui.resources.my_notifications
 import app.pickleclone.ui.resources.my_payment
 import app.pickleclone.ui.resources.my_pcs
 import app.pickleclone.ui.resources.my_permission
 import app.pickleclone.ui.resources.my_privacy
+import app.pickleclone.ui.resources.my_personal_info
 import app.pickleclone.ui.resources.my_secrets
+import app.pickleclone.ui.resources.vault_info_add
 import app.pickleclone.ui.resources.my_section_account
 import app.pickleclone.ui.resources.my_section_connect
 import app.pickleclone.ui.resources.my_section_guard
 import app.pickleclone.ui.resources.my_section_upcoming
 import app.pickleclone.ui.resources.my_support
 import app.pickleclone.ui.resources.my_terms
-import app.pickleclone.ui.resources.my_usage_limit
 import app.pickleclone.ui.resources.my_visibility
 import app.pickleclone.ui.resources.widget_title
 import app.pickleclone.ui.widget.LocalWidgetPin
@@ -171,6 +171,7 @@ private enum class MyPage(val title: StringResource, val parent: MyPage? = null)
     ConnectedApps(Res.string.vault_apps_title),
     Payments(Res.string.my_payment),
     Secrets(Res.string.my_secrets),
+    PersonalInfo(Res.string.my_personal_info),
     Never(Res.string.my_never),
     Facts(Res.string.my_facts),
     Blocked(Res.string.my_blocked),
@@ -201,7 +202,7 @@ internal val MY_CONNECTIONS_PAGE = MyPage.ConnectedApps.name
 internal fun feedbackUri(email: String): String = "mailto:$email"
 
 /** 금고가 있어야 열리는 화면. */
-private val VAULT_PAGES = setOf(MyPage.ConnectedApps, MyPage.Payments, MyPage.Secrets)
+private val VAULT_PAGES = setOf(MyPage.ConnectedApps, MyPage.Payments, MyPage.Secrets, MyPage.PersonalInfo)
 
 /** 서버에 주소가 있어야 열리는 화면. */
 private val PEER_PAGES = setOf(MyPage.Never, MyPage.Facts, MyPage.Blocked)
@@ -243,6 +244,7 @@ private val MY_SECTIONS: List<Pair<StringResource, List<Pair<StringResource, MyP
         Res.string.my_connected_apps to MyPage.ConnectedApps,
         Res.string.my_payment to MyPage.Payments,
         Res.string.my_secrets to MyPage.Secrets,
+        Res.string.my_personal_info to MyPage.PersonalInfo,
         Res.string.my_pcs to MyPage.Pcs,
         Res.string.phonebook_title to MyPage.Phonebook,
         Res.string.history_title to MyPage.History,
@@ -268,8 +270,6 @@ private val MY_SECTIONS: List<Pair<StringResource, List<Pair<StringResource, MyP
 
 /** 아직 기능이 없는 것. 줄로 두지 않고 한 문단으로 적는다. */
 private val MY_UPCOMING = listOf(
-    Res.string.my_usage_limit,
-    Res.string.my_limit_reset,
     Res.string.my_support,
 )
 
@@ -386,6 +386,7 @@ fun MyTab(
                 p in VAULT_PAGES && editing == ACCESS_LOG -> stringResource(Res.string.vault_log_title)
                 p == MyPage.Payments && editing == NEW_ITEM -> stringResource(Res.string.vault_card_add)
                 p == MyPage.Secrets && editing == NEW_ITEM -> stringResource(Res.string.vault_secret_add)
+                p == MyPage.PersonalInfo && editing == NEW_ITEM -> stringResource(Res.string.vault_info_add)
                 p == MyPage.ConnectedApps && editing?.startsWith(CONNECT_PAGE) == true -> connectPageTitle(editing.orEmpty())
                 p == MyPage.ConnectedApps -> stringResource(p.title, pickleName)
                 else -> stringResource(p.title)
@@ -452,6 +453,7 @@ fun MyTab(
                 MyPage.Phonebook -> contacts?.phonebook?.let { PhonebookPage(it, rememberPhonebook(it)) }
                 MyPage.Pcs -> if (pcs != null) PcPages(pcs, editing) { editing = it }
                 MyPage.Secrets -> if (vault != null) DeviceLocked(stringResource(p.title), onDenied = { back() }) { SecretItems(vault, editing) { editing = it } }
+                MyPage.PersonalInfo -> if (vault != null) DeviceLocked(stringResource(p.title), onDenied = { back() }) { PersonalInfo(vault, editing) { editing = it } }
                 else -> Unit
             }
         }
@@ -512,6 +514,7 @@ private fun MyList(hasVault: Boolean, peerPages: Set<MyPage>, scroll: ScrollStat
     Column(Modifier.fillMaxSize()) {
         TabTitle(Res.string.tab_my)
         Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(scroll)) {
+            UsageCard()
             for ((section, all) in MY_SECTIONS) {
                 val rows = all.filterNot { (_, row) ->
                     needs(row) in notYet || (row in HIDDEN_UNTIL_READY && row !in peerPages) || (row == MyPage.Widget && !widgets)
@@ -531,14 +534,16 @@ private fun MyList(hasVault: Boolean, peerPages: Set<MyPage>, scroll: ScrollStat
                 if (MyPage.Report in peerPages) MyRow(stringResource(Res.string.report_title)) { onOpen(MyPage.Report) }
                 if (feedbackEmail != null) MyRow(stringResource(Res.string.my_feedback)) { runCatching { uris.openUri(feedbackUri(feedbackEmail)) } }
             }
-            SectionTitle(stringResource(Res.string.my_section_upcoming))
             val upcoming = MY_UPCOMING.filterNot { support && it == Res.string.my_support }.map { stringResource(it) }.joinToString(" · ")
-            Text(
-                upcoming,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal, vertical = PickleTheme.spacing.md),
-            )
+            if (upcoming.isNotEmpty()) {
+                SectionTitle(stringResource(Res.string.my_section_upcoming))
+                Text(
+                    upcoming,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal, vertical = PickleTheme.spacing.md),
+                )
+            }
             Text(
                 LocalAppVersion.current,
                 style = MaterialTheme.typography.labelSmall,

@@ -3,7 +3,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { eq, and } from 'drizzle-orm';
 import { messages, pickles, tasks, users, notRewound } from '@pickle/db';
 import { ASK_PERMISSION, ATTACHMENT_GUIDE, CHOOSE_LOGIN_METHOD, END_DECLINED, isVaultRequestName, REPORT_PROGRESS, buildSystemPrompt, computerToolSet, declineToolSet, progressNudge, progressToolSet, hitsNever, pcToolSet, permissionToolSet, screenToolSet, takeoverToolSet, noResultAnswer, onlyNowSentence, usePcToolSet, vaultToolSet, withoutInternalMarks } from '@pickle/agent';
-import { lastSaid, neverTexts, usageStanding, waitNonePending } from '@pickle/events';
+import { ensureUsage, lastSaid, neverTexts, usageStanding, waitNonePending } from '@pickle/events';
 import { sealTask, takeInterrupt } from '@pickle/core/task/interrupt.js';
 import { promptState } from '@pickle/core/chat/promptState.js';
 import { confirmedAppointments } from '@pickle/core/base/appointments.js';
@@ -44,7 +44,8 @@ async function systemNow(d: Desk, said: string): Promise<string> {
   const [own] = await db.select({ allowQuote: tasks.allowQuote }).from(tasks).where(eq(tasks.id, taskId));
   const never = own?.allowQuote ? await neverTexts(db, userId) : [];
   const allowQuote = own?.allowQuote?.split('\n').filter((line) => !hitsNever(line, never)).join(' ');
-  return buildSystemPrompt({ said: languageOf(said) ?? u?.locale ?? 'ko', locale: u?.locale, ...(allowQuote ? { allowQuote } : {}), appointments, userName: u?.name ?? '사용자', pickleName, speechStyle, ...(d.usage ? { usage: d.usage } : {}), computer: true, progress: true, autonomy, rules, records, addresses, waiting, connected: feature.connected, guides: [...feature.guides, ...(d.attachments ? [ATTACHMENT_GUIDE] : [])], ...(task.fromCallId ? { fromCall: true } : {}), ...(pcMode ? { pc: true, pcTabs: d.pcTabs, ...(screen ? { screen } : {}), ...(deps.vault ? { pcSecrets: (await anywhereItems(db, userId, d.now())).map((i) => i.label) } : {}) } : {}), ...(deps.live && !pcMode ? { takeover: true } : {}), ...(vault ? { vault: { secrets: await vaultSecrets(db, userId) } } : {}) });
+  return buildSystemPrompt({ said: languageOf(said) ?? u?.locale ?? 'ko', locale: u?.locale, ...(allowQuote ? { allowQuote } : {}), appointments, userName: u?.name ?? '사용자', pickleName, speechStyle, ...(d.usage ? { usage: d.usage } : {}), computer: true, progress: true, autonomy, rules, records, addresses, waiting, connected: feature.connected, guides: [...feature.guides, ...(d.attachments ? [ATTACHMENT_GUIDE] : [])], ...(task.fromCallId ? { fromCall: true } : {}), ...(pcMode ? { pc: true, pcTabs: d.pcTabs, ...(screen ? { screen } : {}), ...(deps.vault ? { pcSecrets: (await anywhereItems(db, userId, d.now())).map((i) => i.label) } : {}) } : {}), ...(deps.live && !pcMode ? { takeover: true } : {}), // 바깥 신호가 시작시킨 일에는 개인 정보를 싣지 않는다.
+    ...(vault ? { vault: { secrets: (await vaultSecrets(db, userId)).filter((s) => !(d.outside && s.kind === 'info')) } } : {}) });
 }
 
 const toolsNow = (d: Desk) =>
@@ -94,7 +95,8 @@ export async function think(d: Desk, s: State): Promise<Step> {
   const nudge = progressNudge(s.messages);
   const ask = { system: d.system, messages: nudge ? [...s.messages, { role: 'user' as const, content: nudge }] : s.messages, tools: toolsNow(d), ...(lang && lang !== 'ko' ? { said: lang } : {}) };
   if (s.modelCalls >= d.maxModelCalls) throw new StepLimitError(`모델 호출이 ${d.maxModelCalls}번을 넘는다`);
-  if ((await usageStanding(db, userId, d.now())) === 'over') throw new UsageOverError('하루 사용량이 150% 에 닿았다');
+  // 멈출 자리에서, 내가 시작한 작업은 「티켓 자동 사용」을 켰으면 한 장을 쓰고 잇는다. 예약·자동화는 쓰지 않는다.
+  if ((await usageStanding(db, userId, d.now())) === 'over' && (d.runId || !(await ensureUsage(db, redis, userId, d.now())))) throw new UsageOverError('하루 사용량이 150% 에 닿았다');
   s.modelCalls += 1;
   let step = await d.askModel(ask);
   // 「[지금]」 줄에 답했거나 다음 할 일만 물었으면 결과를 다시 묻는다. 또 그러면 하지 못한 것이다.

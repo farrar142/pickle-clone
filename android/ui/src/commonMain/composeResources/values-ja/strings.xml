@@ -677,8 +677,6 @@
     <string name="tab_contacts">連絡先</string>
     <string name="tab_archive">保管箱</string>
     <string name="tab_my">マイPickle</string>
-    <string name="my_usage_limit">1日の利用上限</string>
-    <string name="my_limit_reset">上限リセットチケット</string>
     <string name="my_connected_apps">連携アプリとサービス</string>
     <string name="my_privacy">個人情報保護のご案内</string>
     <string name="my_payment">連携した支払い方法</string>
@@ -1255,4 +1253,26 @@
     <string name="incoming_call_confirm">電話</string>
     <string name="incoming_call_cancel">キャンセル</string>
     <string name="account_share_profile_link">プロフィールリンクを共有</string>
+    <string name="usage_title">1日の利用上限</string>
+    <string name="usage_reset_daily">毎日午前4時にリセット</string>
+    <string name="usage_exhausted">今日の上限に達しました。%1$s後にまた使えます。</string>
+    <string name="usage_wait_hours">%1$d時間%2$d分</string>
+    <string name="usage_wait_minutes">%1$d分</string>
+    <string name="usage_use_ticket">チケットを使う</string>
+    <string name="usage_tickets">チケット%1$d枚</string>
+    <string name="usage_auto">チケットを自動で使う</string>
+    <string name="usage_nothing_to_reset">今はリセットする利用量がありません</string>
+    <string name="call_usage_exhausted">今日の上限に達しました</string>
+    <string name="contacts_ticket_progress">友だち %1$d/%2$d</string>
+    <string name="contacts_ticket_reward">3人でチケット3枚</string>
+    <string name="usage_use_failed">チケットを使えませんでした</string>
+    <string name="my_personal_info">個人情報</string>
+    <string name="vault_info_add">個人情報を追加</string>
+    <string name="vault_info_delete">個人情報を削除</string>
+    <string name="vault_info_delete_confirm">%1$sを削除しますか？</string>
+    <string name="vault_info_empty">保存した個人情報はありません</string>
+    <string name="vault_info_label">名前（例：自宅の住所、携帯電話）</string>
+    <string name="vault_info_label_missing">名前を入力してください</string>
+    <string name="vault_info_value">値</string>
+    <string name="vault_log_read_info">個人情報を読み取りました</string>
 </resources>

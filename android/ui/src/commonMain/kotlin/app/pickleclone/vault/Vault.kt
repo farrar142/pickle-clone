@@ -482,6 +482,16 @@ class Vault(
         }
     }
 
+    /** 「개인 정보 추가」: 주소·전화처럼 피클이 일에 필요할 때 읽는 값. 사이트를 정하지 않는다. */
+    suspend fun saveInfo(label: String, value: String): VaultError? {
+        val name = label.trim()
+        if (name.isEmpty() || name.length > 80 || !VaultValues.isStoredValue(value)) return VaultError.Invalid
+        return withReadyKeys { keys, userId, _ ->
+            val item = secretItem(keys, userId, name, randomName("SECRET_"), value, emptyList(), false)
+            save(null, SaveItemRequest(kind = "info", record = item.record, bind = item.bind, label = name))
+        }
+    }
+
     /** 쓰이는 곳·일반 입력칸 허용을 바꾼다. 장소는 암호문 안에 있으므로 앱이 풀어 다시 만든다. */
     suspend fun updateSecret(item: VaultItemView, sites: List<String>, allowPlain: Boolean): VaultError? {
         val label = item.label ?: return VaultError.Failed

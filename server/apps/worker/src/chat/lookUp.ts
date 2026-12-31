@@ -44,12 +44,12 @@ export const READER_SYSTEM = [
   '한국어 존댓말로 짧게 답한다.',
 ].join('\n');
 
-/** 바로 앞의 바깥 내용 말풍선(이어 묻는 말을 알아듣게). */
+/** 바로 앞의 바깥 내용 말풍선(이어 묻는 말을 알아듣게). 용건 말풍선은 상대를 지운 뒤에도 남아 있어 싣지 않는다. */
 async function priorAnswers(deps: FeatureDeps, userId: string): Promise<string[]> {
   const rows = await deps.db
     .select({ body: messages.body })
     .from(messages)
-    .where(and(notRewound, eq(messages.userId, userId), eq(messages.role, 'pickle'), sql`${messages.body}->>'external' = 'true'`))
+    .where(and(notRewound, eq(messages.userId, userId), eq(messages.role, 'pickle'), sql`${messages.body}->>'external' = 'true'`, sql`${messages.body}->>'errandId' IS NULL`))
     .orderBy(desc(messages.seq))
     .limit(PRIOR_ANSWERS);
   return rows.reverse().map((r) => material((r.body as { text: string }).text));

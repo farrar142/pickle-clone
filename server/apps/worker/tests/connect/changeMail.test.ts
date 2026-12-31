@@ -47,30 +47,35 @@ async function connected(grant: 'mail' | 'mail_read' = 'mail'): Promise<string> 
   const userId = await newSettingUser(e);
   await e.t.db.update(users).set({ onboardingStep: 'done' }).where(eq(users.id, userId));
   await e.t.db.insert(vaultKeys).values({ userId, keyId: `fake-${userId}`, signPk: 'x', logPk: 'x' });
+  await link(userId, `${userId}@example.com`, grant);
+  return userId;
+}
+
+async function link(userId: string, account: string, grant: 'mail' | 'mail_read'): Promise<void> {
   const verifier = `verifier-${Math.random()}`;
   const url = new URL(`${google.url}/o/oauth2/approve`);
   url.search = new URLSearchParams([
     ['redirect_uri', deps.connect.google!.redirectUri], ['state', 's'], ['code_challenge', createHash('sha256').update(verifier).digest('base64url')],
-    ['account', `${userId}@example.com`], ['decision', 'allow'], ['grant', grant],
+    ['account', account], ['decision', 'allow'], ['grant', grant],
   ]).toString();
   const res = await fetch(url, { redirect: 'manual' });
   const code = new URL(res.headers.get('location')!).searchParams.get('code')!;
   const state = `flow-${Math.random()}`;
   await e.t.db.insert(connectFlows).values({ state, userId, sessionId: crypto.randomUUID(), codeVerifier: verifier, appChallenge: 'a', code, expiresAt: new Date(clock.getTime() + 600_000) });
   await linkFeature.connectJobs!.complete!(deps, { kind: 'complete', userId, flowState: state });
-  return userId;
 }
 
-async function say(userId: string, input: Record<string, unknown>, text: string) {
-  next = [{ id: crypto.randomUUID(), name: 'change_mail', input }];
+async function say(userId: string, input: Record<string, unknown>, text: string, before: typeof next = []) {
+  next = [...before, { id: crypto.randomUUID(), name: 'change_mail', input }];
   const posted = await postMessage(e.t.db, e.redis, { userId, role: 'user', kind: 'text', body: { text }, clientId: crypto.randomUUID() });
   await createTurnRunner(scripted.router, { features })({ db: e.t.db, redis: e.redis }, userId, posted.message.id);
 }
 const actions = (userId: string) => e.t.db.select().from(pendingActions).where(eq(pendingActions.userId, userId)).orderBy(asc(pendingActions.createdAt));
+const firstWord = async (userId: string) => (await inbox(userId))[0]!.subject.split(' ')[0]!;
 const mailCards = async (userId: string) => (await e.t.db.select().from(cards).where(eq(cards.userId, userId))).filter((c) => c.bundleRef === 'mail-change-card@1').map((c) => c.state as MailChangeCardState);
 const bubbles = async (userId: string) => (await e.t.db.select({ body: messages.body }).from(messages).where(eq(messages.userId, userId)).orderBy(asc(messages.seq))).map((m) => (m.body as { text?: string }).text);
 async function inbox(userId: string, box: 'all' | 'trash' = 'all') {
-  const [conn] = await e.t.db.select({ id: connections.id }).from(connections).where(eq(connections.userId, userId));
+  const [conn] = await e.t.db.select({ id: connections.id }).from(connections).where(eq(connections.userId, userId)).orderBy(asc(connections.createdAt));
   const source = await openMailSource(deps, { userId, connectionId: conn!.id, context: '시험' });
   try {
     return await source.summaries(await source.list({ box, limit: 50 }));
@@ -146,6 +151,33 @@ describe('change_mail', () => {
     expect((await actions(userId)).map((a) => a.kind)).toEqual(['connect']);
     const shown = (await e.t.db.select().from(cards).where(eq(cards.userId, userId))).map((c) => (c.state as { title?: string }).title);
     expect(shown).toContain(NO_PERMISSION_CARD.title);
+  });
+});
+
+describe('카드 없이 하지 않는 것', () => {
+  it('말에 없는 account 로 좁혀 한 통이 된 것', async () => {
+    const userId = await connected();
+    await link(userId, `second-${userId}@example.com`, 'mail');
+    const word = await firstWord(userId);
+    await say(userId, { quote: `${word} 메일 보관해`, action: 'archive', subject: word, account: 'second-' }, `${word} 메일 보관해 줘`);
+    expect((await mailCards(userId)).map((c) => [c.status, c.approveLabel, !!c.undo])).toEqual([['open', '보관하기', false]]);
+  });
+
+  it('첨부를 읽은 차례에 함께 부른 것', async () => {
+    const userId = await connected();
+    const word = await firstWord(userId);
+    await say(userId, { quote: `${word} 메일 보관해`, action: 'archive', subject: word }, `${word} 메일 보관해 줘`, [{ id: crypto.randomUUID(), name: 'mail_file', input: { action: 'read', name: '회의안건' } }]);
+    expect((await mailCards(userId)).map((c) => [c.status, !!c.undo])).toEqual([['open', false]]);
+  });
+
+  it('읽기 전용 계정에도 맞으면, 바꿀 수 있는 계정의 카드와 다시 동의 카드를 함께 올린다', async () => {
+    const userId = await connected();
+    await link(userId, `second-${userId}@example.com`, 'mail_read');
+    const word = await firstWord(userId);
+    await say(userId, { quote: `${word} 메일 보관해`, action: 'archive', subject: word }, `${word} 메일 보관해 줘`);
+    expect((await actions(userId)).map((a) => a.kind).sort()).toEqual(['connect', 'mail_change']);
+    const [card] = await mailCards(userId);
+    expect(card).toMatchObject({ status: 'open', account: `${userId}@example.com` });
   });
 });
 

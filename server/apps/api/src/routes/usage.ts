@@ -13,10 +13,10 @@ export function registerUsageRoutes(app: FastifyInstance, ctx: AppContext): void
   app.get('/v1/usage', auth, async (req) => readUsage(ctx.db, req.auth!.userId, new Date(ctx.now())));
 
   app.post('/v1/usage/tickets/use', auth, async (req, reply) => {
-    const key = (req.body as { key?: unknown } | null)?.key;
+    const { key, have } = (req.body ?? {}) as { key?: unknown; have?: unknown };
     if (typeof key !== 'string' || !/^[\w-]{1,100}$/.test(key)) return sendError(reply, new ApiError(400, 'bad_request', '요청을 읽지 못했어요.'));
     const userId = req.auth!.userId;
-    const result = await useTicket(ctx.db, ctx.redis, userId, { key: `req:${key}`, now: new Date(ctx.now()) });
+    const result = await useTicket(ctx.db, ctx.redis, userId, { key: `req:${key}`, now: new Date(ctx.now()), ...(typeof have === 'number' ? { have } : {}) });
     return { ...(await readUsage(ctx.db, userId, new Date(ctx.now()))), result } satisfies TicketUseResponse;
   });
 
