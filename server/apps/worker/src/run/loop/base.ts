@@ -71,6 +71,8 @@ export class StorageError extends Error {
     super('결과 파일을 보관하지 못했다');
   }
 }
+/** 이 worker 의 컴퓨터 칸이 다 찼다. */
+export class SeatFullError extends Error {}
 export class ComputerOpenError extends Error {
   constructor(readonly cause: unknown) {
     super('컴퓨터를 열지 못했다');

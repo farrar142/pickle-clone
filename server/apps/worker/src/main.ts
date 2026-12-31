@@ -110,6 +110,7 @@ const workers = startWorkers({
   features,
   permission: config.permission,
   computerConcurrency: config.computerSlots,
+  slotlessConcurrency: config.slotlessTasks,
   router,
   speaker: createSpeaker({ db: handle.db, redis, router }),
   peerTasks,

@@ -163,7 +163,7 @@ sequenceDiagram
 | worker 가 SIGTERM | 즉시 내린다. 작업은 「허락 대기」로 남는다 |
 | 나중에 답이 옴(컨테이너 없음) | 새 컨테이너(같은 `taskId`, 같은 사용자 `/workspace` 볼륨)를 띄운다 |
 
-사용자당 컨테이너는 하나다. 컨테이너를 쥔 대기 job 은 락(`computer-lock`)과 컴퓨터 칸(`COMPUTER_MAX_CONCURRENT`, 기본 2. launcher 칸과 같은 값) 하나를 최대 10분 쥔다. 쥐는 상한과 비키는 순서는 §8 「칸」에 있다. 상한을 넘는 대기는 카드를 띄우는 즉시 컨테이너를 내린 채(`container_released_at` 즉시 채움) 시작한다.
+사용자당 컨테이너는 하나다. 컨테이너를 쥔 대기 job 은 락(`computer-lock`)과 컴퓨터 칸(`COMPUTER_MAX_CONCURRENT`, 기본 2. launcher 칸과 같은 값) 하나를 최대 10분 쥔다. 컨테이너가 없는 job 의 허락은 쥐지 않는다. 쥐는 상한과 비키는 순서는 §8 「칸」에 있다. 상한을 넘는 대기는 카드를 띄우는 즉시 컨테이너를 내린 채(`container_released_at` 즉시 채움) 시작한다.
 
 ## 4. 작업 상태 기계
 
@@ -731,12 +731,12 @@ stateDiagram-v2
 
 ### 재개(컨테이너 없음)
 
-재개 job 은 `computer` 큐에 `{taskId, userId, kind:'resume', requestId}` 로 들어간다. 락을 시도하기 **전에** 「이 요청이 아직 재개 대상인가」(요청 `answered` 이고 작업이 `awaiting_permission`)를 확인하고 아니면 신호 없이 끝낸다. 사용자 락·컴퓨터 칸은 첫 조각과 같은 규칙으로 얻는다. 락을 얻으면 다음을 한다:
+재개 job 은 `computer` 큐에 `{taskId, userId, kind:'resume', requestId}` 로 들어간다. 락을 시도하기 **전에** 「이 요청이 아직 재개 대상인가」(요청 `answered` 이고 작업이 `awaiting_permission`)를 확인하고 아니면 신호 없이 끝낸다. 사용자 락은 첫 조각과 같은 규칙으로, 컴퓨터 칸은 §8 「칸」의 규칙으로 얻는다. 락을 얻으면 다음을 한다:
 
 1. 같은 확인을 한 번 더 한다(아니면 끝낸다). 이어서 `container_released_at` 이 비어 있어도, 사용자 락을 얻었다는 것은 이 사용자의 컨테이너를 쥔 job 이 없다는 증거이므로 그 자리에서 조건부로 `container_released_at` 을 채우고 진행한다(쥔 job 이 죽은 경우의 복구). 쥔 job 이 살아 이어 가는 중이면 작업이 이미 `running` 이라 첫 확인에서 끝난다.
 2. 작업을 `awaiting_permission → provisioning`(`heartbeat_at=now()` 포함)으로 바꾼다. 카드는 「준비하는 중」으로. 답이 확정된 때부터 여기까지는 작업 카드가 「답을 받았어요」로 보인다.
 3. 이어갈 때 지역 상태를 `task_steps`·`tasks.resume` 에서 복원한다: `seq` 는 `max(task_steps.seq)` 에서 잇고(`unique(task_id, seq)` 와 MinIO 원문 키 충돌 방지), `ResultFiles`·`fileWritten` 등 플래그·`maxSteps` 계수는 `tasks.resume.state` 에 함께 저장했다가 되살린다. `ask_permission` 의 `task_steps` 줄도 같은 `seq` 증가 규칙으로 쓴다.
-4. `launcher.delete(taskId)`(남은 흔적 정리) → `create(taskId, userId)` → 준비 확인 → CDP 연결. 이 `taskId` 는 이전과 같아 사용자 `/workspace` 볼륨의 `tasks/{taskId}/` 파일이 그대로 남는다.
+4. 컴퓨터를 쓰던 작업이면 바로, 아니면 컴퓨터를 처음 쓸 때: `launcher.delete(taskId)`(남은 흔적 정리) → `create(taskId, userId)` → 준비 확인 → CDP 연결. 이 `taskId` 는 이전과 같아 사용자 `/workspace` 볼륨의 `tasks/{taskId}/` 파일이 그대로 남는다.
 5. 모델 입력 = `tasks.resume.messages` + `ask_permission` 의 도구 결과 + 사용자 말 하나(재개 안내):
 
    ```
@@ -760,6 +760,14 @@ stateDiagram-v2
 - 사용자당 허락 대기 작업은 최대 5개(`PERMISSION_MAX_WAITING`). 그 이상이면 새 `ask_permission` 은 오류(「먼저 대기 중인 허락에 답해 주세요」를 사용자에게 전하게)로 돌려준다.
 
 ### 칸
+
+칸은 job 이 컴퓨터를 쓸 때만 잡는다. 컴퓨터를 쓰는 것은 브라우저 도구와 작업 컴퓨터의 파일 도구(`browser_*`·`file_write`)다. 문서·그림·MCP·전화만 하는 작업은 칸도 컨테이너도 없이 끝난다.
+
+- 잡는 때: 첫 호출이 컴퓨터 도구이거나 컴퓨터를 쓰던 작업의 재개면 시작하면서, 아니면 컴퓨터 도구를 처음 부르기 직전에. 잡은 칸은 job 이 끝날 때 놓는다.
+- 시작하면서 못 잡으면 작업 상태를 옮기지 않고 「컴퓨터 자리가 나면 시작해요」를 적고 기다린다. 도중에 못 잡으면 아직 하지 않은 호출부터의 지금까지를 `tasks.handoff` 에 넘겨 적고 작업을 `queued` 로 되돌린다(재개 job 은 처음 시작하는 job 이 된다). job 과 사용자 락은 놓는다. 그만두기·바꾸는 말은 `queued` 작업의 길이다.
+- 이 worker 의 칸이 차서 기다리는 것은 끝이 없고, 칸이 나면 가장 오래 기다린 job 을 바로 깨운다. launcher 의 `busy` 는 첫 조각의 기다림 한도(15분)를 그대로 쓴다.
+- `computer` 큐는 칸 수에 `TASK_MAX_WITHOUT_COMPUTER`(기본 4)를 더한 만큼 job 을 함께 돌린다. 같은 사용자의 job 은 여전히 한 번에 하나다.
+- 지켜보기의 확인도 칸 하나를 잡는다. 없으면 잠시 뒤 다시 본다.
 
 재개 job·입력 카드 job 도 같은 컴퓨터 칸을 쓴다.
 
@@ -853,6 +861,9 @@ PERMISSION_MAX_HOLDING=1
 PERMISSION_MAX_ASKS_PER_TASK=5
 PERMISSION_ANSWER_RATE_PER_MINUTE=30
 PERMISSION_CLASSIFY_TIMEOUT_SECONDS=10
+
+# 컴퓨터 칸 없이 함께 도는 작업 몫(#1295)
+TASK_MAX_WITHOUT_COMPUTER=4
 
 # 개발·스테이징 전용 가짜 가게(운영에는 필요 없음)
 DEV_SHOP_ALLOW=

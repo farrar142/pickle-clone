@@ -2,7 +2,7 @@ import { eq } from 'drizzle-orm';
 import type { Redis } from 'ioredis';
 import { LauncherError } from '@pickle/computer';
 import { peerErrands, type Db } from '@pickle/db';
-import { logFailure, parsePermissionInput, ASK_PERMISSION, type ModelRouter } from '@pickle/agent';
+import { logFailure, isComputerToolName, type ModelRouter } from '@pickle/agent';
 import type { LoginStateStore, SecretVault } from '@pickle/vault';
 import type { ObjectStore } from '@pickle/storage';
 import { publishStatus, reportPeerTask, isConnected } from '@pickle/events';
@@ -15,12 +15,11 @@ import type { FileExtractor } from '@pickle/core/base/fileExtractor.js';
 import { isResumable, markReleased, type PermissionLimits } from '@pickle/core/task/permission.js';
 import { releasePc, type PcDeps } from '../pc/pc.js';
 import { discardOneTime } from '../purchase/vaultFill.js';
-import { inputFormOf } from '@pickle/core/purchase/vaultInput.js';
 import type { PushSender } from '@pickle/core/notify/push.js';
 import { followRun, usedComputer } from '@pickle/core/schedule/taskRun.js';
 import type { LiveDeps } from '../task/takeover.js';
 import type { TaskCardState } from '@pickle/events';
-import { ComputerOpenError, EngineMismatchError, EngineUnsupportedError, ReadDeferred, StoppedError } from './loop/base.js';
+import { ComputerOpenError, EngineMismatchError, EngineUnsupportedError, ReadDeferred, SeatFullError, StoppedError } from './loop/base.js';
 import { engineFor, GRAPH_ENGINE } from './graph/engine.js';
 import { graphRun } from './graph/run.js';
 import { openDesk, type Desk } from './loop/desk.js';
@@ -86,15 +85,20 @@ export interface TaskDeps {
 export interface BusyWait {
   waiting: boolean;
   giveUp: boolean;
+  /** 이 job 의 컴퓨터 칸을 잡는다. 다 찼으면 거짓. */
+  take: () => boolean;
 }
+
+/** 칸이 없어 작업이 줄에 남았다: `busy` 는 launcher, `full` 은 이 worker 의 칸. */
+export type NoSlot = 'busy' | 'full';
 
 /**
  * computer 큐 작업 하나(명세 §8·§9). queued 가 아니면(이미 돌았거나 닫힘) 아무것도 하지 않는다.
  * 어떤 길로 끝나도 컴퓨터는 내리고, 실패하면 카드·안내 말풍선·오류 코드를 남긴다.
  */
 export function runTask(deps: TaskDeps, taskId: string): Promise<void>;
-export function runTask(deps: TaskDeps, taskId: string, busy: BusyWait): Promise<'busy' | void>;
-export async function runTask(deps: TaskDeps, taskId: string, busy?: BusyWait): Promise<'busy' | void> {
+export function runTask(deps: TaskDeps, taskId: string, busy: BusyWait): Promise<NoSlot | void>;
+export async function runTask(deps: TaskDeps, taskId: string, busy?: BusyWait): Promise<NoSlot | void> {
   return executeAndReport(deps, taskId, null, busy);
 }
 
@@ -103,14 +107,14 @@ export async function runTask(deps: TaskDeps, taskId: string, busy?: BusyWait): 
  * 재개 대상이 아니면(이미 이어 갔거나 끝남) 아무것도 하지 않는다.
  */
 export function resumeTask(deps: TaskDeps, taskId: string, requestId: string): Promise<void>;
-export function resumeTask(deps: TaskDeps, taskId: string, requestId: string, busy: BusyWait): Promise<'busy' | void>;
-export async function resumeTask(deps: TaskDeps, taskId: string, requestId: string, busy?: BusyWait): Promise<'busy' | void> {
+export function resumeTask(deps: TaskDeps, taskId: string, requestId: string, busy: BusyWait): Promise<NoSlot | void>;
+export async function resumeTask(deps: TaskDeps, taskId: string, requestId: string, busy?: BusyWait): Promise<NoSlot | void> {
   if (!(await isResumable(deps.db, taskId, requestId))) return;
   return executeAndReport(deps, taskId, requestId, busy);
 }
 
 /** 부탁 작업이 끝났으면 요청자에게 마쳤는지만 알린다(부탁 작업이 아니면 아무것도 하지 않는다). */
-async function executeAndReport(deps: TaskDeps, taskId: string, resumeRequestId: string | null, busy?: BusyWait): Promise<'busy' | void> {
+async function executeAndReport(deps: TaskDeps, taskId: string, resumeRequestId: string | null, busy?: BusyWait): Promise<NoSlot | void> {
   const out = await execute(deps, taskId, resumeRequestId, busy);
   if (deps.pc) await releasePc(deps.db, deps.pc, taskId).catch((e) => logFailure('pc_not_released', { taskId }, e));
   if (deps.features) await followRun(deps.features.deps, taskId).catch((e) => logFailure('schedule_run_not_followed', { taskId }, e));
@@ -118,15 +122,7 @@ async function executeAndReport(deps: TaskDeps, taskId: string, resumeRequestId:
   return out;
 }
 
-/** 첫 호출이 허락 요청 하나면 컨테이너를 열지 않고 묻는다(명세 §6). */
-function asksFirst(d: Desk): boolean {
-  const { handoff, resumeRequestId, vault } = d;
-  if (resumeRequestId || handoff!.truncated || handoff!.calls.length !== 1) return false;
-  const call = handoff!.calls[0]!;
-  return (call.name === ASK_PERMISSION && parsePermissionInput(call.input).ok) || (vault !== undefined && ['access', 'card'].includes(inputFormOf(call.name) ?? ''));
-}
-
-async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string | null, busy?: BusyWait): Promise<'busy' | void> {
+async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string | null, busy?: BusyWait): Promise<NoSlot | void> {
   const { db, redis } = deps;
   const s = freshState();
   const d = await openDesk(deps, taskId, resumeRequestId, s, busy);
@@ -152,6 +148,14 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
     broken = { e };
   }
   restoreEarly(d, s);
+  // 컴퓨터는 처음 쓸 때 연다. 첫 호출이 컴퓨터 도구이거나 컴퓨터를 쓰던 것을 이어 갈 때만 미리 연다.
+  const opensFirst =
+    !pcMode &&
+    engine === GRAPH_ENGINE &&
+    !broken &&
+    (resumeRequestId ? await usedComputer(db, taskId) : d.runId === null && !!d.handoff?.calls[0] && isComputerToolName(d.handoff.calls[0].name));
+  // 칸이 없으면 상태와 카드를 건드리지 않고 기다린다.
+  if (opensFirst && busy && !busy.take()) return 'full';
   try {
     if (!(await transitionTask(db, taskId, 'provisioning', { engine }))) return;
     if (!busy?.waiting) await d.patch([{ op: 'replace', path: '/status', value: 'provisioning' }]);
@@ -173,13 +177,10 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
       }
     }
 
-    const askingFirst = asksFirst(d);
     // 재개는 같은 taskId 의 남은 흔적을 먼저 지운다.
     if (resumeRequestId && !pcMode) await deps.computer.cleanup?.({ taskId });
-    // 예약한 작업은 컴퓨터를 처음 쓸 때 연다. 쓰던 것을 이어 갈 때만 미리 연다.
-    d.lazy = d.runId !== null && !(resumeRequestId && (await usedComputer(db, taskId)));
     if (pcMode && !d.pcAllowed) throw new Error('PC 작업을 할 수 없는 배포다');
-    if (!askingFirst && !d.lazy && !pcMode) d.session = await d.openSession();
+    if (opensFirst) d.session = await d.openSession();
     // 경과 시간에서 허락을 기다린 시간은 뺀다.
     s.startedAt = request && task.startedAt ? new Date(task.startedAt.getTime() + (now().getTime() - request.createdAt.getTime())) : now();
     if (!(await transitionTask(db, taskId, 'running', { startedAt: s.startedAt }))) return;
@@ -196,6 +197,7 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
     // 부탁 작업에는 여섯째 조각의 도구를 주지 않는다(상대가 주인의 메일·일정에 닿지 않게).
     d.feature = await loadTaskTools(peer ? undefined : deps.features, { userId, taskId, outside: d.outside });
     await graph!.run();
+    if (d.parked) return d.parked;
   } catch (e) {
     // 그만두라는 말이 온 작업은 그 뒤 오류가 나도 실패가 아니다.
     if (e instanceof StoppedError || (await takeCancel(db, taskId))) {
@@ -204,10 +206,11 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
       return;
     }
     // 칸이 찬 것은 실패가 아니라 기다릴 일이다.
-    if (busy && !busy.giveUp && !d.running && e instanceof ComputerOpenError && e.cause instanceof LauncherError && e.cause.code === 'busy') {
+    const why = e instanceof ComputerOpenError ? (e.cause instanceof SeatFullError ? 'full' : e.cause instanceof LauncherError && e.cause.code === 'busy' && !busy?.giveUp ? 'busy' : null) : null;
+    if (busy && why && !d.running) {
       if (!(await transitionTask(db, taskId, resumeRequestId ? 'awaiting_permission' : 'queued'))) return;
       if (!busy.waiting) await d.patch([{ op: 'replace', path: '/status', value: (d.card.state as TaskCardState).status }]);
-      return 'busy';
+      return why;
     }
     await fail(d, s, e);
   } finally {

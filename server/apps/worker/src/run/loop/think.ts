@@ -67,8 +67,6 @@ export async function think(d: Desk, s: State): Promise<Step> {
     s.refusedIdle = false;
     s.changed = true;
   }
-  // 묻지 못하고 이어 가는데 아직 컴퓨터가 없으면 이제 연다.
-  if (!d.computerGone && !d.lazy && !d.pcMode) d.session ??= await d.openSession();
   if (d.runId && d.now().getTime() - s.startedAt.getTime() > RUN_LIMIT_MS) throw new TimeLimitError('예약한 작업의 시간 한도를 넘었다');
   const lang = languageOf(said);
   // 서버의 안내는 이번 호출에만 싣는다: 바깥 글이 담긴 도구 결과와 섞지 않고 이력에도 남기지 않는다.
