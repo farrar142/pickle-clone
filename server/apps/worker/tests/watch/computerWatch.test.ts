@@ -5,7 +5,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import { LauncherError, type LoginScreen, type PageProbe } from '@pickle/computer';
 import { FakeVaultComputer } from '@pickle/computer/testing';
 import { automations, automationUsage, events, loginBlocks, messages, tasks, users, vaultItems, vaultKeys } from '@pickle/db';
-import { createAutomation, pullAutomation, updateAutomation } from '@pickle/events';
+import { chargeUsage, createAutomation, pullAutomation, updateAutomation, usageSettings } from '@pickle/events';
 import { loadConnectSettings, type WebTrigger } from '@pickle/protocol';
 import { itemBindBytes } from '@pickle/vault';
 import { deviceKeys, fakeRecord, FakeSecretVault, signed } from '@pickle/vault/testing';
@@ -355,6 +355,18 @@ describe('작업 컴퓨터로 지켜보기', () => {
     expect(removed).toEqual([]);
     await sweepOrphanComputers({ db: e.t.db, launcher: launcher as never, now: () => new Date(now + 2 * HOUR) });
     expect(removed).toEqual([a.id]);
+  });
+
+  it('사용량이 소진이면 로그인 작업을 만들지 않고 언제 다시 되는지 알린다', async () => {
+    const { userId } = await user();
+    const a = await make(userId);
+    computer.site.after = 'refuse';
+    await watch(userId, a.id);
+    await chargeUsage(e.t.db, e.redis, userId, usageSettings().dailyUnits, new Date(now));
+    await runJob(features, { kind: 'login', userId, automationId: a.id });
+    await runJob(features, { kind: 'login', userId, automationId: a.id });
+    expect(await e.t.db.select().from(tasks).where(eq(tasks.userId, userId))).toEqual([]);
+    expect((await said(userId)).filter((m) => m.text.startsWith('오늘 한도를 다 썼어요.'))).toHaveLength(1);
   });
 
   it('로그인 작업이 그 사이트의 로그인 상태를 남기면 다시 확인한다', async () => {
