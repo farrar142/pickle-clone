@@ -1,4 +1,4 @@
 [
-  { "id": "notion", "name": "Notion", "url": "http://dev-mcp:8095/mcp", "auth": "oauth" },
-  { "id": "devtoken", "name": "Token 시험", "url": "http://dev-mcp:8095/mcp", "auth": "token" }
+  { "id": "notion", "name": "Notion (시험용)", "url": "http://dev-mcp:8095/mcp", "auth": "oauth" },
+  { "id": "devtoken", "name": "토큰 시험 · dev-mcp-token", "url": "http://dev-mcp:8095/mcp", "auth": "token" }
 ]
