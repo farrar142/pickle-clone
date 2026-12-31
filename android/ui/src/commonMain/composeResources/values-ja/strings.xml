@@ -122,6 +122,9 @@
     <string name="vault_refused">入力しませんでした</string>
     <string name="vault_payments_empty">連携した支払い方法はありません</string>
     <string name="vault_card_add">カードを追加</string>
+    <string name="vault_wallet_connect">接続</string>
+    <string name="vault_wallet_connected">接続済み</string>
+    <string name="vault_wallet_connect_failed">接続できませんでした</string>
     <string name="vault_card_delete">カードを削除</string>
     <string name="vault_card_delete_confirm">末尾 %1$s のカードを削除しますか？</string>
     <string name="vault_secrets_empty">追加の秘密情報はありません</string>

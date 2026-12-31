@@ -122,6 +122,9 @@
     <string name="vault_refused">넣지 않았어요</string>
     <string name="vault_payments_empty">연결된 결제 수단이 없어요</string>
     <string name="vault_card_add">카드 추가</string>
+    <string name="vault_wallet_connect">연결</string>
+    <string name="vault_wallet_connected">연결됨</string>
+    <string name="vault_wallet_connect_failed">연결하지 못했어요</string>
     <string name="vault_card_delete">카드 삭제</string>
     <string name="vault_card_delete_confirm">끝 %1$s 카드를 삭제할까요?</string>
     <string name="vault_secrets_empty">추가 비밀 정보가 없어요</string>
