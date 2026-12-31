@@ -195,7 +195,7 @@ flowchart LR
 
 | 준비물 | |
 |---|---|
-| 서버 | Docker Desktop(mac·Windows) 또는 Docker Engine(Linux), Compose 2.24 이상, Git, `openssl`, 디스크 약 15GB, Docker 메모리 8GB(4GB 면 `.env` 에 `CALLS_ENABLED=0`) |
+| 서버 | Docker Desktop(mac·Windows) 또는 Docker Engine(Linux), Compose 2.24 이상, Git, `openssl`, 디스크 여유 약 25GB(Docker Desktop 은 Settings → Resources 의 가상 디스크), Docker 메모리 8GB(4GB 면 `.env` 에 `CALLS_ENABLED=0`) |
 | 앱 | JDK 17 이상, Android SDK(플랫폼 36), Android 에뮬레이터 또는 USB 디버깅을 켠 폰 |
 
 1. 서버를 띄운다. 처음에는 오래 걸리고, 끝나면 **초대 코드**를 보여 준다.
@@ -256,7 +256,7 @@ $adb = "$env:ANDROID_HOME\platform-tools\adb.exe"
 | 모델 | [키와 계정](docs/keys.md#모델)의 API 키·구독 토큰·로컬 모델 가운데 하나 |
 | 메일 발송 계정(SMTP) | 가입 확인 메일을 보낸다. Gmail·네이버의 앱 비밀번호나 Resend·SendGrid·SES([만드는 법](docs/keys.md#메일-보내기smtp)) |
 | 서버 | 공인 IP 가 있는 리눅스 한 대. [Docker Engine 과 Compose 플러그인](https://docs.docker.com/engine/install/), Git, `openssl`. `sudo usermod -aG docker $USER` 뒤 다시 로그인해 `sudo` 없이 `docker` 가 돌게 한다 |
-| 디스크·메모리 | 디스크는 이미지와 빌드 캐시로 약 15GB. 메모리는 4GB 이상(통화까지 쓰면 8GB). 작업 컴퓨터는 일 하나에 메모리 최대 1.5GB 를 더 쓴다. `.env` 에 `COMPUTER_ENABLED=0` 을 적으면 끈다(브라우저 작업·결과 문서·내 PC 에 일 시키기를 못 한다) |
+| 디스크·메모리 | 디스크는 이미지와 빌드 캐시 약 15GB 에, 첨부를 받으려면 남아 있어야 하는 10GB(`ATTACHMENT_DISK_FLOOR_BYTES`)를 더해 약 25GB. 메모리는 4GB 이상(통화까지 쓰면 8GB). 작업 컴퓨터는 일 하나에 메모리 최대 1.5GB 를 더 쓴다. `.env` 에 `COMPUTER_ENABLED=0` 을 적으면 끈다(브라우저 작업·결과 문서·내 PC 에 일 시키기를 못 한다) |
 | 앱 빌드 | JDK 17 이상, Android SDK |
 
 집 컴퓨터는 공유기에서 포트 열기가 되는 경우에만 서버로 쓸 수 있다. 통신사가 공인 IP 를 주지 않으면 안 되고, 집 IP 가 바뀌면 DNS 레코드를 다시 고치기 전까지 끊긴다.
