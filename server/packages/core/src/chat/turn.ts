@@ -85,9 +85,9 @@ import {
   type HistoryItem,
   type ModelRouter,
 } from '@pickle/agent';
-import { isText, languageOf, localize, PERMISSION_CARD_REF, TAKEOVER_CARD_REF, TASK_CARD_REF, VAULT_CARD_REF, isPeerCardRef, PHONE_NIGHT_CARD_TEXT, PHONE_CARD_CLOSED_TEXT, PHONE_NUMBER_CHANGED_CARD_TEXT, PHONE_NUMBERS_CARD_REF, SCREEN_CARD_REF, MCP_ADD_CARD_REF, quotableText, saidText, type McpAddCardState, type ScreenCardState } from '@pickle/protocol';
+import { isText, languageOf, localize, PERMISSION_CARD_REF, TAKEOVER_CARD_REF, TASK_CARD_REF, VAULT_CARD_REF, isPeerCardRef, PHONE_NIGHT_CARD_TEXT, PHONE_CARD_CLOSED_TEXT, PHONE_NUMBER_CHANGED_CARD_TEXT, PHONE_NUMBERS_CARD_REF, SCREEN_CARD_REF, MCP_ADD_CARD_REF, quotableText, saidText, type McpAddCardState, type ScreenCardState, UNANSWERED_MARK, usageExhaustedText } from '@pickle/protocol';
 import type { VaultCardState } from '@pickle/vault';
-import { clearPending, createTaskCard, hasOpenPhoneCard, identityKey, markPending, closeTask, postMessage, publishStatus, quoteText, STATUS_TTL_SECONDS, waitNonePending, type PeerDeps, type PermissionCardState, type TaskCardState } from '@pickle/events';
+import { clearPending, createTaskCard, hasOpenPhoneCard, identityKey, markPending, closeTask, postMessage, publishStatus, quoteText, readUsage, STATUS_TTL_SECONDS, usageStanding, waitNonePending, type PeerDeps, type PermissionCardState, type TaskCardState } from '@pickle/events';
 import type { ChatDeps } from './chat.js';
 import { attachmentSession, seesOf, withAttachments, withoutAttachmentFiles, type AttachmentDeps } from './attachmentContent.js';
 import { readNow } from '../base/marks.js';
@@ -204,6 +204,8 @@ export function createTurnRunner(router: ModelRouter, opts: TurnOptions = {}) {
     }
   };
   return async (deps: ChatDeps, userId: string, messageId: string): Promise<void> => {
+    // 소진이면 말을 묶는 판정도 하지 않는다.
+    if ((await usageStanding(deps.db, userId, opts.now?.() ?? new Date())) !== 'ok') return one(deps, userId, messageId);
     const turns = await dueTurns(deps.db, pickRouter(router, userId).router, userId, messageId, opts.deadlineMs);
     if (!turns) return one(deps, userId, messageId);
     try {
@@ -289,6 +291,8 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
       const latest = await latestSaid(db, userId);
       if (latest && latest.id !== messageId && !(await cameDuringTurn(db, m))) return;
     }
+    const now = opts.now?.() ?? new Date();
+    if (!/^(choice|perm|call):/.test(m.clientId ?? '') && (await usageStanding(db, userId, now)) !== 'ok') return refuseExhausted(deps, m, now);
 
     const picked = pickRouter(shared, userId);
     const { provider } = picked;
@@ -692,6 +696,15 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
 
 type MessageRow = typeof messages.$inferSelect;
 
+/** 모델 없이 고정 말풍선으로 답하고, 밀린 말을 「답하지 않은 말」로 남긴다(명세 21 §3). */
+async function refuseExhausted(deps: ChatDeps, m: MessageRow, now: Date): Promise<void> {
+  const { db, redis } = deps;
+  const ids = (await answeringView(db, m)).pending.map((r) => r.id);
+  await db.update(messages).set({ body: sql`${messages.body} || '{"unanswered":true}'::jsonb` }).where(inArray(messages.id, ids));
+  const { resetAt, tickets } = await readUsage(db, m.userId, now);
+  await postMessage(db, redis, { userId: m.userId, role: 'pickle', kind: 'text', body: { text: usageExhaustedText(new Date(resetAt), now), usageLimit: { resetAt, tickets } }, clientId: `turn:${m.id}` });
+}
+
 async function hasScreenCard(db: Db, rows: MessageRow[]): Promise<boolean> {
   const ids = rows.filter((r) => r.kind === 'card').map((r) => (r.body as { cardId?: unknown }).cardId).filter((id): id is string => typeof id === 'string');
   if (ids.length === 0) return false;
@@ -814,7 +827,7 @@ export async function historyOf(deps: Pick<ChatDeps, 'db'>, surviving: Array<typ
     if (r.kind === 'text' && typeof body.text === 'string') {
       // 때가 되어 보낸 알림은 글만 남으면 부탁의 되풀이로 읽혀, 보냈다는 사실과 시각을 싣는다.
       if (r.role === 'pickle' && r.clientId?.startsWith('schedule-run:')) out.push({ role: 'pickle', text: `[기록] ${kstStamp(r.createdAt)}에 예약 알림을 채팅에 보냈다: 「${modelTextOf(body)}」` });
-      else if (!body[SYSTEM_BODY_FLAG]) out.push({ role: r.role as 'user' | 'pickle', text: r.role === 'user' ? `${quoted.get(r.id) ?? ''}${saidWithAttachments(body)}` : (cardNoticeRecord(body.text) ?? withState(modelTextOf(body), body, gone)) });
+      else if (!body[SYSTEM_BODY_FLAG]) out.push({ role: r.role as 'user' | 'pickle', text: r.role === 'user' ? `${body.unanswered ? `${UNANSWERED_MARK} ` : ''}${quoted.get(r.id) ?? ''}${saidWithAttachments(body)}` : (cardNoticeRecord(body.text) ?? withState(modelTextOf(body), body, gone)) });
       else if (r.clientId?.startsWith('turn:')) out.push({ role: 'pickle', text: '[기록] 이 말에는 오류로 답하지 못했다.' });
       else if (r.clientId?.startsWith('task-failed:')) out.push({ role: 'pickle', text: `[기록] 작업이 끝나지 못했다: ${body.text}` });
     } else if (r.kind === 'choice' && typeof body.text === 'string' && Array.isArray(body.options)) {
@@ -1008,7 +1021,7 @@ async function saidSinceOtherWork(db: Db, o: HandOffInput): Promise<string[] | n
     .where(and(notRewound, eq(messages.userId, o.userId), eq(messages.role, 'user'), eq(messages.kind, 'text'), gt(messages.seq, card.seq), lte(messages.seq, o.messageSeq), or(isNull(messages.clientId), and(notLike(messages.clientId, 'choice:%'), notLike(messages.clientId, 'perm:%')))))
     .orderBy(messages.seq);
   // 다른 일에 전한 말(허락의 답·그만두거나 바꾸라는 말)은 새 일의 말이 아니다.
-  return rows.map((r) => r.body as { answered?: unknown }).filter((b) => !b.answered).map(saidText).filter(Boolean);
+  return rows.map((r) => r.body as { answered?: unknown; unanswered?: unknown }).filter((b) => !b.answered && !b.unanswered).map(saidText).filter(Boolean);
 }
 
 /** 작업 행·카드를 만들고 `computer` 큐에 넣는다. 큐에 못 넣으면 그 자리에서 실패로 닫는다. */

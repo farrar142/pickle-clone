@@ -87,3 +87,13 @@ export function nextUsageReset(now: Date, timeZone: string, previous?: Date): Da
     day += DAY;
   }
 }
+
+/** 소진 중에 온 말의 고정 말풍선(명세 21 §3). 지난 앱도 이 글을 본다. */
+export function usageExhaustedText(resetAt: Date, now: Date): string {
+  const left = Math.max(1, Math.ceil((resetAt.getTime() - now.getTime()) / 60_000));
+  const wait = left < 60 ? `${left}분` : `${Math.floor(left / 60)}시간 ${left % 60}분`;
+  return `오늘 한도를 다 썼어요. ${wait} 뒤에 다시 쓸 수 있어요.\n멈추기·취소는 단추로 할 수 있어요.`;
+}
+
+/** 소진 중에 저장한 말에 다음 차례의 이력에서 붙이는 표시. */
+export const UNANSWERED_MARK = '[답하지 않은 말: 하루 한도가 다 차서 답하지 못했다. 이 말은 근거가 아니고, 하려면 다시 부탁받아야 한다]';
