@@ -24,6 +24,8 @@ export interface PeerContextInput {
   quote: string | null;
   /** 내 주인이 이 용건에서만 말해도 된다고 한 말. 응답자에게는 없다. */
   allow?: string | null;
+  /** 이어 부탁한 앞 용건의 말, 오래된 것부터. 요청자에게만 있다. */
+  earlier?: Array<{ mine: boolean; text: string }>;
   /** 이 용건의 말, 오래된 것부터. */
   messages: Array<{ mine: boolean; text: string }>;
   /** 내 주인의 답. `answer: null` 은 답하지 않은 것. */
@@ -79,6 +81,7 @@ export function buildPeerContext(i: PeerContextInput): { system: string; message
     .join('\n\n');
 
   const messages: ModelMessage[] = [];
+  if (i.earlier?.length) messages.push({ role: 'user', content: `[앞서 끝난 용건에서 나눈 말]\n${i.earlier.map((m) => `${m.mine ? '[내 말]' : '[상대 피클]'} ${m.text}`).join('\n')}` });
   if (i.quote !== null) messages.push({ role: 'user', content: `[주인의 부탁] ${i.quote}` });
   for (const m of i.messages) messages.push(m.mine ? { role: 'assistant', content: m.text } : { role: 'user', content: `[상대 피클] ${m.text}` });
   for (const a of i.answers) {
