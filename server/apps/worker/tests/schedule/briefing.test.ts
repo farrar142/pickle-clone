@@ -302,6 +302,8 @@ describe('준비와 보내기', () => {
     await e.t.db.insert(permissionRequests).values({ userId, taskId: task!.id, kind: 'permission', title: '장보기 결제', status: 'open', callId: 'c', emoji: 'x', rows: [], options: [], holdUntil: clock } as never);
     await e.t.db.insert(pendingActions).values({ userId, kind: 'calendar_add', payload: { event: { title: '워크숍', start: '2026-12-30', end: '2026-12-30', place: null } } });
     const { run } = await queuedRun(userId);
+    // 연결한 사람의 브리핑에는 예약한 작업이 없다.
+    await createSchedule(e.t.db, e.redis, { userId, kind: 'task', madeBy: 'user', title: '장보기', instruction: '장보기', rule: { every: 'daily', time: '23:59' } }, clock);
     pushes.length = 0;
     scripted.seen.length = 0;
     await prepare(run.id, userId);

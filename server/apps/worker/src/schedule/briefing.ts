@@ -296,8 +296,10 @@ export async function deliverBriefing(deps: FeatureDeps, runId: string): Promise
   const phone = include.calendar !== false && !events?.locked && (await hasCalendarDevice(deps.db, userId)) ? await phoneToday(deps, userId, at, timeZone) : null;
   const locked = !!(mails?.locked || events?.locked);
   const decisions = include.decisions === false ? [] : await decisionLines(deps, userId);
-  const scheduled = include.calendar === false ? null : await scheduledToday(deps, userId, at, timeZone);
-  const hint = (include.mail !== false || include.calendar !== false) && (await unconnected(deps, userId)) ? CONNECT_NOTE : null;
+  // 예약한 작업 칸과 연결 안내는 연결이 없는 사람의 것이다.
+  const alone = (include.mail !== false || include.calendar !== false) && (await unconnected(deps, userId));
+  const scheduled = alone && include.calendar !== false ? await scheduledToday(deps, userId, at, timeZone) : null;
+  const hint = alone ? CONNECT_NOTE : null;
 
   const out = await deps.db.transaction(async (tx) => {
     await lockScheduleOwner(tx, userId);
