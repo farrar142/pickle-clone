@@ -35,7 +35,7 @@ describe('하루 사용량', () => {
     await charge(userId, 500);
     expect(await usageStanding(t.db, userId, NOON, settings)).toBe('over');
     expect((await sent(userId)).map((p) => [p.percent, p.exhausted])).toEqual([[100, true], [100, true]]);
-    expect(await readUsage(t.db, userId, NOON, settings)).toEqual({ enabled: true, percent: 100, resetAt: '2026-12-30T19:00:00.000Z', exhausted: true, tickets: 0, auto: false });
+    expect(await readUsage(t.db, userId, NOON, settings)).toEqual({ enabled: true, percent: 100, resetAt: '2026-12-30T19:00:00.000Z', exhausted: true, tickets: 0, auto: false, friends: 0 });
   });
 
   it('동시에 더해도 빠지지 않는다', async () => {

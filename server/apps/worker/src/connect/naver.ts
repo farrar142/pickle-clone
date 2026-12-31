@@ -60,6 +60,8 @@ export function naverSource(mail: NaverMail): MailSource {
 
   return {
     async list(q) {
+      // 휴지통은 읽지 않는다.
+      if (q.box === 'trash') return [];
       const boxes = q.box === 'all' ? (['inbox', 'sent'] as const) : [q.box];
       const found: MailMessage[] = [];
       if (q.thread) {

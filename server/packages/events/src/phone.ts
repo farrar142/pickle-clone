@@ -1,6 +1,7 @@
 // 연습 전화 가운데 api 와 worker 가 함께 쓰는 것: 하루 횟수와 허락 카드 닫기(명세 07 §5·§8).
 import { and, asc, count, eq, gt, gte, inArray, isNull, sql } from 'drizzle-orm';
 import { inboundRefused } from './inboundRefused.js';
+import { phoneCountedSince } from './usage.js';
 import { closePhoneCardBubbles } from './phoneCardBubble.js';
 import { cards, pendingActions, phoneCalls, phoneQuestions, userPhone, users, type DbExecutor } from '@pickle/db';
 import {
@@ -53,7 +54,7 @@ export async function phoneLimitReached(db: DbExecutor, userId: string, now: Dat
   const [row] = await db
     .select({ n: count() })
     .from(phoneCalls)
-    .where(and(eq(phoneCalls.userId, userId), eq(phoneCalls.practice, true), gte(phoneCalls.calledAt, phoneDayStart(now, user?.timezone ?? DEFAULT_TIME_ZONE))));
+    .where(and(eq(phoneCalls.userId, userId), eq(phoneCalls.practice, true), gte(phoneCalls.calledAt, await phoneCountedSince(db, userId, phoneDayStart(now, user?.timezone ?? DEFAULT_TIME_ZONE)))));
   return row!.n >= CALL_LIMITS.phonePerDay;
 }
 

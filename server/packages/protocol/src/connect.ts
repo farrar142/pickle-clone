@@ -17,11 +17,14 @@ export interface GoogleSettings {
   redirectUri: string;
 }
 
+/** 읽기만 하던 때의 scope. 이것으로 동의한 연결도 메일은 계속 읽는다. */
 export const GOOGLE_MAIL_SCOPE = 'https://www.googleapis.com/auth/gmail.readonly';
+/** 읽기·보내기·라벨·휴지통(명세 21 §7). 새 동의는 이것을 요청한다. */
+export const GOOGLE_MAIL_WRITE_SCOPE = 'https://www.googleapis.com/auth/gmail.modify';
 export const GOOGLE_CALENDAR_SCOPE = 'https://www.googleapis.com/auth/calendar.events.owned';
 /** 공유·구독 캘린더의 일정 읽기(명세 21 §7). 없이 동의한 연결은 기본 캘린더만 읽는다. */
 export const GOOGLE_SHARED_CALENDAR_SCOPES = ['https://www.googleapis.com/auth/calendar.calendarlist.readonly', 'https://www.googleapis.com/auth/calendar.events.readonly'] as const;
-export const GOOGLE_SCOPES = ['openid', 'email', GOOGLE_MAIL_SCOPE, GOOGLE_CALENDAR_SCOPE, ...GOOGLE_SHARED_CALENDAR_SCOPES] as const;
+export const GOOGLE_SCOPES = ['openid', 'email', GOOGLE_MAIL_WRITE_SCOPE, GOOGLE_CALENDAR_SCOPE, ...GOOGLE_SHARED_CALENDAR_SCOPES] as const;
 
 const NAVER_IMAP_DEFAULT_HOST = 'imap.naver.com';
 /** 네이버 연결 정보 기록의 `sites`. 앱이 `bind` 를 서명할 때도 이 값이다. */
@@ -89,7 +92,7 @@ export interface WireConnection {
   calendarOn: boolean;
   status: ConnectionStatus;
   /** 동의 때 허락받은 쪽. */
-  granted: { mail: boolean; calendar: boolean };
+  granted: { mail: boolean; calendar: boolean; mailWrite?: boolean };
   /** 첫 읽기 진행. 없으면 null. */
   sync: { status: string; done: number; total: number } | null;
   peerShare?: PeerShare;
@@ -108,9 +111,9 @@ export interface ConnectionsResponse {
   phoneActions?: ActionModes;
 }
 
-export type PendingActionKind = 'connect' | 'calendar_add' | 'calendar_change' | 'calendar_delete' | 'phone_call' | 'automation_offer' | 'mcp_add';
+export type PendingActionKind = 'connect' | 'calendar_add' | 'calendar_change' | 'calendar_delete' | 'mail_change' | 'phone_call' | 'automation_offer' | 'mcp_add';
 /** 연결(과 휴대폰 캘린더)의 동작별 「허용」「먼저 묻기」(명세 21 §7). 저장에 없는 열쇠는 처음 값이다. */
-export const ACTION_DEFAULTS = { eventAdd: 'allow', eventChange: 'allow', eventDelete: 'allow', inviteReply: 'ask' } as const satisfies Record<string, ActionMode>;
+export const ACTION_DEFAULTS = { eventAdd: 'allow', eventChange: 'allow', eventDelete: 'allow', inviteReply: 'ask', mailOrganize: 'allow', mailTrash: 'ask' } as const satisfies Record<string, ActionMode>;
 export type ActionMode = 'allow' | 'ask';
 export type ActionKey = keyof typeof ACTION_DEFAULTS;
 export type ActionModes = Record<ActionKey, ActionMode>;
@@ -171,6 +174,28 @@ export interface CalendarAddCardState {
   status: PendingActionState;
   statusText: string | null;
   /** 카드 없이 한 일의 「되돌리기」 카드다. 「넣지 않기」 단추를 두지 않는다. */
+  undo?: boolean;
+}
+
+/** `change_mail` 이 하는 일. */
+export const MAIL_ACTIONS = ['archive', 'unarchive', 'label_add', 'label_remove', 'label_create', 'read', 'unread', 'star', 'unstar', 'important', 'unimportant', 'trash', 'untrash'] as const;
+export type MailAction = (typeof MAIL_ACTIONS)[number];
+
+/** `mail-change-card@1` 의 상태. 앱이 이 값으로 직접 그린다. */
+export interface MailChangeCardState {
+  actionId: string;
+  version: number;
+  title: string;
+  /** 대상 메일. `key` 는 빼고 누를 때 싣는 값이다. */
+  items: Array<{ key: string; from: string; subject: string; when: string }>;
+  /** 줄을 빼고 누를 수 있다. */
+  removable: boolean;
+  label: string | null;
+  account: string | null;
+  approveLabel: string;
+  status: PendingActionState;
+  statusText: string | null;
+  /** 카드 없이 한 일의 「되돌리기」 카드다. 「하지 않기」 단추를 두지 않는다. */
   undo?: boolean;
 }
 
