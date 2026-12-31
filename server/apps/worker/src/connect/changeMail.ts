@@ -257,6 +257,7 @@ async function changeOne(deps: FeatureDeps, o: Request): Promise<Made> {
   if (action !== 'label_create' && Object.keys(terms).length === 0) return { ok: false, text: '어느 메일인지 모른다. 보낸이·제목·날짜 가운데 무엇인지 사용자에게 묻는다.' };
 
   let accounts = await mailConnections(deps, o.userId);
+  const linked = accounts.length;
   const wanted = oneLine(input.account, 100).toLowerCase();
   if (wanted) accounts = accounts.filter((c) => c.accountEmail.toLowerCase().includes(wanted));
   if (accounts.length === 0) return { ok: false, text: '그 계정의 메일이 연결돼 있지 않아요.', say: true };
@@ -285,13 +286,15 @@ async function changeOne(deps: FeatureDeps, o: Request): Promise<Made> {
 
   const quote = saidNow(o.latest, o.input);
   const count = found.reduce((n, f) => n + f.items.length, 0);
+  // 말에 없는 계정으로 좁혀 한 통이 된 것은 바로 하지 않는다.
+  const narrowed = !!wanted && linked > 1 && !quote?.toLowerCase().includes(wanted);
   const setting = actionModes(found[0]!.connection.actions)[action === 'trash' ? 'mailTrash' : 'mailOrganize'];
   const block =
     setting === 'ask' || found.some((f) => actionModes(f.connection.actions)[action === 'trash' ? 'mailTrash' : 'mailOrganize'] === 'ask')
       ? '먼저 묻는 설정'
       : action !== 'label_create' && (count !== 1 || more)
         ? more ? `${ITEMS_MAX}통이 넘는다. 새것 ${ITEMS_MAX}통만 올렸다` : `${count}통`
-        : !quote || !backed(deps, quote, o.latest!.text, terms, label, found[0]!.walls[0] ?? null, timeZone)
+        : !quote || narrowed || !backed(deps, quote, o.latest!.text, terms, label, found[0]!.walls[0] ?? null, timeZone)
           ? '단추로 확인'
           : null;
   const account = (c: Connection) => (accounts.length > 1 ? c.accountEmail : null);

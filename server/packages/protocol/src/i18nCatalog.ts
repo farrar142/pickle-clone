@@ -1420,4 +1420,5 @@ export const CATALOG: ReadonlyArray<readonly [ko: string, en: string, ja: string
   ['이 첨부는 글을 읽지 못해요. 「가져와 줘」라고 하면 파일로 드릴게요.', 'I can’t read text from this attachment. Ask me to bring it in and I’ll give you the file.', 'この添付ファイルの文字は読めません。「持ってきて」と言えばファイルでお渡しします。'],
   ['첨부를 읽지 못했어요', 'Couldn’t read the attachment', '添付ファイルを読めませんでした'],
   ['메일 첨부', 'Email attachment', 'メールの添付ファイル'],
+  ['메일을 바꾸지 못했어요. 어느 메일인지 다시 말해 주세요.', 'I couldn’t change the mail. Please tell me again which mail you mean.', 'メールを変更できませんでした。どのメールかもう一度教えてください。'],
 ];
