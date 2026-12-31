@@ -301,7 +301,8 @@ function chat(r: LlmRequest, c: RuleContext): Block[] {
     const results = events(r).flatMap((e) => (e.kind === 'call' ? [e] : []));
     const last = results.at(-1);
     // 용건을 열었으면 서버의 고정 문구(「…님 피클에게 물어볼게요.」)가 답이다.
-    return last?.result.includes('알림 말풍선') || (last?.name === 'talk_to_contact' && !last.failed) ? [] : [text(scheduleAnswer(last?.name, last?.result ?? '') ?? automationAnswer(last?.name, last?.result ?? '') ?? (last?.name === 'set_speech_style' && last.result.includes('"casual"') ? '알겠어.' : '알겠어요.'))];
+    // 자동화를 만든 차례는 서버의 「자동화를 켰어요」가 답이다.
+    return last?.result.includes('알림 말풍선') || (last?.name === 'create_automation' && last.result.startsWith('{')) || (last?.name === 'talk_to_contact' && !last.failed) ? [] : [text(scheduleAnswer(last?.name, last?.result ?? '') ?? automationAnswer(last?.name, last?.result ?? '') ?? (last?.name === 'set_speech_style' && last.result.includes('"casual"') ? '알겠어.' : '알겠어요.'))];
   }
   const s = unmark(said);
   const targets = tools.has('cancel_work') ? targetsIn(system) : [];

@@ -104,6 +104,11 @@ describe('가짜 모델 서버 — 말 알아듣기', () => {
     expect(task(asked, ...(none as never[]))).toMatchObject({ type: 'text', text: '연결한 PC 가 없어요. 「내 PC」에서 「PC 추가」를 먼저 해 주세요.' });
   });
 
+  it('「그림 시험」은 시험용 그림을 만든다', () => {
+    const [block] = reply({ system: '', tools: [...CHAT, ...tools('make_image')], messages: [{ role: 'user', content: '고양이 그림 만들어 줘' }] }, ctx);
+    expect(block).toMatchObject({ type: 'tool_use', name: 'make_image' });
+  });
+
   it('주문 앞에 물을지는 예외가 수준보다 앞선다', () => {
     expect(asksBeforeOrder('(ask_irreversible)')).toBe(true);
     expect(asksBeforeOrder('(ask_when_needed)')).toBe(false);

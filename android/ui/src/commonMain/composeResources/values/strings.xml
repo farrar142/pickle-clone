@@ -1116,7 +1116,9 @@
     <string name="phonebook_limited">허용한 연락처만 불러와요</string>
     <string name="phonebook_this_device">이 기기</string>
     <string name="phonebook_device">다른 기기</string>
-    <string name="phonebook_device_count">%1$d명</string>
+    <plurals name="phonebook_device_count">
+        <item quantity="other">%1$d명</item>
+    </plurals>
     <string name="phonebook_disconnect">끊기</string>
     <string name="phonebook_disconnect_title">주소록을 끊을까요?</string>
     <string name="phonebook_disconnect_message">이 기기에서 불러온 사람과 별명을 지우고, 걸기를 기다리는 확인 카드를 닫아요. 지난 통화 기록과, 피클이 답·기억·문서에 옮겨 적은 것은 남아요. 되돌릴 수 없어요.</string>
