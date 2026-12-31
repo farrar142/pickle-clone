@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { and, asc, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { cards, connectFlows, connections, messages, pendingActions, permissionRequests, scheduleRuns, schedules, tasks, users, vaultKeys, heldNotices } from '@pickle/db';
-import { answerOffer, briefingOfferText, pullSchedule, removeSchedule, updateSchedule, type OfferChoice } from '@pickle/events';
+import { answerOffer, briefingOfferText, chargeUsage, pullSchedule, removeSchedule, updateSchedule, usageSettings, type OfferChoice } from '@pickle/events';
 import { briefingLeadMs, instantOf, loadConnectSettings, wallTime, type BriefingCardState, type NoticePushData, type OfferCardState } from '@pickle/protocol';
 import { FakeSecretVault } from '@pickle/vault/testing';
 // @ts-expect-error 타입 없는 스크립트
@@ -98,6 +98,18 @@ async function queuedRun(userId: string) {
 const prepare = (runId: string, userId: string) => briefingFeature.scheduleJobs!.briefing!(deps, { kind: 'briefing', runId, userId });
 const runOf = async (id: string) => (await e.t.db.select().from(scheduleRuns).where(eq(scheduleRuns.id, id)))[0]!;
 const section = (c: BriefingCardState, title: RegExp) => c.sections.find((s) => title.test(s.title))?.lines;
+
+describe('사용량 소진', () => {
+  it('아침 브리핑은 소진이어도 보낸다', async () => {
+    const userId = await connected();
+    await accept(userId);
+    const { run } = await queuedRun(userId);
+    await chargeUsage(e.t.db, e.redis, userId, usageSettings().dailyUnits, clock);
+    await prepare(run.id, userId);
+    await briefingFeature.scheduleJobs!.briefing_deliver!(deps, { kind: 'briefing_deliver', runId: run.id, userId });
+    expect(await cardsOf(userId)).toHaveLength(1);
+  });
+});
 
 describe('스테이징 확인의 당긴 브리핑', () => {
   // 8시 브리핑의 준비는 30~60분 앞이다. 그 사이에 확인을 돌리면 예약이 스스로 시작해 8시에 보낼 실행이 남는다.
