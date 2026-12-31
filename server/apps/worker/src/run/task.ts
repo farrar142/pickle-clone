@@ -1,7 +1,7 @@
-import { eq } from 'drizzle-orm';
+import { and, eq, ne } from 'drizzle-orm';
 import type { Redis } from 'ioredis';
 import { LauncherError } from '@pickle/computer';
-import { peerErrands, type Db } from '@pickle/db';
+import { peerErrands, type Db, tasks } from '@pickle/db';
 import { logFailure, isComputerToolName, type ModelRouter } from '@pickle/agent';
 import type { LoginStateStore, SecretVault } from '@pickle/vault';
 import type { ObjectStore } from '@pickle/storage';
@@ -85,12 +85,12 @@ export interface TaskDeps {
 export interface BusyWait {
   waiting: boolean;
   giveUp: boolean;
-  /** 이 job 의 컴퓨터 칸을 잡는다. 다 찼으면 거짓. */
-  take: () => boolean;
+  /** 사용자의 컴퓨터와 칸을 잡는다. 못 잡으면 그 까닭(`mine`·`full`). 잡은 것은 job 이 끝날 때 놓는다. */
+  take: () => Promise<'mine' | 'full' | null>;
 }
 
 /** 칸이 없어 작업이 줄에 남았다: `busy` 는 launcher, `full` 은 이 worker 의 칸. */
-export type NoSlot = 'busy' | 'full';
+export type NoSlot = 'busy' | 'full' | 'mine';
 
 /**
  * computer 큐 작업 하나(명세 §8·§9). queued 가 아니면(이미 돌았거나 닫힘) 아무것도 하지 않는다.
@@ -114,6 +114,12 @@ export async function resumeTask(deps: TaskDeps, taskId: string, requestId: stri
 }
 
 /** 부탁 작업이 끝났으면 요청자에게 마쳤는지만 알린다(부탁 작업이 아니면 아무것도 하지 않는다). */
+/** 이 작업이 손을 뗀 뒤의 상태 줄: 사용자의 다른 작업이 함께 돌고 있으면 그 제목을 남긴다. */
+async function publishOtherStatus({ db, redis }: TaskDeps, userId: string, taskId: string): Promise<void> {
+  const [other] = await db.select({ title: tasks.title }).from(tasks).where(and(eq(tasks.userId, userId), eq(tasks.status, 'running'), ne(tasks.id, taskId))).limit(1);
+  await publishStatus(redis, userId, other?.title ?? null);
+}
+
 async function executeAndReport(deps: TaskDeps, taskId: string, resumeRequestId: string | null, busy?: BusyWait): Promise<NoSlot | void> {
   const out = await execute(deps, taskId, resumeRequestId, busy);
   if (deps.pc) await releasePc(deps.db, deps.pc, taskId).catch((e) => logFailure('pc_not_released', { taskId }, e));
@@ -128,7 +134,7 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
   const d = await openDesk(deps, taskId, resumeRequestId, s, busy);
   if (!d) return;
   const { task, userId, request, pcMode, peer, vault, now } = d;
-  // 사용자 락을 얻었다는 것은 이 컨테이너를 쥔 job 이 없다는 증거다(죽은 job 이 남긴 빈 칸을 채운다).
+  // 작업 잠금을 얻었다는 것은 이 작업의 컨테이너를 쥔 job 이 없다는 증거다(죽은 job 이 남긴 빈 칸을 채운다).
   if (request) await markReleased(db, request.id, now());
   let graph: ReturnType<typeof graphRun> | undefined;
   let broken: { e: unknown } | undefined;
@@ -155,7 +161,8 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
     !broken &&
     (resumeRequestId ? await usedComputer(db, taskId) : d.runId === null && !!d.handoff?.calls[0] && isComputerToolName(d.handoff.calls[0].name));
   // 칸이 없으면 상태와 카드를 건드리지 않고 기다린다.
-  if (opensFirst && busy && !busy.take()) return 'full';
+  const noSeat = opensFirst && busy ? await busy.take() : null;
+  if (noSeat) return noSeat;
   try {
     if (!(await transitionTask(db, taskId, 'provisioning', { engine }))) return;
     if (!busy?.waiting) await d.patch([{ op: 'replace', path: '/status', value: 'provisioning' }]);
@@ -206,7 +213,7 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
       return;
     }
     // 칸이 찬 것은 실패가 아니라 기다릴 일이다.
-    const why = e instanceof ComputerOpenError ? (e.cause instanceof SeatFullError ? 'full' : e.cause instanceof LauncherError && e.cause.code === 'busy' && !busy?.giveUp ? 'busy' : null) : null;
+    const why = e instanceof ComputerOpenError ? (e.cause instanceof SeatFullError ? e.cause.why : e.cause instanceof LauncherError && e.cause.code === 'busy' && !busy?.giveUp ? 'busy' : null) : null;
     if (busy && why && !d.running) {
       if (!(await transitionTask(db, taskId, resumeRequestId ? 'awaiting_permission' : 'queued'))) return;
       if (!busy.waiting) await d.patch([{ op: 'replace', path: '/status', value: (d.card.state as TaskCardState).status }]);
@@ -220,6 +227,6 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
     await d.keepLogin();
     // 끝났든 실패했든 컴퓨터는 바로 내린다.
     if (d.session) await d.session.close().catch((ce) => console.error('[worker] 컴퓨터 내리기 실패', { taskId }, ce));
-    await publishStatus(redis, userId, null).catch(() => {});
+    await publishOtherStatus(deps, userId, taskId).catch(() => {});
   }
 }

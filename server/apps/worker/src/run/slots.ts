@@ -54,7 +54,7 @@ export type SlotWaiting = ComputerJob & {
   /** launcher 칸이 차 처음 미룬 때. 기다림의 끝(15분)을 센다. */
   slotBusySince?: number;
   /** 이 worker 의 칸이 차 처음 미룬 때. 끝이 없고, 칸이 나면 이 순서로 깨운다. */
-  seatWaitSince?: number;
+  seatWaitSince?: number; mineWaiting?: boolean;
 };
 
 export const slotWaitingSince = (j: SlotWaiting): number | undefined => j.seatWaitSince ?? j.slotBusySince;

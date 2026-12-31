@@ -16,6 +16,7 @@ import { attachmentSession, openedAttachment, seesOf } from '@pickle/core/chat/a
 import { followRun, computerRunsOfDay, automationHeading, runHeading, runOrigin, COMPUTER_LIMIT_TEXT, COMPUTER_RUNS_PER_DAY } from '@pickle/core/schedule/taskRun.js';
 import type { ResumeState } from '@pickle/core/task/permission.js';
 import type { BusyWait, Handoff, TaskDeps } from '../task.js';
+import type { NoSlot } from '../task.js';
 import { ComputerOpenError, DEFAULT_LOGIN_STATE_SAVE_MS, DEFAULT_MAX_MODEL_CALLS, DEFAULT_MAX_STEPS, DEFAULT_STALL_MS, DEFAULT_START_STALL_MS, JUDGE_WAIT_MS, SeatFullError, StalledError, StartStalledError, withStall } from './base.js';
 import type { Pause } from './pause.js';
 import type { Step } from './route.js';
@@ -83,7 +84,7 @@ export async function openDesk(deps: TaskDeps, taskId: string, resumeRequestId: 
     /** 누르기·입력을 시작했는데 결과를 적지 못했다. */
     attempting: false,
     /** 칸이 없어 작업을 줄로 되돌렸다: `full` 은 이 worker, `busy` 는 launcher. */
-    parked: null as 'full' | 'busy' | null,
+    parked: null as NoSlot | null,
     system: '',
     /** 이 PC 가 내 탭을 다룰 수 있는가. 작업 중에 PC 를 고를 수 있어 프롬프트를 만들 때마다 다시 본다. */
     pcTabs: 'none' as PcTabsSupport,
@@ -143,7 +144,8 @@ export async function openDesk(deps: TaskDeps, taskId: string, resumeRequestId: 
     },
     openSession: async (): Promise<ComputerSession> => {
       try {
-        if (busy && !busy.take()) throw new SeatFullError();
+        const noSeat = busy ? await busy.take() : null;
+        if (noSeat) throw new SeatFullError(noSeat);
         // 부르는 쪽이 job 을 미룰 수 있으면 여기서 기다리지 않는다. 이미 연 적이 있는 job 이 새로 띄울 때는 기다린다.
         const opened = await withStall(stallMs, 'open', () => deps.computer.open({ taskId, userId, ...(busy && !d.restarted ? { busyWaitMs: 0 } : {}) }));
         // 컨테이너를 새로 띄워도 값 가리기·화면 사진 거절은 이어진다.
@@ -174,14 +176,14 @@ export async function openDesk(deps: TaskDeps, taskId: string, resumeRequestId: 
     /** 오늘 예약 작업의 컴퓨터 횟수를 다 썼는가. */
     computerUsedUp: async (): Promise<boolean> => runId !== null && (await computerRunsOfDay(db, { userId, runId, taskId })) >= COMPUTER_RUNS_PER_DAY,
     /** 컴퓨터 도구를 부르기 앞에 칸과 컴퓨터를 잡는다. 지금 못 잡으면 그 까닭을 낸다(작업은 줄에서 기다린다). */
-    claimComputer: async (): Promise<'full' | 'busy' | null> => {
+    claimComputer: async (): Promise<NoSlot | null> => {
       if (!busy || d.session || d.computerGone || (await d.computerUsedUp())) return null;
       try {
         d.session = await d.openSession();
         return null;
       } catch (e) {
         if (!(e instanceof ComputerOpenError)) throw e;
-        if (e.cause instanceof SeatFullError) return 'full';
+        if (e.cause instanceof SeatFullError) return e.cause.why;
         if (!busy.giveUp && e.cause instanceof LauncherError && e.cause.code === 'busy') return 'busy';
         throw e;
       }

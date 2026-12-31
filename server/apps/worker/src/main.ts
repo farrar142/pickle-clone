@@ -30,7 +30,8 @@ import { recoverSetups } from './setup.js';
 import { shutdown } from './shutdown.js';
 import { createTurnRunner } from '@pickle/core/chat/turn.js';
 import { discardOneTime } from './purchase/vaultFill.js';
-import { computerUserLock, startWorkers } from './workers.js';
+import { taskRunLock } from './run/userLocks.js';
+import { startWorkers } from './workers.js';
 import { withinAccess } from './purchase/vaultAccess.js';
 import { RevokeLocked, sweepDeletions, type DeletionDeps } from './account/deletion.js';
 import { deletionSettings, openLedger } from './account/settings.js';
@@ -154,11 +155,11 @@ requeueTasks();
 const requeueChat = () => void requeueTurns({ db: handle.db, redis, queue: queues.chatQueue }).catch((e) => console.error('[worker] 대화 차례 다시 넣기 실패', e));
 requeueChat();
 // 인증번호를 기다리던 worker 가 죽었으면 그 카드를 닫고 작업을 잇는다(죽은 worker 의 잠금이 풀린 뒤에 잡힌다).
-const codeLock = computerUserLock(redis);
-const closeCodes = () => void closeOrphanCodeWaits({ db: handle.db, redis, lock: codeLock, queue: queues.computerQueue }).catch((e) => console.error('[worker] 인증번호 대기 정리 실패', e));
+const taskLock = taskRunLock(redis);
+const closeCodes = () => void closeOrphanCodeWaits({ db: handle.db, redis, lock: taskLock, queue: queues.computerQueue }).catch((e) => console.error('[worker] 인증번호 대기 정리 실패', e));
 closeCodes();
 // 직접 조작을 기다리던 worker 가 죽었으면 컨테이너를 지우고 작업을 닫는다. live 설정을 끈 뒤에도 남은 것은 거둔다.
-const closeTakeovers = () => void (launcher && closeOrphanTakeovers({ db: handle.db, redis, lock: codeLock, launcher }).catch((e) => console.error('[worker] 직접 조작 정리 실패', e)));
+const closeTakeovers = () => void (launcher && closeOrphanTakeovers({ db: handle.db, redis, lock: taskLock, launcher }).catch((e) => console.error('[worker] 직접 조작 정리 실패', e)));
 closeTakeovers();
 // 작업이 끝났는데 남은 맡긴 값(작업 밖에서 닫힌 것·지우기 실패)은 같은 간격으로 거둔다.
 const requeuer = setInterval(() => {

@@ -228,7 +228,7 @@ stateDiagram-v2
 | live 재시작 | 연결만 끊긴다. `prepare` 가 네트워크 연결을 다시 시키고 새 `url` 로 붙는다 |
 | api 재시작 | 영상은 끊기지 않는다 |
 | worker SIGTERM | 행 확정(`lost`) → `live:kill` → 컨테이너 삭제 → 작업 `failed(takeover_lost)`, 고정 글 「직접 하기를 기다리던 화면이 닫혔어요. 다시 부탁해 주세요」. `taskState.ts` 의 `NEXT` 에 `awaiting_permission→failed` 를 더한다 |
-| worker 죽음 | `lease` 가 끊겨 live 가 10초 안에 세션을 끊는다. 1분 정리에 넘기기 전용 단계를 더한다: 그 사용자 락을 얻을 수 있는데 열린 넘기기가 있으면 SIGTERM 길과 같이 닫는다 |
+| worker 죽음 | `lease` 가 끊겨 live 가 10초 안에 세션을 끊는다. 1분 정리에 넘기기 전용 단계를 더한다: 그 작업의 잠금(`task-lock`)을 얻을 수 있는데 열린 넘기기가 있으면 SIGTERM 길과 같이 닫는다 |
 | 보던 창이 닫힘(팝업) | worker 는 남은 창으로 돌아간다 |
 | `done` 때 컨테이너가 죽어 있음, 영상 끄기 실패 | 컨테이너 삭제, `lost` 로 보고 시간 넘김처럼 마지막 답 |
 | 영상 켜기 실패 | `status='error'`. 요청은 남고 `prepare` 를 다시 부를 수 있다 |

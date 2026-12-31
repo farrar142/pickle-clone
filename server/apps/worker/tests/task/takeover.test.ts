@@ -12,6 +12,7 @@ import { closeOrphanTakeovers } from '../../src/run/recovery.js';
 import { DEFAULT_PERMISSION_LIMITS, isResumable, openWait, type PermissionLimits } from '@pickle/core/task/permission.js';
 import { purchaseApproval } from '@pickle/core/purchase/purchase.js';
 import { openTakeover, TAKEOVER_QUEUED_LABEL, TAKEOVER_WAITING_LABEL, type LiveDeps } from '../../src/task/takeover.js';
+import { taskRunLock } from '../../src/run/userLocks.js';
 import { computerUserLock, startWorkers, BEHIND_QUEUED_LABEL } from '../../src/workers.js';
 import { slotKeeper } from '../../src/run/slots.js';
 import { noopPush, type PermissionPush } from '@pickle/core/notify/push.js';
@@ -366,10 +367,10 @@ describe('넘기기 거절과 자리', () => {
     await e.t.db.update(tasks).set({ status: 'awaiting_permission' }).where(eq(tasks.id, t.taskId));
     const { requestId } = await e.t.db.transaction((tx) => createTakeoverTx(tx, { userId: t.userId, taskId: t.taskId, callId: 'c', host: 'shop.example', reason: '확인', capAt: new Date(Date.now() + 3_600_000), holdSeconds: 600 }));
     const deleted: string[] = [];
-    const lock = computerUserLock(e.redis, e.prefix);
+    const lock = taskRunLock(e.redis, e.prefix);
     const clean = () => closeOrphanTakeovers({ db: e.t.db, redis: e.redis, lock, launcher: { delete: async (id) => void deleted.push(id) } });
     // 쥔 job 이 있으면(잠금을 못 얻으면) 건드리지 않는다.
-    await lock.run(t.userId, async () => expect(await clean()).toEqual([]));
+    await lock.run(t.taskId, async () => expect(await clean()).toEqual([]));
     expect(await clean()).toEqual([t.taskId]);
     expect(deleted).toEqual([t.taskId]);
     expect(await taskRow(t.taskId)).toMatchObject({ status: 'failed', errorCode: 'takeover_lost' });

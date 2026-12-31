@@ -80,7 +80,7 @@ export async function requeueQueuedTasks(deps: { db: Db; queue: { enqueue(taskId
 }
 
 /**
- * 죽은 worker 에게서 돌아온(stalled) job 의 작업. 사용자 컴퓨터 잠금을 쥔 채 부른다 — 잠금을 얻었다는 것은 이 작업을 돌리는 job 이
+ * 죽은 worker 에게서 돌아온(stalled) job 의 작업. 작업 잠금(PC 작업은 사용자의 PC 잠금)을 쥔 채 부른다 — 잠금을 얻었다는 것은 이 작업을 돌리는 job 이
  * 없다는 증거라 [STALE_TASK_MS] 를 기다리지 않는다. 컴퓨터를 지워 칸을 비우고, 도구를 하나도 실행하기 전(`provisioning`)이면
  * 시작 전으로 되돌린다. `running` 은 주문·결제가 나갔을 수 있어 다시 하지 않고 `failed(interrupted)` 로 닫는다.
  */
@@ -130,7 +130,7 @@ export async function requeueResumes(deps: { db: Db; queue: { enqueueResume(task
 
 /**
  * 쥔 job 이 죽은 인증번호 대기를 닫는다(명세 §8): 번호를 받아도 넣을 화면이 없으니 카드를 `expired` 로 닫고 재개를 줄 세운다.
- * 쥔 job 은 컴퓨터 잠금([lock])을 가지고 있으므로, 잠금을 얻으면 아무도 기다리지 않는 것이다. 죽은 worker 의 잠금은 수명이 지나야 풀린다.
+ * 쥔 job 은 작업 잠금([lock])을 가지고 있으므로, 잠금을 얻으면 아무도 기다리지 않는 것이다. 죽은 worker 의 잠금은 수명이 지나야 풀린다.
  */
 export async function closeOrphanCodeWaits(deps: { db: Db; redis: Redis; lock: UserLock; queue: { enqueueResume(taskId: string, userId: string, requestId: string): Promise<void> }; now?: () => Date }): Promise<string[]> {
   const open = await deps.db
@@ -141,7 +141,7 @@ export async function closeOrphanCodeWaits(deps: { db: Db; redis: Redis; lock: U
   const closed: string[] = [];
   for (const r of open) {
     try {
-      await deps.lock.run(r.userId, async () => {
+      await deps.lock.run(r.taskId, async () => {
         if (!(await expireCode(deps, { ...r, now: deps.now?.() ?? new Date() }))) return;
         closed.push(r.taskId);
         // 못 넣어도 답은 확정됐고 [requeueResumes] 가 다시 넣는다.
@@ -156,7 +156,7 @@ export async function closeOrphanCodeWaits(deps: { db: Db; redis: Redis; lock: U
 
 /**
  * 기다리던 worker 가 죽은 직접 조작을 SIGTERM 길과 같이 닫는다(넷째 조각 명세 §6): 행 `lost` → `live:kill` →
- * 컨테이너 삭제 → 작업 `failed(takeover_lost)`. 기다리는 job 은 컴퓨터 잠금([lock])을 가지고 있다.
+ * 컨테이너 삭제 → 작업 `failed(takeover_lost)`. 기다리는 job 은 작업 잠금([lock])을 가지고 있다.
  */
 export async function closeOrphanTakeovers(deps: { db: Db; redis: Redis; lock: UserLock; launcher: Pick<Launcher, 'delete'>; now?: () => Date }): Promise<string[]> {
   const { db, redis } = deps;
@@ -169,7 +169,7 @@ export async function closeOrphanTakeovers(deps: { db: Db; redis: Redis; lock: U
   const closed: string[] = [];
   for (const r of left) {
     try {
-      await deps.lock.run(r.userId, async () => {
+      await deps.lock.run(r.taskId, async () => {
         await closeTakeover(db, redis, { requestId: r.requestId, result: 'lost' });
         await deps.launcher.delete(r.taskId).catch((e) => console.error('[worker] 컴퓨터 지우기 실패', { taskId: r.taskId }, e));
         await forgetLive(redis, r.requestId);

@@ -45,16 +45,25 @@ export class UserLock {
   }
 
   private async withRedisLock<T>(userId: string, fn: () => Promise<T>): Promise<T> {
-    const key = `${this.opts.prefix}:${this.opts.name ?? 'chat-lock'}:${userId}`;
-    const token = randomUUID();
-    const ok = await this.redis.set(key, token, 'PX', this.ttl, 'NX');
-    if (ok !== 'OK') throw new LockBusy(userId);
-    const renew = setInterval(() => void this.redis.eval(RENEW, 1, key, token, String(this.ttl)).catch(() => {}), this.ttl / 2);
+    const release = await this.tryAcquire(userId);
+    if (!release) throw new LockBusy(userId);
     try {
       return await fn();
     } finally {
+      await release();
+    }
+  }
+
+  /** 일하는 도중에 잡아 뒤에 놓는 잠금. 남이 쥐고 있으면 null. 줄 세우지 않는다. */
+  async tryAcquire(userId: string): Promise<(() => Promise<void>) | null> {
+    const key = `${this.opts.prefix}:${this.opts.name ?? 'chat-lock'}:${userId}`;
+    const token = randomUUID();
+    const ok = await this.redis.set(key, token, 'PX', this.ttl, 'NX');
+    if (ok !== 'OK') return null;
+    const renew = setInterval(() => void this.redis.eval(RENEW, 1, key, token, String(this.ttl)).catch(() => {}), this.ttl / 2);
+    return async () => {
       clearInterval(renew);
       await this.redis.eval(RELEASE, 1, key, token).catch(() => {});
-    }
+    };
   }
 }
