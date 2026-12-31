@@ -27,7 +27,10 @@ const WEEKDAYS = '일월화수목금토';
 const WEEKDAY_NAMES = { en: ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'], ja: ['日', '月', '火', '水', '木', '金', '土'] } as const;
 
 type Pair = { en: string; ja: string };
-type Pattern = Pair & { parts: string[]; regex: RegExp; slots: number[]; weekdays: number[]; weight: number; short: boolean };
+type Pattern = Pair & { parts: string[]; regex: RegExp; slots: number[]; weekdays: number[]; weight: number; short: boolean; label: boolean };
+
+/** 카드의 「라벨: 말」 틀. 라벨은 빈칸의 말이 한글이어도 옮기고, 말은 표에 그대로 있을 때만 옮긴다. */
+const LABEL_PATTERNS = new Set(['내 답: {0}', '상대 답: {0}']);
 
 const exact = new Map<string, Pair>();
 const patterns: Pattern[] = [];
@@ -53,7 +56,8 @@ for (const [ko, en, ja] of CATALOG) {
     .join('');
   const literal = ko.replace(SLOT, '');
   const weekdays = slots.filter((n) => ko.includes(`({${n}})`) || ko.includes(`{${n}}요일`));
-  patterns.push({ parts: ko.split(SLOT).filter((part, i) => i % 2 === 0 && part), weekdays, en, ja, regex: new RegExp(`^${source}$`), slots, weight: literal.length, short: [...literal].filter((c) => HANGUL.test(c)).length < SHORT });
+  const label = LABEL_PATTERNS.has(ko);
+  patterns.push({ label, parts: ko.split(SLOT).filter((part, i) => i % 2 === 0 && part), weekdays, en, ja, regex: new RegExp(`^${source}$`), slots, weight: literal.length, short: !label && [...literal].filter((c) => HANGUL.test(c)).length < SHORT });
 }
 patterns.sort((a, b) => b.weight - a.weight);
 
@@ -71,7 +75,7 @@ function one(locale: 'en' | 'ja', text: string): string | null {
     const m = p.regex.exec(text);
     if (!m) continue;
     const day = (slot: number, v: string) => (p.weekdays.includes(slot) && v.length === 1 && WEEKDAYS.includes(v) ? WEEKDAY_NAMES[locale][WEEKDAYS.indexOf(v)] : WHEN.test(v) ? (one(locale, v) ?? undefined) : undefined);
-    const args = new Map(p.slots.map((slot, i) => [slot, day(slot, m[i + 1]!) ?? (hangulCount(m[i + 1]!) < SHORT && !SLOT_WORDS.has(m[i + 1]!) ? m[i + 1]! : (exact.get(m[i + 1]!)?.[locale] ?? m[i + 1]!))]));
+    const args = new Map(p.slots.map((slot, i) => [slot, day(slot, m[i + 1]!) ?? (!p.label && hangulCount(m[i + 1]!) < SHORT && !SLOT_WORDS.has(m[i + 1]!) ? m[i + 1]! : (exact.get(m[i + 1]!)?.[locale] ?? m[i + 1]!))]));
     if (p.short && [...args.values()].some((v, i) => HANGUL.test(m[i + 1]!) && day(p.slots[i]!, m[i + 1]!) === undefined)) continue;
     return fill(p[locale], args);
   }
@@ -119,7 +123,7 @@ export function localize(locale: Locale, text: string): string {
 export const isText = (stored: string, korean: string): boolean => stored === korean || stored === localize('en', korean) || stored === localize('ja', korean);
 
 /** 화면에 보이는 서버 글의 자리. 여기에 없는 자리(`value`·`name`·`number`·`question` 등)는 사용자가 확인하는 값이라 옮기지 않는다. */
-const SHOWN = new Set(['statusText', 'outcome', 'declinedText', 'currentLabel', 'resultText', 'resultLabel', 'resultNote', 'approveLabel', 'rejectLabel', 'buttonLabel', 'doneText', 'note', 'warning', 'scopeText', 'reason', 'message', 'text', 'title', 'body', 'description', 'redialBlocked', 'shareHint', 'summary']);
+const SHOWN = new Set(['statusText', 'outcome', 'declinedText', 'currentLabel', 'resultText', 'resultLabel', 'resultNote', 'approveLabel', 'rejectLabel', 'buttonLabel', 'doneText', 'note', 'warning', 'scopeText', 'reason', 'message', 'text', 'title', 'body', 'description', 'redialBlocked', 'shareHint', 'summary', 'myAnswer', 'unconfirmedText']);
 /** `label` 은 이 목록의 항목일 때만 옮긴다. 다른 자리의 `label` 은 연락처 이름일 수 있다. */
 const LABELLED = new Set(['rows', 'options', 'steps', 'sections', 'receipts']);
 /** 사용자·모델이 지었을 수도 있는 자리. 짧은 글은 표의 낱말과 우연히 같을 수 있어 옮기지 않는다. */

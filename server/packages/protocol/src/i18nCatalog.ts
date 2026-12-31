@@ -763,6 +763,7 @@ export const CATALOG: ReadonlyArray<readonly [ko: string, en: string, ja: string
   ['선택이 필요해요', 'Your choice needed', '選択が必要です'],
   ['로그인 방법을 여쭤봤어요', 'Asked how to sign in', 'ログイン方法をお聞きしました'],
   ['{0} 로그인 방법', 'How to sign in to {0}', '{0} のログイン方法'],
+  ['아이디·비밀번호', 'ID and password', 'IDとパスワード'],
   ['{0} 로그인 정보를 넣어 주세요.', 'Please enter your sign-in details for {0}.', '{0} のログイン情報を入力してください。'],
   ['아이디를 모른다고 했어요', 'You said you don’t know your username', 'IDがわからないとのことです'],
   ['준비하는 중', 'Getting ready', '準備中'],

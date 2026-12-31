@@ -24,6 +24,12 @@ describe('서버가 만드는 글의 언어', () => {
     expect(localize('en', '3분')).toBe('3 min');
   });
 
+  it('카드의 라벨은 뒤의 말이 한글이어도 옮긴다', () => {
+    const card = { options: [{ label: '그만두기', myAnswer: '내 답: 그만두기' }], resultNote: '내 답: 하나만 해 줘', resultText: '이대로는 주문하지 않았어요\n내 답: 네' };
+    expect(localizeDeep('en', card, true)).toMatchObject({ options: [{ label: 'Quit', myAnswer: 'My answer: Quit' }], resultNote: 'My answer: 하나만 해 줘' });
+    expect(localizeDeep('ja', card, true).resultText).toMatch(/\n私の回答: 네$/);
+  });
+
   it('날짜 틀의 요일을 옮긴다', () => {
     expect(localize('en', '매주 월요일 09:00')).toBe('Every week (Mon) 09:00');
     expect(localize('ja', '12월 26일 (토)')).toBe('12月26日（土）');
