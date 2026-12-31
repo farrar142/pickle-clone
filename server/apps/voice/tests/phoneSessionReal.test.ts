@@ -1,7 +1,8 @@
 // 실제 전화의 통화(명세 14 §7·§8): 발신, 첫 말, 확정, ARS, 질문. 회선은 시험이 답을 정하고 모델은 목, 시계는 주입한다.
+import { FakeSecretVault } from '@pickle/vault/testing';
 import { and, asc, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { calls, cards, messages, neverItems, pendingActions, phoneBlocks, phoneCalls, phoneLines, phoneQuestions, phoneUsage, users } from '@pickle/db';
+import { calls, cards, messages, neverItems, pendingActions, phoneBlocks, phoneCalls, phoneLines, phoneQuestions, phoneUsage, users, vaultItems, vaultKeys, vaultOneTime } from '@pickle/db';
 import { phoneAnsweringKey, phoneNumberHash, publishEvent, saveMyPhoneNumber } from '@pickle/events';
 import { createModelRouter, loadLlmConfig, type ModelRouter, withoutUsage } from '@pickle/agent';
 import { DEV_LLM_API_KEY, startDevLlm } from '../../api/src/dev/devLlm.js';
@@ -66,7 +67,7 @@ class RingingLine implements PhoneLine {
   }
 }
 
-async function setup(o: { row?: Partial<typeof phoneCalls.$inferInsert>; model?: (last: string) => unknown; kind?: PhoneCallKind; terms?: PhoneTerms; reserved?: number; opening?: string; prepared?: boolean; tts?: StubTextToSpeech; router?: ModelRouter; delay?: () => Promise<void>; check?: (text: string) => Promise<void>; blocks?: (text: string) => boolean; never?: string } = {}) {
+async function setup(o: { row?: Partial<typeof phoneCalls.$inferInsert>; model?: (last: string) => unknown; kind?: PhoneCallKind; terms?: PhoneTerms; reserved?: number; opening?: string; prepared?: boolean; tts?: StubTextToSpeech; router?: ModelRouter; delay?: () => Promise<void>; check?: (text: string) => Promise<void>; blocks?: (text: string) => boolean; never?: string; secrets?: FakeSecretVault } = {}) {
   const userId = await newSettingUser(e);
   if (o.never) await e.t.db.insert(neverItems).values({ userId, text: o.never });
   await e.t.db.update(users).set({ name: '민지' }).where(eq(users.id, userId));
@@ -94,6 +95,7 @@ async function setup(o: { row?: Partial<typeof phoneCalls.$inferInsert>; model?:
     subscriber: e.subscriber,
     phrases: new PhraseCache(),
     sipLine: () => line,
+    ...(o.secrets ? { secrets: o.secrets } : {}),
     realPhone: { plan: loadPhoneSettings({}, false).phonePlan, numberHashKey: 'k' },
     guard: {
       check: async ({ text }) => {
@@ -1300,6 +1302,82 @@ describe('자동 안내의 번호', () => {
     await waiting;
     expect(c.line.digits).toEqual(['1']);
     expect((await c.said()).filter((l) => l.startsWith('pickle:'))).toEqual([]);
+    await c.leave();
+    await running;
+  });
+});
+
+describe('키패드로 누르는 맡긴 값', () => {
+  const ASK = '공동현관 비밀번호를 눌러주세요';
+  const press = () => toolReply([{ id: 'k', name: 'line_kind', input: { kind: 'ars' } }, { id: 'p', name: 'press_secret', input: { name: '공동현관' } }]);
+
+  it('값은 키패드로만 나가고, 기록·모델 글에는 이름만 남으며, 항목마다 통화에 한 번이다', async () => {
+    const secrets = new FakeSecretVault();
+    let checks = 0;
+    let again!: () => void;
+    const rechecked = new Promise<void>((resolve) => (again = resolve));
+    const model = (last: string) => {
+      if (!isCheck(last)) return textReply('네.');
+      if (++checks === 2) again();
+      return press();
+    };
+    const c = await setup({ secrets, model, row: { secrets: [{ id: 'held-door', label: '공동현관' }] } });
+    await e.t.db.insert(vaultKeys).values({ userId: c.userId, keyId: 'key-1', signPk: 'pk', logPk: 'pk' });
+    await e.t.db.insert(vaultOneTime).values({ id: 'held-door', userId: c.userId, keyId: 'key-1', label: '공동현관', expiresAt: new Date(NOW.getTime() + 3_600_000) });
+    secrets.put(c.userId, 'held-door', 'value', '4812#');
+    const { running } = await c.answer();
+    await c.say(ASK);
+    await c.waitLine('(「공동현관」 값을 누름)');
+    expect(c.line.digits.join('')).toBe('4812#');
+    expect(secrets.calls.find((x) => x.method === 'release')!.args).toMatchObject({ origin: 'tel:+82200000001', field: 'value' });
+    // 안내가 되읽고 다시 달라고 해도 한 번만 누른다.
+    await c.say('입력하신 사 팔 일 이 번이 맞지 않습니다. 비밀번호를 눌러주세요');
+    await rechecked;
+    expect(c.line.digits.join('')).toBe('4812#');
+    await c.leave();
+    await running;
+    const kept = JSON.stringify([await c.said(), c.seen, await c.read()]);
+    expect(kept).not.toContain('4812');
+    expect(kept).not.toContain('사 팔 일 이');
+    expect((await c.said()).join()).toContain('[가림]');
+  });
+
+  it('모델이 자동 안내라고 정하지 않았으면 누르지 않고, 함께 낸 번호는 낸 순서대로 누른다', async () => {
+    const secrets = new FakeSecretVault();
+    let checks = 0;
+    let asked!: () => void;
+    const first = new Promise<void>((resolve) => (asked = resolve));
+    const model = (last: string) => {
+      if (!isCheck(last) && !last.includes('자동 안내입니다')) return textReply('네.');
+      const keys = [{ id: 'p', name: 'press_secret', input: { name: '공동현관' } }, { id: 'd', name: 'send_dtmf', input: { digit: '#' } }];
+      if (++checks === 1) asked();
+      return toolReply(checks === 1 ? [keys[0]!] : [{ id: 'k', name: 'line_kind', input: { kind: 'ars' } }, ...keys]);
+    };
+    const c = await setup({ secrets, model, row: { secrets: [{ id: 'held-door', label: '공동현관' }] } });
+    await e.t.db.insert(vaultKeys).values({ userId: c.userId, keyId: 'key-2', signPk: 'pk', logPk: 'pk' });
+    await e.t.db.insert(vaultOneTime).values({ id: 'held-door', userId: c.userId, keyId: 'key-2', label: '공동현관', expiresAt: new Date(NOW.getTime() + 3_600_000) });
+    secrets.put(c.userId, 'held-door', 'value', '4812');
+    const { running } = await c.answer();
+    await c.say('녹음됩니다. 비밀번호를 눌러주세요');
+    await first;
+    expect(c.line.digits).toEqual([]);
+    await c.say('비밀번호를 눌러주세요');
+    await c.waitLine('(#번 누름)');
+    expect(c.line.digits.join('')).toBe('4812#');
+    await c.leave();
+    await running;
+  });
+
+  it('특정 사이트에서만 쓰는 비밀은 열지 않는다', async () => {
+    const secrets = new FakeSecretVault();
+    const c = await setup({ secrets, model: () => press(), row: { secrets: [{ id: '00000000-0000-4000-8000-000000000001', label: '공동현관' }] } });
+    await e.t.db.insert(vaultKeys).values({ userId: c.userId, keyId: 'key-1', signPk: 'pk', logPk: 'pk' });
+    await e.t.db.insert(vaultItems).values({ id: '00000000-0000-4000-8000-000000000001', userId: c.userId, keyId: 'key-1', kind: 'secret', label: '공동현관', sites: ['shop.example'], record: {}, bind: 'x' });
+    const { running } = await c.answer();
+    await c.say(ASK);
+    await c.waitLine('(「공동현관」 값을 누르지 못함)');
+    expect(c.line.digits).toEqual([]);
+    expect(secrets.calls).toEqual([]);
     await c.leave();
     await running;
   });

@@ -21,7 +21,7 @@ import {
   publishEnvelope,
   publishEvent,
 } from '@pickle/events';
-import { CALL_LIMITS, isPracticePhone, isSecretFact, passedDates, PRACTICE_CALL_CARD_TEXT as CALL_CARD_TEXT, PRACTICE_CARD_TEXT as CARD_TEXT, REAL_PHONE_LIMITS, voiceFull, type PhoneTerms } from '@pickle/protocol';
+import { CALL_LIMITS, isPracticePhone, isSecretFact, passedDates, PRACTICE_CALL_CARD_TEXT as CALL_CARD_TEXT, PRACTICE_CARD_TEXT as CARD_TEXT, REAL_PHONE_LIMITS, voiceFull, type PhoneSecret, type PhoneTerms } from '@pickle/protocol';
 import type { PhoneJob } from '@pickle/queues';
 import { HttpVoiceGateway, type VoiceGateway } from '@pickle/voice';
 import type { ChatToolContext, ChatToolResult, FeatureDeps } from '../base/feature.js';
@@ -32,6 +32,7 @@ import { realDialer } from './realPhone.js';
 import { REAL_PHONE_TITLE } from './realPhoneResult.js';
 import { NOT_IN_PHONEBOOK_TEXT, realPhoneTools } from './realPhoneTools.js';
 import { fireScheduledCalls, scheduleCall, WHEN_ERROR, whenOf } from './scheduledCall.js';
+import { phoneSecrets, SECRETS_ERROR, SECRETS_FALLBACK } from './phoneSecrets.js';
 import type { StoredCall } from '../schedule/storedCall.js';
 import { notInPhonebookText, phonebookSource, pickPhonebookNumber, whichNumberText, type PickedNumber } from '../base/phonebook.js';
 
@@ -45,7 +46,7 @@ const INVALID_TEXT = '연습 전화를 준비하지 못했어요. 누구에게 �
 
 const SCHEDULED_MODE_TEXT = '전화 방식이 바뀌어 카드를 올리지 않았어요. 다시 부탁해 주세요';
 const SCHEDULED_PAST_TEXT = '부탁한 날짜가 지나 카드를 올리지 않았어요';
-type PracticeValues = Pick<PhoneRequest, 'label' | 'purpose' | 'terms' | 'disclose'>;
+type PracticeValues = Pick<PhoneRequest, 'label' | 'purpose' | 'terms' | 'disclose'> & { secrets?: PhoneSecret[] };
 
 export const PHONE_LIMITS = { label: 30, purpose: 100, disclose: 5, discloseItem: 40, name: 20 } as const;
 
@@ -139,7 +140,9 @@ export function phoneFeature(opts: CallFeatureOptions & { gateway?: VoiceGateway
     };
     const when = whenOf(call.input);
     if (when === null) return { call, ok: false, text: WHEN_ERROR, fallback: INVALID_TEXT };
-    const values: PracticeValues = { label: request.label, purpose: request.purpose, terms: request.terms, disclose: request.disclose };
+    const picks = await phoneSecrets(deps.db, ctx.userId, deps.now(), call.input);
+    if ('error' in picks) return { call, ok: false, text: SECRETS_ERROR, fallback: SECRETS_FALLBACK };
+    const values: PracticeValues = { label: request.label, purpose: request.purpose, terms: request.terms, disclose: request.disclose, ...(picks.secrets.length > 0 ? { secrets: picks.secrets } : {}) };
     const input = call.input as { phonebookId?: unknown; numberIndex?: unknown };
     let picked: PickedNumber | null = null;
     if (phonebookKey && input.phonebookId) {
@@ -159,7 +162,7 @@ export function phoneFeature(opts: CallFeatureOptions & { gateway?: VoiceGateway
     const [pickle] = await deps.db.select({ autonomy: pickles.autonomy }).from(pickles).where(eq(pickles.userId, ctx.userId)).limit(1);
     // 대화 차례의 도구는 바깥 내용(메일·웹)을 그 차례로 돌려주지 않는다(읽는 것은 뒤의 job·작업이다).
     // 연락처의 사람에게 거는 것은 카드로 번호를 확인받는다.
-    const card = !!picked || needsCard({ autonomy: pickle?.autonomy, request, said: ctx.userText, inCall: !!inCall, readOutside: false });
+    const card = !!picked || picks.secrets.length > 0 || needsCard({ autonomy: pickle?.autonomy, request, said: ctx.userText, inCall: !!inCall, readOutside: false });
     const [contact] = await deps.db.select({ id: contacts.id }).from(contacts).where(and(eq(contacts.userId, ctx.userId), eq(contacts.alias, request.label))).limit(1);
 
     const made = await deps.db.transaction(async (tx) => {
@@ -176,6 +179,7 @@ export function phoneFeature(opts: CallFeatureOptions & { gateway?: VoiceGateway
             eq(phoneCalls.purpose, values.purpose),
             sql`${phoneCalls.terms} = ${JSON.stringify(values.terms)}::jsonb`,
             sql`${phoneCalls.disclose} = ${JSON.stringify(values.disclose)}::jsonb`,
+            sql`jsonb_path_query_array(${phoneCalls.secrets}, '$[*].id') = ${JSON.stringify(picks.secrets.map((s) => s.id))}::jsonb`,
           ),
         )
         .limit(1);

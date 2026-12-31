@@ -351,7 +351,7 @@
     <string name="connect_does_title">すること</string>
     <string name="connect_does">メールの読み取り・整理・ゴミ箱、予定の読み取り・追加・変更</string>
     <string name="connect_does_not">しないこと: メールの送信・完全削除</string>
-    <string name="connect_does_briefing">連携すると、毎朝ブリーフィングを受け取るかチャットで聞きます。</string>
+    <string name="connect_does_briefing">朝のブリーフィングに一緒にまとめます。</string>
     <string name="connect_agree">同意して連携</string>
     <string name="connect_google_blocked">Googleに「アクセスをブロック」と表示されたら、このGoogleアカウントの登録を運営者に依頼してください。</string>
     <string name="connect_access_off">カード・連携へのアクセスはオフです</string>
@@ -404,7 +404,7 @@
     <string name="connect_delete_memories_warning">このアカウントから知った記憶を削除します。元に戻せません。</string>
     <string name="connect_problem_title">連携できませんでした</string>
     <string name="connect_summary_briefing_label">ブリーフィング:</string>
-    <string name="connect_summary_briefing">連携後、受け取るかチャットで聞きます。</string>
+    <string name="connect_summary_briefing">朝のブリーフィングに一緒にまとめます。</string>
     <string name="connect_summary_not_label">しないこと:</string>
     <string name="connect_summary_not">メールの送信・完全削除</string>
     <string name="connect_summary_not_naver">メールの送信・削除、既読状態の変更</string>

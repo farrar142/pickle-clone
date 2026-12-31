@@ -102,6 +102,7 @@ export function registerPhoneTalkRoutes(app: FastifyInstance, ctx: AppContext): 
         purpose: phone.purpose,
         terms: phone.terms as Record<string, never>,
         disclose: carried ? [...disclose, [...text].slice(0, DISCLOSE_ITEM_MAX).join('')].slice(-DISCLOSE_MAX) : disclose,
+        secrets: (closed.previous ?? phone).secrets.map(({ id, label }) => ({ id, label })),
       };
       const [again] = await tx
         .insert(phoneCalls)

@@ -1,7 +1,7 @@
 // 대화 차례가 작업에 넘기는 것의 모양.
 import type { ModelMessage } from 'ai';
 import type { AgentCall } from '@pickle/agent';
-import type { PhoneCallKind, PhoneTerms } from '@pickle/protocol';
+import type { PhoneCallKind, PhoneSecret, PhoneTerms } from '@pickle/protocol';
 import type { ResumeState } from './permission.js';
 
 type Existing = { date?: string; time?: string; name?: string };
@@ -17,6 +17,8 @@ export interface PhoneRequestValues {
   /** 내 번호를 남겨 달라고 했다. 말하는 것은 카드의 스위치를 켠 때만이다. */
   leaveNumber: boolean;
   shareNumber: boolean;
+  /** 통화에서 키패드로 누를 항목(명세 21 §9). */
+  secrets?: PhoneSecret[];
 }
 
 /** 번호 찾기 작업이 `tasks.handoff` 에 들고 가는 것. */

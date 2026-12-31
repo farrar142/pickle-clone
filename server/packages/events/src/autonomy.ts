@@ -1,4 +1,4 @@
-import { and, eq } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import { appendEvent, pickles, users, type DbExecutor } from '@pickle/db';
 import type { AutonomyLevel } from '@pickle/protocol';
 import type { Envelope } from './bus.js';
@@ -13,7 +13,8 @@ export async function changeAutonomyTx(tx: DbExecutor, userId: string, level: Au
   return tx.transaction(async (t) => {
     const [p] = await t.select({ autonomy: pickles.autonomy }).from(pickles).where(eq(pickles.userId, userId)).for('update');
     if (!p) throw new Error(`피클이 없다: ${userId}`);
-    const [done] = await t.update(users).set({ onboardingStep: 'done' }).where(and(eq(users.id, userId), eq(users.onboardingStep, 'autonomy'))).returning({ id: users.id });
+    // `due`: 가입을 마친 사람에게 worker 가 아침 브리핑을 만든다(명세 21 §8).
+    const [done] = await t.update(users).set({ onboardingStep: 'done', briefingState: sql`coalesce(${users.briefingState}, 'due')` }).where(and(eq(users.id, userId), eq(users.onboardingStep, 'autonomy'))).returning({ id: users.id });
     if (done) await grantOnboardingTicket(t, userId);
     if (p.autonomy === level) return null;
     await t.update(pickles).set({ autonomy: level }).where(eq(pickles.userId, userId));
