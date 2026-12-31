@@ -319,11 +319,15 @@ if [ "$(get .env ACCOUNT_DELETION_ENABLED)" = 1 ]; then
       [ "$tries" -lt 60 ] || { echo "MinIO 에 붙지 못했다" >&2; exit 1; }
       sleep 1
     done
-    if ! mc retention info --default "store/$LEDGER" 2>/dev/null | grep -q COMPLIANCE; then
-      mc mb --with-lock --ignore-existing "store/$LEDGER" >/dev/null
-      mc retention set --default COMPLIANCE 90d "store/$LEDGER" >/dev/null
-      mc ilm rule add --expire-days 91 --noncurrent-expire-days 1 "store/$LEDGER" >/dev/null
-    fi
+    # MinIO 이미지에는 grep 이 없다.
+    case "$(mc retention info --default "store/$LEDGER" 2>/dev/null || true)" in
+      *COMPLIANCE*) ;;
+      *)
+        mc mb --with-lock --ignore-existing "store/$LEDGER" >/dev/null
+        mc retention set --default COMPLIANCE 90d "store/$LEDGER" >/dev/null
+        mc ilm rule add --expire-days 91 --noncurrent-expire-days 1 "store/$LEDGER" >/dev/null
+        ;;
+    esac
   ' </dev/null
   # start.sh 가 이름을 정한 서버는 DB 로그에 지운 사람의 값이 남지 않게 하는 설정도 한다.
   [ "$bucket" != pickle-deletions ] || compose exec -T db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -qc "ALTER SYSTEM SET log_error_verbosity = terse" -c "ALTER SYSTEM SET log_min_error_statement = panic" -c "SELECT pg_reload_conf()" >/dev/null' </dev/null
