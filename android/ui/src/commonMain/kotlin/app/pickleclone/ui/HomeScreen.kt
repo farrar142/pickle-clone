@@ -500,7 +500,7 @@ fun ChatHomeScreen(
                 window.onClose()
                 resultFocus = RESULT_TARGET + card
                 tab = MainTab.Chat
-            }, onOpenFile = archiveActions.onOpen)
+            }, onOpenFile = archiveActions.onOpen, onViewBrowser = cards.takeover.onView.takeIf { cards.takeover.canOpen })
         }
     }
     if (viewer != null) {
@@ -570,6 +570,7 @@ fun HomeScreen(pickleName: String?, chat: app.pickleclone.protocol.ChatEngine, a
         takeovers.canOpen, takeovers::show, takeovers::answer, takeoverAnswers, countdowns,
         pickleName = pickleName ?: appName(),
         onReopen = { chat.send(reopenText) },
+        onView = takeovers::view,
     )
     val transferSignals = remember(chat) {
         merge(

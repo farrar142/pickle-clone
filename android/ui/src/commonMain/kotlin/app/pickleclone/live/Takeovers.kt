@@ -14,7 +14,7 @@ import app.pickleclone.protocol.SessionManager
 import app.pickleclone.ui.elapsedMillis
 
 /** 지금 붙들고 있는 직접 조작. [visible] 이 거짓이면 화면을 떠난 것이고 연결은 잠시 더 남는다. */
-data class OpenTakeover(val requestId: String, val cardHost: String, val engine: LiveViewEngine, val visible: Boolean)
+data class OpenTakeover(val requestId: String, val cardHost: String, val engine: LiveViewEngine, val visible: Boolean, val viewOnly: Boolean = false)
 
 /** 「다 했어요」·「그만두기」를 보내는 중이거나 못 보냈다. */
 data class TakeoverAnswer(val done: Boolean, val failed: Boolean)
@@ -44,7 +44,12 @@ class Takeovers(
         return originOf(url) == live
     }
 
-    fun show(requestId: String, cardHost: String) {
+    fun show(requestId: String, cardHost: String) = open(requestId, cardHost, viewOnly = false)
+
+    /** 일하는 동안의 화면 보기. 작업 id 가 요청 id 자리에 온다. */
+    fun view(taskId: String) = open(taskId, "", viewOnly = true)
+
+    private fun open(requestId: String, cardHost: String, viewOnly: Boolean) {
         if (!canOpen) return
         val cur = _open.value
         if (cur != null && cur.requestId == requestId && cur.engine.state.value.phase !in OVER) {
@@ -53,8 +58,8 @@ class Takeovers(
             return
         }
         cur?.engine?.close()
-        val engine = LiveViewEngine(viewApi(requestId), scope, ::allowed, now)
-        _open.value = OpenTakeover(requestId, cardHost, engine, visible = true)
+        val engine = LiveViewEngine(if (viewOnly) taskViewApi(requestId) else viewApi(requestId), scope, ::allowed, now)
+        _open.value = OpenTakeover(requestId, cardHost, engine, visible = true, viewOnly)
         engine.start()
     }
 
@@ -90,6 +95,12 @@ class Takeovers(
         override suspend fun prepare() = sessions.authorized { api.prepareLiveView(it, requestId) }
 
         override suspend fun view() = sessions.authorized { api.liveView(it, requestId) }
+    }
+
+    private fun taskViewApi(taskId: String) = object : LiveViewApi {
+        override suspend fun prepare() = sessions.authorized { api.prepareTaskLiveView(it, taskId) }
+
+        override suspend fun view() = sessions.authorized { api.taskLiveView(it, taskId) }
     }
 
     private companion object {

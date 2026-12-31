@@ -79,9 +79,9 @@ export class InputController implements PickleLivePage {
     this.send({ t: 'up' });
   }
 
-  scroll(x: number, y: number, dx: number, dy: number): void {
-    const scale = this.view.scale;
-    if (!scale) return;
+  /** 두 손가락 쓸기. */
+  swipe(x: number, y: number, dx: number, dy: number): void {
+    if (!this.view.scale) return;
     // 확대한 화면은 먼저 보이는 곳을 옮기고, 가장자리에서 남은 거리만 원격 화면을 스크롤한다.
     const before = this.view.offset;
     this.view.pan(dx, dy);
@@ -92,7 +92,12 @@ export class InputController implements PickleLivePage {
       dx -= moved.x;
       dy -= moved.y;
     }
-    if ((!dx && !dy) || !this.aim(x, y)) return;
+    if (dx || dy) this.scroll(x, y, dx, dy);
+  }
+
+  scroll(x: number, y: number, dx: number, dy: number): void {
+    const scale = this.view.scale;
+    if (!scale || !this.aim(x, y)) return;
     // dx·dy 는 손가락이 움직인 거리다: 위로 밀면(dy<0) 아래로 스크롤한다.
     this.wheel = { x: this.wheel.x - dx / scale, y: this.wheel.y - dy / scale };
     const steps = { x: Math.trunc(this.wheel.x / SCROLL_STEP), y: Math.trunc(this.wheel.y / SCROLL_STEP) };
