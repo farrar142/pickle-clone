@@ -9,7 +9,7 @@ import { instantOf, languageOf } from '@pickle/protocol';
 import { artifactKey, sanitizeFileName } from '@pickle/storage';
 import type { FeatureDeps, WorkerFeature } from '@pickle/core/base/feature.js';
 import { ConnectionClosed } from '@pickle/core/connect/google.js';
-import { maskKeepingValues } from '@pickle/core/connect/mask.js';
+import { maskKeepingValues, outsideLine } from '@pickle/core/connect/mask.js';
 import { LOCKED_TEXT, RECONNECT_TEXT } from './addEvent.js';
 import { oneLine, timeZoneOf } from './calendarCard.js';
 import type { MailAttachment } from './mail.js';
@@ -113,7 +113,8 @@ async function save(deps: FeatureDeps, o: Request, mail: FoundMail, files: MailA
   const folder = `mail-${createHash('sha256').update(mail.id).digest('hex').slice(0, 24)}`;
   for (const [n, file] of files.entries()) {
     const clientId = `${folder}:${n}:${o.key}`;
-    const name = sanitizeFileName(file.name);
+    // 이름은 보낸 사람이 정한다. 기록 줄로 일하는 모델에 가므로 주소·번호를 가리고 짧게 한다.
+    const name = sanitizeFileName(outsideLine(file.name, 80));
     const [had] = await deps.db.select({ id: artifacts.id }).from(artifacts).where(and(eq(artifacts.userId, o.userId), eq(artifacts.clientId, clientId))).limit(1);
     if (had) continue;
     const data = await file.load();
