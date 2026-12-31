@@ -281,7 +281,8 @@
         "username": { "type": "string" },
         "channel": { "type": "string" },
         "icon": { "type": "string" },
-        "topHost": { "type": "string" }
+        "topHost": { "type": "string" },
+        "savedSite": { "type": "string" }
       },
       "unevaluatedProperties": false
     },

@@ -49,6 +49,7 @@ import app.pickleclone.ui.resources.vault_card_delete_confirm
 import app.pickleclone.ui.resources.vault_card_expired_on
 import app.pickleclone.ui.resources.vault_card_expiry
 import app.pickleclone.ui.resources.vault_card_holder
+import app.pickleclone.ui.resources.vault_card_zip
 import app.pickleclone.ui.resources.vault_card_tail
 import app.pickleclone.ui.resources.vault_irreversible
 import app.pickleclone.ui.resources.vault_load_failed
@@ -314,7 +315,7 @@ private fun CardDetail(vault: Vault, item: VaultItemView, onDone: () -> Unit) {
     Form {
         Padded { Text(name, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface) }
         item.card?.let {
-            val rows = listOf(stringResource(Res.string.vault_card_expiry) to expiryText(vault, it.exp), stringResource(Res.string.vault_card_holder) to it.holder)
+            val rows = listOf(stringResource(Res.string.vault_card_expiry) to expiryText(vault, it.exp), stringResource(Res.string.vault_card_holder) to it.holder) + listOfNotNull(it.zip?.let { zip -> stringResource(Res.string.vault_card_zip) to zip })
             Padded {
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 LabelValues(rows)

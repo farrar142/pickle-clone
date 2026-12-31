@@ -22,8 +22,8 @@
     <string name="vault_protect_title">How it’s protected</string>
     <string name="vault_protect_encrypted">Values are encrypted on this phone before they’re sent.</string>
     <string name="vault_protect_login_sent">Saved sites and usernames are sent to the AI model.</string>
-    <string name="vault_protect_login_fill">It’s filled only on the saved site and its subdomains.</string>
-    <string name="vault_protect_card_sent">The last four digits, expiry, cardholder name and confirmed checkout sites are sent to the AI model.</string>
+    <string name="vault_protect_login_fill">It’s filled only on the saved site, its subdomains, and country sites of the same service that you confirm.</string>
+    <string name="vault_protect_card_sent">The last four digits, expiry, cardholder name, postal code and confirmed checkout sites are sent to the AI model.</string>
     <string name="vault_protect_admin_short">The server admin can see it</string>
     <string name="vault_protect_admin">With the current setup, the server administrator can see the values you enter.</string>
     <string name="vault_setup_card">Your card is\nencrypted before saving</string>
@@ -86,6 +86,15 @@
     <string name="vault_card_cvc_wrong">Enter 3 to 4 digits</string>
     <string name="vault_card_holder_missing">Enter the cardholder name</string>
     <string name="vault_card_holder_wrong">Up to 100 characters</string>
+    <string name="vault_card_zip">Postal code</string>
+    <string name="vault_card_zip_optional">Postal code (optional)</string>
+    <string name="vault_card_zip_wrong">Up to 16 letters, numbers, spaces or hyphens</string>
+    <string name="vault_item_site_title">Use it on this site too?</string>
+    <string name="vault_item_site_ended_title">Check where the login goes</string>
+    <string name="vault_saved_site">Saved for</string>
+    <string name="vault_saved_username">Username</string>
+    <string name="vault_remember_login">Next time you reach this address directly, the login is filled without asking.</string>
+    <string name="vault_remember_login_through">Next time you reach this address through the same page, the login is filled without asking.</string>
     <string name="vault_card_saved">Card saved</string>
     <string name="vault_card_exists">This card is already saved</string>
     <string name="vault_expired">Closed because time ran out</string>

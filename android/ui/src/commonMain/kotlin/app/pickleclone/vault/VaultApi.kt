@@ -49,7 +49,7 @@ data class TransferUpload(val keyId: String, val enc: String, val ct: String) {
 private data class TransferModel(val model: String)
 
 @Serializable
-data class CardPublic(val last4: String, val exp: String, val holder: String)
+data class CardPublic(val last4: String, val exp: String, val holder: String, val zip: String? = null)
 
 @Serializable
 data class VaultItemView(

@@ -56,13 +56,17 @@ function checkBind(bind: unknown, owner: VaultOwner, recordIds: string[], sites:
   return bind;
 }
 
+/** 나라마다 꼴이 달라 글자·숫자·공백·붙임표만 본다. */
+const CARD_ZIP = /^[A-Za-z0-9][A-Za-z0-9 -]{0,15}$/;
+
 function parseCard(raw: unknown): CardPublic {
-  if (!isObject(raw) || !onlyKeys(raw, ['last4', 'exp', 'holder'])) throw badRequest();
-  const { last4, exp, holder } = raw;
+  if (!isObject(raw) || !onlyKeys(raw, ['last4', 'exp', 'holder', 'zip'])) throw badRequest();
+  const { last4, exp, holder, zip } = raw;
   if (typeof last4 !== 'string' || !/^\d{4}$/.test(last4)) throw badRequest();
   if (typeof exp !== 'string' || !/^(0[1-9]|1[0-2])\/(\d{2}|\d{4})$/.test(exp)) throw badRequest();
   if (!isText(holder, 100)) throw badRequest();
-  return { last4, exp, holder };
+  if (zip !== undefined && (typeof zip !== 'string' || !CARD_ZIP.test(zip))) throw badRequest();
+  return { last4, exp, holder, ...(zip ? { zip } : {}) };
 }
 
 export function parseItem(body: unknown, owner: VaultOwner): Item {
@@ -94,7 +98,7 @@ const columns = (owner: VaultOwner, item: Item, at: Date) => ({
   updatedAt: at,
   ...(item.kind === 'login' ? { site: item.site, username: item.username, totpRecord: item.totpRecord, bind: item.bind } : {}),
   ...(item.kind === 'secret' ? { label: item.label, sites: item.sites, allowPlain: item.allowPlain, bind: item.bind } : {}),
-  ...(item.kind === 'card' ? { cardLast4: item.card.last4, cardExp: item.card.exp, cardHolder: item.card.holder } : {}),
+  ...(item.kind === 'card' ? { cardLast4: item.card.last4, cardExp: item.card.exp, cardHolder: item.card.holder, cardZip: item.card.zip ?? null } : {}),
 });
 
 /** 기록을 바꾼다. 기록이 달라지면 확인한 곳은 새 카드의 것이 아니므로 지운다. 트랜잭션 안에서 부른다. */

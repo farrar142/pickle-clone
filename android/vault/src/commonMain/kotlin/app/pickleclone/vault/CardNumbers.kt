@@ -51,16 +51,18 @@ fun cardExpired(expiry: String, today: YearMonth): Boolean {
 }
 
 /** 입력칸에서 받은 카드. 로그·오류 글에 값이 나오지 않는다. */
-class CardInput(val number: String, val expiry: String, val cvc: String, val holder: String) {
+class CardInput(val number: String, val expiry: String, val cvc: String, val holder: String, val zip: String = "") {
     override fun toString(): String = "CardInput"
 }
 
-enum class CardField { NUMBER, EXPIRY, CVC, HOLDER }
+enum class CardField { NUMBER, EXPIRY, CVC, HOLDER, ZIP }
 
 enum class CardProblem { MISSING, WRONG, EXPIRED }
 
 private val CVC = Regex("[0-9]{3,4}")
 private const val HOLDER_MAX = 100
+/** 서버의 검사와 같다. 나라마다 꼴이 달라 글자·숫자·공백·붙임표만 본다. */
+private val ZIP = Regex("[A-Za-z0-9][A-Za-z0-9 -]{0,15}")
 
 /** 저장할 수 없는 칸과 까닭. 값은 담지 않는다. */
 fun cardProblems(card: CardInput, today: YearMonth): Map<CardField, CardProblem> = buildMap {
@@ -72,6 +74,8 @@ fun cardProblems(card: CardInput, today: YearMonth): Map<CardField, CardProblem>
     if (cardExpired(card.expiry, today)) put(CardField.EXPIRY, CardProblem.EXPIRED)
     check(CardField.CVC, card.cvc, CVC.matches(card.cvc))
     check(CardField.HOLDER, card.holder, card.holder.trim().length <= HOLDER_MAX)
+    // 선택 칸: 비어 있으면 문제가 아니다.
+    if (card.zip.isNotBlank() && !ZIP.matches(card.zip.trim())) put(CardField.ZIP, CardProblem.WRONG)
 }
 
 /** 저장하는 사이트: 앞의 `www.` 를 뗀다(명세 §5). 서버가 준 호스트는 이미 소문자 punycode 다. */

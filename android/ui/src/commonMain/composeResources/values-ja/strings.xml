@@ -22,8 +22,8 @@
     <string name="vault_protect_title">保護の仕組み</string>
     <string name="vault_protect_encrypted">値はこのスマートフォンで暗号化して送ります。</string>
     <string name="vault_protect_login_sent">保存したサイトとIDはAIモデルに送ります。</string>
-    <string name="vault_protect_login_fill">保存したサイトとそのサブドメインにだけ入力します。</string>
-    <string name="vault_protect_card_sent">下4桁、有効期限、名義、確認した支払い先サイトはAIモデルに送ります。</string>
+    <string name="vault_protect_login_fill">保存したサイトとそのサブドメイン、確認した同じサービスの国別サイトにだけ入力します。</string>
+    <string name="vault_protect_card_sent">下4桁、有効期限、名義、郵便番号、確認した支払い先サイトはAIモデルに送ります。</string>
     <string name="vault_protect_admin_short">サーバー管理者は見られます</string>
     <string name="vault_protect_admin">現在の方式では、サーバー管理者が入力した値を見られます。</string>
     <string name="vault_setup_card">カード情報は\n暗号化して保存します</string>
@@ -86,6 +86,15 @@
     <string name="vault_card_cvc_wrong">3〜4桁の数字を入力してください</string>
     <string name="vault_card_holder_missing">カード名義人を入力してください</string>
     <string name="vault_card_holder_wrong">100文字まで入力できます</string>
+    <string name="vault_card_zip">郵便番号</string>
+    <string name="vault_card_zip_optional">郵便番号（任意）</string>
+    <string name="vault_card_zip_wrong">英数字・スペース・ハイフンで16文字まで入力できます</string>
+    <string name="vault_item_site_title">このサイトにも入力しますか？</string>
+    <string name="vault_item_site_ended_title">ログインの入力先を確認</string>
+    <string name="vault_saved_site">保存したサイト</string>
+    <string name="vault_saved_username">ID</string>
+    <string name="vault_remember_login">次回から他の画面を経由せずにこのアドレスに来たときは、確認せずにこのログインを入力します。</string>
+    <string name="vault_remember_login_through">次回から同じ画面を経由してこのアドレスに来たときは、確認せずにこのログインを入力します。</string>
     <string name="vault_card_saved">カードを保存しました</string>
     <string name="vault_card_exists">すでに保存されているカードです</string>
     <string name="vault_expired">時間切れで閉じました</string>

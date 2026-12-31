@@ -492,6 +492,7 @@ export const vaultItems = pgTable(
     cardLast4: text('card_last4'),
     cardExp: text('card_exp'),
     cardHolder: text('card_holder'),
+    cardZip: text('card_zip'),
     record: jsonb('record').notNull(),
     totpRecord: jsonb('totp_record'),
     bind: text('bind'),
@@ -505,7 +506,7 @@ export const vaultItems = pgTable(
   ],
 );
 
-/** 사용자가 확인한 카드 넣는 곳. */
+/** 사용자가 확인한 넣는 곳: 카드, 그리고 같은 서비스의 다른 사이트에 쓰는 로그인. */
 export const vaultCardSites = pgTable(
   'vault_card_sites',
   {

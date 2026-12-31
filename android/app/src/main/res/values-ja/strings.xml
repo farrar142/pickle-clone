@@ -18,6 +18,7 @@
     <string name="push_input_secret">秘密情報</string>
     <string name="push_input_access">アクセスがオフです</string>
     <string name="push_input_card_site">初めて入力する場所です</string>
+    <string name="push_input_item_site">このサイトにも入力しますか？</string>
     <string name="vault_unlock_again">ロック解除</string>
     <string name="push_hidden">アプリで確認してください</string>
 </resources>
