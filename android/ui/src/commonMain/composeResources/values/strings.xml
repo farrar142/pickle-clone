@@ -1028,6 +1028,8 @@
     <string name="takeover_capped_label">최대</string>
     <string name="takeover_view">브라우저 보기</string>
     <string name="takeover_view_none">지금은 볼 수 있는 화면이 없어요</string>
+    <string name="takeover_take">직접 조작</string>
+    <string name="takeover_waiting">피클이 멈추면 바로 넘겨받아요</string>
     <string name="takeover_close">닫기</string>
     <string name="takeover_warning">비밀번호나 카드 번호를 달라는 화면이면 사이트 주소를 먼저 확인하세요</string>
     <string name="takeover_time_left">조작 없으면 %1$s 뒤 닫힘</string>

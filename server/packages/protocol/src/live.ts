@@ -11,17 +11,22 @@ export const LIVE_ENV = {
   turnSecret: 'LIVE_TURN_SECRET',
   holdSeconds: 'TAKEOVER_HOLD_SECONDS',
   driveSeconds: 'TAKEOVER_DRIVE_SECONDS',
-  maxPerTask: 'TAKEOVER_MAX_PER_TASK',
   cpus: 'TAKEOVER_CPUS',
   liveContainer: 'LAUNCHER_LIVE_CONTAINER',
 } as const;
 
-export const TAKEOVER_DEFAULTS = { holdSeconds: 600, driveSeconds: 600, maxPerTask: 3, cpus: 2 } as const;
+export const TAKEOVER_DEFAULTS = { holdSeconds: 600, driveSeconds: 600, cpus: 2 } as const;
 
 // ── §4 Redis 키·채널 ──
 /** 채널(api → 대기 중인 worker job). 메시지는 `TAKEOVER_PREPARE`. */
 export const takeoverChannel = (requestId: string): string => `takeover:${requestId}`;
 export const TAKEOVER_PREPARE = 'prepare';
+/** 일하는 동안 보기(api → worker). 누가 화면에 붙었다 · 보던 사람이 없어졌다. */
+export const TAKEOVER_VIEWING = 'viewing';
+export const TAKEOVER_IDLE = 'idle';
+/** 키(api → worker). 일하는 동안 사용자가 직접 조작하겠다고 했다. worker 가 안전한 자리에서 넘기고 지운다. */
+export const liveAskKey = (taskId: string): string => `live:ask:${taskId}`;
+export const LIVE_ASK_TTL_SECONDS = 3600;
 /** 키(worker → api). 값은 `LiveConnValue` 의 JSON, TTL 은 `capAt` 까지. 끝나면 지운다. */
 export const liveConnKey = (requestId: string): string => `live:conn:${requestId}`;
 /** 키(api → api). 일회용 토큰의 sha256(hex)로 찾는다. 값은 `LiveTokenValue` 의 JSON. */
@@ -85,6 +90,12 @@ export interface TakeoverAnswerResponse {
   request: 'answered' | 'closed';
 }
 
+/** `POST`·`GET /v1/tasks/{id}/takeover`. `requestId` 는 열린 직접 조작 요청이다. */
+export interface TaskTakeoverResponse {
+  asked: boolean;
+  requestId: string | null;
+}
+
 export const LIVE_PAGE_PATH = '/s/';
 export const LIVE_SOCKET_PATH = '/s/ws';
 
@@ -94,6 +105,8 @@ export const liveViewUrl = (publicUrl: string, token: string): string => `${publ
 // ── §8 내부 API(live → api). `authorization: Bearer <LIVE_INTERNAL_TOKEN>` ──
 export const LIVE_SESSIONS_PATH = '/internal/live/sessions';
 export const LIVE_ACTIVITY_PATH = '/internal/live/activity';
+/** 일하는 동안 보던 연결이 끊겼다. */
+export const LIVE_LEFT_PATH = '/internal/live/left';
 /** 토큰·세션이 더는 유효하지 않다(0행). live 는 세션을 끊는다. 그 밖의 실패는 다시 보낸다. */
 export const LIVE_GONE_STATUS = 410;
 
@@ -132,6 +145,7 @@ export interface LiveActivityRequest {
 export interface LiveInternalApi {
   openSession(req: LiveSessionRequest): Promise<LiveSessionResponse | null>;
   activity(req: LiveActivityRequest): Promise<LiveDeadline | null>;
+  left(req: { requestId: string }): Promise<void>;
 }
 
 /** `min(30초, TAKEOVER_DRIVE_SECONDS/10)` */

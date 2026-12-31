@@ -1029,6 +1029,8 @@
     <string name="takeover_capped_label">Max</string>
     <string name="takeover_view">View browser</string>
     <string name="takeover_view_none">There is no screen to view right now</string>
+    <string name="takeover_take">Take control</string>
+    <string name="takeover_waiting">You get control as soon as Pickle pauses</string>
     <string name="takeover_close">Close</string>
     <string name="takeover_warning">If a screen asks for a password or card number, check the site address first</string>
     <string name="takeover_time_left">Closes in %1$s if idle</string>

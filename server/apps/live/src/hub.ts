@@ -134,6 +134,8 @@ class Session {
     if (reason === 'gone') this.reporter.dispose();
     else void this.reporter.close();
     if (reason !== 'dropped') this.page.send({ t: 'closed', reason: reason === 'replaced' ? 'replaced' : 'closed' });
+    // 보던 사람이 없어졌다. 다른 연결이 여는 중이면 그것이 잇는다.
+    if (reason === 'dropped' && this.opened.viewOnly && this.hub.alone(this)) void this.hub.o.api.left({ requestId: this.requestId }).catch(() => this.hub.log('left not sent', this.requestId));
     const signaling = this.signaling;
     this.signaling = null;
     this.closing = signaling ? signaling.close() : this.connecting;
@@ -231,6 +233,10 @@ export class Hub {
     // `open` 이 이어지는 마이크로태스크가 먼저 돈다.
     await new Promise((resolve) => setImmediate(resolve));
     await session.end('gone');
+  }
+
+  alone(session: Session): boolean {
+    return this.sessions.get(session.requestId) === session && this.opening.size === 0;
   }
 
   forget(session: Session): void {

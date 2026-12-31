@@ -149,6 +149,13 @@ class PickleApi(
     suspend fun taskLiveView(accessToken: String, taskId: String): ApiResult<LiveViewResponse> =
         get("v1/tasks/$taskId/live-view", accessToken) { WireJson.decodeFromString<LiveViewResponse>(it) }
 
+    /** 일하는 동안 직접 조작하겠다고 알린다. 피클이 안전한 곳에서 멈추면 요청이 열린다. */
+    suspend fun askTaskTakeover(accessToken: String, taskId: String): ApiResult<TaskTakeoverResponse> =
+        post("v1/tasks/$taskId/takeover", "{}", accessToken) { WireJson.decodeFromString<TaskTakeoverResponse>(it) }
+
+    suspend fun taskTakeover(accessToken: String, taskId: String): ApiResult<TaskTakeoverResponse> =
+        get("v1/tasks/$taskId/takeover", accessToken) { WireJson.decodeFromString<TaskTakeoverResponse>(it) }
+
     /** 「다 했어요」(`done`)·「그만두기」. 이미 닫힌 요청도 200 이다. */
     suspend fun answerTakeover(accessToken: String, requestId: String, done: Boolean): ApiResult<Unit> =
         post("v1/requests/$requestId/takeover/${if (done) "done" else "dismiss"}", "{}", accessToken) { }

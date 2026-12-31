@@ -16,6 +16,7 @@ import { languageOf } from '@pickle/protocol';
 import { REPEATED_TURNS_MAX, StepLimitError, StoppedError, TimeLimitError } from './base.js';
 import type { Desk } from './desk.js';
 import { route, type Step } from './route.js';
+import { userAsked, userCall } from '../../task/userTakeover.js';
 import type { State } from './state.js';
 
 /** 작업을 맡긴 말. 그 뒤에 온 다른 말은 이 작업의 답 언어를 바꾸지 않는다. 말에서 온 작업이 아니면 null. */
@@ -68,6 +69,12 @@ export async function think(d: Desk, s: State): Promise<Step> {
     s.changed = true;
   }
   if (d.runId && d.now().getTime() - s.startedAt.getTime() > RUN_LIMIT_MS) throw new TimeLimitError('예약한 작업의 시간 한도를 넘었다');
+  if (!d.askTried && (await userAsked(d))) {
+    // 모델을 부르는 사이에는 한 번만 연다: 못 열면 모델이 잇고 다음에 다시 본다.
+    d.askTried = true;
+    s.pending = [userCall(s.seq)];
+    return 'takeover';
+  }
   const lang = languageOf(said);
   // 서버의 안내는 이번 호출에만 싣는다: 바깥 글이 담긴 도구 결과와 섞지 않고 이력에도 남기지 않는다.
   const nudge = progressNudge(s.messages);
@@ -82,9 +89,16 @@ export async function think(d: Desk, s: State): Promise<Step> {
     s.noResult = true;
     step = { ...step, text: NO_RESULT_TEXT, responseMessages: [] };
   }
+  d.askTried = false;
   s.messages.push(...step.responseMessages);
   s.truncated = step.truncated;
   if (step.calls.length === 0) {
+    // 답을 만드는 사이에 넘겨받겠다고 했으면 그 답은 버리고 넘긴다. 다녀와서 다시 답한다.
+    if (!d.askRefused && (await userAsked(d))) {
+      s.pending = [userCall(s.seq)];
+      d.askTried = true;
+      return 'takeover';
+    }
     // 답을 만드는 사이에 온 말이 있으면 그 답은 버리고 말을 받아 다시 한다.
     await waitNonePending(redis, 'judging', userId, d.judgeWaitMs);
     if (!(await sealTask(db, taskId))) {

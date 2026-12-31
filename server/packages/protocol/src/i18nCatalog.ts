@@ -1032,6 +1032,7 @@ export const CATALOG: ReadonlyArray<readonly [ko: string, en: string, ja: string
   ['{0} 그만뒀어요. 사이트에서 누르거나 입력한 것은 없어요.', '{0} stopped. Nothing was pressed or entered on the site.', '{0}やめました。サイトで押したり入力したりしたものはありません。'],
   ['{0} 여기서 멈췄어요. 그 전에 이미 한 것은 이래요.\n{1}', '{0} stopped here. Here’s what was already done.\n{1}', '{0}ここで止めました。それまでに行ったことは次のとおりです。\n{1}'],
   ['직접 해야 하는 단계가 있어요', 'There’s a step you need to do yourself', 'ご自身で行う必要がある手順があります'],
+  ['직접 조작할 수 있어요', 'You can take control now', '直接操作できます'],
   ['직접 조작 중', 'You’re controlling it', '直接操作中'],
   ['직접 하기', 'Do it yourself', '自分で操作する'],
   ['「다 했어요」를 눌렀어요', 'You tapped “Done”', '「完了」を押しました'],

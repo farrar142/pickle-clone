@@ -6,7 +6,7 @@ import { and, asc, eq, gt, isNull, sql } from 'drizzle-orm';
 import type { Redis } from 'ioredis';
 import { logFailure } from '@pickle/agent';
 import type { ComputerEndpoint, ComputerHost, LiveStream, TakeoverRun, TakeoverScreen } from '@pickle/computer';
-import { cards, permissionRequests, taskSteps, tasks, type Db, type TakeoverData, type TakeoverResult } from '@pickle/db';
+import { cards, permissionRequests, taskSteps, tasks, type Db, type TakeoverResult } from '@pickle/db';
 import { closeTakeover, createTakeoverTx, patchCardTx, permissionChannel, publishEnvelope, readTakeover, type TakeoverPush, subscriberConnection } from '@pickle/events';
 import { liveConnKey, liveHostKey, liveLeaseKey, LIVE_LEASE_RENEW_MS, LIVE_LEASE_TTL_SECONDS, takeoverChannel, TAKEOVER_PREPARE, type LiveConnValue } from '@pickle/protocol';
 import { drivenTasks, releaseContainer, spareFirst, type PermissionLimits } from '@pickle/core/task/permission.js';
@@ -18,7 +18,6 @@ export interface LiveDeps {
   stream: LiveStream;
   holdSeconds: number;
   driveSeconds: number;
-  maxPerTask: number;
 }
 
 export const TAKEOVER_WAITING_LABEL = '직접 하기를 기다리는 중';
@@ -53,6 +52,8 @@ export interface OpenInput {
   callId: string;
   reason: string;
   target: TakeoverTarget;
+  /** 사용자가 스스로 시작했다. */
+  byUser?: boolean;
   /** `permission.ts` 의 `WaitInput.seq` 와 같다. */
   seq: number;
   /** `permission.ts` 의 `WaitInput.keep` 과 같다. */
@@ -63,12 +64,6 @@ export interface OpenInput {
 /** 넘길 수 없으면 `null`(모델에는 거절 글 하나). 열면 작업은 `awaiting_permission` 이다. */
 export async function openTakeover(deps: { db: Db; redis: Redis }, live: LiveDeps, limits: PermissionLimits, a: OpenInput): Promise<OpenedTakeover | null> {
   const { db, redis } = deps;
-  const before = await db
-    .select({ takeover: permissionRequests.takeover })
-    .from(permissionRequests)
-    .where(and(eq(permissionRequests.taskId, a.taskId), eq(permissionRequests.kind, 'takeover')));
-  if (before.length >= live.maxPerTask || before.some((r) => (r.takeover as TakeoverData).result === 'dismissed')) return null;
-
   const expiresAt = a.target.endpoint.expiresAt ? Date.parse(a.target.endpoint.expiresAt) : Number.NaN;
   const capAt = new Date(expiresAt - CAP_MARGIN_MS);
   if (!(capAt.getTime() - a.now.getTime() >= (live.holdSeconds + live.driveSeconds) * 1000)) return null;
@@ -101,7 +96,7 @@ export async function openTakeover(deps: { db: Db; redis: Redis }, live: LiveDep
       if (!(await transitionTask(tx, a.taskId, 'awaiting_permission', { unlessInterrupted: true }))) return null;
       await a.keep();
       await tx.update(tasks).set({ resume: null }).where(eq(tasks.id, a.taskId));
-      const created = await createTakeoverTx(tx, { userId: a.userId, taskId: a.taskId, callId: a.callId, host, reason: a.reason, capAt, holdSeconds: live.holdSeconds });
+      const created = await createTakeoverTx(tx, { userId: a.userId, taskId: a.taskId, callId: a.callId, host, reason: a.reason, capAt, holdSeconds: live.holdSeconds, byUser: a.byUser });
       const { seq } = a;
       await tx.insert(taskSteps).values({ taskId: a.taskId, seq, tool: 'request_takeover', label: TAKEOVER_WAITING_LABEL, input: { reason: a.reason }, startedAt: a.now, endedAt: a.now });
       const patched = await patchCardTx(tx, {

@@ -5,11 +5,13 @@
 import type { Redis } from 'ioredis';
 import { logFailure } from '@pickle/agent';
 import { subscriberConnection } from '@pickle/events';
-import { LIVE_KILL_CHANNEL, liveConnKey, liveHostKey, liveLeaseKey, LIVE_LEASE_RENEW_MS, LIVE_LEASE_TTL_SECONDS, takeoverChannel, TAKEOVER_PREPARE, type LiveConnValue } from '@pickle/protocol';
+import { LIVE_KILL_CHANNEL, liveConnKey, liveHostKey, liveLeaseKey, LIVE_LEASE_RENEW_MS, LIVE_LEASE_TTL_SECONDS, takeoverChannel, TAKEOVER_IDLE, TAKEOVER_PREPARE, TAKEOVER_VIEWING, type LiveConnValue } from '@pickle/protocol';
 import type { LiveDeps, TakeoverTarget } from './takeover.js';
 
 /** 컨테이너 최대 나이. 접속 정보·호스트 키의 수명이다. */
 const VIEW_TTL_SECONDS = 3600;
+/** 영상을 켠 뒤 붙는 사람이 없으면, 또는 보던 연결이 끊기고 다시 붙지 않으면 내리기까지. */
+export const VIEW_IDLE_MS = { unjoined: 60_000, left: 15_000 };
 
 export interface ViewWatch {
   /** 보던 연결을 끊고 영상을 끈다. `closing` 이면 컨테이너가 곧 없어지므로 영상은 끄지 않는다. */
@@ -17,10 +19,12 @@ export interface ViewWatch {
   start(): Promise<void>;
 }
 
-export function viewWatch(redis: Redis, live: LiveDeps, taskId: string, target: TakeoverTarget, renewMs: number = LIVE_LEASE_RENEW_MS): ViewWatch {
+export function viewWatch(redis: Redis, live: LiveDeps, taskId: string, target: TakeoverTarget, renewMs: number = LIVE_LEASE_RENEW_MS, idle: typeof VIEW_IDLE_MS = VIEW_IDLE_MS): ViewWatch {
   let sub: Redis | null = null;
   let timer: NodeJS.Timeout | undefined;
-  let preparing: Promise<void> | null = null;
+  let release: NodeJS.Timeout | undefined;
+  /** 켜기와 끄기를 차례로 한다. */
+  let queue: Promise<void> = Promise.resolve();
   let prepared = false;
   let host: string | null = null;
 
@@ -45,12 +49,34 @@ export function viewWatch(redis: Redis, live: LiveDeps, taskId: string, target: 
     }
   };
 
+  const enqueue = (step: () => Promise<void>): void => void (queue = queue.then(step));
+  /** 보는 사람이 없다: 영상만 내린다. lease 는 남아 다시 열 수 있다. */
+  const drop = async (): Promise<void> => {
+    if (!prepared) return;
+    try {
+      await redis.del(liveConnKey(taskId));
+      await live.stream.stop(target.endpoint);
+      await live.host.detachLive(taskId);
+      prepared = false;
+    } catch (e) {
+      logFailure('live_view_not_released', { taskId }, e);
+    }
+  };
+  const releaseIn = (ms: number): void => {
+    clearTimeout(release);
+    release = setTimeout(() => enqueue(drop), ms);
+  };
+
   return {
     async start() {
       if (sub) return;
       const next = (sub = subscriberConnection(redis));
       next.on('message', (_channel: string, message: string) => {
-        if (message === TAKEOVER_PREPARE) preparing ??= prepare().finally(() => (preparing = null));
+        if (message === TAKEOVER_PREPARE) {
+          releaseIn(idle.unjoined);
+          enqueue(prepare);
+        } else if (message === TAKEOVER_VIEWING) clearTimeout(release);
+        else if (message === TAKEOVER_IDLE) releaseIn(idle.left);
       });
       next.on('error', (e) => logFailure('live_view_subscribe_failed', { taskId }, e));
       // 첫 번이 실패해도 lease 는 다음 차례에 다시 쓴다.
@@ -67,7 +93,8 @@ export function viewWatch(redis: Redis, live: LiveDeps, taskId: string, target: 
       sub.disconnect();
       sub = null;
       clearInterval(timer);
-      await preparing;
+      clearTimeout(release);
+      await queue;
       try {
         await redis.del(liveConnKey(taskId), liveLeaseKey(taskId), liveHostKey(taskId));
         await redis.publish(LIVE_KILL_CHANNEL, taskId);

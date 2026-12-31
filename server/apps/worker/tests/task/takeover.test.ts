@@ -2,10 +2,10 @@ import { randomUUID } from 'node:crypto';
 import { and, eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { FakeComputerHost, FakeLiveStream, FakeTakeoverScreen } from '@pickle/computer/testing';
-import { TAKEOVER_ALONE_TEXT, TAKEOVER_CHANGED_TEXT, TAKEOVER_DISMISSED_TEXT, TAKEOVER_DONE_CLOSING_TEXT, TAKEOVER_DONE_TEXT, TAKEOVER_REFUSED_TEXT, TAKEOVER_TIMEOUT_TEXT, COMPUTER_CLOSED_TEXT } from '@pickle/agent';
+import { TAKEOVER_ALONE_TEXT, TAKEOVER_CHANGED_TEXT, TAKEOVER_DONE_CLOSING_TEXT, TAKEOVER_DONE_TEXT, USER_TAKEOVER_DISMISSED_TEXT, USER_TAKEOVER_DONE_TEXT, USER_TAKEOVER_SKIPPED_TEXT, TAKEOVER_TIMEOUT_TEXT, COMPUTER_CLOSED_TEXT } from '@pickle/agent';
 import { cards, messages, permissionRequests, tasks, type TakeoverData } from '@pickle/db';
 import { claimTakeover, closeTakeover, createTakeoverTx, permissionChannel, type TaskCardState } from '@pickle/events';
-import { LIVE_KILL_CHANNEL, liveConnKey, liveHostKey, liveLeaseKey, takeoverChannel, TAKEOVER_PREPARE } from '@pickle/protocol';
+import { LIVE_KILL_CHANNEL, liveConnKey, liveHostKey, liveLeaseKey, takeoverChannel, TAKEOVER_PREPARE, TAKEOVER_IDLE, TAKEOVER_VIEWING, liveAskKey } from '@pickle/protocol';
 import { resumeTask, runTask, type TaskDeps } from '../../src/run/task.js';
 import { interruptTask } from '@pickle/core/task/interrupt.js';
 import { closeOrphanTakeovers } from '../../src/run/recovery.js';
@@ -62,7 +62,7 @@ beforeEach(async () => {
   scripted.seen.length = 0;
 });
 
-const live = (over: Partial<LiveDeps> = {}): LiveDeps => ({ host, stream, holdSeconds: 600, driveSeconds: 600, maxPerTask: 3, ...over });
+const live = (over: Partial<LiveDeps> = {}): LiveDeps => ({ host, stream, holdSeconds: 600, driveSeconds: 600, ...over });
 const deps = (over: Partial<TaskDeps> = {}): TaskDeps => ({ db: e.t.db, redis: e.redis, router: scripted.router, computer, push, live: live(), permission: { maxHolding: 100, slots: 101 }, ...over });
 const taskRow = async (id: string) => (await e.t.db.select().from(tasks).where(eq(tasks.id, id)))[0]!;
 const requestsOf = (taskId: string) => e.t.db.select().from(permissionRequests).where(eq(permissionRequests.taskId, taskId)).orderBy(permissionRequests.createdAt);
@@ -95,6 +95,8 @@ const listen = async (channel: string) => {
   await sub.subscribe(channel);
   return { got, close: () => sub.disconnect() };
 };
+
+import { viewWatch } from '../../src/task/liveView.js';
 
 describe('직접 조작', () => {
   it('카드·알림을 내고, prepare 에 영상을 켜고, 「다 했어요」 뒤 같은 화면에서 영상을 끄고 가린 채 이어 간다', async () => {
@@ -135,14 +137,18 @@ describe('직접 조작', () => {
     expect(await isResumable(e.t.db, w.taskId, w.requestId)).toBe(false);
   });
 
-  it('「그만두기」 는 컨테이너를 남기고, 다시 부르면 거절한다. 카드는 「그만뒀어요」', async () => {
-    handler = (p) => (p.json.includes(TAKEOVER_REFUSED_TEXT) ? textReply('못 했어요') : p.json.includes(TAKEOVER_DISMISSED_TEXT) ? toolReply([takeover('t2')]) : toolReply([takeover()]));
+  it('「그만두기」 는 컨테이너를 남기고, 다시 넘길 수 있다(횟수 제한 없음). 카드는 「그만뒀어요」', async () => {
+    let turns = 0;
+    handler = () => (++turns <= 4 ? toolReply([takeover(`t${turns}`)]) : textReply('못 했어요'));
     const w = await start();
     await answer(w.requestId, 'dismissed');
+    for (let n = 2; n <= 4; n++) {
+      const next = await eventually(async () => (await requestsOf(w.taskId)).find((r) => r.status === 'open'));
+      await answer(next.id, 'dismissed');
+    }
     await w.done;
-    expect(toolResults()).toContain(TAKEOVER_REFUSED_TEXT);
-    expect(await requestsOf(w.taskId)).toHaveLength(1);
-    expect(computer.screen.finished).toBe(1);
+    expect(await requestsOf(w.taskId)).toHaveLength(4);
+    expect(computer.screen.finished).toBe(4);
     expect(computer.opened).toHaveLength(1);
     const card = await cardOf(w.taskId);
     expect([card.declined, card.unable]).toEqual([true, undefined]);
@@ -252,6 +258,88 @@ describe('직접 조작', () => {
     killed.close();
     expect(await e.redis.exists(liveLeaseKey(taskId), liveHostKey(taskId), liveConnKey(taskId))).toBe(0);
     expect(host.attached.size).toBe(0);
+  });
+
+  const ask = (taskId: string) => e.redis.set(liveAskKey(taskId), '1');
+  const openRequest = (taskId: string) => eventually(async () => (await requestsOf(taskId)).find((r) => r.status === 'open'));
+  const seeded = async () => {
+    const userId = await newSettingUser(e);
+    const { taskId } = await seedTask(e, userId, [SEARCH]);
+    return { userId, taskId };
+  };
+
+  it('일하는 동안 사용자가 넘겨받겠다고 하면 남은 화면 조작을 멈추고 넘기며, 「다 했어요」 뒤 이어 간다', async () => {
+    const { taskId } = await seeded();
+    let turns = 0;
+    handler = () => {
+      if (++turns > 1) return textReply('끝');
+      void ask(taskId);
+      return toolReply([{ id: 'b1', name: 'browser_read', input: {} }]);
+    };
+    const done = runTask(deps(), taskId);
+    const request = await openRequest(taskId);
+    expect(request.takeover).toMatchObject({ reason: '' });
+    await eventually(async () => (await e.redis.exists(liveAskKey(taskId))) === 0);
+    expect(computer.runs.map((r) => r.tool)).toEqual(['browser_open']);
+    await eventually(async () => pushed.length === 1);
+    expect(pushed[0]!.title).toBe('직접 조작할 수 있어요');
+    await answer(request.id, 'done');
+    await done;
+    expect(toolResults()).toContain(USER_TAKEOVER_SKIPPED_TEXT);
+    expect(toolResults()).toContain(USER_TAKEOVER_DONE_TEXT);
+    expect(computer.screen.finished).toBe(1);
+    expect(await taskRow(taskId)).toMatchObject({ status: 'succeeded' });
+  });
+
+  it('답을 만드는 사이의 넘겨받기는 답을 미루고, 그만두면 거절로 치지 않고 이어 간다', async () => {
+    const { taskId } = await seeded();
+    let turns = 0;
+    handler = () => {
+      if (++turns === 1) void ask(taskId);
+      return textReply(turns === 1 ? '버릴 답' : '끝');
+    };
+    const done = runTask(deps(), taskId);
+    await answer((await openRequest(taskId)).id, 'dismissed');
+    await done;
+    expect(toolResults()).toContain(USER_TAKEOVER_DISMISSED_TEXT);
+    expect((await cardOf(taskId)).declined).toBeUndefined();
+    expect(await requestsOf(taskId)).toHaveLength(1);
+  });
+
+  it('지금 넘길 수 없으면 뜻을 남기고 일은 이어 간다', async () => {
+    const { taskId } = await seeded();
+    computer.lifeMs = 60_000;
+    let turns = 0;
+    handler = () => {
+      if (++turns > 1) return textReply('끝');
+      void ask(taskId);
+      return toolReply([{ id: 'b1', name: 'browser_read', input: {} }]);
+    };
+    await runTask(deps(), taskId);
+    expect(await requestsOf(taskId)).toHaveLength(0);
+    expect(await e.redis.exists(liveAskKey(taskId))).toBe(1);
+    expect(await taskRow(taskId)).toMatchObject({ status: 'succeeded' });
+  });
+
+  it('보는 사람이 없으면 영상을 내리고, 다시 열면 켠다', async () => {
+    const taskId = randomUUID();
+    const screen = (await computer.open({ taskId })).takeover;
+    const watch = viewWatch(e.redis, live(), taskId, screen, 1_000, { unjoined: 20, left: 10 });
+    await watch.start();
+    const send = (message: string) => e.redis.publish(takeoverChannel(taskId), message);
+    const ready = () => eventually(async () => (await e.redis.get(liveConnKey(taskId)))?.includes('"ready"'));
+    const released = () => eventually(async () => !stream.running && !host.attached.has(taskId));
+    await send(TAKEOVER_PREPARE);
+    await ready();
+    await released();
+    expect(await e.redis.exists(liveLeaseKey(taskId))).toBe(1);
+    await send(TAKEOVER_PREPARE);
+    await send(TAKEOVER_VIEWING);
+    await ready();
+    expect(stream.running).toBe(true);
+    await send(TAKEOVER_IDLE);
+    await released();
+    await watch.stop();
   });
 
   it('바꾸는 말은 영상을 끄고 가린 뒤 같은 컨테이너의 루프가 받는다', async () => {

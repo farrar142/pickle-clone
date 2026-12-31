@@ -47,6 +47,16 @@ describe('거르기', () => {
     expect(h.api.activities).toEqual([]);
   });
 
+  it('보던 연결이 끊기면 api 에 알리고, 넘겨받은 화면은 알리지 않는다', async () => {
+    h = await harness();
+    const driving = await h.open('r1', 1, 1);
+    driving.ws.close();
+    const viewing = await h.open('t1', 1, 2, { viewOnly: true });
+    viewing.ws.close();
+    while (!h.api.lefts.length) await new Promise<void>((r) => setImmediate(r));
+    expect(h.api.lefts).toEqual(['t1']);
+  });
+
   it('호스트를 모르거나 http(s) 가 아니면 보내지 않고, 누른 것은 뗀다', async () => {
     h = await harness();
     const page = await h.open('r1', 1, 1);

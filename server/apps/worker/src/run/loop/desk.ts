@@ -77,6 +77,9 @@ export async function openDesk(deps: TaskDeps, taskId: string, resumeRequestId: 
     loginState: null as ComputerLoginState | null,
     /** 직접 조작 뒤 컨테이너를 내렸다: 새 컨테이너를 열지 않고 지금까지의 결과로 마무리한다. */
     computerGone: false,
+    /** 사용자가 시작한 직접 조작: 이번 모델 차례에 열어 봤다 · 마지막에 열지 못했다. */
+    askTried: false,
+    askRefused: false,
     /** 첫 단계 앞에서 멈춰 컨테이너를 새로 띄운 적이 있다. 작업마다 한 번만. */
     restarted: false,
     /** `running` 이 되기 전에는 도구를 하나도 실행하지 않아 처음으로 되돌려도 된다. */

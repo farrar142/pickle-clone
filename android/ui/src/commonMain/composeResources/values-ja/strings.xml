@@ -1028,6 +1028,8 @@
     <string name="takeover_capped_label">最大</string>
     <string name="takeover_view">ブラウザを見る</string>
     <string name="takeover_view_none">今は見られる画面がありません</string>
+    <string name="takeover_take">直接操作</string>
+    <string name="takeover_waiting">Pickleが止まったらすぐ操作できます</string>
     <string name="takeover_close">閉じる</string>
     <string name="takeover_warning">パスワードやカード番号を求める画面では、まずサイトのアドレスを確認してください</string>
     <string name="takeover_time_left">操作がないと%1$s後に閉じます</string>
