@@ -3,6 +3,7 @@ import { mailWatchFeature } from './automation/mail.js';
 import { automationNoticeFeature } from '@pickle/core/automation/notices.js';
 import { addEventFeature } from './connect/addEvent.js';
 import { changeMailFeature } from './connect/changeMail.js';
+import { mailFileFeature } from './connect/mailFile.js';
 import { linkFeature } from '@pickle/core/automation/link.js';
 import { lookUpFeature } from './chat/lookUp.js';
 import { syncFeature } from './connect/sync.js';
@@ -23,7 +24,7 @@ export const FEATURES: readonly WorkerFeature[] = [
   linkFeature,
   lookUpFeature,
   addEventFeature,
-  changeMailFeature,
+  changeMailFeature, mailFileFeature,
   syncFeature,
   scheduleEngineFeature,
   scheduleToolsFeature,

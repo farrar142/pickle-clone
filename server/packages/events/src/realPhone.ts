@@ -24,6 +24,7 @@ import { publishEnvelope, publishEvent } from './bus.js';
 import { closeCall, lockCallSlots, type CallDeps } from './calls.js';
 import { postMessageTx } from './messages.js';
 import { closeSamePhoneCards, insertRealPhoneCallCard } from './phone.js';
+import { phoneCountedSince } from './usage.js';
 
 export interface RealPhoneConfig {
   sip: Pick<PhoneSipSettings, 'number' | 'numberHashKey'>;
@@ -96,10 +97,12 @@ export async function checkRealPhone(
   if (await isPhoneBlocked(db, numberHash)) return { ok: false, reason: 'opted_out' };
 
   // INVITE 를 보낸 행을 센다(지운 것도). 거는 중인데 아직 보내지 않은 행도 자리를 차지한다.
-  const today = or(gte(phoneCalls.dialedAt, realPhoneDayStart(o.now)), and(eq(phoneCalls.status, 'dialing'), isNull(phoneCalls.dialedAt)));
-  const dialed = async (who: ReturnType<typeof eq>) => (await db.select({ n: count() }).from(phoneCalls).where(and(who, eq(phoneCalls.practice, false), today)))[0]!.n;
-  if ((await dialed(eq(phoneCalls.userId, o.userId))) >= config.plan.perDay) return { ok: false, reason: 'user_day' };
-  if ((await dialed(eq(phoneCalls.numberHash, numberHash))) >= (isPhoneDevClock() ? config.plan.perDay : REAL_PHONE_LIMITS.sameNumberPerDay)) return { ok: false, reason: 'number_day' };
+  const since = (from: Date) => or(gte(phoneCalls.dialedAt, from), and(eq(phoneCalls.status, 'dialing'), isNull(phoneCalls.dialedAt)));
+  const dialed = async (who: ReturnType<typeof eq>, from: Date) => (await db.select({ n: count() }).from(phoneCalls).where(and(who, eq(phoneCalls.practice, false), since(from))))[0]!.n;
+  const dayStart = realPhoneDayStart(o.now);
+  // 티켓은 내 통수만 되돌린다. 같은 번호의 하루 상한은 그대로다.
+  if ((await dialed(eq(phoneCalls.userId, o.userId), await phoneCountedSince(db, o.userId, dayStart))) >= config.plan.perDay) return { ok: false, reason: 'user_day' };
+  if ((await dialed(eq(phoneCalls.numberHash, numberHash), dayStart)) >= (isPhoneDevClock() ? config.plan.perDay : REAL_PHONE_LIMITS.sameNumberPerDay)) return { ok: false, reason: 'number_day' };
 
   const { left, settledLeft, start, end } = await phoneMinutes(db, config.plan, o.now);
   if (reserveMinutes(settledLeft) === null) return { ok: false, reason: 'month', until: end };

@@ -41,3 +41,4 @@ export * from './attachments.js';
 export * from './accountDeletion.js';
 export * from './deviceRequests.js';
 export * from './usage.js';
+export * from './tickets.js';

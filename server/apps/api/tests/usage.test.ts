@@ -1,6 +1,9 @@
 // 사용량 `GET /v1/usage`(명세 21 §3).
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { chargeUsage, usageSettings } from '@pickle/events';
+import { and, eq, inArray } from 'drizzle-orm';
+import { messages, phoneCalls, pickles, usageTickets, users } from '@pickle/db';
+import { changeAutonomyTx, chargeUsage, ensureUsage, phoneLimitReached, usageSettings } from '@pickle/events';
+import { CALL_LIMITS } from '@pickle/protocol';
 import { bearer, createHarness, newSession, type Harness } from './helpers.js';
 
 describe('사용량 API', () => {
@@ -17,9 +20,86 @@ describe('사용량 API', () => {
     const s = await newSession(h);
     const userId = (await h.app.inject({ method: 'GET', url: '/v1/me', headers: bearer(s) })).json().user.id as string;
     const read = async () => (await h.app.inject({ method: 'GET', url: '/v1/usage', headers: bearer(s) })).json();
-    expect(await read()).toEqual({ enabled: true, percent: 0, resetAt: expect.any(String), exhausted: false, tickets: 0, auto: false });
+    expect(await read()).toEqual({ enabled: true, percent: 0, resetAt: expect.any(String), exhausted: false, tickets: 0, auto: false, friends: 0 });
 
     await chargeUsage(h.t.db, h.redis, userId, usageSettings().dailyUnits * 2, new Date(h.clock.now));
     expect(await read()).toMatchObject({ percent: 100, exhausted: true, resetAt: expect.any(String) });
+  });
+
+  let ip = 0;
+  /** 온보딩 마지막 단계의 사람. */
+  async function person() {
+    const session = await newSession(h);
+    const id = session.user.id;
+    await h.t.db.update(users).set({ name: '가나', onboardingStep: 'autonomy' }).where(eq(users.id, id));
+    await h.t.db.insert(pickles).values({ userId: id, name: '가나의 피클' });
+    const address = `10.1.0.${++ip}`;
+    const call = (method: 'GET' | 'POST' | 'PUT', url: string, payload?: object) => h.app.inject({ method, url, headers: bearer(session), remoteAddress: address, ...(payload ? { payload } : {}) });
+    const usage = async () => (await call('GET', '/v1/usage')).json();
+    const spend = (units = 1000) => chargeUsage(h.t.db, h.redis, id, units, new Date(h.clock.now));
+    const use = async (key: string) => (await call('POST', '/v1/usage/tickets/use', { key })).json();
+    const onboard = () => h.t.db.transaction((tx) => changeAutonomyTx(tx, id, 'ask_always'));
+    const told = async () => (await h.t.db.select({ body: messages.body }).from(messages).where(and(eq(messages.userId, id), eq(messages.role, 'pickle')))).map((m) => (m.body as { text?: string }).text);
+    return { id, call, usage, spend, use, onboard, told };
+  }
+
+  it('온보딩을 마치면 1장을 한 번 받고, 두 기기에서 함께 눌러도 한 장만 쓴다', async () => {
+    const a = await person();
+    await a.onboard();
+    await a.onboard();
+    expect((await a.usage()).tickets).toBe(1);
+    await h.t.db.insert(usageTickets).values({ userId: a.id, reason: 'friends', seq: 0 });
+    expect(await a.use('first')).toMatchObject({ result: 'unused', tickets: 2 });
+
+    await a.spend(usageSettings().dailyUnits);
+    const [one, two] = await Promise.all([a.use('phone'), a.use('tablet')]);
+    expect([one.result, two.result].sort()).toEqual(['unused', 'used']);
+    expect(await a.usage()).toMatchObject({ percent: 0, exhausted: false, tickets: 1 });
+    expect(await a.told()).toEqual(['티켓 1장을 사용했어요']);
+
+    // 같은 요청을 다시 보내면 더 쓰지 않는다.
+    await a.spend();
+    const key = one.result === 'used' ? 'phone' : 'tablet';
+    expect(await a.use(key)).toMatchObject({ result: 'used', tickets: 1 });
+  });
+
+  it('사용량이 0 이어도 오늘 전화 통수가 있으면 쓰고, 그 뒤의 전화부터 다시 센다', async () => {
+    const a = await person();
+    await a.onboard();
+    const calledAt = new Date(h.clock.now - 60_000);
+    await h.t.db.insert(phoneCalls).values(Array.from({ length: CALL_LIMITS.phonePerDay }, () => ({ userId: a.id, label: '치과', purpose: '확인', practice: true, status: 'completed' as const, calledAt })));
+    expect(await phoneLimitReached(h.t.db, a.id, new Date(h.clock.now))).toBe(true);
+    expect((await a.use('calls')).result).toBe('used');
+    expect(await phoneLimitReached(h.t.db, a.id, new Date(h.clock.now))).toBe(false);
+  });
+
+  it('자동 사용은 켠 사람의 소진에만 한 장 쓰고 채팅에 알린다', async () => {
+    const a = await person();
+    await a.onboard();
+    await h.t.db.insert(usageTickets).values({ userId: a.id, reason: 'friends', seq: 0 });
+    await a.spend(usageSettings().dailyUnits);
+    const start = () => ensureUsage(h.t.db, h.redis, a.id, new Date(h.clock.now));
+    expect(await start()).toBe(false);
+    expect((await a.call('PUT', '/v1/usage/auto', { auto: true })).json()).toMatchObject({ auto: true, tickets: 2 });
+    expect(await Promise.all([start(), start()])).toEqual([true, true]);
+    expect(await a.usage()).toMatchObject({ tickets: 1, exhausted: false });
+    expect(await start()).toBe(true);
+    expect((await a.usage()).tickets).toBe(1);
+    expect(await a.told()).toEqual(['티켓 1장을 자동으로 사용했어요']);
+  });
+
+  it('서로 추가한 친구가 3명이 되면 3장을 한 번 받는다', async () => {
+    const [me, ...friends] = [await person(), await person(), await person(), await person()];
+    const contactId = async (p: (typeof friends)[number]) => (await p.call('GET', '/v1/contact-id')).json().contactId as string;
+    const mine = await contactId(me!);
+    for (const [i, friend] of friends.entries()) {
+      expect((await me!.usage()).friends).toBe(i);
+      await me!.call('POST', '/v1/contacts', { contactId: await contactId(friend) });
+      await friend.call('POST', '/v1/contacts', { contactId: mine });
+    }
+    expect(await me!.usage()).toMatchObject({ tickets: 3 });
+    expect((await me!.usage()).friends).toBeUndefined();
+    const rows = await h.t.db.select().from(usageTickets).where(inArray(usageTickets.userId, friends.map((f) => f.id)));
+    expect(rows).toEqual([]);
   });
 });

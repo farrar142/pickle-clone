@@ -1,5 +1,5 @@
 {
-  "id": "cd029649-7b11-45e3-a349-bb4f1aa4aa23",
+  "id": "318b552e-ea81-4ee2-af20-0479781bbf88",
   "prevId": "cd3bae2e-8d9a-4036-8825-6e3a7e04c5db",
   "version": "7",
   "dialect": "postgresql",
@@ -5934,13 +5934,6 @@
           "notNull": true,
           "default": "'[]'::jsonb"
         },
-        "secrets": {
-          "name": "secrets",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'[]'::jsonb"
-        },
         "status": {
           "name": "status",
           "type": "text",
@@ -8969,6 +8962,13 @@
           "primaryKey": false,
           "notNull": true
         },
+        "kind": {
+          "name": "kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'full'"
+        },
         "seq": {
           "name": "seq",
           "type": "integer",
@@ -9047,6 +9047,10 @@
         "usage_tickets_reason_check": {
           "name": "usage_tickets_reason_check",
           "value": "\"usage_tickets\".\"reason\" IN ('onboarding', 'friends')"
+        },
+        "usage_tickets_kind_check": {
+          "name": "usage_tickets_kind_check",
+          "value": "\"usage_tickets\".\"kind\" IN ('full', 'half')"
         }
       },
       "isRLSEnabled": false

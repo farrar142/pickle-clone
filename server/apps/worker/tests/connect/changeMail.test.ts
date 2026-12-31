@@ -2,15 +2,17 @@
 import { createHash } from 'node:crypto';
 import { asc, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { cards, connectFlows, connections, messages, pendingActions, users, vaultKeys } from '@pickle/db';
+import { artifacts, cards, connectFlows, connections, messages, pendingActions, users, vaultKeys } from '@pickle/db';
 import { postMessage } from '@pickle/events';
 import { loadConnectSettings, type MailChangeCardState } from '@pickle/protocol';
 import { FakeSecretVault } from '@pickle/vault/testing';
+import { MemoryStore } from '@pickle/storage';
 import { startDevGoogle } from '../../../api/src/dev/devGoogle/index.js';
 import { linkFeature } from '@pickle/core/automation/link.js';
 import type { FeatureDeps, Features } from '@pickle/core/base/feature.js';
 import { createTurnRunner } from '@pickle/core/chat/turn.js';
 import { changeMailFeature, NO_PERMISSION_CARD, NOT_FOUND_TEXT } from '../../src/connect/changeMail.js';
+import { mailFileFeature } from '../../src/connect/mailFile.js';
 import { openMailSource } from '../../src/connect/sources.js';
 import { scriptedRouter, textReply, toolReply } from '../computerHelpers.js';
 import { createEnv, newSettingUser, type Env } from '../helpers.js';
@@ -21,7 +23,8 @@ let deps: FeatureDeps;
 let features: Features;
 const clock = new Date('2026-12-23T03:00:00Z');
 let next: Array<{ id: string; name: string; input: unknown }> = [];
-const scripted = scriptedRouter((p) => (p.roles.at(-1) === 'tool' ? textReply('알겠어요') : toolReply(next)));
+const scripted = scriptedRouter((p) => (p.system.startsWith('너는 사용자의 메일에 붙은 파일') ? textReply('첨부의 답') : p.roles.at(-1) === 'tool' ? textReply('알겠어요') : toolReply(next)));
+const store = new MemoryStore();
 
 beforeAll(async () => {
   e = await createEnv();
@@ -31,8 +34,8 @@ beforeAll(async () => {
     CONNECTIONS_ENABLED: '1', VAULT_GATE_URL: 'http://gate', PUBLIC_BASE_URL: 'https://pickle.test', GOOGLE_CLIENT_ID: 'c', GOOGLE_CLIENT_SECRET: 's',
     GOOGLE_TOKEN_URL: `${google.url}/token`, GOOGLE_REVOKE_URL: `${google.url}/revoke`, GMAIL_API_URL: google.url, CALENDAR_API_URL: `${google.url}/calendar/v3`,
   });
-  deps = { db: e.t.db, redis: e.redis, now: () => clock, router: scripted.router, connect, queues: e.queues, vault: new FakeSecretVault(), push: undefined as never };
-  features = { list: [linkFeature, changeMailFeature], deps };
+  deps = { db: e.t.db, redis: e.redis, now: () => clock, router: scripted.router, connect, queues: e.queues, vault: new FakeSecretVault(), push: undefined as never, store };
+  features = { list: [linkFeature, changeMailFeature, mailFileFeature], deps };
 });
 afterAll(async () => {
   google.server.close();
@@ -143,5 +146,24 @@ describe('change_mail', () => {
     expect((await actions(userId)).map((a) => a.kind)).toEqual(['connect']);
     const shown = (await e.t.db.select().from(cards).where(eq(cards.userId, userId))).map((c) => (c.state as { title?: string }).title);
     expect(shown).toContain(NO_PERMISSION_CARD.title);
+  });
+});
+
+describe('mail_file', () => {
+  it('첨부의 답은 읽는 모델이 말풍선으로 내고, 가져오면 채팅 첨부가 된다', async () => {
+    const userId = await connected('mail_read');
+    const posted = async (action: 'read' | 'save') => {
+      next = [{ id: crypto.randomUUID(), name: 'mail_file', input: { action, name: '회의안건' } }];
+      const { message } = await postMessage(e.t.db, e.redis, { userId, role: 'user', kind: 'text', body: { text: '메일 첨부 읽어 줘' }, clientId: crypto.randomUUID() });
+      await createTurnRunner(scripted.router, { features })({ db: e.t.db, redis: e.redis }, userId, message.id);
+    };
+    await posted('read');
+    expect((await bubbles(userId)).at(-1)).toBe('첨부의 답');
+
+    await posted('save');
+    await posted('save');
+    const files = await e.t.db.select().from(artifacts).where(eq(artifacts.userId, userId));
+    expect(files.map((f) => [f.name, f.tainted, !!f.messageId])).toEqual([['회의안건.txt', true, true], ['회의안건.txt', true, true]]);
+    expect((await store.get(files[0]!.objectKey))!.byteLength).toBe(files[0]!.size);
   });
 });
