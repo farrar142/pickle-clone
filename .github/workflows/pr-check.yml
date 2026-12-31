@@ -295,21 +295,26 @@ jobs:
           mode: restore
       - run: ./gradlew --no-daemon :crypto:iosSimulatorArm64Test :vault:iosSimulatorArm64Test :designsystem:iosSimulatorArm64Test :interpreter:iosSimulatorArm64Test :ui:iosSimulatorArm64Test :vault:linkDebugTestIosArm64 :storage:iosSimulatorArm64Test :storage:linkDebugTestIosArm64 :protocol:iosSimulatorArm64Test :protocol:linkDebugTestIosArm64
       - run: xcodebuild -project ../iosApp/iosApp.xcodeproj -scheme iosApp -destination 'generic/platform=iOS Simulator' -configuration Debug ARCHS=arm64 build
-      # 위 빌드의 산출물을 지우고 증분으로 다시 지어, 위젯 대상이 빌드되지 않고 App Group 권한도 빠지는지 본다.
-      - name: 기기 시험 구성은 위젯 없이 빌드된다
+      # 위 빌드의 산출물을 지우고 증분으로 다시 지어, 위젯이 App Group 대신 키체인 공유로 들어가는지와 PICKLE_WIDGET=0 이면 빠지는지 본다.
+      - name: 기기 시험 구성의 위젯은 App Group 을 쓰지 않는다
         run: |
           build() { xcodebuild -project ../iosApp/iosApp.xcodeproj -scheme iosApp -destination 'generic/platform=iOS Simulator' -configuration Debug ARCHS=arm64 "$@"; }
           products="$(build -showBuildSettings | awk '$1 == "BUILT_PRODUCTS_DIR" { print $3; exit }')"
           app="$products/iosApp.app"
-          group() { grep -rqa --exclude-dir=PlugIns com.apple.security.application-groups "$app"; }
+          has() { grep -rqa "$1" "$app"; }
+          clean() { rm -rf "$app" "$products/PickleWidget.appex"; }
           test -d "$app/PlugIns/PickleWidget.appex"
-          group
-          rm -rf "$app" "$products/PickleWidget.appex"
+          has com.apple.security.application-groups
+          clean
           build -xcconfig ../iosApp/DeviceTest.xcconfig build
+          test -d "$app/PlugIns/PickleWidget.appex"
+          has keychain-access-groups
+          if has com.apple.security.application-groups; then echo "App Group 권한이 들어 있다"; exit 1; fi
+          clean
+          build -xcconfig ../iosApp/DeviceTest.xcconfig PICKLE_WIDGET=0 build
           test -d "$app"
-          test ! -e "$products/PickleWidget.appex"
           test -z "$(find "$app" -name '*.appex')"
-          if group; then echo "App Group 권한이 들어 있다"; exit 1; fi
+          if has com.apple.security.application-groups || has keychain-access-groups; then echo "위젯 권한이 들어 있다"; exit 1; fi
 
   # 내 서버: 빈 기계에서 start.sh 하나로 띄우고 가입·채팅까지. 그 길의 파일을 바꾼 PR 에서만 돈다.
   start:
