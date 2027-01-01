@@ -28,6 +28,9 @@ interface Notifier {
     /** 기기에서 막혀 있으면 푸는 설정 화면을 여는 동작, 아니면 null. */
     fun unblock(kind: NotificationKind): (() -> Unit)?
 
+    /** 휴대폰이 앱의 알림을 모두 막고 있으면 그것을 푸는 설정을 여는 동작, 아니면 null. */
+    fun blockedSettings(): (() -> Unit)? = null
+
     /** 알림이 없는 곳(화면 테스트·미리보기). */
     object None : Notifier {
         override fun cancelSeen(cardIds: Set<String>) {}

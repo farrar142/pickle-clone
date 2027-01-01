@@ -40,8 +40,8 @@
     <string name="choice_more">顯示更多選項</string>
     <string name="choice_less">隱藏選項</string>
     <string name="draft_insert">插入到訊息</string>
-    <string name="ask_about">詢問這個項目</string>
-    <string name="ask_about_message">告訴我「%1$s」</string>
+    <string name="ask_about">用這個項目對話</string>
+    <string name="ask_about_message">再多告訴我一些「%1$s」的事。</string>
     <string name="link_open_title">要開啟連結嗎？</string>
     <string name="link_open">開啟</string>
     <string name="link_warning">這個網址可能通往和看起來不同的地方。請確認實際網址。</string>

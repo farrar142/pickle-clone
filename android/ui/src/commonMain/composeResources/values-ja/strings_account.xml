@@ -17,4 +17,8 @@
     <string name="pickle_profile_name">名前</string>
     <string name="error_underage">満%1$d歳から利用できます</string>
     <string name="error_offensive">使用できない表現です。</string>
+    <string name="birth_confirm_title">生年月日を確認してください</string>
+    <string name="birth_confirm_message">%1$sで保存しますか？19歳未満の場合、保存後は生年月日と利用国を変更できません。</string>
+    <string name="birth_confirm_save">保存</string>
+    <string name="birth_confirm_back">もう一度確認</string>
 </resources>

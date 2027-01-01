@@ -694,7 +694,7 @@
     <string name="tab_archive">收藏庫</string>
     <string name="tab_my">我的 Pickle</string>
     <string name="my_connected_apps">已連結的 App 和服務</string>
-    <string name="my_privacy">隱私權說明</string>
+    <string name="my_privacy">我們安全保護你的個人資料</string>
     <string name="my_payment">已連結的付款方式</string>
     <string name="my_secrets">其他機密資訊</string>
     <string name="my_visibility">資訊公開範圍設定</string>
@@ -841,6 +841,7 @@
     <string name="notifications_task_done">任務結束</string>
     <string name="notifications_progress">任務進度</string>
     <string name="notifications_device_off">此裝置上已關閉</string>
+    <string name="notifications_device_blocked">這支手機已封鎖通知。</string>
     <string name="notifications_error">無法載入通知設定</string>
     <string name="notifications_save_error">無法儲存。請再按一次。</string>
     <string name="notifications_quiet">安靜時段</string>
@@ -1391,7 +1392,7 @@
     <string name="signed_out_remote">你已被其他裝置登出。</string>
     <string name="signed_out_limit">登入的裝置太多，此裝置已登出。</string>
     <string name="signed_out_protection">為保護帳號，已登出</string>
-    <string name="signed_out_protection_hint">如果不是你本人操作，請重新設定密碼。</string>
+    <string name="signed_out_protection_hint">如果不是你本人操作，請重新登入並檢查帳號安全。</string>
     <string name="check_title">需要確認是你本人</string>
     <string name="check_confirm">確認</string>
     <string name="check_prompt">要保持登入請確認身分</string>

@@ -97,6 +97,8 @@ object IosNotifications : Notifier {
 
     override fun cancelRinging(phoneCallId: String) = remove(listOf(phoneCallId))
 
+    override fun blockedSettings(): (() -> Unit)? = unblock(NotificationKind.TaskDone)
+
     override fun unblock(kind: NotificationKind): (() -> Unit)? {
         refresh()
         if (!denied) return null

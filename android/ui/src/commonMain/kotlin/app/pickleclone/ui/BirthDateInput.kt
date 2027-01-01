@@ -32,6 +32,13 @@ object BirthDateInput {
         return parse(year, month, day)?.toString()
     }
 
+    /** 저장하면 바꿀 수 없게 되는 생년월일이다(한국의 만 19세 미만, 서버의 `birthLocked` 와 같다). */
+    fun locks(iso: String, country: String?, today: LocalDate): Boolean {
+        val born = LocalDate.parse(iso)
+        val beforeBirthday = today.month.ordinal < born.month.ordinal || (today.month == born.month && today.day < born.day)
+        return country == "KR" && today.year - born.year - (if (beforeBirthday) 1 else 0) < 19
+    }
+
     private fun parse(year: String, month: String, day: String): LocalDate? = try {
         LocalDate(year.toInt(), month.toInt(), day.toInt())
     } catch (_: Exception) {

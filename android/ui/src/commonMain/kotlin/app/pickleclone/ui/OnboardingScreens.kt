@@ -105,6 +105,13 @@ fun ProfileScreen(
     val today = remember { Clock.System.todayIn(TimeZone.currentSystemDefault()) }
     val issue = BirthDateInput.issue(year, month, day, today)
     val iso = BirthDateInput.isoOrNull(year, month, day, today)
+    var confirming by rememberSaveable { mutableStateOf(false) }
+    if (confirming && iso != null) {
+        BirthLockConfirm(iso, onConfirm = {
+            confirming = false
+            onSubmit(name, iso, marketing)
+        }, onDismiss = { confirming = false })
+    }
     IntroScreen(
         center = false,
         dock = {
@@ -112,7 +119,7 @@ fun ProfileScreen(
                 Consent(agreed, Res.string.terms_agree) { agreed = it }
                 Consent(marketing, Res.string.marketing_agree) { marketing = it }
             }
-            NextButton(enabled = name.isNotBlank() && iso != null && (agreed || !terms), busy = busy, onClick = { iso?.let { onSubmit(name, it, marketing) } })
+            NextButton(enabled = name.isNotBlank() && iso != null && (agreed || !terms), busy = busy, onClick = { iso?.let { if (BirthDateInput.locks(it, deviceRegion(), today)) confirming = true else onSubmit(name, it, marketing) } })
         },
     ) {
         Headline(stringResource(Res.string.profile_title))
