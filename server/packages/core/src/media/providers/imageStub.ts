@@ -26,4 +26,6 @@ function solidPng(): Buffer {
   return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk('IHDR', head), chunk('IDAT', deflateSync(pixels)), chunk('IEND', Buffer.alloc(0))]);
 }
 
-export const imageStub = (): ImageGenerator => ({ stub: true, generate: async () => ({ bytes: solidPng(), mime: 'image/png' }) });
+const solid = async () => ({ bytes: solidPng(), mime: 'image/png' });
+
+export const imageStub = (): ImageGenerator => ({ stub: true, generate: solid, edit: solid });
