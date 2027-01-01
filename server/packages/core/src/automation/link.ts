@@ -47,6 +47,7 @@ const FAILED_TEXT: Record<ConnectProvider, Partial<Record<ConnectionFailedReason
 };
 const NAVER_GUIDE_TEXT = '연결은 끊었어요. 네이버에서 만든 애플리케이션 비밀번호도 지워 주세요.';
 /** 비밀번호는 카드와 화면으로만 받는다(명세 06 §4). */
+const SETUP_GUIDE = '네이버 애플리케이션 비밀번호 화면은 브라우저·PC 도구로 열지 않는다. 설정은 네이버 메일 연결 카드의 단추로 안내한다.';
 const PASSWORD_GUIDE =
   '사용자가 채팅에 네이버 애플리케이션 비밀번호를 적으면 그 값을 쓰거나 옮겨 적지 않는다. 네이버에서 그 비밀번호를 지우고 새로 만들어, 채팅이 아니라 네이버 메일 연결 칸에 넣으라고 안내한다.';
 export const CARD: Record<ConnectTarget, { title: string; body: string; buttonLabel: string }> = {
@@ -257,6 +258,7 @@ async function saveNaver(deps: FeatureDeps, flow: { userId: string; connectionId
     granted: { mail: true, calendar: false },
     keyRecord: record.kind === 'vault_secret' && nodeNaver(deps) ? { ...record, release: true } : record,
     bind: payload.bind,
+    serverSealed: false,
     status: 'connected' as const,
     mailOn: existing ? existing.mailOn : true,
     calendarOn: false,
@@ -282,6 +284,60 @@ function connectedText(row: Connection): string {
   return `${row.accountEmail} 구글 계정을 연결했어요.${partial}${reading}`;
 }
 
+/** 연결을 만든 뒤: 알리고, 연결 카드를 닫고, 밀린 일을 잇고, 첫 읽기를 줄 세운다. */
+async function linked(deps: FeatureDeps, userId: string, provider: ConnectProvider, row: Connection, key: string): Promise<void> {
+  // `linked` 는 연결 흐름이 끝났다는 뜻이다. 앱은 이것으로 다른 `connection.updated` 와 가른다.
+  await emit(deps, userId, 'connection.updated', { connectionId: row.id, linked: provider });
+  await say(deps, userId, connectedText(row), `connect:${key}`);
+  const pending = await takePending(deps, userId, provider);
+  await closeActions(deps, userId, and(eq(pendingActions.kind, 'connect'), eq(pendingActions.state, 'open'), sql`${pendingActions.payload}->>'provider' = ${provider}`), { state: 'done', statusText: '연결했어요' });
+  // 첫 읽기 앞에서 만든다: 읽기를 마치고 나오는 브리핑 제안이 그 뒤에 온다.
+  await makePending(deps, userId, pending);
+  await queueRead(deps, userId, row);
+}
+
+/**
+ * 설정 맡기기가 만든 앱 비밀번호로 연결한다(명세 21 §10). 메일함에 로그인해 본 뒤에 금고에 봉하고, 서버가 만든 기록이라고
+ * 표시한다. 실패는 까닭만 돌려준다(값은 어디에도 싣지 않는다).
+ */
+export async function linkSealedNaver(deps: FeatureDeps, o: { userId: string; connectionId: string | null; taskId: string; email: string; password: string }): Promise<ConnectionFailedReason | null> {
+  const { userId, email } = o;
+  try {
+    await (await imapLogin(deps.connect.naverImap, email, o.password)).close();
+    const accountKey = `naver:${email}`;
+    const [existing] = await deps.db.select().from(connections).where(eq(connections.accountKey, accountKey)).limit(1);
+    if (existing && existing.userId !== userId) return 'in_use';
+    if (o.connectionId && existing?.id !== o.connectionId) return 'wrong_account';
+    if (existing?.status === 'disconnecting') return 'failed';
+    const [key] = await deps.db.select({ keyId: vaultKeys.keyId }).from(vaultKeys).where(eq(vaultKeys.userId, userId)).limit(1);
+    if (!key || !deps.vault) return 'failed';
+    const { record } = await deps.vault.store({ userId, keyId: key.keyId, name: recordName(), sites: [NAVER_SITE], value: o.password, context: '네이버 메일 설정' });
+    const values = {
+      accountEmail: email,
+      granted: { mail: true, calendar: false },
+      keyRecord: nodeNaver(deps) ? { ...record, release: true } : record,
+      bind: null,
+      serverSealed: true,
+      status: 'connected' as const,
+      mailOn: existing ? existing.mailOn : true,
+      calendarOn: false,
+    };
+    const [row] = existing
+      ? await deps.db.update(connections).set(values).where(and(eq(connections.id, existing.id), ne(connections.status, 'disconnecting'))).returning()
+      : await deps.db.insert(connections).values({ ...values, userId, provider: 'naver', accountKey }).onConflictDoNothing({ target: connections.accountKey }).returning();
+    if (!row) return 'failed';
+    await linked(deps, userId, 'naver', row, `setup:${o.taskId}`);
+    return null;
+  } catch (e) {
+    if (e instanceof ImapError && e.code === 'auth') return 'auth';
+    if (e instanceof VaultError && e.code === 'delegation_absent') return 'access_off';
+    console.warn('[worker] 연결 실패', { provider: 'naver', error: (e as Error).name });
+    return 'failed';
+  }
+}
+
+export const naverFailedText = (reason: ConnectionFailedReason): string => FAILED_TEXT.naver[reason] ?? FAILED_TEXT.naver.failed;
+
 async function complete(deps: FeatureDeps, job: Job<'complete'>): Promise<void> {
   // api 가 표를 쓴 흐름만 한 번 잡는다. 코드와 verifier 는 잡는 즉시 행에서 지우고, 행은 끝날 때 지운다(죽으면 정리가 알린다).
   const flow = await deps.db.transaction(async (tx) => {
@@ -295,14 +351,7 @@ async function complete(deps: FeatureDeps, job: Job<'complete'>): Promise<void> 
   const provider: ConnectProvider = flow.appChallenge === NAVER_FLOW ? 'naver' : 'google';
   try {
     const row = provider === 'naver' ? await saveNaver(deps, flow, JSON.parse(flow.code!) as NaverFlowPayload) : await saveGoogle(deps, flow, flow.code!);
-    // `linked` 는 연결 흐름이 끝났다는 뜻이다. 앱은 이것으로 다른 `connection.updated` 와 가른다.
-    await emit(deps, job.userId, 'connection.updated', { connectionId: row.id, linked: provider });
-    await say(deps, job.userId, connectedText(row), `connect:${flow.state}`);
-    const pending = await takePending(deps, job.userId, provider);
-    await closeActions(deps, job.userId, and(eq(pendingActions.kind, 'connect'), eq(pendingActions.state, 'open'), sql`${pendingActions.payload}->>'provider' = ${provider}`), { state: 'done', statusText: '연결했어요' });
-    // 첫 읽기 앞에서 만든다: 읽기를 마치고 나오는 브리핑 제안이 그 뒤에 온다.
-    await makePending(deps, job.userId, pending);
-    await queueRead(deps, job.userId, row);
+    await linked(deps, job.userId, provider, row, flow.state);
   } catch (e) {
     const reason = e instanceof Rejected ? e.reason : 'failed';
     console.warn('[worker] 연결 실패', { provider, reason, error: (e as Error).name });
@@ -310,6 +359,13 @@ async function complete(deps: FeatureDeps, job: Job<'complete'>): Promise<void> 
   } finally {
     await deps.db.delete(connectFlows).where(eq(connectFlows.state, flow.state));
   }
+}
+
+
+/** 설정 맡기기 작업을 만든다. 같은 사용자의 것이 돌고 있으면 그대로 둔다. */
+/** api 가 만든 설정 작업을 컴퓨터 줄에 세운다. 그사이 취소한 작업은 실행이 집지 않는다. */
+async function naverSetupTask(deps: FeatureDeps, job: Job<'naver_setup'>): Promise<void> {
+  await deps.queues.computerQueue.enqueue(job.taskId, job.userId);
 }
 
 async function disconnect(deps: FeatureDeps, job: Job<'disconnect'>): Promise<void> {
@@ -393,12 +449,13 @@ async function sweep(deps: FeatureDeps): Promise<void> {
 
 export const linkFeature: WorkerFeature = {
   name: 'connect-link',
-  connectJobs: { complete, disconnect },
+  connectJobs: { complete, disconnect, naver_setup: naverSetupTask },
   sweep,
   async chatTools(deps, ctx) {
     if (!deps.connect.enabled) return null;
     const have = await connectedServices(deps.db, ctx.userId);
     const guides = have.mail ? [] : [PASSWORD_GUIDE];
+    if (deps.connect.naverSetup) guides.push(SETUP_GUIDE);
     // 읽는 모델이 없으면 연결을 열지 않는다.
     const offered: ConnectTarget[] = [];
     const phone = await hasCalendarDevice(deps.db, ctx.userId);

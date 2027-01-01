@@ -409,6 +409,11 @@
     <string name="connect_summary_not_naver">send mail without your tap, delete or move mail, change read status</string>
     <string name="connect_naver_warning_top">An application password can access all your mail; mail is sent only when you tap the card</string>
     <string name="connect_naver_locked">Can’t edit while checking</string>
+    <string name="connect_naver_manual">Enter the app password myself</string>
+    <string name="connect_naver_setup">Let Pickle set it up</string>
+    <string name="connect_naver_setup_cancel">Cancel this setup request</string>
+    <string name="connect_naver_2fa_keep">If you turn off 2-step verification after connecting, the app password is deleted and the connection stops working.</string>
+    <string name="connect_naver_no_chat">Don’t send the app password in chat. Enter it only on this screen.</string>
     <string name="connect_problem_account_title">Could not connect the %1$s account</string>
     <string name="explore_empty">Pull to refresh</string>
     <string name="explore_popular">Most requested today</string>

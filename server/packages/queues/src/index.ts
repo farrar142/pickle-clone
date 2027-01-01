@@ -74,6 +74,8 @@ export type ConnectJob =
   | { kind: 'calendar_add'; userId: string; actionId: string }
   | { kind: 'mail_change'; userId: string; actionId: string }
   | { kind: 'mail_send'; userId: string; actionId: string }
+  /** 네이버 메일 설정 맡기기 작업을 만든다(명세 21 §10). */
+  | { kind: 'naver_setup'; userId: string; taskId: string }
   /** 버리는 MCP 토큰 기록(명세 18 §9). `record` 는 봉한 암호문이다. */
   | { kind: 'mcp_release'; userId: string; serverId: string; record: object; revoke: boolean; server?: { url: string; name: string } }
   /** 노드가 토큰을 받은 MCP 연결의 도구를 읽고 마무리한다(명세 03 §11). */

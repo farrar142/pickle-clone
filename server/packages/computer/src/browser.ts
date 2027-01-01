@@ -2,6 +2,7 @@ import { chromium, errors, type Browser, type BrowserContext, type ElementHandle
 import type { Press, PressGate } from './press.js';
 import { BrowserToolError, PageStalledError } from './errors.js';
 import { ComputerGoneError } from './launcher.js';
+import { naverSetup, type NaverSetup, type NaverSetupUrls } from './naverSetup.js';
 import { localTargets, startGuard, withoutUrls, type Guard, type GuardOptions, type GuardStats } from './guard.js';
 import { BrowserProbe, type PageProbe } from './probe.js';
 import { BrowserTakeover, type TakeoverScreen } from './takeover.js';
@@ -514,6 +515,18 @@ export class BrowserSession {
       }
     }
     return session;
+  }
+
+  /** 네이버 메일 설정 스크립트(명세 21 §10). 피클 창에서 돈다. */
+  setup(urls: NaverSetupUrls): NaverSetup {
+    this.own();
+    this.leaveIfClosed();
+    return naverSetup(() => this.current, urls);
+  }
+
+  /** 지금 창을 빈 화면으로 돌린다. */
+  async blank(): Promise<void> {
+    await this.current.goto('about:blank').catch(() => {});
   }
 
   /** 코드가 여는 확인(명세 11 §9). */

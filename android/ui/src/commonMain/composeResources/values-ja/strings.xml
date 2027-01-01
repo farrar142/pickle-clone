@@ -409,6 +409,11 @@
     <string name="connect_summary_not_naver">カードを押していないメールの送信、削除・移動、既読状態の変更</string>
     <string name="connect_naver_warning_top">アプリケーションパスワードはメール全体にアクセスできます。送信はカードを押した時だけです</string>
     <string name="connect_naver_locked">確認中は変更できません</string>
+    <string name="connect_naver_manual">アプリパスワードを自分で入力する</string>
+    <string name="connect_naver_setup">Pickleに設定を任せる</string>
+    <string name="connect_naver_setup_cancel">今回の設定リクエストを取り消す</string>
+    <string name="connect_naver_2fa_keep">接続したあとに2段階認証をオフにすると、アプリパスワードが削除されて接続が切れます。</string>
+    <string name="connect_naver_no_chat">アプリパスワードはチャットで送らず、この画面にだけ入力してください。</string>
     <string name="connect_problem_account_title">%1$s アカウントを連携できませんでした</string>
     <string name="explore_empty">引っ張って更新</string>
     <string name="explore_popular">今日よく頼まれたこと</string>

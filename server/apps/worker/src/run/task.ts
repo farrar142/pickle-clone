@@ -10,10 +10,12 @@ import type { ComputerProvider } from '../computer/computer.js';
 import { STARTING_LABEL } from '@pickle/core/base/texts.js';
 import { pendingInterrupt, takeCancel, type ResumeQueue } from '@pickle/core/task/interrupt.js';
 import { transitionTask } from '@pickle/core/task/taskState.js';
+import { NAVER_SETUP } from '@pickle/protocol';
 import { loadTaskTools, type Features } from '@pickle/core/base/feature.js';
 import type { PaymentWallet } from '@pickle/core/purchase/wallet.js';
 import type { FileExtractor } from '@pickle/core/base/fileExtractor.js';
 import { isResumable, markReleased, type PermissionLimits } from '@pickle/core/task/permission.js';
+import { runNaverSetup } from '../connect/naverSetup.js';
 import { releasePc, type PcDeps } from '../pc/pc.js';
 import { discardOneTime } from '../purchase/vaultFill.js';
 import type { PushSender } from '@pickle/core/notify/push.js';
@@ -159,6 +161,8 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
     broken = { e };
   }
   restoreEarly(d, s);
+  // 설정 맡기기(명세 21 §10)는 모델 없이 스크립트로 돈다.
+  const setup = d.handoff?.calls[0]?.name === NAVER_SETUP;
   // 컴퓨터는 처음 쓸 때 연다. 첫 호출이 컴퓨터 도구이거나 컴퓨터를 쓰던 것을 이어 갈 때만 미리 연다.
   const opensFirst =
     !pcMode &&
@@ -166,7 +170,7 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
     !broken &&
     // 정지한 계정의 작업은 자리도 컴퓨터도 잡지 않고 닫는다(명세 21 §16.22).
     !(await isSuspended(db, userId)) &&
-    (resumeRequestId ? await usedComputer(db, taskId) : d.runId === null && !!d.handoff?.calls[0] && isComputerToolName(d.handoff.calls[0].name));
+    (resumeRequestId ? await usedComputer(db, taskId) : d.runId === null && !!d.handoff?.calls[0] && (setup || isComputerToolName(d.handoff.calls[0].name)));
   // 칸이 없으면 상태와 카드를 건드리지 않고 기다린다.
   const noSeat = opensFirst && busy ? await busy.take() : null;
   if (noSeat) return noSeat;
@@ -208,6 +212,10 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
     ]);
     await publishStatus(redis, userId, task.title ?? null);
 
+    if (setup) {
+      await runNaverSetup(d, s);
+      return;
+    }
     // 부탁 작업에는 여섯째 조각의 도구를 주지 않는다(상대가 주인의 메일·일정에 닿지 않게).
     d.feature = await loadTaskTools(peer ? undefined : deps.features, { userId, taskId, outside: d.outside });
     await graph!.run();

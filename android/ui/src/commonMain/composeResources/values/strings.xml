@@ -409,6 +409,11 @@
     <string name="connect_summary_not_naver">카드를 누르지 않은 메일 보내기, 지우기·옮기기, 읽음 표시 바꾸기</string>
     <string name="connect_naver_warning_top">애플리케이션 비밀번호로는 메일 전체에 접근할 수 있어요. 메일은 카드를 눌러야 보내요</string>
     <string name="connect_naver_locked">확인하는 동안에는 고칠 수 없어요</string>
+    <string name="connect_naver_manual">앱 비밀번호 직접 입력하기</string>
+    <string name="connect_naver_setup">피클에게 설정 맡기기</string>
+    <string name="connect_naver_setup_cancel">이번 설정 요청 취소</string>
+    <string name="connect_naver_2fa_keep">연결한 뒤 2단계 인증을 끄면 애플리케이션 비밀번호가 지워져 연결이 끊겨요.</string>
+    <string name="connect_naver_no_chat">애플리케이션 비밀번호는 채팅으로 보내지 말고 이 화면에만 넣어 주세요.</string>
     <string name="connect_problem_account_title">%1$s 계정을 연결하지 못했어요</string>
     <string name="explore_empty">당겨서 새로 고침</string>
     <string name="explore_popular">오늘 많이 맡긴 일</string>
