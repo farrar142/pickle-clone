@@ -19,15 +19,6 @@ export interface AccountProfileDto {
   link: string;
 }
 
-/** `PUT /v1/profile`. */
-export interface SaveProfileRequest {
-  version: number;
-  name: string;
-  pronouns: string;
-  bio: string;
-  lightIntro: string;
-}
-
 /** `GET /v1/users/{공개 값}/profile`. */
 export interface UserProfileDto {
   name: string;

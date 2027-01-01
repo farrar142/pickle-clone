@@ -218,7 +218,6 @@ internal val MY_HISTORY_PAGE = MyPage.History.name
 internal val MY_ACCOUNT_PAGE = MyPage.Account.name
 internal val MY_NOTIFICATIONS_PAGE = MyPage.Notifications.name
 internal val MY_DISPLAY_PAGE = MyPage.Display.name
-internal val MY_LANGUAGE_PAGE = MyPage.Language.name
 internal val MY_SECURITY_PAGE = MyPage.Security.name
 internal val MY_REPORT_PAGE = MyPage.Report.name
 internal val MY_SHARING_PAGE = MyPage.Sharing.name
