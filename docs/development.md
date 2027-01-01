@@ -128,7 +128,7 @@ adb install -r app/build/outputs/apk/prod/debug/app-prod-debug.apk
 ```sh
 cd android
 ./gradlew :crypto:iosSimulatorArm64Test :vault:iosSimulatorArm64Test :designsystem:iosSimulatorArm64Test :interpreter:iosSimulatorArm64Test :ui:iosSimulatorArm64Test :storage:iosSimulatorArm64Test :protocol:iosSimulatorArm64Test
-xcodebuild -project ../iosApp/iosApp.xcodeproj -target iosApp -sdk iphonesimulator -configuration Debug ARCHS=arm64 build
+xcodebuild -project ../iosApp/iosApp.xcodeproj -scheme iosApp -destination 'generic/platform=iOS Simulator' -configuration Debug ARCHS=arm64 build
 ```
 
 - 처음 한 번 `crypto/build-libcrypto.sh` 가 OpenSSL 공식 소스를 받아 해시를 확인하고 `crypto/build/openssl` 에 `libcrypto.a` 를 만든다.
