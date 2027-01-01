@@ -11,12 +11,33 @@ class LoginCodeTest {
     fun 번호를_건네는_글만_번호로_읽는다() {
         assertEquals(TypedCode("482913", "••••"), typedLoginCode("482913"))
         assertEquals(TypedCode("482913", "인증번호는 •••• 이에요"), typedLoginCode("인증번호는 482 913 이에요"))
-        assertEquals("A1B2C3", typedLoginCode("A1B2C3")?.code)
-        assertEquals("482913", typedLoginCode("문자로 온 번호가 482913인데 빨리 넣어 줘")?.code)
-        assertNull(typedLoginCode("150000원 넘으면 취소해"))
-        assertNull(typedLoginCode("iphone15"))
-        assertNull(typedLoginCode("2027년 1월에 제주도 가는 표를 알아봐 줘"))
-        assertNull(typedLoginCode("고마워"))
+    }
+
+    @Test
+    fun 번호만_적었거나_번호를_알려_주는_말만_번호로_본다() {
+        val table = listOf(
+            "482913" to "482913",
+            " 482 913 이야" to "482913",
+            "여기 482913" to "482913",
+            "482913 왔어요" to "482913",
+            "it's 4821" to "4821",
+            "482913です" to "482913",
+            "인증번호는 482913이에요, 빨리 해 줘" to "482913",
+            "문자로 온 번호가 482913인데 빨리 넣어 줘" to "482913",
+            "簡訊收到的驗證碼是 482913 請幫我輸入一下" to "482913",
+            "Doğrulama kodu 482913" to "482913",
+            "A1B2C3" to "A1B2C3",
+            "3000원만 써" to null,
+            "2027년 예약해" to null,
+            "3시 30분으로 해 줘" to null,
+            "1234로 예약해" to null,
+            "150000원 넘으면 취소해" to null,
+            "\$1500 까지만" to null,
+            "주문번호 1234567 취소해" to null,
+            "iphone15" to null,
+            "그만해 줘" to null,
+        )
+        assertEquals(table, table.map { (said, _) -> said to typedLoginCode(said)?.code })
     }
 
     @Test
