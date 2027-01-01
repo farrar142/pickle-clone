@@ -128,6 +128,8 @@ data class LoggedInDevice(
     val appVersion: String? = null,
     val lastSeenAt: String? = null,
     val current: Boolean = false,
+    /** 이 기기에서 로그아웃시킬 수 있다. 알리지 않는 서버에는 그 길이 없다. */
+    val removable: Boolean = false,
 )
 
 /** `GET /v1/account/security`(명세 21 §16.26). */

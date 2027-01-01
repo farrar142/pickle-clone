@@ -648,8 +648,8 @@ private fun DeviceList(loadDevices: suspend () -> List<LoggedInDevice>?, onSignO
     }
     when (val s = state) {
         is DevicesState.Loaded -> LazyColumn(Modifier.fillMaxSize()) {
-            items(s.items, key = { it.id }) { d -> DeviceRow(d, if (signOutOther == null || d.current) null else ({ target = d.id })) }
-            if (signOutOther != null && s.items.any { !it.current }) {
+            items(s.items, key = { it.id }) { d -> DeviceRow(d, if (signOutOther == null || !d.removable) null else ({ target = d.id })) }
+            if (signOutOther != null && s.items.any { it.removable }) {
                 item {
                     PickleButton(
                         stringResource(Res.string.devices_sign_out_others),
