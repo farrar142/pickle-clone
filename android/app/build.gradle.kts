@@ -54,6 +54,8 @@ val prodNameResDir = if (appName == null) translatedNameResDir("prod", "Pickle C
 // 스테이징 주소는 저장소에 두지 않는다: 환경 변수 PICKLE_STAGING_URL(CI 는 Secret STAGING_SERVER_URL) 또는 -Ppickle.stagingUrl.
 val stagingServerUrl = (providers.gradleProperty("pickle.stagingUrl").orNull ?: providers.environmentVariable("PICKLE_STAGING_URL").orNull ?: "http://staging.example.test:55400").trimEnd('/')
 val stagingUri = URI(stagingServerUrl)
+// 운영 APK 가 스테이징 링크를 알아보게 넣는 주소. 스테이징 주소를 주지 않은 빌드는 가려내지 않는다.
+val knownStagingUrl = stagingServerUrl.takeIf { providers.gradleProperty("pickle.stagingUrl").isPresent || !providers.environmentVariable("PICKLE_STAGING_URL").orNull.isNullOrBlank() }.orEmpty()
 // 직접 조작 화면(live)의 주소. 없으면 빈 값이고 앱은 그 화면을 열지 않는다.
 val liveUrl = (providers.gradleProperty("pickle.liveUrl").orNull ?: providers.environmentVariable("PICKLE_LIVE_URL").orNull ?: "").trimEnd('/')
 val vaultNodeTrust = (providers.gradleProperty("pickle.vaultNodeTrust").orNull ?: providers.environmentVariable("PICKLE_VAULT_NODE_TRUST").orNull ?: "").trim()
@@ -103,6 +105,7 @@ android {
     productFlavors {
         create("prod") {
             dimension = "env"
+            buildConfigField("String", "OTHER_SERVER_URL", "\"$knownStagingUrl\"")
         }
         // 스테이징: oracle-tokyo 의 http 서버(Tailscale 안)를 본다. 평문은 그 IP 만 network_security_config 로 허용한다.
         create("staging") {
@@ -112,6 +115,7 @@ android {
             resValue("string", "app_name", "피클 스테이징")
             buildConfigField("String", "SERVER_BASE_URL", "\"$stagingServerUrl\"")
             buildConfigField("String", "LIVE_URL", "\"$stagingLiveUrl\"")
+            buildConfigField("String", "OTHER_SERVER_URL", "\"$serverUrl\"")
             manifestPlaceholders["serverScheme"] = stagingUri.scheme
             manifestPlaceholders["serverHost"] = stagingUri.host
             manifestPlaceholders["cleartext"] = "false"

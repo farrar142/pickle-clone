@@ -78,6 +78,7 @@ import app.pickleclone.ui.resources.phonebook_connect
 import app.pickleclone.ui.resources.qr_unavailable
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
+import app.pickleclone.ui.linkNotice
 import org.jetbrains.compose.resources.stringResource
 import org.jetbrains.compose.resources.StringResource
 
@@ -139,7 +140,12 @@ internal fun AddContact(
                         return@launch
                     }
                     val found = ContactLink.parse(read, ui.serverBaseUrl) ?: read.takeIf(BARE_ID::matches)
-                    if (found != null) onFound(found) else error = Res.string.contact_not_found
+                    val other = ui.otherBuild?.takeIf { it.owns(read, ui.serverBaseUrl) }
+                    when {
+                        other != null -> error = other.linkNotice
+                        found != null -> onFound(found)
+                        else -> error = Res.string.contact_not_found
+                    }
                 }
             },
             wide,

@@ -52,6 +52,8 @@
 	<string>$(PICKLE_KEYCHAIN_GROUP)</string>
 	<key>PickleServerURL</key>
 	<string>$(PICKLE_SERVER_URL)</string>
+	<key>PickleOtherServerURL</key>
+	<string>$(PICKLE_OTHER_SERVER_URL)</string>
 	<key>PickleLiveURL</key>
 	<string>$(PICKLE_LIVE_URL)</string>
 	<key>PickleVaultNodeTrust</key>

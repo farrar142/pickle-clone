@@ -1,6 +1,7 @@
 package app.pickleclone.ui.peer
 
 import androidx.compose.runtime.staticCompositionLocalOf
+import app.pickleclone.protocol.OtherBuild
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -28,8 +29,10 @@ class ContactsUi(
     val scanner: QrScanner = QrScanner { null },
     /** 번호 연락처. null 이면 그 화면이 없다. */
     val phonebook: PhonebookUi? = null,
+    /** QR 로 읽은 링크가 다른 빌드의 것인지 가린다. */
+    val otherBuild: OtherBuild? = null,
 ) {
-    fun withScanner(scanner: QrScanner) = ContactsUi(service, serverBaseUrl, changes, pendingContact, onContactLinkShown, scanner, phonebook)
+    fun withScanner(scanner: QrScanner) = ContactsUi(service, serverBaseUrl, changes, pendingContact, onContactLinkShown, scanner, phonebook, otherBuild)
 }
 
 val LocalContacts = staticCompositionLocalOf<ContactsUi?> { null }

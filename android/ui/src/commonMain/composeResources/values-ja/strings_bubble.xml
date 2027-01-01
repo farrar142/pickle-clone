@@ -48,6 +48,8 @@
     <string name="link_warning">見た目と違う場所につながるおそれがあるアドレスです。実際のアドレスを確認してください。</string>
     <string name="link_blocked_title">開けないリンクです</string>
     <string name="link_blocked_body">この形式のリンクは開けません。</string>
+    <string name="link_build_staging">Pickle ステージング（テスト）ビルドのリンクです。</string>
+    <string name="link_build_production">Pickle 正式版のリンクです。</string>
     <string name="link_call_title">電話アプリを開きますか？</string>
     <string name="link_call">電話アプリを開く</string>
     <string name="link_sms_title">SMSを送りますか？</string>

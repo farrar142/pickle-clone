@@ -48,6 +48,8 @@
     <string name="link_warning">這個網址可能通往和看起來不同的地方。請確認實際網址。</string>
     <string name="link_blocked_title">無法開啟的連結</string>
     <string name="link_blocked_body">無法開啟這種格式的連結。</string>
+    <string name="link_build_staging">這是 Pickle staging 測試版的連結。</string>
+    <string name="link_build_production">這是 Pickle 正式版的連結。</string>
     <string name="link_call_title">要開啟電話 App 嗎？</string>
     <string name="link_call">開啟電話</string>
     <string name="link_sms_title">要傳簡訊嗎？</string>
