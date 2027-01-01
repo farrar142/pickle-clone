@@ -41,7 +41,7 @@ class NotYetTest {
     fun 마이에서_보관함_줄과_알림_줄을_감춘다() {
         home()
         rule.tab("나의 피클")
-        rule.onNodeWithText("계정 보호").assertExists()
+        rule.onNodeWithText("내 계정").assertExists()
         rule.onNodeWithText("연결").assertDoesNotExist() // 줄이 다 빠진 묶음은 제목도 없다
         for (hidden in listOf("알림 설정", "결제 수단", "차단한 사람")) rule.onNodeWithText(hidden, substring = true).assertDoesNotExist()
     }

@@ -17,6 +17,11 @@ import androidx.compose.material3.RadioButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.platform.LocalUriHandler
+import app.pickleclone.designsystem.PickleButton
+import app.pickleclone.designsystem.Text
 import androidx.compose.ui.semantics.Role
 import app.pickleclone.designsystem.BubbleColor
 import app.pickleclone.designsystem.BubbleSwatch
@@ -48,7 +53,9 @@ import app.pickleclone.ui.resources.display_theme
 import app.pickleclone.ui.resources.display_theme_dark
 import app.pickleclone.ui.resources.display_theme_light
 import app.pickleclone.ui.resources.display_theme_system
-import app.pickleclone.ui.resources.my_language
+import app.pickleclone.ui.resources.language_settings_continue
+import app.pickleclone.ui.resources.language_settings_message
+import app.pickleclone.ui.resources.language_settings_title
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 
@@ -65,23 +72,6 @@ fun DisplayPage(display: Display) {
                     ThemeChoice.Dark -> Res.string.display_theme_dark
                 }
             })
-        }
-        if (display.languageSelectable) {
-            SectionTitle(stringResource(Res.string.my_language))
-            for (value in AppLanguage.entries) {
-                // 언어 이름은 그 언어로 적어 번역하지 않는다.
-                val name = when (value) {
-                    AppLanguage.System -> stringResource(Res.string.display_language_system)
-                    AppLanguage.Korean -> "한국어"
-                    AppLanguage.English -> "English"
-                    AppLanguage.Japanese -> "日本語"
-                }
-                ListRow(
-                    name,
-                    Modifier.selectable(value == display.language, role = Role.RadioButton) { display.chooseLanguage(value) },
-                    leading = { RadioButton(value == display.language, onClick = null) },
-                )
-            }
         }
         SectionTitle(stringResource(Res.string.display_tab_order))
         for ((index, tab) in display.tabs.withIndex()) {
@@ -126,6 +116,39 @@ fun DisplayPage(display: Display) {
         })
     }
 }
+
+/** 「언어」. 앱 안에서 고를 수 없는 휴대폰(iOS)은 설정 앱으로 안내한다. */
+@Composable
+fun LanguagePage(display: Display) {
+    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+        if (!display.languageSelectable) {
+            val uris = LocalUriHandler.current
+            SectionTitle(stringResource(Res.string.language_settings_title))
+            Column(Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal), verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.md)) {
+                Text(stringResource(Res.string.language_settings_message))
+                PickleButton(stringResource(Res.string.language_settings_continue), { runCatching { uris.openUri(SYSTEM_SETTINGS_URI) }; Unit }, Modifier.fillMaxWidth())
+            }
+            return@Column
+        }
+        for (value in AppLanguage.entries) {
+            // 언어 이름은 그 언어로 적어 번역하지 않는다.
+            val name = when (value) {
+                AppLanguage.System -> stringResource(Res.string.display_language_system)
+                AppLanguage.Korean -> "한국어"
+                AppLanguage.English -> "English"
+                AppLanguage.Japanese -> "日本語"
+            }
+            ListRow(
+                name,
+                Modifier.selectable(value == display.language, role = Role.RadioButton) { display.chooseLanguage(value) },
+                leading = { RadioButton(value == display.language, onClick = null) },
+            )
+        }
+    }
+}
+
+/** iOS 의 이 앱 설정 화면. */
+internal const val SYSTEM_SETTINGS_URI = "app-settings:"
 
 @Composable
 private fun <T> Options(
