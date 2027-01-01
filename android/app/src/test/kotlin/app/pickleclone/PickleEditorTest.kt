@@ -41,7 +41,8 @@ class PickleEditorTest {
                 PickleTheme { PickleProfile("삐뺘", {}, {}) }
             }
         }
-        rule.onNodeWithContentDescription("피클 편집").performClick()
+        // 사진 밖으로 나온 연필 자체를 누른다.
+        rule.onNodeWithContentDescription("피클 편집", useUnmergedTree = true).performClick()
         rule.onNodeWithText("피클 편집").assertExists()
         rule.onNodeWithText("✓ 기본").assertExists()
         rule.onNodeWithText("단색").performClick()

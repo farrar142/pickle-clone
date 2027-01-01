@@ -149,9 +149,9 @@ fun PickleProfile(pickleName: String, onBack: () -> Unit, onSpeak: (String) -> U
         } else {
             SubPage(pickleName, back) {
                 Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-                    // 사진과 연필은 편집 화면의 첫 갈래를 연다.
+                    // 사진과 연필은 편집 화면의 첫 갈래를 연다. 사진 밖의 연필도 눌리게 양옆을 누르는 범위에 넣는다.
                     val first = parts.firstOrNull()
-                    Box(Modifier.align(Alignment.CenterHorizontally).padding(vertical = PickleTheme.spacing.lg).then(if (first != null) Modifier.clickable { editing = first } else Modifier)) {
+                    Box(Modifier.align(Alignment.CenterHorizontally).padding(vertical = PickleTheme.spacing.lg).then(if (first != null) Modifier.clickable { editing = first } else Modifier).padding(horizontal = PickleTheme.sizes.icon)) {
                         PickleDisc(PickleTheme.sizes.pickleLg)
                         if (first != null) Icon(painterResource(PickleIcons.Writing), contentDescription = stringResource(Res.string.pickle_edit), Modifier.align(Alignment.BottomEnd).offset(x = PickleTheme.sizes.icon).size(PickleTheme.sizes.icon), tint = MaterialTheme.colorScheme.primary)
                     }
