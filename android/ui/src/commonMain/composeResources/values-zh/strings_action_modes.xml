@@ -1,0 +1,19 @@
+<resources>
+    <string name="action_allow">允許</string>
+    <string name="action_ask">先詢問</string>
+    <string name="action_event_add">新增行程</string>
+    <string name="action_event_change">修改行程</string>
+    <string name="action_event_delete">刪除行程</string>
+    <string name="action_invite_reply">回覆邀請</string>
+    <string name="action_mail_organize">整理郵件（封存・標籤・已讀）</string>
+    <string name="action_mail_trash">郵件移到垃圾桶</string>
+    <string name="mail_change_failed">無法變更郵件。請再按一次</string>
+    <string name="mail_send_from">寄件帳號</string>
+    <string name="mail_send_to">收件人</string>
+    <string name="mail_send_cc">副本</string>
+    <string name="mail_send_bcc">密件副本</string>
+    <string name="mail_send_subject">主旨</string>
+    <string name="mail_send_attachments">附件</string>
+    <string name="mail_send_pick">請選擇收件地址</string>
+    <string name="mail_send_failed">無法寄出郵件。請再按一次</string>
+</resources>

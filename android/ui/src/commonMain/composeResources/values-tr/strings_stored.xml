@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="stored_input_waiting">Girişini bekliyor</string>
+    <string name="stored_choice_waiting">Seçimini bekliyor</string>
+    <string name="stored_approval_waiting">İzin bekliyor</string>
+    <string name="stored_answered">Yanıtını aldım</string>
+    <string name="stored_preparing">Hazırlanıyor</string>
+    <string name="stored_cancelled">İptal edildi</string>
+    <string name="stored_saved">Kasaya kaydedildi</string>
+    <string name="stored_card_saved">Kart kaydedildi</string>
+    <string name="stored_turned_on">Açıldı</string>
+    <string name="stored_pay_here">Ödeyip buraya girmeye karar verildi</string>
+    <string name="stored_enter_here">Buraya girmeye karar verildi</string>
+    <string name="stored_sent">Gönderildi</string>
+    <string name="stored_handed">Teslim edildi</string>
+    <string name="stored_forgot_password">Parolayı bilmediğini söyledin</string>
+    <string name="stored_forgot_id">Kullanıcı adını bilmediğini söyledin</string>
+    <string name="stored_behind">Önceki iş bitince başlar</string>
+</resources>

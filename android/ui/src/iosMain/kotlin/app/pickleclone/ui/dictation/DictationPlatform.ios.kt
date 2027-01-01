@@ -160,7 +160,7 @@ private class IosSpeech : DeviceSpeech {
 
     private fun listen(id: Int, lang: String, listener: SpeechListener) {
         // 모르는 언어면 만들지 못한다.
-        val recognizer = runCatching { SFSpeechRecognizer(NSLocale(localeIdentifier = lang)) }.getOrNull()
+        val recognizer = runCatching { SFSpeechRecognizer(NSLocale(localeIdentifier = if (lang == "zh") "zh-TW" else lang)) }.getOrNull()
         if (recognizer == null || !recognizer.isAvailable()) {
             listener.onError(SpeechError.Unavailable)
             return

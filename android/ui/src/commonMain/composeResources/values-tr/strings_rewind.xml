@@ -1,0 +1,11 @@
+<resources>
+    <string name="bubble_reply">Yanıtla</string>
+    <string name="bubble_rewind">Buradan itibaren sil</string>
+    <string name="rewind_title">Bu mesajdan itibaren silinsin mi?</string>
+    <string name="rewind_message">Bu mesajdan sonraki konuşma silinir ve geri getirilemez. Pickle'ın hatırladıkları kalır; onları “Pickle'ın bildikleri” bölümünden ayrıca sil. Görevler, gönderilenler ve planlananlar iptal edilmez.</string>
+    <string name="rewind_unfinished">Henüz bitmemiş bir iş var</string>
+    <string name="rewind_failed">Silinemedi</string>
+    <string name="reply_deleted">Silinen mesaj</string>
+    <string name="reply_cancel">Yanıtı iptal et</string>
+    <string name="rewind_unfinished_message">Görev bitince veya durunca yeniden silebilirsin</string>
+</resources>

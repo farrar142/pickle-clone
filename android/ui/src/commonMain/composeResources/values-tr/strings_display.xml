@@ -1,0 +1,23 @@
+<resources>
+    <string name="display_theme">Tema</string>
+    <string name="display_theme_system">Sistem ayarı</string>
+    <string name="display_theme_light">Açık</string>
+    <string name="display_theme_dark">Koyu</string>
+    <string name="display_text">Yazı boyutu</string>
+    <string name="display_text_small">Küçük yazı</string>
+    <string name="display_text_normal">Normal yazı</string>
+    <string name="display_text_large">Büyük yazı</string>
+    <string name="display_bubble">Balon rengi</string>
+    <string name="display_bubble_default">Varsayılan</string>
+    <string name="display_bubble_black">Siyah</string>
+    <string name="display_bubble_cream">Krem</string>
+    <string name="display_bubble_lavender">Lavanta</string>
+    <string name="display_bubble_teal">Turkuaz</string>
+    <string name="display_bubble_pink">Pembe</string>
+    <string name="display_photo">Profil fotoğrafı boyutu</string>
+    <string name="display_photo_hidden">Gizli</string>
+    <string name="display_photo_small">Küçük</string>
+    <string name="display_photo_normal">Orta</string>
+    <string name="display_photo_large">Büyük</string>
+    <string name="display_photo_xlarge">Çok büyük</string>
+</resources>

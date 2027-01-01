@@ -1,0 +1,5 @@
+<resources>
+    <string name="call_end">Kapat</string>
+    <string name="call_channel">Aramalar</string>
+    <string name="call_ongoing">Aramada</string>
+</resources>

@@ -299,6 +299,8 @@
 				ko,
 				en,
 				ja,
+				"zh-Hant",
+				tr,
 				Base,
 			);
 			mainGroup = A10000000000000000000005;

@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="look_change">Görünümü değiştir</string>
+    <string name="look_save">Kaydet</string>
+    <string name="look_save_failed">Kaydedilemedi</string>
+    <string name="look_default">Varsayılan</string>
+    <string name="look_plain">Düz</string>
+    <string name="look_consonant">Ünsüz harf</string>
+    <string name="look_figure">Şekil</string>
+    <string name="look_tab_color">Renk</string>
+    <string name="look_tab_shape">Şekil</string>
+    <string name="look_tab_material">Malzeme</string>
+    <string name="look_shape_named">%1$s şekli</string>
+    <string name="look_material_named">%1$s malzemesi</string>
+    <string name="look_color_green">Yeşil</string>
+    <string name="look_color_blue">Mavi</string>
+    <string name="look_color_purple">Mor</string>
+    <string name="look_color_pink">Pembe</string>
+    <string name="look_color_red">Kırmızı</string>
+    <string name="look_color_orange">Turuncu</string>
+    <string name="look_color_yellow">Sarı</string>
+    <string name="look_color_gray">Gri</string>
+    <string name="look_color_brown">Kahverengi</string>
+    <string name="look_color_indigo">Lacivert</string>
+    <string name="look_color_teal">Turkuaz</string>
+    <string name="look_color_olive">Zeytin yeşili</string>
+    <string name="look_figure_round">Yuvarlak</string>
+    <string name="look_figure_drop">Damla</string>
+    <string name="look_figure_bean">Fasulye</string>
+    <string name="look_figure_cloud">Bulut</string>
+    <string name="look_figure_star">Yıldız</string>
+    <string name="look_figure_heart">Kalp</string>
+    <string name="look_figure_square">Kare</string>
+    <string name="look_figure_flower">Çiçek</string>
+    <string name="look_material_matte">Mat</string>
+    <string name="look_material_jelly">Jöle</string>
+    <string name="look_material_knit">Örgü</string>
+    <string name="look_material_dots">Benekli</string>
+    <string name="look_material_clay">Oyun hamuru</string>
+    <string name="look_material_metal">Metal</string>
+    <string name="look_material_fuzz">Tüylü</string>
+    <string name="look_material_wool">Yün</string>
+    <string name="look_material_balloon">Balon</string>
+    <string name="look_material_glow">Parıltı</string>
+    <string name="look_material_ice">Buz</string>
+    <string name="look_material_gem">Mücevher</string>
+</resources>

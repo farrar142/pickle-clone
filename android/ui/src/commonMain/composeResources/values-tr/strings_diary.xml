@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="diary_title">Ortak anılar</string>
+    <string name="diary_empty">Henüz ortak anı yok</string>
+    <string name="diary_subject">Başlık</string>
+    <string name="diary_body">Metin</string>
+    <string name="diary_save">Kaydet</string>
+    <string name="diary_edit">Düzenle</string>
+    <string name="diary_delete">Sil</string>
+    <string name="diary_delete_confirm">Bu anı silinsin mi?</string>
+    <string name="diary_delete_warning">Bu geri alınamaz.</string>
+    <string name="diary_failed">İşlem yapılamadı. Tekrar dene.</string>
+</resources>

@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="account_profile_title">Profil</string>
+    <string name="account_profile_name">Ad</string>
+    <string name="profile_pronouns">Zamirler</string>
+    <string name="profile_light_intro">Kısa tanıtım</string>
+    <string name="profile_bio">Hakkında</string>
+    <string name="profile_photo">Profil fotoğrafı</string>
+    <string name="profile_photo_change">Fotoğrafı değiştir</string>
+    <string name="profile_photo_remove">Fotoğrafı kaldır</string>
+    <string name="profile_edit">Profili düzenle</string>
+    <string name="profile_save">Kaydet</string>
+    <string name="profile_share">Profil bağlantısını paylaş</string>
+    <string name="profile_save_failed">Kaydedilemedi</string>
+    <string name="profile_load_failed">Profil yüklenemedi</string>
+    <string name="profile_retry">Tekrar dene</string>
+    <string name="profile_conflict">Profil başka bir cihazda değiştirildi</string>
+    <string name="profile_reload">Güncel halini yükle</string>
+    <string name="profile_unavailable">Bu profil açılamıyor</string>
+    <string name="profile_follow">Takip et</string>
+    <string name="profile_unfollow">Takibi bırak</string>
+    <string name="profile_follow_failed">Takip edilemedi</string>
+    <string name="profile_draft_title">Tanıtım taslağı</string>
+    <string name="profile_draft_apply">Bu taslağı kullan</string>
+    <string name="profile_draft_new">Yeni taslak gör</string>
+    <string name="profile_draft_discard">Vazgeç</string>
+    <string name="profile_draft_new_say">Profilim için yeni bir tanıtım taslağı yaz</string>
+</resources>
