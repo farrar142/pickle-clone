@@ -102,11 +102,13 @@ class UsageScreenTest {
 
         rule.onNodeWithText("초기화 티켓 획득하기").performScrollTo().performClick()
         waitForText("절반 티켓 2,300원")
-        rule.onNodeWithText("전체 티켓 4,600원").performScrollTo().performClick()
-        rule.waitUntil(5_000) { fake.requests.any { it.path == "/v1/usage/purchases" } }
         rule.onNode(hasSetTextAction() and hasText("https://")).performScrollTo().performTextInput("https://example.com/post")
+        // 구매 뒤의 다시 읽기가 검토 상태를 지우지 않게 서버의 답도 바꾼다.
+        fake.on("GET", "/v1/usage", state.dropLast(1) + ""","review":"pending"}""")
         rule.onNodeWithText("후기 링크 내기").performScrollTo().performClick()
         waitForText("검토 중")
+        rule.onNodeWithText("전체 티켓 4,600원").performScrollTo().performClick()
+        rule.waitUntil(5_000) { fake.requests.any { it.path == "/v1/usage/purchases" } }
     }
 }
 
