@@ -1331,4 +1331,16 @@
     <string name="login_request_device">%1$s · %2$s</string>
     <string name="login_request_allow">승인</string>
     <string name="login_request_deny">거절</string>
+    <string name="devices_sign_out_others">다른 기기 모두 로그아웃</string>
+    <string name="devices_sign_out_others_confirm">다른 기기에서 모두 로그아웃할까요?</string>
+    <string name="devices_sign_out_other_confirm">%1$s에서 로그아웃할까요?</string>
+    <string name="devices_sign_out_failed">로그아웃하지 못했어요. 다시 시도해 주세요.</string>
+    <string name="signed_out_remote">다른 기기에서 로그아웃했어요.</string>
+    <string name="signed_out_limit">로그인한 기기가 너무 많아 이 기기를 로그아웃했어요.</string>
+    <string name="signed_out_protection">계정 보호를 위해 로그아웃했어요</string>
+    <string name="signed_out_protection_hint">본인이 한 것이 아니면 비밀번호를 다시 정해 주세요.</string>
+    <string name="check_title">본인 확인이 필요해요</string>
+    <string name="check_confirm">확인</string>
+    <string name="check_prompt">로그인을 유지하려면 본인 확인</string>
+    <string name="check_need_lock">휴대폰 화면 잠금을 켜고 다시 로그인해 주세요.</string>
 </resources>

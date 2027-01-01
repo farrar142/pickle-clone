@@ -19,6 +19,10 @@ export interface Config {
   refreshTokenTtlSeconds: number;
   /** 직전 갱신 토큰을 한 번 더 받아 주는 시간(동시 갱신 대비). */
   refreshGraceSeconds: number;
+  /** 계정 하나가 함께 로그인할 수 있는 기기 수. 넘으면 가장 오래 쓰지 않은 기기를 로그아웃한다. */
+  maxDevices: number;
+  /** 앱이 본인 확인을 다시 묻는 주기(일). */
+  unlockCheckDays: number;
   /** 사용자당 1분에 보낼 수 있는 `message.send` 수. */
   chatRatePerMinute: number;
   /** 사용자당 1분에 보낼 수 있는 `permission.answer` 수. */
@@ -177,6 +181,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     accessTokenTtlSeconds: int(env, 'ACCESS_TOKEN_TTL_SECONDS', 900),
     refreshTokenTtlSeconds: int(env, 'REFRESH_TOKEN_TTL_SECONDS', 2592000),
     refreshGraceSeconds: int(env, 'REFRESH_GRACE_SECONDS', 10),
+    maxDevices: int(env, 'MAX_DEVICES', 10),
+    unlockCheckDays: int(env, 'UNLOCK_CHECK_DAYS', 30),
     chatRatePerMinute: int(env, 'CHAT_RATE_PER_MINUTE', 20),
     permissionAnswerRatePerMinute: int(env, 'PERMISSION_ANSWER_RATE_PER_MINUTE', 30),
     judgeHoldMs: int(env, 'JUDGE_HOLD_MS', 60_000),

@@ -1333,4 +1333,16 @@
     <string name="login_request_device">%1$s · %2$s</string>
     <string name="login_request_allow">Approve</string>
     <string name="login_request_deny">Deny</string>
+    <string name="devices_sign_out_others">Log out all other devices</string>
+    <string name="devices_sign_out_others_confirm">Log out all other devices?</string>
+    <string name="devices_sign_out_other_confirm">Log out of %1$s?</string>
+    <string name="devices_sign_out_failed">Couldn\'t log out. Please try again.</string>
+    <string name="signed_out_remote">You were logged out from another device.</string>
+    <string name="signed_out_limit">This device was logged out because too many devices are signed in.</string>
+    <string name="signed_out_protection">You were logged out to protect your account</string>
+    <string name="signed_out_protection_hint">If this wasn\'t you, reset your password.</string>
+    <string name="check_title">Confirm it\'s you</string>
+    <string name="check_confirm">Confirm</string>
+    <string name="check_prompt">Confirm to stay logged in</string>
+    <string name="check_need_lock">Turn on a screen lock on your phone, then log in again.</string>
 </resources>

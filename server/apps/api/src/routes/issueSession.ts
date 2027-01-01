@@ -1,9 +1,10 @@
 import { randomUUID } from 'node:crypto';
-import { and, eq, isNull } from 'drizzle-orm';
-import { devices, sessions, users } from '@pickle/db';
+import { and, desc, eq, gt, inArray, isNull, ne } from 'drizzle-orm';
+import { devices, sessions, trustedDevices, users } from '@pickle/db';
 import { cutLive, disableCalendarDevice, publishEnvelope, publishSessionCut, type Envelope } from '@pickle/events';
 import { ACCOUNT_DELETING, type LoginMethod } from '@pickle/protocol';
 import type { AppContext } from '../app.js';
+import { closeCutCalls } from '../callCut.js';
 import { ApiError } from '../http.js';
 import { markFreshLogin } from '../reauth.js';
 import { refreshToken, sha256Hex, signAccessToken } from '../session.js';
@@ -26,7 +27,7 @@ export async function issueSession(ctx: AppContext, userId: string, device: Devi
   let closedCards: { userId: string; envs: Envelope[] } | null = null;
   const result = await db.transaction(async (tx) => {
     // 삭제 접수가 잠근 사용자 행을 기다렸다가 본다.
-    const [owner] = await tx.select({ deletingAt: users.deletingAt }).from(users).where(eq(users.id, userId)).for('share');
+    const [owner] = await tx.select({ deletingAt: users.deletingAt }).from(users).where(eq(users.id, userId)).for('no key update');
     if (owner?.deletingAt) throw new ApiError(409, ACCOUNT_DELETING, '계정을 지우는 중이에요.');
     const [existing] = await tx.select().from(devices).where(eq(devices.id, deviceId)).limit(1);
     if (!existing) {
@@ -50,13 +51,32 @@ export async function issueSession(ctx: AppContext, userId: string, device: Devi
       refreshHash: sha256Hex(refresh),
       expiresAt: new Date(now() + config.refreshTokenTtlSeconds * 1000),
     });
-    return { sessionId, refresh, replaced };
+    // 기기가 상한을 넘으면 가장 오래 쓰지 않은 기기부터 로그아웃한다. 새 로그인은 막지 않는다.
+    const others = await tx
+      .select({ id: sessions.id, deviceId: devices.id })
+      .from(sessions)
+      .innerJoin(devices, eq(devices.id, sessions.deviceId))
+      .where(and(eq(sessions.userId, userId), ne(sessions.id, sessionId), isNull(sessions.revokedAt), gt(sessions.expiresAt, at)))
+      .orderBy(desc(devices.lastSeenAt), devices.id);
+    const over = others.slice(Math.max(config.maxDevices - 1, 0));
+    if (over.length > 0) {
+      await tx.update(sessions).set({ revokedAt: at, endReason: 'limit' }).where(inArray(sessions.id, over.map((o) => o.id)));
+      await tx.update(devices).set({ fcmToken: null }).where(inArray(devices.id, over.map((o) => o.deviceId)));
+      await tx.delete(trustedDevices).where(and(eq(trustedDevices.userId, userId), inArray(trustedDevices.deviceId, over.map((o) => o.deviceId))));
+    }
+    return { sessionId, refresh, replaced, over: over.map((o) => o.id) };
   });
   const cut = closedCards as { userId: string; envs: Envelope[] } | null;
   for (const env of cut?.envs ?? []) await publishEnvelope(ctx.redis, cut!.userId, env);
   await cutLive(db, ctx.redis, [...new Set(result.replaced.map((r) => r.userId))]);
   // 같은 사람의 다시 로그인은 닫지 않는다: 앱이 새 토큰을 저장하기 전에 닫히면 옛 갱신 토큰이 거절돼 로그아웃된다.
   await publishSessionCut(ctx.redis, result.replaced.filter((r) => r.userId !== userId).map((r) => r.id));
+  if (result.over.length > 0) {
+    await publishSessionCut(ctx.redis, result.over);
+    await cutLive(db, ctx.redis, [userId]);
+    await closeCutCalls(ctx, userId, { only: result.over });
+    await clearTransfer(ctx.redis, userId);
+  }
   await markFreshLogin(ctx.redis, result.sessionId, now());
   for (const owner of new Set(result.replaced.map((r) => r.userId))) await clearTransfer(ctx.redis, owner);
   const [user] = await db.select({ id: users.id, name: users.name, onboardingStep: users.onboardingStep }).from(users).where(eq(users.id, userId)).limit(1);
