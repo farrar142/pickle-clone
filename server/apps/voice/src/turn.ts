@@ -35,7 +35,7 @@ import {
   SHOW_PHONE_NUMBER,
   NO_OPEN_CARD_NOTE,
 } from '@pickle/agent';
-import { hasOpenPhoneCard, usagePromptLine, ensureUsage } from '@pickle/events';
+import { hasOpenPhoneCard, usagePromptLine, ensureUsage, periodStopText } from '@pickle/events';
 import { messages, users, type Db, notRewound } from '@pickle/db';
 import { languageOf, localize, loadCallSettings, loadConnectSettings, maskCardNumbers } from '@pickle/protocol';
 import { DEFAULT_PREFIX, type Queues } from '@pickle/queues';
@@ -105,7 +105,7 @@ export const BYE_TEXT = '네, 끊을게요.';
 /** 하루 사용량이 다하면 지금 답을 마치고 이 말 뒤에 끊는다(명세 21 §3). */
 export const USAGE_BYE_TEXT = '오늘 사용량을 다 써서 끊을게요';
 /** 주·월·년 한도에 닿았을 때. */
-export const USAGE_PERIOD_BYE_TEXT = '사용량을 다 써서 끊을게요';
+export const USAGE_PERIOD_BYE_TEXT = '이만 끊을게요.';
 export const REFUSED_TEXT = '그건 채팅에 적거나 카드를 눌러 주세요.';
 
 export const LOCK_TIMING = { retryMs: 500, noticeMs: 2_000, giveUpMs: 20_000 } as const;
@@ -337,7 +337,8 @@ export function createCallTurn(deps: CallTurnDeps): CallTurn {
   async function endIfExhausted(input: CallTurnInput, say: (chunk: string) => void, spoke: boolean): Promise<boolean> {
     if (await ensureUsage(deps.db, deps.redis, input.userId, deps.now())) return false;
     const [u] = await deps.db.select({ locale: users.locale }).from(users).where(eq(users.id, input.userId));
-    say(`${spoke ? '\n' : ''}${localize(u?.locale ?? 'ko', USAGE_BYE_TEXT)}`);
+    const stop = await periodStopText(deps.db, input.userId, deps.now());
+    say(`${spoke ? '\n' : ''}${localize(u?.locale ?? 'ko', stop ? `${stop}\n${USAGE_PERIOD_BYE_TEXT}` : USAGE_BYE_TEXT)}`);
     input.hangUp?.();
     return true;
   }

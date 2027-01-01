@@ -169,6 +169,11 @@ export function nextPeriodReset(now: Date, timeZone: string, period: UsagePeriod
 
 const PERIOD_WORDS: Record<UsagePeriod, string> = { week: '이번 주', month: '이번 달', year: '올해' };
 
+/** 닿은 한도와 다시 쓸 수 있는 때(명세 21 §3). */
+export function usageLimitText(resetAt: Date, now: Date, period?: UsagePeriod): string {
+  return usageExhaustedText(resetAt, now, period).split('\n')[0]!;
+}
+
 /** 소진 중에 온 말의 고정 말풍선(명세 21 §3). 지난 앱도 이 글을 본다. */
 export function usageExhaustedText(resetAt: Date, now: Date, period?: UsagePeriod): string {
   const left = Math.max(1, Math.ceil((resetAt.getTime() - now.getTime()) / 60_000));

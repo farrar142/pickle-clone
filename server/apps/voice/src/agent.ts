@@ -2,7 +2,7 @@
 import { errorKind } from '@pickle/agent';
 import { and, eq } from 'drizzle-orm';
 import { calls, cards, phoneCalls, pickles, tasks, users } from '@pickle/db';
-import { activateCall, agentCallTimeout, closeCall, heartbeatCall, keepSample, postMessage, usageSettings, type Subscriber, usageNow } from '@pickle/events';
+import { activateCall, agentCallTimeout, closeCall, heartbeatCall, keepSample, postMessage, usageSettings, type Subscriber, periodStopText } from '@pickle/events';
 import { EDGE_LANGUAGE_VOICES, CALL_LIMITS, localize, maskCardNumbers, sttLanguage, type CallEndReason, type UsageSettings } from '@pickle/protocol';
 import { AGENT_IDENTITY, userIdentity, type PhoneLine, type RealtimeTransport, type RoomSession, type SpeechToText, type SttSession, type TextToSpeech } from '@pickle/voice';
 import type { VoiceJob } from '@pickle/queues';
@@ -235,7 +235,10 @@ export async function runCall(deps: AgentDeps, job: VoiceJob, shutdown: AbortSig
         const settings = deps.usage ?? usageSettings();
         if (settings.dailyUnits === 0) talk.start();
         else {
-          const bye = async () => finish('usage_exhausted', localize(locale, (await usageNow(db, userId, deps.now(), settings)).period ? USAGE_PERIOD_BYE_TEXT : USAGE_BYE_TEXT));
+          const bye = async () => {
+            const stop = await periodStopText(db, userId, deps.now(), settings);
+            await finish('usage_exhausted', localize(locale, stop ? `${stop}\n${USAGE_PERIOD_BYE_TEXT}` : USAGE_BYE_TEXT));
+          };
           stopMeter = meterCall({
             db,
             redis,

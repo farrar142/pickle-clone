@@ -78,6 +78,15 @@ describe('통화 API', () => {
     expect([refused.statusCode, refused.json().error.code]).toEqual([429, 'usage_exhausted']);
   });
 
+  it('월간 한도가 찼으면 그 한도와 다시 쓸 수 있는 때를 말한다', async () => {
+    vi.stubEnv('USAGE_MONTHLY_UNITS', '100');
+    const me = await user(h);
+    await chargeUsage(h.t.db, h.redis, me.id, 100, new Date(h.clock.now));
+    const refused = await me.call('POST', '/v1/calls');
+    expect(refused.json().error.message).toMatch(/^이번 달 한도를 다 썼어요\. .+ 뒤에 다시 쓸 수 있어요\.$/);
+    vi.unstubAllEnvs();
+  });
+
   it('연결됐던 통화는 말이 없어도 채팅에 한 줄이 남고, 연결되지 못한 통화는 남기지 않는다', async () => {
     const me = await user(h);
     const lines = async () => (await me.call('GET', '/v1/messages')).json().messages as Array<{ role: string; clientId: string; body: unknown }>;

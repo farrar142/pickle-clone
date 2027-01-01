@@ -3,7 +3,7 @@ import { chargeUsage, usageSettings } from '@pickle/events';
 import { eq } from 'drizzle-orm';
 import { simulateReadableStream } from 'ai';
 import { MockLanguageModelV4 } from 'ai/test';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { CHANGE_MISSED_TEXT, type ModelRouter } from '@pickle/agent';
 import { calls, permissionRequests, phoneCalls, pickles, tasks, users } from '@pickle/db';
 import { postMessage } from '@pickle/events';
@@ -278,5 +278,14 @@ describe('사용량 소진', () => {
     expect(await collect(turnWith(m.router)(input(u, '여보세요', u.bubble('여보세요'), over)))).toBe(`네, 말씀하세요.\n${USAGE_BYE_TEXT}`);
     expect(await collect(turnWith(m.router)(input(u, '또', u.bubble('또'), over)))).toBe(USAGE_BYE_TEXT);
     expect([hung, m.seen.length]).toEqual([2, 1]);
+  });
+
+  it('주간 한도로 멈추면 그 한도와 다시 쓸 수 있는 때를 말한다', async () => {
+    vi.stubEnv('USAGE_WEEKLY_UNITS', '100');
+    const u = await caller();
+    await chargeUsage(e.t.db, e.redis, u.userId, 100);
+    const said = await collect(turnWith(streaming(async () => textReply('네.')).router)(input(u, '여보세요', u.bubble('여보세요'))));
+    expect(said).toMatch(/^이번 주 한도를 다 썼어요\. .+ 뒤에 다시 쓸 수 있어요\.\n이만 끊을게요\.$/);
+    vi.unstubAllEnvs();
   });
 });

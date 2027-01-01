@@ -1,5 +1,5 @@
 /** 끝내기: 답을 마무리해 닫거나, 그만두라는 말로 닫거나, 실패로 닫는다. */
-import { CANCELLED_TEXT } from '@pickle/events';
+import { CANCELLED_TEXT, periodStopText } from '@pickle/events';
 import { PAY_STOPPED_TEXT } from '@pickle/core/purchase/payGate.js';
 import { PageStalledError } from '@pickle/computer';
 import type { ModelMessage } from 'ai';
@@ -179,7 +179,9 @@ export async function fail(d: Desk, s: State, e: unknown): Promise<void> {
     // 피클이 이미 답으로 사정을 말했으면(결과 없음·파일 못 씀) 고정 문구는 겹쳐 붙이지 않는다. 카드의 「실패」로 충분하고,
     // 남긴 문서는 뒤따르는 파일 카드가 보여 준다(문서가 남았을 때도 말풍선이 둘이 되어 뜻이 겹쳤다, S22).
     const silent = d.answered && (code === 'no_result' || code === 'file_not_saved');
-    const text = taskFailedText(code, kept, !(s.permitted ? s.touchedAfterAnswer : s.everTouched));
+    // 주·월·년 한도로 멈췄으면 그 한도와 다시 쓸 수 있는 때를 말한다.
+    const stop = code === 'usage_over' ? await periodStopText(db, userId, d.now()) : null;
+    const text = stop ?? taskFailedText(code, kept, !(s.permitted ? s.touchedAfterAnswer : s.everTouched));
     if (!silent) await postMessage(db, redis, { userId, role: 'pickle', kind: 'text', body: { text, [SYSTEM_BODY_FLAG]: true, taskCardId: d.card.id }, clientId: `task-failed:${taskId}` }).catch((pe) => console.error('[worker] 실패 안내 실패', { taskId }, pe));
     if (kept > 0) await saveResultFiles({ db, redis, store: deps.store!, userId, taskId, files: s.files.list() }).catch((se) => logFailure('task_files_not_kept', { taskId }, se));
     await d.notify(false, oneLine(text));

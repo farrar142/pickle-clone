@@ -887,7 +887,7 @@ export const CATALOG: ReadonlyArray<readonly [ko: string, en: string, ja: string
   ['오늘 한도를 다 썼어요.', 'You’ve reached today’s limit.', '今日の上限に達しました。'],
   ['곧 통화 시간이 끝나요', 'The call is about to end', 'まもなく通話時間が終わります'],
   ['오늘 사용량을 다 써서 끊을게요', 'You’ve used up today’s limit, so I’ll hang up now', '今日の利用量を使い切ったので、切りますね'],
-  ['사용량을 다 써서 끊을게요', 'You’ve used up your limit, so I’ll hang up now', '利用量を使い切ったので、切りますね'],
+  ['이만 끊을게요.', 'I’ll hang up now.', 'それでは切りますね。'],
   ['링크를 확인해 주세요.', 'Please check the link.', 'リンクを確認してください。'],
   ['티켓을 쓸 수 없어요.', 'Tickets aren’t available.', 'チケットは利用できません。'],
   ['이미 낸 후기가 있어요.', 'You’ve already submitted a review.', 'レビューはすでに送信されています。'],

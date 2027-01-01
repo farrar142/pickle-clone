@@ -1,7 +1,7 @@
 // 하루 사용량의 셈·창·상태(명세 21 §3). 셈은 `chargeUsage` 한 곳이고, 소진은 `usageStanding` 으로 본다.
 import { and, count, desc, eq, gt, isNull, lte, sql } from 'drizzle-orm';
 import { contacts, reviewSubmissions, usagePeriods, usageTickets, usageCharges, usageWindows, users, type Db, type DbExecutor } from '@pickle/db';
-import { DEFAULT_TIME_ZONE, loadUsageSettings, nextPeriodReset, nextUsageReset, USAGE_OVER_RATIO, USAGE_PERIODS, type UsagePeriod, type UsageResponse, type UsageSettings } from '@pickle/protocol';
+import { DEFAULT_TIME_ZONE, usageLimitText, loadUsageSettings, nextPeriodReset, nextUsageReset, USAGE_OVER_RATIO, USAGE_PERIODS, type UsagePeriod, type UsageResponse, type UsageSettings } from '@pickle/protocol';
 import type { Redis } from 'ioredis';
 import { isSuspended } from './suspended.js';
 import { publishEvent } from './bus.js';
@@ -80,6 +80,12 @@ export async function usageNow(db: Db, userId: string, now: Date = new Date(), s
     }
   }
   return out;
+}
+
+/** 주·월·년 한도가 닿아 멈출 때 할 말. 하루 한도면 null(자리마다 정한 말을 한다). */
+export async function periodStopText(db: Db, userId: string, now: Date = new Date(), settings: UsageSettings = usageSettings()): Promise<string | null> {
+  const { period, resetAt } = await usageNow(db, userId, now, settings);
+  return period ? usageLimitText(resetAt, now, period) : null;
 }
 
 export async function usageStanding(db: Db, userId: string, now: Date = new Date(), settings: UsageSettings = usageSettings()): Promise<UsageStanding> {

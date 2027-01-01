@@ -4,7 +4,7 @@ import { and, eq, inArray, isNull, ne } from 'drizzle-orm';
 import type { Redis } from 'ioredis';
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import { calls, phoneCalls, phoneUsage, users, type DbExecutor } from '@pickle/db';
-import { closeCall, forgetBlockEvidence, lockCallSlots, openCalls, publishEvent, settleDeadPhoneUsage, staleCall, ensureUsage } from '@pickle/events';
+import { closeCall, forgetBlockEvidence, lockCallSlots, openCalls, publishEvent, settleDeadPhoneUsage, staleCall, ensureUsage, periodStopText } from '@pickle/events';
 import type { CallAvailability, CallError, CallJoinResponse } from '@pickle/protocol';
 import { userIdentity, VoiceGatewayStatusError, type VoiceGateway, type VoiceHealth } from '@pickle/voice';
 import type { AppContext } from '../app.js';
@@ -151,7 +151,10 @@ export function registerCallRoutes(app: FastifyInstance, ctx: AppContext): void 
       return slotBlock(tx, userId, ctx.calls.maxConcurrent, voice);
     });
     if (full) return callError(reply, full);
-    if (!(await ensureUsage(db, redis, userId, new Date(now())))) return callError(reply, 'usage_exhausted');
+    if (!(await ensureUsage(db, redis, userId, new Date(now())))) {
+      const stop = await periodStopText(db, userId, new Date(now()));
+      return stop ? sendError(reply, new ApiError(429, 'usage_exhausted', stop)) : callError(reply, 'usage_exhausted');
+    }
 
     const made = await db.transaction(async (tx) => {
       await lockCallSlots(tx);
