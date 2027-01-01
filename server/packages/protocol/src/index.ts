@@ -53,3 +53,4 @@ export * from './mcpCard.js';
 export * from './profile.js';
 export * from './usage.js';
 export * from './deviceData.js';
+export * from './saidText.js';

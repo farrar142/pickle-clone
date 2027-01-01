@@ -1,5 +1,5 @@
 import { jsonSchema, tool, type JSONSchema7, type ModelMessage, type ToolSet } from 'ai';
-import { and, desc, eq, isNotNull, isNull } from 'drizzle-orm';
+import { and, desc, eq, isNotNull, isNull, ne, or, sql } from 'drizzle-orm';
 import type { AgentCall } from '@pickle/agent';
 import { artifacts, messages } from '@pickle/db';
 import { artifactsOfTask, inheritedMarks, userLocale, scanFile } from '@pickle/events';
@@ -8,12 +8,13 @@ import { launcherUrlOf } from '../base/config.js';
 import type { FeatureDeps, TaskContext, TaskTools, WorkerFeature } from '../base/feature.js';
 import { markTask, readNow } from '../base/marks.js';
 import { fileNames, saveFile } from './artifacts.js';
-import { makeFile, type MakeRequest } from './documentMaker.js';
+import { editFile, makeFile, type Edited, type MakeRequest } from './documentMaker.js';
 
 export const MAKE_DOCUMENT = 'make_document';
 export const APPEND_DOCUMENT = 'append_document';
 export const READ_DOCUMENT = 'read_document';
-const NAMES: readonly string[] = [MAKE_DOCUMENT, APPEND_DOCUMENT, READ_DOCUMENT];
+export const EDIT_DOCUMENT = 'edit_document';
+const NAMES: readonly string[] = [MAKE_DOCUMENT, APPEND_DOCUMENT, READ_DOCUMENT, EDIT_DOCUMENT];
 
 /** 한 번의 호출에 실을 수 있는 본문 글자 수. 더 길면 출력 상한에 걸려 입력이 잘린다. */
 export const CALL_CHARS = 20_000;
@@ -23,13 +24,16 @@ const MIME: Record<string, string> = {
   xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
   pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
   pdf: 'application/pdf',
+  hwpx: 'application/haansofthwpx',
 };
+/** `edit_document`·`edit_drive_file` 이 고치는 형식. */
+export const EDITABLE = ['docx', 'xlsx', 'pptx', 'hwpx'];
 
 const TABLE = { type: 'object' as const, properties: { header: { type: 'array' as const, items: { type: 'string' as const } }, rows: { type: 'array' as const, items: { type: 'array' as const, items: { type: ['string', 'number', 'boolean', 'null'] as Array<'string' | 'number' | 'boolean' | 'null'> } } } }, required: ['rows'] } satisfies JSONSchema7;
 const BULLETS: JSONSchema7 = { type: 'array', items: { type: 'string' } };
 const CONTENT: JSONSchema7 = {
   type: 'object',
-  description: 'docx·pdf 는 blocks, pptx 는 slides, xlsx 는 sheets 를 채운다.',
+  description: 'docx·hwpx·pdf 는 blocks, pptx 는 slides, xlsx 는 sheets 를 채운다.',
   properties: {
     blocks: {
       type: 'array',
@@ -46,9 +50,32 @@ const CONTENT: JSONSchema7 = {
 
 const ID: JSONSchema7 = { type: 'string', description: '문서 id' };
 
+const VALUE = { type: ['string', 'number'] as Array<'string' | 'number'> };
+export const EDITS: JSONSchema7 = {
+  type: 'array',
+  description: 'replace_text(find, replace, all?)·add_paragraph(after, text)는 글을, set_cell(sheet, cell, value)는 엑셀 칸을, add_row 는 줄을 더한다(엑셀은 sheet, 다른 형식은 table: 문서에서 몇 번째 표인지).',
+  items: {
+    type: 'object',
+    properties: {
+      type: { type: 'string', enum: ['replace_text', 'set_cell', 'add_paragraph', 'add_row'] },
+      find: { type: 'string', description: '바꿀 글. 한 문단 안의 글이어야 한다.' },
+      replace: { type: 'string' },
+      all: { type: 'boolean', description: '여러 곳이면 모두 바꾼다.' },
+      after: { type: 'string', description: '이 글이 있는 문단 뒤에 넣는다. 비면 문서 끝.' },
+      text: { type: 'string' },
+      sheet: { type: 'string', description: '시트 이름' },
+      cell: { type: 'string', description: '예: B3' },
+      value: VALUE,
+      table: { type: 'integer' },
+      values: { type: 'array', items: VALUE },
+    },
+    required: ['type'],
+  },
+};
+
 const TOOLS: ToolSet = {
   [MAKE_DOCUMENT]: tool({
-    description: '워드(docx)·엑셀(xlsx)·PPT(pptx)·PDF 파일을 만들어 보관함에 남긴다. 글과 표만 담는다.',
+    description: '워드(docx)·엑셀(xlsx)·PPT(pptx)·한글(hwpx)·PDF 파일을 만들어 보관함에 남긴다. 글과 표만 담는다.',
     inputSchema: jsonSchema({ type: 'object', properties: { format: { type: 'string', enum: Object.keys(MIME) }, title: { type: 'string', description: '사용자가 읽을 문서 제목(밑줄 없이 띄어 쓴다). 파일 이름도 여기서 만든다.' }, content: CONTENT, baseId: { type: 'string', description: '고치는 원래 문서의 id. 먼저 read_document 로 읽어야 한다.' } }, required: ['format', 'title', 'content'] }),
   }),
   [APPEND_DOCUMENT]: tool({
@@ -59,15 +86,20 @@ const TOOLS: ToolSet = {
     description: '전에 만든 문서의 내용을 읽는다. 문서를 고치기 전에 쓴다.',
     inputSchema: jsonSchema({ type: 'object', properties: { id: ID }, required: ['id'] }),
   }),
+  [EDIT_DOCUMENT]: tool({
+    description: '첨부하거나 보관함에 있는 워드·엑셀·PPT·hwpx 파일을 서식을 둔 채 그 자리만 고쳐 새 파일로 남긴다. 원래 파일은 그대로다.',
+    inputSchema: jsonSchema({ type: 'object', properties: { fileId: { type: 'string', description: '첨부 id 또는 문서 id' }, edits: EDITS }, required: ['fileId', 'edits'] }),
+  }),
 };
 
 const GUIDES = [
-  '- 사용자가 워드·엑셀·PPT·PDF 로 달라고 하면 make_document 로 만듭니다. 형식을 말하지 않은 정리 결과는 지금처럼 md 파일로 남깁니다. 형식도 내용도 없이 「문서를 만들고 싶어」라고만 하면 어떤 형식에 무슨 내용인지 먼저 묻습니다.',
-  '- 「한글 파일」(hwp)은 만들 수 없다고 말하고 워드로 만들지 묻습니다.',
+  '- 사용자가 워드·엑셀·PPT·한글·PDF 로 달라고 하면 make_document 로 만듭니다. 형식을 말하지 않은 정리 결과는 지금처럼 md 파일로 남깁니다. 형식도 내용도 없이 「문서를 만들고 싶어」라고만 하면 어떤 형식에 무슨 내용인지 먼저 묻습니다.',
+  '- 「한글 파일」은 hwpx 로 만듭니다. 「hwp」로 달라고 해도 .hwpx 로 주고 hwpx 라고 적습니다.',
+  '- 첨부했거나 보관함에 있는 워드·엑셀·PPT·hwpx 를 고칠 때는 edit_document 를 씁니다. 바꿀 글을 정확히 모르면 먼저 내용을 읽습니다. PDF·hwp 는 글을 읽어 make_document 로 새 파일(docx 또는 hwpx)을 만듭니다.',
   `- 한 번의 호출에 본문은 ${CALL_CHARS.toLocaleString('en')}자까지입니다. 길면 앞부분을 make_document 로 만들고 append_document 로 이어 붙입니다. 분량을 줄였으면 줄였다고 말합니다.`,
   '- 문서에는 글과 표만 담습니다. 그림·차트를 넣었다고 말하지 않습니다. 수식·매크로·외부 링크는 넣지 않고 합계는 계산한 값으로 적습니다. 암호는 걸 수 없습니다.',
   '- 만든 문서를 메신저로 대신 보내지 못합니다. 메일로 보내 달라면 propose_mail 이 있을 때 파일 이름을 attachmentIds 에 넣고, 없으면 보관함에서 직접 보내 달라고 말합니다.',
-  '- 만든 문서를 고칠 때는 read_document 로 읽은 뒤 baseId 를 넣어 make_document 로 새 파일을 만듭니다. 첨부한 파일은 고칠 수 없습니다. 원래 서식·수식이 없는 새 파일이 된다고 말합니다.',
+  '- 만든 문서를 통째로 다시 쓸 때는 read_document 로 읽은 뒤 baseId 를 넣어 make_document 로 새 파일을 만듭니다. 원래 서식·수식이 없는 새 파일이 된다고 말합니다. 글·칸·줄만 바꾸면 edit_document 입니다.',
   '- 「시험용」 값으로 나온 결과는 문서에 요약하거나 옮겨 적지 않습니다.',
 ];
 
@@ -83,10 +115,20 @@ type Result = { ok: boolean; label: string; text: string };
 const made = (text: string, label = '문서를 만들었어요'): Result => ({ ok: true, label, text });
 const notMade = (text: string): Result => ({ ok: false, label: '문서를 만들지 못했어요', text });
 const notRead = (text: string): Result => ({ ok: false, label: '문서를 읽지 못했어요', text });
+const notEdited = (text: string): Result => ({ ok: false, label: '문서를 고치지 못했어요', text });
+
+export const editFailure = (failed: Extract<Edited, { ok: false }>): string => {
+  if ('at' in failed && failed.code !== 'unsupported') return `${failed.at}번째 편집: ${failed.code === 'many' ? '찾는 글이 여러 곳에 있다. 앞뒤 글을 더 넣어 좁히거나, 모두 바꾸려면 all 을 켠다.' : '찾는 글·시트·표가 없다. 내용을 다시 읽고 문서에 있는 그대로 적는다.'} 파일은 만들지 않았다.`;
+  if (failed.code === 'unsupported') return '지원하지 않는 편집이라 파일을 만들지 않았다. set_cell 은 엑셀만, 글은 한 문단 안에서만 바꾼다. 세로로 합친 표에는 줄을 더하지 못한다.';
+  if (failed.code === 'encrypted') return '암호가 걸려 있어 고칠 수 없다.';
+  if (failed.code === 'too_big') return '파일이 너무 커서 고치지 못했다.';
+  if (failed.code === 'broken') return '파일이 손상돼 고칠 수 없다.';
+  return '고치지 못했다. 새 파일은 없다.';
+};
 
 const FAILURE = {
   too_big: '문서가 한도(글 10만 자, 슬라이드 30장, 시트 10개, 셀 5만 개)를 넘었다. 분량을 줄여 다시 만든다.',
-  unsupported: '내용의 꼴이 형식에 맞지 않는다. docx·pdf 는 blocks, pptx 는 slides, xlsx 는 sheets 를 채워 다시 부른다.',
+  unsupported: '내용의 꼴이 형식에 맞지 않는다. docx·hwpx·pdf 는 blocks, pptx 는 slides, xlsx 는 sheets 를 채워 다시 부른다.',
   failed: '만들지 못했다. 파일은 남지 않았다. 문서를 만들지 못했다고 말한다.',
 };
 
@@ -215,23 +257,53 @@ function documentTasks(url: string, send: typeof fetch, deps: FeatureDeps, ctx: 
     return made(`${marker(row.id)} ${row.name} 에 이어 붙였다.`);
   }
 
+  async function edit(input: Record<string, unknown>): Promise<Result> {
+    const id = typeof input.fileId === 'string' ? input.fileId.trim() : '';
+    const [row] = /^[0-9a-f-]{36}$/i.test(id)
+      ? await db.select().from(artifacts).where(and(eq(artifacts.id, id), eq(artifacts.userId, userId), isNull(artifacts.deletedAt), or(isNull(artifacts.scan), ne(artifacts.scan, 'flagged'))))
+      : [];
+    if (!row) return notEdited('그 id 의 파일이 없다.');
+    const ext = row.name.split('.').at(-1)!.toLowerCase();
+    if (!EDITABLE.includes(ext)) return notEdited('워드·엑셀·PPT·hwpx 만 고칠 수 있다. PDF·hwp 는 글을 읽어 make_document 로 새 파일(docx 또는 hwpx)을 만든다.');
+    const edits = typeof input.edits === 'string' ? (JSON.parse(input.edits) as unknown) : input.edits;
+    if (charsOf(edits) > CALL_CHARS) return notEdited(`한 번에 ${CALL_CHARS}자를 넘었다. 나눠서 고친다.`);
+    const source = await store.get(row.objectKey);
+    if (!source) return notEdited('파일을 읽지 못했다.');
+    // 문서의 글은 바깥 글이다(명세 21 §10).
+    await markTask(db, taskId, await readNow(db));
+    const result = await editFile(url, source, edits, send);
+    if (!result.ok) return notEdited(editFailure(result));
+    // 작업을 다시 돌려도 같은 파일이 두 번 남지 않는다.
+    for (const a of await artifactsOfTask(db, taskId)) {
+      if (a.size !== result.data.byteLength || a.deletedAt) continue;
+      const had = await store.get(a.objectKey);
+      if (had && Buffer.from(had).equals(result.data)) return made(`${marker(a.id)} ${a.name} 은 이미 고쳐 보관함에 있다.`, '문서를 고쳤어요');
+    }
+    const taken = (await db.select({ name: artifacts.name }).from(artifacts).where(eq(artifacts.userId, userId))).map((a) => a.name);
+    const [name] = fileNames([`${row.name.replace(/\.[^.]+$/, '').replace(/-\d+$/, '')}.${ext}`], taken);
+    const art = await saveFile({ db, redis, store, userId, taskId, name: name!, mime: MIME[ext]!, data: result.data, tainted: true });
+    return made(`${marker(art.id)} ${art.name} 을 만들어 보관함에 남겼다. 원래 파일 ${marker(row.id)} 은 그대로다.`, '문서를 고쳤어요');
+  }
+
   async function read(input: Record<string, unknown>): Promise<Result> {
     const row = await documentOf(deps, userId, input.id);
-    if (!row) return notRead('그 id 의 만든 문서가 없다. 첨부하거나 올린 파일은 고칠 수 없다.');
+    if (!row) return notRead('그 id 의 만든 문서가 없다. 첨부하거나 올린 파일은 open_attachment 로 읽고 edit_document 로 고친다.');
     if (row.tainted) await markTask(db, taskId, await readNow(db));
     return { ok: true, label: '문서를 읽었어요', text: `${marker(row.id)} ${row.name}\n${JSON.stringify(row.document)}` };
   }
 
   return {
     tools: TOOLS,
-    ownsTime: [MAKE_DOCUMENT, APPEND_DOCUMENT],
+    ownsTime: [MAKE_DOCUMENT, APPEND_DOCUMENT, EDIT_DOCUMENT],
     async run(call: AgentCall, seen: readonly ModelMessage[] = []) {
       const input = (call.input && typeof call.input === 'object' ? call.input : {}) as Record<string, unknown>;
       try {
         if (call.name === READ_DOCUMENT) return await read(input);
+        if (call.name === EDIT_DOCUMENT) return await edit(input);
         return await (call.name === APPEND_DOCUMENT ? append(input) : make(input, seen));
       } catch (e) {
         console.error('[worker] 문서 도구 실패', { tool: call.name, taskId }, e instanceof Error ? e.name : 'error');
+        if (call.name === EDIT_DOCUMENT) return notEdited('고치지 못했다. 새 파일은 없다.');
         return call.name === READ_DOCUMENT ? notRead('읽지 못했다.') : notMade(FAILURE.failed);
       }
     },
@@ -246,7 +318,7 @@ async function recent(deps: FeatureDeps, userId: string) {
   const rows = await deps.db
     .select({ id: artifacts.id, name: artifacts.name, tainted: artifacts.tainted })
     .from(artifacts)
-    .where(and(eq(artifacts.userId, userId), isNotNull(artifacts.document), isNull(artifacts.deletedAt)))
+    .where(and(eq(artifacts.userId, userId), or(isNotNull(artifacts.document), and(isNotNull(artifacts.taskId), isNull(artifacts.clientId), sql`${artifacts.name} ~* '[.](docx|xlsx|pptx|hwpx)$'`)), isNull(artifacts.deletedAt)))
     .orderBy(desc(artifacts.createdAt))
     .limit(5);
   const listed = rows.map((r) => `${marker(r.id)} ${r.tainted ? `(${r.name.split('.').at(-1)})` : r.name}`);
@@ -254,7 +326,7 @@ async function recent(deps: FeatureDeps, userId: string) {
 }
 
 /**
- * 문서 도구(`make_document`·`append_document`·`read_document`, 명세 18 §3). 풀이기와 작업 컴퓨터가 있는 서버에만 있고
+ * 문서 도구(`make_document`·`append_document`·`read_document`·`edit_document`, 명세 18 §3·21 §10). 풀이기와 작업 컴퓨터가 있는 서버에만 있고
  * 문서는 작업에서만 만든다: 대화 차례에서 부르면 작업으로 넘긴다.
  */
 export function documentFeatureOf(env: NodeJS.ProcessEnv, send: typeof fetch = fetch): WorkerFeature {

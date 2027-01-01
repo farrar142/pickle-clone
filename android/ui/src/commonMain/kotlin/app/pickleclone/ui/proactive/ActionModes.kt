@@ -15,6 +15,8 @@ import app.pickleclone.designsystem.Text
 import app.pickleclone.ui.resources.Res
 import app.pickleclone.ui.resources.action_allow
 import app.pickleclone.ui.resources.action_ask
+import app.pickleclone.ui.resources.action_drive_edit
+import app.pickleclone.ui.resources.action_drive_upload
 import app.pickleclone.ui.resources.action_event_add
 import app.pickleclone.ui.resources.action_event_change
 import app.pickleclone.ui.resources.action_event_delete
@@ -35,6 +37,11 @@ internal val CALENDAR_ACTIONS = listOf(
 internal val MAIL_ACTION_MODES = listOf(
     "mailOrganize" to Res.string.action_mail_organize,
     "mailTrash" to Res.string.action_mail_trash,
+)
+
+internal val DRIVE_ACTIONS = listOf(
+    "driveUpload" to Res.string.action_drive_upload,
+    "driveEdit" to Res.string.action_drive_edit,
 )
 
 /** 동작마다 「허용」「먼저 묻기」(명세 21 §7). */

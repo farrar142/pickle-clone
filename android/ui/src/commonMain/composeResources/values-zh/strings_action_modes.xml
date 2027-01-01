@@ -16,4 +16,6 @@
     <string name="mail_send_attachments">附件</string>
     <string name="mail_send_pick">請選擇收件地址</string>
     <string name="mail_send_failed">無法寄出郵件。請再按一次</string>
+    <string name="action_drive_upload">上傳到雲端硬碟</string>
+    <string name="action_drive_edit">修改雲端硬碟文件</string>
 </resources>

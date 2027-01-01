@@ -2,7 +2,7 @@
  * 채팅 말로 카드를 움직이는 것의 마지막 안전장치(명세 §6). 무엇을 할지는 대화 모델이 도구로 고르고,
  * 여기서는 말의 뜻을 읽지 않는다: 승인으로만 된 말인지, 무엇을 가리키는지만 본다. 틀리면 카드가 남는다.
  */
-import { TRANSCRIPT_MARK } from '@pickle/protocol';
+import { foldI, TRANSCRIPT_MARK } from '@pickle/protocol';
 import type { OpenPermission, RunningTask } from './cards.js';
 
 /** 말이 가리킬 수 있는 것 하나(열린 카드 또는 도는 작업). */
@@ -33,27 +33,38 @@ const RULE = /앞으로|항상|다음부터|이제부터/;
 /** 그만두라는 말. 「아니」만으로는 아니다. */
 const STOP = /취소|그만|하지\s*(마|말)|됐어|필요\s*없|멈춰|중지|관둬|패스|나중에/;
 
-/** 영어·일본어의 같은 말. 일본어는 띄어 쓰지 않아 [tokens] 로 나누지 않고 말 전체에서 본다. */
-const ALL_FOREIGN = /\b(?:all(?! right\b)|everything|both)\b|全部|すべて|全て|両方|どちらも|どっちも/i;
-const STOP_FOREIGN = /\b(?:cancel|stop|never ?mind|forget (?:it|that)|don['’]t (?:need|bother)|no need|drop it|quit|skip|later)\b|キャンセル|取り?消|やめ|止め|中止|いらない|要らない|不要|もういい|あとで|後で/i;
-const PLAIN_FOREIGN = /^(?:(?:yes|yeah|yep|sure|ok(?:ay)?|right|correct|please|thanks?(?: you)?|great|good|fine|cool|got it|sounds good|go ahead|do it|はい|うん|ええ|そう(?:です)?|そうして(?:ください)?|お願い(?:します|いたします)?|いいよ|いいです|大丈夫(?:です)?|了解(?:です)?|わかりました|ありがとう(?:ございます)?|どうも)[\s,.!、。！]*)+$/i;
+/**
+ * 영어·일본어·번체 중국어·튀르키예어의 같은 말. 일본어와 중국어는 띄어 쓰지 않아 [tokens] 로 나누지 않고 말 전체에서 본다.
+ * 튀르키예어는 [foldI] 를 거친 말에 대어 `ı` 를 `i` 로 적는다.
+ */
+const ALL_FOREIGN = /\b(?:all(?! right\b)|everything|both)\b|全部|すべて|全て|両方|どちらも|どっちも|兩個都|所有的?|通通|(?<!\p{L})(?:hepsi(?:ni)?|ikisi(?:ni)? de|tümü(?:nü)?)(?!\p{L})/iu;
+const STOP_FOREIGN = /\b(?:cancel|stop|never ?mind|forget (?:it|that)|don['’]t (?:need|bother)|no need|drop it|quit|skip|later)\b|キャンセル|取り?消|やめ|止め|中止|いらない|要らない|不要|もういい|あとで|後で|取消|不用|算了|停止|停下|別(?:做|訂|買|送|付|打)|不必|晚點再說|之後再說|(?<!\p{L})(?:iptal|vazgeç(?:tim)?|boş ?ver|durdur|dur|istemiyorum|gerek yok|daha sonra|yapma|gönderme|ödeme yapma|sipariş verme)(?!\p{L})/iu;
+const PLAIN_ZH_TR = String.raw`好(?:的|啊|喔|哦)?|可以|沒問題|沒錯|對|是的|嗯+|就這樣|麻煩你了?|謝謝(?:你)?|感謝|evet(?!\p{L})|tamam(?:dir)?(?!\p{L})|olur(?!\p{L})|peki(?!\p{L})|aynen(?!\p{L})|lütfen(?!\p{L})|teşekkür(?:ler| ederim)(?!\p{L})|sağ ?ol(?!\p{L})|harika(?!\p{L})|güzel(?!\p{L})`;
+const PLAIN_FOREIGN = new RegExp(String.raw`^(?:(?:yes|yeah|yep|sure|ok(?:ay)?|right|correct|please|thanks?(?: you)?|great|good|fine|cool|got it|sounds good|go ahead|do it|はい|うん|ええ|そう(?:です)?|そうして(?:ください)?|お願い(?:します|いたします)?|いいよ|いいです|大丈夫(?:です)?|了解(?:です)?|わかりました|ありがとう(?:ございます)?|どうも|${PLAIN_ZH_TR})[\s,.!、。！，]*)+$`, 'iu');
 const foreign = (text: string): boolean => /[A-Za-z\u3041-\u30ff\u4e00-\u9fff]/.test(text) && !/[가-힣ㄱ-ㅎ]/.test(text);
 /** 한글이 없는 승인의 말. */
 const AGREE_FOREIGN = [
   String.raw`(?:yes|yeah|yep|yup|sure|ok(?:ay)?|right|correct|sounds good|that works|go ahead(?: and (?:send|do|order|book|call)(?: (?:it|that))?)?|do (?:it|that)|(?:send|order|book|buy|call) (?:it|that|them)|send (?:the|that) message|place the order|proceed|confirm(?:ed)?|approved?)(?![a-z])`,
   'はい|うん|ええ|お願い(?:します|いたします|ね)?|いいよ|いいですよ|いいですね|そうして(?:ください|下さい|ね)?|そうしましょう|どうぞ|オッケー|オーケー|(?:送って|送信して|進めて|注文して|予約して|やって)(?:ください|下さい|ね|よ)?',
+  // 번체 중국어. 「可以嗎」「不行」처럼 남는 글자가 있으면 승인이 아니다.
+  '好(?:的|啊|喔|哦)?|可以|沒問題|沒錯|對|是的|行|嗯+|確認|同意|核准|就這樣(?:做)?|照做|(?:請|就)?(?:送出|下單|付款|傳送|進行|執行|預訂|訂購)(?:吧)?|麻煩你了?',
+  // 튀르키예어. `gönderme`·`ödeme` 처럼 뒤에 글자가 붙으면 다른 말이다.
+  String.raw`(?:evet|tamam(?:dir)?|olur|peki|aynen|onayliyorum|onay veriyorum|kabul|gönder(?:ebilirsin|in)?|öde(?:yebilirsin|yin)?|sipariş ver(?:ebilirsin|in)?|devam et(?:in)?|yap(?:abilirsin|in)?|satin al(?:abilirsin)?|rezervasyon yap(?:abilirsin)?|arayabilirsin)(?!\p{L})`,
 ].join('|');
 /** 승인하는 말에 붙는 말. */
-const AROUND_FOREIGN = String.raw`(?:please|thanks?(?: you)?|great|good|fine|cool|got it|now|for me|that(?:['’]s| is) (?:fine|good|great))(?![a-z])|ありがとう(?:ございます)?|どうも|それで|それを|それ|じゃあ|では|すぐ|大丈夫(?:です)?|いいです|了解(?:です)?|わかりました`;
-const GAP = String.raw`[\s,.!、。！〜~…-]*`;
-const ONLY_FOREIGN = new RegExp(`^(?:(?:${AGREE_FOREIGN}|${AROUND_FOREIGN})${GAP})+$`, 'i');
-const SOME_AGREE = new RegExp(`(?<![a-z])(?:${AGREE_FOREIGN})`, 'i');
-const agreesForeign = (text: string): boolean => ONLY_FOREIGN.test(text.trim()) && SOME_AGREE.test(text);
+const AROUND_FOREIGN = String.raw`(?:please|thanks?(?: you)?|great|good|fine|cool|got it|now|for me|that(?:['’]s| is) (?:fine|good|great))(?![a-z])|ありがとう(?:ございます)?|どうも|それで|それを|それ|じゃあ|では|すぐ|大丈夫(?:です)?|いいです|了解(?:です)?|わかりました|謝謝(?:你)?|感謝|那就|現在|幫我|請|吧|(?:lütfen|teşekkür(?:ler| ederim)|sağ ?ol|harika|güzel|hadi|şimdi|onu|bunu|o zaman)(?!\p{L})`;
+const GAP = String.raw`[\s,.!、。！，〜~…-]*`;
+const ONLY_FOREIGN = new RegExp(`^(?:(?:${AGREE_FOREIGN}|${AROUND_FOREIGN})${GAP})+$`, 'iu');
+const SOME_AGREE = new RegExp(`(?<![a-z])(?:${AGREE_FOREIGN})`, 'iu');
+const agreesForeign = (text: string): boolean => {
+  const said = foldI(text.normalize('NFKC'));
+  return ONLY_FOREIGN.test(said.trim()) && SOME_AGREE.test(said);
+};
 const asks = (text: string): boolean => /[?？]/.test(text);
-const saysAll = (text: string): boolean => ALL.test(text) || ALL_FOREIGN.test(text);
-const saysStop = (text: string): boolean => STOP.test(text) || STOP_FOREIGN.test(text);
+const saysAll = (text: string): boolean => ALL.test(text) || ALL_FOREIGN.test(foldI(text));
+const saysStop = (text: string): boolean => STOP.test(text) || STOP_FOREIGN.test(foldI(text));
 /** 무엇을 가리키는지 없는 「응」「고마워」뿐인 말. */
-const onlyPlain = (text: string): boolean => (foreign(text) ? PLAIN_FOREIGN.test(text.trim()) : tokens(text).every(plain));
+const onlyPlain = (text: string): boolean => (foreign(text) ? PLAIN_FOREIGN.test(foldI(text.normalize('NFKC')).trim()) : tokens(text).every(plain));
 
 const NOT_ITEM_ROW = /가게|사이트|쇼핑|합계|금액|가격|배송|참고|결제|주소|받는|시각|시간|수량|방법/;
 const GENERIC = /^(주문|세트|결제|신청|예약|담기|장바구니|구매|개|원|상품|하기|작업|해|줘|주세요|해줘|주문해|주문해줘|부탁|부탁해|바꿔|바꿔서|하나|한|두|세|네)$/;
@@ -251,12 +262,15 @@ export function canClose(text: string, closing: string[], open: OpenPermission[]
   return closing.length === 1 && asked.length === 1 && asked[0]!.id === closing[0];
 }
 
-const THANKS_FOREIGN = /thank|thx|great job|good job|well done|nice work|appreciate|ありがとう|お疲れ|助かった|助かりました/i;
-const SMALL_FOREIGN = /^(?:(?:thanks|thank you|thx|great job|good job|well done|nice work|i appreciate it|appreciate it|ok(?:ay)?|yes|great|cool|so much|very much|a lot|ありがとう(?:ございます|ございました)?|お疲れ(?:様|さま)?(?:です|でした)?|助かった(?:よ)?|助かりました|本当に|どうも)[\s,.!、。！〜~]*)+$/i;
+const THANKS_FOREIGN = /thank|thx|great job|good job|well done|nice work|appreciate|ありがとう|お疲れ|助かった|助かりました|謝謝|感謝|辛苦了|幫了大忙|teşekkür|sağ ?ol|eline sağlik|harikasin/i;
+const SMALL_FOREIGN = /^(?:(?:thanks|thank you|thx|great job|good job|well done|nice work|i appreciate it|appreciate it|ok(?:ay)?|yes|great|cool|so much|very much|a lot|ありがとう(?:ございます|ございました)?|お疲れ(?:様|さま)?(?:です|でした)?|助かった(?:よ)?|助かりました|本当に|どうも|謝謝(?:你)?(?:啦|喔)?|感謝|辛苦了|幫了大忙|太好了|好的?|teşekkür(?:ler| ederim)|çok|sağ ?ol|eline sağlik|harikasin|harika|tamam|evet)[\s,.!、。！，〜~]*)+$/i;
 
 /** 감사·수고뿐인 말. 이런 말로는 새 작업을 만들지 않는다. */
 export function isSmallTalk(text: string): boolean {
-  if (foreign(text)) return THANKS_FOREIGN.test(text) && SMALL_FOREIGN.test(text.trim());
+  if (foreign(text)) {
+    const said = foldI(text.normalize('NFKC'));
+    return THANKS_FOREIGN.test(said) && SMALL_FOREIGN.test(said.trim());
+  }
   const ts = tokens(text);
   return ts.some((t) => THANKS.test(t)) && ts.every((t) => THANKS.test(t) || YES.test(t) || FILLER.test(t));
 }
@@ -268,17 +282,19 @@ const JUST_DO = /^(해|해줘|해라|해요|해주세요|해도|돼|진행해|�
 const DELEGATION_FOREIGN = [
   /^(?:from now on,? )?(?:just )?(?:(?:don['’]t|do not|no need to) (?:ask|check)(?: (?:me|with me|first|beforehand|for (?:permission|confirmation)|anymore))*,? (?:and )?(?:just )?(?:do it|go ahead|proceed)|do (?:it|everything|anything|whatever) without (?:asking|checking)(?: me)?)[.!]?$/i,
   /^(?:これから(?:は)?|今後(?:は)?)?(?:もう)?(?:いちいち)?(?:聞かず|確認せず|確認なし|許可なし|聞かないで|確認しないで)(?:に|で)?(?:全部)?(?:やって|して|進めて|実行して)(?:いいよ|いい|ください|ね|よ)?[。!！]?$/,
+  /^(?:以後|之後|今後|從現在起)?(?:都)?(?:不用|不必|無須)(?:再)?(?:先)?(?:問|詢問|確認)(?:過)?(?:我)?(?:了)?(?:[，,]?\s*(?:都)?(?:直接)?(?:做|處理|進行|執行)(?:就好|就行|吧)?)?[。!！]?$/,
+  /^(?:bundan sonra |artik )?(?:bana )?sormadan(?: direkt)? (?:yap(?:abilirsin)?|hallet)[.!]?$/i,
 ];
 
 /** 대상 없이 「앞으로는 묻지 말고 해」처럼 두루 맡기는 말. 특정 일의 예외가 아니라 자율 수준이다. */
 export function isBlanketDelegation(text: string): boolean {
-  if (foreign(text)) return DELEGATION_FOREIGN.some((p) => p.test(text.trim()));
+  if (foreign(text)) return DELEGATION_FOREIGN.some((p) => p.test(foldI(text.normalize('NFKC')).trim()));
   const ts = tokens(text);
   return ts.length > 0 && ts.every((t) => DELEGATION.test(t) || DELEGATION.test(t.replace(/(은|는|도)$/, '')) || NO_ASK.test(t) || JUST_DO.test(t)) && ts.some((t) => NO_ASK.test(t) || t === '알아서');
 }
 
 /** 지금 있는 것을 찾아 달라는 말. 없으면 메일 지켜보기를 만들며 함께 부른 찾기는 하지 않는다. */
 const LOOK_NOW = /지금|이미|찾아|검색|왔(?:어|나|니|는지|던)|있었|있(?:어|나|니)\s*(?:\?|$)|있는지 (?:봐|확인)|최근|어제|지난|보여/;
-const LOOK_NOW_FOREIGN = /(?<!from )\bnow\b|\b(?:already|find|search|look (?:for|up)|check (?:if|whether|my)|did\b.*\b(?:arrive|come)|any(?:thing)? (?:new|from)|any new|recent|latest|yesterday|last|show me|is there|are there|do i have)\b|今(?![後度日週月年回])|すでに|探して|検索|調べて|届いた|来てた|ある[？?]|ありますか|最近|昨日|この前|見せて|確認して/i;
+const LOOK_NOW_FOREIGN = /(?<!from )\bnow\b|\b(?:already|find|search|look (?:for|up)|check (?:if|whether|my)|did\b.*\b(?:arrive|come)|any(?:thing)? (?:new|from)|any new|recent|latest|yesterday|last|show me|is there|are there|do i have)\b|今(?![後度日週月年回])|すでに|探して|検索|調べて|届いた|来てた|ある[？?]|ありますか|最近|昨日|この前|見せて|確認して|現在|已經|幫我找|找一下|搜尋|查一下|收到了嗎|昨天|上次|給我看|有沒有|(?<!\p{L})(?:şimdi|zaten|bul(?:ur musun)?|geldi mi|son gelen|dün|göster|var mi|kontrol et)(?!\p{L})/iu;
 
-export const asksLookNow = (text: string): boolean => LOOK_NOW.test(text) || LOOK_NOW_FOREIGN.test(text);
+export const asksLookNow = (text: string): boolean => LOOK_NOW.test(text) || LOOK_NOW_FOREIGN.test(foldI(text));

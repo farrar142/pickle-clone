@@ -16,4 +16,6 @@
     <string name="mail_send_attachments">添付</string>
     <string name="mail_send_pick">宛先のアドレスを選んでください</string>
     <string name="mail_send_failed">メールを送信できませんでした。もう一度押してください</string>
+    <string name="action_drive_upload">ドライブへのアップロード</string>
+    <string name="action_drive_edit">ドライブの文書の編集</string>
 </resources>
