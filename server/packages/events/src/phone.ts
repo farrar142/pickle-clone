@@ -140,10 +140,10 @@ export function phoneCardRows(v: PhoneCardValues): PhoneCallCardState['rows'] {
 }
 
 /** 허락을 기다리는 전화의 `phone-call-card@2`. 트랜잭션 안에서 부르고 발행은 커밋 뒤. */
-export async function insertPhoneCallCard(tx: DbExecutor, o: { userId: string; phoneCallId: string; values?: PhoneCardValues; rows?: PhoneCallCardState['rows']; approveLabel?: string; repeat?: ScheduleRule; now: Date; body?: string; phonebook?: { entryId: string; number: string; source: string } }): Promise<Envelope[]> {
+export async function insertPhoneCallCard(tx: DbExecutor, o: { userId: string; phoneCallId: string; values?: PhoneCardValues; rows?: PhoneCallCardState['rows']; approveLabel?: string; repeat?: ScheduleRule; now: Date; body?: string; phonebook?: { entryId: string; number: string; source: string }; phonebookId?: string }): Promise<Envelope[]> {
   const [action] = await tx
     .insert(pendingActions)
-    .values({ userId: o.userId, kind: 'phone_call', payload: { phoneCallId: o.phoneCallId, ...(o.phonebook ? { phonebookId: o.phonebook.entryId } : {}), ...(o.repeat ? { repeat: o.repeat } : {}) }, expiresAt: new Date(o.now.getTime() + PHONE_CARD_TTL_MS) })
+    .values({ userId: o.userId, kind: 'phone_call', payload: { phoneCallId: o.phoneCallId, ...(o.phonebook || o.phonebookId ? { phonebookId: o.phonebook?.entryId ?? o.phonebookId } : {}), ...(o.repeat ? { repeat: o.repeat } : {}) }, expiresAt: new Date(o.now.getTime() + PHONE_CARD_TTL_MS) })
     .returning({ id: pendingActions.id });
   const state: PhoneCallCardState = { actionId: action!.id, version: 0, phoneCallId: o.phoneCallId, title: PHONE_CARD_TITLE, body: o.body ?? PHONE_CARD_BODY, rows: o.rows ?? [...phoneCardRows(o.values!), ...(o.phonebook ? [{ label: '번호', value: formatPhoneNumber(o.phonebook.number) }, { label: '출처', value: o.phonebook.source }] : [])], approveLabel: o.approveLabel ?? PHONE_APPROVE_LABEL, status: 'open', statusText: null };
   return (await insertCard(tx, { userId: o.userId, actionId: action!.id, bundleRef: PHONE_CALL_CARD_REF, state })).envs;
@@ -325,6 +325,24 @@ export const phoneAnsweringKey = (phoneCallId: string): string => `pickle:phone:
 const CLOCK = /(?:(?:오전|오후|아침|점심|저녁|밤|낮)\s*)?(?:\d{1,2}\s*시(?!간)(?:\s*(?:\d{1,2}\s*분|반))?|\d{1,2}:\d{2})(?:\s*(?:에|쯤))?/g;
 const withoutClock = (purpose: string): string => purpose.replace(CLOCK, ' ').replace(/\s+/g, ' ').trim() || purpose;
 
+type PhoneRow = typeof phoneCalls.$inferSelect;
+
+/** 같은 상대의 전화를 다시 만들 때 앞의 전화에서 이어받는 칼럼. 칼럼이 늘면 여기서 정해야 타입 검사가 지난다. */
+const CARRIED = {
+  userId: true, practice: true, contactId: true, phonebookEntryId: true, kind: true, label: true, purpose: true, existing: true, terms: true,
+  disclose: true, secrets: true, shareNumber: true, leaveNumber: true, number: true, numberSource: true, sourceUrl: true, sourceTitle: true, numberHash: true,
+  id: false, callId: false, fromCallId: false, scheduledAt: false, nightOk: false, sharedNumberHash: false, dialedAt: false, connectedSeconds: false,
+  status: false, outcome: false, result: false, title: false, archivedAt: false, deletedAt: false, createdAt: false, queuedAt: false, calledAt: false,
+  answeredAt: false, endedAt: false,
+} as const satisfies Record<keyof PhoneRow, boolean>;
+type CarriedColumn = { [K in keyof PhoneRow]: (typeof CARRIED)[K] extends true ? K : never }[keyof PhoneRow];
+
+/** [from] 에서 이어받는 값. 누른 비밀 항목은 다시 누르게 식별자와 이름만 남긴다. */
+export function carriedPhone(from: PhoneRow): Pick<PhoneRow, CarriedColumn> {
+  const kept = Object.fromEntries((Object.keys(CARRIED) as Array<keyof PhoneRow>).filter((k) => CARRIED[k]).map((k) => [k, from[k]])) as Pick<PhoneRow, CarriedColumn>;
+  return { ...kept, secrets: from.secrets.map(({ id, label }) => ({ id, label })) };
+}
+
 /**
  * 실제 전화의 답을 반영한 새 확인 카드를 올린다. 걸지 않는다(명세 14 §8.5). [proposed] 는 답이 동의한 조건이고,
  * 없으면 답의 글을 번호를 가려 알려 줄 것에 붙인다. 걸 수 있는 번호인지는 부르는 쪽이 본다.
@@ -344,24 +362,13 @@ export async function insertPhoneRedial(
   const [again] = await tx
     .insert(phoneCalls)
     .values({
+      ...carriedPhone(phone),
       userId: o.userId,
-      contactId: phone.contactId,
-      practice: false,
-      kind: phone.kind,
-      label: phone.label,
       // 답으로 시각이 바뀌면 용건에 적힌 앞의 시각은 뺀다.
       purpose: o.proposed && JSON.stringify(o.proposed) !== JSON.stringify(base.terms) ? withoutClock(phone.purpose) : phone.purpose,
-      existing: phone.existing,
       terms: o.proposed ?? base.terms,
       disclose: carried ? [...disclose, added].slice(-DISCLOSE_MAX) : disclose,
       secrets: base.secrets.map(({ id, label }) => ({ id, label })),
-      shareNumber: phone.shareNumber,
-      leaveNumber: phone.leaveNumber,
-      number: phone.number,
-      numberSource: phone.numberSource,
-      sourceUrl: phone.sourceUrl,
-      sourceTitle: phone.sourceTitle,
-      numberHash: phone.numberHash,
       status: 'awaiting_approval',
       createdAt: o.at,
     })

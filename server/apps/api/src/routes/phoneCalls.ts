@@ -3,7 +3,7 @@
 import { and, asc, desc, eq, isNotNull, isNull, ne, or, sql } from 'drizzle-orm';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { calls, pendingActions, phoneBlocks, phoneCalls, phoneInbound, phoneInboundLines, phoneLines, phoneQuestions, type DbExecutor } from '@pickle/db';
-import { closeCall, closePhoneAction, eraseInbound, hangupInbound, insertPhoneCallCard, insertRealPhoneCallCard, expirePhoneQuestions, lockPhoneAction, patchPhoneQuestionCard, postMessageTx, publishEnvelope, publishEvent, shortMinutesWarning, type Envelope } from '@pickle/events';
+import { closeCall, closePhoneAction, eraseInbound, hangupInbound, insertPhoneCallCard, insertRealPhoneCallCard, expirePhoneQuestions, lockPhoneAction, carriedPhone, patchPhoneQuestionCard, postMessageTx, publishEnvelope, publishEvent, shortMinutesWarning, type Envelope } from '@pickle/events';
 import {
   checkPhoneNumber,
   formatPhoneNumber,
@@ -282,26 +282,7 @@ export function registerPhoneCallRoutes(app: FastifyInstance, ctx: AppContext): 
       if (open) return null;
       const [next] = await tx
         .insert(phoneCalls)
-        .values({
-          userId,
-          contactId: from.contactId,
-          practice: from.practice,
-          label: from.label,
-          purpose: from.purpose,
-          terms: from.terms,
-          disclose: from.disclose,
-          secrets: from.secrets.map(({ id, label }) => ({ id, label })),
-          leaveNumber: from.leaveNumber,
-          shareNumber: from.shareNumber,
-          kind: from.kind,
-          existing: from.existing,
-          number: from.number,
-          numberSource: from.numberSource,
-          sourceUrl: from.sourceUrl,
-          sourceTitle: from.sourceTitle,
-          numberHash: from.numberHash,
-          status: 'awaiting_approval',
-        })
+        .values({ ...carriedPhone(from), userId, status: 'awaiting_approval' })
         .returning({ id: phoneCalls.id });
       const card = { userId, phoneCallId: next!.id, now: at };
       return from.practice ? insertPhoneCallCard(tx, { ...card, values: from }) : insertRealPhoneCallCard(tx, { ...card, warning: await shortMinutesWarning(tx, ctx.calls.phonePlan, at) });
