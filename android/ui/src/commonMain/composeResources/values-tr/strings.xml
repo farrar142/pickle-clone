@@ -1374,6 +1374,7 @@
     <string name="mfa_use_approval">Başka cihazdan onay al</string>
     <string name="two_step_title">İki adımlı doğrulama</string>
     <string name="two_step_codes_warning">Yalnızca bir kez gösterilir. Doğrulama kodu alamadığında kullanırsın.</string>
+    <string name="two_step_codes_lost">Doğrulayıcı uygulama açıldı. Kurtarma kodları ulaşmadı, yenilerini oluşturun.</string>
     <string name="two_step_app">Doğrulama uygulaması</string>
     <string name="two_step_sms">SMS kodu</string>
     <string name="two_step_default">Varsayılan yöntem</string>

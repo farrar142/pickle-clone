@@ -31,6 +31,8 @@ data class TwoStepState(
     val setup: TotpSetup? = null,
     /** 새 복구 코드. 한 번만 보인다. */
     val codes: List<String>? = null,
+    /** 인증 앱은 켜졌는데 복구 코드를 받지 못했다. */
+    val codesLost: Boolean = false,
     val busy: Boolean = false,
     val error: EmailError? = null,
     val reauth: Boolean = false,
@@ -54,7 +56,7 @@ class TwoStep(private val api: PickleApi, private val sessions: SessionManager) 
 
     /** 설정 화면의 처음으로. */
     fun close() {
-        _state.value = _state.value.copy(setup = null, codes = null, error = null, reauth = false)
+        _state.value = _state.value.copy(setup = null, codes = null, codesLost = false, error = null, reauth = false)
     }
 
     fun clear() {
@@ -63,7 +65,16 @@ class TwoStep(private val api: PickleApi, private val sessions: SessionManager) 
 
     suspend fun startTotp() = act({ api.totpSetup(it) }) { _state.value = _state.value.copy(setup = it) }
 
-    suspend fun confirmTotp(code: String) = act({ api.totpConfirm(it, code.filterNot(Char::isWhitespace)) }, ::show)
+    suspend fun confirmTotp(code: String) {
+        if (_state.value.busy) return
+        // 첫 수단일 때만 복구 코드가 함께 온다.
+        val first = _state.value.status?.sms != true
+        act({ api.totpConfirm(it, code.filterNot(Char::isWhitespace)) }, ::show)
+        if (_state.value.setup == null || _state.value.error == null) return
+        // 답을 받지 못했어도 서버에는 켜졌을 수 있다.
+        refresh()
+        if (_state.value.status?.totp == true) _state.value = _state.value.copy(setup = null, error = null, reauth = false, codesLost = first)
+    }
 
     suspend fun smsOn() = act({ api.smsFactorOn(it) }, ::show)
 
@@ -109,7 +120,7 @@ class TwoStep(private val api: PickleApi, private val sessions: SessionManager) 
 
     private suspend fun <T> act(call: suspend (String) -> ApiResult<T>, done: (T) -> Unit) {
         if (_state.value.busy) return
-        _state.value = _state.value.copy(busy = true, error = null, reauth = false)
+        _state.value = _state.value.copy(busy = true, codesLost = false, error = null, reauth = false)
         val r = sessions.authorized(call)
         if (r is ApiResult.Ok) {
             done(r.value)

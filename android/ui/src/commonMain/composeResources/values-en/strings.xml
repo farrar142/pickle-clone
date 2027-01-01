@@ -1378,6 +1378,7 @@
     <string name="mfa_use_approval">Approve on another device</string>
     <string name="two_step_title">Two-step verification</string>
     <string name="two_step_codes_warning">Shown only this once. Use these when you can't get a verification code.</string>
+    <string name="two_step_codes_lost">The authenticator app is on. The recovery codes didn’t arrive, so create new ones.</string>
     <string name="two_step_app">Authenticator app</string>
     <string name="two_step_sms">Text message code</string>
     <string name="two_step_default">Default method</string>
