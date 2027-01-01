@@ -212,6 +212,15 @@ async function recoverRuns(deps: FeatureDeps): Promise<void> {
       }
       if (run.status === 'running') {
         if (silent <= STALL_AFTER_MS) continue;
+        // 멎은 알림은 다시 보낸다. 말풍선은 실행마다 하나라 두 번 가지 않는다.
+        if (schedule.kind === 'reminder') {
+          if (isMissed(schedule.kind, ruleOf(schedule), dueAt(run, r.timezone), now)) await missRun(deps, r);
+          else {
+            await deps.db.update(scheduleRuns).set({ status: 'queued', heartbeatAt: now }).where(and(eq(scheduleRuns.id, run.id), eq(scheduleRuns.status, 'running')));
+            await enqueueRun(deps, { id: run.id, kind: schedule.kind, userId: schedule.userId, deliverAt: null }, true);
+          }
+          continue;
+        }
         // 브리핑 준비가 멎으면 요약 없이 보낸다.
         if (!run.deliverAt) await finishRun(deps, run.id, 'failed');
         else await readyRun(deps, run.id, null);
@@ -284,7 +293,8 @@ async function runReminder(deps: FeatureDeps, runId: string): Promise<void> {
   try {
     await notifySchedule(deps, { userId: schedule.userId, scheduleId: schedule.id, clientId: `schedule-run:${runId}`, text: schedule.instruction || schedule.title, pushTitle: reminderPushTitle(schedule), marks: schedule });
   } catch (e) {
-    await finishRun(deps, runId, 'failed');
+    // 한 번짜리는 다음 차례가 없다. 「도는 중」으로 남겨 정리가 다시 보내게 한다.
+    if (ruleOf(schedule).every !== 'once') await finishRun(deps, runId, 'failed');
     throw e;
   }
   await finishRun(deps, runId, 'succeeded');

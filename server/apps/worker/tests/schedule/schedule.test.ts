@@ -77,7 +77,7 @@ describe('예약 엔진', () => {
     expect(line!.text).toMatch(/^\[기록\] \d+\/\d+ \d\d:\d\d에 예약 알림을 채팅에 보냈다: 「약 먹기」$/);
   });
 
-  it('남은 「줄섬」은 1분 뒤 다시 넣고, 멎은 「도는 중」은 5분 뒤 실패다', async () => {
+  it('남은 「줄섬」은 1분 뒤 다시 넣고, 멎은 알림은 5분 뒤 다시 보낸다', async () => {
     const userId = await newSettingUser(e);
     const s = await reminder(userId);
     clock = at('2026-12-23T00:00:00Z');
@@ -95,8 +95,25 @@ describe('예약 엔진', () => {
     expect(await startRun(deps, run!.id)).toBeNull();
     clock = at('2026-12-23T00:07:00Z');
     await sweepSchedules(deps);
-    expect((await runs(s.id))[0]).toMatchObject({ status: 'failed' });
-    expect((await row(s.id)).failures).toBe(1);
+    expect((await runs(s.id))[0]).toMatchObject({ status: 'queued' });
+    await remind(run!.id, userId);
+    expect(await texts(userId)).toEqual(['약 먹기']);
+    expect((await runs(s.id))[0]).toMatchObject({ status: 'succeeded' });
+  });
+
+  it('한 번짜리 알림은 보내다 실패해도 잃지 않고 다시 보낸다', async () => {
+    const userId = await newSettingUser(e);
+    const s = await once(userId);
+    clock = at('2026-12-23T00:00:00Z');
+    await sweepSchedules(deps);
+    const [run] = await runs(s.id);
+    const broken = { ...deps, push: { ...deps.push, sendNotice: async () => { throw new Error('fake'); } } };
+    await expect(scheduleEngineFeature.scheduleJobs!.reminder!(broken, { kind: 'reminder', runId: run!.id, userId })).rejects.toThrow('fake');
+    clock = at('2026-12-23T00:06:00Z');
+    await sweepSchedules(deps);
+    await remind(run!.id, userId);
+    expect(await texts(userId)).toEqual(['약 먹기']);
+    expect((await runs(s.id))[0]).toMatchObject({ status: 'succeeded' });
   });
 
   it('밀린 것은 가장 늦은 하나만 보고, 놓친 한 번짜리는 채팅에 알린다', async () => {
