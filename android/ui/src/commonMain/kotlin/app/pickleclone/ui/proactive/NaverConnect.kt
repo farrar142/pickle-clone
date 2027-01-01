@@ -57,8 +57,10 @@ import app.pickleclone.ui.resources.connect_memory_not_kept
 import app.pickleclone.ui.resources.connect_memory_title
 import app.pickleclone.ui.resources.connect_model_title_naver
 import app.pickleclone.ui.resources.connect_naver_address
+import app.pickleclone.ui.resources.connect_naver_2fa_keep
 import app.pickleclone.ui.resources.connect_naver_checking
 import app.pickleclone.ui.resources.connect_naver_locked
+import app.pickleclone.ui.resources.connect_naver_no_chat
 import app.pickleclone.ui.resources.connect_naver_open_mail
 import app.pickleclone.ui.resources.connect_naver_open_security
 import app.pickleclone.ui.resources.connect_naver_password
@@ -224,6 +226,8 @@ internal fun NaverConnect(vault: Vault, request: ConnectRequest, onConnected: ()
                     PickleButton(stringResource(label), { runCatching { links.openUri(url) } }, Modifier.padding(horizontal = PickleTheme.spacing.xs), ButtonKind.Text)
                 }
             }
+            ConsentLine(stringResource(Res.string.connect_naver_2fa_keep))
+            ConsentLine(stringResource(Res.string.connect_naver_no_chat))
             Column(side.padding(top = PickleTheme.spacing.md), Arrangement.spacedBy(PickleTheme.spacing.sm)) {
                 ErrorBox(stringResource(Res.string.connect_naver_warning))
                 SecureField(address, { address = it }, stringResource(Res.string.connect_naver_address), keyboardType = KeyboardType.Email, enabled = !busy && !waiting)

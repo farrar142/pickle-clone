@@ -34,7 +34,11 @@ data class Connection(
 
 /** 연결 기능이 꺼져 있으면 둘 다 빈 목록이다. [reader] 는 원문을 읽는 모델(`stub`·`local`·`gemini`·`anthropic`·`bridge`)이고, 알리지 않는 서버에서는 null. */
 @Serializable
-data class Connections(val available: List<String> = emptyList(), val connections: List<Connection> = emptyList(), val reader: String? = null, val phoneActions: Map<String, String>? = null, val naverNode: Boolean = false)
+data class Connections(val available: List<String> = emptyList(), val connections: List<Connection> = emptyList(), val reader: String? = null, val phoneActions: Map<String, String>? = null, val naverNode: Boolean = false, val naverSetup: NaverSetupState? = null)
+
+/** 네이버 설정 맡기기를 쓸 수 있는 서버의 답. [taskId] 는 진행 중인 설정 작업. */
+@Serializable
+data class NaverSetupState(val taskId: String? = null)
 
 @Serializable
 private data class StartAnswer(val url: String)
@@ -67,6 +71,11 @@ suspend fun PickleApi.connectNaver(accessToken: String, email: String, record: J
         actionId?.let { put("actionId", it) }
     }
     return post("v1/connections/naver", body.toString(), accessToken) { }
+}
+
+suspend fun PickleApi.startNaverSetup(accessToken: String, actionId: String?): ApiResult<NaverSetupState> {
+    val body = buildJsonObject { actionId?.let { put("actionId", it) } }
+    return post("v1/connections/naver/setup", body.toString(), accessToken) { WireJson.decodeFromString<NaverSetupState>(it) }
 }
 
 suspend fun PickleApi.switchConnection(accessToken: String, id: String, mailOn: Boolean? = null, calendarOn: Boolean? = null): ApiResult<Unit> {

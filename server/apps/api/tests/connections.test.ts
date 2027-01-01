@@ -11,11 +11,12 @@ import { bearer, createHarness, newSession, type Harness } from './helpers.js';
 let h: Harness;
 const secrets = new FakeSecretVault();
 const jobs: unknown[] = [];
+const settings = loadConnectSettings({ CONNECTIONS_ENABLED: '1', VAULT_GATE_URL: 'http://gate', PUBLIC_BASE_URL: 'https://pickle.test', GOOGLE_CLIENT_ID: 'c', GOOGLE_AUTH_URL: 'https://google.test/auth' });
 
 beforeAll(async () => {
-  h = await createHarness({}, {
+  h = await createHarness({ live: { publicUrl: 'https://live.pickle.test', internalToken: 'fake-internal-token', turnUrls: ['turn:turn.example.test:3478'], turnSecret: 'fake-turn-secret', driveSeconds: 900 } }, {
     vault: { secrets, loginStates: new FakeLoginStateStore(), logs: new FakeUseLogReader() },
-    connect: loadConnectSettings({ CONNECTIONS_ENABLED: '1', VAULT_GATE_URL: 'http://gate', PUBLIC_BASE_URL: 'https://pickle.test', GOOGLE_CLIENT_ID: 'c', GOOGLE_AUTH_URL: 'https://google.test/auth' }),
+    connect: settings,
     connectQueue: { add: (async (_n: string, data: unknown) => void jobs.push(data)) as never },
   });
 });
@@ -191,6 +192,31 @@ describe('네이버', () => {
       expect([await naverNode(), (await submit({ record: held, bind: heldBind })).statusCode]).toEqual([true, 202]);
     } finally {
       Reflect.deleteProperty(secrets, 'connected');
+    }
+  });
+});
+
+describe('네이버 설정 맡기기', () => {
+  it('켠 서버만 목록에 알리고 받는다. 키와 접근이 있어야 작업을 줄 세운다', async () => {
+    const s = await newUser();
+    const list = async () => (await h.app.inject({ method: 'GET', url: '/v1/connections', headers: bearer(s) })).json<{ naverSetup?: { taskId: string | null } }>().naverSetup;
+    const ask = () => post(s, '/v1/connections/naver/setup', {});
+    expect([await list(), (await ask()).statusCode]).toEqual([undefined, 404]);
+
+    settings.naverSetup = { mailSettingsUrl: 'https://mail.example/settings', securityUrl: 'https://id.example/security' };
+    try {
+      expect(await list()).toEqual({ taskId: null });
+      jobs.length = 0;
+      const first = await ask();
+      expect(first.statusCode).toBe(202);
+      const { taskId } = first.json<{ taskId: string }>();
+      expect(jobs).toEqual([{ kind: 'naver_setup', userId: s.user.id, taskId }]);
+      // 진행 중인 설정 작업은 하나이고 목록에 싣는다(취소할 때 쓴다).
+      expect([(await ask()).json(), jobs.length, await list()]).toEqual([{ taskId }, 1, { taskId }]);
+      secrets.off.add(s.user.id);
+      expect((await ask()).json()).toMatchObject({ error: { code: 'access_off' } });
+    } finally {
+      delete settings.naverSetup;
     }
   });
 });

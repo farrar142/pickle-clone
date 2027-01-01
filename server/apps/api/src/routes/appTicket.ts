@@ -55,7 +55,8 @@ export function registerAppTicketRoutes(app: FastifyInstance, ctx: AppContext): 
   app.get('/.well-known/assetlinks.json', async (_req, reply) =>
     reply.header('cache-control', 'public, max-age=300').send([
       {
-        relation: ['delegate_permission/common.handle_all_urls'],
+        // 패스키를 쓰는 서버는 앱이 이 도메인의 로그인 정보를 쓰게 한다.
+        relation: ['delegate_permission/common.handle_all_urls', ...(config.passkey ? ['delegate_permission/common.get_login_creds'] : [])],
         target: { namespace: 'android_app', package_name: config.androidPackage, sha256_cert_fingerprints: config.assetlinksFingerprints },
       },
     ]),

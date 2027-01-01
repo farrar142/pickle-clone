@@ -1,17 +1,16 @@
+import { signIn } from '../mfa/gate.js';
+import type { DeviceInfo } from './issueSession.js';
 import { wasDeletedSession } from '@pickle/events';
-import { ACCOUNT_DELETED, ACCOUNT_DELETING } from '@pickle/protocol';
-import { randomUUID } from 'node:crypto';
+import { ACCOUNT_DELETED } from '@pickle/protocol';
 import { and, eq, gt, isNull } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
-import { authTickets, devices, sessions, users, type Db } from '@pickle/db';
-import { cutLive, disableCalendarDevice, publishEnvelope, publishSessionCut, type Envelope } from '@pickle/events';
-import type { LoginMethod } from '@pickle/protocol';
+import { authTickets, devices, sessions, type Db } from '@pickle/db';
+import { cutLive, publishSessionCut } from '@pickle/events';
 import type { AppContext } from '../app.js';
 import { requireAuth } from '../auth.js';
 import { ApiError, sendError } from '../http.js';
 import { s256 } from '../idp.js';
 import { lockUser } from '../password/cut.js';
-import { markFreshLogin } from '../reauth.js';
 import { clearTransfer } from '../vaultTransfer.js';
 import { refreshToken, sessionIdOfRefresh, sha256Hex, signAccessToken } from '../session.js';
 import { closeCutCalls } from '../callCut.js';
@@ -19,11 +18,7 @@ import { closeCutCalls } from '../callCut.js';
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const str = (v: unknown, max: number): string | null => (typeof v === 'string' && v.length <= max ? v : null);
 
-export interface DeviceInfo {
-  id: string;
-  model: string | null;
-  appVersion: string | null;
-}
+export { issueSession, type DeviceInfo, type SessionMethod } from './issueSession.js';
 
 /** 요청 본문의 `device`. id 가 UUID 가 아니면 null. */
 export function deviceOf(raw: unknown): DeviceInfo | null {
@@ -32,63 +27,13 @@ export function deviceOf(raw: unknown): DeviceInfo | null {
   return id && UUID_RE.test(id) ? { id, model: str(d.model, 100), appVersion: str(d.appVersion, 50) } : null;
 }
 
-/** 확인이 끝난 사용자에게 이 기기의 새 세션을 만들어 로그인 응답을 돌려준다. */
-export async function issueSession(ctx: AppContext, userId: string, device: DeviceInfo, method: LoginMethod) {
-  const { db, config, now } = ctx;
-  const { id: deviceId, model, appVersion } = device;
-  const at = new Date(now());
-  let closedCards: { userId: string; envs: Envelope[] } | null = null;
-  const result = await db.transaction(async (tx) => {
-    // 삭제 접수가 잠근 사용자 행을 기다렸다가 본다.
-    const [owner] = await tx.select({ deletingAt: users.deletingAt }).from(users).where(eq(users.id, userId)).for('share');
-    if (owner?.deletingAt) throw new ApiError(409, ACCOUNT_DELETING, '계정을 지우는 중이에요.');
-    const [existing] = await tx.select().from(devices).where(eq(devices.id, deviceId)).limit(1);
-    if (!existing) {
-      await tx.insert(devices).values({ id: deviceId, userId, model, appVersion, lastSeenAt: at });
-    } else if (existing.userId !== userId) {
-      // 같은 기기에 다른 사람이 로그인했다: 기기를 넘기고, 앞사람의 세션·푸시 토큰·휴대폰 캘린더는 버린다.
-      await tx.update(devices).set({ userId, model, appVersion, fcmToken: null, lastSeenAt: at }).where(eq(devices.id, deviceId));
-      closedCards = { userId: existing.userId, envs: await disableCalendarDevice(tx, existing.userId, deviceId) };
-    } else {
-      await tx.update(devices).set({ model, appVersion, lastSeenAt: at }).where(eq(devices.id, deviceId));
-    }
-    // 같은 기기의 옛 세션(앞사람 것 포함)은 새 로그인으로 대체한다.
-    const replaced = await tx.update(sessions).set({ revokedAt: at }).where(and(eq(sessions.deviceId, deviceId), isNull(sessions.revokedAt))).returning({ id: sessions.id, userId: sessions.userId });
-    const sessionId = randomUUID();
-    const refresh = refreshToken(config, sessionId, 0);
-    await tx.insert(sessions).values({
-      id: sessionId,
-      userId,
-      deviceId,
-      method,
-      refreshHash: sha256Hex(refresh),
-      expiresAt: new Date(now() + config.refreshTokenTtlSeconds * 1000),
-    });
-    return { sessionId, refresh, replaced };
-  });
-  const cut = closedCards as { userId: string; envs: Envelope[] } | null;
-  for (const env of cut?.envs ?? []) await publishEnvelope(ctx.redis, cut!.userId, env);
-  await cutLive(db, ctx.redis, [...new Set(result.replaced.map((r) => r.userId))]);
-  // 같은 사람의 다시 로그인은 닫지 않는다: 앱이 새 토큰을 저장하기 전에 닫히면 옛 갱신 토큰이 거절돼 로그아웃된다.
-  await publishSessionCut(ctx.redis, result.replaced.filter((r) => r.userId !== userId).map((r) => r.id));
-  await markFreshLogin(ctx.redis, result.sessionId, now());
-  for (const owner of new Set(result.replaced.map((r) => r.userId))) await clearTransfer(ctx.redis, owner);
-  const [user] = await db.select({ id: users.id, name: users.name, onboardingStep: users.onboardingStep }).from(users).where(eq(users.id, userId)).limit(1);
-  return {
-    accessToken: await signAccessToken(config, userId, result.sessionId, now()),
-    refreshToken: result.refresh,
-    expiresIn: config.accessTokenTtlSeconds,
-    user: user!,
-  };
-}
-
 export function registerSessionRoutes(app: FastifyInstance, ctx: AppContext): void {
   const { db, config, now } = ctx;
   const auth = requireAuth(ctx);
   const invalidTicket = () => new ApiError(400, 'ticket_invalid', '로그인 시간이 지났어요. 다시 로그인해 주세요.');
 
   app.post('/v1/auth/ticket/redeem', async (req, reply) => {
-    const b = (req.body ?? {}) as { ticket?: unknown; appVerifier?: unknown; device?: { id?: unknown; model?: unknown; appVersion?: unknown } };
+    const b = (req.body ?? {}) as { ticket?: unknown; appVerifier?: unknown; mfa?: unknown; device?: { id?: unknown; model?: unknown; appVersion?: unknown } };
     const ticket = str(b.ticket, 64);
     const verifier = str(b.appVerifier, 200);
     const deviceId = str(b.device?.id, 64);
@@ -110,7 +55,7 @@ export function registerSessionRoutes(app: FastifyInstance, ctx: AppContext): vo
         .returning({ userId: authTickets.userId });
       if (!used) return null;
       // 티켓은 외부 OIDC 콜백만 만든다.
-      return issueSession({ ...ctx, db: tx as unknown as Db }, used.userId, { id: deviceId, model: str(b.device?.model, 100), appVersion: str(b.device?.appVersion, 50) }, 'oidc');
+      return signIn({ ...ctx, db: tx as unknown as Db }, used.userId, { id: deviceId, model: str(b.device?.model, 100), appVersion: str(b.device?.appVersion, 50) }, 'oidc', b.mfa === true);
     }).catch((e: unknown) => {
       if (e instanceof ApiError) return e;
       throw e;
@@ -132,7 +77,7 @@ export function registerSessionRoutes(app: FastifyInstance, ctx: AppContext): vo
     const [cur] = await db.select().from(sessions).where(alive).limit(1);
     if (!cur) return (await wasDeletedSession(db, sid)) ? sendError(reply, new ApiError(401, ACCOUNT_DELETED, '지운 계정이에요.')) : bad();
     // 끈 방식의 세션은 갱신하지 않는다(갱신할 때마다 만료가 늘어난다). 방식을 적기 전의 세션은 그대로 둔다.
-    if (cur.method && !config.loginMethods.includes(cur.method)) return bad();
+    if (cur.method && !(cur.method === 'passkey' ? config.passkey : config.loginMethods.includes(cur.method))) return bad();
     if (cur.refreshHash === hash) {
       const next = refreshToken(config, sid, cur.refreshGen + 1);
       const [won] = await db

@@ -41,7 +41,8 @@ class MainActivity : ComponentActivity() {
                 CompositionLocalProvider(LocalPairScanner provides scanner) {
                     val notifier = remember { PushNotifier(this@MainActivity) }
                     val review = remember { playStoreReview(this@MainActivity) }
-                    PickleRoot(controller, review = review, notifier = notifier, vault = (application as PickleApp).vault, contacts = contacts, calls = (application as PickleApp).calls, pcs = (application as PickleApp).pcs, lock = lock)
+                    val passkeys = remember { AndroidPasskeys(this@MainActivity) }
+                    PickleRoot(controller, passkeys = passkeys, review = review, notifier = notifier, vault = (application as PickleApp).vault, contacts = contacts, calls = (application as PickleApp).calls, pcs = (application as PickleApp).pcs, lock = lock)
                 }
             }
         }

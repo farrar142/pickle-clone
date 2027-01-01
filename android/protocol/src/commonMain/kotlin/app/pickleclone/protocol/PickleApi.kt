@@ -52,8 +52,8 @@ class PickleApi(
             WireJson.decodeFromString<InviteCheckResponse>(it)
         }
 
-    suspend fun redeem(request: RedeemRequest): ApiResult<RedeemResponse> =
-        post("v1/auth/ticket/redeem", WireJson.encodeToString(request)) { WireJson.decodeFromString<RedeemResponse>(it) }
+    suspend fun redeem(request: RedeemRequest): ApiResult<PasswordResponse> =
+        post("v1/auth/ticket/redeem", WireJson.encodeToString(request)) { WireJson.decodeFromString<PasswordResponse>(it) }
 
     /** 이 서버가 켠 로그인 방식. 이 경로가 없는 옛 서버는 404. */
     suspend fun authMethods(): ApiResult<AuthMethodsResponse> =
@@ -130,8 +130,8 @@ class PickleApi(
     }
 
     /** 보관함 목록(최신 순). `cursor` 는 이전 쪽의 `next`. */
-    suspend fun linkPreview(accessToken: String, url: String): ApiResult<LinkPreviewResponse> =
-        post("v1/link-preview", WireJson.encodeToString(LinkPreviewRequest(url)), accessToken) { WireJson.decodeFromString<LinkPreviewResponse>(it) }
+    suspend fun linkPreview(accessToken: String, messageId: String, url: String): ApiResult<LinkPreviewResponse> =
+        post("v1/link-preview", WireJson.encodeToString(LinkPreviewRequest(messageId, url)), accessToken) { WireJson.decodeFromString<LinkPreviewResponse>(it) }
 
     suspend fun react(accessToken: String, messageId: String, emoji: String, on: Boolean): ApiResult<WireMessage> =
         put("v1/messages/$messageId/reactions", WireJson.encodeToString(ReactionRequest(emoji, on)), accessToken) { WireJson.decodeFromString<WireMessage>(it) }

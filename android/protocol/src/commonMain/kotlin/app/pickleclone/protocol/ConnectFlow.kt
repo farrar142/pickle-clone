@@ -98,6 +98,9 @@ class ConnectFlow(
     /** 네이버 비밀번호를 보안 서버가 드는 서버인가. 알 수 없으면 null. */
     suspend fun naverNode(): Boolean? = (sessions.authorized { api.connections(it) } as? ApiResult.Ok)?.value?.naverNode
 
+    /** 설정 맡기기를 쓸 수 없거나 알 수 없으면 null. */
+    suspend fun naverSetup(): NaverSetupState? = (sessions.authorized { api.connections(it) } as? ApiResult.Ok)?.value?.naverSetup
+
     suspend fun reader(): String? = (sessions.authorized { api.connections(it) } as? ApiResult.Ok)?.value?.reader
 
     /** 「동의하고 연결」. 동의 주소를 받아 온다. */

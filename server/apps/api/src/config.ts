@@ -53,6 +53,8 @@ export interface Config {
   loginMethods: LoginMethod[];
   /** 자체 로그인(명세 09 §5). `password` 를 끄면 `null`. */
   password: { inviteRequired: boolean; mail: MailConfig } | null;
+  /** 패스키(명세 21 §16.25). `PASSKEY_ORIGINS` 가 비면 null 이고 패스키 길이 없다. */
+  passkey: { rpId: string; origins: string[] } | null;
   /** 내 PC(명세 08 §17)와 화면 조작(명세 10). `PC_ENABLED=0` 이면 false(PC API 는 404). */
   pcEnabled: boolean;
   /** 이보다 낮은 PC 프로그램은 받지 않는다. 비면 다 받는다. */
@@ -165,6 +167,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const publicBaseUrl = (hasOidc ? required(env, 'PUBLIC_BASE_URL') : env.PUBLIC_BASE_URL || PLACEHOLDER_BASE_URL).replace(/\/+$/, '');
   return {
     loginMethods,
+    passkey: list(env.PASSKEY_ORIGINS).length > 0 ? { rpId: env.PASSKEY_RP_ID?.trim() || new URL(required(env, 'PUBLIC_BASE_URL')).hostname, origins: list(env.PASSKEY_ORIGINS) } : null,
     password: loginMethods.includes('password') ? { inviteRequired: env.PASSWORD_SIGNUP_INVITE !== 'off', mail: loadMailConfig(env) } : null,
     publicBaseUrl,
     oidc: hasOidc ? loadOidcProviders(env, publicBaseUrl) : [],

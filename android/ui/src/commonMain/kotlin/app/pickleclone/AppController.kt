@@ -44,6 +44,12 @@ import app.pickleclone.ui.AccountValues
 import app.pickleclone.ui.deviceRegion
 import app.pickleclone.protocol.PasswordRequest
 import app.pickleclone.protocol.PasswordResponse
+import app.pickleclone.protocol.passkeyLoginOptions
+import app.pickleclone.protocol.passkeyLogin
+import app.pickleclone.protocol.mfaSignIn
+import app.pickleclone.protocol.mfaAsk
+import app.pickleclone.protocol.MfaRequest
+import app.pickleclone.protocol.MfaChallenge
 import app.pickleclone.protocol.RedeemResponse
 import app.pickleclone.protocol.ApiResult
 import app.pickleclone.protocol.AppVerifier
@@ -346,6 +352,7 @@ class AppController(
         _focusCard.value = null
         setPendingContact(null)
         accountLogin.clear()
+        twoStep.clear()
         proactive.connect.clear()
         pickleName = null
         _suspension.value = null
@@ -434,6 +441,8 @@ class AppController(
     /** 「나의 피클」 → 「로그인」. */
     val signInReturn = SignInReturn { sessions.current()?.userId }
 
+    val twoStep by lazy { TwoStep(api, sessions) }
+
     val accountLogin by lazy { AccountLogin(api, sessions, store, serverBaseUrl, ::device) }
 
     private fun emailError(r: ApiResult<*>) = EmailError((r as? ApiResult.Failure)?.let { it.error?.message.orEmpty() })
@@ -443,12 +452,13 @@ class AppController(
         val cur = _screen.value as? Screen.Login ?: return
         if (cur.busy) return
         _screen.value = cur.copy(busy = true, error = null, emailError = null)
-        val request = PasswordRequest(device(), email = email.trim(), password = password, trustToken = store.trustToken(serverBaseUrl))
+        val request = PasswordRequest(device(), email = email.trim(), password = password, trustToken = store.trustToken(serverBaseUrl), mfa = true)
         val r = api.password("login", request)
         val body = (r as? ApiResult.Ok)?.value
         val session = body?.session()
         when {
             session != null -> enter(session, body.trustToken)
+            body?.mfa != null -> startMfa(cur.inviteToken, body.mfa!!)
             body?.flowId != null -> _screen.value = Screen.Email(cur.inviteToken, EmailStep.DeviceCode(email.trim(), body.flowId!!, body.mail))
             else -> _screen.value = cur.copy(busy = false, error = null, emailError = emailError(r))
         }
@@ -483,6 +493,7 @@ class AppController(
             flowId = step.flowId.takeIf { !recovery },
             code = code.trim().takeIf { !recovery },
             recoveryCode = code.trim().takeIf { recovery },
+            mfa = true,
         )
         showRecovery(cur, api.password("reset/complete", request))
     }
@@ -491,9 +502,9 @@ class AppController(
     private fun showRecovery(cur: Screen.Email, r: ApiResult<PasswordResponse>) {
         val body = (r as? ApiResult.Ok)?.value
         val session = body?.session()
-        _screen.value = if (session != null) {
+        _screen.value = if (session != null || body?.mfa != null) {
             body.trustToken?.let { store.setTrustToken(serverBaseUrl, it) }
-            cur.copy(step = EmailStep.Recovery(body.recoveryCodes, session, body.keyTaken), busy = false, error = null)
+            cur.copy(step = EmailStep.Recovery(body.recoveryCodes, session, body.keyTaken, body.mfa), busy = false, error = null)
         } else {
             cur.copy(busy = false, error = emailError(r))
         }
@@ -522,11 +533,19 @@ class AppController(
                 _screen.value = if (token != null) cur.copy(step = EmailStep.NewPassword(step.email, token), busy = false, error = null) else cur.copy(busy = false, error = emailError(r))
             }
             is EmailStep.DeviceCode -> {
-                val request = PasswordRequest(device(), flowId = step.flowId, code = code.takeIf { !recovery }, recoveryCode = code.trim().takeIf { recovery })
+                val request = PasswordRequest(device(), flowId = step.flowId, code = code.takeIf { !recovery }, recoveryCode = code.trim().takeIf { recovery }, mfa = true)
                 val r = api.password("login/verify", request)
                 val body = (r as? ApiResult.Ok)?.value
                 val session = body?.session()
-                if (session != null) enter(session, body.trustToken) else _screen.value = cur.copy(busy = false, error = emailError(r))
+                val second = body?.mfa
+                when {
+                    session != null -> enter(session, body.trustToken)
+                    second != null -> {
+                        body.trustToken?.let { store.setTrustToken(serverBaseUrl, it) }
+                        startMfa(cur.inviteToken, second)
+                    }
+                    else -> _screen.value = cur.copy(busy = false, error = emailError(r))
+                }
             }
             else -> _screen.value = cur.copy(busy = false)
         }
@@ -540,7 +559,103 @@ class AppController(
 
     suspend fun recoverySaved() = emailStep { cur ->
         val step = cur.step as? EmailStep.Recovery ?: return@emailStep
-        enter(step.session, null)
+        val session = step.session
+        if (session != null) enter(session, null) else step.mfa?.let { startMfa(cur.inviteToken, it) }
+    }
+
+    /** 2단계 화면. 기본 방식으로 열고, 문자면 코드를 바로 보낸다. */
+    private suspend fun startMfa(inviteToken: String?, challenge: MfaChallenge) {
+        val sms = challenge.defaultMethod == "sms"
+        _screen.value = Screen.Mfa(inviteToken, challenge, if (sms) MfaStep.Sms else MfaStep.Totp)
+        if (sms) mfaSendSms()
+    }
+
+    private fun mfaRequest(cur: Screen.Mfa, code: String? = null, backup: String? = null) = MfaRequest(cur.challenge.token, device(), code, backup)
+
+    /** 2단계의 다른 길로. 문자는 코드를 보내고, 승인은 로그인한 기기에 묻는다. */
+    suspend fun mfaChoose(step: MfaStep) {
+        val cur = _screen.value as? Screen.Mfa ?: return
+        if (cur.busy) return
+        _screen.value = cur.copy(step = step, error = null, denied = false)
+        if (step == MfaStep.Sms) mfaSendSms()
+        // 요청을 못 보냈으면 기다릴 것이 없다: 있던 길로 돌아간다.
+        if (step == MfaStep.Approval && !mfaAskFor("approval")) {
+            (_screen.value as? Screen.Mfa)?.let { _screen.value = it.copy(step = cur.step) }
+        }
+    }
+
+    suspend fun mfaSendSms() {
+        mfaAskFor("sms")
+    }
+
+    private suspend fun mfaAskFor(path: String): Boolean {
+        val cur = _screen.value as? Screen.Mfa ?: return false
+        _screen.value = cur.copy(busy = true, error = null)
+        val r = api.mfaAsk(path, mfaRequest(cur))
+        val now = _screen.value as? Screen.Mfa ?: return false
+        if (r is ApiResult.Ok) _screen.value = now.copy(busy = false) else mfaFailed(now, r)
+        return r is ApiResult.Ok
+    }
+
+    suspend fun mfaSubmit(code: String) {
+        val cur = _screen.value as? Screen.Mfa ?: return
+        if (cur.busy) return
+        _screen.value = cur.copy(busy = true, error = null)
+        val backup = cur.step == MfaStep.Backup
+        val r = api.mfaSignIn("verify", mfaRequest(cur, code = code.filterNot(Char::isWhitespace).takeIf { !backup }, backup = code.trim().takeIf { backup }))
+        val session = (r as? ApiResult.Ok)?.value?.session()
+        if (session != null) enter(session, null) else mfaFailed(cur.copy(busy = true), r)
+    }
+
+    /** 승인을 한 번 확인한다. 화면이 떠 있는 동안 되풀이해 부른다. */
+    suspend fun mfaPoll() {
+        val cur = _screen.value as? Screen.Mfa ?: return
+        if (cur.step != MfaStep.Approval || cur.busy || cur.denied) return
+        val r = api.mfaSignIn("approval/result", mfaRequest(cur))
+        // 그 사이에 다른 길로 갔으면 답을 버리지 않고는 못 쓴다: 세션은 받는다.
+        val body = (r as? ApiResult.Ok)?.value
+        val session = body?.session()
+        when {
+            session != null -> enter(session, null)
+            _screen.value != cur -> Unit
+            body?.status == "denied" -> _screen.value = cur.copy(denied = true)
+            r is ApiResult.Failure -> mfaFailed(cur, r)
+        }
+    }
+
+    suspend fun mfaCancel() {
+        val cur = _screen.value as? Screen.Mfa ?: return
+        _screen.value = Screen.Login(cur.inviteToken)
+        api.mfaAsk("cancel", mfaRequest(cur))
+    }
+
+    private fun mfaFailed(cur: Screen.Mfa, r: ApiResult<*>) {
+        _screen.value = if ((r as? ApiResult.Failure)?.error?.code == "mfa_expired") {
+            Screen.Login(cur.inviteToken, UiError.LoginExpired)
+        } else {
+            cur.copy(busy = false, error = emailError(r))
+        }
+    }
+
+    /** 패스키 로그인. 2단계를 또 묻지 않는다. */
+    suspend fun passkeyLogin(passkeys: Passkeys) {
+        val cur = _screen.value as? Screen.Login ?: return
+        if (cur.busy) return
+        _screen.value = cur.copy(busy = true, error = null, emailError = null)
+        val options = api.passkeyLoginOptions()
+        val ready = (options as? ApiResult.Ok)?.value
+        if (ready == null) {
+            _screen.value = cur.copy(busy = false, emailError = emailError(options))
+            return
+        }
+        val answer = passkeys.get(ready.options.toString())
+        if (answer == null) {
+            _screen.value = cur.copy(busy = false)
+            return
+        }
+        val r = api.passkeyLogin(ready.flowId, device(), WireJson.parseToJsonElement(answer))
+        val session = (r as? ApiResult.Ok)?.value?.session()
+        if (session != null) enter(session, null) else _screen.value = cur.copy(busy = false, emailError = emailError(r))
     }
 
     private suspend fun emailStep(work: suspend (Screen.Email) -> Unit) {
@@ -708,12 +823,14 @@ class AppController(
         }
         val previous = _screen.value as? Screen.Login
         _screen.value = (previous ?: Screen.Login(null)).copy(busy = true, error = null)
-        val res = api.redeem(RedeemRequest(ticket, verifier, Device(install.deviceId, install.model, install.appVersion)))
+        val res = api.redeem(RedeemRequest(ticket, verifier, Device(install.deviceId, install.model, install.appVersion), mfa = true))
         when (res) {
             is ApiResult.Ok -> {
                 store.setPendingVerifier(null)
+                res.value.mfa?.let { return startMfa(previous?.inviteToken, it) }
                 store.setPendingInvite(null)
-                if (!sessions.signIn(res.value)) return failLogin(UiError.Network)
+                val session = res.value.session() ?: return failLogin(UiError.LoginFailed)
+                if (!sessions.signIn(session)) return failLogin(UiError.Network)
                 // 로그인 응답에는 피클 이름이 없다. /v1/me 로 이름과 단계를 함께 받는다(F7).
                 enterSignedIn()
             }

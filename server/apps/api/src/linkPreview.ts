@@ -1,3 +1,6 @@
+import { isOneTimeUrl } from '@pickle/core/base/links.js';
+import { guardedFetch, McpBlocked, type GuardOptions } from '@pickle/core/mcp/fetch.js';
+
 export interface LinkPreviewBody {
   title: string | null;
   description: string | null;
@@ -5,9 +8,21 @@ export interface LinkPreviewBody {
   image: string | null;
 }
 
-export type PreviewFetch = (url: string) => Promise<Response>;
+export type PreviewFetch = (url: string, kind: 'page' | 'image') => Promise<Response>;
 
-const NONE: LinkPreviewBody = { title: null, description: null, image: null };
+/** 옮겨 가는 주소까지 같은 검사를 한다. 쿠키·계정 정보는 싣지 않는다. */
+export function previewFetcher(options: GuardOptions): PreviewFetch {
+  return (url, kind) =>
+    guardedFetch({
+      ...options,
+      check: (at) => {
+        if (at.username || at.password) throw new McpBlocked('redirect');
+        if (kind === 'page' && isOneTimeUrl(at)) throw new McpBlocked('redirect');
+      },
+    })(url);
+}
+
+export const NO_PREVIEW: LinkPreviewBody = { title: null, description: null, image: null };
 const MAX_PAGE = 512 * 1024;
 const MAX_IMAGE = 1024 * 1024;
 const MAX_TITLE = 200;
@@ -82,7 +97,7 @@ function decode(bytes: Buffer, header: string): string {
 
 async function image(url: URL, fetch: PreviewFetch): Promise<string | null> {
   try {
-    const res = await fetch(url.href);
+    const res = await fetch(url.href, 'image');
     if (!res.ok || !IMAGE_TYPES.has(typeOf(res))) {
       await res.body?.cancel().catch(() => {});
       return null;
@@ -97,18 +112,18 @@ async function image(url: URL, fetch: PreviewFetch): Promise<string | null> {
 export async function readPreview(raw: string, fetch: PreviewFetch): Promise<LinkPreviewBody> {
   try {
     const url = new URL(raw);
-    if (url.protocol !== 'https:' || url.username || url.password) return NONE;
-    const res = await fetch(url.href);
+    if (url.protocol !== 'https:' || url.username || url.password || isOneTimeUrl(url)) return NO_PREVIEW;
+    const res = await fetch(url.href, 'page');
     if (!res.ok || typeOf(res) !== 'text/html') {
       await res.body?.cancel().catch(() => {});
-      return NONE;
+      return NO_PREVIEW;
     }
     const bytes = await read(res, MAX_PAGE, false);
-    if (!bytes) return NONE;
+    if (!bytes) return NO_PREVIEW;
     const meta = pageMeta(decode(bytes, res.headers.get('content-type') ?? ''));
     const picture = meta.image ? await image(new URL(meta.image, res.url || url), fetch) : null;
     return { title: meta.title, description: meta.description, image: picture };
   } catch {
-    return NONE;
+    return NO_PREVIEW;
   }
 }

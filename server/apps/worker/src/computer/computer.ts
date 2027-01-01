@@ -1,4 +1,4 @@
-import type { PageProbe, PressGate, ToolOutcome, VaultComputer } from '@pickle/computer';
+import type { NaverSetup, NaverSetupUrls, PageProbe, PressGate, ToolOutcome, VaultComputer } from '@pickle/computer';
 import type { TakeoverTarget } from '../task/takeover.js';
 
 /** 작업 하나가 쓰는 컴퓨터(브라우저·파일). 작업이 끝나면 `close()` 로 내린다. */
@@ -13,6 +13,8 @@ export interface ComputerSession {
   vault?: VaultComputer;
   /** 코드가 페이지를 열어 보는 것(명세 11 §9). */
   probe?: PageProbe;
+  /** 네이버 메일 설정 스크립트(명세 21 §10). 모델 도구가 아니다. */
+  setup?(urls: NaverSetupUrls): NaverSetup;
   /** 화면을 사용자에게 넘기는 데 드는 것. 없으면 넘길 수 없다. */
   takeover?: TakeoverTarget;
 }

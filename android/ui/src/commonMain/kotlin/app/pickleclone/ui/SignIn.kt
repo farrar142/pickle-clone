@@ -1,5 +1,7 @@
 package app.pickleclone.ui
 
+import app.pickleclone.Passkeys
+import app.pickleclone.MfaStep
 import app.pickleclone.ui.resources.deletion_done
 import app.pickleclone.designsystem.PickleConfirmDialog
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -47,6 +49,13 @@ class SignInActions(
     val startSignup: () -> Unit,
     val chooseProvider: (String) -> Unit,
     val backToInvite: () -> Unit,
+    val passkeyLogin: (Passkeys) -> Unit,
+    val mfaChoose: (MfaStep) -> Unit,
+    val mfaSubmit: (String) -> Unit,
+    val mfaResend: () -> Unit,
+    /** 승인을 한 번 확인한다. */
+    val mfaPoll: suspend () -> Unit,
+    val mfaCancel: () -> Unit,
 )
 
 /** 로그인 전의 화면. 서버가 켠 방식에 따라 고른다. */
@@ -71,6 +80,12 @@ fun SignIn(screen: Screen, ways: LoginWays, actions: SignInActions) {
         )
         return
     }
+    if (screen is Screen.Mfa) {
+        MfaScreen(screen, screen.error?.let { emailErrorText(it) }, actions)
+        return
+    }
+    val passkeys = LocalPasskeys.current
+    val onPasskey: (() -> Unit)? = passkeys?.takeIf { known?.passkey == true }?.let { { actions.passkeyLogin(it) } }
     val invite = screen as? Screen.Invite
     val login = screen as? Screen.Login
     val error = invite?.error ?: login?.error
@@ -103,12 +118,14 @@ fun SignIn(screen: Screen, ways: LoginWays, actions: SignInActions) {
             onSignup = if (known.signup && (!known.inviteRequired || login?.inviteToken != null)) actions.startSignup else null,
             onProvider = actions.chooseProvider,
             onBack = actions.backToInvite,
+            onPasskey = onPasskey,
         ) else LoginScreen(
             error = error,
             busy = busy,
             onProvider = actions.chooseProvider,
             onBack = actions.backToInvite,
             buttons = known?.buttons,
+            onPasskey = onPasskey,
         )
     }
 }
