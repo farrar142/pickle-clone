@@ -235,6 +235,9 @@ importers:
       '@pickle/queues':
         specifier: workspace:*
         version: link:../../packages/queues
+      '@pickle/storage':
+        specifier: workspace:*
+        version: link:../../packages/storage
       '@pickle/vault':
         specifier: workspace:*
         version: link:../../packages/vault

@@ -209,9 +209,9 @@ describe.skipIf(!exe)('브라우저에 맡긴 일 시나리오', () => {
   }, 20_000);
 
   it.each([
-    ['task', '부탁받았으면 예매하고 결제는 허락 카드에서 멈춘다'],
-    ['notify', '부탁받지 않았으면 알리기만 한다'],
-  ] as const)('취소표(%s): 매진에서 자리가 나면 알리고, %s', async (action) => {
+    { action: 'task', what: '부탁받았으면 예매하고 결제는 허락 카드에서 멈춘다' },
+    { action: 'notify', what: '부탁받지 않았으면 알리기만 한다' },
+  ] as const)('취소표($action): 매진에서 자리가 나면 알리고, $what', async ({ action }) => {
     const userId = await newSettingUser(e);
     let now = new Date();
     const push = { sendTaskDone: async () => {}, sendPermissionRequest: async () => {}, sendNotice: async () => {} };

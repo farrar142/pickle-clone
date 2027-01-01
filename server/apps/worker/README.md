@@ -33,4 +33,6 @@ flowchart TD
   task --> mcp --> base
   task --> profile --> base
   task --> partners --> base
+  task --> travel --> media
+  travel --> base
 ```
