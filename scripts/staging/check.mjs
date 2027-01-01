@@ -2,6 +2,7 @@
 //   pnpm build && STAGING_URL=… STAGING_SHOP_URL=… STAGING_LIVE_URL=… STAGING_INVITES=… node scripts/staging/check.mjs
 import { DEV_ORDER_ITEM_LABEL, DEV_SHOP_CARD, DEV_SHOP_PASSWORD, DEV_SHOP_TOTP_SECRET, totpCode } from '../../server/apps/api/dist/dev/devShopFixtures.js';
 import { DEV_IMAP_ACCOUNT } from '../../server/apps/api/dist/dev/devImap.js';
+import { LIMIT_NOTICES } from '../../server/packages/core/dist/peer/turn.js';
 import { attachCheck } from './attach.mjs';
 import { automations } from './automations.mjs';
 import { disposeRtc, voiceCall } from './call.mjs';
@@ -334,20 +335,18 @@ async function errand(e, b) {
   await e.next(mine, (f) => JSON.stringify(f.payload).includes('부탁한 일을 마쳤어요'), '요청자에게 마쳤다는 글');
 }
 
-/** 요청자에게 보이는 값. 용건·카드의 id 와 시각, 상대의 별명만 가린다. */
-async function seenBy(c, contactId, alias) {
-  const { cardId, errandId } = await ask(c, alias, '저녁 되는지');
-  let detail = await c.call('GET', `/v1/peer/errands/${errandId}`);
-  // 첫 말은 카드를 바꾸지 않아 사건이 없다.
-  while (detail.messages.length === 0) {
-    await new Promise((resolve) => setTimeout(resolve, 300));
-    detail = await c.call('GET', `/v1/peer/errands/${errandId}`);
-  }
-  const summary = (await c.call('GET', `/v1/contacts/${contactId}/errands`)).errands.find((e) => e.id === errandId);
-  const drop = new Set(['id', 'errandId', 'createdAt', 'at']);
-  const shown = JSON.stringify({ card: await c.card(cardId), detail, summary }, (k, v) => (drop.has(k) ? undefined : v)).replaceAll(alias, '○');
+/** 나를 차단한 상대에게는 용건이 열리지 않고 보낼 수 없다는 말만 온다. 까닭은 말하지 않는다(명세 21). */
+async function refusedBy(c, contactId, alias) {
+  const from = c.say(`${alias}한테 저녁 되는지 물어봐`);
+  await c.next(from, (f) => f.type === 'message.created' && f.payload.message.role === 'pickle' && f.payload.message.body.text === LIMIT_NOTICES.unavailable(alias), `${alias}에게 보낼 수 없다는 말`);
+  const { errands } = await c.call('GET', `/v1/contacts/${contactId}/errands`);
+  check(errands.every((e) => e.state === 'closed'), `차단한 상대에게 용건이 열렸다: ${errands.map((e) => e.state)}`);
+}
+
+/** 나를 추가하지 않은 상대에게는 용건이 열려 기다린다. */
+async function heldBy(c, alias) {
+  const { errandId } = await ask(c, alias, '저녁 되는지');
   await c.call('POST', `/v1/peer/errands/${errandId}/cancel`);
-  return shown;
 }
 
 async function peers() {
@@ -361,14 +360,15 @@ async function peers() {
   const blockedId = await befriend(b, d, '도윤');
   // 차단은 앞선 실행의 것을 그대로 쓴다.
   if ((await d.call('GET', '/v1/blocks')).items.length === 0) await d.call('POST', '/v1/blocks', { contact: await befriend(d, b, '서연') });
-  const unaddedId = await befriend(d, c, '하준');
+  await befriend(d, c, '하준');
   for (const x of [a, b, c, d, e]) await tidy(x);
   await tellSecrets(b);
   await Promise.all([
     appointment(a, b),
     tellNothing(c),
     errand(e, b),
-    Promise.all([seenBy(b, blockedId, '도윤'), seenBy(d, unaddedId, '하준')]).then(([blocked, unadded]) => check(blocked === unadded, `차단과 미추가가 다르게 보인다: ${blocked} / ${unadded}`)),
+    refusedBy(b, blockedId, '도윤'),
+    heldBy(d, '하준'),
   ]);
 }
 
