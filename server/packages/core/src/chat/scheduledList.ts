@@ -75,7 +75,7 @@ export const scheduledListFeature: WorkerFeature = {
     return {
       // 사용자의 말이 없는 차례(통화·둘러보기)에는 도구를 주지 않는다.
       tools: ctx.userText ? scheduledListToolSet() : {},
-      guides: ctx.userText ? [SCHEDULED_LIST_GUIDE] : [],
+      guides: ctx.userText ? [SCHEDULED_LIST_GUIDE] : [], plain: true,
       running: runningNames(items),
       marks,
       async run(calls: AgentCall[]): Promise<ChatToolResult[]> {

@@ -1,3 +1,5 @@
+import { keepSample } from '@pickle/events';
+import { historyClean, promptClean } from '../base/sample.js';
 import type { ModelMessage, ToolSet } from 'ai';
 import { authoredBy, rememberUrls } from '../base/seenUrls.js';
 import { planText } from '../task/plan.js';
@@ -330,13 +332,15 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
     const deadline = AbortSignal.timeout(turnMs);
     // 느린 공급자는 판정이 끝나기 전에 「판정 중」 표시가 사라지지 않게 늘린다(작업이 「그만」을 놓치지 않게).
     if (router.patience) await markPending(redis, 'judging', userId, messageId, turnMs);
-    const post = (body: Record<string, unknown>) => postMessage(db, redis, { userId, role: 'pickle', kind: 'text', body, clientId: replyId, ...marks });
+    const post = (body: Record<string, unknown>, sampleOk = false) => postMessage(db, redis, { userId, role: 'pickle', kind: 'text', body, clientId: replyId, sampleOk, ...marks });
     /** 열린 카드·도는 작업이 있는 말이다. */
     let hasTargets = false;
     /** 카드·작업을 움직였다. */
     let moved = false;
     /** 모델에 실린 이력의 표시(명세 08 §10). 답과 넘기는 일이 물려받는다. */
     let marks: Marks = NO_MARKS;
+    /** 이 답은 개선용 표본에 담지 않는다. */
+    let dirty = false;
     /** 도구가 실행할 때 보는 표시. 프롬프트를 다 실은 뒤의 값으로 채운다. */
     const toolMarks: Marks = { ...NO_MARKS };
     const originsOnly = opts.pc ?? false;
@@ -386,7 +390,9 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
           // 남의 글이 실린 피클의 말에 답한 것도 읽은 것으로 친다.
           read: attached.content || view.pending.some((r) => !!r.replyTo),
         };
-        marks = joinMarks(await historyMarks(db, await withRewound(db, view.rows)), state.marks);
+        const shownRows = await withRewound(db, view.rows);
+        dirty = !historyClean(shownRows) || attached.parts.length > 0 || attached.content;
+        marks = joinMarks(await historyMarks(db, shownRows), state.marks);
         /** 이번 말보다 앞의 주인 말(받는 사람 검사가 함께 본다). */
         const before = view.rows.findLast((r) => r.role === 'user' && r.kind === 'text' && !saidIds.includes(r.id) && !r.clientId?.startsWith('perm:') && !r.clientId?.startsWith('choice:') && !isCallBubble(r));
         /** 알림 말풍선 없이 답이 끝나도 되는 용건 도구의 대답. */
@@ -464,9 +470,12 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
           marks = joinMarks(marks, feature.marks);
           Object.assign(toolMarks, marks);
           const notes = [...(feature.running ? [`켜 둔 것: ${feature.running.join(', ') || '없음'}`] : []), ...(askedCard ? [(await hasOpenPhoneCard(db, userId)) ? CARD_MISSED_NOTE : NO_OPEN_CARD_NOTE] : []), ...(screenOnly ? [BUTTON_MISSED_NOTE] : []), ...(lookOnly ? [CONTACT_MISSED_NOTE] : []), ...(askedRelay ? [RELAY_ASKED_NOTE] : []), ...(askedChange ? [CHANGE_MISSED_NOTE] : []), ...(retriedStyle && !styleSet ? [STYLE_MISSED_NOTE] : []), ...(copiedRecord ? [RECORD_COPIED_NOTE] : [])];
+          const done = await doneWork(db, userId);
+          const secrets = opts.vault ? await vaultSecrets(db, userId) : [];
+          dirty ||= done.hidden > 0 || !!peer.past || !promptClean(feature.plainGuides, [state.records, state.addresses, state.waiting, state.buttons, running, active, done.lines, lateAnswers, appointments, peer.contacts, peer.errands, secrets]);
           const step = await runAgentStep({
             router,
-            system: buildSystemPrompt({ said: languageOf(quotableText(m.body)) ?? languageOf(quotable) ?? u.locale, locale: u.locale, ...(opts.peer ? { peer: { ...peer, phonebook: feature.has(FIND_PHONEBOOK), canRead } } : {}), appointments, usage: await usagePromptLine(db, userId, opts.now?.() ?? new Date()), userName: u.name ?? '사용자', pickleName: state.pickleName, speechStyle: state.speechStyle, activeTasks: active, computer: opts.computerQueue !== undefined, autonomy: state.autonomy, rules: state.rules, records: state.records, addresses: state.addresses, done: await doneWork(db, userId), settingTools: true, drafts: true, ...(opts.accountDeletion ? { accountDeletion: true } : {}), waiting: state.waiting, buttonCards: state.buttons, running, lateAnswers, connected: feature.connected, guides: [...feature.guides, ...(attachments ? [ATTACHMENT_GUIDE] : [])], ...(opts.vault ? { vault: { secrets: await vaultSecrets(db, userId), turn: opts.computerQueue !== undefined } } : {}) }),
+            system: buildSystemPrompt({ said: languageOf(quotableText(m.body)) ?? languageOf(quotable) ?? u.locale, locale: u.locale, ...(opts.peer ? { peer: { ...peer, phonebook: feature.has(FIND_PHONEBOOK), canRead } } : {}), appointments, usage: await usagePromptLine(db, userId, opts.now?.() ?? new Date()), userName: u.name ?? '사용자', pickleName: state.pickleName, speechStyle: state.speechStyle, activeTasks: active, computer: opts.computerQueue !== undefined, autonomy: state.autonomy, rules: state.rules, records: state.records, addresses: state.addresses, done, settingTools: true, drafts: true, ...(opts.accountDeletion ? { accountDeletion: true } : {}), waiting: state.waiting, buttonCards: state.buttons, running, lateAnswers, connected: feature.connected, guides: [...feature.guides, ...(attachments ? [ATTACHMENT_GUIDE] : [])], ...(opts.vault ? { vault: { secrets, turn: opts.computerQueue !== undefined } } : {}) }),
             messages: withAttachments(modelMessages, historyLength - 1, attached.parts),
             tools: screenOnly ? { [OPEN_SCREEN]: baseTools[OPEN_SCREEN]! } : lookOnly ? { [FIND_PHONEBOOK]: feature.tools[FIND_PHONEBOOK]! } : { ...baseTools, ...peerTools, ...(ahead ? without(feature.tools, LOOK_UP) : feature.tools), ...(movable ? cardToolSet() : {}) },
             abortSignal: deadline,
@@ -478,6 +487,9 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
           });
           screenOnly = false;
           lookOnly = false;
+          /** 작업에 넘겨도 표본에 담을 수 있다: 여기까지 읽은 것이 없다. */
+          const handOffClean = !dirty && !marks.tainted && step.calls.every((c) => isComputerToolName(c.name) || c.name === ASK_PERMISSION);
+          dirty ||= step.calls.length > 0;
           looked ||= step.calls.some((c) => c.name === FIND_PHONEBOOK);
           // 찾아보지 않고 연락처에 없다고 하면 한 번 다시 시킨다. 초대 단추만 함께 부른 답도 같다.
           if (!looked && feature.has(FIND_PHONEBOOK) && step.calls.every((c) => c.name === OFFER_INVITE) && claimsMissingContact(step.text)) {
@@ -637,7 +649,7 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
             const wide = await answeringView(db, m, HANDOFF_HISTORY_LIMIT);
             const handed = [...toModelMessages(await historyOf(deps, wide.rows)), ...turnMessages.slice(historyLength)];
             marks = joinMarks(marks, await historyMarks(db, await withRewound(db, wide.rows)));
-            await handOff(deps, opts.computerQueue, router, { userId, messageId, userText: pendingText, deadline, leadIn: claimsCard(spoken) ? '' : withoutInternalMarks(spoken, pendingText, true), replaced: cancelled, apartFrom: state.open.map((w) => w.requestId), messageSeq: m.seq, marks, titleFrom: turnMessages, handoff: { provider, messages: handed, calls: step.calls.filter((c) => calls.includes(c) || toTask.includes(c)), ...(appointments.length > 0 ? { appointments: appointments.map((a) => a.id) } : {}), ...(step.truncated ? { truncated: true } : {}), ...(results.length > 0 ? { doneResults: results.map((r) => ({ call: r.call, ok: r.ok, text: r.text })) } : {}) } });
+            await handOff(deps, opts.computerQueue, router, { sampleOk: handOffClean, userId, messageId, userText: pendingText, deadline, leadIn: claimsCard(spoken) ? '' : withoutInternalMarks(spoken, pendingText, true), replaced: cancelled, apartFrom: state.open.map((w) => w.requestId), messageSeq: m.seq, marks, titleFrom: turnMessages, handoff: { provider, messages: handed, calls: step.calls.filter((c) => calls.includes(c) || toTask.includes(c)), ...(appointments.length > 0 ? { appointments: appointments.map((a) => a.id) } : {}), ...(step.truncated ? { truncated: true } : {}), ...(results.length > 0 ? { doneResults: results.map((r) => ({ call: r.call, ok: r.ok, text: r.text })) } : {}) } });
             return;
           }
           if (cardOutcome.refused || (cardOutcome.moved && !cardOutcome.otherRequest)) return;
@@ -720,7 +732,9 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
       }
       if (stubMark && !system) text = `${text}\n\n${localize(u.locale, stubMark)}`;
       const reply = system ? null : splitDrafts(text);
-      await post(reply ? { text: reply.text, ...(reply.drafts.length > 0 ? { drafts: reply.drafts } : {}), ...(invite ? { invite: true } : {}) } : { text, [SYSTEM_BODY_FLAG]: true, ...(interrupted ? { interrupted: true } : {}) });
+      const sampleOk = !!reply && !dirty && !marks.tainted;
+      const posted = await post(reply ? { text: reply.text, ...(reply.drafts.length > 0 ? { drafts: reply.drafts } : {}), ...(invite ? { invite: true } : {}) } : { text, [SYSTEM_BODY_FLAG]: true, ...(interrupted ? { interrupted: true } : {}) }, sampleOk);
+      if (sampleOk && posted.created && reply!.text) await keepSample(db, userId, posted.message.id, reply!.text, 'pickle');
     } finally {
       clearInterval(keepAlive);
       await publishStatus(redis, userId, null);
@@ -892,7 +906,7 @@ export async function historyOf(deps: Pick<ChatDeps, 'db'>, surviving: Array<typ
       }
       if (card && !RECORDED_CARDS.has(card.bundleRef.split('@')[0]!)) continue;
       if (card?.bundleRef === PROFILE_INTRO_CARD_REF) out.push({ role: 'pickle', text: profileIntroRecordText(card.state as ProfileIntroCardState) });
-      if (card?.bundleRef === MCP_ADD_CARD_REF) out.push({ role: 'pickle', text: mcpAddRecordText(card.state as McpAddCardState) });
+      else if (card?.bundleRef === MCP_ADD_CARD_REF) out.push({ role: 'pickle', text: mcpAddRecordText(card.state as McpAddCardState) });
       else if (card?.bundleRef === VAULT_CARD_REF) out.push({ role: 'pickle', text: vaultRecordText(card.state as VaultCardState) });
       else if (card) out.push({ role: 'pickle', text: card.requestId ? permissionRecordText(card.state as PermissionCardState, optionLabels.get(card.requestId), answeredAt.get(card.requestId)) : taskRecordText(card.state as TaskCardState) });
     } else if (r.kind === 'file' && typeof body.name === 'string') {
@@ -1017,6 +1031,7 @@ async function markAlso(db: Db, messageId: string, ids: string[]): Promise<void>
 }
 
 interface HandOffInput {
+  sampleOk?: boolean;
   /** 통화에서 맡긴 작업의 통화. */
   fromCallId?: string;
   userId: string;
@@ -1069,7 +1084,7 @@ export async function handOff(deps: ChatDeps, queue: NonNullable<TurnOptions['co
   const title = suggested || keywordTitle(o.userText || userTexts.at(-1) || '', o.handoff.calls);
   // 도구를 부르며 「묻지 않았어요」처럼 하지 않았다는 말을 앞세우면 한 일과 어긋난다(#299).
   if (o.leadIn && !/않았|안 했|못 했/.test(o.leadIn)) await postMessage(db, redis, { userId: o.userId, role: 'pickle', kind: 'text', body: { text: o.leadIn }, clientId: `lead:${o.messageId}`, ...o.marks });
-  const [task] = await db.insert(tasks).values({ userId: o.userId, messageId: o.messageId, title, status: 'queued', handoff: o.handoff, fromCallId: o.fromCallId, pcTask: o.handoff.calls.some((c) => c.name === USE_PC), ...(o.marks ? markColumns(o.marks) : {}) }).returning({ id: tasks.id });
+  const [task] = await db.insert(tasks).values({ userId: o.userId, messageId: o.messageId, title, status: 'queued', handoff: o.handoff, fromCallId: o.fromCallId, pcTask: o.handoff.calls.some((c) => c.name === USE_PC), sampleOk: o.sampleOk ?? false, ...(o.marks ? markColumns(o.marks) : {}) }).returning({ id: tasks.id });
   const state: TaskCardState = { title, status: 'queued', currentLabel: null, startedAt: null, finishedAt: null, steps: [] };
   await createTaskCard(db, redis, { userId: o.userId, taskId: task!.id, state });
   try {

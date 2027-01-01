@@ -83,6 +83,8 @@ interface ToolsBase {
   ownsTime?: string[];
   /** 시스템 프롬프트에 더할 줄. */
   guides?: string[];
+  /** `guides` 가 고정된 안내뿐이다: 사용자의 데이터를 싣지 않았다. 없으면 실은 것으로 친다. */
+  plain?: boolean;
   /** 「[지금]」 줄에 적는, 지금 켜 둔 것의 이름과 상태. 비었으면 「없음」. */
   running?: string[];
   connected?: Connected;
@@ -150,6 +152,7 @@ export interface Features {
 interface Loaded<T extends ToolsBase> {
   tools: ToolSet;
   guides: string[];
+  plainGuides: boolean;
   /** 아는 기능이 없으면 undefined. */
   running: string[] | undefined;
   connected: Connected;
@@ -168,6 +171,7 @@ function merge<T extends ToolsBase>(loaded: Array<T | null | undefined>): Loaded
   return {
     tools,
     guides: parts.flatMap((p) => p.guides ?? []),
+    plainGuides: parts.every((p) => !p.guides?.length || p.plain === true),
     running: parts.some((p) => p.running) ? parts.flatMap((p) => p.running ?? []) : undefined,
     connected: Object.assign({}, ...parts.map((p) => p.connected)),
     marks: parts.map((p) => p.marks ?? NO_MARKS).reduce(joinMarks, NO_MARKS),

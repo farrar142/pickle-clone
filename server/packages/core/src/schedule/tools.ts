@@ -205,7 +205,7 @@ export const scheduleToolsFeature: WorkerFeature = {
     const rows = await listed(deps, ctx.userId);
     return {
       tools: scheduleToolSet({ existing: rows.length > 0 }),
-      guides: guideLines(rows, await timeZoneOf(deps, ctx.userId), deps.now()),
+      guides: guideLines(rows, await timeZoneOf(deps, ctx.userId), deps.now()), plain: rows.length === 0,
       connected: { reminder: true },
       marks: rows.reduce(joinMarks, NO_MARKS),
       async run(calls) {

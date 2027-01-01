@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { eq, sql } from 'drizzle-orm';
 import { messages, pickles, staffAccessLogs, users } from '@pickle/db';
-import { maskForStaff } from '../src/routes/staff.js';
+import { maskPrivate } from '@pickle/protocol';
 import { createHarness, newSession, type Harness } from './helpers.js';
 
 const KEY = 'staff-test-key-0123456789';
@@ -69,8 +69,14 @@ describe('직원 열람', () => {
     }
   });
 
+  it('한 주소에서 많이 시도하면 맞는 키도 받지 않는다', async () => {
+    const from = (key: string) => h.app.inject({ method: 'GET', url: '/staff', remoteAddress: '203.0.113.7', headers: { authorization: basic('kim', key) } });
+    for (let i = 0; i < 30; i += 1) await from('wrong');
+    expect((await from(KEY)).statusCode).toBe(429);
+  });
+
   it('가림은 영어·일본어의 비밀번호와 코드에도 든다', () => {
-    for (const [text, secret] of [['my password is Abc!2345', 'Abc!2345'], ['認証コード 5521', '5521'], ['the code: 9034', '9034']]) expect(maskForStaff(text!, false)).not.toContain(secret);
-    expect(maskForStaff('3시에 12명이 모여', false)).toBe('3시에 12명이 모여');
+    for (const [text, secret] of [['my password is Abc!2345', 'Abc!2345'], ['認証コード 5521', '5521'], ['the code: 9034', '9034']]) expect(maskPrivate(text!, false)).not.toContain(secret);
+    expect(maskPrivate('3시에 12명이 모여', false)).toBe('3시에 12명이 모여');
   });
 });

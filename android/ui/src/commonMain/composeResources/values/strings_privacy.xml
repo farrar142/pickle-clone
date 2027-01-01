@@ -4,7 +4,7 @@
     <string name="safety_body">피클은 틀릴 수 있어요. 중요한 일은 다시 확인해 주세요.\n\n확인 카드가 뜨면 내용을 읽고 눌러 주세요. 보낸 메일, 건 전화, 한 결제는 되돌리기 어려워요.\n\n비밀번호·카드 번호·인증번호는 채팅에 적지 말고 「추가 비밀 정보」와 「연결된 결제 수단」에 넣어 주세요.\n\n위급할 때는 피클을 기다리지 말고 119나 112에 바로 전화해 주세요.\n\n남을 속이거나 괴롭히거나 다른 사람인 척하는 데 쓰지 말아 주세요.\n\n불편한 상대는 차단하고, 문제는 신고해 주세요.</string>
     <string name="data_title">데이터와 개인 정보</string>
     <string name="improve_title">피클 개선에 함께하기</string>
-    <string name="improve_detail">내가 직접 쓴 글만 개선용 표본으로 모아요. 끄면 아직 쓰지 않은 표본을 지워요.</string>
+    <string name="improve_detail">켠 뒤에 내가 쓴 글, 피클의 답, 피클과의 통화 글, 작업 기록을 개선용 표본으로 모아요. 연결한 계정·휴대폰·기억·카메라·금고를 읽은 답과 그 뒤의 답, 다른 사람의 말, 첨부는 모으지 않고 비밀은 가려요. 끄면 아직 쓰지 않은 표본을 지워요.</string>
     <string name="improve_failed">바꾸지 못했어요</string>
     <string name="privacy_load_failed">설정을 불러오지 못했어요</string>
     <string name="data_chat_title">대화와 첨부</string>

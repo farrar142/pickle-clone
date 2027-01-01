@@ -192,7 +192,7 @@ export const mailFileFeature: WorkerFeature = {
     if (ctx.call || (await mailConnections(deps, ctx.userId)).length === 0) return null;
     return {
       tools: mailFileToolSet(),
-      guides: [GUIDE],
+      guides: [GUIDE], plain: true,
       connected: { mail: true },
       runsInTask: [MAIL_FILE],
       run: async (calls: AgentCall[]) => {
@@ -210,7 +210,7 @@ export const mailFileFeature: WorkerFeature = {
     if ((await mailConnections(deps, ctx.userId)).length === 0) return null;
     return {
       tools: mailFileToolSet(),
-      guides: [GUIDE],
+      guides: [GUIDE], plain: true,
       connected: { mail: true },
       run: async (call: AgentCall) => ({ ok: true, label: '메일 첨부', text: await run(deps, { userId: ctx.userId, taskId: ctx.taskId, key: `mail-file:${ctx.taskId}:${call.id}`, asked: '', input: call.input }) }),
     };

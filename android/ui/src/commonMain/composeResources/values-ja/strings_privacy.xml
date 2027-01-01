@@ -4,7 +4,7 @@
     <string name="safety_body">ピクルは間違えることがあります。大事なことはもう一度確認してください。\n\n確認カードが出たら、内容を読んでから押してください。送ったメール、かけた電話、支払いは取り消しにくいものです。\n\nパスワード・カード番号・認証番号はチャットに書かず、「追加の秘密情報」と「接続した支払い方法」に入れてください。\n\n緊急のときはピクルを待たず、すぐに119番や110番に電話してください。\n\n人をだます、嫌がらせをする、他人になりすますためには使わないでください。\n\n困る相手はブロックし、問題は報告してください。</string>
     <string name="data_title">データと個人情報</string>
     <string name="improve_title">ピクルの改善に協力する</string>
-    <string name="improve_detail">自分で入力した文章だけを改善用サンプルとして集めます。オフにすると未使用のサンプルを削除します。</string>
+    <string name="improve_detail">オンにした後に書いた文、Pickleの返事、Pickleとの通話の文、作業の記録を改善用のサンプルとして集めます。連携したアカウント・端末・記憶・カメラ・保管庫を読んだ返事とその後の返事、他の人の言葉、添付は集めず、秘密は伏せます。オフにすると未使用のサンプルを削除します。</string>
     <string name="improve_failed">変更できませんでした</string>
     <string name="privacy_load_failed">設定を読み込めませんでした</string>
     <string name="data_chat_title">会話と添付</string>

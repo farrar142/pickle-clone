@@ -130,7 +130,7 @@ export function registerExploreRoutes(app: FastifyInstance, ctx: AppContext): vo
     const [c] = UUID.test(id) ? await db.select().from(exploreCards).where(and(mine(id, userId), isNull(exploreCards.dismissedAt))) : [];
     if (!c || !c.message) return sendError(reply, notFound);
     // 「제안」의 글은 모델이 지었다: 표시가 있는 말은 `quote` 검사에서 사용자의 말로 치지 않는다.
-    const sent = await sendUserMessage(ctx, userId, { text: c.message, ...(c.group === 'suggestion' ? { fromExplore: true as const } : {}) }, clientId);
+    const sent = await sendUserMessage(ctx, userId, { text: c.message, ...(c.group === 'suggestion' ? { fromExplore: true as const } : {}) }, clientId, [], undefined, false);
     if (!sent.ok) {
       return sendError(reply, sent.code === 'rate_limited' ? new ApiError(429, sent.code, '잠시 뒤에 다시 해 주세요.') : new ApiError(409, sent.code, '피클 설정을 먼저 마쳐 주세요.'));
     }

@@ -33,6 +33,8 @@ CREATE TABLE "staff_access_logs" (
 );
 --> statement-breakpoint
 ALTER TABLE "pending_actions" DROP CONSTRAINT "pending_actions_kind_check";--> statement-breakpoint
+ALTER TABLE "messages" ADD COLUMN "sample_ok" boolean DEFAULT false NOT NULL;--> statement-breakpoint
+ALTER TABLE "tasks" ADD COLUMN "sample_ok" boolean DEFAULT false NOT NULL;--> statement-breakpoint
 ALTER TABLE "users" ADD COLUMN "improve_opt_in" boolean DEFAULT false NOT NULL;--> statement-breakpoint
 ALTER TABLE "account_profiles" ADD CONSTRAINT "account_profiles_user_id_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."users"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "follows" ADD CONSTRAINT "follows_follower_id_users_id_fk" FOREIGN KEY ("follower_id") REFERENCES "public"."users"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
@@ -42,4 +44,7 @@ ALTER TABLE "improvement_samples" ADD CONSTRAINT "improvement_samples_user_id_us
 CREATE INDEX "follows_followee_idx" ON "follows" USING btree ("followee_id");--> statement-breakpoint
 CREATE INDEX "improvement_samples_user_idx" ON "improvement_samples" USING btree ("user_id");--> statement-breakpoint
 CREATE INDEX "staff_access_logs_created_idx" ON "staff_access_logs" USING btree ("created_at");--> statement-breakpoint
-ALTER TABLE "pending_actions" ADD CONSTRAINT "pending_actions_kind_check" CHECK ("pending_actions"."kind" IN ('connect', 'calendar_add', 'calendar_change', 'calendar_delete', 'mail_change', 'mail_send', 'phone_call', 'automation_offer', 'mcp_add', 'profile_intro'));
+ALTER TABLE "pending_actions" ADD CONSTRAINT "pending_actions_kind_check" CHECK ("pending_actions"."kind" IN ('connect', 'calendar_add', 'calendar_change', 'calendar_delete', 'mail_change', 'mail_send', 'phone_call', 'automation_offer', 'mcp_add', 'profile_intro'));--> statement-breakpoint
+-- 검사 결과를 싣기 전에 올라온 채팅 파일 말풍선이 「검사 안 됨」으로 보이지 않게 채운다.
+UPDATE "messages" m SET "body" = m."body" || jsonb_build_object('scan', a."scan") FROM "artifacts" a WHERE a."user_id" = m."user_id" AND a."scan" IS NOT NULL AND m."body"->>'artifactId' = a."id"::text;--> statement-breakpoint
+UPDATE "messages" m SET "body" = jsonb_set(m."body", '{attachments}', (SELECT jsonb_agg(CASE WHEN a."scan" IS NULL THEN t.x ELSE t.x || jsonb_build_object('scan', a."scan") END ORDER BY t.i) FROM jsonb_array_elements(m."body"->'attachments') WITH ORDINALITY t(x, i) LEFT JOIN "artifacts" a ON a."user_id" = m."user_id" AND a."id"::text = t.x->>'artifactId')) WHERE CASE WHEN jsonb_typeof(m."body"->'attachments') = 'array' THEN jsonb_array_length(m."body"->'attachments') > 0 ELSE false END;

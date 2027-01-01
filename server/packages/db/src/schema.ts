@@ -222,6 +222,8 @@ export const messages = pgTable(
     tainted: boolean('tainted').notNull().default(false),
     /** 실린 바깥 글 가운데 가장 새것을 읽은 때(ms). 폰이 어디까지 풀었는지 센다(명세 08 §10). */
     outsideAt: bigint('outside_at', { mode: 'number' }),
+    /** 개선용 표본에 담아도 되는 답: 연결한 계정·휴대폰·기억·금고를 읽지 않고 지었다(명세 21 §16.23). 모르면 거짓. */
+    sampleOk: boolean('sample_ok').notNull().default(false),
     /** 답장이 고른 말(명세 18 §5). 같은 사용자의 말이다. */
     replyTo: uuid('reply_to').references((): AnyPgColumn => messages.id, { onDelete: 'set null' }),
     /** 되돌린 때(명세 18 §5). 있으면 대화에 보이지 않는다: 읽는 곳은 모두 `notRewound` 를 둔다. */
@@ -274,6 +276,8 @@ export const tasks = pgTable(
     /** 「PC 파일 읽음」(명세 08 §10): 이 일이 `pc_list`·`pc_read`·`pc_search`·`pc_run` 의 결과나 창의 내용을 받았다. */
     pcRead: boolean('pc_read').notNull().default(false),
     outsideAt: bigint('outside_at', { mode: 'number' }),
+    /** 이 작업의 답과 기록을 개선용 표본에 담아도 된다. `messages.sample_ok` 와 같은 조건이다. */
+    sampleOk: boolean('sample_ok').notNull().default(false),
     queuedAt: ts('queued_at').notNull().defaultNow(),
     startedAt: ts('started_at'),
     finishedAt: ts('finished_at'),

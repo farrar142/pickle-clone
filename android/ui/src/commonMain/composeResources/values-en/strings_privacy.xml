@@ -4,7 +4,7 @@
     <string name="safety_body">Pickle can be wrong. Check important things again.\n\nWhen a confirmation card appears, read it before you tap. A sent mail, a placed call or a payment is hard to undo.\n\nDon’t type passwords, card numbers or verification codes in chat. Use “Other secrets” and “Connected payment methods”.\n\nIn an emergency, don’t wait for Pickle. Call your emergency number right away.\n\nDon’t use it to deceive or harass people, or to pretend to be someone else.\n\nBlock people who bother you and report problems.</string>
     <string name="data_title">Data and privacy</string>
     <string name="improve_title">Help improve Pickle</string>
-    <string name="improve_detail">Collects only text you type yourself as improvement samples. Turning it off deletes unused samples.</string>
+    <string name="improve_detail">From when you turn this on, what you write, Pickle\'s replies, your calls with Pickle and task records are collected as samples to improve it. Replies made after reading connected accounts, your phone, memories, the camera or the vault, and the replies that follow them, other people\'s words and attachments are not collected, and secrets are masked. Turning it off deletes unused samples.</string>
     <string name="improve_failed">Could not change it</string>
     <string name="privacy_load_failed">Couldn’t load the settings</string>
     <string name="data_chat_title">Chats and attachments</string>

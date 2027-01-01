@@ -1,5 +1,5 @@
 {
-  "id": "53ebcc72-0d10-41b7-8e7f-9ab1dae71fc5",
+  "id": "1683fe1c-328c-4f2a-be2f-d820dab39800",
   "prevId": "8d3475e9-58a1-41c2-8af9-208566e247ce",
   "version": "7",
   "dialect": "postgresql",
@@ -4365,6 +4365,13 @@
           "type": "bigint",
           "primaryKey": false,
           "notNull": false
+        },
+        "sample_ok": {
+          "name": "sample_ok",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
         },
         "reply_to": {
           "name": "reply_to",
@@ -9681,6 +9688,13 @@
           "type": "bigint",
           "primaryKey": false,
           "notNull": false
+        },
+        "sample_ok": {
+          "name": "sample_ok",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
         },
         "queued_at": {
           "name": "queued_at",

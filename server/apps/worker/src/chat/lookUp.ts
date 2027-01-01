@@ -152,7 +152,7 @@ export const lookUpFeature: WorkerFeature = {
     if (!connected) return null;
     return {
       tools: toolsFor(connected),
-      guides: [GUIDE],
+      guides: [GUIDE], plain: true,
       connected,
       runsInTask: [LOOK_UP],
       // 차례마다 한 번. 「찾아볼게요」가 이 차례의 답이다.
@@ -183,7 +183,7 @@ export const lookUpFeature: WorkerFeature = {
     if (!connected) return null;
     return {
       tools: toolsFor(connected),
-      guides: [GUIDE],
+      guides: [GUIDE], plain: true,
       connected,
       ownsTime: [LOOK_UP],
       run: async (call: AgentCall) => {

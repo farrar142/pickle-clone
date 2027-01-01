@@ -1,3 +1,4 @@
+import { historyClean, promptClean } from '@pickle/core/base/sample.js';
 // 통화 차례(명세 07 §4·§6·§7, #513). 음성 에이전트(#511)는 이 모양만 부른다.
 import { authoredBy, rememberUrls } from '@pickle/core/base/seenUrls.js';
 import type { ModelMessage } from 'ai';
@@ -82,6 +83,8 @@ export interface CallTurnInput {
    * 도구는 이것을 기다린 뒤에 실행한다. 말풍선(`call:{callId}:{n}`·`…:reply`)은 음성 에이전트가 저장한다.
    */
   confirmed: Promise<string>;
+  /** 이 답은 개선용 표본에 담아도 된다(명세 21 §16.23). */
+  clean?: () => void;
   /** 이 답을 다 말한 뒤 통화를 끊는다. */
   hangUp?: () => void;
   /** 이 답의 말풍선에 남길 글. 연습 전화를 건 차례는 고정 문구만 남긴다(명세 07 §8). */
@@ -204,6 +207,10 @@ export function createCallTurn(deps: CallTurnDeps): CallTurn {
       ...callControlToolSet(),
       ...appScreenToolSet({ ...screenOptions(), ios: await usesIphone(db, userId) }),
     });
+    const done = await doneWork(db, userId);
+    const active = await activeTasks({ db, redis }, userId);
+    const secrets = vault ? await vaultSecrets(db, userId) : [];
+    let dirty = !historyClean(rows.filter((r) => r !== now)) || done.hidden > 0 || !promptClean(feature.plainGuides, [state.records, state.addresses, state.waiting, appointments, done.lines, active, secrets]);
     const system = buildSystemPrompt({
       call: true,
       said: languageOf(text) ?? u.locale,
@@ -219,11 +226,11 @@ export function createCallTurn(deps: CallTurnDeps): CallTurn {
       addresses: state.addresses,
       waiting: state.waiting,
       appointments,
-      done: await doneWork(db, userId),
-      activeTasks: await activeTasks({ db, redis }, userId),
+      done,
+      activeTasks: active,
       connected: feature.connected,
       guides: feature.guides,
-      ...(vault ? { vault: { secrets: await vaultSecrets(db, userId), turn: computer } } : {}),
+      ...(vault ? { vault: { secrets, turn: computer } } : {}),
     });
 
     let said = false;
@@ -260,8 +267,10 @@ export function createCallTurn(deps: CallTurnDeps): CallTurn {
       const calls = step.truncated ? [] : step.calls.filter((c) => Object.hasOwn(tools, c.name));
       if (calls.length === 0) {
         if (!said) say(step.calls.length > 0 ? REFUSED_TEXT : '');
+        if (!dirty && !marks.tainted && step.calls.length === 0) input.clean?.();
         return correct();
       }
+      dirty = true;
       // 도구는 말이 확정된 뒤에 실행한다.
       const messageId = await confirmedId(input);
       if (!messageId) return;
