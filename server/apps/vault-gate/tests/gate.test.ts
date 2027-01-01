@@ -60,8 +60,8 @@ function send(base: string, method: string, path: string, headers: Record<string
 const bearer = (token: string): Record<string, string> => ({ authorization: `Bearer ${token}` });
 
 const TABLE = {
-  api: ['GET /v4/health', 'GET /v4/attestation', 'POST /v4/challenge', 'POST /v4/commands', 'POST /v4/delegations/query', 'POST /v4/log/list', 'POST /v4/store'],
-  worker: ['GET /v4/attestation', 'POST /v4/delegations/query', 'POST /v4/vault/release', 'POST /v4/vault/discard', 'POST /v4/store'],
+  api: ['GET /v4/health', 'GET /v4/attestation', 'POST /v4/challenge', 'POST /v4/commands', 'POST /v4/delegations/query', 'POST /v4/log/list', 'POST /v4/store', 'POST /v4/definitions', 'POST /v4/oauth/begin'],
+  worker: ['GET /v4/attestation', 'POST /v4/delegations/query', 'POST /v4/vault/release', 'POST /v4/vault/discard', 'POST /v4/store', 'POST /v4/definitions', 'POST /v4/oauth/complete', 'POST /v4/refresh', 'POST /v4/revoke', 'POST /v4/forward'],
 };
 const NEVER = [
   'POST /v4/transfer/give',

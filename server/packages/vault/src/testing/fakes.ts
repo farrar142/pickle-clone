@@ -1,7 +1,7 @@
 // 가짜 어댑터. 암호도 네트워크도 없다. 값은 시험용 가짜 문자열만 넣는다.
 import { VaultError, type VaultErrorCode } from '../errors.js';
 import type { CommandEnvelope, ReleaseField, SignedMessage, VaultNodeInfo, VaultRecord } from '../record.js';
-import type { LogFamily, LoginState, LoginStateStore, ReleaseRequest, SecretVault, StoreRequest, UseLogReader } from '../vault.js';
+import type { ConnectedVault, LogFamily, LoginState, LoginStateStore, ReleaseRequest, SecretVault, StoreRequest, UseLogReader } from '../vault.js';
 
 export function fakeRecord(o: { id: string; userId: string; keyId: string; kind?: VaultRecord['kind'] }): VaultRecord {
   return { v: 1, id: o.id, user_id: o.userId, key_id: o.keyId, custody: 'enclave', kind: o.kind ?? 'vault_secret', provider: 'vault', nonce: 'fake-nonce', ct: 'fake-ct' };
@@ -9,7 +9,7 @@ export function fakeRecord(o: { id: string; userId: string; keyId: string; kind?
 
 const fakeSigned = (body: object): SignedMessage => ({ body: Buffer.from(JSON.stringify(body)).toString('base64url'), sig: 'fake-sig' });
 
-type Method = keyof SecretVault;
+type Method = Exclude<keyof SecretVault, 'connected'>;
 
 /**
  * 값은 `put` 으로 (기록 id 또는 맡긴 값 id, field) 에 넣어 둔다. `calls` 에는 값이 남지 않는다.
@@ -86,6 +86,79 @@ export class FakeSecretVault implements SecretVault {
     this.enter('query', o);
     return { delegations: o.keyIds.map((keyId) => ({ keyId, present: !this.off.has(o.userId), deadlineMs: this.off.has(o.userId) ? 0 : Date.now() + 30 * 86_400_000 })) };
   }
+}
+
+export interface FakeProviderRequest {
+  method: string;
+  url: string;
+  headers: Array<[string, string]>;
+  body: string;
+  context: string;
+  recordId: string;
+}
+
+/**
+ * 노드가 토큰을 드는 흉내. 승인 코드는 `grants` 에 둔 계정이 되고, 전달한 요청은 `serve` 가 답한다.
+ * 접근이 꺼진 사용자(`off`)의 호출은 거절한다. `calls` 에는 `connected` 의 호출이 남지 않고 `nodeCalls` 에 남는다.
+ */
+export class FakeConnectedVault extends FakeSecretVault {
+  readonly nodeCalls: Array<'oauthBegin' | 'oauthComplete' | 'refresh' | 'revoke' | 'forward'> = [];
+  readonly grants = new Map<string, { sub: string; email: string; scope: string; lasting?: boolean }>();
+  readonly forwarded: FakeProviderRequest[] = [];
+  readonly revoked: string[] = [];
+  /** 다음 갱신이 이 말로 거절된다. */
+  refuseRefresh: string | null = null;
+  serve: (request: FakeProviderRequest) => { status: number; body?: string } = () => ({ status: 200, body: '{}' });
+  private readonly begun = new Map<string, { userId: string; keyId: string }>();
+  private made = 0;
+
+  private allow(call: FakeConnectedVault['nodeCalls'][number], userId: string): void {
+    this.nodeCalls.push(call);
+    if (this.off.has(userId)) throw new VaultError('delegation_absent');
+  }
+
+  private oauth(userId: string, keyId: string): VaultRecord {
+    return fakeRecord({ id: `fake-oauth-${++this.made}`, userId, keyId, kind: 'oauth' });
+  }
+
+  readonly connected: ConnectedVault = {
+    oauthBegin: async (o) => {
+      this.nodeCalls.push('oauthBegin');
+      const state = `fake-node.${o.operatorState}`;
+      this.begun.set(state, { userId: o.userId, keyId: o.keyId });
+      const url = new URL('https://provider.example/consent');
+      url.search = new URLSearchParams({ ...o.params, client_id: o.client.clientId, redirect_uri: o.client.redirectUri, state }).toString();
+      return { authorizationUrl: url.toString(), state };
+    },
+    oauthComplete: async (o) => {
+      this.allow('oauthComplete', o.userId);
+      const flow = this.begun.get(o.state);
+      const grant = this.grants.get(o.code);
+      this.begun.delete(o.state);
+      if (!flow || flow.userId !== o.userId) throw new VaultError('state_unknown');
+      if (!grant) throw new VaultError('exchange_failed', true);
+      const { sub, email, scope, lasting = true } = grant;
+      return { record: this.oauth(o.userId, flow.keyId), public: { token: { scope }, id_token_claims: { sub, email }, has_refresh_token: lasting } };
+    },
+    refresh: async (o) => {
+      this.allow('refresh', o.userId);
+      const said = this.refuseRefresh;
+      this.refuseRefresh = null;
+      if (said) throw new VaultError('refresh_failed', true, said);
+      return { record: this.oauth(o.userId, o.record.key_id), public: {} };
+    },
+    revoke: async (o) => {
+      this.allow('revoke', o.userId);
+      this.revoked.push(o.record.id);
+    },
+    forward: async (o) => {
+      this.allow('forward', o.userId);
+      const request = { method: o.method, url: o.url, headers: o.headers, body: Buffer.from(o.body).toString(), context: o.context, recordId: o.record.id };
+      this.forwarded.push(request);
+      const answer = this.serve(request);
+      return { status: answer.status, headers: [['content-type', 'application/json']], body: Buffer.from(answer.body ?? '') };
+    },
+  };
 }
 
 export class FakeLoginStateStore implements LoginStateStore {

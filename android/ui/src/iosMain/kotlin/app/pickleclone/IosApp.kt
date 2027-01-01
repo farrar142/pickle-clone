@@ -44,6 +44,8 @@ import app.pickleclone.ui.NotYet
 import app.pickleclone.ui.Notifier
 import app.pickleclone.ui.PcUi
 import app.pickleclone.ui.PickleRoot
+import app.pickleclone.ui.StoreReview
+import app.pickleclone.ui.requestStoreReview
 import app.pickleclone.ui.apply
 import app.pickleclone.ui.call.callEntry
 import app.pickleclone.ui.elapsedMillis
@@ -135,6 +137,7 @@ class IosApp(
     private val store = IosSessionStore(storage)
     private val display = Display(FileDisplayStore(storage.file("display")), themeSelectable = true)
     private val lock = AppLock(FileDisplayStore(storage.file("lock")))
+    private val review = StoreReview(FileDisplayStore(storage.file("review")), show = ::requestStoreReview)
     private val api = PickleApi(baseUrl, platform = "ios")
     private val masterKeys = IosMasterKeyStore(storage)
     private val pendingKeys = IosPendingKeyStore(storage)
@@ -272,7 +275,7 @@ class IosApp(
                     val focus = LocalFocusManager.current
                     Box(Modifier.pointerInput(focus) { detectTapGestures { focus.clearFocus() } }) {
                         TransferPasteHost {
-                            PickleRoot(controller, Notifier.None, vault = vault, contacts = contacts, calls = calls, pcs = pcs, lock = lock)
+                            PickleRoot(controller, Notifier.None, vault = vault, contacts = contacts, calls = calls, pcs = pcs, lock = lock, review = review)
                         }
                     }
                 }

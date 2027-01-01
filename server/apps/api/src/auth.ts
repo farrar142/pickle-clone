@@ -1,5 +1,5 @@
 import { wasDeleted } from '@pickle/events';
-import { ACCOUNT_DELETED, localeOf } from '@pickle/protocol';
+import { ACCOUNT_DELETED, ACCOUNT_SUSPENDED, localeOf } from '@pickle/protocol';
 import { and, eq, gt, isNull } from 'drizzle-orm';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { sessions, users } from '@pickle/db';
@@ -20,6 +20,9 @@ declare module 'fastify' {
   }
 }
 
+/** 정지한 동안에도 되는 것: 정지 상태 읽기, 로그아웃, 계정 삭제. */
+const OPEN_WHILE_SUSPENDED = new Set(['GET /v1/account/suspension', 'POST /v1/auth/logout', 'GET /v1/me/deletion', 'DELETE /v1/me']);
+
 /** Bearer 토큰을 검증하고(서명·만료) 세션이 아직 살아 있는지 본다. 로그아웃한 세션의 토큰은 만료 전이어도 거부된다. */
 export async function authenticate(ctx: AppContext, req: FastifyRequest): Promise<AuthInfo> {
   const header = req.headers.authorization;
@@ -28,7 +31,7 @@ export async function authenticate(ctx: AppContext, req: FastifyRequest): Promis
   const check = await verifyAccessToken(ctx.config, m[1]!, ctx.now());
   if (!check.ok) throw new ApiError(401, check.reason === 'expired' ? 'token_expired' : 'unauthorized', '로그인이 필요해요.');
   const [s] = await ctx.db
-    .select({ id: sessions.id, locale: users.locale })
+    .select({ id: sessions.id, locale: users.locale, suspendedAt: users.suspendedAt })
     .from(sessions)
     .innerJoin(users, eq(users.id, sessions.userId))
     .where(and(eq(sessions.id, check.sessionId), eq(sessions.userId, check.userId), isNull(sessions.revokedAt), gt(sessions.expiresAt, new Date(ctx.now()))))
@@ -38,6 +41,7 @@ export async function authenticate(ctx: AppContext, req: FastifyRequest): Promis
     if (await wasDeleted(ctx.db, check.userId)) throw new ApiError(401, ACCOUNT_DELETED, '지운 계정이에요.');
     throw new ApiError(401, 'unauthorized', '로그인이 필요해요.');
   }
+  if (s.suspendedAt && !OPEN_WHILE_SUSPENDED.has(`${req.method} ${req.routeOptions.url}`)) throw new ApiError(403, ACCOUNT_SUSPENDED, '이 계정은 이용이 정지되었어요.');
   // 헤더를 보내지 않는 옛 앱은 저장한 값을 그대로 둔다(명세 16 §10).
   const language = req.headers['accept-language'];
   if (language && localeOf(language) !== s.locale) await ctx.db.update(users).set({ locale: localeOf(language) }).where(eq(users.id, check.userId));

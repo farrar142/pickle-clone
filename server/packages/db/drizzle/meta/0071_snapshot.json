@@ -1,5 +1,5 @@
 {
-  "id": "2e24dfda-2ea6-4da4-8444-cf89ab2ce122",
+  "id": "21647efe-bcdb-436a-aac4-76cd1ccb2312",
   "prevId": "f1f1a8b8-1e78-4ec8-87db-8ab2a973b3db",
   "version": "7",
   "dialect": "postgresql",
@@ -3985,12 +3985,6 @@
           "notNull": true,
           "default": false
         },
-        "contact_id": {
-          "name": "contact_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -4039,19 +4033,6 @@
           "tableTo": "users",
           "columnsFrom": [
             "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "never_items_contact_id_contacts_id_fk": {
-          "name": "never_items_contact_id_contacts_id_fk",
-          "tableFrom": "never_items",
-          "tableTo": "contacts",
-          "columnsFrom": [
-            "contact_id"
           ],
           "columnsTo": [
             "id"
@@ -9338,6 +9319,18 @@
         "deleting_at": {
           "name": "deleting_at",
           "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "suspended_at": {
+          "name": "suspended_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "suspension_reason": {
+          "name": "suspension_reason",
+          "type": "text",
           "primaryKey": false,
           "notNull": false
         },

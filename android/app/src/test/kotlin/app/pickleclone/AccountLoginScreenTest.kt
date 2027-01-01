@@ -78,7 +78,7 @@ class AccountLoginScreenTest {
                 }
             }
         }
-        tap("계정 보호")
+        tap("내 계정")
         waitFor("복구 코드 2개 남음")
         save("account-01-protect$suffix")
         tap("로그인")

@@ -6,6 +6,7 @@ import { appendEvent, connectFlows, connections, pendingActions, syncJobs, users
 import { bumpShareVersion, publishEnvelope, type Envelope } from '@pickle/events';
 import { actionModes, availableProviders, parseActionModes, GOOGLE_SCOPES, NAVER_FLOW, NAVER_SITE, naverEmail, PEER_SHARES, unreadScopes, type ConnectionsResponse, type ConnectProvider, type GoogleStartResponse, type NaverFlowPayload, type WireConnection } from '@pickle/protocol';
 import { itemBindBytes, verifyVaultSignature } from '@pickle/vault';
+import { GOOGLE_PROVIDER, NODE_FLOW, nodeGoogle } from '@pickle/core/connect/node.js';
 import type { AppContext } from '../app.js';
 import { appHref, browserPlatform } from '../appLinks.js';
 import { requireAuth } from '../auth.js';
@@ -140,11 +141,32 @@ export function registerConnectionRoutes(app: FastifyInstance, ctx: AppContext):
     if (wait !== null) throw limited(wait);
 
     const connectionId = await reconnectTarget(userId, body, 'google');
-    await accessibleKey(userId);
+    const key = await accessibleKey(userId);
+
+    const flow = { userId, sessionId, connectionId, appChallenge: body.appChallenge, platform, expiresAt: new Date(now() + FLOW_TTL_MS) };
+    const node = nodeGoogle(settings, ctx.vault!.secrets);
+    if (node) {
+      // 노드가 state 와 PKCE 를 만들고 동의 주소를 준다. 승인 코드는 worker 가 노드에 넘긴다.
+      const begun = await node.connected
+        .oauthBegin({
+          userId,
+          keyId: key.keyId,
+          definitions: node.definitions,
+          provider: GOOGLE_PROVIDER,
+          client: node.client,
+          params: { scope: GOOGLE_SCOPES.join(' '), access_type: 'offline', prompt: 'consent' },
+          operatorState: randomToken(),
+        })
+        .catch(() => {
+          throw new ApiError(503, 'vault_unreachable', '보안 서버에 닿지 않아요. 잠시 뒤에 다시 해 주세요.');
+        });
+      await db.insert(connectFlows).values({ ...flow, state: begun.state, codeVerifier: NODE_FLOW });
+      return { url: begun.authorizationUrl };
+    }
 
     const state = randomToken();
     const codeVerifier = randomToken();
-    await db.insert(connectFlows).values({ state, userId, sessionId, connectionId, codeVerifier, appChallenge: body.appChallenge, platform, expiresAt: new Date(now() + FLOW_TTL_MS) });
+    await db.insert(connectFlows).values({ ...flow, state, codeVerifier });
     const url = new URL(settings.authUrl);
     for (const [k, v] of Object.entries({
       client_id: settings.clientId,

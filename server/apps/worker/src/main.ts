@@ -36,7 +36,7 @@ import { startWorkers } from './workers.js';
 import { withinAccess } from './purchase/vaultAccess.js';
 import { RevokeLocked, sweepDeletions, type DeletionDeps } from './account/deletion.js';
 import { deletionSettings, openLedger } from './account/settings.js';
-import { ConnectionClosed, openRefreshToken, revokeToken } from '@pickle/core/connect/google.js';
+import { ConnectionClosed, revokeGoogle } from '@pickle/core/connect/google.js';
 import { McpClosed, releaseRecord } from '@pickle/core/mcp/connection.js';
 import { guardedFetch } from '@pickle/core/mcp/fetch.js';
 import { findUserServer, isUserServerId, userServerConfig } from '@pickle/core/mcp/userServers.js';
@@ -187,10 +187,10 @@ staleCloser.unref();
 // 계정 삭제의 뒤처리(명세 16 §7). 스위치를 꺼도 이미 접수한 것은 끝낸다.
 const revoke = vault && connect.google
   ? async (row: Parameters<NonNullable<DeletionDeps['revoke']>>[0]) => {
-      const token = await openRefreshToken({ vault }, row, '계정 삭제').catch((e: unknown) => {
+      const revoked = await revokeGoogle({ vault, connect }, row, '계정 삭제').catch((e: unknown) => {
         throw e instanceof ConnectionClosed && e.reason === 'locked' ? new RevokeLocked() : e;
       });
-      if (!(await revokeToken(connect.google!, token))) throw new Error('revoke');
+      if (!revoked) throw new Error('revoke');
     }
   : undefined;
 const mcpFetch = guardedFetch(mcpSettings);

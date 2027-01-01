@@ -687,7 +687,7 @@
     <string name="my_secrets">Other saved secrets</string>
     <string name="my_visibility">Information sharing scope</string>
     <string name="my_permission">Permissions</string>
-    <string name="my_account">Account protection</string>
+    <string name="my_account">My account</string>
     <string name="my_blocked">Blocked people</string>
     <string name="my_facts">What Pickle knows</string>
     <string name="my_notifications">Notification settings</string>
@@ -1280,4 +1280,11 @@
     <string name="vault_info_label_missing">Enter a name</string>
     <string name="vault_info_value">Value</string>
     <string name="vault_log_read_info">Read personal info</string>
+    <string name="my_section_app">App</string>
+    <string name="language_settings_title">Change Pickle’s language</string>
+    <string name="language_settings_message">You can choose Pickle’s language in iPhone Settings. If it isn’t listed, add it first under General &gt; Language &amp; Region.</string>
+    <string name="language_settings_continue">Continue</string>
+    <string name="update_required">Update to the latest version to keep using Pickle.</string>
+    <string name="update_required_action">Update</string>
+    <string name="account_suspended">This account has been suspended.</string>
 </resources>

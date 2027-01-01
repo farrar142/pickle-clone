@@ -23,6 +23,39 @@ export interface StoreRequest {
   context: string;
 }
 
+/** 노드가 제공자 정의를 받는 바이트. 이름은 이 바이트의 해시다. */
+export interface Definitions {
+  bytes: Buffer;
+  sha256: string;
+}
+
+export interface OAuthClient {
+  clientId: string;
+  redirectUri: string;
+}
+
+export interface ConnectedCall {
+  userId: string;
+  definitions: Definitions;
+  /** 접근 기록에 「서버가 적은 말」로 남는다. 256자까지. */
+  context: string;
+}
+
+export interface ConnectedRecord {
+  record: VaultRecord;
+  /** 정의가 공개하기로 한 토큰 응답의 칸과 ID 토큰의 값. 토큰은 없다. */
+  public: Record<string, unknown>;
+}
+
+/** 노드가 토큰을 받아 들고, 붙여서 보내는 호출(명세 03 §11). 기록은 보내기 전에 노드가 남긴다. */
+export interface ConnectedVault {
+  oauthBegin(o: Omit<ConnectedCall, 'context'> & { keyId: string; provider: string; client: OAuthClient; params: Record<string, string>; operatorState: string }): Promise<{ authorizationUrl: string; state: string }>;
+  oauthComplete(o: ConnectedCall & { state: string; code: string; client: OAuthClient & { clientSecret: string } }): Promise<ConnectedRecord>;
+  refresh(o: ConnectedCall & { record: VaultRecord; client: { clientId: string; clientSecret: string } }): Promise<ConnectedRecord>;
+  revoke(o: ConnectedCall & { record: VaultRecord; client: { clientId: string; clientSecret: string } }): Promise<void>;
+  forward(o: ConnectedCall & { record: VaultRecord; method: string; url: string; headers: Array<[string, string]>; body: Uint8Array; timeoutMs: number }): Promise<{ status: number; headers: Array<[string, string]>; body: Buffer }>;
+}
+
 export interface DelegationPresence {
   keyId: string;
   present: boolean;
@@ -31,6 +64,8 @@ export interface DelegationPresence {
 
 /** 노드 호출. 실패는 `VaultError` 로 던진다. 구현은 요청·응답 본문을 로그에 남기지 않는다. */
 export interface SecretVault {
+  /** 연결한 앱의 요청을 노드가 보낼 수 있으면 있다. */
+  readonly connected?: ConnectedVault;
   nodes(): Promise<VaultNodeInfo[]>;
   challenge(node: string): Promise<{ challenge: string }>;
   command(node: string, o: { userId: string; envelope: CommandEnvelope }): Promise<{ reply: SignedMessage }>;

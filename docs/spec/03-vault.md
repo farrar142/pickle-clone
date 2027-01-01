@@ -495,6 +495,23 @@ worker 가 지킨다. 항목이 `kind=card` 면 `field` 가 무엇이든 이 확
 - `secret_store`(로그인 상태의 데이터 키를 만들 때)는 「로그인 상태를 저장했어요」.
 - 「최근 7일」: 로그인(`LOGIN_`·`totp_code`), 카드(`vault_card`), 비밀 정보(`SECRET_`·`ONCE_`). 로그인 상태는 세지 않는다. 기록 이름만으로는 `vault_secret` 을 나눌 수 없어 7일 안 기록의 내용을 열어 센다. 내용을 못 연 기록이 있거나 목록을 끝까지 못 읽었으면 숫자 옆에 「이상」을 붙인다.
 
+### 연결한 앱
+
+금고가 켜진 서버는 연결한 앱의 토큰을 노드가 받아 들고, 요청도 노드가 붙여서 보낸다. api·worker 는 토큰을 보지 않는다.
+
+| 일 | 노드 호출 | 기록 |
+|---|---|---|
+| 동의 시작 | `/v4/oauth/begin`(api). state 와 PKCE 는 노드가 만든다 | 없음 |
+| 교환 | `/v4/oauth/complete`. 공개하기로 한 값(허용 범위, 계정 식별자·주소)만 돌려받는다 | `token_exchange` |
+| 요청 | `/v4/forward` | `provider_request`(method·host·path·query) |
+| access token 갱신 | 401 을 받으면 `/v4/refresh` 하고 새 기록을 남긴 뒤 한 번 더 보낸다 | `token_exchange` |
+| 끊기·계정 삭제 | `/v4/revoke` | 노드가 남긴다 |
+
+- 노드는 보내기 전에 기록을 남기고, 남기지 못하면 보내지 않는다.
+- 접근이 꺼져 있으면 쓰지 않고 앱을 열어 켜 달라고 한다. 연결 상태는 그대로다.
+- 제공자 정의는 배포 설정의 주소로 만들어 노드에 준다. 노드는 포트 없는 https 주소만 받으므로, 아닌 제공자(개발용 가짜 구글)는 노드를 거치지 않는다.
+- 노드를 거치기 전에 저장한 연결은 옮기지 않고 「다시 연결 필요」로 바꾼다.
+
 ## 12. 만료·끄기·키·기기·로그아웃·삭제
 
 | 일 | 동작 |
@@ -530,8 +547,8 @@ worker 가 지킨다. 항목이 `kind=card` 면 `field` 가 무엇이든 이 확
 
 | 토큰 | 경로 |
 |---|---|
-| api | `GET /v4/health`·`/v4/attestation`, `POST /v4/challenge`·`/v4/commands`·`/v4/delegations/query`·`/v4/log/list`·`/v4/store`(MCP 토큰을 봉하기만 한다, 명세 18 §9) |
-| worker | `GET /v4/attestation`, `POST /v4/delegations/query`(접근이 켜져 있는지), `POST /v4/vault/release`·`/v4/vault/discard`·`/v4/store` |
+| api | `GET /v4/health`·`/v4/attestation`, `POST /v4/challenge`·`/v4/commands`·`/v4/delegations/query`·`/v4/log/list`·`/v4/store`(MCP 토큰을 봉하기만 한다, 명세 18 §9), `POST /v4/definitions`·`/v4/oauth/begin`(연결한 앱의 로그인 주소, §11) |
+| worker | `GET /v4/attestation`, `POST /v4/delegations/query`(접근이 켜져 있는지), `POST /v4/vault/release`·`/v4/vault/discard`·`/v4/store`, `POST /v4/definitions`·`/v4/oauth/complete`·`/v4/refresh`·`/v4/revoke`·`/v4/forward`(연결한 앱, §11) |
 
 - **네트워크**: `vault-node` 내부 네트워크(`internal: true`)에는 vault-node 와 vault-gate 만 붙는다. api·worker·minio 는 노드에 직접 닿지 못한다. vault-gate 는 default 네트워크에도 붙는다. 노드는 포트를 호스트에 열지 않는다. 개발·e2e compose 만 vault-gate 를 `127.0.0.1` 에 연다.
 - **배포 스크립트**: `deploy/deploy.sh` 는 서비스 이름을 나열해 올리므로 vault-gate·vault-node 와 버킷 생성 단계를 더한다.

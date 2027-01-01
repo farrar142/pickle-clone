@@ -66,6 +66,10 @@ export const users = pgTable('users', {
   /** 아래 여섯은 명세 16. `country` 는 ISO 3166-1 두 글자. */
   country: text('country'),
   deletingAt: ts('deleting_at'),
+  /** 정지한 때. null 이면 정지가 아니다. */
+  suspendedAt: ts('suspended_at'),
+  /** 앱에 그대로 보이는 까닭. null 이면 앱의 기본 문구. */
+  suspensionReason: text('suspension_reason'),
   /** 지운 사용자가 남에게 남긴 것을 이어받는 묘비 사용자다. */
   deletedAt: ts('deleted_at'),
   /** 「모든 알림」. */

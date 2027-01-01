@@ -397,7 +397,7 @@ async function startBriefings(deps: FeatureDeps): Promise<void> {
   const rows = await deps.db
     .select({ id: users.id, state: users.briefingState, timezone: users.timezone })
     .from(users)
-    .where(and(eq(users.onboardingStep, 'done'), isNull(users.deletingAt), isNull(users.deletedAt), or(isNull(users.briefingState), inArray(users.briefingState, ['due', 'offered']))))
+    .where(and(eq(users.onboardingStep, 'done'), isNull(users.deletingAt), isNull(users.deletedAt), isNull(users.suspendedAt), or(isNull(users.briefingState), inArray(users.briefingState, ['due', 'offered']))))
     .limit(START_BATCH);
   for (const u of rows) {
     try {

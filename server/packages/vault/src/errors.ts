@@ -22,6 +22,15 @@ export type VaultErrorCode =
   | 'closing'
   | 'log_store_unavailable'
   | 'capacity_unavailable'
+  // 연결한 앱의 호출
+  | 'definitions_unknown'
+  | 'provider_unknown'
+  | 'state_unknown'
+  | 'exchange_failed'
+  | 'refresh_failed'
+  | 'provider_unreachable'
+  | 'response_withheld'
+  | 'outcome_unknown'
   | 'unreachable';
 
 /** 2초 뒤 한 번 더 해 볼 것(명세 §7 표의 「보안 서버를 쓸 수 없다」). 나머지는 그대로 멈춘다. */
@@ -34,6 +43,8 @@ export class VaultError extends Error {
     readonly code: VaultErrorCode,
     /** 값이 담긴 바이트가 노드 밖으로 나가기 시작했는가. */
     readonly used = false,
+    /** 토큰 요청에 제공자가 답한 말(`invalid_grant` 등, 노드가 아는 목록의 것). */
+    readonly providerError: string | null = null,
   ) {
     super(`vault: ${code}`);
     this.name = 'VaultError';

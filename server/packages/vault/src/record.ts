@@ -5,7 +5,8 @@ export interface VaultRecord {
   user_id: string;
   key_id: string;
   custody: 'enclave';
-  kind: 'vault_password' | 'vault_totp' | 'vault_card' | 'vault_secret';
+  /** `oauth` 는 노드가 제공자에게서 받은 토큰이다. `release` 로 꺼낼 수 없다. */
+  kind: 'vault_password' | 'vault_totp' | 'vault_card' | 'vault_secret' | 'oauth';
   provider: 'vault';
   nonce: string;
   ct: string;

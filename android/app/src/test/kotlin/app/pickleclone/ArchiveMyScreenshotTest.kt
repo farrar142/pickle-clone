@@ -79,7 +79,7 @@ class ArchiveMyScreenshotTest {
     private fun shootMy(suffix: String) {
         rule.tab("나의 피클")
         save("my-01-list$suffix")
-        tap("계정 보호")
+        tap("내 계정")
         save("my-02-account$suffix")
         rule.onNodeWithText("로그인된 기기").performClick()
         save("my-03-devices$suffix")

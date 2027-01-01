@@ -7,7 +7,9 @@
     <string name="account_country">Country of use</string>
     <string name="account_country_search">Find a country</string>
     <string name="account_unset">Not set</string>
-    <string name="account_birth_locked">Can’t be changed under age 19. If entered wrong, tell us through Send feedback.</string>
+    <string name="account_birth_locked">Can’t be changed under age 19. If entered wrong, email us your Pickle ID.</string>
+    <string name="account_birth_locked_report">Can’t be changed under age 19. If entered wrong, send feedback with your Pickle ID.</string>
+    <string name="account_birth_mail_subject">Birth date / country correction</string>
     <string name="account_save">Save</string>
     <string name="account_save_failed">Could not save.</string>
     <string name="account_id_taken">This ID is taken.</string>

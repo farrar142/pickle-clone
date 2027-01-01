@@ -116,6 +116,15 @@ describe('정한 때의 전화', () => {
     expect((await phones(userId)).map((p) => p.status).sort()).toEqual(['awaiting_approval', 'cancelled']);
   });
 
+  it('정지된 계정은 때가 되어도 전화 카드를 올리지 않는다', async () => {
+    const userId = await newUser();
+    await say(userId, { ...ask, when: { every: 'daily', time: '15:00' } });
+    await e.t.db.update(users).set({ suspendedAt: clock }).where(eq(users.id, userId));
+    await due('2026-12-23T06:00:10Z');
+    expect(await phones(userId)).toEqual([]);
+    expect(await texts(userId)).toHaveLength(1);
+  });
+
   it('한 번짜리는 올린 뒤 값을 지우고, 지난 시각과 하루 한도는 말한다', async () => {
     const userId = await newUser();
     await say(userId, { ...ask, when: { every: 'once', date: '2026-12-22', time: '09:00' } });

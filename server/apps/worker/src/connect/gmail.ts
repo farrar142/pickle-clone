@@ -1,5 +1,6 @@
 // 지메일·구글 캘린더 읽기 어댑터(명세 06 §12). 조회만 한다. 응답 본문과 검색어는 로그에 남기지 않는다.
 import type { AuthedFetch } from '@pickle/core/connect/authed.js';
+import { ConnectionClosed } from '@pickle/core/connect/closed.js';
 import { instantOf, type MailAction } from '@pickle/protocol';
 import type { CalendarEvent, CalendarSource, MailMessage, MailQuery, MailSink, MailSource, MailSummary } from './mail.js';
 
@@ -25,7 +26,8 @@ export async function get<T>(url: URL, call: AuthedFetch): Promise<T> {
   let res: Response;
   try {
     res = await call(url, { redirect: 'error', signal: AbortSignal.timeout(TIMEOUT_MS) });
-  } catch {
+  } catch (e) {
+    if (e instanceof ConnectionClosed) throw e;
     apiFailed(api, 0);
     throw new GoogleApiError(0);
   }
@@ -220,7 +222,8 @@ export function gmailSink(baseUrl: string, call: AuthedFetch): MailSink {
         redirect: 'error',
         signal: AbortSignal.timeout(TIMEOUT_MS),
       });
-    } catch {
+    } catch (e) {
+      if (e instanceof ConnectionClosed) throw e;
       apiFailed('gmail', 0);
       throw new GoogleApiError(0);
     }
