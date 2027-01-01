@@ -13,13 +13,13 @@ import { loadConnectSettings, type McpUserConnectResponse } from '@pickle/protoc
 import type { ConnectJob } from '@pickle/queues';
 import { FakeConnectedVault, FakeLoginStateStore, FakeUseLogReader } from '@pickle/vault/testing';
 import { startDevMcp, type DevMcp } from '../src/dev/devMcp.js';
-import { bearer, createHarness, newSession, type Harness } from './helpers.js';
+import { bearer, newSession, type Harness } from './helpers.js';
 
 const APP = 'https://mcp.node.example';
-const dev = vi.hoisted(() => ({ url: '' }));
+const dev = { url: '' };
 // 노드는 포트 없는 https 만 받는다: 그 주소로 부른 것을 가짜 서버로 돌리고, 답의 주소도 되돌려 적는다.
-vi.mock('@pickle/core/mcp/fetch.js', async (original) => {
-  const real = await original<typeof import('@pickle/core/mcp/fetch.js')>();
+const rerouted = async (original: () => Promise<unknown>) => {
+  const real = (await original()) as typeof import('@pickle/core/mcp/fetch.js');
   return {
     ...real,
     guardedFetch: (o: Parameters<typeof real.guardedFetch>[0]) => {
@@ -32,7 +32,7 @@ vi.mock('@pickle/core/mcp/fetch.js', async (original) => {
       };
     },
   };
-});
+};
 
 let h: Harness;
 let mcp: DevMcp;
@@ -49,6 +49,10 @@ beforeAll(async () => {
   mcp = await startDevMcp({ port: 0, mode: 'oauth' });
   dev.url = mcp.url;
   Object.assign(process.env, env);
+  // 시험 파일이 모듈을 나눠 쓰므로(isolate: false) 앱을 새로 불러와야 바꾼 fetch 를 쓴다.
+  vi.resetModules();
+  vi.doMock('@pickle/core/mcp/fetch.js', rerouted);
+  const { createHarness } = await import('./helpers.js');
   h = await createHarness({}, {
     vault: { secrets, loginStates: new FakeLoginStateStore(), logs: new FakeUseLogReader() },
     connect: loadConnectSettings({ CONNECTIONS_ENABLED: '1', VAULT_GATE_URL: 'http://gate', PUBLIC_BASE_URL: 'https://pickle.test', GOOGLE_CLIENT_ID: 'c' }),
@@ -61,6 +65,8 @@ afterAll(async () => {
   await h.close();
   await mcp.close();
   vi.restoreAllMocks();
+  vi.doUnmock('@pickle/core/mcp/fetch.js');
+  vi.resetModules();
 });
 
 /** 가짜 MCP 서버의 노릇(노드 너머). */
