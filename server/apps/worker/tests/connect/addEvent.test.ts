@@ -301,6 +301,8 @@ describe('카드 없이(명세 21 §7)', () => {
     await call(invited, 'delete_event', { quote: '스케일링 지워', query: '스케일링' }, '스케일링 지워 줘');
     expect((await actions(invited))[0]).toMatchObject({ state: 'open', payload: { google: { op: 'remove', notify: true } } });
     expect(found(invited, 'scale4').status).toBe('confirmed');
+    // 「허용」이어도 묻고, 알림이 가는 사람 수를 적는다.
+    expect((await cardsOf(invited))[0]!.rows).toContainEqual({ label: '알림', value: '참석자에게 알림이 갑니다 · 1명', ours: true });
   });
 
   it('반복 일정은 이번만·전체 두 카드를 올린다', async () => {

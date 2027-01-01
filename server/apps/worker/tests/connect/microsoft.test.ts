@@ -2,13 +2,16 @@
 import { createHash } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { connectFlows, connections, vaultKeys } from '@pickle/db';
+import { cards, connectFlows, connections, pendingActions, vaultKeys } from '@pickle/db';
 import { availableProviders, loadConnectSettings } from '@pickle/protocol';
 import { FakeSecretVault } from '@pickle/vault/testing';
+import { insertCard } from '@pickle/events';
 import { linkFeature } from '@pickle/core/automation/link.js';
 import type { FeatureDeps } from '@pickle/core/base/feature.js';
 import { devMail, devOutlook, startDevMicrosoft } from '../../../api/src/dev/devMicrosoft.js';
 import { watchSecret } from '../../src/automation/secrets.js';
+import { addEventFeature } from '../../src/connect/addEvent.js';
+import { changeMailFeature } from '../../src/connect/changeMail.js';
 import { calendarConnection, calendarConnections, openWriter } from '../../src/connect/calendarRun.js';
 import { outlookCalendarWatch, outlookMailWatch, recurrenceOf, ruleOf } from '../../src/connect/outlook.js';
 import { mailConnections, openCalendarSource, openMailSink, openMailSource } from '../../src/connect/sources.js';
@@ -48,7 +51,36 @@ async function connected() {
   return { userId, account, row: row!, o: { userId, connectionId: row!.id, context: '시험' } };
 }
 
+/** 「되돌리기」 카드를 눌렀을 때 카드에 남는 답. */
+async function undone(userId: string, kind: 'calendar_add' | 'mail_change', payload: object): Promise<string | null> {
+  const [action] = await e.t.db.insert(pendingActions).values({ userId, kind, payload: { ...payload, undo: true }, state: 'approved', expiresAt: new Date(Date.now() + 600_000) }).returning();
+  const state = { actionId: action!.id, version: 0, status: 'open', statusText: null, approveLabel: '되돌리기' };
+  await e.t.db.transaction((tx) => insertCard(tx, { userId, actionId: action!.id, bundleRef: kind === 'mail_change' ? 'mail-change-card@1' : 'calendar-add-card@1', state: state as never }));
+  const run = kind === 'mail_change' ? changeMailFeature : addEventFeature;
+  await run.connectJobs![kind]!(deps, { kind, userId, actionId: action!.id } as never);
+  const [card] = await e.t.db.select().from(cards).where(eq(cards.actionId, action!.id));
+  return (card!.state as { statusText: string | null }).statusText;
+}
+
 describe('Microsoft 연결', () => {
+  it('원래와 다르게 되돌린 것은 답에 말하고, 남지 않은 메일은 되돌렸다고 하지 않는다', async () => {
+    const { userId, row, o } = await connected();
+    const sink = await openMailSink(deps, o);
+    const mail = (ids: string[]) => ({ connectionId: row.id, action: 'untrash', label: null, items: ids.map((id, n) => ({ key: `0-${n}`, id, from: '', subject: '', when: '' })) });
+    await sink.change(['m1'], 'trash', null);
+    expect(await undone(userId, 'mail_change', mail(['m1']))).toBe('받은 편지함으로 옮겨 되돌렸어요');
+    await sink.change(['m1'], 'trash', null);
+    expect(await undone(userId, 'mail_change', { ...mail(['m1']), inbox: ['m1'] })).toBe('되돌렸어요');
+    expect(await undone(userId, 'mail_change', mail(['gone']))).toBe('되돌리지 못했어요');
+
+    const day = new Date(Date.now() + 3 * 86_400_000).toISOString().slice(0, 10);
+    const at = (time: string) => ({ dateTime: `${day}T${time}:00`, timeZone: 'Asia/Seoul' });
+    const google = { op: 'insert', eventId: 'b'.repeat(32), body: { summary: '점심', start: at('12:00'), end: at('13:00') }, notify: false };
+    const event = { title: '점심', start: `${day}T12:00`, end: `${day}T13:00`, allDay: false };
+    expect(await undone(userId, 'calendar_add', { connectionId: row.id, google, event, timeZone: 'Asia/Seoul', sender: null })).toBe('일정을 새로 만들어 되돌렸어요');
+  });
+
+
   it('설정이 없으면 목록에 없고, 연결하면 메일과 캘린더가 켜진다', async () => {
     expect(availableProviders(loadConnectSettings({ CONNECTIONS_ENABLED: '1', VAULT_GATE_URL: 'http://gate', PUBLIC_BASE_URL: 'https://pickle.test' }))).toEqual(['naver']);
     const { userId, account, row } = await connected();

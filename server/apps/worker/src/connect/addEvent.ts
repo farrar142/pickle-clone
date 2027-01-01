@@ -9,7 +9,7 @@ import type { FeatureDeps, WorkerFeature } from '@pickle/core/base/feature.js';
 import { ConnectionClosed } from '@pickle/core/connect/google.js';
 import type { MailSummary } from './mail.js';
 import { attendeeList, resolveAttendees, variants } from './attendees.js';
-import { calendarConnection, calendarConnections, GOOGLE_NAME, CHANGED_TEXT, DONE, EXPIRED_TEXT, FAILED_TEXT, modeOf, openWriter, saidNow, seeded, settle, UNDO_FAILED_TEXT, UNDONE_TEXT, writePhone, type LatestSaid, type Outcome, type Plan, type Settled } from './calendarRun.js';
+import { calendarConnection, calendarConnections, GOOGLE_NAME, CHANGED_TEXT, DONE, EXPIRED_TEXT, FAILED_TEXT, modeOf, notifyRow, openWriter, RECREATED_TEXT, saidNow, seeded, settle, UNDO_FAILED_TEXT, UNDONE_TEXT, writePhone, type LatestSaid, type Outcome, type Plan, type Settled } from './calendarRun.js';
 import { DEVICE_FAILED_TEXT, DEVICE_NO_ANSWER_TEXT, DeviceCalendarSource, DeviceUnread, sameEvent, type PhoneEvent } from './deviceCalendar.js';
 import { APP_UPDATE_TEXT, ATTENDEES_TEXT, editOne, PICK_TEXT, type EditOp } from './editEvent.js';
 import { EventChanged } from './googleCalendar.js';
@@ -164,7 +164,7 @@ async function propose(deps: FeatureDeps, o: Proposal): Promise<{ result: Propos
         ...(event.repeat ? [{ label: '반복', value: repeatText(event.repeat), ours: true }] : []),
         ...(event.place ? [{ label: '장소', value: event.place }] : []),
         ...(event.memo ? [{ label: '메모', value: event.memo }] : []),
-        ...(invite.length ? [{ label: '초대', value: invite.join(', ') }] : []),
+        ...(invite.length ? [{ label: '초대', value: invite.join(', ') }, notifyRow(invite.length)] : []),
       ],
       source: o.sender === null ? null : `메일에서 가져온 내용 · ${o.sender}`,
       quote: o.sender === null ? null : event.title,
@@ -389,7 +389,9 @@ async function addApproved(deps: FeatureDeps, job: { userId: string; actionId: s
     const failed = payload.undo ? UNDO_FAILED_TEXT : action.kind === 'calendar_add' ? FAILED_TEXT : '하지 못했어요';
     return finish({ state: 'failed', text: reason === 'locked' ? LOCKED_TEXT : reason === 'reconnect' ? RECONNECT_TEXT : failed });
   }
-  await finish({ state: 'done', text: payload.undo ? UNDONE_TEXT : change.op === 'respond' ? '초대에 답했어요' : DONE[action.kind as CalendarKind] });
+  // Outlook 은 지운 일정을 살릴 수 없어 새로 만든다.
+  const undone = conn.provider === 'microsoft' && change.op === 'insert' ? RECREATED_TEXT : UNDONE_TEXT;
+  await finish({ state: 'done', text: payload.undo ? undone : change.op === 'respond' ? '초대에 답했어요' : DONE[action.kind as CalendarKind] });
 }
 
 /** 24시간 지난 카드를 닫고, job 을 잃은 승인 카드를 다시 넣고, 오래전에 닫힌 카드의 값을 비운다. */
