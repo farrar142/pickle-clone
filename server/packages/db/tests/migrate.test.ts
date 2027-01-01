@@ -13,7 +13,7 @@ const TABLES = [
   'permission_rules', 'permission_requests',
   'vault_keys', 'vault_items', 'vault_card_sites', 'vault_one_time', 'vault_login_states',
   'contacts', 'friend_requests', 'dismissed_suggestions', 'usage_windows', 'usage_tickets', 'review_submissions', 'ticket_purchases', 'usage_periods', 'blocks', 'peer_errands', 'peer_messages', 'peer_questions', 'peer_proposals', 'peer_usage', 'facts', 'never_items', 'connect_flows', 'connections', 'sync_jobs', 'memories', 'pending_actions', 'schedules', 'schedule_runs', 'automations', 'automation_events', 'held_notices', 'automation_usage', 'login_blocks', 'explore_cards', 'calls', 'phone_calls', 'phone_lines', 'phone_questions', 'phone_usage', 'phone_blocks', 'phone_inbound', 'phone_inbound_lines', 'user_phone', 'pcs', 'pc_pairings', 'pc_commands', 'password_credentials', 'auth_codes', 'trusted_devices', 'recovery_codes', 'mfa_settings', 'mfa_backup_codes', 'mfa_challenges', 'passkeys', 'checkpoint_migrations', 'checkpoints', 'checkpoint_blobs', 'checkpoint_writes',
-  'upload_reservations', 'phonebook_entries', 'phonebook_syncs', 'phonebook_deleted', 'calendar_devices', 'device_requests', 'connection_requests', 'phone_data_devices', 'phone_shares',
+  'upload_reservations', 'phonebook_entries', 'phonebook_syncs', 'phonebook_deleted', 'calendar_devices', 'device_requests', 'connection_requests', 'phone_data_devices', 'phone_shares', 'live_activities',
   'contact_groups', 'contact_group_members', 'reports', 'account_deletions',
   'verified_phones', 'phone_codes', 'sms_sends', 'phonebook_numbers', 'phonebook_links', 'phonebook_unlinked', 'phonebook_probes',
   'memory_sources', 'mcp_connections', 'mcp_flows', 'mcp_clients', 'mcp_user_servers', 'mcp_device_flows', 'seen_urls', 'diaries',
