@@ -1,4 +1,5 @@
 // 첨부 올리기·작은 그림·정책과 `DELETE /v1/artifacts/{id}`(명세 15 §3, §9).
+import { HEAD_BYTES, sniff, type Sniffed } from '@pickle/storage';
 import { statfs } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import type { Socket } from 'node:net';
@@ -11,7 +12,6 @@ import { deleteArtifact, fileScanner, scanFile, RESERVATION_BEAT_MS, RESERVATION
 import type { ObjectStore } from '@pickle/storage';
 import type { AppContext } from '../app.js';
 import { requireAuth } from '../auth.js';
-import { HEAD_BYTES, sniff, type Sniffed } from '../attachments/sniff.js';
 import { ApiError, sendError } from '../http.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

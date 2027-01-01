@@ -404,6 +404,7 @@ internal fun FileRow(item: ChatItem, onOpen: (String, String?) -> Unit) {
     val mime = (item.body["mime"] as? JsonPrimitive)?.content ?: "text/markdown"
     val size = (item.body["size"] as? JsonPrimitive)?.content?.toLongOrNull() ?: 0L
     val kind = fileKind(mime, name)
+    val source = (item.body["source"] as? JsonPrimitive)?.content
     val deleted = (item.body["deleted"] as? JsonPrimitive)?.content == "true"
     Row(
         Modifier
@@ -418,7 +419,7 @@ internal fun FileRow(item: ChatItem, onOpen: (String, String?) -> Unit) {
         FileBadge(mime)
         Column(Modifier.weight(1f)) {
             FileName(if (deleted) stringResource(Res.string.attach_deleted) else name, MaterialTheme.typography.titleSmall)
-            Text(if (deleted) name else "$kind · ${formatBytes(size)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(if (deleted) name else listOfNotNull(kind, formatBytes(size), source).joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (!deleted) ScanLabel((item.body["scan"] as? JsonPrimitive)?.content)
         }
         // 누를 수 있는 줄은 오른쪽 chevron(디자인 시스템).

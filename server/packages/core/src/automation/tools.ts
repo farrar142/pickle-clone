@@ -17,7 +17,7 @@ import {
   type ScheduleErrorCode,
   type TriggerEdit,
 } from '@pickle/events';
-import { addsOtherSchedule, endsText, saidPeriod, spokenTitle, checkEveryText, conditionWords, parsePeriod, parseSwitchAt, usesInstruction, type AutomationAction, type AutomationPeriod, type AutomationTrigger } from '@pickle/protocol';
+import { addsOtherSchedule, endsText, saidPeriod, spokenTitle, checkEveryText, everyText, SEATS_FOR_MS, conditionWords, parsePeriod, parseSwitchAt, usesInstruction, type AutomationAction, type AutomationPeriod, type AutomationTrigger } from '@pickle/protocol';
 import { CARD } from './link.js';
 import { askedTopics } from '../connect/mask.js';
 import { offerConnectCard } from '../connect/reconnect.js';
@@ -29,6 +29,10 @@ import { callsLater, LATER_CALL_REFUSAL } from '../base/contactGate.js';
 import { exceptDaysOf, requestText, saidAbove, saidEvery, saidExcept, saidExceptDays, saidInterval, saidOnce, saidSwitch, saidAll } from './said.js';
 import { instructionOf, saidRecently } from '../schedule/tools.js';
 import { QUOTE_MISMATCH_TEXT } from '../base/settings.js';
+import { isSeatWatch, seatEveryMs } from './seats.js';
+
+/** 좌석·취소표를 부탁한 말. */
+const SEATS_SAID = /취소표|매진|빈\s?자리|좌석|예매|sold ?out|seats?\b|tickets?\b|キャンセル待ち|空席|満席/i;
 
 const NIGHT = /밤|새벽|자는|잠|언제든|아무\s?때|몇\s?시든|시간\s?(상관|관계)/;
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -141,7 +145,9 @@ export function triggerFrom(input: unknown, kinds: readonly AutomationKind[], qu
   // 「넘으면」을 아래 기준으로 옮기면 반대 때에 알린다.
   if (below !== undefined && saidAbove(quoted) === true) [above, below] = [below, undefined];
   const dropOnly = watch === 'price' && below === undefined && above === undefined && t.dropOnly === true;
-  return { ok: true, trigger: { type, url, watch, ...(below !== undefined ? { below } : {}), ...(above !== undefined ? { above } : {}), ...(dropOnly ? { dropOnly } : {}), ...meaning } };
+  // 좌석·취소표를 말하지 않았으면 보통 재고 지켜보기다.
+  const seats = watch === 'stock' && t.seats === true && SEATS_SAID.test(said.join(' '));
+  return { ok: true, trigger: { type, url, watch, ...(seats ? { seats: true as const } : {}), ...(below !== undefined ? { below } : {}), ...(above !== undefined ? { above } : {}), ...(dropOnly ? { dropOnly } : {}), ...meaning } };
 }
 
 export const ALREADY_ON_FALLBACK = '이미 켜 둔 일이에요.';
@@ -198,6 +204,11 @@ async function make(deps: FeatureDeps, ctx: ChatToolContext, call: AgentCall, i:
   else if (until && ctx.userText.includes(until.phrase)) {
     return { call, ok: false, text: `「${until.phrase}」가 지켜보기를 끝내는 때인지 다른 뜻(받은 때 등)인지 알 수 없어 아직 만들지 않았다. 사용자에게 묻는다. 끝내는 때라고 하면 options.period 에 그 말을 옮긴다.`, fallback: `「${until.phrase}」가 그때까지만 켜 두라는 말인지 알려 주세요.` };
   }
+  // 좌석·취소표는 나면 끝나고, 끝나는 때를 말하지 않았으면 정해 둔 기간만 본다.
+  if (isSeatWatch(trigger)) {
+    options.repeat = 'once';
+    period ??= { forMs: SEATS_FOR_MS };
+  }
   if (period === null) return refuse(deps, ctx, call, `자동화를 만들지 못했어요. ${PERIOD_UNKNOWN_TEXT}`);
   if (period && 'at' in period && Date.parse(period.at) <= deps.now().getTime()) return refuse(deps, ctx, call, `자동화를 만들지 못했어요. ${pastText(period.at, timeZone, deps.now())}`);
   if (trigger.type === 'mail' && action !== 'event_card' && NEEDS_MAIL_TEXT.test(what.text)) return fail(NEEDS_MAIL_ERROR);
@@ -220,7 +231,7 @@ async function make(deps: FeatureDeps, ctx: ChatToolContext, call: AgentCall, i:
   for (const old of await withoutTopics(deps, ctx.userId, request)) await removeAutomation(deps.db, deps.redis, { userId: ctx.userId, id: old.id }, deps.now());
   const made = await createAndAnnounce(deps, { userId: ctx.userId, ...request });
   const computer = trigger.type === 'cycle' && action === 'task' ? '\n컴퓨터 사용 횟수는 필요하면 말풍선이 말한다. 횟수 한도를 말하지 않는다.' : '';
-  const every = checkEveryText(trigger.type);
+  const every = isSeatWatch(trigger) ? `${everyText(seatEveryMs('fetch'))}마다 확인` : checkEveryText(trigger.type);
   // 「주말 빼고」를 담지 못했는데 담았다고 말하지 않게, 도는 날을 적어 준다.
   const everyDay = trigger.type === 'cycle' && trigger.every !== 'weekdays' && !trigger.exceptDays ? ' (매일, 주말에도)' : trigger.type === 'web' ? ' (주말에도 확인)' : '';
   return { call, ok: true, noticed: true, text: `${JSON.stringify({ ok: true, id: made.id, on: `${conditionText(made, await timeZoneOf(deps, ctx.userId), deps.now())}${everyDay}`, ...(every ? { checks: every } : {}), ...(options.repeat === 'once' ? { repeat: 'once' } : {}) })}\n${MADE_TEXT}${computer}` };

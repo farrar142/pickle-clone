@@ -18,7 +18,8 @@ const DESTRUCTIVE = /삭제|해지|탈퇴|송금|이체/;
 /** `free` 는 그냥, `needs` 는 지금 호스트의 승인, `spends` 는 쓰지 않은 승인 하나를 써서 누른다. */
 export function peerPress(tool: string, input: unknown, seen: unknown): 'free' | 'needs' | 'spends' {
   const i = (input ?? {}) as { ref?: unknown; submit?: unknown; text?: unknown };
-  const click = tool === 'browser_click';
+  // 내려받기도 그 요소를 누른다.
+  const click = tool === 'browser_click' || tool === 'browser_download';
   const submits = tool === 'browser_type' && (!!i.submit || (typeof i.text === 'string' && i.text.includes('\n')));
   if (!click && !submits) return 'free';
   const line = typeof i.ref === 'string' ? lineOfRef(seen, i.ref) : null;

@@ -5,7 +5,7 @@ import { FakeComputerHost, FakeLiveStream, FakeTakeoverScreen } from '@pickle/co
 import { TAKEOVER_ALONE_TEXT, TAKEOVER_CHANGED_TEXT, TAKEOVER_DONE_CLOSING_TEXT, TAKEOVER_DONE_TEXT, USER_TAKEOVER_DISMISSED_TEXT, USER_TAKEOVER_DONE_TEXT, USER_TAKEOVER_SKIPPED_TEXT, TAKEOVER_TIMEOUT_TEXT, COMPUTER_CLOSED_TEXT } from '@pickle/agent';
 import { cards, messages, permissionRequests, tasks, type TakeoverData } from '@pickle/db';
 import { claimTakeover, closeTakeover, createTakeoverTx, permissionChannel, type TaskCardState } from '@pickle/events';
-import { LIVE_KILL_CHANNEL, liveConnKey, liveHostKey, liveLeaseKey, takeoverChannel, TAKEOVER_PREPARE, TAKEOVER_IDLE, TAKEOVER_VIEWING, liveAskKey } from '@pickle/protocol';
+import { LIVE_KILL_CHANNEL, liveConnKey, liveHostKey, liveLeaseKey, takeoverChannel, TAKEOVER_PREPARE, TAKEOVER_IDLE, TAKEOVER_VIEWING, liveAskKey, LIVE_ASK_FULL } from '@pickle/protocol';
 import { resumeTask, runTask, type TaskDeps } from '../../src/run/task.js';
 import { interruptTask } from '@pickle/core/task/interrupt.js';
 import { closeOrphanTakeovers } from '../../src/run/recovery.js';
@@ -337,15 +337,17 @@ describe('직접 조작', () => {
       handler = () => textReply('끝');
       return textReply('버릴 답');
     };
-    const done = runTask(deps({ permission: { maxHolding: 100, slots: 101, pollMs: 20 } }), taskId);
+    const one = { maxHolding: 100, slots: 101, maxTakeovers: 1 };
+    const done = runTask(deps({ permission: { ...one, pollMs: 20 } }), taskId);
     await first.promise;
     expect(computer.screen.started).toBe(started);
+    await eventually(async () => ((await e.redis.get(liveAskKey(taskId))) === LIVE_ASK_FULL ? true : undefined));
     // 모델이 부른 넘기기도 자리가 없으면 화면을 건드리지 않고 거절한다.
     const third = await seeded();
     const waiting = handler;
     let calls = 0;
     handler = () => (++calls === 1 ? toolReply([takeover()]) : textReply('끝'));
-    await runTask(deps(), third.taskId);
+    await runTask(deps({ permission: one }), third.taskId);
     expect(computer.screen.started).toBe(started);
     handler = waiting;
     await answer(theirs.id, 'done');
@@ -451,8 +453,8 @@ describe('넘기기 거절과 자리', () => {
     await e.t.db.update(tasks).set({ status: 'running' }).where(eq(tasks.id, taskId));
     return { userId, taskId, cardId };
   };
-  const open = async (t: Awaited<ReturnType<typeof running>>, lifeMs = 60 * 60_000) =>
-    openTakeover({ db: e.t.db, redis: e.redis }, live(), limits(), { userId: t.userId, taskId: t.taskId, taskCardId: t.cardId, callId: 'c', reason: '확인', target: { endpoint: { host: 'c', cdpPort: 1, apiPort: 2, expiresAt: new Date(Date.now() + lifeMs).toISOString() }, screen: computer.screen }, seq: 1, keep: async () => {}, now: new Date() });
+  const open = async (t: Awaited<ReturnType<typeof running>>, lifeMs = 60 * 60_000, maxTakeovers = 1) =>
+    openTakeover({ db: e.t.db, redis: e.redis }, live(), limits({ maxTakeovers }), { userId: t.userId, taskId: t.taskId, taskCardId: t.cardId, callId: 'c', reason: '확인', target: { endpoint: { host: 'c', cdpPort: 1, apiPort: 2, expiresAt: new Date(Date.now() + lifeMs).toISOString() }, screen: computer.screen }, seq: 1, keep: async () => {}, now: new Date() });
   const wait = async (t: Awaited<ReturnType<typeof running>>, codeSlot: boolean) =>
     openWait({ db: e.t.db, redis: e.redis }, limits(), { userId: t.userId, taskId: t.taskId, taskCardId: t.cardId, callId: 'w', seq: 1, keep: async () => {}, now: new Date() }, {
       request: { emoji: '🛒', title: '허락', rows: [], options: [], ...(codeSlot ? { kind: 'vault' as const, vault: { form: 'code' } as never } : {}) },
@@ -485,6 +487,17 @@ describe('넘기기 거절과 자리', () => {
     await e.t.db.update(permissionRequests).set({ containerReleasedAt: new Date() });
     expect(await wait(await running(), true)).toMatchObject({ held: true });
     expect(await open(await running())).toBeNull();
+  });
+
+  it('동시 상한까지는 여러 사용자가 함께 넘겨받고, 칸이 다 차면 허락·인증번호 대기와 다음 넘기기가 자리를 얻지 못한다', async () => {
+    const first = await running();
+    const second = await running();
+    expect(await open(first, undefined, 2)).not.toBeNull();
+    expect(await open(second, undefined, 2)).not.toBeNull();
+    expect([await releasedOf(first.taskId), await releasedOf(second.taskId)]).toEqual([false, false]);
+    expect(await open(await running(), undefined, 2)).toBeNull();
+    expect(await wait(await running(), false)).toMatchObject({ held: false });
+    expect(await wait(await running(), true)).toMatchObject({ reason: 'slots_full' });
   });
 
   /** 「다 했어요」까지 누른 직접 조작을 남긴다. */

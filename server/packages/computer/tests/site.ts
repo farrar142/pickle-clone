@@ -23,6 +23,17 @@ export async function startSite(): Promise<{ origin: string; hits: string[]; sto
         <a href="/about">소개 보기</a><a href="/about" onclick="return false">담당 링크</a><a href="#top">맨 위</a>
         <form id="outer" action="/press"><input name="a" aria-label="메모"></form><button form="outer">밖의 결제</button>
         <form method="post" target="_blank" action="/press"><button>새 창 결제</button></form>`));
+    } else if (u.pathname === '/upload') {
+      res.end(page('서류 접수', `<form action="https://example.com/submit"><input type="file" aria-label="첨부 파일" onchange="document.title=this.files[0].name+':'+this.files[0].size"></form>
+        <input type="file" id="h" hidden onchange="document.title='숨은 칸 '+this.files[0].name"><button onclick="document.getElementById('h').click()">파일 고르기</button><button>그냥 단추</button>`));
+    } else if (u.pathname === '/files') {
+      res.end(page('내려받기', '<a href="/file">증명서 받기</a><a href="/file?size=5000">큰 파일</a><a href="/about">소개</a>'));
+    } else if (u.pathname === '/file') {
+      res.writeHead(200, { 'content-type': 'application/pdf', 'content-disposition': 'attachment; filename="certificate.pdf"' });
+      res.end('x'.repeat(Number(u.searchParams.get('size') ?? 12)));
+    } else if (u.pathname === '/confirm') {
+      res.end(page('예약 확인', `<h1>예약이 끝났어요</h1><p>예약 번호 R-12345</p><p>카드 <span>4111</span> <span>1111</span> <span>1111</span> <span>1111</span></p>
+        <dl><dt>인증번호</dt><dd>482910</dd><dt>좌석</dt><dd>12A</dd></dl><input type="password" aria-label="비밀번호" value="pw"><input autocomplete="one-time-code" value="1234">`));
     } else if (u.pathname === '/refused') {
       res.statusCode = 403;
       res.end(page('접근 거부', '<p>접근할 수 없습니다</p>'));

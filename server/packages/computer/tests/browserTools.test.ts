@@ -1,3 +1,6 @@
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { BrowserSession } from '../src/browser.js';
 import { ComputerTools, type OutputStore } from '../src/tools.js';
@@ -26,21 +29,65 @@ describe.skipIf(!exe)('컴퓨터 도구 — 실제 Chromium 에 CDP 로 붙어 �
   };
   const written = new Map<string, string>();
   const fs: ComputerFs = {
-    exec: async (_c, args) => ({ exitCode: 0, stdout: `${args.at(-1)}\n`, stderr: '' }),
+    exec: async (c, args) => {
+      if (c === 'rm') await rm(args.at(-1)!, { force: true });
+      return { exitCode: 0, stdout: `${args.at(-1)}\n`, stderr: '' };
+    },
     writeFile: async (p, d) => void written.set(p, new TextDecoder().decode(d)),
+    readFile: async (p) => new Uint8Array(await readFile(p)),
   };
   let tools: ComputerTools;
+  let downloadDir: string;
+  const refOf = (text: string, line: RegExp) => new RegExp(`${line.source}[^\\n]*\\[ref=(\\w+)\\]`).exec(text)![1]!;
 
   beforeAll(async () => {
     site = await startSite();
     chrome = await launchChromium(exe!);
     session = await BrowserSession.connect(chrome.cdpUrl);
-    tools = new ComputerTools({ taskId: 'task-1', browser: session, fs, outputs });
+    downloadDir = await mkdtemp(join(tmpdir(), 'pickle-download-'));
+    tools = new ComputerTools({ taskId: 'task-1', browser: session, fs, outputs, downloadDir, maxTransferBytes: 1000 });
   });
   afterAll(async () => {
     await session?.close();
     await chrome?.stop();
     await site?.stop();
+    await rm(downloadDir, { recursive: true, force: true });
+  });
+
+  it('파일 칸과 파일 고르기 단추에 받은 파일을 넣고, 파일이 아닌 요소에는 넣지 않는다', async () => {
+    await tools.execute('browser_open', { url: `${site.origin}/upload` }, { seq: 901 });
+    const read = await tools.execute('browser_read', {}, { seq: 902 });
+    const file = { name: '등본.pdf', mime: 'application/pdf', data: new TextEncoder().encode('hello') };
+    const input = refOf(read.text, /button "첨부 파일"/);
+    expect(await session.uploadTarget(input)).toEqual({ host: new URL(site.origin).host, to: 'example.com' });
+    expect((await tools.execute('browser_upload', { ref: input }, { seq: 903 })).ok).toBe(false);
+    expect((await tools.execute('browser_upload', { ref: input }, { seq: 904, file })).ok).toBe(true);
+    await expect.poll(async () => (await session.info()).title).toBe('등본.pdf:5');
+    expect((await tools.execute('browser_upload', { ref: refOf(read.text, /button "파일 고르기"/) }, { seq: 905, file })).ok).toBe(true);
+    await expect.poll(async () => (await session.info()).title).toBe('숨은 칸 등본.pdf');
+    expect((await tools.execute('browser_upload', { ref: refOf(read.text, /button "그냥 단추"/) }, { seq: 906, file })).ok).toBe(false);
+  }, 20_000);
+
+  it('눌러서 내려받은 파일을 받은 곳과 함께 돌려주고, 크기 한도를 넘으면 받지 않는다', async () => {
+    await tools.execute('browser_open', { url: `${site.origin}/files` }, { seq: 911 });
+    const read = await tools.execute('browser_read', {}, { seq: 912 });
+    const got = await tools.execute('browser_download', { ref: refOf(read.text, /link "증명서 받기"/) }, { seq: 913 });
+    expect(got.ok, got.text).toBe(true);
+    expect(got.attach).toMatchObject({ name: 'certificate.pdf', source: new URL(site.origin).host });
+    expect(got.attach!.data.byteLength).toBe(12);
+    const big = await tools.execute('browser_download', { ref: refOf(read.text, /link "큰 파일"/) }, { seq: 914 });
+    expect(big).toMatchObject({ ok: false, text: expect.stringContaining('너무 커서') });
+    expect(big.attach).toBeUndefined();
+  });
+
+  it('보내는 화면 사진은 카드 번호·비밀번호·인증번호 칸을 덮어 찍고 모델에게는 이미지를 주지 않는다', async () => {
+    await tools.execute('browser_open', { url: `${site.origin}/confirm` }, { seq: 921 });
+    const plain = await tools.execute('browser_screenshot', {}, { seq: 922 });
+    const sent = await tools.execute('browser_screenshot', { send: true }, { seq: 923 });
+    expect(sent.ok, sent.text).toBe(true);
+    expect(sent.image).toBeUndefined();
+    expect(sent.attach).toMatchObject({ mime: 'image/png', source: new URL(site.origin).host });
+    expect(Buffer.from(sent.attach!.data).equals(Buffer.from(plain.image!.data))).toBe(false);
   });
 
   it('새 창이 닫히면 연 창으로 돌아가 다음 동작이 이어진다', async () => {

@@ -76,6 +76,7 @@ import app.pickleclone.ui.resources.automations_login_failed
 import app.pickleclone.ui.resources.automations_next_check
 import app.pickleclone.ui.resources.automations_reason_blocked
 import app.pickleclone.ui.resources.automations_reason_code
+import app.pickleclone.ui.resources.automations_reason_human
 import app.pickleclone.ui.resources.automations_reason_computer_limit
 import app.pickleclone.ui.resources.automations_reason_disconnected
 import app.pickleclone.ui.resources.automations_reason_failures
@@ -138,6 +139,7 @@ private fun pausedText(reason: String?): String? = when (reason) {
     "reset" -> Res.string.automations_reason_reset
     "login" -> Res.string.automations_reason_login
     "code" -> Res.string.automations_reason_code
+    "human" -> Res.string.automations_reason_human
     "blocked" -> Res.string.automations_reason_blocked
     "robots" -> Res.string.automations_reason_robots
     "gone" -> Res.string.automations_reason_gone

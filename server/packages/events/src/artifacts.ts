@@ -7,8 +7,8 @@ import { scanFile } from './fileScan.js';
 
 type ArtifactRow = typeof artifacts.$inferSelect;
 
-export function toWireArtifact(r: Pick<ArtifactRow, 'id' | 'taskId' | 'name' | 'mime' | 'size' | 'createdAt'> & Partial<Pick<ArtifactRow, 'scan'>>): WireArtifact {
-  return { ...(r.scan ? { scan: r.scan } : {}), id: r.id, taskId: r.taskId, name: r.name, mime: r.mime, size: r.size, createdAt: r.createdAt.toISOString() };
+export function toWireArtifact(r: Pick<ArtifactRow, 'id' | 'taskId' | 'name' | 'mime' | 'size' | 'createdAt'> & Partial<Pick<ArtifactRow, 'scan' | 'source'>>): WireArtifact {
+  return { ...(r.scan ? { scan: r.scan } : {}), ...(r.source ? { source: r.source } : {}), id: r.id, taskId: r.taskId, name: r.name, mime: r.mime, size: r.size, createdAt: r.createdAt.toISOString() };
 }
 
 export interface NewArtifact {
@@ -26,6 +26,8 @@ export interface NewArtifact {
   document?: unknown;
   /** 작업의 표시와 상관없이 바깥 글이다. */
   tainted?: boolean;
+  /** 브라우저로 받은 곳의 호스트. */
+  source?: string | null;
   /** 올린 내용. 검사기가 켜져 있으면 검사하고 행에는 결과만 남긴다. */
   data?: Uint8Array;
 }

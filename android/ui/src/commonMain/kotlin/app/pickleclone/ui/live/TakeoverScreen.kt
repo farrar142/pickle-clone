@@ -105,6 +105,7 @@ import app.pickleclone.ui.resources.takeover_paste_iphone
 import app.pickleclone.ui.resources.takeover_stalled
 import app.pickleclone.ui.resources.takeover_take
 import app.pickleclone.ui.resources.takeover_waiting
+import app.pickleclone.ui.resources.takeover_full
 import app.pickleclone.ui.resources.takeover_keyboard
 import app.pickleclone.ui.resources.takeover_more
 import app.pickleclone.ui.resources.takeover_not_pending
@@ -232,12 +233,12 @@ internal fun TakeoverScreen(
                 }
                 GestureSurface(mode, holder::call)
             }
-            PhaseMessage(state.phase, open.viewOnly, open.asked, state.stalledSinceMs, now, open.engine::retry, onBack)
+            PhaseMessage(state.phase, open.viewOnly, open.asked, open.full, state.stalledSinceMs, now, open.engine::retry, onBack)
         }
         // 끝난 화면에서는 가운데 안내가 같은 말을 한다.
         if (open.asked && state.phase != LivePhase.NotPending && state.phase != LivePhase.BrowserGone) {
             Text(
-                stringResource(Res.string.takeover_waiting),
+                stringResource(waitingText(open.full)),
                 Modifier.fillMaxWidth().padding(PickleTheme.spacing.sm),
                 style = MaterialTheme.typography.bodyMedium,
                 textAlign = TextAlign.Center,
@@ -382,19 +383,21 @@ private fun TimeLeft(seconds: Long, capped: Boolean) {
     )
 }
 
+private fun waitingText(full: Boolean) = if (full) Res.string.takeover_full else Res.string.takeover_waiting
+
 /** 화면이 없는 동안의 상태. 끝난 화면에는 「닫기」, 열지 못했으면 「다시 시도」. */
 @Composable
-private fun PhaseMessage(phase: LivePhase, viewOnly: Boolean, asked: Boolean, stalledSinceMs: Long?, now: () -> Long, onRetry: () -> Unit, onClose: () -> Unit) {
+private fun PhaseMessage(phase: LivePhase, viewOnly: Boolean, asked: Boolean, full: Boolean, stalledSinceMs: Long?, now: () -> Long, onRetry: () -> Unit, onClose: () -> Unit) {
     val message = when (phase) {
         LivePhase.Opening -> Res.string.takeover_opening
         LivePhase.Connecting -> Res.string.takeover_connecting
         LivePhase.Live -> return
         LivePhase.NotPending -> when {
-            asked -> Res.string.takeover_waiting
+            asked -> waitingText(full)
             viewOnly -> Res.string.takeover_view_none
             else -> Res.string.takeover_not_pending
         }
-        LivePhase.BrowserGone -> if (asked) Res.string.takeover_waiting else Res.string.takeover_browser_gone
+        LivePhase.BrowserGone -> if (asked) waitingText(full) else Res.string.takeover_browser_gone
         LivePhase.Replaced -> Res.string.takeover_replaced
         LivePhase.Failed -> Res.string.takeover_failed
     }

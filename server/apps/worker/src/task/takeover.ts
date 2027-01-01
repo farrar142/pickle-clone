@@ -61,16 +61,20 @@ export interface OpenInput {
   now: Date;
 }
 
-/** 넘기기가 쥘 자리. 다른 넘기기가 있거나 비킬 대기가 모자라면 `null`, 아니면 비키게 할 대기들. */
+/**
+ * 넘기기가 쥘 자리. 동시 상한(`maxTakeovers`, 칸 수를 넘지 않는다)만큼 넘기기가 있거나 비킬 대기가 모자라면 `null`,
+ * 아니면 비키게 할 대기들. 넘기기끼리는 칸을 다 쓸 수 있다.
+ */
 export async function holdingRoom(db: DbExecutor, limits: PermissionLimits, now: Date) {
   const holding = await db
     .select({ requestId: permissionRequests.id, taskId: permissionRequests.taskId, kind: permissionRequests.kind, code: sql<boolean>`coalesce(${permissionRequests.vault}->>'form', '') = 'code'` })
     .from(permissionRequests)
     .where(and(eq(permissionRequests.status, 'open'), isNull(permissionRequests.containerReleasedAt), gt(permissionRequests.holdUntil, now)))
     .orderBy(asc(permissionRequests.createdAt));
-  const over = holding.length - (limits.slots - 1) + 1;
+  const takeovers = holding.filter((h) => h.kind === 'takeover').length;
+  const over = holding.length + 1 - Math.max(limits.slots - 1, takeovers + 1);
   const yieldable = spareFirst(holding.filter((h) => !h.code && h.kind !== 'takeover'), await drivenTasks(db, holding.map((h) => h.taskId)));
-  if (holding.some((h) => h.kind === 'takeover') || over > yieldable.length) return null;
+  if (takeovers >= Math.min(limits.maxTakeovers, limits.slots) || over > yieldable.length) return null;
   return { yieldable: yieldable.slice(0, Math.max(0, over)) };
 }
 

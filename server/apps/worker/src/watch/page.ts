@@ -155,6 +155,13 @@ const LOGIN_TEXT_MAX = 1_500;
 /** 로그인 칸이 있다면 그것이 화면의 일인 페이지. */
 export const loginLike = (page: Page, finalUrl: string): boolean => LOGIN_PATH.test(URL.parse(finalUrl)?.pathname ?? '') || page.text.length < LOGIN_TEXT_MAX;
 
+/** 사람인지 확인하라는 화면. 풀지 않고 알린다. */
+const CHALLENGE = /cf-chl-|<title>\s*Just a moment/i;
+/** 보통 페이지의 로그인·구독 칸에도 붙는 것. 글이 짧아 확인이 화면의 일일 때만 센다. */
+const HUMAN_CHECK =
+  /class\s*=\s*["'][^"']{0,100}(?<![\w-])(g-recaptcha|h-captcha|cf-turnstile)(?![\w-])|자동\s?입력\s?방지|로봇이\s?아닙니다|보안\s?문자를|verify (that )?you(’|'| a)re (a )?human|are you a robot|ロボットではありません|画像認証/i;
+export const asksHuman = (html: string): boolean => CHALLENGE.test(html) || (HUMAN_CHECK.test(html) && readPage(html, 'text/html').text.length < LOGIN_TEXT_MAX);
+
 export function looksLikeLogin(page: Page, finalUrl: string): boolean {
   return page.passwordField && loginLike(page, finalUrl);
 }

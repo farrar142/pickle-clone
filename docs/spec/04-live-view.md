@@ -233,7 +233,7 @@ stateDiagram-v2
 | `done` 때 컨테이너가 죽어 있음, 영상 끄기 실패 | 컨테이너 삭제, `lost` 로 보고 시간 넘김처럼 마지막 답 |
 | 영상 켜기 실패 | `status='error'`. 요청은 남고 `prepare` 를 다시 부를 수 있다 |
 | 허락 대기·비밀 카드 | 한 작업에 열린 요청은 하나다. 같은 응답의 다른 도구 호출은 실행하지 않고 「넘기는 중이라 하지 않았다」를 돌려준다 |
-| 동시 2대 | 넘기기 1대가 쥐면 다른 1칸에서 남의 일이 돈다. 넘기기가 쥔 동안(조작을 이어 가면 `capAt` 까지, 길면 1시간 가까이) 허락·입력 대기는 컨테이너를 내린 채 시작한다. 인증번호 대기는 하나까지 쥐며, 그동안(길면 10분) 남의 새 일은 칸이 나기를 기다린다. 같은 사용자의 새 일은 락 재시도로 그동안 기다리며 시간 초과로 실패하지 않는다 |
+| 동시 직접 조작 | `TAKEOVER_MAX_CONCURRENT`(기본 2)과 칸 수 중 작은 값까지 여러 사용자가 동시에 한다. 한 작업은 한 사람만 조작하고 화면·입력은 요청마다 따로다. 칸이 다 차면 새 일은 「직접 하기가 끝나면 시작해요」로, 스스로 넘겨받겠다고 한 사람은 「자리가 나면 바로 넘겨받아요」로 기다린다. 넘기기가 쥔 동안(조작을 이어 가면 `capAt` 까지) 허락·입력 대기는 컨테이너를 내린 채 시작할 수 있다. 인증번호 대기는 하나까지 쥔다. 같은 사용자의 새 일은 락 재시도로 그동안 기다리며 시간 초과로 실패하지 않는다 |
 
 ## 7. 보안
 
@@ -363,7 +363,7 @@ stateDiagram-v2
 | 대상 | 키 |
 |---|---|
 | api | `LIVE_PUBLIC_URL`, `LIVE_INTERNAL_TOKEN`, `LIVE_TURN_URLS`, `LIVE_TURN_SECRET`, `TAKEOVER_HOLD_SECONDS`(600, 넘겨받기까지), `TAKEOVER_DRIVE_SECONDS`(600, 마지막 조작부터) |
-| worker | `LIVE_PUBLIC_URL`, `TAKEOVER_HOLD_SECONDS`, `TAKEOVER_DRIVE_SECONDS` |
+| worker | `LIVE_PUBLIC_URL`, `TAKEOVER_HOLD_SECONDS`, `TAKEOVER_DRIVE_SECONDS`, `TAKEOVER_MAX_CONCURRENT`(2, 동시 직접 조작 수) |
 | live | `LIVE_PUBLIC_URL`, `LIVE_INTERNAL_TOKEN`, `LIVE_API_URL`(비우면 `http://api:8080`), `LIVE_REDIS_URL`(비우면 compose 가 만든다), `LIVE_BIND_PORT`(18421), `COMPUTER_NETWORK_SUBNET_POOL`(launcher 와 같은 값) |
 | redis | `LIVE_REDIS_PASSWORD`(live 계정, 읽기·구독만), `LIVE_REDIS_ADMIN_PASSWORD`(기본 계정) |
 | coturn | `LIVE_TURN_IP`, `LIVE_TURN_SECRET`, 3478 의 공개 주소 매핑, relay 주소·포트 범위, 허용 피어 풀 |
@@ -374,7 +374,7 @@ stateDiagram-v2
 - 넘기기의 상한은 launcher 의 컨테이너 최대 나이(기본 3600초)다. 스테이징은 `TAKEOVER_*` 를 당기고, 상한 시험은 api·worker 층에서 `capAt` 을 직접 넣어 본다.
 - `LIVE_PUBLIC_URL` 이 없으면 도구·화면이 꺼진 채 지금처럼 돈다. 이미지 교체는 그와 따로 되고 되돌릴 수 있다.
 - `compose.yaml`·`docker-compose.prod.yml`·`computer-smoke` 워크플로·`deploy.sh` 의 서비스 목록을 함께 고친다. `scripts/ci/compose_check.sh` 는 셋을 고친다: `chromium-headless@sha256` 확인, `ports` 는 api 하나라는 검사(live 를 더함), `.env.example` 키 목록에 이 절의 키. 호스트 네트워크의 coturn 은 `ports` 검사에 잡히지 않으므로 서비스 설정(명령줄의 피어 제한)을 따로 검사한다.
-- 운영 기계는 arm64 4코어에 동시 2대다. 영상 1대(CPU 2)와 일 1대(CPU 1)가 함께 돌 수 있다. 운영급 arm64 의 VP8 인코딩 속도는 재지 못했으므로(§3) 그 기계에서 다시 재고, 1280x720 이 12fps 에 못 미치면 1024x576 으로 낮춘다.
+- 운영 기계는 arm64 4코어에 동시 2대다. 영상 2대(CPU 2씩)까지 함께 돌 수 있고, 컨테이너 수와 메모리는 `COMPUTER_MAX_CONCURRENT` 안이다. 운영급 arm64 의 VP8 인코딩 속도는 재지 못했으므로(§3) 그 기계에서 다시 재고, 1280x720 이 12fps 에 못 미치면 1024x576 으로 낮춘다.
 
 ## 12. 시험
 
