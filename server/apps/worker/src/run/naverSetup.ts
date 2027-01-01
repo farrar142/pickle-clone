@@ -5,7 +5,8 @@ import type { NaverSetup, SetupStop } from '@pickle/computer';
 import { taskSteps } from '@pickle/db';
 import { isSuspended, postMessage, publishStatus } from '@pickle/events';
 import { emit } from '@pickle/core/connect/events.js';
-import { putSealedSetup } from '@pickle/core/connect/setupSealed.js';
+import { dropSealedSetup, markSetupPressed, putSealedSetup } from '@pickle/core/connect/setupSealed.js';
+import { SETUP_LEFTOVER_MAYBE_TEXT, SETUP_LEFTOVER_TEXT } from '@pickle/core/connect/setupTask.js';
 import { takeCancel } from '@pickle/core/task/interrupt.js';
 import { DEFAULT_PERMISSION_LIMITS } from '@pickle/core/task/permission.js';
 import { transitionTask } from '@pickle/core/task/taskState.js';
@@ -26,6 +27,7 @@ const TWO_FACTOR_ASK =
 const MANUAL = '연결 카드의 「앱 비밀번호 직접 입력하기」로 해 주세요.';
 const HALT_TEXT = {
   mismatch: `네이버 설정 화면이 예상과 달라 멈췄어요. ${MANUAL}`,
+  after_press: `「만들기」를 누른 뒤 설정 화면이 예상과 달라 멈췄어요. ${MANUAL}`,
   two_factor_off: `2단계 인증이 꺼져 있어 애플리케이션 비밀번호를 만들지 않았어요. ${MANUAL}`,
   timeout: '기다리는 동안 답이 없어 설정을 멈췄어요.',
   dismissed: '네이버 메일 설정을 그만뒀어요.',
@@ -33,7 +35,6 @@ const HALT_TEXT = {
 } as const;
 const DONE_TEXT = '애플리케이션 비밀번호를 만들어 휴대폰으로 보냈어요. 휴대폰이 저장한 뒤 메일함 접근을 확인하고, 시험 메일은 보내지 않아요. 2단계 인증을 끄면 애플리케이션 비밀번호가 지워져 연결이 끊겨요. 애플리케이션 비밀번호는 채팅으로 보내지 마세요.';
 const OPEN_TEXT = '앱을 열면 네이버 메일 연결을 마쳐요. 10분 안에 열어 주세요.';
-const LEFTOVER_TEXT = '네이버에 만들어진 「Pickle」 애플리케이션 비밀번호는 지워 주세요.';
 
 /** 끝내 하지 못했다. 까닭은 고정 문구다. */
 class Halt extends Error {
@@ -123,12 +124,21 @@ export async function runNaverSetup(d: Desk, s: State): Promise<void> {
 
     // 값이 보일 수 있는 단계: 화면 보기를 끄고, 값을 읽자마자 잠그고 화면을 닫는다.
     await viewOf(session)?.stop();
+    // 누른 뒤에는 다시 돌지 않는다(비밀번호가 하나 더 생긴다). `made` 는 값까지 읽었다.
+    let pressed = false;
     let made = false;
+    const pressing = async (): Promise<void> => {
+      await markSetupPressed(d.redis, d.userId, d.taskId);
+      pressed = true;
+    };
     try {
       const sealed = await step(async () => {
-        const out = await script.createAppPassword(APP_PASSWORD_NAME);
+        const out = await script.createAppPassword(APP_PASSWORD_NAME, pressing);
         await viewOf(session)?.stop();
-        if (typeof out === 'string') return out;
+        if (typeof out === 'string') {
+          if (pressed) throw new Halt(HALT_TEXT.after_press);
+          return out;
+        }
         made = true;
         const { enc, ct } = hpkeSeal(Buffer.from(publicKey, 'base64url'), NAVER_SETUP_SEAL_INFO, `${d.userId}\n${d.taskId}`, Buffer.from(out.password));
         return { enc: enc.toString('base64url'), ct: ct.toString('base64url') };
@@ -137,11 +147,17 @@ export async function runNaverSetup(d: Desk, s: State): Promise<void> {
       await note('애플리케이션 비밀번호를 만들었어요');
       // 만드는 사이에 온 취소: 넘기지 않는다.
       if (await takeCancel(d.db, d.taskId)) throw new StoppedError();
-      await putSealedSetup(d.redis, { userId: d.userId, taskId: d.taskId, cardId: d.card.id, sealed: { ...sealed, email, connectionId } });
+      // 만료를 알리는 일을 먼저 건다. 넣은 뒤 worker 가 죽어도 알린다.
       await feature.queues.connect.add('naver_setup_expire', { kind: 'naver_setup_expire', userId: d.userId, taskId: d.taskId }, { delay: NAVER_SETUP_TTL_SECONDS * 1000 });
+      await putSealedSetup(d.redis, { userId: d.userId, taskId: d.taskId, cardId: d.card.id, sealed: { ...sealed, email, connectionId } });
+      // 넣는 사이에 온 취소.
+      if (await takeCancel(d.db, d.taskId)) {
+        await dropSealedSetup(d.redis, d.userId, d.taskId);
+        throw new StoppedError();
+      }
     } catch (e) {
-      // 네이버에 만든 비밀번호가 남았다.
-      if (made) await tell(d, LEFTOVER_TEXT, 'leftover');
+      // 네이버에 만든 비밀번호가 남았거나 남았을 수 있다.
+      if (pressed) await tell(d, made ? SETUP_LEFTOVER_TEXT : SETUP_LEFTOVER_MAYBE_TEXT, 'leftover');
       throw e;
     } finally {
       await script.leave();

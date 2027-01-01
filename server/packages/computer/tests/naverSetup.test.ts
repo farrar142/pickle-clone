@@ -94,7 +94,10 @@ describe.skipIf(!exe)('네이버 메일 설정 스크립트 — 실제 Chromium 
     site.account = true;
     expect(site.saved).toBe('true');
     expect(await script.twoFactor()).toBe('on');
-    expect(await script.createAppPassword('Pickle')).toEqual({ password: APP_PASSWORD.replaceAll(' ', '') });
+    const named: string[] = [];
+    expect(await script.createAppPassword('Pickle', async () => void named.push(site.named))).toEqual({ password: APP_PASSWORD.replaceAll(' ', '') });
+    // 누르기 전에 알린다.
+    expect(named).toEqual(['']);
     expect(site.named).toBe('Pickle');
     await script.leave();
     expect((await session.info()).url).toBe('about:blank');
@@ -104,7 +107,7 @@ describe.skipIf(!exe)('네이버 메일 설정 스크립트 — 실제 Chromium 
     const script = session.setup(urls);
     site.loggedIn = false;
     expect(await script.enableMail()).toBe('needs_user');
-    expect(await script.createAppPassword('Pickle')).toBe('needs_user');
+    expect(await script.createAppPassword('Pickle', async () => {})).toBe('needs_user');
     site.loggedIn = true;
     site.twoFactor = false;
     expect(await script.twoFactor()).toBe('off');

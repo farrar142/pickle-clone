@@ -1,4 +1,5 @@
 // 연결 마무리(connect.complete)·끊기(connect.disconnect)·request_connection 도구·정리(명세 06 §4·§5).
+import { SETUP_LEFTOVER_TEXT } from '../connect/setupTask.js';
 import { and, eq, inArray, isNotNull, isNull, lt, ne, or, sql } from 'drizzle-orm';
 import { automations, connectFlows, connections, memories, memorySources, pendingActions, cards, schedules, syncJobs, vaultKeys, phonebookEntries, phonebookSyncs } from '@pickle/db';
 import { connectionToolSet, readerProviders, type AgentCall } from '@pickle/agent';
@@ -50,7 +51,6 @@ const FAILED_TEXT: Record<ConnectProvider, Partial<Record<ConnectionFailedReason
   },
 };
 const NAVER_GUIDE_TEXT = '연결은 끊었어요. 네이버에서 만든 애플리케이션 비밀번호도 지워 주세요.';
-const SETUP_LEFTOVER_TEXT = '네이버에 만들어진 「Pickle」 애플리케이션 비밀번호는 지워 주세요.';
 const SETUP_EXPIRED_TEXT = '시간이 지나 네이버 메일 설정을 마치지 못했어요. 「피클에게 설정 맡기기」로 다시 시작해 주세요. 네이버에 남은 「Pickle」 애플리케이션 비밀번호는 지워 주세요.';
 const SETUP_GUIDE = '네이버 애플리케이션 비밀번호 화면은 브라우저·PC 도구로 열지 않는다. 설정은 연결 화면이나 네이버 메일 연결 카드의 「피클에게 설정 맡기기」로 안내한다.';
 /** 비밀번호는 카드와 화면으로만 받는다(명세 06 §4). */

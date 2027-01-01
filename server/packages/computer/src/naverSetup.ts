@@ -17,7 +17,8 @@ export interface NaverSetup {
   /** IMAP/SMTP 를 켜고 로그인한 계정의 메일 주소를 읽는다. 못 읽으면 `email` 은 null. */
   enableMail(): Promise<{ email: string | null } | SetupStop>;
   twoFactor(): Promise<'on' | 'off' | SetupStop>;
-  createAppPassword(name: string): Promise<{ password: string } | SetupStop>;
+  /** `pressing` 은 「생성하기」를 누르기 바로 전에 부른다. 부른 뒤의 실패는 비밀번호가 만들어졌을 수 있다. */
+  createAppPassword(name: string, pressing: () => Promise<void>): Promise<{ password: string } | SetupStop>;
   /** 값이 보이는 화면을 닫는다. */
   leave(): Promise<void>;
 }
@@ -77,14 +78,17 @@ export function naverSetup(page: () => Page, urls: NaverSetupUrls, timeoutMs = 1
         if (/사용안함|설정안됨|미사용/.test(text)) return 'off';
         return /사용중|설정됨/.test(text) ? 'on' : 'mismatch';
       }),
-    createAppPassword: (name) =>
+    createAppPassword: (name, pressing) =>
       safely(async () => {
         await open(urls.securityUrl);
         const section = page().getByRole('group', { name: '애플리케이션 비밀번호' });
         const state = await reach(section);
         if (state !== 'ok') return state;
         await section.getByRole('textbox').first().fill(name, { timeout: timeoutMs });
-        await section.getByRole('button', { name: '생성하기', exact: true }).click({ timeout: timeoutMs });
+        const button = section.getByRole('button', { name: '생성하기', exact: true });
+        await button.waitFor({ state: 'visible', timeout: timeoutMs });
+        await pressing();
+        await button.click({ timeout: timeoutMs });
         const shown = page().getByLabel('생성된 비밀번호', { exact: true });
         const made = await reach(shown);
         if (made !== 'ok') return made;

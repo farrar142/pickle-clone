@@ -1590,6 +1590,8 @@ export const CATALOG: ReadonlyArray<readonly [ko: string, en: string, ja: string
   ['시간이 지나 네이버 메일 설정을 마치지 못했어요. 「피클에게 설정 맡기기」로 다시 시작해 주세요. 네이버에 남은 「Pickle」 애플리케이션 비밀번호는 지워 주세요.', 'Time ran out before the Naver Mail setup finished. Start again with “Let Pickle set it up”, and delete the “Pickle” app password left in Naver.', '時間切れでNaverメールの設定を完了できませんでした。「Pickleに設定を任せる」からやり直し、Naverに残った「Pickle」アプリパスワードは削除してください。'],
   ['네이버 메일 설정을 그만뒀어요. 네이버에 만들어진 「Pickle」 애플리케이션 비밀번호는 지워 주세요.', 'Stopped the Naver Mail setup. Please delete the “Pickle” app password that was created in Naver.', 'Naverメールの設定をやめました。Naverに作成された「Pickle」アプリパスワードは削除してください。'],
   ['네이버에 만들어진 「Pickle」 애플리케이션 비밀번호는 지워 주세요.', 'Please delete the “Pickle” app password that was created in Naver.', 'Naverに作成された「Pickle」アプリパスワードは削除してください。'],
+  ['「만들기」를 누른 뒤 설정 화면이 예상과 달라 멈췄어요. 연결 카드의 「앱 비밀번호 직접 입력하기」로 해 주세요.', 'I stopped because the settings screen wasn’t what I expected after pressing “Create”. Please use “Enter the app password myself” on the connection card.', '「作成」を押した後の設定画面が想定と違うため中断しました。連携カードの「アプリパスワードを自分で入力する」から行ってください。'],
+  ['네이버에 「Pickle」 애플리케이션 비밀번호가 만들어졌을 수 있어요. 네이버에서 확인하고 있으면 지워 주세요.', 'A “Pickle” app password may have been created in Naver. Please check in Naver and delete it if it’s there.', 'Naverに「Pickle」アプリパスワードが作成された可能性があります。Naverで確認し、あれば削除してください。'],
   ['예약하기', 'Schedule', '予約する'],
   ['실제로 전화가 가지 않아요. 정한 때마다 내 앱에서 내가 받아요', 'No real call is made. At each set time you answer it in your own app', '実際の電話はかかりません。決めた時刻ごとに自分のアプリで受けます'],
   ['정한 때마다 내 전화번호로 실제 전화를 걸어요. 밤 시각에도 걸어요', 'A real call to your phone number at each set time, including at night', '決めた時刻ごとにあなたの電話番号へ実際に電話します。夜の時刻でもかけます'],
