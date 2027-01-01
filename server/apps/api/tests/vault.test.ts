@@ -383,6 +383,16 @@ describe('카드·비밀 정보 항목', () => {
     expect((await call(owner.s, 'DELETE', `/v1/vault/items/${secretId}`)).statusCode).toBe(200);
   });
 
+  it('같은 기록이 한꺼번에 두 번 와도 한 항목이다', async () => {
+    const owner = await userWithKey();
+    const secret = secretBody(owner);
+    // 연결을 먼저 열어 두어야 저장이 겹친다.
+    await Promise.all([1, 2, 3, 4].map(() => call(owner.s, 'GET', '/v1/vault')));
+    const both = await Promise.all([1, 2, 3, 4].map(() => call(owner.s, 'POST', '/v1/vault/items', secret)));
+    expect(new Set(both.map((r) => r.json().id)).size).toBe(1);
+    expect((await call(owner.s, 'GET', '/v1/vault')).json().items).toHaveLength(1);
+  });
+
   it('카드 번호·CVC·값을 실을 자리가 없고, 서명 없는 비밀 정보는 거절한다', async () => {
     const owner = await userWithKey();
     const save = async (body: object) => (await call(owner.s, 'POST', '/v1/vault/items', body)).json().error?.code;
