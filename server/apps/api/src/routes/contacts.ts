@@ -25,7 +25,7 @@ import { DELETED_USER_NAME,
 import type { AppContext } from '../app.js';
 import { appHref, browserPlatform } from '../appLinks.js';
 import { requireAuth } from '../auth.js';
-import { ApiError, sendError } from '../http.js';
+import { ApiError, handled, sendError } from '../http.js';
 import { RateLimiter } from '../rateLimit.js';
 import { noAppLink, openAppPage } from './appTicket.js';
 import { forgetPerson } from './phonebook.js';
@@ -103,14 +103,7 @@ export function registerContactRoutes(app: FastifyInstance, ctx: AppContext): vo
       method,
       url,
       preHandler: auth,
-      handler: async (req, reply) => {
-        try {
-          return await handler(req, reply, req.auth!.userId);
-        } catch (e) {
-          if (e instanceof ApiError) return sendError(reply, e);
-          throw e;
-        }
-      },
+      handler: handled((req, reply) => handler(req, reply, req.auth!.userId)),
     });
 
   const changed = (userId: string) => publishEvent(db, redis, userId, 'contacts.changed', {});
