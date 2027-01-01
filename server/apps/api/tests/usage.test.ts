@@ -240,6 +240,15 @@ describe('티켓 구매(스텁 스토어)', () => {
     await h.close();
   });
 
+  it('같은 키의 구매 요청은 다시 보내도 한 번만 산다', async () => {
+    const s = await newSession(h);
+    const call = (method: 'GET' | 'POST', url: string, payload?: object) => h.app.inject({ method, url, headers: bearer(s), ...(payload ? { payload } : {}) });
+    const buy = async () => (await call('POST', '/v1/usage/purchases', { kind: 'full', key: 'again' })).json();
+    const first = await buy();
+    expect(await buy()).toMatchObject({ id: first.id, status: 'paid' });
+    expect((await call('GET', '/v1/usage')).json()).toMatchObject({ tickets: 1 });
+  });
+
   it('값을 보이고, 결제가 확인되면 한 장을 주고, 환불하면 안 쓴 티켓을 지운다', async () => {
     const s = await newSession(h);
     const call = (method: 'GET' | 'POST', url: string, payload?: object, headers = {}) => h.app.inject({ method, url, headers: { ...bearer(s), ...headers }, ...(payload ? { payload } : {}) });

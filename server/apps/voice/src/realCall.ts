@@ -102,7 +102,7 @@ import { callbackWords, asksForNumber, mentionsContact,
 } from '@pickle/core/phone/realRules.js';
 import type { PhoneSessionDeps } from './phoneSession.js';
 import { ttsIn } from './spokenLanguage.js';
-import { BLOCKED_TEXT, cleanQuestion, heardPart, SaySentences, SentenceBuffer, WAKE_BYE_TEXT, wakeText } from './text.js';
+import { BLOCKED_TEXT, cleanQuestion, heardPart, SaySentences, SentenceBuffer, WAKE_BYE_TEXT, WAKE_OFF_TEXT, wakeText } from './text.js';
 import { bufferedSound, hasSwitched } from './tts.js';
 import { END_SILENCE_MS } from './vad.js';
 import { answerHeard } from '@pickle/core/phone/realPhoneResult.js';
@@ -1643,6 +1643,12 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
     return finish({ outcome: confirmation.pending ? 'done' : 'not_done', agreed: 'unclear' }, false);
   }
 
+  /** 본인에게 거는 정해 둔 전화를 그만 걸라고 했다. 예약을 끌지 대화에서 묻는다. */
+  async function askWakeOff(): Promise<void> {
+    refusedLine = true;
+    await postMessage(db, redis, { userId, role: 'pickle', kind: 'text', body: { text: WAKE_OFF_TEXT }, clientId: `wake-off:${phoneCallId}` });
+  }
+
   /** 본인에게 거는 정해 둔 전화: 할 말을 하고, 대답이 없으면 한 번 더 말한 뒤 끊는다. */
   async function wake(first: Utterance | null): Promise<never> {
     const text = wakeText(phone!.purpose);
@@ -1650,7 +1656,11 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
     for (let said = 0; said < 2; said++) {
       // 음성 사서함이거나 그만 걸라고 하면 그대로 끝낸다. 거절한 번호에는 다시 걸지 않는다.
       if (heard && hasAnnounceMarker(heard.text)) return finish({ outcome: 'voicemail', agreed: 'unclear' }, false);
-      if (heard && (await classifyRefusal([heard.text]))) return finish({ outcome: 'refused', agreed: 'unclear' }, false);
+      // 본인의 말이다: 차단하지 않고 이 통화만 끝낸다.
+      if (heard && (await classifyRefusal([heard.text]))) {
+        await askWakeOff();
+        break;
+      }
       if (said === 1 && heard) break;
       ear.skip();
       await speak(text, 'solid');
@@ -1725,7 +1735,7 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
         const result: PhoneResult = how.kind === 'result' ? how.result : endedWith ? realResult(kind, endedWith, confirmation.confirmed, todayDate) : { outcome: 'cut', agreed: 'unclear' };
         if (phone!.leaveNumber || redirected) result.numberLeft = numberSaid();
         // 사람과 말한 통화에만 다시 연락해 달라는 말과 번호를 물은 것이 있다.
-        const talked = !['refused', 'wrong_number', 'voicemail', 'ars_failed', 'no_speech'].includes(result.outcome);
+        const talked = !terms.wake && !['refused', 'wrong_number', 'voicemail', 'ars_failed', 'no_speech'].includes(result.outcome);
         if (talked) {
           const contact = await classifyContact();
           const callback = callbackWords(transcript, contact?.callbackLines);
@@ -1799,6 +1809,10 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
     await ear.idle();
     const heard = transcript.filter((l) => l.speaker === 'other').map((l) => l.text).slice(-3);
     if (machine !== 'said' && !refusedLine && (await classifyRefusal(heard))) {
+      if (terms.wake) {
+        await askWakeOff();
+        return close({ kind: 'result', result: { outcome: 'done', agreed: 'unclear' } });
+      }
       await block(heard.at(-1)!);
       return close({ kind: 'result', result: { outcome: 'refused', agreed: 'unclear' } });
     }

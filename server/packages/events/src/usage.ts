@@ -45,6 +45,8 @@ export interface UsageNow {
   resetAt: Date;
   /** 주·월·년 한도에 닿았으면 그 기간. */
   period?: UsagePeriod;
+  /** 남은 양을 주·월·년 한도가 정한다. 티켓은 그 한도를 풀지 않는다. */
+  periodBound?: true;
   /** 하루 창의 셈. */
   used: number;
 }
@@ -59,14 +61,14 @@ export async function usageNow(db: Db, userId: string, now: Date = new Date(), s
   const limits = periodLimits(settings);
   if (limits.length === 0) return out;
   const rows = await db.select().from(usagePeriods).where(and(eq(usagePeriods.userId, userId), gt(usagePeriods.resetAt, now)));
+  const dailyLeft = out.remaining;
   let blockedUntil = out.standing === 'ok' ? 0 : daily.resetAt.getTime();
   for (const [period, limit] of limits) {
     const row = rows.find((r) => r.period === period);
-    if (!row) {
-      out.remaining = Math.min(out.remaining, limit);
-      continue;
-    }
-    out.remaining = Math.min(out.remaining, Math.max(0, limit - row.used));
+    const left = Math.max(0, limit - (row?.used ?? 0));
+    if (left <= dailyLeft) out.periodBound = true;
+    out.remaining = Math.min(out.remaining, left);
+    if (!row) continue;
     const standing = standingOf(row.used, { ...settings, dailyUnits: limit });
     if (standing === 'ok') continue;
     if (WORSE[standing] > WORSE[out.standing]) out.standing = standing;
@@ -95,6 +97,9 @@ export async function mutualFriendCount(db: DbExecutor, userId: string): Promise
     .where(and(eq(contacts.userId, userId), sql`EXISTS (SELECT 1 FROM ${contacts} AS back WHERE back.user_id = ${contacts.peerUserId} AND back.peer_user_id = ${contacts.userId})`));
   return row!.n;
 }
+
+/** 티켓이 자동으로 이어 줄 수 있다. 기간 한도는 티켓으로 풀리지 않는다. */
+export const resumesByTicket = (u: Pick<UsageResponse, 'period' | 'auto' | 'tickets' | 'halfTickets'>): boolean => !u.period && u.auto && (u.tickets > 0 || (u.halfTickets ?? 0) > 0);
 
 export async function readUsage(db: Db, userId: string, now: Date = new Date(), settings: UsageSettings = usageSettings()): Promise<UsageResponse> {
   const enabled = settings.dailyUnits > 0;

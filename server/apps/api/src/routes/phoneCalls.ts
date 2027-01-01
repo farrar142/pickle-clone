@@ -210,7 +210,7 @@ export function registerPhoneCallRoutes(app: FastifyInstance, ctx: AppContext): 
       await tx.delete(phoneQuestions).where(eq(phoneQuestions.phoneCallId, id));
       await tx
         .update(phoneCalls)
-        .set({ deletedAt: at, label: '', purpose: '', terms: {}, disclose: [], result: null, outcome: null, title: null,
+        .set({ deletedAt: at, label: '', purpose: '', terms: {}, disclose: [], secrets: [], result: null, outcome: null, title: null,
           // `number_hash`·`dialed_at` 은 남긴다: 하루·번호별 통수는 지워도 맞아야 한다.
           number: null, sourceUrl: null, sourceTitle: null, existing: null, ...(phone.status === 'queued' || phone.status === 'scheduled' || phone.status === 'awaiting_approval' ? { status: 'cancelled' as const, endedAt: at } : {}) })
         .where(eq(phoneCalls.id, id));

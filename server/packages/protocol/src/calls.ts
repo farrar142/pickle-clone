@@ -148,8 +148,6 @@ export type CallError = 'calls_busy' | 'voice_unavailable' | 'call_active' | 'ra
 /** `GET /v1/calls/availability`. */
 export interface CallAvailability {
   enabled: boolean;
-  /** 지금 걸 수 없는 까닭. 걸 수 있으면 null. */
-  blocked: CallError | null;
 }
 
 /** `POST /v1/calls`, `POST /v1/phone-calls/{id}/pick-up`. */

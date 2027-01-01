@@ -1,7 +1,7 @@
 // 앱 안 통화의 시간(명세 21 §3): 최대 길이는 남은 사용량이고, 1분마다 셈을 더한다.
 import { errorKind } from '@pickle/agent';
 import type { Db } from '@pickle/db';
-import { chargeUsage, ensureUsage, readUsage, usageNow } from '@pickle/events';
+import { chargeUsage, ensureUsage, readUsage, resumesByTicket, usageNow } from '@pickle/events';
 import type { UsageSettings } from '@pickle/protocol';
 import type { Redis } from 'ioredis';
 import type { Clock } from './conversation.js';
@@ -64,9 +64,8 @@ export function meterCall(o: CallMeter): () => Promise<void> {
   const warn = async (byUsage: boolean) => {
     if (warned) return;
     // 자동 사용이 켜진 티켓이 있으면 끊기지 않는다.
-    if (byUsage) {
-      const usage = await readUsage(db, userId, o.now(), settings);
-      if (usage.auto && usage.tickets > 0) return;
+    if (byUsage && !(await usageNow(db, userId, o.now(), settings)).periodBound) {
+      if (resumesByTicket(await readUsage(db, userId, o.now(), settings))) return;
     }
     warned = true;
     o.warn();

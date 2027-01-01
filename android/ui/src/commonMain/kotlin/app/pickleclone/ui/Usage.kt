@@ -74,6 +74,9 @@ import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 
+/** 답을 받지 못한 구매의 키. 화면을 다시 열어 눌러도 같은 주문이다. */
+private val orders = mutableMapOf<String, String>()
+
 /** 하루 사용량(명세 21 §3). 화면들이 같은 값을 본다. */
 @OptIn(ExperimentalUuidApi::class)
 class UsageUi(private val server: ProactiveServer, private val checkout: StoreCheckout? = null) {
@@ -91,8 +94,6 @@ class UsageUi(private val server: ProactiveServer, private val checkout: StoreCh
     /** 답을 못 받은 누름(티켓 종류마다). 다시 누르면 같은 값이라 한 장만 준다. */
     private val keys = mutableMapOf<String, String>()
 
-    /** 끝까지 못 간 구매(티켓 종류마다). 다시 누르면 같은 값이라 주문이 하나다. */
-    private val orders = mutableMapOf<String, String>()
 
     val blocked: Boolean get() = state?.blocked == true
 

@@ -404,6 +404,18 @@ describe('ARS·사서함·거절', () => {
     expect(await c.read()).toMatchObject({ outcome: 'refused' });
     expect(await e.t.db.select().from(phoneBlocks).where(eq(phoneBlocks.numberHash, 'refused-hash'))).toHaveLength(1);
   });
+
+  it('정해 둔 본인 전화에서 그만 걸라고 하면 번호를 차단하지 않고 예약을 끌지 대화에서 묻는다', async () => {
+    const c = await setup({ row: { numberHash: 'wake-hash', kind: 'tell', terms: { wake: true } }, terms: { wake: true } });
+    const { running } = await c.answer();
+    await c.say('이런 전화 다시는 하지 마세요');
+    await running;
+    expect(await c.said()).not.toContain(`pickle:${REFUSED_TEXT}`);
+    expect(await c.read()).toMatchObject({ status: 'completed', outcome: 'done' });
+    expect(await e.t.db.select().from(phoneBlocks).where(eq(phoneBlocks.numberHash, 'wake-hash'))).toHaveLength(0);
+    const chat = await e.t.db.select({ body: messages.body }).from(messages).where(eq(messages.userId, c.userId));
+    expect(chat.map((m) => (m.body as { text?: string }).text)).toContain('전화를 그만 걸라고 하셔서 끊었어요. 예약해 둔 전화를 끌까요?');
+  });
 });
 
 describe('가게가 흔히 묻는 것', () => {

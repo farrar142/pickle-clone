@@ -5,9 +5,9 @@ import kotlinx.serialization.encodeToString
 
 // 타입은 서버의 `packages/protocol/src/calls.ts` 를 따른다(명세 07 §13).
 
-/** `GET /v1/calls/availability`. [blocked] 는 지금 걸 수 없는 까닭(오류 코드). */
+/** `GET /v1/calls/availability`. */
 @Serializable
-data class CallAvailability(val enabled: Boolean = false, val blocked: String? = null)
+data class CallAvailability(val enabled: Boolean = false)
 
 /** `POST /v1/calls`. */
 @Serializable
