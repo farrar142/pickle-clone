@@ -87,6 +87,11 @@
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>audio</string>
+		<string>fetch</string>
+	</array>
+	<key>BGTaskSchedulerPermittedIdentifiers</key>
+	<array>
+		<string>app.pickleclone.keep-access</string>
 	</array>
 	<key>UILaunchScreen</key>
 	<dict/>

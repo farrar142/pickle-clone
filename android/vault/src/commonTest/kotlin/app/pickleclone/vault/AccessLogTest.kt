@@ -148,23 +148,26 @@ class AccessLogTest {
             listOf("LOGIN", "CODE", "CARD", "SECRET", "SECRET", "STATE", "OTHER", "LOGIN"),
             read.entries.map { it.category.name },
         )
-        assertEquals(false, read.unverified)
+        assertEquals(0 to 0, read.missing to read.unverified)
         val first = read.entries.first()
         assertEquals(listOf("fake-record", "https://shop.example", "fake-context", "value"), listOf(first.recordId, first.origin, first.context, first.field))
     }
 
     @Test
     fun `최근 7일을 센다`() {
-        assertEquals(AccessUsage(2, 1, 2, false), access.usage(names(all), bodies(all), NOW, true))
-        assertEquals(AccessUsage(2, 1, 2, true), access.usage(names(all), bodies(all), NOW, false))
-        // 내용이 없으면 인증번호만 이름으로 센다.
-        assertEquals(AccessUsage(1, 0, 0, true), access.usage(names(all), emptyMap(), NOW, true))
+        assertEquals(AccessUsage(5, 0, 0, 0, false), access.usage(names(all), bodies(all), NOW, true))
+        assertEquals(AccessUsage(5, 0, 0, 0, true), access.usage(names(all), bodies(all), NOW, false))
+        // 내용이 없어도 값을 꺼낸 일은 이름으로 읽기다.
+        assertEquals(AccessUsage(5, 0, 0, 0, false), access.usage(names(all), emptyMap(), NOW, true))
     }
 
     @Test
     fun `내용이 없는 기록은 종류와 시각만 보이고 확인하지 못한 기록이다`() {
         val read = access.entries(names(listOf(code, login)), emptyMap())
-        assertTrue(read.unverified)
+        assertEquals(2 to 0, read.missing to read.unverified)
+        // 받은 내용이 이름의 지문과 다르면 빠진 것이 아니라 확인하지 못한 것이다.
+        val swapped = access.entries(names(listOf(code)), mapOf(code.name to login.body))
+        assertEquals(0 to 1, swapped.missing to swapped.unverified)
         assertEquals(listOf("secret_release", "totp_code"), read.entries.map { it.type })
         assertTrue(read.entries.none { it.verified || it.origin.isNotEmpty() || it.context.isNotEmpty() })
     }
@@ -173,8 +176,8 @@ class AccessLogTest {
     fun `tag 가 바뀐 이름은 세지도 보이지도 않는다`() {
         val changed = login.name.dropLast(2) + if (login.name.endsWith("AA")) "BB" else "AA"
         assertNotNull(access.readEvent(login.name))
-        assertEquals(AccessEntries(emptyList(), false), access.entries(listOf(changed), mapOf(changed to login.body)))
-        assertEquals(AccessUsage(0, 0, 0, false), access.usage(listOf(changed), mapOf(changed to login.body), NOW, true))
+        assertEquals(AccessEntries(emptyList(), 0, 0), access.entries(listOf(changed), mapOf(changed to login.body)))
+        assertEquals(AccessUsage(0, 0, 0, 0, false), access.usage(listOf(changed), mapOf(changed to login.body), NOW, true))
     }
 
     @Test
@@ -182,7 +185,7 @@ class AccessLogTest {
         val undone = record(NOW - 500, "no_secret_release-1", """{"t":"no_secret_release","of":"${login.name}"}""")
         val records = listOf(undone, login, code)
         assertEquals(listOf("totp_code"), access.entries(names(records), bodies(records)).entries.map { it.type })
-        assertEquals(AccessUsage(1, 0, 0, false), access.usage(names(records), bodies(records), NOW, true))
+        assertEquals(AccessUsage(1, 0, 0, 0, false), access.usage(names(records), bodies(records), NOW, true))
         // 앞 쪽에서 본 짝은 다음 쪽에도 남는다.
         val unused = mutableSetOf<String>()
         access.entries(listOf(undone.name), bodies(listOf(undone)), unused)
@@ -196,7 +199,7 @@ class AccessLogTest {
         val records = listOf(deposit, discard)
         assertTrue(access.entries(names(records), bodies(records)).entries.isEmpty())
         assertTrue(access.entries(names(records), emptyMap()).entries.isEmpty())
-        assertEquals(AccessUsage(0, 0, 0, false), access.usage(names(records), bodies(records), NOW, true))
+        assertEquals(AccessUsage(0, 0, 0, 0, false), access.usage(names(records), bodies(records), NOW, true))
     }
 
     @Test
@@ -204,7 +207,41 @@ class AccessLogTest {
         val used = record(NOW - 500, "use-1", """{"t":"use","name":"CONN_FAKE"}""")
         val lines = access.entries(names(listOf(used)), bodies(listOf(used))).entries
         assertEquals(listOf(AccessCategory.CONNECTION), lines.map { it.category })
-        assertEquals(AccessUsage(0, 0, 0, false), access.usage(names(listOf(used)), bodies(listOf(used)), NOW, true))
+        assertEquals(AccessUsage(0, 0, 0, 0, false), access.usage(names(listOf(used)), bodies(listOf(used)), NOW, true))
+    }
+
+    private fun sent(at: Long, method: String, host: String, path: String, context: String = "가짜 앱", provider: String = "google_workspace") = record(
+        at, "provider_request-1",
+        """{"t":"provider_request","provider":"$provider","method":"$method","host":"$host","path":"$path","context":"$context","time_ms":$at}""",
+    )
+
+    @Test
+    fun `앱에 보낸 요청은 읽기·보내기·지우기·바꾸기로 센다`() {
+        val records = listOf(
+            sent(NOW - 1, "GET", "gmail.googleapis.com", "/gmail/v1/users/me/messages"),
+            sent(NOW - 2, "POST", "gmail.googleapis.com", "/gmail/v1/users/me/messages/send"),
+            sent(NOW - 3, "DELETE", "www.googleapis.com", "/calendar/v3/events/1"),
+            sent(NOW - 4, "PATCH", "www.googleapis.com", "/drive/v3/files/1"),
+            record(NOW - 5, "mail_request-1", """{"t":"mail_request","provider":"naver_mail","action":"submit","host":"smtp.example"}"""),
+        )
+        assertEquals(AccessUsage(1, 2, 1, 1, false), access.usage(names(records), bodies(records), NOW, true))
+        val lines = access.entries(names(records), bodies(records)).entries
+        assertEquals(listOf("gmail", "gmail", "google_calendar", "google_drive", "naver_mail"), lines.map { it.service })
+        assertEquals("GET" to "gmail.googleapis.com/gmail/v1/users/me/messages", lines.first().method to lines.first().target)
+        // 내용이 없으면 무엇을 했는지 알 수 없어 「이상」이다.
+        assertEquals(AccessUsage(0, 0, 0, 0, true), access.usage(names(records), emptyMap(), NOW, true))
+    }
+
+    @Test
+    fun `앱·날짜·한 일·메모가 같은 이어진 요청은 한 줄이다`() {
+        val records = listOf(
+            sent(NOW - 1, "GET", "gmail.googleapis.com", "/a"),
+            sent(NOW - 2, "GET", "gmail.googleapis.com", "/b"),
+            sent(NOW - 3, "GET", "gmail.googleapis.com", "/c", context = "다른 일"),
+            sent(NOW - 86_400_001, "GET", "gmail.googleapis.com", "/d", context = "다른 일"),
+        )
+        val rows = foldRows(access.entries(names(records), bodies(records)).entries)
+        assertEquals(listOf(2, 1, 1), rows.map { it.size })
     }
 
     private fun settingName(timeMs: Long, gen: Long, state: String, days: Int): String {

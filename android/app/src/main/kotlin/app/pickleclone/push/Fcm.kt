@@ -30,6 +30,8 @@ class PickleMessagingService : FirebaseMessagingService() {
         // 로그인하지 않은 기기에 온 푸시는 버린다.
         if ((application as PickleApp).sessions.current() == null) return
         PushNotifier(this).handle(message.data)
+        // 푸시로 깨어난 것이 이 앱의 백그라운드 동기화다.
+        (application as PickleApp).let { app -> app.controller.launch { app.vault.onBackground() } }
     }
 
     override fun onNewToken(token: String) {
