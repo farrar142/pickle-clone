@@ -42,4 +42,13 @@
     <string name="draft_insert">본문에 넣기</string>
     <string name="ask_about">이 항목에 대해 묻기</string>
     <string name="ask_about_message">「%1$s」에 대해 알려 줘</string>
+    <string name="link_open_title">링크를 열까요?</string>
+    <string name="link_open">열기</string>
+    <string name="link_warning">보이는 것과 다른 곳으로 갈 수 있는 주소예요. 실제 주소를 확인하세요.</string>
+    <string name="link_blocked_title">열 수 없는 링크</string>
+    <string name="link_blocked_body">이 형식의 링크는 열 수 없어요. 출처를 믿을 때만 열어 주세요.</string>
+    <string name="link_sms_title">문자를 보낼까요?</string>
+    <string name="link_sms">문자 보내기</string>
+    <string name="link_mail_title">메일을 쓸까요?</string>
+    <string name="link_mail">메일 쓰기</string>
 </resources>

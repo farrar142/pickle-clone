@@ -93,9 +93,9 @@ internal fun LoadingOrFailed(failure: StringResource?, onRetry: () -> Unit) {
 
 /** 뒤로+제목 머리와 본문. */
 @Composable
-internal fun PeerPage(title: String, onBack: () -> Unit, actions: @Composable RowScope.() -> Unit = {}, content: @Composable () -> Unit) {
+internal fun PeerPage(title: String, onBack: () -> Unit, actions: @Composable RowScope.() -> Unit = {}, onTitle: (() -> Unit)? = null, content: @Composable () -> Unit) {
     Column(Modifier.fillMaxSize()) {
-        ScreenHeader(title, onBack = onBack, line = true, actions = actions)
+        ScreenHeader(title, onBack = onBack, line = true, actions = actions, onTitle = onTitle)
         content()
     }
 }

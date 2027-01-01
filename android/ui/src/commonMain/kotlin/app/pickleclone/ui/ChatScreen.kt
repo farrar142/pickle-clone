@@ -63,6 +63,7 @@ import app.pickleclone.designsystem.PickleIcons
 import app.pickleclone.designsystem.PickleTheme
 import app.pickleclone.designsystem.StatusCard
 import app.pickleclone.designsystem.Text
+import app.pickleclone.designsystem.LinkText
 import app.pickleclone.designsystem.isLargeText
 import app.pickleclone.protocol.ChatItem
 import app.pickleclone.protocol.ChatMemory
@@ -336,13 +337,15 @@ internal fun MessageRow(item: ChatItem, state: ChatState, cards: CardsUi, onChoo
                 .background(bg, if (mine) PickleTheme.shapes.bubbleMine else PickleTheme.shapes.bubbleAgent)
                 .padding(horizontal = PickleTheme.spacing.lg, vertical = PickleTheme.spacing.md)
                 .bubbleHold(item)
+            val pressLink = rememberLinkPress()
             if (files.isNotEmpty()) AttachmentBubble(files)
             if (!item.text.isNullOrBlank()) {
-                if (mine || item.external) Text(item.text.orEmpty(), modifier = bubble, style = MaterialTheme.typography.bodyMedium, color = fg)
+                if (mine || item.external) LinkText(item.text.orEmpty(), color = fg, modifier = bubble, onLink = pressLink)
                 else {
                     val connections = LocalOpenConnections.current
-                    MarkdownText(item.text.orEmpty(), color = fg, modifier = bubble, names = if (connections == null) emptyList() else APP_NAMES, onName = { connections?.invoke() })
+                    MarkdownText(item.text.orEmpty(), color = fg, modifier = bubble, names = if (connections == null) emptyList() else APP_NAMES, onName = { connections?.invoke() }, onLink = pressLink)
                 }
+                LinkPreviewCard(item.text.orEmpty(), Modifier.widthIn(max = bubbleWidth()), pressLink)
             }
             ReactionChips(item.reactions, rememberReact(item))
             extras(item)
@@ -460,7 +463,7 @@ private fun ChoiceCardView(choice: app.pickleclone.protocol.ChoiceCard, onPick: 
 private const val CHOICES_SHOWN = 4
 
 /** 답에 나오면 누를 수 있는 연결 앱 이름. */
-private val APP_NAMES = listOf("Gmail", "지메일", "Google 캘린더", "구글 캘린더", "Google Calendar", "Google カレンダー", "Googleカレンダー")
+private val APP_NAMES = listOf("Gmail", "지메일", "Google 캘린더", "구글 캘린더", "Google Calendar", "Google カレンダー", "Googleカレンダー", "네이버 메일", "Naver Mail", "Naverメール")
 
 private const val COMPOSER_MAX_LINES = 6
 

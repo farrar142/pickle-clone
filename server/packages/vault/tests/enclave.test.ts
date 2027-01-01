@@ -132,6 +132,28 @@ describe('연결한 앱의 정의', () => {
   });
 });
 
+describe('노드 확인 자료', () => {
+  const approval = { proof: { fake: 'proof' }, operator_signature: { v: 4, env: 'prod', key: 'fake', sig: 'fake' } };
+  const node = (platform: string) => ({ v: 4, platform, node: 'fake-node', release: 'v0.0.0', document: 'ZmFrZQ' });
+  const nodes = (platform: string, env: NodeJS.ProcessEnv = {}) => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify(node(platform))));
+    return secretVaultFromEnv('api', { VAULT_GATE_URL: 'http://vault-gate:8090', VAULT_GATE_API_TOKEN: 'fake', ...env })!.nodes();
+  };
+
+  it('봉인 실행 환경 노드에만 붙이고, 넣지 않았으면 지금 그대로다', async () => {
+    const env = { VAULT_NODE_APPROVAL: JSON.stringify(approval) };
+    expect(await nodes('nitro', env)).toEqual([{ ...node('nitro'), ...approval }]);
+    expect(await nodes('local', env)).toEqual([node('local')]);
+    expect(await nodes('nitro')).toEqual([node('nitro')]);
+  });
+
+  it('꼴이 다르면 뜰 때 던진다', () => {
+    for (const value of ['{', '{}', '{"proof":{}}']) {
+      expect(() => secretVaultFromEnv('api', { VAULT_GATE_URL: 'http://vault-gate:8090', VAULT_GATE_API_TOKEN: 'fake', VAULT_NODE_APPROVAL: value })).toThrow('VAULT_NODE_APPROVAL');
+    }
+  });
+});
+
 describe('env 로 만들기', () => {
   it('VAULT_GATE_URL 이 없으면 꺼짐, 있는데 토큰이 없으면 던진다', () => {
     expect(secretVaultFromEnv('api', {})).toBeNull();

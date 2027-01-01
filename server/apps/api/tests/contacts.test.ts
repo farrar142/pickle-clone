@@ -89,7 +89,7 @@ describe('연락처', () => {
     expect((await a.call('PATCH', `/v1/contacts/${added.id}`, patch)).json()).toEqual({ id: added.id, ...patch });
     expect((await a.call('PATCH', `/v1/contacts/${added.id}`, { level: 'friend' })).statusCode).toBe(400);
     expect((await a.call('PATCH', `/v1/contacts/${added.id}`, { alias: '「x」' })).statusCode).toBe(400);
-    expect((await a.call('GET', '/v1/contacts')).json()).toEqual({ contacts: [{ id: added.id, ...patch }], inboxCount: 0 });
+    expect((await a.call('GET', '/v1/contacts')).json()).toEqual({ contacts: [{ id: added.id, ...patch, friend: 'pending' }], inboxCount: 0 });
     expect((await b.call('PATCH', `/v1/contacts/${added.id}`, { muted: false })).statusCode).toBe(404);
     expect((await b.call('DELETE', `/v1/contacts/${added.id}`)).statusCode).toBe(404);
     expect((await b.call('POST', '/v1/blocks', { contact: added.id })).statusCode).toBe(404);

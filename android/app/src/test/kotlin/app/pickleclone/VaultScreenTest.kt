@@ -1,5 +1,8 @@
 package app.pickleclone
 
+import app.pickleclone.vault.VaultResult
+import app.pickleclone.vault.KeyState
+import app.pickleclone.ui.LocalDeviceName
 import android.view.ViewGroup
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityNodeInfo
@@ -276,6 +279,27 @@ class VaultScreenTest {
         gate.countDown()
         rule.waitUntil(5_000) { !vault.setupOpen.value }
         assertArrayEquals(node.keyStore.keys.getValue(FakeVault.USER), phone.keys.getValue(FakeVault.USER))
+    }
+
+    @Test
+    fun 동기화를_켠_iPhone_은_이름을_넣어_알리고_늦게_온_키를_다시_찾아_쓴다() {
+        val blocks = FakeBlockStore()
+        oldPhoneMakesKey(blocks)
+        val made = blocks.entries.values.single().copyOf()
+        // 다른 기기의 새 키가 아직 오지 않았다. 이 기기에는 옛 키가 있다.
+        val phone = FakeKeyStore().apply { save(FakeVault.USER, AccountKeys.newMasterKey()) }
+        blocks.entries.replaceAll { _, _ -> phone.keys.getValue(FakeVault.USER).copyOf() }
+        val vault = node.vault(Harness(server), keys = BackedUpMasterKeyStore(phone, blocks, shared = true))
+        vault.openSetup()
+        rule.setContent {
+            PickleTheme { CompositionLocalProvider(LocalDeviceName provides "iPhone") { KeySetupScreen(vault) {} } }
+        }
+        awaitText("이 iPhone의 암호화 키가\n달라요")
+        rule.onNodeWithText("같은 Apple 계정의 기기에서 키를 가져오는 데 몇 분 걸릴 수 있어요.").assertExists()
+
+        blocks.entries.replaceAll { _, _ -> made }
+        assertEquals(KeyState.Ready, runBlocking { (vault.status() as VaultResult.Ok).value.key })
+        assertArrayEquals(made, phone.keys.getValue(FakeVault.USER))
     }
 
     @Test

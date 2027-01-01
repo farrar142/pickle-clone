@@ -126,6 +126,9 @@ class PickleApi(
     }
 
     /** 보관함 목록(최신 순). `cursor` 는 이전 쪽의 `next`. */
+    suspend fun linkPreview(accessToken: String, url: String): ApiResult<LinkPreviewResponse> =
+        post("v1/link-preview", WireJson.encodeToString(LinkPreviewRequest(url)), accessToken) { WireJson.decodeFromString<LinkPreviewResponse>(it) }
+
     suspend fun react(accessToken: String, messageId: String, emoji: String, on: Boolean): ApiResult<WireMessage> =
         put("v1/messages/$messageId/reactions", WireJson.encodeToString(ReactionRequest(emoji, on)), accessToken) { WireJson.decodeFromString<WireMessage>(it) }
 

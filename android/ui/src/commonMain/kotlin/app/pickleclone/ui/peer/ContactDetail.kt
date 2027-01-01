@@ -1,5 +1,9 @@
 package app.pickleclone.ui.peer
 
+import androidx.compose.ui.text.style.TextAlign
+import app.pickleclone.ui.resources.friend_waiting
+import app.pickleclone.ui.resources.friend_not
+import app.pickleclone.ui.resources.friend_add
 import app.pickleclone.ui.saveFailure
 import androidx.compose.ui.Alignment
 import app.pickleclone.designsystem.InitialAvatar
@@ -231,6 +235,28 @@ private fun Detail(ui: ContactsUi, contact: Contact, others: List<String>, reloa
     Column(Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(vertical = PickleTheme.spacing.md)) {
         if (failed) ErrorBox(stringResource(Res.string.error_save_failed), side)
         InitialAvatar(contact.shownName, Modifier.align(Alignment.CenterHorizontally), look = contact.look)
+        contact.friend?.let { state ->
+            Text(
+                stringResource(if (state == "pending") Res.string.friend_waiting else Res.string.friend_not),
+                side.fillMaxWidth().padding(vertical = PickleTheme.spacing.sm),
+                textAlign = TextAlign.Center,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            if (state == "none") {
+                PickleButton(
+                    stringResource(Res.string.friend_add),
+                    {
+                        scope.launch {
+                            failed = ui.service.requestFriend(contact.id) !is ApiResult.Ok
+                            reload()
+                        }
+                    },
+                    side.fillMaxWidth(),
+                    ButtonKind.Outline,
+                )
+            }
+        }
         LocalAskPickle.current?.let { ask ->
             val message = stringResource(Res.string.ask_contact_message, contact.shownName)
             PickleButton(stringResource(Res.string.ask_contact, ask.pickleName), { guard.tryLeave { ask.send(message) } }, side.fillMaxWidth(), ButtonKind.Outline)

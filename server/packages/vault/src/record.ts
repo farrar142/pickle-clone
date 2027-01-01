@@ -39,4 +39,10 @@ export interface VaultNodeInfo {
   node: string;
   release: string;
   document: string;
+  /** 봉인 실행 환경 노드의 확인 자료: 공개 장부의 릴리스 기록과 운영자 승인. 휴대폰이 확인한다. */
+  proof?: Record<string, unknown>;
+  operator_signature?: Record<string, unknown>;
 }
+
+/** 노드 릴리스와 함께 나눠 주는 확인 자료. 서버는 나르기만 한다. */
+export type VaultNodeApproval = Required<Pick<VaultNodeInfo, 'proof' | 'operator_signature'>>;

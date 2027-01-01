@@ -57,7 +57,7 @@ import app.pickleclone.protocol.DictationState
 import app.pickleclone.protocol.DraftMarks
 import app.pickleclone.protocol.PcmRecorder
 import app.pickleclone.ui.call.LocalCall
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.Dp
 import app.pickleclone.ui.call.rememberMicAccess
 import app.pickleclone.ui.peer.rememberSeenStore
 import app.pickleclone.ui.resources.Res
@@ -265,11 +265,8 @@ internal fun rememberDictationInput(
 
 private class HoldGesture(val onStart: () -> Unit, val onCancelling: (Boolean) -> Unit, val onRelease: (cancel: Boolean) -> Unit)
 
-/** 위로 이만큼 밀면 취소다. */
-private val CANCEL_SLIDE = 64.dp
-
 /** 길게 누르면 시작하고 놓으면 끝난다. 짧게 누른 것은 건드리지 않아 버튼의 누름이 받는다. */
-private fun Modifier.holdToTalk(gesture: () -> HoldGesture): Modifier = pointerInput(Unit) {
+private fun Modifier.holdToTalk(cancelSlide: Dp, gesture: () -> HoldGesture): Modifier = pointerInput(Unit) {
     awaitEachGesture {
         val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
         val released = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
@@ -284,7 +281,7 @@ private fun Modifier.holdToTalk(gesture: () -> HoldGesture): Modifier = pointerI
                 val change = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == down.id } ?: break
                 // 버튼이 누름으로 받지 않게 먼저 쓴다.
                 change.consume()
-                val up = down.position.y - change.position.y > CANCEL_SLIDE.toPx()
+                val up = down.position.y - change.position.y > cancelSlide.toPx()
                 if (up != cancel) {
                     cancel = up
                     gesture().onCancelling(up)
@@ -301,10 +298,11 @@ private fun Modifier.holdToTalk(gesture: () -> HoldGesture): Modifier = pointerI
 private fun MicButton(enabled: Boolean, hold: HoldGesture, onClick: () -> Unit) {
     val current by rememberUpdatedState(hold)
     val label = stringResource(Res.string.dictation_start)
+    val slide = PickleTheme.sizes.cancelSlide
     Box(
         Modifier
             .size(PickleTheme.sizes.touchTarget)
-            .then(if (enabled) Modifier.holdToTalk { current } else Modifier)
+            .then(if (enabled) Modifier.holdToTalk(slide) { current } else Modifier)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .semantics { contentDescription = label },
         contentAlignment = Alignment.Center,

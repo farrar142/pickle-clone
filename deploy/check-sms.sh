@@ -34,7 +34,6 @@ fi
 
 # 1. 환경값(이름만)
 [ "$provider" = stub ] || bad "SMS_PROVIDER 를 알 수 없다(번호 인증이 꺼진다)"
-[ -n "$(val PHONEBOOK_KEY)" ] || bad "PHONEBOOK_KEY 가 없다(번호 인증이 꺼진다)"
 sender="$(val SMS_SENDER)"
 [ -z "$sender" ] || [[ "$sender" =~ ^[0-9]{8,11}$ ]] || bad "SMS_SENDER 는 숫자 8~11자리다"
 expires="$(val SMS_SENDER_EXPIRES)"

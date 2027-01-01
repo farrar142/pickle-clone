@@ -50,6 +50,8 @@ data class PeerErrand(
     /** `ok`·`no`·`answered`·`waiting`·`fail`. */
     val outcomeKind: String? = null,
     val contactName: String,
+    /** 상대가 내 연락처에 있으면 그 연락처. */
+    val contactId: String? = null,
     val messages: List<PeerMessage> = emptyList(),
     val question: PeerQuestion? = null,
     val proposals: List<PeerProposal> = emptyList(),

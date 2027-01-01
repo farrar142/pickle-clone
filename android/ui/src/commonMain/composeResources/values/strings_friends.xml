@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="friend_not">친구가 아니에요</string>
+    <string name="friend_waiting">친구 요청을 보내고 기다리는 중이에요</string>
+    <string name="friend_waiting_short">기다리는 중</string>
+    <string name="friend_add">친구 추가</string>
+    <string name="friend_now">%1$s 님과 친구가 됐어요</string>
+    <string name="friend_open_talk">대화 보기</string>
+    <string name="friend_birthdays">친구 생일</string>
+    <string name="friend_birthday_today">오늘</string>
+    <string name="friend_suggestions">추천 친구</string>
+    <string name="friend_mutual">함께 아는 친구 %1$d명</string>
+    <string name="friend_skip">넘기기</string>
+    <string name="benefit_title">친구가 되면</string>
+    <string name="benefit_ask">피클끼리 부탁과 답을 주고받아요</string>
+    <string name="benefit_schedule">약속 시간을 피클이 함께 맞춰요</string>
+    <string name="benefit_birthday">친구 생일을 챙길 수 있어요</string>
+    <string name="invite_card_title">피클에서 친구해요</string>
+    <string name="invite_message">피클에서 친구해요 %1$s</string>
+    <string name="invite_messenger">메신저</string>
+    <string name="invite_sms">문자</string>
+    <string name="invite_copy_link">링크 복사</string>
+</resources>

@@ -121,6 +121,8 @@ export interface ContactDto {
   muted: boolean;
   /** 주소록의 번호로 자동 추가했다(명세 17). */
   fromPhonebook?: boolean;
+  /** 아직 친구가 아니다: `pending` 은 보낸 요청을 기다리는 중, `none` 은 상대의 연락처에 내가 없다. 친구면 없다. */
+  friend?: 'pending' | 'none';
   /** 이어진 주소록 항목. 있으면 화면의 이름은 `phonebook.name` 이다. */
   phonebook?: LinkedPhonebookDto | null;
 }
@@ -129,6 +131,22 @@ export interface ContactDto {
 export interface SharingDefaults {
   invite: ContactLevel;
   phonebook: ContactLevel;
+}
+
+/** 친구의 생일(명세 21 §16.16). 해는 없다. */
+export interface FriendBirthdayDto {
+  contactId: string;
+  name: string;
+  month: number;
+  day: number;
+}
+
+/** 추천 친구. `mutual` 은 함께 아는 친구의 수다. */
+export interface FriendSuggestionDto {
+  id: string;
+  name: string;
+  mutual: number;
+  look?: PickleLook;
 }
 
 export interface ContactsResponse {
@@ -184,6 +202,8 @@ export interface QuestionDto {
 
 export interface ErrandDetailDto extends ErrandSummaryDto {
   contactName: string;
+  /** 상대가 내 연락처에 있으면 그 연락처. */
+  contactId?: string;
   messages: Array<{ n: number; mine: boolean; text: string; at: string }>;
   question: QuestionDto | null;
   proposals: ProposalDto[];

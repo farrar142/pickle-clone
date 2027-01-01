@@ -39,8 +39,8 @@
     <string name="vault_access_done">アクセスをオンにしました</string>
     <string name="vault_update_app">アプリを更新してください</string>
     <string name="vault_create_key">暗号鍵を作成</string>
-    <string name="vault_key_mismatch">この端末の暗号鍵が一致しません</string>
-    <string name="vault_key_mismatch_title">この端末の暗号鍵が\n一致しません</string>
+    <string name="vault_key_mismatch">この%1$sの暗号鍵が一致しません</string>
+    <string name="vault_key_mismatch_title">この%1$sの暗号鍵が\n一致しません</string>
     <string name="vault_key_mismatch_detail">新しい鍵を作ると、保存したログイン・カード・秘密情報は消え、GoogleとNaverは再連携が必要です。</string>
     <string name="vault_protect">ログイン情報は\n暗号化して保存します</string>
     <string name="vault_protect_card">ここに入力したカード番号とCVCは暗号化して保存し、AIモデルには送りません</string>
@@ -216,9 +216,7 @@
     <string name="invite_link_remaining">残りの招待 %1$d</string>
     <string name="invite_link_until">%1$sまで</string>
     <string name="invite_link_revoke">取り消し</string>
-    <string name="invite_link_too_new">招待リンクで登録した場合、30日後から作成できます</string>
     <string name="invite_link_limit">招待リンクはこれ以上作れません</string>
-    <string name="invite_link_share_again">もう一度共有</string>
     <string name="invite_link_failed">招待リンクを作れませんでした</string>
     <string name="contact_scan">QRを読み取る</string>
     <string name="contact_scan_unavailable">%1$s。相手のIDを入力してください</string>
@@ -1137,7 +1135,7 @@
     <string name="transfer_unlock">鍵を送る</string>
     <string name="transfer_sent">鍵を送りました</string>
     <string name="transfer_stale">QRが変わりました。読み直してください</string>
-    <string name="transfer_other_account">別のアカウントのQRです。鍵は送りませんでした。</string>
+    <string name="transfer_other_account">別のアカウントのQRコードです。鍵は送っていません。ログアウトしてから、新しい端末と同じアカウントでログインし直してください。</string>
     <string name="transfer_key_differs">この端末の鍵が現在の鍵と違うため送れません</string>
     <string name="transfer_not_found">近くに別の端末が見つかりませんでした。2台を近づけてやり直してください。</string>
     <string name="transfer_network_failed">接続できませんでした</string>
@@ -1300,4 +1298,9 @@
     <string name="vault_log_account_connected">%1$sを連携</string>
     <string name="vault_log_account_disconnected">%1$sの連携を解除</string>
     <string name="vault_log_account_signed_in">%1$sのログインを更新</string>
+    <string name="device_phone">端末</string>
+    <string name="vault_key_sync_wait">同じApple Accountの端末から鍵を取得するまで数分かかることがあります。</string>
+    <string name="vault_proof_title">セキュアサーバーの確認方法</string>
+    <string name="vault_proof_body">セキュアサーバーが封印された実行環境で動く場合、アプリは鍵を預ける前に次を確認し、一つでも合わなければ何も送りません。誰でも同じ手順で確認できます。\n\n1. セキュアサーバーから証明文書を取得します(ログインした状態の GET /v1/vault/nodes)。\n2. 文書の署名が実行環境の提供元のルート証明書につながることを確認します。\n3. 文書にある実行イメージの測定値(PCR0・1・2)が、公開の透明性ログにあるリリースの値と同じことを確認します。\n4. そのリリースが公開コードのリポジトリからビルドされ、運営者が承認したことを確認します。\n\nセキュアサーバーのコードは公開されているので、自分でビルドして測定値を比べられます。</string>
+    <string name="vault_proof_sources">公開コードのリポジトリ: %1$s\n透明性ログ: %2$s</string>
 </resources>
