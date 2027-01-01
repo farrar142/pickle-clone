@@ -7,7 +7,7 @@ import type { FeatureDeps } from '@pickle/core/base/feature.js';
 import { ConnectionClosed } from '@pickle/core/connect/google.js';
 import type { CalendarEvent, CheckableMail, MailMessage } from './mail.js';
 import { maskOutside, outsideLine } from '@pickle/core/connect/mask.js';
-import { openCalendarSource, openMailSource } from './sources.js';
+import { openCalendarSource, openMailSource, providerOf } from './sources.js';
 import { hasCalendarDevice } from '@pickle/events';
 import { DeviceCalendarSource, DeviceUnread, mergeEvents, nearest, PHONE_UNREAD_TEXT } from './deviceCalendar.js';
 
@@ -28,6 +28,9 @@ export interface LookUpArgs {
   /** 메일에서 찾은 것으로 답하지 않고 일정 카드를 띄운다. */
   purpose?: 'add_event';
 }
+
+/** 네이버 메일의 찾기는 본문을 보지 않는다. 못 찾은 것을 없다고 말하지 않게 답에 붙인다. */
+export const NAVER_SCOPE_TEXT = '네이버 메일은 보낸이·제목·날짜로만 찾았고 본문 낱말로는 찾지 못해요. 보낸이나 제목, 받은 때를 알려 주시면 메일을 읽어 볼게요.';
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -83,10 +86,12 @@ export async function searchConnections(deps: FeatureDeps, userId: string, args:
   const events: CalendarEvent[] = [];
   let closed: unknown;
   let opened = 0;
+  let naverQueried = false;
   for (const { id } of rows) {
     const request = { userId, connectionId: id, context: args.kind === 'mail' ? '메일 찾기' : '일정 찾기' };
     try {
       if (args.kind === 'mail') {
+        naverQueried ||= !!args.query && (await providerOf(deps, request)) === 'naver';
         const source = await openMailSource(deps, request);
         try {
           const ids = await source.list({ box: 'all', text: args.query, since: range.from ?? new Date(now.getTime() - MAIL_DAYS * DAY), until: range.to, limit: MAIL_LIMIT });
@@ -131,6 +136,7 @@ export async function searchConnections(deps: FeatureDeps, userId: string, args:
   if (args.kind === 'mail') {
     const shown = mails.sort((a, b) => b.date.getTime() - a.date.getTime()).slice(0, MAIL_LIMIT);
     seen?.push(...shown);
+    if (naverQueried && shown.length === 0) notes.push(NAVER_SCOPE_TEXT);
     return mailLines(shown, timeZone);
   }
   return [...eventLines(nearest(merged, EVENT_LIMIT, now), timeZone), ...(truncated ? ['(일정이 많아 지금에 가까운 것만 봤다)'] : [])];

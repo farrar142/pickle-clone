@@ -1,8 +1,10 @@
 package app.pickleclone.vault
 
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -20,6 +22,8 @@ import kotlinx.coroutines.IO
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.YearMonth
 import kotlinx.datetime.toLocalDateTime
+
+private const val NAVER_MAIL_PROVIDER = "naver_mail"
 
 class VaultStatus(val key: KeyState, val overview: VaultOverview)
 
@@ -242,13 +246,19 @@ class Vault(
      * 연결한 서비스의 비밀번호를 `CONN_` 기록과 `bind` 로 만든다(명세 06 §7).
      * 금고 항목으로 저장하지 않아 모델의 비밀 목록에 없다.
      */
-    suspend fun sealConnection(password: String, site: String): VaultResult<SealedConnection> {
+    suspend fun sealConnection(password: String, site: String, nodeAccount: String? = null): VaultResult<SealedConnection> {
         if (!VaultValues.isStoredValue(password)) return VaultResult.Failed(VaultError.Invalid)
         var sealed: SealedConnection? = null
         val error = withReadyKeys { keys, userId, _ ->
-            val plaintext = VaultValues.secretPlaintext(password, randomName("CONN_"), Sites.Places(listOf(site)))
+            // [nodeAccount] 가 있으면 보안 서버만 여는 메일 비밀번호 기록이다.
+            val plaintext = if (nodeAccount == null) {
+                VaultValues.secretPlaintext(password, randomName("CONN_"), Sites.Places(listOf(site)))
+            } else {
+                buildJsonObject { put("username", nodeAccount); put("password", password) }.toString().encodeToByteArray()
+            }
             val record = try {
-                Records.seal(keys, userId, RecordKind.VAULT_SECRET, plaintext)
+                if (nodeAccount == null) Records.seal(keys, userId, RecordKind.VAULT_SECRET, plaintext)
+                else Records.seal(keys, userId, RecordKind.APP_PASSWORD, plaintext, NAVER_MAIL_PROVIDER)
             } finally {
                 plaintext.fill(0)
             }

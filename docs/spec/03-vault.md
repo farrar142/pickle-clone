@@ -523,6 +523,16 @@ worker 가 지킨다. 항목이 `kind=card` 면 `field` 가 무엇이든 이 확
 - 노드로 보내기 전에 지금의 주소 검사를 그대로 한다.
 - 노드가 토큰을 받은 앱의 도구 읽기에 실패하면 연결을 지우고 대화에 알린다.
 
+### 네이버 메일
+
+금고가 켜진 서버는 애플리케이션 비밀번호를 노드만 연다. 앱이 `app_password` 기록(제공자 `naver_mail`, 값은 주소와 비밀번호)을 만들고, 노드가 로그인해 확인·폴더 목록·찾기·읽기·보내기를 한다. 편지함은 바꾸지 않는다. 기록은 `mail_request` 다.
+
+- 찾기는 보낸이·제목·날짜로만 한다. 본문 낱말로는 찾지 않고, 못 찾은 것을 없다고 말하지 않는다. 금고가 꺼진 서버도 같은 범위다.
+- 한 쪽은 50통이고 `next_uid` 로 이어서 찾는다.
+- 노드를 거치기 전에 저장한 연결은 「다시 연결 필요」로 바꾼다.
+- 노드를 거치는 서버에 옛 앱이 `vault_secret` 으로 연결하면 요청마다 `/v4/vault/release` 로 꺼내 쓴다.
+- 노드는 네이버의 주소로만 붙는다. `NAVER_IMAP_HOST` 가 다른 곳이면 노드를 거치지 않는다.
+
 ## 12. 만료·끄기·키·기기·로그아웃·삭제
 
 | 일 | 동작 |
@@ -559,7 +569,7 @@ worker 가 지킨다. 항목이 `kind=card` 면 `field` 가 무엇이든 이 확
 | 토큰 | 경로 |
 |---|---|
 | api | `GET /v4/health`·`/v4/attestation`, `POST /v4/challenge`·`/v4/commands`·`/v4/delegations/query`·`/v4/log/list`·`/v4/store`(MCP 토큰을 봉하기만 한다, 명세 18 §9), `POST /v4/definitions`·`/v4/oauth/begin`·`/v4/oauth/complete`(연결한 앱의 로그인과 교환, §11) |
-| worker | `GET /v4/attestation`, `POST /v4/delegations/query`(접근이 켜져 있는지), `POST /v4/vault/release`·`/v4/vault/discard`·`/v4/store`, `POST /v4/definitions`·`/v4/oauth/complete`·`/v4/refresh`·`/v4/revoke`·`/v4/forward`(연결한 앱, §11) |
+| worker | `GET /v4/attestation`, `POST /v4/delegations/query`(접근이 켜져 있는지), `POST /v4/vault/release`·`/v4/vault/discard`·`/v4/store`, `POST /v4/definitions`·`/v4/oauth/complete`·`/v4/refresh`·`/v4/revoke`·`/v4/forward`(연결한 앱, §11), `POST /v4/mail/verify`·`/read`·`/submit`(네이버 메일, §11) |
 
 - **네트워크**: `vault-node` 내부 네트워크(`internal: true`)에는 vault-node 와 vault-gate 만 붙는다. api·worker·minio 는 노드에 직접 닿지 못한다. vault-gate 는 default 네트워크에도 붙는다. 노드는 포트를 호스트에 열지 않는다. 개발·e2e compose 만 vault-gate 를 `127.0.0.1` 에 연다.
 - **배포 스크립트**: `deploy/deploy.sh` 는 서비스 이름을 나열해 올리므로 vault-gate·vault-node 와 버킷 생성 단계를 더한다.

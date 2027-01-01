@@ -1,11 +1,12 @@
 // 네이버 메일의 IMAP 어댑터(명세 06 §4·§7·§12). 읽기 전용이다: 보내는 명령은 LOGIN·LIST·EXAMINE·UID SEARCH·
 // UID FETCH(BODY.PEEK)·LOGOUT 뿐이고 SMTP 는 없다. 메일 글·주소·비밀번호는 로그에 남기지 않는다.
+import { nodeNaverMail, type NodeNaver } from './imapNode.js';
 import { connect as netConnect, type Socket } from 'node:net';
 import { connect as tlsConnect } from 'node:tls';
 import { and, eq } from 'drizzle-orm';
 import PostalMime, { type Address } from 'postal-mime';
 import { connections, vaultKeys } from '@pickle/db';
-import { NAVER_SITE, type ConnectSettings } from '@pickle/protocol';
+import { NAVER_SITE, type ConnectSettings, realNaver } from '@pickle/protocol';
 import { itemBindBytes, VaultError, verifyVaultSignature, type VaultRecord } from '@pickle/vault';
 import type { FeatureDeps } from '../base/feature.js';
 import { ConnectionClosed } from './google.js';
@@ -62,7 +63,7 @@ export interface MailListQuery {
   before?: Date;
   /** 이 UID 뒤의 것(따라잡기). */
   afterUid?: number;
-  /** 머리말·본문에 든 낱말. */
+  /** 보낸이·제목에 든 낱말. */
   text?: string;
   /** 새것부터 이만큼. 기본 500. */
   limit?: number;
@@ -283,14 +284,18 @@ export async function imapLogin(settings: ConnectSettings['naverImap'], user: st
         ...(query.before ? [`BEFORE ${day(query.before)}`] : []),
         ...(query.afterUid !== undefined ? [`UID ${query.afterUid + 1}:*`] : []),
       ];
+      // 노드를 거치는 서버와 같게 보낸이·제목에서만 찾는다(본문은 찾지 않는다).
       const replies = query.text
-        ? await imap.command(['UID SEARCH CHARSET UTF-8', ...criteria, 'TEXT'].join(' '), Buffer.from(query.text, 'utf8'))
+        ? [
+            ...(await imap.command(['UID SEARCH CHARSET UTF-8', ...criteria, 'FROM'].join(' '), Buffer.from(query.text, 'utf8'))),
+            ...(await imap.command(['UID SEARCH CHARSET UTF-8', ...criteria, 'SUBJECT'].join(' '), Buffer.from(query.text, 'utf8'))),
+          ]
         : await imap.command(['UID SEARCH', ...(criteria.length ? criteria : ['ALL'])].join(' '));
-      const uids = replies
+      const uids = [...new Set(replies
         .flatMap((r) => (/^\* SEARCH\b/i.test(r.line) ? r.line.slice(8).split(' ') : []))
         .map(Number)
         // `n:*` 는 새것이 없어도 마지막 메일을 낸다.
-        .filter((uid) => Number.isInteger(uid) && uid > (query.afterUid ?? 0))
+        .filter((uid) => Number.isInteger(uid) && uid > (query.afterUid ?? 0)))]
         .sort((a, b) => b - a);
       return { uidValidity: folder.uidValidity, uids: uids.slice(0, query.limit ?? SEARCH_LIMIT) };
     },
@@ -312,6 +317,12 @@ export async function imapLogin(settings: ConnectSettings['naverImap'], user: st
 
 type PasswordDeps = Pick<FeatureDeps, 'vault'>;
 
+/** `release` 는 노드가 있는 서버에서 옛 앱이 만든 `vault_secret` 기록으로 연결했다는 표시다. */
+export type NaverRecord = VaultRecord & { release?: true };
+
+/** 이 서버의 네이버 메일이 노드를 거치는가. */
+export const nodeNaver = (deps: Pick<FeatureDeps, 'vault' | 'connect'>): boolean => !!deps.vault?.connected && realNaver(deps.connect.naverImap);
+
 /**
  * 애플리케이션 비밀번호를 연다. 앱이 만든 기록이라 지금 키의 `bind` 서명을 확인한 뒤에만 연다.
  * 키가 바뀌었거나 서명이 틀리면 `reconnect`, 접근이 꺼져 있으면 `locked`.
@@ -321,7 +332,9 @@ export async function openAppPassword(deps: PasswordDeps, o: { userId: string; r
   if (o.record.key_id !== o.keyId || !verifyVaultSignature(o.signPk, bytes, o.bind)) throw new ConnectionClosed('reconnect');
   if (!deps.vault) throw new ConnectionClosed('error');
   try {
-    return (await deps.vault.release({ userId: o.userId, source: { record: o.record }, field: 'value', origin: `https://${NAVER_SITE}`, context: o.context })).value;
+    const record = { ...(o.record as NaverRecord) };
+    delete record.release;
+    return (await deps.vault.release({ userId: o.userId, source: { record }, field: 'value', origin: `https://${NAVER_SITE}`, context: o.context })).value;
   } catch (e) {
     throw new ConnectionClosed(e instanceof VaultError && e.code === 'delegation_absent' ? 'locked' : 'error');
   }
@@ -337,6 +350,11 @@ export async function openNaverPassword(deps: OpenDeps, o: { userId: string; con
   const [row] = await deps.db.select().from(connections).where(and(eq(connections.id, o.connectionId), eq(connections.userId, o.userId), eq(connections.provider, 'naver'))).limit(1);
   if (!row || row.status === 'disconnecting') throw new ConnectionClosed('gone');
   if (row.status === 'reconnect' || !row.keyRecord || !row.bind) throw new ConnectionClosed('reconnect');
+  // 노드를 거치기 전에 저장한 연결은 옮기지 않고 다시 연결하게 한다(명세 03 §11).
+  if (nodeNaver(deps) && !(row.keyRecord as NaverRecord).release) {
+    await markReconnect(deps, o);
+    throw new ConnectionClosed('reconnect');
+  }
   const [key] = await deps.db.select().from(vaultKeys).where(eq(vaultKeys.userId, o.userId)).limit(1);
   try {
     if (!key) throw new ConnectionClosed('reconnect');
@@ -359,11 +377,32 @@ export async function loginNaver(deps: OpenDeps, o: { userId: string; connection
   }
 }
 
+/** 노드가 비밀번호를 드는 연결이면 노드를 거치는 메일, 아니면 null. 보내기(`submit`)도 여기로 한다. */
+export async function openNodeNaver(deps: OpenDeps, o: { userId: string; connectionId: string; context: string }): Promise<NodeNaver | null> {
+  if (!deps.vault?.connected) return null;
+  const [row] = await deps.db.select().from(connections).where(and(eq(connections.id, o.connectionId), eq(connections.userId, o.userId), eq(connections.provider, 'naver'))).limit(1);
+  const record = row?.keyRecord as VaultRecord | null | undefined;
+  if (!row || record?.kind !== 'app_password') return null;
+  if (row.status === 'disconnecting') throw new ConnectionClosed('gone');
+  if (row.status === 'reconnect') throw new ConnectionClosed('reconnect');
+  const [key] = await deps.db.select({ keyId: vaultKeys.keyId }).from(vaultKeys).where(eq(vaultKeys.userId, o.userId)).limit(1);
+  if (key?.keyId !== record.key_id) {
+    await markReconnect(deps, o);
+    throw new ConnectionClosed('reconnect');
+  }
+  const held = await deps.vault.query({ userId: o.userId, keyIds: [record.key_id] }).catch(() => null);
+  if (!held) throw new ConnectionClosed('error');
+  if (!held.delegations.some((d) => d.present)) throw new ConnectionClosed('locked');
+  return nodeNaverMail({ vault: deps.vault, userId: o.userId, record, context: o.context, parse, reconnect: async () => void (await markReconnect(deps, o)) });
+}
+
 /**
  * 연결의 메일을 연다(`openGoogleAccess` 의 네이버 짝). 일 하나를 시작할 때 부르고 끝나면 `close` 한다.
  * 실패는 `ConnectionClosed`.
  */
 export async function openNaverMail(deps: OpenDeps, o: { userId: string; connectionId: string; context: string }): Promise<NaverMail> {
+  const node = await openNodeNaver(deps, o);
+  if (node) return node;
   const secret = await openNaverPassword(deps, o);
   try {
     return await loginNaver(deps, o, secret);

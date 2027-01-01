@@ -16,7 +16,7 @@ export interface SourceRequest {
   context: string;
 }
 
-async function providerOf(deps: SourceDeps, o: SourceRequest) {
+export async function providerOf(deps: SourceDeps, o: SourceRequest) {
   const [row] = await deps.db.select({ provider: connections.provider }).from(connections).where(and(eq(connections.id, o.connectionId), eq(connections.userId, o.userId))).limit(1);
   if (!row) throw new ConnectionClosed('gone');
   return row.provider;

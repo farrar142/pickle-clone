@@ -47,6 +47,20 @@ export interface ConnectedRecord {
   public: Record<string, unknown>;
 }
 
+/** 노드의 메일 읽기 하나. `since` 는 `YYYY-MM-DD`. 편지함을 바꾸는 것은 없다. */
+export type MailReadRequest =
+  | { action: 'folders' }
+  | { action: 'search'; mailbox: string; from?: string; subject?: string; since?: string; before_uid?: number; limit?: number }
+  | { action: 'read'; mailbox: string; uid: number; uid_validity: number };
+
+/** 메일 서비스의 답. `ok`(보내기는 `accepted`)가 아니면 거절한 까닭이고 `data` 는 비어 있다. */
+export interface MailAnswer {
+  result: 'ok' | 'accepted' | 'login_refused' | 'sign_in_unavailable' | 'mailbox_not_found' | 'mailbox_changed' | 'message_not_found' | 'command_refused' | 'rejected';
+  data: Buffer;
+  uidValidity?: number;
+  smtpCode?: number;
+}
+
 /** 노드가 토큰을 받아 들고, 붙여서 보내는 호출(명세 03 §11). 기록은 보내기 전에 노드가 남긴다. */
 export interface ConnectedVault {
   oauthBegin(o: Omit<ConnectedCall, 'context'> & { keyId: string; provider: string; client: OAuthClient; params: Record<string, string>; operatorState: string }): Promise<{ authorizationUrl: string; state: string }>;
@@ -54,6 +68,17 @@ export interface ConnectedVault {
   refresh(o: ConnectedCall & { record: VaultRecord; client: { clientId: string; clientSecret: string } }): Promise<ConnectedRecord>;
   revoke(o: ConnectedCall & { record: VaultRecord; client: { clientId: string; clientSecret: string } }): Promise<void>;
   forward(o: ConnectedCall & { record: VaultRecord; method: string; url: string; headers: Array<[string, string]>; body: Uint8Array; timeoutMs: number }): Promise<{ status: number; headers: Array<[string, string]>; body: Buffer }>;
+  /** 메일 서비스(주소는 노드에 고정)에 애플리케이션 비밀번호 기록으로 들어간다. */
+  mailVerify(o: MailCall): Promise<MailAnswer>;
+  mailRead(o: MailCall & { request: MailReadRequest }): Promise<MailAnswer>;
+  /** `message` 는 줄 끝이 CRLF 인 ASCII. */
+  mailSubmit(o: MailCall & { recipients: string[]; message: Uint8Array }): Promise<MailAnswer>;
+}
+
+export interface MailCall {
+  userId: string;
+  record: VaultRecord;
+  context: string;
 }
 
 export interface DelegationPresence {
