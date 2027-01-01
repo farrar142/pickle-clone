@@ -9,12 +9,14 @@ import { postMessage, recordArtifact, userLocale } from '@pickle/events';
 import { DEFAULT_TIME_ZONE } from '@pickle/protocol';
 import { artifactKey } from '@pickle/storage';
 import type { FeatureDeps, WorkerFeature } from '../base/feature.js';
+import { currentLocation, locationDevice } from '../location/current.js';
 import { loadTravel, ROUTE_MODES, type Lang, type LatLng, type MapDrawing, type Route, type RouteMode, type Spot, type TravelServices, type Weather } from './services.js';
 
 export const GET_WEATHER = 'get_weather';
 export const FIND_ROUTE = 'find_route';
 export const GET_TRAFFIC = 'get_traffic';
-export const TRAVEL_TOOLS: readonly string[] = [GET_WEATHER, FIND_ROUTE, GET_TRAFFIC];
+export const GET_MY_LOCATION = 'get_my_location';
+export const TRAVEL_TOOLS: readonly string[] = [GET_WEATHER, FIND_ROUTE, GET_TRAFFIC, GET_MY_LOCATION];
 
 /** 장소를 말하지 않았을 때 쓸 현재 위치. 알 수 없으면 null. */
 export type Here = (deps: FeatureDeps, userId: string) => Promise<LatLng | null>;
@@ -23,6 +25,12 @@ const MODE_NAME: Record<RouteMode, string> = { walk: '걷기', transit: '대중�
 const FILE_NAME: Record<Lang, string> = { ko: '지도', en: 'map', ja: '地図', 'zh-Hant': '地圖', tr: 'harita' };
 
 const NOT_FOUND = '찾지 못했다. 수치나 경로를 지어내지 않는다. 웹에서 찾을 수 있으면 컴퓨터 도구로 찾고, 아니면 못 찾았다고 말한다.';
+/** 조회에는 좌표만 넘긴다. */
+const deviceHere: Here = async (deps, userId) => {
+  const found = await currentLocation(deps, userId);
+  return found && { lat: found.lat, lng: found.lng };
+};
+
 const NO_PLACE = '장소를 모른다. 어디인지(길 찾기는 어디서 출발하는지) 묻는다. 짐작하지 않는다.';
 
 const spotText = (v: unknown): string => (typeof v === 'string' ? v.trim().slice(0, 200) : '');
@@ -62,9 +70,15 @@ const LABEL: Record<string, [done: string, failed: string]> = {
   [GET_WEATHER]: ['날씨를 확인했어요', '날씨를 확인하지 못했어요'],
   [FIND_ROUTE]: ['길을 찾았어요', '길을 찾지 못했어요'],
   [GET_TRAFFIC]: ['교통을 확인했어요', '교통을 확인하지 못했어요'],
+  [GET_MY_LOCATION]: ['지금 위치를 확인했어요', '지금 위치를 확인하지 못했어요'],
 };
 
-export function createTravelFeature(services: TravelServices, here: Here = async () => null): WorkerFeature {
+const LOCATION_TOOLS: ToolSet = {
+  [GET_MY_LOCATION]: tool({ description: '사용자가 지금 있는 곳을 본다.', inputSchema: jsonSchema({ type: 'object', properties: {}, additionalProperties: false }) }),
+};
+const LOCATION_GUIDE = `「근처」처럼 지금 있는 곳을 알아야 하는 물음에는 먼저 ${GET_MY_LOCATION} 을 부르고 그 위치로 찾는다. 사용자가 묻지 않았으면 좌표를 답에 적지 않는다.`;
+
+export function createTravelFeature(services: TravelServices, here: Here = deviceHere): WorkerFeature {
   const place = { type: 'string' as const, description: '장소 이름이나 주소' };
   const from = { ...place, description: '출발지. 말하지 않았으면 비운다' };
   const tools: ToolSet = {
@@ -116,6 +130,13 @@ export function createTravelFeature(services: TravelServices, here: Here = async
     const failed = (text: string): Answer => ({ ok: false, label: fail, text });
     const input = (call.input ?? {}) as { place?: unknown; from?: unknown; to?: unknown; mode?: unknown };
     const lang = await userLocale(deps.db, o.userId);
+    if (call.name === GET_MY_LOCATION) {
+      const at = await here(deps, o.userId);
+      if (!at) return failed('지금 위치를 알 수 없다. 어디인지 묻는다. 짐작하지 않는다.');
+      // 이름을 못 찾으면 좌표로 찾는다. 소수 넷째 자리는 10m 안팎이다.
+      const name = await services.place?.name(at, 'address', lang).catch(() => null);
+      return { ok: true, label: done, text: name ? `지금 위치: ${name}` : `지금 위치 좌표: ${at.lat.toFixed(4)}, ${at.lng.toFixed(4)}` };
+    }
     const asked = spotText(call.name === GET_WEATHER ? input.place : input.from);
     const origin: Spot | null = asked || (await here(deps, o.userId));
     if (!origin) return failed(NO_PLACE);
@@ -153,13 +174,23 @@ export function createTravelFeature(services: TravelServices, here: Here = async
   /** 같은 부탁을 다시 돌려도 지도가 겹치지 않게 하는 열쇠. */
   const keyOf = (scope: string, call: AgentCall): string => `${scope}:${createHash('sha256').update(JSON.stringify([call.name, call.input])).digest('hex').slice(0, 24)}`;
 
+  /** 위치를 켠 사람에게만 위치 도구를 준다. */
+  async function offered(deps: FeatureDeps, userId: string): Promise<{ tools: ToolSet; guides: string[] } | null> {
+    const located = !!(await locationDevice(deps.db, userId));
+    if (!names.length && !located) return null;
+    return {
+      tools: { ...tools, ...(located ? LOCATION_TOOLS : {}) },
+      guides: [...(names.length ? [guide] : []), ...(located ? [LOCATION_GUIDE] : [])],
+    };
+  }
+
   return {
     name: 'travel',
     async chatTools(deps, ctx) {
-      if (!names.length) return null;
+      const mine = await offered(deps, ctx.userId);
+      if (!mine) return null;
       return {
-        tools,
-        guides: [guide],
+        ...mine,
         plain: true,
         async run(calls) {
           const out = [];
@@ -172,8 +203,9 @@ export function createTravelFeature(services: TravelServices, here: Here = async
       };
     },
     async taskTools(deps, { userId, taskId }) {
-      if (!names.length) return null;
-      return { tools, guides: [guide], plain: true, run: (call) => answer(deps, { userId, taskId, key: keyOf(taskId, call) }, call) };
+      const mine = await offered(deps, userId);
+      if (!mine) return null;
+      return { ...mine, plain: true, run: (call) => answer(deps, { userId, taskId, key: keyOf(taskId, call) }, call) };
     },
   };
 }

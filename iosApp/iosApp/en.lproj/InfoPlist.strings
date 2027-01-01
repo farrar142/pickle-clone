@@ -12,3 +12,4 @@
 "NSAppleMusicUsageDescription" = "When allowed, your music library and recently played songs are read when a task needs them. What is read passes through the server and the model provider.";
 "NSMotionUsageDescription" = "When allowed, your step count is read when a task needs it. What is read passes through the server and the model provider.";
 "NSAlarmKitUsageDescription" = "Used to set and turn off the alarms you ask for, and to run timers.";
+"NSLocationWhenInUseUsageDescription" = "If you allow access, your current location is used for “nearby” questions and directions. It passes through the server, the model provider and the map provider.";

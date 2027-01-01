@@ -12,3 +12,4 @@
 "NSAppleMusicUsageDescription" = "允許後，任務需要時會讀取音樂資料庫和最近播放的歌曲。讀取的內容會經過伺服器和模型供應商。";
 "NSMotionUsageDescription" = "允許後，任務需要時會讀取步數。讀取的內容會經過伺服器和模型供應商。";
 "NSAlarmKitUsageDescription" = "用於設定和關閉你要求的鬧鐘，以及執行計時器。";
+"NSLocationWhenInUseUsageDescription" = "允許存取後，「附近」的問題和路線查詢會使用目前位置。位置會經過伺服器、模型供應商和地圖服務商。";

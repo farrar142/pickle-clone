@@ -436,6 +436,8 @@ export const CATALOG: ReadonlyArray<readonly [ko: string, en: string, ja: string
   ['길을 찾지 못했어요', 'Couldn’t find a route', '経路が見つかりませんでした'],
   ['교통을 확인했어요', 'Checked the traffic', '交通状況を確認しました'],
   ['교통을 확인하지 못했어요', 'Couldn’t check the traffic', '交通状況を確認できませんでした'],
+  ['지금 위치를 확인했어요', 'Checked your location', '現在地を確認しました'],
+  ['지금 위치를 확인하지 못했어요', 'Couldn’t check your location', '現在地を確認できませんでした'],
   ['파일을 찾았어요', 'Found the file', 'ファイルを見つけました'],
   ['파일을 찾지 못했어요', 'Couldn’t find the file', 'ファイルが見つかりませんでした'],
   ['PC 상태를 확인했어요', 'Checked the PC status', 'PCの状態を確認しました'],
