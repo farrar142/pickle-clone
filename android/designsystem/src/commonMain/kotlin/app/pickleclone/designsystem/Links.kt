@@ -29,7 +29,7 @@ sealed interface LinkTarget {
 data class FoundLink(val start: Int, val end: Int, val raw: String)
 
 private val FOUND = Regex(
-    // 스킴이 있는 주소·www. / 메일 주소 / 전화번호(0·+ 로 시작하거나 대표번호)
+    // 스킴이 있는 주소·www. / 메일 주소 / 전화번호(0·+ 로 시작하거나 15xx 꼴의 전국 번호)
     """(?:\b[a-zA-Z][a-zA-Z0-9+.-]*://|\b(?:mailto|tel|sms):|(?<![\w.@-])www\.)[^\s<>"'「」]+""" +
         """|(?<![\w.+-])[\w.+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+""" +
         """|(?<![\w.+-])(?:(?:\+\d{1,3}[- ]?\d{1,4}|0\d{1,3})[- ]?\d{3,4}[- ]?\d{4}|1[568]\d{2}-\d{4})(?![\w-])""",
