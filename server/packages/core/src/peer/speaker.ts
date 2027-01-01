@@ -37,6 +37,7 @@ import {
   ROWS_MAX,
   SAY_MAX,
 } from '@pickle/protocol';
+import type { PeerWhere } from '../travel/where.js';
 import { peerMemories } from './memories.js';
 import type { ConnectedRead } from '../connect/read.js';
 import type { PeerApp, PeerApps } from '../mcp/peer.js';
@@ -69,9 +70,15 @@ export interface SpeakerDeps {
     read(userId: string, args: ConnectedRead): Promise<string[]>;
     contacts?: PeerContacts;
     apps?: PeerApps;
+    /** 지금 있는 곳의 이름(명세 21 §16.29). */
+    where?: PeerWhere;
   };
   log?: (line: string) => void;
 }
+
+/** 말하지 않는 것에 위치 이야기가 있으면 어느 수준에서도 읽지 않는다. */
+const PLACE_WORDS = /위치|주소|있는 곳|어디|location|address|where|位置|現在地|住所|地址|konum|adres/i;
+const EXACT_PLACE = '지금 있는 정확한 위치와 주소';
 
 export function createOutboundGuard(router: ModelRouter): OutboundGuard {
   return { check: ({ userId, ...input }) => checkOutbound(pickRouter(router, userId).router, input) };
@@ -136,7 +143,7 @@ async function withhold(deps: SpeakerDeps, userId: string, questionId: string): 
 }
 
 /** 이번 차례의 문맥에 들어갈 값(§6 표). 연락처가 없으면 null. */
-async function loadContext(deps: SpeakerDeps, turn: TurnToken, now: Date): Promise<(PeerContextInput & { shared: PeerApp[] }) | null> {
+async function loadContext(deps: SpeakerDeps, turn: TurnToken, now: Date): Promise<(PeerContextInput & { shared: PeerApp[]; located: boolean }) | null> {
   const { db } = deps;
   const { errandId, userId, peerId, side } = turn;
   const [contact] = await db.select().from(contacts).where(and(eq(contacts.userId, userId), eq(contacts.peerUserId, peerId)));
@@ -173,6 +180,12 @@ async function loadContext(deps: SpeakerDeps, turn: TurnToken, now: Date): Promi
     : [];
   const phoneCalendar = !!deps.connected && (await isPhoneShared(db, userId, 'calendar')) && (await hasCalendarDevice(db, userId));
   const everything = [...known, ...(await peerMemories(db, userId, now))];
+  // 대략의 장소는 전부 공유하는 사이나 당부에 적은 사이에만 읽는다. 처음 보는 사이에는 읽지 않는다.
+  const own = pickRouter(deps.router, userId).router.providerFor?.(userId) ?? DEFAULT_PROVIDER;
+  const mayPlace = contact.level !== 'stranger' && (contact.level === 'all' || !!contact.note) && !never.some((n) => PLACE_WORDS.test(n));
+  const where = mayPlace && deps.connected?.providers.includes(own) ? deps.connected.where : undefined;
+  const area = await where?.(userId, 'area');
+  if (area) everything.push({ text: `지금 있는 곳(현재 위치): ${area} 근처`, minLevel: 'all' });
   // 단계 밖이어도 당부에 분명히 말해도 된다고 적은 것은 말한다(명세 21 §16.15).
   const outside = everything.filter((f) => !levelAtLeast(contact.level, f.minLevel) && !hitsNever(f.text, never)).map((f) => f.text);
   // 메일·휴대폰 연락처·더한 앱은 가장 좁은 분류, 일정 내용은 일정 분류의 단계를 따른다. 처음 보는 사이에는 말하지 않는다.
@@ -188,11 +201,19 @@ async function loadContext(deps: SpeakerDeps, turn: TurnToken, now: Date): Promi
     : [];
   const byLevel = apps.filter((a) => levelAtLeast(contact.level, categoryMinLevel(a.category)));
   const closed = apps.filter((a) => !byLevel.includes(a));
-  const permitted = await allowedByNote(pickRouter(deps.router, userId).router, { note: contact.note, items: [...outside, ...closed.map((a) => a.label)] }, AbortSignal.timeout(deps.router.patience?.turnMs ?? TURN_MS));
+  const permitted = await allowedByNote(pickRouter(deps.router, userId).router, { note: contact.note, items: [...outside, ...closed.map((a) => a.label), ...(area && contact.note ? [EXACT_PLACE] : [])] }, AbortSignal.timeout(deps.router.patience?.turnMs ?? TURN_MS));
+  // 정확한 위치나 주소는 당부에 분명히 허락했을 때만 읽는다.
+  const address = permitted.includes(EXACT_PLACE) ? await where?.(userId, 'address') : null;
+  if (address) {
+    const text = `지금 있는 정확한 위치(주소): ${address}`;
+    everything.push({ text, minLevel: 'all' });
+    permitted.push(text);
+  }
   const usable = apps.filter((a) => byLevel.includes(a) || permitted.includes(a.label)).map((a) => a.key);
   const connected: ConnectedKind[] = usable.filter((k) => typeof k === 'string');
   if (apps.some((a) => a.key === 'calendar') && !connected.includes('calendar') && levelAtLeast(contact.level, 'acquaintance')) connected.push('availability');
   return {
+    located: !!area,
     connected,
     shared: usable.filter((k) => typeof k !== 'string'),
     ownerName: owner?.name ?? '주인',
@@ -226,7 +247,7 @@ export function createSpeaker(deps: SpeakerDeps): Speaker {
     const readable = deps.connected?.providers.includes(own) ? (context.connected ?? []) : [];
     const shared = deps.connected?.providers.includes(own) ? context.shared : [];
     const appTools = shared.flatMap((a) => a.tools);
-    if (readable.length || appTools.length) router = router.use?.(own, turn.userId, { noOverflow: true }) ?? router;
+    if (readable.length || appTools.length || context.located) router = router.use?.(own, turn.userId, { noOverflow: true }) ?? router;
     const reads: string[] = [];
     /** 앱마다 읽은 글. 그 앱에 보낼 인자는 주인의 말과 여기서 옮긴 것만 된다. */
     const fromApp = new Map<PeerApp, string[]>();

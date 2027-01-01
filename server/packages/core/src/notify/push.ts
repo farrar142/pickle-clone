@@ -56,7 +56,7 @@ export interface PushOptions {
 }
 
 /** 늘 대화에 올라온 글을 알리는 종류. `phone` 은 걸려 옴·주인 질문도 있어 결과를 보내는 쪽이 적는다. */
-const CHAT_NOTICES: ReadonlySet<string> = new Set(['briefing', 'schedule', 'connection']);
+const CHAT_NOTICES: ReadonlySet<string> = new Set(['briefing', 'schedule', 'connection', 'nearby']);
 
 /** 발송기. 실제(FCM)와 가짜(시험·자격 없음)가 같은 모양. 실패해도 던지지 않는다. */
 export interface PushSender {

@@ -1,12 +1,13 @@
 // 휴대폰 데이터 켜기·끄기·공개 범위(명세 21 §16.31).
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { deviceRequests, users } from '@pickle/db';
+import { deviceRequests, userLocations, users } from '@pickle/db';
 import { bearer, createHarness, newSession, type Harness, type Session } from './helpers.js';
 
 let h: Harness;
+const notices: Array<{ kind: string; userId: string; event?: string }> = [];
 beforeAll(async () => {
-  h = await createHarness();
+  h = await createHarness({}, { noticeQueue: { add: async (_name: string, job: { kind: string; userId: string }) => void notices.push(job) } as never });
 });
 afterAll(async () => {
   await h.close();
@@ -39,5 +40,30 @@ describe('휴대폰 데이터', () => {
     const before = await version();
     expect((await call(s, 'PATCH', '/v1/phone-data/calendar', { peerShare: 'never' })).statusCode).toBe(204);
     expect(await version()).toBe(before + 1);
+  });
+
+  it('백그라운드 위치를 켠 휴대폰의 위치만 받고, 같은 곳은 되풀이해 말을 걸지 않는다', async () => {
+    const s = await newSession(h);
+    const id = (await call(s, 'GET', '/v1/phone-data')).json().deviceId as string;
+    const send = async (lat: number, event: string) => (await h.app.inject({ method: 'POST', url: '/v1/location', headers: bearer(s), payload: { lat, lng: 127, event } })).statusCode;
+    const spoken = () => notices.filter((j) => j.kind === 'location' && j.userId === s.user.id).map((j) => j.event);
+    await call(s, 'PUT', `/v1/devices/${id}/phone-data/location`);
+    expect(await send(37, 'arrive')).toBe(404);
+    await call(s, 'PUT', `/v1/devices/${id}/phone-data/location_background`);
+    expect(await send(37, 'jump')).toBe(400);
+
+    expect(await send(37, 'arrive')).toBe(204);
+    // 바로 말한 곳과 가까운 이동은 말하지 않는다.
+    await send(37.001, 'leave');
+    await send(37.1, 'move');
+    await send(37.1, 'leave');
+    await send(37.5, 'move');
+    expect(spoken()).toEqual(['arrive', 'leave', 'move']);
+
+    const row = async () => h.t.db.select().from(userLocations).where(eq(userLocations.userId, s.user.id));
+    expect(await row()).toMatchObject([{ lat: 37.5 }]);
+    await call(s, 'DELETE', `/v1/devices/${id}/phone-data/location`);
+    expect(await row()).toEqual([]);
+    expect((await call(s, 'GET', '/v1/phone-data')).json().devices).toEqual([]);
   });
 });

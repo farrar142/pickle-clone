@@ -88,6 +88,8 @@
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>같은 네트워크의 시험 서버에 연결하는 데 써요.</string>
 #endif
+	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
+	<string>접근을 허용하면 앱을 닫아 둔 동안에도 위치를 읽어, 장소에 도착하거나 떠날 때와 멀리 이동했을 때 말을 걸어요.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>접근을 허용하면 「근처」 물음과 길 찾기에 지금 위치를 써요. 위치는 서버와 모델 제공자, 지도 업체를 지나요.</string>
 	<key>NSBluetoothAlwaysUsageDescription</key>

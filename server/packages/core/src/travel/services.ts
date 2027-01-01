@@ -2,6 +2,7 @@
 // 지도 그림은 서버가 받아 앱에 준다. 업체 키는 서버 밖으로 나가지 않는다.
 import type { Locale } from '@pickle/protocol';
 import { imageStub } from '../media/providers/imageStub.js';
+import { koreaRoute, tmapRoute } from './tmap.js';
 
 export interface LatLng {
   lat: number;
@@ -35,6 +36,8 @@ export interface Route {
   rides: string[];
   /** 지도 업체가 읽는 경로선. */
   line: string | null;
+  /** 어댑터의 `source` 와 다른 업체가 답했을 때 그 이름. */
+  source?: string;
 }
 
 export interface WeatherService {
@@ -149,15 +152,17 @@ interface Forecast {
   forecastDays?: Array<{ displayDate?: { year: number; month: number; day: number }; maxTemperature?: Degrees; minTemperature?: Degrees; daytimeForecast?: Sky }>;
 }
 
+/** 장소 이름·주소의 좌표. 못 찾으면 null. */
+async function googleFind(key: string, send: Send, name: string, lang: Lang): Promise<{ place: string; at: LatLng } | null> {
+  const q = new URLSearchParams({ address: name, language: googleLang(lang), key });
+  const found = (await json<Geocoded>(send, `https://maps.googleapis.com/maps/api/geocode/json?${q}`)).results?.[0];
+  const lat = num(found?.geometry?.location?.lat);
+  const lng = num(found?.geometry?.location?.lng);
+  return lat === null || lng === null ? null : { place: found?.formatted_address ?? name, at: { lat, lng } };
+}
+
 export function googleWeather(key: string, send: Send = fetch): WeatherService {
-  const find = async (spot: Spot, lang: Lang): Promise<{ place: string; at: LatLng } | null> => {
-    if (typeof spot !== 'string') return { place: '현재 위치', at: spot };
-    const q = new URLSearchParams({ address: spot, language: googleLang(lang), key });
-    const found = (await json<Geocoded>(send, `https://maps.googleapis.com/maps/api/geocode/json?${q}`)).results?.[0];
-    const lat = num(found?.geometry?.location?.lat);
-    const lng = num(found?.geometry?.location?.lng);
-    return lat === null || lng === null ? null : { place: found?.formatted_address ?? spot, at: { lat, lng } };
-  };
+  const find = async (spot: Spot, lang: Lang) => (typeof spot !== 'string' ? { place: '현재 위치', at: spot } : googleFind(key, send, spot, lang));
   return {
     source: 'Google',
     async read(spot, lang) {
@@ -292,10 +297,20 @@ const pick = <T>(name: string | undefined, env: NodeJS.ProcessEnv, stub: () => T
   return value === 'google' && key ? google(key) : null;
 };
 
-/** `WEATHER_PROVIDER`·`ROUTE_PROVIDER`·`MAP_PROVIDER`·`PLACE_PROVIDER`(`stub`·`google`). 없거나 모르는 값이면 null. */
+/** `tmap` 은 국내만. `google` 에 `TMAP_APP_KEY` 가 있으면 한국 안의 길만 TMAP 으로 찾는다. */
+function pickRoute(env: NodeJS.ProcessEnv): RouteService | null {
+  const tmapKey = env.TMAP_APP_KEY?.trim();
+  if (env.ROUTE_PROVIDER?.trim() === 'tmap') return tmapKey ? tmapRoute(tmapKey) : null;
+  const picked = pick(env.ROUTE_PROVIDER, env, stubRoute, googleRoute);
+  const googleKey = env.GOOGLE_MAPS_API_KEY?.trim();
+  if (!picked || !tmapKey || !googleKey || env.ROUTE_PROVIDER?.trim() !== 'google') return picked;
+  return koreaRoute(tmapRoute(tmapKey), picked, async (name) => (await googleFind(googleKey, fetch, name, 'ko'))?.at ?? null);
+}
+
+/** `WEATHER_PROVIDER`·`ROUTE_PROVIDER`·`MAP_PROVIDER`·`PLACE_PROVIDER`(`stub`·`google`, 길 찾기는 `tmap` 도). 없거나 모르는 값이면 null. */
 export const loadTravel = (env: NodeJS.ProcessEnv): TravelServices => ({
   weather: pick(env.WEATHER_PROVIDER, env, stubWeather, googleWeather),
-  route: pick(env.ROUTE_PROVIDER, env, stubRoute, googleRoute),
+  route: pickRoute(env),
   map: pick(env.MAP_PROVIDER, env, stubMap, googleMap),
   place: pick(env.PLACE_PROVIDER, env, stubPlace, googlePlace),
 });

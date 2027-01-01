@@ -13,3 +13,4 @@
 "NSMotionUsageDescription" = "When allowed, your step count is read when a task needs it. What is read passes through the server and the model provider.";
 "NSAlarmKitUsageDescription" = "Used to set and turn off the alarms you ask for, and to run timers.";
 "NSLocationWhenInUseUsageDescription" = "If you allow access, your current location is used for “nearby” questions and directions. It passes through the server, the model provider and the map provider.";
+"NSLocationAlwaysAndWhenInUseUsageDescription" = "If you allow access, your location is read even while the app is closed, so you get a message when you arrive at or leave a place or travel far.";

@@ -2,14 +2,16 @@
 import { eq } from 'drizzle-orm';
 import { Redis } from 'ioredis';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { devices, phoneDataDevices, userLocations } from '@pickle/db';
+import { devices, messages, phoneDataDevices, userLocations, users } from '@pickle/db';
 import { answerDeviceRequest, disablePhoneData, eventChannel } from '@pickle/events';
 import { loadConnectSettings } from '@pickle/protocol';
 import { loadChatTools, type FeatureDeps, type Features } from '@pickle/core/base/feature.js';
 import { currentLocation, LOCATION_FRESH_MS, LOCATION_STALE_MS } from '@pickle/core/location/current.js';
+import { reportLocation } from '@pickle/core/location/report.js';
 import { createTravelFeature } from '@pickle/core/travel/feature.js';
 import { stubMap, stubPlace, stubRoute, stubWeather } from '@pickle/core/travel/services.js';
 import { MemoryStore } from '@pickle/storage';
+import { runNoticeJob } from '../../src/notify/notice.js';
 import { createEnv, newSettingUser, type Env } from '../helpers.js';
 
 let e: Env;
@@ -102,3 +104,37 @@ describe('지금 위치', () => {
     expect(froms).toEqual([{ lat: here.lat, lng: here.lng }]);
   });
 });
+
+describe('장소에 따른 말', () => {
+  it('켠 사람에게만 말을 걸고, 조용한 시간에는 알림을 보내지 않는다', async () => {
+    const { userId, deviceId } = await user(true);
+    await e.t.db.update(users).set({ timezone: 'Asia/Seoul' }).where(eq(users.id, userId));
+    const pushed: string[] = [];
+    const o = { db: e.t.db, redis: e.redis, push: { sendNotice: async (_to: string, data: { type: string }) => void pushed.push(data.type) } as never };
+    const said = async () => (await e.t.db.select({ body: messages.body }).from(messages).where(eq(messages.userId, userId))).map((m) => (m.body as { text: string }).text);
+    // 낮 12시
+    const day = { kind: 'location', userId, event: 'arrive', at: '2027-01-01T03:00:00.000Z' } as const;
+    await runNoticeJob(o, day);
+    expect(await said()).toEqual([]);
+
+    await e.t.db.insert(phoneDataDevices).values({ deviceId, userId, kind: 'location_background' });
+    await runNoticeJob(o, day);
+    await runNoticeJob(o, day);
+    expect(await said()).toEqual(['도착했네요. 근처에서 필요한 게 있으면 말해 주세요.']);
+    expect(pushed).toEqual(['nearby']);
+    // 새벽 2시
+    await runNoticeJob(o, { ...day, event: 'leave', at: '2027-01-01T17:00:00.000Z' });
+    expect(await said()).toHaveLength(2);
+    expect(pushed).toEqual(['nearby']);
+  });
+
+  it('먼 이동은 조금씩 옮겨 가도 처음 곳에서 30km 를 넘으면 한 번 말한다', async () => {
+    const { userId, deviceId } = await user(true);
+    const spoke: unknown[] = [];
+    for (const km of [0, 11, 22, 33, 44]) {
+      spoke.push(await reportLocation(e.t.db, userId, deviceId, new Date('2027-01-01T03:00:00Z'), { lat: 36 + km / 111, lng: 127 }, 'move'));
+    }
+    expect(spoke).toEqual([null, null, null, 'move', null]);
+  });
+});
+
