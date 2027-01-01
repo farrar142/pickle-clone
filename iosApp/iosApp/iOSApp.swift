@@ -32,6 +32,7 @@ struct iOSApp: App {
         )
         self.pickle = pickle
         PickleAppDelegate.open = { pickle.openNotification(type: $0, cardId: $1, phoneCallId: $2) }
+        PickleAppDelegate.presents = { KotlinBoolean(value: pickle.presents(type: $0, phoneCallId: $1)) }
         PickleAppDelegate.reply = { pickle.reply(text: $0, done: $1) }
         // 위젯 버튼의 인텐트는 앱 프로세스에서 돈다.
         WidgetRequests.handler = { pickle.openFromWidget(call: $0 == .call) }

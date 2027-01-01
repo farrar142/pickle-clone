@@ -5,4 +5,14 @@
     <string name="notice_choice">選択が必要です</string>
     <string name="notice_failed">できませんでした</string>
     <string name="notice_hidden">新しい通知があります</string>
+    <string name="notice_takeover">自分で操作が必要な手順があります</string>
+    <string name="notice_input_login">%1$s ログイン</string>
+    <string name="notice_input_code">%1$s 認証コード</string>
+    <string name="notice_input_card">支払い方法</string>
+    <string name="notice_input_secret">秘密情報</string>
+    <string name="notice_input_access">アクセスがオフです</string>
+    <string name="notice_input_card_site">初めて入力する場所です</string>
+    <string name="notice_input_item_site">初めて入力する場所です</string>
+    <string name="notice_ring_body">%1$sの役で出てください</string>
+    <string name="notice_ring_title">練習電話</string>
 </resources>

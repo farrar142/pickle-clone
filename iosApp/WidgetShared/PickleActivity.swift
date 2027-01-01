@@ -9,7 +9,4 @@ struct PickleActivity: ActivityAttributes {
     }
 
     /// 작업이나 통화의 id.
-    var key: String
-    /// 앱 잠금이 켜져 있으면 상태만 보인다.
-    var locked: Bool
-}
+    var key: String}

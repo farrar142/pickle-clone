@@ -232,7 +232,8 @@ export function liveApnsOf(data: Record<string, string>, now: number) {
         timestamp: Math.floor(now / 1000),
         event: data.ended ? 'end' : 'update',
         'content-state': { state: data.state ?? 'running', title: data.title ?? '', body: data.body ?? '' },
-        ...(data.ended && dismissAt ? { 'dismissal-date': Math.floor(dismissAt / 1000) } : {}),
+        // 취소·거절한 것은 바로 지운다.
+        ...(data.ended && (dismissAt || data.state === 'removed') ? { 'dismissal-date': Math.floor((dismissAt || now) / 1000) } : {}),
       },
     },
   };
@@ -305,8 +306,8 @@ export class FcmPush extends DataPush {
         : [];
       const found = await this.o.db.select({ id: devices.id, token: devices.fcmToken, platform: devices.platform }).from(devices).where(and(eq(devices.userId, userId), isNotNull(devices.fcmToken), ...(progress ? [eq(devices.taskProgress, true)] : [])));
       const now = (this.o.now ?? Date.now)();
-      const rows: { id: string; token: string | null; message: Record<string, unknown> }[] = [
-        ...activities.map((a) => ({ id: a.id, token: a.token, message: { token: a.token, apns: { live_activity_token: a.activity, ...liveApnsOf(data, now) } } })),
+      const rows: { id: string; token: string | null; activity?: string; message: Record<string, unknown> }[] = [
+        ...activities.map((a) => ({ id: a.id, token: a.token, activity: a.activity, message: { token: a.token, apns: { live_activity_token: a.activity, ...liveApnsOf(data, now) } } })),
         ...found.flatMap((d): { id: string; token: string | null; message: Record<string, unknown> }[] => {
           if (d.platform !== 'ios') return [{ id: d.id, token: d.token, message: { token: d.token, data, android } }];
           // 아이폰은 데이터만 담은 푸시가 닿는다는 보장이 없어, 띄울 것만 알림으로 보낸다.
@@ -325,7 +326,10 @@ export class FcmPush extends DataPush {
             headers: { authorization: `Bearer ${access}`, 'content-type': 'application/json' },
             body: JSON.stringify({ message: r.message }),
           }, taskId);
-          if (res.status === 404 || res.status === 410) {
+          if ((res.status === 404 || res.status === 410) && r.activity) {
+            // 끝난 현황의 토큰일 수 있어 기기의 푸시 토큰은 두고 현황만 지운다.
+            await this.o.db.delete(liveActivities).where(and(eq(liveActivities.deviceId, r.id), eq(liveActivities.token, r.activity)));
+          } else if (res.status === 404 || res.status === 410) {
             // 등록이 풀린 토큰은 지운다.
             await this.o.db.update(devices).set({ fcmToken: null }).where(and(eq(devices.id, r.id), eq(devices.fcmToken, r.token!)));
           } else if (!res.ok) {
@@ -358,12 +362,17 @@ export class SocketPush extends DataPush {
   }
 }
 
-/** 푸시 토큰이 없는 아이폰 빌드를 쓰는 사람에게는, 앱이 켜져 있는 동안의 알림을 WebSocket 으로도 보낸다. */
+/**
+ * 푸시 토큰이 없는 아이폰 빌드를 쓰는 사람에게는, 앱이 켜져 있는 동안의 알림을 WebSocket 으로도 보낸다.
+ * 통화 진행(`phone_live`)은 토큰이 있어도 보낸다: 잠금 화면 현황은 앱이 켜져 있을 때 만든다.
+ */
 export class IosSocketPush extends SocketPush {
   protected override async transport(userId: string, taskId: string, dataFor: () => Promise<Record<string, string> | null>): Promise<void> {
     await super.transport(userId, taskId, async () => {
-      const [phone] = await this.db.select({ id: devices.id }).from(devices).where(and(eq(devices.userId, userId), eq(devices.platform, 'ios'), isNull(devices.fcmToken))).limit(1);
-      return phone ? dataFor() : null;
+      const data = await dataFor();
+      const token = data?.type === 'phone_live' ? undefined : isNull(devices.fcmToken);
+      const [phone] = await this.db.select({ id: devices.id }).from(devices).where(and(eq(devices.userId, userId), eq(devices.platform, 'ios'), token)).limit(1);
+      return phone ? data : null;
     });
   }
 }

@@ -9,6 +9,7 @@ import UserNotifications
 final class PickleAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
     /// 앱이 만들어지기 전에 누른 알림은 여기 담아 둔다.
     static var open: ((String, String, String) -> Void)?
+    static var presents: ((String, String) -> KotlinBoolean)?
     static var reply: ((String, @escaping (KotlinBoolean) -> Void) -> Void)?
 
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
@@ -25,9 +26,14 @@ final class PickleAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificati
         if FirebaseApp.app() != nil { Messaging.messaging().apnsToken = deviceToken }
     }
 
-    // 앞에 있는 동안의 원격 알림은 화면이 보여 준다. 앱이 직접 띄운 것(걸려 온 전화)은 보인다.
+    // 앞에 있는 동안의 원격 알림은 화면이 보여 준다. 받는 화면이 안 보이는 전화와 앱이 직접 띄운 것은 보인다.
+    @MainActor
     func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
-        notification.request.trigger is UNPushNotificationTrigger ? [] : [.banner, .sound]
+        let data = notification.request.content.userInfo
+        let type = data["type"] as? String ?? ""
+        let phone = data["phoneCallId"] as? String ?? ""
+        let shown = !(notification.request.trigger is UNPushNotificationTrigger) || PickleAppDelegate.presents?(type, phone).boolValue == true
+        return shown ? [.banner, .sound] : []
     }
 
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
@@ -78,11 +84,11 @@ final class PicklePush: NSObject, PushBridge, MessagingDelegate {
         if let fcmToken { onToken?(fcmToken) }
     }
 
-    func activity(key: String, state: String, title: String, body: String, ended: Bool, locked: Bool, onToken: @escaping (String) -> Void) {
+    func activity(key: String, state: String, title: String, body: String, ended: Bool, onToken: @escaping (String) -> Void) {
         let content = ActivityContent(state: PickleActivity.ContentState(state: state, title: title, body: body), staleDate: nil)
         var current = Activity<PickleActivity>.activities.first { $0.attributes.key == key }
         if current == nil, !ended {
-            current = try? Activity.request(attributes: PickleActivity(key: key, locked: locked), content: content, pushType: .token)
+            current = try? Activity.request(attributes: PickleActivity(key: key), content: content, pushType: .token)
         }
         guard let activity = current else { return }
         if watched.insert(activity.id).inserted {
@@ -94,9 +100,23 @@ final class PicklePush: NSObject, PushBridge, MessagingDelegate {
         }
         Task {
             if ended {
-                await activity.end(content, dismissalPolicy: .default)
+                await activity.end(content, dismissalPolicy: state == "removed" ? .immediate : .default)
             } else {
                 await activity.update(content)
+            }
+        }
+    }
+
+    func redrawActivities() {
+        for activity in Activity<PickleActivity>.activities {
+            Task { await activity.update(activity.content) }
+        }
+    }
+
+    func forget() {
+        Messaging.messaging().deleteToken { [weak self] _ in
+            Messaging.messaging().token { token, _ in
+                if let token { self?.onToken?(token) }
             }
         }
     }

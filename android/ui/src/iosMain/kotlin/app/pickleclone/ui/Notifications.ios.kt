@@ -1,5 +1,8 @@
 package app.pickleclone.ui
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import platform.Foundation.NSURL
 import platform.UIKit.UIApplication
 import platform.UIKit.UIApplicationOpenSettingsURLString
@@ -18,7 +21,7 @@ import platform.darwin.dispatch_get_main_queue
 /** 아이폰의 알림. 원격 푸시가 없는 빌드에서도 앱이 켜져 있는 동안의 알림은 뜬다. */
 object IosNotifications : Notifier {
     private val center get() = UNUserNotificationCenter.currentNotificationCenter()
-    private var denied = false
+    private var denied by mutableStateOf(false)
 
     /** 푸시를 받는 빌드는 작업 진행을 잠금 화면 현황으로 보인다. */
     var liveActivities = false
@@ -59,6 +62,20 @@ object IosNotifications : Notifier {
             },
         )
         center.addNotificationRequest(UNNotificationRequest.requestWithIdentifier(notice.id, content, null), null)
+    }
+
+    /** 같은 것이 이미 떠 있으면 다시 울리지 않는다. */
+    fun postOnce(notice: NoticeContent, hidden: Boolean, hiddenText: String) {
+        center.getDeliveredNotificationsWithCompletionHandler { delivered ->
+            val shown = delivered.orEmpty().filterIsInstance<UNNotification>().any { it.request.identifier == notice.id }
+            if (!shown) dispatch_async(dispatch_get_main_queue()) { post(notice, hidden, hiddenText) }
+        }
+    }
+
+    /** 로그아웃: 앞 계정의 알림을 남기지 않는다. */
+    fun removeAll() {
+        center.removeAllDeliveredNotifications()
+        center.removeAllPendingNotificationRequests()
     }
 
     fun remove(ids: List<String>) {

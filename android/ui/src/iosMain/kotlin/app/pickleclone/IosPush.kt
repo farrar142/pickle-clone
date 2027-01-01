@@ -6,7 +6,13 @@ interface PushBridge {
     fun register(onToken: (String) -> Unit)
 
     /** 작업·통화의 현황을 띄우거나 고친다. 새로 띄운 현황의 푸시 토큰은 [onToken] 으로 온다. */
-    fun activity(key: String, state: String, title: String, body: String, ended: Boolean, locked: Boolean, onToken: (String) -> Unit)
+    fun activity(key: String, state: String, title: String, body: String, ended: Boolean, onToken: (String) -> Unit)
 
     fun endActivities()
+
+    /** 떠 있는 현황을 다시 그린다(내용 숨기기가 바뀌었을 때). */
+    fun redrawActivities()
+
+    /** FCM 토큰을 버리고 새로 받는다. 새 것은 [register] 의 `onToken` 으로 온다. */
+    fun forget()
 }

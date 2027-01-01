@@ -285,4 +285,25 @@ describe('아이폰 푸시와 잠금 화면 현황', () => {
     await push.sendTaskDone({ userId, taskId: 't', cardId: 'c', title: '제목', ok: true, summary: '끝' });
     expect(published).toHaveLength(1);
   });
+
+  it('통화 진행은 토큰 있는 아이폰에도 WebSocket 으로 보내 현황을 만들게 한다', async () => {
+    const userId = await newSettingUser(e);
+    await e.t.db.insert(devices).values({ userId, platform: 'ios', fcmToken: `i-${userId}` });
+    const published: string[] = [];
+    const redis = { publish: async (_: string, raw: string) => published.push(raw) } as never;
+    const push = new IosSocketPush(e.t.db, redis);
+    await push.sendNotice(userId, { type: 'phone_live', phoneCallId: 'p', title: '통화' });
+    expect(published).toHaveLength(1);
+  });
+
+  it('끝난 현황의 토큰이 거절되면 현황만 지우고 기기의 푸시 토큰은 둔다', async () => {
+    const userId = await newSettingUser(e);
+    const [phone] = await e.t.db.insert(devices).values({ userId, platform: 'ios', fcmToken: `i-${userId}` }).returning();
+    await e.t.db.insert(liveActivities).values({ deviceId: phone!.id, userId, key: 't', token: 'ab' });
+    const fetchFn = (async (url: string) => (url.includes('oauth2') ? new Response(JSON.stringify({ access_token: 't', expires_in: 3600 })) : new Response('{}', { status: 404 }))) as typeof fetch;
+    const push = new FcmPush({ db: e.t.db, account, fetchFn });
+    await push.progress({ type: 'task_progress', userId, taskId: 't', cardId: 'c', seq: '1', state: 'running', title: '제목', body: '' }, { priority: 'NORMAL' });
+    expect(await e.t.db.select().from(liveActivities).where(eq(liveActivities.userId, userId))).toEqual([]);
+    expect((await e.t.db.select().from(devices).where(eq(devices.userId, userId)))[0]!.fcmToken).toBe(`i-${userId}`);
+  });
 });

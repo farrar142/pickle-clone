@@ -46,6 +46,7 @@ import app.pickleclone.ui.IosNotifications
 import app.pickleclone.ui.answeredRequests
 import app.pickleclone.ui.noticeContent
 import app.pickleclone.ui.pendingRequestData
+import app.pickleclone.ui.ringingData
 import org.jetbrains.compose.resources.getString
 import app.pickleclone.ui.resources.Res
 import app.pickleclone.ui.resources.notice_hidden
@@ -171,6 +172,10 @@ class IosApp(
     private fun leaveDevice() {
         pendingKeys.pending = null
         outbox.save(emptyList())
+        IosNotifications.removeAll()
+        push?.endActivities()
+        fcmToken = null
+        push?.forget()
     }
 
     private val sessions = SessionManager(api, store, leaveDevice = ::leaveDevice) { userId ->
@@ -276,16 +281,27 @@ class IosApp(
     )
 
     /** 앱이 앞에 있으면 표시는 화면이 한다(안드로이드와 같다). 걸려 온 전화만 알린다. */
-    private suspend fun notifyData(data: Map<String, String>) {
+    private suspend fun notifyData(data: Map<String, String>, once: Boolean = false) {
         if (push != null && (data["type"] == "task_progress" || data["type"] == "phone_live")) showActivity(data)
         val notice = noticeContent(data) ?: return
-        if (UIApplication.sharedApplication.applicationState == UIApplicationState.UIApplicationStateActive && notice.type != "phone") return
-        IosNotifications.post(notice, lock.enabled || lock.hideNotifications, getString(Res.string.notice_hidden))
+        if (UIApplication.sharedApplication.applicationState == UIApplicationState.UIApplicationStateActive && !presents(notice.type, notice.id)) return
+        val hidden = lock.enabled || lock.hideNotifications
+        val hiddenText = getString(Res.string.notice_hidden)
+        if (once) IosNotifications.postOnce(notice, hidden, hiddenText) else IosNotifications.post(notice, hidden, hiddenText)
+    }
+
+    /** 앱이 앞에 있어도 알릴 것인가: 전화는 받는 화면이 안 보이면 알린다. */
+    fun presents(type: String, phoneCallId: String): Boolean = type == "phone" && calls.phone?.onScreen(phoneCallId) != true
+
+    /** 알림 서비스 확장과 잠금 화면 현황이 읽는 값. */
+    private fun writeHidden() {
+        if (widgetGroup.isNotEmpty()) NSUserDefaults(suiteName = widgetGroup).setBool(lock.enabled || lock.hideNotifications, forKey = "hideNotifications")
     }
 
     private fun showActivity(data: Map<String, String>) {
         val key = data["taskId"] ?: data["phoneCallId"] ?: return
-        push?.activity(key, data["state"] ?: "running", data["title"].orEmpty(), data["body"].orEmpty(), data["ended"] != null, lock.enabled) { token ->
+        writeHidden()
+        push?.activity(key, data["state"] ?: "running", data["title"].orEmpty(), data["body"].orEmpty(), data["ended"] != null) { token ->
             scope.launch { sessions.authorized { api.registerLiveActivity(it, key, token) } }
         }
     }
@@ -317,10 +333,15 @@ class IosApp(
     private fun notifyOnLeave() {
         var task = UIBackgroundTaskInvalid
         task = UIApplication.sharedApplication.beginBackgroundTaskWithExpirationHandler { UIApplication.sharedApplication.endBackgroundTask(task) }
-        // 알림 서비스 확장이 읽는 값.
-        if (widgetGroup.isNotEmpty()) NSUserDefaults(suiteName = widgetGroup).setBool(lock.enabled || lock.hideNotifications, forKey = "hideNotifications")
+        writeHidden()
+        push?.redrawActivities()
         val chat = controller.chat.state.value
-        scope.launch { pendingRequestData(chat.cards, chat.answering).forEach { notifyData(it) } }
+        val phone = calls.phone
+        scope.launch {
+            pendingRequestData(chat.cards, chat.answering).forEach { notifyData(it, once = true) }
+            // 받는 화면을 두고 나갔다.
+            phone?.ringingId?.let { notifyData(ringingData(it, phone.ringingLabel.orEmpty())) }
+        }
     }
 
     init {
@@ -340,6 +361,7 @@ class IosApp(
         scope.launch { controller.effects.collect { if (it is Effect.OpenUrl) signInWithBrowser(it.url) } }
         NSNotificationCenter.defaultCenter.addObserverForName(UIApplicationWillEnterForegroundNotification, null, NSOperationQueue.mainQueue) {
             controller.chat.resume()
+            IosNotifications.refresh()
             if (controller.screen.value is Screen.Chat) keepVault()
         }
         NSNotificationCenter.defaultCenter.addObserverForName(UIApplicationDidEnterBackgroundNotification, null, NSOperationQueue.mainQueue) {

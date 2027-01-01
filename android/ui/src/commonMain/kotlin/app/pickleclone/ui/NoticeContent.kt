@@ -10,6 +10,16 @@ import app.pickleclone.ui.resources.notice_choice
 import app.pickleclone.ui.resources.notice_failed
 import app.pickleclone.ui.resources.notice_input
 import app.pickleclone.ui.resources.notice_permission
+import app.pickleclone.ui.resources.notice_takeover
+import app.pickleclone.ui.resources.notice_input_login
+import app.pickleclone.ui.resources.notice_input_code
+import app.pickleclone.ui.resources.notice_input_card
+import app.pickleclone.ui.resources.notice_input_secret
+import app.pickleclone.ui.resources.notice_input_access
+import app.pickleclone.ui.resources.notice_input_card_site
+import app.pickleclone.ui.resources.notice_input_item_site
+import app.pickleclone.ui.resources.notice_ring_body
+import app.pickleclone.ui.resources.notice_ring_title
 
 /** 푸시 데이터 하나가 만드는 알림. 같은 [id] 는 덮어쓴다. */
 data class NoticeContent(val id: String, val type: String, val title: String, val body: String? = null, val cardId: String? = null, val replies: Boolean = false)
@@ -51,7 +61,7 @@ suspend fun noticeContent(data: Map<String, String>): NoticeContent? {
 private fun JsonObject.text(key: String): String? = (this[key] as? JsonPrimitive)?.contentOrNull
 
 /** 앱을 나갈 때 아직 답을 기다리는 허락·입력 요청. 앞에 있는 동안 버린 푸시를 대신한다. */
-fun pendingRequestData(cards: Map<String, CardSnapshot>, answering: Set<String>): List<Map<String, String>> = cards.mapNotNull { (cardId, card) ->
+suspend fun pendingRequestData(cards: Map<String, CardSnapshot>, answering: Set<String>): List<Map<String, String>> = cards.mapNotNull { (cardId, card) ->
     val state = card.state as? JsonObject ?: return@mapNotNull null
     val requestId = state.text("requestId") ?: return@mapNotNull null
     if (state.text("status") != "open" || requestId in answering) return@mapNotNull null
@@ -59,11 +69,36 @@ fun pendingRequestData(cards: Map<String, CardSnapshot>, answering: Set<String>)
         put("type", "permission_request")
         put("requestId", requestId)
         put("cardId", cardId)
-        (state.text("title") ?: state.text("label") ?: state.text("site"))?.let { put("title", it) }
+        val form = state.text("form")
+        val title = when {
+            form != null -> inputTitle(form, state)
+            state.text("host") != null -> getString(Res.string.notice_takeover)
+            else -> state.text("title")
+        }
+        title?.let { put("title", it) }
         if (state.text("form") != null || state.text("host") != null) put("input", "1")
         if (card.state.isChoice()) put("choice", "1")
     }
 }
+
+/** 입력 카드의 알림 본문. 서버가 푸시에 싣는 제목과 같은 말이다. */
+private suspend fun inputTitle(form: String, state: JsonObject): String = when (form) {
+    "login" -> getString(Res.string.notice_input_login, state.text("site").orEmpty())
+    "code" -> getString(Res.string.notice_input_code, state.text("site").orEmpty())
+    "card" -> getString(Res.string.notice_input_card)
+    "access" -> getString(Res.string.notice_input_access)
+    "card_site" -> getString(Res.string.notice_input_card_site)
+    "item_site" -> getString(Res.string.notice_input_item_site)
+    else -> state.text("label") ?: getString(Res.string.notice_input_secret)
+}
+
+/** 걸려 오는 전화를 두고 나갔을 때의 알림. */
+suspend fun ringingData(phoneCallId: String, label: String): Map<String, String> = mapOf(
+    "type" to "phone",
+    "phoneCallId" to phoneCallId,
+    "title" to getString(Res.string.notice_ring_title),
+    "body" to getString(Res.string.notice_ring_body, label),
+)
 
 /** 답했거나 닫힌 요청. 떠 있는 알림을 거둔다. */
 fun answeredRequests(cards: Collection<CardSnapshot>): List<String> = cards.mapNotNull { card ->

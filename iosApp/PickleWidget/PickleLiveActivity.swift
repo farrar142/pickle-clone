@@ -26,10 +26,16 @@ struct PickleLiveActivity: Widget {
 private struct PickleActivityView: View {
     let context: ActivityViewContext<PickleActivity>
 
+    /// 앱 잠금·「알림 내용 숨기기」면 상태만 보인다.
+    private var hidden: Bool {
+        let group = Bundle.main.object(forInfoDictionaryKey: "PickleAppGroup") as? String ?? ""
+        return UserDefaults(suiteName: group)?.bool(forKey: "hideNotifications") ?? true
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(stateName(context.state.state)).font(.caption).foregroundStyle(.secondary)
-            if !context.attributes.locked {
+            if !hidden {
                 Text(context.state.title).font(.headline).lineLimit(1)
                 if !context.state.body.isEmpty {
                     Text(context.state.body).font(.subheadline).lineLimit(2)
