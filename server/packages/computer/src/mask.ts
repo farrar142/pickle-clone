@@ -49,6 +49,13 @@ const COLLECT = `(() => {
   const all = (${ALL})(document);
   const found = [];
   const clean = (s) => (s || '').replace(/\\s+/g, ' ').trim().slice(0, 300);
+  // 여러 요소에 나눠 그린 번호는 형제 조각을 이어 본다.
+  const joined = new Map();
+  for (const e of all) {
+    const parts = Array.from(e.children).filter((c) => /^[\\d\\s-]{1,6}$/.test(c.textContent || '') && /\\d/.test(c.textContent || ''));
+    const run = parts.map((c) => c.textContent).join('').replace(/\\D/g, '');
+    if (parts.length >= 2 && run.length >= 13 && run.length <= 19) for (const c of parts) joined.set(c, run);
+  }
   all.forEach((e, i) => {
     const tag = e.tagName.toLowerCase();
     const field = tag === 'input' || tag === 'textarea' || tag === 'select';
@@ -60,6 +67,7 @@ const COLLECT = `(() => {
       const whole = e.textContent || '';
       if (e.children.length && whole.length <= 80) own = whole;
     }
+    if (joined.has(e)) own = joined.get(e);
     if (!clean(own) && !field) return;
     const before = e.previousElementSibling || (e.parentElement && e.parentElement.previousElementSibling);
     const hint = [e.getAttribute('name'), e.id, e.getAttribute('placeholder'), e.getAttribute('aria-label'), ...Array.from(e.labels || [], (l) => l.textContent), before && (before.textContent || '').length <= 40 ? before.textContent : ''];
