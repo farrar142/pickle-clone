@@ -180,8 +180,22 @@ class FakeVault(private val fake: FakeServer) {
         return """{"body":"${B64u.encode(body.toByteArray())}","sig":"${B64u.encode(signer.generateSignature())}"}"""
     }
 
+    /** 외부 간편결제. null 이면 서버에 구현이 없다. */
+    var walletName: String? = null
+    private var walletConnected = false
+
+    private fun wallet(request: RecordedRequest): MockResponse {
+        val name = walletName ?: return json("""{"error":{"code":"wallet_unavailable"}}""", 404)
+        if (request.method == "POST") {
+            walletConnected = true
+            return json("""{"url":null}""")
+        }
+        return json("""{"name":"$name","connected":$walletConnected}""")
+    }
+
     private fun handle(request: RecordedRequest): MockResponse? {
         val path = request.path!!
+        if (path.startsWith("/v1/wallet")) return wallet(request)
         if (!path.startsWith("/v1/vault")) return null
         if (disabled) return json("""{"error":{"code":"vault_unavailable"}}""", 404)
         val method = request.method

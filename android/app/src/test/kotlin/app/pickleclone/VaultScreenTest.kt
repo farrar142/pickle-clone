@@ -539,6 +539,27 @@ class VaultScreenTest {
     }
 
     @Test
+    fun 간편결제는_서버에_구현이_있을_때만_결제_수단에_보이고_연결한다() {
+        makeKey()
+        node.walletName = "가짜 간편결제"
+        openPage("연결된 결제 수단", unlock = true)
+        awaitText("가짜 간편결제")
+        click("연결")
+        awaitText("연결됨")
+        rule.onNodeWithText("연결된 결제 수단이 없어요", substring = true).assertDoesNotExist()
+        assertEquals("{}", server.requests.single { it.method == "POST" && it.path == "/v1/wallet/connect" }.body.clone().readUtf8())
+    }
+
+    @Test
+    fun 간편결제_구현이_없으면_줄이_없다() {
+        makeKey()
+        openPage("연결된 결제 수단", unlock = true)
+        awaitText("카드 추가")
+        rule.waitUntil { server.requests.any { it.path == "/v1/wallet" } }
+        rule.onNodeWithText("연결").assertDoesNotExist()
+    }
+
+    @Test
     fun 넣지_않기는_거절이다() {
         makeKey()
         rule.setContent { Chat("card_site", cardSite) }

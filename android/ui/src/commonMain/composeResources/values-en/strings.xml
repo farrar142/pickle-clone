@@ -122,6 +122,9 @@
     <string name="vault_refused">Not filled</string>
     <string name="vault_payments_empty">No payment methods linked</string>
     <string name="vault_card_add">Add card</string>
+    <string name="vault_wallet_connect">Connect</string>
+    <string name="vault_wallet_connected">Connected</string>
+    <string name="vault_wallet_connect_failed">Couldn’t connect</string>
     <string name="vault_card_delete">Delete card</string>
     <string name="vault_card_delete_confirm">Delete the card ending %1$s?</string>
     <string name="vault_secrets_empty">No additional secrets</string>
