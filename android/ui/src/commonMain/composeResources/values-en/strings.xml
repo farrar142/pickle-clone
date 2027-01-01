@@ -39,8 +39,8 @@
     <string name="vault_access_done">Access turned on</string>
     <string name="vault_update_app">Please update the app</string>
     <string name="vault_create_key">Create encryption key</string>
-    <string name="vault_key_mismatch">This phone has a different encryption key</string>
-    <string name="vault_key_mismatch_title">This phone has a different\nencryption key</string>
+    <string name="vault_key_mismatch">This %1$s has a different encryption key</string>
+    <string name="vault_key_mismatch_title">This %1$s has a different\nencryption key</string>
     <string name="vault_key_mismatch_detail">Creating a new key erases saved logins, cards and secrets, and you will need to reconnect Google and Naver.</string>
     <string name="vault_protect">Your login is\nencrypted before saving</string>
     <string name="vault_protect_card">The card number and CVC you enter here are stored encrypted and aren’t sent to the AI model</string>
@@ -1133,7 +1133,7 @@
     <string name="transfer_unlock">Send key</string>
     <string name="transfer_sent">Key sent</string>
     <string name="transfer_stale">The QR changed. Scan again</string>
-    <string name="transfer_other_account">This QR is from another account. The key was not sent.</string>
+    <string name="transfer_other_account">This QR belongs to another account, so the key was not sent. Log out and log in again with the same account as the new device.</string>
     <string name="transfer_key_differs">This phone’s key differs from the current one, so it can’t be sent</string>
     <string name="transfer_not_found">No other device found nearby. Keep the two devices close and try again.</string>
     <string name="transfer_network_failed">Could not connect</string>
@@ -1297,4 +1297,8 @@
     <string name="vault_log_account_connected">Connected %1$s</string>
     <string name="vault_log_account_disconnected">Disconnected %1$s</string>
     <string name="vault_log_account_signed_in">Renewed %1$s sign-in</string>
+    <string name="device_phone">phone</string>
+    <string name="vault_key_sync_wait">Getting the key from another device on the same Apple account can take a few minutes.</string>
+    <string name="vault_proof_title">How to verify the secure server</string>
+    <string name="vault_proof_body">When the secure server runs in a sealed execution environment, the app checks the following before handing over your key, and sends nothing if any check fails. Anyone can follow the same steps.\n\n1. Get the attestation document from the secure server (GET /v1/vault/nodes).\n2. Check that its signature chains to the root certificate of the environment\'s vendor.\n3. Check that the image measurements in it (PCR0, 1, 2) equal the release values in the public transparency log.\n4. Check that the release was built from the public code repository and approved by the operator.\n\nThe secure server code is public, so you can build it yourself and compare the measurements.</string>
 </resources>

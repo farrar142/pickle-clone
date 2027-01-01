@@ -68,7 +68,7 @@ import org.jetbrains.compose.resources.stringResource
 
 /** 「연결된 앱 및 서비스」: 저장한 로그인의 목록과 바꾸기·연결 끊기. [editing] 은 연 항목의 id. */
 @Composable
-fun ConnectedApps(vault: Vault, editing: String?, onEdit: (String?) -> Unit) {
+fun ConnectedApps(vault: Vault, editing: String?, onSignOut: () -> Unit = {}, onEdit: (String?) -> Unit) {
     val revision by vault.revision.collectAsState()
     var attempt by remember { mutableIntStateOf(0) }
     var items by remember { mutableStateOf<VaultResult<List<VaultItemView>>?>(null) }
@@ -88,7 +88,7 @@ fun ConnectedApps(vault: Vault, editing: String?, onEdit: (String?) -> Unit) {
     val ready = LocalProactive.current.ready
     if (ready.connections && editing?.startsWith(CONNECT_PAGE) == true) return ConnectPage(vault, editing, onEdit)
     if (editing == ACCESS_LOG) return AccessLogScreen(vault)
-    if (editing == KEY_SEND) return KeySendScreen(vault) { onEdit(null) }
+    if (editing == KEY_SEND) return KeySendScreen(vault, onClose = { onEdit(null) }, onSignOut = onSignOut)
     Box(Modifier.fillMaxSize()) {
         when (val s = items) {
             null -> Progress(Modifier.align(Alignment.Center))

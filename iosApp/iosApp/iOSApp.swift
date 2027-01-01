@@ -22,7 +22,9 @@ struct iOSApp: App {
             widgetGroup: setting("PickleAppGroup"),
             widgetKeychainGroup: setting("PickleKeychainGroup"),
             widgetReloader: TimelineReloader(),
-            liveUrl: setting("PickleLiveURL")
+            liveUrl: setting("PickleLiveURL"),
+            vaultNodeTrust: setting("PickleVaultNodeTrust"),
+            keySync: setting("PickleKeySync")
         )
         self.pickle = pickle
         // 위젯 버튼의 인텐트는 앱 프로세스에서 돈다.

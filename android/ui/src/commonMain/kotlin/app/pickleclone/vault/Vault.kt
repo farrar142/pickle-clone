@@ -41,10 +41,14 @@ class AccessReport(
     val items: List<VaultItemView>,
 )
 
-/** 앱이 받는 노드는 빌드 설정이 정한다. 서버 응답으로 바뀌지 않는다. */
-fun nodeVerifier(platform: String): NodeVerifier = when (platform) {
-    "local" -> LocalNodeVerifier()
-    else -> error("모르는 노드 플랫폼: $platform")
+/**
+ * 앱이 받는 노드는 빌드 설정이 정한다. 서버 응답으로 바뀌지 않는다.
+ * [trust] 가 비어 있으면 `local` 개발 노드, 있으면 그 값([NodeTrust.parse] 의 JSON, base64url)으로 확인한 봉인 실행 환경 노드만 받는다.
+ */
+fun nodeVerifier(trust: String): NodeVerifier {
+    if (trust.isBlank()) return LocalNodeVerifier()
+    val json = requireNotNull(B64u.decode(trust.trim())) { "노드 확인 설정이 base64url 이 아니다" }
+    return NitroNodeVerifier(NodeTrust.parse(json.decodeToString()))
 }
 
 /**
@@ -143,6 +147,9 @@ class Vault(
         _revision.value += 1
     }
 
+    /** 키가 같은 계정의 기기들로 동기화되는가. 찾는 데 몇 분 걸릴 수 있다고 알린다. */
+    val keysSynced: Boolean get() = keys.synced
+
     suspend fun status(): VaultResult<VaultStatus> {
         val userId = userId() ?: return VaultResult.Failed(VaultError.Failed)
         val overview = when (val r = sessions.authorized { api.overview(it) }) {
@@ -152,7 +159,18 @@ class Vault(
         val serverKey = overview.key ?: return VaultResult.Ok(VaultStatus(KeyState.NoServerKey, overview))
         return withContext(io) {
             try {
-                val mine = loadKeys(userId)?.use { it.keyId }
+                var mine = loadKeys(userId)?.use { it.keyId }
+                // 같은 계정의 다른 기기에서 바꾼 키가 동기화돼 왔으면 그것을 쓴다.
+                if (mine != serverKey.keyId) {
+                    keys.syncedCopy(userId)?.let { copy ->
+                        val copied = AccountKeys.derive(copy).use { it.keyId }
+                        if (copied == serverKey.keyId) {
+                            keys.save(userId, copy)
+                            mine = copied
+                        }
+                        copy.fill(0)
+                    }
+                }
                 VaultResult.Ok(VaultStatus(if (mine == serverKey.keyId) KeyState.Ready else KeyState.Mismatch, overview))
             } catch (_: Exception) {
                 VaultResult.Failed(VaultError.Device)

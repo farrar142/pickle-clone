@@ -1,5 +1,8 @@
 package app.pickleclone
 
+import androidx.compose.ui.test.hasText
+import app.pickleclone.vault.TransferKeyPair
+import app.pickleclone.vault.TransferQr
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -67,6 +70,22 @@ class KeyTransferScreenTest {
         compose.runOnIdle { state = state.copy(nearby = true) }
         compose.onNodeWithText("보내기").assertIsEnabled().performClick()
         compose.onNodeWithText("키를 보내려면 화면 잠금을 켜 주세요").assertExists()
+    }
+
+    @Test
+    fun `다른 계정의 QR 이면 로그아웃을 권한다`() {
+        val server = FakeServer()
+        val vault = FakeVault(server).vault(Harness(server))
+        val other = TransferQr("request-1", "user-other", TransferKeyPair().publicKey).encode()
+        val device = object : TransferDevice by UnlockedOrNot(locked = true) {
+            override val scanner = QrScanner { other }
+        }
+        var signedOut = 0
+        compose.setContent { PickleTheme { CompositionLocalProvider(LocalTransferDevice provides device) { KeySendScreen(vault, onClose = {}, onSignOut = { signedOut++ }) } } }
+        compose.waitUntil(5_000) { compose.onAllNodes(hasText("로그아웃")).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("로그아웃").performClick()
+        compose.runOnIdle { assertEquals(1, signedOut) }
+        server.shutdown()
     }
 
     @Test

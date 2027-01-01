@@ -3,12 +3,14 @@
 import { randomBytes } from 'node:crypto';
 import { VaultError, type VaultErrorCode } from './errors.js';
 import { hpkeOpen, x25519PublicOf } from './hpke.js';
-import type { CommandEnvelope, SignedMessage, VaultNodeInfo, VaultRecord } from './record.js';
+import type { CommandEnvelope, SignedMessage, VaultNodeApproval, VaultNodeInfo, VaultRecord } from './record.js';
 import type { ConnectedRecord, ConnectedVault, Definitions, DelegationPresence, MailAnswer, MailCall, ReleaseRequest, SecretVault, StoreRequest } from './vault.js';
 
 export interface EnclaveNodeVaultConfig {
   /** [정의에 적는 출처, 폰이 여는 출처]. */
   authorizeOpen?: Array<[string, string]>;
+  /** `VAULT_NODE_APPROVAL`. 봉인 실행 환경 노드에만 붙인다. */
+  approval?: VaultNodeApproval;
   /** `VAULT_GATE_URL` */
   url: string;
   /** 호출자(api 또는 worker)의 gate 토큰. 토큰마다 쓸 수 있는 경로가 다르다. */
@@ -212,7 +214,8 @@ export class EnclaveNodeVault implements SecretVault {
     const info = await this.call<VaultNodeInfo>('attestation');
     text(info.node);
     text(info.document);
-    return [{ v: info.v, platform: info.platform, node: info.node, release: info.release, document: info.document }];
+    const node = { v: info.v, platform: info.platform, node: info.node, release: info.release, document: info.document };
+    return [info.platform === 'nitro' ? { ...node, ...this.config.approval } : node];
   }
 
   // `node` 는 한 대라 고를 것이 없다. 다른 노드에 봉인한 명령은 노드가 `wrong_node` 로 거절한다.

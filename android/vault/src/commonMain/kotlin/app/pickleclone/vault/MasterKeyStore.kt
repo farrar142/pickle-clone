@@ -8,6 +8,12 @@ interface MasterKeyStore {
     fun save(userId: String, masterKey: ByteArray)
 
     fun delete(userId: String)
+
+    /** 사본을 같은 계정의 기기들이 함께 쓰는가. 다른 기기에서 만든 키가 늦게 올 수 있다. */
+    val synced: Boolean get() = false
+
+    /** 함께 쓰는 사본. [load] 의 키가 서버의 것과 다를 때 본다. */
+    fun syncedCopy(userId: String): ByteArray? = null
 }
 
 /** 기기 밖으로 나가지 않는 키로 감싼다. `aad` 가 다르면 풀리지 않는다. */

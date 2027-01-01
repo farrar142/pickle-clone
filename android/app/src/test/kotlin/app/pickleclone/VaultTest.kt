@@ -1,5 +1,8 @@
 package app.pickleclone
 
+import org.junit.Assert.assertThrows
+import app.pickleclone.vault.nodeVerifier
+import app.pickleclone.vault.LocalNodeVerifier
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.jsonArray
@@ -40,6 +43,13 @@ class VaultTest {
     private fun record(json: kotlinx.serialization.json.JsonElement) = WireJson.decodeFromString<VaultRecord>(json.toString())
 
     private fun seen() = node.commands.last().getValue("seen")
+
+    @Test
+    fun 노드_확인_값이_없으면_개발_노드이고_읽지_못하면_받지_않는다() {
+        assertTrue(nodeVerifier("") is LocalNodeVerifier)
+        assertThrows(Exception::class.java) { nodeVerifier("!!") }
+        assertThrows(Exception::class.java) { nodeVerifier("e30") }
+    }
 
     @Test
     fun 키_상태는_서버_키와_기기_키를_맞춰_본다() {

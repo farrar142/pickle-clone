@@ -172,7 +172,7 @@ class MyScreenTest {
     fun 약관과_처리방침을_앱_안에서_연다() {
         open(loadDevices = { error("문서 화면은 서버를 부르지 않는다") })
         rule.onNodeWithText("개인 정보 보호 안내").performScrollTo().performClick()
-        for ((row, body) in listOf("이용약관" to "제1조 (목적)", "개인정보 처리방침" to "최소한의 정보만")) {
+        for ((row, body) in listOf("이용약관" to "제1조 (목적)", "개인정보 처리방침" to "최소한의 정보만", "보안 서버 확인 방법" to "PCR0")) {
             rule.onNodeWithText(row).performClick()
             rule.onNodeWithText(body, substring = true).assertExists()
             rule.onNodeWithContentDescription("뒤로").performClick()
