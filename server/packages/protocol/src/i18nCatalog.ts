@@ -1424,6 +1424,8 @@ export const CATALOG: ReadonlyArray<readonly [ko: string, en: string, ja: string
   ['드라이브에 올리지 못했어요', 'Couldn’t upload to Drive', 'ドライブにアップロードできませんでした'],
   ['드라이브 문서를 고쳤어요', 'Edited the Drive document', 'ドライブの文書を編集しました'],
   ['드라이브 문서를 고치지 못했어요', 'Couldn’t edit the Drive document', 'ドライブの文書を編集できませんでした'],
+  ['드라이브에 올렸는지 확인하지 못했어요', 'Couldn’t confirm the upload to Drive', 'ドライブへのアップロードを確認できませんでした'],
+  ['드라이브 문서를 고쳤는지 확인하지 못했어요', 'Couldn’t confirm the Drive document edit', 'ドライブの文書の編集を確認できませんでした'],
   ['드라이브 파일 찾기', 'Find Drive files', 'ドライブのファイル検索'],
   ['드라이브 파일 읽기', 'Read Drive file', 'ドライブのファイル読み取り'],
   ['드라이브에 올리기', 'Upload to Drive', 'ドライブへのアップロード'],

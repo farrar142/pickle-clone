@@ -1,7 +1,7 @@
 // 드라이브 도구(명세 21 §16.35). 구글과 풀이기는 가짜 서버만 쓴다.
 import { createHash } from 'node:crypto';
 import { eq } from 'drizzle-orm';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { artifacts, connectFlows, connections, messages, tasks, vaultKeys } from '@pickle/db';
 import { loadConnectSettings } from '@pickle/protocol';
 import { MemoryStore } from '@pickle/storage';
@@ -160,6 +160,34 @@ describe('드라이브 도구', () => {
     expect(card.rows.at(-1)!.value).toContain('서식이 일부 빠질 수');
     expect(await original.run(call1, [], { ...card.pin, requestId: crypto.randomUUID() })).toMatchObject({ ok: true });
     expect(file.data.toString()).toBe('일정');
+  });
+
+  it('올리기가 답을 못 받으면 드라이브에서 다시 읽고, 그래도 모르면 모른다고 한다', async () => {
+    const me = await connected(['mail', 'calendar', 'drive']);
+    await e.t.db.update(connections).set({ actions: { driveUpload: 'allow' } }).where(eq(connections.id, me.connectionId));
+    const objectKey = `test/${me.userId}/보고.docx`;
+    await store.put(objectKey, new TextEncoder().encode('보고'), 'application/octet-stream');
+    const [art] = await e.t.db.insert(artifacts).values({ userId: me.userId, name: '보고.docx', mime: 'application/octet-stream', size: 6, objectKey, clientId: crypto.randomUUID() }).returning();
+    const tools = await loadTaskTools(features, { userId: me.userId, taskId: me.taskId });
+    const real = fetch;
+    /** 올리기 요청만 가로챈다. */
+    const upload = async (answer: (send: () => Promise<Response>) => Promise<Response>) => {
+      const spy = vi.spyOn(globalThis, 'fetch').mockImplementation((url, init) => (String(url).includes('/upload/') ? answer(() => real(url, init)) : real(url, init)));
+      try {
+        return await tools.run(call('upload_drive_file', { artifactId: art!.id }));
+      } finally {
+        spy.mockRestore();
+      }
+    };
+    const cut = () => Promise.reject(new DOMException('timeout', 'TimeoutError'));
+
+    const applied = await upload(async (send) => (await send(), cut()));
+    expect(applied).toMatchObject({ ok: true, label: '드라이브에 올렸어요' });
+    const unknown = await upload(cut);
+    expect(unknown).toMatchObject({ ok: false, label: '드라이브에 올렸는지 확인하지 못했어요' });
+    expect(unknown.text).toContain('확인하지 못했다');
+    const refused = await upload(async () => new Response('{}', { status: 403 }));
+    expect(refused).toMatchObject({ ok: false, label: '드라이브에 올리지 못했어요' });
   });
 
   it('드라이브를 끄면 도구가 사라진다', async () => {
