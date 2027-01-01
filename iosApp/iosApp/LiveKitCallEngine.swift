@@ -17,6 +17,8 @@ final class LiveKitCallEngine: NSObject, CallEngine, RoomDelegate, @unchecked Se
 
     func connect(url: String, token: String, listener: CallEngineListener, done: CallEngineResult) {
         self.listener = listener
+        // 시스템 통화가 아니면(걸려 온 연습 전화, 올리지 못한 통화) 오디오 세션은 SDK 가 켠다.
+        if !PickleSystemCall.holdsAudio { PickleSystemCall.releaseAudio() }
         room.add(delegate: self)
         interruption = NotificationCenter.default.addObserver(
             forName: AVAudioSession.interruptionNotification, object: nil, queue: .main

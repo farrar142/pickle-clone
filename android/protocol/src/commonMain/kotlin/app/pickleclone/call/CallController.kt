@@ -25,6 +25,11 @@ interface CallForeground {
     fun start(pickleName: String)
 
     fun stop()
+
+    /** 상대가 들어와 통화가 이어졌다. */
+    fun connected() {}
+
+    fun muted(muted: Boolean) {}
 }
 
 enum class CallPhase { Connecting, Active, Reconnecting, Ended }
@@ -97,7 +102,12 @@ class CallController(
     }
 
     fun toggleMute() {
-        val muted = !(_state.value ?: return).muted
+        setMuted(!(_state.value ?: return).muted)
+    }
+
+    fun setMuted(muted: Boolean) {
+        if (session == null || _state.value?.muted == muted) return
+        foreground.muted(muted)
         _state.update { it?.copy(muted = muted) }
         val transport = session?.transport ?: return
         scope.launch { transport.setMuted(muted) }
@@ -151,7 +161,10 @@ class CallController(
     private fun onTransport(s: Session, event: TransportEvent) {
         if (session !== s) return
         when (event) {
-            TransportEvent.AgentJoined -> _state.update { it?.copy(phase = CallPhase.Active, activeSince = it.activeSince ?: now()) }
+            TransportEvent.AgentJoined -> {
+                if (_state.value?.activeSince == null) foreground.connected()
+                _state.update { it?.copy(phase = CallPhase.Active, activeSince = it.activeSince ?: now()) }
+            }
             TransportEvent.Reconnecting -> _state.update { it?.copy(phase = CallPhase.Reconnecting) }
             TransportEvent.Reconnected -> _state.update { it?.copy(phase = if (it.activeSince == null) CallPhase.Connecting else CallPhase.Active) }
             // 서버가 끝낸 것이면 `call.changed` 가 까닭을 알려 준다.
