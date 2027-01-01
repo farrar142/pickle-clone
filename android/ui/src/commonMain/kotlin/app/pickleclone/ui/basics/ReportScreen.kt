@@ -42,13 +42,22 @@ import app.pickleclone.protocol.TrayState
 import app.pickleclone.ui.AttachmentTrayRow
 import app.pickleclone.ui.AttachmentUi
 import app.pickleclone.ui.LocalReports
+import app.pickleclone.ui.LocalFeedbackEmail
+import app.pickleclone.ui.feedbackUri
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.platform.LocalUriHandler
 import app.pickleclone.ui.osName
 import app.pickleclone.ui.peer.CheckRow
 import app.pickleclone.ui.rememberAttachmentPicker
 import app.pickleclone.ui.resources.Res
 import app.pickleclone.ui.resources.report_attach
-import app.pickleclone.ui.resources.report_body
-import app.pickleclone.ui.resources.report_body_help
+import app.pickleclone.ui.resources.report_actual
+import app.pickleclone.ui.resources.report_expected
+import app.pickleclone.ui.resources.report_problem
+import app.pickleclone.ui.resources.report_problem_help
+import app.pickleclone.ui.resources.report_repro
+import app.pickleclone.ui.resources.report_thanks
+import app.pickleclone.ui.resources.report_title
 import app.pickleclone.ui.resources.report_failed
 import app.pickleclone.ui.resources.report_files_add
 import app.pickleclone.ui.resources.report_files_too_many
@@ -62,12 +71,14 @@ import app.pickleclone.ui.resources.report_kind_privacy
 import app.pickleclone.ui.resources.report_kind_voice
 import app.pickleclone.ui.resources.report_limit
 import app.pickleclone.ui.resources.report_send
-import app.pickleclone.ui.resources.report_sent
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
 
 private const val BODY_MIN = 10
-private const val BODY_MAX = 2000
+/** 칸 하나의 글자 수. 네 칸과 머리말을 합쳐 서버 한도(2000) 안이다. */
+private const val FIELD_MAX = 450
+
+private val FIELDS = listOf(Res.string.report_problem, Res.string.report_repro, Res.string.report_expected, Res.string.report_actual)
 
 private val KINDS = listOf(
     "chat" to Res.string.report_kind_chat,
@@ -84,7 +95,17 @@ private val KINDS = listOf(
 internal fun ReportScreen(messageText: String? = null) {
     val reports = LocalReports.current ?: return
     var kind by rememberSaveable { mutableStateOf(if (messageText != null) "chat" else null) }
-    var body by rememberSaveable { mutableStateOf("") }
+    var problem by rememberSaveable { mutableStateOf("") }
+    var repro by rememberSaveable { mutableStateOf("") }
+    var expected by rememberSaveable { mutableStateOf("") }
+    var actual by rememberSaveable { mutableStateOf("") }
+    val values = listOf(problem, repro, expected, actual)
+    val labels = FIELDS.map { stringResource(it) }
+    val body = labels.zip(values).filter { it.second.isNotBlank() }.joinToString("\n\n") { (label, value) -> "$label\n${value.trim()}" }
+    // 운영자에게는 「의견 보내기」와 같이 메일 앱으로 전한다.
+    val email = LocalFeedbackEmail.current
+    val uris = LocalUriHandler.current
+    val subject = stringResource(Res.string.report_title)
     var attach by rememberSaveable { mutableStateOf(false) }
     var sent by rememberSaveable { mutableStateOf(false) }
     var sending by remember { mutableStateOf(false) }
@@ -96,13 +117,13 @@ internal fun ReportScreen(messageText: String? = null) {
     DisposableEffect(files) { onDispose { files?.tray?.clear() } }
     LaunchedEffect(files) { files?.tray?.refreshPolicy() }
     if (sent) {
-        EmptyView(stringResource(Res.string.report_sent))
+        EmptyView(stringResource(Res.string.report_thanks))
         return
     }
     // 적는 글이 늘면 치는 줄까지 민다.
     val typing = remember { BringIntoViewRequester() }
     var focused by remember { mutableStateOf(false) }
-    LaunchedEffect(body) { if (focused) typing.bringIntoView() }
+    LaunchedEffect(values) { if (focused) typing.bringIntoView() }
     Column(Modifier.fillMaxSize().imePadding()) {
     // 보내기는 키보드 위에 남고, 적는 것만 민다.
     Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())) {
@@ -115,7 +136,21 @@ internal fun ReportScreen(messageText: String? = null) {
             )
         }
         Column(Modifier.fillMaxWidth().padding(PickleTheme.spacing.screenHorizontal), verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.md)) {
-            PickleField(body, { body = it.take(BODY_MAX) }, stringResource(Res.string.report_body), help = stringResource(Res.string.report_body_help), singleLine = false, modifier = Modifier.bringIntoViewRequester(typing).onFocusChanged { focused = it.hasFocus })
+            val setters = listOf<(String) -> Unit>({ problem = it }, { repro = it }, { expected = it }, { actual = it })
+            var last by remember { mutableIntStateOf(0) }
+            values.forEachIndexed { at, value ->
+                PickleField(
+                    value,
+                    { setters[at](it.take(FIELD_MAX)) },
+                    labels[at],
+                    help = if (at == 0) stringResource(Res.string.report_problem_help) else null,
+                    singleLine = false,
+                    modifier = Modifier.then(if (last == at) Modifier.bringIntoViewRequester(typing) else Modifier).onFocusChanged {
+                        if (it.hasFocus) last = at
+                        if (last == at) focused = it.hasFocus
+                    },
+                )
+            }
             if (messageText != null) {
                 Text(messageText, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 CheckRow(stringResource(Res.string.report_attach), attach) { attach = it }
@@ -129,12 +164,15 @@ internal fun ReportScreen(messageText: String? = null) {
             PickleButton(
                 stringResource(Res.string.report_send),
                 {
-                    val report = ReportRequest(kind.orEmpty(), body.trim(), messageText?.takeIf { attach }, reports.appVersion, osName(), reports.model, tray?.items?.mapNotNull { it.artifactId }.orEmpty())
+                    val report = ReportRequest(kind.orEmpty(), body, messageText?.takeIf { attach }, reports.appVersion, osName(), reports.model, tray?.items?.mapNotNull { it.artifactId }.orEmpty())
                     sending = true
                     failure = null
                     scope.launch {
                         when (val r = reports.send(report)) {
-                            is ApiResult.Ok -> sent = true
+                            is ApiResult.Ok -> {
+                                sent = true
+                                if (email != null) runCatching { uris.openUri(feedbackUri(email, "$subject: ${kind.orEmpty()}", body)) }
+                            }
                             is ApiResult.Failure -> failure = r.status
                             is ApiResult.NetworkError -> failure = 0
                         }
@@ -142,7 +180,7 @@ internal fun ReportScreen(messageText: String? = null) {
                     }
                 },
                 Modifier.fillMaxWidth(),
-                enabled = !sending && kind != null && body.trim().length >= BODY_MIN && tray?.canSend != false,
+                enabled = !sending && kind != null && problem.trim().length >= BODY_MIN && tray?.canSend != false,
             )
         }
     }

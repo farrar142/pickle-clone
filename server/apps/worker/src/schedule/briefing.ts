@@ -444,11 +444,11 @@ export const briefingFeature: WorkerFeature = {
   async chatTools(deps, ctx) {
     const [mine] = await deps.db.select({ state: schedules.state }).from(schedules).where(and(eq(schedules.userId, ctx.userId), eq(schedules.kind, 'briefing'), isNull(schedules.deletedAt)));
     if (mine) {
-      return { tools: {}, guides: ['- 아침 브리핑의 시각·담을 것(include)·덧붙이는 부탁(quotes)은 그 예약을 update_schedule 로 바꿉니다. 멈춘 것은 사용자가 말했을 때 resume 으로 다시 켭니다.'], run: async () => [] };
+      return { tools: {}, guides: ['- 아침 브리핑의 시각·담을 것(include)·덧붙이는 부탁(quotes)은 그 예약을 update_schedule 로 바꿉니다. 멈춘 것은 사용자가 말했을 때 resume 으로 다시 켭니다.'], plain: true, run: async () => [] };
     }
     return {
       tools: briefingToolSet(),
-      guides: ['- 아침 브리핑은 지금 꺼져 있습니다. 사용자가 켜 달라고 말하면 turn_on_briefing 을 씁니다(create_schedule 이 아닙니다). 사용자가 말하기 전에는 켜지 않습니다.'],
+      guides: ['- 아침 브리핑은 지금 꺼져 있습니다. 사용자가 켜 달라고 말하면 turn_on_briefing 을 씁니다(create_schedule 이 아닙니다). 사용자가 말하기 전에는 켜지 않습니다.'], plain: true,
       async run(calls) {
         const out: ChatToolResult[] = [];
         for (const call of calls) if (call.name === TURN_ON_BRIEFING) out.push({ ...(await runTurnOn(deps, ctx, call)), about: { op: 'create', tool: 'briefing', words: [], quotes: null } });

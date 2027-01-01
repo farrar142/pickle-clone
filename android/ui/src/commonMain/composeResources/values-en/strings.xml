@@ -200,6 +200,13 @@
     <string name="vault_totp_label">Two-step verification key</string>
     <string name="vault_totp_keep">Saved · type to replace</string>
     <string name="vault_apps_logins">Logins</string>
+    <string name="partner_title">Partner services</string>
+    <string name="partner_travel">Travel booking</string>
+    <string name="partner_gift">Gifts</string>
+    <string name="partner_business">Business services</string>
+    <string name="partner_proxy">Errands</string>
+    <string name="partner_consult">Expert consultation</string>
+    <string name="partner_signature">E-signature</string>
     <string name="vault_disconnect">Disconnect</string>
     <string name="vault_disconnect_confirm">Disconnect %1$s?</string>
     <string name="vault_disconnect_message">The saved password and verification key for %1$s will be deleted.</string>
@@ -662,6 +669,7 @@
     <string name="voice_sunhi">SunHi</string>
     <string name="voice_injoon">InJoon</string>
     <string name="voice_save_failed">Could not save. Please tap again.</string>
+    <string name="voice_reset">The voice you picked is no longer available, so the default voice is back.</string>
     <string name="peer_arrow">→</string>
     <string name="account_login">Sign in</string>
     <string name="error_invite_invalid">Check the invite code.</string>
@@ -674,7 +682,7 @@
     <string name="terms_body">Article 1 (Purpose) These terms set out the conditions and procedures for using the Pickle Clone service and the rights and duties of users and the operator.\n\nArticle 2 (Personal information) The service collects and keeps only the minimum information needed to help with conversations.\n\nArticle 3 (AI processing) So that AI can answer and do tasks, chats, memories and content read from connected accounts and your phone are processed by the AI providers the operator chooses. Chats, memories and content are not sold or used for ads.</string>
     <string name="my_terms">Terms of use</string>
     <string name="privacy_title">Privacy policy</string>
-    <string name="privacy_body">The service collects and keeps only the minimum information needed to help with conversations.\n\nWhen you connect Google or Naver, mail and events within the scope you agreed to are read and used only for features shown on screen, such as chat answers, adding events, morning briefings, schedules and memory. They are not used for ads, sale or training general-purpose models.\n\nSo that AI can answer and do tasks, chats, memories and content read from connected accounts and your phone are processed by the AI providers the operator chooses. Chats, memories and content are not sold or used for ads.\n\nThe operator does not open your content without your consent. Connection tokens and content are encrypted in transit and at rest.\n\nUse and transfer of information received from Google APIs complies with the Google API Services User Data Policy, including the Limited Use requirements.</string>
+    <string name="privacy_body">The service collects and keeps only the minimum information needed to help with conversations.\n\nWhen you connect Google or Naver, mail and events within the scope you agreed to are read and used only for features shown on screen, such as chat answers, adding events, morning briefings, schedules and memory. They are not used for ads, sale or training general-purpose models.\n\nSo that AI can answer and do tasks, chats, memories and content read from connected accounts and your phone are processed by the AI providers the operator chooses. Chats, memories and content are not sold or used for ads.\n\nThe operator opens your content only as described in “Data and privacy”. Connection tokens and content are encrypted in transit and at rest.\n\nUse and transfer of information received from Google APIs complies with the Google API Services User Data Policy, including the Limited Use requirements.</string>
     <string name="error_invalid_profile">Check your name and date of birth.</string>
     <string name="error_invalid_pickle_name">Enter a Pickle name of up to 40 characters.</string>
     <string name="tab_chat">Chat</string>

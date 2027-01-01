@@ -770,7 +770,7 @@ export function realPhoneTools(opts: CallFeatureOptions) {
     async chatTools(deps: FeatureDeps, ctx: ChatToolContext, inCall: { callId: string } | null): Promise<ChatTools> {
       return {
         tools: realPhoneCallToolSet({ phonebook: !!phonebookKey }),
-        guides: [realGuide(!!phonebookKey)],
+        guides: [realGuide(!!phonebookKey)], plain: true,
         connected: { phone: true },
         run: async (requests: AgentCall[]) => {
           const out: ChatToolResult[] = [];
@@ -788,7 +788,7 @@ export function realPhoneTools(opts: CallFeatureOptions) {
       if (!lookup) return null;
       return {
         tools: proposePhoneCallToolSet(),
-        guides: [LOOKUP_GUIDE],
+        guides: [LOOKUP_GUIDE], plain: true,
         connected: { phone: true },
         run: async (call, seen = []) =>
           call.name === PROPOSE_PHONE_CALL ? propose(deps, ctx.userId, lookup, call, seen, ctx.taskId) : { ok: false, label: '실행하지 않았어요', text: `알 수 없는 도구: ${call.name}` },

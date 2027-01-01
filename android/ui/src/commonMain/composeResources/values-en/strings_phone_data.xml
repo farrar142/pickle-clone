@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="phone_data_title">Phone data</string>
+    <string name="phone_data_allow">Allow access</string>
+    <string name="phone_data_allow_title">Allow access to %1$s</string>
+    <string name="phone_data_notice">Read only when a task needs it. What is read passes through the server and the model provider.</string>
+    <string name="phone_data_notice_alarm">Sets and turns off the alarms you ask for, and runs timers.</string>
+    <string name="phone_kind_alarm">Alarms and timers</string>
+    <string name="phone_kind_reminders">Reminders</string>
+    <string name="phone_kind_photos">Photo library</string>
+    <string name="phone_kind_music">Music</string>
+    <string name="phone_kind_steps">Steps</string>
+    <string name="phone_kind_screen_time">Screen time</string>
+</resources>

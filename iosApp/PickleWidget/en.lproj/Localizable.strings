@@ -17,3 +17,9 @@
 "widget.volume %@" = "Volume %@";
 "widget.volume.down" = "Volume down";
 "widget.volume.up" = "Volume up";
+"activity.running" = "Working";
+"activity.input" = "Input needed";
+"activity.approval" = "Approval needed";
+"activity.done" = "Done";
+"activity.failed" = "Couldn’t do it";
+"activity.removed" = "Removed";

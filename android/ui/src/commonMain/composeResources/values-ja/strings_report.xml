@@ -13,13 +13,16 @@
     <string name="report_kind_privacy">個人情報・公開範囲</string>
     <string name="report_kind_account">アカウント</string>
     <string name="report_kind_other">その他</string>
-    <string name="report_body">説明</string>
-    <string name="report_body_help">何をしたか、何を期待したか、実際どうなったかを10文字以上で書いてください。</string>
     <string name="report_attach">この文章も送る</string>
     <string name="report_send">送る</string>
-    <string name="report_sent">送りました</string>
     <string name="report_failed">送れませんでした</string>
     <string name="report_limit">報告は1日5件まで送れます</string>
     <string name="report_files_add">スクリーンショット・録画を添付</string>
     <string name="report_files_too_many">5個まで添付できます</string>
+    <string name="report_problem">問題</string>
+    <string name="report_repro">再現手順</string>
+    <string name="report_expected">期待した結果</string>
+    <string name="report_actual">実際の結果</string>
+    <string name="report_problem_help">何が問題か10文字以上で書いてください。</string>
+    <string name="report_thanks">お送りいただきありがとうございます</string>
 </resources>

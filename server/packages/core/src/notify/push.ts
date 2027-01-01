@@ -1,7 +1,7 @@
 import { localizeDeep, type NoticePushData, type PeerPushData, type TaskProgressPushData } from '@pickle/protocol';
 import { createSign } from 'node:crypto';
-import { eq, isNotNull, and } from 'drizzle-orm';
-import { devices, users, type Db } from '@pickle/db';
+import { eq, isNotNull, isNull, and } from 'drizzle-orm';
+import { devices, liveActivities, users, type Db } from '@pickle/db';
 import { eventChannel } from '@pickle/events';
 import type { Redis } from 'ioredis';
 import { gatedPush } from './gate.js';
@@ -203,6 +203,42 @@ abstract class DataPush implements PushSender {
   }
 }
 
+/** 알림으로 띄우지 않고 잠금 화면 현황(Live Activity)이나 떠 있는 표시만 고치는 것. */
+const LIVE_ONLY: ReadonlySet<string> = new Set(['task_progress', 'phone_live']);
+
+/**
+ * 아이폰에 얹는 APNs 값(명세 13 「푸시」). 알림 글은 내용 없는 고정 문구(앱의 `push_new`)이고,
+ * 알림 서비스 확장이 `data` 로 내용을 채운다.
+ */
+export function apnsOf(data: Record<string, string>, ttlMs: number | undefined, now: number) {
+  const collapse = data.requestId ?? data.taskId ?? data.errandId ?? data.phoneCallId ?? data.scheduleId ?? data.connectionId ?? data.type ?? 'notice';
+  return {
+    headers: {
+      'apns-priority': data.type === 'permission_request' ? '10' : '5',
+      'apns-collapse-id': collapse.slice(0, 64),
+      ...(ttlMs === undefined ? {} : { 'apns-expiration': String(Math.floor((now + Math.max(0, ttlMs)) / 1000)) }),
+    },
+    payload: { aps: { alert: { 'loc-key': 'push_new' }, 'mutable-content': 1, sound: 'default' } },
+  };
+}
+
+/** 잠금 화면 현황 하나를 고치거나 끝내는 APNs 값. */
+export function liveApnsOf(data: Record<string, string>, now: number) {
+  const dismissAt = Number(data.dismissAt);
+  return {
+    headers: { 'apns-priority': data.state === 'running' ? '5' : '10' },
+    payload: {
+      aps: {
+        timestamp: Math.floor(now / 1000),
+        event: data.ended ? 'end' : 'update',
+        'content-state': { state: data.state ?? 'running', title: data.title ?? '', body: data.body ?? '' },
+        // 취소·거절한 것은 바로 지운다.
+        ...(data.ended && (dismissAt || data.state === 'removed') ? { 'dismissal-date': Math.floor((dismissAt || now) / 1000) } : {}),
+      },
+    },
+  };
+}
+
 /** FCM HTTP v1 로 보낸다(서비스 계정 JWT → 액세스 토큰 → messages:send). 기기마다 한 번. */
 export class FcmPush extends DataPush {
   private token: { value: string; expiresAt: number } | null = null;
@@ -259,7 +295,26 @@ export class FcmPush extends DataPush {
     try {
       const data = await dataFor();
       if (!data) return;
-      const rows = await this.o.db.select({ id: devices.id, token: devices.fcmToken }).from(devices).where(and(eq(devices.userId, userId), isNotNull(devices.fcmToken), ...(progress ? [eq(devices.taskProgress, true)] : [])));
+      const live = LIVE_ONLY.has(data.type ?? '');
+      const liveKey = data.taskId ?? data.phoneCallId;
+      const activities = live && liveKey
+        ? await this.o.db
+            .select({ id: devices.id, token: devices.fcmToken, activity: liveActivities.token })
+            .from(liveActivities)
+            .innerJoin(devices, and(eq(devices.id, liveActivities.deviceId), eq(devices.userId, liveActivities.userId)))
+            .where(and(eq(liveActivities.userId, userId), eq(liveActivities.key, liveKey), isNotNull(devices.fcmToken)))
+        : [];
+      const found = await this.o.db.select({ id: devices.id, token: devices.fcmToken, platform: devices.platform }).from(devices).where(and(eq(devices.userId, userId), isNotNull(devices.fcmToken), ...(progress ? [eq(devices.taskProgress, true)] : [])));
+      const now = (this.o.now ?? Date.now)();
+      const rows: { id: string; token: string | null; activity?: string; message: Record<string, unknown> }[] = [
+        ...activities.map((a) => ({ id: a.id, token: a.token, activity: a.activity, message: { token: a.token, apns: { live_activity_token: a.activity, ...liveApnsOf(data, now) } } })),
+        ...found.flatMap((d): { id: string; token: string | null; message: Record<string, unknown> }[] => {
+          if (d.platform !== 'ios') return [{ id: d.id, token: d.token, message: { token: d.token, data, android } }];
+          // 아이폰은 데이터만 담은 푸시가 닿는다는 보장이 없어, 띄울 것만 알림으로 보낸다.
+          return live || data.ended ? [] : [{ id: d.id, token: d.token, message: { token: d.token, data, apns: apnsOf(data, ttlMs, now) } }];
+        }),
+      ];
+      if (data.ended && activities.length > 0) await this.o.db.delete(liveActivities).where(and(eq(liveActivities.userId, userId), eq(liveActivities.key, liveKey!)));
       if (rows.length === 0) return;
       const access = await this.accessToken(taskId);
       const url = `https://fcm.googleapis.com/v1/projects/${this.o.account.project_id}/messages:send`;
@@ -269,9 +324,12 @@ export class FcmPush extends DataPush {
           const res = await this.post(url, {
             method: 'POST',
             headers: { authorization: `Bearer ${access}`, 'content-type': 'application/json' },
-            body: JSON.stringify({ message: { token: r.token, data, android } }),
+            body: JSON.stringify({ message: r.message }),
           }, taskId);
-          if (res.status === 404 || res.status === 410) {
+          if ((res.status === 404 || res.status === 410) && r.activity) {
+            // 끝난 현황의 토큰일 수 있어 기기의 푸시 토큰은 두고 현황만 지운다.
+            await this.o.db.delete(liveActivities).where(and(eq(liveActivities.deviceId, r.id), eq(liveActivities.token, r.activity)));
+          } else if (res.status === 404 || res.status === 410) {
             // 등록이 풀린 토큰은 지운다.
             await this.o.db.update(devices).set({ fcmToken: null }).where(and(eq(devices.id, r.id), eq(devices.fcmToken, r.token!)));
           } else if (!res.ok) {
@@ -304,6 +362,21 @@ export class SocketPush extends DataPush {
   }
 }
 
+/**
+ * 푸시 토큰이 없는 아이폰 빌드를 쓰는 사람에게는, 앱이 켜져 있는 동안의 알림을 WebSocket 으로도 보낸다.
+ * 통화 진행(`phone_live`)은 토큰이 있어도 보낸다: 잠금 화면 현황은 앱이 켜져 있을 때 만든다.
+ */
+export class IosSocketPush extends SocketPush {
+  protected override async transport(userId: string, taskId: string, dataFor: () => Promise<Record<string, string> | null>): Promise<void> {
+    await super.transport(userId, taskId, async () => {
+      const data = await dataFor();
+      const token = data?.type === 'phone_live' ? undefined : isNull(devices.fcmToken);
+      const [phone] = await this.db.select({ id: devices.id }).from(devices).where(and(eq(devices.userId, userId), eq(devices.platform, 'ios'), token)).limit(1);
+      return phone ? data : null;
+    });
+  }
+}
+
 /** 둘 다 보낸다. 같은 알림이 두 번 닿아도 앱은 작업·요청 id 로 하나를 덮어쓴다. */
 function both(a: PushSender, b: PushSender): PushSender {
   return {
@@ -331,5 +404,5 @@ export function createPush(db: Db, env: NodeJS.ProcessEnv = process.env, redis?:
   const fcm = new FcmPush({ db, account });
   if (!socket) return gatedPush(db, fcm);
   const all = both(fcm, socket);
-  return gatedPush(db, env.PUSH_OVER_SOCKET === '1' ? all : { ...both(fcm, noopPush), progress: all.progress });
+  return gatedPush(db, env.PUSH_OVER_SOCKET === '1' ? all : { ...both(fcm, new IosSocketPush(db, redis!)), progress: all.progress });
 }

@@ -400,7 +400,7 @@ export const changeMailFeature: WorkerFeature = {
     if (ctx.call || (await mailConnections(deps, ctx.userId)).length === 0) return null;
     return {
       tools: changeMailToolSet(),
-      guides: [GUIDE],
+      guides: [GUIDE], plain: true,
       connected: { mail: true },
       runsInTask: [CHANGE_MAIL],
       run: async (calls: AgentCall[]) => {
@@ -424,7 +424,7 @@ export const changeMailFeature: WorkerFeature = {
     if ((await mailConnections(deps, ctx.userId)).length === 0) return null;
     return {
       tools: changeMailToolSet(),
-      guides: [GUIDE],
+      guides: [GUIDE], plain: true,
       connected: { mail: true },
       run: async (call: AgentCall) => {
         // 작업·예약은 늘 카드다(`latest` 를 주지 않는다).

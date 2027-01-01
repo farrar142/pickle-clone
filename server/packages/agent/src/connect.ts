@@ -23,14 +23,19 @@ export function connectionToolSet(providers: readonly ('google' | 'naver' | 'dev
 export const LOOK_UP = 'look_up';
 
 /** 메일·일정을 찾는 도구(명세 06 §4). 일하는 모델은 찾을 조건만 고르고 결과는 보지 않는다. */
-export function lookUpToolSet(o: { addEvent?: boolean } = {}): ToolSet {
+export function lookUpToolSet(o: { addEvent?: boolean; mail?: boolean; calendar?: boolean; phone?: readonly string[]; finance?: readonly string[] } = {}): ToolSet {
+  const phone = o.phone ?? [];
+  const finance = o.finance ?? [];
+  const kinds = [...(o.mail === false ? [] : ['mail']), ...(o.calendar === false ? [] : ['calendar']), ...phone, ...finance];
   return {
     [LOOK_UP]: tool({
       description:
+        (phone.length ? `휴대폰의 ${phone.join('·')}(reminders 미리 알림, music 음악 보관함과 최근 들은 것, steps 걸음 수, screen_time 스크린 타임)도 여기서 찾는다. ` : '') +
+        (finance.length ? '연결한 금융 계좌(balances 잔액, transactions 거래, recurring 반복 결제)도 여기서 찾는다. 읽기만 하고 이체·결제는 하지 않는다. ' : '') +
         '사용자의 메일이나 캘린더에서 찾아 사용자에게 바로 답한다. 메일·일정을 묻는 말에는 짐작해 답하지 말고 부른다. 앞서 「메일·일정을 보고 답함」으로 남은 답에 이어 묻는 말도 다시 부른다. 찾은 내용은 너에게 돌아오지 않는다.',
       inputSchema: obj(
         {
-          kind: { type: 'string', enum: ['mail', 'calendar'], description: '메일인가 일정인가.' },
+          kind: { type: 'string', enum: kinds, description: '어디에서 찾는가.' },
           query: { type: 'string', description: '메일·일정에 실제로 들어 있을 낱말 한두 개. 기간만 묻는 말이면 뺀다. 네이버 메일은 보낸이·제목에서만 찾는다(본문 낱말로는 찾지 못한다). 본문 내용으로 묻는 말이면 보낸이·제목의 낱말과 기간으로 좁힌다.' },
           from: { type: 'string', description: '찾을 기간의 첫날 YYYY-MM-DD. 모르면 뺀다.' },
           to: { type: 'string', description: '찾을 기간의 마지막 날 YYYY-MM-DD(그날 포함). 모르면 뺀다.' },

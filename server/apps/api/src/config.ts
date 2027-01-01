@@ -70,6 +70,11 @@ export interface Config {
   pcMinAgentVersion: string;
   /** 앱의 「의견 보내기」가 메일을 보낼 주소(명세 16 §10). 비면 그 줄이 없다. */
   feedbackEmail?: string | null;
+  /** 열람·정정·삭제 요청을 받는 메일과 개인정보 처리방침 웹 주소(명세 21 §16.23). 없으면 앱이 그 줄을 숨긴다. */
+  privacyEmail?: string | null;
+  privacyPolicyUrl?: string | null;
+  /** 내용을 열람할 수 있는 직원(명세 21 §16.24). 없으면 열람 길이 열리지 않는다. */
+  staff?: ReadonlyMap<string, string>;
   /** 계정 삭제를 켰다(명세 16 §7). 되돌릴 수 없어 기본은 끈다. */
   accountDeletion?: boolean;
   /** 앱 장터의 평가 창을 띄워도 되는 서버인가(기본 꺼짐). */
@@ -176,6 +181,29 @@ export function loadFeedbackEmail(env: NodeJS.ProcessEnv): string | null {
   return email;
 }
 
+function loadPrivacy(env: NodeJS.ProcessEnv): { privacyEmail: string | null; privacyPolicyUrl: string | null } {
+  const email = env.PRIVACY_EMAIL?.trim();
+  const url = env.PRIVACY_POLICY_URL?.trim();
+  const privacyEmail = email ? parseFeedbackEmail(email) : null;
+  const privacyPolicyUrl = url && URL.canParse(url) && new URL(url).protocol === 'https:' ? url : null;
+  if (email && !privacyEmail) console.warn('[api] PRIVACY_EMAIL 이 메일 주소가 아니라 쓰지 않는다');
+  if (url && !privacyPolicyUrl) console.warn('[api] PRIVACY_POLICY_URL 이 https 주소가 아니라 쓰지 않는다');
+  return { privacyEmail, privacyPolicyUrl };
+}
+
+/** `STAFF_ACCESS_KEYS=이름:키의 SHA-256(16진 64자),…`. 꼴이 틀리면 뜨지 않는다. */
+function loadStaff(env: NodeJS.ProcessEnv): Map<string, string> | undefined {
+  const raw = env.STAFF_ACCESS_KEYS?.trim();
+  if (!raw) return undefined;
+  const staff = new Map<string, string>();
+  for (const part of raw.split(',')) {
+    const m = /^\s*([A-Za-z0-9._-]{1,40}):([0-9a-f]{64})\s*$/.exec(part);
+    if (!m || staff.has(m[1]!)) throw new Error('환경 변수 STAFF_ACCESS_KEYS 는 「이름:SHA-256」을 쉼표로 적는다(이름은 겹치지 않게)');
+    staff.set(m[1]!, m[2]!);
+  }
+  return staff;
+}
+
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const extra = list(env.ASSETLINKS_EXTRA_SHA256).map(fingerprint);
   const sms = loadSmsConfig(env);
@@ -227,6 +255,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     pcEnabled: pcEnabledOf(env),
     pcMinAgentVersion: env.PC_MIN_AGENT_VERSION?.trim() ?? '',
     feedbackEmail: loadFeedbackEmail(env),
+    ...loadPrivacy(env),
+    staff: loadStaff(env),
     accountDeletion: env.ACCOUNT_DELETION_ENABLED === '1',
     storeReview: env.STORE_REVIEW_PROMPT === '1',
     attachments: loadAttachmentLimits(env),

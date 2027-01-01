@@ -36,6 +36,8 @@ export async function replyQuotes(db: DbExecutor, userId: string, rows: Readonly
 }
 
 export interface NewMessage {
+  /** 개선용 표본에 담아도 되는 답(`messages.sample_ok`). */
+  sampleOk?: boolean;
   userId: string;
   role: 'user' | 'pickle';
   kind: WireMessage['kind'];
@@ -70,7 +72,7 @@ export async function postMessageTx(tx: DbExecutor, m: NewMessage): Promise<Stag
     const body = m.role === 'user' ? m.body : localizeDeep(await userLocale(t, m.userId), m.body);
     const [row] = await t
       .insert(messages)
-      .values({ userId: m.userId, clientId: m.clientId ?? null, role: m.role, kind: m.kind, body, replyTo: m.replyTo ?? null, tainted: m.tainted ?? false, outsideAt: m.tainted || (m.body as { external?: unknown }).external ? (m.outsideAt ?? nextOutsideSql) : null })
+      .values({ userId: m.userId, clientId: m.clientId ?? null, role: m.role, kind: m.kind, body, replyTo: m.replyTo ?? null, tainted: m.tainted ?? false, sampleOk: m.sampleOk ?? false, outsideAt: m.tainted || (m.body as { external?: unknown }).external ? (m.outsideAt ?? nextOutsideSql) : null })
       .onConflictDoNothing({ target: [messages.userId, messages.clientId] })
       .returning();
     if (!row) {

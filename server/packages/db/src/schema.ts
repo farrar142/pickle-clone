@@ -51,6 +51,8 @@ export const users = pgTable('users', {
   notifyFriendAccept: boolean('notify_friend_accept').notNull().default(true),
   /** 피클과의 대화 알림(명세 21 §16.1). 끄면 대화에 올라온 글의 알림을 보내지 않는다. 허락·입력 요청은 간다. */
   notifyChat: boolean('notify_chat').notNull().default(true),
+  /** 「피클 개선에 함께하기」(명세 21 §16.23). 기본 꺼짐. */
+  improveOptIn: boolean('improve_opt_in').notNull().default(false),
   /** 조용한 시간(명세 21 §16.21). 사용자 시간대의 시(0~23). 끄면 밤에도 바로 알린다. */
   quietOn: boolean('quiet_on').notNull().default(true),
   quietFrom: integer('quiet_from').notNull().default(23),
@@ -158,6 +160,8 @@ export const devices = pgTable(
     fcmToken: text('fcm_token'),
     // 앱의 「작업 진행」 채널이 켜져 있다고 알린 기기.
     taskProgress: boolean('task_progress').notNull().default(false),
+    /** `ios` 면 푸시에 APNs 값을 싣는다. null 은 안드로이드다(명세 13 「푸시」). */
+    platform: text('platform').$type<'ios' | 'android'>(),
     lastSeenAt: ts('last_seen_at'),
     /** 지금 계정이 이 기기에서 처음 로그인한 때. null 은 이 열이 생기기 전의 기기다. */
     signedInAt: ts('signed_in_at'),
@@ -220,6 +224,8 @@ export const messages = pgTable(
     tainted: boolean('tainted').notNull().default(false),
     /** 실린 바깥 글 가운데 가장 새것을 읽은 때(ms). 폰이 어디까지 풀었는지 센다(명세 08 §10). */
     outsideAt: bigint('outside_at', { mode: 'number' }),
+    /** 개선용 표본에 담아도 되는 답: 연결한 계정·휴대폰·기억·금고를 읽지 않고 지었다(명세 21 §16.23). 모르면 거짓. */
+    sampleOk: boolean('sample_ok').notNull().default(false),
     /** 답장이 고른 말(명세 18 §5). 같은 사용자의 말이다. */
     replyTo: uuid('reply_to').references((): AnyPgColumn => messages.id, { onDelete: 'set null' }),
     /** 되돌린 때(명세 18 §5). 있으면 대화에 보이지 않는다: 읽는 곳은 모두 `notRewound` 를 둔다. */
@@ -272,6 +278,8 @@ export const tasks = pgTable(
     /** 「PC 파일 읽음」(명세 08 §10): 이 일이 `pc_list`·`pc_read`·`pc_search`·`pc_run` 의 결과나 창의 내용을 받았다. */
     pcRead: boolean('pc_read').notNull().default(false),
     outsideAt: bigint('outside_at', { mode: 'number' }),
+    /** 이 작업의 답과 기록을 개선용 표본에 담아도 된다. `messages.sample_ok` 와 같은 조건이다. */
+    sampleOk: boolean('sample_ok').notNull().default(false),
     queuedAt: ts('queued_at').notNull().defaultNow(),
     startedAt: ts('started_at'),
     finishedAt: ts('finished_at'),
@@ -571,6 +579,19 @@ export const vaultLoginStates = pgTable(
 
 const userRef = (name: string) => uuid(name).notNull().references(() => users.id, { onDelete: 'cascade' });
 
+/** 아이폰 잠금 화면 현황(Live Activity) 하나를 푸시로 고칠 토큰(명세 21 §10). `key` 는 작업이나 통화의 id. */
+export const liveActivities = pgTable(
+  'live_activities',
+  {
+    deviceId: uuid('device_id').notNull().references(() => devices.id, { onDelete: 'cascade' }),
+    userId: userRef('user_id'),
+    key: text('key').notNull(),
+    token: text('token').notNull(),
+    createdAt: ts('created_at').notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.deviceId, t.key] }), index('live_activities_user_idx').on(t.userId, t.key)],
+);
+
 export const contacts = pgTable(
   'contacts',
   {
@@ -814,6 +835,43 @@ export const connectFlows = pgTable('connect_flows', {
   expiresAt: ts('expires_at').notNull(),
 });
 
+/** 금융 계좌 연결(읽기, 명세 21 §16.36). 거래는 받아 두지 않고 물을 때마다 업체에서 읽는다. */
+export const financeConnections = pgTable(
+  'finance_connections',
+  {
+    id: id(),
+    userId: userRef('user_id'),
+    provider: text('provider').notNull(),
+    itemId: text('item_id').notNull(),
+    institution: text('institution').notNull(),
+    keyRecord: jsonb('key_record').notNull(),
+    status: text('status').$type<'connected' | 'reconnect' | 'disconnecting'>().notNull().default('connected'),
+    /** 이름·종류·끝 네 자리. */
+    accounts: jsonb('accounts').$type<Array<{ id: string; name: string; kind: 'bank' | 'card' | 'investment'; last4: string }>>().notNull(),
+    peerShare: text('peer_share').$type<'never' | 'by_level'>().notNull().default('never'),
+    /** 끊기를 마지막으로 시도한 때. */
+    unlinkAt: ts('unlink_at'),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique('finance_connections_item_key').on(t.userId, t.provider, t.itemId),
+    check('finance_connections_status_check', sql`${t.status} IN ('connected', 'reconnect', 'disconnecting')`),
+    check('finance_connections_peer_share_check', sql`${t.peerShare} IN ('never', 'by_level')`),
+  ],
+);
+
+/** 업체의 연결 화면에 가 있는 동안. 연결은 시작한 세션이 `ticket` 을 가져와야 생긴다. */
+export const financeFlows = pgTable('finance_flows', {
+  state: text('state').primaryKey(),
+  userId: userRef('user_id'),
+  sessionId: uuid('session_id').notNull().references(() => sessions.id, { onDelete: 'cascade' }),
+  appChallenge: text('app_challenge').notNull(),
+  platform: text('platform').$type<'android' | 'ios'>(),
+  code: text('code'),
+  ticket: text('ticket').unique(),
+  expiresAt: ts('expires_at').notNull(),
+});
+
 export const connections = pgTable(
   'connections',
   {
@@ -1008,7 +1066,7 @@ export const pendingActions = pgTable(
   {
     id: id(),
     userId: userRef('user_id'),
-    kind: text('kind').$type<'connect' | 'calendar_add' | 'calendar_change' | 'calendar_delete' | 'mail_change' | 'mail_send' | 'phone_call' | 'automation_offer' | 'mcp_add'>().notNull(),
+    kind: text('kind').$type<'connect' | 'calendar_add' | 'calendar_change' | 'calendar_delete' | 'mail_change' | 'mail_send' | 'phone_call' | 'automation_offer' | 'mcp_add' | 'profile_intro'>().notNull(),
     payload: jsonb('payload').notNull(),
     state: text('state').$type<'open' | 'approved' | 'done' | 'failed' | 'dismissed' | 'expired'>().notNull().default('open'),
     version: integer('version').notNull().default(0),
@@ -1018,7 +1076,7 @@ export const pendingActions = pgTable(
   },
   (t) => [
     index('pending_actions_user_idx').on(t.userId, t.state),
-    check('pending_actions_kind_check', sql`${t.kind} IN ('connect', 'calendar_add', 'calendar_change', 'calendar_delete', 'mail_change', 'mail_send', 'phone_call', 'automation_offer', 'mcp_add')`),
+    check('pending_actions_kind_check', sql`${t.kind} IN ('connect', 'calendar_add', 'calendar_change', 'calendar_delete', 'mail_change', 'mail_send', 'phone_call', 'automation_offer', 'mcp_add', 'profile_intro')`),
     check('pending_actions_state_check', sql`${t.state} IN ('open', 'approved', 'done', 'failed', 'dismissed', 'expired')`),
   ],
 );
@@ -1654,6 +1712,63 @@ export const reports = pgTable(
   ],
 );
 
+/** 개선용 표본(명세 21 §16.23). 켠 사람이 직접 친 글만 담고, 끄면 아직 쓰지 않은 것을 지운다. */
+export const improvementSamples = pgTable(
+  'improvement_samples',
+  {
+    messageId: uuid('message_id').primaryKey().references(() => messages.id, { onDelete: 'cascade' }),
+    userId: userRef('user_id'),
+    text: text('text').notNull(),
+    usedAt: ts('used_at'),
+    createdAt: createdAt(),
+  },
+  (t) => [index('improvement_samples_user_idx').on(t.userId)],
+);
+
+/** 직원의 내용 열람 기록(명세 21 §16.24). 책임을 남기려 계정을 지워도 1년 남아 `users` 를 참조하지 않는다. */
+export const staffAccessLogs = pgTable(
+  'staff_access_logs',
+  { id: id(), staff: text('staff').notNull(), targetUserId: uuid('target_user_id').notNull(), reason: text('reason').notNull(), createdAt: createdAt() },
+  (t) => [index('staff_access_logs_created_idx').on(t.createdAt)],
+);
+
+/** 업체의 파트너 등록 신청(명세 21 §16.11). 직원이 승인한 것만 목록에 오른다. */
+export const partnerApplications = pgTable(
+  'partner_applications',
+  {
+    id: id(),
+    name: text('name').notNull(),
+    kind: text('kind').notNull(),
+    method: text('method').$type<'browser' | 'mcp'>().notNull(),
+    url: text('url').notNull(),
+    description: text('description').notNull(),
+    contact: text('contact').notNull(),
+    status: text('status').$type<'pending' | 'approved' | 'rejected'>().notNull().default('pending'),
+    decidedBy: text('decided_by'),
+    decidedAt: ts('decided_at'),
+    createdAt: createdAt(),
+  },
+  (t) => [index('partner_applications_status_idx').on(t.status, t.createdAt)],
+);
+
+/** 파트너 서비스에 넣은 주문(명세 21 §16.11). 승인 한 번(`requestId`)에 하나다. */
+export const partnerOrders = pgTable(
+  'partner_orders',
+  {
+    id: id(),
+    userId: userRef('user_id'),
+    requestId: text('request_id').notNull(),
+    kind: text('kind').notNull(),
+    title: text('title').notNull(),
+    price: integer('price'),
+    /** `unknown` 은 넣었는지 확인하지 못한 주문이다(「확인 필요」). */
+    status: text('status').$type<'placing' | 'awaiting_payment' | 'ordered' | 'done' | 'failed' | 'unknown'>().notNull(),
+    orderId: text('order_id'),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex('partner_orders_request_idx').on(t.requestId), index('partner_orders_user_idx').on(t.userId, t.createdAt)],
+);
+
 /** 삭제 장부(명세 16 §7). 사용자 행이 지워진 뒤에도 남아야 해 `users` 를 참조하지 않는다. */
 export const accountDeletions = pgTable('account_deletions', {
   userId: uuid('user_id').primaryKey(),
@@ -1892,9 +2007,60 @@ export const seenUrls = pgTable(
   (t) => [primaryKey({ columns: [t.userId, t.urlHash] })],
 );
 
+/** 계정 프로필(명세 21 §16.7). 이름은 `users.name` 이다. */
+export const accountProfiles = pgTable('account_profiles', {
+  userId: uuid('user_id').primaryKey().references(() => users.id, { onDelete: 'cascade' }),
+  /** 프로필 링크에 쓰는 값. 다른 번호와 이어지지 않는 무작위다. */
+  publicId: text('public_id').notNull().unique(),
+  pronouns: text('pronouns').notNull().default(''),
+  bio: text('bio').notNull().default(''),
+  lightIntro: text('light_intro').notNull().default(''),
+  photoKey: text('photo_key'),
+  /** 저장 충돌을 판정한다. */
+  version: integer('version').notNull().default(0),
+});
+
+export const follows = pgTable(
+  'follows',
+  { followerId: userRef('follower_id'), followeeId: userRef('followee_id'), createdAt: createdAt() },
+  (t) => [primaryKey({ columns: [t.followerId, t.followeeId] }), index('follows_followee_idx').on(t.followeeId)],
+);
+
 /** 연결 목록에 없어 연결을 부탁받은 서비스의 이름(명세 21 §16.10). */
 export const connectionRequests = pgTable(
   'connection_requests',
   { userId: userRef('user_id'), name: text('name').notNull(), createdAt: createdAt() },
   (t) => [primaryKey({ columns: [t.userId, t.name] }), check('connection_requests_name_check', sql`length(${t.name}) BETWEEN 1 AND 50`)],
+);
+
+/** 휴대폰 데이터를 켠 기기(명세 21 §16.31). 읽은 것은 저장하지 않는다. */
+export const phoneDataDevices = pgTable(
+  'phone_data_devices',
+  {
+    deviceId: uuid('device_id')
+      .notNull()
+      .references(() => devices.id, { onDelete: 'cascade' }),
+    userId: userRef('user_id'),
+    kind: text('kind').notNull(),
+    createdAt: ts('created_at').notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.deviceId, t.kind] }),
+    index('phone_data_devices_user_idx').on(t.userId, t.kind),
+    check('phone_data_devices_kind_check', sql`${t.kind} IN ('alarm', 'reminders', 'photos', 'music', 'steps', 'screen_time')`),
+  ],
+);
+
+/** 휴대폰 데이터 가운데 남에게 말해도 되게 둔 것. 행이 없으면 말하지 않는다. */
+export const phoneShares = pgTable(
+  'phone_shares',
+  {
+    userId: userRef('user_id'),
+    kind: text('kind').notNull(),
+    createdAt: ts('created_at').notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.userId, t.kind] }),
+    check('phone_shares_kind_check', sql`${t.kind} IN ('calendar', 'reminders', 'photos', 'music', 'steps', 'screen_time')`),
+  ],
 );

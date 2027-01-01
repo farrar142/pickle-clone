@@ -85,7 +85,7 @@ export async function saveResultFiles(o: { db: Db; redis: Redis; store: ObjectSt
       userId: o.userId,
       role: 'pickle',
       kind: 'file',
-      body: { artifactId: art.id, name: art.name, mime: art.mime, size: art.size },
+      body: { artifactId: art.id, name: art.name, mime: art.mime, size: art.size, ...(art.scan ? { scan: art.scan } : {}) },
       clientId: `task-file:${o.taskId}:${name}`,
     });
   }

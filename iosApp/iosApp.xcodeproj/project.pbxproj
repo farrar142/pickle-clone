@@ -10,6 +10,8 @@
 		A10000000000000000000018 /* LiveKit in Frameworks */ = {isa = PBXBuildFile; productRef = A10000000000000000000019 /* LiveKit */; };
 		B20000000000000000000001 /* PickleWidget.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = B20000000000000000000002 /* PickleWidget.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		B30000000000000000000001 /* PickleShare.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = B30000000000000000000002 /* PickleShare.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		A10000000000000000000021 /* FirebaseMessaging in Frameworks */ = {isa = PBXBuildFile; productRef = A10000000000000000000022 /* FirebaseMessaging */; };
+		B40000000000000000000001 /* PickleNotify.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = B40000000000000000000002 /* PickleNotify.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -27,6 +29,13 @@
 			remoteGlobalIDString = B30000000000000000000004;
 			remoteInfo = PickleShare;
 		};
+		B40000000000000000000003 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = A10000000000000000000012 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = B40000000000000000000004;
+			remoteInfo = PickleNotify;
+		};
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXCopyFilesBuildPhase section */
@@ -38,6 +47,7 @@
 			files = (
 				B20000000000000000000001 /* PickleWidget.appex in Embed Foundation Extensions */,
 				B30000000000000000000001 /* PickleShare.appex in Embed Foundation Extensions */,
+				B40000000000000000000001 /* PickleNotify.appex in Embed Foundation Extensions */,
 			);
 			name = "Embed Foundation Extensions";
 			runOnlyForDeploymentPostprocessing = 0;
@@ -48,6 +58,7 @@
 		A10000000000000000000001 /* iosApp.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = iosApp.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		B20000000000000000000002 /* PickleWidget.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = PickleWidget.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		B30000000000000000000002 /* PickleShare.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = PickleShare.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		B40000000000000000000002 /* PickleNotify.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = PickleNotify.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
@@ -71,6 +82,13 @@
 				Info.plist,
 			);
 			target = B30000000000000000000004 /* PickleShare */;
+		};
+		B40000000000000000000006 /* Exceptions for PickleNotify */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Info.plist,
+			);
+			target = B40000000000000000000004 /* PickleNotify */;
 		};
 /* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
 
@@ -104,6 +122,14 @@
 			path = PickleShare;
 			sourceTree = "<group>";
 		};
+		B40000000000000000000007 /* PickleNotify */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				B40000000000000000000006 /* Exceptions for PickleNotify */,
+			);
+			path = PickleNotify;
+			sourceTree = "<group>";
+		};
 /* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -112,6 +138,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				A10000000000000000000018 /* LiveKit in Frameworks */,
+				A10000000000000000000021 /* FirebaseMessaging in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -129,6 +156,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		B40000000000000000000009 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -139,6 +173,7 @@
 				B20000000000000000000007 /* PickleWidget */,
 				B20000000000000000000008 /* WidgetShared */,
 				B30000000000000000000007 /* PickleShare */,
+				B40000000000000000000007 /* PickleNotify */,
 				A10000000000000000000006 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -149,6 +184,7 @@
 				A10000000000000000000001 /* iosApp.app */,
 				B20000000000000000000002 /* PickleWidget.appex */,
 				B30000000000000000000002 /* PickleShare.appex */,
+				B40000000000000000000002 /* PickleNotify.appex */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -171,6 +207,7 @@
 			dependencies = (
 				B20000000000000000000010 /* PBXTargetDependency */,
 				B30000000000000000000010 /* PBXTargetDependency */,
+				B40000000000000000000010 /* PBXTargetDependency */,
 			);
 			fileSystemSynchronizedGroups = (
 				A10000000000000000000003 /* iosApp */,
@@ -179,6 +216,7 @@
 			name = iosApp;
 			packageProductDependencies = (
 				A10000000000000000000019 /* LiveKit */,
+				A10000000000000000000022 /* FirebaseMessaging */,
 			);
 			productName = iosApp;
 			productReference = A10000000000000000000001 /* iosApp.app */;
@@ -225,6 +263,26 @@
 			productReference = B30000000000000000000002 /* PickleShare.appex */;
 			productType = "com.apple.product-type.app-extension";
 		};
+		B40000000000000000000004 /* PickleNotify */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = B40000000000000000000011 /* Build configuration list for PBXNativeTarget "PickleNotify" */;
+			buildPhases = (
+				B40000000000000000000012 /* Sources */,
+				B40000000000000000000009 /* Frameworks */,
+				B40000000000000000000013 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				B40000000000000000000007 /* PickleNotify */,
+			);
+			name = PickleNotify;
+			productName = PickleNotify;
+			productReference = B40000000000000000000002 /* PickleNotify.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -246,6 +304,7 @@
 			mainGroup = A10000000000000000000005;
 			packageReferences = (
 				A10000000000000000000020 /* XCRemoteSwiftPackageReference "client-sdk-swift" */,
+				A10000000000000000000023 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */,
 			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = A10000000000000000000006 /* Products */;
@@ -255,6 +314,7 @@
 				A10000000000000000000009 /* iosApp */,
 				B20000000000000000000004 /* PickleWidget */,
 				B30000000000000000000004 /* PickleShare */,
+				B40000000000000000000004 /* PickleNotify */,
 			);
 		};
 /* End PBXProject section */
@@ -275,6 +335,13 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		B30000000000000000000013 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		B40000000000000000000013 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -323,6 +390,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		B40000000000000000000012 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
@@ -335,6 +409,11 @@
 			isa = PBXTargetDependency;
 			target = B30000000000000000000004 /* PickleShare */;
 			targetProxy = B30000000000000000000003 /* PBXContainerItemProxy */;
+		};
+		B40000000000000000000010 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = B40000000000000000000004 /* PickleNotify */;
+			targetProxy = B40000000000000000000003 /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
@@ -384,8 +463,16 @@
 		A10000000000000000000016 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				PICKLE_USE_PUSH = "$(PICKLE_PUSH:default=0)";
+				PICKLE_APS_ENVIRONMENT = development;
+				PICKLE_SIGN_0 = "$(PICKLE_ENTITLEMENTS)";
+				PICKLE_SIGN_1 = "iosApp/$(PICKLE_ENTITLEMENTS:base)Push.entitlements";
+				EXCLUDED_EXPLICIT_TARGET_DEPENDENCIES = "$(PICKLE_NOTIFY_TARGET_$(PICKLE_USE_PUSH))";
+				PICKLE_NOTIFY_TARGET_0 = PickleNotify;
+				EXCLUDED_SOURCE_FILE_NAMES = "$(PICKLE_NOTIFY_PRODUCT_$(PICKLE_USE_PUSH))";
+				PICKLE_NOTIFY_PRODUCT_0 = PickleNotify.appex;
 				FRAMEWORK_SEARCH_PATHS = "$(SRCROOT)/../android/ui/build/xcode-frameworks/$(CONFIGURATION)/$(SDK_NAME)";
-				CODE_SIGN_ENTITLEMENTS = "$(PICKLE_ENTITLEMENTS)";
+				CODE_SIGN_ENTITLEMENTS = "$(PICKLE_SIGN_$(PICKLE_USE_PUSH))";
 				PICKLE_ENTITLEMENTS = iosApp/AppGroup.entitlements;
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				INFOPLIST_FILE = iosApp/Info.plist;
@@ -407,6 +494,14 @@
 		A10000000000000000000017 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				PICKLE_USE_PUSH = "$(PICKLE_PUSH:default=0)";
+				PICKLE_APS_ENVIRONMENT = production;
+				PICKLE_SIGN_0 = "$(PICKLE_ENTITLEMENTS)";
+				PICKLE_SIGN_1 = "iosApp/$(PICKLE_ENTITLEMENTS:base)Push.entitlements";
+				EXCLUDED_EXPLICIT_TARGET_DEPENDENCIES = "$(PICKLE_NOTIFY_TARGET_$(PICKLE_USE_PUSH))";
+				PICKLE_NOTIFY_TARGET_0 = PickleNotify;
+				EXCLUDED_SOURCE_FILE_NAMES = "$(PICKLE_NOTIFY_PRODUCT_$(PICKLE_USE_PUSH))";
+				PICKLE_NOTIFY_PRODUCT_0 = PickleNotify.appex;
 				FRAMEWORK_SEARCH_PATHS = "$(SRCROOT)/../android/ui/build/xcode-frameworks/$(CONFIGURATION)/$(SDK_NAME)";
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				INFOPLIST_FILE = iosApp/Info.plist;
@@ -417,7 +512,7 @@
 				PICKLE_LIVE_URL = "";
 				PICKLE_SERVER_URL = "https://pickle.example.com";
 				OTHER_LDFLAGS = "$(inherited) -framework PickleShared -licucore";
-				CODE_SIGN_ENTITLEMENTS = "$(PICKLE_ENTITLEMENTS)";
+				CODE_SIGN_ENTITLEMENTS = "$(PICKLE_SIGN_$(PICKLE_USE_PUSH))";
 				PICKLE_ENTITLEMENTS = iosApp/AppGroup.entitlements;
 				PRODUCT_BUNDLE_IDENTIFIER = "$(PICKLE_BUNDLE_ID)";
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -482,6 +577,35 @@
 			};
 			name = Release;
 		};
+		B40000000000000000000014 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = iosApp/AppGroup.entitlements;
+				INFOPLIST_FILE = PickleNotify/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks";
+				PRODUCT_BUNDLE_IDENTIFIER = "$(PICKLE_BUNDLE_ID)$(PICKLE_BUNDLE_SUFFIX).notify";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Debug;
+		};
+		B40000000000000000000015 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = iosApp/AppGroup.entitlements;
+				INFOPLIST_FILE = PickleNotify/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks";
+				PRODUCT_BUNDLE_IDENTIFIER = "$(PICKLE_BUNDLE_ID).notify";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -521,6 +645,15 @@
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
+		B40000000000000000000011 /* Build configuration list for PBXNativeTarget "PickleNotify" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				B40000000000000000000014 /* Debug */,
+				B40000000000000000000015 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
 /* End XCConfigurationList section */
 
 /* Begin XCRemoteSwiftPackageReference section */
@@ -532,6 +665,14 @@
 				version = 2.21.0;
 			};
 		};
+		A10000000000000000000023 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/firebase/firebase-ios-sdk.git";
+			requirement = {
+				kind = exactVersion;
+				version = 13.3.0;
+			};
+		};
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
@@ -539,6 +680,11 @@
 			isa = XCSwiftPackageProductDependency;
 			package = A10000000000000000000020 /* XCRemoteSwiftPackageReference "client-sdk-swift" */;
 			productName = LiveKit;
+		};
+		A10000000000000000000022 /* FirebaseMessaging */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = A10000000000000000000023 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */;
+			productName = FirebaseMessaging;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

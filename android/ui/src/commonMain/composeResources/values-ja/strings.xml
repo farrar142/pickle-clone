@@ -200,6 +200,13 @@
     <string name="vault_totp_label">2段階認証キー</string>
     <string name="vault_totp_keep">保存済み · 変えるには入力</string>
     <string name="vault_apps_logins">ログイン</string>
+    <string name="partner_title">パートナーサービス</string>
+    <string name="partner_travel">旅行の予約</string>
+    <string name="partner_gift">ギフト</string>
+    <string name="partner_business">事業者向けサービス</string>
+    <string name="partner_proxy">代行</string>
+    <string name="partner_consult">専門家への相談</string>
+    <string name="partner_signature">電子署名</string>
     <string name="vault_disconnect">連携解除</string>
     <string name="vault_disconnect_confirm">%1$s の連携を解除しますか？</string>
     <string name="vault_disconnect_message">%1$s の保存したパスワードと認証キーを削除します。</string>
@@ -661,6 +668,7 @@
     <string name="voice_sunhi">ソンヒ</string>
     <string name="voice_injoon">インジュン</string>
     <string name="voice_save_failed">保存できませんでした。もう一度押してください。</string>
+    <string name="voice_reset">選んだ声が使えなくなったため、標準の声に戻しました。</string>
     <string name="peer_arrow">→</string>
     <string name="account_login">ログイン</string>
     <string name="error_invite_invalid">招待コードを確認してください。</string>
@@ -673,7 +681,7 @@
     <string name="terms_body">第1条（目的）本規約は、Pickle Cloneサービスの利用条件と手続き、利用者と運営者の権利と義務を定めます。\n\n第2条（個人情報）サービスは会話を手助けするために必要な最小限の情報のみを収集・保管します。\n\n第3条（AI処理）AIが回答し作業できるように、会話、記憶、連携したアカウントや端末から読んだ内容は、運営者が選んだAI提供会社で処理します。会話・記憶・コンテンツは販売せず、広告にも使いません。</string>
     <string name="my_terms">利用規約</string>
     <string name="privacy_title">プライバシーポリシー</string>
-    <string name="privacy_body">サービスは会話を手助けするために必要な最小限の情報のみを収集・保管します。\n\nGoogleやNaverを連携すると、同意した範囲のメールと予定を読み、会話の回答、予定の追加、朝のブリーフィング、予約、記憶など画面に表示される機能にのみ使います。広告、販売、汎用モデルの学習には使いません。\n\nAIが回答し作業できるように、会話、記憶、連携したアカウントや端末から読んだ内容は、運営者が選んだAI提供会社で処理します。会話・記憶・コンテンツは販売せず、広告にも使いません。\n\n運営者はユーザーの同意なしに内容を開きません。連携トークンと内容は転送時と保存時に暗号化します。\n\nGoogle APIで受け取った情報の利用と転送は、Limited Use要件を含むGoogle API Services User Data Policyに従います。</string>
+    <string name="privacy_body">サービスは会話を手助けするために必要な最小限の情報のみを収集・保管します。\n\nGoogleやNaverを連携すると、同意した範囲のメールと予定を読み、会話の回答、予定の追加、朝のブリーフィング、予約、記憶など画面に表示される機能にのみ使います。広告、販売、汎用モデルの学習には使いません。\n\nAIが回答し作業できるように、会話、記憶、連携したアカウントや端末から読んだ内容は、運営者が選んだAI提供会社で処理します。会話・記憶・コンテンツは販売せず、広告にも使いません。\n\n運営者が内容を開くのは「データと個人情報」に書いた場合だけです。連携トークンと内容は転送時と保存時に暗号化します。\n\nGoogle APIで受け取った情報の利用と転送は、Limited Use要件を含むGoogle API Services User Data Policyに従います。</string>
     <string name="error_invalid_profile">名前と生年月日を確認してください。</string>
     <string name="error_invalid_pickle_name">Pickleの名前は40文字以内で入力してください。</string>
     <string name="tab_chat">チャット</string>

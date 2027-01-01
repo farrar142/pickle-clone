@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="account_profile_title">プロフィール</string>
+    <string name="account_profile_name">名前</string>
+    <string name="profile_pronouns">代名詞</string>
+    <string name="profile_light_intro">ひとこと紹介</string>
+    <string name="profile_bio">自己紹介</string>
+    <string name="profile_photo">プロフィール写真</string>
+    <string name="profile_photo_change">写真を変更</string>
+    <string name="profile_photo_remove">写真を削除</string>
+    <string name="profile_edit">プロフィールを編集</string>
+    <string name="profile_save">保存</string>
+    <string name="profile_share">プロフィールリンクを共有</string>
+    <string name="profile_save_failed">保存できませんでした</string>
+    <string name="profile_load_failed">プロフィールを読み込めませんでした</string>
+    <string name="profile_retry">もう一度</string>
+    <string name="profile_conflict">別の端末でプロフィールが変更されました</string>
+    <string name="profile_reload">最新の内容を読み込む</string>
+    <string name="profile_unavailable">このプロフィールは開けません</string>
+    <string name="profile_follow">フォロー</string>
+    <string name="profile_unfollow">フォロー解除</string>
+    <string name="profile_follow_failed">フォローできませんでした</string>
+    <string name="profile_draft_title">紹介の下書き</string>
+    <string name="profile_draft_apply">この下書きに置き換える</string>
+    <string name="profile_draft_new">新しい下書きを見る</string>
+    <string name="profile_draft_discard">破棄</string>
+    <string name="profile_draft_new_say">プロフィールの自己紹介の下書きを新しく書いて</string>
+</resources>

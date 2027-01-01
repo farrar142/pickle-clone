@@ -103,7 +103,7 @@ actual fun rememberArchiveActions(archive: ArchiveEngine): ArchiveActions {
             } finally {
                 temp.delete()
             }
-            toast(if (ok) Res.string.artifact_saved else Res.string.artifact_save_failed)
+            toast(savedNotice(a, ok))
         }
     }
     val intoGallery: (Artifact) -> Unit = { a ->
@@ -114,7 +114,7 @@ actual fun rememberArchiveActions(archive: ArchiveEngine): ArchiveActions {
             } finally {
                 temp.delete()
             }
-            toast(if (ok) Res.string.artifact_saved else Res.string.artifact_save_failed)
+            toast(savedNotice(a, ok))
         }
     }
     var denied by remember { mutableStateOf(false) }

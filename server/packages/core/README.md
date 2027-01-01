@@ -11,6 +11,8 @@
 | `schedule` | 예약 |
 | `connect` | 메일·캘린더 연결 |
 | `purchase` | 구매·보관함 입력 |
+| `partners` | 파트너 서비스 어댑터와 주문 |
+| `profile` | 계정 프로필 소개 |
 | `task` | 작업 상태·허락·중단 |
 | `base` | 설정·기록·공용 도움 함수 |
 | `notify` | 푸시·알림 글 |
@@ -25,4 +27,6 @@ flowchart TD
   automation --> schedule --> connect --> purchase --> task --> base --> notify
   task --> media --> base
   task --> mcp --> base
+  task --> profile --> base
+  task --> partners --> base
 ```

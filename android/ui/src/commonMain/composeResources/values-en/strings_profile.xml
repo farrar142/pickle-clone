@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="account_profile_title">Profile</string>
+    <string name="account_profile_name">Name</string>
+    <string name="profile_pronouns">Pronouns</string>
+    <string name="profile_light_intro">Short intro</string>
+    <string name="profile_bio">Bio</string>
+    <string name="profile_photo">Profile photo</string>
+    <string name="profile_photo_change">Change photo</string>
+    <string name="profile_photo_remove">Remove photo</string>
+    <string name="profile_edit">Edit profile</string>
+    <string name="profile_save">Save</string>
+    <string name="profile_share">Share profile link</string>
+    <string name="profile_save_failed">Could not save</string>
+    <string name="profile_load_failed">Couldn’t load the profile</string>
+    <string name="profile_retry">Try again</string>
+    <string name="profile_conflict">The profile was changed on another device</string>
+    <string name="profile_reload">Load the latest</string>
+    <string name="profile_unavailable">This profile can’t be opened</string>
+    <string name="profile_follow">Follow</string>
+    <string name="profile_unfollow">Unfollow</string>
+    <string name="profile_follow_failed">Could not follow</string>
+    <string name="profile_draft_title">Intro draft</string>
+    <string name="profile_draft_apply">Use this draft</string>
+    <string name="profile_draft_new">See a new draft</string>
+    <string name="profile_draft_discard">Discard</string>
+    <string name="profile_draft_new_say">Write me a new profile intro draft</string>
+</resources>

@@ -13,13 +13,16 @@
     <string name="report_kind_privacy">Privacy and sharing</string>
     <string name="report_kind_account">Account</string>
     <string name="report_kind_other">Other</string>
-    <string name="report_body">Description</string>
-    <string name="report_body_help">Write at least 10 characters: what you did, what you expected and what actually happened.</string>
     <string name="report_attach">Send this text too</string>
     <string name="report_send">Send</string>
-    <string name="report_sent">Sent</string>
     <string name="report_failed">Could not send</string>
     <string name="report_limit">You can send up to 5 reports a day</string>
     <string name="report_files_add">Attach screenshots or recordings</string>
     <string name="report_files_too_many">You can attach up to 5</string>
+    <string name="report_problem">Problem</string>
+    <string name="report_repro">Steps to reproduce</string>
+    <string name="report_expected">Expected</string>
+    <string name="report_actual">Actual</string>
+    <string name="report_problem_help">Write at least 10 characters about the problem.</string>
+    <string name="report_thanks">Thank you for sending it</string>
 </resources>

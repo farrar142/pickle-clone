@@ -18,4 +18,8 @@
     <string name="archive_make_web_say">ウェブページを作りたい</string>
     <string name="archive_make_other">自分で書く</string>
     <string name="archive_make_send">作成を依頼</string>
+    <string name="video_save">動画を保存</string>
+    <string name="video_saved">動画を保存しました</string>
+    <string name="video_save_failed">動画を処理できませんでした</string>
+    <string name="video_load_failed">動画を読み込めませんでした</string>
 </resources>

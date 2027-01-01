@@ -157,7 +157,7 @@ describe('설정', () => {
     const res = await on.app.inject({ method: 'GET', url: '/.well-known/apple-app-site-association' });
     expect(res.headers['content-type']).toContain('application/json');
     expect(res.json()).toEqual({
-      applinks: { details: [{ appIDs: ['TEAMID1234.app.pickleclone.ios'], components: [{ '/': '/app/ticket' }, { '/': '/app/connect' }, { '/': '/add/*' }, { '/': '/join/*' }] }] },
+      applinks: { details: [{ appIDs: ['TEAMID1234.app.pickleclone.ios'], components: [{ '/': '/app/ticket' }, { '/': '/app/connect' }, { '/': '/add/*' }, { '/': '/join/*' }, { '/': '/u/*' }] }] },
       webcredentials: { apps: ['TEAMID1234.app.pickleclone.ios'] },
     });
     expect((await off.app.inject({ method: 'GET', url: '/.well-known/apple-app-site-association' })).statusCode).toBe(404);

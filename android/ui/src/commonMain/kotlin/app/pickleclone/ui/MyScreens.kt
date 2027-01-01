@@ -105,6 +105,7 @@ import app.pickleclone.ui.resources.my_account
 import app.pickleclone.ui.resources.my_blocked
 import app.pickleclone.ui.resources.my_connected_apps
 import app.pickleclone.ui.resources.my_devices
+import app.pickleclone.ui.resources.account_profile_title
 import app.pickleclone.ui.resources.my_display
 import app.pickleclone.ui.resources.my_language
 import app.pickleclone.ui.resources.my_section_app
@@ -154,6 +155,9 @@ import app.pickleclone.ui.resources.pc_add
 import app.pickleclone.ui.resources.pc_level_title
 import app.pickleclone.ui.resources.pc_settings
 import app.pickleclone.ui.resources.privacy_body
+import app.pickleclone.ui.resources.safety_title
+import app.pickleclone.ui.resources.safety_body
+import app.pickleclone.ui.resources.data_title
 import app.pickleclone.ui.resources.privacy_title
 import app.pickleclone.ui.resources.vault_proof_body
 import app.pickleclone.ui.resources.vault_proof_sources
@@ -181,11 +185,14 @@ private enum class MyPage(val title: StringResource, val parent: MyPage? = null)
     Language(Res.string.my_language),
     Security(Res.string.security_title),
     Devices(Res.string.my_devices, Account),
+    Profile(Res.string.account_profile_title, Account),
     DeleteAccount(Res.string.deletion_title, Account),
     Phonebook(Res.string.phonebook_title),
     Login(Res.string.account_login, Account),
     Terms(Res.string.my_terms, Privacy),
     PrivacyPolicy(Res.string.privacy_title, Privacy),
+    Safety(Res.string.safety_title, Privacy),
+    DataPrivacy(Res.string.data_title, Privacy),
     VaultProof(Res.string.vault_proof_title, Privacy),
     ConnectedApps(Res.string.vault_apps_title),
     Payments(Res.string.my_payment),
@@ -435,11 +442,13 @@ fun MyTab(
             when (p) {
                 MyPage.Sharing -> SharingScreen()
                 MyPage.Report -> ReportScreen()
+                MyPage.Profile -> MyProfileScreen()
                 MyPage.Account -> if (editing != null) {
                     AccountEditor(editing.orEmpty()) { editing = null }
                 } else {
                     // 큰 글씨에서는 줄이 화면을 넘는다.
                     Column(Modifier.verticalScroll(rememberScrollState())) {
+                        if (server != null) MyRow(stringResource(Res.string.account_profile_title)) { page = MyPage.Profile }
                         AccountRows(onReport = if (LocalReports.current != null) ({ page = MyPage.Report }) else null) { editing = it }
                         if (identity == true) MyRow(stringResource(Res.string.phone_identity_title)) { page = MyPage.Phone }
                         MyRow(stringResource(Res.string.my_devices)) { page = MyPage.Devices }
@@ -475,12 +484,16 @@ fun MyTab(
                 }
                 MyPage.Devices -> DeviceList(loadDevices, onSignOut)
                 MyPage.Privacy -> {
+                    MyRow(stringResource(Res.string.safety_title)) { page = MyPage.Safety }
+                    if (server != null) MyRow(stringResource(Res.string.data_title)) { page = MyPage.DataPrivacy }
                     MyRow(stringResource(Res.string.my_terms)) { page = MyPage.Terms }
                     MyRow(stringResource(Res.string.privacy_title)) { page = MyPage.PrivacyPolicy }
                     MyRow(stringResource(Res.string.vault_proof_title)) { page = MyPage.VaultProof }
                 }
                 MyPage.Terms -> Document(Res.string.terms_body)
                 MyPage.PrivacyPolicy -> Document(Res.string.privacy_body)
+                MyPage.Safety -> Document(Res.string.safety_body)
+                MyPage.DataPrivacy -> DataPrivacyScreen()
                 MyPage.VaultProof -> Document(Res.string.vault_proof_body, vault?.publicSources?.let { stringResource(Res.string.vault_proof_sources, it.first, it.second) })
                 MyPage.Notifications -> NotificationPage(notifications, pickleName)
                 MyPage.Display -> LocalDisplay.current?.let { DisplayPage(it) }

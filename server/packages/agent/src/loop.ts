@@ -159,6 +159,7 @@ const TOOL_DESCRIPTION: Readonly<Record<string, string>> = {
   browser_screenshot: '웹 페이지 화면 보기',
   file_write: '문서 파일 쓰기',
   make_image: '그림 만들기',
+  edit_image: '그림 고치기',
   make_document: '문서 만들기',
   append_document: '문서 이어 쓰기',
   read_document: '문서 읽기',

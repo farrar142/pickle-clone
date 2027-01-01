@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="finance_title">금융 계좌</string>
+    <string name="finance_add">계좌 연결</string>
+    <string name="finance_disconnect_confirm">%1$s 연결을 끊을까요?</string>
+    <string name="finance_bank">은행</string>
+    <string name="finance_card">카드</string>
+    <string name="finance_investment">투자</string>
+    <string name="finance_failed">계좌를 연결하지 못했어요</string>
+</resources>

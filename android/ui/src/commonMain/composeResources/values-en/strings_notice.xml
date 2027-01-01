@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="notice_permission">Permission needed</string>
+    <string name="notice_input">Input needed</string>
+    <string name="notice_choice">A choice is needed</string>
+    <string name="notice_failed">Couldn’t do it</string>
+    <string name="notice_hidden">You have a new notification</string>
+    <string name="notice_takeover">There is a step you need to do yourself</string>
+    <string name="notice_input_login">%1$s sign-in</string>
+    <string name="notice_input_code">%1$s verification code</string>
+    <string name="notice_input_card">Payment method</string>
+    <string name="notice_input_secret">Secret information</string>
+    <string name="notice_input_access">Access is off</string>
+    <string name="notice_input_card_site">First time filling here</string>
+    <string name="notice_input_item_site">First time filling here</string>
+    <string name="notice_ring_body">Please answer as %1$s</string>
+    <string name="notice_ring_title">Practice call</string>
+</resources>

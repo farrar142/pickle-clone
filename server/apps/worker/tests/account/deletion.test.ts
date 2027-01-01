@@ -2,7 +2,7 @@
 import { randomUUID } from 'node:crypto';
 import { eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { accountDeletions, calls, connections, contacts, friendRequests, invites, mcpConnections, messages, pcs, peerErrands, peerProposals, permissionRequests, tasks, users, vaultKeys } from '@pickle/db';
+import { accountDeletions, calls, connections, contacts, financeConnections, friendRequests, invites, mcpConnections, messages, pcs, peerErrands, peerProposals, permissionRequests, tasks, users, vaultKeys } from '@pickle/db';
 import { NO_PEER_TASKS, openErrand, PC_REQUEST_CHANNEL, peerNameOf, sessionCutChannel, transferKey } from '@pickle/events';
 import { LIVE_KILL_CHANNEL } from '@pickle/protocol';
 import { QUEUE_COMPUTER } from '@pickle/queues';
@@ -38,6 +38,7 @@ const FIXED: Record<string, Record<string, unknown>> = {
   connections: { provider: 'google', key_record: {} },
   events: { seq: 1_000_000 },
   facts: { category: 'general', min_level: 'all' },
+  finance_connections: { accounts: [], key_record: {} },
   held_notices: { kind: 'event' },
   messages: { role: 'user', kind: 'text' },
   pc_commands: { outcome: 'ran' },
@@ -46,11 +47,15 @@ const FIXED: Record<string, Record<string, unknown>> = {
   peer_proposals: { kind: 'action', rows: [], status: 'open' },
   pending_actions: { kind: 'connect' },
   phonebook_links: { state: 'linked' },
+  phone_data_devices: { kind: 'alarm' },
+  phone_shares: { kind: 'calendar' },
   sms_sends: { outcome: 'sent' },
+  ticket_purchases: { kind: 'full' },
   permission_requests: { kind: 'permission' },
   phone_calls: { status: 'completed', number_source: 'user', kind: 'book' },
   reports: { kind: 'chat' },
   schedules: { kind: 'task', made_by: 'user' },
+  usage_periods: { period: 'week' },
   usage_tickets: { reason: 'onboarding' },
   vault_items: { kind: 'login' },
 };
@@ -157,7 +162,7 @@ const ALLOWED = {
   fk: ['invites.inviter_user_id', 'invites.used_by', 'peer_proposals.cancelled_by', 'sms_sends.user_id'],
   // FK 가 없는 사용자 열: 삭제 장부. `username` 은 저장한 로그인의 아이디다(행이 cascade).
   // `user_code` 는 기기 로그인 흐름의 확인 글자다(행이 cascade).
-  column: ['account_deletions.user_id', 'mcp_device_flows.user_code', 'vault_items.username'],
+  column: ['account_deletions.user_id', 'mcp_device_flows.user_code', 'staff_access_logs.target_user_id', 'vault_items.username'],
   table: [
     'account_deletions', // 장부
     'auth_flows', // 짧게 산다
@@ -166,7 +171,9 @@ const ALLOWED = {
     'mcp_clients', // 서버별 동적 등록 값. 사용자의 것이 아니다
     'pc_pairings', // approval->>'userId' 로 지운다
     'phone_blocks', 'phone_usage', // 명세상 남긴다
+    'partner_applications', // 업체의 등록 신청. 사용자의 것이 아니다
     'sms_sends', // 30일 뒤 worker 가 지운다
+    'staff_access_logs', // 열람 책임 기록. 1년 뒤 worker 가 지운다
     'users',
   ],
 };
@@ -317,6 +324,20 @@ describe('계정 삭제 job', () => {
     expect(await runDeletion(deps, userId)).toBe('done');
     expect(seen).toEqual([['notion', null]]);
     expect(await e.t.db.select().from(mcpConnections).where(eq(mcpConnections.userId, userId))).toEqual([]);
+  });
+
+  it('금융 계좌도 접근을 끊기 전에 업체에서 해제하고 지운다(명세 21 §16.36)', async () => {
+    const userId = await newSettingUser(e);
+    await e.t.db.insert(vaultKeys).values({ userId, keyId: 'k', signPk: 's', logPk: 'l' });
+    await e.t.db.insert(financeConnections).values({ userId, provider: 'stub', itemId: 'demo', institution: '데모 은행', keyRecord: {}, accounts: [] });
+    const seen: Array<[string, Date | null]> = [];
+    const { deps } = setup({
+      revokeFinance: async (row) => void seen.push([row.itemId, (await e.t.db.select().from(vaultKeys).where(eq(vaultKeys.userId, userId)))[0]!.accessUntil]),
+    });
+    await request(deps, userId);
+    expect(await runDeletion(deps, userId)).toBe('done');
+    expect(seen).toEqual([['demo', null]]);
+    expect(await e.t.db.select().from(financeConnections).where(eq(financeConnections.userId, userId))).toEqual([]);
   });
 
   it('객체를 못 지우면 행을 남기고 간격을 늘려 다시 하고, 하루가 지나면 알린다', async () => {
