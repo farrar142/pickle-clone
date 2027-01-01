@@ -10,6 +10,7 @@ import { markPending, permissionChannel, postMessage, type PermissionCardState, 
 import { TURN_FAILED_TEXT, TURN_UNAVAILABLE_TEXT, type ModelRouter } from '@pickle/agent';
 import { changeInstruction } from '@pickle/core/chat/chatAnswer.js';
 import { askInput } from '@pickle/core/purchase/vaultInput.js';
+import { walletOptionLabel } from '@pickle/core/purchase/wallet.js';
 import { askPermission, DEFAULT_PERMISSION_LIMITS } from '@pickle/core/task/permission.js';
 import { listRules } from '@pickle/core/base/settings.js';
 import { transitionTask } from '@pickle/core/task/taskState.js';
@@ -322,6 +323,38 @@ describe('승인', () => {
     await e.t.db.update(permissionRequests).set({ options: [{ id: 'o1', label: '주문하기' }, { id: 'o2', label: '주문하지 않기', declines: true }, { id: 'o3', label: '가짜 간편결제', wallet: true }] }).where(eq(permissionRequests.id, id));
     await u.say('머그컵 주문해 줘', approve(MUG, '주문해 줘', 'o3'));
     expect(await u.open()).toEqual([MUG, COOKIE]);
+  });
+
+  describe.each([
+    ['ko', '주문하기', '응 결제해', 'Stub Pay로 해'],
+    ['en', 'Place order', 'yes, pay', 'use Stub Pay'],
+    ['ja', '注文する', 'はい、支払って', 'Stub Payで'],
+    ['zh-Hant', '下單', '好，付款吧', '用Stub Pay付款'],
+    ['tr', 'Sipariş ver', 'evet öde', 'Stub Pay ile'],
+  ])('간편결제는 그 이름을 말해야 고른다(%s)', (locale, order, generic, named) => {
+    const cardWithWallet = async () => {
+      const u = await userWithCards(MUG);
+      const id = (await u.request(MUG)).id;
+      const wallet = { id: 'o3', label: walletOptionLabel('Stub Pay', locale), wallet: true };
+      await e.t.db.update(permissionRequests).set({ options: [{ id: 'o1', label: order }, { id: 'o2', label: '주문하지 않기', declines: true }, wallet] }).where(eq(permissionRequests.id, id));
+      return u;
+    };
+
+    it.each([undefined, 'o3'])('결제의 말뿐이면 모델이 %s 를 골라 와도 되묻는다', async (optionId) => {
+      const u = await cardWithWallet();
+      await u.say(generic, approve(MUG, generic, optionId));
+      expect(calls).toBeGreaterThan(0);
+      expect(await u.open()).toEqual([MUG]);
+    });
+
+    it.each([
+      [named, 'o3'],
+      [order, 'o1'],
+    ])('「%s」 → %s', async (said, chosen) => {
+      const u = await cardWithWallet();
+      await u.say(said, approve(MUG, said, chosen));
+      expect((await u.request(MUG)).optionId).toBe(chosen);
+    });
   });
 
   it('이름으로 부른 카드만 승인한다', async () => {

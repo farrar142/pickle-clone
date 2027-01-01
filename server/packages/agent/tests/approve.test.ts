@@ -1,6 +1,7 @@
+import { walletOptionLabel } from '@pickle/protocol';
 import { describe, expect, it } from 'vitest';
 import type { OpenPermission } from '../src/cards.js';
-import { canApprove, pickOption, picksOnly, pointsAtOption } from '../src/gate.js';
+import { canApprove, onlyPayTalk, pickOption, picksOnly, pointsAtOption } from '../src/gate.js';
 
 const card = (title: string, rows: [string, string][], labels = ['주문하기'], requestId = 'r1'): OpenPermission => ({
   requestId,
@@ -175,4 +176,43 @@ describe('말이 가리키는 선택지', () => {
     expect(picked('바나나페이로 해', wallet)).toBe('o3');
     expect(picked('세 번째', wallet)).toBe('o3');
   });
+});
+
+describe('간편결제는 그 이름을 말해야 고른다', () => {
+  const cardOf = (order: string, wallet: string): OpenPermission => ({
+    requestId: 'r1',
+    title: '머그컵을 주문할까요?',
+    options: [{ id: 'order', label: order }, { id: 'no', label: '주문하지 않기', declines: true }, { id: 'wallet', label: wallet, wallet: true }],
+  });
+  const picked = (said: string, c: OpenPermission) => {
+    const p = pickOption(said, c);
+    return p.kind === 'one' ? p.optionId : p.kind;
+  };
+
+  describe.each([
+    ['ko', '주문하기', ['응 결제해', '결제해 줘', '네 주문해'], ['stub pay 로 해', '네 Stub Pay로 결제해', '세 번째']],
+    ['en', 'Place order', ['yes, pay', 'pay now please', 'ok, place the order', 'yes pay with it'], ['use Stub Pay', 'Pay with Stub Pay please', 'the third one']],
+    ['ja', '注文する', ['はい、支払って', 'お支払いお願いします', '支払うで'], ['Stub Payで', 'Stub Payで払ってください']],
+    ['zh-Hant', '下單', ['好，付款吧', '請付款', '用付款'], ['用Stub Pay付款', '用 Stub Pay']],
+    ['tr', 'Sipariş ver', ['evet öde', 'ödeme yap', 'lütfen öde'], ['Stub Pay ile', 'evet Stub Pay ile öde']],
+  ])('%s', (locale, order, generic, named) => {
+    const c = cardOf(order, walletOptionLabel('Stub Pay', locale));
+
+    it.each(generic)('「%s」는 어느 것도 가리키지 않고 결제의 말뿐이다', (said) => {
+      expect(picked(said, c)).toBe('none');
+      expect(onlyPayTalk(said)).toBe(true);
+    });
+    it.each(named)('「%s」 → 간편결제', (said) => expect(picked(said, c)).toBe('wallet'));
+    it('단추 이름 그대로면 그 단추다', () => {
+      expect(picked(order, c)).toBe('order');
+      expect(picked(walletOptionLabel('Stub Pay', locale), c)).toBe('wallet');
+    });
+    it('고유 낱말이 없는 지갑 이름은 이름 전체와 순번으로만 고른다', () => {
+      const bare = cardOf(order, walletOptionLabel('Pay', locale));
+      for (const said of generic) expect(picked(said, bare)).toBe('none');
+      expect(picked(walletOptionLabel('Pay', locale), bare)).toBe('wallet');
+    });
+  });
+
+  it.each(['응', 'yes', '바나나카드로 결제해', '머그컵 주문해 줘', 'stub pay 로 결제해', 'yes, and pay Dad', 'evet yap', 'yes, confirm'])('「%s」는 결제의 말뿐이 아니다', (said) => expect(onlyPayTalk(said)).toBe(false));
 });

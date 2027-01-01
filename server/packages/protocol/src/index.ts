@@ -13,6 +13,7 @@ export * from './secretMask.js';
 export * from './loginCode.js';
 export * from './peerBundles.js';
 export * from './permissionText.js';
+export * from './walletLabel.js';
 export * from './invites.js';
 export * from './connect.js';
 export * from './finance.js';

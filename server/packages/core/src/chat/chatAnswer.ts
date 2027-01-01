@@ -10,6 +10,7 @@ import {
   picksOnly,
   pickOption,
   canClose,
+  onlyPayTalk,
   CHANGE_WORK,
   hasRuleTalk,
   logFailure,
@@ -190,7 +191,7 @@ async function runCardCall(deps: Deps, t: CardTurn, c: CardCall, reply: Reply | 
     if (option.declines) return closable([card.requestId], true) ? cancelCard(card) : { result: 'refused' };
     const repliedAfter = reply?.after.has(card.requestId) ?? false;
     // 돈이 걸린 선택은 모델이 고른 것이 아니라 사용자의 말이 가리켜야 한다.
-    const mustPoint = !card.choice && (yes.length > 1 || option.wallet);
+    const mustPoint = !card.choice && (yes.length > 1 || option.wallet || unnamedPay(card, t.text));
     if (mustPoint && !pointed) return invalid('선택지가 여럿이라 어느 것인지 말해야 고른다. 승인하지 않았으니 어느 것인지 되묻는다.');
     if (card.seq == null || card.seq >= t.firstSeq || (!card.choice && !canApprove(t.text, card, t.open, repliedAfter) && !(mustPoint && picksOnly(t.text, card, t.open)))) return { result: 'refused' };
     return done(await confirm(deps, t, { card, optionId: option.id, kind: 'approve' }));
@@ -263,6 +264,9 @@ export async function runCardCalls(deps: Deps, t: CardTurn, calls: AgentCall[]):
   return out;
 }
 
+/** 간편결제가 있는 카드에 결제의 말만 했다: 어느 단추인지 되묻는다. */
+const unnamedPay = (card: WaitingPermission, text: string): boolean => card.options.some((o) => o.wallet) && onlyPayTalk(text);
+
 /**
  * 뜻이 하나뿐인 승인은 모델을 부르지 않고 확정한다: 말 하나, 열린 카드 한 장, 도는 작업 없음, 카드가 뜬 뒤 피클의 말 없음,
  * 하는 쪽 선택지 하나. 규칙 말이 섞였으면 모델이 본다.
@@ -273,7 +277,7 @@ export async function approveAtOnce(deps: Deps, t: CardTurn): Promise<boolean> {
   if ((t.said && t.said.seq > card.seq) || hasRuleTalk(t.text)) return false;
   const yes = card.options.filter((o) => !o.declines && !o.wallet);
   const said = pickOption(t.text, card);
-  if (yes.length !== 1 || said.kind === 'unclear' || (said.kind === 'one' && said.optionId !== yes[0]!.id) || !canApprove(t.text, card, t.open, false)) return false;
+  if (yes.length !== 1 || said.kind === 'unclear' || (said.kind === 'none' && unnamedPay(card, t.text)) || (said.kind === 'one' && said.optionId !== yes[0]!.id) || !canApprove(t.text, card, t.open, false)) return false;
   const startedAt = Date.now();
   const ok = await confirm(deps, t, { card, optionId: yes[0]!.id, kind: 'approve' });
   trace(t, startedAt, 'at_once', [card.requestId], ok ? 'done' : 'lost');

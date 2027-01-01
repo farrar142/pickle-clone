@@ -2,7 +2,7 @@
  * 채팅 말로 카드를 움직이는 것의 마지막 안전장치(명세 §6). 무엇을 할지는 대화 모델이 도구로 고르고,
  * 여기서는 말의 뜻을 읽지 않는다: 승인으로만 된 말인지, 무엇을 가리키는지만 본다. 틀리면 카드가 남는다.
  */
-import { foldI, TRANSCRIPT_MARK } from '@pickle/protocol';
+import { foldI, TRANSCRIPT_MARK, walletName } from '@pickle/protocol';
 import type { OpenPermission, RunningTask } from './cards.js';
 
 /** 말이 가리킬 수 있는 것 하나(열린 카드 또는 도는 작업). */
@@ -253,16 +253,41 @@ const PICK_TAIL = /^(거|것|걸|걸로|거로|꺼|쪽|쪽으로|옵션|선택�
 const EDGE_PUNCT = /^[^\p{L}\p{N}]+/u;
 const CJK_RUN = /[\u30a0-\u30ff\u4e00-\u9fff]{2,}/g;
 
-const fold = (text: string): string => foldI(text.normalize('NFKC'));
+/** 라틴 낱말 뒤나 앞에 붙여 쓴 일본어·중국어는 띄어 놓는다. */
+const LATIN_CJK = /(?<=[a-z])(?=[\u3040-\u30ff\u4e00-\u9fff])|(?<=[\u3040-\u30ff\u4e00-\u9fff])(?=[a-z])/gi;
+const fold = (text: string): string => foldI(text.normalize('NFKC')).replace(LATIN_CJK, ' ');
 const squash = (text: string): string => tokens(fold(text)).join('');
 
-/** 선택지마다 그 이름에만 있는 낱말. 띄어 쓰지 않는 말은 두 글자 조각으로 본다. 「주문」처럼 동의에도 쓰는 말은 넣지 않는다. */
+/** 결제·주문을 뜻하는 일반어. 튀르키예어는 [foldI] 를 거친 꼴이다. */
+const PAY_KO = /^(?:결제|주문|구매|지불|계산)(?:하기|해|해요|해라|해줘|해줘요|해주세요|할게|할게요|하자)?$/;
+const PAY_LATIN = String.raw`(?<!\p{L})(?:pay(?:ing|ment)?|order(?:ing)?|buy|purchase|check ?out|öde(?:me(?:yi)?|yin|yebilirsin)?|sipariş(?:i)?|satin al)(?!\p{L})`;
+const PAY_CJK = 'お?支払(?:い|う|って|え)?|払(?:う|って|い)|(?:注文|決済|購入)(?:する|して)?|付款|付錢|下單|支付|結帳|訂購|購買';
+/** 이름과 말에 붙는 기능어. */
+const FUNCTION_WORDS = String.raw`(?<!\p{L})(?:with|by|via|using|use|the|an?|to|it|this|that|for|me|now|just|please|place|ver(?:in)?|yap|ile|lütfen|şimdi)(?!\p{L})|で|して(?:ください|下さい)?|ください|用|吧|請|立即|幫我`;
+const PAY_WORD = new RegExp(`${PAY_LATIN}|${PAY_CJK}`, 'giu');
+const FUNCTION_WORD = new RegExp(FUNCTION_WORDS, 'giu');
+const withoutPayWords = (said: string): string => said.replace(PAY_WORD, ' ').replace(FUNCTION_WORD, ' ');
+const isPayWord = (w: string): boolean => PAY_KO.test(w) || withoutPayWords(w).trim() === '';
+
+/** 말이 결제·주문의 일반어와 승낙·기능어로만 되어 있다: 어느 단추인지는 말하지 않았다. */
+export function onlyPayTalk(text: string): boolean {
+  if (!foreign(text)) {
+    const ts = tokens(text);
+    return ts.some((t) => PAY_KO.test(t)) && ts.every((t) => plain(t) || PAY_KO.test(t));
+  }
+  const said = fold(text);
+  if (said.search(PAY_WORD) < 0) return false;
+  const rest = withoutPayWords(said).replace(EDGE_PUNCT, '');
+  return tokens(rest).length === 0 || ONLY_FOREIGN.test(rest) || PLAIN_FOREIGN.test(rest.trim());
+}
+
+/** 선택지마다 그 이름에만 있는 낱말. 띄어 쓰지 않는 말은 두 글자 조각으로 본다. 「주문」처럼 동의에도 쓰는 말과 결제의 일반어는 넣지 않는다. 간편결제는 지갑 이름의 낱말만 본다. */
 function ownWords(card: OpenPermission): Map<string, string[]> {
   const per = card.options.map((o) => {
-    const label = fold(o.label);
+    const label = fold(o.wallet ? walletName(o.label) : o.label).replace(new RegExp(PAY_CJK, 'g'), ' ');
     const runs = label.match(CJK_RUN) ?? [];
     const words = [...tokens(label).flatMap((t) => [t, stem(t)]), ...runs.flatMap((r) => Array.from({ length: r.length - 1 }, (_, i) => r.slice(i, i + 2)))];
-    return { o, words: new Set(words.filter((w) => w.length > 1 && !plain(w))) };
+    return { o, words: new Set(words.filter((w) => w.length > 1 && !plain(w) && !isPayWord(w))) };
   });
   return new Map(per.filter((p) => !p.o.declines).map((p) => [p.o.id, [...p.words].filter((w) => per.filter((other) => other.words.has(w)).length === 1)]));
 }
@@ -287,8 +312,10 @@ const isLabel = (text: string, card: OpenPermission): boolean => approvingLabels
 
 /** 가리키는 말을 덜어 내면 고르는 말만 남는다. */
 function nothingElse(text: string, card: OpenPermission): boolean {
-  const rest = restOfPick(text, card);
-  if (rest === null) return false;
+  const picked = restOfPick(text, card);
+  if (picked === null) return false;
+  // 간편결제가 있는 카드에서는 이름에 붙여 말한 결제의 말도 고르는 말이다.
+  const rest = card.options.some((o) => o.wallet) ? withoutPayWords(picked) : picked;
   return tokens(rest).every((t) => plain(t) || PICK_TAIL.test(t)) || (foreign(rest) && ONLY_FOREIGN.test(rest.replace(EDGE_PUNCT, '')));
 }
 
