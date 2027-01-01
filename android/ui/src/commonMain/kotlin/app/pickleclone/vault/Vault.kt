@@ -29,13 +29,14 @@ class VaultStatus(val key: KeyState, val overview: VaultOverview)
 
 /**
  * 접근 기록 화면이 보는 것. [setting] 이 null 이거나 꺼져 있으면 「접근이 꺼져 있어요」.
- * [incomplete] 는 목록을 끝까지 읽지 못한 것, [entries] 는 최신부터.
+ * [incomplete] 는 노드의 목록을 읽다가 실패한 것, [entries] 는 최신부터. [missing]·[unverified] 는 [AccessEntries] 의 것.
  */
 class AccessReport(
     val setting: Setting?,
     val usage: AccessUsage,
     val entries: List<AccessEntry>,
-    val unverified: Boolean,
+    val missing: Int,
+    val unverified: Int,
     val incomplete: Boolean,
     val items: List<VaultItemView>,
 )
@@ -378,6 +379,7 @@ class Vault(
                 setting,
                 log.usage(names, bodies, nowMs, coversWeek),
                 (entries.entries + log.settingChanges(settings.names)).sortedByDescending { it.timeMs },
+                entries.missing,
                 entries.unverified,
                 !complete,
                 overview.items,
@@ -385,6 +387,34 @@ class Vault(
             null
         }
         return report?.let { VaultResult.Ok(it) } ?: VaultResult.Failed(error ?: VaultError.Failed)
+    }
+
+    /**
+     * 백그라운드에서 깨어났을 때: 켜 둔 접근만 유지 기간을 다시 시작한다. 새로 켜거나 화면을 띄우지 않는다.
+     */
+    suspend fun onBackground() {
+        if (userId() == null || pendingStore.pending != null || now() - keptAt < BACKGROUND_GAP_MS) return
+        withReadyKeys { keys, userId, overview ->
+            commands.withLock {
+                val node = node(overview) ?: return@withLock VaultError.Failed
+                when (val current = currentSetting(keys, node)) {
+                    is VaultResult.Failed -> current.error
+                    is VaultResult.Ok -> if (current.value?.on != true) null
+                    else send(keys, userId, node, Command.Renew).let { if (it is VaultResult.Failed) it.error else null.also { keptAt = now() } }
+                }
+            }
+        }
+    }
+
+    private var keptAt = 0L
+
+    private val _logSettingsOpen = MutableStateFlow(false)
+
+    /** 접근 기록의 「설정」 시트. 여는 버튼은 화면 머리에 있다. */
+    val logSettingsOpen: StateFlow<Boolean> = _logSettingsOpen
+
+    fun showLogSettings(open: Boolean) {
+        _logSettingsOpen.value = open
     }
 
     /** 접근 카드의 「접근 켜기」. */
@@ -770,6 +800,7 @@ class Vault(
     private companion object {
         const val DEFAULT_DAYS = 30
         const val MAX_LIST_PAGES = 100
+        const val BACKGROUND_GAP_MS = 3_600_000L
         const val MAX_EVENT_PAGES = 20
         const val EVENT_PAGE = 100
         const val WEEK_MS = 7 * 86_400_000L

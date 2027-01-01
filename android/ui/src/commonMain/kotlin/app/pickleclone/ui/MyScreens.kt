@@ -409,7 +409,9 @@ fun MyTab(
                 p == MyPage.ConnectedApps -> stringResource(p.title, pickleName)
                 else -> stringResource(p.title)
             },
-            onBack = { back() }) {
+            onBack = { back() },
+            actions = { if (p in VAULT_PAGES && editing == ACCESS_LOG && vault != null) LogSettingsButton(vault) },
+        ) {
             when (p) {
                 MyPage.Sharing -> SharingScreen()
                 MyPage.Report -> ReportScreen()

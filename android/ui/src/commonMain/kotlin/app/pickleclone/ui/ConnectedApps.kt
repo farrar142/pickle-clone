@@ -51,7 +51,6 @@ import app.pickleclone.ui.resources.vault_disconnect
 import app.pickleclone.ui.resources.vault_disconnect_confirm
 import app.pickleclone.ui.resources.vault_disconnect_message
 import app.pickleclone.ui.resources.vault_load_failed
-import app.pickleclone.ui.resources.vault_log_title
 import app.pickleclone.ui.resources.vault_password
 import app.pickleclone.ui.resources.vault_save_failed
 import app.pickleclone.ui.resources.vault_totp
@@ -101,6 +100,7 @@ fun ConnectedApps(vault: Vault, editing: String?, onEdit: (String?) -> Unit) {
                 } else {
                     // 빈 상태 글도 목록 안에 둔다: 목록에 덮인 요소는 화면 읽기의 트리에서 빠진다.
                     LazyColumn(Modifier.fillMaxSize()) {
+                        item { AccessBanner(vault) { onEdit(ACCESS_LOG) } }
                         if (ready.connections) item { ConnectSection(vault, otherConnected = mcpConnected, onOpen = onEdit) }
                         item { McpSection(vault) { mcpConnected = it } }
                         if (ready.connections) item { PhoneCalendarSection() }
@@ -117,7 +117,6 @@ fun ConnectedApps(vault: Vault, editing: String?, onEdit: (String?) -> Unit) {
                             ListRow(row.site.orEmpty(), detail = row.username.orEmpty(), onClick = { onEdit(row.id) }, trailing = { Chevron() })
                         }
                         item { KeyTransferRows(vault) { onEdit(KEY_SEND) } }
-                        item { ListRow(stringResource(Res.string.vault_log_title), onClick = { onEdit(ACCESS_LOG) }, trailing = { Chevron() }) }
                         item { Box(Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal)) { KeyGate(vault) {} } }
                         item { AdminNote() }
                     }
