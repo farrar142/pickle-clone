@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
@@ -25,6 +24,7 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import app.pickleclone.designsystem.ButtonKind
 import app.pickleclone.designsystem.PickleButton
 import app.pickleclone.designsystem.PickleTheme
+import app.pickleclone.designsystem.Text
 import app.pickleclone.designsystem.SwitchRow
 import app.pickleclone.protocol.ApiResult
 import app.pickleclone.protocol.ProactiveServer

@@ -21,6 +21,7 @@
     <string name="invite_messenger">메신저</string>
     <string name="invite_kakao">카카오톡</string>
     <string name="invite_line">LINE</string>
+    <string name="invite_threads">Threads</string>
     <string name="invite_sms">문자</string>
     <string name="invite_copy_link">링크 복사</string>
 </resources>

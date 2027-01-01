@@ -24,6 +24,7 @@
     <string name="send_delivered">İletildi</string>
     <string name="send_queued">Gönderilmeyi bekliyor · bağlantını kontrol et</string>
     <string name="send_read">Okundu</string>
+    <string name="send_offline">Bağlantını kontrol edip yeniden gönder. Yazın giriş kutusunda duruyor.</string>
     <string name="send_returned">Mesajın gönderilemedi. Yazın giriş kutusunda duruyor.</string>
     <string name="send_sent">Gönderildi</string>
     <string name="send_unconfirmed">❗ Kontrol gerekli · tekrar denemek için dokun</string>
@@ -46,7 +47,9 @@
     <string name="link_open">Aç</string>
     <string name="link_warning">Bu adres göründüğünden başka bir yere götürebilir. Gerçek adresi kontrol et.</string>
     <string name="link_blocked_title">Açılamayan bağlantı</string>
-    <string name="link_blocked_body">Bu tür bağlantı burada açılamaz. Yalnızca kaynağına güveniyorsan aç.</string>
+    <string name="link_blocked_body">Bu tür bağlantı burada açılamaz.</string>
+    <string name="link_call_title">Telefon uygulaması açılsın mı?</string>
+    <string name="link_call">Telefonu aç</string>
     <string name="link_sms_title">SMS gönderilsin mi?</string>
     <string name="link_sms">SMS gönder</string>
     <string name="link_mail_title">E-posta yazılsın mı?</string>

@@ -534,8 +534,8 @@
     <string name="invite_link_none">使える招待リンクはありません</string>
     <string name="errand_agreed_at">%1$s · %2$s</string>
     <string name="level_stranger_detail">公開プロフィールのみ</string>
-    <string name="level_acquaintance_detail">趣味まで。予定は提案された時間が空いているかだけ</string>
-    <string name="level_close_detail">近況・趣味・空き時間まで（現在地と予定の内容は除く）</string>
+    <string name="level_acquaintance_detail">好みまで。予定は提案された時間が空いているかだけ</string>
+    <string name="level_close_detail">近況・好み・空き時間まで（現在地と予定の内容は除く）</string>
     <string name="level_all_detail">今どこで何をしているかまで。健康・お金なども</string>
     <string name="fact_detail">%1$s · %2$s</string>
     <string name="fact_edit_title">知っていることを編集</string>

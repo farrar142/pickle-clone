@@ -21,6 +21,7 @@
     <string name="invite_messenger">メッセンジャー</string>
     <string name="invite_kakao">KakaoTalk</string>
     <string name="invite_line">LINE</string>
+    <string name="invite_threads">Threads</string>
     <string name="invite_sms">SMS</string>
     <string name="invite_copy_link">リンクをコピー</string>
 </resources>

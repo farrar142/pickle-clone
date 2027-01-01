@@ -24,6 +24,7 @@
     <string name="send_delivered">配信済み</string>
     <string name="send_queued">送信待ち · 接続を確認してください</string>
     <string name="send_read">既読</string>
+    <string name="send_offline">接続を確認して、もう一度送ってください。文章は入力欄にあります。</string>
     <string name="send_returned">メッセージを送れませんでした。文章は入力欄にあります。</string>
     <string name="send_sent">送信済み</string>
     <string name="send_unconfirmed">❗ 確認が必要 · タップして再試行</string>
@@ -46,7 +47,9 @@
     <string name="link_open">開く</string>
     <string name="link_warning">見た目と違う場所につながるおそれがあるアドレスです。実際のアドレスを確認してください。</string>
     <string name="link_blocked_title">開けないリンクです</string>
-    <string name="link_blocked_body">この形式のリンクは開けません。送り元を信頼できる場合にのみ開いてください。</string>
+    <string name="link_blocked_body">この形式のリンクは開けません。</string>
+    <string name="link_call_title">電話アプリを開きますか？</string>
+    <string name="link_call">電話アプリを開く</string>
     <string name="link_sms_title">SMSを送りますか？</string>
     <string name="link_sms">SMSを送る</string>
     <string name="link_mail_title">メールを作成しますか？</string>

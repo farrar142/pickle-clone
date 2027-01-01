@@ -332,6 +332,10 @@ class ContactsScreenTest {
         val sms = app.nextStartedActivity
         assertEquals("smsto:", sms.data.toString())
         assertEquals("피클에서 친구해요 $link", sms.getStringExtra("sms_body"))
+        rule.onNodeWithText("Threads").performScrollTo().performClick()
+        val threads = app.nextStartedActivity.data!!
+        assertEquals("www.threads.com/intent/post", threads.host + threads.path)
+        assertEquals("피클에서 친구해요 $link", threads.getQueryParameter("text"))
         rule.onNodeWithText("링크 복사").performScrollTo().performClick()
         val clipboard = ApplicationProvider.getApplicationContext<Application>().getSystemService(ClipboardManager::class.java)
         assertEquals(link, clipboard.primaryClip!!.getItemAt(0).text.toString())
