@@ -11,7 +11,7 @@ describe('배포 이미지의 스텁', () => {
   });
 
   it('STUB_ALLOW=1 이거나 개발·시험이면 그대로 둔다', () => {
-    for (const more of [{ STUB_ALLOW: '1' }, { NODE_ENV: 'test' }]) {
+    for (const more of [{ STUB_ALLOW: '1' }, { NODE_ENV: 'test' }] as Record<string, string>[]) {
       const e = { ...env(), ...more };
       expect(dropStubs(e)).toEqual([]);
       expect(e.FINANCE_PROVIDER).toBe('stub');

@@ -82,7 +82,7 @@ describe('함께한 추억', () => {
     for (let i = 0; i < 31; i++) await post(userId, 'user', `잡담 ${i}`);
     const slow = {
       model: () => {
-        const model = scripted.router.model('main');
+        const model = scripted.router.model('main') as object;
         return new Proxy(model, {
           get: (target, key) =>
             key === 'doStream' || key === 'doGenerate'
