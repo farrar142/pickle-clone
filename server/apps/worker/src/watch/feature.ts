@@ -25,7 +25,7 @@ export const takeExtract: WatcherOptions['takeExtract'] = async (deps, automatio
   const now = deps.now();
   // 하루 사용량이 소진이면 모델이 필요한 판정은 건너뜀으로 적는다(명세 21 §3). 비교 기준은 그대로라 초기화 뒤의 첫 확인이 그 사이의 변화를 알린다.
   if ((await usageStanding(deps.db, userId, now)) !== 'ok') {
-    const { resetAt, period } = await usageNow(deps.db, userId, now);
+    const { resetAt } = await usageNow(deps.db, userId, now);
     // 창마다 한 줄. 티켓으로 일찍 풀려도 이어 보도록 다시 볼 때는 한 시간을 넘기지 않는다.
     const [skipped] = await deps.db
       .insert(automationEvents)
