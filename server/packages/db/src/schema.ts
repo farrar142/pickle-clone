@@ -86,7 +86,10 @@ export const users = pgTable('users', {
   inviteLevel: text('invite_level').$type<ContactLevel>().notNull().default('stranger'),
   /** 주소록에서 온 사람의 기본 공개 범위. */
   phonebookLevel: text('phonebook_level').$type<ContactLevel>().notNull().default('stranger'),
+  /** 피클끼리 대화에서 휴대폰 연락처를 말해도 되는지. */
+  phoneContactsShare: text('phone_contacts_share').$type<'never' | 'by_level'>().notNull().default('never'),
 }, (t) => [
+  check('users_phone_contacts_share_check', sql`${t.phoneContactsShare} IN ('never', 'by_level')`),
   check('users_default_level_check', sql`${t.inviteLevel} IN ('stranger', 'acquaintance', 'close', 'all') AND ${t.phonebookLevel} IN ('stranger', 'acquaintance', 'close', 'all')`),
 ]);
 
@@ -930,9 +933,15 @@ export const mcpConnections = pgTable(
     bind: text('bind'),
     status: text('status').$type<'connected' | 'reconnect'>().notNull().default('connected'),
     tools: jsonb('tools'),
+    /** 피클끼리 대화에서 말해도 되는지(명세 21 §16.10). */
+    peerShare: text('peer_share').$type<'never' | 'by_level'>().notNull().default('never'),
     createdAt: createdAt(),
   },
-  (t) => [unique('mcp_connections_user_server_key').on(t.userId, t.serverId), check('mcp_connections_status_check', sql`${t.status} IN ('connected', 'reconnect')`)],
+  (t) => [
+    unique('mcp_connections_user_server_key').on(t.userId, t.serverId),
+    check('mcp_connections_status_check', sql`${t.status} IN ('connected', 'reconnect')`),
+    check('mcp_connections_peer_share_check', sql`${t.peerShare} IN ('never', 'by_level')`),
+  ],
 );
 
 /** OAuth 로 연결하는 중(명세 18 §9). 연결은 시작한 세션이 `ticket` 을 가져와야 생긴다. */
@@ -1880,4 +1889,11 @@ export const follows = pgTable(
   'follows',
   { followerId: userRef('follower_id'), followeeId: userRef('followee_id'), createdAt: createdAt() },
   (t) => [primaryKey({ columns: [t.followerId, t.followeeId] }), index('follows_followee_idx').on(t.followeeId)],
+);
+
+/** 연결 목록에 없어 연결을 부탁받은 서비스의 이름(명세 21 §16.10). */
+export const connectionRequests = pgTable(
+  'connection_requests',
+  { userId: userRef('user_id'), name: text('name').notNull(), createdAt: createdAt() },
+  (t) => [primaryKey({ columns: [t.userId, t.name] }), check('connection_requests_name_check', sql`length(${t.name}) BETWEEN 1 AND 50`)],
 );

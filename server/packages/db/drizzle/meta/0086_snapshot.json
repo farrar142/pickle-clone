@@ -1,6 +1,6 @@
 {
-  "id": "af2818c0-45b0-4825-a55f-01c1cc4c07d4",
-  "prevId": "e9cda798-862b-44e6-9c45-2e2f3b281ced",
+  "id": "53ebcc72-0d10-41b7-8e7f-9ab1dae71fc5",
+  "prevId": "8d3475e9-58a1-41c2-8af9-208566e247ce",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -1842,6 +1842,65 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
+    "public.connection_requests": {
+      "name": "connection_requests",
+      "schema": "",
+      "columns": {
+        "user_id": {
+          "name": "user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "connection_requests_user_id_users_id_fk": {
+          "name": "connection_requests_user_id_users_id_fk",
+          "tableFrom": "connection_requests",
+          "tableTo": "users",
+          "columnsFrom": [
+            "user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "connection_requests_user_id_name_pk": {
+          "name": "connection_requests_user_id_name_pk",
+          "columns": [
+            "user_id",
+            "name"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "connection_requests_name_check": {
+          "name": "connection_requests_name_check",
+          "value": "length(\"connection_requests\".\"name\") BETWEEN 1 AND 50"
+        }
+      },
+      "isRLSEnabled": false
+    },
     "public.connections": {
       "name": "connections",
       "schema": "",
@@ -3639,6 +3698,13 @@
           "primaryKey": false,
           "notNull": false
         },
+        "peer_share": {
+          "name": "peer_share",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'never'"
+        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -3679,6 +3745,10 @@
         "mcp_connections_status_check": {
           "name": "mcp_connections_status_check",
           "value": "\"mcp_connections\".\"status\" IN ('connected', 'reconnect')"
+        },
+        "mcp_connections_peer_share_check": {
+          "name": "mcp_connections_peer_share_check",
+          "value": "\"mcp_connections\".\"peer_share\" IN ('never', 'by_level')"
         }
       },
       "isRLSEnabled": false
@@ -9217,6 +9287,67 @@
       },
       "isRLSEnabled": false
     },
+    "public.staff_access_logs": {
+      "name": "staff_access_logs",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "staff": {
+          "name": "staff",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "target_user_id": {
+          "name": "target_user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "reason": {
+          "name": "reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "staff_access_logs_created_idx": {
+          "name": "staff_access_logs_created_idx",
+          "columns": [
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
     "public.sync_jobs": {
       "name": "sync_jobs",
       "schema": "",
@@ -10273,6 +10404,13 @@
           "primaryKey": false,
           "notNull": true,
           "default": "'stranger'"
+        },
+        "phone_contacts_share": {
+          "name": "phone_contacts_share",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'never'"
         }
       },
       "indexes": {},
@@ -10281,6 +10419,10 @@
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {
+        "users_phone_contacts_share_check": {
+          "name": "users_phone_contacts_share_check",
+          "value": "\"users\".\"phone_contacts_share\" IN ('never', 'by_level')"
+        },
         "users_default_level_check": {
           "name": "users_default_level_check",
           "value": "\"users\".\"invite_level\" IN ('stranger', 'acquaintance', 'close', 'all') AND \"users\".\"phonebook_level\" IN ('stranger', 'acquaintance', 'close', 'all')"

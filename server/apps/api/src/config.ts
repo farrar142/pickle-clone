@@ -24,6 +24,8 @@ export interface Config {
   maxDevices: number;
   /** 앱이 본인 확인을 다시 묻는 주기(일). */
   unlockCheckDays: number;
+  /** 이만큼 쓰지 않은 계정은 번호 로그인에서 한 번 더 확인한다. */
+  phoneLoginDormantDays: number;
   /** 사용자당 1분에 보낼 수 있는 `message.send` 수. */
   chatRatePerMinute: number;
   /** 사용자당 1분에 보낼 수 있는 `permission.answer` 수. */
@@ -229,6 +231,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     refreshGraceSeconds: int(env, 'REFRESH_GRACE_SECONDS', 10),
     maxDevices: int(env, 'MAX_DEVICES', 10),
     unlockCheckDays: int(env, 'UNLOCK_CHECK_DAYS', 30),
+    phoneLoginDormantDays: int(env, 'PHONE_LOGIN_DORMANT_DAYS', 90),
     chatRatePerMinute: int(env, 'CHAT_RATE_PER_MINUTE', 20),
     permissionAnswerRatePerMinute: int(env, 'PERMISSION_ANSWER_RATE_PER_MINUTE', 30),
     judgeHoldMs: int(env, 'JUDGE_HOLD_MS', 60_000),

@@ -20,15 +20,9 @@ import { openCalendarSource, openMailSource } from './sources.js';
 
 export const MAIL_BATCH = 10;
 export const EVENT_BATCH = 100;
-export const FIRST_CALLS = 80;
-export const CATCHUP_CALLS = 12;
 const DAY = 24 * 60 * 60_000;
 const MINUTE = 60_000;
 const WINDOW = 90 * DAY;
-const INBOX_LIMIT = 400;
-const SENT_LIMIT = 100;
-const EVENT_LIMIT = 500;
-const CATCHUP_MAILS = 100;
 const SENT_BODY = 500;
 const SHOWN_MEMORIES = 40;
 const PROMPT_MEMORIES = 50;
@@ -95,7 +89,7 @@ const enqueue = (deps: FeatureDeps, userId: string, syncJobId: string, jobId: st
 async function eventsOf(deps: FeatureDeps, userId: string, connectionId: string): Promise<CalendarEvent[]> {
   const source = await openCalendarSource(deps, { userId, connectionId, context: '일정 읽기' }, true);
   const now = deps.now().getTime();
-  return source.list({ from: new Date(now - WINDOW), to: new Date(now + WINDOW), limit: EVENT_LIMIT, timeZone: await timeZoneOf(deps, userId) });
+  return source.list({ from: new Date(now - WINDOW), to: new Date(now + WINDOW), limit: deps.connect.read.events, timeZone: await timeZoneOf(deps, userId) });
 }
 
 const withMail = async <T>(deps: FeatureDeps, userId: string, connectionId: string, use: (source: MailSource) => Promise<T>): Promise<T> => {
@@ -117,7 +111,7 @@ async function makePlan(deps: FeatureDeps, job: Job, conn: Connection): Promise<
   if (mail) {
     await withMail(deps, conn.userId, conn.id, async (source) => {
       if (job.kind === 'catchup') {
-        const got = await source.changes(kept, CATCHUP_MAILS);
+        const got = await source.changes(kept, deps.connect.read.catchup);
         plan.mail = got.ids;
         plan.cursor = got.cursor;
         return;
@@ -125,8 +119,8 @@ async function makePlan(deps: FeatureDeps, job: Job, conn: Connection): Promise<
       // 읽는 사이에 온 것을 놓치지 않게 위치를 먼저 잡는다.
       plan.cursor = (await source.changes(null, 0)).cursor;
       const since = new Date(deps.now().getTime() - WINDOW);
-      const inbox = await source.list({ box: 'inbox', since, excludeBulk: true, limit: INBOX_LIMIT });
-      const sent = await source.list({ box: 'sent', since, limit: SENT_LIMIT });
+      const inbox = await source.list({ box: 'inbox', since, excludeBulk: true, limit: deps.connect.read.inbox });
+      const sent = await source.list({ box: 'sent', since, limit: deps.connect.read.sent });
       plan.mail = [...new Set([...inbox, ...sent])];
     });
   }
@@ -311,7 +305,7 @@ export async function runSync(deps: FeatureDeps, { userId, syncJobId }: { userId
     // 끈 쪽은 읽지 않고, 읽은 것으로 적지도 않는다.
     if (!conn.mailOn) plan = { ...plan, mail: [], ...(plan.scopes ? { scopes: { ...plan.scopes, mail: false } } : {}) };
     if (!conn.calendarOn) plan = { ...plan, events: [], ...(plan.scopes ? { scopes: { ...plan.scopes, calendar: false } } : {}) };
-    const cap = job.kind === 'first' ? FIRST_CALLS : CATCHUP_CALLS;
+    const cap = job.kind === 'first' ? deps.connect.read.firstCalls : deps.connect.read.catchupCalls;
     if (plan.calls < cap) {
       if (plan.mail.length > 0) batch = { kind: 'mail', ids: plan.mail.slice(0, MAIL_BATCH) };
       else if (plan.events.length > 0) batch = { kind: 'events', ids: plan.events.slice(0, EVENT_BATCH) };

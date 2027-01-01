@@ -1,5 +1,5 @@
 {
-  "id": "e9cda798-862b-44e6-9c45-2e2f3b281ced",
+  "id": "8d3475e9-58a1-41c2-8af9-208566e247ce",
   "prevId": "1dd8b660-42d2-4fa7-87a0-82e4526f6ee8",
   "version": "7",
   "dialect": "postgresql",
@@ -37,87 +37,6 @@
       "foreignKeys": {},
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.account_profiles": {
-      "name": "account_profiles",
-      "schema": "",
-      "columns": {
-        "user_id": {
-          "name": "user_id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "public_id": {
-          "name": "public_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "pronouns": {
-          "name": "pronouns",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "''"
-        },
-        "bio": {
-          "name": "bio",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "''"
-        },
-        "light_intro": {
-          "name": "light_intro",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "''"
-        },
-        "photo_key": {
-          "name": "photo_key",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "version": {
-          "name": "version",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "account_profiles_user_id_users_id_fk": {
-          "name": "account_profiles_user_id_users_id_fk",
-          "tableFrom": "account_profiles",
-          "tableTo": "users",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "account_profiles_public_id_unique": {
-          "name": "account_profiles_public_id_unique",
-          "nullsNotDistinct": false,
-          "columns": [
-            "public_id"
-          ]
-        }
-      },
       "policies": {},
       "checkConstraints": {},
       "isRLSEnabled": false
@@ -1842,6 +1761,65 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
+    "public.connection_requests": {
+      "name": "connection_requests",
+      "schema": "",
+      "columns": {
+        "user_id": {
+          "name": "user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "connection_requests_user_id_users_id_fk": {
+          "name": "connection_requests_user_id_users_id_fk",
+          "tableFrom": "connection_requests",
+          "tableTo": "users",
+          "columnsFrom": [
+            "user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "connection_requests_user_id_name_pk": {
+          "name": "connection_requests_user_id_name_pk",
+          "columns": [
+            "user_id",
+            "name"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "connection_requests_name_check": {
+          "name": "connection_requests_name_check",
+          "value": "length(\"connection_requests\".\"name\") BETWEEN 1 AND 50"
+        }
+      },
+      "isRLSEnabled": false
+    },
     "public.connections": {
       "name": "connections",
       "schema": "",
@@ -2982,89 +2960,6 @@
       },
       "isRLSEnabled": false
     },
-    "public.follows": {
-      "name": "follows",
-      "schema": "",
-      "columns": {
-        "follower_id": {
-          "name": "follower_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "followee_id": {
-          "name": "followee_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "follows_followee_idx": {
-          "name": "follows_followee_idx",
-          "columns": [
-            {
-              "expression": "followee_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "follows_follower_id_users_id_fk": {
-          "name": "follows_follower_id_users_id_fk",
-          "tableFrom": "follows",
-          "tableTo": "users",
-          "columnsFrom": [
-            "follower_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "follows_followee_id_users_id_fk": {
-          "name": "follows_followee_id_users_id_fk",
-          "tableFrom": "follows",
-          "tableTo": "users",
-          "columnsFrom": [
-            "followee_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "follows_follower_id_followee_id_pk": {
-          "name": "follows_follower_id_followee_id_pk",
-          "columns": [
-            "follower_id",
-            "followee_id"
-          ]
-        }
-      },
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
     "public.friend_requests": {
       "name": "friend_requests",
       "schema": "",
@@ -3552,6 +3447,13 @@
           "primaryKey": false,
           "notNull": false
         },
+        "peer_share": {
+          "name": "peer_share",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'never'"
+        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -3592,6 +3494,10 @@
         "mcp_connections_status_check": {
           "name": "mcp_connections_status_check",
           "value": "\"mcp_connections\".\"status\" IN ('connected', 'reconnect')"
+        },
+        "mcp_connections_peer_share_check": {
+          "name": "mcp_connections_peer_share_check",
+          "value": "\"mcp_connections\".\"peer_share\" IN ('never', 'by_level')"
         }
       },
       "isRLSEnabled": false
@@ -6116,7 +6022,7 @@
       "checkConstraints": {
         "pending_actions_kind_check": {
           "name": "pending_actions_kind_check",
-          "value": "\"pending_actions\".\"kind\" IN ('connect', 'calendar_add', 'calendar_change', 'calendar_delete', 'mail_change', 'mail_send', 'phone_call', 'automation_offer', 'mcp_add', 'profile_intro')"
+          "value": "\"pending_actions\".\"kind\" IN ('connect', 'calendar_add', 'calendar_change', 'calendar_delete', 'mail_change', 'mail_send', 'phone_call', 'automation_offer', 'mcp_add')"
         },
         "pending_actions_state_check": {
           "name": "pending_actions_state_check",
@@ -10179,6 +10085,13 @@
           "primaryKey": false,
           "notNull": true,
           "default": "'stranger'"
+        },
+        "phone_contacts_share": {
+          "name": "phone_contacts_share",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'never'"
         }
       },
       "indexes": {},
@@ -10187,6 +10100,10 @@
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {
+        "users_phone_contacts_share_check": {
+          "name": "users_phone_contacts_share_check",
+          "value": "\"users\".\"phone_contacts_share\" IN ('never', 'by_level')"
+        },
         "users_default_level_check": {
           "name": "users_default_level_check",
           "value": "\"users\".\"invite_level\" IN ('stranger', 'acquaintance', 'close', 'all') AND \"users\".\"phonebook_level\" IN ('stranger', 'acquaintance', 'close', 'all')"

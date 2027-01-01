@@ -2,6 +2,7 @@
 import { and, eq, gt, isNotNull, isNull } from 'drizzle-orm';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { mcpClients, mcpConnections, mcpDeviceFlows, mcpFlows, mcpUserServers, pendingActions, vaultKeys } from '@pickle/db';
+import { bumpShareVersion } from '@pickle/events';
 import { publishEnvelope, type Envelope } from '@pickle/events';
 import { closeMcpCardsTx, patchMcpCardTx, type McpAddPayload } from '@pickle/core/mcp/addCard.js';
 import { hashOf, isRead, toolTitle, usableTools } from '@pickle/core/mcp/calls.js';
@@ -16,6 +17,7 @@ import { NODE_FLOW } from '@pickle/core/connect/node.js';
 import { guardedFetch } from '@pickle/core/mcp/fetch.js';
 import { authorizationUrl, clientFor, discover, exchangeCode, type McpOAuth, type McpSecret } from '@pickle/core/mcp/oauth.js';
 import { loadMcpSettings, type McpServerConfig } from '@pickle/core/mcp/servers.js';
+import { PEER_SHARES } from '@pickle/protocol';
 import type { McpConnectResponse, McpServersResponse, McpServerView, McpUserConnectResponse } from '@pickle/protocol';
 import { VaultError, type VaultRecord } from '@pickle/vault';
 import type { AppContext } from '../app.js';
@@ -62,7 +64,7 @@ export function registerMcpRoutes(app: FastifyInstance, ctx: AppContext): void {
   const userOn = () => ctx.connect.enabled && !!ctx.vault && settings.user.enabled;
   const enabled = () => (ctx.connect.enabled && !!ctx.vault && settings.servers.length > 0) || userOn();
 
-  const route = (method: 'GET' | 'POST' | 'PUT' | 'DELETE', url: string, handle: Handler) =>
+  const route = (method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE', url: string, handle: Handler) =>
     app.route({
       method,
       url,
@@ -132,7 +134,7 @@ export function registerMcpRoutes(app: FastifyInstance, ctx: AppContext): void {
       const row = rows.find((r) => r.serverId === s.id);
       // 새 암호화 키를 만들면 옛 토큰은 열 수 없다.
       const lost = row && (row.keyRecord as VaultRecord | null)?.key_id !== key?.keyId;
-      return { id: s.id, name: s.name, auth: s.auth, status: !row ? 'none' : lost ? 'reconnect' : row.status };
+      return { id: s.id, name: s.name, auth: s.auth, status: !row ? 'none' : lost ? 'reconnect' : row.status, ...(row ? { peerShare: row.peerShare } : {}) };
     });
     // 꺼도 이미 더한 서버는 보이고 끊을 수 있다.
     return { servers: [...operator, ...(await userViews(userId, rows, key?.keyId))] };
@@ -391,6 +393,7 @@ export function registerMcpRoutes(app: FastifyInstance, ctx: AppContext): void {
         name: s.name,
         auth: server.auth,
         status: lost ? ('reconnect' as const) : row.status,
+        peerShare: row.peerShare,
         user: true,
         host: new URL(s.url).host,
         readTools: usable.filter(isRead).map((t) => ({ name: t.name, title: toolTitle(t), description: t.description ?? '', hash: hashOf(server, t), allowed: s.allowed[t.name] === hashOf(server, t) })),
@@ -479,6 +482,22 @@ export function registerMcpRoutes(app: FastifyInstance, ctx: AppContext): void {
     } finally {
       await db.delete(mcpFlows).where(eq(mcpFlows.state, flow.state));
     }
+    return reply.status(204).send();
+  });
+
+  route('PATCH', '/v1/mcp/:serverId', async (req, reply, userId) => {
+    if (!ctx.connect.enabled) throw notFound();
+    const serverId = paramId(req);
+    const body = req.body;
+    const peerShare = isObject(body) && onlyKeys(body, ['peerShare']) ? PEER_SHARES.find((p) => p === body.peerShare) : undefined;
+    if (!peerShare) throw invalid();
+    await db.transaction(async (tx) => {
+      const where = and(eq(mcpConnections.userId, userId), eq(mcpConnections.serverId, serverId));
+      const [row] = await tx.select({ peerShare: mcpConnections.peerShare }).from(mcpConnections).where(where).for('update');
+      if (!row) throw notFound();
+      if (peerShare === 'never' && row.peerShare !== 'never') await bumpShareVersion(tx, userId);
+      await tx.update(mcpConnections).set({ peerShare }).where(where);
+    });
     return reply.status(204).send();
   });
 

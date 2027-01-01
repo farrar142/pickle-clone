@@ -166,7 +166,7 @@ class MyScreenTest {
         var ok = false
         rule.setContent {
             CompositionLocalProvider(LocalAppVersion provides BuildConfig.VERSION_NAME, LocalDeviceSignOut provides { id -> asked += id; ok }) {
-                PickleTheme { ChatHomeScreen("삐뺘", ChatState(), { sent += it }, { _, _ -> }, { signedOut++ }, loadDevices = { listOf(LoggedInDevice("d1", "Pixel 9", current = true), LoggedInDevice("d2", "Galaxy")) }) }
+                PickleTheme { ChatHomeScreen("삐뺘", ChatState(), { sent += it }, { _, _ -> }, { signedOut++ }, loadDevices = { listOf(LoggedInDevice("d1", "Pixel 9", current = true), LoggedInDevice("d2", "Galaxy", removable = true)) }) }
             }
         }
         rule.tab("나의 피클")
@@ -184,6 +184,21 @@ class MyScreenTest {
         rule.onAllNodesWithText("로그아웃").onLast().performClick()
         assertEquals(listOf("d2", "d2", null), asked)
         assertEquals(0, signedOut)
+    }
+
+    @Test
+    fun 로그아웃을_알리지_않는_서버의_다른_기기에는_단추가_없다() {
+        rule.setContent {
+            CompositionLocalProvider(LocalAppVersion provides BuildConfig.VERSION_NAME, LocalDeviceSignOut provides { true }) {
+                PickleTheme { ChatHomeScreen("삐뺘", ChatState(), { sent += it }, { _, _ -> }, { signedOut++ }, loadDevices = { listOf(LoggedInDevice("d2", "Galaxy")) }) }
+            }
+        }
+        rule.tab("나의 피클")
+        rule.onNodeWithText("내 계정").performScrollTo().performClick()
+        rule.onNodeWithText("로그인된 기기").performClick()
+        rule.onNodeWithText("Galaxy").assertExists()
+        rule.onNodeWithText("로그아웃").assertDoesNotExist()
+        rule.onNodeWithText("다른 기기 모두 로그아웃").assertDoesNotExist()
     }
 
     @Test
