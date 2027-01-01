@@ -1653,6 +1653,7 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
   async function wake(first: Utterance | null): Promise<never> {
     const text = wakeText(phone!.purpose);
     let heard = first;
+    let spoke = !!first;
     for (let said = 0; said < 2; said++) {
       // 음성 사서함이거나 그만 걸라고 하면 그대로 끝낸다. 거절한 번호에는 다시 걸지 않는다.
       if (heard && hasAnnounceMarker(heard.text)) return finish({ outcome: 'voicemail', agreed: 'unclear' }, false);
@@ -1665,9 +1666,11 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
       ear.skip();
       await speak(text, 'solid');
       heard = await next(REAL_TIMING.afterCheckMs);
+      spoke ||= !!heard;
     }
     await speak(WAKE_BYE_TEXT, 'solid');
-    return end({ kind: 'result', result: { outcome: 'done', agreed: 'unclear' } });
+    // 아무 말도 없었으면 말없는 음성 사서함일 수 있어 받은 것으로 적지 않는다.
+    return end({ kind: 'result', result: { outcome: spoke ? 'done' : 'voicemail', agreed: 'unclear' } });
   }
 
   async function talk(): Promise<never> {

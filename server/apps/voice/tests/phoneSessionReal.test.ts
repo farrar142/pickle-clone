@@ -418,6 +418,22 @@ describe('ARS·사서함·거절', () => {
   });
 });
 
+describe('정해 둔 본인 전화', () => {
+  it('아무 말도 듣지 못하면 받은 것으로 적지 않는다', async () => {
+    const c = await setup({ row: { kind: 'tell', terms: { wake: true } }, terms: { wake: true } });
+    // 다음 기다림은 시계를 당기기 전에 걸어 둔다.
+    const twice = c.clock.waitFor(5000).then(() => {
+      const again = c.elapse(5000);
+      return Promise.all([c.clock.advance(5000), again]);
+    });
+    const { running } = await c.answer();
+    await c.clock.advance(1500);
+    await twice;
+    await running;
+    expect(await c.read()).toMatchObject({ status: 'completed', outcome: 'voicemail' });
+  });
+});
+
 describe('가게가 흔히 묻는 것', () => {
   it.each([
     ['성함은요?', '민지 이름으로 부탁드려요.'],
