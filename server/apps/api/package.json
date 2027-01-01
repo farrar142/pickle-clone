@@ -8,6 +8,7 @@
     "typecheck": "tsc -p tsconfig.json --noEmit --incremental",
     "test": "sh ../../../scripts/build-deps.sh && vitest run",
     "start": "node --env-file-if-exists=../../../.env dist/main.js",
+    "waitlist": "node --env-file-if-exists=../../../.env dist/waitlistMain.js",
     "review": "node --env-file-if-exists=../../../.env dist/reviewMain.js",
     "dev:idp": "node --env-file-if-exists=../../../.env dist/devIdpMain.js"
   },

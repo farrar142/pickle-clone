@@ -1,0 +1,19 @@
+<resources>
+    <string name="search_title">Ara</string>
+    <string name="search_hint">Aranacak sözcük</string>
+    <string name="search_run">Ara</string>
+    <string name="search_dates">Tarih</string>
+    <string name="search_empty">Sohbet bulunamadı</string>
+    <string name="search_failed">Aranamadı</string>
+    <string name="search_more">Daha fazla</string>
+    <string name="search_me">Ben</string>
+    <string name="search_other">Karşı taraf</string>
+    <string name="search_peer">Pickle sohbeti · %1$s</string>
+    <string name="search_phone">Arama · %1$s</string>
+    <string name="search_day_chat">Bu günün sohbetini gör</string>
+    <string name="search_window_latest">En sona git</string>
+    <string name="search_window_new">En sona git · yeni mesaj</string>
+    <string name="search_window_retry">Yeniden yükle</string>
+    <string name="search_window_failed">Yüklenemedi</string>
+    <string name="search_window_gone">Bu sohbet silinmiş</string>
+</resources>

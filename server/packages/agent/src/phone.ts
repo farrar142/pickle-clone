@@ -1,7 +1,7 @@
 import { PRESS_SECRET, pressSecretTool } from './realPhoneTalk.js';
 import { SPOKEN, speakLine } from './spokenLine.js';
 import { rule } from './schedule.js';
-import { PHONE_PERIODS } from '@pickle/protocol';
+import { PHONE_PERIODS, type Translated } from '@pickle/protocol';
 import { generateText, jsonSchema, Output, tool, type ModelMessage, type ToolSet } from 'ai';
 import { withModelPurpose } from './modelCall.js';
 import type { ModelRouter } from './router.js';
@@ -305,12 +305,12 @@ const PHONE_SHOWN_SYSTEM = [
 ].join('\n');
 
 /** 모델이 빠뜨린, 사용자의 말로 보일 용건. 화면에만 보이고 통화에서는 말하지 않는다. */
-export async function phonePurposeShown(router: ModelRouter, purpose: string, to: 'en' | 'ja'): Promise<string> {
+export async function phonePurposeShown(router: ModelRouter, purpose: string, to: Translated): Promise<string> {
   const r = await withModelPurpose('phone_check', () =>
     generateText({
       model: router.model('light'),
       system: PHONE_SHOWN_SYSTEM,
-      prompt: JSON.stringify({ showPurpose: purpose, to: to === 'en' ? 'English' : '日本語' }),
+      prompt: JSON.stringify({ showPurpose: purpose, to: { en: 'English', ja: '日本語', 'zh-Hant': '繁體中文（台灣）', tr: 'Türkçe' }[to] }),
       output: Output.object({ schema: jsonSchema<{ shown: string }>({ type: 'object', properties: { shown: { type: 'string' } }, required: ['shown'], additionalProperties: false }) }),
     }),
   );

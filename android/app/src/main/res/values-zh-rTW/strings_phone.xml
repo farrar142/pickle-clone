@@ -1,0 +1,7 @@
+<resources>
+    <string name="phone_channel">練習通話</string>
+    <string name="phone_live_channel">進行中的電話</string>
+    <string name="phone_live_title">代打電話</string>
+    <string name="phone_live_body">正在打電話給 %1$s</string>
+    <string name="phone_ring_body">請以 %1$s 的身分接聽</string>
+</resources>

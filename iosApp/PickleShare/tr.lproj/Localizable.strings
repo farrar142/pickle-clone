@@ -1,0 +1,4 @@
+"share.saving" = "Kaydediliyor…";
+"share.saved" = "Kaydedildi. Pickle'ı açınca mesaj kutusunda görürsün.";
+"share.failed" = "Kaydedilemedi. Bunun yerine Pickle içinden ekle.";
+"share.done" = "Bitti";

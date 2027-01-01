@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="stored_input_waiting">等待輸入中</string>
+    <string name="stored_choice_waiting">等待選擇中</string>
+    <string name="stored_approval_waiting">等待許可中</string>
+    <string name="stored_answered">收到回答了</string>
+    <string name="stored_preparing">準備中</string>
+    <string name="stored_cancelled">已取消</string>
+    <string name="stored_saved">已存到金庫</string>
+    <string name="stored_card_saved">已儲存卡片</string>
+    <string name="stored_turned_on">已開啟</string>
+    <string name="stored_pay_here">決定付款後填入這裡</string>
+    <string name="stored_enter_here">決定填入這裡</string>
+    <string name="stored_sent">已傳送</string>
+    <string name="stored_handed">已交付</string>
+    <string name="stored_forgot_password">你說不知道密碼</string>
+    <string name="stored_forgot_id">你說不知道帳號</string>
+    <string name="stored_behind">前一件事結束後開始</string>
+</resources>

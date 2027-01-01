@@ -1,5 +1,5 @@
 // 바깥 합성: Edge TTS(명세 07 §10). 비공식 경로라 연결·토큰은 `msedge-tts` 에 맡기고, 여기서는 mp3 를 PCM16 mono 24kHz 로 푼다.
-import { EDGE_DEFAULT_VOICE, EDGE_VOICES } from '@pickle/protocol';
+import { EDGE_DEFAULT_VOICE, EDGE_LANGUAGE_VOICES, EDGE_VOICES } from '@pickle/protocol';
 import { TTS_SAMPLE_RATE, type TextToSpeech, type Voice } from './index.js';
 import { MPEGDecoder } from 'mpg123-decoder';
 import { MsEdgeTTS, OUTPUT_FORMAT } from 'msedge-tts';
@@ -48,7 +48,7 @@ export class EdgeTextToSpeech implements TextToSpeech {
 
   async *synth(text: string, voice: string | null, signal: AbortSignal): AsyncIterable<Int16Array> {
     // 다른 어댑터의 목소리 id 가 저장돼 있으면 기본 목소리로 말한다.
-    const name = EDGE_VOICES.some((v) => v.id === voice) ? voice! : EDGE_DEFAULT_VOICE;
+    const name = EDGE_VOICES.some((v) => v.id === voice) || Object.values(EDGE_LANGUAGE_VOICES).includes(voice ?? '') ? voice! : EDGE_DEFAULT_VOICE;
     const decoder = new MPEGDecoder();
     await decoder.ready;
     try {

@@ -4,7 +4,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { cards, permissionRequests, tasks, users } from '@pickle/db';
 import { createTakeoverTx, createTaskCard, permissionChannel, readTakeover } from '@pickle/events';
 import { FAKE_LIVE_CONNECTION, fakeTakeoverWorker } from '@pickle/events/testing';
-import { LIVE_ACTIVITY_PATH, LIVE_KILL_CHANNEL, LIVE_SESSIONS_PATH, liveConnKey, liveLeaseKey, takeoverChannel, TAKEOVER_PREPARE, TAKEOVER_VIEWING, liveAskKey, type LiveConnValue, type LiveSessionResponse, type LiveViewResponse } from '@pickle/protocol';
+import { LIVE_ACTIVITY_PATH, LIVE_ASK_FULL, LIVE_KILL_CHANNEL, LIVE_SESSIONS_PATH, liveConnKey, liveLeaseKey, takeoverChannel, TAKEOVER_PREPARE, TAKEOVER_VIEWING, liveAskKey, type LiveConnValue, type LiveSessionResponse, type LiveViewResponse } from '@pickle/protocol';
 import { FakeMediaRelay } from '@pickle/protocol/testing';
 import { loadConfig, type LiveConfig } from '../src/config.js';
 import { CoturnRelay } from '../src/liveRelay.js';
@@ -116,6 +116,8 @@ describe('live-view', () => {
     await h.redis.set(liveLeaseKey(id), '1', 'EX', 60);
     expect((await call(s, 'POST', url)).json()).toEqual({ asked: true, requestId: null });
     expect(await h.redis.exists(liveAskKey(id))).toBe(1);
+    await h.redis.set(liveAskKey(id), LIVE_ASK_FULL, 'KEEPTTL');
+    expect((await call(s, 'GET', url)).json()).toEqual({ asked: true, requestId: null, full: true });
     await h.t.db.update(tasks).set({ status: 'succeeded' }).where(eq(tasks.id, id));
     expect((await call(s, 'GET', url)).json()).toEqual({ asked: false, requestId: null });
 

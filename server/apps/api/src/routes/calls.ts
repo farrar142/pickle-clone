@@ -1,9 +1,9 @@
 // 통화 `/v1/calls/*` 와 끊긴 통화 청소(명세 07 §5·§13, #510).
-import { isPracticePhone, voiceFull } from '@pickle/protocol';
+import { EDGE_LANGUAGE_VOICES, isPracticePhone, voiceFull } from '@pickle/protocol';
 import { and, eq, inArray, isNull, ne } from 'drizzle-orm';
 import type { Redis } from 'ioredis';
 import type { FastifyInstance, FastifyReply } from 'fastify';
-import { calls, phoneCalls, phoneUsage, type DbExecutor } from '@pickle/db';
+import { calls, phoneCalls, phoneUsage, users, type DbExecutor } from '@pickle/db';
 import { closeCall, forgetBlockEvidence, lockCallSlots, openCalls, publishEvent, settleDeadPhoneUsage, staleCall, ensureUsage, readUsage } from '@pickle/events';
 import type { CallAvailability, CallError, CallJoinResponse } from '@pickle/protocol';
 import { userIdentity, VoiceGatewayStatusError, type VoiceGateway, type VoiceHealth } from '@pickle/voice';
@@ -144,6 +144,12 @@ export function registerCallRoutes(app: FastifyInstance, ctx: AppContext): void 
     const tries = await redis.incr(key);
     if (tries === 1) await redis.expire(key, 120);
     if (tries > ctx.config.chatRatePerMinute) return callError(reply, 'rate_limited');
+
+    // mac 합성에는 이 말의 목소리가 없다.
+    if (ctx.calls.ttsProvider === 'mac') {
+      const [speaker] = await db.select({ locale: users.locale }).from(users).where(eq(users.id, userId));
+      if (EDGE_LANGUAGE_VOICES[speaker?.locale ?? 'ko']) return sendError(reply, new ApiError(503, 'voice_unavailable', '이 언어는 아직 말로 답하지 못해요. 채팅에서 글로 답할게요.'));
+    }
 
     await sweep();
     const voice = await gatewayUp(on.gateway);

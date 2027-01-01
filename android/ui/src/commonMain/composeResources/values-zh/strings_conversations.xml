@@ -1,0 +1,36 @@
+<resources>
+    <string name="invite_action">邀請</string>
+    <string name="ask_contact">請託 %1$s</string>
+    <string name="ask_contact_message">我有件和 %1$s 有關的事想拜託</string>
+    <string name="group_all">全部</string>
+    <string name="group_create">建立群組</string>
+    <string name="group_edit">編輯群組</string>
+    <string name="group_name">群組名稱</string>
+    <string name="group_members">聯絡人</string>
+    <string name="group_section">群組</string>
+    <string name="group_save">儲存</string>
+    <string name="group_delete">刪除群組</string>
+    <string name="group_delete_title">要刪除 %1$s 群組嗎？</string>
+    <string name="group_delete_message">聯絡人會保留。</string>
+    <string name="group_gone">群組已刪除</string>
+    <string name="group_save_failed">無法儲存</string>
+    <string name="conversations_title">其他對話</string>
+    <string name="conversations_archived">收起的對話</string>
+    <string name="conversations_empty">Pickle 和其他 Pickle 對話或對外打電話時，會出現在這裡</string>
+    <string name="conversations_archived_empty">沒有收起的對話</string>
+    <string name="conversations_failed">無法載入</string>
+    <string name="conversations_more">查看更多</string>
+    <string name="conversations_inbound">來電</string>
+    <string name="conversation_rename">重新命名</string>
+    <string name="conversation_rename_label">對話名稱</string>
+    <string name="conversation_archive">收起</string>
+    <string name="conversation_unarchive">移回</string>
+    <string name="conversation_delete">刪除</string>
+    <string name="conversation_delete_title">要刪除對話嗎？</string>
+    <string name="conversation_delete_message">只會從我的畫面刪除。對方仍保留。</string>
+    <string name="conversation_delete_active">結束後才能刪除</string>
+    <string name="conversation_change_failed">無法變更</string>
+    <string name="ask_call">請託打電話</string>
+    <string name="ask_call_message">幫我打電話給 %1$s</string>
+    <string name="errand_view">查看事由</string>
+</resources>

@@ -1,6 +1,7 @@
 // 통화·연습 전화의 설정·한도·API·카드 상태(명세 07).
 
 import type { PendingActionState } from './connect.js';
+import type { Locale } from './i18n.js';
 import { loadPhoneSettings, type PhonePlanSettings, type PhoneSipSettings } from './phoneSettings.js';
 
 export type PhoneLineMode = 'off' | 'practice' | 'stub' | 'sip';
@@ -13,6 +14,15 @@ export const EDGE_VOICES: readonly CallVoice[] = [
   { id: EDGE_DEFAULT_VOICE, label: '선히' },
   { id: 'ko-KR-InJoonNeural', label: '인준' },
 ];
+
+/**
+ * 한국어 목소리가 못 읽는 말을 쓰는 사람의 앱 통화 목소리. 고르는 목록에는 내지 않는다.
+ * mac 합성에는 이 말의 목소리가 없다.
+ */
+export const EDGE_LANGUAGE_VOICES: Readonly<Partial<Record<Locale, string>>> = {
+  'zh-Hant': 'zh-TW-HsiaoChenNeural',
+  tr: 'tr-TR-EmelNeural',
+};
 
 export interface CallVoice {
   id: string;
@@ -245,8 +255,8 @@ export interface PhoneResult {
 /** `GET /v1/phone-calls` 의 항목. */
 /** 질문 카드의 이 답은 상대의 제안을 병합한 값을 조건으로 한다(음성 에이전트와 같은 글). */
 export const PHONE_AGREE_ANSWER = '그렇게 해요';
-/** 영어·일본어 화면의 단추 글. 앱의 단추는 원문을 보내지만, 단추 글을 그대로 적어 보낸 답도 같은 동의다. */
-const AGREE_WORDS = [PHONE_AGREE_ANSWER, 'Yes, do that', 'Let’s do that', "Let's do that", 'そうしてください'];
+/** 다른 언어 화면의 단추 글. 앱의 단추는 원문을 보내지만, 단추 글을 그대로 적어 보낸 답도 같은 동의다. */
+const AGREE_WORDS = [PHONE_AGREE_ANSWER, 'Yes, do that', 'Let’s do that', "Let's do that", 'そうしてください', '就那樣做', 'Öyle olsun'];
 export const asPhoneAnswer = (text: string): string => (AGREE_WORDS.includes(text.trim().replace(/[.!。]$/, '')) ? PHONE_AGREE_ANSWER : text);
 
 export interface WirePhoneCall {

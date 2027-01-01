@@ -16,6 +16,8 @@ export interface PermissionLimits {
   maxAsksPerTask: number;
   /** 컨테이너를 쥔 채 기다리는 job 의 전체 서버 상한. 넘치는 대기는 컨테이너를 내린 채 시작한다. */
   maxHolding: number;
+  /** 동시에 하는 직접 조작의 상한(`TAKEOVER_MAX_CONCURRENT`). 칸 수를 넘지 않는다. */
+  maxTakeovers: number;
   /** 인증번호를 쥔 채 기다리는 job 의 전체 서버 상한. 허락의 것과 따로 센다. 넘치면 묻지 않는다. */
   maxCodeHolding: number;
   /**
@@ -27,7 +29,7 @@ export interface PermissionLimits {
   pollMs: number;
 }
 
-export const DEFAULT_PERMISSION_LIMITS: PermissionLimits = { holdSeconds: 600, maxWaiting: 5, maxAsksPerTask: 5, maxHolding: 1, maxCodeHolding: 1, slots: 2, pollMs: 30_000 };
+export const DEFAULT_PERMISSION_LIMITS: PermissionLimits = { holdSeconds: 600, maxWaiting: 5, maxAsksPerTask: 5, maxHolding: 1, maxTakeovers: 2, maxCodeHolding: 1, slots: 2, pollMs: 30_000 };
 
 export const CODE_BUSY_TEXT = '지금은 기다릴 수 없다. 이 동작은 하지 않고 지금까지의 결과로 마무리한 뒤 잠시 뒤에 다시 부탁해 달라고 전한다.';
 

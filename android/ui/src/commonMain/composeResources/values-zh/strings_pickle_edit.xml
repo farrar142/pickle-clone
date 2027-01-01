@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="pickle_edit">編輯 Pickle</string>
+    <string name="pickle_tab_look">造型</string>
+    <string name="pickle_tab_name">名稱</string>
+    <string name="pickle_tab_voice">聲音</string>
+    <string name="pickle_tab_speech">口吻</string>
+</resources>

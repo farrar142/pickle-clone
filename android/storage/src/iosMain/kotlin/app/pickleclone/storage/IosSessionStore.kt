@@ -79,6 +79,10 @@ class IosSessionStore(
 
     override fun setPendingContact(contactId: String?) = write(CONTACT, contactId)
 
+    override fun waitlistToken(): String? = read(WAITLIST)
+
+    override fun setWaitlistToken(token: String?) = write(WAITLIST, token)
+
     override fun pendingInvite(): String? = read(INVITE)
 
     override fun setPendingInvite(code: String?) = write(INVITE, code)
@@ -133,6 +137,7 @@ class IosSessionStore(
         const val DRAFT = "chat_draft"
         const val READ_SEQ = "chat_read_seq"
         const val CONTACT = "pending_contact"
+        const val WAITLIST = "waitlist_token"
         const val INVITE = "pending_invite"
     }
 }

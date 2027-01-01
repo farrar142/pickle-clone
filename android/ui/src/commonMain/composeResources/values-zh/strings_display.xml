@@ -1,0 +1,23 @@
+<resources>
+    <string name="display_theme">主題</string>
+    <string name="display_theme_system">系統設定</string>
+    <string name="display_theme_light">淺色</string>
+    <string name="display_theme_dark">深色</string>
+    <string name="display_text">字型大小</string>
+    <string name="display_text_small">小字</string>
+    <string name="display_text_normal">一般字</string>
+    <string name="display_text_large">大字</string>
+    <string name="display_bubble">對話泡泡顏色</string>
+    <string name="display_bubble_default">預設</string>
+    <string name="display_bubble_black">黑色</string>
+    <string name="display_bubble_cream">奶油色</string>
+    <string name="display_bubble_lavender">淡紫色</string>
+    <string name="display_bubble_teal">青綠色</string>
+    <string name="display_bubble_pink">粉紅色</string>
+    <string name="display_photo">大頭貼大小</string>
+    <string name="display_photo_hidden">隱藏</string>
+    <string name="display_photo_small">小</string>
+    <string name="display_photo_normal">中</string>
+    <string name="display_photo_large">大</string>
+    <string name="display_photo_xlarge">特大</string>
+</resources>

@@ -190,6 +190,18 @@ docker compose -p pickle-clone logs api | grep sms_stub
 
 `LOGIN_METHODS` 에 `phone` 을 더한다. 문자를 받는 나라는 `SMS_COUNTRIES` 에 국가 번호로 적는다(비우면 `82`).
 
+### 가입 대기 신청
+
+전화번호 로그인을 켠 서버는 초대 없이 들어온 사람의 대기 신청을 받는다. 번호 인증을 거친 것만 받고 번호는 `PHONEBOOK_KEY` 로 잠가 둔다. 계정이 만들어지거나, 같은 번호가 계정에서 확인되거나, 신청을 거두면 지운다. 남은 것은 신청한 지 `WAITLIST_KEEP_DAYS`(비우면 180)일이 지나면 worker 가 지운다.
+
+들어올 수 있게 알리려면 신청한 순서대로 초대 링크를 문자로 보낸다. 링크는 `PUBLIC_BASE_URL` 로 만든다.
+
+```bash
+./start.sh compose run --rm api waitlist --count 10
+```
+
+`SIGNUP_COUNTRIES` 에 지역(ISO 3166-1 두 글자)을 적으면 앱은 그 밖의 지역 기기에 지원하지 않는다고 알린다. 비우면 가리지 않는다.
+
 ### 문자 업체
 
 업체 어댑터는 아직 없다. 어댑터(`server/packages/events/src/sms.ts` 의 `SmsSender`)를 더한 뒤 순서는 아래와 같다.

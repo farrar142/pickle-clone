@@ -38,6 +38,8 @@ export interface VoiceHealth {
   /** 게이트웨이의 자리 수(`VOICE_MAX_SESSIONS`)와 지금 쓰는 수. */
   maxSessions?: number;
   sessions?: number;
+  /** 게이트웨이가 긴 받아쓰기와 중간 글을 안다. 지난 게이트웨이는 알리지 않는다. */
+  dictationStream?: boolean;
 }
 
 export interface VoiceGateway {

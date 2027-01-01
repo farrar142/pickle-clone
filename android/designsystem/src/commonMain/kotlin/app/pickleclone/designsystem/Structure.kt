@@ -1,5 +1,9 @@
 package app.pickleclone.designsystem
 
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -240,7 +244,7 @@ fun BottomTabs(tabs: List<BottomTab>, selected: Int, onSelect: (Int) -> Unit, mo
     }
 }
 
-/** 화면 안의 위 탭(갈래 2~3개). 큰 글씨에서 이름이 칸 한 줄에 안 들어가면 위아래로 놓는다. */
+/** 화면 안의 위 탭. 큰 글씨에서 이름이 칸 한 줄에 안 들어가면 위아래로 놓고, 낱말이 칸에서 끊기면 옆으로 민다. */
 @Composable
 fun TopTabs(labels: List<String>, selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier, marked: Int? = null, mark: String = "") {
     val large = isLargeText()
@@ -249,6 +253,7 @@ fun TopTabs(labels: List<String>, selected: Int, onSelect: (Int) -> Unit, modifi
     BoxWithConstraints(modifier.fillMaxWidth()) {
         val tabWidth = with(LocalDensity.current) { ((maxWidth - PickleTheme.spacing.screenHorizontal * 2) / labels.size.coerceAtLeast(1)).toPx() }
         val stacked = large && labels.any { measurer.measure(it, style).size.width > tabWidth }
+        val broken = labels.any { label -> label.split(' ').any { measurer.measure(it, style).size.width > tabWidth } }
         Column(Modifier.fillMaxWidth()) {
             val pad = Modifier.fillMaxWidth().padding(horizontal = PickleTheme.spacing.screenHorizontal)
             if (stacked) {
@@ -256,6 +261,12 @@ fun TopTabs(labels: List<String>, selected: Int, onSelect: (Int) -> Unit, modifi
                     labels.forEachIndexed { i, label ->
                         // 마지막 낱말만 홀로 다음 줄에 가지 않는다.
                         Tab(label, label.glueLastWord(), i == selected, { onSelect(i) }, Modifier.fillMaxWidth(), mark.takeIf { i == marked })
+                    }
+                }
+            } else if (broken) {
+                Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = PickleTheme.spacing.screenHorizontal), Arrangement.spacedBy(PickleTheme.spacing.lg)) {
+                    labels.forEachIndexed { i, label ->
+                        Tab(label, label, i == selected, { onSelect(i) }, Modifier.width(IntrinsicSize.Max), mark.takeIf { i == marked })
                     }
                 }
             } else {

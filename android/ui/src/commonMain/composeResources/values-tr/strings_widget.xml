@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_title">Ana ekran araç takımı</string>
+    <string name="widget_add">Ana ekrana ekle</string>
+    <string name="widget_manual">Ana ekrana uzun bas ve araç takımlarından ekle.</string>
+</resources>

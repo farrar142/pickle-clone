@@ -109,9 +109,9 @@ launchctl bootout "gui/$(id -u)/app.pickleclone.voice"
 
 | 경로 | 요청 | 응답 |
 |---|---|---|
-| `GET /v1/health` | | `{models: {stt, tts}, sessions, maxSessions, voices, ttsSampleRate}`. 모델은 `unloaded`·`loading`·`loaded`·`failed` |
+| `GET /v1/health` | | `{models: {stt, tts}, dictationStream, sessions, maxSessions, voices, ttsSampleRate}`. 모델은 `unloaded`·`loading`·`loaded`·`failed` |
 | `POST /v1/load` | 본문 없음 = 인식만, `{"tts": true}` = 합성도 | 올려져 있으면 200, 올리는 중이면 202. 본문은 health 와 같다 |
-| `WS /v1/stt?session=&lang=ko` | 아래 | 아래 |
+| `WS /v1/stt?session=&lang=ko[&partial=1]` | 아래 | 아래 |
 | `POST /v1/tts` | `{session, text, voice?}`, `text` 1000자까지 | PCM s16le 모노 스트림, `X-Sample-Rate: 24000`. 중간에 실패하면 응답을 끝맺지 않고 연결을 끊는다 |
 
 `/v1/stt`
@@ -125,7 +125,9 @@ launchctl bootout "gui/$(id -u)/app.pickleclone.voice"
 | 받음 | `{"type":"final","text":"…"}` — `end` 마다 하나. 0.1초 미만이면 빈 글. 말이 아니면 `{"type":"final","text":"","noSpeech":true}` |
 | 받음 | `{"type":"error","code":"model_unavailable"\|"stt_failed"\|"bad_message"}` |
 
-중간 글은 내지 않는다. 말 하나는 마지막 60초까지다.
+통화는 중간 글을 내지 않고, 말 하나는 마지막 60초까지다.
+
+받아쓰기(`dict:` 세션)는 600초까지 받는다. `partial=1` 이면 새 소리가 1초 모일 때마다 `{"type":"partial","text":"…"}` 을 낸다(지금까지의 글 전부). 30초를 넘긴 앞부분은 확정해 두고, 앞의 중간 글을 만드는 중이거나 통화의 일이 기다리면 건너뛴다.
 
 말이 아닌 소리의 판정(`pickle_voice/speech.py`)은 `../server/apps/voice/assets/silero_vad.onnx` 를 쓴다. 판정기를 못 올리면 로그에 `load detector failed` 를 남기고 거르지 않는다.
 

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="chat_menu">選單</string>
+    <string name="archive_add">建立</string>
+    <string name="archive_make_document">製作文件</string>
+    <string name="archive_make_document_say">我想做文件</string>
+    <string name="archive_make_image">製作圖片</string>
+    <string name="archive_make_image_say">我想做圖片</string>
+    <string name="voice_preview_play">試聽 %1$s</string>
+    <string name="voice_preview_failed">無法播放試聽</string>
+    <string name="voice_preview_korean">這是韓語聲音，所以用韓語播放</string>
+    <string name="voice_preview_stop">停止試聽 %1$s</string>
+</resources>

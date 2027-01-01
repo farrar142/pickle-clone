@@ -1,8 +1,6 @@
 package app.pickleclone.ui
 
-import kotlin.time.Duration.Companion.milliseconds
-import kotlin.time.Instant
-import kotlin.time.Clock
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -10,6 +8,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
@@ -21,12 +20,17 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import app.pickleclone.designsystem.ButtonKind
 import app.pickleclone.designsystem.CardState
@@ -49,6 +53,7 @@ import app.pickleclone.interpreter.formatBytes
 import app.pickleclone.interpreter.parseBundle
 import app.pickleclone.interpreter.resolveBundle
 import app.pickleclone.interpreter.toValue
+import app.pickleclone.protocol.AttachmentLibrary
 import app.pickleclone.protocol.BundleStore
 import app.pickleclone.protocol.ChatItem
 import app.pickleclone.protocol.ChatState
@@ -76,6 +81,9 @@ import app.pickleclone.ui.resources.permission_answer_unconfirmed
 import app.pickleclone.ui.resources.permission_answer_waiting
 import app.pickleclone.ui.resources.permission_my_answer
 import app.pickleclone.vault.Vault
+import kotlin.time.Clock
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Instant
 import kotlinx.coroutines.delay
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -396,6 +404,29 @@ private const val PEER_CARD = "peer-card"
 private const val SCREEN_CARD = "screen-card"
 private const val PEER_RESULT = "peer-result"
 
+/** 날씨·길 찾기의 지도(명세 21 §16.37). 그림 아래에 출처와 조회 시각을 둔다. */
+@Composable
+private fun MapBubble(id: String, name: String, source: String?, library: AttachmentLibrary, onOpen: () -> Unit) {
+    val image by produceState<ImageBitmap?>(null, id, library) { value = library.picture(id)?.let { decodeImage(it, MAP_SIDE) } }
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(PickleTheme.shapes.card)
+            .background(PickleTheme.colors.surfaceRaised)
+            .border(PickleTheme.sizes.divider, MaterialTheme.colorScheme.outlineVariant, PickleTheme.shapes.card)
+            .clickable(role = Role.Button, onClick = onOpen),
+    ) {
+        val shown = image
+        val frame = Modifier.fillMaxWidth().aspectRatio(shown?.let { it.width.toFloat() / it.height } ?: MAP_RATIO)
+        if (shown != null) Image(shown, contentDescription = name, frame, contentScale = ContentScale.Fit)
+        else Box(frame.semantics { contentDescription = name }, contentAlignment = Alignment.Center) { FileBadge("image/png") }
+        if (source != null) Text(source, Modifier.padding(PickleTheme.spacing.cardPadding), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+private const val MAP_SIDE = 1280
+private const val MAP_RATIO = 1.6f
+
 /** 작업이 남긴 파일 말풍선(MD · 크기). 누르면 md 시트. */
 @Composable
 internal fun FileRow(item: ChatItem, onOpen: (String, String?) -> Unit) {
@@ -404,7 +435,13 @@ internal fun FileRow(item: ChatItem, onOpen: (String, String?) -> Unit) {
     val mime = (item.body["mime"] as? JsonPrimitive)?.content ?: "text/markdown"
     val size = (item.body["size"] as? JsonPrimitive)?.content?.toLongOrNull() ?: 0L
     val kind = fileKind(mime, name)
+    val source = (item.body["source"] as? JsonPrimitive)?.content
     val deleted = (item.body["deleted"] as? JsonPrimitive)?.content == "true"
+    val library = LocalAttachments.current?.library
+    if (!deleted && library != null && (item.body["map"] as? JsonPrimitive)?.content == "true") {
+        MapBubble(id, name, source, library) { onOpen(id, name) }
+        return
+    }
     Row(
         Modifier
             .fillMaxWidth()
@@ -418,7 +455,7 @@ internal fun FileRow(item: ChatItem, onOpen: (String, String?) -> Unit) {
         FileBadge(mime)
         Column(Modifier.weight(1f)) {
             FileName(if (deleted) stringResource(Res.string.attach_deleted) else name, MaterialTheme.typography.titleSmall)
-            Text(if (deleted) name else "$kind · ${formatBytes(size)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(if (deleted) name else listOfNotNull(kind, formatBytes(size), source).joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (!deleted) ScanLabel((item.body["scan"] as? JsonPrimitive)?.content)
         }
         // 누를 수 있는 줄은 오른쪽 chevron(디자인 시스템).

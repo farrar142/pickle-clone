@@ -286,3 +286,36 @@ def test_stt_marks_sound_that_is_not_speech():
             assert await ws.receive_json() == {"type": "final", "text": "", "noSpeech": True}
 
     run(scenario)
+
+
+def test_dictation_sends_partial_text_and_commits_what_is_older_than_30_seconds(caplog):
+    async def scenario(g):
+        g.stt.transcribe = lambda pcm, lang: g.stt.heard.append(len(pcm)) or f"{len(pcm) // len(SECOND)}초"
+        async with g.listen("dict:p&partial=1") as ws:
+            assert await ws.receive_json() == {"type": "ready"}
+            await ws.send_bytes(SECOND)
+            assert await ws.receive_json() == {"type": "partial", "text": "1초"}
+            await ws.send_bytes(SECOND * 30)
+            partial = await ws.receive_json()
+            await ws.send_json({"type": "end"})
+            final = await ws.receive_json()
+        # 30초를 넘긴 앞부분은 한 번만 적고, 어느 것도 30초를 넘지 않는다.
+        assert max(g.stt.heard) <= len(SECOND) * 30
+        assert partial["type"] == "partial" and len(partial["text"].split()) == 2
+        assert final == {"type": "final", "text": partial["text"]}
+
+    with caplog.at_level(logging.INFO, logger="pickle_voice"):
+        run(scenario)
+    assert "초" not in caplog.text
+
+
+def test_health_says_dictation_can_stream_and_calls_get_no_partials():
+    async def scenario(g):
+        assert (await g.health())["dictationStream"] is True
+        async with g.listen("call-1&partial=1") as ws:
+            await ws.receive_json()
+            await ws.send_bytes(SECOND * 2)
+            await ws.send_json({"type": "end"})
+            assert (await ws.receive_json())["type"] == "final"
+
+    run(scenario)

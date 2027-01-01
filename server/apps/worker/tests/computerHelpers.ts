@@ -111,6 +111,9 @@ export class FakeComputer implements ComputerProvider {
   };
   /** 다음 누름은 요소를 못 찾는다(누르지 않은 것이 분명한 실패). */
   missNext = false;
+  /** 파일을 받을 칸의 사이트. */
+  uploadHost = 'gov.example';
+  uploaded: Array<{ name: string; text: string }> = [];
 
   async cleanup(o: { taskId: string }): Promise<void> {
     this.cleaned.push(o.taskId);
@@ -127,7 +130,9 @@ export class FakeComputer implements ComputerProvider {
     this.maxRunning = Math.max(this.maxRunning, this.running);
     this.onChange();
     return {
+      uploadTarget: async () => ({ host: this.uploadHost, to: null }),
       run: async (tool, input, ctx) => {
+        if (ctx.file) this.uploaded.push({ name: ctx.file.name, text: new TextDecoder().decode(ctx.file.data) });
         // ref 가 없는 누름은 진짜 브라우저에서 누를 것을 찾기 전에 끝난다.
         const sends = (tool === 'browser_click' && !!(input as { ref?: string }).ref) || (tool === 'browser_type' && !!(input as { submit?: boolean }).submit);
         if (sends && this.missNext) {

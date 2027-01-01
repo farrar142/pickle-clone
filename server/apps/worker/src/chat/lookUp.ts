@@ -114,7 +114,7 @@ export async function answerLookUp(deps: FeatureDeps, o: LookUpRequest): Promise
       router: deps.router,
       userId: o.userId,
       allowed: deps.connect.personalDataProviders,
-      system: `${inLocale(READER_SYSTEM.replace('존댓말', speechWord(pickle?.speechStyle)), languageOf(o.asked) ?? (await userLocale(deps.db, o.userId)))}\n\n${nowLine(deps.now())}${timeZone === DEFAULT_TIME_ZONE ? '' : `\n자료의 시각은 ${timeZone} 기준이다.`}${o.mayCheckReply && mails.length > 0 ? `\n\n${REPLY_HINT}` : ''}`,
+      system: `${inLocale(READER_SYSTEM.replace('존댓말', speechWord(pickle?.speechStyle)), languageOf(o.asked, await userLocale(deps.db, o.userId)) ?? (await userLocale(deps.db, o.userId)))}\n\n${nowLine(deps.now())}${timeZone === DEFAULT_TIME_ZONE ? '' : `\n자료의 시각은 ${timeZone} 기준이다.`}${o.mayCheckReply && mails.length > 0 ? `\n\n${REPLY_HINT}` : ''}`,
       prompt: await readerPrompt(deps, o.userId, o.asked, found),
       priority: 'urgent',
     });

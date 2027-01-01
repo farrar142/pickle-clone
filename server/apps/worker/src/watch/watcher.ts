@@ -3,22 +3,26 @@
 import { createHash } from 'node:crypto';
 import { material } from '@pickle/agent';
 import { optionsOf, triggerOf } from '@pickle/events';
+import { CHECK_EVERY, everyText } from '@pickle/protocol';
+import { isSeatWatch, seatEveryMs, webEveryMs } from '@pickle/core/automation/seats.js';
 import { pageLabel, type PageFetchResult, type WebTrigger } from '@pickle/protocol';
 import { NeedsComputer, type AutomationRow, type Checked, type Signal, type WebWatcher } from '@pickle/core/base/automationContract.js';
 import { maskKeepingValues, outsideLine } from '@pickle/core/connect/mask.js';
 import type { FeatureDeps } from '@pickle/core/base/feature.js';
 import { extractWithReader } from './extract.js';
 import { judge, type Change, type Found, type Memory } from './judge.js';
-import { looksLikeLogin, pageHash, readPage, type Page } from './page.js';
+import { asksHuman, looksLikeLogin, pageHash, readPage, type Page } from './page.js';
 import type { PageFetcher } from './pageFetcher.js';
 import type { PageRead, PageReader } from './pageReader.js';
 import { robotsAllow, robotsRules, type RobotsRule } from './robots.js';
+import { sharedFetcher, sharedKey } from './shared.js';
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
-/** 글만 1시간, 컴퓨터 3시간. */
-export const WATCH_EVERY = { fetch: HOUR, computer: 3 * HOUR };
+/** 나눠 읽은 것이 다음 차례에는 지나 있게 간격보다 이만큼 짧게 둔다. */
+const SHARE_SLACK_MS = 5_000;
+const SEATS_JITTER = 30_000;
 const CONFIRM_AFTER = MINUTE;
 /** 우리 쪽이 바빠 못 본 것은 곧 다시 본다. */
 const RETRY_AFTER = 5 * MINUTE;
@@ -64,7 +68,10 @@ interface Run {
   trigger: WebTrigger;
   state: WatchState;
   first: boolean;
+  seats: boolean;
 }
+
+const everyMs = (run: Run, method: 'fetch' | 'computer'): number => webEveryMs(run.trigger, method);
 
 const after = (run: Run, ms: number) => new Date(run.deps.now().getTime() + ms);
 
@@ -87,12 +94,14 @@ const later = (run: Run, ms: number): Result => ({ signals: [], notChecked: true
 /** 받지 못했거나 2xx 가 아닌 답. */
 function refused(run: Run, res: PageFetchResult): Result {
   if (!res.ok) {
-    if (res.reason === 'rate' || res.reason === 'busy' || res.reason === 'unavailable') return later(run, Math.max((res.retryAfterSeconds ?? 0) * 1000, RETRY_AFTER));
+    if (res.reason === 'rate' || res.reason === 'busy' || res.reason === 'unavailable') return later(run, Math.max((res.retryAfterSeconds ?? 0) * 1000, run.seats ? Math.min(RETRY_AFTER, everyMs(run, 'fetch')) : RETRY_AFTER));
     if (res.reason === 'url' || res.reason === 'blocked') return paused('blocked');
     return strike(run);
   }
+  // 좌석 지켜보기는 거절당하면 간격을 벌려 다시 두드리지 않고 멈춘다.
+  if (res.status === 429 && run.seats) return paused('blocked');
   if (res.status === 429) {
-    const wait = res.retryAfterSeconds ? res.retryAfterSeconds * 1000 : (run.state.backoffMs ?? WATCH_EVERY.fetch) * 2;
+    const wait = res.retryAfterSeconds ? res.retryAfterSeconds * 1000 : (run.state.backoffMs ?? CHECK_EVERY.fetch) * 2;
     run.state.backoffMs = Math.min(wait, DAY);
     return later(run, run.state.backoffMs);
   }
@@ -152,8 +161,10 @@ async function fetched(run: Run): Promise<Fetched> {
   if ('stop' in before) return before;
   if (!before.allowed) return blocked(run);
   const res = await run.o.fetcher.fetch(url, run.automation.userId);
+  // 확인 화면은 거절 상태 코드로도 온다.
+  if (run.seats && res.ok && asksHuman(res.text)) return { stop: paused('human') };
   if (!res.ok || res.status < 200 || res.status >= 300) {
-    if (res.ok && res.status === 403 && run.o.reader) return 'computer';
+    if (res.ok && res.status === 403 && run.o.reader && !run.seats) return 'computer';
     return { stop: refused(run, res) };
   }
   if (res.url !== url) {
@@ -213,7 +224,10 @@ export function changeText(change: Change, url: string, pageName?: string): stri
   return [...(pageName ? [`「${pageName}」`] : []), what(), url].join('\n');
 }
 
-const everyText = (method: 'fetch' | 'computer') => (method === 'computer' ? '작업 컴퓨터로 봐야 해서 3시간마다 확인해요' : '1시간마다 확인해요');
+const cadenceText = (run: Run, method: 'fetch' | 'computer') => {
+  const every = everyText(everyMs(run, method));
+  return method === 'computer' ? `작업 컴퓨터로 봐야 해서 ${every}마다 확인해요` : `${every}마다 확인해요`;
+};
 
 /** 첫 확인에서 읽은 것. 바깥 글은 「」 안에만 둔다. */
 function readText(found: Found): string {
@@ -235,7 +249,7 @@ function readText(found: Found): string {
 function sayFirst(run: Run, result: Compared): Result {
   const { found, ...rest } = result;
   if (!run.first || rest.notChecked || rest.nextCheckAt || !found) return rest;
-  const every = everyText(rest.method ?? 'fetch');
+  const every = cadenceText(run, rest.method ?? 'fetch');
   const page = pageLabel(run.trigger.url, run.state.pageName);
   if (rest.signals.length === 0) return { ...rest, first: [...(page ? [page] : []), `${readText(found)}, ${every}`].join('\n') };
   if (optionsOf(run.automation).repeat === 'once') return rest;
@@ -279,7 +293,8 @@ function computer(run: Run, opening: Opening): Promise<Result> {
   if (!reader) return Promise.resolve(paused('unreadable'));
   // 남겨 둔 로그인 상태를 되살리면 로그인 화면이 나오지 않는다.
   const fresh = opening === 'probe';
-  return reader.visit(run.deps, { automation: run.automation, url: run.trigger.url, ...(fresh ? { fresh } : {}) }, async (load) => {
+  const soldOut = sharedKey('soldout', run.trigger.url, run.trigger.about ?? '');
+  const visit = () => reader.visit(run.deps, { automation: run.automation, url: run.trigger.url, ...(fresh ? { fresh } : {}) }, async (load) => {
     for (let again = false; ; again = true) {
       const read: PageRead = await load();
       if (read.login && run.first) run.state.login = true;
@@ -297,9 +312,13 @@ function computer(run: Run, opening: Opening): Promise<Result> {
         if ('stop' in there) return there.stop;
         if (!there.allowed) return paused('robots');
       }
+      if (run.seats && asksHuman(read.body)) return paused('human');
       const page = readPage(read.body, read.contentType);
       if (!page.text && !page.product) return run.first ? paused('unreadable') : strike(run);
       const result = await compare(run, page);
+      // 로그인 없이 본 「매진」은 같은 페이지를 보는 사람들이 나눠 쓴다.
+      if (run.seats && !read.login && result !== 'confirm' && result.found?.watch === 'stock' && !result.found.inStock && !(await reader.hasLogin(run.deps, { automation: run.automation, url: run.trigger.url })))
+        await run.deps.redis.set(soldOut, '1', 'PX', everyMs(run, 'computer') - SHARE_SLACK_MS);
       if (result !== 'confirm') return sayFirst(run, { ...result, method: 'computer' });
       if (again) return { signals: [], notChecked: true as const };
     }
@@ -309,6 +328,11 @@ function computer(run: Run, opening: Opening): Promise<Result> {
     console.error('[worker] 지켜보기 확인 실패', { automationId: run.automation.id }, (e as Error).message);
     return strike(run);
   });
+  if (!run.seats || run.first) return visit();
+  return (async () => {
+    const known = (await run.deps.redis.get(soldOut)) && !(await reader.hasLogin(run.deps, { automation: run.automation, url: run.trigger.url }));
+    return known ? { signals: [], method: 'computer' as const } : visit();
+  })();
 }
 
 /** 처음 잡은 확인 시각은 자동화마다 흩뜨린다. */
@@ -318,11 +342,14 @@ export function webWatcher(o: WatcherOptions): WebWatcher {
   return {
     trigger: 'web',
     async check(deps, { automation }) {
+      const trigger = triggerOf(automation) as WebTrigger;
+      const seats = isSeatWatch(trigger);
       const run: Run = {
         deps,
-        o,
+        o: seats ? { ...o, fetcher: sharedFetcher(o.fetcher, deps.redis, seatEveryMs('fetch') - SHARE_SLACK_MS) } : o,
+        seats,
         automation,
-        trigger: triggerOf(automation) as WebTrigger,
+        trigger,
         state: structuredClone((automation.watchState ?? {}) as WatchState),
         first: !automation.baselineAt,
       };
@@ -335,7 +362,7 @@ export function webWatcher(o: WatcherOptions): WebWatcher {
         result = compared === 'confirm' ? { signals: [], method: 'fetch', nextCheckAt: after(run, CONFIRM_AFTER) } : sayFirst(run, { ...compared, method: 'fetch' });
       }
       if (run.first && !result.notChecked && !result.pause) run.state.login ??= false;
-      if (run.first && !result.notChecked && !result.nextCheckAt) result.nextCheckAt = after(run, WATCH_EVERY[result.method ?? 'fetch'] + jitter(automation.id));
+      if (run.first && !result.notChecked && !result.nextCheckAt) result.nextCheckAt = after(run, everyMs(run, result.method ?? 'fetch') + (seats ? jitter(automation.id) % SEATS_JITTER : jitter(automation.id)));
       // 본 것이 있으면 기다리던 것은 풀린 것이다.
       if (automation.waiting && !result.notChecked) result.waiting = null;
       return { automations: [{ automationId: automation.id, watchState: run.state, ...result }] };

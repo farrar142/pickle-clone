@@ -1,6 +1,6 @@
 import { wasDeleted } from '@pickle/events';
-import { ACCOUNT_DELETED, ACCOUNT_SUSPENDED, localeOf } from '@pickle/protocol';
-import { and, eq, gt, isNull } from 'drizzle-orm';
+import { ACCOUNT_DELETED, ACCOUNT_SUSPENDED, localeOf, LOCALES } from '@pickle/protocol';
+import { and, eq, gt, isNull, sql } from 'drizzle-orm';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { sessions, users } from '@pickle/db';
 import type { AppContext } from './app.js';
@@ -31,7 +31,7 @@ export async function authenticate(ctx: AppContext, req: FastifyRequest): Promis
   const check = await verifyAccessToken(ctx.config, m[1]!, ctx.now());
   if (!check.ok) throw new ApiError(401, check.reason === 'expired' ? 'token_expired' : 'unauthorized', '로그인이 필요해요.');
   const [s] = await ctx.db
-    .select({ id: sessions.id, locale: users.locale, suspendedAt: users.suspendedAt })
+    .select({ id: sessions.id, locale: sql<string>`${users.locale}`, suspendedAt: users.suspendedAt })
     .from(sessions)
     .innerJoin(users, eq(users.id, sessions.userId))
     .where(and(eq(sessions.id, check.sessionId), eq(sessions.userId, check.userId), isNull(sessions.revokedAt), gt(sessions.expiresAt, new Date(ctx.now()))))
@@ -44,7 +44,10 @@ export async function authenticate(ctx: AppContext, req: FastifyRequest): Promis
   if (s.suspendedAt && !OPEN_WHILE_SUSPENDED.has(`${req.method} ${req.routeOptions.url}`)) throw new ApiError(403, ACCOUNT_SUSPENDED, '이 계정은 이용이 정지되었어요.');
   // 헤더를 보내지 않는 옛 앱은 저장한 값을 그대로 둔다(명세 16 §10).
   const language = req.headers['accept-language'];
-  if (language && localeOf(language) !== s.locale) await ctx.db.update(users).set({ locale: localeOf(language) }).where(eq(users.id, check.userId));
+  // 이 서버가 모르는 저장 값은 처음 값(한국어)으로 덮지 않는다. 사용자가 실제로 고른 말일 때만 바꾼다.
+  const next = localeOf(language);
+  const chosen = next !== 'ko' || /^\s*ko/i.test(language ?? '') || (LOCALES as readonly string[]).includes(s.locale);
+  if (language && chosen && next !== s.locale) await ctx.db.update(users).set({ locale: next }).where(eq(users.id, check.userId));
   return { userId: check.userId, sessionId: check.sessionId, expiresAtMs: check.expiresAtMs };
 }
 

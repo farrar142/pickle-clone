@@ -403,7 +403,7 @@ private fun ArtifactMore(a: Artifact, actions: ArchiveActions, onShowInChat: (Lo
 /** 파일 한 줄(종류, 크기). 탭하면 열고, 오른쪽 「더 보기」에 나머지가 있다. */
 @Composable
 fun ArtifactRow(a: Artifact, actions: ArchiveActions, onShowInChat: (Long) -> Unit = {}, selected: Boolean = false, onHold: ((Artifact) -> Unit)? = null, onPick: ((Artifact) -> Unit)? = null) {
-    val subtitle = listOfNotNull(fileSubtitle(a), scanLabel(a.scan)).joinToString(" · ")
+    val subtitle = listOfNotNull(fileSubtitle(a), a.source, scanLabel(a.scan)).joinToString(" · ")
     ListRow(
         a.name,
         modifier = if (selected) Modifier.background(PickleTheme.colors.surfaceRaised).semantics { this.selected = true } else Modifier,

@@ -17,6 +17,7 @@
     "@pickle/events": "workspace:*",
     "@pickle/protocol": "workspace:*",
     "@pickle/queues": "workspace:*",
+    "@pickle/storage": "workspace:*",
     "@pickle/vault": "workspace:*",
     "@pickle/voice": "workspace:*",
     "ai": "^7.1.16",

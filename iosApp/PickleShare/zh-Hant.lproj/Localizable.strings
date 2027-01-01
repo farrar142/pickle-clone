@@ -1,0 +1,4 @@
+"share.saving" = "儲存中…";
+"share.saved" = "已儲存。開啟 Pickle 即可在訊息輸入框看到。";
+"share.failed" = "無法儲存。請改在 Pickle 裡附加。";
+"share.done" = "完成";

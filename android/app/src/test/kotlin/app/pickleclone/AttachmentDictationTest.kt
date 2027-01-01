@@ -68,7 +68,7 @@ class AttachmentDictationTest {
     private var recorded = 6_400
 
     private val recorder = object : PcmRecorder {
-        override fun start(onLevel: (Float) -> Unit) = true
+        override fun start(onLevel: (Float) -> Unit, onChunk: (ByteArray) -> Unit) = true
 
         override fun stop() = ByteArray(recorded)
 

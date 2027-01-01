@@ -11,6 +11,10 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
@@ -250,11 +254,10 @@ internal fun rememberDictationInput(
         },
         holding = holding,
         heldBar = {
-            Text(
+            Latest(
                 state.partial.ifEmpty { stringResource(if (cancelling) Res.string.dictation_release_cancel else Res.string.dictation_release_send) },
-                Modifier.fillMaxWidth().padding(horizontal = PickleTheme.spacing.screenHorizontal),
-                style = MaterialTheme.typography.bodyMedium,
-                color = if (cancelling) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                if (cancelling) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal),
             )
         },
         bar = { ListeningBar(state, onStop = dictation::stop, onCancel = dictation::cancel) },
@@ -311,6 +314,16 @@ private fun MicButton(enabled: Boolean, hold: HoldGesture, onClick: () -> Unit) 
     }
 }
 
+/** 긴 글은 몇 줄 높이 안에서 끝(방금 말한 곳)을 보인다. */
+@Composable
+private fun Latest(text: String, color: Color, modifier: Modifier = Modifier) {
+    val scroll = rememberScrollState()
+    LaunchedEffect(text, scroll.maxValue) { scroll.scrollTo(scroll.maxValue) }
+    Box(modifier.fillMaxWidth().heightIn(max = PickleTheme.sizes.touchTarget * 2).verticalScroll(scroll)) {
+        Text(text, style = MaterialTheme.typography.bodyMedium, color = color)
+    }
+}
+
 @Composable
 private fun ListeningBar(state: DictationState, onStop: () -> Unit, onCancel: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
@@ -323,12 +336,7 @@ private fun ListeningBar(state: DictationState, onStop: () -> Unit, onCancel: ()
         Modifier.fillMaxWidth().padding(horizontal = PickleTheme.spacing.screenHorizontal, vertical = PickleTheme.spacing.sm),
         verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.sm),
     ) {
-        Text(
-            state.partial.ifEmpty { stringResource(status) },
-            style = MaterialTheme.typography.bodyMedium,
-            color = if (state.partial.isEmpty()) scheme.onSurfaceVariant else scheme.onSurface,
-            maxLines = 4,
-        )
+        Latest(state.partial.ifEmpty { stringResource(status) }, if (state.partial.isEmpty()) scheme.onSurfaceVariant else scheme.onSurface)
         Box(Modifier.fillMaxWidth().height(PickleTheme.spacing.xs).background(scheme.surfaceContainer, PickleTheme.shapes.pill)) {
             Box(Modifier.fillMaxWidth(state.level).fillMaxHeight().background(scheme.primary, PickleTheme.shapes.pill))
         }

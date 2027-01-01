@@ -1,0 +1,36 @@
+<resources>
+    <string name="invite_action">Davet et</string>
+    <string name="ask_contact">%1$s kişisinden iste</string>
+    <string name="ask_contact_message">%1$s ile ilgili bir ricam var</string>
+    <string name="group_all">Tümü</string>
+    <string name="group_create">Yeni grup</string>
+    <string name="group_edit">Grubu düzenle</string>
+    <string name="group_name">Grup adı</string>
+    <string name="group_members">Kişiler</string>
+    <string name="group_section">Gruplar</string>
+    <string name="group_save">Kaydet</string>
+    <string name="group_delete">Grubu sil</string>
+    <string name="group_delete_title">%1$s grubu silinsin mi?</string>
+    <string name="group_delete_message">Kişiler silinmez.</string>
+    <string name="group_gone">Bu grup silinmiş</string>
+    <string name="group_save_failed">Kaydedilemedi</string>
+    <string name="conversations_title">Diğer sohbetler</string>
+    <string name="conversations_archived">Kaldırılan sohbetler</string>
+    <string name="conversations_empty">Pickle başka bir Pickle ile konuştuğunda veya arama yaptığında burada görünür</string>
+    <string name="conversations_archived_empty">Kaldırılan sohbet yok</string>
+    <string name="conversations_failed">Yüklenemedi</string>
+    <string name="conversations_more">Daha fazla</string>
+    <string name="conversations_inbound">Gelen aramalar</string>
+    <string name="conversation_rename">Yeniden adlandır</string>
+    <string name="conversation_rename_label">Sohbet adı</string>
+    <string name="conversation_archive">Kaldır</string>
+    <string name="conversation_unarchive">Geri al</string>
+    <string name="conversation_delete">Sil</string>
+    <string name="conversation_delete_title">Sohbet silinsin mi?</string>
+    <string name="conversation_delete_message">Yalnızca senin ekranından silinir. Karşı tarafta kalır.</string>
+    <string name="conversation_delete_active">Bitirdikten sonra silebilirsin</string>
+    <string name="conversation_change_failed">Değiştirilemedi</string>
+    <string name="ask_call">Aramasını iste</string>
+    <string name="ask_call_message">%1$s kişisini ara</string>
+    <string name="errand_view">Konuşmayı gör</string>
+</resources>

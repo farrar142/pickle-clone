@@ -28,8 +28,8 @@ export class HttpVoiceGateway implements VoiceGateway {
   }
 
   async health(): Promise<VoiceHealth> {
-    const body = (await (await this.request('/v1/health')).json()) as { models?: { stt?: string }; maxSessions?: number; sessions?: number };
-    return { loaded: body.models?.stt === 'loaded', maxSessions: body.maxSessions, sessions: body.sessions };
+    const body = (await (await this.request('/v1/health')).json()) as { models?: { stt?: string }; maxSessions?: number; sessions?: number; dictationStream?: boolean };
+    return { loaded: body.models?.stt === 'loaded', maxSessions: body.maxSessions, sessions: body.sessions, ...(body.dictationStream ? { dictationStream: true } : {}) };
   }
 
   async load(opts: { tts: boolean }): Promise<void> {
