@@ -99,6 +99,8 @@ export const NOTHING_TO_STOP_TEXT = '이번 통화에서 맡긴 일은 없어요
 export const BYE_TEXT = '네, 끊을게요.';
 /** 하루 사용량이 다하면 지금 답을 마치고 이 말 뒤에 끊는다(명세 21 §3). */
 export const USAGE_BYE_TEXT = '오늘 사용량을 다 써서 끊을게요';
+/** 주·월·년 한도에 닿았을 때. */
+export const USAGE_PERIOD_BYE_TEXT = '사용량을 다 써서 끊을게요';
 export const REFUSED_TEXT = '그건 채팅에 적거나 카드를 눌러 주세요.';
 
 export const LOCK_TIMING = { retryMs: 500, noticeMs: 2_000, giveUpMs: 20_000 } as const;

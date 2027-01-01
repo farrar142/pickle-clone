@@ -1,8 +1,9 @@
 // 사용량 `GET /v1/usage`(명세 21 §3).
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { and, eq, inArray } from 'drizzle-orm';
-import { messages, phoneCalls, pickles, usageTickets, users } from '@pickle/db';
-import { changeAutonomyTx, chargeUsage, ensureUsage, phoneLimitReached, usageSettings } from '@pickle/events';
+import { invites, messages, phoneCalls, pickles, usageTickets, users } from '@pickle/db';
+import { StubTicketStore } from '@pickle/core/purchase/ticketStore.js';
+import { changeAutonomyTx, chargeUsage, decideReview, ensureUsage, pendingReviews, phoneLimitReached, usageSettings } from '@pickle/events';
 import { CALL_LIMITS } from '@pickle/protocol';
 import { bearer, createHarness, newSession, type Harness } from './helpers.js';
 
@@ -20,7 +21,7 @@ describe('사용량 API', () => {
     const s = await newSession(h);
     const userId = (await h.app.inject({ method: 'GET', url: '/v1/me', headers: bearer(s) })).json().user.id as string;
     const read = async () => (await h.app.inject({ method: 'GET', url: '/v1/usage', headers: bearer(s) })).json();
-    expect(await read()).toEqual({ enabled: true, percent: 0, resetAt: expect.any(String), exhausted: false, tickets: 0, auto: false, friends: 0 });
+    expect(await read()).toEqual({ enabled: true, percent: 0, resetAt: expect.any(String), exhausted: false, tickets: 0, auto: false, friends: 0, halfTickets: 0 });
 
     await chargeUsage(h.t.db, h.redis, userId, usageSettings().dailyUnits * 2, new Date(h.clock.now));
     expect(await read()).toMatchObject({ percent: 100, exhausted: true, resetAt: expect.any(String) });
@@ -113,5 +114,147 @@ describe('사용량 API', () => {
     expect((await me!.usage()).friends).toBeUndefined();
     const rows = await h.t.db.select().from(usageTickets).where(inArray(usageTickets.userId, friends.map((f) => f.id)));
     expect(rows).toEqual([]);
+  });
+
+  /** 환경값을 잠깐 바꾼다. */
+  async function withEnv(env: Record<string, string>, run: () => Promise<void>) {
+    Object.assign(process.env, env);
+    try {
+      await run();
+    } finally {
+      for (const key of Object.keys(env)) delete process.env[key];
+    }
+  }
+
+  it('초대 링크로 온 사람이 가입을 마치면 초대한 사람과 함께 한 장씩 받는다', async () => {
+    const [inviter, joined] = [await person(), await person()];
+    await h.t.db.insert(invites).values({ codeHash: `invite-${joined.id}`, inviterUserId: inviter.id, usedBy: joined.id, usedAt: new Date(h.clock.now) });
+    await joined.onboard();
+    await joined.onboard();
+    expect((await joined.usage()).tickets).toBe(2);
+    expect((await inviter.usage()).tickets).toBe(1);
+  });
+
+  it('절반 티켓은 하루 양의 절반과 전화 통수의 절반을 되돌리고, 0 아래로 가지 않는다', async () => {
+    const a = await person();
+    const daily = usageSettings().dailyUnits;
+    await h.t.db.insert(usageTickets).values([0, 1].map((seq) => ({ userId: a.id, reason: 'purchase' as const, source: 'half', kind: 'half' as const, seq })));
+    await h.t.db.insert(phoneCalls).values([3, 2, 1].map((ago) => ({ userId: a.id, label: '치과', purpose: '확인', practice: true, status: 'completed' as const, calledAt: new Date(h.clock.now - ago * 60_000) })));
+    await a.spend(daily * 0.8);
+    expect(await a.usage()).toMatchObject({ percent: 80, tickets: 0, halfTickets: 2 });
+    const use = async (key: string) => (await a.call('POST', '/v1/usage/tickets/use', { key, kind: 'half' })).json();
+    expect(await use('h1')).toMatchObject({ result: 'used', percent: 30, halfTickets: 1 });
+    // 3통 가운데 2통을 되돌려 1통만 남는다.
+    expect(await phoneLimitReached(h.t.db, a.id, new Date(h.clock.now))).toBe(false);
+    expect(await use('h2')).toMatchObject({ result: 'used', percent: 0, halfTickets: 0 });
+    expect(await a.told()).toEqual(['절반 티켓 1장을 사용했어요', '절반 티켓 1장을 사용했어요']);
+  });
+
+  it('자동 사용은 전체가 없으면 풀리는 경우에만 절반 티켓을 쓴다', async () => {
+    const a = await person();
+    const daily = usageSettings().dailyUnits;
+    await h.t.db.insert(usageTickets).values({ userId: a.id, reason: 'purchase', source: 'auto', kind: 'half' });
+    await a.call('PUT', '/v1/usage/auto', { auto: true });
+    await a.spend(daily * 1.6);
+    const start = () => ensureUsage(h.t.db, h.redis, a.id, new Date(h.clock.now));
+    expect(await start()).toBe(false);
+    expect((await a.usage()).halfTickets).toBe(1);
+
+    const b = await person();
+    await h.t.db.insert(usageTickets).values({ userId: b.id, reason: 'purchase', source: 'auto-b', kind: 'half' });
+    await b.call('PUT', '/v1/usage/auto', { auto: true });
+    await b.spend(daily * 1.2);
+    expect(await ensureUsage(h.t.db, h.redis, b.id, new Date(h.clock.now))).toBe(true);
+    expect(await b.usage()).toMatchObject({ percent: 70, halfTickets: 0 });
+  });
+
+  it('주간 한도에 닿으면 다음 월요일 새벽 4시까지 소진이고 티켓으로 풀리지 않는다', async () => {
+    const daily = usageSettings().dailyUnits;
+    await withEnv({ USAGE_WEEKLY_UNITS: String(daily / 2) }, async () => {
+      const a = await person();
+      await a.onboard();
+      await a.spend(daily / 2);
+      // 2026-12-21 은 월요일이다.
+      const until = new Date('2026-12-28T04:00:00+09:00').toISOString();
+      expect(await a.usage()).toMatchObject({ percent: 50, exhausted: true, period: 'week', resetAt: until });
+      expect(await a.use('weekly')).toMatchObject({ result: 'unused', exhausted: true, tickets: 1 });
+      // 일요일처럼 하루와 주가 같은 때에 풀려도 주간 한도다.
+      const sunday = new Date('2026-12-27T12:00:00+09:00');
+      await chargeUsage(h.t.db, h.redis, a.id, usageSettings().dailyUnits, sunday);
+      expect(await ensureUsage(h.t.db, h.redis, a.id, sunday)).toBe(false);
+      await a.call('PUT', '/v1/usage/auto', { auto: true });
+      expect(await ensureUsage(h.t.db, h.redis, a.id, new Date(h.clock.now))).toBe(false);
+      const next = new Date(until);
+      expect(await ensureUsage(h.t.db, h.redis, a.id, next)).toBe(true);
+    });
+  });
+
+  it('후기 링크는 검토 중이 되고, 지급하면 1장을 받는다. 돌려보내면 다시 낼 수 있다', async () => {
+    const a = await person();
+    const submit = (url: string) => a.call('POST', '/v1/usage/reviews', { url });
+    expect((await submit('javascript:alert(1)')).statusCode).toBe(400);
+    expect((await submit('https://example.com/post/1')).json()).toMatchObject({ review: 'pending', tickets: 0 });
+    expect((await submit('https://example.com/post/2')).statusCode).toBe(409);
+    const mine = async () => (await pendingReviews(h.t.db)).find((r) => r.userId === a.id)!;
+    expect(await decideReview(h.t.db, h.redis, (await mine()).id, false, new Date(h.clock.now))).toBe(true);
+    expect(await a.usage()).toMatchObject({ review: 'rejected', tickets: 0 });
+    h.clock.now += 1000;
+    expect((await submit('https://example.com/post/3')).statusCode).toBe(200);
+    const again = (await mine()).id;
+    expect(await decideReview(h.t.db, h.redis, again, true, new Date(h.clock.now))).toBe(true);
+    expect(await decideReview(h.t.db, h.redis, again, true, new Date(h.clock.now))).toBe(false);
+    expect(await a.usage()).toMatchObject({ tickets: 1 });
+  });
+
+  it('기간 행사 중에 사용량을 읽으면 한 번 받는다', async () => {
+    const a = await person();
+    const day = 24 * 60 * 60_000;
+    await withEnv({ USAGE_EVENT_ID: 'winter', USAGE_EVENT_FROM: new Date(h.clock.now - day).toISOString(), USAGE_EVENT_UNTIL: new Date(h.clock.now + day).toISOString(), USAGE_EVENT_TICKETS: '2' }, async () => {
+      expect((await a.usage()).tickets).toBe(2);
+      expect((await a.usage()).tickets).toBe(2);
+    });
+  });
+
+  it('스토어가 없는 서버에는 구매가 없다', async () => {
+    const a = await person();
+    expect((await a.call('GET', '/v1/usage/shop')).statusCode).toBe(404);
+    expect((await a.call('POST', '/v1/usage/purchases', { kind: 'full' })).statusCode).toBe(404);
+  });
+});
+
+describe('티켓 구매(스텁 스토어)', () => {
+  let h: Harness;
+  const store = new StubTicketStore();
+  beforeAll(async () => {
+    h = await createHarness({}, { ticketStore: store });
+  });
+  afterAll(async () => {
+    await h.close();
+  });
+
+  it('값을 보이고, 결제가 확인되면 한 장을 주고, 환불하면 안 쓴 티켓을 지운다', async () => {
+    const s = await newSession(h);
+    const call = (method: 'GET' | 'POST', url: string, payload?: object, headers = {}) => h.app.inject({ method, url, headers: { ...bearer(s), ...headers }, ...(payload ? { payload } : {}) });
+    const usage = async () => (await call('GET', '/v1/usage')).json();
+    expect((await call('GET', '/v1/usage/shop')).json()).toEqual({ currency: 'KRW', items: [{ kind: 'half', price: 2300 }, { kind: 'full', price: 4600 }] });
+
+    const full = (await call('POST', '/v1/usage/purchases', { kind: 'full' })).json();
+    expect(full).toMatchObject({ status: 'paid', url: null });
+    expect(await usage()).toMatchObject({ tickets: 1, halfTickets: 0 });
+
+    store.instant = false;
+    const half = (await call('POST', '/v1/usage/purchases', { kind: 'half' })).json();
+    expect(half).toMatchObject({ status: 'pending', url: expect.stringContaining(half.id) });
+    expect((await usage()).halfTickets).toBe(0);
+    const notify = (orderId: string, type: string, secret = store.secret) => call('POST', '/v1/usage/purchases/notify', { orderId, type }, { 'x-store-secret': secret });
+    expect((await notify(half.id, 'paid', 'wrong')).statusCode).toBe(404);
+    await notify(half.id, 'paid');
+    await notify(half.id, 'paid');
+    expect(await usage()).toMatchObject({ tickets: 1, halfTickets: 1 });
+
+    await notify(half.id, 'refunded');
+    await notify(half.id, 'paid');
+    expect(await usage()).toMatchObject({ tickets: 1, halfTickets: 0 });
+    expect((await notify('00000000-0000-0000-0000-000000000000', 'paid')).statusCode).toBe(404);
   });
 });
