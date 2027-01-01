@@ -93,7 +93,8 @@ export function guardedFetch(o: GuardOptions): (url: string | URL, init?: Reques
       if (body !== undefined) headers.set('content-length', String(Buffer.byteLength(body)));
       const res = await send(url, address, method, headers, body, signal);
       const location = res.headers.location;
-      if (![301, 302, 303, 307, 308].includes(res.statusCode ?? 0) || !location) return toResponse(res);
+      // 옮겨 간 뒤의 주소를 `url` 로 준다(상대 주소를 푸는 기준).
+      if (![301, 302, 303, 307, 308].includes(res.statusCode ?? 0) || !location) return Object.defineProperty(toResponse(res), 'url', { value: url.href });
       res.resume();
       const next = new URL(location, url);
       // 다른 곳에는 토큰도 본문(코드·토큰)도 보내지 않는다.
