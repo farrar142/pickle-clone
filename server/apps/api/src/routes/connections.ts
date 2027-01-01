@@ -4,7 +4,7 @@ import { APP_PLATFORMS, type AppPlatform } from '@pickle/protocol';
 // 메일·일정 연결(명세 06 §4·§11). api 는 토큰·비밀번호를 만지지 않는다: 교환·로그인·저장·회수는 worker 의 `connect` 작업이 한다.
 import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, ne, sql } from 'drizzle-orm';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import { appendEvent, connectFlows, connections, pendingActions, syncJobs, users, vaultKeys } from '@pickle/db';
+import { appendEvent, connectFlows, connections, pendingActions, syncJobs, users } from '@pickle/db';
 import { bumpShareVersion, publishEnvelope, type Envelope } from '@pickle/events';
 import { actionModes, availableProviders, parseActionModes, GOOGLE_SCOPES, NAVER_FLOW, NAVER_SITE, naverEmail, PEER_SHARES, unreadScopes, type ConnectionsResponse, type ConnectProvider, type GoogleStartResponse, type NaverFlowPayload, type WireConnection } from '@pickle/protocol';
 import { itemBindBytes, verifyVaultSignature } from '@pickle/vault';
