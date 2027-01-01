@@ -33,23 +33,32 @@ async function redirected(url, signal, what) {
   return new URL(location, url);
 }
 
-/** 폰이 하듯 동의 화면에서 [grants] 를 허용하고 돌아온다. `connectionId` 는 「다시 연결」. 가짜 Google 의 주소를 낸다. */
-export async function google(c, { api, signal, account, grants = ['mail', 'calendar'], connectionId }) {
+/** 동의 화면을 연다. `allow(grants)` 는 폰이 하듯 그만큼 허용하고 돌아와, 이어졌으면 null 을, 아니면 실패 까닭을 낸다. `origin` 은 가짜 Google 의 주소. */
+export async function consent(c, { api, signal, account, connectionId }) {
   const appVerifier = randomBytes(32).toString('base64url');
   const appChallenge = createHash('sha256').update(appVerifier).digest('base64url');
-  const consent = new URL((await c.call('POST', '/v1/connections/google/start', { appChallenge, ...(connectionId ? { connectionId } : {}) })).url);
-  const approve = new URL(`/o/oauth2/approve${consent.search}`, consent);
-  for (const [k, v] of [['account', account], ...grants.map((g) => ['grant', g]), ['decision', 'allow']]) approve.searchParams.append(k, v);
-  const callback = await redirected(approve, signal, '가짜 Google');
-  // 돌아오는 주소는 공개 주소다. 받은 api 주소로 잇는다.
-  const back = await redirected(`${api}${callback.pathname}${callback.search}`, signal, '구글 콜백');
-  const ticket = back.searchParams.get('t');
-  if (!ticket) throw new Error(`구글 콜백: ${back.searchParams.get('error')}`);
-  const from = c.frames.length;
-  await c.call('POST', '/v1/connections/google/complete', { ticket, appVerifier });
-  const reason = await settled(c, from, 'google');
+  const screen = new URL((await c.call('POST', '/v1/connections/google/start', { appChallenge, ...(connectionId ? { connectionId } : {}) })).url);
+  async function allow(grants = ['mail', 'calendar']) {
+    const approve = new URL(`/o/oauth2/approve${screen.search}`, screen);
+    for (const [k, v] of [['account', account], ...grants.map((g) => ['grant', g]), ['decision', 'allow']]) approve.searchParams.append(k, v);
+    const callback = await redirected(approve, signal, '가짜 Google');
+    // 돌아오는 주소는 공개 주소다. 받은 api 주소로 잇는다.
+    const back = await redirected(`${api}${callback.pathname}${callback.search}`, signal, '구글 콜백');
+    const ticket = back.searchParams.get('t');
+    if (!ticket) throw new Error(`구글 콜백: ${back.searchParams.get('error')}`);
+    const from = c.frames.length;
+    await c.call('POST', '/v1/connections/google/complete', { ticket, appVerifier });
+    return settled(c, from, 'google');
+  }
+  return { origin: screen.origin, allow };
+}
+
+/** 동의 화면에서 [grants] 를 허용해 연결한다. `connectionId` 는 「다시 연결」. 가짜 Google 의 주소를 낸다. */
+export async function google(c, { grants, ...o }) {
+  const { origin, allow } = await consent(c, o);
+  const reason = await allow(grants);
   if (reason) throw new Error(`구글 연결 실패: ${reason}`);
-  return consent.origin;
+  return origin;
 }
 
 async function naver(c) {

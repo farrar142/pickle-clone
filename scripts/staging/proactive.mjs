@@ -1,12 +1,12 @@
 // 연결과 예약의 확인(명세 06 §15). 가짜 Google·가짜 모델 앞에서만 돈다. 예약 당겨 실행은 worker 의 30초 정리를 기다린다.
 import { briefingHold } from './briefingHold.mjs';
-import { freshBriefing, disconnect, google, list } from './connect.mjs';
+import { consent, freshBriefing, disconnect, google, list } from './connect.mjs';
 
 const check = (ok, message) => {
   if (!ok) throw new Error(message);
 };
 
-const PARTIAL = '일정은 허용하지 않아 메일만 연결했어요.';
+const REFUSED = '요청한 권한을 모두 허용하지 않아 연결하지 않았어요.';
 const LOCKED_NOTE = '앱을 열면 메일과 일정을 다시 읽어요';
 const MAIL_SECTIONS = /^(메일 요약|밤사이 메일|오늘 일정)/;
 const STOPPED = /일은 (그만뒀어요|여기서 멈췄어요)/;
@@ -29,16 +29,20 @@ async function fresh(c) {
   for (const s of await schedulesOf(c)) await c.call('DELETE', `/v1/schedules/${s.id}`);
 }
 
-/** 일부 동의 → 끊기(회수) → 다시 모두 허용하고 첫 읽기 중에 기억까지 지우며 끊기(회수). */
+/** 일부만 허용하면 연결하지 않고 회수(명세 21 §16.10) → 모두 허용 → 끊기(회수) → 다시 모두 허용하고 첫 읽기 중에 기억까지 지우며 끊기(회수). */
 async function partialAndCut(c, o) {
   await fresh(c);
-  let from = c.frames.length;
-  const origin = await google(c, { ...o, grants: ['mail'] });
-  const [partial] = await list(c);
-  check(partial.mailOn && !partial.calendarOn, `일부 동의인데 메일 ${partial.mailOn}·일정 ${partial.calendarOn}`);
-  await said(c, from, PARTIAL);
-
+  const from = c.frames.length;
+  const { origin, allow } = await consent(c, o);
+  const start = await revoked(origin, o.signal, o.account);
+  const reason = await allow(['mail']);
+  check(reason === 'no_scope', `일부만 허용했는데 ${reason ?? '연결됐다'}`);
+  check((await list(c)).length === 0, '일부만 허용했는데 연결이 남았다');
+  await said(c, from, REFUSED);
   const before = await revoked(origin, o.signal, o.account);
+  check(before === start + 1, `일부만 허용한 뒤 회수 ${before - start}번`);
+
+  await google(c, o);
   await disconnect(c);
   const afterFirst = await revoked(origin, o.signal, o.account);
   check(afterFirst === before + 1, `끊은 뒤 회수 ${afterFirst - before}번`);
