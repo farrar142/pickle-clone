@@ -92,10 +92,14 @@ class PickleApi(
         get("v1/me", accessToken) { WireJson.decodeFromString<MeResponse>(it) }
 
     /** null 인 칸은 그대로 둔다. */
-    suspend fun saveNotificationSettings(accessToken: String, taskDone: Boolean? = null, peer: Boolean? = null, all: Boolean? = null, progress: Boolean? = null, friendRequest: Boolean? = null, friendAccept: Boolean? = null, chat: Boolean? = null): ApiResult<NotificationSettings> =
-        put("v1/settings/notifications", WireJson.encodeToString(NotificationSettings(taskDone, peer, all, progress, friendRequest, friendAccept, chat)), accessToken) {
+    suspend fun saveNotificationSettings(accessToken: String, taskDone: Boolean? = null, peer: Boolean? = null, all: Boolean? = null, progress: Boolean? = null, friendRequest: Boolean? = null, friendAccept: Boolean? = null, chat: Boolean? = null, quiet: Boolean? = null, quietFrom: Int? = null, quietTo: Int? = null): ApiResult<NotificationSettings> =
+        put("v1/settings/notifications", WireJson.encodeToString(NotificationSettings(taskDone, peer, all, progress, friendRequest, friendAccept, chat, quiet, quietFrom, quietTo)), accessToken) {
             WireJson.decodeFromString<NotificationSettings>(it)
         }
+
+    /** 알림에서 보낸 답장. 앱이 떠 있지 않아도 채팅의 말이 된다. */
+    suspend fun sendReply(accessToken: String, text: String, clientId: String): ApiResult<Unit> =
+        post("v1/messages", WireJson.encodeToString(ReplyRequest(text, clientId)), accessToken) { }
 
     suspend fun sendReport(accessToken: String, report: ReportRequest): ApiResult<Unit> =
         post("v1/reports", WireJson.encodeToString(report), accessToken) { }

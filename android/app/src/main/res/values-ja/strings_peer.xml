@@ -1,4 +1,8 @@
 <resources>
     <string name="push_peer_channel">Pickleの会話</string>
     <string name="friend_channel">友達</string>
+    <string name="peer_start_channel">ほかのピクルとの会話の開始</string>
+    <string name="push_reply">返信</string>
+    <string name="push_reply_failed">返信を送れませんでした</string>
+    <string name="general_channel">一般通知</string>
 </resources>

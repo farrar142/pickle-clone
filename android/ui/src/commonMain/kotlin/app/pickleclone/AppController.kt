@@ -1,6 +1,7 @@
 package app.pickleclone
 
 import app.pickleclone.ui.Incoming
+import app.pickleclone.protocol.QuietHours
 import app.pickleclone.protocol.DeepLink
 import app.pickleclone.designsystem.pickleLookPng
 import app.pickleclone.protocol.PickleLook
@@ -593,6 +594,13 @@ class AppController(
     suspend fun notifyAll(): Boolean? = (sessions.authorized { api.me(it) } as? ApiResult.Ok)?.value?.settings?.notifyAll
 
     suspend fun setNotifyAll(on: Boolean): Boolean = sessions.authorized { api.saveNotificationSettings(it, all = on) } is ApiResult.Ok
+
+    /** 조용한 시간. 못 받았거나 서버에 없으면 null. */
+    suspend fun quietHours(): QuietHours? = (sessions.authorized { api.me(it) } as? ApiResult.Ok)?.value?.settings?.let { s ->
+        QuietHours(s.notifyQuiet ?: return null, s.quietFrom ?: return null, s.quietTo ?: return null)
+    }
+
+    suspend fun setQuietHours(quiet: QuietHours): Boolean = sessions.authorized { api.saveNotificationSettings(it, quiet = quiet.on, quietFrom = quiet.from, quietTo = quiet.to) } is ApiResult.Ok
 
     /** 「작업 진행」 알림이 켜져 있는가. 못 받았거나 서버에 없으면 null. */
     suspend fun notifyProgress(): Boolean? = (sessions.authorized { api.me(it) } as? ApiResult.Ok)?.value?.settings?.notifyProgress

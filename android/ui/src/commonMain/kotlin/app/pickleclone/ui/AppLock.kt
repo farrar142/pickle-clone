@@ -10,6 +10,7 @@ const val LOCK_AFTER_MS = 60_000L
 
 private const val APP_LOCK = "app_lock"
 private const val HIDE_SCREEN = "hide_screen"
+private const val HIDE_NOTIFICATIONS = "hide_notifications"
 private const val ON = "1"
 private const val OFF = "0"
 
@@ -21,6 +22,9 @@ class AppLock(private val store: DisplayStore, private val now: () -> Long = { e
     var enabled by mutableStateOf(store.get(APP_LOCK) == ON)
         private set
     var hideScreen by mutableStateOf(store.get(HIDE_SCREEN) == ON)
+        private set
+    /** 알림에 내용을 싣지 않는다(앱 잠금과 따로). */
+    var hideNotifications by mutableStateOf(store.get(HIDE_NOTIFICATIONS) == ON)
         private set
     var locked by mutableStateOf(enabled)
         private set
@@ -69,6 +73,13 @@ class AppLock(private val store: DisplayStore, private val now: () -> Long = { e
         if (on) onEnabled() else unlock()
     }
 
+    fun chooseHideNotifications(on: Boolean) {
+        hideNotifications = on
+        store.put(HIDE_NOTIFICATIONS, if (on) ON else OFF)
+        // 이미 떠 있는 알림의 내용도 거둔다.
+        if (on) onEnabled()
+    }
+
     fun chooseHideScreen(on: Boolean) {
         hideScreen = on
         store.put(HIDE_SCREEN, if (on) ON else OFF)
@@ -78,6 +89,7 @@ class AppLock(private val store: DisplayStore, private val now: () -> Long = { e
     fun clear() {
         pending.clear()
         chooseHideScreen(false)
+        chooseHideNotifications(false)
         chooseEnabled(false)
     }
 }
