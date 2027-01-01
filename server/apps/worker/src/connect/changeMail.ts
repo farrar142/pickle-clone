@@ -272,7 +272,7 @@ async function changeOne(deps: FeatureDeps, o: Request): Promise<Made> {
   const count = found.reduce((n, f) => n + f.items.length, 0);
   found = found.filter((f) => f.connection.canWrite);
   if (denied.length > 0) {
-    if (o.messageId) for (const d of denied) await offerConnectCard(deps, { userId: o.userId, messageId: o.messageId, provider: 'google', connectionId: d.connection.id, card: NO_PERMISSION_CARD });
+    if (o.messageId) for (const d of denied) await offerConnectCard(deps, { userId: o.userId, messageId: o.messageId, provider: d.connection.provider, connectionId: d.connection.id, card: NO_PERMISSION_CARD });
     if (found.length === 0) {
       return o.messageId
         ? { ok: true, done: false, why: '권한이 더 필요하다. 다시 동의한 뒤에 다시 부탁해야 한다' }

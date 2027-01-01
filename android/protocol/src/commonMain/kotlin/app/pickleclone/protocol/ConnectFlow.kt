@@ -10,6 +10,7 @@ data class ConnectRequest(val provider: String = GOOGLE, val connectionId: Strin
     companion object {
         const val GOOGLE = "google"
         const val NAVER = "naver"
+        const val MICROSOFT = "microsoft"
     }
 }
 
@@ -102,6 +103,9 @@ class ConnectFlow(
     /** 설정 맡기기를 쓸 수 없거나 알 수 없으면 null. */
     suspend fun naverSetup(): NaverSetupState? = (sessions.authorized { api.connections(it) } as? ApiResult.Ok)?.value?.naverSetup
 
+    /** 서버가 연결을 받는 서비스. 알 수 없으면 비어 있다. */
+    suspend fun available(): List<String> = (sessions.authorized { api.connections(it) } as? ApiResult.Ok)?.value?.available.orEmpty()
+
     suspend fun reader(): String? = (sessions.authorized { api.connections(it) } as? ApiResult.Ok)?.value?.reader
 
     /** 「동의하고 연결」. 동의 주소를 받아 온다. */
@@ -109,7 +113,7 @@ class ConnectFlow(
         account = request.account
         val verifier = newVerifier()
         store.setConnectVerifier(verifier)
-        return when (val r = sessions.authorized { api.startGoogleConnect(it, AppVerifier.challenge(verifier), request.connectionId, request.actionId) }) {
+        return when (val r = sessions.authorized { api.startConnect(it, request.provider, AppVerifier.challenge(verifier), request.connectionId, request.actionId) }) {
             is ApiResult.Ok -> ConnectStart.Open(r.value)
             is ApiResult.Failure -> ConnectStart.Failed(r.error?.code.orEmpty())
             is ApiResult.NetworkError -> ConnectStart.Failed(null)
@@ -211,8 +215,10 @@ class ConnectFlow(
             }
             return true
         }
-        awaiting = ConnectRequest.GOOGLE
-        when (val r = sessions.authorized { api.completeGoogleConnect(it, ticket, verifier) }) {
+        // Microsoft 의 표는 `ms.` 앞머리로 온다.
+        val provider = if (ticket.startsWith("ms.")) ConnectRequest.MICROSOFT else ConnectRequest.GOOGLE
+        awaiting = provider
+        when (val r = sessions.authorized { api.completeConnect(it, provider, ticket, verifier) }) {
             is ApiResult.Ok -> Unit
             is ApiResult.Failure -> {
                 awaiting = null

@@ -6,9 +6,9 @@ import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, ne, sql } from 'dri
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { appendEvent, connectFlows, connections, pendingActions, syncJobs, users } from '@pickle/db';
 import { bumpShareVersion, publishEnvelope, type Envelope } from '@pickle/events';
-import { actionModes, availableProviders, parseActionModes, googleScopes, NAVER_FLOW, NAVER_SITE, naverEmail, PEER_SHARES, unreadScopes, type ConnectionsResponse, type ConnectProvider, type GoogleStartResponse, type NaverFlowPayload, type WireConnection } from '@pickle/protocol';
+import { actionModes, availableProviders, parseActionModes, googleScopes, NAVER_FLOW, NAVER_SITE, naverEmail, PEER_SHARES, unreadScopes, type ConnectionsResponse, type ConnectProvider, MICROSOFT_SCOPES, OAUTH_PROVIDERS, type GoogleStartResponse, type OAuthProvider, type NaverFlowPayload, type WireConnection } from '@pickle/protocol';
 import { itemBindBytes, verifyVaultSignature } from '@pickle/vault';
-import { GOOGLE_PROVIDER, NODE_FLOW, nodeGoogle } from '@pickle/core/connect/node.js';
+import { GOOGLE_PROVIDER, MICROSOFT_PROVIDER, NODE_FLOW, nodeOAuth } from '@pickle/core/connect/node.js';
 import type { AppContext } from '../app.js';
 import { appHref, browserPlatform } from '../appLinks.js';
 import { requireAuth } from '../auth.js';
@@ -58,10 +58,11 @@ export function registerConnectionRoutes(app: FastifyInstance, ctx: AppContext):
       },
     });
 
-  /** 연결 기능과 Google 설정이 켜져 있을 때만. */
-  const google = () => {
-    if (!ctx.connect.enabled || !ctx.connect.google || !ctx.vault) throw new ApiError(404, 'connect_unavailable', '지금은 연결할 수 없어요.');
-    return ctx.connect.google;
+  /** 연결 기능과 그 서비스의 설정이 켜져 있을 때만. */
+  const consent = (provider: OAuthProvider) => {
+    const app = provider === 'google' ? ctx.connect.google : ctx.connect.microsoft;
+    if (!ctx.connect.enabled || !app || !ctx.vault) throw new ApiError(404, 'connect_unavailable', '지금은 연결할 수 없어요.');
+    return app;
   };
 
   const emit = async (userId: string, connectionId: string) => {
@@ -127,87 +128,115 @@ export function registerConnectionRoutes(app: FastifyInstance, ctx: AppContext):
     return { ...setup, ...(nodeNaver(naverDeps) ? { naverNode: true } : {}), available: ctx.canRead(userId) ? availableProviders(ctx.connect) : [], connections: await Promise.all(rows.map(wire)), reader: ctx.readerModel(userId), phoneActions };
   });
 
-  route('POST', '/v1/connections/google/start', async (req, _reply, userId, sessionId): Promise<GoogleStartResponse> => {
-    const settings = google();
-    if (!ctx.canRead(userId)) throw new ApiError(404, 'connect_unavailable', '지금은 연결할 수 없어요.');
-    const body = req.body;
-    if (!isObject(body) || !onlyKeys(body, ['appChallenge', 'connectionId', 'actionId', 'platform']) || typeof body.appChallenge !== 'string' || !CHALLENGE.test(body.appChallenge)) throw invalid();
-    const platform = APP_PLATFORMS.find((p) => p === body.platform) ?? null;
-    if (body.platform !== undefined && !platform) throw invalid();
-    const wait = starts.hit(userId);
-    if (wait !== null) throw limited(wait);
-
-    const connectionId = await reconnectTarget(userId, body, 'google');
-    const key = await accessibleVaultKey(ctx, userId);
-
-    const flow = { userId, sessionId, connectionId, appChallenge: body.appChallenge, platform, expiresAt: new Date(now() + FLOW_TTL_MS) };
-    const node = nodeGoogle(settings, ctx.vault!.secrets);
-    if (node) {
-      // 노드가 state 와 PKCE 를 만들고 동의 주소를 준다. 승인 코드는 worker 가 노드에 넘긴다.
-      const begun = await node.connected
-        .oauthBegin({
-          userId,
-          keyId: key.keyId,
-          definitions: node.definitions,
-          provider: GOOGLE_PROVIDER,
-          client: node.client,
-          params: { scope: googleScopes(settings).join(' '), access_type: 'offline', prompt: 'consent' },
-          operatorState: randomToken(),
-        })
-        .catch(() => {
-          throw new ApiError(503, 'vault_unreachable', '보안 서버에 닿지 않아요. 잠시 뒤에 다시 해 주세요.');
-        });
-      await db.insert(connectFlows).values({ ...flow, state: begun.state, codeVerifier: NODE_FLOW });
-      return { url: begun.authorizationUrl };
-    }
-
-    const state = randomToken();
-    const codeVerifier = randomToken();
-    await db.insert(connectFlows).values({ ...flow, state, codeVerifier });
-    const url = new URL(settings.authUrl);
-    for (const [k, v] of Object.entries({
-      client_id: settings.clientId,
-      redirect_uri: settings.redirectUri,
-      response_type: 'code',
-      scope: googleScopes(settings).join(' '),
-      access_type: 'offline',
-      prompt: 'consent',
-      state,
-      code_challenge: s256(codeVerifier),
-      code_challenge_method: 'S256',
-    }))
-      url.searchParams.set(k, v);
-    return { url: url.toString() };
-  });
-
   const appUrl = (q: Record<string, string>) => `${config.publicBaseUrl}/app/connect?${new URLSearchParams(q)}`;
-  // 세션이 없는 입구라 연결을 만들지 않는다: 승인 코드를 흐름 행에 두고 일회용 표만 낸다. 쿼리는 로그에 남기지 않는다.
-  app.get('/connect/google/callback', async (req, reply) => {
-    if (!ctx.connect.enabled) return reply.status(404).send();
-    const wait = callbacks.hit(`ip:${req.ip}`);
-    if (wait !== null) return sendError(reply, limited(wait));
-    reply.header('cache-control', 'no-store').header('referrer-policy', 'no-referrer');
-    const q = req.query as Record<string, unknown>;
-    // 브라우저는 같은 호스트의 https 이동을 앱에 넘기지 않아 Android 에는 intent 로 보낸다. 열지 못하면 `/app/connect` 페이지가 남는다.
-    // 앱이 아이폰이라고 알린 흐름은 개발용 앱 스킴을 켰을 때 그 주소로 보낸다.
-    const android = /Android/i.test(req.headers['user-agent'] ?? '');
-    const back = (q: Record<string, string>, platform?: AppPlatform | null) => {
-      const params = new URLSearchParams(q);
-      if (platform === 'ios') return reply.redirect(appHref(config, 'ios', '/app/connect', params) ?? appUrl(q), 302);
-      return reply.redirect(android ? appHref(config, 'android', '/app/connect', params, `S.browser_fallback_url=${encodeURIComponent(appUrl(q))};`)! : appUrl(q), 302);
-    };
-    const fail = (error: string, platform?: AppPlatform | null) => back({ error }, platform);
-    if (typeof q.state !== 'string') return fail('state_expired');
-    // state 는 한 번만 쓴다: 코드나 표가 이미 있거나 worker 가 잡은 흐름은 건드리지 않는다.
-    const fresh = and(eq(connectFlows.state, q.state), isNull(connectFlows.code), isNull(connectFlows.ticket), ne(connectFlows.codeVerifier, ''), gt(connectFlows.expiresAt, new Date(now())));
-    if (typeof q.error === 'string' || typeof q.code !== 'string' || !q.code) {
-      const dropped = await db.delete(connectFlows).where(fresh).returning({ platform: connectFlows.platform });
-      return fail(dropped.length === 0 ? 'state_expired' : q.error === 'access_denied' ? 'access_denied' : 'server_error', dropped[0]?.platform);
-    }
-    const ticket = randomToken();
-    const [flow] = await db.update(connectFlows).set({ code: q.code, ticket }).where(fresh).returning({ platform: connectFlows.platform });
-    return flow ? back({ t: ticket }, flow.platform) : fail('state_expired');
-  });
+  for (const provider of OAUTH_PROVIDERS) {
+    route('POST', `/v1/connections/${provider}/start`, async (req, _reply, userId, sessionId): Promise<GoogleStartResponse> => {
+      const settings = consent(provider);
+      const scope = (provider === 'google' ? googleScopes(ctx.connect.google!) : MICROSOFT_SCOPES).join(' ');
+      // Microsoft 는 scope 의 `offline_access` 로 refresh token 을 받는다.
+      const params = { scope, ...(provider === 'google' ? { access_type: 'offline', prompt: 'consent' } : { prompt: 'select_account' }) };
+      if (!ctx.canRead(userId)) throw new ApiError(404, 'connect_unavailable', '지금은 연결할 수 없어요.');
+      const body = req.body;
+      if (!isObject(body) || !onlyKeys(body, ['appChallenge', 'connectionId', 'actionId', 'platform']) || typeof body.appChallenge !== 'string' || !CHALLENGE.test(body.appChallenge)) throw invalid();
+      const platform = APP_PLATFORMS.find((p) => p === body.platform) ?? null;
+      if (body.platform !== undefined && !platform) throw invalid();
+      const wait = starts.hit(userId);
+      if (wait !== null) throw limited(wait);
+
+      const connectionId = await reconnectTarget(userId, body, provider);
+      const key = await accessibleVaultKey(ctx, userId);
+
+      const flow = { userId, provider, sessionId, connectionId, appChallenge: body.appChallenge, platform, expiresAt: new Date(now() + FLOW_TTL_MS) };
+      const node = nodeOAuth(ctx.connect, provider, ctx.vault!.secrets);
+      if (node) {
+        // 노드가 state 와 PKCE 를 만들고 동의 주소를 준다. 승인 코드는 worker 가 노드에 넘긴다.
+        const begun = await node.connected
+          .oauthBegin({
+            userId,
+            keyId: key.keyId,
+            definitions: node.definitions,
+            provider: provider === 'google' ? GOOGLE_PROVIDER : MICROSOFT_PROVIDER,
+            client: node.client,
+            params,
+            operatorState: randomToken(),
+          })
+          .catch(() => {
+            throw new ApiError(503, 'vault_unreachable', '보안 서버에 닿지 않아요. 잠시 뒤에 다시 해 주세요.');
+          });
+        await db.insert(connectFlows).values({ ...flow, state: begun.state, codeVerifier: NODE_FLOW });
+        return { url: begun.authorizationUrl };
+      }
+
+      const state = randomToken();
+      const codeVerifier = randomToken();
+      await db.insert(connectFlows).values({ ...flow, state, codeVerifier });
+      const url = new URL(settings.authUrl);
+      for (const [k, v] of Object.entries({
+        client_id: settings.clientId,
+        redirect_uri: settings.redirectUri,
+        response_type: 'code',
+        ...params,
+        state,
+        code_challenge: s256(codeVerifier),
+        code_challenge_method: 'S256',
+      }))
+        url.searchParams.set(k, v);
+      return { url: url.toString() };
+    });
+
+    // 세션이 없는 입구라 연결을 만들지 않는다: 승인 코드를 흐름 행에 두고 일회용 표만 낸다. 쿼리는 로그에 남기지 않는다.
+    app.get(`/connect/${provider}/callback`, async (req, reply) => {
+      if (!ctx.connect.enabled) return reply.status(404).send();
+      const wait = callbacks.hit(`ip:${req.ip}`);
+      if (wait !== null) return sendError(reply, limited(wait));
+      reply.header('cache-control', 'no-store').header('referrer-policy', 'no-referrer');
+      const q = req.query as Record<string, unknown>;
+      // 브라우저는 같은 호스트의 https 이동을 앱에 넘기지 않아 Android 에는 intent 로 보낸다. 열지 못하면 `/app/connect` 페이지가 남는다.
+      // 앱이 아이폰이라고 알린 흐름은 개발용 앱 스킴을 켰을 때 그 주소로 보낸다.
+      const android = /Android/i.test(req.headers['user-agent'] ?? '');
+      const back = (q: Record<string, string>, platform?: AppPlatform | null) => {
+        const params = new URLSearchParams(q);
+        if (platform === 'ios') return reply.redirect(appHref(config, 'ios', '/app/connect', params) ?? appUrl(q), 302);
+        return reply.redirect(android ? appHref(config, 'android', '/app/connect', params, `S.browser_fallback_url=${encodeURIComponent(appUrl(q))};`)! : appUrl(q), 302);
+      };
+      const fail = (error: string, platform?: AppPlatform | null) => back({ error }, platform);
+      if (typeof q.state !== 'string') return fail('state_expired');
+      // state 는 한 번만 쓴다: 코드나 표가 이미 있거나 worker 가 잡은 흐름은 건드리지 않는다.
+      const fresh = and(eq(connectFlows.state, q.state), isNull(connectFlows.code), isNull(connectFlows.ticket), ne(connectFlows.codeVerifier, ''), gt(connectFlows.expiresAt, new Date(now())));
+      if (typeof q.error === 'string' || typeof q.code !== 'string' || !q.code) {
+        const dropped = await db.delete(connectFlows).where(fresh).returning({ platform: connectFlows.platform });
+        return fail(dropped.length === 0 ? 'state_expired' : q.error === 'access_denied' ? 'access_denied' : 'server_error', dropped[0]?.platform);
+      }
+      // 앱은 표의 앞머리로 어느 서비스의 끝내기를 부를지 안다.
+      const ticket = provider === 'microsoft' ? `ms.${randomToken()}` : randomToken();
+      const [flow] = await db.update(connectFlows).set({ code: q.code, ticket }).where(fresh).returning({ platform: connectFlows.platform });
+      return flow ? back({ t: ticket }, flow.platform) : fail('state_expired');
+    });
+
+    route('POST', `/v1/connections/${provider}/complete`, async (req, reply, userId, sessionId) => {
+      consent(provider);
+      const body = req.body;
+      if (!isObject(body) || !onlyKeys(body, ['ticket', 'appVerifier']) || typeof body.ticket !== 'string' || typeof body.appVerifier !== 'string') throw invalid();
+      // 시작한 세션만 끝낼 수 있다. 표는 한 번만 쓴다. worker 가 끝낼 시간을 주려고 만료를 늦춘다.
+      const [flow] = await db
+        .update(connectFlows)
+        .set({ ticket: null, expiresAt: new Date(now() + FLOW_TTL_MS) })
+        .where(
+          and(
+            eq(connectFlows.ticket, body.ticket),
+            eq(connectFlows.userId, userId),
+            eq(connectFlows.sessionId, sessionId),
+            eq(connectFlows.appChallenge, s256(body.appVerifier)),
+            isNotNull(connectFlows.code),
+            gt(connectFlows.expiresAt, new Date(now())),
+          ),
+        )
+        .returning({ state: connectFlows.state });
+      if (!flow) throw notFound();
+      await ctx.connectQueue.add('complete', { kind: 'complete', userId, flowState: flow.state }, { jobId: `complete-${flow.state}` });
+      return reply.status(202).send({});
+    });
+  }
 
   // App Link 가 앱을 못 잡았을 때의 페이지. 표는 쓰지 않고 앱으로 넘기기만 한다.
   app.get('/app/connect', async (req, reply) => {
@@ -223,30 +252,6 @@ export function registerConnectionRoutes(app: FastifyInstance, ctx: AppContext):
       .header('content-security-policy', "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'")
       .type('text/html; charset=utf-8')
       .send(openAppPage(href, q.error ? (ERROR_TEXT[q.error] ?? ERROR_TEXT.server_error!) : href ? '' : noAppLink(platform)));
-  });
-
-  route('POST', '/v1/connections/google/complete', async (req, reply, userId, sessionId) => {
-    google();
-    const body = req.body;
-    if (!isObject(body) || !onlyKeys(body, ['ticket', 'appVerifier']) || typeof body.ticket !== 'string' || typeof body.appVerifier !== 'string') throw invalid();
-    // 시작한 세션만 끝낼 수 있다. 표는 한 번만 쓴다. worker 가 끝낼 시간을 주려고 만료를 늦춘다.
-    const [flow] = await db
-      .update(connectFlows)
-      .set({ ticket: null, expiresAt: new Date(now() + FLOW_TTL_MS) })
-      .where(
-        and(
-          eq(connectFlows.ticket, body.ticket),
-          eq(connectFlows.userId, userId),
-          eq(connectFlows.sessionId, sessionId),
-          eq(connectFlows.appChallenge, s256(body.appVerifier)),
-          isNotNull(connectFlows.code),
-          gt(connectFlows.expiresAt, new Date(now())),
-        ),
-      )
-      .returning({ state: connectFlows.state });
-    if (!flow) throw notFound();
-    await ctx.connectQueue.add('complete', { kind: 'complete', userId, flowState: flow.state }, { jobId: `complete-${flow.state}` });
-    return reply.status(202).send({});
   });
 
   // 로그인 확인은 worker 가 한다. 봉한 기록은 흐름 행에 잠깐 두고 `connect` 작업에는 흐름 id 만 싣는다.

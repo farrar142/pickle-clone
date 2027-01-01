@@ -27,6 +27,9 @@ export interface MailPosition {
   pending?: string[];
   v?: number;
   uid?: number;
+  /** Outlook 은 마지막으로 읽은 메일의 받은 시각과, 그 시각의 id. */
+  t?: string;
+  ids?: string[];
 }
 
 export interface MailRead {

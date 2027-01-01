@@ -72,7 +72,7 @@ export type Tx = Parameters<Parameters<Db['transaction']>[0]>[0];
 export interface MergeInput {
   userId: string;
   connectionId: string;
-  source: 'gmail' | 'naver' | 'calendar';
+  source: 'gmail' | 'outlook' | 'naver' | 'calendar';
   candidates: Candidate[];
   /** 읽는 모델에 「이미 아는 것」으로 보여 준 기억 id(번호 순서). */
   shown: string[];

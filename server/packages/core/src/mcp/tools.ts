@@ -35,7 +35,7 @@ const REFUSALS: Record<AddressRefusal, string> = {
 };
 
 /** 앱에 이미 있는 연결의 이름. 사용자가 더한 서버가 같은 이름이면 호스트를 붙인다. */
-const BUILT_IN = ['구글', 'Google', '네이버', '네이버 메일', 'Naver'];
+const BUILT_IN = ['구글', 'Google', '네이버', '네이버 메일', 'Naver', 'Microsoft', 'Outlook'];
 
 /** 연결한 MCP 서버의 도구(명세 18 §9, 19 §4). 도구가 없으면 모델에 보이지 않는다. */
 export function createMcpFeature(settings: McpSettings): WorkerFeature {

@@ -11,6 +11,7 @@ import { gmailSource } from '../connect/gmail.js';
 import { loginNaver, openNodeNaver } from '@pickle/core/connect/imap.js';
 import { mailLines } from '../connect/lookUp.js';
 import { gmailWatch, imapWatch, type MailPosition, type MailWatch, type WatchedMail } from '../connect/mailWatch.js';
+import { outlookMailWatch } from '../connect/outlook.js';
 import { isPrivateSubject, isSecretMail, isSensitiveMail, maskOutside, narrowingWords, outsideLine, topicsOfMail } from '@pickle/core/connect/mask.js';
 import type { FeatureDeps, WorkerFeature } from '@pickle/core/base/feature.js';
 import { notifySchedule } from '@pickle/core/schedule/runs.js';
@@ -87,6 +88,10 @@ async function openWatch(deps: FeatureDeps, connection: ConnectionRow): Promise<
   }
   const secret = await watchSecret(deps, connection);
   if (secret.provider === 'naver') return imapWatch(await loginNaver(deps, { userId: connection.userId, connectionId: connection.id }, secret), secret.email);
+  if (secret.provider === 'microsoft') {
+    if (!deps.connect.microsoft) throw new ConnectionClosed('error');
+    return outlookMailWatch(deps.connect.microsoft.graphUrl, secret.call);
+  }
   if (!deps.connect.google) throw new ConnectionClosed('error');
   return gmailWatch(deps.connect.google.gmailUrl, secret.call);
 }
@@ -153,7 +158,7 @@ function cardOf(deps: FeatureDeps, connection: ConnectionRow, { mail, automation
     const [u] = await deps.db.select({ timezone: users.timezone }).from(users).where(eq(users.id, userId));
     const timeZone = u?.timezone ?? DEFAULT_TIME_ZONE;
     // IMAP 은 확인할 때 본문까지 받았다.
-    const secret = connection.provider === 'google' ? await watchSecret(deps, connection) : null;
+    const secret = connection.provider === 'naver' ? null : await watchSecret(deps, connection);
     const body = secret?.provider === 'google' && deps.connect.google ? (await gmailSource(deps.connect.google.gmailUrl, secret.call).message(mail.id))?.body : await mail.body();
     const [line] = mailLines([{ ...mail, body: body ?? '', fromMe: false, threadKey: mail.thread, replyTo: [] }], timeZone);
     if (!(await proposeFromNewMail(deps, { userId, asked: automation.instruction, line: line!, sender: mail.from, timeZone }))) throw new Error('no_event');

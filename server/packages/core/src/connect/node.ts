@@ -2,7 +2,7 @@
 // 노드는 보내기 전에 접근 기록을 남기고, 남기지 못하면 보내지 않는다. worker 는 토큰을 보지 않는다.
 import { and, eq } from 'drizzle-orm';
 import { connections } from '@pickle/db';
-import type { GoogleSettings } from '@pickle/protocol';
+import type { ConnectSettings, GoogleSettings, MicrosoftSettings, OAuthProvider } from '@pickle/protocol';
 import { grantGone, oauthDefinitions, VaultError, type ConnectedVault, type Definitions, type SecretVault, type VaultRecord } from '@pickle/vault';
 import type { FeatureDeps } from '../base/feature.js';
 import type { AuthedFetch } from './authed.js';
@@ -40,6 +40,21 @@ export function nodeGoogle(google: GoogleSettings | null, vault: SecretVault | n
   );
   return definitions && { connected: vault.connected, definitions, client: { clientId: google.clientId, clientSecret: google.clientSecret, redirectUri: google.redirectUri } };
 }
+
+export const MICROSOFT_PROVIDER = 'microsoft_graph';
+
+export function nodeMicrosoft(ms: MicrosoftSettings | null | undefined, vault: SecretVault | null | undefined): NodeGoogle | null {
+  if (!ms || !vault?.connected) return null;
+  const definitions = oauthDefinitions(
+    MICROSOFT_PROVIDER,
+    { authUrl: vault.connected.definedAuthorizeUrl?.(ms.authUrl) ?? ms.authUrl, tokenUrl: ms.tokenUrl, revokeUrl: null, api: [{ url: ms.graphUrl, prefixes: ['/me/'] }] },
+    { params: ['scope', 'prompt'], idClaims: ['sub', 'email', 'preferred_username'] },
+  );
+  return definitions && { connected: vault.connected, definitions, client: { clientId: ms.clientId, clientSecret: ms.clientSecret, redirectUri: ms.redirectUri } };
+}
+
+export const nodeOAuth = (connect: ConnectSettings, provider: OAuthProvider, vault: SecretVault | null | undefined): NodeGoogle | null =>
+  provider === 'google' ? nodeGoogle(connect.google, vault) : nodeMicrosoft(connect.microsoft, vault);
 
 /** 노드의 거절을 연결의 상태로. 나머지는 그대로 던진다. */
 export async function closedBy(deps: Pick<FeatureDeps, 'db' | 'redis' | 'push'>, o: { userId: string; connectionId: string }, e: unknown): Promise<never> {
