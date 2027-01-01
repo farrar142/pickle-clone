@@ -1,7 +1,7 @@
 // 자동화를 만들고 「만든 말풍선」을 내는 곳. 대화의 도구와, 연결 카드로 연결을 마친 뒤(명세 11 §4)가 함께 쓴다.
 import { isDeepStrictEqual } from 'node:util';
 import { and, eq, inArray, lte, ne, or, sql } from 'drizzle-orm';
-import { connections, pendingActions, users } from '@pickle/db';
+import { connections, pendingActions } from '@pickle/db';
 import { conditionText, createAutomation, listAutomations, postMessage, ScheduleError, triggerOf, type AutomationRecord, type NewAutomation } from '@pickle/events';
 import type { PendingAutomation } from '../connect/reconnect.js';
 import { automationCondition, CHECK_EVERY, checkEveryText, everyText, cycleRunsPerDay, isOAuthProvider, type AutomationTrigger, type ConnectProvider, type MailTopic } from '@pickle/protocol';
@@ -10,12 +10,12 @@ import type { FeatureDeps } from '../base/feature.js';
 import { COMPUTER_RUNS_PER_DAY } from '../schedule/taskRun.js';
 import { logFailure } from '@pickle/agent';
 import { isSeatWatch, seatEveryMs } from './seats.js';
+import { timeZoneOf } from '../base/timeZone.js';
 
 export type { PendingAutomation };
 export const PENDING_KEEP_MS = 24 * 60 * 60_000;
 
-export const timeZoneOf = async (deps: FeatureDeps, userId: string): Promise<string> =>
-  (await deps.db.select({ timezone: users.timezone }).from(users).where(eq(users.id, userId)))[0]!.timezone;
+export { timeZoneOf };
 
 type Asked = Pick<NewAutomation, 'instruction' | 'trigger' | 'action'>;
 

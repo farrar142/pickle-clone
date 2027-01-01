@@ -2,11 +2,12 @@
  * 계정 정지(명세 21 §16.22). 운영자가 적고 푼다. 지우지 않고, 시작하는 자리와 다음 단계에서 이것을 본다.
  */
 import { and, eq, isNull } from 'drizzle-orm';
-import { sessions, users, type Db } from '@pickle/db';
+import { pcs, sessions, users, type Db } from '@pickle/db';
 import type { Redis } from 'ioredis';
 import { publishSessionCut } from './bus.js';
 import { closeSessionCalls, type CallDeps } from './calls.js';
 import { cutLive } from './liveCut.js';
+import { PC_REQUEST_CHANNEL, type PcRequest } from './pc.js';
 
 // 사용량·티켓은 끊기 길(통화·전화)을 거치지 않고 이것만 가져온다.
 export { isSuspended } from './suspended.js';
@@ -18,6 +19,7 @@ export async function suspendAccount(db: Db, redis: Redis, userId: string, reaso
   const live = await db.select({ id: sessions.id }).from(sessions).where(and(eq(sessions.userId, userId), isNull(sessions.revokedAt)));
   await publishSessionCut(redis, live.map((s) => s.id));
   await cutLive(db, redis, [userId]);
+  for (const { id } of await db.select({ id: pcs.id }).from(pcs).where(eq(pcs.userId, userId))) await redis.publish(PC_REQUEST_CHANNEL, JSON.stringify({ kind: 'disconnect', userId, pcId: id } satisfies PcRequest));
   await closeSessionCalls({ db, redis, ...(rooms ? { rooms } : {}) }, userId, 'all', at.getTime());
   return true;
 }

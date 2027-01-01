@@ -18,8 +18,11 @@ export const EXPIRED_TEXT = '시간이 지나 닫았어요';
 export const FAILED_TEXT = '넣지 못했어요';
 export const UNDONE_TEXT = '되돌렸어요';
 export const UNDO_FAILED_TEXT = '되돌리지 못했어요';
+export const RECREATED_TEXT = '일정을 새로 만들어 되돌렸어요';
 export const CHANGED_TEXT = '그 사이에 일정이 바뀌어 그대로 두었어요';
 export const UNDO_LABEL = '되돌리기';
+/** 만들거나 고치거나 지우면 업체가 참석자에게 알리는 일정의 카드 줄. */
+export const notifyRow = (count: number) => ({ label: '알림', value: `참석자에게 알림이 갑니다 · ${count}명`, ours: true });
 export const DONE: Record<CalendarKind, string> = { calendar_add: '캘린더에 넣었어요', calendar_change: '일정을 바꿨어요', calendar_delete: '일정을 지웠어요' };
 /** 앱이 쓰지 못한 까닭. 여기 있는 것은 다시 눌러도 같다. */
 const WRITE_REFUSED: Record<string, string> = {
@@ -54,7 +57,9 @@ export async function calendarConnection(deps: FeatureDeps, userId: string, said
   const rows = await calendarConnections(deps, userId);
   const words = said?.toLowerCase() ?? '';
   const provider = /outlook|microsoft|아웃룩|마이크로소프트/.test(words) ? 'microsoft' : /google|구글/.test(words) ? 'google' : null;
-  return (rows.find((r) => words.includes(r.email.toLowerCase())) ?? rows.find((r) => r.provider === provider) ?? rows[0])?.id ?? null;
+  // 한 주소가 다른 주소의 끝에 들어 있을 수 있어 긴 것부터 본다.
+  const named = rows.filter((r) => words.includes(r.email.toLowerCase())).sort((a, b) => b.email.length - a.email.length)[0];
+  return (named ?? rows.find((r) => r.provider === provider) ?? rows[0])?.id ?? null;
 }
 
 export async function openWriter(deps: FeatureDeps, userId: string, connectionId: string, context: string) {

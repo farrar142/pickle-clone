@@ -4,7 +4,7 @@ import { instantOf, wallTime, type CalendarWriteValues } from '@pickle/protocol'
 import type { FeatureDeps } from '@pickle/core/base/feature.js';
 import { attendeeList, resolveAttendees, variants } from './attendees.js';
 import { googleTimes, NOT_QUOTED_TEXT, oneLine, PLACE_MAX, quoted, READONLY_TEXT, shiftRule, TITLE_MAX, timeZoneOf, wall, whenText, writeValues, type Made, type ProposedEvent } from './calendarCard.js';
-import { calendarConnections, GOOGLE_NAME, modeOf, openWriter, saidNow, seeded, settle, type LatestSaid, type Plan, type Settled } from './calendarRun.js';
+import { calendarConnections, GOOGLE_NAME, modeOf, openWriter, saidNow, seeded, settle, type LatestSaid, type Plan, type Settled, notifyRow } from './calendarRun.js';
 import { DEVICE_FAILED_TEXT, DEVICE_NO_ANSWER_TEXT, DeviceCalendarSource, DeviceUnread, matches, sameEvent, wordsOf, type PhoneEvent } from './deviceCalendar.js';
 import { agreesOnWhen, searchInQuote } from './evidence.js';
 import type { GoogleBody, GoogleChange, GoogleEventFull } from './googleCalendar.js';
@@ -162,6 +162,12 @@ function rowsOf(deps: FeatureDeps, d: Draft, recurring: boolean): Plan['rows'] {
 }
 
 const recurringOf = (t: Target) => !!t.phone?.raw.recurring || !!t.ev.seriesId;
+/** 알림을 받는 사람 수. 이미 있는 참석자에 새로 부르는 사람을 더하고 나는 뺀다. */
+const notifiedOf = (d: Draft) => {
+  const others = (d.target.ev.attendees ?? []).filter((a) => !a.self).map((a) => a.email.toLowerCase());
+  const count = new Set([...others, ...d.invite.map((e) => e.toLowerCase())]).size;
+  return count || (invitedOf(d.target) ? 1 : 0);
+};
 const invitedOf = (t: Target) => !!t.phone?.raw.hasAttendees || !!t.ev.invitedByOther || !!t.ev.attendees?.some((a) => !a.self);
 
 /** 휴대폰 회차의 id 는 `일정:시작`(안드로이드)·`일정|시작`(아이폰)이다. */
@@ -327,7 +333,12 @@ export async function editOne(deps: FeatureDeps, op: EditOp, o: EditRequest): Pr
                 : !sure(d)
                   ? '단추로 확인'
                   : null;
-    const rows = [...rowsOf(deps, d, recurring), ...((d.target.phone && block !== null) || (recurring && d.scope === 'all') ? [{ label: '주의', value: UNDOABLE_TEXT, ours: true }] : [])];
+    const notified = op === 'respond' ? 0 : notifiedOf(d);
+    const rows = [
+      ...rowsOf(deps, d, recurring),
+      ...(notified ? [notifyRow(notified)] : []),
+      ...((d.target.phone && block !== null) || (recurring && d.scope === 'all') ? [{ label: '주의', value: UNDOABLE_TEXT, ours: true }] : []),
+    ];
     if (op === 'respond') {
       const [title, approveLabel, done] = RESPONSE_TEXT[response!];
       plans.push({

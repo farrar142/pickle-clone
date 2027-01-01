@@ -1,10 +1,11 @@
 // 캘린더 확인 카드의 일정 꼴과 카드 만들기(명세 06 §4, 15 §7). 넣기와 고치기·지우기가 함께 쓴다.
 import { and, eq, sql } from 'drizzle-orm';
-import { pendingActions, users } from '@pickle/db';
+import { pendingActions } from '@pickle/db';
 import { insertCard, publishEnvelope } from '@pickle/events';
-import { CALENDAR_ADD_CARD_REF, DEFAULT_TIME_ZONE, instantOf, type CalendarAddCardState, type CalendarWriteValues } from '@pickle/protocol';
+import { CALENDAR_ADD_CARD_REF, instantOf, type CalendarAddCardState, type CalendarWriteValues } from '@pickle/protocol';
 import type { FeatureDeps } from '@pickle/core/base/feature.js';
 import type { GoogleChange, GoogleTime } from './googleCalendar.js';
+import { timeZoneOf } from '@pickle/core/base/timeZone.js';
 
 export const TITLE_MAX = 40;
 export const PLACE_MAX = 30;
@@ -151,10 +152,7 @@ export function whenText(e: ProposedEvent, thisYear: number): string {
   return e.start.slice(0, 10) === e.end.slice(0, 10) ? `${day(e.start)} ${time(e.start)} ~ ${time(e.end)}` : `${day(e.start)} ${time(e.start)} ~ ${day(e.end)} ${time(e.end)}`;
 }
 
-export async function timeZoneOf(deps: FeatureDeps, userId: string): Promise<string> {
-  const [u] = await deps.db.select({ timezone: users.timezone }).from(users).where(eq(users.id, userId)).limit(1);
-  return u?.timezone ?? DEFAULT_TIME_ZONE;
-}
+export { timeZoneOf };
 
 export const nextDay = (date: string) => new Date(wall(date)! + DAY).toISOString().slice(0, 10);
 

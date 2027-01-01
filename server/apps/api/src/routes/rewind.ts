@@ -1,8 +1,8 @@
 import { setTimeout as sleep } from 'node:timers/promises';
-import { and, desc, eq, gte, inArray, isNull, lt, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, inArray, isNull, lt, max, or, sql } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { LockBusy, UserLock } from '@pickle/core/base/userLock.js';
-import { appendEvent, calls, cards, messages, notRewound, pendingActions, phoneCalls, tasks, type DbExecutor } from '@pickle/db';
+import { appendEvent, calls, cards, diaries, improvementSamples, messages, notRewound, pendingActions, phoneCalls, tasks, type DbExecutor } from '@pickle/db';
 import { ACTIVE_STATUSES, publishEnvelope, type Envelope } from '@pickle/events';
 import { DEFAULT_PREFIX } from '@pickle/queues';
 import type { AppContext } from '../app.js';
@@ -41,6 +41,22 @@ async function unfinished(db: DbExecutor, userId: string, fromSeq: number): Prom
   return !!call;
 }
 
+/** 지운 말의 사본을 함께 지운다. */
+async function forgetCopies(tx: DbExecutor, userId: string, fromSeq: number, ids: string[]): Promise<void> {
+  // 아직 쓰지 않은 개선용 표본.
+  if (ids.length) await tx.delete(improvementSamples).where(and(inArray(improvementSamples.messageId, ids), isNull(improvementSamples.usedAt)));
+  // 지운 말이 든 일기는 지워 남은 말로 다시 쓰게 한다. 직접 고친 것과 지운 자리는 남긴다.
+  const later = and(eq(diaries.userId, userId), gte(diaries.endSeq, fromSeq));
+  const [first] = await tx.select({ editedAt: diaries.editedAt, deletedAt: diaries.deletedAt }).from(diaries).where(later).orderBy(asc(diaries.endSeq)).limit(1);
+  if (!first) return;
+  await tx.delete(diaries).where(and(later, isNull(diaries.editedAt), isNull(diaries.deletedAt)));
+  // 남긴 일기가 뒤에 있으면, 지운 첫 일기의 남은 말이 다시 일기가 되도록 쓴 자리를 앞으로 당긴다.
+  if (!first.editedAt && !first.deletedAt) {
+    const [before] = await tx.select({ seq: max(diaries.endSeq) }).from(diaries).where(and(eq(diaries.userId, userId), lt(diaries.endSeq, fromSeq)));
+    await tx.update(diaries).set({ endSeq: before?.seq ?? 0 }).where(later);
+  }
+}
+
 /** `POST /v1/messages/{id}/rewind`(명세 18 §5). */
 export function registerRewindRoutes(app: FastifyInstance, ctx: AppContext): void {
   const { db, redis, now } = ctx;
@@ -58,7 +74,8 @@ export function registerRewindRoutes(app: FastifyInstance, ctx: AppContext): voi
         .update(messages)
         .set({ rewoundAt: new Date(now()) })
         .where(and(eq(messages.userId, userId), isNull(messages.rewoundAt), gte(messages.seq, from.seq), lt(messages.seq, ev.seq)))
-        .returning({ role: messages.role, clientId: messages.clientId });
+        .returning({ id: messages.id, role: messages.role, clientId: messages.clientId });
+      await forgetCopies(tx, userId, from.seq, gone.map((m) => m.id));
       // 감춘 답이 앞의 말에 한 것이었으면, 남은 말에 다음 차례가 다시 답하지 않게 한다.
       if (gone.some((m) => m.role === 'pickle' && TURN_REPLY.test(m.clientId ?? ''))) {
         const [last] = await tx.select({ id: messages.id }).from(messages).where(and(notRewound, eq(messages.userId, userId), eq(messages.role, 'user'), lt(messages.seq, from.seq))).orderBy(desc(messages.seq)).limit(1);

@@ -251,20 +251,7 @@ internal fun AutomationDetail(server: ProactiveServer, a: Automation, version: I
             rememberAskAbout(a.title)?.let { PickleButton(stringResource(Res.string.ask_about), it, Modifier.align(Alignment.CenterHorizontally), ButtonKind.Text) }
             PickleButton(stringResource(Res.string.schedules_delete), { deleting = true }, Modifier.align(Alignment.CenterHorizontally), ButtonKind.TextDanger, !busy)
         }
-        SectionTitle(stringResource(Res.string.schedules_history))
-        val history = runs
-        val side = Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal, vertical = PickleTheme.spacing.md)
-        when {
-            history == null -> if (runsFailed) ScheduleNote(stringResource(Res.string.schedules_load_failed), side)
-            history.isEmpty() -> ScheduleNote(stringResource(Res.string.schedules_history_empty), side)
-            else -> for (run in history) {
-                Column(side.fillMaxWidth(), Arrangement.spacedBy(PickleTheme.spacing.xxs)) {
-                    ResultLine(runKind(run.status), runStatus(run.status))
-                    ScheduleNote(localTime(run.finishedAt ?: run.startedAt ?: run.at))
-                }
-                HorizontalDivider(Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal), color = MaterialTheme.colorScheme.outlineVariant)
-            }
-        }
+        RunHistory(runs?.map { it.status to (it.finishedAt ?: it.startedAt ?: it.at) }, runsFailed)
     }
     if (deleting) {
         DeleteAutomationDialog(a.title, Res.string.schedules_delete, { deleting = false }) {

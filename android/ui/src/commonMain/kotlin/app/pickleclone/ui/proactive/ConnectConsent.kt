@@ -163,19 +163,17 @@ internal fun ConnectConsent(vault: Vault, request: ConnectRequest, onStarted: ()
         }
         Dock {
             error?.let { ErrorBox(stringResource(it)) }
-            if (accessOff) {
-                ErrorBox(stringResource(Res.string.connect_access_off))
-                PickleButton(
-                    stringResource(Res.string.connect_access_on),
-                    { run { vault.turnOn()?.let(::failed) ?: run { accessOff = false } } },
-                    Modifier.fillMaxWidth(),
-                    ButtonKind.Outline,
-                    !busy,
-                )
-            }
+            if (accessOff) AccessOff(!busy) { run { vault.turnOn()?.let(::failed) ?: run { accessOff = false } } }
             PickleButton(stringResource(Res.string.connect_agree), { run { start() } }, Modifier.fillMaxWidth(), enabled = !busy)
         }
     }
+}
+
+/** 접근이 꺼져 있을 때의 안내와 켜기. [Dock] 안에 둔다. */
+@Composable
+internal fun AccessOff(enabled: Boolean, onTurnOn: () -> Unit) {
+    ErrorBox(stringResource(Res.string.connect_access_off))
+    PickleButton(stringResource(Res.string.connect_access_on), onTurnOn, Modifier.fillMaxWidth(), ButtonKind.Outline, enabled)
 }
 
 /** 본문이 머리 밑으로 올라갔을 때의 선. 자리는 늘 차지한다: 생겼다 없어지면 본문 높이가 바뀌어 끝까지 내려가지 못한다. */

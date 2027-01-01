@@ -289,6 +289,8 @@ class IosApp(
         },
         foregroundName = { "" },
         now = ::elapsedMillis,
+        // 취소에는 결과 푸시가 없어 여기서 걸려 온 알림을 거둔다.
+        onCancelled = IosNotifications::cancelRinging,
     )
 
     /** 앱이 앞에 있으면 표시는 화면이 한다(안드로이드와 같다). 걸려 온 전화만 알린다. */
@@ -357,6 +359,8 @@ class IosApp(
 
     init {
         IosNotifications.refresh()
+        // 잠금·내용 숨기기를 켜면 이미 떠 있는 알림의 내용도 거둔다.
+        lock.onEnabled = IosNotifications::removeAll
         IosNotifications.liveActivities = push != null
         IosNotifications.endActivities = { push?.endActivities() }
         scope.launch { controller.chat.pushes.collect { notifyData(it) } }

@@ -21,6 +21,9 @@ export interface EnclaveNodeVaultConfig {
 
 // gate 가 노드를 기다리는 30초보다 길게 둔다. 노드의 답이 먼저 온다.
 const DEFAULT_TIMEOUT_MS = 35_000;
+/** 큰 본문은 노드(120초)와 gate(150초)의 제한보다 먼저 끊지 않는다. */
+const LARGE_BODY_BYTES = 1024 * 1024;
+const LARGE_TIMEOUT_MS = 160_000;
 const CONTEXT_CHARS = 256;
 
 // 노드의 코드 가운데 `VaultErrorCode` 에 있는 것. 그 밖(프로토콜의 연결 앱 코드 등)은 `internal`.
@@ -99,13 +102,14 @@ export class EnclaveNodeVault implements SecretVault {
   }
 
   private async send(path: string, body?: string | Buffer): Promise<Response> {
+    const timeoutMs = this.config.timeoutMs ?? (body && body.length > LARGE_BODY_BYTES ? LARGE_TIMEOUT_MS : DEFAULT_TIMEOUT_MS);
     try {
       return await (this.config.fetch ?? fetch)(`${this.base}/v4/${path}`, {
         method: body === undefined ? 'GET' : 'POST',
         headers: { authorization: `Bearer ${this.config.token}`, ...(body === undefined ? {} : { 'content-type': typeof body === 'string' ? 'application/json' : 'application/vnd.pickle.frame' }) },
         body: typeof body === 'string' || body === undefined ? body : new Uint8Array(body),
         redirect: 'error',
-        signal: AbortSignal.timeout(this.config.timeoutMs ?? DEFAULT_TIMEOUT_MS),
+        signal: AbortSignal.timeout(timeoutMs),
       });
     } catch {
       // 원래 오류에는 주소·본문 조각이 붙을 수 있어 버린다.

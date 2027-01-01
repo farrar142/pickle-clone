@@ -15,7 +15,7 @@ import { releaseRecord } from './connection.js';
 import { guardedFetch } from './fetch.js';
 import { listedServers } from './listed.js';
 import { loadMcpSettings, warnMissingMcpEnv, type McpServerConfig, type McpSettings } from './servers.js';
-import { runDevicePoll } from './devicePoll.js';
+import { enqueueDevicePoll, runDevicePoll } from './devicePoll.js';
 import { probeConnected } from './probe.js';
 import { findUserServer, hasAddress, isUserServerId, spokenAddress, userServerConfig, userServerName, userServerRows, type AddressRefusal } from './userServers.js';
 
@@ -92,6 +92,8 @@ export function createMcpFeature(settings: McpSettings): WorkerFeature {
     async sweep(deps) {
       await deps.db.delete(mcpFlows).where(lt(mcpFlows.expiresAt, deps.now()));
       await deps.db.delete(mcpDeviceFlows).where(lt(mcpDeviceFlows.expiresAt, deps.now()));
+      // 다음 묻기를 줄에 세우지 못한 승인은 여기서 잇는다. 이미 서 있으면 같은 작업 id 라 더해지지 않는다.
+      for (const f of await deps.db.select().from(mcpDeviceFlows)) await enqueueDevicePoll(deps.queues.connect, { userId: f.userId, flowId: f.id, round: f.round }, f.intervalSeconds);
       // 연결하지 못하고 버려진 서버 행(흐름이 만료됐다).
       await deps.db.delete(mcpUserServers).where(and(
         lt(mcpUserServers.createdAt, new Date(deps.now().getTime() - 60 * 60_000)),

@@ -8,7 +8,7 @@ import { APP_PLATFORMS, PEER_SHARES, type FinanceResponse, type WireFinanceConne
 import type { AppContext } from '../app.js';
 import { appHref } from '../appLinks.js';
 import { requireAuth } from '../auth.js';
-import { ApiError, sendError } from '../http.js';
+import { ApiError, handled, sendError } from '../http.js';
 import { randomToken, s256 } from '../idp.js';
 import { RateLimiter } from '../rateLimit.js';
 import { isObject, onlyKeys } from '../vaultItems.js';
@@ -37,14 +37,7 @@ export function registerFinanceRoutes(app: FastifyInstance, ctx: AppContext): vo
       method,
       url,
       preHandler: auth,
-      handler: async (req, reply) => {
-        try {
-          return await handle(req, reply, req.auth!.userId, req.auth!.sessionId);
-        } catch (e) {
-          if (e instanceof ApiError) return sendError(reply, e);
-          throw e;
-        }
-      },
+      handler: handled((req, reply) => handle(req, reply, req.auth!.userId, req.auth!.sessionId)),
     });
 
   const provider = () => {

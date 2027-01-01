@@ -2,7 +2,7 @@
 // job 하나가 묶음 하나다. 남은 id·다시 시도 때는 `sync_jobs.pending_ids` 에 둔다. 로그에는 id·수·오류 종류만 남긴다.
 import { withoutUsage } from '@pickle/agent';
 import { and, desc, eq, gt, inArray, isNotNull, isNull, lte, ne, or } from 'drizzle-orm';
-import { connections, memories, syncJobs, users } from '@pickle/db';
+import { connections, memories, syncJobs } from '@pickle/db';
 import { inLocale, jsonReply, material, nowLine, ReaderError, runReader } from '@pickle/agent';
 import { postMessage, userLocale } from '@pickle/events';
 import { DEFAULT_TIME_ZONE, instantOf, isOAuthProvider, readScopes, unreadScopes, wallTime, shownWhole, type ReadScopes } from '@pickle/protocol';
@@ -17,6 +17,7 @@ import { maskOutside, outsideLine, isSensitiveMail } from '@pickle/core/connect/
 import { dropOneSided, expireMemories, isAutomatedSender, mergeMemories, MEMORY_TEXT_MAX, parseCandidates, type Candidate } from './memory.js';
 import { NO_MARKS, type Marks } from '@pickle/core/base/marks.js';
 import { openCalendarSource, openMailSource } from './sources.js';
+import { timeZoneOf } from '@pickle/core/base/timeZone.js';
 
 export const MAIL_BATCH = 10;
 export const EVENT_BATCH = 100;
@@ -63,11 +64,6 @@ export interface SyncState {
 
 type Job = typeof syncJobs.$inferSelect;
 type Connection = typeof connections.$inferSelect;
-
-async function timeZoneOf(deps: FeatureDeps, userId: string): Promise<string> {
-  const [u] = await deps.db.select({ timezone: users.timezone }).from(users).where(eq(users.id, userId)).limit(1);
-  return u?.timezone ?? DEFAULT_TIME_ZONE;
-}
 
 /** 다음 새벽 따라잡기 때. */
 export function nextCatchUp(now: Date, timeZone: string): Date {

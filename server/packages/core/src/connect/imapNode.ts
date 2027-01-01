@@ -1,7 +1,7 @@
 // 금고가 켜진 서버의 네이버 메일은 노드가 비밀번호를 들고 로그인해 읽고 보낸다(명세 03 §11).
 // 노드의 찾기는 보낸이·제목·날짜만 본다. 편지함을 바꾸는 호출은 없다.
 import PostalMime from 'postal-mime';
-import { VaultError, type MailAnswer, type MailReadRequest, type SecretVault, type VaultRecord } from '@pickle/vault';
+import { sentNothing, VaultError, type MailAnswer, type MailReadRequest, type SecretVault, type VaultRecord } from '@pickle/vault';
 import { ConnectionClosed } from './closed.js';
 import type { MailBox, MailFile, MailListQuery, MailMessage, NaverMail } from './imap.js';
 
@@ -48,14 +48,15 @@ export function nodeNaverMail(o: NodeNaverOptions): NodeNaver {
   const listed = new Map<string, { size: number; mixed: boolean }>();
   let sentName: string | null | undefined;
 
-  const answered = async (run: () => Promise<MailAnswer>): Promise<MailAnswer> => {
+  /** `asIs` 가 고르는 거절은 연결 상태로 바꾸지 않고 그대로 던진다. */
+  const answered = async (run: () => Promise<MailAnswer>, asIs: (e: VaultError) => boolean = (e) => e.code === 'too_large'): Promise<MailAnswer> => {
     let answer: MailAnswer;
     try {
       answer = await run();
     } catch (e) {
       if (!(e instanceof VaultError)) throw e;
       if (e.code === 'delegation_absent') throw new ConnectionClosed('locked');
-      if (e.code === 'too_large') throw e;
+      if (asIs(e)) throw e;
       if (e.code === 'record_invalid' || e.code === 'key_mismatch') {
         await o.reconnect();
         throw new ConnectionClosed('reconnect');
@@ -172,7 +173,7 @@ export function nodeNaverMail(o: NodeNaverOptions): NodeNaver {
       return answer.result === 'ok' ? o.filesOf(answer.data) : [];
     },
     async submit(recipients, message) {
-      const answer = await answered(() => node.mailSubmit({ ...call, recipients, message }));
+      const answer = await answered(() => node.mailSubmit({ ...call, recipients, message }), sentNothing);
       if (answer.result === 'rejected') return false;
       if (answer.result !== 'accepted') throw new ConnectionClosed('error');
       return true;

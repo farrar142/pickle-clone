@@ -1,5 +1,4 @@
 // 금융 계좌의 연결 마치기와 끊기(명세 21 §16.36).
-import { randomInt } from 'node:crypto';
 import { and, eq, isNull, lt, or } from 'drizzle-orm';
 import { financeConnections, financeFlows, vaultKeys } from '@pickle/db';
 import { postMessage } from '@pickle/events';
@@ -11,14 +10,13 @@ import { ConnectionClosed } from '../google.js';
 import { last4, safe } from './read.js';
 import { openFinanceToken } from './token.js';
 import type { FinanceLink } from '../../base/financeContract.js';
+import { recordName } from '../../base/recordName.js';
 
 export const FINANCE_FAILED_TEXT = '금융 계좌를 연결하지 못했어요. 잠시 뒤에 다시 해 주세요.';
 export const FINANCE_ACCESS_OFF_TEXT = '접근이 꺼져 있어 금융 계좌를 연결하지 못했어요. 앱을 연 뒤 다시 연결해 주세요.';
 /** 업체 쪽 해제를 못 했을 때 다시 하는 간격. */
 export const UNLINK_RETRY_MS = 60_000;
 
-const NAME_CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
-const recordName = (): string => `FIN_${Array.from({ length: 8 }, () => NAME_CHARS[randomInt(NAME_CHARS.length)]).join('')}`;
 
 async function link(deps: FeatureDeps, job: Extract<ConnectJob, { kind: 'finance_link' }>): Promise<void> {
   // api 가 표를 쓴 흐름만 한 번 잡는다.
@@ -36,7 +34,7 @@ async function link(deps: FeatureDeps, job: Extract<ConnectJob, { kind: 'finance
     linked = await provider.exchange(flow.code!);
     const [key] = await deps.db.select({ keyId: vaultKeys.keyId }).from(vaultKeys).where(eq(vaultKeys.userId, job.userId)).limit(1);
     if (!key) throw new Error('key_required');
-    const { record } = await deps.vault.store({ userId: job.userId, keyId: key.keyId, name: recordName(), sites: [provider.site], value: linked.token, context: '금융 계좌 연결' });
+    const { record } = await deps.vault.store({ userId: job.userId, keyId: key.keyId, name: recordName('FIN'), sites: [provider.site], value: linked.token, context: '금융 계좌 연결' });
     const values = {
       institution: safe(linked.institution),
       keyRecord: record,

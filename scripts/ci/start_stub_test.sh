@@ -69,6 +69,7 @@ has .env.stub GOOGLE_CLIENT_ID=dev-google-client
 has .env.stub GOOGLE_AUTH_URL=http://127.0.0.1:18494/o/oauth2/v2/auth
 has .env.stub NAVER_IMAP_HOST=dev-imap
 has .env.stub DEV_IMAP_ALLOW=1
+has .env.stub STUB_ALLOW=1
 has .env.stub SMS_PROVIDER=stub
 has .env.stub IMAGE_PROVIDER=stub
 has .env.stub MEDIA_READER_PROVIDER=stub

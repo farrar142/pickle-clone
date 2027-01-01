@@ -23,6 +23,7 @@ let google: Awaited<ReturnType<typeof startDevGoogle>>;
 let imap: DevImap;
 let deps: FeatureDeps;
 const vault = new FakeSecretVault();
+let pushDown = false;
 const notices: Array<{ title: string; scheduleId?: string }> = [];
 let clock = new Date(Date.now() - 60_000);
 let judged = '{"matches":[]}';
@@ -43,7 +44,10 @@ beforeAll(async () => {
   });
   deps = {
     db: e.t.db, redis: e.redis, now: () => clock, router: scripted.router, connect, queues: e.queues, vault,
-    push: { sendNotice: async (_u: string, n: { title: string }) => void notices.push(n) } as never,
+    push: { sendNotice: async (_u: string, n: { title: string }) => {
+      notices.push(n);
+      if (pushDown) throw new Error('push down');
+    } } as never,
   };
 });
 afterAll(async () => {
@@ -342,7 +346,10 @@ describe('지메일', () => {
     await expect(signal.card!()).rejects.toThrow('no_event');
     extracted = '{"mail":1,"title":"커트","start":"2027-01-08T15:00"}';
     notices.length = 0;
+    // 카드를 올린 뒤의 푸시 실패는 「띄우지 못했다」가 아니다.
+    pushDown = true;
     await signal.card!();
+    pushDown = false;
     expect(scripted.seen.at(-1)!.json).toContain('카드본문표지');
     expect(scripted.seen.at(-1)!.tools).toEqual([]);
     const [action] = await e.t.db.select().from(pendingActions).where(eq(pendingActions.userId, userId));

@@ -1,5 +1,5 @@
 import { localeOf, localizeDeep } from '@pickle/protocol';
-import type { FastifyReply } from 'fastify';
+import type { FastifyReply, FastifyRequest } from 'fastify';
 
 /** 오류 응답을 `{error:{code,message}}` 꼴로 만든다. */
 export class ApiError extends Error {
@@ -19,3 +19,15 @@ export function sendError(reply: FastifyReply, e: ApiError): FastifyReply {
   const locale = localeOf(reply.request.headers['accept-language']);
   return reply.status(e.status).send({ error: { code: e.code, ...localizeDeep(locale, { message: e.message, ...e.extra }) } });
 }
+
+/** 처리하다 던진 [ApiError] 는 그 답으로 보낸다. */
+export const handled =
+  (handle: (req: FastifyRequest, reply: FastifyReply) => Promise<unknown>) =>
+  async (req: FastifyRequest, reply: FastifyReply): Promise<unknown> => {
+    try {
+      return await handle(req, reply);
+    } catch (e) {
+      if (e instanceof ApiError) return sendError(reply, e);
+      throw e;
+    }
+  };

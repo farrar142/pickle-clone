@@ -11,7 +11,7 @@ import { signIn } from '../mfa/gate.js';
 import { lockUser } from '../password/cut.js';
 import { needsSecondStep } from './dormant.js';
 import { deviceOf } from '../routes/session.js';
-import { overSmsLimit, PHONE_PROVIDER } from '../routes/verifiedPhone.js';
+import { overSmsLimit, PHONE_PROVIDER, smsText } from '../routes/verifiedPhone.js';
 import { verifyInviteToken } from '../tokens.js';
 
 const CODE_TTL_S = 300;
@@ -25,7 +25,6 @@ const unsupported = () => new ApiError(400, 'country_unsupported', '지원하지
 const expired = () => new ApiError(410, 'code_expired', '코드가 만료됐어요. 새 코드를 받아 주세요.');
 const wrong = () => new ApiError(400, 'code_wrong', '코드가 맞지 않아요.');
 const unavailable = () => new ApiError(503, 'sms_unavailable', '지금은 문자를 보낼 수 없어요. 잠시 뒤에 다시 해 주세요.');
-const smsText = (code: string) => `[Pickle] 인증 코드 ${code}. 5분 안에 넣어 주세요. 요청하지 않았다면 무시하세요.`;
 
 export function registerPhoneLoginRoutes(app: FastifyInstance, ctx: AppContext, sender?: SmsSender): void {
   const { db, config, redis, now } = ctx;

@@ -2,7 +2,7 @@ import { argumentRows, cardHead } from '@pickle/core/mcp/cardRows.js';
 // MCP 도구(명세 18 §9·§14 8): 목록·한도, 읽기는 바로·쓰기는 늘 카드, 해시·끊기 만료, 대화 차례와 자동화의 도구.
 import { asc, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { cards, mcpConnections, messages, permissionRequests, taskSteps, tasks, users, vaultKeys } from '@pickle/db';
+import { cards, mcpConnections, messages, permissionRequests, taskSteps, tasks, users, vaultKeys, mcpDeviceFlows } from '@pickle/db';
 import { applyPermissionAnswerTx, postMessage } from '@pickle/events';
 import { loadTaskTools, type FeatureDeps, type Features } from '@pickle/core/base/feature.js';
 import { createTurnRunner } from '@pickle/core/chat/turn.js';
@@ -288,4 +288,14 @@ describe('대화 차례의 MCP 도구', () => {
     expect(system).toContain('연결이 끊겨 있다고 말하고');
     expect(system).not.toContain('ask_permission 을 부르지 않고 바로 그 도구를 부른다');
   });
+});
+
+it('다음 묻기가 줄에서 빠진 기기 승인은 정리가 다시 세운다', async () => {
+  const userId = await connected();
+  const [flow] = await e.t.db.insert(mcpDeviceFlows).values({ userId, serverId: 'u-lost', deviceCode: 'fake', userCode: 'AAAA', verificationUri: 'https://login.example.test/device', intervalSeconds: 5, round: 2, oauth: {}, expiresAt: new Date(Date.now() + 600_000) }).returning();
+  await features.list[0]!.sweep!(deps);
+  const job = await e.queues.connect.getJob(`mcp-device-${flow!.id}-2`);
+  expect(job?.data).toMatchObject({ kind: 'mcp_device_poll', userId, flowId: flow!.id, round: 2 });
+  await job!.remove();
+  await e.t.db.delete(mcpDeviceFlows).where(eq(mcpDeviceFlows.id, flow!.id));
 });

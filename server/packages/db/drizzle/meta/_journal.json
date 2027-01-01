@@ -694,6 +694,13 @@
       "when": 1798805198741,
       "tag": "0098_drop_server_sealed",
       "breakpoints": true
+    },
+    {
+      "idx": 99,
+      "version": "7",
+      "when": 1798805594092,
+      "tag": "0099_diary_edited",
+      "breakpoints": true
     }
   ]
 }
