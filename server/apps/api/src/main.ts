@@ -1,3 +1,4 @@
+import './stubGuard.js';
 import { billUsage } from '@pickle/core/base/usage.js';
 import { checkLlmConfig, createModelRouter, loadLlmConfig, loadModelProviders, phoneAnswerKorean, phoneContentAllowed, pickRouter, providerRouting, readerModel, readerProviders } from '@pickle/agent';
 import { createDb, databaseUrlFromEnv, isPcTask } from '@pickle/db';

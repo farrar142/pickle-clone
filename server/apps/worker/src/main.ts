@@ -1,3 +1,4 @@
+import './stubGuard.js';
 import { lt } from 'drizzle-orm';
 import { loadTravel } from '@pickle/core/travel/services.js';
 import { peerWhere } from '@pickle/core/travel/where.js';

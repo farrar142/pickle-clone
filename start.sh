@@ -183,6 +183,8 @@ reader_provider="$(get .env MEDIA_READER_PROVIDER)"
 finance_provider="$(get .env FINANCE_PROVIDER)"
 
 if [ -n "$auto" ]; then
+  # 배포 이미지는 이 값이 있어야 스텁 제공자를 받는다.
+  stub STUB_ALLOW 1
   if [ -n "$mail_stub" ]; then
     profiles="$profiles,mail"
     stub MAIL_PRESET mailpit

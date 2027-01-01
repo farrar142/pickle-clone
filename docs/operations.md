@@ -555,3 +555,4 @@ docker compose -f docker-compose.prod.yml run --rm worker redelete
 | `NAVER_SETUP_ENABLED` | 네이버 메일 설정 맡기기가 꺼진다 |
 | `FINANCE_PROVIDER`, `FILE_SCANNER_PROVIDER` | 금융 계좌 읽기가 없고, 첨부를 검사하지 않는다 |
 | `PARTNER_STUB_ALLOW` | 파트너 어댑터 주소에 `stub` 을 받지 않는다 |
+| `STUB_ALLOW` | 날씨·길 찾기·지도·그림·읽기·파일 검사·금융·기기 확인의 `stub` 값을 비운 것으로 본다 |
