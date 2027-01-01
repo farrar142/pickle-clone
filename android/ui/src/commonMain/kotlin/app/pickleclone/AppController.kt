@@ -1,6 +1,7 @@
 package app.pickleclone
 
 import app.pickleclone.ui.Incoming
+import app.pickleclone.protocol.AccountSecurity
 import app.pickleclone.protocol.DeepLink
 import app.pickleclone.designsystem.pickleLookPng
 import app.pickleclone.protocol.PickleLook
@@ -673,6 +674,17 @@ class AppController(
     }
 
     /** 로그인된 기기 목록. 못 받으면 null. */
+    val signedOutBy get() = sessions.signedOutBy
+
+    fun dismissSignOutReason() = sessions.dismissSignOutReason()
+
+    /** [id] 가 null 이면 다른 기기 모두. */
+    suspend fun signOutDevice(id: String?): Boolean =
+        sessions.authorized { if (id == null) api.signOutOtherDevices(it) else api.signOutDevice(it, id) } is ApiResult.Ok
+
+    /** 못 받았거나 옛 서버면 null. */
+    suspend fun accountSecurity(): AccountSecurity? = (sessions.authorized { api.accountSecurity(it) } as? ApiResult.Ok)?.value
+
     suspend fun devices(): List<LoggedInDevice>? = (sessions.authorized { api.devices(it) } as? ApiResult.Ok)?.value?.items
 
     /** 계정의 값. 못 받았거나 바꾸는 API 가 없는 옛 서버면 null. */

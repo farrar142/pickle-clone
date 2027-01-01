@@ -171,6 +171,8 @@ export const sessions = pgTable(
     revokedAt: ts('revoked_at'),
     /** 만든 로그인 방식(명세 09 §8). null 은 이 열이 생기기 전의 세션이다. */
     method: text('method').$type<'oidc' | 'password' | 'passkey'>(),
+    /** 본인이 로그아웃한 것이 아닐 때의 까닭(명세 21 §16.26). 그 기기의 갱신에 답할 때 쓴다. */
+    endReason: text('end_reason').$type<'remote' | 'limit' | 'protection'>(),
   },
   (t) => [index('sessions_user_idx').on(t.userId)],
 );

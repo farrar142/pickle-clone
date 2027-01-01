@@ -17,6 +17,11 @@ interface SessionStore {
 
     fun clear()
 
+    /** 남이 끝낸 세션의 코드. 사용자가 안내를 보기 전에 앱이 죽어도 남는다. [clear] 가 지우지 않는다. */
+    fun signedOutBy(): String? = null
+
+    fun setSignedOutBy(code: String?) {}
+
     /** 계정이 지워졌다(명세 16 §7): 기기 id 말고는 저장한 것을 모두 지운다. */
     fun wipe() = clear()
 
@@ -86,6 +91,14 @@ interface SessionStore {
 }
 
 class InMemorySessionStore(private val deviceId: String = "00000000-0000-4000-8000-000000000001") : SessionStore {
+    private var signedOutBy: String? = null
+
+    override fun signedOutBy(): String? = signedOutBy
+
+    override fun setSignedOutBy(code: String?) {
+        signedOutBy = code
+    }
+
     private var session: StoredSession? = null
     private var pending: String? = null
     private var connect: String? = null
@@ -228,6 +241,15 @@ sealed interface RefreshOutcome {
     data object Unavailable : RefreshOutcome
 }
 
+/** 남이 끝낸 세션의 갱신에 서버가 붙이는 코드. */
+enum class SignOutReason(val code: String) {
+    OtherDevice("signed_out_remote"),
+    TooManyDevices("signed_out_limit"),
+    Protection("signed_out_protection"),
+}
+
+private fun signOutReason(code: String?) = SignOutReason.entries.firstOrNull { it.code == code }
+
 const val ACCOUNT_DELETED = "account_deleted"
 const val ACCOUNT_DELETING = "account_deleting"
 
@@ -252,6 +274,18 @@ class SessionManager(
 
     /** 이 기기의 계정이 지워졌다. 다시 로그인하면 내려간다. */
     val accountDeleted: StateFlow<Boolean> = _accountDeleted
+
+    private val _signedOutBy = MutableStateFlow(signOutReason(store.signedOutBy()))
+
+    /** 본인이 하지 않은 로그아웃의 까닭(명세 21 §16.26). 한 번 알리면 [dismissSignOutReason] 으로 내린다. */
+    val signedOutBy: StateFlow<SignOutReason?> = _signedOutBy
+
+    fun dismissSignOutReason() = noteSignedOutBy(null)
+
+    private fun noteSignedOutBy(code: String?) {
+        store.setSignedOutBy(code)
+        _signedOutBy.value = signOutReason(code)
+    }
 
     private val cleared = mutableListOf<() -> Unit>()
 
@@ -285,6 +319,7 @@ class SessionManager(
     /** 세션을 저장하지 못하면 `false` — 로그인하지 못한 것으로 다룬다. */
     fun signIn(response: RedeemResponse): Boolean {
         _accountDeleted.value = false
+        noteSignedOutBy(null)
         // 같은 계정의 토큰 교체가 아니면 앞에 남은 것을 비우고 들어온다.
         val previous = store.load()
         if (previous == null) leave() else if (previous.userId != response.user.id) end()
@@ -314,7 +349,12 @@ class SessionManager(
                 }
                 is ApiResult.Failure ->
                     if (r.status == 401) {
-                        if (r.error?.code == ACCOUNT_DELETED) markDeleted(cur.userId) else end()
+                        if (r.error?.code == ACCOUNT_DELETED) {
+                            markDeleted(cur.userId)
+                        } else {
+                            end()
+                            noteSignedOutBy(r.error?.code)
+                        }
                         RefreshOutcome.SignedOut
                     } else {
                         RefreshOutcome.Unavailable

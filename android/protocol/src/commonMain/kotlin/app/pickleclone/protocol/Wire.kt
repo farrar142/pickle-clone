@@ -130,6 +130,10 @@ data class LoggedInDevice(
     val current: Boolean = false,
 )
 
+/** `GET /v1/account/security`(명세 21 §16.26). */
+@Serializable
+data class AccountSecurity(val unlockCheckDays: Int = 30, val screenLockRequired: Boolean = false)
+
 @Serializable
 data class DevicesResponse(val items: List<LoggedInDevice>)
 

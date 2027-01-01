@@ -1,5 +1,16 @@
 package app.pickleclone.ui
 
+import app.pickleclone.ui.resources.sign_out
+import app.pickleclone.ui.resources.check_title
+import app.pickleclone.ui.resources.check_prompt
+import app.pickleclone.ui.resources.check_need_lock
+import app.pickleclone.ui.resources.check_confirm
+import app.pickleclone.designsystem.PickleTheme
+import app.pickleclone.designsystem.PickleButton
+import app.pickleclone.designsystem.ButtonKind
+import androidx.compose.ui.Alignment
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
@@ -40,19 +51,27 @@ fun LockLayer(
     onLeaveApp: () -> Unit,
     aboveShown: Boolean = false,
     above: @Composable () -> Unit = {},
+    onSignOut: () -> Unit = {},
     content: @Composable () -> Unit,
 ) {
     if (lock?.hideScreen == true) CaptureBlock()
-    if (lock != null) SwitcherGuard(lock.enabled)
+    if (lock != null) {
+        SwitcherGuard(lock.enabled)
+        val secure = LocalDeviceUnlock.current.secureCheck()
+        LifecycleResumeEffect(lock) {
+            lock.look(secure())
+            onPauseOrDispose {}
+        }
+    }
     Box(propagateMinConstraints = true) {
         // 잠긴 동안 화면 읽기가 아래 내용을 읽지 않는다. 자리는 그대로라 화면 상태는 남는다.
         Box(if (lock?.locked == true) Modifier.clearAndSetSemantics {} else Modifier, propagateMinConstraints = true) { content() }
-        if (lock?.locked == true) LockCover(lock, onLeaveApp, aboveShown, above)
+        if (lock?.locked == true) LockCover(lock, onLeaveApp, aboveShown, above, onSignOut)
     }
 }
 
 @Composable
-private fun LockCover(lock: AppLock, onLeaveApp: () -> Unit, aboveShown: Boolean, above: @Composable () -> Unit) {
+private fun LockCover(lock: AppLock, onLeaveApp: () -> Unit, aboveShown: Boolean, above: @Composable () -> Unit, onSignOut: () -> Unit) {
     // 덮개 창이 뜨기 전 첫 화면에도 내용이 보이지 않게 본 창도 덮는다.
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {}
     val focus = LocalFocusManager.current
@@ -66,7 +85,10 @@ private fun LockCover(lock: AppLock, onLeaveApp: () -> Unit, aboveShown: Boolean
     }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     var layer by remember { mutableIntStateOf(0) }
-    val title = stringResource(Res.string.lock_prompt)
+    // 앱 잠금으로 잠긴 것이 아니면 본인 확인(명세 21 §16.26)이다.
+    val checking = !lock.appLockLocked
+    val needsLock = lock.needsScreenLock
+    val title = stringResource(if (checking) Res.string.check_prompt else Res.string.lock_prompt)
     val covered by rememberUpdatedState(aboveShown)
     key(layer) {
         TopCover {
@@ -83,9 +105,17 @@ private fun LockCover(lock: AppLock, onLeaveApp: () -> Unit, aboveShown: Boolean
             }
             BackHandler(onBack = onLeaveApp)
             Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-                CenteredState(stringResource(Res.string.lock_title), action = stringResource(Res.string.lock_unlock), onAction = { asking = true })
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    CenteredState(
+                        stringResource(if (needsLock) Res.string.check_need_lock else if (checking) Res.string.check_title else Res.string.lock_title),
+                        Modifier.weight(1f),
+                        action = if (needsLock) null else stringResource(if (checking) Res.string.check_confirm else Res.string.lock_unlock),
+                        onAction = { asking = true },
+                    )
+                    if (checking) PickleButton(stringResource(Res.string.sign_out), onSignOut, Modifier.padding(PickleTheme.spacing.lg), kind = ButtonKind.Text)
+                }
             }
-            if (asking && resumed && !aboveShown) {
+            if (asking && resumed && !aboveShown && !needsLock) {
                 LocalDeviceUnlock.current.Prompt(title) {
                     asking = false
                     if (it) lock.unlock()
