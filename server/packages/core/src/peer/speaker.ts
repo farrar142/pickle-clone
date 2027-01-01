@@ -225,6 +225,8 @@ export function createSpeaker(deps: SpeakerDeps): Speaker {
     const appTools = shared.flatMap((a) => a.tools);
     if (readable.length || appTools.length) router = router.use?.(own, turn.userId, { noOverflow: true }) ?? router;
     const reads: string[] = [];
+    /** 앱마다 읽은 글. 그 앱에 보낼 인자는 주인의 말과 여기서 옮긴 것만 된다. */
+    const fromApp = new Map<PeerApp, string[]>();
     const { system, messages } = buildPeerContext({ ...context, connected: readable, apps: shared.map((a) => a.name) });
     const abortSignal = AbortSignal.timeout(router.patience?.turnMs ?? TURN_MS);
     const owner = [context.quote, context.allow, ...context.answers.map((a) => a.answer), ...context.rejections.map((r) => r.text)].filter((s): s is string => !!s);
@@ -252,8 +254,10 @@ export function createSpeaker(deps: SpeakerDeps): Speaker {
       }
       const app = reads.length < READS_MAX ? step.calls.find((c) => appTools.some((t) => t.name === c.name)) : undefined;
       if (app) {
-        const sources = [...owner, ...context.messages.map((m) => m.text), ...reads];
-        reads.push(`[연결한 앱에서 읽은 것]\n${await readApp(turn.userId, app, sources, context.never)}`);
+        const from = shared.find((a) => a.tools.some((t) => t.name === app.name))!;
+        const got = await readApp(turn.userId, app, [...owner, ...(fromApp.get(from) ?? [])], context.never);
+        fromApp.set(from, [...(fromApp.get(from) ?? []), got]);
+        reads.push(`[연결한 앱에서 읽은 것]\n${got}`);
         i--;
         continue;
       }

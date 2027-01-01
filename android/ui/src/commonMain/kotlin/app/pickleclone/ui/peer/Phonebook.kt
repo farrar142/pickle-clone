@@ -190,7 +190,7 @@ internal fun PhonebookPage(ui: PhonebookUi, book: Loader<Phonebook>) {
             message?.let { ErrorBox(stringResource(it), side) }
             val share = value.peerShare
             val server = LocalProactive.current.server
-            if (share != null && server != null && value.devices.isNotEmpty()) {
+            if (share != null && server != null && (value.devices.isNotEmpty() || value.items.isNotEmpty())) {
                 PeerShareRow(share, !busy, side, Res.string.peer_share_hint_apps) { next ->
                     busy = true
                     message = null

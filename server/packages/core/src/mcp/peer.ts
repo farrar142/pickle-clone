@@ -36,7 +36,7 @@ export function peerMcpApps(deps: FeatureDeps, settings: McpSettings): PeerApps 
     const connected = rows.flatMap((row) => {
       const mine = added.find((s) => s.id === row.serverId);
       const server = mine ? userServerConfig(mine) : settings.servers.find((s) => s.id === row.serverId);
-      return server ? [{ server, tools: row.tools as McpTool[], ...(mine ? { allowed: mine.allowed } : {}) }] : [];
+      return server && (!mine || settings.user.enabled) ? [{ server, tools: row.tools as McpTool[], ...(mine ? { allowed: mine.allowed } : {}) }] : [];
     });
     return mcpEntries(connected).filter((e) => e.read && (!e.server.user || e.allowed));
   }

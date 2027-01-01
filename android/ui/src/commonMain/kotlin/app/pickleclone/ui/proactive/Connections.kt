@@ -7,6 +7,7 @@ import app.pickleclone.protocol.features
 import app.pickleclone.protocol.mcpServers
 import app.pickleclone.ui.resources.mcp_user_add
 import app.pickleclone.ui.resources.mcp_user_say
+import app.pickleclone.ui.resources.connect_search
 import app.pickleclone.ui.resources.mcp_user_search
 import app.pickleclone.ui.resources.mcp_user_add_address
 import androidx.compose.foundation.clickable
@@ -215,7 +216,7 @@ private fun AddConnection(vault: Vault, providers: List<String>, connected: List
         PickleSheet(stringResource(Res.string.connect_add), { choosing = false }) {
             val wanted = query.trim()
             if (mcp != null || requests) {
-                PickleField(query, { query = it }, stringResource(Res.string.mcp_user_search), Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal))
+                PickleField(query, { query = it }, stringResource(if (mcp != null) Res.string.mcp_user_search else Res.string.connect_search), Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal))
             }
             var found = false
             for (provider in providers) {
@@ -413,7 +414,11 @@ private fun ConnectionRow(server: ProactiveServer, connection: Connection, sameS
                 // 같은 서비스의 계정은 함께 끊는다. 함께 끊지 않는 서버도 있어 하나씩 부른다.
                 run { token ->
                     var last = server.api.disconnect(token, connection.id, delete)
-                    for (id in sameService - connection.id) if (last is ApiResult.Ok) last = server.api.disconnect(token, id, delete)
+                    for (id in sameService - connection.id) {
+                        if (last !is ApiResult.Ok) break
+                        // 함께 끊는 서버는 그사이 이 계정을 지웠을 수 있다.
+                        last = server.api.disconnect(token, id, delete).let { r -> if (r is ApiResult.Failure && r.status == 404) last else r }
+                    }
                     last
                 }
             },

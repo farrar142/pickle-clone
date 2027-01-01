@@ -2,7 +2,7 @@
 import { randomUUID } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { cards, pendingActions, phoneCalls, phonebookEntries, phonebookSyncs } from '@pickle/db';
+import { cards, pendingActions, phoneCalls, phonebookEntries, phonebookSyncs, users } from '@pickle/db';
 import { insertRealPhoneCallCard, openPhonebookText } from '@pickle/events';
 import { appPair, bearer, createHarness, login, newInvite, newSession, TEST_ENV, type Harness } from './helpers.js';
 
@@ -64,8 +64,13 @@ describe('번호 연락처', () => {
     expect((await call(s, 'PATCH', '/v1/phonebook', { peerShare: 'friends' })).statusCode).toBe(400);
     expect((await call(s, 'PATCH', '/v1/phonebook', { peerShare: 'by_level' })).statusCode).toBe(204);
     expect(await share()).toBe('by_level');
+    // 직접 넣은 사람이 남아도 휴대폰 연결을 끊으면 기본으로 돌아가고, 보내려던 답은 다시 본다.
+    await call(s, 'POST', '/v1/phonebook/entries', { name: '직접 넣은 사람', numbers: [{ number: '010-0000-0000', label: 'mobile' }] });
+    const version = async () => (await h.t.db.select({ v: users.shareVersion }).from(users).where(eq(users.id, s.user.id)))[0]!.v;
+    const before = await version();
     await call(s, 'DELETE', `/v1/phonebook?deviceId=${s.deviceId}`);
     expect(await share()).toBe('never');
+    expect(await version()).toBe(before + 1);
   });
 
   it('이름과 번호는 잠가 두고 서버가 잘라 저장한다', async () => {

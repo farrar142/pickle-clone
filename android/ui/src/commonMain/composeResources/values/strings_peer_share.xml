@@ -7,4 +7,5 @@
     <string name="connect_request">「%1$s」 연결 부탁하기</string>
     <string name="connect_requested">「%1$s」 연결을 부탁했어요</string>
     <string name="phonebook_allow">접근 허용</string>
+    <string name="connect_search">서비스 이름</string>
 </resources>

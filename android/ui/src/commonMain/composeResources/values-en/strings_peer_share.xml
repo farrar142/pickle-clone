@@ -7,4 +7,5 @@
     <string name="connect_request">Request “%1$s”</string>
     <string name="connect_requested">Requested “%1$s”</string>
     <string name="phonebook_allow">Allow access</string>
+    <string name="connect_search">Service name</string>
 </resources>

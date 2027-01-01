@@ -332,10 +332,13 @@ export function registerPhonebookRoutes(app: FastifyInstance, ctx: AppContext): 
       const envs = await remove(tx, userId, rows.map((r) => r.id));
       await tx.delete(phonebookSyncs).where(and(eq(phonebookSyncs.userId, userId), eq(phonebookSyncs.deviceId, deviceId)));
       const [left] = await tx.select({ n: count() }).from(phonebookEntries).where(eq(phonebookEntries.userId, userId));
-      if (!left!.n) {
+      const [synced] = await tx.select({ n: count() }).from(phonebookEntries).where(and(eq(phonebookEntries.userId, userId), isNotNull(phonebookEntries.deviceId)));
+      if (!synced!.n) {
         // 다시 가져오면 「말하지 않음」부터다.
         const off = await tx.update(users).set({ phoneContactsShare: 'never' }).where(and(eq(users.id, userId), eq(users.phoneContactsShare, 'by_level'))).returning({ id: users.id });
         if (off.length) await bumpShareVersion(tx, userId);
+      }
+      if (!left!.n) {
         // 주소록이 하나도 남지 않으면 삭제 기억도 지운다(명세 17 §6).
         if (config.sms) {
           await tx.delete(phonebookDeleted).where(eq(phonebookDeleted.userId, userId));
