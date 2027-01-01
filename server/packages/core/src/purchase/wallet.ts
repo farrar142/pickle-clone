@@ -26,6 +26,8 @@ export const WALLET_APPROVAL_MS = 3 * 60_000;
 export function walletOptionLabel(name: string, locale: string | null | undefined): string {
   if (locale?.startsWith('en')) return `Pay with ${name}`;
   if (locale?.startsWith('ja')) return `${name}で支払う`;
+  if (locale === 'zh-Hant') return `用 ${name} 付款`;
+  if (locale === 'tr') return `${name} ile öde`;
   return `${name} 결제`;
 }
 

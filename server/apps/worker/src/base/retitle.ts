@@ -1,3 +1,4 @@
+import { userLocale } from '@pickle/events';
 import { and, asc, eq } from 'drizzle-orm';
 import { cardTitle, logFailure, retitleSource, suggestRetitle, type ModelRouter, type RetitleEvent } from '@pickle/agent';
 import { cards, permissionRequests, tasks, type Db } from '@pickle/db';
@@ -22,7 +23,9 @@ export async function retitleOps(deps: { db: Db; router: ModelRouter; redact?: (
     ...(r.answeredBy === 'chat' && r.answerText ? [{ kind: 'said' as const, text: r.answerText }] : []),
   ]);
   if (done) events.push({ kind: 'done', answer: done });
-  const title = await suggestRetitle(deps.router, retitleSource(task.title, events), AbortSignal.timeout(RETITLE_TIMEOUT_MS)).catch((e) => (logFailure('task_retitle_failed', { taskId: task.id }, e), ''));
+  const [own] = await deps.db.select({ userId: tasks.userId }).from(tasks).where(eq(tasks.id, task.id));
+  const screen = own && (await userLocale(deps.db, own.userId));
+  const title = await suggestRetitle(deps.router, retitleSource(task.title, events), AbortSignal.timeout(RETITLE_TIMEOUT_MS), screen).catch((e) => (logFailure('task_retitle_failed', { taskId: task.id }, e), ''));
   return setTitle(deps, task, deps.redact ? await deps.redact(title) : title);
 }
 

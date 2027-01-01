@@ -1,0 +1,5 @@
+<resources>
+    <string name="call_end">掛斷</string>
+    <string name="call_channel">通話</string>
+    <string name="call_ongoing">通話中</string>
+</resources>

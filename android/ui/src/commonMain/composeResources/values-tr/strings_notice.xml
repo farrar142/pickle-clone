@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="notice_permission">İzin gerekiyor</string>
+    <string name="notice_input">Giriş gerekiyor</string>
+    <string name="notice_choice">Seçim yapman gerekiyor</string>
+    <string name="notice_failed">Yapılamadı</string>
+    <string name="notice_hidden">Yeni bir bildirimin var</string>
+    <string name="notice_takeover">Kendin yapman gereken bir adım var</string>
+    <string name="notice_input_login">%1$s girişi</string>
+    <string name="notice_input_code">%1$s doğrulama kodu</string>
+    <string name="notice_input_card">Ödeme yöntemi</string>
+    <string name="notice_input_secret">Gizli bilgi</string>
+    <string name="notice_input_access">Erişim kapalı</string>
+    <string name="notice_input_card_site">İlk kez doldurulan yer</string>
+    <string name="notice_input_item_site">İlk kez doldurulan yer</string>
+    <string name="notice_ring_body">Lütfen %1$s olarak yanıtla</string>
+    <string name="notice_ring_title">Alıştırma araması</string>
+</resources>

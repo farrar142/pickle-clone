@@ -25,7 +25,7 @@ const LISTED = 20;
 const SOURCE_BYTES = 20 * 1024 * 1024;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-const FILE_NAME = { ko: '그림', en: 'image', ja: '画像' } as const;
+const FILE_NAME = { ko: '그림', en: 'image', ja: '画像', 'zh-Hant': '圖片', tr: 'resim' } as const;
 
 const tools: ToolSet = {
   [MAKE_IMAGE]: tool({

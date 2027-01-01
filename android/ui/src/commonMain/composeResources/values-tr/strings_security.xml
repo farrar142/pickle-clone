@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="security_title">Güvenlik</string>
+    <string name="security_app_lock">Uygulama kilidi</string>
+    <string name="security_hide_screen">Ekranı gizle</string>
+    <string name="security_hide_screen_scope">Ekranı gizleme ve uygulama kilidi yalnızca uygulama geçiş ekranını gizler. Ekran görüntüsü ve kaydı engellenemez.</string>
+    <string name="security_no_device_lock">Önce telefonunda ekran kilidi ayarla</string>
+    <string name="security_app_lock_prompt">Uygulama kilidini değiştir</string>
+    <string name="lock_title">Kilitli</string>
+    <string name="lock_unlock">Kilidi aç</string>
+    <string name="lock_prompt">Pickle kilidini aç</string>
+</resources>

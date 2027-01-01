@@ -150,7 +150,9 @@ class IosApp(
 
     init {
         // 아이폰은 설정 앱의 앱 언어를 따른다(명세 16 §10).
-        useLanguage(NSLocale.preferredLanguages.firstOrNull() as? String ?: "ko")
+        // Compose 문구의 중국어는 번체 하나이고 여기서 못 바꾸므로, 간체 휴대폰도 번체로 맞춘다.
+        val preferred = NSLocale.preferredLanguages.firstOrNull() as? String ?: "ko"
+        useLanguage(if (preferred.startsWith("zh")) "zh-Hant" else preferred)
     }
 
     private val baseUrl = serverUrl(serverUrl, allowLocalHttp, allowRemoteHttp)

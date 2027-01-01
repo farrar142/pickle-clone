@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_chat">對話</string>
+    <string name="widget_call">通話</string>
+    <string name="widget_chat_desc">和 %1$s 對話</string>
+    <string name="widget_chat_desc_vowel">和 %1$s 對話</string>
+    <string name="widget_call_desc">打給 %1$s</string>
+    <string name="widget_default_name">Pickle</string>
+    <string name="widget_small_description">對話・通話（小）</string>
+    <string name="widget_large_description">對話・通話・音樂・計時器</string>
+    <string name="widget_music">音樂</string>
+    <string name="widget_music_on">音樂 ♪</string>
+    <string name="widget_sound">聲音</string>
+    <string name="widget_sound_rain">雨聲</string>
+    <string name="widget_sound_waves">海浪</string>
+    <string name="widget_volume">音量 %1$d</string>
+    <string name="widget_volume_down">調低音量</string>
+    <string name="widget_volume_up">調高音量</string>
+    <string name="widget_timer">計時器</string>
+    <string name="widget_timer_minutes">%1$d 分鐘</string>
+    <string name="widget_sounds_channel">背景音樂・計時器</string>
+    <string name="widget_sounds_playing">正在播放聲音</string>
+    <string name="widget_sounds_stop">關閉</string>
+</resources>

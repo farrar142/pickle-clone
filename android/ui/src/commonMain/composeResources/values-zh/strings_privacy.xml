@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="safety_title">安全守則</string>
+    <string name="safety_body">Pickle 可能出錯。重要的事請再確認一次。\n\n出現確認卡片時，請看過內容再按。寄出的郵件、打出的電話、付掉的款項很難收回。\n\n密碼、卡號、驗證碼請不要寫在聊天裡，要放在「其他機密資訊」和「已連結的付款方式」。\n\n緊急時不要等 Pickle，請立刻撥打緊急電話。\n\n請不要用來欺騙、騷擾別人或冒充他人。\n\n讓你不舒服的對象請封鎖，問題請檢舉。</string>
+    <string name="data_title">資料與隱私</string>
+    <string name="improve_title">一起改善 Pickle</string>
+    <string name="improve_detail">開啟之後我寫的內容、Pickle 的回答、和 Pickle 的通話文字、任務紀錄，會收集成改善用的樣本。讀取連結帳號、手機、記憶、相機或金庫後的回答以及之後的回答、其他人的話、附件都不收集，機密會遮住。關閉後會刪除尚未使用的樣本。</string>
+    <string name="improve_failed">無法變更</string>
+    <string name="privacy_load_failed">無法載入設定</string>
+    <string name="data_chat_title">對話與附件</string>
+    <string name="data_chat_detail">為了回答和做事而讀取。保留到你刪除或刪除帳號為止。</string>
+    <string name="data_memory_title">記憶</string>
+    <string name="data_memory_detail">把從對話和連結帳號中得知的事用在回答裡。保留到你刪除或刪除帳號為止。</string>
+    <string name="data_accounts_title">連結的帳號</string>
+    <string name="data_accounts_detail">讀取你同意範圍內的郵件、行程等。連結權限保留到你中斷連結或刪除帳號為止。</string>
+    <string name="data_contacts_title">聯絡人與通訊錄</string>
+    <string name="data_contacts_detail">為了找認識的人和傳話而讀取。保留到你刪除、中斷連結或刪除帳號為止。</string>
+    <string name="data_calls_title">通話</string>
+    <string name="data_calls_detail">保留通話紀錄和通話文字，直到你刪除或刪除帳號為止。對方手機和電信業者的紀錄仍會留下。</string>
+    <string name="data_reports_title">問題檢舉</string>
+    <string name="data_reports_detail">接收你寫的內容和 App 版本、裝置型號。保留到刪除帳號為止。</string>
+    <string name="data_access_title">金庫使用紀錄</string>
+    <string name="data_access_detail">只記下何時用在什麼地方，不含值。即使刪除帳號也保留 365 天。</string>
+    <string name="data_logs_title">診斷紀錄</string>
+    <string name="data_logs_detail">伺服器日誌 30 天內、備份 35 天內刪除。</string>
+    <string name="data_no_sale">不販售你的對話和連結帳號資料，也不用於廣告。</string>
+    <string name="data_ai_provider">產生回答的 AI 供應商為防止濫用，可能短期保存傳送的內容。保存期間依供應商政策。</string>
+    <string name="data_deletion">刪除帳號時，會解除支援服務的權限，並刪除聯絡人、群組和好友關係。別人自己寫下的聯絡人姓名和號碼會留下。</string>
+    <string name="data_request_mail">要求查閱・更正・刪除</string>
+    <string name="data_policy_web">隱私權政策（網頁）</string>
+    <string name="data_staff">有權限的工作人員查問題時可以打開對話。每次打開都連同理由記錄並保存 1 年，密碼、卡號、驗證碼會遮住。</string>
+</resources>

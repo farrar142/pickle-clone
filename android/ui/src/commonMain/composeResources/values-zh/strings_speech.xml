@@ -1,0 +1,10 @@
+<resources>
+    <string name="speech_title">口吻</string>
+    <string name="speech_polite">敬語</string>
+    <string name="speech_casual">平輩語氣</string>
+    <string name="speech_polite_example">明天 3 點您有行程。需要提醒您嗎？</string>
+    <string name="speech_casual_example">明天 3 點有行程喔。要提醒你嗎？</string>
+    <string name="speech_polite_say">請用敬語</string>
+    <string name="speech_casual_say">輕鬆一點說話</string>
+    <string name="speech_apply">套用 %1$s</string>
+</resources>

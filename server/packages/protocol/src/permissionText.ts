@@ -2,7 +2,7 @@
 
 /**
  * 돈이 나가는 말과 그 일의 이름. 버튼을 누를 때의 판정과 허락 카드가 결제 승인인지의 판정이 이 표를 같이 쓴다.
- * 모델은 사용자의 말로 카드를 쓰므로 세 언어를 본다.
+ * 모델은 사용자의 말로 카드를 쓰므로 다섯 언어를 본다.
  */
 export const MONEY_WORDS: ReadonlyArray<readonly [RegExp, string]> = [
   [/결제|\b(?:pay|payment|checkout)\b|\bcheck[ -]out\b(?=\s*(?:$|now\b|(?:(?:your|the|my)\s+)?(?:shopping\s+)?(?:cart|basket|order)\b))|支払|決済|課金|確定/i, '결제'],
@@ -18,6 +18,18 @@ export const MONEY_WORDS: ReadonlyArray<readonly [RegExp, string]> = [
   [/후원|기부|\bdonat(?:e|ion)\b|寄付/i, '후원'],
   [/납부|(?:금|료|비|값)\s?내기|納付/i, '납부'],
   [/입금|\bdeposit\b|入金/i, '입금'],
+  [/付款|支付|結帳|(?<!\p{L})(?:ödeme|öde(?!v))/iu, '결제'],
+  [/下單|訂購|(?<!\p{L})sipariş/iu, '주문'],
+  [/購買|(?<!\p{L})satın\s+al/iu, '구매'],
+  [/預約|訂位|訂房|訂票|(?<!\p{L})(?:rezervasyon|ayırt)/iu, '예약'],
+  [/申請|(?<!\p{L})başvur/iu, '신청'],
+  [/訂閱|(?<!\p{L})abone/iu, '구독'],
+  [/匯款|(?<!\p{L})(?:para\s+gönder|havale)/iu, '송금'],
+  [/轉帳|(?<!\p{L})(?:EFT(?!\p{L})|para\s+aktar)/iu, '이체'],
+  [/儲值|(?<!\p{L})bakiye\s+yükle/iu, '충전'],
+  [/捐款|(?<!\p{L})bağış/iu, '후원'],
+  [/繳費|繳款/, '납부'],
+  [/存款|(?<!\p{L})para\s+yatır/iu, '입금'],
 ];
 /** 장바구니에 담기만 하는 말. 담고 나서 사거나(「담아 주문」·add … and pay·入れて注文) 담긴 것을 사는 글은 아니다. */
 const ADDS_TO_CART = [
@@ -30,9 +42,9 @@ export const PC_NOT_DONE_TEXT = '하지 않았어요';
 export const PC_STOPPED_TEXT = '멈췄어요';
 
 /** 이미 낸 것을 되돌리는 카드: 「주문하지 않았어요」라고 적으면 거짓이 된다. */
-const UNDOES = /취소|환불|해지|변경|\b(?:cancel|refund|change|modify|unsubscribe)\b|キャンセル|取り?消|返金|解約|変更/i;
+const UNDOES = /취소|환불|해지|변경|\b(?:cancel|refund|change|modify|unsubscribe)\b|キャンセル|取り?消|返金|解約|変更|退款|取消|退訂|變更|(?<!\p{L})(?:iptal|iade|değiştir)/iu;
 const DECLINE_LABEL = /지 (않기|말기)$/;
-const FOREIGN_DECLINE = /^(?:don[’']?t|do not|no\b|not now)|しない$|やめる$/i;
+const FOREIGN_DECLINE = /^(?:don[’']?t|do not|no\b|not now)|しない$|やめる$|^(?:不要|先不|不用|vazgeç|hayır)|(?:yapma|etme|ödeme\s+yapma)$/i;
 /** 처음 나오는 낱말의 일 이름. */
 const payWord = (text: string): string | null =>
   ADDS_TO_CART.some((p) => p.test(text)) ? null : (MONEY_WORDS.flatMap(([words, name]) => { const at = words.exec(text)?.index; return at === undefined ? [] : [{ at, name }]; }).sort((a, b) => a.at - b.at)[0]?.name ?? null);

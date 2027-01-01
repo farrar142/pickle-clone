@@ -1,11 +1,9 @@
 // 「걸기를 누르면 걸게요」 말풍선은 카드가 걸지 않고 닫히면 닫힌 글로 바꾼다.
 import { and, eq, gte, inArray, lt, sql } from 'drizzle-orm';
 import { appendEvent, messages, notRewound, pendingActions, type DbExecutor } from '@pickle/db';
-import { localizeDeep, PHONE_CARD_CLOSED_TEXT, PHONE_PRESS_TEXTS } from '@pickle/protocol';
+import { localizeDeep, LOCALES, PHONE_CARD_CLOSED_TEXT, PHONE_PRESS_TEXTS } from '@pickle/protocol';
 import { toWireMessage, type Envelope } from './envelope.js';
 import { userLocale } from './locale.js';
-
-const LOCALES = ['ko', 'en', 'ja'] as const;
 
 /** 그 카드를 올린 뒤부터 다음 전화 카드 전까지의 안내 말풍선이 그 카드의 것이다. 트랜잭션 안에서 부르고 발행은 커밋 뒤. */
 export async function closePhoneCardBubbles(tx: DbExecutor, userId: string, actionId: string): Promise<Envelope[]> {

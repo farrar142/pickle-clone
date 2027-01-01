@@ -1,0 +1,29 @@
+<resources>
+    <string name="history_title">Yapılanlar</string>
+    <string name="history_empty">Henüz yapılan bir şey yok</string>
+    <string name="history_failed">Yapılanlar yüklenemedi.</string>
+    <string name="task_queued">Bekliyor</string>
+    <string name="task_running">Çalışıyor</string>
+    <string name="task_waiting">Onayım gerekiyor</string>
+    <string name="task_cancelling">İptal ediliyor</string>
+    <string name="task_done">Bitti</string>
+    <string name="task_failed">Başarısız</string>
+    <string name="task_cancelled">İptal edildi</string>
+    <string name="task_started_at">Başladı %1$s</string>
+    <string name="task_finished_at">Bitti %1$s</string>
+    <string name="task_from_schedule">Planlanan “%1$s”</string>
+    <string name="task_from_automation">Otomasyon “%1$s”</string>
+    <string name="task_from_peer">%1$s kişisinin isteği</string>
+    <string name="task_result">Sonuca git</string>
+    <string name="task_in_chat">Sohbette gör</string>
+    <string name="task_gone">Bulunamadı</string>
+    <string name="task_load_failed">Görev geçmişi yüklenemedi.</string>
+    <string name="task_more">Daha fazla</string>
+    <string name="task_cancel">Görevi iptal et</string>
+    <string name="task_cancel_confirm">Görev iptal edilsin mi? Gönderilen, ödenen veya ayırtılanlar geri alınmaz.</string>
+    <string name="task_cancel_keeps_call">Devam eden arama kesilmez. Arama kaydından kapat veya iptal et.</string>
+    <string name="task_cancel_yes">İptal et</string>
+    <string name="task_cancel_no">Devam et</string>
+    <string name="task_cancel_failed">İptal edilemedi. Tekrar dene.</string>
+    <string name="task_cancel_late">Zaten bittiği için iptal edilemedi.</string>
+</resources>

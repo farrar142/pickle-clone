@@ -1,0 +1,28 @@
+<resources>
+    <string name="notify_all">所有通知</string>
+    <string name="notify_all_off_title">要關閉所有通知嗎？</string>
+    <string name="notify_all_off_message">徵求許可和代打電話中的提問也不會通知。時間到了任務可能會放棄。</string>
+    <string name="notify_all_off">關閉</string>
+    <string name="report_bad_answer">回答怪怪的</string>
+    <string name="report_kind">類型</string>
+    <string name="report_kind_needed">請選擇類型</string>
+    <string name="report_kind_chat">聊天</string>
+    <string name="report_kind_voice">語音・虛擬形象</string>
+    <string name="report_kind_apps">連結的 App</string>
+    <string name="report_kind_friends">朋友・其他 Pickle</string>
+    <string name="report_kind_privacy">個資・公開範圍</string>
+    <string name="report_kind_account">帳號</string>
+    <string name="report_kind_other">其他</string>
+    <string name="report_attach">一併傳送這段文字</string>
+    <string name="report_send">送出</string>
+    <string name="report_failed">無法送出</string>
+    <string name="report_limit">檢舉一天最多可送 5 則</string>
+    <string name="report_files_add">附上截圖・錄影</string>
+    <string name="report_files_too_many">最多可附 5 個</string>
+    <string name="report_problem">問題</string>
+    <string name="report_repro">重現步驟</string>
+    <string name="report_expected">預期</string>
+    <string name="report_actual">實際</string>
+    <string name="report_problem_help">請用至少 10 個字寫下問題。</string>
+    <string name="report_thanks">感謝你的回報</string>
+</resources>

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="mcp_title">Diğer hizmetler</string>
+    <string name="mcp_connect">Bağla</string>
+    <string name="mcp_reconnect">Yeniden bağla</string>
+    <string name="mcp_disconnect">Bağlantıyı kes</string>
+    <string name="mcp_connected">Bağlı</string>
+    <string name="mcp_needs_reconnect">Lütfen yeniden bağla</string>
+    <string name="mcp_failed">Bağlanılamadı</string>
+    <string name="mcp_token_rejected">Belirteci kontrol et</string>
+    <string name="mcp_disconnect_failed">Bağlantı kesilemedi. Tekrar dene</string>
+    <string name="mcp_token">Erişim belirteci</string>
+    <string name="mcp_disconnect_confirm">%1$s bağlantısı kesilsin mi?</string>
+</resources>

@@ -1,0 +1,11 @@
+<resources>
+    <string name="sharing_group">%1$s %2$d kişi</string>
+    <plurals name="sharing_wider">
+        <item quantity="one">%1$d kişi daha fazlasını öğrenir</item>
+        <item quantity="other">%1$d kişi daha fazlasını öğrenir</item>
+</plurals>
+    <string name="sharing_defaults">Varsayılan paylaşım kapsamı</string>
+    <string name="sharing_default_invite">Davetle bağlanan kişiler</string>
+    <string name="sharing_group_empty">Kimse yok</string>
+    <string name="sharing_default_phonebook">Rehberinden gelenler</string>
+</resources>

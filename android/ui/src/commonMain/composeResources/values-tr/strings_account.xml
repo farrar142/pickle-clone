@@ -1,0 +1,20 @@
+<resources>
+    <string name="account_name">Ad</string>
+    <string name="account_pickle_id">Pickle ID</string>
+    <string name="account_pickle_id_hint">3-20 küçük harf, rakam veya _</string>
+    <string name="account_pickle_id_warning">Değiştirince eski ID, QR ve bağlantı kullanılamaz.</string>
+    <string name="account_birth_date">Doğum tarihi</string>
+    <string name="account_country">Kullanım ülkesi</string>
+    <string name="account_country_search">Ülke ara</string>
+    <string name="account_unset">Belirtilmedi</string>
+    <string name="account_birth_locked">19 yaşından küçüksen değiştirilemez. Yanlış girdiysen Pickle ID'ni ekleyip bize e-posta gönder.</string>
+    <string name="account_birth_locked_report">19 yaşından küçüksen değiştirilemez. Yanlış girdiysen geri bildirimle Pickle ID'ni de yaz.</string>
+    <string name="account_birth_mail_subject">Doğum tarihi / ülke düzeltme isteği</string>
+    <string name="account_save">Kaydet</string>
+    <string name="account_save_failed">Kaydedilemedi.</string>
+    <string name="account_id_taken">Bu ID alınmış.</string>
+    <string name="account_delete">Hesabı sil</string>
+    <string name="pickle_profile_name">Ad</string>
+    <string name="error_underage">Kullanmak için en az %1$d yaşında olmalısın</string>
+    <string name="error_offensive">Bu ifade kullanılamaz.</string>
+</resources>

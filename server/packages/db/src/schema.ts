@@ -20,9 +20,9 @@ import {
 } from 'drizzle-orm/pg-core';
 
 /** 저장한 화면 언어. 이 서버가 모르는 값(더 새 서버가 적은 것)은 영어로 읽는다(명세 21 §10). */
-const screenLocale = customType<{ data: 'ko' | 'en' | 'ja'; driverData: string }>({
+const screenLocale = customType<{ data: 'ko' | 'en' | 'ja' | 'zh-Hant' | 'tr'; driverData: string }>({
   dataType: () => 'text',
-  fromDriver: (value) => (value === 'ko' || value === 'ja' ? value : 'en'),
+  fromDriver: (value) => (value === 'ko' || value === 'ja' || value === 'zh-Hant' || value === 'tr' ? value : 'en'),
 });
 
 /** 바깥 글 번호(명세 08 §10). `next_outside()` 가 쓴다(함수는 0023 마이그레이션). */

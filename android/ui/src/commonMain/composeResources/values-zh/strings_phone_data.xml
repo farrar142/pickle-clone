@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="phone_data_title">手機資料</string>
+    <string name="phone_data_allow">允許存取</string>
+    <string name="phone_data_allow_title">允許存取 %1$s</string>
+    <string name="phone_data_notice">交辦的事需要時才讀取。讀到的內容會經過伺服器和模型供應商。</string>
+    <string name="phone_data_notice_alarm">設定和關閉你說的鬧鐘，也能計時。</string>
+    <string name="phone_kind_alarm">鬧鐘・計時器</string>
+    <string name="phone_kind_reminders">提醒事項</string>
+    <string name="phone_kind_photos">照片圖庫</string>
+    <string name="phone_kind_music">音樂</string>
+    <string name="phone_kind_steps">步數</string>
+    <string name="phone_kind_screen_time">螢幕使用時間</string>
+</resources>

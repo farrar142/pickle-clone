@@ -1,0 +1,9 @@
+<resources>
+    <string name="push_peer_channel">Pickle 對話</string>
+    <string name="friend_channel">朋友</string>
+    <string name="peer_start_channel">和其他 Pickle 開始新對話</string>
+    <string name="push_reply">回覆</string>
+    <string name="push_reply_failed">無法傳送回覆</string>
+    <string name="general_channel">一般通知</string>
+    <string name="login_request_channel">登入要求</string>
+</resources>

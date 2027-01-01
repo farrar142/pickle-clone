@@ -222,7 +222,7 @@ async function write(deps: FeatureDeps, o: Request, instruction: string, origina
     userId: o.userId,
     allowed: deps.connect.personalDataProviders,
     // 원래 메일이 있으면 시킨 언어가 없을 때 그 언어를 따르므로 화면 언어를 덧씌우지 않는다.
-    system: source ? WRITER_SYSTEM : inLocale(WRITER_SYSTEM, languageOf(o.asked ?? instruction) ?? (await userLocale(deps.db, o.userId))),
+    system: source ? WRITER_SYSTEM : inLocale(WRITER_SYSTEM, languageOf(o.asked ?? instruction, await userLocale(deps.db, o.userId)) ?? (await userLocale(deps.db, o.userId))),
     prompt: [`사용자의 지시: ${instruction}`, ...(o.asked && o.asked !== instruction ? [`사용자의 말: ${o.asked}`] : []), ...(previous ? [`앞 초안(이것을 지시대로 고친다):\n${material(previous)}`] : []), source].filter(Boolean).join('\n\n'),
     priority: 'urgent',
   });

@@ -1,0 +1,20 @@
+<resources>
+    <string name="account_name">名稱</string>
+    <string name="account_pickle_id">Pickle ID</string>
+    <string name="account_pickle_id_hint">英文小寫字母、數字、_ 3～20 個字</string>
+    <string name="account_pickle_id_warning">變更後，舊的 ID、QR 和連結就無法使用。</string>
+    <string name="account_birth_date">出生日期</string>
+    <string name="account_country">使用國家</string>
+    <string name="account_country_search">搜尋國家</string>
+    <string name="account_unset">未設定</string>
+    <string name="account_birth_locked">未滿 19 歲無法變更。如果填錯了，請附上 Pickle ID 寄信給我們。</string>
+    <string name="account_birth_locked_report">未滿 19 歲無法變更。如果填錯了，請用意見回饋附上 Pickle ID 告訴我們。</string>
+    <string name="account_birth_mail_subject">要求更正出生日期・國家</string>
+    <string name="account_save">儲存</string>
+    <string name="account_save_failed">無法儲存。</string>
+    <string name="account_id_taken">這個 ID 已有人使用。</string>
+    <string name="account_delete">刪除帳號</string>
+    <string name="pickle_profile_name">名稱</string>
+    <string name="error_underage">滿 %1$d 歲才能使用</string>
+    <string name="error_offensive">這是無法使用的表達。</string>
+</resources>

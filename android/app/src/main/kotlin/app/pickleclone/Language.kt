@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.res.Configuration
 import android.os.LocaleList
 import app.pickleclone.ui.AppLanguage
+import app.pickleclone.ui.isTraditionalChinese
 import app.pickleclone.ui.useLanguage
 import java.util.Locale
 
@@ -21,9 +22,12 @@ private fun languageOverride(tag: String): Configuration =
 fun Context.applyLanguage(language: AppLanguage): String {
     val system = applicationContext.resources.configuration.locales[0]
     // 지역은 휴대폰 것을 남긴다. 가입할 때 나라 기본값이 여기서 나온다.
-    val locale = language.tag?.let { Locale.Builder().setLanguage(it).setRegion(system.country).build() } ?: system
+    val chosen = language.tag?.let { Locale.Builder().setLocale(Locale.forLanguageTag(it)).setRegion(system.country).build() }
+    // Compose 문구의 중국어는 `values-zh` 하나(번체)라, 간체 휴대폰은 여기서 처음 값(한국어)으로 돌린다.
+    val simplified = system.language == "zh" && !isTraditionalChinese(system.toLanguageTag())
+    val locale = chosen ?: if (simplified) Locale.Builder().setLanguage("ko").setRegion(system.country).build() else system
     LocaleList.setDefault(LocaleList(locale))
-    return useLanguage(locale.language)
+    return useLanguage(locale.toLanguageTag())
 }
 
 /** 알림처럼 화면 밖에서 `R.string` 을 읽는 곳의 [Context]. */

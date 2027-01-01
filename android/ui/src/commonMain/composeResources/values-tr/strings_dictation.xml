@@ -1,0 +1,18 @@
+<resources>
+    <string name="dictation_start">Sesle yaz</string>
+    <string name="dictation_stop">Durdur</string>
+    <string name="dictation_cancel">İptal</string>
+    <string name="dictation_preparing">Hazırlanıyor</string>
+    <string name="dictation_listening">Dinliyor</string>
+    <string name="dictation_transcribing">Yazıya dökülüyor</string>
+    <string name="dictation_no_speech">Konuşma anlaşılamadı</string>
+    <string name="dictation_unavailable">Bu telefonda sesle yazma kullanılamıyor</string>
+    <string name="dictation_say_again">Lütfen tekrar söyle</string>
+    <string name="dictation_mic_denied">Sesle yazmak için mikrofona izin ver</string>
+    <string name="dictation_dismiss">Mesajı kapat</string>
+    <string name="dictation_open_settings">Ayarları aç</string>
+    <string name="dictation_notice">Sesin yazıya dönüşmek için sunucudan ve ses tanımadan geçer. Telefonun ses tanıması kullanılırken ses üreticinin sunucusuna gidebilir.</string>
+    <string name="dictation_notice_ok">Tamam</string>
+    <string name="dictation_release_cancel">İptal için bırak</string>
+    <string name="dictation_release_send">Göndermek için bırak · iptal için yukarı kaydır</string>
+</resources>

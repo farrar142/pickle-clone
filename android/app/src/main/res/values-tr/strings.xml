@@ -1,0 +1,24 @@
+<resources>
+    <string name="push_channel">Görev bitti</string>
+    <string name="push_done">Görev bitti</string>
+    <string name="push_failed">Yapılamadı</string>
+    <string name="task_progress_channel">Görev ilerlemesi</string>
+    <string name="task_progress_working">Çalışıyor</string>
+    <string name="task_progress_choice">Seçim yapman gerekiyor</string>
+    <string name="task_progress_done">Görev bitti</string>
+    <string name="push_permission_channel">İzin istekleri</string>
+    <string name="push_permission">İzin gerekiyor</string>
+    <string name="back">Geri</string>
+    <string name="artifact_retry">Tekrar dene</string>
+    <string name="push_input">Giriş gerekiyor</string>
+    <string name="push_takeover">Kendin yapman gereken bir adım var</string>
+    <string name="push_input_login">%1$s girişi</string>
+    <string name="push_input_code">%1$s doğrulama kodu</string>
+    <string name="push_input_card">Ödeme yöntemi</string>
+    <string name="push_input_secret">Gizli bilgi</string>
+    <string name="push_input_access">Erişim kapalı</string>
+    <string name="push_input_card_site">İlk kez doldurulan yer</string>
+    <string name="push_input_item_site">İlk kez doldurulan yer</string>
+    <string name="vault_unlock_again">Kilidi aç</string>
+    <string name="push_hidden">Uygulamada bak</string>
+</resources>

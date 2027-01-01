@@ -13,25 +13,47 @@ import kotlin.time.Instant
 fun localOf(iso: String, zone: TimeZone = TimeZone.currentSystemDefault()): LocalDateTime? =
     runCatching { Instant.parse(iso).toLocalDateTime(zone) }.getOrNull()
 
-/** 화면 언어(`ko`·`en`·`ja`). 앱이 시작할 때와 언어를 바꿀 때 정한다. */
+private val TRADITIONAL_REGIONS = setOf("TW", "HK", "MO")
+
+/** 번체를 쓰는 중국어 태그인가. 글자 표시가 없으면 지역으로 가른다. */
+fun isTraditionalChinese(tag: String): Boolean {
+    val parts = tag.split('-', '_')
+    if (!parts.first().equals("zh", ignoreCase = true)) return false
+    return "Hant" in parts || ("Hans" !in parts && parts.any { it in TRADITIONAL_REGIONS })
+}
+
+/** 언어 태그를 화면 언어(`ko`·`en`·`ja`·`zh-Hant`·`tr`)로. 모르면 `ko`. */
+fun screenLanguage(tag: String): String {
+    val language = tag.split('-', '_').first().lowercase()
+    return when {
+        language == "en" || language == "ja" || language == "tr" -> language
+        isTraditionalChinese(tag) -> "zh-Hant"
+        else -> "ko"
+    }
+}
+
+/** 화면 언어. 앱이 시작할 때와 언어를 바꿀 때 정한다. */
 var uiLanguage: String = "ko"
     set(value) {
-        field = value.take(2).takeIf { it == "en" || it == "ja" } ?: "ko"
+        field = screenLanguage(value)
     }
 
 private val ENGLISH_MONTHS = listOf("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+private val TURKISH_MONTHS = listOf("Oca", "Şub", "Mar", "Nis", "May", "Haz", "Tem", "Ağu", "Eyl", "Eki", "Kas", "Ara")
 
-/** 「12월 3일」·「Dec 3」·「12月3日」 */
+/** 「12월 3일」·「Dec 3」·「12月3日」·「3 Ara」 */
 fun LocalDate.monthDay(): String = when (uiLanguage) {
     "en" -> "${ENGLISH_MONTHS[month.ordinal]} $day"
-    "ja" -> "${month.number}月${day}日"
+    "ja", "zh-Hant" -> "${month.number}月${day}日"
+    "tr" -> "$day ${TURKISH_MONTHS[month.ordinal]}"
     else -> "${month.number}월 ${day}일"
 }
 
 /** 「2025년 12월」·「Dec 2025」·「2025年12月」 */
 fun LocalDate.yearMonth(): String = when (uiLanguage) {
     "en" -> "${ENGLISH_MONTHS[month.ordinal]} $year"
-    "ja" -> "${year}年${month.number}月"
+    "ja", "zh-Hant" -> "${year}年${month.number}月"
+    "tr" -> "${TURKISH_MONTHS[month.ordinal]} $year"
     else -> "${year}년 ${month.number}월"
 }
 
@@ -45,7 +67,8 @@ fun LocalDateTime.monthDayTime(): String = "${date.monthDay()}${if (uiLanguage =
 fun LocalDate.monthDayWithYear(thisYear: Int = thisYear()): String = when {
     year == thisYear -> monthDay()
     uiLanguage == "en" -> "${monthDay()}, $year"
-    uiLanguage == "ja" -> "${year}年${monthDay()}"
+    uiLanguage == "ja" || uiLanguage == "zh-Hant" -> "${year}年${monthDay()}"
+    uiLanguage == "tr" -> "${monthDay()} $year"
     else -> "${year}년 ${monthDay()}"
 }
 
