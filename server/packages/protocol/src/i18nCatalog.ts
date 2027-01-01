@@ -157,6 +157,7 @@ export const CATALOG: ReadonlyArray<readonly [ko: string, en: string, ja: string
   ['지금은 파일을 받을 수 없어요.', 'Can’t receive files right now.', '現在ファイルを受け取れません。'],
   ['올리는 중인 파일이 있어요.', 'A file is still uploading.', 'アップロード中のファイルがあります。'],
   ['올리지 못했어요.', 'Could not upload.', 'アップロードできませんでした。'],
+  ['위험한 파일로 보여 열 수 없어요.', 'This file looks dangerous and can’t be opened.', '危険なファイルのようなので開けません。'],
   ['동영상은 아직 보낼 수 없어요.', 'Videos can’t be sent yet.', '動画はまだ送れません。'],
   ['이 동영상은 너무 길어서 보낼 수 없어요', 'This video is too long to send', 'この動画は長すぎて送れません'],
   ['사진이 너무 커서 보낼 수 없어요.', 'The photo is too large to send.', '写真が大きすぎて送れません。'],

@@ -13,6 +13,7 @@ import android.content.ClipData
 import android.Manifest
 import android.content.Intent
 import android.widget.Toast
+import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
@@ -116,11 +117,18 @@ actual fun rememberArchiveActions(archive: ArchiveEngine): ArchiveActions {
             toast(if (ok) Res.string.artifact_saved else Res.string.artifact_save_failed)
         }
     }
+    var denied by remember { mutableStateOf(false) }
+    if (denied) {
+        SaveDeniedDialog(
+            onOpenSettings = { context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) },
+            onDismiss = { denied = false },
+        )
+    }
     // 안드로이드 8·9 만 저장소 권한이 있어야 갤러리에 넣는다.
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         val a = awaitingPermission ?: return@rememberLauncherForActivityResult
         awaitingPermission = null
-        if (granted) intoGallery(a) else scope.launch { toast(Res.string.artifact_save_failed) }
+        if (granted) intoGallery(a) else denied = true
     }
     return remember(archive, openLink) {
         /** 받아 둔 파일을 다른 앱에 읽기 권한과 함께 넘길 주소. */

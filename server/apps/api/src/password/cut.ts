@@ -21,7 +21,7 @@ export async function cutSignIns(tx: DbExecutor, userId: string, at: Date, keepS
   const kept = keepSessionId ? (await tx.select({ deviceId: sessions.deviceId }).from(sessions).where(eq(sessions.id, keepSessionId)).limit(1))[0]?.deviceId : null;
   const revoked = await tx
     .update(sessions)
-    .set({ revokedAt: at })
+    .set({ revokedAt: at, endReason: 'protection' })
     .where(and(eq(sessions.userId, userId), isNull(sessions.revokedAt), keepSessionId ? ne(sessions.id, keepSessionId) : undefined))
     .returning({ id: sessions.id });
   await tx.update(devices).set({ fcmToken: null }).where(and(eq(devices.userId, userId), kept ? ne(devices.id, kept) : undefined));
@@ -71,7 +71,7 @@ export async function removeEmailLogin(tx: DbExecutor, userId: string, email: st
   if (others.length === 0 || others.length === identities.length) return null;
   const revoked = await tx
     .update(sessions)
-    .set({ revokedAt: at })
+    .set({ revokedAt: at, endReason: 'protection' })
     .where(and(eq(sessions.userId, userId), isNull(sessions.revokedAt), or(isNull(sessions.method), eq(sessions.method, 'password'))))
     .returning({ id: sessions.id, deviceId: sessions.deviceId });
   const deviceIds = revoked.flatMap((r) => (r.deviceId ? [r.deviceId] : []));

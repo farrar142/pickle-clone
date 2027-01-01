@@ -52,6 +52,10 @@ class IosSessionStore(
         file.edit(listOf(ACCESS, REFRESH, USER, READY, LOOK, NAVER_SETUP).associateWith { null })
     }
 
+    override fun signedOutBy(): String? = read(SIGNED_OUT_BY)
+
+    override fun setSignedOutBy(code: String?) = write(SIGNED_OUT_BY, code)
+
     override fun wipe() {
         val device = deviceId()
         cache.drop()
@@ -126,6 +130,7 @@ class IosSessionStore(
         const val NAVER_SETUP = "naver_setup"
         const val DEVICE = "device"
         const val READY = "ready_pickle"
+        const val SIGNED_OUT_BY = "signed_out_by"
         const val LOOK = "pickle_look"
         const val ARCHIVE = "archive_cache"
         const val CHAT = "chat_cache"

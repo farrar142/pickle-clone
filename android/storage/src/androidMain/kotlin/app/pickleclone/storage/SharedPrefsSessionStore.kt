@@ -48,6 +48,12 @@ class SharedPrefsSessionStore(
         prefs.edit().remove(ACCESS).remove(REFRESH).remove(USER).remove(READY).remove(ARCHIVE).remove(CHAT).remove(LOOK).remove(DRAFT).remove(READ_SEQ).remove(NAVER_SETUP).apply()
     }
 
+    override fun signedOutBy(): String? = read(SIGNED_OUT_BY)
+
+    override fun setSignedOutBy(code: String?) {
+        prefs.edit().apply { if (code == null) remove(SIGNED_OUT_BY) else write(SIGNED_OUT_BY, code) }.apply()
+    }
+
     override fun wipe() {
         val device = deviceId()
         prefs.edit().clear().apply()
@@ -146,6 +152,7 @@ class SharedPrefsSessionStore(
         private const val NAVER_SETUP = "naver_setup"
         private const val DEVICE = "device"
         private const val READY = "ready_pickle"
+        private const val SIGNED_OUT_BY = "signed_out_by"
         private const val LOOK = "pickle_look"
         private const val ARCHIVE = "archive_cache"
         private const val CHAT = "chat_cache"

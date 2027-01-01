@@ -171,6 +171,8 @@ export const sessions = pgTable(
     revokedAt: ts('revoked_at'),
     /** 만든 로그인 방식(명세 09 §8). null 은 이 열이 생기기 전의 세션이다. */
     method: text('method').$type<'oidc' | 'password' | 'passkey'>(),
+    /** 본인이 로그아웃한 것이 아닐 때의 까닭(명세 21 §16.26). 그 기기의 갱신에 답할 때 쓴다. */
+    endReason: text('end_reason').$type<'remote' | 'limit' | 'protection'>(),
   },
   (t) => [index('sessions_user_idx').on(t.userId)],
 );
@@ -449,6 +451,8 @@ export const artifacts = pgTable(
     reportId: uuid('report_id').references(() => reports.id, { onDelete: 'set null' }),
     /** 피클이 만든 문서의 `content`(명세 18 §3). */
     document: jsonb('document'),
+    /** 파일 검사 결과(명세 21 §16.5). 비었으면 검사하지 않았다. */
+    scan: text('scan', { enum: ['clean', 'flagged'] }),
     createdAt: createdAt(),
   },
   (t) => [

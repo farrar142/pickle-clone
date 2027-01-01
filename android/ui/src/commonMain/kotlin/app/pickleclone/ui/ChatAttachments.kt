@@ -1,5 +1,10 @@
 package app.pickleclone.ui
 
+import androidx.compose.material3.TextButton
+import app.pickleclone.protocol.Artifact
+import app.pickleclone.ui.resources.photo_save
+import app.pickleclone.ui.resources.artifact_copy
+import app.pickleclone.ui.resources.artifact_show_in_chat
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.foundation.Image
@@ -191,12 +196,12 @@ private fun FileIcon(mime: String) {
 /** 내 말에 붙은 것: 사진·동영상은 작은 그림 묶음, 파일은 이름과 크기의 칸. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun AttachmentBubble(files: List<MessageAttachment>) {
+internal fun AttachmentBubble(files: List<MessageAttachment>, seq: Long? = null) {
     val ui = LocalAttachments.current
     // 알림을 누르면 크게 보던 것을 닫는다.
     var viewing by remember(LocalChatRequests.current) { mutableStateOf<MessageAttachment?>(null) }
     val opener = ui?.let { rememberAttachmentOpener(it.library) }
-    val open: (MessageAttachment) -> Unit = { opener?.invoke(it) }
+    val open = confirmRisky<MessageAttachment>({ it.name }, { it.mime }) { opener?.invoke(it) }
     val (photos, others) = files.partition { !it.deleted && (it.mime.startsWith("image/") || it.mime.startsWith("video/")) }
     Column(Modifier.widthIn(max = PickleTheme.sizes.bubbleMaxWidth), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.xs)) {
         if (photos.isNotEmpty()) {
@@ -207,7 +212,7 @@ internal fun AttachmentBubble(files: List<MessageAttachment>) {
         others.forEach { file -> FileCell(file) { open(file) } }
     }
     val shown = viewing
-    if (shown != null && ui != null) PhotoViewer(shown, ui, onOpenOutside = { open(shown) }) { viewing = null }
+    if (shown != null && ui != null) PhotoViewer(shown, ui, seq, onOpenOutside = { open(shown) }) { viewing = null }
 }
 
 @Composable
@@ -260,21 +265,40 @@ private fun FileCell(file: MessageAttachment, onOpen: () -> Unit) {
 
 /** 사진 크게 보기. 누르면 닫는다. 그릴 수 없으면 시스템에서 연다. */
 @Composable
-private fun PhotoViewer(file: MessageAttachment, ui: AttachmentUi, onOpenOutside: () -> Unit, onClose: () -> Unit) {
+private fun PhotoViewer(file: MessageAttachment, ui: AttachmentUi, seq: Long?, onOpenOutside: () -> Unit, onClose: () -> Unit) {
+    var loadFailed by remember(file.artifactId) { mutableStateOf(false) }
     val image by produceState<ImageBitmap?>(null, file.artifactId) {
         val bytes = (ui.library.original(file.artifactId) as? ApiResult.Ok)?.value
         value = bytes?.let { decodeImage(it, VIEW_SIDE) }
-        if (value == null) {
+        if (bytes == null) {
+            loadFailed = true
+        } else if (value == null) {
             onOpenOutside()
             onClose()
         }
     }
     val close = stringResource(Res.string.artifact_close)
     PickleDialog(onDismissRequest = onClose) {
-        Box(Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = close, onClick = onClose), contentAlignment = Alignment.Center) {
-            val bitmap = image
-            if (bitmap != null) Image(bitmap, contentDescription = file.name, Modifier.fillMaxWidth(), contentScale = ContentScale.Fit)
-            else CircularProgressIndicator(Modifier.size(PickleTheme.sizes.iconLg))
+        Column(Modifier.fillMaxWidth()) {
+            Box(Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = close, onClick = onClose), contentAlignment = Alignment.Center) {
+                val bitmap = image
+                if (bitmap != null) Image(bitmap, contentDescription = file.name, Modifier.fillMaxWidth(), contentScale = ContentScale.Fit)
+                else if (loadFailed) PhotoLoadFailed()
+                else CircularProgressIndicator(Modifier.size(PickleTheme.sizes.iconLg))
+            }
+            val actions = LocalFileActions.current
+            val showInChat = LocalBubbleActions.current?.onOpenQuote
+            if (actions != null && !loadFailed && NotYet.Files !in LocalNotYet.current) {
+                val artifact = Artifact(file.artifactId, name = file.name, mime = file.mime, size = file.size)
+                FlowRow(
+                    Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface, PickleTheme.shapes.card),
+                    horizontalArrangement = Arrangement.Center,
+                ) {
+                    TextButton({ actions.onSave(artifact) }) { Text(stringResource(Res.string.photo_save)) }
+                    TextButton({ actions.onCopy(artifact) }) { Text(stringResource(Res.string.artifact_copy)) }
+                    if (seq != null && showInChat != null) TextButton({ onClose(); showInChat(seq) }) { Text(stringResource(Res.string.artifact_show_in_chat)) }
+                }
+            }
         }
     }
 }

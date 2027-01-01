@@ -2,6 +2,7 @@ package app.pickleclone
 
 import app.pickleclone.ui.LocalFeedbackEmail
 import app.pickleclone.ui.LocalAppVersion
+import app.pickleclone.ui.LocalDeviceSignOut
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertHasNoClickAction
@@ -157,6 +158,32 @@ class MyScreenTest {
         rule.onNodeWithText("이 기기 로그아웃").performClick()
         rule.onNodeWithText("로그아웃").performClick()
         assertEquals(1, signedOut)
+    }
+
+    @Test
+    fun 다른_기기는_확인한_뒤_하나씩_또는_모두_로그아웃한다() {
+        val asked = mutableListOf<String?>()
+        var ok = false
+        rule.setContent {
+            CompositionLocalProvider(LocalAppVersion provides BuildConfig.VERSION_NAME, LocalDeviceSignOut provides { id -> asked += id; ok }) {
+                PickleTheme { ChatHomeScreen("삐뺘", ChatState(), { sent += it }, { _, _ -> }, { signedOut++ }, loadDevices = { listOf(LoggedInDevice("d1", "Pixel 9", current = true), LoggedInDevice("d2", "Galaxy")) }) }
+            }
+        }
+        rule.tab("나의 피클")
+        rule.onNodeWithText("내 계정").performScrollTo().performClick()
+        rule.onNodeWithText("로그인된 기기").performClick()
+        // 지금 기기 줄에는 버튼이 없어 하나뿐이다.
+        rule.onNodeWithText("로그아웃").performClick()
+        rule.onNodeWithText("Galaxy에서 로그아웃할까요?").assertExists()
+        assertTrue(asked.isEmpty())
+        rule.onAllNodesWithText("로그아웃").onLast().performClick()
+        rule.onNodeWithText("로그아웃하지 못했어요. 다시 시도해 주세요.").assertExists()
+        ok = true
+        rule.onAllNodesWithText("로그아웃").onLast().performClick()
+        rule.onNodeWithText("다른 기기 모두 로그아웃").performClick()
+        rule.onAllNodesWithText("로그아웃").onLast().performClick()
+        assertEquals(listOf("d2", "d2", null), asked)
+        assertEquals(0, signedOut)
     }
 
     @Test

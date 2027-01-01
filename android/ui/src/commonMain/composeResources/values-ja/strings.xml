@@ -1331,4 +1331,16 @@
     <string name="login_request_device">%1$s · %2$s</string>
     <string name="login_request_allow">承認</string>
     <string name="login_request_deny">拒否</string>
+    <string name="devices_sign_out_others">他の端末をすべてログアウト</string>
+    <string name="devices_sign_out_others_confirm">他の端末すべてからログアウトしますか？</string>
+    <string name="devices_sign_out_other_confirm">%1$sからログアウトしますか？</string>
+    <string name="devices_sign_out_failed">ログアウトできませんでした。もう一度お試しください。</string>
+    <string name="signed_out_remote">別の端末からログアウトされました。</string>
+    <string name="signed_out_limit">ログイン中の端末が多すぎるため、この端末をログアウトしました。</string>
+    <string name="signed_out_protection">アカウント保護のためログアウトしました</string>
+    <string name="signed_out_protection_hint">心当たりがない場合は、パスワードを再設定してください。</string>
+    <string name="check_title">本人確認が必要です</string>
+    <string name="check_confirm">確認する</string>
+    <string name="check_prompt">ログインを維持するには本人確認</string>
+    <string name="check_need_lock">スマートフォンの画面ロックをオンにして、もう一度ログインしてください。</string>
 </resources>
