@@ -50,7 +50,7 @@ describe('금융 계좌', () => {
     const ticket = new URL(back.headers.location as string).searchParams.get('t')!;
     expect(ticket).toMatch(/^fin\./);
     const again = await h.app.inject({ method: 'GET', url: `${provider.pathname}${provider.search}` });
-    expect(new URL(again.headers.location as string).searchParams.get('error')).toBe('state_expired');
+    expect(new URL(again.headers.location as string).searchParams.get('error')).toBe('finance_failed');
     const other = await newUser();
     expect((await send(other, 'POST', '/v1/finance/complete', { ticket, appVerifier: v })).statusCode).toBe(404);
     jobs.length = 0;

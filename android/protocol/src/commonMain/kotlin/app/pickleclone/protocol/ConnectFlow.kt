@@ -91,6 +91,7 @@ class ConnectFlow(
         awaiting = null
         account = null
         _mcpFailed.value = false
+        _financeFailed.value = false
         store.setConnectVerifier(null)
     }
 
@@ -112,6 +113,34 @@ class ConnectFlow(
             is ApiResult.Ok -> ConnectStart.Open(r.value)
             is ApiResult.Failure -> ConnectStart.Failed(r.error?.code.orEmpty())
             is ApiResult.NetworkError -> ConnectStart.Failed(null)
+        }
+    }
+
+    private val _financeFailed = MutableStateFlow(false)
+
+    /** 금융 계좌의 연결 화면에서 돌아온 것을 마치지 못했다. */
+    val financeFailed: StateFlow<Boolean> = _financeFailed
+
+    /** 금융 업체의 연결 화면 주소를 받아 온다. */
+    suspend fun startFinance(): ConnectStart {
+        _financeFailed.value = false
+        val verifier = newVerifier()
+        store.setConnectVerifier(verifier)
+        return when (val r = sessions.authorized { api.startFinance(it, AppVerifier.challenge(verifier)) }) {
+            is ApiResult.Ok -> ConnectStart.Open(r.value)
+            is ApiResult.Failure -> ConnectStart.Failed(r.error?.code.orEmpty())
+            is ApiResult.NetworkError -> ConnectStart.Failed(null)
+        }
+    }
+
+    private suspend fun completeFinance(ticket: String, verifier: String) {
+        when (sessions.authorized { api.completeFinance(it, ticket, verifier) }) {
+            is ApiResult.Ok -> Unit
+            is ApiResult.Failure -> _financeFailed.value = true
+            is ApiResult.NetworkError -> {
+                store.setConnectVerifier(verifier)
+                _financeFailed.value = true
+            }
         }
     }
 
@@ -163,6 +192,15 @@ class ConnectFlow(
         }
         if (error == null && ticket?.startsWith("mcp.") == true) {
             completeMcp(ticket, verifier)
+            return true
+        }
+        // 금융 계좌의 표와 오류는 `fin` 앞머리로 온다.
+        if (error?.startsWith("finance_") == true) {
+            _financeFailed.value = true
+            return true
+        }
+        if (error == null && ticket?.startsWith("fin.") == true) {
+            completeFinance(ticket, verifier)
             return true
         }
         if (error != null || ticket.isNullOrEmpty()) {

@@ -105,15 +105,15 @@ export function registerFinanceRoutes(app: FastifyInstance, ctx: AppContext): vo
       const android = /Android/i.test(req.headers['user-agent'] ?? '');
       return reply.redirect(android ? (appHref(config, 'android', '/app/connect', params, `S.browser_fallback_url=${encodeURIComponent(page)};`) ?? page) : page, 302);
     };
-    if (typeof q.state !== 'string') return back(new URLSearchParams({ error: 'state_expired' }));
+    if (typeof q.state !== 'string') return back(new URLSearchParams({ error: 'finance_failed' }));
     const fresh = and(eq(financeFlows.state, q.state), isNull(financeFlows.code), isNull(financeFlows.ticket), gt(financeFlows.expiresAt, new Date(now())));
     if (typeof q.code !== 'string' || !q.code || q.code.length > 2000) {
       const [dropped] = await db.delete(financeFlows).where(fresh).returning({ platform: financeFlows.platform });
-      return back(new URLSearchParams({ error: dropped ? 'access_denied' : 'state_expired' }), dropped?.platform);
+      return back(new URLSearchParams({ error: 'finance_failed' }), dropped?.platform);
     }
     const ticket = `${TICKET_PREFIX}${randomToken()}`;
     const [flow] = await db.update(financeFlows).set({ code: q.code, ticket }).where(fresh).returning({ platform: financeFlows.platform });
-    return flow ? back(new URLSearchParams({ t: ticket }), flow.platform) : back(new URLSearchParams({ error: 'state_expired' }));
+    return flow ? back(new URLSearchParams({ t: ticket }), flow.platform) : back(new URLSearchParams({ error: 'finance_failed' }));
   });
 
   route('POST', '/v1/finance/complete', async (req, reply, userId, sessionId) => {

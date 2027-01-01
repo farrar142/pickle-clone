@@ -104,6 +104,23 @@ class ConnectFlowTest {
     }
 
     @Test
+    fun `금융 계좌 연결은 fin 표로 끝내고 실패는 따로 알린다`() = runBlocking {
+        answer("""{"url":"https://finance.example.test/link"}""")
+        assertEquals(ConnectStart.Open("https://finance.example.test/link"), flow.startFinance())
+        assertEquals("""POST /v1/finance/start {"appChallenge":"${AppVerifier.challenge("fixed-verifier")}"}""", sent())
+        answer("", 202)
+        assertTrue(flow.onLink("$url/app/connect?t=fin.ticket-1"))
+        assertEquals("""POST /v1/finance/complete {"ticket":"fin.ticket-1","appVerifier":"fixed-verifier"}""", sent())
+        assertFalse(flow.financeFailed.value)
+
+        answer("""{"url":"https://finance.example.test/link"}""")
+        flow.startFinance()
+        assertTrue(flow.onLink("$url/app/connect?error=finance_failed"))
+        assertTrue(flow.financeFailed.value)
+        assertNull(flow.problem.value)
+    }
+
+    @Test
     fun `목록과 바꾸는 호출`() = runBlocking {
         answer("""{"available":["google"],"connections":[{"id":"c1","provider":"google","accountEmail":"a@example.test","mailOn":true,"calendarOn":false,"status":"connected","sync":{"status":"reading","done":1,"total":5}}]}""")
         answer("{}")
