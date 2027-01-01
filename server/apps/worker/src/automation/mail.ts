@@ -17,6 +17,7 @@ import type { FeatureDeps, WorkerFeature } from '@pickle/core/base/feature.js';
 import { notifySchedule } from '@pickle/core/schedule/runs.js';
 import type { AutomationRow, ConnectionRow, ConnectionWatcher, Signal } from '@pickle/core/base/automationContract.js';
 import { isOff, muted, proactiveOf, sinceOn } from '@pickle/core/base/proactive.js';
+import { createDeadlines, type Deadline } from '../proactive/deadline.js';
 import { judgeMails, readable, type Found } from '../proactive/judge.js';
 import { closeReplied, postSuggestions, saveSuggestions } from '../proactive/suggestions.js';
 import { droppedSince, saveWatchCursor, watchCursor } from './cursor.js';
@@ -182,24 +183,30 @@ const signalOf = (deps: FeatureDeps, connection: ConnectionRow, c: Candidate): S
  * 같은 읽기에서 먼저 말할 약속을 가려낸다(명세 22 §4). 자동화 신호가 된 메일은 빼고 받는다.
  * 모델이 답하지 않으면 `failedSince` 를 돌려준다: 커서를 두고 다음에 다시 하고, 한 시간이 넘으면 그 묶음은 건너뛴다.
  */
-async function suggest(deps: FeatureDeps, connection: ConnectionRow, mails: WatchedMail[], state: MailState): Promise<{ found: Found[]; timeZone: string; failedSince?: string }> {
+async function suggest(deps: FeatureDeps, connection: ConnectionRow, mails: WatchedMail[], state: MailState): Promise<{ found: Found[]; deadlines: Deadline[]; timeZone: string; failedSince?: string }> {
   const now = deps.now();
   const [u] = await deps.db.select({ timezone: users.timezone }).from(users).where(eq(users.id, connection.userId));
   const timeZone = u?.timezone ?? DEFAULT_TIME_ZONE;
   const proactive = await proactiveOf(deps.db, connection.userId);
   // 끈 갈래는 보지 않고, 다시 켠 뒤의 것부터 본다(명세 22 §9).
-  const wanted =
-    connection.proactiveSince && !isOff(proactive, 'mail')
-      ? readable(mails, { since: sinceOn(proactive, 'mail', connection.proactiveSince), now }).filter((m) => !muted(proactive.mutes, { from: m.from, titles: [m.subject] }))
-      : [];
-  if (wanted.length === 0) return { found: [], timeZone };
+  const none = { found: [], deadlines: [], timeZone };
+  const base = connection.proactiveSince;
+  const since = base ? (['mail', 'deadline'] as const).filter((k) => !isOff(proactive, k)).map((k) => sinceOn(proactive, k, base).getTime()) : [];
+  const wanted = since.length ? readable(mails, { since: new Date(Math.min(...since)), now }).filter((m) => !muted(proactive.mutes, { from: m.from, titles: [m.subject] })) : [];
+  if (wanted.length === 0) return none;
+  const asked = (kind: 'mail' | 'deadline', mail: WatchedMail) => !isOff(proactive, kind) && mail.date >= sinceOn(proactive, kind, base!);
   try {
-    return { found: await judgeMails(deps, { userId: connection.userId, mails: wanted, timeZone, retry: !!state.proactiveFailedAt }), timeZone };
+    const judged = await judgeMails(deps, { userId: connection.userId, mails: wanted, timeZone, retry: !!state.proactiveFailedAt });
+    return {
+      found: judged.found.filter((f) => asked('mail', f.mail)),
+      deadlines: judged.deadlines.filter((d) => asked('deadline', d.mail)).map((d) => ({ key: `mail:${connection.id}:${d.mail.thread}`, date: d.date, from: d.mail.from, subject: d.mail.subject })),
+      timeZone,
+    };
   } catch (e) {
     if (!(e instanceof ReaderError)) throw e;
     logFailure('proactive_mail_judge_failed', { connectionId: connection.id }, e);
-    const since = state.proactiveFailedAt ?? now.toISOString();
-    return { found: [], timeZone, ...(now.getTime() - Date.parse(since) < MODEL_GIVE_UP_MS ? { failedSince: since } : {}) };
+    const failed = state.proactiveFailedAt ?? now.toISOString();
+    return { ...none, ...(now.getTime() - Date.parse(failed) < MODEL_GIVE_UP_MS ? { failedSince: failed } : {}) };
   }
 }
 
@@ -280,7 +287,7 @@ export const mailWatcher: ConnectionWatcher = {
     return {
       after: async () => {
         await closeReplied(deps, { userId: connection.userId, connectionId: connection.id });
-        await postSuggestions(deps, connection.userId);
+        await postSuggestions(deps, connection.userId, { deadlines: await createDeadlines(deps, connection.userId, proactive.deadlines) });
       },
       automations: automations.map((a) => ({ automationId: a.id, signals: signals.filter((c) => c.automation === a).map((c) => signalOf(deps, connection, c)), waiting: null })),
       // 고친 자동화의 신호는 버려지므로 위치를 두고 다시 읽는다. 적힌 신호와 카드는 다시 나가지 않는다.

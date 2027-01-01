@@ -27,3 +27,8 @@ const hits = (rule: RegExp, text: string) => rule.test(text) || rule.test(text.t
 export function blockedForReader(mail: { from: string; subject: string; snippet: string }): boolean {
   return isSecretMail(mail) || hits(SECRET, mail.subject) || hits(SECRET, mail.snippet);
 }
+
+/** 마감 알림: 마감 며칠 전 몇 시에 알리는가. */
+export const DEADLINE_AHEAD_DAYS = 3;
+export const DEADLINE_RING_TIME = '09:00';
+export const DEADLINE_LIMITS = { on: 10, perDay: 2, lifeDays: 60 };

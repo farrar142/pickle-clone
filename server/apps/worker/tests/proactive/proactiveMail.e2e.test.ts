@@ -11,20 +11,23 @@ import { automationNoticeFeature } from '@pickle/core/automation/notices.js';
 import { runAutomationJob, runConnectJob, type FeatureDeps, type Features } from '@pickle/core/base/feature.js';
 import { gatedPush } from '@pickle/core/notify/gate.js';
 import { automationUsage, cards, connectFlows, connections, heldNotices, messages, pendingActions, schedules, suggestionSeen, tasks, users, vaultKeys } from '@pickle/db';
-import { createSchedule } from '@pickle/events';
+import { createSchedule, removeSchedule } from '@pickle/events';
 import { loadConnectSettings, type NoticePushData } from '@pickle/protocol';
 import { FakeSecretVault } from '@pickle/vault/testing';
 import { startDevGoogle } from '../../../api/src/dev/devGoogle/index.js';
 import { DEV_LLM_API_KEY, startDevLlm } from '../../../api/src/dev/devLlm.js';
 import { automationFeature } from '../../src/automation/feature.js';
+import { calendarWatcher } from '../../src/automation/calendar.js';
 import { mailWatchFeature, mailWatcher } from '../../src/automation/mail.js';
 import { sendMailFeature } from '../../src/connect/sendMail.js';
+import { createDeadlines, ringDay } from '../../src/proactive/deadline.js';
 import { proactiveFeature } from '../../src/proactive/feature.js';
 import { applyProactive } from '../../src/proactive/off.js';
 import { changeOf } from '../../src/proactive/offTools.js';
 import { judgeMails, type Found } from '../../src/proactive/judge.js';
 import { suggestionTools } from '../../src/proactive/tool.js';
 import { moveSuggestion, saveSuggestions, type SuggestionPayload } from '../../src/proactive/suggestions.js';
+import { scheduleEngineFeature, sweepSchedules } from '../../src/schedule/engine.js';
 import { createEnv, newSettingUser, type Env } from '../helpers.js';
 
 let e: Env;
@@ -55,7 +58,7 @@ beforeAll(async () => {
   const router = createModelRouter(loadLlmConfig({ ANTHROPIC_API_KEY: DEV_LLM_API_KEY, ANTHROPIC_BASE_URL: llm.url }), { log: () => {} });
   const push = gatedPush(e.t.db, { sendTaskDone: async () => {}, sendPermissionRequest: async () => {}, sendNotice: async (_u, data) => void pushed.push(data) }, () => clock);
   deps = { db: e.t.db, redis: e.redis, now: () => clock, router, connect, queues: e.queues, vault: new FakeSecretVault(), push };
-  features = { list: [linkFeature, automationFeature({ enabled: false, watchers: [mailWatcher] }), automationNoticeFeature, mailWatchFeature, sendMailFeature, proactiveFeature], deps };
+  features = { list: [linkFeature, automationFeature({ enabled: false, watchers: [mailWatcher, calendarWatcher] }), automationNoticeFeature, mailWatchFeature, sendMailFeature, proactiveFeature], deps };
 
   userId = await newSettingUser(e);
   account = `${userId}@example.com`;
@@ -85,16 +88,28 @@ afterAll(async () => {
 
 /** 확인 시각을 당기고(`/__dev/proactive/check`) 정리와 확인 job 을 돌린다. */
 async function check(): Promise<void> {
-  await e.t.db.update(connections).set({ nextWatchAt: null }).where(eq(connections.userId, userId));
-  await proactiveFeature.sweep!(deps);
-  for (const job of await e.queues.automations.getJobs(['waiting', 'prioritized'])) {
-    await job.remove();
-    await runAutomationJob(features, job.data);
+  await e.t.db.update(connections).set({ nextWatchAt: null, nextCalendarWatchAt: null }).where(eq(connections.userId, userId));
+  // 메일과 일정은 임대를 나눠 써서 훑기 두 번에 걸쳐 잡힌다.
+  for (let pass = 0; pass < 2; pass++) {
+    await proactiveFeature.sweep!(deps);
+    for (const job of await e.queues.automations.getJobs(['waiting', 'prioritized'])) {
+      await job.remove();
+      await runAutomationJob(features, job.data);
+    }
   }
 }
 
 async function mail(from: string, subject: string, body: string, labels?: string[]): Promise<void> {
   await fetch(`${google.url}/__dev/mail`, { method: 'POST', body: JSON.stringify({ account, from, subject, body, ...(labels ? { labels } : {}) }) });
+}
+
+/** 때가 된 예약의 30초 정리와 그 job. */
+async function schedulePass(): Promise<void> {
+  await sweepSchedules(deps);
+  for (const job of await e.queues.schedule.getJobs(['waiting', 'prioritized'])) {
+    await job.remove();
+    await scheduleEngineFeature.scheduleJobs!.reminder!(deps, job.data as never);
+  }
 }
 
 const bubbles = async () =>
@@ -110,7 +125,7 @@ describe('먼저 말하기: 약속 메일', { timeout: 30_000 }, () => {
       userId, timeZone: 'Asia/Seoul', retry: true,
       mails: [{ id: 'late', from: '강태오 <taeo@example.com>', subject: '미팅 요청', snippet: '새해 인사', date: clock, skip: false, bulk: false, thread: 'late', body: async () => `${'새해 인사드립니다. '.repeat(40)}12월 30일 오후 4시에 미팅 부탁드립니다.` }],
     });
-    expect(other).toMatchObject([{ event: { start: expect.stringContaining('T16:00') } }]);
+    expect(other.found).toMatchObject([{ event: { start: expect.stringContaining('T16:00') } }]);
   });
 
   it('인증번호·광고 메일은 말이 없다', async () => {
@@ -311,5 +326,58 @@ describe('먼저 말하기: 답장 초안·맡길 일', { timeout: 30_000 }, () 
     const [card] = await e.t.db.select().from(cards).where(eq(cards.actionId, suggestion.id));
     expect(card!.state).toMatchObject({ status: 'dismissed' });
     await applyProactive(deps, userId, { on: true, kinds: ['mail'] });
+  });
+});
+
+describe('먼저 말하기: 마감 알림', { timeout: 30_000 }, () => {
+  it('알릴 날은 마감 3일 전 아침, 이미 그 안이면 다음 아침이다. 지난 마감은 없다', () => {
+    const now = new Date('2027-01-10T03:00:00Z'); // 서울 12:00
+    expect(ringDay('2027-01-20', now, 'Asia/Seoul')).toBe('2027-01-17');
+    expect(ringDay('2027-01-12', now, 'Asia/Seoul')).toBe('2027-01-11');
+    expect(ringDay('2027-01-13', now, 'Asia/Seoul')).toBe('2027-01-11');
+    expect(ringDay('2027-01-09', now, 'Asia/Seoul')).toBeNull();
+  });
+
+  it('마감 메일과 일정에 알림이 생기고, 사용자의 예약 수에 세지 않으며, 지우면 다시 생기지 않는다', async () => {
+    const owner = await newSettingUser(e);
+    const later = (days: number) => new Date(Date.now() + days * 86_400_000);
+    const deadlines = async () => (await e.t.db.select().from(schedules).where(eq(schedules.userId, owner))).filter((s) => (s.target as { origin?: string } | null)?.origin === 'deadline');
+    for (let i = 0; i < 10; i++) await createSchedule(e.t.db, e.redis, { userId: owner, kind: 'reminder', madeBy: 'user', title: `약 ${i}`, instruction: '약', rule: { every: 'daily', time: '09:00' } }, new Date());
+    const due = { key: 'mail:c:t1', date: later(20).toISOString().slice(0, 10), from: '카드사 <bill@example.com>', subject: '결제 예정 안내' };
+    clock = new Date();
+    const [id] = await createDeadlines(deps, owner, [due]);
+    expect(await deadlines()).toMatchObject([{ kind: 'reminder', madeBy: 'pickle', instruction: '', title: expect.stringMatching(/^마감 알림 · \d+월 \d+일$/) }]);
+    const said = async () => (await e.t.db.select().from(messages).where(eq(messages.userId, owner))).map((m) => m.body as { text?: string; record?: string; external?: boolean; scheduleId?: string });
+    expect(await said()).toMatchObject([{ record: '[기록] 마감을 알림', external: true, scheduleId: id }]);
+
+    // 울린다.
+    await e.t.db.update(schedules).set({ nextAt: clock }).where(eq(schedules.id, id!));
+    await schedulePass();
+    expect((await said()).at(-1)).toMatchObject({ text: expect.stringContaining('마감이 있어요 — 「결제 예정 안내」'), external: true, record: '[기록] 마감을 알림' });
+
+    expect(await createDeadlines(deps, owner, [due])).toEqual([]);
+    await removeSchedule(e.t.db, e.redis, { userId: owner, id: id! }, clock);
+    expect(await createDeadlines(deps, owner, [due])).toEqual([]);
+    expect(await createDeadlines(deps, owner, [{ ...due, key: 'event:c:e1' }, { ...due, key: 'event:c:e2' }])).toHaveLength(1);
+  });
+
+  it('새로 생긴 일정에 마감이 있으면 알림과 말풍선이 하나씩 생긴다', async () => {
+    clock = new Date();
+    await check();
+    const start = new Date(Date.now() + 10 * 86_400_000).toISOString();
+    await fetch(`${google.url}/__dev/calendar`, { method: 'POST', body: JSON.stringify({ account, id: 'fee', summary: '관리비 납부 마감', start: { dateTime: start }, end: { dateTime: start } }) });
+    await check();
+    await check();
+    const made = (await e.t.db.select().from(schedules).where(eq(schedules.userId, userId))).filter((s) => (s.target as { origin?: string } | null)?.origin === 'deadline');
+    expect(made).toMatchObject([{ madeBy: 'pickle', target: { subject: '관리비 납부 마감' } }]);
+  });
+
+  it('끈 사람과 끈 낱말에는 만들지 않는다', async () => {
+    const owner = await newSettingUser(e);
+    const date = new Date(Date.now() + 20 * 86_400_000).toISOString().slice(0, 10);
+    await applyProactive(deps, owner, { on: false, kinds: [], mute: { type: 'word', value: '회비' } });
+    expect(await createDeadlines(deps, owner, [{ key: 'a', date, subject: '회비 납부' }])).toEqual([]);
+    await applyProactive(deps, owner, { on: false, kinds: ['deadline'] });
+    expect(await createDeadlines(deps, owner, [{ key: 'b', date, subject: '서류 제출' }])).toEqual([]);
   });
 });

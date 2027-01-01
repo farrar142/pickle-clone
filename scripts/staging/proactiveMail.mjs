@@ -1,4 +1,4 @@
-// 먼저 말하기의 약속 메일(명세 22): 가짜 Google 의 새 메일 → 확인 당기기 → 말풍선·일정 카드·알림, 밤에 온 것은 낮에 모음 알림 하나, 끄기와 다시 켜기.
+// 먼저 말하기의 약속 메일(명세 22): 가짜 Google 의 새 메일 → 확인 당기기 → 말풍선·일정 카드·알림, 밤에 온 것은 낮에 모음 알림 하나, 끄기와 다시 켜기, 마감 메일의 알림.
 // check.mjs 와 start_briefing.mjs 가 함께 쓴다. 서버에 DEV_CLOCK_ALLOW 와 PUSH_OVER_SOCKET 이 켜져 있어야 한다.
 const check = (ok, why) => {
   if (!ok) throw new Error(why);
@@ -77,4 +77,16 @@ export async function proactiveMail(c, { origin, signal, account }) {
   await pullCheck(c);
   const card = await c.next(from, (f) => f.type === 'card.created' && f.payload.bundleRef.startsWith('calendar-add-card@') && f.payload.state, '다시 켠 뒤의 일정 카드');
   check(card.rows.some((r) => r.value.includes('17:00')), `끈 사이의 메일이 제안됐다: ${JSON.stringify(card.rows)}`);
+
+  // 마감 메일 → 알림 예약의 말풍선, 예약을 당기면 울린다.
+  const deadline = (at, what) => c.next(at, (f) => f.type === 'message.created' && f.payload.message.body.record === '[기록] 마감을 알림' && f.payload.message.body, what);
+  const due = new Date(Date.now() + 10 * 86_400_000);
+  from = c.frames.length;
+  await sendMail(origin, signal, account, { from: '관리실 <office@example.com>', subject: '관리비 안내', body: `관리비 납부 마감은 ${due.getUTCMonth() + 1}월 ${due.getUTCDate()}일입니다.` });
+  await pullCheck(c);
+  const made = await deadline(from, '마감 알림을 만들었다는 말');
+  from = c.frames.length;
+  await c.call('POST', `/__dev/schedules/${made.scheduleId}/due`);
+  const rung = await deadline(from, '마감 알림');
+  check(rung.text.includes('관리비 안내'), `마감 알림의 글: ${rung.text}`);
 }

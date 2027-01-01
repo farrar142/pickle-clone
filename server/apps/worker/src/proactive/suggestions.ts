@@ -196,7 +196,7 @@ export async function moveSuggestion(deps: Pick<FeatureDeps, 'db' | 'redis'>, us
 }
 
 /** 아직 올리지 않은 제안을 올리고 폰 알림은 하나만 보낸다. */
-export async function postSuggestions(deps: FeatureDeps, userId: string, o: { createdBefore?: Date } = {}): Promise<void> {
+export async function postSuggestions(deps: FeatureDeps, userId: string, o: { createdBefore?: Date; deadlines?: string[] } = {}): Promise<void> {
   if (await isSuspended(deps.db, userId)) return;
   const open = and(eq(pendingActions.userId, userId), eq(pendingActions.kind, 'suggestion'), eq(pendingActions.state, 'open'), sql`NOT ${pendingActions.payload} ? 'posted' AND NOT ${pendingActions.payload} ? 'held'`);
   // 먼저 잡아 같은 것을 두 번 올리지 않는다.
@@ -216,8 +216,10 @@ export async function postSuggestions(deps: FeatureDeps, userId: string, o: { cr
       await deps.db.update(pendingActions).set({ payload: sql`${pendingActions.payload} - 'posted'` }).where(eq(pendingActions.id, id));
     }
   }
-  if (posted.length === 0) return;
-  await deps.push.sendNotice?.(userId, { type: 'suggestion', title: pushTitleOf(posted.length), refs: posted.join(',') });
+  // 한 번의 확인에 폰 알림은 하나다. 제안이 없고 마감만 찾았으면 예약 알림으로 보낸다.
+  const also = o.deadlines ?? [];
+  if (posted.length > 0) await deps.push.sendNotice?.(userId, { type: 'suggestion', title: pushTitleOf(posted.length + also.length), refs: posted.join(',') });
+  else if (also.length > 0) await deps.push.sendNotice?.(userId, { type: 'schedule', scheduleId: also[0]!, title: pushTitleOf(also.length) });
 }
 
 /** 아침 브리핑이 꺼진 사람의 상한을 넘긴 제안은 다음 날의 상한 안에서 낸다. */

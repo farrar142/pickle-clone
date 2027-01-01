@@ -1,0 +1,1 @@
+ALTER TABLE "connections" ADD COLUMN "next_calendar_watch_at" timestamp with time zone;

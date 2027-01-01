@@ -387,8 +387,8 @@ export async function runAutomationJob(deps: FeatureDeps, watchers: readonly Wat
     const [connection] = await deps.db.select().from(connections).where(and(eq(connections.id, job.connectionId), eq(connections.userId, job.userId), eq(connections.status, 'connected')));
     if (!watcher || watcher.trigger === 'web' || !connection) return;
     const list = automationsOn ? await deps.db.select().from(automations).where(and(eq(automations.userId, job.userId), eq(triggerType, job.trigger), onWhere)) : [];
-    // 먼저 말하기는 자동화가 없어도 새 메일을 본다(명세 22 §4).
-    const proactive = job.trigger === 'mail' && !!connection.proactiveSince;
+    // 먼저 말하기는 자동화가 없어도 새 메일·일정을 본다(명세 22 §4).
+    const proactive = !!connection.proactiveSince;
     if ((list.length === 0 && !proactive) || !(job.trigger === 'mail' ? connection.mailOn : connection.calendarOn)) return;
     await commitCheck(deps, list, await watcher.check(deps, { connection: connection as ConnectionRow, automations: list }));
   } finally {

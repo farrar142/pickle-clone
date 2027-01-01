@@ -1,14 +1,14 @@
 // 폰을 울리는 모든 길이 보내기 직전에 지나는 관문(명세 11 §11). `createPush` 가 발송기를 이것으로 감싼다.
-// 작업 → 실행 → 자동화를 따라가 조용한 시간이면 보내지 않고 `held_notices` 에 적는다. 먼저 말하기의 제안(명세 22 §9)도 모은다.
+// 작업 → 실행 → 자동화를 따라가 조용한 시간이면 보내지 않고 `held_notices` 에 적는다. 먼저 말하기의 제안과 마감 알림(명세 22 §9)도 모은다.
 // 그 밖의 것은 그대로 보낸다.
 import { isSuspended } from '@pickle/events';
 import { randomUUID } from 'node:crypto';
 import { and, eq } from 'drizzle-orm';
-import { automations, heldNotices, scheduleRuns, tasks, users, type Db } from '@pickle/db';
+import { automations, heldNotices, scheduleRuns, schedules, tasks, users, type Db } from '@pickle/db';
 import type { PushSender } from './push.js';
 import { isQuiet, ringsAtNight } from './quiet.js';
 
-type Held = { userId: string; kind: 'event' | 'run' | 'request' | 'suggestion'; refId: string };
+type Held = { userId: string; kind: 'event' | 'run' | 'request' | 'suggestion' | 'proactive'; refId: string };
 
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
@@ -84,7 +84,9 @@ export function gatedPush(db: Db, inner: PushSender, now: () => Date = () => new
           .select({ userId: automations.userId, trigger: automations.trigger, options: automations.options })
           .from(automations)
           .where(and(eq(automations.id, data.scheduleId), eq(automations.userId, userId)));
-        return a && (await quietFor(a)) ? { userId, kind: 'event', refId: randomUUID() } : null;
+        if (a) return (await quietFor(a)) ? { userId, kind: 'event', refId: randomUUID() } : null;
+        const [s] = await db.select({ target: schedules.target }).from(schedules).where(and(eq(schedules.id, data.scheduleId), eq(schedules.userId, userId)));
+        return (s?.target as { origin?: string } | null)?.origin === 'deadline' && (await quietNow(userId)) ? { userId, kind: 'proactive', refId: data.scheduleId } : null;
       });
       if (!held) await inner.sendNotice?.(userId, data, opts);
     },

@@ -1,7 +1,7 @@
 // 예약 엔진·알림(schedule.reminder)·정리(#477). 때 계산은 `@pickle/protocol` 의 `scheduleRule`, 만들고 고치는 것은 `@pickle/events` 의 `schedules` 다.
 import { and, asc, count, desc, eq, exists, inArray, isNotNull, isNull, lt, lte, ne, notExists, notInArray, sql } from 'drizzle-orm';
 import { cards, connections, scheduleRuns, schedules, users } from '@pickle/db';
-import { cancelRunsTx, leadOf, lockScheduleOwner, claimSkipNotice, publishEvent, runsOfDay, sweepUsage, usageStanding, SCHEDULE_LIMITS, UNFINISHED_RUNS, type ScheduleRow, type ScheduleRunRow, type ScheduleRunStatus } from '@pickle/events';
+import { cancelRunsTx, leadOf, lockScheduleOwner, ownOrigin, claimSkipNotice, publishEvent, runsOfDay, sweepUsage, usageStanding, SCHEDULE_LIMITS, UNFINISHED_RUNS, type ScheduleRow, type ScheduleRunRow, type ScheduleRunStatus } from '@pickle/events';
 import { firstNextAt, isMissed, planDue, usageSkippedText, wallTime, type ScheduleKind } from '@pickle/protocol';
 import type { FeatureDeps, WorkerFeature } from '@pickle/core/base/feature.js';
 import { callsLater } from '@pickle/core/base/contactGate.js';
@@ -94,7 +94,7 @@ async function claim(deps: FeatureDeps, id: string, userId: string): Promise<Cla
         const [c] = await tx.select({ id: connections.id }).from(connections).where(and(eq(connections.userId, s.userId), ne(connections.status, 'disconnecting'))).limit(1);
         if (!c) status = 'skipped';
       }
-      if (status === 'queued' && (await runsOfDay(tx, s.userId, plan.slot)) >= DAILY_RUN_MAX) status = 'skipped';
+      if (status === 'queued' && !ownOrigin(s) && (await runsOfDay(tx, s.userId, plan.slot)) >= DAILY_RUN_MAX) status = 'skipped';
       // 예약한 작업만 건너뛴다. 알림·브리핑·전화 예약은 그대로 돈다(명세 21 §3).
       if (status === 'queued' && exhausted && s.kind === 'task' && storedCallOf(s) === null) {
         status = 'skipped';
@@ -291,7 +291,10 @@ async function runReminder(deps: FeatureDeps, runId: string): Promise<void> {
   if (!found) return;
   const { schedule } = found;
   try {
-    await notifySchedule(deps, { userId: schedule.userId, scheduleId: schedule.id, clientId: `schedule-run:${runId}`, text: schedule.instruction || schedule.title, pushTitle: reminderPushTitle(schedule), marks: schedule });
+    // 마감 알림은 보낸이·제목을 예약 이름에 두지 않아 말풍선에 쓸 글을 따로 갖는다(명세 22 §5).
+    const target = schedule.target as { origin?: string; say?: string } | null;
+    const deadline = target?.origin === 'deadline' ? { text: target.say, body: { external: true, record: '[기록] 마감을 알림' } } : null;
+    await notifySchedule(deps, { userId: schedule.userId, scheduleId: schedule.id, clientId: `schedule-run:${runId}`, text: deadline?.text || schedule.instruction || schedule.title, pushTitle: reminderPushTitle(schedule), ...(deadline ? { body: deadline.body } : {}), marks: schedule });
   } catch (e) {
     // 한 번짜리는 다음 차례가 없다. 「도는 중」으로 남겨 정리가 다시 보내게 한다.
     if (ruleOf(schedule).every !== 'once') await finishRun(deps, runId, 'failed');

@@ -92,6 +92,13 @@ function suggest(prompt: string): string {
   const items = [...(prompt.split('[메일]')[1] ?? '').trim().matchAll(/^(\d+)\. ([\s\S]*?)(?=^\d+\. |(?![\s\S]))/gm)].flatMap((m): Array<Record<string, unknown>> => {
     const text = m[2]!;
     const got = /받은 때: (\d{4})-(\d{2})-(\d{2})/.exec(text);
+    const due = /(\d{1,2})월 ?(\d{1,2})일/.exec(text);
+    // 마감의 낱말과 날짜가 있으면 약속이 아니라 마감이다.
+    if (got && due && DEADLINE.test(text) && !/\(광고\)/.test(text)) {
+      const date = new Date(Date.UTC(Number(got[1]), Number(due[1]) - 1, Number(due[2])));
+      if (date.getTime() < Date.UTC(Number(got[1]), Number(got[2]) - 1, Number(got[3]))) date.setUTCFullYear(date.getUTCFullYear() + 1);
+      return [{ mail: Number(m[1]), kind: 'deadline', date: date.toISOString().slice(0, 10), name: '마감' }];
+    }
     const errand = ERRAND_WORDS.find(([, words]) => words.test(text))?.[0];
     const asks = /답장|회신|알려 ?주|가능하(신가요|실까요)|될까요/.test(text);
     const appointment = /약속|회의|미팅|상담|예약|방문|면담|meeting|appointment/i.test(text);
@@ -125,6 +132,13 @@ function extract(prompt: string, system: string): string {
   return JSON.stringify(won ? { price: Number(won.replace(/,/g, '')), currency: 'KRW' } : { price: null });
 }
 
+const DEADLINE = /마감|납부|납기|만료|반납|갱신|결제 예정|제출 기한/;
+
+function dueEvents(prompt: string): string {
+  const items = [...(prompt.split('[일정]')[1] ?? '').trim().matchAll(/^(\d+)\. ([\s\S]*?)(?=^\d+\. |(?![\s\S]))/gm)].filter((m) => DEADLINE.test(m[2]!)).map((m) => ({ event: Number(m[1]) }));
+  return JSON.stringify({ items });
+}
+
 export const automationRules: FeatureRule = (r, said, system, tools) => {
   // 먼저 말하기의 「초안 써 줘」가 읽는 모델에 쓰게 한 답장.
   if (system.startsWith('너는 사용자를 대신해 메일 본문을') && JSON.stringify(r.messages).includes('메일이 묻는 것에 답하되')) return [{ type: 'text', text: '안녕하세요. 메일 잘 받았습니다. 확인해서 다시 알려 드리겠습니다.' }];
@@ -134,7 +148,7 @@ export const automationRules: FeatureRule = (r, said, system, tools) => {
     const accept = /(초안|답장).*써 ?줘|^응,? ?(써|맡)/.test(said);
     if (accept || /^(괜찮아|됐어|필요 ?없)/.test(said)) return use('answer_suggestion', { id: open, accept, quote: said });
   }
-  const reads = system.startsWith('너는 새 메일이 사용자가 말한 조건에') ? judge : system.startsWith('너는 새 메일에서 사용자에게 먼저 알릴') ? suggest : system.startsWith('너는 웹 페이지 글에서 정해진 값만 뽑는다') ? extract : null;
+  const reads = system.startsWith('너는 새 메일이 사용자가 말한 조건에') ? judge : system.startsWith('너는 새 메일에서 사용자에게 먼저 알릴') ? suggest : system.startsWith('너는 새 일정에서 마감을') ? dueEvents : system.startsWith('너는 웹 페이지 글에서 정해진 값만 뽑는다') ? extract : null;
   if (reads) {
     const content = r.messages.at(-1)?.content;
     return [{ type: 'text', text: reads(typeof content === 'string' ? content : (content ?? []).map((b) => (b as { text?: string }).text ?? '').join('\n'), system) }];

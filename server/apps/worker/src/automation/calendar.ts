@@ -1,6 +1,8 @@
 // 일정으로 시작하는 자동화의 확인(명세 11 §8). `changed` 는 증분 동기, `before` 는 앞으로의 일정을 읽고 때가 된 것만 다시 읽어 알린다.
 // 신호에는 가린 제목과 시각만 싣고, 저장하는 것은 일정 id 와 시각뿐이다.
 import { and, eq, inArray, sql } from 'drizzle-orm';
+import { logFailure, ReaderError } from '@pickle/agent';
+import { isOff, muted, proactiveOf, sinceOn } from '@pickle/core/base/proactive.js';
 import { automations as automationRows, pendingActions, users } from '@pickle/db';
 import { CHECK_EVERY, DEFAULT_TIME_ZONE, instantOf, wallTime, type CalendarTrigger } from '@pickle/protocol';
 import { googleCalendarWatch, type CalendarWatch, type WatchedEvent } from '../connect/calendarWatch.js';
@@ -9,7 +11,10 @@ import { ConnectionClosed } from '@pickle/core/connect/google.js';
 import { outsideLine } from '@pickle/core/connect/mask.js';
 import type { FeatureDeps, WorkerFeature } from '@pickle/core/base/feature.js';
 import { notifySchedule } from '@pickle/core/schedule/runs.js';
-import type { AutomationRow, ConnectionWatcher, Signal } from '@pickle/core/base/automationContract.js';
+import type { AutomationRow, ConnectionRow, ConnectionWatcher, Signal } from '@pickle/core/base/automationContract.js';
+import { createDeadlines, type Deadline } from '../proactive/deadline.js';
+import { judgeEvents } from '../proactive/judge.js';
+import { postSuggestions } from '../proactive/suggestions.js';
 import { droppedSince, saveWatchCursor, watchCursor } from './cursor.js';
 import { readFailed } from './failure.js';
 import { watchSecret } from './secrets.js';
@@ -40,6 +45,40 @@ interface CalendarState {
   /** `changed` 가 옮김의 앞 시각을 알도록 둔, 본 적 있는 앞으로의 일정(id 마다 시각만). */
   seen?: Record<string, Seen>;
   refused?: number;
+  /** 새 일정의 마감 판정이 실패하기 시작한 때. */
+  proactiveFailedAt?: string;
+}
+
+/** 판정이 이만큼 이어서 실패하면 그 묶음은 건너뛴다(명세 22 §9). */
+const JUDGE_GIVE_UP_MS = 60 * MINUTE;
+
+/**
+ * 앞 확인 뒤에 새로 잡힌 일정에서 마감을 찾는다(명세 22 §5). 피클이 넣은 것은 앞에서 빠졌다.
+ * 모델이 답하지 않으면 `failedSince` 를 돌려준다: 커서를 두고 다음에 다시 한다.
+ */
+async function newDeadlines(
+  deps: FeatureDeps,
+  connection: ConnectionRow,
+  events: WatchedEvent[],
+  o: { timeZone: string; state: CalendarState },
+): Promise<{ deadlines: Deadline[]; failedSince?: string }> {
+  const proactive = await proactiveOf(deps.db, connection.userId);
+  if (!connection.proactiveSince || isOff(proactive, 'deadline')) return { deadlines: [] };
+  const now = deps.now();
+  const since = Math.max(sinceOn(proactive, 'deadline', connection.proactiveSince).getTime(), Date.parse(o.state.checkedAt ?? '') || 0);
+  const day = (at: Date) => wallTime(at, o.timeZone).toISOString().slice(0, 10);
+  const fresh = events
+    .filter((e) => !e.cancelled && !e.declined && !e.recurring && e.start && e.created.getTime() > since && day(e.start) >= day(now) && !muted(proactive.mutes, { titles: [e.title] }))
+    .map((e) => ({ key: `event:${connection.id}:${e.seriesId ?? e.id}`, date: day(e.start!), title: e.title }));
+  if (fresh.length === 0) return { deadlines: [] };
+  try {
+    return { deadlines: (await judgeEvents(deps, { userId: connection.userId, events: fresh })).map((e) => ({ key: e.key, date: e.date, subject: e.title })) };
+  } catch (e) {
+    if (!(e instanceof ReaderError)) throw e;
+    logFailure('proactive_event_judge_failed', { connectionId: connection.id }, e);
+    const failed = o.state.proactiveFailedAt ?? now.toISOString();
+    return { deadlines: [], ...(now.getTime() - Date.parse(failed) < JUDGE_GIVE_UP_MS ? { failedSince: failed } : {}) };
+  }
 }
 
 const triggerOfCalendar = (a: AutomationRow) => a.trigger as CalendarTrigger;
@@ -209,9 +248,11 @@ export const calendarWatcher: ConnectionWatcher = {
       let events: WatchedEvent[] = [];
       let all: WatchedEvent[] | undefined;
       let updated: WatchedEvent[] = [];
-      if (changed.length > 0) {
+      // 먼저 말하기는 자동화가 없어도 새 일정을 본다.
+      const watching = !!connection.proactiveSince;
+      if (changed.length > 0 || watching) {
         // 보고 있던 자동화가 하나도 없으면 남은 위치를 잇지 않고 지금부터 본다.
-        const got = await watch.changes(changed.some((a) => a.baselineAt) ? (state.token ?? null) : null);
+        const got = await watch.changes(watching || changed.some((a) => a.baselineAt) ? (state.token ?? null) : null);
         next.token = got.token;
         next.checkedAt = now.toISOString();
         all = got.all;
@@ -221,6 +262,9 @@ export const calendarWatcher: ConnectionWatcher = {
       }
       const furthest = Math.max(0, ...before.map((a) => (triggerOfCalendar(a) as { minutes: number }).minutes));
       const coming = before.length > 0 ? await watch.list(now, new Date(now.getTime() + furthest * MINUTE + DAY)) : [];
+
+      const proactive = await newDeadlines(deps, connection, events, { timeZone, state });
+      if (proactive.failedSince) Object.assign(next, { token: state.token, checkedAt: state.checkedAt, proactiveFailedAt: proactive.failedSince });
 
       // 전체를 다시 읽었으면 앞의 기억은 버린다.
       if (changed.length > 0) next.seen = remember(all ? {} : (state.seen ?? {}), [...(all ?? []), ...coming], updated, now.getTime());
@@ -251,7 +295,8 @@ export const calendarWatcher: ConnectionWatcher = {
         const again = dropped.filter((d) => d.on).map((d) => d.before.id);
         if (again.length > 0) await tx.update(automationRows).set({ nextCheckAt: now }).where(inArray(automationRows.id, again));
       };
-      return { automations: results, commit };
+      const after = async () => postSuggestions(deps, connection.userId, { deadlines: await createDeadlines(deps, connection.userId, proactive.deadlines) });
+      return { automations: results, commit, after };
     } catch (e) {
       return readFailed(e, { connectionId: connection.id, automations, now, refused: state.refused ?? 0, saveRefused: (refused) => save({ ...state, refused }) });
     }

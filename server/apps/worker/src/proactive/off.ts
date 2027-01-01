@@ -125,7 +125,7 @@ export async function applyProactive(deps: FeatureDeps, userId: string, c: Chang
       if (!dropped && !(c.kinds.includes(kind) && s.state === 'on')) continue;
       await tx
         .update(schedules)
-        .set({ version: s.version + 1, nextAt: null, ...(dropped ? { deletedAt: now, instruction: '' } : { state: 'paused', pausedReason: 'proactive' }) })
+        .set({ version: s.version + 1, nextAt: null, ...(dropped ? { deletedAt: now, instruction: '', target: sql`${schedules.target} - 'say' - 'from' - 'subject'` } : { state: 'paused', pausedReason: 'proactive' }) })
         .where(eq(schedules.id, s.id));
       await cancelRunsTx(tx, s.id, now, { running: true });
       await tx.delete(heldNotices).where(and(eq(heldNotices.userId, userId), eq(heldNotices.kind, 'proactive'), eq(heldNotices.refId, s.id)));

@@ -25,7 +25,7 @@ import {
   type WireAutomationRun,
 } from '@pickle/protocol';
 import { publishEvent } from './bus.js';
-import { CYCLE_DAILY_MAX, CYCLE_LIMIT_TEXT, INSTRUCTION_MAX, lockScheduleOwner, ON_LIMIT_TEXT, ScheduleError, SCHEDULE_LIMITS, UNFINISHED_RUNS } from './scheduleLimits.js';
+import { CYCLE_DAILY_MAX, CYCLE_LIMIT_TEXT, INSTRUCTION_MAX, lockScheduleOwner, notOwnOrigin, ON_LIMIT_TEXT, ScheduleError, SCHEDULE_LIMITS, UNFINISHED_RUNS } from './scheduleLimits.js';
 
 export type AutomationRecord = typeof automations.$inferSelect;
 
@@ -94,7 +94,7 @@ export async function assertOnRoom(tx: DbExecutor, userId: string, adding: { cyc
   const [plain] = await tx
     .select({ n: count() })
     .from(schedules)
-    .where(and(eq(schedules.userId, userId), eq(schedules.state, 'on'), isNull(schedules.deletedAt), ne(schedules.kind, 'briefing'), ...(except ? [ne(schedules.id, except)] : [])));
+    .where(and(eq(schedules.userId, userId), eq(schedules.state, 'on'), isNull(schedules.deletedAt), ne(schedules.kind, 'briefing'), notOwnOrigin, ...(except ? [ne(schedules.id, except)] : [])));
   const own = await tx
     .select({ trigger: automations.trigger })
     .from(automations)
@@ -113,7 +113,7 @@ export async function runsOfDay(tx: DbExecutor, userId: string, slot: Date): Pro
     .from(scheduleRuns)
     .leftJoin(schedules, eq(schedules.id, scheduleRuns.scheduleId))
     .leftJoin(automations, eq(automations.id, scheduleRuns.automationId))
-    .where(and(or(eq(schedules.userId, userId), eq(automations.userId, userId)), gte(scheduleRuns.slot, day), lt(scheduleRuns.slot, new Date(day.getTime() + DAY)), notInArray(scheduleRuns.status, ['skipped', 'missed', 'cancelled'])));
+    .where(and(or(eq(schedules.userId, userId), eq(automations.userId, userId)), or(isNull(schedules.id), notOwnOrigin), gte(scheduleRuns.slot, day), lt(scheduleRuns.slot, new Date(day.getTime() + DAY)), notInArray(scheduleRuns.status, ['skipped', 'missed', 'cancelled'])));
   return row!.n;
 }
 

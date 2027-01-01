@@ -917,6 +917,7 @@ export const connections = pgTable(
     watchLeaseUntil: ts('watch_lease_until'),
     /** 먼저 말하기의 다음 확인 때와 보기 시작한 때(명세 22 §4). */
     nextWatchAt: ts('next_watch_at'),
+    nextCalendarWatchAt: ts('next_calendar_watch_at'),
     proactiveSince: ts('proactive_since'),
     /** 이 앱에서 안 것을 상대에게 말하는가(명세 18 §8). */
     peerShare: text('peer_share').$type<'never' | 'by_level'>().notNull().default('never'),

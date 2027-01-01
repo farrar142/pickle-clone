@@ -1,5 +1,5 @@
 // 먼저 말하기의 worker 모듈(명세 22 §4). 확인 자체는 자동화와 같은 연결 확인(`mailWatcher`)이 한다: 여기서는 때를 잡는다.
-import { and, eq, isNull, lte, or, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNull, lte, or, sql } from 'drizzle-orm';
 import { logFailure } from '@pickle/agent';
 import type { WorkerFeature, FeatureDeps } from '@pickle/core/base/feature.js';
 import { connections, pendingActions, users } from '@pickle/db';
@@ -35,22 +35,49 @@ async function claimMail(deps: FeatureDeps): Promise<void> {
     )
     .orderBy(sql`${connections.nextWatchAt} ASC NULLS FIRST`)
     .limit(CLAIM_BATCH);
-  for (const c of due) {
-    try {
-      const claimed = await deps.db
-        .update(connections)
-        .set({
-          watchLeaseUntil: new Date(now.getTime() + LEASE_MS),
-          nextWatchAt: new Date(now.getTime() + CHECK_EVERY_MS),
-          proactiveSince: sql`COALESCE(${connections.proactiveSince}, ${now.toISOString()}::timestamptz)`,
-        })
-        .where(and(eq(connections.id, c.id), free(now)))
-        .returning({ id: connections.id });
-      if (claimed.length > 0) await deps.queues.automations.add('check', { kind: 'connection', userId: c.userId, connectionId: c.id, trigger: 'mail' }, { jobId: `watch-${c.id}-mail` });
-    } catch (e) {
-      logFailure('proactive_claim_failed', { connectionId: c.id }, e);
-    }
+  for (const c of due) await claim(deps, c, 'mail', now);
+}
+
+async function claim(deps: FeatureDeps, c: { id: string; userId: string }, trigger: 'mail' | 'calendar', now: Date): Promise<void> {
+  try {
+    const next = new Date(now.getTime() + CHECK_EVERY_MS);
+    const claimed = await deps.db
+      .update(connections)
+      .set({
+        watchLeaseUntil: new Date(now.getTime() + LEASE_MS),
+        ...(trigger === 'mail' ? { nextWatchAt: next } : { nextCalendarWatchAt: next }),
+        proactiveSince: sql`COALESCE(${connections.proactiveSince}, ${now.toISOString()}::timestamptz)`,
+      })
+      .where(and(eq(connections.id, c.id), free(now)))
+      .returning({ id: connections.id });
+    if (claimed.length > 0) await deps.queues.automations.add('check', { kind: 'connection', userId: c.userId, connectionId: c.id, trigger }, { jobId: `watch-${c.id}-${trigger}` });
+  } catch (e) {
+    logFailure('proactive_claim_failed', { connectionId: c.id }, e);
   }
+}
+
+/** 일정의 확인 때는 메일과 따로 잡는다. 임대는 나눠 써 한쪽이 도는 동안 다른 쪽은 다음 훑기에 잡힌다. */
+async function claimCalendar(deps: FeatureDeps): Promise<void> {
+  const now = deps.now();
+  const due = await deps.db
+    .select({ id: connections.id, userId: connections.userId })
+    .from(connections)
+    .innerJoin(users, eq(users.id, connections.userId))
+    .where(
+      and(
+        eq(connections.calendarOn, true),
+        inArray(connections.provider, ['google', 'microsoft']),
+        eq(connections.status, 'connected'),
+        or(isNull(connections.nextCalendarWatchAt), lte(connections.nextCalendarWatchAt, now)),
+        free(now),
+        isNull(users.suspendedAt),
+        isNull(users.deletingAt),
+        isNull(users.deletedAt),
+      ),
+    )
+    .orderBy(sql`${connections.nextCalendarWatchAt} ASC NULLS FIRST`)
+    .limit(CLAIM_BATCH);
+  for (const c of due) await claim(deps, c, 'calendar', now);
 }
 
 export const proactiveFeature: WorkerFeature = {
@@ -62,6 +89,7 @@ export const proactiveFeature: WorkerFeature = {
     await releaseHeld(deps);
     await requeueAccepted(deps);
     await claimMail(deps);
+    await claimCalendar(deps);
     const createdBefore = new Date(deps.now().getTime() - REPOST_AFTER_MS);
     const left = await deps.db
       .selectDistinct({ userId: pendingActions.userId })
