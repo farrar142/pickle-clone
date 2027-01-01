@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import type { TicketKind } from '@pickle/protocol';
 
 /** 티켓 단건 결제를 받는 스토어. 구현이 없는 배포는 구매를 내놓지 않는다. */
@@ -32,6 +33,11 @@ export class StubTicketStore implements TicketStore {
     if (headers['x-store-secret'] !== this.secret || typeof orderId !== 'string' || (type !== 'paid' && type !== 'refunded')) return null;
     return { orderId, type } as const;
   }
+}
+
+/** `TICKET_STORE_PROVIDER=stub` 은 결제 없이 티켓을 주므로 `STUB_ALLOW=1` 일 때만 켜진다. */
+export function ticketStoreFromEnv(env: NodeJS.ProcessEnv): TicketStore | undefined {
+  return env.TICKET_STORE_PROVIDER?.trim() === 'stub' && env.STUB_ALLOW === '1' ? new StubTicketStore(randomUUID()) : undefined;
 }
 
 export type StorePlatform = 'android' | 'ios';

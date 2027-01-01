@@ -2,7 +2,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { and, eq, inArray } from 'drizzle-orm';
 import { invites, messages, phoneCalls, pickles, usageTickets, users } from '@pickle/db';
-import { StubTicketStore, type AppTicketStore } from '@pickle/core/purchase/ticketStore.js';
+import { StubTicketStore, ticketStoreFromEnv, type AppTicketStore } from '@pickle/core/purchase/ticketStore.js';
 import { changeAutonomyTx, chargeUsage, decideReview, ensureUsage, pendingReviews, phoneLimitReached, usageSettings } from '@pickle/events';
 import { CALL_LIMITS } from '@pickle/protocol';
 import { bearer, createHarness, newSession, type Harness } from './helpers.js';
@@ -303,5 +303,30 @@ describe('앱 스토어 구매 확인', () => {
     expect(await confirm(a)).toEqual({ status: 'paid' });
     expect((await call(a, 'GET', '/v1/usage')).json()).toMatchObject({ tickets: 1 });
     expect((await call(b, 'GET', '/v1/usage')).json()).toMatchObject({ tickets: 0 });
+  });
+});
+
+describe('값 없이 처음 띄운 서버의 구매', () => {
+  let h: Harness;
+  beforeAll(async () => {
+    // start.sh 가 빈 설정에 채우는 값.
+    const ticketStore = ticketStoreFromEnv({ TICKET_STORE_PROVIDER: 'stub', STUB_ALLOW: '1' });
+    h = await createHarness({}, ticketStore ? { ticketStore } : {});
+  });
+  afterAll(async () => {
+    await h.close();
+  });
+
+  it('가게 목록을 보고 사면 티켓이 는다', async () => {
+    const s = await newSession(h);
+    const call = (method: 'GET' | 'POST', url: string, payload?: object) => h.app.inject({ method, url, headers: bearer(s), ...(payload ? { payload } : {}) });
+    expect((await call('GET', '/v1/usage/shop?platform=android')).json().items).toHaveLength(2);
+    expect((await call('POST', '/v1/usage/purchases', { kind: 'full', platform: 'android' })).json()).toMatchObject({ status: 'paid', url: null });
+    expect((await call('GET', '/v1/usage')).json()).toMatchObject({ tickets: 1 });
+  });
+
+  it('STUB_ALLOW 가 없으면 스텁 스토어가 없다', () => {
+    expect(ticketStoreFromEnv({ TICKET_STORE_PROVIDER: 'stub' })).toBeUndefined();
+    expect(ticketStoreFromEnv({ STUB_ALLOW: '1' })).toBeUndefined();
   });
 });
