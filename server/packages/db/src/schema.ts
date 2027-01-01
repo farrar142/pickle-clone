@@ -1390,6 +1390,8 @@ export const phoneLines = pgTable(
     seq: integer('seq').notNull(),
     speaker: text('speaker').$type<'pickle' | 'other'>().notNull(),
     text: text('text').notNull(),
+    /** 통화 언어가 사용자의 언어와 다를 때 기록 화면에 보일 옮긴 글. */
+    shown: text('shown'),
     createdAt: createdAt(),
   },
   (t) => [primaryKey({ columns: [t.phoneCallId, t.seq] }), check('phone_lines_speaker_check', sql`${t.speaker} IN ('pickle', 'other')`)],
