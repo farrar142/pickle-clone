@@ -20,6 +20,7 @@ struct iOSApp: App {
             model: UIDevice.current.model,
             phoneKey: developmentPhoneKey(),
             newCallEngine: { LiveKitCallEngine() },
+            systemCall: PickleSystemCall(),
             allowRemoteHttp: isDeviceTest,
             widgetGroup: setting("PickleAppGroup"),
             widgetKeychainGroup: setting("PickleKeychainGroup"),

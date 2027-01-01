@@ -36,6 +36,8 @@ fun callEntry(
     foregroundName: () -> String,
     now: () -> Long,
     onCancelled: (String) -> Unit = {},
+    /** 받는 전화가 띄우는 것. */
+    phoneForeground: CallForeground = foreground,
 ): CallEntry {
     val backend = object : CallBackend {
         override suspend fun create() = sessions.authorized { api.createCall(it) }
@@ -64,7 +66,7 @@ fun callEntry(
 
         override suspend fun script(id: String, script: String) = sessions.authorized { api.choosePhoneScript(it, id, script) }
     }
-    val phone = PhoneCallController(scope, phoneBackend, { newTransport(false) }, foreground, controller.proactive.events, foregroundName, onCancelled)
+    val phone = PhoneCallController(scope, phoneBackend, { newTransport(false) }, phoneForeground, controller.proactive.events, foregroundName, onCancelled)
     scope.launch {
         controller.screen.collect {
             if (it is Screen.Login || it is Screen.Invite) {

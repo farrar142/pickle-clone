@@ -19,6 +19,8 @@
     <string name="invite_card_title">Let’s be friends on Pickle</string>
     <string name="invite_message">Let’s be friends on Pickle %1$s</string>
     <string name="invite_messenger">Messenger</string>
+    <string name="invite_kakao">KakaoTalk</string>
+    <string name="invite_line">LINE</string>
     <string name="invite_sms">Text message</string>
     <string name="invite_copy_link">Copy link</string>
 </resources>

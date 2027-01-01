@@ -589,7 +589,7 @@ class Vault(
      * 인증번호의 「확인」과 「맡기기」(명세 §5): 접근을 늘린 뒤 노드 메모리에 맡기고(`deposit`) id 만 api 에 답한다.
      * 접근이 꺼져 있으면 아무것도 맡기지 않고 [VaultError.AccessOff]. [site] 가 `null` 이면 사이트를 정하지 않는다.
      */
-    suspend fun handOver(requestId: String, site: String?, value: String): VaultError? {
+    suspend fun handOver(requestId: String, site: String?, value: String, typedInChat: Boolean = false): VaultError? {
         val stored = site?.let(::storedSite)
         if (!VaultValues.isOneTimeValue(value) || stored != null && !VaultValues.isHost(stored)) return VaultError.Invalid
         return withReadyKeys { keys, userId, overview ->
@@ -615,7 +615,7 @@ class Vault(
                     is VaultResult.Ok -> if (r.value.ok) null else VaultError.Failed
                 }
             }
-            deposited ?: answer { api.completeOneTime(it, requestId, id) }
+            deposited ?: answer { api.completeOneTime(it, requestId, id, typedInChat) }
         }
     }
 

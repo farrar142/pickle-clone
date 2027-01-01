@@ -220,6 +220,7 @@ export function createCallTurn(deps: CallTurnDeps): CallTurn {
       call: true,
       said: languageOf(text, u.locale) ?? u.locale,
       locale: u.locale,
+      country: u.country,
       userName: u.name ?? '사용자',
       pickleName: state.pickleName,
       speechStyle: state.speechStyle,

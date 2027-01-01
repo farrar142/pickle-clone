@@ -22,6 +22,8 @@ import app.pickleclone.ui.resources.incoming_call_ask
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import app.pickleclone.protocol.openCodeCard
+import app.pickleclone.protocol.typedLoginCode
 import kotlinx.coroutines.launch
 import app.pickleclone.designsystem.OverlayScreen
 import app.pickleclone.ui.call.PhoneVerifyHost
@@ -815,6 +817,7 @@ fun HomeScreen(pickleName: String?, chat: app.pickleclone.protocol.ChatEngine, a
     // 화면에서 뒤로 나와도 카드가 남은 시간을 보인다.
     val countdowns = openTakeover?.let { open -> open.engine.state.collectAsState().value.countdown?.let { mapOf(open.requestId to it) } }.orEmpty()
     val reopenText = stringResource(Res.string.takeover_reopen_message)
+    val sending = rememberCoroutineScope()
     val takeoverActions = TakeoverCardActions(
         takeovers.canOpen, takeovers::show, takeovers::answer, takeoverAnswers, countdowns,
         pickleName = pickleName ?: appName(),
@@ -849,6 +852,17 @@ fun HomeScreen(pickleName: String?, chat: app.pickleclone.protocol.ChatEngine, a
     androidx.compose.runtime.LaunchedEffect(chatRequests) { if (chatRequests > 0) rewinding = null }
     rewinding?.let { id -> RewindDialog(id, chat::rewind) { rewinding = null } }
     CompositionLocalProvider(LocalTransferSignals provides transferSignals, LocalAttachments provides attachments, LocalBubbleActions provides bubbleActions) {
-        ChatHomeScreen(pickleName, state, onSend = askingNotificationOnFirstSend { chat.send(it, attachments.tray.take(), dictation?.marks?.spansForSending(it).orEmpty()) }, onChoose = chat::choose, onSignOut = onSignOut, onRetry = chat::retry, rejections = remember(chat) { SendRejections(chat::discard, chat::rejectionSeen) }, memory = chat.memory, archive = list, viewer = viewer, archiveActions = archiveActions, cards = rememberCardsUi(state, bundles).copy(onAnswerPermission = chat::answerPermission, vault = vault, takeover = takeoverActions, peer = peer), chatRequests = chatRequests, loadDevices = loadDevices, focusCardId = focusCardId, onCardFocused = onCardFocused, notifications = notifications, permission = permission, onLoadOlder = chat::loadOlder, find = chat.takeIf { searchServed }, window = windowActions)
+        ChatHomeScreen(pickleName, state, onSend = askingNotificationOnFirstSend { text ->
+            val files = attachments.tray.take()
+            val spans = dictation?.marks?.spansForSending(text).orEmpty()
+            // 인증번호 카드가 열려 있으면 채팅에 적은 번호는 그 입력에만 쓴다(명세 21 §16.9). 못 맡기면 그대로 보내고 서버가 가려 남긴다.
+            val card = openCodeCard(state.cards).takeIf { files.isEmpty() }
+            val code = card?.let { typedLoginCode(text) }
+            if (vault != null && card != null && code != null) {
+                sending.launch { if (vault.handOver(card.requestId, card.site, code, typedInChat = true) != null) chat.send(text, files, spans) }
+            } else {
+                chat.send(text, files, spans)
+            }
+        }, onChoose = chat::choose, onSignOut = onSignOut, onRetry = chat::retry, rejections = remember(chat) { SendRejections(chat::discard, chat::rejectionSeen) }, memory = chat.memory, archive = list, viewer = viewer, archiveActions = archiveActions, cards = rememberCardsUi(state, bundles).copy(onAnswerPermission = chat::answerPermission, vault = vault, takeover = takeoverActions, peer = peer), chatRequests = chatRequests, loadDevices = loadDevices, focusCardId = focusCardId, onCardFocused = onCardFocused, notifications = notifications, permission = permission, onLoadOlder = chat::loadOlder, find = chat.takeIf { searchServed }, window = windowActions)
     }
 }
