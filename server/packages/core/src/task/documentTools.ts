@@ -2,7 +2,7 @@ import { jsonSchema, tool, type JSONSchema7, type ModelMessage, type ToolSet } f
 import { and, desc, eq, isNotNull, isNull } from 'drizzle-orm';
 import type { AgentCall } from '@pickle/agent';
 import { artifacts, messages } from '@pickle/db';
-import { artifactsOfTask, inheritedMarks, userLocale } from '@pickle/events';
+import { artifactsOfTask, inheritedMarks, userLocale, scanFile } from '@pickle/events';
 import { sanitizeFileName } from '@pickle/storage';
 import { launcherUrlOf } from '../base/config.js';
 import type { FeatureDeps, TaskContext, TaskTools, WorkerFeature } from '../base/feature.js';
@@ -201,7 +201,8 @@ function documentTasks(url: string, send: typeof fetch, deps: FeatureDeps, ctx: 
     if (row.tainted) await markTask(db, taskId, await readNow(db));
     await store.put(row.objectKey, file.data, row.mime);
     const size = file.data.byteLength;
-    const [kept] = await db.update(artifacts).set({ document, size, ...(await inheritedMarks(db, taskId, row)) }).where(and(eq(artifacts.id, row.id), isNull(artifacts.deletedAt))).returning({ id: artifacts.id });
+    const scan = await scanFile(file.data, row.name);
+    const [kept] = await db.update(artifacts).set({ document, size, scan, ...(await inheritedMarks(db, taskId, row)) }).where(and(eq(artifacts.id, row.id), isNull(artifacts.deletedAt))).returning({ id: artifacts.id });
     if (!kept) {
       // 만드는 사이에 지웠다: 방금 올린 객체를 거둔다.
       await store.delete(row.objectKey);

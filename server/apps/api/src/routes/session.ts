@@ -70,12 +70,18 @@ export function registerSessionRoutes(app: FastifyInstance, ctx: AppContext): vo
     const bad = () => sendError(reply, new ApiError(401, 'invalid_refresh', '다시 로그인해 주세요.'));
     if (!token || !sid) return bad();
     const hash = sha256Hex(token);
+    const endedBy = (reason: 'remote' | 'limit' | 'protection') => sendError(reply, new ApiError(401, `signed_out_${reason}`, '다시 로그인해 주세요.'));
     const at = new Date(now());
     const alive = and(eq(sessions.id, sid), isNull(sessions.revokedAt), gt(sessions.expiresAt, at));
 
     // 1) 현재 토큰이면 회전한다. 같은 토큰으로 동시에 와도 조건부 UPDATE 라 한 쪽만 이긴다.
     const [cur] = await db.select().from(sessions).where(alive).limit(1);
-    if (!cur) return (await wasDeletedSession(db, sid)) ? sendError(reply, new ApiError(401, ACCOUNT_DELETED, '지운 계정이에요.')) : bad();
+    if (!cur) {
+      if (await wasDeletedSession(db, sid)) return sendError(reply, new ApiError(401, ACCOUNT_DELETED, '지운 계정이에요.'));
+      // 남이 끝낸 세션이면 그 기기의 토큰을 가진 쪽에만 까닭을 알린다.
+      const [ended] = await db.select({ reason: sessions.endReason, hash: sessions.refreshHash, prev: sessions.prevRefreshHash }).from(sessions).where(eq(sessions.id, sid)).limit(1);
+      return ended?.reason && (ended.hash === hash || ended.prev === hash) ? endedBy(ended.reason) : bad();
+    }
     // 끈 방식의 세션은 갱신하지 않는다(갱신할 때마다 만료가 늘어난다). 방식을 적기 전의 세션은 그대로 둔다.
     if (cur.method && !(cur.method === 'passkey' ? config.passkey : config.loginMethods.includes(cur.method))) return bad();
     if (cur.refreshHash === hash) {
@@ -110,10 +116,11 @@ export function registerSessionRoutes(app: FastifyInstance, ctx: AppContext): vo
         };
       }
       // 유예가 지난 뒤 직전 토큰이 또 왔다: 토큰이 새어 나갔을 수 있어 세션을 닫는다.
-      await db.update(sessions).set({ revokedAt: at }).where(eq(sessions.id, sid));
+      await db.update(sessions).set({ revokedAt: at, endReason: 'protection' }).where(eq(sessions.id, sid));
       await publishSessionCut(ctx.redis, [sid]);
       await clearTransfer(ctx.redis, s.userId);
       await cutLive(db, ctx.redis, [s.userId]);
+      return endedBy('protection');
     }
     return bad();
   });

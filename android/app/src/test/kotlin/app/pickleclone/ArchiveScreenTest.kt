@@ -1,5 +1,11 @@
 package app.pickleclone
 
+import app.pickleclone.ui.isRiskyFile
+import app.pickleclone.ui.ArchiveTab
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.performTouchInput
 import android.webkit.WebView
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -191,6 +197,44 @@ class ArchiveScreenTest {
         rule.onNodeWithTag("video").assertExists()
         rule.onNodeWithText("동영상 · 2.0 KB · ", substring = true).assertExists()
         assertEquals(listOf("v1"), fetched)
+    }
+
+    @Test
+    fun 길게_눌러_여러_파일을_골라_한_번에_지운다() {
+        val gone = mutableListOf<String>()
+        rule.setContent { PickleTheme { ArchiveTab(ArchiveState(listOf(a1, a2), loaded = true), ArchiveActions(onDelete = { gone += it.id })) } }
+        rule.onNodeWithText("데이트_코스.md").performTouchInput { longClick() }
+        rule.onNodeWithText("맛집.md").performClick()
+        rule.onNodeWithText("2개 선택").assertExists()
+        rule.onNodeWithText("지우기").performClick()
+        rule.onNodeWithText("파일 2개를 지울까요?").assertExists()
+        rule.onAllNodesWithText("지우기")[1].performClick()
+        assertEquals(setOf("a1", "a2"), gone.toSet())
+    }
+
+    @Test
+    fun 검사하지_않은_파일과_위험한_파일을_표시한다() {
+        rule.setContent { PickleTheme { ArchiveTab(ArchiveState(listOf(a1, a2.copy(scan = "flagged"), a1.copy(id = "a3", name = "깨끗.md", scan = "clean")), loaded = true), ArchiveActions()) } }
+        rule.onAllNodesWithText("검사 안 됨", substring = true).assertCountEquals(1)
+        rule.onAllNodesWithText("위험한 파일", substring = true).assertCountEquals(1)
+    }
+
+    @Test
+    fun 위험할_수_있는_파일은_열기_전에_묻는다() {
+        assertTrue(isRiskyFile("app.APK", "application/octet-stream"))
+        assertTrue(isRiskyFile("a", "application/zip"))
+        assertFalse(isRiskyFile("가게.pdf", "application/pdf"))
+    }
+
+    @Test
+    fun 동영상_재생_속도를_고른다() {
+        val video = Artifact("v1", null, "clip.mp4", "video/mp4", 10, "$year-12-03T00:00:00Z")
+        rule.setContent { PickleTheme { ArchiveTab(ArchiveState(listOf(video), loaded = true), ArchiveActions(onFetch = { "/tmp/clip.mp4" })) } }
+        rule.onNodeWithText("미디어").performClick()
+        rule.onNodeWithContentDescription("clip.mp4").performClick()
+        rule.onNodeWithText("1×").assertIsSelected()
+        rule.onNodeWithText("1.5×").performClick()
+        rule.onNodeWithText("1.5×").assertIsSelected()
     }
 
     @Test

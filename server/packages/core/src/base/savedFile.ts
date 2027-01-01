@@ -23,7 +23,7 @@ export async function saveFile(o: { db: Db; redis: Redis; store: ObjectStore; us
   const [name] = fileNames([o.name], (await artifactsOfTask(o.db, o.taskId)).map((a) => a.name));
   const objectKey = artifactKey(o.userId, o.taskId, name!);
   await o.store.put(objectKey, o.data, o.mime);
-  const art = await recordArtifact(o.db, o.redis, { userId: o.userId, taskId: o.taskId, name: name!, mime: o.mime, size: o.data.byteLength, objectKey, ...(o.document === undefined ? {} : { document: o.document }), ...(o.tainted ? { tainted: true } : {}) });
+  const art = await recordArtifact(o.db, o.redis, { userId: o.userId, taskId: o.taskId, name: name!, mime: o.mime, size: o.data.byteLength, objectKey, data: o.data, ...(o.document === undefined ? {} : { document: o.document }), ...(o.tainted ? { tainted: true } : {}) });
   await postMessage(o.db, o.redis, {
     userId: o.userId,
     role: 'pickle',

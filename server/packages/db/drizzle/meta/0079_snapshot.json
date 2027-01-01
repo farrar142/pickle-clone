@@ -1,5 +1,5 @@
 {
-  "id": "e4630ad8-ae13-44cf-af48-4997d238c928",
+  "id": "22a3e736-0ccd-4567-b2d0-dac88a45aef8",
   "prevId": "c779d0a8-9679-40cf-8a43-f5a12acea2e2",
   "version": "7",
   "dialect": "postgresql",
@@ -8614,6 +8614,12 @@
           "type": "text",
           "primaryKey": false,
           "notNull": false
+        },
+        "end_reason": {
+          "name": "end_reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {
@@ -9747,27 +9753,6 @@
           "primaryKey": false,
           "notNull": true,
           "default": true
-        },
-        "quiet_on": {
-          "name": "quiet_on",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": true
-        },
-        "quiet_from": {
-          "name": "quiet_from",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 23
-        },
-        "quiet_to": {
-          "name": "quiet_to",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 8
         },
         "notify_progress": {
           "name": "notify_progress",

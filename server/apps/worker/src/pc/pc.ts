@@ -426,7 +426,7 @@ async function keepFile(ctx: PcContext, file: { name: string; mime: string; data
   const mime = /^[\w.+-]+\/[\w.+-]+$/.test(file.mime) ? file.mime : 'application/octet-stream';
   const objectKey = artifactKey(ctx.userId, ctx.taskId, name);
   await ctx.store.put(objectKey, data, mime);
-  const art = await recordArtifact(ctx.db, ctx.redis, { userId: ctx.userId, taskId: ctx.taskId, name, mime, size: data.byteLength, objectKey });
+  const art = await recordArtifact(ctx.db, ctx.redis, { userId: ctx.userId, taskId: ctx.taskId, name, mime, size: data.byteLength, objectKey, data });
   await postMessage(ctx.db, ctx.redis, { userId: ctx.userId, role: 'pickle', kind: 'file', body: { artifactId: art.id, name: art.name, mime: art.mime, size: art.size }, clientId: `task-file:${ctx.taskId}:${name}` });
   return `보관함에 「${name}」 이름으로 저장했다.`;
 }

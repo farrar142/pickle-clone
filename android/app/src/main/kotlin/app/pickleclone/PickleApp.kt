@@ -68,7 +68,7 @@ open class PickleApp : Application() {
 
     /** 앱 잠금과 화면 가리기. 프로세스에 하나다: 새로 시작하면 잠겨 있다. */
     val lock by lazy {
-        AppLock(SharedPrefsDisplayStore(this, "pickle_lock"), android.os.SystemClock::elapsedRealtime).also {
+        AppLock(SharedPrefsDisplayStore(this, "pickle_lock"), now = android.os.SystemClock::elapsedRealtime).also {
             it.onEnabled = { NotificationManagerCompat.from(this).cancelAll() }
         }
     }

@@ -1,5 +1,15 @@
 package app.pickleclone.ui
 
+import app.pickleclone.protocol.SignOutReason
+import androidx.compose.runtime.staticCompositionLocalOf
+import app.pickleclone.ui.resources.devices_sign_out_others
+import app.pickleclone.ui.resources.devices_sign_out_others_confirm
+import app.pickleclone.ui.resources.devices_sign_out_other_confirm
+import app.pickleclone.ui.resources.devices_sign_out_failed
+import app.pickleclone.ui.resources.signed_out_remote
+import app.pickleclone.ui.resources.signed_out_limit
+import app.pickleclone.ui.resources.signed_out_protection
+import app.pickleclone.ui.resources.signed_out_protection_hint
 import androidx.compose.foundation.ScrollState
 import app.pickleclone.ui.basics.HistoryPage
 import app.pickleclone.ui.basics.rememberHistoryServed
@@ -615,12 +625,18 @@ private sealed interface DevicesState {
     data class Loaded(val items: List<LoggedInDevice>) : DevicesState
 }
 
-/** 로그인된 기기(읽기만)와 그 아래 「이 기기에서 로그아웃」. */
+/** 기기 하나(id) 또는 다른 기기 모두(null)를 로그아웃한다. 없으면 목록은 읽기만이다. */
+val LocalDeviceSignOut = staticCompositionLocalOf<(suspend (String?) -> Boolean)?> { null }
+
+/** 로그인된 기기: 하나씩·다른 기기 모두 로그아웃, 그 아래 「이 기기에서 로그아웃」. */
 @Composable
 private fun DeviceList(loadDevices: suspend () -> List<LoggedInDevice>?, onSignOut: () -> Unit) {
     var attempt by remember { mutableIntStateOf(0) }
     var state by remember { mutableStateOf<DevicesState>(DevicesState.Loading) }
     var confirming by rememberSaveable { mutableStateOf(false) }
+    val signOutOther = LocalDeviceSignOut.current
+    // 빈 글은 다른 기기 모두.
+    var target by rememberSaveable { mutableStateOf<String?>(null) }
     LaunchedEffect(attempt) {
         state = DevicesState.Loading
         state = loadDevices()?.let { DevicesState.Loaded(it) } ?: DevicesState.Failed
@@ -637,7 +653,17 @@ private fun DeviceList(loadDevices: suspend () -> List<LoggedInDevice>?, onSignO
     }
     when (val s = state) {
         is DevicesState.Loaded -> LazyColumn(Modifier.fillMaxSize()) {
-            items(s.items, key = { it.id }) { DeviceRow(it) }
+            items(s.items, key = { it.id }) { d -> DeviceRow(d, if (signOutOther == null || d.current) null else ({ target = d.id })) }
+            if (signOutOther != null && s.items.any { !it.current }) {
+                item {
+                    PickleButton(
+                        stringResource(Res.string.devices_sign_out_others),
+                        { target = "" },
+                        Modifier.fillMaxWidth().padding(horizontal = PickleTheme.spacing.screenHorizontal, vertical = PickleTheme.spacing.sm),
+                        kind = ButtonKind.Outline,
+                    )
+                }
+            }
             item { signOut() }
         }
         else -> Column(Modifier.fillMaxSize()) {
@@ -654,11 +680,66 @@ private fun DeviceList(loadDevices: suspend () -> List<LoggedInDevice>?, onSignO
     if (confirming) {
         SignOutConfirm(onDismiss = { confirming = false }, onSignOut)
     }
+    val chosen = target
+    if (chosen != null && signOutOther != null) {
+        OtherSignOutConfirm(
+            name = (state as? DevicesState.Loaded)?.items?.firstOrNull { it.id == chosen }?.model,
+            all = chosen.isEmpty(),
+            signOut = { signOutOther(chosen.ifEmpty { null }) },
+            onDone = {
+                target = null
+                attempt++
+            },
+            onDismiss = { target = null },
+        )
+    }
+}
+
+@Composable
+private fun OtherSignOutConfirm(name: String?, all: Boolean, signOut: suspend () -> Boolean, onDone: () -> Unit, onDismiss: () -> Unit) {
+    var sending by remember { mutableStateOf(false) }
+    var failed by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    PickleConfirmDialog(
+        title = if (all) stringResource(Res.string.devices_sign_out_others_confirm)
+        else stringResource(Res.string.devices_sign_out_other_confirm, name ?: stringResource(Res.string.devices_unknown)),
+        message = if (failed) stringResource(Res.string.devices_sign_out_failed) else null,
+        confirm = stringResource(Res.string.sign_out),
+        onConfirm = {
+            sending = true
+            scope.launch {
+                if (signOut()) onDone() else failed = true
+                sending = false
+            }
+        },
+        onDismiss = onDismiss,
+        dismiss = stringResource(Res.string.cancel),
+        danger = true,
+        confirmEnabled = !sending,
+    )
+}
+
+/** 남이 이 기기를 로그아웃시킨 까닭(명세 21 §16.26). */
+@Composable
+internal fun SignedOutNotice(reason: SignOutReason, onDismiss: () -> Unit) {
+    PickleConfirmDialog(
+        title = stringResource(
+            when (reason) {
+                SignOutReason.OtherDevice -> Res.string.signed_out_remote
+                SignOutReason.TooManyDevices -> Res.string.signed_out_limit
+                SignOutReason.Protection -> Res.string.signed_out_protection
+            },
+        ),
+        message = if (reason == SignOutReason.Protection) stringResource(Res.string.signed_out_protection_hint) else null,
+        confirm = null,
+        onConfirm = {},
+        onDismiss = onDismiss,
+    )
 }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun DeviceRow(d: LoggedInDevice) {
+private fun DeviceRow(d: LoggedInDevice, onSignOut: (() -> Unit)?) {
     Column(Modifier.fillMaxWidth().padding(horizontal = PickleTheme.spacing.screenHorizontal)) {
         Column(Modifier.fillMaxWidth().heightIn(min = PickleTheme.sizes.row).padding(vertical = PickleTheme.spacing.sm)) {
             // 큰 글씨·좁은 화면에서 「이 기기」는 눌려 깨지지 않고 다음 줄로 간다.
@@ -675,6 +756,7 @@ private fun DeviceRow(d: LoggedInDevice) {
                 Text(details.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
+        if (onSignOut != null) PickleButton(stringResource(Res.string.sign_out), onSignOut, kind = ButtonKind.TextDanger)
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
     }
 }
