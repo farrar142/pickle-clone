@@ -576,6 +576,18 @@ CHAT_CLIENT_SECRET=<값>
 
 각 서비스의 앱에 등록할 콜백 주소는 `https://api.<도메인>/v1/mcp/callback` 이다(`PUBLIC_BASE_URL` 뒤에 `/v1/mcp/callback`).
 
+로그인할 때 아래 권한을 요청한다. 서비스의 앱에도 같은 권한을 넣는다.
+
+| 서비스 | 권한 | 확인한 문서 |
+|---|---|---|
+| Notion | 없음 | [MCP 클라이언트 만들기](https://developers.notion.com/guides/mcp/build-mcp-client) |
+| Slack | 사용자 권한(`scope`): `search:read.public` `search:read.private` `search:read.mpim` `search:read.im` `search:read.files` `search:read.users` `channels:history` `groups:history` `mpim:history` `im:history` `channels:read` `groups:read` `mpim:read` `im:read` `chat:write` `users:read` | [MCP 서버](https://docs.slack.dev/ai/slack-mcp-server/), [OAuth 설치](https://docs.slack.dev/authentication/installing-with-oauth/) |
+| Microsoft 365 | 위임 권한 `api://workiq.svc.cloud.microsoft/WorkIQAgent.Ask`(읽기와 쓰기 포함, 관리자 동의), `offline_access` | [권한](https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/work-iq/permissions), [클라이언트 등록](https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/work-iq/claude) |
+| GitHub | `repo` `read:org` `read:user` | [호스트 연동](https://github.com/github/github-mcp-server/blob/main/docs/host-integration.md), [HTTP 서버](https://github.com/github/github-mcp-server/blob/main/docs/streamable-http.md) |
+| X | `tweet.read` `tweet.write` `users.read` `offline.access` | [MCP](https://docs.x.com/tools/mcp), [OAuth 2.0 PKCE](https://docs.x.com/resources/fundamentals/authentication/oauth-2-0/authorization-code) |
+
+Slack 의 MCP 서버는 Marketplace 앱이나 조직 내부 앱만 쓸 수 있다.
+
 ```
 MCP_NOTION=1
 GITHUB_MCP_CLIENT_ID=<값>
