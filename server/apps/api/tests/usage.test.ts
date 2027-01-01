@@ -76,6 +76,15 @@ describe('사용량 API', () => {
     expect(await phoneLimitReached(h.t.db, a.id, new Date(h.clock.now))).toBe(false);
   });
 
+  it('전화 통수의 하루는 새벽 4시(Asia/Seoul)에 바뀐다', async () => {
+    const a = await person();
+    const dawn = new Date('2027-01-06T04:00:00+09:00');
+    const before = new Date(dawn.getTime() - 60_000);
+    await h.t.db.insert(phoneCalls).values(Array.from({ length: CALL_LIMITS.phonePerDay }, () => ({ userId: a.id, label: '치과', purpose: '확인', practice: true, status: 'completed' as const, calledAt: before })));
+    expect(await phoneLimitReached(h.t.db, a.id, before)).toBe(true);
+    expect(await phoneLimitReached(h.t.db, a.id, dawn)).toBe(false);
+  });
+
   it('자동 사용은 켠 사람의 소진에만 한 장 쓰고 채팅에 알린다', async () => {
     const a = await person();
     await a.onboard();

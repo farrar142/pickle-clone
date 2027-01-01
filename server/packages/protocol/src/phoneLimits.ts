@@ -12,7 +12,13 @@ export const INBOUND_LIMITS = {
   keepUnownedMs: 30 * 24 * 60 * 60_000,
 };
 
-/** 하루 통수를 새로 세는 0시. */
+/** 사용자 하루 통수를 새로 세는 새벽 4시(명세 21 §3). 실제·연습 전화가 같다. */
+export function phoneDayStart(now: Date): Date {
+  const shift = 4 * 60 * 60_000;
+  return instantOf(new Date(Math.floor((wallTime(now, PHONE_TIME_ZONE).getTime() - shift) / DAY) * DAY + shift), PHONE_TIME_ZONE);
+}
+
+/** 같은 번호의 하루 상한을 새로 세는 0시. */
 export function realPhoneDayStart(now: Date): Date {
   return instantOf(new Date(Math.floor(wallTime(now, PHONE_TIME_ZONE).getTime() / DAY) * DAY), PHONE_TIME_ZONE);
 }

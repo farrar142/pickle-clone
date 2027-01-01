@@ -211,6 +211,7 @@ class CallController(
             "phone" -> CallNotice.Phone
             "silence" -> CallNotice.Silence
             "max_length" -> CallNotice.MaxLength
+            "usage_exhausted" -> CallNotice.UsageExhausted
             "lost" -> CallNotice.Lost
             "not_joined" -> CallNotice.NotJoined
             "restart" -> CallNotice.Restart
