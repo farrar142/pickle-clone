@@ -5,10 +5,14 @@
     <string name="phone_data_allow_title">%1$sへのアクセスを許可</string>
     <string name="phone_data_notice">頼んだことに必要なときに読みます。読んだ内容はサーバーとモデル提供者を経由します。</string>
     <string name="phone_data_notice_alarm">話したアラームの設定と解除、タイマーをします。</string>
+    <string name="phone_data_notice_location">アクセスを許可すると、「近く」の質問や経路検索に現在地を使います。位置情報はサーバー、モデル提供者、地図事業者を経由します。サーバーには最新のものだけを保存し、オフにすると削除します。</string>
+    <string name="phone_data_notice_location_background">アクセスを許可すると、アプリを閉じている間も位置情報を読み取り、場所に到着・出発したときや遠くへ移動したときに声をかけます。位置情報はサーバーを経由します。サーバーには最新のものだけを保存し、オフにすると削除します。</string>
     <string name="phone_kind_alarm">アラーム・タイマー</string>
     <string name="phone_kind_reminders">リマインダー</string>
     <string name="phone_kind_photos">写真ライブラリ</string>
     <string name="phone_kind_music">ミュージック</string>
     <string name="phone_kind_steps">歩数</string>
+    <string name="phone_kind_location">位置情報</string>
+    <string name="phone_kind_location_background">バックグラウンドの位置情報</string>
     <string name="phone_kind_screen_time">スクリーンタイム</string>
 </resources>

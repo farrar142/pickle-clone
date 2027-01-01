@@ -10,6 +10,8 @@ interface DevFile {
   data: Buffer;
   modifiedTime: string;
   appProperties?: Record<string, string>;
+  headRevisionId?: string;
+  revisions?: Array<{ id: string; data: Buffer; keepForever: boolean }>;
 }
 
 const drives = new Map<string, DevFile[]>();
@@ -17,12 +19,12 @@ let seq = 0;
 
 export function devDrive(account: string): DevFile[] {
   let files = drives.get(account);
-  if (!files) drives.set(account, (files = [{ id: 'd1', name: '회의 메모.txt', mimeType: 'text/plain', data: Buffer.from('다음 주 수요일 회의 안건: 예산'), modifiedTime: new Date().toISOString() }]));
+  if (!files) drives.set(account, (files = [{ id: 'd1', name: '회의 메모.txt', mimeType: 'text/plain', data: Buffer.from('다음 주 수요일 회의 안건: 예산'), modifiedTime: new Date().toISOString(), headRevisionId: 'r1' }]));
   return files;
 }
 
 const json = (res: ServerResponse, status: number, body: object) => void res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(body));
-const wire = ({ data, ...f }: DevFile) => ({ ...f, size: String(data.byteLength) });
+const wire = (f: DevFile) => ({ ...f, data: undefined, revisions: undefined, size: String(f.data.byteLength) });
 
 async function parts(req: IncomingMessage): Promise<{ meta: Partial<DevFile>; mime: string; data: Buffer }> {
   const chunks: Buffer[] = [];
@@ -40,6 +42,14 @@ async function parts(req: IncomingMessage): Promise<{ meta: Partial<DevFile>; mi
 }
 
 export const handleDrive: DevGoogleHandler = async (req, res, url) => {
+  const revision = /^\/drive\/v3\/files\/([^/]+)\/revisions\/([^/]+)$/.exec(url.pathname);
+  if (revision && req.method === 'PATCH') {
+    const account = devGoogleAccount(req);
+    const file = account && devDrive(account.email).find((f) => f.id === revision[1]);
+    if (!file || revision[2] !== file.headRevisionId) return json(res, 404, { error: { code: 404 } }), true;
+    (file.revisions ??= []).push({ id: revision[2]!, data: file.data, keepForever: true });
+    return json(res, 200, { id: revision[2], keepForever: true }), true;
+  }
   const upload = /^\/upload\/drive\/v3\/files(?:\/([^/]+))?$/.exec(url.pathname);
   const read = /^\/drive\/v3\/files(?:\/([^/]+?))?(\/export)?$/.exec(url.pathname);
   if (!upload && !read) return false;
@@ -53,7 +63,8 @@ export const handleDrive: DevGoogleHandler = async (req, res, url) => {
   if (upload) {
     const { meta, mime, data } = await parts(req);
     const file = found ?? { id: `d-new-${++seq}`, name: meta.name!, mimeType: mime, data, modifiedTime: '' };
-    Object.assign(file, { data, appProperties: meta.appProperties, modifiedTime: new Date(Date.now() + ++seq).toISOString() });
+    Object.assign(file, { data, appProperties: meta.appProperties, modifiedTime: new Date(Date.now() + ++seq).toISOString(), headRevisionId: `r${++seq}` });
+    if (!found && meta.mimeType) file.mimeType = meta.mimeType;
     if (!found) files.push(file);
     return json(res, 200, wire(file)), true;
   }

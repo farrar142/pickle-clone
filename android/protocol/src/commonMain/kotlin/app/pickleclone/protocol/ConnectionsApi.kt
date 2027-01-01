@@ -13,7 +13,7 @@ data class ConnectionSync(val status: String, val done: Int = 0, val total: Int 
 
 /** 동의 때 받은 쪽. */
 @Serializable
-data class Granted(val mail: Boolean, val calendar: Boolean, val drive: Boolean = false)
+data class Granted(val mail: Boolean, val calendar: Boolean, val drive: Boolean? = null)
 
 /** [status] 는 `connected`·`reconnect`·`disconnecting`. [granted] 를 보내지 않는 서버에서는 null. */
 @Serializable
@@ -30,6 +30,7 @@ data class Connection(
     val peerShare: String? = null,
     /** 동작별 `allow`·`ask`(명세 21 §7). 옛 서버에서는 null. */
     val actions: Map<String, String>? = null,
+    val driveOn: Boolean = false,
 )
 
 /** 연결 기능이 꺼져 있으면 둘 다 빈 목록이다. [reader] 는 원문을 읽는 모델(`stub`·`local`·`gemini`·`anthropic`·`bridge`)이고, 알리지 않는 서버에서는 null. */
@@ -97,10 +98,11 @@ suspend fun PickleApi.naverSetupSealed(accessToken: String, taskId: String): Api
 suspend fun PickleApi.dropNaverSetup(accessToken: String, taskId: String): ApiResult<Unit> =
     call(HttpMethod.Delete, endpoint("v1/connections/naver/setup/$taskId"), accessToken) { }
 
-suspend fun PickleApi.switchConnection(accessToken: String, id: String, mailOn: Boolean? = null, calendarOn: Boolean? = null): ApiResult<Unit> {
+suspend fun PickleApi.switchConnection(accessToken: String, id: String, mailOn: Boolean? = null, calendarOn: Boolean? = null, driveOn: Boolean? = null): ApiResult<Unit> {
     val body = buildJsonObject {
         mailOn?.let { put("mailOn", it) }
         calendarOn?.let { put("calendarOn", it) }
+        driveOn?.let { put("driveOn", it) }
     }
     return patch("v1/connections/$id", body.toString(), accessToken) { }
 }

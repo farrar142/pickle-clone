@@ -1,6 +1,7 @@
 package app.pickleclone.ui.proactive
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.app.ActivityManager
 import android.app.AppOpsManager
 import android.app.usage.UsageEvents
@@ -29,6 +30,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import app.pickleclone.protocol.PHONE_ALARM
+import app.pickleclone.protocol.PHONE_LOCATION
+import app.pickleclone.protocol.PHONE_LOCATION_BACKGROUND
+import app.pickleclone.protocol.PhoneLocation
 import app.pickleclone.protocol.PHONE_MUSIC
 import app.pickleclone.protocol.PHONE_PHOTO_KIND
 import app.pickleclone.protocol.PHONE_SCREEN_TIME
@@ -44,6 +48,8 @@ import app.pickleclone.protocol.phoneRange
 import app.pickleclone.protocol.screenOnMillis
 import app.pickleclone.protocol.stepsItem
 import app.pickleclone.ui.shrink
+import com.google.android.gms.location.LocationServices
+import com.google.android.gms.location.Priority
 import java.io.File
 import java.util.Calendar
 import kotlin.coroutines.resume
@@ -61,7 +67,7 @@ private const val SENSOR_WAIT_MS = 5_000L
  * 안드로이드의 휴대폰 데이터. 미리 알림은 플랫폼에 없다.
  * 알람·타이머는 시계 앱에 넘기고, 걸음 수는 걸음 센서, 기기 사용 시간은 화면이 켜진 사건으로 센다(앱별 값은 읽지 않는다).
  */
-class AndroidPhoneData(private val context: Context) : PhoneDataPlatform {
+class AndroidPhoneData(private val context: Context, private val watch: ((Boolean) -> Unit)? = null) : PhoneDataPlatform {
     private val prefs by lazy { context.getSharedPreferences("pickle_phone_data", Context.MODE_PRIVATE) }
     private val sensors get() = context.getSystemService(SensorManager::class.java)
     private val photoDir get() = File(context.cacheDir, "phone-photos")
@@ -79,9 +85,14 @@ class AndroidPhoneData(private val context: Context) : PhoneDataPlatform {
         }
 
     override fun supports(kind: String) = when (kind) {
-        PHONE_ALARM, PHONE_PHOTO_KIND, PHONE_MUSIC, PHONE_SCREEN_TIME -> true
+        PHONE_ALARM, PHONE_PHOTO_KIND, PHONE_MUSIC, PHONE_SCREEN_TIME, PHONE_LOCATION -> true
         PHONE_STEPS -> sensors?.getDefaultSensor(Sensor.TYPE_STEP_COUNTER) != null
+        PHONE_LOCATION_BACKGROUND -> watch != null
         else -> false
+    }
+
+    override fun watchLocation(on: Boolean) {
+        watch?.invoke(on)
     }
 
     private fun granted(permission: String) = context.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
@@ -94,6 +105,8 @@ class AndroidPhoneData(private val context: Context) : PhoneDataPlatform {
         }
         PHONE_MUSIC -> arrayOf(if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_AUDIO else Manifest.permission.READ_EXTERNAL_STORAGE)
         PHONE_STEPS -> if (Build.VERSION.SDK_INT >= 29) arrayOf(Manifest.permission.ACTIVITY_RECOGNITION) else emptyArray()
+        PHONE_LOCATION -> arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
+        PHONE_LOCATION_BACKGROUND -> if (Build.VERSION.SDK_INT >= 29) arrayOf(Manifest.permission.ACCESS_BACKGROUND_LOCATION) else emptyArray()
         else -> emptyArray()
     }
 
@@ -153,6 +166,17 @@ class AndroidPhoneData(private val context: Context) : PhoneDataPlatform {
             }
             manager.registerListener(listener, sensor, SensorManager.SENSOR_DELAY_UI)
             waiting.invokeOnCancellation { manager.unregisterListener(listener) }
+        }
+    }
+
+    // 앱이 앞에 없으면 OS 가 위치를 주지 않는다. 대략만 허락해도 쓴다.
+    @SuppressLint("MissingPermission")
+    override suspend fun location(): PhoneLocation? = withTimeoutOrNull(SENSOR_WAIT_MS * 2) {
+        suspendCancellableCoroutine { waiting ->
+            LocationServices.getFusedLocationProviderClient(context)
+                .getCurrentLocation(Priority.PRIORITY_BALANCED_POWER_ACCURACY, null)
+                .addOnSuccessListener { found -> waiting.resume(found?.let { PhoneLocation(it.latitude, it.longitude, it.accuracy.toDouble()) }) }
+                .addOnFailureListener { waiting.resume(null) }
         }
     }
 

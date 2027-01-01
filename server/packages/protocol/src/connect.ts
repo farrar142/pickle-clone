@@ -153,8 +153,10 @@ export interface WireConnection {
   accountEmail: string;
   mailOn: boolean;
   calendarOn: boolean;
+  driveOn: boolean;
   status: ConnectionStatus;
   /** 동의 때 허락받은 쪽. */
+  /** `drive` 는 드라이브를 켠 서버의 구글 연결에만 있다. */
   granted: { mail: boolean; calendar: boolean; mailWrite?: boolean; drive?: boolean };
   /** 첫 읽기 진행. 없으면 null. */
   sync: { status: string; done: number; total: number } | null;
@@ -391,6 +393,7 @@ export function naverEmail(input: string): string | null {
 export interface ConnectionPatchRequest {
   mailOn?: boolean;
   calendarOn?: boolean;
+  driveOn?: boolean;
 }
 
 /** `auth` 는 네이버 로그인 실패(2단계 인증·IMAP 사용·비밀번호 확인). */

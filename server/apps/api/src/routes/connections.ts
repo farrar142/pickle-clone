@@ -79,8 +79,9 @@ export function registerConnectionRoutes(app: FastifyInstance, ctx: AppContext):
       accountEmail: row.accountEmail,
       mailOn: row.mailOn,
       calendarOn: row.calendarOn,
+      driveOn: row.driveOn,
       status: row.status,
-      granted: { mail: (row.granted as { mail?: boolean } | null)?.mail === true, mailWrite: (row.granted as { mailWrite?: boolean } | null)?.mailWrite === true, calendar: (row.granted as { calendar?: boolean } | null)?.calendar === true, ...((row.granted as { drive?: boolean } | null)?.drive === true ? { drive: true } : {}) },
+      granted: { mail: (row.granted as { mail?: boolean } | null)?.mail === true, mailWrite: (row.granted as { mailWrite?: boolean } | null)?.mailWrite === true, calendar: (row.granted as { calendar?: boolean } | null)?.calendar === true, ...(row.provider === 'google' && ctx.connect.google?.driveUrl ? { drive: (row.granted as { drive?: boolean } | null)?.drive === true } : {}) },
       sync: sync ? { status: sync.status, done: sync.done, total: sync.total } : null,
       peerShare: row.peerShare,
       actions: actionModes(row.actions),
@@ -341,7 +342,7 @@ export function registerConnectionRoutes(app: FastifyInstance, ctx: AppContext):
   route('PATCH', '/v1/connections/:id', async (req, _reply, userId): Promise<WireConnection> => {
     if (!ctx.connect.enabled) throw notFound();
     const body = req.body;
-    if (!isObject(body) || !onlyKeys(body, ['mailOn', 'calendarOn', 'peerShare', 'actions'])) throw invalid();
+    if (!isObject(body) || !onlyKeys(body, ['mailOn', 'calendarOn', 'driveOn', 'peerShare', 'actions'])) throw invalid();
     const { peerShare: asked, actions: changedActions, ...switches } = body;
     const actions = changedActions === undefined ? null : parseActionModes(changedActions);
     if (changedActions !== undefined && !actions) throw invalid();
@@ -349,10 +350,11 @@ export function registerConnectionRoutes(app: FastifyInstance, ctx: AppContext):
     if ((asked !== undefined && !peerShare) || Object.values(switches).some((v) => typeof v !== 'boolean')) throw invalid();
     const row = await mine(userId, idOf(req));
     if (row.status === 'disconnecting') throw new ApiError(409, 'disconnecting', '끊는 중이에요.');
-    const granted = row.granted as { mail?: boolean; calendar?: boolean } | null;
-    if ((body.mailOn === true && !granted?.mail) || (body.calendarOn === true && !granted?.calendar)) throw new ApiError(409, 'not_granted', '허용하지 않은 항목이에요. 다시 연결해 주세요.');
+    const granted = row.granted as { mail?: boolean; calendar?: boolean; drive?: boolean } | null;
+    if ((body.mailOn === true && !granted?.mail) || (body.calendarOn === true && !granted?.calendar) || (body.driveOn === true && !granted?.drive)) throw new ApiError(409, 'not_granted', '허용하지 않은 항목이에요. 다시 연결해 주세요.');
     const mailOn = (body.mailOn as boolean | undefined) ?? row.mailOn;
     const calendarOn = (body.calendarOn as boolean | undefined) ?? row.calendarOn;
+    const driveOn = (body.driveOn as boolean | undefined) ?? row.driveOn;
     // 읽기를 끄면 자동화의 확인 위치를 버린다. 다시 켜면 그때부터 본다(명세 11 §7).
     let cursors = sql`${connections.cursors}`;
     if (row.mailOn && !mailOn) cursors = sql`${cursors} #- '{watch,mail}'`;
@@ -361,7 +363,7 @@ export function registerConnectionRoutes(app: FastifyInstance, ctx: AppContext):
       // 좁히면 이미 만들던 상대에게 갈 말을 버린다(명세 18 §8).
       const reading = row.peerShare === 'by_level' && ((row.mailOn && !mailOn) || (row.calendarOn && !calendarOn));
       if (reading || (peerShare === 'never' && row.peerShare !== 'never')) await bumpShareVersion(tx, userId);
-      return tx.update(connections).set({ mailOn, calendarOn, cursors, ...(peerShare ? { peerShare } : {}), ...(actions ? { actions: sql`${connections.actions} || ${JSON.stringify(actions)}::jsonb` } : {}) }).where(eq(connections.id, row.id)).returning();
+      return tx.update(connections).set({ mailOn, calendarOn, driveOn, cursors, ...(peerShare ? { peerShare } : {}), ...(actions ? { actions: sql`${connections.actions} || ${JSON.stringify(actions)}::jsonb` } : {}) }).where(eq(connections.id, row.id)).returning();
     });
     const stopped = row.mailOn && !mailOn
       ? await db.update(syncJobs).set({ status: 'cancelled', pendingIds: null }).where(and(eq(syncJobs.connectionId, row.id), inArray(syncJobs.status, ['queued', 'reading', 'stopped']))).returning({ id: syncJobs.id })

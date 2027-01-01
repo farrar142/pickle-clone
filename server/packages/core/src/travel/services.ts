@@ -58,10 +58,20 @@ export interface MapService {
   draw(drawing: MapDrawing, lang: Lang): Promise<{ bytes: Uint8Array; mime: string }>;
 }
 
+/** `area` 는 동네 정도의 대략의 장소, `address` 는 주소. */
+export type PlacePrecision = 'area' | 'address';
+
+export interface PlaceService {
+  source: string;
+  /** 좌표의 이름. 알 수 없으면 null. */
+  name(at: LatLng, precision: PlacePrecision, lang: Lang): Promise<string | null>;
+}
+
 export interface TravelServices {
   weather: WeatherService | null;
   route: RouteService | null;
   map: MapService | null;
+  place?: PlaceService | null;
 }
 
 const TIMEOUT_MS = 10_000;
@@ -96,6 +106,11 @@ export const stubRoute = (): RouteService => ({
 });
 
 export const stubMap = (): MapService => ({ draw: () => imageStub().generate({ prompt: '' }) });
+
+export const stubPlace = (): PlaceService => ({
+  source: STUB_SOURCE,
+  name: async (_at, precision) => (precision === 'area' ? '시험동' : '시험시 시험로 1'),
+});
 
 // Google Maps Platform: Geocoding·Weather·Routes·Static Maps. 키 하나를 쓴다.
 
@@ -257,6 +272,19 @@ export function googleMap(key: string, send: Send = fetch): MapService {
   };
 }
 
+/** 대략의 장소는 동·구 단위까지만 읽는다. */
+export function googlePlace(key: string, send: Send = fetch): PlaceService {
+  return {
+    source: 'Google',
+    async name(at, precision, lang) {
+      const q = new URLSearchParams({ latlng: `${at.lat},${at.lng}`, language: googleLang(lang), key });
+      if (precision === 'area') q.set('result_type', 'sublocality|locality');
+      const found = (await json<Geocoded>(send, `https://maps.googleapis.com/maps/api/geocode/json?${q}`)).results?.[0];
+      return found?.formatted_address ?? null;
+    },
+  };
+}
+
 const pick = <T>(name: string | undefined, env: NodeJS.ProcessEnv, stub: () => T, google: (key: string) => T): T | null => {
   const value = name?.trim();
   if (value === 'stub') return stub();
@@ -264,9 +292,10 @@ const pick = <T>(name: string | undefined, env: NodeJS.ProcessEnv, stub: () => T
   return value === 'google' && key ? google(key) : null;
 };
 
-/** `WEATHER_PROVIDER`·`ROUTE_PROVIDER`·`MAP_PROVIDER`(`stub`·`google`). 없거나 모르는 값이면 null. */
+/** `WEATHER_PROVIDER`·`ROUTE_PROVIDER`·`MAP_PROVIDER`·`PLACE_PROVIDER`(`stub`·`google`). 없거나 모르는 값이면 null. */
 export const loadTravel = (env: NodeJS.ProcessEnv): TravelServices => ({
   weather: pick(env.WEATHER_PROVIDER, env, stubWeather, googleWeather),
   route: pick(env.ROUTE_PROVIDER, env, stubRoute, googleRoute),
   map: pick(env.MAP_PROVIDER, env, stubMap, googleMap),
+  place: pick(env.PLACE_PROVIDER, env, stubPlace, googlePlace),
 });

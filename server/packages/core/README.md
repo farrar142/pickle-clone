@@ -13,6 +13,7 @@
 | `purchase` | 구매·보관함 입력 |
 | `partners` | 파트너 서비스 어댑터와 주문 |
 | `travel` | 날씨·길 찾기·지도 어댑터와 도구 |
+| `location` | 켠 사람의 현재 위치 |
 | `profile` | 계정 프로필 소개 |
 | `task` | 작업 상태·허락·중단 |
 | `base` | 설정·기록·공용 도움 함수 |
@@ -31,5 +32,6 @@ flowchart TD
   task --> profile --> base
   task --> partners --> base
   task --> travel --> media
+  travel --> location --> base
   travel --> base
 ```

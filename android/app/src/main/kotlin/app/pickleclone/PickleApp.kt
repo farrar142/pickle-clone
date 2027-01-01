@@ -17,6 +17,7 @@ import app.pickleclone.widget.AndroidWidgetSnapshot
 import app.pickleclone.widget.updateWidgets
 import app.pickleclone.call.LiveKitCallTransport
 import app.pickleclone.live.Takeovers
+import app.pickleclone.protocol.PHONE_LOCATION_BACKGROUND
 import app.pickleclone.protocol.ApiResult
 import app.pickleclone.ui.call.CallEntry
 import app.pickleclone.ui.call.callEntry
@@ -113,6 +114,8 @@ open class PickleApp : Application() {
         outbox.save(emptyList())
         // 푸시로만 깨어난 프로세스에는 컨트롤러가 없다.
         widgetSnapshot.clear()
+        phoneData.enabled = phoneData.enabled - PHONE_LOCATION_BACKGROUND
+        phoneData.watchLocation(false)
         NotificationManagerCompat.from(this).cancelAll()
         // 세션이 끝나는 것이면 이 기기의 푸시 토큰도 버린다. 서버에 로그아웃이 닿지 않아도 옛 토큰으로는 오지 않는다.
         if (store.load() != null) app.pickleclone.push.Fcm.deleteToken(this)
@@ -174,6 +177,13 @@ open class PickleApp : Application() {
         )
     }
 
+    private val phoneData: AndroidPhoneData by lazy {
+        AndroidPhoneData(this) { on ->
+            val watch = LocationWatch(this)
+            if (on) CoroutineScope(Dispatchers.Main.immediate).launch { watch.start(phoneData::location) } else watch.stop()
+        }
+    }
+
     private val lazyController = lazy {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
         val chat = ChatEngine(api, sessions, WebSocketChatTransport(serverUrl), CoroutineScope(SupervisorJob() + Dispatchers.Default), outboxStore = outbox, cache = app.pickleclone.protocol.StoreChatCache(store))
@@ -185,7 +195,7 @@ open class PickleApp : Application() {
         }
         AppController(
             phoneCalendar = AndroidPhoneCalendar(this),
-            phoneData = AndroidPhoneData(this),
+            phoneData = phoneData,
             api = api,
             sessions = sessions,
             store = store,

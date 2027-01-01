@@ -3,7 +3,8 @@ import { and, eq } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { devices, phoneDataDevices, phoneShares, sessions, users } from '@pickle/db';
 import { bumpShareVersion, disablePhoneData } from '@pickle/events';
-import { PHONE_KINDS, PHONE_SHARE_KINDS, type PhoneDataView, type PhoneKind, type PhoneShareKind } from '@pickle/protocol';
+import { reportLocation, watchesLocation } from '@pickle/core/location/report.js';
+import { LOCATION_EVENTS, PHONE_KINDS, PHONE_SHARE_KINDS, parsePhoneLocation, type PhoneDataView, type PhoneKind, type PhoneShareKind } from '@pickle/protocol';
 import type { AppContext } from '../app.js';
 import { requireAuth } from '../auth.js';
 import { ApiError, sendError } from '../http.js';
@@ -61,6 +62,20 @@ export function registerPhoneDataRoutes(app: FastifyInstance, ctx: AppContext): 
     const [mine] = UUID.test(id) ? await db.select({ id: devices.id }).from(devices).where(and(eq(devices.id, id), eq(devices.userId, userId))).limit(1) : [];
     if (!mine) return sendError(reply, unknown());
     await disablePhoneData(db, userId, id, kind);
+    return reply.status(204).send();
+  });
+
+  // 백그라운드 위치를 켠 휴대폰만 보낸다. 좌표는 본문으로만 받는다(주소는 로그에 남는다).
+  app.post('/v1/location', { preHandler: auth }, async (req, reply) => {
+    const { userId, sessionId } = req.auth!;
+    const where = parsePhoneLocation((req.body ?? {}) as Record<string, unknown>);
+    const event = LOCATION_EVENTS.find((e) => e === (req.body as { event?: unknown } | null)?.event);
+    if (!where || !event) return sendError(reply, invalid());
+    const deviceId = await deviceOf(sessionId);
+    if (!deviceId || !(await watchesLocation(db, userId, deviceId))) return sendError(reply, unknown());
+    const at = new Date(now());
+    const speak = await reportLocation(db, userId, deviceId, at, where, event);
+    if (speak) await ctx.noticeQueue.add('location', { kind: 'location', userId, event: speak, at: at.toISOString() }).catch((e: unknown) => console.error(JSON.stringify({ event: 'location_notice_enqueue_failed', error: (e as Error).name })));
     return reply.status(204).send();
   });
 

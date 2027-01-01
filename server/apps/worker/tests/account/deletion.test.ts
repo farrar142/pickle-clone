@@ -47,7 +47,8 @@ const FIXED: Record<string, Record<string, unknown>> = {
   peer_proposals: { kind: 'action', rows: [], status: 'open' },
   pending_actions: { kind: 'connect' },
   phonebook_links: { state: 'linked' },
-  phone_data_devices: { kind: 'alarm' },
+  phone_data_devices: { kind: 'location' },
+  user_locations: { lat: 37.5, lng: 127 },
   phone_shares: { kind: 'calendar' },
   sms_sends: { outcome: 'sent' },
   ticket_purchases: { kind: 'full' },
@@ -91,6 +92,11 @@ async function seedEveryTable(userId: string, otherId: string): Promise<void> {
     for (const c of tables.get(table)!) {
       const fixed = FIXED[table]?.[c.name];
       if (c.ref === 'users') values.set(c.name, c.name === owner ? userId : otherId);
+      // 두 칸을 함께 가리키는 키는 `ref` 로 읽히지 않는다. 위치를 켠 기기의 행을 따른다.
+      else if (table === 'user_locations' && c.name === 'device_id') {
+        await parent('phone_data_devices');
+        values.set(c.name, made.get('devices'));
+      }
       else if (fixed !== undefined) values.set(c.name, typeof fixed === 'object' ? JSON.stringify(fixed) : fixed);
       else if (c.required && c.ref) values.set(c.name, made.get(c.ref) ?? (await parent(c.ref)));
       else if (c.required) values.set(c.name, value(c));

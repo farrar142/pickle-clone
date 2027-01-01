@@ -5,7 +5,7 @@ import type { AuthedFetch } from './authed.js';
 /** 받거나 올리는 파일의 상한. */
 export const DRIVE_MAX_BYTES = 20 * 1024 * 1024;
 const TIMEOUT_MS = 20_000;
-const FIELDS = 'id,name,mimeType,size,modifiedTime,appProperties';
+const FIELDS = 'id,name,mimeType,size,modifiedTime,headRevisionId,appProperties';
 
 /** 드라이브의 문서 형식은 내려받을 때 오피스 형식으로 바꾼다. */
 const EXPORTS: Record<string, { ext: string; mime: string }> = {
@@ -20,8 +20,12 @@ export interface DriveFile {
   mimeType: string;
   size?: string;
   modifiedTime: string;
+  headRevisionId?: string;
   appProperties?: Record<string, string>;
 }
+
+/** 구글 문서·시트·슬라이드. 오피스 형식으로 바꿔 고치면 서식이 일부 빠질 수 있다. */
+export const driveNative = (f: DriveFile): boolean => f.mimeType in EXPORTS;
 
 export class DriveError extends Error {
   constructor(readonly status: number) {
@@ -73,6 +77,12 @@ export function driveClient(base: string, send: AuthedFetch) {
       return data;
     },
     create: (name: string, mime: string, data: Uint8Array, op: string) => write('POST', '', { name, appProperties: { pickleOp: op } }, mime, data),
+    /** 덮어쓰기 전의 판이 기한 뒤에도 지워지지 않게 한다. */
+    async keepRevision(id: string, revisionId: string): Promise<void> {
+      await call(`/drive/v3/files/${encodeURIComponent(id)}/revisions/${encodeURIComponent(revisionId)}`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ keepForever: true }) });
+    },
+    /** 고친 사본. `mimeType` 이 드라이브 문서면 올린 내용을 그 형식으로 바꾼다. */
+    copy: (name: string, mimeType: string, mime: string, data: Uint8Array, op: string) => write('POST', '', { name, mimeType, appProperties: { pickleOp: op } }, mime, data),
     update: (id: string, mime: string, data: Uint8Array, op: string) => write('PATCH', `/${encodeURIComponent(id)}`, { appProperties: { pickleOp: op } }, mime, data),
   };
 }

@@ -97,6 +97,8 @@ export function stepLabel(tool: string, input: unknown, ctx: LabelContext = {}):
       return ctx.failed ? '길을 찾지 못했어요' : '길을 찾았어요';
     case 'get_traffic':
       return ctx.failed ? '교통을 확인하지 못했어요' : '교통을 확인했어요';
+    case 'get_my_location':
+      return ctx.failed ? '지금 위치를 확인하지 못했어요' : '지금 위치를 확인했어요';
     case 'make_image':
       return ctx.failed ? '그림을 만들지 못했어요' : '그림을 만들었어요';
     case 'edit_image':

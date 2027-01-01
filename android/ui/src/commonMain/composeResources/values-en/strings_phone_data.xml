@@ -5,10 +5,14 @@
     <string name="phone_data_allow_title">Allow access to %1$s</string>
     <string name="phone_data_notice">Read only when a task needs it. What is read passes through the server and the model provider.</string>
     <string name="phone_data_notice_alarm">Sets and turns off the alarms you ask for, and runs timers.</string>
+    <string name="phone_data_notice_location">If you allow access, your current location is used for “nearby” questions and directions. It passes through our server, the model provider and the map provider. The server keeps only the latest one and deletes it when you turn this off.</string>
+    <string name="phone_data_notice_location_background">If you allow access, your location is read even while the app is closed, so you get a message when you arrive at or leave a place or travel far. It passes through our server. The server keeps only the latest one and deletes it when you turn this off.</string>
     <string name="phone_kind_alarm">Alarms and timers</string>
     <string name="phone_kind_reminders">Reminders</string>
     <string name="phone_kind_photos">Photo library</string>
     <string name="phone_kind_music">Music</string>
     <string name="phone_kind_steps">Steps</string>
+    <string name="phone_kind_location">Location</string>
+    <string name="phone_kind_location_background">Background location</string>
     <string name="phone_kind_screen_time">Screen time</string>
 </resources>

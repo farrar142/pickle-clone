@@ -1,6 +1,6 @@
 // 휴대폰 캘린더 읽기: 켠 기기의 앱에 시키고 답을 받는다(명세 15 §7). 일정은 저장하지 않는다.
 import type { FeatureDeps } from '@pickle/core/base/feature.js';
-import { deviceDeps } from '@pickle/core/connect/phoneData.js';
+import { deviceDeps } from '@pickle/core/base/device.js';
 import { askCalendarDevices, requestDevice } from '@pickle/events';
 import { CALENDAR_LIST, DEVICE_EVENT_LIMIT, instantOf, parseCalendarList, type DeviceCalendarEvent, type DeviceCalendarInfo } from '@pickle/protocol';
 import type { CalendarEvent, CalendarSource } from './mail.js';
