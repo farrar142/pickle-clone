@@ -10,7 +10,7 @@ import { DEV_IMAP_ACCOUNT, startDevImap, type DevImap } from '../../../api/src/d
 import { imapLogin, openNaverMail, openNodeNaver } from '@pickle/core/connect/imap.js';
 import { linkFeature } from '@pickle/core/automation/link.js';
 import { watchSecret } from '../../src/automation/secrets.js';
-import { openMailSource } from '../../src/connect/sources.js';
+import { openMailSink, openMailSource } from '../../src/connect/sources.js';
 import { runSync } from '../../src/connect/sync.js';
 import type { FeatureDeps } from '@pickle/core/base/feature.js';
 import { scriptedRouter, textReply } from '../computerHelpers.js';
@@ -177,6 +177,32 @@ describe('노드를 거치는 네이버', () => {
     const again = await openNaverMail(nodeDeps, { userId, connectionId: row!.id, context: '시험' });
     await expect(again.list('inbox')).rejects.toMatchObject({ reason: 'reconnect' });
     expect((await rows(userId))[0]).toMatchObject({ status: 'reconnect', keyRecord: null });
+  });
+
+  it('카드로 보낸 메일은 노드가 보내고, 첨부는 노드가 읽은 원문에서 꺼낸다', async () => {
+    await e.t.db.delete(connections);
+    node.mailIdentity = 'user@naver.com';
+    const userId = await held();
+    const [row] = await rows(userId);
+    const o = { userId, connectionId: row!.id, context: '시험' };
+    const sink = await openMailSink(nodeDeps, o);
+    const before = node.submitted.length;
+    await sink.send({ from: 'user@naver.com', to: ['friend@example.test'], cc: [], bcc: ['hidden@example.test'], subject: '안녕', body: '본문', attachments: [] });
+    const sent = node.submitted.at(-1)!;
+    expect([node.submitted.length - before, sent.recipients]).toEqual([1, ['friend@example.test', 'hidden@example.test']]);
+    // 노드는 ASCII 만 받고, 숨은 참조는 머리말에 싣지 않는다.
+    expect([[...sent.message].every((c) => c.charCodeAt(0) < 128), sent.message.includes('hidden@')]).toEqual([true, false]);
+
+    const raw = [
+      'From: friend@example.test', 'Subject: file', `Date: ${at(1)}`, 'Content-Type: multipart/mixed; boundary="b"', '',
+      '--b', 'Content-Type: text/plain', '', 'see', '--b', 'Content-Type: text/plain', 'Content-Disposition: attachment; filename="a.txt"', '', 'data', '--b--', '',
+    ].join('\r\n');
+    node.mailbox = [mailOf('INBOX', 1, 'plain', 'no file'), { folder: 'INBOX', uid: 2, raw }];
+    const source = await openMailSource(nodeDeps, o);
+    expect(await source.list({ box: 'inbox', attachment: true, limit: 10 })).toEqual(['inbox:1:2']);
+    expect((await source.attachments!('inbox:1:2')).map((f) => f.name)).toEqual(['a.txt']);
+    await source.close();
+    expect(node.calls.filter((c) => c.method === 'release')).toEqual([]);
   });
 
   it('옛 앱이 만든 연결은 비밀번호를 들고 있지 않고 확인마다 꺼낸다', async () => {

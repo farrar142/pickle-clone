@@ -63,6 +63,7 @@ import app.pickleclone.designsystem.PickleIcons
 import app.pickleclone.designsystem.PickleTheme
 import app.pickleclone.designsystem.StatusCard
 import app.pickleclone.designsystem.Text
+import app.pickleclone.designsystem.LinkText
 import app.pickleclone.designsystem.isLargeText
 import app.pickleclone.protocol.ChatItem
 import app.pickleclone.protocol.ChatMemory
@@ -336,16 +337,18 @@ internal fun MessageRow(item: ChatItem, state: ChatState, cards: CardsUi, onChoo
                 .background(bg, if (mine) PickleTheme.shapes.bubbleMine else PickleTheme.shapes.bubbleAgent)
                 .padding(horizontal = PickleTheme.spacing.lg, vertical = PickleTheme.spacing.md)
                 .bubbleHold(item)
+            val pressLink = rememberLinkPress()
             if (files.isNotEmpty()) AttachmentBubble(files)
             if (!item.text.isNullOrBlank()) {
-                if (mine || item.external) Text(item.text.orEmpty(), modifier = bubble, style = MaterialTheme.typography.bodyMedium, color = fg)
+                if (mine || item.external) LinkText(item.text.orEmpty(), color = fg, modifier = bubble, onLink = pressLink)
                 else {
                     val connections = LocalOpenConnections.current
-                    MarkdownText(item.text.orEmpty(), color = fg, modifier = bubble, names = if (connections == null) emptyList() else APP_NAMES, onName = { connections?.invoke() })
+                    MarkdownText(item.text.orEmpty(), color = fg, modifier = bubble, names = if (connections == null) emptyList() else APP_NAMES, onName = { connections?.invoke() }, onLink = pressLink)
                 }
+                LinkPreviewCard(item.text.orEmpty(), Modifier.widthIn(max = bubbleWidth()), pressLink)
             }
-            extras(item)
             ReactionChips(item.reactions, rememberReact(item))
+            extras(item)
             MessageTime(item.createdAt)
             if (mine) SendStateLine(item, state)
             if (item.unconfirmed) RetryLine(stringResource(Res.string.send_unconfirmed)) { item.clientId?.let(onRetry) }
@@ -361,9 +364,18 @@ private fun InterruptedLine(onContinue: (() -> Unit)?) {
     if (onContinue != null) PickleButton(stringResource(Res.string.answer_continue), onContinue, kind = ButtonKind.Outline)
 }
 
-/** 아직 아무 말도 안 한 채팅. */
-private fun showsSuggestions(state: ChatState) = state.loaded && state.window == null && state.older != OlderHistory.More &&
-    state.items.size <= 2 && state.items.all { it.role != "user" && it.kind == "text" }
+/** 아직 아무 말도 안 한 채팅: 인사만 있거나, 가입 때의 선택지에 답한 것까지다. */
+private fun showsSuggestions(state: ChatState): Boolean {
+    if (!state.loaded || state.window != null || state.older == OlderHistory.More) return false
+    val answered = state.items.any { it.kind == "choice" && "selected" in it.body }
+    return state.items.size <= (if (answered) 5 else 2) && state.items.all {
+        when {
+            it.role == "user" -> answered && it.clientId?.startsWith("choice:") == true
+            it.kind == "choice" -> "selected" in it.body
+            else -> it.kind == "text"
+        }
+    }
+}
 
 /** 빈 채팅의 할 만한 일. 누르면 그 말을 보낸다(명세 21 §16.2). */
 @Composable

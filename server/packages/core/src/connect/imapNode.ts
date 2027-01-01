@@ -3,7 +3,7 @@
 import PostalMime from 'postal-mime';
 import { VaultError, type MailAnswer, type MailReadRequest, type SecretVault, type VaultRecord } from '@pickle/vault';
 import { ConnectionClosed } from './closed.js';
-import type { MailBox, MailListQuery, MailMessage, NaverMail } from './imap.js';
+import type { MailBox, MailFile, MailListQuery, MailMessage, NaverMail } from './imap.js';
 
 const PAGE = 50;
 /** 목록 하나가 넘기는 쪽 수. 쪽마다 접근 기록이 남는다. */
@@ -21,6 +21,7 @@ export interface NodeNaverOptions {
   record: VaultRecord;
   context: string;
   parse(uid: number, date: Date, raw: Buffer): Promise<MailMessage>;
+  filesOf(raw: Buffer): Promise<MailFile[]>;
   /** 비밀번호를 더 쓸 수 없을 때 「다시 연결 필요」로 바꾼다. */
   reconnect(): Promise<void>;
 }
@@ -28,6 +29,7 @@ export interface NodeNaverOptions {
 interface Listed {
   uid: number;
   headers: string;
+  size: number;
 }
 interface Page {
   uid_validity: number;
@@ -42,6 +44,8 @@ export function nodeNaverMail(o: NodeNaverOptions): NodeNaver {
   const call = { userId: o.userId, record: o.record, context: o.context };
   const heads = new Map<string, MailMessage>();
   const validity = new Map<MailBox, number>();
+  /** 찾기가 준 크기와, 첨부가 있는 꼴(`multipart/mixed`)인가. */
+  const listed = new Map<string, { size: number; mixed: boolean }>();
   let sentName: string | null | undefined;
 
   const answered = async (run: () => Promise<MailAnswer>): Promise<MailAnswer> => {
@@ -78,7 +82,8 @@ export function nodeNaverMail(o: NodeNaverOptions): NodeNaver {
   };
 
   /** 조건 하나(보낸이 또는 제목)로 새것부터 쪽을 넘기며 모은다. */
-  async function search(box: MailBox, mailbox: string, q: MailListQuery, match: { from?: string; subject?: string }, found: Set<number>): Promise<void> {
+  async function search(box: MailBox, mailbox: string, q: MailListQuery, word: { from?: string; subject?: string }, found: Set<number>): Promise<void> {
+    const match = { ...(q.from ? { from: q.from } : {}), ...(q.subject ? { subject: q.subject } : {}), ...word };
     const limit = q.limit ?? PAGE * MAX_PAGES;
     let before: number | undefined;
     let mine = 0;
@@ -92,6 +97,7 @@ export function nodeNaverMail(o: NodeNaverOptions): NodeNaver {
         const raw = Buffer.from(m.headers, 'base64url');
         const date = new Date((await PostalMime.parse(raw).catch(() => null))?.date ?? 0);
         heads.set(`${box}:${m.uid}`, await o.parse(m.uid, date, raw));
+        listed.set(`${box}:${m.uid}`, { size: m.size, mixed: /^content-type:\s*multipart\/mixed/im.test(raw.toString('latin1')) });
         // 노드의 찾기에는 「이 날 앞」이 없어 받은 뒤에 거른다.
         if (q.before && date >= q.before) continue;
         if (mine >= limit) return;
@@ -147,6 +153,22 @@ export function nodeNaverMail(o: NodeNaverOptions): NodeNaver {
         if (m) out.push(m);
       }
       return out;
+    },
+    async withFiles(box, uids) {
+      return uids.filter((uid) => listed.get(`${box}:${uid}`)?.mixed);
+    },
+    async files(box, uid) {
+      const mailbox = await folder(box);
+      if (!mailbox) return [];
+      if (!validity.has(box)) await search(box, mailbox, { limit: 1 }, {}, new Set());
+      let answer: MailAnswer;
+      try {
+        answer = await read({ action: 'read', mailbox, uid, uid_validity: validity.get(box)! });
+      } catch (e) {
+        if (e instanceof VaultError && e.code === 'too_large') return { tooBig: listed.get(`${box}:${uid}`)?.size ?? Number.MAX_SAFE_INTEGER };
+        throw e;
+      }
+      return answer.result === 'ok' ? o.filesOf(answer.data) : [];
     },
     async submit(recipients, message) {
       const answer = await answered(() => node.mailSubmit({ ...call, recipients, message }));

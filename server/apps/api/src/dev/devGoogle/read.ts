@@ -75,7 +75,7 @@ function matches(m: DevMail, q: string): boolean {
 }
 
 function messageOf(m: DevMail, format: string | null) {
-  const headers = [{ name: 'From', value: m.from }, { name: 'Subject', value: m.subject }];
+  const headers = [{ name: 'From', value: m.from }, { name: 'Subject', value: m.subject }, { name: 'Message-ID', value: `<${m.id}@example.com>` }, ...(m.to ? [{ name: 'To', value: m.to }] : [])];
   return {
     id: m.id,
     threadId: `t-${m.id}`,
@@ -144,6 +144,36 @@ async function changeMail(req: IncomingMessage, res: ServerResponse, path: strin
     return void res.writeHead(204).end();
   }
   json(res, 404, { error: 'notFound' });
+}
+
+/** 보냈거나 임시보관에 저장한 메일. 시험이 `GET /__dev/mail/sent` 로 본다. */
+export interface SentMail {
+  account: string;
+  draft: boolean;
+  threadId: string | null;
+  /** 받은 RFC 822 글 그대로. */
+  raw: string;
+}
+const outbox: SentMail[] = [];
+/** 다음 보내기 한 번을 이 상태로 답한다(`POST /__dev/mail/fail`). */
+let failNext: number | null = null;
+
+async function upload(req: IncomingMessage, res: ServerResponse, draft: boolean): Promise<void> {
+  const account = devGoogleAccount(req);
+  if (!account) return json(res, 401, { error: 'unauthorized' });
+  if (!account.scopes.includes(MAIL_WRITE_SCOPE)) return json(res, 403, { error: 'insufficient_scope' });
+  const body = await textOf(req);
+  if (failNext !== null) {
+    const status = failNext;
+    failNext = null;
+    return json(res, status, { error: 'failed' });
+  }
+  const boundary = /boundary=([^;\s]+)/.exec(req.headers['content-type'] ?? '')?.[1];
+  const parts = body.split(`--${boundary}`);
+  const content = (part: string | undefined) => (part ?? '').slice((part ?? '').indexOf('\r\n\r\n') + 4).replace(/\r\n$/, '');
+  const meta = JSON.parse(content(parts[1])) as { threadId?: string; message?: { threadId?: string } };
+  outbox.push({ account: account.email, draft, threadId: meta.threadId ?? meta.message?.threadId ?? null, raw: content(parts[2]) });
+  json(res, 200, { id: `s${outbox.length}` });
 }
 
 /** `{account, from, subject, body?, labels?, attachments?}` 의 새 메일 하나. */
@@ -222,6 +252,10 @@ function within(all: AddedEvent[], q: URLSearchParams): AddedEvent[] {
 }
 
 export const handleRead: DevGoogleHandler = async (req, res, url) => {
+  if (req.method === 'GET' && url.pathname === '/__dev/mail/sent') return json(res, 200, { sent: outbox }), true;
+  if (req.method === 'POST' && url.pathname === '/__dev/mail/fail') return (failNext = (JSON.parse(await textOf(req)) as { status: number }).status), json(res, 200, {}), true;
+  const sending = /^\/upload\/gmail\/v1\/users\/me\/(messages\/send|drafts)$/.exec(url.pathname);
+  if (sending && req.method === 'POST') return upload(req, res, sending[1] === 'drafts').then(() => true);
   if (req.method === 'POST' && url.pathname === '/__dev/mail') return addMail(req, res).then(() => true);
   if (req.method === 'POST' && url.pathname === '/__dev/calendar') return putEvent(req, res).then(() => true);
   if (req.method === 'POST' && url.pathname === '/__dev/calendar/expire') return generation++, json(res, 200, {}), true;

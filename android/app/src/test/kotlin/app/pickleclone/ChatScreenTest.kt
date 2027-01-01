@@ -741,4 +741,11 @@ class ChatScreenTest {
         rule.onNodeWithText("Gmail").performClick()
         rule.runOnIdle { assertEquals(1, opened) }
     }
+
+    @Test
+    fun 가입_선택지에_답만_한_채팅에는_할_일_추천이_보인다() {
+        val answer = text("4", "user", "필요할 때만").copy(clientId = "choice:c1")
+        show(ChatState(items = listOf(text("1", "pickle", "안녕하세요"), choice("2", selected = "c"), answer, text("5", "pickle", "좋아요")), loaded = true, connection = ConnectionState.Online))
+        rule.onNodeWithText("오늘의 주요 뉴스를 요약해 줘").assertExists()
+    }
 }

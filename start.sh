@@ -203,6 +203,8 @@ if [ -n "$auto" ]; then
     profiles="$profiles,stub-naver"
     stub NAVER_IMAP_HOST dev-imap
     stub NAVER_IMAP_PORT 8143
+    stub NAVER_SMTP_HOST dev-imap
+    stub NAVER_SMTP_PORT 8145
     stub DEV_IMAP_ALLOW 1
   fi
   if [ -z "$mcp" ]; then

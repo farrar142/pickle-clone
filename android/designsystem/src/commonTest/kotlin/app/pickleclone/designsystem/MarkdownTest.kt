@@ -1,6 +1,7 @@
 package app.pickleclone.designsystem
 
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.font.FontWeight
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -30,12 +31,11 @@ class MarkdownTest {
     }
 
     @Test
-    fun 링크는_http_만_살리고_나머지는_글자_그대로() {
-        val ok = md("[a](https://x.test/p?q=1)")
-        assertEquals(1, ok.getLinkAnnotations(0, ok.length).size)
-        val bad = md("[a](javascript:alert(1))")
-        assertEquals("[a](javascript:alert(1))", bad.text)
-        assertTrue(bad.getLinkAnnotations(0, bad.length).isEmpty())
+    fun 링크는_앱이_바로_열지_않고_누른_것을_넘긴다() {
+        for (a in listOf(md("[a](https://x.test/p?q=1)"), md("[a](javascript:alert(1))"))) {
+            assertEquals("a", a.text)
+            assertTrue(a.getLinkAnnotations(0, a.length).single().item is LinkAnnotation.Clickable)
+        }
     }
 
     @Test

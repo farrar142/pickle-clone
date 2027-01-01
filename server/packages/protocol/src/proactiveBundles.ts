@@ -522,6 +522,15 @@ export const MAIL_CHANGE_CARD_BUNDLE: Bundle = {
   root: { type: 'Card', children: [{ type: 'MailChange', fallback: { type: 'Text', text: '앱을 업데이트해 주세요' } }] },
 };
 
+/** 내용은 앱이 상태에서 직접 그린다(`MailSendCard`). */
+export const MAIL_SEND_CARD_BUNDLE: Bundle = {
+  schema: 1,
+  name: 'mail-send-card',
+  version: 1,
+  root: { type: 'Card', children: [{ type: 'MailSend', fallback: { type: 'Text', text: '앱을 업데이트해 주세요' } }] },
+};
+
 export const CALENDAR_ADD_CARD_REF = 'calendar-add-card@3';
+export const MAIL_SEND_CARD_REF = 'mail-send-card@1';
 export const MAIL_CHANGE_CARD_REF = 'mail-change-card@1';
 export const BRIEFING_CARD_REF = 'briefing-card@2';

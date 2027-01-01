@@ -1,8 +1,8 @@
 // 메일에 붙은 파일을 읽거나 채팅·보관함으로 가져오는 mail_file 도구(명세 21 §7).
 // 파일의 글은 도구가 없는 읽는 모델만 보고, 일하는 모델에는 주지 않는다.
 import { createHash } from 'node:crypto';
-import { and, asc, eq } from 'drizzle-orm';
-import { artifacts, connections, messages } from '@pickle/db';
+import { and, eq } from 'drizzle-orm';
+import { artifacts, messages } from '@pickle/db';
 import { inLocale, MAIL_FILE, mailFileToolSet, material, readerProviders, runReader, type AgentCall } from '@pickle/agent';
 import { postMessage, recordArtifact, userLocale } from '@pickle/events';
 import { instantOf, languageOf } from '@pickle/protocol';
@@ -13,7 +13,7 @@ import { maskKeepingValues, outsideLine } from '@pickle/core/connect/mask.js';
 import { LOCKED_TEXT, RECONNECT_TEXT } from './addEvent.js';
 import { oneLine, timeZoneOf } from './calendarCard.js';
 import type { MailAttachment } from './mail.js';
-import { openMailSource } from './sources.js';
+import { mailConnections, openMailSource } from './sources.js';
 
 const FILES_MAX = 10;
 const BYTES_MAX = 20 * 1024 * 1024;
@@ -46,15 +46,6 @@ interface Request {
   asked: string;
   input: unknown;
 }
-
-const mailConnections = (deps: FeatureDeps, userId: string) =>
-  !deps.connect.enabled || !deps.connect.google
-    ? Promise.resolve([])
-    : deps.db
-        .select({ id: connections.id, accountEmail: connections.accountEmail })
-        .from(connections)
-        .where(and(eq(connections.userId, userId), eq(connections.provider, 'google'), eq(connections.status, 'connected'), eq(connections.mailOn, true)))
-        .orderBy(asc(connections.createdAt));
 
 interface FoundMail {
   id: string;
@@ -90,7 +81,7 @@ async function find(deps: FeatureDeps, userId: string, input: Record<string, unk
         if (best && mail.date <= best.date) break;
         const files = ((await source.attachments?.(mail.id)) ?? []).filter((f) => !name || f.name.toLowerCase().includes(name));
         if (files.length === 0) continue;
-        // 지메일의 첨부 받기는 토큰만 있으면 되어 source 를 닫은 뒤에도 받는다.
+        // source 를 닫은 뒤에도 받는다(지메일은 토큰만 있으면 되고 네이버는 받아 둔 것이다).
         best = { id: mail.id, subject: mail.subject, date: mail.date, files };
         break;
       }
