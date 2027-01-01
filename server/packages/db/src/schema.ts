@@ -995,7 +995,7 @@ export const pendingActions = pgTable(
   {
     id: id(),
     userId: userRef('user_id'),
-    kind: text('kind').$type<'connect' | 'calendar_add' | 'calendar_change' | 'calendar_delete' | 'mail_change' | 'mail_send' | 'phone_call' | 'automation_offer' | 'mcp_add'>().notNull(),
+    kind: text('kind').$type<'connect' | 'calendar_add' | 'calendar_change' | 'calendar_delete' | 'mail_change' | 'mail_send' | 'phone_call' | 'automation_offer' | 'mcp_add' | 'profile_intro'>().notNull(),
     payload: jsonb('payload').notNull(),
     state: text('state').$type<'open' | 'approved' | 'done' | 'failed' | 'dismissed' | 'expired'>().notNull().default('open'),
     version: integer('version').notNull().default(0),
@@ -1005,7 +1005,7 @@ export const pendingActions = pgTable(
   },
   (t) => [
     index('pending_actions_user_idx').on(t.userId, t.state),
-    check('pending_actions_kind_check', sql`${t.kind} IN ('connect', 'calendar_add', 'calendar_change', 'calendar_delete', 'mail_change', 'mail_send', 'phone_call', 'automation_offer', 'mcp_add')`),
+    check('pending_actions_kind_check', sql`${t.kind} IN ('connect', 'calendar_add', 'calendar_change', 'calendar_delete', 'mail_change', 'mail_send', 'phone_call', 'automation_offer', 'mcp_add', 'profile_intro')`),
     check('pending_actions_state_check', sql`${t.state} IN ('open', 'approved', 'done', 'failed', 'dismissed', 'expired')`),
   ],
 );
@@ -1835,4 +1835,23 @@ export const seenUrls = pgTable(
   'seen_urls',
   { userId: userRef('user_id'), urlHash: text('url_hash').notNull() },
   (t) => [primaryKey({ columns: [t.userId, t.urlHash] })],
+);
+
+/** 계정 프로필(명세 21 §16.7). 이름은 `users.name` 이다. */
+export const accountProfiles = pgTable('account_profiles', {
+  userId: uuid('user_id').primaryKey().references(() => users.id, { onDelete: 'cascade' }),
+  /** 프로필 링크에 쓰는 값. 다른 번호와 이어지지 않는 무작위다. */
+  publicId: text('public_id').notNull().unique(),
+  pronouns: text('pronouns').notNull().default(''),
+  bio: text('bio').notNull().default(''),
+  lightIntro: text('light_intro').notNull().default(''),
+  photoKey: text('photo_key'),
+  /** 저장 충돌을 판정한다. */
+  version: integer('version').notNull().default(0),
+});
+
+export const follows = pgTable(
+  'follows',
+  { followerId: userRef('follower_id'), followeeId: userRef('followee_id'), createdAt: createdAt() },
+  (t) => [primaryKey({ columns: [t.followerId, t.followeeId] }), index('follows_followee_idx').on(t.followeeId)],
 );

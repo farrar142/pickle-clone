@@ -47,7 +47,7 @@ export function registerAppTicketRoutes(app: FastifyInstance, ctx: AppContext): 
   app.get('/.well-known/apple-app-site-association', async (_req, reply) => {
     if (!config.iosAppId) return reply.status(404).send();
     return reply.header('cache-control', 'public, max-age=300').send({
-      applinks: { details: [{ appIDs: [config.iosAppId], components: ['/app/ticket', '/app/connect', '/add/*', '/join/*'].map((path) => ({ '/': path })) }] },
+      applinks: { details: [{ appIDs: [config.iosAppId], components: ['/app/ticket', '/app/connect', '/add/*', '/join/*', '/u/*'].map((path) => ({ '/': path })) }] },
       webcredentials: { apps: [config.iosAppId] },
     });
   });

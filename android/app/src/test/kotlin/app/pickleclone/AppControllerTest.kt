@@ -146,6 +146,17 @@ class AppControllerTest {
     }
 
     @Test
+    fun 프로필_링크는_남의_프로필을_열고_다른_서버_링크는_버린다() = runBlocking {
+        c.onLink("https://other.example/u/abcdefghij12")
+        c.onLink("${fake.baseUrl}/u/short")
+        assertNull(c.openProfile.value)
+        c.onLink("${fake.baseUrl}/u/abcdefghij12")
+        assertEquals("abcdefghij12", c.openProfile.value)
+        c.closeProfile()
+        assertNull(c.openProfile.value)
+    }
+
+    @Test
     fun 로그인_복귀가_아닌_주소는_무시() = runBlocking {
         c.haveAccount()
         c.onLink("${fake.baseUrl}/something")

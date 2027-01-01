@@ -104,6 +104,7 @@ import app.pickleclone.ui.resources.my_account
 import app.pickleclone.ui.resources.my_blocked
 import app.pickleclone.ui.resources.my_connected_apps
 import app.pickleclone.ui.resources.my_devices
+import app.pickleclone.ui.resources.account_profile_title
 import app.pickleclone.ui.resources.my_display
 import app.pickleclone.ui.resources.my_language
 import app.pickleclone.ui.resources.my_section_app
@@ -179,6 +180,7 @@ private enum class MyPage(val title: StringResource, val parent: MyPage? = null)
     Language(Res.string.my_language),
     Security(Res.string.security_title),
     Devices(Res.string.my_devices, Account),
+    Profile(Res.string.account_profile_title, Account),
     DeleteAccount(Res.string.deletion_title, Account),
     Phonebook(Res.string.phonebook_title),
     Login(Res.string.account_login, Account),
@@ -429,11 +431,13 @@ fun MyTab(
             when (p) {
                 MyPage.Sharing -> SharingScreen()
                 MyPage.Report -> ReportScreen()
+                MyPage.Profile -> MyProfileScreen()
                 MyPage.Account -> if (editing != null) {
                     AccountEditor(editing.orEmpty()) { editing = null }
                 } else {
                     // 큰 글씨에서는 줄이 화면을 넘는다.
                     Column(Modifier.verticalScroll(rememberScrollState())) {
+                        if (server != null) MyRow(stringResource(Res.string.account_profile_title)) { page = MyPage.Profile }
                         AccountRows(onReport = if (LocalReports.current != null) ({ page = MyPage.Report }) else null) { editing = it }
                         if (identity == true) MyRow(stringResource(Res.string.phone_identity_title)) { page = MyPage.Phone }
                         MyRow(stringResource(Res.string.my_devices)) { page = MyPage.Devices }

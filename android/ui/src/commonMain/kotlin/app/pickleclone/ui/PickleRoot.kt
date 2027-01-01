@@ -167,6 +167,7 @@ private fun Screens(controller: AppController, notifier: Notifier, vault: Vault?
                     ConnectOverlay(vault)
                     if (pcs != null) PcCapHost(pcs)
                     ReportOverlay()
+                    controller.openProfile.collectAsState().value?.let { UserProfileDialog(it, controller::closeProfile) }
                 }
             }
             val review = LocalStoreReview.current
