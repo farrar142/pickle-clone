@@ -24,7 +24,7 @@ class SystemCallAudioTest {
     )
 
     @Test
-    fun 통화가_끝나면_세션을_돌려주고_다음_통화가_다시_맡는다() {
+    fun 통화가_끝나면_소리를_멈춘_채_두고_다음_통화가_다시_맡는다() {
         repeat(2) {
             audio.starting()
             assertTrue(audio.holds)
@@ -33,7 +33,7 @@ class SystemCallAudioTest {
             audio.deactivated()
             assertFalse(audio.holds)
         }
-        val one = listOf("take", "running true", "release")
+        val one = listOf("take", "running true", "running false")
         assertEquals(one + one, log)
     }
 
@@ -43,6 +43,15 @@ class SystemCallAudioTest {
         audio.deactivated()
         assertTrue(audio.holds)
         assertEquals(listOf("take", "running false"), log)
+    }
+
+    @Test
+    fun 올리지_못한_통화는_바로_세션을_돌려준다() {
+        audio.starting()
+        audio.failed()
+        audio.activated()
+        assertFalse(audio.holds)
+        assertEquals(listOf("take", "release"), log)
     }
 
     @Test

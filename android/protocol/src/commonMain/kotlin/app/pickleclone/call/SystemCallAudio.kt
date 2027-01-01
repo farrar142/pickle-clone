@@ -30,14 +30,26 @@ class SystemCallAudio(private val session: CallAudioSession) {
         session.take()
     }
 
-    /** 통화가 어느 길로 끝나든 부른다. */
+    /**
+     * 통화가 끝나면 부른다. 방이 아직 붙어 있어 여기서 세션을 돌려주면 닫히는 통화의 소리 엔진이 다시 켜진다.
+     * 멈춰 두고, 올리지 않는 다음 통화가 붙을 때 돌려준다.
+     */
     fun ended() {
+        if (!holds) return
+        holds = false
+        session.setRunning(false)
+    }
+
+    /** 시스템에 올리지 못했다. 통화는 이어지므로 바로 돌려줘야 소리가 난다. */
+    fun failed() {
         if (!holds) return
         holds = false
         session.release()
     }
 
-    fun activated() = session.setRunning(true)
+    fun activated() {
+        if (holds) session.setRunning(true)
+    }
 
     fun deactivated() {
         if (holds) session.setRunning(false)

@@ -1238,6 +1238,9 @@
     <string name="camera_flash_on">フラッシュオン</string>
     <string name="camera_close">閉じる</string>
     <string name="camera_failed">カメラを開けません</string>
+    <string name="camera_off_title">カメラへのアクセスがオフになっています</string>
+    <string name="camera_off_body">写真を撮るには、設定でカメラへのアクセスを許可してください。</string>
+    <string name="camera_missing">カメラを使用できません</string>
     <string name="calendar_other_device">この予定がある端末で押してください</string>
     <string name="phone_calendar_title">端末のカレンダー</string>
     <string name="phone_calendar_notice">予定の内容はサーバーとモデル提供者を経由します。変更はカードを押したものだけ行います。</string>

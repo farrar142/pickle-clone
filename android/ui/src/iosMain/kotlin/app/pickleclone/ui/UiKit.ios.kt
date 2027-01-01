@@ -1,9 +1,20 @@
 package app.pickleclone.ui
 
+import app.pickleclone.ui.resources.Res
+import app.pickleclone.ui.resources.camera_close
+import app.pickleclone.ui.resources.camera_off_body
+import app.pickleclone.ui.resources.camera_off_title
+import app.pickleclone.ui.resources.camera_open_settings
+import org.jetbrains.compose.resources.getString
+import platform.Foundation.NSURL
 import platform.UIKit.UIActivityViewController
+import platform.UIKit.UIAlertAction
+import platform.UIKit.UIAlertActionStyleCancel
+import platform.UIKit.UIAlertActionStyleDefault
 import platform.UIKit.UIAlertController
 import platform.UIKit.UIAlertControllerStyleAlert
 import platform.UIKit.UIApplication
+import platform.UIKit.UIApplicationOpenSettingsURLString
 import platform.UIKit.UIViewController
 import platform.UIKit.UIWindow
 import platform.UIKit.UIWindowScene
@@ -43,4 +54,21 @@ internal fun showNotice(message: String) {
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 1_500L * NSEC_PER_MSEC.toLong()), dispatch_get_main_queue()) {
         notice.dismissViewControllerAnimated(true, completion = null)
     }
+}
+
+/** 카메라를 거절한 뒤에는 설정에서만 켤 수 있다. */
+internal suspend fun presentCameraOff() {
+    val title = getString(Res.string.camera_off_title)
+    val message = getString(Res.string.camera_off_body)
+    val settings = getString(Res.string.camera_open_settings)
+    val close = getString(Res.string.camera_close)
+    val host = topViewController() ?: return
+    val alert = UIAlertController.alertControllerWithTitle(title, message, UIAlertControllerStyleAlert)
+    alert.addAction(UIAlertAction.actionWithTitle(close, UIAlertActionStyleCancel, null))
+    alert.addAction(
+        UIAlertAction.actionWithTitle(settings, UIAlertActionStyleDefault) { _ ->
+            NSURL.URLWithString(UIApplicationOpenSettingsURLString)?.let { UIApplication.sharedApplication.openURL(it, emptyMap<Any?, Any>(), null) }
+        },
+    )
+    host.presentViewController(alert, animated = true, completion = null)
 }

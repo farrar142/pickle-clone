@@ -58,13 +58,14 @@ final class ShareViewController: UIViewController {
         var count = 0
         var complete = true
         let items = extensionContext?.inputItems as? [NSExtensionItem] ?? []
-        for provider in items.flatMap({ $0.attachments ?? [] }) {
+        for (item, provider) in items.flatMap({ item in (item.attachments ?? []).map { (item, $0) } }) {
             let folder = draft.appendingPathComponent(String(format: "%02d", count), isDirectory: true)
             if let type = fileType(of: provider) {
                 if await copy(provider, type, into: folder) { count += 1 } else { complete = false }
             } else if provider.hasItemConformingToTypeIdentifier(UTType.url.identifier) {
                 if let url = await load(provider, URL.self) { texts.append(url.absoluteString) } else { complete = false }
-            } else if let text = await load(provider, String.self) {
+            } else if let text = await load(provider, String.self) ?? item.attributedContentText?.string {
+                // 보내는 앱에 따라 글이 문자열로 읽히지 않고 항목의 본문에만 온다.
                 texts.append(text)
             } else {
                 complete = false

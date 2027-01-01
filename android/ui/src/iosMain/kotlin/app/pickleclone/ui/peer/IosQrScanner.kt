@@ -2,8 +2,9 @@ package app.pickleclone.ui.peer
 
 import app.pickleclone.ui.resources.Res
 import app.pickleclone.ui.resources.call_close
-import app.pickleclone.ui.resources.qr_no_camera
+import app.pickleclone.ui.resources.camera_missing
 import app.pickleclone.ui.resources.qr_unavailable
+import app.pickleclone.ui.presentCameraOff
 import app.pickleclone.ui.topViewController
 import kotlin.coroutines.resume
 import kotlinx.cinterop.BetaInteropApi
@@ -43,9 +44,13 @@ import platform.darwin.dispatch_get_main_queue
 /** 카메라로 QR 하나를 읽는다. `NSCameraUsageDescription` 이 있는 앱에서 쓴다. */
 class IosQrScanner : QrScanner {
     override suspend fun scan(): String? {
-        if (!cameraAllowed()) throw QrScanBlocked(Res.string.qr_no_camera)
+        // 거절이면 안내만 띄우고 그만둔 것으로 돌려준다.
+        if (!cameraAllowed()) {
+            presentCameraOff()
+            return null
+        }
         val close = getString(Res.string.call_close)
-        val session = qrSession() ?: throw QrScanBlocked(Res.string.qr_unavailable)
+        val session = qrSession() ?: throw QrScanBlocked(Res.string.camera_missing)
         val host = topViewController() ?: throw QrScanBlocked(Res.string.qr_unavailable)
         return suspendCancellableCoroutine { continuation ->
             val screen = ScannerController(session, close) { continuation.resume(it) }
