@@ -100,7 +100,7 @@ class ChatInputTest {
     }
 
     private val recorder = object : PcmRecorder {
-        override fun start(onLevel: (Float) -> Unit) = true
+        override fun start(onLevel: (Float) -> Unit, onChunk: (ByteArray) -> Unit) = true
 
         override fun stop() = ByteArray(32_000)
 

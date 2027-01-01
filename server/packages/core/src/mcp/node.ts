@@ -19,7 +19,10 @@ export type NodeMcpRecord = VaultRecord & {
   mcp: { definitions: string; clientId: string; clientSecret?: string; refresh: boolean };
 };
 
-export function mcpDefinitions(server: Pick<McpServerConfig, 'url'>, oauth: Pick<McpOAuth, 'metadata' | 'client' | 'resource'>, node?: ConnectedVault): Definitions | null {
+/** 노드에서 동의를 시작할 때 함께 보내는 값. */
+export const nodeBeginParams = (server: Pick<McpServerConfig, 'scope'>): Record<string, string> => (server.scope ? { scope: server.scope } : {});
+
+export function mcpDefinitions(server: Pick<McpServerConfig, 'url' | 'scope'>, oauth: Pick<McpOAuth, 'metadata' | 'client' | 'resource'>, node?: ConnectedVault): Definitions | null {
   const { metadata, client, resource } = oauth;
   // 노드는 클라이언트 비밀을 본문으로만 보낸다. 그것을 받지 않는 서비스(X)는 토큰을 봉해 두는 방식으로 간다.
   const methods = metadata.token_endpoint_auth_methods_supported;
@@ -28,7 +31,7 @@ export function mcpDefinitions(server: Pick<McpServerConfig, 'url'>, oauth: Pick
   return oauthDefinitions(
     MCP_NODE_PROVIDER,
     { authUrl: node?.definedAuthorizeUrl?.(metadata.authorization_endpoint) ?? metadata.authorization_endpoint, tokenUrl: metadata.token_endpoint, revokeUrl, api: [{ url: server.url }] },
-    { secretless: !client.client_secret, fixed: resource ? [['resource', resource]] : [] },
+    { secretless: !client.client_secret, params: Object.keys(nodeBeginParams(server)), fixed: resource ? [['resource', resource]] : [] },
   );
 }
 

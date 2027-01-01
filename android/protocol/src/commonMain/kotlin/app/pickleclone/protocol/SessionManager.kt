@@ -65,6 +65,11 @@ interface SessionStore {
 
     fun setPendingContact(contactId: String?) {}
 
+    /** 대기 신청한 이 기기가 신청을 거둘 때 쓰는 값. null 이면 신청하지 않았다. */
+    fun waitlistToken(): String? = null
+
+    fun setWaitlistToken(token: String?) {}
+
     fun archiveCache(): String? = null
 
     fun setArchiveCache(json: String?) {}
@@ -203,6 +208,14 @@ class InMemorySessionStore(private val deviceId: String = "00000000-0000-4000-80
 
     override fun setPendingVerifier(verifier: String?) {
         pending = verifier
+    }
+
+    private var waitlist: String? = null
+
+    override fun waitlistToken() = waitlist
+
+    override fun setWaitlistToken(token: String?) {
+        waitlist = token
     }
 
     private var invite: String? = null

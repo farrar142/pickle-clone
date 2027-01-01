@@ -15,6 +15,26 @@ private class FakeServer : DictationServer {
     var session: ApiResult<DictationSession>? = ApiResult.Ok(DictationSession("server"))
     var text: ApiResult<String> = ApiResult.Ok("내일 세 시에 치과")
     val sent = mutableListOf<Pair<String, Int>>()
+    var liveText: String? = "올리며 받은 글"
+    val chunks = mutableListOf<Int>()
+    var partial: ((String) -> Unit)? = null
+    var closed = false
+
+    override fun live(lang: String, onPartial: (String) -> Unit): DictationLive = object : DictationLive {
+        init {
+            partial = onPartial
+        }
+
+        override fun send(pcm: ByteArray) {
+            chunks += pcm.size
+        }
+
+        override suspend fun finish() = liveText
+
+        override fun close() {
+            closed = true
+        }
+    }
 
     override suspend fun session(lang: String): ApiResult<DictationSession> = session ?: awaitCancellation()
 
@@ -29,7 +49,10 @@ private class FakeRecorder : PcmRecorder {
     var recording = false
     var pcm = ByteArray(32_000)
 
-    override fun start(onLevel: (Float) -> Unit): Boolean {
+    var chunk: ((ByteArray) -> Unit)? = null
+
+    override fun start(onLevel: (Float) -> Unit, onChunk: (ByteArray) -> Unit): Boolean {
+        chunk = onChunk
         recording = opens
         return opens
     }
@@ -83,6 +106,33 @@ class DictationTest {
         runCurrent()
         assertEquals(listOf("ko" to 32_000), server.sent)
         assertEquals(DictationState(result = "내일 세 시에 치과"), dictation.state.value)
+    }
+
+    @Test
+    fun streamingShowsTextWhileSpeakingAndFallsBackToThePostWhenItBreaks() = runTest {
+        server.session = ApiResult.Ok(DictationSession("server", maxSeconds = 300, stream = true))
+        val dictation = started()
+        recorder.chunk!!(ByteArray(3_200))
+        server.partial!!("내일 세")
+        runCurrent()
+        assertEquals(listOf(3_200), server.chunks)
+        assertEquals("내일 세", dictation.state.value.partial)
+        advanceTimeBy(61_000)
+        assertEquals(DictationPhase.Listening, dictation.state.value.phase)
+
+        dictation.stop()
+        runCurrent()
+        assertEquals(DictationState(result = "올리며 받은 글"), dictation.state.value)
+        assertTrue(server.closed)
+        assertEquals(emptyList(), server.sent)
+
+        server.liveText = null
+        dictation.start("ko")
+        runCurrent()
+        dictation.stop()
+        runCurrent()
+        assertEquals(listOf("ko" to 32_000), server.sent)
+        assertEquals("내일 세 시에 치과", dictation.state.value.result)
     }
 
     @Test

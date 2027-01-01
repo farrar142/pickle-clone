@@ -36,7 +36,7 @@ export function registerOnboardingRoutes(app: FastifyInstance, ctx: AppContext):
       user: { id: u!.id, name: u!.name, birthDate: u!.birthDate, country: u!.country, birthLocked: birthLocked(u!.birthDate, u!.country, now(), u!.timezone) },
       pickle: p ? { name: p.name, autonomy: p.autonomy, speechStyle: p.speechStyle, readyAt: p.readyAt, look: p.look } : null,
       onboardingStep: u!.onboardingStep,
-      settings: { notifyAll: u!.notifyAll, notifyTaskDone: u!.notifyTaskDone, notifyPeer: u!.notifyPeer, notifyProgress: u!.notifyProgress, notifyFriendRequest: u!.notifyFriendRequest, notifyFriendAccept: u!.notifyFriendAccept, notifyChat: u!.notifyChat, notifyQuiet: u!.quietOn, quietFrom: u!.quietFrom, quietTo: u!.quietTo },
+      settings: { notifyAll: u!.notifyAll, notifyTaskDone: u!.notifyTaskDone, notifyPeer: u!.notifyPeer, notifyProgress: u!.notifyProgress, notifyFriendRequest: u!.notifyFriendRequest, notifyFriendAccept: u!.notifyFriendAccept, notifyChat: u!.notifyChat, marketing: !!u!.marketingConsentAt, notifyQuiet: u!.quietOn, quietFrom: u!.quietFrom, quietTo: u!.quietTo },
       feedbackEmail: ctx.config.feedbackEmail ?? null,
       accountDeletion: !!ctx.config.accountDeletion,
       storeReview: !!ctx.config.storeReview,
@@ -44,12 +44,13 @@ export function registerOnboardingRoutes(app: FastifyInstance, ctx: AppContext):
   });
 
   app.post('/v1/onboarding/terms', { preHandler: auth }, async (req, reply) => {
-    const termsVersion = cleanText((req.body as { termsVersion?: unknown } | null)?.termsVersion, 50);
+    const b = (req.body ?? {}) as { termsVersion?: unknown; marketing?: unknown };
+    const termsVersion = cleanText(b.termsVersion, 50);
     if (!termsVersion || termsVersion !== TERMS_VERSION) return sendError(reply, invalid('약관 판이 맞지 않아요.'));
     const userId = req.auth!.userId;
     const [row] = await db
       .update(users)
-      .set({ termsVersion, termsAgreedAt: new Date(now()), onboardingStep: 'profile' })
+      .set({ termsVersion, termsAgreedAt: new Date(now()), marketingConsentAt: b.marketing === true ? new Date(now()) : null, onboardingStep: 'profile' })
       .where(and(eq(users.id, userId), eq(users.onboardingStep, 'terms')))
       .returning({ step: users.onboardingStep });
     return row ? { onboardingStep: row.step } : mismatch(reply, userId);

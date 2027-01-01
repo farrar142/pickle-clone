@@ -60,11 +60,14 @@ class SignInActions(
     val sendPhoneCode: (number: String, country: String) -> Unit = { _, _ -> },
     val submitPhoneCode: (String) -> Unit = {},
     val leavePhone: () -> Unit = {},
+    val startWaitlist: () -> Unit = {},
+    val leaveWaitlist: () -> Unit = {},
+    val regionSupported: (List<String>) -> Boolean = { true },
 )
 
 /** 로그인 전의 화면. 서버가 켠 방식에 따라 고른다. */
 @Composable
-fun SignIn(screen: Screen, ways: LoginWays, actions: SignInActions) {
+fun SignIn(screen: Screen, ways: LoginWays, actions: SignInActions, waitlisted: Boolean = false) {
     LaunchedEffect(Unit) { actions.loadLoginWays() }
 
     val known = ways as? LoginWays.Known
@@ -118,6 +121,8 @@ fun SignIn(screen: Screen, ways: LoginWays, actions: SignInActions) {
             onSubmit = actions.submitInvite,
             onHaveAccount = actions.haveAccount,
             linkCode = invite?.code,
+            waitlist = if (known?.waitlist == true && known.phone.isNotEmpty()) WaitlistUi(waitlisted, actions.startWaitlist, actions.leaveWaitlist, known.waitlistDays) else null,
+            regionSupported = actions.regionSupported(known?.signupCountries.orEmpty()),
         )
         SignInView.Login -> if (known?.password == true) EmailLoginScreen(
             error = login?.emailError?.let { emailErrorText(it) } ?: error?.let { errorText(it) },

@@ -31,7 +31,8 @@ export function registerPickleRoutes(app: FastifyInstance, ctx: AppContext): voi
     if (look === undefined) return sendError(reply, new ApiError(400, 'invalid_request', '모습 값을 확인해 주세요.'));
     const userId = req.auth!.userId;
     const [u] = await db.select({ step: users.onboardingStep }).from(users).where(eq(users.id, userId)).limit(1);
-    if ((u?.step !== 'autonomy' && u?.step !== 'done') || !(await saveLook(db, redis, userId, look))) return sendError(reply, new ApiError(409, 'onboarding_required', '가입을 먼저 마쳐 주세요.'));
+    // 가입 흐름은 세팅이 끝나기 전에 모습을 고른다.
+    if ((u?.step !== 'setting' && u?.step !== 'autonomy' && u?.step !== 'done') || !(await saveLook(db, redis, userId, look))) return sendError(reply, new ApiError(409, 'onboarding_required', '가입을 먼저 마쳐 주세요.'));
     return { look };
   });
 

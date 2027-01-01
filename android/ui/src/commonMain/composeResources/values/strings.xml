@@ -1392,4 +1392,23 @@
     <string name="check_confirm">확인</string>
     <string name="check_prompt">로그인을 유지하려면 본인 확인</string>
     <string name="check_need_lock">휴대폰 화면 잠금을 켜고 다시 로그인해 주세요.</string>
+    <string name="marketing_agree">광고성 정보 수신 동의 (선택)</string>
+    <string name="pickle_name_suggestions">콩이,몽글,두부,하루</string>
+    <string name="start_intro">피클은 대화하면서 일정과 할 일을 챙기는 나만의 비서예요.</string>
+    <string name="invite_none">초대 코드가 없어요</string>
+    <string name="invite_required_to_start">초대가 있어야 시작할 수 있어요</string>
+    <string name="region_unsupported">지금 지역에서는 아직 가입할 수 없어요</string>
+    <string name="invite_enter_code">초대 코드 넣기</string>
+    <string name="waitlist_apply">대기 신청</string>
+    <string name="waitlist_applied">대기 신청됨. 들어올 수 있게 되면 문자로 알려요. 언제가 될지는 알 수 없어요.</string>
+    <string name="waitlist_retention">신청한 번호는 %1$d일 뒤에 지워요</string>
+    <string name="waitlist_cancel">신청 취소</string>
+    <string name="welcome_inviter">%1$s 님을 친구 목록에 추가했어요</string>
+    <string name="welcome_contacts_title">연락처 접근 허용</string>
+    <string name="welcome_intro_title">소개 만들기</string>
+    <string name="welcome_intro_hint">나를 소개하는 말</string>
+    <string name="welcome_intro_save">저장하고 다음</string>
+    <string name="welcome_intro_failed">저장하지 못했어요</string>
+    <string name="welcome_skip">건너뛰기</string>
+    <string name="notifications_marketing">광고성 정보 받기</string>
 </resources>

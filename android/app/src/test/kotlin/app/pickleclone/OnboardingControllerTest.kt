@@ -32,6 +32,11 @@ class OnboardingControllerTest {
     private fun me(step: String, pickle: String = "null") =
         fake.on("GET", "/v1/me", """{"user":{"id":"u1"},"pickle":$pickle,"onboardingStep":"$step"}""")
 
+    /** 피클 이름 뒤의 단계를 건너뛴다. */
+    private suspend fun skipWelcome() {
+        while (true) c.welcomeDone((c.screen.value as? Screen.Welcome)?.step ?: return)
+    }
+
     @Test
     fun 단계마다_그_화면에서_이어_간다() = runBlocking {
         for ((step, screen) in listOf(
@@ -106,6 +111,8 @@ class OnboardingControllerTest {
         c.start()
         fake.on("POST", "/v1/onboarding/pickle-name", """{"onboardingStep":"setting"}""")
         c.namePickle("삐뺘")
+        me("setting")
+        skipWelcome()
         assertEquals(Screen.Setting("삐뺘"), c.screen.value)
     }
 
@@ -124,6 +131,8 @@ class OnboardingControllerTest {
         c.start()
         fake.shutdown()
         c.namePickle("삐뺘")
+        me("setting")
+        skipWelcome()
         assertEquals(Screen.PickleName(error = UiError.Network), c.screen.value)
         fake = FakeServer()
     }
@@ -228,6 +237,8 @@ class OnboardingControllerTest {
         c.start()
         fake.on("POST", "/v1/onboarding/pickle-name", """{"onboardingStep":"setting"}""")
         c.namePickle("삐뺘")
+        me("setting")
+        skipWelcome()
         assertEquals(Screen.Setting("삐뺘"), c.screen.value)
         h.clock += 400
         me("autonomy", """{"name":"삐뺘","readyAt":"2026-12-21T00:00:00Z"}""")
@@ -242,10 +253,51 @@ class OnboardingControllerTest {
         c.start()
         fake.on("POST", "/v1/onboarding/pickle-name", """{"onboardingStep":"setting"}""")
         c.namePickle("삐뺘")
+        me("setting")
+        skipWelcome()
         h.clock += 5_000
         me("autonomy", """{"name":"삐뺘","readyAt":"2026-12-21T00:00:00Z"}""")
         h.transport.next().hello()
         withTimeout(3000) { while (c.screen.value !is Screen.Chat) delay(10) }
         assertEquals(emptyList<Long>(), h.paused.toList())
+    }
+
+    @Test
+    fun 가입_흐름은_이름_뒤에_한_번_초대한_사람을_넣고_알린_다음_채팅으로() = runBlocking {
+        fake.on("POST", "/v1/invites/check", """{"inviteToken":"t","inviterContactId":"PKL-AAAA"}""")
+        c.submitInvite("CODE")
+        h.store.save(StoredSession("a1", "r1", "u1"))
+        me("pickle_name")
+        c.start()
+        fake.on("POST", "/v1/onboarding/pickle-name", """{"onboardingStep":"setting"}""")
+        fake.on("POST", "/v1/contacts", """{"id":"c1","alias":"지우","level":"stranger"}""", 201)
+        c.namePickle("삐뺘")
+        assertEquals(Screen.Welcome(WelcomeStep.Intro, "삐뺘", "지우"), c.screen.value)
+        // 넣었으면 채팅에서 다시 묻지 않는다.
+        assertNull(c.pendingContact.value)
+        c.welcomeDone(WelcomeStep.Intro)
+        assertEquals(Screen.Welcome(WelcomeStep.Inviter, "삐뺘", "지우"), c.screen.value)
+        c.welcomeDone(WelcomeStep.Inviter)
+        assertEquals(Screen.Welcome(WelcomeStep.Contacts, "삐뺘", "지우"), c.screen.value)
+        me("autonomy", """{"name":"삐뺘","readyAt":"2026-12-21T00:00:00Z"}""")
+        c.welcomeDone(WelcomeStep.Contacts)
+        assertEquals(Screen.Chat("삐뺘"), c.screen.value)
+        // 다시 켜도 나오지 않는다.
+        c.start()
+        assertEquals(Screen.Chat("삐뺘"), c.screen.value)
+    }
+
+    @Test
+    fun 초대_없이_번호를_인증하면_대기_신청됨이_되고_거둘_수_있다() = runBlocking {
+        c.startWaitlist()
+        fake.on("POST", "/v1/auth/phone/codes", """{"codeId":"c1","expiresIn":300,"resendIn":60}""")
+        c.sendPhoneLoginCode("01012345678", "82")
+        fake.on("POST", "/v1/waitlist", """{"token":"w1"}""")
+        c.submitPhoneCode("123456")
+        assertEquals(Screen.Invite(), c.screen.value)
+        assertTrue(c.waitlisted.value)
+        fake.on("DELETE", "/v1/waitlist", "", 204)
+        c.leaveWaitlist()
+        assertEquals(false, c.waitlisted.value)
     }
 }

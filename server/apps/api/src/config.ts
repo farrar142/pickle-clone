@@ -2,7 +2,7 @@ import { loadAttachmentLimits, type AttachmentLimits } from './attachments/limit
 import { loadMailConfig, type MailConfig } from './mail/config.js';
 import { loadSmsConfig, type SmsConfig } from '@pickle/events';
 import { PLACEHOLDER_BASE_URL } from './placeholderUrl.js';
-import { LOGIN_METHODS, parseFeedbackEmail, TAKEOVER_DEFAULTS, type LoginMethod } from '@pickle/protocol';
+import { LOGIN_METHODS, parseFeedbackEmail, TAKEOVER_DEFAULTS, type LoginMethod, waitlistKeepDays } from '@pickle/protocol';
 import { INTEGRITY_PROVIDERS, type IntegrityProvider } from './login/integrity.js';
 import { loadOidcProviders, type OidcProvider } from './oidcConfig.js';
 import { pcEnabledOf } from '@pickle/core/base/config.js';
@@ -62,6 +62,9 @@ export interface Config {
   integrity?: IntegrityProvider | null;
   /** 자체 로그인(명세 09 §5). `password` 를 끄면 `null`. */
   password: { inviteRequired: boolean; mail: MailConfig } | null;
+  /** 가입을 받는 나라. 비었으면 가리지 않는다. */
+  signupCountries: string[];
+  waitlistKeepDays: number;
   /** 패스키(명세 21 §16.25). `PASSKEY_ORIGINS` 가 비면 null 이고 패스키 길이 없다. */
   passkey: { rpId: string; origins: string[] } | null;
   /** 내 PC(명세 08 §17)와 화면 조작(명세 10). `PC_ENABLED=0` 이면 false(PC API 는 404). */
@@ -219,6 +222,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   return {
     loginMethods,
     passkey: list(env.PASSKEY_ORIGINS).length > 0 ? { rpId: env.PASSKEY_RP_ID?.trim() || new URL(required(env, 'PUBLIC_BASE_URL')).hostname, origins: list(env.PASSKEY_ORIGINS) } : null,
+    waitlistKeepDays: waitlistKeepDays(env),
+    signupCountries: (env.SIGNUP_COUNTRIES ?? '').split(',').map((v) => v.trim().toUpperCase()).filter((v) => /^[A-Z]{2}$/.test(v)),
     password: loginMethods.includes('password') ? { inviteRequired: env.PASSWORD_SIGNUP_INVITE !== 'off', mail: loadMailConfig(env) } : null,
     publicBaseUrl,
     oidc: hasOidc ? loadOidcProviders(env, publicBaseUrl) : [],

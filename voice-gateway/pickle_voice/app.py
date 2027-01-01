@@ -11,11 +11,14 @@ from aiohttp import WSMsgType, web
 
 from .models import LoadFailed, Models
 from .numbers_ko import spell_numbers
+from .partial import Dictation
 
 log = logging.getLogger("pickle_voice")
 
 STT_SAMPLE_RATE = 16_000
 MAX_UTTERANCE_BYTES = STT_SAMPLE_RATE * 2 * 60
+# 받아쓰기 하나의 상한. 실제 길이는 서버의 `DICTATION_MAX_SECONDS` 가 정한다.
+MAX_DICTATION_BYTES = STT_SAMPLE_RATE * 2 * 600
 MIN_UTTERANCE_BYTES = STT_SAMPLE_RATE * 2 // 10
 MAX_TTS_CHARS = 1_000
 _SESSION_ID = re.compile(r"[A-Za-z0-9_:-]{1,64}")
@@ -111,6 +114,7 @@ def _status(app: web.Application) -> dict:
     tts_engine = models.engines["tts"]
     return {
         "models": dict(models.state),
+        "dictationStream": True,
         "sessions": len(sessions),
         "maxSessions": sessions.limit,
         "voices": list(tts_engine.voices),
@@ -151,7 +155,10 @@ async def stt(request):
         try:
             await models.ensure("stt")
             await ws.send_json({"type": "ready"})
-            await _transcribe_loop(ws, models, session, lang)
+            if session.startswith(DICTATION_PREFIX) and request.query.get("partial") == "1":
+                await Dictation(ws, models, session, lang, MAX_DICTATION_BYTES).run()
+            else:
+                await _transcribe_loop(ws, models, session, lang)
         except LoadFailed:
             await ws.send_json({"type": "error", "code": "model_unavailable"})
         except ConnectionError:
@@ -163,10 +170,12 @@ async def stt(request):
 
 async def _transcribe_loop(ws, models: Models, session: str, lang: str):
     audio = bytearray()
+    # 받아쓰기는 긴 말을 통째로 받고, 통화의 말 하나는 마지막 60초다.
+    limit = MAX_DICTATION_BYTES if session.startswith(DICTATION_PREFIX) else MAX_UTTERANCE_BYTES
     async for message in ws:
         if message.type == WSMsgType.BINARY:
             audio += message.data
-            excess = len(audio) - MAX_UTTERANCE_BYTES
+            excess = len(audio) - limit
             if excess > 0:
                 del audio[: excess + excess % 2]
             continue
