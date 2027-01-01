@@ -6,7 +6,7 @@ import PickleShared
 /// 거는 통화를 CallKit 의 시스템 통화로 올린다. 올린 동안 오디오 세션은 시스템이 켜고 끈다.
 /// 모든 호출은 메인에서 한다.
 final class PickleSystemCall: NSObject, SystemCallDevice, CXProviderDelegate, @unchecked Sendable {
-    nonisolated(unsafe) private static let audio = SystemCallAudio(session: LiveKitAudioSession())
+    nonisolated(unsafe) private static let audio = SystemCallAudioFactoryKt.systemCallAudio(session: LiveKitAudioSession())
 
     /// 시스템 통화가 오디오를 쥐고 있다.
     static var holdsAudio: Bool { audio.holds }
