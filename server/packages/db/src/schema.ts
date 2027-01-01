@@ -1980,6 +1980,12 @@ export const ticketPurchases = pgTable(
   (t) => [index('ticket_purchases_user_idx').on(t.userId), uniqueIndex('ticket_purchases_key_unique').on(t.userId, t.key), uniqueIndex('ticket_purchases_ref_unique').on(t.store, t.storeRef), check('ticket_purchases_kind_check', sql`${t.kind} IN ('full', 'half')`), check('ticket_purchases_status_check', sql`${t.status} IN ('pending', 'paid', 'refunded')`)],
 );
 
+/** 영수증을 확인한 적 없는 구매의 환불 알림. 알림은 믿지 않고, 그 영수증이 오면 스토어에 환불을 묻는다. */
+export const ticketRefundNotices = pgTable('ticket_refund_notices', {
+  storeRef: text('store_ref').primaryKey(),
+  createdAt: createdAt(),
+});
+
 /** 주·월·년 한도의 셈. `resetAt` 이 지난 행은 다음에 셀 때 0 에서 다시 센다. */
 export const usagePeriods = pgTable(
   'usage_periods',
