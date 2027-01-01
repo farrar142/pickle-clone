@@ -67,7 +67,7 @@ import app.pickleclone.vault.Vault
 const val TERMS_VERSION = "2026-12-21"
 
 @Composable
-fun PickleRoot(controller: AppController, notifier: Notifier, vault: Vault? = null, contacts: ContactsUi? = null, onLeaveApp: () -> Unit = rememberLeaveApp(), calls: CallEntry? = null, pcs: PcUi? = null, lock: AppLock? = null) =
+fun PickleRoot(controller: AppController, notifier: Notifier, vault: Vault? = null, contacts: ContactsUi? = null, onLeaveApp: () -> Unit = rememberLeaveApp(), calls: CallEntry? = null, pcs: PcUi? = null, lock: AppLock? = null, review: StoreReview? = null) =
     SideSafeArea {
         val screen by controller.screen.collectAsState()
         val phone = calls?.phone
@@ -80,7 +80,7 @@ fun PickleRoot(controller: AppController, notifier: Notifier, vault: Vault? = nu
             above = { if (screen is Screen.Chat && phone != null) CompositionLocalProvider(LocalNotifier provides notifier) { IncomingPhone(controller, phone) } },
         ) {
             SideEffect { lock?.onLeaveLocked = controller.widgetRequests::clear }
-            CompositionLocalProvider(LocalLookEditor provides remember(controller) { LookEditorUi(controller::lookEnabled, controller::saveLook) }, LocalPickleLook provides controller.look.collectAsState().value, LocalWidgetRequests provides controller.widgetRequests, LocalIncoming provides remember(controller) { IncomingUi(controller.incoming, controller::consumed) }, LocalWidgetPin provides controller.widgetPin, LocalAppLock provides lock, LocalFileKind provides { mime, name -> fileKind(mime, name) }) { Screens(controller, notifier, vault, contacts, onLeaveApp, calls, pcs) }
+            CompositionLocalProvider(LocalLookEditor provides remember(controller) { LookEditorUi(controller::lookEnabled, controller::saveLook) }, LocalPickleLook provides controller.look.collectAsState().value, LocalWidgetRequests provides controller.widgetRequests, LocalIncoming provides remember(controller) { IncomingUi(controller.incoming, controller::consumed) }, LocalWidgetPin provides controller.widgetPin, LocalAppLock provides lock, LocalFileKind provides { mime, name -> fileKind(mime, name) }, LocalStoreReview provides review) { Screens(controller, notifier, vault, contacts, onLeaveApp, calls, pcs) }
         }
     }
 
@@ -139,6 +139,8 @@ private fun Screens(controller: AppController, notifier: Notifier, vault: Vault?
                     ReportOverlay()
                 }
             }
+            val review = LocalStoreReview.current
+            if (calls != null && review != null) ReviewAfterCall(calls, review, controller.appVersion, controller::storeReviewEnabled)
             if (calls != null) CallHost(calls.calls) { home() } else home()
             // 잠겨 있으면 덮개 위에 그린다.
             if (LocalAppLock.current?.locked != true) calls?.phone?.let { IncomingPhone(controller, it) }

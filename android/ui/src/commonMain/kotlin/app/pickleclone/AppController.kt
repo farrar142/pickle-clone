@@ -563,6 +563,8 @@ class AppController(
     }
 
     /** 「의견 보내기」 받는 주소. 서버에 없거나 못 받으면 null. */
+    suspend fun storeReviewEnabled(): Boolean = (sessions.authorized { api.me(it) } as? ApiResult.Ok)?.value?.storeReview == true
+
     suspend fun feedbackEmail(): String? = (sessions.authorized { api.me(it) } as? ApiResult.Ok)?.value?.feedbackEmail
 
     val deviceModel: String get() = install.model
