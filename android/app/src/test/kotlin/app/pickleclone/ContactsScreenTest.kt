@@ -333,6 +333,7 @@ class ContactsScreenTest {
         assertEquals("smsto:", sms.data.toString())
         assertEquals("피클에서 친구해요 $link", sms.getStringExtra("sms_body"))
         rule.onNodeWithText("링크 복사").performScrollTo().performClick()
+        rule.onNodeWithText("복사됨").assertExists()
         val clipboard = ApplicationProvider.getApplicationContext<Application>().getSystemService(ClipboardManager::class.java)
         assertEquals(link, clipboard.primaryClip!!.getItemAt(0).text.toString())
         rule.onNodeWithText("취소").performScrollTo().performClick()

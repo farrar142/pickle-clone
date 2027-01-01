@@ -11,7 +11,7 @@ import androidx.navigationevent.compose.rememberNavigationEventState
 
 /**
  * 안드로이드의 뒤로 가기 자리. 아이폰에서는 화면 왼쪽 가장자리 쓸기가 부른다.
- * 키보드가 올라와 있으면 안드로이드처럼 키보드만 닫는다.
+ * [keyboard] 가 참이면 키보드만 닫는다.
  */
 @Composable
 fun SystemBack(
