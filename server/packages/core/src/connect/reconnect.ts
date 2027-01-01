@@ -47,7 +47,7 @@ export async function createConnectCardTx(
   return (await insertCard(tx, { userId: o.userId, actionId: action!.id, bundleRef: CONNECT_CARD_REF, state })).envs;
 }
 
-const CARD_ABOVE_TEXT = '위 연결 카드에서 연결해 주세요.';
+export const CARD_ABOVE_TEXT = '위 연결 카드에서 연결해 주세요.';
 
 /** 말에서 부른 연결 카드. 그 공급자의 열린 카드가 있으면 새로 만들지 않고 부탁만 거기에 맡긴다. */
 export async function offerConnectCard(

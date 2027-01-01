@@ -1,4 +1,6 @@
 // 자동화의 확인(명세 11 §17). 가짜 Google·가짜 가게·가짜 모델 앞에서만 돈다. 지켜보기는 fetcher 의 `FETCH_ALLOW_HOSTS` 가 가짜 가게여야 한다. 시각은 `/__dev/automations/{id}/due` 로 당긴다.
+import { CARD_ABOVE_TEXT } from '../../server/packages/core/dist/connect/reconnect.js';
+import { heldPushTitle } from '../../server/packages/core/dist/automation/notices.js';
 import { disconnect, google } from './connect.mjs';
 
 const check = (ok, message) => {
@@ -6,7 +8,8 @@ const check = (ok, message) => {
 };
 
 const PUSH_TITLE = '자동화 알림이 있어요';
-const HELD_PUSH = /^밤사이 알려 드릴 일이 \d+건 있어요$/;
+// 글은 서버가 만드는 함수로 만든다. 따로 적으면 문구가 바뀔 때 시간 한도까지 멈춘다.
+const HELD_PUSH = new RegExp(`^${heldPushTitle('\\d+')}$`);
 /** 하루 알림이 이만큼을 넘으면 묶인다(명세 11 §11). */
 const DAILY_NOTICES = 20;
 
@@ -144,12 +147,12 @@ async function connected(c, { api, signal, account, run }) {
   // 연결 전에 한 부탁은 연결 카드를 띄우고, 연결하면 만든다(명세 11 §4).
   const line = `가게${run} 메일이 오면 알려 줘`;
   const asked = c.say(line);
-  await c.created(asked, 'connect-card', () => true, '연결 카드');
+  // 앞선 실행이 연결하지 못해 남긴 열린 카드가 있으면 서버는 새 카드 대신 그 카드를 가리킨다. 그 카드에 맡긴 옛 부탁도 연결하면 만들어진다.
+  await c.next(asked, (f) => (f.type === 'card.created' && f.payload.bundleRef.startsWith('connect-card@')) || bubbleOf(f)?.text === CARD_ABOVE_TEXT, '연결 카드');
   check((await list(c)).length === 0, '연결 전에 자동화가 만들어졌다');
   const origin = await google(c, { api, signal, account });
-  const later = await bubble(c, asked, (b) => b.automationCard === 'made', '연결 뒤의 만든 말풍선');
-  const mail = (await list(c)).find((a) => a.id === later.automationId);
-  check(mail?.triggerType === 'mail' && mail.state === 'on', '연결 뒤의 메일 자동화가 없다');
+  const mail = await eventually(signal, '연결 뒤의 메일 자동화', async () => (await list(c)).find((a) => a.triggerType === 'mail' && a.state === 'on' && JSON.stringify(a).includes(`가게${run}`)));
+  await bubble(c, asked, (b) => b.automationCard === 'made' && b.automationId === mail.id, '연결 뒤의 만든 말풍선');
   const put = async (path, body) => {
     const res = await fetch(`${origin}${path}`, { method: 'POST', signal, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
     check(res.ok, `가짜 Google ${path}: ${res.status}`);
