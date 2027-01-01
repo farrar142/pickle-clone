@@ -200,6 +200,13 @@
     <string name="vault_totp_label">Two-step verification key</string>
     <string name="vault_totp_keep">Saved · type to replace</string>
     <string name="vault_apps_logins">Logins</string>
+    <string name="partner_title">Partner services</string>
+    <string name="partner_travel">Travel booking</string>
+    <string name="partner_gift">Gifts</string>
+    <string name="partner_business">Business services</string>
+    <string name="partner_proxy">Errands</string>
+    <string name="partner_consult">Expert consultation</string>
+    <string name="partner_signature">E-signature</string>
     <string name="vault_disconnect">Disconnect</string>
     <string name="vault_disconnect_confirm">Disconnect %1$s?</string>
     <string name="vault_disconnect_message">The saved password and verification key for %1$s will be deleted.</string>

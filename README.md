@@ -582,6 +582,22 @@ GITHUB_MCP_CLIENT_ID=<값>
 GITHUB_MCP_CLIENT_SECRET=<값>
 ```
 
+### 파트너 서비스
+
+여행·선물·사업·대리·상담·서명 여섯 종류다. 종류마다 `.env` 의 `PARTNER_<종류>_URL`·`PARTNER_<종류>_KEY`(이름은 `PARTNER_<종류>_NAME`)가 있을 때만 「연결된 앱 및 서비스」에 보인다. 피클은 채팅에서 검색하고, 고른 것을 허락 카드로 확인받아 주문한다. 결제 수단은 어댑터로 보내지 않는다.
+
+어댑터 주소는 `Authorization: Bearer <KEY>` 를 받는 HTTP 서버다. 요청마다 15초 안에 답한다.
+
+| 요청 | 보내는 것 | 답 |
+|---|---|---|
+| `POST /search` | `{ query }` | `{ items: [{ id, title, price, summary }] }` |
+| `POST /quote` | `{ itemId, details }` | `{ item, terms, pay, account? }`. `pay` 는 `account`·`page`, 결제가 없으면 `null` |
+| `POST /orders` | `{ itemId, details }`, 머리글 `idempotency-key` | `{ orderId, payUrl? }`. 거절은 4xx |
+| `GET /orders?key=` | `idempotency-key` 값 | 주문 또는 404 |
+| `GET /orders/{orderId}` | 없음 | `{ status, text }`. `status` 는 `pending`·`done`·`failed` |
+
+업체의 등록 신청은 `/partners/apply` 에서 받고, 직원이 `/staff/partners` 에서 승인해야 목록에 오른다. `STAFF_ACCESS_KEYS` 가 비면 두 길 모두 닫혀 있다.
+
 ### 어댑터 더하기
 
 그림은 `ImageGenerator`, 동영상·음성은 `MediaReader`([`types.ts`](server/packages/core/src/media/types.ts))를 구현한다.

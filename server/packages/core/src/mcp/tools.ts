@@ -13,6 +13,7 @@ import { expireCard, expireDisconnected } from './cards.js';
 import type { McpTool } from './client.js';
 import { releaseRecord } from './connection.js';
 import { guardedFetch } from './fetch.js';
+import { listedServers } from './listed.js';
 import { loadMcpSettings, warnMissingMcpEnv, type McpServerConfig, type McpSettings } from './servers.js';
 import { runDevicePoll } from './devicePoll.js';
 import { probeConnected } from './probe.js';
@@ -52,7 +53,7 @@ export function createMcpFeature(settings: McpSettings): WorkerFeature {
     if ('refused' in found) return { ok: false, text: REFUSALS[found.refused] };
     const rows = await userServerRows(deps.db, ctx.userId);
     const same = rows.find((r) => r.url === found.url.href);
-    const taken = [...settings.servers.map((s) => s.name), ...BUILT_IN];
+    const taken = [...(await listedServers(deps.db, settings)).map((s) => s.name), ...BUILT_IN];
     const picked = same?.name ?? userServerName(ctx.userText, typeof name === 'string' ? name : undefined, found.url.host, taken);
     const connected = !!same && (await isHealthy(deps, ctx.userId, same.id));
     const made = await offerMcpCard(deps, { userId: ctx.userId, url: found.url.href, name: picked, host: found.url.host, connected });
@@ -68,7 +69,7 @@ export function createMcpFeature(settings: McpSettings): WorkerFeature {
         if (job.revoke) await expireDisconnected(deps, job.userId, job.serverId);
         if (!deps.vault) return;
         // 지운 서버는 job 에 실린 주소로 철회한다.
-        let server: McpServerConfig | undefined = settings.servers.find((s) => s.id === job.serverId);
+        let server: McpServerConfig | undefined = (await listedServers(deps.db, settings)).find((s) => s.id === job.serverId);
         if (isUserServerId(job.serverId)) {
           const row = job.server ?? (await findUserServer(deps.db, job.userId, job.serverId));
           server = row ? userServerConfig({ id: job.serverId, name: row.name, url: row.url, auth: null }) : undefined;
@@ -77,7 +78,7 @@ export function createMcpFeature(settings: McpSettings): WorkerFeature {
           .catch((e: Error) => console.warn('[worker] MCP 철회 실패', { server: job.serverId, error: e.name }));
       },
       async mcp_probe(deps, job: Extract<ConnectJob, { kind: 'mcp_probe' }>) {
-        let server: McpServerConfig | undefined = settings.servers.find((s) => s.id === job.serverId);
+        let server: McpServerConfig | undefined = (await listedServers(deps.db, settings)).find((s) => s.id === job.serverId);
         if (isUserServerId(job.serverId)) {
           const row = await findUserServer(deps.db, job.userId, job.serverId);
           server = row ? userServerConfig(row) : undefined;
@@ -181,10 +182,11 @@ async function load(settings: McpSettings, deps: FeatureDeps, userId: string, mi
   // 작업이 없는 서버에는 허락 카드를 띄울 곳이 없어 사용자가 더하는 서버를 끈다.
   const adds = mine && settings.user.enabled && !!deps.queues.computerQueue;
   const added = adds ? await userServerRows(deps.db, userId) : [];
-  if (settings.servers.length === 0 && !adds) return null;
+  const operator = await listedServers(deps.db, settings);
+  if (operator.length === 0 && !adds) return null;
   const rows = await deps.db.select().from(mcpConnections).where(eq(mcpConnections.userId, userId)).orderBy(mcpConnections.createdAt);
   const mineServers = added.filter((r) => rows.some((c) => c.serverId === r.id));
-  const listed = [...settings.servers.map((server) => ({ server, allowed: undefined })), ...mineServers.map((r) => ({ server: userServerConfig(r), allowed: r.allowed }))];
+  const listed = [...operator.map((server) => ({ server, allowed: undefined })), ...mineServers.map((r) => ({ server: userServerConfig(r), allowed: r.allowed }))];
   const order = (id: string) => rows.findIndex((r) => r.serverId === id);
   // 도구 한도는 운영자 서버가 먼저고 그다음 연결한 순서다.
   listed.sort((a, b) => Number(!!a.server.user) - Number(!!b.server.user) || (a.server.user ? order(a.server.id) - order(b.server.id) : 0));

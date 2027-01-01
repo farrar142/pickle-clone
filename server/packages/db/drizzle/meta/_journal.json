@@ -624,6 +624,13 @@
       "when": 1798788929891,
       "tag": "0088_profiles_privacy_staff",
       "breakpoints": true
+    },
+    {
+      "idx": 89,
+      "version": "7",
+      "when": 1798789972894,
+      "tag": "0089_partners",
+      "breakpoints": true
     }
   ]
 }

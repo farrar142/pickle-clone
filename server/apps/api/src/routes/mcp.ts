@@ -16,6 +16,7 @@ import { MCP_NODE_PROVIDER, mcpDefinitions, type NodeMcpRecord } from '@pickle/c
 import { NODE_FLOW } from '@pickle/core/connect/node.js';
 import { guardedFetch } from '@pickle/core/mcp/fetch.js';
 import { authorizationUrl, clientFor, discover, exchangeCode, type McpOAuth, type McpSecret } from '@pickle/core/mcp/oauth.js';
+import { listedServers } from '@pickle/core/mcp/listed.js';
 import { loadMcpSettings, warnMissingMcpEnv, type McpServerConfig } from '@pickle/core/mcp/servers.js';
 import { PEER_SHARES } from '@pickle/protocol';
 import type { McpConnectResponse, McpServersResponse, McpServerView, McpUserConnectResponse } from '@pickle/protocol';
@@ -63,7 +64,8 @@ export function registerMcpRoutes(app: FastifyInstance, ctx: AppContext): void {
   const callbacks = new RateLimiter(60, 10 * 60_000, now);
   const redirectUri = `${config.publicBaseUrl}/v1/mcp/callback`;
   const userOn = () => ctx.connect.enabled && !!ctx.vault && settings.user.enabled;
-  const enabled = () => (ctx.connect.enabled && !!ctx.vault && settings.servers.length > 0) || userOn();
+  const listed = () => listedServers(db, settings);
+  const enabled = async () => userOn() || (ctx.connect.enabled && !!ctx.vault && (await listed()).length > 0);
 
   const route = (method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE', url: string, handle: Handler) =>
     app.route({
@@ -86,7 +88,7 @@ export function registerMcpRoutes(app: FastifyInstance, ctx: AppContext): void {
       if (!row) throw notFound();
       return userServerConfig(row);
     }
-    const server = enabled() ? settings.servers.find((s) => s.id === id) : undefined;
+    const server = ctx.connect.enabled && ctx.vault ? (await listed()).find((s) => s.id === id) : undefined;
     if (!server) throw notFound();
     return server;
   };
@@ -131,7 +133,7 @@ export function registerMcpRoutes(app: FastifyInstance, ctx: AppContext): void {
     if (!ctx.connect.enabled || !ctx.vault) return { servers: [] };
     const rows = await db.select().from(mcpConnections).where(eq(mcpConnections.userId, userId));
     const [key] = await db.select({ keyId: vaultKeys.keyId }).from(vaultKeys).where(eq(vaultKeys.userId, userId)).limit(1);
-    const operator: McpServerView[] = settings.servers.map((s) => {
+    const operator: McpServerView[] = (await listed()).map((s) => {
       const row = rows.find((r) => r.serverId === s.id);
       // 새 암호화 키를 만들면 옛 토큰은 열 수 없다.
       const lost = row && (row.keyRecord as VaultRecord | null)?.key_id !== key?.keyId;
@@ -406,7 +408,7 @@ export function registerMcpRoutes(app: FastifyInstance, ctx: AppContext): void {
 
   // 세션이 없는 입구라 연결을 만들지 않는다: 승인 코드를 흐름 행에 두고 일회용 표만 낸다. 쿼리는 로그에 남기지 않는다.
   app.get('/v1/mcp/callback', async (req, reply) => {
-    if (!enabled()) return reply.status(404).send();
+    if (!(await enabled())) return reply.status(404).send();
     const wait = callbacks.hit(`ip:${req.ip}`);
     if (wait !== null) return sendError(reply, limited(wait));
     reply.header('cache-control', 'no-store').header('referrer-policy', 'no-referrer');
@@ -444,7 +446,7 @@ export function registerMcpRoutes(app: FastifyInstance, ctx: AppContext): void {
   };
 
   route('POST', '/v1/mcp/complete', async (req, reply, userId, sessionId) => {
-    if (!enabled()) throw notFound();
+    if (!(await enabled())) throw notFound();
     const body = req.body;
     if (!isObject(body) || !onlyKeys(body, ['ticket', 'appVerifier']) || typeof body.ticket !== 'string' || typeof body.appVerifier !== 'string') throw invalid();
     // 시작한 세션만 끝낼 수 있다. 표는 한 번만 쓴다.

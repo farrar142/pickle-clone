@@ -69,6 +69,7 @@ import { registerWsRoutes } from './routes/ws.js';
 import { registerAttachmentRoutes } from './routes/attachments.js';
 import { registerProfileRoutes } from './routes/profiles.js';
 import { registerStaffRoutes } from './routes/staff.js';
+import { registerPartnerRoutes } from './routes/partners.js';
 import { registerDictationRoutes, type DictationDeps } from './routes/dictation.js';
 import { previewFetcher, type PreviewFetch } from './linkPreview.js';
 import { registerLinkPreviewRoutes } from './routes/linkPreview.js';
@@ -342,6 +343,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   registerAttachmentRoutes(app, ctx);
   registerProfileRoutes(app, ctx);
   registerStaffRoutes(app, ctx);
+  registerPartnerRoutes(app, ctx);
   registerDictationRoutes(app, ctx);
   registerLinkPreviewRoutes(app, ctx);
   registerPhonebookRoutes(app, ctx);

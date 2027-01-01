@@ -200,6 +200,13 @@
     <string name="vault_totp_label">2단계 인증 키</string>
     <string name="vault_totp_keep">저장됨 · 바꾸려면 입력</string>
     <string name="vault_apps_logins">로그인</string>
+    <string name="partner_title">파트너 서비스</string>
+    <string name="partner_travel">여행 예약</string>
+    <string name="partner_gift">선물 보내기</string>
+    <string name="partner_business">사업자 서비스</string>
+    <string name="partner_proxy">심부름·대행</string>
+    <string name="partner_consult">전문가 상담</string>
+    <string name="partner_signature">전자서명</string>
     <string name="vault_disconnect">연결 끊기</string>
     <string name="vault_disconnect_confirm">%1$s 연결을 끊을까요?</string>
     <string name="vault_disconnect_message">%1$s 의 저장한 비밀번호와 인증 키를 지워요.</string>
