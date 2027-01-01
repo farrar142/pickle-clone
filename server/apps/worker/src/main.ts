@@ -5,7 +5,7 @@ import { checkLlmBaseUrl, checkLlmConfig, createModelRouter, loadLlmConfig, load
 import { createPeerTasks, createRedis, WsPcDirectory, NO_PEER_TASKS, type PeerDeps, openStagingModels, smsSenderDaysLeft, sweepAttachments, sweepPhonebook, sweepPhoneRecords } from '@pickle/events';
 import { createQueues } from '@pickle/queues';
 import { DEFAULT_PREFIX } from '@pickle/queues';
-import { loadCallSettings, loadConnectSettings, phoneIdentityOn } from '@pickle/protocol';
+import { loadCallSettings, loadConnectSettings, phoneIdentityOn, waitlistKeepDays } from '@pickle/protocol';
 import { LiveKitRooms } from '@pickle/voice';
 import { HttpLauncher, KernelFs, NekoLiveStream, stillThere, whileMine } from '@pickle/computer';
 import { MinioStore, minioConfigFromEnv } from '@pickle/storage';
@@ -238,7 +238,7 @@ const deletionSweeper = setInterval(() => {
     .finally(() => (deleting = false));
 }, 10_000);
 deletionSweeper.unref();
-const sweepPhone = () => void sweepPhoneRecords(handle.db, new Date()).catch((e) => console.error('[worker] 문자 발송 기록 정리 실패', (e as Error).name));
+const sweepPhone = () => void sweepPhoneRecords(handle.db, new Date(), waitlistKeepDays(process.env)).catch((e) => console.error('[worker] 문자 발송 기록 정리 실패', (e as Error).name));
 const phoneSweeper = setInterval(sweepPhone, 3600_000);
 phoneSweeper.unref();
 sweepPhone();

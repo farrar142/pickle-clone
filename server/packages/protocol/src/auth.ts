@@ -27,6 +27,8 @@ export interface AuthMethodsResponse {
   waitlist?: boolean;
   /** 가입을 받는 나라(ISO 3166-1). 없으면 가리지 않는다. */
   signupCountries?: string[];
+  /** 대기 신청을 두는 날 수. */
+  waitlistDays?: number;
 }
 
 /** 자체 로그인(`/v1/auth/password/…`, 명세 09 §5·§10). `device` 는 티켓 교환과 같은 꼴이다. */
@@ -143,4 +145,10 @@ export interface LoginRequestInfo {
   id: string;
   device: string | null;
   requestedAt: string;
+}
+
+/** 대기 신청을 두는 날 수(`WAITLIST_KEEP_DAYS`). 비우거나 1 이상의 정수가 아니면 180. */
+export function waitlistKeepDays(env: Record<string, string | undefined>): number {
+  const days = Number(env.WAITLIST_KEEP_DAYS);
+  return Number.isInteger(days) && days > 0 ? days : 180;
 }

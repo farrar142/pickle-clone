@@ -19,6 +19,7 @@ import app.pickleclone.ui.resources.region_unsupported
 import app.pickleclone.ui.resources.start_intro
 import app.pickleclone.ui.resources.waitlist_apply
 import app.pickleclone.ui.resources.waitlist_applied
+import app.pickleclone.ui.resources.waitlist_retention
 import app.pickleclone.ui.resources.waitlist_cancel
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -135,6 +136,7 @@ fun InviteScreen(
         Text(stringResource(if (!regionSupported) Res.string.region_unsupported else if (waiting) Res.string.invite_required_to_start else Res.string.invite_title), style = MaterialTheme.typography.headlineMedium)
         Text(stringResource(Res.string.start_intro), style = MaterialTheme.typography.bodyLarge)
         if (waitlisted) Text(stringResource(Res.string.waitlist_applied), style = MaterialTheme.typography.bodyMedium)
+        if (waiting) waitlist?.keepDays?.let { Text(stringResource(Res.string.waitlist_retention, it), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         if (!waiting) PickleField(
             value = code,
             onValueChange = {
@@ -152,7 +154,7 @@ fun InviteScreen(
 }
 
 /** 시작 화면의 대기 신청. */
-class WaitlistUi(val waitlisted: Boolean, val apply: () -> Unit, val cancel: () -> Unit)
+class WaitlistUi(val waitlisted: Boolean, val apply: () -> Unit, val cancel: () -> Unit, val keepDays: Int? = null)
 
 /** 시작 화면의 그림이 한 번 커지며 나타난다. */
 @Composable

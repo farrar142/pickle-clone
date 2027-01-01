@@ -69,7 +69,7 @@ export function registerLoginRoutes(app: FastifyInstance, ctx: AppContext, smsSe
   const adapters = ctx.config.loginMethods.map((method) => ADAPTERS[method](ctx.config));
   for (const adapter of adapters) adapter.register(app, ctx);
   const body: AuthMethodsResponse = { methods: adapters.map((a) => a.info), ...(ctx.config.passkey ? { passkey: true } : {}),
-    ...(ctx.config.loginMethods.includes('phone') ? { waitlist: true } : {}),
+    ...(ctx.config.loginMethods.includes('phone') ? { waitlist: true, waitlistDays: ctx.config.waitlistKeepDays } : {}),
     ...(ctx.config.signupCountries.length ? { signupCountries: ctx.config.signupCountries } : {}),
   };
   void app.register(async (scope) => {
