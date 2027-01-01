@@ -527,7 +527,7 @@ fun ChatHomeScreen(
         window.onClose()
         onSend(message)
     }
-    PhoneVerifyHost(dismiss = chatRequests) { CompositionLocalProvider(LocalTaskNav provides taskNav, LocalChatRequests provides chatRequests, LocalCardDrafts provides cardDrafts, LocalSayInChat provides askInChat) { Column(
+    PhoneVerifyHost(dismiss = chatRequests) { CompositionLocalProvider(LocalFileActions provides archiveActions, LocalTaskNav provides taskNav, LocalChatRequests provides chatRequests, LocalCardDrafts provides cardDrafts, LocalSayInChat provides askInChat) { Column(
         Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
@@ -837,7 +837,7 @@ fun HomeScreen(pickleName: String?, chat: app.pickleclone.protocol.ChatEngine, a
             is ApiResult.NetworkError -> Unit
         }
     }
-    val archiveActions = rememberArchiveActions(archive)
+    val archiveActions = rememberArchiveActions(archive).confirmingRisky()
     androidx.compose.runtime.LaunchedEffect(chat, archiveActions) { chat.deletedArtifacts.collect { archiveActions.onForgetExports() } }
     val windowActions = remember(chat) { ChatWindowActions(chat::openWindow, chat::loadWindowOlder, chat::loadWindowNewer, chat::closeWindow) }
     val dictation = LocalDictation.current

@@ -144,6 +144,8 @@ data class Artifact(
     val createdAt: String = "",
     /** 「채팅에서 보기」가 여는 말의 번호. 목록에만 온다. */
     val messageSeq: Long? = null,
+    /** 파일 검사 결과(`clean`·`flagged`). 없으면 검사하지 않은 파일이다. */
+    val scan: String? = null,
 )
 
 @Serializable
