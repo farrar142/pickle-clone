@@ -48,6 +48,8 @@ data class Contact(
     val fromPhonebook: Boolean = false,
     val phonebook: LinkedPhonebook? = null,
     val look: PickleLook? = null,
+    /** 친구가 아직 아니다: `pending`(보낸 요청을 기다리는 중)·`none`. 친구면 null. */
+    val friend: String? = null,
 ) {
     /** 화면에 보이는 이름. */
     val shownName: String get() = phonebook?.name ?: alias
@@ -63,6 +65,20 @@ data class FriendRequest(val id: String, val name: String, val look: PickleLook?
 
 @Serializable
 data class FriendRequests(val items: List<FriendRequest> = emptyList())
+
+/** 친구의 생일(명세 21 §16.16). */
+@Serializable
+data class FriendBirthday(val contactId: String, val name: String, val month: Int, val day: Int)
+
+@Serializable
+data class FriendBirthdays(val items: List<FriendBirthday> = emptyList())
+
+/** 추천 친구. [mutual] 은 함께 아는 친구의 수. */
+@Serializable
+data class FriendSuggestion(val id: String, val name: String, val mutual: Int = 1, val look: PickleLook? = null)
+
+@Serializable
+data class FriendSuggestions(val items: List<FriendSuggestion> = emptyList())
 
 @Serializable
 data class Contacts(val contacts: List<Contact>, val inboxCount: Int = 0, val asks: List<PhonebookAsk> = emptyList())
@@ -194,7 +210,15 @@ interface ContactsService {
 
     /** 옛 서버는 404 다. */
     suspend fun friendRequests(): ApiResult<List<FriendRequest>>
-    suspend fun answerFriendRequest(id: String, accept: Boolean): ApiResult<Unit>
+    /** 수락했으면 새 연락처를 준다. */
+    suspend fun answerFriendRequest(id: String, accept: Boolean): ApiResult<Contact?>
+
+    /** 연락처에 있지만 친구가 아닌 상대에게 다시 요청한다. */
+    suspend fun requestFriend(id: String): ApiResult<Unit>
+    suspend fun birthdays(): ApiResult<List<FriendBirthday>>
+    suspend fun suggestions(): ApiResult<List<FriendSuggestion>>
+    suspend fun addSuggestion(id: String): ApiResult<Unit>
+    suspend fun dismissSuggestion(id: String): ApiResult<Unit>
     suspend fun deleteFact(id: String): ApiResult<Unit>
 }
 
@@ -245,8 +269,18 @@ class ContactsApi(
 
     override suspend fun friendRequests() = get("v1/friend-requests") { decode(FriendRequests.serializer(), it).items }
 
-    override suspend fun answerFriendRequest(id: String, accept: Boolean) =
-        call("POST", "v1/friend-requests/$id/${if (accept) "accept" else "decline"}", JsonObject(emptyMap())) { }
+    override suspend fun answerFriendRequest(id: String, accept: Boolean): ApiResult<Contact?> =
+        call("POST", "v1/friend-requests/$id/${if (accept) "accept" else "decline"}", JsonObject(emptyMap())) { if (accept) decode(Contact.serializer(), it) else null }
+
+    override suspend fun requestFriend(id: String) = call("POST", "v1/contacts/$id/request", JsonObject(emptyMap())) { }
+
+    override suspend fun birthdays() = get("v1/friends/birthdays") { decode(FriendBirthdays.serializer(), it).items }
+
+    override suspend fun suggestions() = get("v1/friends/suggestions") { decode(FriendSuggestions.serializer(), it).items }
+
+    override suspend fun addSuggestion(id: String) = call("POST", "v1/friends/suggestions/$id/add", JsonObject(emptyMap())) { }
+
+    override suspend fun dismissSuggestion(id: String) = call("DELETE", "v1/friends/suggestions/$id") { }
 
     override suspend fun block(contact: String) = call("POST", "v1/blocks", body("contact" to contact)) { }
 

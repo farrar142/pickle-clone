@@ -143,6 +143,9 @@ import app.pickleclone.ui.resources.pc_level_title
 import app.pickleclone.ui.resources.pc_settings
 import app.pickleclone.ui.resources.privacy_body
 import app.pickleclone.ui.resources.privacy_title
+import app.pickleclone.ui.resources.vault_proof_body
+import app.pickleclone.ui.resources.vault_proof_sources
+import app.pickleclone.ui.resources.vault_proof_title
 import app.pickleclone.ui.resources.sign_out
 import app.pickleclone.ui.resources.tab_my
 import app.pickleclone.ui.resources.terms_body
@@ -171,6 +174,7 @@ private enum class MyPage(val title: StringResource, val parent: MyPage? = null)
     Login(Res.string.account_login, Account),
     Terms(Res.string.my_terms, Privacy),
     PrivacyPolicy(Res.string.privacy_title, Privacy),
+    VaultProof(Res.string.vault_proof_title, Privacy),
     ConnectedApps(Res.string.vault_apps_title),
     Payments(Res.string.my_payment),
     Secrets(Res.string.my_secrets),
@@ -457,16 +461,18 @@ fun MyTab(
                 MyPage.Privacy -> {
                     MyRow(stringResource(Res.string.my_terms)) { page = MyPage.Terms }
                     MyRow(stringResource(Res.string.privacy_title)) { page = MyPage.PrivacyPolicy }
+                    MyRow(stringResource(Res.string.vault_proof_title)) { page = MyPage.VaultProof }
                 }
                 MyPage.Terms -> Document(Res.string.terms_body)
                 MyPage.PrivacyPolicy -> Document(Res.string.privacy_body)
+                MyPage.VaultProof -> Document(Res.string.vault_proof_body, vault?.publicSources?.let { stringResource(Res.string.vault_proof_sources, it.first, it.second) })
                 MyPage.Notifications -> NotificationPage(notifications, pickleName)
                 MyPage.Display -> LocalDisplay.current?.let { DisplayPage(it) }
                 MyPage.Language -> LocalDisplay.current?.let { LanguagePage(it) }
                 MyPage.Widget -> LocalWidgetPin.current?.let { WidgetScreen(pickleName, it) }
                 MyPage.Security -> LocalAppLock.current?.let { SecurityPage(it) }
                 MyPage.Permission -> PermissionScreen(pickleName, permission, onTalk)
-                MyPage.ConnectedApps -> if (vault != null) ConnectedApps(vault, editing) { editing = it }
+                MyPage.ConnectedApps -> if (vault != null) ConnectedApps(vault, editing, onSignOut) { editing = it }
                 MyPage.Payments -> if (vault != null) DeviceLocked(stringResource(p.title), onDenied = { back() }) { PaymentMethods(vault, editing) { editing = it } }
                 MyPage.Never -> if (contacts != null) NeverPage(contacts)
                 MyPage.Facts -> if (contacts != null) KnownByPickle({ (contacts.service.facts() as? ApiResult.Ok)?.value?.isEmpty() == true }) { FactsPage(contacts) }
@@ -589,9 +595,9 @@ private fun MyRow(label: String, onClick: (() -> Unit)?) {
 
 /** 앱에 넣어 둔 문서. 서버를 부르지 않아 오프라인에서도 열린다. */
 @Composable
-private fun Document(body: StringResource) {
+private fun Document(body: StringResource, more: String? = null) {
     Text(
-        stringResource(body),
+        listOfNotNull(stringResource(body), more).joinToString("\n\n"),
         style = MaterialTheme.typography.bodyMedium,
         color = MaterialTheme.colorScheme.onSurface,
         modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(PickleTheme.spacing.screenHorizontal),

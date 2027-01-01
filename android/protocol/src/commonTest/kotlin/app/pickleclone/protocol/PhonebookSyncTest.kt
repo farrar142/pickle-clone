@@ -7,7 +7,6 @@ import kotlin.test.assertEquals
 private class FakeDevice(var granted: PhonebookAccess = PhonebookAccess.None, var people: List<DeviceContact> = emptyList()) : PhonebookSource {
     override var consented: String? = null
     override var sawAccess = false
-    override var synced: String? = null
     override fun access() = granted
     override suspend fun read() = people
     override fun region() = "KR"
@@ -85,30 +84,23 @@ class PhonebookSyncTest {
     }
 
     @Test
-    fun rereadsOnOpenOncePerDayOnlyWhenChanged() = runTest {
-        var now = 1_000L
-        val day = 24 * 60 * 60 * 1000L
+    fun uploadsAgainOnOpenOnlyWhenPermissionIsNewlyGranted() = runTest {
         val device = FakeDevice(PhonebookAccess.Granted, people(1))
         val book = FakeBook()
-        val sync = PhonebookSync(book, device) { now }
-        sync.reopen()
-        assertEquals(emptyList(), book.calls)
+        val sync = PhonebookSync(book, device)
         sync.consent("u1")
         sync.upload()
         book.calls.clear()
 
         device.people = people(2)
-        now += day - 1
         sync.reopen()
         assertEquals(emptyList(), book.calls)
 
-        now += 1
+        device.granted = PhonebookAccess.None
+        sync.reopen()
+        device.granted = PhonebookAccess.Granted
+        book.calls.clear()
         sync.reopen()
         assertEquals(listOf("start 2 false", "chunk 0 2", "end"), book.calls)
-
-        book.calls.clear()
-        now += day
-        sync.reopen()
-        assertEquals(emptyList(), book.calls)
     }
 }

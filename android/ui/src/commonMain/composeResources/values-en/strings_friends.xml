@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="friend_not">Not friends yet</string>
+    <string name="friend_waiting">Friend request sent. Waiting for a reply.</string>
+    <string name="friend_waiting_short">Pending</string>
+    <string name="friend_add">Add friend</string>
+    <string name="friend_now">You and %1$s are now friends</string>
+    <string name="friend_open_talk">View conversation</string>
+    <string name="friend_birthdays">Friends’ birthdays</string>
+    <string name="friend_birthday_today">Today</string>
+    <string name="friend_suggestions">Suggested friends</string>
+    <string name="friend_mutual">Mutual friends: %1$d</string>
+    <string name="friend_skip">Skip</string>
+    <string name="benefit_title">As friends</string>
+    <string name="benefit_ask">Your Pickles pass requests and answers</string>
+    <string name="benefit_schedule">Your Pickles find a time to meet</string>
+    <string name="benefit_birthday">You can remember their birthdays</string>
+    <string name="invite_card_title">Let’s be friends on Pickle</string>
+    <string name="invite_message">Let’s be friends on Pickle %1$s</string>
+    <string name="invite_messenger">Messenger</string>
+    <string name="invite_sms">Text message</string>
+    <string name="invite_copy_link">Copy link</string>
+</resources>

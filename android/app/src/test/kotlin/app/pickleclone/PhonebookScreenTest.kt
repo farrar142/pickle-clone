@@ -47,7 +47,6 @@ internal class FakePhone(private val answer: PhonebookAccess) : PhonebookPlatfor
     private var granted = PhonebookAccess.None
     override var consented: String? = null
     override var sawAccess = false
-    override var synced: String? = null
     override fun access() = granted
     override suspend fun read() = listOf(DeviceContact("1", "민지", listOf(PhonebookNumber("01012345678"))))
     override fun region() = "KR"

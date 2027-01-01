@@ -526,6 +526,13 @@
       "when": 1798777488689,
       "tag": "0074_mail_send",
       "breakpoints": true
+    },
+    {
+      "idx": 75,
+      "version": "7",
+      "when": 1798779806991,
+      "tag": "0075_dismissed_suggestions",
+      "breakpoints": true
     }
   ]
 }

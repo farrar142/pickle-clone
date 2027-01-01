@@ -68,6 +68,8 @@ fun ScreenHeader(
     onBack: (() -> Unit)? = null,
     line: Boolean = false,
     actions: @Composable RowScope.() -> Unit = {},
+    /** 제목을 누르면 가는 곳이 있을 때. */
+    onTitle: (() -> Unit)? = null,
 ) {
     val large = isLargeText()
     val pad = Modifier.fillMaxWidth().heightIn(min = PickleTheme.sizes.header).padding(
@@ -84,7 +86,7 @@ fun ScreenHeader(
     val heading: @Composable (Modifier) -> Unit = {
         Text(
             title,
-            it.semantics { heading() },
+            (if (onTitle != null) it.clickable(onClick = onTitle) else it).semantics { heading() },
             color = MaterialTheme.colorScheme.onSurface,
             style = MaterialTheme.typography.titleLarge,
             maxLines = if (large) 2 else Int.MAX_VALUE,

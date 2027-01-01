@@ -5,7 +5,6 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import kotlin.time.Clock
 
 /** 휴대폰 주소록 권한. [Limited] 는 아이폰의 「일부만 허용」. */
 enum class PhonebookAccess { Granted, Limited, None }
@@ -23,23 +22,15 @@ interface PhonebookSource {
 
     /** 마지막으로 봤을 때 권한이 있었다. */
     var sawAccess: Boolean
-
-    /** 마지막으로 올린 때와 내용. 「때:요약」. */
-    var synced: String?
 }
 
 private const val CHUNK = 1_000
 private const val MAX_PEOPLE = 10_000
 private const val MAX_NAME = 120
 private const val MAX_NUMBERS = 20
-private const val DAY_MS = 24 * 60 * 60 * 1000L
 
 /** 주소록을 서버에 올리고 권한이 바뀐 것을 따라간다(명세 15 §6.1·§9). */
-class PhonebookSync(
-    private val service: PhonebookService,
-    private val device: PhonebookSource,
-    private val now: () -> Long = { Clock.System.now().toEpochMilliseconds() },
-) {
+class PhonebookSync(private val service: PhonebookService, private val device: PhonebookSource) {
     private val mutex = Mutex()
 
     /**
@@ -67,24 +58,12 @@ class PhonebookSync(
     }
 
     /**
-     * 앱을 열 때 부른다(명세 17 §6). 권한이 없어졌으면 끊고, 연결해 둔 휴대폰의 주소록이 지난번과 달라졌으면
-     * 올린다. 올리는 것은 하루 한 번까지다.
+     * 앱을 열 때 부른다(명세 21 §16.16). 연결해 둔 휴대폰이면 권한이 새로 켜졌을 때 올리고 없어졌으면 끊는다.
+     * 주소록이 달라졌다고 저절로 올리지 않는다.
      */
-    suspend fun reopen(): Unit = mutex.withLock {
-        val access = device.access()
-        if (device.consented == null) return@withLock
-        if (access == PhonebookAccess.None) {
-            val book = (service.list() as? ApiResult.Ok)?.value ?: return@withLock
-            if (device.consented == book.account) withContext(NonCancellable) { drop(book) }
-            return@withLock
-        }
-        val last = device.synced
-        if (last != null && now() - (last.substringBefore(':').toLongOrNull() ?: 0) < DAY_MS) return@withLock
-        val book = (service.list() as? ApiResult.Ok)?.value ?: return@withLock
-        if (book.thisDevice == null || device.consented != book.account) return@withLock
-        val contacts = read() ?: return@withLock
-        if (last?.substringAfter(':') == digest(contacts)) return@withLock
-        withContext(NonCancellable) { send(access, contacts) }
+    suspend fun reopen() {
+        if (device.consented == null) return
+        if ((service.list() as? ApiResult.Ok)?.value?.account == device.consented) refresh()
     }
 
     /** 권한이 없어진 휴대폰을 끊는다. 끊은 것이 있으면 true. */
@@ -122,12 +101,9 @@ class PhonebookSync(
         null
     }
 
-    private fun digest(contacts: List<DeviceContact>) =
-        "${contacts.size}-${contacts.sortedBy { it.id }.joinToString("\n") { c -> c.id + c.name + c.numbers.joinToString { it.number + it.label } }.hashCode()}"
-
-    private suspend fun send(access: PhonebookAccess, read: List<DeviceContact>? = null): ApiResult<Boolean> {
+    private suspend fun send(access: PhonebookAccess): ApiResult<Boolean> {
         // 읽지 못했으면 아무것도 지우지 않는다.
-        val contacts = read ?: read() ?: return ApiResult.NetworkError(IllegalStateException("주소록을 읽지 못했다"))
+        val contacts = read() ?: return ApiResult.NetworkError(IllegalStateException("주소록을 읽지 못했다"))
         val started = service.startSync(contacts.size, access == PhonebookAccess.Limited)
         val syncId = (started as? ApiResult.Ok)?.value ?: return started.failed()
         val region = device.region()
@@ -142,7 +118,6 @@ class PhonebookSync(
         }
         val ended = service.endSync(syncId)
         if (ended !is ApiResult.Ok) return ended.failed()
-        device.synced = "${now()}:${digest(contacts)}"
         return ApiResult.Ok(capped)
     }
 

@@ -605,6 +605,13 @@ export const friendRequests = pgTable(
   ],
 );
 
+/** 넘긴 추천 친구(명세 21 §16.16). */
+export const dismissedSuggestions = pgTable(
+  'dismissed_suggestions',
+  { id: id(), userId: userRef('user_id'), peerUserId: userRef('peer_user_id'), createdAt: createdAt() },
+  (t) => [unique('dismissed_suggestions_user_peer_key').on(t.userId, t.peerUserId)],
+);
+
 export const blocks = pgTable(
   'blocks',
   { id: id(), userId: userRef('user_id'), peerUserId: userRef('peer_user_id'), createdAt: createdAt() },

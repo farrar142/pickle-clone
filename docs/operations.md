@@ -172,11 +172,11 @@ Testing 인 동안 사용자가 「액세스 차단됨」을 보면 그 구글 �
 
 ## 번호 연락처
 
-`.env`: `PHONEBOOK_KEY=$(openssl rand -hex 32)`. 비우면 번호 연락처를 끈다. 바꾸면 저장한 연락처를 읽지 못하므로 DB 와 함께 백업한다.
+`.env`: `PHONEBOOK_KEY=$(openssl rand -hex 32)`. 비우면 첫 기동 때 만들어 `appkeys` 볼륨의 `phonebook.key` 에 둔다. 바꾸거나 잃으면 저장한 연락처를 읽지 못하므로 DB 와 함께 백업한다.
 
 ## 번호 인증
 
-`SMS_PROVIDER` 와 `PHONEBOOK_KEY` 가 둘 다 있으면 켠다. 비우면 끈다.
+`SMS_PROVIDER` 가 있으면 켠다(연락처 해시 키는 위 「번호 연락처」). 비우면 끈다.
 
 ### 스텁
 
@@ -440,7 +440,7 @@ docker compose … run --rm -T vault-setup < deploy/vault-node/setup.sh
 
 ### 백업
 
-DB, 기록 버킷(`pickle-log-0000`, `<8자리>-pickle-log-0000`), KMS 키를 함께 백업해야 의미가 있다.
+DB, 기록 버킷(`pickle-log-0000`, `<8자리>-pickle-log-0000`), KMS 키를 함께 백업해야 의미가 있다. `appkeys` 볼륨(자동으로 만든 연락처 해시 키)도 DB 와 함께 백업한다.
 
 ## 계정 정지
 

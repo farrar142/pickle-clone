@@ -38,12 +38,12 @@ export async function noteDirectAdd(tx: DbExecutor, o: { userId: string; peerId:
     return notify ? { what: 'accept', userId: peerId, peerId: userId } : null;
   }
   // 이미 있던 연락처를 다시 추가한 것은 거절한 요청을 되살리지 않는다.
-  if (!o.inserted && row?.fromUserId === userId) return null;
-  // 차단당했으면 만들지 않는다. 요청한 쪽의 화면·응답은 같다.
+  // 친구였다가 상대가 지운 사이(`accepted`)는 다시 요청한다.
+  if (!o.inserted && row?.fromUserId === userId && row.state !== 'accepted') return null;
+  // 차단당했으면 알리지 않고 거절한 요청으로 남긴다. 요청한 쪽에는 거절과 똑같이 「기다리는 중」이다.
   const [blocked] = await tx.select({ id: blocks.id }).from(blocks).where(and(eq(blocks.userId, peerId), eq(blocks.peerUserId, userId)));
-  if (blocked) return null;
-  const notify = !row?.notifiedAt || now.getTime() - row.notifiedAt.getTime() >= NOTIFY_EVERY_MS;
-  const set = { fromUserId: userId, toUserId: peerId, state: 'pending' as const, createdAt: now, ...(notify ? { notifiedAt: now } : {}) };
+  const notify = !blocked && (!row?.notifiedAt || now.getTime() - row.notifiedAt.getTime() >= NOTIFY_EVERY_MS);
+  const set = { fromUserId: userId, toUserId: peerId, state: blocked ? ('declined' as const) : ('pending' as const), createdAt: now, ...(notify ? { notifiedAt: now } : {}) };
   if (row) await tx.update(friendRequests).set(set).where(eq(friendRequests.id, row.id));
   else await tx.insert(friendRequests).values(set);
   return notify ? { what: 'request', userId: peerId, peerId: userId } : null;

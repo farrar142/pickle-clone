@@ -5,6 +5,19 @@ set -eu
 # compose 는 안 적은 값도 빈 문자열로 넘긴다. Anthropic SDK 는 빈 주소를 만나면 불러오는 순간 죽는다.
 [ -n "${ANTHROPIC_BASE_URL:-}" ] || unset ANTHROPIC_BASE_URL
 role="${1:-api}"
+# 연락처 해시 키를 적지 않은 서버는 DB 밖의 볼륨(PICKLE_KEYS_DIR)에 한 번 만들어 쓴다(명세 21 §16.16).
+if [ -z "${PHONEBOOK_KEY:-}" ] && [ -n "${PICKLE_KEYS_DIR:-}" ]; then
+  key="$PICKLE_KEYS_DIR/phonebook.key"
+  if [ ! -s "$key" ]; then
+    made="$(mktemp "$key.XXXXXX")"
+    head -c 32 /dev/urandom | od -An -v -tx1 | tr -d ' \n' > "$made"
+    # 여러 컨테이너가 같이 떠도 먼저 이름을 단 것 하나만 남는다.
+    ln "$made" "$key" 2>/dev/null || true
+    rm -f "$made"
+  fi
+  PHONEBOOK_KEY="$(cat "$key")"
+  export PHONEBOOK_KEY
+fi
 case "$role" in
   api) exec node /app/server/apps/api/dist/main.js ;;
   worker) exec node /app/server/apps/worker/dist/main.js ;;

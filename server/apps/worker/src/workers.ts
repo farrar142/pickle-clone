@@ -12,7 +12,7 @@ import { createPeerQueues, DEFAULT_PREFIX, QUEUE_CHAT, QUEUE_COMPUTER, QUEUE_PC,
 import { runPhoneJob } from '@pickle/core/phone/feature.js';
 import { unavailableComputer, type ComputerProvider } from './computer/computer.js';
 import type { PushSender } from '@pickle/core/notify/push.js';
-import { runNoticeJob } from './notify/notice.js';
+import { runNoticeJob, sweepBirthdays } from './notify/notice.js';
 import { resumeTask, runTask, type NoSlot } from './run/task.js';
 import { isResumable, isYielded, type PermissionLimits } from '@pickle/core/task/permission.js';
 import { handleChatJob, type ChatDeps } from '@pickle/core/chat/chat.js';
@@ -108,6 +108,8 @@ export interface Workers {
   sweepPeer(): Promise<void>;
   /** 켜진 PC 의 기다림을 잇고, 하루가 지난 것은 만료하고, 오래된 명령 기록을 지운다. */
   sweepPc(): Promise<void>;
+  /** 친구 생일 알림. */
+  sweepBirthdays(): Promise<void>;
   /** 여섯째 조각 기능의 30초 정리. */
   sweepFeatures(): Promise<void>;
   /** 새 작업을 더 받지 않고, 돌고 있는 것이 끝나면 닫는다(SIGTERM). */
@@ -499,6 +501,7 @@ export function startWorkers(o: WorkersOptions): Workers {
       await wake();
       await sweepPcCommands(o.db, now());
     },
+    sweepBirthdays: () => sweepBirthdays({ db: o.db, redis: o.redis, ...(o.push ? { push: o.push } : {}) }, new Date(now())),
     sweepFeatures: async () => void (features && (await sweepFeatures(features))),
     active: () => active,
     close: async () => {
