@@ -369,6 +369,7 @@
     <string name="connect_stop_reading">現在停止讀取</string>
     <string name="connect_mail">郵件</string>
     <string name="connect_calendar">日曆</string>
+    <string name="connect_drive">雲端硬碟</string>
     <string name="connect_not_granted">不允許 %1$s</string>
     <string name="connect_again">重新連結</string>
     <string name="connect_disconnect">解除連結</string>
@@ -405,6 +406,7 @@
     <string name="connect_failed_too_many">嘗試太多次了。請稍後再試。</string>
     <string name="connect_reconnect_stopped">讀取已停止。請重新連結。</string>
     <string name="connect_reconnect_mail">讀取已停止。無法開啟郵件。請重新連結後再開啟。</string>
+    <string name="connect_reconnect_drive">讀取已停止。無法開啟雲端硬碟。請重新連結後再開啟。</string>
     <string name="connect_reconnect_calendar">讀取已停止。無法開啟日曆。請重新連結後再開啟。</string>
     <string name="connect_halted">已停止</string>
     <string name="connect_delete_memories_warning">會刪除從這個帳號得知的記憶。無法復原。</string>

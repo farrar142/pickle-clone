@@ -99,3 +99,7 @@ export interface PhoneDataView {
   /** 「공개 범위에 따라」로 둔 것. */
   shared: PhoneShareKind[];
 }
+
+/** 백그라운드 위치를 켠 휴대폰이 알리는 일. */
+export const LOCATION_EVENTS = ['arrive', 'leave', 'move'] as const;
+export type LocationEvent = (typeof LOCATION_EVENTS)[number];

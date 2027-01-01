@@ -370,6 +370,7 @@
     <string name="connect_stop_reading">今すぐ読み取りを止める</string>
     <string name="connect_mail">メール</string>
     <string name="connect_calendar">カレンダー</string>
+    <string name="connect_drive">ドライブ</string>
     <string name="connect_not_granted">%1$s は許可されていません</string>
     <string name="connect_again">再連携</string>
     <string name="connect_disconnect">連携解除</string>
@@ -406,6 +407,7 @@
     <string name="connect_failed_too_many">試行回数が多すぎます。しばらくしてからもう一度お試しください。</string>
     <string name="connect_reconnect_stopped">読み取りが止まりました。再連携してください。</string>
     <string name="connect_reconnect_mail">読み取りが止まりました。メールをオンにできませんでした。再連携してからオンにしてください。</string>
+    <string name="connect_reconnect_drive">読み取りが止まりました。ドライブをオンにできませんでした。再連携してからオンにしてください。</string>
     <string name="connect_reconnect_calendar">読み取りが止まりました。カレンダーをオンにできませんでした。再連携してからオンにしてください。</string>
     <string name="connect_halted">停止</string>
     <string name="connect_delete_memories_warning">このアカウントから知った記憶を削除します。元に戻せません。</string>

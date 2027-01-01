@@ -369,6 +369,7 @@
     <string name="connect_stop_reading">Okumayı şimdi durdur</string>
     <string name="connect_mail">Posta</string>
     <string name="connect_calendar">Takvim</string>
+    <string name="connect_drive">Drive</string>
     <string name="connect_not_granted">%1$s izni verilmedi</string>
     <string name="connect_again">Yeniden bağla</string>
     <string name="connect_disconnect">Bağlantıyı kes</string>
@@ -405,6 +406,7 @@
     <string name="connect_failed_too_many">Çok fazla deneme oldu. Biraz sonra tekrar dene.</string>
     <string name="connect_reconnect_stopped">Okuma durdu. Yeniden bağla.</string>
     <string name="connect_reconnect_mail">Okuma durdu. Posta açılamadı. Yeniden bağlayıp aç.</string>
+    <string name="connect_reconnect_drive">Okuma durdu. Drive açılamadı. Yeniden bağlayıp aç.</string>
     <string name="connect_reconnect_calendar">Okuma durdu. Takvim açılamadı. Yeniden bağlayıp aç.</string>
     <string name="connect_halted">Durdu</string>
     <string name="connect_delete_memories_warning">Bu hesaptan öğrenilen anılar silinir. Bu geri alınamaz.</string>

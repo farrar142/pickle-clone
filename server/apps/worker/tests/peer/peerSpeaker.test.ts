@@ -122,6 +122,39 @@ describe('말하는 쪽', () => {
     expect(seen[1]!.json).toContain('회의록: 다음 주');
   });
 
+  it('지금 있는 곳은 전부 공유하는 사이에 대략만 말하고, 당부에 허락해야 주소를 읽으며, 말하지 않는 것에 있으면 읽지 않는다', async () => {
+    const { b, id } = await errand();
+    await turn(id, speaker(() => reply('지금 어디야?')));
+    const run = async (level: 'close' | 'all', note: string, permitted: string[] = []) => {
+      await e.t.db.update(contacts).set({ level, note }).where(eq(contacts.userId, b));
+      const asked: string[] = [];
+      // 당부 판정에는 허락한 항목의 번호를 돌려주고, 나머지 light 부름은 검사로 답한다.
+      const scripted = scriptedRouter(() => reply('네'), (p) => {
+        const i = permitted.length && p.includes('정확한 위치와 주소') ? /"items\\*":\[(.*?)\]/.exec(p) : null;
+        return i ? JSON.stringify({ allowed: permitted.map((x) => JSON.parse(`[${i[1]!.replaceAll('\\', '')}]`).indexOf(x)) }) : blockedBy('갈게')(p);
+      });
+      const speaking = createSpeaker({
+        db: e.t.db,
+        redis: e.redis,
+        router: scripted.router,
+        log: () => {},
+        connected: { providers: ['anthropic'], read: async () => [], where: async (_userId, precision) => (asked.push(precision), precision === 'area' ? '시험동' : '시험로 1') },
+      });
+      await speaking.speak((await beginTurn(deps, id))!, now);
+      return { asked, said: scripted.seen[0]!.json };
+    };
+    expect((await run('close', '')).asked).toEqual([]);
+    const all = await run('all', '');
+    expect(all.asked).toEqual(['area']);
+    expect(all.said).toContain('시험동 근처');
+    expect(all.said).not.toContain('시험로 1');
+    const allowed = await run('close', '지금 있는 주소는 말해도 돼', ['지금 있는 정확한 위치와 주소']);
+    expect(allowed.asked).toEqual(['area', 'address']);
+    expect(allowed.said).toContain('시험로 1');
+    await e.t.db.insert(neverItems).values({ userId: b, text: '지금 위치' });
+    expect((await run('all', '')).asked).toEqual([]);
+  });
+
   it('이어 부탁한 용건은 요청자 쪽만 앞 용건에서 나눈 말을 읽는다', async () => {
     const { a, b, id } = await errand();
     await turn(id, speaker(() => reply('토요일 7시 어때?')));

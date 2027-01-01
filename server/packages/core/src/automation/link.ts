@@ -157,7 +157,7 @@ async function save(deps: FeatureDeps, flow: { userId: string; connectionId: str
     if (!grant.lasting) throw new Rejected('failed');
     const record = await grant.keep();
     // 전에 받지 못한 쪽을 이번에 받았으면 켜고, 사용자가 끈 쪽은 끈 채로 둔다.
-    const before = existing?.granted as { mail: boolean; calendar: boolean } | null | undefined;
+    const before = existing?.granted as { mail: boolean; calendar: boolean; drive?: boolean } | null | undefined;
     const values = {
       accountEmail: account.email,
       granted,
@@ -165,6 +165,7 @@ async function save(deps: FeatureDeps, flow: { userId: string; connectionId: str
       status: 'connected' as const,
       mailOn: granted.mail && (before?.mail ? existing!.mailOn : true),
       calendarOn: granted.calendar && (before?.calendar ? existing!.calendarOn : true),
+      driveOn: !!granted.drive && (before?.drive ? existing!.driveOn : true),
       // 옛 허락으로 읽은 몫을 적어 둔다. 새로 허락한 쪽은 안 읽은 것으로 남는다.
       ...(existing ? { cursors: { ...(existing.cursors as object | null), read: readScopes(existing.cursors, before) } } : {}),
     };

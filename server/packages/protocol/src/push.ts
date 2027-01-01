@@ -10,6 +10,7 @@ export type NoticePushData =
   | { type: 'friend_accept'; title: string }
   | { type: 'friend_birthday'; title: string }
   | { type: 'briefing'; title: string }
+  | { type: 'nearby'; title: string }
   | { type: 'schedule'; scheduleId: string; title: string }
   | { type: 'connection'; connectionId: string; title: string }
   // 연습 전화(명세 07): 거는 중·주인 질문·결과.

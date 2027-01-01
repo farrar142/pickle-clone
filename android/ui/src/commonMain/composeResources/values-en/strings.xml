@@ -370,6 +370,7 @@
     <string name="connect_stop_reading">Stop reading now</string>
     <string name="connect_mail">Mail</string>
     <string name="connect_calendar">Calendar</string>
+    <string name="connect_drive">Drive</string>
     <string name="connect_not_granted">%1$s not allowed</string>
     <string name="connect_again">Reconnect</string>
     <string name="connect_disconnect">Disconnect</string>
@@ -406,6 +407,7 @@
     <string name="connect_failed_too_many">Too many attempts. Please try again in a moment.</string>
     <string name="connect_reconnect_stopped">Reading stopped. Please reconnect.</string>
     <string name="connect_reconnect_mail">Reading stopped. Mail could not be turned on. Reconnect, then turn it on.</string>
+    <string name="connect_reconnect_drive">Reading stopped. Drive could not be turned on. Reconnect, then turn it on.</string>
     <string name="connect_reconnect_calendar">Reading stopped. Calendar could not be turned on. Reconnect, then turn it on.</string>
     <string name="connect_halted">Halted</string>
     <string name="connect_delete_memories_warning">Deletes the memories learned from this account. This cannot be undone.</string>

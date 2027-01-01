@@ -45,6 +45,7 @@
     <!-- 지금 위치(명세 21 §16.29). 위치를 켤 때만 묻는다. 안드로이드 11 이하의 블루투스 검색에도 쓴다. -->
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
     <!-- LiveKit SDK 가 넣는 영상·화면 공유 권한은 쓰지 않는다. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" tools:node="remove" />
 
@@ -225,5 +226,12 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/file_paths" />
         </provider>
+        <!-- 백그라운드 위치의 지오펜스. 휴대폰을 다시 켜면 다시 친다. -->
+        <receiver android:name=".LocationReceiver" android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
     </application>
 </manifest>

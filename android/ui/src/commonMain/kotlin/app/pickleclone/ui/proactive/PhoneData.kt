@@ -27,6 +27,7 @@ import app.pickleclone.protocol.ApiResult
 import app.pickleclone.protocol.PHONE_ALARM
 import app.pickleclone.protocol.PHONE_KINDS
 import app.pickleclone.protocol.PHONE_LOCATION
+import app.pickleclone.protocol.PHONE_LOCATION_BACKGROUND
 import app.pickleclone.protocol.PHONE_MUSIC
 import app.pickleclone.protocol.PHONE_PHOTO_KIND
 import app.pickleclone.protocol.PHONE_REMINDERS
@@ -47,9 +48,11 @@ import app.pickleclone.ui.resources.phone_data_allow_title
 import app.pickleclone.ui.resources.phone_data_notice
 import app.pickleclone.ui.resources.phone_data_notice_alarm
 import app.pickleclone.ui.resources.phone_data_notice_location
+import app.pickleclone.ui.resources.phone_data_notice_location_background
 import app.pickleclone.ui.resources.phone_data_title
 import app.pickleclone.ui.resources.phone_kind_alarm
 import app.pickleclone.ui.resources.phone_kind_location
+import app.pickleclone.ui.resources.phone_kind_location_background
 import app.pickleclone.ui.resources.phone_kind_music
 import app.pickleclone.ui.resources.phone_kind_photos
 import app.pickleclone.ui.resources.phone_kind_reminders
@@ -84,6 +87,7 @@ private fun kindName(kind: String): StringResource = when (kind) {
     PHONE_MUSIC -> Res.string.phone_kind_music
     PHONE_STEPS -> Res.string.phone_kind_steps
     PHONE_LOCATION -> Res.string.phone_kind_location
+    PHONE_LOCATION_BACKGROUND -> Res.string.phone_kind_location_background
     else -> Res.string.phone_kind_screen_time
 }
 
@@ -128,6 +132,7 @@ fun PhoneDataSection() {
                 platform.enabled = platform.enabled + kind
                 if (kind == PHONE_SCREEN_TIME) ui.appTime.enable()
                 platform.started(kind)
+                if (kind == PHONE_LOCATION_BACKGROUND) platform.watchLocation(true)
             }) { server.api.enablePhoneData(it, device, kind) }
         }
     }
@@ -136,13 +141,17 @@ fun PhoneDataSection() {
     val mine = shown.devices.firstOrNull { it.id == device }?.kinds.orEmpty()
     Column(Modifier.fillMaxWidth().padding(vertical = PickleTheme.spacing.sm), Arrangement.spacedBy(PickleTheme.spacing.sm)) {
         SectionTitle(stringResource(Res.string.phone_data_title))
-        for (kind in PHONE_KINDS.filter(platform::supports)) {
+        val located = PHONE_LOCATION in mine && PHONE_LOCATION in platform.enabled
+        // 백그라운드 위치는 위치를 켠 뒤에 따로 켠다.
+        for (kind in PHONE_KINDS.filter { platform.supports(it) && (it != PHONE_LOCATION_BACKGROUND || located) }) {
             val on = kind in mine && kind in platform.enabled
             ListRow(stringResource(kindName(kind)), trailing = {
                 if (on) {
                     PickleButton(stringResource(Res.string.phonebook_disconnect), {
                         // 서버에 닿지 않아도 이 휴대폰은 바로 읽지 않는다.
-                        platform.enabled = platform.enabled - kind
+                        val gone = if (kind == PHONE_LOCATION) setOf(kind, PHONE_LOCATION_BACKGROUND) else setOf(kind)
+                        platform.enabled = platform.enabled - gone
+                        if (PHONE_LOCATION_BACKGROUND in gone) platform.watchLocation(false)
                         if (kind == PHONE_SCREEN_TIME) ui.appTime.clear()
                         change { server.api.disablePhoneData(it, device, kind) }
                     }, kind = ButtonKind.TextDanger, enabled = !busy)
@@ -151,7 +160,7 @@ fun PhoneDataSection() {
                 }
             })
             // 위치를 말하는 범위는 공개 범위와 말하지 않는 것이 정한다.
-            if (on && kind != PHONE_ALARM && kind != PHONE_LOCATION) {
+            if (on && kind != PHONE_ALARM && kind != PHONE_LOCATION && kind != PHONE_LOCATION_BACKGROUND) {
                 PeerShareRow(if (kind in shown.shared) "by_level" else "never", !busy, side) { share ->
                     change { server.api.setPhoneShare(it, kind, share) }
                 }
@@ -179,6 +188,7 @@ fun PhoneDataSection() {
                 when (kind) {
                     PHONE_ALARM -> Res.string.phone_data_notice_alarm
                     PHONE_LOCATION -> Res.string.phone_data_notice_location
+                    PHONE_LOCATION_BACKGROUND -> Res.string.phone_data_notice_location_background
                     else -> Res.string.phone_data_notice
                 },
             ),
