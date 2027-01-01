@@ -111,8 +111,8 @@ class PickleApi(
         get("v1/me", accessToken) { WireJson.decodeFromString<MeResponse>(it) }
 
     /** null 인 칸은 그대로 둔다. */
-    suspend fun saveNotificationSettings(accessToken: String, taskDone: Boolean? = null, peer: Boolean? = null, all: Boolean? = null, progress: Boolean? = null, friendRequest: Boolean? = null, friendAccept: Boolean? = null, chat: Boolean? = null, quiet: Boolean? = null, quietFrom: Int? = null, quietTo: Int? = null): ApiResult<NotificationSettings> =
-        put("v1/settings/notifications", WireJson.encodeToString(NotificationSettings(taskDone, peer, all, progress, friendRequest, friendAccept, chat, quiet, quietFrom, quietTo)), accessToken) {
+    suspend fun saveNotificationSettings(accessToken: String, taskDone: Boolean? = null, peer: Boolean? = null, all: Boolean? = null, progress: Boolean? = null, friendRequest: Boolean? = null, friendAccept: Boolean? = null, chat: Boolean? = null, quiet: Boolean? = null, quietFrom: Int? = null, quietTo: Int? = null, marketing: Boolean? = null): ApiResult<NotificationSettings> =
+        put("v1/settings/notifications", WireJson.encodeToString(NotificationSettings(marketing, taskDone, peer, all, progress, friendRequest, friendAccept, chat, quiet, quietFrom, quietTo)), accessToken) {
             WireJson.decodeFromString<NotificationSettings>(it)
         }
 
@@ -123,8 +123,18 @@ class PickleApi(
     suspend fun sendReport(accessToken: String, report: ReportRequest): ApiResult<Unit> =
         post("v1/reports", WireJson.encodeToString(report), accessToken) { }
 
-    suspend fun agreeTerms(accessToken: String, version: String): ApiResult<StepResponse> =
-        post("v1/onboarding/terms", WireJson.encodeToString(TermsRequest(version)), accessToken) { WireJson.decodeFromString<StepResponse>(it) }
+    suspend fun joinWaitlist(request: WaitlistRequest): ApiResult<WaitlistTicket> =
+        post("v1/waitlist", WireJson.encodeToString(request)) { WireJson.decodeFromString<WaitlistTicket>(it) }
+
+    suspend fun leaveWaitlist(token: String): ApiResult<Unit> =
+        call(HttpMethod.Delete, endpoint("v1/waitlist"), null, WireJson.encodeToString(WaitlistTicket(token))) { }
+
+    /** 초대한 사람을 연락처에 넣고 그 이름을 돌려준다. 공개 범위는 서버가 초대 관계로 정한다. */
+    suspend fun addInviter(accessToken: String, contactId: String): ApiResult<String> =
+        post("v1/contacts", WireJson.encodeToString(InviterRequest(contactId)), accessToken) { WireJson.decodeFromString<InviterContact>(it).alias }
+
+    suspend fun agreeTerms(accessToken: String, version: String, marketing: Boolean = false): ApiResult<StepResponse> =
+        post("v1/onboarding/terms", WireJson.encodeToString(TermsRequest(version, marketing)), accessToken) { WireJson.decodeFromString<StepResponse>(it) }
 
     suspend fun saveProfile(accessToken: String, name: String, birthDate: String, country: String? = null): ApiResult<StepResponse> =
         post("v1/onboarding/profile", WireJson.encodeToString(ProfileRequest(name, birthDate, country)), accessToken) {

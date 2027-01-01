@@ -23,6 +23,10 @@ export interface AuthMethodsResponse {
   methods: AuthMethodInfo[];
   /** 패스키로 로그인할 수 있는 서버. */
   passkey?: boolean;
+  /** 가입 대기 신청(`/v1/waitlist`)을 받는 서버. */
+  waitlist?: boolean;
+  /** 가입을 받는 나라(ISO 3166-1). 없으면 가리지 않는다. */
+  signupCountries?: string[];
 }
 
 /** 자체 로그인(`/v1/auth/password/…`, 명세 09 §5·§10). `device` 는 티켓 교환과 같은 꼴이다. */

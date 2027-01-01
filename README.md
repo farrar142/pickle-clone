@@ -489,6 +489,7 @@ ASSETLINKS_EXTRA_SHA256=<내 키로 서명할 때만: 그 키의 SHA256 지문>
 | 더한 이메일 로그인 지우기(다른 로그인 방법이 있는 계정만) | `./start.sh compose run --rm api account remove-email <이메일>` |
 | 인증한 전화번호 풀기 | `./start.sh compose run --rm api account release-phone <번호>` |
 | 문자 코드 발송 수 비우기 | `./start.sh compose run --rm api account reset-sms <id 또는 이메일>` |
+| 가입 대기자에게 초대 보내기 | `./start.sh compose run --rm api waitlist --count <수>` |
 | 끄기 | `./start.sh compose down` |
 | 데이터까지 지우기(되돌릴 수 없다). 계정의 작업 컴퓨터 파일도 지운다 | `./start.sh compose down -v` |
 

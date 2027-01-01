@@ -2,12 +2,15 @@
 import { randomInt, randomUUID } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { authIdentities, hashInviteCode, mfaBackupCodes, sessions, verifiedPhones } from '@pickle/db';
+import { authIdentities, hashInviteCode, mfaBackupCodes, sessions, signupWaitlist, users, verifiedPhones } from '@pickle/db';
 import { phoneMatchHash, sealVerifiedNumber } from '@pickle/events';
 import { loadConfig } from '../src/config.js';
+import { admitWaitlist } from '../src/waitlist.js';
 import { GUARDED } from '../src/login/integrity.js';
+import { TERMS_VERSION } from '../src/routes/onboarding.js';
 import { totpAt, totpStep } from '../src/mfa/totp.js';
 import { appPair, bearer, createHarness, login, newInvite, newSession, TEST_ENV, type Harness } from './helpers.js';
+import { ensureContactId } from '../src/routes/contacts.js';
 
 const texts: Array<{ to: string; text: string }> = [];
 const notices: Array<{ kind: string; userId: string }> = [];
@@ -238,5 +241,84 @@ describe('오래 쓰지 않은 계정의 번호 로그인', () => {
     longAfter();
     const res = await phoneLogin(a.number, device(), { mfa: true });
     expect(res.json().user.id).toBe(a.session.user.id);
+  });
+});
+
+describe('가입 대기 신청', () => {
+  const apply = async (number: string) => {
+    const codeId = (await askCode(number, device())).json().codeId as string;
+    return post('/v1/waitlist', { codeId, code: lastCode(), number, country: '82' });
+  };
+  const rows = () => h.t.db.select().from(signupWaitlist);
+
+  it('번호 인증을 거친 것만 받고 거두면 지운다', async () => {
+    const number = mobile();
+    const codeId = (await askCode(number, device())).json().codeId as string;
+    expect(error(await post('/v1/waitlist', { codeId, code: otherThan(lastCode()), number, country: '82' }))).toEqual([400, 'code_wrong']);
+    const before = (await rows()).length;
+
+    const { token } = (await apply(number)).json();
+    expect(await rows()).toHaveLength(before + 1);
+    expect((await h.app.inject({ method: 'DELETE', url: '/v1/waitlist', payload: { token: `${token}x` } })).statusCode).toBe(400);
+    expect((await h.app.inject({ method: 'DELETE', url: '/v1/waitlist', payload: { token } })).statusCode).toBe(204);
+    expect(await rows()).toHaveLength(before);
+  });
+
+  it('가입한 번호도 답이 같고, 알린 뒤 계정이 생기면 지운다', async () => {
+    const member = await phoneLogin(mobile(), device(), { invited: true });
+    expect(member.statusCode).toBe(200);
+    const joined = mobile();
+    await phoneLogin(joined, device(), { invited: true });
+    const before = (await rows()).length;
+    const answer = await apply(joined);
+    expect([answer.statusCode, Object.keys(answer.json())]).toEqual([200, ['token']]);
+    expect(await rows()).toHaveLength(before);
+
+    const waiting = mobile();
+    await apply(waiting);
+    const sent = await admitWaitlist({ db: h.t.db, send: deps.smsSender, secret: h.config.phonebookKey!, publicBaseUrl: 'https://pickle.test', count: 100, now: new Date(h.clock.now) });
+    expect(sent).toBeGreaterThan(0);
+    const code = /\/join\/(\S+)/.exec(texts.at(-1)!.text)![1]!;
+    // 시각을 당긴 뒤에 초대를 확인해야 초대 토큰이 살아 있다.
+    const codeId = (await askCode(waiting, device())).json().codeId as string;
+    const checked = await post('/v1/invites/check', { code });
+    const login = await post('/v1/auth/phone/login', { codeId, code: lastCode(), number: waiting, country: '82', device: device(), inviteToken: checked.json().inviteToken });
+    expect(login.statusCode).toBe(200);
+    expect(await rows()).toHaveLength(before);
+  });
+
+  it('동의한 광고성 정보 수신은 설정에서 거둔다', async () => {
+    const s = (await phoneLogin(mobile(), device(), { invited: true })).json();
+    expect((await post('/v1/onboarding/terms', { termsVersion: TERMS_VERSION, marketing: true }, bearer(s))).statusCode).toBe(200);
+    const consent = async () => (await h.t.db.select({ at: users.marketingConsentAt }).from(users).where(eq(users.id, s.user.id)))[0]!.at;
+    expect(await consent()).not.toBeNull();
+    const put = await h.app.inject({ method: 'PUT', url: '/v1/settings/notifications', payload: { marketing: false }, headers: bearer(s) });
+    expect(put.json().marketing).toBe(false);
+    expect(await consent()).toBeNull();
+  });
+
+  it('지원하는 지역과 대기 신청 받음을 로그인 전에 알린다', async () => {
+    const res = await h.app.inject({ method: 'GET', url: '/v1/auth/methods' });
+    expect(res.json()).toMatchObject({ waitlist: true });
+    // 지역을 정하지 않은 서버는 나라를 가리지 않는다.
+    expect(res.json()).not.toHaveProperty('signupCountries');
+  });
+
+  it('피클 이름을 지은 직후, 세팅 중에 초대한 사람을 연락처에 넣을 수 있다', async () => {
+    const onboard = async () => {
+      const s = (await phoneLogin(mobile(), device(), { invited: true })).json();
+      const call = (url: string, payload: object) => post(url, payload, bearer(s));
+      await call('/v1/onboarding/terms', { termsVersion: TERMS_VERSION });
+      await call('/v1/onboarding/profile', { name: '민수', birthDate: '1990-01-31' });
+      expect((await call('/v1/onboarding/pickle-name', { name: '삐뺘' })).json().onboardingStep).toBe('setting');
+      return { s, call };
+    };
+    const inviter = await onboard();
+    // 초대 링크를 만들 때와 같이 ID 를 둔다.
+    const contactId = await ensureContactId(h.t.db, inviter.s.user.id);
+    const invited = await onboard();
+    const added = await invited.call('/v1/contacts', { contactId });
+    // 앱은 답의 별명으로 누가 추가됐는지 알린다.
+    expect([added.statusCode, added.json().alias]).toEqual([201, '민수']);
   });
 });

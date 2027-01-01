@@ -68,7 +68,10 @@ export async function assertSubjectKeys(db: Db, config: Config): Promise<void> {
 export function registerLoginRoutes(app: FastifyInstance, ctx: AppContext, smsSender?: SmsSender): void {
   const adapters = ctx.config.loginMethods.map((method) => ADAPTERS[method](ctx.config));
   for (const adapter of adapters) adapter.register(app, ctx);
-  const body: AuthMethodsResponse = { methods: adapters.map((a) => a.info), ...(ctx.config.passkey ? { passkey: true } : {}) };
+  const body: AuthMethodsResponse = { methods: adapters.map((a) => a.info), ...(ctx.config.passkey ? { passkey: true } : {}),
+    ...(ctx.config.loginMethods.includes('phone') ? { waitlist: true } : {}),
+    ...(ctx.config.signupCountries.length ? { signupCountries: ctx.config.signupCountries } : {}),
+  };
   void app.register(async (scope) => {
     loginErrorHandler(scope);
     registerMfaRoutes(scope, ctx, smsSender);

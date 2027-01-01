@@ -7,6 +7,19 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.layout.Box
+import androidx.compose.ui.graphics.graphicsLayer
+import app.pickleclone.ui.resources.invite_enter_code
+import app.pickleclone.ui.resources.invite_none
+import app.pickleclone.ui.resources.invite_required_to_start
+import app.pickleclone.ui.resources.region_unsupported
+import app.pickleclone.ui.resources.start_intro
+import app.pickleclone.ui.resources.waitlist_apply
+import app.pickleclone.ui.resources.waitlist_applied
+import app.pickleclone.ui.resources.waitlist_cancel
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -84,22 +97,45 @@ internal fun ErrorBoxLine(error: UiError?) {
 private fun UiError.isAboutCode() = this == UiError.InviteInvalid || this == UiError.InviteUsed || this == UiError.InviteClosed || this == UiError.InviteRequired
 
 @Composable
-fun InviteScreen(error: UiError?, busy: Boolean, onSubmit: (String) -> Unit, onHaveAccount: () -> Unit, linkCode: String? = null) {
+fun InviteScreen(
+    error: UiError?,
+    busy: Boolean,
+    onSubmit: (String) -> Unit,
+    onHaveAccount: () -> Unit,
+    linkCode: String? = null,
+    /** 가입 대기 신청을 받는 서버에서만 있다. */
+    waitlist: WaitlistUi? = null,
+    regionSupported: Boolean = true,
+) {
     var code by rememberSaveable { mutableStateOf("") }
     LaunchedEffect(linkCode) { if (linkCode != null) code = linkCode }
     // 오류는 코드를 고치면 지운다(서버가 새 오류를 주면 다시 보인다).
     var shownError by remember(error) { mutableStateOf(error) }
     val submit = { if (!busy && code.isNotBlank()) onSubmit(code) }
     val codeError = shownError?.takeIf { it.isAboutCode() }
+    var noInvite by rememberSaveable { mutableStateOf(false) }
+    // 링크로 받은 코드가 있으면 코드 칸을 보인다.
+    val waiting = !regionSupported || (noInvite && linkCode == null)
+    val waitlisted = waitlist?.waitlisted == true
+    StartSound()
     IntroScreen(
         dock = {
-            PickleButton(stringResource(Res.string.invite_confirm), { submit() }, Modifier.fillMaxWidth(), enabled = !busy && code.isNotBlank())
+            if (!waiting) {
+                PickleButton(stringResource(Res.string.invite_confirm), { submit() }, Modifier.fillMaxWidth(), enabled = !busy && code.isNotBlank())
+                if (waitlist != null) PickleButton(stringResource(Res.string.invite_none), { noInvite = true }, Modifier.fillMaxWidth(), ButtonKind.Text)
+            } else {
+                if (waitlist != null && !waitlisted) PickleButton(stringResource(Res.string.waitlist_apply), waitlist.apply, Modifier.fillMaxWidth())
+                if (regionSupported) PickleButton(stringResource(Res.string.invite_enter_code), { noInvite = false }, Modifier.fillMaxWidth(), ButtonKind.Text)
+            }
+            if (waitlisted) PickleButton(stringResource(Res.string.waitlist_cancel), { waitlist?.cancel?.invoke() }, Modifier.fillMaxWidth(), ButtonKind.Text)
             PickleButton(stringResource(Res.string.invite_have_account), onHaveAccount, Modifier.fillMaxWidth(), ButtonKind.Text)
         },
     ) {
-        PickleDisc(PickleTheme.sizes.pickleIntro)
-        Text(stringResource(Res.string.invite_title), style = MaterialTheme.typography.headlineMedium)
-        PickleField(
+        Appearing { PickleDisc(PickleTheme.sizes.pickleIntro) }
+        Text(stringResource(if (!regionSupported) Res.string.region_unsupported else if (waiting) Res.string.invite_required_to_start else Res.string.invite_title), style = MaterialTheme.typography.headlineMedium)
+        Text(stringResource(Res.string.start_intro), style = MaterialTheme.typography.bodyLarge)
+        if (waitlisted) Text(stringResource(Res.string.waitlist_applied), style = MaterialTheme.typography.bodyMedium)
+        if (!waiting) PickleField(
             value = code,
             onValueChange = {
                 code = it
@@ -113,6 +149,17 @@ fun InviteScreen(error: UiError?, busy: Boolean, onSubmit: (String) -> Unit, onH
         ErrorBoxLine(shownError?.takeIf { !it.isAboutCode() })
         if (busy) Progress()
     }
+}
+
+/** 시작 화면의 대기 신청. */
+class WaitlistUi(val waitlisted: Boolean, val apply: () -> Unit, val cancel: () -> Unit)
+
+/** 시작 화면의 그림이 한 번 커지며 나타난다. */
+@Composable
+private fun Appearing(content: @Composable () -> Unit) {
+    val shown = remember { Animatable(0f) }
+    LaunchedEffect(Unit) { shown.animateTo(1f, spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessLow)) }
+    Box(Modifier.graphicsLayer { scaleX = shown.value; scaleY = shown.value }) { content() }
 }
 
 /** 서버가 준 이름은 한 언어뿐이라 아는 제공자는 화면 언어의 이름을 쓴다. */

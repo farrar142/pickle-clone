@@ -2,7 +2,7 @@
 import { randomInt, randomUUID, timingSafeEqual } from 'node:crypto';
 import { and, count, eq, gte, inArray, max, ne, sum, sql, type SQL } from 'drizzle-orm';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import { authIdentities, devices, phoneCodes, SELF_PROVIDER, sessions, smsSends, users, verifiedPhones, type DbExecutor } from '@pickle/db';
+import { authIdentities, devices, phoneCodes, SELF_PROVIDER, sessions, signupWaitlist, smsSends, users, verifiedPhones, type DbExecutor } from '@pickle/db';
 import {
   kstDayStart, openVerifiedNumber, phoneCodeHmac, phoneIpHash, phoneMatchHash, removeVerifiedPhone, saveMyPhoneNumber, sealVerifiedNumber, sendSms, SMS_SENDERS,
   userLocale, type SmsConfig, type SmsSender,
@@ -214,6 +214,7 @@ export function registerVerifiedPhoneRoutes(app: FastifyInstance, ctx: AppContex
       }
       // 번호를 바꿔도 「번호로 나를 찾게 하기」는 그대로다.
       const value = { numberHash: row.numberHash, record: row.record, verifiedAt: now };
+      await tx.delete(signupWaitlist).where(eq(signupWaitlist.numberHash, row.numberHash));
       await tx.insert(verifiedPhones).values({ userId, discoverable: row.discoverable, ...value }).onConflictDoUpdate({ target: verifiedPhones.userId, set: value });
       await tx.update(smsSends).set({ outcome: 'verified' }).where(and(eq(smsSends.userId, userId), eq(smsSends.numberHash, row.numberHash), inArray(smsSends.outcome, ['sent', 'unconfirmed'])));
       await tx.update(phoneCodes).set({ expiresAt: now }).where(and(eq(phoneCodes.userId, userId), gte(phoneCodes.expiresAt, now)));

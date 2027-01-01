@@ -65,9 +65,10 @@ export function registerSettingsRoutes(app: FastifyInstance, ctx: AppContext): v
   app.put('/v1/settings/notifications', { preHandler: auth }, async (req, reply) => {
     const { all, taskDone, peer, progress, friendRequest, friendAccept, chat } = (req.body ?? {}) as { [k in 'all' | 'taskDone' | 'peer' | 'progress' | 'friendRequest' | 'friendAccept' | 'chat']?: unknown };
     const { quiet, quietFrom, quietTo } = (req.body ?? {}) as { quiet?: unknown; quietFrom?: unknown; quietTo?: unknown };
+    const { marketing } = (req.body ?? {}) as { marketing?: unknown };
     const valid = (v: unknown): v is boolean | undefined => v === undefined || typeof v === 'boolean';
     const hour = (v: unknown) => v === undefined || (Number.isInteger(v) && (v as number) >= 0 && (v as number) <= 23);
-    const values = [all, taskDone, peer, progress, friendRequest, friendAccept, chat, quiet];
+    const values = [all, taskDone, peer, progress, friendRequest, friendAccept, chat, quiet, marketing];
     const hours = [quietFrom, quietTo];
     if (!values.every(valid) || !hours.every(hour) || [...values, ...hours].every((v) => v === undefined)) {
       return sendError(reply, new ApiError(400, 'invalid_request', '요청이 올바르지 않아요.'));
@@ -79,9 +80,10 @@ export function registerSettingsRoutes(app: FastifyInstance, ctx: AppContext): v
     }
     const [u] = await db
       .update(users)
-      .set({ notifyAll: all as boolean | undefined, notifyTaskDone: taskDone as boolean | undefined, notifyPeer: peer as boolean | undefined, notifyProgress: progress as boolean | undefined, notifyFriendRequest: friendRequest as boolean | undefined, notifyFriendAccept: friendAccept as boolean | undefined, notifyChat: chat as boolean | undefined, quietOn: quiet as boolean | undefined, quietFrom: quietFrom as number | undefined, quietTo: quietTo as number | undefined })
+      .set({ notifyAll: all as boolean | undefined, notifyTaskDone: taskDone as boolean | undefined, notifyPeer: peer as boolean | undefined, notifyProgress: progress as boolean | undefined, notifyFriendRequest: friendRequest as boolean | undefined, notifyFriendAccept: friendAccept as boolean | undefined, notifyChat: chat as boolean | undefined, quietOn: quiet as boolean | undefined, quietFrom: quietFrom as number | undefined, quietTo: quietTo as number | undefined, marketingConsentAt: marketing === undefined ? undefined : marketing ? new Date(ctx.now()) : null })
       .where(eq(users.id, req.auth!.userId))
-      .returning({ all: users.notifyAll, taskDone: users.notifyTaskDone, peer: users.notifyPeer, progress: users.notifyProgress, friendRequest: users.notifyFriendRequest, friendAccept: users.notifyFriendAccept, chat: users.notifyChat, quiet: users.quietOn, quietFrom: users.quietFrom, quietTo: users.quietTo });
-    return u;
+      .returning({ all: users.notifyAll, taskDone: users.notifyTaskDone, peer: users.notifyPeer, progress: users.notifyProgress, friendRequest: users.notifyFriendRequest, friendAccept: users.notifyFriendAccept, chat: users.notifyChat, quiet: users.quietOn, quietFrom: users.quietFrom, quietTo: users.quietTo, marketingAt: users.marketingConsentAt });
+    const { marketingAt, ...rest } = u!;
+    return { ...rest, marketing: !!marketingAt };
   });
 }

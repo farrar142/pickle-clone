@@ -1391,4 +1391,22 @@
     <string name="check_confirm">Confirm</string>
     <string name="check_prompt">Confirm to stay logged in</string>
     <string name="check_need_lock">Turn on a screen lock on your phone, then log in again.</string>
+    <string name="marketing_agree">Receive marketing messages (optional)</string>
+    <string name="pickle_name_suggestions">Bean,Mochi,Tofu,Haru</string>
+    <string name="start_intro">Pickle is your own assistant that keeps track of plans and to-dos as you chat.</string>
+    <string name="invite_none">I don\'t have an invite code</string>
+    <string name="invite_required_to_start">You need an invite to start</string>
+    <string name="region_unsupported">Sign-up isn\'t available in your region yet</string>
+    <string name="invite_enter_code">Enter invite code</string>
+    <string name="waitlist_apply">Join the waitlist</string>
+    <string name="waitlist_applied">You\'re on the waitlist. We\'ll text you when you can get in. We don\'t know how long it will take.</string>
+    <string name="waitlist_cancel">Leave the waitlist</string>
+    <string name="welcome_inviter">Added %1$s to your friends</string>
+    <string name="welcome_contacts_title">Allow access to contacts</string>
+    <string name="welcome_intro_title">Write your intro</string>
+    <string name="welcome_intro_hint">A few words about you</string>
+    <string name="welcome_intro_save">Save and continue</string>
+    <string name="welcome_intro_failed">Couldn\'t save</string>
+    <string name="welcome_skip">Skip</string>
+    <string name="notifications_marketing">Marketing messages</string>
 </resources>
