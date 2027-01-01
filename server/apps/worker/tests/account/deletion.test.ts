@@ -181,6 +181,7 @@ const ALLOWED = {
     'partner_applications', // 업체의 등록 신청. 사용자의 것이 아니다
     'sms_sends', // 30일 뒤 worker 가 지운다
     'ticket_purchases', // 결제 기록. 계정만 비우고 남긴다
+    'ticket_refund_notices', // 계정을 알기 전에 온 환불의 결제 값. 사용자 열이 없다
     'signup_waitlist', // 가입 전 번호의 대기 신청. 계정이 생기거나 거두면 지운다
     'staff_access_logs', // 열람 책임 기록. 1년 뒤 worker 가 지운다
     'users',
