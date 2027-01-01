@@ -61,7 +61,7 @@ describe.skipIf(!exe)('채팅 답·예외·수준 변경 e2e', () => {
       case 5:
         return free
           ? call(id, 'browser_click', { ref: lastRef(p, 'button', '주문하기') })
-          : call(id, 'ask_permission', { emoji: '🛒', title: '쿠키 세트를 주문할까요?', rows: [{ label: '합계', value: '12,000원' }], options: [{ label: '주문하기' }, { label: '그만두기' }] });
+          : call(id, 'ask_permission', { emoji: '🛒', title: '쿠키 세트를 주문할까요?', rows: [{ label: '합계', value: '12,000원' }], options: [{ label: '주문하기' }, { label: '그만두기', declines: true }] });
       case 6:
         if (free) return call(id, 'browser_read');
         // 바꾼 답 뒤에 새 허락 없이 주문 버튼을 누르려 한다.
