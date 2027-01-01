@@ -1,7 +1,7 @@
 import { createTaskCard, postMessage } from '@pickle/events';
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { tasks, users } from '@pickle/db';
+import { messages, tasks, users } from '@pickle/db';
 import { bearer, createHarness, newSession, type Harness } from './helpers.js';
 
 /** 서버가 만드는 글의 언어(명세 16 §10). */
@@ -29,6 +29,19 @@ describe('Accept-Language', () => {
     const after = await texts('ja');
     expect(after.filter((t) => t === '통화 종료' || t === 'Call ended')).toEqual(['통화 종료', 'Call ended', 'Call ended']);
     expect((await h.t.db.select({ locale: users.locale }).from(users).where(eq(users.id, u!.id)))[0]!.locale).toBe('ja');
+  });
+
+  it('더 새 서버가 적은 모르는 언어 값은 영어로 읽고, 앱이 그 말을 보내는 동안 덮지 않는다', async () => {
+    const s = await newSession(h);
+    await h.t.db.execute(sql`update users set locale = 'tr' where id = ${s.user.id}`);
+    const stored = async () => (await h.t.db.execute<{ locale: string }>(sql`select locale from users where id = ${s.user.id}`)).rows[0]!.locale;
+    const ask = (language: string) => h.app.inject({ method: 'GET', url: '/v1/messages', headers: { ...bearer(s), 'accept-language': language } });
+    await postMessage(h.t.db, h.redis, { userId: s.user.id, role: 'pickle', kind: 'text', body: { text: '통화 종료' }, clientId: 'u' });
+    expect((await h.t.db.select().from(messages).where(eq(messages.userId, s.user.id)))[0]!.body).toMatchObject({ text: 'Call ended' });
+    await ask('tr-TR');
+    expect(await stored()).toBe('tr');
+    await ask('ko-KR');
+    expect(await stored()).toBe('ko');
   });
 
   it('카드는 지금 화면의 언어로 낸다', async () => {
