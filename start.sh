@@ -75,6 +75,8 @@ put .env MINIO_ROOT_PASSWORD "$(random 24)"
 put .env SESSION_JWT_SECRET "$(random)"
 put .env PHONEBOOK_KEY "$(random)"
 [ -z "$domain" ] || put .env PUBLIC_BASE_URL "https://api.$domain"
+# 값 없이 처음 띄우는 서버는 문자도 스텁이라 전화번호 로그인과 초대 대기 신청을 함께 켠다.
+[ -z "$auto" ] || [ -z "$new_server" ] || [ -n "$(get .env SMS_PROVIDER)" ] || put .env LOGIN_METHODS password,phone
 put .env LOGIN_METHODS password
 # 작업 컴퓨터(브라우저 일·결과 문서). .env 에 COMPUTER_ENABLED=0 이면 컴퓨터를 띄우지 않고 이미지도 받지 않는다.
 put .env COMPUTER_ENABLED 1
