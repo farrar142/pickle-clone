@@ -838,6 +838,43 @@ export const connectFlows = pgTable('connect_flows', {
   expiresAt: ts('expires_at').notNull(),
 });
 
+/** 금융 계좌 연결(읽기, 명세 21 §16.36). 거래는 받아 두지 않고 물을 때마다 업체에서 읽는다. */
+export const financeConnections = pgTable(
+  'finance_connections',
+  {
+    id: id(),
+    userId: userRef('user_id'),
+    provider: text('provider').notNull(),
+    itemId: text('item_id').notNull(),
+    institution: text('institution').notNull(),
+    keyRecord: jsonb('key_record').notNull(),
+    status: text('status').$type<'connected' | 'reconnect' | 'disconnecting'>().notNull().default('connected'),
+    /** 이름·종류·끝 네 자리. */
+    accounts: jsonb('accounts').$type<Array<{ id: string; name: string; kind: 'bank' | 'card' | 'investment'; last4: string }>>().notNull(),
+    peerShare: text('peer_share').$type<'never' | 'by_level'>().notNull().default('never'),
+    /** 끊기를 마지막으로 시도한 때. */
+    unlinkAt: ts('unlink_at'),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique('finance_connections_item_key').on(t.userId, t.provider, t.itemId),
+    check('finance_connections_status_check', sql`${t.status} IN ('connected', 'reconnect', 'disconnecting')`),
+    check('finance_connections_peer_share_check', sql`${t.peerShare} IN ('never', 'by_level')`),
+  ],
+);
+
+/** 업체의 연결 화면에 가 있는 동안. 연결은 시작한 세션이 `ticket` 을 가져와야 생긴다. */
+export const financeFlows = pgTable('finance_flows', {
+  state: text('state').primaryKey(),
+  userId: userRef('user_id'),
+  sessionId: uuid('session_id').notNull().references(() => sessions.id, { onDelete: 'cascade' }),
+  appChallenge: text('app_challenge').notNull(),
+  platform: text('platform').$type<'android' | 'ios'>(),
+  code: text('code'),
+  ticket: text('ticket').unique(),
+  expiresAt: ts('expires_at').notNull(),
+});
+
 export const connections = pgTable(
   'connections',
   {
@@ -1695,6 +1732,43 @@ export const staffAccessLogs = pgTable(
   'staff_access_logs',
   { id: id(), staff: text('staff').notNull(), targetUserId: uuid('target_user_id').notNull(), reason: text('reason').notNull(), createdAt: createdAt() },
   (t) => [index('staff_access_logs_created_idx').on(t.createdAt)],
+);
+
+/** 업체의 파트너 등록 신청(명세 21 §16.11). 직원이 승인한 것만 목록에 오른다. */
+export const partnerApplications = pgTable(
+  'partner_applications',
+  {
+    id: id(),
+    name: text('name').notNull(),
+    kind: text('kind').notNull(),
+    method: text('method').$type<'browser' | 'mcp'>().notNull(),
+    url: text('url').notNull(),
+    description: text('description').notNull(),
+    contact: text('contact').notNull(),
+    status: text('status').$type<'pending' | 'approved' | 'rejected'>().notNull().default('pending'),
+    decidedBy: text('decided_by'),
+    decidedAt: ts('decided_at'),
+    createdAt: createdAt(),
+  },
+  (t) => [index('partner_applications_status_idx').on(t.status, t.createdAt)],
+);
+
+/** 파트너 서비스에 넣은 주문(명세 21 §16.11). 승인 한 번(`requestId`)에 하나다. */
+export const partnerOrders = pgTable(
+  'partner_orders',
+  {
+    id: id(),
+    userId: userRef('user_id'),
+    requestId: text('request_id').notNull(),
+    kind: text('kind').notNull(),
+    title: text('title').notNull(),
+    price: integer('price'),
+    /** `unknown` 은 넣었는지 확인하지 못한 주문이다(「확인 필요」). */
+    status: text('status').$type<'placing' | 'awaiting_payment' | 'ordered' | 'done' | 'failed' | 'unknown'>().notNull(),
+    orderId: text('order_id'),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex('partner_orders_request_idx').on(t.requestId), index('partner_orders_user_idx').on(t.userId, t.createdAt)],
 );
 
 /** 삭제 장부(명세 16 §7). 사용자 행이 지워진 뒤에도 남아야 해 `users` 를 참조하지 않는다. */

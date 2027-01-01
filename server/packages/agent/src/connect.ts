@@ -23,13 +23,15 @@ export function connectionToolSet(providers: readonly ('google' | 'naver' | 'dev
 export const LOOK_UP = 'look_up';
 
 /** 메일·일정을 찾는 도구(명세 06 §4). 일하는 모델은 찾을 조건만 고르고 결과는 보지 않는다. */
-export function lookUpToolSet(o: { addEvent?: boolean; mail?: boolean; calendar?: boolean; phone?: readonly string[] } = {}): ToolSet {
+export function lookUpToolSet(o: { addEvent?: boolean; mail?: boolean; calendar?: boolean; phone?: readonly string[]; finance?: readonly string[] } = {}): ToolSet {
   const phone = o.phone ?? [];
-  const kinds = [...(o.mail === false ? [] : ['mail']), ...(o.calendar === false ? [] : ['calendar']), ...phone];
+  const finance = o.finance ?? [];
+  const kinds = [...(o.mail === false ? [] : ['mail']), ...(o.calendar === false ? [] : ['calendar']), ...phone, ...finance];
   return {
     [LOOK_UP]: tool({
       description:
         (phone.length ? `휴대폰의 ${phone.join('·')}(reminders 미리 알림, music 음악 보관함과 최근 들은 것, steps 걸음 수, screen_time 스크린 타임)도 여기서 찾는다. ` : '') +
+        (finance.length ? '연결한 금융 계좌(balances 잔액, transactions 거래, recurring 반복 결제)도 여기서 찾는다. 읽기만 하고 이체·결제는 하지 않는다. ' : '') +
         '사용자의 메일이나 캘린더에서 찾아 사용자에게 바로 답한다. 메일·일정을 묻는 말에는 짐작해 답하지 말고 부른다. 앞서 「메일·일정을 보고 답함」으로 남은 답에 이어 묻는 말도 다시 부른다. 찾은 내용은 너에게 돌아오지 않는다.',
       inputSchema: obj(
         {

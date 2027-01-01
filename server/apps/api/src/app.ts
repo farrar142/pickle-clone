@@ -6,6 +6,7 @@ import type { Db } from '@pickle/db';
 import { type SmsSender, Subscriber, subscriberConnection, type PeerDeps, type StagingModels } from '@pickle/events';
 import { loadCallSettings, loadConnectSettings, type CallSettings, type ReaderModel, type ConnectSettings, type MediaRelay, localeOf, localizeDeep } from '@pickle/protocol';
 import type { TextToSpeech } from '@pickle/voice';
+import { GatewayTts } from '@pickle/voice';
 import { EdgeTextToSpeech } from '@pickle/voice/edge';
 import type { NoticeMailJob, Queues } from '@pickle/queues';
 import type { ObjectStore } from '@pickle/storage';
@@ -33,6 +34,9 @@ import { registerConnectionRequestRoutes } from './routes/connectionRequests.js'
 import { registerUsageRoutes } from './routes/usage.js';
 import { registerRewindRoutes } from './routes/rewind.js';
 import { registerMcpRoutes } from './routes/mcp.js';
+import { registerFinanceRoutes } from './routes/finance.js';
+import { financeProvider } from '@pickle/core/connect/finance/index.js';
+import type { FinanceProvider } from '@pickle/core/base/financeContract.js';
 import { registerVoicePreviewRoutes } from './routes/voicePreview.js';
 import { registerScheduleRoutes } from './routes/schedules.js';
 import { registerArtifactRoutes } from './routes/artifacts.js';
@@ -68,6 +72,7 @@ import { registerWsRoutes } from './routes/ws.js';
 import { registerAttachmentRoutes } from './routes/attachments.js';
 import { registerProfileRoutes } from './routes/profiles.js';
 import { registerStaffRoutes } from './routes/staff.js';
+import { registerPartnerRoutes } from './routes/partners.js';
 import { registerDictationRoutes, type DictationDeps } from './routes/dictation.js';
 import { previewFetcher, type PreviewFetch } from './linkPreview.js';
 import { registerLinkPreviewRoutes } from './routes/linkPreview.js';
@@ -143,6 +148,8 @@ export interface AppDeps {
   peer?: Partial<Pick<PeerDeps, 'transport' | 'tasks' | 'changed'>>;
   /** 메일·일정 연결 설정. 기본은 env. */
   connect?: ConnectSettings;
+  /** 없으면 `FINANCE_PROVIDER` 를 읽는다. */
+  finance?: FinanceProvider | null;
   /** 이 사용자의 메일·일정을 볼 읽는 모델이 있다(없으면 연결을 열지 않는다, 명세 06 §7). 기본은 있다. */
   canRead?: (userId: string) => boolean;
   readerModel?: (userId: string) => ReaderModel | undefined;
@@ -206,6 +213,8 @@ export interface AppContext {
   relay: MediaRelay | null;
   peer: PeerDeps;
   connect: ConnectSettings;
+  /** 금융 계좌 업체. 없으면 null. */
+  finance: FinanceProvider | null;
   canRead: (userId: string) => boolean;
   readerModel: (userId: string) => ReaderModel | undefined;
   connectQueue: Pick<Queues['connect'], 'add'>;
@@ -227,7 +236,11 @@ export interface AppContext {
   pcHub: PcHub | null;
 }
 
-const LOCALIZED_ROUTES = /^\/v1\/(explore|automations|schedules|connections|mcp|phone-calls|phone-inbound|tasks|history)\b/;
+const LOCALIZED_ROUTES = /^\/v1\/(explore|automations|schedules|connections|finance|mcp|phone-calls|phone-inbound|tasks|history)\b/;
+
+/** 목소리 목록과 미리 듣기는 통화가 쓰는 합성 어댑터를 따른다. */
+const defaultTts = ({ ttsProvider, gateway }: CallSettings): TextToSpeech =>
+  ttsProvider === 'mac' && gateway ? new GatewayTts({ ...gateway, session: 'preview' }) : new EdgeTextToSpeech();
 
 export function buildApp(deps: AppDeps): FastifyInstance {
   // 프록시(NPMplus)가 붙인 X-Forwarded-For 만 믿는다. 오른쪽부터 믿는 주소를 건너뛰어 처음 나오는 믿지 않는 주소가 클라이언트라서,
@@ -253,6 +266,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     computerQueue: deps.computerQueue ?? { enqueueResume: async () => {} },
     chatQueue: deps.chatQueue ?? { enqueueTurn: async () => {}, enqueueChoiceConfirm: async () => {} },
     connect: deps.connect ?? loadConnectSettings(process.env),
+    finance: deps.finance === undefined ? financeProvider(process.env) : deps.finance,
     canRead: deps.canRead ?? (() => true),
     readerModel: deps.readerModel ?? (() => undefined),
     connectQueue: deps.connectQueue ?? { add: async () => undefined as never },
@@ -261,7 +275,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     calls: deps.calls ?? loadCallSettings(process.env),
     phoneContent: deps.phoneContent ?? (async () => Promise.reject(new Error('전화 내용 분류가 없다'))),
     phoneKorean: deps.phoneKorean ?? (async () => Promise.reject(new Error('전화 답을 옮길 수 없다'))),
-    previewTts: deps.previewTts ?? new EdgeTextToSpeech(),
+    previewTts: deps.previewTts ?? defaultTts(deps.calls ?? loadCallSettings(process.env)),
     rooms: deps.rooms ?? null,
     voiceGateway: deps.voiceGateway ?? null,
     dictation: deps.dictation ?? null,
@@ -324,6 +338,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   registerUsageRoutes(app, ctx);
   registerRewindRoutes(app, ctx);
   registerMcpRoutes(app, ctx);
+  registerFinanceRoutes(app, ctx);
   registerVoicePreviewRoutes(app, ctx);
   registerSearchRoutes(app, ctx);
   registerTaskRoutes(app, ctx);
@@ -337,6 +352,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   registerAttachmentRoutes(app, ctx);
   registerProfileRoutes(app, ctx);
   registerStaffRoutes(app, ctx);
+  registerPartnerRoutes(app, ctx);
   registerDictationRoutes(app, ctx);
   registerLinkPreviewRoutes(app, ctx);
   registerPhonebookRoutes(app, ctx);

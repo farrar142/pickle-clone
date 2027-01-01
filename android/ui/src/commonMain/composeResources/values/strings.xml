@@ -200,6 +200,13 @@
     <string name="vault_totp_label">2단계 인증 키</string>
     <string name="vault_totp_keep">저장됨 · 바꾸려면 입력</string>
     <string name="vault_apps_logins">로그인</string>
+    <string name="partner_title">파트너 서비스</string>
+    <string name="partner_travel">여행 예약</string>
+    <string name="partner_gift">선물 보내기</string>
+    <string name="partner_business">사업자 서비스</string>
+    <string name="partner_proxy">심부름·대행</string>
+    <string name="partner_consult">전문가 상담</string>
+    <string name="partner_signature">전자서명</string>
     <string name="vault_disconnect">연결 끊기</string>
     <string name="vault_disconnect_confirm">%1$s 연결을 끊을까요?</string>
     <string name="vault_disconnect_message">%1$s 의 저장한 비밀번호와 인증 키를 지워요.</string>
@@ -660,6 +667,7 @@
     <string name="voice_sunhi">선히</string>
     <string name="voice_injoon">인준</string>
     <string name="voice_save_failed">저장하지 못했어요. 다시 눌러 주세요.</string>
+    <string name="voice_reset">고른 목소리를 쓸 수 없어 기본 목소리로 바꿨어요.</string>
     <string name="peer_arrow">→</string>
     <string name="account_login">로그인</string>
     <string name="error_invite_invalid">초대 코드를 확인해 주세요.</string>
@@ -1358,6 +1366,7 @@
     <string name="mfa_use_backup">복구 코드 쓰기</string>
     <string name="mfa_use_approval">다른 기기에서 승인받기</string>
     <string name="two_step_title">2단계 인증</string>
+    <string name="two_step_codes_warning">지금 한 번만 보여요. 인증 번호를 받지 못할 때 써요.</string>
     <string name="two_step_app">인증 앱</string>
     <string name="two_step_sms">문자 코드</string>
     <string name="two_step_default">기본 방식</string>

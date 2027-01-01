@@ -4,7 +4,7 @@ import { APP_PLATFORMS, type AppPlatform } from '@pickle/protocol';
 // 메일·일정 연결(명세 06 §4·§11). api 는 토큰·비밀번호를 만지지 않는다: 교환·로그인·저장·회수는 worker 의 `connect` 작업이 한다.
 import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, ne, sql } from 'drizzle-orm';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import { appendEvent, connectFlows, connections, pendingActions, syncJobs, users, vaultKeys } from '@pickle/db';
+import { appendEvent, connectFlows, connections, pendingActions, syncJobs, users } from '@pickle/db';
 import { bumpShareVersion, publishEnvelope, type Envelope } from '@pickle/events';
 import { actionModes, availableProviders, parseActionModes, GOOGLE_SCOPES, NAVER_FLOW, NAVER_SITE, naverEmail, PEER_SHARES, unreadScopes, type ConnectionsResponse, type ConnectProvider, type GoogleStartResponse, type NaverFlowPayload, type WireConnection } from '@pickle/protocol';
 import { itemBindBytes, verifyVaultSignature } from '@pickle/vault';
@@ -17,6 +17,7 @@ import { randomToken, s256 } from '../idp.js';
 import { RateLimiter } from '../rateLimit.js';
 import { isObject, onlyKeys, parseRecord } from '../vaultItems.js';
 import { noAppLink, openAppPage } from './appTicket.js';
+import { accessibleVaultKey } from './vaultAccess.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const CHALLENGE = /^[A-Za-z0-9_-]{43}$/;
@@ -115,16 +116,6 @@ export function registerConnectionRoutes(app: FastifyInstance, ctx: AppContext):
     return row.id;
   };
 
-  /** 암호화 키가 있고 접근이 켜져 있어야 연결을 시작한다. */
-  const accessibleKey = async (userId: string) => {
-    const [key] = await db.select().from(vaultKeys).where(eq(vaultKeys.userId, userId)).limit(1);
-    if (!key) throw new ApiError(409, 'key_required', '암호화 키가 필요해요.');
-    const delegations = await ctx.vault!.secrets.query({ userId, keyIds: [key.keyId] }).catch(() => null);
-    if (!delegations) throw new ApiError(503, 'vault_unreachable', '보안 서버에 닿지 않아요. 잠시 뒤에 다시 해 주세요.');
-    if (!delegations.delegations.some((d) => d.present)) throw new ApiError(409, 'access_off', '접근이 꺼져 있어요.');
-    return key;
-  };
-
   const naverDeps = { vault: ctx.vault?.secrets ?? undefined, connect: ctx.connect };
 
   route('GET', '/v1/connections', async (_req, _reply, userId): Promise<ConnectionsResponse> => {
@@ -146,7 +137,7 @@ export function registerConnectionRoutes(app: FastifyInstance, ctx: AppContext):
     if (wait !== null) throw limited(wait);
 
     const connectionId = await reconnectTarget(userId, body, 'google');
-    const key = await accessibleKey(userId);
+    const key = await accessibleVaultKey(ctx, userId);
 
     const flow = { userId, sessionId, connectionId, appChallenge: body.appChallenge, platform, expiresAt: new Date(now() + FLOW_TTL_MS) };
     const node = nodeGoogle(settings, ctx.vault!.secrets);
@@ -269,7 +260,7 @@ export function registerConnectionRoutes(app: FastifyInstance, ctx: AppContext):
     if (wait !== null) throw limited(wait);
 
     const connectionId = await reconnectTarget(userId, body, 'naver');
-    const key = await accessibleKey(userId);
+    const key = await accessibleVaultKey(ctx, userId);
     // 노드가 드는 기록(`app_password`)은 노드를 거치는 서버만 받는다. 옛 앱의 `vault_secret` 은 그대로 받는다.
     const held = isObject(body.record) && body.record.kind === 'app_password' && nodeNaver(naverDeps);
     const owner = { userId, keyId: key.keyId, signPk: key.signPk };
@@ -292,7 +283,7 @@ export function registerConnectionRoutes(app: FastifyInstance, ctx: AppContext):
     const wait = starts.hit(userId);
     if (wait !== null) throw limited(wait);
     const connectionId = await reconnectTarget(userId, body, 'naver');
-    await accessibleKey(userId);
+    await accessibleVaultKey(ctx, userId);
     const { taskId, created } = await createNaverSetup({ db, redis: ctx.redis }, { userId, connectionId });
     if (created) await ctx.connectQueue.add('naver_setup', { kind: 'naver_setup', userId, taskId });
     return reply.status(202).send({ taskId });

@@ -9,6 +9,7 @@ import type { AutomationJob, ConnectJob, Queues, ReadJob, ScheduleJob, SyncJob }
 import type { SecretVault } from '@pickle/vault';
 import type { ObjectStore } from '@pickle/storage';
 import type { FileExtractor } from './fileExtractor.js';
+import type { FinanceProvider } from './financeContract.js';
 import type { Watcher } from './automationContract.js';
 import { joinMarks, NO_MARKS, type Marks } from './marks.js';
 import type { PushSender } from '../notify/push.js';
@@ -25,6 +26,8 @@ export interface FeatureDeps {
   connect: ConnectSettings;
   queues: Pick<Queues, 'connect' | 'read' | 'sync' | 'schedule' | 'automations' | 'computerQueue'>;
   vault?: SecretVault;
+  /** 금융 계좌 업체(`FINANCE_PROVIDER`). 없으면 그 기능이 없다. */
+  finance?: FinanceProvider | null;
   /** 번호 연락처를 켠 배포(`PHONEBOOK_KEY`). */
   phonebook?: boolean;
   /** 결과 파일 보관소. */

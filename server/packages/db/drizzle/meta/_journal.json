@@ -635,8 +635,22 @@
     {
       "idx": 90,
       "version": "7",
-      "when": 1798790791780,
-      "tag": "0090_friend_discovery",
+      "when": 1798791125879,
+      "tag": "0090_partners",
+      "breakpoints": true
+    },
+    {
+      "idx": 91,
+      "version": "7",
+      "when": 1798791577520,
+      "tag": "0091_finance_accounts",
+      "breakpoints": true
+    },
+    {
+      "idx": 92,
+      "version": "7",
+      "when": 1798793938594,
+      "tag": "0092_friend_discovery",
       "breakpoints": true
     }
   ]
