@@ -479,6 +479,8 @@ export const artifacts = pgTable(
     document: jsonb('document'),
     /** 파일 검사 결과(명세 21 §16.5). 비었으면 검사하지 않았다. */
     scan: text('scan', { enum: ['clean', 'flagged'] }),
+    /** 브라우저로 받은 파일의 출처 호스트(명세 21 §16.18). */
+    source: text('source'),
     createdAt: createdAt(),
   },
   (t) => [
@@ -1165,7 +1167,7 @@ export const automations = pgTable(
     /** `@pickle/protocol` 의 `AutomationOptions`. */
     options: jsonb('options').notNull(),
     state: text('state').$type<'on' | 'paused' | 'ended'>().notNull().default('on'),
-    pausedReason: text('paused_reason').$type<'user' | 'login' | 'code' | 'blocked' | 'robots' | 'gone' | 'unreadable' | 'computer_limit' | 'failures' | 'disconnected' | 'reset'>(),
+    pausedReason: text('paused_reason').$type<'user' | 'login' | 'code' | 'human' | 'blocked' | 'robots' | 'gone' | 'unreadable' | 'computer_limit' | 'failures' | 'disconnected' | 'reset'>(),
     waiting: text('waiting').$type<'access' | 'reauth' | 'reading_off'>(),
     version: integer('version').notNull().default(0),
     /** 첫 확인이 성공한 때. 비어 있으면 「확인중」이다. */

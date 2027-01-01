@@ -35,7 +35,7 @@ describe.skipIf(!exe)('값을 가리려고 페이지에 묻는 호출의 한도(
     const tools = new ComputerTools({
       taskId: 't',
       browser: session,
-      fs: { exec: async () => ({ exitCode: 0, stdout: '', stderr: '' }), writeFile: async () => {} },
+      fs: { exec: async () => ({ exitCode: 0, stdout: '', stderr: '' }), writeFile: async () => {}, readFile: async () => new Uint8Array() },
       outputs: { put: async () => 'ref' },
     });
     await session.open(`http://127.0.0.1:${(server.address() as AddressInfo).port}/`);

@@ -269,3 +269,26 @@ describe('공개 면', () => {
     }
   });
 });
+
+describe('여러 사람이 동시에', () => {
+  it('요청마다 화면과 입력이 따로 가고 한쪽이 열려도 다른 쪽은 이어진다', async () => {
+    h = await harness();
+    const first = await h.open('r1', 1, 1);
+    const second = await h.open('r2', 1, 2);
+    first.send({ t: 'keydown', keysym: 0x61 });
+    second.send({ t: 'keydown', keysym: 0x62 });
+    await h.flushInput(first, 1);
+    await h.flushInput(second, 2);
+    const typed = (who: number) =>
+      h.neko.got.all.filter((e) => e.who === who && e.event === 'control/keydown').map((e) => e.payload?.keysym);
+    expect([typed(1), typed(2)]).toEqual([
+      [0x61, 0x7e],
+      [0x62, 0x7e],
+    ]);
+    h.neko.send(1, 'signal/provide', { sdp: 'v=0\r\ns=first\r\n', iceservers: [] });
+    h.neko.send(2, 'signal/provide', { sdp: 'v=0\r\ns=second\r\n', iceservers: [] });
+    const sdp = async (page: typeof first) => await page.got.next((m) => m.t === 'offer' && m.sdp.includes('s='));
+    expect(await sdp(first)).toMatchObject({ sdp: expect.stringContaining('s=first') });
+    expect(await sdp(second)).toMatchObject({ sdp: expect.stringContaining('s=second') });
+  });
+});

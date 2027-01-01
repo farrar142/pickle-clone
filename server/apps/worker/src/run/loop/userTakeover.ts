@@ -3,7 +3,7 @@
  * 부르기 전, 답을 마무리하기 전)에서 읽어, 모델이 `request_takeover` 를 부른 것과 같은 길로 넘긴다.
  */
 import { REQUEST_TAKEOVER, type AgentCall } from '@pickle/agent';
-import { liveAskKey } from '@pickle/protocol';
+import { LIVE_ASK_FULL, liveAskKey } from '@pickle/protocol';
 import { DEFAULT_PERMISSION_LIMITS } from '@pickle/core/task/permission.js';
 import type { Desk } from './desk.js';
 import { holdingRoom, takeoverCap } from '../../task/takeover.js';
@@ -25,7 +25,10 @@ export async function userRoom(d: Desk): Promise<'open' | 'busy' | 'none'> {
   if (session.alive && !(await session.alive())) return 'none';
   const now = d.now();
   if (!takeoverCap(live, session.takeover, now) || !session.takeover.screen.frontHost()) return 'none';
-  return (await holdingRoom(d.db, { ...DEFAULT_PERMISSION_LIMITS, ...d.deps.permission }, now)) ? 'open' : 'busy';
+  if (await holdingRoom(d.db, { ...DEFAULT_PERMISSION_LIMITS, ...d.deps.permission }, now)) return 'open';
+  // 앱이 자리를 기다리는 중임을 보인다.
+  await d.redis.set(liveAskKey(d.taskId), LIVE_ASK_FULL, 'KEEPTTL', 'XX');
+  return 'busy';
 }
 
 export const userAsked = async (d: Desk): Promise<boolean> => (await userRoom(d)) === 'open';

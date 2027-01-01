@@ -175,6 +175,8 @@ data class Artifact(
     val messageSeq: Long? = null,
     /** 파일 검사 결과(`clean`·`flagged`). 없으면 검사하지 않은 파일이다. */
     val scan: String? = null,
+    /** 브라우저에서 받거나 찍은 파일의 사이트 주소. */
+    val source: String? = null,
 )
 
 @Serializable

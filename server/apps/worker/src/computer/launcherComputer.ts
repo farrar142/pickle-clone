@@ -1,4 +1,4 @@
-import { LauncherError, TIMED_OUT, within, BrowserSession, ComputerTools, KernelFs, waitForComputer, stillThere, whileMine, type ComputerEndpoint, type Launcher, type OutputStore, type GuardOptions, type NaverSetup, type NaverSetupUrls, type PageProbe, type TakeoverScreen, type ToolOutcome, type VaultComputer } from '@pickle/computer';
+import { LauncherError, TIMED_OUT, within, BrowserSession, ComputerTools, KernelFs, waitForComputer, stillThere, whileMine, type ComputerEndpoint, type Launcher, type OutputStore, type GuardOptions, type NaverSetup, type NaverSetupUrls, type PageProbe, type TakeoverScreen, type ToolOutcome, type VaultComputer, type UploadFile } from '@pickle/computer';
 import type { PressGate } from '@pickle/computer';
 import { VAULT_ENV } from '@pickle/vault';
 import { ComputerStuckError, type ComputerProvider, type ComputerSession } from './computer.js';
@@ -11,7 +11,8 @@ export interface ComputerBackend {
 }
 
 export interface Connection {
-  execute(tool: string, input: unknown, ctx: { seq: number; gate?: PressGate }): Promise<ToolOutcome>;
+  execute(tool: string, input: unknown, ctx: { seq: number; gate?: PressGate; file?: UploadFile }): Promise<ToolOutcome>;
+  uploadTarget?(ref: unknown): Promise<{ host: string; to: string | null }>;
   close(): Promise<void>;
   waitingAt?(): string;
   vault?: VaultComputer;
@@ -35,7 +36,7 @@ export function cdpBackend(guard: GuardOptions = {}): ComputerBackend {
       const allowHttpHosts = (process.env[VAULT_ENV.allowHttpHosts] ?? '').split(',').map((h) => h.trim()).filter(Boolean);
       const browser = await BrowserSession.connect(`http://${ep.host}:${ep.cdpPort}`, { guard: { ownHosts: [ep.host], ...guard }, allowHttpHosts, onWait, mine, onEmptyFrame: (r) => console.warn('[worker] 빈 프레임', JSON.stringify({ taskId, ...r })) });
       const tools = new ComputerTools({ taskId, browser, fs: new KernelFs({ baseUrl: `http://${ep.host}:${ep.apiPort}`, ...(mine ? { fetch: whileMine(mine) } : {}) }), outputs, guardNaverSecurity: process.env.NAVER_SETUP_ENABLED === '1' });
-      return { execute: (tool, input, ctx) => tools.execute(tool, input, ctx), close: () => browser.close(), waitingAt: () => browser.waitingAt, vault: browser.vault, probe: browser.probe, setup: (urls) => browser.setup(urls), takeover: browser.takeover };
+      return { execute: (tool, input, ctx) => tools.execute(tool, input, ctx), uploadTarget: (ref) => browser.uploadTarget(ref), close: () => browser.close(), waitingAt: () => browser.waitingAt, vault: browser.vault, probe: browser.probe, setup: (urls) => browser.setup(urls), takeover: browser.takeover };
     },
   };
 }
@@ -120,6 +121,7 @@ export class LauncherComputer implements ComputerProvider {
       let closed = false;
       return {
         run: (tool, input, ctx) => conn.execute(tool, input, ctx),
+        ...(conn.uploadTarget ? { uploadTarget: (ref: unknown) => conn.uploadTarget!(ref) } : {}),
         ...(conn.vault ? { vault: conn.vault } : {}),
         ...(conn.probe ? { probe: conn.probe } : {}),
         ...(conn.setup ? { setup: (urls: NaverSetupUrls) => conn.setup!(urls) } : {}),

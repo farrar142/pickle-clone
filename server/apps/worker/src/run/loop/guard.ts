@@ -25,12 +25,12 @@ export const payJudge = (d: Desk, s: State) => async (input: PayJudgeInput): Pro
 /** `pay`: 결제 판정의 결과를 담아 부른 쪽에 돌려준다. */
 export async function guard(d: Desk, s: State, call: AgentCall, isAction: boolean, pay: { judged?: Judged } = {}): Promise<{ text: string; overLimit: boolean; press?: Held } | null> {
   if (s.limitRefused && isAction) return { text: LIMIT_BLOCKED_TEXT, overLimit: true };
-  if (s.mustAsk && call.name === 'browser_click' && pressesPayButton(call.input, s.messages)) return { text: ASK_FIRST_TEXT, overLimit: false };
+  if (s.mustAsk && (call.name === 'browser_click' || call.name === 'browser_download') && pressesPayButton(call.input, s.messages)) return { text: ASK_FIRST_TEXT, overLimit: false };
   const press = d.peer ? peerPress(call.name, call.input, s.messages) : 'free';
   if (press !== 'free' && !(await allowPeerPress(d.db, { taskId: d.taskId, press, host: await currentHost(d, s), askedHosts: s.askedHosts, after: s.changedAt, at: d.now() }))) return { text: PEER_BLOCKED_TEXT, overLimit: false };
   // 서버 브라우저의 누름은 누르는 순간 실제 요소로 판정한다(tool.ts). 내 PC 의 브라우저는 여기서 본다.
   // 부탁 작업은 위의 더 엄한 관문이 본다. 내 PC 를 기다렸다 잇는 호출은 처음에 지났다.
-  const sends = call.name === 'browser_click' || (call.name === 'browser_type' && submits(call.input));
+  const sends = call.name === 'browser_click' || call.name === 'browser_download' || (call.name === 'browser_type' && submits(call.input));
   if (d.pcMode && !d.peer && s.pcResume?.callId !== call.id && sends) {
     pay.judged = await judgePress(d.db, { userId: d.userId, taskId: d.taskId, fromCall: d.task.fromCallId !== null, press: seenPress(call.name, call.input, s.messages, s.pageUrl ?? ''), after: s.changedAt, at: d.now(), judge: payJudge(d, s) });
     const { held } = pay.judged;

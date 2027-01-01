@@ -35,6 +35,8 @@ export interface WireArtifact {
   messageSeq?: number;
   /** 파일 검사 결과. 없으면 검사하지 않은 파일이다(명세 21 §16.5). */
   scan?: 'clean' | 'flagged';
+  /** 브라우저로 받은 파일의 출처 호스트(명세 21 §16.18). */
+  source?: string;
 }
 
 export interface PatchOp {

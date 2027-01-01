@@ -14,7 +14,11 @@ export const QUIET_TO_HOUR = 8;
 /** 확인 간격(명세 11 §7·§9). */
 export const CHECK_EVERY = { mail: 5 * MINUTE, calendar: 5 * MINUTE, fetch: HOUR, computer: 3 * HOUR };
 
-const everyText = (ms: number): string => (ms % HOUR === 0 ? `${ms / HOUR}시간` : `${ms / MINUTE}분`);
+export const everyText = (ms: number): string => (ms % HOUR === 0 ? `${ms / HOUR}시간` : `${ms / MINUTE}분`);
+
+/** 취소표 지켜보기의 기본 확인 간격과 가장 짧은 간격, 끝나는 때를 말하지 않았을 때의 기간. */
+export const SEATS_EVERY = { fetch: 5 * MINUTE, computer: 15 * MINUTE, min: MINUTE };
+export const SEATS_FOR_MS = 7 * DAY;
 
 /** 「5분마다 확인」. 주기는 조건이 곧 때라 없다. 지켜보기는 어느 쪽으로 볼지 만들 때는 모른다. */
 export function checkEveryText(type: AutomationTriggerType): string | null {

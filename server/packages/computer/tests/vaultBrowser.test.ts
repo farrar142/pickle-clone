@@ -61,7 +61,7 @@ describe.skipIf(!exe)('비밀 채우기·가리기 — 실제 Chromium', () => {
   const connect = async (): Promise<void> => {
     await session?.close();
     session = await BrowserSession.connect(chrome.cdpUrl, { actionTimeoutMs: 3000, allowHttpHosts: ['staging.fake.example'] });
-    tools = new ComputerTools({ taskId: 'task-1', browser: session, outputs, fs: { exec: async (_c, a) => ({ exitCode: 0, stdout: `${a.at(-1)}\n`, stderr: '' }), writeFile: async (p, d) => void files.set(p, new TextDecoder().decode(d)) } });
+    tools = new ComputerTools({ taskId: 'task-1', browser: session, outputs, fs: { exec: async (_c, a) => ({ exitCode: 0, stdout: `${a.at(-1)}\n`, stderr: '' }), writeFile: async (p, d) => void files.set(p, new TextDecoder().decode(d)), readFile: async () => new Uint8Array() } });
   };
   beforeAll(async () => {
     web = await startFakeWeb(route);

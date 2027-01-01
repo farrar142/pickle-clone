@@ -1,5 +1,5 @@
 {
-  "id": "5e974153-5456-41df-a1b3-3685af242741",
+  "id": "5f522c14-6443-4c0c-9f5f-7616f6858198",
   "prevId": "83dc37a5-862d-4e55-bf8b-c6a672bf1d1f",
   "version": "7",
   "dialect": "postgresql",
@@ -234,6 +234,12 @@
         },
         "scan": {
           "name": "scan",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "source": {
+          "name": "source",
           "type": "text",
           "primaryKey": false,
           "notNull": false
@@ -1967,6 +1973,13 @@
           "type": "text",
           "primaryKey": false,
           "notNull": false
+        },
+        "server_sealed": {
+          "name": "server_sealed",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
         },
         "status": {
           "name": "status",

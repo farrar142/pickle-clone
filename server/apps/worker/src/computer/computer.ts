@@ -1,9 +1,11 @@
-import type { NaverSetup, NaverSetupUrls, PageProbe, PressGate, ToolOutcome, VaultComputer } from '@pickle/computer';
+import type { NaverSetup, NaverSetupUrls, PageProbe, PressGate, ToolOutcome, VaultComputer, UploadFile } from '@pickle/computer';
 import type { TakeoverTarget } from '../task/takeover.js';
 
 /** 작업 하나가 쓰는 컴퓨터(브라우저·파일). 작업이 끝나면 `close()` 로 내린다. */
 export interface ComputerSession {
-  run(tool: string, input: unknown, ctx: { seq: number; gate?: PressGate }): Promise<ToolOutcome>;
+  run(tool: string, input: unknown, ctx: { seq: number; gate?: PressGate; file?: UploadFile }): Promise<ToolOutcome>;
+  /** 파일을 받을 칸이 어느 사이트의 것인지. 없으면 파일을 올릴 수 없다. */
+  uploadTarget?(ref: unknown): Promise<{ host: string; to: string | null }>;
   close(): Promise<void>;
   /** 컨테이너가 아직 있는가. 없으면 항상 있다고 본다. */
   alive?(): Promise<boolean>;

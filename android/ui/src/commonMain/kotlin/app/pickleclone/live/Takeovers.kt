@@ -16,7 +16,7 @@ import app.pickleclone.protocol.SessionManager
 import app.pickleclone.ui.elapsedMillis
 
 /** 지금 붙들고 있는 직접 조작. [visible] 이 거짓이면 화면을 떠난 것이고 연결은 잠시 더 남는다. */
-data class OpenTakeover(val requestId: String, val cardHost: String, val engine: LiveViewEngine, val visible: Boolean, val viewOnly: Boolean = false, val asked: Boolean = false)
+data class OpenTakeover(val requestId: String, val cardHost: String, val engine: LiveViewEngine, val visible: Boolean, val viewOnly: Boolean = false, val asked: Boolean = false, val full: Boolean = false)
 
 /** 「다 했어요」·「그만두기」를 보내는 중이거나 못 보냈다. */
 data class TakeoverAnswer(val done: Boolean, val failed: Boolean)
@@ -88,13 +88,14 @@ class Takeovers(
                 val answer = (result as? ApiResult.Ok)?.value
                 val requestId = answer?.requestId
                 if (requestId != null && held.visible) return@launch show(requestId, "")
+                if (answer != null && answer.full != held.full) _open.value = held.copy(full = answer.full)
                 // 받지 않았거나 일이 끝났다.
                 if (answer != null && !answer.asked && requestId == null) break
                 // 조회 실패는 다음 차례에 다시 묻는다.
                 delay(pollMs)
                 if (waiting()?.visible == true) result = sessions.authorized { api.taskTakeover(it, taskId) }
             }
-            waiting()?.let { _open.value = it.copy(asked = false) }
+            waiting()?.let { _open.value = it.copy(asked = false, full = false) }
         }
     }
 

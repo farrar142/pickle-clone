@@ -49,7 +49,7 @@ describe.skipIf(!exe)('늦게 뜨는 안쪽 프레임(#337)', () => {
     tools = new ComputerTools({
       taskId: 't',
       browser: session,
-      fs: { exec: async () => ({ exitCode: 0, stdout: '', stderr: '' }), writeFile: async () => {} },
+      fs: { exec: async () => ({ exitCode: 0, stdout: '', stderr: '' }), writeFile: async () => {}, readFile: async () => new Uint8Array() },
       outputs: { put: async () => 'ref' },
     });
   });

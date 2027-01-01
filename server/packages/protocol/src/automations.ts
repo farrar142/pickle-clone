@@ -32,6 +32,8 @@ export interface WebTrigger {
   above?: number;
   /** `price` 이고 기준 값이 없을 때만: 내려갈 때만 알린다. 없으면 「바뀌면」(오를 때도). */
   dropOnly?: boolean;
+  /** `stock` 만: 매진 좌석·취소표. 짧은 간격으로 보고, 나면 끝난다. */
+  seats?: true;
   about?: string;
 }
 
@@ -54,7 +56,7 @@ export interface AutomationOptions {
 }
 
 export type AutomationState = 'on' | 'paused' | 'ended';
-export type AutomationPausedReason = 'user' | 'login' | 'code' | 'blocked' | 'robots' | 'gone' | 'unreadable' | 'computer_limit' | 'failures' | 'disconnected' | 'reset';
+export type AutomationPausedReason = 'user' | 'login' | 'code' | 'human' | 'blocked' | 'robots' | 'gone' | 'unreadable' | 'computer_limit' | 'failures' | 'disconnected' | 'reset';
 /** 켜져 있지만 풀릴 때까지 확인하지 않는 까닭. */
 export type AutomationWaiting = 'access' | 'reauth' | 'reading_off';
 
