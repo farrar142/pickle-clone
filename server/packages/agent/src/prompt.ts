@@ -265,7 +265,7 @@ export function buildSystemPrompt(ctx: PromptContext): string {
   const buttons = ctx.buttonCards ?? [];
   if (buttons.length > 0) {
     lines.push('', '단추로만 되는 카드(말로는 승인되지 않는다. approve_card 를 부르지 않고 단추를 눌러 달라고 한다. 그만두라면 cancel_work):');
-    for (const b of buttons) lines.push(`- [id ${b.id}] 「${b.title}」 (${b.rows.map((r) => `${r.label}=${r.value}`).join(', ')})`);
+    for (const b of buttons) lines.push(`- [id ${b.id}] 「${b.title}」${b.rows.length ? ` (${b.rows.map((r) => `${r.label}=${r.value}`).join(', ')})` : ''}`);
   }
   const running = ctx.running ?? [];
   if (running.length > 0) {

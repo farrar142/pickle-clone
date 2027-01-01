@@ -123,7 +123,7 @@ export function localize(locale: Locale, text: string): string {
 export const isText = (stored: string, korean: string): boolean => stored === korean || stored === localize('en', korean) || stored === localize('ja', korean);
 
 /** 화면에 보이는 서버 글의 자리. 여기에 없는 자리(`value`·`name`·`number`·`question` 등)는 사용자가 확인하는 값이라 옮기지 않는다. */
-const SHOWN = new Set(['statusText', 'outcome', 'declinedText', 'currentLabel', 'resultText', 'resultLabel', 'resultNote', 'approveLabel', 'rejectLabel', 'buttonLabel', 'doneText', 'note', 'warning', 'scopeText', 'reason', 'message', 'text', 'title', 'body', 'description', 'redialBlocked', 'shareHint', 'summary', 'myAnswer', 'unconfirmedText']);
+const SHOWN = new Set(['statusText', 'outcome', 'declinedText', 'currentLabel', 'resultText', 'resultLabel', 'resultNote', 'approveLabel', 'rejectLabel', 'buttonLabel', 'doneText', 'note', 'warning', 'scopeText', 'reason', 'message', 'text', 'title', 'body', 'description', 'redialBlocked', 'shareHint', 'summary', 'myAnswer', 'unconfirmedText', 'notice']);
 /** `label` 은 이 목록의 항목일 때만 옮긴다. 다른 자리의 `label` 은 연락처 이름일 수 있다. */
 const LABELLED = new Set(['rows', 'options', 'steps', 'sections', 'receipts']);
 /** 사용자·모델이 지었을 수도 있는 자리. 짧은 글은 표의 낱말과 우연히 같을 수 있어 옮기지 않는다. */

@@ -87,6 +87,8 @@ data class PickleSizes(
     val pickleKey: Dp = 96.dp,
     /** 화면 전체 상태의 가운데 버튼 최소 폭. */
     val stateButtonWidth: Dp = 128.dp,
+    /** 누르고 말하기에서 위로 이만큼 밀면 취소다. */
+    val cancelSlide: Dp = 64.dp,
 )
 
 /** 높이(그림자). 기본은 평평하게, 떠야 하는 것만 올린다. */

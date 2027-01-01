@@ -49,6 +49,7 @@ import app.pickleclone.protocol.AppVerifier
 import app.pickleclone.protocol.ApiDictationServer
 import app.pickleclone.protocol.ArchiveEngine
 import app.pickleclone.protocol.AttachmentLibrary
+import app.pickleclone.protocol.LinkPreviews
 import app.pickleclone.protocol.AttachmentTray
 import app.pickleclone.ui.AttachmentUi
 import app.pickleclone.protocol.BundleStore
@@ -101,6 +102,7 @@ class AppController(
     val bundles: BundleStore = BundleStore(api, store),
     /** 보낸 첨부 다시 읽기와, 입력칸에 올리는 중인 것. */
     val attachmentLibrary: AttachmentLibrary = AttachmentLibrary(api, sessions),
+    val linkPreviews: LinkPreviews = LinkPreviews(api, sessions),
     val attachments: AttachmentTray = AttachmentTray(api, sessions, scope, attachmentLibrary),
     /** 브라우저 직접 조작. live 주소가 없으면 카드의 「직접 하기」가 열리지 않는다. */
     val takeovers: Takeovers = Takeovers(api, sessions, scope, liveUrl = ""),
@@ -339,6 +341,7 @@ class AppController(
         archive.clear()
         attachments.clear()
         attachmentLibrary.clear()
+        linkPreviews.clear()
         _focusCard.value = null
         setPendingContact(null)
         accountLogin.clear()

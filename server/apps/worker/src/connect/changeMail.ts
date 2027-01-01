@@ -1,6 +1,6 @@
 // change_mail 도구와 메일 바꾸기 카드, 승인한 것 하기(connect.mail_change)(명세 21 §7).
 // 대상은 서버가 찾고, 메일 글과 대상 식별자는 일하는 모델에 주지 않는다. 카드 없이 한 일은 「되돌리기」 카드를 남긴다.
-import { and, asc, eq, inArray, lt, sql } from 'drizzle-orm';
+import { and, eq, inArray, lt, sql } from 'drizzle-orm';
 import { cards, connections, pendingActions } from '@pickle/db';
 import { CHANGE_MAIL, changeMailToolSet, type AgentCall } from '@pickle/agent';
 import { insertCard, patchCardTx, postMessage, publishEnvelope, type Envelope } from '@pickle/events';
@@ -13,7 +13,8 @@ import { DISCONNECTED_TEXT, LOCKED_TEXT, RECONNECT_TEXT, RETRY_APPROVED_MS, said
 import { NOT_QUOTED_TEXT, oneLine, quoted, timeZoneOf, type Made } from './calendarCard.js';
 import { EXPIRED_TEXT, saidNow, UNDO_FAILED_TEXT, UNDO_LABEL, UNDONE_TEXT, type LatestSaid, type Outcome } from './calendarRun.js';
 import { agreesOnWhen, searchInQuote } from './evidence.js';
-import { openMailSink, openMailSource } from './sources.js';
+import { NAVER_ONLY_TEXT } from './naver.js';
+import { mailConnections, openMailSink, openMailSource, type MailConnection as Connection } from './sources.js';
 
 /** 목록 카드 한 장의 최대 통수. */
 const ITEMS_MAX = 50;
@@ -73,20 +74,6 @@ const GUIDE = [
   '도구 결과가 「했다」면 했다고, 「카드를 올렸다」면 단추를 눌러야 된다고, 「못 했다」면 못 했다고만 말한다. 결과가 말하지 않은 것을 했다고 하지 않는다.',
   '「되돌려」라고 하면 결과 카드의 「되돌리기」 단추를 누르라고 말한다. 메일 동작을 「묻지 마」「먼저 물어봐」처럼 바꿔 달라면 open_screen 으로 연결 화면을 연다.',
 ].join('\n');
-
-type Connection = Pick<typeof connections.$inferSelect, 'id' | 'accountEmail' | 'granted' | 'actions'>;
-
-/** 메일을 켠 구글 연결. 먼저 연결한 것부터. */
-async function mailConnections(deps: FeatureDeps, userId: string): Promise<Connection[]> {
-  if (!deps.connect.enabled || !deps.connect.google) return [];
-  return deps.db
-    .select({ id: connections.id, accountEmail: connections.accountEmail, granted: connections.granted, actions: connections.actions })
-    .from(connections)
-    .where(and(eq(connections.userId, userId), eq(connections.provider, 'google'), eq(connections.status, 'connected'), eq(connections.mailOn, true)))
-    .orderBy(asc(connections.createdAt));
-}
-
-const canWrite = (c: Connection) => (c.granted as { mailWrite?: boolean } | null)?.mailWrite === true;
 
 interface Terms {
   from?: string;
@@ -261,6 +248,9 @@ async function changeOne(deps: FeatureDeps, o: Request): Promise<Made> {
   const wanted = oneLine(input.account, 100).toLowerCase();
   if (wanted) accounts = accounts.filter((c) => c.accountEmail.toLowerCase().includes(wanted));
   if (accounts.length === 0) return { ok: false, text: '그 계정의 메일이 연결돼 있지 않아요.', say: true };
+  // 네이버 편지함은 바꾸지 않는다.
+  accounts = accounts.filter((c) => c.provider !== 'naver');
+  if (accounts.length === 0) return { ok: false, text: NAVER_ONLY_TEXT, say: true };
   if (action === 'label_create') accounts = accounts.slice(0, 1);
 
   const timeZone = await timeZoneOf(deps, o.userId);
@@ -277,10 +267,10 @@ async function changeOne(deps: FeatureDeps, o: Request): Promise<Made> {
   if (found.length === 0) return { ok: false, text: NOT_FOUND_TEXT, say: true };
 
   // 읽기만 허락한 연결에는 다시 동의 카드를 올리고, 바꿀 수 있는 연결의 것은 이어서 한다.
-  const denied = found.filter((f) => !canWrite(f.connection));
+  const denied = found.filter((f) => !f.connection.canWrite);
   // 권한이 없는 계정에서 맞은 것도 대상 수에 든다: 한 통만 맞았을 때만 카드 없이 한다.
   const count = found.reduce((n, f) => n + f.items.length, 0);
-  found = found.filter((f) => canWrite(f.connection));
+  found = found.filter((f) => f.connection.canWrite);
   if (denied.length > 0) {
     if (o.messageId) for (const d of denied) await offerConnectCard(deps, { userId: o.userId, messageId: o.messageId, provider: 'google', connectionId: d.connection.id, card: NO_PERMISSION_CARD });
     if (found.length === 0) {

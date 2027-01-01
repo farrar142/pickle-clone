@@ -63,6 +63,9 @@ import { registerWalletRoutes } from './routes/wallet.js';
 import { registerWsRoutes } from './routes/ws.js';
 import { registerAttachmentRoutes } from './routes/attachments.js';
 import { registerDictationRoutes, type DictationDeps } from './routes/dictation.js';
+import { guardedFetch } from '@pickle/core/mcp/fetch.js';
+import type { PreviewFetch } from './linkPreview.js';
+import { registerLinkPreviewRoutes } from './routes/linkPreview.js';
 import { registerPhonebookRoutes } from './routes/phonebook.js';
 import { registerDeviceRequestRoutes } from './routes/deviceRequests.js';
 import { registerDeviceCalendarRoutes } from './routes/deviceCalendar.js';
@@ -104,6 +107,8 @@ export interface VaultAdapters {
 
 export interface AppDeps {
   db: Db;
+  /** 링크 미리보기가 바깥을 받는 길. 기본은 공인 주소의 https 만 받는다. */
+  previewFetch?: PreviewFetch;
   config: Config;
   /** 이벤트 발행·상태 줄용 Redis 연결. 앱이 닫아 주지 않는다. */
   redis: Redis;
@@ -172,6 +177,7 @@ export type PhoneTranslate = (userId: string, asked: { question: string; said: s
 
 export interface AppContext {
   db: Db;
+  previewFetch: PreviewFetch;
   config: Config;
   redis: Redis;
   subscriber: Subscriber;
@@ -224,6 +230,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     config: deps.config,
     redis: deps.redis,
     subscriber,
+    previewFetch: deps.previewFetch ?? guardedFetch({ allowHosts: new Set(), timeoutMs: 5_000 }),
     now: deps.now ?? Date.now,
     idps: new Map(deps.config.oidc.map((p) => [p.name, createIdpClient(p)])),
     setupQueue: deps.setupQueue ?? { enqueue: async () => {} },
@@ -317,6 +324,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   registerArtifactRoutes(app, ctx);
   registerAttachmentRoutes(app, ctx);
   registerDictationRoutes(app, ctx);
+  registerLinkPreviewRoutes(app, ctx);
   registerPhonebookRoutes(app, ctx);
   registerDeviceRequestRoutes(app, ctx);
   registerDeviceCalendarRoutes(app, ctx);

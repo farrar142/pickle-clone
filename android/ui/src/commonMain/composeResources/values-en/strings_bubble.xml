@@ -42,4 +42,13 @@
     <string name="draft_insert">Insert into message</string>
     <string name="ask_about">Ask about this</string>
     <string name="ask_about_message">Tell me about “%1$s”</string>
+    <string name="link_open_title">Open this link?</string>
+    <string name="link_open">Open</string>
+    <string name="link_warning">This address may lead somewhere other than it looks. Check the real address.</string>
+    <string name="link_blocked_title">Can’t open this link</string>
+    <string name="link_blocked_body">This kind of link can’t be opened here. Only open it if you trust where it came from.</string>
+    <string name="link_sms_title">Send a text message?</string>
+    <string name="link_sms">Send text</string>
+    <string name="link_mail_title">Write an email?</string>
+    <string name="link_mail">Write email</string>
 </resources>

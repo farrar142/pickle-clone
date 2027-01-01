@@ -42,4 +42,13 @@
     <string name="draft_insert">本文に入れる</string>
     <string name="ask_about">この項目について聞く</string>
     <string name="ask_about_message">「%1$s」について教えて</string>
+    <string name="link_open_title">リンクを開きますか？</string>
+    <string name="link_open">開く</string>
+    <string name="link_warning">見た目と違う場所につながるおそれがあるアドレスです。実際のアドレスを確認してください。</string>
+    <string name="link_blocked_title">開けないリンクです</string>
+    <string name="link_blocked_body">この形式のリンクは開けません。送り元を信頼できる場合にのみ開いてください。</string>
+    <string name="link_sms_title">SMSを送りますか？</string>
+    <string name="link_sms">SMSを送る</string>
+    <string name="link_mail_title">メールを作成しますか？</string>
+    <string name="link_mail">メールを作成</string>
 </resources>

@@ -20,6 +20,7 @@ object Fixtures {
         "bundles/connect-card.bundle.json" to BUNDLES_CONNECT_CARD_BUNDLE_JSON,
         "bundles/invalid.cases.json" to BUNDLES_INVALID_CASES_JSON,
         "bundles/mail-change-card.bundle.json" to BUNDLES_MAIL_CHANGE_CARD_BUNDLE_JSON,
+        "bundles/mail-send-card.bundle.json" to BUNDLES_MAIL_SEND_CARD_BUNDLE_JSON,
         "bundles/offer-card.bundle.json" to BUNDLES_OFFER_CARD_BUNDLE_JSON,
         "bundles/peer-card-2.bundle.json" to BUNDLES_PEER_CARD_2_BUNDLE_JSON,
         "bundles/peer-card.bundle.json" to BUNDLES_PEER_CARD_BUNDLE_JSON,

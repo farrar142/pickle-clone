@@ -186,7 +186,7 @@ class ConnectScreenTest {
         server.on("POST", "/v1/connections/naver", "{}", 202)
         flow.open(ConnectRequest(ConnectRequest.NAVER))
         show { ConnectOverlay(vault) }
-        rule.onNodeWithText("이 비밀번호로는 메일 전체에 접근할 수 있고, 피클은 읽기만 해요").assertExists()
+        rule.onNodeWithText("이 비밀번호로는 메일 전체에 접근할 수 있어요. 메일은 카드를 눌러야 보내요").assertExists()
         assertTrue(rule.activity.window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE != 0)
         rule.onNodeWithContentDescription("네이버 메일 주소").performScrollTo().performTextInput("Someone")
         rule.onNodeWithContentDescription("애플리케이션 비밀번호").performScrollTo().performTextInput("ABCD EFGH JKLM")

@@ -1,6 +1,7 @@
 /**
- * 가짜 IMAP(개발·스테이징·시험 전용, 명세 06 §15). 평문이고 고정 계정 하나와 고정 메일함만 있다.
- * 읽기 명령만 받는다. 쓰기 명령(읽음 표시를 바꾸는 `PEEK` 없는 가져오기 포함)은 거절하고 `/__hits` 의 `write` 에 센다.
+ * 가짜 IMAP·SMTP(개발·스테이징·시험 전용, 명세 06 §15·21 §7). 평문이고 고정 계정 하나와 메모리의 메일함만 있다.
+ * IMAP 은 읽기 명령만 받는다. 쓰기 명령(읽음 표시를 바꾸는 `PEEK` 없는 가져오기 포함)은 거절하고 `/__hits` 의 `write` 에 센다.
+ * SMTP 로 받은 메일은 밖으로 나가지 않고 보낸 편지함과 `/__dev/mail/sent` 에 남는다.
  */
 import { createServer as createHttpServer, type Server as HttpServer } from 'node:http';
 import { createServer, type Server, type Socket } from 'node:net';
@@ -47,11 +48,19 @@ export interface DevImapHits {
   write: number;
 }
 
+export interface DevSmtpSent {
+  from: string;
+  to: string[];
+  data: string;
+}
+
 export interface DevImapOptions {
   host: string;
   port: number;
-  /** `/__hits`·`/__dev/reject`·`/__dev/accept`·`/__dev/deliver` 를 여는 http 포트. */
+  /** `/__hits`·`/__dev/reject`·`/__dev/accept`·`/__dev/deliver`·`/__dev/mail/sent` 를 여는 http 포트. */
   httpPort: number;
+  /** 가짜 SMTP 포트. 없으면 열지 않는다. */
+  smtpPort?: number;
 }
 
 export interface DevImap {
@@ -64,7 +73,11 @@ export interface DevImap {
   reject(value: boolean): void;
   close(): void;
   /** 새 받은 메일 하나(답장 시험용). */
-  deliver(o: { from: [string, string]; subject: string; inReplyTo?: string; body?: string }): void;
+  deliver(o: { from: [string, string]; subject: string; inReplyTo?: string; body?: string; replyTo?: string; cc?: string; attachment?: { name: string; text: string } }): void;
+  smtpPort: number;
+  sent: DevSmtpSent[];
+  /** 다음 보내기 하나를 실패시킨다. `auth`: 로그인 거절, `drop`: 본문을 받고 답 없이 끊는다. */
+  failSend(how: 'auth' | 'drop'): void;
 }
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -73,13 +86,6 @@ const internalDate = (d: Date): string => `${String(d.getUTCDate()).padStart(2, 
 /** `"a b"`, `atom` 을 차례로 뽑는다. */
 const words = (text: string): string[] => [...text.matchAll(/"((?:\\.|[^"\\])*)"|(\S+)/g)].map((m) => (m[1] !== undefined ? m[1].replace(/\\(.)/g, '$1') : m[2]!));
 
-/** 검색용: 그 머리말 한 줄의 `=?UTF-8?B?…?=` 를 푼다(EUC-KR 메일은 안 걸린다). */
-const headerOf = (m: DevMail, name: string): string => {
-  const [head = ''] = m.raw.toString('utf8').split('\r\n\r\n');
-  const line = head.split('\r\n').find((l) => l.toLowerCase().startsWith(`${name.toLowerCase()}:`)) ?? '';
-  return line.replace(/=\?UTF-8\?B\?([^?]*)\?=/g, (_, b: string) => Buffer.from(b, 'base64').toString('utf8'));
-};
-
 function inSet(set: string, uid: number, last: number): boolean {
   return set.split(',').some((part) => {
     const [a, b] = part.split(':').map((v) => (v === '*' ? last : Number(v)));
@@ -87,24 +93,35 @@ function inSet(set: string, uid: number, last: number): boolean {
   });
 }
 
-function search(folder: DevMail[], args: string[], literal: string | null): number[] {
+const headerText = (m: DevMail): string =>
+  m.raw
+    .toString('utf8')
+    .split('\r\n\r\n')[0]!
+    .replace(/=\?UTF-8\?B\?([^?]*)\?=/g, (_, b: string) => Buffer.from(b, 'base64').toString('utf8'));
+const header = (m: DevMail, name: string): string => new RegExp(`^${name}:[ \t]*(.*)$`, 'im').exec(headerText(m))?.[1] ?? '';
+
+/** 리터럴 자리는 `args` 에 `{n}` 으로 남고 값은 `literals[n]` 이다. */
+function search(folder: DevMail[], args: string[], literals: string[]): number[] {
   const last = folder.at(-1)?.uid ?? 0;
   let found = folder;
-  for (let i = 0; i < args.length; i++) {
+  let i = 0;
+  const value = () => {
+    const word = args[++i] ?? '';
+    const at = /^\{(\d+)\}$/.exec(word);
+    return (at ? (literals[Number(at[1])] ?? '') : word).toLowerCase();
+  };
+  for (; i < args.length; i++) {
     const key = args[i]!.toUpperCase();
     if (key === 'CHARSET') i++;
-    else if (key === 'SINCE') {
-      const since = Date.parse(`${args[++i]!.replace(/-/g, ' ')} UTC`);
-      found = found.filter((m) => ago(m.daysAgo).getTime() >= since);
-    } else if (key === 'BEFORE') {
-      const before = Date.parse(`${args[++i]!.replace(/-/g, ' ')} UTC`);
-      found = found.filter((m) => ago(m.daysAgo).getTime() < before);
+    else if (key === 'SINCE' || key === 'BEFORE') {
+      const day = Date.parse(`${args[++i]!.replace(/-/g, ' ')} UTC`);
+      found = found.filter((m) => ago(m.daysAgo).getTime() >= day === (key === 'SINCE'));
     } else if (key === 'UID') {
       const set = args[++i]!;
       found = found.filter((m) => inSet(set, m.uid, last));
     } else if (key === 'FROM' || key === 'SUBJECT') {
-      const text = (literal ?? args[++i] ?? '').toLowerCase();
-      found = found.filter((m) => headerOf(m, key).toLowerCase().includes(text));
+      const text = value();
+      found = found.filter((m) => header(m, key).toLowerCase().includes(text));
     }
   }
   return found.map((m) => m.uid);
@@ -114,16 +131,19 @@ export async function startDevImap(o: DevImapOptions): Promise<DevImap> {
   const hits: DevImapHits = { login: 0, loginFailed: 0, examine: 0, fetch: 0, write: 0 };
   let rejecting = false;
   const inbox = [...INBOX];
-  const folders: Record<string, DevMail[]> = { INBOX: inbox, 'Sent Messages': SENT };
+  const folders: Record<string, DevMail[]> = { INBOX: inbox, 'Sent Messages': [...SENT] };
+  const sent: DevSmtpSent[] = [];
+  let failing: 'auth' | 'drop' | null = null;
 
   const session = (socket: Socket) => {
     let folder: DevMail[] | null = null;
     let authed = false;
     let buffer = Buffer.alloc(0);
-    let pending: { tag: string; line: string; size: number } | null = null;
+    /** 리터럴을 기다리는 명령. */
+    let pending: { tag: string; line: string; size: number; literals: string[] } | null = null;
     const send = (line: string) => socket.write(`${line}\r\n`);
 
-    const run = (tag: string, line: string, literal: string | null) => {
+    const run = (tag: string, line: string, literals: string[]) => {
       const [first = '', ...rest] = words(line);
       let command = first.toUpperCase();
       let args = rest;
@@ -141,13 +161,17 @@ export async function startDevImap(o: DevImapOptions): Promise<DevImap> {
         return void (authed ? ok() : send(`${tag} NO [AUTHENTICATIONFAILED] invalid credentials`));
       }
       if (!authed) return void refuse();
+      const text = (v = '') => {
+        const at = /^\{(\d+)\}$/.exec(v);
+        return at ? (literals[Number(at[1])] ?? '') : v;
+      };
       if (command === 'LIST') {
         send('* LIST (\\HasNoChildren) "/" "INBOX"');
         send('* LIST (\\HasNoChildren \\Sent) "/" "Sent Messages"');
         return void ok();
       }
       if (command === 'EXAMINE') {
-        folder = folders[args[0] ?? ''] ?? null;
+        folder = folders[text(args[0])] ?? null;
         if (!folder) return void refuse();
         hits.examine++;
         send(`* ${folder.length} EXISTS`);
@@ -155,9 +179,10 @@ export async function startDevImap(o: DevImapOptions): Promise<DevImap> {
         return void send(`${tag} OK [READ-ONLY] EXAMINE completed`);
       }
       if (command === 'SEARCH' && folder) {
-        send(['* SEARCH', ...search(folder, args, literal)].join(' '));
+        send(['* SEARCH', ...search(folder, args, literals)].join(' '));
         return void ok();
       }
+      const chosen = () => (folder ?? []).filter((m) => inSet(args[0]!, m.uid, folder!.at(-1)?.uid ?? 0));
       if (command === 'FETCH' && folder) {
         const items = args.slice(1).join(' ').toUpperCase();
         // `PEEK` 없는 본문 가져오기는 읽음 표시를 바꾼다.
@@ -167,57 +192,128 @@ export async function startDevImap(o: DevImapOptions): Promise<DevImap> {
         }
         hits.fetch++;
         const size = Number(/<0\.(\d+)>/.exec(items)?.[1] ?? Number.MAX_SAFE_INTEGER);
-        for (const [index, m] of folder.entries()) {
-          if (!inSet(args[0]!, m.uid, folder.at(-1)!.uid)) continue;
-          const body = m.raw.subarray(0, size);
-          socket.write(`* ${index + 1} FETCH (UID ${m.uid} INTERNALDATE "${internalDate(ago(m.daysAgo))}" BODY[]<0> {${body.length}}\r\n`);
-          socket.write(body);
-          send(')');
+        for (const m of chosen()) {
+          const head = `* ${folder.indexOf(m) + 1} FETCH (UID ${m.uid}`;
+          if (items.includes('BODY.PEEK')) {
+            const body = m.raw.subarray(0, size);
+            socket.write(`${head} INTERNALDATE "${internalDate(ago(m.daysAgo))}" BODY[]<0> {${body.length}}\r\n`);
+            socket.write(body);
+            send(')');
+          } else if (items.includes('RFC822.SIZE')) send(`${head} RFC822.SIZE ${m.raw.length})`);
+          else if (items.includes('BODYSTRUCTURE')) send(`${head} BODYSTRUCTURE (${/Content-Disposition: attachment/i.test(m.raw.toString('utf8')) ? '"attachment" NIL' : '"text" "plain"'}))`);
         }
         return void ok();
       }
-      // SELECT·STORE·APPEND·COPY·MOVE·EXPUNGE·DELETE·CREATE·RENAME 따위.
-      hits.write++;
+      if (/^(SELECT|STORE|EXPUNGE|APPEND|COPY|MOVE|DELETE|CREATE|RENAME|FETCH)$/.test(command)) hits.write++;
       refuse();
     };
 
     socket.on('error', () => socket.destroy());
     socket.on('data', (chunk: Buffer) => {
       buffer = Buffer.concat([buffer, chunk]);
-      if (buffer.length > 64 * 1024) return void socket.destroy();
+      if (buffer.length > 40 * 1024 * 1024) return void socket.destroy();
       for (;;) {
+        let tag: string;
+        let line: string;
+        let literals: string[] = [];
         if (pending) {
           const end = buffer.indexOf('\r\n', pending.size);
           if (end < 0) return;
-          const literal = buffer.subarray(0, pending.size).toString('utf8');
+          literals = [...pending.literals, buffer.subarray(0, pending.size).toString('utf8')];
+          tag = pending.tag;
+          line = `${pending.line} {${literals.length - 1}}${buffer.subarray(pending.size, end).toString('utf8')}`;
           buffer = buffer.subarray(end + 2);
-          const { tag, line } = pending;
           pending = null;
-          run(tag, line, literal);
-          continue;
+        } else {
+          const end = buffer.indexOf('\r\n');
+          if (end < 0) return;
+          const text = buffer.subarray(0, end).toString('utf8');
+          buffer = buffer.subarray(end + 2);
+          [, tag = '*', line = ''] = /^(\S+) (.*)$/.exec(text) ?? [];
         }
-        const end = buffer.indexOf('\r\n');
-        if (end < 0) return;
-        const text = buffer.subarray(0, end).toString('utf8');
-        buffer = buffer.subarray(end + 2);
-        const [, tag = '*', line = ''] = /^(\S+) (.*)$/.exec(text) ?? [];
         const size = /\s*\{(\d+)\}$/.exec(line);
-        if (size) {
-          pending = { tag, line: line.slice(0, size.index), size: Number(size[1]) };
+        // 우리가 적은 `{n}` 자리(리터럴 수보다 작다)는 리터럴 표시가 아니다.
+        if (size && !(literals.length && Number(size[1]) === literals.length - 1 && line.endsWith(`{${literals.length - 1}}`))) {
+          pending = { tag, line: line.slice(0, size.index), size: Number(size[1]), literals };
           send('+ go ahead');
           continue;
         }
-        run(tag, line, null);
+        run(tag, line, literals);
       }
     });
     send('* OK dev-imap ready');
   };
 
-  const deliver: DevImap['deliver'] = ({ from, subject, inReplyTo, body = '' }) => {
+  const deliver: DevImap['deliver'] = ({ from, subject, inReplyTo, body = '', replyTo, cc, attachment }) => {
     const uid = inbox.at(-1)!.uid + 1;
-    const headers = ['Content-Type: text/plain; charset=UTF-8', 'Content-Transfer-Encoding: base64', ...(inReplyTo ? [`In-Reply-To: ${inReplyTo}`, `References: ${inReplyTo}`] : [])];
-    inbox.push(mail(uid, 0, `${word(from[0])} <${from[1]}>`, me, word(subject), headers, b64(body)));
+    const plain = ['Content-Type: text/plain; charset=UTF-8', 'Content-Transfer-Encoding: base64'];
+    const headers = [
+      ...(inReplyTo ? [`In-Reply-To: ${inReplyTo}`, `References: ${inReplyTo}`] : []),
+      ...(replyTo ? [`Reply-To: ${replyTo}`] : []),
+      ...(cc ? [`Cc: ${cc}`] : []),
+      ...(attachment ? ['Content-Type: multipart/mixed; boundary="m1"'] : plain),
+    ];
+    const content = attachment
+      ? ['--m1', ...plain, '', b64(body), '--m1', 'Content-Type: text/plain', 'Content-Transfer-Encoding: base64', `Content-Disposition: attachment; filename*=UTF-8''${encodeURIComponent(attachment.name)}`, '', b64(attachment.text), '--m1--'].join('\r\n')
+      : b64(body);
+    inbox.push(mail(uid, 0, `${word(from[0])} <${from[1]}>`, me, word(subject), headers, content));
   };
+
+  const smtp = createServer((socket) => {
+    let buffer = '';
+    let data: string | null = null;
+    let from = '';
+    let to: string[] = [];
+    let authed = false;
+    const send = (line: string) => socket.write(`${line}\r\n`);
+    socket.on('error', () => socket.destroy());
+    socket.on('data', (chunk: Buffer) => {
+      buffer += chunk.toString('utf8');
+      if (buffer.length > 40 * 1024 * 1024) return void socket.destroy();
+      for (;;) {
+        if (data !== null) {
+          const end = buffer.indexOf('\r\n.\r\n');
+          if (end < 0) return;
+          const text = buffer.slice(0, end + 2).replace(/^\.\./gm, '.');
+          buffer = buffer.slice(end + 5);
+          data = null;
+          sent.push({ from, to, data: text });
+          const box = folders['Sent Messages']!;
+          box.push({ uid: box.at(-1)!.uid + 1, daysAgo: 0, raw: Buffer.from(text, 'utf8') });
+          if (failing === 'drop') {
+            failing = null;
+            return void socket.destroy();
+          }
+          send('250 OK');
+          continue;
+        }
+        const end = buffer.indexOf('\r\n');
+        if (end < 0) return;
+        const line = buffer.slice(0, end);
+        buffer = buffer.slice(end + 2);
+        const command = line.slice(0, 4).toUpperCase();
+        if (command === 'EHLO') send('250-dev-smtp\r\n250 AUTH PLAIN');
+        else if (command === 'AUTH') {
+          const [, user, password] = Buffer.from(line.split(' ')[2] ?? '', 'base64').toString('utf8').split('\0');
+          authed = failing !== 'auth' && !rejecting && (user === me || user === me.split('@')[0]) && password === DEV_IMAP_ACCOUNT.password;
+          if (failing === 'auth') failing = null;
+          send(authed ? '235 OK' : '535 Authentication failed');
+        } else if (command === 'MAIL' && authed) {
+          from = /<([^>]*)>/.exec(line)?.[1] ?? '';
+          to = [];
+          send('250 OK');
+        } else if (command === 'RCPT' && authed) {
+          to.push(/<([^>]*)>/.exec(line)?.[1] ?? '');
+          send('250 OK');
+        } else if (command === 'DATA' && authed && to.length) {
+          data = '';
+          send('354 go');
+        } else if (command === 'QUIT') return void (send('221 bye'), socket.end());
+        else send('530 no');
+      }
+    });
+    send('220 dev-smtp ready');
+  });
 
   const server = createServer(session);
   const http = createHttpServer((req, res) => {
@@ -231,12 +327,14 @@ export async function startDevImap(o: DevImapOptions): Promise<DevImap> {
       });
       return;
     }
+    if (req.url === '/__dev/mail/sent') return void res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(sent));
     if (req.url === '/__dev/reject') rejecting = true;
     if (req.url === '/__dev/accept') rejecting = false;
     res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(hits));
   });
   await new Promise<void>((resolve) => server.listen(o.port, o.host, resolve));
   await new Promise<void>((resolve) => http.listen(o.httpPort, o.host, resolve));
+  if (o.smtpPort !== undefined) await new Promise<void>((resolve) => smtp.listen(o.smtpPort, o.host, resolve));
   const portOf = (s: Server): number => {
     const address = s.address();
     return typeof address === 'object' && address ? address.port : 0;
@@ -249,7 +347,11 @@ export async function startDevImap(o: DevImapOptions): Promise<DevImap> {
     hits,
     reject: (value) => void (rejecting = value),
     deliver,
+    smtpPort: o.smtpPort === undefined ? 0 : portOf(smtp),
+    sent,
+    failSend: (how) => void (failing = how),
     close: () => {
+      if (smtp.listening) smtp.close();
       server.close();
       http.close();
     },

@@ -27,6 +27,7 @@ export const GOOGLE_SHARED_CALENDAR_SCOPES = ['https://www.googleapis.com/auth/c
 export const GOOGLE_SCOPES = ['openid', 'email', GOOGLE_MAIL_WRITE_SCOPE, GOOGLE_CALENDAR_SCOPE, ...GOOGLE_SHARED_CALENDAR_SCOPES] as const;
 
 const NAVER_IMAP_DEFAULT_HOST = 'imap.naver.com';
+const NAVER_SMTP_DEFAULT_HOST = 'smtp.naver.com';
 /** 노드는 네이버의 주소로만 붙는다. 다른 주소(개발용 가짜)면 노드를 거치지 않는다. */
 export const realNaver = (naverImap: { host: string }): boolean => naverImap.host === NAVER_IMAP_DEFAULT_HOST;
 /** 네이버 연결 정보 기록의 `sites`. 앱이 `bind` 를 서명할 때도 이 값이다. */
@@ -41,6 +42,8 @@ export interface ConnectSettings {
   google: GoogleSettings | null;
   /** `plain` 은 가짜 IMAP 전용: `DEV_IMAP_ALLOW=1` 이고 네이버 주소가 아닐 때만 TLS 없이 붙는다. */
   naverImap: { host: string; port: number; plain: boolean };
+  /** 처음부터 TLS(465). `plain` 은 가짜 SMTP 전용이고 조건은 IMAP 과 같다. */
+  naverSmtp: { host: string; port: number; plain: boolean };
   /** 읽는 모델이 될 수 있는 공급자(명세 06 §7). */
   personalDataProviders: string[];
 }
@@ -51,6 +54,8 @@ export function loadConnectSettings(env: Record<string, string | undefined>): Co
   const clientId = get('GOOGLE_CLIENT_ID');
   const port = Number(get('NAVER_IMAP_PORT', '993'));
   const host = get('NAVER_IMAP_HOST', NAVER_IMAP_DEFAULT_HOST);
+  const smtpPort = Number(get('NAVER_SMTP_PORT', '465'));
+  const smtpHost = get('NAVER_SMTP_HOST', NAVER_SMTP_DEFAULT_HOST);
   return {
     enabled,
     google: clientId
@@ -69,6 +74,11 @@ export function loadConnectSettings(env: Record<string, string | undefined>): Co
       host,
       port: Number.isInteger(port) && port > 0 ? port : 993,
       plain: get('DEV_IMAP_ALLOW') === '1' && host !== NAVER_IMAP_DEFAULT_HOST,
+    },
+    naverSmtp: {
+      host: smtpHost,
+      port: Number.isInteger(smtpPort) && smtpPort > 0 ? smtpPort : 465,
+      plain: get('DEV_IMAP_ALLOW') === '1' && smtpHost !== NAVER_SMTP_DEFAULT_HOST,
     },
     personalDataProviders: [
       ...get('PERSONAL_DATA_PROVIDERS', 'local').split(',').map((s) => s.trim()).filter(Boolean),
@@ -115,7 +125,7 @@ export interface ConnectionsResponse {
   phoneActions?: ActionModes;
 }
 
-export type PendingActionKind = 'connect' | 'calendar_add' | 'calendar_change' | 'calendar_delete' | 'mail_change' | 'phone_call' | 'automation_offer' | 'mcp_add';
+export type PendingActionKind = 'connect' | 'calendar_add' | 'calendar_change' | 'calendar_delete' | 'mail_change' | 'mail_send' | 'phone_call' | 'automation_offer' | 'mcp_add';
 /** 연결(과 휴대폰 캘린더)의 동작별 「허용」「먼저 묻기」(명세 21 §7). 저장에 없는 열쇠는 처음 값이다. */
 export const ACTION_DEFAULTS = { eventAdd: 'allow', eventChange: 'allow', eventDelete: 'allow', inviteReply: 'ask', mailOrganize: 'allow', mailTrash: 'ask' } as const satisfies Record<string, ActionMode>;
 export type ActionMode = 'allow' | 'ask';
@@ -201,6 +211,29 @@ export interface MailChangeCardState {
   statusText: string | null;
   /** 카드 없이 한 일의 「되돌리기」 카드다. 「하지 않기」 단추를 두지 않는다. */
   undo?: boolean;
+}
+
+/** `mail-send-card@1` 의 상태. 앱이 이 값으로 직접 그린다. */
+export interface MailSendCardState {
+  actionId: string;
+  version: number;
+  title: string;
+  /** 보내는 계정. */
+  account: string;
+  to: string[];
+  cc: string[];
+  bcc: string[];
+  subject: string;
+  /** 본문. 이름이 `body` 면 화면 언어로 옮기는 글이 된다. */
+  content: string;
+  attachments: Array<{ name: string; size: number }>;
+  /** 회신 주소가 보낸이와 다를 때의 한 줄. */
+  notice: string | null;
+  /** 이름에 맞는 주소가 여럿인 칸. 하나를 골라야 보낸다. */
+  choice: { field: 'to' | 'cc' | 'bcc'; options: string[] } | null;
+  approveLabel: string;
+  status: PendingActionState;
+  statusText: string | null;
 }
 
 /** `offer-card@1` 의 상태. 끝난 카드에는 `requestId`(= `actionId`)가 더해진다. */
