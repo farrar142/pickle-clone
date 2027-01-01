@@ -5,7 +5,7 @@ import { automations, connectFlows, connections, memories, memorySources, pendin
 import { connectionToolSet, readerProviders, type AgentCall } from '@pickle/agent';
 import { hasCalendarDevice, missingConnection, patchCardTx, postMessage, publishEnvelope, triggerOf, type Envelope } from '@pickle/events';
 import { itemBindBytes, VaultError, verifyVaultSignature, type VaultRecord } from '@pickle/vault';
-import { NAVER_SITE, GOOGLE_CALENDAR_SCOPE, GOOGLE_MAIL_SCOPE, GOOGLE_MAIL_WRITE_SCOPE, GOOGLE_SCOPES, NAVER_FLOW, readScopes, unreadScopes, type ConnectionFailedReason, type ConnectProvider, type ConnectTarget, type NaverFlowPayload, type PatchOp } from '@pickle/protocol';
+import { NAVER_SITE, GOOGLE_CALENDAR_SCOPE, GOOGLE_DRIVE_SCOPE, GOOGLE_MAIL_SCOPE, GOOGLE_MAIL_WRITE_SCOPE, GOOGLE_SCOPES, NAVER_FLOW, readScopes, unreadScopes, type ConnectionFailedReason, type ConnectProvider, type ConnectTarget, type NaverFlowPayload, type PatchOp } from '@pickle/protocol';
 import type { ConnectJob } from '@pickle/queues';
 import { pauseAutomation } from './engine.js';
 import { isKorean } from '../base/phonebook.js';
@@ -149,7 +149,7 @@ async function save(deps: FeatureDeps, flow: { userId: string; connectionId: str
   if (!account) throw new Rejected('failed');
   const accountKey = `google:${account.sub}`;
   const mailWrite = scopes.includes(GOOGLE_MAIL_WRITE_SCOPE);
-  const granted = { mail: mailWrite || scopes.includes(GOOGLE_MAIL_SCOPE), mailWrite, calendar: scopes.includes(GOOGLE_CALENDAR_SCOPE) };
+  const granted = { mail: mailWrite || scopes.includes(GOOGLE_MAIL_SCOPE), mailWrite, calendar: scopes.includes(GOOGLE_CALENDAR_SCOPE), ...(scopes.includes(GOOGLE_DRIVE_SCOPE) ? { drive: true } : {}) };
   try {
     const [existing] = await deps.db.select().from(connections).where(eq(connections.accountKey, accountKey)).limit(1);
     if (existing && existing.userId !== userId) throw new Rejected('in_use');

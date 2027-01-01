@@ -356,8 +356,10 @@ describe('계정 삭제 job', () => {
     await sweepDeletions(deps);
     expect(tries()).toBe(2);
     clock.now += 24 * 60 * 60_000;
+    vi.mocked(console.error).mockClear();
     await sweepDeletions(deps);
-    expect(vi.mocked(console.error).mock.calls.at(-1)![0]).toContain('account_delete_stuck');
+    // 다른 연결의 늦은 ioredis 오류가 뒤에 찍힐 수 있어 마지막 줄만 보지 않는다.
+    expect(vi.mocked(console.error).mock.calls.map((c) => String(c[0])).join('\n')).toContain('account_delete_stuck');
     fail.mockRestore();
     clock.now += 60 * 60_000;
     await sweepDeletions(deps);

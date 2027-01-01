@@ -2,6 +2,7 @@ import { keepSample } from '@pickle/events';
 import { historyClean, promptClean } from '../base/sample.js';
 import type { ModelMessage, ToolSet } from 'ai';
 import { authoredBy, rememberUrls } from '../base/seenUrls.js';
+import { TRAVEL_TOOLS } from '../travel/feature.js';
 import { planText } from '../task/plan.js';
 import { fallbackOf, type RoundResult } from '../base/retried.js';
 import { and, desc, eq, gt, inArray, isNotNull, isNull, like, lt, notLike, or, lte, max, sql } from 'drizzle-orm';
@@ -640,7 +641,7 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
           }
           settingsRun ||= settingCalls.length > 0 || [...peerResults, ...featureResults].some((r) => r.noticed);
           invite ||= peerResults.some((r) => r.invite);
-          changed ||= [...peerResults, ...featureResults].some((r) => r.ok && r.call.name !== LOOK_UP && r.call.name !== SHOW_SCHEDULED && r.call.name !== FIND_PHONEBOOK && r.call.name !== SHOW_PHONE_NUMBER);
+          changed ||= [...peerResults, ...featureResults].some((r) => r.ok && r.call.name !== LOOK_UP && r.call.name !== SHOW_SCHEDULED && r.call.name !== FIND_PHONEBOOK && r.call.name !== SHOW_PHONE_NUMBER && !TRAVEL_TOOLS.includes(r.call.name));
           spokenFor.push(...[...peerResults, ...featureResults].map((r) => ({ ...r, round: n })));
           spokenFor.push(...blocked.map((r) => ({ ...r, round: n })));
           const results = [...cardOutcome.results, ...settingResults, ...peerResults, ...featureResults, ...blocked, ...attachmentResults];

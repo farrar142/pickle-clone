@@ -16,4 +16,6 @@
     <string name="mail_send_attachments">첨부</string>
     <string name="mail_send_pick">받는 주소를 골라 주세요</string>
     <string name="mail_send_failed">메일을 보내지 못했어요. 다시 눌러 주세요</string>
+    <string name="action_drive_upload">드라이브에 올리기</string>
+    <string name="action_drive_edit">드라이브 문서 고치기</string>
 </resources>

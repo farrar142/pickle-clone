@@ -13,6 +13,8 @@ export interface GoogleSettings {
   revokeUrl: string;
   gmailUrl: string;
   calendarUrl: string;
+  /** 드라이브(명세 21 §16.35). `GOOGLE_DRIVE_ENABLED=1` 일 때만 있다. */
+  driveUrl?: string;
   /** `{PUBLIC_BASE_URL}/connect/google/callback`. api 와 worker 가 같은 값을 써야 토큰 교환이 된다. */
   redirectUri: string;
 }
@@ -25,6 +27,9 @@ export const GOOGLE_CALENDAR_SCOPE = 'https://www.googleapis.com/auth/calendar.e
 /** 공유·구독 캘린더의 일정 읽기(명세 21 §7). 없이 동의한 연결은 기본 캘린더만 읽는다. */
 export const GOOGLE_SHARED_CALENDAR_SCOPES = ['https://www.googleapis.com/auth/calendar.calendarlist.readonly', 'https://www.googleapis.com/auth/calendar.events.readonly'] as const;
 export const GOOGLE_SCOPES = ['openid', 'email', GOOGLE_MAIL_WRITE_SCOPE, GOOGLE_CALENDAR_SCOPE, ...GOOGLE_SHARED_CALENDAR_SCOPES] as const;
+/** 드라이브의 파일 찾기·읽기·올리기·고치기(명세 21 §16.35). 드라이브를 켠 배포만 요청하고, 거절해도 연결은 된다. */
+export const GOOGLE_DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive';
+export const googleScopes = (google: Pick<GoogleSettings, 'driveUrl'>): string[] => [...GOOGLE_SCOPES, ...(google.driveUrl ? [GOOGLE_DRIVE_SCOPE] : [])];
 
 const NAVER_IMAP_DEFAULT_HOST = 'imap.naver.com';
 const NAVER_SMTP_DEFAULT_HOST = 'smtp.naver.com';
@@ -104,6 +109,7 @@ export function loadConnectSettings(env: Record<string, string | undefined>): Co
           revokeUrl: get('GOOGLE_REVOKE_URL', 'https://oauth2.googleapis.com/revoke'),
           gmailUrl: get('GMAIL_API_URL', 'https://gmail.googleapis.com'),
           calendarUrl: get('CALENDAR_API_URL', 'https://www.googleapis.com/calendar/v3'),
+          ...(get('GOOGLE_DRIVE_ENABLED') === '1' ? { driveUrl: get('DRIVE_API_URL', 'https://www.googleapis.com') } : {}),
           redirectUri: `${get('PUBLIC_BASE_URL').replace(/\/+$/, '')}/connect/google/callback`,
         }
       : null,
@@ -149,7 +155,7 @@ export interface WireConnection {
   calendarOn: boolean;
   status: ConnectionStatus;
   /** 동의 때 허락받은 쪽. */
-  granted: { mail: boolean; calendar: boolean; mailWrite?: boolean };
+  granted: { mail: boolean; calendar: boolean; mailWrite?: boolean; drive?: boolean };
   /** 첫 읽기 진행. 없으면 null. */
   sync: { status: string; done: number; total: number } | null;
   peerShare?: PeerShare;
@@ -174,7 +180,7 @@ export interface ConnectionsResponse {
 
 export type PendingActionKind = 'connect' | 'calendar_add' | 'calendar_change' | 'calendar_delete' | 'mail_change' | 'mail_send' | 'phone_call' | 'automation_offer' | 'mcp_add' | 'profile_intro';
 /** 연결(과 휴대폰 캘린더)의 동작별 「허용」「먼저 묻기」(명세 21 §7). 저장에 없는 열쇠는 처음 값이다. */
-export const ACTION_DEFAULTS = { eventAdd: 'allow', eventChange: 'allow', eventDelete: 'allow', inviteReply: 'ask', mailOrganize: 'allow', mailTrash: 'ask' } as const satisfies Record<string, ActionMode>;
+export const ACTION_DEFAULTS = { eventAdd: 'allow', eventChange: 'allow', eventDelete: 'allow', inviteReply: 'ask', mailOrganize: 'allow', mailTrash: 'ask', driveUpload: 'ask', driveEdit: 'ask' } as const satisfies Record<string, ActionMode>;
 export type ActionMode = 'allow' | 'ask';
 export type ActionKey = keyof typeof ACTION_DEFAULTS;
 export type ActionModes = Record<ActionKey, ActionMode>;

@@ -33,6 +33,7 @@ export function nodeGoogle(google: GoogleSettings | null, vault: SecretVault | n
       api: [
         { url: google.gmailUrl, prefixes: ['/gmail/v1/', '/upload/gmail/v1/'] },
         { url: google.calendarUrl, prefixes: ['/'] },
+        ...(google.driveUrl ? [{ url: google.driveUrl, prefixes: ['/drive/v3/', '/upload/drive/v3/'] }] : []),
       ],
     },
     { params: ['scope', 'access_type', 'prompt'], idClaims: ['sub', 'email'] },

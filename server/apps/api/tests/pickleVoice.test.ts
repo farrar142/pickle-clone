@@ -1,6 +1,6 @@
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { pickles } from '@pickle/db';
+import { pickles, users } from '@pickle/db';
 import { EDGE_VOICES, loadCallSettings, type CallVoice } from '@pickle/protocol';
 import type { TextToSpeech } from '@pickle/voice';
 import { bearer, createHarness, newSession, type Harness } from './helpers.js';
@@ -35,7 +35,8 @@ const user = async (h: Harness) => {
   await h.t.db.insert(pickles).values({ userId: s.user.id }).onConflictDoNothing();
   const call = (method: 'GET' | 'PUT', payload?: object) => h.app.inject({ method, url: '/v1/pickle/voice', headers: bearer(s), ...(payload ? { payload } : {}) });
   const saved = async () => (await h.t.db.select({ voice: pickles.voice }).from(pickles).where(eq(pickles.userId, s.user.id)))[0]!.voice;
-  return { call, saved };
+  const speaks = (locale: 'zh-Hant' | 'tr') => h.t.db.update(users).set({ locale }).where(eq(users.id, s.user.id));
+  return { call, saved, speaks };
 };
 
 describe('통화 목소리', () => {
@@ -60,6 +61,13 @@ describe('통화 목소리', () => {
     expect((await me.call('GET')).json().voice).toBe('ko-KR-InJoonNeural');
     expect((await me.call('PUT', { voice: 'ko-KR-HyunsuMultilingualNeural' })).statusCode).toBe(400);
     expect(await me.saved()).toBe('ko-KR-InJoonNeural');
+  });
+
+  it.each(['zh-Hant', 'tr'] as const)('%s 는 제 언어의 목소리로만 통화해 고를 것이 없다', async (locale) => {
+    const me = await user(on);
+    await me.speaks(locale);
+    expect((await me.call('GET')).json()).toEqual({ voices: [], voice: null });
+    expect((await me.call('PUT', { voice: 'ko-KR-InJoonNeural' })).statusCode).toBe(404);
   });
 
   it('통화가 꺼졌으면 고를 것이 없다', async () => {

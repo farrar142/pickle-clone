@@ -16,4 +16,6 @@
     <string name="mail_send_attachments">Attachments</string>
     <string name="mail_send_pick">Choose the address</string>
     <string name="mail_send_failed">Couldn’t send the mail. Please tap again</string>
+    <string name="action_drive_upload">Upload to Drive</string>
+    <string name="action_drive_edit">Edit Drive documents</string>
 </resources>
