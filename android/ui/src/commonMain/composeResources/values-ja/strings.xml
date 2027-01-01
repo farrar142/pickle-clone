@@ -565,13 +565,14 @@
     <string name="phone_my_number_invalid">010で始まる番号を入力してください。</string>
     <string name="phone_status_queued">待機中</string>
     <string name="phone_status_calling">発信中</string>
+    <string name="phone_status_ringing">応答待ち</string>
     <string name="phone_status_active">通話中</string>
     <string name="phone_status_waiting_owner">回答待ち</string>
     <string name="phone_status_completed">通話終了</string>
     <string name="phone_status_no_answer">応答なし</string>
-    <string name="phone_status_declined">拒否されました</string>
+    <string name="phone_status_declined">不在</string>
     <string name="phone_status_failed">接続失敗</string>
-    <string name="phone_status_cancelled">キャンセル済み</string>
+    <string name="phone_status_cancelled">キャンセル</string>
     <string name="phone_archived">非表示の電話 %1$d</string>
     <string name="phone_record_open">会話を見る</string>
     <string name="phone_lines_empty">やり取りはありません</string>
@@ -881,6 +882,7 @@
     <string name="call_connecting">接続中</string>
     <string name="call_reconnecting">再接続中</string>
     <string name="call_collapse">折りたたむ</string>
+    <string name="call_expand">開く</string>
     <string name="call_speaker">スピーカー</string>
     <string name="call_mute">ミュート</string>
     <string name="call_muted_state">オン · こちらの声は聞こえません</string>

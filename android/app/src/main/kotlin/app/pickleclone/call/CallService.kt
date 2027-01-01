@@ -18,6 +18,8 @@ import app.pickleclone.inAppLanguage
 
 /** 홈 화면으로 나가도 마이크를 쓰도록 통화 동안 떠 있는다. 통화 화면이 앞에 있을 때 시작한다. */
 class CallService : Service() {
+    private val systemCall by lazy { SystemCall(applicationContext) }
+
     override fun attachBaseContext(newBase: Context) {
         super.attachBaseContext(newBase.inAppLanguage())
     }
@@ -44,7 +46,13 @@ class CallService : Service() {
             .addAction(0, getString(R.string.call_end), end)
             .build()
         ServiceCompat.startForeground(this, NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
+        systemCall.start(name) { endAll() }
         return START_NOT_STICKY
+    }
+
+    override fun onDestroy() {
+        systemCall.stop()
+        super.onDestroy()
     }
 
     /** 최근 앱에서 밀어내면 통화를 끝낸다. */

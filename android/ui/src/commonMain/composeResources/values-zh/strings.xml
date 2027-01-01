@@ -1416,4 +1416,6 @@
     <string name="notifications_marketing">接收廣告資訊</string>
     <string name="automations_reason_human">需要真人驗證</string>
     <string name="takeover_full">一有空位就交給你</string>
+    <string name="call_expand">展開</string>
+    <string name="phone_status_ringing">等待接聽</string>
 </resources>

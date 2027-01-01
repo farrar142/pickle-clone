@@ -1326,7 +1326,7 @@ export const phoneCalls = pgTable(
     contactId: uuid('contact_id').references(() => contacts.id, { onDelete: 'set null' }),
     label: text('label').notNull(),
     purpose: text('purpose').notNull(),
-    terms: jsonb('terms').$type<{ date?: string; time?: string; people?: number; name?: string; items?: string; dates?: string[]; timeTo?: string; timeFrom?: string; times?: string[]; anyTime?: boolean; shown?: string; slots?: Array<{ date: string; time?: string; timeTo?: string; timeFrom?: string; times?: string[]; anyTime?: boolean }> }>().notNull().default({}),
+    terms: jsonb('terms').$type<{ date?: string; time?: string; people?: number; name?: string; items?: string; dates?: string[]; timeTo?: string; timeFrom?: string; times?: string[]; anyTime?: boolean; shown?: string; wake?: boolean; slots?: Array<{ date: string; time?: string; timeTo?: string; timeFrom?: string; times?: string[]; anyTime?: boolean }> }>().notNull().default({}),
     /** 아래 `kind`~`number_hash` 는 실제 전화(`practice = false`)에만 값이 있다(명세 14 §14). */
     kind: text('kind').$type<'book' | 'change' | 'cancel' | 'ask' | 'tell'>(),
     /** `change`·`cancel` 의 지금 예약. 확정 허용 범위가 아니다. */
@@ -1356,7 +1356,8 @@ export const phoneCalls = pgTable(
     status: text('status')
       .$type<'awaiting_approval' | 'scheduled' | 'queued' | 'calling' | 'dialing' | 'active' | 'waiting_owner' | 'completed' | 'no_answer' | 'declined' | 'failed' | 'cancelled'>()
       .notNull(),
-    outcome: text('outcome').$type<PhoneOutcomeValue>(),
+    /** `busy` 는 상대가 통화 중이라 거절로 끝난 전화다. */
+    outcome: text('outcome').$type<PhoneOutcomeValue | 'busy'>(),
     result: jsonb('result').$type<{ outcome: PhoneOutcomeValue; agreed: 'yes' | 'no' | 'unclear'; date?: string; time?: string; price?: number }>(),
     title: text('title'),
     archivedAt: ts('archived_at'),

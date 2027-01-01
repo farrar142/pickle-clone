@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { and, asc, eq, inArray } from 'drizzle-orm';
 import { ASK_OWNER, buildPhoneContext, END_CALL, hitsNever, logErrorKind, phoneTalkToolSet, PRESS_SECRET, pickRouter, streamAgentStep } from '@pickle/agent';
 import { contacts, facts, phoneCalls, phoneLines, phoneQuestions, pickles, users } from '@pickle/db';
-import { expirePhoneQuestions, activateCall, closeCall, insertPhoneQuestionCard, phoneScriptKey, publishEnvelope, publishEvent, neverTexts, type OutboundGuard, type Subscriber } from '@pickle/events';
+import { expirePhoneQuestions, activateCall, closeCall, insertPhoneQuestionCard, phoneScriptKey, publishEnvelope, publishEvent, neverTexts, type OutboundGuard, type Subscriber, userLocale } from '@pickle/events';
 import {
   asksForSecret,
   CALL_LIMITS,
@@ -24,8 +24,9 @@ import { createOutboundGuard } from '@pickle/core/peer/speaker.js';
 import { Conversation, PHRASES, type Clock, type TurnRequest } from './conversation.js';
 import { runRealCall } from './realCall.js';
 import { resultOf } from '@pickle/core/phone/phoneResult.js';
+import { ttsIn } from './spokenLanguage.js';
 import { phoneScriptLines } from './phoneScripts.js';
-import { BLOCKED_TEXT, cleanQuestion, SentenceBuffer } from './text.js';
+import { BLOCKED_TEXT, cleanQuestion, SentenceBuffer, WAKE_BYE_TEXT, wakeText } from './text.js';
 import { transcriber } from './transcriber.js';
 import type { CallTurnDeps } from './turn.js';
 import type { SecretVault } from '@pickle/vault';
@@ -95,7 +96,7 @@ type Unanswered = 'no_answer' | 'declined' | 'failed';
 type Ending = { kind: 'result'; result: PhoneResult } | { kind: 'unanswered'; status: Unanswered } | { kind: 'cut' } | { kind: 'failed' } | { kind: 'external'; phrase?: string };
 
 export async function runPhoneSession(deps: PhoneSessionDeps, call: { userId: string; callId: string }, room: RoomSession & { onMuted?: (listener: () => void) => void }, stop?: AbortSignal): Promise<void> {
-  const { db, redis, clock, tts } = deps;
+  const { db, redis, clock } = deps;
   const { userId, callId } = call;
   const [phone] = await db.select().from(phoneCalls).where(and(eq(phoneCalls.callId, callId), eq(phoneCalls.userId, userId)));
   if (!phone) return;
@@ -103,6 +104,7 @@ export async function runPhoneSession(deps: PhoneSessionDeps, call: { userId: st
   if (!phone.practice) return runRealCall(deps, call, room, stop);
   const phoneCallId = phone.id;
   const terms = phone.terms as PhoneTerms;
+  const { purpose } = phone;
   const disclose = phone.disclose as string[];
   const keypad = phone.secrets;
 
@@ -130,6 +132,8 @@ export async function runPhoneSession(deps: PhoneSessionDeps, call: { userId: st
   /** 검사에 「주인이 한 것」으로 주는 글. 상대의 말은 넣지 않는다. */
   const ownerSaid = [phone.purpose, termsText, ...disclose].filter(Boolean);
   const guard = deps.guard ?? createOutboundGuard(deps.router);
+  const locale = await userLocale(db, userId);
+  const tts = ttsIn(deps.tts, () => deps.router, locale);
 
   const transcript: Array<{ speaker: 'pickle' | 'other'; text: string }> = spoken.map((l) => ({ speaker: l.speaker as 'pickle' | 'other', text: l.text }));
   let seq = spoken.at(-1)?.seq ?? 0;
@@ -189,7 +193,7 @@ export async function runPhoneSession(deps: PhoneSessionDeps, call: { userId: st
   /** 모델의 한 차례. 검사를 지난 문장을 순서대로 낸다. */
   async function* modelTurn(input: { signal: AbortSignal; other?: string; instruction?: string; hangUp: () => void }): AsyncIterable<string> {
     const lines = input.other === undefined ? [...transcript] : [...transcript, { speaker: 'other' as const, text: input.other }];
-    const { system, messages } = buildPhoneContext({ ...context, ...(keypad.length > 0 ? { keypad: keypad.map((k) => ({ name: k.label, pressed: !!k.pressedAt })) } : {}), lines, ...(input.instruction ? { instruction: input.instruction } : {}) });
+    const { system, messages } = buildPhoneContext({ ...context, locale, ...(keypad.length > 0 ? { keypad: keypad.map((k) => ({ name: k.label, pressed: !!k.pressedAt })) } : {}), lines, ...(input.instruction ? { instruction: input.instruction } : {}) });
     ending = null;
     const { provider } = pickRouter(deps.router, userId);
     const router = deps.router.use?.(provider, userId, { noOverflow: true }) ?? deps.router;
@@ -282,7 +286,7 @@ export async function runPhoneSession(deps: PhoneSessionDeps, call: { userId: st
   const conversation = new Conversation({
     clock,
     detect: deps.detector(),
-    transcribe: (pcm) => (hear ??= transcriber(deps.stt.open('ko').then((s) => (session = s)), clock))(pcm),
+    transcribe: (pcm) => (hear ??= transcriber(deps.stt.open(locale).then((s) => (session = s)), clock))(pcm),
     synth: (text, signal) => tts.synth(text, null, signal),
     play: (frames, signal) => room.play(frames, signal),
     // 이름이 든 문장이라 만들어 둔 말에 담지 않는다.
@@ -421,6 +425,11 @@ export async function runPhoneSession(deps: PhoneSessionDeps, call: { userId: st
     if (!(await activateCall({ db, redis }, callId, deps.now().getTime()))) return finalize({ kind: 'external' });
     after(answeredAt + CALL_LIMITS.phoneMaxMs - deps.now().getTime(), () => void finalize({ kind: 'cut' }).catch(crashed));
     next(async () => {
+      if (terms.wake) {
+        await speak(wakeText(purpose));
+        await speak(WAKE_BYE_TEXT);
+        return finalize({ kind: 'result', result: resultOf(terms, { outcome: 'done' }) });
+      }
       await speak(greeting(ownerName));
       await ownTurn(OPENING);
     });

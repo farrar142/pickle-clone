@@ -189,7 +189,7 @@ describe('결과 글(§11)', () => {
   const text = (p: Partial<RealResultInput>) => realResultMessage({ ...base, ...p }).text;
 
   it.each<[string, Partial<RealResultInput>, string]>([
-    ['무응답', { status: 'no_answer' }, '치과 · 전화를 받지 않았어요.'],
+    ['무응답', { status: 'no_answer' }, '치과 · 전화에 응답이 없었어요.'],
     ['없는 번호', { status: 'failed', outcome: 'wrong_number', answered: false }, '없는 번호예요. 번호를 확인해 주세요.'],
     ['연결 실패', { status: 'failed', answered: false }, '전화가 연결되지 않았어요. 잠시 뒤 다시 부탁해 주세요.'],
     ['말 없음', { result: { outcome: 'no_speech', agreed: 'unclear' } }, '치과 · 받았지만 말이 없어 용건을 말하지 않고 끊었어요.'],
@@ -252,7 +252,7 @@ describe('결과 글(§11)', () => {
   });
 
   it('이력 줄에는 상태만 남는다', () => {
-    expect(realResultMessage({ ...base, status: 'declined' }).record).toBe('[기록] 전화 대행 · 치과 · 거절됨');
+    expect(realResultMessage({ ...base, status: 'declined' }).record).toBe('[기록] 전화 대행 · 치과 · 안 받음');
   });
 });
 
