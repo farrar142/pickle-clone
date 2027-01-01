@@ -345,7 +345,7 @@ internal fun MessageRow(item: ChatItem, state: ChatState, cards: CardsUi, onChoo
                     val connections = LocalOpenConnections.current
                     MarkdownText(item.text.orEmpty(), color = fg, modifier = bubble, names = if (connections == null) emptyList() else APP_NAMES, onName = { connections?.invoke() }, onLink = pressLink)
                 }
-                LinkPreviewCard(item.text.orEmpty(), Modifier.widthIn(max = bubbleWidth()), pressLink)
+                item.messageId?.let { LinkPreviewCard(it, item.text.orEmpty(), Modifier.widthIn(max = bubbleWidth()), pressLink) }
             }
             ReactionChips(item.reactions, rememberReact(item))
             extras(item)

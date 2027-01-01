@@ -1732,3 +1732,10 @@ export const usageTickets = pgTable(
   },
   (t) => [uniqueIndex('usage_tickets_grant_idx').on(t.userId, t.reason, t.seq), check('usage_tickets_reason_check', sql`${t.reason} IN ('onboarding', 'friends')`), check('usage_tickets_kind_check', sql`${t.kind} IN ('full', 'half')`)],
 );
+
+/** 도구가 돌려준 글에 나온 웹 주소의 해시(명세 21 §16.3). */
+export const seenUrls = pgTable(
+  'seen_urls',
+  { userId: userRef('user_id'), urlHash: text('url_hash').notNull() },
+  (t) => [primaryKey({ columns: [t.userId, t.urlHash] })],
+);

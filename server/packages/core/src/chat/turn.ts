@@ -1,4 +1,5 @@
 import type { ModelMessage, ToolSet } from 'ai';
+import { authoredBy, rememberUrls } from '../base/seenUrls.js';
 import { planText } from '../task/plan.js';
 import { fallbackOf, type RoundResult } from '../base/retried.js';
 import { and, desc, eq, gt, inArray, isNotNull, isNull, like, lt, notLike, or, lte, max, sql } from 'drizzle-orm';
@@ -626,6 +627,7 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
           }
           // 주지 않은 도구를 부르면 SDK 가 오류 결과를 붙인다. 결과는 우리가 붙이므로 겹치지 않게 뺀다.
           const responses = withoutResults(step.responseMessages, results.map((r) => r.call.id));
+          await rememberUrls(db, userId, results.map((r) => r.text), authoredBy([...modelMessages, ...step.responseMessages]));
           // 카드를 움직였으면 작업이 말한다. 서버 알림 말풍선이 나간 응답의 말도 같은 안내다(#192).
           const spoken = blocked.length > 0 || cardOutcome.moved || cardOutcome.refused || [...settingResults, ...peerResults, ...featureResults].some((r) => r.noticed) ? '' : step.text;
           if (cardOutcome.refused) await post({ text: cardOutcome.refused });

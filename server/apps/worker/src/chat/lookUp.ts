@@ -1,5 +1,6 @@
 // look_up 도구와 read 큐(명세 06 §4). 일하는 모델은 찾을 조건만 고르고, 찾은 것은 도구 없는 읽는 모델만 본다.
 // 읽는 모델의 답은 바깥 내용 말풍선(`body.external`)으로 사용자에게만 간다.
+import { rememberUrls } from '@pickle/core/base/seenUrls.js';
 import { and, desc, eq, isNull, sql } from 'drizzle-orm';
 import { memories, messages, pickles, tasks, users, notRewound } from '@pickle/db';
 import { inLocale, LOOK_UP, lookUpToolSet, material, nowLine, readerProviders, runReader, speechWord, type AgentCall } from '@pickle/agent';
@@ -101,6 +102,7 @@ export async function answerLookUp(deps: FeatureDeps, o: LookUpRequest): Promise
     const mails: CheckableMail[] = [];
     const notes: string[] = [];
     const found = await searchConnections(deps, o.userId, o.args, timeZone, mails, notes);
+    await rememberUrls(deps.db, o.userId, found, []);
     const tail = notes.map((n) => `\n\n${n}`).join('');
     if (found.length === 0) {
       await say({ text: `${notes.includes(NAVER_SCOPE_TEXT) ? NOT_SEEN_TEXT : NOTHING_TEXT}${tail}` });
