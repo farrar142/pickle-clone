@@ -169,16 +169,17 @@ class VaultTest {
             vault.createKey()
             node.dropAdd = true
             assertTrue(vault.saveInfo("가짜 주소", "fake-value-000") != null)
+            node.dropAdd = false
             assertNull(vault.saveInfo("가짜 주소", "fake-value-000"))
             assertNull(vault.saveInfo("가짜 주소", "fake-value-000"))
         }
         val ids = server.requests.filter { it.path == "/v1/vault/items" }.map {
             Json.parseToJsonElement(it.body.clone().readUtf8()).jsonObject.getValue("record").jsonObject.getValue("id").jsonPrimitive.content
         }
-        assertEquals(3, ids.size)
-        assertEquals(ids[0], ids[1])
+        // 끊긴 요청은 HTTP 클라이언트가 스스로 다시 보낼 수 있어 횟수는 세지 않는다.
+        assertEquals(1, ids.dropLast(1).distinct().size)
         // 답을 받은 뒤의 더하기는 새 항목이다.
-        assertTrue(ids[1] != ids[2])
+        assertTrue(ids.last() != ids.first())
     }
 
     @Test
