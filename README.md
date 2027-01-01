@@ -64,10 +64,13 @@
 | 홈 화면 위젯(안드로이드·아이폰) | 됨 | 넓은 위젯에서 배경음악·빗소리·파도·음량·타이머를 다룬다(음원은 앱이 만든다). 안드로이드 에뮬레이터 런처에 올려 소리 버튼과 타이머를 확인했다(귀로 듣지는 않았다). 아이폰 시뮬레이터에서 이름·모습 표시, 모습을 바꾸면 반영, 로그아웃하면 비워짐을 확인했고 소리 버튼은 테스트와 빌드만 확인했다. 실제 기기의 홈 화면은 확인하지 않았다 |
 | 공유 받기·공유하기·`pickle://`·기본 어시스턴트 | 됨 | 받은 것은 입력칸에 채우고 보내지 않는다. 바깥에서 부른 통화는 묻고 건다. 아이폰은 공유를 담아 두고 앱을 열면 채우며, 기본 어시스턴트는 안드로이드만 된다. 안드로이드 에뮬레이터에서 글·사진 받기, 계정 링크, 화면 캡처 공유, 어시스턴트 지정을 확인했다. 아이폰은 테스트와 빌드, 확장·스킴 등록까지만 확인했다 |
 | [MCP 서버 연결](#mcp-서버-연결) | 됨 | 저장소의 가짜 MCP 서버로 연결·읽기·허락 뒤 쓰기·끊기를 확인했다. 실제 외부 서버에는 연결하지 않았다 |
+| 하루 사용량 한도·티켓 | 됨 | 한도 표시와 티켓 받기·쓰기는 서버·앱 테스트로 확인했다 |
+| 앱 안에서 티켓 사기 | 확인 안 함 | Google Play·App Store 결제를 쓴다([키와 계정](docs/keys.md#앱-안-결제티켓)). 시험용 스토어와 서버·앱 테스트로 확인했고, 실제 스토어로 결제해 확인하지 않았다 |
+| 간편결제 | 스텁만 | 실제 업체는 아직 없다. 스텁은 돈을 옮기지 않는다 |
 | 그림 만들기·고치기 | 스텁만 | [어댑터](#어댑터-더하기)와 스텁(단색 그림)이 있고 실제 업체는 아직 없다. 작업 컴퓨터를 켠 서버에서 만든다 |
 | 동영상·음성 내용 읽기 | 스텁만 | 실제 업체는 아직 없다. 스텁은 파일을 읽지 않는다. 파일당 100MB 까지 |
 
-아직 없는 것: 앱 안의 티켓 사기(스토어 결제를 붙이지 않았다), 지원 메뉴가 없는 서버의 고객 지원(앱의 「나의 피클」에 「준비 중」으로 보인다). 아이폰 앱의 알림은 Apple Developer 유료 계정과 `PICKLE_PUSH=1` 빌드에서만 켜지고, 실제로 확인하지 않았다([내 앱 빌드](docs/own-app.md)).
+아직 없는 것: 지원 메뉴가 없는 서버의 고객 지원(앱의 「나의 피클」에 「준비 중」으로 보인다). 아이폰 앱의 알림은 Apple Developer 유료 계정과 `PICKLE_PUSH=1` 빌드에서만 켜지고, 실제로 확인하지 않았다([내 앱 빌드](docs/own-app.md)).
 
 아이폰 앱은 시뮬레이터에서 대화·통화·보관함·연락처·PC 를 확인했다. 첨부·받아쓰기·주소록·캘린더는 시뮬레이터에서, 보관함 키 옮기기는 실제 블루투스로 확인하지 않았다. 설정은 [아이폰 앱](docs/keys.md#아이폰-앱).
 
@@ -98,7 +101,7 @@
 | 네이버 메일 | 앱 비밀번호, 설정 맡기기 | 같음 | 메일은 읽기와 보내기만. 설정 맡기기는 작업 컴퓨터와 `NAVER_SETUP_ENABLED=1` 이 있어야 하고, 실제 네이버 화면으로는 확인하지 않았다 |
 | 휴대폰 주소록·캘린더 | 연결 | 같음 | 주소록은 서버에 `PHONEBOOK_KEY` 가 있어야 한다 |
 | Microsoft·Slack·Notion | 연결 | 같음 | 운영자가 환경값을 넣어야 보인다. Microsoft 는 Outlook 메일·캘린더를 직접 연결하고, Slack·Notion 은 [알려진 서비스](#알려진-서비스)다. 실제 서비스에는 연결하지 않았다 |
-| 비밀번호·카드 보관 | 로그인·카드·비밀 정보, Link by Stripe | 다름 | Link by Stripe 같은 간편결제는 어댑터 자리만 있어 화면에 없다 |
+| 비밀번호·카드 보관 | 로그인·카드·비밀 정보, Link by Stripe | 같음 | Link by Stripe 같은 간편결제는 업체가 없어 스텁이다 |
 | 피클끼리 대화 | 말 전하기, 상대의 답 알려 주기 | 같음 | |
 | 연락처·그룹·차단 | 있음, 연락처에서 바로 부탁하기 | 같음 | |
 | 번호로 피클 사용자 알아보기 | 있음 | 스텁 | 인증·찾기 구조는 같다. 문자 업체만 스텁이라 실제 문자는 가지 않는다 |
@@ -109,7 +112,7 @@
 | 홈 화면 위젯 | 있음 | 같음 | |
 | 앱 잠금, 화면 가리기 | 있음 | 같음 | 아이폰은 앱 전환 화면만 가리고 스크린샷·녹화는 막지 못한다 |
 | 알림 | 작업, 친구 요청·수락, 피클 대화 | 같음 | 푸시는 `FCM_SERVICE_ACCOUNT_JSON` 이 있어야 온다. 아이폰 앱의 알림과 잠금 화면 현황은 Apple Developer 계정(유료), Firebase 에 올린 APNs 키, `PICKLE_PUSH=1` 빌드가 있어야 켜지고, 실제로 확인하지 않았다 |
-| 하루 사용량 한도·티켓 | 있음(지역마다 다름) | 다름 | 한도와 티켓 받기·쓰기는 있고, 티켓 사기는 스토어 결제 어댑터 자리만 있어 화면에 없다. 한도는 기본으로 켜져 있고 `USAGE_DAILY_UNITS` 로 바꾼다(0 이면 끔) |
+| 하루 사용량 한도·티켓 | 있음(지역마다 다름) | 같음 | 티켓은 Google Play·App Store 결제로 산다. 스토어 키가 없으면 시험용 스토어(스텁)이고, 실제 스토어 결제는 확인하지 않았다. 한도는 기본으로 켜져 있고 `USAGE_DAILY_UNITS` 로 바꾼다(0 이면 끔) |
 | 장소에 따라 말 걸기 | 도착·출발, 먼 이동 | 같음 | 휴대폰에서 백그라운드 위치를 켠 사람에게만. 알림은 `FCM_SERVICE_ACCOUNT_JSON` 이 있어야 오고, 없으면 대화에만 남는다. 실제로 이동하며 확인하지는 않았다 |
 | 시스템 통화 | 헤드셋·차량 단추로 통화 다루기 | 같음 | 안드로이드·아이폰. 실제 기기의 헤드셋·차량 단추로는 확인하지 않았다 |
 | 친구와 초대 | 친구 요청, 추천 친구, 생일, 초대 링크 | 같음 | 초대는 카카오톡·LINE 등으로 보낸다. 링크 5개와 7일 만료는 우리 값이다 |
@@ -373,6 +376,8 @@ FEEDBACK_EMAIL=<의견 받을 메일 주소>
 | 그림 만들기 | `IMAGE_PROVIDER`, `IMAGE_API_KEY` | 없음(직접 추가) | `stub`(단색 시험용 그림) |
 | 동영상·음성 읽기 | `MEDIA_READER_PROVIDER`, `MEDIA_READER_API_KEY` | 없음(직접 추가) | `stub`(파일 내용을 읽지 않는 시험용 결과) |
 | 금융 계좌 읽기 | `FINANCE_PROVIDER` | 없음(직접 추가) | `stub`(시험용 계좌). `PICKLE_STUB=off` 면 화면에 없다 |
+| 티켓 사기 | `PLAY_BILLING_*`, `APPSTORE_*`([키와 계정](docs/keys.md#앱-안-결제티켓)) | Google Play Developer API, App Store Server API | 시험용 스토어(결제 없이 티켓). `PICKLE_STUB=off` 면 구매가 없다 |
+| 간편결제 | `WALLET_PROVIDER` | 없음(직접 추가) | `stub`(시험용 결제 수단). `PICKLE_STUB=off` 면 화면에 없다 |
 | 첨부 파일 검사 | `FILE_SCANNER_PROVIDER` | 없음(직접 추가) | 검사하지 않는다 |
 | 실제 전화 | `PHONE_LINE=sip`, `PHONE_CARRIER`, `PHONE_SIP_*`([실제 전화](docs/operations.md#실제-전화)) | SIP 회선(`PHONE_CARRIER=koreaaitel`) | 연습 전화 |
 | 음성 인식·합성 | `VOICE_API_URL` | 음성 게이트웨이: CPU 컨테이너(Whisper, Supertonic 3) 또는 Apple silicon mac(Whisper, Qwen3-TTS) | 서버 CPU 의 `voice-cpu` 컨테이너 |
@@ -406,6 +411,7 @@ FEEDBACK_EMAIL=<의견 받을 메일 주소>
 | 금융 계좌 | `server/packages/core/src/connect/finance/index.ts` |
 | 첨부 파일 검사 | `server/packages/events/src/fileScan.ts` |
 | 간편결제 | `server/packages/core/src/purchase/wallet.ts` |
+| 티켓 결제 스토어 | `server/packages/core/src/purchase/appStores.ts`, `server/packages/core/src/purchase/ticketStore.ts` |
 | 날씨·길 찾기·교통 | `server/packages/core/src/travel/services.ts` |
 | 문자 | `server/packages/events/src/sms.ts`, `server/packages/protocol/src/phoneIdentity.ts` |
 | MCP | 코드 없이 서버 목록 파일 |

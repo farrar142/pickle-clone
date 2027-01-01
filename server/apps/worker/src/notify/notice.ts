@@ -47,6 +47,7 @@ const BIRTHDAY_SENT_S = 3 * 24 * 60 * 60;
 
 /** 오늘 생일인 친구를 한 번씩 알린다(명세 21 §16.16). */
 export async function sweepBirthdays(o: { db: Db; redis: Redis; push?: PushSender }, now: Date): Promise<void> {
+  const failed: unknown[] = [];
   for (const due of await birthdaysDue(o.db, now)) {
     const key = `birthday:${due.userId}:${due.peerId}:${due.year}`;
     if (!(await o.redis.set(key, '1', 'EX', BIRTHDAY_SENT_S, 'NX'))) continue;
@@ -55,9 +56,11 @@ export async function sweepBirthdays(o: { db: Db; redis: Redis; push?: PushSende
     } catch (e) {
       // 다음 정리에서 다시 보낸다.
       await o.redis.del(key);
-      throw e;
+      failed.push(e);
     }
   }
+  // 남은 사람에게 다 보낸 뒤에 실패를 알린다.
+  if (failed.length) throw failed[0];
 }
 
 /** 「새 친구 요청」·「친구 요청 수락됨」(명세 21 §6). 설정과 지금도 알릴 일인지는 보내는 때에 본다. */

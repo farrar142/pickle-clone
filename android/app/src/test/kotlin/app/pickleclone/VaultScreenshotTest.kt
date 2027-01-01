@@ -235,7 +235,7 @@ class VaultScreenshotTest {
         await("접근 기록")
         save("vault-apps")
         open("접근 기록")
-        await("저장할 때 암호화해요")
+        await("지금 암호화로 보호하고 있어요")
         save("vault-log")
     }
 
@@ -253,7 +253,7 @@ class VaultScreenshotTest {
         }
         page("연결된 앱 및 서비스")
         open("접근 기록")
-        await("저장할 때 암호화해요")
+        await("지금 암호화로 보호하고 있어요")
         rule.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("카드를 넣었어요"))
         rule.onNodeWithText("카드를 넣었어요").performClick()
         await("넣은 주소")

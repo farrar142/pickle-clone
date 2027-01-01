@@ -547,6 +547,12 @@ docker compose -f docker-compose.prod.yml run --rm worker redelete
 | `USAGE_WEEKLY_UNITS`, `USAGE_MONTHLY_UNITS`, `USAGE_YEARLY_UNITS` | 그 한도가 없다 |
 | `USAGE_EVENT_ID`, `USAGE_EVENT_FROM`, `USAGE_EVENT_UNTIL`, `USAGE_EVENT_TICKETS` | 기간 행사가 없다 |
 | `TICKET_PRICE_HALF`, `TICKET_PRICE_FULL` | 2300, 4600(원) |
+| `PLAY_BILLING_PACKAGE`, `PLAY_BILLING_SERVICE_ACCOUNT_JSON` | 안드로이드 앱에서 티켓을 팔지 않는다 |
+| `APPSTORE_KEY_ID`, `APPSTORE_ISSUER_ID`, `APPSTORE_PRIVATE_KEY`, `APPSTORE_BUNDLE_ID` | 아이폰 앱에서 티켓을 팔지 않는다 |
+| `PLAY_BILLING_PRODUCT_FULL`·`_HALF`, `APPSTORE_PRODUCT_FULL`·`_HALF` | 상품 id 는 `ticket_full`, `ticket_half` |
+| `APPSTORE_SANDBOX` | 운영 App Store 에 확인한다 |
+| `TICKET_STORE_PROVIDER` | 시험용 스토어가 없다 |
+| `WALLET_PROVIDER` | 간편결제가 없다 |
 | `MIN_APP_VERSION_ANDROID`, `MIN_APP_VERSION_IOS`, `IOS_APP_DOWNLOAD_URL` | 업데이트를 요구하지 않는다 |
 | `STORE_REVIEW_PROMPT` | 앱 장터의 평가 창을 요청하지 않는다 |
 | `PRIVACY_EMAIL`, `PRIVACY_POLICY_URL` | 앱이 그 줄을 숨긴다 |
@@ -555,4 +561,4 @@ docker compose -f docker-compose.prod.yml run --rm worker redelete
 | `NAVER_SETUP_ENABLED` | 네이버 메일 설정 맡기기가 꺼진다 |
 | `FINANCE_PROVIDER`, `FILE_SCANNER_PROVIDER` | 금융 계좌 읽기가 없고, 첨부를 검사하지 않는다 |
 | `PARTNER_STUB_ALLOW` | 파트너 어댑터 주소에 `stub` 을 받지 않는다 |
-| `STUB_ALLOW` | 날씨·길 찾기·지도·그림·읽기·파일 검사·금융·기기 확인의 `stub` 값을 비운 것으로 본다 |
+| `STUB_ALLOW` | 날씨·길 찾기·지도·그림·읽기·파일 검사·금융·간편결제·티켓 스토어·기기 확인의 `stub` 값을 비운 것으로 본다 |

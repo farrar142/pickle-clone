@@ -50,6 +50,8 @@ class FakeKeyStore : MasterKeyStore {
     override fun delete(userId: String) {
         keys.remove(userId)
     }
+
+    override fun holdsOnlyOthers(userId: String): Boolean = !keys.containsKey(userId) && keys.isNotEmpty()
 }
 
 /** Block Store 의 가짜. [gate] 를 두면 열릴 때까지 읽기가 끝나지 않는다. */

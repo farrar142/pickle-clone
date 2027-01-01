@@ -3,9 +3,10 @@ import { and, eq, inArray, sql } from 'drizzle-orm';
 import type { Redis } from 'ioredis';
 import { DEFAULT_PROVIDER } from '@pickle/agent';
 import { tasks, users, type Db, type DbExecutor } from '@pickle/db';
-import { createTaskCard, type TaskCardState } from '@pickle/events';
+import { createTaskCard, postMessage, type TaskCardState } from '@pickle/events';
 import { NAVER_SETUP } from '@pickle/protocol';
 import { ACTIVE_STATUSES } from '../task/taskState.js';
+import { dropSealedSetup } from './setupSealed.js';
 
 /** 사용자의 끝나지 않은 설정 작업. 둘을 함께 돌리지 않는다. */
 export async function activeNaverSetup(db: DbExecutor, userId: string): Promise<string | null> {
@@ -45,4 +46,14 @@ export async function createNaverSetup(deps: { db: Db; redis: Redis }, o: { user
     throw e;
   }
   return made;
+}
+
+export const SETUP_LEFTOVER_TEXT = '네이버에 만들어진 「Pickle」 애플리케이션 비밀번호는 지워 주세요.';
+export const SETUP_LEFTOVER_MAYBE_TEXT = '네이버에 「Pickle」 애플리케이션 비밀번호가 만들어졌을 수 있어요. 네이버에서 확인하고 있으면 지워 주세요.';
+
+/** 휴대폰이 아직 받지 않은 설정을 그만둔다. 치운 것이 있으면 알리고 true. */
+export async function giveUpSetup(deps: { db: Db; redis: Redis }, userId: string, taskId: string): Promise<boolean> {
+  if (!(await dropSealedSetup(deps.redis, userId, taskId))) return false;
+  await postMessage(deps.db, deps.redis, { userId, role: 'pickle', kind: 'text', body: { text: '네이버 메일 설정을 그만뒀어요. 네이버에 만들어진 「Pickle」 애플리케이션 비밀번호는 지워 주세요.' }, clientId: `naver-setup-dropped:${taskId}` });
+  return true;
 }

@@ -11,6 +11,7 @@ import androidx.compose.ui.test.performClick
 import app.pickleclone.designsystem.PickleTheme
 import app.pickleclone.ui.KeySendScreen
 import app.pickleclone.ui.KeySetupContent
+import app.pickleclone.ui.KeySetupScreen
 import app.pickleclone.ui.LocalTransferDevice
 import androidx.compose.runtime.CompositionLocalProvider
 import app.pickleclone.ui.SendConfirm
@@ -29,6 +30,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -60,6 +62,24 @@ class KeyTransferScreenTest {
         }
         compose.onNodeWithText("다른 기기에서 가져오기").performClick()
         compose.runOnIdle { assertEquals(1, received) }
+    }
+
+    @Test
+    fun `이 기기에 다른 계정의 키만 있으면 계정이 다르다고 알리고 로그아웃한다`() {
+        val server = FakeServer()
+        val node = FakeVault(server)
+        node.keyStore.keys["other-user"] = ByteArray(32)
+        val vault = node.vault(Harness(server))
+        var signedOut = 0
+        compose.setContent { PickleTheme { KeySetupScreen(vault) { signedOut++ } } }
+        compose.waitUntil(5_000) { compose.onAllNodes(hasText("이 기기의 로그인 계정이 달라요", substring = true)).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("로그아웃").performClick()
+        compose.runOnIdle {
+            assertEquals(1, signedOut)
+            // 키를 바꾸던 것으로 적어 두지 않는다.
+            assertNull(node.pending.pending)
+        }
+        server.shutdown()
     }
 
     @Test

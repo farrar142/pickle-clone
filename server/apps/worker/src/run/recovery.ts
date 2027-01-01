@@ -11,6 +11,8 @@ import { stuckAnswers } from '@pickle/core/task/permission.js';
 import { expireCode } from '@pickle/core/purchase/vaultInput.js';
 import { LockBusy, type UserLock } from '@pickle/core/base/userLock.js';
 import { forgetLive } from '../task/takeover.js';
+import { dropSealedSetup, setupWasPressed } from '@pickle/core/connect/setupSealed.js';
+import { SETUP_LEFTOVER_MAYBE_TEXT, SETUP_LEFTOVER_TEXT } from '@pickle/core/connect/setupTask.js';
 import type { ComputerProvider } from '../computer/computer.js';
 import { hasCheckpoint } from './graph/rows.js';
 
@@ -107,7 +109,15 @@ async function closeFailed(db: Db, redis: Redis, o: { userId: string; taskId: st
   await postMessage(db, redis, { userId, role: 'pickle', kind: 'text', body: { text: taskFailedText(o.code), [SYSTEM_BODY_FLAG]: true }, clientId: `task-failed:${taskId}` }).catch((e) =>
     console.error('[worker] 중단 안내 실패', { taskId }, e),
   );
+  // 네이버 메일 설정이 「생성하기」를 누른 뒤에 끊겼다. 남은 잠긴 글은 치우고 알린다.
+  await tellSetupLeftover(db, redis, userId, taskId).catch((e) => logFailure('naver_setup_not_told', { taskId }, e));
   return true;
+}
+
+async function tellSetupLeftover(db: Db, redis: Redis, userId: string, taskId: string): Promise<void> {
+  if (!(await setupWasPressed(redis, userId, taskId))) return;
+  const held = await dropSealedSetup(redis, userId, taskId);
+  await postMessage(db, redis, { userId, role: 'pickle', kind: 'text', body: { text: held ? SETUP_LEFTOVER_TEXT : SETUP_LEFTOVER_MAYBE_TEXT, [SYSTEM_BODY_FLAG]: true }, clientId: `task-leftover:${taskId}` });
 }
 
 /** 쥔 job 이 내리고도 남을 만큼 `hold_until` 뒤에 주는 여유. */

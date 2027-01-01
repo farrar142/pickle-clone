@@ -84,6 +84,8 @@ services:
       PHONE_STUB_ALLOW: ""
       PHONE_STUB_TOKEN: ""
       DEV_VOICE_ALLOW: ""
+      # 동의 화면 주소 바꾸기는 스테이징에서만 쓴다.
+      DEV_AUTHORIZE_OPEN: ""
     volumes:
       - miniodata:/minio-data:ro
       - appkeys:/var/lib/pickle-keys
@@ -137,6 +139,8 @@ services:
       PHONE_STUB_ALLOW: ""
       PHONE_STUB_TOKEN: ""
       DEV_VOICE_ALLOW: ""
+      # 동의 화면 주소 바꾸기는 스테이징에서만 쓴다.
+      DEV_AUTHORIZE_OPEN: ""
     volumes:
       - appkeys:/var/lib/pickle-keys
       - ${MCP_SERVERS_FILE:-/dev/null}:/etc/pickle/mcp-servers.json:ro

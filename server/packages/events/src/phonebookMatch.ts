@@ -1,7 +1,7 @@
 // 주소록의 번호로 피클 사용자를 맞춘다(명세 17 §5). 인증한 계정의 주소록에서, 인증했고 찾기를 켠 계정만 찾는다.
 import { and, asc, count, eq, gt, inArray, isNull, ne, notExists, or, sql, type SQL } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
-import { blocks, contactGroupMembers, contacts, invites, peerErrands, phonebookEntries, phonebookLinks, phonebookNumbers, phonebookProbes, phonebookSyncs, phonebookUnlinked, pickles, users, verifiedPhones, type DbExecutor } from '@pickle/db';
+import { blocks, contactGroupMembers, contacts, invites, peerErrands, neverItems, phonebookEntries, phonebookLinks, phonebookNumbers, phonebookProbes, phonebookSyncs, phonebookUnlinked, pickles, users, verifiedPhones, type DbExecutor } from '@pickle/db';
 import { ownMobileNumber, type LinkedPhonebookDto, type PhonebookAskDto } from '@pickle/protocol';
 import { publishEvent } from './bus.js';
 import { contactNames } from './contactNames.js';
@@ -246,7 +246,9 @@ export async function dropOrphanContacts(deps: PhonebookMatchDeps, userId?: stri
       const [c] = await orphans(w.tx, eq(contacts.id, found.id));
       if (!c) return;
       const [grouped] = await w.tx.select({ id: contactGroupMembers.contactId }).from(contactGroupMembers).where(eq(contactGroupMembers.contactId, c.id)).limit(1);
-      if (c.touched || c.note || c.muted || grouped || (await talked(w.tx, c.userId, c.peer))) {
+      // 말하지 않기 줄은 연락처와 함께 지워진다.
+      const [never] = await w.tx.select({ id: neverItems.id }).from(neverItems).where(eq(neverItems.contactId, c.id)).limit(1);
+      if (c.touched || c.note || c.muted || grouped || never || (await talked(w.tx, c.userId, c.peer))) {
         await w.tx.update(contacts).set({ fromPhonebook: false }).where(eq(contacts.id, c.id));
       } else {
         await w.tx.delete(contacts).where(eq(contacts.id, c.id));

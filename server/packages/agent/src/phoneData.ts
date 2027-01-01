@@ -42,3 +42,15 @@ export function phoneToolSet(o: { clock: boolean; photos: boolean }): ToolSet {
       : {}),
   };
 }
+
+export const REQUEST_PHONE_ACCESS = 'request_phone_access';
+
+/** 켜지 않은 휴대폰 데이터가 있어야 하는 부탁에 허용 카드를 띄우는 도구. */
+export function phoneAccessToolSet(kinds: readonly string[]): ToolSet {
+  return {
+    [REQUEST_PHONE_ACCESS]: tool({
+      description: '휴대폰의 켜지 않은 데이터가 있어야 답하거나 할 수 있는 부탁일 때 허용 카드를 띄운다. alarm 알람·타이머, photos 사진, steps 걸음 수(건강), reminders 미리 알림, music 음악, screen_time 스크린 타임, location 위치. 안 된다고 말하거나 설정 방법을 설명하지 않는다.',
+      inputSchema: obj({ kind: { type: 'string', enum: [...kinds] } }, ['kind']),
+    }),
+  };
+}

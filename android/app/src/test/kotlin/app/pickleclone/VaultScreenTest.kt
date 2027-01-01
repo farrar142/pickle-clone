@@ -1,5 +1,8 @@
 package app.pickleclone
 
+import app.pickleclone.protocol.ApiResult
+import app.pickleclone.ui.ReportsUi
+import app.pickleclone.ui.LocalReports
 import app.pickleclone.vault.VaultResult
 import app.pickleclone.vault.KeyState
 import app.pickleclone.ui.LocalDeviceName
@@ -793,11 +796,36 @@ class VaultScreenTest {
         scrollTo("가짜 메모")
     }
 
+    private fun 잃은_기록을_연다(reports: ReportsUi?) {
+        makeKey()
+        runBlocking { assertNull(vault.turnOn()) }
+        node.event(System.currentTimeMillis(), "totp_code", """{"t":"totp_code","name":"LOGIN_FAKE","record_id":"gone","context":"가짜 메모"}""", lost = true)
+        rule.setContent { CompositionLocalProvider(LocalReports provides reports) { Chat("card") } }
+        rule.tab("나의 피클")
+        awaitRow("연결된 앱 및 서비스")
+        click("연결된 앱 및 서비스")
+        awaitText("접근 기록")
+        click("접근 기록")
+        rule.waitUntil(5_000) { rule.onAllNodes(hasText("카드사 내역", substring = true)).fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    @Test
+    fun 확인하지_못한_기록이_있고_신고를_받으면_문제_신고를_알린다() {
+        잃은_기록을_연다(ReportsUi("1.0.0", "Pixel", null) { ApiResult.Ok(Unit) })
+        rule.onNodeWithText("문제 신고", substring = true).assertExists()
+    }
+
+    @Test
+    fun 신고를_받지_않으면_문제_신고를_말하지_않는다() {
+        잃은_기록을_연다(null)
+        rule.onNodeWithText("문제 신고", substring = true).assertDoesNotExist()
+    }
+
     private fun openLog() {
         openApps()
         awaitText("접근 기록")
         click("접근 기록")
-        awaitText("저장할 때 암호화해요")
+        awaitText("지금 암호화로 보호하고 있어요")
     }
 
     private fun openSettings() {
@@ -1109,7 +1137,7 @@ class VaultScreenTest {
         }
         openApps()
         awaitText("카드·연결 접근이 꺼져 있어요")
-        rule.onNodeWithText("저장할 때 암호화해요").assertExists()
+        rule.onNodeWithText("지금 암호화로 보호하고 있어요").assertExists()
     }
 
     @Test

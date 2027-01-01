@@ -1,5 +1,6 @@
 // 작업 목록·상세·취소 `/v1/tasks` 와 「한 일」 `/v1/history`(명세 16 §5). 남의 작업은 없는 것(404)이다.
 import { and, asc, desc, eq, inArray, isNotNull, isNull, ne, or, sql, type SQL } from 'drizzle-orm';
+import { giveUpSetup } from '@pickle/core/connect/setupTask.js';
 import type { AnyPgColumn } from 'drizzle-orm/pg-core';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { artifacts, automations, cards, contacts, messages, pendingActions, peerErrands, phoneCalls, schedules, scheduleRuns, tasks, taskSteps, notRewound } from '@pickle/db';
@@ -139,11 +140,13 @@ export function registerTaskRoutes(app: FastifyInstance, ctx: AppContext): void 
 
   route('POST', '/v1/tasks/:id/cancel', async (_req, reply, userId, id) => {
     const task = await own(userId, id);
+    // 네이버 메일 설정은 끝난 뒤에도 휴대폰이 받기 전이면 그만둘 수 있다.
+    const gaveUp = await giveUpSetup({ db, redis }, userId, id);
     // 요청을 한 번 적었으면 몇 번을 불러도 받아들인다.
     if (task.cancelRequestedAt) return reply.status(204).send();
     const deps = { db, redis, computerQueue, log: (event: string, c: Record<string, unknown>, e: unknown) => app.log.error({ ...c, err: e }, event) };
     const reached = await interruptTask(deps, { userId, taskId: id, kind: 'cancel', text: CANCEL_TEXT });
-    if (!reached && !(await own(userId, id)).cancelRequestedAt) throw new ApiError(409, 'task_ending', '이미 끝나서 취소하지 못했어요.');
+    if (!reached && !gaveUp && !(await own(userId, id)).cancelRequestedAt) throw new ApiError(409, 'task_ending', '이미 끝나서 취소하지 못했어요.');
     return reply.status(204).send();
   });
 
