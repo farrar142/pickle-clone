@@ -1,5 +1,5 @@
 {
-  "id": "2c319361-b3d4-463e-a869-ba8063a7d788",
+  "id": "7aa4d0bf-dba6-4e39-a049-73f361ba2ae3",
   "prevId": "21647efe-bcdb-436a-aac4-76cd1ccb2312",
   "version": "7",
   "dialect": "postgresql",
@@ -5378,7 +5378,7 @@
       "checkConstraints": {
         "pending_actions_kind_check": {
           "name": "pending_actions_kind_check",
-          "value": "\"pending_actions\".\"kind\" IN ('connect', 'calendar_add', 'calendar_change', 'calendar_delete', 'mail_change', 'mail_send', 'phone_call', 'automation_offer', 'mcp_add')"
+          "value": "\"pending_actions\".\"kind\" IN ('connect', 'calendar_add', 'calendar_change', 'calendar_delete', 'mail_change', 'phone_call', 'automation_offer', 'mcp_add')"
         },
         "pending_actions_state_check": {
           "name": "pending_actions_state_check",
@@ -9251,6 +9251,13 @@
         },
         "notify_friend_accept": {
           "name": "notify_friend_accept",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": true
+        },
+        "notify_chat": {
+          "name": "notify_chat",
           "type": "boolean",
           "primaryKey": false,
           "notNull": true,

@@ -4,8 +4,8 @@ import { and, eq, inArray, isNotNull, isNull, lt, ne, or, sql } from 'drizzle-or
 import { automations, connectFlows, connections, memories, memorySources, pendingActions, cards, schedules, syncJobs, vaultKeys, phonebookEntries, phonebookSyncs } from '@pickle/db';
 import { connectionToolSet, readerProviders, type AgentCall } from '@pickle/agent';
 import { hasCalendarDevice, missingConnection, patchCardTx, postMessage, publishEnvelope, triggerOf, type Envelope } from '@pickle/events';
-import { GOOGLE_CALENDAR_SCOPE, GOOGLE_MAIL_SCOPE, GOOGLE_MAIL_WRITE_SCOPE, NAVER_FLOW, readScopes, unreadScopes, type ConnectionFailedReason, type ConnectProvider, type ConnectTarget, type NaverFlowPayload, type PatchOp } from '@pickle/protocol';
-import { VaultError, type VaultRecord } from '@pickle/vault';
+import { itemBindBytes, VaultError, verifyVaultSignature, type VaultRecord } from '@pickle/vault';
+import { NAVER_SITE, GOOGLE_CALENDAR_SCOPE, GOOGLE_MAIL_SCOPE, GOOGLE_MAIL_WRITE_SCOPE, NAVER_FLOW, readScopes, unreadScopes, type ConnectionFailedReason, type ConnectProvider, type ConnectTarget, type NaverFlowPayload, type PatchOp } from '@pickle/protocol';
 import type { ConnectJob } from '@pickle/queues';
 import { pauseAutomation } from './engine.js';
 import { isKorean } from '../base/phonebook.js';
@@ -14,7 +14,7 @@ import type { FeatureDeps, WorkerFeature } from '../base/feature.js';
 import { emit } from '../connect/events.js';
 import { accountOf, ConnectionClosed, exchangeCode, GOOGLE_SITE, revokeGoogle, revokeToken, type TokenAnswer } from '../connect/google.js';
 import { NODE_FLOW, nodeGoogle } from '../connect/node.js';
-import { ImapError, imapLogin, openAppPassword } from '../connect/imap.js';
+import { ImapError, imapLogin, nodeNaver, openAppPassword } from '../connect/imap.js';
 import { markReconnect, offerConnectCard } from '../connect/reconnect.js';
 import { connectedServices } from '../connect/state.js';
 
@@ -214,6 +214,21 @@ async function nodeGrant(deps: FeatureDeps, flow: { userId: string; state: strin
   };
 }
 
+/** 노드가 두 메일 주소에 로그인해 본다. 기록에 든 계정이 말한 주소와 같아야 한다. */
+async function verifyNaver(deps: FeatureDeps, o: { userId: string; record: VaultRecord; bind: string; signPk: string; keyId: string; email: string }): Promise<void> {
+  const bytes = itemBindBytes({ userId: o.userId, recordIds: [o.record.id], sites: [NAVER_SITE], allowPlain: false });
+  const node = deps.vault?.connected;
+  if (!node || o.record.key_id !== o.keyId || !verifyVaultSignature(o.signPk, bytes, o.bind)) throw new Rejected('failed');
+  let answer;
+  try {
+    answer = await node.mailVerify({ userId: o.userId, record: o.record, context: '네이버 메일 연결' });
+  } catch (e) {
+    throw new Rejected(e instanceof VaultError && e.code === 'delegation_absent' ? 'access_off' : 'failed');
+  }
+  if (answer.result === 'login_refused') throw new Rejected('auth');
+  if (answer.result !== 'ok' || (JSON.parse(answer.data.toString()) as { identity?: string }).identity?.toLowerCase() !== o.email.toLowerCase()) throw new Rejected('failed');
+}
+
 /** 비밀번호로 IMAP 에 로그인해 본 뒤에만 연결을 만든다. */
 async function saveNaver(deps: FeatureDeps, flow: { userId: string; connectionId: string | null }, payload: NaverFlowPayload): Promise<Connection> {
   const { userId } = flow;
@@ -222,9 +237,13 @@ async function saveNaver(deps: FeatureDeps, flow: { userId: string; connectionId
   const [key] = await deps.db.select().from(vaultKeys).where(eq(vaultKeys.userId, userId)).limit(1);
   if (!key) throw new Rejected('failed');
   try {
-    const password = await openAppPassword(deps, { userId, record, bind: payload.bind, signPk: key.signPk, keyId: key.keyId, context: '네이버 메일 연결' });
-    await (await imapLogin(deps.connect.naverImap, payload.email, password)).close();
+    if (record.kind === 'app_password') await verifyNaver(deps, { userId, record, bind: payload.bind, signPk: key.signPk, keyId: key.keyId, email: payload.email });
+    else {
+      const password = await openAppPassword(deps, { userId, record, bind: payload.bind, signPk: key.signPk, keyId: key.keyId, context: '네이버 메일 연결' });
+      await (await imapLogin(deps.connect.naverImap, payload.email, password)).close();
+    }
   } catch (e) {
+    if (e instanceof Rejected) throw e;
     if (e instanceof ImapError && e.code === 'auth') throw new Rejected('auth');
     throw new Rejected(e instanceof ConnectionClosed && e.reason === 'locked' ? 'access_off' : 'failed');
   }
@@ -236,7 +255,7 @@ async function saveNaver(deps: FeatureDeps, flow: { userId: string; connectionId
   const values = {
     accountEmail: payload.email,
     granted: { mail: true, calendar: false },
-    keyRecord: record,
+    keyRecord: record.kind === 'vault_secret' && nodeNaver(deps) ? { ...record, release: true } : record,
     bind: payload.bind,
     status: 'connected' as const,
     mailOn: existing ? existing.mailOn : true,

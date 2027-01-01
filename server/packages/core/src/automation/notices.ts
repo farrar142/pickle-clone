@@ -117,7 +117,7 @@ async function flushHeld(deps: FeatureDeps): Promise<void> {
       if (inBriefingWindow(now, user.timezone) && (await briefingComing(tx, userId, now, user.timezone))) return null;
       return takeHeld(tx, userId);
     });
-    if (held?.automationId) await deps.push.sendNotice?.(userId, { type: 'schedule', scheduleId: held.automationId, title: heldPushTitle(held.count) });
+    if (held?.automationId) await deps.push.sendNotice?.(userId, { type: 'schedule', scheduleId: held.automationId, title: heldPushTitle(held.count) }, held.asks ? { chatPost: false } : undefined);
   }
 }
 

@@ -4,9 +4,9 @@ import { connections } from '@pickle/db';
 import type { FeatureDeps } from '@pickle/core/base/feature.js';
 import { gmailSink, gmailSource, googleCalendarSource } from './gmail.js';
 import { ConnectionClosed, openGoogle } from '@pickle/core/connect/google.js';
-import { openNaverMail, openNaverPassword } from '@pickle/core/connect/imap.js';
+import { openNaverMail, openNaverPassword, openNodeNaver } from '@pickle/core/connect/imap.js';
 import type { CalendarSource, MailSink, MailSource } from './mail.js';
-import { naverSink, naverSource } from './naver.js';
+import { naverSink, naverSource, nodeSubmit, smtpSubmit } from './naver.js';
 
 export type SourceDeps = Pick<FeatureDeps, 'db' | 'redis' | 'push' | 'connect' | 'vault'>;
 export interface SourceRequest {
@@ -16,7 +16,7 @@ export interface SourceRequest {
   context: string;
 }
 
-async function providerOf(deps: SourceDeps, o: SourceRequest) {
+export async function providerOf(deps: SourceDeps, o: SourceRequest) {
   const [row] = await deps.db.select({ provider: connections.provider }).from(connections).where(and(eq(connections.id, o.connectionId), eq(connections.userId, o.userId))).limit(1);
   if (!row) throw new ConnectionClosed('gone');
   return row.provider;
@@ -40,7 +40,14 @@ export async function openMailSource(deps: SourceDeps, o: SourceRequest): Promis
 
 export async function openMailSink(deps: SourceDeps, o: SourceRequest): Promise<MailSink> {
   if ((await providerOf(deps, o)) === 'naver') {
-    return naverSink({ ...(await openNaverPassword(deps, o)), smtp: deps.connect.naverSmtp });
+    const node = await openNodeNaver(deps, o);
+    if (!node) {
+      const { email, password } = await openNaverPassword(deps, o);
+      return naverSink({ email, submit: smtpSubmit(deps.connect.naverSmtp, email, password) });
+    }
+    const [row] = await deps.db.select({ email: connections.accountEmail }).from(connections).where(and(eq(connections.id, o.connectionId), eq(connections.userId, o.userId))).limit(1);
+    if (!row) throw new ConnectionClosed('gone');
+    return naverSink({ email: row.email, submit: nodeSubmit(node) });
   }
   const { google, call } = await googleCall(deps, o);
   return gmailSink(google.gmailUrl, call);

@@ -171,7 +171,11 @@ interface ContactsService {
     suspend fun errands(contact: String): ApiResult<List<ErrandSummary>>
     suspend fun proposals(errandId: String): ApiResult<List<ErrandProposal>>
     suspend fun neverItems(): ApiResult<List<NeverItem>>
-    suspend fun addNever(text: String): ApiResult<Unit>
+    /** [contactId] 가 있으면 그 사람에게만 말하지 않는다. */
+    suspend fun addNever(text: String, contactId: String? = null): ApiResult<Unit>
+
+    /** 그 사람에게만 말하지 않는 것. 옛 서버는 404 다. */
+    suspend fun contactNever(contactId: String): ApiResult<List<NeverItem>>
     suspend fun deleteNever(id: String): ApiResult<Unit>
     suspend fun facts(): ApiResult<List<Fact>>
     suspend fun updateFact(id: String, text: String, category: String, minLevel: String): ApiResult<Unit>
@@ -257,14 +261,17 @@ class ContactsApi(
 
     override suspend fun neverItems() = get("v1/peer/never") { list(NeverItem.serializer(), it) }
 
-    override suspend fun addNever(text: String) = call("POST", "v1/peer/never", body("text" to text)) { }
+    override suspend fun addNever(text: String, contactId: String?) =
+        call("POST", "v1/peer/never", body("text" to text, "contactId" to contactId)) { }
+
+    override suspend fun contactNever(contactId: String) = get("v1/contacts/$contactId/never") { list(NeverItem.serializer(), it) }
 
     override suspend fun deleteNever(id: String) = call("DELETE", "v1/peer/never/$id") { }
 
     override suspend fun facts() = get("v1/facts") { list(Fact.serializer(), it) }
 
     override suspend fun updateFact(id: String, text: String, category: String, minLevel: String) =
-        call("PATCH", "v1/facts/$id", body("text" to text, "category" to category, "minLevel" to minLevel)) { }
+        call("PATCH", "v1/facts/$id", body("text" to text, "category" to category, "minLevel" to minLevel, "chosen" to true)) { }
 
     override suspend fun deleteFact(id: String) = call("DELETE", "v1/facts/$id") { }
 

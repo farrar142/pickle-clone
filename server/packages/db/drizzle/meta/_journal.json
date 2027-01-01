@@ -509,8 +509,22 @@
     {
       "idx": 72,
       "version": "7",
-      "when": 1798776047489,
-      "tag": "0072_mail_send",
+      "when": 1798776080462,
+      "tag": "0072_notify_chat",
+      "breakpoints": true
+    },
+    {
+      "idx": 73,
+      "version": "7",
+      "when": 1798776786710,
+      "tag": "0073_never_contact",
+      "breakpoints": true
+    },
+    {
+      "idx": 74,
+      "version": "7",
+      "when": 1798777488689,
+      "tag": "0074_mail_send",
       "breakpoints": true
     }
   ]

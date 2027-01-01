@@ -215,7 +215,7 @@ class PhoneContactsScreenTest {
         scrollTap("주소록에서 온 사람")
         rule.onAllNodes(hasText("친한 사이")).onLast().performClick()
         rule.waitUntil(5_000) { rule.waitForIdle(); contacts.phonebookLevel == "close" }
-        scrollTap("옮기기")
+        rule.onAllNodes(hasText("추가하기")).onLast().performScrollTo().performClick()
         // 고르기의 첫 줄.
         rule.onAllNodes(hasText("주소록에서 온 사람")).onFirst().performScrollTo().performClick()
         rule.onAllNodes(isToggleable().and(hasText("엄마"))).onFirst().assertIsOn()

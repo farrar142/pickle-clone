@@ -22,10 +22,10 @@ const RECORD_ID = /^[A-Za-z0-9_-]{8,128}$/;
 /** 저장 값 12,000바이트를 봉한 `ct` 의 b64 보다 넉넉히. */
 const MAX_CT = 24_000;
 
-export function parseRecord(raw: unknown, owner: VaultOwner, kind: VaultRecord['kind']): VaultRecord {
+export function parseRecord(raw: unknown, owner: VaultOwner, kind: VaultRecord['kind'], holder: VaultRecord['provider'] = 'vault'): VaultRecord {
   if (!isObject(raw) || !onlyKeys(raw, RECORD_KEYS)) throw badRequest();
   const { v, id, user_id, key_id, custody, nonce, ct, provider } = raw;
-  if (v !== 1 || custody !== 'enclave' || provider !== 'vault' || raw.kind !== kind) throw badRequest();
+  if (v !== 1 || custody !== 'enclave' || provider !== holder || raw.kind !== kind) throw badRequest();
   if (typeof id !== 'string' || !RECORD_ID.test(id) || user_id !== owner.userId) throw badRequest();
   if (key_id !== owner.keyId) throw new ApiError(409, 'key_mismatch', '암호화 키가 달라요.');
   if (typeof nonce !== 'string' || nonce.length > 64 || !B64.test(nonce)) throw badRequest();

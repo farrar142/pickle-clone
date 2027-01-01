@@ -1,3 +1,4 @@
+import { nodeNaver } from '@pickle/core/connect/imap.js';
 import { APP_PLATFORMS, type AppPlatform } from '@pickle/protocol';
 // 메일·일정 연결(명세 06 §4·§11). api 는 토큰·비밀번호를 만지지 않는다: 교환·로그인·저장·회수는 worker 의 `connect` 작업이 한다.
 import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, ne, sql } from 'drizzle-orm';
@@ -123,11 +124,13 @@ export function registerConnectionRoutes(app: FastifyInstance, ctx: AppContext):
     return key;
   };
 
+  const naverDeps = { vault: ctx.vault?.secrets ?? undefined, connect: ctx.connect };
+
   route('GET', '/v1/connections', async (_req, _reply, userId): Promise<ConnectionsResponse> => {
     const phoneActions = await phoneModes(userId);
     if (!ctx.connect.enabled) return { available: [], connections: [], phoneActions };
     const rows = await db.select().from(connections).where(eq(connections.userId, userId)).orderBy(asc(connections.createdAt), asc(connections.id));
-    return { available: ctx.canRead(userId) ? availableProviders(ctx.connect) : [], connections: await Promise.all(rows.map(wire)), reader: ctx.readerModel(userId), phoneActions };
+    return { ...(nodeNaver(naverDeps) ? { naverNode: true } : {}), available: ctx.canRead(userId) ? availableProviders(ctx.connect) : [], connections: await Promise.all(rows.map(wire)), reader: ctx.readerModel(userId), phoneActions };
   });
 
   route('POST', '/v1/connections/google/start', async (req, _reply, userId, sessionId): Promise<GoogleStartResponse> => {
@@ -265,7 +268,10 @@ export function registerConnectionRoutes(app: FastifyInstance, ctx: AppContext):
 
     const connectionId = await reconnectTarget(userId, body, 'naver');
     const key = await accessibleKey(userId);
-    const record = parseRecord(body.record, { userId, keyId: key.keyId, signPk: key.signPk }, 'vault_secret');
+    // 노드가 드는 기록(`app_password`)은 노드를 거치는 서버만 받는다. 옛 앱의 `vault_secret` 은 그대로 받는다.
+    const held = isObject(body.record) && body.record.kind === 'app_password' && nodeNaver(naverDeps);
+    const owner = { userId, keyId: key.keyId, signPk: key.signPk };
+    const record = held ? parseRecord(body.record, owner, 'app_password', 'naver_mail') : parseRecord(body.record, owner, 'vault_secret');
     if (!verifyVaultSignature(key.signPk, itemBindBytes({ userId, recordIds: [record.id], sites: [NAVER_SITE], allowPlain: false }), body.bind)) {
       throw new ApiError(400, 'bad_bind', '서명이 맞지 않아요.');
     }

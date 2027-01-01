@@ -8,7 +8,7 @@ import { DEFAULT_TIME_ZONE, languageOf, isSpoken, saidText } from '@pickle/proto
 import type { FeatureDeps, WorkerFeature } from '@pickle/core/base/feature.js';
 import { proposeFromMail } from '../connect/addEvent.js';
 import { ConnectionClosed } from '@pickle/core/connect/google.js';
-import { parseLookUp, searchConnections, type LookUpArgs } from '../connect/lookUp.js';
+import { NAVER_SCOPE_TEXT, parseLookUp, searchConnections, type LookUpArgs } from '../connect/lookUp.js';
 import type { CheckableMail } from '../connect/mail.js';
 import { stripLinks } from '@pickle/core/connect/mask.js';
 import { hasCalendarDevice } from '@pickle/events';
@@ -19,6 +19,7 @@ import { answeringView } from '@pickle/core/chat/turn.js';
 
 export const LOOKING_TEXT = '찾아볼게요';
 export const NOTHING_TEXT = '찾아봤지만 해당하는 것이 없어요.';
+export const NOT_SEEN_TEXT = '찾아본 범위에서는 못 찾았어요.';
 export const FAILED_TEXT = '찾지 못했어요. 잠시 뒤에 다시 물어봐 주세요.';
 export const CLOSED_TEXT: Record<ConnectionClosed['reason'], string> = {
   locked: '접근이 꺼져 있어 지금은 읽지 못해요. 앱을 연 뒤 다시 물어봐 주세요.',
@@ -102,7 +103,7 @@ export async function answerLookUp(deps: FeatureDeps, o: LookUpRequest): Promise
     const found = await searchConnections(deps, o.userId, o.args, timeZone, mails, notes);
     const tail = notes.map((n) => `\n\n${n}`).join('');
     if (found.length === 0) {
-      await say({ text: `${NOTHING_TEXT}${tail}` });
+      await say({ text: `${notes.includes(NAVER_SCOPE_TEXT) ? NOT_SEEN_TEXT : NOTHING_TEXT}${tail}` });
       return false;
     }
     if (o.args.purpose === 'add_event') return await proposeFromMail(deps, o, { mails, lines: found, timeZone });

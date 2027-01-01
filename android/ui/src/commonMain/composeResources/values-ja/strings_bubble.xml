@@ -19,4 +19,12 @@
     <string name="conversation_info_files">ファイル・写真</string>
     <string name="conversation_info_empty">やりとりしたファイルはありません</string>
     <string name="conversation_info_more">もっと見る</string>
+    <string name="conversation_alerts">通知</string>
+    <string name="conversation_alerts_off">通知オフ</string>
+    <string name="send_delivered">配信済み</string>
+    <string name="send_queued">送信待ち · 接続を確認してください</string>
+    <string name="send_read">既読</string>
+    <string name="send_returned">メッセージを送れませんでした。文章は入力欄にあります。</string>
+    <string name="send_sent">送信済み</string>
+    <string name="send_unconfirmed">❗ 確認が必要 · タップして再試行</string>
 </resources>

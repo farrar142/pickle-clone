@@ -8,7 +8,7 @@ import { DEFAULT_TIME_ZONE, wallTime, type MailTrigger } from '@pickle/protocol'
 import { proposeFromNewMail } from '../connect/addEvent.js';
 import { ConnectionClosed } from '@pickle/core/connect/google.js';
 import { gmailSource } from '../connect/gmail.js';
-import { loginNaver } from '@pickle/core/connect/imap.js';
+import { loginNaver, openNodeNaver } from '@pickle/core/connect/imap.js';
 import { mailLines } from '../connect/lookUp.js';
 import { gmailWatch, imapWatch, type MailPosition, type MailWatch, type WatchedMail } from '../connect/mailWatch.js';
 import { isPrivateSubject, isSecretMail, isSensitiveMail, maskOutside, narrowingWords, outsideLine, topicsOfMail } from '@pickle/core/connect/mask.js';
@@ -17,7 +17,7 @@ import { notifySchedule } from '@pickle/core/schedule/runs.js';
 import type { AutomationRow, ConnectionRow, ConnectionWatcher, Signal } from '@pickle/core/base/automationContract.js';
 import { droppedSince, saveWatchCursor, watchCursor } from './cursor.js';
 import { readFailed } from './failure.js';
-import { watchSecret } from './secrets.js';
+import { WATCH_CONTEXT, watchSecret } from './secrets.js';
 import { takeUsage } from './usage.js';
 
 const MINUTE = 60_000;
@@ -81,6 +81,10 @@ export function passesPrivateFilters(mail: Pick<WatchedMail, 'skip' | 'bulk' | '
 const senderName = (from: string): string => /^\s*"?(.*?)"?\s*<[^<>]*>\s*$/.exec(from)?.[1] || from;
 
 async function openWatch(deps: FeatureDeps, connection: ConnectionRow): Promise<MailWatch> {
+  if (connection.provider === 'naver') {
+    const node = await openNodeNaver(deps, { userId: connection.userId, connectionId: connection.id, context: WATCH_CONTEXT });
+    if (node) return imapWatch(node, connection.accountEmail);
+  }
   const secret = await watchSecret(deps, connection);
   if (secret.provider === 'naver') return imapWatch(await loginNaver(deps, { userId: connection.userId, connectionId: connection.id }, secret), secret.email);
   if (!deps.connect.google) throw new ConnectionClosed('error');

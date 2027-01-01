@@ -19,4 +19,12 @@
     <string name="conversation_info_files">Files and photos</string>
     <string name="conversation_info_empty">No files shared yet</string>
     <string name="conversation_info_more">Show more</string>
+    <string name="conversation_alerts">Notifications</string>
+    <string name="conversation_alerts_off">Notifications off</string>
+    <string name="send_delivered">Delivered</string>
+    <string name="send_queued">Waiting to send · check your connection</string>
+    <string name="send_read">Read</string>
+    <string name="send_returned">Your message wasn\'t sent. The text is in the input box.</string>
+    <string name="send_sent">Sent</string>
+    <string name="send_unconfirmed">❗ Check needed · tap to retry</string>
 </resources>

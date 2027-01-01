@@ -282,7 +282,7 @@ services:
       CREDENTIAL_ENCLAVE_LOG_BUCKETS: "1"
       CREDENTIAL_ENCLAVE_SLOTS: "64"
       CREDENTIAL_ENCLAVE_LOG_ENDPOINT: http://vault-gate:9000
-    networks: [vault-node]
+    networks: [vault-node, vault-out]
     mem_limit: 256m
     restart: unless-stopped
 
@@ -367,6 +367,8 @@ networks:
     internal: true
   vault-node:
     internal: true
+  # 노드만 붙는다. 연결한 앱·메일의 요청을 노드가 직접 보낸다.
+  vault-out:
   # 밖(모델 API)으로 나가야 해서 internal 이 아니다.
   claude-bridge:
   extract:

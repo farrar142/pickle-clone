@@ -49,6 +49,8 @@ export const users = pgTable('users', {
   /** 「새 친구 요청」·「친구 요청 수락됨」(명세 21 §6). */
   notifyFriendRequest: boolean('notify_friend_request').notNull().default(true),
   notifyFriendAccept: boolean('notify_friend_accept').notNull().default(true),
+  /** 피클과의 대화 알림(명세 21 §16.1). 끄면 대화에 올라온 글의 알림을 보내지 않는다. 허락·입력 요청은 간다. */
+  notifyChat: boolean('notify_chat').notNull().default(true),
   // 「작업 진행」 알림(명세 20 §3).
   notifyProgress: boolean('notify_progress').notNull().default(true),
   /** 말하는 쪽에 들어가는 것(사실·연락처·말하지 않는 것)이 바뀌면 오른다. 만든 말은 이 값이 같을 때만 보낸다(명세 05 §5). */
@@ -764,7 +766,15 @@ export const facts = pgTable(
 export const neverItems = pgTable(
   'never_items',
   /** `builtin` 은 기본 줄(명세 21 §5). 사람마다 하나이고 지우면 다시 넣지 않는다. */
-  { id: id(), userId: userRef('user_id'), text: text('text').notNull(), builtin: boolean('builtin').notNull().default(false), createdAt: createdAt() },
+  {
+    id: id(),
+    userId: userRef('user_id'),
+    text: text('text').notNull(),
+    builtin: boolean('builtin').notNull().default(false),
+    /** 이 사람에게만 말하지 않는 줄(명세 21 §16.15). null 이면 누구에게도. 연락처를 지우면 함께 지워진다. */
+    contactId: uuid('contact_id').references((): AnyPgColumn => contacts.id, { onDelete: 'cascade' }),
+    createdAt: createdAt(),
+  },
   (t) => [index('never_items_user_idx').on(t.userId), uniqueIndex('never_items_builtin_idx').on(t.userId).where(sql`${t.builtin}`)],
 );
 

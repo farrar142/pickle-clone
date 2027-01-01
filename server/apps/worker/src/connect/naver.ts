@@ -1,8 +1,10 @@
 // 네이버 메일의 IMAP(`imap.ts`)·SMTP(`smtp.ts`)를 `MailSource`·`MailSink` 로 감싼다(명세 06 §12, 21 §7). 읽기와 보내기만 한다. id 는 `{box}:{uidValidity}:{uid}`.
 // `threadKey` 는 `Message-ID` 이고, `thread` 는 그 메일과 그것에 답한 것(`In-Reply-To`·`References`)을 찾는다.
 import type { MailAddress, MailBox, MailMessage as ImapMessage, NaverMail } from '@pickle/core/connect/imap.js';
+import type { NodeNaver } from '@pickle/core/connect/imapNode.js';
 import { SmtpError, smtpSend } from '@pickle/core/connect/smtp.js';
 import type { ConnectSettings } from '@pickle/protocol';
+import { VaultError } from '@pickle/vault';
 import { rfc822 } from './mime.js';
 import { MailNotSent, type MailMessage, type MailQuery, type MailSink, type MailSource, type MailSummary } from './mail.js';
 
@@ -66,7 +68,7 @@ export function naverSource(mail: NaverMail): MailSource {
     if (known) return known;
     const [box, validity, uid] = id.split(':');
     if (box !== 'inbox' && box !== 'sent') return null;
-    const now = await mail.list(box, { afterUid: Number(uid) - 1 });
+    const now = await mail.list(box, { afterUid: Number(uid) - 1, limit: 1 });
     if (now.uidValidity !== Number(validity)) return null;
     const [found] = await mail.fetch(box, [Number(uid)]);
     return found ? keep(box, now.uidValidity, found) : null;
@@ -135,22 +137,37 @@ export function naverSource(mail: NaverMail): MailSource {
 
 export interface NaverAccount {
   email: string;
-  password: string;
-  smtp: ConnectSettings['naverSmtp'];
+  /** 보낸다. 받지 않은 것이 확실하면 `MailNotSent` 를 던진다. */
+  submit(recipients: string[], data: Buffer): Promise<void>;
 }
+
+/** 애플리케이션 비밀번호를 worker 가 여는 서버의 보내기. */
+export const smtpSubmit = (smtp: ConnectSettings['naverSmtp'], email: string, password: string): NaverAccount['submit'] => async (recipients, data) => {
+  try {
+    await smtpSend(smtp, email, password, { from: email, recipients, data });
+  } catch (e) {
+    if (e instanceof SmtpError && e.code !== 'unknown') throw new MailNotSent(e.message, NAVER_SEND_FAILED_TEXT);
+    throw e;
+  }
+};
+
+/** 비밀번호를 노드가 드는 서버의 보내기. */
+export const nodeSubmit = (node: Pick<NodeNaver, 'submit'>): NaverAccount['submit'] => async (recipients, data) => {
+  let accepted: boolean;
+  try {
+    accepted = await node.submit(recipients, data);
+  } catch (e) {
+    if (e instanceof VaultError && e.code === 'too_large') throw new MailNotSent('too large');
+    throw e;
+  }
+  if (!accepted) throw new MailNotSent('rejected', NAVER_SEND_FAILED_TEXT);
+};
 
 /** 보내기만 한다. 네이버 편지함은 바꾸지 않는다. */
 export function naverSink(account: NaverAccount): MailSink {
   const readOnly = () => Promise.reject(new Error('naver mailbox is read only'));
   return {
-    async send(m) {
-      try {
-        await smtpSend(account.smtp, account.email, account.password, { from: m.from, recipients: [...m.to, ...m.cc, ...m.bcc], data: rfc822(m, { bcc: false }) });
-      } catch (e) {
-        if (e instanceof SmtpError && e.code !== 'unknown') throw new MailNotSent(e.message, NAVER_SEND_FAILED_TEXT);
-        throw e;
-      }
-    },
+    send: (m) => account.submit([...m.to, ...m.cc, ...m.bcc], rfc822({ ...m, from: m.from || account.email }, { bcc: false })),
     saveDraft: readOnly,
     change: readOnly,
   };

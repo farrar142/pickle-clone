@@ -49,7 +49,7 @@ export function realDialer(opts: { settings: CallSettings; queues: Pick<Queues, 
 
   async function cancel(deps: FeatureDeps, job: PhoneJob, text: string, status: 'cancelled' | 'failed' = 'cancelled'): Promise<void> {
     if (!(await cancelRealPhone(deps, { ...job, text, status, now: deps.now() }))) return;
-    await deps.push.sendNotice?.(job.userId, { type: 'phone', phoneCallId: job.phoneCallId, title: PUSH_TITLE, body: text });
+    await deps.push.sendNotice?.(job.userId, { type: 'phone', phoneCallId: job.phoneCallId, title: PUSH_TITLE, body: text }, { chatPost: true });
   }
 
   /** 걸지 않고 새 카드로 다시 묻는다. */

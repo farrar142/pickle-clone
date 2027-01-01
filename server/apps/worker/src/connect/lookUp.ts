@@ -4,10 +4,11 @@ import { connections, users } from '@pickle/db';
 import { material } from '@pickle/agent';
 import { DEFAULT_TIME_ZONE, instantOf, wallTime } from '@pickle/protocol';
 import type { FeatureDeps } from '@pickle/core/base/feature.js';
+import type { ConnectedRead } from '@pickle/core/connect/read.js';
 import { ConnectionClosed } from '@pickle/core/connect/google.js';
 import type { CalendarEvent, CheckableMail, MailMessage } from './mail.js';
 import { maskOutside, outsideLine } from '@pickle/core/connect/mask.js';
-import { openCalendarSource, openMailSource } from './sources.js';
+import { openCalendarSource, openMailSource, providerOf } from './sources.js';
 import { hasCalendarDevice } from '@pickle/events';
 import { DeviceCalendarSource, DeviceUnread, mergeEvents, nearest, PHONE_UNREAD_TEXT } from './deviceCalendar.js';
 
@@ -28,6 +29,9 @@ export interface LookUpArgs {
   /** 메일에서 찾은 것으로 답하지 않고 일정 카드를 띄운다. */
   purpose?: 'add_event';
 }
+
+/** 네이버 메일의 찾기는 본문을 보지 않는다. 못 찾은 것을 없다고 말하지 않게 답에 붙인다. */
+export const NAVER_SCOPE_TEXT = '네이버 메일은 보낸이·제목·날짜로만 찾았고 본문 낱말로는 찾지 못해요. 보낸이나 제목, 받은 때를 알려 주시면 메일을 읽어 볼게요.';
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -71,7 +75,7 @@ export const eventLines = (events: CalendarEvent[], timeZone: string): string[] 
  * 켠 연결과 휴대폰 캘린더에서 찾는다. 열 수 있는 곳이 하나도 없으면 그 까닭을 던진다.
  * 답 끝에 서버가 붙일 말은 [notes] 에 더한다.
  */
-export async function searchConnections(deps: FeatureDeps, userId: string, args: LookUpArgs, timeZone: string, seen?: CheckableMail[], notes: string[] = [], forPeer = false): Promise<string[]> {
+export async function searchConnections(deps: FeatureDeps, userId: string, args: LookUpArgs, timeZone: string, seen?: CheckableMail[], notes: string[] = [], forPeer = false, found?: CalendarEvent[]): Promise<string[]> {
   const on = args.kind === 'mail' ? connections.mailOn : connections.calendarOn;
   const rows = await deps.db.select({ id: connections.id }).from(connections).where(and(eq(connections.userId, userId), eq(connections.status, 'connected'), eq(on, true), ...(forPeer ? [eq(connections.peerShare, 'by_level')] : [])));
   // 휴대폰 일정에는 상대에게 말해도 되는지의 설정이 없다.
@@ -83,10 +87,12 @@ export async function searchConnections(deps: FeatureDeps, userId: string, args:
   const events: CalendarEvent[] = [];
   let closed: unknown;
   let opened = 0;
+  let naverQueried = false;
   for (const { id } of rows) {
     const request = { userId, connectionId: id, context: args.kind === 'mail' ? '메일 찾기' : '일정 찾기' };
     try {
       if (args.kind === 'mail') {
+        naverQueried ||= !!args.query && (await providerOf(deps, request)) === 'naver';
         const source = await openMailSource(deps, request);
         try {
           const ids = await source.list({ box: 'all', text: args.query, since: range.from ?? new Date(now.getTime() - MAIL_DAYS * DAY), until: range.to, limit: MAIL_LIMIT });
@@ -131,13 +137,37 @@ export async function searchConnections(deps: FeatureDeps, userId: string, args:
   if (args.kind === 'mail') {
     const shown = mails.sort((a, b) => b.date.getTime() - a.date.getTime()).slice(0, MAIL_LIMIT);
     seen?.push(...shown);
+    if (naverQueried && shown.length === 0) notes.push(NAVER_SCOPE_TEXT);
     return mailLines(shown, timeZone);
   }
+  found?.push(...merged);
   return [...eventLines(nearest(merged, EVENT_LIMIT, now), timeZone), ...(truncated ? ['(일정이 많아 지금에 가까운 것만 봤다)'] : [])];
 }
 
 /** 상대와 말하는 피클의 읽기: 공개 범위에 따르는 연결만 본다(명세 21 §4). */
-export async function peerLookUp(deps: FeatureDeps, userId: string, args: LookUpArgs): Promise<string[]> {
+export async function peerLookUp(deps: FeatureDeps, userId: string, args: ConnectedRead): Promise<string[]> {
   const [u] = await deps.db.select({ timezone: users.timezone }).from(users).where(eq(users.id, userId)).limit(1);
-  return searchConnections(deps, userId, args, u?.timezone ?? DEFAULT_TIME_ZONE, undefined, [], true);
+  const timeZone = u?.timezone ?? DEFAULT_TIME_ZONE;
+  const { kind, at, only, ...rest } = args;
+  if (kind !== 'availability') return searchConnections(deps, userId, { kind, ...rest }, timeZone, undefined, [], true);
+  return availability(deps, userId, { at, only, from: rest.from, to: rest.to }, timeZone);
+}
+
+/** 되는지를 볼 때 약속 하나가 차지한다고 보는 시간. */
+const SLOT_MS = 60 * 60_000;
+
+/** 일정의 내용 없이 차 있는 시간만 낸다. [o.only] 면 [o.at] 이 되는지만 답한다. */
+async function availability(deps: FeatureDeps, userId: string, o: { at?: string; only?: 'at'; from?: string; to?: string }, timeZone: string): Promise<string[]> {
+  const at = o.at && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(o.at) && !Number.isNaN(Date.parse(`${o.at}Z`)) ? o.at : undefined;
+  if (o.only && !at) return ['(at 에 볼 시각을 YYYY-MM-DDTHH:mm 으로 적는다)'];
+  const range = at ? { from: at.slice(0, 10), to: at.slice(0, 10) } : { ...(o.from ? { from: o.from } : {}), ...(o.to ? { to: o.to } : {}) };
+  const events: CalendarEvent[] = [];
+  await searchConnections(deps, userId, { kind: 'calendar', ...range }, timeZone, undefined, [], true, events);
+  if (at) {
+    const start = instantOf(new Date(Date.parse(`${at}Z`)), timeZone);
+    const busy = events.some((ev) => ev.start.getTime() < start.getTime() + SLOT_MS && ev.end > start);
+    return [`${localTime(start, timeZone)}: ${busy ? '일정이 있다' : '비어 있다'}`];
+  }
+  if (!events.length) return ['(그 기간에는 일정이 없다)'];
+  return nearest(events, EVENT_LIMIT, deps.now()).map((ev) => `- ${ev.allDay ? `${localTime(ev.start, timeZone, true)} 종일` : `${localTime(ev.start, timeZone)} ~ ${localTime(ev.end, timeZone)}`} 일정 있음`);
 }

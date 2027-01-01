@@ -5,9 +5,9 @@ export interface VaultRecord {
   user_id: string;
   key_id: string;
   custody: 'enclave';
-  /** `oauth` 는 노드가 제공자에게서 받은 토큰이다. `release` 로 꺼낼 수 없다. */
-  kind: 'vault_password' | 'vault_totp' | 'vault_card' | 'vault_secret' | 'oauth';
-  provider: 'vault';
+  /** `oauth` 는 노드가 제공자에게서 받은 토큰, `app_password` 는 노드만 여는 메일 비밀번호다. 둘 다 `release` 로 꺼낼 수 없다. */
+  kind: 'vault_password' | 'vault_totp' | 'vault_card' | 'vault_secret' | 'oauth' | 'app_password';
+  provider: 'vault' | 'naver_mail';
   nonce: string;
   ct: string;
 }

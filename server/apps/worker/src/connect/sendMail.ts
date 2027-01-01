@@ -565,7 +565,8 @@ async function sendApproved(deps: FeatureDeps, job: { userId: string; actionId: 
     await send();
   } catch (e) {
     console.warn('[worker] 메일 보내기 실패', { sent: e instanceof MailNotSent ? 'no' : 'unknown', error: (e as Error).name });
-    if (e instanceof ConnectionClosed) return finish({ state: 'failed', text: failure(e) }, { sentAt: undefined });
+    // 잠김·다시 연결만 받기 전이 확실하다. 그 밖의 실패는 보냈는지 모른다.
+    if (e instanceof ConnectionClosed && e.reason !== 'error') return finish({ state: 'failed', text: failure(e) }, { sentAt: undefined });
     if (e instanceof MailNotSent) return finish({ state: 'failed', text: e.hint ?? SEND_FAILED_TEXT }, { sentAt: undefined });
     return finish(UNKNOWN);
   }

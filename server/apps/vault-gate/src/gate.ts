@@ -36,6 +36,10 @@ export const ALLOWED: Record<Caller, ReadonlySet<string>> = {
     'POST /v4/refresh',
     'POST /v4/revoke',
     'POST /v4/forward',
+    // 네이버 메일은 비밀번호를 든 노드가 확인하고 읽고 보낸다.
+    'POST /v4/mail/verify',
+    'POST /v4/mail/read',
+    'POST /v4/mail/submit',
   ]),
 };
 

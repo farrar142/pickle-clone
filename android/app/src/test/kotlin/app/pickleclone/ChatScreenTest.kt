@@ -58,7 +58,11 @@ import app.pickleclone.protocol.ChatItem
 import app.pickleclone.protocol.ChatState
 import app.pickleclone.protocol.ConnectionState
 import app.pickleclone.protocol.OlderHistory
+import androidx.compose.ui.test.assertTextContains
 import app.pickleclone.ui.CardsUi
+import app.pickleclone.ui.SendRejections
+import app.pickleclone.protocol.RECEIPT_DELIVERED
+import app.pickleclone.protocol.RECEIPT_READ
 import app.pickleclone.ui.ChatHomeScreen
 import app.pickleclone.interpreter.parseBundle
 import java.io.File
@@ -216,12 +220,38 @@ class ChatScreenTest {
     }
 
     @Test
+    fun 상태는_내_마지막_말에만_붙고_확인_필요는_눌러_다시_보낸다() {
+        val retried = mutableListOf<String>()
+        fun mine(id: String, body: String, unconfirmed: Boolean = false) =
+            ChatItem("m:$id", id, id, "user", "text", JsonObject(mapOf("text" to JsonPrimitive(body))), null, unconfirmed = unconfirmed)
+        var state by mutableStateOf(ChatState(items = listOf(mine("1", "앞"), mine("2", "뒤")), receipts = mapOf("1" to RECEIPT_READ, "2" to RECEIPT_DELIVERED), connection = ConnectionState.Online, loaded = true))
+        rule.setContent { WithNotifier { PickleTheme { ChatHomeScreen("삐뺘", state, {}, { _, _ -> }, {}, { retried += it }) } } }
+        rule.onNodeWithText("전달됨").assertExists()
+        rule.onNodeWithText("읽음").assertDoesNotExist()
+        state = state.copy(items = listOf(mine("3", "모름", unconfirmed = true)))
+        rule.onNodeWithText("확인 필요", substring = true).performClick()
+        assertEquals(listOf("3"), retried)
+    }
+
+    @Test
+    fun 거절된_말은_빈_입력창에_되돌리고_안내한다() {
+        val returned = mutableListOf<String>()
+        val failed = ChatItem("c:1", null, "c1", "user", "text", JsonObject(mapOf("text" to JsonPrimitive("거절된 글"))), null, failed = true)
+        rule.setContent {
+            WithNotifier { PickleTheme { ChatHomeScreen("삐뺘", ChatState(items = listOf(failed), rejected = "c1", connection = ConnectionState.Online, loaded = true), {}, { _, _ -> }, {}, rejections = SendRejections(onReturned = { returned += it })) } }
+        }
+        rule.onNodeWithText("메시지를 보내지 못했어요. 글은 입력창에 있어요.").assertExists()
+        rule.onNode(hasSetTextAction()).assertTextContains("거절된 글")
+        assertEquals(listOf("c1"), returned)
+    }
+
+    @Test
     fun 못_보낸_말풍선은_표시되고_누르면_다시_보낸다() {
         val retried = mutableListOf<String>()
         val pending = ChatItem("c:1", null, "c1", "user", "text", JsonObject(mapOf("text" to JsonPrimitive("대기 글"))), null, pending = true)
         val failed = ChatItem("c:2", null, "c2", "user", "text", JsonObject(mapOf("text" to JsonPrimitive("실패 글"))), null, failed = true)
         rule.setContent {
-            PickleTheme { ChatHomeScreen("삐뺘", ChatState(items = listOf(pending, failed), connection = ConnectionState.Online, loaded = true), {}, { _, _ -> }, {}, { retried += it }) }
+            PickleTheme { ChatHomeScreen("삐뺘", ChatState(items = listOf(failed, pending), connection = ConnectionState.Online, loaded = true), {}, { _, _ -> }, {}, { retried += it }) }
         }
         rule.onNodeWithText("보내는 중").assertExists()
         rule.onNodeWithText("보내지 못했어요. 눌러서 다시 보내요").performClick()

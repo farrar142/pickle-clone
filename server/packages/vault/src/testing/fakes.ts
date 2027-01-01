@@ -1,10 +1,10 @@
 // 가짜 어댑터. 암호도 네트워크도 없다. 값은 시험용 가짜 문자열만 넣는다.
 import { VaultError, type VaultErrorCode } from '../errors.js';
 import type { CommandEnvelope, ReleaseField, SignedMessage, VaultNodeInfo, VaultRecord } from '../record.js';
-import type { ConnectedVault, LogFamily, LoginState, LoginStateStore, ReleaseRequest, SecretVault, StoreRequest, UseLogReader } from '../vault.js';
+import type { ConnectedVault, LogFamily, LoginState, LoginStateStore, ReleaseRequest, SecretVault, StoreRequest, UseLogReader, MailAnswer, MailReadRequest } from '../vault.js';
 
 export function fakeRecord(o: { id: string; userId: string; keyId: string; kind?: VaultRecord['kind'] }): VaultRecord {
-  return { v: 1, id: o.id, user_id: o.userId, key_id: o.keyId, custody: 'enclave', kind: o.kind ?? 'vault_secret', provider: 'vault', nonce: 'fake-nonce', ct: 'fake-ct' };
+  return { v: 1, id: o.id, user_id: o.userId, key_id: o.keyId, custody: 'enclave', kind: o.kind ?? 'vault_secret', provider: o.kind === 'app_password' ? 'naver_mail' : 'vault', nonce: 'fake-nonce', ct: 'fake-ct' };
 }
 
 const fakeSigned = (body: object): SignedMessage => ({ body: Buffer.from(JSON.stringify(body)).toString('base64url'), sig: 'fake-sig' });
@@ -102,7 +102,7 @@ export interface FakeProviderRequest {
  * 접근이 꺼진 사용자(`off`)의 호출은 거절한다. `calls` 에는 `connected` 의 호출이 남지 않고 `nodeCalls` 에 남는다.
  */
 export class FakeConnectedVault extends FakeSecretVault {
-  readonly nodeCalls: Array<'oauthBegin' | 'oauthComplete' | 'refresh' | 'revoke' | 'forward'> = [];
+  readonly nodeCalls: Array<'oauthBegin' | 'oauthComplete' | 'refresh' | 'revoke' | 'forward' | 'mailVerify' | 'mailRead' | 'mailSubmit'> = [];
   readonly grants = new Map<string, { sub: string; email: string; scope: string; lasting?: boolean }>();
   readonly forwarded: FakeProviderRequest[] = [];
   readonly revoked: string[] = [];
@@ -111,6 +111,29 @@ export class FakeConnectedVault extends FakeSecretVault {
   serve: (request: FakeProviderRequest) => { status: number; body?: string } = () => ({ status: 200, body: '{}' });
   private readonly begun = new Map<string, { userId: string; keyId: string }>();
   private made = 0;
+  /** 네이버 편지함 흉내. `folder` 는 `INBOX` 나 `Sent Messages`, `raw` 는 RFC822. */
+  mailbox: Array<{ folder: string; uid: number; raw: string }> = [];
+  /** 로그인이 되는 계정 주소. null 이면 비밀번호를 거절한다. */
+  mailIdentity: string | null = 'user@naver.com';
+  readonly mailRequests: MailReadRequest[] = [];
+  readonly submitted: Array<{ recipients: string[]; message: string }> = [];
+
+  private mailAnswer(data: unknown = {}, extra: Partial<MailAnswer> = {}): MailAnswer {
+    if (!this.mailIdentity) return { result: 'login_refused', data: Buffer.alloc(0) };
+    return { result: 'ok', data: Buffer.isBuffer(data) ? data : Buffer.from(JSON.stringify(data)), ...extra };
+  }
+
+  private mailSearch(q: Extract<MailReadRequest, { action: 'search' }>): MailAnswer {
+    const header = (raw: string, name: string) => new RegExp(`^${name}: (.*)$`, 'im').exec(raw)?.[1]?.trim() ?? '';
+    const has = (raw: string, name: string, word?: string) => !word || header(raw, name).toLowerCase().includes(word.toLowerCase());
+    const found = this.mailbox
+      .filter((m) => m.folder === (q.mailbox ?? 'INBOX') && (!q.before_uid || m.uid < q.before_uid))
+      .filter((m) => has(m.raw, 'From', q.from) && has(m.raw, 'Subject', q.subject) && (!q.since || new Date(header(m.raw, 'Date')).toISOString().slice(0, 10) >= q.since))
+      .sort((a, b) => b.uid - a.uid);
+    const page = found.slice(0, q.limit ?? 20);
+    const messages = page.map((m) => ({ uid: m.uid, size: m.raw.length, headers: Buffer.from(`${m.raw.split('\r\n\r\n')[0]}\r\n\r\n`).toString('base64url') }));
+    return this.mailAnswer({ uid_validity: 1, messages, next_uid: found.length > page.length ? page.at(-1)!.uid : null });
+  }
 
   private allow(call: FakeConnectedVault['nodeCalls'][number], userId: string): void {
     this.nodeCalls.push(call);
@@ -157,6 +180,25 @@ export class FakeConnectedVault extends FakeSecretVault {
       this.forwarded.push(request);
       const answer = this.serve(request);
       return { status: answer.status, headers: [['content-type', 'application/json']], body: Buffer.from(answer.body ?? '') };
+    },
+    mailVerify: async (o) => {
+      this.allow('mailVerify', o.userId);
+      return this.mailAnswer({ identity: this.mailIdentity });
+    },
+    mailRead: async (o) => {
+      this.allow('mailRead', o.userId);
+      this.mailRequests.push(o.request);
+      if (!this.mailIdentity) return this.mailAnswer();
+      const r = o.request;
+      if (r.action === 'folders') return this.mailAnswer({ folders: [{ name: 'INBOX' }, { name: 'Sent Messages' }] });
+      if (r.action === 'search') return this.mailSearch(r);
+      const found = this.mailbox.find((m) => m.folder === r.mailbox && m.uid === r.uid);
+      return found ? this.mailAnswer(Buffer.from(found.raw)) : { result: 'message_not_found', data: Buffer.alloc(0) };
+    },
+    mailSubmit: async (o) => {
+      this.allow('mailSubmit', o.userId);
+      this.submitted.push({ recipients: o.recipients, message: Buffer.from(o.message).toString() });
+      return this.mailAnswer({}, { result: this.mailIdentity ? 'accepted' : 'login_refused', smtpCode: 250 });
     },
   };
 }
