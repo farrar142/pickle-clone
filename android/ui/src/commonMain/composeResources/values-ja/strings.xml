@@ -200,6 +200,13 @@
     <string name="vault_totp_label">2段階認証キー</string>
     <string name="vault_totp_keep">保存済み · 変えるには入力</string>
     <string name="vault_apps_logins">ログイン</string>
+    <string name="partner_title">パートナーサービス</string>
+    <string name="partner_travel">旅行の予約</string>
+    <string name="partner_gift">ギフト</string>
+    <string name="partner_business">事業者向けサービス</string>
+    <string name="partner_proxy">代行</string>
+    <string name="partner_consult">専門家への相談</string>
+    <string name="partner_signature">電子署名</string>
     <string name="vault_disconnect">連携解除</string>
     <string name="vault_disconnect_confirm">%1$s の連携を解除しますか？</string>
     <string name="vault_disconnect_message">%1$s の保存したパスワードと認証キーを削除します。</string>
@@ -660,6 +667,7 @@
     <string name="voice_sunhi">ソンヒ</string>
     <string name="voice_injoon">インジュン</string>
     <string name="voice_save_failed">保存できませんでした。もう一度押してください。</string>
+    <string name="voice_reset">選んだ声が使えなくなったため、標準の声に戻しました。</string>
     <string name="peer_arrow">→</string>
     <string name="account_login">ログイン</string>
     <string name="error_invite_invalid">招待コードを確認してください。</string>

@@ -57,7 +57,7 @@ internal fun rememberVoiceChoice(ready: Boolean): VoiceChoice {
         if (server == null || saving || id == voices.voice) return@VoiceChoice
         // 누르면 바로 바꾸고, 저장에 실패하면 이전 값으로 돌린다.
         val before = voices
-        voices = before.copy(voice = id)
+        voices = before.copy(voice = id, reset = false)
         saving = true
         failed = false
         scope.launch {

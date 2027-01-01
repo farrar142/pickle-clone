@@ -1692,6 +1692,43 @@ export const staffAccessLogs = pgTable(
   (t) => [index('staff_access_logs_created_idx').on(t.createdAt)],
 );
 
+/** 업체의 파트너 등록 신청(명세 21 §16.11). 직원이 승인한 것만 목록에 오른다. */
+export const partnerApplications = pgTable(
+  'partner_applications',
+  {
+    id: id(),
+    name: text('name').notNull(),
+    kind: text('kind').notNull(),
+    method: text('method').$type<'browser' | 'mcp'>().notNull(),
+    url: text('url').notNull(),
+    description: text('description').notNull(),
+    contact: text('contact').notNull(),
+    status: text('status').$type<'pending' | 'approved' | 'rejected'>().notNull().default('pending'),
+    decidedBy: text('decided_by'),
+    decidedAt: ts('decided_at'),
+    createdAt: createdAt(),
+  },
+  (t) => [index('partner_applications_status_idx').on(t.status, t.createdAt)],
+);
+
+/** 파트너 서비스에 넣은 주문(명세 21 §16.11). 승인 한 번(`requestId`)에 하나다. */
+export const partnerOrders = pgTable(
+  'partner_orders',
+  {
+    id: id(),
+    userId: userRef('user_id'),
+    requestId: text('request_id').notNull(),
+    kind: text('kind').notNull(),
+    title: text('title').notNull(),
+    price: integer('price'),
+    /** `unknown` 은 넣었는지 확인하지 못한 주문이다(「확인 필요」). */
+    status: text('status').$type<'placing' | 'awaiting_payment' | 'ordered' | 'done' | 'failed' | 'unknown'>().notNull(),
+    orderId: text('order_id'),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex('partner_orders_request_idx').on(t.requestId), index('partner_orders_user_idx').on(t.userId, t.createdAt)],
+);
+
 /** 삭제 장부(명세 16 §7). 사용자 행이 지워진 뒤에도 남아야 해 `users` 를 참조하지 않는다. */
 export const accountDeletions = pgTable('account_deletions', {
   userId: uuid('user_id').primaryKey(),

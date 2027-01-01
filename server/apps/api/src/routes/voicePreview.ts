@@ -1,9 +1,10 @@
 import type { FastifyInstance } from 'fastify';
-import { selectableVoices, type Locale } from '@pickle/protocol';
+import { type Locale } from '@pickle/protocol';
 import { TTS_SAMPLE_RATE, type TextToSpeech } from '@pickle/voice';
 import type { AppContext } from '../app.js';
 import { requireAuth } from '../auth.js';
 import { ApiError, sendError } from '../http.js';
+import { pickleVoices } from './voices.js';
 
 const SAMPLE: Record<Locale, string> = {
   ko: '안녕하세요. 이 목소리로 통화할게요.',
@@ -48,7 +49,7 @@ export function registerVoicePreviewRoutes(app: FastifyInstance, ctx: AppContext
   app.get<{ Params: { voice: string }; Querystring: { lang?: string } }>('/v1/pickle/voice/:voice/preview', { preHandler: requireAuth(ctx) }, async (req, reply) => {
     const lang = req.query.lang;
     if (lang !== 'ko' && lang !== 'en' && lang !== 'ja') return sendError(reply, new ApiError(400, 'invalid_request', '요청이 올바르지 않아요.'));
-    const voice = selectableVoices(ctx.calls).find((v) => v.id === req.params.voice);
+    const voice = (await pickleVoices(ctx))?.shown.find((v) => v.id === req.params.voice);
     if (!voice) return sendError(reply, new ApiError(404, 'not_found', '목소리를 확인해 주세요.'));
     // 그 언어를 못 읽는 목소리는 제 언어의 견본을 낸다(id 앞 두 글자).
     const prefix = voice.id.slice(0, 2);

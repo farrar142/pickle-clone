@@ -11,9 +11,9 @@ import { AuthLimits, clientKey, MINUTE } from '../password/limits.js';
 const SHOWN = 200;
 const REASON_MAX = 200;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const escape = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+export const escape = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
-const page = (reply: FastifyReply, status: number, body: string) =>
+export const page = (reply: FastifyReply, status: number, body: string) =>
   reply
     .code(status)
     .headers({ 'cache-control': 'no-store', 'content-security-policy': "default-src 'none'; form-action 'self'; frame-ancestors 'none'", 'referrer-policy': 'same-origin', 'x-content-type-options': 'nosniff' })
@@ -22,28 +22,43 @@ const page = (reply: FastifyReply, status: number, body: string) =>
 
 const FORM = `<form method="post" action="/staff/view"><p><label>피클 ID <input name="user" required></label></p><p><label>까닭 <input name="reason" required maxlength="${REASON_MAX}"></label></p><button>열람</button></form>`;
 
-export function registerStaffRoutes(app: FastifyInstance, ctx: AppContext): void {
-  const staff = ctx.config.staff;
-  if (!staff) return;
-  const { db, redis, now } = ctx;
-  const limits = new AuthLimits(redis, now);
-
-  /** Basic 인증의 이름과 키. 시도는 주소마다 세어, 넘으면 맞는 키도 받지 않는다. */
-  async function staffOf(req: FastifyRequest, reply: FastifyReply): Promise<string | null> {
+/** 직원 설정이 있는 서버에서만 부른다. Basic 인증의 이름과 키를 보고, 시도는 주소마다 세어 넘으면 맞는 키도 받지 않는다. */
+export function staffGate(ctx: AppContext): (req: FastifyRequest, reply: FastifyReply) => Promise<string | null> {
+  const staff = ctx.config.staff!;
+  const limits = new AuthLimits(ctx.redis, ctx.now);
+  return async (req, reply) => {
     const raw = /^Basic ([A-Za-z0-9+/=]+)$/.exec(req.headers.authorization ?? '')?.[1];
     if (raw) await limits.check('staff-ip', clientKey(req.ip), 30, 10 * MINUTE);
     const pair = raw ? Buffer.from(raw, 'base64').toString('utf8') : '';
     const at = pair.indexOf(':');
     const name = pair.slice(0, Math.max(at, 0));
-    const want = staff!.get(name);
+    const want = staff.get(name);
     if (want && timingSafeEqual(createHash('sha256').update(pair.slice(at + 1)).digest(), Buffer.from(want, 'hex'))) return name;
     void reply.header('www-authenticate', 'Basic realm="staff", charset="UTF-8"');
     await page(reply, 401, '<p>직원 인증이 필요해요</p>');
     return null;
-  }
+  };
+}
+
+/** 브라우저가 저장한 인증으로 남의 페이지가 대신 여는 요청. */
+export const crossSite = (req: FastifyRequest): boolean => {
+  const site = req.headers['sec-fetch-site'];
+  return !!site && site !== 'same-origin' && site !== 'none';
+};
+
+/** HTML 폼의 본문. 부른 범위(`register` 안)에만 건다. */
+export const formParser = (scope: FastifyInstance): void => {
+  scope.addContentTypeParser('application/x-www-form-urlencoded', { parseAs: 'string', bodyLimit: 4096 }, (_req, body, done) => done(null, Object.fromEntries(new URLSearchParams(body as string))));
+};
+
+export function registerStaffRoutes(app: FastifyInstance, ctx: AppContext): void {
+  const staff = ctx.config.staff;
+  if (!staff) return;
+  const { db, now } = ctx;
+  const staffOf = staffGate(ctx);
 
   void app.register(async (scope) => {
-    scope.addContentTypeParser('application/x-www-form-urlencoded', { parseAs: 'string', bodyLimit: 4096 }, (_req, body, done) => done(null, Object.fromEntries(new URLSearchParams(body as string))));
+    formParser(scope);
 
     scope.get('/staff', async (req, reply) => ((await staffOf(req, reply)) ? page(reply, 200, FORM) : reply));
 
@@ -51,8 +66,7 @@ export function registerStaffRoutes(app: FastifyInstance, ctx: AppContext): void
       const name = await staffOf(req, reply);
       if (!name) return reply;
       // 브라우저가 저장한 인증으로 남의 페이지가 대신 여는 것을 막는다.
-      const site = req.headers['sec-fetch-site'];
-      if (site && site !== 'same-origin' && site !== 'none') return page(reply, 403, '<p>이 화면에서만 열 수 있어요</p>');
+      if (crossSite(req)) return page(reply, 403, '<p>이 화면에서만 열 수 있어요</p>');
       const b = (req.body ?? {}) as Record<string, string | undefined>;
       const asked = (b.user ?? '').trim();
       const reason = (b.reason ?? '').trim().slice(0, REASON_MAX);

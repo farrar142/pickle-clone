@@ -1,6 +1,6 @@
 /** 목소리 미리 듣기(명세 18 §7). 합성은 가짜다. */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { loadCallSettings } from '@pickle/protocol';
+import { EDGE_VOICES, loadCallSettings } from '@pickle/protocol';
 import type { TextToSpeech } from '@pickle/voice';
 import { bearer, createHarness, newSession, type Harness } from './helpers.js';
 
@@ -17,7 +17,7 @@ const calls = loadCallSettings({
 const said: string[] = [];
 let broken = false;
 const tts: TextToSpeech = {
-  voices: async () => [],
+  voices: async () => [...EDGE_VOICES],
   async *synth(_text, voice) {
     said.push(voice!);
     if (broken) throw new Error('합성 실패');

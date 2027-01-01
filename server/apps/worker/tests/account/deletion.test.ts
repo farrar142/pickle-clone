@@ -170,6 +170,7 @@ const ALLOWED = {
     'mcp_clients', // 서버별 동적 등록 값. 사용자의 것이 아니다
     'pc_pairings', // approval->>'userId' 로 지운다
     'phone_blocks', 'phone_usage', // 명세상 남긴다
+    'partner_applications', // 업체의 등록 신청. 사용자의 것이 아니다
     'sms_sends', // 30일 뒤 worker 가 지운다
     'staff_access_logs', // 열람 책임 기록. 1년 뒤 worker 가 지운다
     'users',
