@@ -83,7 +83,7 @@ export async function pendingFriendRequests(db: DbExecutor, userId: string, o: {
     .select({ id: friendRequests.id, fromUserId: friendRequests.fromUserId, createdAt: friendRequests.createdAt })
     .from(friendRequests)
     .innerJoin(theirs, and(eq(theirs.userId, friendRequests.fromUserId), eq(theirs.peerUserId, friendRequests.toUserId)))
-    .innerJoin(users, and(eq(users.id, friendRequests.fromUserId), isNull(users.deletedAt), isNull(users.deletingAt)))
+    .innerJoin(users, and(eq(users.id, friendRequests.fromUserId), isNull(users.deletedAt), isNull(users.deletingAt), isNull(users.suspendedAt)))
     .where(
       and(
         eq(friendRequests.toUserId, userId),

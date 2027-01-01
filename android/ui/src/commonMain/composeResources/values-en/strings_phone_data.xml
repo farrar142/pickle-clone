@@ -16,4 +16,5 @@
     <string name="phone_kind_location_background">Background location</string>
     <string name="phone_kind_screen_time">Screen time</string>
     <string name="welcome_location_title">Connect your location?</string>
+    <string name="phone_data_unsupported">This isn't available on this phone</string>
 </resources>

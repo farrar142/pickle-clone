@@ -66,6 +66,8 @@ import app.pickleclone.ui.peer.ProposalLine
 import app.pickleclone.ui.peer.peerResultKind
 import app.pickleclone.ui.proactive.ProactiveCard
 import app.pickleclone.ui.proactive.proactiveCardFor
+import app.pickleclone.ui.proactive.PROFILE_INTRO_CARD
+import app.pickleclone.ui.proactive.ProfileIntroLoadFailed
 import app.pickleclone.ui.resources.Res
 import app.pickleclone.ui.resources.attach_deleted
 import app.pickleclone.ui.resources.card_band_choice
@@ -112,6 +114,9 @@ data class CardsUi(
     val onOpenTask: ((cardId: String, title: String) -> Unit)? = null,
     /** `search` 화면 카드. 값은 채워 둘 낱말. */
     val onOpenSearch: (String) -> Unit = {},
+    /** 번들을 받지 못한 것. */
+    val failedRefs: Set<String> = emptySet(),
+    val onRetryBundles: () -> Unit = {},
 )
 
 /**
@@ -121,11 +126,14 @@ data class CardsUi(
 @Composable
 fun rememberCardsUi(state: ChatState, store: BundleStore, deviceNow: () -> Instant = { Clock.System.now() }): CardsUi {
     val bundles = remember { mutableStateMapOf<String, Bundle>() }
+    val failed = remember { mutableStateMapOf<String, Boolean>() }
+    var attempt by remember { mutableStateOf(0) }
     val refs = state.items.mapNotNull { it.bundleRef }.toSet()
     refs.forEach { ref ->
-        LaunchedEffect(ref, state.helloCount) {
+        LaunchedEffect(ref, state.helloCount, attempt) {
             val bundle = store.get(ref, state.helloCount)?.let(::parseBundle)
             if (bundle != null) bundles[ref] = bundle
+            failed[ref] = bundle == null && ref !in bundles
         }
     }
     val offset = state.clockOffsetMs
@@ -137,14 +145,19 @@ fun rememberCardsUi(state: ChatState, store: BundleStore, deviceNow: () -> Insta
             delay(1000)
         }
     }
-    return CardsUi(bundles, utcMillisText(now + offset.milliseconds))
+    return CardsUi(bundles, utcMillisText(now + offset.milliseconds), failedRefs = failed.filterValues { it }.keys, onRetryBundles = { failed.clear(); attempt++ })
 }
 
 /** 번들과 상태가 다 있을 때만 그린다 — 빈 말풍선을 만들지 않는다. */
 @Composable
 internal fun CardRow(item: ChatItem, state: ChatState, ui: CardsUi) {
     val ref = item.bundleRef ?: return
-    val bundle = ui.bundles[ref] ?: return
+    val bundle = ui.bundles[ref]
+    if (bundle == null) {
+        // 소개 초안은 카드가 안 보이면 초안이 있는 줄 모른다.
+        if (ref.startsWith("$PROFILE_INTRO_CARD@") && ref in ui.failedRefs) ProfileIntroLoadFailed(ui.onRetryBundles)
+        return
+    }
     val snapshot = item.cardId?.let { state.cards[it] } ?: return
     val requestId = ((snapshot.state as? JsonObject)?.get("requestId") as? JsonPrimitive)?.content
     val hold = rememberCardHold(ui.holdMillis)

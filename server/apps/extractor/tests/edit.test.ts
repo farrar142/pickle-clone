@@ -98,3 +98,53 @@ describe('PPT·엑셀 고치기', () => {
     expect(editDocument(file, [{ type: 'set_cell', sheet: '없음', cell: 'A1', value: 1 }])).toEqual({ failed: 'not_found', at: 1 });
   });
 });
+
+describe('엑셀의 여러 칸이 쓰는 글과 수식', () => {
+  const book = async (fill: (sheet: ExcelJS.Worksheet) => void) => {
+    const b = new ExcelJS.Workbook();
+    fill(b.addWorksheet('장부'));
+    return new Uint8Array(await b.xlsx.writeBuffer({ useSharedStrings: true }));
+  };
+  const open = async (bytes: Uint8Array) => {
+    const b = new ExcelJS.Workbook();
+    await b.xlsx.load(Buffer.from(bytes) as never);
+    return b.getWorksheet('장부')!;
+  };
+
+  it('같은 글을 쓰는 칸의 수를 센다', async () => {
+    const file = await book((s) => s.addRows([['미납'], ['미납'], ['완료']]));
+    expect(editDocument(file, [{ type: 'replace_text', find: '미납', replace: '완납' }])).toEqual({ failed: 'many', at: 1 });
+    const all = await open(done(editDocument(file, [{ type: 'replace_text', find: '미납', replace: '완납', all: true }])));
+    expect([all.getCell('A1').value, all.getCell('A2').value]).toEqual(['완납', '완납']);
+    const one = await open(done(editDocument(file, [{ type: 'set_cell', sheet: '장부', cell: 'A2', value: '완납' }])));
+    expect([one.getCell('A1').value, one.getCell('A2').value]).toEqual(['미납', '완납']);
+    // 아무 칸도 쓰지 않는 글은 없는 것이다.
+    expect(editDocument(file, [{ type: 'set_cell', sheet: '장부', cell: 'A3', value: 1 }, { type: 'replace_text', find: '완료', replace: '끝' }])).toEqual({ failed: 'not_found', at: 2 });
+  });
+
+  it('공유 수식의 머리 칸에 값을 넣어도 딸린 칸의 수식은 남는다', async () => {
+    const file = await book((s) => {
+      s.addRows([[1, 10], [2, 20], [3, 30]]);
+      s.fillFormula('C1:C3', 'A1*$B$1+SUM(B1:B2)&"A1"', [1, 2, 3]);
+    });
+    const got = await open(done(editDocument(file, [{ type: 'set_cell', sheet: '장부', cell: 'C1', value: 5 }])));
+    expect(got.getCell('C1').value).toBe(5);
+    expect([got.getCell('C2').formula, got.getCell('C3').formula]).toEqual(['A2*$B$1+SUM(B2:B3)&"A1"', 'A3*$B$1+SUM(B3:B4)&"A1"']);
+  });
+
+  it('글을 바꾼 뒤 다시 계산한다', async () => {
+    const file = await book((s) => s.addRows([['가']]));
+    const out = done(editDocument(file, [{ type: 'replace_text', find: '가', replace: '나' }]));
+    expect(part(out, 'xl/workbook.xml')).toContain('fullCalcOnLoad="1"');
+  });
+});
+
+describe('변경 추적이 있는 문단을 본뜬다', () => {
+  it('지금 서식만 따라간다', () => {
+    const xml =
+      '<w:document xmlns:w="w"><w:body><w:p><w:pPr><w:jc w:val="center"/><w:rPr><w:ins w:id="1" w:author="a"/></w:rPr><w:pPrChange w:id="2" w:author="a"><w:pPr><w:jc w:val="left"/></w:pPr></w:pPrChange></w:pPr>' +
+      '<w:r><w:rPr><w:b/><w:rPrChange w:id="3" w:author="a"><w:rPr><w:i/></w:rPr></w:rPrChange></w:rPr><w:t>안건</w:t></w:r></w:p></w:body></w:document>';
+    const out = done(editDocument(zipOf([{ name: 'word/document.xml', data: xml }]), [{ type: 'add_paragraph', after: '안건', text: '추가' }]));
+    expect(part(out, 'word/document.xml')).toContain('</w:p><w:p><w:pPr><w:jc w:val="center"/><w:rPr></w:rPr></w:pPr><w:r><w:rPr><w:b/></w:rPr><w:t xml:space="preserve">추가</w:t></w:r></w:p></w:body>');
+  });
+});

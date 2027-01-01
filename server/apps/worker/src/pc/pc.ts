@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { and, asc, count, eq, gte, lt, or, sql } from 'drizzle-orm';
 import type { Redis } from 'ioredis';
 import { isPcOnlyToolName, opensWebAddress, PC_OPEN_URL_TEXT, parseTakeoverInput, REQUEST_TAKEOVER, strictAutonomy, USE_PC, type AgentCall, type PcTabsSupport } from '@pickle/agent';
-import { stepLabel, type ToolOutcome } from '@pickle/computer';
+import { isNaverSecurityPage, NAVER_SETTINGS_TEXT, stepLabel, type ToolOutcome } from '@pickle/computer';
 import { nextOutside, artifacts, cards, messages, pcCommands, permissionRequests, pickles, tasks, taskSteps, type Db, type PcWaitData, notRewound } from '@pickle/db';
 import { announcePermissionAnswer, applyPermissionAnswerTx, patchCardTx, pcOnlineKey, postMessage, publishEnvelope, recordArtifact, type Envelope } from '@pickle/events';
 import { appId, checkPcInput, isPcTool, isScreenTool, PC_LEVELS, PC_LIMITS, type PcApproval, type PcCall, type PcDirectory, type PcInput, type PcLevel, type PcReply, type PcSummary, type PcToolName, isOlderVersion, type ScreenCard, secretInputs } from '@pickle/pc-protocol';
@@ -20,6 +20,8 @@ export const PC_BUSY_TITLE = '마우스와 키보드에서 3초 동안 손을 �
 export const PC_BUSY_OFFER_MS = 30_000;
 
 export interface PcDeps {
+  /** 네이버 설정 맡기기를 켠 배포: 애플리케이션 비밀번호가 보이는 화면의 글과 그림을 모델에 넘기지 않는다. */
+  guardNaverSecurity?: boolean;
   directory: PcDirectory;
   /** 꺼진 PC 를 기다리는 시간(기본 24시간). */
   offlineWaitSeconds?: number;
@@ -518,6 +520,18 @@ async function wantedSecrets(ctx: PcContext, pc: PcSummary, input: PcInput, tain
   return wanted;
 }
 
+/**
+ * 캡처의 답에는 주소가 없어 한 번 읽어 확인한다. 모르면 null. 순번은 작업 단계와 겹치지 않는 음수다.
+ * 읽은 글은 버린다.
+ */
+async function addressNow(ctx: PcContext, pcId: string, call: PcCall, timeoutMs: number): Promise<string | null> {
+  const read: PcCall = { ...call, id: randomUUID(), seq: -call.seq - 1, tool: 'browser_read', input: {} };
+  delete read.approval;
+  delete read.env;
+  const reply = await send(ctx, pcId, read, timeoutMs);
+  return reply.status === 'done' ? (reply.output.pageUrl ?? null) : null;
+}
+
 /** PC 도구 하나. `seq` 는 PC 가 같은 일을 두 번 하지 않게 하는 순번이라 다시 보낼 때도 같은 값이다. */
 export async function runPcTool(ctx: PcContext, call: AgentCall, seq: number, answer: PcAnswer = {}): Promise<PcRan> {
   if (call.name === USE_PC) return choose(ctx, call);
@@ -532,6 +546,8 @@ export async function runPcTool(ctx: PcContext, call: AgentCall, seq: number, an
   if (tool === 'pc_run' && opensWebAddress(String(input.command)) && !(await userWrote(ctx, String(input.command)))) return failed(tool, input, PC_OPEN_URL_TEXT);
   const pc = (await ctx.pc.directory.list(ctx.userId)).find((p) => p.id === task.pcId);
   if (!pc) return failed(tool, input, '이 작업의 PC 는 연결이 끊겼다. 더 시도하지 않고 사용자에게 알린다.');
+  const guarded = !!ctx.pc.guardNaverSecurity && tool.startsWith('browser_');
+  if (guarded && tool === 'browser_open' && isNaverSecurityPage(String(input.url ?? ''))) return failed(tool, input, NAVER_SETTINGS_TEXT);
   const offline = (): PcRan => (ctx.scheduled ? { outcome: { ok: false, label: 'PC 가 꺼져 있어요', text: OFFLINE_SKIP_TEXT }, skipped: true } : { wait: offlineWait(ctx, pc) });
   if (!pc.online) return offline();
   if (isScreenTool(tool)) {
@@ -595,6 +611,7 @@ export async function runPcTool(ctx: PcContext, call: AgentCall, seq: number, an
   switch (reply.status) {
     case 'ask': {
       await history.discard();
+      if (guarded && isNaverSecurityPage(reply.ask.folder)) return failed(tool, input, NAVER_SETTINGS_TEXT);
       if (await declinedBefore(ctx.db, ctx.taskId, tool, reply.ask)) return failed(tool, input, DECLINED_TEXT);
       const [asked] = await ctx.db.select({ n: count() }).from(permissionRequests).where(and(eq(permissionRequests.taskId, ctx.taskId), eq(permissionRequests.kind, 'pc'), sql`${permissionRequests.pc}->>'type' = 'approve'`));
       if (asked!.n >= PC_APPROVALS_PER_TASK) return failed(tool, input, `이 작업에서 더 승인을 받을 수 없다(${PC_APPROVALS_PER_TASK}번). 지금까지의 결과로 마무리한다.`);
@@ -616,6 +633,14 @@ export async function runPcTool(ctx: PcContext, call: AgentCall, seq: number, an
       return { wait: pausedWait(ctx, pc, reply.why, reply.typed) };
     case 'done': {
       const { ok, output } = reply;
+      // 직접 하기는 모델에 화면을 돌려주지 않는다.
+      if (guarded && tool !== 'browser_takeover') {
+        const address = tool === 'browser_screenshot' && ok ? await addressNow(ctx, pc.id, pcCall(), timeoutMs) : (output.pageUrl ?? '');
+        if (address === null || isNaverSecurityPage(address)) {
+          await history.settle('blocked');
+          return failed(tool, input, address === null ? '지금 화면의 주소를 확인하지 못해 화면 사진을 버렸다.' : NAVER_SETTINGS_TEXT);
+        }
+      }
       if (takeover?.ok && ok) return { wait: takeoverWait(ctx, pc, takeover.value.reason, hostOf(output.pageUrl)) };
       await history.settle(ok ? (approval ? 'approved' : 'ran') : 'failed', output.exitCode, output.closed, output.program);
       const kept = ok && output.file ? `\n${await keepFile(ctx, output.file)}` : '';

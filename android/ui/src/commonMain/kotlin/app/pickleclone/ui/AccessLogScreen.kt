@@ -80,6 +80,7 @@ import app.pickleclone.ui.resources.vault_log_account_disconnected
 import app.pickleclone.ui.resources.vault_log_account_connected
 import app.pickleclone.ui.resources.vault_log_check
 import app.pickleclone.ui.resources.vault_log_check_card
+import app.pickleclone.ui.resources.vault_log_report_hint
 import app.pickleclone.ui.resources.vault_log_connection
 import app.pickleclone.ui.resources.vault_log_days
 import app.pickleclone.ui.resources.vault_log_deleted_item
@@ -211,7 +212,8 @@ private fun Verification(log: AccessReport) {
     if (problems.isEmpty()) {
         Box(inset) { Note(stringResource(Res.string.vault_log_all_verified)) }
     } else {
-        ErrorBox((problems + stringResource(Res.string.vault_log_check_card)).joinToString("\n"), inset)
+        val report = if (LocalReports.current != null) stringResource(Res.string.vault_log_report_hint) else null
+        ErrorBox((problems + stringResource(Res.string.vault_log_check_card) + listOfNotNull(report)).joinToString("\n"), inset)
     }
 }
 

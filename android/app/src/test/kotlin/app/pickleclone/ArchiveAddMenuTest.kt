@@ -48,7 +48,7 @@ class ArchiveAddMenuTest {
         rule.setContent {
             PickleTheme {
                 CompositionLocalProvider(LocalProactive provides ProactiveUi(server = server)) {
-                    ArchiveTab(ArchiveState(loaded = true), ArchiveActions(), onAsk = { asked += it })
+                    ArchiveTab(ArchiveState(loaded = true), ArchiveActions(), onAsk = { asked += it }, pickleName = "콩이")
                 }
             }
         }
@@ -70,7 +70,7 @@ class ArchiveAddMenuTest {
     fun 무엇을_만들지_묻고_직접_적어_보낸다() {
         show("{}")
         rule.onNodeWithContentDescription("만들기").performClick()
-        rule.onNodeWithText("무엇을 만들까요?").assertExists()
+        rule.onNodeWithText("콩이, 함께 무엇을 만들까요?").assertExists()
         rule.onNodeWithText("웹 페이지 만들기").assertExists()
         rule.onNodeWithText("그림 만들기").assertDoesNotExist()
         rule.onNodeWithText("직접 적기").performTextInput("가게 소개 글")

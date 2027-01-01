@@ -17,6 +17,9 @@ import { interruptTask } from '@pickle/core/task/interrupt.js';
 import { runTask, type TaskDeps } from '../../src/run/task.js';
 import { FakeComputer, scriptedRouter, textReply } from '../computerHelpers.js';
 import { hpkeOpen, x25519PublicOf } from '@pickle/vault';
+import { markSetupPressed } from '@pickle/core/connect/setupSealed.js';
+import { giveUpSetup } from '@pickle/core/connect/setupTask.js';
+import { closeStaleTasks } from '../../src/run/recovery.js';
 import { collectEvents, createEnv, newSettingUser, type Env } from '../helpers.js';
 
 /** 가짜 설정 화면. 시험이 2단계 인증과 로그인 상태를 고른다. */
@@ -24,8 +27,8 @@ const page = { twoFactor: 'on' as 'on' | 'off', loggedOut: false, made: [] as st
 const script: NaverSetup = {
   enableMail: async (): Promise<{ email: string | null } | SetupStop> => (page.loggedOut ? 'needs_user' : { email: DEV_IMAP_ACCOUNT.email }),
   twoFactor: async () => page.twoFactor,
-  createAppPassword: async (name, submitting) => {
-    await submitting?.();
+  createAppPassword: async (name, pressing) => {
+    await pressing();
     page.made.push(name);
     return { password: DEV_IMAP_ACCOUNT.password };
   },
@@ -170,7 +173,7 @@ describe('네이버 메일 설정 맡기기', () => {
   it('비밀번호를 만드는 사이에 취소하면 연결하지 않고, 만든 비밀번호를 지우라고 알린다', async () => {
     const make = script.createAppPassword;
     let cancel = async (): Promise<unknown> => undefined;
-    script.createAppPassword = async (name, submitting) => (await cancel(), make(name, submitting));
+    script.createAppPassword = async (name, pressing) => (await cancel(), make(name, pressing));
     page.loggedOut = true;
     const { userId, said } = await run(async ({ userId, taskId, requestId }) => {
       cancel = () => interruptTask({ db: e.t.db, redis: e.redis }, { userId, taskId, kind: 'cancel', text: '그만' });
@@ -183,16 +186,31 @@ describe('네이버 메일 설정 맡기기', () => {
     expect(said).toContain('애플리케이션 비밀번호는 지워 주세요');
   });
 
-  it('「생성하기」를 누른 뒤 화면이 달라 멈추면 지우라고 알리고, 다시 눌러 만들면 앞 것을 지우라고 알린다', async () => {
+  it.each(['needs_user', 'mismatch'] as const)('「만들기」를 누른 뒤 %s 이면 다시 만들지 않고, 만들어졌을 수 있다고 알린다', async (stop) => {
     const make = script.createAppPassword;
-    script.createAppPassword = async (_name, submitting) => (await submitting?.(), 'mismatch');
-    const stopped = await run(async () => {});
-    expect(stopped.said).toContain('애플리케이션 비밀번호는 지워 주세요');
-    let tries = 0;
-    script.createAppPassword = async (_name, submitting) => (await submitting?.(), (tries += 1) === 1 ? 'needs_user' : { password: DEV_IMAP_ACCOUNT.password });
-    const again = await run(({ requestId }) => answer(requestId, 'done'));
+    script.createAppPassword = async (name, pressing) => (await make(name, pressing), stop);
+    const { userId, said } = await run();
     script.createAppPassword = make;
-    expect(again.said).toContain('앞서 만든 「Pickle」');
+    expect(page.made).toEqual(['Pickle']);
+    expect(await linkedRows(userId)).toEqual([]);
+    expect(said).toContain('만들어졌을 수 있어요');
+  });
+
+  it('누른 뒤 worker 가 죽은 작업을 닫을 때도 알린다', async () => {
+    const userId = await newSettingUser(e);
+    const taskId = await ask(userId);
+    await e.t.db.update(tasks).set({ status: 'running', heartbeatAt: new Date(0) }).where(eq(tasks.id, taskId));
+    await markSetupPressed(e.redis, userId, taskId);
+    await closeStaleTasks({ db: e.t.db, redis: e.redis });
+    const said = (await e.t.db.select().from(messages).where(eq(messages.userId, userId))).map((m) => (m.body as { text?: string }).text ?? '').join('\n');
+    expect(said).toContain('만들어졌을 수 있어요');
+  });
+
+  it('끝난 뒤 휴대폰이 받기 전의 취소는 잠긴 글을 치우고 지우라고 알린다', async () => {
+    const { userId, taskId } = await run();
+    expect(await giveUpSetup({ db: e.t.db, redis: e.redis }, userId, taskId)).toBe(true);
+    expect(await e.redis.exists(`naver_setup:sealed:${userId}:${taskId}`)).toBe(0);
+    expect(await giveUpSetup({ db: e.t.db, redis: e.redis }, userId, taskId)).toBe(false);
   });
 
   it('진행 중에는 작업이 하나이고, 취소하면 멈춘다', async () => {

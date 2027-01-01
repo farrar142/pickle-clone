@@ -1,5 +1,10 @@
 package app.pickleclone.ui.peer
 
+import app.pickleclone.ui.resources.peer_open_talk
+import app.pickleclone.ui.resources.peer_open_failed
+import app.pickleclone.ui.resources.peer_load_failed
+import app.pickleclone.designsystem.ScreenStateKind
+import app.pickleclone.designsystem.ScreenState
 import app.pickleclone.ui.LocalFoundLine
 import app.pickleclone.ui.foundLine
 import app.pickleclone.ui.BackHandler
@@ -138,7 +143,14 @@ fun PeerErrandScreen(talk: PeerTalk, errandId: String, onBack: () -> Unit) {
     }
     fun answer(p: PeerProposal, approve: Boolean, text: String? = null) = run(p) { talk.answerProposal(p.id, p.version, approve, text) }
     if (errand == null) {
-        PeerPage("", onBack) { LoadingOrFailed(loaded.failure, loaded.reload) }
+        val failed = loaded.failure
+        PeerPage("", onBack) {
+            if (failed == Res.string.peer_load_failed) {
+                ScreenState(ScreenStateKind.Failed, stringResource(Res.string.peer_open_failed), action = stringResource(Res.string.peer_open_talk), onAction = loaded.reload)
+            } else {
+                LoadingOrFailed(failed, loaded.reload)
+            }
+        }
         return
     }
     // 위의 이름을 누르면 연락처면 프로필(차단이 있다)로, 아니면 차단할지 묻는다.

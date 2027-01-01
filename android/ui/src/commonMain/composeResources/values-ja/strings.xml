@@ -147,7 +147,7 @@
     <string name="vault_irreversible">元に戻せません。</string>
     <string name="confirm">確認</string>
     <string name="vault_log_title">アクセス記録</string>
-    <string name="vault_log_protected">保存時に暗号化します</string>
+    <string name="vault_log_protected">現在、暗号化で保護しています</string>
     <string name="vault_log_week">直近7日間</string>
     <string name="vault_log_at_least">%1$d以上</string>
     <string name="vault_log_state">ログイン状態を読み込みました</string>
@@ -1420,4 +1420,10 @@
     <string name="welcome_intro_failed">保存できませんでした</string>
     <string name="welcome_skip">スキップ</string>
     <string name="notifications_marketing">広告情報を受け取る</string>
+    <string name="vault_account_other">この端末のログインアカウントが違います。ログアウトしてから、もう一度ログインしてください。</string>
+    <string name="profile_draft_load_failed">自己紹介の下書きを読み込めませんでした</string>
+    <string name="vault_log_report_hint">この表示が続く場合は、マイPickleの「不具合を報告」からお知らせください。</string>
+    <string name="connect_memories_where">記憶に残ったことは、Pickleのプロフィールの「一緒の思い出」で削除できます。</string>
+    <string name="peer_open_failed">会話を開けませんでした</string>
+    <string name="peer_open_talk">会話する</string>
 </resources>

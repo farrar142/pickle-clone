@@ -1,5 +1,9 @@
 package app.pickleclone
 
+import androidx.compose.ui.platform.LocalView
+import android.view.View
+import android.graphics.Canvas
+import android.graphics.Bitmap
 import android.app.Application
 import android.content.ClipboardManager
 import android.content.Intent
@@ -140,10 +144,12 @@ class ContactsScreenTest {
     val rule = createComposeRule()
 
     private val pending = MutableStateFlow<String?>(null)
+    private lateinit var window: View
 
     private fun show(service: ContactsService, chat: ChatState = ChatState()) {
         val ui = ContactsUi(service, "https://pickle.example.test", pendingContact = pending, onContactLinkShown = { pending.value = null })
         rule.setContent {
+            window = LocalView.current.rootView
             // 말풍선 메뉴는 앱 화면이 주는 동작이 있어야 열린다.
             PickleTheme { CompositionLocalProvider(LocalContacts provides ui, LocalBubbleActions provides BubbleActions()) { ChatHomeScreen("삐뺘", chat, {}, { _, _ -> }, {}) } }
         }
@@ -311,6 +317,7 @@ class ContactsScreenTest {
     }
 
     @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun 초대_링크를_만들고_취소한다() {
         val service = FakeContacts()
         show(service)
@@ -324,10 +331,22 @@ class ContactsScreenTest {
         val app = shadowOf(ApplicationProvider.getApplicationContext<Application>())
         // 만들기만 해서는 아무 데도 보내지 않는다.
         assertNull(app.nextStartedActivity)
-        rule.onNodeWithText("메신저").performScrollTo().performClick()
+        rule.onNodeWithText("메신저").performScrollTo()
+        // 카드를 한 번 그려야 그림이 된다.
+        rule.runOnIdle { window.draw(Canvas(Bitmap.createBitmap(window.width, window.height, Bitmap.Config.ARGB_8888))) }
+        rule.onNodeWithText("메신저").performClick()
         rule.waitForIdle()
         val shared = app.nextStartedActivity.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java)!!
         assertEquals("피클에서 친구해요 $link", shared.getStringExtra(Intent.EXTRA_TEXT))
+        for ((button, pkg) in listOf("카카오톡" to "com.kakao.talk", "LINE" to "jp.naver.line.android")) {
+            rule.onNodeWithText(button).performScrollTo().performClick()
+            rule.waitForIdle()
+            val direct = app.nextStartedActivity
+            assertEquals(pkg, direct.`package`)
+            assertEquals("image/png", direct.type)
+            assertTrue(direct.hasExtra(Intent.EXTRA_STREAM))
+            assertEquals("피클에서 친구해요 $link", direct.getStringExtra(Intent.EXTRA_TEXT))
+        }
         rule.onNodeWithText("문자").performScrollTo().performClick()
         val sms = app.nextStartedActivity
         assertEquals("smsto:", sms.data.toString())

@@ -9,6 +9,9 @@ interface MasterKeyStore {
 
     fun delete(userId: String)
 
+    /** 이 기기에 그 사용자의 키는 없고 다른 계정의 키만 있다. */
+    fun holdsOnlyOthers(userId: String): Boolean = false
+
     /** 사본을 같은 계정의 기기들이 함께 쓰는가. 다른 기기에서 만든 키가 늦게 올 수 있다. */
     val synced: Boolean get() = false
 

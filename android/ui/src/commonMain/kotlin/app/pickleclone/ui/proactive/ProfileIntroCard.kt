@@ -23,6 +23,8 @@ import app.pickleclone.protocol.answerProfileDraft
 import app.pickleclone.ui.BundleCardFrame
 import app.pickleclone.ui.cardStatus
 import app.pickleclone.ui.resources.Res
+import app.pickleclone.ui.resources.connect_retry
+import app.pickleclone.ui.resources.profile_draft_load_failed
 import app.pickleclone.ui.resources.profile_draft_apply
 import app.pickleclone.ui.resources.profile_draft_discard
 import app.pickleclone.ui.resources.profile_draft_new
@@ -31,6 +33,16 @@ import app.pickleclone.ui.resources.profile_draft_title
 import app.pickleclone.ui.resources.profile_save_failed
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
+
+internal const val PROFILE_INTRO_CARD = "profile-intro-card"
+
+@Composable
+internal fun ProfileIntroLoadFailed(onRetry: () -> Unit) {
+    Column(Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal), Arrangement.spacedBy(PickleTheme.spacing.sm)) {
+        ErrorBox(stringResource(Res.string.profile_draft_load_failed))
+        PickleButton(stringResource(Res.string.connect_retry), onRetry, kind = ButtonKind.Outline)
+    }
+}
 
 /** `profile-intro-card@1`: 소개 초안. 고르기 전에는 프로필에 쓰지 않는다. */
 @Composable

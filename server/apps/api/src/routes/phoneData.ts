@@ -2,11 +2,12 @@
 import { and, eq } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { devices, phoneDataDevices, phoneShares, sessions, users } from '@pickle/db';
-import { bumpShareVersion, disablePhoneData, signedInPhone } from '@pickle/events';
+import { bumpShareVersion, disablePhoneData, publishEnvelope, signedInPhone } from '@pickle/events';
 import { reportLocation, watchesLocation } from '@pickle/core/location/report.js';
 import { LOCATION_EVENTS, PHONE_KINDS, PHONE_SHARE_KINDS, parsePhoneLocation, type PhoneDataView, type PhoneKind, type PhoneShareKind } from '@pickle/protocol';
 import type { AppContext } from '../app.js';
 import { requireAuth } from '../auth.js';
+import { closeConnectCards, resumeAsked } from '../connectCards.js';
 import { ApiError, sendError } from '../http.js';
 import { zoneOf } from '../profile.js';
 
@@ -45,11 +46,14 @@ export function registerPhoneDataRoutes(app: FastifyInstance, ctx: AppContext): 
     const deviceId = await deviceOf(sessionId);
     if (!deviceId || deviceId !== req.params.id) return sendError(reply, unknown());
     const [u] = await db.select({ timezone: users.timezone }).from(users).where(eq(users.id, userId)).limit(1);
-    await db.transaction(async (tx) => {
+    const closed = await db.transaction(async (tx) => {
       await tx.insert(phoneDataDevices).values({ deviceId, userId, kind, createdAt: new Date(now()) }).onConflictDoNothing();
       // 읽은 것의 날짜를 사용자의 시간대로 본다.
       await tx.update(users).set({ timezone: zoneOf(req, u!.timezone) }).where(eq(users.id, userId));
+      return kind === 'location_background' ? null : closeConnectCards(tx, userId, `phone:${kind}`, now());
     });
+    for (const env of closed?.envs ?? []) await publishEnvelope(ctx.redis, userId, env);
+    if (closed?.resume) await resumeAsked(ctx, userId, closed.resume);
     return reply.status(204).send();
   });
 

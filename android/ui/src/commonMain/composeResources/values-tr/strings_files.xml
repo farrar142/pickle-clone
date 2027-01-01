@@ -3,7 +3,7 @@
     <string name="file_open_title">%1$s açılsın mı?</string>
     <string name="file_open_confirm">Aç</string>
     <string name="file_open_message">Bu tür dosyalar cihazına zarar verebilir. Yalnızca güvendiğin dosyaları aç.</string>
-    <string name="file_save_denied">Depolama izni olmadığı için kaydedilemedi</string>
+    <string name="file_save_denied">Fotoğraf erişimi kapalı</string>
     <string name="file_save_denied_settings">Ayarları aç</string>
     <string name="photo_save">Kaydet</string>
     <string name="photo_load_failed">Fotoğraf yüklenemedi</string>
@@ -13,7 +13,7 @@
     <string name="files_cancel">Seçimi iptal et</string>
     <string name="scan_unchecked">Taranmadı</string>
     <string name="scan_flagged">Tehlikeli dosya</string>
-    <string name="archive_make_title">Ne yapalım?</string>
+    <string name="archive_make_title">%1$s, birlikte ne yapalım?</string>
     <string name="archive_make_web">Web sayfası yap</string>
     <string name="archive_make_web_say">Bir web sayfası yapmak istiyorum</string>
     <string name="archive_make_other">Kendin yaz</string>
@@ -22,4 +22,5 @@
     <string name="video_saved">Video kaydedildi</string>
     <string name="video_save_failed">Video işlenemedi</string>
     <string name="video_load_failed">Video yüklenemedi</string>
+    <string name="file_save_denied_hint">Kaydetmek için Ayarlar’dan izin ver.</string>
 </resources>
