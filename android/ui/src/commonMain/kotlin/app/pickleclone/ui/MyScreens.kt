@@ -146,6 +146,7 @@ import app.pickleclone.ui.resources.notifications_device_off
 import app.pickleclone.ui.resources.notifications_error
 import app.pickleclone.ui.resources.notifications_hide_content
 import app.pickleclone.ui.resources.notifications_friend_accept
+import app.pickleclone.ui.resources.notifications_marketing
 import app.pickleclone.ui.resources.notifications_friend_request
 import app.pickleclone.ui.resources.notifications_peer
 import app.pickleclone.ui.resources.notifications_progress
@@ -277,6 +278,9 @@ class NotificationSetting(
     /** 「조용한 시간」. null 이면 그 줄을 두지 않는다. */
     val loadQuiet: suspend () -> QuietHours? = { null },
     val saveQuiet: suspend (QuietHours) -> Boolean = { true },
+    /** 「광고성 정보 받기」. null 이면 그 줄을 두지 않는다. */
+    val loadMarketing: suspend () -> Boolean? = { null },
+    val saveMarketing: suspend (Boolean) -> Boolean = { true },
 )
 
 /** 구역과 줄 순서는 명세 02 「나의 피클 탭」. */
@@ -778,7 +782,7 @@ private fun DeviceRow(d: LoggedInDevice, onSignOut: (() -> Unit)?) {
 private sealed interface SettingState {
     data object Loading : SettingState
     data object Failed : SettingState
-    data class Loaded(val on: Boolean, val peer: Boolean?, val all: Boolean?, val progress: Boolean?, val friendRequest: Boolean?, val friendAccept: Boolean?, val quiet: QuietHours?) : SettingState
+    data class Loaded(val on: Boolean, val peer: Boolean?, val all: Boolean?, val progress: Boolean?, val friendRequest: Boolean?, val friendAccept: Boolean?, val quiet: QuietHours?, val marketing: Boolean?) : SettingState
 }
 
 /** 「작업 끝」·「작업 진행」·「피클 대화」 켜기·끄기. */
@@ -789,7 +793,7 @@ private fun NotificationPage(setting: NotificationSetting, pickleName: String) {
     val showsProgress = LocalNotifier.current.showsTaskProgress
     LaunchedEffect(attempt) {
         state = SettingState.Loading
-        state = setting.load()?.let { SettingState.Loaded(it, setting.loadPeer(), setting.loadAll(), if (showsProgress) setting.loadProgress() else null, setting.loadFriendRequest(), setting.loadFriendAccept(), setting.loadQuiet()) } ?: SettingState.Failed
+        state = setting.load()?.let { SettingState.Loaded(it, setting.loadPeer(), setting.loadAll(), if (showsProgress) setting.loadProgress() else null, setting.loadFriendRequest(), setting.loadFriendAccept(), setting.loadQuiet(), setting.loadMarketing()) } ?: SettingState.Failed
     }
     Box(Modifier.fillMaxSize()) {
         when (val s = state) {
@@ -804,10 +808,32 @@ private fun NotificationPage(setting: NotificationSetting, pickleName: String) {
                 s.friendRequest?.let { NotificationSwitch(Res.string.notifications_friend_request, NotificationKind.Friend, it, setting.saveFriendRequest, all) }
                 s.friendAccept?.let { NotificationSwitch(Res.string.notifications_friend_accept, NotificationKind.Friend, it, setting.saveFriendAccept, all) }
                 s.quiet?.let { QuietHoursRows(it, setting.saveQuiet) }
+                s.marketing?.let { MarketingSwitch(it, setting.saveMarketing) }
                 LocalAppLock.current?.let { lock -> SwitchRow(stringResource(Res.string.notifications_hide_content), checked = lock.hideNotifications || lock.enabled, onCheckedChange = lock::chooseHideNotifications, enabled = !lock.enabled) }
             }
         }
     }
+}
+
+/** 기기의 알림 설정과는 따로인 동의라 막힘 안내를 두지 않는다. */
+@Composable
+private fun MarketingSwitch(initial: Boolean, save: suspend (Boolean) -> Boolean) {
+    var on by remember { mutableStateOf(initial) }
+    var saving by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    SwitchRow(
+        stringResource(Res.string.notifications_marketing),
+        checked = on,
+        onCheckedChange = { next ->
+            on = next
+            saving = true
+            scope.launch {
+                if (!save(next)) on = !next
+                saving = false
+            }
+        },
+        enabled = !saving,
+    )
 }
 
 /** 누르면 바로 저장하고, 실패하면 이전 값으로 돌린다. 기기에서 막힌 알림은 누르면 그것을 푸는 설정을 연다. */

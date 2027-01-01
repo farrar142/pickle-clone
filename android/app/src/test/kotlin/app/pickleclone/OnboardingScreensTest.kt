@@ -54,15 +54,20 @@ class OnboardingScreensTest {
     private fun text(label: String) = rule.onNode(hasSetTextAction() and androidx.compose.ui.test.hasContentDescription(label))
 
     @Test
-    fun 약관은_체크해야_다음이_켜지고_동의하면_이름_화면() {
+    fun 이름과_생년월일과_약관을_한_화면에서_받고_약관을_체크해야_다음이_켜진다() {
         fake.on("POST", "/v1/onboarding/terms", """{"onboardingStep":"profile"}""")
+        fake.on("POST", "/v1/onboarding/profile", """{"onboardingStep":"pickle_name"}""")
         open("terms")
         rule.onNodeWithText("이용 약관").assertExists()
+        text("이름").performTextInput("민수")
+        text("년").performTextInput("1990")
+        text("월").performTextInput("01")
+        text("일").performTextInput("31")
         rule.onNodeWithText("다음").assertIsNotEnabled()
         rule.onNodeWithText("약관에 동의해요").performClick()
         rule.onNodeWithText("다음").assertIsEnabled()
         rule.onNodeWithText("다음").performClick()
-        rule.waitUntilExactlyOneExists(androidx.compose.ui.test.hasText("이름과 생년월일을 알려 주세요"), 3000)
+        rule.waitUntilExactlyOneExists(androidx.compose.ui.test.hasText("피클의 이름을\n지어 주세요"), 3000)
     }
 
     @Test
@@ -82,6 +87,10 @@ class OnboardingScreensTest {
         open("pickle_name")
         text("피클 이름").performTextInput("삐뺘")
         rule.onNodeWithText("다음").performClick()
+        // 소개는 건너뛴다. 주소록이 없는 빌드라 연락처 단계는 지나간다.
+        rule.waitUntilExactlyOneExists(androidx.compose.ui.test.hasText("건너뛰기"), 3000)
+        fake.on("GET", "/v1/me", """{"user":{"id":"u1"},"pickle":null,"onboardingStep":"setting"}""")
+        rule.onNodeWithText("건너뛰기").performClick()
         rule.waitUntilExactlyOneExists(androidx.compose.ui.test.hasText("삐뺘를 세팅하는 중이에요"), 3000)
     }
 

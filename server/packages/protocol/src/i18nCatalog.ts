@@ -1559,4 +1559,7 @@ export const CATALOG: ReadonlyArray<readonly [ko: string, en: string, ja: string
   ['주문했어요', 'Ordered', '注文しました'],
   ['주문 상태를 봤어요', 'Checked the order status', '注文状況を確認しました'],
   ['주문 상태를 못 봤어요', 'Couldn’t check the order status', '注文状況を確認できませんでした'],
+  ['보관함의 그림 찾기', 'Find pictures in the library', '保管庫の画像を探す'],
+  ['보관함의 그림을 찾았어요', 'Looked through your pictures', '保管庫の画像を探しました'],
+  ['그림을 찾지 못했어요', 'Couldn’t find the picture', '画像が見つかりませんでした'],
 ];

@@ -90,6 +90,12 @@ class SharedPrefsSessionStore(
         prefs.edit().apply { if (contactId == null) remove(CONTACT) else write(CONTACT, contactId) }.apply()
     }
 
+    override fun waitlistToken(): String? = read(WAITLIST)
+
+    override fun setWaitlistToken(token: String?) {
+        prefs.edit().apply { if (token == null) remove(WAITLIST) else write(WAITLIST, token) }.apply()
+    }
+
     override fun pendingInvite(): String? = read(INVITE)
 
     override fun setPendingInvite(code: String?) {
@@ -160,6 +166,7 @@ class SharedPrefsSessionStore(
         private const val DRAFT = "chat_draft"
         private const val READ_SEQ = "chat_read_seq"
         private const val CONTACT = "pending_contact"
+        private const val WAITLIST = "waitlist_token"
         private const val INVITE = "pending_invite"
     }
 }

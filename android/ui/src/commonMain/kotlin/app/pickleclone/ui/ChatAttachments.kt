@@ -249,7 +249,7 @@ private fun PhotoTile(file: MessageAttachment, ui: AttachmentUi?, onView: () -> 
     ) {
         if (bitmap != null) Image(bitmap, contentDescription = null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
         else FileIcon(file.mime)
-        if (file.mime.startsWith("video/")) Text("▶", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
+        if (file.mime.startsWith("video/")) VideoMark()
     }
 }
 

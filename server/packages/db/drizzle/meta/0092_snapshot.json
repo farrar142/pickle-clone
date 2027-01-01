@@ -1,5 +1,5 @@
 {
-  "id": "40f95971-031e-4d59-add2-d8ba46a134fa",
+  "id": "83dc37a5-862d-4e55-bf8b-c6a672bf1d1f",
   "prevId": "bbcb569b-aa70-408d-bd59-0960f12ee057",
   "version": "7",
   "dialect": "postgresql",
@@ -1967,6 +1967,13 @@
           "type": "text",
           "primaryKey": false,
           "notNull": false
+        },
+        "server_sealed": {
+          "name": "server_sealed",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
         },
         "status": {
           "name": "status",
@@ -9928,6 +9935,76 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
+    "public.signup_waitlist": {
+      "name": "signup_waitlist",
+      "schema": "",
+      "columns": {
+        "number_hash": {
+          "name": "number_hash",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "record": {
+          "name": "record",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "locale": {
+          "name": "locale",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "invited_at": {
+          "name": "invited_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "invite_id": {
+          "name": "invite_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "failed_at": {
+          "name": "failed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "signup_waitlist_invite_id_invites_id_fk": {
+          "name": "signup_waitlist_invite_id_invites_id_fk",
+          "tableFrom": "signup_waitlist",
+          "tableTo": "invites",
+          "columnsFrom": [
+            "invite_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
     "public.sms_sends": {
       "name": "sms_sends",
       "schema": "",
@@ -11188,6 +11265,12 @@
           "primaryKey": false,
           "notNull": true,
           "default": "'invite'"
+        },
+        "marketing_consent_at": {
+          "name": "marketing_consent_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
         },
         "phone_actions": {
           "name": "phone_actions",

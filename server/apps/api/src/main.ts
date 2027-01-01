@@ -48,7 +48,7 @@ const voice = calls.livekit && calls.gateway ? { rooms: new LiveKitRooms(calls.l
 const gatewayUrl = process.env.VOICE_API_URL?.trim().replace(/\/+$/, '') ?? '';
 const gatewayToken = process.env.VOICE_API_TOKEN?.trim() ?? '';
 const dictation = gatewayUrl && gatewayToken
-  ? { gateway: new HttpVoiceGateway({ url: gatewayUrl, token: gatewayToken }), stt: (session: string) => new GatewayStt({ url: gatewayUrl, token: gatewayToken, session }) }
+  ? { gateway: new HttpVoiceGateway({ url: gatewayUrl, token: gatewayToken }), stt: (session: string, partial?: boolean) => new GatewayStt({ url: gatewayUrl, token: gatewayToken, session, partial }) }
   : null;
 const billing = { db: handle.db, redis };
 const app = buildApp({ ...(dictation ? { dictation } : {}), stagingModels, calls, phoneContent: (userId, content) => billUsage(billing, userId, () => phoneContentAllowed(pickRouter(router, userId).router, content)), phoneKorean: (userId, asked) => billUsage(billing, userId, () => phoneAnswerKorean(pickRouter(router, userId).router, asked)), ...voice, connect, canRead, readerModel: modelOfReader, db: handle.db, config, redis, ...(store ? { store } : {}), ...(deletionLedger ? { deletionLedger } : {}), ...(vault ? { vault } : {}), setupQueue: queues.setupQueue, chatQueue: queues.chatQueue, computerQueue: queues.computerQueue, connectQueue: queues.connect, scheduleQueue: queues.schedule, automationQueue: queues.automations, voiceQueue: queues.voice, phoneQueue: queues.phone, phonebookQueue: queues.phonebook, noticeQueue: queues.notice, noticeMailQueue: queues.noticeMail, noticeMails: (run) => startNoticeMailWorker(redis, run), peer: { transport: queues.peerTransport, tasks: createPeerTasks({ computerQueue: queues.computerQueue }), changed: queues.peerChanged } });

@@ -55,8 +55,8 @@ class StartScreenshotTest {
         "email-05-recovery" to { EmailStep(EmailStep.Recovery(List(10) { "ABCD-EF%02d".format(it) }, RedeemResponse("a", "r", 1, UserSummary("u", "", "terms")))) },
         "email-06-mail-failed" to { EmailStep(EmailStep.DeviceCode("me@example.com", "f", mail = false)) },
         "email-07-reset" to { EmailStep(EmailStep.Reset("me@example.com", "f", mail = true)) },
-        "start-05-terms" to { TermsScreen(null, false) {} },
-        "start-06-profile" to { ProfileScreen(null, false) { _, _ -> } },
+        "start-05-terms" to { ProfileScreen(null, false, terms = true) { _, _, _ -> } },
+        "start-06-profile" to { ProfileScreen(null, false) { _, _, _ -> } },
         "start-08-pickle-name" to { PickleNameScreen(null, false) {} },
         "start-09-setting" to { SettingScreen("콩이") {} },
         "start-10-offline" to { OfflineScreen {} },
@@ -92,7 +92,7 @@ class StartScreenshotTest {
     @Test
     @Config(qualifiers = "+w320dp-h480dp-xhdpi", fontScale = 2f)
     fun 좁고_글씨가_커도_주_동작은_아래에_고정된다() {
-        rule.setContent { PickleTheme { ProfileScreen(null, false) { _, _ -> } } }
+        rule.setContent { PickleTheme { ProfileScreen(null, false) { _, _, _ -> } } }
         rule.onNodeWithText("다음").assertIsDisplayed()
     }
 

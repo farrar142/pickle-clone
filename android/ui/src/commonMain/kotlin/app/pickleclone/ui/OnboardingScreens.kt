@@ -5,6 +5,10 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import app.pickleclone.ui.resources.marketing_agree
+import app.pickleclone.ui.resources.pickle_name_suggestions
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Checkbox
@@ -69,27 +73,14 @@ private fun NextButton(enabled: Boolean, busy: Boolean, onClick: () -> Unit) {
 }
 
 @Composable
-fun TermsScreen(error: UiError?, busy: Boolean, onAgree: () -> Unit) {
-    var agreed by rememberSaveable { mutableStateOf(false) }
-    IntroScreen(
-        center = false,
-        dock = {
-            Row(
-                Modifier.fillMaxWidth().heightIn(min = PickleTheme.sizes.touchTarget)
-                    .toggleable(value = agreed, role = Role.Checkbox, onValueChange = { agreed = it }),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(PickleTheme.spacing.md),
-            ) {
-                Checkbox(checked = agreed, onCheckedChange = null)
-                Text(stringResource(Res.string.terms_agree), style = MaterialTheme.typography.bodyLarge)
-            }
-            NextButton(enabled = agreed, busy = busy, onClick = onAgree)
-        },
+private fun Consent(checked: Boolean, label: StringResource, onChange: (Boolean) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = PickleTheme.sizes.touchTarget).toggleable(value = checked, role = Role.Checkbox, onValueChange = onChange),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(PickleTheme.spacing.md),
     ) {
-        Headline(stringResource(Res.string.terms_title))
-        Text(stringResource(Res.string.terms_body), style = MaterialTheme.typography.bodyMedium)
-        ErrorBoxLine(error)
-        if (busy) Progress()
+        Checkbox(checked = checked, onCheckedChange = null)
+        Text(stringResource(label), style = MaterialTheme.typography.bodyLarge)
     }
 }
 
@@ -100,8 +91,12 @@ fun ProfileScreen(
     minAge: Int? = null,
     /** 나이가 모자란 화면의 「계정 지우기」(명세 16 §6·§7). null 이면 단추가 없다. */
     onDeleteAccount: (() -> Unit)? = null,
-    onSubmit: (name: String, birthDate: String) -> Unit,
+    /** 아직 약관에 동의하지 않았으면 이 화면에서 함께 받는다. */
+    terms: Boolean = false,
+    onSubmit: (name: String, birthDate: String, marketing: Boolean) -> Unit,
 ) {
+    var agreed by rememberSaveable { mutableStateOf(false) }
+    var marketing by rememberSaveable { mutableStateOf(false) }
     var name by rememberSaveable { mutableStateOf("") }
     var year by rememberSaveable { mutableStateOf("") }
     var month by rememberSaveable { mutableStateOf("") }
@@ -112,7 +107,13 @@ fun ProfileScreen(
     val iso = BirthDateInput.isoOrNull(year, month, day, today)
     IntroScreen(
         center = false,
-        dock = { NextButton(enabled = name.isNotBlank() && iso != null, busy = busy, onClick = { iso?.let { onSubmit(name, it) } }) },
+        dock = {
+            if (terms) {
+                Consent(agreed, Res.string.terms_agree) { agreed = it }
+                Consent(marketing, Res.string.marketing_agree) { marketing = it }
+            }
+            NextButton(enabled = name.isNotBlank() && iso != null && (agreed || !terms), busy = busy, onClick = { iso?.let { onSubmit(name, it, marketing) } })
+        },
     ) {
         Headline(stringResource(Res.string.profile_title))
         PickleField(name, { name = it }, stringResource(Res.string.profile_name))
@@ -136,6 +137,10 @@ fun ProfileScreen(
         } else {
             ErrorBoxLine(error)
         }
+        if (terms) {
+            Text(stringResource(Res.string.terms_title), style = MaterialTheme.typography.titleMedium)
+            Text(stringResource(Res.string.terms_body), style = MaterialTheme.typography.bodyMedium)
+        }
         if (busy) Progress()
     }
 }
@@ -153,13 +158,25 @@ internal fun BirthPartField(value: String, label: StringResource, maxLength: Int
 }
 
 @Composable
-fun PickleNameScreen(error: UiError?, busy: Boolean, onSubmit: (String) -> Unit) {
+fun PickleNameScreen(
+    error: UiError?,
+    busy: Boolean,
+    /** 통화 목소리를 고르는 자리. 고를 수 없는 서버에서는 줄이 없다. */
+    voices: @Composable () -> Unit = {},
+    onSubmit: (String) -> Unit,
+) {
     var name by rememberSaveable { mutableStateOf("") }
     val nameError = error?.takeIf { it == UiError.InvalidPickleName }
     IntroScreen(dock = { NextButton(enabled = name.isNotBlank(), busy = busy, onClick = { onSubmit(name) }) }) {
         PickleDisc(PickleTheme.sizes.pickleIntro)
         Headline(stringResource(Res.string.pickle_name_title))
         PickleField(name, { name = it }, stringResource(Res.string.pickle_name_hint), error = nameError?.let { errorText(it) })
+        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(PickleTheme.spacing.sm)) {
+            for (suggested in stringResource(Res.string.pickle_name_suggestions).split(',')) {
+                PickleButton(suggested, { name = suggested }, kind = ButtonKind.Outline)
+            }
+        }
+        voices()
         ErrorBoxLine(error.takeIf { nameError == null })
         if (busy) Progress()
     }

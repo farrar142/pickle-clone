@@ -95,6 +95,8 @@ export function stepLabel(tool: string, input: unknown, ctx: LabelContext = {}):
       return ctx.failed ? '그림을 만들지 못했어요' : '그림을 만들었어요';
     case 'edit_image':
       return ctx.failed ? '그림을 고치지 못했어요' : '그림을 고쳤어요';
+    case 'list_images':
+      return ctx.failed ? '그림을 찾지 못했어요' : '보관함의 그림을 찾았어요';
     case 'file_write': {
       const p = typeof i.path === 'string' ? i.path : '';
       const name = p.split('/').filter(Boolean).at(-1);

@@ -22,9 +22,20 @@ class Models:
         self._loading: dict[str, asyncio.Task] = {}
         self._last_used = clock()
         self.executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="mlx")
+        self._waiting = 0
 
-    async def run(self, fn, *args):
-        return await asyncio.get_running_loop().run_in_executor(self.executor, fn, *args)
+    @property
+    def busy(self) -> bool:
+        """뒤로 미루면 안 되는 일이 돌거나 기다린다."""
+        return self._waiting > 0
+
+    async def run(self, fn, *args, background: bool = False):
+        """`background` 는 건너뛰어도 되는 일(받아쓰기의 중간 글)이다."""
+        self._waiting += not background
+        try:
+            return await asyncio.get_running_loop().run_in_executor(self.executor, fn, *args)
+        finally:
+            self._waiting -= not background
 
     def touch(self) -> None:
         self._last_used = self.clock()

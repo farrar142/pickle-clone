@@ -90,7 +90,7 @@ fun FinanceSection(vault: Vault) {
         for (connection in shown.connections) {
             key(connection.id) { FinanceRow(server, connection, shown.available, ::connect) { revision++ } }
         }
-        Column(side, Arrangement.spacedBy(PickleTheme.spacing.sm)) {
+        Column(side.padding(top = PickleTheme.spacing.sm), Arrangement.spacedBy(PickleTheme.spacing.sm)) {
             McpProblem(attempt, Res.string.finance_failed.takeIf { returnFailed })
             if (shown.available) PickleButton(stringResource(Res.string.finance_add), ::connect, Modifier.fillMaxWidth(), ButtonKind.Outline, !attempt.busy)
         }

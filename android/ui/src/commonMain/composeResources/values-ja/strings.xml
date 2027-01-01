@@ -1366,6 +1366,7 @@
     <string name="mfa_use_backup">復旧コードを使う</string>
     <string name="mfa_use_approval">別の端末で承認する</string>
     <string name="two_step_title">2段階認証</string>
+    <string name="two_step_codes_warning">表示は今回だけです。認証番号を受け取れないときに使います。</string>
     <string name="two_step_app">認証アプリ</string>
     <string name="two_step_sms">SMSコード</string>
     <string name="two_step_default">既定の方法</string>
@@ -1389,4 +1390,22 @@
     <string name="check_confirm">確認する</string>
     <string name="check_prompt">ログインを維持するには本人確認</string>
     <string name="check_need_lock">スマートフォンの画面ロックをオンにして、もう一度ログインしてください。</string>
+    <string name="marketing_agree">広告情報の受信に同意する（任意）</string>
+    <string name="pickle_name_suggestions">まめ,もち,とうふ,はる</string>
+    <string name="start_intro">ピクルは会話しながら予定やToDoを見守る、あなただけのアシスタントです。</string>
+    <string name="invite_none">招待コードがありません</string>
+    <string name="invite_required_to_start">始めるには招待が必要です</string>
+    <string name="region_unsupported">お住まいの地域ではまだ登録できません</string>
+    <string name="invite_enter_code">招待コードを入力</string>
+    <string name="waitlist_apply">順番待ちに申し込む</string>
+    <string name="waitlist_applied">順番待ちに申し込み済みです。利用できるようになったらSMSでお知らせします。時期はわかりません。</string>
+    <string name="waitlist_cancel">申し込みを取り消す</string>
+    <string name="welcome_inviter">%1$sさんを友だちに追加しました</string>
+    <string name="welcome_contacts_title">連絡先へのアクセスを許可</string>
+    <string name="welcome_intro_title">自己紹介を作る</string>
+    <string name="welcome_intro_hint">あなたを紹介する言葉</string>
+    <string name="welcome_intro_save">保存して次へ</string>
+    <string name="welcome_intro_failed">保存できませんでした</string>
+    <string name="welcome_skip">スキップ</string>
+    <string name="notifications_marketing">広告情報を受け取る</string>
 </resources>

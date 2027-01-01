@@ -18,6 +18,10 @@ sealed interface LoginWays {
         val passkey: Boolean = false,
         /** 전화번호 로그인이 문자를 보내는 국가 번호. 비면 꺼진 서버다. */
         val phone: List<String> = emptyList(),
+        /** 가입 대기 신청을 받는 서버. */
+        val waitlist: Boolean = false,
+        /** 가입을 받는 나라. 비면 가리지 않는다. */
+        val signupCountries: List<String> = emptyList(),
     ) : LoginWays
 
     companion object {
@@ -28,6 +32,8 @@ sealed interface LoginWays {
             inviteRequired = response.methods.any { it.type == "password" && it.inviteRequired },
             passkey = response.passkey,
             phone = response.methods.firstOrNull { it.type == "phone" }?.countries.orEmpty(),
+            waitlist = response.waitlist,
+            signupCountries = response.signupCountries,
         )
     }
 }

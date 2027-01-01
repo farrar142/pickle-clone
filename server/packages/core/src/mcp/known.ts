@@ -5,12 +5,35 @@ type Env = Record<string, string | undefined>;
 
 const registered = (prefix: string) => ({ clientIdEnv: `${prefix}_CLIENT_ID`, clientSecretEnv: `${prefix}_CLIENT_SECRET` });
 
+/** 로그인할 때 요청하는 권한. Slack 은 사용자 권한을 `scope` 에 쉼표로, 나머지는 공백으로 잇는다. */
+const SLACK_SCOPES = [
+  'search:read.public',
+  'search:read.private',
+  'search:read.mpim',
+  'search:read.im',
+  'search:read.files',
+  'search:read.users',
+  'channels:history',
+  'groups:history',
+  'mpim:history',
+  'im:history',
+  'channels:read',
+  'groups:read',
+  'mpim:read',
+  'im:read',
+  'chat:write',
+  'users:read',
+];
+const MS365_SCOPES = ['api://workiq.svc.cloud.microsoft/WorkIQAgent.Ask', 'offline_access'];
+const GITHUB_SCOPES = ['repo', 'read:org', 'read:user'];
+const X_SCOPES = ['tweet.read', 'tweet.write', 'users.read', 'offline.access'];
+
 const KNOWN: readonly (McpServerConfig & { switchEnv?: string })[] = [
   // 동적 등록이라 등록 값이 없다. 켜는 값만 본다.
   { id: 'notion', name: 'Notion', url: 'https://mcp.notion.com/mcp', auth: 'oauth', switchEnv: 'MCP_NOTION' },
-  { id: 'slack', name: 'Slack', url: 'https://mcp.slack.com/mcp', auth: 'oauth', ...registered('SLACK_MCP') },
-  { id: 'ms365', name: 'Microsoft 365', url: 'https://workiq.svc.cloud.microsoft/mcp', auth: 'oauth', ...registered('MS365_MCP') },
-  { id: 'github', name: 'GitHub', url: 'https://api.githubcopilot.com/mcp/', auth: 'oauth', ...registered('GITHUB_MCP') },
+  { id: 'slack', name: 'Slack', url: 'https://mcp.slack.com/mcp', auth: 'oauth', ...registered('SLACK_MCP'), scope: SLACK_SCOPES.join(',') },
+  { id: 'ms365', name: 'Microsoft 365', url: 'https://workiq.svc.cloud.microsoft/mcp', auth: 'oauth', ...registered('MS365_MCP'), scope: MS365_SCOPES.join(' ') },
+  { id: 'github', name: 'GitHub', url: 'https://api.githubcopilot.com/mcp/', auth: 'oauth', ...registered('GITHUB_MCP'), scope: GITHUB_SCOPES.join(' ') },
   {
     id: 'x',
     name: 'X',
@@ -26,7 +49,7 @@ const KNOWN: readonly (McpServerConfig & { switchEnv?: string })[] = [
       response_types_supported: ['code'],
       token_endpoint_auth_methods_supported: ['client_secret_basic'],
     },
-    scope: 'tweet.read tweet.write users.read offline.access',
+    scope: X_SCOPES.join(' '),
   },
 ];
 
