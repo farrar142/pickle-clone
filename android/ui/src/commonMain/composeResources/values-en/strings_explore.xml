@@ -1,0 +1,10 @@
+<resources>
+    <string name="explore_tab_recommended">For you</string>
+    <string name="explore_tab_shopping">Shopping</string>
+    <string name="explore_tab_travel">Travel</string>
+    <string name="explore_tab_family">Family &amp; friends</string>
+    <string name="explore_tab_schedule">Schedule &amp; alerts</string>
+    <string name="explore_go">Start</string>
+    <string name="explore_like">Like</string>
+    <string name="explore_category_empty">No cards yet</string>
+</resources>

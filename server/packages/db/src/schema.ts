@@ -1168,6 +1168,9 @@ export const exploreCards = pgTable(
     createdOn: date('created_on').notNull(),
     dismissedAt: ts('dismissed_at'),
     textKey: text('text_key').notNull(),
+    /** 분류 탭(명세 21 §16.19). */
+    category: text('category'),
+    likedAt: ts('liked_at'),
   },
   (t) => [index('explore_cards_user_idx').on(t.userId, t.createdOn)],
 );

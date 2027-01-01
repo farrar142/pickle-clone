@@ -20,6 +20,9 @@ import app.pickleclone.ui.resources.speech_apply
 import androidx.compose.material3.RadioButton
 import androidx.compose.ui.semantics.Role
 import app.pickleclone.ui.AccountValues
+import app.pickleclone.ui.basics.HistoryPage
+import app.pickleclone.ui.basics.rememberHistoryServed
+import app.pickleclone.ui.resources.history_title
 import app.pickleclone.ui.resources.speech_casual
 import app.pickleclone.ui.resources.speech_casual_example
 import app.pickleclone.ui.resources.speech_casual_say
@@ -72,6 +75,8 @@ fun PickleProfile(pickleName: String, onBack: () -> Unit, onSpeak: (String) -> U
     // 값을 바꾸는 API 가 없는 옛 서버에는 「이름」·「말투」 줄이 없다.
     val values by produceState<AccountValues?>(null, account, renaming) { value = account?.load() }
     var speech by rememberSaveable { mutableStateOf(false) }
+    var history by rememberSaveable { mutableStateOf(false) }
+    val historyServed = rememberHistoryServed()
     val style = values?.takeIf { it.country == "KR" || it.country == "JP" }?.speechStyle
     val featureOn = serverFeatureOn()
     val voice = rememberVoiceChoice(voiceReady)
@@ -85,6 +90,7 @@ fun PickleProfile(pickleName: String, onBack: () -> Unit, onSpeak: (String) -> U
             renaming -> renaming = false
             look -> look = false
             speech -> speech = false
+            history -> history = false
             else -> onBack()
         }
     }
@@ -93,6 +99,8 @@ fun PickleProfile(pickleName: String, onBack: () -> Unit, onSpeak: (String) -> U
         if (schedules) {
             // 목록·자세히·수정의 뒤로 가기는 그 화면이 정한다.
             SchedulesScreen(back)
+        } else if (history) {
+            HistoryPage(back)
         } else if (voices) {
             SubPage(stringResource(Res.string.voice_title), back) { VoiceList(voice) }
         } else if (renaming) {
@@ -112,6 +120,7 @@ fun PickleProfile(pickleName: String, onBack: () -> Unit, onSpeak: (String) -> U
                     if (values != null) ListRow(stringResource(Res.string.pickle_profile_name), detail = pickleName, onClick = { renaming = true }, trailing = { Chevron() })
                     if (style != null) ListRow(stringResource(Res.string.speech_title), detail = stringResource(if (style == "casual") Res.string.speech_casual else Res.string.speech_polite), onClick = { speech = true }, trailing = { Chevron() })
                     if (voice.offered) VoiceRow(voice.current?.let { voiceName(it) }.orEmpty()) { voices = true }
+                    if (historyServed) ListRow(stringResource(Res.string.history_title), onClick = { history = true }, trailing = { Chevron() })
                     if (featureOn) ListRow(stringResource(Res.string.schedules_title), onClick = { schedules = true }, trailing = { Chevron() })
                 }
             }

@@ -423,7 +423,6 @@
     <string name="explore_undo">元に戻す</string>
     <string name="explore_load_failed">読み込めませんでした</string>
     <string name="explore_failed">今はできません</string>
-    <string name="explore_give">頼む</string>
     <string name="explore_none">今は提案がありません</string>
     <string name="explore_start_failed">開始できませんでした。もう一度押してください。</string>
     <string name="memories_told">自分が教えたこと</string>
