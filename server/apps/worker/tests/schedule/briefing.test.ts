@@ -1,6 +1,6 @@
 // 아침 브리핑(#483, 명세 06 §4). 구글은 가짜 구글 서버.
 import { createHash } from 'node:crypto';
-import { and, asc, eq } from 'drizzle-orm';
+import { and, asc, eq, inArray } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { cards, connectFlows, connections, messages, pendingActions, permissionRequests, scheduleRuns, schedules, tasks, users, vaultKeys, heldNotices } from '@pickle/db';
 import { answerOffer, changeAutonomyTx, chargeUsage, createSchedule, insertCard, pullSchedule, removeSchedule, updateSchedule, usageSettings, type OfferChoice } from '@pickle/events';
@@ -216,6 +216,31 @@ describe('처음부터 켜기', () => {
     await sweep();
     const [notice] = (await bubbles(userId)).filter((b) => b.scheduleKind === 'briefing');
     expect(notice!.text).not.toMatch(/[가-힣]/);
+  });
+
+  it('정리가 고른 뒤에 상태가 바뀐 사람은 그 정리에서 만들지 않고, 다음 정리가 지금 상태대로 만든다', async () => {
+    const pair = [await unconnectedUser('due'), await unconnectedUser('due')];
+    // 앞사람의 브리핑을 만든 직후, 아직 차례가 오지 않은 사람이 「있던 사용자」로 바뀐다(스테이징 확인의 브리핑 잊기).
+    let changed: string[] | null = null;
+    const redis = new Proxy(deps.redis, {
+      get(target, key) {
+        const value: unknown = Reflect.get(target, key);
+        if (typeof value !== 'function') return value;
+        if (key !== 'publish') return value.bind(target);
+        return async (...args: unknown[]) => {
+          changed ??= (await e.t.db.update(users).set({ briefingState: null }).where(and(eq(users.briefingState, 'due'), inArray(users.id, pair))).returning({ id: users.id })).map((u) => u.id);
+          return (value as (...a: unknown[]) => unknown).apply(target, args);
+        };
+      },
+    });
+    await briefingFeature.sweep!({ ...deps, redis });
+    expect(changed).toHaveLength(1);
+    const [late] = changed!;
+    expect(await briefings(late!)).toEqual([]);
+    expect(await stateOf(late!)).toBeNull();
+    await sweep();
+    expect((await briefings(late!)).length).toBe(1);
+    expect((await bubbles(late!)).filter((b) => b.scheduleKind === 'briefing')).toHaveLength(1);
   });
 
   it('거절했거나 끈 사람, 가입을 마치지 않은 사람은 그대로다', async () => {

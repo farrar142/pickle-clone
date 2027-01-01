@@ -365,9 +365,9 @@ async function enabledText(deps: FeatureDeps, userId: string, time: string): Pro
 }
 
 /** 켜고 「브리핑 그만 받기」가 붙는 말풍선을 낸다. 이미 있으면 false. */
-async function turnOn(deps: FeatureDeps, userId: string, madeBy: 'user' | 'pickle', time: string, automatic = false): Promise<boolean> {
+async function turnOn(deps: FeatureDeps, userId: string, madeBy: 'user' | 'pickle', time: string, automatic?: { seen: string | null }): Promise<boolean> {
   const announce = await enabledText(deps, userId, time);
-  const { created } = await createSchedule(deps.db, deps.redis, { userId, kind: 'briefing', madeBy, title: BRIEFING_TITLE, rule: { every: 'daily', time }, automatic, announce }, deps.now());
+  const { created } = await createSchedule(deps.db, deps.redis, { userId, kind: 'briefing', madeBy, title: BRIEFING_TITLE, rule: { every: 'daily', time }, automatic: !!automatic, seen: automatic?.seen, announce }, deps.now());
   return created;
 }
 
@@ -408,10 +408,10 @@ async function startBriefings(deps: FeatureDeps): Promise<void> {
       }
       if (u.state === 'due') {
         const tomorrow = dayOf(deps.now(), u.timezone).to;
-        await createSchedule(deps.db, deps.redis, { userId: u.id, kind: 'briefing', madeBy: 'user', title: BRIEFING_TITLE, rule: { every: 'daily', time: BRIEFING_DEFAULT_TIME }, automatic: true, after: new Date(tomorrow.getTime() - 1) }, deps.now());
-      } else await turnOn(deps, u.id, 'user', BRIEFING_DEFAULT_TIME, true);
+        await createSchedule(deps.db, deps.redis, { userId: u.id, kind: 'briefing', madeBy: 'user', title: BRIEFING_TITLE, rule: { every: 'daily', time: BRIEFING_DEFAULT_TIME }, automatic: true, seen: u.state, after: new Date(tomorrow.getTime() - 1) }, deps.now());
+      } else await turnOn(deps, u.id, 'user', BRIEFING_DEFAULT_TIME, { seen: u.state });
     } catch (e) {
-      // 그 사이에 끈 사람이다.
+      // 그 사이에 껐거나 상태가 달라진 사람이다. 달라진 사람은 다음 정리가 다시 고른다.
       if (e instanceof ScheduleError && e.code === 'revived') continue;
       console.error('[worker] 브리핑 만들기 실패', { userId: u.id, error: (e as Error).name });
     }

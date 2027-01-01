@@ -152,6 +152,8 @@ export interface NewSchedule {
   expiresAt?: Date;
   /** 사용자가 말하지 않아도 만드는 것. 그 사이에 끄거나 거절한 사람의 브리핑은 만들지 않는다(`revived`). */
   automatic?: boolean;
+  /** 고를 때 읽은 `briefing_state`. 그 뒤에 달라졌으면 만들지 않는다(`revived`): 조용히 만들지 알릴지가 이 값에 달렸다. */
+  seen?: string | null;
   /** 새로 만들 때 함께 내는 피클의 말풍선. 예약과 같이 저장되거나 같이 안 된다. */
   announce?: string;
   /** 첫 때를 이 시각 뒤에서 잡는다. */
@@ -175,7 +177,7 @@ export async function createSchedule(db: Db, redis: Redis, input: NewSchedule, n
     if (input.kind === 'briefing') {
       if (input.automatic) {
         const [mine] = await tx.select({ state: users.briefingState }).from(users).where(eq(users.id, input.userId));
-        if (mine?.state === 'removed') throw new ScheduleError('revived');
+        if (mine?.state === 'removed' || (input.seen !== undefined && (mine?.state ?? null) !== input.seen)) throw new ScheduleError('revived');
       }
       await tx.update(users).set({ briefingState: 'created' }).where(eq(users.id, input.userId));
       const [existing] = await tx.select().from(schedules).where(and(eq(schedules.userId, input.userId), eq(schedules.kind, 'briefing'), isNull(schedules.deletedAt)));
