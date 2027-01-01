@@ -835,6 +835,43 @@ export const connectFlows = pgTable('connect_flows', {
   expiresAt: ts('expires_at').notNull(),
 });
 
+/** 금융 계좌 연결(읽기, 명세 21 §16.36). 거래는 받아 두지 않고 물을 때마다 업체에서 읽는다. */
+export const financeConnections = pgTable(
+  'finance_connections',
+  {
+    id: id(),
+    userId: userRef('user_id'),
+    provider: text('provider').notNull(),
+    itemId: text('item_id').notNull(),
+    institution: text('institution').notNull(),
+    keyRecord: jsonb('key_record').notNull(),
+    status: text('status').$type<'connected' | 'reconnect' | 'disconnecting'>().notNull().default('connected'),
+    /** 이름·종류·끝 네 자리. */
+    accounts: jsonb('accounts').$type<Array<{ id: string; name: string; kind: 'bank' | 'card' | 'investment'; last4: string }>>().notNull(),
+    peerShare: text('peer_share').$type<'never' | 'by_level'>().notNull().default('never'),
+    /** 끊기를 마지막으로 시도한 때. */
+    unlinkAt: ts('unlink_at'),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique('finance_connections_item_key').on(t.userId, t.provider, t.itemId),
+    check('finance_connections_status_check', sql`${t.status} IN ('connected', 'reconnect', 'disconnecting')`),
+    check('finance_connections_peer_share_check', sql`${t.peerShare} IN ('never', 'by_level')`),
+  ],
+);
+
+/** 업체의 연결 화면에 가 있는 동안. 연결은 시작한 세션이 `ticket` 을 가져와야 생긴다. */
+export const financeFlows = pgTable('finance_flows', {
+  state: text('state').primaryKey(),
+  userId: userRef('user_id'),
+  sessionId: uuid('session_id').notNull().references(() => sessions.id, { onDelete: 'cascade' }),
+  appChallenge: text('app_challenge').notNull(),
+  platform: text('platform').$type<'android' | 'ios'>(),
+  code: text('code'),
+  ticket: text('ticket').unique(),
+  expiresAt: ts('expires_at').notNull(),
+});
+
 export const connections = pgTable(
   'connections',
   {

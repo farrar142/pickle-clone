@@ -2,8 +2,9 @@
 import { and, eq } from 'drizzle-orm';
 import { connections, users } from '@pickle/db';
 import { material } from '@pickle/agent';
-import { DEFAULT_TIME_ZONE, instantOf, PHONE_LOOK_KINDS, wallTime, type PhoneLookKind } from '@pickle/protocol';
+import { DEFAULT_TIME_ZONE, FINANCE_LOOK_KINDS, instantOf, PHONE_LOOK_KINDS, wallTime, type FinanceLookKind, type PhoneLookKind } from '@pickle/protocol';
 import { isPhoneShared, phoneLines, readPhone } from '@pickle/core/connect/phoneData.js';
+import { financeLines } from '@pickle/core/finance/read.js';
 import type { FeatureDeps } from '@pickle/core/base/feature.js';
 import type { ConnectedRead } from '@pickle/core/connect/read.js';
 import { ConnectionClosed } from '@pickle/core/connect/google.js';
@@ -21,7 +22,7 @@ const MAIL_DAYS = 90;
 const CALENDAR_AHEAD_DAYS = 30;
 
 export interface LookUpArgs {
-  kind: 'mail' | 'calendar' | PhoneLookKind;
+  kind: 'mail' | 'calendar' | PhoneLookKind | FinanceLookKind;
   query?: string;
   from?: string;
   to?: string;
@@ -33,11 +34,12 @@ export interface LookUpArgs {
 export const NAVER_SCOPE_TEXT = '네이버 메일은 보낸이·제목·날짜로만 찾았고 본문 낱말로는 찾지 못해요. 보낸이나 제목, 받은 때를 알려 주시면 메일을 읽어 볼게요.';
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
+const isFinanceLook = (kind: unknown): kind is FinanceLookKind => FINANCE_LOOK_KINDS.includes(kind as FinanceLookKind);
 const isPhoneLook = (kind: unknown): kind is PhoneLookKind => PHONE_LOOK_KINDS.includes(kind as PhoneLookKind);
 
 export function parseLookUp(input: unknown): LookUpArgs | null {
   const i = (input ?? {}) as Record<string, unknown>;
-  if (i.kind !== 'mail' && i.kind !== 'calendar' && !isPhoneLook(i.kind)) return null;
+  if (i.kind !== 'mail' && i.kind !== 'calendar' && !isPhoneLook(i.kind) && !isFinanceLook(i.kind)) return null;
   const date = (v: unknown) => (typeof v === 'string' && DATE.test(v) && !Number.isNaN(Date.parse(v)) ? v : undefined);
   const query = typeof i.query === 'string' ? i.query.trim().slice(0, 100) : '';
   return { kind: i.kind as LookUpArgs['kind'], ...(query ? { query } : {}), ...(date(i.from) ? { from: date(i.from) } : {}), ...(date(i.to) ? { to: date(i.to) } : {}), ...(i.purpose === 'add_event' && i.kind === 'mail' ? { purpose: 'add_event' as const } : {}) };
@@ -76,6 +78,8 @@ export const eventLines = (events: CalendarEvent[], timeZone: string): string[] 
  * 답 끝에 서버가 붙일 말은 [notes] 에 더한다.
  */
 export async function searchConnections(deps: FeatureDeps, userId: string, args: LookUpArgs, timeZone: string, seen?: CheckableMail[], notes: string[] = [], forPeer = false, found?: CalendarEvent[]): Promise<string[]> {
+  // 상대의 피클은 `peerFinance` 로만 읽는다.
+  if (isFinanceLook(args.kind)) return financeLines(deps, userId, { ...args, kind: args.kind }, forPeer);
   if (isPhoneLook(args.kind)) {
     const got = await readPhone(deps, userId, args.kind, args);
     if (got.status !== 'done') throw new DeviceUnread(got.status, true);
