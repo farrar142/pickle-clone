@@ -62,4 +62,13 @@ describe('기본 공개 범위', () => {
     expect(await get()).toEqual({ invite: 'stranger', phonebook: 'stranger', birthdayVisible: true, suggestMe: true });
     expect((await patch({ suggestMe: false, birthdayVisible: false })).json()).toMatchObject({ suggestMe: false, birthdayVisible: false });
   });
+
+  it('생년월일을 넣을 때 미성년이면 생일은 숨김으로 남고 나이가 들어도 바뀌지 않는다', async () => {
+    const p = await person('타파');
+    await h.t.db.update(users).set({ onboardingStep: 'done' }).where(eq(users.id, p.id));
+    const young = `${new Date(h.clock.now).getUTCFullYear() - 15}-01-01`;
+    expect((await p.call('PATCH', '/v1/me', { birthDate: young, country: 'KR' })).json()).toMatchObject({ birthDate: young });
+    await h.t.db.update(users).set({ birthDate: '1990-01-01' }).where(eq(users.id, p.id));
+    expect((await p.call('GET', '/v1/contacts/defaults')).json().birthdayVisible).toBe(false);
+  });
 });

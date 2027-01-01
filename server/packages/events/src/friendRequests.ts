@@ -62,12 +62,13 @@ export async function neverLinked(tx: DbExecutor, a: string, b: string): Promise
   return !row;
 }
 
-/** `fromUserId` 가 `toUserId` 를 연락처에서 지웠다. 보낸 요청을 거둔다. */
+/** `fromUserId` 가 `toUserId` 를 연락처에서 지웠다. 보낸 요청을 거두고, 지운 적이 있는 둘이라는 것을 남긴다(초대 링크로 다시 이어 주지 않는다). */
 export async function withdrawFriendRequest(tx: DbExecutor, fromUserId: string, toUserId: string): Promise<void> {
   await tx
     .update(friendRequests)
     .set({ state: 'withdrawn' })
     .where(and(eq(friendRequests.fromUserId, fromUserId), eq(friendRequests.toUserId, toUserId), inArray(friendRequests.state, ['pending', 'declined'])));
+  await tx.insert(friendRequests).values({ fromUserId, toUserId, state: 'withdrawn' }).onConflictDoNothing();
 }
 
 /** `toUserId` 가 `fromUserId` 의 요청을 거절한다. 차단도 거절이라 차단을 풀어도 되살아나지 않는다. */

@@ -1,6 +1,6 @@
 import { eq, inArray } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { blocks, friendRequests, invites, pickles, users } from '@pickle/db';
+import { blocks, contacts, friendRequests, invites, pickles, users } from '@pickle/db';
 import { bearer, createHarness, newSession, type Harness } from './helpers.js';
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -87,6 +87,16 @@ describe('친구 요청', () => {
     await invitee.call('DELETE', `/v1/contacts/${mine!.id}`);
     await add(invitee, inviter);
     expect(await contactsOf(inviter)).toEqual([]);
+  });
+
+  it('초대 링크로 이어졌어도 나를 지운 사람의 연락처에는 다시 들어가지 않는다', async () => {
+    const [inviter, invitee] = [await person('초대'), await person('가입')];
+    await h.t.db.insert(invites).values({ codeHash: invitee.id, createdBy: 'invite-link', inviterUserId: inviter.id, usedBy: invitee.id, usedAt: new Date(h.clock.now) });
+    // 한쪽만 이어진 채(주소록 자동 추가) 그쪽이 지운다.
+    const [only] = await h.t.db.insert(contacts).values({ userId: invitee.id, peerUserId: inviter.id, alias: '초대', fromPhonebook: true }).returning({ id: contacts.id });
+    expect((await invitee.call('DELETE', `/v1/contacts/${only!.id}`)).statusCode).toBe(204);
+    await add(inviter, invitee);
+    expect(await h.t.db.select().from(contacts).where(eq(contacts.userId, invitee.id))).toEqual([]);
   });
 
   it('거절과 차단은 요청한 쪽의 응답에서 구별되지 않는다', async () => {

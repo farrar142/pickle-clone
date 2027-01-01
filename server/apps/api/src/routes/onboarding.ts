@@ -1,10 +1,11 @@
 import { and, eq } from 'drizzle-orm';
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import { pickles, users } from '@pickle/db';
+import { localDay } from '@pickle/protocol';
 import type { AppContext } from '../app.js';
 import { requireAuth } from '../auth.js';
 import { ApiError, sendError } from '../http.js';
-import { assertOldEnough, birthLocked, cleanBirthDate, cleanCountry, cleanName, countryOf, invalid, zoneOf } from '../profile.js';
+import { assertOldEnough, birthLocked, cleanBirthDate, cleanCountry, cleanName, countryOf, invalid, isAdult, zoneOf } from '../profile.js';
 
 /** users.onboarding_step 의 순서. 가입 직후는 terms. */
 export const ONBOARDING_STEPS = ['terms', 'profile', 'pickle_name', 'setting', 'autonomy', 'done'] as const;
@@ -72,7 +73,7 @@ export function registerOnboardingRoutes(app: FastifyInstance, ctx: AppContext):
     }
     const [row] = await db
       .update(users)
-      .set({ ...values, onboardingStep: 'pickle_name' })
+      .set({ ...values, birthdayVisible: isAdult(values.birthDate, values.country, localDay(now(), 'UTC')), onboardingStep: 'pickle_name' })
       .where(and(eq(users.id, userId), eq(users.onboardingStep, 'profile')))
       .returning({ step: users.onboardingStep });
     return row ? { onboardingStep: row.step } : mismatch(reply, userId);

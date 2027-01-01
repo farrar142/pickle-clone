@@ -3,10 +3,11 @@ import { and, eq, inArray, ne } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { pickles, users } from '@pickle/db';
 import { bumpShareVersion } from '@pickle/events';
+import { localDay } from '@pickle/protocol';
 import type { AppContext } from '../app.js';
 import { requireAuth } from '../auth.js';
 import { ApiError, sendError } from '../http.js';
-import { assertOldEnough, birthLocked, cleanBirthDate, cleanCountry, cleanName, countryOf, invalid, isOffensive, zoneOf } from '../profile.js';
+import { assertOldEnough, birthLocked, cleanBirthDate, cleanCountry, cleanName, countryOf, invalid, isAdult, isOffensive, zoneOf } from '../profile.js';
 import { RateLimiter } from '../rateLimit.js';
 
 /** 피클 ID 를 바꾸는 시도. 남의 ID 가 있는지 더듬지 못하게 한다. */
@@ -65,7 +66,9 @@ export function registerAccountRoutes(app: FastifyInstance, ctx: AppContext): vo
 
         const renamed = name !== undefined && name !== u!.name;
         const nextName = name ?? u!.name;
-        await tx.update(users).set({ name: nextName, birthDate, country: nextCountry }).where(eq(users.id, userId));
+        // 친구에게 생일을 보일지의 처음 값은 생년월일을 넣을 때의 나이로 정하고, 나이가 들어도 저절로 바뀌지 않는다.
+        const birthdayVisible = u!.birthdayVisible ?? isAdult(birthDate, nextCountry, localDay(now(), 'UTC'));
+        await tx.update(users).set({ name: nextName, birthDate, country: nextCountry, birthdayVisible }).where(eq(users.id, userId));
         const nextPickle = { name: pickleName ?? p!.name, contactId: pickleId ?? p!.contactId };
         if (pickleName !== undefined || pickleId !== undefined) await tx.update(pickles).set(nextPickle).where(eq(pickles.id, p!.id));
         // 앞 이름으로 만들던 말이 나가지 않게 한다.
