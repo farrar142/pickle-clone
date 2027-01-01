@@ -69,6 +69,32 @@ describe('둘러보기', () => {
     expect((await other.call('DELETE', `/v1/explore/${made.id}`)).statusCode).toBe(404);
   });
 
+  it('분류 탭의 정해 둔 카드는 따로 주고, 바로 시작하고 지운다', async () => {
+    const { call, list } = await setup();
+    const first = await list();
+    expect(new Set(first.categoryCards.map((c) => c.category))).toEqual(new Set(['shopping', 'travel', 'family', 'schedule']));
+    expect(first.cards.some((c) => c.category)).toBe(false);
+    const card = first.categoryCards[0]!;
+    expect((await call('POST', `/v1/explore/${card.id}/start`, { clientId: randomUUID() })).statusCode).toBe(200);
+    expect((await call('DELETE', `/v1/explore/${card.id}`)).statusCode).toBe(204);
+    expect((await list()).categoryCards.map((c) => c.id)).toEqual(first.categoryCards.slice(1).map((c) => c.id));
+  });
+
+  it('「제안」에만 좋아요를 하고 다시 풀며, 분류를 싣는다', async () => {
+    const { me, call, list } = await setup();
+    const fixed = (await list()).cards[0]!;
+    const made = await suggestion(me);
+    await h.t.db.update(exploreCards).set({ category: 'travel' }).where(eq(exploreCards.id, made.id));
+    const shown = async () => (await list()).cards.find((c) => c.id === made.id)!;
+    expect((await call('POST', `/v1/explore/${made.id}/like`)).statusCode).toBe(204);
+    expect(await shown()).toMatchObject({ liked: true, category: 'travel' });
+    expect((await call('DELETE', `/v1/explore/${made.id}/like`)).statusCode).toBe(204);
+    expect((await shown()).liked).toBeUndefined();
+    expect((await call('POST', `/v1/explore/${fixed.id}/like`)).statusCode).toBe(404);
+    const other = await setup();
+    expect((await other.call('POST', `/v1/explore/${made.id}/like`)).statusCode).toBe(404);
+  });
+
   it('새로 고침은 하루 3번까지 새로 만든다', async () => {
     const { me, call } = await setup();
     const refresh = async () => (await call('POST', '/v1/explore/refresh')).json() as ExploreResponse;
@@ -105,7 +131,7 @@ describe('둘러보기(연결 기능이 꺼진 배포)', () => {
   it('비어 있고 아무것도 만들지 않는다', async () => {
     const s = await newSession(h);
     const get = await h.app.inject({ method: 'GET', url: '/v1/explore', headers: bearer(s) });
-    expect(get.json()).toEqual({ cards: [], pending: false, refreshesLeft: 0 });
+    expect(get.json()).toEqual({ cards: [], categoryCards: [], pending: false, refreshesLeft: 0 });
     expect((await h.app.inject({ method: 'POST', url: '/v1/explore/refresh', headers: bearer(s) })).statusCode).toBe(404);
     expect(await h.t.db.select().from(exploreCards)).toEqual([]);
   });

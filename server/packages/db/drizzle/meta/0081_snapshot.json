@@ -1,5 +1,5 @@
 {
-  "id": "ee0aacf8-a583-426c-815f-0826c5bf3f76",
+  "id": "633dd21a-04fc-41c6-80cc-1a3ec198afaf",
   "prevId": "8c87ede7-756d-4ab3-91fa-6907bde8d1c7",
   "version": "7",
   "dialect": "postgresql",
@@ -1828,6 +1828,13 @@
           "primaryKey": false,
           "notNull": false
         },
+        "server_sealed": {
+          "name": "server_sealed",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
         "status": {
           "name": "status",
           "type": "text",
@@ -2624,6 +2631,18 @@
           "type": "text",
           "primaryKey": false,
           "notNull": true
+        },
+        "category": {
+          "name": "category",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "liked_at": {
+          "name": "liked_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {

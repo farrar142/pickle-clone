@@ -9,6 +9,7 @@ import type { PushSender } from '@pickle/core/notify/push.js';
 export async function runNoticeJob(o: { db: Db; redis: Redis; push?: PushSender }, job: NoticeJob): Promise<void> {
   if (job.kind === 'friend') return friendNotice(o, job);
   if (job.kind === 'login') return o.push?.sendNotice?.(job.userId, { type: 'login_request', title: '새 기기에서 로그인하려고 해요' }, { ttlMs: 10 * 60_000 });
+  if (job.kind === 'new_login') return o.push?.sendNotice?.(job.userId, { type: 'new_login', title: '전화번호로 새로 로그인했어요' });
   const at = await transferTakenAt(o.redis, job.userId, job.requestId);
   if (at === null) return;
   if (at === 'pending') throw new Error('transfer_pending');

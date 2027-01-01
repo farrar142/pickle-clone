@@ -12,6 +12,8 @@ data class AuthMethod(
     val buttons: List<LoginButton> = emptyList(),
     val signup: Boolean = false,
     val inviteRequired: Boolean = false,
+    /** `phone` 이 문자를 보내는 국가 번호. */
+    val countries: List<String> = emptyList(),
 )
 
 /** 외부 로그인 버튼 하나. `id` 는 `/auth/start?provider=` 에 그대로 넣는다. */

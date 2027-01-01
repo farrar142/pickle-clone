@@ -15,8 +15,8 @@ describe('문자 발송', () => {
   });
 
   it('상한은 비우면 100·1000 이고 적으면 그 값이다', () => {
-    expect(loadSmsConfig({ ...ON, SMS_DAILY_CAP: '', SMS_MONTHLY_CAP: ' ' })).toEqual({ provider: 'stub', dailyCap: 100, monthlyCap: 1000 });
-    expect(loadSmsConfig({ ...ON, SMS_DAILY_CAP: '7', SMS_MONTHLY_CAP: '0' })).toEqual({ provider: 'stub', dailyCap: 7, monthlyCap: 0 });
+    expect(loadSmsConfig({ ...ON, SMS_DAILY_CAP: '', SMS_MONTHLY_CAP: ' ' })).toEqual({ provider: 'stub', dailyCap: 100, monthlyCap: 1000, countries: ['82'] });
+    expect(loadSmsConfig({ ...ON, SMS_DAILY_CAP: '7', SMS_MONTHLY_CAP: '0' })).toEqual({ provider: 'stub', dailyCap: 7, monthlyCap: 0, countries: ['82'] });
     expect(() => loadSmsConfig({ ...ON, SMS_DAILY_CAP: 'many' })).toThrow('SMS_DAILY_CAP');
   });
 

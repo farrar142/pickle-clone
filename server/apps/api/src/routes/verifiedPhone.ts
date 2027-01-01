@@ -1,13 +1,14 @@
 // 번호 인증(명세 17 §3·§8). 코드는 문자 발송 말고는 어디에도 싣지 않는다. 번호는 응답의 내 번호 말고는 내보내지 않고 로그에 쓰지 않는다.
 import { randomInt, randomUUID, timingSafeEqual } from 'node:crypto';
-import { and, count, eq, gte, inArray, max, sum, sql, type SQL } from 'drizzle-orm';
+import { and, count, eq, gte, inArray, max, ne, sum, sql, type SQL } from 'drizzle-orm';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import { phoneCodes, smsSends, users, verifiedPhones, type DbExecutor } from '@pickle/db';
+import { authIdentities, devices, phoneCodes, SELF_PROVIDER, sessions, smsSends, users, verifiedPhones, type DbExecutor } from '@pickle/db';
 import {
   kstDayStart, openVerifiedNumber, phoneCodeHmac, phoneIpHash, phoneMatchHash, removeVerifiedPhone, saveMyPhoneNumber, sealVerifiedNumber, sendSms, SMS_SENDERS,
   userLocale, type SmsConfig, type SmsSender,
 } from '@pickle/events';
-import { localize, ownMobileNumber, PHONE_CODE_LENGTH, type PhoneCodeResponse, type PhoneIdentityErrorCode, type VerifiedPhoneResponse } from '@pickle/protocol';
+import { localize, mobileNumberOf, DEFAULT_SMS_COUNTRIES, PHONE_CODE_LENGTH, type PhoneCodeResponse, type PhoneIdentityErrorCode, type VerifiedPhoneResponse } from '@pickle/protocol';
+import { PASSWORD_PROVIDER } from '../password/routes.js';
 import { requireAuth, type AuthInfo } from '../auth.js';
 import { ApiError, sendError } from '../http.js';
 import type { AppContext } from '../app.js';
@@ -16,6 +17,9 @@ const URL = '/v1/me/verified-phone';
 const CODE_TTL = 300;
 const RESEND = 60;
 const DAY_MS = 24 * 3600_000;
+const NEW_DEVICE_MS = 7 * DAY_MS;
+/** `auth_identities` 의 전화번호 가입 표시. subject 는 사용자 id 라 번호를 바꿔도 그대로다. */
+export const PHONE_PROVIDER = 'phone';
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** 코드 하나, 계정 하루의 틀릴 수 있는 횟수. */
 const WRONG_PER_CODE = 5;
@@ -25,6 +29,10 @@ const COUNTED: Array<'sent' | 'unconfirmed' | 'verified'> = ['sent', 'unconfirme
 
 const ERRORS: Record<Exclude<PhoneIdentityErrorCode, 'verification_required'>, [number, string]> = {
   invalid_number: [400, '010으로 시작하는 번호를 적어 주세요.'],
+  country_unsupported: [400, '지원하지 않는 나라예요.'],
+  number_device_new: [403, '이 기기에서 로그인한 지 7일이 지나면 번호를 바꿀 수 있어요.'],
+  number_other_login: [403, '가입한 로그인으로 들어온 기기에서만 번호를 바꿀 수 있어요.'],
+  number_is_login: [409, '전화번호로 가입한 계정은 번호를 지울 수 없어요. 다른 번호로 바꿔 주세요.'],
   reauth_required: [403, '다시 로그인해 주세요.'],
   rate_limited: [429, '지금은 코드를 더 보낼 수 없어요. 나중에 다시 해 주세요.'],
   code_wrong: [400, '코드가 맞지 않아요.'],
@@ -42,11 +50,11 @@ async function sends(db: DbExecutor, ...where: SQL[]): Promise<number> {
 }
 
 /** 보내도 되면 null. 아니면 429 에 실을 값(다시 보내기를 기다리는 때만 남은 초). */
-export async function overSmsLimit(db: DbExecutor, sms: SmsConfig, o: { userId: string; numberHash: string; ipHash: string; now: Date }): Promise<Record<string, unknown> | null> {
+export async function overSmsLimit(db: DbExecutor, sms: SmsConfig, o: { userId?: string; numberHash: string; ipHash: string; now: Date }): Promise<Record<string, unknown> | null> {
   const today = gte(smsSends.at, kstDayStart(o.now));
   const month = gte(smsSends.at, new Date(o.now.getTime() - 30 * DAY_MS));
   const counted = inArray(smsSends.outcome, COUNTED);
-  const mine = eq(smsSends.userId, o.userId);
+  const mine = o.userId ? eq(smsSends.userId, o.userId) : null;
   const number = eq(smsSends.numberHash, o.numberHash);
 
   // 확인하지 않은 요청이 그 번호에 쌓일수록 오래 기다린다.
@@ -60,8 +68,7 @@ export async function overSmsLimit(db: DbExecutor, sms: SmsConfig, o: { userId: 
     if (left > 0) return { retryAfterSeconds: left };
   }
   const limits: Array<[SQL[], number]> = [
-    [[mine, number, counted, today], 5],
-    [[mine, counted, today], 5],
+    ...(mine ? ([[[mine, number, counted, today], 5], [[mine, counted, today], 5]] as Array<[SQL[], number]>) : []),
     [[number, counted, today], 10],
     [[number, counted, month], 20],
     [[eq(smsSends.ipHash, o.ipHash), counted, today], 20],
@@ -81,6 +88,7 @@ export function registerVerifiedPhoneRoutes(app: FastifyInstance, ctx: AppContex
   const smsSender = sender ?? SMS_SENDERS[sms.provider];
   const delivery = sms.provider === 'stub' ? 'log' : 'sms';
   const preHandler = requireAuth(ctx);
+  const countries = sms.countries ?? DEFAULT_SMS_COUNTRIES;
   const run = <T>(handler: (req: FastifyRequest, reply: FastifyReply) => Promise<T>) => async (req: FastifyRequest, reply: FastifyReply) => {
     try {
       return await handler(req, reply);
@@ -92,13 +100,37 @@ export function registerVerifiedPhoneRoutes(app: FastifyInstance, ctx: AppContex
 
   const saved = async (userId: string): Promise<VerifiedPhoneResponse> => {
     const [row] = await ctx.db.select().from(verifiedPhones).where(eq(verifiedPhones.userId, userId));
-    return row ? { number: openVerifiedNumber({ secret, userId, sealed: row.record }), discoverable: row.discoverable, delivery } : { number: null, discoverable: true, delivery };
+    return row ? { number: openVerifiedNumber({ secret, userId, sealed: row.record }), discoverable: row.discoverable, delivery, countries } : { number: null, discoverable: true, delivery, countries };
   };
   /** 번호가 있는 계정은 5분 안의 로그인이어야 한다. */
   const freshIfRegistered = async (auth: AuthInfo): Promise<boolean> => {
     const [row] = await ctx.db.select({ userId: verifiedPhones.userId }).from(verifiedPhones).where(eq(verifiedPhones.userId, auth.userId));
     if (row && !(await ctx.reauth.isFresh(auth))) throw fail('reauth_required');
+    if (row) await allowedChange(auth);
     return !!row;
+  };
+
+  /**
+   * 번호를 바꾸거나 지울 수 있는 기기(명세 21 §16.27): 외부 로그인·이메일로 가입한 계정은 그 로그인으로 들어온 세션,
+   * 번호로만 가입한 계정은 이 기기에서 처음 로그인한 지 7일이 지난 뒤다.
+   */
+  const allowedChange = async (auth: AuthInfo): Promise<void> => {
+    const providers = (await ctx.db.select({ provider: authIdentities.provider }).from(authIdentities).where(eq(authIdentities.userId, auth.userId))).map((r) => r.provider);
+    const [session] = await ctx.db.select({ method: sessions.method, deviceId: sessions.deviceId }).from(sessions).where(eq(sessions.id, auth.sessionId));
+    // 번호로 가입한 계정은 나중에 이메일을 더해도 번호 가입이다.
+    if (providers.includes(PHONE_PROVIDER)) {
+      const [device] = session?.deviceId ? await ctx.db.select({ since: devices.signedInAt }).from(devices).where(eq(devices.id, session.deviceId)) : [];
+      if (!device || (device.since && ctx.now() - device.since.getTime() < NEW_DEVICE_MS)) throw fail('number_device_new');
+      return;
+    }
+    const external = providers.filter((p) => p !== PASSWORD_PROVIDER && p !== SELF_PROVIDER);
+    if (external.length === 0 && !providers.includes(PASSWORD_PROVIDER)) return;
+    const signedUpWith = external.length > 0 ? 'oidc' : 'password';
+    // 방식을 적기 전의 세션은 어느 로그인인지 몰라 막지 않는다.
+    if (session?.method && session.method !== signedUpWith) {
+      const login = external.length > 0 ? ctx.config.oidc.find((p) => external.includes(p.subjectKey))?.buttons[0]?.id : 'password';
+      throw fail('number_other_login', { login: login ?? 'oidc' });
+    }
   };
 
   app.get(URL, { preHandler }, run(async (req) => saved(req.auth!.userId)));
@@ -106,7 +138,9 @@ export function registerVerifiedPhoneRoutes(app: FastifyInstance, ctx: AppContex
   app.post(`${URL}/codes`, { preHandler }, run(async (req): Promise<PhoneCodeResponse> => {
     const userId = req.auth!.userId;
     const body = (req.body ?? {}) as { number?: unknown; discoverable?: unknown };
-    const number = typeof body.number === 'string' ? ownMobileNumber(body.number) : null;
+    const country = typeof (body as { country?: unknown }).country === 'string' ? (body as { country: string }).country : '82';
+    if (!countries.includes(country)) throw fail('country_unsupported');
+    const number = typeof body.number === 'string' ? mobileNumberOf(body.number, country) : null;
     if (!number || typeof body.discoverable !== 'boolean') throw fail('invalid_number');
     await freshIfRegistered(req.auth!);
 
@@ -152,6 +186,8 @@ export function registerVerifiedPhoneRoutes(app: FastifyInstance, ctx: AppContex
     if (typeof codeId !== 'string' || !UUID_RE.test(codeId)) throw fail('code_expired');
     if (typeof code !== 'string') throw fail('code_wrong');
     const now = new Date(ctx.now());
+    // 코드를 받은 뒤에 로그인이 바뀌었을 수 있다.
+    if ((await ctx.db.select({ userId: verifiedPhones.userId }).from(verifiedPhones).where(eq(verifiedPhones.userId, userId))).length > 0) await allowedChange(req.auth!);
     // 틀린 횟수와 「다 쓴 코드」가 남아야 해서 오류는 트랜잭션 밖에서 던진다.
     const error = await ctx.db.transaction(async (tx): Promise<keyof typeof ERRORS | null> => {
       await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`pickle:phone-verify:${userId}`}))`);
@@ -204,6 +240,9 @@ export function registerVerifiedPhoneRoutes(app: FastifyInstance, ctx: AppContex
   }));
 
   app.delete(URL, { preHandler }, run(async (req, reply) => {
+    const [signup] = await ctx.db.select({ provider: authIdentities.provider }).from(authIdentities).where(and(eq(authIdentities.userId, req.auth!.userId), ne(authIdentities.provider, PHONE_PROVIDER))).limit(1);
+    const [byPhone] = await ctx.db.select({ provider: authIdentities.provider }).from(authIdentities).where(and(eq(authIdentities.userId, req.auth!.userId), eq(authIdentities.provider, PHONE_PROVIDER))).limit(1);
+    if (byPhone && !signup) throw fail('number_is_login');
     if (await freshIfRegistered(req.auth!)) await ctx.db.transaction((tx) => removeVerifiedPhone(tx, req.auth!.userId, new Date(ctx.now())));
     return reply.status(204).send();
   }));

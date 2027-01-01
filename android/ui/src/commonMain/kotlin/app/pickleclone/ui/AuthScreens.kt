@@ -46,6 +46,10 @@ import app.pickleclone.ui.resources.invite_title
 import app.pickleclone.ui.resources.login_back
 import app.pickleclone.ui.resources.login_google
 import app.pickleclone.ui.resources.login_kakao
+import app.pickleclone.ui.resources.login_phone
+import app.pickleclone.ui.resources.login_line
+import app.pickleclone.ui.resources.login_kakao_account
+import app.pickleclone.ui.resources.login_apple
 import app.pickleclone.ui.resources.login_title
 import org.jetbrains.compose.resources.stringResource
 
@@ -116,11 +120,14 @@ fun InviteScreen(error: UiError?, busy: Boolean, onSubmit: (String) -> Unit, onH
 internal fun providerLabel(button: LoginButton): String = when (button.id) {
     "google" -> stringResource(Res.string.login_google)
     "kakao" -> stringResource(Res.string.login_kakao)
+    "kakao_account" -> stringResource(Res.string.login_kakao_account)
+    "apple" -> stringResource(Res.string.login_apple)
+    "line" -> stringResource(Res.string.login_line)
     else -> button.label
 }
 
 @Composable
-fun LoginScreen(error: UiError?, busy: Boolean, onProvider: (String) -> Unit, onBack: () -> Unit, buttons: List<LoginButton>? = null, onPasskey: (() -> Unit)? = null) {
+fun LoginScreen(error: UiError?, busy: Boolean, onProvider: (String) -> Unit, onBack: () -> Unit, buttons: List<LoginButton>? = null, onPasskey: (() -> Unit)? = null, onPhone: (() -> Unit)? = null, message: String? = null) {
     // 시스템 뒤로 가기도 화면의 「초대 코드 다시 입력」와 같다.
     BackHandler(onBack = onBack)
     IntroScreen(
@@ -129,12 +136,13 @@ fun LoginScreen(error: UiError?, busy: Boolean, onProvider: (String) -> Unit, on
             val shown = buttons ?: listOf(LoginButton("google", ""), LoginButton("kakao", ""))
             if (onPasskey != null) PickleButton(stringResource(Res.string.passkey_login), onPasskey, Modifier.fillMaxWidth(), ButtonKind.Outline, !busy)
             shown.forEach { b -> PickleButton(providerLabel(b), { onProvider(b.id) }, Modifier.fillMaxWidth(), ButtonKind.Outline, !busy) }
+            if (onPhone != null) PickleButton(stringResource(Res.string.login_phone), onPhone, Modifier.fillMaxWidth(), ButtonKind.Outline, !busy)
             PickleButton(stringResource(Res.string.login_back), onBack, Modifier.fillMaxWidth(), ButtonKind.Text)
         },
     ) {
         PickleDisc(PickleTheme.sizes.pickleIntro)
         Text(stringResource(Res.string.login_title), style = MaterialTheme.typography.headlineMedium)
-        ErrorBoxLine(error)
+        if (message != null) ErrorBox(message) else ErrorBoxLine(error)
         if (busy) Progress()
     }
 }

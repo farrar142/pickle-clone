@@ -56,6 +56,10 @@ class SignInActions(
     /** 승인을 한 번 확인한다. */
     val mfaPoll: suspend () -> Unit,
     val mfaCancel: () -> Unit,
+    val startPhone: () -> Unit = {},
+    val sendPhoneCode: (number: String, country: String) -> Unit = { _, _ -> },
+    val submitPhoneCode: (String) -> Unit = {},
+    val leavePhone: () -> Unit = {},
 )
 
 /** 로그인 전의 화면. 서버가 켠 방식에 따라 고른다. */
@@ -80,6 +84,10 @@ fun SignIn(screen: Screen, ways: LoginWays, actions: SignInActions) {
         )
         return
     }
+    if (screen is Screen.Phone) {
+        PhoneLoginScreen(screen, known?.phone.orEmpty(), screen.error?.let { emailErrorText(it) }, actions)
+        return
+    }
     if (screen is Screen.Mfa) {
         MfaScreen(screen, screen.error?.let { emailErrorText(it) }, actions)
         return
@@ -95,6 +103,8 @@ fun SignIn(screen: Screen, ways: LoginWays, actions: SignInActions) {
     if (invite?.deleted == true && !told) {
         PickleConfirmDialog(stringResource(Res.string.deletion_done), confirm = null, onConfirm = {}, onDismiss = { told = true })
     }
+
+    val onPhone = actions.startPhone.takeIf { known?.phone?.isNotEmpty() == true }
 
     when (signInView(ways, invite != null)) {
         SignInView.Failed -> Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
@@ -119,6 +129,7 @@ fun SignIn(screen: Screen, ways: LoginWays, actions: SignInActions) {
             onProvider = actions.chooseProvider,
             onBack = actions.backToInvite,
             onPasskey = onPasskey,
+            onPhone = onPhone,
         ) else LoginScreen(
             error = error,
             busy = busy,
@@ -126,6 +137,8 @@ fun SignIn(screen: Screen, ways: LoginWays, actions: SignInActions) {
             onBack = actions.backToInvite,
             buttons = known?.buttons,
             onPasskey = onPasskey,
+            onPhone = onPhone,
+            message = login?.emailError?.let { emailErrorText(it) },
         )
     }
 }
