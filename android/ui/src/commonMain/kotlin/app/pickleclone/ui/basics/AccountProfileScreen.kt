@@ -1,5 +1,6 @@
 package app.pickleclone.ui.basics
 
+import app.pickleclone.ui.resources.save_unknown
 import app.pickleclone.designsystem.ButtonKind
 import app.pickleclone.ui.resources.account_share_profile_link
 import app.pickleclone.ui.peer.rememberShareOut
@@ -172,6 +173,7 @@ internal fun AccountEditor(field: String, onDone: () -> Unit) {
 
 @Composable
 private fun failureText(f: AccountSave.Failed): String = when {
+    f.unknown -> stringResource(Res.string.save_unknown)
     f.code == "underage" && f.minAge != null -> stringResource(Res.string.error_underage, f.minAge)
     f.code == "offensive" -> stringResource(Res.string.error_offensive)
     f.code == "id_taken" -> stringResource(Res.string.account_id_taken)

@@ -35,4 +35,11 @@
     <string name="suggest_news">Summarize today\'s top news</string>
     <string name="suggest_schedule">Remind me of my schedule at 9 tomorrow</string>
     <string name="unread_divider">Unread from here</string>
+    <string name="save_unknown">Couldn’t tell whether it was saved. Try again to check.</string>
+    <string name="list_fold">Show less</string>
+    <string name="choice_more">More options</string>
+    <string name="choice_less">Hide options</string>
+    <string name="draft_insert">Insert into message</string>
+    <string name="ask_about">Ask about this</string>
+    <string name="ask_about_message">Tell me about “%1$s”</string>
 </resources>

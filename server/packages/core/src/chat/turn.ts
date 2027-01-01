@@ -25,6 +25,7 @@ import {
   NOT_CONFIGURED_TEXT,
   pickRouter,
   runAgentStep,
+  splitDrafts,
   withoutInternalMarks,
   BUTTON_MISSED_NOTE,
   BUTTON_MISSED_TEXT,
@@ -464,7 +465,7 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
           const notes = [...(feature.running ? [`켜 둔 것: ${feature.running.join(', ') || '없음'}`] : []), ...(askedCard ? [(await hasOpenPhoneCard(db, userId)) ? CARD_MISSED_NOTE : NO_OPEN_CARD_NOTE] : []), ...(screenOnly ? [BUTTON_MISSED_NOTE] : []), ...(lookOnly ? [CONTACT_MISSED_NOTE] : []), ...(askedRelay ? [RELAY_ASKED_NOTE] : []), ...(askedChange ? [CHANGE_MISSED_NOTE] : []), ...(retriedStyle && !styleSet ? [STYLE_MISSED_NOTE] : []), ...(copiedRecord ? [RECORD_COPIED_NOTE] : [])];
           const step = await runAgentStep({
             router,
-            system: buildSystemPrompt({ said: languageOf(quotableText(m.body)) ?? languageOf(quotable) ?? u.locale, locale: u.locale, ...(opts.peer ? { peer: { ...peer, phonebook: feature.has(FIND_PHONEBOOK), canRead } } : {}), appointments, usage: await usagePromptLine(db, userId, opts.now?.() ?? new Date()), userName: u.name ?? '사용자', pickleName: state.pickleName, speechStyle: state.speechStyle, activeTasks: active, computer: opts.computerQueue !== undefined, autonomy: state.autonomy, rules: state.rules, records: state.records, addresses: state.addresses, done: await doneWork(db, userId), settingTools: true, ...(opts.accountDeletion ? { accountDeletion: true } : {}), waiting: state.waiting, buttonCards: state.buttons, running, lateAnswers, connected: feature.connected, guides: [...feature.guides, ...(attachments ? [ATTACHMENT_GUIDE] : [])], ...(opts.vault ? { vault: { secrets: await vaultSecrets(db, userId), turn: opts.computerQueue !== undefined } } : {}) }),
+            system: buildSystemPrompt({ said: languageOf(quotableText(m.body)) ?? languageOf(quotable) ?? u.locale, locale: u.locale, ...(opts.peer ? { peer: { ...peer, phonebook: feature.has(FIND_PHONEBOOK), canRead } } : {}), appointments, usage: await usagePromptLine(db, userId, opts.now?.() ?? new Date()), userName: u.name ?? '사용자', pickleName: state.pickleName, speechStyle: state.speechStyle, activeTasks: active, computer: opts.computerQueue !== undefined, autonomy: state.autonomy, rules: state.rules, records: state.records, addresses: state.addresses, done: await doneWork(db, userId), settingTools: true, drafts: true, ...(opts.accountDeletion ? { accountDeletion: true } : {}), waiting: state.waiting, buttonCards: state.buttons, running, lateAnswers, connected: feature.connected, guides: [...feature.guides, ...(attachments ? [ATTACHMENT_GUIDE] : [])], ...(opts.vault ? { vault: { secrets: await vaultSecrets(db, userId), turn: opts.computerQueue !== undefined } } : {}) }),
             messages: withAttachments(modelMessages, historyLength - 1, attached.parts),
             tools: screenOnly ? { [OPEN_SCREEN]: baseTools[OPEN_SCREEN]! } : lookOnly ? { [FIND_PHONEBOOK]: feature.tools[FIND_PHONEBOOK]! } : { ...baseTools, ...peerTools, ...(ahead ? without(feature.tools, LOOK_UP) : feature.tools), ...(movable ? cardToolSet() : {}) },
             abortSignal: deadline,
@@ -716,7 +717,8 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
         if (!(e instanceof LlmNotConfiguredError)) logFailure(unavailable ? 'turn_unavailable' : 'turn_failed', { userId, messageId, elapsedMs: Date.now() - startedAt, deadlineHit: deadline.aborted }, e);
       }
       if (stubMark && !system) text = `${text}\n\n${localize(u.locale, stubMark)}`;
-      await post(system ? { text, [SYSTEM_BODY_FLAG]: true, ...(interrupted ? { interrupted: true } : {}) } : { text, ...(invite ? { invite: true } : {}) });
+      const reply = system ? null : splitDrafts(text);
+      await post(reply ? { text: reply.text, ...(reply.drafts.length > 0 ? { drafts: reply.drafts } : {}), ...(invite ? { invite: true } : {}) } : { text, [SYSTEM_BODY_FLAG]: true, ...(interrupted ? { interrupted: true } : {}) });
     } finally {
       clearInterval(keepAlive);
       await publishStatus(redis, userId, null);

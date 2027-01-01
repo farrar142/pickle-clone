@@ -1,5 +1,8 @@
 package app.pickleclone.ui.proactive
 
+import app.pickleclone.ui.resources.ask_about
+import app.pickleclone.ui.rememberAskAbout
+import app.pickleclone.ui.resources.save_unknown
 import app.pickleclone.ui.monthDayWithYear
 import app.pickleclone.ui.monthDayTime
 import app.pickleclone.ui.localOf
@@ -250,6 +253,7 @@ private fun ScheduleDetail(server: ProactiveServer, s: Schedule, version: Int, r
     var runs by remember(s.id) { mutableStateOf<List<ScheduleRun>?>(null) }
     var runsFailed by remember(s.id) { mutableStateOf(false) }
     val failedText = stringResource(Res.string.schedules_save_failed)
+    val unknownText = stringResource(Res.string.save_unknown)
 
     LaunchedEffect(s.id, version) {
         val r = server.sessions.authorized { server.api.scheduleRuns(it, s.id) }
@@ -267,7 +271,7 @@ private fun ScheduleDetail(server: ProactiveServer, s: Schedule, version: Int, r
             if (r is ApiResult.Ok) {
                 done()
             } else {
-                error = serverMessage(r) ?: failedText
+                error = serverMessage(r) ?: if (r is ApiResult.NetworkError) unknownText else failedText
                 reload()
             }
         }
@@ -302,6 +306,7 @@ private fun ScheduleDetail(server: ProactiveServer, s: Schedule, version: Int, r
                     if (editable) PickleButton(stringResource(Res.string.schedules_edit), onEdit, Modifier.weight(1f), ButtonKind.Outline)
                 }
             }
+            rememberAskAbout(s.title)?.let { PickleButton(stringResource(Res.string.ask_about), it, Modifier.align(Alignment.CenterHorizontally), ButtonKind.Text) }
             PickleButton(stringResource(Res.string.schedules_delete), { deleting = true }, Modifier.align(Alignment.CenterHorizontally), ButtonKind.TextDanger, !busy)
         }
         SectionTitle(stringResource(Res.string.schedules_history))
@@ -353,6 +358,7 @@ private fun EditSchedule(server: ProactiveServer, s: Schedule, onSaved: () -> Un
     var error by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     val failedText = stringResource(Res.string.schedules_save_failed)
+    val unknownText = stringResource(Res.string.save_unknown)
 
     val rule = draftRule(every, time, date, weekday, day, if (briefing) BriefingInclude(mail, calendar, decisions) else null)
     val text = instruction.trim()
@@ -381,7 +387,7 @@ private fun EditSchedule(server: ProactiveServer, s: Schedule, onSaved: () -> Un
         scope.launch {
             val r = server.sessions.authorized { server.api.updateSchedule(it, s.id, s.version, rule = newRule, instruction = newText) }
             busy = false
-            if (r is ApiResult.Ok) onSaved() else error = serverMessage(r) ?: failedText
+            if (r is ApiResult.Ok) onSaved() else error = serverMessage(r) ?: if (r is ApiResult.NetworkError) unknownText else failedText
         }
     }
 

@@ -58,7 +58,8 @@ internal fun ConversationInfo(
     saveAlerts: suspend (Boolean) -> Boolean = { true },
 ) {
     LaunchedEffect(Unit) { actions.onRefresh() }
-    val shared = archive.shown.filter { it.messageSeq != null }
+    val fold = remember { Fold() }
+    val shared = fold.shown(archive.shown.filter { it.messageSeq != null })
     val photos = shared.filter { it.isMedia }
     val files = shared.filterNot { it.isMedia }
     LazyColumn(Modifier.fillMaxSize()) {
@@ -94,8 +95,16 @@ internal fun ConversationInfo(
             }
         }
         items(files, key = { it.id }) { a -> ArtifactRow(a, actions, onShowInChat) }
-        if (archive.next != null) item {
-            PickleButton(stringResource(Res.string.conversation_info_more), actions.onLoadMore, Modifier.padding(PickleTheme.spacing.screenHorizontal), kind = ButtonKind.Outline)
+        item {
+            MoreButtons(
+                fold,
+                archive.shown.count { it.messageSeq != null },
+                archive.next != null,
+                stringResource(Res.string.conversation_info_more),
+                actions.onLoadMore,
+                Modifier.padding(PickleTheme.spacing.screenHorizontal),
+                ButtonKind.Outline,
+            )
         }
     }
 }

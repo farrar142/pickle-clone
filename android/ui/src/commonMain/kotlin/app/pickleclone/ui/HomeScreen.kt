@@ -519,7 +519,15 @@ fun ChatHomeScreen(
         menu = true
     }
     val menuButton: @Composable () -> Unit = { IconButton(openMenu) { Icon(painterResource(PickleIcons.Menu), contentDescription = stringResource(Res.string.chat_menu)) } }
-    PhoneVerifyHost(dismiss = chatRequests) { CompositionLocalProvider(LocalTaskNav provides taskNav, LocalChatRequests provides chatRequests, LocalCardDrafts provides cardDrafts) { Column(
+    // 항목에서 「묻기」: 덮은 화면을 걷고 채팅에서 바로 보낸다.
+    val askInChat: (String) -> Unit = { message ->
+        profile = false
+        info = false
+        tab = AppTab.Chat
+        window.onClose()
+        onSend(message)
+    }
+    PhoneVerifyHost(dismiss = chatRequests) { CompositionLocalProvider(LocalTaskNav provides taskNav, LocalChatRequests provides chatRequests, LocalCardDrafts provides cardDrafts, LocalSayInChat provides askInChat) { Column(
         Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
@@ -722,10 +730,12 @@ fun ChatHomeScreen(
     }
     } }
     // 피클 프로필과 시트는 탭 막대까지 덮는다.
-    if (profile) PickleProfile(pickleName ?: appName(), onBack = { profile = false }, onSpeak = {
-        profile = false
-        onSend(it)
-    })
+    if (profile) CompositionLocalProvider(LocalSayInChat provides askInChat) {
+        PickleProfile(pickleName ?: appName(), onBack = { profile = false }, onSpeak = {
+            profile = false
+            onSend(it)
+        })
+    }
     if (taskOpen) {
         BackHandler(enabled = viewer == null) { closeTask() }
         OverlayScreen {

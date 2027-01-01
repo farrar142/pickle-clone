@@ -1,5 +1,6 @@
 package app.pickleclone.ui.peer
 
+import app.pickleclone.ui.saveFailure
 import androidx.compose.ui.Alignment
 import app.pickleclone.designsystem.InitialAvatar
 import app.pickleclone.ui.resources.confirm
@@ -181,9 +182,9 @@ private fun Detail(ui: ContactsUi, contact: Contact, others: List<String>, reloa
         val problem = aliasProblem(name, others)
         aliasError = problem
         if (problem != null) return problem
-        if (ui.service.update(contact.id, alias = name) !is ApiResult.Ok) {
-            aliasError = Res.string.error_save_failed
-            return Res.string.error_save_failed
+        val r = ui.service.update(contact.id, alias = name)
+        if (r !is ApiResult.Ok) {
+            return saveFailure(r, Res.string.error_save_failed).also { aliasError = it }
         }
         savedAlias = name
         reload()
@@ -195,11 +196,12 @@ private fun Detail(ui: ContactsUi, contact: Contact, others: List<String>, reloa
         noteError = null
         focus.clearFocus()
         scope.launch {
-            if (ui.service.update(contact.id, note = written) is ApiResult.Ok) {
+            val r = ui.service.update(contact.id, note = written)
+            if (r is ApiResult.Ok) {
                 savedNote = written
                 reload()
             } else {
-                noteError = Res.string.error_save_failed
+                noteError = saveFailure(r, Res.string.error_save_failed)
             }
         }
     }

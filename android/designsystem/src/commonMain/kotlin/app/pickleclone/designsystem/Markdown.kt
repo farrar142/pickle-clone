@@ -1,5 +1,7 @@
 package app.pickleclone.designsystem
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -84,10 +86,36 @@ private fun AnnotatedString.Builder.inline(s: String, colors: MarkdownColors) {
     }
 }
 
+private fun linkNames(text: AnnotatedString, names: List<String>, style: TextLinkStyles, onName: () -> Unit): AnnotatedString {
+    if (names.none { text.text.contains(it) }) return text
+    val out = AnnotatedString.Builder(text)
+    for (name in names) {
+        var at = text.text.indexOf(name)
+        while (at >= 0) {
+            val end = at + name.length
+            if (!text.hasLinkAnnotations(at, end)) out.addLink(LinkAnnotation.Clickable(name, style) { onName() }, at, end)
+            at = text.text.indexOf(name, end)
+        }
+    }
+    return out.toAnnotatedString()
+}
+
 @Composable
-fun MarkdownText(text: String, color: Color, modifier: Modifier = Modifier, style: TextStyle = MaterialTheme.typography.bodyMedium) {
+fun MarkdownText(
+    text: String,
+    color: Color,
+    modifier: Modifier = Modifier,
+    style: TextStyle = MaterialTheme.typography.bodyMedium,
+    /** 글 속에서 누를 수 있게 하는 이름. */
+    names: List<String> = emptyList(),
+    onName: () -> Unit = {},
+) {
     val scheme = MaterialTheme.colorScheme
-    val annotated = remember(text, scheme) { markdownToAnnotated(text, MarkdownColors(code = scheme.onSurface, codeBackground = scheme.surfaceVariant, link = scheme.primary)) }
+    val open by rememberUpdatedState(onName)
+    val annotated = remember(text, scheme, names) {
+        val plain = markdownToAnnotated(text, MarkdownColors(code = scheme.onSurface, codeBackground = scheme.surfaceVariant, link = scheme.primary))
+        linkNames(plain, names, TextLinkStyles(SpanStyle(color = scheme.primary, textDecoration = TextDecoration.Underline))) { open() }
+    }
     // 기호를 뗀 평문을 접근성 설명으로도 준다: 서식·링크 조각이 섞인 글도 TalkBack·UI 덤프가 통째로 읽는다(F3).
     Text(annotated, modifier = modifier.semantics { contentDescription = annotated.text }, style = style, color = color)
 }

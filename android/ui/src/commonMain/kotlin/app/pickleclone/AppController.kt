@@ -576,7 +576,7 @@ class AppController(
             AccountSave.Saved
         }
         is ApiResult.Failure -> AccountSave.Failed(r.error?.code, r.error?.minAge)
-        is ApiResult.NetworkError -> AccountSave.Failed(null, null)
+        is ApiResult.NetworkError -> AccountSave.Failed(null, null, unknown = true)
     }
 
     /** 「의견 보내기」 받는 주소. 서버에 없거나 못 받으면 null. */
