@@ -37,6 +37,7 @@ import app.pickleclone.ui.resources.artifact_show_in_chat
 import app.pickleclone.ui.resources.artifact_save_device
 import kotlinx.datetime.TimeZone
 import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -248,7 +249,15 @@ internal fun MediaTile(a: Artifact, modifier: Modifier, selected: Boolean = fals
         val bitmap = image
         if (bitmap != null) Image(bitmap, contentDescription = null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
         else Icon(painterResource(PickleIcons.FileImage), contentDescription = null, Modifier.size(PickleTheme.sizes.iconLg), tint = MaterialTheme.colorScheme.primary)
-        if (a.mime.startsWith("video/")) Text("▶", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
+        if (a.mime.startsWith("video/")) VideoMark()
+    }
+}
+
+/** 썸네일 위의 동영상 표시. 바탕 색과 상관없이 보인다. */
+@Composable
+internal fun VideoMark() {
+    Box(Modifier.size(PickleTheme.sizes.iconLg).background(MaterialTheme.colorScheme.surface, CircleShape), Alignment.Center) {
+        Text("▶", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
     }
 }
 
@@ -318,7 +327,7 @@ internal fun VideoBox(a: Artifact, actions: ArchiveActions, onFetchFailed: () ->
     }
     val label = stringResource(Res.string.video_speed)
     FlowRow(
-        Modifier.fillMaxWidth().padding(horizontal = PickleTheme.spacing.screenHorizontal).semantics { contentDescription = label },
+        Modifier.fillMaxWidth().semantics { contentDescription = label },
         horizontalArrangement = Arrangement.spacedBy(PickleTheme.spacing.xs, Alignment.CenterHorizontally),
     ) {
         VIDEO_SPEEDS.forEach { s -> FilterChip(selected = s == speed, onClick = { speed = s }, label = { Text(speedLabel(s)) }) }
