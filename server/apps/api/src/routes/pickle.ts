@@ -1,11 +1,12 @@
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { pickles, users } from '@pickle/db';
 import { changeAutonomyTx, publishEnvelope } from '@pickle/events';
 import { saveLook } from '@pickle/core/base/look.js';
-import { isAutonomyLevel, parsePickleLook, selectableVoices, type PickleVoices } from '@pickle/protocol';
+import { isAutonomyLevel, parsePickleLook, type PickleVoices } from '@pickle/protocol';
 import type { AppContext } from '../app.js';
 import { requireAuth } from '../auth.js';
+import { pickleVoices } from './voices.js';
 import { ApiError, sendError } from '../http.js';
 
 export function registerPickleRoutes(app: FastifyInstance, ctx: AppContext): void {
@@ -36,15 +37,22 @@ export function registerPickleRoutes(app: FastifyInstance, ctx: AppContext): voi
 
   /** 통화 목소리(명세 07 §10). */
   app.get('/v1/pickle/voice', { preHandler: requireAuth(ctx) }, async (req): Promise<PickleVoices> => {
-    const voices = selectableVoices(ctx.calls);
-    if (!voices.length) return { voices, voice: null };
-    const [p] = await db.select({ voice: pickles.voice }).from(pickles).where(eq(pickles.userId, req.auth!.userId)).limit(1);
-    // 저장한 것이 목록에 없으면 기본(첫 번째) 목소리로 말한다.
-    return { voices, voice: voices.some((v) => v.id === p?.voice) ? p!.voice : voices[0]!.id };
+    const list = await pickleVoices(ctx);
+    if (!list?.all.length) return { voices: [], voice: null };
+    const voices = list.shown;
+    const fallback = voices[0]?.id ?? null;
+    const userId = req.auth!.userId;
+    const [p] = await db.select({ voice: pickles.voice }).from(pickles).where(eq(pickles.userId, userId)).limit(1);
+    const saved = p?.voice;
+    if (!saved) return { voices, voice: fallback };
+    if (list.all.some((v) => v.id === saved)) return { voices, voice: voices.length ? saved : null };
+    // 고른 목소리가 없어졌다: 기본 목소리로 되돌리고 한 번 알린다.
+    const cleared = await db.update(pickles).set({ voice: null }).where(and(eq(pickles.userId, userId), eq(pickles.voice, saved))).returning({ id: pickles.id });
+    return { voices, voice: fallback, ...(cleared.length ? { reset: true as const } : {}) };
   });
 
   app.put('/v1/pickle/voice', { preHandler: requireAuth(ctx) }, async (req, reply) => {
-    const voices = selectableVoices(ctx.calls);
+    const voices = (await pickleVoices(ctx))?.shown ?? [];
     if (!voices.length) return sendError(reply, new ApiError(404, 'not_found', '목소리를 고를 수 없어요.'));
     const voice = (req.body as { voice?: unknown } | null)?.voice;
     const picked = voices.find((v) => v.id === voice);

@@ -39,6 +39,7 @@ import app.pickleclone.ui.resources.speech_polite
 import app.pickleclone.ui.resources.speech_polite_example
 import app.pickleclone.ui.resources.speech_polite_say
 import app.pickleclone.ui.resources.speech_title
+import app.pickleclone.ui.resources.voice_reset
 import app.pickleclone.ui.BackHandler
 import app.pickleclone.ui.LocalAccountProfile
 import app.pickleclone.ui.basics.AccountEditor
@@ -159,6 +160,7 @@ fun PickleProfile(pickleName: String, onBack: () -> Unit, onSpeak: (String) -> U
                     if (values != null) ListRow(stringResource(Res.string.pickle_profile_name), detail = pickleName, onClick = { editing = EditPart.Name }, trailing = { Chevron() })
                     if (style != null) ListRow(stringResource(Res.string.speech_title), detail = stringResource(if (style == "casual") Res.string.speech_casual else Res.string.speech_polite), onClick = { editing = EditPart.Speech }, trailing = { Chevron() })
                     if (voice.offered) VoiceRow(voice.current?.let { voiceName(it) }.orEmpty()) { editing = EditPart.Voice }
+                    if (voice.voices.reset) Text(stringResource(Res.string.voice_reset), Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal, vertical = PickleTheme.spacing.md), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     if (diariesServed) ListRow(stringResource(Res.string.diary_title), onClick = { diary = true }, trailing = { Chevron() })
                     if (historyServed) ListRow(stringResource(Res.string.history_title), onClick = { history = true }, trailing = { Chevron() })
                     if (featureOn) ListRow(stringResource(Res.string.schedules_title), onClick = { schedules = true }, trailing = { Chevron() })

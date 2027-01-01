@@ -660,6 +660,7 @@
     <string name="voice_sunhi">ソンヒ</string>
     <string name="voice_injoon">インジュン</string>
     <string name="voice_save_failed">保存できませんでした。もう一度押してください。</string>
+    <string name="voice_reset">選んだ声が使えなくなったため、標準の声に戻しました。</string>
     <string name="peer_arrow">→</string>
     <string name="account_login">ログイン</string>
     <string name="error_invite_invalid">招待コードを確認してください。</string>

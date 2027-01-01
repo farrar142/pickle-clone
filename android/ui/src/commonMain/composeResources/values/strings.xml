@@ -660,6 +660,7 @@
     <string name="voice_sunhi">선히</string>
     <string name="voice_injoon">인준</string>
     <string name="voice_save_failed">저장하지 못했어요. 다시 눌러 주세요.</string>
+    <string name="voice_reset">고른 목소리를 쓸 수 없어 기본 목소리로 바꿨어요.</string>
     <string name="peer_arrow">→</string>
     <string name="account_login">로그인</string>
     <string name="error_invite_invalid">초대 코드를 확인해 주세요.</string>
