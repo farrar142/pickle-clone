@@ -7,8 +7,8 @@ export interface ProviderUrls {
   authUrl: string;
   tokenUrl: string;
   revokeUrl: string | null;
-  /** 토큰을 붙여 보낼 수 있는 곳. 주소의 경로 아래 `prefixes` 만. */
-  api: Array<{ url: string; prefixes: string[] }>;
+  /** 토큰을 붙여 보낼 수 있는 곳. 주소의 경로 아래 `prefixes` 만, 없으면 그 경로 하나만. */
+  api: Array<{ url: string; prefixes?: string[] }>;
 }
 
 const nodeUrl = (text: string): URL | null => {
@@ -16,24 +16,37 @@ const nodeUrl = (text: string): URL | null => {
   return url && url.protocol === 'https:' && !url.port && !url.username && !url.search && !url.hash ? url : null;
 };
 
-export function oauthDefinitions(name: string, urls: ProviderUrls, o: { params: string[]; idClaims: string[] }): Definitions | null {
+export interface DefinitionOptions {
+  /** 호출하는 쪽이 값을 정할 수 있는 동의 주소의 항목. */
+  params?: string[];
+  idClaims?: string[];
+  /** 비밀이 없는(동적 등록한) 클라이언트. */
+  secretless?: boolean;
+  /** 동의 주소와 토큰 요청에 노드가 늘 붙이는 값. */
+  fixed?: Array<[string, string]>;
+}
+
+export function oauthDefinitions(name: string, urls: ProviderUrls, o: DefinitionOptions): Definitions | null {
   const all = [urls.authUrl, urls.tokenUrl, ...(urls.revokeUrl ? [urls.revokeUrl] : []), ...urls.api.map((a) => a.url)];
   if (all.some((u) => !nodeUrl(u))) return null;
-  const api = new Map<string, string[]>();
+  const api = new Map<string, { prefixes: string[]; exact: string[] }>();
   for (const { url, prefixes } of urls.api) {
     const { hostname, pathname } = new URL(url);
     const base = pathname.replace(/\/+$/, '');
-    api.set(hostname, [...(api.get(hostname) ?? []), ...prefixes.map((p) => `${base}${p}`)]);
+    const rule = api.get(hostname) ?? { prefixes: [], exact: [] };
+    if (prefixes) rule.prefixes.push(...prefixes.map((p) => `${base}${p}`));
+    else rule.exact.push(pathname);
+    api.set(hostname, rule);
   }
   const bytes = Buffer.from(
     JSON.stringify({
       [name]: {
-        client: 'static',
-        authorize: { url: urls.authUrl, fixed: [], allowed: o.params, key_param: '' },
-        scope_param: 'scope',
+        client: o.secretless ? 'dynamic' : 'static',
+        authorize: { url: urls.authUrl, fixed: o.fixed ?? [], allowed: o.params ?? [], key_param: '' },
+        scope_param: o.params?.includes('scope') ? 'scope' : '',
         scope_delimiter: ' ',
         pkce: 'S256',
-        token: { url: urls.tokenUrl, client_auth: 'body', body: 'form', headers: [], bearer: '', fixed: [], ok_field: '' },
+        token: { url: urls.tokenUrl, client_auth: o.secretless ? 'none' : 'body', body: 'form', headers: [], bearer: '', fixed: o.fixed ?? [], ok_field: '' },
         token_container: '',
         revoke: urls.revokeUrl ? { url: urls.revokeUrl, client_auth: 'none', bearer: '' } : null,
         inject: { header: 'Authorization', prefix: 'Bearer ', paths: ['access_token'] },
@@ -41,8 +54,8 @@ export function oauthDefinitions(name: string, urls: ProviderUrls, o: { params: 
           { path: 'scope', type: 'string', max: 8192 },
           { path: 'expires_in', type: 'integer' },
         ],
-        id_token_claims: o.idClaims.map((path) => ({ path, type: 'string', max: 320 })),
-        api: [...api].map(([host, prefixes]) => ({ host, prefixes, exact: [] })),
+        id_token_claims: (o.idClaims ?? []).map((path) => ({ path, type: 'string', max: 320 })),
+        api: [...api].map(([host, rule]) => ({ host, ...rule })),
       },
     }),
   );

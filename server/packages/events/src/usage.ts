@@ -3,7 +3,7 @@ import { and, count, eq, gt, isNull, lte, sql } from 'drizzle-orm';
 import { contacts, usageTickets, usageWindows, users, type Db, type DbExecutor } from '@pickle/db';
 import { DEFAULT_TIME_ZONE, loadUsageSettings, nextUsageReset, USAGE_OVER_RATIO, type UsageResponse, type UsageSettings } from '@pickle/protocol';
 import type { Redis } from 'ioredis';
-import { isSuspended } from './suspension.js';
+import { isSuspended } from './suspended.js';
 import { publishEvent } from './bus.js';
 
 /** `exhausted` 는 새 일을 시작하지 않고, `over`(150%) 는 도는 작업도 멈춘다. */

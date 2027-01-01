@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { EnclaveNodeVault, MinioUseLogReader, secretVaultFromEnv, useLogReaderFromEnv, VaultError, vaultErrorOf } from '../src/index.js';
+import { EnclaveNodeVault, MinioUseLogReader, oauthDefinitions, secretVaultFromEnv, useLogReaderFromEnv, VaultError, vaultErrorOf } from '../src/index.js';
 import { b64u, fakeRecord, hpkeSeal, unb64u } from '../src/testing/index.js';
 
 const value = 'fake-password-not-real';
@@ -110,6 +110,14 @@ describe('연결한 앱의 호출', () => {
     expect([answer.status, answer.headers, answer.body.toString()]).toEqual([201, [['content-type', 'text/plain']], '받은 본문']);
     expect(calls.map((c) => c.path)).toEqual(['forward', 'definitions', 'forward']);
     expect(calls[2]).toMatchObject({ payload: '보낸 본문', meta: { user_id: 'u1', definitions_sha256: 'fake-sha', method: 'POST', url: sent.url, stream: false, context: '일' } });
+  });
+});
+
+describe('연결한 앱의 정의', () => {
+  it('노드의 규칙: 고를 수 없는 scope 는 scope_param 을 비우고, 경로 하나만 쓰는 곳은 exact 다', () => {
+    const url = 'https://app.example/mcp';
+    const made = oauthDefinitions('mcp_app', { authUrl: `${url}/authorize`, tokenUrl: 'https://app.example/token', revokeUrl: null, api: [{ url }] }, { secretless: true })!;
+    expect(JSON.parse(made.bytes.toString()).mcp_app).toMatchObject({ client: 'dynamic', scope_param: '', token: { client_auth: 'none' }, api: [{ host: 'app.example', prefixes: [], exact: ['/mcp'] }] });
   });
 });
 
