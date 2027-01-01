@@ -371,7 +371,7 @@ export const permissionRequests = pgTable(
     // 이 답(구매 승인)을 결제에 쓴 것으로 본 때. 비어 있으면 아직이다.
     spentAt: ts('spent_at'),
     // 구매 승인이 묶인 사이트와 그 승인으로 누른 결제 버튼.
-    press: jsonb('press').$type<{ site: string | null; presses: Array<{ button: string; host: string; step?: boolean }>; moved?: boolean }>(),
+    press: jsonb('press').$type<{ site: string | null; presses: Array<{ button: string; host: string; step?: boolean }>; moved?: boolean; wallet?: 'approved' | 'declined' | 'timeout' }>(),
     createdAt: createdAt(),
   },
   (t) => [

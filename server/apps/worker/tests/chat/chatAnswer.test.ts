@@ -281,6 +281,15 @@ describe('승인', () => {
     expect(await u.bubbles()).toEqual([]);
   });
 
+  it('간편결제 선택지가 있어도 뜻만 있는 승낙은 원래 선택지로 확정한다', async () => {
+    const u = await userWithCards(MUG);
+    const id = (await u.request(MUG)).id;
+    await e.t.db.update(permissionRequests).set({ options: [{ id: 'o1', label: '주문하기' }, { id: 'o2', label: '주문하지 않기', declines: true }, { id: 'o3', label: '가짜 간편결제', wallet: true }] }).where(eq(permissionRequests.id, id));
+    await u.run(await u.post('응 해줘'));
+    expect(calls).toBe(0);
+    expect(await u.request(MUG)).toMatchObject({ status: 'answered', optionId: 'o1' });
+  });
+
   it('이름으로 부른 카드만 승인한다', async () => {
     const u = await two();
     await u.say('쿠키 주문해 줘', approve(COOKIE, '주문해 줘'));

@@ -4,7 +4,7 @@ import { connections, users } from '@pickle/db';
 import { material } from '@pickle/agent';
 import { DEFAULT_TIME_ZONE, instantOf, wallTime } from '@pickle/protocol';
 import type { FeatureDeps } from '@pickle/core/base/feature.js';
-import type { ConnectedRead } from '@pickle/core/peer/speaker.js';
+import type { ConnectedRead } from '@pickle/core/connect/read.js';
 import { ConnectionClosed } from '@pickle/core/connect/google.js';
 import type { CalendarEvent, CheckableMail, MailMessage } from './mail.js';
 import { maskOutside, outsideLine } from '@pickle/core/connect/mask.js';

@@ -386,3 +386,14 @@ describe('보내기 전에 빼고 알리기(명세 21 §16.15)', () => {
     expect(await bubbles(a)).toContain('민수님에게는 지금 보낼 수 없어요.');
   });
 });
+
+describe('대화로 말한 공개 범위(명세 21 §16.15)', () => {
+  it('설정을 바꾸지 않고 「공유 설정: 이름」 카드를 띄운다', async () => {
+    const { a, contactId } = await pair();
+    handler = once('open_screen', { target: 'contact', contactId, about: 'sharing' }, '카드에서 바꿔 주세요.');
+    await say(a, '민수한테는 여행 얘기까지 해도 돼');
+    const states = (await e.t.db.select({ state: cards.state }).from(cards).where(eq(cards.userId, a))).map((c) => c.state);
+    expect(states).toEqual([expect.objectContaining({ text: '공유 설정: 민수', contactId })]);
+    expect((await e.t.db.select({ level: contacts.level, note: contacts.note }).from(contacts).where(eq(contacts.id, contactId)))[0]).toEqual({ level: 'stranger', note: '' });
+  });
+});

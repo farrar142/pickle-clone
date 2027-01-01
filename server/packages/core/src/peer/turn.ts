@@ -4,7 +4,6 @@ import type { Redis } from 'ioredis';
 import {
   ALLOW_THIS_TIME,
   hitsNever,
-  mayHitNever,
   stripNever,
   type ModelRouter,
   CANCEL_ERRAND,
@@ -186,7 +185,9 @@ async function allow(c: PeerToolContext, call: AgentCall): Promise<PeerResult> {
   const quote = typeof input.quote === 'string' ? input.quote.trim() : '';
   if (!id || !quote) return fail('id 는 시스템 프롬프트의 용건·작업 id, quote 는 사용자의 말에서 옮긴 글이다. 고쳐서 다시 부른다.');
   if (!c.said.includes(quote)) return fail(QUOTE_MISMATCH_TEXT);
-  const { kept, removed } = await withoutNever(c, quote, await neverTexts(c.db, c.userId));
+  // 용건이면 그 상대에게만 말하지 않는 것도 뺀다.
+  const [errand] = await c.db.select({ peerId: peerErrands.responderId }).from(peerErrands).where(and(eq(peerErrands.id, id), eq(peerErrands.requesterId, c.userId)));
+  const { kept, removed } = await withoutNever(c, quote, await neverTexts(c.db, c.userId, errand?.peerId));
   if (!kept) return fail(`말하지 않는 것에 있는 내용이라 적지 않았다. ${LEFT_OUT}`);
   const added = (column: AnyColumn) => sql`concat_ws(E'\\n', ${column}, ${kept}::text)`;
   const errands = await c.db
@@ -204,7 +205,7 @@ const LEFT_OUT = '그 부분은 빼고 진행한다고 사용자에게 알린다
 
 /** 「이번만 알려 줘」라고 해도 말하지 않는 것은 빼고 진행한다(명세 21 §16.15). */
 async function withoutNever(c: PeerToolContext, text: string, never: string[]): Promise<{ kept: string; removed: boolean }> {
-  if (!mayHitNever(text, never)) return { kept: text, removed: false };
+  if (!never.length) return { kept: text, removed: false };
   if (c.router) return stripNever(c.router, { text, never });
   return hitsNever(text, never) ? { kept: '', removed: true } : { kept: text, removed: false };
 }
@@ -275,13 +276,16 @@ async function talk(c: PeerToolContext, call: AgentCall): Promise<PeerResult> {
     if (!found || found.errand.state !== 'closed' || found.otherId !== contact.peerUserId) return fail('followsErrandId 는 이 사람과 끝난 용건의 id 다. 고쳐서 다시 부르거나 빼고 부른다.');
   }
   const ok = { call, ok: true, text: JSON.stringify({ ok: true, to: name, note: '말을 전하기 시작했다. 답은 말풍선으로 오며 아직 알 수 없다.' }), fallback: tellsOnly(c.said) ? `${name}님 피클에게 전할게요.` : `${name}님 피클에게 물어볼게요.` };
-  const [same] = await c.db
-    .select({ id: peerErrands.id })
-    .from(peerErrands)
-    .where(and(eq(peerErrands.requesterId, c.userId), eq(peerErrands.responderId, contact.peerUserId), eq(peerErrands.quote, input.quote), gte(peerErrands.createdAt, c.saidAt)));
-  if (same) return ok;
+  /** 이 차례에 같은 말로 이미 연 용건. */
+  const opening = async (quote: string) =>
+    (await c.db
+      .select({ id: peerErrands.id })
+      .from(peerErrands)
+      .where(and(eq(peerErrands.requesterId, c.userId), eq(peerErrands.responderId, contact.peerUserId), eq(peerErrands.quote, quote), gte(peerErrands.createdAt, c.saidAt)))).length > 0;
+  if (await opening(input.quote)) return ok;
   const { kept, removed } = await withoutNever(c, input.quote, await neverTexts(c.db, c.userId, contact.peerUserId));
   if (!kept) return fail(`말하지 않는 것에 있는 내용뿐이라 보내지 않았다. 그렇게 알린다.`);
+  if (removed && (await opening(kept))) return ok;
   const opened = await openErrand(c.peer, { requesterId: c.userId, responderId: contact.peerUserId, quote: kept, ...(input.followsErrandId ? { followsErrandId: input.followsErrandId } : {}) });
   if (opened.ok) return removed ? { ...ok, text: JSON.stringify({ ok: true, to: name, note: `말하지 않는 것은 빼고 전하기 시작했다. ${LEFT_OUT}` }), fallback: `말하지 않는 것은 빼고 ${name}님 피클에게 전할게요.` } : ok;
   if (opened.reason === 'not_contact') return fail(REFUSALS.not_contact);

@@ -1,0 +1,9 @@
+<resources>
+    <string name="menu_chat">기본 채팅</string>
+    <string name="search_prev">이전 결과</string>
+    <string name="search_next">다음 결과</string>
+    <string name="display_tab_order">아래 탭 순서</string>
+    <string name="tab_move_up">%1$s 위로</string>
+    <string name="tab_move_down">%1$s 아래로</string>
+    <string name="menu_back">뒤로</string>
+</resources>

@@ -125,6 +125,8 @@ data class Conversation(
     /** 진행 중이면 지우지 못한다. */
     val active: Boolean = false,
     val inbound: Boolean = false,
+    /** 전화가 끝난 모양: `done`·`no_answer`·`declined`·`failed`·`cancelled`. */
+    val outcome: String? = null,
 )
 
 @Serializable
@@ -269,7 +271,7 @@ class ContactsApi(
     override suspend fun facts() = get("v1/facts") { list(Fact.serializer(), it) }
 
     override suspend fun updateFact(id: String, text: String, category: String, minLevel: String) =
-        call("PATCH", "v1/facts/$id", body("text" to text, "category" to category, "minLevel" to minLevel)) { }
+        call("PATCH", "v1/facts/$id", body("text" to text, "category" to category, "minLevel" to minLevel, "chosen" to true)) { }
 
     override suspend fun deleteFact(id: String) = call("DELETE", "v1/facts/$id") { }
 

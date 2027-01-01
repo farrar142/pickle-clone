@@ -152,7 +152,7 @@ class ContactsScreenshotTest {
         rule.setContent {
             PickleTheme { CompositionLocalProvider(LocalContacts provides ui) { ChatHomeScreen("콩이", ChatState(), {}, { _, _ -> }, {}) } }
         }
-        tap("연락처")
+        rule.tab("연락처")
         shoot("01-list")
         tap("연락처 추가")
         shoot("04-add")
@@ -177,7 +177,7 @@ class ContactsScreenshotTest {
         rule.setContent {
             PickleTheme { CompositionLocalProvider(LocalContacts provides empty) { ChatHomeScreen("콩이", ChatState(), {}, { _, _ -> }, {}) } }
         }
-        tap("연락처")
+        rule.tab("연락처")
         shoot("02-empty")
     }
 

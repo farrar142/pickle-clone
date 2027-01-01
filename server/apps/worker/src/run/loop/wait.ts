@@ -4,8 +4,8 @@
  */
 import { eq } from 'drizzle-orm';
 import { BrowserToolError } from '@pickle/computer';
-import { permissionRequests, pickles, type Db } from '@pickle/db';
-import { cardContacts, ASK_PERMISSION, CHOOSE_LOGIN_METHOD, COMPUTER_CLOSED_TEXT, INPUT_ALONE_TEXT, logFailure, permissionTaskLimitText, permissionWaitingLimitText, parsePermissionInput, parseRequestCodeInput, parseRequestSecretInput, parseTakeoverInput, PERMISSION_ALONE_TEXT, permissionResultText, strictAutonomy, TAKEOVER_ALONE_TEXT, TAKEOVER_CHANGED_TEXT, TAKEOVER_DISMISSED_TEXT, TAKEOVER_DONE_CLOSING_TEXT, TAKEOVER_DONE_TEXT, TAKEOVER_REFUSED_TEXT, TAKEOVER_TIMEOUT_TEXT, toolResultMessage, TRUNCATED_CALL_TEXT, USER_TAKEOVER_DISMISSED_TEXT, USER_TAKEOVER_DONE_TEXT, type AgentCall } from '@pickle/agent';
+import { permissionRequests, pickles, tasks, users, type Db } from '@pickle/db';
+import { cardContacts, ASK_PERMISSION, CHOOSE_LOGIN_METHOD, COMPUTER_CLOSED_TEXT, INPUT_ALONE_TEXT, logFailure, permissionTaskLimitText, permissionWaitingLimitText, parsePermissionInput, type PermissionInput, parseRequestCodeInput, parseRequestSecretInput, parseTakeoverInput, PERMISSION_ALONE_TEXT, permissionResultText, strictAutonomy, TAKEOVER_ALONE_TEXT, TAKEOVER_CHANGED_TEXT, TAKEOVER_DISMISSED_TEXT, TAKEOVER_DONE_CLOSING_TEXT, TAKEOVER_DONE_TEXT, TAKEOVER_REFUSED_TEXT, TAKEOVER_TIMEOUT_TEXT, toolResultMessage, TRUNCATED_CALL_TEXT, USER_TAKEOVER_DISMISSED_TEXT, USER_TAKEOVER_DONE_TEXT, type AgentCall } from '@pickle/agent';
 import { closeTakeover, createPermissionCardTx, declinesOption, publishStatus } from '@pickle/events';
 import type { ToolConfirm } from '@pickle/core/base/feature.js';
 import { mcpPinOf } from '@pickle/core/mcp/cards.js';
@@ -15,6 +15,7 @@ import { pendingInterrupt } from '@pickle/core/task/interrupt.js';
 import { logToolFailed } from './base.js';
 import { answeredCardOf, askChoice, askPermission, awaitAnswer, DEFAULT_PERMISSION_LIMITS, openWait, optionLabelOf, requestCount, tooManyWaiting, WAITING_LABEL, type Opened, type WaitInput } from '@pickle/core/task/permission.js';
 import { alreadyApprovedText, covered, missingCardText, namesSavedCard, paysFor, payLabels, previousPayment, PREVIOUS_LABEL, purchaseApproval, sameSite } from '@pickle/core/purchase/purchase.js';
+import { approveWallet, picksWallet, walletOptionLabel, walletRefused, type WalletResult } from '@pickle/core/purchase/wallet.js';
 import { isLoginService } from '@pickle/core/purchase/loginServices.js';
 import { askInput, expireCode, inputFormOf, inputResultText, inputTitle, toolOfForm, wrongPassword, codeFilled, accessState, ACCESS_ON_TEXT, ACCESS_UNKNOWN_TEXT, UNATTENDED_TEXT, type InputRequest } from '@pickle/core/purchase/vaultInput.js';
 import { cardTitleOps } from '../../base/retitle.js';
@@ -56,8 +57,24 @@ function approves(r: typeof permissionRequests.$inferSelect): boolean {
     const v = r.vault as VaultRequestData;
     return v.result === 'confirmed' && v.purchase !== undefined;
   }
-  return r.kind === 'permission' && !r.choice && r.optionId !== null && !declinesOption(r.options, r.optionId);
+  return r.kind === 'permission' && !r.choice && r.optionId !== null && !declinesOption(r.options, r.optionId) && !walletRefused(r);
 }
+
+/** 간편결제를 골랐으면 그 결제의 승인을 받아 요청 행에 적는다. 다시 이어도 적은 답을 쓴다. */
+async function askWallet(d: Desk, request: typeof permissionRequests.$inferSelect): Promise<WalletResult | null> {
+  if (request.kind !== 'permission' || !picksWallet(request.options, request.optionId)) return null;
+  if (request.press?.wallet) return request.press.wallet;
+  await d.db.update(tasks).set({ heartbeatAt: d.now() }).where(eq(tasks.id, d.taskId));
+  const lines = (request.rows as Array<{ label: string; value: string }>).map((r) => `${r.label} ${r.value}`);
+  const result = d.deps.wallet ? await approveWallet(d.deps.wallet, d.userId, { requestId: request.id, title: request.title, lines }, d.deps.walletTimeoutMs) : 'declined';
+  await d.db.update(permissionRequests).set({ press: { ...(request.press ?? { site: null, presses: [] }), wallet: result } }).where(eq(permissionRequests.id, request.id));
+  return result;
+}
+
+const walletText = (result: WalletResult, name: string): string =>
+  result === 'approved'
+    ? `\n간편결제를 골랐고 「${name}」 승인을 받았다. 결제 화면에서 그 결제 수단을 골라 결제한다. 저장한 카드는 넣지 않는다.`
+    : `\n「${name}」 승인을 받지 못했다(${result === 'timeout' ? '시간 초과' : '거절'}). 결제하지 않는다. 다시 묻지 말고 누르지 않은 채 end_declined 로 그만둔다.`;
 
 /** 답 [requestId] 를 반영해 `mustAsk` 를 고치고, 바꾸는 답이면 모델에 덧붙일 글을 낸다. */
 export async function afterAnswer(d: Desk, s: State, requestId: string): Promise<string> {
@@ -87,15 +104,18 @@ export async function applyAnswer(d: Desk, s: State, request: typeof permissionR
   s.repeated = { turn: '', times: 0 };
   const input = request.kind === 'vault' ? (request.vault as VaultRequestData) : null;
   if (input) heardInput(s, input.result);
+  // 간편결제는 승인까지 받아야 허락이다.
+  const wallet = await askWallet(d, request);
+  if (wallet && wallet !== 'approved') s.refusedIdle = true;
   // 확인 카드로 받은 구매 승인은 허락이다.
-  if (input ? input.result === 'confirmed' && input.purchase : request.kind === 'permission' && !request.choice) s.permitted = true;
+  if (input ? input.result === 'confirmed' && input.purchase : request.kind === 'permission' && !request.choice && (!wallet || wallet === 'approved')) s.permitted = true;
   // 고르기 카드의 「그만두기」는 모델이 end_declined 를 부르지 않아도 그만둔 것이다.
   if (request.choice && declinesOption(request.options, request.optionId)) s.refusedIdle = true;
   const changedTo = await afterAnswer(d, s, request.id);
   if (input) return { name: toolOfForm(input.form), text: `${await inputResultText(db, userId, request.id, o.resumed ? { resumed: true } : {})}${changedTo}` };
   const answer = permissionResultText(request.answeredBy, request.answerText ?? '', optionLabelOf(request), answeredCardOf(request));
   if (request.choice) return { name: CHOOSE_LOGIN_METHOD, text: `${answer}\n로그인 방법을 고른 것이며 어떤 동작의 허락도 아니다.${changedTo}` };
-  return { name: ASK_PERMISSION, text: `${answer}${changedTo}` };
+  return { name: ASK_PERMISSION, text: `${answer}${wallet ? walletText(wallet, d.deps.wallet?.name ?? '간편결제') : ''}${changedTo}` };
 }
 
 export function inputWait(d: Desk, request: InputRequest): Prepared {
@@ -204,11 +224,13 @@ async function prepareWait(d: Desk, s: State, call: AgentCall): Promise<{ error:
   // 누구의 부탁인지는 서버가 첫 줄에 적는다. 모델이 바꾸지 못한다.
   const input = peer ? { ...sited, rows: [{ label: '부탁', value: task.title ?? '부탁' }, ...sited.rows.filter((r) => r.label.trim() !== '부탁')] } : sited;
   if (peer) s.askedHosts[call.id] = await currentHost(d, s);
+  const offered = !peer && paysFor(payLabels(value)) ? await withWallet(d, input) : input;
   return {
     open: async (conn, base) => {
       // 통화에서 시작한 작업은 카드에도 실제로 쓴 수준을 남긴다.
       const [p] = task.fromCallId ? await db.select({ autonomy: pickles.autonomy }).from(pickles).where(eq(pickles.userId, userId)) : [];
-      const card = await askPermission({ db: conn, redis }, limitsOf(d), { ...base, input, asksBefore: s.askBase, ...(peer ? { autonomy: 'ask_always' } : task.fromCallId ? { autonomy: strictAutonomy(p?.autonomy) } : {}) });
+      // 간편결제를 연결한 사용자의 결제 카드에는 그것으로 결제하는 선택지를 더한다.
+      const card = await askPermission({ db: conn, redis }, limitsOf(d), { ...base, input: offered, asksBefore: s.askBase, ...(peer ? { autonomy: 'ask_always' } : task.fromCallId ? { autonomy: strictAutonomy(p?.autonomy) } : {}) });
       // 결제 승인은 카드를 띄운 때의 사이트에 묶인다.
       const site = shopOf(s.pageUrl);
       if (!('error' in card) && !peer && site && paysFor(payLabels(value))) await conn.update(permissionRequests).set({ press: { site, presses: [] } }).where(eq(permissionRequests.id, card.requestId));
@@ -222,6 +244,17 @@ async function prepareWait(d: Desk, s: State, call: AgentCall): Promise<{ error:
     title: peer ? (task.title ?? '부탁') : value.title,
     input: false,
   };
+}
+
+/** 연결한 간편결제가 있으면 선택지를 하나 더한다. 물을 수 없으면 더하지 않는다. */
+async function withWallet(d: Desk, input: PermissionInput): Promise<PermissionInput> {
+  const { wallet } = d.deps;
+  if (!wallet || !(await wallet.status(d.userId).catch(() => ({ connected: false }))).connected) return input;
+  const [u] = await d.db.select({ locale: users.locale }).from(users).where(eq(users.id, d.userId)).limit(1);
+  const label = walletOptionLabel(wallet.name, u?.locale);
+  // 모델이 같은 이름을 적었으면 그것이 간편결제다. 승인 없이 지나가지 않게 한다.
+  if (input.options.some((o) => o.label === label)) return { ...input, options: input.options.map((o) => (o.label === label ? { label, wallet: true as const } : o)) };
+  return { ...input, options: [...input.options, { label, wallet: true }] };
 }
 
 /**

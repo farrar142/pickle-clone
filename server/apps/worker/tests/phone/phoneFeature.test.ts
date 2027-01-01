@@ -84,9 +84,9 @@ describe('카드 없이 거는 조건', () => {
       expect(parsePhoneCall({ contact: '치과', purpose: '묻기', ...bad })).toBeNull();
     }
   });
-  it('하루는 사용자 시간대의 새벽 4시에 바뀐다', () => {
-    expect(phoneDayStart(new Date('2026-12-23T18:59:00Z'), 'Asia/Seoul').toISOString()).toBe('2026-12-22T19:00:00.000Z');
-    expect(phoneDayStart(new Date('2026-12-23T19:00:00Z'), 'Asia/Seoul').toISOString()).toBe('2026-12-23T19:00:00.000Z');
+  it('통수의 하루는 새벽 4시(Asia/Seoul)에 바뀐다', () => {
+    expect(phoneDayStart(new Date('2026-12-23T18:59:00Z')).toISOString()).toBe('2026-12-22T19:00:00.000Z');
+    expect(phoneDayStart(new Date('2026-12-23T19:00:00Z')).toISOString()).toBe('2026-12-23T19:00:00.000Z');
   });
 });
 

@@ -17,6 +17,7 @@ import { DELETED_USER_NAME,
   type InboxItemDto,
   type NeverItemDto,
   localeOf,
+  localize,
 } from '@pickle/protocol';
 import type { AppContext } from '../app.js';
 import { appHref, browserPlatform } from '../appLinks.js';
@@ -213,7 +214,7 @@ export function registerContactRoutes(app: FastifyInstance, ctx: AppContext): vo
 
   route('GET', '/v1/peer/inbox', async (_req, _reply, userId) => ({ items: await inbox(userId) }));
 
-  route('GET', '/v1/contacts', async (_req, _reply, userId): Promise<ContactsResponse> => {
+  route('GET', '/v1/contacts', async (req, _reply, userId): Promise<ContactsResponse> => {
     const found = await db
       .select({ ...contactCols, peerId: contacts.peerUserId, deletedAt: users.deletedAt })
       .from(contacts)
@@ -221,7 +222,7 @@ export function registerContactRoutes(app: FastifyInstance, ctx: AppContext): vo
       .where(eq(contacts.userId, userId))
       .orderBy(asc(contacts.alias), asc(contacts.id));
     const looks = await looksFor(userId, found.map((r) => r.peerId));
-    const rows = found.map(({ peerId, deletedAt, ...r }) => ({ ...r, ...(deletedAt ? { alias: DELETED_USER_NAME } : {}), ...(looks.get(peerId) ? { look: looks.get(peerId)! } : {}) }));
+    const rows = found.map(({ peerId, deletedAt, ...r }) => ({ ...r, ...(deletedAt ? { alias: localize(localeOf(req.headers['accept-language']), DELETED_USER_NAME) } : {}), ...(looks.get(peerId) ? { look: looks.get(peerId)! } : {}) }));
     const inboxCount = (await inbox(userId)).length;
     if (!identity) return { contacts: rows, inboxCount };
     const linked = await linkedPhonebook(db, identity.secret, userId);

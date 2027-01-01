@@ -9,4 +9,5 @@
     <string name="sharing_add">Add</string>
     <string name="sharing_add_title">Add to %1$s</string>
     <string name="sharing_limits">Sharing levels don’t turn off processing by AI providers or access by our team.</string>
+    <string name="never_someone">Never tell a specific person</string>
 </resources>

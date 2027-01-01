@@ -1,5 +1,6 @@
 // 일정 확인 어댑터 `CalendarWatch`(명세 11 §8·§16): 구글 `primary` 캘린더의 증분 동기, 기간 목록, id 로 다시 읽기.
 // 설명·장소·참석자 이름은 받지 않는다. 조회만 한다.
+import type { AuthedFetch } from '@pickle/core/connect/authed.js';
 import { instantOf } from '@pickle/protocol';
 import { get, GoogleApiError, withQuery } from './gmail.js';
 
@@ -52,7 +53,7 @@ interface Page {
 const ITEM = 'id,status,summary,start,end,created,updated,recurringEventId,recurrence,attendees(self,responseStatus)';
 const PAGE = '2500';
 
-export function googleCalendarWatch(baseUrl: string, token: string, timeZone: string): CalendarWatch {
+export function googleCalendarWatch(baseUrl: string, call: AuthedFetch, timeZone: string): CalendarWatch {
   const api = `${baseUrl.replace(/\/+$/, '')}/calendars/primary/events`;
   const at = (v: Item['start']) => (v?.dateTime ? new Date(v.dateTime) : v?.date ? instantOf(new Date(`${v.date}T00:00:00Z`), timeZone) : null);
   const event = (i: Item): WatchedEvent => ({
@@ -73,7 +74,7 @@ export function googleCalendarWatch(baseUrl: string, token: string, timeZone: st
     const events: WatchedEvent[] = [];
     let page: string | undefined;
     for (;;) {
-      const got = await get<Page>(withQuery(api, [...query, ['maxResults', PAGE], ['fields', `nextPageToken,nextSyncToken,items(${ITEM})`], ...(page ? [['pageToken', page] as [string, string]] : [])]), token);
+      const got = await get<Page>(withQuery(api, [...query, ['maxResults', PAGE], ['fields', `nextPageToken,nextSyncToken,items(${ITEM})`], ...(page ? [['pageToken', page] as [string, string]] : [])]), call);
       events.push(...(got.items ?? []).map(event));
       page = got.nextPageToken;
       if (!page) return { events, next: got.nextSyncToken };
@@ -100,7 +101,7 @@ export function googleCalendarWatch(baseUrl: string, token: string, timeZone: st
     },
     async get(id) {
       try {
-        return event(await get<Item>(withQuery(`${api}/${encodeURIComponent(id)}`, [['fields', ITEM]]), token));
+        return event(await get<Item>(withQuery(`${api}/${encodeURIComponent(id)}`, [['fields', ITEM]]), call));
       } catch (e) {
         if (e instanceof GoogleApiError && (e.status === 404 || e.status === 410)) return null;
         throw e;

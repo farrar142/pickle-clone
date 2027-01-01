@@ -66,7 +66,7 @@ class MyScreenTest {
                 PickleTheme { ChatHomeScreen("삐뺘", ChatState(), { sent += it }, { _, _ -> }, { signedOut++ }, loadDevices = loadDevices, notifications = notifications, permission = permission) }
             }
         }
-        rule.onNodeWithText("나의 피클").performClick()
+        rule.tab("나의 피클")
     }
 
     @Test
@@ -289,7 +289,7 @@ class MyScreenTest {
         rule.onNodeWithText("삐뺘에게 말하기").performScrollTo().performClick()
         rule.onNodeWithContentDescription("메시지를 입력하세요").assertTextEquals(example)
         rule.onNodeWithContentDescription("메시지를 입력하세요").performTextReplacement("쓰던 말")
-        rule.onNodeWithText("나의 피클").performClick()
+        rule.tab("나의 피클")
         rule.onNodeWithText("권한 설정").performScrollTo().performClick()
         rule.onNodeWithText("삐뺘에게 말하기").performScrollTo().performClick()
         rule.onNodeWithContentDescription("메시지를 입력하세요").assertTextEquals("쓰던 말")
@@ -302,7 +302,7 @@ class MyScreenTest {
         rule.setContent {
             CompositionLocalProvider(LocalAccountProfile provides account) { PickleTheme { ChatHomeScreen("삐뺘", ChatState(), {}, { _, _ -> }, {}) } }
         }
-        rule.onNodeWithText("나의 피클").performClick()
+        rule.tab("나의 피클")
         rule.onNodeWithText("계정 보호").performScrollTo().performClick()
         rule.onNodeWithText("생년월일").performClick()
         rule.onNodeWithText("1990").performTextReplacement("2999")

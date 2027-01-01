@@ -1,5 +1,10 @@
 package app.pickleclone
 
+import app.pickleclone.ui.SIDE_MENU_SCRIM_TAG
+import app.pickleclone.ui.SIDE_MENU_TAG
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.hasSetTextAction
@@ -69,7 +74,7 @@ class ContactTalksScreenTest {
     @Test
     fun 그룹으로_거르고_부탁하기는_내_말로_보낸다() {
         show()
-        tap("연락처")
+        rule.tab("연락처")
         rule.onNodeWithText("지영").assertExists()
         tap("동아리")
         rule.onNodeWithText("지영").assertDoesNotExist()
@@ -80,11 +85,10 @@ class ContactTalksScreenTest {
     }
 
     @Test
-    fun 추가_대화를_열면_비었다고_하고_뒤로_가면_채팅이다() {
+    fun 메뉴의_추가_대화가_비면_그렇게_말한다() {
         show()
         rule.onNodeWithContentDescription("메뉴").performClick()
         rule.onNodeWithText("검색").assertExists()
-        tap("추가 대화")
         rule.onNodeWithText("피클이 다른 피클과 대화하거나 밖에 전화하면 여기에 생겨요").assertExists()
     }
 
@@ -93,18 +97,17 @@ class ContactTalksScreenTest {
         service.talks = ApiResult.Failure(500, null)
         show()
         rule.onNodeWithContentDescription("메뉴").performClick()
-        tap("추가 대화")
         rule.onNodeWithText("불러오지 못했어요").assertExists()
     }
 
     @Test
-    fun 추가_대화를_열면_입력칸의_키보드가_내려간다() {
+    fun 메뉴를_열면_입력칸의_키보드가_내려간다() {
         show()
         rule.onNode(hasSetTextAction()).performClick()
         rule.onNode(hasSetTextAction()).assertIsFocused()
         rule.onNodeWithContentDescription("메뉴").performClick()
-        tap("추가 대화")
-        rule.onNodeWithContentDescription("뒤로").performClick()
+        rule.onNodeWithTag(SIDE_MENU_SCRIM_TAG).performSemanticsAction(SemanticsActions.OnClick)
+        rule.onNodeWithTag(SIDE_MENU_TAG).assertDoesNotExist()
         rule.onNode(hasSetTextAction()).assertIsNotFocused()
     }
 }

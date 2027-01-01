@@ -9,4 +9,5 @@
     <string name="sharing_add">追加する</string>
     <string name="sharing_add_title">%1$sに追加</string>
     <string name="sharing_limits">公開範囲を設定しても、AI提供会社での処理やチームによる閲覧は止まりません。</string>
+    <string name="never_someone">特定の人に話さない</string>
 </resources>

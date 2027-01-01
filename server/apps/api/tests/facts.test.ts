@@ -45,4 +45,11 @@ describe('피클이 아는 것', () => {
     expect((await other.call('DELETE', `/v1/facts/${id}`)).statusCode).toBe(404);
     expect((await h.app.inject({ method: 'GET', url: '/v1/facts' })).statusCode).toBe(401);
   });
+
+  it('고른 값이라고 하지 않으면 그 분류의 처음 값보다 넓히지 않는다', async () => {
+    const { call, id } = await setup();
+    expect((await call('PATCH', `/v1/facts/${id}`, { category: 'place', minLevel: 'close' })).json()).toMatchObject({ minLevel: 'all' });
+    expect((await call('PATCH', `/v1/facts/${id}`, { category: 'hobby' })).json()).toMatchObject({ minLevel: 'acquaintance' });
+    expect((await call('PATCH', `/v1/facts/${id}`, { category: 'general', minLevel: 'acquaintance', chosen: true })).json()).toMatchObject({ minLevel: 'acquaintance' });
+  });
 });

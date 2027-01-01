@@ -46,6 +46,12 @@ import app.pickleclone.ui.resources.error_save_failed
 import app.pickleclone.ui.resources.never_added
 import app.pickleclone.ui.resources.never_anyone
 import app.pickleclone.ui.resources.never_person
+import app.pickleclone.ui.resources.never_someone
+import app.pickleclone.ui.resources.sharing_group_empty
+import app.pickleclone.protocol.Contact
+import app.pickleclone.designsystem.ListRow
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
 
@@ -78,6 +84,14 @@ internal fun BubbleMenu(item: ChatItem, bubble: @Composable () -> Unit) {
     val scope = rememberCoroutineScope()
     // 말하지 않는 것에 넣은 결과. 참이면 넣었고 거짓이면 실패다.
     var kept by remember(item.key) { mutableStateOf<Boolean?>(null) }
+    // 상대를 고르는 창에 보일 연락처. null 이면 창이 없다.
+    var people by remember(item.key) { mutableStateOf<List<Contact>?>(null) }
+    fun never(contactId: String?) {
+        open = false
+        people = null
+        val said = item.text.orEmpty().trim().take(NEVER_LENGTH)
+        scope.launch { kept = contacts?.addNever(said, contactId) is ApiResult.Ok }
+    }
     val share = rememberBubbleShare(LocalAttachments.current?.library)
     val mine = item.role == "user"
     val quote = item.replyTo
@@ -124,13 +138,21 @@ internal fun BubbleMenu(item: ChatItem, bubble: @Composable () -> Unit) {
                     entry(Res.string.bubble_share_screen) { share.screen() }()
                     val said = item.text.orEmpty().trim()
                     if (contacts != null && said.isNotEmpty()) {
-                        fun never(contactId: String?) {
-                            open = false
-                            scope.launch { kept = contacts.addNever(said.take(NEVER_LENGTH), contactId) is ApiResult.Ok }
-                        }
                         DropdownMenuItem(text = { Text(stringResource(Res.string.never_anyone)) }, onClick = { never(null) })
-                        item.peer?.let { peer ->
+                        val peer = item.peer
+                        if (peer != null) {
                             DropdownMenuItem(text = { Text(stringResource(Res.string.never_person, peer.name)) }, onClick = { never(peer.contactId) })
+                        } else {
+                            DropdownMenuItem(
+                                text = { Text(stringResource(Res.string.never_someone)) },
+                                onClick = {
+                                    open = false
+                                    scope.launch {
+                                        val found = (contacts.contacts() as? ApiResult.Ok)?.value?.contacts
+                                        if (found == null) kept = false else people = found
+                                    }
+                                },
+                            )
                         }
                     }
                     if (mine && id != null && !item.pending) {
@@ -152,6 +174,14 @@ internal fun BubbleMenu(item: ChatItem, bubble: @Composable () -> Unit) {
                         )
                     }
                 }
+            }
+        }
+    }
+    people?.let { list ->
+        PickleConfirmDialog(title = stringResource(Res.string.never_someone), confirm = null, onConfirm = {}, onDismiss = { people = null }) {
+            Column(Modifier.heightIn(max = PickleTheme.sizes.touchTarget * 6).verticalScroll(rememberScrollState())) {
+                if (list.isEmpty()) Text(stringResource(Res.string.sharing_group_empty))
+                for (c in list) ListRow(c.shownName, onClick = { never(c.id) })
             }
         }
     }

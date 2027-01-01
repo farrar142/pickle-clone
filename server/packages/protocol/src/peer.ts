@@ -184,7 +184,7 @@ export interface QuestionDto {
 
 export interface ErrandDetailDto extends ErrandSummaryDto {
   contactName: string;
-  messages: Array<{ mine: boolean; text: string; at: string }>;
+  messages: Array<{ n: number; mine: boolean; text: string; at: string }>;
   question: QuestionDto | null;
   proposals: ProposalDto[];
   /** 내가 끝내면 상대에게 알림이 가는가. 끝난 용건에는 없다. */

@@ -13,13 +13,13 @@ import {
   hitsNever,
   material,
   parseReadConnected,
-  type ConnectedKind,
   peerToolSet,
   pickRouter,
   runAgentStep,
   type AgentStep,
   type ModelRouter,
   type PeerContextInput,
+  type ConnectedKind,
 } from '@pickle/agent';
 import { connections, contacts, facts, peerErrands, peerMessages, peerProposals, peerQuestions, pickles, users, type Db } from '@pickle/db';
 import { neverTexts, postMessageTx, publishEnvelope, type OutboundGuard, type Speaker, type SpeakerAction, type TurnToken } from '@pickle/events';
@@ -38,6 +38,7 @@ import {
   SAY_MAX,
 } from '@pickle/protocol';
 import { peerMemories } from './memories.js';
+import type { ConnectedRead } from '../connect/read.js';
 
 /** 검사에 두 번 막혔을 때 주인에게 묻는 고정 문구. */
 export const BLOCKED_QUESTION = '상대에게 보낼 말을 정하지 못했어요. 어떻게 답할까요?';
@@ -50,17 +51,6 @@ const ATTEMPTS = 2;
 const READS_MAX = 2;
 const TURN_MS = 60_000;
 const MAX_OUTPUT_TOKENS = 4_000;
-
-export interface ConnectedRead {
-  kind: ConnectedKind;
-  query?: string;
-  from?: string;
-  to?: string;
-  /** `availability`: 되는지 볼 시각. */
-  at?: string;
-  /** `availability`: 차 있는 시간을 늘어놓지 않고 [at] 이 되는지만 답한다. */
-  only?: 'at';
-}
 
 export interface SpeakerDeps {
   db: Db;
@@ -183,7 +173,7 @@ async function loadContext(deps: SpeakerDeps, turn: TurnToken, now: Date): Promi
   const open = apps.filter((k) => levelAtLeast(contact.level, categoryMinLevel(k === 'mail' ? 'other' : 'schedule')));
   const closed = apps.filter((k) => !open.includes(k));
   const label = (k: 'mail' | 'calendar') => (k === 'mail' ? '연결한 메일의 내용' : '연결한 일정의 내용');
-  const permitted = await allowedByNote(pickRouter(deps.router, userId).router, { note: contact.note, items: [...outside, ...closed.map(label)] });
+  const permitted = await allowedByNote(pickRouter(deps.router, userId).router, { note: contact.note, items: [...outside, ...closed.map(label)] }, AbortSignal.timeout(deps.router.patience?.turnMs ?? TURN_MS));
   const connected: ConnectedKind[] = apps.filter((k) => open.includes(k) || permitted.includes(label(k)));
   if (apps.includes('calendar') && !connected.includes('calendar') && levelAtLeast(contact.level, 'acquaintance')) connected.push('availability');
   return {

@@ -254,26 +254,23 @@ class ChatScreenTest {
     }
 
     @Test
-    fun 탭_다섯과_보관함_빈_화면() {
+    fun 아래_탭_넷과_보관함_빈_화면() {
         show(ChatState(connection = ConnectionState.Online, loaded = true))
-        listOf("채팅", "둘러보기", "연락처", "보관함", "나의 피클").forEach { rule.onNodeWithText(it).assertExists() }
-        rule.onNodeWithText("보관함").performClick()
+        listOf("채팅", "둘러보기", "보관함", "나의 피클").forEach { rule.onNodeWithContentDescription(it).assertExists() }
+        rule.onNodeWithContentDescription("연락처").assertDoesNotExist()
+        rule.tab("보관함")
         rule.onNodeWithText("문서").assertExists()
         rule.onNodeWithText("아직 생성한 문서가 없어요").assertExists()
         rule.onNodeWithText("미디어").performClick()
         rule.onNodeWithText("아직 생성한 미디어가 없어요").assertExists()
-        // 빈 탭에도 탭 이름이 화면 제목으로 있다(탭 막대의 이름과 둘).
-        listOf("둘러보기" to "당겨서 새로 고침", "연락처" to "준비 중이에요").forEach { (name, empty) ->
-            rule.onNodeWithText(name).performClick()
-            rule.onAllNodesWithText(name).assertCountEquals(2)
-            rule.onNodeWithText(empty).assertExists()
-            // 제목은 화면 맨 위, 빈 상태 글보다 위에 보인다(탭 막대의 같은 이름은 맨 아래).
-            val title = rule.onAllNodesWithText(name)[0]
-            title.assertIsDisplayed()
-            assertTrue(title.fetchSemanticsNode().positionInRoot.y < rule.onNodeWithText(empty).fetchSemanticsNode().positionInRoot.y)
-        }
-        rule.onNodeWithText("나의 피클").performClick()
-        rule.onAllNodesWithText("나의 피클").assertCountEquals(2)
+        // 빈 탭에도 탭 이름이 화면 제목으로 있다.
+        rule.tab("둘러보기")
+        rule.onNodeWithText("둘러보기").assertIsDisplayed()
+        rule.onNodeWithText("당겨서 새로 고침").assertExists()
+        rule.tab("나의 피클")
+        rule.onNodeWithText("나의 피클").assertExists()
+        rule.tab("연락처")
+        rule.onNodeWithText("준비 중이에요").assertExists()
     }
 
     @Test

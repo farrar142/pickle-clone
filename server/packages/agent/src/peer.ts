@@ -251,10 +251,7 @@ export const STRIP_NEVER_SYSTEM = [
   '해당하는 것이 없으면 kept 는 text 그대로, removed 는 false 입니다.',
 ].join('\n');
 
-/** 부탁에 「말하지 않는 것」이 드는지. 낱말·값이 보이지 않고 직접 적은 줄도 없으면 모델을 부르지 않는다. */
-export const mayHitNever = (text: string, never: string[]): boolean => never.length > 1 || hitsNever(text, never) || /\d{3,}|비밀번호|비번|암호|인증|password|暗証|認証/i.test(text);
-
-/** [text] 에서 말하지 않는 것에 드는 내용을 뺀다(명세 21 §16.15). 모델 호출이 실패하면 통째로 뺀다. */
+/** [text] 에서 말하지 않는 것에 드는 내용을 뺀다(명세 21 §16.15). 모델 호출이 실패하면 글자로 걸리는 것만 통째로 뺀다. 나가는 말은 보내기 전에 다시 검사한다. */
 export async function stripNever(router: ModelRouter, i: { text: string; never: string[] }, abortSignal?: AbortSignal): Promise<{ kept: string; removed: boolean }> {
   try {
     const r = await withModelPurpose('peer_check', () => generateText({
@@ -270,6 +267,6 @@ export async function stripNever(router: ModelRouter, i: { text: string; never: 
     if (!r.output.removed) return hitsNever(i.text, i.never) ? { kept: '', removed: true } : { kept: i.text, removed: false };
     return { kept: hitsNever(kept, i.never) ? '' : kept, removed: true };
   } catch {
-    return { kept: '', removed: true };
+    return hitsNever(i.text, i.never) ? { kept: '', removed: true } : { kept: i.text, removed: false };
   }
 }

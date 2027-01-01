@@ -3,6 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { PayJudgeInput, PayVerdict } from '@pickle/agent';
 import { messages, permissionRequests, pickles, taskSteps } from '@pickle/db';
 import { permissionChannel } from '@pickle/events';
+import { StubPaymentWallet } from '@pickle/core/purchase/wallet.js';
 import { PAY_APPROVAL_TEXT, PAY_DECLINED_TEXT, PAY_STOPPED_TEXT } from '@pickle/core/purchase/payGate.js';
 import { runTask } from '../../src/run/task.js';
 import { FakeComputer, fakePayVerdict, scriptedRouter, seedTask, textReply, toolReply } from '../computerHelpers.js';
@@ -24,7 +25,11 @@ const ask = (amount: string, verb = '결제'): Call => ({ name: 'ask_permission'
 
 interface Flow {
   calls: Call[];
-  answers?: Array<'yes' | 'no'>;
+  answers?: Array<'yes' | 'no' | 'wallet'>;
+  wallet?: StubPaymentWallet;
+  /** 간편결제를 연결했는가. */
+  connected?: boolean;
+  autonomy?: string;
   /** 누르면 넘어가는 화면. 이름이 ref 다. */
   pages?: Record<string, Page>;
   say?: (i: PayJudgeInput) => PayVerdict;
@@ -32,7 +37,7 @@ interface Flow {
 }
 
 /** 모델이 `calls` 를 차례로 부른다. 카드는 `answers` 차례대로 답한다. */
-async function flow({ calls, answers = ['yes'], pages = {}, say = fakePayVerdict, setup }: Flow) {
+async function flow({ calls, answers = ['yes'], pages = {}, say = fakePayVerdict, setup, wallet, connected = true, autonomy = 'ask_always' }: Flow) {
   const computer = new FakeComputer();
   let at: Page = { url: 'https://shop.example/', heading: '상품', amount: '', buttons: [] };
   const names = calls.flatMap((c) => (c.name === 'browser_click' ? [(c.input as { ref: string }).ref] : []));
@@ -54,16 +59,18 @@ async function flow({ calls, answers = ['yes'], pages = {}, say = fakePayVerdict
     return todo < 0 ? textReply('') : toolReply([{ id: ids(todo), ...calls[todo]! }]);
   }, '🛒 주문', say);
   const userId = await newSettingUser(e);
-  await e.t.db.insert(pickles).values({ userId, name: '콩이', autonomy: 'ask_always' }).onConflictDoUpdate({ target: pickles.userId, set: { autonomy: 'ask_always' } });
+  await e.t.db.insert(pickles).values({ userId, name: '콩이', autonomy }).onConflictDoUpdate({ target: pickles.userId, set: { autonomy } });
+  if (wallet && connected) await wallet.connect(userId);
   const { taskId } = await seedTask(e, userId, [{ id: 'k0', ...open('https://shop.example/') }] as never);
   let cards = 0;
   const answer = async () => {
-    const yes = answers[cards++] === 'yes';
+    const picked = answers[cards++];
+    const optionId = picked === 'yes' ? 'o1' : picked === 'wallet' ? 'o3' : 'o2';
     const [row] = (await e.t.db.select().from(permissionRequests).where(eq(permissionRequests.taskId, taskId))).filter((r) => r.status === 'open');
-    await e.t.db.update(permissionRequests).set({ status: 'answered', optionId: yes ? 'o1' : 'o2', answerText: yes ? '승인' : '그만두기', answeredBy: 'button', answeredAt: new Date() }).where(eq(permissionRequests.id, row!.id));
+    await e.t.db.update(permissionRequests).set({ status: 'answered', optionId, answerText: picked === 'no' ? '그만두기' : '승인', answeredBy: 'button', answeredAt: new Date() }).where(eq(permissionRequests.id, row!.id));
     await e.redis.publish(permissionChannel(taskId), 'x');
   };
-  await runTask({ db: e.t.db, redis: e.redis, router: scripted.router, computer, permission: { maxHolding: 100, slots: 101 }, push: { sendTaskDone: async () => {}, sendTaskFinished: async () => {}, sendPermissionRequest: async () => void answer() } as never }, taskId).catch(() => {});
+  await runTask({ db: e.t.db, redis: e.redis, router: scripted.router, computer, permission: { maxHolding: 100, slots: 101 }, ...(wallet ? { wallet, walletTimeoutMs: 50 } : {}), push: { sendTaskDone: async () => {}, sendTaskFinished: async () => {}, sendPermissionRequest: async () => void answer() } as never }, taskId).catch(() => {});
   const pressed = computer.runs.filter((r) => r.tool === 'browser_click').map((r) => (r.input as { ref: string }).ref);
   const steps = await e.t.db.select().from(taskSteps).where(eq(taskSteps.taskId, taskId));
   return { pressed, cards, userId, steps, judged: scripted.judged, last: scripted.seen.at(-1)!.json };
@@ -119,5 +126,63 @@ describe('결제 흐름은 승인 하나다', () => {
     const checks = got.steps.map((s) => (s.input as { payCheck?: unknown }).payCheck).filter(Boolean);
     expect(checks).toEqual([{ ms: expect.any(Number), press: 'commit', relation: 'next' }]);
     expect(got.judged.map((j) => j.button)).toEqual(['결제하기']);
+  });
+});
+
+describe('간편결제', () => {
+  const calls = [ask('12,000원'), click('결제하기')];
+  const optionsOf = async (userId: string) => (await e.t.db.select().from(permissionRequests).where(eq(permissionRequests.userId, userId)))[0]!.options as Array<{ label: string }>;
+
+  it('연결한 사용자는 결제 카드에서 골라 승인을 받고 결제를 잇는다', async () => {
+    const wallet = new StubPaymentWallet();
+    const got = await flow({ calls, answers: ['wallet'], wallet });
+    expect((await optionsOf(got.userId)).map((o) => o.label)).toEqual(['결제하기', '그만두기', `${wallet.name} 결제`]);
+    expect(wallet.asked).toMatchObject([{ userId: got.userId, title: '결제할까요?', lines: expect.arrayContaining(['금액 12,000원']) }]);
+    expect(got.pressed).toEqual(['결제하기']);
+    expect(got.last).toContain('승인을 받았다');
+  });
+
+  it.each<[string, () => Promise<'approved' | 'declined' | 'not_connected'>]>([
+    ['거절', async () => 'declined'],
+    ['시간 초과', () => new Promise(() => {})],
+  ])('%s면 결제하지 않는다', async (why, approve) => {
+    const wallet = new StubPaymentWallet();
+    wallet.approve = approve;
+    // 알아서 하는 자율 수준이어도 승인 없는 간편결제는 누르지 않는다.
+    for (const autonomy of ['ask_always', 'ask_when_needed']) {
+      const got = await flow({ calls, answers: ['wallet'], wallet, autonomy });
+      expect(got.pressed).toEqual([]);
+      expect(got.last).toContain(`승인을 받지 못했다(${why})`);
+      expect(got.last).toContain(PAY_DECLINED_TEXT);
+    }
+  });
+
+  it('승인은 다음 누름까지 남아, 같은 결제의 이어지는 화면을 누르고 다시 묻지 않는다', async () => {
+    const wallet = new StubPaymentWallet();
+    const say = (): PayVerdict => ({ press: 'commit', relation: 'next', rule: 0 });
+    const got = await flow({ calls: [ask('12,000원'), click('주문하기'), click('결제하기')], answers: ['wallet'], wallet, say });
+    expect(got.pressed).toEqual(['주문하기', '결제하기']);
+    expect(wallet.asked).toHaveLength(1);
+  });
+
+  it('거절 뒤의 결제와 무관한 카드 승인은 차단을 풀지 않고, 같은 이름의 선택지도 승인을 거친다', async () => {
+    const wallet = new StubPaymentWallet();
+    wallet.answer = 'declined';
+    const other = { name: 'ask_permission', input: { emoji: '📄', title: '파일을 지울까요?', rows: [{ label: '파일', value: '메모' }], options: [{ label: '지우기' }, { label: '그만두기', declines: true }] } };
+    const unrelated = await flow({ calls: [ask('12,000원'), other, click('결제하기')], answers: ['wallet', 'yes'], wallet, autonomy: 'ask_when_needed' });
+    expect(unrelated.pressed).toEqual([]);
+    const named = { ...ask('12,000원'), input: { ...(ask('12,000원').input as object), options: [{ label: `${wallet.name} 결제` }, { label: '그만두기', declines: true }] } };
+    const same = await flow({ calls: [named, click('결제하기')], answers: ['yes'], wallet });
+    expect(same.pressed).toEqual([]);
+    expect(wallet.asked).toHaveLength(2);
+  });
+
+  it('연결하지 않았거나 다른 선택지를 고르면 묻지 않는다', async () => {
+    const wallet = new StubPaymentWallet();
+    const off = await flow({ calls, wallet, connected: false });
+    expect(await optionsOf(off.userId)).toHaveLength(2);
+    const card = await flow({ calls, wallet });
+    expect(card.pressed).toEqual(['결제하기']);
+    expect(wallet.asked).toEqual([]);
   });
 });
