@@ -109,6 +109,14 @@ export function stepLabel(tool: string, input: unknown, ctx: LabelContext = {}):
       return ctx.failed ? '문서를 만들지 못했어요' : '문서를 만들었어요';
     case 'edit_document':
       return ctx.failed ? '문서를 고치지 못했어요' : '문서를 고쳤어요';
+    case 'find_drive_files':
+      return ctx.failed ? '드라이브에서 찾지 못했어요' : '드라이브에서 찾았어요';
+    case 'read_drive_file':
+      return ctx.failed ? '드라이브 파일을 읽지 못했어요' : '드라이브 파일을 읽었어요';
+    case 'upload_drive_file':
+      return ctx.failed ? '드라이브에 올리지 못했어요' : '드라이브에 올렸어요';
+    case 'edit_drive_file':
+      return ctx.failed ? '드라이브 문서를 고치지 못했어요' : '드라이브 문서를 고쳤어요';
     case 'read_document':
       return ctx.failed ? '문서를 읽지 못했어요' : '문서를 읽었어요';
     case 'browser_click':

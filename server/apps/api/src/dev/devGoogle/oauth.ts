@@ -8,6 +8,7 @@ const MAIL = 'https://www.googleapis.com/auth/gmail.modify';
 /** 읽기만 하던 때의 동의. 시험이 `grant=mail_read` 로 만든다. */
 const MAIL_READ = 'https://www.googleapis.com/auth/gmail.readonly';
 const CALENDAR = 'https://www.googleapis.com/auth/calendar.events.owned';
+const DRIVE = 'https://www.googleapis.com/auth/drive';
 export const DEV_ACCOUNT = 'me@example.com';
 
 export interface DevGoogleAccount {
@@ -49,7 +50,7 @@ function consentPage(q: URLSearchParams): string {
 <p><label>계정 <input name="account" type="email" value="${DEV_ACCOUNT}"></label></p>
 <p><label><input type="checkbox" name="grant" value="mail" checked> 메일 읽기·보내기·정리</label></p>
 <p><label><input type="checkbox" name="grant" value="calendar" checked> 캘린더 일정</label></p>
-<p><button name="decision" value="allow">허용</button> <button name="decision" value="deny">거절</button></p></form></body></html>`;
+${q.get('scope')?.split(' ').includes(DRIVE) ? '<p><label><input type="checkbox" name="grant" value="drive" checked> 드라이브 파일</label></p>\n' : ''}<p><button name="decision" value="allow">허용</button> <button name="decision" value="deny">거절</button></p></form></body></html>`;
 }
 
 function issue(res: ServerResponse, account: DevGoogleAccount, refresh: string | null): void {
@@ -81,7 +82,7 @@ export const handleOauth: DevGoogleHandler = async (req, res, url) => {
         codes.set(code, {
           sub: `dev-${createHash('sha256').update(email).digest('hex').slice(0, 16)}`,
           email,
-          scopes: ['openid', 'email', ...(grants.includes('mail') ? [MAIL] : grants.includes('mail_read') ? [MAIL_READ] : []), ...(grants.includes('calendar') ? [CALENDAR, ...GOOGLE_SHARED_CALENDAR_SCOPES] : [])],
+          scopes: ['openid', 'email', ...(grants.includes('mail') ? [MAIL] : grants.includes('mail_read') ? [MAIL_READ] : []), ...(grants.includes('calendar') ? [CALENDAR, ...GOOGLE_SHARED_CALENDAR_SCOPES] : []), ...(grants.includes('drive') ? [DRIVE] : [])],
           redirectUri,
           challenge: q.get('code_challenge') ?? '',
         });

@@ -94,6 +94,7 @@ GEMINI_API_KEY=AIza-fake-0000
 3. 「Google Auth Platform」 → 「Branding」에서 앱 이름과 연락 메일을 적는다(「Get started」).
 4. 「Audience」: 「External」. 게시 상태가 「Testing」이면 「Test users」에 적은 계정만 연결되고, **연결이 7일 뒤 끊긴다**([문서](https://support.google.com/cloud/answer/15549945)). 게시(In production)하고 검증을 받지 않으면 경고 화면이 뜨고 새 사용자 수가 100명까지다.
 5. 「Data Access」에서 범위를 더한다: `openid`, `email`, `https://www.googleapis.com/auth/gmail.readonly`, `https://www.googleapis.com/auth/calendar.events.owned`. 메일 읽기 범위를 여럿에게 열려면 구글의 검증이 필요하다.
+    - 드라이브 연결을 켜려면(`.env` 의 `GOOGLE_DRIVE_ENABLED=1`) Google Drive API 를 켜고 `https://www.googleapis.com/auth/drive` 범위를 더한다. 여럿에게 열려면 이 범위도 구글의 검증이 필요하다.
 6. 「Clients」 → 「Create client」 → 「Web application」. 「Authorized redirect URIs」에 `<서버의 https 주소>/connect/google/callback` 을 넣는다. `http` 와 숫자 IP 주소는 `localhost` 만 된다([문서](https://support.google.com/cloud/answer/15549257)).
 7. 「Client secret」은 만들 때 한 번만 전부 보인다. `.env` 의 `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` 에 넣는다.
 

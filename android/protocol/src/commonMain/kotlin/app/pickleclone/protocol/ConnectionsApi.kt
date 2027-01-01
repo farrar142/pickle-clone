@@ -13,7 +13,7 @@ data class ConnectionSync(val status: String, val done: Int = 0, val total: Int 
 
 /** 동의 때 받은 쪽. */
 @Serializable
-data class Granted(val mail: Boolean, val calendar: Boolean)
+data class Granted(val mail: Boolean, val calendar: Boolean, val drive: Boolean = false)
 
 /** [status] 는 `connected`·`reconnect`·`disconnecting`. [granted] 를 보내지 않는 서버에서는 null. */
 @Serializable

@@ -26,8 +26,8 @@ const MIME: Record<string, string> = {
   pdf: 'application/pdf',
   hwpx: 'application/haansofthwpx',
 };
-/** `edit_document` 가 고치는 형식. */
-const EDITABLE = ['docx', 'xlsx', 'pptx', 'hwpx'];
+/** `edit_document`·`edit_drive_file` 이 고치는 형식. */
+export const EDITABLE = ['docx', 'xlsx', 'pptx', 'hwpx'];
 
 const TABLE = { type: 'object' as const, properties: { header: { type: 'array' as const, items: { type: 'string' as const } }, rows: { type: 'array' as const, items: { type: 'array' as const, items: { type: ['string', 'number', 'boolean', 'null'] as Array<'string' | 'number' | 'boolean' | 'null'> } } } }, required: ['rows'] } satisfies JSONSchema7;
 const BULLETS: JSONSchema7 = { type: 'array', items: { type: 'string' } };
@@ -51,7 +51,7 @@ const CONTENT: JSONSchema7 = {
 const ID: JSONSchema7 = { type: 'string', description: '문서 id' };
 
 const VALUE = { type: ['string', 'number'] as Array<'string' | 'number'> };
-const EDITS: JSONSchema7 = {
+export const EDITS: JSONSchema7 = {
   type: 'array',
   description: 'replace_text(find, replace, all?)·add_paragraph(after, text)는 글을, set_cell(sheet, cell, value)는 엑셀 칸을, add_row 는 줄을 더한다(엑셀은 sheet, 다른 형식은 table: 문서에서 몇 번째 표인지).',
   items: {
@@ -117,7 +117,7 @@ const notMade = (text: string): Result => ({ ok: false, label: '문서를 만들
 const notRead = (text: string): Result => ({ ok: false, label: '문서를 읽지 못했어요', text });
 const notEdited = (text: string): Result => ({ ok: false, label: '문서를 고치지 못했어요', text });
 
-const editFailure = (failed: Extract<Edited, { ok: false }>): string => {
+export const editFailure = (failed: Extract<Edited, { ok: false }>): string => {
   if ('at' in failed && failed.code !== 'unsupported') return `${failed.at}번째 편집: ${failed.code === 'many' ? '찾는 글이 여러 곳에 있다. 앞뒤 글을 더 넣어 좁히거나, 모두 바꾸려면 all 을 켠다.' : '찾는 글·시트·표가 없다. 내용을 다시 읽고 문서에 있는 그대로 적는다.'} 파일은 만들지 않았다.`;
   if (failed.code === 'unsupported') return '지원하지 않는 편집이라 파일을 만들지 않았다. set_cell 은 엑셀만, 글은 한 문단 안에서만 바꾼다. 세로로 합친 표에는 줄을 더하지 못한다.';
   if (failed.code === 'encrypted') return '암호가 걸려 있어 고칠 수 없다.';
