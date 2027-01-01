@@ -934,7 +934,7 @@ class AppController(
 
     suspend fun namePickle(name: String) {
         val n = name.trim()
-        if (n.isEmpty() || n.length > 20) {
+        if (n.isEmpty() || n.length > 40) {
             _screen.value = Screen.PickleName(error = UiError.InvalidPickleName)
             return
         }

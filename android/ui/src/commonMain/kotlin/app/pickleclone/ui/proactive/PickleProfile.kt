@@ -14,6 +14,14 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.material3.Text
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import app.pickleclone.designsystem.TopTabs
+import app.pickleclone.ui.resources.pickle_edit
+import app.pickleclone.ui.resources.pickle_tab_look
+import app.pickleclone.ui.resources.pickle_tab_name
+import app.pickleclone.ui.resources.pickle_tab_speech
+import app.pickleclone.ui.resources.pickle_tab_voice
+import org.jetbrains.compose.resources.StringResource
 import androidx.compose.runtime.remember
 import app.pickleclone.designsystem.PickleButton
 import app.pickleclone.ui.resources.speech_apply
@@ -62,64 +70,88 @@ import app.pickleclone.ui.call.VoiceRow
 import app.pickleclone.ui.call.rememberVoiceChoice
 import app.pickleclone.ui.resources.Res
 import app.pickleclone.ui.resources.schedules_title
-import app.pickleclone.ui.resources.voice_title
 import org.jetbrains.compose.resources.stringResource
+
+/** 편집 화면의 한 갈래. */
+private enum class EditPart(val label: StringResource) {
+    Look(Res.string.pickle_tab_look),
+    Name(Res.string.pickle_tab_name),
+    Voice(Res.string.pickle_tab_voice),
+    Speech(Res.string.pickle_tab_speech),
+}
 
 /** 채팅 머리의 피클을 누르면 여는 프로필. */
 @Composable
 fun PickleProfile(pickleName: String, onBack: () -> Unit, onSpeak: (String) -> Unit, voiceReady: Boolean = true) {
     var schedules by rememberSaveable { mutableStateOf(false) }
-    var voices by rememberSaveable { mutableStateOf(false) }
-    var renaming by rememberSaveable { mutableStateOf(false) }
+    var editing by rememberSaveable { mutableStateOf<EditPart?>(null) }
     val account = LocalAccountProfile.current
-    // 값을 바꾸는 API 가 없는 옛 서버에는 「이름」·「말투」 줄이 없다.
-    val values by produceState<AccountValues?>(null, account, renaming) { value = account?.load() }
-    var speech by rememberSaveable { mutableStateOf(false) }
+    // 값을 바꾸는 API 가 없는 옛 서버에는 「이름」·「말투」가 없다.
+    val values by produceState<AccountValues?>(null, account, editing) { value = account?.load() }
     var history by rememberSaveable { mutableStateOf(false) }
     val historyServed = rememberHistoryServed()
     val style = values?.takeIf { it.country == "KR" || it.country == "JP" }?.speechStyle
     val featureOn = serverFeatureOn()
     val voice = rememberVoiceChoice(voiceReady)
-    var look by rememberSaveable { mutableStateOf(false) }
     val editor = LocalLookEditor.current
     val canEdit = produceState(false, editor) { value = editor?.enabled() == true }.value
+    val parts = listOfNotNull(
+        EditPart.Look.takeIf { canEdit },
+        EditPart.Name.takeIf { values != null },
+        EditPart.Voice.takeIf { voice.offered },
+        EditPart.Speech.takeIf { style != null },
+    )
     val back = {
         when {
             schedules -> schedules = false
-            voices -> voices = false
-            renaming -> renaming = false
-            look -> look = false
-            speech -> speech = false
+            editing != null -> editing = null
             history -> history = false
             else -> onBack()
         }
     }
     BackHandler(onBack = back)
     OverlayScreen {
+        val part = editing
         if (schedules) {
             // 목록·자세히·수정의 뒤로 가기는 그 화면이 정한다.
             SchedulesScreen(back)
         } else if (history) {
             HistoryPage(back)
-        } else if (voices) {
-            SubPage(stringResource(Res.string.voice_title), back) { VoiceList(voice) }
-        } else if (renaming) {
-            SubPage(stringResource(Res.string.pickle_profile_name), back) { AccountEditor(AccountField.PickleName.name) { renaming = false } }
-        } else if (look && editor != null) {
-            LookEditor(editor, values?.country, back)
-        } else if (speech) {
-            SubPage(stringResource(Res.string.speech_title), back) { SpeechStyles(style, onSpeak) }
+        } else if (part != null) {
+            // 갈래를 옮겨도 저장하기 전에 고른 것은 남는다.
+            val kept = rememberSaveableStateHolder()
+            val title = stringResource(Res.string.pickle_edit)
+            val tabs: @Composable () -> Unit = {
+                if (parts.size > 1) TopTabs(parts.map { stringResource(it.label) }, parts.indexOf(part).coerceAtLeast(0), { editing = parts[it] })
+            }
+            kept.SaveableStateProvider(part) {
+                if (part == EditPart.Look && editor != null) {
+                    LookEditor(editor, values?.country, title, back, tabs)
+                } else {
+                    SubPage(title, back) {
+                        tabs()
+                        when (part) {
+                            EditPart.Name -> AccountEditor(AccountField.PickleName.name) { editing = null }
+                            EditPart.Voice -> VoiceList(voice)
+                            EditPart.Speech -> SpeechStyles(style, onSpeak)
+                            EditPart.Look -> {}
+                        }
+                    }
+                }
+            }
         } else {
             SubPage(pickleName, back) {
                 Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-                    Box(Modifier.align(Alignment.CenterHorizontally).padding(vertical = PickleTheme.spacing.lg).then(if (canEdit) Modifier.clickable { look = true } else Modifier)) {
+                    // 사진과 연필은 편집 화면의 첫 갈래를 연다.
+                    val first = parts.firstOrNull()
+                    Box(Modifier.align(Alignment.CenterHorizontally).padding(vertical = PickleTheme.spacing.lg).then(if (first != null) Modifier.clickable { editing = first } else Modifier)) {
                         PickleDisc(PickleTheme.sizes.pickleLg)
-                        if (canEdit) Icon(painterResource(PickleIcons.Writing), contentDescription = stringResource(Res.string.look_change), Modifier.align(Alignment.BottomEnd).offset(x = PickleTheme.sizes.icon).size(PickleTheme.sizes.icon), tint = MaterialTheme.colorScheme.primary)
+                        if (first != null) Icon(painterResource(PickleIcons.Writing), contentDescription = stringResource(Res.string.pickle_edit), Modifier.align(Alignment.BottomEnd).offset(x = PickleTheme.sizes.icon).size(PickleTheme.sizes.icon), tint = MaterialTheme.colorScheme.primary)
                     }
-                    if (canEdit) ListRow(stringResource(Res.string.look_change), onClick = { look = true }, trailing = { Chevron() })
-                    if (values != null) ListRow(stringResource(Res.string.pickle_profile_name), detail = pickleName, onClick = { renaming = true }, trailing = { Chevron() })
-                    if (style != null) ListRow(stringResource(Res.string.speech_title), detail = stringResource(if (style == "casual") Res.string.speech_casual else Res.string.speech_polite), onClick = { speech = true }, trailing = { Chevron() })
-                    if (voice.offered) VoiceRow(voice.current?.let { voiceName(it) }.orEmpty()) { voices = true }
+                    if (canEdit) ListRow(stringResource(Res.string.look_change), onClick = { editing = EditPart.Look }, trailing = { Chevron() })
+                    if (values != null) ListRow(stringResource(Res.string.pickle_profile_name), detail = pickleName, onClick = { editing = EditPart.Name }, trailing = { Chevron() })
+                    if (style != null) ListRow(stringResource(Res.string.speech_title), detail = stringResource(if (style == "casual") Res.string.speech_casual else Res.string.speech_polite), onClick = { editing = EditPart.Speech }, trailing = { Chevron() })
+                    if (voice.offered) VoiceRow(voice.current?.let { voiceName(it) }.orEmpty()) { editing = EditPart.Voice }
                     if (historyServed) ListRow(stringResource(Res.string.history_title), onClick = { history = true }, trailing = { Chevron() })
                     if (featureOn) ListRow(stringResource(Res.string.schedules_title), onClick = { schedules = true }, trailing = { Chevron() })
                 }
@@ -137,7 +169,7 @@ private fun SpeechStyles(current: String?, onSpeak: (String) -> Unit) {
     )
     var picked by rememberSaveable { mutableStateOf(current) }
     var applied by remember { mutableStateOf(false) }
-    val (_, example, say) = (styles.firstOrNull { it.first == picked } ?: styles.first()).second
+    val (chosen, example, say) = (styles.firstOrNull { it.first == picked } ?: styles.first()).second
     val phrase = stringResource(say)
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         for ((style, texts) in styles) {
@@ -162,7 +194,7 @@ private fun SpeechStyles(current: String?, onSpeak: (String) -> Unit) {
                 color = PickleTheme.colors.onBubbleAgent,
             )
             PickleButton(
-                stringResource(Res.string.speech_apply),
+                stringResource(Res.string.speech_apply, stringResource(chosen)),
                 {
                     applied = true
                     onSpeak(phrase)
