@@ -1,7 +1,7 @@
 // 연락처의 이름을 읽는 한 곳(명세 17 §7). 이어진 주소록 이름, 「뒤 4자」, 모델에 줄 때의 가림.
 import { and, asc, eq } from 'drizzle-orm';
-import { contacts, phonebookEntries, phonebookLinks, type DbExecutor } from '@pickle/db';
-import { maskPhoneNumbers, phoneIdentityOn } from '@pickle/protocol';
+import { contacts, phonebookEntries, phonebookLinks, users, type DbExecutor } from '@pickle/db';
+import { DELETED_USER_NAME, maskPhoneNumbers, phoneIdentityOn } from '@pickle/protocol';
 import { openPhonebookText } from './phonebook.js';
 
 /** 번호 인증을 켠 서버의 `PHONEBOOK_KEY`. 꺼진 서버는 null 이고 이름은 저장한 별명 그대로다. */
@@ -40,8 +40,9 @@ const suffixed = (name: string, id: string, all: string[]) => (all.filter((n) =>
 /** 연락처 id 로 준다. 주소록에서 온 연락처는 이어진 항목의 이름이고, 직접 추가했거나 별명을 고친 연락처는 별명이다. */
 export async function contactNames(db: DbExecutor, userId: string, secret: string | null = identityKey()): Promise<Map<string, ContactName>> {
   const rows = await db
-    .select({ id: contacts.id, peerUserId: contacts.peerUserId, alias: contacts.alias, fromPhonebook: contacts.fromPhonebook })
+    .select({ id: contacts.id, peerUserId: contacts.peerUserId, alias: contacts.alias, fromPhonebook: contacts.fromPhonebook, deletedAt: users.deletedAt })
     .from(contacts)
+    .innerJoin(users, eq(users.id, contacts.peerUserId))
     .where(eq(contacts.userId, userId));
   const linked = secret
     ? await db
@@ -59,7 +60,8 @@ export async function contactNames(db: DbExecutor, userId: string, secret: strin
         name: openPhonebookText({ secret: secret!, userId, field: 'name', sealed: l.name }),
         alias: l.alias === null ? null : openPhonebookText({ secret: secret!, userId, field: 'alias', sealed: l.alias }),
       }));
-    const shown = r.fromPhonebook && entries[0] ? entries[0].name : r.alias;
+    // 탈퇴한 상대는 내가 붙인 별명이 있어도 「탈퇴한 사용자」다.
+    const shown = r.deletedAt ? DELETED_USER_NAME : r.fromPhonebook && entries[0] ? entries[0].name : r.alias;
     const called = [...new Set([...entries.flatMap((e) => [e.name, ...(e.alias ? [e.alias] : [])]), r.alias])];
     return { id: r.id, peerUserId: r.peerUserId, shown, name: secret ? safeName(shown, r.id) : shown, called, entryIds: entries.map((e) => e.id) };
   });

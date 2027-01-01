@@ -10,6 +10,7 @@ export * from './look.js';
 export * from './names.js';
 export * from './peer.js';
 export * from './secretMask.js';
+export * from './loginCode.js';
 export * from './peerBundles.js';
 export * from './permissionText.js';
 export * from './invites.js';

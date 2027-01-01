@@ -3,6 +3,9 @@ package app.pickleclone.ui.peer
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.ImageBitmap
 
+/** 초대를 바로 보낼 수 있는 메신저. */
+internal enum class InviteApp(val id: String) { KakaoTalk("com.kakao.talk"), Line("jp.naver.line.android") }
+
 /** 연락처 ID·링크를 앱 밖으로 내보낸다. */
 internal interface ShareOut {
     fun copy(text: String)
@@ -12,6 +15,12 @@ internal interface ShareOut {
 
     /** 초대 카드 그림과 말을 함께 공유 창으로. [card] 를 못 만들었으면 말만. */
     fun invite(card: ImageBitmap?, message: String)
+
+    /** 바로 열 수 있는 메신저. 앱을 골라 열 수 없는 기기는 비어 있다. */
+    val apps: List<InviteApp> get() = emptyList()
+
+    /** [app] 에 [message] 를 보낸다. 링크가 빠지지 않게 글만 보낸다. 그 앱이 없으면 공유 창. */
+    fun send(app: InviteApp, message: String) = share(message)
 
     /** 문자 앱을 [message] 를 채워 연다. */
     fun sms(message: String)

@@ -2,7 +2,8 @@ import { randomBytes, randomUUID, createHash } from 'node:crypto';
 import { and, asc, eq, lte, ne } from 'drizzle-orm';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { permissionRequests, tasks, vaultCardSites, vaultItems, vaultKeys, vaultOneTime, type DbExecutor } from '@pickle/db';
-import { announcePermissionAnswer, applyVaultAnswerTx, clearPending, markPending, waitNonePending, type VaultAnswer } from '@pickle/events';
+import { announcePermissionAnswer, applyVaultAnswerTx, clearPending, markPending, postMessage, waitNonePending, type VaultAnswer } from '@pickle/events';
+import { LOGIN_CODE_MASK } from '@pickle/protocol';
 import {
   cardSiteBindBytes,
   itemSiteBindBytes,
@@ -477,7 +478,9 @@ export function registerVaultRoutes(app: FastifyInstance, ctx: AppContext): void
     }
 
     if (data.form === 'code' || (data.form === 'secret' && data.once)) {
-      const oneTimeId = isObject(body) && onlyKeys(body, ['oneTimeId']) ? body.oneTimeId : undefined;
+      // `chat`: 사용자가 채팅에 적은 번호를 앱이 암호화해 맡긴 것. 대화에는 가린 말만 남긴다.
+      const typedInChat = isObject(body) && body.chat === true && data.form === 'code';
+      const oneTimeId = isObject(body) && onlyKeys(body, ['oneTimeId', 'chat']) ? body.oneTimeId : undefined;
       // 인증번호는 그 화면의 사이트에만 쓴다. 비밀 값은 사이트 없이도 맡긴다(작업에 묶지 않고 하루 둔다).
       if (typeof oneTimeId !== 'string' || !ONE_TIME_ID.test(oneTimeId) || (data.form === 'code' && data.site === null)) throw badRequest();
       if (replay) return done();
@@ -491,6 +494,7 @@ export function registerVaultRoutes(app: FastifyInstance, ctx: AppContext): void
         },
         () => ({ result: 'ready', status: 'done', doneText: code ? '보냈어요' : '맡겼어요', answerText: code ? '확인' : '맡김', itemId: oneTimeId }),
       );
+      if (typedInChat && out.open) await postMessage(db, redis, { userId, role: 'user', kind: 'text', body: { text: LOGIN_CODE_MASK }, clientId: `login-code:${request.id}` });
       return ended(out.open);
     }
 

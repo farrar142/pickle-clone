@@ -18,6 +18,8 @@
     <string name="invite_card_title">在 Pickle 加我好友吧</string>
     <string name="invite_message">在 Pickle 加我好友吧 %1$s</string>
     <string name="invite_messenger">通訊軟體</string>
+    <string name="invite_kakao">KakaoTalk</string>
+    <string name="invite_line">LINE</string>
     <string name="invite_sms">簡訊</string>
     <string name="invite_copy_link">複製連結</string>
     <string name="friend_request_send">傳送好友邀請</string>

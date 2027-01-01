@@ -332,6 +332,7 @@ export const CATALOG: ReadonlyArray<readonly [ko: string, en: string, ja: string
   ['확인', 'OK', '確認'],
   ['맡김', 'Hand over', '預ける'],
   ['카드를 저장했어요', 'Card saved', 'カードを保存しました'],
+  ['인증번호는 입력 카드에 넣어 주세요. 채팅에 적은 번호는 저장하지 않았어요.', 'Enter the verification code in the input card. The number you typed in chat wasn’t saved.', '認証コードは入力カードに入れてください。チャットに書いた番号は保存していません。'],
   ['금고에 저장했어요', 'Saved to the vault', '金庫に保存しました'],
   ['저장함', 'Saved', '保存済み'],
   ['아이디를 모름', 'Don’t know the ID', 'IDが分からない'],
