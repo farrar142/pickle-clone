@@ -84,7 +84,7 @@ async function openWatch(deps: FeatureDeps, connection: ConnectionRow): Promise<
   const secret = await watchSecret(deps, connection);
   if (secret.provider === 'naver') return imapWatch(await loginNaver(deps, { userId: connection.userId, connectionId: connection.id }, secret), secret.email);
   if (!deps.connect.google) throw new ConnectionClosed('error');
-  return gmailWatch(deps.connect.google.gmailUrl, secret.token);
+  return gmailWatch(deps.connect.google.gmailUrl, secret.call);
 }
 
 async function tellOnce(deps: FeatureDeps, a: AutomationRow, kind: 'gap' | 'limit' | 'model', text: string): Promise<void> {
@@ -150,7 +150,7 @@ function cardOf(deps: FeatureDeps, connection: ConnectionRow, { mail, automation
     const timeZone = u?.timezone ?? DEFAULT_TIME_ZONE;
     // IMAP 은 확인할 때 본문까지 받았다.
     const secret = connection.provider === 'google' ? await watchSecret(deps, connection) : null;
-    const body = secret?.provider === 'google' && deps.connect.google ? (await gmailSource(deps.connect.google.gmailUrl, secret.token).message(mail.id))?.body : await mail.body();
+    const body = secret?.provider === 'google' && deps.connect.google ? (await gmailSource(deps.connect.google.gmailUrl, secret.call).message(mail.id))?.body : await mail.body();
     const [line] = mailLines([{ ...mail, body: body ?? '', fromMe: false, threadKey: mail.thread, replyTo: [] }], timeZone);
     if (!(await proposeFromNewMail(deps, { userId, asked: automation.instruction, line: line!, sender: mail.from, timeZone }))) throw new Error('no_event');
     await deps.push.sendNotice?.(userId, { type: 'schedule', scheduleId: automation.id, title: CARD_PUSH_TITLE });

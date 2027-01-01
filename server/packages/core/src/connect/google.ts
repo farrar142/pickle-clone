@@ -4,6 +4,7 @@ import { connections, vaultKeys } from '@pickle/db';
 import type { GoogleSettings } from '@pickle/protocol';
 import { VaultError, type VaultRecord } from '@pickle/vault';
 import type { FeatureDeps } from '../base/feature.js';
+import { bearerFetch, type AuthedFetch } from './authed.js';
 import { markReconnect } from './reconnect.js';
 
 export const GOOGLE_SITE = 'googleapis.com';
@@ -129,4 +130,9 @@ export async function openGoogleAccess(deps: OpenDeps, o: { userId: string; conn
     }
     throw new ConnectionClosed('error');
   }
+}
+
+/** 연결의 자격으로 보내는 요청 함수. 연 뒤에는 `openGoogleAccess` 와 같이 일 하나 동안 쓴다. */
+export async function openGoogle(deps: OpenDeps, o: { userId: string; connectionId: string; context: string }): Promise<AuthedFetch> {
+  return bearerFetch(await openGoogleAccess(deps, o));
 }
