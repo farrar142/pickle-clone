@@ -322,10 +322,12 @@ private fun EntryRow(row: List<AccessEntry>, items: List<VaultItemView>, onClick
     val entry = row.first()
     val memo = entry.context.takeIf { it.isNotEmpty() }?.let { memoText(it, entry.origin) }
     val times = row.size.takeIf { it > 1 && entry.category == AccessCategory.REQUEST }?.let { stringResource(Res.string.vault_log_times, it) }
+    // 꺼낸 값으로 부른 앱은 요청 줄이 없어 간 곳을 여기에 적는다.
+    val host = entry.origin.takeIf { entry.category == AccessCategory.CONNECTION && entry.type == "secret_release" && it.isNotEmpty() }?.let(::hostOf)
     ListRow(
         what(row, items),
         detail = if (entry.verified) {
-            listOfNotNull(times, memo?.let(::rowDetail)).joinToString(" · ").ifEmpty { null }
+            listOfNotNull(times, memo?.let(::rowDetail), host).joinToString(" · ").ifEmpty { null }
         } else {
             stringResource(Res.string.vault_log_row_unverified)
         },

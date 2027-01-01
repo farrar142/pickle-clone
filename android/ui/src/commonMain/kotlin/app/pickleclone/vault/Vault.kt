@@ -381,7 +381,7 @@ class Vault(
                 (entries.entries + log.settingChanges(settings.names)).sortedByDescending { it.timeMs },
                 entries.missing,
                 entries.unverified,
-                failed != null,
+                !complete,
                 overview.items,
             )
             null

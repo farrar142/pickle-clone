@@ -8,6 +8,8 @@ import com.google.firebase.messaging.RemoteMessage
 import kotlin.coroutines.resume
 import kotlinx.coroutines.suspendCancellableCoroutine
 import app.pickleclone.PickleApp
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** google-services.json 이 없는 빌드는 FirebaseApp 이 없다 → 토큰도 푸시도 없다. */
 object Fcm {
@@ -25,13 +27,18 @@ object Fcm {
     }
 }
 
+/** 푸시를 받은 자리가 쓸 수 있는 시간 안. */
+private const val BACKGROUND_LIMIT_MS = 8_000L
+
 class PickleMessagingService : FirebaseMessagingService() {
     override fun onMessageReceived(message: RemoteMessage) {
         // 로그인하지 않은 기기에 온 푸시는 버린다.
         if ((application as PickleApp).sessions.current() == null) return
         PushNotifier(this).handle(message.data)
         // 푸시로 깨어난 것이 이 앱의 백그라운드 동기화다.
-        (application as PickleApp).let { app -> app.controller.launch { app.vault.onBackground() } }
+        // 이 함수가 돌아가면 프로세스가 멈출 수 있어 끝날 때까지 기다린다.
+        val app = application as PickleApp
+        runBlocking { withTimeoutOrNull(BACKGROUND_LIMIT_MS) { app.controller.launch { app.vault.onBackground() }.join() } }
     }
 
     override fun onNewToken(token: String) {
