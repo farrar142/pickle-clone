@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -18,6 +19,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import app.pickleclone.designsystem.ButtonKind
@@ -26,19 +28,38 @@ import app.pickleclone.designsystem.PickleTheme
 import app.pickleclone.designsystem.SwitchRow
 import app.pickleclone.protocol.ApiResult
 import app.pickleclone.protocol.ProactiveServer
+import app.pickleclone.protocol.TicketPrice
 import app.pickleclone.protocol.UsageState
+import app.pickleclone.protocol.buyTicket
 import app.pickleclone.protocol.setTicketAuto
+import app.pickleclone.protocol.submitReview
+import app.pickleclone.protocol.ticketShop
 import app.pickleclone.protocol.usage
 import app.pickleclone.protocol.useTicket
 import app.pickleclone.ui.resources.Res
 import app.pickleclone.ui.resources.usage_auto
+import app.pickleclone.ui.resources.usage_buy_failed
+import app.pickleclone.ui.resources.usage_buy_full
+import app.pickleclone.ui.resources.usage_buy_half
 import app.pickleclone.ui.resources.usage_exhausted
+import app.pickleclone.ui.resources.usage_exhausted_month
+import app.pickleclone.ui.resources.usage_exhausted_week
+import app.pickleclone.ui.resources.usage_exhausted_year
+import app.pickleclone.ui.resources.usage_get_tickets
+import app.pickleclone.ui.resources.usage_half_tickets
 import app.pickleclone.ui.resources.usage_nothing_to_reset
 import app.pickleclone.ui.resources.usage_reset_daily
+import app.pickleclone.ui.resources.usage_review
+import app.pickleclone.ui.resources.usage_review_failed
+import app.pickleclone.ui.resources.usage_review_granted
+import app.pickleclone.ui.resources.usage_review_pending
+import app.pickleclone.ui.resources.usage_review_submit
 import app.pickleclone.ui.resources.usage_tickets
 import app.pickleclone.ui.resources.usage_title
 import app.pickleclone.ui.resources.usage_use_failed
+import app.pickleclone.ui.resources.usage_use_half_ticket
 import app.pickleclone.ui.resources.usage_use_ticket
+import app.pickleclone.ui.resources.usage_wait_days
 import app.pickleclone.ui.resources.usage_wait_hours
 import app.pickleclone.ui.resources.usage_wait_minutes
 import kotlin.time.Clock
@@ -60,8 +81,12 @@ class UsageUi(private val server: ProactiveServer) {
     var using by mutableStateOf(false)
         private set
 
-    /** 답을 못 받은 누름. 다시 누르면 같은 값이라 한 장만 준다. */
-    private var key: String? = null
+    /** 이 서버에서 파는 티켓. 구매가 없으면 비어 있다. */
+    var prices by mutableStateOf<List<TicketPrice>>(emptyList())
+        private set
+
+    /** 답을 못 받은 누름(티켓 종류마다). 다시 누르면 같은 값이라 한 장만 준다. */
+    private val keys = mutableMapOf<String, String>()
 
     val blocked: Boolean get() = state?.blocked == true
 
@@ -69,25 +94,45 @@ class UsageUi(private val server: ProactiveServer) {
         val result = server.sessions.authorized { server.api.usage(it) }
         if (result !is ApiResult.Ok) return
         // 장수나 창이 달라졌으면 답을 못 받은 누름은 처리됐거나 지난 것이다.
-        if (state?.let { it.tickets != result.value.tickets || it.resetAt != result.value.resetAt } == true) key = null
+        if (state?.let { it.tickets != result.value.tickets || it.halfTickets != result.value.halfTickets || it.resetAt != result.value.resetAt } == true) keys.clear()
         state = result.value
     }
 
     /** 티켓 한 장을 쓴다. 답의 `result` 를 돌려주고, 못 닿았으면 null. */
-    suspend fun useTicket(): String? {
+    suspend fun useTicket(kind: String = "full"): String? {
         if (using) return null
         using = true
         try {
-            val pressed = key ?: Uuid.random().toString().also { key = it }
-            val have = state?.tickets
-            val result = server.sessions.authorized { server.api.useTicket(it, pressed, have) }
-            if (result !is ApiResult.NetworkError) key = null
+            val pressed = keys.getOrPut(kind) { Uuid.random().toString() }
+            val have = state?.let { if (kind == "half") it.halfTickets else it.tickets }
+            val result = server.sessions.authorized { server.api.useTicket(it, pressed, have, kind) }
+            if (result !is ApiResult.NetworkError) keys.remove(kind)
             if (result !is ApiResult.Ok) return null
             state = result.value
             return result.value.result
         } finally {
             using = false
         }
+    }
+
+    suspend fun loadShop() {
+        val result = server.sessions.authorized { server.api.ticketShop(it) }
+        if (result is ApiResult.Ok) prices = result.value.items
+    }
+
+    /** 결제를 시작한다. 이어서 할 곳이 있으면 [open] 으로 연다. 못 했으면 false. */
+    suspend fun buy(kind: String, open: (String) -> Unit): Boolean {
+        val result = server.sessions.authorized { server.api.buyTicket(it, kind) }
+        if (result !is ApiResult.Ok) return false
+        result.value.url?.let(open)
+        refresh()
+        return true
+    }
+
+    suspend fun submitReview(url: String): Boolean {
+        val result = server.sessions.authorized { server.api.submitReview(it, url) }
+        if (result is ApiResult.Ok) state = result.value
+        return result is ApiResult.Ok
     }
 
     suspend fun setAuto(on: Boolean): Boolean {
@@ -135,7 +180,11 @@ private fun waitLabel(resetAt: String): String {
     }
     val at = instantOrNull(resetAt) ?: now
     val minutes = (((at - now).inWholeSeconds + 59) / 60).coerceAtLeast(1).toInt()
-    return if (minutes < 60) stringResource(Res.string.usage_wait_minutes, minutes) else stringResource(Res.string.usage_wait_hours, minutes / 60, minutes % 60)
+    return when {
+        minutes < 60 -> stringResource(Res.string.usage_wait_minutes, minutes)
+        minutes < 24 * 60 -> stringResource(Res.string.usage_wait_hours, minutes / 60, minutes % 60)
+        else -> stringResource(Res.string.usage_wait_days, minutes / (24 * 60), minutes % (24 * 60) / 60)
+    }
 }
 
 private const val MINUTE_MS = 60_000L
@@ -145,24 +194,32 @@ private const val MINUTE_MS = 60_000L
 internal fun UsageBlockedLine(modifier: Modifier = Modifier) {
     val state = LocalUsage.current?.state?.takeIf { it.blocked } ?: return
     Text(
-        stringResource(Res.string.usage_exhausted, waitLabel(state.resetAt)),
+        stringResource(
+            when (state.period) {
+                "week" -> Res.string.usage_exhausted_week
+                "month" -> Res.string.usage_exhausted_month
+                "year" -> Res.string.usage_exhausted_year
+                else -> Res.string.usage_exhausted
+            },
+            waitLabel(state.resetAt),
+        ),
         modifier.fillMaxWidth().padding(horizontal = PickleTheme.spacing.screenHorizontal),
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.error,
     )
 }
 
-/** 「티켓 사용」. 쓸 것이 없었으면 아래에 알린다. */
+/** 「티켓 사용」·「절반 티켓 사용」. 쓸 것이 없었으면 아래에 알린다. */
 @Composable
-internal fun UseTicketButton(ui: UsageUi, modifier: Modifier = Modifier, kind: ButtonKind = ButtonKind.Outline) {
+internal fun UseTicketButton(ui: UsageUi, modifier: Modifier = Modifier, kind: ButtonKind = ButtonKind.Outline, half: Boolean = false) {
     val scope = rememberCoroutineScope()
     var notice by remember { mutableStateOf<StringResource?>(null) }
     Column(modifier, verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.xs)) {
         PickleButton(
-            stringResource(Res.string.usage_use_ticket),
+            stringResource(if (half) Res.string.usage_use_half_ticket else Res.string.usage_use_ticket),
             {
                 scope.launch {
-                    notice = when (ui.useTicket()) {
+                    notice = when (ui.useTicket(if (half) "half" else "full")) {
                         "unused" -> Res.string.usage_nothing_to_reset
                         null -> Res.string.usage_use_failed
                         else -> null
@@ -170,7 +227,7 @@ internal fun UseTicketButton(ui: UsageUi, modifier: Modifier = Modifier, kind: B
                 }
             },
             kind = kind,
-            enabled = !ui.using && (ui.state?.tickets ?: 0) > 0,
+            enabled = !ui.using && (ui.state?.let { if (half) it.halfTickets else it.tickets } ?: 0) > 0,
         )
         notice?.let {
             Text(stringResource(it), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -185,7 +242,10 @@ internal fun UsageCard(modifier: Modifier = Modifier) {
     val state = ui.state?.takeIf { it.enabled } ?: return
     val scope = rememberCoroutineScope()
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
-    LaunchedEffect(ui) { ui.refresh() }
+    LaunchedEffect(ui) {
+        ui.refresh()
+        ui.loadShop()
+    }
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.sm)) {
         Column(Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal).padding(top = PickleTheme.spacing.lg), verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.sm)) {
             Row(Modifier.fillMaxWidth()) {
@@ -200,6 +260,12 @@ internal fun UsageCard(modifier: Modifier = Modifier) {
             Text(stringResource(Res.string.usage_tickets, state.tickets), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
             UseTicketButton(ui)
         }
+        if (state.halfTickets > 0) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = PickleTheme.spacing.screenHorizontal), verticalAlignment = Alignment.CenterVertically) {
+                Text(stringResource(Res.string.usage_half_tickets, state.halfTickets), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
+                UseTicketButton(ui, half = true)
+            }
+        }
         var saving by remember { mutableStateOf(false) }
         SwitchRow(
             stringResource(Res.string.usage_auto),
@@ -213,5 +279,60 @@ internal fun UsageCard(modifier: Modifier = Modifier) {
                 }
             },
         )
+        GetTickets(ui, state)
+    }
+}
+
+/** 「초기화 티켓 획득하기」: 후기 링크와, 스토어가 있는 서버의 구매. */
+@Composable
+private fun GetTickets(ui: UsageUi, state: UsageState) {
+    var open by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val uris = LocalUriHandler.current
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    var failed by remember { mutableStateOf<StringResource?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    Column(Modifier.fillMaxWidth().padding(horizontal = PickleTheme.spacing.screenHorizontal), verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.sm)) {
+        PickleButton(stringResource(Res.string.usage_get_tickets), { open = !open }, kind = ButtonKind.Text)
+        if (!open) return@Column
+        Row(Modifier.fillMaxWidth()) {
+            Text(stringResource(Res.string.usage_review), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
+            when (state.review) {
+                "pending" -> Text(stringResource(Res.string.usage_review_pending), style = MaterialTheme.typography.bodyMedium, color = muted)
+                "granted" -> Text(stringResource(Res.string.usage_review_granted), style = MaterialTheme.typography.bodyMedium, color = muted)
+            }
+        }
+        if (state.review == null || state.review == "rejected") {
+            var link by remember { mutableStateOf("") }
+            OutlinedTextField(link, { link = it.take(2000) }, Modifier.fillMaxWidth(), placeholder = { Text("https://") }, singleLine = true)
+            PickleButton(
+                stringResource(Res.string.usage_review_submit),
+                {
+                    busy = true
+                    scope.launch {
+                        failed = if (ui.submitReview(link.trim())) null else Res.string.usage_review_failed
+                        busy = false
+                    }
+                },
+                kind = ButtonKind.Outline,
+                enabled = !busy && link.isNotBlank(),
+            )
+        }
+        for (item in ui.prices) {
+            val name = if (item.kind == "half") Res.string.usage_buy_half else Res.string.usage_buy_full
+            PickleButton(
+                stringResource(name, item.price.toString().reversed().chunked(3).joinToString(",").reversed()),
+                {
+                    busy = true
+                    scope.launch {
+                        failed = if (ui.buy(item.kind) { uris.openUri(it) }) null else Res.string.usage_buy_failed
+                        busy = false
+                    }
+                },
+                kind = ButtonKind.Outline,
+                enabled = !busy,
+            )
+        }
+        failed?.let { Text(stringResource(it), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
     }
 }

@@ -749,8 +749,8 @@ async function refuseExhausted(deps: ChatDeps, m: MessageRow, now: Date): Promis
   const { db, redis } = deps;
   const ids = (await answeringView(db, m)).pending.map((r) => r.id);
   await db.update(messages).set({ body: sql`${messages.body} || '{"unanswered":true}'::jsonb` }).where(inArray(messages.id, ids));
-  const { resetAt, tickets } = await readUsage(db, m.userId, now);
-  await postMessage(db, redis, { userId: m.userId, role: 'pickle', kind: 'text', body: { text: usageExhaustedText(new Date(resetAt), now), usageLimit: { resetAt, tickets } }, clientId: `turn:${m.id}` });
+  const { resetAt, tickets, period } = await readUsage(db, m.userId, now);
+  await postMessage(db, redis, { userId: m.userId, role: 'pickle', kind: 'text', body: { text: usageExhaustedText(new Date(resetAt), now, period), usageLimit: { resetAt, tickets } }, clientId: `turn:${m.id}` });
 }
 
 async function hasScreenCard(db: Db, rows: MessageRow[]): Promise<boolean> {
