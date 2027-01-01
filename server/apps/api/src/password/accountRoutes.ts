@@ -1,4 +1,4 @@
-import { and, eq, isNull, ne } from 'drizzle-orm';
+import { and, eq, ne } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { authIdentities, passwordCredentials, sessions, type Db, type DbExecutor, vaultKeys } from '@pickle/db';
 import { localeOf, type PasswordStatusResponse } from '@pickle/protocol';
@@ -23,7 +23,7 @@ import {
 import { announceResetHold, holdForResetTx } from '@pickle/events';
 import { closeCutCalls } from '../callCut.js';
 import { announceAccountCut } from './accountCut.js';
-import { announceSignInCut, cutGrants, cutSignIns, lockUser, setPasswordHash } from './cut.js';
+import { announceSignInCut, cutGrants, cutSignIns, lockLiveSession, lockUser, setPasswordHash } from './cut.js';
 import { clientKey, DAY, MINUTE, tooMany, type AuthLimits } from './limits.js';
 import { checkNewPassword, hashPassword, verifyPassword } from './passwords.js';
 import { bodyOf, codeInvalid, deviceIn, emailOf, flowIdOf, isUniqueViolation, mailUnavailable, PASSWORD_PROVIDER, text } from './request.js';
@@ -44,9 +44,7 @@ export function registerAccountRoutes(app: FastifyInstance, ctx: AppContext, par
 
   /** 잠근 뒤에 다시 본다: 확인하는 사이에 끊긴 세션이나 바뀐 비밀번호로는 쓰지 못한다. */
   const stillSignedIn = async (tx: DbExecutor, userId: string, sessionId: string, passwordHash?: string) => {
-    await lockUser(tx, userId);
-    const [live] = await tx.select({ id: sessions.id }).from(sessions).where(and(eq(sessions.id, sessionId), isNull(sessions.revokedAt))).limit(1);
-    if (!live) throw new ApiError(401, 'unauthorized', '로그인이 필요해요.');
+    await lockLiveSession(tx, userId, sessionId);
     if (passwordHash === undefined) return;
     const [cur] = await tx.select({ passwordHash: passwordCredentials.passwordHash }).from(passwordCredentials).where(eq(passwordCredentials.userId, userId)).limit(1);
     if (cur?.passwordHash !== passwordHash) throw new ApiError(403, 'password_invalid', '지금 비밀번호를 확인해 주세요.');

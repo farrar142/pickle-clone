@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { OpenPermission } from '../src/cards.js';
-import { canApprove } from '../src/gate.js';
+import { canApprove, picksOnly, pointsAtOption } from '../src/gate.js';
 
 const card = (title: string, rows: [string, string][], labels = ['주문하기'], requestId = 'r1'): OpenPermission => ({
   requestId,
@@ -104,4 +104,26 @@ describe('허락을 기다릴 때 온 말', () => {
     ['はい', 'うん', '送ってください', 'はい、送ってください。', 'お願いします', 'ええ、そうしてください', 'それでお願いします', 'OK、送って'],
     ['お父さんにいつ帰るか聞いて', '部長に資料を渡したと伝えて', 'はい、お父さんにも聞いて', 'いいえ', 'いいです', '送らないで', 'ありがとう', 'はい？', '네 お父さん', 'Ask Dad'],
   );
+});
+
+describe('선택지가 여럿인 카드', () => {
+  const pay = card('머그컵을 주문할까요?', [['수량', '1개']], ['카드 결제', '계좌 이체']);
+
+  it.each(['응', '좋아', '진행해', '이걸로 해 줘', '결제해', '주문해', 'yes', 'OK, go ahead', 'はい', 'お願いします', '好的', '可以', 'evet', 'tamam'])('동의뿐인 「%s」는 어느 것도 가리키지 않는다', (said) => {
+    expect(pointsAtOption(said, pay)).toBe(false);
+    expect(picksOnly(said, pay, [pay])).toBe(false);
+  });
+
+  it.each(['두 번째', '두 번째 걸로 해', '2번으로 해 줘', '더 싼 거', '싼 걸로 해', '마지막 거', '계좌 이체', '카드로 해', 'the second one', 'the cheaper one, please', '二番目でお願いします', '安い方で', '第二個', '就便宜的那個', 'ikinci olan', 'daha ucuz olanı'])('「%s」는 가리키는 말이다', (said) => {
+    expect(pointsAtOption(said, pay)).toBe(true);
+    expect(picksOnly(said, pay, [pay])).toBe(true);
+  });
+
+  it.each(['두 번째는 말고', '더 싼 거 있어?', '두 번 눌러', 'do it later', 'not the second one'])('「%s」는 고른 것이 아니다', (said) => {
+    expect(picksOnly(said, pay, [pay])).toBe(false);
+  });
+
+  it('카드가 여러 장이면 순서 말만으로는 고르지 않는다', () => {
+    expect(picksOnly('두 번째', pay, [pay, card('쿠키 1개 주문', [], ['주문하기'], 'r2')])).toBe(false);
+  });
 });

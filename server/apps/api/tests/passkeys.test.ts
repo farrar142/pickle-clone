@@ -1,16 +1,22 @@
 import { createHash, generateKeyPairSync, randomBytes, randomInt, randomUUID, sign } from 'node:crypto';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { eq } from 'drizzle-orm';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { passkeys, sessions } from '@pickle/db';
 import { loadConfig } from '../src/config.js';
 import { bearer, createHarness, newSession, TEST_ENV, type Harness } from './helpers.js';
 
 const ORIGIN = 'android:apk-key-hash:test';
 const config = loadConfig({ ...TEST_ENV, PASSKEY_ORIGINS: ORIGIN });
 let h: Harness;
+/** 패스키를 설정하지 않은 서버. */
+let off: Harness;
 
 beforeAll(async () => {
-  h = await createHarness({ passkey: config.passkey });
+  [h, off] = await Promise.all([createHarness({ passkey: config.passkey }), createHarness()]);
 });
-afterAll(() => h.close());
+afterAll(async () => {
+  await Promise.all([h.close(), off.close()]);
+});
 
 const ip = () => `10.${randomInt(256)}.${randomInt(256)}.${randomInt(1, 255)}`;
 const post = (url: string, payload: unknown, headers: Record<string, string> = {}) => h.app.inject({ method: 'POST', url, payload: payload as object, headers, remoteAddress: ip() });
@@ -67,6 +73,21 @@ const options = async () => (await post('/v1/auth/passkey/options', {})).json() 
 const device = () => ({ id: randomUUID(), model: 'Pixel', appVersion: '1.0' });
 
 describe('패스키', () => {
+  it('저장하기 직전에 끝난 세션으로는 패스키를 더하지 않는다', async () => {
+    const session = await newSession(h);
+    const key = authenticator();
+    const { challenge } = (await post('/v1/passkeys/options', {}, bearer(session))).json();
+    const real = h.redis.getdel.bind(h.redis);
+    const spy = vi.spyOn(h.redis, 'getdel').mockImplementation((async (k: string) => {
+      await h.t.db.update(sessions).set({ revokedAt: new Date(h.clock.now) }).where(eq(sessions.userId, session.user.id));
+      return real(k);
+    }) as never);
+    const res = await post('/v1/passkeys', { name: 'Pixel', response: key.register(challenge) }, bearer(session));
+    spy.mockRestore();
+    expect(res.statusCode).toBe(401);
+    expect(await h.t.db.select().from(passkeys).where(eq(passkeys.userId, session.user.id))).toEqual([]);
+  });
+
   it('등록한 패스키로 새 기기에서 로그인하고, 지우면 못 한다', async () => {
     expect((await h.app.inject({ method: 'GET', url: '/v1/auth/methods' })).json().passkey).toBe(true);
     const session = await newSession(h);
@@ -95,9 +116,7 @@ describe('패스키', () => {
   });
 
   it('설정하지 않은 서버에는 길이 없다', async () => {
-    const off = await createHarness();
     expect((await off.app.inject({ method: 'GET', url: '/v1/auth/methods' })).json()).not.toHaveProperty('passkey');
     expect((await off.app.inject({ method: 'POST', url: '/v1/auth/passkey/options' })).statusCode).toBe(404);
-    await off.close();
   });
 });

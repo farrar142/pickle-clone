@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { UnauthorizedError } from '@modelcontextprotocol/sdk/client/auth.js';
 import { and, eq } from 'drizzle-orm';
 import { mcpConnections } from '@pickle/db';
+import { VaultError } from '@pickle/vault';
 import { listTools, listUserTools, withMcpClient, type McpFetch, type McpTool } from './client.js';
 import { McpClosed, openMcp, type McpAccessDeps } from './connection.js';
 import type { GuardOptions } from './fetch.js';
@@ -159,6 +160,7 @@ export async function callMcp(
     if (e instanceof McpClosed) return { ok: false, text: CLOSED_TEXT[e.reason] };
     console.warn('[worker] MCP 호출 실패', { server: o.server.id, error: (e as Error).name });
     if (unauthorized(e)) return { ok: false, text: RECONNECT };
+    if (!sent && e instanceof VaultError) return { ok: false, text: CLOSED_TEXT.error };
     return { ok: false, text: o.read ? READ_FAILED : WRITE_FAILED };
   }
 }

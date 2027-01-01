@@ -1,7 +1,7 @@
 // 인증한 번호(명세 17 §5·§8). 번호는 잠가 두고, 찾을 때는 맞추기 해시를 쓴다. 키는 `PHONEBOOK_KEY` 에서 따로 끌어낸다.
 import { createCipheriv, createDecipheriv, createHmac, hkdfSync, randomBytes } from 'node:crypto';
-import { and, eq, gt, lt } from 'drizzle-orm';
-import { phoneCodes, signupWaitlist, smsSends, verifiedPhones, type DbExecutor } from '@pickle/db';
+import { and, eq, gt, lt, isNotNull } from 'drizzle-orm';
+import { phoneCodes, signupWaitlist, smsSends, verifiedPhones, type DbExecutor, mfaBackupCodes, mfaChallenges, mfaSettings } from '@pickle/db';
 import { deleteMyPhoneNumber } from './phoneMyNumber.js';
 
 type Use = 'identity' | 'match' | 'code';
@@ -39,11 +39,26 @@ export function openVerifiedNumber(o: { secret: string; userId: string; sealed: 
   return Buffer.concat([decipher.update(raw.subarray(28)), decipher.final()]).toString('utf8');
 }
 
-/** 그 계정의 인증한 번호와 「내 전화번호」를 지우고 남은 코드를 만료시킨다. 틀린 횟수가 남도록 코드 행은 둔다. */
+/** 번호로 받던 2단계를 끈다. 남는 수단이 없으면 복구 코드와 기다리던 로그인도 버린다. */
+async function dropSmsFactor(db: DbExecutor, userId: string): Promise<void> {
+  const [off] = await db
+    .update(mfaSettings)
+    .set({ smsEnabledAt: null, defaultMethod: null })
+    .where(and(eq(mfaSettings.userId, userId), isNotNull(mfaSettings.smsEnabledAt)))
+    .returning({ totp: mfaSettings.totpSecret });
+  if (!off || off.totp) return;
+  await db.delete(mfaBackupCodes).where(eq(mfaBackupCodes.userId, userId));
+  await db.delete(mfaChallenges).where(eq(mfaChallenges.userId, userId));
+}
+
+/** 그 계정의 인증한 번호와 「내 전화번호」를 지우고 문자 2단계를 끄고 남은 코드를 만료시킨다. 틀린 횟수가 남도록 코드 행은 둔다. */
 export async function removeVerifiedPhone(db: DbExecutor, userId: string, now: Date): Promise<void> {
   await db.delete(verifiedPhones).where(eq(verifiedPhones.userId, userId));
   await db.update(phoneCodes).set({ expiresAt: now }).where(and(eq(phoneCodes.userId, userId), gt(phoneCodes.expiresAt, now)));
   await deleteMyPhoneNumber(db, userId);
+  await dropSmsFactor(db, userId);
+  // 그 번호로 들어와 2단계를 기다리던 로그인.
+  await db.delete(mfaChallenges).where(and(eq(mfaChallenges.userId, userId), eq(mfaChallenges.method, 'phone')));
 }
 
 const DAY_MS = 24 * 3600_000;

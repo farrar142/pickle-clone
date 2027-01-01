@@ -6,7 +6,7 @@ import type { VaultRecord } from '@pickle/vault';
 import type { FeatureDeps } from '../base/feature.js';
 import { patchMcpCardTx, type McpAddPayload } from './addCard.js';
 import { listTools, listUserTools, withMcpClient, type McpFetch } from './client.js';
-import { openMcp, releaseRecord } from './connection.js';
+import { McpClosed, openMcp, releaseRecord } from './connection.js';
 import { mcpChanged } from './devicePoll.js';
 import type { GuardOptions } from './fetch.js';
 import type { McpServerConfig } from './servers.js';
@@ -24,6 +24,8 @@ export async function probeConnected(
     const tools = await withMcpClient(server, access.token, access.fetch, server.user ? listUserTools : listTools);
     await deps.db.update(mcpConnections).set({ tools }).where(where);
   } catch (e) {
+    // 접근이 꺼져 있으면 연결을 두고 정리가 다시 읽는다.
+    if (e instanceof McpClosed && e.reason === 'locked') return;
     console.warn('[worker] MCP 연결 실패', { server: server.id, step: 'probe', error: (e as Error).name });
     const removed = await removeConnection(deps.db, userId, server.id);
     if (removed.record) await releaseRecord(deps.vault!, { userId, record: removed.record as VaultRecord, server, fetch: o.fetch, revoke: true, context, env: o.env }).catch(() => {});

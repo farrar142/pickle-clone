@@ -7,6 +7,8 @@ import {
   APPROVE_CARD,
   CANCEL_WORK,
   canApprove,
+  picksOnly,
+  pointsAtOption,
   canClose,
   CHANGE_WORK,
   hasRuleTalk,
@@ -183,7 +185,10 @@ async function runCardCall(deps: Deps, t: CardTurn, c: CardCall, reply: Reply | 
     if (!option) return invalid(`고른 선택지가 분명하지 않아 승인하지 않았다. option_id 는 ${card.options.map((o) => o.id).join('|')} 가운데 하나다. 모르면 되묻는다.`);
     if (option.declines) return closable([card.requestId], true) ? cancelCard(card) : { result: 'refused' };
     const repliedAfter = reply?.after.has(card.requestId) ?? false;
-    if (card.seq == null || card.seq >= t.firstSeq || (!card.choice && !canApprove(t.text, card, t.open, repliedAfter))) return { result: 'refused' };
+    // 돈이 걸린 선택은 모델이 고른 것이 아니라 사용자의 말이 가리켜야 한다.
+    const mustPoint = !card.choice && (yes.length > 1 || option.wallet);
+    if (mustPoint && !pointsAtOption(t.text, card)) return invalid('선택지가 여럿이라 어느 것인지 말해야 고른다. 승인하지 않았으니 어느 것인지 되묻는다.');
+    if (card.seq == null || card.seq >= t.firstSeq || (!card.choice && !canApprove(t.text, card, t.open, repliedAfter) && !(mustPoint && picksOnly(t.text, card, t.open)))) return { result: 'refused' };
     return done(await confirm(deps, t, { card, optionId: option.id, kind: 'approve' }));
   }
 

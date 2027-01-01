@@ -7,7 +7,7 @@ import { passkeys, type Db } from '@pickle/db';
 import type { AppContext } from '../app.js';
 import { requireAuth, type AuthInfo } from '../auth.js';
 import { ApiError } from '../http.js';
-import { lockUser } from '../password/cut.js';
+import { lockLiveSession, lockUser } from '../password/cut.js';
 import { AuthLimits, clientKey, MINUTE } from '../password/limits.js';
 import { bodyOf, deviceIn, invalidRequest, isUniqueViolation, text, UUID_RE } from '../password/request.js';
 import { issueSession } from '../routes/session.js';
@@ -62,11 +62,14 @@ export function registerPasskeyRoutes(app: FastifyInstance, ctx: AppContext): vo
     if (!done?.verified) throw failed();
     const { credential } = done.registrationInfo;
     try {
-      const [row] = await db
-        .insert(passkeys)
-        .values({ userId, name, credentialId: credential.id, publicKey: Buffer.from(credential.publicKey).toString('base64url'), counter: credential.counter })
-        .returning({ id: passkeys.id });
-      return row;
+      return await db.transaction(async (tx) => {
+        await lockLiveSession(tx, userId, sessionId);
+        const [row] = await tx
+          .insert(passkeys)
+          .values({ userId, name, credentialId: credential.id, publicKey: Buffer.from(credential.publicKey).toString('base64url'), counter: credential.counter })
+          .returning({ id: passkeys.id });
+        return row;
+      });
     } catch (e) {
       if (isUniqueViolation(e)) throw failed();
       throw e;

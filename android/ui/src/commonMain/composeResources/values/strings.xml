@@ -1257,7 +1257,7 @@
     <string name="phone_identity_change">전화번호 변경</string>
     <string name="phone_identity_remove">지우기</string>
     <string name="phone_identity_remove_title">전화번호를 지울까요?</string>
-    <string name="phone_identity_remove_message">이미 생긴 연락처는 남아요.</string>
+    <string name="phone_identity_remove_message">이미 생긴 연락처는 남아요. 문자 2단계 인증을 켰다면 함께 꺼져요.</string>
     <string name="phone_identity_reauth">번호를 바꾸거나 지우려면 다시 로그인해 주세요.</string>
     <string name="phone_identity_rate_limited">지금은 코드를 더 보낼 수 없어요. 나중에 다시 해 주세요.</string>
     <string name="phone_identity_wait">%1$d초 뒤에 다시 해 주세요.</string>
@@ -1376,6 +1376,7 @@
     <string name="mfa_use_approval">다른 기기에서 승인받기</string>
     <string name="two_step_title">2단계 인증</string>
     <string name="two_step_codes_warning">지금 한 번만 보여요. 인증 번호를 받지 못할 때 써요.</string>
+    <string name="two_step_codes_lost">인증 앱을 켰어요. 복구 코드를 받지 못했으니 새로 만들어 주세요.</string>
     <string name="two_step_app">인증 앱</string>
     <string name="two_step_sms">문자 코드</string>
     <string name="two_step_default">기본 방식</string>

@@ -13,6 +13,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import app.pickleclone.crypto.randomBytes
+import app.pickleclone.crypto.sha256
 import app.pickleclone.protocol.ApiResult
 import app.pickleclone.protocol.SessionManager
 import kotlin.concurrent.Volatile
@@ -258,7 +259,7 @@ class Vault(
             when (val current = currentSetting(keys, node)) {
                 is VaultResult.Failed -> current.error
                 is VaultResult.Ok -> when {
-                    current.value == null -> change(keys, userId, node, null) { Command.Set(it, DEFAULT_DAYS) }
+                    current.value == null -> change(keys, userId, node, null, ::firstSet).takeUnless { it == VaultError.AccessOff }
                     else -> send(keys, userId, node, Command.Renew).let { if (it is VaultResult.Failed) it.error else null }
                 }
             }
@@ -328,13 +329,16 @@ class Vault(
 
     private fun daysToTurnOn(seen: Setting?, lastOnDays: Int?): Int = seen?.takeIf { it.on }?.days ?: lastOnDays ?: DEFAULT_DAYS
 
+    /** 처음 켜기. 그 사이에 설정이 생겼으면 보내지 않는다. */
+    private fun firstSet(seen: Setting?): Command? = if (seen == null) Command.Set(null, DEFAULT_DAYS) else null
+
     /** 「설정」의 접근 유지 기간. 꺼져 있으면 [turnOn] 이 먼저다. */
-    suspend fun setDays(days: Int): VaultError? = changeSetting { Command.Set(it, days) }
+    suspend fun setDays(days: Int): VaultError? = changeSetting { seen -> seen?.takeIf { it.on }?.let { Command.Set(it, days) } }
 
     /** 「카드·연결 접근 끄기」. 저장한 항목은 남는다. */
     suspend fun turnOff(): VaultError? = changeSetting { Command.Off() }
 
-    private suspend fun changeSetting(command: (Setting?) -> Command): VaultError? = withReadyKeys { keys, userId, overview ->
+    private suspend fun changeSetting(command: (Setting?) -> Command?): VaultError? = withReadyKeys { keys, userId, overview ->
         commands.withLock {
             val node = node(overview) ?: return@withLock VaultError.Failed
             when (val current = currentSetting(keys, node)) {
@@ -540,7 +544,8 @@ class Vault(
         val name = label.trim()
         if (name.isEmpty() || name.length > 80 || !VaultValues.isStoredValue(value) || !validSites(sites)) return VaultError.Invalid
         return withReadyKeys { keys, userId, _ ->
-            save(requestId, secretItem(keys, userId, name, randomName("SECRET_"), value, sites, allowPlain))
+            val make = { secretItem(keys, userId, name, randomName("SECRET_"), value, sites, allowPlain) }
+            if (requestId != null) save(requestId, make()) else add(listOf(userId, "secret", name, value, allowPlain.toString()) + sites, make)
         }
     }
 
@@ -549,8 +554,10 @@ class Vault(
         val name = label.trim()
         if (name.isEmpty() || name.length > 80 || !VaultValues.isStoredValue(value)) return VaultError.Invalid
         return withReadyKeys { keys, userId, _ ->
-            val item = secretItem(keys, userId, name, randomName("SECRET_"), value, emptyList(), false)
-            save(null, SaveItemRequest(kind = "info", record = item.record, bind = item.bind, label = name))
+            add(listOf(userId, "info", name, value)) {
+                val item = secretItem(keys, userId, name, randomName("SECRET_"), value, emptyList(), false)
+                SaveItemRequest(kind = "info", record = item.record, bind = item.bind, label = name)
+            }
         }
     }
 
@@ -601,7 +608,7 @@ class Vault(
                     is VaultResult.Failed -> return@withLock r.error
                 }
                 if (current == null) {
-                    change(keys, userId, node, null) { Command.Set(it, DEFAULT_DAYS) }?.let { return@withLock it }
+                    change(keys, userId, node, null, ::firstSet)?.let { return@withLock it }
                 } else {
                     if (!current.on) return@withLock VaultError.AccessOff
                     when (val r = send(keys, userId, node, Command.Renew)) {
@@ -655,6 +662,16 @@ class Vault(
         val error = if (requestId == null) call { api.createItem(it, item) } else answer { api.complete(it, requestId, item) }
         if (error == null || error == VaultError.NotApplied) _revision.value += 1
         return error
+    }
+
+    /** 저장했다는 답을 받지 못한 「더하기」. 열쇠는 내용의 해시다. */
+    private val unanswered = mutableMapOf<String, SaveItemRequest>()
+
+    /** 같은 내용을 다시 누르면 같은 기록을 보내 하나만 남는다. */
+    private suspend fun add(content: List<String>, make: () -> SaveItemRequest): VaultError? {
+        val key = B64u.encode(sha256(content.joinToString("\u0000").encodeToByteArray()))
+        val item = unanswered.getOrPut(key, make)
+        return save(null, item).also { if (it == null) unanswered.remove(key) }
     }
 
     private fun validSites(sites: List<String>) =
@@ -750,11 +767,15 @@ class Vault(
         return VaultResult.Failed(VaultError.Failed)
     }
 
-    /** `set`·`off`. `setting_changed` 면 다시 읽고 한 번 더 한다. */
-    private suspend fun change(keys: AccountKeys, userId: String, node: VerifiedNode, seen: Setting?, command: (Setting?) -> Command): VaultError? {
+    /**
+     * `set`·`off`. `setting_changed` 면 다시 읽고 한 번 더 한다. [command] 가 null 이면 보내지 않고,
+     * 지금 설정이 켜져 있지 않으면 [VaultError.AccessOff] 다.
+     */
+    private suspend fun change(keys: AccountKeys, userId: String, node: VerifiedNode, seen: Setting?, command: (Setting?) -> Command?): VaultError? {
         var current = seen
         repeat(2) { attempt ->
-            val reply = when (val r = send(keys, userId, node, command(current))) {
+            val next = command(current) ?: return if (current?.on == true) null else VaultError.AccessOff
+            val reply = when (val r = send(keys, userId, node, next)) {
                 is VaultResult.Ok -> r.value
                 is VaultResult.Failed -> return r.error
             }

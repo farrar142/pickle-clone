@@ -49,6 +49,7 @@ import app.pickleclone.ui.resources.passkey_delete
 import app.pickleclone.ui.resources.passkey_title
 import app.pickleclone.ui.resources.two_step_app
 import app.pickleclone.ui.resources.two_step_code
+import app.pickleclone.ui.resources.two_step_codes_lost
 import app.pickleclone.ui.resources.two_step_codes_warning
 import app.pickleclone.ui.resources.two_step_default
 import app.pickleclone.ui.resources.two_step_new_codes
@@ -139,6 +140,7 @@ internal fun TwoStepSection(ui: TwoStepUi) {
             }
         }
         Body {
+            if (state.codesLost) Text(stringResource(Res.string.two_step_codes_lost), style = MaterialTheme.typography.bodyMedium)
             state.error?.let { ErrorBox(it.message?.ifEmpty { null } ?: stringResource(Res.string.error_network)) }
             if (state.reauth) PickleButton(stringResource(Res.string.account_sign_in_again), ui.signInAgain, Modifier.fillMaxWidth(), ButtonKind.Outline)
             if (busy) Progress()

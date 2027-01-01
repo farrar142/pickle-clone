@@ -9,7 +9,7 @@ import type { AppContext } from '../app.js';
 import { requireAuth, type AuthInfo } from '../auth.js';
 import { ApiError } from '../http.js';
 import { equalText } from '../password/codes.js';
-import { lockUser } from '../password/cut.js';
+import { lockLiveSession, lockUser } from '../password/cut.js';
 import { AuthLimits, clientKey, DAY, MINUTE, tooMany } from '../password/limits.js';
 import { bodyOf, deviceIn, invalidRequest, text, UUID_RE, type Body } from '../password/request.js';
 import { issueSession, type SessionMethod } from '../routes/session.js';
@@ -221,9 +221,9 @@ export function registerMfaRoutes(app: FastifyInstance, ctx: AppContext, sender?
     };
   };
   /** 첫 수단을 켠 때만 복구 코드를 만든다. */
-  const enable = async (userId: string, value: Partial<typeof mfaSettings.$inferInsert>): Promise<string[] | null> =>
+  const enable = async ({ userId, sessionId }: AuthInfo, value: Partial<typeof mfaSettings.$inferInsert>): Promise<string[] | null> =>
     db.transaction(async (tx) => {
-      await lockUser(tx, userId);
+      await lockLiveSession(tx, userId, sessionId);
       const first = !(await factorsOf(tx, userId)).defaultMethod;
       await tx.insert(mfaSettings).values({ userId, ...value }).onConflictDoUpdate({ target: mfaSettings.userId, set: value });
       return first ? newBackupCodes(tx, userId) : null;
@@ -258,7 +258,7 @@ export function registerMfaRoutes(app: FastifyInstance, ctx: AppContext, sender?
     if (!sealed) throw expired();
     const step = matchTotp(unseal(secret, userId, sealed), code, now(), 0);
     if (step === null) throw codeWrong();
-    const backupCodes = await enable(userId, { totpSecret: sealed, totpLastStep: step });
+    const backupCodes = await enable(req.auth!, { totpSecret: sealed, totpLastStep: step });
     await redis.del(setupKey(sessionId));
     return { backupCodes };
   });
@@ -273,7 +273,7 @@ export function registerMfaRoutes(app: FastifyInstance, ctx: AppContext, sender?
     const { userId } = req.auth!;
     await fresh(req.auth!);
     if (!(await smsAvailable(userId))) throw smsUnavailable();
-    return { backupCodes: await enable(userId, { smsEnabledAt: new Date(now()) }) };
+    return { backupCodes: await enable(req.auth!, { smsEnabledAt: new Date(now()) }) };
   });
 
   app.delete('/v1/mfa/sms', { preHandler: auth }, async (req, reply) => {
@@ -295,6 +295,11 @@ export function registerMfaRoutes(app: FastifyInstance, ctx: AppContext, sender?
     const { userId } = req.auth!;
     await fresh(req.auth!);
     if (!(await factorsOf(db, userId)).defaultMethod) throw invalidRequest();
-    return { backupCodes: await db.transaction((tx) => newBackupCodes(tx, userId)) };
+    return {
+      backupCodes: await db.transaction(async (tx) => {
+        await lockLiveSession(tx, userId, req.auth!.sessionId);
+        return newBackupCodes(tx, userId);
+      }),
+    };
   });
 }

@@ -44,7 +44,8 @@ class WidgetSoundTest {
         override fun play(track: SoundTrack, volume: Float) { playing[track] = volume }
         override fun stop(track: SoundTrack) { playing.remove(track) }
         override fun chime(volume: Float) { chimes++ }
-        override fun release() = Unit
+        var releases = 0
+        override fun release() { releases++ }
         override fun after(millis: Long?, block: () -> Unit) {
             left = millis
             due = block.takeIf { millis != null }
@@ -92,6 +93,34 @@ class WidgetSoundTest {
         assertEquals(1, ended)
         assertEquals(SoundState(volume = 1), state)
         assertEquals(state, SoundState.fromValues(state.toValues()))
+    }
+
+    @Test
+    fun `통화가 시작되면 소리를 멈추고 타이머는 두며, 통화 중 버튼은 소리를 바꾸지 않는다`() {
+        val output = FakeOutput()
+        var state = SoundState()
+        val controller = SoundController(output, { 1_000L }, { state }, { state = it })
+        controller.handle(SoundAction.Music)
+        controller.handle(SoundAction.Timer)
+
+        controller.callStarted()
+        assertTrue(output.playing.isEmpty())
+        assertEquals(false, state.music)
+        assertEquals(15, state.timerMinutes)
+        assertEquals(1, output.releases)
+
+        controller.handle(SoundAction.Music)
+        controller.handle(SoundAction.Ambient)
+        controller.handle(SoundAction.Timer)
+        assertTrue(output.playing.isEmpty())
+        assertEquals(false, state.music)
+        assertEquals(null, state.ambient)
+        assertEquals(30, state.timerMinutes)
+        assertEquals(30 * 60_000L, output.left)
+        assertEquals(1, output.releases)
+
+        controller.callEnded()
+        assertEquals(setOf(SoundTrack.Silence), output.playing.keys)
     }
 
     @Test

@@ -290,6 +290,25 @@ describe('승인', () => {
     expect(await u.request(MUG)).toMatchObject({ status: 'answered', optionId: 'o1' });
   });
 
+  it.each([
+    ['동의뿐인 말은 선택지를 골라 와도 되묻는다', '응 진행해', null],
+    ['어느 것인지 가리키면 그 선택지로 확정한다', '두 번째 걸로 해', 'o2'],
+  ])('선택지가 여럿이면 %s', async (_name, said, chosen) => {
+    const u = await userWithCards(MUG);
+    const id = (await u.request(MUG)).id;
+    await e.t.db.update(permissionRequests).set({ options: [{ id: 'o1', label: '카드 결제' }, { id: 'o2', label: '계좌 이체' }, { id: 'o3', label: '주문하지 않기', declines: true }] }).where(eq(permissionRequests.id, id));
+    await u.say(said, approve(MUG, said, 'o2'));
+    expect((await u.request(MUG)).optionId).toBe(chosen);
+  });
+
+  it('간편결제를 가리키지 않은 말에는 모델이 골라 와도 간편결제로 확정하지 않는다', async () => {
+    const u = await two();
+    const id = (await u.request(MUG)).id;
+    await e.t.db.update(permissionRequests).set({ options: [{ id: 'o1', label: '주문하기' }, { id: 'o2', label: '주문하지 않기', declines: true }, { id: 'o3', label: '가짜 간편결제', wallet: true }] }).where(eq(permissionRequests.id, id));
+    await u.say('머그컵 주문해 줘', approve(MUG, '주문해 줘', 'o3'));
+    expect(await u.open()).toEqual([MUG, COOKIE]);
+  });
+
   it('이름으로 부른 카드만 승인한다', async () => {
     const u = await two();
     await u.say('쿠키 주문해 줘', approve(COOKIE, '주문해 줘'));

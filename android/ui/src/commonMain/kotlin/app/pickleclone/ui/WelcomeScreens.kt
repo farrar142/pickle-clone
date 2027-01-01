@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
@@ -178,7 +179,11 @@ private const val INTRO_MAX = 300
 private fun ContactsStep(phonebook: PhonebookUi, done: () -> Unit) {
     val book = rememberPhonebook(phonebook)
     IntroFrame(dock = { PickleButton(stringResource(Res.string.next), done, Modifier.fillMaxWidth(), ButtonKind.Outline) }) {
-        Text(stringResource(Res.string.welcome_contacts_title), style = MaterialTheme.typography.headlineMedium, modifier = Modifier.fillMaxWidth())
+        Text(
+            stringResource(Res.string.welcome_contacts_title),
+            style = MaterialTheme.typography.headlineMedium,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = PickleTheme.spacing.screenHorizontal, vertical = PickleTheme.spacing.lg),
+        )
         Box(Modifier.weight(1f)) { PhonebookPage(phonebook, book) }
     }
 }
