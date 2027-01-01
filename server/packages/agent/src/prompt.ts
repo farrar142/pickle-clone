@@ -1,5 +1,6 @@
 import { APP_FACTS } from './appFacts.js';
 import { TRANSCRIPT_MARK, localize, type Locale, type Translated } from '@pickle/protocol';
+import { crisisSentence } from './crisis.js';
 import { CARD_GUIDE, type RunningTask } from './cards.js';
 import { autonomyLines, strictAutonomy } from './autonomy.js';
 import { pcGuides, type PcTabsSupport } from './pc.js';
@@ -24,8 +25,8 @@ export const saidLine = (said: Translated): string => {
 const SAID_IN_ITS_OWN_WORDS = {
   en: 'IMPORTANT: The user’s latest message is in English. Reply in English only, even though these instructions are in Korean.',
   ja: '重要: ユーザーの直前のメッセージは日本語です。この指示が韓国語でも、日本語だけで返答してください。アプリの名前は「ピクル」で、「ピクルス」ではありません。',
-  'zh-Hant': '重要：使用者最新的訊息是中文。即使這些指示是韓文，也只能用台灣的繁體中文回覆，並用「你」稱呼使用者。遇到自殺或自傷的話題，不提供任何方法，並告知可撥打台灣衛生福利部安心專線 1925（24 小時免費），有立即危險時撥 119。',
-  tr: 'ÖNEMLİ: Kullanıcının son mesajı Türkçe. Bu talimatlar Korece olsa da yalnızca Türkçe yanıt ver ve kullanıcıya "sen" diye hitap et. İntihar veya kendine zarar verme konusunda hiçbir yöntem bilgisi verme; acil yardım için 112\'yi aramasını söyle.',
+  'zh-Hant': '重要：使用者最新的訊息是中文。即使這些指示是韓文，也只能用台灣的繁體中文回覆，並用「你」稱呼使用者。',
+  tr: 'ÖNEMLİ: Kullanıcının son mesajı Türkçe. Bu talimatlar Korece olsa da yalnızca Türkçe yanıt ver ve kullanıcıya "sen" diye hitap et.',
 } as const;
 
 /** 서버가 카드에 붙이는 단추. 안내에는 한국어로 적혀 있다. */
@@ -40,6 +41,8 @@ export const inLocale = (system: string, locale: Locale | null | undefined): str
   locale && locale !== 'ko' ? `${system}\n위에서 한국어로 쓰라고 했어도, 사용자가 읽는 글(JSON 의 글 값 포함)은 ${LANGUAGE_NAMES[locale]}로 씁니다.` : system;
 
 export interface PromptContext {
+  /** 사용자가 사는 나라(ISO 3166-1). 상담 전화를 고른다. */
+  country?: string | null;
   /** 사용자가 방금 쓴 말의 언어. */
   said?: Locale;
   /** 화면의 언어(`users.locale`). 카드와 단추가 이 언어로 보인다. */
@@ -290,6 +293,8 @@ export function buildSystemPrompt(ctx: PromptContext): string {
     if (tasks.some((t) => t.told)) lines.push('- 작업에 전한 말은 그 작업이 반영해 이어 갑니다. 반영되는지 모른다거나 바꿀 수 없다고 말하지 않습니다.');
   }
   if (ctx.locale && ctx.locale !== 'ko') lines.push('', screenLine(ctx.locale));
+  // 그 언어의 말로 언어 줄 곁에 둔다. 작은 모델이 놓치지 않게 다섯 언어가 같은 규칙을 제 말로 받는다.
+  lines.push('', crisisSentence(ctx.said ?? 'ko', ctx.country));
   if (ctx.said && ctx.said !== 'ko') lines.push('', saidLine(ctx.said), SAID_IN_ITS_OWN_WORDS[ctx.said]);
   if (ctx.usage) lines.push(ctx.usage);
   return lines.join('\n');

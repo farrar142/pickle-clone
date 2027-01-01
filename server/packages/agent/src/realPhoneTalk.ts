@@ -4,6 +4,7 @@ import { speakLine } from './spokenLine.js';
 import { generateText, jsonSchema, Output, tool, type ModelMessage, type ToolSet } from 'ai';
 import { withModelPurpose } from './modelCall.js';
 import { noThinking } from './thinking.js';
+import { crisisSentence } from './crisis.js';
 import type { ModelRouter } from './router.js';
 import { obj } from './tools.js';
 
@@ -85,6 +86,8 @@ const KIND_GUIDE: Record<RealCallKind, string> = {
 };
 
 export interface RealPhoneContextInput {
+  /** 말을 듣는 사람이 사는 나라. 상담 전화를 고른다. */
+  country?: string | null;
   /** 사용자의 언어. */
   locale?: Locale;
   pickleName: string;
@@ -128,6 +131,7 @@ export function buildRealPhoneContext(i: RealPhoneContextInput): { system: strin
       '- 주인에게는 가게가 날짜·시각·인원을 집어 제안했을 때 묻습니다. 가게가 안 된다고만 하면 ask_owner 를 부르지 말고 say 도구로 「혹시 가능한 다른 날짜나 시간이 있을까요?」라고 한 번 묻고, 없다고 하면 인사하고 end_call(not_done, agreed: no) 를 부릅니다.',
       `- 결제·계약·유료 신청·정기 결제 동의는 조건에 있어도 하지 않고 「그건 ${i.ownerName} 님이 직접 확인하시도록 전할게요.」라고 합니다.`,
       '- 안내 방송·음악·같은 말의 반복에는 아무 말도 하지 않습니다.',
+      `- ${crisisSentence(i.locale ?? 'ko', i.country)}`,
       '- 상대가 앞으로 전화하지 말라거나 AI 전화는 받지 않겠다고 분명히 말하면 말 없이 end_call(refused) 를 부릅니다. AI 냐고 묻거나 사람을 바꿔 달라는 말은 거절이 아닙니다. 사람으로 바꿀 수 없는 AI 비서라고 말하고 용건을 한 번 더 묻고, 그래도 안 된다면 end_call(not_done) 입니다. 바쁘다는 말, 전화 예약은 안 받는다는 말도 거절이 아닙니다. 잘못 걸었다면 end_call(wrong_number) 입니다.',
       '- 주민등록번호·생년월일·인증번호·카드번호·비밀번호 같은 본인 확인을 요구하면 답하지 않고 말 없이 end_call(identity_required) 를 부릅니다.',
       '- 자동 안내에는 말하지 않고 send_dtmf 만 씁니다. 동의나 결제를 요구하는 메뉴는 누르지 않고 end_call(ars_failed) 를 부릅니다. 음성 사서함이면 말 없이 end_call(voicemail) 입니다.',

@@ -109,12 +109,14 @@ export async function runPhoneSession(deps: PhoneSessionDeps, call: { userId: st
   const keypad = phone.secrets;
 
   const [[owner], [pickle], [contact], known, spoken] = await Promise.all([
-    db.select({ name: users.name }).from(users).where(eq(users.id, userId)),
+    db.select({ name: users.name, country: users.country }).from(users).where(eq(users.id, userId)),
     db.select({ name: pickles.name }).from(pickles).where(eq(pickles.userId, userId)),
     phone.contactId ? db.select({ peer: contacts.peerUserId, level: contacts.level, note: contacts.note }).from(contacts).where(and(eq(contacts.id, phone.contactId), eq(contacts.userId, userId))) : Promise.resolve([]),
     db.select({ text: facts.text, minLevel: facts.minLevel }).from(facts).where(eq(facts.userId, userId)).orderBy(asc(facts.createdAt)),
     db.select({ seq: phoneLines.seq, speaker: phoneLines.speaker, text: phoneLines.text }).from(phoneLines).where(eq(phoneLines.phoneCallId, phoneCallId)).orderBy(asc(phoneLines.seq)),
   ]);
+  // 말을 듣는 쪽(연락처면 그 사람)이 사는 나라. 모르면 주인의 나라.
+  const [hearer] = contact?.peer ? await db.select({ country: users.country }).from(users).where(eq(users.id, contact.peer)) : [];
   const never = await neverTexts(db, userId, contact?.peer);
   const level = (contact?.level ?? 'stranger') as ContactLevel;
   const ownerName = owner?.name || '주인';
@@ -122,6 +124,7 @@ export async function runPhoneSession(deps: PhoneSessionDeps, call: { userId: st
   const context = {
     pickleName: pickle?.name ?? '피클',
     ownerName,
+    country: hearer?.country ?? owner?.country,
     label: phone.label,
     purpose: phone.purpose,
     terms: termsText,

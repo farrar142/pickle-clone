@@ -150,6 +150,8 @@ async function loadContext(deps: SpeakerDeps, turn: TurnToken, now: Date): Promi
   const [errand] = await db.select({ quote: peerErrands.quote, allowQuote: peerErrands.allowQuote, follows: peerErrands.followsErrandId }).from(peerErrands).where(eq(peerErrands.id, errandId));
   if (!contact || !errand) return null;
   const [owner] = await db.select({ name: users.name, pickleName: pickles.name }).from(users).leftJoin(pickles, eq(pickles.userId, users.id)).where(eq(users.id, userId));
+  // 말을 듣는 쪽이 사는 나라.
+  const [hearer] = await db.select({ country: users.country }).from(users).where(eq(users.id, peerId));
   const never = await neverTexts(db, userId, peerId);
   const known = await db.select({ text: facts.text, minLevel: facts.minLevel }).from(facts).where(eq(facts.userId, userId)).orderBy(asc(facts.createdAt));
   const messages = await db.select({ senderId: peerMessages.senderId, text: peerMessages.text }).from(peerMessages).where(eq(peerMessages.errandId, errandId)).orderBy(asc(peerMessages.n));
@@ -213,6 +215,7 @@ async function loadContext(deps: SpeakerDeps, turn: TurnToken, now: Date): Promi
   const connected: ConnectedKind[] = usable.filter((k) => typeof k === 'string');
   if (apps.some((a) => a.key === 'calendar') && !connected.includes('calendar') && levelAtLeast(contact.level, 'acquaintance')) connected.push('availability');
   return {
+    country: hearer?.country,
     located: !!area,
     connected,
     shared: usable.filter((k) => typeof k !== 'string'),

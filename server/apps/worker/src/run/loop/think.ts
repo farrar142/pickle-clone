@@ -43,7 +43,7 @@ async function systemNow(d: Desk, said: string): Promise<string> {
   // 부탁 작업의 프롬프트에는 기록·지난 작업·연 주소·대기 중 카드·비밀 목록·예외를 넣지 않는다.
   if (d.peer) {
     const [p] = await db.select({ name: pickles.name }).from(pickles).where(eq(pickles.userId, userId));
-    return buildSystemPrompt({ userName: u?.name ?? '사용자', pickleName: p?.name ?? '피클', said: u?.locale ?? 'ko', locale: u?.locale, computer: true, progress: true, autonomy: 'ask_always', peerRequest: task.title ?? '부탁', ...(deps.live ? { takeover: true } : {}) });
+    return buildSystemPrompt({ userName: u?.name ?? '사용자', pickleName: p?.name ?? '피클', said: u?.locale ?? 'ko', locale: u?.locale, computer: true, progress: true, autonomy: 'ask_always', peerRequest: task.title ?? '부탁', country: u?.country, ...(deps.live ? { takeover: true } : {}) });
   }
   const { pickleName, speechStyle, autonomy, rules, records, addresses, waiting, marks } = await promptState(db, userId, taskId, { originsOnly: d.pcAllowed });
   await markTask(db, taskId, joinMarks(marks, feature.marks));
@@ -54,7 +54,7 @@ async function systemNow(d: Desk, said: string): Promise<string> {
   const allowQuote = own?.allowQuote?.split('\n').filter((line) => !hitsNever(line, never)).join(' ');
   const secrets = vault ? (await vaultSecrets(db, userId)).filter((s) => !(d.outside && s.kind === 'info')) : [];
   if (pcMode || task.fromCallId || d.runId || !promptClean(feature.plainGuides, [records, addresses, waiting, appointments, secrets])) await spoil(d);
-  return buildSystemPrompt({ said: languageOf(said, u?.locale) ?? u?.locale ?? 'ko', locale: u?.locale, ...(allowQuote ? { allowQuote } : {}), appointments, userName: u?.name ?? '사용자', pickleName, speechStyle, ...(d.usage ? { usage: d.usage } : {}), computer: true, progress: true, autonomy, rules, records, addresses, waiting, connected: feature.connected, guides: [...feature.guides, ...(d.attachments ? [ATTACHMENT_GUIDE] : [])], ...(task.fromCallId ? { fromCall: true } : {}), ...(pcMode ? { pc: true, pcTabs: d.pcTabs, ...(screen ? { screen } : {}), ...(deps.vault ? { pcSecrets: (await anywhereItems(db, userId, d.now())).map((i) => i.label) } : {}) } : {}), ...(deps.live && !pcMode ? { takeover: true } : {}), // 바깥 신호가 시작시킨 일에는 개인 정보를 싣지 않는다.
+  return buildSystemPrompt({ said: languageOf(said, u?.locale) ?? u?.locale ?? 'ko', locale: u?.locale, country: u?.country, ...(allowQuote ? { allowQuote } : {}), appointments, userName: u?.name ?? '사용자', pickleName, speechStyle, ...(d.usage ? { usage: d.usage } : {}), computer: true, progress: true, autonomy, rules, records, addresses, waiting, connected: feature.connected, guides: [...feature.guides, ...(d.attachments ? [ATTACHMENT_GUIDE] : [])], ...(task.fromCallId ? { fromCall: true } : {}), ...(pcMode ? { pc: true, pcTabs: d.pcTabs, ...(screen ? { screen } : {}), ...(deps.vault ? { pcSecrets: (await anywhereItems(db, userId, d.now())).map((i) => i.label) } : {}) } : {}), ...(deps.live && !pcMode ? { takeover: true } : {}), // 바깥 신호가 시작시킨 일에는 개인 정보를 싣지 않는다.
     ...(vault ? { vault: { secrets } } : {}) });
 }
 

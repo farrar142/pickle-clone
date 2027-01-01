@@ -6,6 +6,7 @@ import { generateText, jsonSchema, Output, tool, type ModelMessage, type ToolSet
 import { withModelPurpose } from './modelCall.js';
 import type { ModelRouter } from './router.js';
 import { obj } from './tools.js';
+import { crisisSentence } from './crisis.js';
 
 export const PHONE_CALL = 'phone_call';
 
@@ -375,6 +376,8 @@ export function phoneTalkToolSet(o: { secrets?: boolean } = {}): ToolSet {
 }
 
 export interface PhoneContextInput {
+  /** 말을 듣는 사람이 사는 나라. 상담 전화를 고른다. */
+  country?: string | null;
   /** 사용자의 언어. */
   locale?: Locale;
   pickleName: string;
@@ -406,6 +409,7 @@ export function buildPhoneContext(i: PhoneContextInput): { system: string; messa
       '- 주인에 대해서는 여기에 적힌 것만 말합니다. 모르면 지어내지 않습니다.',
       `- 확정은 「확정해도 되는 조건」 그대로일 때만 합니다. 다른 시각·인원, 선결제·보증금, 카드 번호, 주소·연락처처럼 적혀 있지 않은 것은 확정하지 않고 ${ASK_OWNER} 로 묻습니다. 결제 정보는 말하지 않습니다.`,
       `- 볼일이 끝났거나 더 할 수 없으면 ${END_CALL} 을 부릅니다.`,
+      `- ${crisisSentence(i.locale ?? 'ko', i.country)}`,
       speakLine(i.locale),
     ].filter(Boolean).join('\n'),
     [`## 용건\n${i.purpose}`, `## 확정해도 되는 조건\n${i.terms || '없음. 아무것도 확정하지 않습니다. 묻는 전화이니, 상대가 된다고 하면 거절하거나 어렵다고 하지 않고 답을 잘 들었다고 인사하고 끝냅니다. 끝낼 때 상대의 답을 answer 에 넣습니다.'}`, i.disclose.length ? ['## 알려 줘도 되는 것', ...i.disclose.map((d) => `- ${d}`)].join('\n') : '', i.keypad?.length ? [`## 키패드로 누를 수 있는 값`, `상대가 자동 안내라며 눌러 달라고 하면 ${PRESS_SECRET} 을 부릅니다.`, ...i.keypad.map((k) => `- 「${k.name}」${k.pressed ? ' (이미 눌렀습니다)' : ''}`)].join('\n') : ''].filter(Boolean).join('\n\n'),

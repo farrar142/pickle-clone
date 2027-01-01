@@ -203,7 +203,7 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
 
   const [contact] = phone.contactId ? await db.select({ peer: contacts.peerUserId, note: contacts.note }).from(contacts).where(and(eq(contacts.id, phone.contactId), eq(contacts.userId, userId))) : [];
   const [[owner], [pickle], never, spoken, [usage]] = await Promise.all([
-    db.select({ name: users.name, timezone: users.timezone }).from(users).where(eq(users.id, userId)),
+    db.select({ name: users.name, timezone: users.timezone, country: users.country }).from(users).where(eq(users.id, userId)),
     db.select({ name: pickles.name }).from(pickles).where(eq(pickles.userId, userId)),
     // 그 연락처에게 거는 전화면 그 사람에게만 말하지 않는 것도 든다.
     neverTexts(db, userId, contact?.peer),
@@ -529,6 +529,7 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
   const context = (lines: typeof transcript, instruction?: string) =>
     buildRealPhoneContext({
       locale,
+      country: owner?.country,
       ...(keypad.length > 0 ? { keypad: keypad.map((k) => ({ name: k.label, pressed: !!k.pressedAt })) } : {}),
       pickleName: pickle?.name ?? '피클',
       ownerName,
