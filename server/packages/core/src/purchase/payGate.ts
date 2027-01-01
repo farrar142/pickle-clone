@@ -174,7 +174,8 @@ export async function judgePress(
   const there = sameSite(approval.press?.site, host) || (!!last && (sameSite(last.host, host) || !approval.press?.moved));
   if (gated && !(there && withinApproved(approval, press))) return block();
 
-  await write({ site: before?.site ?? (host || null), presses: [...pressed, { button, host }] });
+  // `moved` 는 새 누름에서 거두고, 간편결제 승인은 남긴다.
+  await write({ site: before?.site ?? (host || null), presses: [...pressed, { button, host }], ...(before?.wallet ? { wallet: before.wallet } : {}) });
   return { held: null, check, undo };
 }
 

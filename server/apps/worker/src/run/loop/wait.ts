@@ -252,7 +252,8 @@ async function withWallet(d: Desk, input: PermissionInput): Promise<PermissionIn
   if (!wallet || !(await wallet.status(d.userId).catch(() => ({ connected: false }))).connected) return input;
   const [u] = await d.db.select({ locale: users.locale }).from(users).where(eq(users.id, d.userId)).limit(1);
   const label = walletOptionLabel(wallet.name, u?.locale);
-  if (input.options.some((o) => o.label === label)) return input;
+  // 모델이 같은 이름을 적었으면 그것이 간편결제다. 승인 없이 지나가지 않게 한다.
+  if (input.options.some((o) => o.label === label)) return { ...input, options: input.options.map((o) => (o.label === label ? { label, wallet: true as const } : o)) };
   return { ...input, options: [...input.options, { label, wallet: true }] };
 }
 

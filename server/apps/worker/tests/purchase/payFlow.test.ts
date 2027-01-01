@@ -157,6 +157,26 @@ describe('간편결제', () => {
     }
   });
 
+  it('승인은 다음 누름까지 남아, 같은 결제의 이어지는 화면을 누르고 다시 묻지 않는다', async () => {
+    const wallet = new StubPaymentWallet();
+    const say = (): PayVerdict => ({ press: 'commit', relation: 'next', rule: 0 });
+    const got = await flow({ calls: [ask('12,000원'), click('주문하기'), click('결제하기')], answers: ['wallet'], wallet, say });
+    expect(got.pressed).toEqual(['주문하기', '결제하기']);
+    expect(wallet.asked).toHaveLength(1);
+  });
+
+  it('거절 뒤의 결제와 무관한 카드 승인은 차단을 풀지 않고, 같은 이름의 선택지도 승인을 거친다', async () => {
+    const wallet = new StubPaymentWallet();
+    wallet.answer = 'declined';
+    const other = { name: 'ask_permission', input: { emoji: '📄', title: '파일을 지울까요?', rows: [{ label: '파일', value: '메모' }], options: [{ label: '지우기' }, { label: '그만두기', declines: true }] } };
+    const unrelated = await flow({ calls: [ask('12,000원'), other, click('결제하기')], answers: ['wallet', 'yes'], wallet, autonomy: 'ask_when_needed' });
+    expect(unrelated.pressed).toEqual([]);
+    const named = { ...ask('12,000원'), input: { ...(ask('12,000원').input as object), options: [{ label: `${wallet.name} 결제` }, { label: '그만두기', declines: true }] } };
+    const same = await flow({ calls: [named, click('결제하기')], answers: ['yes'], wallet });
+    expect(same.pressed).toEqual([]);
+    expect(wallet.asked).toHaveLength(2);
+  });
+
   it('연결하지 않았거나 다른 선택지를 고르면 묻지 않는다', async () => {
     const wallet = new StubPaymentWallet();
     const off = await flow({ calls, wallet, connected: false });

@@ -9,7 +9,7 @@ import { payLabels, paysFor } from '@pickle/protocol';
 import { mcpPinOf } from '../mcp/cards.js';
 import { moneyIn, sameMoney } from './money.js';
 import { hasMoneyWord } from './payName.js';
-import { walletRefused } from './wallet.js';
+import { picksWallet, walletRefused } from './wallet.js';
 import type { PreviousPayment } from '@pickle/agent';
 
 export interface PurchaseApproval {
@@ -86,10 +86,21 @@ export async function declinedPurchase(db: Db, taskId: string, after?: Date | nu
   return (!!options.find((o) => o.id === last.optionId)?.declines || walletRefused(last)) && paysFor([last.title, ...options.map((o) => o.label)]);
 }
 
-/** 이 작업의 마지막 결제 답이 승인받지 못한 간편결제다. 자율 수준과 상관없이 결제하지 않는다. */
+/** 이 작업에서 마지막으로 답한 결제 카드. 결제와 무관한 카드는 세지 않는다. */
+async function lastPayAnswer(db: Db, taskId: string) {
+  return (await answeredOf(db, taskId)).find((r) => r.kind === 'permission' && !r.choice && !mcpPinOf(r) && paysFor([r.title, ...(r.options as Array<{ label: string }>).map((o) => o.label)]));
+}
+
+/** 마지막 결제 답이 승인받지 못한 간편결제다. 자율 수준과 상관없이 결제하지 않는다. */
 export async function refusedWallet(db: Db, taskId: string, after?: Date | null): Promise<boolean> {
-  const last = (await answeredOf(db, taskId)).find((r) => r.kind === 'permission' && !r.choice && !mcpPinOf(r));
+  const last = await lastPayAnswer(db, taskId);
   return !!last && !(after && (!last.answeredAt || last.answeredAt <= after)) && walletRefused(last);
+}
+
+/** 마지막 결제 답이 간편결제다(승인 여부와 상관없이). 그 결제에는 저장한 카드를 넣지 않는다. */
+export async function pickedWallet(db: Db, taskId: string): Promise<boolean> {
+  const last = await lastPayAnswer(db, taskId);
+  return !!last && picksWallet(last.options, last.optionId);
 }
 
 /**
