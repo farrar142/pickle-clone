@@ -1,5 +1,6 @@
 package app.pickleclone.ui
 
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
@@ -25,9 +26,9 @@ fun TabTitle(title: StringResource) {
 
 /** 뒤로 가기와 제목이 있는 하위 화면. */
 @Composable
-fun SubPage(title: String, onBack: () -> Unit, content: @Composable () -> Unit) {
+fun SubPage(title: String, onBack: () -> Unit, actions: @Composable RowScope.() -> Unit = {}, content: @Composable () -> Unit) {
     Column(Modifier.fillMaxSize()) {
-        ScreenHeader(title, onBack = onBack)
+        ScreenHeader(title, onBack = onBack, actions = actions)
         content()
     }
 }

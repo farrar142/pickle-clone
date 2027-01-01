@@ -6,6 +6,22 @@ export interface ReplyQuote {
   seq?: number;
   text: string;
   deleted?: boolean;
+  /** 답장이 가리키는 말을 한 쪽. 지운 말에는 없다. */
+  role?: 'user' | 'pickle';
+}
+
+/** `PUT /v1/messages/{id}/reactions`: 이모지 반응 하나를 달거나(`on`) 뗀다. 말의 `body.reactions` 에 남는다. */
+export interface ReactionRequest {
+  emoji: string;
+  on: boolean;
+}
+
+/** 한 말에 달 수 있는 반응 가짓수. */
+export const REACTIONS_MAX = 12;
+
+/** 이모지 한 글자(국기·살색·이어 붙인 것 포함)인가. */
+export function isEmoji(value: string): boolean {
+  return value.length <= 32 && [...new Intl.Segmenter().segment(value)].length === 1 && /\p{Extended_Pictographic}|\p{Regional_Indicator}|\u20e3/u.test(value);
 }
 
 /** `GET /v1/features`: 이 서버에 있는 것. */

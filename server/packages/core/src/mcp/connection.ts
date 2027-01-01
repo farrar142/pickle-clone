@@ -6,8 +6,11 @@ import { and, eq } from 'drizzle-orm';
 import { mcpConnections, vaultKeys, type Db, type DbExecutor } from '@pickle/db';
 import { VaultError, type SecretVault, type VaultRecord } from '@pickle/vault';
 import type { McpFetch, McpTool } from './client.js';
+import type { GuardOptions } from './fetch.js';
 import { refreshSecret, revokeSecret, type McpSecret } from './oauth.js';
 import type { McpServerConfig } from './servers.js';
+import { mcpDefinitions, nodeMcpFetch, revokeNodeRecord, type NodeMcpRecord } from './node.js';
+import { McpClosed, type McpClosedReason } from './closed.js';
 
 /** 만료가 이만큼 남으면 미리 갱신한다. */
 const EARLY_MS = 60_000;
@@ -20,14 +23,7 @@ const siteOf = (server: Pick<McpServerConfig, 'url'>): string => {
   return host.includes('.') && !isIP(host.replace(/^\[|\]$/g, '')) ? host : 'modelcontextprotocol.io';
 };
 
-export type McpClosedReason = 'locked' | 'reconnect' | 'gone' | 'error';
-
-export class McpClosed extends Error {
-  constructor(readonly reason: McpClosedReason) {
-    super(`mcp connection ${reason}`);
-    this.name = 'McpClosed';
-  }
-}
+export { McpClosed, type McpClosedReason };
 
 export async function sealSecret(vault: SecretVault, o: { userId: string; keyId: string; server: McpServerConfig; secret: McpSecret; context: string }): Promise<VaultRecord> {
   const { record } = await vault.store({ userId: o.userId, keyId: o.keyId, name: recordName(), sites: [siteOf(o.server)], value: JSON.stringify(o.secret), context: o.context });
@@ -61,6 +57,8 @@ export interface McpAccessDeps {
   db: Db;
   vault?: SecretVault;
   now: () => Date;
+  /** 운영자가 등록한 클라이언트 비밀을 읽는 곳. */
+  env?: Record<string, string | undefined>;
 }
 
 /**
@@ -84,6 +82,8 @@ export async function openMcpAccess(deps: McpAccessDeps, o: { userId: string; se
     const [key] = await tx.select({ keyId: vaultKeys.keyId }).from(vaultKeys).where(eq(vaultKeys.userId, o.userId)).limit(1);
     if (key?.keyId !== record.key_id) return reconnect();
     const secret = await openSecret(vault, { userId: o.userId, record, server: o.server, context: o.context });
+    // 노드가 들 수 있는 OAuth 연결을 여기 저장한 것은 옮기지 않고 다시 연결하게 한다(명세 03 §11).
+    if (o.server.auth === 'oauth' && secret.oauth && !secret.sealed && vault.connected && mcpDefinitions(o.server, secret.oauth, vault.connected)) return reconnect();
     const stale = secret.expiresAt !== undefined && secret.expiresAt - EARLY_MS <= deps.now().getTime();
     if (!stale && !o.force) return { token: secret.access };
     if (!secret.refresh || !secret.oauth) return reconnect();
@@ -94,7 +94,7 @@ export async function openMcpAccess(deps: McpAccessDeps, o: { userId: string; se
       return e instanceof InvalidGrantError ? reconnect() : { closed: 'error' };
     }
     // 새 갱신 토큰을 주지 않는 서버는 옛 것을 계속 쓴다.
-    const sealed = await sealSecret(vault, { userId: o.userId, keyId: key.keyId, server: o.server, secret: { refresh: secret.refresh, ...next }, context: o.context });
+    const sealed = await sealSecret(vault, { userId: o.userId, keyId: key.keyId, server: o.server, secret: { refresh: secret.refresh, ...next, ...(secret.sealed ? { sealed: secret.sealed } : {}) }, context: o.context });
     await tx.update(mcpConnections).set({ keyRecord: sealed }).where(where);
     await discard(vault, o.userId, record, o.context).catch(() => {});
     return { token: next.access };
@@ -104,13 +104,31 @@ export async function openMcpAccess(deps: McpAccessDeps, o: { userId: string; se
 }
 
 /**
+ * 연결로 MCP 서버에 보낼 수단. 노드가 토큰을 드는 연결은 토큰이 비고 `fetch` 가 노드를 거친다.
+ */
+export async function openMcp(
+  deps: McpAccessDeps,
+  o: { userId: string; server: McpServerConfig; fetch: McpFetch; guard: GuardOptions; context: string; force?: boolean },
+): Promise<{ token: string; fetch: McpFetch }> {
+  const where = and(eq(mcpConnections.userId, o.userId), eq(mcpConnections.serverId, o.server.id));
+  const [row] = deps.vault?.connected ? await deps.db.select().from(mcpConnections).where(where).limit(1) : [];
+  if ((row?.keyRecord as VaultRecord | null | undefined)?.kind !== 'oauth') return { token: await openMcpAccess(deps, o), fetch: o.fetch };
+  return { token: '', fetch: await nodeMcpFetch(deps, row as typeof mcpConnections.$inferSelect, o) };
+}
+
+/**
  * 버리는 기록을 정리한다(worker). [revoke] 면 서버에 철회를 먼저 부른다. 철회에 실패해도 기록은 버리고 던진다.
  * 접근이 꺼져 있으면 `McpClosed('locked')`.
  */
 export async function releaseRecord(
   vault: SecretVault,
-  o: { userId: string; record: VaultRecord; server: McpServerConfig | undefined; fetch: McpFetch; revoke: boolean; context: string },
+  o: { userId: string; record: VaultRecord; server: McpServerConfig | undefined; fetch: McpFetch; revoke: boolean; context: string; env?: Record<string, string | undefined> },
 ): Promise<void> {
+  // 노드가 토큰을 든 기록은 노드에 맡긴 값이 아니라 버릴 것이 없고 회수만 한다.
+  if (o.record.kind === 'oauth') {
+    if (o.revoke) await revokeNodeRecord(vault, { ...o, record: o.record as NodeMcpRecord });
+    return;
+  }
   try {
     if (o.revoke && o.server) await revokeSecret(await openSecret(vault, { userId: o.userId, record: o.record, server: o.server, context: o.context }), o.fetch);
   } finally {

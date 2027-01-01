@@ -1,3 +1,4 @@
+import BackgroundTasks
 import PickleShared
 import SwiftUI
 import UIKit
@@ -6,6 +7,7 @@ import WidgetKit
 @main
 struct iOSApp: App {
     private let pickle: IosApp
+    @Environment(\.scenePhase) private var scenePhase
 
     init() {
         let pickle = IosApp(
@@ -20,7 +22,9 @@ struct iOSApp: App {
             widgetGroup: setting("PickleAppGroup"),
             widgetKeychainGroup: setting("PickleKeychainGroup"),
             widgetReloader: TimelineReloader(),
-            liveUrl: setting("PickleLiveURL")
+            liveUrl: setting("PickleLiveURL"),
+            vaultNodeTrust: setting("PickleVaultNodeTrust"),
+            keySync: setting("PickleKeySync")
         )
         self.pickle = pickle
         // 위젯 버튼의 인텐트는 앱 프로세스에서 돈다.
@@ -37,7 +41,26 @@ struct iOSApp: App {
                 // 위젯의 몸통을 누르면 채팅이다.
                 .onContinueUserActivity(pickleWidgetKind) { _ in pickle.openFromWidget(call: false) }
         }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .background { scheduleKeepAccess() }
+        }
+        // 백그라운드 새로 고침. 켜 둔 접근의 유지 기간을 다시 시작한다.
+        .backgroundTask(.appRefresh(keepAccessTask)) { @MainActor in
+            scheduleKeepAccess()
+            await withCheckedContinuation { continuation in
+                pickle.refreshInBackground { continuation.resume() }
+            }
+        }
     }
+}
+
+private let keepAccessTask = "app.pickleclone.keep-access"
+
+/// 시스템이 고른 때에 한 번 깨운다. 하루보다 자주 바라지 않는다(가장 짧은 유지 기간이 하루다).
+private func scheduleKeepAccess() {
+    let request = BGAppRefreshTaskRequest(identifier: keepAccessTask)
+    request.earliestBeginDate = Date(timeIntervalSinceNow: 6 * 3600)
+    try? BGTaskScheduler.shared.submit(request)
 }
 
 struct Root: UIViewControllerRepresentable {

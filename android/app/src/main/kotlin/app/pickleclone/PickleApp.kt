@@ -130,7 +130,7 @@ open class PickleApp : Application() {
             VaultApi(serverUrl),
             sessions,
             masterKeys,
-            nodeVerifier(BuildConfig.VAULT_NODE_PLATFORM),
+            nodeVerifier(BuildConfig.VAULT_NODE_TRUST),
             pendingKeys,
         )
     }

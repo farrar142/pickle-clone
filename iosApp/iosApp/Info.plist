@@ -44,6 +44,10 @@
 	<string>$(PICKLE_SERVER_URL)</string>
 	<key>PickleLiveURL</key>
 	<string>$(PICKLE_LIVE_URL)</string>
+	<key>PickleVaultNodeTrust</key>
+	<string>$(PICKLE_VAULT_NODE_TRUST)</string>
+	<key>PickleKeySync</key>
+	<string>$(PICKLE_KEY_SYNC)</string>
 	<key>PickleAppScheme</key>
 	<string>$(PICKLE_APP_SCHEME)</string>
 	<key>CFBundleURLTypes</key>
@@ -87,6 +91,11 @@
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>audio</string>
+		<string>fetch</string>
+	</array>
+	<key>BGTaskSchedulerPermittedIdentifiers</key>
+	<array>
+		<string>app.pickleclone.keep-access</string>
 	</array>
 	<key>UILaunchScreen</key>
 	<dict/>

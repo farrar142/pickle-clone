@@ -498,6 +498,48 @@
       "when": 1798732007081,
       "tag": "0070_vault_info",
       "breakpoints": true
+    },
+    {
+      "idx": 71,
+      "version": "7",
+      "when": 1798774150735,
+      "tag": "0071_account_suspension",
+      "breakpoints": true
+    },
+    {
+      "idx": 72,
+      "version": "7",
+      "when": 1798776080462,
+      "tag": "0072_notify_chat",
+      "breakpoints": true
+    },
+    {
+      "idx": 73,
+      "version": "7",
+      "when": 1798776786710,
+      "tag": "0073_never_contact",
+      "breakpoints": true
+    },
+    {
+      "idx": 74,
+      "version": "7",
+      "when": 1798777488689,
+      "tag": "0074_mail_send",
+      "breakpoints": true
+    },
+    {
+      "idx": 75,
+      "version": "7",
+      "when": 1798779806991,
+      "tag": "0075_dismissed_suggestions",
+      "breakpoints": true
+    },
+    {
+      "idx": 76,
+      "version": "7",
+      "when": 1798780647580,
+      "tag": "0076_seen_urls",
+      "breakpoints": true
     }
   ]
 }

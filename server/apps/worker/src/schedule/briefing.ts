@@ -311,7 +311,7 @@ export async function deliverBriefing(deps: FeatureDeps, runId: string): Promise
       .for('update', { of: scheduleRuns });
     if (!live || !UNFINISHED_RUNS.includes(live.status)) return null;
     const [sent] = await tx.select({ id: cards.id }).from(cards).where(eq(cards.briefingRunId, runId)).limit(1);
-    if (sent) return { envs: [], sent: false };
+    if (sent) return { envs: [], sent: false, asks: false };
     // 읽는 사이에 끊었거나 끈 연결의 것은 넣지 않는다.
     const now = await tx.select({ id: connections.id, mailOn: connections.mailOn, calendarOn: connections.calendarOn }).from(connections).where(and(eq(connections.userId, userId), eq(connections.status, 'connected'))).for('share');
     const mailOk = new Set(now.filter((c) => c.mailOn).map((c) => c.id));
@@ -333,17 +333,18 @@ export async function deliverBriefing(deps: FeatureDeps, runId: string): Promise
     if (decisions.length > 0) sections.push({ title: '결정할 일', lines: decisions });
     if (scheduled && scheduled.lines.length > 0) sections.push({ title: '오늘의 예약한 작업', lines: scheduled.lines, ...(scheduled.external ? { external: true } : {}) });
     // 08:00~08:10 에 가는 브리핑은 밤사이 모은 것의 알림을 대신한다(명세 11 §11).
-    const held = inBriefingWindow(deps.now(), timeZone) ? (await takeHeld(tx, userId)).count : 0;
+    const taken = inBriefingWindow(deps.now(), timeZone) ? await takeHeld(tx, userId) : null;
+    const held = taken?.count ?? 0;
     const read = locked ? LOCKED_NOTE : mails?.failed || events?.failed ? UNREAD_NOTE : sections.length === 0 && held === 0 ? EMPTY_NOTE : null;
     const note = [read, hint, ...(phone && phone.items === null ? [PHONE_UNREAD_TEXT] : []), ...(held > 0 ? [heldBriefingLine(held)] : [])].filter(Boolean).join('\n') || null;
     const state: BriefingCardState = { runId, title: BRIEFING_TITLE, sections, note };
     const { envs } = await insertCard(tx, { userId, bundleRef: BRIEFING_CARD_REF, state, briefingRunId: runId });
-    return { envs, sent: true };
+    return { envs, sent: true, asks: !!taken?.asks };
   });
   if (!out) return;
   for (const env of out.envs) await publishEnvelope(deps.redis, userId, env);
   await finishRun(deps, runId, 'succeeded');
-  if (out.sent) await deps.push.sendNotice?.(userId, { type: 'briefing', title: READY_PUSH_TITLE });
+  if (out.sent) await deps.push.sendNotice?.(userId, { type: 'briefing', title: READY_PUSH_TITLE }, out.asks ? { chatPost: false } : undefined);
 }
 
 /** 오늘의 휴대폰 일정. 휴대폰이 답하지 않으면 `items` 가 null 이다. */
@@ -397,7 +398,7 @@ async function startBriefings(deps: FeatureDeps): Promise<void> {
   const rows = await deps.db
     .select({ id: users.id, state: users.briefingState, timezone: users.timezone })
     .from(users)
-    .where(and(eq(users.onboardingStep, 'done'), isNull(users.deletingAt), isNull(users.deletedAt), or(isNull(users.briefingState), inArray(users.briefingState, ['due', 'offered']))))
+    .where(and(eq(users.onboardingStep, 'done'), isNull(users.deletingAt), isNull(users.deletedAt), isNull(users.suspendedAt), or(isNull(users.briefingState), inArray(users.briefingState, ['due', 'offered']))))
     .limit(START_BATCH);
   for (const u of rows) {
     try {

@@ -31,10 +31,15 @@ async function lookUpName(deps: FeatureDeps, userId: string, name: string): Prom
     try {
       const source = await openMailSource(deps, { userId, connectionId: id, context: '받는 사람 찾기' });
       try {
-        const mails = await source.summaries(await source.list({ box: 'inbox', text: name, limit: SEARCH_LIMIT }));
-        for (const mail of mails) {
-          const from = parseFrom(mail.from);
-          if (from && squash(from.name).includes(squash(name))) found.add(from.address);
+        const match = (header: string) => {
+          const who = parseFrom(header);
+          if (who && squash(who.name).includes(squash(name))) found.add(who.address);
+        };
+        for (const mail of await source.summaries(await source.list({ box: 'inbox', text: name, limit: SEARCH_LIMIT }))) match(mail.from);
+        // 내가 보내기만 한 사람은 보낸 메일의 받는 사람에 있다.
+        for (const id of await source.list({ box: 'sent', text: name, limit: CANDIDATES_MAX })) {
+          const headers = await source.headers?.(id);
+          for (const part of headers?.to.match(/(?:"(?:[^"\\]|\\.)*"|[^,])+/g) ?? []) match(part);
         }
       } finally {
         await source.close();
@@ -51,16 +56,19 @@ export const attendeeList = (input: unknown): string[] => {
   return Array.isArray(v) ? [...new Set(v.filter((a): a is string => typeof a === 'string').map((a) => a.trim()).filter(Boolean))].slice(0, 20) : [];
 };
 
-export async function resolveAttendees(deps: FeatureDeps, userId: string, wanted: string[], said: string[]): Promise<Resolved> {
+/** [field] 는 거절 글에 적는 칸 이름이다. */
+export async function resolveAttendees(deps: FeatureDeps, userId: string, wanted: string[], said: string[], field = 'attendees'): Promise<Resolved> {
   const spoken = said.join('\n').toLowerCase();
+  // 친 주소는 통째로 같아야 한다(다른 주소의 일부는 받지 않는다). 뒤에 붙은 조사는 주소가 아니다.
+  const typed = new Set(spoken.match(/[a-z0-9._%+-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,}/g) ?? []);
   const choices: string[][] = [];
   for (const item of wanted) {
     if (item.includes('@')) {
-      if (!ADDRESS.test(item) || !spoken.includes(item.toLowerCase())) return { ok: false, text: '사용자가 직접 친 주소만 attendees 에 넣는다. 주소가 없으면 이름을 넣거나 사용자에게 묻는다.' };
+      if (!ADDRESS.test(item) || !typed.has(item.toLowerCase())) return { ok: false, text: `사용자가 직접 친 주소만 ${field} 에 넣는다. 주소가 없으면 이름을 넣거나 사용자에게 묻는다.` };
       choices.push([item.toLowerCase()]);
       continue;
     }
-    if (!spoken.includes(item.toLowerCase())) return { ok: false, text: 'attendees 의 이름은 사용자가 말한 그대로 넣는다.' };
+    if (!spoken.includes(item.toLowerCase())) return { ok: false, text: `${field} 의 이름은 사용자가 말한 그대로 넣는다.` };
     const found = await lookUpName(deps, userId, item);
     if (found.length === 0) return { ok: false, text: `${item} 님의 메일 주소를 찾지 못했어요. 주소를 직접 적어 주세요.`, say: true };
     choices.push(found);

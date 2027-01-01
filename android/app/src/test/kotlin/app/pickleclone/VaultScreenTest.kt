@@ -1,5 +1,8 @@
 package app.pickleclone
 
+import app.pickleclone.vault.VaultResult
+import app.pickleclone.vault.KeyState
+import app.pickleclone.ui.LocalDeviceName
 import android.view.ViewGroup
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityNodeInfo
@@ -51,6 +54,7 @@ import app.pickleclone.ui.KeySetupScreen
 import app.pickleclone.ui.LocalDeviceUnlock
 import app.pickleclone.ui.resources.Res
 import app.pickleclone.ui.resources.vault_log_days
+import org.robolectric.shadows.ShadowDialog
 import org.jetbrains.compose.resources.getString
 import app.pickleclone.ui.rowDetail
 import app.pickleclone.vault.AccountKeys
@@ -275,6 +279,27 @@ class VaultScreenTest {
         gate.countDown()
         rule.waitUntil(5_000) { !vault.setupOpen.value }
         assertArrayEquals(node.keyStore.keys.getValue(FakeVault.USER), phone.keys.getValue(FakeVault.USER))
+    }
+
+    @Test
+    fun 동기화를_켠_iPhone_은_이름을_넣어_알리고_늦게_온_키를_다시_찾아_쓴다() {
+        val blocks = FakeBlockStore()
+        oldPhoneMakesKey(blocks)
+        val made = blocks.entries.values.single().copyOf()
+        // 다른 기기의 새 키가 아직 오지 않았다. 이 기기에는 옛 키가 있다.
+        val phone = FakeKeyStore().apply { save(FakeVault.USER, AccountKeys.newMasterKey()) }
+        blocks.entries.replaceAll { _, _ -> phone.keys.getValue(FakeVault.USER).copyOf() }
+        val vault = node.vault(Harness(server), keys = BackedUpMasterKeyStore(phone, blocks, shared = true))
+        vault.openSetup()
+        rule.setContent {
+            PickleTheme { CompositionLocalProvider(LocalDeviceName provides "iPhone") { KeySetupScreen(vault) {} } }
+        }
+        awaitText("이 iPhone의 암호화 키가\n달라요")
+        rule.onNodeWithText("같은 Apple 계정의 기기에서 키를 가져오는 데 몇 분 걸릴 수 있어요.").assertExists()
+
+        blocks.entries.replaceAll { _, _ -> made }
+        assertEquals(KeyState.Ready, runBlocking { (vault.status() as VaultResult.Ok).value.key })
+        assertArrayEquals(made, phone.keys.getValue(FakeVault.USER))
     }
 
     @Test
@@ -759,13 +784,13 @@ class VaultScreenTest {
     }
 
     @Test
-    fun 확인된_기록만_있으면_기록_확인을_말하지_않는다() {
+    fun 확인된_기록만_있으면_모두_확인됐다고_말한다() {
         makeKey()
         runBlocking { assertNull(vault.turnOn()) }
         node.event(System.currentTimeMillis(), "totp_code", """{"t":"totp_code","name":"LOGIN_FAKE","record_id":"gone","context":"가짜 메모"}""")
         openLog()
+        awaitText("모두 확인됐어요")
         scrollTo("가짜 메모")
-        rule.onNodeWithText("처음 남긴 그대로예요").assertDoesNotExist()
     }
 
     private fun openLog() {
@@ -773,6 +798,11 @@ class VaultScreenTest {
         awaitText("접근 기록")
         click("접근 기록")
         awaitText("저장할 때 암호화해요")
+    }
+
+    private fun openSettings() {
+        rule.onNodeWithText("설정").performClick()
+        awaitText("접근 유지 기간")
     }
 
     private fun scrollTo(text: String) = rule.onNode(hasScrollToNodeAction()).performScrollToNode(hasText(text))
@@ -797,11 +827,11 @@ class VaultScreenTest {
         openLog()
 
         rule.onNodeWithText("지금 방식에서는 서버 관리자가 저장한 값을 볼 수 있어요.").assertExists()
-        // 내용을 잃은 기록이 있어 횟수는 「이상」이다. 로그인(인증번호) 1, 카드 0, 비밀 정보 1.
-        rule.onAllNodesWithText("1 이상").assertCountEquals(2)
-        rule.onNodeWithText("0 이상").assertExists()
+        // 값을 꺼낸 일은 읽기다. 내용을 못 받은 것도 이름으로 센다.
+        rule.onNodeWithText("3").assertExists()
+        rule.onAllNodesWithText("0").assertCountEquals(3)
         assertEquals(true, secured())
-        rule.onNodeWithText("확인하지 못한 기록이 있어요", substring = true).assertExists()
+        rule.onNodeWithText("기록 1건이 빠졌어요", substring = true).assertExists()
         rule.onNodeWithText("처음 남긴 그대로예요").assertDoesNotExist()
         scrollTo("가짜 메모")
         rule.onNodeWithText("가짜 메모").performClick()
@@ -827,8 +857,7 @@ class VaultScreenTest {
         makeKey()
         runBlocking { assertNull(vault.turnOn()) }
         openLog()
-        rule.onNodeWithText("처음 남긴 그대로예요").assertDoesNotExist()
-        scrollTo("카드·연결 접근 끄기")
+        openSettings()
         rule.onNodeWithTag(ACCESS_DAYS_TAG).performSemanticsAction(SemanticsActions.SetProgress) { it(7f) }
         awaitText(runBlocking { getString(Res.string.vault_log_days, rule.activity.getString(R.string.app_name), 7) })
         rule.waitUntil(5_000) { node.commands.last().getValue("type").jsonPrimitive.content == "set" && node.settings.size == 2 }
@@ -836,7 +865,7 @@ class VaultScreenTest {
         rule.waitUntilExactlyOneExists(hasText("카드·연결 접근 끄기") and isEnabled(), 5_000)
         click("카드·연결 접근 끄기")
         rule.waitUntil(5_000) { rule.onAllNodesWithText("카드·연결 접근 끄기").fetchSemanticsNodes().isEmpty() }
-        scrollTo("카드·연결 접근이 꺼져 있어요")
+        awaitText("카드·연결 접근이 꺼져 있어요")
         assertEquals("off", node.types.last())
         // 끈 뒤의 맡기기는 접근이 꺼졌다고 답해 접근 카드가 먼저 뜬다.
         runBlocking { assertEquals(VaultError.AccessOff, vault.handOver("req-1", "shop.example", "000000")) }
@@ -858,9 +887,12 @@ class VaultScreenTest {
         makeKey()
         runBlocking { assertNull(vault.turnOn()) }
         openLog()
-        rule.onNode(hasScrollToNodeAction()).performScrollToNode(hasTestTag(ACCESS_DAYS_TAG))
+        openSettings()
         rule.waitForIdle()
-        val view = (rule.activity.findViewById<ViewGroup>(android.R.id.content).getChildAt(0) as ViewGroup).getChildAt(0)
+        // 시트는 제 창에 뜬다.
+        val sheet = ShadowDialog.getLatestDialog().window!!.decorView
+        val view = generateSequence(listOf(sheet)) { level -> level.flatMap { v -> if (v is ViewGroup) (0 until v.childCount).map(v::getChildAt) else emptyList() }.ifEmpty { null } }
+            .flatten().first { it.systemGestureExclusionRects.isNotEmpty() }
         val excluded = view.systemGestureExclusionRects
         assertEquals("$excluded", true, excluded.any { it.left <= 0 && it.right >= view.width && it.height() > 0 })
     }
@@ -971,8 +1003,7 @@ class VaultScreenTest {
         makeKey()
         runBlocking { assertNull(vault.turnOn()) }
         openLog()
-        scrollTo("카드·연결 접근 끄기")
-        rule.onNodeWithText("접근 유지 기간").assertExists()
+        openSettings()
         // 값과 오른쪽 끝 눈금.
         rule.onAllNodesWithText("30일").assertCountEquals(2)
     }
@@ -1002,9 +1033,8 @@ class VaultScreenTest {
         node.event(now - 1, "secret_release", """{"t":"secret_release","name":"ONCE_FAKE","context":"[인증번호] 가짜 메모"}""")
         node.event(now - 2, "one_time_discard", """{"t":"one_time_discard","context":"[인증번호] 쓴 값 지우기"}""")
         openLog()
-        // 로그인 2(비밀번호·인증번호), 비밀 정보 0.
         rule.onNodeWithText("2").assertExists()
-        rule.onAllNodesWithText("0").assertCountEquals(2)
+        rule.onAllNodesWithText("0").assertCountEquals(3)
         scrollTo("비밀번호를 넣었어요")
         scrollTo("인증번호를 넣었어요")
         rule.onNodeWithText("가짜 메모").assertExists()
@@ -1025,8 +1055,8 @@ class VaultScreenTest {
             )
         }
         openLog()
-        // 최근 7일의 카드는 한 번이다.
-        rule.onNodeWithText("1").assertExists()
+        // 카드 번호와 CVC 를 꺼낸 것은 읽기 둘이다.
+        rule.onNodeWithText("2").assertExists()
         scrollTo("가짜 주문 · pay.example")
         rule.onAllNodesWithText("카드를 넣었어요").assertCountEquals(1)
         rule.onNodeWithText("CVC를 넣었어요").assertDoesNotExist()
@@ -1034,6 +1064,70 @@ class VaultScreenTest {
         awaitText("넣은 값")
         rule.onNodeWithText("카드 번호, CVC").assertExists()
         rule.onNodeWithText("shop.example").assertExists()
+    }
+
+    @Test
+    fun 앱에_보낸_요청은_한_줄로_세고_상세에_보낸_요청이_있다() {
+        makeKey()
+        runBlocking { assertNull(vault.turnOn()) }
+        val now = System.currentTimeMillis()
+        listOf("messages", "labels").forEachIndexed { i, path ->
+            node.event(
+                now + i, "provider_request",
+                """{"t":"provider_request","provider":"google_workspace","method":"GET","host":"gmail.googleapis.com","path":"/$path","context":"가짜 확인"}""",
+            )
+        }
+        openLog()
+        scrollTo("Gmail 읽기")
+        rule.onNodeWithText("2번 · 가짜 확인").assertExists()
+        rule.onNodeWithText("Gmail 읽기").performClick()
+        awaitText("보낸 요청들")
+        rule.onNodeWithText("GET gmail.googleapis.com/labels", substring = true).assertExists()
+    }
+
+    @Test
+    fun 값을_꺼내_쓴_앱의_줄에는_호스트가_있고_상세에_원문이_없다고_보인다() {
+        makeKey()
+        runBlocking { assertNull(vault.turnOn()) }
+        node.event(
+            System.currentTimeMillis(), "secret_release",
+            """{"t":"secret_release","name":"CONN_FAKE","record_id":"gone","origin":"https://api.todo.example","context":"FakeTodo list_tasks"}""",
+        )
+        openLog()
+        scrollTo("연결한 서비스")
+        rule.onNodeWithText("FakeTodo list_tasks · api.todo.example").assertExists()
+        rule.onNodeWithText("연결한 서비스").performClick()
+        awaitText("서버가 값을 꺼내 보낸 것이라 요청 원문은 없어요")
+    }
+
+    @Test
+    fun 접근을_끄면_연결된_앱의_배너에_보인다() {
+        makeKey()
+        runBlocking {
+            assertNull(vault.turnOn())
+            assertNull(vault.turnOff())
+        }
+        openApps()
+        awaitText("카드·연결 접근이 꺼져 있어요")
+        rule.onNodeWithText("저장할 때 암호화해요").assertExists()
+    }
+
+    @Test
+    fun 백그라운드에서_깨어나면_켜_둔_접근만_다시_시작한다() {
+        makeKey()
+        runBlocking { assertNull(vault.turnOff()) }
+        val off = node.types.size
+        runBlocking { vault.onBackground() }
+        assertEquals(off, node.types.size)
+        runBlocking {
+            assertNull(vault.turnOn())
+            vault.onBackground()
+        }
+        assertEquals("renew", node.types.last())
+        val sent = node.types.size
+        // 한 시간 안에는 다시 보내지 않는다.
+        runBlocking { vault.onBackground() }
+        assertEquals(sent, node.types.size)
     }
 
     @Test

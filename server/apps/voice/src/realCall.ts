@@ -22,7 +22,7 @@ import {
   type AgentStep,
   hitsNever,
 } from '@pickle/agent';
-import { type DbExecutor, phoneBlocks, phoneCalls, phoneLines, phoneQuestions, phoneUsage, pickles, users } from '@pickle/db';
+import { contacts, type DbExecutor, phoneBlocks, phoneCalls, phoneLines, phoneQuestions, phoneUsage, pickles, users } from '@pickle/db';
 import { type Envelope,
   activateCall,
   blockPhoneNumber,
@@ -204,7 +204,8 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
   const [[owner], [pickle], never, spoken, [usage]] = await Promise.all([
     db.select({ name: users.name, timezone: users.timezone }).from(users).where(eq(users.id, userId)),
     db.select({ name: pickles.name }).from(pickles).where(eq(pickles.userId, userId)),
-    neverTexts(db, userId),
+    // 그 연락처에게 거는 전화면 그 사람에게만 말하지 않는 것도 든다.
+    (phone.contactId ? db.select({ peer: contacts.peerUserId }).from(contacts).where(eq(contacts.id, phone.contactId)) : Promise.resolve([])).then(([c]) => neverTexts(db, userId, c?.peer)),
     db.select({ seq: phoneLines.seq, speaker: phoneLines.speaker, text: phoneLines.text }).from(phoneLines).where(eq(phoneLines.phoneCallId, phoneCallId)).orderBy(asc(phoneLines.seq)),
     db.select({ reserved: phoneUsage.reservedMinutes }).from(phoneUsage).where(eq(phoneUsage.callId, callId)),
   ]);

@@ -1,5 +1,6 @@
 package app.pickleclone.ui.basics
 
+import app.pickleclone.ui.saveFailure
 import app.pickleclone.ui.resources.sharing_group_empty
 import app.pickleclone.ui.call.rememberPhoneIdentity
 import app.pickleclone.ui.proactive.LocalProactive
@@ -44,8 +45,11 @@ import app.pickleclone.ui.resources.error_save_failed
 import app.pickleclone.ui.resources.sharing_default_invite
 import app.pickleclone.ui.resources.sharing_defaults
 import app.pickleclone.ui.resources.sharing_group
-import app.pickleclone.ui.resources.sharing_move
-import app.pickleclone.ui.resources.sharing_move_title
+import app.pickleclone.ui.resources.sharing_add
+import app.pickleclone.ui.resources.sharing_add_title
+import app.pickleclone.ui.resources.sharing_limits
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import app.pickleclone.ui.resources.sharing_wider
 import org.jetbrains.compose.resources.pluralStringResource
 import kotlinx.coroutines.launch
@@ -66,9 +70,9 @@ internal fun SharingScreen() {
 private fun SharingList(ui: ContactsUi, list: Contacts, reload: () -> Unit) {
     val defaults = rememberLoad(Unit) { ui.service.sharingDefaults() }
     val scope = rememberCoroutineScope()
-    var picking by remember { mutableStateOf(false) }
+    // 「추가하기」를 누른 단계. null 이면 목록을 보인다.
+    var adding by remember { mutableStateOf<String?>(null) }
     var picked by remember { mutableStateOf(emptySet<String>()) }
-    var choosing by remember { mutableStateOf(false) }
     var widening by remember { mutableStateOf<String?>(null) }
     var choosingDefault by remember { mutableStateOf(false) }
     var choosingPhonebook by remember { mutableStateOf(false) }
@@ -82,9 +86,9 @@ private fun SharingList(ui: ContactsUi, list: Contacts, reload: () -> Unit) {
         if (busy) return
         busy = true
         scope.launch {
-            val ok = call() is ApiResult.Ok
-            failed = if (ok) null else Res.string.error_save_failed
-            if (ok) done()
+            val r = call()
+            failed = if (r is ApiResult.Ok) null else saveFailure(r, Res.string.error_save_failed)
+            if (r is ApiResult.Ok) done()
             busy = false
         }
     }
@@ -92,7 +96,7 @@ private fun SharingList(ui: ContactsUi, list: Contacts, reload: () -> Unit) {
         widening = null
         val ids = list.contacts.map { it.id }.filter { it in picked }
         save({ ui.service.move(ids, level) }) {
-            picking = false
+            adding = null
             picked = emptySet()
             reload()
         }
@@ -100,40 +104,55 @@ private fun SharingList(ui: ContactsUi, list: Contacts, reload: () -> Unit) {
     fun widerCount(level: String) = list.contacts.count { it.id in picked && rank(it.level) < rank(level) }
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-        if (picking) {
-            PickleButton(stringResource(Res.string.sharing_move), { choosing = true }, wide, enabled = picked.isNotEmpty() && !busy)
-            PickleButton(stringResource(Res.string.cancel), { picking = false; picked = emptySet() }, wide, ButtonKind.Text)
-        } else if (list.contacts.isNotEmpty()) {
-            PickleButton(stringResource(Res.string.sharing_move), { picking = true }, wide, ButtonKind.Outline)
-        }
         failed?.let { ListRow(stringResource(it)) }
-        val imported = list.contacts.filter { it.fromPhonebook }.map { it.id }.toSet()
-        if (picking && imported.isNotEmpty()) {
-            val on = picked.containsAll(imported)
-            ListRow(
-                stringResource(Res.string.sharing_default_phonebook),
-                Modifier.toggleable(on, role = Role.Checkbox) { picked = if (on) picked - imported else picked + imported },
-                leading = { Checkbox(checked = on, onCheckedChange = null) },
+        val target = adding
+        if (target != null) {
+            val others = list.contacts.filter { it.level != target }
+            SectionTitle(stringResource(Res.string.sharing_add_title, stringResource(levelLabel(target))))
+            PickleButton(
+                stringResource(Res.string.sharing_add),
+                { if (widerCount(target) > 0) widening = target else move(target) },
+                wide,
+                enabled = picked.isNotEmpty() && !busy,
             )
-        }
-        for ((level, label) in CONTACT_LEVELS) {
-            val members = list.contacts.filter { it.level == level }
-            SectionTitle(stringResource(Res.string.sharing_group, stringResource(label), members.size))
-            if (members.isEmpty()) ListRow(stringResource(Res.string.sharing_group_empty), enabled = false)
-            for (c in members) {
-                if (picking) {
-                    val on = c.id in picked
-                    ListRow(
-                        c.shownName,
-                        Modifier.toggleable(on, role = Role.Checkbox) { picked = if (on) picked - c.id else picked + c.id },
-                        leading = { Checkbox(checked = on, onCheckedChange = null) },
-                    )
-                } else {
-                    ListRow(c.shownName)
+            PickleButton(stringResource(Res.string.cancel), { adding = null; picked = emptySet() }, wide, ButtonKind.Text)
+            val imported = others.filter { it.fromPhonebook }.map { it.id }.toSet()
+            if (imported.isNotEmpty()) {
+                val on = picked.containsAll(imported)
+                ListRow(
+                    stringResource(Res.string.sharing_default_phonebook),
+                    Modifier.toggleable(on, role = Role.Checkbox) { picked = if (on) picked - imported else picked + imported },
+                    leading = { Checkbox(checked = on, onCheckedChange = null) },
+                )
+            }
+            for (c in others) {
+                val on = c.id in picked
+                ListRow(
+                    c.shownName,
+                    Modifier.toggleable(on, role = Role.Checkbox) { picked = if (on) picked - c.id else picked + c.id },
+                    detail = stringResource(levelLabel(c.level)),
+                    leading = { Checkbox(checked = on, onCheckedChange = null) },
+                )
+            }
+            if (others.isEmpty()) ListRow(stringResource(Res.string.sharing_group_empty), enabled = false)
+        } else {
+            for ((level, label) in CONTACT_LEVELS) {
+                val members = list.contacts.filter { it.level == level }
+                SectionTitle(stringResource(Res.string.sharing_group, stringResource(label), members.size))
+                if (members.isEmpty()) ListRow(stringResource(Res.string.sharing_group_empty), enabled = false)
+                for (c in members) ListRow(c.shownName)
+                if (members.size < list.contacts.size) {
+                    PickleButton(stringResource(Res.string.sharing_add), { picked = emptySet(); adding = level }, wide, ButtonKind.Text)
                 }
             }
+            Text(
+                stringResource(Res.string.sharing_limits),
+                wide.padding(vertical = PickleTheme.spacing.sm),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
-        defaults.value?.let { now ->
+        defaults.value?.takeIf { adding == null }?.let { now ->
             SectionTitle(stringResource(Res.string.sharing_defaults))
             ListRow(
                 stringResource(Res.string.sharing_default_invite),
@@ -151,12 +170,6 @@ private fun SharingList(ui: ContactsUi, list: Contacts, reload: () -> Unit) {
         }
     }
 
-    if (choosing) {
-        LevelDialog(stringResource(Res.string.sharing_move_title), null, { choosing = false }) { level ->
-            choosing = false
-            if (widerCount(level) > 0) widening = level else move(level)
-        }
-    }
     widening?.let { level ->
         PickleConfirmDialog(
             title = pluralStringResource(Res.plurals.sharing_wider, widerCount(level), widerCount(level)),

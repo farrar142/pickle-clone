@@ -16,6 +16,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.selects.select
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlin.time.Instant
@@ -36,6 +38,8 @@ data class ChatItem(
     val failed: Boolean = false,
     /** 보낸 첨부가 서버에서 사라졌다. 다시 골라야 한다. */
     val attachmentsMissing: Boolean = false,
+    /** 보냈는데 응답을 못 받아 서버에 닿았는지 모른다. 눌러서 같은 `clientId` 로 다시 보낸다. */
+    val unconfirmed: Boolean = false,
     /** 서버가 적은 시각(ISO 8601). 보내는 중인 말은 비어 있다. */
     val createdAt: String = "",
     /** 답장이 가리키는 말. */
@@ -52,14 +56,33 @@ data class ChatItem(
     /** 메일·일정 같은 바깥 내용이 든 피클의 말(명세 06 §6). */
     val external: Boolean get() = role == "pickle" && (body["external"] as? JsonPrimitive)?.content == "true"
 
+    /** 답 속의 보낼 글. 입력창에 넣을 수 있다. */
+    val drafts: List<String> get() = if (role != "pickle") emptyList() else (body["drafts"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
+
+    /** 답이 도중에 끊긴 말풍선. */
+    val interrupted: Boolean get() = role == "pickle" && (body["interrupted"] as? JsonPrimitive)?.content == "true"
+
     /** 연락처에 없는 사람을 부탁받은 말. 아래에 「초대 링크 만들기」가 붙는다(명세 05 §4). */
     val offersInvite: Boolean get() = role == "pickle" && (body["invite"] as? JsonPrimitive)?.content == "true"
 
     /** 피클끼리 용건에서 온 말. 아래에 「용건 보기」가 붙는다. */
     val errandId: String? get() = if (role == "pickle") (body["errandId"] as? JsonPrimitive)?.content else null
 
+    /** 용건 말풍선의 상대. 연락처에 있을 때만 온다. */
+    val peer: BubblePeer? get() {
+        val peer = (body["peer"] as? JsonObject)?.takeIf { role == "pickle" } ?: return null
+        val id = (peer["contactId"] as? JsonPrimitive)?.content ?: return null
+        val name = (peer["name"] as? JsonPrimitive)?.content ?: return null
+        return BubblePeer(id, name)
+    }
+
+    /** 내가 단 이모지 반응(명세 21 §16.1). */
+    val reactions: List<String> get() = (body["reactions"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.content }.orEmpty()
+
     val choice: ChoiceCard? get() = if (kind == "choice") WireMessage(messageId ?: key, seq, role, kind, body).choiceCard() else null
 }
+
+data class BubblePeer(val contactId: String, val name: String)
 
 /** 화면에 있는 것보다 앞의 대화. [More] 는 더 있을 수 있고, [Start] 는 맨 처음까지 불러왔다. */
 enum class OlderHistory { Unknown, More, Loading, Failed, Start }
@@ -96,7 +119,35 @@ data class ChatState(
     val window: ChatWindow? = null,
     /** 답장하려고 고른 말. 다음에 보내는 말에 붙는다. */
     val replying: ReplyQuote? = null,
+    /** 보낸 말의 상태(말 id → [RECEIPT_SENT]·[RECEIPT_DELIVERED]·[RECEIPT_READ]). 이번에 보냈거나 알림을 받은 말만 있다. */
+    val receipts: Map<String, String> = emptyMap(),
+    /** 서버가 방금 거절한 말의 `clientId`. 화면이 입력창에 되돌리고 거둔다. */
+    val rejected: String? = null,
 )
+
+const val RECEIPT_SENT = "sent"
+const val RECEIPT_DELIVERED = "delivered"
+const val RECEIPT_READ = "read"
+
+/** 내 말에 붙는 상태(명세 21 §16.2). 실패·확인 필요는 말풍선이 따로 보인다. */
+enum class SendState { Queued, Sending, Sent, Delivered, Read }
+
+/** 상태를 붙일 말(내 마지막 말)의 key 와 그 상태. 붙일 것이 없으면 null. */
+fun lastSendState(items: List<ChatItem>, receipts: Map<String, String>, online: Boolean): Pair<String, SendState>? {
+    val at = items.indexOfLast { it.role == "user" && it.kind == "text" }
+    val item = items.getOrNull(at) ?: return null
+    if (item.failed || item.unconfirmed) return null
+    val state = if (item.pending) {
+        if (online) SendState.Sending else SendState.Queued
+    } else when (item.messageId?.let { receipts[it] }) {
+        RECEIPT_READ -> SendState.Read
+        RECEIPT_DELIVERED -> SendState.Delivered
+        RECEIPT_SENT -> SendState.Sent
+        // 앱을 다시 켜 알림이 없는 말: 뒤에 피클의 말이 있으면 읽은 것이다.
+        else -> if (item.body["answered"] != null || items.drop(at + 1).any { it.role == "pickle" }) SendState.Read else SendState.Sent
+    }
+    return item.key to state
+}
 
 /** 옛 구간(명세 16 §4). 최신 목록([ChatState.items])과 따로 두고, 최신 목록은 뒤에서 계속 받는다. */
 data class ChatWindow(
@@ -154,7 +205,11 @@ class ChatEngine(
     private val answerTimeout: suspend () -> Unit = { delay(10_000L) },
     /** 서버가 답을 받은 뒤 확정을 기다리는 시한. 서버가 붙드는 한도(60초)보다 길다. */
     private val confirmTimeout: suspend () -> Unit = { delay(75_000L) },
+    /** 보낸 말의 `message.ack` 를 기다리는 시간. 지나면 「확인 필요」다. */
+    private val sendTimeout: suspend () -> Unit = { delay(10_000L) },
 ) : ChatSearch {
+    val memory: ChatMemory get() = cache
+
     private val _state = MutableStateFlow(ChatState())
     val state: StateFlow<ChatState> = _state.asStateFlow()
 
@@ -225,6 +280,15 @@ class ChatEngine(
 
         data class Retry(val clientId: String) : Msg
 
+        data class Discard(val clientId: String) : Msg
+
+        data object RejectionSeen : Msg
+
+        data class SendTimeout(val gen: Int, val clientId: String) : Msg
+
+        /** 반응을 바꾼 뒤 서버가 돌려준 말. */
+        data class Reacted(val message: WireMessage) : Msg
+
         /** 답장할 말을 고르거나(null 이면) 푼다. */
         data class Reply(val quote: ReplyQuote?) : Msg
 
@@ -289,6 +353,7 @@ class ChatEngine(
     private val wake = Channel<Unit>(Channel.CONFLATED)
     private var tokenInUse: String? = null
     private val outbox = LinkedHashMap<String, OutboxEntry>() // clientId → 말 (보낸 순서)
+    private val inFlight = HashSet<String>() // 지금 연결로 보냈고 ack 가 없는 clientId
 
     /** 받아쓴 구간. 메모리에만 있어 앱을 다시 켜고 보내는 말에는 없다. */
     private val dictation = mutableMapOf<String, List<DictatedSpan>>()
@@ -345,7 +410,17 @@ class ChatEngine(
         if (t.isNotEmpty() || attachments.isNotEmpty()) inbox.trySend(Msg.Send(t, attachments, dictated))
     }
 
-    /** 서버가 받지 않은 말을 다시 보낸다. */
+    /** 거절된 말을 입력창으로 되돌렸다: 말풍선을 지운다. */
+    fun discard(clientId: String) {
+        inbox.trySend(Msg.Discard(clientId))
+    }
+
+    /** 거절을 알아챘다(말풍선은 실패로 남긴다). */
+    fun rejectionSeen() {
+        inbox.trySend(Msg.RejectionSeen)
+    }
+
+    /** 서버가 받지 않았거나 닿았는지 모르는 말을 다시 보낸다. */
     fun retry(clientId: String) {
         inbox.trySend(Msg.Retry(clientId))
     }
@@ -354,7 +429,7 @@ class ChatEngine(
     fun reply(item: ChatItem) {
         val id = item.messageId ?: return
         val text = item.text ?: item.attachments.joinToString(", ") { it.name }
-        inbox.trySend(Msg.Reply(ReplyQuote(id, item.seq, text.take(QUOTE_LENGTH))))
+        inbox.trySend(Msg.Reply(ReplyQuote(id, item.seq, text.take(QUOTE_LENGTH), role = item.role)))
     }
 
     fun cancelReply() {
@@ -365,6 +440,13 @@ class ChatEngine(
     suspend fun rewind(messageId: String): ApiResult<Unit> {
         val result = sessions.authorized { api.rewind(it, messageId) }
         if (result is ApiResult.Failure && result.status == 404) inbox.trySend(Msg.Refill) // 이미 지워진 말이 화면에 남았다.
+        return result
+    }
+
+    /** 말에 이모지 반응을 달거나 뗀다. */
+    suspend fun react(messageId: String, emoji: String, on: Boolean): ApiResult<WireMessage> {
+        val result = sessions.authorized { api.react(it, messageId, emoji, on) }
+        if (result is ApiResult.Ok) inbox.trySend(Msg.Reacted(result.value))
         return result
     }
 
@@ -423,6 +505,7 @@ class ChatEngine(
                     attempt = 0
                     historyApplied = false
                     outbox.clear()
+                    inFlight.clear()
                     outboxStore.save(emptyList())
                     pendingChoices.clear()
                     unconfirmed.clear()
@@ -468,22 +551,30 @@ class ChatEngine(
                     outbox[entry.clientId] = entry
                     if (m.dictated.isNotEmpty()) dictation[entry.clientId] = m.dictated
                     persistOutbox()
-                    if (hello) conn?.send(entry.frame())
-                    update { it.copy(items = it.items + entry.toItem(), replying = null) }
+                    // 말풍선이 보이는 때에는 이미 보냈다.
+                    if (hello) transmit(entry)
+                    update { it.copy(items = it.items + entry.toItem(), replying = null, rejected = null) }
                 }
                 is Msg.Reply -> update { it.copy(replying = m.quote) }
+                is Msg.Reacted -> { replace(m.message); saveCache() }
                 is Msg.Refill -> refill()
                 is Msg.Refilled -> applyRefill(m.resp)
                 is Msg.Retry -> {
-                    val item = _state.value.items.firstOrNull { it.clientId == m.clientId && it.failed && !it.attachmentsMissing }
+                    val item = _state.value.items.firstOrNull { it.clientId == m.clientId && ((it.failed && !it.attachmentsMissing) || it.unconfirmed) }
                     if (item != null) {
-                        val entry = OutboxEntry(m.clientId, item.text.orEmpty(), attachments = item.attachments, replyTo = item.replyTo)
+                        val entry = outbox[m.clientId] ?: OutboxEntry(m.clientId, item.text.orEmpty(), attachments = item.attachments, replyTo = item.replyTo)
                         outbox[m.clientId] = entry
                         persistOutbox()
-                        update { s -> s.copy(items = s.items.map { if (it.clientId == m.clientId) it.copy(failed = false, pending = true) else it }) }
-                        if (hello) conn?.send(entry.frame())
+                        if (hello) transmit(entry)
+                        update { s -> s.copy(items = s.items.map { if (it.clientId == m.clientId) it.copy(failed = false, pending = true, unconfirmed = it.unconfirmed && !hello) else it }) }
                     }
                 }
+                is Msg.Discard -> update { s ->
+                    val gone = s.items.firstOrNull { it.clientId == m.clientId && it.failed && it.messageId == null }
+                    s.copy(items = s.items - listOfNotNull(gone).toSet(), replying = s.replying ?: gone?.replyTo, rejected = null)
+                }
+                Msg.RejectionSeen -> update { it.copy(rejected = null) }
+                is Msg.SendTimeout -> if (m.gen == gen && m.clientId in inFlight) markUnconfirmed(setOf(m.clientId))
                 is Msg.Choose -> {
                     // 아직 안 고른 선택 카드만 받는다(이미 골랐으면 조용히 무시).
                     val open = (_state.value.items + _state.value.window?.items.orEmpty()).any { it.messageId == m.messageId && it.choice?.selected == null && it.choice != null }
@@ -525,6 +616,21 @@ class ChatEngine(
         } else {
             update { it.copy(answerFailed = it.answerFailed + requestId) }
         }
+    }
+
+    private fun transmit(entry: OutboxEntry) {
+        if (conn?.send(entry.frame()) != true) return
+        inFlight += entry.clientId
+        val g = gen
+        session.launch {
+            sendTimeout()
+            current.trySend(Msg.SendTimeout(g, entry.clientId))
+        }
+    }
+
+    private fun markUnconfirmed(ids: Set<String>) {
+        if (ids.isEmpty()) return
+        update { s -> s.copy(items = s.items.map { if (it.clientId in ids && it.messageId == null) it.copy(unconfirmed = true) else it }) }
     }
 
     private fun persistOutbox() = outboxStore.save(
@@ -771,6 +877,8 @@ class ChatEngine(
         conn = null
         hello = false
         awaitingReply.clear()
+        markUnconfirmed(inFlight.toSet())
+        inFlight.clear()
         update {
             it.copy(
                 answering = it.answering intersect it.answerReceived,
@@ -823,6 +931,7 @@ class ChatEngine(
             is ServerEvent.MessageAck -> onAck(ev)
             is ServerEvent.Error -> onRejected(ev)
             is ServerEvent.PermissionReceived -> onReceived(ev.requestId)
+            is ServerEvent.MessageReceipt -> receipt(ev.messageIds, ev.state)
             is ServerEvent.StatusChanged -> update { it.copy(status = ev.text) }
             is ServerEvent.PickleReady -> _events.tryEmit(ChatEvent.PickleReady)
             is ServerEvent.CardCreated -> if (cards.loadSnapshot(ev.cardId, ev.state, ev.id ?: 0)) { saveCache(); publishCards(); reconcileAnswers() }
@@ -846,7 +955,7 @@ class ChatEngine(
     /** 붙은 뒤 못 보낸 것을 같은 `clientId` 로 다시 보낸다(서버가 중복을 막는다). */
     private fun resendPending() {
         val c = conn ?: return
-        for (entry in outbox.values) c.send(entry.frame())
+        for (entry in outbox.values.toList()) transmit(entry)
         // 선택은 서버가 한 번만 받으므로 보낸 뒤에는 잊는다.
         for ((messageId, choiceId) in pendingChoices) c.send(ClientMessages.choose(messageId, choiceId))
         pendingChoices.clear()
@@ -874,11 +983,12 @@ class ChatEngine(
         }
         val id = ev.clientId ?: return
         if (outbox.remove(id) == null) return
+        inFlight -= id
         persistOutbox()
         val missing = ev.code == "attachment_missing"
         // 답장한 말이 없어졌으면 다시 보낼 때는 답장 없이 보낸다.
         val gone = ev.code == "reply_missing"
-        update { s -> s.copy(items = s.items.map { if (it.clientId == id && it.messageId == null) it.copy(pending = false, failed = true, attachmentsMissing = missing, replyTo = if (gone) null else it.replyTo) else it }) }
+        update { s -> s.copy(items = s.items.map { if (it.clientId == id && it.messageId == null) it.copy(pending = false, failed = true, unconfirmed = false, attachmentsMissing = missing, replyTo = if (gone) null else it.replyTo) else it }, rejected = if (missing) s.rejected else id) }
     }
 
     /** [fromSeq] 부터의 말풍선을 화면과 기기에서 지운다. 아직 서버에 안 닿은 내 말은 남는다. */
@@ -932,14 +1042,22 @@ class ChatEngine(
 
     private fun onAck(ev: ServerEvent.MessageAck) {
         outbox.remove(ev.clientId)
+        inFlight -= ev.clientId
         persistOutbox()
+        receipt(listOf(ev.messageId), RECEIPT_SENT)
         update { s ->
             val already = s.items.any { it.messageId == ev.messageId }
             val items = if (already) s.items.filterNot { it.clientId == ev.clientId && it.messageId == null } else s.items.map {
-                if (it.clientId == ev.clientId && it.messageId == null) it.copy(messageId = ev.messageId, pending = false) else it
+                if (it.clientId == ev.clientId && it.messageId == null) it.copy(messageId = ev.messageId, pending = false, unconfirmed = false) else it
             }
             s.copy(items = items)
         }
+    }
+
+    /** 상태는 뒤로 가지 않는다(앞 차례가 이미 읽은 말에 늦게 「전달」이 올 수 있다). */
+    private fun receipt(ids: List<String>, state: String) {
+        val order = listOf(RECEIPT_SENT, RECEIPT_DELIVERED, RECEIPT_READ)
+        update { s -> s.copy(receipts = s.receipts + ids.filter { order.indexOf(state) > order.indexOf(s.receipts[it]) }.associateWith { state }) }
     }
 
     /** 불러온 말풍선만 바꾼다: 앞쪽의 옛 말이 새 말처럼 끝에 붙지 않게. */
@@ -999,7 +1117,18 @@ private const val QUOTE_LENGTH = 200
 @kotlinx.serialization.Serializable
 data class ChatSnapshot(val messages: List<WireMessage>)
 
-interface ChatCache {
+/** 화면이 기기에 두는 것: 쓰던 글과 마지막으로 본 자리. */
+interface ChatMemory {
+    fun draft(): String = ""
+
+    fun saveDraft(text: String) {}
+
+    fun readSeq(): Long = 0
+
+    fun saveReadSeq(seq: Long) {}
+}
+
+interface ChatCache : ChatMemory {
     fun load(): ChatSnapshot?
 
     fun save(snapshot: ChatSnapshot?)
@@ -1013,6 +1142,14 @@ interface ChatCache {
 
 /** [SessionStore] 에 JSON 으로 둔다. 깨졌거나 모르는 값이면 없는 것으로 친다. */
 class StoreChatCache(private val store: SessionStore) : ChatCache {
+    override fun draft(): String = store.chatDraft().orEmpty()
+
+    override fun saveDraft(text: String) = store.setChatDraft(text.ifEmpty { null })
+
+    override fun readSeq(): Long = store.chatReadSeq()?.toLongOrNull() ?: 0
+
+    override fun saveReadSeq(seq: Long) = store.setChatReadSeq(seq.toString())
+
     override fun load(): ChatSnapshot? = store.chatCache()?.let { runCatching { WireJson.decodeFromString(ChatSnapshot.serializer(), it) }.getOrNull() }?.takeIf { it.messages.isNotEmpty() }
 
     override fun save(snapshot: ChatSnapshot?) = store.setChatCache(snapshot?.let { WireJson.encodeToString(ChatSnapshot.serializer(), it) })

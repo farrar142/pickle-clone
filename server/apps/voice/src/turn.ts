@@ -1,4 +1,5 @@
 // 통화 차례(명세 07 §4·§6·§7, #513). 음성 에이전트(#511)는 이 모양만 부른다.
+import { authoredBy, rememberUrls } from '@pickle/core/base/seenUrls.js';
 import type { ModelMessage } from 'ai';
 import { contactRefusals } from '@pickle/core/base/contactGate.js';
 import { historyMarks, joinMarks, NO_MARKS, readNow, type Marks } from '@pickle/core/base/marks.js';
@@ -310,6 +311,7 @@ export function createCallTurn(deps: CallTurnDeps): CallTurn {
       }
       // 도구가 실패했으면 모델이 까닭을 보고 다시 말한다.
       if (toTask.length > 0 || results.length === 0 || spoke.length > 0) return correct();
+      await rememberUrls(db, userId, results.map((r) => r.text), authoredBy([...history, ...step.responseMessages]));
       history = [...history, ...step.responseMessages, toolResultMessage(results)];
       if (n === MAX_MODEL_CALLS && !said && blocked[0]) say(blocked[0].fallback);
     }

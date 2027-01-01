@@ -91,7 +91,7 @@ describe('답장 인용', () => {
     ws.send('message.send', { clientId, text: '이거 다시 설명해', replyTo: quoted.id });
     const created = await ws.until(() => ws.frames.find((f) => f.type === 'message.created' && (f.payload.message as { body: { text?: string } }).body.text === '이거 다시 설명해'));
     const sent = created.payload.message as { id: string; replyTo?: unknown };
-    const quote = { messageId: quoted.id, seq: quoted.seq, text: '메일에서 옮긴 말' };
+    const quote = { messageId: quoted.id, seq: quoted.seq, role: 'pickle', text: '메일에서 옮긴 말' };
     expect(sent.replyTo).toEqual(quote);
     const [row] = await h.t.db.select({ tainted: messages.tainted, outsideAt: messages.outsideAt }).from(messages).where(eq(messages.id, sent.id));
     expect(row!.tainted).toBe(true);

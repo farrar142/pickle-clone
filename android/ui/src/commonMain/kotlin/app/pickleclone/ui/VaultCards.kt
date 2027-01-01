@@ -574,16 +574,16 @@ fun KeyGate(
         is VaultResult.Ok -> when (s.value) {
             KeyState.Ready -> content()
             KeyState.NoServerKey -> KeyNotice(Res.string.vault_key_needed, Res.string.vault_create_key, modifier) { vault.openSetup(subject) }
-            KeyState.Mismatch -> KeyNotice(Res.string.vault_key_mismatch, Res.string.vault_new_key, modifier) { vault.openSetup(subject) }
+            KeyState.Mismatch -> KeyNotice(Res.string.vault_key_mismatch, Res.string.vault_new_key, modifier, deviceName()) { vault.openSetup(subject) }
         }
     }
     if ((state as? VaultResult.Ok)?.value != KeyState.Ready) otherwise()
 }
 
 @Composable
-private fun KeyNotice(message: StringResource, action: StringResource, modifier: Modifier, onClick: () -> Unit) {
+private fun KeyNotice(message: StringResource, action: StringResource, modifier: Modifier, device: String = "", onClick: () -> Unit) {
     Column(modifier, verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.sm)) {
-        Text(stringResource(message), style = MaterialTheme.typography.bodyMedium)
+        Text(stringResource(message, device), style = MaterialTheme.typography.bodyMedium)
         val armed = LocalCardArmed.current
         PickleButton(stringResource(action), { if (armed()) onClick() }, Modifier.fillMaxWidth(), enabled = armed())
     }

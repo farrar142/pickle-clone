@@ -1,4 +1,5 @@
 import type { ModelMessage, ToolSet } from 'ai';
+import { authoredBy, rememberUrls } from '../base/seenUrls.js';
 import { planText } from '../task/plan.js';
 import { fallbackOf, type RoundResult } from '../base/retried.js';
 import { and, desc, eq, gt, inArray, isNotNull, isNull, like, lt, notLike, or, lte, max, sql } from 'drizzle-orm';
@@ -25,6 +26,7 @@ import {
   NOT_CONFIGURED_TEXT,
   pickRouter,
   runAgentStep,
+  splitDrafts,
   withoutInternalMarks,
   BUTTON_MISSED_NOTE,
   BUTTON_MISSED_TEXT,
@@ -91,7 +93,7 @@ import {
 } from '@pickle/agent';
 import { isText, languageOf, localize, PERMISSION_CARD_REF, TAKEOVER_CARD_REF, TASK_CARD_REF, VAULT_CARD_REF, isPeerCardRef, PHONE_NIGHT_CARD_TEXT, PHONE_CARD_CLOSED_TEXT, PHONE_NUMBER_CHANGED_CARD_TEXT, PHONE_NUMBERS_CARD_REF, SCREEN_CARD_REF, MCP_ADD_CARD_REF, quotableText, saidText, type McpAddCardState, type ScreenCardState, UNANSWERED_MARK, usageExhaustedText } from '@pickle/protocol';
 import type { VaultCardState } from '@pickle/vault';
-import { clearPending, createTaskCard, hasOpenPhoneCard, identityKey, markPending, closeTask, postMessage, ensureUsage, publishStatus, quoteText, readUsage, STATUS_TTL_SECONDS, usagePromptLine, usageStanding, waitNonePending, type PeerDeps, type PermissionCardState, type TaskCardState } from '@pickle/events';
+import { clearPending, createTaskCard, hasOpenPhoneCard, identityKey, markPending, closeTask, postMessage, ensureUsage, publishReceipt, publishStatus, quoteText, readUsage, STATUS_TTL_SECONDS, usagePromptLine, usageStanding, waitNonePending, type PeerDeps, type PermissionCardState, type TaskCardState } from '@pickle/events';
 import type { ChatDeps } from './chat.js';
 import { attachmentSession, seesOf, withAttachments, withoutAttachmentFiles, type AttachmentDeps } from './attachmentContent.js';
 import { readNow } from '../base/marks.js';
@@ -208,6 +210,7 @@ export function createTurnRunner(router: ModelRouter, opts: TurnOptions = {}) {
     }
   };
   return async (deps: ChatDeps, userId: string, messageId: string): Promise<void> => {
+    await publishReceipt(deps.redis, userId, [messageId], 'delivered');
     // 소진이면 말을 묶는 판정도 하지 않는다.
     if ((await usageStanding(deps.db, userId, opts.now?.() ?? new Date())) !== 'ok') return one(deps, userId, messageId);
     const turns = await dueTurns(deps.db, pickRouter(router, userId).router, userId, messageId, opts.deadlineMs);
@@ -312,6 +315,8 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
     }
     let text: string;
     let system = false;
+    /** 답이 도중에 끊겼다: 앱이 표시하고 이어서 답하게 한다(명세 21 §16.2). */
+    let interrupted = false;
     let invite = false;
     /** 시험용 읽기 제공자를 거쳤으면 답에 붙일 표시(명세 18 §4). */
     let stubMark: string | null = null;
@@ -347,6 +352,7 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
         const view = await answeringView(db, m);
         const pendingText = view.pending.map((r) => (r.body as { text?: string }).text ?? '').filter(Boolean).join('\n');
         const saidIds = view.pending.map((r) => r.id);
+        await publishReceipt(redis, userId, saidIds, 'read');
         /** `quote` 검사가 보는 말: 둘러보기 「제안」에서 온 것은 뺀다. */
         // 제안에서 온 말의 차례는 앞의 말도 근거로 옮기지 않는다(카드·작업을 가리키는 때는 빼고).
         const quotable = hasTargets || quotableText(m.body) ? view.pending.map((r) => quotableText(r.body)).filter(Boolean).join('\n') : '';
@@ -460,7 +466,7 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
           const notes = [...(feature.running ? [`켜 둔 것: ${feature.running.join(', ') || '없음'}`] : []), ...(askedCard ? [(await hasOpenPhoneCard(db, userId)) ? CARD_MISSED_NOTE : NO_OPEN_CARD_NOTE] : []), ...(screenOnly ? [BUTTON_MISSED_NOTE] : []), ...(lookOnly ? [CONTACT_MISSED_NOTE] : []), ...(askedRelay ? [RELAY_ASKED_NOTE] : []), ...(askedChange ? [CHANGE_MISSED_NOTE] : []), ...(retriedStyle && !styleSet ? [STYLE_MISSED_NOTE] : []), ...(copiedRecord ? [RECORD_COPIED_NOTE] : [])];
           const step = await runAgentStep({
             router,
-            system: buildSystemPrompt({ said: languageOf(quotableText(m.body)) ?? languageOf(quotable) ?? u.locale, locale: u.locale, ...(opts.peer ? { peer: { ...peer, phonebook: feature.has(FIND_PHONEBOOK), canRead } } : {}), appointments, usage: await usagePromptLine(db, userId, opts.now?.() ?? new Date()), userName: u.name ?? '사용자', pickleName: state.pickleName, speechStyle: state.speechStyle, activeTasks: active, computer: opts.computerQueue !== undefined, autonomy: state.autonomy, rules: state.rules, records: state.records, addresses: state.addresses, done: await doneWork(db, userId), settingTools: true, ...(opts.accountDeletion ? { accountDeletion: true } : {}), waiting: state.waiting, buttonCards: state.buttons, running, lateAnswers, connected: feature.connected, guides: [...feature.guides, ...(attachments ? [ATTACHMENT_GUIDE] : [])], ...(opts.vault ? { vault: { secrets: await vaultSecrets(db, userId), turn: opts.computerQueue !== undefined } } : {}) }),
+            system: buildSystemPrompt({ said: languageOf(quotableText(m.body)) ?? languageOf(quotable) ?? u.locale, locale: u.locale, ...(opts.peer ? { peer: { ...peer, phonebook: feature.has(FIND_PHONEBOOK), canRead } } : {}), appointments, usage: await usagePromptLine(db, userId, opts.now?.() ?? new Date()), userName: u.name ?? '사용자', pickleName: state.pickleName, speechStyle: state.speechStyle, activeTasks: active, computer: opts.computerQueue !== undefined, autonomy: state.autonomy, rules: state.rules, records: state.records, addresses: state.addresses, done: await doneWork(db, userId), settingTools: true, drafts: true, ...(opts.accountDeletion ? { accountDeletion: true } : {}), waiting: state.waiting, buttonCards: state.buttons, running, lateAnswers, connected: feature.connected, guides: [...feature.guides, ...(attachments ? [ATTACHMENT_GUIDE] : [])], ...(opts.vault ? { vault: { secrets: await vaultSecrets(db, userId), turn: opts.computerQueue !== undefined } } : {}) }),
             messages: withAttachments(modelMessages, historyLength - 1, attached.parts),
             tools: screenOnly ? { [OPEN_SCREEN]: baseTools[OPEN_SCREEN]! } : lookOnly ? { [FIND_PHONEBOOK]: feature.tools[FIND_PHONEBOOK]! } : { ...baseTools, ...peerTools, ...(ahead ? without(feature.tools, LOOK_UP) : feature.tools), ...(movable ? cardToolSet() : {}) },
             abortSignal: deadline,
@@ -558,7 +564,7 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
             if (typeof name === 'string') sought.push(name);
           }
           const peerCalls = step.calls.filter((c) => isOwnerPeerToolName(c.name) && c.name in peerTools);
-          const peerContext = { db, redis, userId, messageId, saidAt: m.createdAt, said: quotable, before: quotableText(before?.body), peer: opts.peer, ...(bookKey ? { book: { secret: bookKey, sought } } : {}), ...(canRead ? { reader: { db, redis, now: opts.features!.deps.now, router: opts.features!.deps.router, personalDataProviders: opts.features!.deps.connect.personalDataProviders } } : {}) };
+          const peerContext = { db, redis, userId, messageId, saidAt: m.createdAt, said: quotable, before: quotableText(before?.body), router, peer: opts.peer, ...(bookKey ? { book: { secret: bookKey, sought } } : {}), ...(canRead ? { reader: { db, redis, now: opts.features!.deps.now, router: opts.features!.deps.router, personalDataProviders: opts.features!.deps.connect.personalDataProviders } } : {}) };
           const peerResults = await runPeerTools(peerContext, peerCalls);
           // 상대 피클의 말을 읽었다: 바깥 글이다(명세 21 §4).
           if (peerResults.some((r) => r.ok && r.call.name === READ_ERRAND)) {
@@ -621,6 +627,7 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
           }
           // 주지 않은 도구를 부르면 SDK 가 오류 결과를 붙인다. 결과는 우리가 붙이므로 겹치지 않게 뺀다.
           const responses = withoutResults(step.responseMessages, results.map((r) => r.call.id));
+          await rememberUrls(db, userId, results.map((r) => r.text), authoredBy([...modelMessages, ...step.responseMessages]));
           // 카드를 움직였으면 작업이 말한다. 서버 알림 말풍선이 나간 응답의 말도 같은 안내다(#192).
           const spoken = blocked.length > 0 || cardOutcome.moved || cardOutcome.refused || [...settingResults, ...peerResults, ...featureResults].some((r) => r.noticed) ? '' : step.text;
           if (cardOutcome.refused) await post({ text: cardOutcome.refused });
@@ -707,11 +714,13 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
         // 카드가 남아 있으면 「주문하지 않았어요」라고 하지 않고 그대로라고만 말한다.
         const kept = hasTargets && !moved;
         text = e instanceof LlmNotConfiguredError ? NOT_CONFIGURED_TEXT : unavailable ? TURN_UNAVAILABLE_TEXT : noResponse && !hasTargets ? TURN_NO_RESPONSE_TEXT : TURN_FAILED_TEXT;
+        interrupted = text === TURN_FAILED_TEXT;
         if (kept) text = `${text} ${TARGETS_KEPT_TEXT}`;
         if (!(e instanceof LlmNotConfiguredError)) logFailure(unavailable ? 'turn_unavailable' : 'turn_failed', { userId, messageId, elapsedMs: Date.now() - startedAt, deadlineHit: deadline.aborted }, e);
       }
       if (stubMark && !system) text = `${text}\n\n${localize(u.locale, stubMark)}`;
-      await post(system ? { text, [SYSTEM_BODY_FLAG]: true } : { text, ...(invite ? { invite: true } : {}) });
+      const reply = system ? null : splitDrafts(text);
+      await post(reply ? { text: reply.text, ...(reply.drafts.length > 0 ? { drafts: reply.drafts } : {}), ...(invite ? { invite: true } : {}) } : { text, [SYSTEM_BODY_FLAG]: true, ...(interrupted ? { interrupted: true } : {}) });
     } finally {
       clearInterval(keepAlive);
       await publishStatus(redis, userId, null);
@@ -893,7 +902,7 @@ export async function historyOf(deps: Pick<ChatDeps, 'db'>, surviving: Array<typ
 }
 
 /** 되돌린 구간에서 실행한 승인 카드의 「[기록]」 글. */
-const ACTED: Record<string, string> = { calendar_add: '일정을 캘린더에 넣었다', calendar_change: '일정을 바꿨다', calendar_delete: '일정을 지웠다', mail_change: '메일을 바꿨다', phone_call: '전화 걸기를 승인받아 진행했다' };
+const ACTED: Record<string, string> = { calendar_add: '일정을 캘린더에 넣었다', calendar_change: '일정을 바꿨다', calendar_delete: '일정을 지웠다', mail_change: '메일을 바꿨다', mail_send: '메일을 보냈다', phone_call: '전화 걸기를 승인받아 진행했다' };
 
 async function actedKinds(db: Db, ids: string[]): Promise<Map<string, string>> {
   if (ids.length === 0) return new Map();

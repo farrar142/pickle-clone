@@ -2,7 +2,7 @@
 import { DEFAULT_PROVIDER } from '@pickle/agent';
 import { registrableDomain } from '@pickle/computer';
 import { automations, permissionRequests, tasks, type Db } from '@pickle/db';
-import { declinesOption, postMessage, usageNow, ScheduleError, triggerOf, updateAutomation, usageStanding } from '@pickle/events';
+import { declinesOption, isSuspended, postMessage, ScheduleError, triggerOf, updateAutomation, usageNow, usageStanding } from '@pickle/events';
 import { usageExhaustedText } from '@pickle/protocol';
 import { and, eq, inArray, isNull } from 'drizzle-orm';
 import type { Redis } from 'ioredis';
@@ -19,6 +19,7 @@ const stopped = and(eq(automations.state, 'paused'), inArray(automations.pausedR
 export async function startLogin(deps: FeatureDeps, o: { userId: string; automationId: string }): Promise<void> {
   // 소진이면 새 작업을 만들지 않고 언제 다시 되는지 알린다(명세 21 §3).
   const now = deps.now();
+  if (await isSuspended(deps.db, o.userId)) return;
   if ((await usageStanding(deps.db, o.userId, now)) !== 'ok') {
     const { resetAt, period } = await usageNow(deps.db, o.userId, now);
     await postMessage(deps.db, deps.redis, { userId: o.userId, role: 'pickle', kind: 'text', body: { text: usageExhaustedText(resetAt, now, period) }, clientId: `usage-login:${o.automationId}:${resetAt.getTime()}` });

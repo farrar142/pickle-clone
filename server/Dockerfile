@@ -29,6 +29,7 @@ FROM mirror.gcr.io/library/node:22-bookworm-slim AS voice
 ENV NODE_ENV=production
 WORKDIR /app
 COPY --from=voice-deps /app /app
+RUN install -d -o node -g node /var/lib/pickle-keys
 USER node
 ENTRYPOINT ["sh", "/app/server/entrypoint.sh"]
 CMD ["voice"]
@@ -55,6 +56,8 @@ ENV NODE_ENV=production \
     API_PORT=8080
 WORKDIR /app
 COPY --from=build /app /app
+# 이름 붙인 볼륨은 이 디렉터리의 주인을 물려받는다.
+RUN install -d -o node -g node /var/lib/pickle-keys
 USER node
 EXPOSE 8080
 ENTRYPOINT ["sh", "/app/server/entrypoint.sh"]

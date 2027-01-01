@@ -1,9 +1,14 @@
 // 지메일·구글 캘린더 읽기 어댑터(명세 06 §12). 조회만 한다. 응답 본문과 검색어는 로그에 남기지 않는다.
+import { randomUUID } from 'node:crypto';
 import type { AuthedFetch } from '@pickle/core/connect/authed.js';
+import { ConnectionClosed } from '@pickle/core/connect/closed.js';
 import { instantOf, type MailAction } from '@pickle/protocol';
 import type { CalendarEvent, CalendarSource, MailMessage, MailQuery, MailSink, MailSource, MailSummary } from './mail.js';
+import { MailNotSent, type OutgoingMail } from './mail.js';
+import { rfc822 } from './mime.js';
 
 const TIMEOUT_MS = 20_000;
+const UPLOAD_TIMEOUT_MS = 60_000;
 const SNIPPET = 200;
 const PARALLEL = 5;
 
@@ -25,7 +30,8 @@ export async function get<T>(url: URL, call: AuthedFetch): Promise<T> {
   let res: Response;
   try {
     res = await call(url, { redirect: 'error', signal: AbortSignal.timeout(TIMEOUT_MS) });
-  } catch {
+  } catch (e) {
+    if (e instanceof ConnectionClosed) throw e;
     apiFailed(api, 0);
     throw new GoogleApiError(0);
   }
@@ -171,6 +177,17 @@ export function gmailSource(baseUrl: string, call: AuthedFetch): MailSource {
         },
       }));
     },
+    async headers(id) {
+      const query: Array<[string, string]> = [['format', 'metadata'], ...['From', 'Reply-To', 'To', 'Cc', 'Subject', 'Message-ID', 'References'].map((h) => ['metadataHeaders', h] as [string, string])];
+      let m: GmailMessage;
+      try {
+        m = await get<GmailMessage>(withQuery(`${api}/messages/${encodeURIComponent(id)}`, query), call);
+      } catch (e) {
+        if (e instanceof GoogleApiError && e.status === 404) return null;
+        throw e;
+      }
+      return { from: header(m, 'From'), replyTo: header(m, 'Reply-To'), to: header(m, 'To'), cc: header(m, 'Cc'), subject: header(m, 'Subject'), messageId: header(m, 'Message-ID'), references: header(m, 'References'), threadKey: m.threadId };
+    },
     async changes(cursor, limit) {
       if (cursor === null) return { ids: [], cursor: await position() };
       const ids: string[] = [];
@@ -220,7 +237,8 @@ export function gmailSink(baseUrl: string, call: AuthedFetch): MailSink {
         redirect: 'error',
         signal: AbortSignal.timeout(TIMEOUT_MS),
       });
-    } catch {
+    } catch (e) {
+      if (e instanceof ConnectionClosed) throw e;
       apiFailed('gmail', 0);
       throw new GoogleApiError(0);
     }
@@ -255,7 +273,41 @@ export function gmailSink(baseUrl: string, call: AuthedFetch): MailSink {
     return out;
   };
 
+  /** 첨부가 20MB 까지라 JSON 본문이 아니라 올리기 주소(multipart/related)로 보낸다. */
+  const upload = async (path: string, metadata: object, raw: Buffer): Promise<void> => {
+    const boundary = `up_${randomUUID()}`;
+    const body = Buffer.concat([
+      Buffer.from(`--${boundary}\r\ncontent-type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(metadata)}\r\n--${boundary}\r\ncontent-type: message/rfc822\r\n\r\n`),
+      raw,
+      Buffer.from(`\r\n--${boundary}--\r\n`),
+    ]);
+    let res: Response;
+    try {
+      res = await call(`${baseUrl.replace(/\/+$/, '')}/upload/gmail/v1/users/me/${path}?uploadType=multipart`, {
+        method: 'POST',
+        headers: { 'content-type': `multipart/related; boundary=${boundary}` },
+        body,
+        redirect: 'error',
+        signal: AbortSignal.timeout(UPLOAD_TIMEOUT_MS),
+      });
+    } catch (e) {
+      // 잠김·다시 연결은 요청이 받아들여지기 전이다.
+      if (e instanceof ConnectionClosed) throw e;
+      apiFailed('gmail', 0);
+      throw new GoogleApiError(0);
+    }
+    if (!res.ok) {
+      apiFailed('gmail', res.status);
+      // 4xx 는 받지 않은 것이다.
+      if (res.status < 500 && res.status !== 408) throw new MailNotSent(`gmail ${res.status}`);
+      throw new GoogleApiError(res.status);
+    }
+  };
+  const thread = (mail: OutgoingMail) => (mail.threadKey ? { threadId: mail.threadKey } : {});
+
   return {
+    send: (mail) => upload('messages/send', thread(mail), rfc822(mail)),
+    saveDraft: (mail) => upload('drafts', { message: thread(mail) }, rfc822(mail)),
     async change(ids, action, label) {
       if (action === 'label_create' || action === 'label_delete') {
         const found = await labelId(label!);

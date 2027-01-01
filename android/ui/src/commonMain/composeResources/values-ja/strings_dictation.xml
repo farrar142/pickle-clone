@@ -13,4 +13,6 @@
     <string name="dictation_open_settings">設定を開く</string>
     <string name="dictation_notice">話した音声は文字にするためにサーバーと音声認識を経由します。端末の音声認識を使う場合、音声がメーカーのサーバーに送られることがあります。</string>
     <string name="dictation_notice_ok">確認</string>
+    <string name="dictation_release_cancel">離すとキャンセルします</string>
+    <string name="dictation_release_send">離すと送信 · 上にスライドでキャンセル</string>
 </resources>

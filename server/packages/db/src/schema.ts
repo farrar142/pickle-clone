@@ -49,6 +49,8 @@ export const users = pgTable('users', {
   /** 「새 친구 요청」·「친구 요청 수락됨」(명세 21 §6). */
   notifyFriendRequest: boolean('notify_friend_request').notNull().default(true),
   notifyFriendAccept: boolean('notify_friend_accept').notNull().default(true),
+  /** 피클과의 대화 알림(명세 21 §16.1). 끄면 대화에 올라온 글의 알림을 보내지 않는다. 허락·입력 요청은 간다. */
+  notifyChat: boolean('notify_chat').notNull().default(true),
   // 「작업 진행」 알림(명세 20 §3).
   notifyProgress: boolean('notify_progress').notNull().default(true),
   /** 말하는 쪽에 들어가는 것(사실·연락처·말하지 않는 것)이 바뀌면 오른다. 만든 말은 이 값이 같을 때만 보낸다(명세 05 §5). */
@@ -66,6 +68,10 @@ export const users = pgTable('users', {
   /** 아래 여섯은 명세 16. `country` 는 ISO 3166-1 두 글자. */
   country: text('country'),
   deletingAt: ts('deleting_at'),
+  /** 정지한 때. null 이면 정지가 아니다. */
+  suspendedAt: ts('suspended_at'),
+  /** 앱에 그대로 보이는 까닭. null 이면 앱의 기본 문구. */
+  suspensionReason: text('suspension_reason'),
   /** 지운 사용자가 남에게 남긴 것을 이어받는 묘비 사용자다. */
   deletedAt: ts('deleted_at'),
   /** 「모든 알림」. */
@@ -599,6 +605,13 @@ export const friendRequests = pgTable(
   ],
 );
 
+/** 넘긴 추천 친구(명세 21 §16.16). */
+export const dismissedSuggestions = pgTable(
+  'dismissed_suggestions',
+  { id: id(), userId: userRef('user_id'), peerUserId: userRef('peer_user_id'), createdAt: createdAt() },
+  (t) => [unique('dismissed_suggestions_user_peer_key').on(t.userId, t.peerUserId)],
+);
+
 export const blocks = pgTable(
   'blocks',
   { id: id(), userId: userRef('user_id'), peerUserId: userRef('peer_user_id'), createdAt: createdAt() },
@@ -760,7 +773,15 @@ export const facts = pgTable(
 export const neverItems = pgTable(
   'never_items',
   /** `builtin` 은 기본 줄(명세 21 §5). 사람마다 하나이고 지우면 다시 넣지 않는다. */
-  { id: id(), userId: userRef('user_id'), text: text('text').notNull(), builtin: boolean('builtin').notNull().default(false), createdAt: createdAt() },
+  {
+    id: id(),
+    userId: userRef('user_id'),
+    text: text('text').notNull(),
+    builtin: boolean('builtin').notNull().default(false),
+    /** 이 사람에게만 말하지 않는 줄(명세 21 §16.15). null 이면 누구에게도. 연락처를 지우면 함께 지워진다. */
+    contactId: uuid('contact_id').references((): AnyPgColumn => contacts.id, { onDelete: 'cascade' }),
+    createdAt: createdAt(),
+  },
   (t) => [index('never_items_user_idx').on(t.userId), uniqueIndex('never_items_builtin_idx').on(t.userId).where(sql`${t.builtin}`)],
 );
 
@@ -945,7 +966,7 @@ export const pendingActions = pgTable(
   {
     id: id(),
     userId: userRef('user_id'),
-    kind: text('kind').$type<'connect' | 'calendar_add' | 'calendar_change' | 'calendar_delete' | 'mail_change' | 'phone_call' | 'automation_offer' | 'mcp_add'>().notNull(),
+    kind: text('kind').$type<'connect' | 'calendar_add' | 'calendar_change' | 'calendar_delete' | 'mail_change' | 'mail_send' | 'phone_call' | 'automation_offer' | 'mcp_add'>().notNull(),
     payload: jsonb('payload').notNull(),
     state: text('state').$type<'open' | 'approved' | 'done' | 'failed' | 'dismissed' | 'expired'>().notNull().default('open'),
     version: integer('version').notNull().default(0),
@@ -955,7 +976,7 @@ export const pendingActions = pgTable(
   },
   (t) => [
     index('pending_actions_user_idx').on(t.userId, t.state),
-    check('pending_actions_kind_check', sql`${t.kind} IN ('connect', 'calendar_add', 'calendar_change', 'calendar_delete', 'mail_change', 'phone_call', 'automation_offer', 'mcp_add')`),
+    check('pending_actions_kind_check', sql`${t.kind} IN ('connect', 'calendar_add', 'calendar_change', 'calendar_delete', 'mail_change', 'mail_send', 'phone_call', 'automation_offer', 'mcp_add')`),
     check('pending_actions_state_check', sql`${t.state} IN ('open', 'approved', 'done', 'failed', 'dismissed', 'expired')`),
   ],
 );
@@ -1758,4 +1779,11 @@ export const usagePeriods = pgTable(
     resetAt: ts('reset_at').notNull(),
   },
   (t) => [primaryKey({ columns: [t.userId, t.period] }), check('usage_periods_period_check', sql`${t.period} IN ('week', 'month', 'year')`)],
+);
+
+/** 도구가 돌려준 글에 나온 웹 주소의 해시(명세 21 §16.3). */
+export const seenUrls = pgTable(
+  'seen_urls',
+  { userId: userRef('user_id'), urlHash: text('url_hash').notNull() },
+  (t) => [primaryKey({ columns: [t.userId, t.urlHash] })],
 );

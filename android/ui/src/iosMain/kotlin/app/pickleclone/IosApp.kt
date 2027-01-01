@@ -44,6 +44,8 @@ import app.pickleclone.ui.NotYet
 import app.pickleclone.ui.Notifier
 import app.pickleclone.ui.PcUi
 import app.pickleclone.ui.PickleRoot
+import app.pickleclone.ui.StoreReview
+import app.pickleclone.ui.requestStoreReview
 import app.pickleclone.ui.apply
 import app.pickleclone.ui.call.callEntry
 import app.pickleclone.ui.elapsedMillis
@@ -66,7 +68,10 @@ import app.pickleclone.ui.widget.SoundAction
 import app.pickleclone.ui.widget.IosSoundOutput
 import app.pickleclone.ui.widget.WidgetReloader
 import app.pickleclone.ui.widget.WidgetStore
+import app.pickleclone.vault.BackedUpMasterKeyStore
+import app.pickleclone.vault.ICloudBlockStore
 import app.pickleclone.vault.IosMasterKeyStore
+import app.pickleclone.vault.MasterKeyStore
 import app.pickleclone.vault.IosPendingKeyStore
 import app.pickleclone.vault.Vault
 import app.pickleclone.vault.VaultApi
@@ -118,6 +123,8 @@ class IosApp(
     widgetKeychainGroup: String,
     widgetReloader: WidgetReloader,
     liveUrl: String,
+    vaultNodeTrust: String,
+    keySync: String,
 ) {
     /** 공유 확장(`PickleShare`)이 담아 두는 곳. App Group 이 없는 구성에는 없다. */
     private val shareInbox: String? = widgetGroup.takeIf { it.isNotEmpty() }
@@ -135,8 +142,12 @@ class IosApp(
     private val store = IosSessionStore(storage)
     private val display = Display(FileDisplayStore(storage.file("display")), themeSelectable = true)
     private val lock = AppLock(FileDisplayStore(storage.file("lock")))
+    private val review = StoreReview(FileDisplayStore(storage.file("review")), show = ::requestStoreReview)
     private val api = PickleApi(baseUrl, platform = "ios")
-    private val masterKeys = IosMasterKeyStore(storage)
+    // iCloud Keychain 은 유료 개발자 계정이 있는 빌드에서만 켠다. 비면 키는 이 기기에만 둔다.
+    private val masterKeys: MasterKeyStore = IosMasterKeyStore(storage).let {
+        if (keySync.isBlank()) it else BackedUpMasterKeyStore(it, ICloudBlockStore(), shared = true)
+    }
     private val pendingKeys = IosPendingKeyStore(storage)
     private val pcStore = IosPcStore(storage)
     private val outbox = IosOutboxStore(storage)
@@ -196,8 +207,8 @@ class IosApp(
         VaultApi(baseUrl),
         sessions,
         masterKeys,
-        // 앱이 받는 금고 노드의 플랫폼. 안드로이드 빌드 설정과 같고 서버 응답으로 바뀌지 않는다(명세 03 §4).
-        nodeVerifier("local"),
+        // 앱이 받는 금고 노드를 확인하는 값. 안드로이드 빌드 설정과 같고 서버 응답으로 바뀌지 않는다(명세 03 §4).
+        nodeVerifier(vaultNodeTrust),
         pendingKeys,
     )
 
@@ -272,7 +283,7 @@ class IosApp(
                     val focus = LocalFocusManager.current
                     Box(Modifier.pointerInput(focus) { detectTapGestures { focus.clearFocus() } }) {
                         TransferPasteHost {
-                            PickleRoot(controller, Notifier.None, vault = vault, contacts = contacts, calls = calls, pcs = pcs, lock = lock)
+                            PickleRoot(controller, Notifier.None, vault = vault, contacts = contacts, calls = calls, pcs = pcs, lock = lock, review = review)
                         }
                     }
                 }
@@ -293,6 +304,17 @@ class IosApp(
     /** 위젯의 소리 버튼([SoundAction.key]). */
     fun soundAction(key: String) {
         SoundAction.of(key)?.let { sounds?.handle(it) }
+    }
+
+    /** iOS 가 백그라운드 새로 고침으로 깨웠다. 끝나면 [done]. */
+    fun refreshInBackground(done: () -> Unit) {
+        scope.launch {
+            try {
+                vault.onBackground()
+            } finally {
+                done()
+            }
+        }
     }
 
     private fun keepVault() {

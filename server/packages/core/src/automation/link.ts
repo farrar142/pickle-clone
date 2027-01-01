@@ -4,16 +4,17 @@ import { and, eq, inArray, isNotNull, isNull, lt, ne, or, sql } from 'drizzle-or
 import { automations, connectFlows, connections, memories, memorySources, pendingActions, cards, schedules, syncJobs, vaultKeys, phonebookEntries, phonebookSyncs } from '@pickle/db';
 import { connectionToolSet, readerProviders, type AgentCall } from '@pickle/agent';
 import { hasCalendarDevice, missingConnection, patchCardTx, postMessage, publishEnvelope, triggerOf, type Envelope } from '@pickle/events';
-import { GOOGLE_CALENDAR_SCOPE, GOOGLE_MAIL_SCOPE, GOOGLE_MAIL_WRITE_SCOPE, NAVER_FLOW, readScopes, unreadScopes, type ConnectionFailedReason, type ConnectProvider, type ConnectTarget, type NaverFlowPayload, type PatchOp } from '@pickle/protocol';
-import { VaultError, type VaultRecord } from '@pickle/vault';
+import { itemBindBytes, VaultError, verifyVaultSignature, type VaultRecord } from '@pickle/vault';
+import { NAVER_SITE, GOOGLE_CALENDAR_SCOPE, GOOGLE_MAIL_SCOPE, GOOGLE_MAIL_WRITE_SCOPE, NAVER_FLOW, readScopes, unreadScopes, type ConnectionFailedReason, type ConnectProvider, type ConnectTarget, type NaverFlowPayload, type PatchOp } from '@pickle/protocol';
 import type { ConnectJob } from '@pickle/queues';
 import { pauseAutomation } from './engine.js';
 import { isKorean } from '../base/phonebook.js';
 import { dropStalePending, makePending, takePending } from './made.js';
 import type { FeatureDeps, WorkerFeature } from '../base/feature.js';
 import { emit } from '../connect/events.js';
-import { accountOf, ConnectionClosed, exchangeCode, GOOGLE_SITE, openRefreshToken, revokeToken, type TokenAnswer } from '../connect/google.js';
-import { ImapError, imapLogin, openAppPassword } from '../connect/imap.js';
+import { accountOf, ConnectionClosed, exchangeCode, GOOGLE_SITE, revokeGoogle, revokeToken, type TokenAnswer } from '../connect/google.js';
+import { NODE_FLOW, nodeGoogle } from '../connect/node.js';
+import { ImapError, imapLogin, nodeNaver, openAppPassword } from '../connect/imap.js';
 import { markReconnect, offerConnectCard } from '../connect/reconnect.js';
 import { connectedServices } from '../connect/state.js';
 
@@ -94,6 +95,9 @@ async function closeActions(
         { op: 'replace', path: '/statusText', value: o.statusText },
         { op: 'replace', path: '/version', value: version },
         ...(o.wipe && a.kind === 'mail_change' ? ([{ op: 'replace', path: '/items', value: [] }, { op: 'replace', path: '/label', value: null }, { op: 'replace', path: '/account', value: null }] as PatchOp[]) : []),
+        ...(o.wipe && a.kind === 'mail_send'
+          ? ([...['to', 'cc', 'bcc', 'attachments'].map((k) => ({ op: 'replace', path: `/${k}`, value: [] })), ...['account', 'subject', 'content'].map((k) => ({ op: 'replace', path: `/${k}`, value: '' })), { op: 'replace', path: '/notice', value: null }, { op: 'replace', path: '/choice', value: null }] as PatchOp[])
+          : []),
         ...(o.wipe && a.kind.startsWith('calendar_') ? ([{ op: 'replace', path: '/rows', value: [] }, { op: 'replace', path: '/source', value: null }, { op: 'add', path: '/quote', value: null }] as PatchOp[]) : []),
       ];
       out.push((await patchCardTx(tx, { userId, cardId: card.id, ops })).env);
@@ -101,12 +105,6 @@ async function closeActions(
     return out;
   });
   for (const env of envs) await publishEnvelope(deps.redis, userId, env);
-}
-
-/** 버리는 토큰은 그 계정을 쓰는 연결이 어디에도 없을 때만 회수한다(회수는 같은 계정의 다른 연결까지 끊는다). */
-async function discardToken(deps: FeatureDeps, accountKey: string, answer: TokenAnswer): Promise<void> {
-  const [used] = await deps.db.select({ id: connections.id }).from(connections).where(eq(connections.accountKey, accountKey)).limit(1);
-  if (!used) await revokeToken(deps.connect.google!, answer.refreshToken ?? answer.accessToken);
 }
 
 /**
@@ -125,28 +123,37 @@ async function queueRead(deps: FeatureDeps, userId: string, row: Connection): Pr
   if (ids.length > 0) await emit(deps, userId, 'connection.updated', { connectionId: row.id });
 }
 
-async function save(deps: FeatureDeps, flow: { userId: string; connectionId: string | null }, answer: TokenAnswer): Promise<Connection> {
+/** 동의를 마친 계정. 토큰을 어디에 어떻게 두는지는 `keep`·`discard` 가 안다. */
+interface Grant {
+  account: { sub: string; email: string } | null;
+  scopes: string[];
+  /** refresh token 을 받았는가. */
+  lasting: boolean;
+  keep: () => Promise<VaultRecord>;
+  discard: () => Promise<unknown>;
+}
+
+/** 버리는 토큰은 그 계정을 쓰는 연결이 어디에도 없을 때만 회수한다(회수는 같은 계정의 다른 연결까지 끊는다). */
+async function discardUnused(deps: FeatureDeps, accountKey: string, grant: Grant): Promise<void> {
+  const [used] = await deps.db.select({ id: connections.id }).from(connections).where(eq(connections.accountKey, accountKey)).limit(1);
+  if (!used) await grant.discard();
+}
+
+async function save(deps: FeatureDeps, flow: { userId: string; connectionId: string | null }, grant: Grant): Promise<Connection> {
   const { userId } = flow;
-  const account = accountOf(answer.idToken);
+  const { account, scopes } = grant;
   if (!account) throw new Rejected('failed');
   const accountKey = `google:${account.sub}`;
-  const mailWrite = answer.scopes.includes(GOOGLE_MAIL_WRITE_SCOPE);
-  const granted = { mail: mailWrite || answer.scopes.includes(GOOGLE_MAIL_SCOPE), mailWrite, calendar: answer.scopes.includes(GOOGLE_CALENDAR_SCOPE) };
+  const mailWrite = scopes.includes(GOOGLE_MAIL_WRITE_SCOPE);
+  const granted = { mail: mailWrite || scopes.includes(GOOGLE_MAIL_SCOPE), mailWrite, calendar: scopes.includes(GOOGLE_CALENDAR_SCOPE) };
   try {
     const [existing] = await deps.db.select().from(connections).where(eq(connections.accountKey, accountKey)).limit(1);
     if (existing && existing.userId !== userId) throw new Rejected('in_use');
     if (flow.connectionId && existing?.id !== flow.connectionId) throw new Rejected('wrong_account');
     if (existing?.status === 'disconnecting') throw new Rejected('failed');
     if (!granted.mail && !granted.calendar) throw new Rejected('no_scope');
-    if (!answer.refreshToken) throw new Rejected('failed');
-    const [key] = await deps.db.select({ keyId: vaultKeys.keyId }).from(vaultKeys).where(eq(vaultKeys.userId, userId)).limit(1);
-    if (!key || !deps.vault) throw new Rejected('failed');
-    let record: VaultRecord;
-    try {
-      ({ record } = await deps.vault.store({ userId, keyId: key.keyId, name: recordName(), sites: [GOOGLE_SITE], value: answer.refreshToken, context: '구글 연결' }));
-    } catch (e) {
-      throw new Rejected(e instanceof VaultError && e.code === 'delegation_absent' ? 'access_off' : 'failed');
-    }
+    if (!grant.lasting) throw new Rejected('failed');
+    const record = await grant.keep();
     // 전에 받지 못한 쪽을 이번에 받았으면 켜고, 사용자가 끈 쪽은 끈 채로 둔다.
     const before = existing?.granted as { mail: boolean; calendar: boolean } | null | undefined;
     const values = {
@@ -165,9 +172,61 @@ async function save(deps: FeatureDeps, flow: { userId: string; connectionId: str
     if (!row) throw new Rejected('failed');
     return row;
   } catch (e) {
-    await discardToken(deps, accountKey, answer);
+    await discardUnused(deps, accountKey, grant);
     throw e;
   }
+}
+
+/** 토큰을 직접 받아 refresh token 을 금고에 봉한다. */
+async function exchangedGrant(deps: FeatureDeps, userId: string, answer: TokenAnswer): Promise<Grant> {
+  return {
+    account: accountOf(answer.idToken),
+    scopes: answer.scopes,
+    lasting: !!answer.refreshToken,
+    keep: async () => {
+      const [key] = await deps.db.select({ keyId: vaultKeys.keyId }).from(vaultKeys).where(eq(vaultKeys.userId, userId)).limit(1);
+      if (!key || !deps.vault) throw new Rejected('failed');
+      try {
+        return (await deps.vault.store({ userId, keyId: key.keyId, name: recordName(), sites: [GOOGLE_SITE], value: answer.refreshToken!, context: '구글 연결' })).record;
+      } catch (e) {
+        throw new Rejected(e instanceof VaultError && e.code === 'delegation_absent' ? 'access_off' : 'failed');
+      }
+    },
+    discard: () => revokeToken(deps.connect.google!, answer.refreshToken ?? answer.accessToken),
+  };
+}
+
+/** 노드가 승인 코드를 바꿔 토큰을 든다. 여기에는 공개하기로 한 값만 온다. */
+async function nodeGrant(deps: FeatureDeps, flow: { userId: string; state: string }, code: string): Promise<Grant> {
+  const node = nodeGoogle(deps.connect.google, deps.vault);
+  if (!node) throw new Rejected('failed');
+  const call = { userId: flow.userId, definitions: node.definitions, context: '구글 연결' };
+  const { record, public: open } = await node.connected.oauthComplete({ ...call, state: flow.state, code, client: node.client }).catch((e: unknown) => {
+    throw new Rejected(e instanceof VaultError && e.code === 'delegation_absent' ? 'access_off' : 'failed');
+  });
+  const { token, id_token_claims: claims, has_refresh_token: lasting } = open as { token?: { scope?: unknown }; id_token_claims?: { sub?: unknown; email?: unknown }; has_refresh_token?: unknown };
+  return {
+    account: typeof claims?.sub === 'string' && typeof claims.email === 'string' ? { sub: claims.sub, email: claims.email } : null,
+    scopes: typeof token?.scope === 'string' ? token.scope.split(' ') : [],
+    lasting: lasting === true,
+    keep: async () => record,
+    discard: () => node.connected.revoke({ ...call, record, client: node.client }).catch(() => console.warn('[worker] 버리는 토큰 회수 실패')),
+  };
+}
+
+/** 노드가 두 메일 주소에 로그인해 본다. 기록에 든 계정이 말한 주소와 같아야 한다. */
+async function verifyNaver(deps: FeatureDeps, o: { userId: string; record: VaultRecord; bind: string; signPk: string; keyId: string; email: string }): Promise<void> {
+  const bytes = itemBindBytes({ userId: o.userId, recordIds: [o.record.id], sites: [NAVER_SITE], allowPlain: false });
+  const node = deps.vault?.connected;
+  if (!node || o.record.key_id !== o.keyId || !verifyVaultSignature(o.signPk, bytes, o.bind)) throw new Rejected('failed');
+  let answer;
+  try {
+    answer = await node.mailVerify({ userId: o.userId, record: o.record, context: '네이버 메일 연결' });
+  } catch (e) {
+    throw new Rejected(e instanceof VaultError && e.code === 'delegation_absent' ? 'access_off' : 'failed');
+  }
+  if (answer.result === 'login_refused') throw new Rejected('auth');
+  if (answer.result !== 'ok' || (JSON.parse(answer.data.toString()) as { identity?: string }).identity?.toLowerCase() !== o.email.toLowerCase()) throw new Rejected('failed');
 }
 
 /** 비밀번호로 IMAP 에 로그인해 본 뒤에만 연결을 만든다. */
@@ -178,9 +237,13 @@ async function saveNaver(deps: FeatureDeps, flow: { userId: string; connectionId
   const [key] = await deps.db.select().from(vaultKeys).where(eq(vaultKeys.userId, userId)).limit(1);
   if (!key) throw new Rejected('failed');
   try {
-    const password = await openAppPassword(deps, { userId, record, bind: payload.bind, signPk: key.signPk, keyId: key.keyId, context: '네이버 메일 연결' });
-    await (await imapLogin(deps.connect.naverImap, payload.email, password)).close();
+    if (record.kind === 'app_password') await verifyNaver(deps, { userId, record, bind: payload.bind, signPk: key.signPk, keyId: key.keyId, email: payload.email });
+    else {
+      const password = await openAppPassword(deps, { userId, record, bind: payload.bind, signPk: key.signPk, keyId: key.keyId, context: '네이버 메일 연결' });
+      await (await imapLogin(deps.connect.naverImap, payload.email, password)).close();
+    }
   } catch (e) {
+    if (e instanceof Rejected) throw e;
     if (e instanceof ImapError && e.code === 'auth') throw new Rejected('auth');
     throw new Rejected(e instanceof ConnectionClosed && e.reason === 'locked' ? 'access_off' : 'failed');
   }
@@ -192,7 +255,7 @@ async function saveNaver(deps: FeatureDeps, flow: { userId: string; connectionId
   const values = {
     accountEmail: payload.email,
     granted: { mail: true, calendar: false },
-    keyRecord: record,
+    keyRecord: record.kind === 'vault_secret' && nodeNaver(deps) ? { ...record, release: true } : record,
     bind: payload.bind,
     status: 'connected' as const,
     mailOn: existing ? existing.mailOn : true,
@@ -205,9 +268,10 @@ async function saveNaver(deps: FeatureDeps, flow: { userId: string; connectionId
   return row;
 }
 
-async function saveGoogle(deps: FeatureDeps, flow: { userId: string; connectionId: string | null; codeVerifier: string }, code: string): Promise<Connection> {
+async function saveGoogle(deps: FeatureDeps, flow: { userId: string; state: string; connectionId: string | null; codeVerifier: string }, code: string): Promise<Connection> {
   if (!deps.connect.google) throw new Rejected('failed');
-  return save(deps, flow, await exchangeCode(deps.connect.google, code, flow.codeVerifier));
+  const grant = flow.codeVerifier === NODE_FLOW ? await nodeGrant(deps, flow, code) : await exchangedGrant(deps, flow.userId, await exchangeCode(deps.connect.google, code, flow.codeVerifier));
+  return save(deps, flow, grant);
 }
 
 function connectedText(row: Connection): string {
@@ -257,8 +321,7 @@ async function disconnect(deps: FeatureDeps, job: Job<'disconnect'>): Promise<vo
   for (const a of on) if (await missingConnection(deps.db, job.userId, triggerOf(a), a.action)) await pauseAutomation(deps, a, 'disconnected');
   let revoked = false;
   if (row.provider === 'google' && deps.connect.google && row.keyRecord) {
-    const token = await openRefreshToken(deps, row, '구글 연결 끊기').catch(() => null);
-    if (token) revoked = await revokeToken(deps.connect.google, token);
+    revoked = await revokeGoogle(deps, row, '구글 연결 끊기').catch(() => false);
   }
   const [other] = await deps.db.select({ id: connections.id }).from(connections).where(and(eq(connections.userId, job.userId), eq(connections.provider, 'google'), ne(connections.id, row.id))).limit(1);
   // 일정 카드는 그 연결의 것. 남은 구글 연결이 없으면 모두.
@@ -268,7 +331,7 @@ async function disconnect(deps: FeatureDeps, job: Job<'disconnect'>): Promise<vo
     : row.provider === 'google'
       ? sql`(${pendingActions.kind} = 'calendar_add' OR ${pendingActions.payload} ? 'connectionId')`
       : sql`false`;
-  await closeActions(deps, job.userId, and(inArray(pendingActions.kind, ['calendar_add', 'calendar_change', 'calendar_delete', 'mail_change']), inArray(pendingActions.state, ['open', 'failed']), cardsOfThis), { state: 'expired', statusText: '연결을 끊어 닫았어요', wipe: true });
+  await closeActions(deps, job.userId, and(inArray(pendingActions.kind, ['calendar_add', 'calendar_change', 'calendar_delete', 'mail_change', 'mail_send']), inArray(pendingActions.state, ['open', 'failed']), cardsOfThis), { state: 'expired', statusText: '연결을 끊어 닫았어요', wipe: true });
   await closeActions(deps, job.userId, and(eq(pendingActions.kind, 'connect'), eq(pendingActions.state, 'open'), sql`${pendingActions.payload}->>'connectionId' = ${row.id}`), { state: 'expired', statusText: '연결을 끊었어요' });
   await deps.db.transaction(async (tx) => {
     // 끊는 중 묶음 저장과 겹치지 않게 연결 행을 먼저 잠근다. 같은 제공자의 것을 모두 잠가, 둘을 한꺼번에 끊어도 뒤의 것이 마지막임을 안다.

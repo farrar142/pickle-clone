@@ -1,5 +1,6 @@
 package app.pickleclone.ui
 
+import app.pickleclone.ui.resources.ask_about
 import app.pickleclone.designsystem.ClearFocusOnShow
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
@@ -123,10 +124,10 @@ class ArchiveActions(
     val onFetch: suspend (Artifact) -> String? = { null },
 )
 
-private val Artifact.isMedia: Boolean get() = mime.startsWith("image/") || mime.startsWith("video/")
+internal val Artifact.isMedia: Boolean get() = mime.startsWith("image/") || mime.startsWith("video/")
 
 /** 글은 md 시트가 펴 보이고 나머지는 시스템 앱이 연다. */
-private fun ArchiveActions.open(a: Artifact) = if (a.mime.startsWith("text/")) onOpen(a.id, a.name) else onOpenOutside(a)
+internal fun ArchiveActions.open(a: Artifact) = if (a.mime.startsWith("text/")) onOpen(a.id, a.name) else onOpenOutside(a)
 
 private fun dayOf(a: Artifact): String? = localOf(a.createdAt)?.date?.monthDayWithYear()
 
@@ -178,7 +179,7 @@ private fun MediaLine(line: List<Artifact>, onView: (Artifact) -> Unit) {
 }
 
 @Composable
-private fun MediaTile(a: Artifact, modifier: Modifier, onClick: () -> Unit) {
+internal fun MediaTile(a: Artifact, modifier: Modifier, onClick: () -> Unit) {
     val library = LocalAttachments.current?.library
     val image by produceState<ImageBitmap?>(null, a.id, library) {
         value = (library?.thumbnail(a.id) as? Thumbnail.Ready)?.let { decodeImage(it.bytes, TILE_SIDE) }
@@ -270,6 +271,7 @@ private fun ArtifactMore(a: Artifact, actions: ArchiveActions, onShowInChat: (Lo
             danger = true,
         )
     }
+    val ask = rememberAskAbout(a.name)
     val save = stringResource(if (a.isMedia) Res.string.artifact_save_device else Res.string.artifact_save)
     Box {
         IconButton(onClick = { menu = true }) {
@@ -277,6 +279,7 @@ private fun ArtifactMore(a: Artifact, actions: ArchiveActions, onShowInChat: (Lo
         }
         PickleMenu(menu, { menu = false }) {
             PickleMenuItem(stringResource(Res.string.artifact_open), { menu = false; actions.open(a) })
+            ask?.let { PickleMenuItem(stringResource(Res.string.ask_about), { menu = false; it() }) }
             PickleMenuItem(stringResource(Res.string.artifact_share), { menu = false; actions.onShare(a) })
             PickleMenuItem(save, { menu = false; actions.onSave(a) })
             PickleMenuItem(stringResource(Res.string.artifact_copy), { menu = false; actions.onCopy(a) })

@@ -23,13 +23,13 @@ export async function replyQuotes(db: DbExecutor, userId: string, rows: Readonly
   const ids = [...new Set(rows.flatMap((r) => r.replyTo ?? []))];
   if (ids.length === 0) return new Map();
   // rewound-ok: 감춘 말은 「지운 메시지」로 낸다
-  const found = await db.select({ id: messages.id, seq: messages.seq, body: messages.body, rewoundAt: messages.rewoundAt }).from(messages).where(and(eq(messages.userId, userId), inArray(messages.id, ids)));
+  const found = await db.select({ id: messages.id, seq: messages.seq, role: messages.role, body: messages.body, rewoundAt: messages.rewoundAt }).from(messages).where(and(eq(messages.userId, userId), inArray(messages.id, ids)));
   const byId = new Map(found.map((q) => [q.id, q]));
   return new Map(
     rows.flatMap((r) => {
       if (!r.replyTo) return [];
       const q = byId.get(r.replyTo);
-      const quote: ReplyQuote = q && !q.rewoundAt ? { messageId: q.id, ...(q.seq != null ? { seq: q.seq } : {}), text: [...quoteText(q.body)].slice(0, QUOTE_LINE_MAX).join('') } : { messageId: r.replyTo, text: '', deleted: true };
+      const quote: ReplyQuote = q && !q.rewoundAt ? { messageId: q.id, ...(q.seq != null ? { seq: q.seq } : {}), text: [...quoteText(q.body)].slice(0, QUOTE_LINE_MAX).join(''), role: q.role as 'user' | 'pickle' } : { messageId: r.replyTo, text: '', deleted: true };
       return [[r.id, quote] as const];
     }),
   );

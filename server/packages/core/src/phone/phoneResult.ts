@@ -94,7 +94,7 @@ export async function postPhoneResult(deps: Pick<FeatureDeps, 'db' | 'redis' | '
   if (!phone) return;
   const { text, record, push } = phoneResultText({ label: phone.label, purpose: phone.purpose, status: phone.status, result: phone.result as PhoneResult | null, terms: phone.terms as PhoneTerms });
   const { created } = await postMessage(deps.db, deps.redis, { userId: job.userId, role: 'pickle', kind: 'text', body: { text, fromCall: job.phoneCallId, record }, clientId: clientIdOf(job.phoneCallId) });
-  if (created) await deps.push.sendNotice?.(job.userId, { type: 'phone', phoneCallId: job.phoneCallId, title: PHONE_TITLE, body: push });
+  if (created) await deps.push.sendNotice?.(job.userId, { type: 'phone', phoneCallId: job.phoneCallId, title: PHONE_TITLE, body: push }, { chatPost: true });
 }
 
 /** 하루 안에 끝났는데 결과 말풍선이 없는 전화. */

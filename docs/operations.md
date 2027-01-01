@@ -172,11 +172,11 @@ Testing 인 동안 사용자가 「액세스 차단됨」을 보면 그 구글 �
 
 ## 번호 연락처
 
-`.env`: `PHONEBOOK_KEY=$(openssl rand -hex 32)`. 비우면 번호 연락처를 끈다. 바꾸면 저장한 연락처를 읽지 못하므로 DB 와 함께 백업한다.
+`.env`: `PHONEBOOK_KEY=$(openssl rand -hex 32)`. 비우면 첫 기동 때 만들어 `appkeys` 볼륨의 `phonebook.key` 에 둔다. 바꾸거나 잃으면 저장한 연락처를 읽지 못하므로 DB 와 함께 백업한다.
 
 ## 번호 인증
 
-`SMS_PROVIDER` 와 `PHONEBOOK_KEY` 가 둘 다 있으면 켠다. 비우면 끈다.
+`SMS_PROVIDER` 가 있으면 켠다(연락처 해시 키는 위 「번호 연락처」). 비우면 끈다.
 
 ### 스텁
 
@@ -436,11 +436,20 @@ docker compose … run --rm -T vault-setup < deploy/vault-node/setup.sh
 
 - `.env.minio` 의 KMS 키는 한 번 켠 뒤 빼거나 바꾸지 않는다. MinIO 가 계정 목록과 기록을 읽지 못한다. 이 키를 쓰기 전의 compose 로 되돌리지 않는다.
 - vault-node 는 접근을 메모리에만 둔다. 다시 만들거나 다시 시작하면 앱이 다시 열릴 때까지 접근이 없다. 이미지·설정·env 가 같으면 배포해도 그대로다.
-- vault-node 에는 vault-gate 를 거쳐서만 닿는다. 노드 포트를 열거나 `vault-node` 네트워크에 다른 서비스를 연결하지 않는다.
+- vault-node 에는 vault-gate 를 거쳐서만 닿는다. 노드 포트를 열거나 `vault-node`·`vault-out` 네트워크에 다른 서비스를 연결하지 않는다. `vault-out` 은 노드가 연결한 앱·메일에 요청을 보내는 길이라 바깥으로 나가는 HTTPS(443)와 메일(993·465)을 막지 않는다.
 
 ### 백업
 
-DB, 기록 버킷(`pickle-log-0000`, `<8자리>-pickle-log-0000`), KMS 키를 함께 백업해야 의미가 있다.
+DB, 기록 버킷(`pickle-log-0000`, `<8자리>-pickle-log-0000`), KMS 키를 함께 백업해야 의미가 있다. `appkeys` 볼륨(자동으로 만든 연락처 해시 키)도 DB 와 함께 백업한다.
+
+## 계정 정지
+
+```sh
+docker compose -f docker-compose.prod.yml run --rm worker suspend <계정 id> "<까닭>"
+docker compose -f docker-compose.prod.yml run --rm worker unsuspend <계정 id>
+```
+
+까닭은 앱에 적은 그대로 보인다. 비우면 앱의 기본 문구가 보인다.
 
 ## 계정 삭제
 

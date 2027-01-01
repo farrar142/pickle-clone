@@ -52,6 +52,22 @@ describe('WebSocket 알림', () => {
     expect(sent).toHaveLength(1);
   });
 
+  it('대화 알림을 끄면 작업 끝은 보내지 않고 허락 카드는 보낸다', async () => {
+    const userId = await newSettingUser(e);
+    const sent: Array<{ payload: { data: { type: string } } }> = [];
+    const redis = { publish: async (_: string, raw: string) => sent.push(JSON.parse(raw)) } as never;
+    const push = createPush(e.t.db, {}, redis);
+    const both = async () => {
+      sent.length = 0;
+      await push.sendTaskDone({ userId, taskId: 't', cardId: 'c', title: '제목', ok: true, summary: '끝' });
+      await push.sendPermissionRequest({ userId, requestId: 'r', taskId: 't', cardId: 'c', title: '할까요?' });
+      return sent.map((m) => m.payload.data.type);
+    };
+    expect(await both()).toEqual(['task_done', 'permission_request']);
+    await e.t.db.update(users).set({ notifyChat: false }).where(eq(users.id, userId));
+    expect(await both()).toEqual(['permission_request']);
+  });
+
   it('「모든 알림」을 끄면 어느 것도 보내지 않고, 진행 중 알림을 지우는 것만 보낸다', async () => {
     const userId = await newSettingUser(e);
     const sent: Array<{ payload: { data: { type: string; ended?: string } } }> = [];

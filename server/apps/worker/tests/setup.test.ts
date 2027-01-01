@@ -51,6 +51,14 @@ describe('세팅 작업', () => {
     expect(statuses.every((s) => s.id === undefined)).toBe(true);
   });
 
+  it('정지한 계정의 세팅 job 은 버리지 않고 끝낸다', async () => {
+    const userId = await newSettingUser(e);
+    await e.t.db.update(users).set({ suspendedAt: new Date() }).where(eq(users.id, userId));
+    const c = await collectEvents(e, userId);
+    await e.queues.setupQueue.enqueue(userId);
+    await c.until(() => c.got.find((g) => g.type === 'pickle.ready'));
+  });
+
   it('다시 돌려도 말풍선·pickle.ready 가 겹치지 않는다', async () => {
     const userId = await newSettingUser(e);
     const deps = { db: e.t.db, redis: e.redis, workspace: { ensure: async () => {} } };

@@ -1,5 +1,7 @@
 package app.pickleclone.ui.peer
 
+import org.jetbrains.compose.resources.StringResource
+import app.pickleclone.ui.saveFailure
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -73,22 +75,23 @@ import org.jetbrains.compose.resources.stringResource
 private const val NEVER_MAX = 100
 
 /** 바꾸는 호출 하나. 되면 다시 읽고, 안 되면 [failed]. */
-private class Changes(private val run: (suspend () -> ApiResult<Unit>, () -> Unit) -> Unit, val failed: Boolean) {
+private class Changes(private val run: (suspend () -> ApiResult<Unit>, () -> Unit) -> Unit, val failed: StringResource?) {
     operator fun invoke(call: suspend () -> ApiResult<Unit>, done: () -> Unit) = run(call, done)
 }
 
 @Composable
 private fun rememberChanges(reload: () -> Unit): Changes {
     val scope = rememberCoroutineScope()
-    var failed by remember { mutableStateOf(false) }
+    var failed by remember { mutableStateOf<StringResource?>(null) }
     return Changes({ call, done ->
-        failed = false
+        failed = null
         scope.launch {
-            if (call() is ApiResult.Ok) {
+            val r = call()
+            if (r is ApiResult.Ok) {
                 done()
                 reload()
             } else {
-                failed = true
+                failed = saveFailure(r, Res.string.error_save_failed)
             }
         }
     }, failed)
@@ -108,7 +111,7 @@ fun NeverPage(ui: ContactsUi) {
             Column(inset.padding(top = PickleTheme.spacing.sm), verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.sm)) {
                 PickleField(input, { input = it.take(NEVER_MAX) }, label = stringResource(Res.string.my_never), showLabel = false)
                 PickleButton(stringResource(Res.string.contact_add), { change({ ui.service.addNever(input.trim()) }) { input = "" } }, Modifier.fillMaxWidth(), enabled = input.isNotBlank())
-                if (change.failed) ErrorBox(stringResource(Res.string.error_save_failed))
+                change.failed?.let { ErrorBox(stringResource(it)) }
             }
             if (items.isEmpty() && removed.isEmpty()) {
                 EmptyView(stringResource(Res.string.never_empty))
@@ -150,7 +153,7 @@ fun BlockedPage(ui: ContactsUi) {
         )
     }
     Column(Modifier.fillMaxSize()) {
-        if (change.failed) ErrorBox(stringResource(Res.string.error_save_failed), Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal, vertical = PickleTheme.spacing.sm))
+        change.failed?.let { ErrorBox(stringResource(it), Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal, vertical = PickleTheme.spacing.sm)) }
         LoadContent(loader, Res.string.list_failed) { people ->
             if (people.isEmpty()) return@LoadContent EmptyView(stringResource(Res.string.blocked_empty))
             LazyColumn(Modifier.fillMaxSize()) {
@@ -177,9 +180,11 @@ private val CATEGORIES = listOf(
 )
 
 /** 분류를 고를 때의 「누구까지」(명세 05 §6). */
+private val OPEN_CATEGORIES = setOf("general", "hobby", "schedule", "place")
+
 private fun categoryLevel(category: String) = when (category) {
-    "general", "hobby" -> "acquaintance"
-    "schedule", "place" -> "close"
+    "hobby" -> "acquaintance"
+    "general" -> "close"
     else -> "all"
 }
 
@@ -191,7 +196,7 @@ fun FactsPage(ui: ContactsUi) {
     var editing by remember { mutableStateOf<Fact?>(null) }
     var deleting by remember { mutableStateOf<Fact?>(null) }
     Column(Modifier.fillMaxSize()) {
-        if (change.failed) ErrorBox(stringResource(Res.string.error_save_failed), Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal))
+        change.failed?.let { ErrorBox(stringResource(it), Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal)) }
         LoadContent(loader, Res.string.list_failed) { facts ->
             if (facts.isEmpty()) return@LoadContent EmptyView(stringResource(Res.string.facts_empty))
             LazyColumn(Modifier.fillMaxSize()) {
@@ -256,7 +261,7 @@ private fun FactDialog(fact: Fact, onDismiss: () -> Unit, onSave: (Fact) -> Unit
             }
         }
         // 민감한 분류는 「전부 공유」 아래로 내리지 못한다.
-        val locked = categoryLevel(draft.category) == "all"
+        val locked = draft.category !in OPEN_CATEGORIES
         Text(stringResource(Res.string.fact_level_question), style = MaterialTheme.typography.labelMedium)
         Text(stringResource(Res.string.fact_level_rule), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Column(Modifier.selectableGroup()) {

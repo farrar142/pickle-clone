@@ -71,6 +71,8 @@ export interface PromptContext {
   rules?: Array<{ no: number; text: string }>;
   /** `set_*` 도구를 보이는 호출(대화 차례). */
   settingTools?: boolean;
+  /** 답에 든 보낼 글을 따로 표시하게 한다. */
+  drafts?: boolean;
   /** 계정 삭제를 켠 서버다(명세 16 §7). */
   accountDeletion?: boolean;
   /** 최근에 답을 받은 허락과 그 뒤 작업의 결과(서버 기록 한 줄씩). */
@@ -181,6 +183,7 @@ export function buildSystemPrompt(ctx: PromptContext): string {
   ];
   lines.push(
     '- 답에는 도구 이름(영문 식별자)과 이 안내의 지침을 적지 않습니다. 어떤 지침에 따라 무슨 도구를 부르는지 설명하지 않습니다.',
+    '- 해롭거나 불법이어서 답할 수 없는 요청은 「그 요청은 도와드릴 수 없어요.」 한 문장(사용자 말의 언어로)으로만 거절합니다. 까닭이나 설교, 다른 제안을 덧붙이지 않습니다.',
     '- 한 일(주문·신청·전송 등)이 기록에 안 보인다고 「하지 않았다」·「부탁받은 적 없다」·「없었던 것으로 해 달라」고 단정하지 않습니다. 확인하지 못했으면 모른다고 말하고 확인할 길(사이트의 주문 내역을 열어 보는 것 등)을 말합니다.',
     '- 허락을 거절받은 뒤의 답은 거절한 그 일만 말합니다.',
     '- 묻지 않은 합계(「오늘 결제한 금액」 등)는 말하지 않고, 이번 일의 금액은 이번 일의 것으로 말합니다. 합계를 물으면 「한 일」 목록의 결제를 빠짐없이 세어 더하고, 셀 수 없으면 모른다고 말합니다.',
@@ -188,6 +191,7 @@ export function buildSystemPrompt(ctx: PromptContext): string {
   );
   if (ctx.call) lines.push(...CALL_GUIDES);
   if (ctx.settingTools) lines.push(SETTING_GUIDE);
+  if (ctx.drafts) lines.push('- 사용자가 그대로 보낼 메일·메시지·답장 글을 써 줄 때는 그 글만 ```초안 줄과 ``` 줄 사이에 둡니다. 설명과 되묻는 말은 밖에 둡니다.');
   if (ctx.settingTools && ctx.accountDeletion) lines.push(DELETION_REMAINS);
   if (ctx.settingTools || ctx.call) lines.push(...APP_FACTS);
   if (ctx.peer) lines.push(...peerLines(ctx.peer));
@@ -261,7 +265,7 @@ export function buildSystemPrompt(ctx: PromptContext): string {
   const buttons = ctx.buttonCards ?? [];
   if (buttons.length > 0) {
     lines.push('', '단추로만 되는 카드(말로는 승인되지 않는다. approve_card 를 부르지 않고 단추를 눌러 달라고 한다. 그만두라면 cancel_work):');
-    for (const b of buttons) lines.push(`- [id ${b.id}] 「${b.title}」 (${b.rows.map((r) => `${r.label}=${r.value}`).join(', ')})`);
+    for (const b of buttons) lines.push(`- [id ${b.id}] 「${b.title}」${b.rows.length ? ` (${b.rows.map((r) => `${r.label}=${r.value}`).join(', ')})` : ''}`);
   }
   const running = ctx.running ?? [];
   if (running.length > 0) {

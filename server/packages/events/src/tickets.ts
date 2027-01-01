@@ -18,6 +18,7 @@ import {
   type UsageSettings,
 } from '@pickle/protocol';
 import type { Redis } from 'ioredis';
+import { isSuspended } from './suspended.js';
 import { publishEnvelope } from './bus.js';
 import { postMessageTx } from './messages.js';
 import { mutualFriendCount, publishUsage, standingOf, usageNow, usageSettings, usageStanding } from './usage.js';
@@ -200,6 +201,8 @@ export async function useTicket(
  * 소진이고 「티켓 자동 사용」을 켰으면 한 장을 쓴다. 예약·자동화는 부르지 않는다.
  */
 export async function ensureUsage(db: Db, redis: Redis, userId: string, now: Date = new Date(), settings: UsageSettings = usageSettings()): Promise<boolean> {
+  // 정지한 계정의 티켓은 쓰지 않는다.
+  if (await isSuspended(db, userId)) return false;
   if ((await usageStanding(db, userId, now, settings)) === 'ok') return true;
   if ((await useTicket(db, redis, userId, { key: `auto:${crypto.randomUUID()}`, auto: true, now }, settings)) === 'used') return true;
   // 함께 시작한 다른 일이 먼저 썼을 수 있다.

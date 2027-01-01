@@ -215,7 +215,7 @@ class PhoneContactsScreenTest {
         scrollTap("주소록에서 온 사람")
         rule.onAllNodes(hasText("친한 사이")).onLast().performClick()
         rule.waitUntil(5_000) { rule.waitForIdle(); contacts.phonebookLevel == "close" }
-        scrollTap("옮기기")
+        rule.onAllNodes(hasText("추가하기")).onLast().performScrollTo().performClick()
         // 고르기의 첫 줄.
         rule.onAllNodes(hasText("주소록에서 온 사람")).onFirst().performScrollTo().performClick()
         rule.onAllNodes(isToggleable().and(hasText("엄마"))).onFirst().assertIsOn()
@@ -254,19 +254,19 @@ class PhoneContactsScreenTest {
 
     @Test
     @Config(qualifiers = "+en-w320dp-h640dp", fontScale = 2f)
-    fun `영어 큰 글씨에서 번호 목록이 있는 연락처 화면이 잘리지 않는다`() = numberList("Contacts", "Phone numbers")
+    fun `영어 큰 글씨에서 번호 목록이 있는 연락처 화면이 잘리지 않는다`() = numberList("Contacts")
 
     @Test
     @Config(qualifiers = "+ja-rJP-w320dp-h640dp", fontScale = 2f)
-    fun `일본어 큰 글씨에서 번호 목록이 있는 연락처 화면이 잘리지 않는다`() = numberList("連絡先", "電話番号")
+    fun `일본어 큰 글씨에서 번호 목록이 있는 연락처 화면이 잘리지 않는다`() = numberList("連絡先")
 
-    private fun numberList(tab: String, section: String) {
+    private fun numberList(tab: String) {
         verified("01000000000")
         contacts.list = listOf(Contact("c2", "철수", "close"))
         show { ChatHomeScreen("콩이", ChatState(), {}, { _, _ -> }, {}) }
         rule.tab(tab)
         await("철수")
-        for (text in listOf(section, "01000000000")) {
+        for (text in listOf("01000000000")) {
             rule.onAllNodes(hasScrollToNodeAction()).onLast().performScrollToNode(hasText(text, substring = true))
             val node = rule.onNodeWithText(text, substring = true, useUnmergedTree = true).assertIsDisplayed()
             val root = rule.onRoot().getUnclippedBoundsInRoot()

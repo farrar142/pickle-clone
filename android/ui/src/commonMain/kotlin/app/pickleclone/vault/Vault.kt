@@ -1,8 +1,10 @@
 package app.pickleclone.vault
 
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -21,25 +23,32 @@ import kotlinx.datetime.TimeZone
 import kotlinx.datetime.YearMonth
 import kotlinx.datetime.toLocalDateTime
 
+private const val NAVER_MAIL_PROVIDER = "naver_mail"
+
 class VaultStatus(val key: KeyState, val overview: VaultOverview)
 
 /**
  * 접근 기록 화면이 보는 것. [setting] 이 null 이거나 꺼져 있으면 「접근이 꺼져 있어요」.
- * [incomplete] 는 목록을 끝까지 읽지 못한 것, [entries] 는 최신부터.
+ * [incomplete] 는 노드의 목록을 읽다가 실패한 것, [entries] 는 최신부터. [missing]·[unverified] 는 [AccessEntries] 의 것.
  */
 class AccessReport(
     val setting: Setting?,
     val usage: AccessUsage,
     val entries: List<AccessEntry>,
-    val unverified: Boolean,
+    val missing: Int,
+    val unverified: Int,
     val incomplete: Boolean,
     val items: List<VaultItemView>,
 )
 
-/** 앱이 받는 노드는 빌드 설정이 정한다. 서버 응답으로 바뀌지 않는다. */
-fun nodeVerifier(platform: String): NodeVerifier = when (platform) {
-    "local" -> LocalNodeVerifier()
-    else -> error("모르는 노드 플랫폼: $platform")
+/**
+ * 앱이 받는 노드는 빌드 설정이 정한다. 서버 응답으로 바뀌지 않는다.
+ * [trust] 가 비어 있으면 `local` 개발 노드, 있으면 그 값([NodeTrust.parse] 의 JSON, base64url)으로 확인한 봉인 실행 환경 노드만 받는다.
+ */
+fun nodeVerifier(trust: String): NodeVerifier {
+    if (trust.isBlank()) return LocalNodeVerifier()
+    val json = requireNotNull(B64u.decode(trust.trim())) { "노드 확인 설정이 base64url 이 아니다" }
+    return NitroNodeVerifier(NodeTrust.parse(json.decodeToString()))
 }
 
 /**
@@ -138,6 +147,11 @@ class Vault(
         _revision.value += 1
     }
 
+    /** 키가 같은 계정의 기기들로 동기화되는가. 찾는 데 몇 분 걸릴 수 있다고 알린다. */
+    val keysSynced: Boolean get() = keys.synced
+
+    val publicSources: Pair<String, String>? get() = verifier.publicSources
+
     suspend fun status(): VaultResult<VaultStatus> {
         val userId = userId() ?: return VaultResult.Failed(VaultError.Failed)
         val overview = when (val r = sessions.authorized { api.overview(it) }) {
@@ -147,7 +161,19 @@ class Vault(
         val serverKey = overview.key ?: return VaultResult.Ok(VaultStatus(KeyState.NoServerKey, overview))
         return withContext(io) {
             try {
-                val mine = loadKeys(userId)?.use { it.keyId }
+                var mine = loadKeys(userId)?.use { it.keyId }
+                // 같은 계정의 다른 기기에서 바꾼 키가 동기화돼 왔으면 그것을 쓴다.
+                if (mine != serverKey.keyId) {
+                    keys.syncedCopy(userId)?.let { copy ->
+                        val copied = AccountKeys.derive(copy).use { it.keyId }
+                        if (copied == serverKey.keyId) {
+                            keys.save(userId, copy)
+                            mine = copied
+                        }
+                        copy.fill(0)
+                    }
+                }
+                if (mine == serverKey.keyId) keys.confirm(userId)
                 VaultResult.Ok(VaultStatus(if (mine == serverKey.keyId) KeyState.Ready else KeyState.Mismatch, overview))
             } catch (_: Exception) {
                 VaultResult.Failed(VaultError.Device)
@@ -180,6 +206,7 @@ class Vault(
         } ?: return VaultError.Device
         val registered = sessions.authorized { api.registerKey(it, request) }
         if (registered !is ApiResult.Ok) return errorOf(registered)
+        withContext(io) { keys.confirm(userId) }
         _revision.value += 1
         // 켜지 못해도 키는 만들어졌다. 다음에 앱을 열 때 설정 기록이 없으면 다시 켠다.
         keepAccess()
@@ -242,13 +269,19 @@ class Vault(
      * 연결한 서비스의 비밀번호를 `CONN_` 기록과 `bind` 로 만든다(명세 06 §7).
      * 금고 항목으로 저장하지 않아 모델의 비밀 목록에 없다.
      */
-    suspend fun sealConnection(password: String, site: String): VaultResult<SealedConnection> {
+    suspend fun sealConnection(password: String, site: String, nodeAccount: String? = null): VaultResult<SealedConnection> {
         if (!VaultValues.isStoredValue(password)) return VaultResult.Failed(VaultError.Invalid)
         var sealed: SealedConnection? = null
         val error = withReadyKeys { keys, userId, _ ->
-            val plaintext = VaultValues.secretPlaintext(password, randomName("CONN_"), Sites.Places(listOf(site)))
+            // [nodeAccount] 가 있으면 보안 서버만 여는 메일 비밀번호 기록이다.
+            val plaintext = if (nodeAccount == null) {
+                VaultValues.secretPlaintext(password, randomName("CONN_"), Sites.Places(listOf(site)))
+            } else {
+                buildJsonObject { put("username", nodeAccount); put("password", password) }.toString().encodeToByteArray()
+            }
             val record = try {
-                Records.seal(keys, userId, RecordKind.VAULT_SECRET, plaintext)
+                if (nodeAccount == null) Records.seal(keys, userId, RecordKind.VAULT_SECRET, plaintext)
+                else Records.seal(keys, userId, RecordKind.APP_PASSWORD, plaintext, NAVER_MAIL_PROVIDER)
             } finally {
                 plaintext.fill(0)
             }
@@ -368,6 +401,7 @@ class Vault(
                 setting,
                 log.usage(names, bodies, nowMs, coversWeek),
                 (entries.entries + log.settingChanges(settings.names)).sortedByDescending { it.timeMs },
+                entries.missing,
                 entries.unverified,
                 !complete,
                 overview.items,
@@ -375,6 +409,34 @@ class Vault(
             null
         }
         return report?.let { VaultResult.Ok(it) } ?: VaultResult.Failed(error ?: VaultError.Failed)
+    }
+
+    /**
+     * 백그라운드에서 깨어났을 때: 켜 둔 접근만 유지 기간을 다시 시작한다. 새로 켜거나 화면을 띄우지 않는다.
+     */
+    suspend fun onBackground() {
+        if (userId() == null || pendingStore.pending != null || now() - keptAt < BACKGROUND_GAP_MS) return
+        withReadyKeys { keys, userId, overview ->
+            commands.withLock {
+                val node = node(overview) ?: return@withLock VaultError.Failed
+                when (val current = currentSetting(keys, node)) {
+                    is VaultResult.Failed -> current.error
+                    is VaultResult.Ok -> if (current.value?.on != true) null
+                    else send(keys, userId, node, Command.Renew).let { if (it is VaultResult.Failed) it.error else null.also { keptAt = now() } }
+                }
+            }
+        }
+    }
+
+    private var keptAt = 0L
+
+    private val _logSettingsOpen = MutableStateFlow(false)
+
+    /** 접근 기록의 「설정」 시트. 여는 버튼은 화면 머리에 있다. */
+    val logSettingsOpen: StateFlow<Boolean> = _logSettingsOpen
+
+    fun showLogSettings(open: Boolean) {
+        _logSettingsOpen.value = open
     }
 
     /** 접근 카드의 「접근 켜기」. */
@@ -760,6 +822,7 @@ class Vault(
     private companion object {
         const val DEFAULT_DAYS = 30
         const val MAX_LIST_PAGES = 100
+        const val BACKGROUND_GAP_MS = 3_600_000L
         const val MAX_EVENT_PAGES = 20
         const val EVENT_PAGE = 100
         const val WEEK_MS = 7 * 86_400_000L

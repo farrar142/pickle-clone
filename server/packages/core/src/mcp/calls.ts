@@ -4,7 +4,8 @@ import { UnauthorizedError } from '@modelcontextprotocol/sdk/client/auth.js';
 import { and, eq } from 'drizzle-orm';
 import { mcpConnections } from '@pickle/db';
 import { listTools, listUserTools, withMcpClient, type McpFetch, type McpTool } from './client.js';
-import { McpClosed, openMcpAccess, type McpAccessDeps } from './connection.js';
+import { McpClosed, openMcp, type McpAccessDeps } from './connection.js';
+import type { GuardOptions } from './fetch.js';
 import { MCP_TIMEOUT_MS } from './fetch.js';
 import type { McpServerConfig } from './servers.js';
 
@@ -126,14 +127,14 @@ const unauthorized = (e: unknown): boolean => e instanceof UnauthorizedError || 
 
 /** 호출 하나. [hash] 를 주면 지금 서버의 도구 정의가 그것일 때만 부른다. */
 export async function callMcp(
-  deps: McpAccessDeps & { fetch: McpFetch },
+  deps: McpAccessDeps & { fetch: McpFetch; guard: GuardOptions },
   o: { userId: string; server: McpServerConfig; tool: string; args: unknown; read: boolean; hash?: string },
 ): Promise<McpCallResult> {
   const context = `${o.server.name} ${o.tool}`;
   let sent = false;
   const attempt = async (force: boolean): Promise<McpCallResult> => {
-    const token = await openMcpAccess(deps, { userId: o.userId, server: o.server, fetch: deps.fetch, context, force });
-    return withMcpClient(o.server, token, deps.fetch, async (client) => {
+    const access = await openMcp(deps, { userId: o.userId, server: o.server, fetch: deps.fetch, guard: deps.guard, context, force });
+    return withMcpClient(o.server, access.token, access.fetch, async (client) => {
       if (o.hash !== undefined) {
         const tools = await (o.server.user ? listUserTools : listTools)(client);
         const now = tools.find((t) => t.name === o.tool && !t.skipped);

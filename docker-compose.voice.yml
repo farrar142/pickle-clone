@@ -33,7 +33,10 @@ services:
         required: false
       - path: .env.vault-worker
         required: false
+    volumes:
+      - appkeys:/var/lib/pickle-keys
     environment:
+      PICKLE_KEYS_DIR: /var/lib/pickle-keys
       DB_HOST: db
       DB_PORT: "5432"
       MINIO_ENDPOINT: minio:9000

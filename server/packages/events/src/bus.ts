@@ -52,6 +52,12 @@ export async function publishStatus(redis: Redis, userId: string, text: string |
   await redis.publish(eventChannel(userId), JSON.stringify(env));
 }
 
+/** 보낸 말의 전달·읽음(명세 21 §16.2). 번호 없이, DB 에 남기지 않고 보낸다. 놓친 앱은 뒤의 답으로 안다. */
+export async function publishReceipt(redis: Redis, userId: string, messageIds: string[], state: 'delivered' | 'read', now: Date = new Date()): Promise<void> {
+  const env: Envelope = { type: 'message.receipt', ts: now.toISOString(), payload: { messageIds, state } };
+  await redis.publish(eventChannel(userId), JSON.stringify(env));
+}
+
 /** `transfer.changed`(명세 13): 번호 없이, DB 에 남기지 않고 보낸다. */
 export async function publishTransfer(redis: Redis, userId: string, requestId: string, state: 'claimed' | 'sealed' | 'cancelled', now: Date = new Date()): Promise<void> {
   const env: Envelope = { type: 'transfer.changed', ts: now.toISOString(), payload: { requestId, state } };

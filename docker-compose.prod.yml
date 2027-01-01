@@ -69,6 +69,7 @@ services:
       MINIO_ENDPOINT: minio:9000
       # 첨부를 받기 전 객체 저장소 볼륨의 남은 디스크를 잰다(명세 15 §3.2).
       ATTACHMENT_DISK_PATH: /minio-data
+      PICKLE_KEYS_DIR: /var/lib/pickle-keys
       # 값이 있는지만 본다(`GET /v1/features` 의 documents).
       EXTRACTOR_URL: http://extractor:8096
       LAUNCHER_URL: http://launcher:8090
@@ -85,6 +86,7 @@ services:
       DEV_VOICE_ALLOW: ""
     volumes:
       - miniodata:/minio-data:ro
+      - appkeys:/var/lib/pickle-keys
       - ${MCP_SERVERS_FILE:-/dev/null}:/etc/pickle/mcp-servers.json:ro
     depends_on:
       db:
@@ -116,6 +118,7 @@ services:
       - path: .env.stub
         required: false
     environment:
+      PICKLE_KEYS_DIR: /var/lib/pickle-keys
       DB_HOST: db
       DB_PORT: "5432"
       MINIO_ENDPOINT: minio:9000
@@ -135,6 +138,7 @@ services:
       PHONE_STUB_TOKEN: ""
       DEV_VOICE_ALLOW: ""
     volumes:
+      - appkeys:/var/lib/pickle-keys
       - ${MCP_SERVERS_FILE:-/dev/null}:/etc/pickle/mcp-servers.json:ro
     depends_on:
       db:
@@ -282,7 +286,7 @@ services:
       CREDENTIAL_ENCLAVE_LOG_BUCKETS: "1"
       CREDENTIAL_ENCLAVE_SLOTS: "64"
       CREDENTIAL_ENCLAVE_LOG_ENDPOINT: http://vault-gate:9000
-    networks: [vault-node]
+    networks: [vault-node, vault-out]
     mem_limit: 256m
     restart: unless-stopped
 
@@ -367,6 +371,8 @@ networks:
     internal: true
   vault-node:
     internal: true
+  # 노드만 붙는다. 연결한 앱·메일의 요청을 노드가 직접 보낸다.
+  vault-out:
   # 밖(모델 API)으로 나가야 해서 internal 이 아니다.
   claude-bridge:
   extract:
@@ -385,6 +391,7 @@ networks:
         - subnet: ${FETCHER_SUBNET:-10.241.1.0/24}
 
 volumes:
+  appkeys:
   pgdata:
   redisdata:
   miniodata:

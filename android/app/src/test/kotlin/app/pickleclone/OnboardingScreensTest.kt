@@ -121,7 +121,7 @@ class OnboardingScreensTest {
         fake.on("POST", "/v1/auth/logout", "", 204)
         open("done")
         rule.tab("나의 피클")
-        rule.onNodeWithText("계정 보호").performScrollTo().performClick()
+        rule.onNodeWithText("내 계정").performScrollTo().performClick()
         rule.onNodeWithText("로그인된 기기").performClick()
         rule.onNodeWithText("이 기기 로그아웃").performClick()
         rule.onNodeWithText("로그아웃").performClick()

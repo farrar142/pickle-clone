@@ -42,6 +42,10 @@ export interface Config {
   iosDevAppScheme: string | null;
   /** `/join` 페이지의 APK 받는 곳. */
   appDownloadUrl: string;
+  /** 이 판보다 낮은 앱은 업데이트를 요구한다. null 이면 꺼짐(기본). */
+  minAppVersion: { android: string | null; ios: string | null };
+  /** iOS 앱을 업데이트하는 곳. null 이면 업데이트 단추가 없다. */
+  iosAppDownloadUrl: string | null;
   redisUrl: string;
   /** 브라우저 직접 조작(넷째 조각). `null` 이면 꺼진다. */
   live: LiveConfig | null;
@@ -57,6 +61,8 @@ export interface Config {
   feedbackEmail?: string | null;
   /** 계정 삭제를 켰다(명세 16 §7). 되돌릴 수 없어 기본은 끈다. */
   accountDeletion?: boolean;
+  /** 앱 장터의 평가 창을 띄워도 되는 서버인가(기본 꺼짐). */
+  storeReview?: boolean;
   /** 첨부 한도(명세 15 §3.2). */
   attachments: AttachmentLimits;
 }
@@ -184,12 +190,15 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     iosAppId: loadIosAppId(env),
     iosDevAppScheme: loadIosDevAppScheme(env),
     appDownloadUrl: env.APP_DOWNLOAD_URL || 'https://github.com/farrar142/pickle-clone/releases/latest',
+    minAppVersion: { android: env.MIN_APP_VERSION_ANDROID || null, ios: env.MIN_APP_VERSION_IOS || null },
+    iosAppDownloadUrl: env.IOS_APP_DOWNLOAD_URL || null,
     redisUrl: required(env, 'REDIS_URL'),
     live: loadLive(env),
     pcEnabled: pcEnabledOf(env),
     pcMinAgentVersion: env.PC_MIN_AGENT_VERSION?.trim() ?? '',
     feedbackEmail: loadFeedbackEmail(env),
     accountDeletion: env.ACCOUNT_DELETION_ENABLED === '1',
+    storeReview: env.STORE_REVIEW_PROMPT === '1',
     attachments: loadAttachmentLimits(env),
   };
 }

@@ -69,6 +69,16 @@ interface SessionStore {
 
     fun setChatCache(json: String?) {}
 
+    /** 쓰던 글(명세 21 §16.2). 로그아웃에 지운다. */
+    fun chatDraft(): String? = null
+
+    fun setChatDraft(text: String?) {}
+
+    /** 마지막으로 본 말의 번호. 읽지 않은 말의 구분선에 쓴다. */
+    fun chatReadSeq(): String? = null
+
+    fun setChatReadSeq(seq: String?) {}
+
     /** 받아 둔 번들 원본(JSON). 카드는 번들이 있어야 그려지므로, 오프라인으로 처음 열어도 카드를 그리려고 둔다(#119). 계정과 무관해 로그아웃에도 남긴다. */
     fun bundleCache(): String? = null
 
@@ -111,6 +121,8 @@ class InMemorySessionStore(private val deviceId: String = "00000000-0000-4000-80
         archive = null
         chat = null
         look = null
+        draft = null
+        read = null
     }
 
     private var chat: String? = null
@@ -126,6 +138,21 @@ class InMemorySessionStore(private val deviceId: String = "00000000-0000-4000-80
 
     override fun setChatCache(json: String?) {
         chat = json
+    }
+
+    private var draft: String? = null
+    private var read: String? = null
+
+    override fun chatDraft() = draft
+
+    override fun setChatDraft(text: String?) {
+        draft = text
+    }
+
+    override fun chatReadSeq() = read
+
+    override fun setChatReadSeq(seq: String?) {
+        read = seq
     }
 
     private var look: String? = null
@@ -203,6 +230,9 @@ sealed interface RefreshOutcome {
 
 const val ACCOUNT_DELETED = "account_deleted"
 const val ACCOUNT_DELETING = "account_deleting"
+
+/** 정지된 계정의 요청에 서버가 붙이는 403 코드. */
+const val ACCOUNT_SUSPENDED = "account_suspended"
 
 /**
  * 세션 보관과 토큰 갱신. 갱신은 단일 비행(single-flight)이다: 여러 호출이 동시에 만료를 만나도

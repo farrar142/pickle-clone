@@ -89,7 +89,7 @@ describe('연락처', () => {
     expect((await a.call('PATCH', `/v1/contacts/${added.id}`, patch)).json()).toEqual({ id: added.id, ...patch });
     expect((await a.call('PATCH', `/v1/contacts/${added.id}`, { level: 'friend' })).statusCode).toBe(400);
     expect((await a.call('PATCH', `/v1/contacts/${added.id}`, { alias: '「x」' })).statusCode).toBe(400);
-    expect((await a.call('GET', '/v1/contacts')).json()).toEqual({ contacts: [{ id: added.id, ...patch }], inboxCount: 0 });
+    expect((await a.call('GET', '/v1/contacts')).json()).toEqual({ contacts: [{ id: added.id, ...patch, friend: 'pending' }], inboxCount: 0 });
     expect((await b.call('PATCH', `/v1/contacts/${added.id}`, { muted: false })).statusCode).toBe(404);
     expect((await b.call('DELETE', `/v1/contacts/${added.id}`)).statusCode).toBe(404);
     expect((await b.call('POST', '/v1/blocks', { contact: added.id })).statusCode).toBe(404);
@@ -139,7 +139,7 @@ describe('연락처', () => {
     expect(cancelled).toContainEqual({ userId: b.id, peerId: a.id });
   });
 
-  it('차단하면 안 보이고, 풀어도 그때의 말은 전하지 않는다. 상대의 응답은 미추가·삭제와 같다', async () => {
+  it('차단하면 안 보이고, 풀어도 그때의 말은 전하지 않는다. 새 부탁은 보낼 수 없다고 한다', async () => {
     const [a, b, c] = [await person('가나'), await person('다라'), await person('마바')];
     await add(a, b);
     await add(a, c);
@@ -150,14 +150,14 @@ describe('연락처', () => {
     expect((await b.call('GET', '/v1/peer/inbox')).json().items).toEqual([]);
     expect((await b.call('POST', '/v1/contacts', { errandId: id })).statusCode).toBe(404);
 
-    // 요청자가 보는 것: 차단한 b 와 추가하지 않은 c 가 같다.
+    // 찾기·추가는 차단한 b 와 추가하지 않은 c 가 같고, 새 부탁만 보낼 수 없다고 한다(명세 21 §16.15).
     const seen = async (p: Person) => {
       const looked = await a.call('POST', '/v1/contacts/lookup', { contactId: p.contactId });
       const again = await add(a, p);
-      const e = await errand(await ask(a, p));
-      return [looked.statusCode, again.statusCode, Object.keys(again.json()), e.state, e.n];
+      return [looked.statusCode, again.statusCode, Object.keys(again.json())];
     };
     expect(await seen(b)).toEqual(await seen(c));
+    expect(await openErrand(deps, { requesterId: a.id, responderId: b.id, quote: '저녁 되는 날' })).toEqual({ ok: false, reason: 'unavailable' });
 
     expect((await a.call('DELETE', `/v1/blocks/${block.json().id}`)).statusCode).toBe(404);
     expect((await b.call('GET', '/v1/blocks')).json().items).toEqual([{ id: block.json().id, name: '가나' }]);
@@ -177,10 +177,23 @@ describe('연락처', () => {
 });
 
 describe('말하지 않는 것', () => {
-  it('30줄 × 100자까지 적고 지운다. 바뀌면 공유 판이 오른다', async () => {
+  it('한 사람에게만 말하지 않는 줄은 그 연락처에만 보이고 전체 상한에 세지 않는다', async () => {
+    const [a, b] = [await person('가나'), await person('다라')];
+    const contact = (await add(a, b)).json().id;
+    const line = await a.call('POST', '/v1/peer/never', { text: '이직 준비', contactId: contact });
+    expect(line.statusCode).toBe(201);
+    expect((await b.call('POST', '/v1/peer/never', { text: '이직', contactId: contact })).statusCode).toBe(404);
+    expect((await a.call('GET', `/v1/contacts/${contact}/never`)).json().items).toEqual([{ id: line.json().id, text: '이직 준비', builtin: false }]);
+    expect((await a.call('GET', '/v1/peer/never')).json().items.map((i: { text: string }) => i.text)).not.toContain('이직 준비');
+    expect((await b.call('GET', `/v1/contacts/${contact}/never`)).json().items).toEqual([]);
+    expect((await a.call('DELETE', `/v1/peer/never/${line.json().id}`)).statusCode).toBe(204);
+    expect((await a.call('GET', `/v1/contacts/${contact}/never`)).json().items).toEqual([]);
+  });
+
+  it('30줄 × 500자까지 적고 지운다. 바뀌면 공유 판이 오른다', async () => {
     const [a, b] = [await person('가나'), await person('다라')];
     const version = async () => (await h.t.db.select({ v: users.shareVersion }).from(users).where(eq(users.id, a.id)))[0]!.v;
-    expect((await a.call('POST', '/v1/peer/never', { text: '가'.repeat(101) })).statusCode).toBe(400);
+    expect((await a.call('POST', '/v1/peer/never', { text: '가'.repeat(501) })).statusCode).toBe(400);
     const first = (await a.call('POST', '/v1/peer/never', { text: ' 병원\n다니는 것 ' })).json();
     expect(first.text).toBe('병원 다니는 것');
     expect(await version()).toBe(1);

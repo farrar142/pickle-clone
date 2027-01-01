@@ -31,6 +31,8 @@ import app.pickleclone.protocol.ReportRequest
 import app.pickleclone.protocol.AccountPatch
 import app.pickleclone.protocol.saveAccount
 import app.pickleclone.protocol.ACCOUNT_DELETED
+import app.pickleclone.protocol.ACCOUNT_SUSPENDED
+import app.pickleclone.protocol.AccountSuspension
 import app.pickleclone.protocol.ACCOUNT_DELETING
 import app.pickleclone.protocol.AccountDeletionPreview
 import app.pickleclone.protocol.accountDeletion
@@ -47,6 +49,7 @@ import app.pickleclone.protocol.AppVerifier
 import app.pickleclone.protocol.ApiDictationServer
 import app.pickleclone.protocol.ArchiveEngine
 import app.pickleclone.protocol.AttachmentLibrary
+import app.pickleclone.protocol.LinkPreviews
 import app.pickleclone.protocol.AttachmentTray
 import app.pickleclone.ui.AttachmentUi
 import app.pickleclone.protocol.BundleStore
@@ -99,6 +102,7 @@ class AppController(
     val bundles: BundleStore = BundleStore(api, store),
     /** 보낸 첨부 다시 읽기와, 입력칸에 올리는 중인 것. */
     val attachmentLibrary: AttachmentLibrary = AttachmentLibrary(api, sessions),
+    val linkPreviews: LinkPreviews = LinkPreviews(api, sessions),
     val attachments: AttachmentTray = AttachmentTray(api, sessions, scope, attachmentLibrary),
     /** 브라우저 직접 조작. live 주소가 없으면 카드의 「직접 하기」가 열리지 않는다. */
     val takeovers: Takeovers = Takeovers(api, sessions, scope, liveUrl = ""),
@@ -117,6 +121,30 @@ class AppController(
     private val renderLook: (PickleLook) -> ByteArray = { pickleLookPng(it) },
 ) {
     val appVersion: String get() = install.appVersion
+
+    private val _updateRequired = MutableStateFlow<UpdateRequired?>(null)
+    val updateRequired: StateFlow<UpdateRequired?> = _updateRequired
+
+    /** 켤 때 한 번 묻는다. 못 받으면 막지 않는다. */
+    suspend fun checkVersion(platform: String) {
+        val policy = (api.appVersion(platform) as? ApiResult.Ok)?.value ?: return
+        val minimum = policy.minVersion ?: return
+        if (versionBelow(appVersion, minimum)) _updateRequired.value = UpdateRequired(policy.updateUrl)
+    }
+
+    private val _suspension = MutableStateFlow<AccountSuspension?>(null)
+
+    /** 정지된 계정이면 그 까닭. 화면 전체를 대신한다. */
+    val suspension: StateFlow<AccountSuspension?> = _suspension
+
+    /** 정지 상태를 읽는다. 정지가 풀렸으면 서버의 현재 단계로 다시 들어간다. 못 받으면 그대로 둔다. */
+    suspend fun checkSuspension() {
+        if (sessions.current() == null) return
+        val state = (sessions.authorized { api.suspension(it) } as? ApiResult.Ok)?.value ?: return
+        val was = _suspension.value
+        _suspension.value = state.takeIf { it.suspended }
+        if (was != null && !state.suspended) enterSignedIn()
+    }
 
     /** 세팅 화면에 들어온 시각. 세팅이 일찍 끝나도 이 화면을 [SETTING_MIN_MS] 는 보인다. */
     private var settingSince: Long? = null
@@ -313,11 +341,13 @@ class AppController(
         archive.clear()
         attachments.clear()
         attachmentLibrary.clear()
+        linkPreviews.clear()
         _focusCard.value = null
         setPendingContact(null)
         accountLogin.clear()
         proactive.connect.clear()
         pickleName = null
+        _suspension.value = null
     }
 
     /** 서버가 계정 삭제를 켰는가. 못 받았으면 false. */
@@ -549,10 +579,12 @@ class AppController(
             AccountSave.Saved
         }
         is ApiResult.Failure -> AccountSave.Failed(r.error?.code, r.error?.minAge)
-        is ApiResult.NetworkError -> AccountSave.Failed(null, null)
+        is ApiResult.NetworkError -> AccountSave.Failed(null, null, unknown = true)
     }
 
     /** 「의견 보내기」 받는 주소. 서버에 없거나 못 받으면 null. */
+    suspend fun storeReviewEnabled(): Boolean = (sessions.authorized { api.me(it) } as? ApiResult.Ok)?.value?.storeReview == true
+
     suspend fun feedbackEmail(): String? = (sessions.authorized { api.me(it) } as? ApiResult.Ok)?.value?.feedbackEmail
 
     val deviceModel: String get() = install.model
@@ -592,6 +624,11 @@ class AppController(
     suspend fun notifyFriendAccept(): Boolean? = (sessions.authorized { api.me(it) } as? ApiResult.Ok)?.value?.settings?.notifyFriendAccept
 
     suspend fun setNotifyFriendAccept(on: Boolean): Boolean = sessions.authorized { api.saveNotificationSettings(it, friendAccept = on) } is ApiResult.Ok
+
+    /** 대화 정보의 알림 스위치. 옛 서버면 null. */
+    suspend fun notifyChat(): Boolean? = (sessions.authorized { api.me(it) } as? ApiResult.Ok)?.value?.settings?.notifyChat
+
+    suspend fun setNotifyChat(on: Boolean): Boolean = sessions.authorized { api.saveNotificationSettings(it, chat = on) } is ApiResult.Ok
 
     /** 권한 설정의 지금 값. 못 받으면 null. 비었으면 서버가 쓰는 기본(`ask_always`). */
     suspend fun autonomy(): String? = (sessions.authorized { api.me(it) } as? ApiResult.Ok)?.value?.pickle?.let { it.autonomy ?: "ask_always" }
@@ -691,6 +728,12 @@ class AppController(
             is ApiResult.Failure -> {
                 // 세션이 더는 안 된다(갱신 토큰이 거부돼 저장소가 비었다).
                 if (sessions.accountDeleted.value) return
+                if (me.error?.code == ACCOUNT_SUSPENDED) {
+                    // 까닭을 못 받아도 정지 화면에 둔다.
+                    if (_suspension.value == null) _suspension.value = AccountSuspension(suspended = true)
+                    checkSuspension()
+                    return
+                }
                 if (sessions.current() == null) _screen.value = Screen.Invite() else _screen.value = Screen.Login(null, UiError.LoginFailed)
             }
             is ApiResult.NetworkError -> {
@@ -781,7 +824,7 @@ class AppController(
             is ApiResult.Ok -> route(r.value.onboardingStep)
             is ApiResult.Failure -> when {
                 r.status == 409 && r.error?.currentStep != null -> route(r.error?.currentStep.orEmpty())
-                r.status == 401 -> enterSignedIn()
+                r.status == 401 || r.error?.code == ACCOUNT_SUSPENDED -> enterSignedIn()
                 r.error?.code == "underage" -> _screen.value = Screen.Profile(UiError.Underage, minAge = r.error?.minAge)
                 r.error?.code == "offensive" -> _screen.value = onError(UiError.Offensive)
                 r.status == 400 -> _screen.value = onError(errorFor400())

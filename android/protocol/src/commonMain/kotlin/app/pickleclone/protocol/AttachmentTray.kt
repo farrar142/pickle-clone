@@ -45,6 +45,8 @@ data class PendingAttachment(
     val phase: UploadPhase = UploadPhase.Uploading,
     val progress: Float = 0f,
     val artifactId: String? = null,
+    /** 보냈다가 거절돼 되돌아온 첨부. 파일은 없고 서버의 올리기를 그대로 다시 쓴다. */
+    val returned: MessageAttachment? = null,
 )
 
 enum class AttachmentNotice { TooBig, TooMany, Video, VideoTooLong, Unreadable, StorageFull, ServerFull }
@@ -152,6 +154,7 @@ class AttachmentTray(
         val s = _state.value
         if (!s.canSend) return emptyList()
         val out = s.items.mapNotNull { p ->
+            p.returned?.let { return@mapNotNull it }
             val file = p.file ?: return@mapNotNull null
             MessageAttachment(p.artifactId ?: return@mapNotNull null, p.name, p.mime, file.size)
         }
@@ -159,6 +162,13 @@ class AttachmentTray(
         jobs.clear()
         _state.update { it.copy(items = emptyList(), notice = null) }
         return out
+    }
+
+    /** 거절된 말의 첨부를 입력칸으로 되돌린다(명세 21 §16.2). */
+    fun restore(attachments: List<MessageAttachment>) {
+        _state.update { s ->
+            s.copy(items = s.items + attachments.map { PendingAttachment(it.artifactId, it.name, it.mime, phase = UploadPhase.Done, progress = 1f, artifactId = it.artifactId, returned = it) })
+        }
     }
 
     /** 로그아웃: 다른 계정에 남지 않게 비운다. */

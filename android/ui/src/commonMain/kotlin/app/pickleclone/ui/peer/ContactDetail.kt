@@ -1,5 +1,10 @@
 package app.pickleclone.ui.peer
 
+import androidx.compose.ui.text.style.TextAlign
+import app.pickleclone.ui.resources.friend_waiting
+import app.pickleclone.ui.resources.friend_not
+import app.pickleclone.ui.resources.friend_add
+import app.pickleclone.ui.saveFailure
 import androidx.compose.ui.Alignment
 import app.pickleclone.designsystem.InitialAvatar
 import app.pickleclone.ui.resources.confirm
@@ -91,6 +96,11 @@ import app.pickleclone.ui.resources.errand_waiting
 import app.pickleclone.ui.resources.error_save_failed
 import app.pickleclone.ui.resources.peer_proposal_cancelled
 import app.pickleclone.ui.resources.peer_state_waiting
+import app.pickleclone.protocol.NeverItem
+import app.pickleclone.ui.resources.my_never
+import app.pickleclone.ui.resources.note_pickle
+import app.pickleclone.ui.resources.note_save
+import app.pickleclone.ui.resources.note_unsaved
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
 import org.jetbrains.compose.resources.StringResource
@@ -141,6 +151,7 @@ private fun Detail(ui: ContactsUi, contact: Contact, others: List<String>, reloa
     var failed by remember { mutableStateOf(false) }
     var unlinking by rememberSaveable { mutableStateOf(false) }
     val errands = rememberLoad<List<ErrandSummary>>(contact.id) { ui.service.errands(contact.id) }
+    val never = rememberLoad<List<NeverItem>>(contact.id) { ui.service.contactNever(contact.id) }
     // 확정한 용건의 약속: 시각을 보이고, 삭제·차단 전에 취소할 것을 알린다.
     var appointments by remember { mutableStateOf(emptyMap<String, ErrandProposal>()) }
     LaunchedEffect(errands.value) {
@@ -165,24 +176,40 @@ private fun Detail(ui: ContactsUi, contact: Contact, others: List<String>, reloa
     var savedAlias by remember(contact.alias) { mutableStateOf(contact.alias) }
     var savedNote by remember(contact.note) { mutableStateOf(contact.note) }
 
-    /** 바뀐 칸을 저장한다. 다 저장했으면 null, 아니면 까닭. 저장할 수 없는 별명이어도 당부 문구는 저장한다. */
+    /** 바뀐 별명을 저장한다. 저장했으면 null, 아니면 까닭. */
     suspend fun save(): StringResource? {
         val name = alias.trim()
-        val problem = if (name != savedAlias) aliasProblem(name, others) else null
-        val newAlias = name.takeIf { it != savedAlias && problem == null }
-        val newNote = note.takeIf { it != savedNote }
-        aliasError = problem
-        noteError = null
-        if (newAlias == null && newNote == null) return problem
-        if (ui.service.update(contact.id, note = newNote, alias = newAlias) !is ApiResult.Ok) {
-            if (newAlias != null) aliasError = Res.string.error_save_failed else noteError = Res.string.error_save_failed
-            return Res.string.error_save_failed
+        if (name == savedAlias) {
+            aliasError = null
+            return null
         }
-        newAlias?.let { savedAlias = it }
-        newNote?.let { savedNote = it }
+        val problem = aliasProblem(name, others)
+        aliasError = problem
+        if (problem != null) return problem
+        val r = ui.service.update(contact.id, alias = name)
+        if (r !is ApiResult.Ok) {
+            return saveFailure(r, Res.string.error_save_failed).also { aliasError = it }
+        }
+        savedAlias = name
         reload()
-        return problem
+        return null
     }
+    /** 당부는 「저장」을 눌러야 저장한다. */
+    fun saveNote() {
+        val written = note
+        noteError = null
+        focus.clearFocus()
+        scope.launch {
+            val r = ui.service.update(contact.id, note = written)
+            if (r is ApiResult.Ok) {
+                savedNote = written
+                reload()
+            } else {
+                noteError = saveFailure(r, Res.string.error_save_failed)
+            }
+        }
+    }
+    val unsavedNote by rememberUpdatedState(note != savedNote)
     val saveNow by rememberUpdatedState<suspend () -> StringResource?> { save() }
     val guard = LocalLeaveGuard.current
     DisposableEffect(guard) {
@@ -190,7 +217,7 @@ private fun Detail(ui: ContactsUi, contact: Contact, others: List<String>, reloa
             if (leaving) return@check
             leaving = true
             scope.launch {
-                val problem = saveNow()
+                val problem = saveNow() ?: Res.string.note_unsaved.takeIf { unsavedNote }
                 leaving = false
                 if (problem == null) {
                     proceed()
@@ -208,6 +235,28 @@ private fun Detail(ui: ContactsUi, contact: Contact, others: List<String>, reloa
     Column(Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(vertical = PickleTheme.spacing.md)) {
         if (failed) ErrorBox(stringResource(Res.string.error_save_failed), side)
         InitialAvatar(contact.shownName, Modifier.align(Alignment.CenterHorizontally), look = contact.look)
+        contact.friend?.let { state ->
+            Text(
+                stringResource(if (state == "pending") Res.string.friend_waiting else Res.string.friend_not),
+                side.fillMaxWidth().padding(vertical = PickleTheme.spacing.sm),
+                textAlign = TextAlign.Center,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            if (state == "none") {
+                PickleButton(
+                    stringResource(Res.string.friend_add),
+                    {
+                        scope.launch {
+                            failed = ui.service.requestFriend(contact.id) !is ApiResult.Ok
+                            reload()
+                        }
+                    },
+                    side.fillMaxWidth(),
+                    ButtonKind.Outline,
+                )
+            }
+        }
         LocalAskPickle.current?.let { ask ->
             val message = stringResource(Res.string.ask_contact_message, contact.shownName)
             PickleButton(stringResource(Res.string.ask_contact, ask.pickleName), { guard.tryLeave { ask.send(message) } }, side.fillMaxWidth(), ButtonKind.Outline)
@@ -235,9 +284,18 @@ private fun Detail(ui: ContactsUi, contact: Contact, others: List<String>, reloa
                 LevelRow(level, on) { if (!on) run({ ui.service.update(contact.id, level = level) }) }
             }
         }
-        SectionTitle(stringResource(Res.string.contact_note))
-        Field(stringResource(Res.string.contact_note), note, { note = it.take(NOTE_MAX) }, error = noteError, singleLine = false, showLabel = false) {
-            scope.launch { saveNow() }
+        val noteTitle = stringResource(Res.string.contact_note, LocalAskPickle.current?.pickleName ?: stringResource(Res.string.note_pickle))
+        SectionTitle(noteTitle)
+        Field(noteTitle, note, { note = it.take(NOTE_MAX) }, error = noteError, singleLine = false, showLabel = false) {}
+        PickleButton(stringResource(Res.string.note_save), { saveNote() }, side.fillMaxWidth(), ButtonKind.Outline, enabled = note != savedNote)
+        never.value?.takeIf { it.isNotEmpty() }?.let { lines ->
+            SectionTitle(stringResource(Res.string.my_never))
+            for (line in lines) {
+                ListRow(
+                    line.text,
+                    trailing = { PickleButton(stringResource(Res.string.contact_delete), { run({ ui.service.deleteNever(line.id) }, never.reload) }, kind = ButtonKind.TextDanger) },
+                )
+            }
         }
         // 저장하는 값은 「끄기」(muted)이고 보이는 스위치는 그 반대다.
         SwitchRow(stringResource(Res.string.contact_alerts), !contact.muted, { on -> run({ ui.service.update(contact.id, muted = !on) }) })
@@ -346,7 +404,7 @@ private fun ErrandRow(e: ErrandSummary, appointment: ErrandProposal?, onClick: (
     )
 }
 
-/** 칸을 벗어나면 [onLeave] 하는 글 칸. 저장 버튼은 없다. */
+/** 칸을 벗어나면 [onLeave] 하는 글 칸. */
 @Composable
 private fun Field(
     label: String,

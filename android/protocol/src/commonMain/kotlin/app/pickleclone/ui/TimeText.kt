@@ -28,6 +28,16 @@ fun LocalDate.monthDay(): String = when (uiLanguage) {
     else -> "${month.number}월 ${day}일"
 }
 
+/** 「2025년 12월」·「Dec 2025」·「2025年12月」 */
+fun LocalDate.yearMonth(): String = when (uiLanguage) {
+    "en" -> "${ENGLISH_MONTHS[month.ordinal]} $year"
+    "ja" -> "${year}年${month.number}月"
+    else -> "${year}년 ${month.number}월"
+}
+
+/** 「09:00」 */
+fun LocalDateTime.clockTime(): String = "${hour.twoDigits()}:${minute.twoDigits()}"
+
 /** 「12월 3일 09:00」 */
 fun LocalDateTime.monthDayTime(): String = "${date.monthDay()}${if (uiLanguage == "en") "," else ""} ${hour.twoDigits()}:${minute.twoDigits()}"
 

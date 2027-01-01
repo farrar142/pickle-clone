@@ -1,6 +1,6 @@
 import { eq, inArray } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { friendRequests, pickles, users } from '@pickle/db';
+import { blocks, friendRequests, pickles, users } from '@pickle/db';
 import { bearer, createHarness, newSession, type Harness } from './helpers.js';
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -100,6 +100,67 @@ describe('친구 요청', () => {
     expect(await requests(a)).toEqual([]);
     expect(await requests(b)).toEqual([]);
     expect(noticesTo(a, b).map(([what]) => what)).toEqual(['request', 'accept']);
+  });
+
+  it('보낸 요청은 거절이든 차단이든 「기다리는 중」이고, 친구였다가 지워지면 「친구 추가」로 다시 요청한다', async () => {
+    const [a, b, c] = [await person('가나'), await person('민수'), await person('하나')];
+    const state = async (p: Person) => (await p.call('GET', '/v1/contacts')).json().contacts.map((x: { friend?: string }) => x.friend);
+    await add(c, a);
+    const [made] = await contactsOf(c);
+    await c.call('POST', '/v1/blocks', { contact: made!.id });
+    await add(a, b);
+    await add(a, c);
+    const [r] = await requests(b);
+    await b.call('POST', `/v1/friend-requests/${r!.id}/decline`);
+    expect(await state(a)).toEqual(['pending', 'pending']);
+
+    const [d, e] = [await person('가나'), await person('민수')];
+    await add(d, e);
+    await add(e, d);
+    expect(await state(d)).toEqual([undefined]);
+    const [theirs] = await contactsOf(e);
+    await e.call('DELETE', `/v1/contacts/${theirs!.id}`);
+    expect(await state(d)).toEqual(['none']);
+    const [mine] = await contactsOf(d);
+    expect((await d.call('POST', `/v1/contacts/${mine!.id}/request`)).statusCode).toBe(204);
+    expect(await state(d)).toEqual(['pending']);
+    expect(await requests(e)).toHaveLength(1);
+    expect((await e.call('POST', `/v1/contacts/${mine!.id}/request`)).statusCode).toBe(404);
+  });
+
+  it('친구의 생일은 해 없이 가까운 것부터 보인다', async () => {
+    const [a, b, c, d] = [await person('가나'), await person('민수'), await person('하나'), await person('두리')];
+    for (const p of [b, c]) {
+      await add(a, p);
+      await add(p, a);
+    }
+    await add(a, d);
+    const today = new Date(h.clock.now).toISOString().slice(0, 10);
+    const born = (p: Person, at: number) => h.t.db.update(users).set({ birthDate: `1990-${new Date(at).toISOString().slice(5, 10)}` }).where(eq(users.id, p.id));
+    await born(b, h.clock.now + 40 * DAY);
+    await born(c, h.clock.now + 5 * DAY);
+    await born(d, h.clock.now);
+    const items = (await a.call('GET', '/v1/friends/birthdays')).json().items as Array<Record<string, unknown>>;
+    expect(items.map((i) => i.name), today).toEqual(['하나', '민수']);
+    expect(Object.keys(items[0]!).sort()).toEqual(['contactId', 'day', 'month', 'name']);
+  });
+
+  it('친구의 친구를 추천하고, 넘긴 사람은 다시 나오지 않는다', async () => {
+    const [me, friend, x, y] = [await person('가나'), await person('민수'), await person('하나'), await person('두리')];
+    for (const [p, q] of [[me, friend], [friend, x], [friend, y]] as const) {
+      await add(p, q);
+      await add(q, p);
+    }
+    const suggestions = async () => (await me.call('GET', '/v1/friends/suggestions')).json().items as Array<{ id: string; name: string; mutual: number }>;
+    expect((await suggestions()).map((s) => [s.name, s.mutual]).sort()).toEqual([['두리', 1], ['하나', 1]]);
+    // 상대의 차단은 거절처럼 보이므로 추천에서 빠지지 않는다.
+    await h.t.db.insert(blocks).values({ userId: y.id, peerUserId: me.id });
+    expect((await suggestions()).map((s) => s.name).sort()).toEqual(['두리', '하나']);
+    expect((await me.call('DELETE', `/v1/friends/suggestions/${x.id}`)).statusCode).toBe(204);
+    expect((await me.call('POST', `/v1/friends/suggestions/${x.id}/add`)).statusCode).toBe(404);
+    expect((await me.call('POST', `/v1/friends/suggestions/${y.id}/add`)).statusCode).toBe(201);
+    expect(await suggestions()).toEqual([]);
+    expect(await requests(y)).toEqual([]);
   });
 
   it('지웠다 다시 추가해도 알림은 30일에 한 번이다', async () => {

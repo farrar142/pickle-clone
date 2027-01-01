@@ -117,6 +117,18 @@
         },
         {
           "properties": {
+            "type": { "const": "message.receipt" },
+            "payload": {
+              "type": "object",
+              "required": ["messageIds", "state"],
+              "additionalProperties": false,
+              "properties": { "messageIds": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/uuid" } }, "state": { "enum": ["delivered", "read"] } }
+            }
+          },
+          "not": { "required": ["id"] }
+        },
+        {
+          "properties": {
             "type": { "const": "push" },
             "payload": {
               "type": "object",

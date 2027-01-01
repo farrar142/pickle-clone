@@ -20,6 +20,12 @@ export function registerAccountRoutes(app: FastifyInstance, ctx: AppContext): vo
   const { db, now } = ctx;
   const limiter = new RateLimiter(ID_MAX, ID_WINDOW_MS, now);
 
+  // 정지한 계정도 읽는다(`auth.ts` 의 예외).
+  app.get('/v1/account/suspension', { preHandler: requireAuth(ctx) }, async (req) => {
+    const [u] = await ctx.db.select({ at: users.suspendedAt, reason: users.suspensionReason }).from(users).where(eq(users.id, req.auth!.userId));
+    return { suspended: !!u?.at, reason: u?.at ? u.reason : null, accountDeletion: !!ctx.config.accountDeletion };
+  });
+
   app.patch('/v1/me', { preHandler: requireAuth(ctx) }, async (req, reply) => {
     const userId = req.auth!.userId;
     const body = (req.body ?? {}) as Record<string, unknown>;

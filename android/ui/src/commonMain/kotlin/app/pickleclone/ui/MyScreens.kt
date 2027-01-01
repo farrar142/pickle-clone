@@ -95,6 +95,8 @@ import app.pickleclone.ui.resources.my_blocked
 import app.pickleclone.ui.resources.my_connected_apps
 import app.pickleclone.ui.resources.my_devices
 import app.pickleclone.ui.resources.my_display
+import app.pickleclone.ui.resources.my_language
+import app.pickleclone.ui.resources.my_section_app
 import app.pickleclone.ui.resources.my_facts
 import app.pickleclone.ui.resources.my_language
 import app.pickleclone.ui.resources.my_never
@@ -141,6 +143,9 @@ import app.pickleclone.ui.resources.pc_level_title
 import app.pickleclone.ui.resources.pc_settings
 import app.pickleclone.ui.resources.privacy_body
 import app.pickleclone.ui.resources.privacy_title
+import app.pickleclone.ui.resources.vault_proof_body
+import app.pickleclone.ui.resources.vault_proof_sources
+import app.pickleclone.ui.resources.vault_proof_title
 import app.pickleclone.ui.resources.sign_out
 import app.pickleclone.ui.resources.tab_my
 import app.pickleclone.ui.resources.terms_body
@@ -161,6 +166,7 @@ private enum class MyPage(val title: StringResource, val parent: MyPage? = null)
     Account(Res.string.my_account),
     Notifications(Res.string.my_notifications),
     Display(Res.string.my_display),
+    Language(Res.string.my_language),
     Security(Res.string.security_title),
     Devices(Res.string.my_devices, Account),
     DeleteAccount(Res.string.deletion_title, Account),
@@ -168,6 +174,7 @@ private enum class MyPage(val title: StringResource, val parent: MyPage? = null)
     Login(Res.string.account_login, Account),
     Terms(Res.string.my_terms, Privacy),
     PrivacyPolicy(Res.string.privacy_title, Privacy),
+    VaultProof(Res.string.vault_proof_title, Privacy),
     ConnectedApps(Res.string.vault_apps_title),
     Payments(Res.string.my_payment),
     Secrets(Res.string.my_secrets),
@@ -190,6 +197,7 @@ internal val MY_HISTORY_PAGE = MyPage.History.name
 internal val MY_ACCOUNT_PAGE = MyPage.Account.name
 internal val MY_NOTIFICATIONS_PAGE = MyPage.Notifications.name
 internal val MY_DISPLAY_PAGE = MyPage.Display.name
+internal val MY_LANGUAGE_PAGE = MyPage.Language.name
 internal val MY_SECURITY_PAGE = MyPage.Security.name
 internal val MY_REPORT_PAGE = MyPage.Report.name
 internal val MY_SHARING_PAGE = MyPage.Sharing.name
@@ -199,7 +207,15 @@ internal val MY_DELETE_PAGE = MyPage.DeleteAccount.name
 internal val MY_LOGIN_PAGE = MyPage.Login.name
 internal val MY_CONNECTIONS_PAGE = MyPage.ConnectedApps.name
 
-internal fun feedbackUri(email: String): String = "mailto:$email"
+internal fun feedbackUri(email: String, subject: String? = null, body: String? = null): String {
+    val query = listOfNotNull(subject?.let { "subject=" + percentEncode(it) }, body?.let { "body=" + percentEncode(it) })
+    return "mailto:$email" + if (query.isEmpty()) "" else query.joinToString("&", "?")
+}
+
+private fun percentEncode(value: String): String = value.encodeToByteArray().joinToString("") { byte ->
+    val c = byte.toInt().toChar()
+    if (c in 'a'..'z' || c in 'A'..'Z' || c in '0'..'9' || c in "-_.~") "$c" else "%" + byte.toUByte().toString(16).uppercase().padStart(2, '0')
+}
 
 /** 금고가 있어야 열리는 화면. */
 private val VAULT_PAGES = setOf(MyPage.ConnectedApps, MyPage.Payments, MyPage.Secrets, MyPage.PersonalInfo)
@@ -236,6 +252,9 @@ class NotificationSetting(
     val saveFriendRequest: suspend (Boolean) -> Boolean = { true },
     val loadFriendAccept: suspend () -> Boolean? = { null },
     val saveFriendAccept: suspend (Boolean) -> Boolean = { true },
+    /** 대화 정보의 알림 스위치. null 이면 그 줄을 두지 않는다. */
+    val loadChat: suspend () -> Boolean? = { null },
+    val saveChat: suspend (Boolean) -> Boolean = { true },
 )
 
 /** 구역과 줄 순서는 명세 02 「나의 피클 탭」. */
@@ -261,10 +280,13 @@ private val MY_SECTIONS: List<Pair<StringResource, List<Pair<StringResource, MyP
         Res.string.my_account to MyPage.Account,
         Res.string.phone_my_number to MyPage.MyNumber,
         Res.string.phone_records_title to MyPage.PhoneRecords,
-        Res.string.my_notifications to MyPage.Notifications,
-        Res.string.my_display to MyPage.Display,
         Res.string.widget_title to MyPage.Widget,
         Res.string.my_privacy to MyPage.Privacy,
+    ),
+    Res.string.my_section_app to listOf(
+        Res.string.my_notifications to MyPage.Notifications,
+        Res.string.my_display to MyPage.Display,
+        Res.string.my_language to MyPage.Language,
     ),
 )
 
@@ -391,7 +413,9 @@ fun MyTab(
                 p == MyPage.ConnectedApps -> stringResource(p.title, pickleName)
                 else -> stringResource(p.title)
             },
-            onBack = { back() }) {
+            onBack = { back() },
+            actions = { if (p in VAULT_PAGES && editing == ACCESS_LOG && vault != null) LogSettingsButton(vault) },
+        ) {
             when (p) {
                 MyPage.Sharing -> SharingScreen()
                 MyPage.Report -> ReportScreen()
@@ -400,7 +424,7 @@ fun MyTab(
                 } else {
                     // 큰 글씨에서는 줄이 화면을 넘는다.
                     Column(Modifier.verticalScroll(rememberScrollState())) {
-                        AccountRows { editing = it }
+                        AccountRows(onReport = if (LocalReports.current != null) ({ page = MyPage.Report }) else null) { editing = it }
                         if (identity == true) MyRow(stringResource(Res.string.phone_identity_title)) { page = MyPage.Phone }
                         MyRow(stringResource(Res.string.my_devices)) { page = MyPage.Devices }
                         if (account != null) {
@@ -437,15 +461,18 @@ fun MyTab(
                 MyPage.Privacy -> {
                     MyRow(stringResource(Res.string.my_terms)) { page = MyPage.Terms }
                     MyRow(stringResource(Res.string.privacy_title)) { page = MyPage.PrivacyPolicy }
+                    MyRow(stringResource(Res.string.vault_proof_title)) { page = MyPage.VaultProof }
                 }
                 MyPage.Terms -> Document(Res.string.terms_body)
                 MyPage.PrivacyPolicy -> Document(Res.string.privacy_body)
+                MyPage.VaultProof -> Document(Res.string.vault_proof_body, vault?.publicSources?.let { stringResource(Res.string.vault_proof_sources, it.first, it.second) })
                 MyPage.Notifications -> NotificationPage(notifications, pickleName)
                 MyPage.Display -> LocalDisplay.current?.let { DisplayPage(it) }
+                MyPage.Language -> LocalDisplay.current?.let { LanguagePage(it) }
                 MyPage.Widget -> LocalWidgetPin.current?.let { WidgetScreen(pickleName, it) }
                 MyPage.Security -> LocalAppLock.current?.let { SecurityPage(it) }
                 MyPage.Permission -> PermissionScreen(pickleName, permission, onTalk)
-                MyPage.ConnectedApps -> if (vault != null) ConnectedApps(vault, editing) { editing = it }
+                MyPage.ConnectedApps -> if (vault != null) ConnectedApps(vault, editing, onSignOut) { editing = it }
                 MyPage.Payments -> if (vault != null) DeviceLocked(stringResource(p.title), onDenied = { back() }) { PaymentMethods(vault, editing) { editing = it } }
                 MyPage.Never -> if (contacts != null) NeverPage(contacts)
                 MyPage.Facts -> if (contacts != null) KnownByPickle({ (contacts.service.facts() as? ApiResult.Ok)?.value?.isEmpty() == true }) { FactsPage(contacts) }
@@ -568,9 +595,9 @@ private fun MyRow(label: String, onClick: (() -> Unit)?) {
 
 /** 앱에 넣어 둔 문서. 서버를 부르지 않아 오프라인에서도 열린다. */
 @Composable
-private fun Document(body: StringResource) {
+private fun Document(body: StringResource, more: String? = null) {
     Text(
-        stringResource(body),
+        listOfNotNull(stringResource(body), more).joinToString("\n\n"),
         style = MaterialTheme.typography.bodyMedium,
         color = MaterialTheme.colorScheme.onSurface,
         modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(PickleTheme.spacing.screenHorizontal),

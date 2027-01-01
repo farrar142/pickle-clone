@@ -64,6 +64,8 @@ import { registerWalletRoutes } from './routes/wallet.js';
 import { registerWsRoutes } from './routes/ws.js';
 import { registerAttachmentRoutes } from './routes/attachments.js';
 import { registerDictationRoutes, type DictationDeps } from './routes/dictation.js';
+import { previewFetcher, type PreviewFetch } from './linkPreview.js';
+import { registerLinkPreviewRoutes } from './routes/linkPreview.js';
 import { registerPhonebookRoutes } from './routes/phonebook.js';
 import { registerDeviceRequestRoutes } from './routes/deviceRequests.js';
 import { registerDeviceCalendarRoutes } from './routes/deviceCalendar.js';
@@ -105,6 +107,8 @@ export interface VaultAdapters {
 
 export interface AppDeps {
   db: Db;
+  /** 링크 미리보기가 바깥을 받는 길. 기본은 공인 주소의 https 만 받는다. */
+  previewFetch?: PreviewFetch;
   config: Config;
   /** 이벤트 발행·상태 줄용 Redis 연결. 앱이 닫아 주지 않는다. */
   redis: Redis;
@@ -175,6 +179,7 @@ export type PhoneTranslate = (userId: string, asked: { question: string; said: s
 
 export interface AppContext {
   db: Db;
+  previewFetch: PreviewFetch;
   config: Config;
   redis: Redis;
   subscriber: Subscriber;
@@ -228,6 +233,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     config: deps.config,
     redis: deps.redis,
     subscriber,
+    previewFetch: deps.previewFetch ?? previewFetcher({ allowHosts: new Set(), timeoutMs: 5_000 }),
     now: deps.now ?? Date.now,
     idps: new Map(deps.config.oidc.map((p) => [p.name, createIdpClient(p)])),
     setupQueue: deps.setupQueue ?? { enqueue: async () => {} },
@@ -291,6 +297,12 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   });
   void app.register(websocket, { options: { maxPayload: 64 * 1024 } });
   app.get('/healthz', async (req) => ((req.query as { deep?: string }).deep ? { status: 'ok', llm: checkLlmConfig() } : { status: 'ok' }));
+  // 로그인 전에도 묻는다. 낮은 판의 앱은 로그인부터 못 할 수 있다.
+  app.get('/v1/app-version', async (req) => {
+    const ios = (req.query as { platform?: string }).platform === 'ios';
+    const { minAppVersion, appDownloadUrl, iosAppDownloadUrl } = deps.config;
+    return { minVersion: ios ? minAppVersion.ios : minAppVersion.android, updateUrl: ios ? iosAppDownloadUrl : appDownloadUrl };
+  });
   // 읽을 때 서버가 글을 만드는 길(명세 16 §10). 말풍선은 만들 때 옮겨 저장하고 카드는 읽는 곳(`getCardSnapshot`)에서 옮기므로 여기 넣지 않는다.
   app.addHook('preSerialization', async (req, _reply, payload) => (LOCALIZED_ROUTES.test(req.routeOptions.url ?? '') ? localizeDeep(localeOf(req.headers['accept-language']), payload, !req.routeOptions.url!.startsWith('/v1/explore')) : payload));
   registerInviteRoutes(app, ctx);
@@ -316,6 +328,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   registerArtifactRoutes(app, ctx);
   registerAttachmentRoutes(app, ctx);
   registerDictationRoutes(app, ctx);
+  registerLinkPreviewRoutes(app, ctx);
   registerPhonebookRoutes(app, ctx);
   registerDeviceRequestRoutes(app, ctx);
   registerDeviceCalendarRoutes(app, ctx);

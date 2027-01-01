@@ -133,7 +133,10 @@ const members = Object.entries(c.services).filter(([, s]) => "vault-node" in (s.
 if (members.join() !== "vault-gate,vault-node") fail("vault-node 네트워크에는 vault-gate 와 vault-node 만: " + members);
 if (c.networks["vault-node"]?.internal !== true) fail("vault-node 네트워크는 internal 이어야 한다");
 const node = c.services["vault-node"];
-if (Object.keys(node.networks).join() !== "vault-node" || node.network_mode) fail("vault-node 는 internal 네트워크에만 있어야 한다");
+if (Object.keys(node.networks).sort().join() !== "vault-node,vault-out" || node.network_mode) fail("vault-node 는 노드 네트워크와 바깥으로 나가는 네트워크에만 있어야 한다");
+const out = Object.entries(c.services).filter(([, s]) => "vault-out" in (s.networks ?? {})).map(([n]) => n);
+if (out.join() !== "vault-node") fail("vault-out 네트워크에는 vault-node 만: " + out);
+if (c.networks["vault-out"]?.internal === true) fail("노드가 바깥에 닿아야 한다");
 if (node.image !== process.argv[2]) fail("vault-node 이미지가 deploy/vault-node/image 와 다르다");
 
 // 비밀값의 표지가 정해진 서비스 밖에 있으면 안 된다.
@@ -378,6 +381,10 @@ if (new Set(subnets).size !== 4) fail("운영과 스테이징의 fetcher 서브�
 if (s["egress-guard"] && s["egress-guard"].environment.FETCHER_SUBNET_POOL !== pool) fail("egress-guard 의 대역 기본값이 방화벽 스크립트와 다르다");
 ' "$cfg" "$staging_cfg" "$pool"
 
+# 시험 CA 를 믿는 금고 노드는 스테이징에서만 쓴다. 태그는 deploy/vault-node 의 입력 해시다.
+test_node="ghcr.io/farrar142/pickle-clone:$(bash deploy/vault-node/tag.sh --test-ca)"
+grep -qxF "    image: $test_node" docker-compose.staging.yml || { echo "✗ 스테이징의 vault-node 이미지가 $test_node 가 아니다" >&2; exit 1; }
+if grep -nE 'vault-node-testca|TEST_CA|test-ca' docker-compose.prod.yml docker-compose.live.yml docker-compose.voice.yml compose.yaml >&2; then echo "✗ 운영·기본 compose 는 시험 CA 가 든 금고 노드를 쓰지 않는다" >&2; exit 1; fi
 # voice 파일 없이 겹쳐도 해석된다(갱신 스크립트가 아직 voice 파일을 모를 때).
 LIVE_BIND_IP=127.0.0.1 docker compose -p pickle-staging -f docker-compose.prod.yml -f docker-compose.live.yml -f docker-compose.staging.yml --project-directory "$tmp" config --quiet
 # 스테이징에 새 필수 값을 두지 않는다.

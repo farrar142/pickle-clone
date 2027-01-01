@@ -11,11 +11,10 @@ export const levelAtLeast = (level: ContactLevel, min: ContactLevel): boolean =>
 
 export const FACT_CATEGORIES = ['general', 'hobby', 'schedule', 'place', 'health', 'money', 'relationship', 'belief', 'other'] as const;
 export type FactCategory = (typeof FACT_CATEGORIES)[number];
-/** 분류마다 처음 정하는 「누구까지」(명세 §6). */
-export const categoryMinLevel = (c: FactCategory): ContactLevel =>
-  c === 'general' || c === 'hobby' ? 'acquaintance' : c === 'schedule' || c === 'place' ? 'close' : 'all';
+/** 분류마다 처음 정하는 「누구까지」(명세 21 §16.15): 취향은 알고 지내는 사이, 근황은 친한 사이, 일정 내용·위치와 민감한 것은 전부 공유. */
+export const categoryMinLevel = (c: FactCategory): ContactLevel => (c === 'hobby' ? 'acquaintance' : c === 'general' ? 'close' : 'all');
 /** 이 분류는 `all` 아래로 내릴 수 없다(DB check 와 같다). */
-export const isSensitiveCategory = (c: FactCategory): boolean => categoryMinLevel(c) === 'all';
+export const isSensitiveCategory = (c: FactCategory): boolean => c !== 'general' && c !== 'hobby' && c !== 'schedule' && c !== 'place';
 
 export const ERRAND_STATES = ['held', 'active', 'waiting_owner', 'closed'] as const;
 export type ErrandState = (typeof ERRAND_STATES)[number];
@@ -122,6 +121,8 @@ export interface ContactDto {
   muted: boolean;
   /** 주소록의 번호로 자동 추가했다(명세 17). */
   fromPhonebook?: boolean;
+  /** 아직 친구가 아니다: `pending` 은 보낸 요청을 기다리는 중, `none` 은 상대의 연락처에 내가 없다. 친구면 없다. */
+  friend?: 'pending' | 'none';
   /** 이어진 주소록 항목. 있으면 화면의 이름은 `phonebook.name` 이다. */
   phonebook?: LinkedPhonebookDto | null;
 }
@@ -130,6 +131,22 @@ export interface ContactDto {
 export interface SharingDefaults {
   invite: ContactLevel;
   phonebook: ContactLevel;
+}
+
+/** 친구의 생일(명세 21 §16.16). 해는 없다. */
+export interface FriendBirthdayDto {
+  contactId: string;
+  name: string;
+  month: number;
+  day: number;
+}
+
+/** 추천 친구. `mutual` 은 함께 아는 친구의 수다. */
+export interface FriendSuggestionDto {
+  id: string;
+  name: string;
+  mutual: number;
+  look?: PickleLook;
 }
 
 export interface ContactsResponse {
@@ -185,6 +202,8 @@ export interface QuestionDto {
 
 export interface ErrandDetailDto extends ErrandSummaryDto {
   contactName: string;
+  /** 상대가 내 연락처에 있으면 그 연락처. */
+  contactId?: string;
   messages: Array<{ n: number; mine: boolean; text: string; at: string }>;
   question: QuestionDto | null;
   proposals: ProposalDto[];

@@ -51,7 +51,12 @@ export function peerDataOf(p: PeerPush): PeerPushData {
 /** 시한이 있는 알림의 남은 시간. 그 안에 기기에 닿지 않으면 FCM 이 버린다. 없으면 FCM 기본(4주). */
 export interface PushOptions {
   ttlMs?: number;
+  /** 이 알림이 대화에 올라온 글 때문인가. 비우면 종류로 정한다([CHAT_NOTICES]). 대화 알림을 끄면 보내지 않는다. */
+  chatPost?: boolean;
 }
+
+/** 늘 대화에 올라온 글을 알리는 종류. `phone` 은 걸려 옴·주인 질문도 있어 결과를 보내는 쪽이 적는다. */
+const CHAT_NOTICES: ReadonlySet<string> = new Set(['briefing', 'schedule', 'connection']);
 
 /** 발송기. 실제(FCM)와 가짜(시험·자격 없음)가 같은 모양. 실패해도 던지지 않는다. */
 export interface PushSender {
@@ -150,8 +155,8 @@ abstract class DataPush implements PushSender {
   async progress(data: TaskProgressPushData, opts: ProgressOptions): Promise<boolean> {
     let sent = false;
     await this.transport(data.userId, data.taskId, async () => {
-      const [u] = await this.db.select({ all: users.notifyAll, progress: users.notifyProgress, locale: users.locale, deletedAt: users.deletedAt }).from(users).where(eq(users.id, data.userId)).limit(1);
-      if (!data.ended && !(u && u.all && u.progress && !u.deletedAt)) return null;
+      const [u] = await this.db.select({ all: users.notifyAll, progress: users.notifyProgress, chat: users.notifyChat, locale: users.locale, deletedAt: users.deletedAt }).from(users).where(eq(users.id, data.userId)).limit(1);
+      if (!data.ended && !(u && u.all && u.progress && u.chat && !u.deletedAt)) return null;
       sent = true;
       const out = data as unknown as Record<string, string>;
       return u ? localizeDeep(u.locale, out, true) : out;
@@ -173,8 +178,8 @@ abstract class DataPush implements PushSender {
   async sendTaskDone(p: TaskDonePush): Promise<void> {
     await this.send(p.userId, p.taskId, async () => {
       // 설정은 보내는 때에 읽는다: 작업 중에 끈 것도 반영된다.
-      const [u] = await this.db.select({ on: users.notifyTaskDone }).from(users).where(eq(users.id, p.userId)).limit(1);
-      return u?.on ? dataOf(p) : null;
+      const [u] = await this.db.select({ on: users.notifyTaskDone, chat: users.notifyChat }).from(users).where(eq(users.id, p.userId)).limit(1);
+      return u?.on && u.chat ? dataOf(p) : null;
     });
   }
 
@@ -188,7 +193,13 @@ abstract class DataPush implements PushSender {
   }
 
   async sendNotice(userId: string, data: NoticePushData & { body?: string }, opts?: PushOptions): Promise<void> {
-    await this.send(userId, data.type, async () => ({ ...data }) as Record<string, string>, opts);
+    await this.send(userId, data.type, async () => {
+      if (opts?.chatPost ?? CHAT_NOTICES.has(data.type)) {
+        const [u] = await this.db.select({ chat: users.notifyChat }).from(users).where(eq(users.id, userId)).limit(1);
+        if (!u?.chat) return null;
+      }
+      return { ...data } as Record<string, string>;
+    }, opts);
   }
 }
 

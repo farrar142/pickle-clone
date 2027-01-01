@@ -15,6 +15,7 @@ import { releaseRecord } from './connection.js';
 import { guardedFetch } from './fetch.js';
 import { loadMcpSettings, type McpServerConfig, type McpSettings } from './servers.js';
 import { runDevicePoll } from './devicePoll.js';
+import { probeConnected } from './probe.js';
 import { findUserServer, hasAddress, isUserServerId, spokenAddress, userServerConfig, userServerName, userServerRows, type AddressRefusal } from './userServers.js';
 
 export const ADD_MCP_SERVER = 'add_mcp_server';
@@ -40,6 +41,7 @@ export function createMcpFeature(settings: McpSettings): WorkerFeature {
   const fetch = guardedFetch(settings);
   const userFetch = guardedFetch(settings.user);
   const fetchFor = (server: McpServerConfig | undefined) => (server?.user ? userFetch : fetch);
+  const guardOf = (server: McpServerConfig) => (server.user ? settings.user : settings);
   /** 이번 차례에 서버마다 돌려준 글. 차례의 표시 객체에 매단다(모델 호출마다 도구를 새로 올린다). */
   const turns = new WeakMap<object, Map<string, string[]>>();
 
@@ -71,8 +73,16 @@ export function createMcpFeature(settings: McpSettings): WorkerFeature {
           const row = job.server ?? (await findUserServer(deps.db, job.userId, job.serverId));
           server = row ? userServerConfig({ id: job.serverId, name: row.name, url: row.url, auth: null }) : undefined;
         }
-        await releaseRecord(deps.vault, { userId: job.userId, record: job.record as VaultRecord, server, fetch: fetchFor(server), revoke: job.revoke, context: `${server?.name ?? job.serverId} 연결 끊기` })
+        await releaseRecord(deps.vault, { userId: job.userId, record: job.record as VaultRecord, server, fetch: fetchFor(server), revoke: job.revoke, context: `${server?.name ?? job.serverId} 연결 끊기`, env: settings.env })
           .catch((e: Error) => console.warn('[worker] MCP 철회 실패', { server: job.serverId, error: e.name }));
+      },
+      async mcp_probe(deps, job: Extract<ConnectJob, { kind: 'mcp_probe' }>) {
+        let server: McpServerConfig | undefined = settings.servers.find((s) => s.id === job.serverId);
+        if (isUserServerId(job.serverId)) {
+          const row = await findUserServer(deps.db, job.userId, job.serverId);
+          server = row ? userServerConfig(row) : undefined;
+        }
+        if (server) await probeConnected(deps, { userId: job.userId, server, fetch: fetchFor(server), guard: guardOf(server), env: settings.env });
       },
       async mcp_device_poll(deps, job: Extract<ConnectJob, { kind: 'mcp_device_poll' }>) {
         await runDevicePoll(deps, settings, userFetch, job);
@@ -110,7 +120,7 @@ export function createMcpFeature(settings: McpSettings): WorkerFeature {
               if (handsOff(call)) return { call, ok: false, text: '허락이 필요한 호출이라 여기서는 실행하지 않았다. 했다고 말하지 않는다.' };
               const entry = find(call.name);
               const { server, tool, read } = entry;
-              const out = await callMcp({ ...deps, fetch: fetchFor(server) }, { userId: ctx.userId, server, tool: tool.name, args: call.input, read, ...(server.user ? { hash: hashOf(server, tool) } : {}) });
+              const out = await callMcp({ ...deps, fetch: fetchFor(server), guard: guardOf(server), env: settings.env }, { userId: ctx.userId, server, tool: tool.name, args: call.input, read, ...(server.user ? { hash: hashOf(server, tool) } : {}) });
               if (out.ok) results.set(server.id, [...(results.get(server.id) ?? []), out.text]);
               return { call, ok: out.ok, text: out.text };
             }),
@@ -144,7 +154,7 @@ export function createMcpFeature(settings: McpSettings): WorkerFeature {
           // 승인받은 카드와 다른 도구로는 부르지 않는다.
           if (approved && (approved.serverId !== server.id || approved.tool !== tool.name)) return { ok: false, label: `${label} 실행하지 않았어요`, text: '허락받은 도구가 아니라 부르지 않았다.' };
           const hash = approved?.hash ?? (server.user ? hashOf(server, tool) : undefined);
-          const out = await callMcp({ ...deps, fetch: fetchFor(server) }, { userId: ctx.userId, server, tool: tool.name, args: call.input, read, ...(hash ? { hash } : {}) });
+          const out = await callMcp({ ...deps, fetch: fetchFor(server), guard: guardOf(server), env: settings.env }, { userId: ctx.userId, server, tool: tool.name, args: call.input, read, ...(hash ? { hash } : {}) });
           if (approved && out.changed) await expireCard(deps, ctx.userId, approved.requestId);
           if (out.ok) results.set(server.id, [...(results.get(server.id) ?? []), out.text]);
           await markTask(deps.db, ctx.taskId, { ...(await readNow(deps.db)), pcRead: true });

@@ -91,6 +91,19 @@ class BackedUpMasterKeyStoreTest {
     }
 
     @Test
+    fun `함께 쓰는 사본은 서버의 키로 확인한 것만 둔다`() {
+        val newer = ByteArray(32) { 'n'.code.toByte() }
+        old.save("user-a", newer)
+        val shared = BackedUpMasterKeyStore(phone, blocks, shared = true)
+        shared.save("user-a", masterKey)
+        shared.load("user-a")
+        assertArrayEquals(newer, shared.syncedCopy("user-a"))
+        shared.confirm("user-a")
+        assertArrayEquals(masterKey, shared.syncedCopy("user-a"))
+        assertNull(new.syncedCopy("user-a"))
+    }
+
+    @Test
     fun `지우면 사본에서 되살아나지 않는다`() {
         old.save("user-a", masterKey)
         old.delete("user-a")

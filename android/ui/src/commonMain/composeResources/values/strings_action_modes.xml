@@ -8,4 +8,12 @@
     <string name="action_mail_organize">메일 정리(보관·라벨·읽음)</string>
     <string name="action_mail_trash">메일 휴지통</string>
     <string name="mail_change_failed">메일을 바꾸지 못했어요. 다시 눌러 주세요</string>
+    <string name="mail_send_from">보내는 계정</string>
+    <string name="mail_send_to">받는 사람</string>
+    <string name="mail_send_cc">참조</string>
+    <string name="mail_send_bcc">숨은 참조</string>
+    <string name="mail_send_subject">제목</string>
+    <string name="mail_send_attachments">첨부</string>
+    <string name="mail_send_pick">받는 주소를 골라 주세요</string>
+    <string name="mail_send_failed">메일을 보내지 못했어요. 다시 눌러 주세요</string>
 </resources>

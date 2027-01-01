@@ -80,6 +80,10 @@ export async function runDevicePoll(deps: FeatureDeps, settings: McpSettings, fe
   }
   for (const env of envs) await publishEnvelope(deps.redis, userId, env);
   if (out.release) await deps.queues.connect.add('mcp_release', { kind: 'mcp_release', userId, serverId: out.release.serverId, record: out.release.record, revoke: false }, { jobId: `mcp-release-${out.release.record.id}` });
+  await mcpChanged(deps, userId);
+}
+
+export async function mcpChanged(deps: Pick<FeatureDeps, 'db' | 'redis'>, userId: string): Promise<void> {
   const changed = await appendEvent(deps.db, userId, 'mcp.changed', {});
   await publishEnvelope(deps.redis, userId, { id: changed.seq, type: changed.type, ts: changed.createdAt.toISOString(), payload: changed.payload } as Envelope);
 }

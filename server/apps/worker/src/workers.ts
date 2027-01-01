@@ -6,13 +6,13 @@ import { cards, peerErrands, permissionRequests, tasks, type Db } from '@pickle/
 import type { ObjectStore } from '@pickle/storage';
 import type { LoginStateStore, SecretVault } from '@pickle/vault';
 import type { ResumeQueue } from '@pickle/core/task/interrupt.js';
-import { ensureUsage, isGone, matchPhonebook, NO_PEER_TASKS, PC_ONLINE_CHANNEL, subscriberConnection, patchCard, preemptChannel, type PeerDeps, type PcOnline, type Speaker, type TaskCardState } from '@pickle/events';
+import { isSuspended, ensureUsage, isGone, matchPhonebook, NO_PEER_TASKS, PC_ONLINE_CHANNEL, subscriberConnection, patchCard, preemptChannel, type PeerDeps, type PcOnline, type Speaker, type TaskCardState } from '@pickle/events';
 import { errorKind, LlmNotConfiguredError, withModelPurpose, withoutUsage, type ModelRouter } from '@pickle/agent';
 import { createPeerQueues, DEFAULT_PREFIX, QUEUE_CHAT, QUEUE_COMPUTER, QUEUE_PC, QUEUE_PEER, QUEUE_NOTICE, QUEUE_PEER_NOTIFY, QUEUE_SETUP, QUEUE_CONNECT, QUEUE_READ, QUEUE_PHONE, QUEUE_PHONEBOOK, QUEUE_SCHEDULE, QUEUE_SYNC, QUEUE_AUTOMATIONS, type AutomationJob, type ConnectJob, type ReadJob, type PhoneJob, type PhonebookMatchJob, type ScheduleJob, type SyncJob, type ChatJob, type ComputerJob, type PeerJob, type NoticeJob, type PeerNotifyJob, type SetupJob } from '@pickle/queues';
 import { runPhoneJob } from '@pickle/core/phone/feature.js';
 import { unavailableComputer, type ComputerProvider } from './computer/computer.js';
 import type { PushSender } from '@pickle/core/notify/push.js';
-import { runNoticeJob } from './notify/notice.js';
+import { runNoticeJob, sweepBirthdays } from './notify/notice.js';
 import { resumeTask, runTask, type NoSlot } from './run/task.js';
 import { isResumable, isYielded, type PermissionLimits } from '@pickle/core/task/permission.js';
 import { handleChatJob, type ChatDeps } from '@pickle/core/chat/chat.js';
@@ -108,6 +108,8 @@ export interface Workers {
   sweepPeer(): Promise<void>;
   /** 켜진 PC 의 기다림을 잇고, 하루가 지난 것은 만료하고, 오래된 명령 기록을 지운다. */
   sweepPc(): Promise<void>;
+  /** 친구 생일 알림. */
+  sweepBirthdays(): Promise<void>;
   /** 여섯째 조각 기능의 30초 정리. */
   sweepFeatures(): Promise<void>;
   /** 새 작업을 더 받지 않고, 돌고 있는 것이 끝나면 닫는다(SIGTERM). */
@@ -138,9 +140,12 @@ export function startWorkers(o: WorkersOptions): Workers {
     async (...args: A): Promise<void> => {
       active++;
       try {
-        // 지우는 중이거나 지운 사용자의 job 은 시작하지 않는다(명세 16 §7).
-        const userId = (args[0] as { data?: { userId?: string } }).data?.userId;
-        if (userId && (await isGone(o.db, userId))) return;
+        // 지우는 중이거나 지웠거나 정지한 사용자의 job 은 시작하지 않는다(명세 16 §7, 21 §16.22).
+        const { data, queueName } = args[0] as { data?: { userId?: string }; queueName?: string };
+        const userId = data?.userId;
+        // 정지한 사용자의 작업 job 은 돌려서 다음 단계에서 닫는다. 버리면 도는 중으로 남는다.
+        // 세팅은 돌린다: 버리면 풀어도 worker 를 다시 켤 때까지 멈춰 있다. 지켜보기의 확인은 새로 시작하는 일이라 버린다.
+        if (userId && (await isGone(o.db, userId)) && !((queueName === QUEUE_SETUP || ((queueName === QUEUE_COMPUTER || queueName === QUEUE_PC) && (data as ComputerJob).kind !== 'watch')) && (await isSuspended(o.db, userId)))) return;
         // job 의 모델 호출은 그 사용자의 사용량에서 깎는다. 깎지 않는 것은 부르는 자리가 `withoutUsage` 로 적는다(명세 21 §3).
         await (userId ? billUsage({ db: o.db, redis: o.redis, ...(o.now ? { now: o.now } : {}) }, userId, () => process(...args)) : process(...args));
       } finally {
@@ -496,6 +501,7 @@ export function startWorkers(o: WorkersOptions): Workers {
       await wake();
       await sweepPcCommands(o.db, now());
     },
+    sweepBirthdays: () => sweepBirthdays({ db: o.db, redis: o.redis, ...(o.push ? { push: o.push } : {}) }, new Date(now())),
     sweepFeatures: async () => void (features && (await sweepFeatures(features))),
     active: () => active,
     close: async () => {

@@ -81,12 +81,19 @@ class PickleApi(
     suspend fun devices(accessToken: String): ApiResult<DevicesResponse> =
         get("v1/devices", accessToken) { WireJson.decodeFromString<DevicesResponse>(it) }
 
+    /** 로그인 없이 읽는다. [platform] 은 `android` 또는 `ios`. */
+    suspend fun appVersion(platform: String): ApiResult<AppVersionPolicy> =
+        call(HttpMethod.Get, endpoint("v1/app-version", query = mapOf("platform" to platform)), null) { WireJson.decodeFromString<AppVersionPolicy>(it) }
+
+    suspend fun suspension(accessToken: String): ApiResult<AccountSuspension> =
+        get("v1/account/suspension", accessToken) { WireJson.decodeFromString<AccountSuspension>(it) }
+
     suspend fun me(accessToken: String): ApiResult<MeResponse> =
         get("v1/me", accessToken) { WireJson.decodeFromString<MeResponse>(it) }
 
     /** null 인 칸은 그대로 둔다. */
-    suspend fun saveNotificationSettings(accessToken: String, taskDone: Boolean? = null, peer: Boolean? = null, all: Boolean? = null, progress: Boolean? = null, friendRequest: Boolean? = null, friendAccept: Boolean? = null): ApiResult<NotificationSettings> =
-        put("v1/settings/notifications", WireJson.encodeToString(NotificationSettings(taskDone, peer, all, progress, friendRequest, friendAccept)), accessToken) {
+    suspend fun saveNotificationSettings(accessToken: String, taskDone: Boolean? = null, peer: Boolean? = null, all: Boolean? = null, progress: Boolean? = null, friendRequest: Boolean? = null, friendAccept: Boolean? = null, chat: Boolean? = null): ApiResult<NotificationSettings> =
+        put("v1/settings/notifications", WireJson.encodeToString(NotificationSettings(taskDone, peer, all, progress, friendRequest, friendAccept, chat)), accessToken) {
             WireJson.decodeFromString<NotificationSettings>(it)
         }
 
@@ -119,6 +126,12 @@ class PickleApi(
     }
 
     /** 보관함 목록(최신 순). `cursor` 는 이전 쪽의 `next`. */
+    suspend fun linkPreview(accessToken: String, messageId: String, url: String): ApiResult<LinkPreviewResponse> =
+        post("v1/link-preview", WireJson.encodeToString(LinkPreviewRequest(messageId, url)), accessToken) { WireJson.decodeFromString<LinkPreviewResponse>(it) }
+
+    suspend fun react(accessToken: String, messageId: String, emoji: String, on: Boolean): ApiResult<WireMessage> =
+        put("v1/messages/$messageId/reactions", WireJson.encodeToString(ReactionRequest(emoji, on)), accessToken) { WireJson.decodeFromString<WireMessage>(it) }
+
     suspend fun artifacts(accessToken: String, cursor: String? = null): ApiResult<ArtifactsPage> {
         val query = buildMap { cursor?.let { put("cursor", it) } }
         return call(HttpMethod.Get, endpoint("v1/artifacts", query = query), accessToken) { WireJson.decodeFromString<ArtifactsPage>(it) }

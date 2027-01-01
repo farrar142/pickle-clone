@@ -67,6 +67,7 @@ import app.pickleclone.ui.resources.transfer_searching
 import app.pickleclone.ui.resources.transfer_send
 import app.pickleclone.ui.resources.transfer_sent
 import app.pickleclone.ui.resources.transfer_settings
+import app.pickleclone.ui.resources.sign_out
 import app.pickleclone.ui.resources.transfer_sign_in
 import app.pickleclone.ui.resources.transfer_signed_in
 import app.pickleclone.ui.resources.transfer_stale
@@ -135,7 +136,7 @@ fun KeyReceiveScreen(vault: Vault, onClose: () -> Unit, onSignInAgain: () -> Uni
 
 /** 키를 가진 기기: QR 을 찍고 확인한 뒤 보낸다(명세 13). */
 @Composable
-fun KeySendScreen(vault: Vault, onClose: () -> Unit) {
+fun KeySendScreen(vault: Vault, onClose: () -> Unit, onSignOut: () -> Unit = {}) {
     val device = LocalTransferDevice.current ?: platformTransferDevice()
     val signals = LocalTransferSignals.current
     val foreground = rememberForeground()
@@ -167,7 +168,13 @@ fun KeySendScreen(vault: Vault, onClose: () -> Unit) {
                     Body(Res.string.transfer_claiming)
                 }
                 is SendState.Confirm -> SendConfirm(shown, device, onCancel = onClose, onSend = sender::send)
-                is SendState.Failed -> TransferFrame(onClose, dock = { Action(Res.string.transfer_scan_again, retry) }) {
+                // 계정이 다르면 다시 찍어도 같다. 로그아웃해 새 기기와 같은 계정으로 들어온다.
+                is SendState.Failed -> TransferFrame(
+                    onClose,
+                    dock = {
+                        if (shown.why == SendFailure.OTHER_ACCOUNT) Action(Res.string.sign_out, onSignOut) else Action(Res.string.transfer_scan_again, retry)
+                    },
+                ) {
                     Title(shown.why.message)
                 }
                 is SendState.Blocked -> blocked(shown.reason)

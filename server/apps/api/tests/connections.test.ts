@@ -5,7 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { connectFlows, connections, pendingActions, syncJobs, users, vaultKeys } from '@pickle/db';
 import { loadConnectSettings } from '@pickle/protocol';
 import { itemBindBytes } from '@pickle/vault';
-import { fakeRecord, FakeLoginStateStore, FakeSecretVault, FakeUseLogReader } from '@pickle/vault/testing';
+import { fakeRecord, FakeConnectedVault, FakeLoginStateStore, FakeSecretVault, FakeUseLogReader } from '@pickle/vault/testing';
 import { bearer, createHarness, newSession, type Harness } from './helpers.js';
 
 let h: Harness;
@@ -45,6 +45,20 @@ describe('start·callback·complete', () => {
     const url = new URL(res.json<{ url: string }>().url);
     expect(Object.fromEntries(url.searchParams)).toMatchObject({ access_type: 'offline', prompt: 'consent', code_challenge_method: 'S256', redirect_uri: 'https://pickle.test/connect/google/callback' });
     expect(url.searchParams.get('scope')).toBe('openid email https://www.googleapis.com/auth/gmail.modify https://www.googleapis.com/auth/calendar.events.owned https://www.googleapis.com/auth/calendar.calendarlist.readonly https://www.googleapis.com/auth/calendar.events.readonly');
+  });
+
+  it('노드를 거치는 배포는 노드가 준 동의 주소와 state 로 시작하고, verifier 를 두지 않는다', async () => {
+    Object.assign(secrets, { connected: new FakeConnectedVault().connected });
+    try {
+      const s = await newUser();
+      const { res, state } = await started(s);
+      const url = new URL(res.json<{ url: string }>().url);
+      expect([url.host, url.searchParams.get('access_type'), url.searchParams.get('code_challenge')]).toEqual(['provider.example', 'offline', null]);
+      expect(await h.t.db.select().from(connectFlows).where(eq(connectFlows.state, state))).toMatchObject([{ userId: s.user.id, codeVerifier: 'vault-node' }]);
+      expect((await callback({ state, code: 'code-1' })).headers.location).toContain('t=');
+    } finally {
+      Reflect.deleteProperty(secrets, 'connected');
+    }
   });
 
   it('callback 은 연결을 만들지 않고 표만 내며, 시작한 세션만 한 번 끝낸다', async () => {
@@ -166,6 +180,18 @@ describe('네이버', () => {
     const [flow] = await h.t.db.select().from(connectFlows).where(eq(connectFlows.userId, s.user.id));
     expect(JSON.parse(flow!.code!)).toEqual({ email: 'me@naver.com', record, bind });
     expect(jobs).toEqual([{ kind: 'complete', userId: s.user.id, flowState: flow!.state }]);
+
+    // 노드만 여는 기록은 노드를 거치는 서버만 받는다.
+    const held = fakeRecord({ id: `held-${keyId}`, userId: s.user.id, keyId, kind: 'app_password' });
+    const heldBind = sign(null, itemBindBytes({ userId: s.user.id, recordIds: [held.id], sites: ['naver.com'], allowPlain: false }), privateKey).toString('base64url');
+    const naverNode = async () => (await h.app.inject({ method: 'GET', url: '/v1/connections', headers: bearer(s) })).json<{ naverNode?: boolean }>().naverNode;
+    expect([await naverNode(), (await submit({ record: held, bind: heldBind })).statusCode]).toEqual([undefined, 400]);
+    Object.assign(secrets, { connected: new FakeConnectedVault().connected });
+    try {
+      expect([await naverNode(), (await submit({ record: held, bind: heldBind })).statusCode]).toEqual([true, 202]);
+    } finally {
+      Reflect.deleteProperty(secrets, 'connected');
+    }
   });
 });
 

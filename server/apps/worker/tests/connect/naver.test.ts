@@ -5,11 +5,12 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { connectFlows, connections, events, memories, syncJobs, vaultKeys } from '@pickle/db';
 import { loadConnectSettings, NAVER_FLOW } from '@pickle/protocol';
 import { itemBindBytes } from '@pickle/vault';
-import { fakeRecord, FakeSecretVault } from '@pickle/vault/testing';
+import { fakeRecord, FakeConnectedVault, FakeSecretVault } from '@pickle/vault/testing';
 import { DEV_IMAP_ACCOUNT, startDevImap, type DevImap } from '../../../api/src/dev/devImap.js';
-import { imapLogin, openNaverMail } from '@pickle/core/connect/imap.js';
+import { imapLogin, openNaverMail, openNodeNaver } from '@pickle/core/connect/imap.js';
 import { linkFeature } from '@pickle/core/automation/link.js';
-import { openMailSource } from '../../src/connect/sources.js';
+import { watchSecret } from '../../src/automation/secrets.js';
+import { openMailSink, openMailSource } from '../../src/connect/sources.js';
 import { runSync } from '../../src/connect/sync.js';
 import type { FeatureDeps } from '@pickle/core/base/feature.js';
 import { scriptedRouter, textReply } from '../computerHelpers.js';
@@ -105,6 +106,125 @@ describe('네이버 MailSource', () => {
     expect(await source.changes(null, 10)).toEqual({ ids: [], cursor: '1001:7' });
     expect(await source.changes('1001:5', 10)).toEqual({ ids: ['inbox:1001:7', 'inbox:1001:6'], cursor: '1001:7' });
     await source.close();
+  });
+});
+
+describe('노드를 거치는 네이버', () => {
+  const node = new FakeConnectedVault();
+  const at = (days: number) => new Date(Date.now() - days * 86_400_000).toUTCString();
+  const mailOf = (folder: string, uid: number, subject: string, body: string, days = 1) => ({
+    folder,
+    uid,
+    raw: `From: Friend <friend@example.test>\r\nSubject: ${subject}\r\nDate: ${at(days)}\r\nMessage-ID: <m${folder}-${uid}@test>\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n${body}\r\n`,
+  });
+  let nodeDeps: FeatureDeps;
+
+  beforeAll(() => {
+    const connect = loadConnectSettings({ CONNECTIONS_ENABLED: '1', VAULT_GATE_URL: 'http://gate' });
+    nodeDeps = { ...deps, connect, vault: node };
+  });
+
+  /** 앱이 노드용 기록을 만들어 보낸 흐름. */
+  async function held(o: { userId?: string; kind?: 'app_password' } = {}) {
+    const { publicKey, privateKey } = generateKeyPairSync('ed25519');
+    const signPk = publicKey.export({ format: 'der', type: 'spki' }).subarray(-32).toString('base64url');
+    const userId = o.userId ?? (await newSettingUser(e));
+    const keyId = `fake-${userId}`;
+    await e.t.db.insert(vaultKeys).values({ userId, keyId, signPk, logPk: 'x' }).onConflictDoUpdate({ target: vaultKeys.userId, set: { signPk } });
+    const record = fakeRecord({ id: `held-${Math.random()}`, userId, keyId, kind: 'app_password' });
+    const bind = sign(null, itemBindBytes({ userId, recordIds: [record.id], sites: ['naver.com'], allowPlain: false }), privateKey).toString('base64url');
+    const state = `held-${Math.random()}`;
+    await e.t.db.insert(connectFlows).values({ state, userId, sessionId: crypto.randomUUID(), codeVerifier: '', appChallenge: NAVER_FLOW, code: JSON.stringify({ email: 'user@naver.com', record, bind }), expiresAt: new Date(Date.now() + 600_000) });
+    await linkFeature.connectJobs!.complete!(nodeDeps, { kind: 'complete', userId, flowState: state });
+    return userId;
+  }
+
+  it('노드가 로그인해 보고, 비밀번호를 꺼내지 않고 보낸이·제목으로 찾아 읽는다', async () => {
+    await e.t.db.delete(connections);
+    node.mailIdentity = null;
+    const refused = await held();
+    expect([await rows(refused), await failure(refused)]).toEqual([[], { provider: 'naver', reason: 'auth' }]);
+
+    node.mailIdentity = 'user@naver.com';
+    const userId = await held();
+    const [row] = await rows(userId);
+    expect(row).toMatchObject({ status: 'connected', keyRecord: { kind: 'app_password', provider: 'naver_mail' } });
+
+    // 쪽(50통)을 넘는 편지함.
+    node.mailbox = [
+      ...Array.from({ length: 60 }, (_, i) => mailOf('INBOX', i + 1, `hiking ${i + 1}`, 'see you')),
+      mailOf('INBOX', 61, 'hello', 'hiking only in the body'),
+      mailOf('Sent Messages', 3, 'Re: hiking', 'ok'),
+    ];
+    const source = await openMailSource(nodeDeps, { userId, connectionId: row!.id, context: '시험' });
+    const ids = await source.list({ box: 'all', text: 'hiking', limit: 100 });
+    expect(ids).toHaveLength(61);
+    expect([ids.includes('inbox:1:61'), ids.includes('sent:1:3')]).toEqual([false, true]);
+    expect((await source.message('inbox:1:61'))!.body).toContain('only in the body');
+    expect(await source.changes('1:59', 10)).toEqual({ ids: ['inbox:1:61', 'inbox:1:60'], cursor: '1:61' });
+    await source.close();
+    expect(node.mailRequests.some((r) => r.action === 'search' && r.before_uid !== undefined)).toBe(true);
+    expect(node.calls.filter((c) => c.method === 'release')).toEqual([]);
+
+    const mail = (await openNodeNaver(nodeDeps, { userId, connectionId: row!.id, context: '시험' }))!;
+    expect(await mail.submit(['friend@example.test'], Buffer.from('Subject: x\r\n\r\nhi\r\n'))).toBe(true);
+    expect(node.submitted).toHaveLength(1);
+
+    node.off.add(userId);
+    await expect(openNaverMail(nodeDeps, { userId, connectionId: row!.id, context: '시험' })).rejects.toMatchObject({ reason: 'locked' });
+    node.off.delete(userId);
+    node.mailIdentity = null;
+    const again = await openNaverMail(nodeDeps, { userId, connectionId: row!.id, context: '시험' });
+    await expect(again.list('inbox')).rejects.toMatchObject({ reason: 'reconnect' });
+    expect((await rows(userId))[0]).toMatchObject({ status: 'reconnect', keyRecord: null });
+  });
+
+  it('카드로 보낸 메일은 노드가 보내고, 첨부는 노드가 읽은 원문에서 꺼낸다', async () => {
+    await e.t.db.delete(connections);
+    node.mailIdentity = 'user@naver.com';
+    const userId = await held();
+    const [row] = await rows(userId);
+    const o = { userId, connectionId: row!.id, context: '시험' };
+    const sink = await openMailSink(nodeDeps, o);
+    const before = node.submitted.length;
+    await sink.send({ from: 'user@naver.com', to: ['friend@example.test'], cc: [], bcc: ['hidden@example.test'], subject: '안녕', body: '본문', attachments: [] });
+    const sent = node.submitted.at(-1)!;
+    expect([node.submitted.length - before, sent.recipients]).toEqual([1, ['friend@example.test', 'hidden@example.test']]);
+    // 노드는 ASCII 만 받고, 숨은 참조는 머리말에 싣지 않는다.
+    expect([[...sent.message].every((c) => c.charCodeAt(0) < 128), sent.message.includes('hidden@')]).toEqual([true, false]);
+
+    const raw = [
+      'From: friend@example.test', 'Subject: file', `Date: ${at(1)}`, 'Content-Type: multipart/mixed; boundary="b"', '',
+      '--b', 'Content-Type: text/plain', '', 'see', '--b', 'Content-Type: text/plain', 'Content-Disposition: attachment; filename="a.txt"', '', 'data', '--b--', '',
+    ].join('\r\n');
+    node.mailbox = [mailOf('INBOX', 1, 'plain', 'no file'), { folder: 'INBOX', uid: 2, raw }];
+    const source = await openMailSource(nodeDeps, o);
+    expect(await source.list({ box: 'inbox', attachment: true, limit: 10 })).toEqual(['inbox:1:2']);
+    expect((await source.attachments!('inbox:1:2')).map((f) => f.name)).toEqual(['a.txt']);
+    await source.close();
+    expect(node.calls.filter((c) => c.method === 'release')).toEqual([]);
+  });
+
+  it('옛 앱이 만든 연결은 비밀번호를 들고 있지 않고 확인마다 꺼낸다', async () => {
+    await e.t.db.delete(connections);
+    const userId = await submitted();
+    const [row] = await rows(userId);
+    const record = row!.keyRecord as { id: string };
+    await e.t.db.update(connections).set({ keyRecord: { ...record, release: true } }).where(eq(connections.id, row!.id));
+    await e.t.db.update(vaultKeys).set({ accessUntil: new Date(Date.now() + 3_600_000) }).where(eq(vaultKeys.userId, userId));
+    node.put(userId, record.id, 'value', 'fake-app-password');
+    const check = () => watchSecret(nodeDeps, { id: row!.id, userId });
+    expect(await check()).toMatchObject({ provider: 'naver', password: 'fake-app-password' });
+    await check();
+    expect(node.calls.filter((c) => c.method === 'release')).toHaveLength(2);
+  });
+
+  it('노드를 거치기 전에 저장한 연결은 다시 연결하게 한다', async () => {
+    await e.t.db.delete(connections);
+    const userId = await submitted();
+    const [row] = await rows(userId);
+    await expect(openNaverMail(nodeDeps, { userId, connectionId: row!.id, context: '시험' })).rejects.toMatchObject({ reason: 'reconnect' });
+    expect((await rows(userId))[0]).toMatchObject({ status: 'reconnect' });
   });
 });
 

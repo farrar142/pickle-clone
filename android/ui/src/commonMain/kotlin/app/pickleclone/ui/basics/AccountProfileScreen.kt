@@ -1,5 +1,6 @@
 package app.pickleclone.ui.basics
 
+import app.pickleclone.ui.resources.save_unknown
 import app.pickleclone.designsystem.ButtonKind
 import app.pickleclone.ui.resources.account_share_profile_link
 import app.pickleclone.ui.peer.rememberShareOut
@@ -50,6 +51,8 @@ import app.pickleclone.ui.regionName
 import app.pickleclone.ui.resources.Res
 import app.pickleclone.ui.resources.account_birth_date
 import app.pickleclone.ui.resources.account_birth_locked
+import app.pickleclone.ui.resources.account_birth_locked_report
+import app.pickleclone.ui.resources.account_birth_mail_subject
 import app.pickleclone.ui.resources.account_country
 import app.pickleclone.ui.resources.account_country_search
 import app.pickleclone.ui.resources.account_id_taken
@@ -99,7 +102,7 @@ private fun rememberPickleId(): String? {
 
 /** 「계정」의 값 줄. 누르면 `onEdit` 에 [AccountField] 의 이름을 준다. */
 @Composable
-internal fun AccountRows(onEdit: (String) -> Unit) {
+internal fun AccountRows(onReport: (() -> Unit)? = null, onEdit: (String) -> Unit) {
     val account = LocalAccountProfile.current ?: return
     val values = produceState<AccountValues?>(null, account) { value = account.load() }.value ?: return
     val id = rememberPickleId()
@@ -120,11 +123,14 @@ internal fun AccountRows(onEdit: (String) -> Unit) {
     row(AccountField.BirthDate, values.birthDate, editable = !values.birthLocked)
     row(AccountField.Country, values.country?.let(::regionName), editable = !values.birthLocked)
     if (values.birthLocked) {
+        // 고쳐 달라는 요청은 피클 ID 를 붙여 메일로 받고, 메일 주소가 없으면 의견 보내기로 받는다.
         val email = LocalFeedbackEmail.current
         val uris = LocalUriHandler.current
+        val subject = stringResource(Res.string.account_birth_mail_subject)
+        val pickleIdLabel = stringResource(Res.string.account_pickle_id)
         ListRow(
-            stringResource(Res.string.account_birth_locked),
-            onClick = email?.let { { runCatching { uris.openUri(feedbackUri(it)) }; Unit } },
+            stringResource(if (email != null) Res.string.account_birth_locked else Res.string.account_birth_locked_report),
+            onClick = if (email != null) ({ runCatching { uris.openUri(feedbackUri(email, subject, id?.let { "$pickleIdLabel: $it" })) }; Unit }) else onReport,
         )
     }
 }
@@ -167,6 +173,7 @@ internal fun AccountEditor(field: String, onDone: () -> Unit) {
 
 @Composable
 private fun failureText(f: AccountSave.Failed): String = when {
+    f.unknown -> stringResource(Res.string.save_unknown)
     f.code == "underage" && f.minAge != null -> stringResource(Res.string.error_underage, f.minAge)
     f.code == "offensive" -> stringResource(Res.string.error_offensive)
     f.code == "id_taken" -> stringResource(Res.string.account_id_taken)

@@ -36,7 +36,7 @@ import { startWorkers } from './workers.js';
 import { withinAccess } from './purchase/vaultAccess.js';
 import { RevokeLocked, sweepDeletions, type DeletionDeps } from './account/deletion.js';
 import { deletionSettings, openLedger } from './account/settings.js';
-import { ConnectionClosed, openRefreshToken, revokeToken } from '@pickle/core/connect/google.js';
+import { ConnectionClosed, revokeGoogle } from '@pickle/core/connect/google.js';
 import { McpClosed, releaseRecord } from '@pickle/core/mcp/connection.js';
 import { guardedFetch } from '@pickle/core/mcp/fetch.js';
 import { findUserServer, isUserServerId, userServerConfig } from '@pickle/core/mcp/userServers.js';
@@ -139,6 +139,9 @@ const progressSender = setInterval(() => void reconcileTaskProgress({ db: handle
 const peerSweeper = setInterval(() => void workers.sweepPeer().catch((e) => console.error('[worker] 용건 정리 실패', e)), 60_000);
 peerSweeper.unref();
 
+const birthdaySweeper = setInterval(() => void workers.sweepBirthdays().catch((e) => console.error('[worker] 생일 알림 실패', (e as Error).name)), 10 * 60_000);
+birthdaySweeper.unref();
+
 // 시험 시계(DEV_CLOCK_ALLOW)를 켠 곳은 당긴 예약을 바로 집게 간격을 줄일 수 있다.
 const sweepMs = (process.env.DEV_CLOCK_ALLOW === '1' && Number(process.env.FEATURE_SWEEP_MS)) || 30_000;
 const featureSweeper = setInterval(() => void workers.sweepFeatures(), sweepMs);
@@ -187,10 +190,10 @@ staleCloser.unref();
 // 계정 삭제의 뒤처리(명세 16 §7). 스위치를 꺼도 이미 접수한 것은 끝낸다.
 const revoke = vault && connect.google
   ? async (row: Parameters<NonNullable<DeletionDeps['revoke']>>[0]) => {
-      const token = await openRefreshToken({ vault }, row, '계정 삭제').catch((e: unknown) => {
+      const revoked = await revokeGoogle({ vault, connect }, row, '계정 삭제').catch((e: unknown) => {
         throw e instanceof ConnectionClosed && e.reason === 'locked' ? new RevokeLocked() : e;
       });
-      if (!(await revokeToken(connect.google!, token))) throw new Error('revoke');
+      if (!revoked) throw new Error('revoke');
     }
   : undefined;
 const mcpFetch = guardedFetch(mcpSettings);
@@ -199,7 +202,7 @@ const revokeMcp = vault
   ? async (row: Parameters<NonNullable<DeletionDeps['revokeMcp']>>[0]) => {
       const added = isUserServerId(row.serverId) ? await findUserServer(handle.db, row.userId, row.serverId) : null;
       const server = added ? userServerConfig(added) : mcpSettings.servers.find((s) => s.id === row.serverId);
-      await releaseRecord(vault, { userId: row.userId, record: row.keyRecord as VaultRecord, server, fetch: added ? mcpUserFetch : mcpFetch, revoke: true, context: '계정 삭제' }).catch((e: unknown) => {
+      await releaseRecord(vault, { userId: row.userId, record: row.keyRecord as VaultRecord, server, fetch: added ? mcpUserFetch : mcpFetch, revoke: true, context: '계정 삭제', env: mcpSettings.env }).catch((e: unknown) => {
         throw e instanceof McpClosed && e.reason === 'locked' ? new RevokeLocked() : e;
       });
     }

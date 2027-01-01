@@ -68,6 +68,8 @@ fun ScreenHeader(
     onBack: (() -> Unit)? = null,
     line: Boolean = false,
     actions: @Composable RowScope.() -> Unit = {},
+    /** 제목을 누르면 가는 곳이 있을 때. */
+    onTitle: (() -> Unit)? = null,
 ) {
     val large = isLargeText()
     val pad = Modifier.fillMaxWidth().heightIn(min = PickleTheme.sizes.header).padding(
@@ -84,7 +86,7 @@ fun ScreenHeader(
     val heading: @Composable (Modifier) -> Unit = {
         Text(
             title,
-            it.semantics { heading() },
+            (if (onTitle != null) it.clickable(onClick = onTitle) else it).semantics { heading() },
             color = MaterialTheme.colorScheme.onSurface,
             style = MaterialTheme.typography.titleLarge,
             maxLines = if (large) 2 else Int.MAX_VALUE,
@@ -158,7 +160,7 @@ fun TabHeader(title: String, modifier: Modifier = Modifier, actions: @Composable
 /** 채팅 머리: 피클 그림 + 이름 + 상태 줄. [ask] 면 상태를 머스터드 배지로(내가 답해야 할 때만). */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun PickleHeader(name: String, modifier: Modifier = Modifier, status: String? = null, ask: Boolean = false, onClick: (() -> Unit)? = null, actions: @Composable RowScope.() -> Unit = {}) {
+fun PickleHeader(name: String, modifier: Modifier = Modifier, status: String? = null, ask: Boolean = false, onClick: (() -> Unit)? = null, badge: @Composable () -> Unit = {}, actions: @Composable RowScope.() -> Unit = {}) {
     val leading = LocalHeaderLeading.current
     Column(modifier.fillMaxWidth()) {
         Row(
@@ -174,6 +176,7 @@ fun PickleHeader(name: String, modifier: Modifier = Modifier, status: String? = 
             if (photo != PhotoSize.Hidden) PickleDisc(PickleTheme.sizes.avatarSm * photo.scale, Modifier.testTag(PROFILE_PHOTO_TAG))
             FlowRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(PickleTheme.spacing.sm), itemVerticalAlignment = Alignment.CenterVertically) {
                 Text(name, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                badge()
                 if (status != null) {
                     if (ask) {
                         AskBadge(status)

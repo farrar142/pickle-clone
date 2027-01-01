@@ -1,5 +1,6 @@
 export * from './bus.js';
 export * from './friendRequests.js';
+export * from './friends.js';
 export * from './locale.js';
 export * from './messages.js';
 export * from './never.js';
@@ -39,6 +40,7 @@ export * from './stoppedText.js';
 export * from './interrupt.js';
 export * from './attachments.js';
 export * from './accountDeletion.js';
+export * from './suspension.js';
 export * from './deviceRequests.js';
 export * from './usage.js';
 export * from './tickets.js';

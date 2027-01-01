@@ -81,7 +81,9 @@ import app.pickleclone.designsystem.PickleTheme
 import app.pickleclone.protocol.ArchiveEngine
 import app.pickleclone.protocol.ArchiveState
 import app.pickleclone.protocol.ChatItem
+import app.pickleclone.protocol.ChatMemory
 import app.pickleclone.protocol.ChatState
+import app.pickleclone.vault.containsCardNumber
 import app.pickleclone.protocol.ConnectionState
 import app.pickleclone.protocol.ViewerState
 import app.pickleclone.ui.call.CollapsedCallCard
@@ -144,6 +146,8 @@ fun ChatHomeScreen(
     onChoose: (messageId: String, choiceId: String) -> Unit,
     onSignOut: () -> Unit,
     onRetry: (clientId: String) -> Unit = {},
+    rejections: SendRejections = SendRejections(),
+    memory: ChatMemory = object : ChatMemory {},
     archive: ArchiveState = ArchiveState(loaded = true),
     viewer: ViewerState? = null,
     archiveActions: ArchiveActions = ArchiveActions(),
@@ -174,7 +178,9 @@ fun ChatHomeScreen(
     }
     var tab by rememberSaveable { mutableStateOf(AppTab.Chat) }
     // 입력창 초안은 탭을 오가도 남는다.
-    var draft by rememberSaveable { mutableStateOf("") }
+    var draft by rememberSaveable { mutableStateOf(memory.draft()) }
+    // 앱을 다시 켜도 남는다. 카드 번호가 든 글은 기기에 두지 않는다(명세 03 §6).
+    androidx.compose.runtime.LaunchedEffect(draft) { memory.saveDraft(if (containsCardNumber(draft)) "" else draft) }
     // 화면 카드로 다른 탭을 열었으면 그 카드. 거기서 뒤로 가면 카드가 있는 채팅이다(명세 16 §3).
     var chatCard by rememberSaveable { mutableStateOf<String?>(null) }
     var resultFocus by rememberSaveable { mutableStateOf<String?>(null) }
@@ -223,7 +229,11 @@ fun ChatHomeScreen(
     val callsEnabled = rememberCallsEnabled(state.connection == ConnectionState.Online)
     val ready = LocalProactive.current.ready
     var profile by rememberSaveable { mutableStateOf(false) }
-    androidx.compose.runtime.LaunchedEffect(chatRequests) { if (chatRequests > 0) profile = false }
+    var info by rememberSaveable { mutableStateOf(false) }
+    // 대화 알림(명세 21 §16.1). 옛 서버면 null 이다.
+    var chatAlerts by remember { mutableStateOf<Boolean?>(null) }
+    androidx.compose.runtime.LaunchedEffect(state.helloCount, info) { notifications.loadChat()?.let { chatAlerts = it } }
+    androidx.compose.runtime.LaunchedEffect(chatRequests) { if (chatRequests > 0) { profile = false; info = false } }
     // 키 일 때문에 다시 로그인한 사람은 키 설정을 닫으면 보던 「나의 피클」 화면으로 돌아간다.
     var myPage by remember { mutableStateOf<String?>(null) }
     var myStart by rememberSaveable { mutableStateOf<String?>(null) }
@@ -509,7 +519,15 @@ fun ChatHomeScreen(
         menu = true
     }
     val menuButton: @Composable () -> Unit = { IconButton(openMenu) { Icon(painterResource(PickleIcons.Menu), contentDescription = stringResource(Res.string.chat_menu)) } }
-    PhoneVerifyHost(dismiss = chatRequests) { CompositionLocalProvider(LocalTaskNav provides taskNav, LocalChatRequests provides chatRequests, LocalCardDrafts provides cardDrafts) { Column(
+    // 항목에서 「묻기」: 덮은 화면을 걷고 채팅에서 바로 보낸다.
+    val askInChat: (String) -> Unit = { message ->
+        profile = false
+        info = false
+        tab = AppTab.Chat
+        window.onClose()
+        onSend(message)
+    }
+    PhoneVerifyHost(dismiss = chatRequests) { CompositionLocalProvider(LocalTaskNav provides taskNav, LocalChatRequests provides chatRequests, LocalCardDrafts provides cardDrafts, LocalSayInChat provides askInChat) { Column(
         Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
@@ -548,7 +566,7 @@ fun ChatHomeScreen(
                         )
                     }
                     CompositionLocalProvider(LocalOpenConnections provides { myStart = CONNECTIONS_PAGE; tab = AppTab.My }) {
-                        ChatTab(pickleName, state, draft, { draft = it }, onSend, onChoose, onRetry, cards.copy(onOpenArtifact = archiveActions.onOpen, screens = screens, onOpenScreen = openScreen, onOpenSearch = { search = it }, onOpenTask = openTaskCard), resultFocus ?: focusCardId, { if (resultFocus != null) resultFocus = null else onCardFocused() }, onLoadOlder, onProfile = if (ready.schedules) ({ profile = true }) else null, startCall = startCall.takeIf { callsEnabled }, banner = { CollapsedCallCard() }, bubbleExtras = { ChatBubbleExtras(it, cards.peer.onOpen) }, window = window, onInvite = contactsUi?.let { { inviting = true } })
+                        ChatTab(pickleName, state, draft, { draft = it }, onSend, onChoose, onRetry, cards.copy(onOpenArtifact = archiveActions.onOpen, screens = screens, onOpenScreen = openScreen, onOpenSearch = { search = it }, onOpenTask = openTaskCard), resultFocus ?: focusCardId, { if (resultFocus != null) resultFocus = null else onCardFocused() }, onLoadOlder, onProfile = if (ready.schedules) ({ profile = true }) else null, startCall = startCall.takeIf { callsEnabled }, banner = { CollapsedCallCard() }, bubbleExtras = { ChatBubbleExtras(it, cards.peer.onOpen) }, window = window, onInvite = contactsUi?.let { { inviting = true } }, onInfo = { info = true }, muted = chatAlerts == false, rejections = rejections, memory = memory)
                     }
                 }
                 AppTab.Archive -> ArchiveTab(archive, archiveActions, onAsk = {
@@ -686,6 +704,23 @@ fun ChatHomeScreen(
             }
         }
     }
+    if (info) {
+        FullScreen {
+            BackHandler(enabled = viewer == null) { info = false }
+            ConversationInfo(
+                pickleName ?: appName(), archive, archiveActions,
+                onBack = { info = false },
+                alerts = chatAlerts,
+                saveAlerts = { on -> notifications.saveChat(on).also { if (it) chatAlerts = on } },
+                onProfile = if (ready.schedules) ({ profile = true }) else null,
+                onShowInChat = { seq ->
+                    info = false
+                    tab = AppTab.Chat
+                    window.onOpen(seq)
+                },
+            )
+        }
+    }
     // 초대도 탭 막대까지 덮고, 뒤로 가면 채팅이다.
     if (inviting && contactsUi != null) {
         FullScreen {
@@ -695,10 +730,12 @@ fun ChatHomeScreen(
     }
     } }
     // 피클 프로필과 시트는 탭 막대까지 덮는다.
-    if (profile) PickleProfile(pickleName ?: appName(), onBack = { profile = false }, onSpeak = {
-        profile = false
-        onSend(it)
-    })
+    if (profile) CompositionLocalProvider(LocalSayInChat provides askInChat) {
+        PickleProfile(pickleName ?: appName(), onBack = { profile = false }, onSpeak = {
+            profile = false
+            onSend(it)
+        })
+    }
     if (taskOpen) {
         BackHandler(enabled = viewer == null) { closeTask() }
         OverlayScreen {
@@ -805,10 +842,13 @@ fun HomeScreen(pickleName: String?, chat: app.pickleclone.protocol.ChatEngine, a
     val windowActions = remember(chat) { ChatWindowActions(chat::openWindow, chat::loadWindowOlder, chat::loadWindowNewer, chat::closeWindow) }
     val dictation = LocalDictation.current
     var rewinding by rememberSaveable { mutableStateOf<String?>(null) }
-    val bubbleActions = BubbleActions(state.replying, chat::reply, chat::cancelReply, { rewinding = it }, windowActions.onOpen)
+    val bubbleActions = BubbleActions(
+        state.replying, chat::reply, chat::cancelReply, { rewinding = it }, windowActions.onOpen,
+        onReact = { id, emoji, on -> chat.react(id, emoji, on) is ApiResult.Ok }, pickleName = pickleName,
+    )
     androidx.compose.runtime.LaunchedEffect(chatRequests) { if (chatRequests > 0) rewinding = null }
     rewinding?.let { id -> RewindDialog(id, chat::rewind) { rewinding = null } }
     CompositionLocalProvider(LocalTransferSignals provides transferSignals, LocalAttachments provides attachments, LocalBubbleActions provides bubbleActions) {
-        ChatHomeScreen(pickleName, state, onSend = askingNotificationOnFirstSend { chat.send(it, attachments.tray.take(), dictation?.marks?.spansForSending(it).orEmpty()) }, onChoose = chat::choose, onSignOut = onSignOut, onRetry = chat::retry, archive = list, viewer = viewer, archiveActions = archiveActions, cards = rememberCardsUi(state, bundles).copy(onAnswerPermission = chat::answerPermission, vault = vault, takeover = takeoverActions, peer = peer), chatRequests = chatRequests, loadDevices = loadDevices, focusCardId = focusCardId, onCardFocused = onCardFocused, notifications = notifications, permission = permission, onLoadOlder = chat::loadOlder, find = chat.takeIf { searchServed }, window = windowActions)
+        ChatHomeScreen(pickleName, state, onSend = askingNotificationOnFirstSend { chat.send(it, attachments.tray.take(), dictation?.marks?.spansForSending(it).orEmpty()) }, onChoose = chat::choose, onSignOut = onSignOut, onRetry = chat::retry, rejections = remember(chat) { SendRejections(chat::discard, chat::rejectionSeen) }, memory = chat.memory, archive = list, viewer = viewer, archiveActions = archiveActions, cards = rememberCardsUi(state, bundles).copy(onAnswerPermission = chat::answerPermission, vault = vault, takeover = takeoverActions, peer = peer), chatRequests = chatRequests, loadDevices = loadDevices, focusCardId = focusCardId, onCardFocused = onCardFocused, notifications = notifications, permission = permission, onLoadOlder = chat::loadOlder, find = chat.takeIf { searchServed }, window = windowActions)
     }
 }

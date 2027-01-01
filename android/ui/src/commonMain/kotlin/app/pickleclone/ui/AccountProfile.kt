@@ -10,7 +10,7 @@ sealed interface AccountSave {
     data object Saved : AccountSave
 
     /** `code` 는 서버의 오류 코드. 닿지 못했으면 null. */
-    data class Failed(val code: String?, val minAge: Int?) : AccountSave
+    data class Failed(val code: String?, val minAge: Int?, val unknown: Boolean = false) : AccountSave
 }
 
 /** null 이면 값을 바꾸는 자리가 없다. `load` 는 못 받으면 null. */

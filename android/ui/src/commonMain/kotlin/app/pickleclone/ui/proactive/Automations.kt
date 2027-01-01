@@ -1,5 +1,8 @@
 package app.pickleclone.ui.proactive
 
+import app.pickleclone.ui.resources.ask_about
+import app.pickleclone.ui.rememberAskAbout
+import app.pickleclone.ui.resources.save_unknown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -171,6 +174,7 @@ internal fun AutomationDetail(server: ProactiveServer, a: Automation, version: I
     var runs by remember(a.id) { mutableStateOf<List<AutomationRun>?>(null) }
     var runsFailed by remember(a.id) { mutableStateOf(false) }
     val failedText = stringResource(Res.string.schedules_save_failed)
+    val unknownText = stringResource(Res.string.save_unknown)
 
     LaunchedEffect(a.id, version) {
         val r = server.sessions.authorized { server.api.automationRuns(it, a.id) }
@@ -190,7 +194,7 @@ internal fun AutomationDetail(server: ProactiveServer, a: Automation, version: I
             if (r is ApiResult.Ok) {
                 done()
             } else {
-                error = serverMessage(r) ?: failedText
+                error = serverMessage(r) ?: if (r is ApiResult.NetworkError) unknownText else failedText
                 reload()
             }
         }
@@ -240,6 +244,7 @@ internal fun AutomationDetail(server: ProactiveServer, a: Automation, version: I
                 }
                 PickleButton(stringResource(Res.string.schedules_edit), onEdit, Modifier.weight(1f), ButtonKind.Outline)
             }
+            rememberAskAbout(a.title)?.let { PickleButton(stringResource(Res.string.ask_about), it, Modifier.align(Alignment.CenterHorizontally), ButtonKind.Text) }
             PickleButton(stringResource(Res.string.schedules_delete), { deleting = true }, Modifier.align(Alignment.CenterHorizontally), ButtonKind.TextDanger, !busy)
         }
         SectionTitle(stringResource(Res.string.schedules_history))
@@ -296,6 +301,7 @@ internal fun EditAutomation(server: ProactiveServer, a: Automation, onSaved: () 
     var error by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     val failedText = stringResource(Res.string.schedules_save_failed)
+    val unknownText = stringResource(Res.string.save_unknown)
 
     val cycle = a.cycle?.let { draftCycle(it.every, time, hours) }
     val price = a.below?.let { draftBelow(below) }
@@ -317,7 +323,7 @@ internal fun EditAutomation(server: ProactiveServer, a: Automation, onSaved: () 
         scope.launch {
             val r = server.sessions.authorized { server.api.updateAutomation(it, a.id, a.version, instruction = newText, ringAtNight = newRing, cycle = newCycle, below = newBelow) }
             busy = false
-            if (r is ApiResult.Ok) onSaved() else error = serverMessage(r) ?: failedText
+            if (r is ApiResult.Ok) onSaved() else error = serverMessage(r) ?: if (r is ApiResult.NetworkError) unknownText else failedText
         }
     }
 

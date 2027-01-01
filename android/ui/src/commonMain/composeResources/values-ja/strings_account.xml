@@ -7,7 +7,9 @@
     <string name="account_country">利用する国</string>
     <string name="account_country_search">国を検索</string>
     <string name="account_unset">未設定</string>
-    <string name="account_birth_locked">19歳未満は変更できません。誤って入力した場合はご意見を送ってお知らせください。</string>
+    <string name="account_birth_locked">19歳未満は変更できません。誤って入力した場合はPickle IDを添えてメールでご依頼ください。</string>
+    <string name="account_birth_locked_report">19歳未満は変更できません。誤って入力した場合はご意見にPickle IDを添えてお知らせください。</string>
+    <string name="account_birth_mail_subject">生年月日・国の訂正依頼</string>
     <string name="account_save">保存</string>
     <string name="account_save_failed">保存できませんでした。</string>
     <string name="account_id_taken">使用中のIDです。</string>
