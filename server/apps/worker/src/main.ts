@@ -103,7 +103,7 @@ const peerTasks = launcher ? createPeerTasks({ computerQueue: queues.computerQue
 const peer: PeerDeps = { db: handle.db, redis, now: () => new Date(), transport: queues.peerTransport, tasks: peerTasks, changed: queues.peerChanged };
 const push = createPush(handle.db, process.env, redis);
 const pcDirectory = config.pcEnabled ? new WsPcDirectory(handle.db, redis) : undefined;
-const pc = pcDirectory ? { directory: pcDirectory } : undefined;
+const pc = pcDirectory ? { directory: pcDirectory, guardNaverSecurity: process.env.NAVER_SETUP_ENABLED === '1' } : undefined;
 // 여섯째 조각(연결·예약)과 일곱째 조각(통화)은 각각 설정이 켜진 배포에만 올린다.
 const connect = loadConnectSettings(process.env);
 // 금융 계좌는 업체를 고른 배포에만(명세 21 §16.36).

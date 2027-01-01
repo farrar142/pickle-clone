@@ -52,7 +52,7 @@ const FAILED_TEXT: Record<ConnectProvider, Partial<Record<ConnectionFailedReason
 const NAVER_GUIDE_TEXT = '연결은 끊었어요. 네이버에서 만든 애플리케이션 비밀번호도 지워 주세요.';
 const SETUP_LEFTOVER_TEXT = '네이버에 만들어진 「Pickle」 애플리케이션 비밀번호는 지워 주세요.';
 const SETUP_EXPIRED_TEXT = '시간이 지나 네이버 메일 설정을 마치지 못했어요. 「피클에게 설정 맡기기」로 다시 시작해 주세요. 네이버에 남은 「Pickle」 애플리케이션 비밀번호는 지워 주세요.';
-const SETUP_GUIDE = '네이버 애플리케이션 비밀번호 화면은 브라우저·PC 도구로 열지 않는다. 설정은 네이버 메일 연결 카드의 단추로 안내한다.';
+const SETUP_GUIDE = '네이버 애플리케이션 비밀번호 화면은 브라우저·PC 도구로 열지 않는다. 설정은 연결 화면이나 네이버 메일 연결 카드의 「피클에게 설정 맡기기」로 안내한다.';
 /** 비밀번호는 카드와 화면으로만 받는다(명세 06 §4). */
 const PASSWORD_GUIDE =
   '사용자가 채팅에 네이버 애플리케이션 비밀번호를 적으면 그 값을 쓰거나 옮겨 적지 않는다. 네이버에서 그 비밀번호를 지우고 새로 만들어, 채팅이 아니라 네이버 메일 연결 칸에 넣으라고 안내한다.';
@@ -442,6 +442,10 @@ export const linkFeature: WorkerFeature = {
   name: 'connect-link',
   connectJobs: { complete, disconnect, naver_setup: naverSetupTask, naver_setup_expire: naverSetupExpired },
   sweep,
+  async taskTools(deps) {
+    if (!deps.connect.enabled || !deps.connect.naverSetup) return null;
+    return { tools: {}, guides: [SETUP_GUIDE], run: async () => ({ ok: false, label: '', text: '' }) };
+  },
   async chatTools(deps, ctx) {
     if (!deps.connect.enabled) return null;
     const have = await connectedServices(deps.db, ctx.userId);

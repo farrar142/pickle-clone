@@ -24,12 +24,16 @@ export interface NaverSetup {
 
 const EMAIL = /[a-z0-9][a-z0-9._-]*@naver\.com/i;
 
-/** 모델의 브라우저 도구가 열지 않는 화면: 애플리케이션 비밀번호가 보이는 보안 설정. */
+/** 모델의 브라우저 도구가 열지 않는 화면: 애플리케이션 비밀번호가 보이는 보안 설정. 퍼센트 인코딩과 겹친 `/` 는 풀고 본다. */
 export function isNaverSecurityPage(url: string): boolean {
   if (!URL.canParse(url)) return false;
   const u = new URL(url);
-  return u.hostname.replace(/\.$/, '') === 'nid.naver.com' && u.pathname.toLowerCase().includes('/user2/help');
+  const path = u.pathname.replace(/%([0-9a-f]{2})/gi, (_, hex: string) => String.fromCharCode(parseInt(hex, 16))).replace(/[/\\]+/g, '/');
+  return u.hostname.replace(/\.$/, '') === 'nid.naver.com' && path.toLowerCase().includes('/user2/help');
 }
+
+/** 보안 설정 화면 대신 모델에게 돌려주는 글. */
+export const NAVER_SETTINGS_TEXT = '네이버 애플리케이션 비밀번호 화면은 도구로 열지 않는다. 연결 화면의 「피클에게 설정 맡기기」로 안내한다.';
 
 export function naverSetup(page: () => Page, urls: NaverSetupUrls, timeoutMs = 15_000): NaverSetup {
   /** 기다리던 칸과 비밀번호 칸 가운데 먼저 나온 것으로 가른다. */
