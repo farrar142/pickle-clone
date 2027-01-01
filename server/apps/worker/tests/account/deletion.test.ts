@@ -47,11 +47,13 @@ const FIXED: Record<string, Record<string, unknown>> = {
   pending_actions: { kind: 'connect' },
   phonebook_links: { state: 'linked' },
   sms_sends: { outcome: 'sent' },
+  ticket_purchases: { kind: 'full' },
   permission_requests: { kind: 'permission' },
   phone_calls: { status: 'completed', number_source: 'user', kind: 'book' },
   reports: { kind: 'chat' },
   schedules: { kind: 'task', made_by: 'user' },
   usage_tickets: { reason: 'onboarding' },
+  usage_periods: { period: 'week' },
   vault_items: { kind: 'login' },
 };
 
