@@ -1,5 +1,7 @@
 import { createHash, generateKeyPairSync, randomBytes, randomInt, randomUUID, sign } from 'node:crypto';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { eq } from 'drizzle-orm';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { passkeys, sessions } from '@pickle/db';
 import { loadConfig } from '../src/config.js';
 import { bearer, createHarness, newSession, TEST_ENV, type Harness } from './helpers.js';
 
@@ -71,6 +73,21 @@ const options = async () => (await post('/v1/auth/passkey/options', {})).json() 
 const device = () => ({ id: randomUUID(), model: 'Pixel', appVersion: '1.0' });
 
 describe('패스키', () => {
+  it('저장하기 직전에 끝난 세션으로는 패스키를 더하지 않는다', async () => {
+    const session = await newSession(h);
+    const key = authenticator();
+    const { challenge } = (await post('/v1/passkeys/options', {}, bearer(session))).json();
+    const real = h.redis.getdel.bind(h.redis);
+    const spy = vi.spyOn(h.redis, 'getdel').mockImplementation((async (k: string) => {
+      await h.t.db.update(sessions).set({ revokedAt: new Date(h.clock.now) }).where(eq(sessions.userId, session.user.id));
+      return real(k);
+    }) as never);
+    const res = await post('/v1/passkeys', { name: 'Pixel', response: key.register(challenge) }, bearer(session));
+    spy.mockRestore();
+    expect(res.statusCode).toBe(401);
+    expect(await h.t.db.select().from(passkeys).where(eq(passkeys.userId, session.user.id))).toEqual([]);
+  });
+
   it('등록한 패스키로 새 기기에서 로그인하고, 지우면 못 한다', async () => {
     expect((await h.app.inject({ method: 'GET', url: '/v1/auth/methods' })).json().passkey).toBe(true);
     const session = await newSession(h);

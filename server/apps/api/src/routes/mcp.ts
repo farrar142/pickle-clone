@@ -250,7 +250,8 @@ export function registerMcpRoutes(app: FastifyInstance, ctx: AppContext): void {
     };
     const before = await db.transaction(async (tx) => {
       if (server.user) await tx.update(mcpUserServers).set({ auth: 'oauth' }).where(and(eq(mcpUserServers.userId, userId), eq(mcpUserServers.id, server.id)));
-      return saveConnection(tx, { userId, serverId: server.id, record, tools: [] });
+      // 도구 목록은 아직 읽지 않았다(`null`). worker 의 정리가 남은 것을 다시 읽는다.
+      return saveConnection(tx, { userId, serverId: server.id, record, tools: null });
     });
     if (before) await release(userId, server.id, before, false);
     await ctx.connectQueue.add('mcp_probe', { kind: 'mcp_probe', userId, serverId: server.id }, { jobId: `mcp-probe-${record.id}` });
@@ -372,7 +373,7 @@ export function registerMcpRoutes(app: FastifyInstance, ctx: AppContext): void {
     await db.transaction(async (tx) => {
       const [row] = await tx.select({ tools: mcpConnections.tools }).from(mcpConnections).where(and(eq(mcpConnections.userId, userId), eq(mcpConnections.serverId, server.id))).for('update');
       if (!row) throw notFound();
-      const candidates = new Map(usableTools(server, row.tools as McpTool[]).filter(isRead).map((t) => [t.name, hashOf(server, t)]));
+      const candidates = new Map(usableTools(server, (row.tools ?? []) as McpTool[]).filter(isRead).map((t) => [t.name, hashOf(server, t)]));
       // 보여 준 뒤에 정의가 달라졌으면 허락하지 않는다.
       if (!tools.every((t) => candidates.get(t.name) === t.hash)) throw new ApiError(409, 'mcp_tools_changed', '도구가 바뀌었어요. 다시 확인해 주세요.');
       await tx.update(mcpUserServers).set({ allowed: Object.fromEntries(tools.map((t) => [t.name, t.hash])) }).where(and(eq(mcpUserServers.userId, userId), eq(mcpUserServers.id, server.id)));

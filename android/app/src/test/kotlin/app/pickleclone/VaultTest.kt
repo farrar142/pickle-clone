@@ -1,5 +1,6 @@
 package app.pickleclone
 
+import kotlinx.serialization.json.Json
 import org.junit.Assert.assertThrows
 import app.pickleclone.vault.nodeVerifier
 import app.pickleclone.vault.LocalNodeVerifier
@@ -128,6 +129,56 @@ class VaultTest {
             assertEquals(VaultError.Failed, vault.turnOn())
             assertEquals(2, node.commands.size)
         }
+    }
+
+    @Test
+    fun 꺼진_접근은_기간을_바꿔도_다시_켜지_않는다() {
+        runBlocking {
+            vault.createKey()
+            vault.turnOff()
+            node.commands.clear()
+            assertEquals(VaultError.AccessOff, vault.setDays(10))
+            assertTrue(node.commands.isEmpty())
+
+            // 켜진 것을 읽은 뒤 다른 기기가 끈 경우
+            vault.turnOn()
+            node.commands.clear()
+            node.changed = 1
+            node.onRefused = { node.off() }
+            assertEquals(VaultError.AccessOff, vault.setDays(10))
+            assertEquals(listOf("set"), node.types)
+        }
+    }
+
+    @Test
+    fun 처음_켜기는_그_사이에_꺼졌으면_다시_보내지_않는다() {
+        runBlocking {
+            vault.createKey()
+            node.settings.clear()
+            node.commands.clear()
+            node.changed = 1
+            node.onRefused = { node.off() }
+            assertNull(vault.keepAccess())
+            assertEquals(listOf("set"), node.types)
+        }
+    }
+
+    @Test
+    fun 답이_끊긴_더하기를_다시_누르면_같은_기록을_보낸다() {
+        runBlocking {
+            vault.createKey()
+            node.dropAdd = true
+            assertTrue(vault.saveInfo("가짜 주소", "fake-value-000") != null)
+            assertNull(vault.saveInfo("가짜 주소", "fake-value-000"))
+            assertNull(vault.saveInfo("가짜 주소", "fake-value-000"))
+        }
+        val ids = server.requests.filter { it.path == "/v1/vault/items" }.map {
+            Json.parseToJsonElement(it.body.clone().readUtf8()).jsonObject.getValue("record").jsonObject.getValue("id").jsonPrimitive.content
+        }
+        assertEquals(3, ids.size)
+        assertEquals(ids[0], ids[1])
+        // 답을 받은 뒤의 더하기는 새 항목이다.
+        assertTrue(ids[1] != ids[2])
     }
 
     @Test
