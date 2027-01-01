@@ -27,4 +27,12 @@
     <string name="send_returned">Your message wasn\'t sent. The text is in the input box.</string>
     <string name="send_sent">Sent</string>
     <string name="send_unconfirmed">❗ Check needed · tap to retry</string>
+    <string name="answer_continue">Continue answer</string>
+    <string name="answer_continue_message">Continue your answer</string>
+    <string name="answer_interrupted">The answer was interrupted</string>
+    <string name="jump_latest">Jump to latest</string>
+    <string name="suggest_dinner">Suggest something for dinner tonight</string>
+    <string name="suggest_news">Summarize today\'s top news</string>
+    <string name="suggest_schedule">Remind me of my schedule at 9 tomorrow</string>
+    <string name="unread_divider">Unread from here</string>
 </resources>
