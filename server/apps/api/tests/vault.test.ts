@@ -427,6 +427,10 @@ describe('카드·비밀 정보·맡기기 카드의 답', () => {
     // 앱이 암호화해 맡긴 것: 대화에는 가린 말만 남는다.
     expect((await complete(owner.s, w.requestId, { oneTimeId: `fake-once-${randomUUID()}`, chat: true })).json()).toEqual({ saved: true, request: 'answered' });
     expect((await saidOf()).at(-1)).toEqual(['user', '••••']);
+
+    // 카드가 막 닫힌 뒤에 번호만 적어도 남기지 않는다.
+    expect((await call(owner.s, 'POST', '/v1/messages', { text: '771122', clientId: randomUUID() })).statusCode).toBe(200);
+    expect((await saidOf()).at(-1)).toEqual(['user', '••••']);
   });
 
   it('만료로 닫힌 인증번호 카드의 답은 아무것도 남기지 않는다', async () => {
