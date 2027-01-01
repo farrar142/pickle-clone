@@ -5,7 +5,7 @@ import { peerWhere } from '@pickle/core/travel/where.js';
 import { joinPeerApps, peerPhoneData } from '@pickle/core/peer/phoneData.js';
 import { createDb, databaseUrlFromEnv, isPcTask, staffAccessLogs } from '@pickle/db';
 import { checkLlmBaseUrl, checkLlmConfig, createModelRouter, loadLlmConfig, loadModelProviders } from '@pickle/agent';
-import { createPeerTasks, createRedis, WsPcDirectory, NO_PEER_TASKS, type PeerDeps, openStagingModels, smsSenderDaysLeft, sweepAttachments, sweepPhonebook, sweepPhoneRecords } from '@pickle/events';
+import { createPeerTasks, createRedis, WsPcDirectory, NO_PEER_TASKS, type PeerDeps, openStagingModels, smsSenderDaysLeft, sweepAttachments, sweepPhonebook, sweepPhoneRecords, sweepLocations } from '@pickle/events';
 import { createQueues } from '@pickle/queues';
 import { DEFAULT_PREFIX } from '@pickle/queues';
 import { loadCallSettings, loadConnectSettings, phoneIdentityOn, waitlistKeepDays } from '@pickle/protocol';
@@ -244,6 +244,8 @@ const deletionSweeper = setInterval(() => {
 deletionSweeper.unref();
 const sweepPhone = () => void sweepPhoneRecords(handle.db, new Date(), waitlistKeepDays(process.env)).catch((e) => console.error('[worker] 문자 발송 기록 정리 실패', (e as Error).name));
 const phoneSweeper = setInterval(sweepPhone, 3600_000);
+const locationSweeper = setInterval(() => void sweepLocations(handle.db, new Date()).catch((e) => console.error('[worker] 지난 위치 지우기 실패', (e as Error).name)), 10 * 60_000);
+locationSweeper.unref();
 phoneSweeper.unref();
 sweepPhone();
 // 이미 저장한 주소록 채우기, 상한에 밀린 번호, 놓친 맞추기(명세 17 §5·§8).

@@ -2,6 +2,7 @@
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { deviceRequests, userLocations, users } from '@pickle/db';
+import { LOCATION_KEEP_MS, sweepLocations } from '@pickle/events';
 import { bearer, createHarness, newSession, type Harness, type Session } from './helpers.js';
 
 let h: Harness;
@@ -65,5 +66,25 @@ describe('휴대폰 데이터', () => {
     await call(s, 'DELETE', `/v1/devices/${id}/phone-data/location`);
     expect(await row()).toEqual([]);
     expect((await call(s, 'GET', '/v1/phone-data')).json().devices).toEqual([]);
+  });
+
+  it('로그아웃하면 그 휴대폰의 위치를 지우고, 하루 넘게 새 위치가 없어도 지운다', async () => {
+    const s = await newSession(h);
+    const id = (await call(s, 'GET', '/v1/phone-data')).json().deviceId as string;
+    await call(s, 'PUT', `/v1/devices/${id}/phone-data/location`);
+    await call(s, 'PUT', `/v1/devices/${id}/phone-data/location_background`);
+    const send = () => h.app.inject({ method: 'POST', url: '/v1/location', headers: bearer(s), payload: { lat: 37, lng: 127, event: 'arrive' } });
+    const kept = async () => (await h.t.db.select().from(userLocations).where(eq(userLocations.userId, s.user.id))).length;
+
+    await send();
+    const at = (await h.t.db.select().from(userLocations).where(eq(userLocations.userId, s.user.id)))[0]!.at.getTime();
+    await sweepLocations(h.t.db, new Date(at + LOCATION_KEEP_MS - 60_000));
+    expect(await kept()).toBe(1);
+    await sweepLocations(h.t.db, new Date(at + LOCATION_KEEP_MS + 60_000));
+    expect(await kept()).toBe(0);
+
+    await send();
+    expect((await h.app.inject({ method: 'POST', url: '/v1/auth/logout', headers: bearer(s) })).statusCode).toBe(204);
+    expect(await kept()).toBe(0);
   });
 });

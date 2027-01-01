@@ -123,6 +123,8 @@ describe('claude-bridge', () => {
     const post = await start();
     await post(ask('fake-ok'));
     const { args, env } = seen();
+    // macOS 가 자식 프로세스에 스스로 넣는 값이다.
+    delete env.__CF_USER_TEXT_ENCODING;
     expect(args).toEqual([
       '-p', '--model', 'fake-ok', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--include-partial-messages',
       '--tools', '', '--strict-mcp-config', '--setting-sources', '', '--disable-slash-commands', '--no-session-persistence', '--permission-mode', 'dontAsk',
