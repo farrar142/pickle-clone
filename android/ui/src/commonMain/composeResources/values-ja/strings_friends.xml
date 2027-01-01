@@ -19,6 +19,8 @@
     <string name="invite_card_title">Pickleで友だちになろう</string>
     <string name="invite_message">Pickleで友だちになろう %1$s</string>
     <string name="invite_messenger">メッセンジャー</string>
+    <string name="invite_kakao">KakaoTalk</string>
+    <string name="invite_line">LINE</string>
     <string name="invite_sms">SMS</string>
     <string name="invite_copy_link">リンクをコピー</string>
 </resources>

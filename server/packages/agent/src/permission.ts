@@ -43,7 +43,7 @@ export function permissionToolSet(): ToolSet {
           emoji: str('이모지 한 개'),
           title: str('무엇을 허락받는지 한 줄(40자 이내)'),
           rows: { type: 'array', description: '동작을 설명하는 줄 1~6개', items: { type: 'object', properties: { label: str('12자 이내'), value: str('80자 이내') }, required: ['label', 'value'], additionalProperties: false } },
-          options: { type: 'array', description: '버튼 2~3개. 하나는 하지 않는 쪽', items: { type: 'object', properties: { label: str('24자 이내, 서로 다르게'), declines: { type: 'boolean', description: '누르면 하지 않는 쪽이면 true' } }, required: ['label', 'declines'], additionalProperties: false } },
+          options: { type: 'array', description: '버튼 2~3개. 후보 가운데 고르게 할 때는 후보마다 하나씩 6개까지. 하나는 하지 않는 쪽', items: { type: 'object', properties: { label: str('24자 이내, 서로 다르게'), declines: { type: 'boolean', description: '누르면 하지 않는 쪽이면 true' } }, required: ['label', 'declines'], additionalProperties: false } },
           previous: { type: 'string', enum: ['failed', 'another'], description: '이 작업에서 결제 단추를 이미 누른 뒤에 다시 물을 때만. 화면에 실패가 보였으면 failed, 다른 것을 한 번 더 사면 another. 됐는지 모르면 묻지 않는다.' },
           failure: str('previous 가 failed 일 때 화면이 보여 준 실패 까닭(60자 이내)'),
         },
@@ -72,7 +72,7 @@ export function parsePermissionInput(input: unknown): { ok: true; value: Permiss
   if (!Array.isArray(i.rows) || i.rows.length < 1 || i.rows.length > 6) return bad('rows 는 1~6개');
   const rows = i.rows.map((r) => ({ label: line(record(r).label, 12), value: line(record(r).value, 80) }));
   if (rows.some((r) => !r.label || !r.value)) return bad('rows 의 label 은 1~12자, value 는 1~80자 한 줄');
-  if (!Array.isArray(i.options) || i.options.length < 2 || i.options.length > 3) return bad('options 는 2~3개');
+  if (!Array.isArray(i.options) || i.options.length < 2 || i.options.length > 6) return bad('options 는 2~6개');
   const labels = i.options.map((o) => line(record(o).label, 24));
   if (labels.some((l) => !l)) return bad('options 의 label 은 1~24자 한 줄');
   if (new Set(labels).size !== labels.length) return bad('options 의 label 은 서로 달라야 한다');

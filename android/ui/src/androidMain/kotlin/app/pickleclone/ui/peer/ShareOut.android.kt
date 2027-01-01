@@ -34,6 +34,16 @@ private class AndroidShareOut(private val context: Context) : ShareOut {
         context.startActivity(Intent.createChooser(send, null))
     }
 
+    override val apps = InviteApp.entries
+
+    override fun send(app: InviteApp, message: String) {
+        try {
+            context.startActivity(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, message).setPackage(app.id))
+        } catch (e: ActivityNotFoundException) {
+            share(message)
+        }
+    }
+
     override fun invite(card: ImageBitmap?, message: String) {
         if (card == null) return share(message)
         // 초대 코드가 든 그림이라 지난 것은 남기지 않는다.

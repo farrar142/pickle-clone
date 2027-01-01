@@ -2,7 +2,7 @@
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { deviceRequests, userLocations, users } from '@pickle/db';
-import { LOCATION_KEEP_MS, sweepLocations } from '@pickle/events';
+import { LOCATION_KEEP_MS, phoneKinds, sweepLocations } from '@pickle/events';
 import { bearer, createHarness, newSession, type Harness, type Session } from './helpers.js';
 
 let h: Harness;
@@ -86,5 +86,14 @@ describe('휴대폰 데이터', () => {
     await send();
     expect((await h.app.inject({ method: 'POST', url: '/v1/auth/logout', headers: bearer(s) })).statusCode).toBe(204);
     expect(await kept()).toBe(0);
+  });
+
+  it('로그아웃한 휴대폰은 다시 로그인할 때까지 켠 것으로 보지 않는다', async () => {
+    const phone = await newSession(h);
+    const id = (await call(phone, 'GET', '/v1/phone-data')).json().deviceId as string;
+    await call(phone, 'PUT', `/v1/devices/${id}/phone-data/music`);
+    expect([...(await phoneKinds(h.t.db, phone.user.id))]).toEqual(['music']);
+    expect((await h.app.inject({ method: 'POST', url: '/v1/auth/logout', headers: bearer(phone) })).statusCode).toBe(204);
+    expect([...(await phoneKinds(h.t.db, phone.user.id))]).toEqual([]);
   });
 });

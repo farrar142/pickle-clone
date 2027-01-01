@@ -14,6 +14,9 @@ import androidx.compose.ui.uikit.OnFocusBehavior
 import androidx.compose.ui.window.ComposeUIViewController
 import app.pickleclone.call.CallEngine
 import app.pickleclone.call.CallForeground
+import app.pickleclone.call.SystemCallDevice
+import app.pickleclone.call.SystemCallForeground
+import app.pickleclone.ui.call.CallEntry
 import app.pickleclone.call.iosCallTransport
 import app.pickleclone.live.Takeovers
 import app.pickleclone.designsystem.FollowSystemTextSize
@@ -137,6 +140,7 @@ class IosApp(
     model: String,
     phoneKey: PhoneKey?,
     newCallEngine: () -> CallEngine,
+    systemCall: SystemCallDevice,
     allowRemoteHttp: Boolean,
     private val widgetGroup: String,
     widgetKeychainGroup: String,
@@ -275,7 +279,7 @@ class IosApp(
     }
 
     /** 통화는 앱이 떠 있을 때만 받는다. 통화 중에 뒤로 가면 오디오 배경 모드가 잇는다. */
-    private val calls = callEntry(
+    private val calls: CallEntry = callEntry(
         scope,
         api,
         sessions,
@@ -285,7 +289,10 @@ class IosApp(
             sounds?.takeIf { it.state.active }?.stop()
             iosCallTransport(newCallEngine(), openMic)
         },
-        object : CallForeground {
+        // 람다는 통화를 건 뒤에 불린다.
+        SystemCallForeground(systemCall) { calls.calls },
+        // 걸려 온 전화는 시스템 통화로 올리지 않는다.
+        phoneForeground = object : CallForeground {
             override fun start(pickleName: String) = Unit
 
             override fun stop() = Unit

@@ -16,10 +16,10 @@ export function proposalRows(p: Pick<typeof peerProposals.$inferSelect, 'kind' |
 
 /** `viewerId` 가 부르는 상대의 이름: 연락처 이름(`contactNames`), 없으면 상대 피클 이름, 그것도 못 쓰면 「연락처」+ID 끝 4자. */
 export async function peerNameOf(db: DbExecutor, viewerId: string, otherId: string): Promise<string> {
-  const [c] = await db.select({ id: contacts.id, alias: contacts.alias }).from(contacts).where(and(eq(contacts.userId, viewerId), eq(contacts.peerUserId, otherId)));
-  if (c) return identityKey() ? (await contactNames(db, viewerId)).get(c.id)!.label : c.alias;
   const [u] = await db.select({ deletedAt: users.deletedAt }).from(users).where(eq(users.id, otherId));
   if (u?.deletedAt) return DELETED_USER_NAME;
+  const [c] = await db.select({ id: contacts.id, alias: contacts.alias }).from(contacts).where(and(eq(contacts.userId, viewerId), eq(contacts.peerUserId, otherId)));
+  if (c) return identityKey() ? (await contactNames(db, viewerId)).get(c.id)!.label : c.alias;
   const [p] = await db.select({ name: pickles.name, contactId: pickles.contactId }).from(pickles).where(eq(pickles.userId, otherId));
   return (p?.name ? parsePeerAlias(p.name) : null) ?? `연락처${p?.contactId?.slice(-4) ?? otherId.slice(-4)}`;
 }

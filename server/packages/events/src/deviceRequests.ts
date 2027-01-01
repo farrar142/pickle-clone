@@ -1,4 +1,4 @@
-import { and, desc, eq, gt, inArray, isNull, lt, notExists, or, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, inArray, isNull, lt, notExists, or, sql, exists } from 'drizzle-orm';
 import type { Redis } from 'ioredis';
 import { calendarDevices, cards, deviceRequests, devices, pendingActions, phoneDataDevices, sessions, userLocations, type Db, type DbExecutor } from '@pickle/db';
 import type { PatchOp, PhoneKind } from '@pickle/protocol';
@@ -174,9 +174,18 @@ export async function disableCalendarDevice(db: DbExecutor, userId: string, devi
   });
 }
 
+/** 켠 행 가운데 지금 로그인해 있는 휴대폰의 것. 로그아웃한 휴대폰은 다시 로그인할 때까지 꺼진 것으로 본다. */
+export const signedInPhone = (db: DbExecutor) =>
+  exists(
+    db
+      .select({ id: sessions.id })
+      .from(sessions)
+      .where(and(eq(sessions.userId, phoneDataDevices.userId), eq(sessions.deviceId, phoneDataDevices.deviceId), isNull(sessions.revokedAt))),
+  );
+
 /** 그 사용자의 휴대폰 가운데 하나라도 켠 것. */
 export async function phoneKinds(db: DbExecutor, userId: string): Promise<Set<PhoneKind>> {
-  const rows = await db.select({ kind: phoneDataDevices.kind }).from(phoneDataDevices).where(eq(phoneDataDevices.userId, userId));
+  const rows = await db.select({ kind: phoneDataDevices.kind }).from(phoneDataDevices).where(and(eq(phoneDataDevices.userId, userId), signedInPhone(db)));
   return new Set(rows.map((r) => r.kind as PhoneKind));
 }
 
@@ -189,7 +198,7 @@ export async function askPhoneDevices(
     .select({ deviceId: phoneDataDevices.deviceId })
     .from(phoneDataDevices)
     .innerJoin(devices, eq(devices.id, phoneDataDevices.deviceId))
-    .where(and(eq(phoneDataDevices.userId, ask.userId), eq(phoneDataDevices.kind, ask.phoneKind)))
+    .where(and(eq(phoneDataDevices.userId, ask.userId), eq(phoneDataDevices.kind, ask.phoneKind), signedInPhone(deps.db)))
     .orderBy(sql`${devices.lastSeenAt} DESC NULLS LAST`, desc(phoneDataDevices.createdAt))
     .limit(ask.retry ? 2 : 1);
   let outcome: DeviceOutcome | { status: 'no_device' } = { status: 'no_device' };

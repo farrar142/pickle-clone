@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # 운영 compose 검사 — `docker compose config` 가 통과하고, 바깥에 여는 포트가 127.0.0.1 하나뿐이며(직접 조작을 켜면 api·live 둘,
 # 통화를 켜면 LiveKit 신호의 127.0.0.1 과 소리 포트 둘이 더해진다), 호스트 망은 coturn 뿐이고,
-# .env.example 의 키가 명세(01 §11 + 02 §13 + 04 §11 + 06 §14 + 07 §16 + 08 §17) 목록과 같고 compose 가 쓰는 필수 키를 다 갖췄는지 본다.
+# .env.example 의 키가 명세(01 §11 + 02 §13 + 04 §11 + 06 §14 + 07 §16 + 08 §17 …, 21 §17) 목록과 같고 compose 가 쓰는 필수 키를 다 갖췄는지 본다.
 # 비밀 보관은 네트워크 분리·서비스별 비밀값·노드 이미지 고정을 본다(03 §14).
 #   bash scripts/ci/compose_check.sh
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
-# 1) .env.example 키 == 첫 조각 명세 §11 + 둘째 조각 명세 §13·넷째 조각 명세 §11·여섯째 조각 명세 §14·일곱째 조각 명세 §16·여덟째 조각 명세 §17·아홉째 조각 명세 §5·§7·열째 조각 명세 §12·열한째 조각 명세 §16·열넷째 조각 명세 §15·열다섯째 조각 명세 §3.2·§6·열여섯째 조각 명세 §10 ·열일곱째 조각 명세 §9·열여덟째 조각 명세 §4·§9 + 작업 엔진 설계의 키 목록
+# 1) .env.example 키 == 첫 조각 명세 §11 + 둘째 조각 명세 §13·넷째 조각 명세 §11·여섯째 조각 명세 §14·일곱째 조각 명세 §16·여덟째 조각 명세 §17·아홉째 조각 명세 §5·§7·열째 조각 명세 §12·열한째 조각 명세 §16·열넷째 조각 명세 §15·열다섯째 조각 명세 §3.2·§6·열여섯째 조각 명세 §10 ·열일곱째 조각 명세 §9·열여덟째 조각 명세 §4·§9·스물한째 조각 명세 §17 + 작업 엔진 설계의 키 목록
 keys_in() { # keys_in <명세> <제목 정규식> <몇 번째 ``` 에서 멈추나>
   awk -v head="$2" -v end="$3" '$0 ~ head {f=1} f&&/^```$/{n++; if(n==end) exit} f&&/^[A-Z][A-Z0-9_]*=/{sub(/=.*/,""); print}' "$1"
 }
@@ -49,7 +49,10 @@ usage_keys="$(grep -oE '\bUSAGE_[A-Z_]+' docs/spec/21-match-original.md | sort -
 # 명세 21 §16.18 의 취소표 지켜보기 키.
 seat_keys="$(grep -oE '\bSEAT_WATCH_[A-Z_]*SECONDS' docs/spec/21-match-original.md | sort -u)"
 [ -n "$seat_keys" ] || { echo "명세에서 키 목록을 못 읽었다" >&2; exit 1; }
-spec_keys="$(printf '%s\n' "$first_keys" "$second_keys" "$fourth_keys" "$sixth_keys" "$seventh_keys" "$eighth_keys" "$ninth_keys" "$tenth_keys" "$eleventh_keys" "$thirteenth_keys" "$fourteenth_keys" "$fifteenth_keys" "$sixteenth_keys" "$seventeenth_keys" "$eighteenth_keys" "$nineteenth_keys" "$usage_keys" "$seat_keys" | sort -u)"
+# 스물한째 조각 §17 환경값 표: 첫 칸의 키.
+match_keys="$(awk '/^## 17[.] /{f=1;next} f&&/^## /{exit} f&&/^\| `/' docs/spec/21-match-original.md | sed -n 's/^| `\([A-Z][A-Z0-9_]*\)` |.*/\1/p')"
+[ -n "$match_keys" ] || { echo "명세에서 키 목록을 못 읽었다" >&2; exit 1; }
+spec_keys="$(printf '%s\n' "$first_keys" "$second_keys" "$fourth_keys" "$sixth_keys" "$seventh_keys" "$eighth_keys" "$ninth_keys" "$tenth_keys" "$eleventh_keys" "$thirteenth_keys" "$fourteenth_keys" "$fifteenth_keys" "$sixteenth_keys" "$seventeenth_keys" "$eighteenth_keys" "$nineteenth_keys" "$usage_keys" "$seat_keys" "$match_keys" | sort -u)"
 env_keys="$(sed -n 's/^\([A-Z][A-Z0-9_]*\)=.*/\1/p' .env.example | sort)"
 [ -n "$spec_keys" ] || { echo "명세에서 키 목록을 못 읽었다" >&2; exit 1; }
 if [ "$spec_keys" != "$env_keys" ]; then
@@ -248,7 +251,8 @@ for (const [s, extra, redis] of [[plain, [], "redis://redis:6379"], [both, ["liv
   for (const n of ["api", "worker"]) for (const d of ["livekit", "voice"]) if (!s[n].depends_on[d]) fail(`${n} 가 ${d} 에 걸려 있지 않다`);
   if (s.voice.environment.REDIS_URL !== redis) fail("voice 의 REDIS_URL 이 다르다: " + s.voice.environment.REDIS_URL);
   if (s.voice.image !== process.argv[3] + "-voice" || s.voice.build) fail("voice 는 release 가 올린 같은 커밋의 이미지를 받기만 한다");
-  if (s.voice.volumes || !("claude-bridge" in s.voice.networks)) fail("voice 는 볼륨 없이 모델 다리에 닿아야 한다");
+  // voice 의 볼륨은 만든 연락처 키를 두는 appkeys 하나뿐이다(21 §16.16).
+  if ((s.voice.volumes ?? []).map((v) => v.source + ":" + v.target).join() !== "appkeys:/var/lib/pickle-keys" || !("claude-bridge" in s.voice.networks)) fail("voice 는 appkeys 볼륨만 두고 모델 다리에 닿아야 한다");
 }
 ' "$plain_cfg" "$both_cfg" "$APP_IMAGE"
 

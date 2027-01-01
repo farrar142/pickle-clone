@@ -2,7 +2,7 @@
 // 좌표는 로그에 남기지 않는다.
 import { and, desc, eq, sql } from 'drizzle-orm';
 import { devices, phoneDataDevices, userLocations, type Db } from '@pickle/db';
-import { askPhoneDevices } from '@pickle/events';
+import { askPhoneDevices, signedInPhone } from '@pickle/events';
 import { PHONE_LOCATION, PHONE_READ, parsePhoneLocation, type PhoneLocation } from '@pickle/protocol';
 import { deviceDeps } from '../base/device.js';
 import type { FeatureDeps } from '../base/feature.js';
@@ -22,7 +22,7 @@ export async function locationDevice(db: Db, userId: string): Promise<string | n
     .select({ deviceId: phoneDataDevices.deviceId })
     .from(phoneDataDevices)
     .innerJoin(devices, eq(devices.id, phoneDataDevices.deviceId))
-    .where(and(eq(phoneDataDevices.userId, userId), eq(phoneDataDevices.kind, PHONE_LOCATION)))
+    .where(and(eq(phoneDataDevices.userId, userId), eq(phoneDataDevices.kind, PHONE_LOCATION), signedInPhone(db)))
     .orderBy(sql`${devices.lastSeenAt} DESC NULLS LAST`, desc(phoneDataDevices.createdAt))
     .limit(1);
   return row?.deviceId ?? null;

@@ -9,6 +9,9 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { NO_PREVIEW, pageMeta, previewFetcher, readPreview, type PreviewFetch } from '../src/linkPreview.js';
 import { bearer, createHarness, newSession, type Harness, type Session } from './helpers.js';
 
+/** 내부망 주소 */
+const INNER_IP = [10, 0, 0, 8].join('.');
+
 const pages: Record<string, () => Response> = {
   'https://shop.test/a': () =>
     new Response('<meta property="og:title" content="저녁 &amp; 후식"><meta name="description" content="설명"><meta property="og:image" content="/p.png">', { headers: { 'content-type': 'text/html' } }),
@@ -53,7 +56,7 @@ describe('링크 미리보기', () => {
   });
 
   it('내부망 주소는 가져오지 않는다', async () => {
-    const guarded = guardedFetch({ allowHosts: new Set(), resolve: async () => ['10.0.0.8'] });
+    const guarded = guardedFetch({ allowHosts: new Set(), resolve: async () => [INNER_IP] });
     await expect(guarded('https://inner.test/')).rejects.toThrow('address');
     expect(await readPreview('https://inner.test/', (url) => guarded(url))).toEqual({ title: null, description: null, image: null });
   });
@@ -155,7 +158,7 @@ describe('옮겨 가는 주소', () => {
     base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   });
   afterAll(() => void server.close());
-  const fetcher = previewFetcher({ allowHosts: new Set(['127.0.0.1']), resolve: async () => ['10.0.0.8'] });
+  const fetcher = previewFetcher({ allowHosts: new Set(['127.0.0.1']), resolve: async () => [INNER_IP] });
 
   it('옮겨 갈 때마다 다시 검사하고 막힌 곳에는 닿지 않는다', async () => {
     for (const path of ['/private', '/once', '/user']) {

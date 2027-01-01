@@ -1,7 +1,7 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { cards, permissionRequests, tasks, vaultCardSites, vaultItems, vaultKeys, vaultOneTime } from '@pickle/db';
+import { cards, messages, permissionRequests, tasks, users, vaultCardSites, vaultItems, vaultKeys, vaultOneTime } from '@pickle/db';
 import { applyPermissionAnswerTx, createTaskCard, createVaultCardTx } from '@pickle/events';
 import { cardSiteBindBytes, itemBindBytes, itemSiteBindBytes, keyProofBytes, type VaultForm, type VaultRequestData } from '@pickle/vault';
 import { deviceKeys, fakeRecord, FakeLoginStateStore, FakeSecretVault, FakeUseLogReader, signed, type DeviceKeys } from '@pickle/vault/testing';
@@ -412,6 +412,23 @@ describe('카드·비밀 정보 항목', () => {
 });
 
 describe('카드·비밀 정보·맡기기 카드의 답', () => {
+  it('채팅에 적은 인증번호는 가린 글만 남는다(명세 21 §16.9)', async () => {
+    const owner = await userWithKey();
+    const userId = owner.s.user.id;
+    await h.t.db.update(users).set({ onboardingStep: 'done' }).where(eq(users.id, userId));
+    const saidOf = async () => (await h.t.db.select({ role: messages.role, body: messages.body }).from(messages).where(eq(messages.userId, userId)).orderBy(messages.seq)).filter((m) => m.body && 'text' in (m.body as object)).map((m) => [m.role, (m.body as { text: string }).text]);
+    const w = await waiting(userId, 'code', 'shop.example');
+
+    // 값을 맡기지 못한 앱이 글로 보낸 것: 가려서 남기고 카드로 돌려보낸다.
+    expect((await call(owner.s, 'POST', '/v1/messages', { text: '인증번호 482913이야', clientId: randomUUID() })).statusCode).toBe(200);
+    expect(await saidOf()).toEqual([['user', '인증번호 ••••이야'], ['pickle', '인증번호는 입력 카드에 넣어 주세요. 채팅에 적은 번호는 저장하지 않았어요.']]);
+    expect((await requestOf(w.requestId)).status).toBe('open');
+
+    // 앱이 암호화해 맡긴 것: 대화에는 가린 말만 남는다.
+    expect((await complete(owner.s, w.requestId, { oneTimeId: `fake-once-${randomUUID()}`, chat: true })).json()).toEqual({ saved: true, request: 'answered' });
+    expect((await saidOf()).at(-1)).toEqual(['user', '••••']);
+  });
+
   it('만료로 닫힌 인증번호 카드의 답은 아무것도 남기지 않는다', async () => {
     const owner = await userWithKey();
     const w = await waiting(owner.s.user.id, 'code', 'shop.example');

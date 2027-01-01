@@ -13,6 +13,8 @@ import io.ktor.http.URLBuilder
 import io.ktor.http.Url
 import io.ktor.http.appendPathSegments
 import kotlinx.serialization.KSerializer
+import kotlinx.serialization.EncodeDefault
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -103,7 +105,11 @@ data class SaveItemRequest(
 data class SavedItem(val id: String)
 
 @Serializable
-private data class OneTimeBody(val oneTimeId: String)
+private data class OneTimeBody(
+    val oneTimeId: String,
+    /** 채팅에 적은 번호다. 아니면 싣지 않는다(옛 서버는 모르는 칸을 거절한다). */
+    @OptIn(ExperimentalSerializationApi::class) @EncodeDefault(EncodeDefault.Mode.NEVER) val chat: Boolean = false,
+)
 
 @Serializable
 private data class CardSiteBody(val bind: String)
@@ -207,8 +213,8 @@ class VaultApi(baseUrl: String, private val http: HttpClient = pickleHttpClient(
     suspend fun completeAccess(token: String, requestId: String): ApiResult<Boolean> = completeWith(token, requestId, "{}")
 
     /** 맡긴 값. 값은 [command] 의 `deposit` 으로 이미 노드에 있다. */
-    suspend fun completeOneTime(token: String, requestId: String, oneTimeId: String): ApiResult<Boolean> =
-        completeWith(token, requestId, encode(OneTimeBody(oneTimeId)))
+    suspend fun completeOneTime(token: String, requestId: String, oneTimeId: String, chat: Boolean = false): ApiResult<Boolean> =
+        completeWith(token, requestId, encode(OneTimeBody(oneTimeId, chat)))
 
     /** 카드 넣는 곳 확인. */
     suspend fun completeCardSite(token: String, requestId: String, bind: String): ApiResult<Boolean> =
