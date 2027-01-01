@@ -107,7 +107,9 @@ describe('검색 API', () => {
     await h.t.db.update(peerErrands).set({ requesterDeletedAt: new Date() }).where(eq(peerErrands.id, e));
     for (const q of ['등산', '토요일', '민수']) expect(await inPeer(q, sa)).toEqual([]);
     expect(await inPeer('토요일', sb)).toHaveLength(1);
-    for (const q of ['가', '식 당', '', 'x'.repeat(101)]) expect((await post(sa, { q })).statusCode).toBe(400);
+    // 한 글자부터 찾는다.
+    for (const q of ['가', '식 당']) expect((await post(sa, { q })).statusCode).toBe(200);
+    for (const q of ['', ' ', 'x'.repeat(101)]) expect((await post(sa, { q })).statusCode).toBe(400);
     expect((await post(sa, { q: '식당', cursor: 'x' })).statusCode).toBe(400);
     expect((await h.app.inject({ method: 'POST', url: '/v1/search', payload: { q: '식당' } })).statusCode).toBe(401);
   });

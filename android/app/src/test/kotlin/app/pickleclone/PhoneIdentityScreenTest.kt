@@ -294,7 +294,7 @@ class PhoneIdentityScreenTest {
             click("다시 로그인")
             await("로그인 화면")
         }
-        rule.onNodeWithText("나의 피클").performClick()
+        rule.tab("나의 피클")
         await("계정 보호")
         click("계정 보호")
         await("전화번호")

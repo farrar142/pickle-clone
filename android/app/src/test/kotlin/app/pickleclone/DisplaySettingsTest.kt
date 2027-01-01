@@ -76,7 +76,7 @@ class DisplaySettingsTest {
     private fun photoWidth() = rule.onNodeWithTag(PROFILE_PHOTO_TAG, useUnmergedTree = true).getUnclippedBoundsInRoot().width
 
     private fun openPage() {
-        rule.onNodeWithText("나의 피클").performClick()
+        rule.tab("나의 피클")
         tap("화면 및 디자인")
     }
 

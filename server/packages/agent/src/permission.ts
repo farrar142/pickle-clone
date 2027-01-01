@@ -25,7 +25,8 @@ export interface PermissionInput {
   emoji: string;
   title: string;
   rows: Array<{ label: string; value: string }>;
-  options: Array<{ label: string; declines?: true }>;
+  /** `wallet`: 서버가 더한 간편결제 선택지. 모델은 만들지 못한다. */
+  options: Array<{ label: string; declines?: true; wallet?: true }>;
 }
 
 /** 이 작업에서 결제 단추를 이미 누른 뒤에 다시 묻는 것이 무엇인지. 실패해서 다시 하거나(까닭과 함께), 다른 것이다. */

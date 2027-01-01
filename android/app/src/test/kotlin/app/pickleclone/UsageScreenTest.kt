@@ -64,7 +64,7 @@ class UsageScreenTest {
         waitForText("오늘 한도를 다 썼어요")
         rule.onNodeWithContentDescription("보내기").assertIsNotEnabled()
 
-        rule.onNodeWithText("나의 피클").performClick()
+        rule.tab("나의 피클")
         rule.onNodeWithText("일일 사용량 한도").assertExists()
         rule.onNodeWithText("티켓 1장").assertExists()
         fake.on("GET", "/v1/usage", usage(exhausted = false, tickets = 0))

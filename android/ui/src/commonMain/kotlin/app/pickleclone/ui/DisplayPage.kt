@@ -1,6 +1,14 @@
 package app.pickleclone.ui
 
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import app.pickleclone.designsystem.PickleIcons
+import app.pickleclone.ui.resources.display_tab_order
+import app.pickleclone.ui.resources.tab_move_down
+import app.pickleclone.ui.resources.tab_move_up
+import org.jetbrains.compose.resources.painterResource
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
@@ -8,6 +16,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.RadioButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.semantics.Role
 import app.pickleclone.designsystem.BubbleColor
 import app.pickleclone.designsystem.BubbleSwatch
@@ -73,6 +82,20 @@ fun DisplayPage(display: Display) {
                     leading = { RadioButton(value == display.language, onClick = null) },
                 )
             }
+        }
+        SectionTitle(stringResource(Res.string.display_tab_order))
+        for ((index, tab) in display.tabs.withIndex()) {
+            val name = stringResource(tab.label)
+            ListRow(
+                name,
+                leading = { Icon(painterResource(tab.icon.outlined), null) },
+                trailing = {
+                    Row {
+                        IconButton({ display.moveTab(tab, -1) }, enabled = index > 0) { Icon(painterResource(PickleIcons.ChevronRight), stringResource(Res.string.tab_move_up, name), Modifier.rotate(-90f)) }
+                        IconButton({ display.moveTab(tab, 1) }, enabled = index < display.tabs.lastIndex) { Icon(painterResource(PickleIcons.ChevronRight), stringResource(Res.string.tab_move_down, name), Modifier.rotate(90f)) }
+                    }
+                },
+            )
         }
         Options(Res.string.display_text, TextSize.entries, style.text, { display.choose(style.copy(text = it)) }, {
             when (it) {

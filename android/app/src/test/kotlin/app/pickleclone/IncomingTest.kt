@@ -1,5 +1,8 @@
 package app.pickleclone
 
+import app.pickleclone.ui.SIDE_MENU_TAG
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import android.app.Application
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -121,6 +124,16 @@ class IncomingTest {
         arrive(Incoming.Draft("장보기 목록"))
         rule.onNodeWithText("장보기 목록").assertExists()
         rule.runOnIdle { assertEquals(null, incoming.value) }
+    }
+
+    @Test
+    fun 왼쪽_메뉴에서_연_연락처_위로_들어와도_채팅이_보인다() {
+        rule.onNodeWithContentDescription("메뉴").performClick()
+        rule.onNodeWithText("연락처").performClick()
+        arrive(Incoming.Draft("장보기 목록"))
+        rule.onNodeWithTag(SIDE_MENU_TAG).assertDoesNotExist()
+        rule.onNodeWithText("준비 중이에요").assertDoesNotExist()
+        rule.onNodeWithText("장보기 목록").assertExists()
     }
 
     @Test

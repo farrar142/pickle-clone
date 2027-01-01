@@ -17,7 +17,7 @@ import kotlinx.serialization.json.buildJsonObject
 data class PeerRow(val label: String, val value: String)
 
 @Serializable
-data class PeerMessage(val mine: Boolean, val text: String, val at: String = "")
+data class PeerMessage(val mine: Boolean, val text: String, val at: String = "", val n: Int? = null)
 
 @Serializable
 data class PeerQuestion(val id: String, val question: String, val expiresAt: String = "")

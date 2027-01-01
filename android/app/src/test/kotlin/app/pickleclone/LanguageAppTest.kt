@@ -1,5 +1,6 @@
 package app.pickleclone
 
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import android.os.LocaleList
 import android.os.Looper
 import androidx.compose.ui.test.assertIsSelected
@@ -71,7 +72,7 @@ class LanguageAppTest {
         await { app.languages("/v1/ws").isNotEmpty() }
         assertEquals("ja", app.fake.requests.first().getHeader("Accept-Language"))
 
-        rule.onNodeWithText("マイPickle").performClick()
+        rule.tab("マイPickle")
         rule.onNodeWithText("画面とデザイン").performScrollTo().performClick()
         click("English")
         rule.onNodeWithText("Display and design").assertExists()
@@ -111,8 +112,8 @@ class LanguageAppTest {
 
     private fun openDisplayPage(words: Words) {
         // 첫 실행은 `/v1/me` 의 답이 와야 탭이 있다. 컴포즈의 idle 은 네트워크를 기다리지 않는다.
-        await { rule.onAllNodesWithText(words.myTab).fetchSemanticsNodes().size == 1 }
-        rule.onNodeWithText(words.myTab).performClick()
+        await { rule.onAllNodesWithContentDescription(words.myTab).fetchSemanticsNodes().size == 1 }
+        rule.tab(words.myTab)
         rule.onNodeWithText(words.title).performScrollTo().performClick()
     }
 

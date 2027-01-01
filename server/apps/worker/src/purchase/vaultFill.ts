@@ -4,7 +4,7 @@ import type { VaultFillInput } from '@pickle/agent';
 import { BrowserToolError, type ToolOutcome, type VaultComputer } from '@pickle/computer';
 import { permissionRequests, tasks, vaultCardSites, vaultItems, vaultKeys, vaultOneTime, type Db } from '@pickle/db';
 import { cardSiteBindBytes, itemBindBytes, itemSiteBindBytes, sameServiceSites, VaultError, verifyVaultSignature, type ReleaseField, type ReleaseSource, type SecretVault, type VaultRecord } from '@pickle/vault';
-import { covered, purchaseApproval } from '@pickle/core/purchase/purchase.js';
+import { covered, pickedWallet, purchaseApproval } from '@pickle/core/purchase/purchase.js';
 import { accessState, CARD_REJECTED_TEXT, SITE_REJECTED_TEXT, type InputRequest } from '@pickle/core/purchase/vaultInput.js';
 import { CODE_MARK, discardOneTime, openAnywhere } from '@pickle/core/purchase/vaultAnywhere.js';
 
@@ -156,6 +156,8 @@ export async function vaultRead(d: { db: Db; vault: SecretVault; userId: string;
   return { ok: true, label: `「${name}」 읽음`, text: opened.value };
 }
 
+const WALLET_NOT_CARD_TEXT = '간편결제를 고른 결제라 저장한 카드를 넣지 않았다. 다른 수단으로 결제하려면 ask_permission 으로 다시 허락을 받는다.';
+
 export async function vaultFill(d: VaultFillDeps, input: VaultFillInput): Promise<VaultFillOutcome> {
   const failed = (noun: string, text: string): ToolOutcome => ({ ok: false, label: `${noun} 넣지 못했어요`, text });
   const [keys] = await d.db.select().from(vaultKeys).where(eq(vaultKeys.userId, d.userId)).limit(1);
@@ -166,6 +168,7 @@ export async function vaultFill(d: VaultFillDeps, input: VaultFillInput): Promis
     const held = await d.computer.hold({ refs: input.refs, field: input.field, sites: target.sites, allowPlain: target.allowPlain });
     try {
       if (target.card) {
+        if (await pickedWallet(d.db, d.taskId)) return failed(target.noun, WALLET_NOT_CARD_TEXT);
         const { itemId, recordId, last4 } = target.card;
         const chain = held.cardChain!;
         if (await refusedPlace(d, 'card_site', chain)) return failed(target.noun, CARD_REJECTED_TEXT);

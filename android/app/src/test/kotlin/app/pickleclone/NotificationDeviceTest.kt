@@ -52,7 +52,7 @@ class NotificationDeviceTest {
                 }
             }
         }
-        rule.onNodeWithText("나의 피클").performClick()
+        rule.tab("나의 피클")
         rule.onNodeWithText("알림 설정").performScrollTo().performClick()
     }
 
