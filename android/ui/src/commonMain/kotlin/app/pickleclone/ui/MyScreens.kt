@@ -143,6 +143,8 @@ import app.pickleclone.protocol.MyPhoneNumber
 import app.pickleclone.protocol.myPhoneNumber
 import app.pickleclone.protocol.deleteMyPhoneNumber
 import app.pickleclone.ui.resources.notifications_device_off
+import app.pickleclone.ui.resources.phonebook_open_settings
+import app.pickleclone.ui.resources.notifications_device_blocked
 import app.pickleclone.ui.resources.notifications_error
 import app.pickleclone.ui.resources.notifications_hide_content
 import app.pickleclone.ui.resources.notifications_friend_accept
@@ -178,7 +180,7 @@ import org.jetbrains.compose.resources.StringResource
 
 /** 나의 피클에서 들어가는 화면. */
 private enum class MyPage(val title: StringResource, val parent: MyPage? = null) {
-    Privacy(Res.string.my_privacy),
+    Privacy(Res.string.data_title),
     Permission(Res.string.my_permission),
     Account(Res.string.my_account),
     Notifications(Res.string.my_notifications),
@@ -193,7 +195,6 @@ private enum class MyPage(val title: StringResource, val parent: MyPage? = null)
     Terms(Res.string.my_terms, Privacy),
     PrivacyPolicy(Res.string.privacy_title, Privacy),
     Safety(Res.string.safety_title, Privacy),
-    DataPrivacy(Res.string.data_title, Privacy),
     VaultProof(Res.string.vault_proof_title, Privacy),
     ConnectedApps(Res.string.vault_apps_title),
     Payments(Res.string.my_payment),
@@ -488,16 +489,17 @@ fun MyTab(
                 }
                 MyPage.Devices -> DeviceList(loadDevices, onSignOut)
                 MyPage.Privacy -> {
-                    MyRow(stringResource(Res.string.safety_title)) { page = MyPage.Safety }
-                    if (server != null) MyRow(stringResource(Res.string.data_title)) { page = MyPage.DataPrivacy }
-                    MyRow(stringResource(Res.string.my_terms)) { page = MyPage.Terms }
-                    MyRow(stringResource(Res.string.privacy_title)) { page = MyPage.PrivacyPolicy }
-                    MyRow(stringResource(Res.string.vault_proof_title)) { page = MyPage.VaultProof }
+                    val documents: @Composable () -> Unit = {
+                        MyRow(stringResource(Res.string.safety_title)) { page = MyPage.Safety }
+                        MyRow(stringResource(Res.string.my_terms)) { page = MyPage.Terms }
+                        MyRow(stringResource(Res.string.privacy_title)) { page = MyPage.PrivacyPolicy }
+                        MyRow(stringResource(Res.string.vault_proof_title)) { page = MyPage.VaultProof }
+                    }
+                    if (server != null) DataPrivacyScreen(documents) else documents()
                 }
                 MyPage.Terms -> Document(Res.string.terms_body)
                 MyPage.PrivacyPolicy -> Document(Res.string.privacy_body)
                 MyPage.Safety -> Document(Res.string.safety_body)
-                MyPage.DataPrivacy -> DataPrivacyScreen()
                 MyPage.VaultProof -> Document(Res.string.vault_proof_body, vault?.publicSources?.let { stringResource(Res.string.vault_proof_sources, it.first, it.second) })
                 MyPage.Notifications -> NotificationPage(notifications, pickleName)
                 MyPage.Display -> LocalDisplay.current?.let { DisplayPage(it) }
@@ -748,7 +750,7 @@ internal fun SignedOutNotice(reason: SignOutReason, onDismiss: () -> Unit) {
                 SignOutReason.Protection -> Res.string.signed_out_protection
             },
         ),
-        message = if (reason == SignOutReason.Protection) stringResource(Res.string.signed_out_protection_hint) else null,
+        message = if (reason == SignOutReason.TooManyDevices) null else stringResource(Res.string.signed_out_protection_hint),
         confirm = null,
         onConfirm = {},
         onDismiss = onDismiss,
@@ -801,6 +803,7 @@ private fun NotificationPage(setting: NotificationSetting, pickleName: String) {
             SettingState.Failed -> LoadFailed(stringResource(Res.string.notifications_error), { attempt++ })
             is SettingState.Loaded -> Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
                 var all by remember(s) { mutableStateOf(s.all ?: true) }
+                DeviceBlockedNotice()
                 if (s.all != null) AllNotificationsSwitch(all, setting.saveAll) { all = it }
                 NotificationSwitch(Res.string.notifications_task_done, NotificationKind.TaskDone, s.on, setting.save, all)
                 s.progress?.let { NotificationSwitch(Res.string.notifications_progress, NotificationKind.TaskProgress, it, setting.saveProgress, all) }
@@ -812,6 +815,18 @@ private fun NotificationPage(setting: NotificationSetting, pickleName: String) {
                 LocalAppLock.current?.let { lock -> SwitchRow(stringResource(Res.string.notifications_hide_content), checked = lock.hideNotifications || lock.enabled, onCheckedChange = lock::chooseHideNotifications, enabled = !lock.enabled) }
             }
         }
+    }
+}
+
+@Composable
+private fun DeviceBlockedNotice() {
+    val notifier = LocalNotifier.current
+    var block by remember { mutableStateOf(notifier.blockedSettings()) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { block = notifier.blockedSettings() }
+    val open = block ?: return
+    Column(Modifier.fillMaxWidth().padding(horizontal = PickleTheme.spacing.screenHorizontal, vertical = PickleTheme.spacing.sm), verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.sm)) {
+        ErrorBox(stringResource(Res.string.notifications_device_blocked))
+        PickleButton(stringResource(Res.string.phonebook_open_settings), open, Modifier.fillMaxWidth(), ButtonKind.Outline)
     }
 }
 

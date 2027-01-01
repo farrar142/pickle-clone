@@ -49,6 +49,13 @@ import app.pickleclone.ui.resources.look_color_brown
 import app.pickleclone.ui.resources.look_color_indigo
 import app.pickleclone.ui.resources.look_color_teal
 import app.pickleclone.ui.resources.look_color_olive
+import app.pickleclone.ui.resources.look_color_sky
+import app.pickleclone.ui.resources.look_color_mint
+import app.pickleclone.ui.resources.look_color_beige
+import app.pickleclone.ui.resources.look_color_lavender
+import app.pickleclone.ui.resources.look_color_lightpink
+import app.pickleclone.ui.resources.look_color_lightblue
+import app.pickleclone.ui.resources.look_color_grass
 import app.pickleclone.ui.resources.look_color_gray
 import app.pickleclone.ui.resources.look_color_green
 import app.pickleclone.ui.resources.look_color_orange
@@ -108,6 +115,13 @@ private val COLOR_NAMES = mapOf(
     "indigo" to Res.string.look_color_indigo,
     "teal" to Res.string.look_color_teal,
     "olive" to Res.string.look_color_olive,
+    "sky" to Res.string.look_color_sky,
+    "mint" to Res.string.look_color_mint,
+    "beige" to Res.string.look_color_beige,
+    "lavender" to Res.string.look_color_lavender,
+    "lightpink" to Res.string.look_color_lightpink,
+    "lightblue" to Res.string.look_color_lightblue,
+    "grass" to Res.string.look_color_grass,
 )
 private val FIGURE_NAMES = mapOf(
     "round" to Res.string.look_figure_round,

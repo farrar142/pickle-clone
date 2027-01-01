@@ -20,6 +20,9 @@ import app.pickleclone.protocol.SessionManager
 import app.pickleclone.protocol.StoredSession
 import app.pickleclone.ui.ChatHomeScreen
 import app.pickleclone.ui.LocalUsage
+import app.pickleclone.ui.UsageUi
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.SocketPolicy
 import app.pickleclone.ui.rememberUsage
 import kotlinx.coroutines.flow.MutableSharedFlow
 import org.junit.After
@@ -81,6 +84,20 @@ class UsageScreenTest {
         waitForText("티켓 0장")
         rule.onNodeWithText("오늘 한도를 다 썼어요", substring = true).assertDoesNotExist()
         rule.onNodeWithText("티켓 사용").assertIsNotEnabled()
+    }
+
+    @Test
+    fun 답을_못_받은_구매는_화면을_다시_열어_눌러도_같은_키로_보낸다() = kotlinx.coroutines.runBlocking {
+        val api = PickleApi(fake.baseUrl)
+        val sessions = SessionManager(api, InMemorySessionStore().apply { save(StoredSession("a", "r", "u1")) })
+        val server = ProactiveServer(api, sessions, MutableSharedFlow<ServerEvent.Proactive>())
+        fake.handler = { if (it.path == "/v1/usage/purchases") MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST) else null }
+        UsageUi(server).buy("full") {}
+        fake.handler = { null }
+        fake.on("POST", "/v1/usage/purchases", """{"id":"p","status":"paid","url":null}""")
+        UsageUi(server).buy("full") {}
+        val sent = fake.requests.filter { it.path == "/v1/usage/purchases" }.map { it.body.clone().readUtf8() }
+        org.junit.Assert.assertEquals(1, sent.distinct().size)
     }
 
     @Test

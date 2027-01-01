@@ -24,5 +24,5 @@
     <string name="report_expected">期待した結果</string>
     <string name="report_actual">実際の結果</string>
     <string name="report_problem_help">何が問題か10文字以上で書いてください。</string>
-    <string name="report_thanks">お送りいただきありがとうございます</string>
+    <string name="report_thanks">送信しました。お送りいただきありがとうございます</string>
 </resources>

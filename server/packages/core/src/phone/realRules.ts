@@ -34,9 +34,13 @@ export const ARS_MENU_MAX = 3;
 const MENU = /\d\s*번|[일이삼사오육칠팔구영공]\s*번을|눌러\s*(?:주|라)|버튼을\s*눌|메시지를?\s*남겨|삐\s*(?:소리|하는)|음성\s*사서함|녹음/;
 const ANNOUNCE = /연결해\s*드리|상담원|안내\s*(?:방송|멘트|말씀)|고객\s*센터|소리샘|전화를\s*받을\s*수\s*(?:가\s*)?없|통화할\s*수\s*(?:가\s*)?없/;
 
+// 통화 언어가 한국어가 아닌 전화의 같은 말(영어·일본어·번체 중국어·튀르키예어).
+const MENU_OTHER = /\bpress (?:\d|one|two|three|star|pound)\b|leave (?:a|your) message|after the (?:beep|tone)|voice ?mail|[0-9０-９一二三]\s*(?:番)?を押し|(?:ピー|発信音)[^。]{0,12}(?:後|あと)|メッセージを(?:どうぞ|お残し|録音)|留守番電話|請按\s*[0-9０-９一二三]|(?:嗶|提示)聲後|請留言|語音信箱|\d\s*'?[a-zçğıöşü]{0,3} bas(?:ın|ınız)\b|sinyal sesinden sonra|mesaj bırak|telesekreter/i;
+const ANNOUNCE_OTHER = /is not available|cannot take your call|call has been forwarded|please (?:hold|stay on the line) while|customer (?:service|center)|現在(?:電話に)?出ることができ|おつなぎいたします|オペレーター|無人接聽|為您轉接|客服|ulaşılamıyor|cevap veremiyor|bağlanıyorsunuz|müşteri hizmetleri/i;
+
 /** 누르라는 말·녹음을 남기라는 말. 사람의 「바꿔 드릴게요」에는 없다. */
-export const hasMenuMarker = (text: string): boolean => MENU.test(text);
-export const hasAnnounceMarker = (text: string): boolean => MENU.test(text) || ANNOUNCE.test(text);
+export const hasMenuMarker = (text: string): boolean => MENU.test(text) || MENU_OTHER.test(text);
+export const hasAnnounceMarker = (text: string): boolean => hasMenuMarker(text) || ANNOUNCE.test(text) || ANNOUNCE_OTHER.test(text);
 
 // 모델 없이 처리하는 말은 말 전체가 아래 꼴일 때뿐이다. 그 밖의 말은 모두 모델이 본다.
 /** 문장 부호를 지우고 낱말 사이를 한 칸으로. */
@@ -67,8 +71,10 @@ const AGREEING = /^(?:(?:네|예|넵|아|음|어|응|맞아요|맞습니다|맞�
 export const isAgreeing = (text: string): boolean => AGREEING.test(plain(text).replace(/(네|예)(?=네|예)/g, '$1 '));
 
 const CLEAR_YES = /^(?:(?:네|예|넵|아|그럼요?|그때|그 시간|그 시간에|예약) )*(?:(?:가능(?:합니다|해요|하세요|하십니다|하죠)|됩니다|돼요|되세요|되십니다|해 ?드릴게요)(?: |$))(?:(?:네|예)(?: |$))*$/;
+const YES_OTHER = '(?:yes|yeah|sure|ok|okay|that works|that(?: is|\'s) (?:fine|ok|okay|possible)|it(?: is|\'s) (?:fine|possible|available)|we can do that|no problem|はい|ええ|大丈夫です|できます|可能です|空いています|承知しました|可以(?:的)?|沒問題|好的|有位子|evet|tamam|olur|uygun|mümkün|tabii|peki)';
+const CLEAR_YES_OTHER = new RegExp(`^${YES_OTHER}(?: ?${YES_OTHER})*$`, 'i');
 /** 물은 그대로 된다는 답. 다른 말이 섞이면 아니다. */
-export const isClearYes = (text: string): boolean => CLEAR_YES.test(plain(text));
+export const isClearYes = (text: string): boolean => CLEAR_YES.test(plain(text)) || CLEAR_YES_OTHER.test(plain(text));
 
 const VAGUE = /^(?:(?:네|예|넵|아|음|어|응|맞아|맞아요|맞습니다|그래요|그렇습니다|그럼요)(?: |$))+$/;
 /** 맞장구·맞다는 말뿐이라 물은 것의 답인지 알 수 없는 말. */
@@ -126,13 +132,16 @@ function replaceName(said: string, label: string): string {
   return said;
 }
 
+const GREET_OTHER = '(?:yes|yeah|hello|hi|good (?:morning|afternoon|evening)|thank you for calling|speaking|how (?:can|may) i help you|もしもし|はい|お電話ありがとうございます|こんにちは|喂|你好|您好|alo|merhaba|buyurun|efendim|günaydın|iyi günler)';
+const HELLO_OTHER = new RegExp(`^${GREET_OTHER}(?: ?${GREET_OTHER})*$`, 'i');
+
 /** 「네」「여보세요」「네, ○○치과입니다」 같은 짧은 인사. [label] 은 전화한 곳의 이름이다. */
 export function isHello(text: string, label = ''): boolean {
   const heard = plain(text);
   if (heard.length > HEARD_MAX) return false;
   // 전화한 곳의 이름을 댄 말은 업종 낱말이 없어도 인사다.
   const said = replaceName(heard, label);
-  return said.length <= HELLO_MAX && HELLO.test(said);
+  return said.length <= HELLO_MAX && (HELLO.test(said) || HELLO_OTHER.test(said));
 }
 
 export interface ConfirmValues {
@@ -527,14 +536,22 @@ export class Confirmation {
   }
 }
 
+// 통화의 말은 주인이 고른 언어(ko·en·ja·zh-Hant·tr)로 받아 적힌다.
+
+/** 상대의 말에 번호·연락할 곳 이야기가 있다. 분류 모델의 「번호를 물었다」를 받을지 본다. */
+export const mentionsContact = (heard: string): boolean => /번호|연락처|어디로|연락 ?(받|주|남)|남겨|number|contact|reach (you|him|her|them)|番号|連絡|どこに|號碼|電話|聯絡|numara|iletişim|ulaş/i.test(heard);
+
 /** 상대가 주인의 연락처를 물었다. 예약 번호처럼 우리에게 알려 주는 번호는 아니다. */
-export const asksForNumber = (heard: string): boolean => /연락처|전화 ?번호|(핸드폰|휴대폰) ?번호|연락 ?(받으실|주실|드릴) 번호|번호(를)? ?(하나 )?(좀 )?(남겨|불러)/.test(heard);
+export const asksForNumber = (heard: string): boolean =>
+  /연락처|전화 ?번호|(핸드폰|휴대폰) ?번호|연락 ?(받으실|주실|드릴) 번호|번호(를)? ?(하나 )?(좀 )?(남겨|불러)|phone number|contact (number|details|info)|電話番号|連絡先|聯絡(電話|方式)|電話號碼|telefon numara|iletişim (numara|bilgi)/i.test(heard);
 
 /** 「다시 전화 주세요」. 상대가 걸겠다는 말과 고맙다는 인사는 아니다. */
-const CALL_BACK = /(전화|연락)(을|를)? ?(좀 )?(다시 )?(한 ?번 )?(더 )?(해 ?)?(주세요|주실|주시겠|주시길|주시면|주셔야|줘요|줘$|달라|부탁)|다시 (전화 |연락 )?(걸어|해) ?(주|달|줘)/;
+const CALL_BACK =
+  /(전화|연락)(을|를)? ?(좀 )?(다시 )?(한 ?번 )?(더 )?(해 ?)?(주세요|주실|주시겠|주시길|주시면|주셔야|줘요|줘$|달라|부탁)|다시 (전화 |연락 )?(걸어|해) ?(주|달|줘)|(?<!\b(we|i)(['’]ll| will| can| could) )(?<!\b(can|may|could) i )(call|ring) (us |me )?back|give (us|me) a (call|ring) (back|again|later)|(?<!\b(we|i)(['’]ll| will| can| could) )(?<!\b(can|may|could) i )call (us )?(again|later)(?! any ?time)|(お電話|電話)(を)?(ください|下さい|いただ(けますか|けませんか|けると|ければ|きたい))|かけ直して(ください|下さい|いただ|もらえ|くれ)|(?<![會我].{0,4})(?<!(不用|不要|別|不必).{0,4})((再|晚點|晚一點)(打|撥)|回(個)?電(話)?給)|(tekrar|geri|sonra) aray(ın|abilir misin)/i;
 /** 상대가 연락하겠다는 말. 분류 모델이 골라도 넣지 않는다. */
-const OFFERS_CONTACT = /(전화|연락|문자)[^.?!]{0,8}(드릴|드리겠|줄게|할게)|끊을게/;
-const ASKED_WHEN = /언제.{0,12}(전화|연락|걸)/;
+const OFFERS_CONTACT =
+  /(전화|연락|문자)[^.?!]{0,8}(드릴|드리겠|줄게|할게)|끊을게|(we|i)(['’]ll| will) (call|ring|text|contact|get back)|(連絡|電話)(し|いたし|差し上げ)ます|(我們?|我)會.{0,6}(回電|聯絡|打給)|(ben|biz) .{0,12}arar(ım|ız)/i;
+const ASKED_WHEN = /언제.{0,12}(전화|연락|걸)|when.{0,30}(call|ring)|いつ.{0,12}(電話|連絡|かけ)|(什麼時候|何時).{0,8}(打|聯絡|撥)|ne zaman.{0,20}ara/i;
 const CALLBACK_MAX = 200;
 
 /** 다시 연락해 달라는 상대의 말과, 언제 다시 걸지 물은 데 대한 답. 번호 꼴은 가린다. 없으면 빈 글. */

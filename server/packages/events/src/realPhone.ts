@@ -24,7 +24,7 @@ import {
 import { publishEnvelope, publishEvent } from './bus.js';
 import { closeCall, lockCallSlots, type CallDeps } from './calls.js';
 import { postMessageTx } from './messages.js';
-import { closeSamePhoneCards, insertRealPhoneCallCard } from './phone.js';
+import { closeSamePhoneCards, insertRealPhoneCallCard, carriedPhone } from './phone.js';
 import { phoneCountedSince } from './usage.js';
 
 export interface RealPhoneConfig {
@@ -241,13 +241,7 @@ export async function reaskRealPhone(
     const closed = await closeSamePhoneCards(tx, { userId: old.userId, phone: old, now: o.now });
     const [made] = await tx
       .insert(phoneCalls)
-      .values({
-        userId: old.userId, practice: false, contactId: old.contactId, label: old.label, purpose: old.purpose, terms: old.terms, disclose: old.disclose,
-        kind: old.kind, existing: old.existing, number: old.number, numberSource: old.numberSource, numberHash: old.numberHash, sourceUrl: old.sourceUrl, sourceTitle: old.sourceTitle,
-        leaveNumber: old.leaveNumber, shareNumber: old.shareNumber,
-        secrets: old.secrets.map(({ id, label }) => ({ id, label })),
-        status: 'awaiting_approval', createdAt: o.now,
-      })
+      .values({ ...carriedPhone(old), status: 'awaiting_approval', createdAt: o.now })
       .returning({ id: phoneCalls.id });
     const envs = await insertRealPhoneCallCard(tx, { userId: o.userId, phoneCallId: made!.id, now: o.now, warning: await shortMinutesWarning(tx, o.plan, o.now) });
     const posted = await postMessageTx(tx, { userId: o.userId, role: 'pickle', kind: 'text', body: { text: o.text }, clientId: `phone-reask:${old.id}` });

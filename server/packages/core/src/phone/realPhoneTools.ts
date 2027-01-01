@@ -8,6 +8,7 @@ import {
   PHONE_CALL,
   phoneCardKorean,
   phonePurposeShown,
+  phoneSpokenLine,
   phoneContentAllowed,
   phoneSourceAllowed,
   pickRouter,
@@ -58,6 +59,8 @@ import {
   phoneShareDefault,
   isText,
   languageOf,
+  LOCALES,
+  type Translated,
 } from '@pickle/protocol';
 import { loadPhonebook, manyInPhonebookText, namesakes, notInPhonebookText, phonebookSource, pickPhonebookNumber, searchPhonebook, type PickedNumber, whichNamesakeText, whichNumberText } from '../base/phonebook.js';
 import { ITEMS_MAX, spokenWhen } from './realRules.js';
@@ -315,7 +318,7 @@ export function missingTermsQuestion(v: Pick<PhoneRequestValues, 'kind' | 'terms
   if (v.kind !== 'book' && v.kind !== 'change') return null;
   const date = !!(v.terms.date || v.terms.dates?.length || v.existing?.date);
   const time = hasTimeTerm(v.terms) || !!v.existing?.time;
-  if (v.kind === 'change' && date && time && Object.keys(v.terms).every((k) => k === 'shown')) return '예약을 어떻게 바꿀까요? 바꿀 날짜나 시간, 인원을 알려 주세요.';
+  if (v.kind === 'change' && date && time && Object.keys(v.terms).every((k) => ['shown', 'language', 'spoken'].includes(k))) return '예약을 어떻게 바꿀까요? 바꿀 날짜나 시간, 인원을 알려 주세요.';
   if (date && time) return null;
   if (date) return '몇 시가 좋으세요? 상관없으면 그렇게 말해 주세요.';
   const day = v.kind === 'change' ? '지금 예약과 바꿀 날짜' : '날짜';
@@ -357,6 +360,7 @@ export function checkRealPhoneCall(input: unknown): { call: RealPhoneRequest } |
   const shown = typeof i.purposeShown === 'string' ? line(i.purposeShown, LIMITS.purpose) : '';
   const terms = newTerms(i.terms, 'terms');
   if (rejected(terms)) return { bad: terms };
+  const language = LOCALES.find((l): l is Translated => l !== 'ko' && l === i.language);
   const existing = fields(i.existing, ['date', 'time', 'name'], 'existing');
   if (rejected(existing)) return { bad: existing };
   const raw = i.disclose ?? [];
@@ -370,7 +374,7 @@ export function checkRealPhoneCall(input: unknown): { call: RealPhoneRequest } |
       label,
       purpose,
       // 확정하는 것은 예약·변경뿐이고, 지금 예약은 변경·취소에만 있다.
-      terms: { ...(kind === 'book' || kind === 'change' ? terms : {}), ...(shown ? { shown } : {}) },
+      terms: { ...(kind === 'book' || kind === 'change' ? terms : {}), ...(shown ? { shown } : {}), ...(language ? { language } : {}) },
       existing: (kind === 'change' || kind === 'cancel') && Object.keys(existing).length > 0 ? existing : null,
       disclose: (raw as string[]).map((d) => line(d, LIMITS.discloseItem)).filter(Boolean),
       leaveNumber: i.leaveNumber === true,
@@ -619,6 +623,15 @@ export function realPhoneTools(opts: CallFeatureOptions) {
       try {
         const shown = line(await phonePurposeShown(pickRouter(deps.router, ctx.userId).router, values.purpose, spokenIn), LIMITS.purpose);
         if (foreignAnswer(shown)) values.terms = { ...values.terms, shown };
+      } catch (e) {
+        logErrorKind('phone_card_unshown', { userId: ctx.userId }, e);
+      }
+    }
+    // 통화 언어를 골랐으면 통화에서 할 말을 그 말로도 카드에 보인다. 옮기지 못하면 한국어만 보인다.
+    if (values.terms.language) {
+      try {
+        const spoken = line(await phoneSpokenLine(pickRouter(deps.router, ctx.userId).router, values.purpose, values.terms.language), LIMITS.purpose);
+        values.terms = { ...values.terms, spoken };
       } catch (e) {
         logErrorKind('phone_card_unshown', { userId: ctx.userId }, e);
       }

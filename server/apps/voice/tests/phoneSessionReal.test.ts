@@ -1,4 +1,5 @@
 // 실제 전화의 통화(명세 14 §7·§8): 발신, 첫 말, 확정, ARS, 질문. 회선은 시험이 답을 정하고 모델은 목, 시계는 주입한다.
+import { UNSPOKEN } from '../src/spokenLanguage.js';
 import { FakeSecretVault } from '@pickle/vault/testing';
 import { and, asc, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -17,6 +18,7 @@ import { BLOCKED_TEXT } from '../src/text.js';
 import { FallbackTextToSpeech } from '../src/tts.js';
 import { textReply, toolReply } from '../../worker/tests/computerHelpers.js';
 import { createEnv, newSettingUser, type Env } from '../../worker/tests/helpers.js';
+import type { Locale } from '@pickle/protocol';
 import { aside, OPENING, router, streamedSay, tool } from '../../worker/tests/realPhoneHelpers.js';
 import { loudness, ManualClock, quiet, tone } from './voiceHelpers.js';
 
@@ -67,10 +69,10 @@ class RingingLine implements PhoneLine {
   }
 }
 
-async function setup(o: { row?: Partial<typeof phoneCalls.$inferInsert>; model?: (last: string) => unknown; kind?: PhoneCallKind; terms?: PhoneTerms; reserved?: number; opening?: string; prepared?: boolean; tts?: StubTextToSpeech; router?: ModelRouter; delay?: () => Promise<void>; check?: (text: string) => Promise<void>; blocks?: (text: string) => boolean; never?: string; contact?: { note: string; never: string }; checked?: Array<{ never: string[]; note?: string }>; secrets?: FakeSecretVault } = {}) {
+async function setup(o: { row?: Partial<typeof phoneCalls.$inferInsert>; model?: (last: string) => unknown; kind?: PhoneCallKind; terms?: PhoneTerms; reserved?: number; opening?: string; prepared?: boolean; tts?: StubTextToSpeech; router?: ModelRouter; delay?: () => Promise<void>; check?: (text: string) => Promise<void>; blocks?: (text: string) => boolean; never?: string; contact?: { note: string; never: string }; checked?: Array<{ never: string[]; note?: string }>; secrets?: FakeSecretVault; locale?: Locale } = {}) {
   const userId = await newSettingUser(e);
   if (o.never) await e.t.db.insert(neverItems).values({ userId, text: o.never });
-  await e.t.db.update(users).set({ name: '민지' }).where(eq(users.id, userId));
+  await e.t.db.update(users).set({ name: '민지', ...(o.locale ? { locale: o.locale } : {}) }).where(eq(users.id, userId));
   const [call] = await e.t.db.insert(calls).values({ userId, kind: 'phone', createdAt: NOW }).returning();
   const callId = call!.id;
   let contactId: string | undefined;
@@ -162,7 +164,7 @@ async function setup(o: { row?: Partial<typeof phoneCalls.$inferInsert>; model?:
     await publishEvent(e.t.db, e.redis, userId, 'phone.changed', { phoneCallId, status: 'cancelled' });
   };
   const join = async () => (peer = await transport.join(callId, 'sip-peer'));
-  return { deps, join, userId, callId, phoneCallId, line, clock, tts, seen: mock.seen, read, said, waitLine: line_, answer, say, elapse, greeted, leave, usage, run, cancel };
+  return { deps, join, userId, callId, phoneCallId, line, clock, stt, tts, seen: mock.seen, read, said, waitLine: line_, answer, say, elapse, greeted, leave, usage, run, cancel };
 }
 
 describe('발신', () => {
@@ -403,6 +405,61 @@ describe('ARS·사서함·거절', () => {
     expect((await c.said()).at(-1)).toBe(`pickle:${REFUSED_TEXT}`);
     expect(await c.read()).toMatchObject({ outcome: 'refused' });
     expect(await e.t.db.select().from(phoneBlocks).where(eq(phoneBlocks.numberHash, 'refused-hash'))).toHaveLength(1);
+  });
+
+  it('정해 둔 본인 전화에서 그만 걸라고 하면 번호를 차단하지 않고 예약을 끌지 대화에서 묻는다', async () => {
+    const c = await setup({ row: { numberHash: 'wake-hash', kind: 'tell', terms: { wake: true } }, terms: { wake: true } });
+    const { running } = await c.answer();
+    await c.say('이런 전화 다시는 하지 마세요');
+    await running;
+    expect(await c.said()).not.toContain(`pickle:${REFUSED_TEXT}`);
+    expect(await c.read()).toMatchObject({ status: 'completed', outcome: 'done' });
+    expect(await e.t.db.select().from(phoneBlocks).where(eq(phoneBlocks.numberHash, 'wake-hash'))).toHaveLength(0);
+    const chat = await e.t.db.select({ body: messages.body }).from(messages).where(eq(messages.userId, c.userId));
+    expect(chat.map((m) => (m.body as { text?: string }).text)).toContain('전화를 그만 걸라고 하셔서 끊었어요. 예약해 둔 전화를 끌까요?');
+  });
+});
+
+describe('통화 언어', () => {
+  it('영어 사용자의 국내 전화는 한국어로 듣고 말하고, 기록은 영어로 보인다', async () => {
+    const c = await setup({ locale: 'en', prepared: true });
+    const { running } = await c.greeted();
+    await c.leave();
+    await running;
+    expect(c.stt.opened).toEqual(['ko']);
+    expect(c.tts.spoken).toContain(GREETING);
+    const lines = await e.t.db.select().from(phoneLines).where(eq(phoneLines.phoneCallId, c.phoneCallId)).orderBy(asc(phoneLines.seq));
+    expect(lines.find((l) => l.text === GREETING)?.shown).toBe(`[English] ${GREETING}`);
+  });
+
+  it('영어로 말해 달라고 한 전화는 영어로 듣고 말하고, 기록은 한국어 사용자의 말로 보인다', async () => {
+    const terms: PhoneTerms = { ...BOOK, language: 'en' };
+    const c = await setup({ terms });
+    const { running } = await c.answer();
+    await c.say('Hello?');
+    await c.waitLine(GREETING);
+    await c.leave();
+    await running;
+    expect(c.stt.opened).toEqual(['en']);
+    expect(c.tts.spoken).toContain(`[English] ${GREETING}`);
+    const heard = (await e.t.db.select().from(phoneLines).where(eq(phoneLines.phoneCallId, c.phoneCallId))).find((l) => l.speaker === 'other');
+    expect(heard).toMatchObject({ text: 'Hello?', shown: '[한국어] Hello?' });
+  });
+});
+
+describe('정해 둔 본인 전화', () => {
+  it('아무 말도 듣지 못하면 받은 것으로 적지 않는다', async () => {
+    const c = await setup({ row: { kind: 'tell', terms: { wake: true } }, terms: { wake: true } });
+    // 다음 기다림은 시계를 당기기 전에 걸어 둔다.
+    const twice = c.clock.waitFor(5000).then(() => {
+      const again = c.elapse(5000);
+      return Promise.all([c.clock.advance(5000), again]);
+    });
+    const { running } = await c.answer();
+    await c.clock.advance(1500);
+    await twice;
+    await running;
+    expect(await c.read()).toMatchObject({ status: 'completed', outcome: 'voicemail' });
   });
 });
 
@@ -2196,5 +2253,29 @@ describe('이 번호로 연락할 수 없는 통화', () => {
     await c.clock.advance(120_000);
     await running;
     expect((await c.said()).slice(-2)).toEqual([`pickle:${REAL_LATER_TEXT}`, `pickle:${NO_BOOKING_YET_TEXT}`]);
+  });
+
+  it('되읽기를 옮긴 말로 할 수 없으면 짧은 말을 하고 확정하지 않는다', async () => {
+    const c = await setup({
+      terms: { ...BOOK, language: 'en' },
+      never: '[English] 확인할게요',
+      model: (last) => {
+        if (last.includes('됩니다')) return tool('confirm_back', BOOK);
+        if (last.includes('맞아요')) return tool('end_call', { outcome: 'done', agreed: 'yes' });
+        return textReply(OPENING);
+      },
+    });
+    const { running } = await c.greeted('Hello?');
+    await c.say('네');
+    await c.waitLine(OPENING);
+    await c.say('그때 됩니다');
+    await c.waitLine(UNSPOKEN.en);
+    await c.say('네 맞아요');
+    // 한 번 더 읽으려 해도 짧은 말이고, 그다음 말에는 확정 없이 끝낸다.
+    await vi.waitFor(async () => expect((await c.said()).filter((l) => l.endsWith(UNSPOKEN.en))).toHaveLength(2));
+    await c.say('네');
+    await running;
+    expect(await c.said()).not.toContain(`pickle:${READ_BACK}`);
+    expect((await c.read()).result).toMatchObject({ agreed: 'unclear' });
   });
 });

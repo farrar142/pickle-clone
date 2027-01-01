@@ -1390,6 +1390,8 @@ export const phoneLines = pgTable(
     seq: integer('seq').notNull(),
     speaker: text('speaker').$type<'pickle' | 'other'>().notNull(),
     text: text('text').notNull(),
+    /** 통화 언어가 사용자의 언어와 다를 때 기록 화면에 보일 옮긴 글. */
+    shown: text('shown'),
     createdAt: createdAt(),
   },
   (t) => [primaryKey({ columns: [t.phoneCallId, t.seq] }), check('phone_lines_speaker_check', sql`${t.speaker} IN ('pickle', 'other')`)],
@@ -1919,6 +1921,13 @@ export const usageWindows = pgTable('usage_windows', {
   skipNoticedAt: ts('skip_noticed_at'),
 });
 
+/** 이미 더한 셈. 같은 `key` 로 다시 오면 더하지 않는다. */
+export const usageCharges = pgTable(
+  'usage_charges',
+  { userId: userRef('user_id').notNull(), key: text('key').notNull(), createdAt: createdAt() },
+  (t) => [primaryKey({ columns: [t.userId, t.key] })],
+);
+
 export const usageTickets = pgTable(
   'usage_tickets',
   {
@@ -1956,13 +1965,19 @@ export const ticketPurchases = pgTable(
   'ticket_purchases',
   {
     id: id(),
-    userId: userRef('user_id').notNull(),
+    /** 계정을 지우면 비운다. 결제한 기록은 회계·법적 의무로 남긴다. */
+    userId: uuid('user_id').references(() => users.id, { onDelete: 'set null' }),
     kind: text('kind').$type<'full' | 'half'>().notNull(),
     price: integer('price').notNull(),
     status: text('status').$type<'pending' | 'paid' | 'refunded'>().notNull().default('pending'),
+    /** 누름마다의 값. 같은 값으로는 주문이 하나다. */
+    key: text('key'),
+    /** 앱 스토어 결제의 스토어와 그 스토어가 결제를 가리키는 값. 같은 결제는 한 번만 센다. */
+    store: text('store').$type<'play' | 'appstore'>(),
+    storeRef: text('store_ref'),
     createdAt: createdAt(),
   },
-  (t) => [index('ticket_purchases_user_idx').on(t.userId), check('ticket_purchases_kind_check', sql`${t.kind} IN ('full', 'half')`), check('ticket_purchases_status_check', sql`${t.status} IN ('pending', 'paid', 'refunded')`)],
+  (t) => [index('ticket_purchases_user_idx').on(t.userId), uniqueIndex('ticket_purchases_key_unique').on(t.userId, t.key), uniqueIndex('ticket_purchases_ref_unique').on(t.store, t.storeRef), check('ticket_purchases_kind_check', sql`${t.kind} IN ('full', 'half')`), check('ticket_purchases_status_check', sql`${t.status} IN ('pending', 'paid', 'refunded')`)],
 );
 
 /** 주·월·년 한도의 셈. `resetAt` 이 지난 행은 다음에 셀 때 0 에서 다시 센다. */

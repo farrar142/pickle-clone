@@ -1,6 +1,6 @@
 // 하루 사용량 소진 중의 예약과 도는 작업(명세 21 §3).
 import { asc, eq } from 'drizzle-orm';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { withoutUsage } from '@pickle/agent';
 import { messages, scheduleRuns, schedules, tasks, usageTickets, users } from '@pickle/db';
 import { chargeUsage, createSchedule, usageSettings } from '@pickle/events';
@@ -63,5 +63,15 @@ describe('사용량 소진', () => {
     await e.t.db.insert(usageTickets).values({ userId, reason: 'onboarding', seq: 0 });
     expect((await run()).task).toEqual({ status: 'succeeded', errorCode: null });
     expect(await texts(userId)).toContain('티켓 1장을 자동으로 사용했어요');
+  });
+
+  it('연간 한도로 작업이 멈추면 그 한도와 다시 쓸 수 있는 때를 남긴다', async () => {
+    vi.stubEnv('USAGE_YEARLY_UNITS', '100');
+    const userId = await newSettingUser(e);
+    await chargeUsage(e.t.db, e.redis, userId, 200, DUE);
+    const { taskId } = await seedTask(e, userId, []);
+    await withoutUsage('briefing', () => runTask({ db: e.t.db, redis: e.redis, router: scriptedRouter(() => textReply('끝')).router, computer: new FakeComputer(), now: () => DUE }, taskId));
+    expect((await texts(userId)).at(-1)).toMatch(/^올해 한도를 다 썼어요\. .+ 뒤에 다시 쓸 수 있어요\.$/);
+    vi.unstubAllEnvs();
   });
 });

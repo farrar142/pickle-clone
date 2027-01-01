@@ -13,6 +13,8 @@ export class StubSpeechToText implements SpeechToText {
   }
 
   async open(lang = 'ko'): Promise<SttSession> {
+    // 게이트웨이와 같은 형식만 받는다.
+    if (!/^[a-z]{2}$/.test(lang)) throw new Error(`stt lang ${lang}`);
     this.opened.push(lang);
     const finals: Array<(text: string) => void> = [];
     let closed = false;

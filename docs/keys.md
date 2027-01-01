@@ -118,6 +118,13 @@ FCM 은 무료(Spark) 요금제에서 결제 수단 없이 된다([요금](https
 3. 「Project settings」 → 「Service accounts」 → 「Generate new private key」([문서](https://firebase.google.com/docs/admin/setup)). 이 JSON 파일은 **비밀**이다. 서버는 그 내용을 `FCM_SERVICE_ACCOUNT_JSON` 으로 받는다.
 4. 앱 쪽 값(`google-services.json`)의 API 키는 [공개해도 되는 식별자](https://firebase.google.com/docs/projects/api-keys)다. 지금 앱은 이 파일을 빌드에 넣기 때문에 자기 Firebase 를 쓰려면 앱을 직접 빌드해야 한다.
 
+### 앱 안 결제(티켓)
+
+일회성 상품 두 개(한 장, 절반)만 판다. 구독은 없다. 상품 가격은 `TICKET_PRICE_FULL`·`TICKET_PRICE_HALF` 와 맞춘다.
+
+- Google Play: 콘솔에서 일회성 상품을 만들고, Android Publisher API 권한(주문 조회)이 있는 서비스 계정의 JSON 을 `PLAY_BILLING_SERVICE_ACCOUNT_JSON`, 패키지 이름을 `PLAY_BILLING_PACKAGE` 에 넣는다. 실시간 개발자 알림의 push 주소는 `<서버의 https 주소>/v1/usage/purchases/notify`.
+- App Store: 소모성 상품을 만들고, App Store Server API 키를 `APPSTORE_KEY_ID`·`APPSTORE_ISSUER_ID`·`APPSTORE_PRIVATE_KEY`, 번들 id 를 `APPSTORE_BUNDLE_ID` 에 넣는다. Server Notifications(V2) 주소는 위와 같다.
+
 ### 네이버 메일(애플리케이션 비밀번호)
 
 서버에는 `NAVER_IMAP_HOST=imap.naver.com` 만 넣는다(`PICKLE_STUB=off` 인 서버는 넣지 않아도 실제다). 사용자가 앱의 연결 화면에서 메일 주소와 애플리케이션 비밀번호를 넣는다(비밀번호 보관소 필요).

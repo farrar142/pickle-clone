@@ -41,8 +41,8 @@
     <string name="choice_more">Daha fazla seçenek</string>
     <string name="choice_less">Seçenekleri gizle</string>
     <string name="draft_insert">Mesaja ekle</string>
-    <string name="ask_about">Bunu sor</string>
-    <string name="ask_about_message">“%1$s” hakkında bilgi ver</string>
+    <string name="ask_about">Bu öğeyle sohbet et</string>
+    <string name="ask_about_message">“%1$s” hakkında daha fazla bilgi ver.</string>
     <string name="link_open_title">Bağlantı açılsın mı?</string>
     <string name="link_open">Aç</string>
     <string name="link_warning">Bu adres göründüğünden başka bir yere götürebilir. Gerçek adresi kontrol et.</string>

@@ -133,7 +133,7 @@ class FakeVault(private val fake: FakeServer) {
     /** [changed] 로 거절할 때 부른다(그 사이에 다른 기기가 한 일). */
     @Volatile var onRefused: () -> Unit = {}
 
-    /** 다음 「더하기」 요청을 받고 답 없이 끊는다. */
+    /** 켜 둔 동안 「더하기」 요청을 받고 답 없이 끊는다. */
     @Volatile var dropAdd = false
 
     /** 다음 키 등록의 오류 코드. */
@@ -227,9 +227,7 @@ class FakeVault(private val fake: FakeServer) {
             path == "/v1/vault/log/list" -> if (listBroken) json("{}", 500) else list(parse(body).getValue("request").jsonObject)
             path == "/v1/vault/log/records" -> records(parse(body).getValue("names").jsonArray.map { it.jsonPrimitive.content })
             method == "POST" && path == "/v1/vault/items" && dropAdd -> {
-                dropAdd = false
-                // 답의 본문 중간에 끊는다. 요청 직후에 끊으면 OkHttp 가 재사용한 연결에서 스스로 다시 보낸다.
-                json("""{"id":"item-1"}""").setSocketPolicy(okhttp3.mockwebserver.SocketPolicy.DISCONNECT_DURING_RESPONSE_BODY)
+                MockResponse().setSocketPolicy(okhttp3.mockwebserver.SocketPolicy.DISCONNECT_AFTER_REQUEST)
             }
             method == "PUT" || (method == "POST" && path == "/v1/vault/items") -> json("""{"id":"item-1"}""")
             method == "DELETE" -> {

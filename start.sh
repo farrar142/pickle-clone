@@ -183,6 +183,7 @@ sms="$(get .env SMS_PROVIDER)"
 image_provider="$(get .env IMAGE_PROVIDER)"
 reader_provider="$(get .env MEDIA_READER_PROVIDER)"
 finance_provider="$(get .env FINANCE_PROVIDER)"
+wallet_provider="$(get .env WALLET_PROVIDER)"
 
 if [ -n "$auto" ]; then
   # 배포 이미지는 이 값이 있어야 스텁 제공자를 받는다.
@@ -231,6 +232,10 @@ if [ -n "$auto" ]; then
   if [ -z "$finance_provider" ]; then
     finance_provider=stub
     stub FINANCE_PROVIDER stub
+  fi
+  if [ -z "$wallet_provider" ]; then
+    wallet_provider=stub
+    stub WALLET_PROVIDER stub
   fi
   if [ -z "$reader_provider" ]; then
     reader_provider=stub
@@ -413,6 +418,7 @@ row MCP "$(state "$mcp")" MCP_SERVERS_FILE
 row 그림 "$(state "$image_provider")" "IMAGE_PROVIDER (실제 업체는 아직 없다)"
 row 읽기 "$(state "$reader_provider")" "MEDIA_READER_PROVIDER (실제 업체는 아직 없다)"
 row 금융 "$(state "$finance_provider")" "FINANCE_PROVIDER (실제 업체는 아직 없다)"
+row 간편결제 "$(state "$wallet_provider")" "WALLET_PROVIDER (실제 업체는 아직 없다)"
 case "$line" in
   sip) row 전화 실제 PHONE_LINE ;;
   *) row 전화 "연습 전화" "PHONE_LINE=sip 과 PHONE_SIP_* (docs/operations.md 「실제 전화」)" ;;

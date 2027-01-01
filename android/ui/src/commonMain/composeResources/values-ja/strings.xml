@@ -696,7 +696,7 @@
     <string name="tab_archive">保管箱</string>
     <string name="tab_my">マイPickle</string>
     <string name="my_connected_apps">連携アプリとサービス</string>
-    <string name="my_privacy">個人情報保護のご案内</string>
+    <string name="my_privacy">個人情報を安全に保護しています</string>
     <string name="my_payment">連携した支払い方法</string>
     <string name="my_secrets">追加の秘密情報</string>
     <string name="my_visibility">情報の公開範囲</string>
@@ -843,6 +843,7 @@
     <string name="notifications_task_done">作業完了</string>
     <string name="notifications_progress">作業の進行</string>
     <string name="notifications_device_off">端末でオフ</string>
+    <string name="notifications_device_blocked">この端末で通知がブロックされています。</string>
     <string name="notifications_error">通知設定を読み込めませんでした</string>
     <string name="notifications_save_error">保存できませんでした。もう一度押してください。</string>
     <string name="notifications_quiet">おやすみ時間</string>
@@ -1395,7 +1396,7 @@
     <string name="signed_out_remote">別の端末からログアウトされました。</string>
     <string name="signed_out_limit">ログイン中の端末が多すぎるため、この端末をログアウトしました。</string>
     <string name="signed_out_protection">アカウント保護のためログアウトしました</string>
-    <string name="signed_out_protection_hint">心当たりがない場合は、パスワードを再設定してください。</string>
+    <string name="signed_out_protection_hint">心当たりがない場合は、再度ログインしてアカウントの保護を確認してください。</string>
     <string name="check_title">本人確認が必要です</string>
     <string name="check_confirm">確認する</string>
     <string name="check_prompt">ログインを維持するには本人確認</string>

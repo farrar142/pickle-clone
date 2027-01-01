@@ -259,7 +259,7 @@ private fun Detail(ui: ContactsUi, contact: Contact, others: List<String>, reloa
         }
         LocalAskPickle.current?.let { ask ->
             val message = stringResource(Res.string.ask_contact_message, contact.shownName)
-            PickleButton(stringResource(Res.string.ask_contact, ask.pickleName), { guard.tryLeave { ask.send(message) } }, side.fillMaxWidth(), ButtonKind.Outline)
+            PickleButton(stringResource(Res.string.ask_contact, ask.pickleName), { guard.tryLeave { ask.send(message) } }, side.fillMaxWidth().padding(vertical = PickleTheme.spacing.md), ButtonKind.Outline)
         }
         contact.phonebook?.let { linked ->
             SectionTitle(stringResource(Res.string.phonebook_numbers))

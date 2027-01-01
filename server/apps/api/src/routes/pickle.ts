@@ -1,7 +1,7 @@
 import { and, eq } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { pickles, users } from '@pickle/db';
-import { changeAutonomyTx, publishEnvelope } from '@pickle/events';
+import { changeAutonomyTx, publishEnvelope, tellInviter } from '@pickle/events';
 import { saveLook } from '@pickle/core/base/look.js';
 import { isAutonomyLevel, parsePickleLook, type PickleVoices } from '@pickle/protocol';
 import type { AppContext } from '../app.js';
@@ -19,7 +19,9 @@ export function registerPickleRoutes(app: FastifyInstance, ctx: AppContext): voi
     const userId = req.auth!.userId;
     const [u] = await db.select({ step: users.onboardingStep }).from(users).where(eq(users.id, userId)).limit(1);
     if (u?.step !== 'autonomy' && u?.step !== 'done') return sendError(reply, new ApiError(409, 'onboarding_required', '가입을 먼저 마쳐 주세요.'));
-    const env = await changeAutonomyTx(db, userId, level);
+    let inviter: string | undefined;
+    const env = await changeAutonomyTx(db, userId, level, (id) => (inviter = id));
+    if (inviter) await tellInviter(db, redis, ctx.noticeQueue, inviter, userId);
     if (env) await publishEnvelope(redis, userId, env);
     return { autonomy: level };
   });

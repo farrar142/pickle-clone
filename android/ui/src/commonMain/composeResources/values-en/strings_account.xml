@@ -17,4 +17,8 @@
     <string name="pickle_profile_name">Name</string>
     <string name="error_underage">You must be %1$d or older</string>
     <string name="error_offensive">This expression can’t be used.</string>
+    <string name="birth_confirm_title">Check your date of birth</string>
+    <string name="birth_confirm_message">Save %1$s? If you are under 19, you can’t change your date of birth or country after saving.</string>
+    <string name="birth_confirm_save">Save</string>
+    <string name="birth_confirm_back">Check again</string>
 </resources>

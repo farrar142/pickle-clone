@@ -213,7 +213,7 @@ class SchedulesScreenTest {
         await("완료")
         rule.onNodeWithText("일시정지").performClick()
         await("저장됐는지 알 수 없어요. 다시 시도해 확인해 주세요.")
-        rule.onNodeWithText("이 항목에 대해 묻기").performScrollTo().performClick()
-        assertEquals(listOf("「상영 시간표 찾기」에 대해 알려 줘"), said)
+        rule.onNodeWithText("이 항목으로 대화").performScrollTo().performClick()
+        assertEquals(listOf("「상영 시간표 찾기」에 대해 더 알려줘."), said)
     }
 }

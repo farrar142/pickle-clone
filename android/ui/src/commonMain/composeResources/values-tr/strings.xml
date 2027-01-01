@@ -695,7 +695,7 @@
     <string name="tab_archive">Arşiv</string>
     <string name="tab_my">Pickle'ım</string>
     <string name="my_connected_apps">Bağlı uygulama ve hizmetler</string>
-    <string name="my_privacy">Gizlilik bilgisi</string>
+    <string name="my_privacy">Kişisel bilgilerin güvenle korunuyor</string>
     <string name="my_payment">Bağlı ödeme yöntemleri</string>
     <string name="my_secrets">Diğer gizli bilgiler</string>
     <string name="my_visibility">Bilgi paylaşım düzeyi</string>
@@ -842,6 +842,7 @@
     <string name="notifications_task_done">Görev bitti</string>
     <string name="notifications_progress">Görev ilerlemesi</string>
     <string name="notifications_device_off">Bu cihazda kapalı</string>
+    <string name="notifications_device_blocked">Bu telefonda bildirimler engellenmiş.</string>
     <string name="notifications_error">Bildirim ayarları yüklenemedi</string>
     <string name="notifications_save_error">Kaydedilemedi. Tekrar dokun.</string>
     <string name="notifications_quiet">Sessiz saatler</string>
@@ -1393,7 +1394,7 @@
     <string name="signed_out_remote">Başka bir cihazdan çıkışın yapıldı.</string>
     <string name="signed_out_limit">Çok fazla cihazda oturum açık olduğu için bu cihazdan çıkış yapıldı.</string>
     <string name="signed_out_protection">Hesabını korumak için çıkış yapıldı</string>
-    <string name="signed_out_protection_hint">Bunu sen yapmadıysan parolanı sıfırla.</string>
+    <string name="signed_out_protection_hint">Bunu sen yapmadıysan yeniden giriş yapıp hesap güvenliğini kontrol et.</string>
     <string name="check_title">Sen olduğunu doğrula</string>
     <string name="check_confirm">Doğrula</string>
     <string name="check_prompt">Oturumun açık kalması için doğrula</string>

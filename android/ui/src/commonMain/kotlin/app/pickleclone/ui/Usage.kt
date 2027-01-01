@@ -29,8 +29,10 @@ import app.pickleclone.designsystem.SwitchRow
 import app.pickleclone.protocol.ApiResult
 import app.pickleclone.protocol.ProactiveServer
 import app.pickleclone.protocol.TicketPrice
+import app.pickleclone.protocol.TicketReceipt
 import app.pickleclone.protocol.UsageState
 import app.pickleclone.protocol.buyTicket
+import app.pickleclone.protocol.confirmTicket
 import app.pickleclone.protocol.setTicketAuto
 import app.pickleclone.protocol.submitReview
 import app.pickleclone.protocol.ticketShop
@@ -62,6 +64,8 @@ import app.pickleclone.ui.resources.usage_use_ticket
 import app.pickleclone.ui.resources.usage_wait_days
 import app.pickleclone.ui.resources.usage_wait_hours
 import app.pickleclone.ui.resources.usage_wait_minutes
+import kotlin.coroutines.resume
+import kotlin.coroutines.suspendCoroutine
 import kotlin.time.Clock
 import kotlin.time.Instant
 import kotlin.uuid.ExperimentalUuidApi
@@ -71,9 +75,12 @@ import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 
+/** 답을 받지 못한 구매의 키. 화면을 다시 열어 눌러도 같은 주문이다. */
+private val orders = mutableMapOf<String, String>()
+
 /** 하루 사용량(명세 21 §3). 화면들이 같은 값을 본다. */
 @OptIn(ExperimentalUuidApi::class)
-class UsageUi(private val server: ProactiveServer) {
+class UsageUi(private val server: ProactiveServer, private val checkout: StoreCheckout? = null) {
     /** 아직 못 읽었거나 옛 서버면 null. */
     var state by mutableStateOf<UsageState?>(null)
         private set
@@ -88,13 +95,17 @@ class UsageUi(private val server: ProactiveServer) {
     /** 답을 못 받은 누름(티켓 종류마다). 다시 누르면 같은 값이라 한 장만 준다. */
     private val keys = mutableMapOf<String, String>()
 
+
     val blocked: Boolean get() = state?.blocked == true
 
     suspend fun refresh() {
         val result = server.sessions.authorized { server.api.usage(it) }
         if (result !is ApiResult.Ok) return
         // 장수나 창이 달라졌으면 답을 못 받은 누름은 처리됐거나 지난 것이다.
-        if (state?.let { it.tickets != result.value.tickets || it.halfTickets != result.value.halfTickets || it.resetAt != result.value.resetAt } == true) keys.clear()
+        if (state?.let { it.tickets != result.value.tickets || it.halfTickets != result.value.halfTickets || it.resetAt != result.value.resetAt } == true) {
+            keys.clear()
+            orders.clear()
+        }
         state = result.value
     }
 
@@ -116,17 +127,49 @@ class UsageUi(private val server: ProactiveServer) {
     }
 
     suspend fun loadShop() {
-        val result = server.sessions.authorized { server.api.ticketShop(it) }
+        val result = server.sessions.authorized { server.api.ticketShop(it, checkout?.platform) }
         if (result is ApiResult.Ok) prices = result.value.items
     }
 
-    /** 결제를 시작한다. 이어서 할 곳이 있으면 [open] 으로 연다. 못 했으면 false. */
+    /** 결제를 시작한다. 이어서 할 곳이 있으면 [open] 으로, 앱 스토어면 구매 창으로 연다. 못 했으면 false. */
     suspend fun buy(kind: String, open: (String) -> Unit): Boolean {
-        val result = server.sessions.authorized { server.api.buyTicket(it, kind) }
-        if (result !is ApiResult.Ok) return false
-        result.value.url?.let(open)
+        val key = orders.getOrPut(kind) { Uuid.random().toString() }
+        val result = server.sessions.authorized { server.api.buyTicket(it, kind, key, checkout?.platform) }
+        if (result !is ApiResult.Ok) {
+            if (result !is ApiResult.NetworkError) orders.remove(kind)
+            return false
+        }
+        val order = result.value
+        order.url?.let(open)
+        if (order.status != "pending") orders.remove(kind)
+        val productId = order.productId
+        if (productId != null && checkout != null) {
+            // 창을 닫은 것은 실패가 아니다. 스토어의 오류는 구매 창이 알린다.
+            val owned = suspendCoroutine { done -> checkout.unfinished { done.resume(it) } }.firstOrNull { it.productId == productId }
+            val earlier = owned?.let { confirm(checkout, it) ?: return false }
+            // 다른 계정의 구매가 남아 있었으면 마저 확인해 끝내고 새로 산다.
+            if (earlier == null || (!earlier.mine && earlier.status != "pending")) {
+                val bought = suspendCoroutine<StoreBought?> { done -> checkout.buy(productId, order.id) { done.resume(it) } } ?: return true
+                confirm(checkout, bought) ?: return false
+            }
+            orders.remove(kind)
+        }
         refresh()
         return true
+    }
+
+    /** 결제됐지만 서버에 못 알린 구매를 마저 확인한다. */
+    suspend fun restorePurchases() {
+        val store = checkout ?: return
+        for (bought in suspendCoroutine { done -> store.unfinished { done.resume(it) } }) confirm(store, bought)
+    }
+
+    /** 서버가 확인하지 못하면 null. */
+    private suspend fun confirm(store: StoreCheckout, bought: StoreBought): TicketReceipt? {
+        val result = server.sessions.authorized { server.api.confirmTicket(it, store.platform, bought.receipt, bought.productId) }
+        if (result !is ApiResult.Ok) return null
+        if (result.value.status != "pending") store.finish(bought.receipt)
+        return result.value
     }
 
     suspend fun submitReview(url: String): Boolean {
@@ -148,8 +191,10 @@ val LocalUsage = compositionLocalOf<UsageUi?> { null }
 @Composable
 fun rememberUsage(server: ProactiveServer?): UsageUi? {
     if (server == null) return null
-    val ui = remember(server) { UsageUi(server) }
+    val checkout = LocalStoreCheckout.current
+    val ui = remember(server, checkout) { UsageUi(server, checkout) }
     val scope = rememberCoroutineScope()
+    LaunchedEffect(ui) { ui.restorePurchases() }
     LaunchedEffect(ui) {
         ui.refresh()
         server.events.collect { if (it.type == "usage.changed") ui.refresh() }
@@ -189,20 +234,30 @@ private fun waitLabel(resetAt: String): String {
 
 private const val MINUTE_MS = 60_000L
 
+/** 「이번 주 한도를 다 썼어요. …」. 주·월·년 한도가 아니면 null. */
+@Composable
+internal fun periodLimitText(): String? {
+    val state = LocalUsage.current?.state?.takeIf { it.exhausted && it.period != null } ?: return null
+    return limitText(state)
+}
+
+@Composable
+private fun limitText(state: UsageState): String = stringResource(
+    when (state.period) {
+        "week" -> Res.string.usage_exhausted_week
+        "month" -> Res.string.usage_exhausted_month
+        "year" -> Res.string.usage_exhausted_year
+        else -> Res.string.usage_exhausted
+    },
+    waitLabel(state.resetAt),
+)
+
 /** 한도에 닿아 못 시작할 때 입력창·시작하기 위에 두는 줄. */
 @Composable
 internal fun UsageBlockedLine(modifier: Modifier = Modifier) {
     val state = LocalUsage.current?.state?.takeIf { it.blocked } ?: return
     Text(
-        stringResource(
-            when (state.period) {
-                "week" -> Res.string.usage_exhausted_week
-                "month" -> Res.string.usage_exhausted_month
-                "year" -> Res.string.usage_exhausted_year
-                else -> Res.string.usage_exhausted
-            },
-            waitLabel(state.resetAt),
-        ),
+        limitText(state),
         modifier.fillMaxWidth().padding(horizontal = PickleTheme.spacing.screenHorizontal),
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.error,

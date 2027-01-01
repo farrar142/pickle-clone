@@ -1,6 +1,8 @@
 package app.pickleclone
 
 import androidx.core.app.NotificationManagerCompat
+import android.os.Looper
+import android.os.Handler
 import android.app.Application
 import android.content.res.Configuration
 import android.os.Build
@@ -95,6 +97,8 @@ open class PickleApp : Application() {
         val now = applyLanguage(language)
         // 이어진 소켓은 붙을 때의 언어를 쓰고 있어 새로 붙인다.
         if (now != before && lazyController.isInitialized()) controller.chat.resume()
+        // 이 함수는 [display] 를 만드는 중에도 불려, 위젯은 다음 차례에 다시 그린다.
+        if (now != before) Handler(Looper.getMainLooper()).post { updateWidgets(this) }
         return now
     }
 

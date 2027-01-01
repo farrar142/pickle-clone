@@ -696,7 +696,7 @@
     <string name="tab_archive">보관함</string>
     <string name="tab_my">나의 피클</string>
     <string name="my_connected_apps">연결된 앱 및 서비스</string>
-    <string name="my_privacy">개인 정보 보호 안내</string>
+    <string name="my_privacy">개인 정보를 안전하게 보호하고 있어요</string>
     <string name="my_payment">연결된 결제 수단</string>
     <string name="my_secrets">추가 비밀 정보</string>
     <string name="my_visibility">정보 공개 범위 설정</string>
@@ -843,6 +843,7 @@
     <string name="notifications_task_done">작업 끝</string>
     <string name="notifications_progress">작업 진행</string>
     <string name="notifications_device_off">기기에서 꺼짐</string>
+    <string name="notifications_device_blocked">휴대폰에서 알림이 막혀 있어요.</string>
     <string name="notifications_error">알림 설정을 불러오지 못했어요</string>
     <string name="notifications_save_error">저장하지 못했어요. 다시 눌러 주세요.</string>
     <string name="notifications_quiet">조용한 시간</string>
@@ -1395,7 +1396,7 @@
     <string name="signed_out_remote">다른 기기에서 로그아웃했어요.</string>
     <string name="signed_out_limit">로그인한 기기가 너무 많아 이 기기를 로그아웃했어요.</string>
     <string name="signed_out_protection">계정 보호를 위해 로그아웃했어요</string>
-    <string name="signed_out_protection_hint">본인이 한 것이 아니면 비밀번호를 다시 정해 주세요.</string>
+    <string name="signed_out_protection_hint">본인이 한 일이 아니면 다시 로그인해 계정 보호를 확인해 주세요.</string>
     <string name="check_title">본인 확인이 필요해요</string>
     <string name="check_confirm">확인</string>
     <string name="check_prompt">로그인을 유지하려면 본인 확인</string>

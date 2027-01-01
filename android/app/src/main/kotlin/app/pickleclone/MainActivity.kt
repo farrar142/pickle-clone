@@ -25,6 +25,7 @@ import app.pickleclone.ui.matchSystemBarIcons
 import app.pickleclone.ui.repaintSystemBars
 import app.pickleclone.scan.GmsQrScanner
 import app.pickleclone.ui.LocalPairScanner
+import app.pickleclone.ui.LocalStoreCheckout
 import androidx.compose.runtime.CompositionLocalProvider
 
 class MainActivity : ComponentActivity() {
@@ -38,7 +39,7 @@ class MainActivity : ComponentActivity() {
         val contacts = (application as PickleApp).contacts.withScanner(scanner)
         setContent {
             DisplayTheme((application as PickleApp).display) {
-                CompositionLocalProvider(LocalPairScanner provides scanner) {
+                CompositionLocalProvider(LocalPairScanner provides scanner, LocalStoreCheckout provides remember { PlayCheckout(this@MainActivity) }) {
                     val notifier = remember { PushNotifier(this@MainActivity) }
                     val review = remember { playStoreReview(this@MainActivity) }
                     val passkeys = remember { AndroidPasskeys(this@MainActivity) }

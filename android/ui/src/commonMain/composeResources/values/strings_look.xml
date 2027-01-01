@@ -24,6 +24,13 @@
     <string name="look_color_indigo">남색</string>
     <string name="look_color_teal">청록</string>
     <string name="look_color_olive">올리브</string>
+    <string name="look_color_sky">하늘</string>
+    <string name="look_color_mint">민트</string>
+    <string name="look_color_beige">베이지</string>
+    <string name="look_color_lavender">연보라</string>
+    <string name="look_color_lightpink">연분홍</string>
+    <string name="look_color_lightblue">연파랑</string>
+    <string name="look_color_grass">풀색</string>
     <string name="look_figure_round">동글</string>
     <string name="look_figure_drop">물방울</string>
     <string name="look_figure_bean">콩</string>

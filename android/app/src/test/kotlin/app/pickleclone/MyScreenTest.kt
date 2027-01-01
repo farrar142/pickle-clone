@@ -53,9 +53,9 @@ class MyScreenTest {
     private val rows = listOf(
         "연결된 앱 및 서비스", "연결된 결제 수단", "추가 비밀 정보",
         "권한 설정", "차단한 사람",
-        "내 계정", "개인 정보 보호 안내", "알림 설정", "화면 및 디자인", "언어",
+        "내 계정", "개인 정보를 안전하게 보호하고 있어요", "알림 설정", "화면 및 디자인", "언어",
     )
-    private val working = listOf("권한 설정", "내 계정", "개인 정보 보호 안내", "알림 설정", "화면 및 디자인", "언어")
+    private val working = listOf("권한 설정", "내 계정", "개인 정보를 안전하게 보호하고 있어요", "알림 설정", "화면 및 디자인", "언어")
     private val upcoming = "고객 지원"
 
     private var signedOut = 0
@@ -96,7 +96,8 @@ class MyScreenTest {
         for (label in working) {
             rule.onNodeWithText(label).performScrollTo().performClick()
             rule.onNodeWithText("준비 중").assertDoesNotExist()
-            rule.onNodeWithText(label).assertExists()
+            // 개인 정보 줄이 여는 화면의 제목은 줄의 이름과 다르다.
+            rule.onNodeWithText(if (label == "개인 정보를 안전하게 보호하고 있어요") "데이터와 개인 정보" else label).assertExists()
             rule.onNodeWithContentDescription("뒤로").performClick()
             rule.onNodeWithText("준비 중").assertExists()
         }
@@ -213,7 +214,7 @@ class MyScreenTest {
     @Test
     fun 약관과_처리방침을_앱_안에서_연다() {
         open(loadDevices = { error("문서 화면은 서버를 부르지 않는다") })
-        rule.onNodeWithText("개인 정보 보호 안내").performScrollTo().performClick()
+        rule.onNodeWithText("개인 정보를 안전하게 보호하고 있어요").performScrollTo().performClick()
         for ((row, body) in listOf("이용약관" to "제1조 (목적)", "개인정보 처리방침" to "최소한의 정보만", "보안 서버 확인 방법" to "PCR0")) {
             rule.onNodeWithText(row).performClick()
             rule.onNodeWithText(body, substring = true).assertExists()

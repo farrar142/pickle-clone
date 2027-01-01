@@ -41,8 +41,8 @@
     <string name="choice_more">More options</string>
     <string name="choice_less">Hide options</string>
     <string name="draft_insert">Insert into message</string>
-    <string name="ask_about">Ask about this</string>
-    <string name="ask_about_message">Tell me about “%1$s”</string>
+    <string name="ask_about">Chat about this</string>
+    <string name="ask_about_message">Tell me more about “%1$s”.</string>
     <string name="link_open_title">Open this link?</string>
     <string name="link_open">Open</string>
     <string name="link_warning">This address may lead somewhere other than it looks. Check the real address.</string>

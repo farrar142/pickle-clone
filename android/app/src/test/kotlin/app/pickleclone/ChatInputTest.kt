@@ -170,7 +170,7 @@ class ChatInputTest {
         fun hold(then: TouchInjectionScope.() -> Unit) {
             rule.onNodeWithContentDescription("받아쓰기").performTouchInput { down(center) }
             rule.mainClock.advanceTimeBy(1_000)
-            rule.onNodeWithText("놓으면 보내요", substring = true).assertExists()
+            rule.onNodeWithText("놓아서 전송", substring = true).assertExists()
             rule.onNodeWithContentDescription("받아쓰기").performTouchInput(then)
             rule.waitForIdle()
         }
