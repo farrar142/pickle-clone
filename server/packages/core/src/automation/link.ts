@@ -374,7 +374,11 @@ async function complete(deps: FeatureDeps, job: Job<'complete'>): Promise<void> 
   const provider: ConnectProvider = flow.appChallenge === NAVER_FLOW ? 'naver' : flow.provider;
   try {
     const row = provider === 'naver' ? await saveNaver(deps, flow, JSON.parse(flow.code!) as NaverFlowPayload) : await saveOAuth(deps, flow, provider, flow.code!);
-    await linked(deps, job.userId, provider, row, flow.state);
+    // 연결은 이미 저장됐다. 뒤따르는 일이 실패해도 연결하지 못했다고 하지 않고, 첫 읽기는 한 번 더 세워 본다.
+    await linked(deps, job.userId, provider, row, flow.state).catch(async (e: Error) => {
+      console.warn('[worker] 연결 뒤처리 실패', { provider, error: e.name });
+      await queueRead(deps, job.userId, row).catch(() => {});
+    });
   } catch (e) {
     const reason = e instanceof Rejected ? e.reason : 'failed';
     console.warn('[worker] 연결 실패', { provider, reason, error: (e as Error).name });

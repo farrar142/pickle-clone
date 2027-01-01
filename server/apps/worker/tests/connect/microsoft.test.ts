@@ -2,7 +2,7 @@
 import { createHash } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { cards, connectFlows, connections, pendingActions, vaultKeys } from '@pickle/db';
+import { cards, connectFlows, connections, pendingActions, vaultKeys, messages } from '@pickle/db';
 import { availableProviders, loadConnectSettings } from '@pickle/protocol';
 import { FakeSecretVault } from '@pickle/vault/testing';
 import { insertCard } from '@pickle/events';
@@ -63,6 +63,19 @@ async function undone(userId: string, kind: 'calendar_add' | 'mail_change', payl
 }
 
 describe('Microsoft 연결', () => {
+  it('연결을 저장한 뒤 첫 읽기를 줄에 세우지 못해도 연결하지 못했다고 하지 않는다', async () => {
+    const queues = deps.queues;
+    deps = { ...deps, queues: { ...queues, sync: { add: async () => { throw new Error('queue'); } } } as never };
+    try {
+      const { userId, row } = await connected();
+      expect(row.status).toBe('connected');
+      const said = await e.t.db.select().from(messages).where(eq(messages.userId, userId));
+      expect(JSON.stringify(said.map((m) => m.body))).not.toContain('연결을 마치지 못했어요');
+    } finally {
+      deps = { ...deps, queues };
+    }
+  });
+
   it('원래와 다르게 되돌린 것은 답에 말하고, 남지 않은 메일은 되돌렸다고 하지 않는다', async () => {
     const { userId, row, o } = await connected();
     const sink = await openMailSink(deps, o);
