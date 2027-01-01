@@ -42,7 +42,16 @@ import app.pickleclone.ui.FileDisplayStore
 import app.pickleclone.ui.LocalNotYet
 import app.pickleclone.ui.LocalPairScanner
 import app.pickleclone.ui.NotYet
-import app.pickleclone.ui.Notifier
+import app.pickleclone.ui.IosNotifications
+import app.pickleclone.ui.answeredRequests
+import app.pickleclone.ui.noticeContent
+import app.pickleclone.ui.pendingRequestData
+import app.pickleclone.ui.ringingData
+import org.jetbrains.compose.resources.getString
+import app.pickleclone.ui.resources.Res
+import app.pickleclone.ui.resources.notice_hidden
+import platform.UIKit.UIApplicationState
+import platform.UIKit.UIBackgroundTaskInvalid
 import app.pickleclone.ui.PcUi
 import app.pickleclone.ui.PickleRoot
 import app.pickleclone.ui.StoreReview
@@ -80,6 +89,8 @@ import app.pickleclone.vault.Vault
 import app.pickleclone.vault.VaultApi
 import app.pickleclone.vault.nodeVerifier
 import kotlin.coroutines.cancellation.CancellationException
+import kotlin.uuid.ExperimentalUuidApi
+import kotlin.uuid.Uuid
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
@@ -89,6 +100,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.launch
 import platform.Foundation.NSBundle
+import platform.Foundation.NSUserDefaults
 import platform.Foundation.NSFileManager
 import platform.Foundation.NSLocale
 import platform.Foundation.NSNotificationCenter
@@ -102,7 +114,7 @@ import platform.UIKit.UIWindow
 import platform.UIKit.UIWindowScene
 
 /** 아이폰에 아직 없는 것(#992). 채운 것은 여기서 뺀다. */
-private val NOT_YET = setOf(NotYet.Notifications)
+private val NOT_YET = emptySet<NotYet>()
 
 /**
  * 아이폰의 앱 조립(안드로이드의 `PickleApp`). 앱에 하나만 만든다.
@@ -122,13 +134,14 @@ class IosApp(
     phoneKey: PhoneKey?,
     newCallEngine: () -> CallEngine,
     allowRemoteHttp: Boolean,
-    widgetGroup: String,
+    private val widgetGroup: String,
     widgetKeychainGroup: String,
     widgetReloader: WidgetReloader,
     liveUrl: String,
     vaultNodeTrust: String,
     keySync: String,
     alarms: AlarmBridge? = null,
+    private val push: PushBridge? = null,
 ) {
     /** 공유 확장(`PickleShare`)이 담아 두는 곳. App Group 이 없는 구성에는 없다. */
     private val shareInbox: String? = widgetGroup.takeIf { it.isNotEmpty() }
@@ -159,6 +172,10 @@ class IosApp(
     private fun leaveDevice() {
         pendingKeys.pending = null
         outbox.save(emptyList())
+        IosNotifications.removeAll()
+        push?.endActivities()
+        fcmToken = null
+        push?.forget()
     }
 
     private val sessions = SessionManager(api, store, leaveDevice = ::leaveDevice) { userId ->
@@ -186,7 +203,10 @@ class IosApp(
     }
 
 
-    private val controller = AppController(
+    /** 마지막으로 받은 FCM 토큰. */
+    private var fcmToken: String? = null
+
+    private val controller: AppController = AppController(
         api = api,
         sessions = sessions,
         store = store,
@@ -196,6 +216,7 @@ class IosApp(
         takeovers = Takeovers(api, sessions, scope, live, ::elapsedMillis),
         phoneCalendar = IosPhoneCalendar(),
         phoneData = IosPhoneData(alarms),
+        pushToken = { fcmToken },
         widget = if (hasWidget) IosWidgetSnapshot(widgets, widgetReloader) else null,
         widgetPin = IosWidgetPin.takeIf { hasWidget },
         chat = ChatEngine(
@@ -259,13 +280,94 @@ class IosApp(
         now = ::elapsedMillis,
     )
 
+    /** 앱이 앞에 있으면 표시는 화면이 한다(안드로이드와 같다). 걸려 온 전화만 알린다. */
+    private suspend fun notifyData(data: Map<String, String>, once: Boolean = false) {
+        if (push != null && (data["type"] == "task_progress" || data["type"] == "phone_live")) showActivity(data)
+        val notice = noticeContent(data) ?: return
+        if (UIApplication.sharedApplication.applicationState == UIApplicationState.UIApplicationStateActive && !presents(notice.type, notice.id)) return
+        val hidden = lock.enabled || lock.hideNotifications
+        val hiddenText = getString(Res.string.notice_hidden)
+        if (once) IosNotifications.postOnce(notice, hidden, hiddenText) else IosNotifications.post(notice, hidden, hiddenText)
+    }
+
+    /** 앱이 앞에 있어도 알릴 것인가: 전화는 받는 화면이 안 보이면 알린다. */
+    fun presents(type: String, phoneCallId: String): Boolean = type == "phone" && calls.phone?.onScreen(phoneCallId) != true
+
+    /** 알림 서비스 확장과 잠금 화면 현황이 읽는 값. */
+    private fun writeHidden() {
+        if (widgetGroup.isNotEmpty()) NSUserDefaults(suiteName = widgetGroup).setBool(lock.enabled || lock.hideNotifications, forKey = "hideNotifications")
+    }
+
+    private fun showActivity(data: Map<String, String>) {
+        val key = data["taskId"] ?: data["phoneCallId"] ?: return
+        writeHidden()
+        push?.activity(key, data["state"] ?: "running", data["title"].orEmpty(), data["body"].orEmpty(), data["ended"] != null) { token ->
+            scope.launch { sessions.authorized { api.registerLiveActivity(it, key, token) } }
+        }
+    }
+
+    /** 알림을 눌렀다. 앱 잠금이 켜져 있으면 푼 뒤에 연다. */
+    fun openNotification(type: String, cardId: String, phoneCallId: String) {
+        lock.afterUnlock {
+            when {
+                type == "friend_request" || type == "friend_accept" -> controller.showContacts()
+                type == "phone" && phoneCallId.isNotEmpty() -> {
+                    controller.showChat()
+                    calls.phone?.open(phoneCallId, tapped = true)
+                }
+                else -> controller.showChat(cardId.ifEmpty { null })
+            }
+        }
+    }
+
+    /** 알림에서 보낸 답장. 앱이 떠 있지 않아도 채팅의 말이 된다. */
+    @OptIn(ExperimentalUuidApi::class)
+    fun reply(text: String, done: (Boolean) -> Unit) {
+        scope.launch {
+            val clientId = Uuid.random().toString()
+            done(sessions.authorized { api.sendReply(it, text, clientId) } is ApiResult.Ok)
+        }
+    }
+
+    /** 뒤로 간 직후에는 시스템이 잠깐 더 돌려 준다. 그동안 온 알림과 답을 기다리는 요청을 띄운다. */
+    private fun notifyOnLeave() {
+        var task = UIBackgroundTaskInvalid
+        task = UIApplication.sharedApplication.beginBackgroundTaskWithExpirationHandler { UIApplication.sharedApplication.endBackgroundTask(task) }
+        writeHidden()
+        push?.redrawActivities()
+        val chat = controller.chat.state.value
+        val phone = calls.phone
+        scope.launch {
+            pendingRequestData(chat.cards, chat.answering).forEach { notifyData(it, once = true) }
+            // 받는 화면을 두고 나갔다.
+            phone?.ringingId?.let { notifyData(ringingData(it, phone.ringingLabel.orEmpty())) }
+        }
+    }
+
     init {
+        IosNotifications.refresh()
+        IosNotifications.liveActivities = push != null
+        IosNotifications.endActivities = { push?.endActivities() }
+        scope.launch { controller.chat.pushes.collect { notifyData(it) } }
+        scope.launch { controller.chat.state.map { it.cards }.distinctUntilChanged().collect { IosNotifications.remove(answeredRequests(it.values)) } }
+        push?.register { token ->
+            scope.launch {
+                fcmToken = token
+                controller.syncPushToken(token)
+            }
+        }
+        // 로그아웃한 화면에는 앞 계정의 현황을 남기지 않는다.
+        scope.launch { controller.screen.collect { if (it is Screen.Login || it is Screen.Invite) push?.endActivities() } }
         scope.launch { controller.effects.collect { if (it is Effect.OpenUrl) signInWithBrowser(it.url) } }
         NSNotificationCenter.defaultCenter.addObserverForName(UIApplicationWillEnterForegroundNotification, null, NSOperationQueue.mainQueue) {
             controller.chat.resume()
+            IosNotifications.refresh()
             if (controller.screen.value is Screen.Chat) keepVault()
         }
-        NSNotificationCenter.defaultCenter.addObserverForName(UIApplicationDidEnterBackgroundNotification, null, NSOperationQueue.mainQueue) { lock.leave() }
+        NSNotificationCenter.defaultCenter.addObserverForName(UIApplicationDidEnterBackgroundNotification, null, NSOperationQueue.mainQueue) {
+            lock.leave()
+            notifyOnLeave()
+        }
         NSNotificationCenter.defaultCenter.addObserverForName(UIApplicationWillEnterForegroundNotification, null, NSOperationQueue.mainQueue) { lock.comeBack() }
         // 금고: 채팅에 들어온 때와 다시 앞으로 올 때마다 접근을 이어 간다(명세 03 §4).
         scope.launch { controller.screen.map { it is Screen.Chat }.distinctUntilChanged().collect { if (it) keepVault() } }
@@ -289,7 +391,7 @@ class IosApp(
                     Box(Modifier.pointerInput(focus) { detectTapGestures { focus.clearFocus() } }) {
                         TransferPasteHost {
                             val passkeys = remember { IosPasskeys() }
-                            PickleRoot(controller, Notifier.None, passkeys = passkeys, vault = vault, contacts = contacts, calls = calls, pcs = pcs, lock = lock, review = review)
+                            PickleRoot(controller, IosNotifications, passkeys = passkeys, vault = vault, contacts = contacts, calls = calls, pcs = pcs, lock = lock, review = review)
                         }
                     }
                 }

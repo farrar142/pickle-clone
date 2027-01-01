@@ -47,7 +47,7 @@ const FIXED: Record<string, Record<string, unknown>> = {
   pending_actions: { kind: 'connect' },
   phonebook_links: { state: 'linked' },
   phone_data_devices: { kind: 'alarm' },
-  phone_shares: { kind: 'calendar' }, ticket_purchases: { kind: 'full' },
+  phone_shares: { kind: 'calendar' },
   sms_sends: { outcome: 'sent' },
   ticket_purchases: { kind: 'full' },
   permission_requests: { kind: 'permission' },
@@ -56,7 +56,6 @@ const FIXED: Record<string, Record<string, unknown>> = {
   schedules: { kind: 'task', made_by: 'user' },
   usage_periods: { period: 'week' },
   usage_tickets: { reason: 'onboarding' },
-  usage_periods: { period: 'week' },
   vault_items: { kind: 'login' },
 };
 

@@ -7,9 +7,11 @@ import WidgetKit
 @main
 struct iOSApp: App {
     private let pickle: IosApp
+    @UIApplicationDelegateAdaptor(PickleAppDelegate.self) private var delegate
     @Environment(\.scenePhase) private var scenePhase
 
     init() {
+        let push = PicklePush.make()
         let pickle = IosApp(
             serverUrl: setting("PickleServerURL"),
             appScheme: setting("PickleAppScheme"),
@@ -25,9 +27,13 @@ struct iOSApp: App {
             liveUrl: setting("PickleLiveURL"),
             vaultNodeTrust: setting("PickleVaultNodeTrust"),
             keySync: setting("PickleKeySync"),
-            alarms: PickleAlarms()
+            alarms: PickleAlarms(),
+            push: push
         )
         self.pickle = pickle
+        PickleAppDelegate.open = { pickle.openNotification(type: $0, cardId: $1, phoneCallId: $2) }
+        PickleAppDelegate.presents = { KotlinBoolean(value: pickle.presents(type: $0, phoneCallId: $1)) }
+        PickleAppDelegate.reply = { pickle.reply(text: $0, done: $1) }
         // 위젯 버튼의 인텐트는 앱 프로세스에서 돈다.
         WidgetRequests.handler = { pickle.openFromWidget(call: $0 == .call) }
         WidgetRequests.sound = { pickle.soundAction(key: $0) }

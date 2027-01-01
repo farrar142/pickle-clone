@@ -628,8 +628,15 @@
     {
       "idx": 89,
       "version": "7",
-      "when": 1798789972894,
-      "tag": "0089_partners",
+      "when": 1798790214243,
+      "tag": "0089_live_activities",
+      "breakpoints": true
+    },
+    {
+      "idx": 90,
+      "version": "7",
+      "when": 1798791125879,
+      "tag": "0090_partners",
       "breakpoints": true
     }
   ]
