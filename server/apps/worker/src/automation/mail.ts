@@ -16,6 +16,7 @@ import { isPrivateSubject, isSecretMail, isSensitiveMail, maskOutside, narrowing
 import type { FeatureDeps, WorkerFeature } from '@pickle/core/base/feature.js';
 import { notifySchedule } from '@pickle/core/schedule/runs.js';
 import type { AutomationRow, ConnectionRow, ConnectionWatcher, Signal } from '@pickle/core/base/automationContract.js';
+import { isOff, muted, proactiveOf, sinceOn } from '@pickle/core/base/proactive.js';
 import { judgeMails, readable, type Found } from '../proactive/judge.js';
 import { postSuggestions, saveSuggestions } from '../proactive/suggestions.js';
 import { droppedSince, saveWatchCursor, watchCursor } from './cursor.js';
@@ -185,7 +186,12 @@ async function suggest(deps: FeatureDeps, connection: ConnectionRow, mails: Watc
   const now = deps.now();
   const [u] = await deps.db.select({ timezone: users.timezone }).from(users).where(eq(users.id, connection.userId));
   const timeZone = u?.timezone ?? DEFAULT_TIME_ZONE;
-  const wanted = connection.proactiveSince ? readable(mails, { since: connection.proactiveSince, now }) : [];
+  const proactive = await proactiveOf(deps.db, connection.userId);
+  // 끈 갈래는 보지 않고, 다시 켠 뒤의 것부터 본다(명세 22 §9).
+  const wanted =
+    connection.proactiveSince && !isOff(proactive, 'mail')
+      ? readable(mails, { since: sinceOn(proactive, 'mail', connection.proactiveSince), now }).filter((m) => !muted(proactive.mutes, { from: m.from, titles: [m.subject] }))
+      : [];
   if (wanted.length === 0) return { found: [], timeZone };
   try {
     return { found: await judgeMails(deps, { userId: connection.userId, mails: wanted, timeZone, retry: !!state.proactiveFailedAt }), timeZone };

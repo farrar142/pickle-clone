@@ -1,5 +1,6 @@
 // 답장 확인(schedule.check_reply)(#484, 명세 06 §4). 읽는 모델이 낸 정해진 꼴(메일 번호, 확인 날짜)로 예약을 만들고,
 // 때가 되면 모델 없이 그 대화의 새 답장을 찾는다. 메일 글·주소는 로그에 남기지 않는다.
+import { isOff, proactiveOf } from '@pickle/core/base/proactive.js';
 import { and, eq } from 'drizzle-orm';
 import { connections, schedules } from '@pickle/db';
 import { jsonReply } from '@pickle/agent';
@@ -65,7 +66,7 @@ export interface ReplyCheckRequest {
 /** 답장 확인을 잡고 알린다. 한도를 넘었거나, 지웠던 대상이거나, 값이 맞지 않으면 아무것도 하지 않는다. */
 export async function planReplyCheck(deps: FeatureDeps, o: ReplyCheckRequest): Promise<void> {
   const mail = o.mails[o.mark.mail - 1];
-  if (!mail?.threadKey || isSensitiveMail(mail)) return;
+  if (!mail?.threadKey || isSensitiveMail(mail) || isOff(await proactiveOf(deps.db, o.userId), 'reply_check')) return;
   const now = deps.now();
   const local = wallTime(now, o.timeZone);
   const today = Date.UTC(local.getUTCFullYear(), local.getUTCMonth(), local.getUTCDate());

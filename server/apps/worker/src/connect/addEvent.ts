@@ -96,6 +96,8 @@ interface Proposal {
   invites?: string[][];
   /** 카드 없이 해도 되는 말과 같은 일을 가르는 값. 없으면 늘 카드다. */
   direct?: { quote: string; seed: string };
+  /** 이 카드를 띄운 먼저 말하기의 제안. 제안을 거두면 카드도 닫는다. */
+  suggestionId?: string;
 }
 
 /**
@@ -156,6 +158,7 @@ export async function propose(deps: FeatureDeps, o: Proposal): Promise<{ result:
       event,
       timeZone: o.timeZone,
       sender: o.sender,
+      ...(o.suggestionId ? { suggestionId: o.suggestionId } : {}),
     };
     const plan: Plan = {
       kind: 'calendar_add',

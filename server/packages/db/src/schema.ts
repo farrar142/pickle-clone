@@ -68,6 +68,9 @@ export const users = pgTable('users', {
   /** 「피클 개선에 함께하기」(명세 21 §16.23). 기본 꺼짐. */
   improveOptIn: boolean('improve_opt_in').notNull().default(false),
   /** 조용한 시간(명세 21 §16.21). 사용자 시간대의 시(0~23). 끄면 밤에도 바로 알린다. */
+  /** 먼저 말하기의 갈래별 끄기와 다시 켠 때, 특정 대상 끄기(명세 22 §9). */
+  proactiveOff: jsonb('proactive_off').$type<Record<string, { off?: true; since?: string }>>().notNull().default({}),
+  proactiveMutes: jsonb('proactive_mutes').$type<Array<{ type: 'sender' | 'word' | 'ad'; value: string }>>().notNull().default([]),
   quietOn: boolean('quiet_on').notNull().default(true),
   quietFrom: integer('quiet_from').notNull().default(23),
   quietTo: integer('quiet_to').notNull().default(8),
@@ -1129,7 +1132,7 @@ export const schedules = pgTable(
     nextAt: ts('next_at'),
     state: text('state').$type<'on' | 'paused' | 'ended'>().notNull().default('on'),
     /** 사용자가 멈춘 것이 아닐 때의 까닭(명세 09 §5). `state='paused'` 일 때만 뜻이 있다. */
-    pausedReason: text('paused_reason').$type<'reset'>(),
+    pausedReason: text('paused_reason').$type<'reset' | 'proactive'>(),
     version: integer('version').notNull().default(0),
     target: jsonb('target'),
     expiresAt: ts('expires_at'),

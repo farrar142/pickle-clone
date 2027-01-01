@@ -10,10 +10,9 @@ const mail = (subject: string, over: Partial<WatchedMail> = {}): WatchedMail => 
 describe('읽는 모델에 넣지 않는 메일', () => {
   it.each([
     '로그인 인증번호', 'Your verification code', 'ワンタイムパスワードのお知らせ', '您的驗證碼', 'GİRİŞ KODU',
-    '카드 이용대금 명세서', 'Your invoice is ready', '진료 예약 안내', 'ご請求金額のお知らせ', '信用卡帳單', 'Ödeme bilgisi',
   ])('%s', (subject) => expect(blockedForReader(mail(subject))).toBe(true));
 
-  it.each(['점심 약속', 'Meeting next Tuesday', '打ち合わせの日程'])('%s 은 넣는다', (subject) => expect(blockedForReader(mail(subject))).toBe(false));
+  it.each(['점심 약속', 'Meeting next Tuesday', '打ち合わせの日程', '카드 이용대금 명세서', '진료 예약 안내', 'ご請求金額のお知らせ', '信用卡帳單', 'Ödeme bilgisi'])('%s 은 넣는다', (subject) => expect(blockedForReader(mail(subject))).toBe(false));
 
   it('광고·목록 메일, 보기 시작하기 전, 하루 넘은 것은 뺀다', () => {
     const o = { since: new Date('2027-01-02T00:00:00Z'), now: new Date('2027-01-02T04:00:00Z') };

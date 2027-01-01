@@ -1,4 +1,4 @@
-// 먼저 말하기의 약속 메일(명세 22): 가짜 Google 의 새 메일 → 확인 당기기 → 말풍선·일정 카드·알림, 밤에 온 것은 낮에 모음 알림 하나.
+// 먼저 말하기의 약속 메일(명세 22): 가짜 Google 의 새 메일 → 확인 당기기 → 말풍선·일정 카드·알림, 밤에 온 것은 낮에 모음 알림 하나, 끄기와 다시 켜기.
 // check.mjs 와 start_briefing.mjs 가 함께 쓴다. 서버에 DEV_CLOCK_ALLOW 와 PUSH_OVER_SOCKET 이 켜져 있어야 한다.
 const check = (ok, why) => {
   if (!ok) throw new Error(why);
@@ -60,4 +60,21 @@ export async function proactiveMail(c, { origin, signal, account }) {
   await zone(12);
   const held = await push(from, '밤에 모은 알림');
   check(held.title.startsWith('밤사이'), `모음 알림의 제목: ${held.title}`);
+
+  // 끄면 열린 제안 카드를 거두고, 끈 사이의 메일은 다시 켠 뒤에도 제안하지 않는다.
+  from = c.frames.length;
+  c.say('이제 그만 제안해');
+  await c.next(from, (f) => f.type === 'card.patch' && f.payload.ops.some((o) => o.path === '/status' && o.value === 'dismissed'), '열린 제안 카드 거두기');
+  // 끄기의 답이 온 뒤에 다시 켠다. 답의 문구는 모델마다 다르다.
+  const reply = (at, what) => c.next(at, (f) => f.type === 'message.created' && f.payload.message.role === 'pickle' && !f.payload.message.body.record, what);
+  await reply(from, '끄기의 답');
+  await sendMail(origin, signal, account, { from: '박지민 <friend@example.com>', subject: '티타임 약속', body: '내일 오전 11시에 티타임 약속 어때요?' });
+  await pullCheck(c);
+  let asked = c.frames.length;
+  c.say('다시 제안해');
+  await reply(asked, '다시 켜기의 답');
+  await sendMail(origin, signal, account, { from: '정다은 <friend@example.com>', subject: '저녁 약속', body: '내일 오후 5시에 저녁 약속 어때요?' });
+  await pullCheck(c);
+  const card = await c.next(from, (f) => f.type === 'card.created' && f.payload.bundleRef.startsWith('calendar-add-card@') && f.payload.state, '다시 켠 뒤의 일정 카드');
+  check(card.rows.some((r) => r.value.includes('17:00')), `끈 사이의 메일이 제안됐다: ${JSON.stringify(card.rows)}`);
 }

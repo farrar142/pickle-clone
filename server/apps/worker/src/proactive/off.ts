@@ -1,0 +1,125 @@
+// 먼저 말하기의 끄기·켜기(명세 22 §9): 끈 즉시 그 갈래의 열린 제안·모음·예약을 한 트랜잭션에서 거둔다.
+import { and, eq, inArray, isNull, ne, sql } from 'drizzle-orm';
+import type { ProactiveKind } from '@pickle/agent';
+import type { FeatureDeps } from '@pickle/core/base/feature.js';
+import { isOff, muted, proactiveOf, type Mute, type Proactive } from '@pickle/core/base/proactive.js';
+import { cards, heldNotices, pendingActions, schedules, users, type DbExecutor } from '@pickle/db';
+import { BRIEFING_DEFAULT_TIME, BRIEFING_TITLE, cancelRunsTx, createSchedule, lockScheduleOwner, patchCardTx, publishEnvelope, publishEvent, ScheduleError, updateSchedule, type Envelope, type ScheduleRow } from '@pickle/events';
+import { suggestionKind, type SuggestionPayload } from './suggestions.js';
+
+const MUTES_MAX = 20;
+
+export interface Change {
+  on: boolean;
+  kinds: ProactiveKind[];
+  mute?: Mute;
+}
+
+/** 먼저 말하기가 거두는 예약의 갈래. 사용자가 정한 것은 undefined. */
+function scheduleKind(s: Pick<ScheduleRow, 'kind' | 'target'>): ProactiveKind | undefined {
+  if (s.kind === 'briefing') return 'briefing';
+  if (s.kind === 'check_reply') return 'reply_check';
+  const origin = s.kind === 'reminder' ? (s.target as { origin?: string } | null)?.origin : undefined;
+  return origin === 'deadline' ? 'deadline' : origin === 'follow_up' ? 'followup' : undefined;
+}
+
+const same = (a: Mute, b: Mute) => a.type === b.type && (!b.value || a.value.toLocaleLowerCase('tr') === b.value.toLocaleLowerCase('tr'));
+
+function changed(p: Proactive, c: Change, now: Date): Proactive {
+  const off = { ...p.off };
+  for (const kind of c.kinds) {
+    if (!c.on) off[kind] = { off: true };
+    else if (isOff(p, kind)) off[kind] = { since: now.toISOString() };
+  }
+  const mute = c.mute;
+  const mutes = !mute ? p.mutes : c.on ? p.mutes.filter((m) => !same(m, mute)) : [...p.mutes.filter((m) => !same(m, mute)), mute].slice(-MUTES_MAX);
+  return { off, mutes };
+}
+
+/** 열린 제안과 그 일정 카드를 닫고, 모아 둔 알림에서 뺀다. */
+async function retract(tx: DbExecutor, userId: string, ids: string[]): Promise<Envelope[]> {
+  if (ids.length === 0) return [];
+  const mine = eq(pendingActions.userId, userId);
+  await tx.update(pendingActions).set({ state: 'dismissed' }).where(and(mine, inArray(pendingActions.id, ids)));
+  await tx.delete(heldNotices).where(and(eq(heldNotices.userId, userId), eq(heldNotices.kind, 'suggestion'), inArray(heldNotices.refId, ids)));
+  const open = await tx
+    .select({ id: pendingActions.id, version: pendingActions.version })
+    .from(pendingActions)
+    .where(and(mine, eq(pendingActions.kind, 'calendar_add'), inArray(pendingActions.state, ['open', 'failed']), sql`${pendingActions.payload}->>'suggestionId' IN ${ids}`))
+    .for('update');
+  const envs: Envelope[] = [];
+  for (const a of open) {
+    await tx.update(pendingActions).set({ state: 'dismissed', version: a.version + 1 }).where(eq(pendingActions.id, a.id));
+    const [card] = await tx.select({ id: cards.id }).from(cards).where(eq(cards.actionId, a.id)).limit(1);
+    if (!card) continue;
+    const { env } = await patchCardTx(tx, {
+      userId,
+      cardId: card.id,
+      ops: [{ op: 'replace', path: '/status', value: 'dismissed' }, { op: 'replace', path: '/statusText', value: '닫았어요' }, { op: 'replace', path: '/version', value: a.version + 1 }],
+    });
+    if (env) envs.push(env);
+  }
+  return envs;
+}
+
+/** 다시 켠 갈래의 예약 가운데 때가 남은 것을 다시 켠다. 브리핑이 지워졌으면 새로 만든다. */
+async function resume(deps: FeatureDeps, userId: string, kinds: readonly ProactiveKind[]): Promise<void> {
+  const now = deps.now();
+  const rows = await deps.db.select().from(schedules).where(and(eq(schedules.userId, userId), isNull(schedules.deletedAt)));
+  for (const s of rows) {
+    const kind = scheduleKind(s);
+    if (!kind || !kinds.includes(kind) || s.state !== 'paused' || s.pausedReason !== 'proactive' || (s.expiresAt && s.expiresAt <= now)) continue;
+    try {
+      await updateSchedule(deps.db, deps.redis, { userId, id: s.id, state: 'on' }, now);
+    } catch (e) {
+      if (!(e instanceof ScheduleError)) throw e;
+    }
+  }
+  if (kinds.includes('briefing') && !rows.some((s) => s.kind === 'briefing')) {
+    await createSchedule(deps.db, deps.redis, { userId, kind: 'briefing', madeBy: 'user', title: BRIEFING_TITLE, rule: { every: 'daily', time: BRIEFING_DEFAULT_TIME } }, now);
+  }
+}
+
+export async function applyProactive(deps: FeatureDeps, userId: string, c: Change): Promise<void> {
+  const now = deps.now();
+  const done = await deps.db.transaction(async (tx) => {
+    // 제안을 적는 쪽(`saveSuggestions`)과 같은 잠금이다.
+    if (!(await lockScheduleOwner(tx, userId))) return { envs: [] as Envelope[], moved: [] as string[] };
+    const next = changed(await proactiveOf(tx, userId), c, now);
+    await tx.update(users).set({ proactiveOff: next.off, proactiveMutes: next.mutes }).where(eq(users.id, userId));
+    if (c.on) return { envs: [], moved: [] };
+    const mute = c.mute ? [c.mute] : [];
+    // 제안이 24시간으로 닫혔어도 승인을 기다리는 일정 카드가 남아 있으면 함께 거둔다.
+    const open = await tx
+      .select({ id: pendingActions.id, payload: pendingActions.payload })
+      .from(pendingActions)
+      .where(and(eq(pendingActions.userId, userId), eq(pendingActions.kind, 'suggestion'), sql`(${pendingActions.state} = 'open' OR ${pendingActions.id}::text IN (SELECT a.payload->>'suggestionId' FROM pending_actions a WHERE a.user_id = ${userId} AND a.kind = 'calendar_add' AND a.state IN ('open', 'failed')))`));
+    const ids = open
+      .filter(({ payload }) => {
+        const s = payload as SuggestionPayload;
+        return c.kinds.includes(suggestionKind(s)) || muted(mute, { from: s.from, titles: [s.subject ?? '', s.event?.title ?? ''] });
+      })
+      .map((r) => r.id);
+    const envs = await retract(tx, userId, ids);
+    const rows = await tx.select().from(schedules).where(and(eq(schedules.userId, userId), isNull(schedules.deletedAt), ne(schedules.state, 'ended')));
+    const moved: string[] = [];
+    for (const s of rows) {
+      const kind = scheduleKind(s);
+      if (!kind) continue;
+      const target = (s.target ?? {}) as { from?: string; subject?: string };
+      const dropped = kind === 'deadline' && muted(mute, { from: target.from, titles: [target.subject ?? ''] });
+      if (!dropped && !(c.kinds.includes(kind) && s.state === 'on')) continue;
+      await tx
+        .update(schedules)
+        .set({ version: s.version + 1, nextAt: null, ...(dropped ? { deletedAt: now, instruction: '' } : { state: 'paused', pausedReason: 'proactive' }) })
+        .where(eq(schedules.id, s.id));
+      await cancelRunsTx(tx, s.id, now, { running: true });
+      await tx.delete(heldNotices).where(and(eq(heldNotices.userId, userId), eq(heldNotices.kind, 'proactive'), eq(heldNotices.refId, s.id)));
+      moved.push(s.id);
+    }
+    return { envs, moved };
+  });
+  for (const env of done.envs) await publishEnvelope(deps.redis, userId, env);
+  for (const scheduleId of done.moved) await publishEvent(deps.db, deps.redis, userId, 'schedule.updated', { scheduleId });
+  if (c.on) await resume(deps, userId, c.kinds);
+}

@@ -10,7 +10,8 @@ import { linkFeature } from '@pickle/core/automation/link.js';
 import { automationNoticeFeature } from '@pickle/core/automation/notices.js';
 import { runAutomationJob, type FeatureDeps, type Features } from '@pickle/core/base/feature.js';
 import { gatedPush } from '@pickle/core/notify/gate.js';
-import { cards, connectFlows, connections, heldNotices, messages, pendingActions, users, vaultKeys } from '@pickle/db';
+import { cards, connectFlows, connections, heldNotices, messages, pendingActions, schedules, suggestionSeen, users, vaultKeys } from '@pickle/db';
+import { createSchedule } from '@pickle/events';
 import { loadConnectSettings, type NoticePushData } from '@pickle/protocol';
 import { FakeSecretVault } from '@pickle/vault/testing';
 import { startDevGoogle } from '../../../api/src/dev/devGoogle/index.js';
@@ -18,6 +19,8 @@ import { DEV_LLM_API_KEY, startDevLlm } from '../../../api/src/dev/devLlm.js';
 import { automationFeature } from '../../src/automation/feature.js';
 import { mailWatchFeature, mailWatcher } from '../../src/automation/mail.js';
 import { proactiveFeature } from '../../src/proactive/feature.js';
+import { applyProactive } from '../../src/proactive/off.js';
+import { changeOf } from '../../src/proactive/offTools.js';
 import { judgeMails, type Found } from '../../src/proactive/judge.js';
 import { saveSuggestions } from '../../src/proactive/suggestions.js';
 import { createEnv, newSettingUser, type Env } from '../helpers.js';
@@ -108,9 +111,8 @@ describe('먼저 말하기: 약속 메일', { timeout: 30_000 }, () => {
     expect(other).toMatchObject([{ event: { start: expect.stringContaining('T16:00') } }]);
   });
 
-  it('인증번호·결제·광고 메일은 말이 없다', async () => {
+  it('인증번호·광고 메일은 말이 없다', async () => {
     await mail('서비스 <no-reply@example.com>', '회의 인증번호', '인증번호 482913 을 입력해 주세요.');
-    await mail('은행 <bank@example.com>', '이번 달 결제 안내', '회의비 결제 내역입니다.');
     await mail('상점 <ad@example.com>', '주말 약속 할인', '내일 3시 약속 전에 들르세요.', ['INBOX', 'CATEGORY_PROMOTIONS']);
     await check();
     expect(await suggestions()).toEqual([]);
@@ -159,13 +161,71 @@ describe('먼저 말하기: 약속 메일', { timeout: 30_000 }, () => {
     expect(await e.t.db.select().from(pendingActions).where(and(eq(pendingActions.userId, owner), eq(pendingActions.kind, 'suggestion')))).toHaveLength(1);
   });
 
-  it('하루 상한을 넘으면 더 말하지 않는다', async () => {
+  it('하루 상한을 넘은 것은 올리지 않고 두었다가, 브리핑이 없으면 다음 날 낸다', async () => {
     const before = (await bubbles()).length;
     clock = seoulAt(23);
     await mail('최민 <min@example.com>', '방문 약속', '12월 29일 11시 방문 약속이에요.');
     await check();
     expect(await bubbles()).toHaveLength(before);
-    expect((await suggestions()).length).toBe(3);
+    expect((await suggestions()).filter((s) => (s.payload as { held?: true }).held)).toHaveLength(1);
+    clock = seoulAt(12, 1);
+    await proactiveFeature.sweep!(deps);
+    expect(await bubbles()).toHaveLength(before + 1);
+    expect((await suggestions()).filter((s) => (s.payload as { held?: true }).held)).toEqual([]);
+  });
+
+  it('끄면 열린 제안과 카드를 거두고, 다시 켜면 그 뒤의 것부터 온다', async () => {
+    clock = new Date();
+    const open = async () => (await suggestions()).filter((s) => s.state === 'open');
+    const openCards = async () => (await calendarCards()).filter((c) => (c.state as { status: string }).status === 'open');
+    expect((await open()).length).toBeGreaterThan(0);
+    await applyProactive(deps, userId, { on: false, kinds: ['mail', 'calendar'] });
+    expect(await open()).toEqual([]);
+    expect(await openCards()).toEqual([]);
+    await e.t.db.delete(pendingActions).where(eq(pendingActions.userId, userId));
+    await e.t.db.delete(suggestionSeen).where(eq(suggestionSeen.userId, userId));
+    const before = (await bubbles()).length;
+    await mail('한서윤 <seoyun@example.com>', '저녁 약속', '12월 31일 오후 6시 저녁 약속이에요.');
+    await check();
+    expect(await bubbles()).toHaveLength(before);
+    clock = new Date();
+    await applyProactive(deps, userId, { on: true, kinds: ['mail', 'calendar'] });
+    await check();
+    expect(await bubbles()).toHaveLength(before);
+    clock = new Date(Date.now() + 1_000);
+    await mail('문지호 <jiho@example.com>', '티타임 약속', '12월 31일 오후 2시 티타임 약속이에요.');
+    await check();
+    expect(await bubbles()).toHaveLength(before + 1);
+  });
+
+  it('특정 낱말을 끄면 걸리는 열린 제안을 거두고 그 낱말의 메일은 말하지 않는다', async () => {
+    clock = new Date();
+    await applyProactive(deps, userId, { on: false, kinds: [], mute: { type: 'word', value: '티타임' } });
+    expect((await suggestions()).filter((s) => s.state === 'open')).toEqual([]);
+    const before = (await bubbles()).length;
+    await mail('문지호 <jiho@example.com>', '티타임 또', '12월 31일 오후 4시 티타임 약속이에요.');
+    await check();
+    expect(await bubbles()).toHaveLength(before);
+    await applyProactive(deps, userId, { on: true, kinds: [], mute: { type: 'word', value: '티타임' } });
+    expect((await e.t.db.select({ mutes: users.proactiveMutes }).from(users).where(eq(users.id, userId)))[0]!.mutes).toEqual([]);
+  });
+
+  it('브리핑을 끄면 예약이 멈추고, 다시 켜면 돈다. 사용자가 정한 알림은 그대로다', async () => {
+    const owner = await newSettingUser(e);
+    const rule = { every: 'daily' as const, time: '07:30' };
+    await createSchedule(e.t.db, e.redis, { userId: owner, kind: 'briefing', madeBy: 'user', title: '아침 브리핑', rule }, clock);
+    await createSchedule(e.t.db, e.redis, { userId: owner, kind: 'reminder', madeBy: 'user', title: '약 먹기', instruction: '약 먹기', rule }, clock);
+    const mine = async () => (await e.t.db.select().from(schedules).where(eq(schedules.userId, owner))).map((s) => `${s.kind}:${s.state}`).sort();
+    await applyProactive(deps, owner, { on: false, kinds: ['briefing', 'reply_check'] });
+    expect(await mine()).toEqual(['briefing:paused', 'reminder:on']);
+    await applyProactive(deps, owner, { on: true, kinds: ['briefing'] });
+    expect(await mine()).toEqual(['briefing:on', 'reminder:on']);
+  });
+
+  it('끄는 값은 이번 말에 있는 것만 받는다', () => {
+    expect(changeOf({ on: false, kinds: ['mail'], quote: '그만 제안해' }, '이제 그만 제안해')).toEqual({ on: false, kinds: ['mail'] });
+    expect(typeof changeOf({ on: false, kinds: ['mail'], quote: '그만 제안해' }, '안녕')).toBe('string');
+    expect(typeof changeOf({ on: false, mute: { type: 'sender', value: 'a@example.com' }, quote: '알리지 마' }, '알리지 마')).toBe('string');
+    expect(typeof changeOf({ on: false, quote: '그만 좀 해' }, '그만 좀 해')).toBe('string');
   });
 });
-

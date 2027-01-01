@@ -1,7 +1,7 @@
 // 예약 `/v1/schedules` 와 `X-Time-Zone`, 시험용 `/__dev/schedules/{id}/due`(명세 06 §11·§15, #477).
-import { and, asc, desc, eq, exists, gt, inArray, isNull, ne, or } from 'drizzle-orm';
+import { and, asc, desc, eq, exists, gt, inArray, isNotNull, isNull, ne, or, sql } from 'drizzle-orm';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import { connections, heldNotices, scheduleRuns, schedules, users } from '@pickle/db';
+import { automationUsage, connections, heldNotices, pendingActions, scheduleRuns, schedules, suggestionSeen, users } from '@pickle/db';
 import { briefingSentToday, pullSchedule, removeSchedule, ScheduleError, setTimeZone, toWireRun, toWireSchedule, UNFINISHED_RUNS, updateSchedule } from '@pickle/events';
 import { isTimeZone, type ScheduleRunsResponse, type SchedulesResponse } from '@pickle/protocol';
 import type { AppContext } from '../app.js';
@@ -127,6 +127,20 @@ export function registerScheduleRoutes(app: FastifyInstance, ctx: AppContext): v
       const seen = (cursors: unknown) => !!(cursors as { watch?: { mail?: { position?: unknown } } } | null)?.watch?.mail?.position;
       const held = (await db.select({ refId: heldNotices.refId }).from(heldNotices).where(eq(heldNotices.userId, userId))).length;
       return { ready: mine.filter((c) => c.mailOn).every((c) => seen(c.cursors)), held };
+    });
+    // 내 제안이 닫히는 때를 지금으로.
+    route('POST', '/__dev/suggestions/:id/due', async (req, reply, userId) => {
+      await db.update(pendingActions).set({ expiresAt: now() }).where(and(eq(pendingActions.id, scheduleId(req)), eq(pendingActions.userId, userId), eq(pendingActions.kind, 'suggestion'), eq(pendingActions.state, 'open')));
+      return reply.status(204).send();
+    });
+    // 하루 셈, 말한 대상, 모아 둔 알림, 지운 대상의 90일 금지를 비운다.
+    route('POST', '/__dev/proactive/forget', async (_req, reply, userId) => {
+      await db.delete(pendingActions).where(and(eq(pendingActions.userId, userId), eq(pendingActions.kind, 'suggestion')));
+      await db.delete(automationUsage).where(and(eq(automationUsage.userId, userId), inArray(automationUsage.kind, ['suggest_mail', 'suggest_judge'])));
+      await db.delete(suggestionSeen).where(eq(suggestionSeen.userId, userId));
+      await db.delete(heldNotices).where(eq(heldNotices.userId, userId));
+      await db.update(schedules).set({ target: sql`${schedules.target} - 'key'` }).where(and(eq(schedules.userId, userId), eq(schedules.madeBy, 'pickle'), isNotNull(schedules.deletedAt)));
+      return reply.status(204).send();
     });
     // 아침 브리핑이 생기기 전의 사용자로 되돌린다. 확인 스크립트가 worker 의 이관을 다시 받아 본다.
     route('POST', '/__dev/briefing/forget', async (_req, reply, userId) => {

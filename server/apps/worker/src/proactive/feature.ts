@@ -4,7 +4,7 @@ import { logFailure } from '@pickle/agent';
 import type { WorkerFeature, FeatureDeps } from '@pickle/core/base/feature.js';
 import { connections, pendingActions, users } from '@pickle/db';
 import { CHECK_EVERY_MS } from './policy.js';
-import { postSuggestions, retireSuggestions } from './suggestions.js';
+import { postSuggestions, releaseHeld, retireSuggestions } from './suggestions.js';
 
 /** 연결 확인의 임대. 자동화의 확인과 같은 것을 나눠 쓴다. */
 const LEASE_MS = 4 * 60_000;
@@ -55,12 +55,13 @@ export const proactiveFeature: WorkerFeature = {
   name: 'proactive',
   async sweep(deps) {
     await retireSuggestions(deps);
+    await releaseHeld(deps);
     await claimMail(deps);
     const createdBefore = new Date(deps.now().getTime() - REPOST_AFTER_MS);
     const left = await deps.db
       .selectDistinct({ userId: pendingActions.userId })
       .from(pendingActions)
-      .where(and(eq(pendingActions.kind, 'suggestion'), eq(pendingActions.state, 'open'), sql`NOT ${pendingActions.payload} ? 'posted'`, lte(pendingActions.createdAt, createdBefore)));
+      .where(and(eq(pendingActions.kind, 'suggestion'), eq(pendingActions.state, 'open'), sql`NOT ${pendingActions.payload} ? 'posted' AND NOT ${pendingActions.payload} ? 'held'`, lte(pendingActions.createdAt, createdBefore)));
     for (const { userId } of left) await postSuggestions(deps, userId, { createdBefore });
   },
 };

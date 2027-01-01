@@ -6,6 +6,7 @@ import { briefingToolSet, inLocale, material, nowLine, runReader, TURN_ON_BRIEFI
 import { cards, connections, memories, pendingActions, peerErrands, peerProposals, peerQuestions, permissionRequests, pickles, scheduleRuns, schedules, users } from '@pickle/db';
 import { BRIEFING_DEFAULT_TIME, BRIEFING_TITLE, closeOpenOffers, createSchedule, insertCard, offerDeclined, ScheduleError, lockScheduleOwner, peerNameOf, publishEnvelope, UNFINISHED_RUNS, hasCalendarDevice, userLocale } from '@pickle/events';
 import { BRIEFING_CARD_REF, DEFAULT_TIME_ZONE, instantOf, isOAuthProvider, nextOccurrence, parseScheduleRule, wallTime, type BriefingCardState, type BriefingInclude } from '@pickle/protocol';
+import { isOff, proactiveOf } from '@pickle/core/base/proactive.js';
 import { heldBriefingLine, takeHeld } from '@pickle/core/notify/heldNotices.js';
 import { inBriefingWindow } from '@pickle/core/notify/quiet.js';
 import type { CalendarAddPayload } from '../connect/addEvent.js';
@@ -254,6 +255,19 @@ export async function decisionLines(deps: FeatureDeps, userId: string): Promise<
   return out.slice(0, DECISION_SHOWN);
 }
 
+/** 아직 일정 카드가 없는 열린 제안(하루 상한을 넘겨 둔 것 포함). `held` 는 브리핑에 실으면 끝나는 것이다. */
+async function suggestionLines(deps: FeatureDeps, userId: string): Promise<Array<{ line: string; held: string | null }>> {
+  const rows = await deps.db
+    .select({ id: pendingActions.id, payload: pendingActions.payload })
+    .from(pendingActions)
+    .where(and(eq(pendingActions.userId, userId), eq(pendingActions.kind, 'suggestion'), eq(pendingActions.state, 'open'), gt(pendingActions.expiresAt, deps.now()), sql`NOT ${pendingActions.payload} ? 'card'`))
+    .orderBy(pendingActions.createdAt);
+  return rows.flatMap(({ id, payload }) => {
+    const p = payload as { event?: { title: string; start: string }; held?: true };
+    return p.event ? [{ line: `일정 제안: ${outsideLine(p.event.title, 60)}${whenOf(p.event.start)}`, held: p.held ? id : null }] : [];
+  });
+}
+
 /** 오늘 남은 예약한 작업. 브리핑 자신은 뺀다. */
 async function scheduledToday(deps: FeatureDeps, userId: string, at: Date, timeZone: string): Promise<{ lines: string[]; external: boolean }> {
   const rows = await deps.db
@@ -295,7 +309,9 @@ export async function deliverBriefing(deps: FeatureDeps, runId: string): Promise
   const events = include.calendar === false ? null : await todayEvents(deps, userId, at, timeZone);
   const phone = include.calendar !== false && !events?.locked && (await hasCalendarDevice(deps.db, userId)) ? await phoneToday(deps, userId, at, timeZone) : null;
   const locked = !!(mails?.locked || events?.locked);
-  const decisions = include.decisions === false ? [] : await decisionLines(deps, userId);
+  const asked = include.decisions === false ? [] : await decisionLines(deps, userId);
+  const suggested = include.decisions === false ? [] : (await suggestionLines(deps, userId)).slice(0, DECISION_SHOWN - asked.length);
+  const decisions = [...asked, ...suggested.map((s) => s.line)];
   // 예약한 작업 칸과 연결 안내는 연결이 없는 사람의 것이다.
   const alone = (include.mail !== false || include.calendar !== false) && (await unconnected(deps, userId));
   const scheduled = alone && include.calendar !== false ? await scheduledToday(deps, userId, at, timeZone) : null;
@@ -339,6 +355,8 @@ export async function deliverBriefing(deps: FeatureDeps, runId: string): Promise
     const note = [read, hint, ...(phone && phone.items === null ? [PHONE_UNREAD_TEXT] : []), ...(held > 0 ? [heldBriefingLine(held)] : [])].filter(Boolean).join('\n') || null;
     const state: BriefingCardState = { runId, title: BRIEFING_TITLE, sections, note };
     const { envs } = await insertCard(tx, { userId, bundleRef: BRIEFING_CARD_REF, state, briefingRunId: runId });
+    const handed = suggested.flatMap((s) => (s.held ? [s.held] : []));
+    if (handed.length > 0) await tx.update(pendingActions).set({ state: 'expired' }).where(inArray(pendingActions.id, handed));
     return { envs, sent: true, asks: !!taken?.asks };
   });
   if (!out) return;
@@ -398,7 +416,7 @@ async function startBriefings(deps: FeatureDeps): Promise<void> {
   const rows = await deps.db
     .select({ id: users.id, state: users.briefingState, timezone: users.timezone })
     .from(users)
-    .where(and(eq(users.onboardingStep, 'done'), isNull(users.deletingAt), isNull(users.deletedAt), isNull(users.suspendedAt), or(isNull(users.briefingState), inArray(users.briefingState, ['due', 'offered']))))
+    .where(and(eq(users.onboardingStep, 'done'), sql`${users.proactiveOff}->'briefing'->>'off' IS DISTINCT FROM 'true'`, isNull(users.deletingAt), isNull(users.deletedAt), isNull(users.suspendedAt), or(isNull(users.briefingState), inArray(users.briefingState, ['due', 'offered']))))
     .limit(START_BATCH);
   for (const u of rows) {
     try {
@@ -432,6 +450,8 @@ async function runTurnOn(deps: FeatureDeps, ctx: ChatToolContext, call: AgentCal
   if (!quote || !ctx.userText.includes(quote)) return fail(QUOTE_MISMATCH_TEXT);
   const rule = parseScheduleRule({ every: 'daily', time: i.time || BRIEFING_DEFAULT_TIME });
   if (!rule) return fail('time 은 HH:MM 이다.');
+  // 말로 켜 달라면 끄기도 푼다.
+  if (isOff(await proactiveOf(deps.db, ctx.userId), 'briefing')) await deps.db.update(users).set({ proactiveOff: sql`${users.proactiveOff} || ${JSON.stringify({ briefing: { since: deps.now().toISOString() } })}::jsonb` }).where(eq(users.id, ctx.userId));
   if (!(await turnOn(deps, ctx.userId, 'user', rule.time))) return { call, ok: true, text: '아침 브리핑이 이미 있다.', fallback: '아침 브리핑은 이미 있어요.' };
   return { call, ok: true, noticed: true, text: `${JSON.stringify({ ok: true })}\n${NOTICE_SENT_TEXT}` };
 }

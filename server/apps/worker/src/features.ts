@@ -1,6 +1,7 @@
 import { calendarWatchFeature } from './automation/calendar.js';
 import { mailWatchFeature } from './automation/mail.js';
 import { proactiveFeature } from './proactive/feature.js';
+import { proactiveOffFeature } from './proactive/offTools.js';
 import { automationNoticeFeature } from '@pickle/core/automation/notices.js';
 import { addEventFeature } from './connect/addEvent.js';
 import { changeMailFeature } from './connect/changeMail.js';
@@ -43,6 +44,7 @@ export const FEATURES: readonly WorkerFeature[] = [
   exploreFeature,
   mailWatchFeature,
   proactiveFeature,
+  proactiveOffFeature,
   calendarWatchFeature,
   webWatchFeature(process.env),
 ];
