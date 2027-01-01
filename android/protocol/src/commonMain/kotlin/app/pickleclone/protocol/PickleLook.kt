@@ -11,10 +11,10 @@ import kotlinx.serialization.json.put
 @Serializable
 data class PickleLook(val kind: String, val color: String, val shape: String? = null, val material: String? = null)
 
-val LOOK_COLORS = listOf("green", "blue", "purple", "pink", "red", "orange", "yellow", "gray")
+val LOOK_COLORS = listOf("green", "blue", "purple", "pink", "red", "orange", "yellow", "gray", "brown", "indigo", "teal", "olive")
 val LOOK_CONSONANTS = listOf("ㄱ", "ㄴ", "ㄷ", "ㄹ", "ㅁ", "ㅂ", "ㅅ", "ㅇ", "ㅈ", "ㅊ", "ㅋ", "ㅌ", "ㅍ", "ㅎ")
 val LOOK_FIGURES = listOf("round", "drop", "bean", "cloud", "star", "heart", "square", "flower")
-val LOOK_MATERIALS = listOf("matte", "jelly", "knit", "dots")
+val LOOK_MATERIALS = listOf("matte", "jelly", "knit", "dots", "clay", "metal", "fuzz", "wool", "balloon", "glow", "ice", "gem")
 
 /** [look] 이 null 이면 기본 모습으로 되돌린다. */
 suspend fun PickleApi.setPickleLook(accessToken: String, look: PickleLook?): ApiResult<Unit> {

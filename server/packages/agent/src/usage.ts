@@ -6,6 +6,8 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 export const FREE_USAGE = [
   /** 아침 브리핑. */
   'briefing',
+  /** 「함께한 추억」 일기. */
+  'diary',
   /** 둘러보기 제안. */
   'explore',
   /** 연결의 첫 읽기·따라잡기. */

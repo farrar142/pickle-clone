@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="diary_title">함께한 추억</string>
+    <string name="diary_empty">아직 함께한 추억이 없어요</string>
+    <string name="diary_subject">제목</string>
+    <string name="diary_body">내용</string>
+    <string name="diary_save">저장</string>
+    <string name="diary_edit">고치기</string>
+    <string name="diary_delete">지우기</string>
+    <string name="diary_delete_confirm">이 추억을 지울까요?</string>
+    <string name="diary_delete_warning">지우면 되살릴 수 없어요.</string>
+    <string name="diary_failed">처리하지 못했어요. 다시 시도해 주세요.</string>
+</resources>

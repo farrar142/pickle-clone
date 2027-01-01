@@ -186,7 +186,7 @@ async function findArtifacts(deps: FeatureDeps, userId: string, wanted: string[]
     const [a] = await deps.db
       .select({ id: artifacts.id, name: artifacts.name, mime: artifacts.mime, size: artifacts.size })
       .from(artifacts)
-      .where(and(eq(artifacts.userId, userId), isNull(artifacts.deletedAt), UUID.test(w) ? eq(artifacts.id, w) : eq(artifacts.name, w)))
+      .where(and(eq(artifacts.userId, userId), isNull(artifacts.deletedAt), sql`${artifacts.scan} is distinct from 'flagged'`, UUID.test(w) ? eq(artifacts.id, w) : eq(artifacts.name, w)))
       .orderBy(sql`${artifacts.createdAt} desc`)
       .limit(1);
     if (!a) return null;
@@ -455,7 +455,7 @@ async function outgoing(deps: FeatureDeps, userId: string, p: MailSendPayload): 
   for (const ref of p.attachments) {
     let data: Uint8Array | null = null;
     if ('artifactId' in ref) {
-      const [a] = await deps.db.select({ objectKey: artifacts.objectKey }).from(artifacts).where(and(eq(artifacts.id, ref.artifactId), eq(artifacts.userId, userId), isNull(artifacts.deletedAt))).limit(1);
+      const [a] = await deps.db.select({ objectKey: artifacts.objectKey }).from(artifacts).where(and(eq(artifacts.id, ref.artifactId), eq(artifacts.userId, userId), isNull(artifacts.deletedAt), sql`${artifacts.scan} is distinct from 'flagged'`)).limit(1);
       if (a && deps.store) data = await deps.store.get(a.objectKey);
     } else {
       const source = await openMailSource(deps, { userId, connectionId: p.connectionId, context: '전달할 첨부 받기' });

@@ -16,7 +16,7 @@ const TABLES = [
   'upload_reservations', 'phonebook_entries', 'phonebook_syncs', 'phonebook_deleted', 'calendar_devices', 'device_requests',
   'contact_groups', 'contact_group_members', 'reports', 'account_deletions',
   'verified_phones', 'phone_codes', 'sms_sends', 'phonebook_numbers', 'phonebook_links', 'phonebook_unlinked', 'phonebook_probes',
-  'memory_sources', 'mcp_connections', 'mcp_flows', 'mcp_clients', 'mcp_user_servers', 'mcp_device_flows', 'seen_urls',
+  'memory_sources', 'mcp_connections', 'mcp_flows', 'mcp_clients', 'mcp_user_servers', 'mcp_device_flows', 'seen_urls', 'diaries',
 ];
 
 describe('마이그레이션', () => {

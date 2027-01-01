@@ -96,7 +96,7 @@ describe('온보딩', () => {
     expect((await me(s)).onboardingStep).toBe('profile');
     await profile(s);
     expect((await pickleName(s, '  ')).statusCode).toBe(400);
-    expect((await pickleName(s, 'x'.repeat(21))).statusCode).toBe(400);
+    expect((await pickleName(s, 'x'.repeat(41))).statusCode).toBe(400);
     expect((await me(s)).onboardingStep).toBe('pickle_name');
   });
 

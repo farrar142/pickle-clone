@@ -20,6 +20,10 @@
     <string name="look_color_orange">オレンジ</string>
     <string name="look_color_yellow">黄</string>
     <string name="look_color_gray">グレー</string>
+    <string name="look_color_brown">ブラウン</string>
+    <string name="look_color_indigo">インディゴ</string>
+    <string name="look_color_teal">ティール</string>
+    <string name="look_color_olive">オリーブ</string>
     <string name="look_figure_round">まる</string>
     <string name="look_figure_drop">しずく</string>
     <string name="look_figure_bean">豆</string>
@@ -32,4 +36,12 @@
     <string name="look_material_jelly">ゼリー</string>
     <string name="look_material_knit">ニット</string>
     <string name="look_material_dots">ドット</string>
+    <string name="look_material_clay">粘土</string>
+    <string name="look_material_metal">メタル</string>
+    <string name="look_material_fuzz">ふわ毛</string>
+    <string name="look_material_wool">ウール</string>
+    <string name="look_material_balloon">風船</string>
+    <string name="look_material_glow">発光</string>
+    <string name="look_material_ice">氷</string>
+    <string name="look_material_gem">宝石</string>
 </resources>

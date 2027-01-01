@@ -81,7 +81,7 @@ export function registerOnboardingRoutes(app: FastifyInstance, ctx: AppContext):
   app.post('/v1/onboarding/pickle-name', { preHandler: auth }, async (req, reply) => {
     let name: string;
     try {
-      name = cleanName((req.body as { name?: unknown } | null)?.name, 20, '피클 이름을 입력해 주세요.');
+      name = cleanName((req.body as { name?: unknown } | null)?.name, 40, '피클 이름을 입력해 주세요.');
     } catch (e) {
       if (e instanceof ApiError) return sendError(reply, e);
       throw e;
