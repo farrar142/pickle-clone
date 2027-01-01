@@ -1,6 +1,7 @@
 // 친구 = 서로 연락처에 넣은 두 사람(명세 21 §6). 생일과 추천 친구(§16.16)가 이 위에 있다.
 import { sql, type SQL } from 'drizzle-orm';
 import type { DbExecutor } from '@pickle/db';
+import { DEFAULT_TIME_ZONE } from '@pickle/protocol';
 
 /** 맞춤표의 이름으로 쓴다: `a` 가 `b` 를 친구로 볼 수 있다(서로 넣었고, 차단이 없고, 상대 계정이 살아 있다). */
 const friendsView = sql`
@@ -44,10 +45,14 @@ export interface BirthdayDue {
   year: number;
 }
 
-/** 오늘(받는 사람의 시간대, 9시부터) 생일인 친구. 2월 29일은 평년에 28일로 본다. */
+/** 오늘(받는 사람의 시간대, 9시부터) 생일인 친구. 2월 29일은 평년에 28일로 본다. DB 가 모르는 시간대 이름은 기본 시간대로 본다. */
 export async function birthdaysDue(db: DbExecutor, now: Date): Promise<BirthdayDue[]> {
   const res = await db.execute(sql`
-    WITH mine AS (SELECT id, (${now.toISOString()}::timestamptz AT TIME ZONE timezone) AS local FROM users WHERE deleted_at IS NULL)
+    WITH mine AS (
+      SELECT p.id, (${now.toISOString()}::timestamptz AT TIME ZONE coalesce(z.name, ${DEFAULT_TIME_ZONE})) AS local
+      FROM users p LEFT JOIN pg_timezone_names z ON z.name = p.timezone
+      WHERE p.deleted_at IS NULL
+    )
     SELECT f.user_id AS "userId", f.peer_id AS "peerId", extract(year FROM m.local)::int AS year
     FROM (${friendsView}) f
     JOIN mine m ON m.id = f.user_id

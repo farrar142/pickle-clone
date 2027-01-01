@@ -124,3 +124,26 @@ it('친구 생일은 그날 그 시간대의 아침부터 한 번만 알린다',
   await sweepBirthdays(o, new Date('2029-02-28T00:00:00Z'));
   expect(got).toHaveLength(2);
 });
+
+it('한 사람의 실패나 모르는 시간대 이름이 다른 사람의 생일 알림을 막지 않는다', async () => {
+  const [a, b, peer] = [await newSettingUser(e), await newSettingUser(e), await newSettingUser(e)];
+  await e.t.db.update(users).set({ timezone: 'Mars/Olympus' }).where(eq(users.id, a));
+  await e.t.db.update(users).set({ birthDate: '1990-07-07' }).where(eq(users.id, peer));
+  for (const me of [a, b]) await e.t.db.insert(contacts).values([{ userId: me, peerUserId: peer, alias: '단짝' }, { userId: peer, peerUserId: me, alias: '지은' }]);
+  const got: string[] = [];
+  let broken = true;
+  // 먼저 받는 사람의 푸시가 한 번 실패한다.
+  const send = async (to: string): Promise<void> => {
+    if (broken && (to === a || to === b)) {
+      broken = false;
+      throw new Error('push_down');
+    }
+    got.push(to);
+  };
+  const o = { db: e.t.db, redis: e.redis, push: { ...push(), sendNotice: send } };
+  const now = new Date('2031-07-07T03:00:00Z');
+  await expect(sweepBirthdays(o, now)).rejects.toThrow('push_down');
+  expect(got.filter((to) => to === a || to === b)).toHaveLength(1);
+  await sweepBirthdays(o, now);
+  expect(got.filter((to) => to === a || to === b).sort()).toEqual([a, b].sort());
+});

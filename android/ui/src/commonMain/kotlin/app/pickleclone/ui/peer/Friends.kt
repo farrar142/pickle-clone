@@ -34,6 +34,8 @@ import app.pickleclone.ui.resources.*
 import kotlinx.coroutines.launch
 import kotlin.time.Clock
 import kotlinx.datetime.LocalDate
+import kotlinx.datetime.plus
+import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
 import org.jetbrains.compose.resources.stringResource
@@ -98,7 +100,10 @@ internal fun BirthdaysPage(ui: ContactsUi, onContact: (String) -> Unit) {
         LazyColumn(Modifier.fillMaxSize()) {
             items(items, key = { it.contactId }) { b ->
                 // 2월 29일이 있게 윤년으로 적는다.
-                val date = if (b.month == today.month.ordinal + 1 && b.day == today.day) stringResource(Res.string.friend_birthday_today) else LocalDate(2000, b.month, b.day).monthDay()
+                // 평년에는 2월 28일이 2월 29일생의 오늘이다(알림과 같다).
+                val leapEve = b.month == 2 && b.day == 29 && today.day == 28 && today.plus(1, DateTimeUnit.DAY).month.ordinal == 2
+                val isToday = leapEve || (b.month == today.month.ordinal + 1 && b.day == today.day)
+                val date = if (isToday) stringResource(Res.string.friend_birthday_today) else LocalDate(2000, b.month, b.day).monthDay()
                 ListRow(b.name, detail = date, onClick = { onContact(b.contactId) }, leading = { InitialAvatar(b.name) })
             }
         }
