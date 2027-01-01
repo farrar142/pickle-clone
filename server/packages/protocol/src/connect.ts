@@ -1,3 +1,4 @@
+import type { PhoneAccessKind } from './deviceData.js';
 import type { PeerShare } from './remaining.js';
 import type { AppPlatform } from './auth.js';
 // 메일·일정 연결의 설정·API·카드 상태(명세 06).
@@ -233,7 +234,7 @@ export function parseActionModes(v: unknown): Partial<ActionModes> | null {
 export type PendingActionState = 'open' | 'approved' | 'done' | 'failed' | 'dismissed' | 'expired';
 
 /** 연결 카드가 여는 곳: 서버의 연결이거나 그 휴대폰의 캘린더. */
-export type ConnectTarget = ConnectProvider | 'device-calendar' | 'phonebook';
+export type ConnectTarget = ConnectProvider | 'device-calendar' | 'phonebook' | `phone:${PhoneAccessKind}`;
 
 /** `connect-card@1` 의 상태. */
 export interface ConnectCardState {

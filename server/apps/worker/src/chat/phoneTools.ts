@@ -1,12 +1,13 @@
 // 휴대폰의 알람·타이머와 사진 가져오기(명세 21 §16.31). 켠 휴대폰이 있을 때만 도구를 준다.
 import { and, eq, isNotNull, isNull, like } from 'drizzle-orm';
-import { PHONE_CLOCK_TOOL, PHONE_PHOTOS_TOOL, phoneToolSet, type AgentCall } from '@pickle/agent';
-import { artifacts, users } from '@pickle/db';
+import { PHONE_CLOCK_TOOL, PHONE_PHOTOS_TOOL, phoneAccessToolSet, phoneToolSet, REQUEST_PHONE_ACCESS, type AgentCall } from '@pickle/agent';
+import { artifacts, devices, sessions, users } from '@pickle/db';
 import { askPhoneDevices, phoneKinds, postMessage } from '@pickle/events';
-import { DEFAULT_TIME_ZONE, parseClockAsk, parseUploaded, PHONE_CLOCK, PHONE_PHOTO_LIMIT, PHONE_PHOTOS, type ClockAsk } from '@pickle/protocol';
+import { DEFAULT_TIME_ZONE, parseClockAsk, parseUploaded, PHONE_CLOCK, PHONE_PHOTO_LIMIT, PHONE_PHOTOS, type ClockAsk, type PhoneAccessKind } from '@pickle/protocol';
 import type { ChatToolResult, FeatureDeps, WorkerFeature } from '@pickle/core/base/feature.js';
 import { saidWithAttachments } from '@pickle/core/chat/attachments.js';
 import { deviceDeps } from '@pickle/core/base/device.js';
+import { offerConnectCard, RESUME_MS } from '@pickle/core/connect/reconnect.js';
 import { phoneLines, readPhone } from '@pickle/core/connect/phoneData.js';
 import { DEVICE_NO_ANSWER_TEXT } from '../connect/deviceCalendar.js';
 
@@ -73,18 +74,59 @@ export async function runPhotos(deps: FeatureDeps, userId: string, messageId: st
   return brought.length ? { ok: true, text: `채팅에 가져왔다. 아래 내용을 보고 답한다.\n${brought.join('\n')}`, opens } : { ok: false, text: '사진을 가져오지 못했다.' };
 }
 
+const ACCESS_NAMES: Record<PhoneAccessKind, string> = { alarm: '알람·타이머', photos: '사진', steps: '걸음 수', reminders: '미리 알림', music: '음악', screen_time: '스크린 타임', location: '위치' };
+export const ACCESS_TITLES: Record<PhoneAccessKind, string> = {
+  alarm: '휴대폰의 알람·타이머 접근을 허용해 주세요',
+  photos: '휴대폰의 사진 접근을 허용해 주세요',
+  steps: '휴대폰의 걸음 수 접근을 허용해 주세요',
+  reminders: '휴대폰의 미리 알림 접근을 허용해 주세요',
+  music: '휴대폰의 음악 접근을 허용해 주세요',
+  screen_time: '휴대폰의 스크린 타임 접근을 허용해 주세요',
+  location: '휴대폰의 위치 접근을 허용해 주세요',
+};
+
+/** 로그인한 휴대폰에 있는데 아직 켜지 않은 것. 미리 알림은 아이폰에만 있다. */
+async function offKinds(deps: FeatureDeps, userId: string, on: Set<string>): Promise<PhoneAccessKind[]> {
+  const phones = await deps.db
+    .select({ platform: devices.platform })
+    .from(devices)
+    .innerJoin(sessions, and(eq(sessions.deviceId, devices.id), eq(sessions.userId, devices.userId)))
+    .where(and(eq(devices.userId, userId), isNull(sessions.revokedAt)));
+  if (!phones.length) return [];
+  const iphone = phones.some((p) => p.platform === 'ios');
+  return (Object.keys(ACCESS_NAMES) as PhoneAccessKind[]).filter((k) => !on.has(k) && (k !== 'reminders' || iphone));
+}
+
+async function askAccess(deps: FeatureDeps, ctx: { userId: string; messageId: string }, off: PhoneAccessKind[], input: unknown): Promise<Outcome & Pick<ChatToolResult, 'noticed' | 'endsTurn'>> {
+  const kind = off.find((k) => k === (input as { kind?: unknown } | null)?.kind);
+  if (!kind) return { ok: false, text: 'kind 는 도구에 적힌 것 가운데 하나다.' };
+  await offerConnectCard(deps, {
+    userId: ctx.userId,
+    messageId: ctx.messageId,
+    provider: `phone:${kind}`,
+    resumeUntil: new Date(deps.now().getTime() + RESUME_MS).toISOString(),
+    card: { title: ACCESS_TITLES[kind], body: '허용하면 하던 부탁을 이어서 할게요.', buttonLabel: '접근 허용' },
+  });
+  return { ok: true, noticed: true, endsTurn: true, text: `휴대폰의 ${ACCESS_NAMES[kind]} 허용 카드를 띄웠다.` };
+}
+
 export const phoneToolsFeature: WorkerFeature = {
   name: 'phone-tools',
   async chatTools(deps, ctx) {
     const on = await phoneKinds(deps.db, ctx.userId);
     const have = { clock: on.has('alarm'), photos: on.has('photos') };
-    if (!have.clock && !have.photos) return null;
+    const off = await offKinds(deps, ctx.userId, on);
+    if (!have.clock && !have.photos && !off.length) return null;
     return {
-      tools: phoneToolSet(have),
+      tools: { ...phoneToolSet(have), ...(off.length ? phoneAccessToolSet(off) : {}) },
       ownsTime: [PHONE_PHOTOS_TOOL],
       run: async (calls: AgentCall[]) => {
         const results: ChatToolResult[] = [];
         for (const call of calls) {
+          if (call.name === REQUEST_PHONE_ACCESS) {
+            results.push({ call, ...(await askAccess(deps, ctx, off, call.input)) });
+            continue;
+          }
           const got = call.name === PHONE_CLOCK_TOOL ? await runClock(deps, ctx.userId, call.input) : await runPhotos(deps, ctx.userId, ctx.messageId, call.input);
           results.push({ call, ...got });
         }

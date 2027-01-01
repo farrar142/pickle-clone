@@ -1,7 +1,8 @@
 // 휴대폰 데이터 켜기·끄기·공개 범위(명세 21 §16.31).
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { deviceRequests, userLocations, users } from '@pickle/db';
+import { cards, deviceRequests, messages, userLocations, users } from '@pickle/db';
+import { offerConnectCard } from '@pickle/core/connect/reconnect.js';
 import { LOCATION_KEEP_MS, phoneKinds, sweepLocations } from '@pickle/events';
 import { bearer, createHarness, newSession, type Harness, type Session } from './helpers.js';
 
@@ -17,6 +18,35 @@ afterAll(async () => {
 const call = (s: Session, method: 'GET' | 'PUT' | 'DELETE' | 'PATCH', url: string, payload?: object) => h.app.inject({ method, url, headers: bearer(s), ...(payload ? { payload } : {}) });
 
 describe('휴대폰 데이터', () => {
+  it('부탁하던 중에 띄운 카드는 켜면 닫고 그 부탁을 이어 간다', async () => {
+    const s = await newSession(h);
+    const userId = s.user.id;
+    await h.t.db.update(users).set({ onboardingStep: 'done' }).where(eq(users.id, userId));
+    const id = (await call(s, 'GET', '/v1/phone-data')).json().deviceId as string;
+    const [asked] = await h.t.db.insert(messages).values({ userId, role: 'user', kind: 'text', body: { text: '여기 날씨 어때?' }, clientId: 'q', seq: 1 }).returning();
+    const offer = (provider: 'phone:location' | 'phone:music' | 'device-calendar', until: number) =>
+      offerConnectCard({ db: h.t.db, redis: h.redis }, { userId, messageId: asked!.id, provider, resumeUntil: new Date(until).toISOString(), card: { title: '허용해 주세요', body: '', buttonLabel: '접근 허용' } });
+    const turns = () => h.chatJobs.filter((j) => j.userId === userId).length;
+    const said = async () => (await h.t.db.select().from(messages).where(eq(messages.userId, userId))).filter((m) => m.role === 'user').map((m) => (m.body as { text: string }).text);
+
+    await offer('phone:location', h.clock.now + 60_000);
+    expect((await call(s, 'PUT', `/v1/devices/${id}/phone-data/location`)).statusCode).toBe(204);
+    await h.waitJobs(userId, 1);
+    expect(await said()).toEqual(['여기 날씨 어때?', '접근을 허용했어요. 하던 부탁을 이어서 해 주세요.']);
+    expect((await h.t.db.select().from(cards).where(eq(cards.userId, userId))).map((c) => (c.state as { status: string }).status)).toEqual(['done']);
+    await call(s, 'PUT', `/v1/devices/${id}/phone-data/location`);
+    expect(turns()).toBe(1);
+
+    await offer('device-calendar', h.clock.now + 60_000);
+    expect((await call(s, 'PUT', `/v1/devices/${id}/calendar`)).statusCode).toBe(204);
+    await h.waitJobs(userId, 2);
+
+    // 하루가 지난 카드는 닫기만 한다.
+    await offer('phone:music', h.clock.now - 1);
+    await call(s, 'PUT', `/v1/devices/${id}/phone-data/music`);
+    expect(turns()).toBe(2);
+  });
+
   it('자기 휴대폰에서만 켜고, 끄면 기다리던 요청을 닫는다', async () => {
     const s = await newSession(h);
     const me = (await call(s, 'GET', '/v1/phone-data')).json();

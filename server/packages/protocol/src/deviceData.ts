@@ -9,6 +9,8 @@ export const PHONE_LOCATION_BACKGROUND = 'location_background';
 /** 기기마다 켜는 것. `alarm` 은 알람·타이머다. */
 export const PHONE_KINDS = ['alarm', ...PHONE_READ_KINDS, PHONE_LOCATION, PHONE_LOCATION_BACKGROUND] as const;
 export type PhoneKind = (typeof PHONE_KINDS)[number];
+/** 대화에서 허용을 부탁하는 것. 백그라운드 위치는 설정에서만 켠다. */
+export type PhoneAccessKind = Exclude<PhoneKind, typeof PHONE_LOCATION_BACKGROUND>;
 /** 남에게 말해도 되는지를 정하는 것. 일정은 캘린더를 켠 기기에서 읽는다. */
 export const PHONE_SHARE_KINDS = ['calendar', ...PHONE_READ_KINDS] as const;
 export type PhoneShareKind = (typeof PHONE_SHARE_KINDS)[number];
