@@ -282,7 +282,7 @@ describe('허락 요청', () => {
     const bad = await seedTask(e, userId, [ask('p1', { options: [{ label: '네' }] })]);
     handler = () => textReply('그만할게요');
     await run(bad.taskId);
-    expect(scripted.seen.at(-1)!.json).toContain('options 는 2~3개');
+    expect(scripted.seen.at(-1)!.json).toContain('options 는 2~6개');
     const capped = await seedTask(e, userId, [ask('p1')]);
     await run(capped.taskId, { maxAsksPerTask: 0 });
     expect(scripted.seen.at(-1)!.json).toContain('하지 않고');
