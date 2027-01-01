@@ -318,7 +318,7 @@
           "required": ["id"],
           "properties": {
             "type": { "const": "connection.updated" },
-            "payload": { "type": "object", "required": ["connectionId"], "additionalProperties": false, "properties": { "connectionId": { "type": "string" } } }
+            "payload": { "type": "object", "required": ["connectionId"], "additionalProperties": false, "properties": { "connectionId": { "type": "string" }, "linked": { "type": "string" }, "naverSetup": { "type": "string" } } }
           }
         },
         {

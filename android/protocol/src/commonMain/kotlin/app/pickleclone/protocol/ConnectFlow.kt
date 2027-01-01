@@ -3,6 +3,7 @@ package app.pickleclone.protocol
 import kotlin.concurrent.Volatile
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
 
 /** 열려는 연결. [connectionId] 는 「다시 연결」, [actionId] 는 채팅의 연결 카드에서 온 것. */
@@ -12,6 +13,10 @@ data class ConnectRequest(val provider: String = GOOGLE, val connectionId: Strin
         const val NAVER = "naver"
     }
 }
+
+/** [key] 는 이 휴대폰만 가진 비공개 키. */
+@Serializable
+data class PendingNaverSetup(val userId: String, val taskId: String, val key: String, val actionId: String? = null)
 
 enum class ConnectProblem { Denied, Expired, Failed, Network, NoScope, InUse, WrongAccount, AccessOff, NaverLogin }
 
@@ -67,6 +72,20 @@ class ConnectFlow(
 
     /** 결과 이벤트를 기다리는 공급자. 동의 화면을 닫고 만 흐름의 실패는 알리지 않는다. */
     @Volatile private var awaiting: String? = null
+
+    /** 설정 맡기기의 비밀번호를 기다리는 중이면 그 작업. */
+    fun pendingSetup(): PendingNaverSetup? {
+        val saved = store.naverSetup() ?: return null
+        val pending = runCatching { WireJson.decodeFromString<PendingNaverSetup>(saved) }.getOrNull()
+        return pending?.takeIf { it.userId == sessions.current()?.userId }
+    }
+
+    fun keepSetup(taskId: String, key: String, actionId: String?) {
+        val userId = sessions.current()?.userId ?: return
+        store.setNaverSetup(WireJson.encodeToString(PendingNaverSetup.serializer(), PendingNaverSetup(userId, taskId, key, actionId)))
+    }
+
+    fun dropSetup() = store.setNaverSetup(null)
 
     fun leaveNaver() {
         _naver.value = null
@@ -194,12 +213,12 @@ class ConnectFlow(
      * 네이버 연결. 로그인 확인은 서버가 뒤에서 하고 결과는 이벤트로 온다.
      * [record] 는 애플리케이션 비밀번호의 암호화 기록, [bind] 는 그 서명. 보냈으면 null.
      */
-    suspend fun connectNaver(request: ConnectRequest, address: String, record: JsonObject, bind: String): ConnectStart.Failed? {
+    suspend fun connectNaver(request: ConnectRequest, address: String, record: JsonObject, bind: String, setupTaskId: String? = null): ConnectStart.Failed? {
         // 결과 이벤트가 응답보다 먼저 올 수 있다.
         awaiting = ConnectRequest.NAVER
         account = address
         _naver.value = NaverAttempt.Waiting
-        val failed = when (val r = sessions.authorized { api.connectNaver(it, address, record, bind, request.connectionId, request.actionId) }) {
+        val failed = when (val r = sessions.authorized { api.connectNaver(it, address, record, bind, request.connectionId, request.actionId, setupTaskId) }) {
             is ApiResult.Ok -> null
             is ApiResult.Failure -> ConnectStart.Failed(r.error?.code.orEmpty())
             is ApiResult.NetworkError -> ConnectStart.Failed(null)

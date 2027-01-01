@@ -2,6 +2,7 @@
 import { createHash, generateKeyPairSync, randomBytes, sign } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { putSealedSetup } from '@pickle/core/connect/setupSealed.js';
 import { connectFlows, connections, pendingActions, syncJobs, users, vaultKeys } from '@pickle/db';
 import { loadConnectSettings } from '@pickle/protocol';
 import { itemBindBytes } from '@pickle/vault';
@@ -200,7 +201,8 @@ describe('네이버 설정 맡기기', () => {
   it('켠 서버만 목록에 알리고 받는다. 키와 접근이 있어야 작업을 줄 세운다', async () => {
     const s = await newUser();
     const list = async () => (await h.app.inject({ method: 'GET', url: '/v1/connections', headers: bearer(s) })).json<{ naverSetup?: { taskId: string | null } }>().naverSetup;
-    const ask = () => post(s, '/v1/connections/naver/setup', {});
+    const publicKey = 'A'.repeat(43);
+    const ask = () => post(s, '/v1/connections/naver/setup', { publicKey });
     expect([await list(), (await ask()).statusCode]).toEqual([undefined, 404]);
 
     settings.naverSetup = { mailSettingsUrl: 'https://mail.example/settings', securityUrl: 'https://id.example/security' };
@@ -210,9 +212,22 @@ describe('네이버 설정 맡기기', () => {
       const first = await ask();
       expect(first.statusCode).toBe(202);
       const { taskId } = first.json<{ taskId: string }>();
+      expect(first.json()).toEqual({ taskId, publicKey });
+      expect((await post(s, '/v1/connections/naver/setup', {})).statusCode).toBe(400);
+      // 다른 휴대폰이 다시 눌러도 처음 부탁한 키가 남는다.
+      expect((await post(s, '/v1/connections/naver/setup', { publicKey: 'B'.repeat(43) })).json()).toEqual({ taskId, publicKey });
+
+      const sealedUrl = { method: 'GET' as const, url: `/v1/connections/naver/setup/${taskId}`, headers: bearer(s) };
+      expect((await h.app.inject(sealedUrl)).statusCode).toBe(404);
+      const sealed = { email: null, enc: 'e', ct: 'c', connectionId: null };
+      await putSealedSetup(h.redis, { userId: s.user.id, taskId, cardId: 'card', sealed });
+      expect((await h.app.inject(sealedUrl)).json()).toEqual(sealed);
+      expect((await h.app.inject({ ...sealedUrl, headers: bearer(await newSession(h)) })).statusCode).toBe(404);
+      expect((await h.app.inject({ ...sealedUrl, method: 'DELETE' })).statusCode).toBe(204);
+      expect((await h.app.inject(sealedUrl)).statusCode).toBe(404);
       expect(jobs).toEqual([{ kind: 'naver_setup', userId: s.user.id, taskId }]);
       // 진행 중인 설정 작업은 하나이고 목록에 싣는다(취소할 때 쓴다).
-      expect([(await ask()).json(), jobs.length, await list()]).toEqual([{ taskId }, 1, { taskId }]);
+      expect([(await ask()).json(), jobs.length, await list()]).toEqual([{ taskId, publicKey }, 1, { taskId }]);
       secrets.off.add(s.user.id);
       expect((await ask()).json()).toMatchObject({ error: { code: 'access_off' } });
     } finally {

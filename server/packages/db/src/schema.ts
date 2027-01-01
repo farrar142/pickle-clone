@@ -814,8 +814,6 @@ export const connections = pgTable(
     granted: jsonb('granted'),
     keyRecord: jsonb('key_record'),
     bind: text('bind'),
-    /** 서버가 만든 기록(설정 맡기기, 명세 21 §10). 앱의 `bind` 서명 없이 연다. */
-    serverSealed: boolean('server_sealed').notNull().default(false),
     status: text('status').$type<'connected' | 'reconnect' | 'disconnecting'>().notNull().default('connected'),
     cursors: jsonb('cursors'),
     nextSyncAt: ts('next_sync_at'),

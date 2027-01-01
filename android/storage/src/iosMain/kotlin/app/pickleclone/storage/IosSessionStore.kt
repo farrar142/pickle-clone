@@ -49,7 +49,7 @@ class IosSessionStore(
     override fun clear() {
         if (file.get(ACCESS) != null) file.edit(mapOf(SIGNED_IN to "1"))
         writeCache { listOf(ARCHIVE, CHAT, DRAFT, READ_SEQ).associateWith { null } }
-        file.edit(listOf(ACCESS, REFRESH, USER, READY, LOOK).associateWith { null })
+        file.edit(listOf(ACCESS, REFRESH, USER, READY, LOOK, NAVER_SETUP).associateWith { null })
     }
 
     override fun wipe() {
@@ -70,6 +70,10 @@ class IosSessionStore(
     override fun connectVerifier(): String? = read(CONNECT_VERIFIER)
 
     override fun setConnectVerifier(verifier: String?) = write(CONNECT_VERIFIER, verifier)
+
+    override fun naverSetup(): String? = read(NAVER_SETUP)
+
+    override fun setNaverSetup(value: String?) = write(NAVER_SETUP, value)
 
     override fun pendingContact(): String? = read(CONTACT)
 
@@ -119,6 +123,7 @@ class IosSessionStore(
         const val TRUST = "trust:"
         const val VERIFIER = "verifier"
         const val CONNECT_VERIFIER = "connect_verifier"
+        const val NAVER_SETUP = "naver_setup"
         const val DEVICE = "device"
         const val READY = "ready_pickle"
         const val LOOK = "pickle_look"

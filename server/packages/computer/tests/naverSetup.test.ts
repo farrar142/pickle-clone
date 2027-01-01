@@ -10,7 +10,7 @@ const urls: NaverSetupUrls = { mailSettingsUrl: 'https://mail.naver.com/v2/setti
 // 누가 봐도 가짜인 값
 const APP_PASSWORD = 'FAKE APPP WDZZ';
 
-const site = { loggedIn: true, twoFactor: true, changed: false, saved: '', named: '' };
+const site = { loggedIn: true, twoFactor: true, changed: false, saved: '', named: '', account: true };
 
 const route: Route = (_req, res, u) => {
   if (u.pathname === '/go') return redirect(res, urls.securityUrl);
@@ -27,7 +27,7 @@ const route: Route = (_req, res, u) => {
   if (u.hostname === 'mail.naver.com') {
     return html(
       res,
-      `<p>fake.user@naver.com</p><fieldset><legend>IMAP/SMTP 설정</legend><label><input type="radio" name="imap" id="on"> 사용함</label><label><input type="radio" name="imap" checked> 사용 안 함</label></fieldset>
+      `<p>other.person@naver.com 님이 보낸 메일</p>${site.account ? '<div aria-label="로그인한 계정">내 계정 fake.user@naver.com</div>' : ''}<fieldset><legend>IMAP/SMTP 설정</legend><label><input type="radio" name="imap" id="on"> 사용함</label><label><input type="radio" name="imap" checked> 사용 안 함</label></fieldset>
       <button onclick="fetch('/save?imap=' + on.checked).then(() => done.textContent = '저장했어요')">저장</button><p role="status" id="done"></p>`,
     );
   }
@@ -51,7 +51,7 @@ describe.skipIf(!exe)('네이버 메일 설정 스크립트 — 실제 Chromium 
     session = await BrowserSession.connect(chrome.cdpUrl, { actionTimeoutMs: 3000 });
     tools = new ComputerTools({ taskId: 'task-1', browser: session, guardNaverSecurity: true, outputs: { put: async () => 'ref' }, fs: { exec: async () => ({ exitCode: 0, stdout: '', stderr: '' }), writeFile: async () => {} } });
   });
-  beforeEach(() => void Object.assign(site, { loggedIn: true, twoFactor: true, changed: false, saved: '', named: '' }));
+  beforeEach(() => void Object.assign(site, { loggedIn: true, twoFactor: true, changed: false, saved: '', named: '', account: true }));
   afterAll(async () => {
     await session?.close();
     await chrome?.stop();
@@ -61,6 +61,10 @@ describe.skipIf(!exe)('네이버 메일 설정 스크립트 — 실제 Chromium 
   it('IMAP 을 켜고 2단계 인증을 확인한 뒤 앱 비밀번호를 만들고 화면을 닫는다', async () => {
     const script = session.setup(urls);
     expect(await script.enableMail()).toEqual({ email: 'fake.user@naver.com' });
+    // 계정 자리가 없으면 본문의 다른 주소를 집지 않는다.
+    site.account = false;
+    expect(await script.enableMail()).toEqual({ email: null });
+    site.account = true;
     expect(site.saved).toBe('true');
     expect(await script.twoFactor()).toBe('on');
     expect(await script.createAppPassword('Pickle')).toEqual({ password: APP_PASSWORD.replaceAll(' ', '') });
