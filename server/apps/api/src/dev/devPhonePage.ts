@@ -4,7 +4,7 @@ export const DEV_PHONE_HTML = `<!doctype html>
 <html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>개발용 받는 화면</title>
 <style>
 :root{--bg:#FBF9F4;--surface:#fff;--ink:#1B1C19;--primary:#1E6B45;--on-primary:#fff;--danger:#A8322D;--line:#E4E1D8;--radius:12px}
-body{font-family:system-ui,sans-serif;background:var(--bg);color:var(--ink);margin:0 auto;max-width:480px;padding:16px}
+body{font-family:"Apple SD Gothic Neo","Hiragino Sans",system-ui,sans-serif;background:var(--bg);color:var(--ink);margin:0 auto;max-width:480px;padding:16px}
 [hidden]{display:none!important}
 section{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:16px;margin-bottom:12px}
 h1{font-size:20px}h2{font-size:17px;margin:0 0 4px}p{margin:4px 0}

@@ -1,5 +1,5 @@
 // 맡긴 일을 처음부터 끝까지(명세 21 §16.18): 가짜 사이트 + 실제 Chromium + 실제 컴퓨터 도구, 모델만 대본이다.
-// 서류 발급·신청, 항공권 예약, 거래 내역 분석. 실제 사이트에는 붙지 않는다.
+// 서류 발급·신청, 항공권 예약, 거래 내역 분석, 취소표를 지켜보다 예매. 실제 사이트에는 붙지 않는다.
 import { createServer } from 'node:http';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import type { AddressInfo } from 'node:net';
@@ -8,10 +8,18 @@ import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { BrowserSession, ComputerTools, type ComputerFs, type Launcher } from '@pickle/computer';
+import { runAutomationJob, sweepAutomations } from '@pickle/core/automation/engine.js';
+import { gatedPush } from '@pickle/core/notify/gate.js';
+import type { FeatureDeps } from '@pickle/core/base/feature.js';
 import { artifacts, messages, permissionRequests, tasks } from '@pickle/db';
+import { createAutomation } from '@pickle/events';
+import { loadConnectSettings } from '@pickle/protocol';
 import { MemoryStore } from '@pickle/storage';
 import { answerPermission } from '../../../api/src/permission.js';
 import { findChromium, launchChromium, type RunningChromium } from '../../../../packages/computer/tests/chromium.js';
+import { sharedKey } from '../../src/watch/shared.js';
+import type { PageFetcher } from '../../src/watch/pageFetcher.js';
+import { webWatcher } from '../../src/watch/watcher.js';
 import { LauncherComputer, type ComputerBackend } from '../../src/computer/launcherComputer.js';
 import { runTask } from '../../src/run/task.js';
 import { scriptedRouter, seedTask, textReply, toolReply, type Prompt } from '../computerHelpers.js';
@@ -29,7 +37,12 @@ const PAGES: Record<string, string> = {
   '/air/pay': page('결제', form('/air/done', '<p>합계 59,000원</p><button>결제하기</button>')),
   '/air/done': page('예약 확정', '<p>예약 번호 AB12CD</p><label>카드 번호 <input value="4111 1111 1111 1111" autocomplete="cc-number"></label>'),
   '/bank': page('거래 내역', '<table><tr><th>날짜</th><th>내용</th><th>금액</th></tr><tr><td>12-01</td><td>커피</td><td>4,500</td></tr><tr><td>12-02</td><td>교통</td><td>1,400</td></tr></table><a href="/bank/file" download>내역 내려받기</a>'),
+  '/show/book': page('좌석 선택', form('/show/pay', '<label>예매자 <input name="who"></label><button>다음</button>')),
+  '/show/pay': page('결제', form('/show/done', '<p>합계 77,000원</p><button>결제하기</button>')),
+  '/show/done': page('예매 확정', '<p>예매 번호 ZZ99</p>'),
 };
+const show = (open: boolean) =>
+  `<!doctype html><meta charset="utf-8"><title>공연</title><script type="application/ld+json">{"@type":"Product","offers":{"price":77000,"priceCurrency":"KRW","availability":"https://schema.org/${open ? 'InStock' : 'OutOfStock'}"}}</script><main><h1>공연</h1>${open ? '<a href="/show/book">좌석 고르기</a>' : '<p>매진</p>'}</main>`;
 const FILES: Record<string, { name: string; type: string; body: string }> = {
   '/civil/file': { name: 'certificate.pdf', type: 'application/pdf', body: '%PDF-1.7 stub' },
   '/bank/file': { name: 'history.csv', type: 'text/csv', body: 'date,memo,amount\n12-01,coffee,4500\n12-02,bus,1400\n' },
@@ -50,6 +63,7 @@ describe.skipIf(!exe)('브라우저에 맡긴 일 시나리오', () => {
   let origin = '';
   let downloadDir = '';
   const hits: string[] = [];
+  let seatsOpen = false;
   const store = new MemoryStore();
   const server = createServer((req, res) => {
     const path = new URL(req.url ?? '/', 'http://x').pathname;
@@ -59,8 +73,9 @@ describe.skipIf(!exe)('브라우저에 맡긴 일 시나리오', () => {
       res.writeHead(200, { 'content-type': file.type, 'content-disposition': `attachment; filename="${file.name}"` });
       return res.end(file.body);
     }
-    res.writeHead(PAGES[path] ? 200 : 404, { 'content-type': 'text/html; charset=utf-8' });
-    res.end(PAGES[path] ?? '');
+    const body = path === '/show' ? show(seatsOpen) : PAGES[path];
+    res.writeHead(body ? 200 : 404, { 'content-type': 'text/html; charset=utf-8' });
+    res.end(body ?? '');
   });
 
   // 컨테이너의 `/fs` 자리는 이 기계의 파일로 갈음한다(브라우저도 이 기계에서 돈다).
@@ -95,8 +110,7 @@ describe.skipIf(!exe)('브라우저에 맡긴 일 시나리오', () => {
     await e.close();
   });
 
-  /** 대본대로 돌리고, 뜨는 허락 카드는 모두 첫 버튼으로 답한다. */
-  async function run(start: string, userId: string, turns: Turn[]) {
+  const makeComputer = () => {
     const running = new Set<string>();
     const cdp = new URL(chrome.cdpUrl);
     const launcher: Launcher = {
@@ -106,7 +120,12 @@ describe.skipIf(!exe)('브라우저에 맡긴 일 시나리오', () => {
       ensureVolume: async () => {},
       removeVolume: async () => {},
     };
-    const computer = new LauncherComputer({ launcher, backend, waitReady: async () => {} });
+    return new LauncherComputer({ launcher, backend, waitReady: async () => {} });
+  };
+
+  /** 대본대로 돌리고, 뜨는 허락 카드는 모두 첫 버튼으로 답한다. */
+  async function run(start: string, userId: string, turns: Turn[]) {
+    const computer = makeComputer();
     let i = 0;
     const { router, seen } = scriptedRouter((p) => {
       const turn = turns[i++]?.(p) ?? '마쳤어요';
@@ -187,5 +206,77 @@ describe.skipIf(!exe)('브라우저에 맡긴 일 시나리오', () => {
     expect(r.asked).toEqual([]);
     expect(r.files.map((f) => [f.name, f.source, f.tainted])).toEqual([['history.csv', new URL(origin).host, true]]);
     expect((await e.t.db.select().from(messages).where(eq(messages.userId, userId))).map((m) => JSON.stringify(m.body)).join('')).toContain('5,900원');
+  }, 20_000);
+
+  it.each([
+    { action: 'task', what: '부탁받았으면 예매하고 결제는 허락 카드에서 멈춘다' },
+    { action: 'notify', what: '부탁받지 않았으면 알리기만 한다' },
+  ] as const)('취소표($action): 매진에서 자리가 나면 알리고, $what', async ({ action }) => {
+    const userId = await newSettingUser(e);
+    let now = new Date();
+    const push = { sendTaskDone: async () => {}, sendPermissionRequest: async () => {}, sendNotice: async () => {} };
+    const deps = { db: e.t.db, redis: e.redis, now: () => now, push: gatedPush(e.t.db, push, () => now), connect: loadConnectSettings({}), queues: e.queues } as unknown as FeatureDeps;
+    const fetcher: PageFetcher = {
+      fetch: async (url) => {
+        const res = await fetch(url);
+        return { ok: true, status: res.status, url, contentType: 'text/html', text: await res.text() };
+      },
+    };
+    const watchers = [webWatcher({ fetcher, takeExtract: async () => ({ ok: true }) })];
+    const url = `${origin}/show`;
+    const check = async () => {
+      await sweepAutomations(deps, { enabled: true, watchers });
+      for (const job of await e.queues.automations.getJobs(['waiting', 'delayed'])) {
+        await job.remove();
+        await runAutomationJob(deps, watchers, job.data);
+      }
+    };
+    const said = async () => (await e.t.db.select().from(messages).where(eq(messages.userId, userId))).map((m) => JSON.stringify(m.body)).join('\n');
+    const made = () => e.t.db.select().from(tasks).where(eq(tasks.userId, userId));
+
+    seatsOpen = false;
+    await e.redis.del(sharedKey('page', url));
+    await createAutomation(e.t.db, e.redis, { userId, title: '취소표', instruction: '자리가 나면 예매해 줘', trigger: { type: 'web', url, watch: 'stock', seats: true }, action, options: { repeat: 'once', ringAtNight: false } }, now);
+    await check();
+    expect(await said()).not.toContain('지금 살 수 있어요');
+    expect(await made()).toEqual([]);
+
+    seatsOpen = true;
+    now = new Date(now.getTime() + 10 * 60_000);
+    // 나눠 받은 답의 수명은 Redis 의 시계라 지워서 당긴다.
+    await e.redis.del(sharedKey('page', url));
+    await check();
+    if (action === 'notify') {
+      expect(await said()).toContain('지금 살 수 있어요');
+      expect(await made()).toEqual([]);
+      return;
+    }
+    const [task] = await made();
+    const turns: Turn[] = [
+      () => ({ name: 'browser_open', input: { url } }),
+      () => ({ name: 'browser_read' }),
+      (p) => ({ name: 'browser_click', input: { ref: ref(p, 'link', '좌석 고르기') } }),
+      () => ({ name: 'browser_read' }),
+      (p) => ({ name: 'browser_type', input: { ref: ref(p, 'textbox', '예매자'), text: '홍길동' } }),
+      (p) => ({ name: 'browser_click', input: { ref: ref(p, 'button', '다음') } }),
+      () => ({ name: 'browser_read' }),
+      () => ({ name: 'ask_permission', input: { emoji: '🎫', title: '예매를 결제할까요?', rows: [{ label: '합계', value: '77,000원' }], options: [{ label: '결제하기' }, { label: '그만두기' }] } }),
+    ];
+    let i = 0;
+    const { router } = scriptedRouter((p) => {
+      const turn = turns[i++]?.(p) ?? '마쳤어요';
+      return typeof turn === 'string' ? textReply(turn) : toolReply([{ id: `s${i}`, name: turn.name, input: turn.input ?? {} }]);
+    });
+    const events = await collectEvents(e, userId);
+    const done = runTask({ db: e.t.db, redis: e.redis, router, computer: makeComputer(), store }, task!.id);
+    await events.until(() => events.got.some((g) => g.type === 'card.created' && (g.payload as { bundleRef: string }).bundleRef === 'permission-card@2'));
+    const open = (await e.t.db.select().from(permissionRequests).where(eq(permissionRequests.taskId, task!.id))).filter((r) => r.status === 'open');
+    expect(open.map((r) => r.title)).toEqual(['예매를 결제할까요?']);
+    expect(hits).toContain('/show/pay');
+    expect(hits).not.toContain('/show/done');
+    // 그만두면 결제 단추는 눌리지 않은 채 끝난다.
+    expect(await answerPermission({ db: e.t.db, redis: e.redis, now: Date.now }, { userId, requestId: open[0]!.id, optionId: 'o2' })).toBe('ok');
+    await done;
+    expect(hits).not.toContain('/show/done');
   }, 20_000);
 });

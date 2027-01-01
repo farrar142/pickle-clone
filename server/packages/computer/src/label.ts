@@ -91,6 +91,12 @@ export function stepLabel(tool: string, input: unknown, ctx: LabelContext = {}):
       if (ctx.failed) return site ? `${site} 페이지를 읽지 못했어요` : '페이지를 읽지 못했어요';
       return site ? `${site} 페이지를 읽었어요` : '페이지를 읽었어요';
     }
+    case 'get_weather':
+      return ctx.failed ? '날씨를 확인하지 못했어요' : '날씨를 확인했어요';
+    case 'find_route':
+      return ctx.failed ? '길을 찾지 못했어요' : '길을 찾았어요';
+    case 'get_traffic':
+      return ctx.failed ? '교통을 확인하지 못했어요' : '교통을 확인했어요';
     case 'make_image':
       return ctx.failed ? '그림을 만들지 못했어요' : '그림을 만들었어요';
     case 'edit_image':

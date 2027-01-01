@@ -11,6 +11,8 @@ import { runTask } from '../../worker/src/run/task.js';
 import { UserLock } from '@pickle/core/base/userLock.js';
 import { loadCallSettings } from '@pickle/protocol';
 import { CALL_CARD_TEXT, phoneFeature } from '@pickle/core/phone/phoneFeature.js';
+import { createTravelFeature } from '@pickle/core/travel/feature.js';
+import { stubWeather } from '@pickle/core/travel/services.js';
 import { CALL_ALLOWED_TOOLS } from '../src/tools.js';
 import { BUSY_TEXT, BYE_TEXT, createCallTurn, GIVE_UP_TEXT, REFUSED_TEXT, STARTED_TEXT, STOPPED_TEXT, USAGE_BYE_TEXT, type CallTurnDeps, type CallTurnInput } from '../src/turn.js';
 import { deferred, FakeComputer, scriptedRouter, SEARCH, seedTask, textReply, toolReply } from '../../worker/tests/computerHelpers.js';
@@ -97,6 +99,31 @@ describe('허용 도구', () => {
     expect({ said, kept }).toEqual({ said: `알겠어요.\n${CALL_CARD_TEXT}`, kept: [CALL_CARD_TEXT] });
     const [phone] = await e.t.db.select().from(phoneCalls).where(eq(phoneCalls.userId, u.userId));
     expect(phone).toMatchObject({ status: 'awaiting_approval', fromCallId: u.callId });
+  });
+
+  it('통화에서 날씨를 물으면 도구의 결과를 읽고 이어서 말한다', async () => {
+    const u = await caller();
+    const m = streaming((s) =>
+      s.json.includes('출처: 시험용')
+        ? textReply('지금 부산은 맑고 21도예요.')
+        : { content: [{ type: 'tool-call', toolCallId: 'w', toolName: 'get_weather', input: JSON.stringify({ place: '부산' }) }], finishReason: { unified: 'tool-calls', raw: 'x' }, usage: { inputTokens: { total: 1 }, outputTokens: { total: 1 } } },
+    );
+    const features = { list: [createTravelFeature({ weather: stubWeather(), route: null, map: null })], deps: { db: e.t.db, redis: e.redis, now: () => new Date(), router: m.router, queues: e.queues, push: {} as never, connect: undefined as never } };
+    expect(await collect(turnWith(m.router, { features })(input(u, '부산 날씨 알려 줘', u.bubble('부산 날씨 알려 줘'))))).toBe('지금 부산은 맑고 21도예요.');
+    expect(await tasksOf(u.userId)).toEqual([]);
+  });
+
+  it('통화에서 날씨와 컴퓨터 도구를 함께 부르면 날씨 결과도 작업에 넘긴다', async () => {
+    const u = await caller();
+    const use = (toolCallId: string, toolName: string, input: object) => ({ type: 'tool-call', toolCallId, toolName, input: JSON.stringify(input) });
+    const m = streaming(() => ({ content: [use('w', 'get_weather', { place: '부산' }), use('b', 'browser_open', { url: 'https://example.com' })], finishReason: { unified: 'tool-calls', raw: 'x' }, usage: { inputTokens: { total: 1 }, outputTokens: { total: 1 } } }));
+    const features = { list: [createTravelFeature({ weather: stubWeather(), route: null, map: null })], deps: { db: e.t.db, redis: e.redis, now: () => new Date(), router: m.router, queues: e.queues, push: {} as never, connect: undefined as never } };
+    expect(await collect(turnWith(m.router, { features })(input(u, '부산 날씨 보고 기차표 알아봐 줘', u.bubble('부산 날씨 보고 기차표 알아봐 줘'))))).toBe(STARTED_TEXT);
+    const [task] = await tasksOf(u.userId);
+    const computer = new FakeComputer();
+    const worker = scriptedRouter(() => textReply('알아봤어요.'));
+    await runTask({ db: e.t.db, redis: e.redis, router: worker.router, computer }, task!.id);
+    expect(JSON.stringify(worker.seen[0])).toContain('출처: 시험용');
   });
 
   it('도구 없이 카드를 올렸다는 말은 읽지 않고 한 번 다시 시키며, 그래도면 못 올렸다고 말한다', async () => {
