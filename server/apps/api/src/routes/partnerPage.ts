@@ -1,8 +1,8 @@
-// 업체의 파트너 등록 신청 화면(한·영·일). 스크립트 없이 폼 하나다.
+// 업체의 파트너 등록 신청 화면(한·영·일·번체 중국어·튀르키예어). 스크립트 없이 폼 하나다.
 import type { FastifyReply } from 'fastify';
-import { PARTNER_KINDS, type PartnerKind } from '@pickle/protocol';
+import { LOCALES, localeOf, PARTNER_KINDS, type Locale, type PartnerKind } from '@pickle/protocol';
 
-type Lang = 'ko' | 'en' | 'ja';
+type Lang = Locale;
 interface Words {
   title: string;
   name: string;
@@ -69,13 +69,42 @@ const WORDS: Record<Lang, Words> = {
     invalid: 'すべての欄を入力し、https のアドレスを指定してください。',
     full: '現在は申請を受け付けていません。',
   },
+  'zh-Hant': {
+    title: '合作夥伴申請',
+    name: '服務名稱',
+    kind: '類別',
+    kinds: { travel: '旅遊', gift: '禮物', business: '商務', proxy: '代辦', consult: '諮詢', signature: '簽署' },
+    method: '方式',
+    browser: '瀏覽器',
+    mcp: 'MCP + OAuth',
+    url: '網址(https)',
+    description: '介紹',
+    contact: '聯絡方式',
+    submit: '送出申請',
+    done: '已收到申請。核准後會列入清單。',
+    invalid: '請填寫所有欄位，並使用 https 網址。',
+    full: '目前無法受理申請。',
+  },
+  tr: {
+    title: 'İş ortağı başvurusu',
+    name: 'Hizmet adı',
+    kind: 'Kategori',
+    kinds: { travel: 'Seyahat', gift: 'Hediye', business: 'İş', proxy: 'Aracılık', consult: 'Danışma', signature: 'İmza' },
+    method: 'Yöntem',
+    browser: 'Tarayıcı',
+    mcp: 'MCP + OAuth',
+    url: 'Adres (https)',
+    description: 'Tanıtım',
+    contact: 'İletişim',
+    submit: 'Başvur',
+    done: 'Başvurunu aldık. Onaylanınca listede görünür.',
+    invalid: 'Tüm alanları doldur ve https adresi yaz.',
+    full: 'Şu anda başvuru alınmıyor.',
+  },
 };
 
-/** `?lang=` 이나 `Accept-Language` 의 앞 두 글자. 모르면 한국어. */
-const langOf = (asked: string | undefined): Lang => {
-  const head = asked?.slice(0, 2).toLowerCase();
-  return head === 'en' || head === 'ja' ? head : 'ko';
-};
+/** `?lang=` 이나 `Accept-Language` 의 앞 언어. 모르면 한국어. */
+const langOf = (asked: string | undefined): Lang => LOCALES.find((l) => l === asked) ?? localeOf(asked);
 
 export function applyPage(reply: FastifyReply, status: number, asked: string | undefined, state?: 'done' | 'invalid' | 'full') {
   const lang = langOf(asked);

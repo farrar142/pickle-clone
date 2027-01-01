@@ -60,9 +60,9 @@ export function askedStyle(said: string): SpeechStyle | null {
 
 /** 그러겠다·바꿨다는 답. */
 export const claimsStyle = (reply: string): boolean =>
-  /할게|할께|하겠|말할|그럴게|드릴게|드리겠|바꿨|바꿀게|알겠|좋아|오케이|\bok(?:ay)?\b|\bsure\b|\bI(?:'ll|’ll| will)\b|わかった|わかりました|了解|話すね|話します/i.test(reply);
+  /할게|할께|하겠|말할|그럴게|드릴게|드리겠|바꿨|바꿀게|알겠|좋아|오케이|\bok(?:ay)?\b|\bsure\b|\bI(?:'ll|’ll| will)\b|わかった|わかりました|了解|話すね|話します|好的|好喔|知道了|沒問題|tamam|peki|olur|konuşacağım/i.test(reply);
 
-/** 말투 화면에서 고르면 그대로 보내지는 말(ko·en·ja). */
+/** 말투 화면에서 고르면 그대로 보내지는 말(ko·en·ja·zh-Hant·tr). */
 const SCREEN_PHRASES: Record<string, SpeechStyle> = {
   '존댓말로 해 줘': 'polite',
   '편하게 말해 줘': 'casual',
@@ -70,6 +70,10 @@ const SCREEN_PHRASES: Record<string, SpeechStyle> = {
   'Talk casually': 'casual',
   '敬語で話して': 'polite',
   '気軽に話して': 'casual',
+  '請用敬語': 'polite',
+  '輕鬆一點說話': 'casual',
+  'Lütfen resmî konuş': 'polite',
+  'Rahat konuş': 'casual',
 };
 export const screenStyleOf = (text: string): SpeechStyle | null => (Object.hasOwn(SCREEN_PHRASES, text) ? SCREEN_PHRASES[text]! : null);
 

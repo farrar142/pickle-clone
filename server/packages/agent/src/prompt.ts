@@ -1,5 +1,5 @@
 import { APP_FACTS } from './appFacts.js';
-import { TRANSCRIPT_MARK, localize } from '@pickle/protocol';
+import { TRANSCRIPT_MARK, localize, type Locale, type Translated } from '@pickle/protocol';
 import { CARD_GUIDE, type RunningTask } from './cards.js';
 import { autonomyLines, strictAutonomy } from './autonomy.js';
 import { pcGuides, type PcTabsSupport } from './pc.js';
@@ -11,9 +11,12 @@ import { TAKEOVER_GUIDES } from './takeover.js';
 import { PROGRESS_GUIDE } from './progress.js';
 import { HUMAN_STEP_GUIDE, VAULT_GUIDES, VAULT_TURN_GUIDES, vaultSecretLine, type VaultSecret } from './vault.js';
 
+/** 안내(한국어)에서 그 말을 부르는 이름. */
+export const LANGUAGE_NAMES: Record<Translated, string> = { en: '영어', ja: '일본어', 'zh-Hant': '대만식 번체 중국어', tr: '튀르키예어' };
+
 /** 사용자가 방금 쓴 말이 한국어가 아닐 때 덧붙이는 줄. 안내와 이력이 한국어라 말 한 줄로는 따라오지 않는다. */
-export const saidLine = (said: 'en' | 'ja'): string => {
-  const name = said === 'en' ? '영어' : '일본어';
+export const saidLine = (said: Translated): string => {
+  const name = LANGUAGE_NAMES[said];
   return `- 사용자가 방금 쓴 말은 ${name}입니다. 답·작업 제목·알림 글·문서·가격 비교·사진과 파일의 설명처럼 사용자가 읽는 글은 모두 ${name}로 씁니다. 다른 사람에게 보내는 말은 이 줄과 관계없이 받는 사람에게 맞는 말로 씁니다. 전화의 purpose·items·disclose 는 통화에서 한국어로 말하므로 한국어로 쓰고, 카드에 보일 용건은 purposeShown 에 ${name}로 적습니다.`;
 };
 
@@ -21,24 +24,26 @@ export const saidLine = (said: 'en' | 'ja'): string => {
 const SAID_IN_ITS_OWN_WORDS = {
   en: 'IMPORTANT: The user’s latest message is in English. Reply in English only, even though these instructions are in Korean.',
   ja: '重要: ユーザーの直前のメッセージは日本語です。この指示が韓国語でも、日本語だけで返答してください。アプリの名前は「ピクル」で、「ピクルス」ではありません。',
+  'zh-Hant': '重要：使用者最新的訊息是中文。即使這些指示是韓文，也只能用台灣的繁體中文回覆，並用「你」稱呼使用者。',
+  tr: 'ÖNEMLİ: Kullanıcının son mesajı Türkçe. Bu talimatlar Korece olsa da yalnızca Türkçe yanıt ver ve kullanıcıya "sen" diye hitap et.',
 } as const;
 
 /** 서버가 카드에 붙이는 단추. 안내에는 한국어로 적혀 있다. */
 const CARD_BUTTONS = ['걸기', '안 걸기', '취소', '직접 하기'] as const;
-const screenLine = (locale: 'en' | 'ja'): string => {
-  const name = locale === 'en' ? '영어' : '일본어';
+const screenLine = (locale: Translated): string => {
+  const name = LANGUAGE_NAMES[locale];
   return `- 사용자의 화면은 ${name}입니다. 단추는 화면에 보이는 ${name} 이름으로 부르고 한국어 이름을 쓰지 않습니다: ${CARD_BUTTONS.map((b) => `「${b}」는 「${localize(locale, b)}」`).join(', ')}.`;
 };
 
 /** 작은 모델 호출(메일 요약·제안·기억)의 안내에 덧붙인다. 그 안내는 한국어로 쓰라고 하므로 뒤에 덮는다. */
-export const inLocale = (system: string, locale: 'ko' | 'en' | 'ja' | null | undefined): string =>
-  locale === 'en' || locale === 'ja' ? `${system}\n위에서 한국어로 쓰라고 했어도, 사용자가 읽는 글(JSON 의 글 값 포함)은 ${locale === 'en' ? '영어' : '일본어'}로 씁니다.` : system;
+export const inLocale = (system: string, locale: Locale | null | undefined): string =>
+  locale && locale !== 'ko' ? `${system}\n위에서 한국어로 쓰라고 했어도, 사용자가 읽는 글(JSON 의 글 값 포함)은 ${LANGUAGE_NAMES[locale]}로 씁니다.` : system;
 
 export interface PromptContext {
   /** 사용자가 방금 쓴 말의 언어. */
-  said?: 'ko' | 'en' | 'ja';
+  said?: Locale;
   /** 화면의 언어(`users.locale`). 카드와 단추가 이 언어로 보인다. */
-  locale?: 'ko' | 'en' | 'ja' | null;
+  locale?: Locale | null;
   userName: string;
   pickleName: string;
   /** `pickles.speech_style`. 비었으면 존댓말. 사용자에게 하는 말에만 쓴다(부탁 작업에는 넘기지 않는다). */
@@ -284,8 +289,8 @@ export function buildSystemPrompt(ctx: PromptContext): string {
     for (const t of tasks) lines.push(`- ${t.title}${t.step ? ` — ${t.step}` : ''}${t.told ? ` · 사용자의 말 「${t.told}」을 이 작업에 전했음` : ''}`);
     if (tasks.some((t) => t.told)) lines.push('- 작업에 전한 말은 그 작업이 반영해 이어 갑니다. 반영되는지 모른다거나 바꿀 수 없다고 말하지 않습니다.');
   }
-  if (ctx.locale === 'en' || ctx.locale === 'ja') lines.push('', screenLine(ctx.locale));
-  if (ctx.said === 'en' || ctx.said === 'ja') lines.push('', saidLine(ctx.said), SAID_IN_ITS_OWN_WORDS[ctx.said]);
+  if (ctx.locale && ctx.locale !== 'ko') lines.push('', screenLine(ctx.locale));
+  if (ctx.said && ctx.said !== 'ko') lines.push('', saidLine(ctx.said), SAID_IN_ITS_OWN_WORDS[ctx.said]);
   if (ctx.usage) lines.push(ctx.usage);
   return lines.join('\n');
 }

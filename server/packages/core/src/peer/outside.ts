@@ -18,8 +18,8 @@ export const toldArrivedText = (name: string): string => `${name}님이 전한 �
 export const PEER_RECORD = '[기록] 상대 피클의 말을 말풍선으로 보여 줌';
 
 export const peerPrefix: Record<'answer' | 'told', Record<Locale, (name: string) => string>> = {
-  answer: { ko: (n) => `${n}님 답: `, en: (n) => `${n} replied: `, ja: (n) => `${n}さんの返事: ` },
-  told: { ko: (n) => `${n}님이 전한 말: `, en: (n) => `${n} says: `, ja: (n) => `${n}さんからの伝言: ` },
+  answer: { ko: (n) => `${n}님 답: `, en: (n) => `${n} replied: `, ja: (n) => `${n}さんの返事: `, 'zh-Hant': (n) => `${n} 回覆：`, tr: (n) => `${n} yanıtladı: ` },
+  told: { ko: (n) => `${n}님이 전한 말: `, en: (n) => `${n} says: `, ja: (n) => `${n}さんからの伝言: `, 'zh-Hant': (n) => `${n} 轉告：`, tr: (n) => `${n} diyor ki: ` },
 };
 
 export interface PeerReaderDeps {

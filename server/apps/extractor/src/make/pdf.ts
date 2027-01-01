@@ -9,11 +9,11 @@ const PAD = 5;
 
 type Doc = InstanceType<typeof PDFDocument>;
 
-/** 화면 언어의 글꼴. 두 벌 모두 한글·가나·한자를 담고, 한자의 자형이 다르다. */
-export const fontName = (lang: Lang, weight: 'Regular' | 'Bold') => `NotoSansCJK${lang === 'ja' ? 'jp' : 'kr'}-${weight}`;
+/** 화면 언어의 글꼴. 세 벌 모두 한글·가나·한자를 담고, 한자의 자형이 다르다. */
+export const fontName = (lang: Lang, weight: 'Regular' | 'Bold') => `NotoSansCJK${lang === 'ja' ? 'jp' : lang === 'zh-Hant' ? 'tc' : 'kr'}-${weight}`;
 
 export async function makePdf(title: string, blocks: Block[], lang: Lang): Promise<Uint8Array> {
-  const doc = new PDFDocument({ size: 'A4', margin: MARGIN, info: { Title: title }, lang: lang === 'en' ? 'en-US' : lang === 'ja' ? 'ja-JP' : 'ko-KR' });
+  const doc = new PDFDocument({ size: 'A4', margin: MARGIN, info: { Title: title }, lang: { ko: 'ko-KR', en: 'en-US', ja: 'ja-JP', 'zh-Hant': 'zh-TW', tr: 'tr-TR' }[lang] });
   const chunks: Buffer[] = [];
   const done = new Promise<void>((resolve, reject) => {
     doc.on('data', (c: Buffer) => chunks.push(c));

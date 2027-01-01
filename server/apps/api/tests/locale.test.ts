@@ -33,15 +33,27 @@ describe('Accept-Language', () => {
 
   it('더 새 서버가 적은 모르는 언어 값은 영어로 읽고, 앱이 그 말을 보내는 동안 덮지 않는다', async () => {
     const s = await newSession(h);
-    await h.t.db.execute(sql`update users set locale = 'tr' where id = ${s.user.id}`);
+    await h.t.db.execute(sql`update users set locale = 'fr' where id = ${s.user.id}`);
     const stored = async () => (await h.t.db.execute<{ locale: string }>(sql`select locale from users where id = ${s.user.id}`)).rows[0]!.locale;
     const ask = (language: string) => h.app.inject({ method: 'GET', url: '/v1/messages', headers: { ...bearer(s), 'accept-language': language } });
     await postMessage(h.t.db, h.redis, { userId: s.user.id, role: 'pickle', kind: 'text', body: { text: '통화 종료' }, clientId: 'u' });
     expect((await h.t.db.select().from(messages).where(eq(messages.userId, s.user.id)))[0]!.body).toMatchObject({ text: 'Call ended' });
-    await ask('tr-TR');
-    expect(await stored()).toBe('tr');
+    await ask('fr-FR');
+    expect(await stored()).toBe('fr');
     await ask('ko-KR');
     expect(await stored()).toBe('ko');
+  });
+
+  it('번체 중국어와 튀르키예어를 저장하고 서버 글을 그 말로 낸다', async () => {
+    const s = await newSession(h);
+    const ask = (language: string) => h.app.inject({ method: 'GET', url: '/v1/messages', headers: { ...bearer(s), 'accept-language': language } });
+    const stored = async () => (await h.t.db.select({ locale: users.locale }).from(users).where(eq(users.id, s.user.id)))[0]!.locale;
+    await ask('zh-Hant-TW');
+    expect(await stored()).toBe('zh-Hant');
+    await ask('tr-TR');
+    expect(await stored()).toBe('tr');
+    await postMessage(h.t.db, h.redis, { userId: s.user.id, role: 'pickle', kind: 'text', body: { text: '통화 종료' }, clientId: 'z' });
+    expect((await h.t.db.select().from(messages).where(eq(messages.userId, s.user.id)))[0]!.body).toMatchObject({ text: 'Arama bitti' });
   });
 
   it('카드는 지금 화면의 언어로 낸다', async () => {
