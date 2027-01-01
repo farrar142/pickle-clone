@@ -1023,5 +1023,17 @@ flowchart TD
 | `USAGE_EVENT_TICKETS` | 1 | 행사 티켓 수 | §16.33 |
 | `TICKET_PRICE_HALF` | 2300 | 절반 티켓 값(원) | §16.33 |
 | `TICKET_PRICE_FULL` | 4600 | 티켓 값(원) | §16.33 |
+| `TICKET_STORE_PROVIDER` | 시험용 스토어가 없다 | `stub` 이면 결제 없이 티켓을 준다(`STUB_ALLOW=1` 과 함께) | §16.33 |
+| `PLAY_BILLING_PACKAGE` | 안드로이드 앱에서 팔지 않는다 | Google Play 앱 패키지 이름 | §16.33 |
+| `PLAY_BILLING_SERVICE_ACCOUNT_JSON` | 안드로이드 앱에서 팔지 않는다 | 구매를 확인하는 서비스 계정 | §16.33 |
+| `PLAY_BILLING_PRODUCT_FULL` | `ticket_full` | 티켓 상품 id | §16.33 |
+| `PLAY_BILLING_PRODUCT_HALF` | `ticket_half` | 절반 티켓 상품 id | §16.33 |
+| `APPSTORE_KEY_ID` | 아이폰 앱에서 팔지 않는다 | App Store Server API 키 ID | §16.33 |
+| `APPSTORE_ISSUER_ID` | 아이폰 앱에서 팔지 않는다 | App Store Server API 발급자 ID | §16.33 |
+| `APPSTORE_PRIVATE_KEY` | 아이폰 앱에서 팔지 않는다 | App Store Server API 개인 키 | §16.33 |
+| `APPSTORE_BUNDLE_ID` | 아이폰 앱에서 팔지 않는다 | 앱 번들 id | §16.33 |
+| `APPSTORE_PRODUCT_FULL` | `ticket_full` | 티켓 상품 id | §16.33 |
+| `APPSTORE_PRODUCT_HALF` | `ticket_half` | 절반 티켓 상품 id | §16.33 |
+| `APPSTORE_SANDBOX` | 운영 App Store | `1` 이면 시험 결제를 확인 | §16.33 |
 | `DIARY_EVERY` | 모델에 넣는 대화 길이 | 일기 한 편을 쓰는 밀려난 말 수 | §16.20 |
 | `PHONE_PHOTO_LIMIT` | 5 | 휴대폰 사진을 한 번에 올리는 장 수 | §16.31 |
