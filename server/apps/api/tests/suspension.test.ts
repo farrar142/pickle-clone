@@ -1,9 +1,10 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { calls, usageTickets, users } from '@pickle/db';
-import { claimSkipNotice, ensureUsage, isGone, releaseAccount, suspendAccount, usageStanding } from '@pickle/events';
+import { claimSkipNotice, ensureUsage, isGone, Subscriber, releaseAccount, suspendAccount, usageStanding } from '@pickle/events';
 import { MemoryStore } from '@pickle/storage';
 import { bearer, createHarness, newSession, type Harness } from './helpers.js';
+import { TestWs } from './wsClient.js';
 
 describe('계정 정지', () => {
   let h: Harness;
@@ -40,5 +41,19 @@ describe('계정 정지', () => {
     await releaseAccount(h.t.db, id);
     expect((await get('/v1/me')).statusCode).toBe(200);
     expect(await isGone(h.t.db, id)).toBe(false);
+  });
+
+  it('연결을 여는 사이에 정지하면 그 연결을 닫는다', async () => {
+    await h.app.listen({ host: '127.0.0.1', port: 0 });
+    const addr = h.app.server.address();
+    const s = await newSession(h);
+    const original = Subscriber.prototype.subscribeSessionCut;
+    const spy = vi.spyOn(Subscriber.prototype, 'subscribeSessionCut').mockImplementation(async function (this: Subscriber, sessionId, listener) {
+      await h.t.db.update(users).set({ suspendedAt: new Date() }).where(eq(users.id, s.user.id));
+      return original.call(this, sessionId, listener);
+    });
+    const c = await TestWs.connect(`ws://127.0.0.1:${typeof addr === 'object' && addr ? addr.port : 0}/v1/ws`, s.accessToken);
+    expect(await c.waitClosed()).toMatchObject({ code: 4401 });
+    spy.mockRestore();
   });
 });

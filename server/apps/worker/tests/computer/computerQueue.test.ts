@@ -1,6 +1,6 @@
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { tasks } from '@pickle/db';
+import { tasks, users, taskSteps } from '@pickle/db';
 import { startWorkers, type Workers } from '../../src/workers.js';
 import { deferred, FakeComputer, scriptedRouter, seedTask, textReply } from '../computerHelpers.js';
 import { createEnv, newSettingUser, type Env } from '../helpers.js';
@@ -50,6 +50,15 @@ afterAll(async () => {
 const status = async (taskId: string) => (await e.t.db.select({ s: tasks.status }).from(tasks).where(eq(tasks.id, taskId)))[0]!.s;
 
 describe('컴퓨터 칸', () => {
+  it('정지된 계정의 작업은 넘겨받은 도구를 실행하지 않고 닫는다', async () => {
+    const userId = await newSettingUser(e);
+    const t = await seedTask(e, userId);
+    await e.t.db.update(users).set({ suspendedAt: new Date() }).where(eq(users.id, userId));
+    await e.queues.computerQueue.enqueue(t.taskId, userId);
+    await until(async () => (await status(t.taskId)) === 'failed');
+    expect(await e.t.db.select().from(taskSteps).where(eq(taskSteps.taskId, t.taskId))).toEqual([]);
+  });
+
   it('동시에 2개만 돌고 나머지는 queued 로 기다리며, 같은 사용자의 컴퓨터는 하나씩 열린다', async () => {
     const [a, b, c] = [await newSettingUser(e), await newSettingUser(e), await newSettingUser(e)];
     // 같은 사용자(a)의 작업이 줄 앞에 둘 붙어 있다: 사용자당 컴퓨터 제한이 없다면 둘째가 칸을 차지한다.

@@ -105,6 +105,19 @@ describe('사용량 소진', () => {
   });
 });
 
+describe('정지된 계정', () => {
+  it('아침 브리핑을 준비하지도 보내지도 않는다', async () => {
+    const userId = await connected();
+    await sweep();
+    const { run } = await queuedRun(userId);
+    await e.t.db.update(users).set({ suspendedAt: clock }).where(eq(users.id, userId));
+    await prepare(run.id, userId);
+    await briefingFeature.scheduleJobs!.briefing_deliver!(deps, { kind: 'briefing_deliver', runId: run.id, userId });
+    expect(await cardsOf(userId)).toEqual([]);
+    expect((await runOf(run.id)).status).toBe('queued');
+  });
+});
+
 describe('스테이징 확인의 당긴 브리핑', () => {
   // 8시 브리핑의 준비는 30~60분 앞이다. 그 사이에 확인을 돌리면 예약이 스스로 시작해 8시에 보낼 실행이 남는다.
   it.each(['준비 시간', '낮'])('%s 에 당겨도 카드가 바로 온다', async (when) => {

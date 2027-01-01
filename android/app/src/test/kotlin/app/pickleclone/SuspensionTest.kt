@@ -54,6 +54,22 @@ class SuspensionTest {
     }
 
     @Test
+    fun `가입 중에 정지되면 다음 요청에서 정지 화면으로 바뀐다`() {
+        h.store.save(StoredSession("a1", "r1", "u1"))
+        fake.on("GET", "/v1/me", """{"user":{"id":"u1"},"onboardingStep":"terms"}""")
+        runBlocking { h.controller.start() }
+        rule.setContent { PickleTheme { PickleRoot(h.controller, Notifier.None) } }
+        val suspended = """{"error":{"code":"account_suspended","message":"x"}}"""
+        fake.on("GET", "/v1/me", suspended, 403)
+        fake.on("POST", "/v1/onboarding/terms", suspended, 403)
+        fake.on("GET", "/v1/account/suspension", """{"suspended":true,"reason":"운영 규칙을 어겼어요."}""")
+
+        runBlocking { h.controller.agreeTerms("1") }
+
+        rule.waitUntilExactlyOneExists(hasText("운영 규칙을 어겼어요."), 5000)
+    }
+
+    @Test
     fun `까닭이 없으면 기본 문구이고, 로그아웃과 계정 삭제가 있다`() {
         fake.on("GET", "/v1/me/deletion", """{"pickleName":"콩이","tasks":0,"schedules":0,"calls":0,"connections":[]}""")
         launch("""{"suspended":true,"accountDeletion":true}""")
