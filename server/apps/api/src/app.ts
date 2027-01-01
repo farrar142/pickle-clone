@@ -63,8 +63,7 @@ import { registerWalletRoutes } from './routes/wallet.js';
 import { registerWsRoutes } from './routes/ws.js';
 import { registerAttachmentRoutes } from './routes/attachments.js';
 import { registerDictationRoutes, type DictationDeps } from './routes/dictation.js';
-import { guardedFetch } from '@pickle/core/mcp/fetch.js';
-import type { PreviewFetch } from './linkPreview.js';
+import { previewFetcher, type PreviewFetch } from './linkPreview.js';
 import { registerLinkPreviewRoutes } from './routes/linkPreview.js';
 import { registerPhonebookRoutes } from './routes/phonebook.js';
 import { registerDeviceRequestRoutes } from './routes/deviceRequests.js';
@@ -230,7 +229,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     config: deps.config,
     redis: deps.redis,
     subscriber,
-    previewFetch: deps.previewFetch ?? guardedFetch({ allowHosts: new Set(), timeoutMs: 5_000 }),
+    previewFetch: deps.previewFetch ?? previewFetcher({ allowHosts: new Set(), timeoutMs: 5_000 }),
     now: deps.now ?? Date.now,
     idps: new Map(deps.config.oidc.map((p) => [p.name, createIdpClient(p)])),
     setupQueue: deps.setupQueue ?? { enqueue: async () => {} },

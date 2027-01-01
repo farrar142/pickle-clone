@@ -1,4 +1,5 @@
 /** 도구: 한 응답의 호출을 차례로 실행한다. */
+import { authoredBy, rememberUrls } from '@pickle/core/base/seenUrls.js';
 import { eq } from 'drizzle-orm';
 import { stepLabel } from '@pickle/computer';
 import { cards, tasks, taskSteps } from '@pickle/db';
@@ -107,6 +108,7 @@ export async function tools(d: Desk, s: State): Promise<Step> {
     if ('confirm' in ran) confirm = { call, request: ran.confirm };
     else results.push(ran.result);
   }
+  await rememberUrls(d.db, d.userId, results.map((r) => r.text), authoredBy(s.messages));
   if (!confirm) s.messages.push(toolResultMessage(results));
   else return d.suspend(cardPause(d, s, confirm.call, inputWait(d, confirm.request), results, () => afterBatch(d, s)));
   if (declinedAgain && (await sealTask(d.db, d.taskId))) {

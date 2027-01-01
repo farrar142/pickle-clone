@@ -551,8 +551,9 @@ class ChatEngine(
                     outbox[entry.clientId] = entry
                     if (m.dictated.isNotEmpty()) dictation[entry.clientId] = m.dictated
                     persistOutbox()
-                    update { it.copy(items = it.items + entry.toItem(), replying = null, rejected = null) }
+                    // 말풍선이 보이는 때에는 이미 보냈다.
                     if (hello) transmit(entry)
+                    update { it.copy(items = it.items + entry.toItem(), replying = null, rejected = null) }
                 }
                 is Msg.Reply -> update { it.copy(replying = m.quote) }
                 is Msg.Reacted -> { replace(m.message); saveCache() }
@@ -564,8 +565,8 @@ class ChatEngine(
                         val entry = outbox[m.clientId] ?: OutboxEntry(m.clientId, item.text.orEmpty(), attachments = item.attachments, replyTo = item.replyTo)
                         outbox[m.clientId] = entry
                         persistOutbox()
-                        update { s -> s.copy(items = s.items.map { if (it.clientId == m.clientId) it.copy(failed = false, pending = true, unconfirmed = it.unconfirmed && !hello) else it }) }
                         if (hello) transmit(entry)
+                        update { s -> s.copy(items = s.items.map { if (it.clientId == m.clientId) it.copy(failed = false, pending = true, unconfirmed = it.unconfirmed && !hello) else it }) }
                     }
                 }
                 is Msg.Discard -> update { s ->

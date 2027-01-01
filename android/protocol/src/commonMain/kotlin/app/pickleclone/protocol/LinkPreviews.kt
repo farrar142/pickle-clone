@@ -6,7 +6,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.serialization.Serializable
 
 @Serializable
-data class LinkPreviewRequest(val url: String)
+data class LinkPreviewRequest(val messageId: String, val url: String)
 
 @Serializable
 data class LinkPreviewResponse(val title: String? = null, val description: String? = null, val image: String? = null)
@@ -21,13 +21,14 @@ class LinkPreviews(private val api: PickleApi, private val sessions: SessionMana
         cache.value = emptyMap()
     }
 
-    suspend fun preview(url: String): LinkPreview? {
-        cache.value.let { if (url in it) return it[url] }
-        val response = (sessions.authorized { api.linkPreview(it, url) } as? ApiResult.Ok)?.value ?: return null
+    suspend fun preview(messageId: String, url: String): LinkPreview? {
+        val key = "$messageId $url"
+        cache.value.let { if (key in it) return it[key] }
+        val response = (sessions.authorized { api.linkPreview(it, messageId, url) } as? ApiResult.Ok)?.value ?: return null
         val preview = response.title?.let { title ->
             LinkPreview(title, response.description, response.image?.let { runCatching { Base64.decode(it) }.getOrNull() })
         }
-        cache.update { (it + (url to preview)).entries.toList().takeLast(CACHE).associate { e -> e.key to e.value } }
+        cache.update { (it + (key to preview)).entries.toList().takeLast(CACHE).associate { e -> e.key to e.value } }
         return preview
     }
 

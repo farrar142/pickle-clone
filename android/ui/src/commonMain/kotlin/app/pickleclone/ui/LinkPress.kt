@@ -41,7 +41,7 @@ import app.pickleclone.ui.resources.link_sms_title
 import app.pickleclone.ui.resources.link_warning
 import org.jetbrains.compose.resources.stringResource
 
-val LocalLinkPreviews = staticCompositionLocalOf<(suspend (String) -> LinkPreview?)?> { null }
+val LocalLinkPreviews = staticCompositionLocalOf<(suspend (messageId: String, url: String) -> LinkPreview?)?> { null }
 
 /** 링크·번호·메일을 누르면 할 일을 묻고, 그렇다고 하면 휴대폰의 화면을 연다. */
 @Composable
@@ -70,13 +70,13 @@ internal fun rememberLinkPress(): (LinkTarget) -> Unit {
 
 /** 글의 첫 웹 링크에 붙는 카드. 수상한 주소는 붙이지 않는다. */
 @Composable
-internal fun LinkPreviewCard(text: String, width: Modifier, onPress: (LinkTarget) -> Unit) {
+internal fun LinkPreviewCard(messageId: String, text: String, width: Modifier, onPress: (LinkTarget) -> Unit) {
     val load = LocalLinkPreviews.current ?: return
     val link = remember(text) {
         findLinks(text).firstNotNullOfOrNull { found -> (linkTarget(found.raw) as? LinkTarget.Web)?.takeIf { !it.suspicious && it.url.startsWith("https://") } }
     } ?: return
-    val preview by produceState<Pair<LinkPreview, ImageBitmap?>?>(null, link.url) {
-        value = load(link.url)?.let { it to it.image?.let { bytes -> decodeImage(bytes, PREVIEW_SIDE) } }
+    val preview by produceState<Pair<LinkPreview, ImageBitmap?>?>(null, messageId, link.url) {
+        value = load(messageId, link.url)?.let { it to it.image?.let { bytes -> decodeImage(bytes, PREVIEW_SIDE) } }
     }
     val (shown, image) = preview ?: return
     Surface(shape = PickleTheme.shapes.card, color = MaterialTheme.colorScheme.surfaceContainer, modifier = width.padding(top = PickleTheme.spacing.xs).clickable(role = Role.Button) { onPress(link) }) {

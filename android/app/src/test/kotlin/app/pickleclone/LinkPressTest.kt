@@ -39,7 +39,7 @@ class LinkPressTest {
             }
         }
         rule.setContent {
-            CompositionLocalProvider(LocalUriHandler provides uris, LocalLinkPreviews provides { _: String -> preview }) {
+            CompositionLocalProvider(LocalUriHandler provides uris, LocalLinkPreviews provides { _: String, _: String -> preview }) {
                 PickleTheme { ChatHomeScreen("삐뺘", ChatState(items = listOf(item), connection = ConnectionState.Online, loaded = true), {}, { _, _ -> }, {}) }
             }
         }

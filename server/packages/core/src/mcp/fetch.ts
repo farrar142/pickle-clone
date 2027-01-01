@@ -21,6 +21,8 @@ export interface GuardOptions {
   allowHosts: ReadonlySet<string>;
   resolve?: (hostname: string) => Promise<string[]>;
   timeoutMs?: number;
+  /** 처음 주소와 옮겨 가는 주소마다 본다. 막으려면 던진다. */
+  check?: (url: URL) => void;
 }
 
 const resolveAll = async (hostname: string): Promise<string[]> => (await lookup(hostname, { all: true })).map((a) => a.address);
@@ -88,6 +90,7 @@ export function guardedFetch(o: GuardOptions): (url: string | URL, init?: Reques
     const timeout = AbortSignal.timeout(o.timeoutMs ?? MCP_TIMEOUT_MS);
     const signal = init.signal ? AbortSignal.any([init.signal, timeout]) : timeout;
     for (let hop = 0; hop <= MAX_REDIRECTS; hop += 1) {
+      o.check?.(url);
       const address = await addressFor(url, o);
       headers.delete('content-length');
       if (body !== undefined) headers.set('content-length', String(Buffer.byteLength(body)));
