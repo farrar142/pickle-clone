@@ -15,4 +15,5 @@
     <string name="phone_kind_location">位置</string>
     <string name="phone_kind_location_background">背景位置</string>
     <string name="phone_kind_screen_time">螢幕使用時間</string>
+    <string name="welcome_location_title">要連結位置嗎？</string>
 </resources>

@@ -1,6 +1,7 @@
 package app.pickleclone
 
 import app.pickleclone.ui.Incoming
+import app.pickleclone.protocol.PHONE_LOCATION
 import app.pickleclone.protocol.AccountSecurity
 import app.pickleclone.protocol.QuietHours
 import app.pickleclone.protocol.DeepLink
@@ -1119,6 +1120,7 @@ class AppController(
             WelcomeStep.Intro,
             WelcomeStep.Inviter.takeIf { inviterName != null },
             WelcomeStep.Contacts,
+            WelcomeStep.Location.takeIf { phoneDataUi?.platform?.supports(PHONE_LOCATION) == true },
         )
     }
 
