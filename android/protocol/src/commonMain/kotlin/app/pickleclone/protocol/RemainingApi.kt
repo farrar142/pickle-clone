@@ -8,7 +8,10 @@ import kotlinx.serialization.json.put
 
 /** 답장이 가리키는 말 한 줄. */
 @Serializable
-data class ReplyQuote(val messageId: String, val seq: Long? = null, val text: String, val deleted: Boolean = false)
+data class ReplyQuote(val messageId: String, val seq: Long? = null, val text: String, val deleted: Boolean = false, val role: String? = null)
+
+@Serializable
+data class ReactionRequest(val emoji: String, val on: Boolean)
 
 @Serializable
 data class Features(val documents: Boolean = false, val imageGeneration: Boolean = false, val mediaReading: Boolean = false, val pickleLook: Boolean = false, val mcpUserServers: Boolean = false, val vaultForgotId: Boolean = false)

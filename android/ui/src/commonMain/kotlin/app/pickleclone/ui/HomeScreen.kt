@@ -223,7 +223,8 @@ fun ChatHomeScreen(
     val callsEnabled = rememberCallsEnabled(state.connection == ConnectionState.Online)
     val ready = LocalProactive.current.ready
     var profile by rememberSaveable { mutableStateOf(false) }
-    androidx.compose.runtime.LaunchedEffect(chatRequests) { if (chatRequests > 0) profile = false }
+    var info by rememberSaveable { mutableStateOf(false) }
+    androidx.compose.runtime.LaunchedEffect(chatRequests) { if (chatRequests > 0) { profile = false; info = false } }
     // 키 일 때문에 다시 로그인한 사람은 키 설정을 닫으면 보던 「나의 피클」 화면으로 돌아간다.
     var myPage by remember { mutableStateOf<String?>(null) }
     var myStart by rememberSaveable { mutableStateOf<String?>(null) }
@@ -548,7 +549,7 @@ fun ChatHomeScreen(
                         )
                     }
                     CompositionLocalProvider(LocalOpenConnections provides { myStart = CONNECTIONS_PAGE; tab = AppTab.My }) {
-                        ChatTab(pickleName, state, draft, { draft = it }, onSend, onChoose, onRetry, cards.copy(onOpenArtifact = archiveActions.onOpen, screens = screens, onOpenScreen = openScreen, onOpenSearch = { search = it }, onOpenTask = openTaskCard), resultFocus ?: focusCardId, { if (resultFocus != null) resultFocus = null else onCardFocused() }, onLoadOlder, onProfile = if (ready.schedules) ({ profile = true }) else null, startCall = startCall.takeIf { callsEnabled }, banner = { CollapsedCallCard() }, bubbleExtras = { ChatBubbleExtras(it, cards.peer.onOpen) }, window = window, onInvite = contactsUi?.let { { inviting = true } })
+                        ChatTab(pickleName, state, draft, { draft = it }, onSend, onChoose, onRetry, cards.copy(onOpenArtifact = archiveActions.onOpen, screens = screens, onOpenScreen = openScreen, onOpenSearch = { search = it }, onOpenTask = openTaskCard), resultFocus ?: focusCardId, { if (resultFocus != null) resultFocus = null else onCardFocused() }, onLoadOlder, onProfile = if (ready.schedules) ({ profile = true }) else null, startCall = startCall.takeIf { callsEnabled }, banner = { CollapsedCallCard() }, bubbleExtras = { ChatBubbleExtras(it, cards.peer.onOpen) }, window = window, onInvite = contactsUi?.let { { inviting = true } }, onInfo = { info = true })
                     }
                 }
                 AppTab.Archive -> ArchiveTab(archive, archiveActions, onAsk = {
@@ -686,6 +687,21 @@ fun ChatHomeScreen(
             }
         }
     }
+    if (info) {
+        FullScreen {
+            BackHandler(enabled = viewer == null) { info = false }
+            ConversationInfo(
+                pickleName ?: appName(), archive, archiveActions,
+                onBack = { info = false },
+                onProfile = if (ready.schedules) ({ profile = true }) else null,
+                onShowInChat = { seq ->
+                    info = false
+                    tab = AppTab.Chat
+                    window.onOpen(seq)
+                },
+            )
+        }
+    }
     // 초대도 탭 막대까지 덮고, 뒤로 가면 채팅이다.
     if (inviting && contactsUi != null) {
         FullScreen {
@@ -805,7 +821,10 @@ fun HomeScreen(pickleName: String?, chat: app.pickleclone.protocol.ChatEngine, a
     val windowActions = remember(chat) { ChatWindowActions(chat::openWindow, chat::loadWindowOlder, chat::loadWindowNewer, chat::closeWindow) }
     val dictation = LocalDictation.current
     var rewinding by rememberSaveable { mutableStateOf<String?>(null) }
-    val bubbleActions = BubbleActions(state.replying, chat::reply, chat::cancelReply, { rewinding = it }, windowActions.onOpen)
+    val bubbleActions = BubbleActions(
+        state.replying, chat::reply, chat::cancelReply, { rewinding = it }, windowActions.onOpen,
+        onReact = { id, emoji, on -> chat.react(id, emoji, on) is ApiResult.Ok }, pickleName = pickleName,
+    )
     androidx.compose.runtime.LaunchedEffect(chatRequests) { if (chatRequests > 0) rewinding = null }
     rewinding?.let { id -> RewindDialog(id, chat::rewind) { rewinding = null } }
     CompositionLocalProvider(LocalTransferSignals provides transferSignals, LocalAttachments provides attachments, LocalBubbleActions provides bubbleActions) {

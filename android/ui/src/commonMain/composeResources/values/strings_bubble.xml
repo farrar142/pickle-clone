@@ -1,0 +1,22 @@
+<resources>
+    <string name="bubble_copy">복사</string>
+    <string name="bubble_copied">복사했어요</string>
+    <string name="bubble_select">글 선택</string>
+    <string name="bubble_select_close">닫기</string>
+    <string name="emoji_title">이모지</string>
+    <string name="emoji_more">이모지 더 보기</string>
+    <string name="emoji_type">직접 입력</string>
+    <string name="emoji_add">달기</string>
+    <string name="emoji_remove">%1$s 반응 빼기</string>
+    <string name="reaction_failed">반응을 남기지 못했어요</string>
+    <string name="reply_to_me">나에게 답장</string>
+    <string name="reply_to_name">%1$s에게 답장</string>
+    <string name="chat_time_now">방금</string>
+    <string name="chat_time_minutes">%1$d분 전</string>
+    <string name="chat_day_today">오늘</string>
+    <string name="chat_day_yesterday">어제</string>
+    <string name="conversation_info">대화 정보</string>
+    <string name="conversation_info_files">파일·사진</string>
+    <string name="conversation_info_empty">주고받은 파일이 없어요</string>
+    <string name="conversation_info_more">더 보기</string>
+</resources>

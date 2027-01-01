@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.selects.select
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlin.time.Instant
@@ -57,6 +58,9 @@ data class ChatItem(
 
     /** 피클끼리 용건에서 온 말. 아래에 「용건 보기」가 붙는다. */
     val errandId: String? get() = if (role == "pickle") (body["errandId"] as? JsonPrimitive)?.content else null
+
+    /** 내가 단 이모지 반응(명세 21 §16.1). */
+    val reactions: List<String> get() = (body["reactions"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.content }.orEmpty()
 
     val choice: ChoiceCard? get() = if (kind == "choice") WireMessage(messageId ?: key, seq, role, kind, body).choiceCard() else null
 }
@@ -225,6 +229,9 @@ class ChatEngine(
 
         data class Retry(val clientId: String) : Msg
 
+        /** 반응을 바꾼 뒤 서버가 돌려준 말. */
+        data class Reacted(val message: WireMessage) : Msg
+
         /** 답장할 말을 고르거나(null 이면) 푼다. */
         data class Reply(val quote: ReplyQuote?) : Msg
 
@@ -354,7 +361,7 @@ class ChatEngine(
     fun reply(item: ChatItem) {
         val id = item.messageId ?: return
         val text = item.text ?: item.attachments.joinToString(", ") { it.name }
-        inbox.trySend(Msg.Reply(ReplyQuote(id, item.seq, text.take(QUOTE_LENGTH))))
+        inbox.trySend(Msg.Reply(ReplyQuote(id, item.seq, text.take(QUOTE_LENGTH), role = item.role)))
     }
 
     fun cancelReply() {
@@ -365,6 +372,13 @@ class ChatEngine(
     suspend fun rewind(messageId: String): ApiResult<Unit> {
         val result = sessions.authorized { api.rewind(it, messageId) }
         if (result is ApiResult.Failure && result.status == 404) inbox.trySend(Msg.Refill) // 이미 지워진 말이 화면에 남았다.
+        return result
+    }
+
+    /** 말에 이모지 반응을 달거나 뗀다. */
+    suspend fun react(messageId: String, emoji: String, on: Boolean): ApiResult<WireMessage> {
+        val result = sessions.authorized { api.react(it, messageId, emoji, on) }
+        if (result is ApiResult.Ok) inbox.trySend(Msg.Reacted(result.value))
         return result
     }
 
@@ -472,6 +486,7 @@ class ChatEngine(
                     update { it.copy(items = it.items + entry.toItem(), replying = null) }
                 }
                 is Msg.Reply -> update { it.copy(replying = m.quote) }
+                is Msg.Reacted -> { replace(m.message); saveCache() }
                 is Msg.Refill -> refill()
                 is Msg.Refilled -> applyRefill(m.resp)
                 is Msg.Retry -> {

@@ -39,6 +39,7 @@ private const val BUBBLE = "bubble"
 private const val PHOTO = "photo"
 private const val LANGUAGE = "language"
 private const val TABS = "tabs"
+private const val EMOJIS = "emojis"
 
 /** 고른 화면 설정. 바꾸면 화면이 바로 바뀐다. [themeSelectable] 이 아니면 휴대폰의 밝기를 따른다. 
  * [applyLanguage] 는 고른 언어를 앱에 적용하고 그 언어를 돌려준다. 없으면 언어는 OS 가 정하고 고를 수 없다.
@@ -70,6 +71,15 @@ class Display(
         store.get(TABS).orEmpty().split(',').mapNotNull { name -> AppTab.entries.firstOrNull { it.name == name } }.let { (it + AppTab.entries).distinct() },
     )
         private set
+
+    /** 최근에 반응으로 쓴 이모지(새것부터). 메뉴에 바로 보인다. */
+    var recentEmojis by mutableStateOf((store.get(EMOJIS).orEmpty().split(' ').filter { it.isNotEmpty() } + DEFAULT_EMOJIS).distinct().take(QUICK_EMOJIS))
+        private set
+
+    fun useEmoji(emoji: String) {
+        recentEmojis = (listOf(emoji) + recentEmojis).distinct().take(QUICK_EMOJIS)
+        store.put(EMOJIS, recentEmojis.joinToString(" "))
+    }
 
     /** [tab] 을 [by] 칸 옮긴다. 끝을 넘으면 그대로다. */
     fun moveTab(tab: AppTab, by: Int) {
