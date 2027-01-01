@@ -13,7 +13,7 @@ import { expireCard, expireDisconnected } from './cards.js';
 import type { McpTool } from './client.js';
 import { releaseRecord } from './connection.js';
 import { guardedFetch } from './fetch.js';
-import { loadMcpSettings, type McpServerConfig, type McpSettings } from './servers.js';
+import { loadMcpSettings, warnMissingMcpEnv, type McpServerConfig, type McpSettings } from './servers.js';
 import { runDevicePoll } from './devicePoll.js';
 import { probeConnected } from './probe.js';
 import { findUserServer, hasAddress, isUserServerId, spokenAddress, userServerConfig, userServerName, userServerRows, type AddressRefusal } from './userServers.js';
@@ -231,4 +231,5 @@ function mcpCard({ server, tool }: McpEntry, args: unknown): ToolConfirm {
 
 /** 목록 파일이 틀렸으면 여기서 던져 worker 가 뜨지 않는다. */
 export const mcpSettings = loadMcpSettings(process.env);
+warnMissingMcpEnv(mcpSettings);
 export const mcpFeature: WorkerFeature = createMcpFeature(mcpSettings);

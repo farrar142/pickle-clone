@@ -462,9 +462,9 @@ sequenceDiagram
 
 ### Microsoft·Slack·Notion
 
-「연결된 앱 및 서비스」의 기본 목록에 셋을 둔다. Notion 은 값 없이 켜진다. Slack 은 Slack 앱, Microsoft 365 는 조직 테넌트의 Entra 앱과 관리자 동의가 있어야 하고, 값이 없는 서버는 그 줄을 감춘다([18](18-documents-reply-lock-mcp.md) §9).
+「연결된 앱 및 서비스」의 기본 목록에 셋을 둔다. 기본은 모두 꺼짐이다. Notion 은 켜는 값(`MCP_NOTION=1`), Slack 은 Slack 앱의 등록 값, Microsoft 365 는 조직 테넌트의 Entra 앱 등록 값(과 관리자 동의)이 있어야 줄이 보인다. 짝의 한쪽만 있으면 감추고 서버 시작 로그에 빠진 환경값의 이름만 적는다. 운영자 목록 파일에 같은 id 가 있으면 파일이 이긴다.
 
-- GitHub·X 를 MCP 기본 목록에 둔다(앱 등록 값이 없으면 보이지 않는다)
+- GitHub·X 를 MCP 기본 목록에 둔다(앱 등록 값 두 개가 다 있어야 보인다)
 
 ### 대화 되돌리기
 

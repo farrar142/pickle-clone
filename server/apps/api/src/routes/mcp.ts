@@ -16,7 +16,7 @@ import { MCP_NODE_PROVIDER, mcpDefinitions, type NodeMcpRecord } from '@pickle/c
 import { NODE_FLOW } from '@pickle/core/connect/node.js';
 import { guardedFetch } from '@pickle/core/mcp/fetch.js';
 import { authorizationUrl, clientFor, discover, exchangeCode, type McpOAuth, type McpSecret } from '@pickle/core/mcp/oauth.js';
-import { loadMcpSettings, type McpServerConfig } from '@pickle/core/mcp/servers.js';
+import { loadMcpSettings, warnMissingMcpEnv, type McpServerConfig } from '@pickle/core/mcp/servers.js';
 import { PEER_SHARES } from '@pickle/protocol';
 import type { McpConnectResponse, McpServersResponse, McpServerView, McpUserConnectResponse } from '@pickle/protocol';
 import { VaultError, type VaultRecord } from '@pickle/vault';
@@ -54,6 +54,7 @@ type Handler = (req: FastifyRequest, reply: FastifyReply, userId: string, sessio
 export function registerMcpRoutes(app: FastifyInstance, ctx: AppContext): void {
   const { db, now, config } = ctx;
   const settings = loadMcpSettings(process.env);
+  warnMissingMcpEnv(settings);
   const fetch = guardedFetch(settings);
   const userFetch = guardedFetch(settings.user);
   const fetchFor = (server: McpServerConfig) => (server.user ? userFetch : fetch);
@@ -175,7 +176,7 @@ export function registerMcpRoutes(app: FastifyInstance, ctx: AppContext): void {
       const client = await clientFor({ db, settings, server, metadata, redirectUri, fetch });
       const begun = await beginNode(userId, key.keyId, server, { metadata, client, ...(resource ? { resource } : {}) });
       const state = begun?.state ?? randomToken();
-      const { url, codeVerifier } = begun ? { url: begun.url, codeVerifier: NODE_FLOW } : await authorizationUrl({ metadata, client, ...(resource ? { resource } : {}), redirectUri, state });
+      const { url, codeVerifier } = begun ? { url: begun.url, codeVerifier: NODE_FLOW } : await authorizationUrl({ metadata, client, ...(resource ? { resource } : {}), ...(server.scope ? { scope: server.scope } : {}), redirectUri, state });
       // 앱이 그대로 여는 주소다. https 가 아닌 것은 주소 검사에서 뺀 시험 서버만 낸다.
       if (new URL(url).protocol !== 'https:' && !(new URL(url).protocol === 'http:' && settings.allowHosts.has(new URL(server.url).hostname))) throw new Error('authorization_endpoint');
       await db.insert(mcpFlows).values({ state, userId, sessionId, serverId: server.id, issuer: metadata.issuer, codeVerifier, appChallenge: body.appChallenge as string, expiresAt: new Date(now() + FLOW_TTL_MS) });
