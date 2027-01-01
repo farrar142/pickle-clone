@@ -1,4 +1,5 @@
 <resources>
     <string name="push_peer_channel">Pickle conversations</string>
     <string name="friend_channel">Friends</string>
+    <string name="login_request_channel">Sign-in requests</string>
 </resources>

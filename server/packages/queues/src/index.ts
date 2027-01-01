@@ -122,10 +122,11 @@ export interface VoiceJob {
   userId: string;
 }
 
-/** 보관함 키를 가져간 뒤의 일(`push`·`record`, 하나가 실패해도 다른 것은 간다)과 친구 요청 알림(`friend`, `userId` 가 받는 사람). */
+/** 보관함 키를 가져간 뒤의 일(`push`·`record`, 하나가 실패해도 다른 것은 간다)과 친구 요청 알림(`friend`, `userId` 가 받는 사람), 새 기기의 로그인 요청 알림(`login`). */
 export type NoticeJob =
   | ({ userId: string; requestId: string } & ({ kind: 'push' } | { kind: 'record'; keyId: string; model: string }))
-  | { kind: 'friend'; what: 'request' | 'accept' | 'birthday'; userId: string; peerId: string };
+  | { kind: 'friend'; what: 'request' | 'accept' | 'birthday'; userId: string; peerId: string }
+  | { kind: 'login'; userId: string };
 
 export interface NoticeMailJob {
   userId: string;
