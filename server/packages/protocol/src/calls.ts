@@ -16,13 +16,18 @@ export const EDGE_VOICES: readonly CallVoice[] = [
 ];
 
 /**
- * 한국어 목소리가 못 읽는 말을 쓰는 사람의 앱 통화 목소리. 고르는 목록에는 내지 않는다.
- * mac 합성에는 이 말의 목소리가 없다.
+ * 한국어가 아닌 말의 통화 목소리. 고르는 목록에는 내지 않는다.
+ * mac 합성에는 이 말의 목소리가 없어, mac 으로 넘어가면 통화를 끝내고 채팅으로 잇는다.
  */
 export const EDGE_LANGUAGE_VOICES: Readonly<Partial<Record<Locale, string>>> = {
+  en: 'en-US-AriaNeural',
+  ja: 'ja-JP-NanamiNeural',
   'zh-Hant': 'zh-TW-HsiaoChenNeural',
   tr: 'tr-TR-EmelNeural',
 };
+
+/** 로케일의 음성 인식 언어 코드. 인식기는 두 글자만 받는다. */
+export const sttLanguage = (locale: string): string => locale.slice(0, 2).toLowerCase();
 
 export interface CallVoice {
   id: string;

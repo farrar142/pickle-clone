@@ -1,3 +1,4 @@
+import { BYE_TEXT } from '../src/turn.js';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createModelRouter, loadLlmConfig } from '@pickle/agent';
@@ -67,20 +68,30 @@ async function speak(user: RoomSession, ...parts: Int16Array[]) {
 }
 
 describe('음성 에이전트', () => {
-  it('제 말의 목소리가 있는 언어는 그 말로 듣고 말한다', async () => {
-    const voices: Array<string | null> = [];
+  it.each([
+    ['en', 'en', 'en-US-AriaNeural'],
+    ['ja', 'ja', 'ja-JP-NanamiNeural'],
+    ['zh-Hant', 'zh', 'zh-TW-HsiaoChenNeural'],
+    ['tr', 'tr', 'tr-TR-EmelNeural'],
+  ] as const)('%s 사용자의 통화는 그 말로 듣고, 정해 둔 말까지 그 언어의 목소리로 말한다', async (locale, heard, voice) => {
+    const spoken: Array<[string, string | null]> = [];
     const stt = new StubSpeechToText();
     const stub = new StubTextToSpeech();
-    const tts: TextToSpeech = { voices: () => stub.voices(), synth: (text, voice, signal) => (voices.push(voice), stub.synth(text, voice, signal)) };
-    const c = await setup({ speech: () => ({ stt, tts }) });
-    await e.t.db.update(users).set({ locale: 'tr' }).where(eq(users.id, c.userId));
-    await c.joinUser();
+    const tts: TextToSpeech = { voices: () => stub.voices(), synth: (text, v, signal) => (spoken.push([text, v]), stub.synth(text, v, signal)) };
+    // 서버가 정해 둔 답.
+    const c = await setup({ speech: () => ({ stt, tts }), turn: async function* () { yield BYE_TEXT; } });
+    await e.t.db.update(users).set({ locale }).where(eq(users.id, c.userId));
+    const user = await c.joinUser();
     const done = c.run();
     await c.changed('active');
+    stt.say('hello');
+    await speak(user, tone(800), quiet(700));
+    await c.bubbles(2);
     await c.close('user');
     await done;
-    expect(stt.opened).toEqual(['tr']);
-    expect(new Set(voices)).toEqual(new Set(['tr-TR-EmelNeural']));
+    expect(stt.opened).toEqual([heard]);
+    expect(new Set(spoken.map(([, v]) => v))).toEqual(new Set([voice]));
+    expect(spoken.map(([text]) => text).filter((text) => /[가-힣]/.test(text))).toEqual([]);
   });
 
   it('방에 들어가 말을 듣고 고정 문구로 답하며 말풍선 둘을 남긴다', async () => {

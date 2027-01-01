@@ -50,8 +50,7 @@ import { SHARE_NUMBER_LABEL, NUMBER_ASKED_TEXT, isBookingKind,
   formatPhoneNumber,
   type PhoneResult,
   type PhoneTerms,
-  termsOn,
-} from '@pickle/protocol';
+  termsOn, sttLanguage } from '@pickle/protocol';
 import { SipLine, type DialResult, type PhoneLine, type RoomSession, type SttSession } from '@pickle/voice';
 import { createOutboundGuard } from '@pickle/core/peer/speaker.js';
 import { openAnywhere } from '@pickle/core/purchase/vaultAnywhere.js';
@@ -273,7 +272,7 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
     now: () => clock.now(),
     // 되읽은 값은 모델·기록·질문 카드에 가기 전에 가린다.
     transcribe: async (pcm) => {
-      const heard = await (transcribe ??= transcriber(deps.stt.open(locale).then((s) => (session = s)), clock))(pcm);
+      const heard = await (transcribe ??= transcriber(deps.stt.open(sttLanguage(locale)).then((s) => (session = s)), clock))(pcm);
       return heard === null ? null : maskPressed(heard, pressedValues);
     },
     tick,

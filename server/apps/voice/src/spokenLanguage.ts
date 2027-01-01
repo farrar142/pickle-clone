@@ -4,7 +4,7 @@ import { logErrorKind, phoneSpokenLine, type ModelRouter } from '@pickle/agent';
 import { EDGE_LANGUAGE_VOICES, type Locale, type Translated } from '@pickle/protocol';
 import type { TextToSpeech } from '@pickle/voice';
 
-const VOICES = { en: 'en-US-AriaNeural', ja: 'ja-JP-NanamiNeural', ...EDGE_LANGUAGE_VOICES } as Record<Translated, string>;
+const VOICES = EDGE_LANGUAGE_VOICES as Record<Translated, string>;
 const HANGUL = /[가-힣]/;
 
 export function ttsIn(tts: TextToSpeech, router: () => ModelRouter, locale: Locale): TextToSpeech {

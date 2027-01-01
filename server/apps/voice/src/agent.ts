@@ -3,7 +3,7 @@ import { errorKind } from '@pickle/agent';
 import { and, eq } from 'drizzle-orm';
 import { calls, cards, phoneCalls, pickles, tasks, users } from '@pickle/db';
 import { activateCall, agentCallTimeout, closeCall, heartbeatCall, keepSample, postMessage, usageSettings, type Subscriber, usageNow } from '@pickle/events';
-import { EDGE_LANGUAGE_VOICES, CALL_LIMITS, localize, maskCardNumbers, type CallEndReason, type UsageSettings } from '@pickle/protocol';
+import { EDGE_LANGUAGE_VOICES, CALL_LIMITS, localize, maskCardNumbers, sttLanguage, type CallEndReason, type UsageSettings } from '@pickle/protocol';
 import { AGENT_IDENTITY, userIdentity, type PhoneLine, type RealtimeTransport, type RoomSession, type SpeechToText, type SttSession, type TextToSpeech } from '@pickle/voice';
 import type { VoiceJob } from '@pickle/queues';
 import { Conversation, PHRASES, type Clock } from './conversation.js';
@@ -11,6 +11,7 @@ import { joinMarks, recentMarks, type Marks } from '@pickle/core/base/marks.js';
 import { promptMarks } from '@pickle/core/chat/promptState.js';
 import { HISTORY_LIMIT } from '@pickle/core/chat/turn.js';
 import { runPhoneSession, type PhoneSessionDeps } from './phoneSession.js';
+import { ttsIn } from './spokenLanguage.js';
 import { transcriber } from './transcriber.js';
 import { FallbackTextToSpeech, sentenceKind, withVoice } from './tts.js';
 import { CARD_TEXT } from '@pickle/core/phone/cardText.js';
@@ -188,9 +189,11 @@ export async function runCall(deps: AgentDeps, job: VoiceJob, shutdown: AbortSig
       // 제 말의 목소리가 있는 언어는 듣기·말하기·정해 둔 문장을 그 말로 한다.
       const own = EDGE_LANGUAGE_VOICES[locale];
       const spoken = own ?? voice;
-      const fixed = (text: string) => (own ? localize(locale, text) : text);
+      const fixed = (text: string) => localize(locale, text);
+      // 표에 없는 서버의 말은 옮겨서 읽는다.
+      const said = ttsIn(tts, () => deps.router, locale);
       void deps.phrases.prepare(tts, spoken, Object.values(PHRASES).map(fixed), over.signal);
-      const open = stt.open(own ? locale.slice(0, 2) : 'ko').then((s) => (session = s));
+      const open = stt.open(sttLanguage(locale)).then((s) => (session = s));
       const bubble = async (n: number, role: 'user' | 'pickle', body: { text: string } & Record<string, unknown>, marks?: Marks, clean = false) => {
         const sampleOk = role === 'pickle' && clean && !marks?.tainted;
         const { message, created } = await postMessage(db, redis, { userId, role, kind: 'text', body, clientId: `call:${callId}:${n}${role === 'pickle' ? ':reply' : ''}`, sampleOk, ...marks });
@@ -201,7 +204,7 @@ export async function runCall(deps: AgentDeps, job: VoiceJob, shutdown: AbortSig
         clock,
         detect: deps.detector(),
         transcribe: transcriber(open, clock),
-        synth: (text, signal) => tts.synth(text, spoken, signal),
+        synth: (text, signal) => said.synth(fixed(text), spoken, signal),
         play: (frames, signal) => room.play(frames, signal),
         phrase: (text) => deps.phrases.get(tts, spoken, fixed(text)),
         turn: (input) => deps.turn({ userId, callId, ...input }),

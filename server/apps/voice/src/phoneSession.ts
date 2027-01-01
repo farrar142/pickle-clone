@@ -16,8 +16,7 @@ import {
   type PhonePlanSettings,
   type PhoneResult,
   type PhoneScript,
-  type PhoneTerms,
-} from '@pickle/protocol';
+  type PhoneTerms, sttLanguage } from '@pickle/protocol';
 import { PracticeLine, userIdentity, type DialRequest, type DialResult, type PhoneLine, type RoomSession, type SpeechToText, type SttSession, type TextToSpeech } from '@pickle/voice';
 import { peerMemories } from '@pickle/core/peer/memories.js';
 import { createOutboundGuard } from '@pickle/core/peer/speaker.js';
@@ -279,7 +278,7 @@ export async function runPhoneSession(deps: PhoneSessionDeps, call: { userId: st
   const conversation = new Conversation({
     clock,
     detect: deps.detector(),
-    transcribe: (pcm) => (hear ??= transcriber(deps.stt.open(locale).then((s) => (session = s)), clock))(pcm),
+    transcribe: (pcm) => (hear ??= transcriber(deps.stt.open(sttLanguage(locale)).then((s) => (session = s)), clock))(pcm),
     synth: (text, signal) => tts.synth(text, null, signal),
     play: (frames, signal) => room.play(frames, signal),
     // 이름이 든 문장이라 만들어 둔 말에 담지 않는다.

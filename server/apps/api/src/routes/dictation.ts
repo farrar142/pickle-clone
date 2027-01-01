@@ -1,7 +1,7 @@
 // 받아쓰기 `/v1/dictation`(명세 15 §5). 소리와 글은 파일에도 DB 에도 로그에도 남기지 않는다.
 import { randomUUID } from 'node:crypto';
 import { ensureUsage } from '@pickle/events';
-import { DICTATION_BYTES_PER_SECOND, DICTATION_LIMITS, dictationMaxSeconds, voiceFull, type DictationSession } from '@pickle/protocol';
+import { DICTATION_BYTES_PER_SECOND, DICTATION_LIMITS, dictationMaxSeconds, voiceFull, sttLanguage, type DictationSession } from '@pickle/protocol';
 import type { SpeechToText, SttSession, VoiceGateway } from '@pickle/voice';
 import type { FastifyInstance } from 'fastify';
 import type { WebSocket } from 'ws';
@@ -40,7 +40,7 @@ async function transcribe(stt: SpeechToText, lang: string, pcm: Int16Array): Pro
   }
 }
 
-const langOf = (raw: string | undefined) => (/^[a-z]{2}$/.test(raw ?? '') ? raw! : 'ko');
+const langOf = (raw: string | undefined) => (/^[a-z]{2}(-|$)/i.test(raw ?? '') ? sttLanguage(raw!) : 'ko');
 
 /** 이어 올리는 받아쓰기 하나. 올린 PCM 을 인식기로 넘기고 글을 내려보낸다. 아무것도 남기지 않는다. */
 function pipe(socket: WebSocket, open: () => Promise<SttSession | null>, maxBytes: number, maxMs: number): void {
