@@ -177,9 +177,11 @@ private val CATEGORIES = listOf(
 )
 
 /** 분류를 고를 때의 「누구까지」(명세 05 §6). */
+private val OPEN_CATEGORIES = setOf("general", "hobby", "schedule", "place")
+
 private fun categoryLevel(category: String) = when (category) {
-    "general", "hobby" -> "acquaintance"
-    "schedule", "place" -> "close"
+    "hobby" -> "acquaintance"
+    "general" -> "close"
     else -> "all"
 }
 
@@ -256,7 +258,7 @@ private fun FactDialog(fact: Fact, onDismiss: () -> Unit, onSave: (Fact) -> Unit
             }
         }
         // 민감한 분류는 「전부 공유」 아래로 내리지 못한다.
-        val locked = categoryLevel(draft.category) == "all"
+        val locked = draft.category !in OPEN_CATEGORIES
         Text(stringResource(Res.string.fact_level_question), style = MaterialTheme.typography.labelMedium)
         Text(stringResource(Res.string.fact_level_rule), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Column(Modifier.selectableGroup()) {

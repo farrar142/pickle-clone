@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="never_anyone">誰にも話さない</string>
+    <string name="never_person">%1$sに話さない</string>
+    <string name="never_added">話さないことに追加しました</string>
+    <string name="note_save">保存</string>
+    <string name="note_unsaved">お願いがまだ保存されていません</string>
+    <string name="note_pickle">Pickle</string>
+    <string name="sharing_add">追加する</string>
+    <string name="sharing_add_title">%1$sに追加</string>
+    <string name="sharing_limits">公開範囲を設定しても、AI提供会社での処理やチームによる閲覧は止まりません。</string>
+</resources>

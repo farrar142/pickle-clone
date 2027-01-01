@@ -1,6 +1,6 @@
 import { and, asc, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { cards, contacts, facts, messages, peerErrands, peerMessages, peerProposals, permissionRules, tasks, users } from '@pickle/db';
+import { blocks, cards, contacts, facts, messages, neverItems, peerErrands, peerMessages, peerProposals, permissionRules, tasks, users } from '@pickle/db';
 import { cancelErrand, postMessage, putPeerCardTx, putPeerResultCardTx, type PeerDeps } from '@pickle/events';
 import { createTurnRunner, historyOf } from '@pickle/core/chat/turn.js';
 import { syncPeerCards } from '../../src/peer/cards.js';
@@ -361,5 +361,28 @@ describe('확정한 약속', () => {
     handler = () => textReply('끝');
     await runTask({ db: e.t.db, redis: e.redis, router: scripted.router, computer: new FakeComputer(), now: () => NOW }, task!.id);
     expect(scripted.seen[0]!.system).toContain('취소됨: 2026년 12월 26일 (토) 19:00 · 상대 「민수」');
+  });
+});
+
+describe('보내기 전에 빼고 알리기(명세 21 §16.15)', () => {
+  it('그 사람에게 말하지 않는 것은 빼고 전하며 알린다', async () => {
+    const { a, b, contactId } = await pair();
+    await e.t.db.insert(neverItems).values({ userId: a, contactId, text: '이직 준비' });
+    const light = scriptedRouter((p, n) => handler(p, n), () => JSON.stringify({ kept: '토요일 저녁 되는지', removed: true }));
+    handler = once('talk_to_contact', { contactId, quote: '토요일 저녁 되는지, 이직 준비 얘기도' }, '전할게요.');
+    const { message } = await postMessage(e.t.db, e.redis, { userId: a, role: 'user', kind: 'text', body: { text: '민수한테 토요일 저녁 되는지, 이직 준비 얘기도 물어봐' }, clientId: `u${++n}` });
+    await createTurnRunner(light.router, { peer: deps, now: () => NOW })({ db: e.t.db, redis: e.redis }, a, message.id);
+    const [errand] = await errandsOf(a);
+    expect(errand).toMatchObject({ responderId: b, quote: '토요일 저녁 되는지' });
+    expect(light.seen.at(-1)!.json).toContain('말하지 않는 것은 빼고 전하기 시작했다');
+  });
+
+  it('나를 차단한 상대에게는 지금 보낼 수 없다고 알린다', async () => {
+    const { a, b, contactId } = await pair();
+    await e.t.db.insert(blocks).values({ userId: b, peerUserId: a });
+    handler = once('talk_to_contact', { contactId, quote: '토요일 저녁 되는지' }, '못 보냈어요.');
+    await say(a, '민수한테 토요일 저녁 되는지 물어봐');
+    expect(await errandsOf(a)).toEqual([]);
+    expect(await bubbles(a)).toContain('민수님에게는 지금 보낼 수 없어요.');
   });
 });

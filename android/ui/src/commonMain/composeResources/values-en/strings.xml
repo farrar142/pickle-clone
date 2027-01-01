@@ -244,7 +244,7 @@
     <string name="contact_keep_editing">Keep editing</string>
     <string name="contact_discard">Discard and leave</string>
     <string name="contact_level">Level</string>
-    <string name="contact_note">Instructions</string>
+    <string name="contact_note">Special instructions for %1$s</string>
     <string name="contact_errands">Matters</string>
     <string name="contact_no_errands">No conversations yet</string>
     <string name="contact_delete">Delete</string>
@@ -521,9 +521,9 @@
     <string name="invite_link_none">No invite links you can use</string>
     <string name="errand_agreed_at">%1$s · %2$s</string>
     <string name="level_stranger_detail">My name and Pickle’s name</string>
-    <string name="level_acquaintance_detail">Name, general and hobbies</string>
-    <string name="level_close_detail">Name, general and hobbies, schedule and places</string>
-    <string name="level_all_detail">The above plus health, money, relationships, beliefs and other</string>
+    <string name="level_acquaintance_detail">Up to hobbies; for schedules, only whether a proposed time works</string>
+    <string name="level_close_detail">Updates, hobbies and free times; no location or event details</string>
+    <string name="level_all_detail">Also where I am and what I’m doing now, plus health, money and the like</string>
     <string name="fact_detail">%1$s · %2$s</string>
     <string name="fact_edit_title">Edit what’s known</string>
     <string name="fact_level_question">Who may this be told to?</string>

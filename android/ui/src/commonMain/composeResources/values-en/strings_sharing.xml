@@ -1,7 +1,5 @@
 <resources>
     <string name="sharing_group">%1$s %2$d people</string>
-    <string name="sharing_move">Move</string>
-    <string name="sharing_move_title">Level to move to</string>
     <plurals name="sharing_wider">
         <item quantity="one">%1$d person gets to know more</item>
         <item quantity="other">%1$d people get to know more</item>

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="never_anyone">Never tell anyone</string>
+    <string name="never_person">Never tell %1$s</string>
+    <string name="never_added">Added to things never to say</string>
+    <string name="note_save">Save</string>
+    <string name="note_unsaved">Your instructions are not saved</string>
+    <string name="note_pickle">Pickle</string>
+    <string name="sharing_add">Add</string>
+    <string name="sharing_add_title">Add to %1$s</string>
+    <string name="sharing_limits">Sharing levels don’t turn off processing by AI providers or access by our team.</string>
+</resources>

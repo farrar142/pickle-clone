@@ -10,7 +10,7 @@ import { DEV_ORDER_ITEM_LABEL } from './devShopFixtures.js';
 import { automationAnswer } from './devLlmAutomation.js';
 import { scheduleAnswer } from './devLlmSchedule.js';
 import { featureReply } from './devLlmFeatures.js';
-import { guardPass, isGuard, isPeerReader, isSpeaker, ownerPeerCalls, readPeerStub, speak } from './devLlmPeer.js';
+import { guardPass, isGuard, isNotePermits, isPeerReader, isSpeaker, isStripNever, notePermits, stripStub, ownerPeerCalls, readPeerStub, speak } from './devLlmPeer.js';
 import { isPayCheck, payCheck } from './devLlmPay.js';
 import { textOf } from './devLlmText.js';
 
@@ -848,6 +848,8 @@ export function reply(r: LlmRequest, c: RuleContext): Block[] {
   const system = systemText(r);
   const content = textOf(r.messages.at(-1)?.content);
   if (isGuard(system)) return guardPass();
+  if (isNotePermits(system)) return notePermits(content);
+  if (isStripNever(system)) return stripStub(content);
   if (isPayCheck(system)) return payCheck(content);
   if (tools.size === 0 && isPeerReader(system)) return readPeerStub(content);
   if (isSpeaker(system)) return speak(r, system, events(r).flatMap((e) => (e.kind === 'said' ? [e.text] : [])));

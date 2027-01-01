@@ -184,10 +184,9 @@ describe('연결', () => {
     expect(tasksCancelled).toContainEqual({ userId: b, peerId: a });
     const [row] = await t.db.select().from(peerProposals).where(eq(peerProposals.id, p.id));
     expect([row!.requesterHiddenAt, row!.responderHiddenAt !== null]).toEqual([null, true]);
-    // 차단당한 쪽의 용건은 차단한 사람에게 없는 것이고, 새 용건도 전하지 않는다.
+    // 차단당한 쪽의 용건은 차단한 사람에게 없는 것이고, 새 용건은 보낼 수 없다.
     expect(await cancelErrand(deps, b, theirs)).toEqual({ result: 'not_found' });
-    const held = await open(a, b);
-    expect(await errand(held)).toMatchObject({ state: 'held', noRedeliver: true });
+    expect(await openErrand(deps, { requesterId: a, responderId: b, quote: '저녁 되는 날' })).toEqual({ ok: false, reason: 'unavailable' });
 
     // 취소는 성공하지만 나를 차단한 상대에게는 아무것도 내지 않는다.
     const before = await eventsOf(b);

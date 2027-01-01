@@ -33,7 +33,7 @@ describe('피클이 아는 것', () => {
     const { call, id } = await setup();
     expect((await call('PATCH', `/v1/facts/${id}`, { category: 'health' })).json()).toMatchObject({ category: 'health', minLevel: 'all' });
     expect((await call('PATCH', `/v1/facts/${id}`, { minLevel: 'close' })).statusCode).toBe(400);
-    expect((await call('PATCH', `/v1/facts/${id}`, { category: 'place' })).json()).toMatchObject({ category: 'place', minLevel: 'close' });
+    expect((await call('PATCH', `/v1/facts/${id}`, { category: 'place' })).json()).toMatchObject({ category: 'place', minLevel: 'all' });
     expect((await call('PATCH', `/v1/facts/${id}`, { text: '비밀번호 1234' })).statusCode).toBe(400);
     expect((await call('PATCH', `/v1/facts/${id}`, { category: 'x' })).statusCode).toBe(400);
   });

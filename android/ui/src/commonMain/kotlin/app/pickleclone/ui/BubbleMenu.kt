@@ -37,6 +37,16 @@ import app.pickleclone.ui.resources.bubble_reply
 import app.pickleclone.ui.resources.bubble_rewind
 import app.pickleclone.ui.resources.report_bad_answer
 import app.pickleclone.ui.resources.reply_deleted
+import androidx.compose.runtime.rememberCoroutineScope
+import app.pickleclone.designsystem.PickleConfirmDialog
+import app.pickleclone.protocol.ApiResult
+import app.pickleclone.ui.peer.LocalContacts
+import app.pickleclone.ui.resources.confirm
+import app.pickleclone.ui.resources.error_save_failed
+import app.pickleclone.ui.resources.never_added
+import app.pickleclone.ui.resources.never_anyone
+import app.pickleclone.ui.resources.never_person
+import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
 
 /** 말풍선에서 할 수 있는 것과 답장하려고 고른 말. 두지 않으면 메뉴가 없다. */
@@ -55,12 +65,19 @@ val LocalBubbleActions = compositionLocalOf<BubbleActions?> { null }
 /** 지금 말풍선의 메뉴를 여는 길. */
 internal val LocalBubbleHold = compositionLocalOf<(() -> Unit)?> { null }
 
-/** 말풍선 메뉴: 답장, 이 말부터 지우기(명세 18 §5). 위에는 답장한 말 한 줄이 붙는다. */
+/** 서버가 받는 「말하지 않는 것」 한 줄의 길이. */
+private const val NEVER_LENGTH = 500
+
+/** 말풍선 메뉴: 답장, 말하지 않기(명세 21 §16.15), 이 말부터 지우기(명세 18 §5). 위에는 답장한 말 한 줄이 붙는다. */
 @Composable
 internal fun BubbleMenu(item: ChatItem, bubble: @Composable () -> Unit) {
     val actions = LocalBubbleActions.current
     val reports = LocalReports.current
     var open by remember(item.key) { mutableStateOf(false) }
+    val contacts = LocalContacts.current?.service
+    val scope = rememberCoroutineScope()
+    // 말하지 않는 것에 넣은 결과. 참이면 넣었고 거짓이면 실패다.
+    var kept by remember(item.key) { mutableStateOf<Boolean?>(null) }
     val share = rememberBubbleShare(LocalAttachments.current?.library)
     val mine = item.role == "user"
     val quote = item.replyTo
@@ -105,6 +122,17 @@ internal fun BubbleMenu(item: ChatItem, bubble: @Composable () -> Unit) {
                     if (!item.text.isNullOrBlank()) entry(Res.string.bubble_share) { share.text(item.text.orEmpty()) }()
                     if (files.isNotEmpty()) entry(Res.string.bubble_share_files) { share.files(files) }()
                     entry(Res.string.bubble_share_screen) { share.screen() }()
+                    val said = item.text.orEmpty().trim()
+                    if (contacts != null && said.isNotEmpty()) {
+                        fun never(contactId: String?) {
+                            open = false
+                            scope.launch { kept = contacts.addNever(said.take(NEVER_LENGTH), contactId) is ApiResult.Ok }
+                        }
+                        DropdownMenuItem(text = { Text(stringResource(Res.string.never_anyone)) }, onClick = { never(null) })
+                        item.peer?.let { peer ->
+                            DropdownMenuItem(text = { Text(stringResource(Res.string.never_person, peer.name)) }, onClick = { never(peer.contactId) })
+                        }
+                    }
                     if (mine && id != null && !item.pending) {
                         DropdownMenuItem(
                             text = { Text(stringResource(Res.string.bubble_rewind)) },
@@ -126,6 +154,14 @@ internal fun BubbleMenu(item: ChatItem, bubble: @Composable () -> Unit) {
                 }
             }
         }
+    }
+    kept?.let { ok ->
+        PickleConfirmDialog(
+            title = stringResource(if (ok) Res.string.never_added else Res.string.error_save_failed),
+            confirm = stringResource(Res.string.confirm),
+            onConfirm = { kept = null },
+            onDismiss = { kept = null },
+        )
     }
 }
 
