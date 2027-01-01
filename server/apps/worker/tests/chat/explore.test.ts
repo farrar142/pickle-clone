@@ -18,6 +18,11 @@ describe('parseSuggestions', () => {
     expect(parseSuggestions(body('값을 놓치지 않습니다.'))).toHaveLength(1);
   });
 
+  it('분류는 정해 둔 것만 받는다', () => {
+    const list = [{ ...card('가'), category: 'travel' }, { ...card('나'), category: '여행' }, card('다')];
+    expect(parseSuggestions(JSON.stringify(list)).map((s) => s.category)).toEqual(['travel', null, null]);
+  });
+
   it('셋까지, 길이를 넘거나 주소·긴 숫자·비밀 꼴이면 버린다', () => {
     const list = [card('가'), card('나', 'https://x.test 열어 줘'), card('다', '010-1234-5678 로 알려 줘'), card('라', '비밀번호 바꿔 줘'), card('마'.repeat(31)), card('바'), card('바2', '바  해줘!'), card('사'), card('아')];
     expect(parseSuggestions(`답: ${JSON.stringify(list)}`).map((s) => s.title)).toEqual(['가', '바', '사']);
@@ -77,6 +82,18 @@ describe('둘러보기 「제안」', () => {
     reply = JSON.stringify([card('새 소식'), card('산책')]);
     await suggestFor(deps, userId);
     expect(await cardsOf(userId)).toEqual(['산책', '새 소식']);
+  });
+
+  it('좋아한 제안과 지운 제안을 알려 주고, 좋아한 오늘 카드는 남긴다', async () => {
+    const userId = await newSettingUser(e);
+    const row = (title: string, mark: { likedAt?: Date; dismissedAt?: Date }) => ({ userId, group: 'suggestion', ...card(title), createdOn: '2026-12-23', textKey: textKey(`${title} 해 줘`), ...mark });
+    await e.t.db.insert(memories).values({ userId, kind: 'interest', source: 'gmail', text: '산을 좋아함', textHash: 'c', confirmedAt: NOW });
+    await e.t.db.insert(exploreCards).values([row('마음에 든 것', { likedAt: NOW }), row('치운 것', { dismissedAt: NOW })]);
+    reply = JSON.stringify([{ ...card('마음에 든 것'), category: 'travel' }, { ...card('등산로'), category: 'travel' }]);
+    await suggestFor(deps, userId);
+    const sent = scripted.seen.at(-1)!;
+    for (const seen of ['[좋아한 제안]', '마음에 든 것', '[지운 제안]', '치운 것']) expect(sent.json).toContain(seen);
+    expect(await cardsOf(userId)).toEqual(['등산로', '마음에 든 것', '치운 것']);
   });
 
   it('7일 지난 카드는 지우고, 지운 제안은 30일 동안 해시만 남긴다', async () => {

@@ -108,7 +108,8 @@ export async function runAccount(args: string[], { db, redis, now, print, rooms,
   }
   // 번호는 출력하지 않는다.
   if (command === 'release-phone' && arg) {
-    const number = ownMobileNumber(arg);
+    // 다른 나라 번호는 `+국가번호…` 로 적는다.
+    const number = /^\+[1-9]\d{6,16}$/.test(arg) ? arg : ownMobileNumber(arg);
     if (!number || !phonebookKey) {
       print(number ? 'PHONEBOOK_KEY 가 없다.' : '010으로 시작하는 번호를 적는다.');
       return 1;

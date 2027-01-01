@@ -8,6 +8,9 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.onLast
 import androidx.test.core.app.ApplicationProvider
 import app.pickleclone.designsystem.PickleTheme
 import app.pickleclone.interpreter.parseBundle
@@ -88,6 +91,42 @@ class ProactiveShellTest {
         rule.onNodeWithContentDescription("뒤로").performClick()
         rule.onNodeWithContentDescription("뒤로").performClick()
         rule.onNodeWithText("예약한 작업").assertDoesNotExist()
+    }
+
+    @Test
+    fun 프로필에서_한_일을_열고_작업_내역까지_간다() {
+        fake.on("GET", "/v1/history", """{"items":[{"kind":"task","id":"t1","title":"맛집 찾기","status":"done","at":"2026-01-01T03:00:00.000Z"}],"next":null}""")
+        fake.on("GET", "/v1/tasks/t1", """{"id":"t1","title":"맛집 찾기","status":"done","createdAt":"2026-01-01T03:00:00.000Z","steps":[{"label":"검색했어요","at":null}]}""")
+        home(all, server())
+        rule.onNodeWithText("삐뺘").performClick()
+        fun await(text: String) = rule.waitUntil(5_000) { rule.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() }
+        await("한 일")
+        rule.onNodeWithText("한 일").performClick()
+        await("맛집 찾기")
+        rule.onNodeWithText("맛집 찾기").performClick()
+        await("검색했어요")
+    }
+
+    @Test
+    fun 프로필에서_함께한_추억을_읽고_고치고_지운다() {
+        fake.on("GET", "/v1/diaries", """{"diaries":[{"id":"d1","title":"바다 이야기","body":"같이 바다 얘기를 했어요","fromDate":"2026-01-01","toDate":"2026-01-02"}]}""")
+        fake.on("PATCH", "/v1/diaries/d1", "{}")
+        fake.on("DELETE", "/v1/diaries/d1", "{}")
+        home(all, server())
+        rule.onNodeWithText("삐뺘").performClick()
+        fun await(text: String) = rule.waitUntil(5_000) { rule.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() }
+        await("함께한 추억")
+        rule.onNodeWithText("함께한 추억").performClick()
+        await("2026-01-01 ~ 2026-01-02")
+        rule.onNodeWithText("바다 이야기").performClick()
+        rule.onNodeWithText("고치기").performClick()
+        rule.onNodeWithText("바다 이야기").performTextReplacement("산 이야기")
+        rule.onNodeWithText("저장").performScrollTo().performClick()
+        await("고치기")
+        rule.onNodeWithText("지우기").performScrollTo().performClick()
+        await("지우면 되살릴 수 없어요.")
+        rule.onAllNodesWithText("지우기").onLast().performClick()
+        rule.waitUntil(5_000) { rule.onAllNodesWithText("고치기").fetchSemanticsNodes().isEmpty() }
     }
 
     @Test

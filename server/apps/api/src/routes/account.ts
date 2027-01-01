@@ -31,7 +31,7 @@ export function registerAccountRoutes(app: FastifyInstance, ctx: AppContext): vo
     const body = (req.body ?? {}) as Record<string, unknown>;
     try {
       const name = body.name === undefined ? undefined : cleanName(body.name, 40, '이름을 입력해 주세요.');
-      const pickleName = body.pickleName === undefined ? undefined : cleanName(body.pickleName, 20, '피클 이름을 입력해 주세요.');
+      const pickleName = body.pickleName === undefined ? undefined : cleanName(body.pickleName, 40, '피클 이름을 입력해 주세요.');
       const country = body.country === undefined ? undefined : cleanCountry(body.country);
       let pickleId: string | undefined;
       if (body.pickleId !== undefined) {

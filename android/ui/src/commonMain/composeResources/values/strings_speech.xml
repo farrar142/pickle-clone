@@ -6,5 +6,5 @@
     <string name="speech_casual_example">내일 3시에 일정 있어. 알려 줄까?</string>
     <string name="speech_polite_say">존댓말로 해 줘</string>
     <string name="speech_casual_say">편하게 말해 줘</string>
-    <string name="speech_apply">적용하기</string>
+    <string name="speech_apply">%1$s 적용하기</string>
 </resources>

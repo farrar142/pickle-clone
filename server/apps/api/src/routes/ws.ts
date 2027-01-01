@@ -8,7 +8,7 @@ import { ACCOUNT_DELETED, AUTONOMY_OPTIONS, isValidWireMessage, type AutonomyLev
 import type { AppContext } from '../app.js';
 import { requireAuth } from '../auth.js';
 import { answerPermission } from '../permission.js';
-import { sendUserMessage } from '../userMessage.js';
+import { MAX_TEXT, sendUserMessage } from '../userMessage.js';
 
 /** `offer-card` 단추의 `optionId`. */
 const OFFER_OPTIONS: Record<string, OfferChoice | undefined> = { daily: { kind: 'accept' }, time: { kind: 'later' }, decline: { kind: 'decline' } };
@@ -22,7 +22,6 @@ function attachmentIds(raw: unknown, max: number): string[] | null {
 }
 
 export const CLOSE_TOKEN_EXPIRED = 4401;
-const MAX_TEXT = 4000;
 /** 사용자가 정하는 clientId 는 UUID 만 받는다(서버가 만드는 `setup:`·`turn:`·`confirm:` 이름과 겹치지 않게). */
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** setTimeout 의 상한(약 24.8일). 넘기면 즉시 실행된다. */

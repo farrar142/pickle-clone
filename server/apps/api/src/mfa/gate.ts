@@ -38,9 +38,11 @@ export async function signIn(
   device: DeviceInfo,
   method: SessionMethod,
   capable: boolean,
+  /** 켠 2단계가 없어도 복구 코드나 다른 기기의 승인을 받는다. */
+  required = false,
 ): Promise<Awaited<ReturnType<typeof issueSession>> | MfaRequired> {
   const factors = await factorsOf(ctx.db, userId);
-  if (!factors.defaultMethod) return issueSession(ctx, userId, device, method);
+  if (!factors.defaultMethod && !required) return issueSession(ctx, userId, device, method);
   if (!capable) throw new ApiError(403, 'mfa_required', '2단계 인증을 켠 계정이에요. 앱을 새 판으로 올려 주세요.');
   const at = new Date(ctx.now());
   await ctx.db.delete(mfaChallenges).where(and(eq(mfaChallenges.userId, userId), lt(mfaChallenges.expiresAt, at)));
@@ -49,8 +51,11 @@ export async function signIn(
     id: token, userId, deviceId: device.id, model: device.model, appVersion: device.appVersion, method,
     createdAt: at, expiresAt: new Date(at.getTime() + CHALLENGE_TTL_MS),
   });
-  const methods: MfaMethod[] = [...(factors.totp ? (['totp'] as const) : []), ...(factors.sms ? (['sms'] as const) : [])];
-  return { status: 'mfa_required', mfa: { token, methods, defaultMethod: factors.defaultMethod } };
+  // 문자 코드로 들어왔으면 2단계에서 문자를 또 쓰지 않는다. 남는 수단이 없으면 복구 코드와 다른 기기 승인이다.
+  const sms = factors.sms && method !== 'phone';
+  const methods: MfaMethod[] = [...(factors.totp ? (['totp'] as const) : []), ...(sms ? (['sms'] as const) : [])];
+  const defaultMethod = methods.find((m) => m === factors.defaultMethod) ?? methods[0] ?? 'totp';
+  return { status: 'mfa_required', mfa: { token, methods, defaultMethod } };
 }
 
 /** 계정 복구: 새 로그인 수단(패스키)과 기다리던 로그인을 버린다. 2단계 설정은 남는다. */

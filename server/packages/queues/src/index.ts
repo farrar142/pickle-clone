@@ -126,7 +126,8 @@ export interface VoiceJob {
 export type NoticeJob =
   | ({ userId: string; requestId: string } & ({ kind: 'push' } | { kind: 'record'; keyId: string; model: string }))
   | { kind: 'friend'; what: 'request' | 'accept' | 'birthday'; userId: string; peerId: string }
-  | { kind: 'login'; userId: string };
+  | { kind: 'login'; userId: string }
+  | { kind: 'new_login'; userId: string };
 
 export interface NoticeMailJob {
   userId: string;

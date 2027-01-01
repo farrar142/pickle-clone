@@ -568,6 +568,41 @@
       "when": 1798782971887,
       "tag": "0080_artifact_scan",
       "breakpoints": true
+    },
+    {
+      "idx": 81,
+      "version": "7",
+      "when": 1798783335926,
+      "tag": "0081_explore_category",
+      "breakpoints": true
+    },
+    {
+      "idx": 82,
+      "version": "7",
+      "when": 1798784162787,
+      "tag": "0082_device_signed_in",
+      "breakpoints": true
+    },
+    {
+      "idx": 83,
+      "version": "7",
+      "when": 1798784850091,
+      "tag": "0083_diaries",
+      "breakpoints": true
+    },
+    {
+      "idx": 84,
+      "version": "7",
+      "when": 1798786174386,
+      "tag": "0084_quiet_hours",
+      "breakpoints": true
+    },
+    {
+      "idx": 85,
+      "version": "7",
+      "when": 1798786565702,
+      "tag": "0085_peer_share_requests",
+      "breakpoints": true
     }
   ]
 }

@@ -5,7 +5,7 @@ import { automations, connectFlows, connections, memories, memorySources, pendin
 import { connectionToolSet, readerProviders, type AgentCall } from '@pickle/agent';
 import { hasCalendarDevice, missingConnection, patchCardTx, postMessage, publishEnvelope, triggerOf, type Envelope } from '@pickle/events';
 import { itemBindBytes, VaultError, verifyVaultSignature, type VaultRecord } from '@pickle/vault';
-import { NAVER_SITE, GOOGLE_CALENDAR_SCOPE, GOOGLE_MAIL_SCOPE, GOOGLE_MAIL_WRITE_SCOPE, NAVER_FLOW, readScopes, unreadScopes, type ConnectionFailedReason, type ConnectProvider, type ConnectTarget, type NaverFlowPayload, type PatchOp } from '@pickle/protocol';
+import { NAVER_SITE, GOOGLE_CALENDAR_SCOPE, GOOGLE_MAIL_SCOPE, GOOGLE_MAIL_WRITE_SCOPE, GOOGLE_SCOPES, NAVER_FLOW, readScopes, unreadScopes, type ConnectionFailedReason, type ConnectProvider, type ConnectTarget, type NaverFlowPayload, type PatchOp } from '@pickle/protocol';
 import type { ConnectJob } from '@pickle/queues';
 import { pauseAutomation } from './engine.js';
 import { isKorean } from '../base/phonebook.js';
@@ -31,7 +31,7 @@ const recordName = (): string => `CONN_${Array.from({ length: 8 }, () => NAME_CH
 const ACCESS_OFF_TEXT = '접근이 꺼져 있어 연결하지 못했어요. 앱을 연 뒤 다시 연결해 주세요.';
 const FAILED_TEXT: Record<ConnectProvider, Partial<Record<ConnectionFailedReason, string>> & { failed: string }> = {
   google: {
-    no_scope: '메일과 일정을 둘 다 허용하지 않아 연결하지 않았어요.',
+    no_scope: '요청한 권한을 모두 허용하지 않아 연결하지 않았어요.',
     in_use: '이 구글 계정은 다른 사용자에게 연결돼 있어요.',
     wrong_account: '처음 연결한 계정으로만 다시 연결할 수 있어요. 원래 계정을 골라 주세요.',
     access_off: ACCESS_OFF_TEXT,
@@ -152,7 +152,8 @@ async function save(deps: FeatureDeps, flow: { userId: string; connectionId: str
     if (existing && existing.userId !== userId) throw new Rejected('in_use');
     if (flow.connectionId && existing?.id !== flow.connectionId) throw new Rejected('wrong_account');
     if (existing?.status === 'disconnecting') throw new Rejected('failed');
-    if (!granted.mail && !granted.calendar) throw new Rejected('no_scope');
+    // 요청한 것을 다 받아야 연결이 끝난다. `openid`·`email` 은 계정을 읽은 것으로 안다.
+    if (GOOGLE_SCOPES.some((s) => s.startsWith('https://') && !scopes.includes(s))) throw new Rejected('no_scope');
     if (!grant.lasting) throw new Rejected('failed');
     const record = await grant.keep();
     // 전에 받지 못한 쪽을 이번에 받았으면 켜고, 사용자가 끈 쪽은 끈 채로 둔다.
@@ -280,8 +281,7 @@ function connectedText(row: Connection): string {
   const unread = unreadScopes(row);
   const reading = unread.mail ? (unread.calendar ? ' 메일과 일정을 읽고 있어요.' : ' 메일을 읽고 있어요.') : unread.calendar ? ' 일정을 읽고 있어요.' : '';
   if (row.provider === 'naver') return `${row.accountEmail} 네이버 메일을 연결했어요.${reading}`;
-  const partial = !row.mailOn ? ' 메일은 허용하지 않아 일정만 연결했어요.' : !row.calendarOn ? ' 일정은 허용하지 않아 메일만 연결했어요.' : '';
-  return `${row.accountEmail} 구글 계정을 연결했어요.${partial}${reading}`;
+  return `${row.accountEmail} 구글 계정을 연결했어요.${reading}`;
 }
 
 /** 연결을 만든 뒤: 알리고, 연결 카드를 닫고, 밀린 일을 잇고, 첫 읽기를 줄 세운다. */

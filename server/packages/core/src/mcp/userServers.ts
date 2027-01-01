@@ -2,6 +2,7 @@
 import { randomInt } from 'node:crypto';
 import { and, asc, eq, sql } from 'drizzle-orm';
 import { mcpClients, mcpConnections, mcpDeviceFlows, mcpFlows, mcpUserServers, type DbExecutor } from '@pickle/db';
+import { bumpShareVersion } from '@pickle/events';
 import type { VaultRecord } from '@pickle/vault';
 import type { McpServerConfig } from './servers.js';
 
@@ -41,6 +42,8 @@ export async function removeConnection(db: DbExecutor, userId: string, serverId:
     await tx.delete(mcpDeviceFlows).where(and(eq(mcpDeviceFlows.userId, userId), eq(mcpDeviceFlows.serverId, serverId)));
     await tx.delete(mcpFlows).where(and(eq(mcpFlows.userId, userId), eq(mcpFlows.serverId, serverId)));
     const [connection] = await tx.delete(mcpConnections).where(and(eq(mcpConnections.userId, userId), eq(mcpConnections.serverId, serverId))).returning();
+    // 말해도 되던 연결이 끊기면 보내려던 답을 지금 규칙으로 다시 본다.
+    if (connection?.peerShare === 'by_level') await bumpShareVersion(tx, userId);
     const [server] = await tx.delete(mcpUserServers).where(and(eq(mcpUserServers.userId, userId), eq(mcpUserServers.id, serverId))).returning();
     if (server) await tx.delete(mcpClients).where(eq(mcpClients.serverId, serverId));
     return { found: !!connection || !!server, record: (connection?.keyRecord as VaultRecord | null | undefined) ?? null, server: server ?? null };

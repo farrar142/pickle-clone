@@ -115,7 +115,7 @@ export function registerMfaRoutes(app: FastifyInstance, ctx: AppContext, sender?
     const b = bodyOf(req);
     const { token, deviceId } = requestOf(b);
     const flow = await find(token, deviceId);
-    if (!sms || !(await factorsOf(db, flow.userId)).sms) throw smsUnavailable();
+    if (!sms || flow.method === 'phone' || !(await factorsOf(db, flow.userId)).sms) throw smsUnavailable();
     const at = new Date(now());
     const wait = flow.smsSentAt ? flow.smsSentAt.getTime() + SMS_GAP_MS - at.getTime() : 0;
     if (wait > 0) throw tooMany(Math.ceil(wait / 1000));

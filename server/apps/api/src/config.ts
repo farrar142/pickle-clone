@@ -3,6 +3,7 @@ import { loadMailConfig, type MailConfig } from './mail/config.js';
 import { loadSmsConfig, type SmsConfig } from '@pickle/events';
 import { PLACEHOLDER_BASE_URL } from './placeholderUrl.js';
 import { LOGIN_METHODS, parseFeedbackEmail, TAKEOVER_DEFAULTS, type LoginMethod } from '@pickle/protocol';
+import { INTEGRITY_PROVIDERS, type IntegrityProvider } from './login/integrity.js';
 import { loadOidcProviders, type OidcProvider } from './oidcConfig.js';
 import { pcEnabledOf } from '@pickle/core/base/config.js';
 
@@ -23,6 +24,8 @@ export interface Config {
   maxDevices: number;
   /** 앱이 본인 확인을 다시 묻는 주기(일). */
   unlockCheckDays: number;
+  /** 이만큼 쓰지 않은 계정은 번호 로그인에서 한 번 더 확인한다. */
+  phoneLoginDormantDays: number;
   /** 사용자당 1분에 보낼 수 있는 `message.send` 수. */
   chatRatePerMinute: number;
   /** 사용자당 1분에 보낼 수 있는 `permission.answer` 수. */
@@ -55,6 +58,8 @@ export interface Config {
   live: LiveConfig | null;
   /** 켠 로그인 방식(명세 09 §3). */
   loginMethods: LoginMethod[];
+  /** 로그인 때 기기·설치 확인(명세 21 §16.27). 안 켰으면 null. */
+  integrity?: IntegrityProvider | null;
   /** 자체 로그인(명세 09 §5). `password` 를 끄면 `null`. */
   password: { inviteRequired: boolean; mail: MailConfig } | null;
   /** 패스키(명세 21 §16.25). `PASSKEY_ORIGINS` 가 비면 null 이고 패스키 길이 없다. */
@@ -113,6 +118,13 @@ const list = (raw: string | undefined): string[] => (raw ?? '').split(',').map((
 
 export { PLACEHOLDER_BASE_URL };
 
+function loadIntegrity(env: NodeJS.ProcessEnv): IntegrityProvider | null {
+  const named = env.INTEGRITY_CHECK?.trim();
+  if (!named) return null;
+  if (!(INTEGRITY_PROVIDERS as readonly string[]).includes(named)) throw new Error(`INTEGRITY_CHECK 는 ${INTEGRITY_PROVIDERS.join(',')} 가운데서 고른다`);
+  return named as IntegrityProvider;
+}
+
 /** `oidc` 가 없는 서버는 App Link 를 쓰지 않을 수 있다. */
 const DEFAULT_ANDROID_PACKAGE = 'app.pickleclone.android';
 
@@ -166,7 +178,14 @@ export function loadFeedbackEmail(env: NodeJS.ProcessEnv): string | null {
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const extra = list(env.ASSETLINKS_EXTRA_SHA256).map(fingerprint);
-  const loginMethods = loadLoginMethods(env);
+  const sms = loadSmsConfig(env);
+  let loginMethods = loadLoginMethods(env);
+  // 문자 업체가 없는 서버는 전화번호 로그인을 보이지 않는다(명세 21 §16.27).
+  if (loginMethods.includes('phone') && (!sms || !env.PHONEBOOK_KEY?.trim())) {
+    console.warn('[api] 전화번호 로그인을 끈다 — SMS_PROVIDER 와 PHONEBOOK_KEY 가 필요하다');
+    loginMethods = loginMethods.filter((m) => m !== 'phone');
+    if (loginMethods.length === 0) loginMethods = ['oidc'];
+  }
   const hasOidc = loginMethods.includes('oidc');
   const publicBaseUrl = (hasOidc ? required(env, 'PUBLIC_BASE_URL') : env.PUBLIC_BASE_URL || PLACEHOLDER_BASE_URL).replace(/\/+$/, '');
   return {
@@ -177,12 +196,14 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     oidc: hasOidc ? loadOidcProviders(env, publicBaseUrl) : [],
     sessionJwtSecret: required(env, 'SESSION_JWT_SECRET'),
     phonebookKey: env.PHONEBOOK_KEY?.trim() || null,
-    sms: loadSmsConfig(env),
+    sms,
+    integrity: loadIntegrity(env),
     accessTokenTtlSeconds: int(env, 'ACCESS_TOKEN_TTL_SECONDS', 900),
     refreshTokenTtlSeconds: int(env, 'REFRESH_TOKEN_TTL_SECONDS', 2592000),
     refreshGraceSeconds: int(env, 'REFRESH_GRACE_SECONDS', 10),
     maxDevices: int(env, 'MAX_DEVICES', 10),
     unlockCheckDays: int(env, 'UNLOCK_CHECK_DAYS', 30),
+    phoneLoginDormantDays: int(env, 'PHONE_LOGIN_DORMANT_DAYS', 90),
     chatRatePerMinute: int(env, 'CHAT_RATE_PER_MINUTE', 20),
     permissionAnswerRatePerMinute: int(env, 'PERMISSION_ANSWER_RATE_PER_MINUTE', 30),
     judgeHoldMs: int(env, 'JUDGE_HOLD_MS', 60_000),

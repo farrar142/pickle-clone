@@ -32,6 +32,8 @@ class PickleApi(
     internal val http: HttpClient = pickleHttpClient(),
     /** 로그인·연결 콜백을 받을 앱의 플랫폼. 없으면 서버는 안드로이드로 본다. */
     internal val platform: String? = null,
+    /** 로그인 요청에 싣는 기기·설치 확인 값(명세 21 §16.27). 확인을 안 켠 서버는 읽지 않는다. */
+    private val integrity: (() -> String)? = null,
 ) {
     val baseUrl: Url = Url(baseUrl)
 
@@ -62,6 +64,12 @@ class PickleApi(
     /** 자체 로그인(명세 09 §5). `path` 는 `signup/start`·`signup/verify`·`signup/complete`·`login`·`login/verify`. */
     suspend fun password(path: String, request: PasswordRequest, accessToken: String? = null): ApiResult<PasswordResponse> =
         post("v1/auth/password/$path", WireJson.encodeToString(request), accessToken) { WireJson.decodeFromString<PasswordResponse>(it) }
+
+    suspend fun phoneLoginCode(request: PhoneLoginCodeRequest): ApiResult<PhoneCode> =
+        post("v1/auth/phone/codes", WireJson.encodeToString(request)) { WireJson.decodeFromString<PhoneCode>(it) }
+
+    suspend fun phoneLogin(request: PhoneLoginRequest): ApiResult<PasswordResponse> =
+        post("v1/auth/phone/login", WireJson.encodeToString(request)) { WireJson.decodeFromString<PasswordResponse>(it) }
 
     suspend fun passwordStatus(accessToken: String): ApiResult<PasswordStatus> =
         get("v1/auth/password/status", accessToken) { WireJson.decodeFromString<PasswordStatus>(it) }
@@ -99,10 +107,14 @@ class PickleApi(
         get("v1/me", accessToken) { WireJson.decodeFromString<MeResponse>(it) }
 
     /** null 인 칸은 그대로 둔다. */
-    suspend fun saveNotificationSettings(accessToken: String, taskDone: Boolean? = null, peer: Boolean? = null, all: Boolean? = null, progress: Boolean? = null, friendRequest: Boolean? = null, friendAccept: Boolean? = null, chat: Boolean? = null): ApiResult<NotificationSettings> =
-        put("v1/settings/notifications", WireJson.encodeToString(NotificationSettings(taskDone, peer, all, progress, friendRequest, friendAccept, chat)), accessToken) {
+    suspend fun saveNotificationSettings(accessToken: String, taskDone: Boolean? = null, peer: Boolean? = null, all: Boolean? = null, progress: Boolean? = null, friendRequest: Boolean? = null, friendAccept: Boolean? = null, chat: Boolean? = null, quiet: Boolean? = null, quietFrom: Int? = null, quietTo: Int? = null): ApiResult<NotificationSettings> =
+        put("v1/settings/notifications", WireJson.encodeToString(NotificationSettings(taskDone, peer, all, progress, friendRequest, friendAccept, chat, quiet, quietFrom, quietTo)), accessToken) {
             WireJson.decodeFromString<NotificationSettings>(it)
         }
+
+    /** 알림에서 보낸 답장. 앱이 떠 있지 않아도 채팅의 말이 된다. */
+    suspend fun sendReply(accessToken: String, text: String, clientId: String): ApiResult<Unit> =
+        post("v1/messages", WireJson.encodeToString(ReplyRequest(text, clientId)), accessToken) { }
 
     suspend fun sendReport(accessToken: String, report: ReportRequest): ApiResult<Unit> =
         post("v1/reports", WireJson.encodeToString(report), accessToken) { }
@@ -223,6 +235,7 @@ class PickleApi(
         url(url)
         token?.let { bearer(it) }
         headers.forEach { (k, v) -> header(k, v) }
+        if (integrity != null && "/v1/auth/" in url.encodedPath) header("x-pickle-integrity", integrity.invoke())
         json?.let { jsonBody(it) }
     }) { it.toResult(parse) }
 

@@ -36,7 +36,7 @@ export function registerOnboardingRoutes(app: FastifyInstance, ctx: AppContext):
       user: { id: u!.id, name: u!.name, birthDate: u!.birthDate, country: u!.country, birthLocked: birthLocked(u!.birthDate, u!.country, now(), u!.timezone) },
       pickle: p ? { name: p.name, autonomy: p.autonomy, speechStyle: p.speechStyle, readyAt: p.readyAt, look: p.look } : null,
       onboardingStep: u!.onboardingStep,
-      settings: { notifyAll: u!.notifyAll, notifyTaskDone: u!.notifyTaskDone, notifyPeer: u!.notifyPeer, notifyProgress: u!.notifyProgress, notifyFriendRequest: u!.notifyFriendRequest, notifyFriendAccept: u!.notifyFriendAccept, notifyChat: u!.notifyChat },
+      settings: { notifyAll: u!.notifyAll, notifyTaskDone: u!.notifyTaskDone, notifyPeer: u!.notifyPeer, notifyProgress: u!.notifyProgress, notifyFriendRequest: u!.notifyFriendRequest, notifyFriendAccept: u!.notifyFriendAccept, notifyChat: u!.notifyChat, notifyQuiet: u!.quietOn, quietFrom: u!.quietFrom, quietTo: u!.quietTo },
       feedbackEmail: ctx.config.feedbackEmail ?? null,
       accountDeletion: !!ctx.config.accountDeletion,
       storeReview: !!ctx.config.storeReview,
@@ -81,7 +81,7 @@ export function registerOnboardingRoutes(app: FastifyInstance, ctx: AppContext):
   app.post('/v1/onboarding/pickle-name', { preHandler: auth }, async (req, reply) => {
     let name: string;
     try {
-      name = cleanName((req.body as { name?: unknown } | null)?.name, 20, '피클 이름을 입력해 주세요.');
+      name = cleanName((req.body as { name?: unknown } | null)?.name, 40, '피클 이름을 입력해 주세요.');
     } catch (e) {
       if (e instanceof ApiError) return sendError(reply, e);
       throw e;

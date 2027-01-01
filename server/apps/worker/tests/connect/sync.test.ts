@@ -16,6 +16,7 @@ import { createSpeaker } from '@pickle/core/peer/speaker.js';
 import { createTurnRunner } from '@pickle/core/chat/turn.js';
 import { scriptedRouter, textReply, toolReply, type Prompt } from '../computerHelpers.js';
 import { createEnv, newSettingUser, type Env } from '../helpers.js';
+import { narrowGrant } from './narrowGrant.js';
 
 let e: Env;
 let google: Awaited<ReturnType<typeof startDevGoogle>>;
@@ -57,13 +58,14 @@ async function link(userId: string, grants: Array<'mail' | 'calendar'>, connecti
   const url = new URL(`${google.url}/o/oauth2/approve`);
   url.search = new URLSearchParams([
     ['redirect_uri', deps.connect.google!.redirectUri], ['state', 's'], ['code_challenge', createHash('sha256').update(verifier).digest('base64url')],
-    ['account', `${userId}@example.com`], ['decision', 'allow'], ...grants.map((g) => ['grant', g]),
+    ['account', `${userId}@example.com`], ['decision', 'allow'], ['grant', 'mail'], ['grant', 'calendar'],
   ]).toString();
   const code = new URL((await fetch(url, { redirect: 'manual' })).headers.get('location')!).searchParams.get('code')!;
   const state = `flow-${crypto.randomUUID()}`;
   await e.t.db.insert(connectFlows).values({ state, userId, sessionId: crypto.randomUUID(), codeVerifier: verifier, appChallenge: 'a', code, connectionId, expiresAt: new Date(clock.getTime() + 600_000) });
   queued.length = 0;
   await linkFeature.connectJobs!.complete!(deps, { kind: 'complete', userId, flowState: state });
+  if (grants.length < 2) await narrowGrant(e.t.db, userId, grants);
 }
 
 async function connected(grants: Array<'mail' | 'calendar'> = ['mail', 'calendar']): Promise<{ userId: string; connectionId: string; syncJobId: string }> {

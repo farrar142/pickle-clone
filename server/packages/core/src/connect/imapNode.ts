@@ -87,7 +87,8 @@ export function nodeNaverMail(o: NodeNaverOptions): NodeNaver {
     const limit = q.limit ?? PAGE * MAX_PAGES;
     let before: number | undefined;
     let mine = 0;
-    for (let page = 0; page < MAX_PAGES && mine < limit; page += 1) {
+    const pages = Math.max(MAX_PAGES, Math.ceil(limit / PAGE) * 2);
+    for (let page = 0; page < pages && mine < limit; page += 1) {
       const answer = await read({ action: 'search', mailbox, ...match, limit: PAGE, ...(q.since ? { since: ymd(q.since) } : {}), ...(before ? { before_uid: before } : {}) });
       if (answer.result !== 'ok') throw new ConnectionClosed('error');
       const got = JSON.parse(answer.data.toString()) as Page;

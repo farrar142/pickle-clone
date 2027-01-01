@@ -2,7 +2,7 @@
 import { createHash } from 'node:crypto';
 import { asc, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { cards, connectFlows, messages, pendingActions, users, vaultKeys } from '@pickle/db';
+import { artifacts, cards, connectFlows, messages, pendingActions, users, vaultKeys } from '@pickle/db';
 import { postMessage } from '@pickle/events';
 import { loadConnectSettings, type MailSendCardState } from '@pickle/protocol';
 import { FakeSecretVault } from '@pickle/vault/testing';
@@ -15,6 +15,7 @@ import { NO_PERMISSION_CARD } from '../../src/connect/changeMail.js';
 import { NO_ADDRESS_TEXT, replyFields, SEND_LIMIT_TEXT, sendMailFeature, SENT_TEXT, UNKNOWN_TEXT } from '../../src/connect/sendMail.js';
 import { scriptedRouter, textReply, toolReply } from '../computerHelpers.js';
 import { createEnv, newSettingUser, type Env } from '../helpers.js';
+import { narrowGrant } from './narrowGrant.js';
 
 let e: Env;
 let google: Awaited<ReturnType<typeof startDevGoogle>>;
@@ -55,13 +56,14 @@ async function link(userId: string, account: string, grant: 'mail' | 'mail_read'
   const url = new URL(`${google.url}/o/oauth2/approve`);
   url.search = new URLSearchParams([
     ['redirect_uri', deps.connect.google!.redirectUri], ['state', 's'], ['code_challenge', createHash('sha256').update(verifier).digest('base64url')],
-    ['account', account], ['decision', 'allow'], ['grant', grant],
+    ['account', account], ['decision', 'allow'], ['grant', 'mail'], ['grant', 'calendar'],
   ]).toString();
   const res = await fetch(url, { redirect: 'manual' });
   const code = new URL(res.headers.get('location')!).searchParams.get('code')!;
   const state = `flow-${Math.random()}`;
   await e.t.db.insert(connectFlows).values({ state, userId, sessionId: crypto.randomUUID(), codeVerifier: verifier, appChallenge: 'a', code, expiresAt: new Date(clock.getTime() + 600_000) });
   await linkFeature.connectJobs!.complete!(deps, { kind: 'complete', userId, flowState: state });
+  await narrowGrant(e.t.db, userId, [grant], account);
 }
 
 async function say(userId: string, input: Record<string, unknown>, text: string) {
@@ -113,6 +115,13 @@ describe('propose_mail', () => {
     expect(head(sent[0]!.raw, 'To')).toBe('kim@example.org');
     expect(textOf(sent[0]!.raw)).toBe('자료를 보냅니다.');
     expect(await cardOf(userId, action!.id)).toMatchObject({ status: 'done', statusText: SENT_TEXT });
+  });
+
+  it('위험 판정 파일은 붙이지 않는다', async () => {
+    const userId = await connected();
+    const [bad] = await e.t.db.insert(artifacts).values({ userId, name: '계산서.pdf', mime: 'application/pdf', size: 3, objectKey: `k/${userId}`, scan: 'flagged' }).returning();
+    await say(userId, { ...NEW, attachmentIds: [bad!.id] }, ASK);
+    expect(await sends(userId)).toEqual([]);
   });
 
   it('사용자가 치지 않은 주소는 카드를 만들지 않는다', async () => {

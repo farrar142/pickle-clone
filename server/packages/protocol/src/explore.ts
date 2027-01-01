@@ -1,6 +1,10 @@
 /** 둘러보기 묶음(명세 06 §4). 묶음 제목은 앱이 정한다: 「오늘 많이 맡긴 일」·「이런 일을 맡겨 보세요」·「{피클 이름}의 제안」. */
 export type ExploreGroup = 'popular' | 'starter' | 'suggestion';
 
+/** 둘러보기의 분류 탭(명세 21 §16.19). 「추천」 탭은 분류가 아니라 묶음으로 채운다. */
+export const EXPLORE_CATEGORIES = ['shopping', 'travel', 'family', 'schedule'] as const;
+export type ExploreCategory = (typeof EXPLORE_CATEGORIES)[number];
+
 /** `/v1/explore` 의 카드 하나(명세 06 §11). `message` 가 「시작하기」로 보내는 글 전체다. */
 export interface WireExploreCard {
   id: string;
@@ -8,12 +12,17 @@ export interface WireExploreCard {
   title: string;
   body: string;
   message: string;
+  /** 분류 탭에도 보이는 카드면 그 분류. */
+  category?: ExploreCategory;
+  liked?: boolean;
 }
 
 /** `GET /v1/explore` · `POST /v1/explore/refresh`. 연결 기능이 꺼져 있으면 빈 목록이다. */
 export interface ExploreResponse {
   /** 「많이 맡긴 일」(또는 정해 둔 카드) 다음에 「제안」. */
   cards: WireExploreCard[];
+  /** 분류 탭의 정해 둔 카드. 옛 앱의 목록에 섞이지 않게 따로 준다. */
+  categoryCards: WireExploreCard[];
   /** 「제안」을 만드는 중이다. 잠시 뒤 다시 받는다. */
   pending: boolean;
   /** 오늘 남은 새로 고침 횟수. */

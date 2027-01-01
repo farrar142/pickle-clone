@@ -1,5 +1,12 @@
 package app.pickleclone
 
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.hasSetTextAction
+import app.pickleclone.ui.PHONE_CONTACTS_PAGE
+import app.pickleclone.ui.peer.LocalContacts
+import app.pickleclone.protocol.PhonebookAccess
+import app.pickleclone.ui.peer.PhonebookUi
+import app.pickleclone.ui.peer.ContactsUi
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.view.View
@@ -182,6 +189,34 @@ class ProactiveScreenshotTest {
         show { ExploreTab(Res.string.tab_explore, "콩이") {} }
         await("불러오지 못했어요")
         shoot("explore-failed")
+    }
+
+    @Test
+    fun 휴대폰_연락처는_접근_허용_카드에서_그_화면으로_간다() {
+        runBlocking { vault.createKey() }
+        server.on("GET", "/v1/connections", """{"available":[],"connections":[]}""")
+        val contacts = ContactsUi(FakeContacts(), "https://pickle.example.test", phonebook = PhonebookUi(FakePhonebook(), FakePhone(PhonebookAccess.None)))
+        var editing by mutableStateOf<String?>(null)
+        show { CompositionLocalProvider(LocalContacts provides contacts) { ConnectedApps(vault, editing) { editing = it } } }
+        await("접근 허용")
+        rule.onNodeWithText("접근 허용").performClick()
+        rule.waitUntil(5_000) { editing == PHONE_CONTACTS_PAGE }
+        await("동의하고 연결")
+    }
+
+    @Test
+    fun 목록에_없는_서비스는_검색어로_연결을_부탁한다() {
+        server.on("GET", "/v1/connections", """{"available":[],"connections":[]}""")
+        server.on("GET", "/v1/features", """{"connectRequests":true}""")
+        server.on("POST", "/v1/connection-requests", "", 204)
+        show { Column(Modifier.verticalScroll(rememberScrollState())) { ConnectSection(vault) {} } }
+        await("연결 추가")
+        rule.onNodeWithText("연결 추가").performClick()
+        rule.waitUntil(5_000) { rule.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isNotEmpty() }
+        rule.onNode(hasSetTextAction()).performTextInput("메모 앱")
+        await("「메모 앱」 연결 부탁하기")
+        rule.onNodeWithText("「메모 앱」 연결 부탁하기").performClick()
+        await("「메모 앱」 연결을 부탁했어요")
     }
 
     @Test

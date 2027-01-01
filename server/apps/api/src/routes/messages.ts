@@ -1,11 +1,12 @@
 import { and, asc, desc, eq, gt, inArray, isNotNull, lt, lte, type SQL } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { appendEvent, artifacts, messages, users, notRewound } from '@pickle/db';
-import { getCardSnapshot, getCardSnapshots, getOpenCards, publishEnvelope, replyQuotes, toWireMessage, type Envelope } from '@pickle/events';
+import { getCardSnapshot, getCardSnapshots, getOpenCards, publishEnvelope, replyQuotes, touchCalendarDevice, toWireMessage, type Envelope } from '@pickle/events';
 import { AROUND_EACH, bundleEtag, findBundle, isEmoji, localeOf, localizeBundle, REACTIONS_MAX, type MessageWindowResponse, type ReactionRequest } from '@pickle/protocol';
 import type { AppContext } from '../app.js';
 import { requireAuth } from '../auth.js';
 import { ApiError, sendError } from '../http.js';
+import { MAX_TEXT, sendUserMessage } from '../userMessage.js';
 
 const DEFAULT_LIMIT = 50;
 const MAX_LIMIT = 100;
@@ -90,6 +91,18 @@ export function registerMessageRoutes(app: FastifyInstance, ctx: AppContext): vo
     const { wire, snaps } = await toWire(userId, rows);
     const openCards = snaps.filter((c) => (c.state as { status?: unknown } | null)?.status === 'open').map(({ cardId, bundleRef, state, eventSeq }) => ({ cardId, bundleRef, state, eventSeq }));
     return { messages: wire, hasOlder, hasNewer, openCards, ...tail() } satisfies MessageWindowResponse;
+  });
+
+  /** 알림에서 보낸 답장(명세 21 §16.21). 앱이 떠 있지 않아도 되게 `message.send` 를 HTTP 로 받는다. */
+  app.post('/v1/messages', { preHandler: requireAuth(ctx) }, async (req, reply) => {
+    const b = (req.body ?? {}) as { text?: unknown; clientId?: unknown };
+    const text = typeof b.text === 'string' ? b.text.trim() : '';
+    if (!text || text.length > MAX_TEXT || typeof b.clientId !== 'string' || !UUID.test(b.clientId)) return sendError(reply, new ApiError(400, 'invalid_request', '요청이 올바르지 않아요.'));
+    const sent = await sendUserMessage(ctx, req.auth!.userId, { text }, b.clientId);
+    if (!sent.ok) return sendError(reply, new ApiError(sent.code === 'rate_limited' ? 429 : 409, sent.code, '보내지 못했어요.'));
+    await touchCalendarDevice(ctx.db, req.auth!.sessionId, new Date(ctx.now()));
+    await sent.enqueue();
+    return { messageId: sent.messageId };
   });
 
   app.put('/v1/messages/:id/reactions', { preHandler: requireAuth(ctx) }, async (req, reply) => {

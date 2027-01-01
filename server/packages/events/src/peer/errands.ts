@@ -221,7 +221,8 @@ export async function commitTurn(deps: PeerDeps, turn: TurnToken, action: Speake
       else {
         // 연결을 기다리는 용건은 응답자의 모델을 부르지 않는다.
         if (e.state === 'active') await enqueue(w, e.id);
-        w.changed({ errandId: e.id, userIds: audience(e), kind: 'message' });
+        // `started` 는 상대에게 닿는 첫 말이다(상대에게 대화 시작을 알린다).
+        w.changed({ errandId: e.id, userIds: audience(e), kind: first && e.state === 'active' ? 'started' : 'message' });
       }
       return { result: 'ok' };
     }

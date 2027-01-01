@@ -97,7 +97,10 @@ open class PickleApp : Application() {
     }
 
     private val store by lazy { newSessionStore() }
-    internal val api by lazy { PickleApi(serverUrl) }
+    internal val api by lazy {
+        val verdict by lazy { installVerdict(this) }
+        PickleApi(serverUrl, integrity = { verdict })
+    }
     private val masterKeys by lazy { BackedUpMasterKeyStore(KeystoreMasterKeyStore(this), PlayBlockStore(this)) }
     private val pendingKeys by lazy { SharedPrefsPendingKeyStore(this) }
     private val pcStore by lazy { SharedPrefsPcStore(this) }

@@ -51,6 +51,10 @@ export const users = pgTable('users', {
   notifyFriendAccept: boolean('notify_friend_accept').notNull().default(true),
   /** 피클과의 대화 알림(명세 21 §16.1). 끄면 대화에 올라온 글의 알림을 보내지 않는다. 허락·입력 요청은 간다. */
   notifyChat: boolean('notify_chat').notNull().default(true),
+  /** 조용한 시간(명세 21 §16.21). 사용자 시간대의 시(0~23). 끄면 밤에도 바로 알린다. */
+  quietOn: boolean('quiet_on').notNull().default(true),
+  quietFrom: integer('quiet_from').notNull().default(23),
+  quietTo: integer('quiet_to').notNull().default(8),
   // 「작업 진행」 알림(명세 20 §3).
   notifyProgress: boolean('notify_progress').notNull().default(true),
   /** 말하는 쪽에 들어가는 것(사실·연락처·말하지 않는 것)이 바뀌면 오른다. 만든 말은 이 값이 같을 때만 보낸다(명세 05 §5). */
@@ -80,7 +84,10 @@ export const users = pgTable('users', {
   inviteLevel: text('invite_level').$type<ContactLevel>().notNull().default('stranger'),
   /** 주소록에서 온 사람의 기본 공개 범위. */
   phonebookLevel: text('phonebook_level').$type<ContactLevel>().notNull().default('stranger'),
+  /** 피클끼리 대화에서 휴대폰 연락처를 말해도 되는지. */
+  phoneContactsShare: text('phone_contacts_share').$type<'never' | 'by_level'>().notNull().default('never'),
 }, (t) => [
+  check('users_phone_contacts_share_check', sql`${t.phoneContactsShare} IN ('never', 'by_level')`),
   check('users_default_level_check', sql`${t.inviteLevel} IN ('stranger', 'acquaintance', 'close', 'all') AND ${t.phonebookLevel} IN ('stranger', 'acquaintance', 'close', 'all')`),
 ]);
 
@@ -152,6 +159,8 @@ export const devices = pgTable(
     // 앱의 「작업 진행」 채널이 켜져 있다고 알린 기기.
     taskProgress: boolean('task_progress').notNull().default(false),
     lastSeenAt: ts('last_seen_at'),
+    /** 지금 계정이 이 기기에서 처음 로그인한 때. null 은 이 열이 생기기 전의 기기다. */
+    signedInAt: ts('signed_in_at'),
   },
   (t) => [index('devices_user_idx').on(t.userId)],
 );
@@ -170,7 +179,7 @@ export const sessions = pgTable(
     expiresAt: ts('expires_at').notNull(),
     revokedAt: ts('revoked_at'),
     /** 만든 로그인 방식(명세 09 §8). null 은 이 열이 생기기 전의 세션이다. */
-    method: text('method').$type<'oidc' | 'password' | 'passkey'>(),
+    method: text('method').$type<'oidc' | 'password' | 'phone' | 'passkey'>(),
     /** 본인이 로그아웃한 것이 아닐 때의 까닭(명세 21 §16.26). 그 기기의 갱신에 답할 때 쓴다. */
     endReason: text('end_reason').$type<'remote' | 'limit' | 'protection'>(),
   },
@@ -880,6 +889,27 @@ export const memories = pgTable(
   (t) => [index('memories_user_idx').on(t.userId)],
 );
 
+/** 「함께한 추억」(명세 21 §16.20). 지우면 글을 비우고 [endSeq] 는 남겨 같은 대화로 다시 쓰지 않는다. */
+export const diaries = pgTable(
+  'diaries',
+  {
+    id: id(),
+    userId: userRef('user_id'),
+    title: text('title').notNull(),
+    body: text('body').notNull(),
+    fromDate: text('from_date').notNull(),
+    toDate: text('to_date').notNull(),
+    /** 이 일기까지 쓴 마지막 말의 번호. */
+    endSeq: bigint('end_seq', { mode: 'number' }).notNull(),
+    /** 바깥 글이 섞인 대화에서 쓴 일기(명세 08 §10). 기억으로 실을 때 함께 옮긴다. */
+    tainted: boolean('tainted').notNull().default(false),
+    outsideAt: bigint('outside_at', { mode: 'number' }),
+    createdAt: createdAt(),
+    deletedAt: ts('deleted_at'),
+  },
+  (t) => [index('diaries_user_idx').on(t.userId)],
+);
+
 /** 한 기억을 본 연결 전부(명세 18 §8). */
 export const memorySources = pgTable(
   'memory_sources',
@@ -901,9 +931,15 @@ export const mcpConnections = pgTable(
     bind: text('bind'),
     status: text('status').$type<'connected' | 'reconnect'>().notNull().default('connected'),
     tools: jsonb('tools'),
+    /** 피클끼리 대화에서 말해도 되는지(명세 21 §16.10). */
+    peerShare: text('peer_share').$type<'never' | 'by_level'>().notNull().default('never'),
     createdAt: createdAt(),
   },
-  (t) => [unique('mcp_connections_user_server_key').on(t.userId, t.serverId), check('mcp_connections_status_check', sql`${t.status} IN ('connected', 'reconnect')`)],
+  (t) => [
+    unique('mcp_connections_user_server_key').on(t.userId, t.serverId),
+    check('mcp_connections_status_check', sql`${t.status} IN ('connected', 'reconnect')`),
+    check('mcp_connections_peer_share_check', sql`${t.peerShare} IN ('never', 'by_level')`),
+  ],
 );
 
 /** OAuth 로 연결하는 중(명세 18 §9). 연결은 시작한 세션이 `ticket` 을 가져와야 생긴다. */
@@ -1166,6 +1202,9 @@ export const exploreCards = pgTable(
     createdOn: date('created_on').notNull(),
     dismissedAt: ts('dismissed_at'),
     textKey: text('text_key').notNull(),
+    /** 분류 탭(명세 21 §16.19). */
+    category: text('category'),
+    likedAt: ts('liked_at'),
   },
   (t) => [index('explore_cards_user_idx').on(t.userId, t.createdOn)],
 );
@@ -1850,4 +1889,11 @@ export const seenUrls = pgTable(
   'seen_urls',
   { userId: userRef('user_id'), urlHash: text('url_hash').notNull() },
   (t) => [primaryKey({ columns: [t.userId, t.urlHash] })],
+);
+
+/** 연결 목록에 없어 연결을 부탁받은 서비스의 이름(명세 21 §16.10). */
+export const connectionRequests = pgTable(
+  'connection_requests',
+  { userId: userRef('user_id'), name: text('name').notNull(), createdAt: createdAt() },
+  (t) => [primaryKey({ columns: [t.userId, t.name] }), check('connection_requests_name_check', sql`length(${t.name}) BETWEEN 1 AND 50`)],
 );

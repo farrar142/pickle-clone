@@ -79,7 +79,7 @@ export async function startDevIdp(o: DevIdpOptions) {
     if (req.method === 'GET' && url.pathname === '/.well-known/jwks.json') return json(res, 200, { keys: [jwk] });
 
     // 공급자 선택 뒤 로그인. `sub`(또는 `dev_sub`)를 주면 바로 그 사용자로, 아니면 고르는 페이지를 보여 준다.
-    const login = /^\/login\/(google|kakao)$/.exec(url.pathname);
+    const login = /^\/login\/(google|kakao|kakao_account|apple|line)$/.exec(url.pathname);
     if (req.method === 'GET' && login) {
       const next = url.searchParams.get('next') ?? '';
       if (!next.startsWith('/authorize?')) return json(res, 400, { error: 'invalid_next' });

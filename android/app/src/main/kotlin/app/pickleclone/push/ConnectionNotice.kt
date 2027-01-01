@@ -11,5 +11,5 @@ internal fun connectionNotice(context: Context, data: Map<String, String>): Noti
     if (data["type"] != "connection") return null
     val id = data["connectionId"]?.takeIf { it.isNotBlank() } ?: return null
     val title = data["title"]?.takeIf { it.isNotBlank() } ?: return null
-    return Notice(id, CONNECTION_ID, "connection", R.string.connect_channel, title)
+    return Notice(id, CONNECTION_ID, PushNotifier.GENERAL_CHANNEL_ID, R.string.general_channel, title)
 }

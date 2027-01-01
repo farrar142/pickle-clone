@@ -26,8 +26,10 @@ import { registerPhoneInboundRoutes } from './routes/phoneInbound.js';
 import { registerConnectionRoutes } from './routes/connections.js';
 import { registerExploreRoutes } from './routes/explore.js';
 import { registerMemoryRoutes } from './routes/memories.js';
+import { registerDiaryRoutes } from './routes/diaries.js';
 import { registerRuleRoutes } from './routes/rules.js';
 import { registerFeatureRoutes } from './routes/features.js';
+import { registerConnectionRequestRoutes } from './routes/connectionRequests.js';
 import { registerUsageRoutes } from './routes/usage.js';
 import { registerRewindRoutes } from './routes/rewind.js';
 import { registerMcpRoutes } from './routes/mcp.js';
@@ -41,6 +43,7 @@ import { registerPeerRoutes } from './routes/peer.js';
 import { registerAppTicketRoutes } from './routes/appTicket.js';
 import { CoturnRelay } from './liveRelay.js';
 import { sessionReauth, type ReauthVerifier } from './reauth.js';
+import { registerIntegrityCheck } from './login/integrity.js';
 import { registerLoginRoutes } from './login/adapters.js';
 import { SmtpMailSender, type MailSender } from './mail/sender.js';
 import { sendKeyTakenMail } from './vaultTransfer.js';
@@ -306,6 +309,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   // 읽을 때 서버가 글을 만드는 길(명세 16 §10). 말풍선은 만들 때 옮겨 저장하고 카드는 읽는 곳(`getCardSnapshot`)에서 옮기므로 여기 넣지 않는다.
   app.addHook('preSerialization', async (req, _reply, payload) => (LOCALIZED_ROUTES.test(req.routeOptions.url ?? '') ? localizeDeep(localeOf(req.headers['accept-language']), payload, !req.routeOptions.url!.startsWith('/v1/explore')) : payload));
   registerInviteRoutes(app, ctx);
+  if (ctx.config.integrity) registerIntegrityCheck(app, ctx.config.integrity);
   registerLoginRoutes(app, ctx, deps.smsSender);
   registerAppTicketRoutes(app, ctx);
   registerSessionRoutes(app, ctx);
@@ -313,6 +317,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   registerPickleRoutes(app, ctx);
   registerMessageRoutes(app, ctx);
   registerFeatureRoutes(app, ctx);
+  registerConnectionRequestRoutes(app, ctx);
   registerUsageRoutes(app, ctx);
   registerRewindRoutes(app, ctx);
   registerMcpRoutes(app, ctx);
@@ -345,6 +350,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   registerConnectionRoutes(app, ctx);
   registerActionRoutes(app, ctx);
   registerMemoryRoutes(app, ctx);
+  registerDiaryRoutes(app, ctx);
   registerRuleRoutes(app, ctx);
   registerScheduleRoutes(app, ctx);
   registerAutomationRoutes(app, ctx);
