@@ -52,6 +52,8 @@ export interface McpServerView {
   name: string;
   auth: 'oauth' | 'token' | 'device' | 'none';
   status: 'none' | 'connected' | 'reconnect';
+  /** 연결한 서버만: 피클끼리 대화에서 말해도 되는지. */
+  peerShare?: PeerShare;
   /** 아래는 내가 더한 서버(명세 19 §4). */
   user?: boolean;
   host?: string;

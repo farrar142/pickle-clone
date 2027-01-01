@@ -39,6 +39,8 @@ import {
 } from '@pickle/protocol';
 import { peerMemories } from './memories.js';
 import type { ConnectedRead } from '../connect/read.js';
+import type { PeerApp, PeerApps } from '../mcp/peer.js';
+import type { PeerContacts } from './phoneContacts.js';
 
 /** 검사에 두 번 막혔을 때 주인에게 묻는 고정 문구. */
 export const BLOCKED_QUESTION = '상대에게 보낼 말을 정하지 못했어요. 어떻게 답할까요?';
@@ -63,6 +65,8 @@ export interface SpeakerDeps {
     /** 개인 정보를 보낼 수 있는 모델 공급자. */
     providers: readonly string[];
     read(userId: string, args: ConnectedRead): Promise<string[]>;
+    contacts?: PeerContacts;
+    apps?: PeerApps;
   };
   log?: (line: string) => void;
 }
@@ -130,7 +134,7 @@ async function withhold(deps: SpeakerDeps, userId: string, questionId: string): 
 }
 
 /** 이번 차례의 문맥에 들어갈 값(§6 표). 연락처가 없으면 null. */
-async function loadContext(deps: SpeakerDeps, turn: TurnToken, now: Date): Promise<PeerContextInput | null> {
+async function loadContext(deps: SpeakerDeps, turn: TurnToken, now: Date): Promise<(PeerContextInput & { shared: PeerApp[] }) | null> {
   const { db } = deps;
   const { errandId, userId, peerId, side } = turn;
   const [contact] = await db.select().from(contacts).where(and(eq(contacts.userId, userId), eq(contacts.peerUserId, peerId)));
@@ -168,16 +172,26 @@ async function loadContext(deps: SpeakerDeps, turn: TurnToken, now: Date): Promi
   const everything = [...known, ...(await peerMemories(db, userId, now))];
   // 단계 밖이어도 당부에 분명히 말해도 된다고 적은 것은 말한다(명세 21 §16.15).
   const outside = everything.filter((f) => !levelAtLeast(contact.level, f.minLevel) && !hitsNever(f.text, never)).map((f) => f.text);
-  // 메일은 가장 좁은 분류, 일정 내용은 일정 분류의 단계를 따른다.
-  const apps = (['mail', 'calendar'] as const).filter((k) => shared.some((c) => c[k]));
-  const open = apps.filter((k) => levelAtLeast(contact.level, categoryMinLevel(k === 'mail' ? 'other' : 'schedule')));
-  const closed = apps.filter((k) => !open.includes(k));
-  const label = (k: 'mail' | 'calendar') => (k === 'mail' ? '연결한 메일의 내용' : '연결한 일정의 내용');
-  const permitted = await allowedByNote(pickRouter(deps.router, userId).router, { note: contact.note, items: [...outside, ...closed.map(label)] }, AbortSignal.timeout(deps.router.patience?.turnMs ?? TURN_MS));
-  const connected: ConnectedKind[] = apps.filter((k) => open.includes(k) || permitted.includes(label(k)));
-  if (apps.includes('calendar') && !connected.includes('calendar') && levelAtLeast(contact.level, 'acquaintance')) connected.push('availability');
+  // 메일·휴대폰 연락처·더한 앱은 가장 좁은 분류, 일정 내용은 일정 분류의 단계를 따른다. 처음 보는 사이에는 말하지 않는다.
+  const contactsShared = (await deps.connected?.contacts?.shared(userId)) ?? false;
+  const sharedApps = (await deps.connected?.apps?.list(userId)) ?? [];
+  const met = contact.level !== 'stranger';
+  const apps = met
+    ? [
+        ...(['mail', 'calendar'] as const).filter((k) => shared.some((c) => c[k])).map((k) => ({ key: k, category: k === 'mail' ? ('other' as const) : ('schedule' as const), label: k === 'mail' ? '연결한 메일의 내용' : '연결한 일정의 내용' })),
+        ...(contactsShared ? [{ key: 'contacts' as const, category: 'other' as const, label: '휴대폰 연락처의 내용' }] : []),
+        ...sharedApps.map((a) => ({ key: a, category: 'other' as const, label: `연결한 앱 「${a.name}」의 내용` })),
+      ]
+    : [];
+  const byLevel = apps.filter((a) => levelAtLeast(contact.level, categoryMinLevel(a.category)));
+  const closed = apps.filter((a) => !byLevel.includes(a));
+  const permitted = await allowedByNote(pickRouter(deps.router, userId).router, { note: contact.note, items: [...outside, ...closed.map((a) => a.label)] }, AbortSignal.timeout(deps.router.patience?.turnMs ?? TURN_MS));
+  const usable = apps.filter((a) => byLevel.includes(a) || permitted.includes(a.label)).map((a) => a.key);
+  const connected: ConnectedKind[] = usable.filter((k) => typeof k === 'string');
+  if (apps.some((a) => a.key === 'calendar') && !connected.includes('calendar') && levelAtLeast(contact.level, 'acquaintance')) connected.push('availability');
   return {
     connected,
+    shared: usable.filter((k) => typeof k !== 'string'),
     ownerName: owner?.name ?? '주인',
     pickleName: owner?.pickleName ?? '피클',
     alias: contact.alias,
@@ -207,9 +221,11 @@ export function createSpeaker(deps: SpeakerDeps): Speaker {
     // 연결 앱의 글은 개인 정보를 보낼 수 있는 공급자에게만 간다.
     const own = router.providerFor?.(turn.userId) ?? DEFAULT_PROVIDER;
     const readable = deps.connected?.providers.includes(own) ? (context.connected ?? []) : [];
-    if (readable.length) router = router.use?.(own, turn.userId, { noOverflow: true }) ?? router;
+    const shared = deps.connected?.providers.includes(own) ? context.shared : [];
+    const appTools = shared.flatMap((a) => a.tools);
+    if (readable.length || appTools.length) router = router.use?.(own, turn.userId, { noOverflow: true }) ?? router;
     const reads: string[] = [];
-    const { system, messages } = buildPeerContext({ ...context, connected: readable });
+    const { system, messages } = buildPeerContext({ ...context, connected: readable, apps: shared.map((a) => a.name) });
     const abortSignal = AbortSignal.timeout(router.patience?.turnMs ?? TURN_MS);
     const owner = [context.quote, context.allow, ...context.answers.map((a) => a.answer), ...context.rejections.map((r) => r.text)].filter((s): s is string => !!s);
 
@@ -221,7 +237,7 @@ export function createSpeaker(deps: SpeakerDeps): Speaker {
         router,
         system,
         messages: [...messages, ...[...reads, ...retries].map((content) => ({ role: 'user' as const, content }))],
-        tools: peerToolSet(turn.allowed, read),
+        tools: peerToolSet(turn.allowed, read, reads.length < READS_MAX ? appTools : []),
         now,
         maxOutputTokens: MAX_OUTPUT_TOKENS,
         abortSignal,
@@ -231,6 +247,13 @@ export function createSpeaker(deps: SpeakerDeps): Speaker {
         const only = wanted.kind === 'availability' && !levelAtLeast(context.level, 'close') ? { only: 'at' as const } : {};
         reads.push(`[연결한 앱에서 읽은 것]\n${await readConnected(turn.userId, { ...wanted, ...only }, context.never)}`);
         // 읽기는 다시 만든 횟수로 세지 않는다.
+        i--;
+        continue;
+      }
+      const app = reads.length < READS_MAX ? step.calls.find((c) => appTools.some((t) => t.name === c.name)) : undefined;
+      if (app) {
+        const sources = [...owner, ...context.messages.map((m) => m.text), ...reads];
+        reads.push(`[연결한 앱에서 읽은 것]\n${await readApp(turn.userId, app, sources, context.never)}`);
         i--;
         continue;
       }
@@ -254,7 +277,20 @@ export function createSpeaker(deps: SpeakerDeps): Speaker {
 
   async function readConnected(userId: string, args: ConnectedRead, never: string[]): Promise<string> {
     try {
-      const lines = (await deps.connected!.read(userId, args)).filter((l) => !hitsNever(l, never));
+      const found = args.kind === 'contacts' ? await deps.connected!.contacts!.find(userId, args.query ?? '') : await deps.connected!.read(userId, args);
+      const lines = found.filter((l) => !hitsNever(l, never));
+      return lines.length ? lines.map(material).join('\n') : '(찾은 것이 없습니다)';
+    } catch (e) {
+      log(JSON.stringify({ level: 'warn', event: 'peer_read_failed', ...describeFailure(e) }));
+      return '(읽지 못했습니다)';
+    }
+  }
+
+  async function readApp(userId: string, call: { name: string; input: unknown }, sources: string[], never: string[]): Promise<string> {
+    try {
+      const text = await deps.connected!.apps!.call(userId, call.name, call.input, sources);
+      if (text === null) return '(이 대화에서는 읽을 수 없습니다)';
+      const lines = text.split('\n').filter((l) => !hitsNever(l, never));
       return lines.length ? lines.map(material).join('\n') : '(찾은 것이 없습니다)';
     } catch (e) {
       log(JSON.stringify({ level: 'warn', event: 'peer_read_failed', ...describeFailure(e) }));
