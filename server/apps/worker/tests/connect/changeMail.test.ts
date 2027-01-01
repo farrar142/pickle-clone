@@ -13,7 +13,7 @@ import type { FeatureDeps, Features } from '@pickle/core/base/feature.js';
 import { createTurnRunner } from '@pickle/core/chat/turn.js';
 import { changeMailFeature, NO_PERMISSION_CARD, NOT_FOUND_TEXT } from '../../src/connect/changeMail.js';
 import { mailFileFeature } from '../../src/connect/mailFile.js';
-import { openMailSource } from '../../src/connect/sources.js';
+import { openMailSink, openMailSource } from '../../src/connect/sources.js';
 import { scriptedRouter, textReply, toolReply } from '../computerHelpers.js';
 import { createEnv, newSettingUser, type Env } from '../helpers.js';
 import { narrowGrant } from './narrowGrant.js';
@@ -142,6 +142,18 @@ describe('change_mail', () => {
     await approve(userId, card!.actionId, [card!.items[0]!.key]);
     expect(await inbox(userId, 'trash')).toHaveLength(card!.items.length - 1);
     expect(before.length).toBeGreaterThanOrEqual(card!.items.length);
+  });
+
+  it('카드를 띄운 뒤 이미 옮겨진 메일은 했다고 세지 않는다', async () => {
+    const userId = await connected();
+    await say(userId, { quote: '올해 온 메일 지워', action: 'trash', before: '2099-12-31' }, '올해 온 메일 지워 줘');
+    const [card] = await mailCards(userId);
+    const ids = (await actions(userId)).flatMap((v) => (v.payload as { items: Array<{ id: string }> }).items.map((i) => i.id));
+    const [conn] = await e.t.db.select({ id: connections.id }).from(connections).where(eq(connections.userId, userId));
+    const sink = await openMailSink(deps, { userId, connectionId: conn!.id, context: '시험' });
+    await sink.change(ids, 'trash', null);
+    await approve(userId, card!.actionId);
+    expect(await mailCards(userId)).toMatchObject([{ status: 'done', statusText: '이미 그렇게 돼 있어요.' }]);
   });
 
   it('읽기만 허락한 연결은 읽기는 되고, 바꾸려면 다시 동의를 받는다', async () => {

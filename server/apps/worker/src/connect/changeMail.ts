@@ -25,6 +25,7 @@ const PAYLOAD_TTL_MS = 30 * 24 * 3600_000;
 const DAY = 24 * 3600_000;
 
 const FAILED_TEXT = '하지 못했어요';
+const ALREADY_TEXT = '이미 그렇게 돼 있어요.';
 const RETRY_LABEL = '다시 하기';
 export const NOT_FOUND_TEXT = '그런 메일을 찾지 못했어요.';
 export const NO_PERMISSION_CARD = { title: '메일을 보내려면 권한이 더 필요해요', body: '같은 구글 계정으로 다시 동의하면 돼요.', buttonLabel: '다시 동의' };
@@ -205,7 +206,7 @@ async function direct(deps: FeatureDeps, userId: string, payload: MailChangePayl
     return { ok: false, text: FAILED_TEXT, say: true };
   }
   const changed = payload.items.filter((i) => got.changed.includes(i.id));
-  if (payload.action === 'label_create' ? !got.created : changed.length === 0) return { ok: false, text: '이미 그렇게 돼 있어요.', say: true };
+  if (payload.action === 'label_create' ? !got.created : changed.length === 0) return { ok: false, text: ALREADY_TEXT, say: true };
   await insertMailCard(deps, {
     userId,
     payload: {
@@ -370,8 +371,12 @@ async function changeApproved(deps: FeatureDeps, job: { userId: string; actionId
     console.warn('[worker] 메일 바꾸기 실패', { reason, error: (e as Error).name });
     return finish({ state: 'failed', text: reason === 'locked' ? LOCKED_TEXT : reason === 'reconnect' ? RECONNECT_TEXT : payload.undo ? UNDO_FAILED_TEXT : FAILED_TEXT });
   }
-  const left = payload.items.length - (payload.exclude?.length ?? 0);
-  if (!payload.undo) return finish({ state: 'done', text: WORDS[payload.action as MailAction].done(left) });
+  if (!payload.undo) {
+    // 라벨만 만드는 것은 바뀐 메일이 없어도 한 일이 있다.
+    const count = payload.action === 'label_create' ? got.wanted : got.changed.length;
+    const nothing = count === 0 && !(payload.action === 'label_create' && got.created);
+    return finish({ state: 'done', text: nothing ? ALREADY_TEXT : WORDS[payload.action as MailAction].done(count) });
+  }
   // 새로 만든 라벨을 지우는 되돌리기는 바뀐 메일이 없다.
   if (payload.action === 'label_delete') return finish({ state: 'done', text: UNDONE_TEXT });
   if (got.changed.length === 0) return finish({ state: 'expired', text: UNDO_FAILED_TEXT });
