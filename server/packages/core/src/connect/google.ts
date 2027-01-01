@@ -1,5 +1,4 @@
 // 구글·Microsoft OAuth 의 worker 쪽: 코드 교환·회수와 연결의 access token 열기(명세 06 §7·§12). 토큰은 로그에 남기지 않는다.
-import { randomInt } from 'node:crypto';
 import { and, eq } from 'drizzle-orm';
 import { connections, vaultKeys } from '@pickle/db';
 import { isOAuthProvider, type ConnectSettings, type OAuthProvider } from '@pickle/protocol';
@@ -9,10 +8,7 @@ import { bearerFetch, type AuthedFetch } from './authed.js';
 import { ConnectionClosed } from './closed.js';
 import { nodeFetch, nodeOAuth } from './node.js';
 import { markReconnect } from './reconnect.js';
-
-/** 보관 기록의 이름. */
-const NAME_CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
-export const recordName = (): string => `CONN_${Array.from({ length: 8 }, () => NAME_CHARS[randomInt(NAME_CHARS.length)]).join('')}`;
+import { recordName } from '../base/recordName.js';
 
 export const GOOGLE_SITE = 'googleapis.com';
 export const MICROSOFT_SITE = 'graph.microsoft.com';

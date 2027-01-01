@@ -1,12 +1,13 @@
 // add_event 도구, 메일에서 뽑은 일정, 확인 카드, 승인한 일정 넣기(connect.calendar_add)(명세 06 §4, #474).
 // 일정은 사용자가 카드의 단추를 눌러야만 들어간다. 메일에서 온 값은 제목·시각·장소뿐이다.
 import { and, desc, eq, inArray, isNull, lt, lte, notLike, or, sql } from 'drizzle-orm';
-import { cards, connections, messages, pendingActions, tasks, notRewound } from '@pickle/db';
+import { connections, messages, pendingActions, tasks, notRewound } from '@pickle/db';
 import { ADD_EVENT, addEventToolSet, CHANGE_EVENT, DELETE_EVENT, editEventToolSet, RESPOND_INVITE, respondInviteToolSet, jsonReply, nowLine, runReader, type AgentCall } from '@pickle/agent';
-import { hasCalendarDevice, patchCardTx, postMessage, publishEnvelope, type Envelope } from '@pickle/events';
-import { DEFAULT_TIME_ZONE, instantOf, quotableText, type PatchOp, type PendingActionState } from '@pickle/protocol';
+import { hasCalendarDevice, postMessage,  } from '@pickle/events';
+import { DEFAULT_TIME_ZONE, instantOf, quotableText, type PendingActionState } from '@pickle/protocol';
 import type { FeatureDeps, WorkerFeature } from '@pickle/core/base/feature.js';
 import { ConnectionClosed } from '@pickle/core/connect/google.js';
+import { closeCard, DISCONNECTED_TEXT } from './closeCard.js';
 import type { MailSummary } from './mail.js';
 import { attendeeList, resolveAttendees, variants } from './attendees.js';
 import { calendarConnection, calendarConnections, GOOGLE_NAME, CHANGED_TEXT, DONE, EXPIRED_TEXT, FAILED_TEXT, modeOf, notifyRow, openWriter, RECREATED_TEXT, saidNow, seeded, settle, UNDO_FAILED_TEXT, UNDONE_TEXT, writePhone, type LatestSaid, type Outcome, type Plan, type Settled } from './calendarRun.js';
@@ -34,7 +35,7 @@ export const APPROVE_LABEL = '일정에 넣기';
 export const RETRY_LABEL = '다시 넣기';
 export const DONE_TEXT = DONE.calendar_add;
 export { EXPIRED_TEXT, FAILED_TEXT };
-export const DISCONNECTED_TEXT = '연결을 끊어 닫았어요';
+export { DISCONNECTED_TEXT };
 export const LOCKED_TEXT = '접근이 꺼져 있어 넣지 못했어요. 앱을 연 뒤 다시 눌러 주세요.';
 export const RECONNECT_TEXT = '연결이 끊겨 넣지 못했어요. 다시 연결한 뒤 눌러 주세요.';
 export const CALENDAR_OFF_TEXT = '캘린더를 꺼 두어 넣지 않았어요';
@@ -326,44 +327,15 @@ const make = (deps: FeatureDeps, name: string, o: Request): Promise<Made> => {
   return op ? editOne(deps, op, o) : addOne(deps, o);
 };
 
-const statusOps = (o: Outcome, version: number): PatchOp[] => [
-  { op: 'replace', path: '/status', value: o.state },
-  { op: 'replace', path: '/statusText', value: o.text },
-  { op: 'replace', path: '/version', value: version },
-];
-
-/**
- * [from] 상태인 카드를 [outcome] 으로 옮긴다. 넣지 못한 것은 연결을 다시 보고, 그 사이에 끊었으면 값을 지우고 닫는다.
- * 연결 행을 잠가 끊기 작업과 순서를 세운다.
- */
-async function close(deps: FeatureDeps, userId: string, actionId: string, from: PendingActionState[], outcome: Outcome): Promise<void> {
-  const envs = await deps.db.transaction(async (tx) => {
-    const [seen] = await tx.select({ payload: pendingActions.payload }).from(pendingActions).where(and(eq(pendingActions.id, actionId), eq(pendingActions.userId, userId))).limit(1);
-    const connectionId = (seen?.payload as Partial<CalendarAddPayload> | undefined)?.connectionId;
-    let final = outcome;
-    let wipe = false;
-    if (outcome.state !== 'done' && connectionId) {
-      const [conn] = await tx.select({ status: connections.status }).from(connections).where(eq(connections.id, connectionId)).for('share');
-      if (!conn || conn.status === 'disconnecting') {
-        final = { state: 'expired', text: DISCONNECTED_TEXT };
-        wipe = true;
-      }
-    }
-    const [a] = await tx.select().from(pendingActions).where(and(eq(pendingActions.id, actionId), eq(pendingActions.userId, userId))).for('update');
-    if (!a || !from.includes(a.state)) return [];
-    const version = a.version + 1;
-    await tx.update(pendingActions).set({ state: final.state, version, ...(wipe ? { payload: {} } : {}) }).where(eq(pendingActions.id, a.id));
-    const [card] = await tx.select({ id: cards.id }).from(cards).where(eq(cards.actionId, a.id)).limit(1);
-    if (!card) return [];
-    const ops: PatchOp[] = [
-      ...statusOps(final, version),
-      ...(final.state === 'failed' ? ([{ op: 'replace', path: '/approveLabel', value: (a.payload as CalendarAddPayload).undo ? '다시 되돌리기' : RETRY[a.kind as CalendarKind] }] as PatchOp[]) : []),
-      ...(wipe ? ([{ op: 'replace', path: '/rows', value: [] }, { op: 'replace', path: '/source', value: null }, { op: 'add', path: '/quote', value: null }] as PatchOp[]) : []),
-    ];
-    return [(await patchCardTx(tx, { userId, cardId: card.id, ops })).env] as Envelope[];
+const close = (deps: FeatureDeps, userId: string, actionId: string, from: PendingActionState[], outcome: Outcome): Promise<void> =>
+  closeCard(deps, {
+    userId,
+    actionId,
+    from,
+    outcome,
+    retryLabel: (a) => ((a.payload as CalendarAddPayload).undo ? '다시 되돌리기' : RETRY[a.kind as CalendarKind]),
+    wipeOps: [{ op: 'replace', path: '/rows', value: [] }, { op: 'replace', path: '/source', value: null }, { op: 'add', path: '/quote', value: null }],
   });
-  for (const env of envs) await publishEnvelope(deps.redis, userId, env);
-}
 
 async function addApproved(deps: FeatureDeps, job: { userId: string; actionId: string }): Promise<void> {
   const [action] = await deps.db

@@ -1,14 +1,15 @@
 // change_mail 도구와 메일 바꾸기 카드, 승인한 것 하기(connect.mail_change)(명세 21 §7).
 // 대상은 서버가 찾고, 메일 글과 대상 식별자는 일하는 모델에 주지 않는다. 카드 없이 한 일은 「되돌리기」 카드를 남긴다.
 import { and, eq, inArray, lt, sql } from 'drizzle-orm';
-import { cards, connections, pendingActions } from '@pickle/db';
+import { connections, pendingActions } from '@pickle/db';
 import { CHANGE_MAIL, changeMailToolSet, type AgentCall } from '@pickle/agent';
-import { insertCard, patchCardTx, postMessage, publishEnvelope, type Envelope } from '@pickle/events';
-import { actionModes, instantOf, MAIL_ACTIONS, MAIL_CHANGE_CARD_REF, wallTime, type MailAction, type MailChangeCardState, type PatchOp, type PendingActionState } from '@pickle/protocol';
+import { insertCard, postMessage, publishEnvelope } from '@pickle/events';
+import { actionModes, instantOf, MAIL_ACTIONS, MAIL_CHANGE_CARD_REF, wallTime, type MailAction, type MailChangeCardState, type PendingActionState } from '@pickle/protocol';
 import type { FeatureDeps, WorkerFeature } from '@pickle/core/base/feature.js';
 import { outsideLine } from '@pickle/core/connect/mask.js';
 import { offerConnectCard } from '@pickle/core/connect/reconnect.js';
 import { ConnectionClosed } from '@pickle/core/connect/google.js';
+import { closeCard } from './closeCard.js';
 import { DISCONNECTED_TEXT, LOCKED_TEXT, RECONNECT_TEXT, RETRY_APPROVED_MS, saidForTask, saidRecently } from './addEvent.js';
 import { NOT_QUOTED_TEXT, oneLine, quoted, timeZoneOf, type Made } from './calendarCard.js';
 import { EXPIRED_TEXT, saidNow, UNDO_FAILED_TEXT, UNDO_LABEL, UNDONE_TEXT, type LatestSaid, type Outcome } from './calendarRun.js';
@@ -317,37 +318,15 @@ async function changeOne(deps: FeatureDeps, o: Request): Promise<Made> {
   return { ok: true, done: false, why: denied.length > 0 ? `${block}. 권한이 없는 계정의 메일은 다시 동의해야 바꾼다` : block };
 }
 
-/** [from] 상태인 카드를 [outcome] 으로 옮긴다. 하지 못한 것은 그 사이에 연결을 끊었으면 값을 지우고 닫는다. */
-async function close(deps: FeatureDeps, userId: string, actionId: string, from: PendingActionState[], outcome: Outcome): Promise<void> {
-  const envs = await deps.db.transaction(async (tx) => {
-    const [seen] = await tx.select({ payload: pendingActions.payload }).from(pendingActions).where(and(eq(pendingActions.id, actionId), eq(pendingActions.userId, userId))).limit(1);
-    const connectionId = (seen?.payload as Partial<MailChangePayload> | undefined)?.connectionId;
-    let final = outcome;
-    let wipe = false;
-    if (outcome.state !== 'done' && connectionId) {
-      const [conn] = await tx.select({ status: connections.status }).from(connections).where(eq(connections.id, connectionId)).for('share');
-      if (!conn || conn.status === 'disconnecting') {
-        final = { state: 'expired', text: DISCONNECTED_TEXT };
-        wipe = true;
-      }
-    }
-    const [a] = await tx.select().from(pendingActions).where(and(eq(pendingActions.id, actionId), eq(pendingActions.userId, userId))).for('update');
-    if (!a || !from.includes(a.state)) return [] as Envelope[];
-    const version = a.version + 1;
-    await tx.update(pendingActions).set({ state: final.state, version, ...(wipe ? { payload: {} } : {}) }).where(eq(pendingActions.id, a.id));
-    const [card] = await tx.select({ id: cards.id }).from(cards).where(eq(cards.actionId, a.id)).limit(1);
-    if (!card) return [];
-    const ops: PatchOp[] = [
-      { op: 'replace', path: '/status', value: final.state },
-      { op: 'replace', path: '/statusText', value: final.text },
-      { op: 'replace', path: '/version', value: version },
-      ...(final.state === 'failed' ? ([{ op: 'replace', path: '/approveLabel', value: (a.payload as MailChangePayload).undo ? '다시 되돌리기' : RETRY_LABEL }] as PatchOp[]) : []),
-      ...(wipe ? ([{ op: 'replace', path: '/items', value: [] }, { op: 'replace', path: '/label', value: null }, { op: 'replace', path: '/account', value: null }] as PatchOp[]) : []),
-    ];
-    return [(await patchCardTx(tx, { userId, cardId: card.id, ops })).env];
+const close = (deps: FeatureDeps, userId: string, actionId: string, from: PendingActionState[], outcome: Outcome): Promise<void> =>
+  closeCard(deps, {
+    userId,
+    actionId,
+    from,
+    outcome,
+    retryLabel: (a) => ((a.payload as MailChangePayload).undo ? '다시 되돌리기' : RETRY_LABEL),
+    wipeOps: [{ op: 'replace', path: '/items', value: [] }, { op: 'replace', path: '/label', value: null }, { op: 'replace', path: '/account', value: null }],
   });
-  for (const env of envs) await publishEnvelope(deps.redis, userId, env);
-}
 
 /** 원래와 다른 곳으로 가거나 일부만 돌아간 것은 그대로 말한다. 폴더를 남기지 않은 Outlook 의 것은 받은 편지함으로 간다. */
 function undoneText(provider: string, payload: MailChangePayload, changed: string[], wanted: number): string {

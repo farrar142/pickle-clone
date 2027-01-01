@@ -11,11 +11,12 @@ import { isKorean } from '../base/phonebook.js';
 import { dropStalePending, makePending, takePending } from './made.js';
 import type { FeatureDeps, WorkerFeature } from '../base/feature.js';
 import { emit } from '../connect/events.js';
-import { accountFrom, accountOf, ConnectionClosed, exchangeCode, oauthApp, recordName, OAUTH_SITES, revokeGoogle, revokeToken, type TokenAnswer } from '../connect/google.js';
+import { accountFrom, accountOf, ConnectionClosed, exchangeCode, oauthApp, OAUTH_SITES, revokeGoogle, revokeToken, type TokenAnswer } from '../connect/google.js';
 import { NODE_FLOW, nodeOAuth } from '../connect/node.js';
 import { ImapError, imapLogin, nodeNaver, openAppPassword } from '../connect/imap.js';
 import { markReconnect, offerConnectCard } from '../connect/reconnect.js';
 import { connectedServices } from '../connect/state.js';
+import { recordName } from '../base/recordName.js';
 
 type Job<K extends ConnectJob['kind']> = Extract<ConnectJob, { kind: K }>;
 type Connection = typeof connections.$inferSelect;
