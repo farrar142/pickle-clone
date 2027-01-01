@@ -423,7 +423,6 @@
     <string name="explore_undo">되돌리기</string>
     <string name="explore_load_failed">불러오지 못했어요</string>
     <string name="explore_failed">지금은 할 수 없어요</string>
-    <string name="explore_give">맡기기</string>
     <string name="explore_none">지금은 제안이 없어요</string>
     <string name="explore_start_failed">시작하지 못했어요. 다시 눌러 주세요.</string>
     <string name="memories_told">내가 알려 준 것</string>

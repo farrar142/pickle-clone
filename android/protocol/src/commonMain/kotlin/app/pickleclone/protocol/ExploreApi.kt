@@ -7,11 +7,11 @@ import kotlinx.serialization.encodeToString
 
 /** [group] 은 `popular`·`starter`·`suggestion`. [message] 가 「시작하기」로 보내는 글 전체다. */
 @Serializable
-data class ExploreCard(val id: String, val group: String, val title: String, val body: String, val message: String)
+data class ExploreCard(val id: String, val group: String, val title: String, val body: String, val message: String, val category: String? = null, val liked: Boolean = false)
 
 /** [pending] 이면 「제안」을 만드는 중이라 잠시 뒤 다시 받는다. */
 @Serializable
-data class Explore(val cards: List<ExploreCard> = emptyList(), val pending: Boolean = false, val refreshesLeft: Int = 0)
+data class Explore(val cards: List<ExploreCard> = emptyList(), val pending: Boolean = false, val refreshesLeft: Int = 0, val categoryCards: List<ExploreCard> = emptyList())
 
 @Serializable
 private data class ExploreStartRequest(val clientId: String)
@@ -32,3 +32,6 @@ suspend fun PickleApi.dismissExplore(accessToken: String, cardId: String): ApiRe
 
 suspend fun PickleApi.restoreExplore(accessToken: String, cardId: String): ApiResult<Unit> =
     post("v1/explore/$cardId/restore", "{}", accessToken) { }
+
+suspend fun PickleApi.likeExplore(accessToken: String, cardId: String, liked: Boolean): ApiResult<Unit> =
+    if (liked) post("v1/explore/$cardId/like", "{}", accessToken) { } else delete("v1/explore/$cardId/like", accessToken) { }

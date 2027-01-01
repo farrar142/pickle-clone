@@ -423,7 +423,6 @@
     <string name="explore_undo">Undo</string>
     <string name="explore_load_failed">Could not load</string>
     <string name="explore_failed">Not available right now</string>
-    <string name="explore_give">Ask</string>
     <string name="explore_none">No suggestions right now</string>
     <string name="explore_start_failed">Could not start. Please tap again.</string>
     <string name="memories_told">What I told</string>
