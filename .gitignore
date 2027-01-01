@@ -24,3 +24,4 @@ android/.kotlin/
 xcuserdata/
 __pycache__/
 *.pyc
+GoogleService-Info.plist

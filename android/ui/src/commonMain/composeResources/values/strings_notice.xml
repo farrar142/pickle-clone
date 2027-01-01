@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="notice_permission">허락이 필요해요</string>
+    <string name="notice_input">입력이 필요해요</string>
+    <string name="notice_choice">선택이 필요해요</string>
+    <string name="notice_failed">하지 못했어요</string>
+    <string name="notice_hidden">새 알림이 있어요</string>
+</resources>

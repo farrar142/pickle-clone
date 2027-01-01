@@ -8,6 +8,7 @@ import WidgetKit
 struct PickleWidgets: WidgetBundle {
     var body: some Widget {
         PickleHomeWidget()
+        PickleLiveActivity()
     }
 }
 

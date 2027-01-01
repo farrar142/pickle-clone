@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="notice_permission">許可が必要です</string>
+    <string name="notice_input">入力が必要です</string>
+    <string name="notice_choice">選択が必要です</string>
+    <string name="notice_failed">できませんでした</string>
+    <string name="notice_hidden">新しい通知があります</string>
+</resources>

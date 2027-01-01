@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="notice_permission">Permission needed</string>
+    <string name="notice_input">Input needed</string>
+    <string name="notice_choice">A choice is needed</string>
+    <string name="notice_failed">Couldn’t do it</string>
+    <string name="notice_hidden">You have a new notification</string>
+</resources>
