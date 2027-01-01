@@ -146,7 +146,7 @@ internal fun ChatList(
         lastIsMine = last?.role == "user",
         openInputs = openInputs,
         focusedKey = focusedKey,
-        asked = asked?.let { card -> indexOf { it.key == card.key }?.let { Asked(card.key, it, card.seq, listOf("phone-call-card@", "takeover-card@").any { card.bundleRef?.startsWith(it) == true }) } },
+        asked = asked?.let { card -> indexOf { it.key == card.key }?.let { Asked(card.key, it, card.seq) } },
         onFocused = { if (jumpCard != null) jumpCard = null else onCardFocused() },
         onPositioned = { positioned = true },
         keyboard = keyboard,
@@ -197,6 +197,8 @@ internal fun ChatList(
 
     // 통화마다 첫 말풍선 위에 「통화 · N분」 머리를 단다.
     val calls = remember(state.items) { callHeads(state.items) }
+    val now = rememberChatNow(state.items.lastOrNull { !it.pending }?.createdAt, state.clockOffsetMs)
+    val days = remember(state.items) { dayMarks(state.items, thisYear()) }
 
     Box(modifier) {
         LazyColumn(
@@ -220,8 +222,11 @@ internal fun ChatList(
             items(state.items, key = { it.key }) { item ->
                 Box(Modifier.onFocusChanged { if (it.hasFocus) focusedKey = item.key else if (focusedKey == item.key) focusedKey = null }) {
                     Column(verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.sm)) {
-                        if (item.key in calls) CallHead(calls[item.key])
-                        CompositionLocalProvider(LocalListScroll provides scroll) { MessageRow(item, state, cards, onChoose, onRetry, bubbleExtras) }
+                        CompositionLocalProvider(LocalListScroll provides scroll, LocalChatNow provides now) {
+                            days[item.key]?.let { DaySeparator(it) }
+                            if (item.key in calls) CallHead(calls[item.key])
+                            MessageRow(item, state, cards, onChoose, onRetry, bubbleExtras)
+                        }
                     }
                 }
             }
@@ -330,8 +335,8 @@ private fun WaitingCard(up: Boolean, onClick: () -> Unit) {
 /** 새 말풍선이 붙었는지를 가르는 것. 앞에 지난 대화를 붙여도 바뀌지 않는다. */
 private data class Tail(val last: String?, val lastSent: String?, val waiting: Boolean, val seq: Long?, val result: Long?)
 
-/** 가장 늦은 답할 카드. [buttonsBelow] 면 다 담기지 않을 때 처음 대신 끝(단추)에 맞춘다. */
-private data class Asked(val key: String, val index: Int, val seq: Long?, val buttonsBelow: Boolean)
+/** 가장 늦은 답할 카드. */
+private data class Asked(val key: String, val index: Int, val seq: Long?)
 
 /**
  * 목록을 바닥에 붙여 둔다. 새 말풍선이 오면 바닥으로 가고, 바닥에 있던 동안 화면 높이(키보드)나
@@ -455,11 +460,10 @@ private fun StickToBottom(
                     if (top == null || top < info.viewportStartOffset) {
                         scroll.byApp {
                             listState.scrollToItem(card.index)
-                            if (card.buttonsBelow) {
-                                val shown = listState.layoutInfo
-                                val size = shown.visibleItemsInfo.firstOrNull { it.key == card.key }?.size
-                                if (size != null) listState.scrollToItem(card.index, size - (shown.viewportEndOffset - shown.afterContentPadding))
-                            }
+                            // 화면보다 큰 카드는 아래쪽 단추까지 입력칸 위에 보이게 끝을 맞춘다(명세 21 §16.1).
+                            val shown = listState.layoutInfo
+                            val size = shown.visibleItemsInfo.firstOrNull { it.key == card.key }?.size
+                            if (size != null) listState.scrollToItem(card.index, (size - (shown.viewportEndOffset - shown.afterContentPadding)).coerceAtLeast(0))
                         }
                         holding = card.key
                         pinned = null

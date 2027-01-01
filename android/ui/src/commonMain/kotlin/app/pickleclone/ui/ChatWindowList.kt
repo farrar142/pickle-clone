@@ -1,5 +1,6 @@
 package app.pickleclone.ui
 
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -98,6 +99,8 @@ internal fun ChatWindowList(
     // 단추는 목록 아래에 따로 둔다. 글을 덮지 않는다.
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
         Box(Modifier.weight(1f).fillMaxWidth()) {
+        val now = rememberChatNow(window.items.lastOrNull()?.createdAt, state.clockOffsetMs)
+        val days = remember(window.items) { dayMarks(window.items, thisYear()) }
         LazyColumn(
             Modifier.fillMaxSize(),
             state = listState,
@@ -105,12 +108,17 @@ internal fun ChatWindowList(
             verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.md),
         ) {
             items(window.items, key = { it.key }) { item ->
+                Column(verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.sm)) {
+                CompositionLocalProvider(LocalChatNow provides now) {
+                days[item.key]?.let { DaySeparator(it) }
                 val found = item.seq == highlighted
                 Box(
                     if (found) Modifier.fillMaxWidth().testTag(FOUND_BUBBLE_TAG).border(PickleTheme.sizes.askBorder, MaterialTheme.colorScheme.primary, PickleTheme.shapes.card).padding(PickleTheme.spacing.xs)
                     else Modifier.fillMaxWidth(),
                 ) {
                     MessageRow(item, state, cards, onChoose, onRetry, bubbleExtras)
+                }
+                }
                 }
             }
         }

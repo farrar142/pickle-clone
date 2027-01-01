@@ -126,6 +126,9 @@ class PickleApi(
     }
 
     /** 보관함 목록(최신 순). `cursor` 는 이전 쪽의 `next`. */
+    suspend fun react(accessToken: String, messageId: String, emoji: String, on: Boolean): ApiResult<WireMessage> =
+        put("v1/messages/$messageId/reactions", WireJson.encodeToString(ReactionRequest(emoji, on)), accessToken) { WireJson.decodeFromString<WireMessage>(it) }
+
     suspend fun artifacts(accessToken: String, cursor: String? = null): ApiResult<ArtifactsPage> {
         val query = buildMap { cursor?.let { put("cursor", it) } }
         return call(HttpMethod.Get, endpoint("v1/artifacts", query = query), accessToken) { WireJson.decodeFromString<ArtifactsPage>(it) }
