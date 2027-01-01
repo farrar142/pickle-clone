@@ -36,6 +36,8 @@ data class StartsAt(val year: Int, val day: String, val weekday: String, val tim
         val names = when (uiLanguage) {
             "en" -> listOf("Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat")
             "ja" -> listOf("日", "月", "火", "水", "木", "金", "土")
+            "zh-Hant" -> listOf("週日", "週一", "週二", "週三", "週四", "週五", "週六")
+            "tr" -> listOf("Paz", "Pzt", "Sal", "Çar", "Per", "Cum", "Cmt")
             else -> return weekday
         }
         return names.getOrElse("일월화수목금토".indexOf(weekday)) { weekday }

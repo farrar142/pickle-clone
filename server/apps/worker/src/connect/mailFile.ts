@@ -172,7 +172,7 @@ async function run(deps: FeatureDeps, o: Request): Promise<string> {
       router: deps.router,
       userId: o.userId,
       allowed: deps.connect.personalDataProviders,
-      system: inLocale(READER_SYSTEM, languageOf(o.asked) ?? (await userLocale(deps.db, o.userId))),
+      system: inLocale(READER_SYSTEM, languageOf(o.asked, await userLocale(deps.db, o.userId)) ?? (await userLocale(deps.db, o.userId))),
       prompt: `사용자의 물음: ${question}\n\n메일 제목: ${material(maskKeepingValues(mail.subject))}\n\n${texts.join('\n\n')}`,
       priority: 'urgent',
     });

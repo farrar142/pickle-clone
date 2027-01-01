@@ -1,0 +1,11 @@
+<resources>
+    <string name="peer_share_never">Paylaşma</string>
+    <string name="peer_share_by_level">Paylaşım düzeyine göre</string>
+    <string name="peer_share_hint">Etkinlik ve posta metinleri değil, yalnızca onlardan hatırlananlar</string>
+    <string name="peer_share_label">Başkalarıyla paylaşım</string>
+    <string name="peer_share_hint_apps">Yeni tanışılanlara asla söylenmez</string>
+    <string name="connect_request">“%1$s” bağlantısını iste</string>
+    <string name="connect_requested">“%1$s” istendi</string>
+    <string name="phonebook_allow">Erişime izin ver</string>
+    <string name="connect_search">Hizmet adı</string>
+</resources>

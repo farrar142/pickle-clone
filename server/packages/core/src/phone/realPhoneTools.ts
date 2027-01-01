@@ -31,8 +31,7 @@ import {
   publishEvent,
   shortMinutesWarning,
   type RealPhoneConfig,
-  type TaskCardState,
-} from '@pickle/events';
+  type TaskCardState, userLocale } from '@pickle/events';
 import {
   checkPhoneNumber,
   hasTimeTerm,
@@ -600,7 +599,7 @@ export function realPhoneTools(opts: CallFeatureOptions) {
     const picks = await phoneSecrets(deps.db, ctx.userId, deps.now(), call.input);
     if ('error' in picks) return { call, ok: false, text: SECRETS_ERROR, fallback: SECRETS_FALLBACK };
     const asked: PhoneRequestValues = { ...rest, ...(picks.secrets.length > 0 ? { secrets: picks.secrets } : {}) };
-    const spokenIn = languageOf(ctx.said ?? ctx.userText);
+    const spokenIn = languageOf(ctx.said ?? ctx.userText, await userLocale(deps.db, ctx.userId));
     const userKorean = spokenIn === 'ko';
     const values = await koreanWords(deps, ctx.userId, asked, userKorean);
     if (!values) return { call, ok: false, text: 'purpose·terms.items·disclose 는 통화에서 말하므로 한국어로 써서 다시 부른다. 사용자의 말로 쓴 용건은 purposeShown 에 넣는다.', fallback: '전화를 준비하지 못했어요. 누구에게 어떤 용건인지 다시 말해 주세요.' };
@@ -613,7 +612,7 @@ export function realPhoneTools(opts: CallFeatureOptions) {
     // 카드에 따로 보일 것은 다른 언어로 말한 사용자의 용건뿐이다.
     if (values.terms.shown && (values.terms.shown === values.purpose || userKorean)) delete values.terms.shown;
     // 모델이 빠뜨렸으면 서버가 옮겨 채운다. 옮기지 못하면 한국어만 보인다.
-    if (!values.terms.shown && (spokenIn === 'en' || spokenIn === 'ja')) {
+    if (!values.terms.shown && spokenIn && spokenIn !== 'ko') {
       try {
         const shown = line(await phonePurposeShown(pickRouter(deps.router, ctx.userId).router, values.purpose, spokenIn), LIMITS.purpose);
         if (foreignAnswer(shown)) values.terms = { ...values.terms, shown };

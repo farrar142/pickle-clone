@@ -1,5 +1,5 @@
 import { wasDeleted } from '@pickle/events';
-import { ACCOUNT_DELETED, ACCOUNT_SUSPENDED, localeOf } from '@pickle/protocol';
+import { ACCOUNT_DELETED, ACCOUNT_SUSPENDED, localeOf, LOCALES } from '@pickle/protocol';
 import { and, eq, gt, isNull, sql } from 'drizzle-orm';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { sessions, users } from '@pickle/db';
@@ -46,7 +46,7 @@ export async function authenticate(ctx: AppContext, req: FastifyRequest): Promis
   const language = req.headers['accept-language'];
   // 이 서버가 모르는 저장 값은 처음 값(한국어)으로 덮지 않는다. 사용자가 실제로 고른 말일 때만 바꾼다.
   const next = localeOf(language);
-  const chosen = next !== 'ko' || /^\s*ko/i.test(language ?? '') || ['ko', 'en', 'ja'].includes(s.locale);
+  const chosen = next !== 'ko' || /^\s*ko/i.test(language ?? '') || (LOCALES as readonly string[]).includes(s.locale);
   if (language && chosen && next !== s.locale) await ctx.db.update(users).set({ locale: next }).where(eq(users.id, check.userId));
   return { userId: check.userId, sessionId: check.sessionId, expiresAtMs: check.expiresAtMs };
 }

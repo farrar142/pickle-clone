@@ -20,9 +20,9 @@ import {
 } from 'drizzle-orm/pg-core';
 
 /** 저장한 화면 언어. 이 서버가 모르는 값(더 새 서버가 적은 것)은 영어로 읽는다(명세 21 §10). */
-const screenLocale = customType<{ data: 'ko' | 'en' | 'ja'; driverData: string }>({
+const screenLocale = customType<{ data: 'ko' | 'en' | 'ja' | 'zh-Hant' | 'tr'; driverData: string }>({
   dataType: () => 'text',
-  fromDriver: (value) => (value === 'ko' || value === 'ja' ? value : 'en'),
+  fromDriver: (value) => (value === 'ko' || value === 'ja' || value === 'zh-Hant' || value === 'tr' ? value : 'en'),
 });
 
 /** 바깥 글 번호(명세 08 §10). `next_outside()` 가 쓴다(함수는 0023 마이그레이션). */
@@ -482,6 +482,8 @@ export const artifacts = pgTable(
     document: jsonb('document'),
     /** 파일 검사 결과(명세 21 §16.5). 비었으면 검사하지 않았다. */
     scan: text('scan', { enum: ['clean', 'flagged'] }),
+    /** 브라우저로 받은 파일의 출처 호스트(명세 21 §16.18). */
+    source: text('source'),
     createdAt: createdAt(),
   },
   (t) => [
@@ -1170,7 +1172,7 @@ export const automations = pgTable(
     /** `@pickle/protocol` 의 `AutomationOptions`. */
     options: jsonb('options').notNull(),
     state: text('state').$type<'on' | 'paused' | 'ended'>().notNull().default('on'),
-    pausedReason: text('paused_reason').$type<'user' | 'login' | 'code' | 'blocked' | 'robots' | 'gone' | 'unreadable' | 'computer_limit' | 'failures' | 'disconnected' | 'reset'>(),
+    pausedReason: text('paused_reason').$type<'user' | 'login' | 'code' | 'human' | 'blocked' | 'robots' | 'gone' | 'unreadable' | 'computer_limit' | 'failures' | 'disconnected' | 'reset'>(),
     waiting: text('waiting').$type<'access' | 'reauth' | 'reading_off'>(),
     version: integer('version').notNull().default(0),
     /** 첫 확인이 성공한 때. 비어 있으면 「확인중」이다. */

@@ -1,0 +1,34 @@
+<resources>
+    <string name="deletion_row">Hesabımı sil</string>
+    <string name="deletion_title">Hesabı sil</string>
+    <string name="deletion_erased_title">Silinecekler</string>
+    <string name="deletion_erased">· Sohbetler, kartlar, görevler, anılar, izin kuralları
+· Ekler, sonuç dosyaları, ekran görüntüleri
+· Planlananlar, otomasyonlar
+· Çalışma bilgisayarındaki dosyalar ve girişler
+· Kayıtlı parolalar ve kartlar, bağlı hizmetler
+· Kişiler, gruplar, arama kayıtları, numaram
+· Giriş bilgileri, ad, doğum tarihi, Pickle</string>
+    <string name="deletion_kept_title">Kalacaklar</string>
+    <string name="deletion_kept">· Gönderilmiş ödeme ve rezervasyonlar, Pickle'ın oluşturduğu etkinlikler, hizmetlerdeki erişim geçmişi
+· Karşı telefondaki ve operatördeki arama kayıtları, tanınmaz hale getirilen numaralar ve arama süreleri, bir daha aranmayacak numaralar
+· Başkalarına gönderilen sözler ve kesinleşen randevular (ad “Ayrılan kullanıcı” görünür), başkalarının sana verdiği takma adlar, başkalarının sohbetlerinde senin hakkında yazılanlar
+· PC'lere alınan dosyalar ve kurulan programlar
+· Erişim kaydı (1 yıl dolana kadar silinemez, yalnızca benim anahtarımla açılır), artık bağlanmayan cihazlardaki anahtarlar, eşitlenmemiş anahtar yedekleri
+· Model sağlayıcısına gönderilen metinler (sağlayıcının saklama politikasına göre)
+· Sunucu günlükleri (en fazla 30 gün), yedekler (en fazla 35 gün)</string>
+    <string name="deletion_running_title">Devam eden</string>
+    <string name="deletion_running">Görev %1$d · Planlanan %2$d · Arama %3$d</string>
+    <string name="deletion_revoke_title">Erişimi kaldır</string>
+    <string name="deletion_revoke_google">Google Hesabı → Güvenlik → Üçüncü taraf bağlantıları bölümünden kaldır</string>
+    <string name="deletion_revoke_naver">Naver → Bilgilerim → Güvenlik ayarları bölümünden Naver uygulama parolasını sil</string>
+    <string name="deletion_name_field">Pickle adını yaz: “%1$s”</string>
+    <string name="deletion_irreversible">Bu geri alınamaz</string>
+    <string name="deletion_confirm">Sil</string>
+    <string name="deletion_confirm_title">Hesap silinsin mi?</string>
+    <string name="deletion_reauth">Yeniden giriş yaptıktan sonra 5 dakika içinde silebilirsin</string>
+    <string name="deletion_name_mismatch">Pickle adı eşleşmiyor</string>
+    <string name="deletion_failed">Silinemedi. Tekrar dene</string>
+    <string name="deletion_load_failed">Yüklenemedi</string>
+    <string name="deletion_done">Hesabın silindi</string>
+</resources>

@@ -164,6 +164,8 @@ describe('message.send', () => {
       '../../../../android/ui/src/commonMain/composeResources/values/strings_speech.xml',
       '../../../../android/ui/src/commonMain/composeResources/values-en/strings_speech.xml',
       '../../../../android/ui/src/commonMain/composeResources/values-ja/strings_speech.xml',
+      '../../../../android/ui/src/commonMain/composeResources/values-zh/strings_speech.xml',
+      '../../../../android/ui/src/commonMain/composeResources/values-tr/strings_speech.xml',
     ]) {
       const xml = readFileSync(new URL(path, import.meta.url), 'utf8');
       for (const style of ['polite', 'casual']) expect(screenStyleOf(new RegExp(`name="speech_${style}_say">([^<]*)<`).exec(xml)![1]!)).toBe(style);

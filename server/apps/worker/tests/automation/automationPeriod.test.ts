@@ -435,3 +435,30 @@ describe('말에서 읽는 끝나는 때', () => {
     expect(withoutWhen('매일 9시에')).toBe('매일 9시에');
   });
 });
+
+describe('취소표 지켜보기를 만든다', () => {
+  let e: Env;
+  let deps: FeatureDeps;
+  beforeAll(async () => {
+    e = await createEnv();
+    deps = { db: e.t.db, redis: e.redis, now: () => at(START), connect: loadConnectSettings({}), queues: e.queues } as unknown as FeatureDeps;
+  });
+  afterAll(async () => {
+    await e.close();
+  });
+
+  it('5분마다 보고, 한 번 나면 끝나며, 끝나는 때를 말하지 않으면 7일이다', async () => {
+    const userId = await newSettingUser(e);
+    const words = 'https://ticket.test/show/1 매진인데 취소표 나오면 알려줘';
+    const { message } = await postMessage(e.t.db, e.redis, { userId, role: 'user', kind: 'text', body: { text: words } });
+    const chat = (await automationChatTools(deps, { userId, messageId: message.id, userText: words, marks: NO_MARKS }, ['web']))!;
+    const [made] = await chat.run([{ id: 'c1', name: 'create_automation', input: { quotes: ['매진인데 취소표 나오면 알려줘'], trigger: { type: 'web', url: 'https://ticket.test/show/1', watch: 'stock', seats: true }, action: 'notify' } }]);
+    expect(made!.ok, made!.text).toBe(true);
+    const [row] = await e.t.db.select().from(automations).where(eq(automations.userId, userId));
+    expect(row!.trigger).toMatchObject({ seats: true });
+    expect(row!.options).toMatchObject({ repeat: 'once', endsAt: new Date(at(START).getTime() + 7 * 24 * 60 * 60_000).toISOString() });
+    const said = (await e.t.db.select({ body: messages.body }).from(messages).where(eq(messages.userId, userId))).map((m) => (m.body as { text: string }).text).join('\n');
+    expect(said).toContain('자리가 나면');
+    expect(said).toContain('5분마다 확인');
+  });
+});

@@ -5,11 +5,15 @@ import { TTS_SAMPLE_RATE, type DialRequest, type DialResult, type PhoneLine, typ
 export class StubSpeechToText implements SpeechToText {
   private readonly script: string[] = [];
 
+  /** 연 언어. */
+  readonly opened: string[] = [];
+
   say(text: string): void {
     this.script.push(text);
   }
 
-  async open(): Promise<SttSession> {
+  async open(lang = 'ko'): Promise<SttSession> {
+    this.opened.push(lang);
     const finals: Array<(text: string) => void> = [];
     let closed = false;
     return {

@@ -130,7 +130,14 @@ fun LanguagePage(display: Display) {
             return@Column
         }
         // 고른 적이 없으면 휴대폰 언어를 따르고, 지금 쓰는 언어에 표시한다. 언어 이름은 번역하지 않는다.
-        for ((value, name) in listOf(AppLanguage.Korean to "한국어", AppLanguage.Japanese to "日本語", AppLanguage.English to "English")) {
+        val names = listOf(
+            AppLanguage.Korean to "한국어",
+            AppLanguage.Japanese to "日本語",
+            AppLanguage.English to "English",
+            AppLanguage.Chinese to "繁體中文",
+            AppLanguage.Turkish to "Türkçe",
+        )
+        for ((value, name) in names) {
             val selected = value.tag == display.shownLanguage
             ListRow(
                 name,

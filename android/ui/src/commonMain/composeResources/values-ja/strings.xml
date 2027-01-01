@@ -288,6 +288,7 @@
     <string name="automations_reason_reset">パスワードを再設定したため停止しました</string>
     <string name="automations_reason_login">ログインが必要です</string>
     <string name="automations_reason_code">本人確認が必要です</string>
+    <string name="automations_reason_human">人による確認が必要です</string>
     <string name="automations_reason_blocked">サイトがブロックしました</string>
     <string name="automations_reason_robots">自動確認を拒否しているサイトです</string>
     <string name="automations_reason_gone">ページがなくなりました</string>
@@ -1078,6 +1079,7 @@
     <string name="takeover_view_none">今は見られる画面がありません</string>
     <string name="takeover_take">直接操作</string>
     <string name="takeover_waiting">Pickleが止まったらすぐ操作できます</string>
+    <string name="takeover_full">空きができたらすぐ操作できます</string>
     <string name="takeover_close">閉じる</string>
     <string name="takeover_warning">パスワードやカード番号を求める画面では、まずサイトのアドレスを確認してください</string>
     <string name="takeover_time_left">操作がないと%1$s後に閉じます</string>

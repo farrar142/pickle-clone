@@ -24,7 +24,7 @@ export interface BrowserExecutor {
   close(): Promise<void>;
 }
 
-const NO_FILES: ComputerFs = { exec: async () => ({ exitCode: 1, stdout: '', stderr: '' }), writeFile: async () => {} };
+const NO_FILES: ComputerFs = { exec: async () => ({ exitCode: 1, stdout: '', stderr: '' }), writeFile: async () => {}, readFile: async () => new Uint8Array() };
 
 export function createBrowserExecutor(o: {
   connect: (relay: Pick<RelayOptions, 'gate' | 'arrived' | 'onDetached' | 'onOpened'>) => Promise<PickleBrowser>;

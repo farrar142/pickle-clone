@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="kind_photo">照片</string>
+    <string name="kind_video">影片</string>
+    <string name="kind_audio">聲音</string>
+    <string name="kind_pdf">PDF 文件</string>
+    <string name="kind_word">Word 文件</string>
+    <string name="kind_sheet">試算表</string>
+    <string name="kind_slides">簡報</string>
+    <string name="kind_hwp">HWP 文件</string>
+    <string name="kind_zip">壓縮檔</string>
+    <string name="kind_text">文字文件</string>
+    <string name="kind_file">檔案</string>
+    <string name="phonebook_more">%1$s 等另外 %2$d 個</string>
+</resources>

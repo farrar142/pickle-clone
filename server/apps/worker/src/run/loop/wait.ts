@@ -261,7 +261,7 @@ async function withWallet(d: Desk, input: PermissionInput): Promise<PermissionIn
  * 허락·입력 카드를 띄우고 답을 `call` 의 결과로 이력에 붙인다(`others` 는 같은 응답의 다른 호출 결과). 이은 뒤 `then` 으로 간다.
  * 컨테이너를 쥐지 못하거나 내렸으면 job 을 끝낸다: 작업은 대기에 남고 답이 오면 재개 job 이 잇는다.
  */
-export function cardPause(d: Desk, s: State, call: AgentCall, prepared: Prepared, others: ToolResults, then: () => Step | Promise<Step>): Pause {
+export function cardPause(d: Desk, s: State, call: AgentCall, prepared: Prepared, others: ToolResults, then: () => Step | Promise<Step>, heldAnswer?: (request: typeof permissionRequests.$inferSelect, text: string) => Step): Pause {
   const { db, redis, userId, taskId, task, deps, now } = d;
   const answered = (ok: boolean, text: string) => s.messages.push(toolResultMessage([...others, { call, ok, text }]));
   return {
@@ -326,6 +326,7 @@ export function cardPause(d: Desk, s: State, call: AgentCall, prepared: Prepared
             ]);
             await d.follow();
             await publishStatus(redis, userId, task.title ?? null);
+            if (heldAnswer) return heldAnswer(request!, result.text);
             answered(true, result.text);
             return then();
           };
@@ -512,7 +513,7 @@ async function handedOver(d: Desk, s: State, live: LiveDeps, o: { asked: OpenedT
 }
 
 /** 연결한 앱의 도구 카드(명세 18 §9). 호출을 내려놓고 job 을 끝낸다: 답이 오면 재개 job 이 고정한 인자로 다시 부른다. */
-export function toolCardPause(d: Desk, s: State, held: { call: AgentCall; seq: number; rest: AgentCall[] }, card: ToolConfirm, others: ToolResults, then: () => Step | Promise<Step>): Pause {
+export function toolCardPause(d: Desk, s: State, held: { call: AgentCall; seq: number; rest: AgentCall[] }, card: ToolConfirm, others: ToolResults, then: () => Step | Promise<Step>, keepComputer = false): Pause {
   const { redis, userId, taskId } = d;
   const stored = [{ id: 'o1', label: '실행하기', mcp: card.pin }, { id: 'o2', label: '그만두기', declines: true }];
   const prepared: Prepared = {
@@ -521,7 +522,8 @@ export function toolCardPause(d: Desk, s: State, held: { call: AgentCall; seq: n
       if ((await requestCount(tx, taskId, 'permission')) - s.askBase >= limits.maxAsksPerTask) return { error: permissionTaskLimitText(limits.maxAsksPerTask), reason: 'task_limit', limit: true };
       if (await tooManyWaiting(tx, userId, limits.maxWaiting)) return { error: permissionWaitingLimitText(limits.maxWaiting), reason: 'waiting_limit', limit: true };
       const { emoji, title, rows } = card;
-      return openWait({ db: tx, redis }, limits, { ...base, noContainer: true }, {
+      // 브라우저에서 하던 것을 이어야 하는 카드는 자리가 있으면 컴퓨터를 쥐고 기다린다.
+      return openWait({ db: tx, redis }, limits, { ...base, ...(keepComputer ? {} : { noContainer: true }) }, {
         request: { emoji, title, rows, options: stored },
         createCard: (t, requestId) =>
           createPermissionCardTx(t, { userId, taskId, requestId, state: { requestId, emoji, title, rows, options: stored.map(({ id, label }) => ({ id, label })), status: 'open', answerText: null, answeredBy: null } }),
@@ -535,7 +537,14 @@ export function toolCardPause(d: Desk, s: State, held: { call: AgentCall; seq: n
   };
   // 카드 줄은 따로 센다: 내려놓은 호출은 제 순번으로 다시 한다.
   s.seq += 1;
-  const pause = cardPause(d, s, held.call, prepared, others, then);
+  // 쥔 채 기다린 컴퓨터에서는 답을 도구 결과로 붙이지 않고, 내려놓은 호출을 허락·거절을 알고 다시 한다.
+  const pause = cardPause(d, s, held.call, prepared, others, then, (request, text) => {
+    const approved = request.optionId !== null && !declinesOption(request.options, request.optionId);
+    s.pcResume = { callId: held.call.id, seq: held.seq, ...(approved ? { approved: { ...card.pin, requestId: request.id } } : { refused: text }) };
+    s.pending = [held.call, ...held.rest];
+    s.carried = others;
+    return 'tool';
+  });
   return {
     ...pause,
     pc: held,

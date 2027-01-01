@@ -1,4 +1,5 @@
 // 계정 프로필·팔로우·소개 초안(명세 21 §16.7).
+import { sniff } from '@pickle/storage';
 import { randomUUID } from 'node:crypto';
 import { and, eq, or, sql } from 'drizzle-orm';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
@@ -7,7 +8,6 @@ import { bumpShareVersion, publishEnvelope } from '@pickle/events';
 import { lockProfile, patchIntroCardTx, type ProfileIntroPayload } from '@pickle/core/profile/intro.js';
 import { PROFILE_BIO_MAX, PROFILE_LIGHT_INTRO_MAX, PROFILE_NAME_MAX, PROFILE_PHOTO_MAX_BYTES, PROFILE_PRONOUNS_MAX, type AccountProfileDto, type UserProfileDto } from '@pickle/protocol';
 import type { AppContext } from '../app.js';
-import { sniff } from '../attachments/sniff.js';
 import { appHref, browserPlatform } from '../appLinks.js';
 import { requireAuth } from '../auth.js';
 import { ApiError, sendError } from '../http.js';

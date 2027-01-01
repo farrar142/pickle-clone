@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_title">主畫面小工具</string>
+    <string name="widget_add">新增到主畫面</string>
+    <string name="widget_manual">請長按主畫面，從小工具中新增。</string>
+</resources>

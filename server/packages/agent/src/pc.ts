@@ -64,8 +64,13 @@ function tabToolSet(): ToolSet {
 
 /** PC 로 옮긴 작업의 도구. 탭 도구는 내 탭을 다룰 수 있는 PC 에만 싣는다. */
 export function pcToolSet(tabs: PcTabsSupport = 'none'): ToolSet {
+  // 파일 올리기·내려받기와 화면 보내기는 서버 컴퓨터에서만 한다.
+  const shared = computerToolSet();
+  delete shared.browser_upload;
+  delete shared.browser_download;
   return {
-    ...computerToolSet(),
+    ...shared,
+    browser_screenshot: tool({ description: '지금 페이지의 스크린샷을 이미지로 받는다.', inputSchema: obj({}, []) }),
     browser_open: tool({ description: '사용자 PC 의 크롬(피클 창)에서 웹 주소를 연다. 「내 PC 크롬에서 열어 줘」처럼 PC 에서 웹 페이지를 여는 일은 pc_run 이 아니라 이 도구다. 크롬이 꺼져 있으면 PC 프로그램이 띄운다. 검색은 네이버 검색 주소(https://search.naver.com/search.naver?query=검색어)를 열어서 한다.', inputSchema: obj({ url: { type: 'string', description: 'http 또는 https 주소' } }, ['url']) }),
     ...(tabs === 'usable' ? tabToolSet() : {}),
     file_write: tool({

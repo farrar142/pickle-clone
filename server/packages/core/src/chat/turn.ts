@@ -2,6 +2,7 @@ import { keepSample } from '@pickle/events';
 import { historyClean, promptClean } from '../base/sample.js';
 import type { ModelMessage, ToolSet } from 'ai';
 import { authoredBy, rememberUrls } from '../base/seenUrls.js';
+import { TRAVEL_TOOLS } from '../travel/feature.js';
 import { planText } from '../task/plan.js';
 import { fallbackOf, type RoundResult } from '../base/retried.js';
 import { and, desc, eq, gt, inArray, isNotNull, isNull, like, lt, notLike, or, lte, max, sql } from 'drizzle-orm';
@@ -97,7 +98,7 @@ import {
 import { material } from '@pickle/agent';
 import { isText, languageOf, localize, PERMISSION_CARD_REF, TAKEOVER_CARD_REF, TASK_CARD_REF, VAULT_CARD_REF, isPeerCardRef, PHONE_NIGHT_CARD_TEXT, PHONE_CARD_CLOSED_TEXT, PHONE_NUMBER_CHANGED_CARD_TEXT, PHONE_NUMBERS_CARD_REF, SCREEN_CARD_REF, MCP_ADD_CARD_REF, PROFILE_INTRO_CARD_REF, type ProfileIntroCardState, quotableText, saidText, type McpAddCardState, type ScreenCardState, UNANSWERED_MARK, usageExhaustedText } from '@pickle/protocol';
 import type { VaultCardState } from '@pickle/vault';
-import { clearPending, createTaskCard, hasOpenPhoneCard, identityKey, markPending, closeTask, postMessage, ensureUsage, publishReceipt, publishStatus, quoteText, readUsage, STATUS_TTL_SECONDS, usagePromptLine, usageStanding, waitNonePending, type PeerDeps, type PermissionCardState, type TaskCardState } from '@pickle/events';
+import { clearPending, createTaskCard, hasOpenPhoneCard, identityKey, markPending, closeTask, postMessage, ensureUsage, publishReceipt, publishStatus, quoteText, readUsage, STATUS_TTL_SECONDS, usagePromptLine, usageStanding, userLocale, waitNonePending, type PeerDeps, type PermissionCardState, type TaskCardState } from '@pickle/events';
 import type { ChatDeps } from './chat.js';
 import { attachmentSession, seesOf, withAttachments, withoutAttachmentFiles, type AttachmentDeps } from './attachmentContent.js';
 import { readNow } from '../base/marks.js';
@@ -477,13 +478,13 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
           dirty ||= done.hidden > 0 || !!peer.past || !promptClean(feature.plainGuides, [state.records, state.addresses, state.waiting, state.buttons, running, active, done.lines, lateAnswers, appointments, peer.contacts, peer.errands, secrets]);
           const step = await runAgentStep({
             router,
-            system: buildSystemPrompt({ said: languageOf(quotableText(m.body)) ?? languageOf(quotable) ?? u.locale, locale: u.locale, ...(opts.peer ? { peer: { ...peer, phonebook: feature.has(FIND_PHONEBOOK), canRead } } : {}), appointments, usage: await usagePromptLine(db, userId, opts.now?.() ?? new Date()), userName: u.name ?? '사용자', pickleName: state.pickleName, speechStyle: state.speechStyle, activeTasks: active, computer: opts.computerQueue !== undefined, autonomy: state.autonomy, rules: state.rules, records: state.records, addresses: state.addresses, done, settingTools: true, drafts: true, ...(opts.accountDeletion ? { accountDeletion: true } : {}), waiting: state.waiting, buttonCards: state.buttons, running, lateAnswers, connected: feature.connected, guides: [...feature.guides, ...(attachments ? [ATTACHMENT_GUIDE] : [])], ...(opts.vault ? { vault: { secrets, turn: opts.computerQueue !== undefined } } : {}) }),
+            system: buildSystemPrompt({ said: languageOf(quotableText(m.body), u.locale) ?? languageOf(quotable, u.locale) ?? u.locale, locale: u.locale, ...(opts.peer ? { peer: { ...peer, phonebook: feature.has(FIND_PHONEBOOK), canRead } } : {}), appointments, usage: await usagePromptLine(db, userId, opts.now?.() ?? new Date()), userName: u.name ?? '사용자', pickleName: state.pickleName, speechStyle: state.speechStyle, activeTasks: active, computer: opts.computerQueue !== undefined, autonomy: state.autonomy, rules: state.rules, records: state.records, addresses: state.addresses, done, settingTools: true, drafts: true, ...(opts.accountDeletion ? { accountDeletion: true } : {}), waiting: state.waiting, buttonCards: state.buttons, running, lateAnswers, connected: feature.connected, guides: [...feature.guides, ...(attachments ? [ATTACHMENT_GUIDE] : [])], ...(opts.vault ? { vault: { secrets, turn: opts.computerQueue !== undefined } } : {}) }),
             messages: withAttachments(modelMessages, historyLength - 1, attached.parts),
             tools: screenOnly ? { [OPEN_SCREEN]: baseTools[OPEN_SCREEN]! } : lookOnly ? { [FIND_PHONEBOOK]: feature.tools[FIND_PHONEBOOK]! } : { ...baseTools, ...peerTools, ...(ahead ? without(feature.tools, LOOK_UP) : feature.tools), ...(movable ? cardToolSet() : {}) },
             abortSignal: deadline,
             now: opts.now?.() ?? new Date(),
             nowAfterSaid: true,
-            said: languageOf(quotableText(m.body)) ?? languageOf(quotable) ?? u.locale ?? undefined,
+            said: languageOf(quotableText(m.body), u.locale) ?? languageOf(quotable, u.locale) ?? u.locale ?? undefined,
             ...(notes.length > 0 ? { nowNote: notes.join('\n') } : {}),
             urgent: true,
           });
@@ -640,7 +641,7 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
           }
           settingsRun ||= settingCalls.length > 0 || [...peerResults, ...featureResults].some((r) => r.noticed);
           invite ||= peerResults.some((r) => r.invite);
-          changed ||= [...peerResults, ...featureResults].some((r) => r.ok && r.call.name !== LOOK_UP && r.call.name !== SHOW_SCHEDULED && r.call.name !== FIND_PHONEBOOK && r.call.name !== SHOW_PHONE_NUMBER);
+          changed ||= [...peerResults, ...featureResults].some((r) => r.ok && r.call.name !== LOOK_UP && r.call.name !== SHOW_SCHEDULED && r.call.name !== FIND_PHONEBOOK && r.call.name !== SHOW_PHONE_NUMBER && !TRAVEL_TOOLS.includes(r.call.name));
           spokenFor.push(...[...peerResults, ...featureResults].map((r) => ({ ...r, round: n })));
           spokenFor.push(...blocked.map((r) => ({ ...r, round: n })));
           const results = [...cardOutcome.results, ...settingResults, ...peerResults, ...featureResults, ...blocked, ...attachmentResults];
@@ -1100,7 +1101,7 @@ async function saidSinceOtherWork(db: Db, o: HandOffInput): Promise<string[] | n
 export async function handOff(deps: ChatDeps, queue: NonNullable<TurnOptions['computerQueue']>, router: ModelRouter, o: HandOffInput): Promise<void> {
   const { db, redis } = deps;
   const userTexts = (await saidSinceOtherWork(db, o)) ?? (o.titleFrom ?? o.handoff.messages).filter((m) => m.role === 'user' && typeof m.content === 'string').map((m) => m.content as string);
-  const suggested = await suggestTaskTitle(router, titleSource(userTexts.length > 0 ? userTexts : [o.userText], o.handoff.calls), o.deadline, (attempts) => logFailure('task_title_empty', { userId: o.userId, messageId: o.messageId, attempts }, new Error('제목 모델이 두 번 모두 빈 제목을 냈다'))).catch((e) => (logFailure('task_title_failed', { userId: o.userId, messageId: o.messageId }, e), null));
+  const suggested = await suggestTaskTitle(router, titleSource(userTexts.length > 0 ? userTexts : [o.userText], o.handoff.calls), o.deadline, (attempts) => logFailure('task_title_empty', { userId: o.userId, messageId: o.messageId, attempts }, new Error('제목 모델이 두 번 모두 빈 제목을 냈다')), await userLocale(db, o.userId)).catch((e) => (logFailure('task_title_failed', { userId: o.userId, messageId: o.messageId }, e), null));
   const title = suggested || keywordTitle(o.userText || userTexts.at(-1) || '', o.handoff.calls);
   // 도구를 부르며 「묻지 않았어요」처럼 하지 않았다는 말을 앞세우면 한 일과 어긋난다(#299).
   if (o.leadIn && !/않았|안 했|못 했/.test(o.leadIn)) await postMessage(db, redis, { userId: o.userId, role: 'pickle', kind: 'text', body: { text: o.leadIn }, clientId: `lead:${o.messageId}`, ...o.marks });

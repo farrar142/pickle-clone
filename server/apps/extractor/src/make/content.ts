@@ -27,7 +27,7 @@ export interface Sheet {
   rows: Cell[][];
 }
 
-export type Lang = 'ko' | 'en' | 'ja';
+export type Lang = 'ko' | 'en' | 'ja' | 'zh-Hant' | 'tr';
 
 export type MakeRequest = { title: string; lang: Lang } & (
   | { format: 'docx' | 'pdf'; blocks: Block[] }
@@ -58,7 +58,7 @@ export function parseRequest(bytes: Uint8Array): MakeRequest {
   }
   const body = record(raw);
   const format = FORMATS.find((f) => f === body.format) ?? bad();
-  const lang = body.lang === 'ja' || body.lang === 'en' ? body.lang : 'ko';
+  const lang = (['en', 'ja', 'zh-Hant', 'tr'] as const).find((l) => l === body.lang) ?? 'ko';
   const content = record(body.content);
 
   let chars = 0;

@@ -6,6 +6,7 @@ import { PathRejected } from '../src/paths.js';
 function fakeFs(links: Record<string, string> = {}) {
   const written = new Map<string, string>();
   const fs: ComputerFs = {
+    readFile: async () => new Uint8Array(),
     async exec(command, args) {
       expect(command).toBe('realpath');
       let p = args.at(-1)!;
@@ -47,7 +48,7 @@ describe('writeTaskFile', () => {
   });
 
   it('realpath 가 실패하면 거부', async () => {
-    const fs: ComputerFs = { exec: async () => ({ exitCode: 1, stdout: '', stderr: 'boom' }), writeFile: async () => { throw new Error('쓰면 안 된다'); } };
+    const fs: ComputerFs = { exec: async () => ({ exitCode: 1, stdout: '', stderr: 'boom' }), writeFile: async () => { throw new Error('쓰면 안 된다'); }, readFile: async () => new Uint8Array() };
     await expect(writeTaskFile(fs, 't1', 'a.md', 'x')).rejects.toThrow(PathRejected);
   });
 
@@ -58,7 +59,7 @@ describe('writeTaskFile', () => {
   });
 
   it('문자열 검사에서 걸리면 컨테이너를 부르지 않는다', async () => {
-    const fs: ComputerFs = { exec: async () => { throw new Error('부르면 안 된다'); }, writeFile: async () => { throw new Error('부르면 안 된다'); } };
+    const fs: ComputerFs = { exec: async () => { throw new Error('부르면 안 된다'); }, writeFile: async () => { throw new Error('부르면 안 된다'); }, readFile: async () => new Uint8Array() };
     await expect(writeTaskFile(fs, 't1', '../x.md', 'x')).rejects.toThrow(PathRejected);
   });
 });

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="diary_title">一起的回憶</string>
+    <string name="diary_empty">還沒有一起的回憶</string>
+    <string name="diary_subject">標題</string>
+    <string name="diary_body">內容</string>
+    <string name="diary_save">儲存</string>
+    <string name="diary_edit">編輯</string>
+    <string name="diary_delete">刪除</string>
+    <string name="diary_delete_confirm">要刪除這段回憶嗎？</string>
+    <string name="diary_delete_warning">刪除後無法復原。</string>
+    <string name="diary_failed">無法處理。請再試一次。</string>
+</resources>

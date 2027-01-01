@@ -1,0 +1,29 @@
+<resources>
+    <string name="history_title">做過的事</string>
+    <string name="history_empty">還沒有做過的事</string>
+    <string name="history_failed">無法載入做過的事。</string>
+    <string name="task_queued">等待中</string>
+    <string name="task_running">進行中</string>
+    <string name="task_waiting">需要我確認</string>
+    <string name="task_cancelling">取消中</string>
+    <string name="task_done">完成</string>
+    <string name="task_failed">失敗</string>
+    <string name="task_cancelled">已取消</string>
+    <string name="task_started_at">開始 %1$s</string>
+    <string name="task_finished_at">結束 %1$s</string>
+    <string name="task_from_schedule">預約「%1$s」</string>
+    <string name="task_from_automation">自動化「%1$s」</string>
+    <string name="task_from_peer">%1$s 的請託</string>
+    <string name="task_result">前往結果</string>
+    <string name="task_in_chat">在對話中查看</string>
+    <string name="task_gone">找不到</string>
+    <string name="task_load_failed">無法載入任務紀錄。</string>
+    <string name="task_more">查看更多</string>
+    <string name="task_cancel">取消任務</string>
+    <string name="task_cancel_confirm">要取消任務嗎？已經送出、付款或訂位的不會復原。</string>
+    <string name="task_cancel_keeps_call">進行中的電話不會掛斷。請到通話紀錄掛斷或取消。</string>
+    <string name="task_cancel_yes">取消</string>
+    <string name="task_cancel_no">繼續進行</string>
+    <string name="task_cancel_failed">無法取消。請再試一次。</string>
+    <string name="task_cancel_late">已經結束，無法取消。</string>
+</resources>

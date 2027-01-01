@@ -4,7 +4,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { eq, and } from 'drizzle-orm';
 import { messages, pickles, tasks, users, notRewound } from '@pickle/db';
 import { ASK_PERMISSION, ATTACHMENT_GUIDE, CHOOSE_LOGIN_METHOD, END_DECLINED, isVaultRequestName, REPORT_PROGRESS, buildSystemPrompt, computerToolSet, declineToolSet, progressNudge, progressToolSet, hitsNever, pcToolSet, permissionToolSet, screenToolSet, takeoverToolSet, noResultAnswer, onlyNowSentence, usePcToolSet, vaultToolSet, withoutInternalMarks } from '@pickle/agent';
-import { isSuspended, ensureUsage, lastSaid, neverTexts, usageStanding, waitNonePending } from '@pickle/events';
+import { isSuspended, ensureUsage, lastSaid, neverTexts, usageStanding, userLocale, waitNonePending } from '@pickle/events';
 import { sealTask, takeInterrupt } from '@pickle/core/task/interrupt.js';
 import { promptState } from '@pickle/core/chat/promptState.js';
 import { confirmedAppointments } from '@pickle/core/base/appointments.js';
@@ -54,7 +54,7 @@ async function systemNow(d: Desk, said: string): Promise<string> {
   const allowQuote = own?.allowQuote?.split('\n').filter((line) => !hitsNever(line, never)).join(' ');
   const secrets = vault ? (await vaultSecrets(db, userId)).filter((s) => !(d.outside && s.kind === 'info')) : [];
   if (pcMode || task.fromCallId || d.runId || !promptClean(feature.plainGuides, [records, addresses, waiting, appointments, secrets])) await spoil(d);
-  return buildSystemPrompt({ said: languageOf(said) ?? u?.locale ?? 'ko', locale: u?.locale, ...(allowQuote ? { allowQuote } : {}), appointments, userName: u?.name ?? '사용자', pickleName, speechStyle, ...(d.usage ? { usage: d.usage } : {}), computer: true, progress: true, autonomy, rules, records, addresses, waiting, connected: feature.connected, guides: [...feature.guides, ...(d.attachments ? [ATTACHMENT_GUIDE] : [])], ...(task.fromCallId ? { fromCall: true } : {}), ...(pcMode ? { pc: true, pcTabs: d.pcTabs, ...(screen ? { screen } : {}), ...(deps.vault ? { pcSecrets: (await anywhereItems(db, userId, d.now())).map((i) => i.label) } : {}) } : {}), ...(deps.live && !pcMode ? { takeover: true } : {}), // 바깥 신호가 시작시킨 일에는 개인 정보를 싣지 않는다.
+  return buildSystemPrompt({ said: languageOf(said, u?.locale) ?? u?.locale ?? 'ko', locale: u?.locale, ...(allowQuote ? { allowQuote } : {}), appointments, userName: u?.name ?? '사용자', pickleName, speechStyle, ...(d.usage ? { usage: d.usage } : {}), computer: true, progress: true, autonomy, rules, records, addresses, waiting, connected: feature.connected, guides: [...feature.guides, ...(d.attachments ? [ATTACHMENT_GUIDE] : [])], ...(task.fromCallId ? { fromCall: true } : {}), ...(pcMode ? { pc: true, pcTabs: d.pcTabs, ...(screen ? { screen } : {}), ...(deps.vault ? { pcSecrets: (await anywhereItems(db, userId, d.now())).map((i) => i.label) } : {}) } : {}), ...(deps.live && !pcMode ? { takeover: true } : {}), // 바깥 신호가 시작시킨 일에는 개인 정보를 싣지 않는다.
     ...(vault ? { vault: { secrets } } : {}) });
 }
 
@@ -101,7 +101,7 @@ export async function think(d: Desk, s: State): Promise<Step> {
     await spoil(d);
     return 'takeover';
   }
-  const lang = languageOf(said);
+  const lang = languageOf(said, await userLocale(db, userId));
   // 서버의 안내는 이번 호출에만 싣는다: 바깥 글이 담긴 도구 결과와 섞지 않고 이력에도 남기지 않는다.
   const nudge = progressNudge(s.messages);
   const ask = { system: d.system, messages: nudge ? [...s.messages, { role: 'user' as const, content: nudge }] : s.messages, tools: toolsNow(d), ...(lang && lang !== 'ko' ? { said: lang } : {}) };

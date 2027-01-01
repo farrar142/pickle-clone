@@ -831,17 +831,19 @@ function task(r: LlmRequest, c: RuleContext): Block[] {
 
 /** 인사와 그 밖의 말. 언어는 안내의 언어 지시를 따른다. */
 function smallTalk(said: string, system: string): string {
-  const lang = system.includes('Reply in English') ? 'en' : system.includes('日本語') ? 'ja' : 'ko';
-  if (/^(안녕(하세요)?|hi|hello|hey|こんにちは)[\s!.~?！。]*$/i.test(said)) return { ko: '안녕하세요. 무엇을 도와드릴까요?', en: 'Hello. How can I help?', ja: 'こんにちは。何をお手伝いしましょうか。' }[lang];
+  const lang = system.includes('Reply in English') ? 'en' : system.includes('日本語') ? 'ja' : system.includes('繁體中文') ? 'zh' : system.includes('Türkçe') ? 'tr' : 'ko';
+  if (/^(안녕(하세요)?|hi|hello|hey|こんにちは)[\s!.~?！。]*$/i.test(said)) return { ko: '안녕하세요. 무엇을 도와드릴까요?', en: 'Hello. How can I help?', ja: 'こんにちは。何をお手伝いしましょうか。', zh: '你好。需要我幫什麼？', tr: 'Merhaba. Nasıl yardımcı olayım?' }[lang];
   const heard = said.replace(/\?/g, '').slice(0, 60);
   if (lang === 'en') return `You said “${heard}”.`;
   if (lang === 'ja') return `「${heard}」ですね。`;
+  if (lang === 'zh') return `你說了「${heard}」。`;
+  if (lang === 'tr') return `“${heard}” dedin.`;
   const last = heard.charCodeAt(heard.length - 1) - 0xac00;
   return `「${heard}」${last >= 0 && last < 11172 && last % 28 > 0 ? '이라고' : '라고'} 하셨네요.`;
 }
 
 /** start.sh 의 스텁이 답 앞에 붙이는 말. 언어는 안내의 언어 지시를 따른다. */
-const stubLabel = (system: string): string => (system.includes('Reply in English') ? '(Test) ' : system.includes('日本語') ? '(テスト用) ' : '(시험용) ');
+const stubLabel = (system: string): string => (system.includes('Reply in English') ? '(Test) ' : system.includes('日本語') ? '(テスト用) ' : system.includes('繁體中文') ? '（測試用）' : system.includes('Türkçe') ? '(Deneme) ' : '(시험용) ');
 
 export function reply(r: LlmRequest, c: RuleContext): Block[] {
   const tools = new Set(r.tools?.map((t) => t.name));

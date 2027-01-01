@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="finance_title">金融帳戶</string>
+    <string name="finance_add">連結帳戶</string>
+    <string name="finance_disconnect_confirm">要中斷 %1$s 連結嗎？</string>
+    <string name="finance_bank">銀行</string>
+    <string name="finance_card">卡片</string>
+    <string name="finance_investment">投資</string>
+    <string name="finance_failed">無法連結帳戶</string>
+</resources>

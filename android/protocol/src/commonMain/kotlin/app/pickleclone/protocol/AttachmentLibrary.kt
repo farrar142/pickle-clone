@@ -38,6 +38,10 @@ class AttachmentLibrary(private val api: PickleApi, private val sessions: Sessio
     /** 크게 볼 사진의 바이트. 올린 사진은 앱이 줄여 둔 것이라 메모리에 받는다. */
     suspend fun original(id: String): ApiResult<ByteArray> = sessions.authorized { api.artifactDownload(it, id) }
 
+    /** 대화에 바로 그리는 서버의 그림. 작은 그림이 없어 원본을 받아 기억한다. */
+    suspend fun picture(id: String): ByteArray? =
+        thumbnails.value[id] ?: (original(id) as? ApiResult.Ok)?.value?.also { remember(id, it) }
+
     /** 원본을 [path] 에 받는다. */
     suspend fun download(id: String, path: String): ApiResult<Unit> = sessions.authorized { api.downloadToFile(it, id, path) }
 

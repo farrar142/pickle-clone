@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="friend_not">還不是朋友</string>
+    <string name="friend_waiting">已送出好友邀請，等待中</string>
+    <string name="friend_waiting_short">等待中</string>
+    <string name="friend_add">加好友</string>
+    <string name="friend_now">你和 %1$s 成為朋友了</string>
+    <string name="friend_open_talk">查看對話</string>
+    <string name="friend_birthdays">朋友生日</string>
+    <string name="friend_birthday_today">今天</string>
+    <string name="friend_suggestions">推薦好友</string>
+    <string name="friend_mutual">共同朋友 %1$d 人</string>
+    <string name="friend_skip">略過</string>
+    <string name="benefit_title">成為朋友後</string>
+    <string name="benefit_ask">Pickle 之間傳遞請託和回覆</string>
+    <string name="benefit_schedule">Pickle 幫忙一起喬約定時間</string>
+    <string name="benefit_birthday">可以記得朋友的生日</string>
+    <string name="invite_card_title">在 Pickle 加我好友吧</string>
+    <string name="invite_message">在 Pickle 加我好友吧 %1$s</string>
+    <string name="invite_messenger">通訊軟體</string>
+    <string name="invite_sms">簡訊</string>
+    <string name="invite_copy_link">複製連結</string>
+</resources>

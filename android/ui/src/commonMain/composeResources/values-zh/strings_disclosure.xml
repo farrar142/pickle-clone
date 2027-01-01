@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="never_anyone">不告訴任何人</string>
+    <string name="never_person">不告訴 %1$s</string>
+    <string name="never_added">已加入不說的事</string>
+    <string name="note_save">儲存</string>
+    <string name="note_unsaved">叮嚀尚未儲存</string>
+    <string name="note_pickle">Pickle</string>
+    <string name="sharing_add">新增</string>
+    <string name="sharing_add_title">加到 %1$s</string>
+    <string name="sharing_limits">公開範圍不會關閉 AI 供應商的處理和團隊的查看。</string>
+    <string name="never_someone">不告訴特定的人</string>
+</resources>

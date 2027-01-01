@@ -45,7 +45,7 @@ describe.skipIf(!chrome || !process.env.PC_E2E)(`확장 중계(${chrome?.mode ==
       return `${o.seq}.${o.kind}`;
     },
   };
-  const fs: ComputerFs = { exec: async () => ({ exitCode: 1, stdout: '', stderr: '' }), writeFile: async () => {} };
+  const fs: ComputerFs = { exec: async () => ({ exitCode: 1, stdout: '', stderr: '' }), writeFile: async () => {}, readFile: async () => new Uint8Array() };
   let seq = 0;
 
   const run = async (tool: string, input: object = {}): Promise<string> => {
@@ -265,7 +265,7 @@ describe.skipIf(!chrome || !process.env.PC_E2E)('문서 요청을 보내기 전�
       },
       arrived: ({ url }) => !url.endsWith('/arrived'),
     });
-    tools = new ComputerTools({ taskId: 'task-2', browser: pickle.session, fs: { exec: async () => ({ exitCode: 1, stdout: '', stderr: '' }), writeFile: async () => {} }, outputs: { put: async () => '' } });
+    tools = new ComputerTools({ taskId: 'task-2', browser: pickle.session, fs: { exec: async () => ({ exitCode: 1, stdout: '', stderr: '' }), writeFile: async () => {}, readFile: async () => new Uint8Array() }, outputs: { put: async () => '' } });
     await run('browser_open', { url: `${site.origin}/` });
   }, 60_000);
   afterAll(async () => {

@@ -15,7 +15,7 @@ data class LiveViewResponse(val status: String, val error: String? = null, val u
 
 /** 일하는 동안의 직접 조작. [requestId] 가 오면 넘겨받을 화면이 열린 것이다. */
 @Serializable
-data class TaskTakeoverResponse(val asked: Boolean, val requestId: String? = null)
+data class TaskTakeoverResponse(val asked: Boolean, val requestId: String? = null, val full: Boolean = false)
 
 /** 연결에 쓰는 두 호출. */
 interface LiveViewApi {

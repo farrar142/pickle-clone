@@ -1,5 +1,5 @@
 import type { CallPriority } from './ollama.js';
-import { languageOf } from '@pickle/protocol';
+import { languageOf, type Locale } from '@pickle/protocol';
 import { generateText, streamText, type ModelMessage, type ToolSet } from 'ai';
 import { withNow } from './now.js';
 import type { ModelRole, ModelRouter } from './router.js';
@@ -46,7 +46,7 @@ export interface AgentStepInput {
   /** `now` 의 줄에 덧붙일 말(지금 켜 둔 것). 같은 줄이어야 내부 표시 거름에 함께 걸린다. */
   nowNote?: string;
   /** 사용자가 방금 쓴 말의 언어. 한국어가 아니면 `now` 의 줄에 그 언어로 답하라는 말을 덧붙인다(작은 모델은 안내 속의 한 줄을 놓친다). */
-  said?: 'ko' | 'en' | 'ja';
+  said?: Locale;
   /** 사람이 기다리는 대화의 호출. 동시 처리 줄이 있는 공급자에서 작업보다 먼저 나간다. */
   urgent?: boolean;
   /** 줄의 단을 직접 정한다(`back`: 읽기·정리). 있으면 `urgent` 보다 앞선다. */
@@ -64,6 +64,8 @@ function pickleOptions(i: AgentStepInput): { providerOptions?: { pickle: Record<
 const SAID_NOTE = {
   en: 'Reply in English, including reminder text and titles.',
   ja: '返答・リマインダーの文・タイトルは日本語で書くこと。',
+  'zh-Hant': '回覆、提醒文字和標題都用台灣繁體中文書寫。',
+  tr: 'Yanıtı, hatırlatma metnini ve başlıkları Türkçe yaz.',
 } as const;
 
 function stepOptions(i: AgentStepInput) {
@@ -157,6 +159,8 @@ const TOOL_DESCRIPTION: Readonly<Record<string, string>> = {
   browser_click: '웹 페이지에서 누르기',
   browser_type: '웹 페이지에 입력하기',
   browser_screenshot: '웹 페이지 화면 보기',
+  browser_upload: '웹 페이지에 파일 올리기',
+  browser_download: '파일 내려받기',
   file_write: '문서 파일 쓰기',
   make_image: '그림 만들기',
   edit_image: '그림 고치기',
@@ -204,18 +208,20 @@ const LINK_EXAMPLE = '🌐 링크 페이지 정리';
 const IN = {
   en: { noun: '40자 이내 영어 명사구(영어로만)', examples: '📅 2027 public holidays / 🌤️ Seoul weather today / 🍽️ Lunch spots in Gangnam', link: '🌐 Linked page summary' },
   ja: { noun: '20자 이내 일본어 명사구(일본어로만)', examples: '📅 2027年の祝日まとめ / 🌤️ ソウルの今日の天気 / 🍽️ 江南のランチ調査', link: '🌐 リンク先の整理' },
+  'zh-Hant': { noun: '20자 이내 대만식 번체 중국어 명사구(번체 중국어로만)', examples: '📅 2027年國定假日整理 / 🌤️ 首爾今天的天氣 / 🍽️ 江南午餐調查', link: '🌐 連結頁面整理' },
+  tr: { noun: '40자 이내 튀르키예어 명사구(튀르키예어로만)', examples: '📅 2027 resmî tatilleri / 🌤️ Seul’de bugün hava / 🍽️ Gangnam’da öğle yemeği', link: '🌐 Bağlantı sayfası özeti' },
 };
 /** 제목은 그 말의 언어로 짓는다. 안내가 한국어라 적어 주지 않으면 한국어로 나온다. */
-const inLanguage = (system: string, said: string): string => {
-  const lang = languageOf(said);
-  if (lang !== 'en' && lang !== 'ja') return system;
+const inLanguage = (system: string, said: string, screen?: Locale): string => {
+  const lang = languageOf(said, screen);
+  if (!lang || lang === 'ko') return system;
   return system.replace(TITLE_NOUN, IN[lang].noun).replace(TITLE_EXAMPLES, IN[lang].examples).replace(LINK_EXAMPLE, IN[lang].link);
 };
 
 /** 영어·일본어로 맡긴 일의 제목에, 맡긴 말에 없던 한글이 있으면 언어가 다른 제목이다. */
-function wrongLanguage(title: string, said: string, source: string): boolean {
-  const lang = languageOf(said);
-  return (lang === 'en' || lang === 'ja') && (title.match(/[가-힣]+/g) ?? []).some((word) => !source.includes(word));
+function wrongLanguage(title: string, said: string, source: string, screen?: Locale): boolean {
+  const lang = languageOf(said, screen);
+  return lang !== null && lang !== 'ko' && (title.match(/[가-힣]+/g) ?? []).some((word) => !source.includes(word));
 }
 
 const TITLE_SYSTEM = [
@@ -271,20 +277,20 @@ function shortenSource(source: string): string {
  * 그래도 비면 빈 문자열 — 부르는 쪽이 대체 제목을 쓴다. 던지면 부르는 쪽이 기록하고 같은 대체값을 쓴다.
  * 출력 상한은 넉넉히 둔다: 60 토큰일 때 긴 요청에서 글이 비어 나왔다(리뷰 F15). 생각은 끈다(제목에 필요 없다).
  */
-export async function suggestTaskTitle(router: ModelRouter, source: string, abortSignal?: AbortSignal, onEmpty?: (attempts: TitleAttempt[]) => void): Promise<string> {
+export async function suggestTaskTitle(router: ModelRouter, source: string, abortSignal?: AbortSignal, onEmpty?: (attempts: TitleAttempt[]) => void, screen?: Locale): Promise<string> {
   const attempts: TitleAttempt[] = [];
   const said = source.split('\n').findLast((l) => l.startsWith(REQUEST_PREFIX))?.slice(REQUEST_PREFIX.length) ?? '';
   for (const src of [source, shortenSource(source)]) {
     const r = await withModelPurpose('title', () => generateText({
       model: router.model('light'),
-      system: inLanguage(TITLE_SYSTEM, said),
+      system: inLanguage(TITLE_SYSTEM, said, screen),
       messages: [{ role: 'user', content: titleRequest(src) }],
       maxOutputTokens: 200,
       providerOptions: { anthropic: { thinking: { type: 'disabled' } } },
       abortSignal,
     }));
     const title = groundTitle(cleanTitle(r.text), source);
-    if (title && !wrongLanguage(title, said, source)) return title;
+    if (title && !wrongLanguage(title, said, source, screen)) return title;
     attempts.push({ finishReason: String(r.finishReason), text: r.text.slice(0, 80) });
   }
   onEmpty?.(attempts);
@@ -318,10 +324,10 @@ const RETITLE_SYSTEM = [
 ].join('\n');
 
 /** 내용이 바뀐 작업의 제목을 가벼운 모델로 다시 짓는다. 비면 빈 문자열 — 부르는 쪽이 옛 제목을 둔다. */
-export async function suggestRetitle(router: ModelRouter, source: string, abortSignal?: AbortSignal): Promise<string> {
+export async function suggestRetitle(router: ModelRouter, source: string, abortSignal?: AbortSignal, screen?: Locale): Promise<string> {
   const r = await withModelPurpose('title', () => generateText({
     model: router.model('light'),
-    system: inLanguage(RETITLE_SYSTEM, source.split('\n', 1)[0]!.replace('지금 제목: ', '')),
+    system: inLanguage(RETITLE_SYSTEM, source.split('\n', 1)[0]!.replace('지금 제목: ', ''), screen),
     messages: [{ role: 'user', content: `<일>\n${source}\n</일>\n위 일의 지금 제목 한 줄만 써라. 일 자체를 하지 않는다.` }],
     maxOutputTokens: 200,
     providerOptions: { anthropic: { thinking: { type: 'disabled' } } },
