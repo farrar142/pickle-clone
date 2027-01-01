@@ -66,6 +66,40 @@ export function changeMailToolSet(): ToolSet {
   };
 }
 
+export const PROPOSE_MAIL = 'propose_mail';
+
+/** 메일 보내기·답장·전달(명세 21 §7). 늘 카드이고, 받는 사람은 서버가 확인한다. */
+export function proposeMailToolSet(): ToolSet {
+  const list = (description: string) => ({ type: 'array' as const, items: { type: 'string' as const }, description });
+  return {
+    [PROPOSE_MAIL]: tool({
+      description:
+        '메일을 새로 보내거나(new) 답장(reply)·전체 답장(reply_all)·전달(forward)하는 확인 카드를 띄운다. 사용자가 카드의 단추를 눌러야 보낸다. 답장·전달할 메일은 서버가 찾는다. 답장 초안을 메일함에 저장만 해 달라면 draft 를 준다.',
+      inputSchema: obj(
+        {
+          kind: { type: 'string', enum: ['new', 'reply', 'reply_all', 'forward'] },
+          from: { type: 'string', description: '답장·전달할 메일의 보낸이 이름이나 주소.' },
+          match: { type: 'string', description: '답장·전달할 메일의 제목 낱말.' },
+          after: { type: 'string', description: '그 메일이 온 날의 첫날 YYYY-MM-DD.' },
+          before: { type: 'string', description: '그 메일이 온 날의 마지막 날 YYYY-MM-DD.' },
+          to: list('받는 사람. 사용자가 직접 친 주소이거나 사용자가 말한 이름 그대로. 답장이면 뺀다. 주소를 지어 내지 않는다.'),
+          cc: list('참조. to 와 같은 규칙.'),
+          bcc: list('숨은 참조. to 와 같은 규칙.'),
+          subject: { type: 'string', description: '새 메일의 제목. 답장·전달은 빼면 원래 제목에 붙인다.' },
+          body: { type: 'string', description: '보낼 본문 전체. 사용자가 시킨 언어로, 없으면 원래 메일의 언어로. draftFromOriginal 이나 revisesCardId 를 주면 본문 대신 사용자가 시킨 내용을 적는다.' },
+          draftFromOriginal: { type: 'boolean', description: '원래 메일의 내용을 보고 써야 하면 true. 너는 그 내용을 보지 못한다.' },
+          attachmentIds: list('붙일 파일. 대화의 [첨부] 줄에 있는 id 이거나 보관함 파일 이름. 전달은 원래 메일의 첨부가 저절로 붙는다.'),
+          revisesCardId: { type: 'string', description: '열려 있는 메일 카드를 고칠 때 그 카드의 id. 바꾸는 칸만 준다. 참조·숨은 참조·첨부를 빼려면 그 칸을 빈 배열로 준다.' },
+          draft: { type: 'boolean', description: '보내지 않고 메일함의 임시보관에 저장한다.' },
+          account: { type: 'string', description: '사용자가 계정을 말했으면 그 주소나 낱말.' },
+          quote: { type: 'string', description: '해 달라고 한 사용자의 말에서 그대로 옮긴 한 조각.' },
+        },
+        ['kind', 'quote'],
+      ),
+    }),
+  };
+}
+
 export const MAIL_FILE = 'mail_file';
 
 /** 메일에 붙은 파일 읽기·가져오기(명세 21 §7). 파일의 글은 읽는 모델만 본다. */

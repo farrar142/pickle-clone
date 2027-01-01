@@ -10,6 +10,7 @@ const imap = await startDevImap({
   host: process.env.DEV_IMAP_HOST || '127.0.0.1',
   port: Number(process.env.DEV_IMAP_PORT || 8143),
   httpPort: Number(process.env.DEV_IMAP_HTTP_PORT || 8144),
+  smtpPort: Number(process.env.DEV_SMTP_PORT || 8145),
 });
-console.log(`[dev-imap] ${imap.port} 에서 뜸(개발·스테이징용)`);
+console.log(`[dev-imap] ${imap.port} 에서 뜸, SMTP ${imap.smtpPort}(개발·스테이징용)`);
 process.on('SIGTERM', () => process.exit(0));

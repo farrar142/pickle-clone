@@ -8,4 +8,12 @@
     <string name="action_mail_organize">メールの整理（アーカイブ・ラベル・既読）</string>
     <string name="action_mail_trash">メールをゴミ箱へ</string>
     <string name="mail_change_failed">メールを変更できませんでした。もう一度押してください</string>
+    <string name="mail_send_from">送信元</string>
+    <string name="mail_send_to">宛先</string>
+    <string name="mail_send_cc">CC</string>
+    <string name="mail_send_bcc">BCC</string>
+    <string name="mail_send_subject">件名</string>
+    <string name="mail_send_attachments">添付</string>
+    <string name="mail_send_pick">宛先のアドレスを選んでください</string>
+    <string name="mail_send_failed">メールを送信できませんでした。もう一度押してください</string>
 </resources>

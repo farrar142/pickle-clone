@@ -1,0 +1,6 @@
+{
+  "schema": 1,
+  "name": "mail-send-card",
+  "version": 1,
+  "root": { "type": "Card", "children": [{ "type": "MailSend", "fallback": { "type": "Text", "text": "앱을 업데이트해 주세요" } }] }
+}
