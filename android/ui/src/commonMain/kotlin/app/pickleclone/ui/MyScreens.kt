@@ -144,6 +144,7 @@ import app.pickleclone.ui.resources.pc_settings
 import app.pickleclone.ui.resources.privacy_body
 import app.pickleclone.ui.resources.privacy_title
 import app.pickleclone.ui.resources.vault_proof_body
+import app.pickleclone.ui.resources.vault_proof_sources
 import app.pickleclone.ui.resources.vault_proof_title
 import app.pickleclone.ui.resources.sign_out
 import app.pickleclone.ui.resources.tab_my
@@ -464,7 +465,7 @@ fun MyTab(
                 }
                 MyPage.Terms -> Document(Res.string.terms_body)
                 MyPage.PrivacyPolicy -> Document(Res.string.privacy_body)
-                MyPage.VaultProof -> Document(Res.string.vault_proof_body)
+                MyPage.VaultProof -> Document(Res.string.vault_proof_body, vault?.publicSources?.let { stringResource(Res.string.vault_proof_sources, it.first, it.second) })
                 MyPage.Notifications -> NotificationPage(notifications, pickleName)
                 MyPage.Display -> LocalDisplay.current?.let { DisplayPage(it) }
                 MyPage.Language -> LocalDisplay.current?.let { LanguagePage(it) }
@@ -594,9 +595,9 @@ private fun MyRow(label: String, onClick: (() -> Unit)?) {
 
 /** 앱에 넣어 둔 문서. 서버를 부르지 않아 오프라인에서도 열린다. */
 @Composable
-private fun Document(body: StringResource) {
+private fun Document(body: StringResource, more: String? = null) {
     Text(
-        stringResource(body),
+        listOfNotNull(stringResource(body), more).joinToString("\n\n"),
         style = MaterialTheme.typography.bodyMedium,
         color = MaterialTheme.colorScheme.onSurface,
         modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(PickleTheme.spacing.screenHorizontal),

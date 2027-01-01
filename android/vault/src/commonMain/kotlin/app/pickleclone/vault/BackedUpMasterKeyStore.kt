@@ -13,7 +13,7 @@ class BackedUpMasterKeyStore(private val local: MasterKeyStore, private val bloc
 
     override fun load(userId: String): ByteArray? = lock.run {
         local.load(userId)?.let {
-            if (userId !in copied && !(shared && stored(userId) != null)) copy(userId, it)
+            if (!shared && userId !in copied) copy(userId, it)
             return@run it
         }
         val restored = stored(userId) ?: return@run null
@@ -28,7 +28,17 @@ class BackedUpMasterKeyStore(private val local: MasterKeyStore, private val bloc
     override fun save(userId: String, masterKey: ByteArray) = lock.run {
         local.save(userId, masterKey)
         copied -= userId
-        copy(userId, masterKey)
+        // 함께 쓰는 사본에는 서버의 키로 확인된 것만 둔다([confirm]).
+        if (!shared) copy(userId, masterKey)
+    }
+
+    override fun confirm(userId: String): Unit = lock.run {
+        if (!shared) return@run
+        val mine = local.load(userId) ?: return@run
+        val there = runCatching { stored(userId) }.getOrNull()
+        if (there == null || !there.contentEquals(mine)) copy(userId, mine)
+        there?.fill(0)
+        mine.fill(0)
     }
 
     override fun delete(userId: String): Unit = lock.run {

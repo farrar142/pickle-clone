@@ -150,6 +150,8 @@ class Vault(
     /** 키가 같은 계정의 기기들로 동기화되는가. 찾는 데 몇 분 걸릴 수 있다고 알린다. */
     val keysSynced: Boolean get() = keys.synced
 
+    val publicSources: Pair<String, String>? get() = verifier.publicSources
+
     suspend fun status(): VaultResult<VaultStatus> {
         val userId = userId() ?: return VaultResult.Failed(VaultError.Failed)
         val overview = when (val r = sessions.authorized { api.overview(it) }) {
@@ -171,6 +173,7 @@ class Vault(
                         copy.fill(0)
                     }
                 }
+                if (mine == serverKey.keyId) keys.confirm(userId)
                 VaultResult.Ok(VaultStatus(if (mine == serverKey.keyId) KeyState.Ready else KeyState.Mismatch, overview))
             } catch (_: Exception) {
                 VaultResult.Failed(VaultError.Device)
@@ -203,6 +206,7 @@ class Vault(
         } ?: return VaultError.Device
         val registered = sessions.authorized { api.registerKey(it, request) }
         if (registered !is ApiResult.Ok) return errorOf(registered)
+        withContext(io) { keys.confirm(userId) }
         _revision.value += 1
         // 켜지 못해도 키는 만들어졌다. 다음에 앱을 열 때 설정 기록이 없으면 다시 켠다.
         keepAccess()

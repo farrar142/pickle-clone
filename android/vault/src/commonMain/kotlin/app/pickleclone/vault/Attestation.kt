@@ -99,6 +99,7 @@ private fun unverified(condition: String, check: Int = 0): Nothing = throw NodeU
 
 private fun readBinding(bytes: ByteArray): Binding {
     val binding = (if (bytes.size <= 512) jsonOfBytes(bytes) else null) as? JsonObject ?: unverified("attestation")
+    if (binding.long("v") != 4L) unverified("attestation")
     val sign = binding.text("sign")?.let(B64u::decode)?.takeIf { it.size == 32 } ?: unverified("attestation")
     val seal = binding.text("seal")?.let(B64u::decode)?.takeIf { it.size == 32 } ?: unverified("attestation")
     val env = binding.text("env")?.takeIf { it in setOf("prod", "dev", "alpha") } ?: unverified("attestation")
@@ -220,7 +221,7 @@ private fun checkpointSigned(envelope: String?, treeSize: Long, rootHash: ByteAr
     if (cut < 0) return false
     val lines = envelope.substring(0, cut).split("\n")
     val stated = base64(lines.getOrNull(2))
-    if (lines[0].isEmpty() || lines[1] != treeSize.toString() || stated == null || !stated.contentEquals(rootHash)) return false
+    if (lines[0].isEmpty() || lines.getOrNull(1) != treeSize.toString() || stated == null || !stated.contentEquals(rootHash)) return false
     val note = (envelope.substring(0, cut) + "\n").encodeToByteArray()
     var signed = false
     for (line in envelope.substring(cut + 2).split("\n")) {
@@ -362,6 +363,8 @@ internal fun operatorSignatureError(signature: JsonElement?, statement: ReleaseS
 /** 봉인 실행 환경의 노드만 받는다. 한 번 확인한 증명 문서는 앱이 떠 있는 동안 다시 확인하지 않는다. */
 class NitroNodeVerifier(private val trust: NodeTrust) : NodeVerifier {
     private var remembered: Pair<String, VerifiedNode>? = null
+
+    override val publicSources: Pair<String, String> get() = trust.repository to trust.log.name
 
     override fun verify(info: VaultNodeInfo): VerifiedNode {
         if (info.platform != "nitro") fail(VaultCryptoException.INVALID_REQUEST)

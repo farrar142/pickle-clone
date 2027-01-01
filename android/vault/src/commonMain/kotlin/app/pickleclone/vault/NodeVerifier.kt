@@ -28,6 +28,9 @@ class VerifiedNode internal constructor(
 fun interface NodeVerifier {
     /** 받아들일 수 없으면 [VaultCryptoException]. */
     fun verify(info: VaultNodeInfo): VerifiedNode
+
+    /** 누구나 견줄 수 있는 공개 코드 저장소와 투명성 기록. 확인하지 않는 빌드는 `null`. */
+    val publicSources: Pair<String, String>? get() = null
 }
 
 /** `local` 개발 노드의 문서: 서명이 없어 아무것도 증명하지 않고, 노드 id 와 봉인 공개키를 읽기만 한다. */
