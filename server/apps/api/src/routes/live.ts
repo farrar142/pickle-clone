@@ -14,6 +14,7 @@ import {
   TAKEOVER_IDLE,
   TAKEOVER_PREPARE,
   TAKEOVER_VIEWING,
+  LIVE_ASK_FULL,
   liveAskKey,
   liveConnKey,
   liveLeaseKey,
@@ -192,7 +193,8 @@ export function registerLiveRoutes(app: FastifyInstance, ctx: AppContext): void 
       .from(permissionRequests)
       .where(and(eq(permissionRequests.taskId, taskId), eq(permissionRequests.kind, 'takeover'), eq(permissionRequests.status, 'open')))
       .limit(1);
-    return { asked: (await redis.exists(liveAskKey(taskId))) === 1, requestId: open?.id ?? null };
+    const asked = await redis.get(liveAskKey(taskId));
+    return { asked: asked !== null, requestId: open?.id ?? null, ...(asked === LIVE_ASK_FULL && !open ? { full: true as const } : {}) };
   };
   const taskTakeover = (ask: boolean) =>
     userLive(async (req, userId, reply) => {

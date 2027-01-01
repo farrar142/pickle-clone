@@ -14,12 +14,27 @@ const ROBOTS = 'https://shop.test/robots.txt';
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 
+/** 지켜보기가 쓰는 만큼의 Redis: 만료는 넘겨준 시계를 따른다. */
+function fakeRedis(clock: () => number) {
+  const kept = new Map<string, { value: string; until: number }>();
+  const get = async (key: string) => (kept.get(key)?.until ?? 0) > clock() ? kept.get(key)!.value : null;
+  return {
+    get,
+    set: async (key: string, value: string, _px: 'PX', ms: number, nx?: 'NX') => {
+      if (nx && (await get(key))) return null;
+      kept.set(key, { value, until: clock() + ms });
+      return 'OK';
+    },
+    del: async (key: string) => void kept.delete(key),
+  };
+}
+
 /** 확인할 때마다 엔진처럼 값·기준·방법을 이어 적는다. */
-function harness(trigger: Omit<WebTrigger, 'type' | 'url'> & { url?: string }, o: { fetcher?: PageFetcher; reader?: PageReader; says?: () => string; quota?: WatcherOptions['takeExtract'] } = {}) {
+function harness(trigger: Omit<WebTrigger, 'type' | 'url'> & { url?: string }, o: { fetcher?: PageFetcher; reader?: PageReader; says?: () => string; quota?: WatcherOptions['takeExtract']; redis?: ReturnType<typeof fakeRedis>; start?: () => number } = {}) {
   let now = Date.parse('2026-03-02T03:00:00Z');
   const fake = new FakePageFetcher();
   const scripted = scriptedRouter(() => textReply(o.says?.() ?? '{}'));
-  const deps = { now: () => new Date(now), router: scripted.router, connect: { personalDataProviders: ['anthropic'] } } as unknown as FeatureDeps;
+  const deps = { now: () => new Date(now), router: scripted.router, connect: { personalDataProviders: ['anthropic'] }, redis: o.redis ?? fakeRedis(() => now) } as unknown as FeatureDeps;
   const row = { id: '00000000-0000-4000-8000-000000000000', userId: 'me', trigger: { type: 'web', url: URL, ...trigger }, watchState: null, baselineAt: null, method: null } as unknown as AutomationRow;
   const watcher = webWatcher({ fetcher: o.fetcher ?? fake, takeExtract: o.quota ?? (async () => ({ ok: true })), ...(o.reader ? { reader: o.reader } : {}) });
   const check = async (): Promise<Checked> => {
@@ -318,5 +333,85 @@ describe('지켜보기 — 가짜 가게', () => {
     expect(summaries(await h.later())).toEqual([`「상품」\n지금 값: 「45,000원」\n${shop.url}/watch/product/w1`]);
     const blocked = harness({ watch: 'price', url: `${shop.url}/watch/private/w1` }, { fetcher: direct });
     expect((await blocked.check()).pause).toBe('robots');
+  });
+});
+
+describe('취소표 지켜보기', () => {
+  const soldOut = '<script type="application/ld+json">{"@type":"Product","offers":{"price":1000,"priceCurrency":"KRW","availability":"https://schema.org/OutOfStock"}}</script><main>매진</main>';
+  const open = soldOut.replace('OutOfStock', 'InStock').replace('매진', '예매 가능');
+
+  it('5분마다 보고, 자리가 나면 알린다', async () => {
+    const h = harness({ watch: 'stock', seats: true });
+    h.fake.page(URL, soldOut);
+    const first = await h.check();
+    expect(first.signals).toEqual([]);
+    expect(first.first).toContain('5분마다 확인해요');
+    expect(h.inMs(first)).toBeGreaterThanOrEqual(5 * MINUTE);
+    expect(h.inMs(first)).toBeLessThan(6 * MINUTE);
+    h.fake.page(URL, open);
+    expect(summaries(await h.later(5 * MINUTE))).toEqual([`지금 살 수 있어요\n${URL}`]);
+  });
+
+  it('같은 페이지를 여러 사람이 보면 간격마다 한 번만 받는다', async () => {
+    let now = Date.parse('2026-03-02T03:00:00Z');
+    const redis = fakeRedis(() => now);
+    const fetcher = new FakePageFetcher();
+    fetcher.page(URL, soldOut);
+    const a = harness({ watch: 'stock', seats: true }, { redis, fetcher });
+    const b = harness({ watch: 'stock', seats: true }, { redis, fetcher });
+    await a.check();
+    await b.check();
+    const pages = () => fetcher.calls.filter((c) => c.url === URL).length;
+    expect(pages()).toBe(1);
+    now += 5 * MINUTE;
+    await a.check();
+    await b.check();
+    expect(pages()).toBe(2);
+  });
+
+  it.each([
+    ['거절(403)', { status: 403, text: '' }, 'blocked'],
+    ['너무 잦다(429)', { status: 429, text: '' }, 'blocked'],
+    ['사람 확인', { status: 200, text: '<main>자동 입력 방지 문자를 입력하세요</main>' }, 'human'],
+    ['거절 코드로 온 확인 화면', { status: 503, text: '<title>Just a moment...</title>' }, 'human'],
+  ])('%s 이면 멈춘다. 컴퓨터로 넘기지 않는다', async (_, answer, pause) => {
+    let opened = 0;
+    const reader: PageReader = { hasLogin: async () => false, visit: async () => { opened++; throw new Error('열지 않는다'); } };
+    const h = harness({ watch: 'stock', seats: true }, { reader });
+    h.fake.pages.set(URL, { ok: true, url: URL, contentType: 'text/html', ...answer });
+    expect((await h.check()).pause).toBe(pause);
+    expect(opened).toBe(0);
+  });
+
+  it('구독 칸에 확인 도구가 붙은 좌석 페이지는 계속 본다', async () => {
+    const h = harness({ watch: 'stock', seats: true });
+    const text = `<main>${'<p>좌석 안내</p>'.repeat(400)}<div class="g-recaptcha"></div><textarea class="g-recaptcha-response"></textarea></main>`;
+    h.fake.pages.set(URL, { ok: true, url: URL, contentType: 'text/html', status: 200, text });
+    expect((await h.check()).pause).not.toBe('human');
+  });
+
+  it('작업 컴퓨터로 본 매진은 다른 사람이 다시 열지 않는다. 로그인해서 보는 사람은 직접 본다', async () => {
+    const now = Date.parse('2026-03-02T03:00:00Z');
+    const redis = fakeRedis(() => now);
+    let opened = 0;
+    const reader = (login: boolean): PageReader => ({
+      hasLogin: async () => login,
+      visit: async (_deps, _at, use) => {
+        opened++;
+        return use(async () => ({ ok: true, url: URL, contentType: 'text/html', body: soldOut }));
+      },
+    });
+    const watchers = [false, false, true].map((login) => harness({ watch: 'stock', seats: true }, { redis, reader: reader(login) }));
+    for (const h of watchers) {
+      h.row.method = 'computer';
+      h.row.baselineAt = new Date(now);
+      h.row.watchState = { login: false };
+      h.fake.page(URL, soldOut);
+    }
+    await watchers[0]!.check();
+    await watchers[1]!.check();
+    expect(opened).toBe(1);
+    await watchers[2]!.check();
+    expect(opened).toBe(2);
   });
 });

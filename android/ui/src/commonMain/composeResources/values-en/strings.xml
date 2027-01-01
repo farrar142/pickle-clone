@@ -288,6 +288,7 @@
     <string name="automations_reason_reset">Stopped because you reset the password</string>
     <string name="automations_reason_login">Sign-in needed</string>
     <string name="automations_reason_code">Identity check needed</string>
+    <string name="automations_reason_human">Needs a human check</string>
     <string name="automations_reason_blocked">The site blocked it</string>
     <string name="automations_reason_robots">This site blocks automated checks</string>
     <string name="automations_reason_gone">The page is gone</string>
@@ -1079,6 +1080,7 @@
     <string name="takeover_view_none">There is no screen to view right now</string>
     <string name="takeover_take">Take control</string>
     <string name="takeover_waiting">You get control as soon as Pickle pauses</string>
+    <string name="takeover_full">You get control as soon as a spot opens</string>
     <string name="takeover_close">Close</string>
     <string name="takeover_warning">If a screen asks for a password or card number, check the site address first</string>
     <string name="takeover_time_left">Closes in %1$s if idle</string>

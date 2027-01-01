@@ -6,6 +6,7 @@ export interface ComputerFs {
   /** 셸 없이 명령 하나를 돌린다. */
   exec(command: string, args: string[]): Promise<{ exitCode: number; stdout: string; stderr: string }>;
   writeFile(path: string, data: Uint8Array): Promise<void>;
+  readFile(path: string): Promise<Uint8Array>;
 }
 
 export interface KernelFsOptions {
@@ -49,6 +50,12 @@ export class KernelFs implements ComputerFs {
       signal: AbortSignal.timeout(this.timeoutMs),
     });
     if (res.status !== 201 && !res.ok) throw new Error(`컨테이너 파일 쓰기 실패: HTTP ${res.status}`);
+  }
+
+  async readFile(path: string): Promise<Uint8Array> {
+    const res = await this.doFetch(`${this.base}/fs/read_file?${new URLSearchParams({ path })}`, { signal: AbortSignal.timeout(this.timeoutMs) });
+    if (!res.ok) throw new Error(`컨테이너 파일 읽기 실패: HTTP ${res.status}`);
+    return new Uint8Array(await res.arrayBuffer());
   }
 }
 

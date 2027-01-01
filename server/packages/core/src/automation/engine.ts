@@ -14,6 +14,7 @@ import { automationMarks } from '../base/automationMarks.js';
 import { AUTOMATION_PUSH_TITLE } from './notices.js';
 import { startLogin } from './login.js';
 import { markColumns } from '../base/marks.js';
+import { webEveryMs } from './seats.js';
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -31,6 +32,7 @@ const PAUSED_TEXT: Record<AutomationPausedReason, string> = {
   user: '멈췄어요',
   login: '로그인하지 못해 멈췄어요',
   code: '인증이 필요해 멈췄어요',
+  human: '사이트가 사람 확인을 요구해 멈췄어요',
   blocked: '사이트가 막아 멈췄어요',
   robots: '사이트가 자동 확인을 허락하지 않아 멈췄어요',
   gone: '페이지가 없어져 멈췄어요',
@@ -51,6 +53,7 @@ const WAITING_TEXT: Record<AutomationWaiting, string> = {
 const OTHER_URL = '다른 주소로 다시 부탁해 주세요';
 const PAUSED_HINT: Partial<Record<AutomationPausedReason, string>> = {
   blocked: OTHER_URL,
+  human: '직접 확인한 뒤 ‘다시 켜 줘’라고 해 주세요',
   robots: OTHER_URL,
   unreadable: OTHER_URL,
   gone: '주소를 확인해서 맞는 주소로 다시 부탁해 주세요',
@@ -231,7 +234,7 @@ async function claimWeb(deps: FeatureDeps): Promise<void> {
     try {
       const claimed = await deps.db
         .update(automations)
-        .set({ leaseUntil: new Date(now.getTime() + LEASE.web), nextCheckAt: new Date(now.getTime() + CHECK_EVERY[a.method ?? 'fetch']) })
+        .set({ leaseUntil: new Date(now.getTime() + LEASE.web), nextCheckAt: new Date(now.getTime() + webEveryMs(a.trigger, a.method ?? 'fetch')) })
         .where(and(eq(automations.id, a.id), onWhere, lte(automations.nextCheckAt, now), or(isNull(automations.leaseUntil), lte(automations.leaseUntil, now))))
         .returning({ id: automations.id });
       if (claimed.length > 0) await deps.queues.automations.add('check', { kind: 'web', userId: a.userId, automationId: a.id }, { jobId: `web-${a.id}` });

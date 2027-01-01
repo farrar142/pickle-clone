@@ -157,6 +157,8 @@ const TOOL_DESCRIPTION: Readonly<Record<string, string>> = {
   browser_click: '웹 페이지에서 누르기',
   browser_type: '웹 페이지에 입력하기',
   browser_screenshot: '웹 페이지 화면 보기',
+  browser_upload: '웹 페이지에 파일 올리기',
+  browser_download: '파일 내려받기',
   file_write: '문서 파일 쓰기',
   make_image: '그림 만들기',
   edit_image: '그림 고치기',

@@ -288,6 +288,7 @@
     <string name="automations_reason_reset">비밀번호를 다시 정해서 멈췄어요</string>
     <string name="automations_reason_login">로그인이 필요해요</string>
     <string name="automations_reason_code">본인 확인이 필요해요</string>
+    <string name="automations_reason_human">사람 확인이 필요해요</string>
     <string name="automations_reason_blocked">사이트가 막았어요</string>
     <string name="automations_reason_robots">자동 확인을 막은 사이트예요</string>
     <string name="automations_reason_gone">페이지가 없어졌어요</string>
@@ -1078,6 +1079,7 @@
     <string name="takeover_view_none">지금은 볼 수 있는 화면이 없어요</string>
     <string name="takeover_take">직접 조작</string>
     <string name="takeover_waiting">피클이 멈추면 바로 넘겨받아요</string>
+    <string name="takeover_full">자리가 나면 바로 넘겨받아요</string>
     <string name="takeover_close">닫기</string>
     <string name="takeover_warning">비밀번호나 카드 번호를 달라는 화면이면 사이트 주소를 먼저 확인하세요</string>
     <string name="takeover_time_left">조작 없으면 %1$s 뒤 닫힘</string>

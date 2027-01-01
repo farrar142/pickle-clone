@@ -151,7 +151,7 @@ export function buildSystemPrompt(ctx: PromptContext): string {
       : '- 결제 수단(카드)은 다룰 수 없습니다. 사이트에서 결제 정보 없이 할 수 있는 주문·신청 단추는 자율 수준에 따라 허락을 받고 누릅니다.',
     ...(ctx.computer
       ? [
-          '- 웹에서 찾아보거나 읽어야 하는 일에는 컴퓨터 도구(browser_open·browser_read·browser_click·browser_type·browser_screenshot·file_write)를 씁니다. 검색은 browser_open 으로 네이버 검색 주소를 열어 하고, 클릭·입력할 ref 는 browser_read 결과에서 고릅니다.',
+          '- 웹에서 찾아보거나 읽어야 하는 일에는 컴퓨터 도구(browser_open·browser_read·browser_click·browser_type·browser_screenshot·browser_upload·browser_download·file_write)를 씁니다. 검색은 browser_open 으로 네이버 검색 주소를 열어 하고, 클릭·입력할 ref 는 browser_read 결과에서 고릅니다.',
           ctx.vault
             ? '- 작업이 끝나면 컴퓨터가 지워져 브라우저 상태(장바구니·입력 중인 내용)는 사라지고, 로그인은 다음 작업에서 저장한 비밀번호로 다시 해야 할 수 있습니다. 끝맺는 답에서 그런 것이 남아 있다고(「장바구니에 담아 뒀어요」 등) 말하지 않습니다.'
             : '- 작업이 끝나면 컴퓨터가 지워져 브라우저 상태(장바구니·로그인·입력 중인 내용)는 사라집니다. 끝맺는 답에서 그런 것이 남아 있다고(「장바구니에 담아 뒀어요」 등) 말하지 않습니다.',

@@ -49,7 +49,7 @@ describe.skipIf(!exe)('네이버 메일 설정 스크립트 — 실제 Chromium 
     web = await startFakeWeb(route);
     chrome = await launchChromium(exe!, web.args);
     session = await BrowserSession.connect(chrome.cdpUrl, { actionTimeoutMs: 3000 });
-    tools = new ComputerTools({ taskId: 'task-1', browser: session, guardNaverSecurity: true, outputs: { put: async () => 'ref' }, fs: { exec: async () => ({ exitCode: 0, stdout: '', stderr: '' }), writeFile: async () => {} } });
+    tools = new ComputerTools({ taskId: 'task-1', browser: session, guardNaverSecurity: true, outputs: { put: async () => 'ref' }, fs: { exec: async () => ({ exitCode: 0, stdout: '', stderr: '' }), writeFile: async () => {}, readFile: async () => new Uint8Array() } });
   });
   beforeEach(() => void Object.assign(site, { loggedIn: true, twoFactor: true, changed: false, saved: '', named: '' }));
   afterAll(async () => {

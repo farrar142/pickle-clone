@@ -49,7 +49,7 @@ describe.skipIf(!chrome || !process.env.PC_E2E)('내 탭 붙고 떼기', { timeo
   let tools: ComputerTools;
   let seq = 0;
   const outputs: OutputStore = { async put(o) { return `${o.seq}.${o.kind}`; } };
-  const fs: ComputerFs = { exec: async () => ({ exitCode: 1, stdout: '', stderr: '' }), writeFile: async () => {} };
+  const fs: ComputerFs = { exec: async () => ({ exitCode: 1, stdout: '', stderr: '' }), writeFile: async () => {}, readFile: async () => new Uint8Array() };
 
   let mine: ReturnType<typeof createMyTabs>;
 

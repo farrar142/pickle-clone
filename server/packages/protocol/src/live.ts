@@ -27,6 +27,8 @@ export const TAKEOVER_IDLE = 'idle';
 /** 키(api → worker). 일하는 동안 사용자가 직접 조작하겠다고 했다. worker 가 안전한 자리에서 넘기고 지운다. */
 export const liveAskKey = (taskId: string): string => `live:ask:${taskId}`;
 export const LIVE_ASK_TTL_SECONDS = 3600;
+/** 값이 이것이면 직접 조작의 자리가 다 차서 기다리는 중이다. */
+export const LIVE_ASK_FULL = 'full';
 /** 키(worker → api). 값은 `LiveConnValue` 의 JSON, TTL 은 `capAt` 까지. 끝나면 지운다. */
 export const liveConnKey = (requestId: string): string => `live:conn:${requestId}`;
 /** 키(api → api). 일회용 토큰의 sha256(hex)로 찾는다. 값은 `LiveTokenValue` 의 JSON. */
@@ -94,6 +96,8 @@ export interface TakeoverAnswerResponse {
 export interface TaskTakeoverResponse {
   asked: boolean;
   requestId: string | null;
+  /** 자리가 다 차서 기다리는 중. */
+  full?: true;
 }
 
 export const LIVE_PAGE_PATH = '/s/';

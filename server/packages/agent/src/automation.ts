@@ -45,6 +45,7 @@ const TRIGGER_FIELDS: Record<AutomationKind, Record<string, unknown>> = {
     below: { type: 'number', description: 'web price: 이 값 아래로 내려가면(「밑이면·이하·미만」). 금액 기준을 watch=text 로 바꿔 만들지 않는다' },
     above: { type: 'number', description: 'web price: 이 값 위로 올라가면(「넘으면·이상·초과」). below 와 함께 넣지 않는다. 둘 다 말했으면 따로 두 번 부른다' },
     dropOnly: { type: 'boolean', description: 'web price: 금액 없이 「내려가면」이라고 했을 때만 true. 「바뀌면」이면(오를 때도 알림) 넣지 않는다' },
+    seats: { type: 'boolean', description: 'web stock: 매진 좌석·취소표를 지켜봐 달라고 할 때만 true. 짧은 간격으로 보고 나면 끝난다. 예매까지 부탁했으면 action=task' },
     about: { type: 'string', description: 'mail·web: 뜻 조건(quotes 안의 글)' },
   },
 };

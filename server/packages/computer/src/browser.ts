@@ -1,3 +1,5 @@
+import { download, type DownloadOptions, type Downloaded } from './download.js';
+import { maskedScreenshot } from './mask.js';
 import { chromium, errors, type Browser, type BrowserContext, type ElementHandle, type Frame, type Locator, type Page, type Request } from 'playwright-core';
 import type { Press, PressGate } from './press.js';
 import { BrowserToolError, PageStalledError } from './errors.js';
@@ -225,6 +227,8 @@ async function connectCdp(cdpUrl: string, totalMs: number, attemptMs: number, mi
 
 /** 사이트가 접근을 막은 응답. 그 페이지의 글은 찾던 내용이 아니다. */
 export const REFUSED_STATUS: ReadonlySet<number> = new Set([401, 403, 429]);
+
+const hostOfDocument = (url: string): string => (/^https?:/.test(url) ? new URL(url).host : '');
 
 export class BrowserSession {
   private page: Page;
@@ -753,6 +757,49 @@ export class BrowserSession {
     if (href !== null) return this.openInstead(href);
     if (submit) await this.settle();
     return this.info();
+  }
+
+  /** 사용자에게 보내는 화면 사진. 카드 번호·비밀번호·인증번호 칸은 가린다. */
+  async maskedScreenshot(): Promise<Uint8Array> {
+    this.assertOpen();
+    await this.vault.liveValues();
+    return maskedScreenshot(this.current, async (text) => (await this.vault.redact(text)) !== text);
+  }
+
+  /** 파일을 받을 곳. `host` 는 칸이 있는 문서, `to` 는 양식을 다른 곳으로 보낼 때의 그곳이다. */
+  async uploadTarget(ref: unknown): Promise<{ host: string; to: string | null }> {
+    this.assertFreshRefs();
+    const el = await resolveRef(this.current, ref);
+    const url = (await el.ownerFrame())?.url() ?? '';
+    const action = await el.evaluate((e) => (e as unknown as { closest(s: string): { action: string } | null }).closest('form')?.action ?? '');
+    const host = hostOfDocument(url);
+    const to = action ? hostOfDocument(action) : '';
+    return { host, to: to && to !== host ? to : null };
+  }
+
+  /** 파일 칸이거나, 누르면 파일 고르기가 뜨는 요소에 파일 하나를 넣는다. */
+  async upload(ref: unknown, file: { name: string; mime: string; data: Uint8Array }, gate?: PressGate): Promise<PageInfo> {
+    this.assertFreshRefs();
+    const page = this.current;
+    const el = await resolveRef(page, ref);
+    const payload = { name: file.name, mimeType: file.mime, buffer: Buffer.from(file.data) };
+    const isFileInput = await el.evaluate((e) => (e as unknown as { type?: string }).type === 'file');
+    this.markActed(ref);
+    if (isFileInput) await el.setInputFiles(payload);
+    else {
+      await this.pass(gate, page, el, false);
+      const chooser = page.waitForEvent('filechooser', { timeout: this.opts.actionTimeoutMs });
+      chooser.catch(() => {});
+      await el.click();
+      await (await chooser.catch(() => Promise.reject(new BrowserToolError('이 요소는 파일을 고르는 칸이 아니다')))).setFiles(payload);
+    }
+    await this.settle();
+    return this.info();
+  }
+
+  /** 요소를 눌러 시작한 내려받기 하나. */
+  async download(ref: unknown, o: DownloadOptions, gate?: PressGate): Promise<Downloaded> {
+    return download(this.browser, o, () => this.click(ref, gate));
   }
 
   async screenshot(): Promise<Uint8Array> {
