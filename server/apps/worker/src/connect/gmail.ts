@@ -130,7 +130,7 @@ export function gmailSource(baseUrl: string, call: AuthedFetch): MailSource {
   const list = async (q: MailQuery): Promise<string[]> => {
     if (q.thread) {
       const t = await get<{ messages?: GmailMessage[] }>(withQuery(`${api}/threads/${encodeURIComponent(q.thread)}`, [['format', 'minimal']]), call);
-      return (t.messages ?? []).map((m) => m.id).reverse().slice(0, q.limit);
+      return (t.messages ?? []).filter((m) => q.box !== 'sent' || m.labelIds?.includes('SENT')).map((m) => m.id).reverse().slice(0, q.limit);
     }
     const ids: string[] = [];
     let page: string | undefined;

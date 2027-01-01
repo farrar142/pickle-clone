@@ -32,7 +32,7 @@ export async function guard(d: Desk, s: State, call: AgentCall, isAction: boolea
   // 부탁 작업은 위의 더 엄한 관문이 본다. 내 PC 를 기다렸다 잇는 호출은 처음에 지났다.
   const sends = call.name === 'browser_click' || call.name === 'browser_download' || (call.name === 'browser_type' && submits(call.input));
   if (d.pcMode && !d.peer && s.pcResume?.callId !== call.id && sends) {
-    pay.judged = await judgePress(d.db, { userId: d.userId, taskId: d.taskId, fromCall: d.task.fromCallId !== null, press: seenPress(call.name, call.input, s.messages, s.pageUrl ?? ''), after: s.changedAt, at: d.now(), judge: payJudge(d, s) });
+    pay.judged = await judgePress(d.db, { userId: d.userId, taskId: d.taskId, fromCall: d.task.fromCallId !== null || d.task.fromSuggestion, press: seenPress(call.name, call.input, s.messages, s.pageUrl ?? ''), after: s.changedAt, at: d.now(), judge: payJudge(d, s) });
     const { held } = pay.judged;
     if (held) return { text: held.text, overLimit: false, press: held };
   }

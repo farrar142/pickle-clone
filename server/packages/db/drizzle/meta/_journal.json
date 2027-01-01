@@ -750,6 +750,13 @@
       "when": 1798845400937,
       "tag": "0106_proactive_off",
       "breakpoints": true
+    },
+    {
+      "idx": 107,
+      "version": "7",
+      "when": 1798846806658,
+      "tag": "0107_suggestion_tasks",
+      "breakpoints": true
     }
   ]
 }

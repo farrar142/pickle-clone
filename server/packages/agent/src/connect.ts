@@ -73,6 +73,25 @@ export function changeMailToolSet(): ToolSet {
 
 export const PROPOSE_MAIL = 'propose_mail';
 
+export const ANSWER_SUGGESTION = 'answer_suggestion';
+
+/** 먼저 말하기의 열린 제안에 말로 답한다(명세 22 §4). */
+export function answerSuggestionToolSet(): ToolSet {
+  return {
+    [ANSWER_SUGGESTION]: tool({
+      description: '열린 제안에 사용자가 말로 답했을 때 부른다. accept 면 답장 초안을 쓰거나 일을 맡고, 아니면 그 제안을 닫는다. 메일을 보내거나 확인 카드를 대신 누르지 않는다.',
+      inputSchema: obj(
+        {
+          id: { type: 'string', description: '열린 제안의 id' },
+          accept: { type: 'boolean', description: '해 달라는 말이면 true, 하지 말라는 말이면 false' },
+          quote: { type: 'string', description: '그렇게 답한 사용자의 말 그대로' },
+        },
+        ['id', 'accept', 'quote'],
+      ),
+    }),
+  };
+}
+
 /** 메일 보내기·답장·전달(명세 21 §7). 늘 카드이고, 받는 사람은 서버가 확인한다. */
 export function proposeMailToolSet(): ToolSet {
   const list = (description: string) => ({ type: 'array' as const, items: { type: 'string' as const }, description });

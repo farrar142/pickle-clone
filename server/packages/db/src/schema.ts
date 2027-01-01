@@ -278,6 +278,8 @@ export const tasks = pgTable(
     scheduleRunId: uuid('schedule_run_id').references((): AnyPgColumn => scheduleRuns.id, { onDelete: 'set null' }),
     /** 통화 중에 맡긴 작업이면 그 통화(명세 07 §7). */
     fromCallId: uuid('from_call_id').references((): AnyPgColumn => calls.id, { onDelete: 'set null' }),
+    /** 먼저 말하기의 제안에서 시작했거나 그것을 이은 작업(명세 22 §4). 허락은 통화에서 시작한 작업과 같다. */
+    fromSuggestion: boolean('from_suggestion').notNull().default(false),
     /** 화면에서 취소를 요청한 때와 취소로 닫은 때(명세 16 §5). */
     cancelRequestedAt: ts('cancel_requested_at'),
     cancelledAt: ts('cancelled_at'),

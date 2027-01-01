@@ -43,6 +43,7 @@ export const DRAFT_SAVED_TEXT = '초안을 메일함의 임시보관에 저장�
 export const DRAFT_FAILED_TEXT = '초안을 저장하지 못했어요.';
 export const REPLACED_TEXT = '새 초안으로 바꿨어요';
 export const REPLY_TO_TEXT = '회신 주소가 보낸 사람 주소와 달라요';
+export const DRAFT_WRITE_FAILED_TEXT = '답장 초안을 쓰지 못했어요';
 
 type Kind = 'new' | 'reply' | 'reply_all' | 'forward';
 const KINDS: readonly Kind[] = ['new', 'reply', 'reply_all', 'forward'];
@@ -447,6 +448,55 @@ async function proposeOne(deps: FeatureDeps, o: Request): Promise<Made> {
   if ((await sentToday(deps.db, o.userId, await dayStart(deps, o.userId))) >= SEND_LIMIT_PER_DAY) return say(SEND_LIMIT_TEXT);
   const id = await insertSendCard(deps, { userId: o.userId, taskId: o.taskId, payload, ...(previous ? { replaces: revises } : {}) });
   return { ok: true, done: false, why: `카드 id ${id}${choice ? ', 받는 주소를 골라야 한다' : ''}` };
+}
+
+const REPLY_DRAFT_TASK = '이 메일에 대한 답장을 쓴다. 메일이 묻는 것에 답하되, 사용자가 정하지 않은 것(되는지, 금액, 약속)은 지어 정하지 않고 확인해서 알리겠다고 쓴다.';
+
+/**
+ * 먼저 말하기의 「초안 써 줘」(명세 22 §4): 원래 메일을 읽는 모델이 읽고 쓴 답장의 보내기 카드. 보내기는 카드의 단추뿐이다.
+ * [never] 는 사용자의 「말하지 않는 것」이다.
+ */
+export async function draftReply(
+  deps: FeatureDeps,
+  o: { userId: string; connectionId: string; mailId: string; never: string[]; seed: string },
+): Promise<'card' | 'no_permission' | { failed: string }> {
+  const accounts = await mailConnections(deps, o.userId);
+  const connection = accounts.find((c) => c.id === o.connectionId);
+  if (!connection) return { failed: '그 계정의 메일이 연결돼 있지 않아요.' };
+  if (!connection.canWrite) return 'no_permission';
+  if ((await sentToday(deps.db, o.userId, await dayStart(deps, o.userId))) >= SEND_LIMIT_PER_DAY) return { failed: SEND_LIMIT_TEXT };
+  const source = await openMailSource(deps, { userId: o.userId, connectionId: connection.id, context: '답장할 메일 읽기' });
+  let headers: MailHeaders | null | undefined;
+  try {
+    headers = await source.headers?.(o.mailId);
+  } finally {
+    await source.close();
+  }
+  if (!headers) return { failed: NOT_FOUND_TEXT };
+  const reply = replyFields('reply', headers, accounts.map((c) => c.accountEmail));
+  if (reply.to.length === 0) return { failed: NO_ADDRESS_TEXT };
+  const instruction = [REPLY_DRAFT_TASK, ...(o.never.length ? [`아래는 말하지 않는 것이다. 본문에 넣지 않는다.\n${o.never.map((n) => `- ${n}`).join('\n')}`] : [])].join('\n');
+  const content = await write(deps, { userId: o.userId, said: [], input: {}, seed: o.seed }, instruction, { connectionId: connection.id, mailId: o.mailId }, null);
+  if (!content) return { failed: DRAFT_WRITE_FAILED_TEXT };
+  await insertSendCard(deps, {
+    userId: o.userId,
+    payload: {
+      connectionId: connection.id,
+      kind: 'reply',
+      from: connection.accountEmail,
+      to: reply.to,
+      cc: reply.cc,
+      bcc: [],
+      subject: oneLine(reply.subject, SUBJECT_MAX),
+      content: maskKeepingValues(content),
+      attachments: [],
+      original: o.mailId,
+      ...(reply.otherReplyTo ? { notice: REPLY_TO_TEXT } : {}),
+      threadKey: headers.threadKey,
+      ...(headers.messageId ? { inReplyTo: headers.messageId, references: `${headers.references} ${headers.messageId}`.trim() } : {}),
+    },
+  });
+  return 'card';
 }
 
 /** 보낼 글과 첨부를 모은다. 여기서 실패하면 보내지 않은 것이다. */

@@ -81,23 +81,32 @@ function judge(prompt: string): string {
   return JSON.stringify({ matches });
 }
 
+const ERRAND_WORDS = [['refund', /환불/], ['cancel', /해지/], ['claim', /결항|분실|보상/]] as const;
+
 /**
- * 먼저 말하기의 제안 판정(명세 22): 약속의 낱말이 있는 메일만 약속으로 본다. 날짜는 「M월 D일」·「모레」·그 밖은 받은 다음 날,
+ * 먼저 말하기의 제안 판정(명세 22): 환불·해지·결항·보상의 낱말이 있으면 맡길 일, 약속의 낱말이 있으면 약속, 답을 청하면 답장이다.
+ * 약속의 날짜는 「M월 D일」·「모레」·그 밖은 받은 다음 날,
  * 시각은 「(오후) H시」·「H:mm」·없으면 종일. 이름은 제목이다. 광고로 보이는 것은 버림이다.
  */
 function suggest(prompt: string): string {
-  const items = [...(prompt.split('[메일]')[1] ?? '').trim().matchAll(/^(\d+)\. ([\s\S]*?)(?=^\d+\. |(?![\s\S]))/gm)].flatMap((m) => {
+  const items = [...(prompt.split('[메일]')[1] ?? '').trim().matchAll(/^(\d+)\. ([\s\S]*?)(?=^\d+\. |(?![\s\S]))/gm)].flatMap((m): Array<Record<string, unknown>> => {
     const text = m[2]!;
     const got = /받은 때: (\d{4})-(\d{2})-(\d{2})/.exec(text);
-    if (!got || !/약속|회의|미팅|상담|예약|방문|면담|meeting|appointment/i.test(text)) return [];
+    const errand = ERRAND_WORDS.find(([, words]) => words.test(text))?.[0];
+    const asks = /답장|회신|알려 ?주|가능하(신가요|실까요)|될까요/.test(text);
+    const appointment = /약속|회의|미팅|상담|예약|방문|면담|meeting|appointment/i.test(text);
+    if (!got || (!errand && !asks && !appointment)) return [];
     if (/\(광고\)/.test(text)) return [{ mail: Number(m[1]), drop: true }];
+    const name = /제목: (.*)/.exec(text)?.[1]?.trim() ?? '약속';
+    if (errand) return [{ mail: Number(m[1]), kind: 'errand', errand, name }];
+    if (!appointment) return [{ mail: Number(m[1]), kind: 'reply' }];
     const named = /(\d{1,2})월 ?(\d{1,2})일/.exec(text);
     const day = new Date(Date.UTC(Number(got[1]), named ? Number(named[1]) - 1 : Number(got[2]) - 1, named ? Number(named[2]) : Number(got[3]) + (/모레/.test(text) ? 2 : 1)));
     if (named && day.getTime() < Date.UTC(Number(got[1]), Number(got[2]) - 1, Number(got[3]))) day.setUTCFullYear(day.getUTCFullYear() + 1);
     const time = /(?:(아침|오전|낮|오후|저녁|밤) ?)?(\d{1,2})시(?!간)/.exec(text);
     const clock = /\b([01]?\d|2[0-3]):([0-5]\d)\b/.exec(text.replace(/받은 때: \S+/, ''));
     const at = time ? `T${two(hourOf(time[1], Number(time[2])))}:00` : clock ? `T${two(Number(clock[1]))}:${clock[2]}` : '';
-    return [{ mail: Number(m[1]), kind: 'event', start: `${day.toISOString().slice(0, 10)}${at}`, name: /제목: (.*)/.exec(text)?.[1]?.trim() ?? '약속', drop: false }];
+    return [{ mail: Number(m[1]), kind: 'event', start: `${day.toISOString().slice(0, 10)}${at}`, name, reply: asks, drop: false }];
   });
   return JSON.stringify({ items });
 }
@@ -117,7 +126,15 @@ function extract(prompt: string, system: string): string {
 }
 
 export const automationRules: FeatureRule = (r, said, system, tools) => {
-  const reads = system.startsWith('너는 새 메일이 사용자가 말한 조건에') ? judge : system.startsWith('너는 새 메일에서 사용자에게 먼저 알릴 약속을') ? suggest : system.startsWith('너는 웹 페이지 글에서 정해진 값만 뽑는다') ? extract : null;
+  // 먼저 말하기의 「초안 써 줘」가 읽는 모델에 쓰게 한 답장.
+  if (system.startsWith('너는 사용자를 대신해 메일 본문을') && JSON.stringify(r.messages).includes('메일이 묻는 것에 답하되')) return [{ type: 'text', text: '안녕하세요. 메일 잘 받았습니다. 확인해서 다시 알려 드리겠습니다.' }];
+  // 열린 제안에 말로 답한 것.
+  const open = tools.has('answer_suggestion') ? /- id ([0-9a-f-]{36}):/.exec(system)?.[1] : undefined;
+  if (said && open) {
+    const accept = /(초안|답장).*써 ?줘|^응,? ?(써|맡)/.test(said);
+    if (accept || /^(괜찮아|됐어|필요 ?없)/.test(said)) return use('answer_suggestion', { id: open, accept, quote: said });
+  }
+  const reads = system.startsWith('너는 새 메일이 사용자가 말한 조건에') ? judge : system.startsWith('너는 새 메일에서 사용자에게 먼저 알릴') ? suggest : system.startsWith('너는 웹 페이지 글에서 정해진 값만 뽑는다') ? extract : null;
   if (reads) {
     const content = r.messages.at(-1)?.content;
     return [{ type: 'text', text: reads(typeof content === 'string' ? content : (content ?? []).map((b) => (b as { text?: string }).text ?? '').join('\n'), system) }];

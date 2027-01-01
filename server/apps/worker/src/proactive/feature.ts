@@ -3,8 +3,10 @@ import { and, eq, isNull, lte, or, sql } from 'drizzle-orm';
 import { logFailure } from '@pickle/agent';
 import type { WorkerFeature, FeatureDeps } from '@pickle/core/base/feature.js';
 import { connections, pendingActions, users } from '@pickle/db';
+import { acceptSuggestion, requeueAccepted } from './answer.js';
 import { CHECK_EVERY_MS } from './policy.js';
 import { postSuggestions, releaseHeld, retireSuggestions } from './suggestions.js';
+import { suggestionTools } from './tool.js';
 
 /** 연결 확인의 임대. 자동화의 확인과 같은 것을 나눠 쓴다. */
 const LEASE_MS = 4 * 60_000;
@@ -53,9 +55,12 @@ async function claimMail(deps: FeatureDeps): Promise<void> {
 
 export const proactiveFeature: WorkerFeature = {
   name: 'proactive',
+  connectJobs: { suggestion: (deps, job) => acceptSuggestion(deps, job) },
+  chatTools: suggestionTools,
   async sweep(deps) {
     await retireSuggestions(deps);
     await releaseHeld(deps);
+    await requeueAccepted(deps);
     await claimMail(deps);
     const createdBefore = new Date(deps.now().getTime() - REPOST_AFTER_MS);
     const left = await deps.db

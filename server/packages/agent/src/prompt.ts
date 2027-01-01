@@ -109,6 +109,8 @@ export interface PromptContext {
   call?: boolean;
   /** 통화의 말로 시작한 작업: 한 단계 조심한다(명세 07 §6). */
   fromCall?: boolean;
+  /** 먼저 말하기의 제안에서 시작한 일(명세 22 §7). */
+  fromSuggestion?: boolean;
   /** 남은 사용량·초기화 시각·티켓 한 줄(명세 21 §3). */
   usage?: string;
 }
@@ -208,7 +210,7 @@ export function buildSystemPrompt(ctx: PromptContext): string {
   if (ctx.peer) lines.push(...peerLines(ctx.peer));
   lines.push(...appointmentLines(ctx.appointments ?? []));
   lines.push(...(ctx.guides ?? []));
-  lines.push('', ...autonomyLines(ctx.fromCall ? strictAutonomy(ctx.autonomy) : ctx.autonomy, ctx.vault !== undefined));
+  lines.push('', ...autonomyLines(ctx.fromCall || ctx.fromSuggestion ? strictAutonomy(ctx.autonomy) : ctx.autonomy, ctx.vault !== undefined));
   const takeover = ctx.takeover === true && ctx.computer === true && !ctx.settingTools;
   if (takeover) lines.push('', ...TAKEOVER_GUIDES.map((g) => `- ${g}`));
   if (ctx.pc) lines.push('', ...pcGuides(ctx.pcTabs, ctx.screen));
@@ -254,6 +256,7 @@ export function buildSystemPrompt(ctx: PromptContext): string {
     lines.push('같은 사이트를 다시 부탁받으면 여기 적힌 주소를 포트·경로까지 그대로 씁니다(사용자가 새 주소를 말하면 그 주소가 먼저입니다). 기록의 「… 페이지를 읽었어요」에 있는 이름은 포트를 뺀 것이라 그 이름으로 주소를 지어내지 않습니다.');
   }
   if (ctx.fromCall) lines.push('- 이 일은 통화에서 받아 적은 말로 시작했습니다. 「허락 없이 해도 된다」는 예외는 이 일에 쓰지 않습니다.');
+  if (ctx.fromSuggestion) lines.push('- 이 일은 먼저 말하기의 제안에서 시작했습니다. 「허락 없이 해도 된다」는 예외는 이 일에 쓰지 않습니다.');
   if (ctx.computer && !ctx.settingTools && !ctx.call) {
     // 작업: 대화 이력은 맡은 때에서 멈춰 있다(#307).
     // 번호 찾기 작업(명세 14 §6.2)은 전화 카드를 올린다.

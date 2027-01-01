@@ -228,9 +228,10 @@ async function prepareWait(d: Desk, s: State, call: AgentCall): Promise<{ error:
   return {
     open: async (conn, base) => {
       // 통화에서 시작한 작업은 카드에도 실제로 쓴 수준을 남긴다.
-      const [p] = task.fromCallId ? await db.select({ autonomy: pickles.autonomy }).from(pickles).where(eq(pickles.userId, userId)) : [];
+      const strict = task.fromCallId !== null || task.fromSuggestion;
+      const [p] = strict ? await db.select({ autonomy: pickles.autonomy }).from(pickles).where(eq(pickles.userId, userId)) : [];
       // 간편결제를 연결한 사용자의 결제 카드에는 그것으로 결제하는 선택지를 더한다.
-      const card = await askPermission({ db: conn, redis }, limitsOf(d), { ...base, input: offered, asksBefore: s.askBase, ...(peer ? { autonomy: 'ask_always' } : task.fromCallId ? { autonomy: strictAutonomy(p?.autonomy) } : {}) });
+      const card = await askPermission({ db: conn, redis }, limitsOf(d), { ...base, input: offered, asksBefore: s.askBase, ...(peer ? { autonomy: 'ask_always' } : strict ? { autonomy: strictAutonomy(p?.autonomy) } : {}) });
       // 결제 승인은 카드를 띄운 때의 사이트에 묶인다.
       const site = shopOf(s.pageUrl);
       if (!('error' in card) && !peer && site && paysFor(payLabels(value))) await conn.update(permissionRequests).set({ press: { site, presses: [] } }).where(eq(permissionRequests.id, card.requestId));

@@ -48,6 +48,20 @@ async function retract(tx: DbExecutor, userId: string, ids: string[]): Promise<E
     .where(and(mine, eq(pendingActions.kind, 'calendar_add'), inArray(pendingActions.state, ['open', 'failed']), sql`${pendingActions.payload}->>'suggestionId' IN ${ids}`))
     .for('update');
   const envs: Envelope[] = [];
+  // 제안의 단추 카드.
+  const buttons = await tx
+    .select({ id: cards.id, version: pendingActions.version })
+    .from(cards)
+    .innerJoin(pendingActions, eq(pendingActions.id, cards.actionId))
+    .where(and(mine, eq(pendingActions.kind, 'suggestion'), inArray(pendingActions.id, ids)));
+  for (const b of buttons) {
+    const { env } = await patchCardTx(tx, {
+      userId,
+      cardId: b.id,
+      ops: [{ op: 'replace', path: '/status', value: 'dismissed' }, { op: 'replace', path: '/statusText', value: '닫았어요' }, { op: 'replace', path: '/version', value: b.version }],
+    });
+    if (env) envs.push(env);
+  }
   for (const a of open) {
     await tx.update(pendingActions).set({ state: 'dismissed', version: a.version + 1 }).where(eq(pendingActions.id, a.id));
     const [card] = await tx.select({ id: cards.id }).from(cards).where(eq(cards.actionId, a.id)).limit(1);
@@ -97,7 +111,7 @@ export async function applyProactive(deps: FeatureDeps, userId: string, c: Chang
     const ids = open
       .filter(({ payload }) => {
         const s = payload as SuggestionPayload;
-        return c.kinds.includes(suggestionKind(s)) || muted(mute, { from: s.from, titles: [s.subject ?? '', s.event?.title ?? ''] });
+        return c.kinds.includes(suggestionKind(s)) || muted(mute, { from: s.from, titles: [s.subject ?? '', s.event?.title ?? '', s.name ?? ''] });
       })
       .map((r) => r.id);
     const envs = await retract(tx, userId, ids);

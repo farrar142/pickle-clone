@@ -8,9 +8,9 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createModelRouter, loadLlmConfig } from '@pickle/agent';
 import { linkFeature } from '@pickle/core/automation/link.js';
 import { automationNoticeFeature } from '@pickle/core/automation/notices.js';
-import { runAutomationJob, type FeatureDeps, type Features } from '@pickle/core/base/feature.js';
+import { runAutomationJob, runConnectJob, type FeatureDeps, type Features } from '@pickle/core/base/feature.js';
 import { gatedPush } from '@pickle/core/notify/gate.js';
-import { cards, connectFlows, connections, heldNotices, messages, pendingActions, schedules, suggestionSeen, users, vaultKeys } from '@pickle/db';
+import { automationUsage, cards, connectFlows, connections, heldNotices, messages, pendingActions, schedules, suggestionSeen, tasks, users, vaultKeys } from '@pickle/db';
 import { createSchedule } from '@pickle/events';
 import { loadConnectSettings, type NoticePushData } from '@pickle/protocol';
 import { FakeSecretVault } from '@pickle/vault/testing';
@@ -18,11 +18,13 @@ import { startDevGoogle } from '../../../api/src/dev/devGoogle/index.js';
 import { DEV_LLM_API_KEY, startDevLlm } from '../../../api/src/dev/devLlm.js';
 import { automationFeature } from '../../src/automation/feature.js';
 import { mailWatchFeature, mailWatcher } from '../../src/automation/mail.js';
+import { sendMailFeature } from '../../src/connect/sendMail.js';
 import { proactiveFeature } from '../../src/proactive/feature.js';
 import { applyProactive } from '../../src/proactive/off.js';
 import { changeOf } from '../../src/proactive/offTools.js';
 import { judgeMails, type Found } from '../../src/proactive/judge.js';
-import { saveSuggestions } from '../../src/proactive/suggestions.js';
+import { suggestionTools } from '../../src/proactive/tool.js';
+import { moveSuggestion, saveSuggestions, type SuggestionPayload } from '../../src/proactive/suggestions.js';
 import { createEnv, newSettingUser, type Env } from '../helpers.js';
 
 let e: Env;
@@ -53,7 +55,7 @@ beforeAll(async () => {
   const router = createModelRouter(loadLlmConfig({ ANTHROPIC_API_KEY: DEV_LLM_API_KEY, ANTHROPIC_BASE_URL: llm.url }), { log: () => {} });
   const push = gatedPush(e.t.db, { sendTaskDone: async () => {}, sendPermissionRequest: async () => {}, sendNotice: async (_u, data) => void pushed.push(data) }, () => clock);
   deps = { db: e.t.db, redis: e.redis, now: () => clock, router, connect, queues: e.queues, vault: new FakeSecretVault(), push };
-  features = { list: [linkFeature, automationFeature({ enabled: false, watchers: [mailWatcher] }), automationNoticeFeature, mailWatchFeature, proactiveFeature], deps };
+  features = { list: [linkFeature, automationFeature({ enabled: false, watchers: [mailWatcher] }), automationNoticeFeature, mailWatchFeature, sendMailFeature, proactiveFeature], deps };
 
   userId = await newSettingUser(e);
   account = `${userId}@example.com`;
@@ -151,6 +153,7 @@ describe('먼저 말하기: 약속 메일', { timeout: 30_000 }, () => {
   it('같은 약속은 모델이 이름을 달리 써도 하나다', async () => {
     const owner = await newSettingUser(e);
     const found = (thread: string, title: string): Found => ({
+      kind: 'event', reply: false,
       mail: { id: thread, from: '김하늘 <haneul@example.com>', subject: '점심', snippet: '', date: clock, skip: false, bulk: false, thread, body: async () => '' },
       event: { title, start: '2026-12-30T15:00', end: '2026-12-30T16:00', place: null },
     });
@@ -227,5 +230,86 @@ describe('먼저 말하기: 약속 메일', { timeout: 30_000 }, () => {
     expect(typeof changeOf({ on: false, kinds: ['mail'], quote: '그만 제안해' }, '안녕')).toBe('string');
     expect(typeof changeOf({ on: false, mute: { type: 'sender', value: 'a@example.com' }, quote: '알리지 마' }, '알리지 마')).toBe('string');
     expect(typeof changeOf({ on: false, quote: '그만 좀 해' }, '그만 좀 해')).toBe('string');
+  });
+});
+
+describe('먼저 말하기: 답장 초안·맡길 일', { timeout: 30_000 }, () => {
+  beforeAll(async () => {
+    // 하루 상한과 앞의 제안을 비운다.
+    await e.t.db.delete(automationUsage).where(eq(automationUsage.userId, userId));
+    await e.t.db.delete(pendingActions).where(eq(pendingActions.userId, userId));
+    await e.t.db.delete(suggestionSeen).where(eq(suggestionSeen.userId, userId));
+    await e.t.db.update(users).set({ proactiveOff: {}, proactiveMutes: [] }).where(eq(users.id, userId));
+    clock = seoulAt(12);
+  });
+
+  const open = async (type: SuggestionPayload['type']) => (await suggestions()).find((a) => a.state === 'open' && (a.payload as SuggestionPayload).type === type)!;
+  const stateOf = async (id: string) => (await suggestions()).find((a) => a.id === id)!.state;
+  /** 단추를 누른 것: 승인 상태로 바꾸고 연결 job 을 돌린다. */
+  async function press(id: string): Promise<void> {
+    await moveSuggestion(deps, userId, id, ['open'], 'approved', null);
+    await runConnectJob(features, { kind: 'suggestion', userId, actionId: id });
+  }
+  const said = async () => (await e.t.db.select().from(messages).where(and(eq(messages.userId, userId), eq(messages.role, 'user')))).map((m) => m.body as { text?: string; fromSuggestion?: boolean });
+  const sendCards = async () => (await e.t.db.select().from(cards).where(eq(cards.userId, userId))).filter((c) => c.bundleRef.startsWith('mail-send-card@'));
+
+  it('답을 기다리는 메일 → 제안 카드, 「초안 써 줘」 → 보내기 카드', async () => {
+    await mail('정유진 <yujin@example.com>', '자료 확인', '보내 드린 자료 보시고 답장 주세요.');
+    await check();
+    const suggestion = await open('reply');
+    expect(await bubbles()).toContainEqual(expect.objectContaining({ text: '「정유진」의 「자료 확인」에 답장 초안을 써 둘까요?', external: true }));
+    await press(suggestion.id);
+    expect(await stateOf(suggestion.id)).toBe('done');
+    expect(await sendCards()).toHaveLength(1);
+    expect(await said()).toEqual([]);
+  });
+
+  it('「맡길게」는 고정 문장과 허락을 조인 작업 하나가 된다', async () => {
+    await mail('항공사 <air@example.com>', '항공편 결항 안내', '예약하신 항공편이 결항되어 환불해 드릴 수 있습니다.');
+    await check();
+    const suggestion = await open('errand');
+    await press(suggestion.id);
+    await runConnectJob(features, { kind: 'suggestion', userId, actionId: suggestion.id });
+    expect(await said()).toEqual([{ text: '환불 알아보기 맡길게', fromSuggestion: true }]);
+    const made = await e.t.db.select().from(tasks).where(eq(tasks.userId, userId));
+    expect(made).toMatchObject([{ title: '환불 알아보기', fromSuggestion: true, tainted: true }]);
+    expect(made[0]!.outsideAt).not.toBeNull();
+  });
+
+  it('말로 거절하면 닫히고, 말에 없는 quote 는 하지 않는다', async () => {
+    await mail('한도윤 <doyun@example.com>', '회신 부탁', '검토 의견을 회신해 주세요.');
+    await check();
+    const suggestion = await open('reply');
+    const answer = async (userText: string, quote: string) => {
+      const tools = await suggestionTools(deps, { userId, messageId: randomUUID(), userText });
+      const [out] = await tools!.run([{ id: 'c1', name: 'answer_suggestion', input: { id: suggestion.id, accept: false, quote } }]);
+      return out!;
+    };
+    expect(await answer('오늘 날씨 어때', '괜찮아')).toMatchObject({ ok: false });
+    expect(await answer('괜찮아', '괜찮아')).toMatchObject({ ok: true });
+    expect(await stateOf(suggestion.id)).toBe('dismissed');
+  });
+
+  it('그 대화에 답장하면 제안을 닫는다', async () => {
+    // 하루 상한은 오늘 적은 제안 수다.
+    await e.t.db.delete(pendingActions).where(eq(pendingActions.userId, userId));
+    await fetch(`${google.url}/__dev/mail`, { method: 'POST', body: JSON.stringify({ account, thread: 'asked', from: '서지호 <jiho@example.com>', subject: '의견 요청', body: '어떻게 생각하는지 답장 주세요.' }) });
+    await check();
+    const suggestion = await open('reply');
+    await fetch(`${google.url}/__dev/mail`, { method: 'POST', body: JSON.stringify({ account, thread: 'asked', from: `나 <${account}>`, subject: 'Re: 의견 요청', body: '좋아요.', labels: ['SENT'] }) });
+    await check();
+    expect(await stateOf(suggestion.id)).toBe('dismissed');
+  });
+
+  it('끄면 제안의 단추 카드도 닫힌다', async () => {
+    await e.t.db.delete(pendingActions).where(eq(pendingActions.userId, userId));
+    await mail('윤가온 <gaon@example.com>', '확인 부탁', '보시고 답장 주세요.');
+    await check();
+    const suggestion = await open('reply');
+    await applyProactive(deps, userId, { on: false, kinds: ['mail'] });
+    expect(await stateOf(suggestion.id)).toBe('dismissed');
+    const [card] = await e.t.db.select().from(cards).where(eq(cards.actionId, suggestion.id));
+    expect(card!.state).toMatchObject({ status: 'dismissed' });
+    await applyProactive(deps, userId, { on: true, kinds: ['mail'] });
   });
 });

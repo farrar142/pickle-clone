@@ -263,8 +263,10 @@ async function suggestionLines(deps: FeatureDeps, userId: string): Promise<Array
     .where(and(eq(pendingActions.userId, userId), eq(pendingActions.kind, 'suggestion'), eq(pendingActions.state, 'open'), gt(pendingActions.expiresAt, deps.now()), sql`NOT ${pendingActions.payload} ? 'card'`))
     .orderBy(pendingActions.createdAt);
   return rows.flatMap(({ id, payload }) => {
-    const p = payload as { event?: { title: string; start: string }; held?: true };
-    return p.event ? [{ line: `일정 제안: ${outsideLine(p.event.title, 60)}${whenOf(p.event.start)}`, held: p.held ? id : null }] : [];
+    const p = payload as { type?: string; event?: { title: string; start: string }; who?: string; subject?: string; name?: string; held?: true };
+    const line =
+      p.type === 'reply' ? `답장 제안: 「${p.who}」의 「${outsideLine(p.subject ?? '', 60)}」` : p.type === 'errand' ? `알아볼 일: ${p.name}` : p.event ? `일정 제안: ${outsideLine(p.event.title, 60)}${whenOf(p.event.start)}` : null;
+    return line ? [{ line, held: p.held ? id : null }] : [];
   });
 }
 

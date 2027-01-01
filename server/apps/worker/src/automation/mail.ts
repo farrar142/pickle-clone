@@ -18,7 +18,7 @@ import { notifySchedule } from '@pickle/core/schedule/runs.js';
 import type { AutomationRow, ConnectionRow, ConnectionWatcher, Signal } from '@pickle/core/base/automationContract.js';
 import { isOff, muted, proactiveOf, sinceOn } from '@pickle/core/base/proactive.js';
 import { judgeMails, readable, type Found } from '../proactive/judge.js';
-import { postSuggestions, saveSuggestions } from '../proactive/suggestions.js';
+import { closeReplied, postSuggestions, saveSuggestions } from '../proactive/suggestions.js';
 import { droppedSince, saveWatchCursor, watchCursor } from './cursor.js';
 import { readFailed } from './failure.js';
 import { JUDGE_BATCH, JUDGE_CALLS, JUDGED_MAILS_PER_DAY } from '../base/judgeLimits.js';
@@ -278,7 +278,10 @@ export const mailWatcher: ConnectionWatcher = {
     const proactive = await suggest(deps, connection, read.mails.filter((m) => !alerted.has(m)), state);
     if (proactive.failedSince) next = { ...state, proactiveFailedAt: proactive.failedSince };
     return {
-      after: () => postSuggestions(deps, connection.userId),
+      after: async () => {
+        await closeReplied(deps, { userId: connection.userId, connectionId: connection.id });
+        await postSuggestions(deps, connection.userId);
+      },
       automations: automations.map((a) => ({ automationId: a.id, signals: signals.filter((c) => c.automation === a).map((c) => signalOf(deps, connection, c)), waiting: null })),
       // 고친 자동화의 신호는 버려지므로 위치를 두고 다시 읽는다. 적힌 신호와 카드는 다시 나가지 않는다.
       commit: async (tx) => {

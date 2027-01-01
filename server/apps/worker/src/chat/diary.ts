@@ -72,7 +72,8 @@ export async function writeDiary(deps: FeatureDeps, userId: string, every = diar
   if (rows.length < every) return false;
   const lines = rows.flatMap((r) => {
     const body = r.body as Record<string, unknown>;
-    if (body[SYSTEM_BODY_FLAG]) return [];
+    // 제안의 단추가 남긴 말은 쓰지 않는다(명세 22 §4).
+    if (body[SYSTEM_BODY_FLAG] || body.fromSuggestion) return [];
     const said = r.role === 'user' ? saidWithAttachments(body) : modelTextOf(body);
     if (!said || !safe(said)) return [];
     return [`${localDay(r.createdAt.getTime(), u.timezone)} ${r.role === 'user' ? '사용자' : '피클'}: ${quoted(maskOutside(said))}`];

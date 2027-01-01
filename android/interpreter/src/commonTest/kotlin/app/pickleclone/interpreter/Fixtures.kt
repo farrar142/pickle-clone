@@ -36,6 +36,7 @@ object Fixtures {
         "bundles/phone-call-card.bundle.json" to BUNDLES_PHONE_CALL_CARD_BUNDLE_JSON,
         "bundles/phone-question-card.bundle.json" to BUNDLES_PHONE_QUESTION_CARD_BUNDLE_JSON,
         "bundles/resolve.cases.json" to BUNDLES_RESOLVE_CASES_JSON,
+        "bundles/suggestion-card.bundle.json" to BUNDLES_SUGGESTION_CARD_BUNDLE_JSON,
         "bundles/takeover-card.bundle.json" to BUNDLES_TAKEOVER_CARD_BUNDLE_JSON,
         "bundles/takeover-card.cases.json" to BUNDLES_TAKEOVER_CARD_CASES_JSON,
         "bundles/task-card-2.bundle.json" to BUNDLES_TASK_CARD_2_BUNDLE_JSON,
