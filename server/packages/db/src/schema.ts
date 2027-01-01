@@ -49,6 +49,8 @@ export const users = pgTable('users', {
   /** 「새 친구 요청」·「친구 요청 수락됨」(명세 21 §6). */
   notifyFriendRequest: boolean('notify_friend_request').notNull().default(true),
   notifyFriendAccept: boolean('notify_friend_accept').notNull().default(true),
+  /** 피클과의 대화 알림(명세 21 §16.1). 끄면 대화에 올라온 글의 알림을 보내지 않는다. 허락·입력 요청은 간다. */
+  notifyChat: boolean('notify_chat').notNull().default(true),
   // 「작업 진행」 알림(명세 20 §3).
   notifyProgress: boolean('notify_progress').notNull().default(true),
   /** 말하는 쪽에 들어가는 것(사실·연락처·말하지 않는 것)이 바뀌면 오른다. 만든 말은 이 값이 같을 때만 보낸다(명세 05 §5). */

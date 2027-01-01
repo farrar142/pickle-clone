@@ -19,4 +19,6 @@
     <string name="conversation_info_files">ファイル・写真</string>
     <string name="conversation_info_empty">やりとりしたファイルはありません</string>
     <string name="conversation_info_more">もっと見る</string>
+    <string name="conversation_alerts">通知</string>
+    <string name="conversation_alerts_off">通知オフ</string>
 </resources>
