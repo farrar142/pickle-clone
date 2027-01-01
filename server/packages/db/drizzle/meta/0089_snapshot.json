@@ -1,5 +1,5 @@
 {
-  "id": "72cc9f4b-f8ac-4f96-81d3-703521a24ba6",
+  "id": "91cd3557-61c8-499c-8959-eece0ac71260",
   "prevId": "9d6ae769-b42c-4437-b00f-cc4033f61763",
   "version": "7",
   "dialect": "postgresql",
@@ -1968,6 +1968,13 @@
           "primaryKey": false,
           "notNull": false
         },
+        "server_sealed": {
+          "name": "server_sealed",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
         "status": {
           "name": "status",
           "type": "text",
@@ -2519,6 +2526,12 @@
           "primaryKey": false,
           "notNull": true,
           "default": false
+        },
+        "platform": {
+          "name": "platform",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
         },
         "last_seen_at": {
           "name": "last_seen_at",
@@ -3540,6 +3553,107 @@
           ]
         }
       },
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.live_activities": {
+      "name": "live_activities",
+      "schema": "",
+      "columns": {
+        "device_id": {
+          "name": "device_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "key": {
+          "name": "key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "token": {
+          "name": "token",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "live_activities_user_idx": {
+          "name": "live_activities_user_idx",
+          "columns": [
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "key",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "live_activities_device_id_devices_id_fk": {
+          "name": "live_activities_device_id_devices_id_fk",
+          "tableFrom": "live_activities",
+          "tableTo": "devices",
+          "columnsFrom": [
+            "device_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "live_activities_user_id_users_id_fk": {
+          "name": "live_activities_user_id_users_id_fk",
+          "tableFrom": "live_activities",
+          "tableTo": "users",
+          "columnsFrom": [
+            "user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "live_activities_device_id_key_pk": {
+          "name": "live_activities_device_id_key_pk",
+          "columns": [
+            "device_id",
+            "key"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
       "isRLSEnabled": false

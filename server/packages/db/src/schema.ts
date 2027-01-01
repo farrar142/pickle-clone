@@ -160,6 +160,8 @@ export const devices = pgTable(
     fcmToken: text('fcm_token'),
     // 앱의 「작업 진행」 채널이 켜져 있다고 알린 기기.
     taskProgress: boolean('task_progress').notNull().default(false),
+    /** `ios` 면 푸시에 APNs 값을 싣는다. null 은 안드로이드다(명세 13 「푸시」). */
+    platform: text('platform').$type<'ios' | 'android'>(),
     lastSeenAt: ts('last_seen_at'),
     /** 지금 계정이 이 기기에서 처음 로그인한 때. null 은 이 열이 생기기 전의 기기다. */
     signedInAt: ts('signed_in_at'),
@@ -576,6 +578,19 @@ export const vaultLoginStates = pgTable(
 // --- 피클끼리 대화(명세 05 §11) ---
 
 const userRef = (name: string) => uuid(name).notNull().references(() => users.id, { onDelete: 'cascade' });
+
+/** 아이폰 잠금 화면 현황(Live Activity) 하나를 푸시로 고칠 토큰(명세 21 §10). `key` 는 작업이나 통화의 id. */
+export const liveActivities = pgTable(
+  'live_activities',
+  {
+    deviceId: uuid('device_id').notNull().references(() => devices.id, { onDelete: 'cascade' }),
+    userId: userRef('user_id'),
+    key: text('key').notNull(),
+    token: text('token').notNull(),
+    createdAt: ts('created_at').notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.deviceId, t.key] }), index('live_activities_user_idx').on(t.userId, t.key)],
+);
 
 export const contacts = pgTable(
   'contacts',

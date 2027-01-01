@@ -628,8 +628,15 @@
     {
       "idx": 89,
       "version": "7",
-      "when": 1798789676210,
-      "tag": "0089_drop_server_sealed",
+      "when": 1798790214243,
+      "tag": "0089_live_activities",
+      "breakpoints": true
+    },
+    {
+      "idx": 90,
+      "version": "7",
+      "when": 1798790776584,
+      "tag": "0090_drop_server_sealed",
       "breakpoints": true
     }
   ]

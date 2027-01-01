@@ -26,10 +26,13 @@ data class RedeemRequest(val ticket: String, val appVerifier: String, val device
 data class RefreshRequest(val refreshToken: String)
 
 @Serializable
-data class PushTokenRequest(val fcmToken: String, val taskProgress: Boolean = false)
+data class PushTokenRequest(val fcmToken: String, val taskProgress: Boolean = false, val platform: String? = null)
 
 @Serializable
-data class AppVersionRequest(val appVersion: String)
+data class AppVersionRequest(val appVersion: String, val platform: String? = null)
+
+@Serializable
+data class LiveActivityRequest(val key: String, val token: String)
 
 @Serializable
 data class UserSummary(val id: String, val name: String? = null, val onboardingStep: String)

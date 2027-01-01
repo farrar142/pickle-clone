@@ -79,10 +79,14 @@ class PickleApi(
 
     /** 이 기기의 FCM 토큰을 등록·갱신한다(204). */
     suspend fun saveAppVersion(accessToken: String, appVersion: String): ApiResult<Unit> =
-        post("v1/devices/app-version", WireJson.encodeToString(AppVersionRequest(appVersion)), accessToken) { }
+        post("v1/devices/app-version", WireJson.encodeToString(AppVersionRequest(appVersion, platform)), accessToken) { }
+
+    /** 아이폰 잠금 화면 현황 하나를 푸시로 고칠 토큰. [key] 는 작업이나 통화의 id. */
+    suspend fun registerLiveActivity(accessToken: String, key: String, token: String): ApiResult<Unit> =
+        put("v1/devices/live-activity", WireJson.encodeToString(LiveActivityRequest(key, token)), accessToken) { }
 
     suspend fun registerPushToken(accessToken: String, fcmToken: String, taskProgress: Boolean = false): ApiResult<Unit> =
-        post("v1/devices/push-token", WireJson.encodeToString(PushTokenRequest(fcmToken, taskProgress)), accessToken) { }
+        post("v1/devices/push-token", WireJson.encodeToString(PushTokenRequest(fcmToken, taskProgress, platform)), accessToken) { }
 
     suspend fun logout(accessToken: String): ApiResult<Unit> = post("v1/auth/logout", "{}", accessToken) { }
 
