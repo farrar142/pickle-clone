@@ -31,7 +31,7 @@ export function lookUpToolSet(o: { addEvent?: boolean } = {}): ToolSet {
       inputSchema: obj(
         {
           kind: { type: 'string', enum: ['mail', 'calendar'], description: '메일인가 일정인가.' },
-          query: { type: 'string', description: '메일·일정에 실제로 들어 있을 낱말 한두 개. 기간만 묻는 말이면 뺀다.' },
+          query: { type: 'string', description: '메일·일정에 실제로 들어 있을 낱말 한두 개. 기간만 묻는 말이면 뺀다. 네이버 메일은 보낸이·제목에서만 찾는다(본문 낱말로는 찾지 못한다). 본문 내용으로 묻는 말이면 보낸이·제목의 낱말과 기간으로 좁힌다.' },
           from: { type: 'string', description: '찾을 기간의 첫날 YYYY-MM-DD. 모르면 뺀다.' },
           to: { type: 'string', description: '찾을 기간의 마지막 날 YYYY-MM-DD(그날 포함). 모르면 뺀다.' },
           ...(o.addEvent ? { purpose: { type: 'string' as const, enum: ['add_event'], description: '메일에 적힌 일정을 캘린더에 넣어 달라는 말이면 add_event. 그 밖에는 뺀다.' } } : {}),

@@ -436,7 +436,7 @@ docker compose … run --rm -T vault-setup < deploy/vault-node/setup.sh
 
 - `.env.minio` 의 KMS 키는 한 번 켠 뒤 빼거나 바꾸지 않는다. MinIO 가 계정 목록과 기록을 읽지 못한다. 이 키를 쓰기 전의 compose 로 되돌리지 않는다.
 - vault-node 는 접근을 메모리에만 둔다. 다시 만들거나 다시 시작하면 앱이 다시 열릴 때까지 접근이 없다. 이미지·설정·env 가 같으면 배포해도 그대로다.
-- vault-node 에는 vault-gate 를 거쳐서만 닿는다. 노드 포트를 열거나 `vault-node` 네트워크에 다른 서비스를 연결하지 않는다.
+- vault-node 에는 vault-gate 를 거쳐서만 닿는다. 노드 포트를 열거나 `vault-node`·`vault-out` 네트워크에 다른 서비스를 연결하지 않는다. `vault-out` 은 노드가 연결한 앱·메일에 요청을 보내는 길이라 바깥으로 나가는 HTTPS(443)와 메일(993·465)을 막지 않는다.
 
 ### 백업
 

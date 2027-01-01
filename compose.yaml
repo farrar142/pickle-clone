@@ -215,7 +215,7 @@ services:
       CREDENTIAL_ENCLAVE_LOG_ENDPOINT: http://vault-gate:9000
       CREDENTIAL_ENCLAVE_LOG_ACCESS_KEY_ID: devnodeuser
       CREDENTIAL_ENCLAVE_LOG_SECRET_ACCESS_KEY: dev-node-secret-fake
-    networks: [vault-node]
+    networks: [vault-node, vault-out]
 
   vault-setup:
     profiles: [vault-setup]
@@ -240,6 +240,8 @@ networks:
   live:
   vault-node:
     internal: true
+  # 노드만 붙는다. 연결한 앱·메일의 요청을 노드가 직접 보낸다.
+  vault-out:
 
 volumes:
   pgdata:

@@ -1,5 +1,6 @@
 package app.pickleclone.ui
 
+import app.pickleclone.ui.resources.conversation_alerts_off
 import app.pickleclone.ui.resources.conversation_info
 import androidx.compose.material3.IconButton
 import kotlinx.coroutines.delay
@@ -108,6 +109,8 @@ fun ChatTab(
     onInvite: (() -> Unit)? = null,
     /** 머리의 「대화 정보」. */
     onInfo: (() -> Unit)? = null,
+    /** 대화 알림을 꺼 두었다: 이름 옆에 종 표시를 둔다. */
+    muted: Boolean = false,
 ) {
     val focus = LocalFocusManager.current
     val name = pickleName ?: appName()
@@ -139,7 +142,7 @@ fun ChatTab(
         Column(Modifier.fillMaxSize()) {
             // 다른 화면이 덮으면 키보드는 내린다.
             fun leaving(open: (() -> Unit)?): (() -> Unit)? = open?.let { { focus.clearFocus(); it() } }
-            if (!low) ChatHeader(pickleName, state, leaving(onProfile), leaving(onInvite), leaving(onInfo))
+            if (!low) ChatHeader(pickleName, state, leaving(onProfile), leaving(onInvite), leaving(onInfo), muted)
             banner()
             // 입력 카드가 열려 있는 동안 채팅은 캡처되지 않는다(명세 03 §2).
             if (cards.vault != null && hasOpenInputCard(state)) SecureScreen()
@@ -206,7 +209,7 @@ private const val NOTICE_MS = 2_500L
 
 /** 상단: 메뉴, 피클 그림·이름·상태 줄, 초대. */
 @Composable
-private fun ChatHeader(pickleName: String?, state: ChatState, onProfile: (() -> Unit)?, onInvite: (() -> Unit)?, onInfo: (() -> Unit)?) {
+private fun ChatHeader(pickleName: String?, state: ChatState, onProfile: (() -> Unit)?, onInvite: (() -> Unit)?, onInfo: (() -> Unit)?, muted: Boolean) {
     // 상태 줄: 서버가 알려 준 것이 우선이고, 끊겼으면 연결하는 중임을 알린다.
     val offline = !(state.connection == ConnectionState.Online || (!state.loaded && state.connection != ConnectionState.Offline))
     // 내가 답해야 할 카드가 있으면 머스터드 배지가 상태 줄을 대신한다.
@@ -222,7 +225,9 @@ private fun ChatHeader(pickleName: String?, state: ChatState, onProfile: (() -> 
         else -> stringResource(Res.string.chat_ask_needed)
     }
     val line = if (ask) asked else state.status ?: if (offline) stringResource(Res.string.chat_offline) else null
-    PickleHeader(pickleName ?: appName(), status = line, ask = ask, onClick = onProfile) {
+    PickleHeader(pickleName ?: appName(), status = line, ask = ask, onClick = onProfile, badge = {
+        if (muted) Icon(painterResource(PickleIcons.NotificationsOff), contentDescription = stringResource(Res.string.conversation_alerts_off), Modifier.size(PickleTheme.spacing.lg), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+    }) {
         if (onInvite != null) PickleButton(stringResource(Res.string.invite_action), onInvite, kind = ButtonKind.Text)
         if (onInfo != null) IconButton(onInfo) { Icon(painterResource(PickleIcons.MoreVert), contentDescription = stringResource(Res.string.conversation_info)) }
     }

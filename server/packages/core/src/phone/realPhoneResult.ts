@@ -179,5 +179,5 @@ export async function postRealPhoneResult(deps: Pick<FeatureDeps, 'db' | 'redis'
     personal: phone.numberSource !== 'web' && !!phone.number?.startsWith('010'),
   });
   const { created } = await postMessage(deps.db, deps.redis, { userId: job.userId, role: 'pickle', kind: 'text', body: { text, fromCall: job.phoneCallId, record }, clientId });
-  if (created) await deps.push.sendNotice?.(job.userId, { type: 'phone', phoneCallId: job.phoneCallId, title: REAL_PHONE_TITLE, body: push });
+  if (created) await deps.push.sendNotice?.(job.userId, { type: 'phone', phoneCallId: job.phoneCallId, title: REAL_PHONE_TITLE, body: push }, { chatPost: true });
 }

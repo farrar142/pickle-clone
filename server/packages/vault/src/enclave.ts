@@ -4,7 +4,7 @@ import { randomBytes } from 'node:crypto';
 import { VaultError, type VaultErrorCode } from './errors.js';
 import { hpkeOpen, x25519PublicOf } from './hpke.js';
 import type { CommandEnvelope, SignedMessage, VaultNodeInfo, VaultRecord } from './record.js';
-import type { ConnectedRecord, ConnectedVault, Definitions, DelegationPresence, ReleaseRequest, SecretVault, StoreRequest } from './vault.js';
+import type { ConnectedRecord, ConnectedVault, Definitions, DelegationPresence, MailAnswer, MailCall, ReleaseRequest, SecretVault, StoreRequest } from './vault.js';
 
 export interface EnclaveNodeVaultConfig {
   /** `VAULT_GATE_URL` */
@@ -173,16 +173,30 @@ export class EnclaveNodeVault implements SecretVault {
     forward: (o) =>
       this.defined(o.definitions, async () => {
         const meta = { user_id: o.userId, record: o.record, definitions_sha256: o.definitions.sha256, method: o.method, url: o.url, headers: o.headers, context: contextText(o.context), timeout_ms: o.timeoutMs, stream: false };
-        const res = await this.send('forward', frameOf(meta, o.body));
-        if (res.status !== 200) throw vaultErrorOf(res.status, await res.json().catch(() => null));
-        const raw = Buffer.from(await res.arrayBuffer().catch(() => new ArrayBuffer(0)));
-        const end = raw.length >= 4 ? 4 + raw.readUInt32BE(0) : Infinity;
-        // 여기부터의 실패는 요청이 이미 나간 뒤다.
-        if (end > raw.length) throw new VaultError('internal', true);
-        const answer = JSON.parse(raw.subarray(4, end).toString()) as { status: number; headers: Array<[string, string]> };
-        return { status: answer.status, headers: answer.headers, body: raw.subarray(end) };
+        const { answer, payload } = await this.framed<{ status: number; headers: Array<[string, string]> }>('forward', meta, o.body);
+        return { status: answer.status, headers: answer.headers, body: payload };
       }),
+    mailVerify: (o) => this.mail('mail/verify', o, undefined),
+    mailRead: (o) => this.mail('mail/read', o, o.request),
+    mailSubmit: (o) => this.mail('mail/submit', o, { recipients: o.recipients }, o.message),
   };
+
+  private async mail(path: string, o: MailCall, request: object | undefined, body: Uint8Array = new Uint8Array()): Promise<MailAnswer> {
+    const meta = { user_id: o.userId, record: o.record, context: contextText(o.context), ...(request ? { request } : {}) };
+    const { answer, payload } = await this.framed<{ result: MailAnswer['result']; uid_validity?: number; smtp_code?: number }>(path, meta, body);
+    return { result: answer.result, data: payload, ...(answer.uid_validity === undefined ? {} : { uidValidity: answer.uid_validity }), ...(answer.smtp_code === undefined ? {} : { smtpCode: answer.smtp_code }) };
+  }
+
+  /** 앞말(JSON)과 본문을 한 덩어리로 보내고 같은 꼴로 받는다. */
+  private async framed<T>(path: string, meta: object, body: Uint8Array): Promise<{ answer: T; payload: Buffer }> {
+    const res = await this.send(path, frameOf(meta, body));
+    if (res.status !== 200) throw vaultErrorOf(res.status, await res.json().catch(() => null));
+    const raw = Buffer.from(await res.arrayBuffer().catch(() => new ArrayBuffer(0)));
+    const end = raw.length >= 4 ? 4 + raw.readUInt32BE(0) : Infinity;
+    // 여기부터의 실패는 요청이 이미 나간 뒤다.
+    if (end > raw.length) throw new VaultError('internal', true);
+    return { answer: JSON.parse(raw.subarray(4, end).toString()) as T, payload: raw.subarray(end) };
+  }
 
   /** 지금은 노드가 한 대라 길이 1. */
   async nodes(): Promise<VaultNodeInfo[]> {

@@ -73,12 +73,11 @@ const internalDate = (d: Date): string => `${String(d.getUTCDate()).padStart(2, 
 /** `"a b"`, `atom` 을 차례로 뽑는다. */
 const words = (text: string): string[] => [...text.matchAll(/"((?:\\.|[^"\\])*)"|(\S+)/g)].map((m) => (m[1] !== undefined ? m[1].replace(/\\(.)/g, '$1') : m[2]!));
 
-/** 검색용: 머리말의 `=?UTF-8?B?…?=` 와 base64 본문을 풀어 붙인다(EUC-KR 메일은 안 걸린다). */
-const searchText = (m: DevMail): string => {
-  const text = m.raw.toString('utf8');
-  const [head = '', body = ''] = text.split('\r\n\r\n');
-  const decoded = head.replace(/=\?UTF-8\?B\?([^?]*)\?=/g, (_, b: string) => Buffer.from(b, 'base64').toString('utf8'));
-  return `${decoded}\n${/base64/i.test(head) ? Buffer.from(body, 'base64').toString('utf8') : body}`;
+/** 검색용: 그 머리말 한 줄의 `=?UTF-8?B?…?=` 를 푼다(EUC-KR 메일은 안 걸린다). */
+const headerOf = (m: DevMail, name: string): string => {
+  const [head = ''] = m.raw.toString('utf8').split('\r\n\r\n');
+  const line = head.split('\r\n').find((l) => l.toLowerCase().startsWith(`${name.toLowerCase()}:`)) ?? '';
+  return line.replace(/=\?UTF-8\?B\?([^?]*)\?=/g, (_, b: string) => Buffer.from(b, 'base64').toString('utf8'));
 };
 
 function inSet(set: string, uid: number, last: number): boolean {
@@ -103,9 +102,9 @@ function search(folder: DevMail[], args: string[], literal: string | null): numb
     } else if (key === 'UID') {
       const set = args[++i]!;
       found = found.filter((m) => inSet(set, m.uid, last));
-    } else if (key === 'TEXT') {
+    } else if (key === 'FROM' || key === 'SUBJECT') {
       const text = (literal ?? args[++i] ?? '').toLowerCase();
-      found = found.filter((m) => searchText(m).toLowerCase().includes(text));
+      found = found.filter((m) => headerOf(m, key).toLowerCase().includes(text));
     }
   }
   return found.map((m) => m.uid);

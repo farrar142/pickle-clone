@@ -27,6 +27,8 @@ export const GOOGLE_SHARED_CALENDAR_SCOPES = ['https://www.googleapis.com/auth/c
 export const GOOGLE_SCOPES = ['openid', 'email', GOOGLE_MAIL_WRITE_SCOPE, GOOGLE_CALENDAR_SCOPE, ...GOOGLE_SHARED_CALENDAR_SCOPES] as const;
 
 const NAVER_IMAP_DEFAULT_HOST = 'imap.naver.com';
+/** 노드는 네이버의 주소로만 붙는다. 다른 주소(개발용 가짜)면 노드를 거치지 않는다. */
+export const realNaver = (naverImap: { host: string }): boolean => naverImap.host === NAVER_IMAP_DEFAULT_HOST;
 /** 네이버 연결 정보 기록의 `sites`. 앱이 `bind` 를 서명할 때도 이 값이다. */
 export const NAVER_SITE = 'naver.com';
 
@@ -107,6 +109,8 @@ export interface ConnectionsResponse {
   available: ConnectProvider[];
   connections: WireConnection[];
   reader?: ReaderModel;
+  /** 네이버 비밀번호를 보안 서버가 드는 서버다. 앱은 `app_password` 기록을 만든다. */
+  naverNode?: boolean;
   /** 휴대폰 캘린더의 동작별 설정. */
   phoneActions?: ActionModes;
 }

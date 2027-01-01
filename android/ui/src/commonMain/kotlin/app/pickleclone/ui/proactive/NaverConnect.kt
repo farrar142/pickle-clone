@@ -168,7 +168,11 @@ internal fun NaverConnect(vault: Vault, request: ConnectRequest, onConnected: ()
         }
         vault.keepAccess()?.let { return failed(it) }
         // 네이버가 나눠 보여 주는 대로 붙여 넣어도 된다.
-        val sealed = when (val r = vault.sealConnection(password.filterNot { it.isWhitespace() }, NAVER_SITE)) {
+        val node = server.connect.naverNode() ?: run {
+            error = Res.string.connect_failed_network
+            return
+        }
+        val sealed = when (val r = vault.sealConnection(password.filterNot { it.isWhitespace() }, NAVER_SITE, account.trim().takeIf { node })) {
             is VaultResult.Failed -> return failed(r.error)
             is VaultResult.Ok -> r.value
         }

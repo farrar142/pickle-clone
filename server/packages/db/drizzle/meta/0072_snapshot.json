@@ -1,5 +1,5 @@
 {
-  "id": "1d077bfc-37af-4976-a5fa-708c1b9a407e",
+  "id": "7aa4d0bf-dba6-4e39-a049-73f361ba2ae3",
   "prevId": "21647efe-bcdb-436a-aac4-76cd1ccb2312",
   "version": "7",
   "dialect": "postgresql",
@@ -3985,12 +3985,6 @@
           "notNull": true,
           "default": false
         },
-        "contact_id": {
-          "name": "contact_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -4039,19 +4033,6 @@
           "tableTo": "users",
           "columnsFrom": [
             "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "never_items_contact_id_contacts_id_fk": {
-          "name": "never_items_contact_id_contacts_id_fk",
-          "tableFrom": "never_items",
-          "tableTo": "contacts",
-          "columnsFrom": [
-            "contact_id"
           ],
           "columnsTo": [
             "id"
@@ -9270,6 +9251,13 @@
         },
         "notify_friend_accept": {
           "name": "notify_friend_accept",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": true
+        },
+        "notify_chat": {
+          "name": "notify_chat",
           "type": "boolean",
           "primaryKey": false,
           "notNull": true,

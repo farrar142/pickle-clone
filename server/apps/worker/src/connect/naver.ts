@@ -52,7 +52,7 @@ export function naverSource(mail: NaverMail): MailSource {
     if (known) return known;
     const [box, validity, uid] = id.split(':');
     if (box !== 'inbox' && box !== 'sent') return null;
-    const now = await mail.list(box, { afterUid: Number(uid) - 1 });
+    const now = await mail.list(box, { afterUid: Number(uid) - 1, limit: 1 });
     if (now.uidValidity !== Number(validity)) return null;
     const [found] = await mail.fetch(box, [Number(uid)]);
     return found ? keep(box, now.uidValidity, found) : null;

@@ -180,6 +180,18 @@ describe('네이버', () => {
     const [flow] = await h.t.db.select().from(connectFlows).where(eq(connectFlows.userId, s.user.id));
     expect(JSON.parse(flow!.code!)).toEqual({ email: 'me@naver.com', record, bind });
     expect(jobs).toEqual([{ kind: 'complete', userId: s.user.id, flowState: flow!.state }]);
+
+    // 노드만 여는 기록은 노드를 거치는 서버만 받는다.
+    const held = fakeRecord({ id: `held-${keyId}`, userId: s.user.id, keyId, kind: 'app_password' });
+    const heldBind = sign(null, itemBindBytes({ userId: s.user.id, recordIds: [held.id], sites: ['naver.com'], allowPlain: false }), privateKey).toString('base64url');
+    const naverNode = async () => (await h.app.inject({ method: 'GET', url: '/v1/connections', headers: bearer(s) })).json<{ naverNode?: boolean }>().naverNode;
+    expect([await naverNode(), (await submit({ record: held, bind: heldBind })).statusCode]).toEqual([undefined, 400]);
+    Object.assign(secrets, { connected: new FakeConnectedVault().connected });
+    try {
+      expect([await naverNode(), (await submit({ record: held, bind: heldBind })).statusCode]).toEqual([true, 202]);
+    } finally {
+      Reflect.deleteProperty(secrets, 'connected');
+    }
   });
 });
 

@@ -248,6 +248,9 @@ class NotificationSetting(
     val saveFriendRequest: suspend (Boolean) -> Boolean = { true },
     val loadFriendAccept: suspend () -> Boolean? = { null },
     val saveFriendAccept: suspend (Boolean) -> Boolean = { true },
+    /** 대화 정보의 알림 스위치. null 이면 그 줄을 두지 않는다. */
+    val loadChat: suspend () -> Boolean? = { null },
+    val saveChat: suspend (Boolean) -> Boolean = { true },
 )
 
 /** 구역과 줄 순서는 명세 02 「나의 피클 탭」. */

@@ -622,6 +622,11 @@ class AppController(
 
     suspend fun setNotifyFriendAccept(on: Boolean): Boolean = sessions.authorized { api.saveNotificationSettings(it, friendAccept = on) } is ApiResult.Ok
 
+    /** 대화 정보의 알림 스위치. 옛 서버면 null. */
+    suspend fun notifyChat(): Boolean? = (sessions.authorized { api.me(it) } as? ApiResult.Ok)?.value?.settings?.notifyChat
+
+    suspend fun setNotifyChat(on: Boolean): Boolean = sessions.authorized { api.saveNotificationSettings(it, chat = on) } is ApiResult.Ok
+
     /** 권한 설정의 지금 값. 못 받으면 null. 비었으면 서버가 쓰는 기본(`ask_always`). */
     suspend fun autonomy(): String? = (sessions.authorized { api.me(it) } as? ApiResult.Ok)?.value?.pickle?.let { it.autonomy ?: "ask_always" }
 

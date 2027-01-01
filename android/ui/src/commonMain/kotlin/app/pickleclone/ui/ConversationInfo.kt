@@ -30,12 +30,22 @@ import app.pickleclone.ui.resources.conversation_info_empty
 import app.pickleclone.ui.resources.conversation_info_files
 import app.pickleclone.ui.resources.conversation_info_more
 import app.pickleclone.ui.resources.menu_back
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
+import app.pickleclone.ui.resources.conversation_alerts
+import app.pickleclone.ui.resources.notifications_save_error
+import app.pickleclone.designsystem.SwitchRow
+import app.pickleclone.designsystem.ErrorBox
 import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
 
 private const val PHOTO_COLUMNS = 3
 
-/** 대화 정보(명세 21 §16.1): 대화 상대와 대화에서 주고받은 파일·사진. */
+/** 대화 정보(명세 21 §16.1): 대화 상대, 알림 스위치, 대화에서 주고받은 파일·사진. */
 @Composable
 internal fun ConversationInfo(
     pickleName: String,
@@ -44,6 +54,8 @@ internal fun ConversationInfo(
     onBack: () -> Unit,
     onProfile: (() -> Unit)?,
     onShowInChat: (Long) -> Unit,
+    alerts: Boolean? = null,
+    saveAlerts: suspend (Boolean) -> Boolean = { true },
 ) {
     LaunchedEffect(Unit) { actions.onRefresh() }
     val shared = archive.shown.filter { it.messageSeq != null }
@@ -60,6 +72,7 @@ internal fun ConversationInfo(
                 style = MaterialTheme.typography.titleLarge,
             )
             ListRow(pickleName, onClick = onProfile, leading = { PickleDisc(PickleTheme.sizes.avatarSm) })
+            if (alerts != null) AlertsSwitch(alerts, saveAlerts)
             Text(
                 stringResource(Res.string.conversation_info_files),
                 Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal, vertical = PickleTheme.spacing.sm).semantics { heading() },
@@ -85,4 +98,26 @@ internal fun ConversationInfo(
             PickleButton(stringResource(Res.string.conversation_info_more), actions.onLoadMore, Modifier.padding(PickleTheme.spacing.screenHorizontal), kind = ButtonKind.Outline)
         }
     }
+}
+
+/** 누르면 바로 저장하고, 실패하면 이전 값으로 남는다. */
+@Composable
+private fun AlertsSwitch(on: Boolean, save: suspend (Boolean) -> Boolean) {
+    var saving by remember { mutableStateOf(false) }
+    var failed by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    SwitchRow(
+        stringResource(Res.string.conversation_alerts),
+        checked = on,
+        onCheckedChange = { next ->
+            saving = true
+            failed = false
+            scope.launch {
+                failed = !save(next)
+                saving = false
+            }
+        },
+        enabled = !saving,
+    )
+    if (failed) ErrorBox(stringResource(Res.string.notifications_save_error), Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal, vertical = PickleTheme.spacing.md))
 }
