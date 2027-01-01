@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="diary_title">Memories together</string>
+    <string name="diary_empty">No memories together yet</string>
+    <string name="diary_subject">Title</string>
+    <string name="diary_body">Text</string>
+    <string name="diary_save">Save</string>
+    <string name="diary_edit">Edit</string>
+    <string name="diary_delete">Delete</string>
+    <string name="diary_delete_confirm">Delete this memory?</string>
+    <string name="diary_delete_warning">This can’t be undone.</string>
+    <string name="diary_failed">That didn’t work. Try again.</string>
+</resources>

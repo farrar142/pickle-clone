@@ -880,6 +880,24 @@ export const memories = pgTable(
   (t) => [index('memories_user_idx').on(t.userId)],
 );
 
+/** 「함께한 추억」(명세 21 §16.20). 지우면 글을 비우고 [endSeq] 는 남겨 같은 대화로 다시 쓰지 않는다. */
+export const diaries = pgTable(
+  'diaries',
+  {
+    id: id(),
+    userId: userRef('user_id'),
+    title: text('title').notNull(),
+    body: text('body').notNull(),
+    fromDate: text('from_date').notNull(),
+    toDate: text('to_date').notNull(),
+    /** 이 일기까지 쓴 마지막 말의 번호. */
+    endSeq: bigint('end_seq', { mode: 'number' }).notNull(),
+    createdAt: createdAt(),
+    deletedAt: ts('deleted_at'),
+  },
+  (t) => [index('diaries_user_idx').on(t.userId)],
+);
+
 /** 한 기억을 본 연결 전부(명세 18 §8). */
 export const memorySources = pgTable(
   'memory_sources',

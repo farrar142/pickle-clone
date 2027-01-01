@@ -31,6 +31,7 @@ import app.pickleclone.ui.AccountValues
 import app.pickleclone.ui.basics.HistoryPage
 import app.pickleclone.ui.basics.rememberHistoryServed
 import app.pickleclone.ui.resources.history_title
+import app.pickleclone.ui.resources.diary_title
 import app.pickleclone.ui.resources.speech_casual
 import app.pickleclone.ui.resources.speech_casual_example
 import app.pickleclone.ui.resources.speech_casual_say
@@ -90,6 +91,8 @@ fun PickleProfile(pickleName: String, onBack: () -> Unit, onSpeak: (String) -> U
     val values by produceState<AccountValues?>(null, account, editing) { value = account?.load() }
     var history by rememberSaveable { mutableStateOf(false) }
     val historyServed = rememberHistoryServed()
+    var diary by rememberSaveable { mutableStateOf(false) }
+    val diariesServed = rememberDiariesServed()
     val style = values?.takeIf { it.country == "KR" || it.country == "JP" }?.speechStyle
     val featureOn = serverFeatureOn()
     val voice = rememberVoiceChoice(voiceReady)
@@ -106,6 +109,7 @@ fun PickleProfile(pickleName: String, onBack: () -> Unit, onSpeak: (String) -> U
             schedules -> schedules = false
             editing != null -> editing = null
             history -> history = false
+            diary -> diary = false
             else -> onBack()
         }
     }
@@ -117,6 +121,9 @@ fun PickleProfile(pickleName: String, onBack: () -> Unit, onSpeak: (String) -> U
             SchedulesScreen(back)
         } else if (history) {
             HistoryPage(back)
+        } else if (diary) {
+            // 읽기·고치기의 뒤로 가기는 그 화면이 정한다.
+            DiaryPage(back)
         } else if (part != null) {
             // 갈래를 옮겨도 저장하기 전에 고른 것은 남는다.
             val kept = rememberSaveableStateHolder()
@@ -152,6 +159,7 @@ fun PickleProfile(pickleName: String, onBack: () -> Unit, onSpeak: (String) -> U
                     if (values != null) ListRow(stringResource(Res.string.pickle_profile_name), detail = pickleName, onClick = { editing = EditPart.Name }, trailing = { Chevron() })
                     if (style != null) ListRow(stringResource(Res.string.speech_title), detail = stringResource(if (style == "casual") Res.string.speech_casual else Res.string.speech_polite), onClick = { editing = EditPart.Speech }, trailing = { Chevron() })
                     if (voice.offered) VoiceRow(voice.current?.let { voiceName(it) }.orEmpty()) { editing = EditPart.Voice }
+                    if (diariesServed) ListRow(stringResource(Res.string.diary_title), onClick = { diary = true }, trailing = { Chevron() })
                     if (historyServed) ListRow(stringResource(Res.string.history_title), onClick = { history = true }, trailing = { Chevron() })
                     if (featureOn) ListRow(stringResource(Res.string.schedules_title), onClick = { schedules = true }, trailing = { Chevron() })
                 }

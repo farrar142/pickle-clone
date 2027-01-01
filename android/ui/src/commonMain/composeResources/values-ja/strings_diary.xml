@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="diary_title">一緒の思い出</string>
+    <string name="diary_empty">まだ一緒の思い出はありません</string>
+    <string name="diary_subject">タイトル</string>
+    <string name="diary_body">本文</string>
+    <string name="diary_save">保存</string>
+    <string name="diary_edit">編集</string>
+    <string name="diary_delete">削除</string>
+    <string name="diary_delete_confirm">この思い出を削除しますか？</string>
+    <string name="diary_delete_warning">削除すると元に戻せません。</string>
+    <string name="diary_failed">処理できませんでした。もう一度お試しください。</string>
+</resources>
