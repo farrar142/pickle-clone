@@ -338,7 +338,7 @@ internal fun MessageRow(item: ChatItem, state: ChatState, cards: CardsUi, onChoo
                 .padding(horizontal = PickleTheme.spacing.lg, vertical = PickleTheme.spacing.md)
                 .bubbleHold(item)
             val pressLink = rememberLinkPress()
-            if (files.isNotEmpty()) AttachmentBubble(files)
+            if (files.isNotEmpty()) AttachmentBubble(files, item.seq)
             if (!item.text.isNullOrBlank()) {
                 if (mine || item.external) LinkText(item.text.orEmpty(), color = fg, modifier = bubble, onLink = pressLink)
                 else {

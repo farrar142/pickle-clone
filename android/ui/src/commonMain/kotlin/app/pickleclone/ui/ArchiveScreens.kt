@@ -1,5 +1,20 @@
 package app.pickleclone.ui
 
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.semantics.selected
+import app.pickleclone.ui.resources.files_selected
+import app.pickleclone.ui.resources.files_delete_title
+import app.pickleclone.ui.resources.files_cancel
+import app.pickleclone.ui.resources.video_speed
+import app.pickleclone.ui.resources.photo_load_failed
+import app.pickleclone.ui.resources.scan_unchecked
+import app.pickleclone.ui.resources.scan_flagged
 import app.pickleclone.ui.resources.ask_about
 import app.pickleclone.designsystem.ClearFocusOnShow
 import androidx.compose.foundation.Image
@@ -124,6 +139,9 @@ class ArchiveActions(
     val onFetch: suspend (Artifact) -> String? = { null },
 )
 
+/** 채팅 사진 보기가 저장·복사에 쓴다. 없으면 단추를 두지 않는다. */
+internal val LocalFileActions = staticCompositionLocalOf<ArchiveActions?> { null }
+
 internal val Artifact.isMedia: Boolean get() = mime.startsWith("image/") || mime.startsWith("video/")
 
 /** 글은 md 시트가 펴 보이고 나머지는 시스템 앱이 연다. */
@@ -136,7 +154,35 @@ private fun dayOf(a: Artifact): String? = localOf(a.createdAt)?.date?.monthDayWi
 private fun ArchiveList(state: ArchiveState, actions: ArchiveActions, media: Boolean, onShowInChat: (Long) -> Unit) {
     val days = state.shown.filter { it.isMedia == media }.groupBy(::dayOf)
     var viewing by rememberSaveable { mutableStateOf<String?>(null) }
-    Box(Modifier.fillMaxSize()) {
+    var picked by rememberSaveable(media) { mutableStateOf(listOf<String>()) }
+    var confirming by remember { mutableStateOf(false) }
+    // 지워진 것은 고른 것에서도 빠진다.
+    val selected = state.items.filter { it.id in picked }
+    val canPick = actions.onDelete != null && NotYet.Files !in LocalNotYet.current
+    val toggle: (Artifact) -> Unit = { a -> picked = if (a.id in picked) picked - a.id else picked + a.id }
+    if (confirming) {
+        PickleConfirmDialog(
+            stringResource(Res.string.files_delete_title, selected.size),
+            confirm = stringResource(Res.string.artifact_delete),
+            onConfirm = {
+                confirming = false
+                selected.forEach { actions.onDelete?.invoke(it) }
+                picked = emptyList()
+            },
+            onDismiss = { confirming = false },
+            message = stringResource(Res.string.artifact_delete_message),
+            danger = true,
+        )
+    }
+    Column(Modifier.fillMaxSize()) {
+    if (selected.isNotEmpty()) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = PickleTheme.spacing.screenHorizontal), verticalAlignment = Alignment.CenterVertically) {
+            Text(stringResource(Res.string.files_selected, selected.size), Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+            TextButton({ picked = emptyList() }) { Text(stringResource(Res.string.files_cancel)) }
+            TextButton({ confirming = true }) { Text(stringResource(Res.string.artifact_delete), color = MaterialTheme.colorScheme.error) }
+        }
+    }
+    Box(Modifier.fillMaxWidth().weight(1f)) {
         when {
             !state.loaded && state.error -> LoadFailed(stringResource(Res.string.artifact_list_error), actions.onRefresh)
             !state.loaded -> Progress(Modifier.align(Alignment.Center))
@@ -153,9 +199,13 @@ private fun ArchiveList(state: ArchiveState, actions: ArchiveActions, media: Boo
                 days.forEach { (day, items) ->
                     if (day != null) item(key = "day:$day") { SectionTitle(day, Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal)) }
                     if (media) {
-                        items(items.chunked(MEDIA_COLUMNS), key = { it.first().id }) { line -> MediaLine(line) { viewing = it.id } }
+                        items(items.chunked(MEDIA_COLUMNS), key = { it.first().id }) { line ->
+                            MediaLine(line, picked, onHold = toggle.takeIf { canPick }) { if (selected.isEmpty()) viewing = it.id else toggle(it) }
+                        }
                     } else {
-                        items(items, key = { it.id }) { a -> ArtifactRow(a, actions, onShowInChat) }
+                        items(items, key = { it.id }) { a ->
+                            ArtifactRow(a, actions, onShowInChat, selected = a.id in picked, onHold = toggle.takeIf { canPick }, onPick = if (selected.isEmpty()) null else toggle)
+                        }
                     }
                 }
                 // 맨 끝에 닿으면 다음 쪽을 받는다.
@@ -163,23 +213,24 @@ private fun ArchiveList(state: ArchiveState, actions: ArchiveActions, media: Boo
             }
         }
     }
+    }
     // 지워진 것은 목록에 없으니 창도 닫힌다.
     state.items.firstOrNull { it.id == viewing }?.let { a -> MediaViewer(a, actions, onShowInChat) { viewing = null } }
 }
 
 @Composable
-private fun MediaLine(line: List<Artifact>, onView: (Artifact) -> Unit) {
+private fun MediaLine(line: List<Artifact>, picked: List<String>, onHold: ((Artifact) -> Unit)?, onView: (Artifact) -> Unit) {
     Row(
         Modifier.fillMaxWidth().padding(horizontal = PickleTheme.spacing.screenHorizontal, vertical = PickleTheme.spacing.xs / 2),
         horizontalArrangement = Arrangement.spacedBy(PickleTheme.spacing.xs),
     ) {
-        line.forEach { a -> MediaTile(a, Modifier.weight(1f).aspectRatio(1f)) { onView(a) } }
+        line.forEach { a -> MediaTile(a, Modifier.weight(1f).aspectRatio(1f), selected = a.id in picked, onHold = onHold?.let { { it(a) } }) { onView(a) } }
         repeat(MEDIA_COLUMNS - line.size) { Spacer(Modifier.weight(1f)) }
     }
 }
 
 @Composable
-internal fun MediaTile(a: Artifact, modifier: Modifier, onClick: () -> Unit) {
+internal fun MediaTile(a: Artifact, modifier: Modifier, selected: Boolean = false, onHold: (() -> Unit)? = null, onClick: () -> Unit) {
     val library = LocalAttachments.current?.library
     val image by produceState<ImageBitmap?>(null, a.id, library) {
         value = (library?.thumbnail(a.id) as? Thumbnail.Ready)?.let { decodeImage(it.bytes, TILE_SIDE) }
@@ -188,8 +239,9 @@ internal fun MediaTile(a: Artifact, modifier: Modifier, onClick: () -> Unit) {
         modifier
             .clip(PickleTheme.shapes.card)
             .background(PickleTheme.colors.surfaceRaised)
-            .clickable(role = Role.Button, onClick = onClick)
-            .semantics { contentDescription = a.name },
+            .combinedClickable(role = Role.Button, onLongClick = onHold, onClick = onClick)
+            .then(if (selected) Modifier.border(PickleTheme.sizes.progressStroke, MaterialTheme.colorScheme.primary, PickleTheme.shapes.card) else Modifier)
+            .semantics { contentDescription = a.name; if (selected) this.selected = true },
         contentAlignment = Alignment.Center,
     ) {
         val bitmap = image
@@ -216,8 +268,13 @@ internal fun OutsideArtifact(a: Artifact, actions: ArchiveActions, onShowInChat:
 @Composable
 private fun MediaViewer(a: Artifact, actions: ArchiveActions, onShowInChat: (Long) -> Unit, onClose: () -> Unit) {
     val library = LocalAttachments.current?.library
+    var loadFailed by remember(a.id) { mutableStateOf(false) }
     val image by produceState<ImageBitmap?>(null, a.id, library) {
-        value = if (a.mime.startsWith("image/")) (library?.original(a.id) as? ApiResult.Ok)?.let { decodeImage(it.value, FULL_SIDE) } else null
+        value = if (a.mime.startsWith("image/") && library != null) {
+            val got = library.original(a.id) as? ApiResult.Ok
+            loadFailed = got == null
+            got?.let { decodeImage(it.value, FULL_SIDE) }
+        } else null
     }
     PickleDialog(onDismissRequest = onClose) {
         Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface, PickleTheme.shapes.card)) {
@@ -231,9 +288,11 @@ private fun MediaViewer(a: Artifact, actions: ArchiveActions, onShowInChat: (Lon
                 }
             }
             val bitmap = image
+            ScanLabel(a, Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal))
             if (bitmap != null) {
                 Image(bitmap, contentDescription = null, Modifier.fillMaxWidth(), contentScale = ContentScale.Fit)
             } else {
+                if (loadFailed) PhotoLoadFailed()
                 if (a.mime.startsWith("video/")) VideoBox(a, actions)
                 ListRow(a.name, detail = fileSubtitle(a), onClick = { actions.onOpenOutside(a) })
             }
@@ -250,10 +309,47 @@ private fun VideoBox(a: Artifact, actions: ArchiveActions) {
         failed = value == null
     }
     if (failed) return
+    var speed by rememberSaveable(a.id) { mutableStateOf(1f) }
     Box(Modifier.fillMaxWidth().aspectRatio(1f), contentAlignment = Alignment.Center) {
         val file = path
-        if (file == null) Progress() else VideoPlayer(file, { failed = true }, Modifier.fillMaxSize().testTag("video"))
+        if (file == null) Progress() else VideoPlayer(file, speed, { failed = true }, Modifier.fillMaxSize().testTag("video"))
     }
+    val label = stringResource(Res.string.video_speed)
+    FlowRow(
+        Modifier.fillMaxWidth().padding(horizontal = PickleTheme.spacing.screenHorizontal).semantics { contentDescription = label },
+        horizontalArrangement = Arrangement.spacedBy(PickleTheme.spacing.xs, Alignment.CenterHorizontally),
+    ) {
+        VIDEO_SPEEDS.forEach { s -> FilterChip(selected = s == speed, onClick = { speed = s }, label = { Text(speedLabel(s)) }) }
+    }
+}
+
+internal val VIDEO_SPEEDS = listOf(0.5f, 1f, 1.25f, 1.5f, 2f)
+
+internal fun speedLabel(speed: Float) = speed.toString().removeSuffix(".0") + "×"
+
+@Composable
+internal fun PhotoLoadFailed() {
+    Text(
+        stringResource(Res.string.photo_load_failed),
+        Modifier.fillMaxWidth().padding(PickleTheme.spacing.screenHorizontal),
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.error,
+        textAlign = TextAlign.Center,
+    )
+}
+
+/** 검사하지 않았거나 위험하다고 나온 파일의 표시(명세 21 §16.5). */
+@Composable
+private fun scanLabel(a: Artifact): String? = when (a.scan) {
+    "clean" -> null
+    "flagged" -> stringResource(Res.string.scan_flagged)
+    else -> stringResource(Res.string.scan_unchecked)
+}
+
+@Composable
+private fun ScanLabel(a: Artifact, modifier: Modifier) {
+    val label = scanLabel(a) ?: return
+    Text(label, modifier, style = MaterialTheme.typography.labelMedium, color = if (a.scan == "flagged") MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
 /** 「더 보기」: 열기·공유·저장·복사·채팅에서 보기·지우기. */
@@ -292,11 +388,14 @@ private fun ArtifactMore(a: Artifact, actions: ArchiveActions, onShowInChat: (Lo
 
 /** 파일 한 줄(종류, 크기). 탭하면 열고, 오른쪽 「더 보기」에 나머지가 있다. */
 @Composable
-fun ArtifactRow(a: Artifact, actions: ArchiveActions, onShowInChat: (Long) -> Unit = {}) {
+fun ArtifactRow(a: Artifact, actions: ArchiveActions, onShowInChat: (Long) -> Unit = {}, selected: Boolean = false, onHold: ((Artifact) -> Unit)? = null, onPick: ((Artifact) -> Unit)? = null) {
+    val subtitle = listOfNotNull(fileSubtitle(a), scanLabel(a)).joinToString(" · ")
     ListRow(
         a.name,
-        detail = fileSubtitle(a),
-        onClick = { actions.open(a) },
+        modifier = if (selected) Modifier.background(PickleTheme.colors.surfaceRaised).semantics { this.selected = true } else Modifier,
+        detail = subtitle,
+        onClick = { if (onPick != null) onPick(a) else actions.open(a) },
+        onLongClick = onHold?.let { { it(a) } },
         leading = {
             Icon(
                 painterResource(PickleIcons.File),

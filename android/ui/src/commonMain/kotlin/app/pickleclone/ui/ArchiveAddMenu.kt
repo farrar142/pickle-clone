@@ -1,9 +1,16 @@
 package app.pickleclone.ui
 
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.material3.OutlinedTextField
+import app.pickleclone.designsystem.ListRow
+import app.pickleclone.designsystem.PickleConfirmDialog
+import app.pickleclone.ui.resources.archive_make_title
+import app.pickleclone.ui.resources.archive_make_web
+import app.pickleclone.ui.resources.archive_make_web_say
+import app.pickleclone.ui.resources.archive_make_other
+import app.pickleclone.ui.resources.archive_make_send
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
@@ -15,7 +22,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import app.pickleclone.designsystem.PickleIcons
 import app.pickleclone.designsystem.PickleTheme
-import app.pickleclone.designsystem.SystemTextSize
 import app.pickleclone.designsystem.Text
 import app.pickleclone.protocol.ApiResult
 import app.pickleclone.protocol.Features
@@ -30,7 +36,7 @@ import app.pickleclone.ui.resources.archive_make_image_say
 import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
 
-/** 보관함의 + 자리: 문서 만들기, 그림 만들기(명세 18 §10). 서버에 있는 것만 두고, 누르면 [onAsk] 로 내 말을 보낸다. */
+/** 보관함의 + 자리: 무엇을 만들지 묻는다(명세 21 §16.5). 고르거나 적으면 [onAsk] 로 내 말을 보낸다. */
 @Composable
 internal fun ArchiveAddMenu(onAsk: (String) -> Unit, modifier: Modifier = Modifier) {
     val server = LocalProactive.current.server
@@ -42,19 +48,27 @@ internal fun ArchiveAddMenu(onAsk: (String) -> Unit, modifier: Modifier = Modifi
     val rows = listOfNotNull(
         if (features.documents) stringResource(Res.string.archive_make_document) to stringResource(Res.string.archive_make_document_say) else null,
         if (features.imageGeneration) stringResource(Res.string.archive_make_image) to stringResource(Res.string.archive_make_image_say) else null,
+        stringResource(Res.string.archive_make_web) to stringResource(Res.string.archive_make_web_say),
     )
-    if (rows.isEmpty()) return
     var open by remember { mutableStateOf(false) }
+    var own by remember { mutableStateOf("") }
+    val ask: (String) -> Unit = { say ->
+        open = false
+        own = ""
+        onAsk(say)
+    }
     Box(modifier.padding(PickleTheme.spacing.screenHorizontal)) {
         FloatingActionButton({ open = true }) { Icon(painterResource(PickleIcons.Add), contentDescription = stringResource(Res.string.archive_add)) }
-        DropdownMenu(open, { open = false }) {
-            SystemTextSize {
-                for ((label, say) in rows) {
-                    DropdownMenuItem(text = { Text(label) }, onClick = {
-                        open = false
-                        onAsk(say)
-                    })
-                }
+        if (open) {
+            PickleConfirmDialog(
+                stringResource(Res.string.archive_make_title),
+                confirm = stringResource(Res.string.archive_make_send),
+                onConfirm = { ask(own.trim()) },
+                onDismiss = { open = false },
+                confirmEnabled = own.isNotBlank(),
+            ) {
+                for ((label, say) in rows) ListRow(label, onClick = { ask(say) })
+                OutlinedTextField(own, { own = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(Res.string.archive_make_other)) })
             }
         }
     }

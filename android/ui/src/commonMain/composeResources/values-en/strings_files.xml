@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="file_open_title">Open %1$s?</string>
+    <string name="file_open_confirm">Open</string>
+    <string name="file_open_message">Files of this type can harm your device. Only open files you trust.</string>
+    <string name="file_save_denied">Couldn’t save without storage permission</string>
+    <string name="file_save_denied_settings">Open settings</string>
+    <string name="photo_save">Save</string>
+    <string name="photo_load_failed">Couldn’t load the photo</string>
+    <string name="video_speed">Playback speed</string>
+    <string name="files_selected">%1$d selected</string>
+    <string name="files_delete_title">Delete %1$d files?</string>
+    <string name="files_cancel">Cancel selection</string>
+    <string name="scan_unchecked">Not scanned</string>
+    <string name="scan_flagged">Dangerous file</string>
+    <string name="archive_make_title">What should we make?</string>
+    <string name="archive_make_web">Make a web page</string>
+    <string name="archive_make_web_say">I want to make a web page</string>
+    <string name="archive_make_other">Write your own</string>
+    <string name="archive_make_send">Ask to make it</string>
+</resources>
