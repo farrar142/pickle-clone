@@ -1409,4 +1409,6 @@
     <string name="welcome_intro_failed">無法儲存</string>
     <string name="welcome_skip">略過</string>
     <string name="notifications_marketing">接收廣告資訊</string>
+    <string name="automations_reason_human">需要真人驗證</string>
+    <string name="takeover_full">一有空位就交給你</string>
 </resources>

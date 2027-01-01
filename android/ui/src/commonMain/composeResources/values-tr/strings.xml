@@ -1411,4 +1411,6 @@
     <string name="welcome_intro_failed">Kaydedilemedi</string>
     <string name="welcome_skip">Atla</string>
     <string name="notifications_marketing">Pazarlama iletileri</string>
+    <string name="automations_reason_human">İnsan doğrulaması gerekiyor</string>
+    <string name="takeover_full">Yer açılır açılmaz kontrol sana geçer</string>
 </resources>
