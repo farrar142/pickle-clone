@@ -24,7 +24,7 @@ import app.pickleclone.ui.resources.notice_ring_title
 /** 푸시 데이터 하나가 만드는 알림. 같은 [id] 는 덮어쓴다. */
 data class NoticeContent(val id: String, val type: String, val title: String, val body: String? = null, val cardId: String? = null, val replies: Boolean = false)
 
-private val TASK_UNABLE = listOf("하지 못했어요", "Couldn’t do it", "できませんでした")
+private val TASK_UNABLE = listOf("하지 못했어요", "Couldn’t do it", "できませんでした", "無法完成", "Yapılamadı")
 
 /**
  * 서버의 데이터 메시지를 알림으로 옮긴다. 안드로이드의 `PushNotifier` 와 같은 글이다.

@@ -169,5 +169,5 @@ async function close(d: Desk, halt: Halt | null): Promise<void> {
     { op: 'replace', path: '/status', value: 'succeeded' },
     { op: 'replace', path: '/finishedAt', value: finishedAt.toISOString() },
   ]);
-  if (closed && halt && !halt.byUser) await d.notify(true, halt.text, true);
+  if (closed && halt && !halt.byUser) await d.notify(false, halt.text, true);
 }

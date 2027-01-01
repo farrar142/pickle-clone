@@ -176,7 +176,8 @@ class AndroidPhoneData(private val context: Context, private val watch: ((Boolea
     override suspend fun location(): PhoneLocation? = withTimeoutOrNull(SENSOR_WAIT_MS * 2) {
         suspendCancellableCoroutine { waiting ->
             LocationServices.getFusedLocationProviderClient(context)
-                .getCurrentLocation(Priority.PRIORITY_BALANCED_POWER_ACCURACY, null)
+                // Wi-Fi·기지국 위치를 쓰지 않는 휴대폰은 균형 모드로는 위치를 받지 못한다.
+                .getCurrentLocation(Priority.PRIORITY_HIGH_ACCURACY, null)
                 .addOnSuccessListener { found -> waiting.resume(found?.let { PhoneLocation(it.latitude, it.longitude, it.accuracy.toDouble()) }) }
                 .addOnFailureListener { waiting.resume(null) }
         }

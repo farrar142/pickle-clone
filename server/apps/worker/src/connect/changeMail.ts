@@ -1,14 +1,15 @@
 // change_mail 도구와 메일 바꾸기 카드, 승인한 것 하기(connect.mail_change)(명세 21 §7).
 // 대상은 서버가 찾고, 메일 글과 대상 식별자는 일하는 모델에 주지 않는다. 카드 없이 한 일은 「되돌리기」 카드를 남긴다.
 import { and, eq, inArray, lt, sql } from 'drizzle-orm';
-import { cards, connections, pendingActions } from '@pickle/db';
+import { connections, pendingActions } from '@pickle/db';
 import { CHANGE_MAIL, changeMailToolSet, type AgentCall } from '@pickle/agent';
-import { insertCard, patchCardTx, postMessage, publishEnvelope, type Envelope } from '@pickle/events';
-import { actionModes, instantOf, MAIL_ACTIONS, MAIL_CHANGE_CARD_REF, wallTime, type MailAction, type MailChangeCardState, type PatchOp, type PendingActionState } from '@pickle/protocol';
+import { insertCard, postMessage, publishEnvelope } from '@pickle/events';
+import { actionModes, instantOf, MAIL_ACTIONS, MAIL_CHANGE_CARD_REF, wallTime, type MailAction, type MailChangeCardState, type PendingActionState } from '@pickle/protocol';
 import type { FeatureDeps, WorkerFeature } from '@pickle/core/base/feature.js';
 import { outsideLine } from '@pickle/core/connect/mask.js';
 import { offerConnectCard } from '@pickle/core/connect/reconnect.js';
 import { ConnectionClosed } from '@pickle/core/connect/google.js';
+import { closeCard } from './closeCard.js';
 import { DISCONNECTED_TEXT, LOCKED_TEXT, RECONNECT_TEXT, RETRY_APPROVED_MS, saidForTask, saidRecently } from './addEvent.js';
 import { NOT_QUOTED_TEXT, oneLine, quoted, timeZoneOf, type Made } from './calendarCard.js';
 import { EXPIRED_TEXT, saidNow, UNDO_FAILED_TEXT, UNDO_LABEL, UNDONE_TEXT, type LatestSaid, type Outcome } from './calendarRun.js';
@@ -25,6 +26,7 @@ const PAYLOAD_TTL_MS = 30 * 24 * 3600_000;
 const DAY = 24 * 3600_000;
 
 const FAILED_TEXT = '하지 못했어요';
+const ALREADY_TEXT = '이미 그렇게 돼 있어요.';
 const RETRY_LABEL = '다시 하기';
 export const NOT_FOUND_TEXT = '그런 메일을 찾지 못했어요.';
 export const NO_PERMISSION_CARD = { title: '메일을 보내려면 권한이 더 필요해요', body: '같은 구글 계정으로 다시 동의하면 돼요.', buttonLabel: '다시 동의' };
@@ -63,6 +65,8 @@ export interface MailChangePayload {
   items: MailItem[];
   /** 받은 편지함에도 되돌려 놓을 것(휴지통에서 되돌릴 때). */
   inbox?: string[];
+  /** 휴지통에 보내기 전의 폴더. 원래 폴더를 알려 주는 업체만. */
+  from?: Record<string, string>;
   undo?: true;
   /** 사용자가 뺀 줄의 `key`. api 가 승인하며 적는다. */
   exclude?: string[];
@@ -181,17 +185,18 @@ async function insertMailCard(
     };
     return (await insertCard(tx, { userId: o.userId, actionId: action!.id, bundleRef: MAIL_CHANGE_CARD_REF, state })).envs;
   });
-  for (const env of envs) await publishEnvelope(deps.redis, o.userId, env);
+  // 카드는 이미 남았다. 알리지 못해도 다음에 읽을 때 보인다.
+  for (const env of envs) await publishEnvelope(deps.redis, o.userId, env).catch((e: unknown) => console.warn('[worker] 메일 카드 알림 실패', { error: (e as Error).name }));
 }
 
 /** 바꾼다. 되돌릴 때는 받은 편지함에 있던 것을 그리로도 돌려놓는다. */
 async function apply(deps: FeatureDeps, userId: string, payload: MailChangePayload, context: string) {
   const sink = await openMailSink(deps, { userId, connectionId: payload.connectionId, context });
   const ids = payload.items.filter((i) => !payload.exclude?.includes(i.key)).map((i) => i.id);
-  const got = await sink.change(ids, payload.action, payload.label);
+  const got = await sink.change(ids, payload.action, payload.label, payload.from);
   const inbox = payload.inbox?.filter((id) => ids.includes(id)) ?? [];
   if (inbox.length) await sink.change(inbox, 'unarchive', null);
-  return got;
+  return { ...got, wanted: ids.length };
 }
 
 /** 카드 없이 하고 「되돌리기」 카드를 남긴다. */
@@ -205,21 +210,24 @@ async function direct(deps: FeatureDeps, userId: string, payload: MailChangePayl
     return { ok: false, text: FAILED_TEXT, say: true };
   }
   const changed = payload.items.filter((i) => got.changed.includes(i.id));
-  if (payload.action === 'label_create' ? !got.created : changed.length === 0) return { ok: false, text: '이미 그렇게 돼 있어요.', say: true };
-  await insertMailCard(deps, {
-    userId,
-    payload: {
-      connectionId: payload.connectionId,
-      action: words.reverse,
-      label: payload.label,
-      items: changed,
-      ...(payload.action === 'trash' && got.inbox.length ? { inbox: got.inbox } : {}),
-      undo: true,
-    },
-    title: words.done(changed.length),
-    approveLabel: UNDO_LABEL,
-    account,
-  });
+  if (payload.action === 'label_create' ? !got.created : changed.length === 0) return { ok: false, text: ALREADY_TEXT, say: true };
+  const back: MailChangePayload = {
+    connectionId: payload.connectionId,
+    action: words.reverse,
+    label: payload.label,
+    items: changed,
+    ...(payload.action === 'trash' && got.inbox.length ? { inbox: got.inbox } : {}),
+    ...(got.from ? { from: got.from } : {}),
+    undo: true,
+  };
+  try {
+    await insertMailCard(deps, { userId, payload: back, title: words.done(changed.length), approveLabel: UNDO_LABEL, account });
+  } catch (e) {
+    // 「되돌리기」를 남기지 못하면 바꾼 것을 도로 돌려놓는다.
+    console.warn('[worker] 메일 되돌리기 카드 실패', { error: (e as Error).name });
+    await apply(deps, userId, back, '메일 바꾼 것 돌려놓기');
+    return { ok: false, text: FAILED_TEXT, say: true };
+  }
   return { ok: true, done: true };
 }
 
@@ -310,36 +318,22 @@ async function changeOne(deps: FeatureDeps, o: Request): Promise<Made> {
   return { ok: true, done: false, why: denied.length > 0 ? `${block}. 권한이 없는 계정의 메일은 다시 동의해야 바꾼다` : block };
 }
 
-/** [from] 상태인 카드를 [outcome] 으로 옮긴다. 하지 못한 것은 그 사이에 연결을 끊었으면 값을 지우고 닫는다. */
-async function close(deps: FeatureDeps, userId: string, actionId: string, from: PendingActionState[], outcome: Outcome): Promise<void> {
-  const envs = await deps.db.transaction(async (tx) => {
-    const [seen] = await tx.select({ payload: pendingActions.payload }).from(pendingActions).where(and(eq(pendingActions.id, actionId), eq(pendingActions.userId, userId))).limit(1);
-    const connectionId = (seen?.payload as Partial<MailChangePayload> | undefined)?.connectionId;
-    let final = outcome;
-    let wipe = false;
-    if (outcome.state !== 'done' && connectionId) {
-      const [conn] = await tx.select({ status: connections.status }).from(connections).where(eq(connections.id, connectionId)).for('share');
-      if (!conn || conn.status === 'disconnecting') {
-        final = { state: 'expired', text: DISCONNECTED_TEXT };
-        wipe = true;
-      }
-    }
-    const [a] = await tx.select().from(pendingActions).where(and(eq(pendingActions.id, actionId), eq(pendingActions.userId, userId))).for('update');
-    if (!a || !from.includes(a.state)) return [] as Envelope[];
-    const version = a.version + 1;
-    await tx.update(pendingActions).set({ state: final.state, version, ...(wipe ? { payload: {} } : {}) }).where(eq(pendingActions.id, a.id));
-    const [card] = await tx.select({ id: cards.id }).from(cards).where(eq(cards.actionId, a.id)).limit(1);
-    if (!card) return [];
-    const ops: PatchOp[] = [
-      { op: 'replace', path: '/status', value: final.state },
-      { op: 'replace', path: '/statusText', value: final.text },
-      { op: 'replace', path: '/version', value: version },
-      ...(final.state === 'failed' ? ([{ op: 'replace', path: '/approveLabel', value: (a.payload as MailChangePayload).undo ? '다시 되돌리기' : RETRY_LABEL }] as PatchOp[]) : []),
-      ...(wipe ? ([{ op: 'replace', path: '/items', value: [] }, { op: 'replace', path: '/label', value: null }, { op: 'replace', path: '/account', value: null }] as PatchOp[]) : []),
-    ];
-    return [(await patchCardTx(tx, { userId, cardId: card.id, ops })).env];
+const close = (deps: FeatureDeps, userId: string, actionId: string, from: PendingActionState[], outcome: Outcome): Promise<void> =>
+  closeCard(deps, {
+    userId,
+    actionId,
+    from,
+    outcome,
+    retryLabel: (a) => ((a.payload as MailChangePayload).undo ? '다시 되돌리기' : RETRY_LABEL),
+    wipeOps: [{ op: 'replace', path: '/items', value: [] }, { op: 'replace', path: '/label', value: null }, { op: 'replace', path: '/account', value: null }],
   });
-  for (const env of envs) await publishEnvelope(deps.redis, userId, env);
+
+/** 원래와 다른 곳으로 가거나 일부만 돌아간 것은 그대로 말한다. 폴더를 남기지 않은 Outlook 의 것은 받은 편지함으로 간다. */
+function undoneText(provider: string, payload: MailChangePayload, changed: string[], wanted: number): string {
+  let moved = '';
+  if (provider === 'microsoft' && payload.action === 'untrash' && changed.some((id) => !payload.inbox?.includes(id) && !payload.from?.[id])) moved = '받은 편지함으로 옮겨 ';
+  if (provider === 'microsoft' && payload.action === 'archive') moved = '보관함으로 옮겨 ';
+  return changed.length < wanted ? `${moved}${changed.length}통만 되돌렸어요` : `${moved}${UNDONE_TEXT}`;
 }
 
 async function changeApproved(deps: FeatureDeps, job: { userId: string; actionId: string }): Promise<void> {
@@ -351,18 +345,27 @@ async function changeApproved(deps: FeatureDeps, job: { userId: string; actionId
   if (!action) return;
   const payload = action.payload as MailChangePayload;
   const finish = (outcome: Outcome) => close(deps, job.userId, action.id, ['approved'], outcome);
-  const [conn] = await deps.db.select({ status: connections.status, mailOn: connections.mailOn }).from(connections).where(and(eq(connections.id, payload.connectionId), eq(connections.userId, job.userId))).limit(1);
+  const [conn] = await deps.db.select({ status: connections.status, mailOn: connections.mailOn, provider: connections.provider }).from(connections).where(and(eq(connections.id, payload.connectionId), eq(connections.userId, job.userId))).limit(1);
   if (!conn || conn.status === 'disconnecting') return finish({ state: 'expired', text: DISCONNECTED_TEXT });
   if (!conn.mailOn) return finish({ state: 'failed', text: '메일을 꺼 두어 하지 않았어요' });
+  let got: Awaited<ReturnType<typeof apply>>;
   try {
-    await apply(deps, job.userId, payload, '메일 바꾸기');
+    got = await apply(deps, job.userId, payload, '메일 바꾸기');
   } catch (e) {
     const reason = e instanceof ConnectionClosed ? e.reason : 'error';
     console.warn('[worker] 메일 바꾸기 실패', { reason, error: (e as Error).name });
     return finish({ state: 'failed', text: reason === 'locked' ? LOCKED_TEXT : reason === 'reconnect' ? RECONNECT_TEXT : payload.undo ? UNDO_FAILED_TEXT : FAILED_TEXT });
   }
-  const left = payload.items.length - (payload.exclude?.length ?? 0);
-  await finish({ state: 'done', text: payload.undo ? UNDONE_TEXT : WORDS[payload.action as MailAction].done(left) });
+  if (!payload.undo) {
+    // 라벨만 만드는 것은 바뀐 메일이 없어도 한 일이 있다.
+    const count = payload.action === 'label_create' ? got.wanted : got.changed.length;
+    const nothing = count === 0 && !(payload.action === 'label_create' && got.created);
+    return finish({ state: 'done', text: nothing ? ALREADY_TEXT : WORDS[payload.action as MailAction].done(count) });
+  }
+  // 새로 만든 라벨을 지우는 되돌리기는 바뀐 메일이 없다.
+  if (payload.action === 'label_delete') return finish({ state: 'done', text: UNDONE_TEXT });
+  if (got.changed.length === 0) return finish({ state: 'expired', text: UNDO_FAILED_TEXT });
+  await finish({ state: 'done', text: undoneText(conn.provider, payload, got.changed, got.wanted) });
 }
 
 /** 24시간 지난 카드를 닫고, job 을 잃은 승인 카드를 다시 넣고, 오래전에 닫힌 카드의 값을 비운다. */

@@ -5,7 +5,7 @@ import { ACCOUNT_DELETED } from '@pickle/protocol';
 import { and, eq, gt, isNull } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { authTickets, devices, sessions, type Db } from '@pickle/db';
-import { cutLive, publishSessionCut } from '@pickle/events';
+import { cutLive, forgetLocation, publishSessionCut } from '@pickle/events';
 import type { AppContext } from '../app.js';
 import { requireAuth } from '../auth.js';
 import { ApiError, sendError } from '../http.js';
@@ -130,7 +130,10 @@ export function registerSessionRoutes(app: FastifyInstance, ctx: AppContext): vo
     const at = new Date(now());
     await db.transaction(async (tx) => {
       const [s] = await tx.update(sessions).set({ revokedAt: at }).where(and(eq(sessions.id, sessionId), eq(sessions.userId, userId))).returning({ deviceId: sessions.deviceId });
-      if (s?.deviceId) await tx.update(devices).set({ fcmToken: null }).where(and(eq(devices.id, s.deviceId), eq(devices.userId, userId)));
+      if (s?.deviceId) {
+        await tx.update(devices).set({ fcmToken: null }).where(and(eq(devices.id, s.deviceId), eq(devices.userId, userId)));
+        await forgetLocation(tx, userId, [s.deviceId]);
+      }
     });
     await publishSessionCut(ctx.redis, [sessionId]);
     await clearTransfer(ctx.redis, userId);

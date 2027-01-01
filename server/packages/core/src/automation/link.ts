@@ -11,12 +11,13 @@ import { isKorean } from '../base/phonebook.js';
 import { dropStalePending, makePending, takePending } from './made.js';
 import type { FeatureDeps, WorkerFeature } from '../base/feature.js';
 import { emit } from '../connect/events.js';
-import { accountFrom, accountOf, ConnectionClosed, exchangeCode, oauthApp, recordName, OAUTH_SITES, revokeGoogle, revokeToken, type TokenAnswer } from '../connect/google.js';
+import { accountFrom, accountOf, ConnectionClosed, exchangeCode, oauthApp, OAUTH_SITES, revokeGoogle, revokeToken, type TokenAnswer } from '../connect/google.js';
 import { NODE_FLOW, nodeOAuth } from '../connect/node.js';
 import { dropSealedSetup } from '../connect/setupSealed.js';
 import { ImapError, imapLogin, nodeNaver, openAppPassword } from '../connect/imap.js';
 import { markReconnect, offerConnectCard } from '../connect/reconnect.js';
 import { connectedServices } from '../connect/state.js';
+import { recordName } from '../base/recordName.js';
 
 type Job<K extends ConnectJob['kind']> = Extract<ConnectJob, { kind: K }>;
 type Connection = typeof connections.$inferSelect;
@@ -334,7 +335,11 @@ async function complete(deps: FeatureDeps, job: Job<'complete'>): Promise<void> 
   const provider: ConnectProvider = flow.appChallenge === NAVER_FLOW ? 'naver' : flow.provider;
   try {
     const row = provider === 'naver' ? await saveNaver(deps, flow, JSON.parse(flow.code!) as NaverFlowPayload) : await saveOAuth(deps, flow, provider, flow.code!);
-    await linked(deps, job.userId, provider, row, flow.state);
+    // 연결은 이미 저장됐다. 뒤따르는 일이 실패해도 연결하지 못했다고 하지 않고, 첫 읽기는 한 번 더 세워 본다.
+    await linked(deps, job.userId, provider, row, flow.state).catch(async (e: Error) => {
+      console.warn('[worker] 연결 뒤처리 실패', { provider, error: e.name });
+      await queueRead(deps, job.userId, row).catch(() => {});
+    });
   } catch (e) {
     const reason = e instanceof Rejected ? e.reason : 'failed';
     console.warn('[worker] 연결 실패', { provider, reason, error: (e as Error).name });

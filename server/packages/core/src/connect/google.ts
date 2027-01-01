@@ -1,5 +1,4 @@
 // 구글·Microsoft OAuth 의 worker 쪽: 코드 교환·회수와 연결의 access token 열기(명세 06 §7·§12). 토큰은 로그에 남기지 않는다.
-import { randomInt } from 'node:crypto';
 import { and, eq } from 'drizzle-orm';
 import { connections, vaultKeys } from '@pickle/db';
 import { isOAuthProvider, type ConnectSettings, type OAuthProvider } from '@pickle/protocol';
@@ -9,10 +8,7 @@ import { bearerFetch, type AuthedFetch } from './authed.js';
 import { ConnectionClosed } from './closed.js';
 import { nodeFetch, nodeOAuth } from './node.js';
 import { markReconnect } from './reconnect.js';
-
-/** 보관 기록의 이름. */
-const NAME_CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
-export const recordName = (): string => `CONN_${Array.from({ length: 8 }, () => NAME_CHARS[randomInt(NAME_CHARS.length)]).join('')}`;
+import { recordName } from '../base/recordName.js';
 
 export const GOOGLE_SITE = 'googleapis.com';
 export const MICROSOFT_SITE = 'graph.microsoft.com';
@@ -197,15 +193,8 @@ async function accessOf(deps: OpenDeps, o: { userId: string; connectionId: strin
 }
 
 /**
- * 연결의 access token 을 연다. 일 하나(묶음·look_up·실행)를 시작할 때 한 번 부르고 메모리에만 둔다.
+ * 연결의 자격으로 보내는 요청 함수. 일 하나(묶음·look_up·실행)를 시작할 때 한 번 부르고 메모리에만 둔다.
  * `invalid_grant` 와 바뀐 암호화 키는 「다시 연결 필요」로 바꾸고 던진다.
- */
-export async function openOAuthAccess(deps: OpenDeps, o: { userId: string; connectionId: string; context: string }): Promise<string> {
-  return accessOf(deps, o, await openRow(deps, o));
-}
-
-/**
- * 연결의 자격으로 보내는 요청 함수. 일 하나 동안 쓴다.
  * 노드를 거치는 배포에서는 접근이 켜져 있는지만 보고, 토큰은 노드에 둔 채 보낸다.
  */
 export async function openOAuth(deps: OpenDeps, o: { userId: string; connectionId: string; context: string }): Promise<AuthedFetch> {

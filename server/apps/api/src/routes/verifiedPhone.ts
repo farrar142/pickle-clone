@@ -13,6 +13,8 @@ import { requireAuth, type AuthInfo } from '../auth.js';
 import { ApiError, sendError } from '../http.js';
 import type { AppContext } from '../app.js';
 
+export const smsText = (code: string) => `[Pickle] 인증 코드 ${code}. 5분 안에 넣어 주세요. 요청하지 않았다면 무시하세요.`;
+
 const URL = '/v1/me/verified-phone';
 const CODE_TTL = 300;
 const RESEND = 60;
@@ -42,7 +44,6 @@ const ERRORS: Record<Exclude<PhoneIdentityErrorCode, 'verification_required'>, [
 };
 const fail = (code: keyof typeof ERRORS, extra: Record<string, unknown> = {}) => new ApiError(ERRORS[code][0], code, ERRORS[code][1], extra);
 
-const smsText = (code: string) => `[Pickle] 인증 코드 ${code}. 5분 안에 넣어 주세요. 요청하지 않았다면 무시하세요.`;
 
 async function sends(db: DbExecutor, ...where: SQL[]): Promise<number> {
   const [row] = await db.select({ n: count() }).from(smsSends).where(and(...where));

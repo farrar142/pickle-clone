@@ -2,7 +2,7 @@
 import { and, desc, eq, gt, isNull, or } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { appendEvent, memories } from '@pickle/db';
-import { publishEnvelope, type Envelope } from '@pickle/events';
+import { bumpShareVersion, publishEnvelope, type Envelope } from '@pickle/events';
 import { UPCOMING_KEEP_MS, type WireMemory } from '@pickle/protocol';
 import type { AppContext } from '../app.js';
 import { requireAuth } from '../auth.js';
@@ -20,6 +20,8 @@ export function registerMemoryRoutes(app: FastifyInstance, ctx: AppContext): voi
   const live = (userId: string) => and(eq(memories.userId, userId), isNull(memories.deletedAt));
   const one = (userId: string, id: string) => and(live(userId), eq(memories.id, id));
   const changed = async (userId: string) => {
+    // 도는 피클끼리 대화 차례가 옛 기억을 내보내지 않게 한다.
+    await db.transaction((tx) => bumpShareVersion(tx, userId));
     const ev = await appendEvent(db, userId, 'memory.updated', {});
     await publishEnvelope(redis, userId, { id: ev.seq, type: ev.type, ts: ev.createdAt.toISOString(), payload: ev.payload } as Envelope);
   };

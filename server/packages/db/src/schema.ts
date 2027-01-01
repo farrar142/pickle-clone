@@ -982,6 +982,8 @@ export const diaries = pgTable(
     outsideAt: bigint('outside_at', { mode: 'number' }),
     createdAt: createdAt(),
     deletedAt: ts('deleted_at'),
+    /** 사용자가 직접 고친 때. 되돌리기가 이 일기는 지우지 않는다. */
+    editedAt: ts('edited_at'),
   },
   (t) => [index('diaries_user_idx').on(t.userId)],
 );

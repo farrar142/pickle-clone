@@ -4,7 +4,7 @@ import type { MailAddress, MailBox, MailMessage as ImapMessage, NaverMail } from
 import type { NodeNaver } from '@pickle/core/connect/imapNode.js';
 import { SmtpError, smtpSend } from '@pickle/core/connect/smtp.js';
 import type { ConnectSettings } from '@pickle/protocol';
-import { VaultError } from '@pickle/vault';
+import { sentNothing } from '@pickle/vault';
 import { rfc822 } from './mime.js';
 import { MailNotSent, type MailMessage, type MailQuery, type MailSink, type MailSource, type MailSummary } from './mail.js';
 
@@ -157,7 +157,7 @@ export const nodeSubmit = (node: Pick<NodeNaver, 'submit'>): NaverAccount['submi
   try {
     accepted = await node.submit(recipients, data);
   } catch (e) {
-    if (e instanceof VaultError && e.code === 'too_large') throw new MailNotSent('too large');
+    if (sentNothing(e)) throw new MailNotSent('not sent');
     throw e;
   }
   if (!accepted) throw new MailNotSent('rejected', NAVER_SEND_FAILED_TEXT);

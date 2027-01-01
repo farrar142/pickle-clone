@@ -173,5 +173,7 @@ jobs:
           [ "$(cat deploy/vault-node/image)" = "$IMAGE@$built" ]
       - run: pnpm install --frozen-lockfile
       - run: deploy/vault-node/test.sh
+      # 큰 첨부를 vault-gate 와 노드(시험 CA 이미지)를 거쳐 보낸다.
+      - run: VAULT_LARGE=1 deploy/vault-node/test.sh
       - run: docker build -f server/Dockerfile -t pickle-vault-test .
       - run: APP_IMAGE=pickle-vault-test deploy/vault-node/gate_test.sh

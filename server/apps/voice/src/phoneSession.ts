@@ -22,6 +22,7 @@ import { PracticeLine, userIdentity, type DialRequest, type DialResult, type Pho
 import { peerMemories } from '@pickle/core/peer/memories.js';
 import { createOutboundGuard } from '@pickle/core/peer/speaker.js';
 import { Conversation, PHRASES, type Clock, type TurnRequest } from './conversation.js';
+import { callTimers } from './callTimers.js';
 import { runRealCall } from './realCall.js';
 import { resultOf } from '@pickle/core/phone/phoneResult.js';
 import { ttsIn } from './spokenLanguage.js';
@@ -159,18 +160,7 @@ export async function runPhoneSession(deps: PhoneSessionDeps, call: { userId: st
   let over = false;
   let settle!: () => void;
   const finished = new Promise<void>((resolve) => (settle = resolve));
-  const timers = new Set<() => void>();
-  const after = (ms: number, fn: () => void) => {
-    const cancel = clock.after(Math.max(0, ms), () => {
-      timers.delete(cancel);
-      if (!over) fn();
-    });
-    timers.add(cancel);
-    return () => {
-      cancel();
-      timers.delete(cancel);
-    };
-  };
+  const { after, cancelAll } = callTimers(clock, () => over);
 
   let session: SttSession | null = null;
   let hear: ((pcm: Int16Array) => Promise<string | null>) | null = null;
@@ -359,8 +349,7 @@ export async function runPhoneSession(deps: PhoneSessionDeps, call: { userId: st
     if (over) return;
     over = true;
     ended.abort();
-    for (const cancel of timers) cancel();
-    timers.clear();
+    cancelAll();
     openGate();
     try {
       await conversation.stop(how.kind === 'external' ? how.phrase : undefined);

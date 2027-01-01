@@ -227,7 +227,7 @@ class PushNotifyTest {
 
     @Test
     fun 하지_못한_일은_제목이_하지_못했어요이고_본문에서_되풀이하지_않는다() {
-        for (data in listOf(DONE + ("summary" to "하지 못했어요 · 가게가 닫혀 있었어요."), DONE + ("status" to "failed") + ("summary" to "가게가 닫혀 있었어요."), DONE + ("summary" to "Couldn’t do it · 가게가 닫혀 있었어요."), DONE + ("summary" to "できませんでした · 가게가 닫혀 있었어요."))) {
+        for (data in listOf(DONE + ("summary" to "하지 못했어요 · 가게가 닫혀 있었어요."), DONE + ("status" to "failed") + ("summary" to "가게가 닫혀 있었어요."), DONE + ("summary" to "Couldn’t do it · 가게가 닫혀 있었어요."), DONE + ("summary" to "できませんでした · 가게가 닫혀 있었어요."), DONE + ("summary" to "無法完成 · 가게가 닫혀 있었어요."), DONE + ("summary" to "Yapılamadı · 가게가 닫혀 있었어요."))) {
             context.getSystemService(NotificationManager::class.java).cancelAll()
             PushNotifier(context).handle(data)
             val n = nm.allNotifications.single()

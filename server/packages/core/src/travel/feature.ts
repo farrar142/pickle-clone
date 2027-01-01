@@ -5,7 +5,7 @@ import { and, eq } from 'drizzle-orm';
 import { jsonSchema, tool, type ToolSet } from 'ai';
 import type { AgentCall } from '@pickle/agent';
 import { artifacts, messages, users } from '@pickle/db';
-import { postMessage, recordArtifact, userLocale } from '@pickle/events';
+import { TEMPORARY_MAP, postMessage, recordArtifact, userLocale } from '@pickle/events';
 import { DEFAULT_TIME_ZONE } from '@pickle/protocol';
 import { artifactKey } from '@pickle/storage';
 import type { FeatureDeps, WorkerFeature } from '../base/feature.js';
@@ -102,7 +102,7 @@ export function createTravelFeature(services: TravelServices, here: Here = devic
   const guide = `날씨·길·교통 가운데 도구가 있는 것(${names.join('·')})은 컴퓨터 도구로 검색하지 않고 먼저 그 도구를 부른다. 결과가 찾지 못했다고 할 때만 웹에서 찾는다. 답 끝에 결과의 출처와 조회 시각을 붙인다. 찾지 못한 수치나 경로는 지어내지 않는다.`;
 
   /** 지도를 대화에 올린다. 못 올려도 글 답은 그대로다. */
-  async function postMap(deps: FeatureDeps, o: { userId: string; key: string; taskId?: string }, drawing: MapDrawing, lang: Lang, source: string): Promise<boolean> {
+  async function postMap(deps: FeatureDeps, o: { userId: string; key: string; taskId?: string }, drawing: MapDrawing, lang: Lang, source: string, temporary: boolean): Promise<boolean> {
     const { db, redis, store } = deps;
     if (!services.map || !store) return false;
     const clientId = `map:${o.key}`;
@@ -112,7 +112,7 @@ export function createTravelFeature(services: TravelServices, here: Here = devic
       if (had) return true;
       const image = await services.map.draw(drawing, lang);
       const name = `${FILE_NAME[lang]}.${image.mime.split('/')[1] ?? 'png'}`;
-      const objectKey = artifactKey(o.userId, `map-${createHash('sha256').update(o.key).digest('hex').slice(0, 24)}`, name);
+      const objectKey = artifactKey(o.userId, `${temporary ? TEMPORARY_MAP : 'map'}-${createHash('sha256').update(o.key).digest('hex').slice(0, 24)}`, name);
       await store.put(objectKey, image.bytes, image.mime);
       const art = await recordArtifact(db, redis, { userId: o.userId, taskId: o.taskId ?? null, name, mime: image.mime, size: image.bytes.byteLength, objectKey, data: image.bytes });
       const { message } = await postMessage(db, redis, { userId: o.userId, role: 'pickle', kind: 'file', body: { artifactId: art.id, name: art.name, mime: art.mime, size: art.size, map: true, source }, clientId });
@@ -144,6 +144,7 @@ export function createTravelFeature(services: TravelServices, here: Here = devic
     let text: string;
     let source: string;
     let drawing: MapDrawing;
+    let temporary = false;
     try {
       if (call.name === GET_WEATHER) {
         const found = await services.weather!.read(origin, lang);
@@ -160,6 +161,7 @@ export function createTravelFeature(services: TravelServices, here: Here = devic
         text = call.name === GET_TRAFFIC ? trafficText(originName, to, found) : routeText(originName, to, mode, found);
         source = found.source ?? services.route!.source;
         drawing = { markers: found.ends, line: found.line };
+        temporary = !!found.temporary && !!found.line;
       }
     } catch (e) {
       console.warn(JSON.stringify({ level: 'warn', event: 'travel_lookup_failed', tool: call.name, error: e instanceof Error ? e.message.slice(0, 40) : typeof e }));
@@ -167,7 +169,7 @@ export function createTravelFeature(services: TravelServices, here: Here = devic
     }
     const [user] = await deps.db.select({ timezone: users.timezone }).from(users).where(eq(users.id, o.userId)).limit(1);
     const time = new Intl.DateTimeFormat('en-GB', { timeZone: user?.timezone ?? DEFAULT_TIME_ZONE, hour: '2-digit', minute: '2-digit' }).format(deps.now());
-    const shown = await postMap(deps, o, drawing, lang, `${source} · ${time}`);
+    const shown = await postMap(deps, o, drawing, lang, `${source} · ${time}`, temporary);
     return { ok: true, label: done, text: `${text}\n출처: ${source} · 조회 시각 ${time}${shown ? '\n지도는 대화에 올렸다.' : ''}` };
   }
 

@@ -1,5 +1,6 @@
 /** 채팅에 보내는 화면 사진에서 카드 번호·비밀번호·인증번호가 보이는 칸을 가린다(명세 21 §16.18). */
 import type { Page } from 'playwright-core';
+import { luhn } from '@pickle/protocol';
 
 export interface MaskCandidate {
   tag: string;
@@ -16,16 +17,6 @@ export interface MaskCandidate {
 const SECRET_NAME = /passw|card[\s_-]?(no|num)|cc[\s_-]?(num|csc|exp)|cvc|cvv|\botp\b|one[\s_-]?time|pin[\s_-]?(no|code|num)|비밀\s*번호|인증\s*(번호|코드)|카드\s*번호|보안\s*코드|パスワード|暗証|認証(番号|コード)|カード番号/i;
 const INLINE_SECRET = new RegExp(`(?:${SECRET_NAME.source})[^\\d]{0,12}\\d{3,}`, 'i');
 const CARD_RUN = /(?:\d[ -]?){12,18}\d/g;
-
-function luhn(digits: string): boolean {
-  let sum = 0;
-  for (let i = 0; i < digits.length; i++) {
-    let d = Number(digits[digits.length - 1 - i]);
-    if (i % 2 === 1) d = d * 2 > 9 ? d * 2 - 9 : d * 2;
-    sum += d;
-  }
-  return sum % 10 === 0;
-}
 
 const hasCardNumber = (text: string): boolean => (text.match(CARD_RUN) ?? []).some((run) => luhn(run.replace(/\D/g, '')));
 

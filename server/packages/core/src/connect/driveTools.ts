@@ -5,6 +5,7 @@ import { and, asc, eq, isNull, ne, or } from 'drizzle-orm';
 import { material, type AgentCall } from '@pickle/agent';
 import { artifacts, connections, messages, notRewound, tasks } from '@pickle/db';
 import { actionModes, type ActionKey } from '@pickle/protocol';
+import { sentNothing } from '@pickle/vault';
 import type { ApprovedCall, FeatureDeps, ToolConfirm, WorkerFeature } from '../base/feature.js';
 import { markTask, readNow } from '../base/marks.js';
 import { DriveError, driveClient, driveNative, driveShape, type DriveFile } from './drive.js';
@@ -62,6 +63,26 @@ const LABELS: Record<string, [string, string]> = {
   [UPLOAD_DRIVE_FILE]: ['드라이브에 올렸어요', '드라이브에 올리지 못했어요'],
   [EDIT_DRIVE_FILE]: ['드라이브 문서를 고쳤어요', '드라이브 문서를 고치지 못했어요'],
 };
+
+/** 쓰기를 보냈는데 됐는지 알 수 없을 때. */
+const UNKNOWN_LABELS: Record<string, string> = {
+  [UPLOAD_DRIVE_FILE]: '드라이브에 올렸는지 확인하지 못했어요',
+  [EDIT_DRIVE_FILE]: '드라이브 문서를 고쳤는지 확인하지 못했어요',
+};
+const UNKNOWN_TEXT = '드라이브에 반영됐는지 확인하지 못했다. 했다고도 하지 못했다고도 말하지 말고, 드라이브에서 확인해 달라고 한다. 다시 부르지 않는다.';
+
+/** 받지 않은 것이 분명한 실패. */
+const refused = (e: unknown): boolean => e instanceof ConnectionClosed || sentNothing(e) || (e instanceof DriveError && e.status >= 400 && e.status < 500 && e.status !== 408);
+
+/** 답을 못 받은 쓰기는 드라이브에서 다시 읽는다. 거기서도 못 찾으면 `null`(모른다). */
+async function written(drive: ReturnType<typeof driveClient>, op: string, write: Promise<DriveFile>): Promise<DriveFile | null> {
+  try {
+    return await write;
+  } catch (e) {
+    if (refused(e)) throw e;
+    return (await drive.done(op).catch(() => undefined)) ?? null;
+  }
+}
 
 const textOf = (v: unknown): string => (typeof v === 'string' ? v.trim() : '');
 const inputOf = (call: AgentCall) => (call.input ?? {}) as { query?: unknown; fileId?: unknown; artifactId?: unknown; offset?: unknown; edits?: unknown; overwrite?: unknown };
@@ -189,11 +210,13 @@ export function createDriveFeature(env: Record<string, string | undefined> = pro
       if (!approved || approved.serverId !== 'drive' || approved.tool !== got.id) return failed(no, '허락 카드 없이는 하지 않는다. 했다고 말하지 않는다.');
       if (approved.hash !== hashOf(call, got.version)) return failed(no, '허락을 받은 뒤 파일이나 내용이 달라져 하지 않았다. 다시 부르면 새 카드로 묻는다.');
     }
+    const unknown = failed(UNKNOWN_LABELS[call.name]!, UNKNOWN_TEXT);
     if (call.name === UPLOAD_DRIVE_FILE) {
       const art = (await artifactOf(deps, userId, got.id))!;
       const data = await deps.store?.get(art.objectKey);
       if (!data) return failed(no, '파일을 읽지 못했다.');
-      const made = await drive.create(art.name, art.mime, data, op);
+      const made = await written(drive, op, drive.create(art.name, art.mime, data, op));
+      if (!made) return unknown;
       return done(yes, `드라이브에 올렸다. fileId=${got.connection.id}/${made.id}`);
     }
     const file = await drive.meta(got.id.split('/')[1]!);
@@ -203,11 +226,12 @@ export function createDriveFeature(env: Record<string, string | undefined> = pro
     const result = await editFile(extractorUrl, await drive.download(file), typeof edits === 'string' ? JSON.parse(edits) : edits, send);
     if (!result.ok) return failed(no, editFailure(result));
     if (driveNative(file) && !overwrite) {
-      const made = await drive.copy(`${file.name} (2)`, file.mimeType, mime, result.data, op);
+      const made = await written(drive, op, drive.copy(`${file.name} (2)`, file.mimeType, mime, result.data, op));
+      if (!made) return unknown;
       return done(yes, `원본은 그대로 두고 고친 사본을 만들었다. fileId=${got.connection.id}/${made.id}. 원본을 덮어쓰지 않았다고 말한다.`);
     }
     if (!driveNative(file) && file.headRevisionId) await drive.keepRevision(file.id, file.headRevisionId);
-    await drive.update(file.id, mime, result.data, op);
+    if (!(await written(drive, op, drive.update(file.id, mime, result.data, op)))) return unknown;
     return done(yes, driveNative(file) ? '원본을 덮어썼다. 서식이 일부 빠졌을 수 있다고 말한다.' : '드라이브의 파일을 고쳤다. 이전 버전은 드라이브에 남는다.');
   }
 

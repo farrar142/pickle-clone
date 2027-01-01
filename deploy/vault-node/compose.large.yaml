@@ -1,0 +1,24 @@
+# 큰 첨부 왕복 시험용. compose.test.yaml 에 겹친다. 시험 CA 를 믿는 노드 이미지와 가짜 메일·드라이브 서버.
+services:
+  vault-node:
+    environment:
+      CREDENTIAL_ENCLAVE_TEST_CA_FILE: /certs/ca.crt
+    volumes:
+      - ${VAULT_LARGE_CERTS:?}:/certs:ro
+
+  providers:
+    image: mirror.gcr.io/library/node:22-alpine
+    command: ["node", "/app/large-providers.mjs"]
+    volumes:
+      - ${VAULT_LARGE_CERTS:?}:/certs:ro
+      - ./large-providers.mjs:/app/large-providers.mjs:ro
+    networks:
+      default:
+        aliases: [providers.test, smtp.naver.com]
+    ports:
+      - "127.0.0.1::8081"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8081/received"]
+      interval: 1s
+      timeout: 5s
+      retries: 30

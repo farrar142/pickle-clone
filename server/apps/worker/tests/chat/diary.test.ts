@@ -76,6 +76,29 @@ describe('함께한 추억', () => {
     expect(await writeDiary(deps, userId, 2)).toBe(false);
   });
 
+  it('쓰는 사이에 되돌린 말이 들었으면 버린다', async () => {
+    const userId = await newUser();
+    const first = await post(userId, 'user', '곧 지울 말');
+    for (let i = 0; i < 31; i++) await post(userId, 'user', `잡담 ${i}`);
+    const slow = {
+      model: () => {
+        const model = scripted.router.model('main') as object;
+        return new Proxy(model, {
+          get: (target, key) =>
+            key === 'doStream' || key === 'doGenerate'
+              ? async (...args: unknown[]) => {
+                  await e.t.db.update(messages).set({ rewoundAt: now }).where(eq(messages.id, first.id));
+                  return (Reflect.get(target, key) as (...a: unknown[]) => unknown).apply(target, args);
+                }
+              : Reflect.get(target, key),
+        });
+      },
+    };
+    replies = [JSON.stringify({ title: '일', body: '이야기' })];
+    expect(await writeDiary({ ...features.deps, router: slow as never }, userId, 2)).toBe(false);
+    expect(await written(userId)).toEqual([]);
+  });
+
   it('관련 있는 일기만 답에 넣고, 잊어 달라면 지운다. 여럿이면 묻는다', async () => {
     const userId = await newUser();
     const add = (title: string, body: string, endSeq: number) => e.t.db.insert(diaries).values({ userId, title, body, fromDate: '2026-12-20', toDate: '2026-12-20', endSeq });

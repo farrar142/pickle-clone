@@ -3,7 +3,7 @@ package app.pickleclone.push
 /** 서버가 작업 끝에 보내는 FCM 데이터 메시지(`type=task_done`). 모르는 종류나 빠진 값이면 null. */
 data class TaskDonePush(val taskId: String, val cardId: String, val title: String, val ok: Boolean, val summary: String) {
     companion object {
-        private val UNABLE = listOf("하지 못했어요", "Couldn’t do it", "できませんでした")
+        private val UNABLE = listOf("하지 못했어요", "Couldn’t do it", "できませんでした", "無法完成", "Yapılamadı")
 
         fun from(data: Map<String, String>): TaskDonePush? {
             if (data["type"] != "task_done") return null

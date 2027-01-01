@@ -6,7 +6,7 @@ import { automationUsage, heldNotices, messages, users } from '@pickle/db';
 import type { AutomationRunsResponse, AutomationsResponse } from '@pickle/protocol';
 import type { AppContext } from '../app.js';
 import { requireAuth } from '../auth.js';
-import { ApiError, sendError } from '../http.js';
+import { ApiError, handled } from '../http.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const STATUS: Record<ScheduleError['code'], number> = { invalid: 400, past: 400, not_found: 404, version: 409, limit: 409, revived: 409, disconnected: 409 };
@@ -24,17 +24,16 @@ export function registerAutomationRoutes(app: FastifyInstance, ctx: AppContext):
       method,
       url,
       preHandler: auth,
-      handler: async (req, reply) => {
+      handler: handled(async (req, reply) => {
         try {
           // 연결 기능이 꺼진 배포에는 자동화가 없다. 앱은 404 면 자동화 줄을 숨긴다.
           if (!ctx.connect.enabled) throw notFound();
           return await handler(req, reply, req.auth!.userId);
         } catch (e) {
-          if (e instanceof ApiError) return sendError(reply, e);
-          if (e instanceof ScheduleError) return sendError(reply, new ApiError(STATUS[e.code], e.code === 'invalid' ? 'invalid_request' : e.code, e.message));
+          if (e instanceof ScheduleError) throw new ApiError(STATUS[e.code], e.code === 'invalid' ? 'invalid_request' : e.code, e.message);
           throw e;
         }
-      },
+      }),
     });
 
   const automationId = (req: FastifyRequest): string => {
