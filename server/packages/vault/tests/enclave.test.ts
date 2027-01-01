@@ -114,6 +114,17 @@ describe('연결한 앱의 호출', () => {
 });
 
 describe('연결한 앱의 정의', () => {
+  it('폰이 여는 동의 주소는 정의에 https 출처로 적고, 동의 주소를 받으면 되돌린다', async () => {
+    const vault = secretVaultFromEnv('api', { VAULT_GATE_URL: 'http://vault-gate:8090', VAULT_GATE_API_TOKEN: 'fake', DEV_AUTHORIZE_OPEN: 'https://fake.test=http://127.0.0.1:55404' })!;
+    expect(vault.connected.definedAuthorizeUrl!('http://127.0.0.1:55404/auth')).toBe('https://fake.test/auth');
+    expect(vault.connected.definedAuthorizeUrl!('http://127.0.0.1:554040/auth')).toBe('http://127.0.0.1:554040/auth');
+    const fetch = async () => new Response(JSON.stringify({ authorization_url: 'https://fake.test/auth?state=s', state: 's' }));
+    const begun = await new EnclaveNodeVault({ url: 'http://gate.example', token, fetch, authorizeOpen: [['https://fake.test', 'http://127.0.0.1:55404']] }).connected.oauthBegin({
+      userId: 'u1', keyId: 'k1', definitions: { bytes: Buffer.from('{}'), sha256: 'fake-sha' }, provider: 'p', client: { clientId: 'c', clientSecret: '', redirectUri: 'http://app.example/cb' }, params: {}, operatorState: '',
+    });
+    expect(begun.authorizationUrl).toBe('http://127.0.0.1:55404/auth?state=s');
+  });
+
   it('노드의 규칙: 고를 수 없는 scope 는 scope_param 을 비우고, 경로 하나만 쓰는 곳은 exact 다', () => {
     const url = 'https://app.example/mcp';
     const made = oauthDefinitions('mcp_app', { authUrl: `${url}/authorize`, tokenUrl: 'https://app.example/token', revokeUrl: null, api: [{ url }] }, { secretless: true })!;

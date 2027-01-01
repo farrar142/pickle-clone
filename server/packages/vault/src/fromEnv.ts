@@ -13,8 +13,16 @@ const need = (env: NodeJS.ProcessEnv, key: string): string => {
 export function secretVaultFromEnv(role: 'api' | 'worker', env: NodeJS.ProcessEnv = process.env): EnclaveNodeVault | null {
   const url = env[VAULT_ENV.gateUrl];
   if (!url) return null;
-  return new EnclaveNodeVault({ url, token: need(env, role === 'api' ? VAULT_ENV.gateApiToken : VAULT_ENV.gateWorkerToken) });
+  const authorizeOpen = authorizePairs(env.DEV_AUTHORIZE_OPEN);
+  return new EnclaveNodeVault({ url, token: need(env, role === 'api' ? VAULT_ENV.gateApiToken : VAULT_ENV.gateWorkerToken), ...(authorizeOpen.length ? { authorizeOpen } : {}) });
 }
+
+/** 시험·스테이징의 가짜 제공사: `노드가 부르는 https 출처=폰이 여는 출처` 를 쉼표로. */
+const authorizePairs = (text = ''): Array<[string, string]> =>
+  text.split(',').flatMap((pair) => {
+    const [defined, open] = pair.split('=').map((part) => part.trim());
+    return defined && open ? [[defined, open] as [string, string]] : [];
+  });
 
 /** api 만 쓴다. `VAULT_GATE_URL` 이 없으면 `null`. */
 export function useLogReaderFromEnv(env: NodeJS.ProcessEnv = process.env): MinioUseLogReader | null {

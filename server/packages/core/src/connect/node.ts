@@ -29,7 +29,7 @@ export function nodeGoogle(google: GoogleSettings | null, vault: SecretVault | n
   const definitions = oauthDefinitions(
     GOOGLE_PROVIDER,
     {
-      authUrl: google.authUrl,
+      authUrl: vault.connected.definedAuthorizeUrl?.(google.authUrl) ?? google.authUrl,
       tokenUrl: google.tokenUrl,
       revokeUrl: google.revokeUrl,
       api: [

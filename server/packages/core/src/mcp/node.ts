@@ -18,12 +18,12 @@ export type NodeMcpRecord = VaultRecord & {
   mcp: { definitions: string; clientId: string; clientSecret?: string; refresh: boolean };
 };
 
-export function mcpDefinitions(server: Pick<McpServerConfig, 'url'>, oauth: Pick<McpOAuth, 'metadata' | 'client' | 'resource'>): Definitions | null {
+export function mcpDefinitions(server: Pick<McpServerConfig, 'url'>, oauth: Pick<McpOAuth, 'metadata' | 'client' | 'resource'>, node?: ConnectedVault): Definitions | null {
   const { metadata, client, resource } = oauth;
   const revokeUrl = (metadata as { revocation_endpoint?: string }).revocation_endpoint ?? null;
   return oauthDefinitions(
     MCP_NODE_PROVIDER,
-    { authUrl: metadata.authorization_endpoint, tokenUrl: metadata.token_endpoint, revokeUrl, api: [{ url: server.url }] },
+    { authUrl: node?.definedAuthorizeUrl?.(metadata.authorization_endpoint) ?? metadata.authorization_endpoint, tokenUrl: metadata.token_endpoint, revokeUrl, api: [{ url: server.url }] },
     { secretless: !client.client_secret, fixed: resource ? [['resource', resource]] : [] },
   );
 }
