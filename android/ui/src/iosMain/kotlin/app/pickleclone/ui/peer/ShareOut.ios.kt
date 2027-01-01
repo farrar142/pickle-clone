@@ -16,7 +16,6 @@ import platform.Foundation.NSData
 import platform.Foundation.NSString
 import platform.Foundation.NSURL
 import platform.Foundation.URLQueryAllowedCharacterSet
-import platform.Foundation.characterSetWithCharactersInString
 import platform.Foundation.create
 import platform.Foundation.stringByAddingPercentEncodingWithAllowedCharacters
 import platform.UIKit.UIApplication
