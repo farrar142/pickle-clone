@@ -14,6 +14,14 @@ describe('채팅에 적은 인증번호', () => {
     expect(typedLoginCode('2027년 예산은 1200만 원이고 다음 주에 다시 보자')).toBeNull();
   });
 
+  it('긴 말도 번호라고 하면 찾고, 돈·수량과 이름 속 숫자는 번호가 아니다', () => {
+    expect(typedLoginCode('문자로 온 번호가 482913인데 빨리 넣어 줘')?.code).toBe('482913');
+    expect(typedLoginCode('簡訊收到的驗證碼是 482913 請幫我輸入一下')?.code).toBe('482913');
+    expect(typedLoginCode('150000원 넘으면 취소해')).toBeNull();
+    expect(typedLoginCode('$1500 까지만')).toBeNull();
+    expect(typedLoginCode('iphone15')).toBeNull();
+  });
+
   it('카드가 없으면 이름을 대고 적은 번호만 가린다', () => {
     expect(maskNamedLoginCode('인증번호 482913 받았어')).toBe('인증번호 •••• 받았어');
     expect(maskNamedLoginCode('my verification code is 4821')).toBe('my verification code is ••••');

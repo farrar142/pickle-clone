@@ -9,9 +9,12 @@ import kotlinx.serialization.json.buildJsonObject
 class LoginCodeTest {
     @Test
     fun 번호를_건네는_글만_번호로_읽는다() {
-        assertEquals("482913", typedLoginCode("482913"))
-        assertEquals("482913", typedLoginCode("인증번호는 482 913 이에요"))
-        assertEquals("A1B2C3", typedLoginCode("A1B2C3"))
+        assertEquals(TypedCode("482913", "••••"), typedLoginCode("482913"))
+        assertEquals(TypedCode("482913", "인증번호는 •••• 이에요"), typedLoginCode("인증번호는 482 913 이에요"))
+        assertEquals("A1B2C3", typedLoginCode("A1B2C3")?.code)
+        assertEquals("482913", typedLoginCode("문자로 온 번호가 482913인데 빨리 넣어 줘")?.code)
+        assertNull(typedLoginCode("150000원 넘으면 취소해"))
+        assertNull(typedLoginCode("iphone15"))
         assertNull(typedLoginCode("2027년 1월에 제주도 가는 표를 알아봐 줘"))
         assertNull(typedLoginCode("고마워"))
     }
