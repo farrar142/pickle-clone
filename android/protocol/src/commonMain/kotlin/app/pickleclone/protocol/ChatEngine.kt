@@ -556,7 +556,7 @@ class ChatEngine(
                     held = null
                     val entry = OutboxEntry(again?.clientId ?: newClientId(), m.text, attachments = m.attachments, replyTo = _state.value.replying)
                     if (m.dictated.isNotEmpty()) dictation[entry.clientId] = m.dictated
-                    val lost = down && !hello
+                    val lost = cut()
                     if (!lost) {
                         outbox[entry.clientId] = entry
                         persistOutbox()
@@ -574,7 +574,7 @@ class ChatEngine(
                 is Msg.Retry -> {
                     val item = _state.value.items.firstOrNull { it.clientId == m.clientId && ((it.failed && !it.attachmentsMissing) || it.unconfirmed) }
                     // 연결이 없으면 실패한 말은 그대로 둔다.
-                    if (item != null && (hello || !down || !item.failed)) {
+                    if (item != null && (!cut() || !item.failed)) {
                         val entry = outbox[m.clientId] ?: OutboxEntry(m.clientId, item.text.orEmpty(), attachments = item.attachments, replyTo = item.replyTo)
                         outbox[m.clientId] = entry
                         persistOutbox()
@@ -693,7 +693,7 @@ class ChatEngine(
     private fun showCached() {
         val saved = cache.load() ?: return
         for (m in saved.messages) loadCardFromBody(m)
-        update { it.copy(items = saved.messages.map { m -> m.toItem() } + it.items.filter { p -> p.pending }, loaded = true, cards = cards.all()) }
+        update { it.copy(items = saved.messages.map { m -> m.toItem() } + it.items.filter { p -> p.pending || (p.failed && p.messageId == null) }, loaded = true, cards = cards.all()) }
     }
 
     /** 서버에서 대화 목록을 받는다. 못 받으면(오프라인) 받을 때까지 다시 시도한다. `null` 은 로그아웃. */
@@ -720,7 +720,7 @@ class ChatEngine(
         for (c in resp.openCards) cards.loadSnapshot(c.cardId, c.state, c.eventSeq)
         reconcileAnswers()
         noteServerTime(resp.serverTime)
-        update { it.copy(items = items + it.items.filter { p -> p.pending }, lastEventId = maxOf(it.lastEventId, resp.lastEventId), loaded = true, cards = cards.all(), older = olderAfter(resp), openCards = resp.openCards.map { c -> c.cardId }) }
+        update { it.copy(items = items + it.items.filter { p -> p.pending || (p.failed && p.messageId == null) }, lastEventId = maxOf(it.lastEventId, resp.lastEventId), loaded = true, cards = cards.all(), older = olderAfter(resp), openCards = resp.openCards.map { c -> c.cardId }) }
         saveCache()
     }
 
@@ -900,6 +900,9 @@ class ChatEngine(
             )
         }
     }
+
+    /** 끊겨 있다. 첫 대화 목록을 못 받는 동안도 같다. */
+    private fun cut() = !hello && (down || _state.value.connection == ConnectionState.Offline)
 
     /** 닿지 못한 말을 실패로 두고 마지막 것을 입력창에 돌려준다. */
     private fun giveBack(lost: List<OutboxEntry>) {
