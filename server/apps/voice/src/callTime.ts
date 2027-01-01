@@ -48,10 +48,10 @@ export function meterCall(o: CallMeter): () => Promise<void> {
   };
 
   const charge = async () => {
-    const now = clock.now();
-    const units = Math.ceil(((now - chargedUntil) * perMinute) / MINUTE);
-    chargedUntil = now;
-    if (units > 0) await chargeUsage(db, redis, userId, units, o.now(), settings);
+    // 1분 미만은 올린다. 미리 셈한 분 안에서는 더하지 않는다.
+    const minutes = Math.max(0, Math.ceil((clock.now() - chargedUntil) / MINUTE));
+    chargedUntil += minutes * MINUTE;
+    if (minutes > 0) await chargeUsage(db, redis, userId, minutes * perMinute, o.now(), settings);
   };
 
   const warn = async (byUsage: boolean) => {

@@ -123,8 +123,12 @@ export async function runCall(deps: AgentDeps, job: VoiceJob, shutdown: AbortSig
   }
 
   let finish!: (reason: CallEndReason | null, phrase?: string) => void;
+  let finishing = false;
   const finished = new Promise<{ reason: CallEndReason | null; phrase?: string }>((resolve) => {
-    finish = (reason, phrase) => resolve({ reason, ...(phrase ? { phrase } : {}) });
+    finish = (reason, phrase) => {
+      finishing = true;
+      resolve({ reason, ...(phrase ? { phrase } : {}) });
+    };
   });
   const cancels: Array<() => void> = [];
   let stopMeter = async () => {};
@@ -180,6 +184,8 @@ export async function runCall(deps: AgentDeps, job: VoiceJob, shutdown: AbortSig
       );
     } else {
       void deps.phrases.prepare(tts, voice, Object.values(PHRASES), over.signal);
+      const [speaker] = await db.select({ locale: users.locale }).from(users).where(eq(users.id, userId));
+      const locale = speaker?.locale ?? 'ko';
       const open = stt.open('ko').then((s) => (session = s));
       const bubble = async (n: number, role: 'user' | 'pickle', body: Record<string, unknown>, marks?: Marks) =>
         (await postMessage(db, redis, { userId, role, kind: 'text', body, clientId: `call:${callId}:${n}${role === 'pickle' ? ':reply' : ''}`, ...marks })).message.id;
@@ -213,11 +219,11 @@ export async function runCall(deps: AgentDeps, job: VoiceJob, shutdown: AbortSig
         joined = true;
         cancelJoin();
         if (!(await activateCall({ db, redis }, callId, deps.now().getTime()))) return finish(null);
+        // 여기까지 오는 사이에 끝난 통화는 셈을 시작하지 않는다.
+        if (finishing) return;
         const settings = deps.usage ?? usageSettings();
         if (settings.dailyUnits === 0) talk.start();
         else {
-          const [u] = await db.select({ locale: users.locale }).from(users).where(eq(users.id, userId));
-          const locale = u?.locale ?? 'ko';
           const bye = () => finish('usage_exhausted', localize(locale, USAGE_BYE_TEXT));
           stopMeter = meterCall({
             db,

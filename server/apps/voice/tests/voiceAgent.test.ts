@@ -262,17 +262,18 @@ describe('통화 시간과 사용량(명세 21 §3)', () => {
     expect(c.clock.now()).toBe(150_000);
     expect(await c.status()).toEqual({ status: 'ended', endReason: 'usage_exhausted' });
     expect(c.tts.spoken).toContain(USAGE_BYE_TEXT);
-    expect(await used(c.userId)).toBe(125_000);
+    // 마지막 30초는 1분으로 올린다.
+    expect(await used(c.userId)).toBe(150_000);
   });
 
-  it('중간에 끊으면 지난 만큼만 더한다', async () => {
+  it('중간에 끊으면 1분 미만을 올려 더한다', async () => {
     const c = await setup({ usage: limit(500_000) });
     const { done, minute } = await talking(c, 600_000);
     await minute(540_000);
     await c.clock.advance(30_000);
     await c.close('user');
     await done;
-    expect(await used(c.userId)).toBe(75_000);
+    expect(await used(c.userId)).toBe(100_000);
   });
 
   it('티켓 자동 사용이 켜져 있으면 알리지 않고 한 장을 써서 이어 간다', async () => {
