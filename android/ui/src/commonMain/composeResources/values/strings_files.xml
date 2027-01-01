@@ -18,4 +18,8 @@
     <string name="archive_make_web_say">웹 페이지를 만들고 싶어</string>
     <string name="archive_make_other">직접 적기</string>
     <string name="archive_make_send">만들기 요청</string>
+    <string name="video_save">동영상 저장</string>
+    <string name="video_saved">동영상을 저장했어요</string>
+    <string name="video_save_failed">동영상을 처리하지 못했어요</string>
+    <string name="video_load_failed">동영상을 불러오지 못했어요</string>
 </resources>

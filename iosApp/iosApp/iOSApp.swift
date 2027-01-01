@@ -24,7 +24,8 @@ struct iOSApp: App {
             widgetReloader: TimelineReloader(),
             liveUrl: setting("PickleLiveURL"),
             vaultNodeTrust: setting("PickleVaultNodeTrust"),
-            keySync: setting("PickleKeySync")
+            keySync: setting("PickleKeySync"),
+            alarms: PickleAlarms()
         )
         self.pickle = pickle
         // 위젯 버튼의 인텐트는 앱 프로세스에서 돈다.

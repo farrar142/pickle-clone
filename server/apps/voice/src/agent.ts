@@ -2,7 +2,7 @@
 import { errorKind } from '@pickle/agent';
 import { and, eq } from 'drizzle-orm';
 import { calls, cards, phoneCalls, pickles, tasks, users } from '@pickle/db';
-import { activateCall, agentCallTimeout, closeCall, heartbeatCall, postMessage, usageSettings, type Subscriber, usageNow } from '@pickle/events';
+import { activateCall, agentCallTimeout, closeCall, heartbeatCall, keepSample, postMessage, usageSettings, type Subscriber, usageNow } from '@pickle/events';
 import { CALL_LIMITS, localize, maskCardNumbers, type CallEndReason, type UsageSettings } from '@pickle/protocol';
 import { AGENT_IDENTITY, userIdentity, type PhoneLine, type RealtimeTransport, type RoomSession, type SpeechToText, type SttSession, type TextToSpeech } from '@pickle/voice';
 import type { VoiceJob } from '@pickle/queues';
@@ -187,8 +187,12 @@ export async function runCall(deps: AgentDeps, job: VoiceJob, shutdown: AbortSig
       const [speaker] = await db.select({ locale: users.locale }).from(users).where(eq(users.id, userId));
       const locale = speaker?.locale ?? 'ko';
       const open = stt.open('ko').then((s) => (session = s));
-      const bubble = async (n: number, role: 'user' | 'pickle', body: Record<string, unknown>, marks?: Marks) =>
-        (await postMessage(db, redis, { userId, role, kind: 'text', body, clientId: `call:${callId}:${n}${role === 'pickle' ? ':reply' : ''}`, ...marks })).message.id;
+      const bubble = async (n: number, role: 'user' | 'pickle', body: { text: string } & Record<string, unknown>, marks?: Marks, clean = false) => {
+        const sampleOk = role === 'pickle' && clean && !marks?.tainted;
+        const { message, created } = await postMessage(db, redis, { userId, role, kind: 'text', body, clientId: `call:${callId}:${n}${role === 'pickle' ? ':reply' : ''}`, sampleOk, ...marks });
+        if (created && (role === 'user' || sampleOk)) await keepSample(db, userId, message.id, body.text, role);
+        return message.id;
+      };
       const talk = (conversation = new Conversation({
         clock,
         detect: deps.detector(),
@@ -199,7 +203,7 @@ export async function runCall(deps: AgentDeps, job: VoiceJob, shutdown: AbortSig
         turn: (input) => deps.turn({ userId, callId, ...input }),
         // 긴 숫자는 저장하기 전에 가린다(명세 07 §9).
         saveUser: (n, text) => bubble(n, 'user', { text: maskCardNumbers(text), voice: { callId } }),
-        saveReply: async (n, text, cut) => void (await bubble(n, 'pickle', { text: maskCardNumbers(text), voice: { callId, ...(cut ? { cut: true } : {}) } }, joinMarks(await recentMarks(db, userId, HISTORY_LIMIT), await promptMarks(db, userId)))),
+        saveReply: async (n, text, cut, clean) => void (await bubble(n, 'pickle', { text: maskCardNumbers(text), voice: { callId, ...(cut ? { cut: true } : {}) } }, joinMarks(await recentMarks(db, userId, HISTORY_LIMIT), await promptMarks(db, userId)), clean)),
         end: (reason, phrase) => finish(reason, phrase),
       }));
 

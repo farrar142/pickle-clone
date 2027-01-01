@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { and, desc, eq, gt, inArray, isNull, ne } from 'drizzle-orm';
-import { devices, sessions, trustedDevices, users } from '@pickle/db';
+import { devices, sessions, trustedDevices, users, phoneDataDevices } from '@pickle/db';
 import { cutLive, disableCalendarDevice, publishEnvelope, publishSessionCut, type Envelope } from '@pickle/events';
 import { ACCOUNT_DELETING, type LoginMethod } from '@pickle/protocol';
 import type { AppContext } from '../app.js';
@@ -33,9 +33,10 @@ export async function issueSession(ctx: AppContext, userId: string, device: Devi
     if (!existing) {
       await tx.insert(devices).values({ id: deviceId, userId, model, appVersion, lastSeenAt: at, signedInAt: at });
     } else if (existing.userId !== userId) {
-      // 같은 기기에 다른 사람이 로그인했다: 기기를 넘기고, 앞사람의 세션·푸시 토큰·휴대폰 캘린더는 버린다.
+      // 같은 기기에 다른 사람이 로그인했다: 기기를 넘기고, 앞사람의 세션·푸시 토큰·휴대폰 캘린더·데이터는 버린다.
       await tx.update(devices).set({ userId, model, appVersion, fcmToken: null, lastSeenAt: at, signedInAt: at }).where(eq(devices.id, deviceId));
       closedCards = { userId: existing.userId, envs: await disableCalendarDevice(tx, existing.userId, deviceId) };
+      await tx.delete(phoneDataDevices).where(eq(phoneDataDevices.deviceId, deviceId));
     } else {
       await tx.update(devices).set({ model, appVersion, lastSeenAt: at }).where(eq(devices.id, deviceId));
     }

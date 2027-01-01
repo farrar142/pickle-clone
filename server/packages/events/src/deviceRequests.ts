@@ -1,7 +1,7 @@
 import { and, desc, eq, gt, inArray, sql } from 'drizzle-orm';
 import type { Redis } from 'ioredis';
-import { calendarDevices, cards, deviceRequests, pendingActions, sessions, type Db, type DbExecutor } from '@pickle/db';
-import type { PatchOp } from '@pickle/protocol';
+import { calendarDevices, cards, deviceRequests, devices, pendingActions, phoneDataDevices, sessions, type Db, type DbExecutor } from '@pickle/db';
+import type { PatchOp, PhoneKind } from '@pickle/protocol';
 import { eventChannel, type Envelope } from './bus.js';
 import { patchCardTx } from './cards.js';
 
@@ -171,5 +171,43 @@ export async function disableCalendarDevice(db: DbExecutor, userId: string, devi
       envs.push((await patchCardTx(tx, { userId, cardId: card.id, ops })).env);
     }
     return envs;
+  });
+}
+
+/** 그 사용자의 휴대폰 가운데 하나라도 켠 것. */
+export async function phoneKinds(db: DbExecutor, userId: string): Promise<Set<PhoneKind>> {
+  const rows = await db.select({ kind: phoneDataDevices.kind }).from(phoneDataDevices).where(eq(phoneDataDevices.userId, userId));
+  return new Set(rows.map((r) => r.kind as PhoneKind));
+}
+
+/** [phoneKind] 를 켠 기기에 시킨다. 마지막으로 쓴 기기가 먼저고, [retry] 는 답이 없으면 다음 기기에 한 번 더(읽기만). */
+export async function askPhoneDevices(
+  deps: DeviceDeps,
+  ask: DeviceAsk & { phoneKind: PhoneKind; retry?: boolean },
+): Promise<DeviceOutcome | { status: 'no_device' }> {
+  const rows = await deps.db
+    .select({ deviceId: phoneDataDevices.deviceId })
+    .from(phoneDataDevices)
+    .innerJoin(devices, eq(devices.id, phoneDataDevices.deviceId))
+    .where(and(eq(phoneDataDevices.userId, ask.userId), eq(phoneDataDevices.kind, ask.phoneKind)))
+    .orderBy(sql`${devices.lastSeenAt} DESC NULLS LAST`, desc(phoneDataDevices.createdAt))
+    .limit(ask.retry ? 2 : 1);
+  let outcome: DeviceOutcome | { status: 'no_device' } = { status: 'no_device' };
+  for (const { deviceId } of rows) {
+    outcome = await requestDevice(deps, { userId: ask.userId, deviceId, kind: ask.kind, params: ask.params });
+    if (outcome.status !== 'no_answer') break;
+  }
+  return outcome;
+}
+
+/** 기기에서 한 가지를 끈다. 그 종류를 기다리는 요청은 닫는다. */
+export async function disablePhoneData(db: DbExecutor, userId: string, deviceId: string, kind: PhoneKind): Promise<void> {
+  await db.transaction(async (tx) => {
+    await tx.delete(phoneDataDevices).where(and(eq(phoneDataDevices.userId, userId), eq(phoneDataDevices.deviceId, deviceId), eq(phoneDataDevices.kind, kind)));
+    const asked = kind === 'alarm' ? sql`${deviceRequests.kind} = 'phone.clock'` : sql`${deviceRequests.kind} = 'phone.read' AND ${deviceRequests.params}->>'kind' = ${kind}`;
+    await tx
+      .update(deviceRequests)
+      .set({ state: 'expired' })
+      .where(and(eq(deviceRequests.userId, userId), eq(deviceRequests.deviceId, deviceId), eq(deviceRequests.state, 'open'), asked));
   });
 }

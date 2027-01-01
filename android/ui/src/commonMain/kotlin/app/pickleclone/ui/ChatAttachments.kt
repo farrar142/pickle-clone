@@ -1,8 +1,10 @@
 package app.pickleclone.ui
 
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.TextButton
 import app.pickleclone.protocol.Artifact
 import app.pickleclone.ui.resources.photo_save
+import app.pickleclone.ui.resources.video_save
 import app.pickleclone.ui.resources.artifact_copy
 import app.pickleclone.ui.resources.artifact_show_in_chat
 import androidx.compose.foundation.shape.CircleShape
@@ -202,17 +204,26 @@ internal fun AttachmentBubble(files: List<MessageAttachment>, seq: Long? = null)
     var viewing by remember(LocalChatRequests.current) { mutableStateOf<MessageAttachment?>(null) }
     val opener = ui?.let { rememberAttachmentOpener(it.library) }
     val open = confirmRisky<MessageAttachment>({ it.name }, { it.mime }) { opener?.invoke(it) }
+    val fileActions = LocalFileActions.current
     val (photos, others) = files.partition { !it.deleted && (it.mime.startsWith("image/") || it.mime.startsWith("video/")) }
     Column(Modifier.widthIn(max = PickleTheme.sizes.bubbleMaxWidth), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.xs)) {
         if (photos.isNotEmpty()) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(PickleTheme.spacing.xs, Alignment.End), verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.xs)) {
-                photos.forEach { PhotoTile(it, ui) { if (it.mime.startsWith("video/")) open(it) else viewing = it } }
+                // 동영상은 앱 안에서 튼다. 보관함 동작이 없는 자리에서만 밖에서 연다.
+                photos.forEach { PhotoTile(it, ui) { if (it.mime.startsWith("video/") && fileActions == null) open(it) else viewing = it } }
             }
         }
-        others.forEach { file -> FileCell(file) { open(file) } }
+        // 아직 보내는 중인 말은 서버의 검사 결과가 없어 표시를 두지 않는다.
+        others.forEach { file -> FileCell(file, scanned = seq != null) { open(file) } }
     }
     val shown = viewing
-    if (shown != null && ui != null) PhotoViewer(shown, ui, seq, onOpenOutside = { open(shown) }) { viewing = null }
+    if (shown != null) {
+        if (shown.mime.startsWith("video/")) {
+            if (fileActions != null) VideoViewer(shown, fileActions, seq) { viewing = null }
+        } else if (ui != null) {
+            PhotoViewer(shown, ui, seq, onOpenOutside = { open(shown) }) { viewing = null }
+        }
+    }
 }
 
 @Composable
@@ -243,7 +254,7 @@ private fun PhotoTile(file: MessageAttachment, ui: AttachmentUi?, onView: () -> 
 }
 
 @Composable
-private fun FileCell(file: MessageAttachment, onOpen: () -> Unit) {
+private fun FileCell(file: MessageAttachment, scanned: Boolean = false, onOpen: () -> Unit) {
     Row(
         Modifier
             .widthIn(max = PickleTheme.sizes.bubbleMaxWidth)
@@ -259,6 +270,29 @@ private fun FileCell(file: MessageAttachment, onOpen: () -> Unit) {
         Column {
             Text(if (file.deleted) stringResource(Res.string.attach_deleted) else file.name, style = MaterialTheme.typography.titleSmall)
             Text(if (file.deleted) file.name else formatBytes(file.size), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (scanned && !file.deleted) ScanLabel(file.scan)
+        }
+    }
+}
+
+/** 채팅의 동영상: 보관함과 같은 재생 화면에서 틀고, 저장과 채팅에서 보기를 둔다. */
+@Composable
+private fun VideoViewer(file: MessageAttachment, actions: ArchiveActions, seq: Long?, onClose: () -> Unit) {
+    var loadFailed by remember(file.artifactId) { mutableStateOf(false) }
+    val artifact = Artifact(file.artifactId, name = file.name, mime = file.mime, size = file.size, scan = file.scan)
+    val showInChat = LocalBubbleActions.current?.onOpenQuote
+    PickleDialog(onDismissRequest = onClose) {
+        // 낮은 화면(가로·큰 글자)에서도 저장 단추에 닿게 민다.
+        Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface, PickleTheme.shapes.card).verticalScroll(rememberScrollState())) {
+            Row(Modifier.fillMaxWidth().heightIn(min = PickleTheme.sizes.header), verticalAlignment = Alignment.CenterVertically) {
+                SheetButton(PickleIcons.Close, stringResource(Res.string.artifact_close), onClose)
+            }
+            if (seq != null) ScanLabel(file.scan, Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal))
+            VideoBox(artifact, actions) { loadFailed = true }
+            FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
+                if (!loadFailed && NotYet.Files !in LocalNotYet.current) TextButton({ actions.onSave(artifact) }) { Text(stringResource(Res.string.video_save)) }
+                if (seq != null && showInChat != null) TextButton({ onClose(); showInChat(seq) }) { Text(stringResource(Res.string.artifact_show_in_chat)) }
+            }
         }
     }
 }

@@ -80,6 +80,16 @@
 #endif
 	<key>NSBluetoothAlwaysUsageDescription</key>
 	<string>보관함 키를 옮길 때 두 기기가 가까이 있는지 확인하는 데 써요.</string>
+	<key>NSRemindersFullAccessUsageDescription</key>
+	<string>접근을 허용하면 맡긴 일에 필요할 때 미리 알림을 읽어요. 읽은 내용은 서버와 모델 제공자를 지나요.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>접근을 허용하면 맡긴 일에 필요할 때 사진 목록을 읽고 고른 사진을 채팅에 가져와요. 사진은 서버와 모델 제공자를 지나요.</string>
+	<key>NSAppleMusicUsageDescription</key>
+	<string>접근을 허용하면 맡긴 일에 필요할 때 음악 보관함과 최근 재생을 읽어요. 읽은 내용은 서버와 모델 제공자를 지나요.</string>
+	<key>NSMotionUsageDescription</key>
+	<string>접근을 허용하면 맡긴 일에 필요할 때 걸음 수를 읽어요. 읽은 내용은 서버와 모델 제공자를 지나요.</string>
+	<key>NSAlarmKitUsageDescription</key>
+	<string>말한 알람을 맞추고 끄고 타이머를 재요.</string>
 	<key>NSCalendarsFullAccessUsageDescription</key>
 	<string>휴대폰 캘린더를 연결하면 일정을 읽고, 확인한 것을 만들고 바꿔요. 일정의 내용은 서버와 모델 제공자를 지나요.</string>
 	<key>NSContactsUsageDescription</key>

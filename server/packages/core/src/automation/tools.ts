@@ -458,6 +458,7 @@ export async function automationChatTools(deps: FeatureDeps, ctx: ChatToolContex
   const timeZone = rows.length > 0 ? await timeZoneOf(deps, ctx.userId) : '';
   return {
     tools: automationToolSet({ kinds, existing: rows.length > 0 }),
+    plain: rows.length === 0,
     guides: [
       AUTOMATION_GUIDE,
       ...(rows.length > 0 ? ['- 지금 있는 자동화:', ...rows.map((a) => listedLine(a, timeZone, deps.now()))] : ['- 지금 있는 자동화: 없음']),

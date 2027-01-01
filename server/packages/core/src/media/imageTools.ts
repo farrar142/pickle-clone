@@ -29,7 +29,7 @@ export function imageFeatureOf(env: NodeJS.ProcessEnv): WorkerFeature {
       const ready = generator() && launcherUrlOf(env) && deps.store;
       return {
         tools: ready ? tools : {},
-        guides: [ready ? GUIDE : NO_IMAGE_GUIDE],
+        guides: [ready ? GUIDE : NO_IMAGE_GUIDE], plain: true,
         ...(ready ? { startsTask: [MAKE_IMAGE] } : {}),
         run: async (calls) => calls.map((call) => ({ call, ok: false, text: '그림은 작업에서 만든다.' })),
       };
@@ -41,7 +41,7 @@ export function imageFeatureOf(env: NodeJS.ProcessEnv): WorkerFeature {
       return {
         tools,
         ownsTime: [MAKE_IMAGE],
-        guides: [GUIDE],
+        guides: [GUIDE], plain: true,
         async run(call) {
           const done = (ok: boolean, text: string) => ({ ok, label: stepLabel(call.name, call.input, { failed: !ok }), text });
           const prompt = (call.input as { prompt?: unknown } | null)?.prompt;

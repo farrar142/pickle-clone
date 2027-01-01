@@ -440,9 +440,10 @@ export const linkFeature: WorkerFeature = {
       const [synced] = await deps.db.select({ id: phonebookSyncs.id }).from(phonebookSyncs).where(and(eq(phonebookSyncs.userId, ctx.userId), isNotNull(phonebookSyncs.endedAt))).limit(1);
       if (!synced) offered.push('phonebook');
     }
-    if (offered.length === 0) return guides.length ? { tools: {}, guides, run: async () => [] } : null;
+    if (offered.length === 0) return guides.length ? { tools: {}, guides, plain: true, run: async () => [] } : null;
     return {
       tools: connectionToolSet([...new Set(offered.map((p) => (p === 'device-calendar' || p === 'phonebook' ? 'device' : p)))], { phonebook: offered.includes('phonebook') }),
+      plain: true,
       guides: [
         ...guides,
         ...(offered.includes('google') ? ['메일이나 일정을 지금 봐야 하는 부탁인데 그것이 연결돼 있지 않으면 request_connection 을 부른다. 지켜보거나 되풀이해 달라는 부탁은 create_automation 만 부른다(연결 카드는 서버가 띄운다).'] : []),

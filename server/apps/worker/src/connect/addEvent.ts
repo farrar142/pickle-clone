@@ -439,7 +439,7 @@ export const addEventFeature: WorkerFeature = {
     if (!have) return null;
     return {
       tools: toolsOf(have),
-      guides: guidesOf(have),
+      guides: guidesOf(have), plain: true,
       connected: { calendar: true },
       runsInTask: [ADD_EVENT, CHANGE_EVENT, DELETE_EVENT, RESPOND_INVITE],
       run: async (calls: AgentCall[]) => {
@@ -467,7 +467,7 @@ export const addEventFeature: WorkerFeature = {
     if (!have) return null;
     return {
       tools: toolsOf(have),
-      guides: guidesOf(have),
+      guides: guidesOf(have), plain: true,
       connected: { calendar: true },
       run: async (call: AgentCall) => {
         // 작업·예약은 늘 카드다(`latest` 를 주지 않는다).

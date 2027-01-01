@@ -4,9 +4,9 @@ import { PAY_STOPPED_TEXT } from '@pickle/core/purchase/payGate.js';
 import { PageStalledError } from '@pickle/computer';
 import type { ModelMessage } from 'ai';
 import { declineToolSet, END_DECLINED, END_DECLINED_RESULT, logFailure, SYSTEM_BODY_FLAG, toolResultMessage, withoutInternalMarks } from '@pickle/agent';
-import { closeTaskTx, lockTaskCardTx, postMessage, publishEnvelope, pcEndedText, pcStopOf } from '@pickle/events';
-import { and, eq } from 'drizzle-orm';
-import { pendingActions } from '@pickle/db';
+import { closeTaskTx, keepSample, lockTaskCardTx, postMessage, publishEnvelope, pcEndedText, pcStopOf } from '@pickle/events';
+import { and, asc, eq } from 'drizzle-orm';
+import { pendingActions, tasks, taskSteps } from '@pickle/db';
 import { saveResultFiles } from '@pickle/core/task/artifacts.js';
 import { actionsDone } from '@pickle/core/task/interrupt.js';
 import { taskMarks } from '@pickle/core/base/marks.js';
@@ -67,7 +67,13 @@ export async function finish(d: Desk, s: State): Promise<void> {
   const answer = withReceipts(s.answer, d.receipts);
 
   // 요약 말풍선 → 파일 카드 순서(채팅에서 요약 밑에 카드가 붙는다). 보관에 실패하면 작업은 실패로 닫힌다.
-  await postMessage(db, redis, { userId, role: 'pickle', kind: 'text', body: { text: d.heading + answer, taskCardId: d.card.id, ...d.fromAutomation }, clientId: `task-final:${taskId}`, ...(await taskMarks(db, taskId)) });
+  const [own] = await db.select({ sampleOk: tasks.sampleOk, title: tasks.title }).from(tasks).where(eq(tasks.id, taskId));
+  const final = await postMessage(db, redis, { userId, role: 'pickle', kind: 'text', body: { text: d.heading + answer, taskCardId: d.card.id, ...d.fromAutomation }, clientId: `task-final:${taskId}`, sampleOk: !!own?.sampleOk, ...(await taskMarks(db, taskId)) });
+  if (own?.sampleOk && final.created) {
+    // 작업 기록은 제목과 쓴 도구의 차례만 담는다: 단계의 글에는 웹에서 읽은 말이 섞인다.
+    const steps = await db.select({ tool: taskSteps.tool }).from(taskSteps).where(eq(taskSteps.taskId, taskId)).orderBy(asc(taskSteps.seq));
+    await keepSample(db, userId, final.message.id, `${own.title ?? ''}\n${steps.map((x) => x.tool).join(' ')}\n${answer}`, 'pickle');
+  }
   d.answered = true;
   if (s.fileWriteTried && !s.fileWritten) throw new FileNotSavedError('file_write 가 하나도 성공하지 못했다');
   // 마지막 도구가 실패한 채 말로만 끝난 일(페이지를 못 열어 문서를 못 만든 경우)은 완료가 아니다.

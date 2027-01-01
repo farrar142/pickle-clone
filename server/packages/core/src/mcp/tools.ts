@@ -111,7 +111,7 @@ export function createMcpFeature(settings: McpSettings): WorkerFeature {
       const handsOff = (call: AgentCall) => call.name !== ADD_MCP_SERVER && needs(find(call.name), call.input);
       return {
         tools: { ...toolSet(entries), ...(loaded.offers ? { [ADD_MCP_SERVER]: addTool } : {}) },
-        guides: [...loaded.guides, ...directGuides(entries)],
+        guides: [...loaded.guides, ...directGuides(entries)], plain: entries.length === 0,
         handsOff,
         run: (calls) =>
           Promise.all(
@@ -138,7 +138,7 @@ export function createMcpFeature(settings: McpSettings): WorkerFeature {
       const needs = async (entry: McpEntry, args: unknown) => needsCard(entry, args, (await taskMarks(deps.db, ctx.taskId)).tainted, results.get(entry.server.id));
       return {
         tools: toolSet(entries),
-        guides: [...loaded.guides, ...directGuides(entries)],
+        guides: [...loaded.guides, ...directGuides(entries)], plain: entries.length === 0,
         ownsTime: entries.map((e) => e.name),
         async confirm(call) {
           const entry = find(call.name);

@@ -178,7 +178,7 @@ private suspend fun load(context: Context, uri: Uri, name: String, mime: String,
 }
 
 /** 사진을 긴 변 1600px JPEG 로 다시 써 위치·기기 정보를 없앤다. 못 읽으면 null(원본을 올리지 않는다). */
-private fun shrink(file: File, name: String): PickedFile? {
+internal fun shrink(file: File, name: String): PickedFile? {
     val bitmap = decodeUpright(file, LONG_SIDE) ?: return null
     file.writeBytes(jpeg(bitmap, PHOTO_BYTES))
     val jpegName = name.substringBeforeLast('.').ifBlank { "photo" } + ".jpg"

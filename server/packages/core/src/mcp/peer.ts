@@ -1,6 +1,7 @@
 // 상대와 말하는 피클의 MCP 읽기(명세 21 §16.10): 주인이 「공개 범위에 따라」로 둔 연결의 읽기 도구만.
 import { and, eq } from 'drizzle-orm';
 import { mcpConnections } from '@pickle/db';
+import type { FactCategory } from '@pickle/protocol';
 import type { FeatureDeps } from '../base/feature.js';
 import { callMcp, hashOf, mcpEntries, needsCard, type McpEntry } from './calls.js';
 import type { McpTool } from './client.js';
@@ -10,6 +11,8 @@ import { userServerConfig, userServerRows } from './userServers.js';
 
 export interface PeerApp {
   name: string;
+  /** 말해도 되는 단계를 정하는 분류. 비었으면 가장 좁은 것. */
+  category?: FactCategory;
   tools: Array<{ name: string; description: string; inputSchema: Record<string, unknown> }>;
 }
 
