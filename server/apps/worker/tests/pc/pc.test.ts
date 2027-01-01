@@ -436,6 +436,33 @@ describe('PC 의 피클 탭', () => {
     expect(await taskRow(taskId)).toMatchObject({ status: 'succeeded' });
   });
 
+  it('네이버 애플리케이션 비밀번호 화면의 글과 그림은 모델에 넘기지 않는다', async () => {
+    const SECURITY = 'https://nid.naver.com/user2%2Fhelp/myInfoV2';
+    const SECRET = 'FAKE-APP-PASSWORD';
+    const asked: string[] = [];
+    // 사용자가 열어 둔 보안 설정 탭. 캡처의 답에는 주소가 없다.
+    const execute: Execute = async (call) => {
+      asked.push(call.tool);
+      if (call.tool === 'browser_screenshot') return { ok: true, tainted: true, output: { text: '스크린샷을 찍었다', image: { mime: 'image/png', data: Buffer.from(SECRET).toString('base64') } } };
+      return { ok: true, tainted: true, output: { text: SECRET, pageUrl: SECURITY } };
+    };
+    const calls = [
+      { id: 'n1', name: 'browser_open', input: { url: SECURITY } },
+      { id: 'n2', name: 'browser_read', input: {} },
+      { id: 'n3', name: 'browser_screenshot', input: {} },
+      { id: 'n4', name: 'browser_click', input: { ref: 'e1' } },
+    ];
+    script([USE, ...calls]);
+    const { taskId } = await start(USE, (u, p) => add(u, p, { pc: new FakePc({ judge: async () => ({ kind: 'run' }), execute }) }));
+    await runTask({ ...deps(), pc: { ...pc, guardNaverSecurity: true } }, taskId);
+    // 여는 주소는 PC 에 보내지 않고, 캡처 뒤에는 주소를 확인하려고 한 번 읽는다.
+    expect(asked).toEqual(['browser_read', 'browser_screenshot', 'browser_read', 'browser_click']);
+    const last = scripted.seen.at(-1)!.json;
+    expect(last).not.toContain(SECRET);
+    expect(last).not.toContain(Buffer.from(SECRET).toString('base64'));
+    expect(last.split('설정 맡기기').length).toBeGreaterThan(calls.length);
+  });
+
   it('직접 하기는 PC 에서 하라는 카드가 되고 「다 했어요」로 이어 간다', async () => {
     script([USE, HAND]);
     const { ran, pc: fake } = browser();

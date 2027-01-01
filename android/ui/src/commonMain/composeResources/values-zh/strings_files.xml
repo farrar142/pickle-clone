@@ -3,7 +3,7 @@
     <string name="file_open_title">要開啟 %1$s 檔案嗎？</string>
     <string name="file_open_confirm">開啟</string>
     <string name="file_open_message">這種格式的檔案可能損害裝置。只開啟可信任的檔案。</string>
-    <string name="file_save_denied">沒有儲存權限，無法儲存</string>
+    <string name="file_save_denied">相片存取權限已關閉</string>
     <string name="file_save_denied_settings">開啟設定</string>
     <string name="photo_save">儲存</string>
     <string name="photo_load_failed">無法載入照片</string>
@@ -13,7 +13,7 @@
     <string name="files_cancel">取消選取</string>
     <string name="scan_unchecked">未檢查</string>
     <string name="scan_flagged">危險檔案</string>
-    <string name="archive_make_title">要做什麼呢？</string>
+    <string name="archive_make_title">%1$s，要一起做什麼呢？</string>
     <string name="archive_make_web">製作網頁</string>
     <string name="archive_make_web_say">我想做網頁</string>
     <string name="archive_make_other">自己寫</string>
@@ -22,4 +22,5 @@
     <string name="video_saved">已儲存影片</string>
     <string name="video_save_failed">無法處理影片</string>
     <string name="video_load_failed">無法載入影片</string>
+    <string name="file_save_denied_hint">若要儲存，請在設定中允許。</string>
 </resources>

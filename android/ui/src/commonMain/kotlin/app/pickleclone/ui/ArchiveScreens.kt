@@ -528,7 +528,7 @@ internal fun SheetButton(icon: DrawableResource, label: String, onClick: () -> U
 }
 
 @Composable
-fun ArchiveTab(archive: ArchiveState, actions: ArchiveActions, onAsk: (String) -> Unit = {}, onShowInChat: (Long) -> Unit = {}) {
+fun ArchiveTab(archive: ArchiveState, actions: ArchiveActions, onAsk: (String) -> Unit = {}, pickleName: String? = null, onShowInChat: (Long) -> Unit = {}) {
     var sub by rememberSaveable { mutableStateOf(0) }
     LaunchedEffect(Unit) { actions.onRefresh() }
     Column(Modifier.fillMaxSize()) {
@@ -536,7 +536,7 @@ fun ArchiveTab(archive: ArchiveState, actions: ArchiveActions, onAsk: (String) -
         TopTabs(listOf(stringResource(Res.string.archive_artifacts), stringResource(Res.string.archive_media)), sub, { sub = it })
         Box(Modifier.weight(1f)) {
             ArchiveList(archive, actions, media = sub == 1, onShowInChat)
-            ArchiveAddMenu(onAsk, Modifier.align(Alignment.BottomEnd))
+            ArchiveAddMenu(pickleName ?: appName(), onAsk, Modifier.align(Alignment.BottomEnd))
         }
     }
 }

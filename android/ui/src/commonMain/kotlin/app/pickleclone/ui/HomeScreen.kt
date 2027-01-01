@@ -571,7 +571,7 @@ fun ChatHomeScreen(
                         ChatTab(pickleName, state, draft, { draft = it }, onSend, onChoose, onRetry, cards.copy(onOpenArtifact = archiveActions.onOpen, screens = screens, onOpenScreen = openScreen, onOpenSearch = { search = it }, onOpenTask = openTaskCard), resultFocus ?: focusCardId, { if (resultFocus != null) resultFocus = null else onCardFocused() }, onLoadOlder, onProfile = if (ready.schedules) ({ profile = true }) else null, startCall = startCall.takeIf { callsEnabled }, banner = { CollapsedCallCard() }, bubbleExtras = { ChatBubbleExtras(it, cards.peer.onOpen) }, window = window, onInvite = contactsUi?.let { { inviting = true } }, onInfo = { info = true }, muted = chatAlerts == false, rejections = rejections, memory = memory)
                     }
                 }
-                AppTab.Archive -> ArchiveTab(archive, archiveActions, onAsk = {
+                AppTab.Archive -> ArchiveTab(archive, archiveActions, pickleName = pickleName, onAsk = {
                     tab = AppTab.Chat
                     onSend(it)
                 }) { seq ->

@@ -147,7 +147,7 @@
     <string name="vault_irreversible">無法復原。</string>
     <string name="confirm">確認</string>
     <string name="vault_log_title">存取紀錄</string>
-    <string name="vault_log_protected">儲存時會加密</string>
+    <string name="vault_log_protected">目前以加密保護中</string>
     <string name="vault_log_week">最近 7 天</string>
     <string name="vault_log_at_least">%1$d 以上</string>
     <string name="vault_log_state">已載入登入狀態</string>
@@ -1423,4 +1423,10 @@
     <string name="takeover_full">一有空位就交給你</string>
     <string name="call_expand">展開</string>
     <string name="phone_status_ringing">等待接聽</string>
+    <string name="vault_account_other">這台裝置登入的帳號不同。請登出後再重新登入。</string>
+    <string name="profile_draft_load_failed">無法載入自我介紹草稿</string>
+    <string name="vault_log_report_hint">如果一直出現，請從「我的 Pickle」的「回報問題」告訴我們。</string>
+    <string name="connect_memories_where">記下的事情可以在 Pickle 個人檔案的「一起的回憶」中刪除。</string>
+    <string name="peer_open_failed">無法開啟對話</string>
+    <string name="peer_open_talk">開始對話</string>
 </resources>

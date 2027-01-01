@@ -50,6 +50,7 @@ import app.pickleclone.ui.resources.phone_data_notice_alarm
 import app.pickleclone.ui.resources.phone_data_notice_location
 import app.pickleclone.ui.resources.phone_data_notice_location_background
 import app.pickleclone.ui.resources.phone_data_title
+import app.pickleclone.ui.resources.phone_data_unsupported
 import app.pickleclone.ui.resources.phone_kind_alarm
 import app.pickleclone.ui.resources.phone_kind_location
 import app.pickleclone.ui.resources.phone_kind_location_background
@@ -129,14 +130,7 @@ fun PhoneDataSection() {
         // 사용 시간은 OS 권한이 없어도 피클 사용 시간을 잰다.
         val allowed = platform.allowed(kind)
         denied = kind.takeIf { !allowed }
-        if (allowed) {
-            change({
-                platform.enabled = platform.enabled + kind
-                if (kind == PHONE_SCREEN_TIME) ui.appTime.enable()
-                platform.started(kind)
-                if (kind == PHONE_LOCATION_BACKGROUND) platform.watchLocation(true)
-            }) { server.api.enablePhoneData(it, device, kind) }
-        }
+        if (allowed) change({ ui.turnedOn(kind) }) { server.api.enablePhoneData(it, device, kind) }
     }
 
     val side = Modifier.fillMaxWidth().padding(horizontal = PickleTheme.spacing.screenHorizontal)
@@ -184,24 +178,87 @@ fun PhoneDataSection() {
         failed?.let { ErrorBox(stringResource(it), side) }
     }
     asking?.let { kind ->
-        PickleConfirmDialog(
-            title = stringResource(Res.string.phone_data_allow_title, stringResource(kindName(kind))),
-            message = stringResource(
-                when (kind) {
-                    PHONE_ALARM -> Res.string.phone_data_notice_alarm
-                    PHONE_LOCATION -> Res.string.phone_data_notice_location
-                    PHONE_LOCATION_BACKGROUND -> Res.string.phone_data_notice_location_background
-                    else -> Res.string.phone_data_notice
-                },
-            ),
-            confirm = stringResource(Res.string.phone_data_allow),
+        ConsentDialog(kind, { asking = null }) {
+            asking = null
+            ask(kind)
+        }
+    }
+}
+
+private suspend fun PhoneDataUi.turnedOn(kind: String) {
+    platform.enabled = platform.enabled + kind
+    if (kind == PHONE_SCREEN_TIME) appTime.enable()
+    platform.started(kind)
+    if (kind == PHONE_LOCATION_BACKGROUND) platform.watchLocation(true)
+}
+
+@Composable
+private fun ConsentDialog(kind: String, onDismiss: () -> Unit, onConfirm: () -> Unit) {
+    PickleConfirmDialog(
+        title = stringResource(Res.string.phone_data_allow_title, stringResource(kindName(kind))),
+        message = stringResource(
+            when (kind) {
+                PHONE_ALARM -> Res.string.phone_data_notice_alarm
+                PHONE_LOCATION -> Res.string.phone_data_notice_location
+                PHONE_LOCATION_BACKGROUND -> Res.string.phone_data_notice_location_background
+                else -> Res.string.phone_data_notice
+            },
+        ),
+        confirm = stringResource(Res.string.phone_data_allow),
+        dismiss = stringResource(Res.string.cancel),
+        danger = false,
+        onDismiss = onDismiss,
+        onConfirm = onConfirm,
+    )
+}
+
+/** 대화의 허용 카드에서 연 한 종류: 동의와 OS 허용 창을 거쳐 켜면 닫는다. */
+@Composable
+internal fun PhoneAccessRequest(kind: String, onDone: () -> Unit) {
+    val server = LocalProactive.current.server ?: return
+    val ui = LocalPhoneData.current
+    // 이 휴대폰에 없는 것은 켤 수 없다.
+    if (ui == null || !ui.platform.supports(kind)) {
+        PickleConfirmDialog(stringResource(Res.string.phone_data_unsupported), confirm = null, onConfirm = {}, onDismiss = onDone)
+        return
+    }
+    val scope = rememberCoroutineScope()
+    var asked by remember(kind) { mutableStateOf(false) }
+    var denied by remember(kind) { mutableStateOf(false) }
+    var failed by remember(kind) { mutableStateOf<StringResource?>(null) }
+    val ask = ui.platform.rememberAsk { answered ->
+        if (!ui.platform.allowed(answered)) {
+            denied = true
+        } else {
+            scope.launch {
+                var result: ApiResult<Unit>? = null
+                val device = server.sessions.authorized { server.api.phoneData(it) }
+                if (device is ApiResult.Ok) device.value.deviceId?.let { id -> result = server.sessions.authorized { server.api.enablePhoneData(it, id, answered) } }
+                if (result is ApiResult.Ok) {
+                    ui.turnedOn(answered)
+                    onDone()
+                } else {
+                    failed = if (device is ApiResult.NetworkError || result is ApiResult.NetworkError) Res.string.phonebook_offline else Res.string.connect_change_failed
+                }
+            }
+        }
+    }
+    val problem = failed
+    when {
+        denied -> PickleConfirmDialog(
+            title = stringResource(Res.string.phonebook_denied),
+            confirm = stringResource(Res.string.phonebook_open_settings),
             dismiss = stringResource(Res.string.cancel),
-            danger = false,
-            onDismiss = { asking = null },
+            onDismiss = onDone,
             onConfirm = {
-                asking = null
-                ask(kind)
+                ui.platform.openSettings()
+                onDone()
             },
         )
+        problem != null -> PickleConfirmDialog(stringResource(problem), confirm = null, onConfirm = {}, onDismiss = onDone)
+        !asked -> ConsentDialog(kind, onDone) {
+            asked = true
+            ask(kind)
+        }
     }
 }

@@ -10,6 +10,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import app.pickleclone.designsystem.PickleTheme
 import app.pickleclone.protocol.ConnectFlow
+import app.pickleclone.protocol.ConnectRequest
 import app.pickleclone.protocol.PhoneAppTime
 import app.pickleclone.protocol.PhoneClockAsk
 import app.pickleclone.protocol.PhoneItems
@@ -18,6 +19,7 @@ import app.pickleclone.protocol.PickedFile
 import app.pickleclone.protocol.ProactiveServer
 import app.pickleclone.protocol.ServerEvent
 import app.pickleclone.protocol.StoredSession
+import app.pickleclone.ui.proactive.ConnectOverlay
 import app.pickleclone.ui.proactive.LocalPhoneData
 import app.pickleclone.ui.proactive.LocalProactive
 import app.pickleclone.ui.proactive.PhoneDataPlatform
@@ -59,7 +61,8 @@ class PhoneDataScreenTest {
 
     private val server = FakeServer()
     private val harness = Harness(server)
-    private val proactive = ProactiveServer(harness.api, harness.sessions, MutableSharedFlow<ServerEvent.Proactive>(), ConnectFlow(harness.api, harness.sessions, harness.store, server.baseUrl))
+    private val flow = ConnectFlow(harness.api, harness.sessions, harness.store, server.baseUrl)
+    private val proactive = ProactiveServer(harness.api, harness.sessions, MutableSharedFlow<ServerEvent.Proactive>(), flow)
     private val phone = FakePhoneData()
 
     @After
@@ -105,5 +108,23 @@ class PhoneDataScreenTest {
         fun top(text: String) = rule.onNodeWithText(text).fetchSemanticsNode().positionInRoot.y
         assert(top("설정 열기") > top("음악"))
         assert(top("설정 열기") < top("걸음 수"))
+    }
+
+    @Test
+    fun 대화의_카드에서_열면_그_종류를_물어_켜고_닫는다() {
+        harness.store.save(StoredSession("access", "refresh", FakeVault.USER))
+        server.on("GET", "/v1/phone-data", """{"deviceId":"d1","devices":[],"shared":[]}""")
+        server.on("PUT", "/v1/devices/d1/phone-data/music", "", 204)
+        rule.setContent {
+            PickleTheme {
+                CompositionLocalProvider(LocalProactive provides ProactiveUi(server = proactive), LocalPhoneData provides PhoneDataUi(phone, PhoneAppTime(phone))) { ConnectOverlay(null) }
+            }
+        }
+        flow.open(ConnectRequest("phone:music", actionId = "a1"))
+        rule.waitUntilExactlyOneExists(hasText("음악 접근 허용"), 5_000)
+        rule.onNodeWithText("접근 허용").performClick()
+        rule.waitUntil(5_000) { flow.request.value == null }
+        assertEquals(1, server.count("/v1/devices/d1/phone-data/music"))
+        assertEquals(setOf("music"), phone.enabled)
     }
 }

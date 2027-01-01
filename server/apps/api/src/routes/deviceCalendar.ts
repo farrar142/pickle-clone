@@ -5,7 +5,7 @@ import { calendarDevices, devices, sessions, users } from '@pickle/db';
 import { disableCalendarDevice, publishEnvelope } from '@pickle/events';
 import type { AppContext } from '../app.js';
 import { requireAuth } from '../auth.js';
-import { closeConnectCards } from '../connectCards.js';
+import { closeConnectCards, resumeAsked } from '../connectCards.js';
 import { ApiError, sendError } from '../http.js';
 import { zoneOf } from '../profile.js';
 
@@ -39,9 +39,10 @@ export function registerDeviceCalendarRoutes(app: FastifyInstance, ctx: AppConte
       await tx.insert(calendarDevices).values({ deviceId: session.deviceId!, userId, createdAt: new Date(now()) }).onConflictDoNothing();
       // 휴대폰 캘린더만 켜도 말의 시간대를 안다.
       await tx.update(users).set({ timezone: zoneOf(req, u!.timezone) }).where(eq(users.id, userId));
-      return closeConnectCards(tx, userId, 'device-calendar');
+      return closeConnectCards(tx, userId, 'device-calendar', now());
     });
-    for (const env of connected) await publishEnvelope(ctx.redis, userId, env);
+    for (const env of connected.envs) await publishEnvelope(ctx.redis, userId, env);
+    if (connected.resume) await resumeAsked(ctx, userId, connected.resume);
     return reply.status(204).send();
   });
 

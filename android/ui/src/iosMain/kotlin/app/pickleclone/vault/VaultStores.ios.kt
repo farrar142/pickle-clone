@@ -23,6 +23,8 @@ class IosMasterKeyStore(private val file: FileStore, private val wrapper: KeyWra
         }
     }
 
+    override fun holdsOnlyOthers(userId: String): Boolean = file.get(userId) == null && !file.isEmpty()
+
     override fun save(userId: String, masterKey: ByteArray) {
         require(userId.isNotEmpty() && masterKey.size == AccountKeys.MASTER_KEY_BYTES)
         file.edit(mapOf(userId to Base64.encode(wrapper.wrap(masterKey, aad(userId)))))

@@ -1,9 +1,11 @@
 // 연결 마무리(connect.complete)·끊기(connect.disconnect)·request_connection 도구·정리(명세 06 §4·§5).
+import { SETUP_LEFTOVER_TEXT } from '../connect/setupTask.js';
 import { and, eq, inArray, isNotNull, isNull, lt, ne, or, sql } from 'drizzle-orm';
 import { automations, connectFlows, connections, memories, memorySources, pendingActions, cards, schedules, syncJobs, vaultKeys, phonebookEntries, phonebookSyncs } from '@pickle/db';
 import { connectionToolSet, readerProviders, type AgentCall } from '@pickle/agent';
 import { hasCalendarDevice, missingConnection, patchCardTx, postMessage, publishEnvelope, triggerOf, type Envelope } from '@pickle/events';
 import { itemBindBytes, VaultError, verifyVaultSignature, type VaultRecord } from '@pickle/vault';
+import { RESUME_MS } from '../connect/reconnect.js';
 import { NAVER_SITE, GOOGLE_CALENDAR_SCOPE, GOOGLE_DRIVE_SCOPE, GOOGLE_MAIL_SCOPE, GOOGLE_MAIL_WRITE_SCOPE, GOOGLE_SCOPES, hasMicrosoftScope, isOAuthProvider, MICROSOFT_CALENDAR_SCOPE, MICROSOFT_MAIL_SCOPES, NAVER_FLOW, OAUTH_PROVIDERS, readScopes, unreadScopes, type ConnectionFailedReason, type ConnectProvider, type ConnectTarget, type NaverFlowPayload, type OAuthProvider, type PatchOp } from '@pickle/protocol';
 import type { ConnectJob } from '@pickle/queues';
 import { pauseAutomation } from './engine.js';
@@ -51,14 +53,13 @@ const FAILED_TEXT: Record<ConnectProvider, Partial<Record<ConnectionFailedReason
   },
 };
 const NAVER_GUIDE_TEXT = '연결은 끊었어요. 네이버에서 만든 애플리케이션 비밀번호도 지워 주세요.';
-const SETUP_LEFTOVER_TEXT = '네이버에 만들어진 「Pickle」 애플리케이션 비밀번호는 지워 주세요.';
 const SETUP_EXPIRED_TEXT = '시간이 지나 네이버 메일 설정을 마치지 못했어요. 「피클에게 설정 맡기기」로 다시 시작해 주세요. 네이버에 남은 「Pickle」 애플리케이션 비밀번호는 지워 주세요.';
-const SETUP_GUIDE = '네이버 애플리케이션 비밀번호 화면은 브라우저·PC 도구로 열지 않는다. 설정은 네이버 메일 연결 카드의 단추로 안내한다.';
+const SETUP_GUIDE = '네이버 애플리케이션 비밀번호 화면은 브라우저·PC 도구로 열지 않는다. 설정은 연결 화면이나 네이버 메일 연결 카드의 「피클에게 설정 맡기기」로 안내한다.';
 /** 비밀번호는 카드와 화면으로만 받는다(명세 06 §4). */
 const PASSWORD_GUIDE =
   '사용자가 채팅에 네이버 애플리케이션 비밀번호를 적으면 그 값을 쓰거나 옮겨 적지 않는다. 네이버에서 그 비밀번호를 지우고 새로 만들어, 채팅이 아니라 네이버 메일 연결 칸에 넣으라고 안내한다.';
-export const CARD: Record<ConnectTarget, { title: string; body: string; buttonLabel: string }> = {
-  'device-calendar': { title: '휴대폰 캘린더 연결', body: '연결하면 이 휴대폰의 일정을 보고, 승인한 것을 만들고 바꿔요.', buttonLabel: '휴대폰 캘린더 연결' },
+export const CARD: Record<Exclude<ConnectTarget, `phone:${string}`>, { title: string; body: string; buttonLabel: string }> = {
+  'device-calendar': { title: '휴대폰의 캘린더 접근을 허용해 주세요', body: '연결하면 이 휴대폰의 일정을 보고, 승인한 것을 만들고 바꿔요.', buttonLabel: '휴대폰 캘린더 연결' },
   phonebook: { title: '주소록 연결', body: '연결하면 이름으로 번호를 찾아 전화를 걸어요.', buttonLabel: '주소록 연결' },
   google: { title: '구글 연결이 필요해요', body: '연결하면 메일을 읽고, 승인한 일정을 캘린더에 넣을 수 있어요.', buttonLabel: '구글 연결' },
   microsoft: { title: 'Microsoft 연결이 필요해요', body: '연결하면 메일을 읽고, 승인한 일정을 캘린더에 넣을 수 있어요.', buttonLabel: 'Microsoft 연결' },
@@ -447,13 +448,17 @@ export const linkFeature: WorkerFeature = {
   name: 'connect-link',
   connectJobs: { complete, disconnect, naver_setup: naverSetupTask, naver_setup_expire: naverSetupExpired },
   sweep,
+  async taskTools(deps) {
+    if (!deps.connect.enabled || !deps.connect.naverSetup) return null;
+    return { tools: {}, guides: [SETUP_GUIDE], run: async () => ({ ok: false, label: '', text: '' }) };
+  },
   async chatTools(deps, ctx) {
     if (!deps.connect.enabled) return null;
     const have = await connectedServices(deps.db, ctx.userId);
     const guides = have.mail ? [] : [PASSWORD_GUIDE];
     if (deps.connect.naverSetup) guides.push(SETUP_GUIDE);
     // 읽는 모델이 없으면 연결을 열지 않는다.
-    const offered: ConnectTarget[] = [];
+    const offered: (keyof typeof CARD)[] = [];
     const phone = await hasCalendarDevice(deps.db, ctx.userId);
     if (readerProviders(deps.router, ctx.userId, deps.connect.personalDataProviders).length > 0) {
       if (!(have.mail && have.calendar)) {
@@ -498,7 +503,7 @@ export const linkFeature: WorkerFeature = {
         }
         const calendar = input.service === 'calendar';
         // 어느 캘린더인지 말하지 않았으면 둘 다 띄워 고르게 한다.
-        const wanted: ConnectTarget[] = input.service === 'phonebook'
+        const wanted: (keyof typeof CARD)[] = input.service === 'phonebook'
           ? ['phonebook']
           : calendar
           ? input.provider === 'device'
@@ -511,7 +516,8 @@ export const linkFeature: WorkerFeature = {
           : [input.provider === 'naver' || input.provider === 'microsoft' ? input.provider : (offered.find((p) => p === 'google' || p === 'microsoft' || p === 'naver') ?? 'google')];
         const cards = wanted.filter((p) => offered.includes(p));
         if (cards.length === 0) return calls.map((call) => ({ call, ok: false, text: '지금 띄울 수 있는 연결 카드가 아니다.' }));
-        for (const provider of cards) await offerConnectCard(deps, { userId: ctx.userId, messageId: ctx.messageId, provider, card: CARD[provider] });
+        const resumeUntil = new Date(deps.now().getTime() + RESUME_MS).toISOString();
+        for (const provider of cards) await offerConnectCard(deps, { userId: ctx.userId, messageId: ctx.messageId, provider, card: CARD[provider], ...(provider === 'device-calendar' ? { resumeUntil } : {}) });
         return calls.map((call) => ({ call, ok: true, noticed: true, endsTurn: true, text: '연결 카드를 띄웠다.' }));
       },
     };

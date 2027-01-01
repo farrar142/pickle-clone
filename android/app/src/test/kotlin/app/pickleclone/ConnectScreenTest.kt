@@ -170,6 +170,7 @@ class ConnectScreenTest {
         rule.onNodeWithText("a@example.test 연결을 끊을까요?").assertExists()
         // 기본은 꺼져 있고, 켜야 되돌릴 수 없다는 줄이 보인다.
         rule.onNodeWithText("기억도 지우기").assertIsOff()
+        rule.onNodeWithText("기억에 남은 일은 피클 프로필의 「함께한 추억」에서 지울 수 있어요.").assertExists()
         rule.onNodeWithText("이 계정에서 알게 된 기억을 지워요. 되돌릴 수 없어요.").assertDoesNotExist()
         rule.onNodeWithText("기억도 지우기").performClick()
         rule.onNodeWithText("이 계정에서 알게 된 기억을 지워요. 되돌릴 수 없어요.").assertExists()

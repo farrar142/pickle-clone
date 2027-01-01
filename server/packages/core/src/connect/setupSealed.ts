@@ -4,6 +4,7 @@ import type { Redis } from 'ioredis';
 import { NAVER_SETUP_TTL_SECONDS, type NaverSetupSealed } from '@pickle/protocol';
 
 const sealedKey = (userId: string, taskId: string) => `naver_setup:sealed:${userId}:${taskId}`;
+const pressedKey = (userId: string, taskId: string) => `naver_setup:pressed:${userId}:${taskId}`;
 const waitingKey = (userId: string, taskId: string) => `naver_setup:waiting:${userId}:${taskId}`;
 
 export async function putSealedSetup(redis: Redis, o: { userId: string; taskId: string; cardId: string; sealed: NaverSetupSealed }): Promise<void> {
@@ -24,4 +25,13 @@ export async function readSealedSetup(redis: Redis, userId: string, taskId: stri
 export async function dropSealedSetup(redis: Redis, userId: string, taskId: string): Promise<string | null> {
   const results = await redis.multi().get(waitingKey(userId, taskId)).del(waitingKey(userId, taskId)).del(sealedKey(userId, taskId)).exec();
   return (results?.[0]?.[1] as string | null) ?? null;
+}
+
+/** 「생성하기」를 누른다. worker 가 죽어도 정리가 알 수 있게 누르기 전에 적는다. */
+export async function markSetupPressed(redis: Redis, userId: string, taskId: string): Promise<void> {
+  await redis.set(pressedKey(userId, taskId), '1', 'EX', 7 * 24 * 60 * 60);
+}
+
+export async function setupWasPressed(redis: Redis, userId: string, taskId: string): Promise<boolean> {
+  return (await redis.exists(pressedKey(userId, taskId))) === 1;
 }

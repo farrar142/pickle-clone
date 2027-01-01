@@ -1,7 +1,7 @@
 // 주소록 맞추기(명세 17 §5). 문자는 보내지 않고, 맞추기 job 은 시험이 바로 돌린다. 번호는 모두 가짜다.
 import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { blocks, contacts, devices, messages, peerErrands, phonebookDeleted, phonebookEntries, phonebookProbes, phonebookUnlinked, pickles, sessions, users, verifiedPhones } from '@pickle/db';
+import { blocks, contacts, devices, messages, neverItems, peerErrands, phonebookDeleted, phonebookEntries, phonebookProbes, phonebookUnlinked, pickles, sessions, users, verifiedPhones } from '@pickle/db';
 import { matchPhonebook, phoneMatchHash, sealVerifiedNumber, sweepPhonebook, type PhonebookMatchDeps } from '@pickle/events';
 import type { PhonebookMatchJob } from '@pickle/queues';
 import { bearer, createHarness, newSession, type Harness } from './helpers.js';
@@ -157,6 +157,19 @@ describe('주소록 맞추기', () => {
     // 앞 연락처는 상대의 공개 이름으로 남는다.
     const [left] = await h.t.db.select().from(contacts).where(and(eq(contacts.userId, me.id), eq(contacts.peerUserId, one.id)));
     expect(left).toMatchObject({ alias: '정민', fromPhonebook: false });
+  });
+
+  it('말하지 않기를 적은 연락처는 남긴다', async () => {
+    const number = fake();
+    const peer = await person('오다인', { number });
+    const me = await person('나', { number: fake() });
+    const id = await me.save('다인', number);
+    const contact = (await me.contactOf(peer.id))!;
+    await h.t.db.insert(neverItems).values({ userId: me.id, text: '이직 이야기', contactId: contact.id });
+    await me.call('DELETE', `/v1/phonebook/entries/${id}`);
+    await sweepPhonebook(deps);
+    expect(await me.contactOf(peer.id)).toMatchObject({ id: contact.id, fromPhonebook: false });
+    expect(await h.t.db.select().from(neverItems).where(eq(neverItems.contactId, contact.id))).toHaveLength(1);
   });
 
   it('이미 있는 연락처는 그대로 두고, 지운 연락처는 다시 만들지 않는다. 찾기를 끈 상대의 물음은 감춘다', async () => {

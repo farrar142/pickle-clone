@@ -44,9 +44,10 @@ private val out = object : ShareOut {
 
     override val apps = InviteApp.entries
 
-    override fun send(app: InviteApp, message: String) {
-        // 카카오톡은 SDK 없이 글을 담아 바로 여는 공식 방법이 없어 공유 창이다.
-        if (app == InviteApp.KakaoTalk) return share(message)
+    override fun send(app: InviteApp, card: ImageBitmap?, message: String) {
+        // 카카오톡은 SDK 없이 글을 담아 바로 여는 공식 방법이 없어 공유 창이다. 그림도 함께 간다.
+        if (app == InviteApp.KakaoTalk) return invite(card, message)
+        // LINE 과 Threads 의 주소는 글만 받는다.
         val text = (message as NSString).stringByAddingPercentEncodingWithAllowedCharacters(NSCharacterSet.characterSetWithCharactersInString(UNRESERVED)) ?: return share(message)
         val threads = app == InviteApp.Threads
         val address = if (threads) "https://www.threads.com/intent/post?text=$text" else "https://line.me/R/share?text=$text"

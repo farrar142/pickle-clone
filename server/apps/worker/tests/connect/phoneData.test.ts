@@ -2,7 +2,7 @@
 import { eq } from 'drizzle-orm';
 import { Redis } from 'ioredis';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { artifacts, calendarDevices, devices, messages, phoneDataDevices, sessions, phoneShares } from '@pickle/db';
+import { artifacts, calendarDevices, cards, devices, messages, pendingActions, phoneDataDevices, sessions, phoneShares } from '@pickle/db';
 import { answerDeviceRequest, disablePhoneData, eventChannel } from '@pickle/events';
 import { loadConnectSettings, type PhoneKind } from '@pickle/protocol';
 import type { FeatureDeps } from '@pickle/core/base/feature.js';
@@ -75,12 +75,32 @@ describe('알람·타이머', () => {
     expect(asked.map((a) => a.params)).toEqual([{ action: 'set_alarm', hour: 7, minute: 30 }, { action: 'cancel_alarm' }, { action: 'start_timer', seconds: 180 }]);
   });
 
-  it('값이 빠지면 시키지 않고, 켜지 않은 사람에게는 도구가 없다', async () => {
+  it('값이 빠지면 시키지 않고, 켜지 않은 사람에게는 알람·사진 도구가 없다', async () => {
     const { userId } = await phone('alarm');
     expect((await runClock(deps, userId, { action: 'set_alarm' })).ok).toBe(false);
     expect(asked).toHaveLength(0);
     const other = await phone('music');
-    expect(await phoneToolsFeature.chatTools!(deps, { userId: other.userId, messageId: 'm', userText: '' })).toBeNull();
+    const tools = await phoneToolsFeature.chatTools!(deps, { userId: other.userId, messageId: 'm', userText: '' });
+    expect(Object.keys(tools!.tools)).toEqual(['request_phone_access']);
+  });
+});
+
+describe('켜지 않은 종류', () => {
+  it('그 휴대폰에 있고 꺼진 종류만 허용을 부탁하고, 휴대폰이 없으면 도구가 없다', async () => {
+    const { userId } = await phone('music', 'location');
+    const [m] = await e.t.db.insert(messages).values({ userId, role: 'user', kind: 'text', body: { text: '오늘 몇 걸음 걸었어?' }, clientId: 'q', seq: 1 }).returning();
+    const tools = (await phoneToolsFeature.chatTools!(deps, { userId, messageId: m!.id, userText: '' }))!;
+    const offered = (tools.tools.request_phone_access!.inputSchema as unknown as { jsonSchema: { properties: { kind: { enum: string[] } } } }).jsonSchema.properties.kind.enum;
+    // 안드로이드에는 미리 알림이 없다.
+    expect(offered).toEqual(['alarm', 'photos', 'steps', 'screen_time']);
+    expect(await tools.run([{ id: '1', name: 'request_phone_access', input: { kind: 'steps' } }] as never)).toMatchObject([{ ok: true, endsTurn: true, noticed: true }]);
+    const [card] = await e.t.db.select().from(cards).where(eq(cards.userId, userId));
+    expect(card!.state).toMatchObject({ provider: 'phone:steps', title: '휴대폰의 걸음 수 접근을 허용해 주세요', status: 'open' });
+    const [action] = await e.t.db.select().from(pendingActions).where(eq(pendingActions.userId, userId));
+    expect(action!.payload).toEqual({ provider: 'phone:steps', resumeUntil: '2027-01-02T03:00:00.000Z' });
+
+    const none = await newSettingUser(e);
+    expect(await phoneToolsFeature.chatTools!(deps, { userId: none, messageId: 'm', userText: '' })).toBeNull();
   });
 });
 

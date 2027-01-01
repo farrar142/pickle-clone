@@ -1,7 +1,7 @@
 // 작업 컴퓨터로 페이지를 연다(명세 11 §9·§10). 모델 없이 열고 읽고 닫으며, 누르고 적는 것은 로그인 칸뿐이다.
 // `computer` 큐의 확인 job 안(`inside`)에서만 열고, 밖에서 부르면 `NeedsComputer` 로 그 큐에 넘긴다.
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { LauncherError, registrableDomain, TIMED_OUT, within, type LoginScreen, type PageProbe, type VaultComputer } from '@pickle/computer';
+import { isNaverSecurityPage, LauncherError, registrableDomain, TIMED_OUT, within, type LoginScreen, type PageProbe, type VaultComputer } from '@pickle/computer';
 import { loginBlocks, vaultItems, type Db } from '@pickle/db';
 import { siteCover, type LoginStateStore } from '@pickle/vault';
 import { and, eq, lt } from 'drizzle-orm';
@@ -136,12 +136,18 @@ async function relogin(v: Visit, first: LoginScreen): Promise<Failure | null> {
   return null;
 }
 
+/** 애플리케이션 비밀번호가 보이는 화면은 지켜보지 않는다. */
+const refusedPage = (v: Visit, url: string): boolean => !!v.deps.connect?.naverSetup && isNaverSecurityPage(url);
+const REFUSED: Failure = { ok: false, status: 403 };
+
 async function load(v: Visit): Promise<PageRead> {
   if (await v.ctx.userBusy()) return SKIPPED;
+  if (refusedPage(v, v.url)) return REFUSED;
   const { status } = v.opened ? await v.probe.reload() : await v.probe.open(v.url);
   v.opened = true;
   if (status !== null && status !== 401 && (status < 200 || status >= 300)) return { ok: false, status };
   const first = await gate(v);
+  if (refusedPage(v, first.read.url)) return REFUSED;
   const { screen } = first;
   let { read } = first;
   // 저장한 로그인 상태는 적은 주소의 등록 도메인에서만 쓴다.
@@ -151,6 +157,7 @@ async function load(v: Visit): Promise<PageRead> {
     const failed = await relogin(v, screen);
     if (failed) return failed;
     ({ read } = await gate(v));
+    if (refusedPage(v, read.url)) return REFUSED;
     if (domainOf(read.url) !== domainOf(v.url)) return pause('login');
   }
   return { ok: true, url: read.url, contentType: 'text/html', body: read.html };

@@ -18,6 +18,7 @@ import app.pickleclone.ui.resources.file_open_confirm
 import app.pickleclone.ui.resources.file_open_message
 import app.pickleclone.ui.resources.file_open_title
 import app.pickleclone.ui.resources.file_save_denied
+import app.pickleclone.ui.resources.file_save_denied_hint
 import app.pickleclone.ui.resources.file_save_denied_settings
 import org.jetbrains.compose.resources.stringResource
 
@@ -65,6 +66,7 @@ internal fun SaveDeniedDialog(onOpenSettings: () -> Unit, onDismiss: () -> Unit)
         confirm = stringResource(Res.string.file_save_denied_settings),
         onConfirm = { onDismiss(); onOpenSettings() },
         onDismiss = onDismiss,
+        message = stringResource(Res.string.file_save_denied_hint),
     )
 }
 

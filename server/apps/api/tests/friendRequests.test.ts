@@ -172,6 +172,13 @@ describe('친구 요청', () => {
     expect((await e.call('POST', `/v1/contacts/${mine!.id}/request`)).statusCode).toBe(404);
   });
 
+  it('정지된 사람의 요청은 목록에 없다', async () => {
+    const [a, b] = [await person('가나'), await person('민수')];
+    await ask(a, b);
+    await h.t.db.update(users).set({ suspendedAt: new Date(h.clock.now) }).where(eq(users.id, a.id));
+    expect(await requests(b)).toEqual([]);
+  });
+
   it('친구의 생일은 해 없이 가까운 것부터 보인다', async () => {
     const [a, b, c, d] = [await person('가나'), await person('민수'), await person('하나'), await person('두리')];
     for (const p of [b, c]) await befriend(a, p);

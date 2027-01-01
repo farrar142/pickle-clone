@@ -1,4 +1,4 @@
-import { isNaverSecurityPage } from './naverSetup.js';
+import { isNaverSecurityPage, NAVER_SETTINGS_TEXT } from './naverSetup.js';
 import { PENDING_FRAMES_NOTE } from './notes.js';
 import type { PressGate } from './press.js';
 import { bare, BrowserSession, BrowserToolError, PageStalledError, REFUSED_STATUS } from './browser.js';
@@ -72,6 +72,8 @@ export interface ComputerToolsOptions {
 
 const REFUSED_PAGE_TEXT = '이 사이트가 접근을 막아 내용을 볼 수 없다. 막은 것을 뚫으려 하지 않는다. 다른 공개 페이지에서 찾고, 끝내 못 찾으면 end_declined 를 unable: true 로 부른 뒤 오류 번호 없이 쉬운 말로 못 찾았다고 답한다.';
 
+class NaverSecurityPage extends Error {}
+
 /** 컴퓨터 도구를 한 군데서 실행한다. 도구 오류는 던지지 않고 `ok:false` 로 모델에 돌려준다(모델이 고쳐 쓰게). */
 export class ComputerTools {
   /** 이 작업에서 쓴 파일의 지금 내용(작업 폴더 기준 경로 → 내용). `append` 는 여기에 이어 붙여 통째로 다시 쓴다. */
@@ -115,15 +117,17 @@ export class ComputerTools {
     if (guarded && isNaverSecurityPage(tool === 'browser_open' ? String(i.url ?? '') : (await this.o.browser.info()).url)) return refused();
     try {
       outcome = await this.run(tool, i, ctx, (u) => (pageUrl = u));
-      if (guarded && pageUrl && isNaverSecurityPage(pageUrl)) return refused();
       if (pageUrl) outcome = { ...outcome, pageUrl };
     } catch (e) {
       if (e instanceof PageStalledError) throw e;
+      if (e instanceof NaverSecurityPage) return refused();
       const known = e instanceof PathRejected || e instanceof BrowserToolError;
       // 자르기 전에 가린다.
       const text = known ? e.message : `도구 실행 실패: ${firstLine(await this.redact(e instanceof Error ? e.message : String(e)))}`;
       outcome = { ok: false, label: stepLabel(tool, i, { pageUrl, failed: true }), text };
     }
+    // 도구가 도는 사이나 끝난 뒤에 옮겨 간 것도 본다.
+    if (guarded && (isNaverSecurityPage(pageUrl ?? '') || isNaverSecurityPage((await this.o.browser.info()).url))) return refused();
     if (this.o.browser.takeTabMoved()) outcome = { ...outcome, text: `${TAB_MOVED_NOTE}\n${outcome.text}` };
     return {
       ...outcome,
@@ -157,6 +161,11 @@ export class ComputerTools {
     }
   }
 
+  /** 읽거나 찍은 원문을 저장하기 전에 지금 화면을 다시 본다. */
+  private async keepable(): Promise<void> {
+    if (this.o.guardNaverSecurity && isNaverSecurityPage((await this.o.browser.info()).url)) throw new NaverSecurityPage();
+  }
+
   private redact(text: string): Promise<string> {
     this.o.browser.waitingAt = 'redact';
     return this.o.browser.vault.redact(text);
@@ -182,6 +191,7 @@ export class ComputerTools {
         // 모델이 어느 주소의 화면을 받았는지 나중에 볼 수 있게 저장에만 첫 줄을 더한다(쿼리·조각 제외).
         const head = await this.redact(`${r.title} — ${bare(r.url)}`);
         const data = new TextEncoder().encode(`${head}\n${snapshot}`);
+        await this.keepable();
         const outputRef = await outputs.put({ taskId, seq: ctx.seq, kind: 'a11y', mime: 'text/plain; charset=utf-8', data });
         const cut = snapshot.length > MODEL_TEXT_LIMIT;
         const body = cut ? `${snapshot.slice(0, MODEL_TEXT_LIMIT)}\n…(길어서 여기까지만 보였다. scope 로 일부를 다시 읽는다)` : snapshot;
@@ -214,11 +224,13 @@ export class ComputerTools {
       case 'browser_screenshot': {
         if (i.send === true) {
           const data = await browser.maskedScreenshot();
+          await this.keepable();
           const outputRef = await outputs.put({ taskId, seq: ctx.seq, kind: 'screenshot', mime: 'image/png', data });
           // 사용자에게만 보낸다: 비밀 값을 다룬 작업에서 모델은 화면을 받지 않는다.
           return { ok: true, label: stepLabel(tool, i), text: '화면 사진을 채팅에 보냈다. 카드 번호·비밀번호·인증번호 칸은 가렸다.', outputRef, attach: { name: 'screenshot.png', mime: 'image/png', data, source: hostOf((await browser.info()).url) } };
         }
         const data = await browser.screenshot();
+        await this.keepable();
         const outputRef = await outputs.put({ taskId, seq: ctx.seq, kind: 'screenshot', mime: 'image/png', data });
         return { ok: true, label: stepLabel(tool, i), text: '스크린샷을 찍었다', image: { data, mime: 'image/png' }, outputRef };
       }
@@ -243,7 +255,6 @@ const DOWNLOAD_FAILED_TEXT = {
   unfinished: '파일을 끝까지 받지 못했다',
 } as const;
 
-const NAVER_SETTINGS_TEXT = '네이버 애플리케이션 비밀번호 화면은 도구로 열지 않는다. 네이버 메일 연결 카드를 띄워(request_connection) 카드의 단추로 안내한다.';
 
 const TAB_MOVED_NOTE = '[창이 바뀜] 보던 창이 닫혀 앞의 창으로 돌아왔다. 앞서 읽은 ref 는 쓰지 말고 browser_read 로 다시 읽는다.';
 

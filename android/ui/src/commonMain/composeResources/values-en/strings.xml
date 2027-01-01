@@ -147,7 +147,7 @@
     <string name="vault_irreversible">This cannot be undone.</string>
     <string name="confirm">OK</string>
     <string name="vault_log_title">Access log</string>
-    <string name="vault_log_protected">Encrypted when saved</string>
+    <string name="vault_log_protected">Protected with encryption</string>
     <string name="vault_log_week">Last 7 days</string>
     <string name="vault_log_at_least">%1$d or more</string>
     <string name="vault_log_state">Loaded sign-in state</string>
@@ -1425,4 +1425,10 @@
     <string name="welcome_intro_failed">Couldn't save</string>
     <string name="welcome_skip">Skip</string>
     <string name="notifications_marketing">Marketing messages</string>
+    <string name="vault_account_other">You're signed in with a different account on this device. Sign out and sign in again.</string>
+    <string name="profile_draft_load_failed">Couldn't load the intro draft</string>
+    <string name="vault_log_report_hint">If this keeps appearing, tell us through Report a problem in My Pickle.</string>
+    <string name="connect_memories_where">You can delete what's remembered in “Memories together” on your Pickle's profile.</string>
+    <string name="peer_open_failed">Couldn't open the chat</string>
+    <string name="peer_open_talk">Chat</string>
 </resources>

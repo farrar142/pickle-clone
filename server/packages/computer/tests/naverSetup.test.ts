@@ -39,6 +39,33 @@ const route: Route = (_req, res, u) => {
   );
 };
 
+describe('네이버 보안 설정 화면 판정', () => {
+  it('퍼센트 인코딩한 주소도 같은 화면이다', () => {
+    const encoded = ['https://nid.naver.com/user2%2Fhelp/myInfoV2', 'https://nid.naver.com/user2/h%65lp', 'https://nid.naver.com//user2//help', 'https://nid%2Enaver.com/USER2/%48ELP'];
+    expect(encoded.filter((u) => !isNaverSecurityPage(u))).toEqual([]);
+  });
+
+  it.each(['browser_read', 'browser_screenshot'])('%s 중에 보안 설정 화면으로 옮겨 가면 원문을 남기지 않는다', async (tool) => {
+    const kept: string[] = [];
+    let url = 'https://fake.example/';
+    const moving = async <T>(value: T): Promise<T> => ((url = urls.securityUrl), value);
+    const browser = {
+      info: async () => ({ url, title: '' }),
+      read: () => moving({ url: 'https://fake.example/', title: '', snapshot: APP_PASSWORD, pendingFrames: 0, refused: false }),
+      screenshot: () => moving(new TextEncoder().encode(APP_PASSWORD)),
+      blank: async () => {},
+      takeTabMoved: () => false,
+      vault: { redact: async (t: string) => t },
+    } as unknown as BrowserSession;
+    const moved = new ComputerTools({ taskId: 'task-1', browser, guardNaverSecurity: true, outputs: { put: async () => (kept.push('put'), 'ref') }, fs: {} as never });
+    const r = await moved.execute(tool, {}, { seq: 1 });
+    expect(r).toMatchObject({ ok: false });
+    expect(r.image).toBeUndefined();
+    expect(r.text).not.toContain(APP_PASSWORD);
+    expect(kept).toEqual([]);
+  });
+});
+
 describe.skipIf(!exe)('네이버 메일 설정 스크립트 — 실제 Chromium 과 가짜 설정 페이지', () => {
   let chrome: RunningChromium;
   let web: Awaited<ReturnType<typeof startFakeWeb>>;
@@ -67,7 +94,10 @@ describe.skipIf(!exe)('네이버 메일 설정 스크립트 — 실제 Chromium 
     site.account = true;
     expect(site.saved).toBe('true');
     expect(await script.twoFactor()).toBe('on');
-    expect(await script.createAppPassword('Pickle')).toEqual({ password: APP_PASSWORD.replaceAll(' ', '') });
+    const named: string[] = [];
+    expect(await script.createAppPassword('Pickle', async () => void named.push(site.named))).toEqual({ password: APP_PASSWORD.replaceAll(' ', '') });
+    // 누르기 전에 알린다.
+    expect(named).toEqual(['']);
     expect(site.named).toBe('Pickle');
     await script.leave();
     expect((await session.info()).url).toBe('about:blank');
@@ -77,7 +107,7 @@ describe.skipIf(!exe)('네이버 메일 설정 스크립트 — 실제 Chromium 
     const script = session.setup(urls);
     site.loggedIn = false;
     expect(await script.enableMail()).toBe('needs_user');
-    expect(await script.createAppPassword('Pickle')).toBe('needs_user');
+    expect(await script.createAppPassword('Pickle', async () => {})).toBe('needs_user');
     site.loggedIn = true;
     site.twoFactor = false;
     expect(await script.twoFactor()).toBe('off');
@@ -87,14 +117,14 @@ describe.skipIf(!exe)('네이버 메일 설정 스크립트 — 실제 Chromium 
 
   it('모델의 브라우저 도구는 설정 화면을 열지도 읽지도 않는다', async () => {
     const opened = await tools.execute('browser_open', { url: urls.securityUrl }, { seq: 1 });
-    expect(opened.text).toContain('request_connection');
+    expect(opened.text).toContain('설정 맡기기');
     const moved = await tools.execute('browser_open', { url: 'https://fake.example/go' }, { seq: 2 });
-    expect(moved.text).toContain('request_connection');
+    expect(moved.text).toContain('설정 맡기기');
     expect((await session.info()).url).toBe('about:blank');
     // 사람이 화면을 연 채로 넘겨도 읽지 않는다.
     await session.open(urls.securityUrl);
     const read = await tools.execute('browser_read', {}, { seq: 3 });
-    expect(read.text).toContain('request_connection');
+    expect(read.text).toContain('설정 맡기기');
     expect(read.text).not.toContain('애플리케이션 비밀번호</');
     expect(read.text).not.toContain('2단계 인증');
   });
