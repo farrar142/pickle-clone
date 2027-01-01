@@ -131,6 +131,8 @@ export async function saveItem(tx: DbExecutor, owner: VaultOwner, item: Item, at
       .returning({ id: vaultItems.id });
     return row!.id;
   }
+  // 재전송은 앞의 것이 끝나기 전에도 온다. 같은 기록의 저장은 차례로 한다.
+  await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`pickle:vault-item:${owner.userId}:${item.record.id}`}))`);
   const [same] = await tx
     .select({ id: vaultItems.id })
     .from(vaultItems)
