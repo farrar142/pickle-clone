@@ -45,6 +45,10 @@ describe('파트너 서비스', () => {
     const [server] = await listedServers(h.t.db, settings);
     expect(server).toMatchObject({ name: '연결 서비스', auth: 'oauth', url: 'https://mcp.example.com/mcp' });
     expect(server!.id).toMatch(/^p-[0-9a-f]{12}$/);
+    // 거두면 목록에서 빠지되, 연결해 둔 사람은 끊을 수 있게 남는다.
+    await post(h.app, '/staff/partners/decide', { id: row!.id, decision: 'reject' }, staff);
+    expect(await listedServers(h.t.db, settings)).toEqual([]);
+    expect(await listedServers(h.t.db, settings, [server!.id])).toEqual([server]);
     await h.t.db.delete(partnerApplications);
   });
 

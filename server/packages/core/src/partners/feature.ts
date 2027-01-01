@@ -78,12 +78,12 @@ export function createPartnerFeature(services: readonly PartnerService[]): Worke
     if (!quote) return null;
     const price = quote.item.price;
     const rows = [
-      { label: '서비스', value: nameOf(service) },
+      { label: '서비스', value: nameOf(service), ...(service.name ? {} : { ours: true }) },
       { label: '고른 것', value: quote.item.title },
-      ...(price === null ? [] : [{ label: '금액', value: won(price) }]),
+      ...(price === null ? [] : [{ label: '금액', value: won(price), ours: true }]),
       { label: '취소·환불', value: quote.terms },
-      ...(quote.pay ? [{ label: '결제', value: quote.pay === 'account' ? (quote.account ?? '연결한 계정') : '결제 페이지에서' }] : []),
-      { label: '보내는 정보', value: request.details ? `고른 것, ${request.details}` : '고른 것' },
+      ...(quote.pay ? [{ label: '결제', value: quote.pay === 'account' ? (quote.account ?? '연결한 계정') : '결제 페이지에서', ...(quote.pay === 'account' && quote.account ? {} : { ours: true }) }] : []),
+      { label: '보내는 정보', value: request.details ? `고른 것 · ${request.details}` : '고른 것', ours: true },
     ];
     return { emoji: '🛎️', title: price === null ? '이대로 신청할까요?' : '이대로 결제할까요?', rows, pin: { serverId: `partner:${service.kind}`, tool: request.itemId.slice(0, 200), hash: hashOf(quote, request) } };
   }
@@ -95,21 +95,29 @@ export function createPartnerFeature(services: readonly PartnerService[]): Worke
     if (!service || !approved || approved.serverId !== `partner:${service.kind}` || approved.tool !== request.itemId) {
       return failed(label, '허락 카드 없이는 주문하지 않는다. 서비스에 닿지 않아 카드를 띄우지 못했을 수 있다. 주문했다고 말하지 않는다.');
     }
-    const quote = await service.quote(request).catch(() => null);
-    if (!quote) return failed(label, '서비스에 닿지 않아 주문하지 않았다.');
-    if (hashOf(quote, request) !== approved.hash) return failed(label, `허락을 받은 뒤 금액이나 상품, 조건이 달라져 주문하지 않았다. ${PARTNER_ORDER} 를 다시 부르면 새 카드로 묻는다.`);
-    const [made] = await deps.db
-      .insert(partnerOrders)
-      .values({ userId, requestId: approved.requestId, kind: service.kind, title: quote.item.title, price: quote.item.price, status: 'placing', createdAt: deps.now() })
-      .onConflictDoNothing()
-      .returning();
-    const row = made ?? (await deps.db.select().from(partnerOrders).where(eq(partnerOrders.requestId, approved.requestId)))[0]!;
-    const save = (set: Partial<typeof partnerOrders.$inferInsert>) => deps.db.update(partnerOrders).set(set).where(eq(partnerOrders.id, row.id));
-    // 이미 넣어 본 승인이면 다시 넣지 않고 조회한다.
+    // 이미 넣어 본 승인이면 다시 견적을 내거나 넣지 않고 조회한다(그 사이 상품이 팔렸을 수 있다).
+    const byRequest = () => deps.db.select().from(partnerOrders).where(eq(partnerOrders.requestId, approved.requestId));
+    let [row] = await byRequest();
+    let fresh = false;
+    if (!row) {
+      const quote = await service.quote(request).catch(() => null);
+      if (!quote) return failed(label, '서비스에 닿지 않아 주문하지 않았다.');
+      if (hashOf(quote, request) !== approved.hash) return failed(label, `허락을 받은 뒤 금액이나 상품, 조건이 달라져 주문하지 않았다. ${PARTNER_ORDER} 를 다시 부르면 새 카드로 묻는다.`);
+      [row] = await deps.db
+        .insert(partnerOrders)
+        .values({ userId, requestId: approved.requestId, kind: service.kind, title: quote.item.title, price: quote.item.price, status: 'placing', createdAt: deps.now() })
+        .onConflictDoNothing()
+        .returning();
+      fresh = !!row;
+      row ??= (await byRequest())[0]!;
+    }
+    if (row.status === 'failed') return failed('주문하지 못했어요', '서비스가 주문을 받지 않았다. 주문되지 않았다.');
+    const id = row.id;
+    const save = (set: Partial<typeof partnerOrders.$inferInsert>) => deps.db.update(partnerOrders).set(set).where(eq(partnerOrders.id, id));
     let placed = null;
-    if (made) {
+    if (fresh) {
       try {
-        placed = await service.order(request, row.id);
+        placed = await service.order(request, id);
       } catch (e) {
         if (e instanceof PartnerRejected) {
           await save({ status: 'failed' });
@@ -117,14 +125,14 @@ export function createPartnerFeature(services: readonly PartnerService[]): Worke
         }
       }
     }
-    placed ??= await service.lookup(row.id).catch(() => null);
+    placed ??= await service.lookup(id).catch(() => null);
     if (!placed) {
       await save({ status: 'unknown' });
       return failed('주문 확인이 필요해요', '주문이 들어갔는지 확인하지 못했다. 「확인 필요」로 남겼다. 됐다고 말하지 말고 다시 주문하지 않는다.');
     }
     await save({ status: placed.payUrl ? 'awaiting_payment' : 'ordered', orderId: placed.orderId });
     if (placed.payUrl) return { ok: true, label: '결제 페이지를 받았어요', text: `아직 결제 전이다. 결제 페이지 ${placed.payUrl} 를 브라우저로 열어 결제한다(결제 수단은 금고와 허락을 거친다). 결제를 마치기 전에는 주문됐다고 말하지 않는다.` };
-    return { ok: true, label: '주문했어요', text: `주문을 넣었다(${quote.item.title}). 결과는 ${PARTNER_RESULT} 로 본다.` };
+    return { ok: true, label: '주문했어요', text: `주문을 넣었다(${row.title}). 결과는 ${PARTNER_RESULT} 로 본다.` };
   }
 
   async function result(deps: FeatureDeps, userId: string, input: unknown): Promise<Answer> {
@@ -136,15 +144,20 @@ export function createPartnerFeature(services: readonly PartnerService[]): Worke
     const save = (set: Partial<typeof partnerOrders.$inferInsert>) => deps.db.update(partnerOrders).set(set).where(eq(partnerOrders.id, row.id));
     if (row.status === 'failed') return { ok: true, label, text: `「${row.title}」 주문은 실패했다.` };
     try {
-      let orderId = row.orderId;
-      if (!orderId) {
+      let { orderId } = row;
+      let payUrl: string | undefined;
+      if (!orderId || row.status === 'awaiting_payment') {
         const found = await service.lookup(row.id);
-        if (!found) return { ok: true, label, text: `「${row.title}」 주문은 확인이 필요하다. 들어갔는지 모른다.` };
-        orderId = found.orderId;
-        await save({ status: 'ordered', orderId });
+        orderId ??= found?.orderId ?? null;
+        if (!orderId) return { ok: true, label, text: `「${row.title}」 주문은 확인이 필요하다. 들어갔는지 모른다.` };
+        payUrl = found?.payUrl;
+        await save({ status: payUrl ? 'awaiting_payment' : 'ordered', orderId });
       }
       const got = await service.result(orderId);
-      if (got.status === 'pending') return { ok: true, label, text: `「${row.title}」 주문은 아직 끝나지 않았다. ${got.text}` };
+      if (got.status === 'pending') {
+        const unpaid = payUrl ? ` 결제를 마치지 않았다면 결제 페이지 ${payUrl} 를 브라우저로 연다. 결제를 확인하기 전에는 주문됐다고 말하지 않는다.` : '';
+        return { ok: true, label, text: `「${row.title}」 주문은 아직 끝나지 않았다. ${got.text}${unpaid}` };
+      }
       await save({ status: got.status });
       return { ok: true, label, text: `「${row.title}」 주문 ${got.status === 'done' ? '결과' : '은 실패했다'}: ${got.text}` };
     } catch {

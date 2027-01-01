@@ -1,4 +1,5 @@
 // 파트너 서비스 주문(명세 21 §16.11): 매번 허락 카드, 승인 한 번에 주문 한 번, 달라지면 다시 묻고, 모르면 「확인 필요」.
+import { randomUUID } from 'node:crypto';
 import { asc, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { partnerOrders, permissionRequests, users } from '@pickle/db';
@@ -7,7 +8,7 @@ import type { Features } from '@pickle/core/base/feature.js';
 import { createPartnerFeature } from '@pickle/core/partners/feature.js';
 import { PartnerRejected, stubPartner, type PartnerService } from '@pickle/core/partners/services.js';
 import { noopPush } from '@pickle/core/notify/push.js';
-import { loadConnectSettings } from '@pickle/protocol';
+import { loadConnectSettings, localizeDeep } from '@pickle/protocol';
 import { resumeTask, runTask } from '../../src/run/task.js';
 import { FakeComputer, scriptedRouter, seedTask, textReply, type Prompt } from '../computerHelpers.js';
 import { createEnv, newSettingUser, type Env } from '../helpers.js';
@@ -83,6 +84,15 @@ describe('파트너 주문', () => {
     expect(await ordersOf(userId)).toEqual([]);
   });
 
+  it('카드의 우리 글은 주인의 언어로 옮기고 어댑터가 준 글은 그대로 둔다', async () => {
+    const { request } = await waiting();
+    const rows = localizeDeep('en', { rows: request.rows }).rows.map((r) => r.value);
+    expect(rows[0]).toBe('Consultation service');
+    expect(rows[2]).toBe('₩2,000');
+    expect(rows[3]).toBe(request.rows[3]!.value);
+    expect(rows[5]).toBe('Selected · 저녁 시간');
+  });
+
   it('응답을 못 받으면 다시 넣지 않고 「확인 필요」로, 거절하면 실패로 남긴다', async () => {
     for (const [error, status, said] of [[new Error('timeout'), 'unknown', '확인하지 못했다'], [new PartnerRejected('no'), 'failed', '받지 않았다']] as const) {
       const { userId, taskId } = await waiting();
@@ -93,5 +103,16 @@ describe('파트너 주문', () => {
       expect(placed.length).toBe(before + 1);
       expect((await ordersOf(userId))[0]!.status).toBe(status);
     }
+  });
+
+  it('확인이 필요하던 결제 페이지 주문은 결제 전으로 남기고 주소를 다시 알린다', async () => {
+    const userId = await newSettingUser(e);
+    const gift = stubPartner('gift');
+    const feature = createPartnerFeature([{ ...gift, lookup: async () => ({ orderId: 'o-1', payUrl: 'https://pay.example.com/o-1' }), result: async () => ({ status: 'pending', text: '' }) }]);
+    await e.t.db.insert(partnerOrders).values({ userId, requestId: randomUUID(), kind: 'gift', title: '선물', price: 1000, status: 'unknown', createdAt: new Date() });
+    const tools = await feature.taskTools!(features.deps, { userId, outside: false } as never);
+    const answer = await tools!.run({ id: 'r', name: 'partner_result', input: { kind: 'gift' } }, [], undefined);
+    expect(answer.text).toContain('https://pay.example.com/o-1');
+    expect((await ordersOf(userId))[0]!.status).toBe('awaiting_payment');
   });
 });

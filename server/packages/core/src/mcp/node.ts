@@ -21,6 +21,9 @@ export type NodeMcpRecord = VaultRecord & {
 
 export function mcpDefinitions(server: Pick<McpServerConfig, 'url'>, oauth: Pick<McpOAuth, 'metadata' | 'client' | 'resource'>, node?: ConnectedVault): Definitions | null {
   const { metadata, client, resource } = oauth;
+  // 노드는 클라이언트 비밀을 본문으로만 보낸다. 그것을 받지 않는 서비스(X)는 토큰을 봉해 두는 방식으로 간다.
+  const methods = metadata.token_endpoint_auth_methods_supported;
+  if (client.client_secret && methods && !methods.includes('client_secret_post')) return null;
   const revokeUrl = (metadata as { revocation_endpoint?: string }).revocation_endpoint ?? null;
   return oauthDefinitions(
     MCP_NODE_PROVIDER,

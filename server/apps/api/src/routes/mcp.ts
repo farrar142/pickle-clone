@@ -133,7 +133,7 @@ export function registerMcpRoutes(app: FastifyInstance, ctx: AppContext): void {
     if (!ctx.connect.enabled || !ctx.vault) return { servers: [] };
     const rows = await db.select().from(mcpConnections).where(eq(mcpConnections.userId, userId));
     const [key] = await db.select({ keyId: vaultKeys.keyId }).from(vaultKeys).where(eq(vaultKeys.userId, userId)).limit(1);
-    const operator: McpServerView[] = (await listed()).map((s) => {
+    const operator: McpServerView[] = (await listedServers(db, settings, rows.map((r) => r.serverId))).map((s) => {
       const row = rows.find((r) => r.serverId === s.id);
       // 새 암호화 키를 만들면 옛 토큰은 열 수 없다.
       const lost = row && (row.keyRecord as VaultRecord | null)?.key_id !== key?.keyId;
