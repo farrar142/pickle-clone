@@ -31,12 +31,11 @@ describe('번체 중국어·튀르키예어', () => {
     expect(wrong).toEqual([]);
   });
 
-  // 마지막 문구가 들어올 때까지 빠짐은 알리기만 한다.
-  it('빠진 글을 알린다', () => {
+  it('서버 글이 두 언어에 빠짐없고 남는 것이 없다', () => {
     const have = new Set(CATALOG_ZH_TR.map(([ko]) => ko));
-    const missing = CATALOG.filter(([ko]) => !have.has(ko));
-    if (missing.length) console.warn(`번체 중국어·튀르키예어가 없는 서버 글 ${missing.length}건`, missing.slice(0, 20).map(([ko]) => ko));
-    expect(CATALOG_ZH_TR.filter(([ko]) => !CATALOG.some(([k]) => k === ko))).toEqual([]);
+    const source = new Set(CATALOG.map(([ko]) => ko));
+    expect(CATALOG.map(([ko]) => ko).filter((ko) => !have.has(ko))).toEqual([]);
+    expect([...have].filter((ko) => !source.has(ko))).toEqual([]);
   });
 
   it('두 언어의 결제 카드도 돈이 나가는 일로 본다', () => {
