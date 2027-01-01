@@ -45,12 +45,9 @@ const FIXED: Record<string, Record<string, unknown>> = {
   peer_messages: { kind: 'model' },
   peer_proposals: { kind: 'action', rows: [], status: 'open' },
   pending_actions: { kind: 'connect' },
-  ticket_purchases: { kind: 'full' },
-  usage_periods: { period: 'week' },
-  usage_tickets: { reason: 'event', kind: 'full' },
   phonebook_links: { state: 'linked' },
   phone_data_devices: { kind: 'alarm' },
-  phone_shares: { kind: 'calendar' }, ticket_purchases: { kind: 'full' },
+  phone_shares: { kind: 'calendar' },
   sms_sends: { outcome: 'sent' },
   ticket_purchases: { kind: 'full' },
   permission_requests: { kind: 'permission' },
@@ -59,7 +56,6 @@ const FIXED: Record<string, Record<string, unknown>> = {
   schedules: { kind: 'task', made_by: 'user' },
   usage_periods: { period: 'week' },
   usage_tickets: { reason: 'onboarding' },
-  usage_periods: { period: 'week' },
   vault_items: { kind: 'login' },
 };
 
