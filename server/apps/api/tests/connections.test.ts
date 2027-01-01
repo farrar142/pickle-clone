@@ -12,7 +12,7 @@ import { bearer, createHarness, newSession, type Harness } from './helpers.js';
 let h: Harness;
 const secrets = new FakeSecretVault();
 const jobs: unknown[] = [];
-const settings = loadConnectSettings({ CONNECTIONS_ENABLED: '1', VAULT_GATE_URL: 'http://gate', PUBLIC_BASE_URL: 'https://pickle.test', GOOGLE_CLIENT_ID: 'c', GOOGLE_AUTH_URL: 'https://google.test/auth' });
+const settings = loadConnectSettings({ CONNECTIONS_ENABLED: '1', VAULT_GATE_URL: 'http://gate', PUBLIC_BASE_URL: 'https://pickle.test', GOOGLE_CLIENT_ID: 'c', GOOGLE_AUTH_URL: 'https://google.test/auth', MICROSOFT_CLIENT_ID: 'm', MICROSOFT_AUTH_URL: 'https://microsoft.test/authorize' });
 
 beforeAll(async () => {
   h = await createHarness({ live: { publicUrl: 'https://live.pickle.test', internalToken: 'fake-internal-token', turnUrls: ['turn:turn.example.test:3478'], turnSecret: 'fake-turn-secret', driveSeconds: 900 } }, {
@@ -47,6 +47,17 @@ describe('start·callback·complete', () => {
     const url = new URL(res.json<{ url: string }>().url);
     expect(Object.fromEntries(url.searchParams)).toMatchObject({ access_type: 'offline', prompt: 'consent', code_challenge_method: 'S256', redirect_uri: 'https://pickle.test/connect/google/callback' });
     expect(url.searchParams.get('scope')).toBe('openid email https://www.googleapis.com/auth/gmail.modify https://www.googleapis.com/auth/calendar.events.owned https://www.googleapis.com/auth/calendar.calendarlist.readonly https://www.googleapis.com/auth/calendar.events.readonly');
+  });
+
+  it('Microsoft 는 제 scope 와 callback 으로 시작하고 흐름에 서비스를 적는다', async () => {
+    const s = await newUser();
+    const res = await post(s, '/v1/connections/microsoft/start', { appChallenge: s256(verifier()) });
+    const url = new URL(res.json<{ url: string }>().url);
+    expect(url.origin + url.pathname).toBe('https://microsoft.test/authorize');
+    expect(Object.fromEntries(url.searchParams)).toMatchObject({ prompt: 'select_account', redirect_uri: 'https://pickle.test/connect/microsoft/callback' });
+    expect(url.searchParams.get('scope')).toContain('offline_access');
+    const [flow] = await h.t.db.select().from(connectFlows).where(eq(connectFlows.state, url.searchParams.get('state')!));
+    expect(flow).toMatchObject({ provider: 'microsoft' });
   });
 
   it('노드를 거치는 배포는 노드가 준 동의 주소와 state 로 시작하고, verifier 를 두지 않는다', async () => {
@@ -160,7 +171,7 @@ describe('연결 바꾸기·끊기', () => {
     expect(jobs).toEqual([{ kind: 'disconnect', userId: s.user.id, connectionId: id, deleteMemories: true }]);
     expect(await sync(id)).toEqual([{ status: 'cancelled' }]);
     const list = await h.app.inject({ method: 'GET', url: '/v1/connections', headers: bearer(s) });
-    expect(list.json()).toMatchObject({ available: ['google', 'naver'], connections: [{ id, status: 'disconnecting' }] });
+    expect(list.json()).toMatchObject({ available: ['google', 'microsoft', 'naver'], connections: [{ id, status: 'disconnecting' }] });
   });
 
   it('같은 서비스의 계정은 함께 끊고, 다른 서비스는 둔다', async () => {

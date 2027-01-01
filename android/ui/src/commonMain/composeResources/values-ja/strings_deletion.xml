@@ -9,6 +9,7 @@
     <string name="deletion_running">作業 %1$d · 予約 %2$d · 通話 %3$d</string>
     <string name="deletion_revoke_title">権限の解除</string>
     <string name="deletion_revoke_google">Googleアカウント → セキュリティ → サードパーティとの接続で解除</string>
+    <string name="deletion_revoke_microsoft">Microsoftアカウント → プライバシー → アプリとサービスで解除</string>
     <string name="deletion_revoke_naver">Naver → 個人情報 → セキュリティ設定でNaverのアプリパスワードを削除</string>
     <string name="deletion_name_field">Pickleの名前「%1$s」を入力</string>
     <string name="deletion_irreversible">元に戻せません</string>

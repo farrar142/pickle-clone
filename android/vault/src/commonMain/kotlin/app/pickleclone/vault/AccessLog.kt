@@ -336,7 +336,7 @@ class AccessLog(private val keys: AccountKeys) {
             path.startsWith("/drive/") || path.startsWith("/upload/drive/") -> "google_drive"
             else -> provider
         }
-        "microsoft" -> when {
+        "microsoft", "microsoft_graph" -> when {
             "/chats/" in path || "/teams/" in path || "/joinedTeams" in path -> "teams"
             "/messages" in path || "/mailFolders" in path || "/sendMail" in path -> "outlook_mail"
             "/events" in path || "/calendar" in path -> "outlook_calendar"

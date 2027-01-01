@@ -8,7 +8,7 @@ import { actionModes, type ActionKey } from '@pickle/protocol';
 import type { ApprovedCall, FeatureDeps, ToolConfirm, WorkerFeature } from '../base/feature.js';
 import { markTask, readNow } from '../base/marks.js';
 import { DriveError, driveClient, driveNative, driveShape, type DriveFile } from './drive.js';
-import { ConnectionClosed, openGoogle } from './google.js';
+import { ConnectionClosed, openOAuth } from './google.js';
 import { maskOutside, outsideLine } from './mask.js';
 import { editFile } from '../task/documentMaker.js';
 import { EDITABLE, editFailure, EDITS } from '../task/documentTools.js';
@@ -75,7 +75,7 @@ export function createDriveFeature(env: Record<string, string | undefined> = pro
     deps.db.select().from(connections).where(and(eq(connections.userId, userId), eq(connections.provider, 'google'), eq(connections.status, 'connected'))).orderBy(asc(connections.createdAt));
   const granted = async (deps: FeatureDeps, userId: string) => (await connected(deps, userId)).filter((c) => grantedDrive(c) && c.driveOn);
   const clientOf = async (deps: FeatureDeps, userId: string, connectionId: string) =>
-    driveClient(deps.connect.google!.driveUrl!, await openGoogle(deps, { userId, connectionId, context: '드라이브' }));
+    driveClient(deps.connect.google!.driveUrl!, await openOAuth(deps, { userId, connectionId, context: '드라이브' }));
 
   /** 모델의 파일 id 는 `연결 id/드라이브 id` 다. 남의 연결은 찾지 못한다. */
   async function fileOf(deps: FeatureDeps, userId: string, value: unknown) {

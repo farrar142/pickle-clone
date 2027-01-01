@@ -482,7 +482,7 @@ export async function openNodeNaver(deps: OpenDeps, o: { userId: string; connect
 }
 
 /**
- * 연결의 메일을 연다(`openGoogleAccess` 의 네이버 짝). 일 하나를 시작할 때 부르고 끝나면 `close` 한다.
+ * 연결의 메일을 연다(`openOAuthAccess` 의 네이버 짝). 일 하나를 시작할 때 부르고 끝나면 `close` 한다.
  * 실패는 `ConnectionClosed`.
  */
 export async function openNaverMail(deps: OpenDeps, o: { userId: string; connectionId: string; context: string }): Promise<NaverMail> {

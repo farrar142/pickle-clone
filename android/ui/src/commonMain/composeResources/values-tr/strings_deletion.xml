@@ -21,6 +21,7 @@
     <string name="deletion_running">Görev %1$d · Planlanan %2$d · Arama %3$d</string>
     <string name="deletion_revoke_title">Erişimi kaldır</string>
     <string name="deletion_revoke_google">Google Hesabı → Güvenlik → Üçüncü taraf bağlantıları bölümünden kaldır</string>
+    <string name="deletion_revoke_microsoft">Microsoft Hesabı → Gizlilik → Uygulamalar ve hizmetler bölümünden kaldır</string>
     <string name="deletion_revoke_naver">Naver → Bilgilerim → Güvenlik ayarları bölümünden Naver uygulama parolasını sil</string>
     <string name="deletion_name_field">Pickle adını yaz: “%1$s”</string>
     <string name="deletion_irreversible">Bu geri alınamaz</string>

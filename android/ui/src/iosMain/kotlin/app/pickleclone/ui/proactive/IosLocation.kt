@@ -24,10 +24,19 @@ import platform.CoreLocation.kCLAuthorizationStatusAuthorizedWhenInUse
 import platform.CoreLocation.kCLAuthorizationStatusNotDetermined
 import platform.CoreLocation.kCLLocationAccuracyHundredMeters
 import platform.Foundation.NSError
+import platform.Foundation.NSNotificationCenter
+import platform.Foundation.NSOperationQueue
 import platform.Foundation.timeIntervalSinceNow
+import platform.UIKit.UIApplicationDidBecomeActiveNotification
+import platform.UIKit.UIApplicationWillResignActiveNotification
+import platform.darwin.DISPATCH_TIME_NOW
 import platform.darwin.NSObject
+import platform.darwin.dispatch_after
+import platform.darwin.dispatch_get_main_queue
+import platform.darwin.dispatch_time
 
 private const val LOCATION_WAIT_MS = 10_000L
+private const val DIALOG_WAIT_NANOS = 1_000_000_000L
 private const val YEAR_SECONDS = 365.0 * 24 * 60 * 60
 
 /** `CLLocationManager` 는 메인에서 만들고 부른다. */
@@ -35,6 +44,7 @@ class IosLocation : NSObject(), CLLocationManagerDelegateProtocol {
     private val manager = CLLocationManager()
     private var authorized: (() -> Unit)? = null
     private val waiting = mutableListOf<(PhoneLocation?) -> Unit>()
+    private val observers = mutableListOf<Any>()
 
     init {
         manager.delegate = this
@@ -54,9 +64,27 @@ class IosLocation : NSObject(), CLLocationManagerDelegateProtocol {
 
     /** 「앱을 쓰는 동안」 뒤에 한 번 더 묻는다. */
     fun authorizeAlways(done: () -> Unit) {
-        if (alwaysAllowed()) return done()
+        // 「항상」은 「쓰는 동안」에서만 올려 묻는다.
+        if (manager.authorizationStatus != kCLAuthorizationStatusAuthorizedWhenInUse) return done()
         authorized = done
+        // 「쓰는 동안만」을 고르면 권한이 바뀌지 않아 창이 닫히는 것으로 답을 안다. 이미 물은 적이 있으면 창이 뜨지 않는다.
+        var shown = false
+        observe(UIApplicationWillResignActiveNotification) { shown = true }
+        observe(UIApplicationDidBecomeActiveNotification) { finish() }
         manager.requestAlwaysAuthorization()
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, DIALOG_WAIT_NANOS), dispatch_get_main_queue()) { if (!shown) finish() }
+    }
+
+    private fun observe(name: String?, block: () -> Unit) {
+        observers += NSNotificationCenter.defaultCenter.addObserverForName(name, null, NSOperationQueue.mainQueue) { _ -> block() }
+    }
+
+    private fun finish() {
+        observers.forEach { NSNotificationCenter.defaultCenter.removeObserver(it) }
+        observers.clear()
+        val done = authorized
+        authorized = null
+        done?.invoke()
     }
 
     suspend fun current(): PhoneLocation? = withContext(Dispatchers.Main) {
@@ -79,8 +107,7 @@ class IosLocation : NSObject(), CLLocationManagerDelegateProtocol {
     override fun locationManagerDidChangeAuthorization(manager: CLLocationManager) {
         // 만든 직후에도 불린다. 아직 답이 없으면 기다린다.
         if (manager.authorizationStatus == kCLAuthorizationStatusNotDetermined) return
-        authorized?.invoke()
-        authorized = null
+        finish()
     }
 
     override fun locationManager(manager: CLLocationManager, didUpdateLocations: List<*>) {

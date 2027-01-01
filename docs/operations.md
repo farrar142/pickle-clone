@@ -155,6 +155,8 @@ Testing 인 동안 사용자가 「액세스 차단됨」을 보면 그 구글 �
 | `GOOGLE_CLIENT_ID` | OAuth 클라이언트. 비우면 구글 연결이 없다 |
 | `GOOGLE_CLIENT_SECRET` | OAuth 클라이언트 비밀 |
 | `GOOGLE_AUTH_URL` · `GOOGLE_TOKEN_URL` · `GOOGLE_REVOKE_URL` · `GMAIL_API_URL` · `CALENDAR_API_URL` | 비우면 구글의 주소. 테스트·스테이징은 mock Google |
+| `MICROSOFT_CLIENT_ID` · `MICROSOFT_CLIENT_SECRET` | Outlook 메일·캘린더 연결의 앱 등록([keys.md](keys.md)). ID 를 비우면 Microsoft 연결이 없다 |
+| `MICROSOFT_AUTH_URL` · `MICROSOFT_TOKEN_URL` · `GRAPH_API_URL` | 비우면 Microsoft 의 주소. 시험은 가짜 서버 |
 | `NAVER_IMAP_HOST` | 비우면 `imap.naver.com` |
 | `NAVER_IMAP_PORT` | 비우면 993 |
 | `PERSONAL_DATA_PROVIDERS` | 읽는 모델이 될 수 있는 공급자. 비우면 `local` |

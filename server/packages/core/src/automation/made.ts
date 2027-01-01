@@ -4,7 +4,7 @@ import { and, eq, inArray, lte, ne, or, sql } from 'drizzle-orm';
 import { connections, pendingActions, users } from '@pickle/db';
 import { conditionText, createAutomation, listAutomations, postMessage, ScheduleError, triggerOf, type AutomationRecord, type NewAutomation } from '@pickle/events';
 import type { PendingAutomation } from '../connect/reconnect.js';
-import { automationCondition, CHECK_EVERY, checkEveryText, everyText, cycleRunsPerDay, type AutomationTrigger, type ConnectProvider, type MailTopic } from '@pickle/protocol';
+import { automationCondition, CHECK_EVERY, checkEveryText, everyText, cycleRunsPerDay, isOAuthProvider, type AutomationTrigger, type ConnectProvider, type MailTopic } from '@pickle/protocol';
 import { askedTopics } from '../connect/mask.js';
 import type { FeatureDeps } from '../base/feature.js';
 import { COMPUTER_RUNS_PER_DAY } from '../schedule/taskRun.js';
@@ -126,7 +126,7 @@ async function makeOne(deps: FeatureDeps, userId: string, p: PendingAutomation):
   const request: Omit<PendingAutomation, 'until'> & { until?: string } = { ...p };
   delete request.until;
   const rows = await deps.db.select({ provider: connections.provider, mailOn: connections.mailOn, calendarOn: connections.calendarOn }).from(connections).where(and(eq(connections.userId, userId), ne(connections.status, 'disconnecting')));
-  const unread = p.trigger.type === 'mail' && !rows.some((r) => r.mailOn) ? '메일' : (p.trigger.type === 'calendar' || p.action === 'event_card') && !rows.some((r) => r.provider === 'google' && r.calendarOn) ? '일정' : null;
+  const unread = p.trigger.type === 'mail' && !rows.some((r) => r.mailOn) ? '메일' : (p.trigger.type === 'calendar' || p.action === 'event_card') && !rows.some((r) => isOAuthProvider(r.provider) && r.calendarOn) ? '일정' : null;
   const say = (text: string) => postMessage(deps.db, deps.redis, { userId, role: 'pickle', kind: 'text', body: { text }, clientId: `automation-pending:${p.until}` });
   if (unread) return void (await say(`${unread} 읽기를 허용하지 않아 자동화는 만들지 않았어요: ${p.instruction}`));
   if (await sameAutomation(deps, userId, p)) return;

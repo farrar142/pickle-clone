@@ -6,7 +6,7 @@ import { CONNECT_CARD_REF, type ConnectCardState, type ConnectProvider, type Con
 import type { FeatureDeps } from '../base/feature.js';
 import { emit } from './events.js';
 
-export const PROVIDER_NAMES: Record<ConnectProvider, string> = { google: '구글', naver: '네이버 메일' };
+export const PROVIDER_NAMES: Record<ConnectProvider, string> = { google: '구글', microsoft: 'Microsoft', naver: '네이버 메일' };
 
 /** 연결 카드에 맡겨 둔 부탁. 사용자의 말에서 이미 확인한 것만 담고 `until` 이 지나면 버린다. */
 export type PendingAutomation = Omit<NewAutomation, 'userId' | 'title'> & { until: string; saidEveryMs?: number };
@@ -25,6 +25,7 @@ const SCOPE_TEXT: Record<ConnectTarget, string> = {
   'device-calendar': '일정의 내용은 서버와 모델 제공자를 지나요. 바꾸는 것은 카드를 누른 것만 해요.',
   phonebook: '이름과 번호는 잠가서 서버에 두고, 모델에는 번호 끝 네 자리만 가요. 연결은 언제든 끊을 수 있어요.',
   google: '메일 정리와 휴지통, 일정 넣기·고치기는 설정한 대로 하거나 먼저 물어요. 연결은 언제든 끊을 수 있어요.',
+  microsoft: '메일 정리와 휴지통, 일정 넣기·고치기는 설정한 대로 하거나 먼저 물어요. 연결은 언제든 끊을 수 있어요.',
   naver: '메일은 읽고, 보내기는 카드를 눌러야 나가요. 지우거나 옮기지 않아요. 연결은 언제든 끊을 수 있어요.',
 };
 

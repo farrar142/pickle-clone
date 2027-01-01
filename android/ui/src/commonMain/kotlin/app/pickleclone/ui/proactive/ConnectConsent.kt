@@ -30,6 +30,8 @@ import app.pickleclone.designsystem.SectionTitle
 import app.pickleclone.designsystem.Text
 import app.pickleclone.protocol.ConnectRequest
 import app.pickleclone.protocol.ConnectStart
+import app.pickleclone.ui.resources.connect_read_inbox_microsoft
+import app.pickleclone.ui.resources.connect_microsoft
 import app.pickleclone.ui.resources.Res
 import app.pickleclone.ui.resources.connect_access_off
 import app.pickleclone.ui.resources.connect_access_on
@@ -65,7 +67,6 @@ import app.pickleclone.ui.resources.connect_summary_briefing
 import app.pickleclone.ui.resources.connect_summary_briefing_label
 import app.pickleclone.ui.resources.connect_summary_not
 import app.pickleclone.ui.resources.connect_summary_not_label
-import app.pickleclone.ui.resources.connect_summary_not_naver
 import app.pickleclone.vault.KeyState
 import app.pickleclone.vault.Vault
 import app.pickleclone.vault.VaultError
@@ -74,7 +75,11 @@ import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
 import org.jetbrains.compose.resources.StringResource
 
-internal fun providerName(provider: String): StringResource = if (provider == ConnectRequest.GOOGLE) Res.string.connect_google else Res.string.connect_naver
+internal fun providerName(provider: String): StringResource = when (provider) {
+    ConnectRequest.GOOGLE -> Res.string.connect_google
+    ConnectRequest.MICROSOFT -> Res.string.connect_microsoft
+    else -> Res.string.connect_naver
+}
 
 /** 원문이 가는 곳은 서버가 고른 모델마다 다르다. */
 internal fun readerLine(reader: String?): StringResource = when (reader) {
@@ -86,8 +91,8 @@ internal fun readerLine(reader: String?): StringResource = when (reader) {
     else -> Res.string.connect_model
 }
 
-private fun sections(reader: String?) = listOf(
-    Res.string.connect_read_title to listOf(Res.string.connect_read_inbox, Res.string.connect_read_sent, Res.string.connect_read_calendar, Res.string.connect_read_asked),
+private fun sections(provider: String, reader: String?) = listOf(
+    Res.string.connect_read_title to listOf(if (provider == ConnectRequest.MICROSOFT) Res.string.connect_read_inbox_microsoft else Res.string.connect_read_inbox, Res.string.connect_read_sent, Res.string.connect_read_calendar, Res.string.connect_read_asked),
     Res.string.connect_memory_title to listOf(Res.string.connect_memory_kept, Res.string.connect_memory_not_kept, Res.string.connect_memory_records, Res.string.connect_memory_after, Res.string.connect_memory_delete),
     Res.string.connect_model_title to listOf(readerLine(reader)),
     Res.string.connect_does_title to listOf(Res.string.connect_does, Res.string.connect_does_briefing, Res.string.connect_does_not),
@@ -145,10 +150,9 @@ internal fun ConnectConsent(vault: Vault, request: ConnectRequest, onStarted: ()
     Column(Modifier.fillMaxSize()) {
         ScrollLine(scroll)
         Column(Modifier.weight(1f).verticalScroll(scroll).padding(bottom = PickleTheme.spacing.lg)) {
-            val isGoogle = request.provider == ConnectRequest.GOOGLE
-            ConsentSummary(if (isGoogle) Res.string.connect_summary_not else Res.string.connect_summary_not_naver)
-            ConsentSections(sections(reader))
-            if (isGoogle) {
+            ConsentSummary(Res.string.connect_summary_not)
+            ConsentSections(sections(request.provider, reader))
+            if (request.provider == ConnectRequest.GOOGLE) {
                 Text(
                     stringResource(Res.string.connect_google_blocked),
                     Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal, vertical = PickleTheme.spacing.sm),

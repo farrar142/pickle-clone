@@ -6,7 +6,7 @@ import { GOOGLE_SCOPES, loadConnectSettings } from '@pickle/protocol';
 import { FakeConnectedVault } from '@pickle/vault/testing';
 import { linkFeature } from '@pickle/core/automation/link.js';
 import type { FeatureDeps } from '@pickle/core/base/feature.js';
-import { openGoogle } from '@pickle/core/connect/google.js';
+import { openOAuth } from '@pickle/core/connect/google.js';
 import { NODE_FLOW } from '@pickle/core/connect/node.js';
 import { get } from '../../src/connect/gmail.js';
 import { createEnv, newSettingUser, type Env } from '../helpers.js';
@@ -48,7 +48,7 @@ describe('노드를 거치는 구글 연결', () => {
     const { userId, o } = await connected('a@example.com');
     expect((await rows(userId))[0]).toMatchObject({ accountEmail: 'a@example.com', status: 'connected', keyRecord: { kind: 'oauth' } });
     expect(vault.calls.filter((c) => c.method === 'store')).toEqual([]);
-    const authed = await openGoogle(deps, o);
+    const authed = await openOAuth(deps, o);
     vault.serve = () => ({ status: 200, body: '{"ok":true}' });
     expect(await (await authed(api, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"a":1}' })).json()).toEqual({ ok: true });
     expect(vault.forwarded.at(-1)).toMatchObject({ method: 'POST', url: api, body: '{"a":1}', headers: [['content-type', 'application/json']], context: '시험' });
@@ -57,7 +57,7 @@ describe('노드를 거치는 구글 연결', () => {
   it('401 이면 노드가 갱신하고, 새 기록을 남긴 뒤 한 번 더 보낸다', async () => {
     const { userId, o } = await connected('b@example.com');
     const before = (await rows(userId))[0]!.keyRecord as { id: string };
-    const authed = await openGoogle(deps, o);
+    const authed = await openOAuth(deps, o);
     vault.serve = (r) => ({ status: r.recordId === before.id ? 401 : 200 });
     expect((await authed(api)).status).toBe(200);
     expect(((await rows(userId))[0]!.keyRecord as { id: string }).id).not.toBe(before.id);
@@ -65,7 +65,7 @@ describe('노드를 거치는 구글 연결', () => {
 
   it('갱신이 invalid_grant 면 다시 연결로 바꾼다', async () => {
     const { userId, o } = await connected('c@example.com');
-    const authed = await openGoogle(deps, o);
+    const authed = await openOAuth(deps, o);
     vault.serve = () => ({ status: 401 });
     vault.refuseRefresh = 'invalid_grant';
     await expect(authed(api)).rejects.toMatchObject({ reason: 'reconnect' });
@@ -74,11 +74,11 @@ describe('노드를 거치는 구글 연결', () => {
 
   it('접근이 꺼지면 보내지 않고 상태를 두며, 읽는 쪽에도 locked 로 온다', async () => {
     const { userId, o } = await connected('d@example.com');
-    const authed = await openGoogle(deps, o);
+    const authed = await openOAuth(deps, o);
     vault.off.add(userId);
     const sent = vault.forwarded.length;
     await expect(get(new URL(api), authed)).rejects.toMatchObject({ reason: 'locked' });
-    await expect(openGoogle(deps, o)).rejects.toMatchObject({ reason: 'locked' });
+    await expect(openOAuth(deps, o)).rejects.toMatchObject({ reason: 'locked' });
     expect(vault.forwarded).toHaveLength(sent);
     expect((await rows(userId))[0]!.status).toBe('connected');
   });
@@ -87,7 +87,7 @@ describe('노드를 거치는 구글 연결', () => {
     const { userId, id, o } = await connected('e@example.com');
     const record = (await rows(userId))[0]!.keyRecord as object;
     await e.t.db.update(connections).set({ keyRecord: { ...record, kind: 'vault_secret' } }).where(eq(connections.id, id));
-    await expect(openGoogle(deps, o)).rejects.toMatchObject({ reason: 'reconnect' });
+    await expect(openOAuth(deps, o)).rejects.toMatchObject({ reason: 'reconnect' });
     expect((await rows(userId))[0]!.status).toBe('reconnect');
   });
 

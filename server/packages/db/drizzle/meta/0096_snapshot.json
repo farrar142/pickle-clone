@@ -1,5 +1,5 @@
 {
-  "id": "bdf3104b-3099-4c57-ae50-f69e4ed1044a",
+  "id": "bc461056-f8d5-493e-ab7f-6de7742e389e",
   "prevId": "b199d055-206c-46e9-9c66-8aecd14992dd",
   "version": "7",
   "dialect": "postgresql",
@@ -1768,6 +1768,13 @@
           "primaryKey": false,
           "notNull": false
         },
+        "provider": {
+          "name": "provider",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'google'"
+        },
         "code_verifier": {
           "name": "code_verifier",
           "type": "text",
@@ -1981,6 +1988,13 @@
           "primaryKey": false,
           "notNull": false
         },
+        "server_sealed": {
+          "name": "server_sealed",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
         "status": {
           "name": "status",
           "type": "text",
@@ -2074,7 +2088,7 @@
       "checkConstraints": {
         "connections_provider_check": {
           "name": "connections_provider_check",
-          "value": "\"connections\".\"provider\" IN ('google', 'naver')"
+          "value": "\"connections\".\"provider\" IN ('google', 'microsoft', 'naver')"
         },
         "connections_status_check": {
           "name": "connections_status_check",

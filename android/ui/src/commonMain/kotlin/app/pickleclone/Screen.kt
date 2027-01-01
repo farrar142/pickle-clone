@@ -70,4 +70,4 @@ sealed interface Screen {
 }
 
 /** 가입 흐름의 뒤쪽. 모두 건너뛸 수 있다. */
-enum class WelcomeStep { Look, Intro, Inviter, Contacts }
+enum class WelcomeStep { Look, Intro, Inviter, Contacts, Location }

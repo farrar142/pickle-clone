@@ -111,7 +111,9 @@ class AndroidPhoneData(private val context: Context, private val watch: ((Boolea
     }
 
     // 사진은 고른 것만 허락해도 된다.
-    override fun allowed(kind: String) = permissions(kind).let { it.isEmpty() || it.any(::granted) }
+    // 백그라운드 위치의 지오펜스는 정확한 위치를 허락해야 친다.
+    override fun allowed(kind: String) = permissions(kind).let { it.isEmpty() || it.any(::granted) } &&
+        (kind != PHONE_LOCATION_BACKGROUND || granted(Manifest.permission.ACCESS_FINE_LOCATION))
 
     private fun usageAccess(): Boolean {
         if (Build.VERSION.SDK_INT < 29) return granted(Manifest.permission.PACKAGE_USAGE_STATS) || opMode() == AppOpsManager.MODE_ALLOWED

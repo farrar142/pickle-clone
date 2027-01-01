@@ -5,7 +5,7 @@ import { and, desc, eq, gt, inArray, isNotNull, isNull, lte, ne, or } from 'driz
 import { connections, memories, syncJobs, users } from '@pickle/db';
 import { inLocale, jsonReply, material, nowLine, ReaderError, runReader } from '@pickle/agent';
 import { postMessage, userLocale } from '@pickle/events';
-import { DEFAULT_TIME_ZONE, instantOf, readScopes, unreadScopes, wallTime, shownWhole, type ReadScopes } from '@pickle/protocol';
+import { DEFAULT_TIME_ZONE, instantOf, isOAuthProvider, readScopes, unreadScopes, wallTime, shownWhole, type ReadScopes } from '@pickle/protocol';
 import type { FeatureDeps, WorkerFeature } from '@pickle/core/base/feature.js';
 import { emit } from '@pickle/core/connect/events.js';
 import { GoogleApiError } from './gmail.js';
@@ -26,6 +26,9 @@ const WINDOW = 90 * DAY;
 const SENT_BODY = 500;
 const SHOWN_MEMORIES = 40;
 const PROMPT_MEMORIES = 50;
+/** 메일에서 나온 기억의 출처. */
+const MAIL_MEMORY = { google: 'gmail', microsoft: 'outlook', naver: 'naver' } as const;
+
 /** 모델·서비스 오류의 다시 시도 간격. */
 const RETRY_AFTER = [5 * MINUTE, 30 * MINUTE, 120 * MINUTE];
 const STOPPED_FOR = 7 * DAY;
@@ -106,7 +109,7 @@ async function makePlan(deps: FeatureDeps, job: Job, conn: Connection): Promise<
   // 첫 읽기는 아직 안 읽은 몫만, 따라잡기는 읽은 몫만 본다.
   const unread = unreadScopes(conn);
   const mail = conn.mailOn && unread.mail === (job.kind === 'first');
-  const calendar = conn.calendarOn && conn.provider === 'google' && unread.calendar === (job.kind === 'first');
+  const calendar = conn.calendarOn && isOAuthProvider(conn.provider) && unread.calendar === (job.kind === 'first');
   const plan: Plan = { mail: [], events: [], cursor: kept, calls: 0, ...(job.kind === 'first' ? { scopes: { mail, calendar } } : {}) };
   if (mail) {
     await withMail(deps, conn.userId, conn.id, async (source) => {
@@ -197,7 +200,7 @@ export interface Batch {
   size: number;
   plan: Plan;
   candidates: Candidate[];
-  source: 'gmail' | 'naver' | 'calendar';
+  source: 'gmail' | 'outlook' | 'naver' | 'calendar';
   shown: string[];
   now: Date;
 }
@@ -256,7 +259,7 @@ async function finish(deps: FeatureDeps, userId: string, job: Job, from: Job['st
   if (!done) return;
   await emit(deps, userId, 'connection.updated', { connectionId: done.id });
   if (job.kind !== 'first') return;
-  const sources = [...(scopes.mail ? [done.provider === 'naver' ? 'naver' : 'gmail'] : []), ...(scopes.calendar ? ['calendar'] : [])];
+  const sources = [...(scopes.mail ? [MAIL_MEMORY[done.provider]] : []), ...(scopes.calendar ? ['calendar'] : [])];
   if (sources.length === 0) return queueUnread(deps, userId, done.id);
   const found = await deps.db.$count(memories, and(eq(memories.userId, userId), eq(memories.connectionId, done.id), inArray(memories.source, sources), isNull(memories.deletedAt)));
   const what = scopes.mail ? (scopes.calendar ? '메일과 일정을' : '메일을') : '일정을';
@@ -336,7 +339,7 @@ export async function runSync(deps: FeatureDeps, { userId, syncJobId }: { userId
         kind: batch.kind,
         size: batch.ids.length,
         plan: rest,
-        source: batch.kind === 'events' ? 'calendar' : conn.provider === 'naver' ? 'naver' : 'gmail',
+        source: batch.kind === 'events' ? 'calendar' : MAIL_MEMORY[conn.provider],
         now: deps.now(),
       });
       if (!saved) return;

@@ -15,4 +15,5 @@
     <string name="phone_kind_location">Konum</string>
     <string name="phone_kind_location_background">Arka planda konum</string>
     <string name="phone_kind_screen_time">Ekran süresi</string>
+    <string name="welcome_location_title">Konumunuz bağlansın mı?</string>
 </resources>

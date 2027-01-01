@@ -5,6 +5,7 @@ import app.pickleclone.designsystem.PickleField
 import app.pickleclone.protocol.McpServer
 import app.pickleclone.protocol.features
 import app.pickleclone.protocol.mcpServers
+import app.pickleclone.ui.resources.connect_reads_microsoft
 import app.pickleclone.ui.resources.mcp_user_add
 import app.pickleclone.ui.resources.mcp_user_say
 import app.pickleclone.ui.resources.connect_search
@@ -187,7 +188,7 @@ fun ConnectSection(vault: Vault, naverReady: Boolean = NAVER_CONNECT_READY, othe
         for (connection in shown.connections) {
             ConnectionRow(server, connection, shown.connections.filter { it.provider == connection.provider }.map { it.id }, naverReady, onReconnect = { onOpen(consentPage(connection.provider, connection.id, connection.accountEmail)) }) { attempt++ }
         }
-        val addable = shown.available.filter { it == ConnectRequest.GOOGLE || (naverReady && it == ConnectRequest.NAVER) }
+        val addable = shown.available.filter { it == ConnectRequest.GOOGLE || it == ConnectRequest.MICROSOFT || (naverReady && it == ConnectRequest.NAVER) }
         if (addable.isNotEmpty() || userServers || requests) AddConnection(vault, addable, shown.connections, mcp.takeIf { userServers }, requests, { attempt++ }) { onOpen(consentPage(it)) }
     }
 }
@@ -234,7 +235,13 @@ private fun AddConnection(vault: Vault, providers: List<String>, connected: List
                 }
                 ListRow(
                     name,
-                    detail = stringResource(if (provider == ConnectRequest.GOOGLE) Res.string.connect_reads_google else Res.string.connect_reads_naver),
+                    detail = stringResource(
+                        when (provider) {
+                            ConnectRequest.GOOGLE -> Res.string.connect_reads_google
+                            ConnectRequest.MICROSOFT -> Res.string.connect_reads_microsoft
+                            else -> Res.string.connect_reads_naver
+                        },
+                    ),
                     onClick = {
                         choosing = false
                         onPick(provider)

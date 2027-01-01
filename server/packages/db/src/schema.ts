@@ -840,6 +840,8 @@ export const connectFlows = pgTable('connect_flows', {
   sessionId: uuid('session_id').notNull(),
   /** 다시 연결이면 그 연결. */
   connectionId: uuid('connection_id').references((): AnyPgColumn => connections.id, { onDelete: 'cascade' }),
+    /** 동의 화면의 서비스. 네이버 흐름은 `appChallenge` 로 안다. */
+    provider: text('provider').$type<'google' | 'microsoft'>().notNull().default('google'),
   codeVerifier: text('code_verifier').notNull(),
   appChallenge: text('app_challenge').notNull(),
   platform: text('platform').$type<'android' | 'ios'>(),
@@ -890,7 +892,7 @@ export const connections = pgTable(
   {
     id: id(),
     userId: userRef('user_id'),
-    provider: text('provider').$type<'google' | 'naver'>().notNull(),
+    provider: text('provider').$type<'google' | 'microsoft' | 'naver'>().notNull(),
     accountEmail: text('account_email').notNull(),
     accountKey: text('account_key').notNull().unique(),
     mailOn: boolean('mail_on').notNull().default(false),
@@ -913,7 +915,7 @@ export const connections = pgTable(
   },
   (t) => [
     index('connections_user_idx').on(t.userId),
-    check('connections_provider_check', sql`${t.provider} IN ('google', 'naver')`),
+    check('connections_provider_check', sql`${t.provider} IN ('google', 'microsoft', 'naver')`),
     check('connections_status_check', sql`${t.status} IN ('connected', 'reconnect', 'disconnecting')`),
     check('connections_peer_share_check', sql`${t.peerShare} IN ('never', 'by_level')`),
   ],

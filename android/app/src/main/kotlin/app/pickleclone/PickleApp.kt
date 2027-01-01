@@ -177,11 +177,11 @@ open class PickleApp : Application() {
         )
     }
 
-    private val phoneData: AndroidPhoneData by lazy {
+    private val phoneData: AndroidPhoneData by lazy<AndroidPhoneData> {
         AndroidPhoneData(this) { on ->
             val watch = LocationWatch(this)
             if (on) CoroutineScope(Dispatchers.Main.immediate).launch { watch.start(phoneData::location) } else watch.stop()
-        }
+        }.also { if (PHONE_LOCATION_BACKGROUND in it.enabled) it.watchLocation(true) }
     }
 
     private val lazyController = lazy {
