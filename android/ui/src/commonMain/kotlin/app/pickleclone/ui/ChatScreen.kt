@@ -92,6 +92,7 @@ import app.pickleclone.ui.resources.chat_input_hint
 import app.pickleclone.ui.resources.chat_offline
 import app.pickleclone.ui.resources.chat_pending
 import app.pickleclone.ui.resources.send_delivered
+import app.pickleclone.ui.resources.send_offline
 import app.pickleclone.ui.resources.send_queued
 import app.pickleclone.ui.resources.send_read
 import app.pickleclone.ui.resources.send_returned
@@ -152,11 +153,13 @@ fun ChatTab(
     val dictation = rememberDictationInput(draft, onDraft) { sendHeld(it) }
     // 서버가 거절한 말: 쓰던 것이 없으면 글과 첨부를 입력창에 되돌리고, 있으면 말풍선을 실패로 둔다(명세 21 §16.2).
     var returned by remember { mutableStateOf<String?>(null) }
+    var returnedOffline by remember { mutableStateOf(false) }
     LaunchedEffect(state.rejected) {
         val id = state.rejected ?: return@LaunchedEffect
         val item = state.items.firstOrNull { it.clientId == id && it.failed }
         if (item != null && draft.isBlank() && attachments?.tray?.state?.value?.items.orEmpty().isEmpty()) {
             returned = item.text.orEmpty()
+            returnedOffline = state.rejectedOffline
             onDraft(item.text.orEmpty())
             attachments?.tray?.restore(item.attachments)
             rejections.onReturned(id)
@@ -235,7 +238,7 @@ fun ChatTab(
             }
             if (returned != null && returned == draft) {
                 Text(
-                    stringResource(Res.string.send_returned),
+                    stringResource(if (returnedOffline) Res.string.send_offline else Res.string.send_returned),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.error,
                     modifier = Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal).semantics { liveRegion = LiveRegionMode.Polite },
@@ -340,7 +343,8 @@ internal fun MessageRow(item: ChatItem, state: ChatState, cards: CardsUi, onChoo
             val pressLink = rememberLinkPress()
             if (files.isNotEmpty()) AttachmentBubble(files, item.seq)
             if (!item.text.isNullOrBlank()) {
-                if (mine || item.external) LinkText(item.text.orEmpty(), color = fg, modifier = bubble, onLink = pressLink)
+                // 한도 안내는 서식이 없는 고정 글이라 화면 글처럼 어절 단위로 줄을 바꾼다.
+                if (mine || item.external || item.usageLimitResetAt != null) LinkText(item.text.orEmpty(), color = fg, modifier = bubble, onLink = pressLink)
                 else {
                     val connections = LocalOpenConnections.current
                     MarkdownText(item.text.orEmpty(), color = fg, modifier = bubble, names = if (connections == null) emptyList() else APP_NAMES, onName = { connections?.invoke() }, onLink = pressLink)

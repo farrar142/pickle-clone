@@ -24,6 +24,7 @@
     <string name="send_delivered">已送達</string>
     <string name="send_queued">等待傳送 · 請檢查連線</string>
     <string name="send_read">已讀</string>
+    <string name="send_offline">請確認連線後再傳送一次。文字還在輸入框裡。</string>
     <string name="send_returned">無法傳送訊息。文字還在輸入框裡。</string>
     <string name="send_sent">已傳送</string>
     <string name="send_unconfirmed">❗ 需要確認 · 按一下重試</string>
@@ -46,7 +47,9 @@
     <string name="link_open">開啟</string>
     <string name="link_warning">這個網址可能通往和看起來不同的地方。請確認實際網址。</string>
     <string name="link_blocked_title">無法開啟的連結</string>
-    <string name="link_blocked_body">無法開啟這種格式的連結。只有信任來源時才開啟。</string>
+    <string name="link_blocked_body">無法開啟這種格式的連結。</string>
+    <string name="link_call_title">要開啟電話 App 嗎？</string>
+    <string name="link_call">開啟電話</string>
     <string name="link_sms_title">要傳簡訊嗎？</string>
     <string name="link_sms">傳簡訊</string>
     <string name="link_mail_title">要寫信嗎？</string>

@@ -16,6 +16,8 @@ class LinksTest {
     @Test
     fun 번호와_메일은_쓸_곳으로() {
         assertEquals(LinkTarget.Phone("01012345678"), linkTarget("010-1234-5678"))
+        assertEquals(LinkTarget.Call("01012345678"), linkTarget("tel:010-1234-5678"))
+        assertEquals(LinkTarget.Phone("01012345678"), linkTarget("sms:01012345678?body=x"))
         assertEquals(LinkTarget.Mail("a@b.com"), linkTarget("mailto:a@b.com?body=x"))
         assertEquals(LinkTarget.Unsupported("intent://x#y"), linkTarget("intent://x#y"))
     }

@@ -37,8 +37,14 @@ private class AndroidShareOut(private val context: Context) : ShareOut {
     override val apps = InviteApp.entries
 
     override fun send(app: InviteApp, message: String) {
+        // Threads 는 공식 작성 주소다. 앱이 있으면 앱이, 없으면 브라우저가 연다.
+        val send = if (app == InviteApp.Threads) {
+            Intent(Intent.ACTION_VIEW, Uri.parse("https://www.threads.com/intent/post?text=" + Uri.encode(message)))
+        } else {
+            Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, message).setPackage(app.id)
+        }
         try {
-            context.startActivity(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, message).setPackage(app.id))
+            context.startActivity(send)
         } catch (e: ActivityNotFoundException) {
             share(message)
         }

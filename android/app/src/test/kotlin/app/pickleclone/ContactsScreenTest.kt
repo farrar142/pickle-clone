@@ -332,6 +332,10 @@ class ContactsScreenTest {
         val sms = app.nextStartedActivity
         assertEquals("smsto:", sms.data.toString())
         assertEquals("피클에서 친구해요 $link", sms.getStringExtra("sms_body"))
+        rule.onNodeWithText("Threads").performScrollTo().performClick()
+        val threads = app.nextStartedActivity.data!!
+        assertEquals("www.threads.com/intent/post", threads.host + threads.path)
+        assertEquals("피클에서 친구해요 $link", threads.getQueryParameter("text"))
         rule.onNodeWithText("링크 복사").performScrollTo().performClick()
         val clipboard = ApplicationProvider.getApplicationContext<Application>().getSystemService(ClipboardManager::class.java)
         assertEquals(link, clipboard.primaryClip!!.getItemAt(0).text.toString())
@@ -536,7 +540,7 @@ class ContactsScreenTest {
     fun 단계마다_무엇까지_말하는지_보이고_알림은_저장한_끄기의_반대다() {
         val service = FakeContacts(listOf(Contact("c1", "민지", "stranger", muted = true)))
         openDetail(service)
-        for (line in listOf("공개 프로필만", "취미까지, 일정은 제안한 시간이 되는지만", "근황·취미·비는 시간까지, 위치와 일정 내용은 빼고", "지금 어디서 무엇을 하는지까지, 건강·돈 같은 것도")) {
+        for (line in listOf("공개 프로필만", "취향까지, 일정은 제안한 시간이 되는지만", "근황·취향·비는 시간까지, 위치와 일정 내용은 빼고", "지금 어디서 무엇을 하는지까지, 건강·돈 같은 것도")) {
             rule.onNodeWithText(line).assertExists()
         }
         rule.onNodeWithText("알림").performScrollTo().assertIsOff().performClick()

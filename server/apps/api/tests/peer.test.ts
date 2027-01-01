@@ -37,11 +37,11 @@ describe('용건 API', () => {
     await say({ kind: 'ask_owner', question: '토요일에 시간 돼요?' });
 
     const mine = (await get(sa, `/v1/peer/errands/${id}`)).json();
-    expect(mine).toMatchObject({ contactName: '민수', firstLine: '저녁 되는 날 물어봐', state: 'waiting_owner', question: null });
+    expect(mine).toMatchObject({ contactName: '민수', firstLine: '저녁 되는 날 물어봐', state: 'active', question: null });
     // 검색에서 그 말로 가는 번호.
     expect(mine.messages.map((m: { n: number }) => m.n)).toEqual(mine.messages.map((_: unknown, i: number) => i + 1));
     const theirs = await get(sb, `/v1/peer/errands/${id}`);
-    expect(theirs.json()).toMatchObject({ contactName: '지은', firstLine: '토요일 저녁 돼?', question: { question: '토요일에 시간 돼요?' } });
+    expect(theirs.json()).toMatchObject({ contactName: '지은', firstLine: '토요일 저녁 돼?', state: 'waiting_owner', question: { question: '토요일에 시간 돼요?' } });
     expect(theirs.body).not.toContain('물어봐');
     expect(theirs.body).not.toContain(a);
     expect((await get(sa, `/v1/peer/errands/${id}`)).body).not.toContain(b);
@@ -72,6 +72,9 @@ describe('용건 API', () => {
     expect([await notifies(sa), await notifies(sb)]).toEqual([false, true]);
     expect((await answer(sa, p.version + 1)).statusCode).toBe(409);
     expect((await answer(sa, p.version)).statusCode).toBe(204);
+    // 「내 확인이 필요해요」는 답할 것이 남은 쪽에만 뜬다.
+    const state = async (s: Session) => (await get(s, `/v1/peer/errands/${id}`)).json().state;
+    expect([await state(sa), await state(sb)]).toEqual(['active', 'waiting_owner']);
     expect((await answer(sb, p.version)).statusCode).toBe(204);
     expect(await notifies(sa)).toBeUndefined();
     expect((await get(sb, `/v1/peer/errands/${id}`)).json().proposals[0]).toMatchObject({ status: 'agreed', cancellable: true, myAnswer: 'approve' });
