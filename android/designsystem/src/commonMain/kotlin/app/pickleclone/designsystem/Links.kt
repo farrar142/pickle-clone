@@ -88,7 +88,9 @@ private fun web(url: String): LinkTarget.Web {
     val port = hostAndPort.removePrefix(host)
     val labels = host.split('.', '。', '．', '｡')
     val lookalike = '%' in host || labels.any { label ->
-        label.startsWith("xn--", ignoreCase = true) || label.any { it.code >= 128 && !it.isEastAsian() }
+        label.startsWith("xn--", ignoreCase = true) || label.any { it.code >= 128 && !it.isEastAsian() } ||
+            // 라틴 글자에 섞인 `ノ`·`一` 은 `/`·`-` 처럼 보인다.
+            (label.any { it.code >= 128 } && label.any { it.code < 128 && it.isLetter() })
     }
     val suspicious = lookalike || '@' in authority || '\\' in afterScheme
     val ascii = labels.joinToString(".") { label -> if (label.all { it.code < 128 }) label else "xn--" + punycode(label.lowercase()) }
