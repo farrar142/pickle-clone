@@ -60,14 +60,17 @@ const GUIDE = [
   '일정 동작을 「묻지 마」「먼저 물어봐」처럼 바꿔 달라면 open_screen 으로 연결 화면을 연다.',
 ].join('\n');
 
+/** 넣을 곳을 가리키는 말(캘린더 이름이나 계정 주소)의 상한. */
+const CALENDAR_MAX = 254;
+
 /** 두 곳의 그날 일정에 같은 제목·시각이 있는가. 읽지 못한 곳은 빼고 본다. */
-async function alreadyThere(deps: FeatureDeps, userId: string, event: ProposedEvent, timeZone: string, phone: PhoneEvent[] | null): Promise<boolean> {
+async function alreadyThere(deps: FeatureDeps, userId: string, chosen: string | null, event: ProposedEvent, timeZone: string, phone: PhoneEvent[] | null): Promise<boolean> {
   const values = writeValues(event, timeZone);
   const at = (v: string) => (values.allDay ? instantOf(new Date(`${v}T00:00:00Z`), timeZone) : new Date(v));
   const wanted = { id: '', title: values.title, start: at(values.start), end: at(values.end), allDay: values.allDay, place: null };
   const range = { from: new Date(wanted.start.getTime() - DAY), to: new Date(wanted.end.getTime() + DAY), limit: 250, timeZone };
   if (phone?.some((ev) => sameEvent(ev, wanted))) return true;
-  const connectionId = await calendarConnection(deps, userId);
+  const connectionId = chosen ?? (await calendarConnection(deps, userId));
   if (!connectionId) return false;
   try {
     const source = await openCalendarSource(deps, { userId, connectionId, context: '일정 넣기' });
@@ -121,7 +124,7 @@ async function propose(deps: FeatureDeps, o: Proposal): Promise<{ result: Propos
       if (!connectionId) return { result: e };
     }
   }
-  if (o.phone !== false && (await alreadyThere(deps, o.userId, o.event, o.timeZone, phoneEvents))) return { result: 'duplicate' };
+  if (o.phone !== false && (await alreadyThere(deps, o.userId, connectionId, o.event, o.timeZone, phoneEvents))) return { result: 'duplicate' };
 
   let device: PhoneTarget | undefined;
   let calendarName = (await calendarConnections(deps, o.userId)).find((c) => c.id === connectionId)?.name ?? GOOGLE_NAME;
@@ -285,7 +288,7 @@ async function addOne(deps: FeatureDeps, o: Request): Promise<Made> {
   const event = parseEvent(o.input);
   if (!event) return { ok: false, text: 'title 과 start(YYYY-MM-DDTHH:mm, 종일이면 YYYY-MM-DD)가 필요하다. 날짜나 시각을 모르면 사용자에게 묻는다.' };
   if ((o.input as { repeat?: unknown }).repeat && !event.repeat) return { ok: false, text: 'repeat 은 FREQ=DAILY|WEEKLY|MONTHLY|YEARLY 로 시작하는 RRULE 이다.' };
-  const calendar = oneLine((o.input as { calendar?: unknown }).calendar, TITLE_MAX) || undefined;
+  const calendar = oneLine((o.input as { calendar?: unknown }).calendar, CALENDAR_MAX) || undefined;
   const wanted = attendeeList(o.input);
   let invites: string[][] | undefined;
   if (wanted.length) {

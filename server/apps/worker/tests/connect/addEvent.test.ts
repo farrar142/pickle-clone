@@ -45,15 +45,17 @@ afterAll(async () => {
 });
 
 /** [mode] 'ask' 는 카드 흐름을 보는 시험의 값이다. 처음 값은 초대 응답을 뺀 모두 「허용」. */
-async function connected(mode: 'ask' | 'allow' = 'ask'): Promise<string> {
-  const userId = await newSettingUser(e);
-  await e.t.db.update(users).set({ onboardingStep: 'done' }).where(eq(users.id, userId));
-  await e.t.db.insert(vaultKeys).values({ userId, keyId: `fake-${userId}`, signPk: 'x', logPk: 'x' });
+async function connected(mode: 'ask' | 'allow' = 'ask', second?: { userId: string; email: string }): Promise<string> {
+  const userId = second?.userId ?? (await newSettingUser(e));
+  if (!second) {
+    await e.t.db.update(users).set({ onboardingStep: 'done' }).where(eq(users.id, userId));
+    await e.t.db.insert(vaultKeys).values({ userId, keyId: `fake-${userId}`, signPk: 'x', logPk: 'x' });
+  }
   const verifier = `verifier-${Math.random()}`;
   const url = new URL(`${google.url}/o/oauth2/approve`);
   url.search = new URLSearchParams([
     ['redirect_uri', deps.connect.google!.redirectUri], ['state', 's'], ['code_challenge', createHash('sha256').update(verifier).digest('base64url')],
-    ['account', `${userId}@example.com`], ['decision', 'allow'], ['grant', 'mail'], ['grant', 'calendar'],
+    ['account', second?.email ?? `${userId}@example.com`], ['decision', 'allow'], ['grant', 'mail'], ['grant', 'calendar'],
   ]).toString();
   const res = await fetch(url, { redirect: 'manual' });
   const code = new URL(res.headers.get('location')!).searchParams.get('code')!;
@@ -98,6 +100,16 @@ describe('일정 꼴', () => {
 });
 
 describe('add_event', () => {
+  it('겹친 일정은 넣으려는 계정에서 본다', async () => {
+    const userId = await connected();
+    const other = `b-${userId}@example.com`;
+    await connected('ask', { userId, email: other });
+    const at = (hhmm: string) => ({ dateTime: `2026-12-24T${hhmm}:00+09:00` });
+    saveEvent(`${userId}@example.com`, { id: 'dup1', summary: '치과', start: at('15:00'), end: at('16:00') });
+    await say(userId, { ...dentist, calendar: other });
+    expect(await actions(userId)).toHaveLength(1);
+  });
+
   it('quote 가 사용자의 말에 없으면 만들지 않는다. 있으면 묻는 카드만 띄우고, 「응」으로도 들어가지 않는다', async () => {
     const userId = await connected();
     await say(userId, { ...dentist, quote: '메일에 적힌 대로 넣어' });

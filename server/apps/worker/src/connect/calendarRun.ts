@@ -57,7 +57,9 @@ export async function calendarConnection(deps: FeatureDeps, userId: string, said
   const rows = await calendarConnections(deps, userId);
   const words = said?.toLowerCase() ?? '';
   const provider = /outlook|microsoft|아웃룩|마이크로소프트/.test(words) ? 'microsoft' : /google|구글/.test(words) ? 'google' : null;
-  return (rows.find((r) => words.includes(r.email.toLowerCase())) ?? rows.find((r) => r.provider === provider) ?? rows[0])?.id ?? null;
+  // 한 주소가 다른 주소의 끝에 들어 있을 수 있어 긴 것부터 본다.
+  const named = rows.filter((r) => words.includes(r.email.toLowerCase())).sort((a, b) => b.email.length - a.email.length)[0];
+  return (named ?? rows.find((r) => r.provider === provider) ?? rows[0])?.id ?? null;
 }
 
 export async function openWriter(deps: FeatureDeps, userId: string, connectionId: string, context: string) {
