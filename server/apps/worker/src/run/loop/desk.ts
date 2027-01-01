@@ -3,7 +3,7 @@ import { and, eq, isNull } from 'drizzle-orm';
 import { LauncherError, PageStalledError, stepLabel, type PressGate, type ToolOutcome, type VaultMark } from '@pickle/computer';
 import { cards, permissionRequests, tasks, taskSteps } from '@pickle/db';
 import { COMPUTER_CLOSED_TEXT, DEFAULT_PROVIDER, logFailure, pickRouter, runAgentStep, type AgentCall, type PcTabsSupport } from '@pickle/agent';
-import { closeTask, patchCard, usagePromptLine, waitNonePending, PEER_TASK_DONE_TEXT, PEER_TASK_NOT_DONE_TEXT } from '@pickle/events';
+import { closeTask, patchCard, usagePromptLine, waitNonePending, isSuspended, PEER_TASK_DONE_TEXT, PEER_TASK_NOT_DONE_TEXT } from '@pickle/events';
 import type { TransitionExtra } from '@pickle/core/task/taskState.js';
 import { ComputerStuckError, type ComputerSession } from '../../computer/computer.js';
 import { keepLoginState, type ComputerLoginState } from '../../computer/loginState.js';
@@ -187,7 +187,8 @@ export async function openDesk(deps: TaskDeps, taskId: string, resumeRequestId: 
     computerUsedUp: async (): Promise<boolean> => runId !== null && (await computerRunsOfDay(db, { userId, runId, taskId })) >= COMPUTER_RUNS_PER_DAY,
     /** 컴퓨터 도구를 부르기 앞에 칸과 컴퓨터를 잡는다. 지금 못 잡으면 그 까닭을 낸다(작업은 줄에서 기다린다). */
     claimComputer: async (): Promise<NoSlot | null> => {
-      if (!busy || d.session || d.computerGone || (await d.computerUsedUp())) return null;
+      // 정지한 계정의 작업은 컴퓨터를 띄우지 않고 다음 단계에서 닫는다(명세 21 §16.22).
+      if (!busy || d.session || d.computerGone || (await isSuspended(db, userId)) || (await d.computerUsedUp())) return null;
       try {
         d.session = await d.openSession();
         return null;

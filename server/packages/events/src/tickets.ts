@@ -13,7 +13,7 @@ import {
   type UsageSettings,
 } from '@pickle/protocol';
 import type { Redis } from 'ioredis';
-import { isSuspended } from './suspension.js';
+import { isSuspended } from './suspended.js';
 import { publishEnvelope } from './bus.js';
 import { postMessageTx } from './messages.js';
 import { mutualFriendCount, publishUsage, standingOf, usageSettings, usageStanding } from './usage.js';

@@ -1,5 +1,5 @@
 import { eq } from 'drizzle-orm';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { tasks, users, taskSteps } from '@pickle/db';
 import { startWorkers, type Workers } from '../../src/workers.js';
 import { deferred, FakeComputer, scriptedRouter, seedTask, textReply } from '../computerHelpers.js';
@@ -42,6 +42,14 @@ beforeAll(async () => {
     },
   });
 });
+// 두 시험이 가짜 컴퓨터를 함께 쓴다: 앞 시험의 기록이 남으면 뒤 시험이 칸이 차기 전에 지나간다.
+beforeEach(() => {
+  computer.opened = [];
+  computer.closed = [];
+  computer.maxRunning = 0;
+  started.length = 0;
+  activeByUser.clear();
+});
 afterAll(async () => {
   await workers.close();
   await e.close();
@@ -50,13 +58,14 @@ afterAll(async () => {
 const status = async (taskId: string) => (await e.t.db.select({ s: tasks.status }).from(tasks).where(eq(tasks.id, taskId)))[0]!.s;
 
 describe('컴퓨터 칸', () => {
-  it('정지된 계정의 작업은 넘겨받은 도구를 실행하지 않고 닫는다', async () => {
+  it('정지된 계정의 작업은 컴퓨터를 띄우지 않고 닫는다', async () => {
     const userId = await newSettingUser(e);
     const t = await seedTask(e, userId);
     await e.t.db.update(users).set({ suspendedAt: new Date() }).where(eq(users.id, userId));
     await e.queues.computerQueue.enqueue(t.taskId, userId);
     await until(() => started.some((j) => j.taskId === t.taskId) && activeByUser.get(userId) === 0);
     expect(await status(t.taskId)).toBe('failed');
+    expect(computer.opened).toEqual([]);
     expect(await e.t.db.select().from(taskSteps).where(eq(taskSteps.taskId, t.taskId))).toEqual([]);
   });
 
