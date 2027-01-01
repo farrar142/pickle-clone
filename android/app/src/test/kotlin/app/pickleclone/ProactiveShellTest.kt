@@ -73,7 +73,7 @@ class ProactiveShellTest {
         home(ProactiveReady(connections = false, memories = false, schedules = false, explore = false))
         rule.onNodeWithText("삐뺘").performClick()
         rule.onNodeWithText("예약한 작업").assertDoesNotExist()
-        rule.onNodeWithText("둘러보기").performClick()
+        rule.tab("둘러보기")
         rule.onNodeWithText("준비 중이에요").assertExists()
     }
 
@@ -106,7 +106,7 @@ class ProactiveShellTest {
     @Test
     fun 둘러보기_탭() {
         home(all)
-        rule.onNodeWithText("둘러보기").performClick()
+        rule.tab("둘러보기")
         rule.onNodeWithText("당겨서 새로 고침").assertExists()
     }
 

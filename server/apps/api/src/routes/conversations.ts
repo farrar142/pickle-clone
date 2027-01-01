@@ -4,7 +4,7 @@ import { eq, sql } from 'drizzle-orm';
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import { peerErrands } from '@pickle/db';
 import { peerLabels, peerNameOf, publishEvent } from '@pickle/events';
-import { CONVERSATION_TITLE_MAX, CONVERSATIONS_PAGE, type ConversationDto, type ConversationsResponse } from '@pickle/protocol';
+import { CONVERSATION_TITLE_MAX, CONVERSATIONS_PAGE, type ConversationDto, type ConversationOutcome, type ConversationsResponse } from '@pickle/protocol';
 import type { AppContext } from '../app.js';
 import { requireAuth } from '../auth.js';
 import { ApiError, sendError } from '../http.js';
@@ -25,6 +25,7 @@ interface Row extends Record<string, unknown> {
   active: boolean;
   inbound: boolean;
   other: string | null;
+  outcome: ConversationOutcome | null;
 }
 
 export function registerConversationRoutes(app: FastifyInstance, ctx: AppContext): void {
@@ -44,15 +45,17 @@ export function registerConversationRoutes(app: FastifyInstance, ctx: AppContext
         c.alias AS name,
         coalesce(${mine('e.requester_title', 'e.responder_title')}, CASE WHEN e.requester_id = ${me} THEN e.quote ELSE (SELECT f.text FROM peer_messages f WHERE f.errand_id = e.id ORDER BY f.n LIMIT 1) END) AS title,
         ${mine('e.requester_archived_at', 'e.responder_archived_at')} IS NOT NULL AS archived, e.state <> 'closed' AS active, false AS inbound,
-        CASE WHEN e.requester_id = ${me} THEN e.responder_id ELSE e.requester_id END AS other
+        CASE WHEN e.requester_id = ${me} THEN e.responder_id ELSE e.requester_id END AS other, NULL::text AS outcome
       FROM peer_errands e
       LEFT JOIN contacts c ON c.user_id = ${me} AND c.peer_user_id = CASE WHEN e.requester_id = ${me} THEN e.responder_id ELSE e.requester_id END
       WHERE (e.requester_id = ${me} OR (e.responder_id = ${me} AND NOT e.no_redeliver)) AND ${mine('e.requester_deleted_at', 'e.responder_deleted_at')} IS NULL`;
     // 전화 기록 목록과 같은 것.
     const outgoing = sql`SELECT 'phone', p.id, date_trunc('milliseconds', coalesce(p.called_at, p.created_at)), p.label, coalesce(p.title, p.terms->>'shown', p.purpose),
-        p.archived_at IS NOT NULL, p.status IN ('calling', 'dialing', 'active', 'waiting_owner'), false, NULL::uuid
+        p.archived_at IS NOT NULL, p.status IN ('calling', 'dialing', 'active', 'waiting_owner'), false, NULL::uuid,
+        CASE WHEN p.status = 'no_answer' THEN 'no_answer' WHEN p.status = 'declined' OR (p.status = 'completed' AND p.result->>'outcome' = 'refused') THEN 'declined'
+          WHEN p.status = 'failed' AND p.answered_at IS NULL THEN 'failed' WHEN p.status IN ('completed', 'failed') THEN 'done' WHEN p.status = 'cancelled' THEN 'cancelled' END
       FROM phone_calls p WHERE p.user_id = ${me} AND p.deleted_at IS NULL AND p.status <> 'awaiting_approval' AND (p.status <> 'cancelled' OR p.called_at IS NOT NULL)`;
-    const incoming = sql`SELECT 'phone', i.id, date_trunc('milliseconds', i.started_at), p.label, '', false, false, true, NULL::uuid
+    const incoming = sql`SELECT 'phone', i.id, date_trunc('milliseconds', i.started_at), p.label, '', false, false, true, NULL::uuid, 'done'
       FROM phone_inbound i LEFT JOIN phone_calls p ON p.id = i.phone_call_id AND p.deleted_at IS NULL WHERE i.user_id = ${me} AND i.ended_at IS NOT NULL`;
     const older = after ? sql`AND (at, id) < (${new Date(Number(after[1])).toISOString()}::timestamptz, ${after[2]!}::uuid)` : sql``;
     const { rows } = await db.execute<Row>(
@@ -72,6 +75,7 @@ export function registerConversationRoutes(app: FastifyInstance, ctx: AppContext
       archived: r.archived,
       active: r.active,
       ...(r.inbound ? { inbound: true as const } : {}),
+      ...(r.outcome ? { outcome: r.outcome } : {}),
     }));
     const last = page.at(-1);
     const out: ConversationsResponse = { items, next: rows.length > CONVERSATIONS_PAGE && last ? `${new Date(last.at).getTime()}:${last.id}` : null };

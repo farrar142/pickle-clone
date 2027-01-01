@@ -65,6 +65,9 @@ data class PickleSizes(
     val row: Dp = 56.dp,
     val header: Dp = 56.dp,
     val tabHeader: Dp = 68.dp,
+    /** 왼쪽 메뉴의 폭(화면이 좁으면 그 안에서)과, 그 안의 빈 목록·진행 자리. */
+    val sideMenuWidth: Dp = 320.dp,
+    val sideMenuState: Dp = 200.dp,
     /** 구역 시작선. */
     val rule: Dp = 2.dp,
     /** 지금 고른 곳의 초록 막대. */

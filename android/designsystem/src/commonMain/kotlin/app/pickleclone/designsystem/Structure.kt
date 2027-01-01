@@ -1,5 +1,7 @@
 package app.pickleclone.designsystem
 
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -135,14 +137,19 @@ private fun LargeHeader(modifier: Modifier, back: @Composable () -> Unit, title:
     }
 }
 
+/** 첫 화면의 머리 왼쪽 위에 두는 단추(왼쪽 메뉴, 덮은 화면에서는 뒤로). */
+val LocalHeaderLeading = staticCompositionLocalOf<(@Composable () -> Unit)?> { null }
+
 /** 탭 첫 화면의 큰 제목 머리. */
 @Composable
 fun TabHeader(title: String, modifier: Modifier = Modifier, actions: @Composable RowScope.() -> Unit = {}) {
+    val leading = LocalHeaderLeading.current
     Row(
         modifier.fillMaxWidth().heightIn(min = PickleTheme.sizes.tabHeader)
-            .padding(start = PickleTheme.spacing.screenHorizontal, end = PickleTheme.spacing.xs, bottom = PickleTheme.spacing.sm),
+            .padding(start = if (leading == null) PickleTheme.spacing.screenHorizontal else PickleTheme.spacing.xs, end = PickleTheme.spacing.xs, bottom = PickleTheme.spacing.sm),
         verticalAlignment = Alignment.Bottom,
     ) {
+        leading?.invoke()
         Text(title, Modifier.weight(1f).semantics { heading() }, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.headlineMedium)
         actions()
     }
@@ -152,15 +159,17 @@ fun TabHeader(title: String, modifier: Modifier = Modifier, actions: @Composable
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun PickleHeader(name: String, modifier: Modifier = Modifier, status: String? = null, ask: Boolean = false, onClick: (() -> Unit)? = null, actions: @Composable RowScope.() -> Unit = {}) {
+    val leading = LocalHeaderLeading.current
     Column(modifier.fillMaxWidth()) {
         Row(
             Modifier.fillMaxWidth()
                 .then(if (onClick != null) Modifier.clickableButton(true, onClick) else Modifier)
                 .heightIn(min = PickleTheme.sizes.header)
-                .padding(horizontal = PickleTheme.spacing.screenHorizontal, vertical = PickleTheme.spacing.xs),
+                .padding(start = if (leading == null) PickleTheme.spacing.screenHorizontal else PickleTheme.spacing.xs, end = PickleTheme.spacing.screenHorizontal, top = PickleTheme.spacing.xs, bottom = PickleTheme.spacing.xs),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(PickleTheme.spacing.sm),
         ) {
+            leading?.invoke()
             val photo = PickleTheme.display.photo
             if (photo != PhotoSize.Hidden) PickleDisc(PickleTheme.sizes.avatarSm * photo.scale, Modifier.testTag(PROFILE_PHOTO_TAG))
             FlowRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(PickleTheme.spacing.sm), itemVerticalAlignment = Alignment.CenterVertically) {
@@ -194,7 +203,7 @@ fun AskBadge(text: String, modifier: Modifier = Modifier) {
 /** 아래 탭 하나. */
 data class BottomTab(val label: String, val icon: PickleIcons.Tab)
 
-/** 아래 탭. 고른 탭 위에 초록 3dp 막대. 이름은 글씨 크기 설정을 1.3배까지만 따른다(#192). */
+/** 아래 탭. 아이콘만 보이고, 고른 탭 위에 초록 3dp 막대. */
 @Composable
 fun BottomTabs(tabs: List<BottomTab>, selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) {
     val line = MaterialTheme.colorScheme.outlineVariant
@@ -217,18 +226,11 @@ fun BottomTabs(tabs: List<BottomTab>, selected: Int, onSelect: (Int) -> Unit, mo
         tabs.forEachIndexed { i, tab ->
             val on = i == selected
             val color = if (on) mark else MaterialTheme.colorScheme.onSurfaceVariant
-            Column(
-                Modifier.weight(1f).heightIn(min = sizes.touchTarget).selectable(on, role = Role.Tab) { onSelect(i) },
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.xs, Alignment.CenterVertically),
+            Box(
+                Modifier.weight(1f).heightIn(min = sizes.touchTarget).selectable(on, role = Role.Tab) { onSelect(i) }.semantics { contentDescription = tab.label },
+                contentAlignment = Alignment.Center,
             ) {
                 Icon(painterResource(if (on) tab.icon.filled else tab.icon.outlined), null, Modifier.size(sizes.icon), tint = color)
-                val density = LocalDensity.current
-                CompositionLocalProvider(LocalDensity provides Density(density.density, minOf(density.fontScale, sizes.tabLabelMaxFontScale / PickleTheme.display.text.factor))) {
-                    val style = if (on) PickleTheme.type.tabSelected else MaterialTheme.typography.labelSmall
-                    // 칸보다 긴 이름(「マイPickle」)은 줄을 바꾸지 않고 글씨를 줄인다.
-                    BasicText(tab.label, style = style.copy(color = color), maxLines = 1, softWrap = false, autoSize = TextAutoSize.StepBased(maxFontSize = style.fontSize))
-                }
             }
         }
     }

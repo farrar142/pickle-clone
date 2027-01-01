@@ -131,7 +131,7 @@ class ContactsScreenTest {
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun 큰_글씨_좁은_화면에서_내_ID는_잘리지_않고_한_줄이다() {
         show(FakeContacts())
-        tap("연락처")
+        rule.tab("연락처")
         tap("연락처 추가")
         val layouts = mutableListOf<TextLayoutResult>()
         rule.onNodeWithText("ABCD234567").performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
@@ -143,7 +143,7 @@ class ContactsScreenTest {
     fun 공개_범위에서_더_넓게_옮기면_확인을_받고_옮긴다() {
         val service = FakeContacts(listOf(Contact("c1", "민수", "stranger"), Contact("c2", "지은", "close")))
         show(service)
-        tap("나의 피클")
+        rule.tab("나의 피클")
         rule.onNodeWithText("정보 공개 범위 설정").performScrollTo().performClick()
         rule.onNodeWithText("처음 보는 사이 1명").assertExists()
         tap("옮기기")
@@ -163,10 +163,10 @@ class ContactsScreenTest {
     @Test
     fun 서버에_주소가_없으면_준비_중이고_새_줄이_없다() {
         show(FakeContacts(missing = true))
-        tap("연락처")
+        rule.tab("연락처")
         rule.onNodeWithText("준비 중이에요").assertExists()
         rule.onNodeWithText("연락처 추가").assertDoesNotExist()
-        tap("나의 피클")
+        rule.tab("나의 피클")
         rule.onNodeWithText("말하지 않는 것").assertDoesNotExist()
         rule.onNodeWithText("피클이 아는 것").assertDoesNotExist()
         rule.onNodeWithText("차단한 사람").assertIsNotEnabled()
@@ -175,7 +175,7 @@ class ContactsScreenTest {
     @Test
     fun 빈_목록의_안내와_추가_버튼은_위쪽에_모인다() {
         show(FakeContacts())
-        tap("연락처")
+        rule.tab("연락처")
         val text = rule.onNodeWithText("아직 연락처가 없어요").getUnclippedBoundsInRoot()
         val add = rule.onNodeWithText("연락처 추가").getUnclippedBoundsInRoot()
         val gap = add.top - text.bottom
@@ -187,7 +187,7 @@ class ContactsScreenTest {
         val service = FakeContacts(listOf(Contact("c1", "민수", "stranger")))
         service.requests = listOf(FriendRequest("r1", "지은"), FriendRequest("r2", "하늘"))
         show(service)
-        tap("연락처")
+        rule.tab("연락처")
         val asked = rule.onNodeWithText("지은 님이 친구가 되고 싶어 해요").getUnclippedBoundsInRoot()
         assertTrue(asked.top < rule.onNodeWithText("민수").getUnclippedBoundsInRoot().top)
         rule.onAllNodesWithText("수락")[0].performClick()
@@ -201,7 +201,7 @@ class ContactsScreenTest {
     @Test
     fun 빈_상대_ID_칸에_안내_글이_있다() {
         show(FakeContacts())
-        tap("연락처")
+        rule.tab("연락처")
         tap("연락처 추가")
         rule.onNodeWithContentDescription("상대 ID").assertTextContains("상대 ID")
     }
@@ -209,9 +209,9 @@ class ContactsScreenTest {
     @Test
     fun 빈_상태_문구() {
         show(FakeContacts())
-        tap("연락처")
+        rule.tab("연락처")
         rule.onNodeWithText("아직 연락처가 없어요").assertExists()
-        tap("나의 피클")
+        rule.tab("나의 피클")
         for ((row, empty) in listOf(
             "말하지 않는 것" to "누구에게도 말하지 않을 것을 적어 두세요",
             "피클이 아는 것" to "아직 아는 것이 없어요",
@@ -227,7 +227,7 @@ class ContactsScreenTest {
     fun 초대_링크를_만들고_취소한다() {
         val service = FakeContacts()
         show(service)
-        tap("연락처")
+        rule.tab("연락처")
         tap("연락처 추가")
         rule.onNodeWithText("초대 링크 만들기").performScrollTo().performClick()
         rule.onNodeWithText("남은 초대 4").assertExists()
@@ -274,7 +274,7 @@ class ContactsScreenTest {
     fun 취소한_약속은_용건_목록에서_확정이_아니다() {
         val service = FakeContacts(listOf(Contact("c1", "민지", "stranger"))).apply { appointment = true; appointmentCancelled = true }
         show(service)
-        tap("연락처")
+        rule.tab("연락처")
         tap("민지")
         rule.onNodeWithText("취소한 약속").assertExists()
         rule.onNodeWithText("확정").assertDoesNotExist()
@@ -284,7 +284,7 @@ class ContactsScreenTest {
     fun 삭제는_확인을_거치고_확정한_약속을_알린다() {
         val service = FakeContacts(listOf(Contact("c1", "민지", "stranger"))).apply { appointment = true }
         show(service)
-        tap("연락처")
+        rule.tab("연락처")
         tap("민지")
         rule.onNodeWithText("확정 · 2030년 12월 26일 19:00").assertExists()
         rule.onNodeWithText("삭제").performScrollTo().performClick()
@@ -303,7 +303,7 @@ class ContactsScreenTest {
     fun 차단은_다시_추가해야_한다고_말한_뒤에_푼다() {
         val service = FakeContacts().apply { blocked = listOf(BlockedPerson("b1", "지수")) }
         show(service)
-        tap("나의 피클")
+        rule.tab("나의 피클")
         rule.onNodeWithText("차단한 사람").performScrollTo().performClick()
         rule.onNodeWithText("차단 풀기").performClick()
         rule.onNodeWithText("풀어도 연락처에는 다시 추가해야 해요.").assertExists()
@@ -315,7 +315,7 @@ class ContactsScreenTest {
 
     private fun openDetail(service: FakeContacts) {
         show(service)
-        tap("연락처")
+        rule.tab("연락처")
         tap("민지")
     }
 
@@ -339,7 +339,7 @@ class ContactsScreenTest {
         val service = FakeContacts(two)
         openDetail(service)
         type("당부 문구", "존댓말")
-        tap("나의 피클")
+        rule.tab("나의 피클")
         assertEquals(listOf("update c1 존댓말"), service.calls)
     }
 
@@ -365,7 +365,7 @@ class ContactsScreenTest {
         val service = FakeContacts(two).apply { updateFails = true }
         openDetail(service)
         type("별명", "민지 언니")
-        tap("채팅")
+        rule.tab("채팅")
         rule.onAllNodesWithText("저장하지 못했어요. 다시 시도해 주세요.")[0].assertExists()
         tap("고치기")
         service.updateFails = false
@@ -377,7 +377,7 @@ class ContactsScreenTest {
     fun 초대를_만들_수_없으면_까닭을_보이고_버튼을_끈다() {
         val service = FakeContacts().apply { inviteBlocked = "invite_too_new" }
         show(service)
-        tap("연락처")
+        rule.tab("연락처")
         tap("연락처 추가")
         rule.onNodeWithText("초대 링크 만들기").performScrollTo().performClick()
         rule.onNodeWithText("초대 링크로 가입하면 30일 뒤부터 만들 수 있어요").assertExists()
@@ -388,7 +388,7 @@ class ContactsScreenTest {
     fun 지운_말하지_않는_것을_되돌린다() {
         val service = FakeContacts().apply { never = listOf(NeverItem("n1", "주소")) }
         show(service)
-        tap("나의 피클")
+        rule.tab("나의 피클")
         rule.onNodeWithText("말하지 않는 것").performScrollTo().performClick()
         tap("삭제")
         tap("되돌리기")
@@ -412,7 +412,7 @@ class ContactsScreenTest {
     fun 피클이_아는_것은_확인을_거쳐_삭제한다() {
         val service = FakeContacts().apply { facts = listOf(Fact("f1", "매운 것을 못 먹어요", "health", "all")) }
         show(service)
-        tap("나의 피클")
+        rule.tab("나의 피클")
         rule.onNodeWithText("피클이 아는 것").performScrollTo().performClick()
         tap("삭제")
         rule.onNodeWithText("이 아는 것을 삭제할까요?").assertExists()

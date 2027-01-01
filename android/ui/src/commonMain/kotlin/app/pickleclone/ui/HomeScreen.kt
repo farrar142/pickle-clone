@@ -1,5 +1,17 @@
 package app.pickleclone.ui
 
+import androidx.compose.ui.platform.LocalFocusManager
+import app.pickleclone.ui.resources.menu_back
+import app.pickleclone.ui.resources.chat_menu
+import app.pickleclone.ui.call.PhoneRecordScreen
+import app.pickleclone.ui.call.LocalPhoneViewOnly
+import app.pickleclone.ui.call.LocalOpenMenu
+import app.pickleclone.protocol.SearchWalk
+import app.pickleclone.designsystem.LocalHeaderLeading
+import org.jetbrains.compose.resources.painterResource
+import androidx.compose.runtime.key
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Icon
 import app.pickleclone.call.CallPhase
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -19,7 +31,6 @@ import app.pickleclone.ui.basics.TaskDetailScreen
 import app.pickleclone.ui.basics.TaskNav
 import app.pickleclone.ui.basics.rememberHistoryServed
 import app.pickleclone.ui.dictation.LocalDictation
-import app.pickleclone.ui.basics.ConversationsScreen
 import app.pickleclone.ui.peer.AskPickle
 import app.pickleclone.ui.peer.LocalAskPickle
 import app.pickleclone.ui.peer.PeerPage
@@ -108,13 +119,21 @@ import app.pickleclone.ui.resources.errand_view
 import app.pickleclone.designsystem.PickleButton
 import app.pickleclone.designsystem.ButtonKind
 
-private enum class MainTab(val icon: PickleIcons.Tab, val label: StringResource) {
-    Chat(PickleIcons.Tab.Chat, Res.string.tab_chat),
-    Explore(PickleIcons.Tab.Explore, Res.string.tab_explore),
-    Contacts(PickleIcons.Tab.Contacts, Res.string.tab_contacts),
-    Archive(PickleIcons.Tab.Archive, Res.string.tab_archive),
-    My(PickleIcons.Tab.My, Res.string.tab_my),
-}
+internal val AppTab.icon: PickleIcons.Tab
+    get() = when (this) {
+        AppTab.Chat -> PickleIcons.Tab.Chat
+        AppTab.Explore -> PickleIcons.Tab.Explore
+        AppTab.Archive -> PickleIcons.Tab.Archive
+        AppTab.My -> PickleIcons.Tab.My
+    }
+
+internal val AppTab.label: StringResource
+    get() = when (this) {
+        AppTab.Chat -> Res.string.tab_chat
+        AppTab.Explore -> Res.string.tab_explore
+        AppTab.Archive -> Res.string.tab_archive
+        AppTab.My -> Res.string.tab_my
+    }
 
 /** 아래 탭 막대와 탭마다의 화면. 채팅 탭에 다른 기능을 끼우는 곳도 여기다. */
 @Composable
@@ -153,7 +172,7 @@ fun ChatHomeScreen(
             if (status != null && status != "open") (card["requestId"] as? kotlinx.serialization.json.JsonPrimitive)?.content?.let(cardDrafts::drop)
         }
     }
-    var tab by rememberSaveable { mutableStateOf(MainTab.Chat) }
+    var tab by rememberSaveable { mutableStateOf(AppTab.Chat) }
     // 입력창 초안은 탭을 오가도 남는다.
     var draft by rememberSaveable { mutableStateOf("") }
     // 화면 카드로 다른 탭을 열었으면 그 카드. 거기서 뒤로 가면 카드가 있는 채팅이다(명세 16 §3).
@@ -162,32 +181,45 @@ fun ChatHomeScreen(
     val backToChat = {
         resultFocus = chatCard?.takeIf { it.isNotEmpty() }
         chatCard = null
-        tab = MainTab.Chat
+        tab = AppTab.Chat
     }
+    // 왼쪽 메뉴와, 거기서만 여는 연락처. 둘 다 탭 위를 덮는다.
+    var menu by rememberSaveable { mutableStateOf(false) }
+    var contacts by rememberSaveable { mutableStateOf(false) }
+    // 검색 화면에 채워 둘 낱말. null 이면 닫혀 있다.
+    var search by rememberSaveable { mutableStateOf<String?>(null) }
+    // 메뉴나 검색에서 연 용건·전화 기록.
+    var openKind by rememberSaveable { mutableStateOf<String?>(null) }
+    var openId by rememberSaveable { mutableStateOf("") }
+    // 검색에서 들어간 대화의 결과를 오가는 자리.
+    var walk by remember { mutableStateOf<SearchWalk?>(null) }
     // 저장할 것이 남은 화면이 있으면 탭을 옮기기 전에 묻는다.
     val leaveGuard = remember { LeaveGuard() }
     val example = stringResource(Res.string.permission_talk_example)
     val ownName = appName()
     androidx.compose.runtime.LaunchedEffect(chatRequests) {
-        if (chatRequests > 0) leaveGuard.tryLeave { tab = MainTab.Chat }
+        if (chatRequests > 0) leaveGuard.tryLeave {
+            tab = AppTab.Chat
+            contacts = false
+        }
         if (chatRequests > 0) archiveActions.onCloseViewer()
     }
-    // 추가 링크로 들어오면 연락처 탭이 「추가 확인」을 띄운다.
+    // 추가 링크로 들어오면 연락처가 「추가 확인」을 띄운다.
     val pendingContact = LocalContacts.current?.pendingContact?.collectAsState()?.value
     androidx.compose.runtime.LaunchedEffect(pendingContact) {
         if (pendingContact != null) {
-            if (tab != MainTab.Contacts) leaveGuard.tryLeave { tab = MainTab.Contacts }
+            contacts = true
             chatCard = null
             archiveActions.onCloseViewer()
         }
     }
     // 시작 탭이 아니면 뒤로 가기는 채팅 탭으로(앱을 닫지 않는다).
-    BackHandler(enabled = tab != MainTab.Chat && viewer == null) { leaveGuard.tryLeave { if (chatCard != null) backToChat() else tab = MainTab.Chat } }
+    BackHandler(enabled = tab != AppTab.Chat && viewer == null) { leaveGuard.tryLeave { if (chatCard != null) backToChat() else tab = AppTab.Chat } }
     // md 시트가 열려 있으면 뒤로 가기는 시트만 닫는다.
     BackHandler(enabled = viewer != null) { archiveActions.onCloseViewer() }
     // 아래 탭을 바꾸면 통화가 끝난다(명세 07 §12). 통화는 채팅 탭에서만 건다.
     val call = LocalCall.current
-    androidx.compose.runtime.LaunchedEffect(tab) { if (tab != MainTab.Chat) call?.calls?.end() else chatCard = null }
+    androidx.compose.runtime.LaunchedEffect(tab) { if (tab != AppTab.Chat) call?.calls?.end() else chatCard = null }
     val callsEnabled = rememberCallsEnabled(state.connection == ConnectionState.Online)
     val ready = LocalProactive.current.ready
     var profile by rememberSaveable { mutableStateOf(false) }
@@ -220,8 +252,14 @@ fun ChatHomeScreen(
     val historyServed = rememberHistoryServed()
     var contactsStartId by remember { mutableStateOf<String?>(null) }
     val feedbackEmail = LocalFeedbackEmail.current
-    // 검색 화면에 채워 둘 낱말. null 이면 닫혀 있다.
-    var search by rememberSaveable { mutableStateOf<String?>(null) }
+    // 덮은 화면을 모두 걷는다(밖에서 들어올 때).
+    val uncover = {
+        search = null
+        menu = false
+        contacts = false
+        openKind = null
+        walk = null
+    }
     // 위젯에서 눌렀으면 잠금이 풀리고 앞에 온 뒤에 채팅 탭으로 간다. 통화 요청은 채팅 탭이 쓴다.
     val widgetRequests = LocalWidgetRequests.current
     val widgetRequest = widgetRequests?.pending?.collectAsState()?.value
@@ -230,10 +268,12 @@ fun ChatHomeScreen(
     androidx.compose.runtime.LaunchedEffect(widgetRequest, locked, lifecycle) {
         if (widgetRequest == null || locked) return@LaunchedEffect
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-            leaveGuard.tryLeave { tab = MainTab.Chat }
+            leaveGuard.tryLeave {
+                tab = AppTab.Chat
+                uncover()
+            }
             archiveActions.onCloseViewer()
             profile = false
-            search = null
             if (widgetRequest.open == WidgetOpen.Chat) widgetRequests.take(widgetRequest)
         }
     }
@@ -241,6 +281,9 @@ fun ChatHomeScreen(
     androidx.compose.runtime.LaunchedEffect(chatRequests, focusCardId) {
         if (chatRequests > 0 || focusCardId != null) {
             search = null
+            menu = false
+            openKind = null
+            walk = null
             closeTask()
             window.onClose()
         }
@@ -256,7 +299,6 @@ fun ChatHomeScreen(
         }
     }
     val talks = contactsUi?.talks?.takeIf { talksServed }
-    var conversations by rememberSaveable { mutableStateOf(false) }
     var inviting by rememberSaveable { mutableStateOf(false) }
     val incomingUi = LocalIncoming.current
     val incoming = incomingUi?.pending?.collectAsState()?.value
@@ -270,17 +312,16 @@ fun ChatHomeScreen(
             chatCard = null
             archiveActions.onCloseViewer()
             profile = false
-            search = null
-            conversations = false
             inviting = false
             closeTask()
             window.onClose()
             leaveGuard.tryLeave {
+                uncover()
                 if (got == Incoming.Account) {
                     myStart = MY_ACCOUNT_PAGE
-                    tab = MainTab.My
+                    tab = AppTab.My
                 } else {
-                    tab = MainTab.Chat
+                    tab = AppTab.Chat
                 }
                 if (got == Incoming.Call && !inCall) askCall = true
                 if (got is Incoming.Draft) {
@@ -293,7 +334,8 @@ fun ChatHomeScreen(
     }
     androidx.compose.runtime.LaunchedEffect(chatRequests) {
         if (chatRequests > 0) {
-            conversations = false
+            menu = false
+            openKind = null
             inviting = false
         }
     }
@@ -303,7 +345,8 @@ fun ChatHomeScreen(
             profile = false
             search = null
             closeTask()
-            conversations = false
+            menu = false
+            openKind = null
             inviting = false
         }
     }
@@ -340,65 +383,65 @@ fun ChatHomeScreen(
     }
     val openScreen: (AppScreen, String?, String?) -> Unit = { screen, contactId, cardId ->
         when (screen) {
-            AppScreen.Conversations -> conversations = true
+            AppScreen.Conversations -> menu = true
             AppScreen.Rewind -> Unit // 확인 창은 카드가 말의 id 로 바로 연다.
-            AppScreen.Archive -> tab = MainTab.Archive
+            AppScreen.Archive -> tab = AppTab.Archive
             // 사용량 카드는 「나의 피클」 첫 화면 맨 위에 있다.
             AppScreen.Usage -> {
                 myStart = null
-                tab = MainTab.My
+                tab = AppTab.My
             }
             AppScreen.Report -> {
                 myStart = MY_REPORT_PAGE
-                tab = MainTab.My
+                tab = AppTab.My
             }
             AppScreen.Contacts, AppScreen.ContactAdd, AppScreen.Invite, AppScreen.Contact -> {
                 contactsStart = screen
                 contactsStartId = contactId
-                tab = MainTab.Contacts
+                contacts = true
             }
             AppScreen.Account -> {
                 myStart = MY_ACCOUNT_PAGE
-                tab = MainTab.My
+                tab = AppTab.My
             }
             AppScreen.Sharing -> {
                 myStart = MY_SHARING_PAGE
-                tab = MainTab.My
+                tab = AppTab.My
             }
             AppScreen.Pickle -> profile = true
             AppScreen.History -> {
                 myStart = MY_HISTORY_PAGE
-                tab = MainTab.My
+                tab = AppTab.My
             }
             AppScreen.Notifications -> {
                 myStart = MY_NOTIFICATIONS_PAGE
-                tab = MainTab.My
+                tab = AppTab.My
             }
             AppScreen.Display -> {
                 myStart = MY_DISPLAY_PAGE
-                tab = MainTab.My
+                tab = AppTab.My
             }
             AppScreen.Security -> {
                 myStart = MY_SECURITY_PAGE
-                tab = MainTab.My
+                tab = AppTab.My
             }
             AppScreen.Phone -> {
                 myStart = MY_PHONE_PAGE
-                tab = MainTab.My
+                tab = AppTab.My
             }
             AppScreen.Phonebook -> {
                 myStart = MY_PHONEBOOK_PAGE
-                tab = MainTab.My
+                tab = AppTab.My
             }
             AppScreen.Connections -> {
                 myStart = MY_CONNECTIONS_PAGE
-                tab = MainTab.My
+                tab = AppTab.My
             }
             AppScreen.Feedback -> feedbackEmail?.let { runCatching { uris.openUri(feedbackUri(it)) } }
             // 아직 만들지 않은 화면은 [screens] 에 없어 단추가 없다.
             else -> Unit
         }
-        if (tab != MainTab.Chat) chatCard = cardId.orEmpty()
+        if (tab != AppTab.Chat) chatCard = cardId.orEmpty()
     }
     // 다시 로그인했으면 하던 화면으로 돌아간다.
     val returns = LocalSignInReturn.current
@@ -407,7 +450,7 @@ fun ChatHomeScreen(
         returns?.takePlace()?.let {
             chatCard = it.chatCard
             myStart = it.page
-            tab = MainTab.My
+            tab = AppTab.My
         }
     }
     var sawSetup by remember { mutableStateOf(false) }
@@ -419,11 +462,52 @@ fun ChatHomeScreen(
         } else if (sawSetup && !leaving) {
             cards.vault?.takePlace()?.let {
                 myStart = it
-                tab = MainTab.My
+                tab = AppTab.My
             }
         }
     }
     val keyboardOpen = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+    val openHit: (SearchWalk) -> Unit = { next ->
+        walk = next
+        val hit = next.current
+        when (hit.kind) {
+            "chat" -> hit.seq?.let {
+                search = null
+                openKind = null
+                tab = AppTab.Chat
+                window.onOpen(it)
+            }
+            "peer" -> {
+                openKind = "peer"
+                openId = hit.errandId.orEmpty()
+            }
+            "phone" -> {
+                openKind = "phone"
+                openId = hit.phoneCallId.orEmpty()
+            }
+        }
+    }
+    val scope = rememberCoroutineScope()
+    // 더 오래된 결과는 받아야 할 수 있다. 받는 중에는 다시 누르지 않는다.
+    var fetching by remember { mutableStateOf(false) }
+    val older: (SearchWalk) -> (() -> Unit)? = { from ->
+        if (find == null || fetching || !from.hasOlder) null else ({
+            fetching = true
+            scope.launch {
+                val next = from.older(find)
+                fetching = false
+                // 그사이 다른 것을 열었으면 버린다.
+                if (walk == from) openHit(next)
+            }
+        })
+    }
+    val newer: (SearchWalk) -> (() -> Unit)? = { from -> if (from.hasNewer) ({ openHit(from.newer()) }) else null }
+    val focus = LocalFocusManager.current
+    val openMenu = {
+        focus.clearFocus()
+        menu = true
+    }
+    val menuButton: @Composable () -> Unit = { IconButton(openMenu) { Icon(painterResource(PickleIcons.Menu), contentDescription = stringResource(Res.string.chat_menu)) } }
     PhoneVerifyHost(dismiss = chatRequests) { CompositionLocalProvider(LocalTaskNav provides taskNav, LocalChatRequests provides chatRequests, LocalCardDrafts provides cardDrafts) { Column(
         Modifier
             .fillMaxSize()
@@ -432,9 +516,9 @@ fun ChatHomeScreen(
             .imePadding(),
     ) {
         Box(Modifier.weight(1f)) {
-            when (tab) {
+            CompositionLocalProvider(LocalHeaderLeading provides menuButton, LocalOpenMenu provides openMenu) { when (tab) {
                 // 통화 걸기의 권한 런처는 채팅 탭에서만 산다. 다른 탭에 있는 동안 온 결과로 통화를 시작하지 않는다.
-                MainTab.Chat -> {
+                AppTab.Chat -> {
                     val startCall = rememberStartCall()
                     // 통화가 되는지 답이 온 뒤에 한 번 쓴다. 답을 못 받으면 다시 이어질 때 묻는다.
                     androidx.compose.runtime.LaunchedEffect(widgetRequest, locked, state.connection) {
@@ -462,59 +546,99 @@ fun ChatHomeScreen(
                             dismissButton = { TextButton(onClick = { askCall = false }) { Text(stringResource(Res.string.incoming_call_cancel)) } },
                         )
                     }
-                    CompositionLocalProvider(LocalOpenConnections provides { myStart = CONNECTIONS_PAGE; tab = MainTab.My }) {
-                        ChatTab(pickleName, state, draft, { draft = it }, onSend, onChoose, onRetry, cards.copy(onOpenArtifact = archiveActions.onOpen, screens = screens, onOpenScreen = openScreen, onOpenSearch = { search = it }, onOpenTask = openTaskCard), resultFocus ?: focusCardId, { if (resultFocus != null) resultFocus = null else onCardFocused() }, onLoadOlder, onProfile = if (ready.schedules) ({ profile = true }) else null, startCall = startCall.takeIf { callsEnabled }, banner = { CollapsedCallCard() }, bubbleExtras = { ChatBubbleExtras(it, cards.peer.onOpen) }, onSearch = find?.let { { search = "" } }, window = window, onInvite = contactsUi?.let { { inviting = true } }, onConversations = talks?.let { { conversations = true } })
+                    CompositionLocalProvider(LocalOpenConnections provides { myStart = CONNECTIONS_PAGE; tab = AppTab.My }) {
+                        ChatTab(pickleName, state, draft, { draft = it }, onSend, onChoose, onRetry, cards.copy(onOpenArtifact = archiveActions.onOpen, screens = screens, onOpenScreen = openScreen, onOpenSearch = { search = it }, onOpenTask = openTaskCard), resultFocus ?: focusCardId, { if (resultFocus != null) resultFocus = null else onCardFocused() }, onLoadOlder, onProfile = if (ready.schedules) ({ profile = true }) else null, startCall = startCall.takeIf { callsEnabled }, banner = { CollapsedCallCard() }, bubbleExtras = { ChatBubbleExtras(it, cards.peer.onOpen) }, window = window, onInvite = contactsUi?.let { { inviting = true } })
                     }
                 }
-                MainTab.Archive -> ArchiveTab(archive, archiveActions, onAsk = {
-                    tab = MainTab.Chat
+                AppTab.Archive -> ArchiveTab(archive, archiveActions, onAsk = {
+                    tab = AppTab.Chat
                     onSend(it)
                 }) { seq ->
-                    tab = MainTab.Chat
+                    tab = AppTab.Chat
                     window.onOpen(seq)
                 }
-                MainTab.Explore -> if (ready.explore) ExploreTab(tab.label, pickleName ?: appName(), onOpenChat = { tab = MainTab.Chat }) else EmptyState(tab.label, Res.string.empty_explore)
-                MainTab.Contacts -> {
-                    // 「부탁하기」: 내 말로 바로 보내고 채팅을 연다. 입력창의 글은 그대로다.
-                    val ask = AskPickle(pickleName ?: appName()) { message ->
-                        onSend(message)
-                        tab = MainTab.Chat
-                        window.onClose()
-                    }
-                    CompositionLocalProvider(LocalLeaveGuard provides leaveGuard, LocalAskPickle provides ask) { ContactsTab(tab.label, contactsStart, contactsStartId, onStarted = { contactsStart = null }, onExit = backToChat.takeIf { chatCard != null }) }
-                }
+                AppTab.Explore -> if (ready.explore) ExploreTab(tab.label, pickleName ?: appName(), onOpenChat = { tab = AppTab.Chat }) else EmptyState(tab.label, Res.string.empty_explore)
                 // 「연결 추가」에서 찾지 못한 서비스는 채팅에서 말한다.
-                MainTab.My -> {
+                AppTab.My -> {
                     val say: (String) -> Unit = { message ->
-                        tab = MainTab.Chat
+                        tab = AppTab.Chat
                         window.onClose()
                         onSend(message)
                     }
                     CompositionLocalProvider(LocalSayInChat provides say) {
                         MyTab(onSignOut, loadDevices, notifications, pickleName ?: appName(), permission, vault = cards.vault, onTalk = {
                             if (draft.isBlank()) draft = example
-                            tab = MainTab.Chat
+                            tab = AppTab.Chat
                         }, startPage = myStart, onPage = {
                             myPage = it
                             myStart = null
                         }, onExit = backToChat.takeIf { chatCard != null })
                     }
                 }
-            }
+            } }
         }
-        if (!keyboardOpen) TabBar(tab) { next ->
+        // 찾아간 채팅의 말에서 이전·다음 결과로.
+        val walking = walk
+        if (walking != null && walking.current.kind == "chat" && tab == AppTab.Chat && search == null && openKind == null && state.window?.focus == walking.current.seq) {
+            SearchWalkBar(older(walking), newer(walking))
+        }
+        if (!keyboardOpen) TabBar(display?.tabs ?: AppTab.entries, tab) { next ->
             leaveGuard.tryLeave {
                 chatCard = null
                 tab = next
             }
         }
-    } } }
+    }
+    // 덮는 화면도 번호 인증·일 화면을 여는 자리 안에 있어야 한다.
+    val errand = LocalPeerTalkScreens.current.errand
+    val openPhone = LocalOpenPhoneRecord.current
+    val openTalk: (String, String) -> Unit = { kind, id ->
+        walk = null
+        openKind = kind
+        openId = id
+    }
+    if (menu) {
+        BackHandler { menu = false }
+        SideMenu(
+            onTab = { next ->
+                leaveGuard.tryLeave {
+                    uncover()
+                    chatCard = null
+                    tab = next
+                    window.onClose()
+                }
+            },
+            onContacts = { contacts = true },
+            onSearch = find?.let { { search = "" } },
+            talks = talks,
+            onErrand = errand?.let { { id: String -> openTalk("peer", id) } },
+            onPhone = openPhone?.let { { id: String -> openTalk("phone", id) } },
+            onDismiss = { menu = false },
+        )
+    }
+    if (contacts) {
+        val close = {
+            leaveGuard.tryLeave { contacts = false }
+        }
+        // 「부탁하기」: 내 말로 바로 보내고 채팅을 연다. 입력창의 글은 그대로다.
+        val ask = AskPickle(pickleName ?: appName()) { message ->
+            onSend(message)
+            contacts = false
+            menu = false
+            tab = AppTab.Chat
+            window.onClose()
+        }
+        val back: @Composable () -> Unit = { IconButton(close) { Icon(painterResource(PickleIcons.ArrowBack), contentDescription = stringResource(Res.string.menu_back)) } }
+        FullScreen {
+            BackHandler(onBack = close)
+            CompositionLocalProvider(LocalHeaderLeading provides back, LocalLeaveGuard provides leaveGuard, LocalAskPickle provides ask) {
+                ContactsTab(Res.string.tab_contacts, contactsStart, contactsStartId, onStarted = { contactsStart = null }, onExit = close)
+            }
+        }
+    }
     // 검색은 탭 막대까지 덮는다. 대화·전화 기록은 그 위에 열려 뒤로 가면 검색이 남는다.
     val word = search
     if (word != null && find != null) {
-        val errand = LocalPeerTalkScreens.current.errand
-        var openErrand by rememberSaveable { mutableStateOf<String?>(null) }
-        val openPhone = LocalOpenPhoneRecord.current
         FullScreen {
             BackHandler { search = null }
             SearchScreen(
@@ -524,46 +648,46 @@ fun ChatHomeScreen(
                 onBack = { search = null },
                 onChat = { seq ->
                     search = null
-                    tab = MainTab.Chat
+                    menu = false
+                    walk = null
+                    tab = AppTab.Chat
                     window.onOpen(seq)
                 },
-                onPeer = errand?.let { { id: String -> openErrand = id } },
-                onPhone = openPhone,
+                onHit = { hit ->
+                    if (hit.current.kind == "chat") menu = false
+                    openHit(hit)
+                },
+                peerOpens = errand != null,
+                phoneOpens = openPhone != null,
             )
         }
-        val id = openErrand
-        if (id != null && errand != null) {
-            FullScreen {
-                BackHandler { openErrand = null }
-                errand(id) { openErrand = null }
+    }
+    val opened = openKind
+    if (opened != null) {
+        val close = { openKind = null }
+        val walking = walk?.takeIf { it.current.kind == opened && (if (opened == "peer") it.current.errandId else it.current.phoneCallId) == openId }
+        FullScreen {
+            BackHandler(onBack = close)
+            Column(Modifier.fillMaxSize()) {
+                Box(Modifier.weight(1f)) {
+                    CompositionLocalProvider(LocalFoundLine provides walking?.current?.let { it.n ?: it.line }, LocalPhoneViewOnly provides true) {
+                        key(openId) {
+                            if (opened == "peer") errand?.invoke(openId, close) else PhoneRecordScreen(openId, close)
+                        }
+                    }
+                }
+                if (walking != null && (walking.hasOlder || walking.hasNewer)) SearchWalkBar(older(walking), newer(walking))
             }
         }
     }
-    // 초대와 추가 대화도 탭 막대까지 덮고, 뒤로 가면 채팅이다.
+    // 초대도 탭 막대까지 덮고, 뒤로 가면 채팅이다.
     if (inviting && contactsUi != null) {
         FullScreen {
             BackHandler { inviting = false }
             PeerPage(stringResource(Res.string.invite_link_title), { inviting = false }) { InviteLinksPage(contactsUi) }
         }
     }
-    if (conversations && talks != null) {
-        val errand = LocalPeerTalkScreens.current.errand
-        var openErrand by rememberSaveable { mutableStateOf<String?>(null) }
-        FullScreen {
-            BackHandler { conversations = false }
-            // 상세에서 돌아오면 다시 읽는다.
-            if (openErrand == null) {
-                ConversationsScreen(talks, onBack = { conversations = false }, onErrand = errand?.let { { id: String -> openErrand = id } }, onPhone = LocalOpenPhoneRecord.current)
-            }
-        }
-        val id = openErrand
-        if (id != null && errand != null) {
-            FullScreen {
-                BackHandler { openErrand = null }
-                errand(id) { openErrand = null }
-            }
-        }
-    }
+    } }
     // 피클 프로필과 시트는 탭 막대까지 덮는다.
     if (profile) PickleProfile(pickleName ?: appName(), onBack = { profile = false }, onSpeak = {
         profile = false
@@ -576,7 +700,7 @@ fun ChatHomeScreen(
                 closeTask()
                 window.onClose()
                 resultFocus = RESULT_TARGET + card
-                tab = MainTab.Chat
+                tab = AppTab.Chat
             }, onOpenFile = archiveActions.onOpen, onViewBrowser = cards.takeover.onView.takeIf { cards.takeover.canOpen })
         }
     }
@@ -585,7 +709,7 @@ fun ChatHomeScreen(
             OutsideArtifact(viewer.artifact, archiveActions) { seq ->
                 archiveActions.onCloseViewer()
                 window.onOpen(seq)
-                tab = MainTab.Chat
+                tab = AppTab.Chat
             }
         } else {
             Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.statusBars)) { ArtifactSheet(viewer, archiveActions) }
@@ -597,7 +721,7 @@ fun ChatHomeScreen(
         KeySetupScreen(vault, onSignInAgain = {
             leaving = true
             val seen = myPage
-            if (tab == MainTab.My && seen != null) vault.rememberPlace(seen)
+            if (tab == AppTab.My && seen != null) vault.rememberPlace(seen)
             onSignOut()
         })
     }
@@ -618,9 +742,9 @@ internal fun FullScreen(content: @Composable () -> Unit) {
 }
 
 @Composable
-private fun TabBar(selected: MainTab, onSelect: (MainTab) -> Unit) {
-    val tabs = MainTab.entries.map { BottomTab(stringResource(it.label), it.icon) }
-    BottomTabs(tabs, selected.ordinal, { onSelect(MainTab.entries[it]) })
+private fun TabBar(order: List<AppTab>, selected: AppTab, onSelect: (AppTab) -> Unit) {
+    val tabs = order.map { BottomTab(stringResource(it.label), it.icon) }
+    BottomTabs(tabs, order.indexOf(selected), { onSelect(order[it]) })
 }
 
 @Composable

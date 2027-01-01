@@ -336,7 +336,7 @@ class TaskProgressSettingTest {
                 PickleTheme { ChatHomeScreen("삐뺘", ChatState(), {}, { _, _ -> }, {}, notifications = setting) }
             }
         }
-        rule.onNodeWithText("나의 피클").performClick()
+        rule.tab("나의 피클")
         rule.onNodeWithText("알림 설정").performScrollTo().performClick()
         rule.onNodeWithText("작업 진행").performClick()
         rule.waitForIdle()

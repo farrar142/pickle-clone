@@ -59,7 +59,7 @@ class TaskHistoryTest {
                 }
             }
         }
-        rule.onNodeWithText("나의 피클").performClick()
+        rule.tab("나의 피클")
         await("한 일")
         rule.onNodeWithText("한 일").performClick()
         await("맛집 찾기")
@@ -86,7 +86,7 @@ class TaskHistoryTest {
                 }
             }
         }
-        rule.onNodeWithText("나의 피클").performClick()
+        rule.tab("나의 피클")
         await("한 일")
         rule.onNodeWithText("한 일").performClick()
         await("긴 문서")
@@ -115,7 +115,7 @@ class TaskHistoryTest {
                 }
             }
         }
-        rule.onNodeWithText("나의 피클").performClick()
+        rule.tab("나의 피클")
         await("한 일")
         rule.onNodeWithText("한 일").performClick()
         await("맛집 찾기")

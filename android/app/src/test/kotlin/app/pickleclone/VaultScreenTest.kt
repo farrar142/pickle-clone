@@ -299,14 +299,14 @@ class VaultScreenTest {
     fun 서버가_금고를_꺼_두면_금고_줄은_눌리지_않는다() {
         node.disabled = true
         rule.setContent { Chat("future") }
-        rule.onNodeWithText("나의 피클").performClick()
+        rule.tab("나의 피클")
         rule.waitUntil(5_000) { server.requests.any { it.path == "/v1/vault" } }
         for (row in listOf("연결된 앱 및 서비스", "연결된 결제 수단", "추가 비밀 정보")) rule.onNodeWithText(row).assertIsNotEnabled()
     }
 
     private fun openApps() {
         rule.setContent { Chat("card") }
-        rule.onNodeWithText("나의 피클").performClick()
+        rule.tab("나의 피클")
         awaitRow("연결된 앱 및 서비스")
         click("연결된 앱 및 서비스")
     }
@@ -593,7 +593,7 @@ class VaultScreenTest {
             }
         }
         rule.setContent { CompositionLocalProvider(LocalDeviceUnlock provides fake) { Chat("future") } }
-        rule.onNodeWithText("나의 피클").performClick()
+        rule.tab("나의 피클")
         awaitRow(row)
         click(row)
     }

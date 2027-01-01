@@ -1,5 +1,6 @@
 package app.pickleclone
 
+import androidx.compose.ui.test.hasContentDescription
 import android.app.Application
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.Composable
@@ -108,7 +109,7 @@ class PhoneContactsScreenTest {
 
     private fun contactsTab() {
         show { ChatHomeScreen("콩이", ChatState(), {}, { _, _ -> }, {}) }
-        tap("연락처")
+        rule.tab("연락처")
         await("철수")
     }
 
@@ -238,12 +239,12 @@ class PhoneContactsScreenTest {
         verified("01000000000")
         contacts.asks = listOf(PhonebookAsk("k1", "아빠", "other_account"))
         show { ChatHomeScreen("콩이", ChatState(), {}, { _, _ -> }, {}) }
-        tap("Contacts")
+        rule.tab("Contacts")
         await("another account")
         rule.onNodeWithText("Link").assertIsDisplayed()
         rule.onNodeWithText("No").assertIsDisplayed()
         shot("contacts-large")
-        rule.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("엄마"))
+        rule.onAllNodes(hasScrollToNodeAction()).onLast().performScrollToNode(hasText("엄마"))
         shot("contacts-large-row")
         tap("엄마")
         await("01000000000")
@@ -263,10 +264,10 @@ class PhoneContactsScreenTest {
         verified("01000000000")
         contacts.list = listOf(Contact("c2", "철수", "close"))
         show { ChatHomeScreen("콩이", ChatState(), {}, { _, _ -> }, {}) }
-        tap(tab)
+        rule.tab(tab)
         await("철수")
         for (text in listOf(section, "01000000000")) {
-            rule.onNode(hasScrollToNodeAction()).performScrollToNode(hasText(text, substring = true))
+            rule.onAllNodes(hasScrollToNodeAction()).onLast().performScrollToNode(hasText(text, substring = true))
             val node = rule.onNodeWithText(text, substring = true, useUnmergedTree = true).assertIsDisplayed()
             val root = rule.onRoot().getUnclippedBoundsInRoot()
             assertTrue(text, node.getUnclippedBoundsInRoot().right <= root.right)
@@ -309,7 +310,8 @@ class PhoneContactsScreenTest {
             rule.waitUntil(5_000) { rule.waitForIdle(); rule.onAllNodes(hasScrollToNodeAction()).fetchSemanticsNodes().isNotEmpty() }
             showCard(target)
             tap("$target 열기")
-            rule.waitUntil(5_000) { rule.waitForIdle(); rule.onAllNodes(hasText("$target 열기")).fetchSemanticsNodes().isEmpty() }
+            // 연락처는 채팅 위를 덮고 나머지는 채팅을 바꾼다. 어느 쪽이든 뒤로 단추가 생기거나 카드가 없어진다.
+            rule.waitUntil(5_000) { rule.waitForIdle(); rule.onAllNodes(hasText("$target 열기")).fetchSemanticsNodes().isEmpty() || rule.onAllNodes(hasContentDescription("뒤로")).fetchSemanticsNodes().isNotEmpty() }
             rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
             rule.waitForIdle()
             rule.onNodeWithText("$target 열기").assertIsDisplayed()

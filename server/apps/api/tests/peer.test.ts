@@ -38,6 +38,8 @@ describe('용건 API', () => {
 
     const mine = (await get(sa, `/v1/peer/errands/${id}`)).json();
     expect(mine).toMatchObject({ contactName: '민수', firstLine: '저녁 되는 날 물어봐', state: 'waiting_owner', question: null });
+    // 검색에서 그 말로 가는 번호.
+    expect(mine.messages.map((m: { n: number }) => m.n)).toEqual(mine.messages.map((_: unknown, i: number) => i + 1));
     const theirs = await get(sb, `/v1/peer/errands/${id}`);
     expect(theirs.json()).toMatchObject({ contactName: '지은', firstLine: '토요일 저녁 돼?', question: { question: '토요일에 시간 돼요?' } });
     expect(theirs.body).not.toContain('물어봐');

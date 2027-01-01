@@ -66,7 +66,7 @@ class ArchiveScreenTest {
         rule.setContent {
             PickleTheme { ChatHomeScreen("삐뺘", ChatState(), {}, { _, _ -> }, {}, archive = archive, viewer = viewer, archiveActions = calls.actions()) }
         }
-        rule.onNodeWithText("보관함").performClick()
+        rule.tab("보관함")
         return calls
     }
 
@@ -135,7 +135,7 @@ class ArchiveScreenTest {
                 ChatHomeScreen("삐뺘", ChatState(), {}, { _, _ -> }, {}, archive = ArchiveState(items = listOf(sheet), loaded = true), archiveActions = ArchiveActions(onOpenOutside = { outside += it.id }, onCopy = { copied += it.id }), window = ChatWindowActions(onOpen = { jumped += it }))
             }
         }
-        rule.onNodeWithText("보관함").performClick()
+        rule.tab("보관함")
         fun menu(item: String) {
             rule.onNodeWithContentDescription("더 보기").performClick()
             rule.onNodeWithText(item).performClick()
@@ -157,7 +157,7 @@ class ArchiveScreenTest {
         var state by mutableStateOf(ArchiveState(items = listOf(photo), loaded = true))
         val actions = ArchiveActions(onSave = { saved += it.id }, onCopy = { copied += it.id }, onDelete = { deleted += it.id })
         rule.setContent { PickleTheme { ChatHomeScreen("삐뺘", ChatState(), {}, { _, _ -> }, {}, archive = state, archiveActions = actions) } }
-        rule.onNodeWithText("보관함").performClick()
+        rule.tab("보관함")
         rule.onNodeWithText("미디어").performClick()
         rule.onNodeWithContentDescription("바다.jpg").performClick()
         rule.onNodeWithContentDescription("휴대폰에 저장").performClick()
@@ -182,7 +182,7 @@ class ArchiveScreenTest {
         val fetched = mutableListOf<String>()
         val actions = ArchiveActions(onFetch = { fetched += it.id; "/tmp/clip.mp4" })
         rule.setContent { PickleTheme { ChatHomeScreen("삐뺘", ChatState(), {}, { _, _ -> }, {}, archive = ArchiveState(items = listOf(word, clip), loaded = true), archiveActions = actions) } }
-        rule.onNodeWithText("보관함").performClick()
+        rule.tab("보관함")
         rule.onNodeWithText("Word 문서 · 4.0 KB · ", substring = true).assertExists()
         rule.onNodeWithText("미디어").performClick()
         rule.onNodeWithText("▶", useUnmergedTree = true).assertExists()
@@ -211,7 +211,7 @@ class ArchiveScreenTest {
     fun 새_문서가_이벤트로_오면_목록_맨_위에_보인다() {
         var state by mutableStateOf(ArchiveState(items = listOf(a2), loaded = true))
         rule.setContent { PickleTheme { ChatHomeScreen("삐뺘", ChatState(), {}, { _, _ -> }, {}, archive = state) } }
-        rule.onNodeWithText("보관함").performClick()
+        rule.tab("보관함")
         state = state.copy(items = listOf(a1) + state.items)
         rule.onNodeWithText("데이트_코스.md").assertExists()
         rule.onNodeWithText("맛집.md").assertExists()

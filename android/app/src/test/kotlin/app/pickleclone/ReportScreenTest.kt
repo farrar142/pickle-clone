@@ -83,7 +83,7 @@ class ReportScreenTest {
     @Test
     fun 종류와_열_자가_있어야_보내고_실패하면_적은_글이_남는다() {
         show()
-        tap("나의 피클")
+        rule.tab("나의 피클")
         scrollTap("문제 신고")
         scrollTap("기타")
         write("짧다")
@@ -116,7 +116,7 @@ class ReportScreenTest {
     @Test
     fun 모든_알림은_끌_때_묻고_저장한다() {
         show()
-        tap("나의 피클")
+        rule.tab("나의 피클")
         scrollTap("알림 설정")
         tap("모든 알림")
         rule.onNodeWithText("모든 알림을 끌까요?").assertExists()
@@ -141,7 +141,7 @@ class ReportScreenTest {
         val library = AttachmentLibrary(api, sessions)
         val tray = AttachmentTray(api, sessions, scope, library, limit = 5)
         show(files = { AttachmentUi(tray, library) })
-        tap("나의 피클")
+        rule.tab("나의 피클")
         scrollTap("문제 신고")
         scrollTap("기타")
         write("화면이 이렇게 보여요")
@@ -160,7 +160,7 @@ class ReportScreenTest {
     @Test
     fun 안쪽_화면에서_돌아오면_나의_피클은_보던_자리다() {
         show()
-        tap("나의 피클")
+        rule.tab("나의 피클")
         scrollTap("문제 신고")
         rule.onNodeWithContentDescription("뒤로").performClick()
         rule.onNodeWithText("문제 신고").assertIsDisplayed()

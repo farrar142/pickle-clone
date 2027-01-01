@@ -3,8 +3,6 @@ package app.pickleclone.ui
 import app.pickleclone.designsystem.ButtonKind
 import app.pickleclone.designsystem.PickleButton
 import app.pickleclone.ui.resources.invite_action
-import app.pickleclone.ui.resources.search_title
-import androidx.compose.material3.IconButton
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
@@ -97,13 +95,10 @@ fun ChatTab(
     /** 상단 바로 아래의 띠(접은 통화). */
     banner: @Composable () -> Unit,
     bubbleExtras: @Composable (ChatItem) -> Unit,
-    /** 머리의 돋보기. 서버에 검색이 없으면 null. */
-    onSearch: (() -> Unit)? = null,
     /** 옛 구간(검색에서 간 자리)의 동작. */
     window: ChatWindowActions = ChatWindowActions(),
-    /** 머리의 「초대」와 대화 목록. 쓸 수 없으면 null. */
+    /** 머리의 「초대」. 쓸 수 없으면 null. */
     onInvite: (() -> Unit)? = null,
-    onConversations: (() -> Unit)? = null,
 ) {
     val focus = LocalFocusManager.current
     val name = pickleName ?: appName()
@@ -126,7 +121,7 @@ fun ChatTab(
         Column(Modifier.fillMaxSize()) {
             // 다른 화면이 덮으면 키보드는 내린다.
             fun leaving(open: (() -> Unit)?): (() -> Unit)? = open?.let { { focus.clearFocus(); it() } }
-            if (!low) ChatHeader(pickleName, state, leaving(onProfile), leaving(onSearch), leaving(onInvite), leaving(onConversations))
+            if (!low) ChatHeader(pickleName, state, leaving(onProfile), leaving(onInvite))
             banner()
             // 입력 카드가 열려 있는 동안 채팅은 캡처되지 않는다(명세 03 §2).
             if (cards.vault != null && hasOpenInputCard(state)) SecureScreen()
@@ -180,9 +175,9 @@ fun ChatTab(
     }
 }
 
-/** 상단: 피클 그림·이름·상태 줄, 초대·대화 목록·검색. */
+/** 상단: 메뉴, 피클 그림·이름·상태 줄, 초대. */
 @Composable
-private fun ChatHeader(pickleName: String?, state: ChatState, onProfile: (() -> Unit)?, onSearch: (() -> Unit)?, onInvite: (() -> Unit)?, onConversations: (() -> Unit)?) {
+private fun ChatHeader(pickleName: String?, state: ChatState, onProfile: (() -> Unit)?, onInvite: (() -> Unit)?) {
     // 상태 줄: 서버가 알려 준 것이 우선이고, 끊겼으면 연결하는 중임을 알린다.
     val offline = !(state.connection == ConnectionState.Online || (!state.loaded && state.connection != ConnectionState.Offline))
     // 내가 답해야 할 카드가 있으면 머스터드 배지가 상태 줄을 대신한다.
@@ -200,10 +195,6 @@ private fun ChatHeader(pickleName: String?, state: ChatState, onProfile: (() -> 
     val line = if (ask) asked else state.status ?: if (offline) stringResource(Res.string.chat_offline) else null
     PickleHeader(pickleName ?: appName(), status = line, ask = ask, onClick = onProfile) {
         if (onInvite != null) PickleButton(stringResource(Res.string.invite_action), onInvite, kind = ButtonKind.Text)
-        ChatMenu(onConversations, onSearch)
-        if (onSearch != null) {
-            IconButton(onSearch) { Icon(painterResource(PickleIcons.Search), contentDescription = stringResource(Res.string.search_title)) }
-        }
     }
 }
 

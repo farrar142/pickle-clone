@@ -1,5 +1,7 @@
 package app.pickleclone.ui.peer
 
+import app.pickleclone.ui.LocalFoundLine
+import app.pickleclone.ui.foundLine
 import app.pickleclone.ui.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -259,8 +261,9 @@ private fun Conversation(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
+            val found = LocalFoundLine.current
             for (m in errand.messages) {
-                Column(side.fillMaxWidth(), horizontalAlignment = if (m.mine) Alignment.End else Alignment.Start) {
+                Column(side.fillMaxWidth().foundLine(m.n != null && m.n == found), horizontalAlignment = if (m.mine) Alignment.End else Alignment.Start) {
                     Text(
                         if (m.mine) stringResource(Res.string.peer_mine) else stringResource(Res.string.peer_of, errand.contactName),
                         style = MaterialTheme.typography.bodySmall,
