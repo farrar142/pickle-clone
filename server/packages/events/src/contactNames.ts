@@ -1,5 +1,5 @@
 // 연락처의 이름을 읽는 한 곳(명세 17 §7). 이어진 주소록 이름, 「뒤 4자」, 모델에 줄 때의 가림.
-import { and, asc, eq } from 'drizzle-orm';
+import { and, asc, eq, isNotNull } from 'drizzle-orm';
 import { contacts, phonebookEntries, phonebookLinks, users, type DbExecutor } from '@pickle/db';
 import { DELETED_USER_NAME, maskPhoneNumbers, phoneIdentityOn } from '@pickle/protocol';
 import { openPhonebookText } from './phonebook.js';
@@ -72,7 +72,13 @@ export async function contactNames(db: DbExecutor, userId: string, secret: strin
   );
 }
 
-/** 상대 id 로 찾는 이름. 번호 인증을 끈 서버는 비어 있다(저장한 별명을 그대로 쓴다). */
+/** 상대 id 로 찾는 이름. 번호 인증을 끈 서버는 탈퇴한 상대만 준다(나머지는 저장한 별명을 그대로 쓴다). */
 export async function peerLabels(db: DbExecutor, userId: string): Promise<Map<string, string>> {
-  return new Map(identityKey() ? [...(await contactNames(db, userId)).values()].map((c) => [c.peerUserId, c.label]) : []);
+  if (identityKey()) return new Map([...(await contactNames(db, userId)).values()].map((c) => [c.peerUserId, c.label]));
+  const gone = await db
+    .select({ peer: contacts.peerUserId })
+    .from(contacts)
+    .innerJoin(users, eq(users.id, contacts.peerUserId))
+    .where(and(eq(contacts.userId, userId), isNotNull(users.deletedAt)));
+  return new Map(gone.map((r) => [r.peer, DELETED_USER_NAME]));
 }

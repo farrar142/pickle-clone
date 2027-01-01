@@ -1,7 +1,7 @@
 // 지난 대화 검색, 날짜, 말풍선 앞뒤 읽기(명세 16 §4).
 import { eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { calls, contacts, messages, peerErrands, peerMessages, phoneCalls, phoneInbound, phoneInboundLines, phoneLines } from '@pickle/db';
+import { calls, contacts, messages, peerErrands, peerMessages, phoneCalls, phoneInbound, phoneInboundLines, phoneLines, users } from '@pickle/db';
 import type { SearchHit, SearchResponse } from '@pickle/protocol';
 import { bearer, createHarness, newSession, type Harness } from './helpers.js';
 
@@ -112,6 +112,15 @@ describe('검색 API', () => {
     for (const q of ['', ' ', 'x'.repeat(101)]) expect((await post(sa, { q })).statusCode).toBe(400);
     expect((await post(sa, { q: '식당', cursor: 'x' })).statusCode).toBe(400);
     expect((await h.app.inject({ method: 'POST', url: '/v1/search', payload: { q: '식당' } })).statusCode).toBe(401);
+  });
+
+  it('탈퇴한 상대는 저장한 별명이 있어도 검색과 대화 목록에 「탈퇴한 사용자」로 나온다', async () => {
+    const { sa, a, b } = await pair();
+    const e = await errand(a, b, '산책 가자', '2026-12-03T00:00:00Z', [[b, '산책 좋아']]);
+    await h.t.db.update(users).set({ deletedAt: new Date() }).where(eq(users.id, b));
+
+    expect((await search(sa, '산책 좋아')).results).toMatchObject([{ errandId: e, contactName: '탈퇴한 사용자' }]);
+    expect((await get(sa, '/v1/conversations')).json().items).toMatchObject([{ id: e, name: '탈퇴한 사용자' }]);
   });
 
   it('30개씩 넘긴다', async () => {
