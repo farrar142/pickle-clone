@@ -168,6 +168,7 @@ const TOOL_DESCRIPTION: Readonly<Record<string, string>> = {
   make_document: '문서 만들기',
   append_document: '문서 이어 쓰기',
   read_document: '문서 읽기',
+  edit_document: '문서 고치기',
   ask_permission: '허락 받고 하기',
   request_login: '로그인 정보 여쭙기',
   request_access: '접근 켜기 여쭙기',

@@ -107,6 +107,8 @@ export function stepLabel(tool: string, input: unknown, ctx: LabelContext = {}):
     case 'make_document':
     case 'append_document':
       return ctx.failed ? '문서를 만들지 못했어요' : '문서를 만들었어요';
+    case 'edit_document':
+      return ctx.failed ? '문서를 고치지 못했어요' : '문서를 고쳤어요';
     case 'read_document':
       return ctx.failed ? '문서를 읽지 못했어요' : '문서를 읽었어요';
     case 'browser_click':

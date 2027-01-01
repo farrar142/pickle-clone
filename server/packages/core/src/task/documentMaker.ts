@@ -21,3 +21,28 @@ export async function makeFile(url: string, request: MakeRequest, send: typeof f
     return { ok: false, code: 'failed' };
   }
 }
+
+export type Edited =
+  | { ok: true; data: Uint8Array }
+  | { ok: false; code: 'not_found' | 'many' | 'unsupported'; at: number }
+  | { ok: false; code: 'broken' | 'encrypted' | 'too_big' | 'failed' };
+
+/** 풀이기의 고치기 op(`POST /v1/edit`, 명세 21 §10). 바뀐 파일 바이트나 못 한 편집의 차례가 온다. */
+export async function editFile(url: string, file: Uint8Array, edits: unknown, send: typeof fetch = fetch): Promise<Edited> {
+  try {
+    const body = JSON.stringify({ file: Buffer.from(file).toString('base64'), edits });
+    const res = await send(`${url.replace(/\/$/, '')}/v1/edit`, { method: 'POST', body, signal: AbortSignal.timeout(TIMEOUT_MS) });
+    if (res.ok) {
+      if (res.headers.get('content-type')?.startsWith('application/json')) {
+        const { failed, at } = (await res.json()) as { failed: 'not_found' | 'many' | 'unsupported'; at: number };
+        return { ok: false, code: failed, at };
+      }
+      return { ok: true, data: new Uint8Array(await res.arrayBuffer()) };
+    }
+    const code = res.status === 422 ? ((await res.json()) as { code?: unknown }).code : null;
+    if (code === 'broken' || code === 'encrypted' || code === 'too_big') return { ok: false, code };
+    return code === 'unsafe' || code === 'unsupported' ? { ok: false, code: 'unsupported', at: 0 } : { ok: false, code: 'failed' };
+  } catch {
+    return { ok: false, code: 'failed' };
+  }
+}
