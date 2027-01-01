@@ -575,6 +575,13 @@
       "when": 1798783335926,
       "tag": "0081_explore_category",
       "breakpoints": true
+    },
+    {
+      "idx": 82,
+      "version": "7",
+      "when": 1798784162787,
+      "tag": "0082_device_signed_in",
+      "breakpoints": true
     }
   ]
 }
