@@ -201,11 +201,12 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
   const pressedValues: string[] = [];
   let terms = phone.terms as PhoneTerms;
 
+  const [contact] = phone.contactId ? await db.select({ peer: contacts.peerUserId, note: contacts.note }).from(contacts).where(and(eq(contacts.id, phone.contactId), eq(contacts.userId, userId))) : [];
   const [[owner], [pickle], never, spoken, [usage]] = await Promise.all([
     db.select({ name: users.name, timezone: users.timezone }).from(users).where(eq(users.id, userId)),
     db.select({ name: pickles.name }).from(pickles).where(eq(pickles.userId, userId)),
     // 그 연락처에게 거는 전화면 그 사람에게만 말하지 않는 것도 든다.
-    (phone.contactId ? db.select({ peer: contacts.peerUserId }).from(contacts).where(eq(contacts.id, phone.contactId)) : Promise.resolve([])).then(([c]) => neverTexts(db, userId, c?.peer)),
+    neverTexts(db, userId, contact?.peer),
     db.select({ seq: phoneLines.seq, speaker: phoneLines.speaker, text: phoneLines.text }).from(phoneLines).where(eq(phoneLines.phoneCallId, phoneCallId)).orderBy(asc(phoneLines.seq)),
     db.select({ reserved: phoneUsage.reservedMinutes }).from(phoneUsage).where(eq(phoneUsage.callId, callId)),
   ]);
@@ -354,7 +355,7 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
   async function inspect(text: string): Promise<string | null> {
     if (fixed.has(text)) return hitsNever(text, never) ? BLOCKED_TEXT : text;
     try {
-      const verdict = await guard.check({ userId, text, never, note: '', owner: ownerSaid });
+      const verdict = await guard.check({ userId, text, never, note: contact?.note ?? '', owner: ownerSaid });
       return verdict.ok ? verdict.text : BLOCKED_TEXT;
     } catch (e) {
       logErrorKind('voice_phone_guard_failed', { phoneCallId }, e);

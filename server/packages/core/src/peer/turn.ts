@@ -187,7 +187,7 @@ async function allow(c: PeerToolContext, call: AgentCall): Promise<PeerResult> {
   if (!c.said.includes(quote)) return fail(QUOTE_MISMATCH_TEXT);
   // 용건이면 그 상대에게만 말하지 않는 것도 뺀다.
   const [errand] = await c.db.select({ peerId: peerErrands.responderId }).from(peerErrands).where(and(eq(peerErrands.id, id), eq(peerErrands.requesterId, c.userId)));
-  const { kept, removed } = await withoutNever(c, quote, await neverTexts(c.db, c.userId, errand?.peerId));
+  const { kept, removed } = await withoutNever(c, quote, await neverTexts(c.db, c.userId, errand?.peerId ?? 'anyone'));
   if (!kept) return fail(`말하지 않는 것에 있는 내용이라 적지 않았다. ${LEFT_OUT}`);
   const added = (column: AnyColumn) => sql`concat_ws(E'\\n', ${column}, ${kept}::text)`;
   const errands = await c.db

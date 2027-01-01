@@ -106,14 +106,14 @@ export async function runPhoneSession(deps: PhoneSessionDeps, call: { userId: st
   const disclose = phone.disclose as string[];
   const keypad = phone.secrets;
 
-  const [[owner], [pickle], [contact], never, known, spoken] = await Promise.all([
+  const [[owner], [pickle], [contact], known, spoken] = await Promise.all([
     db.select({ name: users.name }).from(users).where(eq(users.id, userId)),
     db.select({ name: pickles.name }).from(pickles).where(eq(pickles.userId, userId)),
-    phone.contactId ? db.select({ level: contacts.level, note: contacts.note }).from(contacts).where(and(eq(contacts.id, phone.contactId), eq(contacts.userId, userId))) : Promise.resolve([]),
-    neverTexts(db, userId),
+    phone.contactId ? db.select({ peer: contacts.peerUserId, level: contacts.level, note: contacts.note }).from(contacts).where(and(eq(contacts.id, phone.contactId), eq(contacts.userId, userId))) : Promise.resolve([]),
     db.select({ text: facts.text, minLevel: facts.minLevel }).from(facts).where(eq(facts.userId, userId)).orderBy(asc(facts.createdAt)),
     db.select({ seq: phoneLines.seq, speaker: phoneLines.speaker, text: phoneLines.text }).from(phoneLines).where(eq(phoneLines.phoneCallId, phoneCallId)).orderBy(asc(phoneLines.seq)),
   ]);
+  const never = await neverTexts(db, userId, contact?.peer);
   const level = (contact?.level ?? 'stranger') as ContactLevel;
   const ownerName = owner?.name || '주인';
   const termsText = [terms.date, terms.time, terms.people && `${terms.people}명`, terms.name && `${terms.name} 이름으로`].filter(Boolean).join(' · ');
