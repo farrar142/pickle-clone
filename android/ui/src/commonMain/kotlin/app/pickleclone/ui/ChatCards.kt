@@ -419,6 +419,7 @@ internal fun FileRow(item: ChatItem, onOpen: (String, String?) -> Unit) {
         Column(Modifier.weight(1f)) {
             FileName(if (deleted) stringResource(Res.string.attach_deleted) else name, MaterialTheme.typography.titleSmall)
             Text(if (deleted) name else "$kind · ${formatBytes(size)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (!deleted) ScanLabel((item.body["scan"] as? JsonPrimitive)?.content)
         }
         // 누를 수 있는 줄은 오른쪽 chevron(디자인 시스템).
         if (!deleted) Icon(

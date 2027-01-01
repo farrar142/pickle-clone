@@ -112,7 +112,7 @@ async function save(deps: FeatureDeps, o: Request, mail: FoundMail, files: MailA
     const objectKey = artifactKey(o.userId, `${folder}-${n}`, name);
     await store.put(objectKey, data, file.mime);
     const art = await recordArtifact(deps.db, deps.redis, { userId: o.userId, taskId: o.taskId ?? null, clientId, name, mime: file.mime, size: data.byteLength, objectKey, data, tainted: true });
-    const { message } = await postMessage(deps.db, deps.redis, { userId: o.userId, role: 'pickle', kind: 'file', body: { artifactId: art.id, name: art.name, mime: art.mime, size: art.size }, clientId, tainted: true });
+    const { message } = await postMessage(deps.db, deps.redis, { userId: o.userId, role: 'pickle', kind: 'file', body: { artifactId: art.id, name: art.name, mime: art.mime, size: art.size, ...(art.scan ? { scan: art.scan } : {}) }, clientId, tainted: true });
     // 말풍선에 붙은 첨부여야 뒤에 열 수 있고, 정리에 걸리지 않는다. rewound-ok: 방금 쓴 말풍선이다
     await deps.db.update(artifacts).set({ messageId: message.id }).where(and(eq(artifacts.id, art.id), eq(artifacts.userId, o.userId)));
   }

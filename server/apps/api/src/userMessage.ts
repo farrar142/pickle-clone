@@ -64,7 +64,7 @@ async function postWithAttachments(ctx: AppContext, userId: string, text: string
       const byId = new Map(rows.map((r) => [r.id, r]));
       const attached = ids.flatMap((id) => byId.get(id) ?? []);
       // 파일 이름은 바깥 글이다(명세 15 §4).
-      const posted = await postMessageTx(tx, { userId, role: 'user', kind: 'text', clientId, tainted: true, ...reply, body: { text, attachments: attached.map((r) => ({ artifactId: r.id, name: r.name, mime: r.mime, size: r.size })) } });
+      const posted = await postMessageTx(tx, { userId, role: 'user', kind: 'text', clientId, tainted: true, ...reply, body: { text, attachments: attached.map((r) => ({ artifactId: r.id, name: r.name, mime: r.mime, size: r.size, ...(r.scan ? { scan: r.scan } : {}) })) } });
       if (!posted.created) return { posted, envs: [] as Envelope[] };
       if (attached.length !== ids.length || attached.some((r) => r.clientId === null || r.messageId !== null || r.deletedAt !== null)) throw new Missing();
       await tx.update(artifacts).set({ messageId: posted.message.id, tainted: true }).where(inArray(artifacts.id, ids));
