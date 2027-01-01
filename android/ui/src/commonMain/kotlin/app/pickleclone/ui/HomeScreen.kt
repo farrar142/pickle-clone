@@ -253,7 +253,9 @@ fun ChatHomeScreen(
     var contactsStartId by remember { mutableStateOf<String?>(null) }
     val feedbackEmail = LocalFeedbackEmail.current
     // 덮은 화면을 모두 걷는다(밖에서 들어올 때).
+    var inviting by rememberSaveable { mutableStateOf(false) }
     val uncover = {
+        inviting = false
         search = null
         menu = false
         contacts = false
@@ -299,7 +301,6 @@ fun ChatHomeScreen(
         }
     }
     val talks = contactsUi?.talks?.takeIf { talksServed }
-    var inviting by rememberSaveable { mutableStateOf(false) }
     val incomingUi = LocalIncoming.current
     val incoming = incomingUi?.pending?.collectAsState()?.value
     val attachments = LocalAttachments.current
@@ -497,7 +498,7 @@ fun ChatHomeScreen(
                 val next = from.older(find)
                 fetching = false
                 // 그사이 다른 것을 열었으면 버린다.
-                if (walk == from) openHit(next)
+                if (walk == from && (from.current.kind != "chat" || tab == AppTab.Chat)) openHit(next)
             }
         })
     }
@@ -611,6 +612,7 @@ fun ChatHomeScreen(
             onContacts = { contacts = true },
             onSearch = find?.let { { search = "" } },
             talks = talks,
+            covered = openKind != null,
             onErrand = errand?.let { { id: String -> openTalk("peer", id) } },
             onPhone = openPhone?.let { { id: String -> openTalk("phone", id) } },
             onDismiss = { menu = false },
@@ -664,7 +666,11 @@ fun ChatHomeScreen(
     }
     val opened = openKind
     if (opened != null) {
-        val close = { openKind = null }
+        // 닫으면 받던 이전 결과도 버린다.
+        val close = {
+            openKind = null
+            walk = null
+        }
         val walking = walk?.takeIf { it.current.kind == opened && (if (opened == "peer") it.current.errandId else it.current.phoneCallId) == openId }
         FullScreen {
             BackHandler(onBack = close)

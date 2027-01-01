@@ -53,12 +53,13 @@ import org.robolectric.annotation.Config
 
 private class MenuTalks(contacts: FakeContacts) : ContactsService by contacts, ContactTalks {
     var items = emptyList<Conversation>()
+    var reads = 0
     override suspend fun groups() = ApiResult.Ok(emptyList<app.pickleclone.protocol.ContactGroup>())
     override suspend fun createGroup(name: String) = ApiResult.Failure(500, null)
     override suspend fun updateGroup(id: String, name: String?, contactIds: List<String>?) = ApiResult.Ok(Unit)
     override suspend fun deleteGroup(id: String) = ApiResult.Ok(Unit)
     override suspend fun addContact(contactId: String, level: String, groupIds: List<String>) = ApiResult.Ok(Unit)
-    override suspend fun conversations(archived: Boolean, before: String?) = ApiResult.Ok(Conversations(if (archived) emptyList() else items))
+    override suspend fun conversations(archived: Boolean, before: String?) = ApiResult.Ok(Conversations(if (archived) emptyList() else items)).also { reads++ }
     override suspend fun renameConversation(item: Conversation, title: String) = ApiResult.Ok(Unit)
     override suspend fun archiveConversation(item: Conversation, archived: Boolean) = ApiResult.Ok(Unit)
     override suspend fun deleteConversation(item: Conversation) = ApiResult.Ok(Unit)
@@ -148,6 +149,20 @@ class SideMenuTest {
         rule.onNodeWithText("응답 없음", substring = true).assertExists()
         rule.onNodeWithText("거절됨", substring = true).assertExists()
         rule.onNodeWithText("통화 중", substring = true).assertExists()
+    }
+
+    @Test
+    fun 상세에서_돌아오면_추가_대화를_다시_읽는다() {
+        talks.items = listOf(Conversation("peer", "e1", "민수", at = "2026-01-01T00:00:00Z"))
+        show()
+        openMenu()
+        inMenu("민수").performClick()
+        rule.waitForIdle()
+        talks.items = emptyList()
+        rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
+        rule.waitForIdle()
+        inMenu("민수").assertDoesNotExist()
+        assertEquals(2, talks.reads)
     }
 
     @Test

@@ -53,6 +53,7 @@ internal fun SideMenu(
     onContacts: () -> Unit,
     onSearch: (() -> Unit)?,
     talks: ContactTalks?,
+    covered: Boolean,
     onErrand: ((String) -> Unit)?,
     onPhone: ((String) -> Unit)?,
     onDismiss: () -> Unit,
@@ -79,7 +80,7 @@ internal fun SideMenu(
                 MenuRow(stringResource(Res.string.tab_my), PickleIcons.Tab.My) { onTab(AppTab.My) }
                 if (talks != null) {
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    ConversationsSection(talks, onErrand, onPhone)
+                    ConversationsSection(talks, covered, onErrand, onPhone)
                 }
             }
             if (onSearch != null) {

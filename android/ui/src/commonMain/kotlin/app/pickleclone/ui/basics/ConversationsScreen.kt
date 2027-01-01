@@ -92,7 +92,7 @@ private fun outcomeText(item: Conversation): StringResource? = when {
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-internal fun ConversationsSection(talks: ContactTalks, onErrand: ((String) -> Unit)?, onPhone: ((String) -> Unit)?) {
+internal fun ConversationsSection(talks: ContactTalks, covered: Boolean, onErrand: ((String) -> Unit)?, onPhone: ((String) -> Unit)?) {
     var archived by rememberSaveable { mutableStateOf(false) }
     var version by remember { mutableIntStateOf(0) }
     var items by remember(archived) { mutableStateOf<List<Conversation>?>(null) }
@@ -103,7 +103,9 @@ internal fun ConversationsSection(talks: ContactTalks, onErrand: ((String) -> Un
     var renaming by remember { mutableStateOf<Pair<Conversation, String>?>(null) }
     var deleting by remember { mutableStateOf<Conversation?>(null) }
     val scope = rememberCoroutineScope()
-    LaunchedEffect(talks, archived, version) {
+    // 상세에서 지우거나 바꾼 것이 있어, 덮였다 돌아오면 다시 읽는다.
+    LaunchedEffect(talks, archived, version, covered) {
+        if (covered) return@LaunchedEffect
         failed = false
         val r = talks.conversations(archived)
         if (r is ApiResult.Ok) {
