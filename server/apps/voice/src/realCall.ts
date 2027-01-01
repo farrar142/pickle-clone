@@ -227,7 +227,12 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
     const { provider } = pickRouter(deps.router, userId);
     return deps.router.use?.(provider, userId, { noOverflow: true }) ?? deps.router;
   };
-  const tts = ttsIn(deps.tts, router, locale);
+  const tts = ttsIn(deps.tts, router, locale, async (said, from) => {
+    // 옮긴 글도 상대에게 보내기 전에 검사한다.
+    if (fixed.has(from)) return hitsNever(said, never) ? null : said;
+    const checked = await allowed(said);
+    return checked === BLOCKED_TEXT ? null : checked;
+  });
 
   const transcript: Array<{ speaker: 'pickle' | 'other'; text: string }> = spoken.map((l) => ({ speaker: l.speaker as 'pickle' | 'other', text: l.text }));
   let seq = spoken.at(-1)?.seq ?? 0;

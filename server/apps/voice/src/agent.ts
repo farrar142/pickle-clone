@@ -191,7 +191,7 @@ export async function runCall(deps: AgentDeps, job: VoiceJob, shutdown: AbortSig
       const spoken = own ?? voice;
       const fixed = (text: string) => localize(locale, text);
       // 표에 없는 서버의 말은 옮겨서 읽는다.
-      const said = ttsIn(tts, () => deps.router, locale);
+      const said = ttsIn(tts, () => deps.router, locale, async (words) => words);
       void deps.phrases.prepare(tts, spoken, Object.values(PHRASES).map(fixed), over.signal);
       const open = stt.open(sttLanguage(locale)).then((s) => (session = s));
       const bubble = async (n: number, role: 'user' | 'pickle', body: { text: string } & Record<string, unknown>, marks?: Marks, clean = false) => {

@@ -136,7 +136,10 @@ export async function runPhoneSession(deps: PhoneSessionDeps, call: { userId: st
   const ownerSaid = [phone.purpose, termsText, ...disclose].filter(Boolean);
   const guard = deps.guard ?? createOutboundGuard(deps.router);
   const locale = await userLocale(db, userId);
-  const tts = ttsIn(deps.tts, () => deps.router, locale);
+  const tts = ttsIn(deps.tts, () => deps.router, locale, async (said) => {
+    const checked = await check(said);
+    return checked === BLOCKED_TEXT ? null : checked;
+  });
 
   const transcript: Array<{ speaker: 'pickle' | 'other'; text: string }> = spoken.map((l) => ({ speaker: l.speaker as 'pickle' | 'other', text: l.text }));
   let seq = spoken.at(-1)?.seq ?? 0;
