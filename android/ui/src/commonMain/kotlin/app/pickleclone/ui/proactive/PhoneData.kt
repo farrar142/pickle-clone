@@ -85,7 +85,7 @@ private fun kindName(kind: String): StringResource = when (kind) {
 
 /** 「연결된 앱 및 서비스」의 휴대폰 데이터. 서버에 없으면(옛 서버) 그리지 않는다. */
 @Composable
-internal fun PhoneDataSection() {
+fun PhoneDataSection() {
     val server = LocalProactive.current.server ?: return
     val ui = LocalPhoneData.current ?: return
     val platform = ui.platform
