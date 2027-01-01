@@ -3,7 +3,8 @@
     <string name="friend_not">友だちではありません</string>
     <string name="friend_waiting">友だちリクエストの返事を待っています</string>
     <string name="friend_waiting_short">承認待ち</string>
-    <string name="friend_add">友だちに追加</string>
+    <string name="friend_add">連絡先に追加</string>
+    <string name="friend_request_send">友だちリクエストを送る</string>
     <string name="friend_now">%1$sさんと友だちになりました</string>
     <string name="friend_open_talk">会話を見る</string>
     <string name="friend_birthdays">友だちの誕生日</string>

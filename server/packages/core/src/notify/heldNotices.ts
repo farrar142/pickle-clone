@@ -2,7 +2,7 @@
 import { and, asc, eq, inArray, sql } from 'drizzle-orm';
 import { automations, heldNotices, permissionRequests, users, type DbExecutor } from '@pickle/db';
 
-export const heldBriefingLine = (n: number) => `밤사이 자동화가 알려 드린 것 ${n}건이 위에 있어요`;
+export const heldBriefingLine = (n: number) => `조용한 시간에 자동화가 알려 드린 것 ${n}건이 위에 있어요`;
 
 /**
  * 모은 것을 비우고 아직 알릴 것의 수와 그 자동화 하나를 돌려준다. 앱이 채팅을 띄운 뒤에 생긴 것만 세고, 이미 답한 물음은 뺀다.

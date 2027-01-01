@@ -3,6 +3,7 @@ package app.pickleclone.ui.peer
 import app.pickleclone.ui.LocalFoundLine
 import app.pickleclone.ui.foundLine
 import app.pickleclone.ui.BackHandler
+import app.pickleclone.ui.LocalNotifier
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -113,6 +114,8 @@ fun PeerErrandScreen(talk: PeerTalk, errandId: String, onBack: () -> Unit) {
     var stopping by remember { mutableStateOf(false) }
     var blocking by remember { mutableStateOf(false) }
     var profile by rememberSaveable(errandId) { mutableStateOf(false) }
+    val notifier = LocalNotifier.current
+    LaunchedEffect(errandId) { notifier.cancelStart(errandId) }
     LaunchedEffect(errand != null) {
         if (errand != null && asking == null) asking = errand.question != null
     }

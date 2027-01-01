@@ -233,6 +233,10 @@ class PushNotifier(
         }
     }
 
+    override fun cancelStart(errandId: String) {
+        NotificationManagerCompat.from(context).cancel(errandId, PEER_START_ID)
+    }
+
     /** 채팅에서 본 작업의 끝·피클 대화 알림을 거둔다. 보지 않은 작업의 알림은 남긴다(#339). */
     override fun cancelSeen(cardIds: Set<String>) {
         if (cardIds.isEmpty()) return

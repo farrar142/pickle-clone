@@ -376,6 +376,8 @@ export interface NaverConnectRequest {
   /** 「다시 연결」이면 연결 id 나 그 연결 카드의 actionId. */
   connectionId?: string;
   actionId?: string;
+  /** 설정 맡기기로 받은 비밀번호를 보낼 때 그 작업 id. 받았다고 보고 잠긴 글을 지운다. */
+  setupTaskId?: string;
 }
 
 /** 네이버 연결 흐름 행(`connect_flows`)의 표시(`app_challenge`)와 담는 것(`code`). 동의 화면이 없어 api 가 worker 에 넘기는 데만 쓴다. */
@@ -384,10 +386,38 @@ export interface NaverFlowPayload {
   email: string;
   record: object;
   bind: string;
+  /** 설정 맡기기로 만든 비밀번호. 실패하면 네이버에 남은 것을 지우라고 알린다. */
+  setup?: true;
 }
 
 /** 설정 맡기기 작업의 넘겨받은 호출 이름(`tasks.handoff`). 모델의 도구가 아니다. */
 export const NAVER_SETUP = 'naver_setup';
+
+/** 잠긴 앱 비밀번호를 서버에 두는 시간. */
+export const NAVER_SETUP_TTL_SECONDS = 600;
+/** HPKE 의 `info`. 덧붙이는 값(AAD)은 `userId\ntaskId` 다. */
+export const NAVER_SETUP_SEAL_INFO = 'pickle.naver.setup.v1';
+
+/** `POST /v1/connections/naver/setup`. `publicKey` 는 부탁한 휴대폰의 한 번 쓰는 X25519 공개키(base64url). */
+export interface NaverSetupRequest {
+  publicKey: string;
+  connectionId?: string;
+  actionId?: string;
+}
+
+/** `publicKey` 는 그 작업이 비밀번호를 잠그는 키다. 다른 값이면 앞서 부탁한 휴대폰이 받는다. */
+export interface NaverSetupResponse {
+  taskId: string;
+  publicKey: string;
+}
+
+/** `GET /v1/connections/naver/setup/{taskId}`. `email` 은 화면에서 못 읽었으면 null 이고 휴대폰에서 적는다. */
+export interface NaverSetupSealed {
+  email: string | null;
+  enc: string;
+  ct: string;
+  connectionId: string | null;
+}
 
 /** 입력한 아이디나 주소를 `…@naver.com` 으로. 네이버 주소가 아니면 null. */
 export function naverEmail(input: string): string | null {

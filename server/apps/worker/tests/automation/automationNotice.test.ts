@@ -116,7 +116,7 @@ describe('알림 관문·모음·묶기', () => {
     clock = seoul('08:00:00');
     await Promise.all([sweep(), sweep()]);
     await sweep();
-    expect(sent).toEqual([{ how: 'schedule', userId, title: '밤사이 알려 드릴 일이 3건 있어요', scheduleId: id }]);
+    expect(sent).toEqual([{ how: 'schedule', userId, title: '조용한 시간에 모은 알려 드릴 일이 3건 있어요', scheduleId: id }]);
   });
 
   it('조용한 시간을 끄면 밤에도 바로 알리고, 바꾸면 그 끝에 모아 알린다', async () => {
@@ -135,7 +135,7 @@ describe('알림 관문·모음·묶기', () => {
     expect(sent).toEqual([]);
     clock = seoul('10:00:00');
     await sweep();
-    expect(sent).toMatchObject([{ userId: late, title: '밤사이 알려 드릴 일이 1건 있어요' }]);
+    expect(sent).toMatchObject([{ userId: late, title: '조용한 시간에 모은 알려 드릴 일이 1건 있어요' }]);
   });
 
   it('그새 사용자 시간대가 낮이 되면 다음 정리에서 보낸다', async () => {
@@ -143,7 +143,7 @@ describe('알림 관문·모음·묶기', () => {
     await notice(userId, await automation(userId));
     await e.t.db.update(users).set({ timezone: 'America/New_York' }).where(eq(users.id, userId));
     await sweep();
-    expect(sent).toMatchObject([{ title: '밤사이 알려 드릴 일이 1건 있어요' }]);
+    expect(sent).toMatchObject([{ title: '조용한 시간에 모은 알려 드릴 일이 1건 있어요' }]);
   });
 
   it('모은 뒤 앱이 채팅을 띄웠으면 보내지 않고, 그 뒤에 생긴 것만 센다. 답한 물음은 뺀다', async () => {
@@ -256,7 +256,7 @@ describe('알림 관문·모음·묶기', () => {
     expect(sent).toEqual([]);
     clock = seoul('08:10:00');
     await sweep();
-    expect(sent).toMatchObject([{ title: '밤사이 알려 드릴 일이 1건 있어요' }]);
+    expect(sent).toMatchObject([{ title: '조용한 시간에 모은 알려 드릴 일이 1건 있어요' }]);
     expect(await e.t.db.transaction((tx) => takeHeld(tx, userId))).toMatchObject({ count: 0 });
   });
 });

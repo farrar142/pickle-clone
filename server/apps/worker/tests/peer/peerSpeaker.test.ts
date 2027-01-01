@@ -1,4 +1,4 @@
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { connections, contacts, facts, memories, memorySources, messages, neverItems, peerErrands, peerMessages, peerQuestions, pickles, users } from '@pickle/db';
 import { addBuiltinNever, answerQuestion, beginTurn, bumpShareVersion, commitTurn, openErrand, type PeerDeps } from '@pickle/events';
@@ -296,4 +296,17 @@ describe('말하는 쪽', () => {
     const notices = await e.t.db.select().from(messages).where(eq(messages.userId, a));
     expect(notices.map((m) => m.body)).toEqual([{ text: WITHHELD_NOTICE }]);
   });
+
+  it('그 연락처에게 말하지 않기로 한 것은 문맥에서 빼고 발화 검사에 싣는다', async () => {
+    const { a, b, id } = await errand();
+    const [contact] = await e.t.db.select({ id: contacts.id }).from(contacts).where(and(eq(contacts.userId, a), eq(contacts.peerUserId, b)));
+    await e.t.db.insert(neverItems).values({ userId: a, contactId: contact!.id, text: '보라색 우산' });
+    await e.t.db.insert(facts).values({ userId: a, text: '보라색 우산을 샀어', category: 'general', minLevel: 'all' });
+    let checked = '';
+    const s = speaker(() => reply('되세요?'), (prompt) => ((checked = prompt), JSON.stringify({ blocked: 'none' })));
+    await turn(id, s);
+    expect(s.seen[0]!.system).not.toContain('보라색 우산');
+    expect(checked).toContain('보라색 우산');
+  });
 });
+

@@ -16,6 +16,7 @@ export * from './progress.js';
 export * from './cards.js';
 export * from './connect.js';
 export * from './phone.js';
+export * from './spokenLine.js';
 export * from './reader.js';
 export * from './settings.js';
 export * from './now.js';

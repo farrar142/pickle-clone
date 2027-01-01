@@ -13,7 +13,7 @@ export const DAILY_NOTICE_MAX = 20;
 export const BUNDLE_LINES = 10;
 export const BUNDLING_TEXT = `오늘 자동화 알림이 ${DAILY_NOTICE_MAX}번을 넘었어요. 다음 알림부터는 한 시간에 한 번 모아 알려 드려요.`;
 export const AUTOMATION_PUSH_TITLE = '자동화 알림이 있어요';
-export const heldPushTitle = (n: number) => `밤사이 알려 드릴 일이 ${n}건 있어요`;
+export const heldPushTitle = (n: number) => `조용한 시간에 모은 알려 드릴 일이 ${n}건 있어요`;
 const HOUR = 3_600_000;
 
 const localDay = (at: Date, timeZone: string) => wallTime(at, timeZone).toISOString().slice(0, 10);

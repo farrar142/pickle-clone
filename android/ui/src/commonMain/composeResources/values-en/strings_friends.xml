@@ -3,7 +3,8 @@
     <string name="friend_not">Not friends yet</string>
     <string name="friend_waiting">Friend request sent. Waiting for a reply.</string>
     <string name="friend_waiting_short">Pending</string>
-    <string name="friend_add">Add friend</string>
+    <string name="friend_add">Add to contacts</string>
+    <string name="friend_request_send">Send friend request</string>
     <string name="friend_now">You and %1$s are now friends</string>
     <string name="friend_open_talk">View conversation</string>
     <string name="friend_birthdays">Friends’ birthdays</string>

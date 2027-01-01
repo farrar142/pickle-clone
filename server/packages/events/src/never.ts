@@ -26,14 +26,17 @@ export async function neverList(db: DbExecutor, userId: string, locale?: Locale)
 export const contactNeverList = async (db: DbExecutor, userId: string, contactId: string): Promise<NeverItemDto[]> =>
   (await db.select({ id: neverItems.id, text: neverItems.text }).from(neverItems).where(and(eq(neverItems.userId, userId), eq(neverItems.contactId, contactId))).orderBy(asc(neverItems.createdAt), asc(neverItems.id))).map((r) => ({ ...r, builtin: false }));
 
-/** 나가는 말을 거를 때 쓰는 글(모델에도 이 글을 준다). `peerId` 를 주면 그 사람에게만 말하지 않는 줄도 든다. */
-export async function neverTexts(db: DbExecutor, userId: string, peerId?: string): Promise<string[]> {
+/**
+ * 나가는 말을 거를 때 쓰는 글(모델에도 이 글을 준다). 말이 나가는 모든 길이 이 목록을 쓴다.
+ * `to` 가 상대의 id 면 그 사람에게만 말하지 않는 줄도 든다. 누구에게 갈지 모르면 `anyone` 이고 모든 연락처의 줄이 든다.
+ */
+export async function neverTexts(db: DbExecutor, userId: string, to?: string): Promise<string[]> {
   const all = (await neverList(db, userId)).map((r) => r.text);
-  if (!peerId) return all;
+  if (!to) return all;
   const own = await db
     .select({ text: neverItems.text })
     .from(neverItems)
     .innerJoin(contacts, eq(contacts.id, neverItems.contactId))
-    .where(and(eq(neverItems.userId, userId), eq(contacts.peerUserId, peerId)));
+    .where(and(eq(neverItems.userId, userId), ...(to === 'anyone' ? [] : [eq(contacts.peerUserId, to)])));
   return [...all, ...own.map((r) => r.text)];
 }

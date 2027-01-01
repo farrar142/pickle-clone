@@ -533,7 +533,7 @@
     <string name="invite_link_new">Link just created</string>
     <string name="invite_link_none">No invite links you can use</string>
     <string name="errand_agreed_at">%1$s · %2$s</string>
-    <string name="level_stranger_detail">My name and Pickle’s name</string>
+    <string name="level_stranger_detail">Public profile only</string>
     <string name="level_acquaintance_detail">Up to hobbies; for schedules, only whether a proposed time works</string>
     <string name="level_close_detail">Updates, hobbies and free times; no location or event details</string>
     <string name="level_all_detail">Also where I am and what I’m doing now, plus health, money and the like</string>
@@ -565,13 +565,14 @@
     <string name="phone_my_number_invalid">Enter a number starting with 010.</string>
     <string name="phone_status_queued">Waiting</string>
     <string name="phone_status_calling">Calling</string>
+    <string name="phone_status_ringing">Waiting for an answer</string>
     <string name="phone_status_active">On call</string>
     <string name="phone_status_waiting_owner">Waiting for answer</string>
     <string name="phone_status_completed">Call ended</string>
     <string name="phone_status_no_answer">No answer</string>
-    <string name="phone_status_declined">Declined</string>
+    <string name="phone_status_declined">Not picked up</string>
     <string name="phone_status_failed">Failed to connect</string>
-    <string name="phone_status_cancelled">Cancelled</string>
+    <string name="phone_status_cancelled">Canceled</string>
     <string name="phone_archived">Hidden calls %1$d</string>
     <string name="phone_record_open">View conversation</string>
     <string name="phone_lines_empty">Nothing was said</string>
@@ -882,6 +883,7 @@
     <string name="call_connecting">Connecting</string>
     <string name="call_reconnecting">Reconnecting</string>
     <string name="call_collapse">Collapse</string>
+    <string name="call_expand">Expand</string>
     <string name="call_speaker">Speaker</string>
     <string name="call_mute">Mute</string>
     <string name="call_muted_state">On · you can’t be heard</string>

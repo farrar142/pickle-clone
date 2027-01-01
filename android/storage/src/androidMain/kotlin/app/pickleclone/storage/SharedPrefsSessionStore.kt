@@ -45,7 +45,7 @@ class SharedPrefsSessionStore(
 
     override fun clear() {
         if (prefs.contains(ACCESS)) prefs.edit().putBoolean(SIGNED_IN, true).apply()
-        prefs.edit().remove(ACCESS).remove(REFRESH).remove(USER).remove(READY).remove(ARCHIVE).remove(CHAT).remove(LOOK).remove(DRAFT).remove(READ_SEQ).apply()
+        prefs.edit().remove(ACCESS).remove(REFRESH).remove(USER).remove(READY).remove(ARCHIVE).remove(CHAT).remove(LOOK).remove(DRAFT).remove(READ_SEQ).remove(NAVER_SETUP).apply()
     }
 
     override fun signedOutBy(): String? = read(SIGNED_OUT_BY)
@@ -76,6 +76,12 @@ class SharedPrefsSessionStore(
 
     override fun setConnectVerifier(verifier: String?) {
         prefs.edit().apply { if (verifier == null) remove(CONNECT_VERIFIER) else write(CONNECT_VERIFIER, verifier) }.apply()
+    }
+
+    override fun naverSetup(): String? = read(NAVER_SETUP)
+
+    override fun setNaverSetup(value: String?) {
+        prefs.edit().apply { if (value == null) remove(NAVER_SETUP) else write(NAVER_SETUP, value) }.apply()
     }
 
     override fun pendingContact(): String? = read(CONTACT)
@@ -149,6 +155,7 @@ class SharedPrefsSessionStore(
         private const val TRUST = "trust:"
         private const val VERIFIER = "verifier"
         private const val CONNECT_VERIFIER = "connect_verifier"
+        private const val NAVER_SETUP = "naver_setup"
         private const val DEVICE = "device"
         private const val READY = "ready_pickle"
         private const val SIGNED_OUT_BY = "signed_out_by"
