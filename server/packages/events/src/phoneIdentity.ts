@@ -57,6 +57,8 @@ export async function removeVerifiedPhone(db: DbExecutor, userId: string, now: D
   await db.update(phoneCodes).set({ expiresAt: now }).where(and(eq(phoneCodes.userId, userId), gt(phoneCodes.expiresAt, now)));
   await deleteMyPhoneNumber(db, userId);
   await dropSmsFactor(db, userId);
+  // 그 번호로 들어와 2단계를 기다리던 로그인.
+  await db.delete(mfaChallenges).where(and(eq(mfaChallenges.userId, userId), eq(mfaChallenges.method, 'phone')));
 }
 
 const DAY_MS = 24 * 3600_000;

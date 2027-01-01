@@ -1,7 +1,7 @@
 import { randomBytes, randomInt, randomUUID } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { mfaBackupCodes, mfaSettings, verifiedPhones } from '@pickle/db';
+import { mfaBackupCodes, mfaSettings, sessions, verifiedPhones } from '@pickle/db';
 import { phoneMatchHash, sealVerifiedNumber } from '@pickle/events';
 import { loadConfig } from '../src/config.js';
 import { MemoryMailSender } from '../src/mail/sender.js';
@@ -203,6 +203,35 @@ describe('2단계 인증', () => {
     secrets.push(code, number);
     expect((await post('/v1/auth/mfa/verify', { ...body, code })).json().accessToken).toBeTruthy();
 
+  });
+
+  it('저장하기 직전에 끝난 세션으로는 2단계 수단과 복구 코드를 더하지 않는다', async () => {
+    const a = await account();
+    const number = `010${String(randomInt(1e8)).padStart(8, '0')}`;
+    await h.t.db.insert(verifiedPhones).values({ userId: a.userId, numberHash: phoneMatchHash(config.phonebookKey!, number), record: sealVerifiedNumber({ secret: config.phonebookKey!, userId: a.userId, number }) });
+    const { secret } = (await post('/v1/mfa/totp', {}, bearer(a.session))).json() as { secret: string };
+    secrets.push(secret, number);
+    const end = () => h.t.db.update(sessions).set({ revokedAt: new Date(h.clock.now) }).where(eq(sessions.userId, a.userId));
+    const revive = () => h.t.db.update(sessions).set({ revokedAt: null }).where(eq(sessions.userId, a.userId));
+    /** 인증을 지난 뒤의 첫 Redis 읽기에서 세션을 끝낸다. */
+    const during = async (command: 'get' | 'exists', prefix: string, url: string, payload: object) => {
+      const real = h.redis[command].bind(h.redis) as (...args: string[]) => Promise<unknown>;
+      const spy = vi.spyOn(h.redis, command).mockImplementation((async (...args: string[]) => {
+        if (args[0]!.startsWith(prefix)) await end();
+        return real(...args);
+      }) as never);
+      const res = await post(url, payload, bearer(a.session));
+      spy.mockRestore();
+      await revive();
+      return res.statusCode;
+    };
+    expect(await during('get', 'pickle:totp-setup:', '/v1/mfa/totp/confirm', { code: totpAt(secret, totpStep(h.clock.now)) })).toBe(401);
+    expect(await during('exists', 'pickle:fresh-login:', '/v1/mfa/sms', {})).toBe(401);
+    expect(await h.t.db.select().from(mfaSettings).where(eq(mfaSettings.userId, a.userId))).toEqual([]);
+    await enableTotp(a);
+    const before = await h.t.db.select().from(mfaBackupCodes).where(eq(mfaBackupCodes.userId, a.userId));
+    expect(await during('exists', 'pickle:fresh-login:', '/v1/mfa/backup-codes', {})).toBe(401);
+    expect(await h.t.db.select().from(mfaBackupCodes).where(eq(mfaBackupCodes.userId, a.userId))).toEqual(before);
   });
 
   it('설정은 5분 안의 로그인에서만 바꾸고, 끄면 바로 로그인한다', async () => {

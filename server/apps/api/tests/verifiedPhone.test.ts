@@ -1,7 +1,8 @@
 // 번호 인증(명세 17 §3·§8). 문자는 보내지 않고 시험용 발송기가 글을 받는다. 번호는 모두 가짜다.
+import { randomUUID } from 'node:crypto';
 import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { mfaBackupCodes, mfaSettings, phoneCodes, smsSends, userPhone, users, verifiedPhones } from '@pickle/db';
+import { mfaBackupCodes, mfaChallenges, mfaSettings, phoneCodes, smsSends, userPhone, users, verifiedPhones } from '@pickle/db';
 import { sweepPhoneRecords, type SmsResult } from '@pickle/events';
 import { loadCallSettings } from '@pickle/protocol';
 import { runAccount } from '../src/password/account.js';
@@ -84,12 +85,15 @@ describe('번호 인증 API', () => {
     await me.register(number);
     await h.t.db.insert(mfaSettings).values({ userId: me.id, smsEnabledAt: new Date(h.clock.now), defaultMethod: 'sms' });
     await h.t.db.insert(mfaBackupCodes).values({ userId: me.id, codeHash: `h-${me.id}` });
+    const waiting = (method: string) => ({ id: randomUUID(), userId: me.id, deviceId: randomUUID(), model: 'Pixel', appVersion: '1.0', method, createdAt: new Date(h.clock.now), expiresAt: new Date(h.clock.now + 600_000) });
+    await h.t.db.insert(mfaSettings).values({ userId: me.id, totpSecret: 'x' }).onConflictDoUpdate({ target: mfaSettings.userId, set: { totpSecret: 'x' } });
+    await h.t.db.insert(mfaChallenges).values([waiting('phone'), waiting('oidc')]);
     expect((await me.call('DELETE', URL)).status).toBe(204);
+    expect((await h.t.db.select().from(mfaChallenges).where(eq(mfaChallenges.userId, me.id))).map((c) => c.method)).toEqual(['oidc']);
     later(DAY);
     await me.register(number);
     expect(await h.t.db.select().from(mfaSettings).where(eq(mfaSettings.userId, me.id))).toMatchObject([{ smsEnabledAt: null, defaultMethod: null }]);
-    // 남은 수단이 없으면 복구 코드도 두지 않는다.
-    expect(await h.t.db.select().from(mfaBackupCodes).where(eq(mfaBackupCodes.userId, me.id))).toEqual([]);
+    expect(await h.t.db.select().from(mfaBackupCodes).where(eq(mfaBackupCodes.userId, me.id))).toHaveLength(1);
   });
 
   it('010 이 아닌 번호와 잘못된 몸은 받지 않는다', async () => {
