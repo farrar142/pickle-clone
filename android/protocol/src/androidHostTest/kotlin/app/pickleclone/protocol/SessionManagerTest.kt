@@ -85,6 +85,25 @@ class SessionManagerTest {
     }
 
     @Test
+    fun 남이_끝낸_세션은_까닭을_알리고_본인_로그인이면_내린다() = runBlocking {
+        server.enqueue(json("{\"error\":{\"code\":\"signed_out_limit\",\"message\":\"x\"}}", 401))
+        assertEquals(RefreshOutcome.SignedOut, manager.refresh("old-access"))
+        assertNull(store.load())
+        assertEquals(SignOutReason.TooManyDevices, manager.signedOutBy.value)
+        // 안내를 보기 전에 앱이 죽어도 새로 뜬 앱이 알린다.
+        assertEquals(SignOutReason.TooManyDevices, SessionManager(PickleApi(server.url("/").toString()), store).signedOutBy.value)
+        manager.dismissSignOutReason()
+        assertNull(manager.signedOutBy.value)
+    }
+
+    @Test
+    fun 까닭이_없는_거절은_알리지_않는다() = runBlocking {
+        server.enqueue(json("{\"error\":{\"code\":\"invalid_refresh\",\"message\":\"x\"}}", 401))
+        manager.refresh("old-access")
+        assertNull(manager.signedOutBy.value)
+    }
+
+    @Test
     fun 로그아웃_삭제_갱신_거절은_지운_것을_알린다() = runBlocking {
         var cleared = 0
         manager.addOnCleared { cleared++ }

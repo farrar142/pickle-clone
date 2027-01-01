@@ -36,7 +36,7 @@ export function computerToolSet(): ToolSet {
     }),
     file_write: tool({
       description:
-        '작업 폴더(/workspace/tasks/{작업 id}/)에 파일을 쓴다. path 는 그 폴더 안의 상대 경로(예: 결과.md). 한 번에 4,000자 안쪽으로 쓰고, 긴 문서는 같은 path 에 append: true 로 이어 쓴다. 한 응답에 file_write 는 하나만 부른다.',
+        '작업 폴더(/workspace/tasks/{작업 id}/)에 파일을 쓴다. path 는 그 폴더 안의 상대 경로(예: 결과.md). 한 번에 4,000자 안쪽으로 쓰고, 긴 문서는 같은 path 에 append: true 로 이어 쓴다. 한 응답에 file_write 는 하나만 부른다. 웹 페이지를 만들어 달라면 .html 로 쓴다(스크립트와 바깥 그림·글꼴은 동작하지 않는다).',
       inputSchema: obj({ path: { type: 'string' }, content: { type: 'string' }, append: { type: 'boolean', description: 'true 면 파일 끝에 이어 쓴다(기본은 새로 쓰기)' } }, ['path', 'content']),
     }),
   };

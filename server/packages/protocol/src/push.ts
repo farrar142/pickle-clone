@@ -2,6 +2,8 @@
 export type NoticePushData =
   // 새 기기가 보관함 키를 가져갔다(명세 13). 본문은 고정 문구다.
   | { type: 'vault_transfer'; title: string }
+  // 새 기기의 로그인 요청(명세 21 §16.25). 누르면 보안 화면이다. 지난 앱은 버린다.
+  | { type: 'login_request'; title: string }
   // 새 친구 요청·요청 수락(명세 21 §6). 누르면 연락처 화면이다. 지난 앱은 버린다.
   | { type: 'friend_request'; title: string }
   | { type: 'friend_accept'; title: string }

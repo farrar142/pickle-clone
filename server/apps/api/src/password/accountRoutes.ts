@@ -5,7 +5,7 @@ import { localeOf, type PasswordStatusResponse } from '@pickle/protocol';
 import type { AppContext } from '../app.js';
 import { requireAuth } from '../auth.js';
 import { ApiError } from '../http.js';
-import { issueSession } from '../routes/session.js';
+import { dropSignInMethods, resetMfa, signIn } from '../mfa/gate.js';
 import {
   addedElsewhereMail,
   addedMail,
@@ -79,11 +79,14 @@ export function registerAccountRoutes(app: FastifyInstance, ctx: AppContext, par
 
     let userId: string;
     let flowId: string | null = null;
+    /** 서버 관리자가 준 코드로 하는 복구. */
+    let byOperator = false;
     if (recoveryCode !== null) {
       const found = await account(email);
       const kind = await findRecoveryCode(db, found?.userId ?? NOBODY, recoveryCode, at);
       // `account recover` 의 코드는 주소·IP 한도를 건너뛴다: 남의 시도에 막힌 주인이 들어오는 길.
-      if (kind !== 'operator') {
+      byOperator = kind === 'operator';
+      if (!byOperator) {
         await codeEntry(req);
         await limits.checkAddressDay('recovery-day', email, clientKey(req.ip), 10);
       }
@@ -113,7 +116,10 @@ export function registerAccountRoutes(app: FastifyInstance, ctx: AppContext, par
       // 앞의 복구 코드는 누가 가졌는지 알 수 없다: 모두 버리고 새로 준다.
       const recoveryCodes = await newRecoveryCodes(tx, userId);
       const trustToken = await trustDevice(tx, userId, device.id, at);
-      const session = await issueSession({ ...ctx, db: tx as unknown as Db }, userId, device, 'password');
+      // 새로 등록한 로그인 수단은 남이 만들었을 수 있다. 관리자의 복구는 잃은 2단계 수단도 끈다.
+      await dropSignInMethods(tx, userId);
+      if (byOperator) await resetMfa(tx, userId);
+      const session = await signIn({ ...ctx, db: tx as unknown as Db }, userId, device, 'password', b.mfa === true);
       return { sessionIds, pcIds, held, body: { ...session, trustToken, recoveryCodes, keyTaken: !!key?.takenAt } };
     });
     await announceSignInCut(db, ctx.redis, userId, done.sessionIds);

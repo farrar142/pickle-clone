@@ -1,5 +1,7 @@
 package app.pickleclone
 
+import app.pickleclone.protocol.AccountSecurity
+import app.pickleclone.ui.SecurityPolicy
 import androidx.lifecycle.Lifecycle
 import android.app.Activity
 import android.app.KeyguardManager
@@ -111,6 +113,39 @@ class AppLockTest {
         lock.away(LOCK_AFTER_MS)
         assertTrue(lock.locked)
         assertTrue(lock().locked)
+    }
+
+    @Test
+    fun 본인_확인은_처음_본_때부터_정한_날이_지나면_다시_한다() {
+        var wall = 1_000L
+        fun process() = AppLock(store, wall = { wall }) { time }
+        val day = 86_400_000L
+        process().look(secure = true)
+        wall += 30 * day - 1
+        assertFalse(process().locked)
+        wall += 1
+        val lock = process()
+        assertTrue("새로 뜬 앱은 보기 전부터 잠겨 있다", lock.locked)
+        val opened = mutableListOf<Int>()
+        lock.afterUnlock { opened += 1 }
+        assertEquals(emptyList<Int>(), opened)
+        lock.unlock()
+        assertEquals(listOf(1), opened)
+        assertFalse(process().locked)
+        wall -= 1
+        assertTrue("시계를 뒤로 돌리면 다시 묻는다", process().locked)
+        lock.clear()
+        assertFalse(process().locked)
+    }
+
+    @Test
+    fun 화면_잠금을_켜야_하는_계정은_오프라인으로_새로_떠도_막는다() {
+        AppLock(store) { time }.require(30, screenLock = true)
+        val lock = AppLock(store) { time }
+        lock.look(secure = false)
+        assertTrue(lock.needsScreenLock)
+        lock.look(secure = true)
+        assertFalse(lock.locked)
     }
 
     @Test
@@ -441,4 +476,64 @@ private fun android.view.Window.windowFocus(focused: Boolean) {
         .getDeclaredMethod("dispatchOnWindowFocusChange", Boolean::class.javaPrimitiveType)
         .apply { isAccessible = true }
         .invoke(decorView.viewTreeObserver, focused)
+}
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
+class SecurityCheckTest {
+    @get:Rule
+    val rule = createAndroidComposeRule<ComponentActivity>()
+
+    private var wall = 0L
+    private val store = MemoryStore()
+    private val unlock = FakeUnlock()
+    private var signedOut = 0
+
+    private fun show(lock: AppLock, policy: AccountSecurity) = rule.setContent {
+        PickleTheme {
+            CompositionLocalProvider(LocalDeviceUnlock provides unlock) {
+                LockLayer(lock, onLeaveApp = {}, onSignOut = { signedOut++ }) {
+                    SecurityPolicy(lock) { policy }
+                    Text("내용")
+                }
+            }
+        }
+    }
+
+    private fun lock() = AppLock(store, wall = { wall }) { 0L }
+
+    @Test
+    fun 주기가_지나면_덮고_취소해도_다시_눌러_확인한다() {
+        lock().look(secure = true)
+        wall = 31 * 86_400_000L
+        unlock.answer = false
+        val lock = lock()
+        show(lock, AccountSecurity(30, false))
+        rule.onNodeWithText("본인 확인이 필요해요").assertExists()
+        assertEquals(1, unlock.asked)
+        unlock.answer = true
+        rule.onNodeWithText("확인").performClick()
+        rule.waitForIdle()
+        assertFalse(lock.locked)
+        assertEquals(2, unlock.asked)
+    }
+
+    @Test
+    fun 지킬_것이_있는데_화면_잠금이_없으면_켜라고_한다() {
+        unlock.secure = false
+        show(lock(), AccountSecurity(30, true))
+        rule.onNodeWithText("휴대폰 화면 잠금을 켜고 다시 로그인해 주세요.").assertExists()
+        rule.onNodeWithText("로그아웃").performClick()
+        assertEquals(1, signedOut)
+        assertEquals(0, unlock.asked)
+    }
+
+    @Test
+    fun 지킬_것이_없으면_화면_잠금_없이_쓴다() {
+        unlock.secure = false
+        val lock = lock()
+        show(lock, AccountSecurity(30, false))
+        rule.waitForIdle()
+        assertFalse(lock.locked)
+    }
 }

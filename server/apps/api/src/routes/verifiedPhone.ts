@@ -42,7 +42,7 @@ async function sends(db: DbExecutor, ...where: SQL[]): Promise<number> {
 }
 
 /** 보내도 되면 null. 아니면 429 에 실을 값(다시 보내기를 기다리는 때만 남은 초). */
-async function overLimit(db: DbExecutor, sms: SmsConfig, o: { userId: string; numberHash: string; ipHash: string; now: Date }): Promise<Record<string, unknown> | null> {
+export async function overSmsLimit(db: DbExecutor, sms: SmsConfig, o: { userId: string; numberHash: string; ipHash: string; now: Date }): Promise<Record<string, unknown> | null> {
   const today = gte(smsSends.at, kstDayStart(o.now));
   const month = gte(smsSends.at, new Date(o.now.getTime() - 30 * DAY_MS));
   const counted = inArray(smsSends.outcome, COUNTED);
@@ -121,7 +121,7 @@ export function registerVerifiedPhoneRoutes(app: FastifyInstance, ctx: AppContex
     const refused = await ctx.db.transaction(async (tx) => {
       // api 가 여럿이어도 세기와 적기가 겹치지 않는다.
       await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('pickle:sms'))`);
-      const over = await overLimit(tx, sms, { userId, numberHash, ipHash, now });
+      const over = await overSmsLimit(tx, sms, { userId, numberHash, ipHash, now });
       if (over) return over;
       await tx.update(phoneCodes).set({ expiresAt: now }).where(and(eq(phoneCodes.userId, userId), eq(phoneCodes.numberHash, numberHash), gte(phoneCodes.expiresAt, now)));
       await tx.insert(phoneCodes).values({

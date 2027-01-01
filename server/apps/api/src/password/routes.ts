@@ -7,6 +7,7 @@ import type { AppContext } from '../app.js';
 import { ApiError, sendError } from '../http.js';
 import { type Mail } from '../mail/sender.js';
 import type { MailMeta } from '../mail/service.js';
+import { signIn } from '../mfa/gate.js';
 import { issueSession } from '../routes/session.js';
 import { verifyInviteToken } from '../tokens.js';
 import { AuthCodes, codeMail, equalText, existsMail, mailIn, newDeviceMail, newRecoveryCodes, sha256, trustDevice, useRecoveryCode, type CodeFlow, type CodePurpose } from './codes.js';
@@ -132,7 +133,7 @@ export function registerPasswordRoutes(app: FastifyInstance, ctx: AppContext): v
     if (trusted) {
       const session = await unchanged(async (tx) => {
         const still = await tx.update(trustedDevices).set({ lastUsedAt: new Date(now()) }).where(mine).returning({ userId: trustedDevices.userId });
-        return still.length > 0 ? issueSession({ ...ctx, db: tx as unknown as Db }, userId, device, 'password') : null;
+        return still.length > 0 ? signIn({ ...ctx, db: tx as unknown as Db }, userId, device, 'password', b.mfa === true) : null;
       });
       if (session) return session;
     }
@@ -162,7 +163,7 @@ export function registerPasswordRoutes(app: FastifyInstance, ctx: AppContext): v
       if (!(await codes.use(tx, flowId))) throw codeInvalid();
       if (byRecovery && !(await useRecoveryCode(tx, userId, code, at))) throw codeInvalid();
       const trustToken = await trustDevice(tx, userId, device.id, at);
-      return { ...(await issueSession({ ...ctx, db: tx as unknown as Db }, userId, device, 'password')), trustToken };
+      return { ...(await signIn({ ...ctx, db: tx as unknown as Db }, userId, device, 'password', b.mfa === true)), trustToken };
     });
     if (await mail.reserve('notice')) later(mailIn(localeOf(req.headers['accept-language']), newDeviceMail(flow.email)), { purpose: 'notice', userId });
     return done;

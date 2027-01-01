@@ -6,6 +6,11 @@ import { artifactKey, sanitizeFileName, stepOutputKey, type ObjectStore } from '
 
 export { fileNames, saveFile } from '../base/savedFile.js';
 
+/** 보관함에 모으는 결과 파일: md 문서와 웹 페이지(명세 21 §16.5). */
+const RESULT_EXT = /\.(md|html?)$/i;
+export const HTML_MIME = 'text/html';
+const mimeOf = (name: string) => (/\.md$/i.test(name) ? MD_MIME : HTML_MIME);
+
 export interface ResultFile {
   /** 작업 폴더 기준 경로(`file_write` 가 돌려준 값). */
   path: string;
@@ -23,7 +28,7 @@ export class ResultFiles {
     if (call.name !== 'file_write' || !outcome.ok || !outcome.file) return;
     const input = call.input as { content?: unknown; append?: unknown } | null;
     const content = input?.content;
-    if (typeof content !== 'string' || !/\.md$/i.test(outcome.file.path)) return;
+    if (typeof content !== 'string' || !RESULT_EXT.test(outcome.file.path)) return;
     // append 는 컴퓨터 쪽과 같이 앞 내용에 이어 붙인다(긴 문서를 나눠 쓰는 길).
     const prev = input?.append === true ? (this.files.get(outcome.file.path) ?? '') : '';
     this.files.set(outcome.file.path, prev + content);
@@ -45,16 +50,17 @@ export class ResultFiles {
 
 /**
  * 보관함 이름 정하기: 허용 문자(한글·영문·숫자·`-_.`)만 남기고, 폴더가 달라 이름이 겹치면 `이름-2.md`, `이름-3.md`.
- * 정리하다 `.md` 가 사라지면 다시 붙인다.
+ * 정리하다 확장자가 사라지면 다시 붙인다.
  */
 export function artifactNames(paths: string[]): string[] {
   const taken = new Set<string>();
   return paths.map((p) => {
     let name = sanitizeFileName(p);
     if (name.startsWith('.')) name = `file${name}`; // 앞이 다 지워져 확장자만 남은 경우
-    if (!/\.md$/i.test(name)) name = `${name}.md`;
+    const ext = RESULT_EXT.exec(p)?.[0] ?? '.md';
+    if (!RESULT_EXT.test(name)) name = `${name}${ext}`;
     let out = name;
-    for (let n = 2; taken.has(out.toLowerCase()); n++) out = name.replace(/(\.md)$/i, `-${n}$1`);
+    for (let n = 2; taken.has(out.toLowerCase()); n++) out = name.replace(RESULT_EXT, (e) => `-${n}${e}`);
     taken.add(out.toLowerCase());
     return out;
   });
@@ -72,8 +78,9 @@ export async function saveResultFiles(o: { db: Db; redis: Redis; store: ObjectSt
     const name = names[i]!;
     const data = new TextEncoder().encode(f.content);
     const objectKey = artifactKey(o.userId, o.taskId, name);
-    await o.store.put(objectKey, data, `${MD_MIME}; charset=utf-8`);
-    const art = await recordArtifact(o.db, o.redis, { userId: o.userId, taskId: o.taskId, name, mime: MD_MIME, size: data.byteLength, objectKey });
+    const mime = mimeOf(name);
+    await o.store.put(objectKey, data, `${mime}; charset=utf-8`);
+    const art = await recordArtifact(o.db, o.redis, { userId: o.userId, taskId: o.taskId, name, mime, size: data.byteLength, objectKey, data });
     await postMessage(o.db, o.redis, {
       userId: o.userId,
       role: 'pickle',

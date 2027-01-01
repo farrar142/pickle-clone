@@ -52,8 +52,8 @@ class PickleApi(
             WireJson.decodeFromString<InviteCheckResponse>(it)
         }
 
-    suspend fun redeem(request: RedeemRequest): ApiResult<RedeemResponse> =
-        post("v1/auth/ticket/redeem", WireJson.encodeToString(request)) { WireJson.decodeFromString<RedeemResponse>(it) }
+    suspend fun redeem(request: RedeemRequest): ApiResult<PasswordResponse> =
+        post("v1/auth/ticket/redeem", WireJson.encodeToString(request)) { WireJson.decodeFromString<PasswordResponse>(it) }
 
     /** 이 서버가 켠 로그인 방식. 이 경로가 없는 옛 서버는 404. */
     suspend fun authMethods(): ApiResult<AuthMethodsResponse> =
@@ -80,6 +80,13 @@ class PickleApi(
 
     suspend fun devices(accessToken: String): ApiResult<DevicesResponse> =
         get("v1/devices", accessToken) { WireJson.decodeFromString<DevicesResponse>(it) }
+
+    suspend fun signOutDevice(accessToken: String, id: String): ApiResult<Unit> = delete("v1/devices/$id", accessToken) { }
+
+    suspend fun signOutOtherDevices(accessToken: String): ApiResult<Unit> = post("v1/devices/sign-out-others", "{}", accessToken) { }
+
+    suspend fun accountSecurity(accessToken: String): ApiResult<AccountSecurity> =
+        get("v1/account/security", accessToken) { WireJson.decodeFromString<AccountSecurity>(it) }
 
     /** 로그인 없이 읽는다. [platform] 은 `android` 또는 `ios`. */
     suspend fun appVersion(platform: String): ApiResult<AppVersionPolicy> =

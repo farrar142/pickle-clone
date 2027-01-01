@@ -1,5 +1,6 @@
 package app.pickleclone.designsystem
 
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.foundation.clickable
@@ -326,8 +327,14 @@ fun ListRow(
     trailing: (@Composable () -> Unit)? = null,
     /** 제목 아래에 글 대신(또는 글에 더해) 둘 것. 배지처럼. */
     below: (@Composable () -> Unit)? = null,
+    onLongClick: (() -> Unit)? = null,
 ) {
-    Column(modifier.fillMaxWidth().then(if (onClick != null) Modifier.clickableButton(enabled, onClick) else Modifier).padding(horizontal = PickleTheme.spacing.screenHorizontal)) {
+    val press = when {
+        onClick == null -> Modifier
+        onLongClick == null -> Modifier.clickableButton(enabled, onClick)
+        else -> Modifier.combinedClickable(enabled = enabled, role = Role.Button, onLongClick = onLongClick, onClick = onClick)
+    }
+    Column(modifier.fillMaxWidth().then(press).padding(horizontal = PickleTheme.spacing.screenHorizontal)) {
         Row(
             Modifier.fillMaxWidth().heightIn(min = PickleTheme.sizes.row).padding(vertical = PickleTheme.spacing.sm),
             verticalAlignment = Alignment.CenterVertically,

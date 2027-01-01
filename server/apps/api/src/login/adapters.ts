@@ -4,6 +4,9 @@ import { authIdentities, SELF_PROVIDER, type Db } from '@pickle/db';
 import type { AuthMethodInfo, AuthMethodsResponse, LoginMethod } from '@pickle/protocol';
 import type { AppContext } from '../app.js';
 import type { Config } from '../config.js';
+import type { SmsSender } from '@pickle/events';
+import { registerPasskeyRoutes } from '../mfa/passkeys.js';
+import { registerMfaRoutes } from '../mfa/routes.js';
 import { loginErrorHandler, PASSWORD_PROVIDER, registerPasswordRoutes } from '../password/routes.js';
 import { registerAuthRoutes } from '../routes/auth.js';
 
@@ -55,9 +58,14 @@ export async function assertSubjectKeys(db: Db, config: Config): Promise<void> {
   }
 }
 
-export function registerLoginRoutes(app: FastifyInstance, ctx: AppContext): void {
+export function registerLoginRoutes(app: FastifyInstance, ctx: AppContext, smsSender?: SmsSender): void {
   const adapters = ctx.config.loginMethods.map((method) => ADAPTERS[method](ctx.config));
   for (const adapter of adapters) adapter.register(app, ctx);
-  const body: AuthMethodsResponse = { methods: adapters.map((a) => a.info) };
+  const body: AuthMethodsResponse = { methods: adapters.map((a) => a.info), ...(ctx.config.passkey ? { passkey: true } : {}) };
+  void app.register(async (scope) => {
+    loginErrorHandler(scope);
+    registerMfaRoutes(scope, ctx, smsSender);
+    registerPasskeyRoutes(scope, ctx);
+  });
   app.get('/v1/auth/methods', async () => body);
 }

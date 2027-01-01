@@ -5,10 +5,11 @@ import { toWireArtifact } from '@pickle/events';
 import type { AppContext } from '../app.js';
 import { requireAuth } from '../auth.js';
 import { ApiError, sendError } from '../http.js';
-import { RENDER_CSP, renderMarkdown } from '../render.js';
+import { RENDER_CSP, renderMarkdown, renderPage } from '../render.js';
 import { deletedFile } from './attachments.js';
 
 const DEFAULT_LIMIT = 30;
+const flaggedFile = () => new ApiError(403, 'file_flagged', '위험한 파일로 보여 열 수 없어요.');
 const MAX_LIMIT = 100;
 /** 보관함에서 글로 펴 보이는 상한(명세 15 §3.3). 넘으면 내려받기만 한다. */
 const RENDER_MAX_BYTES = 1024 * 1024;
@@ -115,20 +116,23 @@ export function registerArtifactRoutes(app: FastifyInstance, ctx: AppContext): v
     if (!row) return reply;
     // PC·첨부에서 온 파일은 글이 아닐 수 있다: 이름만 보인다.
     const readable = row.mime.startsWith('text/') && row.size <= RENDER_MAX_BYTES;
+    if (row.scan === 'flagged') return sendError(reply, flaggedFile());
     const data = readable ? await ctx.store.get(row.objectKey) : null;
     if (readable && !data) return notFound(reply);
+    const source = data ? Buffer.from(data).toString('utf8') : `# ${row.name}`;
     return reply
       .header('Content-Security-Policy', RENDER_CSP)
       .header('X-Content-Type-Options', 'nosniff')
       .header('Cache-Control', 'private, no-store')
       .type('text/html; charset=utf-8')
-      .send(renderMarkdown(data ? Buffer.from(data).toString('utf8') : `# ${row.name}`));
+      .send(data && row.mime.startsWith('text/html') ? renderPage(source) : renderMarkdown(source));
   });
 
   app.get('/v1/artifacts/:id/download', auth, async (req, reply) => {
     if (!ctx.store) return storageDown(reply);
     const row = await live(req, reply);
     if (!row) return reply;
+    if (row.scan === 'flagged') return sendError(reply, flaggedFile());
     const data = await ctx.store.getStream(row.objectKey);
     if (!data) return notFound(reply);
     return reply

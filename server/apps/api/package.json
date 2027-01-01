@@ -25,6 +25,7 @@
     "@pickle/storage": "workspace:*",
     "@pickle/vault": "workspace:*",
     "@pickle/voice": "workspace:*",
+    "@simplewebauthn/server": "^14.2.1",
     "drizzle-orm": "^0.45.4",
     "fastify": "^5.12.10",
     "ioredis": "^5.6.1",

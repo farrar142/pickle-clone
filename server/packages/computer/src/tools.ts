@@ -1,3 +1,4 @@
+import { isNaverSecurityPage } from './naverSetup.js';
 import { PENDING_FRAMES_NOTE } from './notes.js';
 import type { PressGate } from './press.js';
 import { bare, BrowserSession, BrowserToolError, PageStalledError, REFUSED_STATUS } from './browser.js';
@@ -47,6 +48,8 @@ export interface ComputerToolsOptions {
   browser: BrowserSession;
   fs: ComputerFs;
   outputs: OutputStore;
+  /** 네이버 설정 맡기기를 켠 배포: 애플리케이션 비밀번호가 보이는 화면을 도구로 열지 않는다. */
+  guardNaverSecurity?: boolean;
 }
 
 const REFUSED_PAGE_TEXT = '이 사이트가 접근을 막아 내용을 볼 수 없다. 막은 것을 뚫으려 하지 않는다. 다른 공개 페이지에서 찾고, 끝내 못 찾으면 end_declined 를 unable: true 로 부른 뒤 오류 번호 없이 쉬운 말로 못 찾았다고 답한다.';
@@ -86,8 +89,15 @@ export class ComputerTools {
     let pageUrl: string | null = null;
     let outcome: ToolOutcome;
     this.o.browser.waitingAt = 'run';
+    const guarded = !!this.o.guardNaverSecurity && tool.startsWith('browser_');
+    const refused = async (): Promise<ToolOutcome> => {
+      await this.o.browser.blank();
+      return { ok: false, label: stepLabel(tool, i, { failed: true }), text: NAVER_SETTINGS_TEXT };
+    };
+    if (guarded && isNaverSecurityPage(tool === 'browser_open' ? String(i.url ?? '') : (await this.o.browser.info()).url)) return refused();
     try {
       outcome = await this.run(tool, i, ctx, (u) => (pageUrl = u));
+      if (guarded && pageUrl && isNaverSecurityPage(pageUrl)) return refused();
       if (pageUrl) outcome = { ...outcome, pageUrl };
     } catch (e) {
       if (e instanceof PageStalledError) throw e;
@@ -167,6 +177,8 @@ export class ComputerTools {
     }
   }
 }
+
+const NAVER_SETTINGS_TEXT = '네이버 애플리케이션 비밀번호 화면은 도구로 열지 않는다. 네이버 메일 연결 카드를 띄워(request_connection) 카드의 단추로 안내한다.';
 
 const TAB_MOVED_NOTE = '[창이 바뀜] 보던 창이 닫혀 앞의 창으로 돌아왔다. 앞서 읽은 ref 는 쓰지 말고 browser_read 로 다시 읽는다.';
 

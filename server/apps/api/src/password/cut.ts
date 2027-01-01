@@ -1,5 +1,5 @@
 import { and, eq, inArray, isNull, ne, or, sql } from 'drizzle-orm';
-import { authCodes, authIdentities, authTickets, devices, passwordCredentials, pcPairings, pcs, phoneCalls, recoveryCodes, sessions, tasks, trustedDevices, users, vaultKeys, type Db, type DbExecutor } from '@pickle/db';
+import { authCodes, authIdentities, authTickets, devices, mfaChallenges, passwordCredentials, pcPairings, pcs, phoneCalls, recoveryCodes, sessions, tasks, trustedDevices, users, vaultKeys, type Db, type DbExecutor } from '@pickle/db';
 import { cancelRequested, cutLive, publishSessionCut } from '@pickle/events';
 import type { Redis } from 'ioredis';
 import { clearTransfer } from '../vaultTransfer.js';
@@ -21,7 +21,7 @@ export async function cutSignIns(tx: DbExecutor, userId: string, at: Date, keepS
   const kept = keepSessionId ? (await tx.select({ deviceId: sessions.deviceId }).from(sessions).where(eq(sessions.id, keepSessionId)).limit(1))[0]?.deviceId : null;
   const revoked = await tx
     .update(sessions)
-    .set({ revokedAt: at })
+    .set({ revokedAt: at, endReason: 'protection' })
     .where(and(eq(sessions.userId, userId), isNull(sessions.revokedAt), keepSessionId ? ne(sessions.id, keepSessionId) : undefined))
     .returning({ id: sessions.id });
   await tx.update(devices).set({ fcmToken: null }).where(and(eq(devices.userId, userId), kept ? ne(devices.id, kept) : undefined));
@@ -29,6 +29,7 @@ export async function cutSignIns(tx: DbExecutor, userId: string, at: Date, keepS
   const [identity] = await tx.select({ subject: authIdentities.subject }).from(authIdentities).where(and(eq(authIdentities.userId, userId), eq(authIdentities.provider, 'password'))).limit(1);
   await tx.delete(authCodes).where(identity ? or(eq(authCodes.userId, userId), eq(authCodes.email, identity.subject)) : eq(authCodes.userId, userId));
   await tx.delete(authTickets).where(eq(authTickets.userId, userId));
+  await tx.delete(mfaChallenges).where(eq(mfaChallenges.userId, userId));
   return revoked.map((r) => r.id);
 }
 
@@ -70,7 +71,7 @@ export async function removeEmailLogin(tx: DbExecutor, userId: string, email: st
   if (others.length === 0 || others.length === identities.length) return null;
   const revoked = await tx
     .update(sessions)
-    .set({ revokedAt: at })
+    .set({ revokedAt: at, endReason: 'protection' })
     .where(and(eq(sessions.userId, userId), isNull(sessions.revokedAt), or(isNull(sessions.method), eq(sessions.method, 'password'))))
     .returning({ id: sessions.id, deviceId: sessions.deviceId });
   const deviceIds = revoked.flatMap((r) => (r.deviceId ? [r.deviceId] : []));

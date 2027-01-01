@@ -49,6 +49,26 @@ th,td{border:1px solid rgba(127,127,127,.4);padding:6px 10px;overflow-wrap:norma
 a{color:inherit}
 `;
 
+// 웹 페이지는 모양을 살린다. 실행되는 것·바깥 요청·폼은 남기지 않고 그림은 문서에 든 것만 둔다.
+const PAGE: sanitizeHtml.IOptions = {
+  allowedTags: [...sanitizeHtml.defaults.allowedTags, 'img', 'style', 'header', 'footer', 'main', 'section', 'article', 'nav', 'aside', 'details', 'summary'],
+  allowedAttributes: { '*': ['class', 'id', 'style', 'align', 'colspan', 'rowspan'], a: ['href', 'title', 'rel'], img: ['src', 'alt', 'width', 'height'] },
+  allowedSchemes: ['http', 'https', 'mailto'],
+  allowedSchemesByTag: { img: ['data'] },
+  allowProtocolRelative: false,
+  allowVulnerableTags: true,
+  disallowedTagsMode: 'discard',
+  nonTextTags: ['script', 'textarea', 'option', 'noscript', 'iframe', 'object', 'embed', 'title'],
+  transformTags: { a: (tag, attribs) => ({ tagName: tag, attribs: { ...attribs, rel: 'noopener noreferrer nofollow' } }) },
+};
+
+const META_CSP = RENDER_CSP.replace("; frame-ancestors 'none'", '');
+
+/** 피클이 만든 웹 페이지 → 정화한 HTML 문서. */
+export function renderPage(html: string): string {
+  return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${META_CSP}"><meta name="viewport" content="width=device-width,initial-scale=1"></head><body>${sanitizeHtml(html, PAGE)}</body></html>`;
+}
+
 /** md → 정화한 HTML 문서. 실행되는 것·외부로 나가는 요청은 남기지 않는다. */
 export function renderMarkdown(md: string): string {
   const body = sanitizeHtml(marked.parse(md, { async: false }), SANITIZE);

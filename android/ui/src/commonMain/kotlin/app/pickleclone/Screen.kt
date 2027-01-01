@@ -1,5 +1,7 @@
 package app.pickleclone
 
+import app.pickleclone.protocol.MfaChallenge
+
 /** 화면에 띄울 오류. 문구는 UI 가 strings.xml 에서 고른다. */
 enum class UiError {
     InviteInvalid,
@@ -41,6 +43,9 @@ sealed interface Screen {
 
     /** 이메일 가입·새 기기 확인(명세 09 §5). */
     data class Email(val inviteToken: String?, val step: EmailStep, val busy: Boolean = false, val error: EmailError? = null) : Screen
+
+    /** 2단계 인증(명세 21 §16.25). `denied` 는 다른 기기가 로그인 요청을 거절한 것이다. */
+    data class Mfa(val inviteToken: String?, val challenge: MfaChallenge, val step: MfaStep, val busy: Boolean = false, val error: EmailError? = null, val denied: Boolean = false) : Screen
 
     data class Terms(val error: UiError? = null, val busy: Boolean = false) : Screen
 

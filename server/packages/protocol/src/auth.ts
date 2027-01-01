@@ -19,6 +19,8 @@ export type AuthMethodInfo =
 /** `GET /v1/auth/methods` 의 응답. 로그인 없이 부른다. */
 export interface AuthMethodsResponse {
   methods: AuthMethodInfo[];
+  /** 패스키로 로그인할 수 있는 서버. */
+  passkey?: boolean;
 }
 
 /** 자체 로그인(`/v1/auth/password/…`, 명세 09 §5·§10). `device` 는 티켓 교환과 같은 꼴이다. */
@@ -107,4 +109,32 @@ export interface AddVerifyRequest {
 export interface ChangePasswordRequest {
   currentPassword: string;
   password: string;
+}
+
+/** 2단계 인증 수단(명세 21 §16.25). 복구 코드와 다른 기기의 승인은 기본 방식 후보가 아니다. */
+export type MfaMethod = 'totp' | 'sms';
+
+/** 로그인 답: 2단계가 남았다. `token` 은 이 로그인에만 쓰고 10분 산다. */
+export interface MfaRequired {
+  status: 'mfa_required';
+  mfa: { token: string; methods: MfaMethod[]; defaultMethod: MfaMethod };
+}
+
+/** `GET /v1/mfa`. */
+export interface MfaStatusResponse {
+  totp: boolean;
+  sms: boolean;
+  /** 이 서버가 문자를 보낼 수 있고 인증한 번호가 있다. */
+  smsAvailable: boolean;
+  defaultMethod: MfaMethod | null;
+  backupCodesLeft: number;
+  /** 패스키를 쓰는 서버가 아니면 null. */
+  passkeys: Array<{ id: string; name: string; createdAt: string }> | null;
+}
+
+/** 로그인한 기기에 온 로그인 요청. */
+export interface LoginRequestInfo {
+  id: string;
+  device: string | null;
+  requestedAt: string;
 }
