@@ -186,6 +186,10 @@ Testing 인 동안 사용자가 「액세스 차단됨」을 보면 그 구글 �
 docker compose -p pickle-clone logs api | grep sms_stub
 ```
 
+### 전화번호 로그인
+
+`LOGIN_METHODS` 에 `phone` 을 더한다. 문자를 받는 나라는 `SMS_COUNTRIES` 에 국가 번호로 적는다(비우면 `82`).
+
 ### 문자 업체
 
 업체 어댑터는 아직 없다. 어댑터(`server/packages/events/src/sms.ts` 의 `SmsSender`)를 더한 뒤 순서는 아래와 같다.

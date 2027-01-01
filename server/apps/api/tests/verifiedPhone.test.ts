@@ -60,18 +60,18 @@ describe('번호 인증 API', () => {
   it('코드를 받아 넣으면 번호가 저장되고 설정을 바꾸고 지운다', async () => {
     const me = await person();
     const number = fake();
-    expect((await me.call('GET', URL)).body).toEqual({ number: null, discoverable: true, delivery: 'log' });
+    expect((await me.call('GET', URL)).body).toEqual({ number: null, discoverable: true, delivery: 'log', countries: ['82'] });
     const asked = await me.ask(`+82 (0)10-${number.slice(3, 7)}-${number.slice(7)}`);
     expect(asked).toMatchObject({ status: 200, body: { expiresIn: 300, resendIn: 60 } });
     expect(Object.keys(asked.body).sort()).toEqual(['codeId', 'expiresIn', 'resendIn']);
     expect(sent.at(-1)).toEqual({ to: number, text: `[Pickle] 인증 코드 ${me.lastCode()}. 5분 안에 넣어 주세요. 요청하지 않았다면 무시하세요.` });
     expect((await me.verify(asked.body.codeId, wrong(me.lastCode()))).body.error.code).toBe('code_wrong');
-    expect((await me.verify(asked.body.codeId, me.lastCode())).body).toEqual({ number, discoverable: true, delivery: 'log' });
+    expect((await me.verify(asked.body.codeId, me.lastCode())).body).toEqual({ number, discoverable: true, delivery: 'log', countries: ['82'] });
     const stored = await h.t.db.select().from(verifiedPhones).where(eq(verifiedPhones.userId, me.id));
     expect(JSON.stringify(stored)).not.toContain(number.slice(3));
     // 쓴 코드는 다시 못 쓴다.
     expect((await me.verify(asked.body.codeId, me.lastCode())).status).toBe(410);
-    expect((await me.call('PATCH', URL, { discoverable: false })).body).toEqual({ number, discoverable: false, delivery: 'log' });
+    expect((await me.call('PATCH', URL, { discoverable: false })).body).toEqual({ number, discoverable: false, delivery: 'log', countries: ['82'] });
     expect((await me.call('DELETE', URL)).status).toBe(204);
     expect((await me.call('GET', URL)).body.number).toBeNull();
     expect((await me.call('PATCH', URL, { discoverable: false })).status).toBe(404);

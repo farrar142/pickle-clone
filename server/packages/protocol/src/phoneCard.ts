@@ -226,6 +226,14 @@ export function ownMobileNumber(raw: string): string | null {
   return number && /^010\d{8}$/.test(number) ? number : null;
 }
 
+/** 국가 번호를 고른 휴대폰 번호의 저장 꼴. 한국은 `010…`, 다른 나라는 `+국가번호…`. */
+export function mobileNumberOf(raw: string, country: string): string | null {
+  if (country === '82') return ownMobileNumber(raw);
+  const digits = raw.replace(/[\s()-]/g, '');
+  const local = digits.replace(/^0/, '');
+  return /^\d+$/.test(digits) && /^\d{6,14}$/.test(local) ? `+${country}${local}` : null;
+}
+
 /** 숫자만 있는 번호에 하이픈을 넣는다(`normalizePhoneNumber` 의 결과). */
 export function formatPhoneNumber(number: string): string {
   if (/^1\d{7}$/.test(number)) return `${number.slice(0, 4)}-${number.slice(4)}`;
