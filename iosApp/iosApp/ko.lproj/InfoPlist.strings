@@ -1,0 +1,16 @@
+"NSCameraUsageDescription" = "채팅에 보낼 사진을 찍고, PC 연결과 연락처 추가에 쓸 QR 코드를 읽어요.";
+"NSPhotoLibraryAddUsageDescription" = "고른 사진·영상을 사진 앱에 저장해요.";
+"NSFaceIDUsageDescription" = "앱 잠금을 풀 때와 결제 수단·비밀 정보를 열 때 본인인지 확인해요.";
+"NSBluetoothAlwaysUsageDescription" = "보관함 키를 옮길 때 두 기기가 가까이 있는지 확인하는 데 써요.";
+"NSContactsUsageDescription" = "주소록을 연결하면 연락처의 이름과 전화번호를 읽어 피클 서버에 저장해요.";
+"NSMicrophoneUsageDescription" = "피클과 통화하거나 받아쓸 때 마이크를 써요.";
+"NSSpeechRecognitionUsageDescription" = "말한 것을 글로 받아 적는 데 써요.";
+"NSCalendarsFullAccessUsageDescription" = "휴대폰 캘린더를 연결하면 일정을 읽고, 확인한 것을 만들고 바꿔요. 일정의 내용은 서버와 모델 제공자를 지나요.";
+"NSLocalNetworkUsageDescription" = "같은 네트워크의 시험 서버에 연결하는 데 써요.";
+"NSRemindersFullAccessUsageDescription" = "접근을 허용하면 맡긴 일에 필요할 때 미리 알림을 읽어요. 읽은 내용은 서버와 모델 제공자를 지나요.";
+"NSPhotoLibraryUsageDescription" = "접근을 허용하면 맡긴 일에 필요할 때 사진 목록을 읽고 고른 사진을 채팅에 가져와요. 사진은 서버와 모델 제공자를 지나요.";
+"NSAppleMusicUsageDescription" = "접근을 허용하면 맡긴 일에 필요할 때 음악 보관함과 최근 재생을 읽어요. 읽은 내용은 서버와 모델 제공자를 지나요.";
+"NSMotionUsageDescription" = "접근을 허용하면 맡긴 일에 필요할 때 걸음 수를 읽어요. 읽은 내용은 서버와 모델 제공자를 지나요.";
+"NSAlarmKitUsageDescription" = "말한 알람을 맞추고 끄고 타이머를 재요.";
+"NSLocationWhenInUseUsageDescription" = "접근을 허용하면 「근처」 물음과 길 찾기에 지금 위치를 써요. 위치는 서버와 모델 제공자, 지도 업체를 지나요.";
+"NSLocationAlwaysAndWhenInUseUsageDescription" = "접근을 허용하면 앱을 닫아 둔 동안에도 위치를 읽어, 장소에 도착하거나 떠날 때와 멀리 이동했을 때 말을 걸어요.";
