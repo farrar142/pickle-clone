@@ -48,6 +48,23 @@ describe('링크 미리보기', () => {
     expect(await readPreview('https://inner.test/', guarded)).toEqual({ title: null, description: null, image: null });
   });
 
+  it('옮겨 간 글의 상대 그림 주소는 옮겨 간 주소에서 푼다', async () => {
+    asked.length = 0;
+    await readPreview('https://shop.test/old', async (url) => {
+      asked.push(url);
+      const res = new Response('<title>글</title><meta property="og:image" content="i.png">', { headers: { 'content-type': 'text/html' } });
+      return Object.defineProperty(res, 'url', { value: 'https://www.shop.test/post/' });
+    });
+    expect(asked[1]).toBe('https://www.shop.test/post/i.png');
+  });
+
+  // 되짚는 정규식이면 이 크기에서 시험 시간을 넘긴다.
+  it('닫히지 않거나 긴 꼬리표가 든 큰 글도 바로 읽는다', () => {
+    const none = { title: null, description: null, image: null };
+    expect(pageMeta(`<meta ${'a'.repeat(256 * 1024)}>`)).toEqual(none);
+    expect(pageMeta('<meta '.repeat(64 * 1024) + '<title '.repeat(64 * 1024))).toEqual(none);
+  });
+
   it('title 만 있는 글도 읽는다', () => {
     expect(pageMeta('<title> 제목 </title>')).toEqual({ title: '제목', description: null, image: null });
   });

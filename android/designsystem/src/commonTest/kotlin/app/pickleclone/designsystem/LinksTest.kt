@@ -24,6 +24,7 @@ class LinksTest {
     fun 닮은_글자와_앞이_사이트_이름이_아닌_주소는_실제_주소를_준다() {
         assertEquals(LinkTarget.Web("https://example.com/a", "https://example.com/a", false), linkTarget("https://example.com/a"))
         assertEquals(false, (linkTarget("https://한글.kr") as LinkTarget.Web).suspicious)
+        assertEquals(true, (linkTarget("https://naver.comノlogin.evil.kr") as LinkTarget.Web).suspicious)
         // 첫 글자가 키릴 문자다.
         val lookalike = linkTarget("https://аpple.com/x") as LinkTarget.Web
         assertEquals("https://xn--pple-43d.com/x" to true, lookalike.address to lookalike.suspicious)

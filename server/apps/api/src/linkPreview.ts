@@ -52,20 +52,20 @@ const clean = (s: string | undefined, max: number): string | null => unescape(s 
 
 function attributes(tag: string): Map<string, string> {
   const found = new Map<string, string>();
-  for (const m of tag.matchAll(/([a-zA-Z:_-]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))/g)) found.set(m[1]!.toLowerCase(), m[2] ?? m[3] ?? m[4] ?? '');
+  for (const m of tag.matchAll(/(?<![a-zA-Z:_-])([a-zA-Z:_-]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))/g)) found.set(m[1]!.toLowerCase(), m[2] ?? m[3] ?? m[4] ?? '');
   return found;
 }
 
 export function pageMeta(html: string): { title: string | null; description: string | null; image: string | null } {
   const meta = new Map<string, string>();
-  for (const [tag] of html.matchAll(/<meta\b[^>]*>/gi)) {
+  for (const [tag] of html.matchAll(/<meta\b[^<>]*>/gi)) {
     const a = attributes(tag);
     const key = (a.get('property') ?? a.get('name'))?.toLowerCase();
     const content = a.get('content');
     if (key && content && !meta.has(key)) meta.set(key, content);
   }
   return {
-    title: clean(meta.get('og:title') ?? /<title[^>]*>([^<]*)/i.exec(html)?.[1], MAX_TITLE),
+    title: clean(meta.get('og:title') ?? /<title[^<>]*>([^<]*)/i.exec(html)?.[1], MAX_TITLE),
     description: clean(meta.get('og:description') ?? meta.get('description'), MAX_DESCRIPTION),
     image: clean(meta.get('og:image'), 2048),
   };
@@ -106,8 +106,7 @@ export async function readPreview(raw: string, fetch: PreviewFetch): Promise<Lin
     const bytes = await read(res, MAX_PAGE, false);
     if (!bytes) return NONE;
     const meta = pageMeta(decode(bytes, res.headers.get('content-type') ?? ''));
-    // 그림 주소는 옮겨 가기 전 주소를 기준으로 푼다.
-    const picture = meta.image ? await image(new URL(meta.image, url), fetch) : null;
+    const picture = meta.image ? await image(new URL(meta.image, res.url || url), fetch) : null;
     return { title: meta.title, description: meta.description, image: picture };
   } catch {
     return NONE;
