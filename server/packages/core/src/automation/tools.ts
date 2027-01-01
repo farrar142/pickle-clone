@@ -228,8 +228,8 @@ async function make(deps: FeatureDeps, ctx: ChatToolContext, call: AgentCall, i:
   if (await sameAutomation(deps, ctx.userId, request)) return { call, ok: true, text: `같은 자동화가 이미 있어 새로 만들지 않았다.${period ? ' 끝나는 때는 update_automation 의 period 로 바꾼다.' : ''}`, fallback: ALREADY_ON_FALLBACK };
 
   // 주제 없이 켜 둔 같은 부탁은 결제·병원 메일을 알리지 않는다. 둘이 함께 알리지 않게 새것으로 바꾼다.
-  for (const old of await withoutTopics(deps, ctx.userId, request)) await removeAutomation(deps.db, deps.redis, { userId: ctx.userId, id: old.id }, deps.now());
-  const made = await createAndAnnounce(deps, { userId: ctx.userId, ...request });
+  const replaces = (await withoutTopics(deps, ctx.userId, request)).map((old) => old.id);
+  const made = await createAndAnnounce(deps, { userId: ctx.userId, ...request, replaces });
   const computer = trigger.type === 'cycle' && action === 'task' ? '\n컴퓨터 사용 횟수는 필요하면 말풍선이 말한다. 횟수 한도를 말하지 않는다.' : '';
   const every = isSeatWatch(trigger) ? `${everyText(seatEveryMs('fetch'))}마다 확인` : checkEveryText(trigger.type);
   // 「주말 빼고」를 담지 못했는데 담았다고 말하지 않게, 도는 날을 적어 준다.
