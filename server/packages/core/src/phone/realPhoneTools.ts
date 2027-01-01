@@ -591,7 +591,7 @@ export function realPhoneTools(opts: CallFeatureOptions) {
     const unsayable = unsayableText(call.input);
     if (unsayable) return say(unsayable);
     const wake = wakeRequest(call.input);
-    if (wake) return proposeWake(deps, ctx, call, wake, { real: config, enqueue: (job) => queues.phone.add('call', job, { jobId: `phone-${job.phoneCallId}` }) }, inCall);
+    if (wake) return proposeWake(deps, ctx, call, wake, { real: config, matchKey: phonebookKey, enqueue: (job) => queues.phone.add('call', job, { jobId: `phone-${job.phoneCallId}` }) }, inCall);
     const when = whenOf(call.input);
     if (when === null) return { call, ok: false, text: WHEN_ERROR, fallback: '언제 걸지 다시 말해 주세요.' };
     const checked = checkRealPhoneCall(call.input);
@@ -765,6 +765,7 @@ export function realPhoneTools(opts: CallFeatureOptions) {
 
   return {
     config,
+    matchKey: phonebookKey,
     fire,
     async chatTools(deps: FeatureDeps, ctx: ChatToolContext, inCall: { callId: string } | null): Promise<ChatTools> {
       return {

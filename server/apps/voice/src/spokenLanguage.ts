@@ -26,7 +26,9 @@ export function ttsIn(tts: TextToSpeech, router: () => ModelRouter, locale: Loca
   return {
     voices: () => tts.voices(),
     async *synth(text, voice, signal) {
-      yield* tts.synth(HANGUL.test(text) ? await translate(text) : text, voice ?? VOICES[locale], signal);
+      const said = HANGUL.test(text) ? await translate(text) : text;
+      // 옮기지 못한 한국어는 한국어 목소리로 읽는다. 다른 말의 목소리는 한글을 읽지 못한다.
+      yield* tts.synth(said, voice ?? (HANGUL.test(said) ? null : VOICES[locale]), signal);
     },
   };
 }

@@ -9,10 +9,11 @@ describe('통화에서 말하는 언어', () => {
     voices: async () => [],
     async *synth(text, voice) {
       spoken.push([text, voice]);
+      yield* [];
     },
   };
   const drain = async (x: AsyncIterable<unknown>) => {
-    for await (const _ of x);
+    for await (const chunk of x) void chunk;
   };
   const noRouter = () => {
     throw new Error('옮기지 못함');
@@ -24,6 +25,6 @@ describe('통화에서 말하는 언어', () => {
     const ja = ttsIn(tts, noRouter, 'ja');
     await drain(ja.synth('こんにちは', null, new AbortController().signal));
     await drain(ja.synth('안녕하세요', null, new AbortController().signal));
-    expect(spoken).toEqual([['こんにちは', 'ja-JP-NanamiNeural'], ['안녕하세요', 'ja-JP-NanamiNeural']]);
+    expect(spoken).toEqual([['こんにちは', 'ja-JP-NanamiNeural'], ['안녕하세요', null]]);
   });
 });

@@ -204,9 +204,9 @@ export function phoneFeature(opts: CallFeatureOptions & { gateway?: VoiceGateway
   }
 
   /** 정한 때가 된 전화의 카드를 올린다. 자율 수준과 상관없이 늘 카드다. 돌려주는 글은 채팅에 남길 말. */
-  async function fire(deps: FeatureDeps, userId: string, stored: StoredCall): Promise<string> {
+  async function fire(deps: FeatureDeps, userId: string, stored: StoredCall, since: Date): Promise<string> {
     if (stored.practice ? !on : !tools) return SCHEDULED_MODE_TEXT;
-    if (isWakeCall(stored)) return dialWake(deps, userId, stored, { real: stored.practice ? null : tools!.config, enqueue });
+    if (isWakeCall(stored)) return dialWake(deps, userId, stored, { real: stored.practice ? null : tools!.config, matchKey: tools?.matchKey, enqueue }, since);
     if (!stored.practice) return tools!.fire(deps, userId, stored);
     const values = stored.values as unknown as PracticeValues;
     const now = deps.now();
@@ -401,7 +401,7 @@ export function phoneFeature(opts: CallFeatureOptions & { gateway?: VoiceGateway
 
     async sweep(deps) {
       await closeOtherMode(deps);
-      await fireScheduledCalls(deps, (userId, stored) => fire(deps, userId, stored), (stored) => (stored.practice ? PHONE_TITLE : REAL_PHONE_TITLE));
+      await fireScheduledCalls(deps, (userId, stored, since) => fire(deps, userId, stored, since), (stored) => (stored.practice ? PHONE_TITLE : REAL_PHONE_TITLE));
       const now = deps.now();
       const cards = await deps.db
         .select({ id: pendingActions.id, userId: pendingActions.userId, expiresAt: pendingActions.expiresAt, payload: pendingActions.payload })

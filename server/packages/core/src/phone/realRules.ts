@@ -58,11 +58,11 @@ const HOLD = '(?:잠시만요?|잠깐만요?|(?:(?:잠시|잠깐|조금)만? )?�
 const WAIT = new RegExp(`^(?:${FILLER} )*${HOLD}(?: (?:${HOLD}|${FILLER}))*$`);
 const WHO = new RegExp(`^(?:(?:${FILLER}|여보세요|근데|그런데|실례지만) )*(?:누구|어디)(?:세요|신가요|시죠|신지요?|시라고요?|라고요)$`);
 
-const BACKCHANNEL = /^(?:(?:네|예|넵|아|음|어|응)(?: |$))+$/;
+const BACKCHANNEL = /^(?:(?:네|예|넵|아|음|어|응|yes|yeah|ok|okay|uh-?huh|mm-?hmm|はい|ええ|うん)(?: |$))+$/i;
 /** 맞장구뿐인 말. */
 export const isBackchannel = (text: string): boolean => BACKCHANNEL.test(plain(text).replace(/(네|예)(?=네|예)/g, '$1 '));
 
-const AGREEING = /^(?:(?:네|예|넵|아|음|어|응|맞아요|맞습니다|맞아|좋아요|좋습니다|그래요|그렇게 해요|알겠어요|알겠습니다|돼요|됩니다|가능해요|가능합니다)(?: |$))+$/;
+const AGREEING = /^(?:(?:네|예|넵|아|음|어|응|맞아요|맞습니다|맞아|좋아요|좋습니다|그래요|그렇게 해요|알겠어요|알겠습니다|돼요|됩니다|가능해요|가능합니다|yes|yeah|ok|okay|uh-?huh|mm-?hmm|sure|right|はい|ええ|うん)(?: |$))+$/i;
 /** 듣고 있다는 짧은 대꾸(「네」「네 맞아요」). 되읽는 말을 멈추지 않는다. */
 export const isAgreeing = (text: string): boolean => AGREEING.test(plain(text).replace(/(네|예)(?=네|예)/g, '$1 '));
 

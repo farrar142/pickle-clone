@@ -1,5 +1,5 @@
 // 실제 전화의 통화 모델(명세 14 §8): 도구 다섯, 카드 값만 담은 맥락, 상대 말의 분류. 도구 실행과 판정은 voice 가 한다.
-import { speakLine } from './phone.js';
+import { speakLine } from './spokenLine.js';
 import { generateText, jsonSchema, Output, tool, type ModelMessage, type ToolSet } from 'ai';
 import { withModelPurpose } from './modelCall.js';
 import { noThinking } from './thinking.js';

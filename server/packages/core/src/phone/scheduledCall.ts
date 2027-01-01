@@ -71,7 +71,7 @@ export async function scheduleCall(
 }
 
 /** 때가 된 전화 예약의 카드를 올린다. [fire] 는 채팅에 남길 말을 돌려준다. */
-export async function fireScheduledCalls(deps: FeatureDeps, fire: (userId: string, call: StoredCall) => Promise<string>, pushTitle: (call: StoredCall) => string): Promise<void> {
+export async function fireScheduledCalls(deps: FeatureDeps, fire: (userId: string, call: StoredCall, since: Date) => Promise<string>, pushTitle: (call: StoredCall) => string): Promise<void> {
   const rows = await deps.db
     .select({ id: scheduleRuns.id, status: scheduleRuns.status, heartbeatAt: scheduleRuns.heartbeatAt })
     .from(scheduleRuns)
@@ -92,7 +92,7 @@ export async function fireScheduledCalls(deps: FeatureDeps, fire: (userId: strin
         continue;
       }
       await heartbeatRun(deps, run.id);
-      await tell(`「${schedule.title}」 전화 때가 됐어요. ${await fire(schedule.userId, call)}`, pushTitle(call));
+      await tell(`「${schedule.title}」 전화 때가 됐어요. ${await fire(schedule.userId, call, run.startedAt ?? deps.now())}`, pushTitle(call));
       await finishRun(deps, run.id, 'succeeded');
       if (parseScheduleRule(schedule.rule)?.every === 'once') await forgetCall(deps.db, schedule.id);
     } catch (e) {

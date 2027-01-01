@@ -1654,13 +1654,17 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
   }
 
   /** 본인에게 거는 정해 둔 전화: 할 말을 하고, 대답이 없으면 한 번 더 말한 뒤 끊는다. */
-  async function wake(): Promise<never> {
+  async function wake(first: Utterance | null): Promise<never> {
     const text = wakeText(phone!.purpose);
-    ear.skip();
-    await speak(text, 'solid');
-    if (!(await next(REAL_TIMING.afterCheckMs))) {
+    let heard = first;
+    for (let said = 0; said < 2; said++) {
+      // 음성 사서함이거나 그만 걸라고 하면 그대로 끝낸다. 거절한 번호에는 다시 걸지 않는다.
+      if (heard && hasAnnounceMarker(heard.text)) return finish({ outcome: 'voicemail', agreed: 'unclear' }, false);
+      if (heard && (await classifyRefusal([heard.text]))) return finish({ outcome: 'refused', agreed: 'unclear' }, false);
+      if (said === 1 && heard) break;
+      ear.skip();
       await speak(text, 'solid');
-      await next(REAL_TIMING.afterCheckMs);
+      heard = await next(REAL_TIMING.afterCheckMs);
     }
     await speak(WAKE_BYE_TEXT, 'solid');
     return end({ kind: 'result', result: { outcome: 'done', agreed: 'unclear' } });
@@ -1668,7 +1672,7 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
 
   async function talk(): Promise<never> {
     const first = await next(REAL_TIMING.firstWordMs);
-    if (terms.wake) return wake();
+    if (terms.wake) return wake(first);
     await purpose(await introduce(first));
     for (;;) {
       await converse(await listen());

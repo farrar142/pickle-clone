@@ -1,4 +1,5 @@
 import { PRESS_SECRET, pressSecretTool } from './realPhoneTalk.js';
+import { SPOKEN, speakLine } from './spokenLine.js';
 import { rule } from './schedule.js';
 import { PHONE_PERIODS } from '@pickle/protocol';
 import { generateText, jsonSchema, Output, tool, type ModelMessage, type ToolSet } from 'ai';
@@ -318,8 +319,6 @@ export async function phonePurposeShown(router: ModelRouter, purpose: string, to
   return shown;
 }
 
-const SPOKEN = { en: 'English', ja: '日本語' } as const;
-
 /** 통화에서 말할 한국어 문장을 사용자의 언어로 옮긴다. */
 export async function phoneSpokenLine(router: ModelRouter, line: string, to: 'en' | 'ja'): Promise<string> {
   const r = await withModelPurpose('phone_check', () =>
@@ -335,9 +334,6 @@ export async function phoneSpokenLine(router: ModelRouter, line: string, to: 'en
   if (!said) throw new Error('통화의 말을 옮기지 못했다');
   return said;
 }
-
-/** 상대에게 하는 말의 언어. 한국어면 덧붙이는 것이 없다. */
-export const speakLine = (locale?: 'ko' | 'en' | 'ja'): string => (locale && locale !== 'ko' ? `- say 에 넣는 말과 상대에게 하는 모든 말은 ${SPOKEN[locale]}로 합니다.` : '');
 
 export const PHONE_SOURCE_SYSTEM = [
   '전화번호의 출처 페이지를 검사한다. 페이지가 그 상호(기관)의 공식 페이지이거나 지도·업체 정보 페이지이고, 그 번호가 그 상호의 번호로 적혀 있으면 ok=true 다.',
