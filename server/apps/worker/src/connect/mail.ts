@@ -54,6 +54,7 @@ export interface MailAttachment {
 export interface MailSource {
   /** 메일에 붙은 파일. 지메일만. */
   attachments?(id: string): Promise<MailAttachment[]>;
+  headers?(id: string): Promise<MailHeaders | null>;
   /** 새것부터 id. */
   list(query: MailQuery): Promise<string[]>;
   /** 없어진 id 는 뺀다. 순서는 `ids` 를 따른다. */
@@ -76,7 +77,40 @@ export interface MailChange {
   created?: true;
 }
 
+/** 답장·전달할 메일의 머리글. */
+export interface MailHeaders {
+  from: string;
+  replyTo: string;
+  to: string;
+  cc: string;
+  subject: string;
+  messageId: string;
+  references: string;
+  threadKey: string;
+}
+
+export interface OutgoingMail {
+  from: string;
+  to: string[];
+  cc: string[];
+  bcc: string[];
+  subject: string;
+  body: string;
+  attachments: Array<{ name: string; mime: string; data: Uint8Array }>;
+  inReplyTo?: string;
+  references?: string;
+  /** 어댑터가 대화에 붙이는 값. 전달에는 없다. */
+  threadKey?: string;
+}
+
+/** 보내지 않은 것이 확실한 실패. 그 밖의 실패는 보냈는지 모른다. */
+export class MailNotSent extends Error {}
+
 export interface MailSink {
+  /** 한 번만 부른다. */
+  send(mail: OutgoingMail): Promise<void>;
+  /** 임시보관에 저장한다. */
+  saveDraft(mail: OutgoingMail): Promise<void>;
   /** 이미 그 상태인 메일은 건드리지 않는다. `label_delete` 는 새로 만든 라벨을 되돌릴 때만 쓴다. */
   change(ids: string[], action: MailAction | 'label_delete', label: string | null): Promise<MailChange>;
 }

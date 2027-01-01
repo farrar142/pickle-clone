@@ -111,7 +111,7 @@ export interface ConnectionsResponse {
   phoneActions?: ActionModes;
 }
 
-export type PendingActionKind = 'connect' | 'calendar_add' | 'calendar_change' | 'calendar_delete' | 'mail_change' | 'phone_call' | 'automation_offer' | 'mcp_add';
+export type PendingActionKind = 'connect' | 'calendar_add' | 'calendar_change' | 'calendar_delete' | 'mail_change' | 'mail_send' | 'phone_call' | 'automation_offer' | 'mcp_add';
 /** 연결(과 휴대폰 캘린더)의 동작별 「허용」「먼저 묻기」(명세 21 §7). 저장에 없는 열쇠는 처음 값이다. */
 export const ACTION_DEFAULTS = { eventAdd: 'allow', eventChange: 'allow', eventDelete: 'allow', inviteReply: 'ask', mailOrganize: 'allow', mailTrash: 'ask' } as const satisfies Record<string, ActionMode>;
 export type ActionMode = 'allow' | 'ask';
@@ -197,6 +197,29 @@ export interface MailChangeCardState {
   statusText: string | null;
   /** 카드 없이 한 일의 「되돌리기」 카드다. 「하지 않기」 단추를 두지 않는다. */
   undo?: boolean;
+}
+
+/** `mail-send-card@1` 의 상태. 앱이 이 값으로 직접 그린다. */
+export interface MailSendCardState {
+  actionId: string;
+  version: number;
+  title: string;
+  /** 보내는 계정. */
+  account: string;
+  to: string[];
+  cc: string[];
+  bcc: string[];
+  subject: string;
+  /** 본문. 이름이 `body` 면 화면 언어로 옮기는 글이 된다. */
+  content: string;
+  attachments: Array<{ name: string; size: number }>;
+  /** 회신 주소가 보낸이와 다를 때의 한 줄. */
+  notice: string | null;
+  /** 이름에 맞는 주소가 여럿인 칸. 하나를 골라야 보낸다. */
+  choice: { field: 'to' | 'cc' | 'bcc'; options: string[] } | null;
+  approveLabel: string;
+  status: PendingActionState;
+  statusText: string | null;
 }
 
 /** `offer-card@1` 의 상태. 끝난 카드에는 `requestId`(= `actionId`)가 더해진다. */

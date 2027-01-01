@@ -51,16 +51,17 @@ export const attendeeList = (input: unknown): string[] => {
   return Array.isArray(v) ? [...new Set(v.filter((a): a is string => typeof a === 'string').map((a) => a.trim()).filter(Boolean))].slice(0, 20) : [];
 };
 
-export async function resolveAttendees(deps: FeatureDeps, userId: string, wanted: string[], said: string[]): Promise<Resolved> {
+/** [field] 는 거절 글에 적는 칸 이름이다. */
+export async function resolveAttendees(deps: FeatureDeps, userId: string, wanted: string[], said: string[], field = 'attendees'): Promise<Resolved> {
   const spoken = said.join('\n').toLowerCase();
   const choices: string[][] = [];
   for (const item of wanted) {
     if (item.includes('@')) {
-      if (!ADDRESS.test(item) || !spoken.includes(item.toLowerCase())) return { ok: false, text: '사용자가 직접 친 주소만 attendees 에 넣는다. 주소가 없으면 이름을 넣거나 사용자에게 묻는다.' };
+      if (!ADDRESS.test(item) || !spoken.includes(item.toLowerCase())) return { ok: false, text: `사용자가 직접 친 주소만 ${field} 에 넣는다. 주소가 없으면 이름을 넣거나 사용자에게 묻는다.` };
       choices.push([item.toLowerCase()]);
       continue;
     }
-    if (!spoken.includes(item.toLowerCase())) return { ok: false, text: 'attendees 의 이름은 사용자가 말한 그대로 넣는다.' };
+    if (!spoken.includes(item.toLowerCase())) return { ok: false, text: `${field} 의 이름은 사용자가 말한 그대로 넣는다.` };
     const found = await lookUpName(deps, userId, item);
     if (found.length === 0) return { ok: false, text: `${item} 님의 메일 주소를 찾지 못했어요. 주소를 직접 적어 주세요.`, say: true };
     choices.push(found);

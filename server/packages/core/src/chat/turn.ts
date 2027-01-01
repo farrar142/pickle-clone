@@ -893,7 +893,7 @@ export async function historyOf(deps: Pick<ChatDeps, 'db'>, surviving: Array<typ
 }
 
 /** 되돌린 구간에서 실행한 승인 카드의 「[기록]」 글. */
-const ACTED: Record<string, string> = { calendar_add: '일정을 캘린더에 넣었다', calendar_change: '일정을 바꿨다', calendar_delete: '일정을 지웠다', mail_change: '메일을 바꿨다', phone_call: '전화 걸기를 승인받아 진행했다' };
+const ACTED: Record<string, string> = { calendar_add: '일정을 캘린더에 넣었다', calendar_change: '일정을 바꿨다', calendar_delete: '일정을 지웠다', mail_change: '메일을 바꿨다', mail_send: '메일을 보냈다', phone_call: '전화 걸기를 승인받아 진행했다' };
 
 async function actedKinds(db: Db, ids: string[]): Promise<Map<string, string>> {
   if (ids.length === 0) return new Map();
