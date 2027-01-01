@@ -249,7 +249,7 @@ class PickleApi(
         url(url)
         token?.let { bearer(it) }
         headers.forEach { (k, v) -> header(k, v) }
-        if (integrity != null && "/v1/auth/" in url.encodedPath) header("x-pickle-integrity", integrity.invoke())
+        if (integrity != null && ("/v1/auth/" in url.encodedPath || url.encodedPath.endsWith("/v1/waitlist"))) header("x-pickle-integrity", integrity.invoke())
         json?.let { jsonBody(it) }
     }) { it.toResult(parse) }
 

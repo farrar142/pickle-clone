@@ -387,6 +387,8 @@ class AppController(
         twoStep.clear()
         proactive.connect.clear()
         pickleName = null
+        welcome = emptyList()
+        inviterName = null
         _suspension.value = null
     }
 
@@ -976,6 +978,7 @@ class AppController(
                 store.setPendingInvite(null)
                 val session = res.value.session() ?: return failLogin(UiError.LoginFailed)
                 if (!sessions.signIn(session)) return failLogin(UiError.Network)
+                setWaitlistToken(null)
                 // 로그인 응답에는 피클 이름이 없다. /v1/me 로 이름과 단계를 함께 받는다(F7).
                 enterSignedIn()
             }
@@ -1111,7 +1114,8 @@ class AppController(
         if (inviterName != null && _pendingContact.value == inviter) setPendingContact(null)
         inviter = null
         welcome = listOfNotNull(
-            WelcomeStep.Look.takeIf { lookEnabled() },
+            // 광고성 정보 항목을 주지 않는 지난 서버는 세팅 중에 모습을 받지 않는다.
+            WelcomeStep.Look.takeIf { lookEnabled() && marketing() != null },
             WelcomeStep.Intro,
             WelcomeStep.Inviter.takeIf { inviterName != null },
             WelcomeStep.Contacts,

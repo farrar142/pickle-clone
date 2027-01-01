@@ -1800,6 +1800,10 @@ export const signupWaitlist = pgTable('signup_waitlist', {
   createdAt: createdAt(),
   /** 초대를 보낸 때. */
   invitedAt: ts('invited_at'),
+  /** 보낸 초대. 어느 가입 길로든 이 초대를 쓰면 신청을 지운다. */
+  inviteId: uuid('invite_id').references(() => invites.id, { onDelete: 'set null' }),
+  /** 보내지 못한 때. 못 보낸 번호가 뒤의 대기자를 막지 않게 뒤로 미룬다. */
+  failedAt: ts('failed_at'),
 });
 
 export const phoneCodes = pgTable(

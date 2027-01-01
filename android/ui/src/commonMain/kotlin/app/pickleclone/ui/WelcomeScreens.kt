@@ -37,6 +37,7 @@ import app.pickleclone.ui.proactive.ProactiveUi
 import app.pickleclone.ui.resources.Res
 import app.pickleclone.ui.resources.pickle_edit
 import app.pickleclone.ui.resources.next
+import androidx.compose.foundation.layout.systemBarsPadding
 import app.pickleclone.ui.resources.welcome_contacts_title
 import app.pickleclone.ui.resources.welcome_inviter
 import app.pickleclone.ui.resources.welcome_intro_failed
@@ -55,7 +56,7 @@ internal fun WelcomeScreen(controller: AppController, s: Screen.Welcome, contact
         WelcomeStep.Look -> {
             val editor = LocalLookEditor.current ?: return
             Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-                Column(Modifier.fillMaxSize()) {
+                Column(Modifier.fillMaxSize().systemBarsPadding()) {
                     Box(Modifier.weight(1f)) { LookEditor(editor, deviceRegion(), stringResource(Res.string.pickle_edit), onBack = done) }
                     PickleButton(stringResource(Res.string.welcome_skip), done, Modifier.fillMaxWidth(), ButtonKind.Text)
                 }

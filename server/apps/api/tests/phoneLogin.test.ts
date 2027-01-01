@@ -2,7 +2,7 @@
 import { randomInt, randomUUID } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { authIdentities, hashInviteCode, mfaBackupCodes, sessions, signupWaitlist, users, verifiedPhones } from '@pickle/db';
+import { authIdentities, hashInviteCode, mfaBackupCodes, sessions, signupWaitlist, users, verifiedPhones, consumeInvite, invites } from '@pickle/db';
 import { phoneMatchHash, sealVerifiedNumber } from '@pickle/events';
 import { loadConfig } from '../src/config.js';
 import { admitWaitlist } from '../src/waitlist.js';
@@ -284,6 +284,18 @@ describe('가입 대기 신청', () => {
     const checked = await post('/v1/invites/check', { code });
     const login = await post('/v1/auth/phone/login', { codeId, code: lastCode(), number: waiting, country: '82', device: device(), inviteToken: checked.json().inviteToken });
     expect(login.statusCode).toBe(200);
+    expect(await rows()).toHaveLength(before);
+  });
+
+  it('보낸 초대를 다른 길의 가입에서 써도 신청을 지운다', async () => {
+    const before = (await rows()).length;
+    await apply(mobile());
+    await admitWaitlist({ db: h.t.db, send: deps.smsSender, secret: h.config.phonebookKey!, publicBaseUrl: 'https://pickle.test', count: 100, now: new Date(h.clock.now) });
+    const code = /\/join\/(\S+)/.exec(texts.at(-1)!.text)![1]!;
+    const [invite] = await h.t.db.select({ id: invites.id }).from(invites).where(eq(invites.codeHash, hashInviteCode(code)));
+    const [user] = await h.t.db.insert(users).values({}).returning({ id: users.id });
+    // 모든 가입 길이 지나는 초대 소모.
+    expect(await consumeInvite(h.t.db, invite!.id, user!.id, new Date(h.clock.now))).toBe(true);
     expect(await rows()).toHaveLength(before);
   });
 

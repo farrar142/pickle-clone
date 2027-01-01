@@ -1,5 +1,5 @@
 {
-  "id": "34319fe3-7310-46b5-91b2-385337925bd1",
+  "id": "83dc37a5-862d-4e55-bf8b-c6a672bf1d1f",
   "prevId": "bbcb569b-aa70-408d-bd59-0960f12ee057",
   "version": "7",
   "dialect": "postgresql",
@@ -9969,10 +9969,36 @@
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
+        },
+        "invite_id": {
+          "name": "invite_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "failed_at": {
+          "name": "failed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {},
-      "foreignKeys": {},
+      "foreignKeys": {
+        "signup_waitlist_invite_id_invites_id_fk": {
+          "name": "signup_waitlist_invite_id_invites_id_fk",
+          "tableFrom": "signup_waitlist",
+          "tableTo": "invites",
+          "columnsFrom": [
+            "invite_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
