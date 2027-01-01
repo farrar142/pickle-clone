@@ -26,8 +26,9 @@ const val PHONE_MUSIC = "music"
 const val PHONE_STEPS = "steps"
 const val PHONE_SCREEN_TIME = "screen_time"
 const val PHONE_LOCATION = "location"
+const val PHONE_LOCATION_BACKGROUND = "location_background"
 /** 화면에 두는 순서. */
-val PHONE_KINDS = listOf(PHONE_ALARM, PHONE_REMINDERS, PHONE_PHOTO_KIND, PHONE_MUSIC, PHONE_STEPS, PHONE_SCREEN_TIME, PHONE_LOCATION)
+val PHONE_KINDS = listOf(PHONE_ALARM, PHONE_REMINDERS, PHONE_PHOTO_KIND, PHONE_MUSIC, PHONE_STEPS, PHONE_SCREEN_TIME, PHONE_LOCATION, PHONE_LOCATION_BACKGROUND)
 
 const val PHONE_READ = "phone.read"
 const val PHONE_CLOCK = "phone.clock"
@@ -85,6 +86,9 @@ interface PhoneDataStore {
 
     /** 오늘 기기 전체를 쓴 시간. 주지 않는 플랫폼·권한이 없으면 null. */
     suspend fun deviceScreenMillis(): Long? = null
+
+    /** 백그라운드에서 도착·출발·먼 이동을 지켜본다. 끄면 멈추고 기억한 곳을 지운다. */
+    fun watchLocation(on: Boolean) {}
 
     /** 지금 위치. 알 수 없으면 null. */
     suspend fun location(): PhoneLocation? = null

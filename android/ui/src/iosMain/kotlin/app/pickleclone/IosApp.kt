@@ -17,6 +17,8 @@ import app.pickleclone.call.CallForeground
 import app.pickleclone.call.iosCallTransport
 import app.pickleclone.live.Takeovers
 import app.pickleclone.designsystem.FollowSystemTextSize
+import app.pickleclone.protocol.PHONE_LOCATION_BACKGROUND
+import app.pickleclone.protocol.reportLocation
 import app.pickleclone.protocol.ApiResult
 import app.pickleclone.protocol.ChatEngine
 import app.pickleclone.protocol.ContactsApi
@@ -175,6 +177,8 @@ class IosApp(
         pendingKeys.pending = null
         outbox.save(emptyList())
         IosNotifications.removeAll()
+        phoneData.enabled = phoneData.enabled - PHONE_LOCATION_BACKGROUND
+        phoneData.watchLocation(false)
         push?.endActivities()
         fcmToken = null
         push?.forget()
@@ -205,6 +209,11 @@ class IosApp(
     }
 
 
+    /** 앱이 꺼진 채 위치로 깨어나도 여기서 다시 지켜본다. */
+    private val phoneData: IosPhoneData = IosPhoneData(alarms) { where, event ->
+        scope.launch { sessions.authorized { api.reportLocation(it, where, event) } }
+    }.also { if (PHONE_LOCATION_BACKGROUND in it.enabled) it.watchLocation(true) }
+
     /** 마지막으로 받은 FCM 토큰. */
     private var fcmToken: String? = null
 
@@ -217,7 +226,7 @@ class IosApp(
         scope = scope,
         takeovers = Takeovers(api, sessions, scope, live, ::elapsedMillis),
         phoneCalendar = IosPhoneCalendar(),
-        phoneData = IosPhoneData(alarms),
+        phoneData = phoneData,
         pushToken = { fcmToken },
         widget = if (hasWidget) IosWidgetSnapshot(widgets, widgetReloader) else null,
         widgetPin = IosWidgetPin.takeIf { hasWidget },

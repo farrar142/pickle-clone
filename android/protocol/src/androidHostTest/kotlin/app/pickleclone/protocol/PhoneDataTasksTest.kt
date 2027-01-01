@@ -59,6 +59,23 @@ class PhoneDataTasksTest {
     }
 
     @Test
+    fun 같은_곳의_같은_일은_되풀이해_알리지_않는다() {
+        var kept: String? = null
+        val reports = LocationReports({ kept }, { kept = it }, { now })
+        val home = PhoneLocation(37.5, 127.0)
+        assertEquals(LOCATION_ARRIVE, reports.event(home, LOCATION_ARRIVE))
+        assertEquals(LOCATION_LEAVE, reports.event(home, LOCATION_LEAVE))
+        assertEquals(LOCATION_MOVE, reports.event(PhoneLocation(37.501, 127.0), LOCATION_ARRIVE))
+        assertEquals(LOCATION_ARRIVE, reports.event(PhoneLocation(37.6, 127.0), LOCATION_ARRIVE))
+        now += 8 * 24 * 60 * 60_000L
+        assertEquals(LOCATION_ARRIVE, reports.event(home, LOCATION_ARRIVE))
+        assertEquals(LOCATION_LEAVE to false, fenceStep(exited = true, arrived = true))
+        assertEquals(LOCATION_MOVE to false, fenceStep(exited = true, arrived = false))
+        assertEquals(LOCATION_ARRIVE to true, fenceStep(exited = false, arrived = false))
+        assertEquals(null to true, fenceStep(exited = false, arrived = true))
+    }
+
+    @Test
     fun 켠_위치는_좌표로_답하고_알_수_없거나_끄면_주지_않는다() {
         assertEquals("""true {"lat":37.5,"lng":127.0,"accuracy":20.0}""", run(PHONE_READ, """{"kind":"location"}"""))
         phone.here = null

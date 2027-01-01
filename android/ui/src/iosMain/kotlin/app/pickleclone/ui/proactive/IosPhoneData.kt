@@ -4,7 +4,9 @@ package app.pickleclone.ui.proactive
 
 import androidx.compose.runtime.Composable
 import app.pickleclone.protocol.PHONE_ALARM
+import app.pickleclone.protocol.LocationReports
 import app.pickleclone.protocol.PHONE_LOCATION
+import app.pickleclone.protocol.PHONE_LOCATION_BACKGROUND
 import app.pickleclone.protocol.PhoneLocation
 import app.pickleclone.protocol.PHONE_MUSIC
 import app.pickleclone.protocol.PHONE_PHOTO_KIND
@@ -61,6 +63,7 @@ import platform.darwin.dispatch_get_main_queue
 
 private const val ENABLED = "pickle.phone.enabled"
 private const val APP_TIME = "pickle.phone.appTime"
+private const val REPORTS = "pickle.phone.locationReports"
 
 /** `EKAuthorizationStatusFullAccess`·`PHAuthorizationStatusAuthorized`·`Limited`·`MPMediaLibraryAuthorizationStatusAuthorized`·`CMAuthorizationStatusAuthorized`. */
 private const val EK_FULL = 3L
@@ -99,11 +102,26 @@ private fun date(millis: Long) = NSDate.dateWithTimeIntervalSince1970(millis / 1
  * 아이폰의 휴대폰 데이터. 기기 전체 사용 시간은 플랫폼이 앱 밖으로 내주지 않아 피클 사용 시간만 잰다.
  * 알람·타이머는 [alarms] 가 있고 iOS 26 이상일 때만 있다.
  */
-class IosPhoneData(private val alarms: AlarmBridge?) : PhoneDataPlatform {
+class IosPhoneData(
+    private val alarms: AlarmBridge?,
+    private val report: ((PhoneLocation, String) -> Unit)? = null,
+) : PhoneDataPlatform {
     private val defaults get() = NSUserDefaults.standardUserDefaults
     private val photoDir = NSTemporaryDirectory() + "phone-photos/"
 
     private val location by lazy { IosLocation() }
+    private val reports = LocationReports(
+        { NSUserDefaults.standardUserDefaults.stringForKey(REPORTS) },
+        { NSUserDefaults.standardUserDefaults.setObject(it, REPORTS) },
+    )
+    private val visits by lazy { IosVisits { where, event -> report?.invoke(where, reports.event(where, event)) } }
+
+    override fun watchLocation(on: Boolean) {
+        if (on) visits.start() else {
+            visits.stop()
+            reports.clear()
+        }
+    }
 
     override suspend fun location(): PhoneLocation? = location.current()
 
@@ -119,6 +137,7 @@ class IosPhoneData(private val alarms: AlarmBridge?) : PhoneDataPlatform {
         PHONE_ALARM -> alarms?.supported() == true
         PHONE_STEPS -> CMPedometer.isStepCountingAvailable()
         PHONE_REMINDERS, PHONE_PHOTO_KIND, PHONE_MUSIC, PHONE_SCREEN_TIME, PHONE_LOCATION -> true
+        PHONE_LOCATION_BACKGROUND -> report != null
         else -> false
     }
 
@@ -129,6 +148,7 @@ class IosPhoneData(private val alarms: AlarmBridge?) : PhoneDataPlatform {
         PHONE_MUSIC -> MPMediaLibrary.authorizationStatus().toLong() == MP_AUTHORIZED
         PHONE_STEPS -> CMPedometer.authorizationStatus().toLong() == CM_AUTHORIZED
         PHONE_LOCATION -> location.allowed()
+        PHONE_LOCATION_BACKGROUND -> location.alwaysAllowed()
         else -> true
     }
 
@@ -143,6 +163,7 @@ class IosPhoneData(private val alarms: AlarmBridge?) : PhoneDataPlatform {
             // 한 번 읽어야 권한 창이 뜬다.
             PHONE_STEPS -> CMPedometer().queryPedometerDataFromDate(date(now() - 60_000), NSDate()) { _, _ -> done() }
             PHONE_LOCATION -> location.authorize(done)
+            PHONE_LOCATION_BACKGROUND -> location.authorizeAlways(done)
             else -> done()
         }
     }

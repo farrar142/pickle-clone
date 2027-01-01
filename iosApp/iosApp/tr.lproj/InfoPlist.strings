@@ -13,3 +13,4 @@
 "NSMotionUsageDescription" = "İzin verirsen bir görev gerektirdiğinde adım sayın okunur. Okunanlar sunucudan ve model sağlayıcısından geçer.";
 "NSAlarmKitUsageDescription" = "İstediğin alarmları kurup kapatmak ve zamanlayıcı çalıştırmak için kullanılır.";
 "NSLocationWhenInUseUsageDescription" = "Erişime izin verirseniz “yakınımda” soruları ve yol tarifi için mevcut konumunuz kullanılır. Konum sunucudan, model sağlayıcısından ve harita sağlayıcısından geçer.";
+"NSLocationAlwaysAndWhenInUseUsageDescription" = "Erişime izin verirseniz uygulama kapalıyken de konumunuz okunur; bir yere vardığınızda, oradan ayrıldığınızda veya uzağa gittiğinizde size mesaj gönderilir.";

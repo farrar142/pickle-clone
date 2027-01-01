@@ -13,3 +13,4 @@
 "NSMotionUsageDescription" = "許可すると、頼んだことに必要なときに歩数を読みます。読んだ内容はサーバーとモデル提供者を経由します。";
 "NSAlarmKitUsageDescription" = "話したアラームの設定と解除、タイマーに使います。";
 "NSLocationWhenInUseUsageDescription" = "アクセスを許可すると、「近く」の質問や経路検索に現在地を使います。位置情報はサーバー、モデル提供者、地図事業者を経由します。";
+"NSLocationAlwaysAndWhenInUseUsageDescription" = "アクセスを許可すると、アプリを閉じている間も位置情報を読み取り、場所に到着・出発したときや遠くへ移動したときに声をかけます。";
