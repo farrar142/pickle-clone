@@ -3,7 +3,7 @@ import { randomInt } from 'node:crypto';
 import { and, asc, count, desc, eq, inArray, isNull, ne, notExists, or, sql } from 'drizzle-orm';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { blocks, contactGroupMembers, contactGroups, contacts, dismissedSuggestions, friendRequests, invites, neverItems, peerErrands, peerMessages, pickles, users, type DbExecutor } from '@pickle/db';
-import { addBuiltinNever, isBuiltinNever, neverList, contactNeverList, answerPhonebookAsk, bumpShareVersion, forgetUnlinked, linkedPhonebook, lockPhonebook, phonebookAsks, publishEnvelope, unlinkPeer, isGone, lockPeerPair, onConnected, onDisconnected, peerAlias, publishEvent, runPeer, type ContactFinder, declineFriendRequest, noteDirectAdd, pendingFriendRequests, type FriendNotice, type PeerWork, friendBirthdays, friendSuggestions } from '@pickle/events';
+import { addBuiltinNever, isBuiltinNever, neverList, contactNeverList, answerPhonebookAsk, bumpShareVersion, forgetUnlinked, linkedPhonebook, lockPhonebook, phonebookAsks, publishEnvelope, unlinkPeer, isGone, lockPeerPair, onConnected, onDisconnected, peerAlias, publishEvent, runPeer, type ContactFinder, declineFriendRequest, neverLinked, noteDirectAdd, pendingFriendRequests, requestFriend, type FriendNotice, type PeerWork, friendBirthdays, friendSuggestions } from '@pickle/events';
 import { DELETED_USER_NAME,
   CONTACT_LEVELS,
   GROUPS_MAX,
@@ -275,15 +275,13 @@ export function registerContactRoutes(app: FastifyInstance, ctx: AppContext): vo
     if (identity) await forgetUnlinked(w.tx, userId, [peerId]);
     // 다시 추가하는 것은 차단을 푸는 것이다.
     await w.tx.delete(blocks).where(and(eq(blocks.userId, userId), eq(blocks.peerUserId, peerId)));
-    // 요청에 단계가 없고 초대 링크로 이어진 둘이면 내 기본 공개 범위로 넣는다(명세 16 §8).
-    const [linked] = o.level
-      ? []
-      : await w.tx
-          .select({ level: users.inviteLevel })
-          .from(users)
-          .innerJoin(invites, or(and(eq(invites.inviterUserId, userId), eq(invites.usedBy, peerId)), and(eq(invites.inviterUserId, peerId), eq(invites.usedBy, userId))))
-          .where(eq(users.id, userId))
-          .limit(1);
+    // 초대 링크로 이어진 둘이면 요청에 단계가 없을 때 내 기본 공개 범위로 넣는다(명세 16 §8).
+    const [linked] = await w.tx
+      .select({ level: users.inviteLevel })
+      .from(users)
+      .innerJoin(invites, or(and(eq(invites.inviterUserId, userId), eq(invites.usedBy, peerId)), and(eq(invites.inviterUserId, peerId), eq(invites.usedBy, userId))))
+      .where(eq(users.id, userId))
+      .limit(1);
     const initial = o.level ?? linked?.level;
     const [inserted] = await w.tx
       .insert(contacts)
@@ -291,19 +289,38 @@ export function registerContactRoutes(app: FastifyInstance, ctx: AppContext): vo
       .onConflictDoNothing()
       .returning(contactCols);
     // `onConnected` 가 요청을 닫기 전에 본다.
-    const notice = await noteDirectAdd(w.tx, { userId, peerId, inserted: !!inserted, now: w.now });
-    if (!inserted) {
-      const [existing] = await w.tx.select(contactCols).from(contacts).where(and(eq(contacts.userId, userId), eq(contacts.peerUserId, peerId)));
-      return { contact: existing! as ContactDto, added: false, notice };
-    }
-    if (groups.length) {
+    const notice = await noteDirectAdd(w.tx, { userId, peerId });
+    const invited = linked ? await connectInvited(w, userId, peerId) : false;
+    const [contact] = inserted ? [inserted] : await w.tx.select(contactCols).from(contacts).where(and(eq(contacts.userId, userId), eq(contacts.peerUserId, peerId)));
+    if (inserted && groups.length) {
       const mine = await w.tx.select({ id: contactGroups.id }).from(contactGroups).where(and(eq(contactGroups.userId, userId), inArray(contactGroups.id, groups))).for('share');
       if (mine.length !== groups.length) throw notFound();
       await w.tx.insert(contactGroupMembers).values(groups.map((groupId) => ({ groupId, contactId: inserted.id })));
     }
-    await onConnected(w, userId, peerId);
-    w.after(() => changed(userId));
-    return { contact: inserted as ContactDto, added: true, notice };
+    if (inserted || invited) {
+      await onConnected(w, userId, peerId);
+      w.after(() => changed(userId));
+    }
+    return { contact: contact! as ContactDto, added: !!inserted, notice };
+  }
+
+  /**
+   * 초대 링크로 이어진 둘은 한 사람이 처음 추가하면 상대 연락처에도 들어가 바로 친구가 된다.
+   * 한 번 이어졌거나 요청이 있었던 둘, 상대가 나를 차단한 경우는 그대로 둔다.
+   */
+  async function connectInvited(w: PeerWork, userId: string, peerId: string): Promise<boolean> {
+    if (!(await neverLinked(w.tx, userId, peerId))) return false;
+    const [blocked] = await w.tx.select({ id: blocks.id }).from(blocks).where(and(eq(blocks.userId, peerId), eq(blocks.peerUserId, userId)));
+    if (blocked) return false;
+    const [me] = await w.tx.select({ name: users.name, contactId: pickles.contactId }).from(users).leftJoin(pickles, eq(pickles.userId, users.id)).where(eq(users.id, userId));
+    const [peer] = await w.tx.select({ level: users.inviteLevel }).from(users).where(eq(users.id, peerId));
+    const [theirs] = await w.tx
+      .insert(contacts)
+      .values({ userId: peerId, peerUserId: userId, alias: peerAlias(me!.name, me!.contactId ?? userId.toUpperCase()), level: peer!.level })
+      .onConflictDoNothing()
+      .returning({ id: contacts.id });
+    if (theirs) w.after(() => changed(peerId));
+    return !!theirs;
   }
 
   /**
@@ -327,20 +344,23 @@ export function registerContactRoutes(app: FastifyInstance, ctx: AppContext): vo
     const asked = await db
       .select({ id: friendRequests.toUserId })
       .from(friendRequests)
-      .where(and(eq(friendRequests.fromUserId, userId), inArray(friendRequests.toUserId, peerIds), ne(friendRequests.state, 'accepted')));
+      .where(and(eq(friendRequests.fromUserId, userId), inArray(friendRequests.toUserId, peerIds), inArray(friendRequests.state, ['pending', 'declined'])));
     const friends = new Set(back.map((r) => r.id));
     const waiting = new Set(asked.map((r) => r.id));
     return new Map(peerIds.filter((id) => !friends.has(id)).map((id) => [id, waiting.has(id) ? 'pending' : 'none']));
   }
 
-  // 「친구 추가」: 내 연락처에는 있는데 친구가 아닌 상대에게 다시 요청한다.
+  // 「친구 요청 보내기」: 요청과 알림은 여기서만 생긴다. 옛 앱의 「친구 추가」도 이 길이다.
   route('POST', '/v1/contacts/:id/request', async (req, reply, userId) => {
     const id = uuid((req.params as { id: string }).id);
-    const [found] = await db.select({ peerId: contacts.peerUserId, alias: contacts.alias }).from(contacts).where(and(eq(contacts.id, id), eq(contacts.userId, userId)));
+    const [found] = await db.select({ peerId: contacts.peerUserId }).from(contacts).where(and(eq(contacts.id, id), eq(contacts.userId, userId)));
     if (!found) throw notFound();
-    const { notice } = await runPeer(ctx.peer, async (w) => {
+    const notice = await runPeer(ctx.peer, async (w) => {
       await lockPeerPair(w.tx, userId, found.peerId);
-      return addDirect(w, { userId, peerId: found.peerId, alias: found.alias, groups: [] });
+      if (await isGone(w.tx, found.peerId)) throw notFound();
+      const [mine] = await w.tx.select({ id: contacts.id }).from(contacts).where(and(eq(contacts.id, id), eq(contacts.userId, userId)));
+      if (!mine) throw notFound();
+      return requestFriend(w.tx, { userId, peerId: found.peerId, now: w.now });
     });
     announce(req, notice);
     return reply.status(204).send();
@@ -353,7 +373,7 @@ export function registerContactRoutes(app: FastifyInstance, ctx: AppContext): vo
   });
 
   route('GET', '/v1/friends/suggestions', async (_req, _reply, userId) => {
-    const found = await friendSuggestions(db, userId);
+    const found = await friendSuggestions(db, userId, localDay(ctx.now(), 'UTC'));
     const looks = await looksFor(userId, found.map((r) => r.userId));
     const items: FriendSuggestionDto[] = found.map((r) => ({
       id: r.userId,
@@ -367,7 +387,7 @@ export function registerContactRoutes(app: FastifyInstance, ctx: AppContext): vo
   /** 지금도 추천에 있는 사람만 넣거나 넘길 수 있다. */
   async function suggested(userId: string, raw: unknown): Promise<string> {
     const peerId = uuid(raw);
-    if (!(await friendSuggestions(db, userId)).some((r) => r.userId === peerId)) throw notFound();
+    if (!(await friendSuggestions(db, userId, localDay(ctx.now(), 'UTC'))).some((r) => r.userId === peerId)) throw notFound();
     return peerId;
   }
 

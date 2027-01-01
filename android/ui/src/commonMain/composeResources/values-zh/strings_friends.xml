@@ -20,4 +20,5 @@
     <string name="invite_messenger">通訊軟體</string>
     <string name="invite_sms">簡訊</string>
     <string name="invite_copy_link">複製連結</string>
+    <string name="friend_request_send">傳送好友邀請</string>
 </resources>

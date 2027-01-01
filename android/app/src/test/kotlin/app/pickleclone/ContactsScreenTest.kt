@@ -128,6 +128,8 @@ internal class FakeContacts(var list: List<Contact> = emptyList(), val missing: 
     override suspend fun suggestions() = read(suggested)
     override suspend fun addSuggestion(id: String) = done("suggestion add $id").also { suggested = suggested.filterNot { it.id == id } }
     override suspend fun dismissSuggestion(id: String) = done("suggestion skip $id").also { suggested = suggested.filterNot { it.id == id } }
+    override suspend fun setSuggestMe(on: Boolean) = ApiResult.Ok(SharingDefaults(inviteLevel, suggestMe = on)).also { calls += "suggest $on" }
+    override suspend fun setBirthdayVisible(on: Boolean) = ApiResult.Ok(SharingDefaults(inviteLevel, birthdayVisible = on)).also { calls += "birthday $on" }
     override suspend fun setInviteLevel(level: String) = ApiResult.Ok(SharingDefaults(level)).also { inviteLevel = level; calls += "invite level $level" }
 }
 
@@ -221,16 +223,16 @@ class ContactsScreenTest {
     }
 
     @Test
-    fun 친구가_아닌_상대는_안내와_친구_추가를_보이고_보내면_기다리는_중이_된다() {
+    fun 친구가_아닌_상대는_안내와_요청_보내기를_보이고_보내면_기다리는_중이_된다() {
         val service = FakeContacts(listOf(Contact("c1", "민수", "stranger", friend = "none")))
         show(service)
         rule.tab("연락처")
         rule.onNodeWithText("친구가 아니에요", substring = true).assertExists()
         tap("민수")
-        tap("친구 추가")
+        tap("친구 요청 보내기")
         rule.waitForIdle()
         rule.onNodeWithText("친구 요청을 보내고 기다리는 중이에요").assertExists()
-        rule.onNodeWithText("친구 추가").assertDoesNotExist()
+        rule.onNodeWithText("친구 요청 보내기").assertDoesNotExist()
         assertEquals(listOf("request c1"), service.calls)
         back()
         rule.onNodeWithText("기다리는 중", substring = true).assertExists()
@@ -270,7 +272,7 @@ class ContactsScreenTest {
         rule.onAllNodesWithText("넘기기")[0].performScrollTo().performClick()
         rule.waitForIdle()
         rule.onNodeWithText("하늘").assertDoesNotExist()
-        rule.onAllNodesWithText("친구 추가")[0].performScrollTo().performClick()
+        rule.onAllNodesWithText("연락처에 추가")[0].performScrollTo().performClick()
         rule.waitForIdle()
         assertEquals(listOf("suggestion skip u1", "suggestion add u2"), service.calls)
     }
@@ -534,7 +536,7 @@ class ContactsScreenTest {
     fun 단계마다_무엇까지_말하는지_보이고_알림은_저장한_끄기의_반대다() {
         val service = FakeContacts(listOf(Contact("c1", "민지", "stranger", muted = true)))
         openDetail(service)
-        for (line in listOf("내 이름과 피클 이름", "취미까지, 일정은 제안한 시간이 되는지만", "근황·취미·비는 시간까지, 위치와 일정 내용은 빼고", "지금 어디서 무엇을 하는지까지, 건강·돈 같은 것도")) {
+        for (line in listOf("공개 프로필만", "취미까지, 일정은 제안한 시간이 되는지만", "근황·취미·비는 시간까지, 위치와 일정 내용은 빼고", "지금 어디서 무엇을 하는지까지, 건강·돈 같은 것도")) {
             rule.onNodeWithText(line).assertExists()
         }
         rule.onNodeWithText("알림").performScrollTo().assertIsOff().performClick()

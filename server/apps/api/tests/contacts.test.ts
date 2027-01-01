@@ -89,10 +89,18 @@ describe('연락처', () => {
     expect((await a.call('PATCH', `/v1/contacts/${added.id}`, patch)).json()).toEqual({ id: added.id, ...patch });
     expect((await a.call('PATCH', `/v1/contacts/${added.id}`, { level: 'friend' })).statusCode).toBe(400);
     expect((await a.call('PATCH', `/v1/contacts/${added.id}`, { alias: '「x」' })).statusCode).toBe(400);
-    expect((await a.call('GET', '/v1/contacts')).json()).toEqual({ contacts: [{ id: added.id, ...patch, friend: 'pending' }], inboxCount: 0 });
+    expect((await a.call('GET', '/v1/contacts')).json()).toEqual({ contacts: [{ id: added.id, ...patch, friend: 'none' }], inboxCount: 0 });
     expect((await b.call('PATCH', `/v1/contacts/${added.id}`, { muted: false })).statusCode).toBe(404);
     expect((await b.call('DELETE', `/v1/contacts/${added.id}`)).statusCode).toBe(404);
     expect((await b.call('POST', '/v1/blocks', { contact: added.id })).statusCode).toBe(404);
+  });
+
+  it('연락처였던 사람이 탈퇴하면 목록에 「탈퇴한 사용자」로 보인다', async () => {
+    const [a, b] = [await person('가나'), await person('민수')];
+    const added = (await add(a, b)).json();
+    await a.call('PATCH', `/v1/contacts/${added.id}`, { alias: '민수형' });
+    await h.t.db.update(users).set({ name: null, deletedAt: new Date(h.clock.now) }).where(eq(users.id, b.id));
+    expect((await a.call('GET', '/v1/contacts')).json().contacts).toEqual([{ id: added.id, alias: '탈퇴한 사용자', level: 'stranger', note: '', muted: false }]);
   });
 
   it('여러 명의 단계를 한 번에 옮긴다. 남의 것이 하나라도 섞이면 아무도 옮기지 않는다', async () => {

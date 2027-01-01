@@ -15,7 +15,7 @@ import {
 import { publishEnvelope, type Envelope } from '../bus.js';
 import type { PeerChange, PeerDeps, PeerWork, SpeakerAction, TurnToken } from './ports.js';
 import { isGone } from '../accountDeletion.js';
-import { settleFriendRequest } from '../friendRequests.js';
+import { settleFriendRequest, withdrawFriendRequest } from '../friendRequests.js';
 import { grantFriendTickets } from '../tickets.js';
 import { publishUsage } from '../usage.js';
 import { allowedActions, ASKING_OWNER_TEXT, closeAfterReply, kstDayStart, openRefusal, PEER_LIMITS, type OpenRefusal } from './rules.js';
@@ -391,6 +391,7 @@ export async function onDisconnected(w: PeerWork, by: string, other: string, o: 
       w.changed({ errandId: e.id, userIds: noRedeliver ? [e.requesterId] : audience(e), kind: 'held' });
     }
   }
+  await withdrawFriendRequest(w.tx, by, other);
   // 차례를 쓰는 쪽(용건 → 사용자)과 같은 순서로 잠근다.
   await bumpShareVersion(w.tx, by);
   await w.deps.tasks.cancel(w, { userId: by, peerId: other });

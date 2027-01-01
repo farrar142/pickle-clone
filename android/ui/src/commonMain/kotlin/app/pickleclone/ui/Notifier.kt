@@ -16,6 +16,9 @@ interface Notifier {
     /** 채팅에서 본 카드의 알림을 거둔다. */
     fun cancelSeen(cardIds: Set<String>)
 
+    /** 그 용건의 대화를 열었다: 대화 시작 알림을 거둔다. */
+    fun cancelStart(errandId: String) {}
+
     /** 그 전화의 결과·기록을 봤다. 늦게 온 푸시도 띄우지 않는다. */
     fun seenPhone(phoneCallId: String)
 

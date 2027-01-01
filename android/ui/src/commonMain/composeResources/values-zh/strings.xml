@@ -532,7 +532,7 @@
     <string name="invite_link_new">剛建立的連結</string>
     <string name="invite_link_none">沒有可用的邀請連結</string>
     <string name="errand_agreed_at">%1$s · %2$s</string>
-    <string name="level_stranger_detail">我的名字和 Pickle 的名字</string>
+    <string name="level_stranger_detail">僅公開個人檔案</string>
     <string name="level_acquaintance_detail">到興趣為止，行程只告訴提議的時間可不可以</string>
     <string name="level_close_detail">到近況・興趣・空檔時間為止，不含位置和行程內容</string>
     <string name="level_all_detail">連現在在哪裡做什麼，以及健康・金錢之類的事也說</string>

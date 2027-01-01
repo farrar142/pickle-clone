@@ -48,6 +48,9 @@ class NotificationReplyTest {
         val notifier = PushNotifier(app)
         assertTrue(notifier.handle(START))
         assertEquals(PushNotifier.PEER_START_CHANNEL_ID, shown("e1", PushNotifier.PEER_START_ID)!!.channelId)
+        // 그 대화를 열면 거둔다.
+        notifier.cancelStart("e1")
+        assertNull(shown("e1", PushNotifier.PEER_START_ID))
         assertTrue(notifier.handle(CONNECTION))
         assertEquals(PushNotifier.GENERAL_CHANNEL_ID, shadowOf(manager).activeNotifications.single { it.tag == "k1" }.notification.channelId)
         assertEquals("일반 알림", manager.getNotificationChannel(PushNotifier.GENERAL_CHANNEL_ID).name.toString())

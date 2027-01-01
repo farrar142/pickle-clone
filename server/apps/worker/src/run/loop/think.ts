@@ -50,7 +50,7 @@ async function systemNow(d: Desk, said: string): Promise<string> {
   const appointments = await confirmedAppointments(db, userId, d.now(), d.handoff?.appointments ?? []);
   if (pcMode) d.pcTabs = await pcTabsOf(db, deps.pc!, userId, taskId);
   const [own] = await db.select({ allowQuote: tasks.allowQuote }).from(tasks).where(eq(tasks.id, taskId));
-  const never = own?.allowQuote ? await neverTexts(db, userId) : [];
+  const never = own?.allowQuote ? await neverTexts(db, userId, 'anyone') : [];
   const allowQuote = own?.allowQuote?.split('\n').filter((line) => !hitsNever(line, never)).join(' ');
   const secrets = vault ? (await vaultSecrets(db, userId)).filter((s) => !(d.outside && s.kind === 'info')) : [];
   if (pcMode || task.fromCallId || d.runId || !promptClean(feature.plainGuides, [records, addresses, waiting, appointments, secrets])) await spoil(d);

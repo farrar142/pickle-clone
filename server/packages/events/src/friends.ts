@@ -1,5 +1,5 @@
 // 친구 = 서로 연락처에 넣은 두 사람(명세 21 §6). 생일과 추천 친구(§16.16)가 이 위에 있다.
-import { sql } from 'drizzle-orm';
+import { sql, type SQL } from 'drizzle-orm';
 import type { DbExecutor } from '@pickle/db';
 
 /** 맞춤표의 이름으로 쓴다: `a` 가 `b` 를 친구로 볼 수 있다(서로 넣었고, 차단이 없고, 상대 계정이 살아 있다). */
@@ -13,6 +13,13 @@ const friendsView = sql`
     WHERE (k.user_id = a.user_id AND k.peer_user_id = a.peer_user_id) OR (k.user_id = a.peer_user_id AND k.peer_user_id = a.user_id)
   )`;
 
+/**
+ * `u` 가 `today` 에 성인이다(한국은 19세, 그 밖은 18세부터). 생년월일이 없으면 성인으로 보지 않는다.
+ * apps/api 의 `isAdult` 와 같은 기준이다.
+ */
+const adult = (today: SQL) =>
+  sql`coalesce(u.birth_date <= (${today} - make_interval(years => CASE WHEN u.country = 'KR' THEN 19 ELSE 18 END)), false)`;
+
 export interface FriendBirthday {
   contactId: string;
   name: string;
@@ -20,12 +27,12 @@ export interface FriendBirthday {
   day: number;
 }
 
-/** 친구의 생일. 해는 내주지 않는다. `today`(YYYY-MM-DD)에서 가까운 것부터. */
+/** 친구의 생일. 보이기로 한 친구만이고 해는 내주지 않는다. `today`(YYYY-MM-DD)에서 가까운 것부터. */
 export async function friendBirthdays(db: DbExecutor, userId: string, today: string): Promise<FriendBirthday[]> {
   const res = await db.execute(sql`
     SELECT f.contact_id AS "contactId", f.alias AS name, extract(month FROM u.birth_date)::int AS month, extract(day FROM u.birth_date)::int AS day
     FROM (${friendsView}) f JOIN users u ON u.id = f.peer_id
-    WHERE f.user_id = ${userId} AND u.birth_date IS NOT NULL
+    WHERE f.user_id = ${userId} AND u.birth_date IS NOT NULL AND coalesce(u.birthday_visible, ${adult(sql`${today}::date`)})
     ORDER BY (to_char(u.birth_date, 'MM-DD') < ${today.slice(5)}), to_char(u.birth_date, 'MM-DD'), f.alias`);
   return res.rows as unknown as FriendBirthday[];
 }
@@ -45,7 +52,7 @@ export async function birthdaysDue(db: DbExecutor, now: Date): Promise<BirthdayD
     FROM (${friendsView}) f
     JOIN mine m ON m.id = f.user_id
     JOIN users u ON u.id = f.peer_id
-    WHERE extract(hour FROM m.local) >= 9 AND (
+    WHERE extract(hour FROM m.local) >= 9 AND coalesce(u.birthday_visible, ${adult(sql`m.local::date`)}) AND (
       to_char(u.birth_date, 'MM-DD') = to_char(m.local, 'MM-DD')
       OR (to_char(u.birth_date, 'MM-DD') = '02-29' AND to_char(m.local, 'MM-DD') = '02-28' AND extract(day FROM m.local::date + 1) = 1)
     )`);
@@ -62,8 +69,11 @@ export interface FriendSuggestion {
   mutual: number;
 }
 
-/** 친구의 친구. 이미 넣었거나, 나에게 요청했거나, 내가 차단했거나 넘긴 사람은 빠진다. 상대의 차단은 거절과 구별되지 않게 여기서 보지 않는다. */
-export async function friendSuggestions(db: DbExecutor, userId: string): Promise<FriendSuggestion[]> {
+/**
+ * 친구의 친구. 「추천에 나 보이기」를 켠 성인만 나온다. 이미 넣었거나, 나에게 요청했거나, 내가 차단했거나 넘긴 사람은 빠진다.
+ * 상대의 차단은 거절과 구별되지 않게 여기서 보지 않는다.
+ */
+export async function friendSuggestions(db: DbExecutor, userId: string, today: string): Promise<FriendSuggestion[]> {
   const res = await db.execute(sql`
     SELECT g.peer_id AS "userId", u.name, p.contact_id AS "contactId", count(DISTINCT f.peer_id)::int AS mutual
     FROM (${friendsView}) f
@@ -71,8 +81,9 @@ export async function friendSuggestions(db: DbExecutor, userId: string): Promise
     JOIN users u ON u.id = g.peer_id
     JOIN pickles p ON p.user_id = g.peer_id
     WHERE f.user_id = ${userId}
+      AND u.suggest_me IS NOT FALSE AND ${adult(sql`${today}::date`)}
       AND NOT EXISTS (SELECT 1 FROM contacts c WHERE c.user_id = f.user_id AND c.peer_user_id = g.peer_id)
-      AND NOT EXISTS (SELECT 1 FROM friend_requests r WHERE r.from_user_id = g.peer_id AND r.to_user_id = f.user_id)
+      AND NOT EXISTS (SELECT 1 FROM friend_requests r WHERE r.from_user_id = g.peer_id AND r.to_user_id = f.user_id AND r.state IN ('pending', 'declined'))
       AND NOT EXISTS (SELECT 1 FROM dismissed_suggestions d WHERE d.user_id = f.user_id AND d.peer_user_id = g.peer_id)
       AND NOT EXISTS (SELECT 1 FROM blocks k WHERE k.user_id = f.user_id AND k.peer_user_id = g.peer_id)
     GROUP BY g.peer_id, u.name, p.contact_id

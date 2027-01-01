@@ -7,4 +7,8 @@
     <string name="sharing_default_invite">透過邀請連上的人</string>
     <string name="sharing_group_empty">沒有人</string>
     <string name="sharing_default_phonebook">通訊錄來的人</string>
+    <string name="sharing_find">尋找好友與生日</string>
+    <string name="sharing_suggest_me">在推薦中顯示我</string>
+    <string name="sharing_birthday">向好友顯示生日</string>
+    <string name="sharing_needs_birth">輸入出生日期後即可使用</string>
 </resources>

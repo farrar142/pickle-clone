@@ -5,7 +5,8 @@ import { contacts, neverItems, peerErrands, tasks, users } from '@pickle/db';
 import { beginTurn, openErrand, postMessage, type PeerDeps } from '@pickle/events';
 import { createTurnRunner } from '@pickle/core/chat/turn.js';
 import { createSpeaker } from '@pickle/core/peer/speaker.js';
-import { scriptedRouter, textReply, toolReply, type Prompt } from '../computerHelpers.js';
+import { runTask } from '../../src/run/task.js';
+import { FakeComputer, scriptedRouter, seedTask, textReply, toolReply, type Prompt } from '../computerHelpers.js';
 import { createEnv, newSettingUser, type Env } from '../helpers.js';
 
 let e: Env;
@@ -66,5 +67,18 @@ describe('이번 일에만', () => {
     const [task] = await e.t.db.insert(tasks).values({ userId: a, title: '문의 남기기', status: 'running' }).returning();
     await ask(a, '이번 문의에는 이사한다고 말해도 돼', task!.id);
     expect((await e.t.db.select().from(tasks).where(eq(tasks.id, task!.id)))[0]!.allowQuote).toBe('이번 문의에는 이사한다고 말해도 돼');
+  });
+
+  it('작업의 답에도 어느 연락처에게든 말하지 않기로 한 줄은 싣지 않는다', async () => {
+    const { a } = await setup();
+    const [contact] = await e.t.db.select({ id: contacts.id }).from(contacts).where(eq(contacts.userId, a));
+    await e.t.db.insert(neverItems).values({ userId: a, contactId: contact!.id, text: '이사' });
+    const { taskId } = await seedTask(e, a, []);
+    await e.t.db.update(tasks).set({ allowQuote: '이번에는 이사한다고 말해도 돼\n점심만 된다고 말해도 돼' }).where(eq(tasks.id, taskId));
+    handler = () => textReply('남겼어요');
+    await runTask({ db: e.t.db, redis: e.redis, router: scripted.router, computer: new FakeComputer() }, taskId);
+    const { system } = scripted.seen.at(-1)!;
+    expect(system).toContain('점심만 된다고');
+    expect(system).not.toContain('이사한다고');
   });
 });

@@ -1,5 +1,5 @@
 {
-  "id": "db84e265-686a-40a9-a068-9e8870ede0ec",
+  "id": "12702efe-d400-4255-bccc-80d9822c3b20",
   "prevId": "bc461056-f8d5-493e-ab7f-6de7742e389e",
   "version": "7",
   "dialect": "postgresql",
@@ -1988,6 +1988,13 @@
           "primaryKey": false,
           "notNull": false
         },
+        "server_sealed": {
+          "name": "server_sealed",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
         "status": {
           "name": "status",
           "type": "text",
@@ -3477,7 +3484,7 @@
       "checkConstraints": {
         "friend_requests_state_check": {
           "name": "friend_requests_state_check",
-          "value": "\"friend_requests\".\"state\" IN ('pending', 'accepted', 'declined')"
+          "value": "\"friend_requests\".\"state\" IN ('pending', 'accepted', 'declined', 'withdrawn')"
         },
         "friend_requests_self_check": {
           "name": "friend_requests_self_check",
@@ -11434,6 +11441,18 @@
           "primaryKey": false,
           "notNull": true,
           "default": true
+        },
+        "suggest_me": {
+          "name": "suggest_me",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "birthday_visible": {
+          "name": "birthday_visible",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": false
         },
         "notify_chat": {
           "name": "notify_chat",
