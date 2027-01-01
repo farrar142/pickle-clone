@@ -525,8 +525,10 @@ async function wantedSecrets(ctx: PcContext, pc: PcSummary, input: PcInput, tain
  * 읽은 글은 버린다.
  */
 async function addressNow(ctx: PcContext, pcId: string, call: PcCall, timeoutMs: number): Promise<string | null> {
-  const { approval: _approval, env: _env, ...rest } = call;
-  const reply = await send(ctx, pcId, { ...rest, id: randomUUID(), seq: -call.seq - 1, tool: 'browser_read', input: {} }, timeoutMs);
+  const read: PcCall = { ...call, id: randomUUID(), seq: -call.seq - 1, tool: 'browser_read', input: {} };
+  delete read.approval;
+  delete read.env;
+  const reply = await send(ctx, pcId, read, timeoutMs);
   return reply.status === 'done' ? (reply.output.pageUrl ?? null) : null;
 }
 

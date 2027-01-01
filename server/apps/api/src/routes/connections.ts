@@ -2,7 +2,6 @@ import { nodeNaver } from '@pickle/core/connect/imap.js';
 import { dropSealedSetup, readSealedSetup } from '@pickle/core/connect/setupSealed.js';
 import { activeNaverSetup, createNaverSetup, giveUpSetup } from '@pickle/core/connect/setupTask.js';
 import { APP_PLATFORMS, type AppPlatform } from '@pickle/protocol';
-import { postMessage } from '@pickle/events';
 // 메일·일정 연결(명세 06 §4·§11). api 는 토큰·비밀번호를 만지지 않는다: 교환·로그인·저장·회수는 worker 의 `connect` 작업이 한다.
 import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, ne, sql } from 'drizzle-orm';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
