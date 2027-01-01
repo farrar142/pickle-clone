@@ -149,9 +149,6 @@
     <string name="vault_log_title">アクセス記録</string>
     <string name="vault_log_protected">保存時に暗号化します</string>
     <string name="vault_log_week">直近7日間</string>
-    <string name="vault_log_login">ログイン</string>
-    <string name="vault_log_card">カード</string>
-    <string name="vault_log_secret">秘密情報</string>
     <string name="vault_log_at_least">%1$d以上</string>
     <string name="vault_log_state">ログイン状態を読み込みました</string>
     <string name="vault_log_state_stored">ログイン状態を保存しました</string>
@@ -179,10 +176,9 @@
     <string name="vault_log_check">改ざん確認</string>
     <string name="vault_log_deleted_item">現在は削除済み</string>
     <string name="vault_log_verified">記録されたときのままです</string>
-    <string name="vault_log_unverified">確認できない記録があります</string>
     <string name="vault_log_row_unverified">この記録は確認できませんでした</string>
     <string name="vault_log_failed">記録を読み込めませんでした</string>
-    <string name="vault_log_incomplete">サーバーの記録が完全でない可能性があります</string>
+    <string name="vault_log_incomplete">サーバー1台の記録が完全ではありません</string>
     <string name="vault_log_check_card">身に覚えのない支払いがないか、カード会社の明細を確認してください。</string>
     <string name="vault_log_settings">設定</string>
     <string name="vault_access_period">アクセス維持期間</string>
@@ -1285,4 +1281,18 @@
     <string name="update_required">Pickleを引き続き使うには、新しいバージョンに更新してください。</string>
     <string name="update_required_action">更新</string>
     <string name="account_suspended">このアカウントは利用停止になっています。</string>
+    <string name="vault_log_action_read">読み取り</string>
+    <string name="vault_log_action_send">送信</string>
+    <string name="vault_log_action_delete">削除</string>
+    <string name="vault_log_action_change">変更</string>
+    <string name="vault_log_all_verified">すべて確認できました</string>
+    <string name="vault_log_missing">記録が%1$d件欠けています</string>
+    <string name="vault_log_unverified_count">確認できない記録が%1$d件あります</string>
+    <string name="vault_log_times">%1$d回</string>
+    <string name="vault_log_request">送ったリクエスト</string>
+    <string name="vault_log_requests">送ったリクエスト一覧</string>
+    <string name="vault_log_no_request">サーバーが値を取り出して送ったため、リクエストの原文はありません</string>
+    <string name="vault_log_account_connected">%1$sを連携</string>
+    <string name="vault_log_account_disconnected">%1$sの連携を解除</string>
+    <string name="vault_log_account_signed_in">%1$sのログインを更新</string>
 </resources>

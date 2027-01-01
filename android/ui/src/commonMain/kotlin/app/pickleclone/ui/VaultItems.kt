@@ -127,6 +127,7 @@ fun PaymentMethods(vault: Vault, editing: String?, onEdit: (String?) -> Unit) {
         openItem = { item, done -> CardDetail(vault, item, done) },
         header = { WalletRow(vault) { walletConnected = it } },
         showEmpty = !walletConnected,
+        banner = true,
     )
 }
 
@@ -227,6 +228,7 @@ private fun VaultItemList(
     openItem: @Composable (VaultItemView, done: () -> Unit) -> Unit,
     header: @Composable () -> Unit = {},
     showEmpty: Boolean = true,
+    banner: Boolean = false,
 ) {
     val revision by vault.revision.collectAsState()
     var attempt by remember { mutableIntStateOf(0) }
@@ -255,6 +257,7 @@ private fun VaultItemList(
                     editing == NEW_ITEM -> KeyGate(vault, subject, Modifier.padding(PickleTheme.spacing.screenHorizontal)) { newItem(done) }
                     item != null -> KeyGate(vault, subject, Modifier.padding(PickleTheme.spacing.screenHorizontal)) { openItem(item, done) }
                     else -> Form {
+                        if (banner) AccessBanner(vault) { onEdit(ACCESS_LOG) }
                         header()
                         if (s.value.isEmpty() && showEmpty) {
                             Text(
@@ -269,7 +272,7 @@ private fun VaultItemList(
                         KeyGate(vault, subject, Modifier.padding(PickleTheme.spacing.screenHorizontal)) {
                             AddButton(stringResource(add), { onEdit(NEW_ITEM) })
                         }
-                        AccessLogRow { onEdit(ACCESS_LOG) }
+                        if (!banner) AccessLogRow { onEdit(ACCESS_LOG) }
                         AdminNote()
                     }
                 }
@@ -278,7 +281,7 @@ private fun VaultItemList(
     }
 }
 
-/** 세 목록 화면에서 접근 기록으로 가는 줄. */
+/** 비밀 정보·개인 정보 화면에서 접근 기록으로 가는 줄. */
 @Composable
 internal fun AccessLogRow(onClick: () -> Unit) {
     ListRow(stringResource(Res.string.vault_log_title), onClick = onClick, trailing = { Chevron() })
