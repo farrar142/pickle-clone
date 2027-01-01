@@ -21,7 +21,7 @@ export interface RealResultInput {
   label: string;
   kind: PhoneCallKind | null;
   status: PhoneCallStatus;
-  outcome: PhoneOutcome | null;
+  outcome: PhoneOutcome | 'busy' | null;
   result: PhoneResult | null;
   answered: boolean;
   connectedSeconds: number;
@@ -60,7 +60,7 @@ const answerWords = (p: RealResultInput): string => {
   return heard && `상대: 「${heard}」`;
 };
 
-const STATUS_WORD: Partial<Record<PhoneCallStatus, string>> = { completed: '통화 종료', no_answer: '응답 없음', declined: '거절됨', failed: '연결 실패' };
+const STATUS_WORD: Partial<Record<PhoneCallStatus, string>> = { completed: '통화 종료', no_answer: '응답 없음', declined: '안 받음', failed: '연결 실패' };
 /** 일이 끝까지 안 됐을 때의 글. 예약·변경·취소, 묻기, 전하기. */
 function unfinished(kind: PhoneCallKind | null): { check: string; broken: string } {
   if (kind === 'ask') return { check: '답을 못 들었어요. 직접 확인해 주세요.', broken: '답을 다 못 들었을 수 있으니 확인해 주세요.' };
@@ -73,13 +73,13 @@ function line(p: RealResultInput): string {
   const { check, broken } = unfinished(p.kind);
   const brokenText = `전화가 중간에 끊겼어요. ${broken}`;
   const direct = p.personal ? ' 전하지 못했어요. 직접 연락해 주세요.' : '';
-  if (p.status === 'no_answer') return named(`전화를 받지 않았어요.${direct}`);
-  if (p.status === 'declined') return named(`통화 중이거나 거절했어요.${direct}`);
+  if (p.status === 'no_answer') return named(`전화에 응답이 없었어요.${direct}`);
+  if (p.status === 'declined') return named(p.outcome === 'busy' ? `통화 중이라 못 받았어요.${direct}` : `전화를 받지 않았어요.${direct}`);
   if (p.status === 'failed') {
     if (p.outcome === 'wrong_number') return '없는 번호예요. 번호를 확인해 주세요.';
     return p.answered ? brokenText : '전화가 연결되지 않았어요. 잠시 뒤 다시 부탁해 주세요.';
   }
-  const result: PhoneResult = p.result ?? { outcome: p.outcome ?? 'cut', agreed: 'unclear' };
+  const result: PhoneResult = p.result ?? { outcome: (p.outcome === 'busy' ? null : p.outcome) ?? 'cut', agreed: 'unclear' };
   if (result.numberAsked) return named(`${NUMBER_ASKED_TEXT}. ${check}`);
   // 상대가 끊은 통화는 기록 화면과 같은 글에 상대의 말을 붙인다.
   if (result.endedBy === 'other' && (result.outcome === 'cut' || result.outcome === 'done' || result.outcome === 'not_done')) {

@@ -154,7 +154,7 @@ class SideMenuTest {
         openMenu()
         inMenu("식당").assertExists()
         rule.onNodeWithText("응답 없음", substring = true).assertExists()
-        rule.onNodeWithText("거절됨", substring = true).assertExists()
+        rule.onNodeWithText("안 받음", substring = true).assertExists()
         rule.onNodeWithText("통화 중", substring = true).assertExists()
     }
 

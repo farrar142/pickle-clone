@@ -539,13 +539,13 @@ fun ChatHomeScreen(
                 // 통화 걸기의 권한 런처는 채팅 탭에서만 산다. 다른 탭에 있는 동안 온 결과로 통화를 시작하지 않는다.
                 AppTab.Chat -> {
                     val startCall = rememberStartCall()
-                    // 통화가 되는지 답이 온 뒤에 한 번 쓴다. 답을 못 받으면 다시 이어질 때 묻는다.
+                    // 통화가 되는지 답이 온 뒤에 한 번 쓴다. 걸기 전에 확인한다. 답을 못 받으면 다시 이어질 때 묻는다.
                     androidx.compose.runtime.LaunchedEffect(widgetRequest, locked, state.connection) {
                         if (widgetRequest?.open != WidgetOpen.Call || locked) return@LaunchedEffect
                         val entry = call
                         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
                             val answer = if (entry == null) null else entry.availability() ?: return@repeatOnLifecycle
-                            if (widgetRequests?.take(widgetRequest) == WidgetOpen.Call && answer?.enabled == true) startCall?.invoke(pickleName ?: ownName)
+                            if (widgetRequests?.take(widgetRequest) == WidgetOpen.Call && answer?.enabled == true && entry?.calls?.state?.value.let { it == null || it.phase == CallPhase.Ended }) askCall = true
                         }
                     }
                     // 통화가 꺼진 서버면 채팅만 둔다. 나중에 켜졌을 때 묻지 않는다.

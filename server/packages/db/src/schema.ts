@@ -60,6 +60,9 @@ export const users = pgTable('users', {
   /** 「새 친구 요청」·「친구 요청 수락됨」(명세 21 §6). */
   notifyFriendRequest: boolean('notify_friend_request').notNull().default(true),
   notifyFriendAccept: boolean('notify_friend_accept').notNull().default(true),
+  /** 「추천에 나 보이기」·「생일을 친구에게 보이기」. null 이면 나이에 따른 기본값이다(명세 21 §16.16). */
+  suggestMe: boolean('suggest_me'),
+  birthdayVisible: boolean('birthday_visible'),
   /** 피클과의 대화 알림(명세 21 §16.1). 끄면 대화에 올라온 글의 알림을 보내지 않는다. 허락·입력 요청은 간다. */
   notifyChat: boolean('notify_chat').notNull().default(true),
   /** 「피클 개선에 함께하기」(명세 21 §16.23). 기본 꺼짐. */
@@ -639,7 +642,7 @@ export const friendRequests = pgTable(
     id: id(),
     fromUserId: userRef('from_user_id'),
     toUserId: userRef('to_user_id'),
-    state: text('state').$type<'pending' | 'accepted' | 'declined'>().notNull().default('pending'),
+    state: text('state').$type<'pending' | 'accepted' | 'declined' | 'withdrawn'>().notNull().default('pending'),
     /** 마지막으로 「새 친구 요청」을 알린 때. */
     notifiedAt: ts('notified_at'),
     createdAt: createdAt(),
@@ -647,7 +650,7 @@ export const friendRequests = pgTable(
   (t) => [
     uniqueIndex('friend_requests_pair_key').on(sql`least(${t.fromUserId}, ${t.toUserId})`, sql`greatest(${t.fromUserId}, ${t.toUserId})`),
     index('friend_requests_to_idx').on(t.toUserId, t.state),
-    check('friend_requests_state_check', sql`${t.state} IN ('pending', 'accepted', 'declined')`),
+    check('friend_requests_state_check', sql`${t.state} IN ('pending', 'accepted', 'declined', 'withdrawn')`),
     check('friend_requests_self_check', sql`${t.fromUserId} <> ${t.toUserId}`),
   ],
 );
@@ -902,8 +905,6 @@ export const connections = pgTable(
     granted: jsonb('granted'),
     keyRecord: jsonb('key_record'),
     bind: text('bind'),
-    /** 서버가 만든 기록(설정 맡기기, 명세 21 §10). 앱의 `bind` 서명 없이 연다. */
-    serverSealed: boolean('server_sealed').notNull().default(false),
     status: text('status').$type<'connected' | 'reconnect' | 'disconnecting'>().notNull().default('connected'),
     cursors: jsonb('cursors'),
     nextSyncAt: ts('next_sync_at'),
@@ -1330,7 +1331,7 @@ export const phoneCalls = pgTable(
     contactId: uuid('contact_id').references(() => contacts.id, { onDelete: 'set null' }),
     label: text('label').notNull(),
     purpose: text('purpose').notNull(),
-    terms: jsonb('terms').$type<{ date?: string; time?: string; people?: number; name?: string; items?: string; dates?: string[]; timeTo?: string; timeFrom?: string; times?: string[]; anyTime?: boolean; shown?: string; slots?: Array<{ date: string; time?: string; timeTo?: string; timeFrom?: string; times?: string[]; anyTime?: boolean }> }>().notNull().default({}),
+    terms: jsonb('terms').$type<{ date?: string; time?: string; people?: number; name?: string; items?: string; dates?: string[]; timeTo?: string; timeFrom?: string; times?: string[]; anyTime?: boolean; shown?: string; wake?: boolean; slots?: Array<{ date: string; time?: string; timeTo?: string; timeFrom?: string; times?: string[]; anyTime?: boolean }> }>().notNull().default({}),
     /** 아래 `kind`~`number_hash` 는 실제 전화(`practice = false`)에만 값이 있다(명세 14 §14). */
     kind: text('kind').$type<'book' | 'change' | 'cancel' | 'ask' | 'tell'>(),
     /** `change`·`cancel` 의 지금 예약. 확정 허용 범위가 아니다. */
@@ -1360,7 +1361,8 @@ export const phoneCalls = pgTable(
     status: text('status')
       .$type<'awaiting_approval' | 'scheduled' | 'queued' | 'calling' | 'dialing' | 'active' | 'waiting_owner' | 'completed' | 'no_answer' | 'declined' | 'failed' | 'cancelled'>()
       .notNull(),
-    outcome: text('outcome').$type<PhoneOutcomeValue>(),
+    /** `busy` 는 상대가 통화 중이라 거절로 끝난 전화다. */
+    outcome: text('outcome').$type<PhoneOutcomeValue | 'busy'>(),
     result: jsonb('result').$type<{ outcome: PhoneOutcomeValue; agreed: 'yes' | 'no' | 'unclear'; date?: string; time?: string; price?: number }>(),
     title: text('title'),
     archivedAt: ts('archived_at'),

@@ -40,8 +40,7 @@ import { type Envelope,
   publishEvent,
   readMyPhoneNumber,
   settlePhoneUsage,
-  neverTexts,
-} from '@pickle/events';
+  neverTexts, userLocale } from '@pickle/events';
 import { SHARE_NUMBER_LABEL, NUMBER_ASKED_TEXT, isBookingKind,
   asksForSecret,
   isSecretFact,
@@ -102,7 +101,8 @@ import { callbackWords, asksForNumber,
   acceptsCancel,
 } from '@pickle/core/phone/realRules.js';
 import type { PhoneSessionDeps } from './phoneSession.js';
-import { BLOCKED_TEXT, cleanQuestion, heardPart, SaySentences, SentenceBuffer } from './text.js';
+import { ttsIn } from './spokenLanguage.js';
+import { BLOCKED_TEXT, cleanQuestion, heardPart, SaySentences, SentenceBuffer, WAKE_BYE_TEXT, wakeText } from './text.js';
 import { bufferedSound, hasSwitched } from './tts.js';
 import { END_SILENCE_MS } from './vad.js';
 import { answerHeard } from '@pickle/core/phone/realPhoneResult.js';
@@ -188,7 +188,7 @@ const callOf = (calls: Calls, name: string) => calls.find((c) => c.name === name
 const inputOf = (calls: Calls, name: string) => (callOf(calls, name)?.input ?? {}) as Record<string, unknown>;
 
 export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string; callId: string }, room: RoomSession, stop?: AbortSignal): Promise<void> {
-  const { db, redis, clock, tts } = deps;
+  const { db, redis, clock } = deps;
   const { userId, callId } = call;
   const [phone] = await db.select().from(phoneCalls).where(and(eq(phoneCalls.callId, callId), eq(phoneCalls.userId, userId)));
   if (!phone) return;
@@ -201,11 +201,12 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
   const pressedValues: string[] = [];
   let terms = phone.terms as PhoneTerms;
 
+  const [contact] = phone.contactId ? await db.select({ peer: contacts.peerUserId, note: contacts.note }).from(contacts).where(and(eq(contacts.id, phone.contactId), eq(contacts.userId, userId))) : [];
   const [[owner], [pickle], never, spoken, [usage]] = await Promise.all([
     db.select({ name: users.name, timezone: users.timezone }).from(users).where(eq(users.id, userId)),
     db.select({ name: pickles.name }).from(pickles).where(eq(pickles.userId, userId)),
     // 그 연락처에게 거는 전화면 그 사람에게만 말하지 않는 것도 든다.
-    (phone.contactId ? db.select({ peer: contacts.peerUserId }).from(contacts).where(eq(contacts.id, phone.contactId)) : Promise.resolve([])).then(([c]) => neverTexts(db, userId, c?.peer)),
+    neverTexts(db, userId, contact?.peer),
     db.select({ seq: phoneLines.seq, speaker: phoneLines.speaker, text: phoneLines.text }).from(phoneLines).where(eq(phoneLines.phoneCallId, phoneCallId)).orderBy(asc(phoneLines.seq)),
     db.select({ reserved: phoneUsage.reservedMinutes }).from(phoneUsage).where(eq(phoneUsage.callId, callId)),
   ]);
@@ -222,10 +223,12 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
   /** 검사에 「주인이 한 것」으로 주는 글. 상대의 말은 넣지 않는다. */
   const ownerSaid = [phone.purpose, spokenTerms(terms), existingText, ...disclose, myNumber ?? ''].filter(Boolean);
   const guard = deps.guard ?? createOutboundGuard(deps.router);
+  const locale = await userLocale(db, userId);
   const router = () => {
     const { provider } = pickRouter(deps.router, userId);
     return deps.router.use?.(provider, userId, { noOverflow: true }) ?? deps.router;
   };
+  const tts = ttsIn(deps.tts, router, locale);
 
   const transcript: Array<{ speaker: 'pickle' | 'other'; text: string }> = spoken.map((l) => ({ speaker: l.speaker as 'pickle' | 'other', text: l.text }));
   let seq = spoken.at(-1)?.seq ?? 0;
@@ -281,7 +284,7 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
     now: () => clock.now(),
     // 되읽은 값은 모델·기록·질문 카드에 가기 전에 가린다.
     transcribe: async (pcm) => {
-      const heard = await (transcribe ??= transcriber(deps.stt.open('ko').then((s) => (session = s)), clock))(pcm);
+      const heard = await (transcribe ??= transcriber(deps.stt.open(locale).then((s) => (session = s)), clock))(pcm);
       return heard === null ? null : maskPressed(heard, pressedValues);
     },
     tick,
@@ -354,7 +357,7 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
   async function inspect(text: string): Promise<string | null> {
     if (fixed.has(text)) return hitsNever(text, never) ? BLOCKED_TEXT : text;
     try {
-      const verdict = await guard.check({ userId, text, never, note: '', owner: ownerSaid });
+      const verdict = await guard.check({ userId, text, never, note: contact?.note ?? '', owner: ownerSaid });
       return verdict.ok ? verdict.text : BLOCKED_TEXT;
     } catch (e) {
       logErrorKind('voice_phone_guard_failed', { phoneCallId }, e);
@@ -472,6 +475,8 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
 
   /** 신호가 가는 동안 만든다(명세 14 §8.7). 발신은 기다리지 않는다. 지금 할 말의 검사가 밀리지 않게 먼저 쓸 것부터 차례로 만든다. */
   function prepare(): void {
+    // 본인에게 거는 전화는 용건이 없다.
+    if (terms.wake) return;
     // 날짜가 여럿인 카드는 어느 날로 정해질지 몰라 날마다 만든다.
     const days = (terms.dates?.length ?? 0) > 1 ? terms.dates!.map((d) => (terms.slots ? termsOn(terms, d) : { ...terms, dates: [d] })) : [terms];
     const readBacks = kind === 'tell' ? [] : days.flatMap((t) => {
@@ -523,6 +528,7 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
 
   const context = (lines: typeof transcript, instruction?: string) =>
     buildRealPhoneContext({
+      locale,
       ...(keypad.length > 0 ? { keypad: keypad.map((k) => ({ name: k.label, pressed: !!k.pressedAt })) } : {}),
       pickleName: pickle?.name ?? '피클',
       ownerName,
@@ -1648,8 +1654,26 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
     return finish({ outcome: confirmation.pending ? 'done' : 'not_done', agreed: 'unclear' }, false);
   }
 
+  /** 본인에게 거는 정해 둔 전화: 할 말을 하고, 대답이 없으면 한 번 더 말한 뒤 끊는다. */
+  async function wake(first: Utterance | null): Promise<never> {
+    const text = wakeText(phone!.purpose);
+    let heard = first;
+    for (let said = 0; said < 2; said++) {
+      // 음성 사서함이거나 그만 걸라고 하면 그대로 끝낸다. 거절한 번호에는 다시 걸지 않는다.
+      if (heard && hasAnnounceMarker(heard.text)) return finish({ outcome: 'voicemail', agreed: 'unclear' }, false);
+      if (heard && (await classifyRefusal([heard.text]))) return finish({ outcome: 'refused', agreed: 'unclear' }, false);
+      if (said === 1 && heard) break;
+      ear.skip();
+      await speak(text, 'solid');
+      heard = await next(REAL_TIMING.afterCheckMs);
+    }
+    await speak(WAKE_BYE_TEXT, 'solid');
+    return end({ kind: 'result', result: { outcome: 'done', agreed: 'unclear' } });
+  }
+
   async function talk(): Promise<never> {
     const first = await next(REAL_TIMING.firstWordMs);
+    if (terms.wake) return wake(first);
     await purpose(await introduce(first));
     for (;;) {
       await converse(await listen());
@@ -1734,7 +1758,7 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
           .set({
             endedAt: now,
             ...(unanswered
-              ? { status: unanswered.kind, ...(unanswered.kind === 'failed' && unanswered.reason === 'unknown_number' ? { outcome: 'wrong_number' as const } : {}) }
+              ? { status: unanswered.kind, ...(unanswered.kind === 'failed' && unanswered.reason === 'unknown_number' ? { outcome: 'wrong_number' as const } : {}), ...(unanswered.kind === 'declined' && unanswered.busy ? { outcome: 'busy' as const } : {}) }
               : failed
                 ? { status: 'failed' as const }
                 : { status: 'completed' as const, outcome: result.outcome, result }),

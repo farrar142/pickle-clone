@@ -169,7 +169,7 @@ export function registerTaskRoutes(app: FastifyInstance, ctx: AppContext): void 
       .limit(HISTORY_PAGE + 1);
     const all: HistoryItem[] = [
       ...made.map((t): HistoryItem => ({ kind: 'task', id: t.id, title: t.title ?? UNTITLED, status: viewStatus(t, ended.get(t.id)), at: t.queuedAt.toISOString() })),
-      ...called.map((p): HistoryItem => ({ kind: 'phone', id: p.id, title: p.title ?? p.label, status: p.status, resultLabel: phoneResultLabel({ kind: p.kind, status: p.status, result: p.result, answered: !!p.answeredAt }), at: (p.calledAt ?? p.createdAt).toISOString() })),
+      ...called.map((p): HistoryItem => ({ kind: 'phone', id: p.id, title: p.title ?? p.label, status: p.status, resultLabel: phoneResultLabel({ kind: p.kind, status: p.status, result: p.result, answered: !!p.answeredAt, busy: p.outcome === 'busy' }), at: (p.calledAt ?? p.createdAt).toISOString() })),
     ].sort((a, b) => b.at.localeCompare(a.at) || b.id.localeCompare(a.id));
     const items = all.slice(0, HISTORY_PAGE);
     const last = items.at(-1);

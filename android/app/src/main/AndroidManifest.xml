@@ -37,6 +37,8 @@
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <!-- 통화를 시스템 통화로 올려 헤드셋·차량 단추를 받는다. -->
+    <uses-permission android:name="android.permission.MANAGE_OWN_CALLS" />
     <!-- 위젯의 배경음악·타이머(명세 21 §16.32). -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />

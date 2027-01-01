@@ -117,6 +117,7 @@ import app.pickleclone.ui.resources.phone_status_declined
 import app.pickleclone.ui.resources.phone_status_failed
 import app.pickleclone.ui.resources.phone_status_no_answer
 import app.pickleclone.ui.resources.phone_status_queued
+import app.pickleclone.ui.resources.phone_status_ringing
 import app.pickleclone.ui.resources.phone_unarchive
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.filter
@@ -270,7 +271,8 @@ private val REDIALABLE = ENDED + "cancelled"
 private fun statusText(status: String): StringResource? = when (status) {
     "scheduled" -> Res.string.phone_status_scheduled
     "queued" -> Res.string.phone_status_queued
-    "calling", "dialing" -> Res.string.phone_status_calling
+    "calling" -> Res.string.phone_status_calling
+    "dialing" -> Res.string.phone_status_ringing
     "active" -> Res.string.phone_status_active
     "waiting_owner" -> Res.string.phone_status_waiting_owner
     "completed" -> Res.string.phone_status_completed
@@ -354,7 +356,8 @@ fun PhoneRecordScreen(id: String, onBack: () -> Unit) {
             val side = Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal)
             FlowRow(side.fillMaxWidth().padding(vertical = PickleTheme.spacing.sm), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text(stringResource(if (call.inbound) Res.string.phone_inbound_call else if (call.practice) Res.string.phone_practice_call else Res.string.phone_real_call), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-                statusText(call.status)?.let { Text(stringResource(it), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                // 거절은 통화 중이라 못 받은 것과 갈라 서버가 적은 말을 쓴다.
+                (call.resultLabel.takeIf { call.status == "declined" } ?: statusText(call.status)?.let { stringResource(it) })?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             }
             val lines = detail?.lines.orEmpty()
             val found = LocalFoundLine.current

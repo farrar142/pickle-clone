@@ -1,26 +1,28 @@
-// 네이버 메일 설정 맡기기(명세 21 §10): 모델 없이 스크립트가 만들고, 앱 비밀번호는 어디에도 남지 않는다. IMAP 은 가짜 서버, 화면은 가짜.
+// 네이버 메일 설정 맡기기(명세 21 §10): 모델 없이 스크립트가 만들고, 앱 비밀번호는 휴대폰의 키로 잠가 넘긴다. 화면은 가짜.
+import { randomBytes } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { NaverSetup, SetupStop } from '@pickle/computer';
 import { FakeComputerHost, FakeLiveStream, FakeTakeoverScreen } from '@pickle/computer/testing';
 import { cards, connections, events, messages, permissionRequests, tasks, taskSteps, vaultKeys } from '@pickle/db';
 import { closeTakeover } from '@pickle/events';
-import { loadConnectSettings } from '@pickle/protocol';
+import { loadConnectSettings, NAVER_SETUP_SEAL_INFO } from '@pickle/protocol';
 import { FakeSecretVault } from '@pickle/vault/testing';
 import { DEV_IMAP_ACCOUNT, startDevImap, type DevImap } from '../../../api/src/dev/devImap.js';
 import { linkFeature } from '@pickle/core/automation/link.js';
-import { openNaverMail } from '@pickle/core/connect/imap.js';
+import { dropSealedSetup, readSealedSetup } from '@pickle/core/connect/setupSealed.js';
 import { activeNaverSetup, createNaverSetup } from '@pickle/core/connect/setupTask.js';
 import type { FeatureDeps } from '@pickle/core/base/feature.js';
 import { interruptTask } from '@pickle/core/task/interrupt.js';
 import { runTask, type TaskDeps } from '../../src/run/task.js';
 import { FakeComputer, scriptedRouter, textReply } from '../computerHelpers.js';
+import { hpkeOpen, x25519PublicOf } from '@pickle/vault';
 import { collectEvents, createEnv, newSettingUser, type Env } from '../helpers.js';
 
 /** 가짜 설정 화면. 시험이 2단계 인증과 로그인 상태를 고른다. */
 const page = { twoFactor: 'on' as 'on' | 'off', loggedOut: false, made: [] as string[] };
 const script: NaverSetup = {
-  enableMail: async (): Promise<{ email: string } | SetupStop> => (page.loggedOut ? 'needs_user' : { email: DEV_IMAP_ACCOUNT.email }),
+  enableMail: async (): Promise<{ email: string | null } | SetupStop> => (page.loggedOut ? 'needs_user' : { email: DEV_IMAP_ACCOUNT.email }),
   twoFactor: async () => page.twoFactor,
   createAppPassword: async (name) => {
     page.made.push(name);
@@ -39,13 +41,15 @@ let e: Env;
 let imap: DevImap;
 let feature: FeatureDeps;
 const vault = new FakeSecretVault();
+const privateKey = randomBytes(32);
+const phone = { privateKey, publicKey: x25519PublicOf(privateKey).toString('base64url') };
 const scripted = scriptedRouter(() => textReply('끝'));
 
 beforeAll(async () => {
   e = await createEnv();
   imap = await startDevImap({ host: '127.0.0.1', port: 0, httpPort: 0 });
   const connect = loadConnectSettings({ CONNECTIONS_ENABLED: '1', VAULT_GATE_URL: 'http://gate', DEV_IMAP_ALLOW: '1', NAVER_IMAP_HOST: '127.0.0.1', NAVER_IMAP_PORT: String(imap.port), NAVER_SETUP_ENABLED: '1' });
-  feature = { db: e.t.db, redis: e.redis, now: () => new Date(), router: undefined as never, connect, queues: e.queues, vault, push: { sendNotice: async () => {} } as never };
+  feature = { db: e.t.db, redis: e.redis, now: () => new Date(), router: undefined as never, connect, queues: e.queues, vault, push: { sendNotice: async () => {}, sendTaskDone: async () => {} } as never };
 });
 afterAll(async () => {
   imap.close();
@@ -64,7 +68,7 @@ const deps = (): TaskDeps => ({
 });
 /** api 처럼 작업을 만들고 worker 의 일로 줄 세운다. */
 const ask = async (userId: string) => {
-  const made = await createNaverSetup(feature, { userId, connectionId: null });
+  const made = await createNaverSetup(feature, { userId, connectionId: null, publicKey: phone.publicKey });
   if (made.created) await linkFeature.connectJobs!.naver_setup!(feature, { kind: 'naver_setup', userId, taskId: made.taskId });
   return made.taskId;
 };
@@ -94,16 +98,22 @@ const answer = (requestId: string, result: 'done' | 'dismissed') => closeTakeove
 const linkedRows = (userId: string) => e.t.db.select().from(connections).where(eq(connections.userId, userId));
 
 describe('네이버 메일 설정 맡기기', () => {
-  it('연결을 만들고, 앱 비밀번호는 모델·작업 기록·카드·말풍선·로그에 없다', async () => {
+  it('잠근 비밀번호만 넘기고, 풀린 값은 모델·작업 기록·카드·말풍선·로그·Redis 에 없다', async () => {
     const logs: unknown[] = [];
     const spies = (['log', 'warn', 'error', 'info'] as const).map((m) => vi.spyOn(console, m).mockImplementation((...a) => void logs.push(a)));
-    const { userId, task, said } = await run();
+    const { userId, taskId, task, said } = await run();
     spies.forEach((s) => s.mockRestore());
     expect(task.status).toBe('succeeded');
     expect(said).toContain('2단계 인증을 끄면');
-    const [row] = await linkedRows(userId);
-    expect(row).toMatchObject({ provider: 'naver', accountEmail: DEV_IMAP_ACCOUNT.email, status: 'connected', serverSealed: true, bind: null });
     expect(page.made).toEqual(['Pickle']);
+    // 연결은 휴대폰이 만든다.
+    expect(await linkedRows(userId)).toEqual([]);
+    const sealed = (await readSealedSetup(e.redis, userId, taskId))!;
+    expect(sealed).toMatchObject({ email: DEV_IMAP_ACCOUNT.email, connectionId: null });
+    const opened = hpkeOpen(phone.privateKey, Buffer.from(sealed.enc, 'base64url'), NAVER_SETUP_SEAL_INFO, `${userId}\n${taskId}`, Buffer.from(sealed.ct, 'base64url'));
+    expect(opened.toString()).toBe(DEV_IMAP_ACCOUNT.password);
+    expect(await e.redis.ttl(`naver_setup:sealed:${userId}:${taskId}`)).toBeLessThanOrEqual(600);
+    const keys = await e.redis.keys('naver_setup:*');
     const kept = [
       scripted.seen,
       logs,
@@ -112,15 +122,26 @@ describe('네이버 메일 설정 맡기기', () => {
       await e.t.db.select().from(cards),
       await e.t.db.select().from(messages),
       await e.t.db.select().from(events),
-      row,
+      await Promise.all(keys.map((k) => e.redis.get(k))),
+      await e.queues.connect.getDelayed(),
     ];
     expect(JSON.stringify(kept)).not.toContain(DEV_IMAP_ACCOUNT.password);
     expect(scripted.seen).toEqual([]);
+  });
 
-    // 앱의 서명(bind) 없이 연다. 사용자의 키가 바뀌었으면 열지 않는다.
-    await (await openNaverMail(feature, { userId, connectionId: row!.id, context: '시험' })).close();
-    await e.t.db.update(vaultKeys).set({ keyId: 'fake-other' }).where(eq(vaultKeys.userId, userId));
-    await expect(openNaverMail(feature, { userId, connectionId: row!.id, context: '시험' })).rejects.toMatchObject({ reason: 'reconnect' });
+  it('받지 않은 채 시간이 지나면 지우고 다시 하라고 알린다. 받은 뒤에는 알리지 않는다', async () => {
+    const { userId, taskId } = await run();
+    const expire = () => linkFeature.connectJobs!.naver_setup_expire!(feature, { kind: 'naver_setup_expire', userId, taskId });
+    await expire();
+    await expire();
+    expect(await readSealedSetup(e.redis, userId, taskId)).toBeNull();
+    const told = (await e.t.db.select().from(messages).where(eq(messages.userId, userId))).filter((m) => (m.body as { text?: string }).text?.includes('시간이 지나'));
+    expect(told).toHaveLength(1);
+
+    const got = await run();
+    await dropSealedSetup(e.redis, got.userId, got.taskId);
+    await linkFeature.connectJobs!.naver_setup_expire!(feature, { kind: 'naver_setup_expire', userId: got.userId, taskId: got.taskId });
+    expect((await e.t.db.select().from(messages).where(eq(messages.userId, got.userId))).map((m) => JSON.stringify(m.body)).join()).not.toContain('시간이 지나');
   });
 
   it('로그인은 화면을 넘겨 받고 이어 간다', async () => {
@@ -130,7 +151,7 @@ describe('네이버 메일 설정 맡기기', () => {
       await answer(requestId, 'done');
     });
     expect(task.status).toBe('succeeded');
-    expect(await linkedRows(userId)).toHaveLength(1);
+    expect(await readSealedSetup(e.redis, userId, (await e.t.db.select().from(tasks).where(eq(tasks.userId, userId)))[0]!.id)).not.toBeNull();
   });
 
   it('2단계 인증이 꺼진 채면 만들지 않고, 그만두면 연결하지 않는다', async () => {
