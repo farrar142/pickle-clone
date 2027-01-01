@@ -1,5 +1,7 @@
 // 지메일·구글 캘린더 읽기 어댑터(명세 06 §12). 조회만 한다. 응답 본문과 검색어는 로그에 남기지 않는다.
 import { randomUUID } from 'node:crypto';
+import type { AuthedFetch } from '@pickle/core/connect/authed.js';
+import { ConnectionClosed } from '@pickle/core/connect/closed.js';
 import { instantOf, type MailAction } from '@pickle/protocol';
 import type { CalendarEvent, CalendarSource, MailMessage, MailQuery, MailSink, MailSource, MailSummary } from './mail.js';
 import { MailNotSent, type OutgoingMail } from './mail.js';
@@ -23,12 +25,13 @@ export function apiFailed(api: 'gmail' | 'calendar', status: number): void {
   if (status !== 404) console.warn('[worker] 구글 API 실패', { api, status });
 }
 
-export async function get<T>(url: URL, accessToken: string): Promise<T> {
+export async function get<T>(url: URL, call: AuthedFetch): Promise<T> {
   const api = url.pathname.includes('calendar') ? 'calendar' : 'gmail';
   let res: Response;
   try {
-    res = await fetch(url, { headers: { authorization: `Bearer ${accessToken}` }, redirect: 'error', signal: AbortSignal.timeout(TIMEOUT_MS) });
-  } catch {
+    res = await call(url, { redirect: 'error', signal: AbortSignal.timeout(TIMEOUT_MS) });
+  } catch (e) {
+    if (e instanceof ConnectionClosed) throw e;
     apiFailed(api, 0);
     throw new GoogleApiError(0);
   }
@@ -111,13 +114,13 @@ function searchOf(q: MailQuery): string {
   ].filter(Boolean).join(' ');
 }
 
-export function gmailSource(baseUrl: string, accessToken: string): MailSource {
+export function gmailSource(baseUrl: string, call: AuthedFetch): MailSource {
   const api = `${baseUrl.replace(/\/+$/, '')}/gmail/v1/users/me`;
   const one = async (id: string, format: 'metadata' | 'full'): Promise<GmailMessage | null> => {
     const query: Array<[string, string]> = [['format', format]];
     if (format === 'metadata') for (const h of ['From', 'Subject']) query.push(['metadataHeaders', h]);
     try {
-      return await get<GmailMessage>(withQuery(`${api}/messages/${encodeURIComponent(id)}`, query), accessToken);
+      return await get<GmailMessage>(withQuery(`${api}/messages/${encodeURIComponent(id)}`, query), call);
     } catch (e) {
       if (e instanceof GoogleApiError && e.status === 404) return null;
       throw e;
@@ -125,7 +128,7 @@ export function gmailSource(baseUrl: string, accessToken: string): MailSource {
   };
   const list = async (q: MailQuery): Promise<string[]> => {
     if (q.thread) {
-      const t = await get<{ messages?: GmailMessage[] }>(withQuery(`${api}/threads/${encodeURIComponent(q.thread)}`, [['format', 'minimal']]), accessToken);
+      const t = await get<{ messages?: GmailMessage[] }>(withQuery(`${api}/threads/${encodeURIComponent(q.thread)}`, [['format', 'minimal']]), call);
       return (t.messages ?? []).map((m) => m.id).reverse().slice(0, q.limit);
     }
     const ids: string[] = [];
@@ -133,14 +136,14 @@ export function gmailSource(baseUrl: string, accessToken: string): MailSource {
     do {
       const got = await get<{ messages?: Array<{ id: string }>; nextPageToken?: string }>(
         withQuery(`${api}/messages`, [['q', searchOf(q)], ['maxResults', String(Math.min(q.limit - ids.length, 500))], ...(page ? [['pageToken', page] as [string, string]] : [])]),
-        accessToken,
+        call,
       );
       ids.push(...(got.messages ?? []).map((m) => m.id));
       page = got.nextPageToken;
     } while (page && ids.length < q.limit);
     return ids.slice(0, q.limit);
   };
-  const position = async (): Promise<string> => (await get<{ historyId: string }>(new URL(`${api}/profile`), accessToken)).historyId;
+  const position = async (): Promise<string> => (await get<{ historyId: string }>(new URL(`${api}/profile`), call)).historyId;
 
   return {
     list,
@@ -169,7 +172,7 @@ export function gmailSource(baseUrl: string, accessToken: string): MailSource {
         mime: p.mimeType ?? 'application/octet-stream',
         size: p.body!.size ?? Buffer.from(p.body!.data ?? '', 'base64url').byteLength,
         load: async () => {
-          const data = p.body!.data ?? (await get<{ data: string }>(new URL(`${api}/messages/${encodeURIComponent(id)}/attachments/${encodeURIComponent(p.body!.attachmentId!)}`), accessToken)).data;
+          const data = p.body!.data ?? (await get<{ data: string }>(new URL(`${api}/messages/${encodeURIComponent(id)}/attachments/${encodeURIComponent(p.body!.attachmentId!)}`), call)).data;
           return Buffer.from(data, 'base64url');
         },
       }));
@@ -178,7 +181,7 @@ export function gmailSource(baseUrl: string, accessToken: string): MailSource {
       const query: Array<[string, string]> = [['format', 'metadata'], ...['From', 'Reply-To', 'To', 'Cc', 'Subject', 'Message-ID', 'References'].map((h) => ['metadataHeaders', h] as [string, string])];
       let m: GmailMessage;
       try {
-        m = await get<GmailMessage>(withQuery(`${api}/messages/${encodeURIComponent(id)}`, query), accessToken);
+        m = await get<GmailMessage>(withQuery(`${api}/messages/${encodeURIComponent(id)}`, query), call);
       } catch (e) {
         if (e instanceof GoogleApiError && e.status === 404) return null;
         throw e;
@@ -194,7 +197,7 @@ export function gmailSource(baseUrl: string, accessToken: string): MailSource {
         do {
           const got = await get<{ history?: Array<{ messagesAdded?: Array<{ message: { id: string; labelIds?: string[] } }> }>; historyId: string; nextPageToken?: string }>(
             withQuery(`${api}/history`, [['startHistoryId', cursor], ['historyTypes', 'messageAdded'], ['labelId', 'INBOX'], ...(page ? [['pageToken', page] as [string, string]] : [])]),
-            accessToken,
+            call,
           );
           for (const h of got.history ?? []) for (const a of h.messagesAdded ?? []) if (!ids.includes(a.message.id)) ids.push(a.message.id);
           latest = got.historyId;
@@ -222,19 +225,20 @@ const LABEL_OPS: Partial<Record<MailAction, [add: string[], remove: string[]]>> 
   unimportant: [[], ['IMPORTANT']],
 };
 
-export function gmailSink(baseUrl: string, accessToken: string): MailSink {
+export function gmailSink(baseUrl: string, call: AuthedFetch): MailSink {
   const api = `${baseUrl.replace(/\/+$/, '')}/gmail/v1/users/me`;
   const send = async (method: 'POST' | 'DELETE', path: string, body?: object): Promise<Response> => {
     let res: Response;
     try {
-      res = await fetch(`${api}/${path}`, {
+      res = await call(`${api}/${path}`, {
         method,
-        headers: { authorization: `Bearer ${accessToken}`, ...(body ? { 'content-type': 'application/json' } : {}) },
+        ...(body ? { headers: { 'content-type': 'application/json' } } : {}),
         ...(body ? { body: JSON.stringify(body) } : {}),
         redirect: 'error',
         signal: AbortSignal.timeout(TIMEOUT_MS),
       });
-    } catch {
+    } catch (e) {
+      if (e instanceof ConnectionClosed) throw e;
       apiFailed('gmail', 0);
       throw new GoogleApiError(0);
     }
@@ -245,7 +249,7 @@ export function gmailSink(baseUrl: string, accessToken: string): MailSink {
     return res;
   };
   const labelId = async (name: string): Promise<string | null> => {
-    const got = await get<{ labels?: Array<{ id: string; name: string; type?: string }> }>(new URL(`${api}/labels`), accessToken);
+    const got = await get<{ labels?: Array<{ id: string; name: string; type?: string }> }>(new URL(`${api}/labels`), call);
     return got.labels?.find((l) => l.type !== 'system' && l.name.toLowerCase() === name.toLowerCase())?.id ?? null;
   };
   const create = async (name: string): Promise<string> => ((await (await send('POST', 'labels', { name })).json()) as { id: string }).id;
@@ -256,7 +260,7 @@ export function gmailSink(baseUrl: string, accessToken: string): MailSink {
       const got = await Promise.all(
         ids.slice(n, n + PARALLEL).map(async (id) => {
           try {
-            const m = await get<GmailMessage>(withQuery(`${api}/messages/${encodeURIComponent(id)}`, [['format', 'minimal']]), accessToken);
+            const m = await get<GmailMessage>(withQuery(`${api}/messages/${encodeURIComponent(id)}`, [['format', 'minimal']]), call);
             return { id, labels: m.labelIds ?? [] };
           } catch (e) {
             if (e instanceof GoogleApiError && e.status === 404) return null;
@@ -279,14 +283,16 @@ export function gmailSink(baseUrl: string, accessToken: string): MailSink {
     ]);
     let res: Response;
     try {
-      res = await fetch(`${baseUrl.replace(/\/+$/, '')}/upload/gmail/v1/users/me/${path}?uploadType=multipart`, {
+      res = await call(`${baseUrl.replace(/\/+$/, '')}/upload/gmail/v1/users/me/${path}?uploadType=multipart`, {
         method: 'POST',
-        headers: { authorization: `Bearer ${accessToken}`, 'content-type': `multipart/related; boundary=${boundary}` },
+        headers: { 'content-type': `multipart/related; boundary=${boundary}` },
         body,
         redirect: 'error',
         signal: AbortSignal.timeout(UPLOAD_TIMEOUT_MS),
       });
-    } catch {
+    } catch (e) {
+      // 잠김·다시 연결은 요청이 받아들여지기 전이다.
+      if (e instanceof ConnectionClosed) throw e;
       apiFailed('gmail', 0);
       throw new GoogleApiError(0);
     }
@@ -349,7 +355,7 @@ interface GoogleEvent {
   end?: { date?: string; dateTime?: string };
 }
 
-export function googleCalendarSource(baseUrl: string, accessToken: string, o: { own?: boolean } = {}): CalendarSource {
+export function googleCalendarSource(baseUrl: string, call: AuthedFetch, o: { own?: boolean } = {}): CalendarSource {
   const base = baseUrl.replace(/\/+$/, '');
 
   /** 사용자가 켜 둔 공유·구독 캘린더. 권한 없이 동의한 연결은 없다. */
@@ -357,7 +363,7 @@ export function googleCalendarSource(baseUrl: string, accessToken: string, o: { 
     try {
       const got = await get<{ items?: Array<{ id: string; primary?: boolean; selected?: boolean; hidden?: boolean; accessRole?: string }> }>(
         withQuery(`${base}/users/me/calendarList`, [['fields', 'items(id,primary,selected,hidden,accessRole)'], ['maxResults', '250']]),
-        accessToken,
+        call,
       );
       // 바쁨만 보이는 캘린더에는 제목이 없다.
       return (got.items ?? []).filter((c) => !c.primary && c.selected && !c.hidden && c.accessRole !== 'freeBusyReader').map((c) => c.id).slice(0, SHARED_CALENDARS_MAX);
@@ -386,7 +392,7 @@ export function googleCalendarSource(baseUrl: string, accessToken: string, o: { 
               ...(text ? [['q', text] as [string, string]] : []),
               ...(page ? [['pageToken', page] as [string, string]] : []),
             ]),
-            accessToken,
+            call,
           );
           for (const e of got.items ?? []) {
             if (e.status === 'cancelled' || !e.start || !e.end) continue;

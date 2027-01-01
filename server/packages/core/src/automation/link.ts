@@ -12,7 +12,8 @@ import { isKorean } from '../base/phonebook.js';
 import { dropStalePending, makePending, takePending } from './made.js';
 import type { FeatureDeps, WorkerFeature } from '../base/feature.js';
 import { emit } from '../connect/events.js';
-import { accountOf, ConnectionClosed, exchangeCode, GOOGLE_SITE, openRefreshToken, revokeToken, type TokenAnswer } from '../connect/google.js';
+import { accountOf, ConnectionClosed, exchangeCode, GOOGLE_SITE, revokeGoogle, revokeToken, type TokenAnswer } from '../connect/google.js';
+import { NODE_FLOW, nodeGoogle } from '../connect/node.js';
 import { ImapError, imapLogin, openAppPassword } from '../connect/imap.js';
 import { markReconnect, offerConnectCard } from '../connect/reconnect.js';
 import { connectedServices } from '../connect/state.js';
@@ -106,12 +107,6 @@ async function closeActions(
   for (const env of envs) await publishEnvelope(deps.redis, userId, env);
 }
 
-/** 버리는 토큰은 그 계정을 쓰는 연결이 어디에도 없을 때만 회수한다(회수는 같은 계정의 다른 연결까지 끊는다). */
-async function discardToken(deps: FeatureDeps, accountKey: string, answer: TokenAnswer): Promise<void> {
-  const [used] = await deps.db.select({ id: connections.id }).from(connections).where(eq(connections.accountKey, accountKey)).limit(1);
-  if (!used) await revokeToken(deps.connect.google!, answer.refreshToken ?? answer.accessToken);
-}
-
 /**
  * 멈춘 읽기는 끊긴 자리에서 잇고, 아직 첫 읽기를 안 한 몫이 있는데 도는 첫 읽기가 없으면 새로 줄 세운다.
  * 도는 첫 읽기가 있으면 그것이 끝날 때 남은 몫을 잇는다(`sync.ts`).
@@ -128,28 +123,37 @@ async function queueRead(deps: FeatureDeps, userId: string, row: Connection): Pr
   if (ids.length > 0) await emit(deps, userId, 'connection.updated', { connectionId: row.id });
 }
 
-async function save(deps: FeatureDeps, flow: { userId: string; connectionId: string | null }, answer: TokenAnswer): Promise<Connection> {
+/** 동의를 마친 계정. 토큰을 어디에 어떻게 두는지는 `keep`·`discard` 가 안다. */
+interface Grant {
+  account: { sub: string; email: string } | null;
+  scopes: string[];
+  /** refresh token 을 받았는가. */
+  lasting: boolean;
+  keep: () => Promise<VaultRecord>;
+  discard: () => Promise<unknown>;
+}
+
+/** 버리는 토큰은 그 계정을 쓰는 연결이 어디에도 없을 때만 회수한다(회수는 같은 계정의 다른 연결까지 끊는다). */
+async function discardUnused(deps: FeatureDeps, accountKey: string, grant: Grant): Promise<void> {
+  const [used] = await deps.db.select({ id: connections.id }).from(connections).where(eq(connections.accountKey, accountKey)).limit(1);
+  if (!used) await grant.discard();
+}
+
+async function save(deps: FeatureDeps, flow: { userId: string; connectionId: string | null }, grant: Grant): Promise<Connection> {
   const { userId } = flow;
-  const account = accountOf(answer.idToken);
+  const { account, scopes } = grant;
   if (!account) throw new Rejected('failed');
   const accountKey = `google:${account.sub}`;
-  const mailWrite = answer.scopes.includes(GOOGLE_MAIL_WRITE_SCOPE);
-  const granted = { mail: mailWrite || answer.scopes.includes(GOOGLE_MAIL_SCOPE), mailWrite, calendar: answer.scopes.includes(GOOGLE_CALENDAR_SCOPE) };
+  const mailWrite = scopes.includes(GOOGLE_MAIL_WRITE_SCOPE);
+  const granted = { mail: mailWrite || scopes.includes(GOOGLE_MAIL_SCOPE), mailWrite, calendar: scopes.includes(GOOGLE_CALENDAR_SCOPE) };
   try {
     const [existing] = await deps.db.select().from(connections).where(eq(connections.accountKey, accountKey)).limit(1);
     if (existing && existing.userId !== userId) throw new Rejected('in_use');
     if (flow.connectionId && existing?.id !== flow.connectionId) throw new Rejected('wrong_account');
     if (existing?.status === 'disconnecting') throw new Rejected('failed');
     if (!granted.mail && !granted.calendar) throw new Rejected('no_scope');
-    if (!answer.refreshToken) throw new Rejected('failed');
-    const [key] = await deps.db.select({ keyId: vaultKeys.keyId }).from(vaultKeys).where(eq(vaultKeys.userId, userId)).limit(1);
-    if (!key || !deps.vault) throw new Rejected('failed');
-    let record: VaultRecord;
-    try {
-      ({ record } = await deps.vault.store({ userId, keyId: key.keyId, name: recordName(), sites: [GOOGLE_SITE], value: answer.refreshToken, context: '구글 연결' }));
-    } catch (e) {
-      throw new Rejected(e instanceof VaultError && e.code === 'delegation_absent' ? 'access_off' : 'failed');
-    }
+    if (!grant.lasting) throw new Rejected('failed');
+    const record = await grant.keep();
     // 전에 받지 못한 쪽을 이번에 받았으면 켜고, 사용자가 끈 쪽은 끈 채로 둔다.
     const before = existing?.granted as { mail: boolean; calendar: boolean } | null | undefined;
     const values = {
@@ -168,9 +172,46 @@ async function save(deps: FeatureDeps, flow: { userId: string; connectionId: str
     if (!row) throw new Rejected('failed');
     return row;
   } catch (e) {
-    await discardToken(deps, accountKey, answer);
+    await discardUnused(deps, accountKey, grant);
     throw e;
   }
+}
+
+/** 토큰을 직접 받아 refresh token 을 금고에 봉한다. */
+async function exchangedGrant(deps: FeatureDeps, userId: string, answer: TokenAnswer): Promise<Grant> {
+  return {
+    account: accountOf(answer.idToken),
+    scopes: answer.scopes,
+    lasting: !!answer.refreshToken,
+    keep: async () => {
+      const [key] = await deps.db.select({ keyId: vaultKeys.keyId }).from(vaultKeys).where(eq(vaultKeys.userId, userId)).limit(1);
+      if (!key || !deps.vault) throw new Rejected('failed');
+      try {
+        return (await deps.vault.store({ userId, keyId: key.keyId, name: recordName(), sites: [GOOGLE_SITE], value: answer.refreshToken!, context: '구글 연결' })).record;
+      } catch (e) {
+        throw new Rejected(e instanceof VaultError && e.code === 'delegation_absent' ? 'access_off' : 'failed');
+      }
+    },
+    discard: () => revokeToken(deps.connect.google!, answer.refreshToken ?? answer.accessToken),
+  };
+}
+
+/** 노드가 승인 코드를 바꿔 토큰을 든다. 여기에는 공개하기로 한 값만 온다. */
+async function nodeGrant(deps: FeatureDeps, flow: { userId: string; state: string }, code: string): Promise<Grant> {
+  const node = nodeGoogle(deps.connect.google, deps.vault);
+  if (!node) throw new Rejected('failed');
+  const call = { userId: flow.userId, definitions: node.definitions, context: '구글 연결' };
+  const { record, public: open } = await node.connected.oauthComplete({ ...call, state: flow.state, code, client: node.client }).catch((e: unknown) => {
+    throw new Rejected(e instanceof VaultError && e.code === 'delegation_absent' ? 'access_off' : 'failed');
+  });
+  const { token, id_token_claims: claims, has_refresh_token: lasting } = open as { token?: { scope?: unknown }; id_token_claims?: { sub?: unknown; email?: unknown }; has_refresh_token?: unknown };
+  return {
+    account: typeof claims?.sub === 'string' && typeof claims.email === 'string' ? { sub: claims.sub, email: claims.email } : null,
+    scopes: typeof token?.scope === 'string' ? token.scope.split(' ') : [],
+    lasting: lasting === true,
+    keep: async () => record,
+    discard: () => node.connected.revoke({ ...call, record, client: node.client }).catch(() => console.warn('[worker] 버리는 토큰 회수 실패')),
+  };
 }
 
 /** 비밀번호로 IMAP 에 로그인해 본 뒤에만 연결을 만든다. */
@@ -208,9 +249,10 @@ async function saveNaver(deps: FeatureDeps, flow: { userId: string; connectionId
   return row;
 }
 
-async function saveGoogle(deps: FeatureDeps, flow: { userId: string; connectionId: string | null; codeVerifier: string }, code: string): Promise<Connection> {
+async function saveGoogle(deps: FeatureDeps, flow: { userId: string; state: string; connectionId: string | null; codeVerifier: string }, code: string): Promise<Connection> {
   if (!deps.connect.google) throw new Rejected('failed');
-  return save(deps, flow, await exchangeCode(deps.connect.google, code, flow.codeVerifier));
+  const grant = flow.codeVerifier === NODE_FLOW ? await nodeGrant(deps, flow, code) : await exchangedGrant(deps, flow.userId, await exchangeCode(deps.connect.google, code, flow.codeVerifier));
+  return save(deps, flow, grant);
 }
 
 function connectedText(row: Connection): string {
@@ -260,8 +302,7 @@ async function disconnect(deps: FeatureDeps, job: Job<'disconnect'>): Promise<vo
   for (const a of on) if (await missingConnection(deps.db, job.userId, triggerOf(a), a.action)) await pauseAutomation(deps, a, 'disconnected');
   let revoked = false;
   if (row.provider === 'google' && deps.connect.google && row.keyRecord) {
-    const token = await openRefreshToken(deps, row, '구글 연결 끊기').catch(() => null);
-    if (token) revoked = await revokeToken(deps.connect.google, token);
+    revoked = await revokeGoogle(deps, row, '구글 연결 끊기').catch(() => false);
   }
   const [other] = await deps.db.select({ id: connections.id }).from(connections).where(and(eq(connections.userId, job.userId), eq(connections.provider, 'google'), ne(connections.id, row.id))).limit(1);
   // 일정 카드는 그 연결의 것. 남은 구글 연결이 없으면 모두.

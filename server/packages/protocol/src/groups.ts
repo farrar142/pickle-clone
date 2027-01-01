@@ -28,7 +28,11 @@ export interface ConversationDto {
   active: boolean;
   /** 걸어 온 전화는 이름을 바꾸거나 넣어두지 못한다. */
   inbound?: true;
+  /** 전화가 끝난 모양. 용건과 아직 끝나지 않은 전화에는 없다. */
+  outcome?: ConversationOutcome;
 }
+
+export type ConversationOutcome = 'done' | 'no_answer' | 'declined' | 'failed' | 'cancelled';
 
 export interface ConversationsResponse {
   items: ConversationDto[];

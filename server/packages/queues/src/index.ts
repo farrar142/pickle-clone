@@ -76,6 +76,8 @@ export type ConnectJob =
   | { kind: 'mail_send'; userId: string; actionId: string }
   /** 버리는 MCP 토큰 기록(명세 18 §9). `record` 는 봉한 암호문이다. */
   | { kind: 'mcp_release'; userId: string; serverId: string; record: object; revoke: boolean; server?: { url: string; name: string } }
+  /** 노드가 토큰을 받은 MCP 연결의 도구를 읽고 마무리한다(명세 03 §11). */
+  | { kind: 'mcp_probe'; userId: string; serverId: string }
   /** 승인을 기다리는 device grant 를 한 번 묻는다(명세 19 §4). `round` 가 흐름 행과 같을 때만 한다. */
   | { kind: 'mcp_device_poll'; userId: string; flowId: string; round: number };
 

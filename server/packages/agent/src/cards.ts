@@ -5,7 +5,7 @@ import { obj } from './tools.js';
 export interface OpenPermission {
   requestId: string;
   title: string;
-  options: Array<{ id: string; label: string; declines?: boolean }>;
+  options: Array<{ id: string; label: string; declines?: boolean; wallet?: boolean }>;
   /** 카드의 「라벨 / 값」 줄. */
   rows?: Array<{ label: string; value: string }>;
   /** 허락이 아니라 로그인 방법을 고르는 카드. */

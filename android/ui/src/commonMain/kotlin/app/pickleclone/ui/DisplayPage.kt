@@ -1,6 +1,14 @@
 package app.pickleclone.ui
 
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import app.pickleclone.designsystem.PickleIcons
+import app.pickleclone.ui.resources.display_tab_order
+import app.pickleclone.ui.resources.tab_move_down
+import app.pickleclone.ui.resources.tab_move_up
+import org.jetbrains.compose.resources.painterResource
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
@@ -8,6 +16,12 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.RadioButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.rotate
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.platform.LocalUriHandler
+import app.pickleclone.designsystem.PickleButton
+import app.pickleclone.designsystem.Text
 import androidx.compose.ui.semantics.Role
 import app.pickleclone.designsystem.BubbleColor
 import app.pickleclone.designsystem.BubbleSwatch
@@ -24,7 +38,6 @@ import app.pickleclone.ui.resources.display_bubble_default
 import app.pickleclone.ui.resources.display_bubble_lavender
 import app.pickleclone.ui.resources.display_bubble_pink
 import app.pickleclone.ui.resources.display_bubble_teal
-import app.pickleclone.ui.resources.display_language_system
 import app.pickleclone.ui.resources.display_photo
 import app.pickleclone.ui.resources.display_photo_hidden
 import app.pickleclone.ui.resources.display_photo_large
@@ -39,7 +52,9 @@ import app.pickleclone.ui.resources.display_theme
 import app.pickleclone.ui.resources.display_theme_dark
 import app.pickleclone.ui.resources.display_theme_light
 import app.pickleclone.ui.resources.display_theme_system
-import app.pickleclone.ui.resources.my_language
+import app.pickleclone.ui.resources.language_settings_continue
+import app.pickleclone.ui.resources.language_settings_message
+import app.pickleclone.ui.resources.language_settings_title
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 
@@ -57,22 +72,19 @@ fun DisplayPage(display: Display) {
                 }
             })
         }
-        if (display.languageSelectable) {
-            SectionTitle(stringResource(Res.string.my_language))
-            for (value in AppLanguage.entries) {
-                // 언어 이름은 그 언어로 적어 번역하지 않는다.
-                val name = when (value) {
-                    AppLanguage.System -> stringResource(Res.string.display_language_system)
-                    AppLanguage.Korean -> "한국어"
-                    AppLanguage.English -> "English"
-                    AppLanguage.Japanese -> "日本語"
-                }
-                ListRow(
-                    name,
-                    Modifier.selectable(value == display.language, role = Role.RadioButton) { display.chooseLanguage(value) },
-                    leading = { RadioButton(value == display.language, onClick = null) },
-                )
-            }
+        SectionTitle(stringResource(Res.string.display_tab_order))
+        for ((index, tab) in display.tabs.withIndex()) {
+            val name = stringResource(tab.label)
+            ListRow(
+                name,
+                leading = { Icon(painterResource(tab.icon.outlined), null) },
+                trailing = {
+                    Row {
+                        IconButton({ display.moveTab(tab, -1) }, enabled = index > 0) { Icon(painterResource(PickleIcons.ChevronRight), stringResource(Res.string.tab_move_up, name), Modifier.rotate(-90f)) }
+                        IconButton({ display.moveTab(tab, 1) }, enabled = index < display.tabs.lastIndex) { Icon(painterResource(PickleIcons.ChevronRight), stringResource(Res.string.tab_move_down, name), Modifier.rotate(90f)) }
+                    }
+                },
+            )
         }
         Options(Res.string.display_text, TextSize.entries, style.text, { display.choose(style.copy(text = it)) }, {
             when (it) {
@@ -103,6 +115,34 @@ fun DisplayPage(display: Display) {
         })
     }
 }
+
+/** 「언어」. 앱 안에서 고를 수 없는 휴대폰(iOS)은 설정 앱으로 안내한다. */
+@Composable
+fun LanguagePage(display: Display) {
+    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+        if (!display.languageSelectable) {
+            val uris = LocalUriHandler.current
+            SectionTitle(stringResource(Res.string.language_settings_title))
+            Column(Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal), verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.md)) {
+                Text(stringResource(Res.string.language_settings_message))
+                PickleButton(stringResource(Res.string.language_settings_continue), { runCatching { uris.openUri(SYSTEM_SETTINGS_URI) }; Unit }, Modifier.fillMaxWidth())
+            }
+            return@Column
+        }
+        // 고른 적이 없으면 휴대폰 언어를 따르고, 지금 쓰는 언어에 표시한다. 언어 이름은 번역하지 않는다.
+        for ((value, name) in listOf(AppLanguage.Korean to "한국어", AppLanguage.Japanese to "日本語", AppLanguage.English to "English")) {
+            val selected = value.tag == display.shownLanguage
+            ListRow(
+                name,
+                Modifier.selectable(selected, role = Role.RadioButton) { display.chooseLanguage(value) },
+                leading = { RadioButton(selected, onClick = null) },
+            )
+        }
+    }
+}
+
+/** iOS 의 이 앱 설정 화면. */
+internal const val SYSTEM_SETTINGS_URI = "app-settings:"
 
 @Composable
 private fun <T> Options(

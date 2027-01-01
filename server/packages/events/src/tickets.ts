@@ -5,7 +5,7 @@ import {
   DEFAULT_TIME_ZONE,
   FRIEND_TICKETS,
   nextUsageReset,
-  realPhoneDayStart,
+  phoneDayStart,
   TICKET_AUTO_USED_TEXT,
   TICKET_FRIENDS_GOAL,
   TICKET_USED_TEXT,
@@ -13,9 +13,9 @@ import {
   type UsageSettings,
 } from '@pickle/protocol';
 import type { Redis } from 'ioredis';
+import { isSuspended } from './suspended.js';
 import { publishEnvelope } from './bus.js';
 import { postMessageTx } from './messages.js';
-import { phoneDayStart } from './phone.js';
 import { mutualFriendCount, publishUsage, standingOf, usageSettings, usageStanding } from './usage.js';
 
 /** 새로 준 것이 있으면 true. */
@@ -43,11 +43,12 @@ export async function grantFriendTickets(tx: DbExecutor, userIds: readonly strin
 }
 
 /** 오늘 센 전화(연습·실제). 티켓을 쓴 뒤의 것만 센다. */
-async function phoneCallsToday(tx: DbExecutor, userId: string, timeZone: string, resetAt: Date | null, now: Date): Promise<number> {
-  const since = (dayStart: Date) => (resetAt && resetAt > dayStart ? resetAt : dayStart);
-  const counted = async (practice: boolean, from: Date) =>
+async function phoneCallsToday(tx: DbExecutor, userId: string, resetAt: Date | null, now: Date): Promise<number> {
+  const dayStart = phoneDayStart(now);
+  const from = resetAt && resetAt > dayStart ? resetAt : dayStart;
+  const counted = async (practice: boolean) =>
     (await tx.select({ n: count() }).from(phoneCalls).where(and(eq(phoneCalls.userId, userId), eq(phoneCalls.practice, practice), gte(practice ? phoneCalls.calledAt : phoneCalls.dialedAt, from))))[0]!.n;
-  return (await counted(true, since(phoneDayStart(now, timeZone)))) + (await counted(false, since(realPhoneDayStart(now))));
+  return (await counted(true)) + (await counted(false));
 }
 
 /**
@@ -79,7 +80,7 @@ export async function useTicket(
     const used = open ? w!.used : 0;
     if (o.auto) {
       if (!user.auto || standingOf(used, settings) === 'ok') return { result: 'unused' as const };
-    } else if (used === 0 && (await phoneCallsToday(tx, userId, timeZone, w!.phoneResetAt, now)) === 0) {
+    } else if (used === 0 && (await phoneCallsToday(tx, userId, w!.phoneResetAt, now)) === 0) {
       return { result: 'unused' as const };
     }
     const [ticket] = await tx
@@ -109,6 +110,8 @@ export async function useTicket(
  * 소진이고 「티켓 자동 사용」을 켰으면 한 장을 쓴다. 예약·자동화는 부르지 않는다.
  */
 export async function ensureUsage(db: Db, redis: Redis, userId: string, now: Date = new Date(), settings: UsageSettings = usageSettings()): Promise<boolean> {
+  // 정지한 계정의 티켓은 쓰지 않는다.
+  if (await isSuspended(db, userId)) return false;
   if ((await usageStanding(db, userId, now, settings)) === 'ok') return true;
   if ((await useTicket(db, redis, userId, { key: `auto:${crypto.randomUUID()}`, auto: true, now }, settings)) === 'used') return true;
   // 함께 시작한 다른 일이 먼저 썼을 수 있다.

@@ -3,7 +3,7 @@ import { eq } from 'drizzle-orm';
 import { stepLabel } from '@pickle/computer';
 import { cards, tasks, taskSteps } from '@pickle/db';
 import { END_DECLINED, END_DECLINED_RESULT, END_UNABLE_RESULT, isComputerToolName, isPcOnlyToolName, logFailure, OPEN_ATTACHMENT, parseVaultFillInput, REPORT_PROGRESS, REQUEST_TAKEOVER, saysUnable, toolResultMessage, TRUNCATED_CALL_TEXT, USE_PC, USER_TAKEOVER_SKIPPED_TEXT, VAULT_FILL, VAULT_READ, type AgentCall } from '@pickle/agent';
-import { createPermissionCardTx, publishStatus, type PermissionCardState, type TaskCardState } from '@pickle/events';
+import { createPermissionCardTx, isSuspended, publishStatus, type PermissionCardState, type TaskCardState } from '@pickle/events';
 import { openCardView } from '@pickle/protocol';
 import { isScreenTool, maskScreenInput } from '@pickle/pc-protocol';
 import { reportProgress } from '@pickle/core/task/plan.js';
@@ -65,6 +65,8 @@ export async function tools(d: Desk, s: State): Promise<Step> {
   const declinedAgain = s.declined && !s.truncated && s.pending.every((c) => c.name === END_DECLINED);
   for (const [index, call] of s.pending.entries()) {
     const cut = index === cutIndex;
+    // 정지한 계정은 남은 도구를 실행하지 않는다. 넘겨받거나 승인된 호출은 `think` 를 거치지 않는다.
+    if (await isSuspended(d.db, d.userId)) throw new Error('정지한 계정이다');
     // 그만두거나 바꾸라는 말이 왔으면 남은 호출은 실행하지 않는다.
     if (await d.heard()) {
       logToolFailed(d.taskId, call.name, 'interrupted');

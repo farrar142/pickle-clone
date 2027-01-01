@@ -83,7 +83,7 @@ describe('추가 대화', () => {
 
     expect((await list(sa)).items).toMatchObject([
       { kind: 'peer', id: live, name: '민수', title: '책 빌려줘?', active: true },
-      { kind: 'phone', id: p!.id, name: '한솔 미용실', active: false },
+      { kind: 'phone', id: p!.id, name: '한솔 미용실', active: false, outcome: 'done' },
       { kind: 'peer', id: old, name: '민수', title: '저녁 약속', active: false },
     ]);
 

@@ -502,8 +502,15 @@
     {
       "idx": 71,
       "version": "7",
-      "when": 1798733496111,
-      "tag": "0071_mail_send",
+      "when": 1798774150735,
+      "tag": "0071_account_suspension",
+      "breakpoints": true
+    },
+    {
+      "idx": 72,
+      "version": "7",
+      "when": 1798776047489,
+      "tag": "0072_mail_send",
       "breakpoints": true
     }
   ]

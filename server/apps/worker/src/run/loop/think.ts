@@ -3,7 +3,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { eq, and } from 'drizzle-orm';
 import { messages, pickles, tasks, users, notRewound } from '@pickle/db';
 import { ASK_PERMISSION, ATTACHMENT_GUIDE, CHOOSE_LOGIN_METHOD, END_DECLINED, isVaultRequestName, REPORT_PROGRESS, buildSystemPrompt, computerToolSet, declineToolSet, progressNudge, progressToolSet, hitsNever, pcToolSet, permissionToolSet, screenToolSet, takeoverToolSet, noResultAnswer, onlyNowSentence, usePcToolSet, vaultToolSet, withoutInternalMarks } from '@pickle/agent';
-import { ensureUsage, lastSaid, neverTexts, usageStanding, waitNonePending } from '@pickle/events';
+import { isSuspended, ensureUsage, lastSaid, neverTexts, usageStanding, waitNonePending } from '@pickle/events';
 import { sealTask, takeInterrupt } from '@pickle/core/task/interrupt.js';
 import { promptState } from '@pickle/core/chat/promptState.js';
 import { confirmedAppointments } from '@pickle/core/base/appointments.js';
@@ -95,6 +95,8 @@ export async function think(d: Desk, s: State): Promise<Step> {
   const nudge = progressNudge(s.messages);
   const ask = { system: d.system, messages: nudge ? [...s.messages, { role: 'user' as const, content: nudge }] : s.messages, tools: toolsNow(d), ...(lang && lang !== 'ko' ? { said: lang } : {}) };
   if (s.modelCalls >= d.maxModelCalls) throw new StepLimitError(`모델 호출이 ${d.maxModelCalls}번을 넘는다`);
+  // 정지한 계정의 작업은 다음 단계에서 멈춘다.
+  if (await isSuspended(db, userId)) throw new Error('정지한 계정이다');
   // 멈출 자리에서, 내가 시작한 작업은 「티켓 자동 사용」을 켰으면 한 장을 쓰고 잇는다. 예약·자동화는 쓰지 않는다.
   if ((await usageStanding(db, userId, d.now())) === 'over' && (d.runId || !(await ensureUsage(db, redis, userId, d.now())))) throw new UsageOverError('하루 사용량이 150% 에 닿았다');
   s.modelCalls += 1;

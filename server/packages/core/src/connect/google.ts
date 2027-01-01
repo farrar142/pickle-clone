@@ -4,6 +4,9 @@ import { connections, vaultKeys } from '@pickle/db';
 import type { GoogleSettings } from '@pickle/protocol';
 import { VaultError, type VaultRecord } from '@pickle/vault';
 import type { FeatureDeps } from '../base/feature.js';
+import { bearerFetch, type AuthedFetch } from './authed.js';
+import { ConnectionClosed } from './closed.js';
+import { nodeFetch, nodeGoogle } from './node.js';
 import { markReconnect } from './reconnect.js';
 
 export const GOOGLE_SITE = 'googleapis.com';
@@ -81,16 +84,7 @@ export function accountOf(idToken: string | null): { sub: string; email: string 
   }
 }
 
-/**
- * 연결을 열지 못했다. `locked`: 접근이 꺼져 있다(앱을 열면 된다). `reconnect`: 다시 연결해야 한다.
- * `gone`: 없거나 끊는 중. `error`: 구글·비밀 보관의 일시 오류.
- */
-export class ConnectionClosed extends Error {
-  constructor(readonly reason: 'locked' | 'reconnect' | 'gone' | 'error') {
-    super(`connection ${reason}`);
-    this.name = 'ConnectionClosed';
-  }
-}
+export { ConnectionClosed };
 
 type OpenDeps = Pick<FeatureDeps, 'db' | 'redis' | 'push' | 'connect' | 'vault'>;
 
@@ -106,10 +100,28 @@ export async function openRefreshToken(deps: Pick<OpenDeps, 'vault'>, row: { use
 }
 
 /**
- * 연결의 access token 을 연다. 일 하나(묶음·look_up·실행)를 시작할 때 한 번 부르고 메모리에만 둔다.
- * `invalid_grant` 와 바뀐 암호화 키는 「다시 연결 필요」로 바꾸고 던진다.
+ * 저장한 연결의 토큰을 제공자에게 돌려준다. 회수했으면 true, 못 했으면 false.
+ * 접근이 꺼져 열 수 없으면 `ConnectionClosed('locked')`.
  */
-export async function openGoogleAccess(deps: OpenDeps, o: { userId: string; connectionId: string; context: string }): Promise<string> {
+export async function revokeGoogle(deps: Pick<OpenDeps, 'vault' | 'connect'>, row: { userId: string; keyRecord: unknown }, context: string): Promise<boolean> {
+  const google = deps.connect.google;
+  if (!google || !row.keyRecord) return false;
+  const record = row.keyRecord as VaultRecord;
+  if (record.kind !== 'oauth') return revokeToken(google, await openRefreshToken(deps, row, context));
+  const node = nodeGoogle(google, deps.vault);
+  if (!node) return false;
+  try {
+    await node.connected.revoke({ userId: row.userId, definitions: node.definitions, context, record, client: node.client });
+    return true;
+  } catch (e) {
+    if (e instanceof VaultError && e.code === 'delegation_absent') throw new ConnectionClosed('locked');
+    failed('revoke', 0);
+    return false;
+  }
+}
+
+/** 쓸 수 있는 연결의 행. 소유, 상태, 암호화 키를 다시 본다. */
+async function openRow(deps: OpenDeps, o: { userId: string; connectionId: string }) {
   const [row] = await deps.db.select().from(connections).where(and(eq(connections.id, o.connectionId), eq(connections.userId, o.userId), eq(connections.provider, 'google'))).limit(1);
   if (!row || row.status === 'disconnecting') throw new ConnectionClosed('gone');
   if (row.status === 'reconnect') throw new ConnectionClosed('reconnect');
@@ -119,9 +131,25 @@ export async function openGoogleAccess(deps: OpenDeps, o: { userId: string; conn
     await markReconnect(deps, o);
     throw new ConnectionClosed('reconnect');
   }
+  return { row, google: deps.connect.google, keyId: key!.keyId };
+}
+
+/** 다른 방식으로 저장한 연결은 옮기지 않고 다시 연결하게 한다. */
+async function otherKind(deps: OpenDeps, o: { userId: string; connectionId: string }): Promise<never> {
+  await markReconnect(deps, o);
+  throw new ConnectionClosed('reconnect');
+}
+
+/**
+ * 연결의 access token 을 연다. 일 하나(묶음·look_up·실행)를 시작할 때 한 번 부르고 메모리에만 둔다.
+ * `invalid_grant` 와 바뀐 암호화 키는 「다시 연결 필요」로 바꾸고 던진다.
+ */
+export async function openGoogleAccess(deps: OpenDeps, o: { userId: string; connectionId: string; context: string }): Promise<string> {
+  const { row, google } = await openRow(deps, o);
+  if ((row.keyRecord as VaultRecord).kind === 'oauth') return otherKind(deps, o);
   const refresh = await openRefreshToken(deps, row, o.context);
   try {
-    return (await token(deps.connect.google, { grant_type: 'refresh_token', refresh_token: refresh })).accessToken;
+    return (await token(google, { grant_type: 'refresh_token', refresh_token: refresh })).accessToken;
   } catch (e) {
     if (e instanceof OAuthError && e.code === 'invalid_grant') {
       await markReconnect(deps, o);
@@ -129,4 +157,20 @@ export async function openGoogleAccess(deps: OpenDeps, o: { userId: string; conn
     }
     throw new ConnectionClosed('error');
   }
+}
+
+/**
+ * 연결의 자격으로 보내는 요청 함수. 일 하나 동안 쓴다.
+ * 노드를 거치는 배포에서는 접근이 켜져 있는지만 보고, 토큰은 노드에 둔 채 보낸다.
+ */
+export async function openGoogle(deps: OpenDeps, o: { userId: string; connectionId: string; context: string }): Promise<AuthedFetch> {
+  const node = nodeGoogle(deps.connect.google, deps.vault);
+  if (!node) return bearerFetch(await openGoogleAccess(deps, o));
+  const { row, keyId } = await openRow(deps, o);
+  const record = row.keyRecord as VaultRecord;
+  if (record.kind !== 'oauth') return otherKind(deps, o);
+  const held = await deps.vault!.query({ userId: o.userId, keyIds: [keyId] }).catch(() => null);
+  if (!held) throw new ConnectionClosed('error');
+  if (!held.delegations.some((d) => d.present)) throw new ConnectionClosed('locked');
+  return nodeFetch(deps, node, { ...o, record });
 }

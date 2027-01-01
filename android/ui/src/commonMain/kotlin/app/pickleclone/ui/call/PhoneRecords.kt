@@ -1,5 +1,8 @@
 package app.pickleclone.ui.call
 
+import androidx.compose.foundation.lazy.rememberLazyListState
+import app.pickleclone.ui.foundLine
+import app.pickleclone.ui.LocalFoundLine
 import app.pickleclone.ui.resources.phone_records_title
 import app.pickleclone.ui.resources.phone_records_empty
 import app.pickleclone.ui.peer.LoadingOrFailed
@@ -126,6 +129,9 @@ import org.jetbrains.compose.resources.StringResource
 
 private const val TITLE_MAX = 40
 private const val BLOCKED_NUMBER = "blocked_number"
+
+/** 추가 대화와 검색에서 연 전화: 진행 중이면 보기만 한다. */
+val LocalPhoneViewOnly = compositionLocalOf { false }
 
 /** 결과 말풍선의 「대화 보기」가 그 전화 기록을 연다. null 이면 단추가 없다. */
 val LocalOpenPhoneRecord = compositionLocalOf<((String) -> Unit)?> { null }
@@ -343,24 +349,32 @@ fun PhoneRecordScreen(id: String, onBack: () -> Unit) {
                 statusText(call.status)?.let { Text(stringResource(it), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             }
             val lines = detail?.lines.orEmpty()
+            val found = LocalFoundLine.current
+            val list = rememberLazyListState()
+            LaunchedEffect(found, lines.size) {
+                val at = lines.indexOfFirst { it.seq == found }
+                // 실제 전화는 맨 위가 번호·결과이고, 연습 전화는 아래부터 쌓는다.
+                if (at >= 0) list.scrollToItem(if (call.practice) lines.lastIndex - at else at + 1)
+            }
             if (!call.practice) {
                 // 번호·조건·결과가 위, 주고받은 말이 그 아래. 한 목록이라 작은 화면에서도 다 밀어 볼 수 있다.
-                LazyColumn(side.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.md)) {
+                LazyColumn(side.weight(1f).fillMaxWidth(), state = list, verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.md)) {
                     item(key = "info") { RealCallInfo(call, detail?.rows.orEmpty()) }
-                    items(lines, key = { it.seq }) { LineBubble(it, call.label) }
+                    items(lines, key = { it.seq }) { LineBubble(it, call.label, it.seq == found) }
                 }
             } else if (lines.isEmpty()) {
                 EmptyView(stringResource(Res.string.phone_lines_empty), Modifier.weight(1f))
             } else {
                 // 새 말이 아래에 붙고 보이도록 아래부터 쌓는다.
-                LazyColumn(side.weight(1f).fillMaxWidth(), reverseLayout = true, verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.md, Alignment.Top)) {
-                    items(lines.asReversed(), key = { it.seq }) { LineBubble(it, call.label) }
+                LazyColumn(side.weight(1f).fillMaxWidth(), state = list, reverseLayout = true, verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.md, Alignment.Top)) {
+                    items(lines.asReversed(), key = { it.seq }) { LineBubble(it, call.label, it.seq == found) }
                 }
             }
             if (actionFailed) ErrorBox(stringResource(Res.string.phone_request_failed), side)
             val blocked = detail?.redialBlocked ?: refused?.takeIf { it.code == BLOCKED_NUMBER }?.message
             (blocked ?: refused?.message)?.let { ErrorBox(it, side) }
             if (redialed) Text(stringResource(Res.string.phone_redialed), side, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (live && LocalPhoneViewOnly.current) return@Column
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             // 대화 자리를 넓게 두려고 한 줄에 모은다(큰 글씨에서만 넘어간다).
             FlowRow(Modifier.fillMaxWidth().padding(horizontal = PickleTheme.spacing.xs), horizontalArrangement = Arrangement.SpaceEvenly) {
@@ -443,9 +457,9 @@ private fun RealCallInfo(call: PhoneCall, rows: List<PhoneInfo>) {
 }
 
 @Composable
-private fun LineBubble(line: PhoneLine, label: String) {
+private fun LineBubble(line: PhoneLine, label: String, found: Boolean) {
     val mine = line.speaker == "pickle"
-    Column(Modifier.fillMaxWidth(), horizontalAlignment = if (mine) Alignment.End else Alignment.Start) {
+    Column(Modifier.fillMaxWidth().foundLine(found), horizontalAlignment = if (mine) Alignment.End else Alignment.Start) {
         Text(if (mine) stringResource(Res.string.peer_mine) else label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Text(
             line.text,

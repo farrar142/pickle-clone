@@ -52,9 +52,9 @@ class MyScreenTest {
     private val rows = listOf(
         "연결된 앱 및 서비스", "연결된 결제 수단", "추가 비밀 정보",
         "권한 설정", "차단한 사람",
-        "계정 보호", "알림 설정", "화면 및 디자인", "개인 정보 보호 안내",
+        "내 계정", "개인 정보 보호 안내", "알림 설정", "화면 및 디자인", "언어",
     )
-    private val working = listOf("권한 설정", "계정 보호", "알림 설정", "화면 및 디자인", "개인 정보 보호 안내")
+    private val working = listOf("권한 설정", "내 계정", "개인 정보 보호 안내", "알림 설정", "화면 및 디자인", "언어")
     private val upcoming = "고객 지원"
 
     private var signedOut = 0
@@ -66,13 +66,13 @@ class MyScreenTest {
                 PickleTheme { ChatHomeScreen("삐뺘", ChatState(), { sent += it }, { _, _ -> }, { signedOut++ }, loadDevices = loadDevices, notifications = notifications, permission = permission) }
             }
         }
-        rule.onNodeWithText("나의 피클").performClick()
+        rule.tab("나의 피클")
     }
 
     @Test
     fun 구역과_줄이_명세_순서로_있고_맨_아래에_앱_판_번호() {
         open()
-        val order = listOf("연결") + rows.take(3) + "피클이 지키는 것" + rows.subList(3, 5) + "계정" + rows.drop(5) + "준비 중" + upcoming + BuildConfig.VERSION_NAME
+        val order = listOf("연결") + rows.take(3) + "피클이 지키는 것" + rows.subList(3, 5) + "계정" + rows.subList(5, 7) + "앱 사용" + rows.drop(7) + "준비 중" + upcoming + BuildConfig.VERSION_NAME
         val tops = order.map { rule.onNodeWithText(it).fetchSemanticsNode().positionInRoot.y }
         assertEquals(tops.sorted(), tops)
         assertEquals(tops.size, tops.distinct().size)
@@ -110,7 +110,7 @@ class MyScreenTest {
 
     private fun openDevices(loadDevices: suspend () -> List<LoggedInDevice>?) {
         open(loadDevices = loadDevices)
-        rule.onNodeWithText("계정 보호").performScrollTo().performClick()
+        rule.onNodeWithText("내 계정").performScrollTo().performClick()
         rule.onNodeWithText("로그인된 기기").performClick()
     }
 
@@ -141,7 +141,7 @@ class MyScreenTest {
     @Test
     fun 내_계정_맨_아래에서도_확인한_뒤_로그아웃한다() {
         open()
-        rule.onNodeWithText("계정 보호").performScrollTo().performClick()
+        rule.onNodeWithText("내 계정").performScrollTo().performClick()
         rule.onNodeWithText("로그아웃").performScrollTo().performClick()
         assertEquals(0, signedOut)
         rule.onAllNodesWithText("로그아웃").onLast().performClick()
@@ -289,7 +289,7 @@ class MyScreenTest {
         rule.onNodeWithText("삐뺘에게 말하기").performScrollTo().performClick()
         rule.onNodeWithContentDescription("메시지를 입력하세요").assertTextEquals(example)
         rule.onNodeWithContentDescription("메시지를 입력하세요").performTextReplacement("쓰던 말")
-        rule.onNodeWithText("나의 피클").performClick()
+        rule.tab("나의 피클")
         rule.onNodeWithText("권한 설정").performScrollTo().performClick()
         rule.onNodeWithText("삐뺘에게 말하기").performScrollTo().performClick()
         rule.onNodeWithContentDescription("메시지를 입력하세요").assertTextEquals("쓰던 말")
@@ -302,8 +302,8 @@ class MyScreenTest {
         rule.setContent {
             CompositionLocalProvider(LocalAccountProfile provides account) { PickleTheme { ChatHomeScreen("삐뺘", ChatState(), {}, { _, _ -> }, {}) } }
         }
-        rule.onNodeWithText("나의 피클").performClick()
-        rule.onNodeWithText("계정 보호").performScrollTo().performClick()
+        rule.tab("나의 피클")
+        rule.onNodeWithText("내 계정").performScrollTo().performClick()
         rule.onNodeWithText("생년월일").performClick()
         rule.onNodeWithText("1990").performTextReplacement("2999")
         rule.onNodeWithText("오늘 이후의 날짜는 쓸 수 없어요.").assertExists()

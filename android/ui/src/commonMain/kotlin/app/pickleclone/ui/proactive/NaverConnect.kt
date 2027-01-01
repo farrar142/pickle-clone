@@ -1,5 +1,6 @@
 package app.pickleclone.ui.proactive
 
+import app.pickleclone.ui.reducesMotion
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -132,13 +133,18 @@ internal fun NaverConnect(vault: Vault, request: ConnectRequest, onConnected: ()
     val attempt by server.connect.naver.collectAsState()
     val waiting = attempt == NaverAttempt.Waiting
     val scroll = rememberScrollState()
+    // 동작 줄이기를 켰으면 미끄러지지 않고 바로 옮긴다.
+    val still = reducesMotion()
+    suspend fun toEnd() {
+        if (still) scroll.scrollTo(scroll.maxValue) else scroll.animateScrollTo(scroll.maxValue)
+    }
     val links = LocalUriHandler.current
 
     // 까닭이 끼어들어 밀린 「동의하고 연결」까지 보인다.
     LaunchedEffect(error, accessOff) {
         if (error != null || accessOff) {
             withFrameNanos {}
-            scroll.animateScrollTo(scroll.maxValue)
+            toEnd()
         }
     }
 
@@ -246,7 +252,7 @@ internal fun NaverConnect(vault: Vault, request: ConnectRequest, onConnected: ()
                 )
             }
             if (toInput && password.isEmpty() && error == null && !waiting && !accessOff) {
-                PickleButton(stringResource(Res.string.connect_naver_to_input), { scope.launch { scroll.animateScrollTo(scroll.maxValue) } }, Modifier.fillMaxWidth())
+                PickleButton(stringResource(Res.string.connect_naver_to_input), { scope.launch { toEnd() } }, Modifier.fillMaxWidth())
             } else {
                 PickleButton(
                     stringResource(if (waiting) Res.string.connect_naver_checking else Res.string.connect_agree),

@@ -77,9 +77,9 @@ class ArchiveMyScreenshotTest {
     private fun back() = rule.onNodeWithContentDescription("뒤로").performClick()
 
     private fun shootMy(suffix: String) {
-        rule.onNodeWithText("나의 피클").performClick()
+        rule.tab("나의 피클")
         save("my-01-list$suffix")
-        tap("계정 보호")
+        tap("내 계정")
         save("my-02-account$suffix")
         rule.onNodeWithText("로그인된 기기").performClick()
         save("my-03-devices$suffix")
@@ -96,7 +96,7 @@ class ArchiveMyScreenshotTest {
     @Test
     fun 보관함과_나의_피클() {
         show()
-        rule.onNodeWithText("보관함").performClick()
+        rule.tab("보관함")
         save("archive-01-list")
         rule.onNodeWithText("미디어").performClick()
         save("archive-04-media")
@@ -107,7 +107,7 @@ class ArchiveMyScreenshotTest {
     @Config(qualifiers = "+night")
     fun 어두운_화면() {
         show()
-        rule.onNodeWithText("보관함").performClick()
+        rule.tab("보관함")
         save("archive-01-list-dark")
         shootMy("-dark")
     }
@@ -121,7 +121,7 @@ class ArchiveMyScreenshotTest {
     @Test
     fun 목록_실패() {
         show(ArchiveState(error = true))
-        rule.onNodeWithText("보관함").performClick()
+        rule.tab("보관함")
         save("archive-05-error")
     }
 
@@ -129,7 +129,7 @@ class ArchiveMyScreenshotTest {
     @Config(qualifiers = "+w320dp-h480dp-xhdpi", fontScale = 2f)
     fun 좁고_글씨가_큰_나의_피클() {
         show()
-        rule.onNodeWithText("나의 피클").performClick()
+        rule.tab("나의 피클")
         save("my-01-list-narrow")
     }
 }

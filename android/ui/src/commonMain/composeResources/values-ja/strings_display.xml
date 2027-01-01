@@ -20,5 +20,4 @@
     <string name="display_photo_normal">標準</string>
     <string name="display_photo_large">大</string>
     <string name="display_photo_xlarge">特大</string>
-    <string name="display_language_system">端末の設定</string>
 </resources>

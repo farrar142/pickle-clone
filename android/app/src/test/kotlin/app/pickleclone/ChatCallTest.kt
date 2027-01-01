@@ -139,7 +139,7 @@ class ChatCallTest {
         show(enabled = true)
         rule.onNodeWithContentDescription("통화").performClick()
         rule.runOnIdle { calls.collapse() }
-        rule.onNodeWithText("둘러보기").performClick()
+        rule.tab("둘러보기")
         rule.runOnIdle {
             assertNull(calls.state.value)
             assertEquals(listOf("c1" to "user"), ended)

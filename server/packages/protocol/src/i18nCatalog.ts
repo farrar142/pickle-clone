@@ -777,6 +777,7 @@ export const CATALOG: ReadonlyArray<readonly [ko: string, en: string, ja: string
   ['티켓 1장을 자동으로 사용했어요', 'Used 1 ticket automatically', 'チケットを1枚自動で使いました'],
   ['오늘 한도를 넘어 멈췄어요', 'Stopped: today’s limit was exceeded', '今日の上限を超えたため停止しました'],
   ['오늘 한도를 다 썼어요.', 'You’ve reached today’s limit.', '今日の上限に達しました。'],
+  ['곧 통화 시간이 끝나요', 'The call is about to end', 'まもなく通話時間が終わります'],
   ['오늘 사용량을 다 써서 끊을게요', 'You’ve used up today’s limit, so I’ll hang up now', '今日の利用量を使い切ったので、切りますね'],
   ['멈추기·취소는 단추로 할 수 있어요.', 'You can still stop or cancel with the buttons.', '停止とキャンセルはボタンでできます。'],
   ['그만두는 중', 'Stopping', '中止中'],

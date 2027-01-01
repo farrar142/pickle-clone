@@ -3,7 +3,6 @@
     <string name="search_hint">찾을 말</string>
     <string name="search_run">찾기</string>
     <string name="search_dates">날짜</string>
-    <string name="search_short">두 글자 이상 적어 주세요</string>
     <string name="search_empty">찾은 대화가 없어요</string>
     <string name="search_failed">검색하지 못했어요</string>
     <string name="search_more">더 보기</string>

@@ -24,6 +24,8 @@ export interface McpSecret {
   /** epoch ms. 서버가 알리지 않으면 없다. */
   expiresAt?: number;
   oauth?: McpOAuth;
+  /** 노드가 들 수 없어 봉해 둔 것. 이 표시가 없는 노드 대상 OAuth 연결은 다시 연결하게 한다. */
+  sealed?: true;
 }
 
 export async function discover(server: McpServerConfig, fetch: McpFetch): Promise<{ metadata: AuthorizationServerMetadata; resource?: string }> {

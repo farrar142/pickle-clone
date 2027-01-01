@@ -75,6 +75,9 @@ function toResponse(res: IncomingMessage): Response {
   return new Response(Readable.toWeb(res.pipe(capped)) as ReadableStream<Uint8Array>, { status, headers });
 }
 
+/** 다른 곳이 대신 보내기 전에 같은 주소 검사를 한다. 막으면 `McpBlocked`. */
+export const checkAddress = async (url: string | URL, o: GuardOptions): Promise<void> => void (await addressFor(new URL(url), o));
+
 export function guardedFetch(o: GuardOptions): (url: string | URL, init?: RequestInit) => Promise<Response> {
   return async (input, init = {}) => {
     let url = new URL(input);

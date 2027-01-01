@@ -125,6 +125,8 @@ data class Conversation(
     /** 진행 중이면 지우지 못한다. */
     val active: Boolean = false,
     val inbound: Boolean = false,
+    /** 전화가 끝난 모양: `done`·`no_answer`·`declined`·`failed`·`cancelled`. */
+    val outcome: String? = null,
 )
 
 @Serializable

@@ -17,9 +17,26 @@ export const ALLOWED: Record<Caller, ReadonlySet<string>> = {
     'POST /v4/log/list',
     // api 는 MCP 토큰을 봉하기만 한다(명세 18 §9). 푸는 `vault/release` 는 worker 만 부른다.
     'POST /v4/store',
+    // 연결한 앱의 로그인 주소는 노드가 만든다(명세 03 §11). 노드는 정의를 메모리에만 두어 먼저 줄 수 있어야 한다.
+    'POST /v4/definitions',
+    'POST /v4/oauth/begin',
+    // 더한 앱의 교환은 api 가 바로 답해야 한다. 돌아오는 것은 봉한 기록뿐이고 쓰는 호출은 worker 만 한다.
+    'POST /v4/oauth/complete',
   ]),
   // query 는 접근 카드를 띄우기 전에 접근이 켜져 있는지 보는 데 쓴다(#286).
-  worker: new Set(['GET /v4/attestation', 'POST /v4/delegations/query', 'POST /v4/vault/release', 'POST /v4/vault/discard', 'POST /v4/store']),
+  worker: new Set([
+    'GET /v4/attestation',
+    'POST /v4/delegations/query',
+    'POST /v4/vault/release',
+    'POST /v4/vault/discard',
+    'POST /v4/store',
+    // 연결한 앱의 토큰을 받고, 붙여서 보내고, 회수하는 것은 worker 만 부른다(명세 03 §11).
+    'POST /v4/definitions',
+    'POST /v4/oauth/complete',
+    'POST /v4/refresh',
+    'POST /v4/revoke',
+    'POST /v4/forward',
+  ]),
 };
 
 const MAX_BODY_BYTES = 1024 * 1024;

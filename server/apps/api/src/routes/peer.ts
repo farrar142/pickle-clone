@@ -92,7 +92,7 @@ export function registerPeerRoutes(app: FastifyInstance, ctx: AppContext): void 
       ...(e.state === 'closed' ? {} : { stopNotifies }),
       ...(await summary(e, userId, localeOf(req.headers['accept-language']))),
       contactName: await peerNameOf(db, userId, mine ? e.responderId : e.requesterId),
-      messages: messages.map((m) => ({ mine: m.senderId === userId, text: m.text, at: m.createdAt.toISOString() })),
+      messages: messages.map((m) => ({ n: m.n, mine: m.senderId === userId, text: m.text, at: m.createdAt.toISOString() })),
       question: question && question.expiresAt.getTime() > now ? { id: question.id, question: question.question, expiresAt: question.expiresAt.toISOString() } : null,
       proposals: proposals
         // 부탁은 해 줄 사람에게만 보인다(명세 §5).

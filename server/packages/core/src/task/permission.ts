@@ -206,7 +206,7 @@ export async function askPermission(deps: { db: Db; redis: Redis }, limits: Perm
 
   const { emoji, title, rows } = a.input;
   // 거절 선택지 표시는 요청 행에만 남긴다. 카드 상태에는 싣지 않는다.
-  const stored = a.input.options.map((o, i) => ({ id: `o${i + 1}`, label: o.label, ...(o.declines ? { declines: true } : {}) }));
+  const stored = a.input.options.map((o, i) => ({ id: `o${i + 1}`, label: o.label, ...(o.declines ? { declines: true } : {}), ...(o.wallet ? { wallet: true } : {}) }));
   const [last] = await deps.db.select({ by: permissionRequests.answeredBy, optionId: permissionRequests.optionId }).from(permissionRequests).where(eq(permissionRequests.taskId, a.taskId)).orderBy(desc(permissionRequests.createdAt)).limit(1);
   return openWait(deps, limits, a, {
     request: { emoji, title, rows, options: stored },

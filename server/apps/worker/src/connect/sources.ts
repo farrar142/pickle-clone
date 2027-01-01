@@ -3,7 +3,7 @@ import { and, asc, eq } from 'drizzle-orm';
 import { connections } from '@pickle/db';
 import type { FeatureDeps } from '@pickle/core/base/feature.js';
 import { gmailSink, gmailSource, googleCalendarSource } from './gmail.js';
-import { ConnectionClosed, openGoogleAccess } from '@pickle/core/connect/google.js';
+import { ConnectionClosed, openGoogle } from '@pickle/core/connect/google.js';
 import { openNaverMail, openNaverPassword } from '@pickle/core/connect/imap.js';
 import type { CalendarSource, MailSink, MailSource } from './mail.js';
 import { naverSink, naverSource } from './naver.js';
@@ -22,16 +22,16 @@ async function providerOf(deps: SourceDeps, o: SourceRequest) {
   return row.provider;
 }
 
-async function googleToken(deps: SourceDeps, o: SourceRequest) {
+async function googleCall(deps: SourceDeps, o: SourceRequest) {
   if (!deps.connect.google) throw new ConnectionClosed('error');
-  return { google: deps.connect.google, token: await openGoogleAccess(deps, o) };
+  return { google: deps.connect.google, call: await openGoogle(deps, o) };
 }
 
 export async function openMailSource(deps: SourceDeps, o: SourceRequest): Promise<MailSource> {
   switch (await providerOf(deps, o)) {
     case 'google': {
-      const { google, token } = await googleToken(deps, o);
-      return gmailSource(google.gmailUrl, token);
+      const { google, call } = await googleCall(deps, o);
+      return gmailSource(google.gmailUrl, call);
     }
     case 'naver':
       return naverSource(await openNaverMail(deps, o));
@@ -42,8 +42,8 @@ export async function openMailSink(deps: SourceDeps, o: SourceRequest): Promise<
   if ((await providerOf(deps, o)) === 'naver') {
     return naverSink({ ...(await openNaverPassword(deps, o)), smtp: deps.connect.naverSmtp });
   }
-  const { google, token } = await googleToken(deps, o);
-  return gmailSink(google.gmailUrl, token);
+  const { google, call } = await googleCall(deps, o);
+  return gmailSink(google.gmailUrl, call);
 }
 
 /** 메일을 켠 연결. 먼저 연결한 것부터. `canWrite` 는 보낼 수 있는가(네이버 애플리케이션 비밀번호는 늘 된다). 네이버는 바꾸지 않는다. */
@@ -63,6 +63,6 @@ export type MailConnection = Awaited<ReturnType<typeof mailConnections>>[number]
 /** [own] 이면 기본 캘린더만 읽는다. */
 export async function openCalendarSource(deps: SourceDeps, o: SourceRequest, own = false): Promise<CalendarSource> {
   if ((await providerOf(deps, o)) !== 'google') throw new ConnectionClosed('error');
-  const { google, token } = await googleToken(deps, o);
-  return googleCalendarSource(google.calendarUrl, token, { own });
+  const { google, call } = await googleCall(deps, o);
+  return googleCalendarSource(google.calendarUrl, call, { own });
 }

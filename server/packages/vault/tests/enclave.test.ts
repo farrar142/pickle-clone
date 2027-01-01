@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { EnclaveNodeVault, MinioUseLogReader, secretVaultFromEnv, useLogReaderFromEnv, VaultError, vaultErrorOf } from '../src/index.js';
+import { EnclaveNodeVault, MinioUseLogReader, oauthDefinitions, secretVaultFromEnv, useLogReaderFromEnv, VaultError, vaultErrorOf } from '../src/index.js';
 import { b64u, fakeRecord, hpkeSeal, unb64u } from '../src/testing/index.js';
 
 const value = 'fake-password-not-real';
@@ -46,7 +46,8 @@ describe('EnclaveNodeVault', () => {
     [403, { code: 'not_allowed' }, 'not_allowed', false],
     [429, { code: 'account_limit' }, 'account_limit', false],
     [404, { code: 'not_found' }, 'internal', false],
-    [502, { code: 'provider_unreachable' }, 'internal', false],
+    [502, { code: 'provider_unreachable' }, 'provider_unreachable', false],
+    [502, { code: 'code_of_a_later_release' }, 'internal', false],
     [413, { code: 'body_too_large' }, 'too_large', false],
   ])('%i %o → %s(다시 해 볼 것: %s)', (status, body, code, retryable) => {
     expect(vaultErrorOf(status, body)).toMatchObject({ code, retryable });
@@ -75,6 +76,48 @@ describe('EnclaveNodeVault', () => {
     const { calls, vault } = stub(() => ({ body: {} }));
     expect(await vault.discard({ userId: 'u1', keyId: 'k1', ids: [], context: '' })).toEqual({ discarded: 0 });
     expect(calls).toEqual([]);
+  });
+});
+
+describe('연결한 앱의 호출', () => {
+  const definitions = { bytes: Buffer.from('{}'), sha256: 'fake-sha' };
+
+  it('forward: 프레임으로 보내고 받는다. 노드가 정의를 모르면 주고 한 번 더 보낸다', async () => {
+    const calls: Array<{ path: string; meta?: Record<string, unknown>; payload?: string }> = [];
+    const frame = (meta: object, payload: string) => {
+      const json = Buffer.from(JSON.stringify(meta));
+      const length = Buffer.alloc(4);
+      length.writeUInt32BE(json.length);
+      return new Uint8Array(Buffer.concat([length, json, Buffer.from(payload)]));
+    };
+    let known = false;
+    const fetch = (async (url: string, init: RequestInit) => {
+      const path = url.slice(url.indexOf('/v4/') + 4);
+      if (path === 'definitions') {
+        calls.push({ path });
+        known = true;
+        return new Response('{}');
+      }
+      const raw = Buffer.from(init.body as Uint8Array);
+      const end = 4 + raw.readUInt32BE(0);
+      calls.push({ path, meta: JSON.parse(raw.subarray(4, end).toString()) as Record<string, unknown>, payload: raw.subarray(end).toString() });
+      if (!known) return new Response(JSON.stringify({ code: 'definitions_unknown', used: false }), { status: 404 });
+      return new Response(frame({ status: 201, headers: [['content-type', 'text/plain']], log_item: 'fake-item' }, '받은 본문'));
+    }) as typeof globalThis.fetch;
+    const vault = new EnclaveNodeVault({ url: 'http://gate.example', token, fetch });
+    const sent = { userId: 'u1', definitions, record, method: 'POST', url: 'https://api.provider.example/v1/x', headers: [['content-type', 'text/plain']] as Array<[string, string]>, body: Buffer.from('보낸 본문'), timeoutMs: 5000, context: '일' };
+    const answer = await vault.connected.forward(sent);
+    expect([answer.status, answer.headers, answer.body.toString()]).toEqual([201, [['content-type', 'text/plain']], '받은 본문']);
+    expect(calls.map((c) => c.path)).toEqual(['forward', 'definitions', 'forward']);
+    expect(calls[2]).toMatchObject({ payload: '보낸 본문', meta: { user_id: 'u1', definitions_sha256: 'fake-sha', method: 'POST', url: sent.url, stream: false, context: '일' } });
+  });
+});
+
+describe('연결한 앱의 정의', () => {
+  it('노드의 규칙: 고를 수 없는 scope 는 scope_param 을 비우고, 경로 하나만 쓰는 곳은 exact 다', () => {
+    const url = 'https://app.example/mcp';
+    const made = oauthDefinitions('mcp_app', { authUrl: `${url}/authorize`, tokenUrl: 'https://app.example/token', revokeUrl: null, api: [{ url }] }, { secretless: true })!;
+    expect(JSON.parse(made.bytes.toString()).mcp_app).toMatchObject({ client: 'dynamic', scope_param: '', token: { client_auth: 'none' }, api: [{ host: 'app.example', prefixes: [], exact: ['/mcp'] }] });
   });
 });
 

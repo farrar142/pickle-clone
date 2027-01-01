@@ -174,7 +174,7 @@ class VaultScreenshotTest {
 
     private fun page(row: String) {
         rule.setContent { Home("future") }
-        open("나의 피클")
+        rule.tab("나의 피클")
         open(row)
     }
 

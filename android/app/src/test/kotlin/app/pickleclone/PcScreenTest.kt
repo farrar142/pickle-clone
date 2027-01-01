@@ -161,7 +161,7 @@ class PcScreenTest {
     }
 
     private fun openPcs() {
-        rule.onNodeWithText("나의 피클").performClick()
+        rule.tab("나의 피클")
         tap("내 PC")
     }
 
@@ -279,7 +279,7 @@ class PcScreenTest {
     fun 기능이_꺼진_사용자에게는_줄이_없다() {
         server.on = false
         show()
-        rule.onNodeWithText("나의 피클").performClick()
+        rule.tab("나의 피클")
         rule.waitForIdle()
         rule.onNodeWithText("내 PC").assertDoesNotExist()
     }

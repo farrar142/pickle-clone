@@ -120,8 +120,8 @@ class OnboardingScreensTest {
     fun 나의_피클_탭에서_로그아웃하면_로그인_화면() {
         fake.on("POST", "/v1/auth/logout", "", 204)
         open("done")
-        rule.onNodeWithText("나의 피클").performClick()
-        rule.onNodeWithText("계정 보호").performScrollTo().performClick()
+        rule.tab("나의 피클")
+        rule.onNodeWithText("내 계정").performScrollTo().performClick()
         rule.onNodeWithText("로그인된 기기").performClick()
         rule.onNodeWithText("이 기기 로그아웃").performClick()
         rule.onNodeWithText("로그아웃").performClick()
@@ -140,7 +140,7 @@ class OnboardingScreensTest {
             }
         })
         fake.on("GET", "/v1/me", """{"user":{"id":"u1"},"pickle":null,"onboardingStep":"done","settings":{"notifyTaskDone":true,"notifyPeer":true}}""")
-        rule.onNodeWithText("나의 피클").performClick()
+        rule.tab("나의 피클")
         rule.onNodeWithText("0.1.1").assertExists()
         rule.onNodeWithText("알림 설정").performScrollTo().performClick()
         rule.waitUntil(3000) { NotificationKind.TaskDone in asked }

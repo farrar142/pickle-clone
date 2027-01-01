@@ -3,6 +3,7 @@ import { and, count, eq, gt, isNull, lte, sql } from 'drizzle-orm';
 import { contacts, usageTickets, usageWindows, users, type Db, type DbExecutor } from '@pickle/db';
 import { DEFAULT_TIME_ZONE, loadUsageSettings, nextUsageReset, USAGE_OVER_RATIO, type UsageResponse, type UsageSettings } from '@pickle/protocol';
 import type { Redis } from 'ioredis';
+import { isSuspended } from './suspended.js';
 import { publishEvent } from './bus.js';
 
 /** `exhausted` 는 새 일을 시작하지 않고, `over`(150%) 는 도는 작업도 멈춘다. */
@@ -30,6 +31,8 @@ export async function readWindow(db: Db, userId: string, now: Date): Promise<{ u
 }
 
 export async function usageStanding(db: Db, userId: string, now: Date = new Date(), settings: UsageSettings = usageSettings()): Promise<UsageStanding> {
+  // 정지한 계정은 한도를 넘은 것처럼 아무 일도 새로 시작하지 않는다.
+  if (await isSuspended(db, userId)) return 'over';
   if (settings.dailyUnits === 0) return 'ok';
   return standingOf((await readWindow(db, userId, now)).used, settings);
 }
@@ -124,6 +127,8 @@ export async function sweepUsage(db: Db, redis: Redis, now: Date = new Date(), s
 
 /** 이번 창에서 「한도 때문에 건너뜀」을 처음 알리는 것이면 true. */
 export async function claimSkipNotice(db: Db, userId: string, now: Date = new Date()): Promise<boolean> {
+  // 정지한 계정에는 한도 때문이라고 말하지 않는다.
+  if (await isSuspended(db, userId)) return false;
   const rows = await db
     .update(usageWindows)
     .set({ skipNoticedAt: now })

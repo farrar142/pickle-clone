@@ -2,11 +2,15 @@ package app.pickleclone.ui.basics
 
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.ui.Alignment
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -26,10 +30,13 @@ import app.pickleclone.designsystem.PickleButton
 import app.pickleclone.designsystem.PickleConfirmDialog
 import app.pickleclone.designsystem.PickleField
 import app.pickleclone.designsystem.Progress
-import app.pickleclone.designsystem.ScreenHeader
+import app.pickleclone.designsystem.PickleIcons
+import app.pickleclone.designsystem.PickleTheme
+import app.pickleclone.designsystem.SectionTitle
 import app.pickleclone.protocol.ApiResult
 import app.pickleclone.protocol.ContactTalks
 import app.pickleclone.protocol.Conversation
+import app.pickleclone.ui.BackHandler
 import app.pickleclone.ui.localOf
 import app.pickleclone.ui.monthDayTime
 import app.pickleclone.ui.resources.Res
@@ -51,15 +58,41 @@ import app.pickleclone.ui.resources.conversations_inbound
 import app.pickleclone.ui.resources.conversations_more
 import app.pickleclone.ui.resources.conversations_title
 import app.pickleclone.ui.resources.group_save
+import app.pickleclone.ui.resources.menu_back
+import app.pickleclone.ui.resources.phone_status_active
+import app.pickleclone.ui.resources.phone_status_cancelled
+import app.pickleclone.ui.resources.phone_status_completed
+import app.pickleclone.ui.resources.phone_status_declined
+import app.pickleclone.ui.resources.phone_status_failed
+import app.pickleclone.ui.resources.phone_status_no_answer
 import kotlinx.coroutines.launch
+import org.jetbrains.compose.resources.StringResource
+import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
 
 private const val TITLE_MAX = 40
 
-/** 추가 대화와 넣어둔 대화(명세 16 §9): 용건과 전화 기록을 최신 순 한 목록으로. 길게 누르면 이름 변경·넣어두기·삭제. */
+/** 전화의 끝난 모양. 진행 중이면 「통화 중」. */
+private fun outcomeText(item: Conversation): StringResource? = when {
+    item.kind != "phone" -> null
+    item.active -> Res.string.phone_status_active
+    else -> when (item.outcome) {
+        "done" -> Res.string.phone_status_completed
+        "no_answer" -> Res.string.phone_status_no_answer
+        "declined" -> Res.string.phone_status_declined
+        "failed" -> Res.string.phone_status_failed
+        "cancelled" -> Res.string.phone_status_cancelled
+        else -> null
+    }
+}
+
+/**
+ * 왼쪽 메뉴의 추가 대화와 넣어둔 대화(명세 16 §9·21 §16.4): 용건과 전화 기록을 최신 순 한 목록으로. 길게 누르면 이름 변경·넣어두기·삭제.
+ * 메뉴와 함께 밀리므로 스스로 스크롤하지 않는다.
+ */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-internal fun ConversationsScreen(talks: ContactTalks, onBack: () -> Unit, onErrand: ((String) -> Unit)?, onPhone: ((String) -> Unit)?) {
+internal fun ConversationsSection(talks: ContactTalks, covered: Boolean, onErrand: ((String) -> Unit)?, onPhone: ((String) -> Unit)?) {
     var archived by rememberSaveable { mutableStateOf(false) }
     var version by remember { mutableIntStateOf(0) }
     var items by remember(archived) { mutableStateOf<List<Conversation>?>(null) }
@@ -70,7 +103,9 @@ internal fun ConversationsScreen(talks: ContactTalks, onBack: () -> Unit, onErra
     var renaming by remember { mutableStateOf<Pair<Conversation, String>?>(null) }
     var deleting by remember { mutableStateOf<Conversation?>(null) }
     val scope = rememberCoroutineScope()
-    LaunchedEffect(talks, archived, version) {
+    // 상세에서 지우거나 바꾼 것이 있어, 덮였다 돌아오면 다시 읽는다.
+    LaunchedEffect(talks, archived, version, covered) {
+        if (covered) return@LaunchedEffect
         failed = false
         val r = talks.conversations(archived)
         if (r is ApiResult.Ok) {
@@ -86,50 +121,48 @@ internal fun ConversationsScreen(talks: ContactTalks, onBack: () -> Unit, onErra
             if (call() is ApiResult.Ok) version++ else changeFailed = true
         }
     }
-    Column(Modifier.fillMaxSize()) {
-        ScreenHeader(
-            stringResource(if (archived) Res.string.conversations_archived else Res.string.conversations_title),
-            onBack = { if (archived) archived = false else onBack() },
-            line = true,
-            actions = {
-                if (!archived) PickleButton(stringResource(Res.string.conversations_archived), { archived = true }, kind = ButtonKind.Text)
-            },
-        )
+    BackHandler(enabled = archived) { archived = false }
+    Column(Modifier.fillMaxWidth()) {
+        Row(Modifier.fillMaxWidth().padding(start = PickleTheme.spacing.screenHorizontal, end = PickleTheme.spacing.xs), verticalAlignment = Alignment.CenterVertically) {
+            if (archived) IconButton({ archived = false }) { Icon(painterResource(PickleIcons.ArrowBack), stringResource(Res.string.menu_back)) }
+            Box(Modifier.weight(1f)) { SectionTitle(stringResource(if (archived) Res.string.conversations_archived else Res.string.conversations_title)) }
+            if (!archived) IconButton({ archived = true }) { Icon(painterResource(PickleIcons.Tab.Archive.outlined), stringResource(Res.string.conversations_archived)) }
+        }
         if (changeFailed) ErrorBox(stringResource(Res.string.conversation_change_failed))
         val list = items
+        val state = Modifier.fillMaxWidth().height(PickleTheme.sizes.sideMenuState)
         when {
-            list == null && failed -> LoadFailed(stringResource(Res.string.conversations_failed), { version++ })
-            list == null -> Progress()
-            list.isEmpty() -> EmptyView(stringResource(if (archived) Res.string.conversations_archived_empty else Res.string.conversations_empty))
-            else -> LazyColumn(Modifier.fillMaxSize()) {
-                items(list, key = { it.kind + it.id }) { item ->
+            list == null && failed -> LoadFailed(stringResource(Res.string.conversations_failed), { version++ }, state)
+            list == null -> Box(state, Alignment.Center) { Progress() }
+            list.isEmpty() -> EmptyView(stringResource(if (archived) Res.string.conversations_archived_empty else Res.string.conversations_empty), state)
+            else -> {
+                for (item in list) {
                     val open = if (item.kind == "phone") onPhone else onErrand
                     val inbound = if (item.inbound) stringResource(Res.string.conversations_inbound) else null
+                    val result = outcomeText(item)?.let { stringResource(it) }
                     ListRow(
                         item.name.ifBlank { item.title },
                         Modifier.combinedClickable(onClick = { open?.invoke(item.id) }, onLongClick = { picked = item }),
-                        detail = listOfNotNull(inbound ?: item.title.takeIf { it.isNotBlank() }, localOf(item.at)?.monthDayTime()).joinToString(" · "),
+                        detail = listOfNotNull(inbound ?: item.title.takeIf { it.isNotBlank() }, result, localOf(item.at)?.monthDayTime()).joinToString(" · "),
                     )
                 }
                 next?.let { cursor ->
-                    item {
-                        PickleButton(
-                            stringResource(Res.string.conversations_more),
-                            {
-                                scope.launch {
-                                    val r = talks.conversations(archived, cursor)
-                                    if (r is ApiResult.Ok) {
-                                        items = items.orEmpty() + r.value.items
-                                        next = r.value.next
-                                    } else {
-                                        changeFailed = true
-                                    }
+                    PickleButton(
+                        stringResource(Res.string.conversations_more),
+                        {
+                            scope.launch {
+                                val r = talks.conversations(archived, cursor)
+                                if (r is ApiResult.Ok) {
+                                    items = items.orEmpty() + r.value.items
+                                    next = r.value.next
+                                } else {
+                                    changeFailed = true
                                 }
-                            },
-                            Modifier.fillMaxWidth(),
-                            ButtonKind.Text,
-                        )
-                    }
+                            }
+                        },
+                        Modifier.fillMaxWidth(),
+                        ButtonKind.Text,
+                    )
                 }
             }
         }

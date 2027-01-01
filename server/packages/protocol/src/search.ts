@@ -1,7 +1,7 @@
 // 지난 대화 검색과 말풍선 앞뒤 읽기(명세 16 §4).
 import type { WireMessage } from './events.js';
 
-export const SEARCH_WORD_MIN = 2;
+export const SEARCH_WORD_MIN = 1;
 export const SEARCH_QUERY_MAX = 100;
 export const SEARCH_PAGE = 30;
 /** `around` 가 앞뒤로 주는 말풍선 수. */

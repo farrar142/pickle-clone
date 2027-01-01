@@ -1,5 +1,5 @@
 {
-  "id": "146a701a-23ea-4731-afb2-3e737045316d",
+  "id": "21647efe-bcdb-436a-aac4-76cd1ccb2312",
   "prevId": "f1f1a8b8-1e78-4ec8-87db-8ab2a973b3db",
   "version": "7",
   "dialect": "postgresql",
@@ -5378,7 +5378,7 @@
       "checkConstraints": {
         "pending_actions_kind_check": {
           "name": "pending_actions_kind_check",
-          "value": "\"pending_actions\".\"kind\" IN ('connect', 'calendar_add', 'calendar_change', 'calendar_delete', 'mail_change', 'mail_send', 'phone_call', 'automation_offer', 'mcp_add')"
+          "value": "\"pending_actions\".\"kind\" IN ('connect', 'calendar_add', 'calendar_change', 'calendar_delete', 'mail_change', 'phone_call', 'automation_offer', 'mcp_add')"
         },
         "pending_actions_state_check": {
           "name": "pending_actions_state_check",
@@ -9319,6 +9319,18 @@
         "deleting_at": {
           "name": "deleting_at",
           "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "suspended_at": {
+          "name": "suspended_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "suspension_reason": {
+          "name": "suspension_reason",
+          "type": "text",
           "primaryKey": false,
           "notNull": false
         },

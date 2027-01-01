@@ -5,12 +5,13 @@ import { peerErrands, type Db, tasks } from '@pickle/db';
 import { logFailure, isComputerToolName, type ModelRouter } from '@pickle/agent';
 import type { LoginStateStore, SecretVault } from '@pickle/vault';
 import type { ObjectStore } from '@pickle/storage';
-import { publishStatus, reportPeerTask, isConnected } from '@pickle/events';
+import { isSuspended, publishStatus, reportPeerTask, isConnected } from '@pickle/events';
 import type { ComputerProvider } from '../computer/computer.js';
 import { STARTING_LABEL } from '@pickle/core/base/texts.js';
 import { pendingInterrupt, takeCancel, type ResumeQueue } from '@pickle/core/task/interrupt.js';
 import { transitionTask } from '@pickle/core/task/taskState.js';
 import { loadTaskTools, type Features } from '@pickle/core/base/feature.js';
+import type { PaymentWallet } from '@pickle/core/purchase/wallet.js';
 import type { FileExtractor } from '@pickle/core/base/fileExtractor.js';
 import { isResumable, markReleased, type PermissionLimits } from '@pickle/core/task/permission.js';
 import { releasePc, type PcDeps } from '../pc/pc.js';
@@ -64,6 +65,10 @@ export interface TaskDeps {
   stop?: AbortSignal;
   /** 비밀 보관. 없으면 비밀 도구를 모델에 보이지 않는다. */
   vault?: SecretVault;
+  /** 외부 간편결제. 실제 구현이 없어 배포는 넣지 않는다. 없으면 결제 카드에 선택지가 없다. */
+  wallet?: PaymentWallet;
+  /** 간편결제 승인을 기다리는 시간(기본 3분). 시험에서 당긴다. */
+  walletTimeoutMs?: number;
   /** 보안 서버에 다시 해 보기까지(기본 2초). */
   vaultRetryMs?: number;
   /** 저장한 로그인 상태. 그 도메인으로 처음 갈 때 되살린다. */
@@ -159,6 +164,8 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
     !pcMode &&
     engine === GRAPH_ENGINE &&
     !broken &&
+    // 정지한 계정의 작업은 자리도 컴퓨터도 잡지 않고 닫는다(명세 21 §16.22).
+    !(await isSuspended(db, userId)) &&
     (resumeRequestId ? await usedComputer(db, taskId) : d.runId === null && !!d.handoff?.calls[0] && isComputerToolName(d.handoff.calls[0].name));
   // 칸이 없으면 상태와 카드를 건드리지 않고 기다린다.
   const noSeat = opensFirst && busy ? await busy.take() : null;
