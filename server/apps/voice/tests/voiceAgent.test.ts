@@ -67,6 +67,22 @@ async function speak(user: RoomSession, ...parts: Int16Array[]) {
 }
 
 describe('음성 에이전트', () => {
+  it('제 말의 목소리가 있는 언어는 그 말로 듣고 말한다', async () => {
+    const voices: Array<string | null> = [];
+    const stt = new StubSpeechToText();
+    const stub = new StubTextToSpeech();
+    const tts: TextToSpeech = { voices: () => stub.voices(), synth: (text, voice, signal) => (voices.push(voice), stub.synth(text, voice, signal)) };
+    const c = await setup({ speech: () => ({ stt, tts }) });
+    await e.t.db.update(users).set({ locale: 'tr' }).where(eq(users.id, c.userId));
+    await c.joinUser();
+    const done = c.run();
+    await c.changed('active');
+    await c.close('user');
+    await done;
+    expect(stt.opened).toEqual(['tr']);
+    expect(new Set(voices)).toEqual(new Set(['tr-TR-EmelNeural']));
+  });
+
   it('방에 들어가 말을 듣고 고정 문구로 답하며 말풍선 둘을 남긴다', async () => {
     const c = await setup();
     const user = await c.joinUser();

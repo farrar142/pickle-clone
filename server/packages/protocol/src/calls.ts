@@ -1,6 +1,7 @@
 // 통화·연습 전화의 설정·한도·API·카드 상태(명세 07).
 
 import type { PendingActionState } from './connect.js';
+import type { Locale } from './i18n.js';
 import { loadPhoneSettings, type PhonePlanSettings, type PhoneSipSettings } from './phoneSettings.js';
 
 export type PhoneLineMode = 'off' | 'practice' | 'stub' | 'sip';
@@ -13,6 +14,15 @@ export const EDGE_VOICES: readonly CallVoice[] = [
   { id: EDGE_DEFAULT_VOICE, label: '선히' },
   { id: 'ko-KR-InJoonNeural', label: '인준' },
 ];
+
+/**
+ * 한국어 목소리가 못 읽는 말을 쓰는 사람의 앱 통화 목소리. 고르는 목록에는 내지 않는다.
+ * mac 합성에는 이 말의 목소리가 없다.
+ */
+export const EDGE_LANGUAGE_VOICES: Readonly<Partial<Record<Locale, string>>> = {
+  'zh-Hant': 'zh-TW-HsiaoChenNeural',
+  tr: 'tr-TR-EmelNeural',
+};
 
 export interface CallVoice {
   id: string;

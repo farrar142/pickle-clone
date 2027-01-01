@@ -1559,4 +1559,11 @@ export const CATALOG: ReadonlyArray<readonly [ko: string, en: string, ja: string
   ['보관함의 그림 찾기', 'Find pictures in the library', '保管庫の画像を探す'],
   ['보관함의 그림을 찾았어요', 'Looked through your pictures', '保管庫の画像を探しました'],
   ['그림을 찾지 못했어요', 'Couldn’t find the picture', '画像が見つかりませんでした'],
+  ['듣고 있어요', 'I\'m listening', '聞いています'],
+  ['잘 안 들려요. 다시 말해 주시겠어요?', 'I can\'t hear you well. Could you say that again?', 'よく聞こえません。もう一度言ってもらえますか？'],
+  ['음,', 'Um,', 'えっと、'],
+  ['미안해요, 잠깐 문제가 있었어요. 다시 말해 주세요.', 'Sorry, something went wrong for a moment. Please say that again.', 'ごめんなさい、少し問題がありました。もう一度言ってください。'],
+  ['지금은 말소리를 처리할 수 없어요. 채팅으로 이어 갈게요', 'I can\'t process speech right now. Let\'s continue in chat', '今は音声を処理できません。チャットで続けますね'],
+  ['잠시 뒤에 다시 걸어 주세요', 'Please call again shortly', 'しばらくしてからかけ直してください'],
+  ['이 언어는 아직 말로 답하지 못해요. 채팅에서 글로 답할게요.', 'I can\'t answer by voice in this language yet. I\'ll reply in writing in chat.', 'この言語ではまだ音声で答えられません。チャットで文字で返事します。'],
 ];
