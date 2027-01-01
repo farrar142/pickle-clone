@@ -1257,7 +1257,7 @@
     <string name="phone_identity_change">電話番号を変更</string>
     <string name="phone_identity_remove">削除</string>
     <string name="phone_identity_remove_title">電話番号を削除しますか？</string>
-    <string name="phone_identity_remove_message">追加済みの連絡先は残ります。</string>
+    <string name="phone_identity_remove_message">追加済みの連絡先は残ります。 SMSの2段階認証がオンの場合は、一緒にオフになります。</string>
     <string name="phone_identity_reauth">番号を変更・削除するには、もう一度ログインしてください。</string>
     <string name="phone_identity_rate_limited">今はこれ以上コードを送れません。後でもう一度お試しください。</string>
     <string name="phone_identity_wait">%1$d秒後にもう一度お試しください。</string>
@@ -1376,6 +1376,7 @@
     <string name="mfa_use_approval">別の端末で承認する</string>
     <string name="two_step_title">2段階認証</string>
     <string name="two_step_codes_warning">表示は今回だけです。認証番号を受け取れないときに使います。</string>
+    <string name="two_step_codes_lost">認証アプリをオンにしました。復旧コードを受け取れなかったため、新しく作成してください。</string>
     <string name="two_step_app">認証アプリ</string>
     <string name="two_step_sms">SMSコード</string>
     <string name="two_step_default">既定の方法</string>

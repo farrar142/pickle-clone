@@ -1259,7 +1259,7 @@
     <string name="phone_identity_change">Change number</string>
     <string name="phone_identity_remove">Remove</string>
     <string name="phone_identity_remove_title">Remove your phone number?</string>
-    <string name="phone_identity_remove_message">Contacts already added stay.</string>
+    <string name="phone_identity_remove_message">Contacts already added stay. If text message two-step verification is on, it turns off too.</string>
     <string name="phone_identity_reauth">Please sign in again to change or remove your number.</string>
     <string name="phone_identity_rate_limited">You can’t get another code right now. Please try again later.</string>
     <string name="phone_identity_wait">Try again in %1$d seconds.</string>
@@ -1378,6 +1378,7 @@
     <string name="mfa_use_approval">Approve on another device</string>
     <string name="two_step_title">Two-step verification</string>
     <string name="two_step_codes_warning">Shown only this once. Use these when you can't get a verification code.</string>
+    <string name="two_step_codes_lost">The authenticator app is on. The recovery codes didn’t arrive, so create new ones.</string>
     <string name="two_step_app">Authenticator app</string>
     <string name="two_step_sms">Text message code</string>
     <string name="two_step_default">Default method</string>

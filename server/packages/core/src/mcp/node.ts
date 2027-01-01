@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { and, eq } from 'drizzle-orm';
 import { mcpConnections, vaultKeys } from '@pickle/db';
-import { grantGone, oauthDefinitions, VaultError, type ConnectedVault, type Definitions, type SecretVault, type VaultRecord } from '@pickle/vault';
+import { grantGone, oauthDefinitions, sentNothing, VaultError, type ConnectedVault, type Definitions, type SecretVault, type VaultRecord } from '@pickle/vault';
 import type { McpFetch } from './client.js';
 import { McpClosed } from './closed.js';
 import type { McpAccessDeps } from './connection.js';
@@ -108,22 +108,26 @@ export async function nodeMcpFetch(
     const headers = new Headers(init.headers);
     headers.delete('authorization');
     const body = init.body == null ? new Uint8Array() : Buffer.from(String(init.body));
-    const send = () => {
+    // 노드가 나가기 전에 거절한 것만 닫힌 연결로 옮긴다. 그 밖에는 닿았는지 몰라 그대로 올린다.
+    const refused = (e: unknown): boolean =>
+      sentNothing(e) || (e instanceof VaultError && !e.used && (e.code === 'delegation_absent' || e.code === 'record_invalid' || e.code === 'key_mismatch' || grantGone(e)));
+    const send = async () => {
       const { record: plain, definitions } = parts(record, o.server, deps.env);
-      return node.forward({ userId: o.userId, definitions, record: plain, method, url: String(input), headers: [...headers], body, timeoutMs: MCP_TIMEOUT_MS, context: o.context });
-    };
-    try {
-      let answer = await send();
-      if (answer.status === 401) {
-        if (!record.mcp.refresh) return await reconnect();
-        record = await renew(record);
-        answer = await send();
+      try {
+        return await node.forward({ userId: o.userId, definitions, record: plain, method, url: String(input), headers: [...headers], body, timeoutMs: MCP_TIMEOUT_MS, context: o.context });
+      } catch (e) {
+        if (!refused(e)) throw e;
+        return closed(e);
       }
-      // 옮겨 가라는 답은 따르지 않는다: 허용한 주소가 아니면 노드도 보내지 않는다.
-      if (answer.status >= 300 && answer.status < 400) throw new McpBlocked('redirect');
-      return new Response([204, 205].includes(answer.status) ? null : new Uint8Array(answer.body), { status: answer.status, headers: answer.headers });
-    } catch (e) {
-      return closed(e);
+    };
+    let answer = await send();
+    if (answer.status === 401) {
+      if (!record.mcp.refresh) return await reconnect();
+      record = await renew(record).catch(closed);
+      answer = await send();
     }
+    // 옮겨 가라는 답은 따르지 않는다: 허용한 주소가 아니면 노드도 보내지 않는다.
+    if (answer.status >= 300 && answer.status < 400) throw new McpBlocked('redirect');
+    return new Response([204, 205].includes(answer.status) ? null : new Uint8Array(answer.body), { status: answer.status, headers: answer.headers });
   };
 }

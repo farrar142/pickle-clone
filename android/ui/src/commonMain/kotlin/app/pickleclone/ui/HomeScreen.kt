@@ -855,11 +855,11 @@ fun HomeScreen(pickleName: String?, chat: app.pickleclone.protocol.ChatEngine, a
         ChatHomeScreen(pickleName, state, onSend = askingNotificationOnFirstSend { text ->
             val files = attachments.tray.take()
             val spans = dictation?.marks?.spansForSending(text).orEmpty()
-            // 인증번호 카드가 열려 있으면 채팅에 적은 번호는 그 입력에만 쓴다(명세 21 §16.9). 못 맡기면 그대로 보내고 서버가 가려 남긴다.
+            // 인증번호 카드가 열려 있으면 채팅에 적은 번호는 그 입력에만 쓴다(명세 21 §16.9). 못 맡기면 가린 글만 보낸다.
             val card = openCodeCard(state.cards).takeIf { files.isEmpty() }
             val code = card?.let { typedLoginCode(text) }
             if (vault != null && card != null && code != null) {
-                sending.launch { if (vault.handOver(card.requestId, card.site, code, typedInChat = true) != null) chat.send(text, files, spans) }
+                sending.launch { if (vault.handOver(card.requestId, card.site, code.code, typedInChat = true) != null) chat.send(code.masked) }
             } else {
                 chat.send(text, files, spans)
             }

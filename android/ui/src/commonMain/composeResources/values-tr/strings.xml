@@ -1255,7 +1255,7 @@
     <string name="phone_identity_change">Numarayı değiştir</string>
     <string name="phone_identity_remove">Kaldır</string>
     <string name="phone_identity_remove_title">Telefon numaran kaldırılsın mı?</string>
-    <string name="phone_identity_remove_message">Daha önce eklenen kişiler kalır.</string>
+    <string name="phone_identity_remove_message">Daha önce eklenen kişiler kalır. SMS ile iki adımlı doğrulama açıksa o da kapanır.</string>
     <string name="phone_identity_reauth">Numarayı değiştirmek veya kaldırmak için tekrar giriş yap.</string>
     <string name="phone_identity_rate_limited">Şu anda yeni kod alınamıyor. Sonra tekrar dene.</string>
     <string name="phone_identity_wait">%1$d saniye sonra tekrar dene.</string>
@@ -1374,6 +1374,7 @@
     <string name="mfa_use_approval">Başka cihazdan onay al</string>
     <string name="two_step_title">İki adımlı doğrulama</string>
     <string name="two_step_codes_warning">Yalnızca bir kez gösterilir. Doğrulama kodu alamadığında kullanırsın.</string>
+    <string name="two_step_codes_lost">Doğrulayıcı uygulama açıldı. Kurtarma kodları ulaşmadı, yenilerini oluşturun.</string>
     <string name="two_step_app">Doğrulama uygulaması</string>
     <string name="two_step_sms">SMS kodu</string>
     <string name="two_step_default">Varsayılan yöntem</string>

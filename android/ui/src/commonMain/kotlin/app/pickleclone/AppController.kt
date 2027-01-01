@@ -730,7 +730,10 @@ class AppController(
         val backup = cur.step == MfaStep.Backup
         val r = api.mfaSignIn("verify", mfaRequest(cur, code = code.filterNot(Char::isWhitespace).takeIf { !backup }, backup = code.trim().takeIf { backup }))
         val session = (r as? ApiResult.Ok)?.value?.session()
-        if (session != null) enter(session, null) else mfaFailed(cur.copy(busy = true), r)
+        if (session != null) return enter(session, null)
+        // 그 사이에 취소했으면 늦게 온 답으로 화면을 덮지 않는다.
+        val now = _screen.value as? Screen.Mfa ?: return
+        if (now.challenge.token == cur.challenge.token) mfaFailed(now, r)
     }
 
     /** 승인을 한 번 확인한다. 화면이 떠 있는 동안 되풀이해 부른다. */

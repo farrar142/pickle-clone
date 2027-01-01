@@ -15,6 +15,7 @@ import androidx.compose.ui.window.ComposeUIViewController
 import app.pickleclone.call.CallEngine
 import app.pickleclone.call.CallForeground
 import app.pickleclone.call.SystemCallDevice
+import app.pickleclone.call.CallTransport
 import app.pickleclone.call.SystemCallForeground
 import app.pickleclone.ui.call.CallEntry
 import app.pickleclone.call.iosCallTransport
@@ -281,13 +282,31 @@ class IosApp(
         api,
         sessions,
         controller,
-        // 통화와 겹치지 않게 틀던 것을 끈다.
+        // 통화와 겹치지 않게 틀던 것을 멈춘다. 마이크를 열지 않고 들어가는 것은 걸려 온 전화다.
         { openMic ->
-            sounds?.takeIf { it.state.active }?.stop()
-            iosCallTransport(newCallEngine(), openMic)
+            sounds?.callStarted()
+            val transport = iosCallTransport(newCallEngine(), openMic)
+            if (openMic) transport else object : CallTransport by transport {
+                override fun close() {
+                    transport.close()
+                    sounds?.callEnded()
+                }
+            }
         },
-        // 람다는 통화를 건 뒤에 불린다.
-        SystemCallForeground(systemCall) { calls.calls },
+        // 거는 통화는 시스템 통화를 올리기 전에 멈춘다. 람다는 통화를 건 뒤에 불린다.
+        SystemCallForeground(systemCall) { calls.calls }.let { system ->
+            object : CallForeground by system {
+                override fun start(pickleName: String) {
+                    sounds?.callStarted()
+                    system.start(pickleName)
+                }
+
+                override fun stop() {
+                    system.stop()
+                    sounds?.callEnded()
+                }
+            }
+        },
         // 걸려 온 전화는 시스템 통화로 올리지 않는다.
         phoneForeground = object : CallForeground {
             override fun start(pickleName: String) = Unit

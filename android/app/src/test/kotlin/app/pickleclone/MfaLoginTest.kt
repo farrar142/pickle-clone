@@ -1,6 +1,7 @@
 package app.pickleclone
 
 import kotlinx.coroutines.runBlocking
+import okhttp3.mockwebserver.MockResponse
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -71,6 +72,38 @@ class MfaLoginTest {
         c.mfaChoose(MfaStep.Approval)
         assertEquals(MfaStep.Totp, screen().step)
         assertEquals("잠시 뒤에 다시 해 주세요", screen().error?.message)
+    }
+
+    @Test
+    fun 취소한_뒤_늦게_온_답은_화면을_덮지_않는다() = runBlocking {
+        passwordLogin()
+        fake.on("POST", "/v1/auth/mfa/cancel", "{}", 204)
+        fake.handler = { r ->
+            if (r.path != "/v1/auth/mfa/verify") {
+                null
+            } else {
+                runBlocking { c.mfaCancel() }
+                MockResponse().setResponseCode(400).setHeader("content-type", "application/json").setBody("""{"error":{"code":"code_invalid","message":"x"}}""")
+            }
+        }
+        c.mfaSubmit("000000")
+        assertTrue(c.screen.value is Screen.Login)
+    }
+
+    @Test
+    fun 인증_앱을_켠_답을_받지_못하면_상태를_다시_읽고_새_복구_코드를_안내한다() = runBlocking {
+        passwordLogin()
+        fake.on("POST", "/v1/auth/mfa/verify", """{$session}""")
+        c.mfaSubmit("123456")
+        fake.on("POST", "/v1/mfa/totp", """{"secret":"S","uri":"otpauth://totp/x"}""")
+        c.twoStep.startTotp()
+        fake.drop("POST", "/v1/mfa/totp/confirm")
+        fake.on("GET", "/v1/mfa", """{"totp":true,"sms":false,"smsAvailable":false,"defaultMethod":"totp","backupCodesLeft":10,"passkeys":null}""")
+        c.twoStep.confirmTotp("123456")
+        val state = c.twoStep.state.value
+        assertNull(state.setup)
+        assertNull(state.error)
+        assertTrue(state.codesLost)
     }
 
     @Test

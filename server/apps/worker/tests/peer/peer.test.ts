@@ -8,8 +8,9 @@ import { ASK_ALERTS_PER_DAY, kstDay, sendPeerPush, syncPeerCards, type PeerNotif
 import { noopPush, type PeerPush } from '@pickle/core/notify/push.js';
 import { startWorkers } from '../../src/workers.js';
 import { reportErrand } from '../../src/peer/report.js';
-import { PEER_RECORD, type PeerReaderDeps } from '@pickle/core/peer/outside.js';
+import { PEER_READER, PEER_RECORD, type PeerReaderDeps } from '@pickle/core/peer/outside.js';
 import { historyOf } from '@pickle/core/chat/turn.js';
+import { DECIDED_RULE } from '@pickle/agent';
 import { scriptedRouter, textReply } from '../computerHelpers.js';
 import { createEnv, type Env } from '../helpers.js';
 
@@ -305,6 +306,10 @@ describe('대화 시작 알림', () => {
 });
 
 describe('끝난 용건의 답', () => {
+  it.each(Object.entries(PEER_READER))('상대의 말을 전하는 %s 읽기도 정해진 것과 아닌 것, 조건을 나눈다', (_kind, system) => {
+    expect(system).toContain(DECIDED_RULE);
+  });
+
   const scripted = scriptedRouter(() => textReply(said));
   let said = '';
   const report = (id: string, o: Partial<PeerReaderDeps> = {}) => reportErrand({ db: env.t.db, redis: env.redis, now: () => now, router: scripted.router, personalDataProviders: ['anthropic'], ...o }, id);

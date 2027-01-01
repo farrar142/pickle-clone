@@ -1,5 +1,5 @@
 import { jsonSchema, tool, type ToolSet } from 'ai';
-import { lt, eq, sql, and } from 'drizzle-orm';
+import { and, eq, isNotNull, isNull, lt, sql } from 'drizzle-orm';
 import type { AgentCall } from '@pickle/agent';
 import { mcpConnections, mcpDeviceFlows, mcpFlows, mcpUserServers, vaultKeys } from '@pickle/db';
 import type { ConnectJob } from '@pickle/queues';
@@ -94,6 +94,10 @@ export function createMcpFeature(settings: McpSettings): WorkerFeature {
       await deps.db.delete(mcpDeviceFlows).where(lt(mcpDeviceFlows.expiresAt, deps.now()));
       // 다음 묻기를 줄에 세우지 못한 승인은 여기서 잇는다. 이미 서 있으면 같은 작업 id 라 더해지지 않는다.
       for (const f of await deps.db.select().from(mcpDeviceFlows)) await enqueueDevicePoll(deps.queues.connect, { userId: f.userId, flowId: f.id, round: f.round }, f.intervalSeconds);
+      // 도구를 아직 읽지 않은 연결을 다시 읽는다. 이미 서 있으면 같은 작업 id 라 더해지지 않는다.
+      for (const c of await deps.db.select().from(mcpConnections).where(and(isNull(mcpConnections.tools), isNotNull(mcpConnections.keyRecord), eq(mcpConnections.status, 'connected')))) {
+        await deps.queues.connect.add('mcp_probe', { kind: 'mcp_probe', userId: c.userId, serverId: c.serverId }, { jobId: `mcp-probe-${(c.keyRecord as VaultRecord).id}` });
+      }
       // 연결하지 못하고 버려진 서버 행(흐름이 만료됐다).
       await deps.db.delete(mcpUserServers).where(and(
         lt(mcpUserServers.createdAt, new Date(deps.now().getTime() - 60 * 60_000)),
@@ -194,7 +198,7 @@ async function load(settings: McpSettings, deps: FeatureDeps, userId: string, mi
   listed.sort((a, b) => Number(!!a.server.user) - Number(!!b.server.user) || (a.server.user ? order(a.server.id) - order(b.server.id) : 0));
   const connected = listed.flatMap(({ server, allowed }) => {
     const row = rows.find((r) => r.serverId === server.id && r.status === 'connected');
-    return row ? [{ server, tools: row.tools as McpTool[], ...(allowed ? { allowed } : {}) }] : [];
+    return row ? [{ server, tools: (row.tools ?? []) as McpTool[], ...(allowed ? { allowed } : {}) }] : [];
   });
   const state = (id: string) => {
     const status = rows.find((r) => r.serverId === id)?.status;

@@ -236,6 +236,64 @@ export function canApprove(text: string, card: OpenPermission, open: OpenPermiss
   return points && !others.some((r) => mentions(text, cardTarget(r)) && fits(r));
 }
 
+/** 「두 번째」「더 싼 거」처럼 선택지를 가리키는 말. 딸린 조사까지 함께 지운다. */
+const PICK_KO = /(?:(?:첫|두|세|네|다섯)\s*번\s*째|\d\s*번(?:\s*째)?|첫째|둘째|셋째|넷째|마지막|(?:위|아래)(?:에)?(?=\s*(?:거|것|걸|꺼|쪽))|(?:더|제일|가장)\s*(?:싼|저렴한|비싼|빠른|이른|늦은|가까운|큰|작은)|(?:싼|저렴한|비싼|빠른)(?=\s*(?:거|것|걸|꺼|쪽)))(?:\s*(?:거|것|걸|꺼|쪽|옵션|선택지))?(?:으로|로|을|를|은|는|요)?/g;
+const PICK_EN_WORD = '(?:first|second|third|fourth|last|1st|2nd|3rd|4th|cheaper|cheapest|pricier|more expensive|faster|fastest|quicker|earlier|later|latter|former|bigger|smaller)';
+const PICK_FOREIGN = new RegExp(
+  [
+    String.raw`\b(?:the ${PICK_EN_WORD}(?: (?:one|option|choice))?|${PICK_EN_WORD} (?:one|option|choice)|(?:option|number|no\.) ?[1-4])(?![a-z])`,
+    String.raw`(?:(?:[1-4一二三四]\s*(?:番目|番|つ目)|(?:より)?(?:安い|高い|早い|速い))(?:の(?:方|ほう|やつ|もの)?|方|ほう)?|(?:最初|最後|上|下)の(?:方|ほう|やつ|もの)?)(?:で|を|に)?`,
+    String.raw`第[一二三四1-4](?:個|項|種)?|最後(?:一)?(?:個|項)|(?:上|下)面(?:那|的)(?:個)?|(?:那個)?(?:比較)?(?:便宜|貴|快|早)(?:一點)?的(?:那個|那項)?`,
+    String.raw`(?<!\p{L})(?:(?:ilk|son|birinci|ikinci|üçüncü|(?:daha )?(?:ucuz|pahali|hizli|erken)) (?:olan|seçenek)(?:i|ini)?|(?:birinci|ikinci|üçüncü|dördüncü|sonuncu)(?:si(?:ni)?|sü(?:nü)?)?)(?!\p{L})`,
+  ].join('|'),
+  'giu',
+);
+/** 가리키는 말을 덜어 낸 나머지에 남아도 되는 낱말. */
+const PICK_TAIL = /^(거|것|걸|걸로|거로|꺼|쪽|쪽으로|옵션|선택지|로|으로|就)$/;
+const EDGE_PUNCT = /^[^\p{L}\p{N}]+/u;
+const CJK_RUN = /[\u30a0-\u30ff\u4e00-\u9fff]{2,}/g;
+
+/** 한 선택지의 이름에만 있는 낱말. 띄어 쓰지 않는 말은 두 글자 조각으로 본다. */
+function ownWords(card: OpenPermission): Set<string> {
+  const per = approvingLabels(card).map((label) => {
+    const runs = label.match(CJK_RUN) ?? [];
+    return new Set([...tokens(label).flatMap((t) => [t, stem(t)]), ...runs.flatMap((r) => Array.from({ length: r.length - 1 }, (_, i) => r.slice(i, i + 2)))].filter((w) => w.length > 1));
+  });
+  return new Set(per.flatMap((words) => [...words].filter((w) => per.filter((other) => other.has(w)).length === 1)));
+}
+
+/** 말에서 선택지를 가리키는 부분을 덜어 낸 나머지. 가리키는 것이 없으면 null. */
+function restOfPick(text: string, card: OpenPermission): string | null {
+  const said = foldI(text.normalize('NFKC'));
+  let rest = said.replace(PICK_KO, ' ').replace(PICK_FOREIGN, ' ');
+  const own = ownWords(card);
+  const named = [...own].filter((w) => (CJK_RUN.test(w) && (CJK_RUN.lastIndex = 0, said.includes(w))) || tokens(said).some((t) => t === w || stem(t) === w));
+  if (rest === said && named.length === 0) return null;
+  if (named.length > 0) {
+    const all = new Set([...named, ...approvingLabels(card).flatMap(tokens).flatMap((t) => [t, stem(t)])]);
+    rest = rest.split(PUNCT).filter((t) => !all.has(t.toLowerCase()) && !all.has(stem(t.toLowerCase()))).join(' ');
+    for (const w of named) rest = rest.replaceAll(new RegExp(`${w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?:で|を|に)?`, 'g'), ' ');
+  }
+  return rest;
+}
+
+const isLabel = (text: string, card: OpenPermission): boolean => approvingLabels(card).some((l) => tokens(l).join('') === tokens(text).join(''));
+
+/** 말이 선택지 가운데 하나를 가리키는가. 「응」「좋아」「진행해」처럼 동의뿐이면 아니다. */
+export function pointsAtOption(text: string, card: OpenPermission): boolean {
+  if (isLabel(text, card)) return true;
+  return !isPlainAgreement(text) && restOfPick(text, card) !== null;
+}
+
+/** 열린 카드가 이 한 장이고 말이 고르는 것뿐이다: 「두 번째」「더 싼 걸로 해」. */
+export function picksOnly(text: string, card: OpenPermission, open: OpenPermission[]): boolean {
+  if (open.length !== 1 || asks(text) || !pointsAtOption(text, card)) return false;
+  if (isLabel(text, card)) return true;
+  const rest = restOfPick(text, card)!;
+  const ts = tokens(rest);
+  return ts.every((t) => plain(t) || PICK_TAIL.test(t)) || (foreign(rest) && ONLY_FOREIGN.test(rest.replace(EDGE_PUNCT, '')));
+}
+
 /** 피클의 마지막 말풍선과, 그보다 먼저 떠 있던 카드·작업의 id. */
 export interface Reply {
   text: string;

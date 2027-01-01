@@ -4,6 +4,7 @@ import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { cards, mcpConnections, pendingActions, vaultKeys } from '@pickle/db';
 import type { FeatureDeps } from '@pickle/core/base/feature.js';
+import { callMcp } from '@pickle/core/mcp/calls.js';
 import { listUserTools, withMcpClient } from '@pickle/core/mcp/client.js';
 import { openMcp, saveConnection, sealSecret } from '@pickle/core/mcp/connection.js';
 import { loadMcpSettings } from '@pickle/core/mcp/servers.js';
@@ -11,6 +12,7 @@ import { ADD_MCP_SERVER, createMcpFeature } from '@pickle/core/mcp/tools.js';
 import { findUserServer, userServerConfig } from '@pickle/core/mcp/userServers.js';
 import { loadConnectSettings, type McpUserConnectResponse } from '@pickle/protocol';
 import type { ConnectJob } from '@pickle/queues';
+import { VaultError, type VaultErrorCode } from '@pickle/vault';
 import { FakeConnectedVault, FakeLoginStateStore, FakeUseLogReader } from '@pickle/vault/testing';
 import { startDevMcp, type DevMcp } from '../src/dev/devMcp.js';
 import { bearer, newSession, type Harness } from './helpers.js';
@@ -179,6 +181,41 @@ describe('노드를 거치는 MCP 앱', () => {
     await open();
     expect(released()).toBe(before + 2);
     expect((await c.row())!.status).not.toBe('reconnect');
+  });
+
+  it('쓰기는 보내지 않은 것이 확실할 때만 부르지 못했다고 말한다', async () => {
+    const c = await connected();
+    for (const job of jobs.splice(0)) await runJob(job);
+    const forward = secrets.connected.forward.bind(secrets.connected);
+    let failed: VaultError | null = null;
+    let calls = 0;
+    const spy = vi.spyOn(secrets.connected, 'forward').mockImplementation((request) => {
+      if (!Buffer.from(request.body).toString().includes('tools/call')) return forward(request);
+      calls++;
+      return Promise.reject(failed);
+    });
+    const write = () => callMcp({ ...deps(), env, fetch: () => Promise.reject(new Error('직접 보내지 않는다')), guard: settings.user }, { userId: c.userId, server: c.server, tool: 'search_notes', args: {}, read: false });
+    for (const code of ['unreachable', 'outcome_unknown', 'response_withheld'] satisfies VaultErrorCode[]) {
+      failed = new VaultError(code);
+      expect((await write()).text).toContain('다시 부르지 않는다');
+    }
+    failed = new VaultError('not_booted');
+    expect((await write()).text).toContain('부르지 못했다');
+    expect(calls).toBe(4);
+    spy.mockRestore();
+  });
+
+  it('도구를 읽지 못한 채 남은 연결은 정리가 다시 읽는다', async () => {
+    const c = await connected();
+    jobs.length = 0;
+    await feature.sweep!(deps());
+    const mine = () => jobs.filter((j) => j.kind === 'mcp_probe' && j.userId === c.userId);
+    expect(mine()).toHaveLength(1);
+    for (const job of mine()) await runJob(job);
+    expect((await c.row())!.tools).toMatchObject([{ name: 'search_notes' }]);
+    jobs.length = 0;
+    await feature.sweep!(deps());
+    expect(mine()).toHaveLength(0);
   });
 
   it('도구를 읽지 못하면 연결을 지운다', async () => {

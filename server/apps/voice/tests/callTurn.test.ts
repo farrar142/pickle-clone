@@ -14,7 +14,7 @@ import { CALL_CARD_TEXT, phoneFeature } from '@pickle/core/phone/phoneFeature.js
 import { createTravelFeature } from '@pickle/core/travel/feature.js';
 import { stubWeather } from '@pickle/core/travel/services.js';
 import { CALL_ALLOWED_TOOLS } from '../src/tools.js';
-import { BUSY_TEXT, BYE_TEXT, createCallTurn, GIVE_UP_TEXT, REFUSED_TEXT, STARTED_TEXT, STOPPED_TEXT, USAGE_BYE_TEXT, type CallTurnDeps, type CallTurnInput } from '../src/turn.js';
+import { BUSY_TEXT, BYE_TEXT, createCallTurn, GIVE_UP_TEXT, REFUSED_TEXT, STARTED_TEXT, STOPPED_TEXT, USAGE_BYE_TEXT, USAGE_PERIOD_BYE_TEXT, type CallTurnDeps, type CallTurnInput } from '../src/turn.js';
 import { deferred, FakeComputer, scriptedRouter, SEARCH, seedTask, textReply, toolReply } from '../../worker/tests/computerHelpers.js';
 import { createEnv, newSettingUser, type Env } from '../../worker/tests/helpers.js';
 
@@ -278,5 +278,19 @@ describe('사용량 소진', () => {
     expect(await collect(turnWith(m.router)(input(u, '여보세요', u.bubble('여보세요'), over)))).toBe(`네, 말씀하세요.\n${USAGE_BYE_TEXT}`);
     expect(await collect(turnWith(m.router)(input(u, '또', u.bubble('또'), over)))).toBe(USAGE_BYE_TEXT);
     expect([hung, m.seen.length]).toEqual([2, 1]);
+  });
+
+  it('주 한도에 닿으면 기간 문구를 말한다', async () => {
+    const u = await caller();
+    const before = process.env.USAGE_WEEKLY_UNITS;
+    process.env.USAGE_WEEKLY_UNITS = String(usageSettings().dailyUnits / 2);
+    try {
+      await chargeUsage(e.t.db, e.redis, u.userId, usageSettings().dailyUnits / 2);
+      const m = streaming(async () => textReply('네'));
+      expect(await collect(turnWith(m.router)(input(u, '여보세요', u.bubble('여보세요'), { hangUp: () => {} })))).toBe(USAGE_PERIOD_BYE_TEXT);
+    } finally {
+      if (before === undefined) delete process.env.USAGE_WEEKLY_UNITS;
+      else process.env.USAGE_WEEKLY_UNITS = before;
+    }
   });
 });
