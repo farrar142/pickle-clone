@@ -99,13 +99,40 @@ const positions = (text: string, find: string): number[] => {
   return out;
 };
 
+/** 공유 글(`<si>`)마다 그것을 쓰는 칸의 수. */
+function sharedUses(parts: Parts): Map<number, number> {
+  const uses = new Map<number, number>();
+  for (const name of partNames(parts, /^xl\/worksheets\/[^/]+\.xml$/)) {
+    for (const [cell] of xmlOf(parts, name).matchAll(CELL)) {
+      if (attr(cell.slice(0, cell.indexOf('>') + 1), 't') !== 's') continue;
+      const index = Number(/<v>(\d+)<\/v>/.exec(cell)?.[1] ?? -1);
+      uses.set(index, (uses.get(index) ?? 0) + 1);
+    }
+  }
+  return uses;
+}
+
+/** 문단마다 화면에 나오는 곳의 수. 엑셀의 공유 글은 쓰는 칸의 수이고, 나머지는 하나다. */
+function shownTimes(parts: Parts, name: string, xml: string, paragraphs: Segment[][]): number[] {
+  if (name !== 'xl/sharedStrings.xml') return paragraphs.map(() => 1);
+  const starts = [...xml.matchAll(/<si(?=[\s/>])/g)].map((m) => m.index);
+  const uses = sharedUses(parts);
+  let index = -1;
+  return paragraphs.map((segments) => {
+    while (index + 1 < starts.length && starts[index + 1]! < segments[0]!.from) index++;
+    return uses.get(index) ?? 0;
+  });
+}
+
 function replaceText(parts: Parts, kind: Office, { find, replace, all }: Extract<Edit, { type: 'replace_text' }>) {
   if (!find || /[\n\t]/.test(find)) throw new Refused('unsupported');
   const files = partNames(parts, TEXT[kind].files).map((name) => {
     const xml = xmlOf(parts, name);
-    return { name, xml, paragraphs: textRuns(xml, kind).map((segments) => ({ segments, hits: positions(textOf(segments), find) })) };
+    const runs = textRuns(xml, kind);
+    const times = shownTimes(parts, name, xml, runs);
+    return { name, xml, paragraphs: runs.map((segments, i) => ({ segments, times: times[i]!, hits: positions(textOf(segments), find) })) };
   });
-  const count = files.reduce((sum, f) => sum + f.paragraphs.reduce((n, p) => n + p.hits.length, 0), 0);
+  const count = files.reduce((sum, f) => sum + f.paragraphs.reduce((n, p) => n + p.hits.length * p.times, 0), 0);
   if (!count) throw new Refused('not_found');
   if (count > 1 && !all) throw new Refused('many');
   for (const file of files) {
@@ -160,9 +187,13 @@ function paragraphsLike(kind: Office, element: string, textAt: number, text: str
     return lines.map((l) => `${open}<hp:run charPrIDRef="${char}"><hp:t>${escape(l)}</hp:t></hp:run></hp:p>`).join('');
   }
   const ns = kind === 'docx' ? 'w' : 'a';
-  const props = new RegExp(`<${ns}:pPr(?:\\s[^>]*)?/>|<${ns}:pPr(?:\\s[^>]*)?>[\\s\\S]*?</${ns}:pPr>`).exec(element)?.[0] ?? '';
-  const runs = [...element.slice(0, textAt).matchAll(new RegExp(`<${ns}:r(?:\\s[^>]*)?>`, 'g'))];
-  const run = element.slice(runs.at(-1)?.index ?? 0);
+  // 변경 추적의 옛 서식과 표시는 본뜨지 않는다.
+  const now = (xml: string) => xml.replace(/<w:(pPrChange|rPrChange|sectPrChange)(?=[\s/>])[^>]*?(?:\/>|>[\s\S]*?<\/w:\1>)/g, '').replace(/<w:(?:ins|del|moveFrom|moveTo)(?=[\s/])[^>]*\/>/g, '');
+  const head = now(element.slice(0, textAt));
+  const source = head + now(element.slice(textAt));
+  const props = new RegExp(`<${ns}:pPr(?:\\s[^>]*)?/>|<${ns}:pPr(?:\\s[^>]*)?>[\\s\\S]*?</${ns}:pPr>`).exec(source)?.[0] ?? '';
+  const runs = [...head.matchAll(new RegExp(`<${ns}:r(?:\\s[^>]*)?>`, 'g'))];
+  const run = source.slice(runs.at(-1)?.index ?? 0);
   const look = new RegExp(`^<${ns}:r(?:\\s[^>]*)?>\\s*(<${ns}:rPr(?:\\s[^>]*)?/>|<${ns}:rPr(?:\\s[^>]*)?>[\\s\\S]*?</${ns}:rPr>)`).exec(run)?.[1] ?? '';
   // 구역 설정은 한 곳에만 있어야 한다.
   const pPr = props.replace(/<w:sectPr[\s\S]*?<\/w:sectPr>|<w:sectPr[^>]*\/>/g, '');
@@ -276,11 +307,54 @@ const cellXml = (ref: string, style: string | undefined, value: string | number)
 const ROW = /<row\s[^>]*?(?:\/>|>[\s\S]*?<\/row>)/g;
 const CELL = /<c\s[^>]*?(?:\/>|>[\s\S]*?<\/c>)/g;
 
+/** 수식의 상대 참조를 옮긴다. 글, 따옴표로 감싼 시트 이름, 표 참조는 그대로 둔다. */
+function shiftFormula(formula: string, rows: number, columns: number): string {
+  const col = (fixed: string, letters: string) => {
+    if (fixed) return `$${letters}`;
+    const n = columnNumber(letters) + columns;
+    return n >= 1 ? columnLetters(n) : '#REF!';
+  };
+  const row = (fixed: string, digits: string) => (fixed ? `$${digits}` : Number(digits) + rows >= 1 ? String(Number(digits) + rows) : '#REF!');
+  const refs = /(?<![\p{L}\p{N}_.$\\])(?:(\$?)([A-Z]{1,3})(\$?)(\d{1,7})(?![\p{L}\p{N}_(!.])|(\$?)([A-Z]{1,3}):(\$?)([A-Z]{1,3})(?![\p{L}\p{N}_(!.$])|(\$?)(\d{1,7}):(\$?)(\d{1,7})(?![\p{L}\p{N}_.]))/gu;
+  const move = (...m: string[]): string => {
+    const [, c$, c, r$, r, a$, a, b$, b, x$, x, y$, y] = m;
+    return c ? col(c$!, c) + row(r$!, r!) : a ? `${col(a$!, a)}:${col(b$!, b!)}` : `${row(x$!, x!)}:${row(y$!, y!)}`;
+  };
+  return formula
+    .split(/("(?:[^"]|"")*"|'(?:[^']|'')*'|\[[^\]]*\])/)
+    .map((piece, i) => (i % 2 ? piece : piece.replace(refs, move)))
+    .join('');
+}
+
+const FORMULA = /<f(?=[\s/>])([^>]*?)(?:\/>|>([\s\S]*?)<\/f>)/;
+const cellRef = (cell: string) => attr(cell.slice(0, cell.indexOf('>') + 1), 'r');
+
+/** [ref] 가 공유 수식의 머리 칸이면 딸린 칸마다 제 수식을 적는다. */
+function unshare(xml: string, ref: string): string {
+  const head = [...xml.matchAll(CELL)].find((m) => cellRef(m[0]) === ref)?.[0];
+  const master = head ? FORMULA.exec(head) : null;
+  if (!master?.[2] || attr(master[1]!, 't') !== 'shared') return xml;
+  const group = attr(master[1]!, 'si');
+  const formula = unescapeXml(master[2]);
+  const at = (r: string) => {
+    const [, letters, digits] = /^([A-Z]+)(\d+)$/.exec(r)!;
+    return [Number(digits), columnNumber(letters!)] as const;
+  };
+  const [row, column] = at(ref);
+  return xml.replace(CELL, (cell) => {
+    const own = cellRef(cell);
+    const f = FORMULA.exec(cell);
+    if (!own || own === ref || !f || attr(f[1]!, 't') !== 'shared' || attr(f[1]!, 'si') !== group) return cell;
+    const [r, c] = at(own);
+    return cell.replace(f[0], () => `<f>${escape(shiftFormula(formula, r - row, c - column))}</f>`);
+  });
+}
+
 function setCell(xml: string, ref: string, value: string | number): string {
   const [, letters, digits] = /^([A-Z]{1,3})([1-9]\d{0,6})$/.exec(ref)!;
   const number = Number(digits);
   const column = columnNumber(letters!);
-  const data = xml.replace(/<sheetData\s*\/>/, '<sheetData></sheetData>');
+  const data = unshare(xml.replace(/<sheetData\s*\/>/, '<sheetData></sheetData>'), ref);
   const rows = [...data.matchAll(ROW)];
   const row = rows.find((m) => Number(attr(m[0].slice(0, m[0].indexOf('>') + 1), 'r')) === number);
   if (!row) {
@@ -342,7 +416,8 @@ function parsed(value: unknown): Edit {
 function apply(parts: Parts, kind: Office, edit: Edit) {
   switch (edit.type) {
     case 'replace_text':
-      return replaceText(parts, kind, edit);
+      replaceText(parts, kind, edit);
+      return kind === 'xlsx' ? recalculate(parts) : undefined;
     case 'add_paragraph':
       return addParagraph(parts, kind, edit);
     case 'set_cell': {

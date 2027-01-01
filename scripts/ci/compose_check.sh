@@ -402,6 +402,7 @@ node -e '
 const fail = (m) => { console.error("✗ " + m); process.exit(1); };
 const [plain, all] = process.argv.slice(1).map((v) => JSON.parse(v).services);
 for (const n of ["proxy", "egress-guard", "stub-llm"]) if (plain[n]) fail(n + " 는 profile 을 켠 때만 뜬다");
+for (const n of ["api", "worker"]) if (plain[n].environment.DEV_AUTHORIZE_OPEN !== "") fail(`운영 ${n} 의 DEV_AUTHORIZE_OPEN 은 비어 있어야 한다`);
 for (const n of ["api", "worker", "voice"]) if (plain[n].environment.PHONE_FAKE_ALLOW !== "" || plain[n].environment.DEV_CLOCK_ALLOW) fail(`운영 ${n} 에 가짜 상대·시험 시계가 열려 있다`);
 if (Object.values(plain).some((s) => s.environment?.DEV_LLM_ALLOW === "1")) fail("가짜 모델 문이 기본으로 열려 있다");
 const open = (s) => Object.entries(s).flatMap(([n, v]) => (v.ports ?? []).filter((p) => p.host_ip !== "127.0.0.1").map((p) => `${n}:${p.target}`)).sort();
