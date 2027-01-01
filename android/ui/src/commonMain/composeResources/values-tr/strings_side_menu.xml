@@ -1,0 +1,9 @@
+<resources>
+    <string name="menu_chat">Ana sohbet</string>
+    <string name="search_prev">Önceki sonuç</string>
+    <string name="search_next">Sonraki sonuç</string>
+    <string name="display_tab_order">Alt sekme sırası</string>
+    <string name="tab_move_up">%1$s yukarı taşı</string>
+    <string name="tab_move_down">%1$s aşağı taşı</string>
+    <string name="menu_back">Geri</string>
+</resources>

@@ -218,7 +218,7 @@ export function createCallTurn(deps: CallTurnDeps): CallTurn {
     let dirty = !historyClean(rows.filter((r) => r !== now)) || done.hidden > 0 || !promptClean(feature.plainGuides, [state.records, state.addresses, state.waiting, appointments, done.lines, active, secrets]);
     const system = buildSystemPrompt({
       call: true,
-      said: languageOf(text) ?? u.locale,
+      said: languageOf(text, u.locale) ?? u.locale,
       locale: u.locale,
       userName: u.name ?? '사용자',
       pickleName: state.pickleName,

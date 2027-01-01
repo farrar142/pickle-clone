@@ -17,9 +17,9 @@ enum class AppTab { Chat, Explore, Archive, My }
 enum class ThemeChoice { System, Light, Dark }
 
 /** 앱 안에서 고르는 화면 언어. [tag] 가 없으면 휴대폰 설정을 따른다. */
-enum class AppLanguage(val tag: String?) { System(null), Korean("ko"), English("en"), Japanese("ja") }
+enum class AppLanguage(val tag: String?) { System(null), Korean("ko"), English("en"), Japanese("ja"), Chinese("zh-Hant"), Turkish("tr") }
 
-/** 화면 글·날짜, 카드 식, 요청의 `Accept-Language` 가 읽는 언어를 정하고 그 값(`ko`·`en`·`ja`)을 돌려준다. */
+/** 화면 글·날짜, 카드 식, 요청의 `Accept-Language` 가 읽는 언어를 정하고 그 값([screenLanguage])을 돌려준다. */
 fun useLanguage(tag: String): String {
     uiLanguage = tag
     exprLanguage = uiLanguage

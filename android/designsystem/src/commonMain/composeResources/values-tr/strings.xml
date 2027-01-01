@@ -1,0 +1,7 @@
+<resources>
+    <string name="ds_back">Geri</string>
+    <string name="ds_close">Kapat</string>
+    <string name="ds_retry">Tekrar dene</string>
+    <string name="ds_on">Açık</string>
+    <string name="ds_off">Kapalı</string>
+</resources>

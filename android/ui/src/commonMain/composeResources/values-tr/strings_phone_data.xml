@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="phone_data_title">Telefon verileri</string>
+    <string name="phone_data_allow">Erişime izin ver</string>
+    <string name="phone_data_allow_title">%1$s erişimine izin ver</string>
+    <string name="phone_data_notice">Yalnızca bir iş gerektirdiğinde okunur. Okunanlar sunucudan ve model sağlayıcısından geçer.</string>
+    <string name="phone_data_notice_alarm">İstediğin alarmları kurar ve kapatır, zamanlayıcı çalıştırır.</string>
+    <string name="phone_kind_alarm">Alarm ve zamanlayıcı</string>
+    <string name="phone_kind_reminders">Anımsatıcılar</string>
+    <string name="phone_kind_photos">Fotoğraf arşivi</string>
+    <string name="phone_kind_music">Müzik</string>
+    <string name="phone_kind_steps">Adım sayısı</string>
+    <string name="phone_kind_screen_time">Ekran süresi</string>
+</resources>

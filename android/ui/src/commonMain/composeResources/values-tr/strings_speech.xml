@@ -1,0 +1,10 @@
+<resources>
+    <string name="speech_title">Konuşma üslubu</string>
+    <string name="speech_polite">Resmî</string>
+    <string name="speech_casual">Samimi</string>
+    <string name="speech_polite_example">Yarın saat 3'te randevunuz var. Hatırlatayım mı?</string>
+    <string name="speech_casual_example">Yarın 3'te bir işin var. Hatırlatayım mı?</string>
+    <string name="speech_polite_say">Lütfen resmî konuş</string>
+    <string name="speech_casual_say">Rahat konuş</string>
+    <string name="speech_apply">%1$s uygula</string>
+</resources>

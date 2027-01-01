@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="never_anyone">Kimseye söyleme</string>
+    <string name="never_person">%1$s kişisine söyleme</string>
+    <string name="never_added">Söylenmeyecekler listesine eklendi</string>
+    <string name="note_save">Kaydet</string>
+    <string name="note_unsaved">Talimatın kaydedilmedi</string>
+    <string name="note_pickle">Pickle</string>
+    <string name="sharing_add">Ekle</string>
+    <string name="sharing_add_title">%1$s listesine ekle</string>
+    <string name="sharing_limits">Paylaşım düzeyleri, yapay zekâ sağlayıcılarının işlemesini ve ekibimizin erişimini kapatmaz.</string>
+    <string name="never_someone">Belirli bir kişiye söyleme</string>
+</resources>

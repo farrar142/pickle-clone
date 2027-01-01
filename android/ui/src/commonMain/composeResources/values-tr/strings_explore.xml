@@ -1,0 +1,10 @@
+<resources>
+    <string name="explore_tab_recommended">Sana özel</string>
+    <string name="explore_tab_shopping">Alışveriş</string>
+    <string name="explore_tab_travel">Seyahat</string>
+    <string name="explore_tab_family">Aile ve arkadaşlar</string>
+    <string name="explore_tab_schedule">Program ve hatırlatma</string>
+    <string name="explore_go">Başla</string>
+    <string name="explore_like">Beğen</string>
+    <string name="explore_category_empty">Henüz kart yok</string>
+</resources>

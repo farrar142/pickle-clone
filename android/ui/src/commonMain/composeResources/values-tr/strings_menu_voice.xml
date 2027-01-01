@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="chat_menu">Menü</string>
+    <string name="archive_add">Oluştur</string>
+    <string name="archive_make_document">Belge yap</string>
+    <string name="archive_make_document_say">Bir belge yapmak istiyorum</string>
+    <string name="archive_make_image">Resim yap</string>
+    <string name="archive_make_image_say">Bir resim yapmak istiyorum</string>
+    <string name="voice_preview_play">%1$s sesini dinle</string>
+    <string name="voice_preview_failed">Örnek çalınamadı</string>
+    <string name="voice_preview_korean">Bu Korece bir ses, örnek de Korece</string>
+    <string name="voice_preview_stop">%1$s önizlemesini durdur</string>
+</resources>

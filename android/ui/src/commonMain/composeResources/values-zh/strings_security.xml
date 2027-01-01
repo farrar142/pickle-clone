@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="security_title">安全性</string>
+    <string name="security_app_lock">App 鎖定</string>
+    <string name="security_hide_screen">遮住畫面</string>
+    <string name="security_hide_screen_scope">遮住畫面和 App 鎖定只遮住 App 切換畫面，無法阻止截圖和螢幕錄影。</string>
+    <string name="security_no_device_lock">請先在手機設定螢幕鎖定</string>
+    <string name="security_app_lock_prompt">變更 App 鎖定</string>
+    <string name="lock_title">已鎖定</string>
+    <string name="lock_unlock">解鎖</string>
+    <string name="lock_prompt">解鎖 Pickle</string>
+</resources>

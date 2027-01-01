@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_chat">Sohbet</string>
+    <string name="widget_call">Arama</string>
+    <string name="widget_chat_desc">%1$s ile sohbet</string>
+    <string name="widget_chat_desc_vowel">%1$s ile sohbet</string>
+    <string name="widget_call_desc">%1$s kişisini ara</string>
+    <string name="widget_default_name">Pickle</string>
+    <string name="widget_small_description">Sohbet ve arama (küçük)</string>
+    <string name="widget_large_description">Sohbet, arama, müzik ve zamanlayıcı</string>
+    <string name="widget_music">Müzik</string>
+    <string name="widget_music_on">Müzik ♪</string>
+    <string name="widget_sound">Sesler</string>
+    <string name="widget_sound_rain">Yağmur</string>
+    <string name="widget_sound_waves">Dalgalar</string>
+    <string name="widget_volume">Ses %1$d</string>
+    <string name="widget_volume_down">Sesi kıs</string>
+    <string name="widget_volume_up">Sesi aç</string>
+    <string name="widget_timer">Zamanlayıcı</string>
+    <string name="widget_timer_minutes">%1$d dk</string>
+    <string name="widget_sounds_channel">Müzik ve zamanlayıcı</string>
+    <string name="widget_sounds_playing">Ses çalıyor</string>
+    <string name="widget_sounds_stop">Kapat</string>
+</resources>

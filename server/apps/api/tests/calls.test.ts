@@ -1,7 +1,7 @@
 import { chargeUsage, usageSettings } from '@pickle/events';
 import { and, eq, ne } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { calls, events, phoneCalls } from '@pickle/db';
+import { users, calls, events, phoneCalls } from '@pickle/db';
 import { activateCall, heartbeatCall } from '@pickle/events';
 import { loadCallSettings } from '@pickle/protocol';
 import { VoiceGatewayStatusError } from '@pickle/voice';
@@ -201,6 +201,23 @@ describe('통화 API', () => {
     expect(got.get(active)).toEqual(['completed', 'cut']);
     await sweepCalls({ db: h.t.db, redis: h.redis, rooms, calls: settings, now: () => h.clock.now, phoneQueue: { add: async (_n: string, j: { phoneCallId: string }) => void phoneJobs.push(j.phoneCallId) } } as never);
     expect(phoneJobs).toContain(queued);
+  });
+});
+
+describe('mac 합성 통화', () => {
+  let h: Harness;
+  beforeAll(async () => {
+    h = await createHarness({}, { calls: { ...settings, ttsProvider: 'mac' }, rooms, voiceGateway: gateway, voiceQueue: { add: async () => undefined as never }, phoneQueue: { add: async () => undefined as never } });
+  });
+  afterAll(async () => {
+    await h.close();
+  });
+
+  it('mac 에 목소리가 없는 언어는 글로 답한다고 알리고 걸지 않는다', async () => {
+    const me = await user(h);
+    await h.t.db.update(users).set({ locale: 'tr' }).where(eq(users.id, me.id));
+    const refused = await me.call('POST', '/v1/calls');
+    expect([refused.statusCode, refused.json().error.code]).toEqual([503, 'voice_unavailable']);
   });
 });
 
