@@ -228,7 +228,8 @@ class FakeVault(private val fake: FakeServer) {
             path == "/v1/vault/log/records" -> records(parse(body).getValue("names").jsonArray.map { it.jsonPrimitive.content })
             method == "POST" && path == "/v1/vault/items" && dropAdd -> {
                 dropAdd = false
-                MockResponse().setSocketPolicy(okhttp3.mockwebserver.SocketPolicy.DISCONNECT_AFTER_REQUEST)
+                // 답의 본문 중간에 끊는다. 요청 직후에 끊으면 OkHttp 가 재사용한 연결에서 스스로 다시 보낸다.
+                json("""{"id":"item-1"}""").setSocketPolicy(okhttp3.mockwebserver.SocketPolicy.DISCONNECT_DURING_RESPONSE_BODY)
             }
             method == "PUT" || (method == "POST" && path == "/v1/vault/items") -> json("""{"id":"item-1"}""")
             method == "DELETE" -> {
