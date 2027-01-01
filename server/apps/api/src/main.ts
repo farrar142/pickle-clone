@@ -1,3 +1,4 @@
+import './stubGuard.js';
 import { appStoresFromEnv } from '@pickle/core/purchase/appStores.js';
 import { billUsage } from '@pickle/core/base/usage.js';
 import { checkLlmConfig, createModelRouter, loadLlmConfig, loadModelProviders, phoneAnswerKorean, phoneContentAllowed, pickRouter, providerRouting, readerModel, readerProviders } from '@pickle/agent';

@@ -60,6 +60,9 @@ export const users = pgTable('users', {
   /** 「새 친구 요청」·「친구 요청 수락됨」(명세 21 §6). */
   notifyFriendRequest: boolean('notify_friend_request').notNull().default(true),
   notifyFriendAccept: boolean('notify_friend_accept').notNull().default(true),
+  /** 「추천에 나 보이기」·「생일을 친구에게 보이기」. null 이면 나이에 따른 기본값이다(명세 21 §16.16). */
+  suggestMe: boolean('suggest_me'),
+  birthdayVisible: boolean('birthday_visible'),
   /** 피클과의 대화 알림(명세 21 §16.1). 끄면 대화에 올라온 글의 알림을 보내지 않는다. 허락·입력 요청은 간다. */
   notifyChat: boolean('notify_chat').notNull().default(true),
   /** 「피클 개선에 함께하기」(명세 21 §16.23). 기본 꺼짐. */
@@ -639,7 +642,7 @@ export const friendRequests = pgTable(
     id: id(),
     fromUserId: userRef('from_user_id'),
     toUserId: userRef('to_user_id'),
-    state: text('state').$type<'pending' | 'accepted' | 'declined'>().notNull().default('pending'),
+    state: text('state').$type<'pending' | 'accepted' | 'declined' | 'withdrawn'>().notNull().default('pending'),
     /** 마지막으로 「새 친구 요청」을 알린 때. */
     notifiedAt: ts('notified_at'),
     createdAt: createdAt(),
@@ -647,7 +650,7 @@ export const friendRequests = pgTable(
   (t) => [
     uniqueIndex('friend_requests_pair_key').on(sql`least(${t.fromUserId}, ${t.toUserId})`, sql`greatest(${t.fromUserId}, ${t.toUserId})`),
     index('friend_requests_to_idx').on(t.toUserId, t.state),
-    check('friend_requests_state_check', sql`${t.state} IN ('pending', 'accepted', 'declined')`),
+    check('friend_requests_state_check', sql`${t.state} IN ('pending', 'accepted', 'declined', 'withdrawn')`),
     check('friend_requests_self_check', sql`${t.fromUserId} <> ${t.toUserId}`),
   ],
 );
@@ -902,8 +905,6 @@ export const connections = pgTable(
     granted: jsonb('granted'),
     keyRecord: jsonb('key_record'),
     bind: text('bind'),
-    /** 서버가 만든 기록(설정 맡기기, 명세 21 §10). 앱의 `bind` 서명 없이 연다. */
-    serverSealed: boolean('server_sealed').notNull().default(false),
     status: text('status').$type<'connected' | 'reconnect' | 'disconnecting'>().notNull().default('connected'),
     cursors: jsonb('cursors'),
     nextSyncAt: ts('next_sync_at'),
@@ -981,6 +982,8 @@ export const diaries = pgTable(
     outsideAt: bigint('outside_at', { mode: 'number' }),
     createdAt: createdAt(),
     deletedAt: ts('deleted_at'),
+    /** 사용자가 직접 고친 때. 되돌리기가 이 일기는 지우지 않는다. */
+    editedAt: ts('edited_at'),
   },
   (t) => [index('diaries_user_idx').on(t.userId)],
 );

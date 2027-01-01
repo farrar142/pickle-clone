@@ -35,6 +35,7 @@ import app.pickleclone.designsystem.SectionTitle
 import app.pickleclone.designsystem.Text
 import app.pickleclone.protocol.ConnectRequest
 import app.pickleclone.protocol.NaverAttempt
+import app.pickleclone.protocol.ProactiveServer
 import app.pickleclone.ui.SecureField
 import app.pickleclone.ui.SecureScreen
 import app.pickleclone.ui.resources.Res
@@ -99,6 +100,50 @@ internal fun naverAddress(input: String): String? {
     return full.takeIf { it.matches(Regex("[a-z0-9._-]+@naver\\.com")) }
 }
 
+internal sealed interface NaverSaved {
+    /** 보냈다. 로그인 확인의 결과는 이벤트로 온다. */
+    data object Sent : NaverSaved
+    data object AccessOff : NaverSaved
+    data object NeedsKey : NaverSaved
+    data class Failed(val text: StringResource) : NaverSaved
+}
+
+private fun vaultProblem(e: VaultError) = if (e == VaultError.Network) Res.string.connect_failed_network else Res.string.connect_failed
+
+private fun failed(e: VaultError): NaverSaved = if (e == VaultError.NoKey) NaverSaved.NeedsKey else NaverSaved.Failed(vaultProblem(e))
+
+/** 앱 비밀번호를 봉해 연결을 부탁한다. 직접 입력과 설정 맡기기([setupTaskId])가 같은 길을 쓴다. */
+internal suspend fun saveNaver(
+    vault: Vault,
+    server: ProactiveServer,
+    request: ConnectRequest,
+    account: String,
+    password: String,
+    setupTaskId: String? = null,
+): NaverSaved {
+    when (val status = vault.status()) {
+        is VaultResult.Failed -> return failed(status.error)
+        is VaultResult.Ok -> if (status.value.key != KeyState.Ready) return NaverSaved.NeedsKey
+    }
+    vault.keepAccess()?.let { return failed(it) }
+    // 네이버가 나눠 보여 주는 대로 붙여 넣어도 된다.
+    val node = server.connect.naverNode() ?: return NaverSaved.Failed(Res.string.connect_failed_network)
+    val sealed = when (val r = vault.sealConnection(password.filterNot { it.isWhitespace() }, NAVER_SITE, account.trim().takeIf { node })) {
+        is VaultResult.Failed -> return failed(r.error)
+        is VaultResult.Ok -> r.value
+    }
+    val record = Json.encodeToJsonElement(VaultRecord.serializer(), sealed.record).jsonObject
+    val result = server.connect.connectNaver(request, account, record, sealed.bind, setupTaskId) ?: return NaverSaved.Sent
+    return when (result.code) {
+        "access_off" -> NaverSaved.AccessOff
+        "key_required", "key_mismatch" -> NaverSaved.NeedsKey
+        "invalid_email" -> NaverSaved.Failed(Res.string.connect_failed_naver_email)
+        "rate_limited" -> NaverSaved.Failed(Res.string.connect_failed_too_many)
+        null -> NaverSaved.Failed(Res.string.connect_failed_network)
+        else -> NaverSaved.Failed(Res.string.connect_failed)
+    }
+}
+
 private fun sections(reader: String?) = listOf(
     Res.string.connect_read_title to listOf(Res.string.connect_read_inbox_naver, Res.string.connect_read_sent, Res.string.connect_read_asked_naver),
     Res.string.connect_memory_title to listOf(Res.string.connect_memory_kept, Res.string.connect_memory_not_kept, Res.string.connect_memory_records, Res.string.connect_memory_after, Res.string.connect_memory_delete),
@@ -160,38 +205,12 @@ internal fun NaverConnect(vault: Vault, request: ConnectRequest, onConnected: ()
         }
     }
 
-    fun failed(e: VaultError) {
-        if (e == VaultError.NoKey) vault.openSetup(forConnect = true) else error = if (e == VaultError.Network) Res.string.connect_failed_network else Res.string.connect_failed
-    }
-
     suspend fun send(account: String) {
-        when (val status = vault.status()) {
-            is VaultResult.Failed -> return failed(status.error)
-            is VaultResult.Ok -> if (status.value.key != KeyState.Ready) return vault.openSetup(forConnect = true)
-        }
-        vault.keepAccess()?.let { return failed(it) }
-        // 네이버가 나눠 보여 주는 대로 붙여 넣어도 된다.
-        val node = server.connect.naverNode() ?: run {
-            error = Res.string.connect_failed_network
-            return
-        }
-        val sealed = when (val r = vault.sealConnection(password.filterNot { it.isWhitespace() }, NAVER_SITE, account.trim().takeIf { node })) {
-            is VaultResult.Failed -> return failed(r.error)
-            is VaultResult.Ok -> r.value
-        }
-        val record = Json.encodeToJsonElement(VaultRecord.serializer(), sealed.record).jsonObject
-        val result = server.connect.connectNaver(request, account, record, sealed.bind)
-        if (result == null) {
-            password = ""
-            return
-        }
-        when (result.code) {
-            "access_off" -> accessOff = true
-            "key_required", "key_mismatch" -> vault.openSetup(forConnect = true)
-            "invalid_email" -> error = Res.string.connect_failed_naver_email
-            "rate_limited" -> error = Res.string.connect_failed_too_many
-            null -> error = Res.string.connect_failed_network
-            else -> error = Res.string.connect_failed
+        when (val sent = saveNaver(vault, server, request, account, password)) {
+            NaverSaved.Sent -> password = ""
+            NaverSaved.AccessOff -> accessOff = true
+            NaverSaved.NeedsKey -> vault.openSetup(forConnect = true)
+            is NaverSaved.Failed -> error = sent.text
         }
     }
 
@@ -251,14 +270,15 @@ internal fun NaverConnect(vault: Vault, request: ConnectRequest, onConnected: ()
         Dock {
             error?.takeIf { !loginFailed }?.let { ErrorBox(stringResource(it)) }
             if (accessOff) {
-                ErrorBox(stringResource(Res.string.connect_access_off))
-                PickleButton(
-                    stringResource(Res.string.connect_access_on),
-                    { run { vault.turnOn()?.let(::failed) ?: run { accessOff = false } } },
-                    Modifier.fillMaxWidth(),
-                    ButtonKind.Outline,
-                    !busy,
-                )
+                AccessOff(!busy) {
+                    run {
+                        when (val e = vault.turnOn()) {
+                            null -> accessOff = false
+                            VaultError.NoKey -> vault.openSetup(forConnect = true)
+                            else -> error = vaultProblem(e)
+                        }
+                    }
+                }
             }
             if (toInput && password.isEmpty() && error == null && !waiting && !accessOff) {
                 PickleButton(stringResource(Res.string.connect_naver_to_input), { scope.launch { toEnd() } }, Modifier.fillMaxWidth())

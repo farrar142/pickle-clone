@@ -107,6 +107,7 @@ import { bufferedSound, hasSwitched } from './tts.js';
 import { END_SILENCE_MS } from './vad.js';
 import { answerHeard } from '@pickle/core/phone/realPhoneResult.js';
 import { transcriber } from './transcriber.js';
+import { callTimers } from './callTimers.js';
 
 /** 실제 전화의 첫 문장(명세 14 §8.2). */
 export const realGreeting = (ownerName: string) => `안녕하세요, ${ownerName} 님 대신 전화드린 AI 비서예요. 통화 내용은 글로 남아요.`;
@@ -200,11 +201,12 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
   const pressedValues: string[] = [];
   let terms = phone.terms as PhoneTerms;
 
+  const [contact] = phone.contactId ? await db.select({ peer: contacts.peerUserId, note: contacts.note }).from(contacts).where(and(eq(contacts.id, phone.contactId), eq(contacts.userId, userId))) : [];
   const [[owner], [pickle], never, spoken, [usage]] = await Promise.all([
     db.select({ name: users.name, timezone: users.timezone }).from(users).where(eq(users.id, userId)),
     db.select({ name: pickles.name }).from(pickles).where(eq(pickles.userId, userId)),
     // 그 연락처에게 거는 전화면 그 사람에게만 말하지 않는 것도 든다.
-    (phone.contactId ? db.select({ peer: contacts.peerUserId }).from(contacts).where(eq(contacts.id, phone.contactId)) : Promise.resolve([])).then(([c]) => neverTexts(db, userId, c?.peer)),
+    neverTexts(db, userId, contact?.peer),
     db.select({ seq: phoneLines.seq, speaker: phoneLines.speaker, text: phoneLines.text }).from(phoneLines).where(eq(phoneLines.phoneCallId, phoneCallId)).orderBy(asc(phoneLines.seq)),
     db.select({ reserved: phoneUsage.reservedMinutes }).from(phoneUsage).where(eq(phoneUsage.callId, callId)),
   ]);
@@ -258,18 +260,7 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
   let wrapping = false;
   let settle!: () => void;
   const finished = new Promise<void>((resolve) => (settle = resolve));
-  const timers = new Set<() => void>();
-  const after = (ms: number, fn: () => void) => {
-    const cancel = clock.after(Math.max(0, ms), () => {
-      timers.delete(cancel);
-      if (!over) fn();
-    });
-    timers.add(cancel);
-    return () => {
-      cancel();
-      timers.delete(cancel);
-    };
-  };
+  const { after, cancelAll } = callTimers(clock, () => over);
 
   let ticks = 0;
   const tick = () => ++ticks;
@@ -355,7 +346,7 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
   async function inspect(text: string): Promise<string | null> {
     if (fixed.has(text)) return hitsNever(text, never) ? BLOCKED_TEXT : text;
     try {
-      const verdict = await guard.check({ userId, text, never, note: '', owner: ownerSaid });
+      const verdict = await guard.check({ userId, text, never, note: contact?.note ?? '', owner: ownerSaid });
       return verdict.ok ? verdict.text : BLOCKED_TEXT;
     } catch (e) {
       logErrorKind('voice_phone_guard_failed', { phoneCallId }, e);
@@ -1700,8 +1691,7 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
       ended.abort();
       turn = null;
       made.clear();
-      for (const cancel of timers) cancel();
-      timers.clear();
+      cancelAll();
       ear.wake();
       // 우리가 건 전화를 우리가 끊는다. 오간 말·번호·이름은 적지 않는다.
       if (dialedHere && !gone && how.kind !== 'unanswered') {

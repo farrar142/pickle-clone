@@ -13,3 +13,4 @@ export * from './loginStateRows.js';
 export * from './loginStateRevocations.js';
 export * from './fromEnv.js';
 export * from './connectedDefinitions.js';
+export { hpkeOpen, hpkeSeal, x25519PublicOf } from './hpke.js';

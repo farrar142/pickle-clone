@@ -3,7 +3,7 @@ package app.pickleclone.ui.peer
 import androidx.compose.ui.text.style.TextAlign
 import app.pickleclone.ui.resources.friend_waiting
 import app.pickleclone.ui.resources.friend_not
-import app.pickleclone.ui.resources.friend_add
+import app.pickleclone.ui.resources.friend_request_send
 import app.pickleclone.ui.saveFailure
 import androidx.compose.ui.Alignment
 import app.pickleclone.designsystem.InitialAvatar
@@ -245,7 +245,7 @@ private fun Detail(ui: ContactsUi, contact: Contact, others: List<String>, reloa
             )
             if (state == "none") {
                 PickleButton(
-                    stringResource(Res.string.friend_add),
+                    stringResource(Res.string.friend_request_send),
                     {
                         scope.launch {
                             failed = ui.service.requestFriend(contact.id) !is ApiResult.Ok

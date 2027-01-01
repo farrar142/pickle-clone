@@ -14,8 +14,8 @@ export interface NaverSetupUrls {
 export type SetupStop = 'needs_user' | 'mismatch';
 
 export interface NaverSetup {
-  /** IMAP/SMTP 를 켜고 그 계정의 메일 주소를 읽는다. */
-  enableMail(): Promise<{ email: string } | SetupStop>;
+  /** IMAP/SMTP 를 켜고 로그인한 계정의 메일 주소를 읽는다. 못 읽으면 `email` 은 null. */
+  enableMail(): Promise<{ email: string | null } | SetupStop>;
   twoFactor(): Promise<'on' | 'off' | SetupStop>;
   createAppPassword(name: string): Promise<{ password: string } | SetupStop>;
   /** 값이 보이는 화면을 닫는다. */
@@ -58,8 +58,10 @@ export function naverSetup(page: () => Page, urls: NaverSetupUrls, timeoutMs = 1
         await section.getByRole('radio', { name: '사용함', exact: true }).check({ timeout: timeoutMs });
         await page().getByRole('button', { name: '저장', exact: true }).click({ timeout: timeoutMs });
         await page().getByRole('status').filter({ hasText: '저장' }).first().waitFor({ state: 'visible', timeout: timeoutMs });
-        const email = EMAIL.exec(await page().locator('body').innerText({ timeout: timeoutMs }))?.[0];
-        return email ? { email: email.toLowerCase() } : ('mismatch' as const);
+        // 로그인한 계정을 보이는 자리에서만 읽는다. 본문의 다른 주소는 받은 사람·보낸 사람일 수 있다.
+        const account = page().getByLabel('로그인한 계정', { exact: true });
+        const text = (await account.first().isVisible()) ? await account.first().innerText({ timeout: timeoutMs }) : '';
+        return { email: EMAIL.exec(text)?.[0].toLowerCase() ?? null };
       }),
     twoFactor: () =>
       safely(async () => {

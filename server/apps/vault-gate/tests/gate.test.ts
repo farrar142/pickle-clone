@@ -1,5 +1,5 @@
 import { once } from 'node:events';
-import { createServer, request, type IncomingMessage, type Server } from 'node:http';
+import { createServer, request, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { loadGateConfig, type GateConfig } from '../src/config.js';
@@ -10,6 +10,7 @@ const WORKER = 'fake-worker-token';
 
 const seen: { method: string; url: string; headers: IncomingMessage['headers']; body: string }[] = [];
 const servers: Server[] = [];
+const held: ServerResponse[] = [];
 
 async function listen(server: Server): Promise<string> {
   servers.push(server);
@@ -24,6 +25,7 @@ const upstream = createServer((req, res) => {
   req.on('data', (chunk: Buffer) => chunks.push(chunk));
   req.on('end', () => {
     seen.push({ method: req.method!, url: req.url!, headers: req.headers, body: Buffer.concat(chunks).toString() });
+    if (chunks[0]?.subarray(0, 4).toString() === 'hold') return void (held.push(res), upstream.emit('held'));
     res.writeHead(201, { 'content-type': 'text/plain', 'x-store': 'yes' }).end('from-upstream');
   });
 });
@@ -120,6 +122,34 @@ it('1MiB 를 넘는 본문은 넘기지 않는다', async () => {
   const before = seen.length;
   expect((await send(gate, 'POST', '/v4/store', bearer(WORKER), 'x'.repeat(1024 * 1024 + 1))).status).toBe(413);
   expect(seen.length).toBe(before);
+});
+
+it.each(['/v4/forward', '/v4/mail/submit'])('%s 는 첨부 20MB 가 커진 크기까지 넘기고 그보다 크면 거절한다', async (path) => {
+  const fits = 'x'.repeat(28 * 1024 * 1024);
+  expect((await send(gate, 'POST', path, bearer(WORKER), fits)).status).toBe(201);
+  expect(seen.at(-1)!.body.length).toBe(fits.length);
+  const before = seen.length;
+  const refused = await send(gate, 'POST', path, bearer(WORKER), 'x'.repeat(32 * 1024 * 1024 + 1));
+  expect([refused.status, JSON.parse(refused.body).code, seen.length]).toEqual([413, 'body_too_large', before]);
+});
+
+it('길이를 말하지 않은 큰 본문은 넘기지 않는다', async () => {
+  const before = seen.length;
+  const res = await send(gate, 'POST', '/v4/forward', { ...bearer(WORKER), 'transfer-encoding': 'chunked' }, 'x'.repeat(2 * 1024 * 1024));
+  expect([res.status, seen.length]).toEqual([413, before]);
+});
+
+it('큰 본문을 함께 받는 크기에 상한이 있고, 끝난 만큼 다시 받는다', async () => {
+  const body = 'x'.repeat(30 * 1024 * 1024);
+  const first = [send(gate, 'POST', '/v4/forward', bearer(WORKER), `hold${body}`), send(gate, 'POST', '/v4/mail/submit', bearer(WORKER), `hold${body}`)];
+  while (held.length < 2) await once(upstream, 'held');
+  const over = await send(gate, 'POST', '/v4/forward', bearer(WORKER), body);
+  expect([over.status, JSON.parse(over.body).code]).toEqual([503, 'capacity_unavailable']);
+  // 작은 요청은 큰 것과 무관하게 지나간다.
+  expect((await send(gate, 'POST', '/v4/forward', bearer(WORKER), 'x')).status).toBe(201);
+  for (const res of held.splice(0)) res.writeHead(201).end();
+  await Promise.all(first);
+  expect((await send(gate, 'POST', '/v4/forward', bearer(WORKER), body)).status).toBe(201);
 });
 
 it('healthz 는 토큰 없이 답한다', async () => {

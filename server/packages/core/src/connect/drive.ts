@@ -5,6 +5,8 @@ import type { AuthedFetch } from './authed.js';
 /** 받거나 올리는 파일의 상한. */
 export const DRIVE_MAX_BYTES = 20 * 1024 * 1024;
 const TIMEOUT_MS = 20_000;
+/** 본문이 1MiB 를 넘는 올리기. */
+const LARGE_TIMEOUT_MS = 120_000;
 const FIELDS = 'id,name,mimeType,size,modifiedTime,headRevisionId,appProperties';
 
 /** 드라이브의 문서 형식은 내려받을 때 오피스 형식으로 바꾼다. */
@@ -54,13 +56,14 @@ export function driveClient(base: string, send: AuthedFetch) {
   };
   /** 내용과 설명을 한 번에 보낸다. */
   const write = async (method: 'POST' | 'PATCH', path: string, metadata: object, mime: string, data: Uint8Array): Promise<DriveFile> => {
+    if (data.byteLength > DRIVE_MAX_BYTES) throw new DriveError(413);
     const boundary = `pickle-${randomBytes(12).toString('hex')}`;
     const body = Buffer.concat([
       Buffer.from(`--${boundary}\r\ncontent-type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(metadata)}\r\n--${boundary}\r\ncontent-type: ${mime}\r\n\r\n`),
       data,
       Buffer.from(`\r\n--${boundary}--`),
     ]);
-    const res = await call(`/upload/drive/v3/files${path}?uploadType=multipart&fields=${FIELDS}`, { method, headers: { 'content-type': `multipart/related; boundary=${boundary}` }, body });
+    const res = await call(`/upload/drive/v3/files${path}?uploadType=multipart&fields=${FIELDS}`, { method, headers: { 'content-type': `multipart/related; boundary=${boundary}` }, body, signal: AbortSignal.timeout(body.byteLength > 1024 * 1024 ? LARGE_TIMEOUT_MS : TIMEOUT_MS) });
     return (await res.json()) as DriveFile;
   };
   return {

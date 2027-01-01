@@ -2,7 +2,7 @@ import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { and, eq, gt, isNull, sql } from 'drizzle-orm';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { permissionRequests, sessions, tasks, type TakeoverData } from '@pickle/db';
-import { claimTakeover, closeTakeover, extendTakeover } from '@pickle/events';
+import { claimTakeover, closeTakeover, extendTakeover, isSuspended } from '@pickle/events';
 import {
   LIVE_ACTIVITY_PATH,
   LIVE_ASK_TTL_SECONDS,
@@ -252,7 +252,7 @@ export function registerLiveRoutes(app: FastifyInstance, ctx: AppContext): void 
       .from(sessions)
       .where(and(eq(sessions.id, sessionId), eq(sessions.userId, userId), isNull(sessions.revokedAt), gt(sessions.expiresAt, new Date(now()))))
       .limit(1);
-    if (!alive) return null;
+    if (!alive || (await isSuspended(db, userId))) return null;
     const conn = await connOf(requestId);
     if (conn?.state !== 'ready') return null;
     const driveSeconds = config.live!.driveSeconds;

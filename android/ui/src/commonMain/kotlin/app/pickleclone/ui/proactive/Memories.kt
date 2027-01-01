@@ -108,15 +108,35 @@ fun KnownByPickle(factsEmpty: suspend () -> Boolean, facts: @Composable () -> Un
     }
 }
 
+private class Saving(val busy: Boolean, val failed: StringResource?, val act: (suspend (String) -> ApiResult<Unit>) -> Unit)
+
+/** 한 번에 하나만 저장하고, 끝나면 [done] 을 부른다. */
+@Composable
+private fun rememberSaving(server: ProactiveServer, done: () -> Unit): Saving {
+    val scope = rememberCoroutineScope()
+    var failed by remember { mutableStateOf<StringResource?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    return Saving(busy, failed) { call ->
+        if (!busy) {
+            busy = true
+            failed = null
+            scope.launch {
+                val r = server.sessions.authorized(call)
+                failed = if (r is ApiResult.Ok) null else saveFailure(r, Res.string.memories_save_failed)
+                busy = false
+                done()
+            }
+        }
+    }
+}
+
 /** 메일·일정에서 알게 된 것. */
 @Composable
 private fun LearnedMemories(server: ProactiveServer) {
-    val scope = rememberCoroutineScope()
     var version by remember { mutableIntStateOf(0) }
+    val saving = rememberSaving(server) { version++ }
     var loaded by remember { mutableStateOf<List<Memory>?>(null) }
     var loadFailed by remember { mutableStateOf(false) }
-    var saveFailed by remember { mutableStateOf<StringResource?>(null) }
-    var busy by remember { mutableStateOf(false) }
     var deletingAll by rememberSaveable { mutableStateOf(false) }
 
     LaunchedEffect(server) { server.events.collect { if (it.type == "memory.updated") version++ } }
@@ -124,18 +144,6 @@ private fun LearnedMemories(server: ProactiveServer) {
         val r = server.sessions.authorized { server.api.memories(it) }
         loadFailed = r !is ApiResult.Ok
         if (r is ApiResult.Ok) loaded = r.value
-    }
-
-    fun act(call: suspend (String) -> ApiResult<Unit>) {
-        if (busy) return
-        busy = true
-        saveFailed = null
-        scope.launch {
-            val r = server.sessions.authorized(call)
-            saveFailed = if (r is ApiResult.Ok) null else saveFailure(r, Res.string.memories_save_failed)
-            busy = false
-            version++
-        }
     }
 
     val list = loaded
@@ -147,14 +155,14 @@ private fun LearnedMemories(server: ProactiveServer) {
         }
         list.isEmpty() -> EmptyView(stringResource(Res.string.memories_empty))
         else -> LazyColumn(Modifier.fillMaxSize()) {
-            saveFailed?.let { item { ErrorBox(stringResource(it), Modifier.padding(PickleTheme.spacing.screenHorizontal)) } }
+            saving.failed?.let { item { ErrorBox(stringResource(it), Modifier.padding(PickleTheme.spacing.screenHorizontal)) } }
             items(list, key = { it.id }) { memory ->
-                MemoryRow(memory, !busy, onConfirm = { act { server.api.confirmMemory(it, memory.id) } }) {
-                    act { server.api.deleteMemory(it, memory.id) }
+                MemoryRow(memory, !saving.busy, onConfirm = { saving.act { server.api.confirmMemory(it, memory.id) } }) {
+                    saving.act { server.api.deleteMemory(it, memory.id) }
                 }
             }
             item {
-                PickleButton(stringResource(Res.string.memories_delete_all), { deletingAll = true }, Modifier.fillMaxWidth(), ButtonKind.TextDanger, enabled = !busy)
+                PickleButton(stringResource(Res.string.memories_delete_all), { deletingAll = true }, Modifier.fillMaxWidth(), ButtonKind.TextDanger, enabled = !saving.busy)
             }
         }
     }
@@ -164,7 +172,7 @@ private fun LearnedMemories(server: ProactiveServer) {
             confirm = stringResource(Res.string.memories_delete_all),
             onConfirm = {
                 deletingAll = false
-                act { server.api.deleteAllMemories(it) }
+                saving.act { server.api.deleteAllMemories(it) }
             },
             onDismiss = { deletingAll = false },
             message = stringResource(Res.string.memories_delete_all_warning),
@@ -233,26 +241,12 @@ private fun ConfirmRow(
 /** 확인할 허락 예외와 멈춘 허락 예외. 둘 다 없으면 아무것도 그리지 않는다. */
 @Composable
 private fun MarkedRules(server: ProactiveServer, modifier: Modifier) {
-    val scope = rememberCoroutineScope()
     var version by remember { mutableIntStateOf(0) }
+    val saving = rememberSaving(server) { version++ }
     var found by remember { mutableStateOf(RulesResponse(emptyList())) }
-    var saveFailed by remember { mutableStateOf<StringResource?>(null) }
-    var busy by remember { mutableStateOf(false) }
 
     LaunchedEffect(server, version) {
         (server.sessions.authorized { server.api.rules(it) } as? ApiResult.Ok)?.let { found = it.value }
-    }
-
-    fun act(call: suspend (String) -> ApiResult<Unit>) {
-        if (busy) return
-        busy = true
-        saveFailed = null
-        scope.launch {
-            val r = server.sessions.authorized(call)
-            saveFailed = if (r is ApiResult.Ok) null else saveFailure(r, Res.string.memories_save_failed)
-            busy = false
-            version++
-        }
     }
 
     val (marked, paused) = found
@@ -275,11 +269,11 @@ private fun MarkedRules(server: ProactiveServer, modifier: Modifier) {
                     text = rule.text,
                     meta = null,
                     confirmable = rule.confirmable,
-                    enabled = !busy,
+                    enabled = !saving.busy,
                     deleteTitle = stringResource(Res.string.rules_delete_confirm),
                     deleteWarning = stringResource(Res.string.rules_delete_warning),
-                    onConfirm = { act { onConfirm(it, rule.id) } },
-                    onDelete = { act { server.api.deleteRule(it, rule.id) } },
+                    onConfirm = { saving.act { onConfirm(it, rule.id) } },
+                    onDelete = { saving.act { server.api.deleteRule(it, rule.id) } },
                     confirmLabel = stringResource(confirmLabel),
                 )
             }
@@ -287,7 +281,7 @@ private fun MarkedRules(server: ProactiveServer, modifier: Modifier) {
     }
 
     Column(modifier.verticalScroll(rememberScrollState())) {
-        saveFailed?.let { ErrorBox(stringResource(it), Modifier.padding(PickleTheme.spacing.screenHorizontal)) }
+        saving.failed?.let { ErrorBox(stringResource(it), Modifier.padding(PickleTheme.spacing.screenHorizontal)) }
         section(Res.string.rules_paused, paused, Res.string.rules_resume) { token, id -> server.api.resumeRule(token, id) }
         section(Res.string.rules_marked, marked, Res.string.memories_confirm) { token, id -> server.api.confirmRule(token, id) }
     }

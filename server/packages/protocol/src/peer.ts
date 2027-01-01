@@ -88,7 +88,8 @@ export function maskCardNumbers(text: string): string {
   return text.replace(/\d(?:[ -]?\d){12,18}/g, (m) => (luhn(m.replace(/[ -]/g, '')) ? '[가림]' : m));
 }
 
-function luhn(digits: string): boolean {
+/** 카드 번호의 검사 숫자. `digits` 는 숫자만이다. */
+export function luhn(digits: string): boolean {
   let sum = 0;
   for (let i = 0; i < digits.length; i++) {
     let d = Number(digits[digits.length - 1 - i]);
@@ -131,6 +132,12 @@ export interface ContactDto {
 export interface SharingDefaults {
   invite: ContactLevel;
   phonebook: ContactLevel;
+  /** 「추천에 나 보이기」. 미성년 계정과 생년월일이 없는 계정에는 없다(명세 21 §16.16). */
+  suggestMe?: boolean;
+  /** 「생일을 친구에게 보이기」. 생년월일이 없으면 없다. */
+  birthdayVisible?: boolean;
+  /** 생년월일을 넣으면 위 두 설정을 쓸 수 있다. */
+  needsBirthDate?: true;
 }
 
 /** 친구의 생일(명세 21 §16.16). 해는 없다. */

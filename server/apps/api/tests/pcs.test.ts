@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { cards, messages, pcCommands, pcs, permissionRequests, tasks } from '@pickle/db';
-import { createPermissionCardTx, createTaskCard, WsPcDirectory, PC_REQUEST_CHANNEL } from '@pickle/events';
+import { createPermissionCardTx, createTaskCard, WsPcDirectory, PC_REQUEST_CHANNEL, suspendAccount, releaseAccount } from '@pickle/events';
 import { approvalMessage, inputHash, INLINE_RESULT_LIMIT, MAX_PCS, pairCodeHash, signByPhone, type PcCall, type PcListResponse, type PairLookupResponse } from '@pickle/pc-protocol';
 import { FakePc, FakePhone } from '@pickle/pc-protocol/testing';
 import { answerPermission } from '../src/permission.js';
@@ -78,6 +78,19 @@ describe('PC 등록과 접속', () => {
     await h.t.db.transaction((tx) => createPermissionCardTx(tx, { userId: u.userId, taskId: task!.id, requestId: req!.id, state: { requestId: req!.id, emoji: '💻', title: '거실 PC 에서 실행할까요?', rows: [], options, status: 'open', answerText: null, answeredBy: null } }));
     return { taskId: task!.id, requestId: req!.id, signature: u.phone.approve(pcId, call, ask).signature, nonce: ask.nonce, ask };
   }
+
+  it('계정을 정지하면 PC 연결을 닫고 다시 붙지 못하며, 등록은 남는다', async () => {
+    const u = await user();
+    const { pc, pcId } = await register(u);
+    const link = await pc.connect();
+    await suspendAccount(h.t.db, h.redis, u.userId, '시험');
+    expect(await link.closed).toMatchObject({ revoked: false });
+    await expect(pc.connect()).rejects.toThrow();
+    await releaseAccount(h.t.db, u.userId);
+    await pc.connect();
+    expect((await h.t.db.select().from(pcs).where(eq(pcs.id, pcId)))[0]!.revokedAt).toBeNull();
+    await pc.disconnect();
+  });
 
   it('명령은 등록한 폰의 서명으로만 승인된다', async () => {
     // 등록 시작의 분당 제한을 다음 시험들과 나눠 쓰지 않는다.

@@ -55,6 +55,7 @@ private const val PHONEBOOK_PROVIDER = "phonebook"
 fun ConnectOverlay(vault: Vault?) {
     if (vault != null) KeyRefusedNotice(vault)
     val server = LocalProactive.current.server ?: return
+    if (vault != null) NaverSetupReceiver(vault, server)
     val flow = server.connect
     LaunchedEffect(server) {
         server.events.collect {

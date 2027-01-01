@@ -8,4 +8,8 @@
     <string name="sharing_default_invite">Davetle bağlanan kişiler</string>
     <string name="sharing_group_empty">Kimse yok</string>
     <string name="sharing_default_phonebook">Rehberinden gelenler</string>
+    <string name="sharing_find">Arkadaş bulma ve doğum günü</string>
+    <string name="sharing_suggest_me">Beni önerilerde göster</string>
+    <string name="sharing_birthday">Doğum günümü arkadaşlarıma göster</string>
+    <string name="sharing_needs_birth">Kullanmak için doğum tarihini gir</string>
 </resources>

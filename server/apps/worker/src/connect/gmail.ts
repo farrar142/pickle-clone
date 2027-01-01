@@ -4,6 +4,7 @@ import type { AuthedFetch } from '@pickle/core/connect/authed.js';
 import { ConnectionClosed } from '@pickle/core/connect/closed.js';
 import { instantOf, type MailAction } from '@pickle/protocol';
 import type { CalendarEvent, CalendarSource, MailMessage, MailQuery, MailSink, MailSource, MailSummary } from './mail.js';
+import { sentNothing } from '@pickle/vault';
 import { MailNotSent, type OutgoingMail } from './mail.js';
 import { rfc822 } from './mime.js';
 
@@ -294,6 +295,7 @@ export function gmailSink(baseUrl: string, call: AuthedFetch): MailSink {
       // 잠김·다시 연결은 요청이 받아들여지기 전이다.
       if (e instanceof ConnectionClosed) throw e;
       apiFailed('gmail', 0);
+      if (sentNothing(e)) throw new MailNotSent('gmail not sent');
       throw new GoogleApiError(0);
     }
     if (!res.ok) {

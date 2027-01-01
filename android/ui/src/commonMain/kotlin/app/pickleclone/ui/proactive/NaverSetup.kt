@@ -27,6 +27,7 @@ import app.pickleclone.ui.resources.connect_naver_setup
 import app.pickleclone.ui.resources.connect_naver_setup_cancel
 import app.pickleclone.vault.KeyState
 import app.pickleclone.vault.Vault
+import app.pickleclone.vault.NaverSetupKey
 import app.pickleclone.vault.VaultError
 import app.pickleclone.vault.VaultResult
 import kotlinx.coroutines.launch
@@ -62,8 +63,13 @@ internal fun NaverSetupButtons(server: ProactiveServer, vault: Vault, actionId: 
             is VaultResult.Ok -> if (status.value.key != KeyState.Ready) return vault.openSetup(forConnect = true)
         }
         vault.keepAccess()?.let { return failed(it) }
-        when (val result = server.sessions.authorized { server.api.startNaverSetup(it, actionId) }) {
-            is ApiResult.Ok -> taskId = result.value.taskId
+        val key = NaverSetupKey()
+        when (val result = server.sessions.authorized { server.api.startNaverSetup(it, key.publicKey, actionId) }) {
+            is ApiResult.Ok -> {
+                taskId = result.value.taskId
+                // 앞서 부탁한 것이 돌고 있으면 그때의 키를 그대로 둔다.
+                if (result.value.publicKey == key.publicKey) server.connect.keepSetup(result.value.taskId, key.encode(), actionId)
+            }
             is ApiResult.Failure -> when (result.error?.code) {
                 "access_off" -> accessOff = true
                 "key_required" -> vault.openSetup(forConnect = true)
@@ -76,7 +82,10 @@ internal fun NaverSetupButtons(server: ProactiveServer, vault: Vault, actionId: 
 
     suspend fun cancel(id: String) {
         when (val result = server.sessions.authorized { server.api.cancelTask(it, id) }) {
-            is ApiResult.Ok -> taskId = null
+            is ApiResult.Ok -> {
+                taskId = null
+                server.connect.dropSetup()
+            }
             // 이미 끝난 작업.
             is ApiResult.Failure -> if (result.error?.code == "task_ending") taskId = null else error = Res.string.connect_failed
             is ApiResult.NetworkError -> error = Res.string.connect_failed_network

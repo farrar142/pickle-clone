@@ -58,7 +58,7 @@ export function peerCardStateOf(v: PeerCardView): PeerCardState {
   }
   if (v.state === 'held') {
     // 삭제·차단·미추가는 요청자에게 똑같이 보인다(명세 §4).
-    if (v.side === 'requester') return { ...state, statusText: '아직 답이 없어요. 상대도 나를 추가해야 답이 와요', peerText: null, peerSource: null };
+    if (v.side === 'requester') return { ...state, statusText: '아직 답이 없어요. 서로 친구가 돼야 답이 와요', peerText: null, peerSource: null };
     return { ...state, status: 'closed', statusText: '이야기가 멈췄어요', resultKind: 'waiting' };
   }
   if (v.state === 'waiting_owner') {

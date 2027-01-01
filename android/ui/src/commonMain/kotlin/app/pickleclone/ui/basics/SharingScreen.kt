@@ -28,6 +28,11 @@ import app.pickleclone.designsystem.PickleButton
 import app.pickleclone.designsystem.PickleConfirmDialog
 import app.pickleclone.designsystem.PickleTheme
 import app.pickleclone.designsystem.SectionTitle
+import app.pickleclone.designsystem.SwitchRow
+import app.pickleclone.ui.resources.sharing_find
+import app.pickleclone.ui.resources.sharing_suggest_me
+import app.pickleclone.ui.resources.sharing_birthday
+import app.pickleclone.ui.resources.sharing_needs_birth
 import app.pickleclone.protocol.ApiResult
 import app.pickleclone.protocol.Contacts
 import app.pickleclone.ui.peer.CONTACT_LEVELS
@@ -45,6 +50,7 @@ import app.pickleclone.ui.resources.error_save_failed
 import app.pickleclone.ui.resources.sharing_default_invite
 import app.pickleclone.ui.resources.sharing_defaults
 import app.pickleclone.ui.resources.sharing_group
+import app.pickleclone.ui.resources.level_stranger_detail
 import app.pickleclone.ui.resources.sharing_add
 import app.pickleclone.ui.resources.sharing_add_title
 import app.pickleclone.ui.resources.sharing_limits
@@ -140,7 +146,7 @@ private fun SharingList(ui: ContactsUi, list: Contacts, reload: () -> Unit) {
                 val members = list.contacts.filter { it.level == level }
                 SectionTitle(stringResource(Res.string.sharing_group, stringResource(label), members.size))
                 if (members.isEmpty()) ListRow(stringResource(Res.string.sharing_group_empty), enabled = false)
-                for (c in members) ListRow(c.shownName)
+                for (c in members) ListRow(c.shownName, detail = if (level == "stranger") stringResource(Res.string.level_stranger_detail) else null)
                 if (members.size < list.contacts.size) {
                     PickleButton(stringResource(Res.string.sharing_add), { picked = emptySet(); adding = level }, wide, ButtonKind.Text)
                 }
@@ -166,6 +172,16 @@ private fun SharingList(ui: ContactsUi, list: Contacts, reload: () -> Unit) {
                     detail = stringResource(levelLabel(phonebook)),
                     onClick = { choosingPhonebook = true },
                 )
+            }
+            if (now.suggestMe != null || now.birthdayVisible != null || now.needsBirthDate) {
+                SectionTitle(stringResource(Res.string.sharing_find))
+                if (now.needsBirthDate) ListRow(stringResource(Res.string.sharing_needs_birth), enabled = false)
+                now.suggestMe?.let { on ->
+                    SwitchRow(stringResource(Res.string.sharing_suggest_me), on, { value -> save({ ui.service.setSuggestMe(value) }) { defaults.reload() } })
+                }
+                now.birthdayVisible?.let { on ->
+                    SwitchRow(stringResource(Res.string.sharing_birthday), on, { value -> save({ ui.service.setBirthdayVisible(value) }) { defaults.reload() } })
+                }
             }
         }
     }

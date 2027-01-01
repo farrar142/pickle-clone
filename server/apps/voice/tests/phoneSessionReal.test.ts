@@ -2,7 +2,7 @@
 import { FakeSecretVault } from '@pickle/vault/testing';
 import { and, asc, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { calls, cards, messages, neverItems, pendingActions, phoneBlocks, phoneCalls, phoneLines, phoneQuestions, phoneUsage, users, vaultItems, vaultKeys, vaultOneTime } from '@pickle/db';
+import { calls, cards, messages, neverItems, pendingActions, phoneBlocks, phoneCalls, phoneLines, phoneQuestions, phoneUsage, users, vaultItems, vaultKeys, vaultOneTime, contacts } from '@pickle/db';
 import { phoneAnsweringKey, phoneNumberHash, publishEvent, saveMyPhoneNumber } from '@pickle/events';
 import { createModelRouter, loadLlmConfig, type ModelRouter, withoutUsage } from '@pickle/agent';
 import { DEV_LLM_API_KEY, startDevLlm } from '../../api/src/dev/devLlm.js';
@@ -67,15 +67,21 @@ class RingingLine implements PhoneLine {
   }
 }
 
-async function setup(o: { row?: Partial<typeof phoneCalls.$inferInsert>; model?: (last: string) => unknown; kind?: PhoneCallKind; terms?: PhoneTerms; reserved?: number; opening?: string; prepared?: boolean; tts?: StubTextToSpeech; router?: ModelRouter; delay?: () => Promise<void>; check?: (text: string) => Promise<void>; blocks?: (text: string) => boolean; never?: string; secrets?: FakeSecretVault } = {}) {
+async function setup(o: { row?: Partial<typeof phoneCalls.$inferInsert>; model?: (last: string) => unknown; kind?: PhoneCallKind; terms?: PhoneTerms; reserved?: number; opening?: string; prepared?: boolean; tts?: StubTextToSpeech; router?: ModelRouter; delay?: () => Promise<void>; check?: (text: string) => Promise<void>; blocks?: (text: string) => boolean; never?: string; contact?: { note: string; never: string }; checked?: Array<{ never: string[]; note?: string }>; secrets?: FakeSecretVault } = {}) {
   const userId = await newSettingUser(e);
   if (o.never) await e.t.db.insert(neverItems).values({ userId, text: o.never });
   await e.t.db.update(users).set({ name: '민지' }).where(eq(users.id, userId));
   const [call] = await e.t.db.insert(calls).values({ userId, kind: 'phone', createdAt: NOW }).returning();
   const callId = call!.id;
+  let contactId: string | undefined;
+  if (o.contact) {
+    const peerUserId = await newSettingUser(e);
+    const [c] = await e.t.db.insert(contacts).values({ userId, peerUserId, alias: '치과', note: o.contact.note }).returning({ id: contacts.id });
+    await e.t.db.insert(neverItems).values({ userId, contactId: (contactId = c!.id), text: o.contact.never });
+  }
   const [phone] = await e.t.db
     .insert(phoneCalls)
-    .values({ userId, practice: false, kind: o.kind ?? 'book', label: '치과', purpose: '진료 잡기', terms: o.terms ?? BOOK, number: '0200000001', status: 'dialing', callId, calledAt: NOW, ...o.row })
+    .values({ userId, practice: false, kind: o.kind ?? 'book', label: '치과', purpose: '진료 잡기', terms: o.terms ?? BOOK, number: '0200000001', status: 'dialing', callId, calledAt: NOW, ...(contactId ? { contactId } : {}), ...o.row })
     .returning();
   const phoneCallId = phone!.id;
   await e.t.db.insert(phoneUsage).values({ callId, phoneCallId, direction: 'outbound', periodStart: NOW, reservedMinutes: o.reserved ?? 5 });
@@ -98,7 +104,8 @@ async function setup(o: { row?: Partial<typeof phoneCalls.$inferInsert>; model?:
     ...(o.secrets ? { secrets: o.secrets } : {}),
     realPhone: { plan: loadPhoneSettings({}, false).phonePlan, numberHashKey: 'k' },
     guard: {
-      check: async ({ text }) => {
+      check: async ({ text, never, note }) => {
+        o.checked?.push({ never, note });
         await o.check?.(text);
         return text.includes('집 주소') || o.blocks?.(text) ? { ok: false, reason: 'note' } : { ok: true, text };
       },
@@ -346,6 +353,20 @@ describe('서버 문장의 검사', () => {
     await c.leave();
     await running;
     expect(c.tts.spoken).not.toContain(REAL_WAIT_TEXT);
+  });
+});
+
+describe('연락처에게 말하지 않는 것', () => {
+  it('그 연락처의 줄과 당부를 발화 검사에 싣는다', async () => {
+    const checked: Array<{ never: string[]; note?: string }> = [];
+    const c = await setup({ prepared: true, terms: BOOK, row: { purpose: '진료 예약' }, contact: { note: '이사 얘기는 말하지 마', never: '보라색 우산' }, checked });
+    const { running } = await c.greeted();
+    await c.say('네');
+    await c.waitLine('가능할까요?');
+    await c.leave();
+    await running;
+    expect(checked[0]).toMatchObject({ note: '이사 얘기는 말하지 마' });
+    expect(checked[0]!.never).toContain('보라색 우산');
   });
 });
 

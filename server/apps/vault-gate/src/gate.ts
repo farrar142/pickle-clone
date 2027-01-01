@@ -46,6 +46,14 @@ export const ALLOWED: Record<Caller, ReadonlySet<string>> = {
 const MAX_BODY_BYTES = 1024 * 1024;
 const UPSTREAM_TIMEOUT_MS = 30_000;
 
+// 메일·파일의 본문을 나르는 두 길. 첨부 20MB 는 base64 로 약 28MB 가 된다. 모으지 않고 흘려보내며,
+// 노드가 메모리에 두는 크기를 막으려 함께 받는 합에도 상한을 둔다.
+const CARRIES_BODY: ReadonlySet<string> = new Set(['POST /v4/forward', 'POST /v4/mail/submit']);
+const MAX_CARRIED_BYTES = 32 * 1024 * 1024;
+const MAX_CARRIED_TOTAL_BYTES = 64 * 1024 * 1024;
+// 노드가 받는 가장 긴 시간 제한(120초)보다 길다.
+const CARRY_TIMEOUT_MS = 150_000;
+
 const digest = (value: string): Buffer => createHash('sha256').update(value).digest();
 
 function callerOf(header: string | undefined, config: GateConfig): Caller | null {
@@ -71,21 +79,14 @@ async function readBody(req: IncomingMessage): Promise<Buffer | null> {
   return size <= MAX_BODY_BYTES ? Buffer.concat(chunks) : null;
 }
 
-async function forward(config: GateConfig, req: IncomingMessage, res: ServerResponse): Promise<void> {
-  if (req.method === 'GET' && req.url === '/healthz') return reply(res, 200, 'ok');
-  const caller = callerOf(req.headers.authorization, config);
-  // 주소는 받은 글자 그대로 견준다. 정규화하면 허용 목록을 돌아가는 꼴이 생긴다.
-  if (!caller || !ALLOWED[caller].has(`${req.method} ${req.url}`)) return reply(res, 404, 'not_found');
-
-  const body = await readBody(req);
-  if (!body) return reply(res, 413, 'body_too_large');
-
+/** 노드로 보내고 답을 그대로 돌려준다. `body` 가 스트림이면 흘려보낸다. */
+function pass(config: GateConfig, req: IncomingMessage, res: ServerResponse, length: number, body: Buffer | IncomingMessage, timeoutMs: number): void {
   const headers: Record<string, string | number> = {};
   if (req.headers['content-type']) headers['content-type'] = req.headers['content-type'];
-  if (req.method === 'POST') headers['content-length'] = body.length;
+  if (req.method === 'POST') headers['content-length'] = length;
   const upstream = request(
     new URL(req.url!, config.nodeUrl),
-    { method: req.method, headers, signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS) },
+    { method: req.method, headers, signal: AbortSignal.timeout(timeoutMs) },
     (answer) => {
       const type = answer.headers['content-type'];
       res.writeHead(answer.statusCode ?? 502, type ? { 'content-type': type } : {});
@@ -94,11 +95,49 @@ async function forward(config: GateConfig, req: IncomingMessage, res: ServerResp
     },
   );
   upstream.on('error', () => (res.headersSent ? res.destroy() : reply(res, 502, 'node_unreachable')));
-  upstream.end(body);
+  if (Buffer.isBuffer(body)) return void upstream.end(body);
+  body.on('error', () => upstream.destroy());
+  res.on('close', () => {
+    if (!body.complete) upstream.destroy();
+  });
+  body.pipe(upstream);
+}
+
+/** 넘기지 않을 본문도 끝까지 읽어야 답이 부르는 쪽에 닿는다. */
+function refuse(req: IncomingMessage, res: ServerResponse, status: number, code: string): void {
+  req.on('end', () => reply(res, status, code));
+  req.resume();
+}
+
+function forwarder(config: GateConfig) {
+  let carrying = 0;
+  return async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
+    if (req.method === 'GET' && req.url === '/healthz') return reply(res, 200, 'ok');
+    const caller = callerOf(req.headers.authorization, config);
+    // 주소는 받은 글자 그대로 견준다. 정규화하면 허용 목록을 돌아가는 꼴이 생긴다.
+    const route = `${req.method} ${req.url}`;
+    if (!caller || !ALLOWED[caller].has(route)) return reply(res, 404, 'not_found');
+
+    const length = Number(req.headers['content-length']);
+    if (CARRIES_BODY.has(route) && length > MAX_BODY_BYTES) {
+      if (length > MAX_CARRIED_BYTES) return refuse(req, res, 413, 'body_too_large');
+      // 노드가 자리가 없을 때와 같은 코드다. 보내기 전이라 부르는 쪽은 보내지 않았다고 안다.
+      if (carrying + length > MAX_CARRIED_TOTAL_BYTES) return refuse(req, res, 503, 'capacity_unavailable');
+      carrying += length;
+      res.on('close', () => (carrying -= length));
+      return pass(config, req, res, length, req, CARRY_TIMEOUT_MS);
+    }
+
+    const body = await readBody(req);
+    if (!body) return reply(res, 413, 'body_too_large');
+    // 시간 제한은 노드가 요청마다 건다. 이 두 길은 그보다 먼저 끊지 않는다.
+    pass(config, req, res, body.length, body, CARRIES_BODY.has(route) ? CARRY_TIMEOUT_MS : UPSTREAM_TIMEOUT_MS);
+  };
 }
 
 export function createCallerServer(config: GateConfig): Server {
-  return createServer((req, res) => void forward(config, req, res).catch(() => res.destroy()));
+  const forward = forwarder(config);
+  return createServer((req, res) => void forward(req, res).catch(() => res.destroy()));
 }
 
 /** 노드의 기록 저장소 요청. SigV4 가 Host 를 서명하므로 헤더를 받은 그대로 넘긴다. */

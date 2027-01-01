@@ -4,7 +4,7 @@ import { simulateReadableStream } from 'ai';
 import { MockLanguageModelV4 } from 'ai/test';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { ModelRouter } from '@pickle/agent';
-import { calls, cards, connections, contacts, facts, memories, messages, phoneCalls, phoneLines, phoneQuestions, schedules, tasks, users } from '@pickle/db';
+import { calls, cards, connections, contacts, facts, memories, messages, phoneCalls, phoneLines, phoneQuestions, schedules, tasks, users, neverItems } from '@pickle/db';
 import { phoneScriptKey, publishEvent } from '@pickle/events';
 import { CALL_LIMITS, loadCallSettings, PHONE_QUESTION_CARD_REF, quotableText, type PhoneScript, type PhoneTerms } from '@pickle/protocol';
 import { userIdentity } from '@pickle/voice';
@@ -124,6 +124,21 @@ describe('받은 연습 전화의 대본', () => {
     await c.run();
     expect(c.seen[0]!.system).toContain('「열린 기억」');
     expect(c.seen[0]!.system).not.toContain('닫힌 기억');
+  });
+
+  it('그 연락처에게 말하지 않기로 한 것은 문맥·당부에서 빼고, 말하려 하면 고정 문구로 바꾼다', async () => {
+    const seed = async (userId: string) => {
+      const peer = await newSettingUser(e);
+      const [contact] = await e.t.db.insert(contacts).values({ userId, peerUserId: peer, alias: '치과', level: 'all', note: '창가 자리가 좋아\n보라색 우산 얘기' }).returning({ id: contacts.id });
+      await e.t.db.insert(neverItems).values({ userId, contactId: contact!.id, text: '보라색 우산' });
+      await e.t.db.insert(facts).values({ userId, text: '보라색 우산을 샀어', category: 'general', minLevel: 'stranger' });
+      return { contactId: contact!.id };
+    };
+    const c = await setup('accept', () => end({ outcome: 'done', agreed: 'yes', ...TERMS }, '보라색 우산 들고 갈게요.'), TERMS, seed);
+    await c.run();
+    expect(c.seen[0]!.system).toContain('창가 자리가 좋아');
+    expect(c.seen[0]!.system).not.toContain('보라색 우산');
+    expect((await c.lines()).join()).not.toContain('보라색 우산');
   });
 
   it('바로 승낙: 고정 첫마디와 용건 뒤에 조건대로 끝나고, 결과는 실제가 아니라고 남는다', async () => {

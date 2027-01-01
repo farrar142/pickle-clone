@@ -1,6 +1,6 @@
 import { and, asc, desc, eq, isNull, lte, ne, notLike, or } from 'drizzle-orm';
 import { CREATE_SCHEDULE, DELETE_SCHEDULE, PAUSE_SCHEDULE, REMIND_LATER, SCHEDULE_GUIDE, scheduleToolSet, type AgentCall } from '@pickle/agent';
-import { messages, schedules, users, notRewound } from '@pickle/db';
+import { messages, schedules, notRewound } from '@pickle/db';
 import { createSchedule, INSTRUCTION_MAX, postMessage, removeSchedule, ruleText, ScheduleError, shownOf, whenText, SCHEDULE_LIMITS, updateSchedule, type NewSchedule, type ScheduleErrorCode, type ScheduleRow } from '@pickle/events';
 import { briefingLeadMs, DEFAULT_TIME_ZONE, firstNextAt, parseScheduleRule, quotableText, spokenTitle, withoutWhen, type ScheduleRule } from '@pickle/protocol';
 import type { ChatToolContext, ChatToolResult, FeatureDeps, WorkerFeature } from '../base/feature.js';
@@ -10,6 +10,7 @@ import { callsLater, LATER_CALL_REFUSAL } from '../base/contactGate.js';
 import { onlyOneRequest } from '../base/oneRequest.js';
 import { storedCallOf } from './storedCall.js';
 import { NOTICE_SENT_TEXT, QUOTE_MISMATCH_TEXT } from '../base/settings.js';
+import { timeZoneOf } from '../base/timeZone.js';
 
 // 대화의 예약 도구(#479, 명세 06 §4).
 
@@ -67,8 +68,6 @@ export async function saidRecently(deps: FeatureDeps, ctx: ChatToolContext): Pro
 
 export const listed = (deps: FeatureDeps, userId: string): Promise<ScheduleRow[]> =>
   deps.db.select().from(schedules).where(and(eq(schedules.userId, userId), isNull(schedules.deletedAt), ne(schedules.state, 'ended'))).orderBy(asc(schedules.createdAt)).limit(LISTED);
-
-const timeZoneOf = async (deps: FeatureDeps, userId: string): Promise<string> => (await deps.db.select({ tz: users.timezone }).from(users).where(eq(users.id, userId)))[0]?.tz ?? DEFAULT_TIME_ZONE;
 
 function guideLines(rows: ScheduleRow[], timeZone: string, now: Date): string[] {
   const zone = timeZone === DEFAULT_TIME_ZONE ? '' : `- 예약의 날짜·시각은 사용자 시간대(${timeZone}, 지금 ${whenText(now, timeZone)})로 적습니다.`;

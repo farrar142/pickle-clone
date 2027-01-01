@@ -2,7 +2,7 @@
 import { randomUUID } from 'node:crypto';
 import { asc, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { calls, events, messages, tasks, users } from '@pickle/db';
+import { calls, diaries, events, improvementSamples, messages, tasks, users } from '@pickle/db';
 import { insertCard, postMessage } from '@pickle/events';
 import { bearer, createHarness, newSession, type Harness, type Session } from './helpers.js';
 import { TestWs } from './wsClient.js';
@@ -45,6 +45,27 @@ describe('되돌리기', () => {
     expect((kept!.body as { answered?: unknown }).answered).toBeDefined();
     // 다른 기기에서 먼저 되돌렸다.
     expect((await rewind(me, from.id)).statusCode).toBe(404);
+  });
+
+  it('지운 말의 일기와 개선용 표본도 지운다. 직접 고친 일기와 지운 자리는 남긴다', async () => {
+    const me = await newUser();
+    const userId = me.user.id;
+    const old = await post(me, 'user', '앞의 말');
+    const from = await post(me, 'user', '지울 말');
+    const used = await post(me, 'user', '이미 쓴 표본');
+    await h.t.db.insert(improvementSamples).values([{ messageId: old.id, userId, text: 'a' }, { messageId: from.id, userId, text: 'b' }, { messageId: used.id, userId, text: 'c', usedAt: new Date() }]);
+    const add = (title: string, endSeq: number, more: { editedAt?: Date; deletedAt?: Date } = {}) => h.t.db.insert(diaries).values({ userId, title, body: 'b', fromDate: '2026-12-20', toDate: '2026-12-20', endSeq, ...more });
+    await add('앞', old.seq!);
+    await add('걸친', from.seq!);
+    await add('고친', used.seq!, { editedAt: new Date() });
+    await add('지운', used.seq! + 1, { deletedAt: new Date() });
+
+    expect((await rewind(me, from.id)).statusCode).toBe(204);
+    const left = await h.t.db.select({ title: diaries.title, endSeq: diaries.endSeq }).from(diaries).where(eq(diaries.userId, userId));
+    // 남긴 것의 쓴 자리는 앞으로 당겨, 걸친 일기의 남은 말이 다시 일기가 된다.
+    expect(left.sort((a, b) => a.title.localeCompare(b.title))).toEqual([{ title: '고친', endSeq: old.seq }, { title: '앞', endSeq: old.seq }, { title: '지운', endSeq: old.seq }]);
+    const samples = await h.t.db.select({ text: improvementSamples.text }).from(improvementSamples).where(eq(improvementSamples.userId, userId));
+    expect(samples.map((s) => s.text).sort()).toEqual(['a', 'c']);
   });
 
   it('남의 말과 피클의 말은 되돌리지 않는다', async () => {

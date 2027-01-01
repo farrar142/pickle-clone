@@ -1,18 +1,20 @@
 import { nodeNaver } from '@pickle/core/connect/imap.js';
+import { dropSealedSetup, readSealedSetup } from '@pickle/core/connect/setupSealed.js';
 import { activeNaverSetup, createNaverSetup } from '@pickle/core/connect/setupTask.js';
 import { APP_PLATFORMS, type AppPlatform } from '@pickle/protocol';
+import { postMessage } from '@pickle/events';
 // 메일·일정 연결(명세 06 §4·§11). api 는 토큰·비밀번호를 만지지 않는다: 교환·로그인·저장·회수는 worker 의 `connect` 작업이 한다.
 import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, ne, sql } from 'drizzle-orm';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { appendEvent, connectFlows, connections, pendingActions, syncJobs, users } from '@pickle/db';
 import { bumpShareVersion, publishEnvelope, type Envelope } from '@pickle/events';
-import { actionModes, availableProviders, parseActionModes, googleScopes, NAVER_FLOW, NAVER_SITE, naverEmail, PEER_SHARES, unreadScopes, type ConnectionsResponse, type ConnectProvider, MICROSOFT_SCOPES, OAUTH_PROVIDERS, type GoogleStartResponse, type OAuthProvider, type NaverFlowPayload, type WireConnection } from '@pickle/protocol';
+import { actionModes, availableProviders, parseActionModes, googleScopes, NAVER_FLOW, NAVER_SITE, naverEmail, PEER_SHARES, unreadScopes, type ConnectionsResponse, type ConnectProvider, MICROSOFT_SCOPES, OAUTH_PROVIDERS, type GoogleStartResponse, type OAuthProvider, type NaverFlowPayload, type NaverSetupResponse, type NaverSetupSealed, type WireConnection } from '@pickle/protocol';
 import { itemBindBytes, verifyVaultSignature } from '@pickle/vault';
 import { GOOGLE_PROVIDER, MICROSOFT_PROVIDER, NODE_FLOW, nodeOAuth } from '@pickle/core/connect/node.js';
 import type { AppContext } from '../app.js';
 import { appHref, browserPlatform } from '../appLinks.js';
 import { requireAuth } from '../auth.js';
-import { ApiError, sendError } from '../http.js';
+import { ApiError, handled, sendError } from '../http.js';
 import { randomToken, s256 } from '../idp.js';
 import { RateLimiter } from '../rateLimit.js';
 import { isObject, onlyKeys, parseRecord } from '../vaultItems.js';
@@ -48,14 +50,7 @@ export function registerConnectionRoutes(app: FastifyInstance, ctx: AppContext):
       method,
       url,
       preHandler: auth,
-      handler: async (req, reply) => {
-        try {
-          return await handle(req, reply, req.auth!.userId, req.auth!.sessionId);
-        } catch (e) {
-          if (e instanceof ApiError) return sendError(reply, e);
-          throw e;
-        }
-      },
+      handler: handled((req, reply) => handle(req, reply, req.auth!.userId, req.auth!.sessionId)),
     });
 
   /** 연결 기능과 그 서비스의 설정이 켜져 있을 때만. */
@@ -259,7 +254,9 @@ export function registerConnectionRoutes(app: FastifyInstance, ctx: AppContext):
     if (!ctx.connect.enabled || !ctx.vault) throw new ApiError(404, 'connect_unavailable', '지금은 연결할 수 없어요.');
     if (!ctx.canRead(userId)) throw new ApiError(404, 'connect_unavailable', '지금은 연결할 수 없어요.');
     const body = req.body;
-    if (!isObject(body) || !onlyKeys(body, ['email', 'record', 'bind', 'connectionId', 'actionId']) || typeof body.email !== 'string' || typeof body.bind !== 'string' || body.bind.length > 200) throw invalid();
+    if (!isObject(body) || !onlyKeys(body, ['email', 'record', 'bind', 'connectionId', 'actionId', 'setupTaskId']) || typeof body.email !== 'string' || typeof body.bind !== 'string' || body.bind.length > 200) throw invalid();
+    const { setupTaskId } = body;
+    if (setupTaskId !== undefined && (typeof setupTaskId !== 'string' || !UUID.test(setupTaskId))) throw invalid();
     const email = naverEmail(body.email);
     if (!email) throw new ApiError(400, 'invalid_email', '네이버 메일 주소를 확인해 주세요.');
     const wait = passwords.hit(userId);
@@ -275,24 +272,41 @@ export function registerConnectionRoutes(app: FastifyInstance, ctx: AppContext):
       throw new ApiError(400, 'bad_bind', '서명이 맞지 않아요.');
     }
     const state = randomToken();
-    const payload: NaverFlowPayload = { email, record, bind: body.bind };
+    const payload: NaverFlowPayload = { email, record, bind: body.bind, ...(setupTaskId ? { setup: true } : {}) };
     await db.insert(connectFlows).values({ state, userId, sessionId, connectionId, codeVerifier: '', appChallenge: NAVER_FLOW, code: JSON.stringify(payload), expiresAt: new Date(now() + FLOW_TTL_MS) });
     await ctx.connectQueue.add('complete', { kind: 'complete', userId, flowState: state }, { jobId: `complete-${state}` });
+    // 휴대폰이 받아 간 잠긴 비밀번호는 더 두지 않는다.
+    if (setupTaskId) await dropSealedSetup(ctx.redis, userId, setupTaskId);
     return reply.status(202).send({});
   });
 
   // 네이버 메일 설정 맡기기(명세 21 §10). 작업은 worker 가 만든다.
-  route('POST', '/v1/connections/naver/setup', async (req, reply, userId) => {
+  route('POST', '/v1/connections/naver/setup', async (req, reply, userId): Promise<unknown> => {
     if (!ctx.connect.enabled || !ctx.vault || !ctx.connect.naverSetup || !ctx.config.live || !ctx.canRead(userId)) throw new ApiError(404, 'connect_unavailable', '지금은 연결할 수 없어요.');
     const body = req.body;
-    if (!isObject(body) || !onlyKeys(body, ['connectionId', 'actionId'])) throw invalid();
+    if (!isObject(body) || !onlyKeys(body, ['publicKey', 'connectionId', 'actionId']) || typeof body.publicKey !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(body.publicKey)) throw invalid();
     const wait = starts.hit(userId);
     if (wait !== null) throw limited(wait);
     const connectionId = await reconnectTarget(userId, body, 'naver');
     await accessibleVaultKey(ctx, userId);
-    const { taskId, created } = await createNaverSetup({ db, redis: ctx.redis }, { userId, connectionId });
+    const { taskId, publicKey, created } = await createNaverSetup({ db, redis: ctx.redis }, { userId, connectionId, publicKey: body.publicKey });
     if (created) await ctx.connectQueue.add('naver_setup', { kind: 'naver_setup', userId, taskId });
-    return reply.status(202).send({ taskId });
+    return reply.status(202).send({ taskId, publicKey } satisfies NaverSetupResponse);
+  });
+
+  route('GET', '/v1/connections/naver/setup/:id', async (req, _reply, userId): Promise<NaverSetupSealed> => {
+    const sealed = await readSealedSetup(ctx.redis, userId, idOf(req));
+    if (!sealed) throw notFound();
+    return sealed;
+  });
+
+  // 휴대폰에서 그만뒀다. 만든 비밀번호는 네이버에 남는다.
+  route('DELETE', '/v1/connections/naver/setup/:id', async (req, reply, userId) => {
+    const id = idOf(req);
+    if (await dropSealedSetup(ctx.redis, userId, id)) {
+      await postMessage(db, ctx.redis, { userId, role: 'pickle', kind: 'text', body: { text: '네이버 메일 설정을 그만뒀어요. 네이버에 만들어진 「Pickle」 애플리케이션 비밀번호는 지워 주세요.' }, clientId: `naver-setup-dropped:${id}` });
+    }
+    return reply.status(204).send();
   });
 
   route('DELETE', '/v1/connections/:id', async (req, reply, userId) => {
